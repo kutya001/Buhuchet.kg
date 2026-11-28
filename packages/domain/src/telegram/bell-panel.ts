@@ -6,7 +6,15 @@ import { addDays, bishkekDate, bishkekTime, type IsoDate } from '../common/dates
  */
 
 /** Кнопки-фильтры панели по порядку («Другое» — только во «Все»). */
-export const BELL_PANEL_TABS = ['all', 'reports', 'tasks', 'files', 'money', 'news'] as const;
+export const BELL_PANEL_TABS = [
+  'all',
+  'reports',
+  'tasks',
+  'files',
+  'money',
+  'news',
+  'req',
+] as const;
 export type BellPanelTab = (typeof BELL_PANEL_TABS)[number];
 
 /** Как часто значок спрашивает число непросмотренных (и при возврате на вкладку браузера). */

@@ -55,6 +55,7 @@ import { ProfileWindow } from '../profile/profile-window';
 import { QueryProvider } from '../query';
 import { useModuleStats } from '../lists/stats';
 import { ModuleScreen, screenHasPlates } from '../screens/module-screen';
+import { RequestsButton, RequestsHost } from '../requests/requests-host';
 import { ShellBell } from './bell';
 import { skipNextIntro } from './brand-intro';
 import { PHONE_QUERY, saveNavHidden, saveTree, saveWide, toggleTheme } from './browser';
@@ -717,7 +718,16 @@ function ShellPage({
                 label: t(wide ? 'shell.wide_off' : 'shell.wide_on'),
                 onToggle: toggleWide,
               }}
-              bell={<ShellBell />}
+              bell={
+                me.organization ? (
+                  <>
+                    <RequestsButton />
+                    <ShellBell />
+                  </>
+                ) : (
+                  <ShellBell />
+                )
+              }
               theme={{
                 label: t('shell.theme'),
                 title: t('shell.theme_title'),
@@ -833,6 +843,7 @@ function ShellPage({
         {welcome.overlays}
         {video.overlays}
         {me.organization ? <ContractorCardHost /> : null}
+        <RequestsHost />
         {me.organization ? <MemFullHost access={access} /> : null}
         {me.organization ? <ProjectCardHost /> : null}
         {/* «?» без статьи о модуле — описание модуля (прототип kb.js kbHelp). */}

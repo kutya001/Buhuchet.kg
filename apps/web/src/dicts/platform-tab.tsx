@@ -23,6 +23,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { api, apiFailure } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useT } from '../l10n/provider';
+import { useRequestOpeners } from '../requests/request-menu';
 import type { Translate } from '../l10n/translate';
 import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
@@ -30,7 +31,6 @@ import { useListPage, type FetchListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
 import { useShell } from '../shell/context';
 import { tabHref } from '../shell/modules';
-import { useDictRequest, useMyRequests } from './dict-request';
 import { useDictsAddRequest } from './dicts-add';
 import { platformTilesQuery } from './dicts-data';
 import { PlatformDictWindow, type DictTile } from './platform-dict-window';
@@ -211,9 +211,8 @@ export function PlatformDicts() {
   const t = useT();
   const router = useRouter();
   const pick = useTaxPick();
-  const mine = useMyRequests();
-  const request = useDictRequest(mine.open);
-  useDictsAddRequest({ catalog: pick.open, request: request.open, mine: mine.open });
+  const asks = useRequestOpeners();
+  useDictsAddRequest({ catalog: pick.open, request: asks.request, mine: asks.mine });
   const [win, setWin] = useState<DialogSlot<DictTile> | null>(null);
 
   const open = (x: PlatformDictGroups['groups'][number]['tabs'][number], group: string) => {
@@ -226,7 +225,7 @@ export function PlatformDicts() {
       <Note icon="lock">
         <span className="flex flex-wrap items-center gap-2.5">
           <span className="min-w-0 flex-1">{t('dicts.platform.note')}</span>
-          <button type="button" className={buttonClass('default', 'sm')} onClick={request.open}>
+          <button type="button" className={buttonClass('default', 'sm')} onClick={asks.request}>
             <Icon name="send" size="sm" />
             {t('dicts.req.title')}
           </button>
@@ -245,8 +244,6 @@ export function PlatformDicts() {
           onClose={() => setWin(closeSlot)}
         />
       ) : null}
-      {request.dialog}
-      {mine.dialog}
       {pick.dialog}
     </div>
   );

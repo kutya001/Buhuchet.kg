@@ -92,6 +92,7 @@ describe('модули Админки и общий список модулей'
     expect(ADMIN_MENU_MODULES).toEqual([
       'accounts',
       'orgs',
+      'reqs',
       'afiles',
       'dm',
       'pdicts',
@@ -111,6 +112,7 @@ describe('модули Админки и общий список модулей'
       ...MENU_MODULES.map((m) => m.id),
       'accounts',
       'orgs',
+      'reqs',
       'afiles',
       'pdicts',
       'l10n',

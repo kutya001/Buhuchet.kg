@@ -37,6 +37,7 @@ import { apiFail, listQueryOf, listQueryResponses } from '../../errors';
 import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '../../lists/export';
 import { orgContextOf, requireEmployee, requirePermission } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
+import { refuseDemo, REQUEST_RATE_LIMIT } from '../requests/org';
 
 /*
  * «Справочники» → «Справочники платформы» (задача 2.03; ТЗ «Справочники платформы — только просмотр»;
@@ -337,13 +338,10 @@ export const createDictRequestRoute = createRoute({
 
 /**
  * Предел «Попросить добавить» (docs/decisions.md, п. Д-2; ТЗ v63): запросов за час от одной
- * организации.
+ * организации — с доработок 28.11.2026 общий с новыми запросами всех видов (`REQUEST_RATE_LIMIT`,
+ * docs/decisions.md п. О-74): прежний метод не даёт обойти «20 в час».
  */
-export const DICT_REQUEST_RATE_LIMIT: RateLimit = {
-  kind: 'dict_request',
-  max: DICT_REQUEST_HOURLY_LIMIT,
-  windowSeconds: 3600,
-};
+export const DICT_REQUEST_RATE_LIMIT: RateLimit = REQUEST_RATE_LIMIT;
 
 /**
  * Отправить запрос; больше `DICT_REQUEST_HOURLY_LIMIT` за час от организации — 429
@@ -360,6 +358,8 @@ export function createDictRequestHandler(
     if (body.dict === 'dm' && !hasPermission(c.get('access')!.subject, 'dmView')) {
       apiFail(403, 'forbidden', 'Нет права на это действие');
     }
+    // Демо-организация запросы не отправляет — и прежним методом (как `POST /api/requests`).
+    await refuseDemo(deps, c);
     const take = await takeRateLimit(deps.db, DICT_REQUEST_RATE_LIMIT, ctx.orgId);
     if (!take.ok) {
       apiFail(

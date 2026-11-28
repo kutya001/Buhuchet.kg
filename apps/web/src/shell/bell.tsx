@@ -18,6 +18,7 @@ import { api, ApiFailure, apiFailure } from '../api-client';
 import { openContractorCard } from '../contractors/card-store';
 import { useErrorText, useT } from '../l10n/provider';
 import { refreshNews } from '../news/news-data';
+import { openRequestCard } from '../requests/requests-store';
 import { bellGoOf, bellRowView } from './bell-model';
 import { useShell } from './context';
 
@@ -175,6 +176,10 @@ export function ShellBell() {
     }
     if (to.kind === 'href') {
       router.push(to.href);
+      return;
+    }
+    if (to.kind === 'request') {
+      openRequestCard(to.id);
       return;
     }
     openContractorCard({ id: to.id }, to.tab);

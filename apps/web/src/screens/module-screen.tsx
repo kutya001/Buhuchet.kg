@@ -49,6 +49,7 @@ import { ModuleStub } from '../shell/module-stub';
 import { StaffList } from '../staff/staff-list';
 import { SeriesList } from '../tasks/series-list';
 import { TasksList, type TaskTab } from '../tasks/tasks-list';
+import { AdminRequestsScreen } from '../requests/admin-requests';
 import { RunsScreen } from '../runs/runs-screen';
 import { AdminFilesScreen } from '../afiles/afiles-screen';
 import { TgAdmScreen } from '../tgadm/tgadm-screen';
@@ -150,6 +151,7 @@ export function ModuleScreen({
     if (tabId === 'subs') return <OrgsSubsTab />;
     return tabId === 'leads' ? <LeadsList /> : <OrgsList />;
   }
+  if (moduleId === 'reqs') return <AdminRequestsScreen tab={tabId ?? 'new'} />;
   if (moduleId === 'afiles') return <AdminFilesScreen tab={tabId ?? 'store'} />;
   // «Витрина данных»: «Вывод», «Шаблоны», «API Токены», у Админки ещё «Журнал запросов» (по входу).
   if (moduleId === 'dm') return <DmScreen tab={tabId ?? 'out'} />;

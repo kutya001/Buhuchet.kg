@@ -33,6 +33,7 @@ export * from './admin';
 export * from './admin-techdocs';
 export * from './admin-files';
 export * from './dicts';
+export * from './requests';
 export * from './money';
 export * from './fees';
 export * from './finance';

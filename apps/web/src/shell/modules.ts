@@ -428,6 +428,21 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
     ],
     add: [{ id: 'org', icon: 'building', label: 'add.orgs.org' }],
   },
+  // «Запросы» (доработки 28.11.2026: запросы пользователей, блок 6; прототип v169 `reqAdmTabs`):
+  // запросы пользователей организаций, счётчики — у «Новые» и «В работе»; добавлять нечего.
+  reqs: {
+    icon: 'msg',
+    title: 'nav.reqs',
+    short: 'nav.short.reqs',
+    desc: 'nav.desc.reqs',
+    tabs: [
+      { id: 'new', icon: 'circle', label: 'tab.reqs.new' },
+      { id: 'work', icon: 'clock', label: 'tab.reqs.work' },
+      { id: 'wait', icon: 'msg', label: 'tab.reqs.wait' },
+      { id: 'closed', icon: 'check', label: 'tab.reqs.closed' },
+      { id: 'all', icon: 'list', label: 'tab.reqs.all' },
+    ],
+  },
   // «Файлы» (доработки 20.11.2026, пакет 2, блок 3; прототип v154): хранилище платформы, добавлять нечего.
   afiles: {
     icon: 'folder',

@@ -37,6 +37,7 @@ import { useGridLabels } from '../lists/grid-labels';
 import { useModuleStats } from '../lists/stats';
 import { useListPage, type FetchListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
+import { adminRequestCountsQuery } from '../requests/requests-data';
 import { useShell } from '../shell/context';
 import { tabHref } from '../shell/modules';
 import { useAdminCards } from './admin-cards';
@@ -260,7 +261,8 @@ export function OrgsList() {
   }, [t, toast, openOrg]);
 
   const plate = (n: number | undefined) => (n === undefined ? '' : formatCount(n));
-  const requests = summary.data?.requests ?? 0;
+  // «Запросы пользователей» (доработки 28.11.2026, блок 6; прототип v169 плашка `d`): открытых, новых.
+  const reqs = useQuery(adminRequestCountsQuery);
   const fresh = leads.data?.fresh ?? 0;
 
   return (
@@ -290,12 +292,12 @@ export function OrgsList() {
         />
         <Plate
           id="d"
-          icon="send"
-          color={requests ? 'yellow' : 'green'}
-          label={t('orgs.plate.requests')}
-          value={plate(summary.data?.requests)}
-          sub={t('orgs.plate.requests_sub')}
-          onClick={() => router.push(tabHref('pdicts', 'requests'))}
+          icon="msg"
+          color={reqs.data?.new ? 'yellow' : 'green'}
+          label={t('rq.orgs.tile')}
+          value={plate(reqs.data?.open)}
+          sub={t('rq.orgs.tile_sub', { new: formatCount(reqs.data?.new ?? 0) })}
+          onClick={() => router.push(tabHref('reqs', 'new'))}
         />
         <Plate
           id="e"

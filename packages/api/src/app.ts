@@ -34,6 +34,7 @@ import { dictsModule } from './modules/dicts';
 import { filesModule } from './modules/files';
 import { LOGO_PATH } from './modules/org/logo';
 import { reportsModule } from './modules/reports';
+import { requestsModule } from './modules/requests';
 import { rolesModule } from './modules/roles';
 import { staffModule } from './modules/staff';
 import { systemModule } from './modules/system';
@@ -116,6 +117,7 @@ export function createApp(deps: ApiDeps) {
     .route('/', newsModule(deps))
     .route('/', platformDictsModule(deps))
     .route('/', dictsModule(deps))
+    .route('/', requestsModule(deps))
     .route('/', moneyModule(deps))
     .route('/', feesModule(deps))
     .route('/', financeModule(deps))

@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { platformAdmin, search } from './admin';
-import { DEMO_PASSWORD, discardChanges, signIn } from './helpers';
+import { ADMIN_PASSWORD, platformAdmin, search } from './admin';
+import { discardChanges, signIn, uniqueLogin } from './helpers';
+import { ownOrg } from './requests';
 
 // Админка → «Справочники платформы», часть 1 задачи 2.36 (ТЗ «Админка» → «Справочники платформы»;
 // прототип admin/platform-dicts*.js): вкладки по группам с шапкой, правка органов, УГНС и банков, «Запросы»
@@ -34,10 +35,14 @@ async function values(api: APIRequestContext, dict: string): Promise<Value[]> {
 /** Удалить значение, если тест его оставил (упал посередине). */
 async function cleanup(api: APIRequestContext, origin: string, dict: string, name: string) {
   for (const x of (await values(api, dict)).filter((v) => v.name.startsWith(name))) {
-    await api.delete(`/api/admin/platform-dicts/${dict}/${encodeURIComponent(x.code)}`, {
-      headers: { origin },
-      params: { version: x.version },
-    });
+    const res = await api.delete(
+      `/api/admin/platform-dicts/${dict}/${encodeURIComponent(x.code)}`,
+      {
+        headers: { origin },
+        params: { version: x.version },
+      },
+    );
+    expect(res.ok(), await res.text()).toBe(true);
   }
 }
 
@@ -314,91 +319,55 @@ test.describe('Админка: справочники платформы', () =>
     }
   });
 
-  test('(проверка задачи #92) «Запросы»: бухгалтер просит «Форма 1-ИП (Нацстатком)», отказ без ответа — ошибка, отказ с ответом и «Добавлено» без ответа; в «Моих запросах» бухгалтера — статус и ответ целиком', async ({
+  test('(доработки 28.11.2026, блок 3, п. 5) «Добавить в справочник»: окно справочника заполнено из запроса, после «Сохранить» запрос «Добавлено» со ссылкой «Запись»; автор видит её в карточке', async ({
     page,
     baseURL,
-    isMobile,
-  }, testInfo) => {
+    playwright,
+  }) => {
+    // Своя организация, свой администратор платформы и смена входа — дольше обычного.
+    test.slow();
     const origin = new URL(baseURL!).origin;
-    const suffix = `${testInfo.project.name} ${Date.now()}`;
-    const what = `Форма 1-ИП (Нацстатком) ${suffix}`;
-    const answer =
-      'В каталоге уже есть формы Нацстаткома для ИП: «Форма 1-П срочная (ИП)», месячная и годовая. Если нужна другая форма, пришлите её номер и индекс из перечня Нацстаткома.';
-    const openAdd = async (item: string) => {
-      await page.getByRole('button', { name: 'Добавить', exact: true }).click();
-      await page
-        .getByRole('menu', { name: 'Добавить' })
-        .getByRole('menuitem', { name: item })
-        .click();
-    };
+    const admin = await playwright.request.newContext({ baseURL });
+    const name = `Причина ${uniqueLogin('r')}`;
+    try {
+      // Запрос — от своей организации теста (демо-организация запросы не отправляет).
+      const org = await ownOrg(admin, page.request, origin);
+      const made = await page.request.post('/api/requests', {
+        headers: { origin },
+        data: { kind: 'dict', formId: 'reason', form: { name }, where: null },
+      });
+      expect(made.status(), await made.text()).toBe(201);
+      const { id, no } = (await made.json()) as { id: string; no: number };
 
-    // Бухгалтер (без права на справочники) просит добавить вид отчёта — из окна, как в ТЗ.
-    await signIn(page.request, origin, 'aigerim', DEMO_PASSWORD);
-    await page.goto('/app/dicts/platform');
-    await openAdd('Попросить добавить');
-    const ask = page.getByRole('dialog', { name: 'Попросить добавить' });
-    await ask.getByLabel('Что добавить').fill(what);
-    await ask.getByLabel('Комментарий').fill('Сдаём в Нацстатком');
-    await ask.getByRole('button', { name: 'Отправить запрос' }).click();
-    await expect(ask).toBeHidden();
-    const added = `Учреждение ${suffix}`;
-    const sent = await page.request.post('/api/dict-requests', {
-      headers: { origin },
-      data: { dict: 'forms', what: added, comment: '' },
-    });
-    expect(sent.status(), await sent.text()).toBe(201);
-    const addedId = ((await sent.json()) as { id: string }).id;
-    const mineRes = await page.request.get('/api/dict-requests');
-    const id = ((await mineRes.json()) as { items: { id: string; what: string }[] }).items.find(
-      (x) => x.what === what,
-    )!.id;
+      await signIn(page.request, origin, org.admin, ADMIN_PASSWORD);
+      await page.goto(`/app/reqs/new?rq=${id}`);
+      const card = page.getByRole('dialog', { name: `№ ${no} · ${name}` });
+      await card.locator('[data-rq-add]').click();
+      const value = page.getByRole('dialog', { name: /Новое значение/ });
+      await expect(value.getByLabel('Название')).toHaveValue(name);
+      await value.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(value).toBeHidden();
+      await expect(
+        page.getByRole('status').filter({ hasText: `Запрос № ${no}: Добавлено` }),
+      ).toBeVisible();
+      await expect(card.locator('[data-rq-step="added"][data-cur]')).toBeVisible();
+      await expect(card.locator('[data-rq-link]')).toContainText(name);
+      expect((await values(page.request, 'reasons')).some((x) => x.name === name)).toBe(true);
 
-    await platformAdmin(page.request, origin);
-    await page.goto('/app/pdicts/requests');
-    await expect(page.locator('[data-grid] [data-id]').first()).toBeVisible();
-    const found = await row(page, isMobile, what, id);
-    await expect(found).toContainText('Новый');
-    await (await rowAction(page, found, 'Отклонить')).click();
-    const dialog = page.getByRole('dialog', { name: 'Отклонить запрос' });
-    await expect(dialog).toContainText('Обязательно при отказе');
-    await dialog.getByRole('button', { name: 'Отклонить' }).click();
-    await expect(dialog.getByText('Напишите, почему запрос отклонён')).toBeVisible();
-    await dialog.getByLabel('Ответ организации').fill(answer);
-    await dialog.getByRole('button', { name: 'Отклонить' }).click();
-    await expect(dialog).toBeHidden();
-    await expect(page.getByText('Организация увидит ответ в «Мои запросы»')).toBeVisible();
-    await expect(found).toContainText('Отклонено');
-
-    // Строка открывает запрос целиком; «Отправил» — ФИО из учётной записи.
-    await found.click();
-    const view = page.getByRole('dialog', { name: what });
-    await expect(view).toContainText('Сдаём в Нацстатком');
-    await expect(view).toContainText(answer);
-    await view.getByRole('button', { name: 'Готово' }).click();
-
-    // «Добавлено» — ответ по желанию.
-    const done = await row(page, isMobile, added, addedId);
-    await (await rowAction(page, done, 'Добавлено')).click();
-    const yes = page.getByRole('dialog', { name: 'Запрос выполнен' });
-    await yes.getByRole('button', { name: 'Отметить добавленным' }).click();
-    await expect(yes).toBeHidden();
-    await expect(done).toContainText('Добавлено');
-
-    // Бухгалтер видит статус и ответ в окне «Мои запросы».
-    await signIn(page.request, origin, 'aigerim', DEMO_PASSWORD);
-    await page.goto('/app/dicts/platform');
-    await openAdd('Мои запросы');
-    const mine = page.getByRole('dialog', { name: 'Мои запросы' });
-    const rejected = mine.locator('[data-mini-table] tr').filter({ hasText: what });
-    await expect(rejected).toContainText('Отклонено');
-    await expect(mine.locator('[data-mini-table] tr').filter({ hasText: added })).toContainText(
-      'Добавлено',
-    );
-    // Нажатие на строку показывает ответ целиком.
-    await rejected.click();
-    const full = page.getByRole('dialog', { name: what });
-    await expect(full).toContainText('Отклонено');
-    await expect(full).toContainText(answer);
+      await page.goto('about:blank');
+      await signIn(page.request, origin, org.owner, org.password);
+      const mine = (await (await page.request.get(`/api/requests/${id}`)).json()) as {
+        status: string;
+        addedLink: { name: string } | null;
+      };
+      expect(mine).toMatchObject({ status: 'added', addedLink: { name } });
+    } finally {
+      // Уборка — уже вошедшим администратором (`admin`), после ухода со страницы: запрос открытой
+      // страницы не тронет сеанс.
+      await page.goto('about:blank');
+      await cleanup(admin, origin, 'reasons', name);
+      await admin.dispose();
+    }
   });
   test('(проверка задачи #92) режимы и основания: полное название режима обязательно; виды отчётов основания — из сквозных', async ({
     page,

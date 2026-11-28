@@ -26,6 +26,7 @@ import { fieldError } from '../auth/fields';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { fetchAdminDictValue } from './pdicts-data';
+import { savedValue } from './saved-value';
 
 const pd = api.api.admin['platform-dicts'];
 
@@ -79,6 +80,8 @@ export function GkedDialog({
   item,
   names,
   onDone,
+  prefill,
+  onSaved,
 }: {
   open: boolean;
   onClose: () => void;
@@ -86,6 +89,10 @@ export function GkedDialog({
   /** Названия кодов — подсказка под «Входит в». */
   names: ReadonlyMap<string, string>;
   onDone: () => void;
+  /** Поля нового значения, заполненные заранее (Админка → «Запросы» → «Добавить в справочник»). */
+  prefill?: { name?: string; code?: string };
+  /** Новое значение сохранено: его код и название — ссылка «Запись» у «Добавлено». */
+  onSaved?: (saved: { code: string; name: string }) => void;
 }) {
   const t = useT();
   const toast = useToast();
@@ -103,7 +110,7 @@ export function GkedDialog({
     formState: { errors, isSubmitting, isDirty },
   } = useForm<GkedValueFormInput, unknown, AdminDictValueBody>({
     resolver: zodResolver(gkedValueForm(!item)),
-    defaultValues: formOf(item),
+    defaultValues: { ...formOf(item), ...prefill },
   });
   const parent = (useWatch({ control, name: 'parentCode' }) ?? '').trim().toUpperCase();
 
@@ -143,6 +150,7 @@ export function GkedDialog({
           : pd[':dict'].$post({ param: { dict: 'gked' }, json: body }),
       );
       if (res.ok) {
+        if (!current && onSaved) savedValue(res.data, onSaved);
         onDone();
         onClose();
         return toast(t('pdicts.toast.saved'), { icon: 'check' });

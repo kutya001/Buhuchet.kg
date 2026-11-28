@@ -70,6 +70,7 @@ describe('колокольчик: строки (доработки 16.11.2026, �
       'storage_check',
       'dm_template',
       'dm_token',
+      'request',
     ]);
   });
 });

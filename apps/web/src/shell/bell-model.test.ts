@@ -100,6 +100,9 @@ describe('куда ведёт строка — как bellGo прототипа'
       href: `/app/dm/tok?tok=${ID}`,
     });
     expect(bellGoOf({ kind: 'dm_token', id: 'x' }, ctx)).toBeNull();
+    // Ответ на запрос и новый запрос у Админки (доработки 28.11.2026) — карточка поверх экрана.
+    expect(bellGoOf({ kind: 'request', id: ID }, ctx)).toEqual({ kind: 'request', id: ID });
+    expect(bellGoOf({ kind: 'request', id: 'x' }, ctx)).toBeNull();
     expect(bellGoOf({ kind: 'news', id: 'v123' }, ctx)).toEqual({
       kind: 'href',
       href: '/app/kb/news?news=v123',

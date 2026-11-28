@@ -3,7 +3,6 @@
 import type { TaxPickCatalog } from '@buhuchet/domain';
 import {
   Authorities,
-  DictRequests,
   OrgReportTypeSettings,
   OwnershipForms,
   PlatformDictGroups,
@@ -167,12 +166,6 @@ export const valueDictsQuery = queryOptions({
     return { forms: forms.items, rates: rates.items, offices: offices.items };
   },
   staleTime: Infinity,
-});
-
-/** «Мои запросы»: запросы организации администратору платформы. */
-export const dictRequestsQuery = queryOptions({
-  queryKey: ['dicts', 'requests'],
-  queryFn: async () => json(await api.api['dict-requests'].$get(), (v) => DictRequests.parse(v)),
 });
 
 /** После подключения или правки вида: перечитать список «Виды отчётов» и настройки организации. */

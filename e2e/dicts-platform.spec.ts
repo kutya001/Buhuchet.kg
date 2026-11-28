@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, signIn } from './helpers';
+import { DEMO_PASSWORD, discardChanges, signIn } from './helpers';
 
 // «Справочники» → «Справочники платформы» (задача 2.03, #59): плитки по группам, окно справочника с
 // поиском и описанием значения, «Поиск по всем значениям», «Попросить добавить» и «Мои запросы».
@@ -177,13 +177,12 @@ test.describe('Этап 2: справочники платформы для ор
     await expect(row).toContainText('— Нооруз');
   });
 
-  test('«Попросить добавить»: пустое «Что добавить» — ошибка; ссылка в уведомлении открывает «Мои запросы», запрос там со статусом «Новый», строка открывает его целиком', async ({
+  test('«Попросить добавить» (доработки 28.11.2026, блок 3): выбор справочника, форма с его полями; в демо-организации запрос не уходит; «Мои запросы» — в «+ Добавить»', async ({
     page,
     baseURL,
-  }, testInfo) => {
+  }) => {
     // Демо-бухгалтер без права на справочники тоже может попросить и посмотреть свои запросы.
     await openTab(page, baseURL, 'aigerim');
-    const what = `Отчёт по НДС на импорт услуг ${testInfo.project.name} ${Date.now()}`;
     const add = async (item: string) => {
       await page.getByRole('button', { name: 'Добавить', exact: true }).click();
       await page
@@ -192,37 +191,26 @@ test.describe('Этап 2: справочники платформы для ор
         .click();
     };
     await add('Попросить добавить');
+    const pick = page.getByRole('dialog', { name: 'Попросить добавить в справочник' });
+    await pick.locator('[data-rq-pick-form="bank"]').click();
+    await expect(pick).toBeHidden();
     const dialog = page.getByRole('dialog', { name: 'Попросить добавить' });
-    await expect(dialog).toContainText('Запрос уйдёт администратору платформы');
-    await expect(dialog.getByLabel('Справочник')).toHaveValue('types');
+    await expect(dialog.getByLabel('Справочник')).toHaveValue('bank');
     await dialog.getByRole('button', { name: 'Отправить запрос' }).click();
-    await expect(dialog).toContainText('Опишите, что добавить');
-    await dialog.getByLabel('Справочник').selectOption({ label: 'Банковские провайдеры' });
-    await dialog.getByLabel('Что добавить').fill(what);
-    await dialog.getByLabel('Комментарий').fill('Нужен для реквизитов');
+    await expect(dialog).toContainText('Заполните «Название»');
+    await dialog.getByLabel('Название').fill('Банк для реквизитов');
     await dialog.getByRole('button', { name: 'Отправить запрос' }).click();
-    const toast = page
-      .getByRole('status')
-      .filter({ hasText: 'Запрос отправлен администратору платформы' });
-    await expect(toast).toBeVisible();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'В демо-версии запросы не отправляются' }),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Отмена' }).click();
+    await discardChanges(page);
     await expect(dialog).toBeHidden();
 
-    await toast.getByRole('button', { name: 'Мои запросы' }).click();
+    await add('Мои запросы');
     const mine = page.getByRole('dialog', { name: 'Мои запросы' });
-    const row = mine.locator('[data-mini-table] tr').filter({ hasText: what });
-    await expect(row).toHaveCount(1);
-    await expect(row).toContainText('Банковские провайдеры');
-    await expect(row).toContainText('Нужен для реквизитов');
-    await expect(row).toContainText('Новый');
-    await row.click();
-    const view = page.getByRole('dialog', { name: what });
-    await expect(view).toContainText('Ответа пока нет');
-    await view.getByRole('button', { name: 'Готово' }).click();
+    await expect(mine.locator('[data-rq-plate="open"]')).toBeVisible();
     await mine.getByRole('button', { name: 'Готово' }).click();
     await expect(mine).toBeHidden();
-
-    // «Мои запросы» есть и в «+ Добавить».
-    await add('Мои запросы');
-    await expect(mine.locator('[data-mini-table] tr').filter({ hasText: what })).toHaveCount(1);
   });
 });

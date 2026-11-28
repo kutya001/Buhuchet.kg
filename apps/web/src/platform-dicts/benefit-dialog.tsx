@@ -45,6 +45,7 @@ import {
   type GkedFieldError,
 } from './gked-rule-fields';
 import { fetchAdminDictValue, reportTypeOptionsQuery } from './pdicts-data';
+import { savedValue } from './saved-value';
 
 const pd = api.api.admin['platform-dicts'];
 
@@ -123,11 +124,17 @@ export function BenefitDialog({
   onClose,
   item,
   onDone,
+  prefill,
+  onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   item: AdminDictValue | null;
   onDone: () => void;
+  /** Поля нового значения, заполненные заранее (Админка → «Запросы» → «Добавить в справочник»). */
+  prefill?: { name?: string; code?: string };
+  /** Новое значение сохранено: его код и название — ссылка «Запись» у «Добавлено». */
+  onSaved?: (saved: { code: string; name: string }) => void;
 }) {
   const t = useT();
   const toast = useToast();
@@ -147,7 +154,7 @@ export function BenefitDialog({
     formState: { errors, isSubmitting, isDirty },
   } = useForm<BenefitValueFormInput, unknown, BenefitValueForm>({
     resolver: zodResolver(BenefitValueForm),
-    defaultValues: formOf(item),
+    defaultValues: { ...formOf(item), ...prefill },
   });
   // «Виды деятельности (ГКЭД)» и «Предупреждать при ГКЭД» статуса (задача 2.38).
   const gked = useGkedRuleDraft(item?.data.gked, { warn: 'status' });
@@ -202,6 +209,7 @@ export function BenefitDialog({
           : pd[':dict'].$post({ param: { dict: 'benefits' }, json }),
       );
       if (res.ok) {
+        if (!current && onSaved) savedValue(res.data, onSaved);
         onDone();
         onClose();
         return toast(t('pdicts.toast.saved'), { icon: 'check' });
