@@ -472,7 +472,8 @@ export function postRequestMessageHandler(
         kind: row.kind,
         org: (await contextOrgName(tx)) ?? '',
         topic: row.topic,
-        text,
+        // Сообщение из одних снимков (прототип `reqSay`): администратору — подпись вместо текста.
+        text: text || t('rq.shots.only'),
         n,
       });
       return { card: (await getRequestCard(tx, viewer, id))!, queued };

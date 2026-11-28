@@ -376,7 +376,7 @@ describe.skipIf(!databaseAvailable())('Пакет 28.11.2026, этап 0: осн
         tx.insert(requestShots).values({
           orgId: a.orgId,
           requestId: req.id,
-          storageKey: `org/${a.orgId}/requests/${randomUUID()}`,
+          storageKey: `platform/requests/${a.orgId}/${randomUUID()}`,
           name: 'снимок.png',
           size: 1024,
           mime: 'image/png',
@@ -828,7 +828,7 @@ describe.skipIf(!databaseAvailable())('Пакет 28.11.2026, этап 0: осн
           tx.insert(requestShots).values({
             orgId: b.orgId,
             requestId: req.id,
-            storageKey: `org/${b.orgId}/requests/${randomUUID()}`,
+            storageKey: `platform/requests/${b.orgId}/${randomUUID()}`,
             name: 'снимок.png',
             size: 1024,
             mime: 'image/png',
@@ -920,7 +920,7 @@ describe.skipIf(!databaseAvailable())('Пакет 28.11.2026, этап 0: осн
       ).rejects.toEqual(permissionDenied);
     });
 
-    it('снимок — под ключом своей организации и к сообщению того же запроса', async () => {
+    it('снимок — в папке платформы под номером своей организации (0182) и к сообщению того же запроса', async () => {
       const one = await newRequest(a, staff.userId, 'Снимок 1');
       const two = await newRequest(a, staff.userId, 'Снимок 2');
       const [msg] = await inOrg(a, staff.userId, (tx) =>
@@ -942,13 +942,17 @@ describe.skipIf(!databaseAvailable())('Пакет 28.11.2026, этап 0: осн
             createdBy: staff.userId,
           }),
         );
-      await expect(shot(one.id, `org/${b.orgId}/requests/${randomUUID()}`)).rejects.toEqual(
+      await expect(shot(one.id, `platform/requests/${b.orgId}/${randomUUID()}`)).rejects.toEqual(
         permissionDenied,
       );
-      await expect(shot(two.id, `org/${a.orgId}/requests/${randomUUID()}`)).rejects.toEqual(
+      await expect(shot(two.id, `platform/requests/${a.orgId}/${randomUUID()}`)).rejects.toEqual(
         permissionDenied,
       );
-      await shot(one.id, `org/${a.orgId}/requests/${randomUUID()}`);
+      // Папка организации `org/` — не для снимков: её считают память и «Проверка хранилища».
+      await expect(shot(one.id, `org/${a.orgId}/requests/${randomUUID()}`)).rejects.toEqual(
+        permissionDenied,
+      );
+      await shot(one.id, `platform/requests/${a.orgId}/${randomUUID()}`);
     });
 
     it('роль Витрины организации видит только «Добавить в справочник», Админки — все запросы', async () => {

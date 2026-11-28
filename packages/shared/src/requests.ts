@@ -130,6 +130,26 @@ export const RequestFeedItem = z.object({
 });
 export type RequestFeedItem = z.infer<typeof RequestFeedItem>;
 
+/** Снимок экрана: к самому запросу (`n` пусто) или к сообщению ленты `n`; файл — по временной ссылке. */
+export const RequestShot = z.object({
+  id: Uuid,
+  n: z.number().int().nullable(),
+  name: z.string(),
+  size: z.number().int(),
+});
+export type RequestShot = z.infer<typeof RequestShot>;
+
+/**
+ * Приложить снимок (тело запроса — сама картинка PNG или JPG): к запросу (`n` = 0) или к сообщению `n`
+ * сразу после его отправки; `name` — имя файла.
+ */
+export const RequestShotQuery = z.object({
+  id: Uuid,
+  n: z.coerce.number().int().min(0).max(100000),
+  name: z.string().max(400).default(''),
+});
+export const RequestShotParams = z.object({ id: Uuid, shot: Uuid });
+
 const cardBase = {
   id: Uuid,
   no: z.number().int(),
@@ -147,6 +167,7 @@ const cardBase = {
   addedLink: RequestAddedLink.nullable(),
   version: z.number().int(),
   feed: z.array(RequestFeedItem),
+  shots: z.array(RequestShot),
 };
 
 /**
@@ -161,9 +182,13 @@ export const RequestCard = z.object({
 });
 export type RequestCard = z.infer<typeof RequestCard>;
 
-export const RequestMessageBody = z.strictObject({
-  text: Required(REQUEST_LIMITS.text, 'rq.err.text'),
-});
+/** «Написать»: текст или только снимки (`shots` — сколько их пойдёт следом, прототип `reqSay`). */
+export const RequestMessageBody = z
+  .strictObject({
+    text: Text(REQUEST_LIMITS.text).default(''),
+    shots: z.number().int().min(0).max(REQUEST_LIMITS.shots).default(0),
+  })
+  .refine((x) => x.shots > 0 || visible(x.text), { message: 'rq.err.text', path: ['text'] });
 export type RequestMessageBody = z.input<typeof RequestMessageBody>;
 
 /* ───────────── Админка → «Запросы» ───────────── */
@@ -237,10 +262,13 @@ export const AdminRequestCard = z.object({
 export type AdminRequestCard = z.infer<typeof AdminRequestCard>;
 
 /** «Ответить» и «Спросить у автора». */
-export const AdminRequestSayBody = z.strictObject({
-  kind: z.enum(['msg', 'ask']),
-  text: Required(REQUEST_LIMITS.text, 'rq.err.text'),
-});
+export const AdminRequestSayBody = z
+  .strictObject({
+    kind: z.enum(['msg', 'ask']),
+    text: Text(REQUEST_LIMITS.text).default(''),
+    shots: z.number().int().min(0).max(REQUEST_LIMITS.shots).default(0),
+  })
+  .refine((x) => x.shots > 0 || visible(x.text), { message: 'rq.err.text', path: ['text'] });
 export type AdminRequestSayBody = z.input<typeof AdminRequestSayBody>;
 
 export const AdminRequestNoteBody = z.strictObject({

@@ -34,7 +34,11 @@ import { dictsModule } from './modules/dicts';
 import { filesModule } from './modules/files';
 import { LOGO_PATH } from './modules/org/logo';
 import { reportsModule } from './modules/reports';
-import { requestsModule } from './modules/requests';
+import {
+  ADMIN_REQUEST_SHOT_UPLOAD_PATH,
+  REQUEST_SHOT_UPLOAD_PATH,
+  requestsModule,
+} from './modules/requests';
 import { rolesModule } from './modules/roles';
 import { staffModule } from './modules/staff';
 import { systemModule } from './modules/system';
@@ -52,7 +56,8 @@ const API_BODY_LIMIT = 1024 * 1024;
  * Логотип организации и картинки новостей (до 2 МБ) идут через API: сервер проверяет, что это
  * картинка, до сохранения. Файл «Ввода из Excel» показателей (до 4 МБ) разбирается сервером и нигде
  * не хранится. Обложка видео (JPEG до 2 МБ) — так же; сам видеофайл идёт в хранилище по частям.
- * Картинка рассылки Telegram (до 2 МБ, поток Т, задача Т6) — как картинка новости.
+ * Картинка рассылки Telegram (до 2 МБ, поток Т, задача Т6) — как картинка новости. Снимок экрана к
+ * запросу администратору (до 5 МБ, доработки 28.11.2026) — так же.
  */
 const OWN_BODY_LIMIT_PATHS: ReadonlySet<string> = new Set([
   LOGO_PATH,
@@ -60,6 +65,8 @@ const OWN_BODY_LIMIT_PATHS: ReadonlySet<string> = new Set([
   ...KPI_IMPORT_UPLOAD_PATHS,
   NEWS_IMAGE_UPLOAD_PATH,
   CAST_IMAGE_UPLOAD_PATH,
+  REQUEST_SHOT_UPLOAD_PATH,
+  ADMIN_REQUEST_SHOT_UPLOAD_PATH,
 ]);
 
 /** Приложение API. Монтируется по пути /api (Next.js catch-all или отдельный сервер). */

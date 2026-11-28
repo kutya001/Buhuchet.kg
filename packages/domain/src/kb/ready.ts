@@ -25,6 +25,8 @@ export type KbDoneRule =
       anyField?: readonly string[];
       /** Поле получило это значение. */
       change?: { field: string; to: HistoryValue };
+      /** Поле получило одно из этих значений (вид запроса «Ошибка» или «Опечатка»). */
+      anyChange?: readonly { field: string; to: HistoryValue }[];
     }
   /**
    * Смена статуса записи самим пользователем («История статусов», `status_history`; откат не
@@ -312,6 +314,21 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   xls: { module: 'cps' },
   stats: { module: 'reports' },
   swipe: { module: 'reports' },
+  // «Сообщить об ошибке или опечатке» (доработки 28.11.2026, этап 3; прототип `KB_EV['rq.bug']`: «Запрос
+  // № … отправлен: Ошибка | Опечатка»): свой запрос этого вида. Модуля у запросов нет — кнопка в верхней
+  // панели; шаг виден и в демо-организации, как в прототипе (у шага нет `feat`).
+  rqbug: {
+    module: null,
+    done: {
+      kind: 'history',
+      entity: 'dict_request',
+      actions: ['create'],
+      anyChange: [
+        { field: 'kind', to: 'bug' },
+        { field: 'kind', to: 'typo' },
+      ],
+    },
+  },
   // Админка (задачи 2.35–2.37, 2.40). «Выгрузить и загрузить через Excel» — первое применение
   // загрузки (экран отмечает `pdload`, прототип: загрузка этого администратора сегодня).
   'a-dicts': { module: 'pdicts' },

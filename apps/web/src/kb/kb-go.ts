@@ -153,6 +153,9 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   xls: { module: 'cps', tab: 'all', flash: 'main [data-grid-export]' },
   stats: { module: 'reports', tab: 'week', flash: '[data-stats-toggle]' },
   swipe: { module: 'reports', tab: 'week', flash: '[data-tabrow]' },
+  // «Сообщить об ошибке или опечатке» (пакет 28.11, этап 3): своего места у шага в прототипе нет —
+  // подсвечивается экран (`kbBind`: `#mbody`).
+  rqbug: { module: null, flash: 'main' },
   // Админка.
   'a-dicts': { module: 'pdicts', tab: 'regimes', flash: 'main' },
   'a-types': { module: 'pdicts', tab: 'types', flash: LIST },

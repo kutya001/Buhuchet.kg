@@ -55,7 +55,7 @@ import { ProfileWindow } from '../profile/profile-window';
 import { QueryProvider } from '../query';
 import { useModuleStats } from '../lists/stats';
 import { ModuleScreen, screenHasPlates } from '../screens/module-screen';
-import { RequestsButton, RequestsHost } from '../requests/requests-host';
+import { RequestsAnywhere, RequestsButton, RequestsHost } from '../requests/requests-host';
 import { ShellBell } from './bell';
 import { skipNextIntro } from './brand-intro';
 import { PHONE_QUERY, saveNavHidden, saveTree, saveWide, toggleTheme } from './browser';
@@ -597,287 +597,291 @@ function ShellPage({
 
   return (
     <ShellContext.Provider value={state}>
-      <KbProviders
-        kb={kb.controls}
-        news={news.controls}
-        welcome={welcome.controls}
-        video={video.controls}
-      >
-        <AppFrame
-          navHidden={navHidden}
-          wide={wide}
-          paneLabel={title}
-          pageKey={`${moduleId ?? ''}/${tabId ?? ''}`}
-          side={
-            <SideNav
-              mode={mode}
-              modules={modules}
-              activeModule={moduleId}
-              activeTab={tabId}
-              openIds={openIds}
-              onToggle={toggleBranch}
-              labels={{
-                nav: t('shell.modules'),
-                expand: t('shell.expand_tabs'),
-                collapse: t('shell.collapse_tabs'),
-              }}
-              Link={NextLink}
-              footer={
-                <>
-                  {me.organization && (
-                    <SideOrg
-                      name={me.organization.name}
-                      sub={
-                        me.organization.inn ? t('shell.org_inn', { inn: me.organization.inn }) : ''
-                      }
-                      title={t('shell.org_profile')}
-                      onClick={() => setOrgOpen(true)}
-                    />
-                  )}
-                  <SideFootRow>
-                    <SideFootButton
-                      icon="user"
-                      label={t('shell.profile_short')}
-                      title={t('profile.title')}
-                      onClick={() => setProfileOpen(true)}
-                    />
-                    <SideFootButton
-                      icon="logout"
-                      label={t('shell.logout_short')}
-                      title={t('shell.logout')}
-                      onClick={() => requestLogout()}
-                      disabled={leaving}
-                    />
-                  </SideFootRow>
-                </>
-              }
-            />
-          }
-          topBar={
-            <TopBar
-              title={shortTitle}
-              fullTitle={currentTab ? `${title} · ${currentTab.label}` : title}
-              menu={{
-                label: t('shell.menu'),
-                onClick: toggleNav,
-                panel: {
-                  label: t(navHidden ? 'shell.nav_expand' : 'shell.nav_collapse'),
-                  expanded: !navHidden,
-                },
-                // Непрочитанные новости — обычная точка у «Меню», цветная — только у показателей
-                // (прототип renderSheetDot).
-                ...menuDot(phone.other),
-              }}
-              info={{
-                label: t('shell.help_here_label'),
-                title: t('shell.help_here'),
-                content: (close) => (
-                  <ModuleHelp
-                    title={title}
-                    desc={desc}
-                    // До четырёх действий «+ Добавить» (прототип v138 `modHelpPop`).
-                    actions={actions.slice(0, 4)}
-                    onAdd={(actionId) => {
-                      close();
-                      requestAdd(actionId);
-                    }}
-                    onShow={() => {
-                      close();
-                      kb.controls.showScreen();
-                    }}
-                    onVideo={
-                      topVideo
-                        ? () => {
-                            close();
-                            video.controls.open(topVideo.id);
-                          }
-                        : null
-                    }
-                    onAll={() => {
-                      close();
-                      // Фокус — на «?»: окно помощи после закрытия вернёт его сюда, а не в никуда
-                      // (кнопки окошка к тому времени уже нет).
-                      document.querySelector<HTMLElement>('header [data-module-help]')?.focus();
-                      openHelp();
-                    }}
-                  />
-                ),
-              }}
-              search={{
-                value: search,
-                onChange: (value) => {
-                  setSearch(value);
-                  if (value.trim()) kb.controls.hit('search');
-                },
-                placeholder: t('shell.search'),
-                openLabel: t('shell.search_open'),
-              }}
-              clock={<Clock initial={serverNow} />}
-              wide={{
-                on: wide,
-                label: t(wide ? 'shell.wide_off' : 'shell.wide_on'),
-                onToggle: toggleWide,
-              }}
-              bell={
-                me.organization ? (
+      <RequestsAnywhere on={!!me.organization && !access.admin}>
+        <KbProviders
+          kb={kb.controls}
+          news={news.controls}
+          welcome={welcome.controls}
+          video={video.controls}
+        >
+          <AppFrame
+            navHidden={navHidden}
+            wide={wide}
+            paneLabel={title}
+            pageKey={`${moduleId ?? ''}/${tabId ?? ''}`}
+            side={
+              <SideNav
+                mode={mode}
+                modules={modules}
+                activeModule={moduleId}
+                activeTab={tabId}
+                openIds={openIds}
+                onToggle={toggleBranch}
+                labels={{
+                  nav: t('shell.modules'),
+                  expand: t('shell.expand_tabs'),
+                  collapse: t('shell.collapse_tabs'),
+                }}
+                Link={NextLink}
+                footer={
                   <>
-                    <RequestsButton />
-                    <ShellBell />
-                  </>
-                ) : (
-                  <ShellBell />
-                )
-              }
-              theme={{
-                label: t('shell.theme'),
-                title: t('shell.theme_title'),
-                onToggle: toggleTheme,
-              }}
-            />
-          }
-          bottomNav={
-            <BottomNav
-              modules={phone.bottom}
-              active={moduleId}
-              label={t('shell.modules')}
-              Link={NextLink}
-            />
-          }
-          sheet={
-            <BottomSheet
-              open={sheetOpen}
-              onClose={() => setSheetOpen(false)}
-              label={t('shell.menu')}
-            >
-              {(leave) => (
-                <PhoneMenu
-                  modules={phone.other}
-                  active={moduleId}
-                  label={t('shell.other_modules')}
-                  // Выбор модуля закрывает панель; уже открытый модуль — просто закрывает.
-                  onSelect={(e, m) => {
-                    if (m.href === pathname) {
-                      e.preventDefault();
-                      setSheetOpen(false);
-                    } else {
-                      leave();
-                    }
-                  }}
-                  Link={ReplaceLink}
-                  footer={
-                    <>
-                      {me.organization && (
-                        <SideOrg
-                          name={me.organization.name}
-                          sub={t('shell.org_profile')}
-                          title={t('shell.org_profile')}
-                          onClick={() => {
-                            setSheetOpen(false);
-                            setOrgOpen(true);
-                          }}
-                        />
-                      )}
-                      <SheetAction
-                        icon="user"
-                        avatar={initials(fullName)}
-                        label={t('profile.title')}
-                        sub={fullName}
-                        onClick={() => {
-                          setSheetOpen(false);
-                          setProfileOpen(true);
-                        }}
+                    {me.organization && (
+                      <SideOrg
+                        name={me.organization.name}
+                        sub={
+                          me.organization.inn
+                            ? t('shell.org_inn', { inn: me.organization.inn })
+                            : ''
+                        }
+                        title={t('shell.org_profile')}
+                        onClick={() => setOrgOpen(true)}
                       />
-                      <SheetAction
+                    )}
+                    <SideFootRow>
+                      <SideFootButton
+                        icon="user"
+                        label={t('shell.profile_short')}
+                        title={t('profile.title')}
+                        onClick={() => setProfileOpen(true)}
+                      />
+                      <SideFootButton
                         icon="logout"
-                        label={t('shell.logout')}
-                        onClick={() => {
-                          leave();
-                          requestLogout(true);
-                        }}
+                        label={t('shell.logout_short')}
+                        title={t('shell.logout')}
+                        onClick={() => requestLogout()}
                         disabled={leaving}
                       />
+                    </SideFootRow>
+                  </>
+                }
+              />
+            }
+            topBar={
+              <TopBar
+                title={shortTitle}
+                fullTitle={currentTab ? `${title} · ${currentTab.label}` : title}
+                menu={{
+                  label: t('shell.menu'),
+                  onClick: toggleNav,
+                  panel: {
+                    label: t(navHidden ? 'shell.nav_expand' : 'shell.nav_collapse'),
+                    expanded: !navHidden,
+                  },
+                  // Непрочитанные новости — обычная точка у «Меню», цветная — только у показателей
+                  // (прототип renderSheetDot).
+                  ...menuDot(phone.other),
+                }}
+                info={{
+                  label: t('shell.help_here_label'),
+                  title: t('shell.help_here'),
+                  content: (close) => (
+                    <ModuleHelp
+                      title={title}
+                      desc={desc}
+                      // До четырёх действий «+ Добавить» (прототип v138 `modHelpPop`).
+                      actions={actions.slice(0, 4)}
+                      onAdd={(actionId) => {
+                        close();
+                        requestAdd(actionId);
+                      }}
+                      onShow={() => {
+                        close();
+                        kb.controls.showScreen();
+                      }}
+                      onVideo={
+                        topVideo
+                          ? () => {
+                              close();
+                              video.controls.open(topVideo.id);
+                            }
+                          : null
+                      }
+                      onAll={() => {
+                        close();
+                        // Фокус — на «?»: окно помощи после закрытия вернёт его сюда, а не в никуда
+                        // (кнопки окошка к тому времени уже нет).
+                        document.querySelector<HTMLElement>('header [data-module-help]')?.focus();
+                        openHelp();
+                      }}
+                    />
+                  ),
+                }}
+                search={{
+                  value: search,
+                  onChange: (value) => {
+                    setSearch(value);
+                    if (value.trim()) kb.controls.hit('search');
+                  },
+                  placeholder: t('shell.search'),
+                  openLabel: t('shell.search_open'),
+                }}
+                clock={<Clock initial={serverNow} />}
+                wide={{
+                  on: wide,
+                  label: t(wide ? 'shell.wide_off' : 'shell.wide_on'),
+                  onToggle: toggleWide,
+                }}
+                bell={
+                  me.organization ? (
+                    <>
+                      <RequestsButton />
+                      <ShellBell />
                     </>
-                  }
-                />
-              )}
-            </BottomSheet>
-          }
-        >
-          {current && (
-            <ModuleTabRow
-              moduleId={current.id as MenuModuleId}
-              plates={screenHasPlates(current.id as MenuModuleId, tabId)}
-              tabs={current.tabs}
-              activeTab={tabId}
-              label={title}
-              addActions={actions}
-              addLabel={t('btn.add')}
-              onAdd={requestAdd}
-              Link={NextLink}
+                  ) : (
+                    <ShellBell />
+                  )
+                }
+                theme={{
+                  label: t('shell.theme'),
+                  title: t('shell.theme_title'),
+                  onToggle: toggleTheme,
+                }}
+              />
+            }
+            bottomNav={
+              <BottomNav
+                modules={phone.bottom}
+                active={moduleId}
+                label={t('shell.modules')}
+                Link={NextLink}
+              />
+            }
+            sheet={
+              <BottomSheet
+                open={sheetOpen}
+                onClose={() => setSheetOpen(false)}
+                label={t('shell.menu')}
+              >
+                {(leave) => (
+                  <PhoneMenu
+                    modules={phone.other}
+                    active={moduleId}
+                    label={t('shell.other_modules')}
+                    // Выбор модуля закрывает панель; уже открытый модуль — просто закрывает.
+                    onSelect={(e, m) => {
+                      if (m.href === pathname) {
+                        e.preventDefault();
+                        setSheetOpen(false);
+                      } else {
+                        leave();
+                      }
+                    }}
+                    Link={ReplaceLink}
+                    footer={
+                      <>
+                        {me.organization && (
+                          <SideOrg
+                            name={me.organization.name}
+                            sub={t('shell.org_profile')}
+                            title={t('shell.org_profile')}
+                            onClick={() => {
+                              setSheetOpen(false);
+                              setOrgOpen(true);
+                            }}
+                          />
+                        )}
+                        <SheetAction
+                          icon="user"
+                          avatar={initials(fullName)}
+                          label={t('profile.title')}
+                          sub={fullName}
+                          onClick={() => {
+                            setSheetOpen(false);
+                            setProfileOpen(true);
+                          }}
+                        />
+                        <SheetAction
+                          icon="logout"
+                          label={t('shell.logout')}
+                          onClick={() => {
+                            leave();
+                            requestLogout(true);
+                          }}
+                          disabled={leaving}
+                        />
+                      </>
+                    }
+                  />
+                )}
+              </BottomSheet>
+            }
+          >
+            {current && (
+              <ModuleTabRow
+                moduleId={current.id as MenuModuleId}
+                plates={screenHasPlates(current.id as MenuModuleId, tabId)}
+                tabs={current.tabs}
+                activeTab={tabId}
+                label={title}
+                addActions={actions}
+                addLabel={t('btn.add')}
+                onAdd={requestAdd}
+                Link={NextLink}
+              />
+            )}
+            <SubRenewBar access={access} />
+            {staffLock ? (
+              <SubClosedScreen />
+            ) : current ? (
+              <TabPager
+                tabs={current.tabs.map((tab) => tab.id)}
+                activeTab={tabId}
+                scope={current.id}
+                renderTab={(tab) => (
+                  <ModuleScreen moduleId={current.id as MenuModuleId} tabId={tab} />
+                )}
+                onSwipe={(tab) => {
+                  kb.controls.hit('swipe');
+                  router.replace(tabHref(current.id as MenuModuleId, tab), { scroll: false });
+                }}
+              >
+                {children}
+              </TabPager>
+            ) : (
+              children
+            )}
+          </AppFrame>
+          {kb.overlays}
+          {news.overlays}
+          {welcome.overlays}
+          {video.overlays}
+          {me.organization ? <ContractorCardHost /> : null}
+          <RequestsHost />
+          {me.organization ? <MemFullHost access={access} /> : null}
+          {me.organization ? <ProjectCardHost /> : null}
+          {/* «?» без статьи о модуле — описание модуля (прототип kb.js kbHelp). */}
+          <Modal
+            open={helpOpen}
+            onClose={() => setHelpOpen(false)}
+            size="mid"
+            title={title}
+            sub={t('kb.title')}
+            footer={<HelpFooter kbHref={moduleHref('kb', access)} />}
+          >
+            <VideoHelpBlock module={moduleId} />
+            <p className="m-0 leading-[1.6]">{desc}</p>
+            <p className="m-0 text-muted">{t('kb.no_article')}</p>
+          </Modal>
+          <ProfileWindow open={profileOpen} onClose={() => setProfileOpen(false)} me={me} />
+          {me.organization && (
+            <OrgProfileWindow
+              open={orgOpen}
+              onClose={() => setOrgOpen(false)}
+              name={me.organization.name}
+              canEdit={access.can('org')}
             />
           )}
-          <SubRenewBar access={access} />
-          {staffLock ? (
-            <SubClosedScreen />
-          ) : current ? (
-            <TabPager
-              tabs={current.tabs.map((tab) => tab.id)}
-              activeTab={tabId}
-              scope={current.id}
-              renderTab={(tab) => (
-                <ModuleScreen moduleId={current.id as MenuModuleId} tabId={tab} />
-              )}
-              onSwipe={(tab) => {
-                kb.controls.hit('swipe');
-                router.replace(tabHref(current.id as MenuModuleId, tab), { scroll: false });
-              }}
-            >
-              {children}
-            </TabPager>
-          ) : (
-            children
-          )}
-        </AppFrame>
-        {kb.overlays}
-        {news.overlays}
-        {welcome.overlays}
-        {video.overlays}
-        {me.organization ? <ContractorCardHost /> : null}
-        <RequestsHost />
-        {me.organization ? <MemFullHost access={access} /> : null}
-        {me.organization ? <ProjectCardHost /> : null}
-        {/* «?» без статьи о модуле — описание модуля (прототип kb.js kbHelp). */}
-        <Modal
-          open={helpOpen}
-          onClose={() => setHelpOpen(false)}
-          size="mid"
-          title={title}
-          sub={t('kb.title')}
-          footer={<HelpFooter kbHref={moduleHref('kb', access)} />}
-        >
-          <VideoHelpBlock module={moduleId} />
-          <p className="m-0 leading-[1.6]">{desc}</p>
-          <p className="m-0 text-muted">{t('kb.no_article')}</p>
-        </Modal>
-        <ProfileWindow open={profileOpen} onClose={() => setProfileOpen(false)} me={me} />
-        {me.organization && (
-          <OrgProfileWindow
-            open={orgOpen}
-            onClose={() => setOrgOpen(false)}
-            name={me.organization.name}
-            canEdit={access.can('org')}
+          <ConfirmDialog
+            open={askLogout !== null}
+            onClose={() => setAskLogout(null)}
+            title={t('shell.logout_discard_title')}
+            text={t('shell.logout_discard_text')}
+            ok={t('shell.logout_discard_ok')}
+            danger
+            onConfirm={() => void logout(askLogout?.replace ?? false)}
           />
-        )}
-        <ConfirmDialog
-          open={askLogout !== null}
-          onClose={() => setAskLogout(null)}
-          title={t('shell.logout_discard_title')}
-          text={t('shell.logout_discard_text')}
-          ok={t('shell.logout_discard_ok')}
-          danger
-          onConfirm={() => void logout(askLogout?.replace ?? false)}
-        />
-      </KbProviders>
+        </KbProviders>
+      </RequestsAnywhere>
     </ShellContext.Provider>
   );
 }

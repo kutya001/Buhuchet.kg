@@ -126,14 +126,26 @@ export function putRequestCard(client: QueryClient, card: RequestCard | AdminReq
 
 /** Действия карточки: ответ — карточка целиком (`RequestCard` или `AdminRequestCard`) или ошибка. */
 export const requestCalls = {
-  message: (id: string, text: string) =>
-    callApi(() => mine[':id'].messages.$post({ param: { id }, json: { text } })),
+  message: (id: string, text: string, shots = 0) =>
+    callApi(() => mine[':id'].messages.$post({ param: { id }, json: { text, shots } })),
   withdraw: (id: string) => callApi(() => mine[':id'].withdraw.$post({ param: { id } })),
   take: (id: string) => callApi(() => admin[':id'].take.$post({ param: { id } })),
-  say: (id: string, kind: 'msg' | 'ask', text: string) =>
-    callApi(() => admin[':id'].say.$post({ param: { id }, json: { kind, text } })),
+  say: (id: string, kind: 'msg' | 'ask', text: string, shots = 0) =>
+    callApi(() => admin[':id'].say.$post({ param: { id }, json: { kind, text, shots } })),
   note: (id: string, text: string) =>
     callApi(() => admin[':id'].note.$post({ param: { id }, json: { text } })),
   close: (id: string, body: AdminRequestCloseBody) =>
     callApi(() => admin[':id'].close.$post({ param: { id }, json: body })),
+  /** Снимок экрана к запросу (`n` = 0) или сообщению `n`: картинка телом запроса, ответ — карточка. */
+  shot: (side: 'org' | 'admin', id: string, n: number, file: File, name: string) => {
+    const query = { id, n: String(n), name };
+    const init = { headers: { 'content-type': file.type }, init: { body: file } };
+    return callApi(() =>
+      side === 'org' ? mine.shots.$put({ query }, init) : admin.shots.$put({ query }, init),
+    );
+  },
 };
+
+/** Адрес снимка: переход на ссылку хранилища на 15 минут (свой у организации и Админки). */
+export const requestShotHref = (side: 'org' | 'admin', id: string, shot: string) =>
+  `/api/${side === 'org' ? '' : 'admin/'}requests/${encodeURIComponent(id)}/shots/${encodeURIComponent(shot)}`;
