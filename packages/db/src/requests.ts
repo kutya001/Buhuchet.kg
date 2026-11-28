@@ -42,6 +42,7 @@ import {
   gkedItems,
   requestMessages,
   requestNotes,
+  requestShots,
   users,
 } from './schema';
 import { listTaxes } from './taxes';
@@ -485,6 +486,16 @@ export interface RequestCardRow {
   addedLink: { dict: string; code: string; name: string } | null;
   version: number;
   feed: RequestFeedRow[];
+  shots: RequestShotRow[];
+}
+
+/** Снимок экрана: к самому запросу (`n` пусто) или к сообщению ленты с номером `n`. */
+export interface RequestShotRow {
+  id: string;
+  n: number | null;
+  name: string;
+  size: number;
+  mime: string;
 }
 
 const cardFields = {
@@ -529,11 +540,121 @@ async function feedOf(tx: Tx, id: string): Promise<RequestFeedRow[]> {
     .orderBy(asc(m.n));
 }
 
+async function shotsOf(tx: Tx, id: string): Promise<RequestShotRow[]> {
+  const s = requestShots;
+  const m = requestMessages;
+  return tx
+    .select({ id: s.id, n: m.n, name: s.name, size: s.size, mime: s.mime })
+    .from(s)
+    .leftJoin(m, eq(m.id, s.messageId))
+    .where(eq(s.requestId, id))
+    .orderBy(asc(s.createdAt), asc(s.id));
+}
+
 async function cardOf(tx: Tx, where: SQL, lock: boolean): Promise<RequestCardRow | null> {
   const q = tx.select(cardFields).from(r).where(where);
   const [row] = lock ? await q.for('update', { of: r }) : await q;
   if (!row) return null;
-  return { ...row, form: row.form ?? {}, where: row.where ?? null, feed: await feedOf(tx, row.id) };
+  const [feed, shots] = [await feedOf(tx, row.id), await shotsOf(tx, row.id)];
+  return { ...row, form: row.form ?? {}, where: row.where ?? null, feed, shots };
+}
+
+/* ───────────── Снимки экрана ───────────── */
+
+/**
+ * Куда положить снимок (блок 2, пункт 4): к самому запросу (`n` = 0) — только его автор; к сообщению
+ * `n` — только автор сообщения (администратор платформы — к своему сообщению администратора). Не позже
+ * `REQUEST_SHOT_MINUTES` минут после запроса или сообщения: снимки отправляются сразу вслед за ним
+ * (прототип прикладывает их к той же отправке). Вызывать в транзакции с заблокированным запросом.
+ * Ответ — номер сообщения (пусто — к запросу) и сколько снимков там уже есть; null — некуда.
+ */
+export async function requestShotSlot(
+  tx: Tx,
+  row: RequestCardRow,
+  n: number,
+  opts: { byAdmin: boolean; minutes: number },
+): Promise<{ messageId: string | null; count: number } | null> {
+  const fresh = (at: SQL) => sql`${at} > now() - make_interval(mins => ${opts.minutes}::int)`;
+  let messageId: string | null = null;
+  if (n === 0) {
+    if (opts.byAdmin) return null;
+    const [ok] = await tx
+      .select({ id: r.id })
+      .from(r)
+      .where(
+        and(
+          eq(r.id, row.id),
+          sql`${r.createdBy} = app.current_user_id()`,
+          fresh(sql`${r.createdAt}`),
+        ),
+      );
+    if (!ok) return null;
+  } else {
+    const m = requestMessages;
+    const [msg] = await tx
+      .select({ id: m.id })
+      .from(m)
+      .where(
+        and(
+          eq(m.requestId, row.id),
+          eq(m.n, n),
+          sql`${m.kind} in ('msg', 'ask')`,
+          eq(m.byAdmin, opts.byAdmin),
+          sql`${m.authorUserId} = app.current_user_id()`,
+          fresh(sql`${m.createdAt}`),
+        ),
+      );
+    if (!msg) return null;
+    messageId = msg.id;
+  }
+  const s = requestShots;
+  const [c] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(s)
+    .where(
+      and(
+        eq(s.requestId, row.id),
+        messageId ? eq(s.messageId, messageId) : sql`${s.messageId} is null`,
+      ),
+    );
+  return { messageId, count: c?.count ?? 0 };
+}
+
+/** Записать снимок: организация запроса, автор — вошедший, время — база. */
+export async function insertRequestShot(
+  tx: Tx,
+  row: RequestCardRow,
+  shot: { messageId: string | null; storageKey: string; name: string; size: number; mime: string },
+): Promise<string> {
+  const [x] = await tx
+    .insert(requestShots)
+    .values({
+      orgId: row.orgId,
+      requestId: row.id,
+      messageId: shot.messageId,
+      storageKey: shot.storageKey,
+      name: shot.name,
+      size: shot.size,
+      mime: shot.mime,
+      createdBy: sql`app.current_user_id()`,
+      createdAt: sql`now()`,
+    })
+    .returning({ id: requestShots.id });
+  return x!.id;
+}
+
+/** Ключ хранилища и тип снимка запроса (запрос уже проверен вызывающим на видимость). */
+export async function requestShotFile(
+  tx: Tx,
+  requestId: string,
+  shotId: string,
+): Promise<{ storageKey: string; name: string; mime: string } | null> {
+  const s = requestShots;
+  const [x] = await tx
+    .select({ storageKey: s.storageKey, name: s.name, mime: s.mime })
+    .from(s)
+    .where(and(eq(s.requestId, requestId), eq(s.id, shotId)));
+  return x ?? null;
 }
 
 /** Карточка запроса глазами организации; невидимый вошедшему — null (как чужой организации). */

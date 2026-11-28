@@ -1,6 +1,6 @@
 'use client';
 
-import type { RequestKind } from '@buhuchet/domain';
+import { REQUEST_TYPO_MAX, type RequestKind } from '@buhuchet/domain';
 import { MenuItems, Popover, type MenuItem, type PopoverProps } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
@@ -9,6 +9,29 @@ import { useShell } from '../shell/context';
 import { requestWhereOf, topWindowTitle } from './request-look';
 import { myRequestCountsQuery } from './requests-data';
 import { openDictPick, openMyRequests, openRequestForm } from './requests-store';
+
+/** Выделенный на странице текст — для «Опечатки» (прототип: `String(getSelection()).trim().slice(0,500)`). */
+export function selectedText(): string {
+  return String(globalThis.getSelection?.() ?? '')
+    .trim()
+    .slice(0, REQUEST_TYPO_MAX);
+}
+
+let remembered = '';
+
+/**
+ * Запомнить выделение в момент нажатия на кнопку запросов (прототип `REQ.sel` в `onpointerdown`): к
+ * выбору пункта «Опечатка» выделение уже снято кликом. Забирает его пункт «Опечатка» один раз.
+ */
+export function rememberSelection() {
+  remembered = selectedText();
+}
+
+function takeSelection(): string {
+  const s = remembered;
+  remembered = '';
+  return s;
+}
 
 /**
  * «Где» сейчас: экран, вкладка и открытое окно (прототип `reqWhere` — в момент выбора пункта меню);
@@ -65,10 +88,11 @@ export function RequestMenu({
       : []),
   ];
   const pick = (id: string) => {
+    const typo = takeSelection();
     if (id === 'mine') return openMyRequests();
     const here = where();
     if (id === 'dict') return openDictPick(here);
-    openRequestForm(id as RequestKind, { where: here });
+    openRequestForm(id as RequestKind, { where: here, ...(id === 'typo' && typo ? { typo } : {}) });
   };
   return (
     <Popover trigger={trigger} label={t('rq.btn')} role="menu" placement={placement}>

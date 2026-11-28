@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ActionList, menuPosition, type ActionEntry } from '../action-menu';
 import { Chip } from '../chip';
 import { DataGrid, GridChips, GridFooter, pickRows, type DataGridProps } from './data-grid';
+import { GridErrorReportContext } from './error-report';
 import { FilterPanel } from './grid-filter';
 import { GridCards } from './grid-cards';
 import { GridTable } from './grid-table';
@@ -520,6 +521,34 @@ describe('UnifiedDataGrid: состояния', () => {
     expect(html).toContain('Не удалось загрузить список');
     expect(html).toContain('Повторить');
     expect(html).not.toContain('250 сотрудников');
+  });
+
+  it('ошибка — «Сообщить об ошибке», только когда оболочка его даёт (блок 2, пункт 2)', () => {
+    expect(grid({ error: true })).not.toContain('data-grid-report');
+    const report = vi.fn();
+    const withReport = renderToStaticMarkup(
+      <GridErrorReportContext value={{ label: 'Сообщить об ошибке', report }}>
+        <DataGrid
+          {...({
+            columns: COLUMNS,
+            defaultVisible: DEFAULT_VISIBLE,
+            defaultSort: BY_CREATED,
+            settings: {},
+            onSettingsChange: () => {},
+            onResetView: () => {},
+            data: undefined,
+            onPageChange: () => {},
+            empty: <p>пусто</p>,
+            rowKey: (p: Person) => p.id,
+            label: 'Сотрудники',
+            labels: LABELS,
+            error: true,
+          } as DataGridProps<Person>)}
+        />
+      </GridErrorReportContext>,
+    );
+    expect(withReport).toContain('data-grid-report');
+    expect(withReport).toContain('Сообщить об ошибке');
   });
 
   it('ошибка с причиной от сервера — причина вместо «проверьте подключение»', () => {

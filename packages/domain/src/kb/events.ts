@@ -40,7 +40,7 @@ export const KB_EVENT_STEPS = {
   'fee.pay': 'feepay',
   't.new': 'mtask',
   // Повторяющиеся задачи и запросы администратору (прототип v168–v169): правило шага `trep` — этап 1
-  // пакета 28.11.2026, `rqbug` добавит этап 3 (docs/deviations.md п. О-107).
+  // пакета 28.11.2026, `rqbug` — этап 3 (docs/deviations.md п. О-107).
   't.rep': 'trep',
   'rq.bug': 'rqbug',
   't.done': 'tdone',

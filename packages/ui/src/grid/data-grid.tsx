@@ -11,7 +11,15 @@ import {
   type ListPageSize,
   type ListSort,
 } from '@buhuchet/domain';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { ActionMenu, type ActionEntry, type MenuPlace } from '../action-menu';
 import { Chip } from '../chip';
 import { iconButtonClass, linkButtonClass, TOUCH_AREA } from '../button';
@@ -22,6 +30,7 @@ import { Icon } from '../icon';
 import { useToast } from '../toast';
 import { PHONE_QUERY, useMediaQuery } from '../use-media';
 import { auditColumns } from './audit';
+import { GridErrorReportContext } from './error-report';
 import { FilterPanel, type ValueLabels } from './grid-filter';
 import {
   boardColumns,
@@ -192,6 +201,7 @@ export function DataGrid<Row>({
 }: DataGridProps<Row>) {
   const phone = useMediaQuery(PHONE_QUERY);
   const toast = useToast();
+  const errorReport = useContext(GridErrorReportContext);
   const columns = useMemo(
     () => (audit ? [...moduleColumns, ...auditColumns(audit, labels)] : moduleColumns),
     [moduleColumns, audit, labels],
@@ -385,7 +395,19 @@ export function DataGrid<Row>({
               ]
             : []
         }
-      />
+      >
+        {errorReport ? (
+          <button
+            type="button"
+            data-grid-report=""
+            className={`${linkButtonClass()} inline-flex items-center gap-1.5`}
+            onClick={() => errorReport.report(labels.loadError)}
+          >
+            <Icon name="alert" size="sm" />
+            {errorReport.label}
+          </button>
+        ) : null}
+      </EmptyState>
     );
   } else if (!data || loading) {
     body = <GridSkeleton />;

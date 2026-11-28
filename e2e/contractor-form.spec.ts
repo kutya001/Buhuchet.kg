@@ -312,6 +312,12 @@ test.describe('Этап 2: форма контрагента', () => {
     const { id: taskId } = (await task.json()) as { id: string };
     const done = await acct.post(`/api/tasks/${taskId}/done`, { headers: { origin }, data: {} });
     expect(done.status(), await done.text()).toBe(200);
+    // Шаг «Сообщить об ошибке или опечатке» (запросы, этап 3, П19) — своя «Опечатка».
+    const typo = await acct.post('/api/requests', {
+      headers: { origin },
+      data: { kind: 'typo', form: { was: 'Отчет', right: 'Отчёт' }, where: null },
+    });
+    expect(typo.status(), await typo.text()).toBe(201);
     const finished = await me();
     expect(finished.lessons.flatMap((l) => l.steps).filter((s) => !s.done)).toEqual([]);
     expect(finished.progress.pct).toBe(100);

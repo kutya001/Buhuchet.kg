@@ -380,8 +380,8 @@ function changesCondition(rule: Extract<KbDoneRule, { kind: 'history' }>): SQL |
   for (const field of rule.anyField ?? []) {
     parts.push(sql`${auditLog.changes} @> ${JSON.stringify([{ field }])}::jsonb`);
   }
-  if (rule.change) {
-    parts.push(sql`${auditLog.changes} @> ${JSON.stringify([rule.change])}::jsonb`);
+  for (const change of [...(rule.change ? [rule.change] : []), ...(rule.anyChange ?? [])]) {
+    parts.push(sql`${auditLog.changes} @> ${JSON.stringify([change])}::jsonb`);
   }
   return parts.length ? sql`(${sql.join(parts, sql` or `)})` : undefined;
 }

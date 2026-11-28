@@ -84,7 +84,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'home',
       'lists',
     ]);
-    expect(own.progress).toMatchObject({ total: 47, done: 0, pct: 0, level: 0, next: 1, need: 12 });
+    // «Сообщить об ошибке или опечатке» (пакет 28.11, этап 3, П19) — 48-й шаг.
+    expect(own.progress).toMatchObject({ total: 48, done: 0, pct: 0, level: 0, next: 1, need: 12 });
     expect(own.lessons.find((l) => l.id === 'dm')!.steps.map((x) => x.id)).toEqual([
       'dmshow',
       'dmxl',
@@ -168,6 +169,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'xls',
       'stats',
       'swipe',
+      'rqbug',
     ]);
     expect((await call('GET', '/api/kb/me')).status).toBe(401);
   });
@@ -195,6 +197,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       const inDemo = await ids();
       expect(inDemo).not.toContain('dmtok');
       expect(inDemo).toEqual(expect.arrayContaining(['dmshow', 'dmxl', 'dmcat']));
+      // «Сообщить об ошибке или опечатке» в демо остаётся, как в прототипе.
+      expect(inDemo).toContain('rqbug');
       expect(await ownerTotal()).toBe(before! - 1);
     } finally {
       await demo(false);
@@ -287,7 +291,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const notMine = KbMarkResult.parse(await ok(await call('POST', '/api/kb/hits/profile', acc)));
     expect(notMine.fresh).toEqual([]);
 
-    // Ещё 12 шагов — 13 из 47 (27 %): уровень «Ученик». «Добавить первого контрагента» (задача 2.09) —
+    // Ещё 12 шагов — 13 из 48 (27 %): уровень «Ученик». «Добавить первого контрагента» (задача 2.09) —
     // по истории создания контрагента, «Закрепить ответственных» (задача 2.10) — ответственный в той же
     // записи, «Загрузка из Excel» (задача 2.16) — запись о загрузке, «Создать уточнённый отчёт»
     // (задача 2.14) — у прежней версии
@@ -477,11 +481,11 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       levelName: 'Ученик',
       of: 5,
       done: 14,
-      total: 47,
+      total: 48,
       levelAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
     const accRow = team.items.find((r) => r.fullName === 'Сотрудник acc-a');
-    expect(accRow).toMatchObject({ level: 0, done: 1, total: 23, pct: 4 });
+    expect(accRow).toMatchObject({ level: 0, done: 1, total: 24, pct: 4 });
     const values = ListValues.parse(
       await ok(await call('GET', '/api/kb/team/values?col=level', owner)),
     );
@@ -507,7 +511,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const self = KbMemberProgress.parse(
       await ok(await call('GET', `/api/kb/employees/${id}`, acc)),
     );
-    expect(self).toMatchObject({ employeeId: id, progress: { done: 1, total: 23 } });
+    expect(self).toMatchObject({ employeeId: id, progress: { done: 1, total: 24 } });
     expect(self.progress.groups.map((g) => g.id)).toEqual([
       'home',
       'me',

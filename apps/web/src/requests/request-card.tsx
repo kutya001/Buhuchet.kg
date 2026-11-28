@@ -48,6 +48,13 @@ import {
   requestCalls,
   requestCardQuery,
 } from './requests-data';
+import {
+  ShotsField,
+  ShotsView,
+  useShotDrafts,
+  useShotUpload,
+  type ShotDrafts,
+} from './request-shots';
 
 /*
  * Карточка запроса (доработки 28.11.2026: запросы пользователей, блок 4, п. 2; блок 5, п. 3; блок 6,
@@ -175,6 +182,11 @@ export function RequestSentBox({
   return (
     <Box title={t('rq.card.sent')}>
       {items.length ? <KeyValues items={items} columns={2} /> : null}
+      <ShotsView
+        side={admin ? 'admin' : 'org'}
+        requestId={card.id}
+        shots={card.shots.filter((x) => x.n === null)}
+      />
     </Box>
   );
 }
@@ -188,10 +200,12 @@ export function RequestFeed({
   t,
   card,
   notes = [],
+  admin = false,
 }: {
   t: Translate;
   card: AnyCard;
   notes?: AdminRequestCard['notes'];
+  admin?: boolean;
 }) {
   const ref = useRef<HTMLOListElement>(null);
   const entries: FeedEntry[] = [
@@ -224,6 +238,7 @@ export function RequestFeed({
       pill: ReactNode;
       text: string;
       kind: string;
+      n?: number;
     },
   ) => (
     <li
@@ -237,6 +252,13 @@ export function RequestFeed({
         <span className="ml-auto text-faint">{requestMoment(o.at)}</span>
       </div>
       {o.text ? <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{o.text}</div> : null}
+      {o.n ? (
+        <ShotsView
+          side={admin ? 'admin' : 'org'}
+          requestId={card.id}
+          shots={card.shots.filter((x) => x.n === o.n)}
+        />
+      ) : null}
     </li>
   );
   return (
@@ -275,6 +297,7 @@ export function RequestFeed({
           mine: !x.byAdmin,
           note: false,
           kind: x.kind,
+          n: x.n,
           author: who(x.byAdmin, x.author),
           at: x.at,
           text: x.text,
@@ -296,6 +319,7 @@ function Compose({
   setDraft,
   error,
   buttons,
+  shots,
 }: {
   title: string;
   placeholder: string;
@@ -303,11 +327,12 @@ function Compose({
   setDraft: (v: string) => void;
   error: string;
   buttons: ReactNode;
+  shots: ShotDrafts;
 }) {
   const id = useId();
   return (
     <Box title={title}>
-      <div data-rq-compose="">
+      <div data-rq-compose="" onPaste={shots.onPaste}>
         <Field id={`${id}-m`} label={title} error={error || undefined} full>
           {(p) => (
             <textarea
@@ -321,6 +346,9 @@ function Compose({
             />
           )}
         </Field>
+        <div className="mt-2">
+          <ShotsField shots={shots} id={`${id}-shots`} />
+        </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">{buttons}</div>
       </div>
     </Box>
@@ -337,26 +365,34 @@ function useCardAct<C extends AnyCard>(parse: (v: unknown) => C) {
     busy,
     run: async (
       send: () => Promise<ApiResult<unknown>>,
-      done: (card: C) => void,
+      done: (card: C) => void | Promise<void>,
       onError?: (text: string) => void,
     ) => {
       if (busy) return;
       setBusy(true);
-      const res = await send();
-      setBusy(false);
-      if (!res.ok) {
-        const text = errorText(res.error);
-        if (onError) onError(text);
-        else toast(text, { icon: 'alert', bad: true });
-        if (res.status === 404 || res.status === 409) refreshRequests(client);
-        return;
+      try {
+        const res = await send();
+        if (!res.ok) {
+          const text = errorText(res.error);
+          if (onError) onError(text);
+          else toast(text, { icon: 'alert', bad: true });
+          if (res.status === 404 || res.status === 409) refreshRequests(client);
+          return;
+        }
+        const card = parse(res.data);
+        putRequestCard(client, card);
+        // Снимки сообщения уходят в `done`: пока они идут, кнопки заняты.
+        await done(card);
+      } finally {
+        setBusy(false);
       }
-      const card = parse(res.data);
-      putRequestCard(client, card);
-      done(card);
     },
   };
 }
+
+/** Номер последнего своего сообщения в ленте — к нему прикладываются снимки, отправленные следом. */
+const lastOwnMessage = (card: AnyCard, byAdmin: boolean) =>
+  Math.max(0, ...card.feed.filter((x) => x.kind !== 'st' && x.byAdmin === byAdmin).map((x) => x.n));
 
 /** Окно карточки: загрузка, отказ («Не удалось открыть запрос») и само окно. */
 function CardShell<C extends AnyCard>({
@@ -447,6 +483,8 @@ export function OrgRequestCard({
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const shots = useShotDrafts();
+  const upload = useShotUpload();
   const mine = query.data?.mine ?? false;
   // Автор открыл карточку — ответы прочитаны, число у кнопки гаснет (прототип `seen`).
   const feedSize = query.data?.feed.length ?? 0;
@@ -457,13 +495,21 @@ export function OrgRequestCard({
 
   const send = (card: RequestCard) => {
     const text = draft.trim();
-    if (!text) return setError(t('rq.err.text'));
+    const list = shots.list;
+    // Сообщение может быть из одних снимков (прототип `reqSay`).
+    if (!text && !list.length) return setError(t('rq.err.text'));
     void act.run(
-      () => requestCalls.message(card.id, text),
-      () => {
+      () => requestCalls.message(card.id, text, list.length),
+      async (fresh) => {
         setDraft('');
         setError('');
+        const sent = list.length
+          ? await upload('org', card.id, lastOwnMessage(fresh, false), list)
+          : null;
+        shots.clear();
+        if (sent?.card) putRequestCard(client, RequestCard.parse(sent.card));
         toast(t('rq.msg_sent'), { icon: 'send' });
+        for (const f of sent?.failed ?? []) toast(f, { icon: 'alert', bad: true });
       },
       setError,
     );
@@ -476,7 +522,7 @@ export function OrgRequestCard({
         open={open}
         onClose={onClose}
         render={(card) => ({
-          dirty: draft.trim() !== '',
+          dirty: draft.trim() !== '' || shots.list.length > 0,
           sub: subLine(t, card, []),
           body: (
             <>
@@ -496,6 +542,7 @@ export function OrgRequestCard({
                 <Compose
                   title={t('rq.card.write')}
                   placeholder={t(card.reply === 'reopen' ? 'rq.card.ph.closed' : 'rq.card.ph.open')}
+                  shots={shots}
                   draft={draft}
                   setDraft={(v) => {
                     setDraft(v);
@@ -725,20 +772,33 @@ export function AdminRequestCardWindow({
   const toast = useToast();
   const query = useQuery(adminRequestCardQuery(id));
   const act = useCardAct((v) => AdminRequestCard.parse(v));
+  const client = useQueryClient();
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
+  const shots = useShotDrafts();
+  const upload = useShotUpload();
   const [closing, setClosing] = useState<{ to: CloseTo; open: boolean; n: number } | null>(null);
   const [adding, setAdding] = useState<{ open: boolean; n: number } | null>(null);
 
   const say = (card: AdminRequestCard, kind: 'msg' | 'ask' | 'note') => {
     const text = draft.trim();
-    if (!text) return setError(t('rq.err.text'));
+    // Снимки — у ответа и вопроса автору; «Заметка» — только текстом (снимки ждут в поле).
+    const list = kind === 'note' ? [] : shots.list;
+    if (!text && !list.length) return setError(t('rq.err.text'));
     void act.run(
       () =>
-        kind === 'note' ? requestCalls.note(card.id, text) : requestCalls.say(card.id, kind, text),
-      () => {
+        kind === 'note'
+          ? requestCalls.note(card.id, text)
+          : requestCalls.say(card.id, kind, text, list.length),
+      async (fresh) => {
         setDraft('');
         setError('');
+        const sent = list.length
+          ? await upload('admin', card.id, lastOwnMessage(fresh, true), list)
+          : null;
+        if (list.length) shots.clear();
+        if (sent?.card) putRequestCard(client, AdminRequestCard.parse(sent.card));
+        for (const f of sent?.failed ?? []) toast(f, { icon: 'alert', bad: true });
         toast(
           t(kind === 'note' ? 'rq.note_saved' : kind === 'ask' ? 'rq.ask_sent' : 'rq.msg_sent'),
           {
@@ -760,7 +820,7 @@ export function AdminRequestCardWindow({
         render={(card) => {
           const opened = OPEN.includes(card.status);
           return {
-            dirty: draft.trim() !== '',
+            dirty: draft.trim() !== '' || shots.list.length > 0,
             sub: subLine(t, card, [card.orgName]),
             body: (
               <>
@@ -770,12 +830,13 @@ export function AdminRequestCardWindow({
                 </div>
                 <RequestSentBox t={t} card={card} admin />
                 <Box title={t('rq.card.feed')}>
-                  <RequestFeed t={t} card={card} notes={card.notes} />
+                  <RequestFeed t={t} card={card} notes={card.notes} admin />
                 </Box>
                 {card.can.say ? (
                   <Compose
                     title={t('rq.card.answer')}
                     placeholder={t('rq.card.ph.admin')}
+                    shots={shots}
                     draft={draft}
                     setDraft={(v) => {
                       setDraft(v);

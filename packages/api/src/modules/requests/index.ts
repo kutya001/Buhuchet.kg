@@ -42,15 +42,29 @@ import {
   withdrawRequestHandler,
   withdrawRequestRoute,
 } from './org';
+import {
+  adminRequestShotHandler,
+  adminRequestShotRoute,
+  adminUploadRequestShotHandler,
+  adminUploadRequestShotRoute,
+  requestShotHandler,
+  requestShotRoute,
+  uploadRequestShotHandler,
+  uploadRequestShotRoute,
+} from './shots';
+
+export { ADMIN_REQUEST_SHOT_UPLOAD_PATH, REQUEST_SHOT_UPLOAD_PATH } from './shots';
 
 /**
  * Модуль «Запросы администратору» (доработки 28.11.2026, этап 2): запросы организации — отправить, «Мои
  * запросы», карточка и переписка; Админка → «Запросы» — список всех организаций, карточка и действия.
- * Пути `values`, `export`, `counts`, `similar` — раньше `{id}`, иначе они разбирались бы как номер.
+ * Пути `values`, `export`, `counts`, `similar`, `shots` — раньше `{id}`, иначе они разбирались бы как
+ * номер. Снимки экрана (этап 3) — `shots.ts`.
  */
 export function requestsModule(deps: ApiDeps) {
   return createModuleApp()
     .openapi(createRequestRoute, createRequestHandler(deps))
+    .openapi(uploadRequestShotRoute, uploadRequestShotHandler(deps))
     .openapi(listMyRequestsRoute, listMyRequestsHandler(deps))
     .openapi(myRequestValuesRoute, myRequestValuesHandler(deps))
     .openapi(exportMyRequestsRoute, exportMyRequestsHandler(deps))
@@ -60,7 +74,9 @@ export function requestsModule(deps: ApiDeps) {
     .openapi(postRequestMessageRoute, postRequestMessageHandler(deps))
     .openapi(withdrawRequestRoute, withdrawRequestHandler(deps))
     .openapi(readRequestRoute, readRequestHandler(deps))
+    .openapi(requestShotRoute, requestShotHandler(deps))
     .openapi(listAdminRequestsRoute, listAdminRequestsHandler(deps))
+    .openapi(adminUploadRequestShotRoute, adminUploadRequestShotHandler(deps))
     .openapi(adminRequestValuesRoute, adminRequestValuesHandler(deps))
     .openapi(exportAdminRequestsRoute, exportAdminRequestsHandler(deps))
     .openapi(adminRequestCountsRoute, adminRequestCountsHandler(deps))
@@ -68,5 +84,6 @@ export function requestsModule(deps: ApiDeps) {
     .openapi(adminTakeRequestRoute, adminTakeRequestHandler(deps))
     .openapi(adminSayRequestRoute, adminSayRequestHandler(deps))
     .openapi(adminNoteRequestRoute, adminNoteRequestHandler(deps))
-    .openapi(adminCloseRequestRoute, adminCloseRequestHandler(deps));
+    .openapi(adminCloseRequestRoute, adminCloseRequestHandler(deps))
+    .openapi(adminRequestShotRoute, adminRequestShotHandler(deps));
 }

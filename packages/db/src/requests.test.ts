@@ -1,9 +1,10 @@
 import { hashPassword } from '@buhuchet/adapters/password';
-import type { ListQuery } from '@buhuchet/domain';
+import { KB_STEP_RULES, type ListQuery } from '@buhuchet/domain';
 import { eq, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withUserContext } from './auth';
 import { withOrgContext } from './context';
+import { kbDoneFacts } from './kb';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import {
   adminCloseRequest,
@@ -361,5 +362,44 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     expect(
       await inOrg(a, a.ownerUserId, (tx) => adminRequestCard(tx, page.rows[0]!.id)),
     ).toBeNull();
+  });
+
+  it('шаг «Базы знаний» «Сообщить об ошибке или опечатке» — свой запрос «Ошибка» или «Опечатка» (этап 3, П19)', async () => {
+    const rqbug = [{ id: 'rqbug', rule: KB_STEP_RULES.rqbug!.done! }];
+    const facts = (userId: string) => inOrg(a, userId, (tx) => kbDoneFacts(tx, userId, rqbug));
+    // Вопрос и «Добавить в справочник» шаг не засчитывают.
+    await send(a, accUserId, 'q', 'Вопрос не засчитывает шаг');
+    await send(a, accUserId, 'dict', 'Справочник не засчитывает шаг');
+    expect((await facts(accUserId)).size).toBe(0);
+    await inOrg(a, accUserId, (tx) =>
+      createRequest(tx, {
+        kind: 'typo',
+        topic: 'Опечатка: «Отчет»',
+        formId: null,
+        form: { was: 'Отчет', right: 'Отчёт' },
+        where: {
+          path: 'Отчёты',
+          hash: '#reports',
+          ver: 'v169',
+          br: 'Chrome',
+          scr: '1280×800',
+          at: '2026-11-28 10:00',
+        },
+      }),
+    );
+    expect([...(await facts(accUserId)).keys()]).toEqual(['rqbug']);
+    // Чужой запрос — не свой шаг.
+    expect((await facts(a.ownerUserId)).size).toBe(0);
+    // Вторая ветка правила: свой запрос «Ошибка».
+    await inOrg(a, a.ownerUserId, (tx) =>
+      createRequest(tx, {
+        kind: 'bug',
+        topic: 'Ошибка: не открывается отчёт',
+        formId: null,
+        form: { what: 'Не открывается отчёт' },
+        where: null,
+      }),
+    );
+    expect([...(await facts(a.ownerUserId)).keys()]).toEqual(['rqbug']);
   });
 });

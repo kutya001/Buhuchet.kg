@@ -170,6 +170,7 @@ export {
   GridSkeleton,
   type DataGridProps,
 } from './grid/data-grid';
+export { GridErrorReportContext, type GridErrorReport } from './grid/error-report';
 export { FilterPanel, type ValueLabels } from './grid/grid-filter';
 export * from './grid/grid-board';
 export * from './grid/grid-filters';

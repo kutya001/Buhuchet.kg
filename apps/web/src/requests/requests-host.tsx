@@ -1,16 +1,16 @@
 'use client';
 
-import { bellCountText, Icon, iconButtonClass } from '@buhuchet/ui';
+import { bellCountText, GridErrorReportContext, Icon, iconButtonClass } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, type ReactNode } from 'react';
 import { useT } from '../l10n/provider';
 import { dropAddressParam, linkedRecordId } from '../record-link';
 import { useShell } from '../shell/context';
 import { MyRequestsDialog } from './my-requests';
 import { AdminRequestCardWindow, OrgRequestCard } from './request-card';
 import { DictPickDialog, RequestFormDialog } from './request-form';
-import { RequestMenu } from './request-menu';
+import { rememberSelection, RequestMenu, selectedText, useRequestWhere } from './request-menu';
 import { myRequestCountsQuery } from './requests-data';
 import {
   closeRequestWindow,
@@ -112,6 +112,7 @@ export function RequestsButton() {
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={id}
+          onPointerDown={rememberSelection}
           onClick={toggle}
         >
           <Icon name="msg" />
@@ -126,5 +127,40 @@ export function RequestsButton() {
         </button>
       )}
     />
+  );
+}
+
+/** Поле ввода, где Ctrl+Enter — своё действие (отправка формы), а не «Опечатка». */
+const TYPING = 'input, textarea, select, [contenteditable]';
+
+/**
+ * Запрос «с любого места» (доработки 28.11.2026, блок 2, пункт 2; прототип v169): в ошибке списка —
+ * «Сообщить об ошибке» (контекст `GridErrorReportContext` для `DataGrid`), выделенный текст и Ctrl+Enter
+ * (⌘+Enter) вне поля ввода — форма «Опечатка» с этим текстом. Только сотруднику организации: у Админки
+ * запросов нет (`on` = false — просто содержимое).
+ */
+export function RequestsAnywhere({ on, children }: { on: boolean; children: ReactNode }) {
+  const t = useT();
+  const where = useRequestWhere();
+  const label = t('rq.menu.bug');
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return;
+    if (e.target instanceof Element && e.target.closest(TYPING)) return;
+    const typo = selectedText();
+    if (!typo) return;
+    e.preventDefault();
+    openRequestForm('typo', { typo, where: where() });
+  });
+  useEffect(() => {
+    if (!on) return;
+    const listen = (e: KeyboardEvent) => onKey(e);
+    document.addEventListener('keydown', listen);
+    return () => document.removeEventListener('keydown', listen);
+  }, [on]);
+  const value = on
+    ? { label, report: (what: string) => openRequestForm('bug', { what, where: where() }) }
+    : null;
+  return (
+    <GridErrorReportContext.Provider value={value}>{children}</GridErrorReportContext.Provider>
   );
 }

@@ -27,6 +27,7 @@ import {
   requestStatusLabel,
   TELEGRAM_TEMPLATE_DEFAULTS,
   withOrganization,
+  type IsoDate,
   type RequestKind,
   type TelegramTemplateKey,
 } from '@buhuchet/domain';
@@ -132,12 +133,16 @@ function cardBase(row: RequestCardRow, viewerIsAuthor: boolean) {
     addedLink: row.addedLink,
     version: row.version,
     feed: feedBody(row),
+    shots: row.shots.map((x) => ({ id: x.id, n: x.n, name: x.name, size: x.size })),
   };
 }
 
 /** Что будет с сообщением организации: просто сообщение, вернуть «В работу» или «Запрос закрыт». */
+export const replyEffectAt = (row: RequestCardRow, today: IsoDate) =>
+  requestReplyEffect(row.status, row.closedAt ? bishkekDate(row.closedAt) : null, today);
+
 export const replyEffectOf = (deps: ApiDeps, row: RequestCardRow) =>
-  requestReplyEffect(row.status, row.closedAt ? bishkekDate(row.closedAt) : null, todayOf(deps));
+  replyEffectAt(row, todayOf(deps));
 
 export function orgCardBody(
   deps: ApiDeps,

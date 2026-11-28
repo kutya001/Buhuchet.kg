@@ -56,7 +56,7 @@ export const versionedSaveResponses = {
  * отвечает общий обработчик (`app.onError`). Код ответа должен быть в описании маршрута.
  */
 export function apiFail(
-  status: 400 | 403 | 404 | 409 | 429,
+  status: 400 | 403 | 404 | 409 | 413 | 429,
   code: string,
   message: string,
   details?: unknown,

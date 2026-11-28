@@ -261,7 +261,7 @@ describe('программа обучения', () => {
     expect(kbProgram({ steps, groups: CATALOG.groups }, OWNER)).toEqual([]);
   });
 
-  it('шаг «Поставить задачу с повтором» в программе с этапа 1 пакета 28.11; «Сообщить об ошибке или опечатке» ждёт этапа 3 (docs/deviations.md п. О-107)', () => {
+  it('шаги «Поставить задачу с повтором» (этап 1 пакета 28.11) и «Сообщить об ошибке или опечатке» (этап 3) — в программе, и в демо-организации (как в прототипе)', () => {
     const steps = [
       step('trep', 'tasks', 45.5, { perm: 'tasksCreate', featk: 'tasks', evk: 't.rep' }),
       step('rqbug', 'lists', 69.5, { perm: '', featk: '', evk: 'rq.bug' }),
@@ -274,7 +274,17 @@ describe('программа обучения', () => {
     });
     expect(kbProgram({ steps, groups }, all).flatMap((g) => g.steps.map((x) => x.def.id))).toEqual([
       'trep',
+      'rqbug',
     ]);
+    const demo = access({
+      owner: true,
+      features: ['tasks'],
+      modules: ['home', 'cps', 'tasks', 'org', 'kb'],
+      demo: true,
+    });
+    expect(kbProgram({ steps, groups }, demo).flatMap((g) => g.steps.map((x) => x.def.id))).toEqual(
+      ['trep', 'rqbug'],
+    );
   });
 
   it('шаги группы — по порядку, флаги «★» и «Посмотреть»', () => {

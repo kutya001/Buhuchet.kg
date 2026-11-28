@@ -221,7 +221,7 @@ export function adminRequestCountsHandler(
 /* ───────────── Карточка и действия ───────────── */
 
 /** Организация запроса (Админка видит все) — потом всё в её контексте от имени администратора. */
-async function inRequestOrg<T>(
+export async function inRequestOrg<T>(
   deps: ApiDeps,
   c: Context<AppEnv>,
   id: string,
@@ -240,7 +240,7 @@ async function lockedCard(tx: Tx, id: string) {
   return row;
 }
 
-async function cardOut(
+export async function cardOut(
   tx: Tx,
   id: string,
   org: { orgId: string; orgName: string },
@@ -361,7 +361,8 @@ export function adminSayRequestHandler(
         apiFail(409, 'request_state', t('err.request_state'));
       }
       const n = await adminSayRequest(tx, row, kind, text);
-      const queued = await notifyAuthor(deps, tx, row, kind === 'ask' ? 'ask' : 'ans', text, n);
+      const ev = kind === 'ask' ? 'ask' : 'ans';
+      const queued = await notifyAuthor(deps, tx, row, ev, text || t('rq.shots.only'), n);
       return { card: await cardOut(tx, id, org, adminId), queued };
     });
     await flushEvents(deps, org.orgId, result.queued);

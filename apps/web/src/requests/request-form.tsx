@@ -23,6 +23,8 @@ import {
   linkButtonClass,
   Modal,
   Note,
+  PHONE_QUERY,
+  useMediaQuery,
   useToast,
 } from '@buhuchet/ui';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,6 +37,7 @@ import type { Translate } from '../l10n/translate';
 import { useShell } from '../shell/context';
 import { tabHref } from '../shell/modules';
 import { fetchSimilar, refreshRequests } from './requests-data';
+import { ShotsField, useShotDrafts, useShotUpload } from './request-shots';
 import { openRequestCard, type RequestFormPre } from './requests-store';
 
 /*
@@ -227,6 +230,7 @@ export function RequestFormDialog({
   const client = useQueryClient();
   const router = useRouter();
   const { access } = useShell();
+  const phone = useMediaQuery(PHONE_QUERY);
   const id = useId();
   const [form, setForm] = useState<RequestDictForm>(pre.formId ?? 'other');
   const [values, setValues] = useState<Values>(() => ({
@@ -241,6 +245,8 @@ export function RequestFormDialog({
   const [similar, setSimilar] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const shots = useShotDrafts();
+  const uploadShots = useShotUpload();
   const organs = useQuery({ ...organsQuery, enabled: kind === 'dict' && form === 'type' });
   const tiles = useQuery({ ...platformTilesQuery, enabled: kind === 'dict' && form === 'other' });
 
@@ -341,8 +347,8 @@ export function RequestFormDialog({
         },
       }),
     );
-    setBusy(false);
     if (!res.ok) {
+      setBusy(false);
       if (res.error.code === 'request_form') {
         const fields = serverFieldErrors(t, res.error.details, labelOf, maxOf);
         setErrors(fields);
@@ -351,12 +357,18 @@ export function RequestFormDialog({
       return toast(errorText(res.error), { bad: true, icon: 'alert' });
     }
     const created = RequestCreated.parse(res.data);
+    // Снимки — сразу вслед за запросом (прототип прикладывает их к той же отправке).
+    const { failed } = shots.list.length
+      ? await uploadShots('org', created.id, 0, shots.list)
+      : { failed: [] };
+    setBusy(false);
     refreshRequests(client);
     onClose();
     toast(t('rq.sent', { no: created.no }), {
       icon: 'send',
       action: { label: t('rq.open'), run: () => openRequestCard(created.id) },
     });
+    for (const text of failed) toast(text, { bad: true, icon: 'alert' });
   };
 
   const area = (key: string, max: number, opts: { ph?: string; tall?: boolean } = {}) => (
@@ -472,7 +484,15 @@ export function RequestFormDialog({
       </>
     ) : kind === 'typo' ? (
       <>
-        <Field id={fid('was')} label={t('rq.typo.was')} required error={errors.was} full>
+        <Field
+          id={fid('was')}
+          label={t('rq.typo.was')}
+          required
+          error={errors.was}
+          // Совет про Ctrl+Enter — только на ПК (прототип: `hint: isMobile() ? '' : …`).
+          hint={phone ? undefined : t('rq.typo.tip')}
+          full
+        >
           {area('was', REQUEST_TYPO_MAX)}
         </Field>
         <Field id={fid('right')} label={t('rq.typo.right')} full>
@@ -540,7 +560,7 @@ export function RequestFormDialog({
       size={kind === 'dict' ? 'mid' : undefined}
       title={t(`rq.form.title.${kind}`)}
       sub={t('rq.form.sub')}
-      dirty={dirty}
+      dirty={dirty || shots.list.length > 0}
       footer={
         <>
           <button type="button" className={buttonClass('ghost')} onClick={onClose}>
@@ -558,7 +578,7 @@ export function RequestFormDialog({
         </>
       }
     >
-      <div data-rq-form-kind={kind}>
+      <div data-rq-form-kind={kind} onPaste={shots.onPaste}>
         <FormGrid>
           {body}
           {kind !== 'dict' && where ? (
@@ -571,6 +591,7 @@ export function RequestFormDialog({
               }}
             />
           ) : null}
+          <ShotsField shots={shots} id={fid('shots')} />
         </FormGrid>
       </div>
     </Modal>
