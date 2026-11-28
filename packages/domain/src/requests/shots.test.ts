@@ -174,5 +174,8 @@ describe('снимки экрана: тип по содержимому и бе�
     expect(shotName('x.jpg', 'image/png')).toBe('x.jpg.png');
     expect(shotName('Фото.JPEG', 'image/jpeg')).toBe('Фото.JPEG');
     expect(shotName('...', 'image/jpeg')).toBe('screenshot.jpg');
+    // Много пробелов и табуляций не в конце — без долгого перебора (CodeQL: polynomial regex).
+    expect(shotName(`a${'\t'.repeat(50_000)}b`, 'image/png')).toBe('ab.png');
+    expect(shotName(`a${' '.repeat(50_000)}b`, 'image/png')).toBe('a.png');
   });
 });

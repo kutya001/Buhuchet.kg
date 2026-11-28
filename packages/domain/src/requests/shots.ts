@@ -165,20 +165,24 @@ const SHOT_NAME_BAD = /[\u0000-\u001f\u007f<>:"|?*\u061c\u200e\u200f\u202a-\u202
 
 const SHOT_NAME_MAX = 200;
 
+/** Без точек и пробелов в конце — циклом, а не регулярным выражением (без перебора на «\t\t…x»). */
+function trimDotsEnd(s: string): string {
+  let end = s.length;
+  while (end > 0 && (s[end - 1] === '.' || /\s/u.test(s[end - 1]!))) end--;
+  return s.slice(0, end);
+}
+
 /**
  * Имя снимка для хранения и «Сохранить как»: без пути, служебных знаков и знаков смены направления,
  * без точек и пробелов в конце; окончание — по типу из содержимого (`.png`, `.jpg` или `.jpeg`), иначе
  * дописывается («Ошибка.hta» → «Ошибка.hta.png»); до 200 знаков; пусто — «screenshot.png» / «.jpg».
  */
 export function shotName(raw: string, mime: ShotMime): string {
-  const base = (raw.split(/[\\/]/).pop() ?? '')
-    .replace(SHOT_NAME_BAD, '')
-    .replace(/[.\s]+$/u, '')
-    .trim();
+  const base = trimDotsEnd((raw.split(/[\\/]/).pop() ?? '').replace(SHOT_NAME_BAD, '')).trim();
   const ext = mime === 'image/png' ? '.png' : '.jpg';
   if (!base) return `screenshot${ext}`;
   const own = mime === 'image/png' ? /\.png$/i : /\.jpe?g$/i;
   if (own.test(base) && base.length <= SHOT_NAME_MAX) return base;
   const stem = (own.test(base) ? base.replace(own, '') : base).slice(0, SHOT_NAME_MAX - ext.length);
-  return `${stem.replace(/[.\s]+$/u, '') || 'screenshot'}${ext}`;
+  return `${trimDotsEnd(stem) || 'screenshot'}${ext}`;
 }
