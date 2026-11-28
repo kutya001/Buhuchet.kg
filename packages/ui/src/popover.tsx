@@ -19,6 +19,8 @@ const PLACEMENTS = {
   'bottom-start': 'top-full left-0 mt-1.5',
   'bottom-end': 'top-full right-0 mt-1.5',
   'top-end': 'bottom-full right-0 mb-2',
+  // Кнопка в подвале окна слева («Написать администратору» в «Моих запросах»).
+  'top-start': 'bottom-full left-0 mb-2',
 } as const;
 
 export interface PopoverProps {

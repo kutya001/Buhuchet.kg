@@ -169,7 +169,7 @@ export const dictChangeRequests = pgTable(
     check('dict_change_requests_read_check', sql`${t.readAuthor} >= 0 and ${t.readAdmin} >= 0`),
     check(
       'dict_change_requests_added_link_check',
-      sql`${t.addedLink} is null or (${t.status} = 'added' and jsonb_typeof(${t.addedLink}) = 'object' and octet_length(${t.addedLink}::text) <= 1000)`,
+      sql`${t.addedLink} is null or (jsonb_typeof(${t.addedLink}) = 'object' and octet_length(${t.addedLink}::text) <= 1000)`,
     ),
     orgIsolation('dict_change_requests_isolation', t.orgId),
     // Организация только отправляет запрос: автор — текущий пользователь, статус «Новый», без ответа.

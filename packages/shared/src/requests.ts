@@ -98,6 +98,8 @@ export const MyRequestRow = z.object({
   lastAt: z.iso.datetime(),
   lastByAdmin: z.boolean(),
   lastBy: z.string().nullable(),
+  /** «Отправил» — краткое ФИО автора (скрыт по умолчанию, прототип `reqCols`). */
+  createdBy: z.string().nullable(),
 });
 export type MyRequestRow = z.infer<typeof MyRequestRow>;
 export const MyRequestList = listPageSchema(MyRequestRow);

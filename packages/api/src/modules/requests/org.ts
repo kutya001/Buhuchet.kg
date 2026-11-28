@@ -103,8 +103,9 @@ const pageBody = <T, R>(
   ...(page.groups ? { groups: page.groups, rowGroups: page.rowGroups } : {}),
 });
 
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-111
 /** В демо-организации запросы не отправляются (прототип `reqDemo`). */
-async function refuseDemo(deps: ApiDeps, c: Context<AppEnv>) {
+export async function refuseDemo(deps: ApiDeps, c: Context<AppEnv>) {
   const ctx = orgContextOf(c);
   const demo = await withOrgContext(deps.db, ctx, (tx) => orgIsDemo(tx, ctx.orgId));
   if (demo) {
@@ -203,7 +204,6 @@ export function createRequestHandler(
         org: (await contextOrgName(tx)) ?? '',
         topic,
         text: '',
-        lead: null,
         n: 0,
       });
       return { created, queued };
@@ -473,7 +473,6 @@ export function postRequestMessageHandler(
         org: (await contextOrgName(tx)) ?? '',
         topic: row.topic,
         text,
-        lead: row.leadAdmin,
         n,
       });
       return { card: (await getRequestCard(tx, viewer, id))!, queued };

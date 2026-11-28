@@ -63,6 +63,7 @@ import {
   pdictsOrgansQuery,
   pdictsRegimesQuery,
 } from './pdicts-data';
+import { savedValue } from './saved-value';
 
 const pd = api.api.admin['platform-dicts'];
 
@@ -181,11 +182,17 @@ export function TypeDialog({
   onClose,
   item,
   onDone,
+  prefill,
+  onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   item: AdminDictValue | null;
   onDone: () => void;
+  /** Поля нового значения, заполненные заранее (Админка → «Запросы» → «Добавить в справочник»). */
+  prefill?: { name?: string; code?: string };
+  /** Новое значение сохранено: его код и название — ссылка «Запись» у «Добавлено». */
+  onSaved?: (saved: { code: string; name: string }) => void;
 }) {
   const t = useT();
   const toast = useToast();
@@ -205,7 +212,7 @@ export function TypeDialog({
     formState: { errors, isSubmitting, isDirty },
   } = useForm<Form, unknown, ReportTypeValueForm>({
     resolver: zodResolver(ReportTypeValueForm),
-    defaultValues: formOf(item),
+    defaultValues: { ...formOf(item), ...prefill },
   });
   const payments = useFieldArray({ control, name: 'payments' });
   // «Виды деятельности (ГКЭД)» вида (задача 2.38): перечни ИП и ИТД — справочно.
@@ -253,6 +260,7 @@ export function TypeDialog({
           : pd[':dict'].$post({ param: { dict: 'types' }, json: body }),
       );
       if (res.ok) {
+        if (!current && onSaved) savedValue(res.data, onSaved);
         onDone();
         onClose();
         return toast(t(current ? 'pdicts.toast.type_saved' : 'pdicts.toast.type_added'), {

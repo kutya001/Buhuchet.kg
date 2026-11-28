@@ -438,8 +438,7 @@ export function requestWhereClean(raw: unknown): RequestWhere | null {
 /* ───────────── «Похоже, это уже есть» ───────────── */
 
 /** Сравнение без регистра, «ё» как «е», без лишних пробелов (прототип `norm` в `ui/grid.js`). */
-const similarNorm = (s: string) =>
-  s.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+const similarNorm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 
 /**
  * «Похоже, это уже есть» (прототип `reqSimilar`): первое значение справочника, которое совпадает с

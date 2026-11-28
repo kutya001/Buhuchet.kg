@@ -82,6 +82,7 @@ export function myRowBody(x: MyRequestRow): MyRequestRowBody {
     lastAt: iso(x.lastAt),
     lastByAdmin: x.lastByAdmin,
     lastBy: x.lastBy,
+    createdBy: x.createdBy,
   };
 }
 
@@ -280,7 +281,6 @@ export async function notifyAdmins(
     org: string;
     topic: string;
     text: string;
-    lead: string | null;
     n: number;
   },
 ): Promise<number> {
@@ -304,10 +304,10 @@ export async function notifyAdmins(
         });
   return requestAdminNotice(tx, {
     kind: o.ev === 'new' ? 'request_new' : 'request_reply',
+    requestId: o.id,
+    n: o.n,
     text,
-    key: `${o.id}:${o.n}`,
     now: deps.clock.now(),
-    lead: o.ev === 'new' ? null : o.lead,
   });
 }
 

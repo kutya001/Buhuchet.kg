@@ -19,7 +19,6 @@ import {
   AdminDictIoFile,
   AdminDictList,
   AdminDictLoadList,
-  AdminDictRequestList,
   AdminDictValue,
   AdminEnRate,
   AdminGkedGroups,
@@ -28,7 +27,6 @@ import {
   ListValues,
   PdictsTabCounts,
   type AdminDictLoad,
-  type AdminDictRequest,
   type AdminPermission,
 } from '@buhuchet/shared';
 import type { ShellCount } from '@buhuchet/ui';
@@ -185,14 +183,6 @@ export const fetchAdminDictValues = (dict: AdminValueDict) => async (col: string
 /** Значение для окна правки — «Перечитать» после «запись изменена другим». */
 export const fetchAdminDictValue = async (dict: AdminValueDict, code: string) =>
   json(await pd[':dict'][':code'].$get({ param: { dict, code } }), (v) => AdminDictValue.parse(v));
-
-const requests = api.api.admin['dict-requests'];
-
-export const fetchDictRequests: FetchListPage<AdminDictRequest> = async (params) =>
-  json(await requests.$get({ query: params }), (v) => AdminDictRequestList.parse(v));
-
-export const fetchDictRequestValues = async (col: string, q?: string) =>
-  json(await requests.values.$get({ query: q ? { col, q } : { col } }), (v) => ListValues.parse(v));
 
 const loads = api.api.admin['platform-dict-loads'];
 

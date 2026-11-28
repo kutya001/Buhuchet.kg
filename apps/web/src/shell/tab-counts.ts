@@ -11,6 +11,7 @@ import { sentCountQuery } from '../files/sent-data';
 import { finSummaryQuery } from '../finance/journal-data';
 import { leadSummaryQuery } from '../admin/leads-data';
 import { subsSummaryQuery } from '../admin/subs-data';
+import { adminRequestCountsQuery } from '../requests/requests-data';
 import { storageSummaryQuery } from '../afiles/afiles-data';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
@@ -56,6 +57,10 @@ export function useTabCounts(modules: readonly MenuModuleId[]): TabCounts {
     enabled: modules.includes('afiles'),
   });
   const sent = useQuery({ ...sentCountQuery, enabled: modules.includes('files') });
+  const reqs = useQuery({
+    ...adminRequestCountsQuery,
+    enabled: modules.includes('reqs') || modules.includes('pdicts'),
+  });
   return useMemo(
     () => ({
       ...(cps.data ? { cps: cps.data } : {}),
@@ -66,7 +71,15 @@ export function useTabCounts(modules: readonly MenuModuleId[]): TabCounts {
       ...(fin.data?.proj ? { fin: { proj: { value: fin.data.proj.open } } } : {}),
       ...(projects.data ? { projects: projects.data } : {}),
       ...(kpi.data ? { kpi: { missing: kpiMissingCount(t, kpi.data) } } : {}),
-      ...(pdicts.data ? { pdicts: pdicts.data } : {}),
+      // «Запросы» «Справочников платформы» — новых запросов на добавление (прототип v169 `pdTabs`).
+      ...(pdicts.data || reqs.data
+        ? {
+            pdicts: {
+              ...pdicts.data,
+              ...(reqs.data ? { requests: { value: reqs.data.dictNew } } : {}),
+            },
+          }
+        : {}),
       ...(kbadm.data || videoStatus.data
         ? { kbadm: { ...kbadm.data, ...videoDrafts(t, videoStatus.data) } }
         : {}),
@@ -77,6 +90,15 @@ export function useTabCounts(modules: readonly MenuModuleId[]): TabCounts {
             orgs: {
               ...(leads.data ? { leads: { value: leads.data.fresh } } : {}),
               ...(subs.data ? { subs: { value: subs.data.pending } } : {}),
+            },
+          }
+        : {}),
+      // «Запросы» Админки — у «Новые» и «В работе» (прототип v169 `reqAdmTabs`: `count` у new, work).
+      ...(reqs.data
+        ? {
+            reqs: {
+              ...(reqs.data.new ? { new: { value: reqs.data.new } } : {}),
+              ...(reqs.data.work ? { work: { value: reqs.data.work } } : {}),
             },
           }
         : {}),
@@ -100,6 +122,7 @@ export function useTabCounts(modules: readonly MenuModuleId[]): TabCounts {
       subs.data,
       storage.data,
       sent.data,
+      reqs.data,
       t,
     ],
   );

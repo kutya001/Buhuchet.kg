@@ -40,7 +40,7 @@ test.describe('Админка: организации', () => {
     await expect(plates).toContainText('активных');
     await expect(plates).toContainText('Контрагентов на платформе');
     await expect(plates).toContainText('Пользователей');
-    await expect(plates).toContainText('Запросы на добавление');
+    await expect(plates).toContainText('Запросы пользователей');
 
     const rows = page.locator('[data-grid] [data-id]');
     await expect(rows.first()).toBeVisible();
@@ -53,9 +53,9 @@ test.describe('Админка: организации', () => {
     await expect(menu).toContainText('Демо-организация стенда');
     await page.keyboard.press('Escape');
 
-    // Нажатие на плашку «Запросы на добавление» открывает «Справочники платформы» → «Запросы».
-    await plates.getByRole('button', { name: /Запросы на добавление/ }).click();
-    await expect(page).toHaveURL(/\/app\/pdicts\/requests$/);
+    // Плашка «Запросы пользователей» (доработки 28.11.2026, блок 6) открывает Админку → «Запросы» → «Новые».
+    await plates.getByRole('button', { name: /Запросы пользователей/ }).click();
+    await expect(page).toHaveURL(/\/app\/reqs\/new$/);
   });
 
   test('«Новая организация»: ошибки под полями, занятые ИНН и логин; созданная — в списке, владелец входит временным паролем', async ({

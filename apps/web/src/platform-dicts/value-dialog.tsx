@@ -45,6 +45,7 @@ import {
   type GkedFieldError,
 } from './gked-rule-fields';
 import { fetchAdminDictValue, reportTypeOptionsQuery } from './pdicts-data';
+import { savedValue } from './saved-value';
 
 const pd = api.api.admin['platform-dicts'];
 
@@ -149,12 +150,18 @@ export function ValueDialog({
   dict,
   item,
   onDone,
+  prefill,
+  onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   dict: AdminValueDict;
   item: AdminDictValue | null;
   onDone: () => void;
+  /** Поля нового значения, заполненные заранее (Админка → «Запросы» → «Добавить в справочник»). */
+  prefill?: { name?: string; code?: string };
+  /** Новое значение сохранено: его код и название — ссылка «Запись» у «Добавлено». */
+  onSaved?: (saved: { code: string; name: string }) => void;
 }) {
   const t = useT();
   const toast = useToast();
@@ -182,7 +189,7 @@ export function ValueDialog({
             ? PhoneValueForm
             : AdminDictValueForm,
     ),
-    defaultValues: formOf(dict, item, t('pdicts.ugns.region_default')),
+    defaultValues: { ...formOf(dict, item, t('pdicts.ugns.region_default')), ...prefill },
   });
   const contacts = useFieldArray({ control, name: 'contacts' });
   // «Виды деятельности (ГКЭД)» режима (задача 2.38): перечни ИП и ИТД — если они у режима есть.
@@ -218,6 +225,7 @@ export function ValueDialog({
           : pd[':dict'].$post({ param: { dict }, json }),
       );
       if (res.ok) {
+        if (!current && onSaved) savedValue(res.data, onSaved);
         onDone();
         onClose();
         const done =

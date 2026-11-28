@@ -29,13 +29,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useErrorText, useT } from '../l10n/provider';
+import { useRequestOpeners } from '../requests/request-menu';
 import type { Translate } from '../l10n/translate';
 import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
 import { useListPage, type FetchListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
 import { useShell } from '../shell/context';
-import { useDictRequest, useMyRequests } from './dict-request';
 import { useDictsAddRequest } from './dicts-add';
 import {
   catalogQuery,
@@ -326,9 +326,8 @@ export function ReportTypesList() {
     taxes: Taxes;
   }> | null>(null);
   const pick = useTaxPick();
-  const mine = useMyRequests();
-  const request = useDictRequest(mine.open);
-  useDictsAddRequest({ catalog: pick.open, request: request.open, mine: mine.open });
+  const asks = useRequestOpeners();
+  useDictsAddRequest({ catalog: pick.open, request: asks.request, mine: asks.mine });
   const settings = useQuery(typeSettingsQuery);
 
   const flip = useCallback(
@@ -475,8 +474,6 @@ export function ReportTypesList() {
         />
       ) : null}
       {pick.dialog}
-      {request.dialog}
-      {mine.dialog}
     </div>
   );
 }

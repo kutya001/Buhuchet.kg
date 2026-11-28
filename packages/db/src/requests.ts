@@ -81,23 +81,30 @@ export function requestSeen(viewer: Pick<RequestViewer, 'owner' | 'dm'>): SQL {
     : sql`(${r.kind} = 'dict' and ${dm} or ${r.createdBy} = app.current_user_id())`;
 }
 
+/**
+ * Столбец запроса внутри подзапроса: в `select … from dict_change_requests` без соединений drizzle пишет
+ * столбец без имени таблицы, и в подзапросе `"created_by"` или `"id"` достались бы его же таблице
+ * (`employees.created_by`, `request_messages.id`).
+ */
+const outer = (column: string): SQL => sql.raw(`"dict_change_requests"."${column}"`);
+
 /** Последнее сообщение ленты: от администратора ли и кто написал (краткое ФИО). */
 const LAST_BY_ADMIN = sql<boolean | null>`(select m.by_admin from ${requestMessages} m
-  where m.request_id = ${r.id} order by m.n desc limit 1)`;
+  where m.request_id = ${outer('id')} order by m.n desc limit 1)`;
 const LAST_BY_NAME = sql<string | null>`(select e.short_name from ${requestMessages} m
   left join ${employees} e on e.user_id = m.author_user_id
-  where m.request_id = ${r.id} order by m.n desc limit 1)`;
+  where m.request_id = ${outer('id')} order by m.n desc limit 1)`;
 const AUTHOR_NAME = sql<
   string | null
->`(select e.short_name from ${employees} e where e.user_id = ${r.createdBy})`;
-const MAX_N = sql<number>`(select coalesce(max(m.n), 0) from ${requestMessages} m where m.request_id = ${r.id})`;
+>`(select e.short_name from ${employees} e where e.user_id = ${outer('created_by')})`;
+const MAX_N = sql<number>`(select coalesce(max(m.n), 0) from ${requestMessages} m where m.request_id = ${outer('id')})`;
 
 /**
  * Непрочитанный ответ у автора (`requestUnread`, сторона автора): сообщение или решение администратора
  * после последнего прочитанного, кроме «Взят в работу»; только своему запросу.
  */
-const UNREAD_AUTHOR = sql<boolean>`(${r.createdBy} = app.current_user_id() and exists (
-  select 1 from ${requestMessages} m where m.request_id = ${r.id} and m.n > ${r.readAuthor}
+const UNREAD_AUTHOR = sql<boolean>`(${outer('created_by')} = app.current_user_id() and exists (
+  select 1 from ${requestMessages} m where m.request_id = ${outer('id')} and m.n > ${outer('read_author')}
     and m.by_admin and not (m.kind = 'st' and m.to_status = 'in_work')))`;
 
 /** Статус на экране организации: «Ждёт вашего ответа» — автору, «Ждёт ответа автора» — остальным. */
@@ -152,7 +159,7 @@ const lastDisplay = (byAdmin: SQL, byName: SQL, authorName: SQL, at: SQL, t: Lis
 
 /**
  * Столбцы «Моих запросов» (прототип `reqCols(false)`): «№», «Дата», «Вид», «Тема», «Статус»,
- * «Последнее сообщение» (сначала с непрочитанным ответом, потом по времени), скрытые «Справочник» и «Где».
+ * «Последнее сообщение» (сначала с непрочитанным ответом, потом по времени), скрытые «Отправил», «Справочник» и «Где».
  */
 export function myRequestColumns(t: ListTexts): ListColumns {
   return {
@@ -166,6 +173,7 @@ export function myRequestColumns(t: ListTexts): ListColumns {
       sort: { value: orderCase(sql`${r.kind}`, REQUEST_KINDS), text: false },
     },
     topic: { type: 'text', label: 'rq.col.topic', value: r.topic },
+    by: { type: 'enum', label: 'rq.col.by', value: sql`coalesce(${AUTHOR_NAME}, '')` },
     st: {
       type: 'enum',
       label: 'rq.col.st',
@@ -215,6 +223,8 @@ export interface MyRequestRow {
   lastAt: Date;
   lastByAdmin: boolean;
   lastBy: string | null;
+  /** «Отправил» (прототип `reqCols` → `by`): краткое ФИО автора. */
+  createdBy: string | null;
 }
 
 const myFields = {
@@ -233,6 +243,7 @@ const myFields = {
   lastAt: r.lastAt,
   lastByAdmin: sql<boolean>`coalesce(${LAST_BY_ADMIN}, false)`,
   lastBy: sql<string | null>`coalesce(${LAST_BY_NAME}, ${AUTHOR_NAME})`,
+  createdBy: AUTHOR_NAME,
 };
 
 const MY_NATURAL = [r.lastAt, r.id];
@@ -1040,7 +1051,8 @@ export async function adminCloseRequest(
       answer: input.text.slice(0, 2000),
       decidedBy: sql`app.current_user_id()`,
       decidedAt: sql`now()`,
-      addedLink: input.to === 'added' ? input.link : null,
+      // «Запись» прежнего «Добавлено» остаётся, новую ставит только «Добавлено» (прототип `reqClose`).
+      addedLink: input.to === 'added' && input.link ? input.link : sql`${r.addedLink}`,
       leadAdmin: sql`coalesce(${r.leadAdmin}, app.current_user_id())`,
       readAdmin: sql`greatest(${r.readAdmin}, ${n})` as never,
       lastAt: sql`now()`,
@@ -1120,19 +1132,23 @@ export async function requestAuthorActive(tx: Tx, userId: string): Promise<boole
   return !!row;
 }
 
-/** Сообщения администраторам платформы о запросе (миграция 0181): «Новый запрос» — всем, ответ автора — тому, кто ведёт. */
+/**
+ * Сообщения администраторам платформы о запросе (миграция 0181): «Новый запрос» (`n` = 0) — всем, ответ
+ * (`n` — номер сообщения вошедшего) — тому, кто ведёт запрос, иначе всем. Функция базы сама сверяет
+ * вошедшего, организацию, запрос и сообщение; «Ведёт» берёт из запроса.
+ */
 export async function requestAdminNotice(
   tx: Tx,
   o: {
     kind: 'request_new' | 'request_reply';
+    requestId: string;
+    n: number;
     text: string;
-    key: string;
     now: Date;
-    lead: string | null;
   },
 ): Promise<number> {
   const [row] = await tx.execute<{ n: number | string | null }>(
-    sql`select app.request_admin_notice(${o.kind}, ${o.text}, ${o.key}, ${o.now.toISOString()}::timestamptz, ${o.lead}::uuid) as n`,
+    sql`select app.request_admin_notice(${o.requestId}::uuid, ${o.n}::integer, ${o.kind}, ${o.text}, ${o.now.toISOString()}::timestamptz) as n`,
   );
   return Number(row?.n ?? 0);
 }

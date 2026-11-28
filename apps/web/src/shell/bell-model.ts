@@ -24,6 +24,7 @@ const KIND_ICON: Record<BellKind, IconName> = {
   money: 'wallet',
   news: 'grad',
   other: 'info',
+  req: 'msg',
 };
 const EVENT_ICON: Readonly<Record<string, IconName>> = {
   login_locked: 'lock',
@@ -70,6 +71,7 @@ export function bellRowView(t: Translate, x: BellItem, now: Date): BellRowView {
 export type BellGo =
   | { kind: 'href'; href: string }
   | { kind: 'contractor'; id: string; tab: 'main' | 'money' | 'fee' | 'files'; sent?: boolean }
+  | { kind: 'request'; id: string }
   | { kind: 'gone' }
   | null;
 
@@ -154,6 +156,10 @@ export function bellGoOf(
     // вкладка «API Токены» с окном токена.
     case 'dm_token':
       return record ? { kind: 'href', href: `${tabHref('dm', 'tok')}?tok=${id}` } : null;
+    // Запрос администратору (доработки 28.11.2026, блок 6; прототип v169 `reqBellGo`): карточка
+    // запроса поверх текущего экрана — организации и Админке.
+    case 'request':
+      return record ? { kind: 'request', id } : null;
     default:
       return null;
   }

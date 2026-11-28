@@ -9,7 +9,8 @@ import {
   RequestCard,
   RequestCreated,
 } from '@buhuchet/shared';
-import { and, eq } from 'drizzle-orm';
+import { takeRateLimit } from '@buhuchet/db';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   apiRequest,
@@ -19,9 +20,10 @@ import {
   TEST_PASSWORD,
   unzipTexts,
 } from '../../testing';
+import { REQUEST_MESSAGE_RATE_LIMIT } from './org';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
-type Sent = { chatId: string | number; text: string };
+type Sent = { chatId: string | number; text: string; options?: { html?: boolean } };
 
 /*
  * Запросы администратору платформы (доработки 28.11.2026, этап 2, П11–П12, П15): кто видит, отправка с
@@ -104,6 +106,16 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     expect(chief.items.map((x) => x.id)).not.toContain(id);
     const mine = MyRequestList.parse(await (await get('acc-a', '/api/requests?plate=open')).json());
     expect(mine.items.map((x) => x.id)).toContain(id);
+    // Владелец видит вопрос сотрудника и в «Отправил» — кто его отправил (прототип `reqCols` → `by`).
+    const owners = MyRequestList.parse(await (await get('owner-a', '/api/requests')).json());
+    const row = owners.items.find((x) => x.id === id)!;
+    expect(row.mine).toBe(false);
+    expect(row.createdBy).toBe(mine.items.find((x) => x.id === id)!.createdBy);
+    expect(row.createdBy).toBeTruthy();
+    const by = (await (await get('owner-a', '/api/requests/values?col=by')).json()) as {
+      items: { value: string }[];
+    };
+    expect(by.items.map((x) => x.value)).toContain(row.createdBy);
   });
 
   it('«Добавить в справочник» видят все сотрудники; шаблон «Витрины данных» — только с правом её смотреть', async () => {
@@ -151,6 +163,12 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     const card = RequestCard.parse(await (await get('acc-a', `/api/requests/${id}`)).json());
     expect(card.form.what).toBe('<img src=x onerror=alert(1)>');
     expect(card.topic).toBe('<img src=x onerror=alert(1)>');
+    // В Telegram администраторам — простым текстом, без разметки (П15: «сайт, Админка, Telegram»).
+    const tg = sent().filter(
+      (m) => String(m.chatId) === '7209' && m.text.includes('<img src=x onerror=alert(1)>'),
+    );
+    expect(tg.length).toBeGreaterThan(0);
+    expect(tg.every((m) => !m.options?.html)).toBe(true);
   });
 
   it('предел 20 запросов за час на организацию считает сервер', async () => {
@@ -160,7 +178,7 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     expect(await code(res)).toBe('request_rate');
   });
 
-  it('демо-организация запросы не отправляет', async () => {
+  it('демо-организация запросы не отправляет — ни новым, ни прежним методом', async () => {
     await f.t.admin.db
       .update(schema.organizations)
       .set({ isDemo: true })
@@ -169,6 +187,10 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
       const res = await post('owner-b', '/api/requests', question('Демо'));
       expect(res.status).toBe(400);
       expect(await code(res)).toBe('request_demo');
+      // И прежним методом «Попросить добавить» (сайт его больше не зовёт, но он доступен по сети).
+      const old = await post('owner-b', '/api/dict-requests', { dict: 'types', what: 'Демо' });
+      expect(old.status).toBe(400);
+      expect(await code(old)).toBe('request_demo');
     } finally {
       await f.t.admin.db
         .update(schema.organizations)
@@ -254,6 +276,81 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     expect(
       reopened.feed.some((x) => x.kind === 'st' && x.why === 'ответ автора после закрытия'),
     ).toBe(true);
+
+    // Закрыт больше 30 дней назад по тем же часам, что у API, — 409 `request_closed`, ленты не трогаем
+    // (граница 30 / 31 день — тест правила `requestReplyEffect` домена).
+    const old = await create('acc-a', question('Давно закрыт'));
+    await post('platform-admin', `/api/admin/requests/${old.id}/close`, {
+      to: 'rejected',
+      text: 'Давно',
+    });
+    // Триггер организации держит `closed_at` — прошлую дату ставим мимо триггеров.
+    await f.t.admin.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(schema.dictChangeRequests)
+        .set({ closedAt: new Date(f.deps.clock.now().getTime() - 40 * 86_400_000) })
+        .where(eq(schema.dictChangeRequests.id, old.id));
+    });
+    const late = await post('acc-a', `/api/requests/${old.id}/messages`, { text: 'Ещё вопрос' });
+    expect(late.status).toBe(409);
+    expect(await code(late)).toBe('request_closed');
+  });
+
+  it('уведомления автору: о «В работе» — ничего, владельцу о чужом запросе — ничего; «Ответы на мои запросы» выключены — колокольчик без Telegram', async () => {
+    await linkTelegram(f.app, c['owner-a']!, 7202, 'owner_a');
+    const { id } = await create('acc-a', question('Без Telegram'));
+    const to = (from: number, chat: string) =>
+      sent()
+        .slice(from)
+        .some((m) => String(m.chatId) === chat);
+    const before = sent().length;
+    expect((await post('platform-admin', `/api/admin/requests/${id}/take`)).status).toBe(200);
+    expect(to(before, '7201')).toBe(false);
+
+    const settings = (await (await get('acc-a', '/api/telegram/notify')).json()) as {
+      version: number;
+      mode: string;
+    };
+    const put = (off: string[], version: number) =>
+      apiRequest(f.app, 'PUT', '/api/telegram/notify', c['acc-a'], {
+        version,
+        mode: settings.mode,
+        off,
+      });
+    const off = await put(['req'], settings.version);
+    expect(off.status, await off.clone().text()).toBe(200);
+    const mark = sent().length;
+    const asked = await post('platform-admin', `/api/admin/requests/${id}/say`, {
+      kind: 'ask',
+      text: 'Какой месяц?',
+    });
+    expect(asked.status, await asked.clone().text()).toBe(200);
+    expect(to(mark, '7201')).toBe(false);
+    // Владелец видит вопрос сотрудника, но сообщений о нём не получает.
+    expect(to(before, '7202')).toBe(false);
+    const bell = await f.t.admin.db
+      .select({ id: schema.bellNotifications.id })
+      .from(schema.bellNotifications)
+      .where(
+        and(
+          eq(schema.bellNotifications.userId, f.people['acc-a']!.userId),
+          eq(schema.bellNotifications.targetId, id),
+        ),
+      );
+    expect(bell.length).toBeGreaterThan(0);
+    const owners = await f.t.admin.db
+      .select({ id: schema.bellNotifications.id })
+      .from(schema.bellNotifications)
+      .where(
+        and(
+          eq(schema.bellNotifications.userId, f.a.ownerUserId),
+          eq(schema.bellNotifications.targetId, id),
+        ),
+      );
+    expect(owners).toHaveLength(0);
+    const now = (await (await get('acc-a', '/api/telegram/notify')).json()) as { version: number };
+    expect((await put([], now.version)).status).toBe(200);
   });
 
   it('«Отозвать» — только автор и только «Новый»; в отозванный не пишут', async () => {
@@ -290,6 +387,21 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     expect(card.feed.some((x) => x.text === 'Добавлено в справочник «Органы»: Госстрах')).toBe(
       true,
     );
+    // Ответ автора возвращает запрос в «В работе», «Запись» остаётся (прототип `reqClose`).
+    const reply = await post('acc-a', `/api/requests/${id}/messages`, { text: 'Спасибо, а ещё…' });
+    expect(reply.status, await reply.clone().text()).toBe(200);
+    const back = RequestCard.parse(await (await get('acc-a', `/api/requests/${id}`)).json());
+    expect(back.status).toBe('in_work');
+    expect(back.addedLink).toEqual({ dict: 'Органы', code: 'gosstrakh', name: 'Госстрах' });
+    // Повторное закрытие без окна справочника «Запись» не стирает (прототип `reqClose`: `if(link)`).
+    const again = await post('platform-admin', `/api/admin/requests/${id}/close`, {
+      to: 'rejected',
+      text: 'Уже есть',
+    });
+    expect(again.status, await again.clone().text()).toBe(200);
+    const closed = RequestCard.parse(await (await get('acc-a', `/api/requests/${id}`)).json());
+    expect(closed.status).toBe('rejected');
+    expect(closed.addedLink).toEqual({ dict: 'Органы', code: 'gosstrakh', name: 'Госстрах' });
   });
 
   it('Админка: списки всех организаций, счётчики, Excel, колокольчик; не администратору — 403 везде', async () => {
@@ -342,5 +454,44 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     const file = await get('owner-a', '/api/requests/export?cols=no,topic');
     expect(file.status).toBe(200);
     expect((await get('senior-a', '/api/requests/export?cols=no,topic')).status).toBe(403);
+  });
+
+  it('чужая организация: ни один метод организации не отдаёт и не меняет чужой запрос', async () => {
+    const list = MyRequestList.parse(await (await get('owner-a', '/api/requests')).json());
+    const own = list.items[0];
+    expect(own).toBeDefined();
+    const id = own!.id;
+    for (const [method, path, body] of [
+      ['GET', `/api/requests/${id}`, undefined],
+      ['POST', `/api/requests/${id}/messages`, { text: 'чужой' }],
+      ['POST', `/api/requests/${id}/withdraw`, undefined],
+      ['POST', `/api/requests/${id}/read`, undefined],
+    ] as const) {
+      const res = method === 'GET' ? await get('owner-b', path) : await post('owner-b', path, body);
+      expect(res.status, `${method} ${path}`).toBe(404);
+    }
+    const other = MyRequestList.parse(await (await get('owner-b', '/api/requests')).json());
+    expect(other.items.map((x) => x.id)).not.toContain(id);
+    const values = await (await get('owner-b', '/api/requests/values?col=topic')).text();
+    expect(values).not.toContain(own!.topic);
+    const file = await get('owner-b', '/api/requests/export?cols=no,topic');
+    expect(file.status).toBe(200);
+    const texts = unzipTexts(new Uint8Array(await file.arrayBuffer()));
+    expect(Object.values(texts).join('\n')).not.toContain(own!.topic);
+  });
+
+  it('предел 60 сообщений за час на организацию считает сервер', async () => {
+    const list = MyRequestList.parse(await (await get('acc-a', '/api/requests?plate=open')).json());
+    const id = list.items[0]!.id;
+    // Счёт за час уже набран — как после 60 сообщений организации.
+    for (let i = 0; i < REQUEST_MESSAGE_RATE_LIMIT.max; i++) {
+      await takeRateLimit(f.t.admin.db, REQUEST_MESSAGE_RATE_LIMIT, f.a.orgId);
+    }
+    const before = RequestCard.parse(await (await get('acc-a', `/api/requests/${id}`)).json());
+    const res = await post('acc-a', `/api/requests/${id}/messages`, { text: 'Ещё одно' });
+    expect(res.status).toBe(429);
+    expect(await code(res)).toBe('request_msg_rate');
+    const after = RequestCard.parse(await (await get('acc-a', `/api/requests/${id}`)).json());
+    expect(after.feed).toHaveLength(before.feed.length);
   });
 });

@@ -601,6 +601,7 @@ describe.skipIf(!databaseAvailable())('вход, сеансы и проверк�
       modules: [
         'accounts',
         'orgs',
+        'reqs',
         'afiles',
         'dm',
         'pdicts',

@@ -4,6 +4,7 @@ import {
   formatDateRu,
   ORG_DICT_COLUMNS,
   ORG_DICT_NATURAL_ORDER,
+  requestFormOf,
   type ListSort,
   type OrgDictWindowId,
   type UiTextKey,
@@ -31,6 +32,8 @@ import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
 import { useListPage, type FetchListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
+import { useRequestWhere } from '../requests/request-menu';
+import { openRequestForm } from '../requests/requests-store';
 import { useShell } from '../shell/context';
 import { statusPillView } from '../status/status-view';
 import { catalogQuery, taxesQuery, valueDictsQuery } from './dicts-data';
@@ -261,6 +264,7 @@ export function PlatformDictWindow({
   const toast = useToast();
   const searchId = useId();
   const { access } = useShell();
+  const where = useRequestWhere();
   const labels = useGridLabels('dicts.platform.count');
   const [search, setSearch] = useState('');
   const [view, setView] = useState<DialogSlot<ValueView> | null>(null);
@@ -334,6 +338,28 @@ export function PlatformDictWindow({
         sub={t('dicts.platform.sub', { group: tile.group })}
         footer={
           <>
+            {/* «Попросить добавить» (доработки 28.11.2026: запросы пользователей, блок 3, п. 1;
+                прототип v169 `orgDictDlg`): окно закрывается, форма — со справочником окна. */}
+            {access.admin ? null : (
+              <button
+                type="button"
+                data-dict-ask=""
+                className={buttonClass('default')}
+                onClick={() => {
+                  const formId = requestFormOf(tile.tab);
+                  const here = where({ window: false });
+                  onClose();
+                  openRequestForm('dict', {
+                    formId,
+                    ...(formId === 'other' ? { dict: tile.tab } : {}),
+                    where: here,
+                  });
+                }}
+              >
+                <Icon name="send" size="sm" />
+                {t('dicts.req.title')}
+              </button>
+            )}
             <div className="flex-1" />
             <button type="button" className={buttonClass('cta')} onClick={onClose}>
               {t('btn.close')}

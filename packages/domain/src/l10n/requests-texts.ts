@@ -256,10 +256,15 @@ export const REQUESTS_TEXTS = {
   'rq.count.few': { ru: '{n} запроса', section: S },
   'rq.count.many': { ru: '{n} запросов', section: S },
   'rq.adm.empty': { ru: 'Запросов нет', section: S },
+  'rq.pdicts.note': {
+    ru: 'Запросы организаций — вопросы, ошибки, опечатки и запросы в справочники — теперь в модуле Админки «Запросы»: с перепиской, статусами и уведомлениями.',
+    section: S,
+  },
   'rq.pdicts.link': { ru: 'Запросы на добавление: {n} новых', section: S },
+  'rq.pdicts.link_one': { ru: 'Запросы на добавление: {n} новый', section: S },
   'rq.pdicts.none': { ru: 'Запросы на добавление в справочники', section: S },
   'rq.orgs.tile': { ru: 'Запросы пользователей', section: S },
-  'rq.orgs.tile_sub': { ru: 'открытых {open}, новых {new}', section: S },
+  'rq.orgs.tile_sub': { ru: 'открытых, новых: {new}', section: S },
   'rq.mine.dm': { ru: 'Попросить шаблон', section: S },
   'err.request_rate': {
     ru: 'Не больше {n} запросов за час. Отправьте этот запрос позже',

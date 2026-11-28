@@ -721,9 +721,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Справочник
     // Запросы организации из прошлых проверок — не в счёт этой.
     await f.t.admin.db
       .delete(schema.rateLimits)
-      .where(
-        and(eq(schema.rateLimits.kind, 'dict_request'), eq(schema.rateLimits.subject, f.a.orgId)),
-      );
+      .where(and(eq(schema.rateLimits.kind, 'request'), eq(schema.rateLimits.subject, f.a.orgId)));
     for (let i = 1; i <= DICT_REQUEST_HOURLY_LIMIT; i++) {
       expect((await post(`Вид ${i}`)).status).toBe(201);
     }

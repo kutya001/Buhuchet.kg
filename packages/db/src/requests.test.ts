@@ -1,6 +1,6 @@
 import { hashPassword } from '@buhuchet/adapters/password';
 import type { ListQuery } from '@buhuchet/domain';
-import { eq, sql } from 'drizzle-orm';
+import { eq, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withUserContext } from './auth';
 import { withOrgContext } from './context';
@@ -24,10 +24,11 @@ import {
   orgMessagesLastHour,
   orgRequestsLastHour,
   postOrgRequestMessage,
+  requestAdminNotice,
   withdrawRequest,
   type RequestViewer,
 } from './requests';
-import { dictChangeRequests, employees, users } from './schema';
+import { dictChangeRequests, employees, telegramLinks, telegramOutbox, users } from './schema';
 import { createEmployee } from './staff';
 import {
   createTestDatabase,
@@ -60,17 +61,33 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     userId: string,
     fn: Parameters<typeof withOrgContext<T>>[2],
   ) => withOrgContext(db.app.db, { orgId: org.orgId, userId }, fn);
-  const owner = (org: CreatedOrganization): RequestViewer => ({ userId: org.ownerUserId, owner: true, dm: true });
+  const owner = (org: CreatedOrganization): RequestViewer => ({
+    userId: org.ownerUserId,
+    owner: true,
+    dm: true,
+  });
   const acc = (): RequestViewer => ({ userId: accUserId, owner: false, dm: false });
 
-  const send = (org: CreatedOrganization, userId: string, kind: 'q' | 'dict' = 'q', topic = 'Как сдать?') =>
+  const send = (
+    org: CreatedOrganization,
+    userId: string,
+    kind: 'q' | 'dict' = 'q',
+    topic = 'Как сдать?',
+  ) =>
     inOrg(org, userId, (tx) =>
       createRequest(tx, {
         kind,
         topic,
         formId: kind === 'dict' ? 'type' : null,
         form: kind === 'dict' ? { name: topic } : { text: 'Подскажите, пожалуйста' },
-        where: { path: 'Отчёты', hash: '#reports', ver: 'v169', br: 'Chrome', scr: '1280×800', at: '2026-11-28 10:00' },
+        where: {
+          path: 'Отчёты',
+          hash: '#reports',
+          ver: 'v169',
+          br: 'Chrome',
+          scr: '1280×800',
+          at: '2026-11-28 10:00',
+        },
       }),
     );
 
@@ -123,7 +140,9 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     const mine = await send(a, accUserId, 'q', 'Вопрос сотрудника');
     expect(q.no).toBeGreaterThanOrEqual(1201);
 
-    const accSees = await inOrg(a, accUserId, (tx) => listMyRequestsPage(tx, acc(), query, null, texts));
+    const accSees = await inOrg(a, accUserId, (tx) =>
+      listMyRequestsPage(tx, acc(), query, null, texts),
+    );
     expect(accSees.rows.map((x) => x.id).sort()).toEqual([d.id, mine.id].sort());
     expect(await inOrg(a, accUserId, (tx) => getRequestCard(tx, acc(), q.id))).toBeNull();
 
@@ -133,9 +152,13 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     expect(ownerSees.rows.map((x) => x.id)).toEqual(expect.arrayContaining([q.id, d.id, mine.id]));
 
     expect(await inOrg(b, b.ownerUserId, (tx) => getRequestCard(tx, owner(b), q.id))).toBeNull();
-    const bSees = await inOrg(b, b.ownerUserId, (tx) => listMyRequestsPage(tx, owner(b), query, null, texts));
+    const bSees = await inOrg(b, b.ownerUserId, (tx) =>
+      listMyRequestsPage(tx, owner(b), query, null, texts),
+    );
     expect(bSees.rows).toEqual([]);
-    expect(await inOrg(a, a.ownerUserId, (tx) => orgRequestsLastHour(tx))).toBeGreaterThanOrEqual(3);
+    expect(await inOrg(a, a.ownerUserId, (tx) => orgRequestsLastHour(tx))).toBeGreaterThanOrEqual(
+      3,
+    );
     expect(await inOrg(b, b.ownerUserId, (tx) => orgRequestsLastHour(tx))).toBe(0);
   });
 
@@ -154,6 +177,68 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
         ),
       ).rejects.toEqual(permissionDenied);
     }
+  });
+
+  it('сообщения администраторам (`app.request_admin_notice`): новый — всем, ответ — тому, кто ведёт; чужой запрос, чужое сообщение и без пользователя — отказ', async () => {
+    const passwordHash = await hashPassword('Bh-4821-temp');
+    const [second] = await db.admin.db
+      .insert(users)
+      .values({ login: 'rq-admin-2', passwordHash, isPlatformAdmin: true })
+      .returning({ id: users.id });
+    await db.admin.db.insert(telegramLinks).values([
+      { userId: adminId, orgId: null, chatId: 880001 },
+      { userId: second!.id, orgId: null, chatId: 880002 },
+    ]);
+    const now = new Date();
+    const queued = async (id: string) =>
+      (
+        await db.admin.db
+          .select({ userId: telegramOutbox.userId, key: telegramOutbox.dedupeKey })
+          .from(telegramOutbox)
+          .where(like(telegramOutbox.dedupeKey, `%:${id}:%`))
+      ).map((x) => [x.userId, x.key]);
+    const q = await send(a, accUserId, 'q', 'Оповещение');
+    const notice = (
+      org: CreatedOrganization,
+      userId: string,
+      kind: 'request_new' | 'request_reply',
+      n: number,
+    ) =>
+      inOrg(org, userId, (tx) =>
+        requestAdminNotice(tx, { kind, requestId: q.id, n, text: 'Запрос № 1', now }),
+      );
+
+    expect(await notice(a, accUserId, 'request_new', 0)).toBe(2);
+    // Повтор с тем же запросом и номером ничего не ставит.
+    expect(await notice(a, accUserId, 'request_new', 0)).toBe(0);
+    // Новый — только от автора; чужая организация запроса не находит; без пользователя — отказ.
+    await expect(notice(a, a.ownerUserId, 'request_new', 0)).rejects.toEqual(permissionDenied);
+    await expect(notice(b, b.ownerUserId, 'request_new', 0)).rejects.toEqual(permissionDenied);
+    await expect(
+      withOrgContext(db.app.db, { orgId: a.orgId }, (tx) =>
+        requestAdminNotice(tx, { kind: 'request_new', requestId: q.id, n: 0, text: 'x', now }),
+      ),
+    ).rejects.toEqual(permissionDenied);
+
+    // Ответ — только по своему сообщению этого запроса; ведёт второй — сообщение только ему.
+    await inOrg(a, second!.id, async (tx) =>
+      adminTakeRequest(tx, (await adminRequestCard(tx, q.id, { lock: true }))!),
+    );
+    const n = await inOrg(a, accUserId, async (tx) => {
+      const row = (await getRequestCard(tx, acc(), q.id, { lock: true }))!;
+      return postOrgRequestMessage(tx, row, { text: 'Уточнение', reopen: false, why: '' });
+    });
+    await expect(notice(a, a.ownerUserId, 'request_reply', n)).rejects.toEqual(permissionDenied);
+    await expect(notice(a, accUserId, 'request_reply', n + 50)).rejects.toEqual(permissionDenied);
+    expect(await notice(a, accUserId, 'request_reply', n)).toBe(1);
+    expect(await queued(q.id)).toEqual(
+      expect.arrayContaining([
+        [adminId, `request_new:${q.id}:0:${adminId}`],
+        [second!.id, `request_new:${q.id}:0:${second!.id}`],
+        [second!.id, `request_reply:${q.id}:${n}:${second!.id}`],
+      ]),
+    );
+    expect(await queued(q.id)).toHaveLength(3);
   });
 
   it('переписка: ответ администратора, вопрос автору, ответ автора снимает «Ждёт», прочитано', async () => {
@@ -219,7 +304,11 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
 
     await inOrg(a, a.ownerUserId, async (tx) => {
       const row = (await getRequestCard(tx, owner(a), q.id, { lock: true }))!;
-      await postOrgRequestMessage(tx, row, { text: 'Но всё же', reopen: true, why: 'Ответ автора' });
+      await postOrgRequestMessage(tx, row, {
+        text: 'Но всё же',
+        reopen: true,
+        why: 'Ответ автора',
+      });
     });
     const reopened = (await inOrg(a, a.ownerUserId, (tx) => getRequestCard(tx, owner(a), q.id)))!;
     expect(reopened.status).toBe('in_work');
@@ -259,7 +348,9 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     const page = await withUserContext(db.app.db, adminId, (tx) =>
       listAdminRequestsPage(tx, 'all', query, texts),
     );
-    expect(new Set(page.rows.map((x) => x.orgName))).toEqual(new Set(['ОсОО «Альфа»', 'ОсОО «Бета»']));
+    expect(new Set(page.rows.map((x) => x.orgName))).toEqual(
+      new Set(['ОсОО «Альфа»', 'ОсОО «Бета»']),
+    );
     const counts = await withUserContext(db.app.db, adminId, (tx) => adminRequestCounts(tx));
     expect(counts.new).toBeGreaterThanOrEqual(1);
 

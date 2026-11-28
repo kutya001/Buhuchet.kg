@@ -133,35 +133,67 @@ REVOKE ALL ON TABLE app.admin_requests FROM PUBLIC;
 GRANT SELECT ON TABLE app.admin_requests TO buhuchet_app;
 --> statement-breakpoint
 -- Сообщения администраторам платформы о запросах (блок 6, пункт 5): «Новый запрос» — всем, «Ответ автора
--- в запросе» — тому, кто ведёт (`p_lead`), а если он не может получить (нет Telegram, заблокирован, уже не
+-- в запросе» — тому, кто ведёт запрос, а если он не может получить (нет Telegram, заблокирован, уже не
 -- администратор) или никто не ведёт — всем. Как `app.platform_notice`: строка очереди без организации,
--- ключ `<вид>:<p_key>:<администратор>`, повтор ничего не ставит; текст — простой, без разметки.
-CREATE FUNCTION app.request_admin_notice(p_kind text, p_text text, p_key text, p_now timestamptz, p_lead uuid)
+-- ключ `<вид>:<запрос>:<номер сообщения>:<администратор>`, повтор ничего не ставит; текст — простой, без
+-- разметки. Зовёт действие пользователя, поэтому функция проверяет его сама: вошедший и запрос своей
+-- организации; у нового — вошедший автор, у ответа — сообщение `p_n` этого запроса от вошедшего;
+-- «Ведёт» — из запроса, а не из аргумента.
+CREATE FUNCTION app.request_admin_notice(p_request_id uuid, p_n integer, p_kind text, p_text text, p_now timestamptz)
   RETURNS integer
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
   DECLARE
     v_count integer;
-    v_lead uuid := p_lead;
+    v_user uuid := app.current_user_id();
+    v_org uuid := app.current_org_id();
+    v_lead uuid;
+    v_author uuid;
   BEGIN
     IF p_kind IS NULL OR p_kind NOT IN ('request_new', 'request_reply') THEN
       RAISE EXCEPTION 'request_admin_notice: неизвестный вид сообщения';
     END IF;
-    IF nullif(btrim(coalesce(p_text, '')), '') IS NULL OR nullif(coalesce(p_key, ''), '') IS NULL THEN
-      RAISE EXCEPTION 'request_admin_notice: пустой текст или ключ';
+    IF nullif(btrim(coalesce(p_text, '')), '') IS NULL OR p_request_id IS NULL OR p_n IS NULL OR p_n < 0 THEN
+      RAISE EXCEPTION 'request_admin_notice: пустой текст или запрос';
     END IF;
-    IF p_kind = 'request_new' OR NOT EXISTS (
-      SELECT 1 FROM public.telegram_links l
-      JOIN public.users u ON u.id = l.user_id AND u.is_platform_admin AND NOT u.blocked
-      WHERE u.id = p_lead
-    ) THEN
+    IF v_user IS NULL OR v_org IS NULL THEN
+      RAISE EXCEPTION 'request_admin_notice: нет пользователя или организации' USING ERRCODE = '42501';
+    END IF;
+    SELECT r.lead_admin, r.created_by INTO v_lead, v_author
+      FROM public.dict_change_requests r
+      WHERE r.id = p_request_id AND r.org_id = v_org;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'request_admin_notice: запрос не найден' USING ERRCODE = '42501';
+    END IF;
+    IF p_kind = 'request_new' THEN
+      IF v_author IS DISTINCT FROM v_user THEN
+        RAISE EXCEPTION 'request_admin_notice: запрос не найден' USING ERRCODE = '42501';
+      END IF;
+      IF p_n <> 0 THEN
+        RAISE EXCEPTION 'request_admin_notice: у нового запроса номер сообщения 0';
+      END IF;
       v_lead := NULL;
+    ELSE
+      IF NOT EXISTS (
+        SELECT 1 FROM public.request_messages m
+        WHERE m.request_id = p_request_id AND m.org_id = v_org AND m.n = p_n
+          AND NOT m.by_admin AND m.author_user_id = v_user
+      ) THEN
+        RAISE EXCEPTION 'request_admin_notice: сообщение не найдено' USING ERRCODE = '42501';
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM public.telegram_links l
+        JOIN public.users u ON u.id = l.user_id AND u.is_platform_admin AND NOT u.blocked
+        WHERE u.id = v_lead
+      ) THEN
+        v_lead := NULL;
+      END IF;
     END IF;
     INSERT INTO public.telegram_outbox
       (org_id, user_id, chat_id, kind, text, status, tries, next_at, dedupe_key)
     SELECT NULL, u.id, l.chat_id, p_kind, left(p_text, 4000), 'pending', 0, p_now,
-      p_kind || ':' || left(p_key, 200) || ':' || u.id::text
+      p_kind || ':' || p_request_id::text || ':' || p_n::text || ':' || u.id::text
     FROM public.telegram_links l
     JOIN public.users u ON u.id = l.user_id AND u.is_platform_admin AND NOT u.blocked
     WHERE v_lead IS NULL OR u.id = v_lead
@@ -171,10 +203,12 @@ CREATE FUNCTION app.request_admin_notice(p_kind text, p_text text, p_key text, p
   END
   $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION app.request_admin_notice(text, text, text, timestamptz, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.request_admin_notice(uuid, integer, text, text, timestamptz) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.request_admin_notice(text, text, text, timestamptz, uuid) TO buhuchet_app;
+GRANT EXECUTE ON FUNCTION app.request_admin_notice(uuid, integer, text, text, timestamptz) TO buhuchet_app;
 --> statement-breakpoint
 -- «Витрина данных» (миграция 0166, `src/datamart-roles.ts`): новый столбец «Запись» — обеим ролям, как
 -- остальные столбцы запроса.
 GRANT SELECT (added_link) ON TABLE public.dict_change_requests TO buhuchet_dm_admin, buhuchet_dm_org;
+--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

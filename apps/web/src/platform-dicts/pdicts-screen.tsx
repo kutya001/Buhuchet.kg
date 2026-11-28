@@ -7,11 +7,11 @@ import { GkedTab } from './gked-tab';
 import { LoadsList } from './loads-list';
 import { PdictsHead } from './pdicts-head';
 import { PermsTab } from './perms-tab';
-import { RequestsList } from './requests-list';
 import { RoletplTab } from './roletpl-tab';
 import { StatusesTab } from './statuses-tab';
 import { TaxesTab } from './taxes-tab';
 import { TemplatesTab } from './templates-tab';
+import { PdictsRequestsNote } from '../requests/pdicts-requests';
 import { ValueDictList } from './value-list';
 
 /**
@@ -22,7 +22,7 @@ import { ValueDictList } from './value-list';
  */
 export function PlatformDictsAdmin({ tabId }: { tabId: string }) {
   let body;
-  if (tabId === 'requests') body = <RequestsList />;
+  if (tabId === 'requests') body = <PdictsRequestsNote />;
   else if (tabId === 'loads') body = <LoadsList />;
   else if (tabId === 'gked') body = <GkedTab />;
   else if (isAdminValueDict(tabId)) body = <ValueDictList key={tabId} dict={tabId} />;

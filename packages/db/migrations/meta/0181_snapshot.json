@@ -18320,7 +18320,7 @@
         },
         "dict_change_requests_added_link_check": {
           "name": "dict_change_requests_added_link_check",
-          "value": "\"dict_change_requests\".\"added_link\" is null or (\"dict_change_requests\".\"status\" = 'added' and jsonb_typeof(\"dict_change_requests\".\"added_link\") = 'object' and octet_length(\"dict_change_requests\".\"added_link\"::text) <= 1000)"
+          "value": "\"dict_change_requests\".\"added_link\" is null or (jsonb_typeof(\"dict_change_requests\".\"added_link\") = 'object' and octet_length(\"dict_change_requests\".\"added_link\"::text) <= 1000)"
         }
       },
       "isRLSEnabled": true
