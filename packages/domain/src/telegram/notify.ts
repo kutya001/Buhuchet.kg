@@ -166,18 +166,17 @@ export type NotifyMode = (typeof NOTIFY_MODES)[number];
  * сводка за неделю. Сотрудник без режима видит только «Ручные задачи» и «Возврат моих отчётов на
  * исправление»: напоминания по своим отчётам у него не отключаются.
  */
-export const NOTIFY_KINDS = ['before', 'over', 'tasks', 'regtasks', 'week'] as const;
+export const NOTIFY_KINDS = ['before', 'over', 'tasks', 'regtasks', 'week', 'req'] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
 /**
- * Что база принимает в «отключённых» (`telegram_notify_settings_off_check`): переключатели и `req` —
- * «Ответы на мои запросы администратору» (доработки 28.11.2026: запросы, блок 5, пункт 5). Переключатель
- * `req` появится в «Мой профиль» с методами запросов (этап 2 пакета); до него база его уже принимает.
+ * Что база принимает в «отключённых» (`telegram_notify_settings_off_check`): все переключатели, и `req` —
+ * «Ответы на мои запросы администратору» (доработки 28.11.2026: запросы, блок 5, пункт 5).
  */
-export const NOTIFY_STORED_KINDS = [...NOTIFY_KINDS, 'req'] as const;
+export const NOTIFY_STORED_KINDS = NOTIFY_KINDS;
 
 /** Переключатели сотрудника без режима (прототип: `boss || !['week','before','over'].includes(k)`). */
-export const STAFF_NOTIFY_KINDS: readonly NotifyKind[] = ['tasks', 'regtasks'];
+export const STAFF_NOTIFY_KINDS: readonly NotifyKind[] = ['tasks', 'regtasks', 'req'];
 
 export interface NotifySettings {
   mode: NotifyMode;
@@ -190,8 +189,9 @@ export const DEFAULT_NOTIFY_SETTINGS: NotifySettings = { mode: 'all', off: [] };
 /** Что входит в режим (прототип `on` в `notifyBox`). */
 const MODE_KINDS: Readonly<Record<NotifyMode, readonly NotifyKind[]>> = {
   all: NOTIFY_KINDS,
-  digest: ['over', 'tasks', 'week'],
-  manual: ['tasks'],
+  // «Ответы на мои запросы» режим не выключает (прототип v169 `on`: `k === 'req' || …`).
+  digest: ['over', 'tasks', 'week', 'req'],
+  manual: ['tasks', 'req'],
 };
 
 /**

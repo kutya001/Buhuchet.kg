@@ -18,6 +18,7 @@ import {
   requestUnread,
   requestVisible,
   requestWhereClean,
+  requestSimilarMatch,
 } from './rules';
 
 // Правила запросов администратору (ТЗ «Доработки 28.11.2026: запросы пользователей администратору»,
@@ -222,5 +223,21 @@ describe('«Где»', () => {
     expect(requestWhereClean({ ...where, path: ' ' })).toBeNull();
     expect(requestWhereClean('строка')).toBeNull();
     expect(requestWhereClean(null)).toBeNull();
+  });
+});
+
+describe('«Похоже, это уже есть» (прототип reqSimilar)', () => {
+  const names = ['Единая налоговая декларация', 'НДС', 'Отчёт по НДС на импорт', 'Налог на прибыль'];
+  it('короче 3 знаков не ищет', () => {
+    expect(requestSimilarMatch('НД', names)).toBeNull();
+  });
+  it('совпадение без регистра и с «ё» как «е»', () => {
+    expect(requestSimilarMatch('ндс', names)).toBe('НДС');
+    expect(requestSimilarMatch('отчет по ндс', names)).toBe('Отчёт по НДС на импорт');
+  });
+  it('от 4 знаков: введённое внутри названия или название (от 4 знаков) внутри введённого', () => {
+    expect(requestSimilarMatch('прибыль', names)).toBe('Налог на прибыль');
+    expect(requestSimilarMatch('Налог на прибыль организаций', names)).toBe('Налог на прибыль');
+    expect(requestSimilarMatch('Новая форма', names)).toBeNull();
   });
 });

@@ -434,3 +434,49 @@ export function requestWhereClean(raw: unknown): RequestWhere | null {
   };
   return out.path ? out : null;
 }
+
+/* ───────────── «Похоже, это уже есть» ───────────── */
+
+/** Сравнение без регистра, «ё» как «е», без лишних пробелов (прототип `norm` в `ui/grid.js`). */
+const similarNorm = (s: string) =>
+  s.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+
+/**
+ * «Похоже, это уже есть» (прототип `reqSimilar`): первое значение справочника, которое совпадает с
+ * введённым или (от 4 знаков) содержит его либо содержится в нём; короче 3 знаков — не ищем.
+ * Отправить запрос всё равно можно.
+ */
+export function requestSimilarMatch(value: string, names: readonly string[]): string | null {
+  const q = similarNorm(value);
+  if (q.length < 3) return null;
+  return (
+    names.find((x) => {
+      const n = similarNorm(x);
+      if (!n) return false;
+      return n === q || (q.length >= 4 && (n.includes(q) || (q.includes(n) && n.length >= 4)));
+    }) ?? null
+  );
+}
+
+/* ───────────── Списки ───────────── */
+
+/** Плашки «Моих запросов» (прототип `REQ_F`): «Открытые», «Ждут моего ответа», «Закрытые». */
+export const MY_REQUEST_PLATE_CODES = ['open', 'wait', 'closed'] as const;
+export type MyRequestPlateCode = (typeof MY_REQUEST_PLATE_CODES)[number];
+
+/** Вкладки Админки → «Запросы» (прототип `REQ_ADM_T`). */
+export const ADMIN_REQUEST_TAB_CODES = ['new', 'work', 'wait', 'closed', 'all'] as const;
+export type AdminRequestTabCode = (typeof ADMIN_REQUEST_TAB_CODES)[number];
+
+/** Статусы на экране: коды словаря `rq.st.<код>` (прототип `REQ_ST`). */
+export const REQUEST_SHOWN_STATUS_CODES = [
+  'new',
+  'in_work',
+  'wait_you',
+  'wait_author',
+  'solved',
+  'added',
+  'rejected',
+  'withdrawn',
+] as const;
+export type RequestShownStatusCode = (typeof REQUEST_SHOWN_STATUS_CODES)[number];

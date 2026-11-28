@@ -32,6 +32,7 @@ import { serverTexts } from '../l10n/texts';
 import { reportScopeOf } from '../reports/common';
 import { cpScopeOf, taskAccessOf } from '../tasks/common';
 import { dmBellSync } from '../datamart/check-job';
+import { requestAdminBellSync } from '../requests/common';
 import { bellSyncPlatform, subNoticeContext } from './subs';
 
 /*
@@ -103,7 +104,7 @@ async function readTimeTexts(deps: ApiDeps, c: Context<AppEnv>) {
   const platform = c.get('session')?.isPlatformAdmin
     ? await subNoticeContext(deps, deps.config.APP_BASE_URL)
     : null;
-  return { lead: t('bell.line.lead'), dmBroken: t('bell.line.dm_broken'), platform };
+  return { t, lead: t('bell.line.lead'), dmBroken: t('bell.line.dm_broken'), platform };
 }
 
 /** Новости вошедшего и — администратору платформы — новые заявки, чеки и сверка: до чтения строк. */
@@ -122,6 +123,8 @@ async function syncReadTime(
     if (texts.platform) await bellSyncPlatform(tx, texts.platform, session.userId);
     // Сломанные шаблоны «Витрины данных» (общий план 20.11, этап 2, П4).
     await dmBellSync(tx, texts.dmBroken, session.userId, now);
+    // Запросы пользователей (доработки 28.11.2026, этап 2, П12).
+    await requestAdminBellSync(deps, tx, texts.t, session.userId);
   }
 }
 

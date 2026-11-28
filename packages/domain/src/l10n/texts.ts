@@ -17,6 +17,7 @@ import { CONTRACTOR_PAGE_HELP_TEXTS } from './contractor-page-help-texts';
 import { CONTRACTORS_TEXTS } from './contractors-texts';
 import { DATAMART_TEXTS } from './datamart-texts';
 import { DICTS_TEXTS } from './dicts-texts';
+import { REQUESTS_TEXTS } from './requests-texts';
 import { FEE_TEXTS } from './fees-texts';
 import { FINANCE_TEXTS } from './finance-texts';
 import { FILES_TEXTS } from './files-texts';
@@ -139,6 +140,7 @@ export const UI_TEXTS = {
   ...ADMIN_FILES_TEXTS,
   ...LEADS_TEXTS,
   ...DICTS_TEXTS,
+  ...REQUESTS_TEXTS,
   ...MONEY_TEXTS,
   ...TAX_MONEY_TEXTS,
   ...FEE_TEXTS,

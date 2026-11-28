@@ -75,7 +75,8 @@ const oneOf = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`)
  * (`request_messages`) и статусы «В работе», «Решён», «Отозван». Правила без базы — `@buhuchet/domain`
  * (requests/rules.ts). Организация только отправляет, отзывает «Новый», пишет и отмечает прочитанное
  * (миграция 0179, триггер `dict_change_requests_org_guard`); статусы ставит администратор платформы.
- * Прежние `what`, `answer`, `decided_*` остаются до этапа 2 пакета: на них работают «Мои запросы» и Админка.
+ * Прежние `what`, `dict` остаются у перенесённых запросов; ответ, решение, «Ведёт» и «Запись» ставит только
+ * администратор платформы (миграция 0181: права на столбцы и тот же триггер).
  */
 export const dictChangeRequests = pgTable(
   'dict_change_requests',
@@ -120,6 +121,11 @@ export const dictChangeRequests = pgTable(
       .references(() => users.id),
     decidedBy: uuid('decided_by').references(() => users.id),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
+    /**
+     * «Запись» у «Добавлено» (блок 3, пункт 5; прототип `r.link`): в какой справочник и под каким
+     * названием администратор платформы добавил значение из окна «Добавить в справочник».
+     */
+    addedLink: jsonb('added_link').$type<{ dict: string; code: string; name: string }>(),
     ...timestamps(),
     version: recordVersion(),
   },
@@ -161,6 +167,10 @@ export const dictChangeRequests = pgTable(
       sql`(${t.closedAt} is null) = (${t.status} in ('new', 'in_work'))`,
     ),
     check('dict_change_requests_read_check', sql`${t.readAuthor} >= 0 and ${t.readAdmin} >= 0`),
+    check(
+      'dict_change_requests_added_link_check',
+      sql`${t.addedLink} is null or (${t.status} = 'added' and jsonb_typeof(${t.addedLink}) = 'object' and octet_length(${t.addedLink}::text) <= 1000)`,
+    ),
     orgIsolation('dict_change_requests_isolation', t.orgId),
     // Организация только отправляет запрос: автор — текущий пользователь, статус «Новый», без ответа.
     pgPolicy('dict_change_requests_insert_guard', {

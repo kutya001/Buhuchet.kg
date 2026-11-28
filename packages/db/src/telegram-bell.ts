@@ -3,7 +3,17 @@ import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
 import type { Db, Tx } from './client';
 import { adminLeadsView } from './leads';
 import { NEWS_BELL, type NewsModulesOfMe } from './news';
-import { contractors, employees, news, orgSettings, reports, roles, tasks, users } from './schema';
+import {
+  contractors,
+  dictChangeRequests,
+  employees,
+  news,
+  orgSettings,
+  reports,
+  roles,
+  tasks,
+  users,
+} from './schema';
 
 /*
  * Колокольчик уведомлений (доработки 16.11.2026, блок 3; поток Т; стык «Положить уведомление» —
@@ -142,6 +152,9 @@ function seen(s: BellSight): SQL {
       when 'sub_check' then app.is_platform_admin()
       when 'storage_check' then app.is_platform_admin()
       when 'dm_token' then ${s.owner}::boolean
+      -- Запрос администратору: администратору платформы — всегда, в организации — пока запрос виден (RLS).
+      when 'request' then app.is_platform_admin() or exists (select 1 from ${dictChangeRequests}
+        where ${dictChangeRequests.id}::text = b.target_id)
       else true end`;
 }
 

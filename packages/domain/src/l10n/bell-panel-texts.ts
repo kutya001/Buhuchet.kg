@@ -19,6 +19,7 @@ export const BELL_PANEL_TEXTS = {
   'bell.tab.files': { ru: 'Файлы', section: S },
   'bell.tab.money': { ru: 'Деньги', section: S },
   'bell.tab.news': { ru: 'Новости', section: S },
+  'bell.tab.req': { ru: 'Запросы', section: S },
   'bell.empty': { ru: 'Новых уведомлений нет', section: S },
   'bell.show_all': { ru: 'Показать все', section: S },
   'bell.more': { ru: 'Показать ещё', section: S },

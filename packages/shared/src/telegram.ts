@@ -120,7 +120,7 @@ export type PasswordSetupDone = z.infer<typeof PasswordSetupDone>;
  */
 
 /** Кнопка-фильтр панели: «Все» и виды строк («Другое» — только во «Все»). */
-export const BellTab = z.enum(['all', 'reports', 'tasks', 'files', 'money', 'news']);
+export const BellTab = z.enum(['all', 'reports', 'tasks', 'files', 'money', 'news', 'req']);
 export type BellTab = z.infer<typeof BellTab>;
 
 export const BellQuery = z.object({

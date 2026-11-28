@@ -7,7 +7,7 @@ const at = (bishkek: string) => new Date(`${bishkek}+06:00`);
 
 describe('панель колокольчика — как bellAgo и bellGroup прототипа v123', () => {
   it('кнопки-фильтры по порядку, «Другого» нет', () => {
-    expect(BELL_PANEL_TABS).toEqual(['all', 'reports', 'tasks', 'files', 'money', 'news']);
+    expect(BELL_PANEL_TABS).toEqual(['all', 'reports', 'tasks', 'files', 'money', 'news', 'req']);
   });
 
   it('сегодня: «только что», «N мин назад», потом время', () => {
