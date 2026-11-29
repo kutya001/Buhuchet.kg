@@ -71,9 +71,21 @@ async function ownerSendsReceipt(page: Page, receipt: string, again = false): Pr
       r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/org/subscription/payments/complete',
   );
+  // После чека экран перечитывает оболочку (`router.refresh()` в `sub-pay-dialog.tsx`). Ответ этого
+  // запроса, пришедший уже после смены входа, уводил страницу на «/login?next=/app/org/sub» поверх
+  // следующего `page.goto` (типовая ошибка № 6) — ждём его здесь, до ухода со страницы.
+  const refreshed = page.waitForResponse((r) => {
+    const headers = r.request().headers();
+    return (
+      new URL(r.url()).pathname === '/app/org/sub' &&
+      headers['rsc'] === '1' &&
+      !headers['next-router-prefetch']
+    );
+  });
   await page.locator('[data-sub-pay-send]').click();
   const res = await sent;
   expect(res.status()).toBe(201);
+  await refreshed;
   return ((await res.json()) as { id: string }).id;
 }
 
