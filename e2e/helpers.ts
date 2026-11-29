@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 // Общее для сквозных тестов: вход и новый сотрудник через API, бот-подделка (fake-telegram.ts),
 // палец на телефоне и положение элемента после анимации.
@@ -631,4 +631,18 @@ export async function discardChanges(page: Page) {
   await expect(ask).toContainText('Введённое пропадёт.');
   await ask.getByRole('button', { name: 'Закрыть', exact: true }).last().click();
   await expect(ask).toBeHidden();
+}
+
+/**
+ * Тест сам создаёт активность и сверяет её с «сегодня» и «вчера» по Бишкеку. Если до полуночи по Бишкеку
+ * остаётся меньше, чем предел теста с запасом, ждём её: иначе данные попадают во вчера, а проверки идут
+ * уже по новому дню (типовая ошибка № 95). Ожидание — до известного момента часов, а не «на всякий
+ * случай»; предел теста продлевается на это время. Вызывать первой строкой теста, до подготовки данных.
+ */
+export async function notNearBishkekMidnight() {
+  const timeout = test.info().timeout;
+  const left = 86_400_000 - ((Date.now() + 6 * 3_600_000) % 86_400_000);
+  if (left > Math.max(timeout, 30_000) + 10_000) return;
+  if (timeout > 0) test.setTimeout(timeout + left + 5_000);
+  await new Promise((resolve) => setTimeout(resolve, left + 1_000));
 }
