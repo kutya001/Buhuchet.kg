@@ -1,0 +1,450 @@
+import { schema } from '@buhuchet/db';
+import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
+import { ApiError, CalendarData, HomeWaiting, Task } from '@buhuchet/shared';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
+
+/*
+ * Календарь событий и «Ждут моих действий» (доработки 29.11.2026, план переноса 29.11, этап 3,
+ * П12–П13): права и область «Свои», выключенные функции, чужая организация, неверный период, прогноз
+ * без уже созданных отчётов, порядок «Ждут моих действий».
+ */
+
+type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
+type Report = typeof schema.reports.$inferInsert;
+
+const som = (n: number) => n * 100;
+/** С понедельника 19.10 по воскресенье 29.11 — 42 дня, как сетка месяца. */
+const RANGE = 'from=2026-10-19&to=2026-11-29';
+const WEEKLY = { every: 1, unit: 'week', weekDays: [0, 2], end: { kind: 'never' } } as const;
+
+// Сегодня в тестах — 18.10.2026 (воскресенье, `createTestDeps`).
+describe.skipIf(!databaseAvailable())('Календарь событий и «Ждут моих действий» (этап 3)', () => {
+  let f: Fixture;
+  const cookies: Record<string, string> = {};
+  type Key =
+    | 'ovr'
+    | 'fix'
+    | 'wait'
+    | 'far'
+    | 'other'
+    | 'task'
+    | 'chiefTask'
+    | 'confirmTask'
+    | 'reworkTask'
+    | 'series'
+    | 'stopped';
+  const ids = {} as Record<Key, string>;
+  let cpA = '';
+  let cpChief = '';
+  let cpOne = '';
+  let cpB = '';
+
+  const employee = (login: string) => f.people[login]!.employeeId;
+  const user = (login: string) => f.people[login]!.userId;
+  const call = (login: string | null, method: 'GET' | 'POST', path: string, body?: unknown) =>
+    apiRequest(f.app, method, path, login ? cookies[login] : undefined, body);
+  const expectStatus = async (res: Response, status: number) => {
+    expect(res.status, await res.clone().text()).toBe(status);
+    return res;
+  };
+  const failure = async (res: Response) => ApiError.parse(await res.json()).error;
+  const calendar = async (login: string, query = `place=home&${RANGE}`) =>
+    CalendarData.parse(
+      await (await expectStatus(await call(login, 'GET', `/api/calendar?${query}`), 200)).json(),
+    );
+  const waiting = async (login: string) =>
+    HomeWaiting.parse(
+      await (await expectStatus(await call(login, 'GET', '/api/home/waiting'), 200)).json(),
+    ).items;
+  const settings = (orgId: string, features: Record<string, boolean>, reportConfirm = true) =>
+    f.t.admin.db
+      .update(schema.orgSettings)
+      .set({ features, reportConfirm })
+      .where(eq(schema.orgSettings.orgId, orgId));
+  const ON = { taxpay: true, tasks: true, calendar: true };
+
+  async function contractor(
+    orgId: string,
+    name: string,
+    inn: string,
+    patch: Partial<typeof schema.contractors.$inferInsert> = {},
+  ) {
+    const [row] = await f.t.admin.db
+      .insert(schema.contractors)
+      .values({
+        orgId,
+        name,
+        inn,
+        phone: '+996505890076',
+        formCode: 'ФС-01',
+        regimeCode: 'РЕЖ-01',
+        startDate: '2026-07-01',
+        ...patch,
+      })
+      .returning({ id: schema.contractors.id });
+    return row!.id;
+  }
+
+  async function report(key: Key, values: Omit<Report, 'orgId'>, orgId = f.a.orgId) {
+    const [row] = await f.t.admin.db
+      .insert(schema.reports)
+      .values({ orgId, ...values })
+      .returning({ id: schema.reports.id });
+    ids[key] = row!.id;
+  }
+
+  async function task(login: string, patch: Record<string, unknown>) {
+    const res = await expectStatus(
+      await call(login, 'POST', '/api/tasks', {
+        title: 'Выписка банка',
+        description: '',
+        categoryCode: 'КАТ-001',
+        contractorId: null,
+        executorEmployeeId: employee('acc-a'),
+        term: 'day',
+        dueDate: '2026-10-20',
+        needFile: false,
+        confirm: false,
+        repeat: null,
+        ...patch,
+      }),
+      201,
+    );
+    return Task.parse(await res.json());
+  }
+
+  beforeAll(async () => {
+    f = await createStaffFixture();
+    await seedAllPlatformDictionaries(f.t.admin.db);
+    await settings(f.a.orgId, ON);
+    await settings(f.b.orgId, ON);
+    for (const login of ['owner-a', 'chief-a', 'acc-a', 'senior-a', 'owner-b']) {
+      cookies[login] = await signIn(f.app, login, TEST_PASSWORD);
+    }
+    for (const login of ['owner-a', 'owner-b']) {
+      await expectStatus(
+        await call(login, 'POST', '/api/org-report-types/connect', {
+          connect: ['nds', 't1m'],
+          disconnect: [],
+        }),
+        200,
+      );
+    }
+    cpA = await contractor(f.a.orgId, 'ОсОО «Ала-Тоо Трейд»', '03744097401851', {
+      responsibleEmployeeId: employee('acc-a'),
+    });
+    cpChief = await contractor(f.a.orgId, 'ИП Садыков', '20101199000123', {
+      responsibleEmployeeId: employee('chief-a'),
+    });
+    cpOne = await contractor(f.a.orgId, 'ИП Разовый', '21503198700023', {
+      kind: 'oneoff',
+      responsibleEmployeeId: employee('acc-a'),
+    });
+    cpB = await contractor(f.b.orgId, 'ОсОО «Чужая»', '03744097409999');
+    await f.t.admin.db.insert(schema.assignments).values([
+      { orgId: f.a.orgId, contractorId: cpA, reportTypeCode: 't1m', fromMonth: '2026-07-01' },
+      { orgId: f.a.orgId, contractorId: cpChief, reportTypeCode: 'nds', fromMonth: '2026-07-01' },
+      { orgId: f.a.orgId, contractorId: cpOne, reportTypeCode: 'nds', fromMonth: '2026-07-01' },
+      { orgId: f.b.orgId, contractorId: cpB, reportTypeCode: 'nds', fromMonth: '2026-07-01' },
+    ]);
+
+    const mine = { contractorId: cpA, responsibleEmployeeId: employee('acc-a') };
+    // 1-Т за сентябрь: срок 15.10 прошёл — просрочен.
+    await report('ovr', {
+      ...mine,
+      reportTypeCode: 't1m',
+      period: 'M',
+      periodStart: '2026-09-01',
+      act: 'sub',
+      dueBase: '2026-10-15',
+      dueDate: '2026-10-15',
+    });
+    // 1-Т за октябрь: вернули на исправление.
+    await report('fix', {
+      ...mine,
+      reportTypeCode: 't1m',
+      period: 'M',
+      periodStart: '2026-10-01',
+      act: 'sub',
+      dueBase: '2026-11-16',
+      dueDate: '2026-11-16',
+      status: 'needs_fix',
+    });
+    const chief = { contractorId: cpChief, responsibleEmployeeId: employee('chief-a') };
+    // НДС за сентябрь главного бухгалтера: сдан бухгалтером, ждёт подтверждения; оплатить 3 000.
+    await report('wait', {
+      ...chief,
+      reportTypeCode: 'nds',
+      period: 'M',
+      periodStart: '2026-09-01',
+      act: 'both',
+      dueBase: '2026-10-20',
+      dueDate: '2026-10-20',
+      payDue: '2026-10-20',
+      amount: som(3_000),
+      status: 'submitted',
+      submittedOn: '2026-10-16',
+      submittedAt: new Date('2026-10-16T05:00:00Z'),
+      submittedBy: user('acc-a'),
+    });
+    // НДС за ноябрь: срок 21.12 — за периодом, не просрочен.
+    await report('far', {
+      ...chief,
+      reportTypeCode: 'nds',
+      period: 'M',
+      periodStart: '2026-11-01',
+      act: 'both',
+      dueBase: '2026-12-21',
+      dueDate: '2026-12-21',
+      payDue: '2026-12-21',
+      amount: som(1_000),
+    });
+    // Чужая организация: НДС за сентябрь со сроком в периоде.
+    await report(
+      'other',
+      {
+        contractorId: cpB,
+        reportTypeCode: 'nds',
+        period: 'M',
+        periodStart: '2026-09-01',
+        act: 'both',
+        dueBase: '2026-10-20',
+        dueDate: '2026-10-20',
+        payDue: '2026-10-20',
+        amount: som(7_000),
+      },
+      f.b.orgId,
+    );
+
+    // Задачи: бухгалтеру от владельца; с подтверждением — выполнена и ждёт; вторая — на доработке.
+    ids.task = (await task('owner-a', {})).id;
+    ids.chiefTask = (
+      await task('owner-a', { executorEmployeeId: employee('chief-a'), title: 'Сверка' })
+    ).id;
+    for (const key of ['confirmTask', 'reworkTask'] as const) {
+      ids[key] = (await task('owner-a', { confirm: true, title: key })).id;
+      await expectStatus(await call('acc-a', 'POST', `/api/tasks/${ids[key]}/start`), 200);
+      await expectStatus(
+        await call('acc-a', 'POST', `/api/tasks/${ids[key]}/done`, { fileId: null }),
+        200,
+      );
+    }
+    await expectStatus(
+      await call('owner-a', 'POST', `/api/tasks/${ids.reworkTask}/rework`, {
+        reason: 'Нет выписки за сентябрь',
+      }),
+      200,
+    );
+    // Повторы: действующий бухгалтеру и остановленный владельцем.
+    ids.series = (
+      await task('owner-a', { title: 'Еженедельный отчёт', repeat: WEEKLY })
+    ).series!.id;
+    ids.stopped = (await task('owner-a', { title: 'Остановленный', repeat: WEEKLY })).series!.id;
+    const [s] = await f.t.admin.db
+      .select({ version: schema.taskSeries.version })
+      .from(schema.taskSeries)
+      .where(eq(schema.taskSeries.id, ids.stopped));
+    await expectStatus(
+      await call('owner-a', 'POST', `/api/task-series/${ids.stopped}/stop`, {
+        version: s!.version,
+      }),
+      200,
+    );
+  }, 120_000);
+
+  afterAll(async () => {
+    await f?.t.drop();
+  });
+
+  it('без входа — 401; неверный период — 400 calendar_range', async () => {
+    expect((await call(null, 'GET', `/api/calendar?${RANGE}`)).status).toBe(401);
+    expect((await call(null, 'GET', '/api/home/waiting')).status).toBe(401);
+    for (const q of [
+      'from=2026-10-20&to=2026-10-19',
+      'from=2026-10-01&to=2026-11-12',
+      'from=2026-10-01',
+      'from=2026-13-01&to=2026-13-02',
+    ]) {
+      const res = await call('owner-a', 'GET', `/api/calendar?${q}`);
+      expect(res.status, q).toBe(400);
+    }
+    // 42 дня — ещё можно.
+    expect((await calendar('owner-a', 'from=2026-10-01&to=2026-11-11&place=home')).from).toBe(
+      '2026-10-01',
+    );
+  });
+
+  it('владелец видит отчёты, оплаты и задачи организации; чужая организация не видна', async () => {
+    const data = await calendar('owner-a');
+    expect(data).toMatchObject({
+      place: 'home',
+      today: '2026-10-18',
+      taxpay: true,
+      tasksOn: true,
+      seeOthers: true,
+      seeReportsAll: true,
+      seeTasksAll: true,
+      taskCreate: true,
+    });
+    const reports = new Map(data.reports.map((r) => [r.id, r]));
+    // В периоде — по сроку сдачи или оплаты, и просроченное; за периодом — нет; чужого — нет.
+    expect([...reports.keys()].sort()).toEqual([ids.ovr, ids.fix, ids.wait].sort());
+    expect(reports.get(ids.ovr)).toMatchObject({
+      overdue: true,
+      stat: 'todo',
+      typeCode: 't1m',
+      contractorName: 'ОсОО «Ала-Тоо Трейд»',
+      responsibleId: employee('acc-a'),
+      responsibleName: 'acc-a',
+    });
+    expect(reports.get(ids.ovr)!.periodLabel).toMatch(/2026/);
+    // «Сдан» до подтверждения — «Ждёт подтверждения» «Статистики».
+    expect(reports.get(ids.wait)).toMatchObject({
+      stat: 'waiting',
+      amount: som(3_000),
+      paid: 0,
+      payDue: '2026-10-20',
+    });
+    expect(data.reports.some((r) => r.contractorId === cpB)).toBe(false);
+    expect(data.forecast.some((x) => x.contractorId === cpB)).toBe(false);
+    expect(data.options.contractors.map((c) => c.id)).not.toContain(cpB);
+    // Задачи — все организации владельца, повторы — действующие.
+    expect(data.tasks.map((t) => t.id)).toEqual(
+      expect.arrayContaining([ids.task, ids.chiefTask, ids.confirmTask, ids.reworkTask]),
+    );
+    expect(data.series.map((s) => s.id)).toEqual([ids.series]);
+    expect(data.series[0]).toMatchObject({ state: 'active', rule: WEEKLY, made: 1 });
+    expect(data.tasks.find((t) => t.title === 'Еженедельный отчёт')?.series).toBe(true);
+    expect(data.tasks.find((t) => t.id === ids.task)?.series).toBe(false);
+    expect(data.options.reportTypes.map((t) => t.id).sort()).toEqual(['nds', 't1m']);
+    expect(data.options.employees.map((e) => e.name)).toEqual(
+      expect.arrayContaining(['chief-a', 'acc-a']),
+    );
+
+    // Другая организация видит только своё.
+    const b = await calendar('owner-b');
+    expect(b.reports.map((r) => r.id)).toEqual([ids.other]);
+    expect(b.tasks).toEqual([]);
+    expect(b.series).toEqual([]);
+    expect(b.options.contractors.map((c) => c.id)).toEqual([cpB]);
+  });
+
+  it('прогноз ≈: по назначениям, без созданных отчётов, без разовых контрагентов', async () => {
+    const data = await calendar('owner-a');
+    const keys = data.forecast.map((x) => `${x.contractorId}|${x.typeCode}|${x.periodStart}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    // Отчёты за сентябрь и октябрь уже созданы — их в прогнозе нет.
+    expect(keys).not.toContain(`${cpA}|t1m|2026-09-01`);
+    expect(keys).not.toContain(`${cpA}|t1m|2026-10-01`);
+    expect(keys).not.toContain(`${cpChief}|nds|2026-09-01`);
+    expect(data.forecast.some((x) => x.contractorId === cpOne)).toBe(false);
+    for (const x of data.forecast) {
+      expect(x.due >= '2026-10-19' && x.due <= '2026-11-29', JSON.stringify(x)).toBe(true);
+    }
+    // НДС за октябрь (срок 25.11) у главного бухгалтера ещё не создан — он в прогнозе.
+    expect(data.forecast.find((x) => x.contractorId === cpChief)).toMatchObject({
+      typeCode: 'nds',
+      periodStart: '2026-10-01',
+      responsibleId: employee('chief-a'),
+      responsibleName: 'chief-a',
+    });
+  });
+
+  it('область «Свои»: бухгалтер видит свои отчёты, прогноз, задачи и повторы', async () => {
+    const data = await calendar('acc-a');
+    expect(data.seeReportsAll).toBe(false);
+    expect(data.seeTasksAll).toBe(false);
+    expect(data.seeOthers).toBe(false);
+    expect(data.reports.map((r) => r.id).sort()).toEqual([ids.ovr, ids.fix].sort());
+    expect(data.forecast.some((x) => x.contractorId === cpChief)).toBe(false);
+    expect(data.tasks.map((t) => t.id)).not.toContain(ids.chiefTask);
+    expect(data.tasks.map((t) => t.id)).toContain(ids.task);
+    // Повтор, где бухгалтер — исполнитель, виден.
+    expect(data.series.map((s) => s.id)).toEqual([ids.series]);
+    expect(data.options.contractors.map((c) => c.id)).not.toContain(cpChief);
+  });
+
+  it('«Отчеты для сдачи» и «Задачи»: своё место, права и выключенные функции', async () => {
+    const rep = await calendar('owner-a', `place=rep&${RANGE}`);
+    expect(rep.tasks).toEqual([]);
+    expect(rep.series).toEqual([]);
+    expect(rep.reports.length).toBe(3);
+    const tasks = await calendar('owner-a', `place=task&${RANGE}`);
+    expect(tasks.reports).toEqual([]);
+    expect(tasks.forecast).toEqual([]);
+    expect(tasks.tasks.length).toBeGreaterThan(0);
+
+    // «Старший» без «Просматривать отчёты»: в «Отчетах» — 403, на «Главной» — без отчётов.
+    let res = await call('senior-a', 'GET', `/api/calendar?place=rep&${RANGE}`);
+    expect(res.status).toBe(403);
+    expect((await failure(res)).code).toBe('forbidden');
+    const senior = await calendar('senior-a');
+    expect(senior.reports).toEqual([]);
+    expect(senior.forecast).toEqual([]);
+    expect(senior.seeReportsAll).toBe(false);
+
+    // Выключены «Календарь отчётов» и «Задачи»: 403 в своих местах, на «Главной» — без задач.
+    await settings(f.a.orgId, { taxpay: false, tasks: false, calendar: false });
+    try {
+      res = await call('owner-a', 'GET', `/api/calendar?place=rep&${RANGE}`);
+      expect(res.status).toBe(403);
+      expect((await failure(res)).code).toBe('calendar_off');
+      res = await call('owner-a', 'GET', `/api/calendar?place=task&${RANGE}`);
+      expect(res.status).toBe(403);
+      expect((await failure(res)).code).toBe('tasks_off');
+      const home = await calendar('owner-a');
+      expect(home).toMatchObject({ taxpay: false, tasksOn: false, taskCreate: false });
+      expect(home.tasks).toEqual([]);
+      expect(home.series).toEqual([]);
+      expect(home.reports.length).toBe(3);
+      expect(
+        (await waiting('acc-a')).every(
+          (x) => x.kind === 'report_fix' || x.kind === 'report_confirm',
+        ),
+      ).toBe(true);
+    } finally {
+      await settings(f.a.orgId, ON);
+    }
+  });
+
+  it('«Ждут моих действий»: виды, порядок и чужое', async () => {
+    // Бухгалтер: отчёт на исправление, задача на доработке, остановленный повтор его задачи.
+    const acc = await waiting('acc-a');
+    expect(acc.map((x) => [x.kind, x.id])).toEqual([
+      ['report_fix', ids.fix],
+      ['task_rework', ids.reworkTask],
+      ['series_stopped', ids.stopped],
+    ]);
+    expect(acc[0]!.title).toContain('ОсОО «Ала-Тоо Трейд»');
+    expect(acc[1]).toMatchObject({ reason: 'Нет выписки за сентябрь', who: 'acc-a' });
+    expect(acc[2]).toMatchObject({ title: 'Остановленный', reason: '' });
+
+    // Владелец: задача ждёт подтверждения, его остановленный повтор, сдача на подтверждение.
+    const owner = await waiting('owner-a');
+    expect(owner.map((x) => [x.kind, x.id])).toEqual([
+      ['task_confirm', ids.confirmTask],
+      ['series_stopped', ids.stopped],
+      ['report_confirm', ids.wait],
+    ]);
+    expect(owner[0]).toMatchObject({ who: 'acc-a' });
+
+    // Главный бухгалтер («Подтверждать выполнение задач») подтверждает и задачу, и сдачу чужого отчёта.
+    expect((await waiting('chief-a')).map((x) => [x.kind, x.id])).toEqual([
+      ['task_confirm', ids.confirmTask],
+      ['report_confirm', ids.wait],
+    ]);
+
+    // Подтверждение сдачи выключено — сдач на подтверждение нет.
+    await settings(f.a.orgId, ON, false);
+    try {
+      expect((await waiting('chief-a')).map((x) => x.kind)).toEqual(['task_confirm']);
+    } finally {
+      await settings(f.a.orgId, ON);
+    }
+
+    // Чужая организация: пусто.
+    expect(await waiting('owner-b')).toEqual([]);
+  });
+});

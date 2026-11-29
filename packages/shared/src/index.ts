@@ -20,6 +20,7 @@ export * from './org';
 export * from './org-subscription';
 export * from './onboarding';
 export * from './home';
+export * from './calendar';
 export * from './kb';
 export * from './kb-video';
 export * from './news';

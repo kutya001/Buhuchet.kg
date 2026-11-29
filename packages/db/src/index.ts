@@ -67,6 +67,7 @@ export * from './report-matrix';
 export * from './report-submit';
 export * from './tasks';
 export * from './task-series';
+export * from './calendar';
 export * from './roles';
 export * from './org';
 export * from './onboarding';
