@@ -13,6 +13,8 @@ tables = {t['name']: t for t in db['tables']}
 enums = {e['name'] for e in db['enums']}
 groups = {g['id'] for g in db['groups']}
 errors = []
+# Таблицы, где поле-статус хранит код любой шкалы (status_scale), а не одного списка
+STATUS_ANY_SCALE = {'status_history', 'status_tones'}
 
 if len(tables) != len(db['tables']):
     errors.append('есть таблицы с одинаковым именем')
@@ -36,6 +38,12 @@ for t in db['tables']:
             errors.append(f'{col}: нет русского названия')
         if c['type'] not in db['types'] and c['type'] not in enums:
             errors.append(f'{col}: тип {c["type"]} не описан ни в types, ни в enums')
+        # Поле-статус — со списком значений в enums, а не только текстом в описании (доработки 29.11.2026, блок 4);
+        # исключение — коды любой шкалы статусов (шкала задаётся отдельным полем)
+        n = c['name']
+        if (n in ('status', 'state') or n.endswith(('_status', '_state'))) and c['type'] not in enums \
+                and where not in STATUS_ANY_SCALE:
+            errors.append(f'{col}: поле-статус без списка значений — опишите его в enums и укажите тип')
         if 'fk' in c:
             to_table, to_col = c['fk'].split('.')
             target = tables.get(to_table)

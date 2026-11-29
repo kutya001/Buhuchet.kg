@@ -25,8 +25,8 @@ const ADM=[
  {id:'pdicts',title:'Справочники платформы',short:'Справочники',icon:'book',desc:'Общие списки для всех организаций. Использованное значение нельзя удалить, только отключить. Каждое изменение пишется в историю.',tabs:pdTabs,add:pdAdd,render:renderPDicts},
  {id:'l10n',title:'Локализация',short:'Языки',icon:'globe',desc:'Словарь текстов интерфейса. Сейчас включён только русский язык; добавление других заложено в логику.',render:renderL10n},
  {id:'kb',title:'База знаний',short:'База знаний',icon:'grad',desc:'Уроки, статьи и видео о работе в программе.',tabs:kbTabs,render:renderKB},
- {id:'kbadm',title:'База знаний (содержимое)',short:'Обучение',icon:'layers',desc:'Содержимое «Базы знаний» для всех организаций: статьи, шаги уроков с правами и условиями отметки, уровни. Организации его только проходят.',tabs:kbAdmTabs,add:kbAdmAdd,render:renderKbAdm},
- {id:'tdocs',title:'Техническая документация',short:'Документация',icon:'db',desc:'Схема базы данных (ER-диаграмма) и описание API продукта со связями: какой метод какие таблицы читает и меняет, какой SQL выполняет. Только просмотр.',tabs:()=>[{id:'db',label:'Схема базы',icon:'db'},{id:'api',label:'API',icon:'code'}],render:renderTdocs},
+ {id:'kbadm',title:'Материалы для пользователей',short:'Материалы',icon:'layers',desc:'Всё, что пользователи видят в «Базе знаний»: уроки и показы «Показать как», уровни, статьи, видео и новости для всех организаций, а также подсказки страницы контрагента. Организации их только читают и проходят.',tabs:kbAdmTabs,alias:{shows:['steps','shows'],vviews:['video','views']},onAlias:kbAdmAlias,add:kbAdmAdd,render:renderKbAdm},
+ {id:'tdocs',title:'Документация платформы',short:'Документация',icon:'db',desc:'Описание платформы и каждого модуля, таблицы базы данных и их связи, списки значений полей, устройство базы и методы API продукта. Только просмотр: изменить отсюда ничего нельзя.',tabs:tdTabs,alias:{db:['tables']},render:renderTdocs},
  {id:'runs',title:'Запуски',short:'Запуски',icon:'clock',desc:'Задачи по расписанию и журнал их запусков: что запускалось, когда, с каким итогом и ошибкой. Только просмотр: запустить задачу или изменить расписание отсюда нельзя.',tabs:()=>[{id:'jobs',label:'Задачи',icon:'list'},{id:'runs',label:'Запуски',icon:'history'}],render:renderRuns},
  {id:'tg',title:'Телеграм',short:'Телеграм',icon:'tg',desc:'Бот платформы: переписка в обе стороны с текстом сообщений, ошибки и повтор отправки, рассылка объявлений и новостей оформленным сообщением.',tabs:()=>[{id:'log',label:'Журнал',icon:'list'},{id:'bot',label:'Бот платформы',icon:'tg'},{id:'cast',label:'Рассылка',icon:'send'}],add:()=>[{label:'Объявление',icon:'send',run:()=>go('tg','cast')}],render:renderTg},
 ];
@@ -49,7 +49,10 @@ function route(){
   // #landing — лендинг buhuchet.kg для гостей, открывается поверх программы и страницы входа
   if(landRoute())return;if(LAND.open)landHide();
   const {mod,tab}=parseHash();const l=mods();const m=l.find(x=>x.id===mod)||l[0];
-  const tabs=modTabs(m);const t=tabs.find(x=>x.id===tab)||tabs[0];
+  const tabs=modTabs(m);
+  // Старый адрес вкладки, которую объединили с другой (#kbadm.shows → «Уроки» → «Показы»): тот же экран по новому адресу
+  if(tab&&m.alias&&m.alias[tab]&&!tabs.some(x=>x.id===tab)){const [nt,sub]=m.alias[tab];if(m.onAlias)m.onAlias(nt,sub);location.replace('#'+m.id+'.'+nt);return}
+  const t=tabs.find(x=>x.id===tab)||tabs[0];
   const changed=S.mod!==m.id||S.tab!==(t&&t.id);
   S.mod=m.id;S.tab=t?t.id:null;
   if(changed){clearSearch();$('#topbar').classList.remove('searching')}

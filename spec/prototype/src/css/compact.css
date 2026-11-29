@@ -1,0 +1,200 @@
+/* Доработки 29.11.2026 «Компактный интерфейс» (п. 1–8): плашки статистики, верхняя панель с вкладками и лупой, вертикальные границы таблиц,
+   «Моя организация» блоками и с кнопкой «Изменить», логотип организации. Правила ПК — под min-width:768px, телефона — под max-width:767px */
+
+/* ── п. 1. Плашки статистики: число в одном ряду с названием, описание — подсказкой при наведении (ПК) ── */
+@media (min-width:768px){
+  .plates,.plates.static{grid-template-columns:repeat(auto-fill,minmax(184px,1fr));gap:8px}
+  .plate{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;row-gap:0;padding:8px 11px 8px 9px;border-radius:var(--r-m);position:relative;min-height:46px}
+  .plate:hover{transform:none}
+  .plate .pl-top{font-size:12.5px;line-height:1.25;gap:7px;min-width:0;font-weight:600}
+  .plate .pl-dot{width:22px;height:22px;border-radius:6px}
+  .plate .pl-dot .ic{width:13px;height:13px}
+  .plate .pl-val{font-size:19px;text-align:right;white-space:nowrap;line-height:1.1}
+  .plate .pl-val small{font-size:11.5px;margin-left:2px}
+  .plate .pl-val.red{color:var(--red)}
+  /* описание остаётся для чтения с экрана, на экране — подсказкой (#pl-tip) */
+  .plate .pl-sub{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .plate.pl-w{grid-column:span 2}
+  .cp-hot .plate{padding:8px 11px 8px 9px}
+}
+.pl-tip{position:fixed;z-index:400;max-width:280px;padding:7px 10px;border-radius:var(--r-m);background:var(--raised);border:1px solid var(--border-strong);box-shadow:var(--shadow-l);font-size:12.5px;line-height:1.4;color:var(--muted);pointer-events:none;animation:fade var(--t-fast) ease-out both}
+.pl-tip[hidden]{display:none}
+
+/* ── п. 2. Верхняя панель: лупа вместо поля поиска, вкладки модуля — в панели (ПК) ── */
+@media (min-width:768px){
+  .topbar{gap:8px}
+  .tb-search{flex:none;justify-content:flex-start}
+  .topbar .search{display:none;width:260px}
+  .topbar .tb-mobile{display:inline-grid}
+  .topbar.searching .search{display:block}
+  .topbar.searching #q-open{display:none}
+  /* v179: вкладки по центру верхней панели (сдвиг до её середины — tabsCenter в shell.js) */
+  .tb-tabs{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center}
+  .topbar .tb-title{flex:none;max-width:220px}
+  .tb-tabs .tabs{flex:0 1 auto;min-width:0;max-width:100%;margin:0;padding:2px;gap:4px;position:relative}
+  .tb-tabs .tabs>:first-child{margin-left:0}
+  .tb-tabs .tab{padding:5px 11px;font-size:12.5px;gap:6px}
+  .tb-tabs .tab:hover{transform:none}
+  .tb-tabs .tab .ic{width:14px;height:14px}
+  .tb-tabs .tab .badge{font-size:10.5px;line-height:16px;min-width:18px;padding:0 5px}
+  .tb-tabs .tabs.tight{gap:3px}.tb-tabs .tabs.tight .tab{padding:5px 8px;gap:5px}
+  .tb-tabs .tab-sep{width:1px;align-self:stretch;margin:4px 2px;background:var(--border);flex:none}
+  .tab.tab-ov,.tab-sep.tab-ov{display:none}
+  .tab-more{font:inherit;font-size:12.5px;font-weight:550}
+  .topbar.tb-tight .clock .d{display:none}
+  .tabrow.tr-empty{display:none}
+  .tabrow{min-height:0}
+  .tabrow .tr-l .hello{font-size:13px}
+}
+@media (max-width:767px){.tb-tabs{display:none!important}}
+
+/* ── п. 3. «Отчёты»: «Все / Сдать / Уплатить» в панели над списком; обзор «Какие отчёты в каком месяце» во вкладке «По месяцам» ── */
+.glead{display:flex;align-items:center;min-width:0}
+.glead .actq{margin:0;flex-wrap:nowrap}
+.tabs.tight2 .tab-more .ic{display:inline-block}
+.rm-ov{padding:10px 14px 12px}
+.rm-ov>summary{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;cursor:pointer;list-style:none;font-size:14px}
+.rm-ov>summary::-webkit-details-marker{display:none}
+.rm-ov>summary::before{content:'';width:7px;height:7px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .18s;margin:0 2px}
+.rm-ov[open]>summary::before{transform:rotate(45deg)}
+.rm-ov>summary .hint{display:inline-flex;align-items:center;gap:4px 8px;flex-wrap:wrap;margin:0}
+.rm-ov[open]>summary{margin-bottom:8px}
+.rm-lg{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;padding:0 6px;border-radius:6px;line-height:18px}
+.rm-lg.ok,.rm-ob.ok{background:var(--green-bg);color:var(--green)}
+.rm-lg.open,.rm-ob.open{background:var(--blue-bg);color:var(--blue)}
+.rm-lg.late,.rm-ob.late{background:var(--red-bg);color:var(--red)}
+.rm-ovw{overflow-x:auto}
+.rm-ovt{width:100%;table-layout:fixed;min-width:820px}
+.rm-ovt th,.rm-ovt td{text-align:center;padding:3px 4px}
+.rm-ovt th:first-child{width:120px;text-align:left;position:sticky;left:0;background:var(--raised);z-index:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);font-size:12.5px}
+.rm-ovt thead th{font-size:11.5px;white-space:nowrap}
+.rm-ovt thead th .linkbtn{font-size:11.5px;color:var(--muted);text-decoration:none;font-weight:600}
+.rm-ovt thead th.now .linkbtn{color:var(--text)}
+.rm-ovt thead th.now .linkbtn::after{content:' •';color:var(--b-blue)}
+.rm-ovt th.sel,.rm-ovt td.sel{background:var(--sel)}
+.rm-ovt thead th.sel .linkbtn{color:var(--text)}
+.rm-ovt tfoot th,.rm-ovt tfoot td{border-top:1px solid var(--border-strong);border-bottom:0}
+.rm-ob{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:44px;padding:1px 6px;border-radius:6px;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;line-height:20px}
+.rm-ob .ic{width:12px;height:12px}
+.rm-ob:hover{box-shadow:inset 0 0 0 1px currentColor}
+.rm-ob:focus-visible{outline:2px solid var(--b-blue);outline-offset:1px}
+@media (max-width:767px){
+  .rm-ov{padding:8px 10px 10px}
+  .rm-ovt{min-width:700px}
+  .rm-ovt th:first-child{width:86px}
+  .rm-ov>summary .hint{display:none}
+  .glead{flex:1 1 100%;order:-1}
+  .glead .actq{overflow-x:auto;scrollbar-width:none}
+  .glead .actq button{min-height:34px}
+}
+
+/* ── п. 4. Вертикальные границы между столбцами во всех таблицах (ПК; на телефоне строки — карточками) ── */
+@media (min-width:768px){
+  .gt :is(th,td):not(:first-child),
+  table.mini :is(th,td):not(:first-child),
+  .mx :is(th,td):not(:first-child),
+  .kt :is(th,td):not(:first-child),
+  .st-emp :is(th,td):not(:first-child),
+  :is(.lsh-t,.tgc-t,.md-t,.fv-xl) :is(th,td):not(:first-child){border-left:1px solid var(--border)}
+  .gt .g-row td,.gt td[colspan]{border-left:0}
+}
+@media (max-width:767px){
+  /* таблицы, которые на телефоне остаются таблицами: «Ввод за месяц», «Кто что сдаёт», обзор месяцев */
+  .kt :is(th,td):not(:first-child),.mx :is(th,td):not(:first-child),.rm-ovt :is(th,td):not(:first-child){border-left:1px solid var(--border)}
+}
+
+/* ── п. 5. «Основное»: две половины — карточка организации и реквизиты; поля по длине содержимого ── */
+.og-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.og-2.og-1{grid-template-columns:minmax(0,1fr)}
+.og-2>.box{margin:0}
+.og-id{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.av.og-logo{width:64px;height:64px;border-radius:14px;flex:none}
+.av.og-logo .ic{width:28px;height:28px}
+.og-idt{min-width:0}
+.og-nm{font-size:18px;font-weight:720;letter-spacing:-.015em;line-height:1.2;overflow-wrap:anywhere}
+.og-sub{font-size:13px;color:var(--muted);margin-top:3px}
+.og-kv{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 16px}
+.og-f{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:flex-start}
+.og-f>.fld{flex:1 1 240px;min-width:0;margin:0}
+.og-f>.fld.full,.og-f>.full{flex:1 1 100%}
+.og-f>[data-f=og-inn]{flex:0 0 172px}
+.og-f>[data-f=og-form]{flex:0 0 120px}
+.og-f>[data-f=og-okpo]{flex:0 0 120px}
+.og-f>[data-f=og-ph]{flex:0 1 270px}
+.og-f>[data-f=og-slug]{flex:1 1 100%}
+.og-f>[data-f=og-slug] .inp{max-width:300px}
+.og-adm{display:flex;align-items:center;gap:6px;margin-top:-6px}
+.og-foot{margin-top:12px;gap:8px}
+.og-ed{box-shadow:0 0 0 2px var(--sel)}
+.og-card h3 .pill{margin-left:6px;text-transform:none;letter-spacing:0}
+.oa-list{display:flex;flex-direction:column;gap:8px}
+.oa-c{border:1px solid var(--border);border-radius:var(--r-m);padding:10px 12px;display:flex;flex-direction:column;gap:5px;background:var(--raised)}
+.oa-h{display:flex;align-items:center;gap:10px}
+.oa-t{display:flex;flex-direction:column;min-width:0;flex:1;line-height:1.25}
+.oa-t .faint{font-size:12px}
+.oa-b{display:flex;gap:2px;flex:none}
+.oa-n{font-size:14px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.oa-n .hint{font-family:var(--font);margin:0}
+.oa-m{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:13px}
+.oa-p{display:flex;flex-wrap:wrap;gap:4px}
+.oa-0{padding:6px 0}
+/* ── п. 6–7. «Учётная политика» и «Настройки» блоками в колонки; строка «Изменить / Сохранить / Отмена» ── */
+.og-bar{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;padding:8px 10px 8px 14px;border:1px solid var(--border);border-radius:var(--r-l);background:var(--pane-alt);font-size:13px}
+.og-bar .grow{flex:1 1 auto;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.og-bar.on{position:sticky;top:0;z-index:5;background:var(--raised);border-color:var(--border-strong);box-shadow:var(--shadow-s)}
+.pol-feats{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 22px;margin-top:4px}
+.pol-feats>.pg-pol{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));column-gap:22px;margin:4px 0 8px 52px;padding:8px 12px;border-left:2px solid var(--border);background:var(--pane-alt);border-radius:0 var(--r-m) var(--r-m) 0}
+.pol-feats>.pg-pol>.hint{grid-column:1/-1;margin-bottom:4px}
+.pol-feats>.pg-pol .pg-pol-sub{padding-left:0}
+.pol-grid{columns:3 300px;column-gap:14px}
+.pol-grid>.box{break-inside:avoid;margin:0 0 14px;display:flex;width:100%;box-sizing:border-box}
+.pol-grid+*{margin-top:0}
+input:disabled.sw{cursor:default}
+/* ── п. 8. Логотип организации в значке левой панели и меню «≡» ── */
+.av.av-logo{background:var(--pane);overflow:hidden;padding:0}
+.av.av-logo img{width:100%;height:100%;object-fit:contain;display:block}
+@media (max-width:1100px){.og-2:not(.og-1){grid-template-columns:minmax(0,1fr)}}
+@media (max-width:767px){
+  .og-id{gap:10px}.av.og-logo{width:52px;height:52px}
+  .og-nm{font-size:16px}
+  .og-f>[data-f=og-inn],.og-f>[data-f=og-form],.og-f>[data-f=og-okpo],.og-f>[data-f=og-ph]{flex:1 1 calc(50% - 7px)}
+  .og-f>[data-f=og-slug] .inp{max-width:none}
+  .og-bar .btn{flex:1 1 auto;justify-content:center}
+  .pol-grid{columns:1}
+}
+.og-f>[data-f=og-name]{order:1}.og-f>[data-f=og-inn]{order:2}.og-f>[data-f=og-form]{order:3}.og-f>[data-f=og-okpo]{order:4}.og-f>.og-adm{order:5}
+.og-f>[data-f=og-ph]{order:6}.og-f>[data-f=og-head]{order:7}.og-f>[data-f=og-addr]{order:8}.og-f>[data-f=og-slug]{order:9}.og-f>[data-f=og-logo]{order:10;flex:1 1 100%}
+.og-f>[data-f=og-logo] .row{max-width:460px}
+.pol-feats>.pg-pol{align-items:start}
+.pol-feats>.pg-pol .pg-pol-sub{grid-column:span 2}
+.set-grid{columns:2 420px}
+#org-storage .row{flex-wrap:wrap}
+
+/* ═════ Замечания 29.11.2026 к v176 (v177): кнопки единым рядом ═════ */
+/* День недели сокращённо в часах верхней панели («Вс 29.11.2026 20:48»); строки «Сегодня …» на «Главной» ПК больше нет */
+.clock .wd{color:var(--muted);font-weight:600;margin-right:6px}
+@media(min-width:768px){
+  /* Кнопка статистики — в верхней панели рядом с часами */
+  .topbar .stat-btn[hidden]{display:none}
+  /* «+ Добавить» и соседние кнопки — в конце панели над списком; «Показать удалённые», период — в её начале */
+  .gtools .gdock{display:flex;align-items:center;gap:8px;min-width:0}
+  .gtools .gdock-l{flex-wrap:wrap}
+  .gtools .gdock-r{flex:none;margin-left:4px}
+  .gtools .gdock .pg-dock{margin:0;gap:8px}
+  .gtools .gdock-r .btn{min-height:29px;padding:4px 12px;font-size:12.5px}
+  /* Не помещается в ряд — кнопки списка только значками (подпись в подсказке), потом и вид списка */
+  .gtools.gt-t1 :is([data-a="grp"],[data-a="cols"],[data-a="kbby"],[data-a="xls"]){font-size:0;gap:0;padding-inline:8px}
+  .gtools.gt-t1 :is([data-a="grp"],[data-a="cols"],[data-a="kbby"],[data-a="xls"]) .ic{width:14px;height:14px}
+  .gtools.gt-t1 .gdock-r .add-x .lbl{display:none}
+  .gtools.gt-t2 .seg[aria-label="Вид списка"] button span{display:none}
+  .gtools.gt-t3 .gdock-r .add-btn .lbl{display:none}
+  /* Своя строка инструментов модуля (период «Показателей», шапка календаря) — кнопки в её конце; пояснение — следующей строкой */
+  .pg-bar{flex-wrap:wrap}
+  .pg-bar>.gdock-r{display:flex;align-items:center;gap:8px;margin-left:auto;order:2}
+  .pg-bar>.gdock-r .btn{min-height:32px}
+  .kpi-bar.pg-bar>.hint{order:3;flex-basis:100%}
+}
+
+/* Замечания 29.11.2026 к v177 (v178): таблица до низа рабочей области (высоту считает gridFill в shell.js) */
+@media(min-width:768px){.page.pg-fill{padding-bottom:16px}}
+@media(min-width:768px){.kan[data-fill] .kan-col{max-height:100%}}

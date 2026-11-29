@@ -11,3 +11,5 @@ apps/web/src/landing/landing-data.json
 apps/web/public/demo.html
 # Данные «Технической документации» собираются при сборке сайта (scripts/build-techdocs.mjs).
 apps/web/techdocs/
+# Страница схемы прототипа v169, закреплённая до этапа 5 плана 29.11.2026 (scripts/build-techdocs.mjs, docs/deviations.md п. О-116).
+scripts/techdocs-page/

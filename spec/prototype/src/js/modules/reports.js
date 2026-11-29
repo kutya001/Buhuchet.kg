@@ -3,10 +3,11 @@
 /* ═════════════ Отчеты для сдачи ═════════════ */
 function repTabs(){const c=counts();return [
  {id:'week',label:'На неделе',icon:'calendar',count:c.week},
+ // Доработки 29.11.2026, п. 3: «По месяцам» — второй вкладкой
+ {id:'months',label:'По месяцам',icon:'layers'},
  {id:'overdue',label:'Просрочено',icon:'alert',count:c.overdue,red:true},
  repConfOn()?{id:'waiting',label:'Ожидают подтверждения',icon:'hourglass',count:c.waiting}:null,
  {id:'all',label:'Все отчёты',icon:'list'},
- {id:'months',label:'По месяцам',icon:'layers'},
  {id:'matrix',label:'Кто что сдаёт',icon:'matrix'},
  feat('calendar')?{id:'calendar',label:'Календарь',icon:'calendar'}:null]}
 function repAdd(){return [can('assign')?{label:'Назначить отчёты массово',icon:'matrix',run:massAssignDlg}:null,can('changeStatus')?{label:'Разовый отчёт',icon:'file',run:adhocDlg}:null].filter(Boolean)}
@@ -88,6 +89,9 @@ function repGrid(host,id,rows,extra={}){
 // «Сдать» — not yet submitted reports that need submitting; «Уплатить» — not yet paid reports that need paying.
 function actQ(r,q){if(q==='all')return true;const t=tR(r);if(r.status==='Не требуется'||r.superseded)return false;
   if(q==='sub')return !t.payOnly&&OPEN.has(r.status);return t.sum&&(r.sum==null||r.sum>0&&r.paid<r.sum)}
+// Переключатель «Все / Сдать / Уплатить» со счётчиками — для панели над списком (cfg.lead); нажатие ловится на самом списке
+function actqHtml(base,q){const rs=base();return `<div class="chipsel actq" id="actq" role="group" aria-label="Что нужно сделать">${[['all','Все'],['sub','Сдать'],['pay','Уплатить']].map(([k,l])=>`<button type="button" data-aq="${k}" class="${q===k?'on':''}" aria-pressed="${q===k}">${l}<span class="n">${rs.filter(r=>actQ(r,k)).length}</span></button>`).join('')}</div>`}
+function actqBind(host){if(!host||host.dataset.aqb)return;host.dataset.aqb='1';host.addEventListener('click',e=>{const b=e.target.closest('[data-aq]');if(!b)return;e.stopPropagation();S.repAct=b.dataset.aq;renderPage()})}
 function renderReports(body,tab,fresh){
   const vr=visReports();const[w0,w1]=weekRange();const month=ym(TODAY);
   if(tab==='waiting'&&!repConfOn())tab='all';
@@ -111,8 +115,8 @@ function renderReports(body,tab,fresh){
     if(tab==='waiting'){rows=()=>repWaitList();extra.waiting=true;extra.emptyTitle='Нет отчётов, ожидающих подтверждения';if(can('repConfirm'))extra.cfg={bulk:[{label:'Подтвердить',icon:'check',run:(rs,done)=>repConfDlg(rs,done)}]}}
     if(tab==='all'){rows=()=>visReports()}
     const base=rows;const q=S.repAct||'all';rows=()=>base().filter(r=>actQ(r,q));
-    $('#rg',body).insertAdjacentHTML('beforebegin',`<div class="chipsel actq" id="actq" role="group" aria-label="Что нужно сделать">${[['all','Все'],['sub','Сдать'],['pay','Уплатить']].map(([k,l])=>`<button type="button" data-aq="${k}" class="${q===k?'on':''}">${l}<span class="n">${base().filter(r=>actQ(r,k)).length}</span></button>`).join('')}</div>`);
-    $('#actq',body).onclick=e=>{const b=e.target.closest('[data-aq]');if(!b)return;S.repAct=b.dataset.aq;renderPage()};
+    // Доработки 29.11.2026, п. 3: «Все / Сдать / Уплатить» — в панели над списком, в одном ряду с «Таблица / Карточки / Доска»
+    extra.cfg=Object.assign(extra.cfg||{},{lead:()=>actqHtml(base,q)});actqBind($('#rg',body));
     repGrid($('#rg',body),'rep-'+tab,rows,extra);
     return;
   }
@@ -132,20 +136,8 @@ function renderMatrix(body){
     if(x.checked){assignTypes(c,[t.id]);toast(`${t.short} назначен: ${c.name}`);refreshAll()}
     else{x.checked=true;unassignDlg(c,[t.id])}};
 }
-function renderCalendar(body){
-  if(!S.cal)S.cal=ym(TODAY);const m=S.cal;const[y,mo]=m.split('-').map(Number);
-  const first=mkDate(y,mo,1);const wd=(D(first).getUTCDay()+6)%7;const start=addDays(first,-wd);
-  const vr=visReports().filter(r=>r.status!=='Не требуется');
-  const byDue={};vr.forEach(r=>{(byDue[r.due]=byDue[r.due]||[]).push(r)});
-  const byPay={};if(feat('taxpay'))vr.forEach(r=>{if(tR(r).sum&&r.sum>0&&r.paid<r.sum){(byPay[r.payDue]=byPay[r.payDue]||[]).push(r)}});
-  let cells='';for(let i=0;i<42;i++){const d=addDays(start,i);const inM=d.slice(0,7)===m;const list=byDue[d]||[];const todo=list.filter(r=>OPEN.has(r.status)&&!tR(r).payOnly).length;const done=list.length-todo;const pay=(byPay[d]||[]).length;const hol=holidayName(d);
-    cells+=`<button class="cday ${isWorking(d)?'':'off'} ${inM?'':'other'} ${d===TODAY?'today':''} ${S.calSel===d?'sel':''}" data-day="${d}" aria-label="${fmtD(d)}: ${list.length} отчётов"><span class="dn"><span>${+d.slice(8)}</span>${!isWorking(d)&&inM?'<span class="faint" style="font-weight:450;font-size:11px">вых.</span>':''}</span>${hol&&inM?`<span class="hol" title="${esc(hol)}">${esc(hol)}</span>`:''}<span class="cnts">${todo?`<span class="pill sm ${d<TODAY?'red':'yellow'}">${ic('send')}${todo} к сдаче</span>`:''}${done?`<span class="pill sm green">${ic('check')}${done} сдано</span>`:''}${pay?`<span class="pill sm purple">${ic('coins')}${pay} оплат</span>`:''}</span></button>`}
-  body.innerHTML=`<div class="calhead"><button class="icon-btn raised" data-cm="-1" aria-label="Предыдущий месяц">${ic('left')}</button><h3>${ymLabel(m)}</h3><button class="icon-btn raised" data-cm="1" aria-label="Следующий месяц">${ic('right')}</button><button class="btn sm ghost" data-cm="0">Сегодня</button><div class="grow" style="flex:1"></div><span class="hint">Сроки уже сдвинуты по производственному календарю КР</span></div>
-  <div class="cal">${DOW_S.map(d=>`<div class="dow">${d}</div>`).join('')}${cells}</div>${S.calSel?`<div class="sec-h" style="margin-top:6px">Отчёты со сроком ${fmtD(S.calSel)}${holidayName(S.calSel)?' · '+esc(holidayName(S.calSel)):''}</div><div id="cal-grid"></div>`:'<div class="hint">Нажмите на день, чтобы открыть список отчётов на эту дату.</div>'}`;
-  body.onclick=e=>{let b;if(b=e.target.closest('[data-cm]')){const k=+b.dataset.cm;S.cal=k?addMonths(S.cal,k):ym(TODAY);renderPage();return}
-    if(b=e.target.closest('[data-day]')){S.calSel=S.calSel===b.dataset.day?null:b.dataset.day;renderPage();const g=$('#cal-grid');if(g)g.scrollIntoView({block:'nearest',behavior:'smooth'})}};
-  if(S.calSel)repGrid($('#cal-grid'),'rep-cal',()=>visReports().filter(r=>r.due===S.calSel||(feat('taxpay')&&r.payDue===S.calSel&&r.sum>0&&r.paid<r.sum)),{emptyTitle:'На эту дату отчётов нет'});
-}
+// Вкладка «Календарь» — общий календарь (доработки 29.11.2026): виды, фильтры, срез дня сбоку с той же таблицей отчётов
+function renderCalendar(body){return calRender(body,'rep')}
 
 /* ── Report actions ── */
 function reportActions(r){
