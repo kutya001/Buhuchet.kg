@@ -359,3 +359,209 @@ body.pub-on .cover{z-index:88}body.pub-on .pop{z-index:89}
 .sub-req .k{color:var(--muted)}.sub-req .v{overflow-wrap:anywhere}
 .sub-file .li{border:1px solid var(--border);border-radius:var(--r-m);padding:8px 10px;display:flex;gap:10px;align-items:center}
 @media (max-width:767px){.sub-btns>.hint{flex:1 1 100%}.sub-req{grid-template-columns:1fr auto}.sub-req .k{grid-column:1/-1;margin-bottom:-6px}.sub-btns .btn{flex:1 1 auto;justify-content:center}.sub-ban{flex-wrap:wrap}}
+/* Общий календарь (доработки 29.11.2026): «Главная», «Отчеты для сдачи», «Задачи» */
+.calw{display:flex;flex-direction:column;gap:10px;min-width:0}
+.cal-tb .seg{flex:none}
+.cal-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cal-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;transition:grid-template-columns .25s cubic-bezier(.2,.8,.2,1)}
+.cal-body.split,.cal-body.home-def{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+.cal-body.home-def{grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr)}
+.cal-main{display:flex;flex-direction:column;gap:8px;min-width:0}
+.cal.cal-m{grid-template-columns:30px repeat(7,minmax(0,1fr))}
+.cweek{all:unset;cursor:pointer;font-size:10.5px;color:var(--faint);text-align:center;align-self:stretch;display:grid;place-items:center;border-radius:6px;font-variant-numeric:tabular-nums}
+.cweek:hover{background:var(--row-hover);color:var(--text)}
+.cweek:focus-visible{outline:2px solid var(--b-blue)}
+.cal.compact .cday{min-height:54px;padding:4px 6px}
+.cal.compact .cnts{flex-direction:row;align-items:center;justify-content:space-between;width:100%}
+.cal-dots{display:flex;gap:3px;flex-wrap:wrap}
+.cdot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none;background:var(--faint)}
+.cdot.red{background:var(--red)}.cdot.yellow{background:var(--yellow)}.cdot.green{background:var(--green)}.cdot.purple{background:var(--purple)}.cdot.blue{background:var(--blue)}.cdot.faint{background:transparent;box-shadow:inset 0 0 0 1.5px var(--faint)}
+.cal-n{font-size:11px;font-weight:650;color:var(--muted);font-variant-numeric:tabular-nums}
+.cal-fc{opacity:.72}
+.pill.cal-fc{border:1px dashed var(--border-strong);background:transparent}
+.cal-strip{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-radius:var(--r-m);background:var(--purple-bg);font-size:12.5px}
+.cal-strip:focus-visible{outline:2px solid var(--b-blue)}
+.cal-w{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.cwd{background:var(--raised);border:1px solid var(--border);border-radius:var(--r-m);min-height:180px;display:flex;flex-direction:column;min-width:0}
+.cwd.off{background:var(--pane-alt)}.cwd.today{box-shadow:inset 0 0 0 2px var(--accent)}.cwd.sel{box-shadow:var(--sh-btn-a)}
+.cwd-h{all:unset;cursor:pointer;display:flex;align-items:baseline;gap:6px;padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px;color:var(--muted);flex-wrap:wrap}
+.cwd-h b{font-size:15px;color:var(--text)}.cwd-h .hol{font-size:10.5px;color:var(--red);width:100%}
+.cwd-h:focus-visible{outline:2px solid var(--b-blue)}
+.cwd-l{display:flex;flex-direction:column;gap:3px;padding:5px}
+.cwd-e{padding:2px 4px}
+.cchip{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:4px;font-size:11.5px;line-height:1.3;padding:2px 6px;border-radius:6px;background:var(--pane-alt);border-left:3px solid var(--faint);min-width:0}
+.cchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.cchip:hover{background:var(--row-hover)}.cchip:focus-visible{outline:2px solid var(--b-blue)}
+.cchip.red{border-color:var(--red)}.cchip.yellow{border-color:var(--yellow)}.cchip.green{border-color:var(--green)}.cchip.purple{border-color:var(--purple)}.cchip.blue{border-color:var(--blue)}.cchip.faint{border-left-style:dashed}
+.cal-w.compact .cwd{min-height:120px}
+.cal-list{display:flex;flex-direction:column;gap:6px}
+.cal-ld{display:grid;grid-template-columns:70px minmax(0,1fr);gap:10px;padding:6px 0;border-bottom:1px solid var(--border)}
+.cal-ld.today .cal-ldh b{color:var(--accent)}
+.cal-ldh{all:unset;cursor:pointer;display:flex;flex-direction:column;font-size:11.5px;color:var(--muted)}
+.cal-ldh b{font-size:20px;color:var(--text);font-variant-numeric:tabular-nums}
+.cal-ldl{display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start}
+.cal-ldl .cchip{max-width:100%}
+.cal-side{background:var(--pane-alt);border:1px solid var(--border);border-radius:var(--r-l);padding:12px 14px;display:flex;flex-direction:column;gap:10px;min-width:0;animation:calIn .22s cubic-bezier(.2,.8,.2,1)}
+@keyframes calIn{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.cal-side{animation:none}.cal-body{transition:none}}
+.v-day .cal-side{background:var(--raised)}
+.cal-sh{display:flex;align-items:flex-start;gap:8px}
+.cal-sh h3{margin:0;font-size:15.5px;font-weight:700}
+.cal-q{align-self:flex-start;flex-wrap:wrap}
+.cal-add{align-self:flex-start}
+.cal-sec{border-top:1px solid var(--border);padding-top:6px}
+.cal-sec>summary{cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none;padding:4px 0;font-size:13px}
+.cal-sec>summary::-webkit-details-marker{display:none}
+.cal-sec .list{padding-left:4px}
+.cal-g>summary{cursor:pointer;padding:7px 2px;border-bottom:1px solid var(--border);font-size:13px}
+.cal-g[open]>summary{background:var(--row-hover)}
+.cal-g .li{padding-left:14px}
+.cal-ol{font-size:12px;text-transform:none;letter-spacing:0}
+.cal-empty{display:flex;gap:8px;align-items:center;color:var(--muted);padding:8px 2px}
+.cal-pop .cal-fp{display:flex;flex-direction:column;gap:8px;min-width:270px;max-width:320px}
+.cal-pop .check-row{display:flex;align-items:center;gap:8px}
+.home-act .li .pl-dot{width:26px;height:26px}
+.home-cal{gap:8px}.home-cal>h3{display:none}
+@media (max-width:767px){
+  .cal-tb h3{min-width:0;flex:1;font-size:15px;text-align:left}
+  .cal-tb .seg{order:5;width:100%;display:flex}.cal-tb .seg button{flex:1;justify-content:center}
+  .cal-body.split,.cal-body.home-def{grid-template-columns:minmax(0,1fr)}
+  .cal.cal-m{grid-template-columns:22px repeat(7,minmax(0,1fr))}
+  .cal.compact .cnts{flex-direction:column;align-items:flex-start}
+  .cal-w{grid-template-columns:minmax(0,1fr)}
+  .cwd{min-height:0}.cwd-h{border-bottom:0}
+  .cal-side{padding:10px}
+}
+.cal-body.home-def .cday .pill,.cal-w .pill{font-size:10.5px;padding:0 5px;line-height:16px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.cal-body.home-def .cday .pill .ic{display:none}
+.cday .cnts{max-width:100%;overflow:hidden}
+.cal-tb h3{text-transform:none;min-width:0}
+.cal-body.split.v-week{grid-template-columns:minmax(0,1fr)}
+@media (max-width:767px){
+  .cal-tb{gap:6px}.cal-tb>.grow{display:none}
+  .cal-tb h3{flex:1 1 auto;text-align:center}
+  .cal-tb .seg{order:5;flex:1 1 auto;width:auto}.cal-tb [data-cf]{order:6}
+}
+.cal-pop .check-row{padding:3px 0;border:0;min-height:0}
+/* Срез «Отчётов» и «Задач» на весь экран: календарь скрыт, таблица во всю ширину */
+.cal-body.split.sfull{grid-template-columns:minmax(0,1fr)}.cal-body.sfull>.cal-main{display:none}
+/* Замечания Кутмана к v173 (29.11.2026): границы клеток, праздники, мини-кнопки, цвета групп среза, «Статистика» */
+.cday,.cwd{border-color:var(--border-strong)}
+.cday.hol-d,.cwd.hol-d{background:linear-gradient(var(--red-bg),var(--red-bg)),var(--pane-alt)}
+.cday.hol-d .dn,.cwd.hol-d .cwd-h b{color:var(--red)}
+.hol-w{font-size:10.5px;font-weight:650;color:var(--green)}
+.cwd-h .hol-w{width:100%}
+.cal-mini{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cal-holb[aria-pressed="true"]{background:var(--red-bg);border-color:transparent}
+.cal-holb[aria-pressed="false"]{color:var(--muted)}
+.cal-reset:not([disabled]){border-color:var(--accent);color:var(--text)}
+.cal-back{border-color:var(--accent)}
+.cdot.gray{background:var(--gray-btn)}.cdot.orange{background:var(--orange)}
+/* Срез: у каждой группы свой фон и полоса слева, виды отчётов — отдельные карточки */
+.cal-sec{--sc:var(--faint);--sb:var(--label-bg);border:1px solid var(--border);border-left:4px solid var(--sc);border-radius:var(--r-m);padding:2px 10px 8px;background:linear-gradient(var(--sb),var(--sb)),var(--raised)}
+.cal-sec[data-sec="over"]{--sc:var(--red);--sb:var(--red-bg)}
+.cal-sec[data-sec="due"]{--sc:var(--yellow);--sb:var(--yellow-bg)}
+.cal-sec[data-sec="pay"]{--sc:var(--purple);--sb:var(--purple-bg)}
+.cal-sec[data-sec="task"],.cal-sec[data-sec="mon"]{--sc:var(--blue);--sb:var(--blue-bg)}
+.cal-sec[data-sec="done"]{--sc:var(--green);--sb:var(--green-bg)}
+.cal-sec>summary b{color:var(--sc)}
+.cal-sec[data-sec="ser"]>summary b,.cal-sec[data-sec="fc"]>summary b{color:var(--muted)}
+.cal-sec .list{padding-left:0;display:flex;flex-direction:column;gap:6px}
+.cal-sec .list>.li{background:var(--raised);border:1px solid var(--border);border-radius:var(--r-m)}
+.cal-g{background:var(--raised);border:1px solid var(--border);border-radius:var(--r-m);overflow:hidden}
+.cal-g>summary{padding:8px 10px;border-bottom:0}
+.cal-g[open]{border-color:var(--sc);box-shadow:0 0 0 1px var(--sc)}
+.cal-g[open]>summary{background:var(--sb);border-bottom:1px solid var(--border)}
+.cal-g .li{padding-left:12px}.cal-g .li+.li{border-top:1px solid var(--border)}
+/* «Главная»: две половины под календарём */
+.home-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.home-stats{display:flex;flex-direction:column;gap:10px}
+.home-stats>h3{display:flex;align-items:center;gap:8px}
+.st-per{font-size:13px;font-weight:650;text-transform:none;letter-spacing:0;color:var(--text)}
+.st-note{margin-top:-6px}
+.st-part{display:flex;flex-direction:column;gap:7px;padding-top:8px;border-top:1px solid var(--border)}
+.st-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px}
+.st-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;gap:2px;background:var(--pane-alt)}
+.st-bar i{min-width:4px}
+.st-bar .sb-red{background:var(--red-btn)}.st-bar .sb-orange{background:var(--orange-btn)}.st-bar .sb-yellow{background:var(--yellow-btn)}.st-bar .sb-green{background:var(--green-btn)}
+.st-bar .sb-blue{background:var(--blue-btn)}.st-bar .sb-purple{background:var(--purple-btn)}.st-bar .sb-gray{background:var(--gray-btn)}.st-bar .sb-faint{background:var(--faint-btn)}
+.st-chips{display:flex;flex-wrap:wrap;gap:6px}
+.st-chip{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border:1px solid var(--border);border-radius:999px;font-size:12.5px;background:var(--raised)}
+.st-chip:hover{background:var(--row-hover)}.st-chip:focus-visible{outline:2px solid var(--b-blue)}
+.st-chip b{font-variant-numeric:tabular-nums}
+.st-chip .cdot.gray,.st-chip .cdot.orange{display:inline-block}
+.st-tw{overflow-x:auto}
+.st-emp{width:100%;border-collapse:collapse;font-size:12.5px}
+.st-emp th{font-size:11px;font-weight:650;color:var(--muted);text-align:right;padding:3px 6px;white-space:nowrap}
+.st-emp th:first-child,.st-emp td:first-child{text-align:left}
+.st-emp thead tr:first-child th{border-bottom:1px solid var(--border)}
+.st-emp td{padding:6px;border-top:1px solid var(--border);text-align:right}
+.st-emp tbody tr{cursor:pointer}
+.st-emp tbody tr:hover{background:var(--row-hover)}
+.st-emp tbody tr.on{background:var(--sel);box-shadow:inset 3px 0 0 var(--accent)}
+.st-emp td.green{color:var(--green)}.st-emp td.red{color:var(--red);font-weight:650}
+@media (max-width:900px){.home-row{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:767px){.cal-mini .cal-grp{flex:1 1 auto;display:flex}.cal-mini .cal-grp button{flex:1;justify-content:center}.cal-back{order:7;width:100%;justify-content:center}}
+.st-emp thead tr:first-child th[colspan]{text-align:center}
+.st-emp td:first-child{white-space:nowrap}
+/* Замечания к v174 (29.11.2026): компактнее — шапка календаря в один ряд, срез не длиннее календаря, телефон ниже */
+.hello.in-tabs{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;font-size:13px}
+.home-cal{padding-top:10px}
+.cal-tb{row-gap:6px}
+.cal-tb .cal-mini{display:contents}
+.cal-tb .btn.sm,.cal-tb .seg button{min-height:28px}
+.cal-tb .icon-btn.raised{width:30px;height:30px}
+.cal-tb h3{font-size:16px}
+.cal-fon{border-color:var(--accent)}
+.cal-side.fit{overflow:hidden}
+.cal-side.v-day,.cal-side{gap:8px}
+.cal-sh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cal-sht{flex:1 1 150px;min-width:0}
+.cal-sh .cal-q{align-self:center}
+.cal-sh .cal-add{align-self:center}
+.cal-sbody{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}
+.cal-side.fit .cal-sbody{overflow:auto;flex:1;overscroll-behavior:contain;padding-right:4px;margin-right:-4px}
+@media (max-width:767px){
+  .cal-tb{gap:6px}
+  .cal-tb>.grow{display:block;flex:0 0 100%;height:0;order:4}
+  .cal-tb .icon-btn.raised{width:34px;height:34px}
+  .cal-tb .btn.sm,.cal-tb .seg>button,.cal-sh .btn.sm,.cal-sh .seg>button{min-height:34px}
+  .cal-sh .icon-btn{width:34px;height:34px}
+  .cal-tb h3{font-size:15px}
+  .cal-tb>.seg{order:5;flex:1 1 auto}
+  .cal-tb [data-cf]{order:6}.cal-tb .cal-reset{order:7}
+  .cal-tb [data-cf] .cl,.cal-tb .cal-reset .cl,.cal-tb .cal-back .cl{display:none}
+  .cal-tb [data-cf],.cal-tb .cal-reset,.cal-tb .cal-back{padding:4px 9px}
+  .cal-tb .cal-mini{display:flex;order:8;flex:0 0 100%;gap:6px}
+  .cal-tb .cal-mini .cal-grp{flex:1 1 auto;display:flex}.cal-tb .cal-mini .cal-grp button{flex:1;justify-content:center}
+  .cal-tb .cal-back{order:3;width:auto}
+  .calw .li,.home-act .li{padding-top:6px;padding-bottom:6px}
+  .cal-sec>summary{padding:2px 0}
+  .cal-g>summary{padding:6px 10px}
+  .home-act .pl-dot{width:24px;height:24px}
+}
+.cal-tb{column-gap:6px}
+.cal-tb .cal-grp button{padding:4px 9px}
+.cal-vsel{min-width:96px;justify-content:space-between}
+.calw{container-type:inline-size}
+@container (max-width:1040px){.cal-tb [data-cf] .cl{display:none}.cal-tb [data-cf]{padding:4px 8px}}
+@media (max-width:767px){
+  .cal-tb .cal-vsel{order:5;flex:1 1 auto}
+  .cal-tb [data-cf] .cl,.cal-tb .cal-reset .cl{display:inline}
+  .cal-tb [data-cf],.cal-tb .cal-reset{flex:1 1 auto;justify-content:center}
+}
+@media (max-width:767px){
+  .cal-tb .cal-mini .cal-grp{order:0}
+  .cal-sht{flex:1 1 100%}
+  .cal-sh .seg>button{padding:4px 9px}
+  .cal-sh .cal-q{flex:1 1 auto;display:flex}.cal-sh .cal-q button{flex:1;justify-content:center}
+}
+@media (max-width:767px){
+  .cal-sht{flex:1 1 0}
+  .cal-sh [data-cx]{order:1}
+  .cal-sh .cal-q{order:2;flex:1 1 0;min-width:0}.cal-sh .cal-add{order:3}
+  .cal-sh .cal-q button{padding:4px 6px}
+  .cal-sh .cal-q~.cal-q{display:none}
+  .cal-sh::after{content:'';order:1;flex:0 0 100%;height:0}
+}
+@media (max-width:767px){.cal-g>summary .pill.red{font-size:0;padding:2px 5px;gap:0;vertical-align:middle}.cal-g>summary .pill.red .ic{width:13px;height:13px}}

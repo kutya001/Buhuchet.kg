@@ -7,7 +7,11 @@ function kbArts(){return KB_ARTS.filter(a=>a.active!==false&&(a.aud==='all'||(a.
 const kbArtOf=i=>{const l=kbArts();return (i.art&&l.find(a=>a.id===i.art))||l.find(a=>a.mod&&a.mod===kbMod(i))||null};
 // Текст статьи: метка <kb-screen data-mod="…"> разворачивается в описание экрана из того же справочника, что и «Показать как» (refDB.kbUi)
 // Метка <kb-video data-id="…"> — кнопка «▶ <название> · 3:25», открывает «Окно видео»
-function kbArtHtml(a){return String(a.html||'').replace(/<kb-screen data-mod="([^"]+)"><\/kb-screen>/g,(m,id)=>kbScreenHtml(id)).replace(/<kb-video data-id="([\w-]+)"><\/kb-video>/g,(m,id)=>vidMdBtn(id))}
+// Метка <kb-learn data-mod="…"> (доработки 29.11.2026, блок 5) — раздел «Уроки и видео» статьи модуля: шаги уроков модуля и его видеоинструкции сами, из «Материалов»
+function kbArtHtml(a){return String(a.html||'').replace(/<kb-screen data-mod="([^"]+)"><\/kb-screen>/g,(m,id)=>kbScreenHtml(id)).replace(/<kb-video data-id="([\w-]+)"><\/kb-video>/g,(m,id)=>vidMdBtn(id)).replace(/<kb-learn data-mod="([\w-]+)"><\/kb-learn>/g,(m,id)=>kbLearnHtml(id))}
+function kbLearnHtml(id){const st=KBS.filter(i=>i.active!==false&&kbMod(i)===id&&(isAdmin()||!i.perm||can(i.perm))),vs=vidOfMod(id);
+  if(!st.length&&!vs.length)return '<p>Уроков и видео по этому модулю пока нет.</p>';
+  return `${st.length?`<p>Шаги уроков в «Базе знаний» → «Уроки»:</p><ul>${st.map(i=>`<li>${esc(i.t)}${i.learn?' — посмотреть':''}</li>`).join('')}</ul>`:''}${vs.length?`<p>${vs.map(v=>vidMdBtn(v.id)).join(' ')}</p>`:''}`}
 const kbArtRead_=a=>!!(a&&a.id&&ckU().arts[a.id]);
 function kbArtDlg(a,o={}){const scrOk=a.mod&&mods().some(m=>m.id===a.mod);
   openModal({size:'wide',render:()=>({title:esc(a.t),sub:`База знаний · ${esc(a.sec)}${kbArtRead_(a)?' · <span class="green">прочитано</span>':''}`,body:`${o.help?vidHelpHtml(a.mod):''}<div class="kb-art${o.help&&vidOfMod(a.mod).length?' kb-art-vh':''}">${kbArtHtml(a)}</div>${a.id?`<div class="kb-art-end" aria-hidden="true">${ic('ok','sm')}Конец статьи</div>`:''}`,

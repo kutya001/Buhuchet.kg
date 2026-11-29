@@ -6,7 +6,8 @@
 //                 spec/prototype/db/api_snapshot.py по исходникам этого репозитория: он только разбирает
 //                 текст, код продукта не запускает;
 //   schema.json — описание базы данных, единственный источник схемы (spec/prototype/db/schema.json);
-//   page.html   — страница «База данных Buhuchet.kg» (spec/prototype/db/index.html).
+//   page.html   — страница «База данных Buhuchet.kg» (spec/prototype/db/index.html; до этапа 5 плана
+//                 29.11.2026 — закреплённая копия scripts/techdocs-page/index.html, см. PINNED_PAGE).
 // Если снимок собрать не удалось (нет python3, скрипт не разобрал код), берётся снимок прототипа
 // spec/data/apiDocs.json: в строке версии модуля видно, по какому коммиту он собран.
 //
@@ -31,6 +32,14 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const TECHDOCS_DIR = path.join(ROOT, 'apps/web/techdocs');
 const DB_DIR = path.join(ROOT, 'spec/prototype/db');
+/**
+ * Страница схемы прототипа v169 (5d5ebcc) — до переноса «Документации платформы» (план разработки 29.11.2026,
+ * этап 5, П19–П20). Встроенная страница v170 показывает в рамке только «Схему связей», а таблицы,
+ * значения и правила отдаёт хозяину сообщениями {table|enum|fn|tab}: их окна появятся в этапе 5,
+ * тогда этот файл удаляется и страница снова берётся из spec/.
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-116
+const PINNED_PAGE = path.join(ROOT, 'scripts/techdocs-page/index.html');
 
 // Окружение — только нужное: при сборке на Vercel и в Docker в process.env есть ключи и пароли, а
 // скрипт приходит из репозитория прототипа (spec:sync).
@@ -115,7 +124,10 @@ export function buildApiSnapshot(out, version = sourceVersion()) {
 export function buildTechDocs(dir = TECHDOCS_DIR) {
   mkdirSync(dir, { recursive: true });
   copyFileSync(path.join(DB_DIR, 'schema.json'), path.join(dir, 'schema.json'));
-  copyFileSync(path.join(DB_DIR, 'index.html'), path.join(dir, 'page.html'));
+  copyFileSync(
+    existsSync(PINNED_PAGE) ? PINNED_PAGE : path.join(DB_DIR, 'index.html'),
+    path.join(dir, 'page.html'),
+  );
   const api = path.join(dir, 'api.json');
   try {
     const note = buildApiSnapshot(api);

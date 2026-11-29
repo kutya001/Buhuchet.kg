@@ -5,9 +5,35 @@
 .td-frame-w{border:1px solid var(--border);border-radius:var(--r-l);overflow:hidden;background:var(--pane)}
 .td-frame{display:block;width:100%;height:640px;border:0;background:transparent}
 .td-ver .td-fbtn{margin-left:auto;flex:none;margin-top:-4px}
-.td-frame-w.full{position:fixed;inset:0;z-index:48;border:0;border-radius:0}
-.td-frame-w.full .td-frame{height:100%!important}
+/* «На весь экран» (доработки 29.11.2026, пункт 3): одна кнопка на весь модуль — модуль вместе со строкой вкладок закрывает окно программы */
 body.td-full{overflow:hidden}
+body.td-full #page{position:fixed;inset:0;z-index:48;max-width:none;margin:0;overflow:auto;background:var(--pane);padding:14px 20px 20px}
+body.td-full #bnav,body.td-full #fab{display:none!important}
+/* «О платформе», «Модули», «Таблицы», «Значения полей», «Устройство базы» */
+.td-about .kb-art{max-width:900px}
+.td-acts{gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.td-pl .plate{cursor:pointer}
+.td-mn{display:inline-flex;gap:8px;align-items:center}
+.td-ml{display:flex;flex-direction:column}
+.td-mi{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;text-align:left;background:none;border:0;border-top:1px solid var(--border);padding:8px 2px;cursor:pointer;color:inherit;min-height:44px;font:inherit}
+.td-mi:hover{background:var(--row-hover)}
+.td-mi .td-ms{grid-column:2/4;font-size:12.5px}
+.td-tbg{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px;margin-top:8px}
+.td-rl{display:flex;flex-direction:column;gap:3px;font-size:12.5px;margin-bottom:8px}
+.td-od{font-size:11.5px}
+tr.td-hl>td{background:var(--yellow-bg)}
+.td-ev{font-size:11.5px;margin-top:2px;max-width:280px}
+table.td-cols td:nth-child(5){min-width:240px}
+.td-base{display:flex;flex-direction:column;gap:12px}
+.td-base h3{margin:0 0 8px;font-size:15px}
+.td-lg{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 12px;align-items:baseline;font-size:13px}
+.td-lg>.pill,.td-lg>code{justify-self:start}
+.mono-l li{font-family:var(--mono,ui-monospace,monospace);font-size:12px;overflow-wrap:anywhere}
+/* «Материалы» и «Таблицы»: переключатель внутри вкладки («Шаги / Показы», «Список / Просмотры», «Таблицы / Все поля») */
+.kba-sub{gap:10px;flex-wrap:wrap;align-items:center}
+.kba-sub .hint{flex:1 1 280px;min-width:0}
+.kba-in{display:flex;flex-direction:column;gap:14px;min-width:0}
+.kba-in>*{flex-shrink:0}
 .td-bar{gap:10px;margin:0 0 10px;flex-wrap:wrap;align-items:center}
 .td-tf{display:inline-flex;gap:8px;align-items:center;font-size:12.5px;color:var(--muted);min-width:0;flex:0 1 420px}
 .td-tf select{min-width:0;flex:1 1 auto}
@@ -43,7 +69,7 @@ table.td-f td:nth-child(5){min-width:220px}
 .td-fn{cursor:pointer;border:0;font-family:var(--mono,ui-monospace,monospace);font-size:11.5px;letter-spacing:0}
 .td-rls>summary{cursor:pointer;font-size:13px;font-weight:600}
 .td-codel .li{text-decoration:none;color:inherit}
-@media (max-width:767px){.td-ver{flex-wrap:wrap}.td-ver .td-fbtn{margin-left:0}.td-tbs{grid-template-columns:1fr}.td-frame-w{border-radius:var(--r-m)}.td-tf{flex:1 1 100%}}
+@media (max-width:767px){body.td-full #page{padding:10px 12px 16px}.td-lg{grid-template-columns:1fr;gap:2px 0}.td-lg>span{margin-bottom:6px}.td-mi{grid-template-columns:56px minmax(0,1fr)}.td-mi .pill{grid-column:2;justify-self:start}.td-ver{flex-wrap:wrap}.td-ver .td-fbtn{margin-left:0}.td-tbs{grid-template-columns:1fr}.td-frame-w{border-radius:var(--r-m)}.td-tf{flex:1 1 100%}}
 
 /* карточки пользователя и организации */
 .ac-st{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
@@ -61,3 +87,4 @@ table.td-f td:nth-child(5){min-width:220px}
 .af-pl{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
 .af-pl .pl-sub{line-height:1.35}
 @media (max-width:767px){.af-pl{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.af-pl .plate{padding:10px 12px;gap:4px}.af-pl .pl-top{font-size:11.5px;gap:6px}.af-pl .pl-dot{width:20px;height:20px}.af-pl .pl-val{font-size:18px}.af-pl .pl-sub{font-size:11px}}
+.td-vl{display:flex;flex-direction:column;gap:6px}

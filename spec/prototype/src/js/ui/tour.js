@@ -66,7 +66,7 @@ function tFieldTxt(f){const id=f.dataset.f||'';const lab=f.querySelector(':scope
 
 /* Раскрытие автоматических частей показа */
 function tExpTitle(){const m=curMod();return [{s:'#tb-title',m:'#tb-title',t:m.title,x:(KBUI.mods||{})[m.id]||m.desc}]}
-function tExpTabs(){const m=curMod();return $$('#tabs .tab').map(a=>{const h=a.getAttribute('href');const id=h.split('.')[1];const l=tLbl(a).replace(/\s*\d+$/,'');return {s:`#tabs .tab[href="${h}"]`,t:`Вкладка «${l}»`,x:tTabTxt(m.id,id,l)}})}
+function tExpTabs(){const m=curMod();return $$('#tabs a.tab').map(a=>{const h=a.getAttribute('href');const id=h.split('.')[1];const l=tLbl(a).replace(/\s*\d+$/,'');return {s:`#tabs .tab[href="${h}"]`,t:`Вкладка «${l}»`,x:tTabTxt(m.id,id,l)}})}
 function tExpAdd(){const m=curMod();const P=[];$$('#page .add-x').forEach(b=>{const l=tLbl(b);P.push({s:`#page [data-addx="${b.dataset.addx}"]`,t:`Кнопка «${l}»`,x:tBtnTxt(l)||(KBUI.addItems||{})[l]||tq('btn')})});
   // Номер пункта в меню считается вместе с разделителями — так же, как его нумерует menu()
   const all=m.add?m.add().filter(Boolean):[];const menuIts=isMobile()?all:all.filter(a=>!a.btn);const adds=menuIts.filter(a=>!a.sep);if(!adds.length)return P;

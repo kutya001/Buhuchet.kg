@@ -21,7 +21,8 @@ function taskTabs(){const sc=taskScope();return [
  can('tasksCreate')?{id:'byme',label:'Поставленные мной',icon:'send',count:TASKS.filter(t=>t.by===S.me&&taskOpen(t)).length}:null,
  can('tasksAll')?{id:'all',label:'Все',icon:'list'}:null,
  {id:'overdue',label:'Просроченные',icon:'alert',count:sc.filter(taskOver).length,red:true},
- can('tasksCreate')?{id:'series',label:'Повторы',icon:'repeat',count:tsScope().filter(s=>s.state==='Действует').length}:null]}
+ can('tasksCreate')?{id:'series',label:'Повторы',icon:'repeat',count:tsScope().filter(s=>s.state==='Действует').length}:null,
+ {id:'cal',label:'Календарь',icon:'calendar'}]}
 function taskAdd(){return can('tasksCreate')?[{label:'Задача',icon:'task',run:()=>taskDlg()}]:[]}
 function taskCols(){return [
  {key:'title',label:'Задача',type:'text',w:330,val:t=>t.title,html:t=>`${tsIc(t)}<span class="strong">${esc(t.title)}</span>`},
@@ -72,6 +73,7 @@ function taskKanban(){return {def:'status',by:['status','exec','cp','cat','proj'
     bad('Перетаскиванием меняются статус и исполнитель. Остальное — в окне «Изменить»')}}}
 function renderTasks(body,tab,fresh){
   if(tab==='series')return tsRender(body,fresh);
+  if(tab==='cal')return calRender(body,'task');
   const m=ym(TODAY);
   const pl=can('tasksCreate')||can('tasksConfirm');const gid='tasks-'+tab;const pend=taskScope().filter(taskPend);const fst=(S.preset||(GS[gid]&&GS[gid].filters)||{}).status;const pendOn=!!(fst&&(fst.vals||[]).includes('На подтверждении'));
   body.innerHTML=`${pl?`<div class="plates" style="grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr))">${plate({id:'pend',icon:'hourglass',color:pend.length?'purple':'green',label:'На подтверждении',value:pend.length,sub:pend.length?`можете подтвердить: ${pend.filter(t=>!taskConfWhy(t)).length}`:'выполненных задач без подтверждения нет',on:pendOn})}</div>`:''}<div class="row"><span class="kd-legend"><span class="tag kd-day">День</span> задача на дату <span class="tag kd-month">Месяц</span> задача на месяц</span><span class="muted">${tab==='overdue'?'Все просроченные задачи':`С ${ymG(m)}, вперёд и всё просроченное`}</span><div class="grow"></div>

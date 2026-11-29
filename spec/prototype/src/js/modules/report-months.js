@@ -111,8 +111,32 @@ function rmRender(body,fresh){if(!S.rmM)S.rmM=rmNow();const m=S.rmM,q=S.repAct||
   const base=()=>visReports().filter(r=>!r.superseded&&r.status!=='Не требуется'&&rmYm(r)===m);
   const rs=base(),g=rmGroup(m,rs.map(rmItem)),cps=new Set(rs.map(r=>r.cp)).size;
   body.innerHTML=`${txNote()}<div class="calhead rm-head"><button class="icon-btn raised" data-rmm="-1" aria-label="Предыдущий месяц">${ic('left')}</button><h3>${rmTitle(m)}</h3><button class="icon-btn raised" data-rmm="1" aria-label="Следующий месяц">${ic('right')}</button>${m===rmNow()?'':`<button class="btn sm ghost" data-rmm="0" title="Месяц, отчёты за который сдаются сейчас">${ic('calendar','sm')}Прошлый месяц</button>`}<div class="grow" style="flex:1"></div><span class="hint">Что сдать и оплатить за месяц: по каким контрагентам и к какому сроку</span></div>
+    ${rmOvHtml(m,q)}
     ${rs.length?`<div class="rm-total"><span class="muted">${cps} ${plural(cps,'контрагент','контрагента','контрагентов')}</span>${rmSumHtml(g)}</div>`:''}
-    <div class="chipsel actq" id="actq" role="group" aria-label="Что нужно сделать">${[['all','Все'],['sub','Сдать'],['pay','Уплатить']].map(([k,l])=>`<button type="button" data-aq="${k}" class="${q===k?'on':''}">${l}<span class="n">${rs.filter(r=>actQ(r,k)).length}</span></button>`).join('')}</div><div id="rg"></div>`;
+    <div id="rg"></div>`;
   $('.rm-head',body).onclick=e=>{const b=e.target.closest('[data-rmm]');if(!b)return;const k=+b.dataset.rmm;S.rmM=k?addMonths(m,k):rmNow();renderPage()};
-  $('#actq',body).onclick=e=>{const b=e.target.closest('[data-aq]');if(!b)return;S.repAct=b.dataset.aq;renderPage()};
-  repGrid($('#rg',body),'rep-months',()=>base().filter(r=>actQ(r,q)),{load:fresh,emptyTitle:`${rmTitle(m)} отчётов нет`,emptyText:q==='all'?'Выберите другой месяц стрелками.':'По выбранной плашке за этот месяц ничего не осталось.',cfg:{defGroup:['cp'],sort:{key:'due',dir:1},ordered:true,searchText:r=>CPM[r.cp].name+' '+CPM[r.cp].inn}})}
+  rmOvBind(body);
+  actqBind($('#rg',body));
+  repGrid($('#rg',body),'rep-months',()=>base().filter(r=>actQ(r,q)),{load:fresh,emptyTitle:`${rmTitle(m)} отчётов нет`,emptyText:q==='all'?'Выберите другой месяц стрелками.':'По выбранной плашке за этот месяц ничего не осталось.',cfg:{lead:()=>actqHtml(base,q),defGroup:['cp'],sort:{key:'due',dir:1},ordered:true,searchText:r=>CPM[r.cp].name+' '+CPM[r.cp].inn}})}
+/* Доработки 29.11.2026, п. 3: обзор «Какие отчёты в каком месяце» над списком месяца — строки — виды отчётов, столбцы — 12 месяцев,
+   в клетке «сдано и оплачено / всего» с цветом: зелёный — всё закрыто, красный — есть просрочка, синий — в работе. Месяц отчёта — как во вкладке (rmYm).
+   Нажатие на месяц — список этого месяца ниже; на клетку — тот же месяц с фильтром по виду отчёта. Учитывает «Все / Сдать / Уплатить» */
+function rmOvWin(m){let a=addMonths(rmNow(),-9);if(m<a)a=m;if(m>addMonths(a,11))a=addMonths(m,-11);return Array.from({length:12},(_,i)=>addMonths(a,i))}
+function rmOvHtml(m,q){const ms=rmOvWin(m),set=new Set(ms),by={};
+  visReports().forEach(r=>{if(r.superseded||r.status==='Не требуется'||!actQ(r,q))return;const k=rmYm(r);if(!set.has(k))return;const x=rmItem(r),t=r.t;
+    const c=(by[t]=by[t]||{})[k]=by[t][k]||{n:0,d:0,l:0};c.n++;if(x.subDone&&x.payDone)c.d++;if(x.late)c.l++});
+  const types=RT.filter(t=>by[t.id]).map(t=>t.id);if(!types.length)return '';
+  const tot=ms.map(k=>types.reduce((a,t)=>{const c=by[t][k];if(c){a.n+=c.n;a.d+=c.d;a.l+=c.l}return a},{n:0,d:0,l:0}));
+  const ml=k=>`${MONTHS[+k.slice(5,7)-1].slice(0,3)} ${k.slice(2,4)}`;
+  const cell=(c,k,t)=>{if(!c)return `<td class="rm-oc${k===m?' sel':''}"><span class="faint">·</span></td>`;const cl=c.d===c.n?'ok':c.l?'late':'open';
+    const tip=`${t?T[t].short+' · ':''}${rmTitle(k).toLowerCase()}: всего ${c.n}, закрыто ${c.d}${c.l?`, просрочено ${c.l}`:''}`;
+    return `<td class="rm-oc${k===m?' sel':''}"><button type="button" class="rm-ob ${cl}" data-rmo="${k}" ${t?`data-rmt="${esc(T[t].short)}"`:''} title="${esc(tip)}">${cl==='ok'?ic('check','sm'):''}${c.d===c.n?c.n:`${c.d}/${c.n}`}</button></td>`};
+  return `<details class="box rm-ov" ${store.get('rm.ov',isMobile()?'closed':'open')==='open'?'open':''}><summary><b>Какие отчёты в каком месяце</b><span class="hint">закрыто / всего: <span class="rm-lg ok">${ic('check','sm')}всё сдано и оплачено</span><span class="rm-lg open">в работе</span><span class="rm-lg late">есть просрочка</span></span></summary>
+    <div class="tbl-wrap rm-ovw"><table class="mini rm-ovt"><thead><tr><th>Вид отчёта</th>${ms.map(k=>`<th class="${k===m?'sel':''}${k===rmNow()?' now':''}"><button type="button" class="linkbtn" data-rmo="${k}" title="${esc(rmTitle(k))}${k===rmNow()?' — сдаётся сейчас':''}">${ml(k)}</button></th>`).join('')}</tr></thead>
+    <tbody>${types.map(t=>`<tr><th title="${esc(T[t].name)}">${esc(T[t].short)}</th>${ms.map(k=>cell(by[t][k],k,t)).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr><th>Всего</th>${tot.map((c,i)=>cell(c.n?c:null,ms[i],'')).join('')}</tr></tfoot></table></div></details>`}
+function rmOvBind(body){const ov=$('.rm-ov',body);if(!ov)return;
+  // выбранный месяц — в поле зрения, если таблица шире экрана (телефон)
+  const fit=()=>{const w=$('.rm-ovw',ov),th=$('thead th.sel',ov),f=$('thead th',ov);if(w&&th&&f&&w.scrollWidth>w.clientWidth)w.scrollLeft=Math.max(0,th.offsetLeft-f.offsetWidth-th.offsetWidth*2)};fit();
+  ov.ontoggle=()=>{store.set('rm.ov',ov.open?'open':'closed');if(ov.open)fit();gridFill()};
+  ov.onclick=e=>{const b=e.target.closest('[data-rmo]');if(!b)return;S.rmM=b.dataset.rmo;const g=GS['rep-months'];if(g){g.filters=b.dataset.rmt?{type:{type:'enum',vals:[b.dataset.rmt]}}:{};g.page=0}renderPage()}}

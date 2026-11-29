@@ -55,7 +55,7 @@ function renderFin(body,tab,fresh){
 /* Поступление можно изменить и удалить с причиной; уменьшить налоговую часть — только на деньги контрагента, которые ещё не потрачены на налоги */
 const inMin=o=>opBase(o.kind)!==o.kind?0:Math.max(0,o.amount-CPM[o.cp].avail);
 /* «Показать удалённые» — общий для вкладок модуля переключатель */
-const finDelSw=()=>`<div class="row" style="justify-content:flex-end"><label class="row" style="gap:8px;cursor:pointer;flex-wrap:nowrap"><input type="checkbox" class="sw" id="fin-del" ${S.finDel?'checked':''}><span>Показать удалённые</span></label></div>`;
+const finDelSw=()=>`<div class="row pg-dock" style="justify-content:flex-end"><label class="row" style="gap:8px;cursor:pointer;flex-wrap:nowrap"><input type="checkbox" class="sw" id="fin-del" ${S.finDel?'checked':''}><span>Показать удалённые</span></label></div>`;
 function finDelBind(body){const x=$('#fin-del',body);if(x)x.onchange=()=>{S.finDel=x.checked;renderPage()}}
 const corrOf=o=>OPS.filter(x=>x.kind==='corr'&&x.ref===o.id).reduce((a,x)=>a+x.amount,0);
 function inActions(o){return opActs({src:'op',ref:o}).concat([{sep:true},{label:'Карточка контрагента',icon:'building',run:()=>openCp(CPM[o.cp])}])}

@@ -32,7 +32,7 @@ function vidPub(v,on){if(on==='pub'){v.status='Опубликовано';v.off=f
   v.off=false;touch(v);vidLog(v,'Возвращено в публикацию');refreshAll();toast('Видео снова опубликовано','film')}
 function vidDel(v){confirmDlg({title:`Удалить видео «${esc(v.t)}»?`,text:'Видео удалится из хранилища, ссылки на него в статьях и новостях перестанут работать. Статистика просмотров останется с названием и пометкой «удалено».',ok:'Удалить',danger:true,
   run:()=>{v.del=true;v.land=false;touch(v);vidLog(v,'Удалено');if(VID_BLOB[v.id]){URL.revokeObjectURL(VID_BLOB[v.id]);delete VID_BLOB[v.id]}MODALS.filter(m=>m.vid===v.id||m.vadm===v.id).forEach(m=>m.close());refreshAll();toast('Видео удалено')}})}
-const vidWho=v=>{MODALS.slice().forEach(m=>m.close());VID.pf={vt:{type:'enum',vals:[v.t+(v.del?' (удалено)':'')]}};go('kbadm','vviews')};
+const vidWho=v=>{MODALS.slice().forEach(m=>m.close());VID.pf={vt:{type:'enum',vals:[v.t+(v.del?' (удалено)':'')]}};KBA.sub.video='views';go('kbadm','video')};
 function vidAdmActs(v){return [{label:'Открыть',icon:'film',run:()=>vidAdmCard(v)},{label:'Изменить',icon:'edit',run:()=>vidEditDlg(v)},{label:v.src==='yt'?'Заменить ссылку':'Заменить файл',icon:'refresh',sub:'Ссылки в статьях, новостях и уроках и набранные просмотры сохранятся',run:()=>vidEditDlg(v,{replace:1})},{sep:true},
   v.status==='Черновик'?{label:'Опубликовать',icon:'send',run:()=>vidPub(v,'pub')}:v.off?{label:'Вернуть в публикацию',icon:'refresh',run:()=>vidPub(v,'on')}:{label:'Снять с публикации',icon:'ban',sub:'Пропадёт у пользователей и с лендинга, останется здесь',run:()=>vidPub(v,'off')},
   {label:'Скопировать ссылку',icon:'link',run:()=>vidCopy(v)},{label:'Кто смотрел',icon:'eye',run:()=>vidWho(v)},{sep:true},

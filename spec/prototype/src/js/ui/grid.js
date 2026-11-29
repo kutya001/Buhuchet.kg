@@ -87,6 +87,8 @@ function grid(host,cfg){
     const selRows=[...s.sel].filter(id=>byId[id]);s.sel=new Set(selRows);
     const fk=Object.keys(s.filters).filter(k=>ac.find(c=>c.key===k));
     let h=`<div class="gtools">`;
+    // cfg.lead — свой переключатель в начале панели над списком, на уровне «Таблица / Карточки / Доска» (доработки 29.11.2026, п. 3: «Все / Сдать / Уплатить»)
+    if(cfg.lead)h+=`<div class="glead">${cfg.lead(rows)}</div>`;
     if(s.sel.size&&cfg.bulk){h+=`<div class="bulkbar"><b>Выбрано: ${s.sel.size}</b>${cfg.bulk.map((b,i)=>`<button class="btn sm ${b.danger?'danger':''}" data-bulk="${i}">${ic(b.icon||'check')}${esc(b.label)}</button>`).join('')}<button class="icon-btn sm" data-a="unsel" aria-label="Снять выбор" title="Снять выбор">${ic('x')}</button></div>`}
     else h+=`<div class="gcount">${cfg.caption?cfg.caption(rows):`<span>${total} ${plural(total,...(cfg.noun||['запись','записи','записей']))}</span>`}</div>`;
     h+=`<div class="grow"></div>`;
@@ -106,9 +108,9 @@ function grid(host,cfg){
     if(kb){const bc=kbCol(ac),t=`Столбцы доски: ${bc.label}`;h+=false?`<button class="icon-btn sm raised" data-a="kbby" title="${esc(t)}" aria-label="${esc(t)}">${ic('layers','sm')}</button>`:`<button class="btn sm on" data-a="kbby" title="Выбрать, по какому полю разложить записи на доске">${ic('layers','sm')}Столбцы: ${esc(bc.label)}</button>`;
       h+=false?'':`<button class="btn sm" data-a="cols" title="Какие поля показывать на карточке: первые пять видимых">${ic('columns','sm')}Поля (${vc.length}/${ac.length})</button>`}
     else if(false)h+=`<button class="icon-btn sm raised gt-ic ${ng?'on':''}" data-a="grp" title="Группировка${ng?` (${ng})`:''}" aria-label="Группировка${ng?` (${ng})`:''}">${ic('layers','sm')}${ng?`<span class="gt-n">${ng}</span>`:''}</button><button class="icon-btn sm raised" data-a="cols" title="Столбцы (${vc.length}/${ac.length})" aria-label="Столбцы (${vc.length}/${ac.length})">${ic('columns','sm')}</button><button class="icon-btn sm raised" data-a="opts" title="Плотность и ширина" aria-label="Настройки вида">${ic('sliders','sm')}</button>`;
-    else h+=`<button class="btn sm ${ng?'on':''}" data-a="grp" title="Группировать список по столбцам (до двух уровней)">${ic('layers','sm')}Группировка${ng?` (${ng})`:''}</button><button class="btn sm" data-a="cols">${ic('columns','sm')}Столбцы (${vc.length}/${ac.length})</button><button class="icon-btn sm raised" data-a="opts" title="Плотность и ширина" aria-label="Настройки вида">${ic('sliders','sm')}</button>`;
+    else h+=`<button class="btn sm ${ng?'on':''}" data-a="grp" title="Группировать список по столбцам (до двух уровней)">${ic('layers','sm')}Группировка${ng?` (${ng})`:''}</button><button class="btn sm" data-a="cols" title="Столбцы (${vc.length}/${ac.length}): какие показывать и в каком порядке">${ic('columns','sm')}Столбцы (${vc.length}/${ac.length})</button><button class="icon-btn sm raised" data-a="opts" title="Плотность и ширина" aria-label="Настройки вида">${ic('sliders','sm')}</button>`;
     h+=fold;
-    if(!mob&&cfg.exportable!==false&&(isAdmin()||can('export')))h+=false?`<button class="icon-btn sm raised" data-a="xls" title="В Excel: скачать файл .xlsx со всеми отфильтрованными записями" aria-label="В Excel">${ic('download','sm')}</button>`:`<button class="btn sm" data-a="xls" title="Скачать файл .xlsx со всеми отфильтрованными записями">${ic('download','sm')}В Excel</button>`;
+    if(!mob&&cfg.exportable!==false&&(isAdmin()||can('export')))h+=false?`<button class="icon-btn sm raised" data-a="xls" title="В Excel: скачать файл .xlsx со всеми отфильтрованными записями" aria-label="В Excel">${ic('download','sm')}</button>`:`<button class="btn sm" data-a="xls" title="В Excel: скачать файл .xlsx со всеми отфильтрованными записями">${ic('download','sm')}В Excel</button>`;
     }
     h+=`</div>`;
     const gc=kb?[]:gcols();if(fk.length||gc.length||(S.search&&cfg.search!==false))h+=`<div class="chips">${gc.length?`<span class="chip"><span><b>Группировка:</b> ${gc.map(c=>esc(c.label)).join(' → ')}</span><button data-a="ungrp" aria-label="Убрать группировку">${ic('x','sm')}</button></span>${mob?fold:''}`:''}${S.search&&cfg.search!==false?`<span class="chip"><span><b>Поиск:</b> «${esc(S.search)}»</span><button data-a="clrq" aria-label="Очистить поиск">${ic('x','sm')}</button></span>`:''}${fk.map(k=>{const c=ac.find(x=>x.key===k);return `<span class="chip"><span><b>${esc(c.label)}:</b> ${esc(chipText(c,s.filters[k]))}</span><button data-clr="${k}" aria-label="Убрать фильтр">${ic('x','sm')}</button></span>`}).join('')}<button class="linkbtn" data-a="clrall" style="font-size:12.5px">Сбросить всё</button></div>`;
@@ -123,6 +125,8 @@ function grid(host,cfg){
     host.className='grid';host.dataset.gv=view;host.dataset.density=s.density;host.dataset.width=s.width;host.innerHTML=h;
     const sc2=host.querySelector('.gscroll');if(sc2&&keep){sc2.scrollTop=keep[0];sc2.scrollLeft=keep[1]}
     bind(vc,ac,pr,rows);
+    if(typeof pgDock==='function'&&PG_DOCK)pgDock();
+    if(typeof gridFill==='function'&&host.closest('#mbody'))gridFill();
     if(cfg.after)cfg.after(host,view);
   }
   function skel(){return `<div class="gscroll" style="padding:14px;display:flex;flex-direction:column;gap:14px">${Array.from({length:6},(_,i)=>`<div style="display:flex;gap:16px">${[30,18,14,16,12].map(w=>`<div class="skel" style="width:${w+(i*7)%9}%"></div>`).join('')}</div>`).join('')}</div>`}

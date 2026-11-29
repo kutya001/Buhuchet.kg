@@ -1,11 +1,12 @@
 'use strict';
-// Админка: «Техническая документация» — схема базы (страница db/index.html внутри модуля) и описание API продукта со связями «метод → таблицы → SQL»
-/* ═════════════ Техническая документация ═════════════ */
+// Админка: «Документация платформы» (до 29.11.2026 — «Техническая документация»): холст «Схема связей» (страница db/index.html внутри модуля),
+// описание API продукта со связями «метод → таблицы → SQL», одна кнопка «На весь экран»; остальные вкладки — techdocs-db.js
+/* ═════════════ Документация платформы ═════════════ */
 // Исключение из правила «всё из трёх JSON» (решение заказчика 09.11.2026): схема — db/schema.json этого репозитория, страница схемы — db/index.html,
 // описание API — снимок data/apiDocs.json, собранный скриптом db/api_snapshot.py по репозиторию продукта (коммит main записан в файле).
 // На GitHub Pages файлы читаются по адресу; в собранном файле — из встроенных блоков td-schema, td-page, td-api (в демо-версии их нет).
 // Только просмотр: из модуля ничего не меняется в базе и не вызывается ни один метод API.
-const TDOC={cache:{},url:'',frame:null,ready:false,q:[],hash:'#/t',idx:null,tbl:'',hl:'',full:false,fs:false};
+const TDOC={cache:{},url:'',frame:null,ready:false,q:[],hash:'#/d/core',idx:null,tbl:'',hl:'',full:false,fs:false,view:'tables',modf:'',fn:'',mods:null};
 function tdRead(path,id,json){if(path in TDOC.cache)return TDOC.cache[path];let v=null;
   const el=document.getElementById(id);if(el)try{v=JSON.parse(el.textContent)}catch(e){v=null}
   if(v==null&&/^https?:/.test(location.protocol))try{const x=new XMLHttpRequest();x.open('GET',path+'?v='+Date.now(),false);x.send();if(x.status===200)v=json?JSON.parse(x.responseText):x.responseText}catch(e){v=null}
@@ -34,19 +35,26 @@ addEventListener('message',e=>{const f=TDOC.frame;if(!f||!f.contentWindow||e.sou
   if(d.ready){TDOC.ready=true;f.contentWindow.postMessage({tdx:1,theme:tdTheme()},'*');TDOC.q.splice(0).forEach(tdPost)}
   if(d.hash)TDOC.hash=d.hash;
   // окно метода, открытое из схемы, забирает фокус у рамки — Esc и Tab работают в окне
-  if(d.open){tdMethod(d.open);const m=MODALS[MODALS.length-1];if(m&&m.el){const box=m.el.querySelector('.modal')||m.el;if(!box.hasAttribute('tabindex'))box.tabIndex=-1;box.focus({preventScroll:true})}}
-  if('full' in d)tdFull(d.full);
+  if(typeof d.open==='string'){tdMethod(d.open);tdFocusTop()}
+  // Холст «Схема связей» (доработки 29.11.2026): таблица, список значений и функция открываются окном программы, «Все таблицы» — вкладкой модуля
+  if(typeof d.table==='string'&&TD_NAME.test(d.table)){tdTblDlg(d.table);tdFocusTop()}
+  if(typeof d.enum==='string'&&TD_NAME.test(d.enum)){tdEnumDlg(d.enum);tdFocusTop()}
+  if(typeof d.fn==='string'&&/^[\w.]{1,80}$/.test(d.fn)){tdFnDlg(d.fn);tdFocusTop()}
+  if(typeof d.tab==='string'&&TD_TABS.includes(d.tab)&&d.tab!=='erd')go('tdocs',d.tab);
   // «Собрать запрос» на схеме (блок 6, пункт 1): отмеченные таблицы — в сборщик консоли; имена — только строки, не больше пяти
   if(Array.isArray(d.build)&&d.build.length&&d.build.length<=DMC_BUILD_MAX&&d.build.every(x=>typeof x==='string'&&/^[a-z_][a-z0-9_]{0,62}$/.test(x)))dmcBuild(d.build);
   // Esc, который схема не обработала: закрывает верхнее окно, без окон — полноэкранный режим
   if(d.esc){const m=MODALS[MODALS.length-1];if(m)m.close();else if(TDOC.full)tdFull(false)}});
+// окно, открытое из рамки, забирает у неё фокус — Esc и Tab работают в окне
+function tdFocusTop(){const m=MODALS[MODALS.length-1];if(m&&m.el){const box=m.el.querySelector('.modal')||m.el;if(!box.hasAttribute('tabindex'))box.tabIndex=-1;box.focus({preventScroll:true})}}
 new MutationObserver(()=>{if(TDOC.frame&&TDOC.ready)tdPost({theme:tdTheme()})}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-// Переходы на вкладку «Схема базы»: таблица, диаграмма с таблицами метода, функция базы
-function tdGoDb(hash){MODALS.filter(m=>m.o.td).forEach(m=>m.close());TDOC.hash=hash;
-  if(S.mod==='tdocs'&&S.tab==='db'&&TDOC.frame&&TDOC.frame.isConnected){tdPost({go:hash});return}go('tdocs','db')}
-const tdShowTable=n=>tdGoDb('#/t/'+encodeURIComponent(n));
-const tdShowMethod=id=>tdGoDb('#/d/'+encodeURIComponent('@'+id));
-const tdShowFn=n=>tdGoDb('#/r/'+encodeURIComponent(n));
+// Переход на вкладку «Схема связей»: таблица с соседями (#/d/=таблица), таблицы метода (#/d/@метод)
+function tdGoErd(hash){MODALS.filter(m=>m.o.td).forEach(m=>m.close());TDOC.hash=hash;
+  if(S.mod==='tdocs'&&S.tab==='erd'&&TDOC.frame&&TDOC.frame.isConnected){tdPost({go:hash});return}go('tdocs','erd')}
+// Таблица и функция базы открываются окном там, где пользователь сейчас (в том числе из консоли «Витрины данных»)
+const tdShowTable=n=>tdTblDlg(n);
+const tdShowMethod=id=>tdGoErd('#/d/'+encodeURIComponent('@'+id));
+const tdShowFn=n=>tdFnDlg(n);
 
 function tdVer(extra){const a=tdApi(),s=tdSchema();if(!a||!s)return '';const am=a.meta,sm=s.meta;
   const old=(am.schemaVersion||0)<(sm.schemaVersion||0)||String(am.date||'')<String(sm.updated||'');
@@ -55,20 +63,27 @@ function tdVer(extra){const a=tdApi(),s=tdSchema();if(!a||!s)return '';const am=
 function tdMissing(what){return `<div class="state">${ic('alert','lg')}<b>Не удалось прочитать ${what}</b><span>Откройте прототип через GitHub Pages или соберите файл заново (python3 build.py): описание встраивается при сборке.</span></div>`}
 function renderTdocs(body,tab,fresh){
   if(!tdApi()||!tdSchema()){body.innerHTML=tdMissing(!tdSchema()?'db/schema.json':'data/apiDocs.json');return}
+  TDOC.frame=null;document.body.classList.toggle('td-full',TDOC.full);
   if(tab==='api')return tdApiTab(body,fresh);
-  const url=tdFrameUrl();if(!url){body.innerHTML=tdVer()+tdMissing('db/index.html');return}
-  tdFullOff();
-  body.innerHTML=`${tdVer(`<button class="btn sm td-fbtn" id="td-full" title="Схема базы на весь экран: Esc — обычный вид">${ic('maximize','sm')}На весь экран</button>`)}<div class="td-frame-w"><iframe class="td-frame" title="Схема базы данных Buhuchet.kg" loading="eager" allow="fullscreen"></iframe></div>`;
-  $('#td-full',body).onclick=()=>tdFull(true);
-  const f=$('.td-frame',body);TDOC.frame=f;TDOC.ready=false;f.src=url+TDOC.hash;tdFit()}
-/* «На весь экран»: рамка со схемой закрывает всё окно программы, браузер по возможности переходит в полноэкранный режим.
-   Окна (карточка метода) открываются поверх. Выход — кнопкой в шапке схемы, Esc или выходом браузера из полноэкранного режима */
-function tdFull(on){const w=TDOC.frame&&TDOC.frame.isConnected&&TDOC.frame.closest('.td-frame-w');if(!w)return;on=!!on;if(on===TDOC.full)return;
-  TDOC.full=on;w.classList.toggle('full',on);document.body.classList.toggle('td-full',on);
+  if(tab==='about')return tdAboutTab(body);
+  if(tab==='mods')return tdModsTab(body,fresh);
+  if(tab==='tables')return tdTablesTab(body,fresh);
+  if(tab==='enums')return tdEnumsTab(body,fresh);
+  if(tab==='base')return tdBaseTab(body,fresh);
+  const url=tdFrameUrl();if(!url){body.innerHTML=tdHead()+tdMissing('db/index.html');tdHeadBind(body);return}
+  body.innerHTML=`${tdHead()}<div class="td-frame-w"><iframe class="td-frame" title="Схема связей таблиц базы данных Buhuchet.kg" loading="eager" allow="fullscreen"></iframe></div>`;
+  tdHeadBind(body);
+  const f=$('.td-frame',body);TDOC.frame=f;TDOC.ready=false;f.src=url+(/^#\/d(\/|$)/.test(TDOC.hash)?TDOC.hash:'#/d/core');tdFit()}
+/* «На весь экран» (доработки 29.11.2026, пункт 3): одна кнопка на весь модуль — в строке над содержимым любой вкладки.
+   Модуль закрывает всё окно программы вместе со строкой вкладок, браузер по возможности переходит в полноэкранный режим;
+   вкладки переключаются, не выходя из него. Окна открываются поверх. Выход — той же кнопкой («Обычный вид»), Esc или выходом браузера из полноэкранного режима */
+function tdFull(on){on=!!on;if(on===TDOC.full)return;
+  TDOC.full=on;document.body.classList.toggle('td-full',on);
   const de=document.documentElement;
   if(on&&!document.fullscreenElement&&de.requestFullscreen){const p=de.requestFullscreen();TDOC.fs=true;if(p&&p.catch)p.catch(()=>{TDOC.fs=false})}
   if(!on&&TDOC.fs){TDOC.fs=false;if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{})}
-  tdPost({full:on});if(!on)tdFit()}
+  const b=$('#td-full');if(b){b.setAttribute('aria-pressed',String(on));b.innerHTML=`${ic(on?'minimize':'maximize','sm')}${on?'Обычный вид':'На весь экран'}`;b.title=on?'Вернуться к обычному виду (Esc)':'Модуль на весь экран: вкладки остаются, Esc — обычный вид'}
+  tdPost({full:on});setTimeout(()=>{tdFit();if(typeof fitTabs==='function')fitTabs()},30)}
 // сброс без рамки: перерисовка раздела, уход в другой модуль
 function tdFullOff(){if(!TDOC.full&&!document.body.classList.contains('td-full'))return;TDOC.full=false;document.body.classList.remove('td-full');
   if(TDOC.fs){TDOC.fs=false;if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{})}}
@@ -76,17 +91,17 @@ function tdFullOff(){if(!TDOC.full&&!document.body.classList.contains('td-full')
 document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement||!TDOC.fs)return;TDOC.fs=false;if(!TDOC.full)return;const m=MODALS[MODALS.length-1];if(m)m.close();else tdFull(false)});
 // Esc в программе (фокус вне схемы): сначала закрываются окна, затем полноэкранный режим
 addEventListener('keydown',e=>{if(e.key==='Escape'&&TDOC.full&&!MODALS.length&&!document.querySelector('.pop')){e.preventDefault();tdFull(false)}},true);
-addEventListener('hashchange',()=>setTimeout(()=>{if(TDOC.full&&(S.mod!=='tdocs'||S.tab!=='db'))tdFullOff()}));
+addEventListener('hashchange',()=>setTimeout(()=>{if(TDOC.full&&S.mod!=='tdocs')tdFullOff()}));
 // Рамка занимает высоту окна под шапкой модуля; страница схемы внутри листается сама
-function tdFit(){const f=TDOC.frame;if(!f||!f.isConnected||TDOC.full)return;const top=f.getBoundingClientRect().top+(window.scrollY||0);const bn=$('#bnav');const b=bn&&getComputedStyle(bn).display!=='none'?bn.offsetHeight:0;f.style.height=Math.max(420,innerHeight-Math.max(0,f.getBoundingClientRect().top)-b-(isMobile()?8:16))+'px'}
+function tdFit(){const f=TDOC.frame;if(!f||!f.isConnected)return;const bn=$('#bnav');const b=!TDOC.full&&bn&&getComputedStyle(bn).display!=='none'?bn.offsetHeight:0;f.style.height=Math.max(420,innerHeight-Math.max(0,f.getBoundingClientRect().top)-b-(isMobile()?8:16))+'px'}
 addEventListener('resize',()=>{if(S.mod==='tdocs')tdFit()});
 
 /* ── вкладка «API» ── */
 function tdApiTab(body,fresh){const a=tdApi();
   const tbls=[...new Set(a.methods.flatMap(m=>[...m.r,...m.w]))].sort((x,y)=>COLL.compare((tdTbl(x)||{ru:x}).ru,(tdTbl(y)||{ru:y}).ru));
-  body.innerHTML=`${tdVer()}<div class="row td-bar"><label class="td-tf">${ic('db','sm')}<span>Таблица</span>${sel('td-tf',[['','Все таблицы'],...tbls.map(n=>[n,`${(tdTbl(n)||{ru:n}).ru} · ${n}`])],TDOC.tbl,'aria-label="Фильтр по таблице"')}</label><div class="grow"></div><button class="btn sm" id="td-oapi" title="Описание методов в формате OpenAPI 3.1: openapi.json">${ic('download','sm')}Скачать OpenAPI</button></div><div id="tdg"></div>`;
+  body.innerHTML=`${tdHead()}<div class="row td-bar"><label class="td-tf">${ic('db','sm')}<span>Таблица</span>${sel('td-tf',[['','Все таблицы'],...tbls.map(n=>[n,`${(tdTbl(n)||{ru:n}).ru} · ${n}`])],TDOC.tbl,'aria-label="Фильтр по таблице"')}</label><div class="grow"></div><button class="btn sm" id="td-oapi" title="Описание методов в формате OpenAPI 3.1: openapi.json">${ic('download','sm')}Скачать OpenAPI</button></div><div id="tdg"></div>`;
   $('#td-tf',body).onchange=e=>{TDOC.tbl=e.target.value;g.s.page=0;g.refresh()};
-  $('#td-oapi',body).onclick=tdOpenApiSave;
+  $('#td-oapi',body).onclick=tdOpenApiSave;tdHeadBind(body);
   const g=grid($('#tdg',body),{id:'adm-api',rid:m=>m.id,audit:false,exportable:true,defGroup:['sec'],sort:{key:'p',dir:1},
     cols:[{key:'m',label:'Метод',type:'enum',w:96,val:m=>m.m,html:m=>tdMth(m.m)},
       {key:'p',label:'Адрес',type:'text',w:280,val:m=>m.p,cls:'mono',html:m=>`<span class="mono td-p">${esc(m.p)}</span>`},
@@ -102,7 +117,7 @@ function tdApiTab(body,fresh){const a=tdApi();
     rows:()=>TDOC.tbl?a.methods.filter(m=>m.r.includes(TDOC.tbl)||m.w.includes(TDOC.tbl)):a.methods,
     searchText:m=>[m.p,m.sum,m.desc,...m.r,...m.w,...m.r.concat(m.w).map(n=>(tdTbl(n)||{}).ru||'')].join(' '),
     title:'p',noun:['метод','метода','методов'],simulateLoad:fresh,open:m=>tdMethod(m.id),
-    actions:m=>[{label:'Открыть',icon:'code',run:()=>tdMethod(m.id)},{label:'Показать на схеме',icon:'db',disabled:!(m.r.length||m.w.length),reason:'Метод не обращается к таблицам',run:()=>tdShowMethod(m.id)},{label:'Скопировать адрес',icon:'copy',run:()=>copyText(m.m+' '+m.p,'Адрес метода скопирован')}]})}
+    actions:m=>[{label:'Открыть',icon:'code',run:()=>tdMethod(m.id)},{label:'Показать на схеме связей',icon:'db',disabled:!(m.r.length||m.w.length),reason:'Метод не обращается к таблицам',run:()=>tdShowMethod(m.id)},{label:'Скопировать адрес',icon:'copy',run:()=>copyText(m.m+' '+m.p,'Адрес метода скопирован')}]})}
 
 /* ── карточка метода ── */
 const tdFieldsTbl=(fs,o={})=>!fs||!fs.length?'<span class="faint">Полей нет</span>':`<div class="tbl-wrap"><table class="mini td-f"><thead><tr><th>Поле</th><th>Тип</th><th>Обязательное</th><th>Ограничения</th><th>Описание</th></tr></thead><tbody>${fs.map(f=>`<tr><td class="mono">${esc(f.n)}</td><td class="mono">${tdTypeHtml(f.t)}${f.null?' <span class="faint">| null</span>':''}</td><td>${f.req?'да':'<span class="faint">нет</span>'}</td><td>${esc(f.c||'')}</td><td>${esc(f.d||'')}</td></tr>`).join('')}</tbody></table></div>`;
@@ -117,7 +132,7 @@ const tdTblBtn=n=>{const t=tdTbl(n);return `<button type="button" class="td-tb" 
 function tdTblHtml(m){const a=tdApi();const r=m.r.filter(n=>!m.w.includes(n)),w=m.w;
   return `<div class="td-tbs"><div><h4>Читает · ${r.length}</h4>${r.length?r.map(tdTblBtn).join(''):'<span class="faint">—</span>'}</div><div><h4>Меняет (добавляет, изменяет, удаляет) · ${w.length}</h4>${w.length?w.map(tdTblBtn).join(''):'<span class="faint">—</span>'}</div></div>
     ${m.v.length?`<h4>Через представления</h4><ul class="td-ul">${m.v.map(v=>`<li><code>app.${esc(v)}</code> — читает ${(a.views[v]||{r:[]}).r.map(n=>esc((tdTbl(n)||{ru:n}).ru)).join(', ')||'—'} <span class="faint">(миграция ${esc((a.views[v]||{}).mig||'')})</span></li>`).join('')}</ul>`:''}
-    ${m.r.length||m.w.length?`<div class="row" style="margin-top:10px"><button class="btn sm" data-tdshow>${ic('db','sm')}Показать на схеме</button><span class="hint" style="margin:0">Диаграмма с подсветкой: читаемые — синим, изменяемые — оранжевым</span></div>`:''}`}
+    ${m.r.length||m.w.length?`<div class="row" style="margin-top:10px"><button class="btn sm" data-tdshow>${ic('db','sm')}Показать на схеме связей</button><span class="hint" style="margin:0">Диаграмма с подсветкой: читаемые — синим, изменяемые — оранжевым</span></div>`:''}`}
 const TD_KW=/^(SELECT|FROM|WHERE|AND|OR|NOT|INSERT|INTO|VALUES|UPDATE|SET|DELETE|RETURNING|JOIN|LEFT|RIGHT|INNER|OUTER|ON|AS|GROUP|BY|ORDER|LIMIT|OFFSET|WITH|CREATE|VIEW|FUNCTION|REPLACE|RETURNS|LANGUAGE|SECURITY|DEFINER|BEGIN|END|IF|THEN|ELSE|CASE|WHEN|IS|NULL|IN|EXISTS|DISTINCT|COALESCE|COUNT|SUM|MAX|MIN|UNION|ALL|CONFLICT|DO|NOTHING|LATERAL|HAVING|ASC|DESC|TRUE|FALSE|DECLARE|PERFORM|RAISE|EXCEPTION|TABLE|BOOLEAN|INTEGER|TEXT|UUID|STABLE|VOLATILE|IMMUTABLE)$/i;
 // Подсветка SQL: ключевые слова, параметры $1…, строки и комментарии (текст сначала экранируется)
 function tdSqlHl(t){return esc(t).replace(/(--[^\n]*)|(&#39;(?:[^&]|&(?!#39;))*?&#39;)|(\$\d+)|\b([A-Za-z_]+)\b/g,(x,c,s,p,w)=>c?`<i class="c">${c}</i>`:s?`<i class="s">${s}</i>`:p?`<i class="p">${p}</i>`:TD_KW.test(w)?`<i class="k">${w}</i>`:w)}

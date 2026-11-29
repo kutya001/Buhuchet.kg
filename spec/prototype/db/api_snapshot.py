@@ -23,7 +23,7 @@ SECTIONS = {'admin': 'Админка', 'auth': 'Вход', 'contractor-page': '�
             'kb': 'База знаний', 'kpi': 'Показатели', 'l10n': 'Локализация', 'money': 'Деньги на налоги', 'news': 'Новости',
             'onboarding': 'Первые шаги', 'org': 'Моя организация', 'platform-dicts': 'Справочники платформы', 'projects': 'Проекты',
             'reports': 'Отчёты', 'roles': 'Роли', 'staff': 'Сотрудники', 'system': 'Служебные', 'tasks': 'Задачи',
-            'telegram': 'Телеграм', 'views': 'Вид списков'}
+            'telegram': 'Телеграм', 'views': 'Вид списков', 'requests': 'Запросы', 'datamart': 'Витрина данных'}
 CTX = {'withOrgContext': 'org', 'withUserContext': 'user'}
 
 # ═════════════ Разбор TypeScript: маска строк и комментариев ═════════════
