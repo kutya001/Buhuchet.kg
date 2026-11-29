@@ -52,30 +52,27 @@ export async function dmTemplateSqlProblem(query: string): Promise<DmQueryProble
 }
 
 /**
- * Опубликованный шаблон перед запуском («Вывод», токен, ночная проверка): то, что нельзя и консоли
- * (`console`: ожидание, блокировки, запрос из строки, запись) — отказ, как прежде отказывали слова
- * `FORBIDDEN`; функции не из списка шаблонов — пока только `onMiss` (строка журнала сервера): список
- * сверяется со всеми опубликованными шаблонами стенда и рабочего сайта, и шаблон не ломается (блок 2,
- * пункт 7; docs/decisions.md п. О-68). Разборщика нет (worker) — запасная проверка по словам
+ * Опубликованный шаблон перед запуском («Вывод», токен, ночная проверка) — те же правила, что при
+ * сохранении шаблона: нельзя и консоли (`console`: ожидание, блокировки, запрос из строки, запись) и
+ * функции не из списка шаблонов (`template`) — отказ. Отказ по списку включён после сверки журнала
+ * стенда и рабочего сайта: ни один опубликованный шаблон под него не попал (docs/deviations.md
+ * п. О-102). Разборщика нет (worker) — `onUnavailable` (строка журнала) и запасная проверка по словам
  * `dmSqlDeniedWord`: ожидание, блокировки и запрос из строки не пройдут и там.
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#О-102
 export async function dmPublishedSqlProblem(
   text: string,
-  onMiss: (miss: DmSqlRuleProblem | 'unavailable') => void,
+  onUnavailable: () => void,
 ): Promise<DmQueryProblem | null> {
   const parsed = await parsePgSql(text);
   if (!parsed.ok) {
     if (parsed.unavailable) {
-      onMiss('unavailable');
+      onUnavailable();
       const word = dmSqlDeniedWord(text);
       return word ? dmRuleQueryProblem(word) : null;
     }
     return { code: 'syntax', error: parsed.message };
   }
-  const denied = dmSqlRules(parsed.tree, 'console');
-  if (denied) return dmRuleQueryProblem(denied);
-  const miss = dmSqlRules(parsed.tree, 'template');
-  if (miss) onMiss(miss);
-  return null;
+  const denied = dmSqlRules(parsed.tree, 'console') ?? dmSqlRules(parsed.tree, 'template');
+  return denied ? dmRuleQueryProblem(denied) : null;
 }

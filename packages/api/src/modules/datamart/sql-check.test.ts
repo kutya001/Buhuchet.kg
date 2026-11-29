@@ -14,7 +14,7 @@ vi.mock('@buhuchet/adapters/sql-parser', () => ({
 const { dmPublishedSqlProblem, dmTemplateSqlProblem } = await import('./sql-check');
 
 describe('проверка SQL без разборщика', () => {
-  it('опубликованный шаблон: ожидание и блокировка — отказ, обычный запрос идёт; промах — в журнал', async () => {
+  it('опубликованный шаблон: ожидание и блокировка — отказ, обычный запрос идёт; «нет разборщика» — в журнал', async () => {
     const miss = vi.fn();
     expect(await dmPublishedSqlProblem('select pg_sleep(20)', miss)).toEqual({
       code: 'forbidden',
@@ -24,7 +24,7 @@ describe('проверка SQL без разборщика', () => {
       code: 'lock',
     });
     expect(await dmPublishedSqlProblem('select count(*) from contractors', miss)).toBeNull();
-    expect(miss).toHaveBeenCalledWith('unavailable');
+    expect(miss).toHaveBeenCalledTimes(3);
   });
 
   it('сохранить шаблон без разборщика нельзя', async () => {

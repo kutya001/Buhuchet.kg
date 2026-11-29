@@ -166,8 +166,8 @@ export async function withDmPoolSlot<T>(
   return apiFail(429, 'dm_busy_all', t('err.dm_busy_all'));
 }
 
-/** Шаблоны, о которых журнал уже сказал «не из списка разрешённых функций» (`dmPublishedSqlProblem`). */
-const missLogged = new Set<string>();
+/** Шаблоны, о которых журнал уже сказал «нет разборщика SQL» (`dmPublishedSqlProblem`). */
+const unparsedLogged = new Set<string>();
 
 /** Код ошибки PostgreSQL «запрос прерван по пределу времени». */
 const QUERY_CANCELED = '57014';
@@ -249,13 +249,13 @@ export async function runDmTemplate(deps: ApiDeps, r: DmRunRequest): Promise<DmR
     return { ok: false, outcome: 'bad_param', param: bound.param, why: bound.why };
   }
 
-  const denied = await dmPublishedSqlProblem(bound.text, (miss) => {
+  const denied = await dmPublishedSqlProblem(bound.text, () => {
     // Строка журнала — раз на шаблон и процесс: шаблон по токену зовут тысячи раз в день.
-    if (missLogged.has(r.template.id)) return;
-    missLogged.add(r.template.id);
+    if (unparsedLogged.has(r.template.id)) return;
+    unparsedLogged.add(r.template.id);
     deps.logger.warn(
-      { template: r.template.code, rule: miss },
-      'витрина: опубликованный шаблон не проходит список разрешённых функций',
+      { template: r.template.code },
+      'витрина: нет разборщика SQL — опубликованный шаблон проверен только по словам',
     );
   });
   if (denied) return failed(dmSqlProblemText(tr, denied));
