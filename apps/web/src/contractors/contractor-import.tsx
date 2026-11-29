@@ -366,7 +366,10 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
         </div>
         <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
           <div className="overflow-x-auto rounded-xl border border-line bg-raised">
-            <table className="w-full border-collapse text-[13px]" aria-label={t('cp.import.title')}>
+            <table
+              className="bu-vlines w-full border-collapse text-[13px]"
+              aria-label={t('cp.import.title')}
+            >
               <thead>
                 <tr>
                   <th scope="col" className={`${TH} whitespace-nowrap`} style={{ width: 110 }}>
@@ -595,7 +598,7 @@ function TemplateDialog({
         <section className="flex flex-col gap-2">
           <h3 className={SEC}>{t('cp.import.tpl.sheet1')}</h3>
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-[13px]">
+            <table className="bu-vlines w-full border-collapse text-[13px]">
               <thead>
                 <tr>
                   {data.columns.map((c) => (
@@ -620,7 +623,7 @@ function TemplateDialog({
         <section className="flex flex-col gap-2">
           <h3 className={SEC}>{t('cp.import.tpl.sheet2')}</h3>
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-[13px]">
+            <table className="bu-vlines w-full border-collapse text-[13px]">
               <thead>
                 <tr>
                   <th scope="col" className={TH}>
@@ -651,7 +654,7 @@ function TemplateDialog({
         <section className="flex flex-col gap-2">
           <h3 className={SEC}>{t('cp.import.tpl.sheet3')}</h3>
           <div className="max-h-[260px] overflow-auto">
-            <table className="w-full border-collapse text-[13px]">
+            <table className="bu-vlines w-full border-collapse text-[13px]">
               <thead>
                 <tr>
                   <th scope="col" className={TH}>

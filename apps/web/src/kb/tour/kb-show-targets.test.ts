@@ -14,7 +14,7 @@ const FIELDS = {
 
 describe('«Показать как»: элементы прототипа на экране продукта', () => {
   it('обозначения прототипа переводятся; неизвестное — null (облачко пропускается)', () => {
-    expect(productTarget('#tabs')).toBe('[data-tabrow]');
+    expect(productTarget('#tabs')).toBe('[data-top-tabs] [role=tablist] || [data-tabrow]');
     expect(productTarget('#mbody .plate[data-plate="pend"]')).toBe('[data-plate="pend"]');
     expect(productTarget('#nothing-here')).toBeNull();
     // «Моя организация» → «Настройки»: «Сохранить настройки» — кнопка без формы, «Хранилище файлов» —

@@ -1,7 +1,7 @@
 'use client';
 
 import { bishkekDate, fillMonth, periodPresets, type PeriodPreset } from '@buhuchet/domain';
-import { inputClass, Segments } from '@buhuchet/ui';
+import { DockSlot, inputClass, Segments } from '@buhuchet/ui';
 import { useId } from 'react';
 import { useT } from '../l10n/provider';
 
@@ -77,6 +77,8 @@ export function PeriodBar({ value, onChange }: { value: Period; onChange: (p: Pe
           if (p) set(p.from, p.to);
         }}
       />
+      {/* Кнопки добавления модуля — в конце строки периода (доработки 29.11.2026, п. 2; прототип v177 `pg-bar`). */}
+      <DockSlot prio={1} />
     </div>
   );
 }

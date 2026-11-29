@@ -170,7 +170,7 @@ export function GridKanban<Row>({
               }
             : undefined
         }
-        className={`flex max-h-none min-w-0 flex-[0_0_min(84vw,300px)] snap-start flex-col rounded-xl border bg-pane-alt transition-[box-shadow,border-color] duration-100 md:max-h-[max(360px,calc(100vh-250px))] md:flex-[0_0_286px] ${target ? 'border-accent shadow-[0_0_0_2px_color-mix(in_srgb,var(--bu-accent)_35%,transparent)]' : 'border-line'}`}
+        className={`flex max-h-none min-w-0 flex-[0_0_min(84vw,300px)] snap-start flex-col rounded-xl border bg-pane-alt transition-[box-shadow,border-color] duration-100 md:max-h-[max(360px,calc(100vh-250px))] md:flex-[0_0_286px] md:[[data-fill]>&]:max-h-full ${target ? 'border-accent shadow-[0_0_0_2px_color-mix(in_srgb,var(--bu-accent)_35%,transparent)]' : 'border-line'}`}
       >
         <header className="flex flex-none items-center gap-2 border-b border-line px-3 pt-[9px] pb-2 text-[13px]">
           <b title={name} className="min-w-0 truncate font-[650]">

@@ -1,12 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, discardChanges, signIn } from './helpers';
+import { DEMO_PASSWORD, discardChanges, signIn, openSearch } from './helpers';
 
 // «Справочники» → «Справочники платформы» (задача 2.03, #59): плитки по группам, окно справочника с
 // поиском и описанием значения, «Поиск по всем значениям», «Попросить добавить» и «Мои запросы».
 
 /** Общий поиск по вкладке (на телефоне — кнопкой «Поиск» в верхней панели). */
 async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(text);
 }
 

@@ -187,8 +187,8 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     if (page.viewportSize()!.width >= 1280) await expect(demo).toBeVisible();
     else await expect(demo).toBeHidden();
 
-    // Смена темы идёт волной со стороны кнопки: на время волны у страницы отметка data-wave
-    // (сторона кнопки — «r» справа или «l» слева), после — отметки нет.
+    // Смена темы идёт круговой волной от кнопки (прототип v179): на время волны у страницы отметка
+    // data-wave «c», после — отметки нет.
     const waves = await page.evaluate(() => {
       const seen: string[] = [];
       const root = document.documentElement;
@@ -206,7 +206,7 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await expect(html).not.toHaveAttribute('data-wave', /./);
     const seen = await page.evaluate(() => (window as unknown as { __waves: string[] }).__waves);
     expect(seen).toHaveLength(1);
-    expect(['l', 'r']).toContain(seen[0]);
+    expect(seen[0]).toBe('c');
     await toggle.click();
     await expect(html).toHaveAttribute('data-theme', 'light');
     await expect.poll(scheme).toBe('light');
@@ -479,7 +479,7 @@ test.describe('Этап 3: лендинг v78 — заставка, герб, «
 
     await signInByForm(page, 'erkin', DEMO_PASSWORD);
     await expect(page).toHaveURL(/\/app\//);
-    await expect(page.locator('[data-grid], [data-home-hello]').first()).toBeVisible();
+    await expect(page.locator('[data-grid], [data-home-summary]').first()).toBeVisible();
     await expect(intro).toBeHidden({ timeout: 1_000 });
 
     // Программа в новой вкладке (вход уже есть) — новый сеанс: заставка, знак улетает в меню слева.

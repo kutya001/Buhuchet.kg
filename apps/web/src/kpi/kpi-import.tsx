@@ -547,7 +547,7 @@ function TemplateTable({ data }: { data: KpiImportTemplatePreview }) {
         className="max-h-[330px] overflow-auto rounded-lg border border-line"
         data-kpi-import-preview=""
       >
-        <table className="w-full border-collapse text-[13px] tabular-nums">
+        <table className="bu-vlines w-full border-collapse text-[13px] tabular-nums">
           <thead className="sticky top-0 bg-pane">
             <tr>
               <th className={`${th} w-7 text-right`}>#</th>

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ADMIN_PASSWORD } from './admin';
-import { closeWindow, signIn, uniqueLogin } from './helpers';
+import { closeWindow, signIn, uniqueLogin, tabRow } from './helpers';
 import { ownOrg } from './requests';
 
 // Запросы администратору, этап 3 (доработки 28.11.2026: запросы пользователей, блок 2, пункты 2–4;
@@ -193,13 +193,14 @@ test.describe('Доработки 28.11.2026: запросы администр�
       await ownOrg(admin, page.request, origin);
       await page.goto('/app/reports/all');
       // Экран догрузился (список и числа вкладок) — выделение больше не сбросит перерисовка.
-      await expect(page.locator('[data-tabrow]')).toBeVisible();
+      await expect(tabRow(page)).toBeVisible();
       await expect(page.locator('[data-grid-scroll]').first()).toBeVisible();
       await expect(page.locator('[data-grid-scroll][aria-busy="true"]')).toHaveCount(0);
       // Выделяется подпись вкладки (без числа рядом) — настоящий текст экрана.
       const select = () =>
         page.evaluate(() => {
-          const tab = document.querySelector('[data-tabrow] [role="tab"]')!;
+          // ПК: вкладки — в верхней панели (доработки 29.11.2026, п. 2).
+          const tab = document.querySelector('[data-top-tabs] [role="tab"]')!;
           const walk = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
           let node = walk.nextNode();
           while (node && !node.textContent?.trim()) node = walk.nextNode();

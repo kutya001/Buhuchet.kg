@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, pickContractor, signIn } from './helpers';
+import { DEMO_PASSWORD, pickContractor, signIn, openSearch } from './helpers';
 import { asOwner, newContractor } from './reports';
 
 // Бонусы сотрудников за разовые услуги (прототип v84 и v87, docs/deviations.md п. О-75) через
@@ -23,7 +23,7 @@ const som = (text: string) =>
 
 /** Общий поиск по вкладке (на телефоне — кнопкой «Поиск» в верхней панели). */
 async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(text);
 }
 

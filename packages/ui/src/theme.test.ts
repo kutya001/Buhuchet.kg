@@ -110,26 +110,18 @@ describe('тема оформления', () => {
     expect(theme).toContain(":root[data-theme='dark'] {");
   });
 
-  it('смена темы волной: новая тема накатывает маской с обеих сторон, прежняя стоит на месте', () => {
+  it('смена темы круговой волной от кнопки (прототип v179): новая тема расходится кругом с тремя кольцами, прежняя стоит на месте', () => {
     const next = blockAfter(theme, ':root[data-wave]::view-transition-new(root) {');
-    expect(next).toContain('animation: bu-theme-wave-r');
-    expect(next).toContain('mask: var(--bu-wave-r)');
-    const left = blockAfter(theme, ":root[data-wave='l']::view-transition-new(root) {");
-    expect(left).toContain('animation-name: bu-theme-wave-l');
-    expect(left).toContain('mask-image: var(--bu-wave-l)');
+    expect(next).toContain('animation: bu-theme-ripple 1s cubic-bezier(0.22, 0.61, 0.36, 1) both');
+    expect(next).toContain('circle at var(--bu-wx) var(--bu-wy)');
+    // Тело волны и три кольца перед краем — всё бледнее.
+    for (const a of ['0.62', '0.4', '0.22']) expect(next).toContain(`rgba(0, 0, 0, ${a})`);
+    expect(theme).toContain('@property --bu-wr {');
+    expect(blockAfter(theme, '@keyframes bu-theme-ripple {')).toContain('--bu-wr: var(--bu-wmax)');
     expect(blockAfter(theme, ':root[data-wave]::view-transition-old(root) {')).toContain(
       'animation: none',
     );
-    for (const side of ['r', 'l']) {
-      expect(theme).toContain(`@keyframes bu-theme-wave-${side} {`);
-      // Маска — три слоя: тело волны и два слоя «пены» перед ним.
-      const mask = new RegExp(`--bu-wave-${side}: url\\("data:image/svg\\+xml,([^"]+)"\\)`).exec(
-        theme,
-      );
-      expect(mask?.[1]?.match(/%3Cpath/g)).toHaveLength(3);
-    }
-    // Волна — 0,85 с, как в прототипе v88.
-    expect(next).toMatch(/bu-theme-wave-r 0\.85s cubic-bezier\(0\.5, 0\.05, 0\.35, 1\)/);
+    expect(theme).not.toContain('--bu-wave-r');
   });
 
   it('без View Transitions — плавная смена цветов за 0,4 с (класс снимается через 450 мс)', () => {

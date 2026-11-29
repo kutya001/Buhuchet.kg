@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { ADMIN_PASSWORD, platformAdmin } from './admin';
-import { DEMO_PASSWORD, finger, hire, newOrgOwner, signIn, uniqueLogin } from './helpers';
+import { DEMO_PASSWORD, finger, hire, newOrgOwner, signIn, uniqueLogin, tabRow } from './helpers';
 
 // «Новости» и «Что нового» (задача 2.32). Новость видят все пользователи платформы, поэтому тесты — в
 // *.shared.spec.ts (идут после остальных и по одному): опубликованная новость не попадёт в чужую
@@ -163,7 +163,7 @@ test.describe('Этап 2: Новости и «Что нового»', () => {
       expect(await unread(page.request)).toBe(1);
       // Счётчик непрочитанных — у вкладки «Новости», пока пользователь на другой вкладке Базы знаний.
       await page.goto('/app/kb/video');
-      const tab = page.locator('[data-tabrow] [role=tab][title="Новости"]');
+      const tab = tabRow(page).locator('[role=tab][title="Новости"]');
       await expect(tab.locator('[title="Непрочитанные новости"]')).toHaveText('1');
       await tab.click();
       await expect(page).toHaveURL(/\/app\/kb\/news$/);
@@ -356,7 +356,7 @@ test.describe('Этап 2: Новости и «Что нового»', () => {
       ids.push(low.id);
       expect(await unread(page.request)).toBe(2);
       await page.goto('/app/kb/video');
-      const tab = page.locator('[data-tabrow] [role=tab][title="Новости"]');
+      const tab = tabRow(page).locator('[role=tab][title="Новости"]');
       const counter = tab.locator('[title="Непрочитанные новости"]');
       await expect(counter).toHaveText('2');
       if (isMobile) {

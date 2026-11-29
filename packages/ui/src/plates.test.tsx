@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { Plate, Plates, PlatesLabelsProvider, platesHidden } from './plates';
+import { Plate, Plates, PlatesLabelsProvider, plateTipPlace, platesHidden } from './plates';
 
 // «Внутри окна» — из контекста окна (`useWindow`): в тесте окно не рисуется, признак подменяется.
 const inWindow = vi.hoisted(() => ({ inside: false }));
@@ -83,14 +83,14 @@ describe('Статистика модуля — плашки-итоги (про�
     expect(html).toBe('');
   });
 
-  it('плашки в окне (`static`): на ПК не уже 200 px, на телефоне компактнее', () => {
+  it('плашки в окне (`static`): на ПК как все (не уже 184 px), на телефоне компактнее', () => {
     const html = renderToStaticMarkup(
       <Plates static>
         <Plate id="kxn" icon="plus" color="blue" label="Новые" value="1" sub="было пусто" />
       </Plates>,
     );
     expect(html).toContain('data-static=""');
-    expect(html).toContain('minmax(200px,1fr)');
+    expect(html).toContain('minmax(184px,1fr)');
     expect(html).toContain('max-md:group-data-static/plates:text-[18px]');
     expect(renderToStaticMarkup(<Plates>{null}</Plates>)).not.toContain('data-static');
   });
@@ -166,5 +166,44 @@ describe('Статистика модуля — плашки-итоги (про�
     expect(platesHidden(4)).toBe(0);
     expect(platesHidden(5)).toBe(2);
     expect(platesHidden(9)).toBe(6);
+  });
+});
+
+describe('Компактные плашки ПК (доработки 29.11.2026, п. 1; прототип v176–v177)', () => {
+  it('одной строкой: подпись слева, число справа, описание — только для диктора и подсказкой', () => {
+    const html = renderToStaticMarkup(
+      <Plates>
+        <Plate
+          id="deb"
+          icon="wallet"
+          color="orange"
+          label="Должники"
+          value="12 000"
+          unit="сом"
+          sub="3 контрагента"
+          wide
+        />
+      </Plates>,
+    );
+    expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(184px,1fr))]');
+    expect(html).toContain('md:grid-cols-[minmax(0,1fr)_auto]');
+    expect(html).toContain('md:col-span-2');
+    expect(html).toMatch(/data-plate-sub="true" class="[^"]*md:sr-only/);
+    expect(html).toContain('md:text-[19px]');
+  });
+
+  it('подсказка — под плашкой, у края экрана сдвигается внутрь, внизу не помещается — над плашкой', () => {
+    const view = { w: 1280, h: 800 };
+    expect(plateTipPlace({ left: 100, top: 50, bottom: 96 }, { w: 200, h: 40 }, view)).toEqual({
+      x: 100,
+      y: 102,
+    });
+    expect(plateTipPlace({ left: 1200, top: 50, bottom: 96 }, { w: 200, h: 40 }, view).x).toBe(
+      1072,
+    );
+    expect(plateTipPlace({ left: 2, top: 50, bottom: 96 }, { w: 200, h: 40 }, view).x).toBe(8);
+    expect(plateTipPlace({ left: 100, top: 740, bottom: 786 }, { w: 200, h: 40 }, view).y).toBe(
+      694,
+    );
   });
 });

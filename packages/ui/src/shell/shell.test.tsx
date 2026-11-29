@@ -12,9 +12,10 @@ import { CountBadge } from './badge';
 import { BottomNav, PhoneMenu, SheetAction, type PhoneModule } from './phone-nav';
 import { Brand, BrandMark, SideFootButton, SideNav, SideOrg } from './side-nav';
 import { TabPager } from './tab-pager';
-import { TabRow, type AddAction } from './tab-row';
+import { PcAddButtons, TabRow, type AddAction } from './tab-row';
 import { PAGE_SWIPED_ATTR } from './app-frame';
-import { TopBar, type TopBarProps } from './top-bar';
+import { StatsButton, TopBar, type TopBarProps } from './top-bar';
+import { overflowSummary, TopTabs } from './top-tabs';
 import type { ShellLinkProps, ShellModule } from './types';
 
 const MODULES: ShellModule[] = [
@@ -218,6 +219,29 @@ describe('низ левой панели', () => {
     const [button] = find<{ onClick: () => void }>(SideOrg(props), 'button');
     button!.props.onClick();
     expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it('(доработки 29.11, п. 8) логотип организации — вместо значка здания; картинка не открылась — onLogoError', () => {
+    const onLogoError = vi.fn();
+    const props = {
+      name: 'ОсОО «Учёт»',
+      sub: 'ИНН 1',
+      title: 'Профиль организации',
+      onClick: () => {},
+      logo: 'https://s3.example/org/1/logo/a.png?sig=1',
+      onLogoError,
+    };
+    const html = renderToStaticMarkup(<SideOrg {...props} />);
+    expect(html).toContain('data-side-org-logo=""');
+    expect(html).toContain('src="https://s3.example/org/1/logo/a.png?sig=1"');
+    // Подписанная ссылка хранилища не получает адрес страницы приложения.
+    expect(html).toContain('referrerPolicy="no-referrer"');
+    const [img] = find<{ onError: () => void }>(SideOrg(props), 'img');
+    img!.props.onError();
+    expect(onLogoError).toHaveBeenCalledOnce();
+    const plain = renderToStaticMarkup(<SideOrg {...props} logo={null} />);
+    expect(plain).not.toContain('data-side-org-logo');
+    expect(plain).not.toContain('<img');
   });
 
   it('«Выйти из аккаунта»: нажатие и неактивное состояние', () => {
@@ -454,31 +478,25 @@ describe('TabRow — вкладки и «+ Добавить»', () => {
     expect(html).toContain('title="Режимы · regimes"');
   });
 
-  it('«Статистика»: только у экрана с плашками; подсказка — что сделает нажатие', () => {
-    const toggle = vi.fn();
-    const row = (shown: boolean) =>
+  it('«Статистика» — кнопка верхней панели (v177); подсказка — что сделает нажатие', () => {
+    const button = (shown: boolean) =>
       renderToStaticMarkup(
-        <TabRow
-          tabs={TABS}
-          activeTab="week"
-          label="Отчеты"
-          addActions={[]}
-          addLabel="Добавить"
-          onAdd={() => {}}
+        <StatsButton
           stats={{
             shown,
-            onToggle: toggle,
+            onToggle: vi.fn(),
             label: 'Статистика',
             show: 'Показать статистику',
             hide: 'Скрыть статистику',
           }}
         />,
       );
-    expect(row(true)).toMatch(
+    expect(button(true)).toMatch(
       /data-stats-toggle="true" aria-label="Статистика" aria-pressed="true" title="Скрыть статистику"/,
     );
-    expect(row(false)).toMatch(/aria-pressed="false" title="Показать статистику"/);
-    const without = renderToStaticMarkup(
+    expect(button(false)).toMatch(/aria-pressed="false" title="Показать статистику"/);
+    // В ряду вкладок под панелью кнопки больше нет.
+    const row = renderToStaticMarkup(
       <TabRow
         tabs={TABS}
         activeTab="week"
@@ -488,7 +506,51 @@ describe('TabRow — вкладки и «+ Добавить»', () => {
         onAdd={() => {}}
       />,
     );
-    expect(without).not.toContain('data-stats-toggle');
+    expect(row).not.toContain('data-stats-toggle');
+  });
+
+  it('вкладки ПК — в верхней панели (доработки 29.11.2026, п. 2): ряд вкладок, «Ещё» скрыта, пока всё помещается', () => {
+    const html = renderToStaticMarkup(
+      <TopTabs
+        tabs={TABS}
+        activeTab="week"
+        label="Отчеты"
+        more="Ещё"
+        moreTitle={(names) => `Другие вкладки: ${names}`}
+      />,
+    );
+    expect(html).toContain('data-top-tabs=""');
+    expect(html).toMatch(/role="tablist" aria-label="Отчеты"/);
+    expect(html.match(/role="tab"/g)).toHaveLength(TABS.length);
+    expect(html).toContain('data-tab-id="week"');
+    // На телефоне ряда нет: там вкладки — строкой под панелью.
+    expect(html).toMatch(/data-top-tabs="" class="[^"]*max-md:hidden/);
+    // Кнопка «Ещё N» есть в разметке, но скрыта, пока вкладки помещаются.
+    expect(html).toMatch(/<span hidden="" class="inline-flex flex-none">/);
+    // Под панелью вкладки — только на телефоне.
+    const row = renderToStaticMarkup(
+      <TabRow
+        tabs={TABS}
+        activeTab="week"
+        label="Отчеты"
+        addActions={[]}
+        addLabel="Добавить"
+        onAdd={() => {}}
+      />,
+    );
+    expect(row).toMatch(/data-tabrow="true"[^>]*class="group\/tabs relative md:hidden/);
+  });
+
+  it('«Ещё N»: скрытые вкладки по порядку и сумма их красных счётчиков', () => {
+    const tabs = [
+      { ...TABS[0]!, count: { value: 3, tone: 'red' as const } },
+      { ...TABS[1]!, count: { value: 2, tone: 'red' as const } },
+      { ...TABS[2]!, count: { value: 5, tone: 'yellow' as const } },
+    ];
+    const { list, red } = overflowSummary(tabs, [tabs[2]!.id, tabs[1]!.id]);
+    expect(list.map((t) => t.id)).toEqual([tabs[1]!.id, tabs[2]!.id]);
+    expect(red).toBe(2);
+    expect(overflowSummary(tabs, []).red).toBe(0);
   });
 
   it('нет способов добавления — нет и кнопки «Добавить»', () => {
@@ -503,10 +565,15 @@ describe('TabRow — вкладки и «+ Добавить»', () => {
       />,
     );
     expect(html).not.toContain('Добавить');
+    expect(
+      renderToStaticMarkup(
+        <PcAddButtons actions={[]} label="Добавить" onAdd={() => {}} docked={false} />,
+      ),
+    ).toBe('');
   });
 
   it('несколько способов — «+ Добавить» открывает меню; на телефоне — круглая «+» с подписью', () => {
-    const html = renderToStaticMarkup(
+    let html = renderToStaticMarkup(
       <TabRow
         tabs={TABS}
         activeTab="week"
@@ -516,24 +583,39 @@ describe('TabRow — вкладки и «+ Добавить»', () => {
         onAdd={() => {}}
       />,
     );
-    expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(2);
+    // Кнопки ПК появляются после первой отрисовки (свой узел, docs/typical-mistakes.md № 96): их
+    // разметка — отдельно.
+    const pc = renderToStaticMarkup(
+      <PcAddButtons actions={ACTIONS} label="Добавить" onAdd={() => {}} docked={false} />,
+    );
+    expect((html + pc).match(/aria-haspopup="menu"/g)).toHaveLength(2);
+    html = html + pc;
     expect(html).toContain('bg-accent text-on-accent');
-    expect(html).toContain('<span>Добавить</span>');
+    expect(html).toContain('<span class="group-data-t3/gt:sr-only">Добавить</span>');
     expect(html).toMatch(/aria-label="Добавить"[^>]*class="grid h-\[54px\]/);
     expect(html).toContain('md:hidden');
   });
 
   it('один способ — кнопка запускает его сразу, без меню', () => {
-    const html = renderToStaticMarkup(
-      <TabRow
-        tabs={TABS}
-        activeTab="week"
-        label="Отчеты"
-        addActions={ACTIONS.slice(0, 1)}
-        addLabel="Добавить"
-        onAdd={() => {}}
-      />,
-    );
+    const html =
+      renderToStaticMarkup(
+        <TabRow
+          tabs={TABS}
+          activeTab="week"
+          label="Отчеты"
+          addActions={ACTIONS.slice(0, 1)}
+          addLabel="Добавить"
+          onAdd={() => {}}
+        />,
+      ) +
+      renderToStaticMarkup(
+        <PcAddButtons
+          actions={ACTIONS.slice(0, 1)}
+          label="Добавить"
+          onAdd={() => {}}
+          docked={false}
+        />,
+      );
     expect(html).not.toContain('aria-haspopup');
     // Подсказка — «Добавить», как у кнопки прототипа.
     expect(html).toMatch(/title="Добавить" class="[^"]*bg-accent/);
@@ -541,21 +623,27 @@ describe('TabRow — вкладки и «+ Добавить»', () => {
 
   it('отдельный способ — своей кнопкой на ПК рядом с «+ Добавить», на телефоне — в меню «+»', () => {
     const actions = [{ ...ACTIONS[0]!, separate: true, badge: 'Бета' }, ACTIONS[1]!];
-    const html = renderToStaticMarkup(
-      <TabRow
-        tabs={TABS}
-        activeTab="week"
-        label="Отчеты"
-        addActions={actions}
-        addLabel="Добавить"
-        onAdd={() => {}}
-      />,
-    );
+    const html =
+      renderToStaticMarkup(
+        <TabRow
+          tabs={TABS}
+          activeTab="week"
+          label="Отчеты"
+          addActions={actions}
+          addLabel="Добавить"
+          onAdd={() => {}}
+        />,
+      ) +
+      renderToStaticMarkup(
+        <PcAddButtons actions={actions} label="Добавить" onAdd={() => {}} docked={false} />,
+      );
     expect(html).toMatch(
       /<button type="button" title="Назначить отчёты массово" class="[^"]*max-md:hidden/,
     );
     // Если ряд не помещается, у отдельной кнопки остаётся значок (подпись прячется), метка «Бета» — на месте.
-    expect(html).toContain('group-data-[slim=true]/row:hidden">Назначить отчёты массово</span>');
+    expect(html).toContain(
+      'group-data-[slim=true]/row:hidden group-data-t1/gt:sr-only">Назначить отчёты массово</span>',
+    );
     expect(html).toMatch(/Назначить отчёты массово<\/span><span[^>]*>Бета<\/span><\/button>/);
     // На ПК в «+ Добавить» остался один способ, у «+» на телефоне — оба (меню).
     expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(1);

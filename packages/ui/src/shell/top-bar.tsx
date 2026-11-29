@@ -5,6 +5,7 @@ import { iconButtonClass } from '../button';
 import { Icon } from '../icon';
 import { Popover } from '../popover';
 import { NavDot } from './badge';
+import type { StatsToggle } from './tab-row';
 
 export interface TopBarProps {
   /**
@@ -41,8 +42,18 @@ export interface TopBarProps {
     /** «Поиск» — значок, который на телефоне раскрывает поле на всю ширину. */
     openLabel: string;
   };
+  /**
+   * Вкладки модуля на ПК (доработки 29.11.2026, компактный интерфейс, п. 2; прототип `#tb-tabs`):
+   * `TopTabs` — после лупы, по центру панели. На телефоне вкладки остаются строкой под панелью.
+   */
+  tabs?: ReactNode;
   /** Дата и время по Бишкеку. */
   clock: ReactNode;
+  /**
+   * Кнопка «Статистика» сразу после часов (доработки 29.11.2026, v177; прототип `#stat-btn`): только у
+   * экрана с плашками-итогами и только на ПК.
+   */
+  stats?: ReactNode;
   /**
    * «На всю ширину» справа от часов (прототип v85 `#wide`, paintWide): рабочая область без предела
    * ширины; включена — кнопка нажата и значок «свернуть». Только на ПК.
@@ -75,7 +86,9 @@ export function TopBar({
   menu,
   info,
   search,
+  tabs,
   clock,
+  stats,
   wide,
   bell,
   theme,
@@ -84,15 +97,23 @@ export function TopBar({
   const input = useRef<HTMLInputElement>(null);
   // Остальное на телефоне прячется, пока раскрыт поиск (прототип `.tb-other`).
   const other = searching ? 'max-md:hidden' : '';
+  // На ПК поле раскрыто, пока по нему ищут или в нём есть текст (прототип v176 `tbSearchSync`).
+  const open = searching || !!search.value;
 
   useEffect(() => {
     if (searching) input.current?.focus();
   }, [searching]);
+  // Поле очистилось не руками (смена вкладки) и не в фокусе — свернуть (прототип v176 `tbSearchSync`).
+  useEffect(() => {
+    if (!search.value && document.activeElement !== input.current) setSearching(false);
+  }, [search.value]);
 
   return (
     <header
       data-searching={searching}
-      className="col-start-2 row-start-1 flex min-w-0 items-center gap-2.5 rounded-2xl border border-line bg-pane py-[7px] pr-3 pl-2.5 shadow-pane max-md:col-start-1 max-md:gap-1 max-md:px-2 max-md:py-1.5"
+      data-search-open-pc={open}
+      data-tight="false"
+      className="group/top col-start-2 row-start-1 flex min-w-0 items-center gap-2 rounded-2xl border border-line bg-pane py-[7px] pr-3 pl-2.5 shadow-pane max-md:col-start-1 max-md:gap-1 max-md:px-2 max-md:py-1.5"
     >
       <button
         type="button"
@@ -127,7 +148,7 @@ export function TopBar({
       <div
         title={fullTitle}
         data-page-title
-        className={`flex max-w-[360px] min-w-0 flex-[0_1_auto] flex-col items-start justify-center gap-px px-1 py-0.5 text-left text-ink max-md:max-w-none max-md:flex-1 ${other}`}
+        className={`flex max-w-[220px] min-w-0 flex-none flex-col items-start justify-center gap-px px-1 py-0.5 text-left text-ink max-md:max-w-none max-md:flex-1 ${other}`}
       >
         <b className="block max-w-full truncate text-[15px] font-bold tracking-[-0.01em]">
           {title}
@@ -156,12 +177,15 @@ export function TopBar({
       >
         {(close) => info.content(close)}
       </Popover>
+      {/* Поиск (доработки 29.11.2026, п. 2): на ПК — лупа сразу после «?», поле 260 px раскрывается по
+          нажатию и остаётся, пока в нём есть текст; Esc в пустом поле закрывает. На телефоне — как
+          прежде: поле на всю ширину вместо остальных кнопок. */}
       <div
-        className={`flex min-w-0 flex-1 justify-center max-md:gap-1 ${searching ? '' : 'max-md:flex-none max-md:justify-end'}`}
+        className={`flex min-w-0 flex-none items-center md:justify-start max-md:gap-1 ${searching ? 'max-md:flex-1 max-md:justify-center' : 'max-md:flex-none max-md:justify-end'}`}
       >
         <div
           role="search"
-          className={`relative w-[min(560px,100%)] ${searching ? 'max-md:w-full' : 'max-md:hidden'}`}
+          className={`relative md:w-[260px] ${open ? '' : 'md:hidden'} ${searching ? 'max-md:w-full' : 'max-md:hidden'}`}
         >
           <Icon
             name="search"
@@ -175,13 +199,17 @@ export function TopBar({
             onBlur={() => {
               if (!search.value) setSearching(false);
             }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !search.value) e.currentTarget.blur();
+            }}
             placeholder={search.placeholder}
             aria-label={search.placeholder}
             autoComplete="off"
             className="h-[34px] w-full rounded-full border border-line bg-pane pr-3 pl-[34px] text-[13.5px] max-md:h-11 shadow-[inset_0_1px_2px_rgba(0,0,0,0.05)] outline-none focus:border-line-strong focus:shadow-[0_0_0_3px_var(--bu-sel)]"
           />
         </div>
-        {/* Значок остаётся и при раскрытом поле (прототип `#q-open`): нажатие возвращает фокус в поле. */}
+        {/* На телефоне значок остаётся и при раскрытом поле (прототип `#q-open`): нажатие возвращает
+            фокус в поле; на ПК при раскрытом поле лупы нет. */}
         <button
           type="button"
           onClick={() => {
@@ -190,15 +218,17 @@ export function TopBar({
           }}
           aria-label={search.openLabel}
           title={search.openLabel}
-          className={`${iconButtonClass()} md:hidden`}
+          className={`${iconButtonClass()} ${open ? 'md:hidden' : ''}`}
           data-search-open
         >
           <Icon name="search" />
         </button>
       </div>
+      {tabs ?? <span className="min-w-0 flex-1 max-md:hidden" />}
       <div className="text-[13px] font-[550] whitespace-nowrap text-muted tabular-nums max-md:hidden">
         {clock}
       </div>
+      {stats}
       {wide && (
         <button
           type="button"
@@ -229,5 +259,26 @@ export function TopBar({
         </span>
       </button>
     </header>
+  );
+}
+
+/**
+ * Кнопка «Статистика» верхней панели (прототип ui/shell.js, `#stat-btn`; ТЗ «Статистика модуля»):
+ * скрывает и показывает плашки-итоги модуля; подсказка — «Показать статистику» или «Скрыть
+ * статистику». Только на ПК: на телефоне плашки всегда одной строкой (прототип v139).
+ */
+export function StatsButton({ stats }: { stats: StatsToggle }) {
+  return (
+    <button
+      type="button"
+      data-stats-toggle
+      onClick={stats.onToggle}
+      aria-label={stats.label}
+      aria-pressed={stats.shown}
+      title={stats.shown ? stats.hide : stats.show}
+      className={`${iconButtonClass()} max-md:hidden ${stats.shown ? 'bg-btn! text-ink! shadow-flat-strong' : ''}`}
+    >
+      <Icon name="chart" />
+    </button>
   );
 }

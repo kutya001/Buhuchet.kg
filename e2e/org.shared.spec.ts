@@ -425,8 +425,16 @@ test.describe('Этап 1: Моя организация — правки вла
       // Предпросмотр — выбранный файл, ещё не сохранённый.
       await pick();
       await expect(main.locator('[data-org-logo]')).toHaveAttribute('src', /^blob:/);
+      // Оболочка перечитывает логотип для левой панели и «≡ Другие модули» (доработки 29.11, п. 8).
+      const shellLogo = page.waitForResponse(
+        (r) =>
+          r.request().method() === 'GET' &&
+          new URL(r.url()).pathname === '/api/org/logo' &&
+          r.status() === 200,
+      );
       await main.getByRole('button', { name: 'Сохранить' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Сохранено' })).toBeVisible();
+      await shellLogo;
       // Картинку отдаёт хранилище по временной ссылке (в docker-e2e браузер до него не дотягивается,
       // поэтому проверяется ссылка, а не то, что картинка открылась).
       await expect(main.locator('[data-org-logo]')).not.toHaveAttribute('src', /^blob:/);
@@ -441,8 +449,15 @@ test.describe('Этап 1: Моя организация — правки вла
       await expect
         .poll(async () => ((await (await page.request.get('/api/org')).json()) as Logo).logo)
         .toBeNull();
+      const noLogo = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/org/logo' && r.status() === 404,
+      );
       await page.reload();
       await expect(main.locator('[data-org-logo]')).toHaveCount(0);
+      // Без логотипа у организации в левой панели — значок здания (после ответа «логотипа нет»).
+      await noLogo;
+      await expect(page.locator('[data-side-org]').first()).toBeAttached();
+      await expect(page.locator('[data-side-org-logo]')).toHaveCount(0);
     } finally {
       await removeLogo();
     }

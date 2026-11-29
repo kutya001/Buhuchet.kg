@@ -114,7 +114,7 @@ export function MiniTable({
       <table
         aria-label={label}
         data-mini-table=""
-        className={`w-full border-collapse text-[13px] tabular-nums max-md:block ${fixed ? 'md:min-w-[860px] md:table-fixed' : ''}`}
+        className={`bu-vlines w-full border-collapse text-[13px] tabular-nums max-md:block ${fixed ? 'md:min-w-[860px] md:table-fixed' : ''}`}
       >
         <thead className={headless ? 'hidden' : 'max-md:hidden'}>
           <tr>
@@ -207,7 +207,7 @@ function PlainMiniTable({
       <table
         aria-label={label}
         data-mini-table=""
-        className="w-full border-collapse text-[13px] tabular-nums"
+        className="bu-vlines w-full border-collapse text-[13px] tabular-nums"
       >
         <thead className={headless ? 'hidden' : undefined}>
           <tr>

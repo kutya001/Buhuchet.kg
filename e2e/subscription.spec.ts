@@ -212,8 +212,13 @@ test.describe('Доработки 20.11. Подписка владельца', (
     );
 
     await page.goto('/app/files');
-    const grid = page.locator('[data-grid]');
-    await grid.getByRole('button', { name: 'Добавить', exact: true }).click();
+    // На ПК «Добавить» может быть и в панели над списком, и у пустого списка (доработки 29.11):
+    // обе открывают «Загрузить файл».
+    await page
+      .locator('[data-grid]')
+      .getByRole('button', { name: 'Добавить', exact: true })
+      .first()
+      .click();
     const upload = page.getByRole('dialog', { name: 'Загрузить файл' });
     await upload
       .locator('[data-files-upload-input]')

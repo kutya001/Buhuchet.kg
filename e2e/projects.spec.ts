@@ -7,6 +7,7 @@ import {
   pickContractor,
   showStats,
   signIn,
+  openSearch,
 } from './helpers';
 import { asOwner, newContractor } from './reports';
 
@@ -25,7 +26,7 @@ const add = (page: Page) => page.getByRole('button', { name: 'Добавить',
 
 /** Общий поиск по вкладке (на телефоне — кнопкой «Поиск» в верхней панели). */
 async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(text);
 }
 

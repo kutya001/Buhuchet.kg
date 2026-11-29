@@ -81,7 +81,7 @@ function Block({ block, onLink }: { block: NewsMdBlock; onLink: (link: NewsInner
     case 'table':
       return (
         <div className="my-2 overflow-x-auto">
-          <table className="border-collapse text-[13px]">
+          <table className="bu-vlines border-collapse text-[13px]">
             <thead>
               <tr>
                 {block.head.map((c, j) => (

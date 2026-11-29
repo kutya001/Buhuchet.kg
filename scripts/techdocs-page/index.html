@@ -570,8 +570,7 @@ async function load(){
     init(await r.json());
   }catch(e){
     $('#sub').textContent='Не удалось загрузить schema.json';
-    $('#tlist').innerHTML=`<div class="empty">Не удалось прочитать <code>schema.json</code> (${esc(e.message)}).<br>Откройте страницу через GitHub Pages или локальный сервер — с диска браузер не даёт читать файлы.<br><br><label class="btn">Выбрать schema.json вручную<input type="file" accept=".json,application/json" hidden id="pick"></label></div>`;
-    $('#pick').addEventListener('change',async ev=>{const f=ev.target.files[0];if(f)init(JSON.parse(await f.text()))});
+    $('#tlist').innerHTML=`<div class="empty">Не удалось прочитать <code>schema.json</code> (${esc(e.message)}).<br>Откройте страницу через GitHub Pages или локальный сервер — с диска браузер не даёт читать файлы.</div>`;
   }
 }
 

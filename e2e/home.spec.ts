@@ -12,7 +12,7 @@ import { assign } from './reports';
  */
 async function showPlates(page: Page) {
   const home = page.locator('[data-home-summary]');
-  await expect(home.locator('[data-home-hello]')).toBeVisible();
+  await expect(home).toBeVisible();
   await showStats(page);
   await expect(home.locator('[data-plates]')).toBeVisible();
 }
@@ -29,15 +29,18 @@ test.describe('«Главная»', () => {
   test('(п. 24) новая организация: на «Главной» — нули и подсказка «Добавьте контрагентов…», без чек-листов и обучающих плашек; модули пустые с подсказкой и кнопкой первого действия', async ({
     page,
     baseURL,
+    isMobile,
   }) => {
     await newOrgOwner(page.request, new URL(baseURL!).origin);
     await page.goto('/app/home/today');
     const home = page.locator('[data-home-summary]');
     // Прототип v139: в приветствии — только «Сегодня …»; владелец видит всю организацию — метки
-    // «Только мои» нет.
-    await expect(home.locator('[data-home-hello]')).toContainText(
-      /^Сегодня \d{1,2} [а-я]+, [а-я]+/,
-    );
+    // «Только мои» нет. На ПК (замечания к v176) строки нет: день и дата — в верхней панели.
+    if (isMobile)
+      await expect(home.locator('[data-home-hello]')).toContainText(
+        /^Сегодня \d{1,2} [а-я]+, [а-я]+/,
+      );
+    else await expect(home.locator('[data-home-hello]')).toBeHidden();
     await expect(home.locator('[data-home-own]')).toHaveCount(0);
     const hint = home.locator('[data-home-empty]');
     await expect(hint).toContainText('Добавьте контрагентов, чтобы здесь появились сроки и суммы.');

@@ -5,6 +5,7 @@ import { KpiValuesSaved, type KpiColumn, type KpiMonth } from '@buhuchet/shared'
 import {
   ActionMenu,
   buttonClass,
+  DockSlot,
   EmptyState,
   Hint,
   Icon,
@@ -97,7 +98,11 @@ export function KpiMonthTab() {
   const header = (
     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
       <MonthPicker data={data} />
-      <Hint>{t('kpi.month.hint')}</Hint>
+      <div className="md:order-3 md:basis-full">
+        <Hint>{t('kpi.month.hint')}</Hint>
+      </div>
+      {/* Кнопки добавления модуля — в конце строки месяца (доработки 29.11.2026, п. 2; прототип v177 `pg-bar`). */}
+      <DockSlot prio={1} />
     </div>
   );
 

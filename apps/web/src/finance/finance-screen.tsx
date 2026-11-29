@@ -102,11 +102,17 @@ function useShowDeleted(): boolean {
   return useSyncExternalStore(deletedStore.subscribe, deletedStore.get, () => false);
 }
 
+/**
+ * «Показать удалённые»: на ПК — в начале панели списка, в ряд с «Таблица / Карточки» и кнопками
+ * добавления (доработки 29.11.2026, компактный интерфейс, п. 2; прототип v177 `pg-dock`); на телефоне —
+ * первой строкой панели.
+ */
 function DeletedSwitch() {
   const t = useT();
   const on = useShowDeleted();
   return (
-    <div className="flex justify-end">
+    // На телефоне строка во всю ширину и переключатель справа, как раньше (прототип finance.js).
+    <div className="flex flex-1 justify-end md:flex-none">
       <label className="inline-flex cursor-pointer items-center gap-2">
         <input
           type="checkbox"
@@ -604,8 +610,8 @@ function JournalTab({ tab }: { tab: FinJournalTab }) {
       ) : null}
       {tab === 'proj' ? <Note icon="info">{t('fin.j.proj_note')}</Note> : null}
       {tab === 'fee' && s?.tax ? <Note icon="info">{t('fin.j.fee_note')}</Note> : null}
-      <DeletedSwitch />
       <DataGrid
+        toolLead={<DeletedSwitch />}
         columns={columns}
         audit={JOURNAL_AUDIT}
         defaultVisible={JOURNAL_VISIBLE}
@@ -931,8 +937,8 @@ function ReceiptsTab() {
   return (
     <div className="flex flex-col gap-3.5">
       <Note icon="info">{t('fin.r.note')}</Note>
-      <DeletedSwitch />
       <DataGrid
+        toolLead={<DeletedSwitch />}
         columns={columns}
         audit={RECEIPT_AUDIT}
         defaultVisible={RECEIPT_VISIBLE}

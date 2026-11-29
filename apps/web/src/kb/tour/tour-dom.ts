@@ -409,14 +409,32 @@ export class TourDom {
   private tabs(): TourPoint[] {
     const m = this.mod();
     if (!m) return [];
-    const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-tabrow] [role=tab]')];
+    // ПК — вкладки верхней панели, телефон — строка под панелью (доработки 29.11.2026, п. 2). Как
+    // `tExpTabs` прототипа — все вкладки модуля; ушедшая на ПК в «Ещё N» показывается на кнопке «Ещё».
+    const seen = new Set<string>();
+    const links = [
+      ...document.querySelectorAll<HTMLAnchorElement>(
+        '[data-top-tabs] [role=tab], [data-tabrow] [role=tab]',
+      ),
+    ].filter((a) => {
+      const href = a.getAttribute('href') ?? '';
+      if (seen.has(href)) return false;
+      seen.add(href);
+      return true;
+    });
     return links.flatMap((a) => {
       const href = a.getAttribute('href') ?? '';
       const tab = m.tabs.find((x) => x.href === href);
       if (!tab) return [];
+      const one = `[role=tab][href="${CSS.escape(href)}"]`;
+      const loc: TourLoc = {
+        root: 'doc',
+        sel: `[data-top-tabs] ${one} || [data-tabrow] ${one} || [data-top-more]`,
+      };
+      if (!tourLocate(loc, this.phone)) return [];
       return [
         {
-          loc: { root: 'doc', sel: `[data-tabrow] [role=tab][href="${CSS.escape(href)}"]` },
+          loc,
           t: this.env.t('kb.show.p.tab', { name: tab.label }),
           x: this.env.ui.tabs?.[`${m.id}.${tab.id}`] || this.q('tab').replace('{t}', tab.label),
         },
@@ -866,7 +884,11 @@ export class TourDom {
       ...this.els('top'),
       ...this.add(),
       {
-        loc: { root: 'doc', sel: '[role=search]', phone: '[data-search-open]' },
+        loc: {
+          root: 'doc',
+          sel: '[role=search] || [data-search-open]',
+          phone: '[data-search-open]',
+        },
         t: t('kb.show.p.search'),
         x: this.q('search'),
         g: 'search',

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, expandCard, signIn } from './helpers';
+import { DEMO_PASSWORD, expandCard, signIn, openSearch } from './helpers';
 
 // Повторяющиеся задачи (доработки 28.11.2026, блоки 2–4; прототип v168 modules/task-series.js) через
 // настоящий сайт: окно «Повтор» в форме задачи, значок ↻ и столбец «Повтор» в списке, строка «Повтор» в
@@ -17,7 +17,7 @@ const START = '2099-11-02';
 
 /** Общий поиск по вкладке (на телефоне — кнопкой «Поиск» в верхней панели). */
 async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(text);
 }
 
@@ -246,6 +246,7 @@ test.describe('Доработки 28.11: повторяющиеся задачи
     await page.goto('/app/tasks/mine');
     await expect(page.locator('[data-grid]')).toBeVisible();
     await expect(page.getByRole('tab', { name: /^Мои/ }).first()).toBeVisible();
-    await expect(page.getByRole('tab', { name: /^Повторы/ })).toHaveCount(0);
+    // И среди вкладок, ушедших на ПК в «Ещё» (доработки 29.11.2026).
+    await expect(page.getByRole('tab', { name: /^Повторы/, includeHidden: true })).toHaveCount(0);
   });
 });

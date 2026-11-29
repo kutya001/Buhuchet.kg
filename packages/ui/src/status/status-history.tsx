@@ -73,7 +73,7 @@ export function StatusHistory({
       {title ? <div className="mb-1.5 text-[12.5px] font-[650]">{title}</div> : null}
       {/* Узкая карточка на ПК — таблица прокручивается вбок, как `.tbl-wrap`; на телефоне — список. */}
       <div className="overflow-x-auto max-md:overflow-visible">
-        <table className="w-full table-fixed border-collapse text-[13px] tabular-nums max-md:block">
+        <table className="bu-vlines w-full table-fixed border-collapse text-[13px] tabular-nums max-md:block">
           <thead className="max-md:hidden">
             <tr>
               <th className={`${TH} w-32`}>{labels.when}</th>

@@ -12,6 +12,7 @@ import {
   showStats,
   signIn,
   uniqueLogin,
+  openSearch,
 } from './helpers';
 import { orgWithTypes } from './orgs';
 import { asOwner, assign, manualReport, newContractor, staffIds } from './reports';
@@ -43,7 +44,7 @@ const currentMonth = () => new Date(Date.now() + 6 * 3_600_000).toISOString().sl
 
 /** Общий поиск по вкладке (на телефоне — кнопкой «Поиск» в верхней панели). */
 async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(text);
 }
 

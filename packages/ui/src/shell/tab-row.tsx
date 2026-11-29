@@ -1,11 +1,13 @@
 'use client';
 
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { buttonClass, iconButtonClass } from '../button';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { buttonClass } from '../button';
 import { fabAway } from '../gestures';
 import { Icon } from '../icon';
 import { BetaBadge, MenuItems, type MenuItem } from '../menu';
 import { Popover } from '../popover';
+import { useMounted } from '../use-media';
 import { CountBadge } from './badge';
 import type { ShellLink, ShellTab } from './types';
 
@@ -53,8 +55,12 @@ export interface TabRowProps {
   addActions: readonly AddAction[];
   addLabel: string;
   onAdd: (actionId: string) => void;
-  /** Кнопка «Статистика»: только у экрана с плашками-итогами. */
-  stats?: StatsToggle;
+  /**
+   * Место в панели над списком или в строке инструментов экрана (`DockSlot`, доработки 29.11.2026,
+   * v177): на ПК «+ Добавить» и отдельные кнопки добавления встают туда; нет — строкой под верхней
+   * панелью справа. Пустая строка на ПК не показывается: вкладки ПК — в верхней панели (`TopTabs`).
+   */
+  dock?: HTMLElement | null;
   Link?: ShellLink;
 }
 
@@ -72,11 +78,11 @@ export interface StatsToggle {
 
 /**
  * Ряд вкладок и кнопка «+ Добавить» (прототип ui/shell.js, renderPage; css/controls.css `.tabrow`,
- * `.tab`, `.add-btn`): вкладки-«острова» со значком и счётчиком по центру, кнопка справа на том же
- * уровне; между группами вкладок — черта (`.tab-sep`). Один способ добавления — кнопка сразу его запускает, несколько — открывает меню выбора. На
- * телефоне вместо кнопки — круглая «+» справа внизу со всеми способами. У экрана с плашками-итогами
- * перед ними — значок «Статистика» (только на ПК: на телефоне плашки всегда на виду одной строкой,
- * прототип v139).
+ * `.tab`, `.add-btn`): на телефоне — вкладки-«острова» со значком и счётчиком, между группами — черта
+ * (`.tab-sep`), вместо кнопки — круглая «+» справа внизу со всеми способами. На ПК вкладки — в верхней
+ * панели (`TopTabs`, доработки 29.11.2026, п. 2), а кнопки добавления — в конце панели над списком
+ * (`dock`), иначе справа строкой под верхней панелью. Один способ добавления — кнопка сразу его
+ * запускает, несколько — открывает меню выбора.
  */
 export function TabRow({
   tabs,
@@ -85,7 +91,7 @@ export function TabRow({
   addActions,
   addLabel,
   onAdd,
-  stats,
+  dock,
   Link = DefaultLink,
 }: TabRowProps) {
   const row = useRef<HTMLDivElement>(null);
@@ -100,11 +106,34 @@ export function TabRow({
     return () => observer.disconnect();
   }, [tabs, activeTab]);
 
-  const separate = addActions.filter((a) => a.separate);
-  const inMenu = addActions.filter((a) => !a.separate);
+  const pcButtons = (
+    <PcAddButtons actions={addActions} label={addLabel} onAdd={onAdd} docked={!!dock} />
+  );
+  // На ПК строки нет, когда кнопки встали в панель списка или их нет совсем.
+  const pcEmpty = !!dock || addActions.length === 0;
+  // Кнопки рисуются в своём узле, а узел переносится между строкой под панелью и панелью списка
+  // (`dock`): кнопки не создаются заново, и открытое меню «Добавить» при переезде не закрывается.
+  // Узел появляется после первой отрисовки: на сервере его нет — разметка совпадает.
+  const mounted = useMounted();
+  const host = useMemo(() => {
+    if (!mounted) return null;
+    const el = document.createElement('div');
+    el.style.display = 'contents';
+    el.setAttribute('data-add-host', '');
+    return el;
+  }, [mounted]);
+  const rowSlot = useRef<HTMLDivElement>(null);
+  useEffect(() => () => host?.remove(), [host]);
+  useLayoutEffect(() => {
+    const parent = dock ?? rowSlot.current;
+    if (host && parent && host.parentElement !== parent) parent.appendChild(host);
+  }, [host, dock]);
 
   return (
-    <div data-slim="false" className="group/row flex min-w-0 items-center gap-2.5">
+    <div
+      data-slim="false"
+      className={`group/row flex min-w-0 items-center gap-2.5 ${pcEmpty ? 'md:hidden' : ''}`}
+    >
       <span className="min-w-0 flex-[1_1_0] max-md:hidden" />
       {tabs.length > 0 && (
         <div
@@ -114,7 +143,7 @@ export function TabRow({
           data-tabrow
           data-fit="full"
           data-swiping="false"
-          className="group/tabs relative -mt-0.5 mb-0.5 flex min-w-0 flex-[0_1_auto] gap-1.5 overflow-x-auto px-0.5 pt-1 pb-1.5 [scrollbar-width:none] data-[fit=tight]:gap-1 data-[fit=labels]:gap-1 max-md:flex-[1_1_auto] [&::-webkit-scrollbar]:hidden [&>:first-child]:ml-auto [&>:last-child]:mr-auto [&>[data-tab-ghost]:first-child+*]:ml-auto"
+          className="group/tabs relative md:hidden -mt-0.5 mb-0.5 flex min-w-0 flex-[0_1_auto] gap-1.5 overflow-x-auto px-0.5 pt-1 pb-1.5 [scrollbar-width:none] data-[fit=tight]:gap-1 data-[fit=labels]:gap-1 max-md:flex-[1_1_auto] [&::-webkit-scrollbar]:hidden [&>:first-child]:ml-auto [&>:last-child]:mr-auto [&>[data-tab-ghost]:first-child+*]:ml-auto"
         >
           {tabs.map((t, i) => {
             const on = t.id === activeTab;
@@ -150,41 +179,13 @@ export function TabRow({
           })}
         </div>
       )}
-      <div className="flex min-w-max flex-[1_0_0] items-center justify-end gap-2 empty:min-w-0 max-md:flex-[0_0_auto] max-md:min-w-0">
-        {stats && (
-          <button
-            type="button"
-            data-no-swipe
-            data-stats-toggle
-            onClick={stats.onToggle}
-            aria-label={stats.label}
-            aria-pressed={stats.shown}
-            title={stats.shown ? stats.hide : stats.show}
-            // На телефоне кнопки нет: плашки там всегда одной строкой (прототип v139).
-            className={`${iconButtonClass()} max-md:hidden ${stats.shown ? 'bg-btn! text-ink! shadow-flat-strong' : ''}`}
-          >
-            <Icon name="chart" />
-          </button>
-        )}
-        {separate.map((a) => (
-          <button
-            key={a.id}
-            type="button"
-            onClick={() => onAdd(a.id)}
-            title={a.label}
-            className={`${buttonClass()} max-md:hidden`}
-            data-add-action={a.id}
-          >
-            <Icon name={a.icon} />
-            <span className="group-data-[slim=true]/row:hidden">{a.label}</span>
-            {a.badge && <BetaBadge label={a.badge} />}
-          </button>
-        ))}
-        {inMenu.length > 0 && (
-          <span className="contents max-md:hidden">
-            <AddControl actions={inMenu} label={addLabel} onAdd={onAdd} />
-          </span>
-        )}
+      <div
+        ref={rowSlot}
+        className="flex min-w-max flex-[1_0_0] items-center justify-end gap-2 empty:min-w-0 max-md:flex-[0_0_auto] max-md:min-w-0"
+      >
+        {/* На сервере и до первой отрисовки кнопок ПК нет (на телефоне они скрыты): иначе после
+            гидратации они создались бы заново и открытое меню закрылось. */}
+        {host ? createPortal(pcButtons, host) : null}
       </div>
       {addActions.length > 0 && (
         // Свайп вкладок не начинается на кнопке «+».
@@ -198,6 +199,47 @@ export function TabRow({
         </span>
       )}
     </div>
+  );
+}
+
+/** Кнопки «+ Добавить» на ПК: отдельные способы своей кнопкой, остальные — в «+ Добавить». */
+export function PcAddButtons({
+  actions,
+  label,
+  onAdd,
+  docked,
+}: {
+  actions: readonly AddAction[];
+  label: string;
+  onAdd: (id: string) => void;
+  docked: boolean;
+}) {
+  const separate = actions.filter((a) => a.separate);
+  const inMenu = actions.filter((a) => !a.separate);
+  return (
+    <>
+      {separate.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          onClick={() => onAdd(a.id)}
+          title={a.label}
+          className={`${buttonClass('default', docked ? 'sm' : 'md')} max-md:hidden`}
+          data-add-action={a.id}
+        >
+          <Icon name={a.icon} />
+          <span className="group-data-[slim=true]/row:hidden group-data-t1/gt:sr-only">
+            {a.label}
+          </span>
+          {a.badge && <BetaBadge label={a.badge} />}
+        </button>
+      ))}
+      {inMenu.length > 0 && (
+        <span className="contents max-md:hidden">
+          <AddControl actions={inMenu} label={label} onAdd={onAdd} docked={docked} />
+        </span>
+      )}
+    </>
   );
 }
 
@@ -231,11 +273,14 @@ function AddControl({
   label,
   onAdd,
   fab = false,
+  docked = false,
 }: {
   actions: readonly MenuItem[];
   label: string;
   onAdd: (id: string) => void;
   fab?: boolean;
+  /** В панели над списком (v177): кнопка меньше, а когда ряд не помещается — только «+». */
+  docked?: boolean;
 }) {
   const many = actions.length > 1;
   const wrapper = fab
@@ -243,13 +288,13 @@ function AddControl({
     : 'relative inline-flex';
   const look = fab
     ? 'grid h-[54px] w-[54px] cursor-pointer place-items-center rounded-full border-0 bg-accent text-on-accent shadow-[var(--bu-sh-cta),var(--bu-shadow-l)]'
-    : buttonClass('cta');
+    : buttonClass('cta', docked ? 'sm' : 'md');
   const content = fab ? (
     <Icon name="plus" className="h-6 w-6 stroke-[2.2]" />
   ) : (
     <>
       <Icon name="plus" />
-      <span>{label}</span>
+      <span className="group-data-t3/gt:sr-only">{label}</span>
       {many && <Icon name="down" size="sm" />}
     </>
   );

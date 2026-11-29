@@ -831,6 +831,10 @@
   text-overflow: ellipsis;
   font-size: 10px;
 }
+.lsh-t :is(th, td):not(:first-child) {
+  /* Доработки 29.11.2026, компактный интерфейс, п. 4 (прототип v176): границы между столбцами. */
+  border-left: 1px solid var(--bu-border);
+}
 .lsh-t td.num,
 .lsh-t th.num {
   text-align: right;

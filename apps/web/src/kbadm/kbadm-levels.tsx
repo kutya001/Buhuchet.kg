@@ -114,7 +114,10 @@ function LevelsBox({
           />
         ) : null}
         {/* Таблица и на телефоне (прототип `table.mini` без карточек): поля в строке. */}
-        <table aria-label={title} className="w-full border-collapse text-[13px] tabular-nums">
+        <table
+          aria-label={title}
+          className="bu-vlines w-full border-collapse text-[13px] tabular-nums"
+        >
           <thead>
             <tr>
               <th scope="col" className={`${TH} w-10 text-left`}>

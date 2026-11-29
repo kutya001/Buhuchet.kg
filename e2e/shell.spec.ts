@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { openSearch, openTab } from './helpers';
 
 // Оболочка рабочей страницы через настоящий сайт: меню по правам из /api/auth/me, «+ Добавить», тема.
 // Экранов модулей ещё нет — вместо них заглушки. Меню по правам проверяется по ссылкам левой панели
@@ -37,6 +38,7 @@ test.describe('Этап 1: оболочка рабочей страницы', ()
   test('текст «Добавить» на основной кнопке читается в светлой и тёмной теме', async ({
     page,
     baseURL,
+    isMobile,
   }) => {
     const origin = new URL(baseURL!).origin;
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
@@ -44,8 +46,12 @@ test.describe('Этап 1: оболочка рабочей страницы', ()
       await page.context().addCookies([{ name: 'bh_theme', value: theme, url: origin }]);
       await page.goto('/app/reports/week');
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      // На ПК — кнопка «+ Добавить», на телефоне — круглая «+» с подписью «Добавить».
-      const add = page.getByRole('button', { name: 'Добавить', exact: true });
+      // На ПК — кнопка «+ Добавить» в панели над списком (переезжает туда после первой отрисовки,
+      // доработки 29.11, v177), на телефоне — круглая «+» с подписью «Добавить».
+      const add = (isMobile ? page : page.locator('[data-gdock]')).getByRole('button', {
+        name: 'Добавить',
+        exact: true,
+      });
       await expect(add).toBeVisible();
       const { color, background } = await add.evaluate((el) => {
         const style = getComputedStyle(el);
@@ -125,13 +131,21 @@ test.describe('Этап 1: оболочка рабочей страницы', ()
   test('«+ Добавить» в контрагентах: три способа, «Из свидетельства и выписки» с меткой «Бета», отдельной кнопки нет', async ({
     page,
     baseURL,
+    isMobile,
   }) => {
     await signIn(page.request, new URL(baseURL!).origin, 'erkin', DEMO_PASSWORD);
     await page.goto('/app/cps');
     await expect(page).toHaveURL(/\/app\/cps\/all$/);
-    await expect(page.getByRole('button', { name: 'Загрузка из Excel' })).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    // На ПК кнопка встаёт в панель списка (доработки 29.11, № 96) — нажимать там, когда она видна.
+    const add = (isMobile ? page : page.locator('[data-gdock]')).getByRole('button', {
+      name: 'Добавить',
+      exact: true,
+    });
+    await expect(add).toBeVisible();
+    // Кнопки ПК появляются вместе с «Добавить»: отдельной «Загрузки из Excel» рядом нет.
+    await expect(page.getByRole('button', { name: 'Загрузка из Excel' })).toHaveCount(0);
+    await add.click();
     const menu = page.getByRole('menu', { name: 'Добавить' });
     await expect(menu.getByRole('menuitem')).toHaveText([
       'Контрагент',
@@ -147,7 +161,7 @@ test.describe('Этап 1: оболочка рабочей страницы', ()
     await expect(form).toBeVisible();
     await form.getByRole('button', { name: 'Закрыть', exact: true }).click();
     await expect(form).toBeHidden();
-    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await add.click();
     await menu.getByRole('menuitem', { name: 'Загрузка из Excel', exact: true }).click();
     await expect(
       page.getByRole('dialog', { name: 'Загрузка контрагентов из Excel' }),
@@ -221,10 +235,12 @@ test.describe('Этап 1: оболочка рабочей страницы', ()
     await page.goto('/app/reports/week');
 
     const clock = page.locator('header [title$=", Бишкек"]');
-    await expect(clock).toHaveAttribute('title', '27.10.2026 00:30, Бишкек');
+    // День недели — перед датой, полностью — в подсказке (доработки 29.11.2026, прототип v177); дата
+    // уходит первой, когда вкладкам в панели тесно.
+    await expect(clock).toHaveAttribute('title', 'Вторник, 27.10.2026 00:30, Бишкек');
     // На телефоне часов в верхней панели нет (прототип v138).
     if (isMobile) await expect(clock).toBeHidden();
-    else await expect.poll(() => clock.innerText()).toMatch(/^27\.10\.2026\s*00:30$/);
+    else await expect.poll(() => clock.innerText()).toMatch(/^Вт\s*(27\.10\.2026\s*)?00:30$/);
 
     // Один «?» у названия (прототип v138): строка «что здесь», действия «+ Добавить» и три ссылки.
     const info = page.getByRole('button', { name: 'Что здесь: подсказка по модулю' });
@@ -245,14 +261,19 @@ test.describe('Этап 1: оболочка рабочей страницы', ()
     await help.getByRole('link', { name: 'Открыть Базу знаний' }).click();
     await expect(page).toHaveURL(/\/app\/kb\/level$/);
 
-    // Поиск по текущей вкладке очищается при смене вкладки; на телефоне поле раскрывает значок.
+    // Поиск по текущей вкладке очищается при смене вкладки; поле раскрывает лупа «Поиск» (на ПК — с
+    // доработок 29.11.2026), пустое поле на ПК снова сворачивается в лупу.
     await page.goto('/app/reports/week');
-    if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
-    const search = page.getByRole('searchbox', { name: 'Поиск по текущей вкладке' });
+    const search = await openSearch(page);
+    await expect(search).toHaveAttribute('placeholder', 'Поиск по текущей вкладке');
     await search.fill('НДС');
-    await page.getByRole('tab', { name: 'Просрочено' }).click();
+    await openTab(page, 'Просрочено');
     await expect(page).toHaveURL(/\/app\/reports\/overdue$/);
     await expect(search).toHaveValue('');
+    if (!isMobile) {
+      await expect(search).toBeHidden();
+      await expect(page.locator('header [data-search-open]')).toBeVisible();
+    }
 
     if (isMobile) return; // Левой панели и дерева модулей на телефоне нет.
 

@@ -274,7 +274,11 @@ test.describe('Этап 2: Файловый менеджер', () => {
     await expect(grid).toContainText(
       'Отчёты, квитанции и документы, прикреплённые в любом модуле, собираются сюда сами.',
     );
-    await grid.getByRole('button', { name: 'Добавить', exact: true }).click();
+    // Кнопка пустого списка (на ПК «+ Добавить» есть ещё и в панели над списком, доработки 29.11).
+    await grid
+      .locator('[data-empty-state]')
+      .getByRole('button', { name: 'Добавить', exact: true })
+      .click();
     await expect(page.getByRole('dialog', { name: 'Загрузить файл' })).toBeVisible();
   });
 

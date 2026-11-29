@@ -637,7 +637,7 @@ function ParamsBox({
     <Box title={t('dm.ed.params', { n: draft.params.length })}>
       {draft.params.length ? (
         <div className="overflow-x-auto" data-dm-ed-params="">
-          <table className="w-full border-collapse text-[13px]">
+          <table className="bu-vlines w-full border-collapse text-[13px]">
             <thead>
               <tr>
                 <th className={TH}>{t('dm.ed.p.code')}</th>
@@ -739,7 +739,7 @@ function ColumnsBox({
   return (
     <Box title={t('dm.ed.cols', { n: draft.columns.length })}>
       <div className="overflow-x-auto" data-dm-ed-cols="">
-        <table className="w-full border-collapse text-[13px]">
+        <table className="bu-vlines w-full border-collapse text-[13px]">
           <thead>
             <tr>
               <th className={TH}>{t('dm.ed.c.code')}</th>

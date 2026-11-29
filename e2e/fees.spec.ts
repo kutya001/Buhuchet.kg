@@ -1,5 +1,13 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { cardTab, closeWindow, DEMO_PASSWORD, showStats, signIn, stillElement } from './helpers';
+import {
+  cardTab,
+  closeWindow,
+  DEMO_PASSWORD,
+  showStats,
+  signIn,
+  stillElement,
+  openSearch,
+} from './helpers';
 import { asOwner, newContractor, staffIds } from './reports';
 
 // «Контрагенты» → плата за обслуживание (задача 2.21, #77) через настоящий сайт. Демо-организация:
@@ -26,7 +34,7 @@ const som = (text: string) => new RegExp(`^${text.replace(/ /g, '\\s')}$`);
 
 /** Общий поиск по вкладке (на телефоне — кнопкой «Поиск» в верхней панели). */
 async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(text);
 }
 

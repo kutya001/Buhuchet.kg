@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { cardTab } from './helpers';
+import { cardTab, openSearch, tabRow } from './helpers';
 
 // Сотрудники и роли через настоящий сайт (Next.js → API): владелец демо-организации создаёт
 // сотрудника, тот входит временным паролем и обязан его сменить; заблокированный не входит (методы
@@ -120,7 +120,7 @@ const randomWord = (prefix: string) =>
 
 /** Общий поиск по вкладке (на телефоне — кнопкой «Поиск» в верхней панели). */
 async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(text);
 }
 
@@ -327,7 +327,6 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
   test('«Удалить» роль: роль без сотрудников удаляется после вопроса; у роли владельца и роли с сотрудниками пункт недоступен с причиной', async ({
     page,
     baseURL,
-    isMobile,
   }) => {
     const origin = new URL(baseURL!).origin;
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
@@ -341,8 +340,8 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
 
     // Причины недоступного пункта видны в меню; меню закрывается Esc. Ролей в демо-организации много —
     // нужная находится общим поиском (на телефоне поле открывается кнопкой один раз).
-    if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
-    const find = (text: string) => page.getByRole('searchbox').first().fill(text);
+    await openSearch(page);
+    const find = async (text: string) => (await openSearch(page)).fill(text);
     const refused = async (role: string, reason: string) => {
       await find(role);
       const row = rows.filter({ has: page.getByText(role, { exact: true }) });
@@ -556,7 +555,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       page.getByText('Права выдаются через роли: сотрудник → роль → права.'),
     ).toBeVisible();
     // Счётчики вкладок, как в прототипе: активных сотрудников и ролей.
-    const tabs = page.locator('[data-tabrow]');
+    const tabs = tabRow(page);
     await expect(tabs.locator('a[href="/app/staff/list"]')).toHaveText(/^Сотрудники\s*[1-9]\d*$/);
     await expect(tabs.locator('a[href="/app/staff/roles"]')).toHaveText(/^Роли\s*[1-9]\d*$/);
     // Те же числа — у вкладок модуля в левой панели (на ПК).

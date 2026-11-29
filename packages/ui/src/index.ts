@@ -43,6 +43,7 @@ export {
   Plates,
   PlatesLabelsProvider,
   platesHidden,
+  plateTipPlace,
   type PlateColor,
   type PlateProps,
   type PlatesLabels,
@@ -79,9 +80,11 @@ export {
   SideOrg,
   type SideNavLabels,
 } from './shell/side-nav';
+export { DockProvider, DockSlot, pickDock, useDockHost, type DockApi } from './shell/dock';
 export { TabPager, type TabPagerProps } from './shell/tab-pager';
 export { TabRow, type AddAction, type StatsToggle, type TabRowProps } from './shell/tab-row';
-export { TopBar, type TopBarProps } from './shell/top-bar';
+export { StatsButton, TopBar, type TopBarProps } from './shell/top-bar';
+export { TopTabs, overflowSummary, type TopTabsProps } from './shell/top-tabs';
 export {
   ToastProvider,
   useToast,

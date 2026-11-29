@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, signIn } from './helpers';
+import { DEMO_PASSWORD, signIn, openSearch } from './helpers';
 
 // «Справочники» → «Виды отчётов» (задача 2.02, #58): подключение из каталога («Выбор налогов»),
 // переключатели в строке и «Настройки организации» в форме вида. Меняют виды отчётов демо-организации,
@@ -56,12 +56,12 @@ async function restore(
  * старое значение (docs/typical-mistakes.md № 27).
  */
 async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   const found = page.waitForResponse((r) => {
     const url = new URL(r.url());
     return url.pathname === '/api/org-report-types' && url.searchParams.get('q') === text;
   });
-  await page.getByRole('searchbox').first().fill(text);
+  await (await openSearch(page)).fill(text);
   expect((await found).status()).toBe(200);
 }
 

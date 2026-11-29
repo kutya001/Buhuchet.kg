@@ -1,5 +1,13 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { cardTab, DEMO_PASSWORD, FAKE_TELEGRAM, pressStart, signIn, uniqueChat } from './helpers';
+import {
+  cardTab,
+  DEMO_PASSWORD,
+  FAKE_TELEGRAM,
+  pressStart,
+  signIn,
+  uniqueChat,
+  openSearch,
+} from './helpers';
 import { asOwner } from './reports';
 
 // «Напомнить в Telegram» об оплате за обслуживание (доработки 14.11.2026, блок 4, пункт 5; прототип v110
@@ -59,7 +67,7 @@ async function contractorByName(api: APIRequestContext, name: string) {
 async function openCard(page: Page, isMobile: boolean, id: string, name: string): Promise<Locator> {
   await page.goto('/app/cps/all');
   await expect(page.locator('[data-grid]')).toBeVisible();
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(name);
   await page.locator(`[data-grid] [data-id="${id}"]`).getByText(name, { exact: true }).click();
   const card = page.getByRole('dialog', { name });

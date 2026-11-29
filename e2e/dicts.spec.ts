@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, signIn } from './helpers';
+import { DEMO_PASSWORD, signIn, openSearch } from './helpers';
 
 // «Справочники» → «Виды отчётов» (задача 2.02, #58): список видов каталога платформы глазами
 // организации и форма просмотра вида. Здесь только просмотр; подключение и настройки, которые меняют
@@ -7,7 +7,7 @@ import { DEMO_PASSWORD, signIn } from './helpers';
 
 /** Общий поиск по вкладке (на телефоне — кнопкой «Поиск» в верхней панели). */
 async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(text);
 }
 

@@ -158,7 +158,7 @@ export function ReportMatrixTab() {
           data-matrix=""
           className="max-h-[max(360px,calc(100dvh_-_300px))] overflow-auto rounded-xl border border-line bg-raised"
         >
-          <table className="border-separate border-spacing-0 text-[13px] [&_tbody_tr:hover>*]:bg-row-hover">
+          <table className="bu-vlines-all border-separate border-spacing-0 text-[13px] [&_tbody_tr:hover>*]:bg-row-hover">
             <thead>
               <tr>
                 <th className={`${ROW_HEAD} top-0 z-[3] bg-pane-alt text-[11.5px] text-muted`}>
