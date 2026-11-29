@@ -71,9 +71,30 @@ async function ownerSendsReceipt(page: Page, receipt: string, again = false): Pr
       r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/org/subscription/payments/complete',
   );
+  // После чека экран перечитывает оболочку (`router.refresh()` в `sub-pay-dialog.tsx`), а закрытое окно
+  // снимает свою запись-заглушку в истории (`history.back()`, № 28). Запрос `/app/org/sub` после
+  // смены входа уводил страницу на «/login?next=/app/org/sub» поверх следующего `page.goto`
+  // (типовая ошибка № 6) — до ухода со страницы ждём ответ целиком, закрытое окно и снятую заглушку.
+  const refreshed = page.waitForResponse((r) => {
+    const headers = r.request().headers();
+    return (
+      new URL(r.url()).pathname === '/app/org/sub' &&
+      headers['rsc'] === '1' &&
+      !headers['next-router-prefetch']
+    );
+  });
   await page.locator('[data-sub-pay-send]').click();
   const res = await sent;
   expect(res.status()).toBe(201);
+  await (await refreshed).finished();
+  await expect(form).toBeHidden();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+      ),
+    )
+    .toBe(false);
   return ((await res.json()) as { id: string }).id;
 }
 
