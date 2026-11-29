@@ -262,6 +262,8 @@ test('(доработки 14.11.2026, блок 1, пункты 1–3) заявк
     const own = await ownerContext.newPage();
     await own.goto('/app/org/main');
     const main = own.locator('main');
+    // Прототип v176: поля — после «Изменить».
+    await main.locator('[data-org-edit]').click();
     const ownInn = main.getByLabel('ИНН', { exact: true });
     await expect(ownInn).toHaveValue(inn);
     await expect(ownInn).toHaveAttribute('readonly', '');

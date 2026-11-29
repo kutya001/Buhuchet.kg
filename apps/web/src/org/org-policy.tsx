@@ -13,7 +13,7 @@ import {
   type Feature,
   type PageSection,
 } from '@buhuchet/domain';
-import { OrgPolicy, OrgWaitingReports, type UpdateOrgPolicyRequest } from '@buhuchet/shared';
+import { OrgPolicy, OrgWaitingReports } from '@buhuchet/shared';
 import {
   Box,
   buttonClass,
@@ -42,19 +42,24 @@ import { useWelcome } from '../onboarding/welcome-provider';
 import { useShell } from '../shell/context';
 import { FeatureOnDialog } from './feature-on-dialog';
 import { policyHistoryQuery, policyQuery, useOrgRefresh } from './org-data';
+import { policyDraftDiff, policySnap, policyWith, type PolicyDraft } from './policy-draft';
 import { policyHistoryItem } from './policy-history';
 
 /** Сколько записей истории видно (прототип: `h.slice(0, 20)`); в заголовке — сколько всего. */
 const HISTORY_SHOWN = 20;
 
-type PolicyPatch = Omit<UpdateOrgPolicyRequest, 'version'>;
-
 /**
  * «Моя организация» → «Учётная политика» (прототип modules/org.js, renderOrg → policy): функции с
  * «что даёт» и разделами страницы контрагента, подтверждение задач и сдачи отчётов, «Сдача отчёта только
- * после оплаты», дни напоминаний по умолчанию и история изменений. Каждое изменение сохраняется сразу,
- * как в прототипе; менять может только владелец (право «Настройки и учётная политика»), остальные видят
- * то же только для просмотра. «Пройти опросник (заново)» открывает опросник приветствия (задача 2.33).
+ * после оплаты», дни напоминаний по умолчанию и история изменений. Менять может только владелец (право
+ * «Настройки и учётная политика»), остальные видят то же только для просмотра. «Пройти опросник
+ * (заново)» открывает опросник приветствия (задача 2.33).
+ *
+ * Доработки 29.11.2026, «Кнопка «Изменить»», п. 2 и «Учётная политика» блоками (прототип v176
+ * `og-bar`, `polSave`, `.pol-feats`, `.pol-grid`): до «Изменить» переключатели и поля недоступны; после
+ * неё правки копятся в черновике (`policy-draft.ts`), закреплённая строка показывает их число,
+ * «Сохранить» отправляет всё одним запросом с версией, «Отмена» и уход с вкладки — отбрасывают.
+ * Функции — в несколько колонок, остальные блоки — в три колонки.
  */
 export function OrgPolicyTab() {
   const t = useT();
@@ -66,7 +71,7 @@ export function OrgPolicyTab() {
   return <PolicyEdit policy={policy.data} readOnly={!access.can('org')} />;
 }
 
-function PolicyEdit({ policy, readOnly }: { policy: OrgPolicy; readOnly: boolean }) {
+function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: boolean }) {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -74,32 +79,71 @@ function PolicyEdit({ policy, readOnly }: { policy: OrgPolicy; readOnly: boolean
   const refresh = useOrgRefresh();
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
-  /** Только что включённая функция — окно «Функция «…» включена». */
-  const [enabled, setEnabled] = useState<Feature | null>(null);
+  /** Черновик после «Изменить»; `null` — только просмотр. */
+  const [draft, setDraft] = useState<PolicyDraft | null>(null);
+  /**
+   * Версия политики на момент «Изменить»: политику перечитали, пока черновик открыт (чужая правка,
+   * опросник), — «Сохранить» отвечает «запись изменена другим пользователем», а не затирает её.
+   */
+  const [draftVersion, setDraftVersion] = useState(saved.version);
+  /** Только что включённые функции — окно «Функция «…» включена». */
+  const [enabled, setEnabled] = useState<Feature[]>([]);
   const [enabledOpen, setEnabledOpen] = useState(false);
   /** Сколько отчётов ждут подтверждения — вопрос «Выключить подтверждение сдачи?». */
   const [waiting, setWaiting] = useState(0);
   const welcome = useWelcome();
   const onboarding = useQuery(onboardingQuery).data;
-  const off = readOnly || busy || changed;
+  const policy = policyWith(saved, draft);
+  const off = readOnly || !draft || busy || changed;
   const feature = (f: Feature) => t(`org.feature.${f}`);
+  const diff = draft ? policyDraftDiff(saved, draft) : null;
+  const edit = (next: Partial<PolicyDraft>) => setDraft((d) => (d ? { ...d, ...next } : d));
 
-  /** Сохранить сразу; `done` — уведомление после сохранения, `shell` — перечитать и меню. */
-  const save = async (patch: PolicyPatch, done?: string, shell = false) => {
+  /** Все правки одним запросом с версией. */
+  const commit = async () => {
+    if (!diff) return;
     setBusy(true);
     const res = await callApi(() =>
-      api.api.org.policy.$patch({ json: { version: policy.version, ...patch } }),
+      api.api.org.policy.$patch({ json: { version: draftVersion, ...diff.patch } }),
     );
     setBusy(false);
-    if (res.ok) {
-      client.setQueryData(policyQuery.queryKey, OrgPolicy.parse(res.data));
-      refresh(shell);
-      if (done) toast(done, { icon: 'check' });
-      return true;
+    if (!res.ok) {
+      if (res.error.code === 'record_changed') setChanged(true);
+      else toast(errorText(res.error), { bad: true, icon: 'alert' });
+      return;
     }
-    if (res.error.code === 'record_changed') setChanged(true);
-    else toast(errorText(res.error), { bad: true, icon: 'alert' });
-    return false;
+    client.setQueryData(policyQuery.queryKey, OrgPolicy.parse(res.data));
+    refresh(diff.patch.features !== undefined);
+    setDraft(null);
+    if (diff.enabled.length) {
+      setEnabled(diff.enabled);
+      setEnabledOpen(true);
+    } else {
+      toast(t(`org.policy.saved_n.${pluralForm(diff.count)}`, { n: diff.count }), {
+        icon: 'check',
+      });
+    }
+  };
+
+  /**
+   * «Сохранить» (прототип `polSave`): правок нет — «Изменений нет»; выключается подтверждение сдачи, а
+   * отчёты ждут подтверждения — сначала вопрос с их числом и кнопкой «Выключить и сохранить».
+   */
+  const save = async () => {
+    if (!diff) return;
+    if (!diff.count) {
+      setDraft(null);
+      return toast(t('org.policy.no_changes'));
+    }
+    if (diff.patch.reportConfirm === false) {
+      setBusy(true);
+      const res = await callApi(() => api.api.org.policy['waiting-reports'].$get());
+      setBusy(false);
+      if (!res.ok) return toast(errorText(res.error), { bad: true, icon: 'alert' });
+      const { count } = OrgWaitingReports.parse(res.data);
+      if (count > 0) return setWaiting(count);
+    }
+    await commit();
   };
 
   const reload = async () => {
@@ -107,55 +151,86 @@ function PolicyEdit({ policy, readOnly }: { policy: OrgPolicy; readOnly: boolean
     await client.invalidateQueries({ queryKey: policyQuery.queryKey });
     setBusy(false);
     setChanged(false);
+    setDraft(null);
   };
 
-  const toggleFeature = async (f: Feature, on: boolean) => {
+  /** Проверки зависимостей функций — сразу, по черновику (прототип: «Сначала включите …»). */
+  const toggleFeature = (f: Feature, on: boolean) => {
     const problem = featureChangeProblem(policy.features, { ...policy.features, [f]: on });
     if (problem) {
       const key =
         problem.code === 'feature_requires' ? 'org.feature.requires' : 'org.feature.required_by';
       return toast(t(key, { name: feature(problem.feature) }), { bad: true, icon: 'alert' });
     }
-    if (!(await save({ features: { [f]: on } }, undefined, true))) return;
-    if (on) {
-      setEnabled(f);
-      setEnabledOpen(true);
-    } else {
-      toast(t('org.feature.off', { name: feature(f) }), { icon: 'check' });
-    }
-  };
-
-  const saveReportConfirm = (on: boolean) =>
-    void save(
-      { reportConfirm: on },
-      t(on ? 'org.policy.report_confirm_on' : 'org.policy.report_confirm_off'),
-    );
-
-  /**
-   * Выключение подтверждения сдачи (прототип repConfSet): если отчёты ждут подтверждения, сначала
-   * вопрос с их числом — они станут подтверждёнными.
-   */
-  const toggleReportConfirm = async (on: boolean) => {
-    if (on) return saveReportConfirm(on);
-    setBusy(true);
-    const res = await callApi(() => api.api.org.policy['waiting-reports'].$get());
-    setBusy(false);
-    if (!res.ok) return toast(errorText(res.error), { bad: true, icon: 'alert' });
-    const { count } = OrgWaitingReports.parse(res.data);
-    if (count > 0) setWaiting(count);
-    else saveReportConfirm(false);
+    if (draft) edit({ features: { ...draft.features, [f]: on } });
   };
 
   const togglePage = (section: PageSection, on: boolean) => {
     const next = new Set(policy.pageSections);
     if (on) next.add(section);
     else next.delete(section);
-    void save({ pageSections: normalizePageSections([...next]) }, t('org.saved'));
+    edit({ pageSections: normalizePageSections([...next]) });
   };
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3.5" data-policy={draft ? 'edit' : 'view'}>
       {readOnly ? <Note icon="lock">{t('org.policy.readonly')}</Note> : null}
+      {readOnly ? null : draft ? (
+        <div
+          data-policy-bar="edit"
+          className="sticky top-0 z-[5] flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-xl border border-line-strong bg-raised py-2 pr-2.5 pl-3.5 text-[13px] shadow-pane"
+        >
+          <span className="inline-flex flex-auto flex-wrap items-center gap-1.5">
+            <Icon name="edit" size="sm" />
+            <b>{t('org.policy.edit_bar')}</b>
+            <span className="text-muted">
+              {diff?.count
+                ? t('org.policy.edit_count', { n: diff.count })
+                : t('org.policy.edit_none')}
+            </span>
+          </span>
+          <button
+            type="button"
+            className={`${buttonClass('ghost')} max-md:flex-auto max-md:justify-center`}
+            data-policy-cancel=""
+            disabled={busy}
+            onClick={() => setDraft(null)}
+          >
+            {t('btn.cancel')}
+          </button>
+          <button
+            type="button"
+            className={`${buttonClass('cta')} max-md:flex-auto max-md:justify-center`}
+            data-policy-save=""
+            disabled={busy || changed}
+            onClick={() => void save()}
+          >
+            {t('btn.save')}
+          </button>
+        </div>
+      ) : (
+        <div
+          data-policy-bar="view"
+          className="flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-xl border border-line bg-pane-alt py-2 pr-2.5 pl-3.5 text-[13px]"
+        >
+          <span className="inline-flex flex-auto flex-wrap items-center gap-1.5 text-muted">
+            <Icon name="lock" size="sm" />
+            {t('org.policy.view_line')}
+          </span>
+          <button
+            type="button"
+            className={`${buttonClass('default')} max-md:flex-auto max-md:justify-center`}
+            data-policy-edit=""
+            onClick={() => {
+              setDraft(policySnap(saved));
+              setDraftVersion(saved.version);
+            }}
+          >
+            <Icon name="edit" size="sm" />
+            {t('org.edit')}
+          </button>
+        </div>
+      )}
       {changed ? (
         <RecordChangedNotice
           message={t('err.record_changed')}
@@ -187,124 +262,124 @@ function PolicyEdit({ policy, readOnly }: { policy: OrgPolicy; readOnly: boolean
           {t('org.policy.features_short')}
           <HelpTip label={t('org.policy.features')} text={t('org.policy.features_hint')} />
         </span>
-        {FEATURES.map((f) => {
-          const needs = FEATURE_REQUIRES[f]?.[0];
-          return (
-            <Fragment key={f}>
-              <CheckRow
-                data-feat-row={f}
-                checked={policy.features[f]}
-                disabled={off}
-                onChange={(on) => void toggleFeature(f, on)}
-                label={feature(f)}
-                tip={
-                  <HelpTip
-                    label={t('org.feature.more', { name: feature(f) })}
-                    text={`${t('org.feature.benefit_line', { text: t(`org.feature.${f}.benefit`) })}${needs ? ` ${t('org.feature.needs_tip', { name: feature(needs) })}` : ''}`}
-                  />
-                }
-              >
-                <Hint>
-                  {t(`org.feature.${f}.hint`)}
-                  {needs ? ` · ${t('org.feature.needs', { name: feature(needs) })}` : null}
-                </Hint>
-              </CheckRow>
-              {f === 'cppage' && policy.features.cppage ? (
-                <PageSections
-                  policy={policy}
+        <div
+          className="mt-1 grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-x-[22px] max-md:grid-cols-1"
+          data-policy-features=""
+        >
+          {FEATURES.map((f) => {
+            const needs = FEATURE_REQUIRES[f]?.[0];
+            return (
+              <Fragment key={f}>
+                <CheckRow
+                  data-feat-row={f}
+                  checked={policy.features[f]}
                   disabled={off}
-                  onToggle={togglePage}
-                  onUpload={(on) => void save({ cpFilesUpload: on }, t('org.saved'))}
-                />
-              ) : null}
-            </Fragment>
-          );
-        })}
+                  onChange={(on) => toggleFeature(f, on)}
+                  label={feature(f)}
+                  tip={
+                    <HelpTip
+                      label={t('org.feature.more', { name: feature(f) })}
+                      text={`${t('org.feature.benefit_line', { text: t(`org.feature.${f}.benefit`) })}${needs ? ` ${t('org.feature.needs_tip', { name: feature(needs) })}` : ''}`}
+                    />
+                  }
+                >
+                  <Hint>
+                    {t(`org.feature.${f}.hint`)}
+                    {needs ? ` · ${t('org.feature.needs', { name: feature(needs) })}` : null}
+                  </Hint>
+                </CheckRow>
+                {f === 'cppage' && policy.features.cppage ? (
+                  <PageSections
+                    policy={policy}
+                    disabled={off}
+                    onToggle={togglePage}
+                    onUpload={(on) => edit({ cpFilesUpload: on })}
+                  />
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </div>
       </Box>
-      {policy.features.tasks ? (
-        <Box title={t('org.policy.tasks')}>
+      <div
+        className="columns-[3_300px] gap-x-3.5 max-md:columns-1 [&>*]:mb-3.5 [&>*]:break-inside-avoid"
+        data-policy-grid=""
+      >
+        {policy.features.tasks ? (
+          <Box title={t('org.policy.tasks')}>
+            <CheckRow
+              data-task-confirm=""
+              checked={policy.taskConfirm}
+              disabled={off}
+              onChange={(on) => edit({ taskConfirm: on })}
+              label={t('org.policy.task_confirm')}
+              tip={
+                <HelpTip
+                  label={t('org.policy.task_confirm')}
+                  text={t('org.policy.task_confirm_hint')}
+                />
+              }
+            >
+              <Hint>{t('org.policy.task_confirm_short')}</Hint>
+            </CheckRow>
+          </Box>
+        ) : null}
+        <Box title={t('org.policy.reports')}>
           <CheckRow
-            data-task-confirm=""
-            checked={policy.taskConfirm}
+            data-report-confirm=""
+            checked={policy.reportConfirm}
             disabled={off}
-            onChange={(on) =>
-              void save(
-                { taskConfirm: on },
-                t(on ? 'org.policy.task_confirm_on' : 'org.policy.task_confirm_off'),
-              )
-            }
-            label={t('org.policy.task_confirm')}
+            onChange={(on) => edit({ reportConfirm: on })}
+            label={t('org.policy.report_confirm')}
             tip={
               <HelpTip
-                label={t('org.policy.task_confirm')}
-                text={t('org.policy.task_confirm_hint')}
+                label={t('org.policy.report_confirm')}
+                text={t('org.policy.report_confirm_hint')}
               />
             }
           >
-            <Hint>{t('org.policy.task_confirm_short')}</Hint>
+            <Hint>{t('org.policy.report_confirm_short')}</Hint>
           </CheckRow>
-        </Box>
-      ) : null}
-      <Box title={t('org.policy.reports')}>
-        <CheckRow
-          data-report-confirm=""
-          checked={policy.reportConfirm}
-          disabled={off}
-          onChange={(on) => void toggleReportConfirm(on)}
-          label={t('org.policy.report_confirm')}
-          tip={
-            <HelpTip
-              label={t('org.policy.report_confirm')}
-              text={t('org.policy.report_confirm_hint')}
+          {policy.reportConfirm ? (
+            <WaitDays
+              key={`${policy.confirmWaitDays}:${draft ? 'edit' : 'view'}`}
+              value={policy.confirmWaitDays}
+              disabled={off}
+              onSave={(n) => edit({ confirmWaitDays: n })}
             />
-          }
-        >
-          <Hint>{t('org.policy.report_confirm_short')}</Hint>
-        </CheckRow>
-        {policy.reportConfirm ? (
-          <WaitDays
-            key={policy.confirmWaitDays}
-            value={policy.confirmWaitDays}
-            disabled={off}
-            onSave={(n) => void save({ confirmWaitDays: n }, t('org.saved'))}
-          />
-        ) : null}
-        {policy.features.taxpay ? (
-          <CheckRow
-            checked={policy.payBeforeSubmit}
-            disabled={off}
-            onChange={(on) =>
-              void save(
-                { payBeforeSubmit: on },
-                t(on ? 'org.policy.pay_first_on' : 'org.policy.pay_first_off'),
-              )
-            }
-            label={t('org.policy.pay_first')}
-            tip={
-              <HelpTip label={t('org.policy.pay_first')} text={t('org.policy.pay_first_hint')} />
-            }
-          >
-            <Hint>{t('org.policy.pay_first_short')}</Hint>
-          </CheckRow>
-        ) : null}
-      </Box>
-      <RemindDays
-        days={policy.remindDays}
-        readOnly={readOnly}
-        disabled={off}
-        onSave={(days, done) => void save({ remindDays: days }, done)}
-      />
-      <PolicyHistory />
+          ) : null}
+          {policy.features.taxpay ? (
+            <CheckRow
+              checked={policy.payBeforeSubmit}
+              disabled={off}
+              onChange={(on) => edit({ payBeforeSubmit: on })}
+              label={t('org.policy.pay_first')}
+              tip={
+                <HelpTip label={t('org.policy.pay_first')} text={t('org.policy.pay_first_hint')} />
+              }
+            >
+              <Hint>{t('org.policy.pay_first_short')}</Hint>
+            </CheckRow>
+          ) : null}
+        </Box>
+        <RemindDays
+          days={policy.remindDays}
+          readOnly={readOnly || !draft}
+          disabled={off}
+          onSave={(days) => edit({ remindDays: [...days].sort((a, b) => b - a) })}
+        />
+        <PolicyHistory />
+      </div>
       <ConfirmDialog
         open={waiting > 0}
         onClose={() => setWaiting(0)}
         title={t('report.confirm_off.title')}
         text={t(`report.confirm_off.text.${pluralForm(waiting)}`, { n: waiting })}
-        ok={t('report.confirm_off.ok')}
-        onConfirm={() => saveReportConfirm(false)}
+        ok={t('org.policy.off_and_save')}
+        onConfirm={() => void commit()}
       />
       <FeatureOnDialog
-        features={enabled ? [enabled] : []}
+        features={enabled}
         open={enabledOpen}
         onClose={() => setEnabledOpen(false)}
       />

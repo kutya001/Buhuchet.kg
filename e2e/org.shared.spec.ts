@@ -77,11 +77,20 @@ test.describe('Этап 1: Моя организация — правки вла
     const projects = main.locator('[data-feat-row="projects"]').getByRole('switch');
     await expect(projects).toBeChecked();
     await expect(moduleLinks(page, 'projects')).toHaveCount(1);
+    // Прототип v176: без «Изменить» переключатели закрыты.
+    await expect(projects).toBeDisabled();
     try {
+      await main.locator('[data-policy-edit]').click();
       await projects.click();
+      await expect(projects).not.toBeChecked();
+      // В черновике правка ещё ни на что не действует: модуль в меню на месте.
+      await expect(main.locator('[data-policy-bar="edit"]')).toContainText('изменений: 1');
+      await expect(moduleLinks(page, 'projects')).toHaveCount(1);
+      await main.locator('[data-policy-save]').click();
       await expect(
-        page.getByRole('status').filter({ hasText: 'Проекты контрагентов: отключено' }),
+        page.getByRole('status').filter({ hasText: 'Учётная политика сохранена: 1 изменение' }),
       ).toBeVisible();
+      await expect(main.locator('[data-policy-bar="view"]')).toBeVisible();
       await expect(projects).not.toBeChecked();
       // У владельца модуль пропал сразу, без перезагрузки; в истории — запись.
       await expect(moduleLinks(page, 'projects')).toHaveCount(0);
@@ -102,7 +111,9 @@ test.describe('Этап 1: Моя организация — правки вла
       await expect(moduleLinks(other, 'projects')).toHaveCount(0);
       await expect(moduleLinks(other, 'reports')).toHaveCount(1);
 
+      await main.locator('[data-policy-edit]').click();
       await projects.click();
+      await main.locator('[data-policy-save]').click();
       const done = page.getByRole('dialog', { name: 'Функция «Проекты контрагентов» включена' });
       await expect(done).toBeVisible();
       await done.getByRole('button', { name: 'Позже' }).click();
@@ -127,6 +138,8 @@ test.describe('Этап 1: Моя организация — правки вла
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
     await page.goto('/app/org/main');
     const main = page.locator('main');
+    // Прототип v176: поля — после «Изменить».
+    await main.locator('[data-org-edit]').click();
     const slug = main.getByLabel('Адрес страницы организации');
     const save = main.getByRole('button', { name: 'Сохранить' });
     await expect(slug).toHaveValue('buhgalter-plyus');
@@ -151,7 +164,9 @@ test.describe('Этап 1: Моя организация — правки вла
       await expect(confirm).toContainText('www.buhuchet.kg/ahti/inn/');
       await confirm.getByRole('button', { name: 'Сменить адрес' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Сохранено' })).toBeVisible();
-      await expect(main.getByText('www.buhuchet.kg/ahti/inn/', { exact: false })).toBeVisible();
+      // После «Сохранить» — снова карточка (прототип v176), адрес — в ней.
+      await expect(main.locator('[data-org-head]')).toBeVisible();
+      await expect(main.getByRole('definition').filter({ hasText: /^ahti$/ })).toBeVisible();
       const me = (await (await page.request.get('/api/auth/me')).json()) as {
         organization: { slug: string };
       };
@@ -172,6 +187,9 @@ test.describe('Этап 1: Моя организация — правки вла
       await page.goto('/app/org/policy');
       const main = page.locator('main');
       const add = main.getByRole('textbox', { name: 'Добавить день напоминания' });
+      // Прототип v176: поле ввода дня — только после «Изменить».
+      await expect(add).toHaveCount(0);
+      await main.locator('[data-policy-edit]').click();
       // Неверный день — ошибка под полем, день не добавляется; ввод убирает ошибку.
       await add.fill('61');
       await add.press('Enter');
@@ -181,12 +199,8 @@ test.describe('Этап 1: Моя организация — правки вла
       await add.fill('14');
       await expect(add).not.toHaveAttribute('aria-invalid', 'true');
       await add.press('Enter');
-      await expect(
-        page.getByRole('status').filter({ hasText: 'Набор дней сохранён' }),
-      ).toBeVisible();
       const chip = main.locator('[data-chip="14"]');
       await expect(chip).toHaveText('за 14 дней');
-      expect((await policy(page.request)).remindDays).toContain(14);
       // Повтор дня не добавляется — уведомление об этом.
       await add.fill('14');
       await add.press('Enter');
@@ -194,8 +208,15 @@ test.describe('Этап 1: Моя организация — правки вла
         page.getByRole('status').filter({ hasText: 'За 14 дней уже есть в наборе' }),
       ).toBeVisible();
       await expect(main.locator('[data-chip="14"]')).toHaveCount(1);
+      await main.locator('[data-policy-save]').click();
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Учётная политика сохранена: 1 изменение' }),
+      ).toBeVisible();
+      expect((await policy(page.request)).remindDays).toContain(14);
+      await main.locator('[data-policy-edit]').click();
       await chip.getByRole('button', { name: 'Убрать' }).click();
       await expect(chip).toHaveCount(0);
+      await main.locator('[data-policy-save]').click();
       await expect.poll(async () => (await policy(page.request)).remindDays).not.toContain(14);
 
       await page.goto('/app/org/settings');
@@ -411,6 +432,8 @@ test.describe('Этап 1: Моя организация — правки вла
       await page.goto('/app/org/main');
       const main = page.locator('main');
       await expect(main.locator('[data-org-logo]')).toHaveCount(0);
+      await expect(main.locator('[data-org-logo-none]')).toBeVisible();
+      await main.locator('[data-org-edit]').click();
       const file = main.getByLabel('Логотип');
       const remove = main.getByRole('button', { name: 'Убрать', exact: true });
       const pick = () =>
@@ -440,8 +463,11 @@ test.describe('Этап 1: Моя организация — правки вла
       await expect(main.locator('[data-org-logo]')).not.toHaveAttribute('src', /^blob:/);
       const profile = (await (await page.request.get('/api/org')).json()) as Logo;
       expect(profile.logo?.url).toBeTruthy();
+      // После «Сохранить» — снова карточка, логотип в ней (прототип v176).
+      await expect(main.locator('[data-org-head] [data-org-logo]')).toBeVisible();
 
       // «Убрать» у сохранённого логотипа: картинка пропадает сразу, у организации — после «Сохранить».
+      await main.locator('[data-org-edit]').click();
       await remove.click();
       await expect(main.locator('[data-org-logo]')).toHaveCount(0);
       await expect(remove).toHaveCount(0);

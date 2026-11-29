@@ -552,10 +552,10 @@ test.describe('Этап 2: База знаний — «Показать как»
     await showStep(page, 'profile');
     const before = await toEnd(page, ['Сделать сейчас']);
     expect(before.label).toBe('Сделать сейчас');
-    // Пояснение поля профиля — из справочника показов по коду поля прототипа (og-name).
-    const name = before.titles.indexOf('Название · обязательно');
-    expect(name).toBeGreaterThan(-1);
-    expect(before.texts[name]).toBe('Название вашей фирмы, как в документах.');
+    // Прототип v176: поля профиля — только после «Изменить», облачков полей в показе нет; облачко
+    // «Кнопка «Сохранить»» стоит на «Изменить».
+    expect(before.titles).not.toContain('Название · обязательно');
+    expect(before.titles).toContain('Кнопка «Сохранить»');
     await nextButton(page).click();
     await expect(bubble(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/app\/org\/main/);

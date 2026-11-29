@@ -78,6 +78,10 @@ async function restoreWallets(api: APIRequestContext, origin: string, before: Wa
 const row = (page: Page, text: string) =>
   page.locator('[data-mini-table] tbody tr').filter({ hasText: text });
 
+/** Счёт организации — карточка (прототип v176 `orgAccCards`). */
+const account = (page: Page, text: string) =>
+  page.locator('[data-org-account]').filter({ hasText: text });
+
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
 test.describe('Этап 2. Деньги: реквизиты организации и сотрудников', () => {
@@ -113,14 +117,14 @@ test.describe('Этап 2. Деньги: реквизиты организаци
 
       // Новый счёт — основной для налогов и обслуживания; у прежних основных отметки сняты. Банки номера — по
       // порядку справочника.
-      const added = row(page, '0555 123 456');
+      const added = account(page, '0555 123 456');
       await expect(added).toContainText('Перевод по номеру телефона');
       await expect(added).toContainText('Бакай Банк, M-Bank');
       await expect(added).toContainText('Налоги и обслуживание');
       await expect(added).toContainText('Основной для налогов');
       await expect(added).toContainText('Основной для обслуживания');
-      await expect(row(page, 'Optima Bank')).not.toContainText('Основной для налогов');
-      await expect(row(page, '0700 901 234')).not.toContainText('Основной для обслуживания');
+      await expect(account(page, 'Optima Bank')).not.toContainText('Основной для налогов');
+      await expect(account(page, '0700 901 234')).not.toContainText('Основной для обслуживания');
 
       await added.getByRole('button', { name: 'Изменить счёт' }).click();
       const edit = page.getByRole('dialog', { name: 'Изменить счёт организации' });
@@ -130,13 +134,13 @@ test.describe('Этап 2. Деньги: реквизиты организаци
       await edit.getByRole('button', { name: 'Сохранить' }).click();
       await expect(edit).toBeHidden();
       await expect(toast(page, 'Счёт изменён')).toBeVisible();
-      await expect(row(page, '0555 123 456')).toContainText('Садыков Э.');
+      await expect(account(page, '0555 123 456')).toContainText('Садыков Э.');
 
-      await row(page, '0555 123 456').getByRole('button', { name: 'Удалить счёт' }).click();
+      await account(page, '0555 123 456').getByRole('button', { name: 'Удалить счёт' }).click();
       const confirm = page.getByRole('dialog', { name: /Удалить счёт/ });
       await confirm.getByRole('button', { name: 'Удалить' }).click();
       await expect(toast(page, 'Счёт удалён')).toBeVisible();
-      await expect(row(page, '0555 123 456')).toHaveCount(0);
+      await expect(account(page, '0555 123 456')).toHaveCount(0);
     } finally {
       await restoreAccounts(page.request, origin, before);
     }
@@ -149,7 +153,7 @@ test.describe('Этап 2. Деньги: реквизиты организаци
     const origin = new URL(baseURL!).origin;
     await signIn(page.request, origin, 'meerim', DEMO_PASSWORD);
     await page.goto('/app/org/main');
-    await expect(row(page, 'Optima Bank')).toContainText('Основной для налогов');
+    await expect(account(page, 'Optima Bank')).toContainText('Основной для налогов');
     await expect(page.getByRole('button', { name: 'Добавить счёт' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Изменить счёт' })).toHaveCount(0);
     // Сервер тоже не даёт: у главного бухгалтера нет права «Настройки и учётная политика».

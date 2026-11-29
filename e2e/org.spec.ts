@@ -106,14 +106,16 @@ test.describe('Этап 1: Моя организация', () => {
     await expect(
       main.getByText('Редактировать может только владелец организации.', { exact: false }),
     ).toBeVisible();
-    // Название — в данных организации; оно же «Получатель» у счетов организации ниже.
-    await expect(main.getByRole('definition').filter({ hasText: ORG_NAME })).toBeVisible();
+    // Прототип v176: карточка организации без «Изменить», ниже — карточки счетов.
+    await expect(main.locator('[data-org-head]')).toContainText(ORG_NAME);
+    await expect(main.locator('[data-org-edit]')).toHaveCount(0);
     await expect(main.getByText('01203201910123')).toBeVisible();
     await expect(main.getByRole('textbox')).toHaveCount(0);
     await expect(main.getByRole('button', { name: 'Сохранить' })).toHaveCount(0);
 
     await page.goto('/app/org/policy');
     await expect(main.getByText('Менять учётную политику может только владелец.')).toBeVisible();
+    await expect(main.locator('[data-policy-edit]')).toHaveCount(0);
     const switches = main.getByRole('switch');
     await expect(switches.first()).toBeVisible();
     expect(await switches.count()).toBeGreaterThan(10);
@@ -140,6 +142,8 @@ test.describe('Этап 1: Моя организация', () => {
     const before = await version(page.request, '/api/org');
     await page.goto('/app/org/main');
     const main = page.locator('main');
+    // Прототип v176: поля — после «Изменить».
+    await main.locator('[data-org-edit]').click();
     const slug = main.getByLabel('Адрес страницы организации');
     await expect(slug).toHaveValue('buhgalter-plyus');
 
@@ -185,6 +189,7 @@ test.describe('Этап 1: Моя организация', () => {
     await expect(main.locator('[data-feat-row="accounts"]').getByRole('switch')).toBeChecked();
     const taxpay = main.locator('[data-feat-row="taxpay"]').getByRole('switch');
     await expect(taxpay).toBeChecked();
+    await main.locator('[data-policy-edit]').click();
     await taxpay.click();
     await expect(
       page.getByRole('status').filter({
@@ -231,7 +236,8 @@ test.describe('Этап 1: Моя организация', () => {
     await dialog.getByRole('button', { name: 'Редактировать' }).click();
     await expect(page).toHaveURL(/\/app\/org\/main$/);
     await expect(dialog).toBeHidden();
-    await expect(page.locator('main').getByLabel('Название')).toHaveValue(ORG_NAME);
+    // Прототип v176: «Основное» — карточкой, поля — после «Изменить».
+    await expect(page.locator('main [data-org-head]')).toContainText(ORG_NAME);
 
     // Без права «Настройки и учётная политика» — только «Закрыть».
     await page.goto('about:blank');

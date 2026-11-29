@@ -10,6 +10,7 @@ import {
   AdminOrgStaffList,
   ApiError,
   ListValues,
+  OrgLogoLink,
   ReportList,
   ReportTabCounts,
 } from '@buhuchet/shared';
@@ -263,6 +264,29 @@ describe.skipIf(!databaseAvailable())('Админка → карточка ор�
     expect((await get(path, owner)).status).toBe(403);
     expect((await apiRequest(f.app, 'GET', path)).status).toBe(401);
     expect((await get('/api/admin/organizations/lookup?slug=org-a', owner)).status).toBe(403);
+  });
+
+  it('логотип в карточке (доработки 29.11.2026): ссылка только администратору и только на файл из папки логотипов организации', async () => {
+    const path = `/api/admin/organizations/${f.a.orgId}/logo`;
+    const setKey = async (key: string | null) => {
+      await f.t.admin.db
+        .update(schema.organizations)
+        .set({ logoKey: key })
+        .where(eq(schema.organizations.id, f.a.orgId));
+    };
+    onTestFinished(() => setKey(null));
+    expect((await get(path)).status).toBe(404);
+    await setKey(`org/${f.a.orgId}/logo/${randomUUID()}.png`);
+    const res = await get(path);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(OrgLogoLink.parse(await res.json()).url).toContain(`org/${f.a.orgId}/logo/`);
+    // Ключ не из папки логотипов этой организации — ссылки нет.
+    await setKey(`org/${f.b.orgId}/logo/${randomUUID()}.png`);
+    expect((await get(path)).status).toBe(404);
+    expect((await get(path, owner)).status).toBe(403);
+    expect((await apiRequest(f.app, 'GET', path)).status).toBe(401);
+    expect((await get(`/api/admin/organizations/${randomUUID()}/logo`)).status).toBe(404);
+    expect((await get('/api/admin/organizations/x/logo')).status).toBe(400);
   });
 
   it('ссылка #orgs/<адрес>: организация по адресу страницы; нет такой — 404', async () => {

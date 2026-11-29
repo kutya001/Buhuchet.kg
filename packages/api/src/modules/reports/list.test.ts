@@ -4,6 +4,7 @@ import {
   ListValues,
   ManualReportOptions,
   ReportList,
+  ReportMonthOverview,
   ReportMonthSummary,
   ReportTabCounts,
 } from '@buhuchet/shared';
@@ -486,6 +487,50 @@ describe.skipIf(!databaseAvailable())(
           from: null,
           to: null,
         });
+      });
+
+      it('обзор «Какие отчёты в каком месяце»: окно, клетки по видам, «Всего», плашка, область и чужая организация', async () => {
+        const overview = async (cookie: string, query: string) => {
+          const res = await get(cookie, `/api/reports/month-overview?${query}`);
+          expect(res.status, await res.clone().text()).toBe(200);
+          return ReportMonthOverview.parse(await res.json());
+        };
+        const o = await overview(owner, 'month=2026-09');
+        // Сегодня 18.10.2026: сдаётся сентябрь, окно — с декабря 2025 по ноябрь 2026.
+        expect(o.now).toBe('2026-09');
+        expect(o.months[0]).toBe('2025-12');
+        expect(o.months).toHaveLength(12);
+        const at = (m: string) => o.months.indexOf(m);
+        const cell = (code: string, m: string) =>
+          o.rows.find((r) => r.code === code)?.cells[at(m)] ?? null;
+        // Сентябрь: НДС, 1-Т (просрочен) и патент за III квартал — ничего не закрыто.
+        expect(cell('pat', '2026-09')).toEqual({ n: 1, done: 0, late: 0 });
+        expect(o.total[at('2026-09')]).toEqual({ n: 3, done: 0, late: 1 });
+        // Июнь закрыт целиком, январь пуст.
+        expect(o.total[at('2026-06')]).toMatchObject({ n: 2, done: 2 });
+        expect(o.total[at('2026-01')]).toBeNull();
+        // «Уплатить»: в сентябре — НДС без суммы и патент.
+        expect(
+          (await overview(owner, 'month=2026-09&quick=pay')).total[at('2026-09')],
+        ).toMatchObject({ n: 2 });
+        // Выбранный месяц позже окна — окно сдвигается.
+        expect((await overview(owner, 'month=2027-03')).months[11]).toBe('2027-03');
+        // Область «Свои»: у бухгалтера июльского НДС контрагента главного бухгалтера нет.
+        const accAt = await overview(acc, 'month=2026-09');
+        expect(accAt.total[at('2026-07')]).toBeNull();
+        expect((await overview(chief, 'month=2026-09')).total[at('2026-07')]).toMatchObject({
+          n: 1,
+        });
+        // Чужая организация не видна.
+        expect((await overview(ownerB, 'month=2026-09')).rows).toEqual([]);
+        expect((await get(owner, '/api/reports/month-overview')).status).toBe(400);
+        expect((await get(owner, '/api/reports/month-overview?month=2026-09&quick=x')).status).toBe(
+          400,
+        );
+        expect(
+          (await apiRequest(f.app, 'GET', '/api/reports/month-overview?month=2026-09')).status,
+        ).toBe(401);
+        expect((await get(senior, '/api/reports/month-overview?month=2026-09')).status).toBe(403);
       });
 
       it('«Учёт оплаты налогов»: без него оплата считается сделанной, с ним — пока налог не оплачен, нет', async () => {

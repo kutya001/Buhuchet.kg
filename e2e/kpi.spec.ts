@@ -395,7 +395,10 @@ test.describe('Этап 2: Показатели контрагентов', () =>
     expect(before.progress.done).toBe(3);
 
     await page.goto('/app/org/policy');
+    // Прототип v176: включение — в черновике после «Изменить», окно — после «Сохранить».
+    await page.locator('[data-policy-edit]').click();
     await page.locator('main [data-feat-row="indicators"]').getByRole('switch').click();
+    await page.locator('[data-policy-save]').click();
     const on = page.getByRole('dialog', { name: 'Функция «Показатели контрагентов» включена' });
     await expect(on).toBeVisible();
     await expect(on.getByRole('button', { name: 'Пройти урок' })).toBeVisible();

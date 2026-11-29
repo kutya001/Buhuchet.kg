@@ -150,7 +150,14 @@ import {
   userValuesHandler,
   userValuesRoute,
 } from './users';
-import { orgCardHandler, orgCardRoute, orgLookupHandler, orgLookupRoute } from './org-card';
+import {
+  orgCardHandler,
+  orgCardRoute,
+  orgLogoHandler,
+  orgLogoRoute,
+  orgLookupHandler,
+  orgLookupRoute,
+} from './org-card';
 import {
   extraDeleteHandler,
   extraDeleteRoute,
@@ -259,6 +266,7 @@ export function adminModule(deps: ApiDeps) {
       .openapi(orgActivityExportRoute, orgActivityExportHandler(deps))
       .openapi(orgLookupRoute, orgLookupHandler(deps))
       .openapi(orgCardRoute, orgCardHandler(deps))
+      .openapi(orgLogoRoute, orgLogoHandler(deps))
       // Списки карточки организации: адреса «values» и «export» — раньше окна отчёта `reports/{reportId}`.
       .openapi(orgStaffRoute, orgStaffHandler(deps))
       .openapi(orgStaffValuesRoute, orgStaffValuesHandler(deps))

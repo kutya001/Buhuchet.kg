@@ -189,8 +189,9 @@ test.describe('Этап 1: оболочка на телефоне', () => {
 
     await test.step('протяжка влево дальше трети ширины — следующая вкладка', async () => {
       await swipe.drag(left, { x: left.x - pane.width / 3 - 40, y });
-      await expect(page).toHaveURL(/\/app\/reports\/overdue$/);
-      await expect(tab('Просрочено')).toHaveAttribute('aria-selected', 'true');
+      // Прототип v176: за «На неделе» — «По месяцам».
+      await expect(page).toHaveURL(/\/app\/reports\/months$/);
+      await expect(tab('По месяцам')).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('main')).not.toHaveAttribute('data-paging');
     });
 
@@ -200,7 +201,7 @@ test.describe('Этап 1: оболочка на телефоне', () => {
       const onRow = { x: row.x + row.width * 0.8, y: row.y + row.height / 2 };
       await swipe.drag(onRow, { x: onRow.x - 200, y: onRow.y });
       await page.waitForTimeout(400);
-      await expect(page).toHaveURL(/\/app\/reports\/overdue$/);
+      await expect(page).toHaveURL(/\/app\/reports\/months$/);
     });
 
     await test.step('рывок вправо — предыдущая вкладка', async () => {

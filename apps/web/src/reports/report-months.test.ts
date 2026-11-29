@@ -7,6 +7,10 @@ import {
   monthPills,
   monthName,
   monthTitle,
+  overviewCellTip,
+  overviewMonthLabel,
+  overviewOpenCookie,
+  parseOverviewOpen,
   parseReportsMode,
   receiveNote,
   receiveShown,
@@ -336,5 +340,23 @@ describe('вид вкладки «Отчёты к сдаче» запомина�
   it('cookie — на год, для всего сайта; по https — только по https', () => {
     expect(reportsModeCookie('list', false)).toMatch(/^bh_repmode=list; Path=\/; Max-Age=\d+/);
     expect(reportsModeCookie('months', true)).toContain('; Secure');
+  });
+});
+
+describe('обзор «Какие отчёты в каком месяце» (доработки 29.11.2026; прототип v176 rmOvHtml)', () => {
+  it('месяц в шапке — «Окт 26», подсказка клетки — вид, месяц, всего, закрыто и просрочено', () => {
+    expect(overviewMonthLabel(t, '2026-10')).toBe('Окт 26');
+    expect(overviewCellTip(t, '2026-10', { n: 3, done: 1, late: 1 }, 'НДС')).toBe(
+      'НДС · за октябрь 2026: всего 3, закрыто 1, просрочено 1',
+    );
+    expect(overviewCellTip(t, '2026-10', { n: 2, done: 2, late: 0 })).toBe(
+      'за октябрь 2026: всего 2, закрыто 2',
+    );
+  });
+  it('свёрнут или раскрыт — cookie устройства; выбора нет — null', () => {
+    expect(parseOverviewOpen('')).toBeNull();
+    expect(parseOverviewOpen('a=1; bh_rmov=closed')).toBe(false);
+    expect(parseOverviewOpen('bh_rmov=open')).toBe(true);
+    expect(overviewOpenCookie(false, true)).toContain('bh_rmov=closed');
   });
 });

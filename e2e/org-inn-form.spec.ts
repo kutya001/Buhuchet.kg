@@ -97,7 +97,8 @@ test.describe('Доработки 14.11.2026, блок 1: «ИНН и форма
     await row.getByText(name).click();
     const card = page.getByRole('dialog', { name });
     await expect(card).toContainText(next);
-    await expect(card.getByRole('definition').filter({ hasText: /^ИП$/ })).toBeVisible();
+    // Прототип v176: форма — в строке «ИНН … · ИП» карточки организации.
+    await expect(card.locator('[data-org-head] [data-org-subline]')).toContainText('ИП');
     await cardTab(page, card, isMobile, 'История');
     await expect(card.getByRole('list', { name: 'История' })).toContainText(
       `ИНН: ${inn} → ${next}; Форма: — → ИП`,
@@ -116,6 +117,8 @@ test.describe('Доработки 14.11.2026, блок 1: «ИНН и форма
       const own = await ownerContext.newPage();
       await own.goto('/app/org/main');
       const main = own.locator('main');
+      // Прототип v176: поля — после «Изменить».
+      await main.locator('[data-org-edit]').click();
       const ownInn = main.getByLabel('ИНН', { exact: true });
       await expect(ownInn).toHaveValue(next);
       await expect(ownInn).toHaveAttribute('readonly', '');

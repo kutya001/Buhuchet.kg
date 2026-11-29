@@ -53,7 +53,8 @@ const SHARED_TARGETS: Readonly<Record<string, string>> = {
 export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   // Моя организация: «Основное», учётная политика, «Настройки».
   '#mbody .box': 'main [data-box]',
-  '#og-save': 'main form [type=submit]',
+  // Прототип v176: поля — после «Изменить»; до него показывается кнопка «Изменить».
+  '#og-save': 'main form [type=submit] || main [data-org-edit]',
   '#og-accs': 'main [data-box]:has([data-org-account-add])',
   '#og-addacc': '[data-org-account-add]',
   '#pol-quiz': '[data-quiz-open]',

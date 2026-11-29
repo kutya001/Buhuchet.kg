@@ -48,6 +48,12 @@ export const ORG_TEXTS = {
     section: S,
   },
   'org.slug.confirm_ok': { ru: 'Сменить адрес', section: S },
+  // Доработки 29.11.2026, «Моя организация» → «Основное» и «Кнопка «Изменить»» (прототип v176).
+  'org.edit': { ru: 'Изменить', section: S },
+  'org.edit_title': { ru: 'Включить изменение полей', section: S },
+  'org.editing': { ru: 'изменение', section: S },
+  'org.card.form_none': { ru: 'форма не указана', section: S },
+  'org.field.admin_line': { ru: 'ИНН и форму изменить может администратор платформы', section: S },
   'org.profile.sub': { ru: 'Профиль организации · только просмотр', section: S },
   'org.profile.edit': { ru: 'Редактировать', section: S },
 
@@ -55,6 +61,19 @@ export const ORG_TEXTS = {
     ru: 'Менять учётную политику может только владелец. Изменения записываются в историю.',
     section: S,
   },
+  // Доработки 29.11.2026, «Кнопка «Изменить»», п. 2 (прототип v176 `og-bar`, `polSave`).
+  'org.policy.view_line': {
+    ru: 'Только просмотр: чтобы поменять функции и правила, нажмите «Изменить». Изменения записываются в историю.',
+    section: S,
+  },
+  'org.policy.edit_bar': { ru: 'Изменение учётной политики', section: S },
+  'org.policy.edit_count': { ru: 'изменений: {n}', section: S },
+  'org.policy.edit_none': { ru: 'изменений пока нет', section: S },
+  'org.policy.no_changes': { ru: 'Изменений нет', section: S },
+  'org.policy.saved_n.one': { ru: 'Учётная политика сохранена: {n} изменение', section: S },
+  'org.policy.saved_n.few': { ru: 'Учётная политика сохранена: {n} изменения', section: S },
+  'org.policy.saved_n.many': { ru: 'Учётная политика сохранена: {n} изменений', section: S },
+  'org.policy.off_and_save': { ru: 'Выключить и сохранить', section: S },
   'org.policy.features': { ru: 'Функции', section: S },
   'org.policy.features_short': {
     ru: 'Выключенная функция скрывается, данные остаются',

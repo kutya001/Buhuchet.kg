@@ -9,12 +9,11 @@ import {
   ConfirmDialog,
   Field,
   FormGrid,
+  HelpTip,
   Hint,
   Icon,
   iconButtonClass,
   inputClass,
-  MiniTable,
-  miniWide,
   MONO_CLASS,
   Modal,
   Note,
@@ -104,16 +103,14 @@ export function OrgAccountsBox({
     toast(t('money.org.deleted'), { icon: 'trash' });
   };
 
-  const main = (label: string, on: boolean) =>
-    on ? (
-      <Pill tone="ok" icon="star">
-        {label}
-      </Pill>
-    ) : null;
-
   return (
     <Box
-      title={t('money.org.title')}
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          {t('money.org.title')}
+          <HelpTip label={t('money.org.title')} text={t('money.org.hint')} />
+        </span>
+      }
       actions={
         editable ? (
           <button
@@ -128,79 +125,14 @@ export function OrgAccountsBox({
         ) : null
       }
     >
-      <MiniTable
-        label={t('money.org.title')}
-        empty={t('money.org.empty')}
-        columns={[
-          { key: 'kind', label: t('money.col.kind') },
-          { key: 'bank', label: t('money.col.bank') },
-          { key: 'number', label: t('money.col.number') },
-          { key: 'holder', label: t('money.col.holder') },
-          { key: 'purpose', label: t('money.col.purpose') },
-          { key: 'main', label: t('money.col.main') },
-          ...(editable ? [{ key: 'actions', label: '', actions: true }] : []),
-        ]}
-        rows={list.map((a) => ({
-          key: a.id,
-          wide: miniWide({
-            bank: bankText(a, bankList),
-            number: `${numberText(a, codes.data)}${a.kind === 'acc' && a.bik ? t('money.bik_value', { bik: a.bik }) : ''}`,
-            holder: a.holderName,
-            main: [
-              a.mainTax && purposeServes(a.purpose, 'tax') ? t('money.main.tax') : '',
-              a.mainFee && purposeServes(a.purpose, 'fee') ? t('money.main.fee') : '',
-            ].join(' '),
-          }),
-          cells: {
-            kind: (
-              <span className="inline-flex items-center gap-1.5">
-                <Icon name={a.kind === 'phone' ? 'phone' : 'building'} size="sm" />
-                {kindText(t, a.kind, 'org')}
-              </span>
-            ),
-            bank: bankText(a, bankList),
-            number: (
-              <span>
-                <span className={MONO_CLASS}>{numberText(a, codes.data)}</span>
-                {a.kind === 'acc' && a.bik ? (
-                  <Hint>{t('money.bik_value', { bik: a.bik })}</Hint>
-                ) : null}
-              </span>
-            ),
-            holder: a.holderName || '—',
-            purpose: t(`money.purpose.${a.purpose}`),
-            main: (
-              <span className="inline-flex flex-wrap gap-1">
-                {main(t('money.main.tax'), a.mainTax && purposeServes(a.purpose, 'tax'))}
-                {main(t('money.main.fee'), a.mainFee && purposeServes(a.purpose, 'fee'))}
-              </span>
-            ),
-            actions: (
-              <span className="inline-flex whitespace-nowrap max-md:flex-col">
-                <button
-                  type="button"
-                  className={iconButtonClass('sm')}
-                  title={t('money.edit')}
-                  aria-label={t('money.org.edit_aria')}
-                  onClick={() => setDialog({ account: a })}
-                >
-                  <Icon name="edit" size="sm" />
-                </button>
-                <button
-                  type="button"
-                  className={iconButtonClass('sm')}
-                  title={t('money.delete')}
-                  aria-label={t('money.org.delete_aria')}
-                  onClick={() => setRemoving(a)}
-                >
-                  <Icon name="trash" size="sm" />
-                </button>
-              </span>
-            ),
-          },
-        }))}
+      <OrgAccountCards
+        accounts={list}
+        banks={bankList}
+        codes={codes.data}
+        {...(editable
+          ? { onEdit: (a: OrgAccount) => setDialog({ account: a }), onDelete: setRemoving }
+          : {})}
       />
-      {editable ? <Hint>{t('money.org.hint')}</Hint> : null}
       {dialog ? (
         <OrgAccountDialog
           open
@@ -224,6 +156,114 @@ export function OrgAccountsBox({
         }}
       />
     </Box>
+  );
+}
+
+/**
+ * Счета организации карточками (доработки 29.11.2026, «Моя организация» → «Основное», п. 3; прототип v176
+ * `orgAccCards`): банк или кошелёк и вид, номер и БИК, получатель и назначение, метки «Основной для
+ * налогов» и «Основной для обслуживания». «Изменить» и «Удалить» — только с `onEdit` и `onDelete`
+ * (право «Организация»); в окне профиля и в Админке — без кнопок.
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-118 — отметок «БИК закрыт» и «БИК не из справочника» нет: справочника БИК в продукте ещё нет.
+export function OrgAccountCards({
+  accounts,
+  banks,
+  codes,
+  onEdit,
+  onDelete,
+}: {
+  accounts: readonly OrgAccount[];
+  banks: readonly BankItem[];
+  codes: readonly PhoneCodeItem[];
+  onEdit?: (a: OrgAccount) => void;
+  onDelete?: (a: OrgAccount) => void;
+}) {
+  const t = useT();
+  if (!accounts.length)
+    return (
+      <div className="py-1.5 text-muted" data-org-accounts-empty="">
+        {t('money.org.empty')}
+      </div>
+    );
+  const main = (label: string, on: boolean) =>
+    on ? (
+      <Pill tone="ok" icon="star">
+        {label}
+      </Pill>
+    ) : null;
+  return (
+    <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t('money.org.title')}>
+      {accounts.map((a) => {
+        const tax = a.mainTax && purposeServes(a.purpose, 'tax');
+        const fee = a.mainFee && purposeServes(a.purpose, 'fee');
+        const phone = a.kind === 'phone';
+        return (
+          <li
+            key={a.id}
+            data-org-account={a.id}
+            className="flex flex-col gap-[5px] rounded-lg border border-line bg-raised px-3 py-2.5"
+          >
+            <div className="flex items-center gap-2.5">
+              <span
+                aria-hidden
+                className={`inline-flex size-8 flex-none items-center justify-center rounded-full ${phone ? 'bg-violet-bg text-violet' : 'bg-info-bg text-info'}`}
+              >
+                <Icon name={phone ? 'phone' : 'building'} size="sm" />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                <b className="text-ink">{bankText(a, banks)}</b>
+                <span className="text-[12px] text-faint">{kindText(t, a.kind, 'org')}</span>
+              </span>
+              {onEdit || onDelete ? (
+                <span className="flex flex-none gap-0.5">
+                  {onEdit ? (
+                    <button
+                      type="button"
+                      className={iconButtonClass('sm')}
+                      title={t('money.edit')}
+                      aria-label={t('money.org.edit_aria')}
+                      onClick={() => onEdit(a)}
+                    >
+                      <Icon name="edit" size="sm" />
+                    </button>
+                  ) : null}
+                  {onDelete ? (
+                    <button
+                      type="button"
+                      className={iconButtonClass('sm')}
+                      title={t('money.delete')}
+                      aria-label={t('money.org.delete_aria')}
+                      onClick={() => onDelete(a)}
+                    >
+                      <Icon name="trash" size="sm" />
+                    </button>
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[14px]">
+              <span className={MONO_CLASS}>{numberText(a, codes)}</span>
+              {a.kind === 'acc' && a.bik ? (
+                <span className="text-[12px] text-muted">
+                  {t('money.bik_value', { bik: a.bik })}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[13px]">
+              <span>{a.holderName || '—'}</span>
+              <span className="text-faint">{t(`money.purpose.${a.purpose}`)}</span>
+            </div>
+            {tax || fee ? (
+              <div className="flex flex-wrap gap-1">
+                {main(t('money.main.tax'), tax)}
+                {main(t('money.main.fee'), fee)}
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

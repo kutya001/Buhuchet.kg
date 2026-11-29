@@ -115,4 +115,18 @@ export const REPORT_MONTHS_TEXTS = {
     ru: 'По выбранной плашке за этот месяц ничего не осталось.',
     section: S,
   },
+  // Обзор «Какие отчёты в каком месяце» (доработки 29.11.2026, «Отчеты для сдачи», п. 3; прототип v176).
+  'report.months.ov.title': { ru: 'Какие отчёты в каком месяце', section: S },
+  'report.months.ov.legend': { ru: 'закрыто / всего:', section: S },
+  'report.months.ov.ok': { ru: 'всё сдано и оплачено', section: S },
+  'report.months.ov.open': { ru: 'в работе', section: S },
+  'report.months.ov.late': { ru: 'есть просрочка', section: S },
+  'report.months.ov.type': { ru: 'Вид отчёта', section: S },
+  'report.months.ov.total': { ru: 'Всего', section: S },
+  'report.months.ov.now': { ru: '{title} — сдаётся сейчас', section: S },
+  'report.months.ov.tip': { ru: '{what}: всего {n}, закрыто {done}', section: S },
+  'report.months.ov.tip_late': {
+    ru: '{what}: всего {n}, закрыто {done}, просрочено {late}',
+    section: S,
+  },
 } as const satisfies Record<string, UiTextDefault>;
