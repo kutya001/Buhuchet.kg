@@ -39,6 +39,8 @@ test.describe('Этап 2: База знаний — программа, уро�
     await step.getByRole('button', { name: 'Перейти' }).click();
     await expect(page).toHaveURL(/\/app\/org\/main/);
     const main = page.locator('main');
+    // Прототип v176: поля «Основного» — после «Изменить».
+    await main.locator('[data-org-edit]').click();
     await main.getByLabel('Адрес', { exact: true }).fill('г. Бишкек, ул. Сквозная, 1');
     await main.getByRole('button', { name: 'Сохранить' }).click();
 
@@ -99,6 +101,7 @@ test.describe('Этап 2: База знаний — программа, уро�
     }
     // Несохранённые поля профиля после добавления счёта не сбрасываются (ТЗ, шаг «Реквизиты»).
     await dialog.getByRole('button', { name: 'Отмена' }).click();
+    await page.locator('main [data-org-edit]').click();
     const address = page.locator('main').getByLabel('Адрес', { exact: true });
     await address.fill('г. Бишкек, ул. Несохранённая, 7');
     await page.getByRole('button', { name: 'Добавить счёт' }).click();

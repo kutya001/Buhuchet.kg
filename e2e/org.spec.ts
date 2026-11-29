@@ -236,7 +236,8 @@ test.describe('Этап 1: Моя организация', () => {
     await dialog.getByRole('button', { name: 'Редактировать' }).click();
     await expect(page).toHaveURL(/\/app\/org\/main$/);
     await expect(dialog).toBeHidden();
-    await expect(page.locator('main').getByLabel('Название')).toHaveValue(ORG_NAME);
+    // Прототип v176: «Основное» — карточкой, поля — после «Изменить».
+    await expect(page.locator('main [data-org-head]')).toContainText(ORG_NAME);
 
     // Без права «Настройки и учётная политика» — только «Закрыть».
     await page.goto('about:blank');

@@ -31,7 +31,7 @@ test.describe('План переноса 29.11, этап 2: «Моя орган�
     const main = page.locator('main');
     const head = main.locator('[data-org-head]');
     await expect(head).toContainText(name);
-    await expect(main.locator('[data-org-sub]')).toContainText('ИНН');
+    await expect(main.locator('[data-org-subline]')).toContainText('ИНН');
     // Без логотипа — значок вместо картинки; счета — карточками рядом, а формы нет.
     await expect(head.locator('[data-org-logo-none]')).toBeVisible();
     await expect(main.locator('[data-org-form]')).toHaveCount(0);
@@ -109,6 +109,18 @@ test.describe('План переноса 29.11, этап 2: «Моя орган�
     await expect(main.locator('[data-timeline-item]').first()).toContainText(
       'Сдача отчётов требует подтверждения',
     );
+
+    // Политику изменили, пока черновик открыт, — «Сохранить» не затирает чужую правку.
+    await main.locator('[data-policy-edit]').click();
+    await confirm.click();
+    const patched = await page.request.patch('/api/org/policy', {
+      headers: { origin },
+      data: { version: after.version, features: { indicators: !before.features.indicators } },
+    });
+    expect(patched.status(), await patched.text()).toBe(200);
+    await main.locator('[data-policy-save]').click();
+    await expect(main.getByText('Запись изменена другим пользователем')).toBeVisible();
+    expect((await policyOf(page.request)).reportConfirm).toBe(after.reportConfirm);
   });
 
   test('(v176) «Настройки» — блоки в две колонки на ПК и одной колонкой на телефоне', async ({
@@ -122,10 +134,15 @@ test.describe('План переноса 29.11, этап 2: «Моя орган�
     await expect(grid.locator('[data-org-storage]')).toBeVisible();
     await expect(grid.locator('[data-org-settings-save]')).toBeVisible();
     // Колонка блока — по его левому краю: на ПК их две, на телефоне одна.
-    const lefts = await grid.evaluate((el) =>
-      [...el.children].map((c) => Math.round(c.getBoundingClientRect().left)),
-    );
-    expect(new Set(lefts).size).toBe(isMobile ? 1 : 2);
+    // Блоки дорисовываются после загрузки — раскладка колонок может смениться, поэтому с повтором.
+    await expect
+      .poll(() =>
+        grid.evaluate(
+          (el) =>
+            new Set([...el.children].map((c) => Math.round(c.getBoundingClientRect().left))).size,
+        ),
+      )
+      .toBe(isMobile ? 1 : 2);
   });
 
   test('(v176) «По месяцам»: обзор «Какие отчёты в каком месяце» — клетка открывает месяц со списком по виду, месяц в заголовке — без фильтра; свёрнутый обзор остаётся свёрнутым', async ({
@@ -174,6 +191,17 @@ test.describe('План переноса 29.11, этап 2: «Моя орган�
     await other.click();
     await plain;
     await expect(page.locator(`[data-months-grid="${next}"]`)).toBeVisible();
+
+    // «Все / Сдать / Уплатить» — в панели списка; выбор считает и обзор.
+    const quick = page.locator(`[data-months-grid="${next}"] [data-grid-lead] [data-report-quick]`);
+    await expect(quick).toBeVisible();
+    const overviewPay = page.waitForRequest((r) => {
+      const u = new URL(r.url());
+      return u.pathname === '/api/reports/month-overview' && u.searchParams.get('quick') === 'pay';
+    });
+    await quick.locator('[data-quick="pay"]').click();
+    await overviewPay;
+    await quick.locator('[data-quick="all"]').click();
 
     // Свернул — после перезагрузки обзор свёрнут (выбор на устройстве).
     await ov.locator('summary').click();

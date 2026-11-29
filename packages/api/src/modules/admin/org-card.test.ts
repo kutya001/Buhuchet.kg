@@ -268,11 +268,12 @@ describe.skipIf(!databaseAvailable())('Админка → карточка ор�
 
   it('логотип в карточке (доработки 29.11.2026): ссылка только администратору и только на файл из папки логотипов организации', async () => {
     const path = `/api/admin/organizations/${f.a.orgId}/logo`;
-    const setKey = (key: string | null) =>
-      f.t.admin.db
+    const setKey = async (key: string | null) => {
+      await f.t.admin.db
         .update(schema.organizations)
         .set({ logoKey: key })
         .where(eq(schema.organizations.id, f.a.orgId));
+    };
     onTestFinished(() => setKey(null));
     expect((await get(path)).status).toBe(404);
     await setKey(`org/${f.a.orgId}/logo/${randomUUID()}.png`);

@@ -255,7 +255,7 @@ export function OrgCardBox({
           <div className="text-[18px] leading-tight font-[720] tracking-[-.015em] [overflow-wrap:anywhere] text-ink max-md:text-[16px]">
             {info.name}
           </div>
-          <div className="mt-[3px] text-[13px] text-muted" data-org-sub="">
+          <div className="mt-[3px] text-[13px] text-muted" data-org-subline="">
             {t('org.field.inn')} <span className={MONO_CLASS}>{info.inn ?? '—'}</span>
             {' · '}
             {info.legalForm ? t(`org.form.${info.legalForm}`) : t('org.card.form_none')}
@@ -388,6 +388,7 @@ function OrgMainEdit({
     setError,
     reset,
     control,
+    setFocus,
     formState: { errors },
   } = useForm<OrgMainFormInput, unknown, OrgMainForm>({
     resolver: zodResolver(cppage ? OrgMainForm.extend({ slug: OrgSlugField }) : OrgMainForm),
@@ -407,6 +408,8 @@ function OrgMainEdit({
   const ids = { phone: `${id}-phone`, slug: `${id}-slug`, logo: `${id}-logo` };
   const focus = (target: string) => document.getElementById(target)?.focus();
 
+  // После «Изменить» — сразу в «Название» (прототип v176: `$('#og-name').focus()`).
+  useEffect(() => setFocus('name'), [setFocus]);
   // Временная ссылка предпросмотра освобождается, когда выбран другой файл или экран закрыт.
   useEffect(() => () => (logo ? URL.revokeObjectURL(logo.url) : undefined), [logo]);
 
@@ -584,6 +587,7 @@ function OrgMainEdit({
                     type="text"
                     readOnly
                     aria-readonly="true"
+                    title={t('org.field.admin_line')}
                     value={profile.inn ?? ''}
                     className={inputClass({ mono: true })}
                   />
@@ -596,7 +600,13 @@ function OrgMainEdit({
             >
               <Field id={`${id}-legal`} label={t('org.field.form')}>
                 {(c) => (
-                  <select {...c} disabled value={profile.legalForm ?? ''} className={inputClass()}>
+                  <select
+                    {...c}
+                    disabled
+                    title={t('org.field.admin_line')}
+                    value={profile.legalForm ?? ''}
+                    className={inputClass()}
+                  >
                     <option value="">{t('org.field.form_none')}</option>
                     {ORG_LEGAL_FORMS.map((f) => (
                       <option key={f} value={f}>

@@ -118,9 +118,9 @@ describe('вкладки и «+ Добавить» по правам и учёт
     expect(ids(visibleTabs('reports', shellAccess(me())))).toContain('waiting');
     expect(ids(visibleTabs('reports', shellAccess(me({ reportConfirm: false }))))).toEqual([
       'week',
+      'months',
       'overdue',
       'all',
-      'months',
       'matrix',
       'calendar',
     ]);

@@ -164,7 +164,9 @@ test.describe('Этап 1: Моя организация — правки вла
       await expect(confirm).toContainText('www.buhuchet.kg/ahti/inn/');
       await confirm.getByRole('button', { name: 'Сменить адрес' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Сохранено' })).toBeVisible();
-      await expect(main.getByText('www.buhuchet.kg/ahti/inn/', { exact: false })).toBeVisible();
+      // После «Сохранить» — снова карточка (прототип v176), адрес — в ней.
+      await expect(main.locator('[data-org-head]')).toBeVisible();
+      await expect(main.getByRole('definition').filter({ hasText: /^ahti$/ })).toBeVisible();
       const me = (await (await page.request.get('/api/auth/me')).json()) as {
         organization: { slug: string };
       };

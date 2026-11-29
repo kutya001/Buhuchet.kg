@@ -81,6 +81,11 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
   const [changed, setChanged] = useState(false);
   /** Черновик после «Изменить»; `null` — только просмотр. */
   const [draft, setDraft] = useState<PolicyDraft | null>(null);
+  /**
+   * Версия политики на момент «Изменить»: политику перечитали, пока черновик открыт (чужая правка,
+   * опросник), — «Сохранить» отвечает «запись изменена другим пользователем», а не затирает её.
+   */
+  const [draftVersion, setDraftVersion] = useState(saved.version);
   /** Только что включённые функции — окно «Функция «…» включена». */
   const [enabled, setEnabled] = useState<Feature[]>([]);
   const [enabledOpen, setEnabledOpen] = useState(false);
@@ -99,7 +104,7 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
     if (!diff) return;
     setBusy(true);
     const res = await callApi(() =>
-      api.api.org.policy.$patch({ json: { version: saved.version, ...diff.patch } }),
+      api.api.org.policy.$patch({ json: { version: draftVersion, ...diff.patch } }),
     );
     setBusy(false);
     if (!res.ok) {
@@ -216,7 +221,10 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
             type="button"
             className={`${buttonClass('default')} max-md:flex-auto max-md:justify-center`}
             data-policy-edit=""
-            onClick={() => setDraft(policySnap(saved))}
+            onClick={() => {
+              setDraft(policySnap(saved));
+              setDraftVersion(saved.version);
+            }}
           >
             <Icon name="edit" size="sm" />
             {t('org.edit')}
