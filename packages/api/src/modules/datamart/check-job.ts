@@ -72,10 +72,10 @@ async function checkOne(
   const denied =
     text === null
       ? null
-      : await dmPublishedSqlProblem(text, (miss) =>
+      : await dmPublishedSqlProblem(text, () =>
           ctx.logger.warn(
-            { template: it.code, rule: miss },
-            'витрина: опубликованный шаблон не проходит список разрешённых функций',
+            { template: it.code },
+            'витрина: нет разборщика SQL — опубликованный шаблон проверен только по словам',
           ),
         );
   if (denied) return { ok: false, error: dmSqlProblemText(t, denied) };

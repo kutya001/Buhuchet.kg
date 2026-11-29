@@ -225,6 +225,16 @@ describe.skipIf(!databaseAvailable())('Витрина данных: провер
       expect(c.state).toBe('broken');
       expect(c.checkError).toBe(txt('err.dm_sql_forbidden').replace('{word}', 'pg_sleep'));
 
+      // Консоли `pg_typeof` можно, шаблону — нет: опубликованный шаблон тоже «Сломан» (п. О-102).
+      await setQuery(
+        ids.org!,
+        'select c.id as cp_id, c.name, pg_typeof(1)::text as z from contractors c',
+      );
+      await release(1);
+      c = await card(ids.org!);
+      expect(c.state).toBe('broken');
+      expect(c.checkError).toBe(txt('err.dm_sql_forbidden').replace('{word}', 'pg_typeof'));
+
       await setQuery(ids.org!, 'select c.id as cp_id, c.name from contractors c');
       await release(1);
       expect(await card(ids.org!)).toMatchObject({ state: 'published', checkError: null });
