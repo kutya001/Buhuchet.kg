@@ -4,16 +4,19 @@ import {
   adminGetOrganization,
   adminOrgCard,
   adminOrgIdBySlug,
+  getOrgProfile,
   logOrgCardView,
   withOrgContext,
   withUserContext,
 } from '@buhuchet/db';
 import { RecordNotFoundError } from '@buhuchet/domain';
-import { AdminOrgCard, AdminOrgLookup, ApiError, Uuid } from '@buhuchet/shared';
+import { AdminOrgCard, AdminOrgLookup, ApiError, OrgLogoLink, Uuid } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
+import { apiError } from '../../errors';
 import { requirePlatformAdmin } from '../../middleware/access';
 import { translateOf } from '../contractors/common';
+import { logoLink } from '../org/logo-link';
 import { guardCardRead } from './card-guard';
 import { adminOrganizationBody } from './organizations';
 
@@ -126,6 +129,46 @@ export function orgCardHandler(deps: ApiDeps): RouteHandler<typeof orgCardRoute,
       blocks: card.blocks.map((h) => ({ ...h, at: iso(h.at) })),
     };
     return c.json(body, 200);
+  };
+}
+
+export const orgLogoRoute = createRoute({
+  method: 'get',
+  path: '/admin/organizations/{id}/logo',
+  tags: ['admin'],
+  summary: 'Ссылка на логотип организации на 15 минут — для карточки организации',
+  middleware: [requirePlatformAdmin] as const,
+  request: { params: z.object({ id: Uuid }) },
+  responses: {
+    200: {
+      description: 'Подписанная ссылка на картинку в хранилище',
+      content: { 'application/json': { schema: OrgLogoLink } },
+    },
+    400: { description: 'Неверный номер организации', content: error },
+    ...denied,
+    404: { description: 'Такой организации нет или у неё нет логотипа', content: error },
+  },
+});
+
+/**
+ * Логотип в карточке организации Админки (доработки 29.11.2026, «Основное», п. 4; прототип v176): только
+ * администратору платформы, ссылка — на 15 минут и только на файл из папки логотипов этой организации
+ * (`logoLink` → `ownLogoKey`). Сама карточка ссылок на файлы не отдаёт (docs/deviations.md п. О-66),
+ * поэтому ссылка — отдельным методом; чтение не пишется в историю.
+ */
+export function orgLogoHandler(deps: ApiDeps): RouteHandler<typeof orgLogoRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const adminId = c.get('session')!.userId;
+    const found = await withUserContext(deps.db, adminId, (tx) => adminGetOrganization(tx, id));
+    if (!found) throw new RecordNotFoundError('organization', id);
+    const profile = await withOrgContext(deps.db, { orgId: id, userId: adminId }, (tx) =>
+      getOrgProfile(tx, id),
+    );
+    // Ссылка подписывается после транзакции: внешний вызов хранилища — вне неё (п. О-48).
+    const link = profile && (await logoLink(deps, id, profile.logoKey));
+    if (!link) return c.json(apiError('not_found', 'Логотипа нет'), 404);
+    return c.json(link, 200);
   };
 }
 

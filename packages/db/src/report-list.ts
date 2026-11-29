@@ -11,6 +11,7 @@ import {
   type AssignmentRate,
   type IsoDate,
   type ListQuery,
+  type MonthOverviewReport,
   type MonthPlanReport,
   type ReportAct,
   type ReportPeriod,
@@ -1269,6 +1270,50 @@ export async function reportMonthPlanRows(
       ),
     )
     .orderBy(asc(reports.createdAt), asc(reports.id));
+}
+
+export type ReportMonthOverviewRow = MonthOverviewReport;
+
+/**
+ * Отчёты месяцев с `from` по `to` в области сотрудника для обзора «Какие отчёты в каком месяце»
+ * (доработки 29.11.2026, «Отчеты для сдачи», п. 3; прототип v176 `rmOvHtml`): только поля правила
+ * `monthOverview` домена, вид — код, краткое и полное название, место в каталоге. Те же отчёты, что в
+ * вкладке «По месяцам»: без прежних версий и «Не требуется»; месяц — тот же `REPORT_MONTH`.
+ */
+export async function reportMonthOverviewRows(
+  tx: Tx,
+  o: { scope: SQL | undefined; today: IsoDate; taxpay: boolean; from: YearMonth; to: YearMonth },
+): Promise<ReportMonthOverviewRow[]> {
+  return tx
+    .select({
+      id: reports.id,
+      act: reports.act,
+      status: reports.status,
+      period: reports.period,
+      periodStart: reports.periodStart,
+      eventDate: reports.eventDate,
+      dueDate: reports.dueDate,
+      payDue: reports.payDue,
+      amount: reports.amount,
+      paid: reports.paid,
+      overdue: sql<boolean>`${overdueOf(o.today)}`,
+      payOverdue: sql<boolean>`${payOverdueOf(o.today, o.taxpay)}`,
+      typeCode: reportTypes.code,
+      typeShort: reportTypes.shortName,
+      typeName: reportTypes.name,
+      typeOrder: reportTypes.sortOrder,
+    })
+    .from(reports)
+    .innerJoin(contractors, eq(contractors.id, reports.contractorId))
+    .innerJoin(reportTypes, eq(reportTypes.code, reports.reportTypeCode))
+    .where(
+      and(
+        eq(reports.superseded, false),
+        o.scope,
+        sql`${reports.status} <> 'not_required'`,
+        sql`${REPORT_MONTH} between ${monthLiteral(o.from)} and ${monthLiteral(o.to)}`,
+      ),
+    );
 }
 
 /**

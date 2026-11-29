@@ -5,6 +5,7 @@ import {
   listReportValues,
   orgMenuSettings,
   reportConfirmPolicy,
+  reportMonthOverviewRows,
   reportMonthPlanRows,
   reportSummary,
   withOrgContext,
@@ -14,7 +15,10 @@ import {
   type Tx,
 } from '@buhuchet/db';
 import {
+  currentPlanMonth,
   hasPermission,
+  monthOverview,
+  monthOverviewWindow,
   monthPlanGroup,
   monthPlanItem,
   monthPlanQuick,
@@ -27,6 +31,8 @@ import {
   ListValues,
   ListValuesQuery,
   ReportList,
+  ReportMonthOverview,
+  ReportMonthOverviewQuery,
   ReportMonthQuery,
   ReportMonthSummary,
   ReportTabCounts,
@@ -261,6 +267,54 @@ export function reportMonthSummaryHandler(
       };
     });
     return c.json(body, 200);
+  };
+}
+
+export const reportMonthOverviewRoute = createRoute({
+  method: 'get',
+  path: '/reports/month-overview',
+  tags: ['reports'],
+  summary: 'Обзор «Какие отчёты в каком месяце» вкладки «По месяцам»',
+  middleware: [requirePermission('repView')] as const,
+  request: { query: ReportMonthOverviewQuery },
+  responses: {
+    200: {
+      description:
+        '12 месяцев вокруг выбранного: по каждому виду отчётов — сколько отчётов в месяце, сколько закрыто и просрочено, в области сотрудника и с плашкой «Все / Сдать / Уплатить»',
+      content: { 'application/json': { schema: ReportMonthOverview } },
+    },
+    400: { description: 'Месяц не в виде ГГГГ-ММ или неизвестная плашка', content: error },
+    401: { description: 'Нет входа', content: error },
+    403: noView,
+  },
+});
+
+/**
+ * Обзор месяцев (доработки 29.11.2026, «Отчеты для сдачи», п. 3; прототип v176 `rmOvHtml`): окно и
+ * клетки считает правило домена `monthOverview` по отчётам окна в области списков отчётов — то же
+ * правило месяца и «закрыто», что у итога месяца.
+ */
+export function reportMonthOverviewHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof reportMonthOverviewRoute, AppEnv> {
+  return async (c) => {
+    const { month, quick } = c.req.valid('query');
+    const subject = subjectOf(c);
+    const today = todayOf(deps);
+    const now = currentPlanMonth(today);
+    const months = monthOverviewWindow(month, now);
+    const body = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
+      const { features } = await orgMenuSettings(tx, orgContextOf(c).orgId);
+      const rows = await reportMonthOverviewRows(tx, {
+        scope: reportScopeOf(subject),
+        today,
+        taxpay: features.taxpay,
+        from: months[0] ?? month,
+        to: months[months.length - 1] ?? month,
+      });
+      return monthOverview(rows, { months, taxpay: features.taxpay, quick });
+    });
+    return c.json({ month, now, ...body }, 200);
   };
 }
 

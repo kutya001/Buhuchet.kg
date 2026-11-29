@@ -76,7 +76,12 @@ export function useReportQuick(): ReportQuick {
   return useSyncExternalStore(quickStore.subscribe, quickStore.get, () => 'all' as const);
 }
 
-/** Плашки «Все / Сдать / Уплатить» с числами (прототип `.chipsel.actq`). */
+/**
+ * Плашки «Все / Сдать / Уплатить» с числами (прототип `.chipsel.actq`). Стоят в панели над списком, в
+ * начале ряда с «Таблица / Карточки / Доска» (`toolLead` списка; доработки 29.11.2026, «Отчеты для
+ * сдачи», п. 2; прототип v176 `.glead .actq`): одной строкой, на телефоне — первой строкой панели с
+ * прокруткой вбок.
+ */
 export function ReportQuickChips({
   quick,
   counts,
@@ -90,7 +95,7 @@ export function ReportQuickChips({
       role="group"
       aria-label={t('report.quick.label')}
       data-report-quick=""
-      className="flex flex-wrap gap-1.5"
+      className="flex min-w-0 flex-nowrap gap-1.5 max-md:overflow-x-auto max-md:[scrollbar-width:none]"
     >
       {QUICK.map((q) => {
         const on = q === quick;
@@ -101,7 +106,7 @@ export function ReportQuickChips({
             data-quick={q}
             aria-pressed={on}
             onClick={() => quickStore.set(q)}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-[11px] py-1 text-[12.5px] font-[550] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${on ? 'border-transparent bg-accent text-on-accent shadow-cta' : 'border-line bg-raised text-muted'}`}
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-[11px] py-1 text-[12.5px] whitespace-nowrap max-md:min-h-[34px] font-[550] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${on ? 'border-transparent bg-accent text-on-accent shadow-cta' : 'border-line bg-raised text-muted'}`}
           >
             {t(`report.quick.${q}`)}
             {counts ? (
@@ -381,8 +386,8 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
           ))}
         </Plates>
       ) : null}
-      <ReportQuickChips quick={quick} counts={quickCounts} />
       <DataGrid
+        toolLead={<ReportQuickChips quick={quick} counts={quickCounts} />}
         columns={columns}
         audit={REPORT_AUDIT}
         defaultVisible={defaultVisible}

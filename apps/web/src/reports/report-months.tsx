@@ -75,6 +75,7 @@ import {
   reportSummaryQuery,
 } from './reports-data';
 import { NoTypesNote, ReportQuickChips, useReportQuick } from './reports-list';
+import { ReportMonthOverview } from './report-month-overview';
 import { useReportKanban } from './use-report-board';
 
 const QUICK: readonly MonthPlanQuick[] = ['all', 'sub', 'pay'];
@@ -773,6 +774,8 @@ export function ReportMonthsTab() {
   const errorText = useErrorText();
   const now = currentPlanMonth(bishkekDate(new Date()));
   const [month, setMonthState] = useState(() => remembered.month ?? now);
+  // Нажатие в обзоре «Какие отчёты в каком месяце»: список месяца заново, у клетки — с фильтром вида.
+  const [pick, setPick] = useState<{ n: number; type: string | null }>({ n: 0, type: null });
   const setMonth = (m: string) => {
     remembered.month = m;
     setMonthState(m);
@@ -842,14 +845,28 @@ export function ReportMonthsTab() {
           {summary.error instanceof ApiFailure ? errorText(summary.error.error) : t('err.unknown')}
         </Note>
       ) : null}
+      <ReportMonthOverview
+        month={month}
+        quick={quick}
+        onPick={(m, type) => {
+          setMonth(m);
+          setPick((p) => ({ n: p.n + 1, type: type ?? null }));
+        }}
+      />
       {s && s.quick.all ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5" data-months-total="">
           <span className="text-muted">{cpsText(t, s.contractors)}</span>
           <MonthSummary g={s} taxpay={taxpay} />
         </div>
       ) : null}
-      <ReportQuickChips quick={quick} counts={s?.quick} />
-      <MonthList key={month} month={month} title={title} reports={reports} />
+      <MonthList
+        key={`${month}:${pick.n}`}
+        month={month}
+        title={title}
+        reports={reports}
+        type={pick.type}
+        lead={<ReportQuickChips quick={quick} counts={s?.quick} />}
+      />
       {mass.dialog}
       {reports.dialogs}
     </div>
@@ -864,10 +881,16 @@ function MonthList({
   month,
   title,
   reports,
+  type,
+  lead,
 }: {
   month: string;
   title: string;
   reports: ReportActions;
+  /** Краткое название вида из клетки обзора: список открывается с фильтром по нему. */
+  type: string | null;
+  /** «Все / Сдать / Уплатить» — в начале панели списка. */
+  lead: ReactNode;
 }) {
   const t = useT();
   const labels = useGridLabels('report.count');
@@ -929,6 +952,7 @@ function MonthList({
     extra,
     kanban,
     searchAlso: MONTHS_SEARCH_ALSO,
+    ...(type ? { initialFilters: { type: { type: 'enum' as const, vals: [type] } } } : {}),
   });
   const { params, visible } = list;
   const sendExport = useCallback(
@@ -940,6 +964,7 @@ function MonthList({
   return (
     <div data-months-grid={month}>
       <DataGrid
+        toolLead={lead}
         columns={columns}
         audit={REPORT_AUDIT}
         defaultVisible={defaultVisible}

@@ -316,6 +316,36 @@ export const ReportMonthSummary = z.object({
 });
 export type ReportMonthSummary = z.infer<typeof ReportMonthSummary>;
 
+/** Обзор «Какие отчёты в каком месяце»: выбранный месяц и плашка «Все / Сдать / Уплатить». */
+export const ReportMonthOverviewQuery = z.object({
+  month: ReportMonth,
+  quick: z.enum(['all', 'sub', 'pay']).default('all'),
+});
+
+const OverviewCell = z.object({ n: Count, done: Count, late: Count }).nullable();
+
+/**
+ * Обзор «Какие отчёты в каком месяце» вкладки «По месяцам» в области сотрудника (доработки 29.11.2026,
+ * «Отчеты для сдачи», п. 3; прототип v176 `rmOvHtml`; правило — `monthOverview` домена): 12 месяцев
+ * окна, `now` — месяц, который сдаётся сейчас, строки по видам отчётов и строка «Всего»; в клетке —
+ * всего, закрыто и с просрочкой, отчётов нет — `null`.
+ */
+export const ReportMonthOverview = z.object({
+  month: ReportMonth,
+  now: ReportMonth,
+  months: z.array(ReportMonth),
+  rows: z.array(
+    z.object({
+      code: z.string(),
+      short: z.string(),
+      name: z.string(),
+      cells: z.array(OverviewCell),
+    }),
+  ),
+  total: z.array(OverviewCell),
+});
+export type ReportMonthOverview = z.infer<typeof ReportMonthOverview>;
+
 /**
  * «К оплате клиенту» за месяц в карточке контрагента (доработки 13.11.2026, К4; прототип v94 `rmToPay`,
  * `rmPayHtml`): налоги месяца с остатками от ближайшего срока оплаты, итог, срок, сколько отчётов без

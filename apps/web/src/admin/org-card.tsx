@@ -10,12 +10,13 @@ import {
   formatSomWithUnit,
   type IsoDate,
   monthLabel,
+  LOGO_LINK_SECONDS,
   ORG_TIMEZONES,
   type Tyiyn,
   weekDayOf,
   type YearMonth,
 } from '@buhuchet/domain';
-import { AdminOrgCard, type AdminOrganization } from '@buhuchet/shared';
+import { AdminOrgCard, OrgLogoLink, type AdminOrganization } from '@buhuchet/shared';
 import {
   Box,
   buttonClass,
@@ -38,12 +39,13 @@ import {
   type IconName,
   type KeyValueItem,
 } from '@buhuchet/ui';
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiFailure, apiFailure, callApi } from '../api-client';
 import { OrgFilesTab } from '../afiles/org-files-tab';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
+import { OrgCardBox, type OrgCardInfo } from '../org/org-main';
 import { ORG_CARD_KEY } from './org-actions';
 import { useSubActions } from './sub-actions';
 import { SubOrgTab, SubStatusPill } from './sub-org-window';
@@ -374,6 +376,22 @@ export function OrgCard({
 }
 
 /**
+ * Ссылка на логотип организации для карточки (доработки 29.11.2026): живёт 15 минут — раньше срока
+ * перечитывается.
+ */
+const adminOrgLogoQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['admin', 'org-logo', id],
+    queryFn: async () => {
+      const res = await api.api.admin.organizations[':id'].logo.$get({ param: { id } });
+      if (!res.ok) throw await apiFailure(res);
+      return OrgLogoLink.parse(await res.json());
+    },
+    staleTime: (LOGO_LINK_SECONDS - 60) * 1000,
+    refetchInterval: (LOGO_LINK_SECONDS - 60) * 1000,
+  });
+
+/**
  * «Основное» (прототип ocMain): реквизиты из «Моей организации» и блок «На платформе» — владелец
  * (ссылка на карточку пользователя), заявка (ссылка), кем и когда создана, состояние, блокировки с
  * причинами.
@@ -392,44 +410,22 @@ function MainTab({
   const o = card.org;
   const p = card.profile;
   const { owner, lead } = card;
-  const digits = p.phone?.replace(/\D/g, '') ?? '';
+  // Доработки 29.11.2026, «Основное», п. 4 (прототип v176): та же карточка «Основное» с логотипом, что в
+  // «Моей организации»; логотип — отдельной ссылкой на 15 минут, только когда он загружен.
   // ОТКЛОНЕНИЕ: docs/deviations.md#О-66 — «Полного названия» у организации в продукте нет.
-  const main: KeyValueItem[] = [
-    { id: 'name', label: t('orgs.card.main.name'), value: o.name },
-    { id: 'inn', label: t('orgs.col.inn'), value: o.inn ?? DASH, mono: Boolean(o.inn) },
-    // Доработки 14.11.2026, блок 1, пункт 4 (прототип v114 admin-cards.js ocMain): форма и ОКПО.
-    {
-      id: 'form',
-      label: t('orgs.card.main.form'),
-      value: p.legalForm ? t(`org.form.${p.legalForm}`) : DASH,
-    },
-    { id: 'okpo', label: t('orgs.card.main.okpo'), value: p.okpo ?? DASH, mono: Boolean(p.okpo) },
-    { id: 'address', label: t('orgs.card.main.address'), value: p.address ?? DASH },
-    {
-      id: 'phone',
-      label: t('orgs.card.main.phone'),
-      value: p.phone ? (
-        <a href={`tel:+${digits}`} className="font-mono text-inherit">
-          {p.phone}
-        </a>
-      ) : (
-        DASH
-      ),
-    },
-    { id: 'head', label: t('orgs.card.main.head'), value: p.head ?? DASH },
-    { id: 'slug', label: t('orgs.card.main.slug'), value: o.slug || DASH, mono: Boolean(o.slug) },
-    {
-      id: 'logo',
-      label: t('orgs.card.main.logo'),
-      value: t(p.hasLogo ? 'orgs.card.main.logo_yes' : 'orgs.card.no'),
-    },
-    {
-      id: 'accounts',
-      label: t('orgs.card.main.accounts'),
-      value: p.accounts.length ? p.accounts.join(', ') : DASH,
-      wide: p.accounts.length > 0,
-    },
-  ];
+  const logo = useQuery({ ...adminOrgLogoQuery(o.id), enabled: p.hasLogo });
+  const info: OrgCardInfo = {
+    name: o.name,
+    inn: o.inn,
+    legalForm: p.legalForm,
+    okpo: p.okpo,
+    address: p.address,
+    phone: p.phone,
+    head: p.head,
+    slug: o.slug,
+    createdAt: o.audit.createdAt,
+    logoUrl: p.hasLogo ? (logo.data?.url ?? null) : null,
+  };
   const platform: KeyValueItem[] = [
     {
       id: 'owner',
@@ -489,9 +485,33 @@ function MainTab({
   ];
   return (
     <>
-      <Box title={t('orgs.card.tab.main')}>
-        <KeyValues items={main} />
-      </Box>
+      <div className="flex flex-col gap-3.5" data-org-card-main="">
+        <OrgCardBox info={info} cppage />
+        {/* ОТКЛОНЕНИЕ: docs/deviations.md#О-119 — счета в Админке — только банки и кошельки, без номера,
+            БИК и получателя: администратору платформы реквизиты не отдаются (п. О-66). */}
+        <Box title={t('orgs.card.main.accounts')}>
+          {p.accounts.length ? (
+            <ul className="m-0 flex list-none flex-wrap gap-2 p-0" data-org-card-accounts="">
+              {p.accounts.map((name) => (
+                <li
+                  key={name}
+                  className="inline-flex items-center gap-2 rounded-lg border border-line bg-raised px-3 py-2"
+                >
+                  <span
+                    aria-hidden
+                    className="inline-flex size-7 items-center justify-center rounded-full bg-info-bg text-info"
+                  >
+                    <Icon name="building" size="sm" />
+                  </span>
+                  <b className="text-ink">{name}</b>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="text-muted">{t('money.org.empty')}</span>
+          )}
+        </Box>
+      </div>
       <Box title={t('orgs.card.platform')}>
         <KeyValues items={platform} />
         <h4 className="m-0 mt-1 text-[13px] font-[650]">{t('orgs.card.blocks')}</h4>

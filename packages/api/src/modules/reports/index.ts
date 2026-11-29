@@ -38,6 +38,8 @@ import {
   exportReportsRoute,
   listReportsHandler,
   listReportsRoute,
+  reportMonthOverviewHandler,
+  reportMonthOverviewRoute,
   reportMonthSummaryHandler,
   reportMonthSummaryRoute,
   reportTabCountsHandler,
@@ -119,6 +121,7 @@ export function reportsModule(deps: ApiDeps) {
       .openapi(reportValuesRoute, reportValuesHandler(deps))
       .openapi(reportTabCountsRoute, reportTabCountsHandler(deps))
       .openapi(reportMonthSummaryRoute, reportMonthSummaryHandler(deps))
+      .openapi(reportMonthOverviewRoute, reportMonthOverviewHandler(deps))
       .openapi(exportReportsRoute, exportReportsHandler(deps))
       .openapi(manualReportOptionsRoute, manualReportOptionsHandler(deps))
       .openapi(manualReportDueRoute, manualReportDueHandler(deps))

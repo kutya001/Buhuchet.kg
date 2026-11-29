@@ -264,3 +264,44 @@ export function parseReportsMode(cookies: string): ReportsMode {
 
 export const reportsModeCookie = (mode: ReportsMode, secure: boolean): string =>
   prefCookie(REPORTS_MODE_COOKIE, mode, secure);
+
+/**
+ * Свёрнут ли обзор «Какие отчёты в каком месяце» (доработки 29.11.2026, «Отчеты для сдачи», п. 3):
+ * запоминает браузер — cookie, как остальной выбор на устройстве (прототип `store` `rm.ov`). Выбора ещё
+ * нет — `null`: на ПК блок раскрыт, на телефоне свёрнут.
+ */
+export const REPORTS_OVERVIEW_COOKIE = 'bh_rmov';
+
+export function parseOverviewOpen(cookies: string): boolean | null {
+  const found = cookies
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${REPORTS_OVERVIEW_COOKIE}=`));
+  const value = found?.slice(REPORTS_OVERVIEW_COOKIE.length + 1);
+  return value === 'open' ? true : value === 'closed' ? false : null;
+}
+
+export const overviewOpenCookie = (open: boolean, secure: boolean): string =>
+  prefCookie(REPORTS_OVERVIEW_COOKIE, open ? 'open' : 'closed', secure);
+
+/** Заголовок месяца в обзоре (прототип `ml`): «Окт 26». */
+export function overviewMonthLabel(t: Translate, month: string): string {
+  return `${t(`report.month.${Number(month.slice(5, 7))}` as UiTextKey).slice(0, 3)} ${month.slice(2, 4)}`;
+}
+
+/**
+ * Подсказка клетки (прототип v176 `tip`): «НДС · за октябрь 2026: всего 3, закрыто 1, просрочено 1»;
+ * у строки «Всего» — без вида.
+ */
+export function overviewCellTip(
+  t: Translate,
+  month: string,
+  c: { n: number; done: number; late: number },
+  short?: string,
+): string {
+  const title = monthTitle(t, month).toLowerCase();
+  const what = short ? `${short} · ${title}` : title;
+  return c.late
+    ? t('report.months.ov.tip_late', { what, n: c.n, done: c.done, late: c.late })
+    : t('report.months.ov.tip', { what, n: c.n, done: c.done });
+}

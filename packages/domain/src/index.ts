@@ -101,6 +101,7 @@ export * from './reports/submit';
 export * from './reports/calendar';
 export * from './reports/month-pay';
 export * from './reports/month-plan';
+export * from './reports/month-overview';
 export * from './reports/month-receive';
 export * from './tasks/rules';
 export * from './tasks/series';

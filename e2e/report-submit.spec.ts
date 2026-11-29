@@ -683,19 +683,28 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     expect((await cardOf(page.request, id)).mark).toBe('waiting');
 
     await page.goto('/app/org/policy');
-    await page.locator('[data-report-confirm] input[type=checkbox]').click();
+    // Прототип v176: правки политики — после «Изменить», вопрос — при «Сохранить».
+    await page.locator('[data-policy-edit]').click();
+    const confirm = page.locator('[data-report-confirm] input[type=checkbox]');
+    await confirm.click();
+    await expect(confirm).not.toBeChecked();
+    const save = page.locator('[data-policy-save]');
+    await save.click();
     const dialog = page.getByRole('dialog', { name: 'Выключить подтверждение сдачи?' });
     await expect(dialog).toContainText(
       '1 отчёт ждёт подтверждения: они будут считаться подтверждёнными, в истории статусов появится запись «Подтверждение выключено в учётной политике».',
     );
-    // «Отмена» — ничего не меняется.
+    // «Отмена» — ничего не сохраняется, черновик остаётся.
     await dialog.getByRole('button', { name: 'Отмена' }).click();
-    await expect(page.locator('[data-report-confirm] input[type=checkbox]')).toBeChecked();
+    await expect(dialog).toBeHidden();
     expect((await cardOf(page.request, id)).mark).toBe('waiting');
 
-    await page.locator('[data-report-confirm] input[type=checkbox]').click();
-    await dialog.getByRole('button', { name: 'Выключить' }).click();
-    await expect(page.getByText('«Сдан» теперь окончательная отметка')).toBeVisible();
+    await save.click();
+    await dialog.getByRole('button', { name: 'Выключить и сохранить' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Учётная политика сохранена: 1 изменение' }),
+    ).toBeVisible();
+    await expect(page.locator('[data-policy-bar="view"]')).toBeVisible();
     await expect(
       page.getByText(
         'Сдача отчётов требует подтверждения: выключено; считаются подтверждёнными: 1',

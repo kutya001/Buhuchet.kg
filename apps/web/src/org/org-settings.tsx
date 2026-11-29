@@ -167,66 +167,73 @@ function SettingsForm({
           }}
         />
       ) : null}
-      <FilesStorageBox />
-      <Box title={t('org.settings.general')}>
-        <FormGrid>
-          <Field
-            id={`${id}-tz`}
-            label={t('org.settings.timezone')}
-            hint={t('org.settings.timezone_hint')}
-          >
-            {(c) => (
-              <select
-                {...c}
-                value={timezone}
-                disabled={off}
-                onChange={(e) => setTimezone(e.target.value)}
-                className={`${inputClass()} cursor-pointer`}
+      {/* Доработки 29.11.2026, «Настройки» блоками (прототип v176 `.set-grid`): две колонки,
+          «Сохранить настройки» — внутри блока «Общие». */}
+      <div
+        className="columns-[2_420px] gap-x-3.5 max-md:columns-1 [&>*]:mb-3.5 [&>*]:break-inside-avoid"
+        data-settings-grid=""
+      >
+        <FilesStorageBox />
+        <Box title={t('org.settings.general')}>
+          <FormGrid>
+            <Field
+              id={`${id}-tz`}
+              label={t('org.settings.timezone')}
+              hint={t('org.settings.timezone_hint')}
+            >
+              {(c) => (
+                <select
+                  {...c}
+                  value={timezone}
+                  disabled={off}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  className={`${inputClass()} cursor-pointer`}
+                >
+                  {ORG_TIMEZONES.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <Field id={`${id}-role`} label={t('org.settings.default_role')}>
+              {(c) => (
+                <select
+                  {...c}
+                  value={roleId}
+                  disabled={off}
+                  onChange={(e) => setRoleId(e.target.value)}
+                  className={`${inputClass()} cursor-pointer`}
+                >
+                  {roleId ? null : <option value="">—</option>}
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          </FormGrid>
+          {readOnly ? null : (
+            <div className="flex">
+              <div className="grow" />
+              <button
+                type="button"
+                data-org-settings-save=""
+                className={buttonClass('cta')}
+                disabled={busy || changed}
+                onClick={() => void save()}
               >
-                {ORG_TIMEZONES.map((z) => (
-                  <option key={z.id} value={z.id}>
-                    {z.label}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          <Field id={`${id}-role`} label={t('org.settings.default_role')}>
-            {(c) => (
-              <select
-                {...c}
-                value={roleId}
-                disabled={off}
-                onChange={(e) => setRoleId(e.target.value)}
-                className={`${inputClass()} cursor-pointer`}
-              >
-                {roleId ? null : <option value="">—</option>}
-                {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-        </FormGrid>
-      </Box>
-      {readOnly ? null : (
-        <div className="flex">
-          <div className="grow" />
-          <button
-            type="button"
-            data-org-settings-save=""
-            className={buttonClass('cta')}
-            disabled={busy || changed}
-            onClick={() => void save()}
-          >
-            {t('org.settings.save')}
-          </button>
-        </div>
-      )}
-      <TelegramNoticesBox policy={policy} own={!readOnly} busy={off} save={saveNow} />
-      <ExtApiBox policy={policy} own={!readOnly} busy={off} save={saveExtApi} />
+                {t('org.settings.save')}
+              </button>
+            </div>
+          )}
+        </Box>
+        <ExtApiBox policy={policy} own={!readOnly} busy={off} save={saveExtApi} />
+        <TelegramNoticesBox policy={policy} own={!readOnly} busy={off} save={saveNow} />
+      </div>
     </div>
   );
 }

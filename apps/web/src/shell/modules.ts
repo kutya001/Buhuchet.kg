@@ -198,7 +198,10 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
     short: 'nav.short.reports',
     desc: 'nav.desc.reports',
     tabs: [
+      // Порядок вкладок — доработки 29.11.2026, «Отчеты для сдачи», п. 1 (прототип v176): «По месяцам» второй.
       { id: 'week', icon: 'calendar', label: 'tab.reports.week' },
+      // «По месяцам» (прототип v90): что сдать и оплатить за месяц по всем контрагентам.
+      { id: 'months', icon: 'layers', label: 'tab.reports.months' },
       { id: 'overdue', icon: 'alert', label: 'tab.reports.overdue' },
       // Только при включённой «Сдача отчётов требует подтверждения» (repConfOn прототипа).
       {
@@ -209,8 +212,6 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
         fallback: 'all',
       },
       { id: 'all', icon: 'list', label: 'tab.reports.all' },
-      // «По месяцам» (прототип v90): что сдать и оплатить за месяц по всем контрагентам.
-      { id: 'months', icon: 'layers', label: 'tab.reports.months' },
       { id: 'matrix', icon: 'matrix', label: 'tab.reports.matrix' },
       {
         id: 'calendar',

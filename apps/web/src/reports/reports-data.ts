@@ -9,6 +9,7 @@ import {
   ReportCard,
   ReportList,
   ReportMatrix,
+  ReportMonthOverview,
   ReportMonthSummary,
   ReportTabCounts,
   ResponsibleOptions,
@@ -52,6 +53,16 @@ export const reportMonthSummaryQuery = (month: string) =>
     queryFn: async () =>
       json(await api.api.reports['month-summary'].$get({ query: { month } }), (v) =>
         ReportMonthSummary.parse(v),
+      ),
+  });
+
+/** Обзор «Какие отчёты в каком месяце» (доработки 29.11.2026): 12 месяцев вокруг выбранного. */
+export const reportMonthOverviewQuery = (month: string, quick: 'all' | 'sub' | 'pay') =>
+  queryOptions({
+    queryKey: ['reports', 'months-overview', month, quick],
+    queryFn: async () =>
+      json(await api.api.reports['month-overview'].$get({ query: { month, quick } }), (v) =>
+        ReportMonthOverview.parse(v),
       ),
   });
 
