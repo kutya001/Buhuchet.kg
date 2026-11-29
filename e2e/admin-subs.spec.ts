@@ -75,7 +75,8 @@ async function ownerSendsReceipt(page: Page, receipt: string, again = false): Pr
   // «Назад» ещё не прошёл, он срабатывает уже после `about:blank` в `switchTo` — страница возвращается
   // на «/app/org/sub» уже после выхода и уходит на «/login?next=/app/org/sub» поверх следующего `page.goto`
   // (типовая ошибка № 6). До ухода со страницы ждём закрытое окно и снятую заглушку. Ответ
-  // `router.refresh()` не ждём: шаг «Назад» его прерывает, и ответа может не быть совсем.
+  // `router.refresh()` не ждём: шаг «Назад» отбрасывает перечитывание (Next.js, № 87), загрузка
+  // ответа может не закончиться, а `response.finished()` Playwright при обрыве не разрешается.
   await page.locator('[data-sub-pay-send]').click();
   const res = await sent;
   expect(res.status()).toBe(201);
