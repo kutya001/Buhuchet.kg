@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { cardTab, showStats, signIn, uniqueLogin } from './helpers';
+import { cardTab, notNearBishkekMidnight, showStats, signIn, uniqueLogin } from './helpers';
 import { orgWithTypes } from './orgs';
 import { newContractor } from './reports';
 
@@ -59,6 +59,7 @@ test.describe('«Главная» → «Активность»', () => {
     baseURL,
     isMobile,
   }) => {
+    await notNearBishkekMidnight();
     const origin = new URL(baseURL!).origin;
     await orgWithTypes(page.request, origin, false);
     const name = `ИП Активность ${uniqueLogin('a')}`;

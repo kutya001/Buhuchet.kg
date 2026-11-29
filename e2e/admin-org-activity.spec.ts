@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { E2E_SUBSCRIPTION, ownerPassword, platformAdmin, search, uniqueInn } from './admin';
-import { showStats, signIn, uniqueLogin } from './helpers';
+import { notNearBishkekMidnight, showStats, signIn, uniqueLogin } from './helpers';
 import { newContractor } from './reports';
 
 // Админка → «Организации» → «Активность» (прототип v84, modules/activity.js — `renderOrgAct`) через
@@ -41,6 +41,7 @@ test.describe('Админка: «Активность» организаций',
     isMobile,
     playwright,
   }) => {
+    await notNearBishkekMidnight();
     const origin = new URL(baseURL!).origin;
     await platformAdmin(page.request, origin);
     // Новая организация: владелец входит и заводит контрагента — вход, действие и новый контрагент.
