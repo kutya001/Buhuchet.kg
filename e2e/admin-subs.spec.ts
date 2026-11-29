@@ -71,22 +71,14 @@ async function ownerSendsReceipt(page: Page, receipt: string, again = false): Pr
       r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/org/subscription/payments/complete',
   );
-  // После чека экран перечитывает оболочку (`router.refresh()` в `sub-pay-dialog.tsx`), а закрытое окно
-  // снимает свою запись-заглушку в истории (`history.back()`, № 28). Запрос `/app/org/sub` после
-  // смены входа уводил страницу на «/login?next=/app/org/sub» поверх следующего `page.goto`
-  // (типовая ошибка № 6) — до ухода со страницы ждём ответ целиком, закрытое окно и снятую заглушку.
-  const refreshed = page.waitForResponse((r) => {
-    const headers = r.request().headers();
-    return (
-      new URL(r.url()).pathname === '/app/org/sub' &&
-      headers['rsc'] === '1' &&
-      !headers['next-router-prefetch']
-    );
-  });
+  // После чека закрытое окно снимает свою запись-заглушку в истории (`history.back()`, № 28). Если шаг
+  // «Назад» ещё не прошёл, он срабатывает уже после `about:blank` в `switchTo` — страница возвращается
+  // на «/app/org/sub» уже после выхода и уходит на «/login?next=/app/org/sub» поверх следующего `page.goto`
+  // (типовая ошибка № 6). До ухода со страницы ждём закрытое окно и снятую заглушку. Ответ
+  // `router.refresh()` не ждём: шаг «Назад» его прерывает, и ответа может не быть совсем.
   await page.locator('[data-sub-pay-send]').click();
   const res = await sent;
   expect(res.status()).toBe(201);
-  await (await refreshed).finished();
   await expect(form).toBeHidden();
   await expect
     .poll(() =>
