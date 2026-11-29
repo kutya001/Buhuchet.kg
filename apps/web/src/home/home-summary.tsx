@@ -3,6 +3,7 @@
 import {
   formatCount,
   formatDateRu,
+  formatSom,
   formatSomWithUnit,
   homePlateTarget,
   pluralForm,
@@ -52,15 +53,16 @@ function todayText(t: Translate, today: string): string {
  * Строка приветствия (прототип v139 `.hello`, решение заказчика 17.11.2026 «Меньше текста»): только
  * «Сегодня …»; у сотрудника, который видит не всю организацию, — метка «Только мои»; в выходной —
  * «выходной» с подсказкой «?», какая неделя показана. «Вы видите всю организацию» и дат недели нет:
- * даты — в плашке «На этой неделе».
+ * даты — в плашке «На этой неделе». На ПК (замечания заказчика 29.11.2026 к v176) строки «Сегодня …» и
+ * «выходной» нет — день недели, дата и время в верхней панели; остаётся только «Только мои».
  */
 function Hello({ t, s }: { t: Translate; s: HomeSummary }) {
   return (
     <div
       data-home-hello=""
-      className="flex flex-wrap items-center gap-2.5 text-[13.5px] text-muted"
+      className={`flex flex-wrap items-center gap-2.5 text-[13.5px] text-muted ${s.seeAll ? 'md:hidden' : ''}`}
     >
-      <span>
+      <span className="md:hidden">
         {t('home.hello.today')} <b className="text-ink">{todayText(t, s.today)}</b>
       </span>
       {!s.seeAll && (
@@ -69,7 +71,7 @@ function Hello({ t, s }: { t: Translate; s: HomeSummary }) {
         </span>
       )}
       {s.weekend && (
-        <span className="inline-flex items-center gap-1 text-faint" data-home-day-off="">
+        <span className="inline-flex items-center gap-1 text-faint md:hidden" data-home-day-off="">
           {t('home.hello.day_off')}
           <HelpTip
             label={t('home.hello.day_off')}
@@ -169,6 +171,23 @@ function platesOf(t: Translate, s: HomeSummary, repConfirm: boolean): PlateProps
       sub: p.tsk.overdue
         ? t('home.plate.tsk_over', { n: formatCount(p.tsk.overdue) })
         : t('home.plate.tsk_sub'),
+    });
+  // Доработки 29.11.2026, п. 1 (прототип v177): «Должники по обслуживанию» — плашкой в общем ряду на две
+  // колонки (длинная сумма) вместо блока внизу; сумма — целыми сомами, как `fmtM(…, false)` прототипа.
+  if (s.debtors)
+    out.push({
+      id: 'deb',
+      icon: 'wallet',
+      color: s.debtors.count ? 'orange' : 'green',
+      label: t('home.debtors.title'),
+      value: formatSom(Math.round(s.debtors.sum / 100) * 100, 'auto'),
+      unit: t('home.an.som'),
+      sub: s.debtors.count
+        ? t(`home.plate.deb_sub.${pluralForm(s.debtors.count)}`, {
+            n: formatCount(s.debtors.count),
+          })
+        : t('home.plate.deb_none'),
+      wide: true,
     });
   return out;
 }
@@ -351,8 +370,8 @@ function TasksBox({
  * организации без контрагентов — подсказка «Добавьте контрагентов…» и та же сводка с нулями, без
  * чек-листов и обучающих плашек; плашки (нажатие открывает список с тем же фильтром — в нём столько же
  * строк, сколько на плашке); под ними «Ближайшие сроки сдачи», «Сдано за месяц», «Мои задачи на
- * сегодня», «Должники по обслуживанию». Что не разрешают права и функции, не приходит с сервера и не
- * показывается.
+ * сегодня»; «Должники по обслуживанию» — плашкой (прототип v177). Что не разрешают права и функции, не
+ * приходит с сервера и не показывается.
  */
 export function HomeSummaryTab() {
   const t = useT();
@@ -413,7 +432,13 @@ export function HomeSummaryTab() {
       {plates.length ? (
         <Plates shown={stats.shown}>
           {plates.map((p) => (
-            <Plate key={p.id} {...p} onClick={() => goPlate(p.id as HomePlate)} />
+            <Plate
+              key={p.id}
+              {...p}
+              onClick={() =>
+                p.id === 'deb' ? router.push(tabHref('cps', 'debtors')) : goPlate(p.id as HomePlate)
+              }
+            />
           ))}
         </Plates>
       ) : null}
@@ -430,31 +455,6 @@ export function HomeSummaryTab() {
           {s.progress ? <ProgressBox t={t} rows={s.progress} /> : null}
           {s.tasks?.length ? (
             <TasksBox t={t} rows={s.tasks} today={s.today} onOpen={tasks.openCard} />
-          ) : null}
-          {s.debtors?.count ? (
-            <Box
-              title={t('home.debtors.title')}
-              actions={
-                <button
-                  type="button"
-                  className={`${linkButtonClass()} text-[12.5px] tracking-normal normal-case`}
-                  onClick={() => router.push(tabHref('cps', 'debtors'))}
-                >
-                  {t('home.debtors.open')}
-                </button>
-              }
-            >
-              <div data-home-debtors="" className="flex flex-wrap items-center gap-2.5">
-                <span className="text-[22px] leading-[1.05] font-[720] tracking-[-0.025em] tabular-nums">
-                  {formatSomWithUnit(s.debtors.sum)}
-                </span>
-                <span className="text-muted">
-                  {t(`cp.count.${pluralForm(s.debtors.count)}`, {
-                    n: formatCount(s.debtors.count),
-                  })}
-                </span>
-              </div>
-            </Box>
           ) : null}
         </div>
       </div>

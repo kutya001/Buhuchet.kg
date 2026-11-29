@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { platformAdmin } from './admin';
-import { finger, settledBox } from './helpers';
+import { finger, settledBox, openSearch } from './helpers';
 
 // Окна и уведомления оболочки (задача #12) через настоящий сайт. Карточек записей ещё нет: окно —
 // помощь «?» (статья «Базы знаний» о модуле, как kbHelp прототипа), уведомление — выбор способа
@@ -137,7 +137,7 @@ test.describe('Этап 1: окна и уведомления', () => {
     };
     const name = me.employee.fullName;
     await page.goto('/app/staff/list');
-    if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+    await openSearch(page);
     await page.getByRole('searchbox').first().fill(name);
     await page
       .locator('[data-grid] [data-id]')

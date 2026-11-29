@@ -63,7 +63,10 @@ export const HOME_TEXTS = {
   'home.tasks.title': { ru: 'Мои задачи на сегодня', section: S },
   'home.tasks.overdue': { ru: 'просрочена', section: S },
   'home.debtors.title': { ru: 'Должники по обслуживанию', section: S },
-  'home.debtors.open': { ru: 'Открыть список', section: S },
+  'home.plate.deb_sub.one': { ru: '{n} контрагент с долгом за обслуживание', section: S },
+  'home.plate.deb_sub.few': { ru: '{n} контрагента с долгом за обслуживание', section: S },
+  'home.plate.deb_sub.many': { ru: '{n} контрагентов с долгом за обслуживание', section: S },
+  'home.plate.deb_none': { ru: 'долгов за обслуживание нет', section: S },
 
   // «Аналитика»
   'home.an.intro': {

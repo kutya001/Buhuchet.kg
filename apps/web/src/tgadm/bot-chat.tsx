@@ -100,7 +100,7 @@ export function ChatTable({ table }: { table: BotTable }) {
   const numeric = new Set(table.numeric ?? []);
   const num = (i: number) => (numeric.has(i) ? ` ${NUM}` : '');
   const body = (
-    <table className="mt-1 mb-0.5 w-full border-collapse text-[12.5px]">
+    <table className="bu-vlines mt-1 mb-0.5 w-full border-collapse text-[12.5px]">
       {table.head ? (
         <thead>
           <tr>

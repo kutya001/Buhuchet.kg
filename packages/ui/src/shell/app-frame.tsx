@@ -84,7 +84,7 @@ export function AppFrame({
         <div
           ref={page}
           data-page=""
-          className="mx-auto flex max-w-[1640px] min-w-0 group-data-[wide=true]/app:max-w-none flex-col gap-3.5 px-7 pt-[22px] pb-12 max-md:gap-3 max-md:px-4 max-md:pt-4 max-md:pb-[92px]"
+          className="mx-auto flex max-w-[1640px] min-w-0 group-data-[wide=true]/app:max-w-none flex-col gap-3.5 px-7 pt-[22px] pb-12 md:data-fill:pb-4 max-md:gap-3 max-md:px-4 max-md:pt-4 max-md:pb-[92px]"
         >
           {children}
         </div>

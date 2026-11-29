@@ -500,7 +500,7 @@ function CardMini({
       </div>
       <div ref={exRef} className={EX_WRAP} data-no-swipe="">
         {exLayer}
-        <table className="w-full text-[13px]">
+        <table className="bu-vlines w-full text-[13px]">
           <tbody>
             {data.months.map((m, j) => (
               <tr key={m}>

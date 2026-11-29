@@ -6,6 +6,7 @@ import {
   ActionMenu,
   buttonClass,
   ConfirmDialog,
+  DockSlot,
   EmptyState,
   Hint,
   Icon,
@@ -40,7 +41,7 @@ export function KpiSetupTab({ onEdit }: { onEdit: (id: string | null) => void })
   const { setupView } = useKpiChoice();
   return (
     <div className="flex flex-col gap-3.5">
-      <div data-kpi-setup-view="">
+      <div data-kpi-setup-view="" className="flex flex-wrap items-center gap-2.5">
         <Segments<'list' | 'who'>
           label={t('kpi.setup.view')}
           value={setupView}
@@ -50,6 +51,8 @@ export function KpiSetupTab({ onEdit }: { onEdit: (id: string | null) => void })
           ]}
           onChange={(v) => setKpiChoice({ setupView: v })}
         />
+        {/* Кнопки добавления модуля — в конце строки вида (доработки 29.11.2026, п. 2; прототип v177 `pg-bar`). */}
+        <DockSlot prio={1} />
       </div>
       {setupView === 'who' ? <KpiWhoView /> : <IndicatorList onEdit={onEdit} />}
     </div>

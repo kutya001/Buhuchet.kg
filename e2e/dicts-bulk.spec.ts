@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { orgWithTypes } from './orgs';
 import { assign, newContractor } from './reports';
-import { phoneSelectMode } from './helpers';
+import { phoneSelectMode, openSearch } from './helpers';
 
 // Прототип v84: массовые изменения видов отчётов — галочки в списке, «Подключить», «Настроить»,
 // «Отключить» (docs/deviations.md п. О-74). Своя организация теста без подключённых видов.
@@ -10,9 +10,7 @@ const row = (page: Page, code: string) => page.locator(`[data-grid] [data-id="${
 
 /** Отметить вид галочкой: поиск по названию оставляет его в списке, отметки при этом сохраняются. */
 async function pick(page: Page, isMobile: boolean, code: string, name: string) {
-  if (isMobile && !(await page.getByRole('searchbox').first().isVisible())) {
-    await page.getByRole('button', { name: 'Поиск', exact: true }).click();
-  }
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(name);
   await expect(row(page, code)).toBeVisible();
   await phoneSelectMode(page);

@@ -479,7 +479,7 @@ test.describe('Этап 3: лендинг v78 — заставка, герб, «
 
     await signInByForm(page, 'erkin', DEMO_PASSWORD);
     await expect(page).toHaveURL(/\/app\//);
-    await expect(page.locator('[data-grid], [data-home-hello]').first()).toBeVisible();
+    await expect(page.locator('[data-grid], [data-home-summary]').first()).toBeVisible();
     await expect(intro).toBeHidden({ timeout: 1_000 });
 
     // Программа в новой вкладке (вход уже есть) — новый сеанс: заставка, знак улетает в меню слева.

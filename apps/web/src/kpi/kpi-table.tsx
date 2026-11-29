@@ -11,7 +11,7 @@ import { HelpTip } from '@buhuchet/ui';
 
 /** `table.kt`. */
 export const TABLE_CLASS =
-  'w-max min-w-full border-separate border-spacing-0 text-[13px] [&_td]:border-b [&_td]:border-line [&_td]:bg-pane [&_td]:px-2.5 [&_td]:py-1.5 [&_td]:text-left [&_td]:whitespace-nowrap [&_th]:border-b [&_th]:border-line [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:whitespace-nowrap';
+  'bu-vlines-all w-max min-w-full border-separate border-spacing-0 text-[13px] [&_td]:border-b [&_td]:border-line [&_td]:bg-pane [&_td]:px-2.5 [&_td]:py-1.5 [&_td]:text-left [&_td]:whitespace-nowrap [&_th]:border-b [&_th]:border-line [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:whitespace-nowrap';
 /** Обёртка с прокруткой (`.tbl-wrap.kpi-wrap`). */
 export const WRAP_CLASS = 'min-w-0 overflow-auto rounded-lg border border-line bg-pane';
 /** Заголовок столбца (`thead th`): закреплён сверху. */

@@ -425,50 +425,62 @@
 }
 
 /*
- * Смена темы волной (решение заказчика 13.11.2026; прототип v88, css/base.css): новая тема накатывает
- * с той стороны экрана, где нажатая кнопка, — тело волны и два слоя «пены» перед ним. Работает через
- * View Transitions (`themeWave` в apps/web/src/shell/browser.ts ставит data-wave на <html>); где их
- * нет — плавная смена цветов (класс bu-theme-fade); при «Уменьшить движение» тема меняется сразу.
+ * Смена темы круговой волной (доработки 29.11.2026, прототип v179, css/base.css; до этого — волна
+ * сбоку, решение заказчика 13.11.2026): новая тема расходится кругом от кнопки темы, как круги от
+ * капли на воде, — перед краем бегут три тонких кольца, всё бледнее; около 1 с, к концу медленнее.
+ * Работает через View Transitions (`themeWave` в apps/web/src/shell/browser.ts ставит data-wave на
+ * <html> и --bu-wx, --bu-wy, --bu-wmax); где их нет — плавная смена цветов (класс bu-theme-fade);
+ * при «Уменьшить движение» тема меняется сразу.
  */
-:root {
-  --bu-wave-r: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 100' preserveAspectRatio='none'%3E%3Cpath d='M260,-12.5L146,-12.5C158.0,-3.4 158.0,3.4 146,12.5C134.0,21.6 134.0,28.4 146,37.5C158.0,46.6 158.0,53.4 146,62.5C134.0,71.6 134.0,78.4 146,87.5C158.0,96.6 158.0,103.4 146,112.5L260,112.5Z' fill='%23000' fill-opacity='1'/%3E%3Cpath d='M260,-21.6L131,-21.6C140.3,-15.0 140.3,-10.2 131,-3.6C121.7,3.0 121.7,7.8 131,14.4C140.3,21.0 140.3,25.8 131,32.4C121.7,39.0 121.7,43.8 131,50.4C140.3,57.0 140.3,61.8 131,68.4C121.7,75.0 121.7,79.8 131,86.4C140.3,93.0 140.3,97.8 131,104.4L260,104.4Z' fill='%23000' fill-opacity='0.55'/%3E%3Cpath d='M260,-2.8L118,-2.8C124.7,2.3 124.7,6.1 118,11.2C111.3,16.3 111.3,20.1 118,25.2C124.7,30.3 124.7,34.1 118,39.2C111.3,44.3 111.3,48.1 118,53.2C124.7,58.3 124.7,62.1 118,67.2C111.3,72.3 111.3,76.1 118,81.2C124.7,86.3 124.7,90.1 118,95.2C111.3,100.3 111.3,104.1 118,109.2L260,109.2Z' fill='%23000' fill-opacity='0.28'/%3E%3C/svg%3E");
-  --bu-wave-l: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 100' preserveAspectRatio='none'%3E%3Cpath d='M0,-12.5L114,-12.5C102,-3.4 102,3.4 114,12.5C126,21.6 126,28.4 114,37.5C102,46.6 102,53.4 114,62.5C126,71.6 126,78.4 114,87.5C102,96.6 102,103.4 114,112.5L0,112.5Z' fill='%23000' fill-opacity='1'/%3E%3Cpath d='M0,-21.6L129,-21.6C119.7,-15.0 119.7,-10.2 129,-3.6C138.3,3.0 138.3,7.8 129,14.4C119.7,21.0 119.7,25.8 129,32.4C138.3,39.0 138.3,43.8 129,50.4C119.7,57.0 119.7,61.8 129,68.4C138.3,75.0 138.3,79.8 129,86.4C119.7,93.0 119.7,97.8 129,104.4L0,104.4Z' fill='%23000' fill-opacity='0.55'/%3E%3Cpath d='M0,-2.8L142,-2.8C135.3,2.3 135.3,6.1 142,11.2C148.7,16.3 148.7,20.1 142,25.2C135.3,30.3 135.3,34.1 142,39.2C148.7,44.3 148.7,48.1 142,53.2C135.3,58.3 135.3,62.1 142,67.2C148.7,72.3 148.7,76.1 142,81.2C135.3,86.3 135.3,90.1 142,95.2C148.7,100.3 148.7,104.1 142,109.2L0,109.2Z' fill='%23000' fill-opacity='0.28'/%3E%3C/svg%3E");
+@property --bu-wr {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
 }
 :root[data-wave]::view-transition-old(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 :root[data-wave]::view-transition-new(root) {
-  animation: bu-theme-wave-r 0.85s cubic-bezier(0.5, 0.05, 0.35, 1) both;
   mix-blend-mode: normal;
-  -webkit-mask: var(--bu-wave-r) no-repeat 0 0 / 260% 100%;
-  mask: var(--bu-wave-r) no-repeat 0 0 / 260% 100%;
+  -webkit-mask-image: radial-gradient(
+    circle at var(--bu-wx) var(--bu-wy),
+    #000 var(--bu-wr),
+    rgba(0, 0, 0, 0.62) calc(var(--bu-wr) + 1px),
+    rgba(0, 0, 0, 0.62) calc(var(--bu-wr) + 5px),
+    transparent calc(var(--bu-wr) + 8px),
+    transparent calc(var(--bu-wr) + 30px),
+    rgba(0, 0, 0, 0.4) calc(var(--bu-wr) + 33px),
+    rgba(0, 0, 0, 0.4) calc(var(--bu-wr) + 36px),
+    transparent calc(var(--bu-wr) + 39px),
+    transparent calc(var(--bu-wr) + 64px),
+    rgba(0, 0, 0, 0.22) calc(var(--bu-wr) + 67px),
+    rgba(0, 0, 0, 0.22) calc(var(--bu-wr) + 69px),
+    transparent calc(var(--bu-wr) + 72px)
+  );
+  mask-image: radial-gradient(
+    circle at var(--bu-wx) var(--bu-wy),
+    #000 var(--bu-wr),
+    rgba(0, 0, 0, 0.62) calc(var(--bu-wr) + 1px),
+    rgba(0, 0, 0, 0.62) calc(var(--bu-wr) + 5px),
+    transparent calc(var(--bu-wr) + 8px),
+    transparent calc(var(--bu-wr) + 30px),
+    rgba(0, 0, 0, 0.4) calc(var(--bu-wr) + 33px),
+    rgba(0, 0, 0, 0.4) calc(var(--bu-wr) + 36px),
+    transparent calc(var(--bu-wr) + 39px),
+    transparent calc(var(--bu-wr) + 64px),
+    rgba(0, 0, 0, 0.22) calc(var(--bu-wr) + 67px),
+    rgba(0, 0, 0, 0.22) calc(var(--bu-wr) + 69px),
+    transparent calc(var(--bu-wr) + 72px)
+  );
+  animation: bu-theme-ripple 1s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-:root[data-wave='l']::view-transition-new(root) {
-  animation-name: bu-theme-wave-l;
-  -webkit-mask-image: var(--bu-wave-l);
-  mask-image: var(--bu-wave-l);
-  -webkit-mask-position: 100% 0;
-  mask-position: 100% 0;
-}
-@keyframes bu-theme-wave-r {
+@keyframes bu-theme-ripple {
   from {
-    -webkit-mask-position: 0 0;
-    mask-position: 0 0;
+    --bu-wr: 0px;
   }
   to {
-    -webkit-mask-position: 100% 0;
-    mask-position: 100% 0;
-  }
-}
-@keyframes bu-theme-wave-l {
-  from {
-    -webkit-mask-position: 100% 0;
-    mask-position: 100% 0;
-  }
-  to {
-    -webkit-mask-position: 0 0;
-    mask-position: 0 0;
+    --bu-wr: var(--bu-wmax);
   }
 }
 :root.bu-theme-fade,
@@ -482,4 +494,24 @@
     box-shadow 0.4s ease,
     fill 0.4s ease,
     stroke 0.4s ease !important;
+}
+
+/*
+ * Вертикальные границы между столбцами таблиц (доработки 29.11.2026, компактный интерфейс, п. 4;
+ * прототип v176 css/compact.css): `bu-vlines` — на ПК (на телефоне строки — карточками), у строки
+ * группы и ячейки на всю строку черты нет; `bu-vlines-all` — и на телефоне: таблицы, которые там
+ * остаются таблицами («Ввод за месяц», «Кто что сдаёт»).
+ */
+@media (min-width: 768px) {
+  :is(.bu-vlines, .bu-vlines-all) :is(th, td):not(:first-child) {
+    border-left: 1px solid var(--bu-border);
+  }
+  .bu-vlines td[colspan] {
+    border-left: 0;
+  }
+}
+@media (max-width: 767px) {
+  .bu-vlines-all :is(th, td):not(:first-child) {
+    border-left: 1px solid var(--bu-border);
+  }
 }

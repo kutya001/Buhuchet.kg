@@ -1,7 +1,9 @@
 'use client';
 
+import { LOGO_LINK_SECONDS } from '@buhuchet/domain';
 import {
   OrgExtApi,
+  OrgLogoLink,
   OrgPolicy,
   OrgPolicyHistory,
   OrgProfile,
@@ -23,6 +25,23 @@ const json = async <T>(res: JsonResponse, parse: (v: unknown) => T) => {
   if (!res.ok) throw await apiFailure(res);
   return parse(await res.json());
 };
+
+/**
+ * Логотип организации для значка левой панели и меню «≡ Другие модули» (доработки 29.11.2026,
+ * компактный интерфейс, п. 8; прототип v176 `orgAv`): ссылка на 15 минут (GET /api/org/logo),
+ * логотипа нет — null и значок здания. Перечитывается до конца срока ссылки и после правки
+ * «Основного» (`useOrgRefresh` — ключ под `['org']`).
+ */
+export const orgLogoQuery = queryOptions({
+  queryKey: ['org', 'logo'],
+  queryFn: async () => {
+    const res = await api.api.org.logo.$get();
+    if (res.status === 404) return null;
+    return json(res, (v) => OrgLogoLink.parse(v));
+  },
+  staleTime: (LOGO_LINK_SECONDS - 60) * 1000,
+  refetchInterval: (LOGO_LINK_SECONDS - 60) * 1000,
+});
 
 /** «Основное»: название, ИНН, адрес, телефон, руководитель, адрес страницы, ссылка на логотип. */
 export const orgProfileQuery = queryOptions({

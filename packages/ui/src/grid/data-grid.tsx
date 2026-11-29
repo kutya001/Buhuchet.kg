@@ -15,6 +15,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -147,6 +148,11 @@ export interface DataGridProps<Row> {
   /** «В Excel» (по праву «Выгружать в Excel»): файл со всеми отфильтрованными записями собирает сервер. */
   onExport?: () => void;
   exporting?: boolean;
+  /**
+   * Своё в начале панели над списком (доработки 29.11.2026, компактный интерфейс; прототип v176
+   * `cfg.lead`): «Все / Сдать / Уплатить» «Отчётов», «Показать удалённые» «Финансов».
+   */
+  toolLead?: ReactNode;
   /** Название списка для экранного диктора, например «Сотрудники». */
   label: string;
   labels: GridLabels;
@@ -196,10 +202,20 @@ export function DataGrid<Row>({
   onClearSearch,
   onExport,
   exporting,
+  toolLead,
   label,
   labels,
 }: DataGridProps<Row>) {
   const phone = useMediaQuery(PHONE_QUERY);
+  const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
+  // До низа тянется основной список страницы — первый список на ней (прототип v178 `gridFill`:
+  // от того, где стоят кнопки добавления, не зависит — у «За период» «Показателей» они в строке
+  // периода, а таблица всё равно до низа). Списки в окнах страницы не имеют.
+  useGridFill(
+    rootEl,
+    !phone,
+    `${settings.view ?? ''}|${data?.page ?? ''}|${data?.total ?? ''}|${loading}|${error}`,
+  );
   const toast = useToast();
   const errorReport = useContext(GridErrorReportContext);
   const columns = useMemo(
@@ -378,46 +394,55 @@ export function DataGrid<Row>({
   let body: ReactNode;
   if (error) {
     body = (
-      <EmptyState
-        icon="alert"
-        title={labels.loadError}
-        text={errorText ?? labels.loadErrorText}
-        actions={
-          onRetry
-            ? [
-                {
-                  id: 'retry',
-                  label: labels.retry,
-                  icon: 'refresh',
-                  primary: true,
-                  onClick: onRetry,
-                },
-              ]
-            : []
-        }
-      >
-        {errorReport ? (
-          <button
-            type="button"
-            data-grid-report=""
-            className={`${linkButtonClass()} inline-flex items-center gap-1.5`}
-            onClick={() => errorReport.report(labels.loadError)}
-          >
-            <Icon name="alert" size="sm" />
-            {errorReport.label}
-          </button>
-        ) : null}
-      </EmptyState>
+      <div data-grid-state="" className="flex flex-col">
+        <EmptyState
+          icon="alert"
+          title={labels.loadError}
+          text={errorText ?? labels.loadErrorText}
+          actions={
+            onRetry
+              ? [
+                  {
+                    id: 'retry',
+                    label: labels.retry,
+                    icon: 'refresh',
+                    primary: true,
+                    onClick: onRetry,
+                  },
+                ]
+              : []
+          }
+        >
+          {errorReport ? (
+            <button
+              type="button"
+              data-grid-report=""
+              className={`${linkButtonClass()} inline-flex items-center gap-1.5`}
+              onClick={() => errorReport.report(labels.loadError)}
+            >
+              <Icon name="alert" size="sm" />
+              {errorReport.label}
+            </button>
+          ) : null}
+        </EmptyState>
+      </div>
     );
   } else if (!data || loading) {
     body = <GridSkeleton />;
   } else if (data.total === 0) {
-    body =
-      filterKeys.length || searching ? (
-        <NothingFound title={labels.notFound} resetLabel={labels.resetFilters} onReset={resetAll} />
-      ) : (
-        empty
-      );
+    body = (
+      <div data-grid-state="" className="flex flex-col">
+        {filterKeys.length || searching ? (
+          <NothingFound
+            title={labels.notFound}
+            resetLabel={labels.resetFilters}
+            onReset={resetAll}
+          />
+        ) : (
+          empty
+        )}
+      </div>
+    );
   } else if (onBoard) {
     body = board ? (
       <GridBoard
@@ -508,6 +533,7 @@ export function DataGrid<Row>({
 
   return (
     <div
+      ref={setRootEl}
       data-grid
       data-density={settings.density ?? 'normal'}
       data-view={view}
@@ -533,6 +559,8 @@ export function DataGrid<Row>({
             : undefined
         }
         phone={phone}
+        toolLead={toolLead}
+        dock={!phone}
         total={error ? null : total}
         caption={caption}
         selection={
@@ -828,4 +856,92 @@ export function GridSkeleton() {
       ))}
     </div>
   );
+}
+
+/** Сколько места под списком допускается, чтобы он ещё тянулся до низа (прототип `gridFill`). */
+const FILL_BELOW_MAX = 140;
+/** Ниже таблица не сжимается: иначе страница прокручивается, а таблица прежней высоты. */
+const FILL_MIN = 320;
+
+/**
+ * Таблица основного списка страницы — до низа рабочей области (доработки 29.11.2026, v178; прототип
+ * `gridFill` в ui/shell.js): строка страниц стоит у нижнего края, строки прокручиваются внутри
+ * таблицы; строк мало — рамка всё равно до низа; записей нет — блок «Здесь пока пусто» тоже до низа,
+ * надпись по центру; на «Доске» — столбцы. Только ПК и вид «Таблица» или «Доска»; над списком так много,
+ * что страница всё равно прокручивается (высота меньше 320 px), или под списком есть другое
+ * содержимое — прежняя высота. Пересчёт — при смене вида, фильтра, страницы, размера окна и
+ * содержимого страницы.
+ */
+function useGridFill(root: HTMLDivElement | null, on: boolean, key: string) {
+  useLayoutEffect(() => {
+    if (!root) return;
+    const page = root.closest<HTMLElement>('[data-page]');
+    const pane = root.closest<HTMLElement>('main');
+    const parts = () =>
+      [...root.children].filter(
+        (x): x is HTMLElement =>
+          x instanceof HTMLElement &&
+          (x.hasAttribute('data-grid-scroll') ||
+            x.hasAttribute('data-grid-board') ||
+            x.hasAttribute('data-grid-state')),
+      );
+    const clear = () => {
+      for (const x of parts()) {
+        if (!x.hasAttribute('data-fill')) continue;
+        x.style.height = x.style.maxHeight = x.style.minHeight = x.style.justifyContent = '';
+        x.removeAttribute('data-fill');
+      }
+      page?.removeAttribute('data-fill');
+    };
+    if (!on || !page || !pane) {
+      clear();
+      return;
+    }
+    const fit = () => {
+      clear();
+      if (page.querySelector('[data-grid]') !== root) return;
+      const view = root.dataset.view;
+      if (view !== 'table' && view !== 'kanban') return;
+      const gs = parts()[0];
+      if (!gs || !gs.offsetHeight) return;
+      const table = !gs.hasAttribute('data-grid-state');
+      page.setAttribute('data-fill', '');
+      const pb = parseFloat(getComputedStyle(page).paddingBottom) || 0;
+      if (
+        page.getBoundingClientRect().bottom - pb - root.getBoundingClientRect().bottom >
+        FILL_BELOW_MAX
+      ) {
+        page.removeAttribute('data-fill');
+        return;
+      }
+      const h0 = gs.offsetHeight;
+      const target = Math.floor(h0 + pane.clientHeight - page.offsetHeight);
+      if (target < Math.max(FILL_MIN, table ? 0 : h0)) {
+        page.removeAttribute('data-fill');
+        return;
+      }
+      gs.setAttribute('data-fill', '');
+      if (table) {
+        gs.style.maxHeight = 'none';
+        gs.style.height = `${target}px`;
+      } else {
+        gs.style.minHeight = `${target}px`;
+        gs.style.justifyContent = 'center';
+      }
+    };
+    fit();
+    let frame = 0;
+    const soon = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    const observer = new ResizeObserver(soon);
+    observer.observe(pane);
+    observer.observe(page);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      clear();
+    };
+  }, [root, on, key]);
 }

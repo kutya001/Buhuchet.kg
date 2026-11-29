@@ -398,6 +398,45 @@ export async function openGrouping(page: Page): Promise<Locator> {
 }
 
 /**
+ * Ряд вкладок модуля, который сейчас на виду: на ПК — в верхней панели (доработки 29.11.2026,
+ * компактный интерфейс, п. 2), на телефоне — строкой под ней.
+ */
+export function tabRow(page: Page): Locator {
+  return page.locator('[data-top-tabs] [role=tablist], [data-tabrow]').locator('visible=true');
+}
+
+/**
+ * Открыть вкладку модуля по названию: на ПК вкладка, которой не хватило места в верхней панели,
+ * открывается из «Ещё N» (доработки 29.11.2026, v176); на телефоне — строка вкладок под панелью.
+ */
+export async function openTab(page: Page, name: string | RegExp): Promise<void> {
+  await expect(async () => {
+    const tab = tabRow(page).getByRole('tab', { name });
+    if (await tab.count()) {
+      await tab.first().click({ timeout: 1_000 });
+      return;
+    }
+    await page.locator('header [data-top-more]').click({ timeout: 1_000 });
+    await page.getByRole('menuitem', { name }).click({ timeout: 1_000 });
+  }).toPass();
+}
+
+/**
+ * Общее поле поиска верхней панели: свёрнуто в лупу «Поиск» и на ПК (доработки 29.11.2026, компактный
+ * интерфейс, п. 2), и на телефоне — раскрыть, если оно не на виду. Возвращает поле.
+ */
+export async function openSearch(page: Page): Promise<Locator> {
+  const box = page.locator('header [role=search] input[type=search]');
+  // Нажатие до того, как React подхватил страницу, теряется — повторить.
+  await expect(async () => {
+    if (!(await box.isVisible()))
+      await page.locator('header [data-search-open]').click({ timeout: 1_000 });
+    await expect(box).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  return box;
+}
+
+/**
  * «Статистика» модуля по умолчанию скрыта и на ПК, и на телефоне (прототип v88, docs/deviations.md
  * п. И-1): показать плашки-итоги кнопкой, если они ещё не показаны. Выбор запоминается за
  * пользователем, поэтому показанные плашки второй раз не скрываются. Нажатие, попавшее до ответа

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { themeChangeKind, waveSide } from './browser';
+import { themeChangeKind, waveOrigin } from './browser';
 
-describe('смена темы волной (прототип v88, ui/shell.js setTheme)', () => {
+describe('смена темы круговой волной (прототип v179, ui/shell.js setTheme)', () => {
   it('«Уменьшить движение» — тема меняется сразу, даже если браузер умеет волну', () => {
     expect(themeChangeKind(true, true)).toBe('instant');
     expect(themeChangeKind(true, false)).toBe('instant');
@@ -12,16 +12,22 @@ describe('смена темы волной (прототип v88, ui/shell.js se
     expect(themeChangeKind(false, false)).toBe('fade');
   });
 
-  it('волна идёт с той стороны экрана, где нажатая кнопка', () => {
-    // Кнопка темы верхней панели и лендинга — справа.
-    expect(waveSide({ left: 1300, width: 32 }, 1366)).toBe('r');
-    expect(waveSide({ left: 40, width: 32 }, 1366)).toBe('l');
-    // Ровно посередине — справа, как без кнопки.
-    expect(waveSide({ left: 667, width: 32 }, 1366)).toBe('r');
+  it('волна расходится из середины нажатой кнопки до дальнего угла экрана и ещё 90 px (прототип v179)', () => {
+    // Кнопка темы верхней панели — справа вверху: дальний угол — левый нижний.
+    expect(
+      waveOrigin({ left: 1300, top: 10, width: 32, height: 32 }, { width: 1366, height: 768 }),
+    ).toEqual({
+      x: 1316,
+      y: 26,
+      max: Math.ceil(Math.hypot(1316, 742)) + 90,
+    });
   });
 
-  it('кнопки нет или она скрыта (нулевая ширина) — волна справа', () => {
-    expect(waveSide(null, 390)).toBe('r');
-    expect(waveSide({ left: 0, width: 0 }, 390)).toBe('r');
+  it('кнопки нет или она скрыта (нулевая ширина) — волна от правого верхнего угла', () => {
+    const at = waveOrigin(null, { width: 390, height: 844 });
+    expect([at.x, at.y]).toEqual([366, 24]);
+    expect(
+      waveOrigin({ left: 0, top: 0, width: 0, height: 0 }, { width: 390, height: 844 }),
+    ).toEqual(at);
   });
 });

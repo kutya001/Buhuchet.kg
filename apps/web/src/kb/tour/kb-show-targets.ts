@@ -20,11 +20,13 @@ const CARD_MORE = '[data-window-foot] [aria-haspopup="menu"]';
 
 /** Общие элементы прототипа — у всех экранов одинаковые. */
 const SHARED_TARGETS: Readonly<Record<string, string>> = {
-  '#tabs': '[data-tabrow]',
+  // ПК: вкладки в верхней панели, телефон — строкой под ней (доработки 29.11.2026, п. 2).
+  '#tabs': '[data-top-tabs] [role=tablist] || [data-tabrow]',
   '#stat-btn': '[data-stats-toggle]',
   '#add-btn': '[data-add-button="button"]',
   '#fab': '[data-add-button="fab"]',
-  '.search': '[role=search]',
+  // ПК: поле раскрыто — оно, иначе лупа (доработки 29.11.2026, п. 2).
+  '.search': '[role=search] || [data-search-open]',
   '#q-open': '[data-search-open]',
   '#tb-title': '[data-page-title]',
   '#theme': '[data-theme-toggle]',

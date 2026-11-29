@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
-import { signIn, uniqueLogin } from './helpers';
+import { signIn, uniqueLogin, openSearch } from './helpers';
 
 // Общее для сквозных тестов Админки. Администратор свой на каждый тест и проект: его создаёт
 // `pnpm db:create-admin` (база сайта — та же, что в .env), временный пароль сразу меняется через API.
@@ -70,8 +70,6 @@ export const uniqueInn = () =>
 
 /** Общий поиск по вкладке (на телефоне — кнопкой «Поиск» в верхней панели). */
 export async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile && !(await page.getByRole('searchbox').first().isVisible())) {
-    await page.getByRole('button', { name: 'Поиск', exact: true }).click();
-  }
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(text);
 }

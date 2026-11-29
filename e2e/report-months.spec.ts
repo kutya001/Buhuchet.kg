@@ -13,6 +13,7 @@ import {
   uniqueChat,
   uniqueLogin,
   WEBHOOK_SECRET,
+  openSearch,
 } from './helpers';
 import { asOwner, manualReport, newContractor, prepay } from './reports';
 
@@ -27,7 +28,7 @@ const uniqueWord = (prefix: string) =>
 
 /** Общий поиск по вкладке (на телефоне — кнопкой «Поиск» в верхней панели). */
 async function search(page: Page, isMobile: boolean, text: string) {
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(text);
 }
 

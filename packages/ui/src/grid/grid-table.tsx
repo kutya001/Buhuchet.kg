@@ -324,7 +324,7 @@ export function GridTable<Row>({
       <table
         aria-label={label}
         style={{ width: tableWidth }}
-        className={`min-w-full table-fixed border-separate border-spacing-0 tabular-nums ${compact ? '[&_[data-pill]]:leading-[17px]' : ''}`}
+        className={`bu-vlines min-w-full table-fixed border-separate border-spacing-0 tabular-nums ${compact ? '[&_[data-pill]]:leading-[17px]' : ''}`}
       >
         <colgroup>
           {selection && <col style={{ width: SELECT_WIDTH }} />}

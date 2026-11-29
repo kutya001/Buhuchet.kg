@@ -197,18 +197,24 @@ export function SideNav({
 
 /**
  * Организация внизу левой панели (прототип `.orgbtn`): значок, название и строка под ним; нажатие
- * открывает окно профиля организации (прототип `orgProfileDlg`).
+ * открывает окно профиля организации (прототип `orgProfileDlg`). `logo` — адрес картинки логотипа
+ * (доработки 29.11.2026, компактный интерфейс, п. 8; прототип v176 `orgAv`): есть — логотип вместо
+ * значка здания; картинка не открылась — `onLogoError`, значок здания до новой ссылки.
  */
 export function SideOrg({
   name,
   sub,
   title,
   onClick,
+  logo,
+  onLogoError,
 }: {
   name: string;
   sub: string;
   title: string;
   onClick: () => void;
+  logo?: string | null;
+  onLogoError?: () => void;
 }) {
   return (
     <button
@@ -218,9 +224,25 @@ export function SideOrg({
       data-side-org=""
       className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent p-2 text-left text-ink hover:bg-hover md:group-data-[nav=hidden]/app:relative md:group-data-[nav=hidden]/app:justify-center md:group-data-[nav=hidden]/app:px-0 md:group-data-[nav=hidden]/app:py-1.5"
     >
-      <span className="grid h-[30px] w-[30px] flex-none place-items-center rounded-[9px] bg-btn text-muted shadow-flat">
-        <Icon name="landmark" size="sm" />
-      </span>
+      {logo ? (
+        <span
+          data-side-org-logo=""
+          className="grid h-[30px] w-[30px] flex-none place-items-center overflow-hidden rounded-[9px] bg-pane shadow-flat"
+        >
+          {/* Название организации — рядом, картинка только украшает. */}
+          <img
+            src={logo}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="block h-full w-full object-contain"
+            onError={onLogoError}
+          />
+        </span>
+      ) : (
+        <span className="grid h-[30px] w-[30px] flex-none place-items-center rounded-[9px] bg-btn text-muted shadow-flat">
+          <Icon name="landmark" size="sm" />
+        </span>
+      )}
       <span className={`min-w-0 ${MINI_TEXT}`}>
         <span className="block truncate text-[13px] leading-[1.2] font-[650]">{name}</span>
         <span className="block text-[11.5px] text-faint">{sub}</span>

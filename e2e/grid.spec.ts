@@ -12,6 +12,7 @@ import {
   settledBox,
   signIn,
   uniqueLogin,
+  openSearch,
 } from './helpers';
 
 // Общий список записей (UnifiedDataGrid, задачи #14–#16) на списке сотрудников через настоящий
@@ -332,7 +333,7 @@ test.describe('Списки: UnifiedDataGrid', () => {
     await expect(grid.locator('[data-chip="active"]')).toContainText('Статус: Активен');
 
     // Поиск по редкому слову вместе с фильтром: остаётся один активный бухгалтер.
-    if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+    await openSearch(page);
     const searched = page.waitForResponse(listWith('q', word));
     await page.getByRole('searchbox').fill(word);
     const found = (await (await searched).json()) as StaffPage;
@@ -447,7 +448,7 @@ test.describe('Списки: UnifiedDataGrid', () => {
     await expect(grid).toHaveAttribute('data-view', isMobile ? 'cards' : 'table');
 
     // Поиск: на телефоне — кнопкой «Поиск» в верхней панели.
-    if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+    await openSearch(page);
     const searched = page.waitForResponse(listWith('q', word));
     await page.getByRole('searchbox').fill(word);
     expect(((await (await searched).json()) as StaffPage).total).toBe(2);

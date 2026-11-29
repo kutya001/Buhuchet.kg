@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { cardTab, defaultResponsible, editSection } from './helpers';
+import { cardTab, defaultResponsible, editSection, openSearch } from './helpers';
 import { orgWithTypes } from './orgs';
 import { assign, newContractor } from './reports';
 
@@ -51,7 +51,7 @@ test('(проверка прототипа v84) дата начала обслу
 
   await page.goto('/app/cps/all');
   await expect(rows(page).first()).toBeVisible();
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(word);
   await rows(page).filter({ hasText: name }).first().getByText(name, { exact: true }).click();
   const card = page.getByRole('dialog', { name });
@@ -138,7 +138,7 @@ test('(проверка прототипа v84) дата начала обслу
     expect(created.status(), await created.text()).toBe(201);
     await page.goto('/app/cps/all');
     await expect(rows(page).first()).toBeVisible();
-    if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+    await openSearch(page);
     await page.getByRole('searchbox').first().fill(oneWord);
     await rows(page)
       .filter({ hasText: oneName })

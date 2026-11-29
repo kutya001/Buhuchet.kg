@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { cardTab, closeWindow, DEMO_PASSWORD, openCardFold, signIn } from './helpers';
+import { cardTab, closeWindow, DEMO_PASSWORD, openCardFold, signIn, openSearch } from './helpers';
 import { asOwner, manualReport, newContractor } from './reports';
 
 // Карточка контрагента: главная кнопка вкладки в подвале, настройки оплаты «сразу» с «Отменить» и
@@ -46,7 +46,7 @@ async function openCard(
 ): Promise<Locator> {
   await page.goto('/app/cps/all');
   await expect(page.locator('[data-grid]')).toBeVisible();
-  if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+  await openSearch(page);
   await page.getByRole('searchbox').first().fill(word);
   await expect(row(page, cp.id)).toHaveCount(1);
   await row(page, cp.id).getByText(name, { exact: true }).click();

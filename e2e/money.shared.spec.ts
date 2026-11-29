@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, settledBox, signIn } from './helpers';
+import { DEMO_PASSWORD, settledBox, signIn, openSearch } from './helpers';
 
 // Деньги: реквизиты для переводов (задача 2.18). Счета организации общие для всей демо-организации,
 // а «Основной» меняется и у соседних счетов, поэтому файл *.shared.spec.ts — по одному, сначала на ПК,
@@ -230,7 +230,7 @@ test.describe('Этап 2. Деньги: реквизиты организаци
       expect(JSON.stringify(await seen.json())).toContain('+996700330441');
       await ownerPage.goto('/app/staff/list');
       // Другие тесты добавляют сотрудников: строка Мээрим может уйти со страницы — ищем по имени.
-      if (isMobile) await ownerPage.getByRole('button', { name: 'Поиск', exact: true }).click();
+      await openSearch(ownerPage);
       await ownerPage.getByRole('searchbox').first().fill(me.employee.fullName);
       await ownerPage
         .locator('[data-grid] [data-id]')

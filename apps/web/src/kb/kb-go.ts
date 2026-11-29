@@ -31,6 +31,10 @@ export interface KbTarget {
 
 /** Строки списка: таблица на ПК и карточки на телефоне. */
 const LIST = '[data-grid-scroll], [data-grid-cards]';
+/** Ряд вкладок: на ПК — в верхней панели, на телефоне — строкой под ней (доработки 29.11.2026, п. 2). */
+const TABS = '[data-top-tabs] [role=tablist], [data-tabrow]';
+/** Поиск: на ПК поле раскрыто — оно, иначе лупа (доработки 29.11.2026, п. 2). */
+const SEARCH = '[role=search], [data-search-open]';
 
 /**
  * Вариант «+ Добавить» → «Токен» от «Перейти» шага «Выпустить API-токен»: при выключенном «Внешнем
@@ -85,7 +89,7 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
     open: { add: 'mass' },
   },
   matrix: { module: 'reports', tab: 'matrix', flash: '[data-matrix], main' },
-  rtabs: { module: 'reports', tab: 'week', flash: '[data-tabrow]' },
+  rtabs: { module: 'reports', tab: 'week', flash: TABS },
   // Сдача и подтверждение (задача 2.14): «На неделе» и «Ожидают подтверждения»; массовая отметка,
   // «Создать уточнённый» (меню сданного), «Не требуется» и шкала — список «Все».
   submit: { module: 'reports', tab: 'week', flash: LIST },
@@ -146,13 +150,13 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   // «Главная» (2.34): плашки «Сводки» (на телефоне скрыты — тогда экран) и экран «Аналитики».
   today: { module: 'home', tab: 'today', flash: '[data-plates], main' },
   anl: { module: 'home', tab: 'analytics', flash: 'main' },
-  search: { module: null, flash: '[role=search]', phoneFlash: '[data-search-open]' },
+  search: { module: null, flash: SEARCH, phoneFlash: '[data-search-open]' },
   // На списке контрагентов (2.10), как в прототипе.
   cols: { module: 'cps', tab: 'all', flash: 'main [data-grid-columns-button]' },
   grp: { module: 'cps', tab: 'all', flash: 'main [data-grid-group-button]' },
   xls: { module: 'cps', tab: 'all', flash: 'main [data-grid-export]' },
   stats: { module: 'reports', tab: 'week', flash: '[data-stats-toggle]' },
-  swipe: { module: 'reports', tab: 'week', flash: '[data-tabrow]' },
+  swipe: { module: 'reports', tab: 'week', flash: TABS },
   // «Сообщить об ошибке или опечатке» (пакет 28.11, этап 3): своего места у шага в прототипе нет —
   // подсвечивается экран (`kbBind`: `#mbody`).
   rqbug: { module: null, flash: 'main' },

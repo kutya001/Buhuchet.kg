@@ -10,13 +10,14 @@ import {
   type GroupAggChoice,
 } from '@buhuchet/domain';
 import type { ListSort } from '@buhuchet/domain';
-import { useId, useState, type DragEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { ActionList, ActionMenu, type ActionEntry } from '../action-menu';
 import { buttonClass, iconButtonClass, TOUCH_AREA } from '../button';
 import { FloatingPanel } from '../floating';
 import { inputClass } from '../form';
 import { Icon } from '../icon';
 import { Popover } from '../popover';
+import { DockSlot } from '../shell/dock';
 import { withGroup } from './grid-groups';
 import {
   gridViews,
@@ -81,6 +82,13 @@ interface ToolbarProps<Row> {
   exporting?: boolean;
   /** Телефон: «Фильтр», «Сортировка» и «Выбрать несколько» под «⋯» (прототип v139). */
   phoneTools?: GridPhoneTools;
+  /**
+   * Своё в начале панели (прототип v176 `cfg.lead`, v177 `.pg-dock`): «Все / Сдать / Уплатить»
+   * «Отчётов», «Показать удалённые» «Финансов». На телефоне — первой строкой панели.
+   */
+  toolLead?: ReactNode;
+  /** Место для кнопок добавления оболочки в конце панели (ПК; список не в окне). */
+  dock?: boolean;
   labels: GridLabels;
 }
 
@@ -165,6 +173,8 @@ export function GridToolbar<Row>({
   onExport,
   exporting = false,
   phoneTools,
+  toolLead,
+  dock = false,
   labels,
 }: ToolbarProps<Row>) {
   const keys = columns.map((c) => c.key);
@@ -191,6 +201,11 @@ export function GridToolbar<Row>({
   if (phone) {
     return (
       <div className="flex min-h-[33px] flex-wrap items-center gap-2" data-grid-tools="phone">
+        {toolLead ? (
+          <div className="flex min-w-0 flex-[1_1_100%] items-center" data-grid-lead>
+            {toolLead}
+          </div>
+        ) : null}
         {lead}
         <div className="flex-1" />
         <PhoneTools
@@ -215,9 +230,14 @@ export function GridToolbar<Row>({
   }
 
   return (
-    <div className="flex min-h-[33px] flex-wrap items-center gap-2">
+    <PcToolbarRow>
+      {toolLead ? (
+        <div className="flex min-w-0 items-center" data-grid-lead>
+          {toolLead}
+        </div>
+      ) : null}
       {lead}
-      <div className="flex-1" />
+      <div className="flex-1" data-grid-grow />
       {!fixedView && (
         <div
           role="group"
@@ -236,7 +256,7 @@ export function GridToolbar<Row>({
               className={`inline-flex min-h-[26px] cursor-pointer items-center gap-1.5 rounded-md border-0 px-2.5 py-1 text-[12.5px] font-[550] ${view === v ? 'bg-raised text-ink shadow-flat-strong' : 'bg-transparent text-muted'}`}
             >
               <Icon name={VIEW_ICON[v]} size="sm" />
-              <span>{labels[v]}</span>
+              <span className="group-data-t2/gt:sr-only">{labels[v]}</span>
             </button>
           ))}
         </div>
@@ -258,7 +278,7 @@ export function GridToolbar<Row>({
               className={buttonClass('default', 'sm')}
             >
               <Icon name="layers" size="sm" />
-              {boardLabel}
+              <span className="group-data-t1/gt:sr-only">{boardLabel}</span>
             </button>
           )}
         >
@@ -293,7 +313,7 @@ export function GridToolbar<Row>({
               className={buttonClass('default', 'sm')}
             >
               <Icon name="layers" size="sm" />
-              {groupLabel}
+              <span className="group-data-t1/gt:sr-only">{groupLabel}</span>
             </button>
           )}
         >
@@ -325,11 +345,11 @@ export function GridToolbar<Row>({
             aria-controls={id}
             aria-haspopup="dialog"
             data-grid-columns-button
-            title={kanban ? labels.boardFieldsHint : undefined}
+            title={kanban ? labels.boardFieldsHint : columnsLabel}
             className={buttonClass('default', 'sm')}
           >
             <Icon name="columns" size="sm" />
-            {columnsLabel}
+            <span className="group-data-t1/gt:sr-only">{columnsLabel}</span>
           </button>
         )}
       >
@@ -385,11 +405,62 @@ export function GridToolbar<Row>({
           className={buttonClass('default', 'sm')}
         >
           <Icon name="download" size="sm" />
-          {labels.excel}
+          <span className="group-data-t1/gt:sr-only">{labels.excel}</span>
         </button>
       )}
+      {dock ? <DockSlot /> : null}
+    </PcToolbarRow>
+  );
+}
+
+/** Строка панели ПК со ступенями подгонки `data-t1`…`data-t3` (`useToolbarFit`). */
+function PcToolbarRow({ children }: { children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+  useToolbarFit(root);
+  return (
+    <div
+      ref={root}
+      data-grid-tools="pc"
+      className="group/gt flex min-h-[33px] flex-wrap items-center gap-2"
+    >
+      {children}
     </div>
   );
+}
+
+/**
+ * Панель над списком не помещается в ряд (доработки 29.11.2026, v177; прототип `gtFit`): сначала
+ * «Группировка», «Столбцы», «В Excel» и отдельные кнопки добавления только значками (подпись — в
+ * подсказке), потом и «Таблица / Карточки / Доска» значками, потом «+ Добавить» знаком «+»; дальше
+ * ряд переносится. Шаги — атрибуты `data-t1`…`data-t3` панели.
+ */
+function useToolbarFit(root: { current: HTMLDivElement | null }) {
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const wraps = () => {
+      const rects = [...el.children]
+        .filter((x) => (x as HTMLElement).offsetWidth > 0 && !x.hasAttribute('data-grid-grow'))
+        .map((x) => x.getBoundingClientRect());
+      return (
+        rects.length > 1 &&
+        Math.max(...rects.map((r) => r.top)) >= Math.min(...rects.map((r) => r.bottom)) - 1
+      );
+    };
+    const fit = () => {
+      for (const k of ['t1', 't2', 't3']) el.removeAttribute(`data-${k}`);
+      for (const k of ['t1', 't2', 't3']) if (wraps()) el.setAttribute(`data-${k}`, '');
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    const watch = new MutationObserver(fit);
+    watch.observe(el, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      watch.disconnect();
+    };
+  }, [root]);
 }
 
 /** Пункты «Настроек вида»: плотность, ширина и «Сбросить вид». */

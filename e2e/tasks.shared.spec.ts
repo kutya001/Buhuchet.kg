@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { platformAdmin } from './admin';
-import { DEMO_PASSWORD, expandCard, signIn } from './helpers';
+import { DEMO_PASSWORD, expandCard, signIn, openSearch } from './helpers';
 
 // «Задачи» (задача 2.23, #79): выключенная в учётной политике «Задачи требуют подтверждения» и
 // «Категории задач» в Админке. Меняет общую запись демо-организации и создаёт администратора
@@ -30,7 +30,6 @@ test.describe('Этап 2: задачи — учётная политика', ()
     page,
     playwright,
     baseURL,
-    isMobile,
   }) => {
     const origin = new URL(baseURL!).origin;
     const owner = await playwright.request.newContext({ baseURL });
@@ -51,7 +50,7 @@ test.describe('Этап 2: задачи — учётная политика', ()
       await form.getByRole('button', { name: 'Поставить задачу' }).click();
       await expect(form).toBeHidden();
 
-      if (isMobile) await page.getByRole('button', { name: 'Поиск', exact: true }).click();
+      await openSearch(page);
       await page.getByRole('searchbox').first().fill(title);
       const row = page.locator('[data-grid] [data-id]').filter({ hasText: title });
       await expect(row).toHaveCount(1);
