@@ -27,6 +27,20 @@ function bishkekDay(shift = 0): string {
   return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 }
 
+/**
+ * Тест сверяет «сегодня» и «вчера» по Бишкеку с активностью, которую сам создаёт в начале. Если до полуночи
+ * по Бишкеку меньше двух минут, ждём её: иначе действия владельца попадают во вчера, а проверки идут уже
+ * по новому дню (ручной полный CI 29.11 в 00:00 по Бишкеку, типовая ошибка № 95). Ожидание — до известного
+ * момента, а не «на всякий случай»; предел теста продлевается на это время.
+ */
+async function notNearBishkekMidnight() {
+  const now = Date.now() + 6 * 3600_000;
+  const left = 86_400_000 - (now % 86_400_000);
+  if (left > 120_000) return;
+  test.setTimeout(test.info().timeout + left + 5_000);
+  await new Promise((resolve) => setTimeout(resolve, left + 1_000));
+}
+
 /** «Статистика» по умолчанию скрыта (прототип v88) — показать плашки. */
 async function showPlates(page: Page, screen: Locator) {
   await expect(screen.locator('[data-activity-chart]')).toBeVisible();
@@ -59,6 +73,7 @@ test.describe('«Главная» → «Активность»', () => {
     baseURL,
     isMobile,
   }) => {
+    await notNearBishkekMidnight();
     const origin = new URL(baseURL!).origin;
     await orgWithTypes(page.request, origin, false);
     const name = `ИП Активность ${uniqueLogin('a')}`;
