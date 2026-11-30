@@ -236,7 +236,13 @@ export const TechDbSchema = z
           .record(z.string(), z.object({ ru: z.string(), desc: z.string().default('') }))
           .default({}),
         sources: z
-          .array(z.object({ name: z.string(), ref: z.string().default(''), what: z.string().default('') }))
+          .array(
+            z.object({
+              name: z.string(),
+              ref: z.string().default(''),
+              what: z.string().default(''),
+            }),
+          )
           .default([]),
         maintain: z.array(z.string()).default([]),
       })

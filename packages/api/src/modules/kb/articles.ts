@@ -115,7 +115,8 @@ export async function articleBody(
   const screens: KbArticle['screens'] = {};
   if (blocks.some((b) => b.type === 'screen')) {
     const ui = await kbScreenUi(tx);
-    for (const b of blocks) if (b.type === 'screen') screens[b.module] = kbScreenBlocks(ui, b.module);
+    for (const b of blocks)
+      if (b.type === 'screen') screens[b.module] = kbScreenBlocks(ui, b.module);
   }
   return {
     id: article.id,

@@ -24,8 +24,7 @@ export const TDOC_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 export const TDOC_FN_NAME = /^[\w.]{1,80}$/;
 
 /** Ключ функции: имя без скобок и без схемы `app.` (прототип `tdFnKey`) — так её называют методы API. */
-export const tdocFnKey = (name: string): string =>
-  name.replace(/\(.*$/s, '').replace(/^app\./, '');
+export const tdocFnKey = (name: string): string => name.replace(/\(.*$/s, '').replace(/^app\./, '');
 
 /** Первая фраза описания (прототип `tdFirst`): не короче 20 знаков, до точки, «!» или «?». */
 export function tdocFirstSentence(text: string | null | undefined): string {
@@ -181,38 +180,40 @@ export interface TdocModule {
   feature: string | null;
 }
 
-const BIZ_INFO: Readonly<Record<(typeof MENU_MODULES)[number]['id'], [UiTextKey, UiTextKey, number]>> =
-  {
-    home: ['nav.home', 'nav.desc.home', 3],
-    cps: ['nav.counterparties', 'nav.desc.cps', 3],
-    reports: ['nav.reports', 'nav.desc.reports', 7],
-    fin: ['nav.finance', 'nav.desc.fin', 6],
-    projects: ['nav.projects', 'nav.desc.projects', 3],
-    kpi: ['nav.indicators', 'nav.desc.kpi', 5],
-    tasks: ['nav.tasks', 'nav.desc.tasks', 6],
-    files: ['nav.files', 'nav.desc.files', 2],
-    dm: ['nav.dm', 'nav.desc.dm_org', 3],
-    staff: ['nav.staff', 'nav.desc.staff', 3],
-    dicts: ['nav.dicts', 'nav.desc.dicts', 2],
-    org: ['nav.org', 'nav.desc.org', 3],
-    kb: ['kb.title', 'nav.desc.kb', 7],
-  };
+const BIZ_INFO: Readonly<
+  Record<(typeof MENU_MODULES)[number]['id'], [UiTextKey, UiTextKey, number]>
+> = {
+  home: ['nav.home', 'nav.desc.home', 3],
+  cps: ['nav.counterparties', 'nav.desc.cps', 3],
+  reports: ['nav.reports', 'nav.desc.reports', 7],
+  fin: ['nav.finance', 'nav.desc.fin', 6],
+  projects: ['nav.projects', 'nav.desc.projects', 3],
+  kpi: ['nav.indicators', 'nav.desc.kpi', 5],
+  tasks: ['nav.tasks', 'nav.desc.tasks', 6],
+  files: ['nav.files', 'nav.desc.files', 2],
+  dm: ['nav.dm', 'nav.desc.dm_org', 3],
+  staff: ['nav.staff', 'nav.desc.staff', 3],
+  dicts: ['nav.dicts', 'nav.desc.dicts', 2],
+  org: ['nav.org', 'nav.desc.org', 3],
+  kb: ['kb.title', 'nav.desc.kb', 7],
+};
 
-const ADM_INFO: Readonly<Record<(typeof ADMIN_MENU_MODULES)[number], [UiTextKey, UiTextKey, number]>> =
-  {
-    accounts: ['nav.accounts', 'nav.desc.accounts', 0],
-    orgs: ['nav.organizations', 'nav.desc.orgs', 4],
-    reqs: ['nav.reqs', 'nav.desc.reqs', 5],
-    afiles: ['nav.afiles', 'nav.desc.afiles', 3],
-    dm: ['nav.dm', 'nav.desc.dm', 5],
-    pdicts: ['nav.platform_dicts', 'nav.desc.pdicts', 20],
-    l10n: ['nav.l10n', 'nav.desc.l10n', 0],
-    kb: ['kb.title', 'nav.desc.kb', 5],
-    kbadm: ['nav.kb_content', 'nav.desc.kbadm', 6],
-    tdocs: ['nav.tdocs', 'nav.desc.tdocs', 7],
-    runs: ['nav.runs', 'nav.desc.runs', 2],
-    tg: ['nav.telegram', 'nav.desc.tg', 3],
-  };
+const ADM_INFO: Readonly<
+  Record<(typeof ADMIN_MENU_MODULES)[number], [UiTextKey, UiTextKey, number]>
+> = {
+  accounts: ['nav.accounts', 'nav.desc.accounts', 0],
+  orgs: ['nav.organizations', 'nav.desc.orgs', 4],
+  reqs: ['nav.reqs', 'nav.desc.reqs', 5],
+  afiles: ['nav.afiles', 'nav.desc.afiles', 3],
+  dm: ['nav.dm', 'nav.desc.dm', 5],
+  pdicts: ['nav.platform_dicts', 'nav.desc.pdicts', 20],
+  l10n: ['nav.l10n', 'nav.desc.l10n', 0],
+  kb: ['kb.title', 'nav.desc.kb', 5],
+  kbadm: ['nav.kb_content', 'nav.desc.kbadm', 6],
+  tdocs: ['nav.tdocs', 'nav.desc.tdocs', 7],
+  runs: ['nav.runs', 'nav.desc.runs', 2],
+  tg: ['nav.telegram', 'nav.desc.tg', 3],
+};
 
 /** Модули по порядку: организации, затем Админки (прототип `[...BIZ, ...ADM]`). */
 export const TDOC_MODULES: readonly TdocModule[] = [
@@ -343,10 +344,9 @@ export function tdocModuleTz(m: Pick<TdocModule, 'mode' | 'id'>): string {
 }
 
 /** Статья модуля в «Базе знаний» (прототип `tdMods`): включённая, о модуле, для всех или его режима. */
-export function tdocModuleArticle<A extends { mod?: string | null; aud?: string; active?: boolean }>(
-  m: Pick<TdocModule, 'mode' | 'id'>,
-  articles: readonly A[],
-): A | null {
+export function tdocModuleArticle<
+  A extends { mod?: string | null; aud?: string; active?: boolean },
+>(m: Pick<TdocModule, 'mode' | 'id'>, articles: readonly A[]): A | null {
   return (
     articles.find(
       (a) =>

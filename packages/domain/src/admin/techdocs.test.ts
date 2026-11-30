@@ -95,9 +95,13 @@ describe('модули', () => {
   });
 
   it('раздел ТЗ модуля (прототип tdTzOf)', () => {
-    expect(tdocModuleTz({ mode: 'biz', id: 'cps' })).toBe('Функционал Бизнес → Модуль «Контрагенты»');
+    expect(tdocModuleTz({ mode: 'biz', id: 'cps' })).toBe(
+      'Функционал Бизнес → Модуль «Контрагенты»',
+    );
     expect(tdocModuleTz({ mode: 'adm', id: 'l10n' })).toBe('Админка → Модуль «Локализация»');
-    expect(tdocModuleTz({ mode: 'adm', id: 'kb' })).toBe('Функционал Бизнес → Модуль «База знаний»');
+    expect(tdocModuleTz({ mode: 'adm', id: 'kb' })).toBe(
+      'Функционал Бизнес → Модуль «База знаний»',
+    );
     expect(tdocModuleTz({ mode: 'adm', id: 'reqs' })).toMatch(/^Доработки 28\.11\.2026/);
     expect(tdocModuleTz({ mode: 'adm', id: 'nothing' })).toBe('');
   });
@@ -145,7 +149,9 @@ describe('блок «Уроки и видео» статьи (прототип v
       { title: 'Шаг a', look: true },
       { title: 'Шаг d', look: false },
     ]);
-    expect(kbLearnSteps(steps, 'cps', { admin: false, can: (p) => p === 'createCp' })).toHaveLength(3);
+    expect(kbLearnSteps(steps, 'cps', { admin: false, can: (p) => p === 'createCp' })).toHaveLength(
+      3,
+    );
     expect(kbLearnSteps(steps, 'cps', { admin: true, can: () => false })).toHaveLength(3);
   });
 

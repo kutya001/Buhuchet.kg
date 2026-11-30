@@ -147,7 +147,9 @@ function tableRows(schema: TechDbSchema, api: ApiDocs, t: Translate): TdocRow[] 
         desc: tb.desc ?? '',
         rls: tb.rls ?? '',
         issue: tb.issue ?? '',
-        _q: [tb.ru, tb.name, tb.desc ?? '', ...tb.columns.map((c) => `${c.ru} ${c.name}`)].join(' '),
+        _q: [tb.ru, tb.name, tb.desc ?? '', ...tb.columns.map((c) => `${c.ru} ${c.name}`)].join(
+          ' ',
+        ),
       },
     };
   });
@@ -281,32 +283,30 @@ async function moduleRows(tx: Tx, docs: TechDocs, schema: TechDbSchema, t: Trans
     adminKbArticleChangedAt(tx),
     permNames(tx),
   ]);
-  return facts.map(
-    (x): TdocRow => ({
-      id: tdocModuleKey(x.m),
-      values: {
-        mode: x.m.mode,
-        mode_t: t(`tdocs.mods.mode.${x.m.mode}`),
-        mode_o: x.m.mode === 'biz' ? 0 : 1,
-        t: t(x.m.title),
-        d: t(x.m.desc),
-        tabs: x.m.tabs,
-        perm: permText(t, x.m, perms),
-        feat: featText(t, x.m),
-        tb: x.tables.length,
-        api: x.methods.length,
-        art: x.article?.t ?? '',
-        artu: (x.article && changed.get(x.article.id)) || null,
-        less: x.steps.length,
-        vid: x.videos.length,
-        tz: tdocModuleTz(x.m),
-        code: x.m.id,
-        // «Изменить статью» в меню строки.
-        art_id: x.article?.id ?? null,
-        _q: [t(x.m.title), t(x.m.desc), x.article?.t ?? ''].join(' '),
-      },
-    }),
-  );
+  return facts.map((x): TdocRow => ({
+    id: tdocModuleKey(x.m),
+    values: {
+      mode: x.m.mode,
+      mode_t: t(`tdocs.mods.mode.${x.m.mode}`),
+      mode_o: x.m.mode === 'biz' ? 0 : 1,
+      t: t(x.m.title),
+      d: t(x.m.desc),
+      tabs: x.m.tabs,
+      perm: permText(t, x.m, perms),
+      feat: featText(t, x.m),
+      tb: x.tables.length,
+      api: x.methods.length,
+      art: x.article?.t ?? '',
+      artu: (x.article && changed.get(x.article.id)) || null,
+      less: x.steps.length,
+      vid: x.videos.length,
+      tz: tdocModuleTz(x.m),
+      code: x.m.id,
+      // «Изменить статью» в меню строки.
+      art_id: x.article?.id ?? null,
+      _q: [t(x.m.title), t(x.m.desc), x.article?.t ?? ''].join(' '),
+    },
+  }));
 }
 
 async function rowsOf(
@@ -339,7 +339,8 @@ export const listTdocRoute = createRoute({
   method: 'get',
   path: LIST_PATH,
   tags: ['admin'],
-  summary: 'Документация платформы: «Таблицы», «Все поля», «Значения полей», «Функции базы», «Модули»',
+  summary:
+    'Документация платформы: «Таблицы», «Все поля», «Значения полей», «Функции базы», «Модули»',
   middleware: [requirePlatformAdmin] as const,
   request: { params: ListParam, query: ListQueryParams },
   responses: {
@@ -458,7 +459,8 @@ export const techDbRoute = createRoute({
   method: 'get',
   path: `${P}/db`,
   tags: ['admin'],
-  summary: 'Документация платформы: описание базы и методы API для окон таблицы, значений и функции',
+  summary:
+    'Документация платформы: описание базы и методы API для окон таблицы, значений и функции',
   middleware: [requirePlatformAdmin] as const,
   responses: {
     200: {
