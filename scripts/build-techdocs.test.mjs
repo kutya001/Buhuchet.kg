@@ -47,6 +47,13 @@ test('сборка: снимок API по исходникам продукта,
       assert.ok(api.sections[m.sec], `нет названия раздела ${m.sec} (${m.id})`);
       assert.ok(access.has(m.acc), `неизвестный доступ ${m.acc} (${m.id})`);
       assert.ok(Array.isArray(m.r) && Array.isArray(m.w), m.id);
+      // Адрес — как требует схема ApiDocs (packages/shared): иначе сайт не прочитает снимок целиком и
+      // покажет «нет данных». Адрес из составной константы скрипт не разбирает (этап 5 плана 29.11).
+      assert.match(
+        `${m.m} ${m.p}`,
+        /^(GET|POST|PUT|PATCH|DELETE) \/[\w\-{}/.:]*$/,
+        `адрес метода: ${m.id}`,
+      );
       if (m.acc === 'perm') assert.ok(m.perm.length > 0, `метод с правом без прав: ${m.id}`);
     }
 

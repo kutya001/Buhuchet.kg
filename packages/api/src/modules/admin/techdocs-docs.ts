@@ -333,11 +333,11 @@ async function rowsOf(
 /* ───────────── Списки ───────────── */
 
 const ListParam = z.object({ list: z.enum(TDOC_LISTS) });
-const LIST_PATH = `${P}/lists/{list}`;
+// Адрес — прямо в path: снимок API (scripts/build-techdocs.mjs) разбирает только `${P}/…`.
 
 export const listTdocRoute = createRoute({
   method: 'get',
-  path: LIST_PATH,
+  path: `${P}/lists/{list}`,
   tags: ['admin'],
   summary:
     'Документация платформы: «Таблицы», «Все поля», «Значения полей», «Функции базы», «Модули»',
@@ -379,7 +379,7 @@ export function listTdocHandler(deps: ApiDeps): RouteHandler<typeof listTdocRout
 
 export const tdocValuesRoute = createRoute({
   method: 'get',
-  path: `${LIST_PATH}/values`,
+  path: `${P}/lists/{list}/values`,
   tags: ['admin'],
   summary: 'Значения столбца списка документации для фильтра',
   middleware: [requirePlatformAdmin] as const,
@@ -410,7 +410,7 @@ export function tdocValuesHandler(deps: ApiDeps): RouteHandler<typeof tdocValues
 
 export const exportTdocRoute = createRoute({
   method: 'get',
-  path: `${LIST_PATH}/export`,
+  path: `${P}/lists/{list}/export`,
   tags: ['admin'],
   summary: 'Список документации в Excel',
   middleware: [requirePlatformAdmin] as const,
