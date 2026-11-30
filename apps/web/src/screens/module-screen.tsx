@@ -48,6 +48,7 @@ import { RolesList } from '../roles/roles-list';
 import { ModuleStub } from '../shell/module-stub';
 import { StaffList } from '../staff/staff-list';
 import { SeriesList } from '../tasks/series-list';
+import { TasksCalendarTab } from '../tasks/tasks-calendar';
 import { TasksList, type TaskTab } from '../tasks/tasks-list';
 import { AdminRequestsScreen } from '../requests/admin-requests';
 import { RunsScreen } from '../runs/runs-screen';
@@ -108,6 +109,7 @@ export function ModuleScreen({
   }
   if (moduleId === 'tasks') {
     if (tabId === 'series') return <SeriesList />;
+    if (tabId === 'cal') return <TasksCalendarTab />;
     const tab = (tabId ?? 'mine') as TaskTab;
     return <TasksList key={tab} tab={TASK_TABS.includes(tab) ? tab : 'mine'} />;
   }

@@ -486,7 +486,7 @@ export const GRID_KEYS = [
   'reports.overdue',
   'reports.waiting',
   'reports.all',
-  // Список отчётов дня «Календаря» (прототип `'rep-cal'`).
+  // Таблица среза «Календаря» (прототип `'rep-cal'`; доработки 29.11 — срез дня, недели или месяца).
   'reports.calendar',
   // «По месяцам»: что сдать и оплатить за месяц по всем контрагентам (прототип `'rep-months'`).
   'reports.months',
@@ -497,6 +497,8 @@ export const GRID_KEYS = [
   'tasks.overdue',
   // «Повторы»: одна строка на серию (доработки 28.11.2026, прототип `'tasks-series'`).
   'tasks.series',
+  // Таблица среза «Календаря» задач (доработки 29.11.2026, прототип `'tasks-cal'`).
+  'tasks.cal',
   'staff.list',
   'staff.roles',
   // «Списания в бонус» (прототип `'bonus'`).

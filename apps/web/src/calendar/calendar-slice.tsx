@@ -294,6 +294,8 @@ export type SliceSel = { from: IsoDate; to: IsoDate; def?: boolean };
  * число событий, быстрый срез «Сегодня / Неделя / Месяц», «+ Задача» на один день, «На весь экран» и
  * «Закрыть»; разделы «Просрочено» (только у среза с сегодняшним днём), «Сдать», «Оплатить», «Задачи»,
  * «Повторы», «В течение месяца», «Прогноз», «Уже сдано и выполнено» — с «Открыть списком».
+ * В «Отчетах для сдачи» и «Задачах» вместо разделов — `grid`, таблица среза модуля (прототип
+ * `calSecRepGrid`, `calSecTaskGrid`), а под ней — «Прогноз отчётов» (свёрнут) или «Повторы» (раскрыт).
  */
 export function CalendarSlice({
   cal,
@@ -303,9 +305,11 @@ export function CalendarSlice({
   onQuick,
   onClose,
   onFull,
+  grid,
 }: {
   cal: CalendarApi;
   sel: SliceSel;
+  grid?: ReactNode;
   closable: boolean;
   open: CalendarOpeners;
   onQuick: (k: 'd' | 'w' | 'm') => void;
@@ -378,17 +382,21 @@ export function CalendarSlice({
             {total ? t(`cal.slice.n.${pluralForm(total)}`, { n: total }) : t('cal.slice.none')}
           </div>
         </div>
-        <Segments
-          label={t('cal.slice.quick')}
-          size="sm"
-          value={quick ?? ('' as 'd')}
-          onChange={onQuick}
-          options={(['d', 'w', 'm'] as const).map((k) => ({
-            value: k,
-            label: t(`cal.slice.q.${k}`),
-            title: t(`cal.slice.q.${k}_tip`),
-          }))}
-        />
+        {/* Телефон (прототип): «Сегодня · Неделя · Месяц» — своей строкой во всю ширину под заголовком. */}
+        <div className="max-md:order-last max-md:basis-full">
+          <Segments
+            label={t('cal.slice.quick')}
+            size="sm"
+            fill={cal.phone}
+            value={quick ?? ('' as 'd')}
+            onChange={onQuick}
+            options={(['d', 'w', 'm'] as const).map((k) => ({
+              value: k,
+              label: t(`cal.slice.q.${k}`),
+              title: t(`cal.slice.q.${k}_tip`),
+            }))}
+          />
+        </div>
         {canAdd ? (
           <button
             type="button"
@@ -428,7 +436,28 @@ export function CalendarSlice({
           </button>
         ) : null}
       </div>
-      {secs
+      {grid ? (
+        <>
+          <div data-cal-grid={place} className="min-w-0">
+            {grid}
+          </div>
+          {secs
+            .filter(([id, list]) => id === (place === 'rep' ? 'fc' : 'ser') && list.length)
+            .map(([id, list]) => (
+              <Section
+                key={id}
+                id={id}
+                title={t(`cal.sec.${id}`)}
+                list={list}
+                open={id === 'ser'}
+                link={null}
+              >
+                <SectionRows t={t} list={list} open={open} />
+              </Section>
+            ))}
+        </>
+      ) : null}
+      {(grid ? [] : secs)
         .filter(([, list]) => list.length)
         .map(([id, list, openAtStart]) => (
           <Section
@@ -442,7 +471,7 @@ export function CalendarSlice({
             <SectionRows t={t} list={list} open={open} />
           </Section>
         ))}
-      {!total ? (
+      {!total && !grid ? (
         <div data-cal-empty="" className="flex items-center gap-2 px-0.5 py-2 text-muted">
           <Icon name="ok" />
           <span>{t(sel.def ? 'cal.empty.def' : 'cal.empty.day')}</span>

@@ -402,6 +402,13 @@ export const RETIRED = {
     'home.progress.empty',
     'home.tasks.title',
     'home.tasks.overdue',
+    // Доработки 29.11.2026, блок 10 (прототип v172): «Отчеты для сдачи» → «Календарь» — общий календарь
+    // событий; прежняя сетка месяца и список дня убраны (числа дня и заголовок списка — ещё в refDB).
+    'report.cal.today',
+    'report.cal.hint',
+    'report.cal.off',
+    'report.cal.pick',
+    'report.cal.empty',
   ],
 } as const;
 

@@ -222,7 +222,8 @@ const UNPAID = sql`(${reports.act} <> 'sub' and ${reports.status} <> 'not_requir
  */
 const payOverdueOf = (today: IsoDate, taxpay: boolean) =>
   taxpay
-    ? sql`(${contractors.serviceStatus} <> 'paused' and not ${reports.superseded} and ${UNPAID} and ${reports.payDue} < ${dateLiteral(today)})`
+    ? // Без срока оплаты — не просрочена (а не NULL: ответ календаря и списков ждёт true или false).
+      sql`coalesce(${contractors.serviceStatus} <> 'paused' and not ${reports.superseded} and ${UNPAID} and ${reports.payDue} < ${dateLiteral(today)}, false)`
     : sql`false`;
 
 /**

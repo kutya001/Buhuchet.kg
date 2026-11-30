@@ -313,6 +313,8 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
         label: 'tab.tasks.series',
         when: (a) => a.can('tasksCreate'),
       },
+      // «Календарь» (доработки 29.11.2026, блок 11; прототип `taskTabs`: `cal`) — всем, последней.
+      { id: 'cal', icon: 'calendar', label: 'tab.tasks.cal' },
     ],
     add: [{ id: 'task', icon: 'task', label: 'add.tasks.task', when: (a) => a.can('tasksCreate') }],
   },

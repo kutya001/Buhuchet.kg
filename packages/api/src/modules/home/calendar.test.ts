@@ -434,6 +434,36 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
     }
   });
 
+  it('отчёт к уплате без срока оплаты — не просрочен по оплате, календарь отвечает', async () => {
+    const [row] = await f.t.admin.db
+      .insert(schema.reports)
+      .values({
+        orgId: f.a.orgId,
+        contractorId: cpChief,
+        responsibleEmployeeId: employee('chief-a'),
+        reportTypeCode: 'nds',
+        period: 'M',
+        periodStart: '2026-10-01',
+        act: 'both',
+        dueBase: '2026-11-20',
+        dueDate: '2026-11-20',
+        payDue: null,
+        amount: som(500),
+      })
+      .returning({ id: schema.reports.id });
+    try {
+      for (const place of ['home', 'rep']) {
+        const data = await calendar('owner-a', `place=${place}&${RANGE}`);
+        expect(data.reports.find((r) => r.id === row!.id)).toMatchObject({
+          payDue: null,
+          payOverdue: false,
+        });
+      }
+    } finally {
+      await f.t.admin.db.delete(schema.reports).where(eq(schema.reports.id, row!.id));
+    }
+  });
+
   it('таблица среза «Отчетов для сдачи»: события периода по «Фильтрам» календаря', async () => {
     const sorted = (...keys: Key[]) => keys.map((k) => ids[k]).sort();
     // Сегодня в периоде: срок в периоде и просроченное до начала; за периодом и чужого — нет.
