@@ -52,3 +52,15 @@ test('замена esbuild для @esbuild-kit не осталась лишне�
     'overrides для @esbuild-kit и lock-файл расходятся (docs/decisions.md п. О-77)',
   );
 });
+
+test('разборщик SQL — libpg-query 17: старшая версия пакета — это версия PostgreSQL', () => {
+  // 18.x — разборщик PostgreSQL 18, а не обновление (docs/decisions.md п. О-68, О-78): Dependabot его
+  // предлагает как обычную старшую версию, и CI с ним зелёный.
+  const versions = lockedVersions('libpg-query');
+  assert.ok(versions.length > 0, 'в pnpm-lock.yaml не найден libpg-query');
+  assert.deepEqual(
+    versions.filter((v) => !v.startsWith('17.')),
+    [],
+    'libpg-query не 17.x: версию разборщика меняют решением, а не PR Dependabot (docs/decisions.md п. О-78)',
+  );
+});
