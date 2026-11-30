@@ -23,6 +23,7 @@ import { FINANCE_TEXTS } from './finance-texts';
 import { FILES_TEXTS } from './files-texts';
 import { GRID_TEXTS } from './grid-texts';
 import { HOME_TEXTS } from './home-texts';
+import { CALENDAR_TEXTS } from './calendar-texts';
 import { ADMIN_FILES_TEXTS } from './admin-files-texts';
 import { KB_ADMIN_TEXTS } from './kb-admin-texts';
 import { KB_TEXTS } from './kb-texts';
@@ -93,7 +94,7 @@ const SYSTEM_TEXTS = {
  * (`useT` в apps/web): текст, поправленный в словаре, заменяет этот без изменения кода. Ключ,
  * который есть и в refDB.json, пишется с тем же текстом (это проверяет тест наполнения). Тексты
  * разложены по файлам экранов: служебные — здесь (оповещения о сбоях — `alerts-texts.ts`), оболочки — `shell-texts.ts`, входа и «Мой профиль» —
- * `auth-texts.ts`, лендинга для гостей и полосы демо-организации — `landing-texts.ts`, списков — `grid-texts.ts`, «Главной» — `home-texts.ts`, сотрудников — `staff-texts.ts`, шкалы и истории статусов —
+ * `auth-texts.ts`, лендинга для гостей и полосы демо-организации — `landing-texts.ts`, списков — `grid-texts.ts`, «Главной» — `home-texts.ts`, календаря и «Ждут моих действий» — `calendar-texts.ts`, сотрудников — `staff-texts.ts`, шкалы и истории статусов —
  * `status-texts.ts`, «Моей организации» — `org-texts.ts`, Админки — `admin-texts.ts` (вкладка «Заявки» — `leads-texts.ts`), «Справочников» и сроков
  * видов отчётов словами — `dicts-texts.ts`, контрагентов и сверки с ГКЭД — `contractors-texts.ts`, загрузки контрагентов из Excel —
  * `contractor-import-texts.ts`, создания контрагента из свидетельства и выписки — `contractor-regdocs-texts.ts`, страницы
@@ -121,6 +122,7 @@ export const UI_TEXTS = {
   ...SUBSCRIPTIONS_TEXTS,
   ...ONBOARDING_TEXTS,
   ...HOME_TEXTS,
+  ...CALENDAR_TEXTS,
   ...CONTRACTORS_TEXTS,
   ...CONTRACTOR_CARD_TEXTS,
   ...CONTRACTOR_IMPORT_TEXTS,

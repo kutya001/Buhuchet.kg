@@ -78,6 +78,31 @@ describe.skipIf(!databaseAvailable())('Настройки вида списко�
     await call('DELETE', '/api/view-settings/stats.reports', owner);
   });
 
+  it('вид календаря запоминается у пользователя по месту; неверный вид — 400', async () => {
+    const cal = {
+      view: 'week',
+      grp: 'task',
+      hol: false,
+      f: { kinds: ['due', 'task'], who: 'mine', emp: null, cp: 'gen', rt: null, over: true },
+    };
+    const saved = await call('PUT', '/api/view-settings/cal.home', owner, { cal });
+    expect(saved.status).toBe(200);
+    expect((await mine(owner))['cal.home']).toEqual({ cal });
+    expect((await mine(chief))['cal.home']).toBeUndefined();
+    expect((await call('PUT', '/api/view-settings/cal.nope', owner, { cal })).status).toBe(404);
+    for (const bad of [
+      { view: 'year' },
+      { grp: 'money' },
+      { f: { kinds: ['nope'] } },
+      { f: { who: 'others' } },
+      { f: { cp: 'x'.repeat(65) } },
+    ]) {
+      const res = await call('PUT', '/api/view-settings/cal.rep', owner, { cal: bad });
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
+    await call('DELETE', '/api/view-settings/cal.home', owner);
+  });
+
   it('неизвестный список — 404; неверные настройки — 400; без входа — 401', async () => {
     const unknown = await call('PUT', '/api/view-settings/reports.nope', owner, {});
     expect(unknown.status).toBe(404);

@@ -1,4 +1,8 @@
 import {
+  CAL_GROUPS,
+  CAL_KINDS,
+  CAL_VIEWS,
+  CAL_WHO,
   DEFAULT_PAGE_SIZE,
   ENUM_FILTER_STEPS_MAX,
   ENUM_FILTER_VALS_MAX,
@@ -285,6 +289,9 @@ export const GridKeyParam = z.string().regex(/^[a-z][a-z0-9-]{0,30}\.[a-z][a-z0-
  * «Статистики» модуля (`stats.<модуль>`) — показана ли она на ПК и на телефоне. Страница, фильтры и
  * поиск не запоминаются.
  */
+/** Значение фильтра календаря: номер записи или код. */
+const CalFilterId = z.string().max(64);
+
 export const ViewSettings = z.object({
   view: z.enum(GRID_VIEWS).optional(),
   phoneView: z.enum(GRID_VIEWS).optional(),
@@ -307,6 +314,25 @@ export const ViewSettings = z.object({
     .optional(),
   stats: z.boolean().optional(),
   phoneStats: z.boolean().optional(),
+  /** Календарь места (`cal.<место>`): вид, мини-кнопки, праздники и фильтры. */
+  cal: z
+    .object({
+      view: z.enum(CAL_VIEWS).optional(),
+      grp: z.enum(CAL_GROUPS).optional(),
+      hol: z.boolean().optional(),
+      f: z
+        .object({
+          kinds: z.array(z.enum(CAL_KINDS)).max(CAL_KINDS.length).optional(),
+          who: z.enum(CAL_WHO).optional(),
+          emp: CalFilterId.nullable().optional(),
+          cp: CalFilterId.nullable().optional(),
+          rt: CalFilterId.nullable().optional(),
+          cat: CalFilterId.nullable().optional(),
+          over: z.boolean().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
 });
 export type ViewSettings = z.infer<typeof ViewSettings>;
 

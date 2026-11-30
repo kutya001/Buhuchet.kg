@@ -17,6 +17,7 @@ import {
   calStats,
   calStatStatus,
   calWeekStart,
+  type CalEvent,
   type CalFilters,
   type CalInput,
   type CalReport,
@@ -93,6 +94,8 @@ const view = (
   };
 };
 
+/** Номер записи события (у прогноза номера нет). */
+const idOf = (e: CalEvent) => ('id' in e.ref ? e.ref.id : '');
 const kinds = (ev: { k: string; date: string }[]) => ev.map((e) => `${e.k}:${e.date}`);
 
 describe('даты и сетка', () => {
@@ -167,7 +170,7 @@ describe('события отчётов', () => {
       'pay:2026-11-21',
       'due:2026-11-22',
     ]);
-    expect(ev.filter((e) => e.over).map((e) => `${e.k}:${e.ref.id}`)).toEqual(['due:r3', 'pay:r3']);
+    expect(ev.filter((e) => e.over).map((e) => `${e.k}:${idOf(e)}`)).toEqual(['due:r3', 'pay:r3']);
   });
 
   it('без «Учёта оплаты налогов» оплат нет; «Только просроченное» оставляет просроченное', () => {
@@ -202,7 +205,7 @@ describe('события отчётов', () => {
     ];
     const ids = (f: Partial<CalFilters>) =>
       calEvents(input({ reports: list }), view({ filters: f }), '2026-11-01', '2026-11-30').map(
-        (e) => e.ref.id,
+        idOf,
       );
     expect(ids({})).toEqual(['a', 'b', 'c']);
     expect(ids({ who: 'mine' })).toEqual(['a']);
@@ -289,19 +292,16 @@ describe('события задач и повторов', () => {
     const v = view({ filters: { kinds: ['task', 'tdone'] } });
     // Срез одного дня: «На месяц» попадает в любой день своего месяца.
     const day = calEvents(input({ tasks }), v, '2026-11-20', '2026-11-20');
-    expect(day.map((e) => `${e.k}:${e.ref.id}:${e.month}`)).toEqual([
-      'task:d:false',
-      'task:m:true',
-    ]);
+    expect(day.map((e) => `${e.k}:${idOf(e)}:${e.month}`)).toEqual(['task:d:false', 'task:m:true']);
     const month = calEvents(input({ tasks }), v, '2026-11-01', '2026-11-30');
-    expect(month.map((e) => `${e.k}:${e.ref.id}`)).toEqual([
+    expect(month.map((e) => `${e.k}:${idOf(e)}`)).toEqual([
       'task:d',
       'task:m',
       'tdone:ok',
       'task:pend',
       'task:late',
     ]);
-    expect(month.find((e) => e.ref.id === 'late')?.over).toBe(true);
+    expect(month.find((e) => idOf(e) === 'late')?.over).toBe(true);
   });
 
   it('«Мои», «Поставленные мной», исполнитель, «Общие задачи» и категория', () => {
@@ -322,7 +322,7 @@ describe('события задач и повторов', () => {
         view({ place: 'task', filters: f }),
         '2026-11-01',
         '2026-11-30',
-      ).map((e) => e.ref.id);
+      ).map(idOf);
     expect(ids({ who: 'mine' })).toEqual(['a']);
     expect(ids({ who: 'byme' })).toEqual(['a', 'b']);
     expect(ids({ emp: 'e2' })).toEqual(['b', 'c']);
@@ -369,7 +369,7 @@ describe('события задач и повторов', () => {
       }),
     ];
     const ev = calEvents(input({ series: list }), view(), '2026-12-01', '2026-12-07');
-    expect(ev.map((e) => `${e.ref.id}:${e.date}:${e.month}`)).toEqual([
+    expect(ev.map((e) => `${idOf(e)}:${e.date}:${e.month}`)).toEqual([
       'on:2026-12-07:false',
       'm:2026-12-31:true',
     ]);
@@ -404,7 +404,7 @@ describe('просроченное у среза с сегодняшним дн�
         task({ id: 'mNow', date: '2026-11-30', term: 'month', overdue: false }),
       ],
     });
-    expect(calOverdue(data, view(), TODAY).map((e) => `${e.k}:${e.ref.id}`)).toEqual([
+    expect(calOverdue(data, view(), TODAY).map((e) => `${e.k}:${idOf(e)}`)).toEqual([
       'due:r',
       'pay:r',
       'task:t',

@@ -49,6 +49,8 @@ export interface TaskFormPreset {
   contractorId?: string;
   projectId?: string;
   executorEmployeeId?: string;
+  /** «+ Задача» в срезе дня календаря (прототип `taskDlg(null, { date })`): срок — этот день. */
+  date?: IsoDate;
 }
 
 /** Вариант списка формы: код и подпись. */
@@ -127,8 +129,8 @@ export function initialTaskForm({
         ? executor
         : defaultExecutor(options, contractorId, employeeId),
     term: 'day',
-    date: addDays(today, 1),
-    month: today.slice(0, 7),
+    date: preset?.date ?? addDays(today, 1),
+    month: (preset?.date ?? today).slice(0, 7),
     needFile: false,
     confirm: options.confirmDefault,
     projectId: options.projectsOn && contractorId ? (preset?.projectId ?? '') : '',
