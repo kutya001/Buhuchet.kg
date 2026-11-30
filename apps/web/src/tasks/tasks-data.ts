@@ -84,7 +84,7 @@ export function useTasksRefresh() {
   const client = useQueryClient();
   return useCallback(() => {
     void client.invalidateQueries({ queryKey: ['tasks'] });
-    for (const tab of ['mine', 'byme', 'all', 'overdue', 'series'])
+    for (const tab of ['mine', 'byme', 'all', 'overdue', 'series', 'cal'])
       void client.invalidateQueries({ queryKey: ['list', `tasks.${tab}`] });
     void client.invalidateQueries({ queryKey: ['files', 'task'] });
     // Задачи проекта — в его карточке и в столбце «Задач открыто» (задача 2.26).

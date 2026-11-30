@@ -1,4 +1,6 @@
 import {
+  CAL_GENERAL,
+  type CalSliceList,
   type IsoDate,
   type SeriesEndKind,
   type SeriesMonthMode,
@@ -95,6 +97,47 @@ export async function calendarTaskRows(
     )
     .orderBy(asc(tasks.dueDate), asc(tasks.createdAt), asc(tasks.id));
   return rows as CalendarTaskRow[];
+}
+
+/**
+ * Задачи среза вкладки «Задачи» → «Календарь» (прототип `calMount` → `grid('tasks-cal')`: строки тех же
+ * событий, что в клетках) — правила `calEvents` и `calOverdue` домена условием на `tasks`: открытые и
+ * ждущие подтверждения (а при «Выполненные задачи» — и закрытые) со сроком в периоде, «На месяц» — в его
+ * месяцах; у среза с сегодняшним днём — и просроченные раньше периода. `access` — область календаря
+ * (`taskAccessOf`).
+ */
+export function calendarTaskListWhere(o: {
+  access: SQL | undefined;
+  today: IsoDate;
+  slice: CalSliceList;
+  me: string | null;
+}): SQL {
+  const c = o.slice;
+  const live = sql`${tasks.status} in ('todo', 'in_progress', 'rework', 'on_confirm')`;
+  const overdue = sql`(${OPEN_TASK} and ${tasks.dueDate} < ${dateLiteral(o.today)})`;
+  const month = sql`${tasks.term} = 'month'`;
+  const inRange = sql`(case when ${month} then date_trunc('month', ${tasks.dueDate}) between date_trunc('month', ${dateLiteral(c.from)}::date) and date_trunc('month', ${dateLiteral(c.to)}::date) else ${tasks.dueDate} between ${dateLiteral(c.from)} and ${dateLiteral(c.to)} end)`;
+  const before = sql`(case when ${month} then (date_trunc('month', ${tasks.dueDate}) + interval '1 month - 1 day')::date else ${tasks.dueDate} end) < ${dateLiteral(c.from)}`;
+  const parts: SQL[] = [];
+  if (c.kinds.has('task')) parts.push(and(live, inRange, c.over ? overdue : undefined)!);
+  if (c.kinds.has('tdone') && !c.over) parts.push(and(sql`not ${live}`, inRange)!);
+  if (c.kinds.has('task') && c.from <= o.today && o.today <= c.to)
+    parts.push(and(overdue, before)!);
+  const me = o.me ?? '';
+  return and(
+    ne(tasks.status, 'cancelled'),
+    o.access,
+    c.who === 'mine' ? eq(tasks.executorEmployeeId, me) : undefined,
+    c.who === 'byme' ? eq(tasks.authorEmployeeId, me) : undefined,
+    c.emp ? eq(tasks.executorEmployeeId, c.emp) : undefined,
+    c.cp === CAL_GENERAL
+      ? sql`${tasks.contractorId} is null`
+      : c.cp
+        ? eq(tasks.contractorId, c.cp)
+        : undefined,
+    c.cat ? eq(tasks.categoryCode, c.cat) : undefined,
+    parts.length ? or(...parts) : sql`false`,
+  )!;
 }
 
 /** Серия повторов для календаря и «Ждут моих действий» (прототип `calSeries`, `homeActList`). */

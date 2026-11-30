@@ -28,9 +28,6 @@ function weekday(date: string): string {
   return new Date(d.getTime() + add * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** ДД.ММ.ГГГГ, как на экране. */
-const ru = (iso: string) => iso.split('-').reverse().join('.');
-
 async function addMenu(page: Page, item: string) {
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('menu', { name: 'Добавить' }).getByRole('menuitem', { name: item }).click();
@@ -156,15 +153,19 @@ test.describe('Этап 2: отчёты — «Кто что сдаёт», мас
       due,
     });
 
+    // Общий календарь места «rep» (доработки 29.11.2026, блок 10): клетка дня — «N к сдаче», нажатие —
+    // срез дня с таблицей отчётов среза.
     await page.goto('/app/reports/calendar');
-    await expect(page.locator('[data-calendar-month]')).toBeVisible();
-    await page.locator('[data-calendar-move="1"]').click();
-    const day = page.locator(`[data-day="${due}"]`);
-    await expect(day).toContainText('к сдаче');
+    const cal = page.locator('[data-calendar="rep"]');
+    await expect(cal.locator('[data-cal-month]')).toBeVisible();
+    await cal.locator('[data-cal-move="1"]').click();
+    const day = cal.locator(`[data-cal-day="${due}"]`).first();
+    // На ПК — «N к сдаче», на телефоне клетка сжата: точка с подсказкой «Отчёты к сдаче: N».
+    if (isMobile) await expect(day.locator('[title^="Отчёты к сдаче:"]')).toBeVisible();
+    else await expect(day).toContainText('к сдаче');
     await day.click();
-    await expect(day).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByText(`Отчёты со сроком ${ru(due)}`)).toBeVisible();
-    const list = page.locator(`[data-calendar-list="${due}"]`);
+    await expect(cal.locator(`[data-cal-slice="${due}:${due}"]`)).toBeVisible();
+    const list = cal.locator(`[data-calendar-list="${due}:${due}"]`);
     await search(page, isMobile, word);
     await expect(list.locator('[data-id]')).toHaveCount(1);
     await list.locator(`[data-id="${id}"]`).click();

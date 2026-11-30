@@ -271,6 +271,12 @@ export interface TaskSourceOptions {
   today: IsoDate;
   /** Правила серий словами (`seriesTexts`): значок «↻», столбец «Повтор» и его ячейка в Excel. */
   series?: readonly SeriesTextRow[];
+  /**
+   * Условие на строки `tasks` до выборки: таблица среза вкладки «Календарь» — область календаря и
+   * события периода (`calendarTaskListWhere`). Область смотрит на ответственного контрагента —
+   * `contractors` присоединён.
+   */
+  where?: SQL;
 }
 
 /** Выборка `tl`: ручные задачи с «открыта», «просрочена» и «есть файл». */
@@ -284,7 +290,11 @@ function taskListSource(o: TaskSourceOptions): SQL {
     ${tasks.seriesId} as series_id,
     ${tasks.createdAt} as created_at, ${tasks.createdBy} as created_by, ${tasks.updatedAt} as updated_at,
     ${tasks.updatedBy} as updated_by, ${tasks.version} as version
-    from ${tasks})`;
+    from ${tasks}${
+      o.where
+        ? sql` left join ${contractors} on ${contractors.id} = ${tasks.contractorId} where ${o.where}`
+        : sql``
+    })`;
 }
 
 /** Выборка `tl` с категорией, контрагентом, исполнителем, постановщиком и именами «Создал», «Изменил». */
@@ -540,7 +550,8 @@ export function taskListColumns(t: ListTexts): ListColumns {
 }
 
 /** Вкладки модуля (прототип `taskTabs`). */
-export const TASK_TABS = ['mine', 'byme', 'all', 'overdue'] as const;
+/** `cal` — таблица среза вкладки «Календарь»: строки отбирает `where` выборки, а не вкладка. */
+export const TASK_TABS = ['mine', 'byme', 'all', 'overdue', 'cal'] as const;
 export type TaskTab = (typeof TASK_TABS)[number];
 
 export interface TaskListOptions extends TaskSourceOptions {
@@ -578,6 +589,7 @@ function pendingFilter(query: Pick<ListQuery, 'filters'>): boolean {
  * ждущие задачи.
  */
 function listScope(query: Pick<ListQuery, 'filters'>, o: TaskListOptions): SQL | undefined {
+  if (o.tab === 'cal') return o.where ? undefined : sql`false`;
   const visible = listVisibility(o.viewer);
   if (o.tab === 'overdue') return and(visible, sql`${TL.overdue}`);
   if (pendingFilter(query)) return visible;

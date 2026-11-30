@@ -11,8 +11,9 @@ import {
   type IsoDate,
 } from '@buhuchet/domain';
 import { PHONE_QUERY, useMediaQuery } from '@buhuchet/ui';
-import { useQueries, useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { SAVED_EVENT } from '../api-client';
 import { useViewSettings } from '../lists/view-settings';
 import { useShell } from '../shell/context';
 import { calendarQuery, prodCalendarQuery } from './calendar-data';
@@ -38,6 +39,13 @@ const remembered = new Map<CalPlace, CalState>();
  */
 export function useCalendar(place: CalPlace, today: IsoDate) {
   const { employeeId } = useShell();
+  const client = useQueryClient();
+  // Запись из окон (отчёт, задача, повтор) — события места перечитываются: клетки и таблица среза вместе.
+  useEffect(() => {
+    const saved = () => void client.invalidateQueries({ queryKey: ['home', 'calendar', place] });
+    window.addEventListener(SAVED_EVENT, saved);
+    return () => window.removeEventListener(SAVED_EVENT, saved);
+  }, [client, place]);
   const view = useViewSettings(calViewKey(place));
   const phone = useMediaQuery(PHONE_QUERY);
   const [local, setLocal] = useState<CalState | null>(() => remembered.get(place) ?? null);

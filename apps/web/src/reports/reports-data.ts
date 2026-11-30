@@ -5,7 +5,6 @@ import {
   ContractorMonthPay,
   DueChangeReasons,
   ManualReportOptions,
-  ReportCalendar,
   ReportCard,
   ReportList,
   ReportMatrix,
@@ -176,17 +175,6 @@ export function massAssignQuery(type: string | null) {
   });
 }
 
-/** Числа дней «Календаря» месяца `YYYY-MM` (прототип renderCalendar). */
-export function reportCalendarQuery(month: string) {
-  return queryOptions({
-    queryKey: ['reports', 'calendar', month],
-    queryFn: async () =>
-      json(await api.api.reports.calendar.$get({ query: { month } }), (v) =>
-        ReportCalendar.parse(v),
-      ),
-  });
-}
-
 /** Действующие сотрудники для «сменить» ответственного в карточке отчёта. */
 export const responsibleOptionsQuery = queryOptions({
   queryKey: ['reports', 'responsible-options'],
@@ -208,7 +196,6 @@ export function refreshReports(client: QueryClient) {
   void client.invalidateQueries({ queryKey: ['reports', 'summary'] });
   void client.invalidateQueries({ queryKey: ['reports', 'card'] });
   void client.invalidateQueries({ queryKey: ['reports', 'matrix'] });
-  void client.invalidateQueries({ queryKey: ['reports', 'calendar'] });
   void client.invalidateQueries({ queryKey: ['reports', 'months'] });
   void client.invalidateQueries({ queryKey: ['files', 'report'] });
   for (const tab of [...REPORT_LIST_TABS, 'calendar', 'months'])

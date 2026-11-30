@@ -22,6 +22,7 @@ import {
 } from '@buhuchet/domain';
 import {
   buttonClass,
+  DockSlot,
   Icon,
   iconButtonClass,
   linkButtonClass,
@@ -55,7 +56,7 @@ import {
   type CalLookups,
 } from './calendar-model';
 import { ChipButton, CountPills, Dot } from './calendar-parts';
-import { CalendarSlice, type CalendarOpeners } from './calendar-slice';
+import { CalendarSlice, type CalendarOpeners, type SliceSel } from './calendar-slice';
 import type { CalendarApi } from './use-calendar';
 
 /*
@@ -618,6 +619,8 @@ function Head({
         <Icon name="refresh" size="sm" />
         <span className="max-md:hidden">{t('cal.reset')}</span>
       </button>
+      {/* «+ Добавить» модуля — в конце шапки календаря (прототип v177: `.calhead` — `pg-bar`). */}
+      <DockSlot prio={1} />
     </div>
   );
 }
@@ -627,7 +630,16 @@ function Head({
  * На «Главной» без выбранного дня сбоку — «Сегодня и просроченное»; «Весь календарь» убирает его до
  * «Сбросить» (решение 29.11, вопрос 2 «А»).
  */
-export function Calendar({ cal, open }: { cal: CalendarApi; open: CalendarOpeners }) {
+export function Calendar({
+  cal,
+  open,
+  grid,
+}: {
+  cal: CalendarApi;
+  open: CalendarOpeners;
+  /** Таблица среза модуля («Отчеты для сдачи», «Задачи») вместо разделов среза. */
+  grid?: (sel: SliceSel) => ReactNode;
+}) {
   const t = useT();
   const act = useActions(cal);
   const look = useMemo(() => calLookups(cal.data), [cal.data]);
@@ -723,6 +735,7 @@ export function Calendar({ cal, open }: { cal: CalendarApi; open: CalendarOpener
         onQuick={act.quick}
         onClose={act.close}
         onFull={cal.place !== 'home' && !cal.phone && split ? act.full : undefined}
+        grid={grid?.(sliceSel)}
       />
     );
   const chips = cal.data ? filterChips(t, cal.place, st.f, cal.data.options) : [];

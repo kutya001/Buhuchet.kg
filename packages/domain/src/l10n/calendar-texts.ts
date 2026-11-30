@@ -136,6 +136,9 @@ export const CALENDAR_TEXTS = {
   'cal.sec.done': { ru: 'Уже сдано и выполнено', section: S },
   'cal.empty.def': { ru: 'На сегодня ничего не горит.', section: S },
   'cal.empty.day': { ru: 'В этот день ничего не запланировано.', section: S },
+  // Таблица среза «Отчетов для сдачи» и «Задач» (прототип `calMount`: `emptyTitle`, `empty.title`).
+  'cal.grid.rep_empty': { ru: 'В этот период отчётов нет', section: S },
+  'cal.grid.task_empty': { ru: 'В этот период задач нет', section: S },
   'cal.open_list': { ru: 'Открыть списком', section: S },
   'cal.group.one': { ru: ' · {n} контрагент', section: S },
   'cal.group.few': { ru: ' · {n} контрагента', section: S },

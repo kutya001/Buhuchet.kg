@@ -15,6 +15,7 @@ import {
   TASK_TITLE_MAX,
 } from '@buhuchet/domain';
 import { z } from 'zod';
+import { CalSliceParams } from './calendar-slice';
 import { IsoDate, RecordAudit, RecordVersion, Uuid } from './common';
 import { listPageSchema } from './list';
 import { StatusHistoryEntry } from './status';
@@ -89,7 +90,9 @@ export type TaskSeriesInfo = z.infer<typeof TaskSeriesInfo>;
 
 /** Вкладка списка (прототип `taskTabs`). */
 export const TaskTabParam = z.object({
-  tab: z.enum(['mine', 'byme', 'all', 'overdue']).default('mine'),
+  /** `cal` — таблица среза вкладки «Календарь» (доработки 29.11.2026). */
+  tab: z.enum(['mine', 'byme', 'all', 'overdue', 'cal']).default('mine'),
+  ...CalSliceParams.shape,
 });
 
 const Person = z.object({ id: Uuid, shortName: z.string() });

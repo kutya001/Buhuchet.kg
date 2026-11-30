@@ -9,6 +9,7 @@ import {
   reportWeek,
   SINGLE_TAX_TYPES,
   type AssignmentRate,
+  type CalSliceList,
   type IsoDate,
   type ListQuery,
   type MonthOverviewReport,
@@ -221,7 +222,8 @@ const UNPAID = sql`(${reports.act} <> 'sub' and ${reports.status} <> 'not_requir
  */
 const payOverdueOf = (today: IsoDate, taxpay: boolean) =>
   taxpay
-    ? sql`(${contractors.serviceStatus} <> 'paused' and not ${reports.superseded} and ${UNPAID} and ${reports.payDue} < ${dateLiteral(today)})`
+    ? // Без срока оплаты — не просрочена (а не NULL: ответ календаря и списков ждёт true или false).
+      sql`coalesce(${contractors.serviceStatus} <> 'paused' and not ${reports.superseded} and ${UNPAID} and ${reports.payDue} < ${dateLiteral(today)}, false)`
     : sql`false`;
 
 /**
@@ -565,8 +567,11 @@ export interface ReportListOptions {
   waiting: ReportWaitingView;
   /** Только отчёты контрагента: вкладка «Отчёты к сдаче» его карточки. */
   contractorId?: string | null;
-  /** Вкладка «Календарь»: день и включён ли «Учёт оплаты налогов» (тогда — и оплаты с этим сроком). */
-  day?: { date: IsoDate; taxpay: boolean };
+  /**
+   * Вкладка «Календарь»: таблица среза — период и «Фильтры» календаря (`calSliceRead` домена) и сам
+   * сотрудник для «Только моё».
+   */
+  cal?: CalSliceList & { me: string | null };
   /** Вкладка «По месяцам»: месяц отчётов (`reportMonth` домена). */
   month?: YearMonth;
   /** «Учёт оплаты налогов» включён: просрочка оплаты во вкладках «Просрочено» и «На неделе». */
@@ -669,11 +674,43 @@ function waitingCondition(w: ReportWaitingView): SQL {
  * Отчёты дня календаря (прототип renderCalendar, `cal-grid`): срок сдачи в этот день, а при учёте оплаты
  * налогов — и неоплаченная сумма со сроком оплаты в этот день.
  */
-function dayCondition(day: NonNullable<ReportListOptions['day']>): SQL {
-  const pay = day.taxpay
-    ? sql` or (${reports.amount} > 0 and ${reports.paid} < ${reports.amount} and ${reports.payDue} = ${dateLiteral(day.date)})`
-    : sql``;
-  return sql`(${reports.dueDate} = ${dateLiteral(day.date)}${pay})`;
+/**
+ * Отчёты среза календаря «Отчетов для сдачи» (прототип `calMount` → `repGrid('rep-cal')`: строки тех же
+ * событий, что в клетках) — правила `calEvents` и `calOverdue` домена условием SQL: к сдаче и сдано со
+ * сроком сдачи в периоде, оплаты со сроком оплаты в периоде; у среза с сегодняшним днём — и просроченное
+ * раньше периода. Как в календаре: без «Не требуется» и приостановленных контрагентов.
+ */
+function calCondition(
+  o: Pick<ReportListOptions, 'today' | 'taxpay'>,
+  c: NonNullable<ReportListOptions['cal']>,
+): SQL {
+  const between = (col: typeof reports.dueDate | typeof reports.payDue) =>
+    sql`${col} between ${dateLiteral(c.from)} and ${dateLiteral(c.to)}`;
+  const overdue = overdueOf(o.today);
+  const payOverdue = payOverdueOf(o.today, o.taxpay);
+  const withToday = c.from <= o.today && o.today <= c.to;
+  const submits = sql`${reports.act} <> 'pay'`;
+  const parts: SQL[] = [];
+  if (c.kinds.has('due'))
+    parts.push(and(submits, OPEN, between(reports.dueDate), c.over ? overdue : undefined)!);
+  if (c.kinds.has('done') && !c.over)
+    parts.push(and(submits, sql`not ${OPEN}`, between(reports.dueDate))!);
+  if (c.kinds.has('pay') && o.taxpay)
+    parts.push(and(UNPAID, between(reports.payDue), c.over ? payOverdue : undefined)!);
+  if (withToday && c.kinds.has('due'))
+    parts.push(and(overdue, sql`${reports.dueDate} < ${dateLiteral(c.from)}`)!);
+  if (withToday && c.kinds.has('pay') && o.taxpay)
+    parts.push(and(payOverdue, sql`${reports.payDue} < ${dateLiteral(c.from)}`)!);
+  const mine = c.who === 'mine' ? (c.me ?? '') : null;
+  return and(
+    ne(reports.status, 'not_required'),
+    ne(contractors.serviceStatus, 'paused'),
+    mine !== null ? eq(reports.responsibleEmployeeId, mine) : undefined,
+    c.emp ? eq(reports.responsibleEmployeeId, c.emp) : undefined,
+    c.cp ? eq(reports.contractorId, c.cp) : undefined,
+    c.rt ? eq(reports.reportTypeCode, c.rt) : undefined,
+    parts.length ? or(...parts) : sql`false`,
+  )!;
 }
 
 /**
@@ -696,13 +733,13 @@ function monthCondition(month: YearMonth): SQL {
 }
 
 function tabCondition(
-  o: Pick<ReportListOptions, 'tab' | 'today' | 'waiting' | 'day' | 'month' | 'taxpay'>,
+  o: Pick<ReportListOptions, 'tab' | 'today' | 'waiting' | 'cal' | 'month' | 'taxpay'>,
 ): SQL | undefined {
   if (o.tab === 'week') return weekCondition(o.today, o.taxpay);
   if (o.tab === 'overdue')
     return sql`(${overdueOf(o.today)} or ${payOverdueOf(o.today, o.taxpay)})`;
   if (o.tab === 'waiting') return waitingCondition(o.waiting);
-  if (o.tab === 'calendar') return o.day ? dayCondition(o.day) : sql`false`;
+  if (o.tab === 'calendar') return o.cal ? calCondition(o, o.cal) : sql`false`;
   if (o.tab === 'months') return o.month ? monthCondition(o.month) : sql`false`;
   return undefined;
 }
@@ -716,7 +753,7 @@ function listScope(
     | 'quick'
     | 'waiting'
     | 'contractorId'
-    | 'day'
+    | 'cal'
     | 'month'
     | 'taxpay'
     | 'statuses'

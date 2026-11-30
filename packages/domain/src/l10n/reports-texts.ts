@@ -592,11 +592,9 @@ export const REPORTS_TEXTS = {
     ru: '{text}. Пропущено: {n} — вид уже назначен или больше не подходит',
     section: S,
   },
-  // «Календарь» (прототип renderCalendar).
+  // Листание месяцев и дни недели (прежний «Календарь», прототип renderCalendar): нужны другим экранам.
   'report.cal.prev': { ru: 'Предыдущий месяц', section: S },
   'report.cal.next': { ru: 'Следующий месяц', section: S },
-  'report.cal.today': { ru: 'Сегодня', section: S },
-  'report.cal.hint': { ru: 'Сроки уже сдвинуты по производственному календарю КР', section: S },
   'report.cal.dow.1': { ru: 'Пн', section: S },
   'report.cal.dow.2': { ru: 'Вт', section: S },
   'report.cal.dow.3': { ru: 'Ср', section: S },
@@ -604,17 +602,11 @@ export const REPORTS_TEXTS = {
   'report.cal.dow.5': { ru: 'Пт', section: S },
   'report.cal.dow.6': { ru: 'Сб', section: S },
   'report.cal.dow.7': { ru: 'Вс', section: S },
-  'report.cal.off': { ru: 'вых.', section: S },
   'report.cal.todo': { ru: '{n} к сдаче', section: S },
   'report.cal.done': { ru: '{n} сдано', section: S },
   'report.cal.pay': { ru: '{n} оплат', section: S },
   'report.cal.day': { ru: '{date}: {n} отчётов', section: S },
   'report.cal.list': { ru: 'Отчёты со сроком {date}', section: S },
-  'report.cal.pick': {
-    ru: 'Нажмите на день, чтобы открыть список отчётов на эту дату.',
-    section: S,
-  },
-  'report.cal.empty': { ru: 'На эту дату отчётов нет', section: S },
   // «сменить» ответственного в карточке отчёта (прототип report-card.js, `#rc-resp`).
   'report.card.change_responsible': { ru: 'сменить', section: S },
   'report.responsible.done': { ru: 'Ответственный изменён', section: S },

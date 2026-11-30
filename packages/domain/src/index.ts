@@ -21,6 +21,7 @@ export * from './home/analytics';
 export * from './home/activity';
 export * from './calendar/events';
 export * from './calendar/view';
+export * from './calendar/slice-list';
 export * from './auth/login';
 export * from './auth/return-path';
 export * from './staff/names';

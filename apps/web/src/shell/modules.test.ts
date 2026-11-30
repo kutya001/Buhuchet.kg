@@ -132,6 +132,13 @@ describe('вкладки и «+ Добавить» по правам и учёт
     expect(ids(visibleTabs('reports', shellAccess(me())))).toContain('calendar');
   });
 
+  it('«Календарь» задач — последняя вкладка «Задач», видна и без права ставить задачи (доработки 29.11, блок 11)', () => {
+    const tabs = ids(visibleTabs('tasks', shellAccess(me())));
+    expect(tabs.at(-1)).toBe('cal');
+    const noCreate = (PERMISSION_IDS as readonly PermissionId[]).filter((p) => p !== 'tasksCreate');
+    expect(ids(visibleTabs('tasks', shellAccess(me({ permissions: noCreate }))))).toContain('cal');
+  });
+
   it('бухгалтер без прав на сотрудников видит только список, без «+ Добавить»', () => {
     const access = shellAccess(
       me({ permissions: ['cpView', 'repView', 'staffView'] as PermissionId[] }),
