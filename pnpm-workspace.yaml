@@ -19,6 +19,14 @@ catalog:
   '@types/node': ^22.19.0
   typescript: ~5.9.3
 
+# Замены версий внутри чужих пакетов (docs/decisions.md п. О-77, docs/typical-mistakes.md № 98).
+# esbuild 0.18 приходит только через drizzle-kit → @esbuild-kit (пакет заброшен, новее не станет) и
+# держит открытым предупреждение GHSA-67mh-4wv8-2f99: Dependabot исправить его не может, и каждый его
+# запуск красный. Убрать, когда drizzle-kit перестанет зависеть от @esbuild-kit: напомнит тест
+# scripts/lockfile.test.mjs.
+overrides:
+  '@esbuild-kit/core-utils>esbuild': ^0.28.1
+
 onlyBuiltDependencies:
   - esbuild
   - sharp
