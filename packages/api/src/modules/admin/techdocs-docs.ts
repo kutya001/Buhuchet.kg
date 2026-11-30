@@ -176,6 +176,10 @@ function fieldRows(schema: TechDbSchema, t: Translate): TdocRow[] {
           desc: c.desc ?? '',
           st,
           st_t: t(`tdocs.st.${st}`),
+          // Для действий строки: окно таблицы на этом поле, список значений, связанная таблица.
+          tb_name: tb.name,
+          enum: en ? en.name : null,
+          fk_tb: c.fk ? c.fk.split('.')[0]! : null,
           _q: [c.ru, c.name, c.desc ?? '', tb.ru, tb.name].join(' '),
         },
       };
@@ -297,6 +301,8 @@ async function moduleRows(tx: Tx, docs: TechDocs, schema: TechDbSchema, t: Trans
         vid: x.videos.length,
         tz: tdocModuleTz(x.m),
         code: x.m.id,
+        // «Изменить статью» в меню строки.
+        art_id: x.article?.id ?? null,
         _q: [t(x.m.title), t(x.m.desc), x.article?.t ?? ''].join(' '),
       },
     }),

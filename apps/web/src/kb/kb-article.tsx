@@ -180,6 +180,45 @@ function ArticleVideo({ id }: { id: string }) {
   );
 }
 
+/**
+ * «Уроки и видео» модуля в тексте статьи (прототип v171 `<kb-learn data-mod>` → kbLearnHtml): шаги
+ * уроков модуля, видные читающему по праву (их отдаёт сервер в `learn`), и видео модуля кнопками.
+ */
+function LearnView({ module, article }: { module: string; article: KbArticle }) {
+  const t = useT();
+  const steps = article.learn[module] ?? [];
+  const videos = useModuleVideos(module);
+  const { open } = useVideo();
+  if (!steps.length && !videos.length) {
+    return (
+      <p className="my-2" data-kb-learn={module}>
+        {t('kb.learn.none')}
+      </p>
+    );
+  }
+  return (
+    <div data-kb-learn={module}>
+      {steps.length ? (
+        <>
+          <p className="my-2">{t('kb.learn.steps')}</p>
+          <ul className={LIST}>
+            {steps.map((x, i) => (
+              <li key={i}>{x.look ? t('kb.learn.look', { title: x.title }) : x.title}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {videos.length ? (
+        <p className="my-2 flex flex-wrap gap-1.5">
+          {videos.map((v) => (
+            <VideoMdButton key={v.id} video={v} onOpen={() => open(v.id)} />
+          ))}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function ArticleFooter({
   help,
   kbHref,
@@ -289,6 +328,8 @@ function ArticleBlock({
       return <ScreenView module={block.module} article={article} info={info} />;
     case 'video':
       return <ArticleVideo id={block.id} />;
+    case 'learn':
+      return <LearnView module={block.module} article={article} />;
     case 'image':
       // Картинка из хранилища (`/api/news/images/…`, задача 2.39), размеры заранее неизвестны.
       return (

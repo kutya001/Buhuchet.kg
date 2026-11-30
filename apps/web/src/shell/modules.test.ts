@@ -3,6 +3,7 @@ import {
   MENU_MODULE_IDS,
   MENU_MODULES,
   PERMISSION_IDS,
+  TDOC_MODULES,
   UI_TEXTS,
   type Feature,
   type MenuModuleId,
@@ -22,6 +23,8 @@ import {
   roleEditorOf,
   shellAccess,
   subLock,
+  tabPart,
+  tabSubs,
   visibleTabs,
 } from './modules';
 import {
@@ -199,6 +202,68 @@ describe('вкладки и «+ Добавить» по правам и учёт
     expect(addActions('kbadm', access, 'vviews')).toEqual([]);
   });
 
+  it('«Материалы для пользователей» (доработки 29.11.2026, блок 6): 6 вкладок в группах, «Показы» и «Просмотры» — разделами', () => {
+    const access = shellAccess(me({ admin: true }));
+    expect(ids(visibleTabs('kbadm', access))).toEqual([
+      'steps',
+      'levels',
+      'arts',
+      'video',
+      'news',
+      'cppage',
+    ]);
+    expect((MODULES.kbadm.tabs ?? []).map((x) => x.group)).toEqual([
+      'tab.kbadm.group.learn',
+      'tab.kbadm.group.learn',
+      'tab.kbadm.group.pub',
+      'tab.kbadm.group.pub',
+      'tab.kbadm.group.pub',
+      'tab.kbadm.group.cps',
+    ]);
+    expect(tabSubs('kbadm', 'steps')).toEqual(['steps', 'shows']);
+    expect(tabSubs('kbadm', 'video')).toEqual(['list', 'views']);
+    expect(tabSubs('kbadm', 'arts')).toEqual([]);
+    // «+ Добавить» и «Статистика» раздела — как у прежней вкладки.
+    expect(tabPart('kbadm', 'steps', 'shows')).toBe('shows');
+    expect(tabPart('kbadm', 'steps', 'steps')).toBe('steps');
+    expect(tabPart('kbadm', 'video', 'views')).toBe('vviews');
+    expect(tabPart('kbadm', 'video', 'nope')).toBe('video');
+    expect(tabPart('kbadm', 'arts', 'shows')).toBe('arts');
+    expect(tabPart('kbadm', null, null)).toBeNull();
+    expect(ids(addActions('kbadm', access, tabPart('kbadm', 'steps', 'shows')))).toEqual([
+      'show',
+      'io_export',
+      'io_import',
+    ]);
+    expect(addActions('kbadm', access, tabPart('kbadm', 'video', 'views'))).toEqual([]);
+  });
+
+  it('«Документация платформы» (доработки 29.11.2026, блок 1): 7 вкладок в трёх группах', () => {
+    const access = shellAccess(me({ admin: true }));
+    expect(ids(visibleTabs('tdocs', access))).toEqual([
+      'about',
+      'mods',
+      'tables',
+      'erd',
+      'enums',
+      'base',
+      'api',
+    ]);
+    expect(new Set((MODULES.tdocs.tabs ?? []).map((x) => x.group))).toEqual(
+      new Set(['tab.tdocs.group.platform', 'tab.tdocs.group.db', 'tab.tdocs.group.dev']),
+    );
+  });
+
+  it('число вкладок в «Модулях» документации — как в меню у пользователя со всеми правами', () => {
+    const biz = shellAccess(me());
+    const adm = shellAccess(me({ admin: true, permissions: [], features: {} }));
+    for (const m of TDOC_MODULES) {
+      expect(MENU_MODULE_IDS, m.id).toContain(m.id);
+      const tabs = visibleTabs(m.id as MenuModuleId, m.mode === 'adm' ? adm : biz);
+      expect(tabs.length, `${m.mode}.${m.id}`).toBe(m.tabs);
+    }
+  });
+
   it('«Витрина данных» (прототип v155 dmTabs, dmAdd): Админке — «Шаблон» и «Токен»; организации — «Токен» только с «Управлять API-токенами» и «Попросить шаблон»', () => {
     // Вкладки — «Вывод» первой, «Шаблоны» и «API Токены» (другие вкладки модуля добавляют свои задачи).
     const admin = shellAccess(me({ admin: true }));
@@ -352,8 +417,22 @@ describe('адрес страницы за входом', () => {
   });
 
   it('администратор платформы попадает в модули Админки', () => {
-    const admin = me({ admin: true, modules: ['accounts', 'orgs', 'pdicts'], permissions: [] });
+    const admin = me({
+      admin: true,
+      modules: ['accounts', 'orgs', 'pdicts', 'kbadm', 'tdocs'],
+      permissions: [],
+    });
     expect(resolveAppRoute(admin, 'home', undefined)).toEqual({ redirect: '/app/accounts' });
+    // Прежние вкладки (доработки 29.11.2026): «Схема базы» — «Таблицы», «Показы» и «Просмотры видео» —
+    // разделы «Уроков» и «Видео».
+    expect(resolveAppRoute(admin, 'tdocs', ['db'])).toEqual({ redirect: '/app/tdocs/tables' });
+    expect(resolveAppRoute(admin, 'kbadm', ['shows'])).toEqual({
+      redirect: '/app/kbadm/steps?sub=shows',
+    });
+    expect(resolveAppRoute(admin, 'kbadm', ['vviews'])).toEqual({
+      redirect: '/app/kbadm/video?sub=views',
+    });
+    expect(resolveAppRoute(admin, 'tdocs', undefined)).toEqual({ redirect: '/app/tdocs/about' });
     expect(resolveAppRoute(admin, 'pdicts', ['gked'])).toEqual({
       moduleId: 'pdicts',
       tabId: 'gked',

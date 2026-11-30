@@ -35,7 +35,6 @@ import {
   useToast,
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import {
   useCallback,
   useEffect,
@@ -45,15 +44,14 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { schemaHash } from '../admin/techdocs-model';
-import { fetchApiMethods, techDocsStore } from '../admin/techdocs-data';
-import { useMethodCard, MethodBadge } from '../admin/techdocs-method';
+import { fetchApiMethods } from '../admin/techdocs-data';
+import { MethodBadge } from '../admin/techdocs-method';
+import { tdocWindows, TdocWindowsHost } from '../admin/techdocs-windows';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useListExport } from '../lists/export';
 import { useShell } from '../shell/context';
-import { tabHref } from '../shell/modules';
 import { consoleParamNames, consoleParamType } from './console-assist';
 import {
   checkConsole,
@@ -193,6 +191,7 @@ export function ConsoleTab({
           onTplConsole={onTplConsole}
         />
       )}
+      <TdocWindowsHost />
       <BuildHost />
     </>
   );
@@ -302,7 +301,6 @@ function ConsolePc({
   onTplConsole: (id: string) => void;
 }) {
   const t = useT();
-  const router = useRouter();
   const schema = useQuery(consoleSchemaQuery);
   const [mineDlg, setMineDlg] = useState<DialogSlot<null> | null>(null);
   const res = results.get(tab.id) ?? null;
@@ -317,10 +315,8 @@ function ConsolePc({
     const sel = e.selection();
     e.replace(sel.from, sel.to, text);
   };
-  const showSchema = (table: string) => {
-    techDocsStore.go(schemaHash.table(table));
-    router.push(tabHref('tdocs', 'db'));
-  };
+  // Окно таблицы «Документации платформы» — поверх консоли (прототип v170 tdShowTable).
+  const showSchema = (table: string) => tdocWindows.open({ kind: 'table', name: table });
   const format = () => {
     const e = run.editor.current;
     if (!e) return;
@@ -928,7 +924,6 @@ const API_FILTERS = JSON.stringify({ m: { type: 'enum', vals: ['GET'] } });
 /** «Методы API»: методы чтения; кнопки передают запрос в консоль, сами ничего не выполняют (блок 5). */
 function ApiSide({ q }: { q: string }) {
   const t = useT();
-  const router = useRouter();
   const [debounced, setDebounced] = useState(q);
   useEffect(() => {
     const h = setTimeout(() => setDebounced(q.trim()), 300);
@@ -945,10 +940,6 @@ function ApiSide({ q }: { q: string }) {
       }),
     staleTime: Infinity,
   });
-  const card = useMethodCard((hash) => {
-    techDocsStore.go(hash);
-    router.push(tabHref('tdocs', 'db'));
-  }, true);
   const toConsole = useMethodConsole();
   if (list.isError) return <Note tone="bad">{t('grid.load_error')}</Note>;
   if (!list.data) return <div className="min-h-[80px]" aria-busy="true" />;
@@ -966,7 +957,7 @@ function ApiSide({ q }: { q: string }) {
             type="button"
             className={`${LINK} text-ink`}
             title={t('dm.con.api.card')}
-            onClick={() => card.open(m.id)}
+            onClick={() => tdocWindows.open({ kind: 'method', id: m.id })}
           >
             <MethodBadge method={m.method} /> <span className={MONO}>{m.path}</span>
           </button>
@@ -991,7 +982,6 @@ function ApiSide({ q }: { q: string }) {
           </div>
         </div>
       ))}
-      {card.node}
     </div>
   );
 }

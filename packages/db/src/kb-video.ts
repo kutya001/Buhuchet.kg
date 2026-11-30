@@ -20,7 +20,7 @@ import {
   type VideoStatus,
   type VideoViewStatus,
 } from '@buhuchet/domain';
-import { and, asc, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import type { Db, Tx } from './client';
 import type { ListTexts } from './list';

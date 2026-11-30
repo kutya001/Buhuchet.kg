@@ -48,9 +48,13 @@ const API = {
   sql: [],
   methods: [
     method('GET /contractors', 'contractors', ['contractors', 'employees'], []),
-    method('PATCH /contractors/{id}', 'contractors', ['contractors'], ['contractors'], [
-      'app.current_org_id()',
-    ]),
+    method(
+      'PATCH /contractors/{id}',
+      'contractors',
+      ['contractors'],
+      ['contractors'],
+      ['app.current_org_id()'],
+    ),
     method('GET /kb/articles', 'kb', [], []),
     method('GET /admin/tech-docs/db', 'admin', [], []),
   ],
@@ -96,7 +100,13 @@ const SCHEMA = {
       columns: [
         { name: 'id', ru: 'Номер', type: 'uuid', pk: true },
         { name: 'org_id', ru: 'Организация', type: 'uuid', fk: 'organizations.id' },
-        { name: 'responsible_id', ru: 'Ответственный', type: 'uuid', fk: 'employees.id', null: true },
+        {
+          name: 'responsible_id',
+          ru: 'Ответственный',
+          type: 'uuid',
+          fk: 'employees.id',
+          null: true,
+        },
         { name: 'service_status', ru: 'Обслуживание', type: 'cp_status', default: "'active'" },
       ],
     },
@@ -120,7 +130,12 @@ const SCHEMA = {
     },
   ],
   functions: [
-    { name: 'app.current_org_id()', ru: 'Организация запроса', definer: false, desc: 'Из SET LOCAL' },
+    {
+      name: 'app.current_org_id()',
+      ru: 'Организация запроса',
+      definer: false,
+      desc: 'Из SET LOCAL',
+    },
     { name: 'app.admin_users', ru: 'Учётные записи', definer: true, migration: '0033' },
   ],
 };
@@ -194,7 +209,11 @@ describe.skipIf(!databaseAvailable())('Админка → «Документац
       api: 2,
       mig: '0039_contractors',
     });
-    expect(byId(page, 'organizations')).toMatchObject({ st_t: 'Спроектировано', own_t: 'Платформа', inn: 2 });
+    expect(byId(page, 'organizations')).toMatchObject({
+      st_t: 'Спроектировано',
+      own_t: 'Платформа',
+      inn: 2,
+    });
     // Поиск по названию таблицы находит и по полям (прототип searchText).
     const found = await list('tables', `?q=${encodeURIComponent('Ответственный')}&qcols=ru`);
     expect(found.items.map((r) => r.id)).toEqual(['contractors']);
@@ -217,7 +236,11 @@ describe.skipIf(!databaseAvailable())('Админка → «Документац
       req: 'Да',
       def: "'active'",
     });
-    expect(byId(page, 'contractors.responsible_id')).toMatchObject({ key: 'FK', req: 'Нет', fk: 'Сотрудники' });
+    expect(byId(page, 'contractors.responsible_id')).toMatchObject({
+      key: 'FK',
+      req: 'Нет',
+      fk: 'Сотрудники',
+    });
     expect(byId(page, 'organizations.id')).toMatchObject({ key: 'PK UQ', st_t: 'Спроектировано' });
     const values = ListValues.parse(await (await get(`${P}/lists/fields/values?col=tbl`)).json());
     expect(values.items.map((v) => v.value)).toContain('Сотрудники · employees');
@@ -251,16 +274,26 @@ describe.skipIf(!databaseAvailable())('Админка → «Документац
       code: 'cps',
       tz: 'Функционал Бизнес → Модуль «Контрагенты»',
     });
-    expect(byId(page, 'adm.tdocs')).toMatchObject({ perm: 'Администратор платформы', api: 1, tabs: 7 });
+    expect(byId(page, 'adm.tdocs')).toMatchObject({
+      perm: 'Администратор платформы',
+      api: 1,
+      tabs: 7,
+    });
     expect(byId(page, 'biz.home')).toMatchObject({ perm: 'Без отдельного права', feat: '—' });
     const file = await get(`${P}/lists/mods/export?cols=t,perm`);
     expect(file.status).toBe(200);
-    expect(Object.values(unzipTexts(new Uint8Array(await file.arrayBuffer()))).join('\n')).toContain('Контрагенты');
+    expect(
+      Object.values(unzipTexts(new Uint8Array(await file.arrayBuffer()))).join('\n'),
+    ).toContain('Контрагенты');
   });
 
   it('описание базы для окон: таблицы, функции и методы API с функциями без «app.»', async () => {
     const body = AdminTechDb.parse(await (await get(`${P}/db`)).json());
-    expect(body.schema.tables.map((t) => t.name)).toEqual(['contractors', 'employees', 'organizations']);
+    expect(body.schema.tables.map((t) => t.name)).toEqual([
+      'contractors',
+      'employees',
+      'organizations',
+    ]);
     expect(body.schema.functions).toHaveLength(2);
     expect(body.methods['PATCH /contractors/{id}']).toEqual({
       m: 'PATCH',
@@ -285,7 +318,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Документац
     const res = await get(`${P}/module?key=biz.cps`);
     expect(res.status, await res.clone().text()).toBe(200);
     const body = AdminTdocModule.parse(await res.json());
-    expect(body).toMatchObject({ mode: 'biz', id: 'cps', perm: expect.any(String), tabs: 4 });
+    expect(body).toMatchObject({ mode: 'biz', id: 'cps', perm: expect.any(String), tabs: 3 });
     expect(body.tables).toEqual([
       { name: 'contractors', ru: 'Контрагенты' },
       { name: 'employees', ru: 'Сотрудники' },
@@ -306,5 +339,18 @@ describe.skipIf(!databaseAvailable())('Админка → «Документац
     expect(art.blocks.some((b) => b.type === 'learn' && b.module === 'cps')).toBe(true);
     expect(art.learn.cps?.length).toBeGreaterThan(0);
     expect(art.learn.cps?.every((s) => typeof s.look === 'boolean')).toBe(true);
+  });
+
+  it('«Уроки и видео»: сотрудник без права шага не получает этот шаг (права читающего, не Админки)', async () => {
+    const read = async (cookie: string) => {
+      const res = await apiRequest(app, 'GET', '/api/kb/articles/a7', cookie);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return (KbArticle.parse(await res.json()).learn.cps ?? []).map((x) => x.title);
+    };
+    const full = await read(owner);
+    // senior-a — только «Смотреть контрагентов» и «Откат статусов»: шагов с createCp, cpPause… у него нет.
+    const senior = await read(await signIn(app, 'senior-a', TEST_PASSWORD));
+    expect(senior.length).toBeLessThan(full.length);
+    expect(senior.every((x) => full.includes(x))).toBe(true);
   });
 });

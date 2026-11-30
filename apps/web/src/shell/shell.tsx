@@ -80,9 +80,11 @@ import {
   shellAccess,
   subLock,
   tabHref,
+  tabPart,
   visibleTabs,
   type ShellAccess,
 } from './modules';
+import { useTabSub } from './tab-sub';
 import { MemFullHost, SubClosedScreen, SubRenewBar } from './sub-lock';
 import { menuDot, useTabCounts, withTabCounts } from './tab-counts';
 import { UiProviders } from './ui-providers';
@@ -296,6 +298,8 @@ function ShellPage({
   // основным списком или своя строка инструментов экрана (`DockSlot`).
   const dock = useDockHost();
   const { moduleId, tabId } = parseAppPath(pathname);
+  // Раздел вкладки («Уроки» → «Показы»): свои «+ Добавить» и «Статистика» (прототип v170 KBA.sub).
+  const tabSub = useTabSub(moduleId && isModuleId(moduleId) ? moduleId : null, tabId);
 
   // Права и учётную политику меняет владелец, часто на другом устройстве: при каждом переходе меню
   // сверяется с сервером (прототип перерисовывает меню на каждом переходе). Этот же запрос продлевает
@@ -430,17 +434,19 @@ function ShellPage({
   }, []);
 
   const actions: AddAction[] = current
-    ? addActions(current.id as MenuModuleId, access, tabId ?? current.tabs[0]?.id ?? null).map(
-        (a) => ({
-          id: a.id,
-          label: t(a.label),
-          icon: a.icon,
-          sub: a.sub && t(a.sub),
-          badge: a.beta ? t('add.beta') : undefined,
-          separate: a.separate,
-          sep: a.sep,
-        }),
-      )
+    ? addActions(
+        current.id as MenuModuleId,
+        access,
+        tabPart(current.id as MenuModuleId, tabId ?? current.tabs[0]?.id ?? null, tabSub),
+      ).map((a) => ({
+        id: a.id,
+        label: t(a.label),
+        icon: a.icon,
+        sub: a.sub && t(a.sub),
+        badge: a.beta ? t('add.beta') : undefined,
+        separate: a.separate,
+        sep: a.sep,
+      }))
     : [];
 
   const toggleNav = () => {
@@ -740,7 +746,11 @@ function ShellPage({
                   }
                   clock={<Clock initial={serverNow} />}
                   stats={
-                    current && screenHasPlates(current.id as MenuModuleId, tabId) ? (
+                    current &&
+                    screenHasPlates(
+                      current.id as MenuModuleId,
+                      tabPart(current.id as MenuModuleId, tabId, tabSub),
+                    ) ? (
                       <ModuleStatsButton moduleId={current.id as MenuModuleId} />
                     ) : null
                   }

@@ -11,25 +11,88 @@ import {
   schemaHash,
   schemaPageMessage,
   sqlTokens,
+  tdocLines,
+  tdocOwn,
+  techDbIndex,
   typeParts,
 } from './techdocs-model';
 
-describe('адреса страницы схемы', () => {
-  it('таблица, диаграмма метода и функция базы — как в прототипе', () => {
-    expect(schemaHash.table('users')).toBe('#/t/users');
+describe('адреса холста «Схема связей» (доработки 29.11.2026, блок 1)', () => {
+  it('таблица с соседями и таблицы метода — как в прототипе v170 tdGoErd', () => {
+    expect(schemaHash.start).toBe('#/d/core');
+    expect(schemaHash.table('users')).toBe('#/d/=users');
     expect(schemaHash.method('GET /admin/users/{id}')).toBe(
       '#/d/%40GET%20%2Fadmin%2Fusers%2F%7Bid%7D',
     );
-    expect(schemaHash.fn('auth_login')).toBe('#/r/auth_login');
   });
 
-  it('адрес из сообщения рамки принимается только вида «#/…»', () => {
-    expect(safeSchemaHash('#/t/users')).toBe('#/t/users');
+  it('адрес из сообщения рамки принимается только вида «#/d…»', () => {
+    expect(safeSchemaHash('#/d/=users')).toBe('#/d/=users');
     expect(safeSchemaHash('#/d/%40GET%20%2Fa')).toBe('#/d/%40GET%20%2Fa');
-    expect(safeSchemaHash('javascript:alert(1)')).toBe('#/t');
-    expect(safeSchemaHash('#/t/"><script>')).toBe('#/t');
-    expect(safeSchemaHash(`#/${'a'.repeat(400)}`)).toBe('#/t');
-    expect(safeSchemaHash(null)).toBe('#/t');
+    expect(safeSchemaHash('#/d')).toBe('#/d');
+    // Прежние страницы таблицы и функции — не холст: рамка открывается с начала.
+    expect(safeSchemaHash('#/t/users')).toBe('#/d/core');
+    expect(safeSchemaHash('javascript:alert(1)')).toBe('#/d/core');
+    expect(safeSchemaHash('#/d/"><script>')).toBe('#/d/core');
+    expect(safeSchemaHash(`#/d/${'a'.repeat(400)}`)).toBe('#/d/core');
+    expect(safeSchemaHash(null)).toBe('#/d/core');
+  });
+});
+
+describe('карта описания базы (прототип tdRel, tdEnumUse, tdIdx)', () => {
+  const schema = {
+    groups: [{ id: 'core', ru: 'Основа' }],
+    enums: [{ name: 'rep_status', ru: 'Статус' }],
+    tables: [
+      {
+        name: 'orgs',
+        ru: 'Организации',
+        group: 'core',
+        status: 'actual',
+        columns: [{ name: 'id', ru: 'Номер', type: 'uuid' }],
+      },
+      {
+        name: 'reports',
+        ru: 'Отчёты',
+        group: 'core',
+        status: 'actual',
+        columns: [
+          { name: 'org_id', ru: 'Организация', type: 'uuid', fk: 'orgs.id' },
+          { name: 'status', ru: 'Статус', type: 'rep_status' },
+          { name: 'x_id', ru: 'Нет такой', type: 'uuid', fk: 'missing.id' },
+        ],
+      },
+    ],
+  };
+  const methods = {
+    'GET /b': { m: 'GET', p: '/b', r: ['reports'], w: [], fns: ['org_ids'] },
+    'POST /a': { m: 'POST', p: '/a', r: ['reports'], w: ['reports', 'orgs'], fns: [] },
+  };
+  const idx = techDbIndex(schema, methods);
+
+  it('кто ссылается, где список значений, методы таблицы и функции', () => {
+    expect(idx.inn.get('orgs')?.map((x) => `${x.t.name}.${x.c.name}`)).toEqual(['reports.org_id']);
+    // Ссылка на таблицу, которой нет в описании, в «На неё ссылаются» не попадает.
+    expect(idx.inn.has('missing')).toBe(false);
+    expect(idx.uses.get('rep_status')?.map((x) => x.c.name)).toEqual(['status']);
+    expect(idx.api.get('reports')).toEqual([
+      ['POST /a', 'rw'],
+      ['GET /b', 'r'],
+    ]);
+    expect(idx.api.get('orgs')).toEqual([['POST /a', 'w']]);
+    expect(idx.fnApi.get('org_ids')).toEqual([['GET /b', 'r']]);
+    expect(idx.group.get('core')).toBe('Основа');
+    expect(idx.ru('orgs')).toBe('Организации');
+    expect(idx.ru('missing')).toBe('missing');
+  });
+
+  it('чьи данные и строки описания', () => {
+    expect(tdocOwn(schema.tables[1]!)).toBe('org');
+    expect(tdocOwn(schema.tables[0]!)).toBe('platform');
+    expect(tdocLines('одна')).toEqual(['одна']);
+    expect(tdocLines(['а', 'б'])).toEqual(['а', 'б']);
+    expect(tdocLines(null)).toEqual([]);
+    expect(tdocLines('')).toEqual([]);
   });
 });
 
@@ -166,8 +229,8 @@ describe('сообщение страницы схемы', () => {
 
   it('готовность, адрес, метод, полный экран, Esc', () => {
     expect(schemaPageMessage({ tdx: 1, ready: 1 })).toEqual({ ready: true });
-    expect(schemaPageMessage({ tdx: 1, hash: '#/t/users' })).toEqual({ hash: '#/t/users' });
-    expect(schemaPageMessage({ tdx: 1, hash: 'http://x' })).toEqual({ hash: '#/t' });
+    expect(schemaPageMessage({ tdx: 1, hash: '#/d/=users' })).toEqual({ hash: '#/d/=users' });
+    expect(schemaPageMessage({ tdx: 1, hash: 'http://x' })).toEqual({ hash: '#/d/core' });
     expect(schemaPageMessage({ tdx: 1, open: 'GET /a' })).toEqual({ open: 'GET /a' });
     expect(schemaPageMessage({ tdx: 1, open: 5 })).toEqual({});
     // Открыть просят только метод: произвольная строка в заголовок окна и в запрос не попадает.
@@ -179,6 +242,21 @@ describe('сообщение страницы схемы', () => {
     expect(schemaPageMessage({ tdx: 1, full: 0 })).toEqual({ full: false });
     expect(schemaPageMessage({ tdx: 1, full: true })).toEqual({ full: true });
     expect(schemaPageMessage({ tdx: 1, esc: 1 })).toEqual({ esc: true });
+  });
+
+  it('окна таблицы, списка значений, функции и другая вкладка — только по имени (блок 1)', () => {
+    expect(schemaPageMessage({ tdx: 1, table: 'reports' })).toEqual({ table: 'reports' });
+    expect(schemaPageMessage({ tdx: 1, table: 'Robert"); drop' })).toEqual({});
+    expect(schemaPageMessage({ tdx: 1, table: 5 })).toEqual({});
+    expect(schemaPageMessage({ tdx: 1, enum: 'rep_status' })).toEqual({ enum: 'rep_status' });
+    expect(schemaPageMessage({ tdx: 1, enum: '<b>' })).toEqual({});
+    expect(schemaPageMessage({ tdx: 1, fn: 'app.org_ids' })).toEqual({ fn: 'app.org_ids' });
+    expect(schemaPageMessage({ tdx: 1, fn: 'app.x(<b>)' })).toEqual({});
+    expect(schemaPageMessage({ tdx: 1, tab: 'tables' })).toEqual({ tab: 'tables' });
+    // Сам холст и чужие вкладки рамка открыть не просит.
+    expect(schemaPageMessage({ tdx: 1, tab: 'erd' })).toEqual({});
+    expect(schemaPageMessage({ tdx: 1, tab: 'db' })).toEqual({});
+    expect(schemaPageMessage({ tdx: 1, tab: '/app/orgs' })).toEqual({});
   });
 
   it('«Собрать запрос»: от одной до пяти таблиц именами, мусор отбрасывается (этап 2, П9)', () => {

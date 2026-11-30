@@ -81,6 +81,10 @@ export const KB_TEXTS = {
     section: S,
   },
   'kb.step.learn': { ru: 'Посмотреть', section: S },
+  // Блок «Уроки и видео» модуля в тексте статьи (прототип v171 kbLearnHtml).
+  'kb.learn.none': { ru: 'Уроков и видео по этому модулю пока нет.', section: S },
+  'kb.learn.steps': { ru: 'Шаги уроков в «Базе знаний» → «Уроки»:', section: S },
+  'kb.learn.look': { ru: '{title} — посмотреть', section: S },
   'kb.step.do': { ru: 'Сделать', section: S },
   'kb.step.learn_title': {
     ru: 'Засчитывается, когда «Показать как» пройден до конца или статья шага дочитана',

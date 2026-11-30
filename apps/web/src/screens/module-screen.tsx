@@ -22,13 +22,7 @@ import { KbTeamTab } from '../kb/kb-team';
 import { KbVideoTab } from '../kb/video/kb-video-tab';
 import { VideoViewsTab } from '../kb/video/video-views';
 import { KpiScreen } from '../kpi/kpi-screen';
-import { KbAdmArtsTab } from '../kbadm/kbadm-arts';
-import { KbAdmCpPageTab } from '../kbadm/kbadm-cppage';
-import { KbAdmNewsTab } from '../kbadm/kbadm-io';
-import { KbAdmLevelsTab } from '../kbadm/kbadm-levels';
-import { KbAdmShowsTab } from '../kbadm/kbadm-shows';
-import { KbAdmStepsTab } from '../kbadm/kbadm-steps';
-import { KbAdmVideoTab } from '../kbadm/kbadm-video';
+import { KbAdmScreen } from '../kbadm/kbadm-screen';
 import { HomeActivityTab } from '../home/home-activity';
 import { HomeAnalyticsTab } from '../home/home-analytics';
 import { HomeSummaryTab } from '../home/home-summary';
@@ -134,19 +128,8 @@ export function ModuleScreen({
     if (tab === 'vviews') return <VideoViewsTab admin={false} />;
     return <ModuleStub moduleId={moduleId} />;
   }
-  // Админка → «База знаний (содержимое)»: «Новости» (задача 2.32), остальные вкладки — задача 2.39.
-  if (moduleId === 'kbadm') {
-    const tab = tabId ?? 'steps';
-    if (tab === 'steps') return <KbAdmStepsTab />;
-    if (tab === 'shows') return <KbAdmShowsTab />;
-    if (tab === 'cppage') return <KbAdmCpPageTab />;
-    if (tab === 'arts') return <KbAdmArtsTab />;
-    if (tab === 'levels') return <KbAdmLevelsTab />;
-    if (tab === 'news') return <KbAdmNewsTab />;
-    if (tab === 'video') return <KbAdmVideoTab />;
-    if (tab === 'vviews') return <VideoViewsTab admin />;
-    return <ModuleStub moduleId={moduleId} />;
-  }
+  // Админка → «Материалы для пользователей» (доработки 29.11.2026, блок 6): разделы вкладок — внутри.
+  if (moduleId === 'kbadm') return <KbAdmScreen tab={tabId ?? 'steps'} />;
   if (moduleId === 'accounts') return <AccountsList />;
   if (moduleId === 'orgs') {
     if (tabId === 'act') return <OrgsActivity />;
@@ -159,7 +142,7 @@ export function ModuleScreen({
   if (moduleId === 'dm') return <DmScreen tab={tabId ?? 'out'} />;
   if (moduleId === 'pdicts') return <PlatformDictsAdmin tabId={tabId ?? 'types'} />;
   if (moduleId === 'l10n') return <L10nList />;
-  if (moduleId === 'tdocs') return <TechDocsScreen tab={tabId ?? 'db'} />;
+  if (moduleId === 'tdocs') return <TechDocsScreen tab={tabId ?? 'about'} />;
   if (moduleId === 'runs') return <RunsScreen tab={tabId ?? 'jobs'} />;
   if (moduleId === 'tg') return <TgAdmScreen tab={tabId ?? 'log'} />;
   return <ModuleStub moduleId={moduleId} />;

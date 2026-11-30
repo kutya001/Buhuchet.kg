@@ -172,7 +172,10 @@ export interface TdocModule {
   id: string;
   title: UiTextKey;
   desc: UiTextKey;
-  /** Вкладок, которые видит пользователь этого режима (прототип `modTabs`). */
+  /**
+   * Вкладок, которые видит пользователь этого режима со всеми правами (прототип `modTabs`): по меню
+   * продукта — сверяет тест сайта `shell/modules.test.ts`.
+   */
   tabs: number;
   permission: PermissionId | null;
   feature: string | null;
@@ -180,31 +183,31 @@ export interface TdocModule {
 
 const BIZ_INFO: Readonly<Record<(typeof MENU_MODULES)[number]['id'], [UiTextKey, UiTextKey, number]>> =
   {
-    home: ['nav.home', 'nav.desc.home', 4],
-    cps: ['nav.counterparties', 'nav.desc.cps', 4],
+    home: ['nav.home', 'nav.desc.home', 3],
+    cps: ['nav.counterparties', 'nav.desc.cps', 3],
     reports: ['nav.reports', 'nav.desc.reports', 7],
-    fin: ['nav.finance', 'nav.desc.fin', 5],
+    fin: ['nav.finance', 'nav.desc.fin', 6],
     projects: ['nav.projects', 'nav.desc.projects', 3],
     kpi: ['nav.indicators', 'nav.desc.kpi', 5],
-    tasks: ['nav.tasks', 'nav.desc.tasks', 5],
-    files: ['nav.files', 'nav.desc.files', 1],
+    tasks: ['nav.tasks', 'nav.desc.tasks', 6],
+    files: ['nav.files', 'nav.desc.files', 2],
     dm: ['nav.dm', 'nav.desc.dm_org', 3],
-    staff: ['nav.staff', 'nav.desc.staff', 4],
+    staff: ['nav.staff', 'nav.desc.staff', 3],
     dicts: ['nav.dicts', 'nav.desc.dicts', 2],
-    org: ['nav.org', 'nav.desc.org', 4],
-    kb: ['kb.title', 'nav.desc.kb', 4],
+    org: ['nav.org', 'nav.desc.org', 3],
+    kb: ['kb.title', 'nav.desc.kb', 7],
   };
 
 const ADM_INFO: Readonly<Record<(typeof ADMIN_MENU_MODULES)[number], [UiTextKey, UiTextKey, number]>> =
   {
     accounts: ['nav.accounts', 'nav.desc.accounts', 0],
     orgs: ['nav.organizations', 'nav.desc.orgs', 4],
-    reqs: ['nav.reqs', 'nav.desc.reqs', 0],
+    reqs: ['nav.reqs', 'nav.desc.reqs', 5],
     afiles: ['nav.afiles', 'nav.desc.afiles', 3],
     dm: ['nav.dm', 'nav.desc.dm', 5],
-    pdicts: ['nav.platform_dicts', 'nav.desc.pdicts', 0],
+    pdicts: ['nav.platform_dicts', 'nav.desc.pdicts', 20],
     l10n: ['nav.l10n', 'nav.desc.l10n', 0],
-    kb: ['kb.title', 'nav.desc.kb', 4],
+    kb: ['kb.title', 'nav.desc.kb', 5],
     kbadm: ['nav.kb_content', 'nav.desc.kbadm', 6],
     tdocs: ['nav.tdocs', 'nav.desc.tdocs', 7],
     runs: ['nav.runs', 'nav.desc.runs', 2],

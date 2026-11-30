@@ -56,18 +56,30 @@
   border: 0;
   background: transparent;
 }
-.td-frame-w.td-full {
-  position: fixed;
-  inset: 0;
-  z-index: 48;
-  border: 0;
-  border-radius: 0;
-}
-.td-frame-w.td-full .td-frame {
-  height: 100% !important;
-}
+/*
+ * «На весь экран» модуля (доработки 29.11.2026, блок 1; прототип v170 body.td-full): левая панель и
+ * нижняя панель телефона прячутся, верхняя панель с вкладками и область модуля — на всю ширину.
+ */
 body.td-full-on {
   overflow: hidden;
+}
+body.td-full-on [data-nav] {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+body.td-full-on [data-nav] > aside {
+  display: none !important;
+}
+body.td-full-on [data-nav] > header,
+body.td-full-on [data-nav] > main {
+  grid-column-start: 1;
+}
+@media (max-width: 767px) {
+  body.td-full-on [data-nav] {
+    grid-template-rows: auto minmax(0, 1fr) !important;
+  }
+  body.td-full-on [data-nav] > nav {
+    display: none !important;
+  }
 }
 @media (max-width: 767px) {
   .td-frame-w {

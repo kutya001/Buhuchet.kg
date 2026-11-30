@@ -332,10 +332,14 @@ function useVideoActions() {
     (v: VideoAdminItem) => void copyText(videoLink(v.id), t('video.copied')),
     [copyText, t],
   );
-  /** «Кто смотрел» (прототип `vidWho`): «Просмотры видео» с фильтром по этому видео. */
+  /** «Кто смотрел» (прототип `vidWho`): раздел «Просмотры» с фильтром по этому видео. */
   const who = useCallback(
     (v: VideoAdminItem) =>
-      router.push(presetHref('kbadm', 'vviews', { video: { type: 'enum', vals: [v.title] } })),
+      // `?sub=` ставит раздел до того, как «Просмотры» прочитают `?preset=` (`usePresetFilters` читает
+      // фильтр один раз, при появлении раздела); оба параметра потом уходят из адреса.
+      router.push(
+        `${presetHref('kbadm', 'video', { video: { type: 'enum', vals: [v.title] } })}&sub=views`,
+      ),
     [router],
   );
 
