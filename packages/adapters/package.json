@@ -24,14 +24,14 @@
     "storage:init": "node --env-file-if-exists=../../.env --import tsx src/cli/storage-init.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1156.0",
-    "@aws-sdk/s3-request-presigner": "^3.1156.0",
+    "@aws-sdk/client-s3": "^3.1178.0",
+    "@aws-sdk/s3-request-presigner": "^3.1178.0",
     "@buhuchet/domain": "workspace:*",
     "@node-rs/argon2": "^2.2.2",
     "@tesseract.js-data/kir": "1.0.0",
     "@tesseract.js-data/rus": "1.0.0",
     "libpg-query": "17.8.2",
-    "pdfjs-dist": "6.4.299",
+    "pdfjs-dist": "6.5.438",
     "pino": "catalog:",
     "tesseract.js": "7.0.0",
     "zod": "catalog:"
