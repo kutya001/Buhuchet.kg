@@ -5,18 +5,18 @@ packages:
 # Общие версии зависимостей: в package.json пакетов пишется "catalog:"
 catalog:
   zod: ^4.6.7
-  hono: ^4.13.16
+  hono: ^4.13.23
   '@hono/zod-openapi': ^1.6.3
-  '@hono/node-server': ^2.1.6
+  '@hono/node-server': ^2.1.11
   drizzle-orm: ^0.45.4
   drizzle-kit: ^0.31.11
   postgres: ^3.4.9
   pino: ^10.4.0
-  vitest: ^5.0.5
-  '@vitest/coverage-v8': ^5.0.5
+  vitest: ^5.1.2
+  '@vitest/coverage-v8': ^5.1.2
   tsx: ^4.23.15
   tsup: ^9.0.0
-  '@types/node': ^22.19.0
+  '@types/node': ^22.20.7
   typescript: ~5.9.3
 
 # Замены версий внутри чужих пакетов (docs/decisions.md п. О-77, docs/typical-mistakes.md № 98).
