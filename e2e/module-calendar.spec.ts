@@ -23,7 +23,13 @@ function monthStart(shift: number): string {
 }
 
 /** Своя организация: контрагент `name` с просроченным Соцфондом и задача владельца на сегодня. */
-async function seed(api: APIRequestContext, origin: string, name: string, title: string) {
+async function seed(
+  api: APIRequestContext,
+  origin: string,
+  name: string,
+  title: string,
+  today: string,
+) {
   await orgWithTypes(api, origin);
   const staff = (await (await api.get('/api/staff?size=all')).json()) as {
     items: { id: string }[];
@@ -63,7 +69,7 @@ async function seed(api: APIRequestContext, origin: string, name: string, title:
       contractorId: null,
       executorEmployeeId: employeeId,
       term: 'day',
-      dueDate: bishkekToday(),
+      dueDate: today,
       needFile: false,
       confirm: false,
     },
@@ -75,22 +81,33 @@ test.describe('«Календарь» модулей', () => {
   test('(доработки 29.11, блок 10) «Отчеты для сдачи» → «Календарь»: срез сегодняшнего дня — таблица с просроченными отчётами, строка открывает карточку отчёта', async ({
     page,
     baseURL,
+    isMobile,
   }) => {
     const origin = new URL(baseURL!).origin;
     const name = `ИП ${uniqueWord('Календарь отчётов')}`;
-    await seed(page.request, origin, name, uniqueWord('Задача'));
+    const today = bishkekToday();
+    await seed(page.request, origin, name, uniqueWord('Задача'), today);
     await page.goto('/app/reports/calendar');
     const cal = page.locator('[data-calendar="rep"]');
     await expect(cal.locator('[data-cal-month]')).toBeVisible();
+    // ПК: «+ Добавить» модуля — в конце шапки календаря, одна на странице (прототип v177 `.pg-bar`).
+    if (!isMobile) {
+      await expect(
+        cal
+          .locator('[data-cal-head] [data-gdock]')
+          .getByRole('button', { name: 'Добавить', exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Добавить', exact: true })).toHaveCount(1);
+    }
 
-    const today = bishkekToday();
     await cal.locator(`[data-cal-day="${today}"]`).first().click();
     const slice = cal.locator(`[data-cal-slice="${today}:${today}"]`);
     await expect(slice).toBeVisible();
     // Таблица среза вместо разделов: просроченный Соцфонд своего контрагента (срез с сегодняшним днём).
     const grid = slice.locator('[data-cal-grid="rep"]');
     await expect(grid.locator('[data-id]').first()).toContainText(name);
-    await expect(slice.locator('[data-cal-sec="over"]')).toHaveCount(0);
+    // Под таблицей — только «Прогноз отчётов · предварительно» (если он есть), других разделов нет.
+    await expect(slice.locator('[data-cal-sec]:not([data-cal-sec="fc"])')).toHaveCount(0);
 
     await grid.locator('[data-id]').first().click();
     const card = page.getByRole('dialog').filter({ has: page.locator('[data-report-card]') });
@@ -103,17 +120,19 @@ test.describe('«Календарь» модулей', () => {
   }) => {
     const origin = new URL(baseURL!).origin;
     const title = uniqueWord('Сверить календарь задач');
-    await seed(page.request, origin, `ИП ${uniqueWord('Контрагент')}`, title);
+    const today = bishkekToday();
+    await seed(page.request, origin, `ИП ${uniqueWord('Контрагент')}`, title, today);
     await page.goto('/app/tasks/all');
     await openTab(page, 'Календарь');
     await expect(page).toHaveURL(/\/app\/tasks\/cal$/);
     const cal = page.locator('[data-calendar="task"]');
     await expect(cal.locator('[data-cal-month]')).toBeVisible();
 
-    const today = bishkekToday();
     await cal.locator(`[data-cal-day="${today}"]`).first().click();
     const slice = cal.locator(`[data-cal-slice="${today}:${today}"]`);
     const grid = slice.locator('[data-cal-grid="task"]');
+    // Под таблицей — только «Повторы» (если они есть), других разделов нет.
+    await expect(slice.locator('[data-cal-sec]:not([data-cal-sec="ser"])')).toHaveCount(0);
     const row = grid.locator('[data-id]').filter({ hasText: title });
     await expect(row).toHaveCount(1);
 

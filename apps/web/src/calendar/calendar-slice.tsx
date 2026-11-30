@@ -382,8 +382,10 @@ export function CalendarSlice({
             {total ? t(`cal.slice.n.${pluralForm(total)}`, { n: total }) : t('cal.slice.none')}
           </div>
         </div>
-        {/* Телефон (прототип): «Сегодня · Неделя · Месяц» — своей строкой во всю ширину под заголовком. */}
-        <div className="max-md:order-last max-md:basis-full">
+        {/* Телефон (прототип pages.css, `.cal-side-head`): первая строка — заголовок и «Закрыть», вторая —
+            «Сегодня · Неделя · Месяц» во всю ширину и «+ Задача» (`.cal-add{order:3}`). */}
+        <div aria-hidden className="hidden max-md:order-2 max-md:block max-md:basis-full" />
+        <div className="max-md:order-3 max-md:min-w-0 max-md:flex-1">
           <Segments
             label={t('cal.slice.quick')}
             size="sm"
@@ -401,7 +403,7 @@ export function CalendarSlice({
           <button
             type="button"
             data-cal-add={from}
-            className={buttonClass('default', 'sm')}
+            className={`${buttonClass('default', 'sm')} max-md:order-3`}
             title={t('cal.slice.add_tip')}
             aria-label={t('cal.slice.add_tip')}
             onClick={() => open.newTask?.(from)}

@@ -1,7 +1,15 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { ApiError, CalendarData, HomeWaiting, ReportList, Task, TaskList } from '@buhuchet/shared';
-import { eq } from 'drizzle-orm';
+import {
+  ApiError,
+  CalendarData,
+  HomeWaiting,
+  ListValues,
+  ReportList,
+  Task,
+  TaskList,
+} from '@buhuchet/shared';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
@@ -451,16 +459,38 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
         amount: som(500),
       })
       .returning({ id: schema.reports.id });
+    // И без суммы: срок оплаты прошёл, а сколько платить — не указано.
+    const [noSum] = await f.t.admin.db
+      .insert(schema.reports)
+      .values({
+        orgId: f.a.orgId,
+        contractorId: cpChief,
+        responsibleEmployeeId: employee('chief-a'),
+        reportTypeCode: 'nds',
+        period: 'M',
+        periodStart: '2026-08-01',
+        act: 'both',
+        dueBase: '2026-10-14',
+        dueDate: '2026-10-14',
+        payDue: '2026-10-14',
+        amount: null,
+      })
+      .returning({ id: schema.reports.id });
+    const both = [row!.id, noSum!.id];
     try {
       for (const place of ['home', 'rep']) {
-        const data = await calendar('owner-a', `place=${place}&${RANGE}`);
-        expect(data.reports.find((r) => r.id === row!.id)).toMatchObject({
-          payDue: null,
-          payOverdue: false,
-        });
+        const data = await calendar('owner-a', `place=${place}&${TODAY_RANGE}`);
+        for (const id of both) {
+          expect(data.reports.find((r) => r.id === id)).toMatchObject({ payOverdue: false });
+        }
+      }
+      // Общие списки отчётов разбираются той же схемой ответа (`ReportList.parse` в `ids_`).
+      for (const q of ['tab=all', 'tab=overdue', `tab=calendar&${TODAY_RANGE}`]) {
+        expect(await ids_('owner-a', `/api/reports?size=all&${q}`), q).toEqual(expect.any(Array));
       }
     } finally {
-      await f.t.admin.db.delete(schema.reports).where(eq(schema.reports.id, row!.id));
+      for (const id of both)
+        await f.t.admin.db.delete(schema.reports).where(eq(schema.reports.id, id));
     }
   });
 
@@ -485,11 +515,48 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
     // Область «Свои» и чужая организация.
     expect(await repSlice('acc-a', TODAY_RANGE)).toEqual(sorted('ovr', 'fix'));
     expect(await repSlice('owner-b', TODAY_RANGE)).toEqual(sorted('other'));
+    // «Фильтры» только сужают: чужой сотрудник или контрагент вне области «Свои», контрагент и
+    // сотрудник другой организации — пусто.
+    expect(await repSlice('acc-a', `${TODAY_RANGE}&cemp=${employee('chief-a')}`)).toEqual([]);
+    expect(await repSlice('acc-a', `${TODAY_RANGE}&ccp=${cpChief}`)).toEqual([]);
+    expect(await repSlice('owner-b', `${TODAY_RANGE}&ccp=${cpA}`)).toEqual([]);
+    expect(await repSlice('owner-b', `${TODAY_RANGE}&cemp=${employee('acc-a')}`)).toEqual([]);
     // Значения фильтра и Excel — с теми же условиями.
+    const values = async (login: string) => {
+      const res = await call(
+        login,
+        'GET',
+        `/api/reports/values?col=cp&tab=calendar&${TODAY_RANGE}`,
+      );
+      return ListValues.parse(await (await expectStatus(res, 200)).json()).items.map(
+        (v) => v.label,
+      );
+    };
+    expect(await values('owner-a')).toEqual(
+      expect.arrayContaining(['ОсОО «Ала-Тоо Трейд»', 'ИП Садыков']),
+    );
+    expect(await values('acc-a')).toEqual(['ОсОО «Ала-Тоо Трейд»']);
+    const xlsx = await call(
+      'owner-a',
+      'GET',
+      `/api/reports/export?tab=calendar&${TODAY_RANGE}&cols=cp`,
+    );
+    expect(xlsx.status, await xlsx.clone().text()).toBe(200);
+    expect(xlsx.headers.get('content-type')).toContain('spreadsheetml');
     expect(
-      (await call('owner-a', 'GET', `/api/reports/values?col=status&tab=calendar&${TODAY_RANGE}`))
+      (
+        await call(
+          'owner-a',
+          'GET',
+          `/api/reports/export?tab=calendar&from=2026-10-01&to=2026-11-12&cols=cp`,
+        )
+      ).status,
+    ).toBe(400);
+    // Прежний `day` вместе с периодом — 400.
+    expect(
+      (await call('owner-a', 'GET', `/api/reports?tab=calendar&day=2026-11-16&${TODAY_RANGE}`))
         .status,
-    ).toBe(200);
+    ).toBe(400);
     // Без периода, длиннее 6 недель, без права — отказ.
     for (const q of ['', 'from=2026-10-01&to=2026-11-12', 'from=2026-10-20&to=2026-10-19']) {
       const res = await call('owner-a', 'GET', `/api/reports?tab=calendar&${q}`);
@@ -534,11 +601,37 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
     expect(mine).not.toContain(ids.chiefTask);
     expect(await taskSlice('acc-a', `${TODAY_RANGE}&cwho=byme`)).toEqual([]);
     expect(await taskSlice('owner-b', TODAY_RANGE)).toEqual([]);
-    expect(
-      (await call('owner-a', 'GET', `/api/tasks/values?col=status&tab=cal&${TODAY_RANGE}`)).status,
-    ).toBe(200);
-    // Без периода и длиннее 6 недель — 400; задачи выключены — 403.
+    // «Фильтры» только сужают: чужой исполнитель у бухгалтера, сотрудник и контрагент другой
+    // организации — пусто.
+    expect(await taskSlice('acc-a', `${TODAY_RANGE}&cemp=${employee('chief-a')}`)).toEqual([]);
+    expect(await taskSlice('owner-b', `${TODAY_RANGE}&cemp=${employee('acc-a')}`)).toEqual([]);
+    expect(await taskSlice('owner-b', `${TODAY_RANGE}&ccp=${cpA}`)).toEqual([]);
+    const execs = async (login: string) => {
+      const res = await call(login, 'GET', `/api/tasks/values?col=exec&tab=cal&${TODAY_RANGE}`);
+      return ListValues.parse(await (await expectStatus(res, 200)).json()).items.map(
+        (v) => v.value,
+      );
+    };
+    expect(await execs('owner-a')).toEqual(
+      expect.arrayContaining([employee('acc-a'), employee('chief-a')]),
+    );
+    expect(await execs('acc-a')).not.toContain(employee('chief-a'));
+    const xlsx = await call(
+      'owner-a',
+      'GET',
+      `/api/tasks/export?tab=cal&${TODAY_RANGE}&cols=title`,
+    );
+    expect(xlsx.status, await xlsx.clone().text()).toBe(200);
+    // Без периода, перепутанный период, неверные «Фильтры» и длиннее 6 недель — 400; задачи выключены — 403.
     expect((await call('owner-a', 'GET', '/api/tasks?tab=cal')).status).toBe(400);
+    for (const q of [
+      'from=2026-10-20&to=2026-10-19',
+      `${TODAY_RANGE}&cemp=nope`,
+      `${TODAY_RANGE}&ccp=nope`,
+      `${TODAY_RANGE}&cwho=all-of-them`,
+    ]) {
+      expect((await call('owner-a', 'GET', `/api/tasks?tab=cal&${q}`)).status, q).toBe(400);
+    }
     const long = await call('owner-a', 'GET', '/api/tasks?tab=cal&from=2026-10-01&to=2026-11-12');
     expect([long.status, (await failure(long)).code]).toEqual([400, 'calendar_range']);
     await settings(f.a.orgId, { ...ON, tasks: false });
@@ -587,5 +680,101 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
 
     // Чужая организация: пусто.
     expect(await waiting('owner-b')).toEqual([]);
+  });
+  it('таблица среза: сданные, «Не требуется», приостановленный, задачи «На месяц», выполненные и просроченные', async () => {
+    const sorted = (...keys: Key[]) => keys.map((k) => ids[k]).sort();
+    const insert = async (values: Omit<Report, 'orgId'>) => {
+      const [row] = await f.t.admin.db
+        .insert(schema.reports)
+        .values({ orgId: f.a.orgId, ...values })
+        .returning({ id: schema.reports.id });
+      return row!.id;
+    };
+    const mine = { contractorId: cpA, responsibleEmployeeId: employee('acc-a') };
+    // Сдан 14.10, срок 15.10 — событие «Сдано»; «Не требуется» и отчёт приостановленного — не события.
+    const done = await insert({
+      ...mine,
+      reportTypeCode: 't1m',
+      period: 'M',
+      periodStart: '2026-08-01',
+      act: 'sub',
+      dueBase: '2026-10-15',
+      dueDate: '2026-10-15',
+      status: 'submitted',
+      submittedOn: '2026-10-14',
+      submittedAt: new Date('2026-10-14T05:00:00Z'),
+      submittedBy: user('acc-a'),
+    });
+    const skipped = await insert({
+      ...mine,
+      reportTypeCode: 't1m',
+      period: 'M',
+      periodStart: '2026-07-01',
+      act: 'sub',
+      dueBase: '2026-10-21',
+      dueDate: '2026-10-21',
+      status: 'not_required',
+    });
+    const cpPaused = await contractor(f.a.orgId, 'ИП Приостановленный', '21503198700099', {
+      responsibleEmployeeId: employee('acc-a'),
+      serviceStatus: 'paused',
+    });
+    const paused = await insert({
+      contractorId: cpPaused,
+      responsibleEmployeeId: employee('acc-a'),
+      reportTypeCode: 't1m',
+      period: 'M',
+      periodStart: '2026-09-01',
+      act: 'sub',
+      dueBase: '2026-10-21',
+      dueDate: '2026-10-21',
+    });
+    // Задачи: «На месяц» (ноябрь), выполненная 25.10 и просроченная до начала периода (05.10).
+    const monthTask = (
+      await task('owner-a', { title: 'За ноябрь', term: 'month', dueDate: '2026-11-30' })
+    ).id;
+    const doneTask = (await task('owner-a', { title: 'Выполнена', dueDate: '2026-10-25' })).id;
+    await expectStatus(await call('acc-a', 'POST', `/api/tasks/${doneTask}/start`), 200);
+    await expectStatus(
+      await call('acc-a', 'POST', `/api/tasks/${doneTask}/done`, { fileId: null }),
+      200,
+    );
+    const lateTask = (await task('owner-a', { title: 'Просрочена' })).id;
+    await f.t.admin.db
+      .update(schema.tasks)
+      .set({ dueDate: '2026-10-05' })
+      .where(eq(schema.tasks.id, lateTask));
+    try {
+      // Отчёты: «Сдано» — в срезе и только по виду «Сдано»; «Не требуется» и приостановленный — нет.
+      const reps = await repSlice('owner-a', TODAY_RANGE);
+      expect(reps).toEqual([...sorted('ovr', 'fix', 'wait'), done].sort());
+      expect(reps).not.toContain(skipped);
+      expect(reps).not.toContain(paused);
+      expect(await repSlice('owner-a', `${TODAY_RANGE}&ck=done`)).toEqual([ids.wait!, done].sort());
+      expect(await repSlice('owner-a', `${TODAY_RANGE}&ck=due`)).not.toContain(done);
+
+      // Задачи: те же, что у календаря того же периода, и каждая — по своему правилу.
+      const cal = (await calendar('owner-a', `place=task&${TODAY_RANGE}`)).tasks.map((t) => t.id);
+      // Выполненные по умолчанию скрыты (вид «Выполнено» в «Фильтрах» выключен), с ним — все.
+      const all = await taskSlice('owner-a', `${TODAY_RANGE}&ck=task,tdone`);
+      expect(all).toEqual([...cal].sort());
+      expect(all).toEqual(expect.arrayContaining([monthTask, doneTask, lateTask]));
+      expect(await taskSlice('owner-a', TODAY_RANGE)).not.toContain(doneTask);
+      expect(await taskSlice('owner-a', `${TODAY_RANGE}&ck=tdone`)).toEqual([doneTask]);
+      expect(await taskSlice('owner-a', `${TODAY_RANGE}&cover=1`)).toEqual([lateTask]);
+      // Сегодня вне периода: просроченной до начала нет; «На месяц» — по месяцу, а не по дню срока.
+      const later = await taskSlice('owner-a', 'from=2026-11-02&to=2026-11-08');
+      expect(later).toContain(monthTask);
+      expect(later).not.toContain(lateTask);
+      expect(await taskSlice('owner-a', 'from=2026-12-01&to=2026-12-06')).not.toContain(monthTask);
+    } finally {
+      await f.t.admin.db
+        .update(schema.tasks)
+        .set({ status: 'cancelled' })
+        .where(inArray(schema.tasks.id, [monthTask, doneTask, lateTask]));
+      await f.t.admin.db
+        .delete(schema.reports)
+        .where(inArray(schema.reports.id, [done, skipped, paused]));
+    }
   });
 });

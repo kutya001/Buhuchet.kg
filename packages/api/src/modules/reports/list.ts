@@ -86,6 +86,19 @@ async function listOptions(
   q: TabQuery,
 ): Promise<ReportListOptions> {
   const subject = subjectOf(c);
+  const [policy, settings] = await Promise.all([
+    reportConfirmPolicy(tx, orgContextOf(c).orgId),
+    orgMenuSettings(tx, orgContextOf(c).orgId),
+  ]);
+  // Срез, его значения фильтров и Excel закрыты вместе с «Календарём отчётов» — раньше проверки
+  // периода: у выключенной функции ответ один.
+  if (q.tab === 'calendar' && !settings.features.calendar) {
+    apiFail(403, 'calendar_off', 'Календарь отчётов выключен в учётной политике');
+  }
+  // Период — либо прежний `day`, либо `from` и `to`, не вперемешку.
+  if (q.day && (q.from || q.to)) {
+    apiFail(400, 'validation_failed', 'Укажите период календаря', { field: 'day' });
+  }
   const from = q.from ?? q.day;
   const to = q.to ?? q.day;
   if (q.tab === 'calendar' && (!from || !to)) {
@@ -101,14 +114,6 @@ async function listOptions(
   }
   if (q.tab === 'months' && !q.month) {
     apiFail(400, 'validation_failed', 'Укажите месяц отчётов', { field: 'month' });
-  }
-  const [policy, settings] = await Promise.all([
-    reportConfirmPolicy(tx, orgContextOf(c).orgId),
-    orgMenuSettings(tx, orgContextOf(c).orgId),
-  ]);
-  // Список дня, его значения фильтров и Excel закрыты вместе с «Календарём отчётов».
-  if (q.tab === 'calendar' && !settings.features.calendar) {
-    apiFail(403, 'calendar_off', 'Календарь отчётов выключен в учётной политике');
   }
   return {
     t: await serverTexts(deps),

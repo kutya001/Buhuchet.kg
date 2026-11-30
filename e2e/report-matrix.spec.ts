@@ -160,7 +160,9 @@ test.describe('Этап 2: отчёты — «Кто что сдаёт», мас
     await expect(cal.locator('[data-cal-month]')).toBeVisible();
     await cal.locator('[data-cal-move="1"]').click();
     const day = cal.locator(`[data-cal-day="${due}"]`).first();
-    await expect(day).toContainText('к сдаче');
+    // На ПК — «N к сдаче», на телефоне клетка сжата: точка с подсказкой «Отчёты к сдаче: N».
+    if (isMobile) await expect(day.locator('[title^="Отчёты к сдаче:"]')).toBeVisible();
+    else await expect(day).toContainText('к сдаче');
     await day.click();
     await expect(cal.locator(`[data-cal-slice="${due}:${due}"]`)).toBeVisible();
     const list = cal.locator(`[data-calendar-list="${due}:${due}"]`);
