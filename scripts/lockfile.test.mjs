@@ -27,6 +27,8 @@ const older = (version, major, minor) => {
 test('разбор lock-файла находит версии пакета', () => {
   // Без этой проверки тест ниже был бы зелёным и при пустом списке (сменился вид lock-файла).
   assert.ok(lockedVersions('esbuild').length > 0, 'в pnpm-lock.yaml не найден esbuild');
+  // Имя с областью pnpm пишет в кавычках — разбор должен читать и такие ключи (тест про @esbuild-kit ниже).
+  assert.ok(lockedVersions('@types/node').length > 0, 'в pnpm-lock.yaml не найден @types/node');
 });
 
 test('в lock-файле нет esbuild младше 0.25 (GHSA-67mh-4wv8-2f99): замена для @esbuild-kit на месте', () => {
