@@ -26,7 +26,7 @@ export const SHELL_TEXTS = {
   'nav.organizations': { ru: 'Организации', section: 'Меню' },
   'nav.platform_dicts': { ru: 'Справочники платформы', section: 'Меню' },
   'nav.l10n': { ru: 'Локализация', section: 'Меню' },
-  'nav.kb_content': { ru: 'База знаний (содержимое)', section: 'Меню' },
+  'nav.kb_content': { ru: 'Материалы для пользователей', section: 'Меню' },
   'nav.telegram': { ru: 'Телеграм', section: 'Меню' },
 
   // Краткие названия: нижняя панель телефона, левая панель и верхняя панель (прототип v138)
@@ -46,7 +46,7 @@ export const SHELL_TEXTS = {
   'nav.short.orgs': { ru: 'Организации', section: 'Меню' },
   'nav.short.pdicts': { ru: 'Справочники', section: 'Меню' },
   'nav.short.l10n': { ru: 'Языки', section: 'Меню' },
-  'nav.short.kbadm': { ru: 'Обучение', section: 'Меню' },
+  'nav.short.kbadm': { ru: 'Материалы', section: 'Меню' },
   'nav.short.tg': { ru: 'Телеграм', section: 'Меню' },
 
   // Описания модулей — одна строка «что здесь» в подсказке «?» у названия (прототип v138, «Меньше
@@ -116,7 +116,7 @@ export const SHELL_TEXTS = {
     section: 'Меню',
   },
   'nav.desc.kbadm': {
-    ru: 'Содержимое «Базы знаний» для всех организаций: статьи, шаги уроков с правами и условиями отметки, уровни. Организации его только проходят.',
+    ru: 'Всё, что пользователи видят в «Базе знаний»: уроки и показы «Показать как», уровни, статьи, видео и новости для всех организаций, а также подсказки страницы контрагента. Организации их только читают и проходят.',
     section: 'Меню',
   },
   'nav.desc.tg': {
@@ -193,8 +193,11 @@ export const SHELL_TEXTS = {
   'tab.pdicts.templates': { ru: 'Шаблоны', section: 'Вкладки' },
   'tab.pdicts.loads': { ru: 'Загрузки', section: 'Вкладки' },
   'tab.pdicts.requests': { ru: 'Запросы', section: 'Вкладки' },
-  'tab.kbadm.steps': { ru: 'Шаги уроков', section: 'Вкладки' },
+  'tab.kbadm.steps': { ru: 'Уроки', section: 'Вкладки' },
   'tab.kbadm.shows': { ru: 'Показы', section: 'Вкладки' },
+  'tab.kbadm.group.learn': { ru: 'Обучение', section: 'Вкладки' },
+  'tab.kbadm.group.pub': { ru: 'Публикации', section: 'Вкладки' },
+  'tab.kbadm.group.cps': { ru: 'Контрагенты', section: 'Вкладки' },
   'tab.kbadm.arts': { ru: 'Статьи', section: 'Вкладки' },
   'tab.kbadm.levels': { ru: 'Уровни', section: 'Вкладки' },
   'tab.kbadm.news': { ru: 'Новости', section: 'Вкладки' },

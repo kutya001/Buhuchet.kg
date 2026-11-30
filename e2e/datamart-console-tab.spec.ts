@@ -400,7 +400,7 @@ test.describe('Витрина данных: консоль запросов, э�
     await expect(editorOf(dialog)).toContainText('AS contractor_id');
   });
 
-  test('(консоль, этап 2, блок 6, пункт 1) «Схема базы» → «Собрать запрос» → отметить contractors, reports, employees → «Собрать» → окно сборщика → «Открыть в консоли» — вкладка «Сборка: …»; «Назад» — к схеме без окна', async ({
+  test('(консоль, этап 2, блок 6, пункт 1) «Документация платформы» → «Таблицы» → отметить contractors, reports, employees → «Собрать запрос» → окно сборщика → «Открыть в консоли» — вкладка «Сборка: …»; «Назад» — к таблицам без окна', async ({
     page,
     baseURL,
     isMobile,
@@ -410,14 +410,19 @@ test.describe('Витрина данных: консоль запросов, э�
     await platformAdmin(page.request, origin);
     const texts = await dictionary(page.request);
 
-    await page.goto('/app/tdocs/db');
-    // Страница схемы — в рамке-песочнице; отметки и «Собрать» — внутри неё, окно сборщика — у сайта.
-    const schema = page.frameLocator('iframe.td-frame');
-    await schema.locator('#emb-build').click();
+    // Вкладка «Таблицы» (прототип v170): отметки строк остаются при новом поиске; «Собрать запрос» —
+    // на панели выбранных, окно сборщика — то же, что у страницы схемы.
+    await page.goto('/app/tdocs/tables');
     const names = ['contractors', 'reports', 'employees'];
-    for (const n of names) await schema.locator(`.tcard[data-t="${n}"]`).click();
-    await expect(schema.locator('#bld-txt')).toContainText(names.join(', '));
-    await schema.locator('#bld-go').click();
+    for (const n of names) {
+      await search(page, false, n);
+      const row = page.locator(`[data-grid] [data-id="${n}"]`);
+      await row.getByRole('checkbox').check();
+      await expect(row.getByRole('checkbox')).toBeChecked();
+    }
+    const bulk = page.locator('[data-grid-bulk]');
+    await expect(bulk).toContainText('3');
+    await bulk.getByRole('button', { name: texts['tdocs.build']! }).click();
 
     const win = page.locator('[data-dm-b]');
     await expect(win).toBeVisible();
@@ -434,15 +439,15 @@ test.describe('Витрина данных: консоль запросов, э�
     );
     await expect(editorOf(pc)).toContainText('LEFT JOIN employees');
 
-    // Окно закрылось с заменой записи истории: «Назад» — на схему, окна сборщика нет.
+    // Окно закрылось с заменой записи истории: «Назад» — к таблицам, окна сборщика нет.
     await page.goBack();
-    await expect(page).toHaveURL(/\/app\/tdocs\/db$/);
+    await expect(page).toHaveURL(/\/app\/tdocs\/tables$/);
     await expect(page.locator('[data-dm-b]')).toHaveCount(0);
   });
 
-  // Отметка на холсте вкладки «Схема» (замечание заказчика 28.11.2026): холст захватывает указатель, и
+  // Отметка на холсте «Схемы связей» (замечание заказчика 28.11.2026): холст захватывает указатель, и
   // нажатие раньше доставалось ему, а не таблице. Только настоящие нажатия (`click()`), без force и событий.
-  test('(консоль, этап 2, блок 6, пункт 1) «Схема базы» → вкладка «Схема» → «Собрать запрос» → нажатия на таблицы на схеме отмечают их и снимают отметку → «Собрать» — окно сборщика с этими таблицами', async ({
+  test('(консоль, этап 2, блок 6, пункт 1) «Таблицы» → окно reports → «Связи» → «Показать на схеме связей» → «Собрать запрос» → нажатия на таблицы на схеме отмечают их и снимают отметку → «Собрать» — окно сборщика с этими таблицами', async ({
     page,
     baseURL,
     isMobile,
@@ -450,12 +455,19 @@ test.describe('Витрина данных: консоль запросов, э�
     test.skip(isMobile, 'сборщик — на ПК');
     const origin = new URL(baseURL!).origin;
     await platformAdmin(page.request, origin);
+    const texts = await dictionary(page.request);
 
-    await page.goto('/app/tdocs/db');
-    const schema = page.frameLocator('iframe.td-frame');
+    await page.goto('/app/tdocs/tables');
+    await search(page, false, 'reports');
+    await page.locator('[data-grid] [data-id="reports"]').click();
+    const card = page.locator('[data-tdoc-table="reports"]');
+    await expect(card).toBeVisible();
+    await page.getByRole('dialog').getByRole('tab', { name: texts['tdocs.tw.tab.rel']! }).click();
+    await card.locator('[data-tdoc-erd]').click();
+    await expect(page).toHaveURL(/\/app\/tdocs\/erd$/);
+
     // Вид «таблица и соседи»: около дюжины таблиц, схема показывает их целиком.
-    await schema.locator('.tcard[data-t="reports"]').click();
-    await schema.locator('[data-diag="=reports"]').click();
+    const schema = page.frameLocator('iframe.td-frame');
     const node = (n: string) => schema.locator(`#nodes .node[data-n="${n}"]`);
     await expect(node('contractors')).toBeVisible();
     // Режим сборки — после того, как схема нарисована: смена вида снимает рамки отметки.
@@ -477,6 +489,42 @@ test.describe('Витрина данных: консоль запросов, э�
     await expect(win).toBeVisible();
     await expect(win.locator('[data-dm-b-table]')).toHaveCount(3);
     await expect(win.locator('[data-dm-b-none]')).toHaveCount(0);
+  });
+
+  test('(консоль, этап 2; доработки 29.11, блок 1) «База» → таблица → «Показать на схеме» — окно таблицы поверх консоли; «Методы API» → метод — карточка метода', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'панели консоли — на ПК');
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    const texts = await dictionary(page.request);
+
+    await page.goto('/app/dm/con');
+    const pc = page.locator('[data-dm-con]');
+    await expect(pc).toBeVisible();
+    await pc.locator('[data-dm-con-sidetab="db"]').click();
+    // Поиск раскрывает группы; строка таблицы раскрывается своей строкой-заголовком.
+    await pc.locator('[data-dm-con-q]').fill('reports');
+    const table = pc.locator('[data-dm-con-table="reports"]');
+    await table.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await table.getByRole('button', { name: texts['dm.con.schema']! }).click();
+    const win = page.locator('[data-tdoc-table="reports"]');
+    await expect(win).toBeVisible();
+    await expect(page).toHaveURL(/\/app\/dm\/con$/);
+    await page.getByRole('dialog').getByRole('button', { name: texts['tdocs.done']! }).click();
+    await expect(win).toHaveCount(0);
+
+    await pc.locator('[data-dm-con-q]').fill('');
+    await pc.locator('[data-dm-con-sidetab="api"]').click();
+    const method = pc.locator('[data-dm-con-method]').first();
+    await expect(method).toBeVisible();
+    const id = (await method.getAttribute('data-dm-con-method'))!;
+    await method.getByRole('button').first().click();
+    await expect(page.getByRole('dialog').locator(`[data-td-method="${id}"]`)).toBeVisible();
+    await expect(page).toHaveURL(/\/app\/dm\/con$/);
   });
 
   test('(консоль, этап 2, блок 5, пункт 3) метод API без SQL → «Собрать запрос по таблицам метода» → окно сборщика с таблицами метода → «Открыть в консоли» — пометка «Собрано по таблицам метода»', async ({

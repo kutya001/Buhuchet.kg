@@ -50,6 +50,7 @@ import { TELEGRAM_TEXTS } from './telegram-texts';
 import { BELL_TEXTS } from './bell-texts';
 import { BELL_PANEL_TEXTS } from './bell-panel-texts';
 import { RUNS_TEXTS } from './runs-texts';
+import { TECHDOCS_TEXTS } from './techdocs-texts';
 import { TELEGRAM_ADMIN_TEXTS } from './telegram-admin-texts';
 
 /**
@@ -137,6 +138,7 @@ export const UI_TEXTS = {
   ...ADMIN_ACCOUNT_CARD_TEXTS,
   ...ADMIN_ORG_CARD_TEXTS,
   ...ADMIN_TECHDOCS_TEXTS,
+  ...TECHDOCS_TEXTS,
   ...ADMIN_L10N_TEXTS,
   ...ADMIN_TEXTS,
   ...ADMIN_FILES_TEXTS,

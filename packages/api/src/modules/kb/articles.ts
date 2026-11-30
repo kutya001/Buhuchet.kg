@@ -1,11 +1,15 @@
 import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
-import { kbMarkArticleRead, kbReadArticles, kbScreenUi } from '@buhuchet/db';
+import { kbCatalog, kbMarkArticleRead, kbReadArticles, kbScreenUi, type Tx } from '@buhuchet/db';
 import {
   kbArticleBlocks,
+  kbArticleLearn,
   kbArticleText,
   kbProgramSteps,
   kbScreenBlocks,
   kbStepArticle,
+  type KbAccess,
+  type KbBlock,
+  type PermissionId,
 } from '@buhuchet/domain';
 import {
   ApiError,
@@ -90,26 +94,57 @@ export function kbArticleHandler(deps: ApiDeps): RouteHandler<typeof kbArticleRo
     const body = await asLearner(deps, c, async (tx, learner) => {
       const article = (await visibleArticles(tx, learner.access)).find((a) => a.id === id);
       if (!article) apiFail(404, 'not_found', 'Статья не найдена');
-      const blocks = kbArticleBlocks(article.html);
-      const ui = await kbScreenUi(tx);
-      const screens = Object.fromEntries(
-        blocks.flatMap((b) =>
-          b.type === 'screen' ? [[b.module, kbScreenBlocks(ui, b.module)]] : [],
-        ),
-      );
       const read = await kbReadArticles(tx, learner.userId);
-      return {
-        id: article.id,
-        section: article.sec,
-        title: article.t,
-        module: article.mod ?? null,
-        read: read.has(article.id),
-        blocks,
-        screens,
-      };
+      return articleBody(tx, article, read.has(article.id), learner.access);
     });
     return c.json(body, 200);
   };
+}
+
+/**
+ * Статья для окна (прототип kbArtHtml): текст — блоками, описания экранов из `kbUi`, шаги блоков
+ * «Уроки и видео». Её же отдают предпросмотр Админки и «Документация платформы».
+ */
+export async function articleBody(
+  tx: Tx,
+  article: { id: string; sec: string; t: string; mod?: string | null; html: string },
+  read: boolean,
+  access: Pick<KbAccess, 'admin' | 'can'>,
+): Promise<KbArticle> {
+  const blocks = kbArticleBlocks(article.html);
+  const screens: KbArticle['screens'] = {};
+  if (blocks.some((b) => b.type === 'screen')) {
+    const ui = await kbScreenUi(tx);
+    for (const b of blocks)
+      if (b.type === 'screen') screens[b.module] = kbScreenBlocks(ui, b.module);
+  }
+  return {
+    id: article.id,
+    section: article.sec,
+    title: article.t,
+    module: article.mod || null,
+    read,
+    blocks,
+    screens,
+    learn: await learnOf(tx, blocks, access),
+  };
+}
+
+/**
+ * Шаги блоков «Уроки и видео» статьи (прототип v171 `kbLearnHtml`): каталог читается, только если
+ * такой блок есть. Видео блока экран берёт своим запросом — как у кнопки видео.
+ */
+export async function learnOf(
+  tx: Tx,
+  blocks: readonly KbBlock[],
+  access: Pick<KbAccess, 'admin' | 'can'>,
+): Promise<KbArticle['learn']> {
+  if (!blocks.some((b) => b.type === 'learn')) return {};
+  const { steps } = await kbCatalog(tx);
+  return kbArticleLearn(blocks, steps, {
+    admin: access.admin,
+    can: (p) => access.can(p as PermissionId),
+  });
 }
 
 export const kbArticleReadRoute = createRoute({

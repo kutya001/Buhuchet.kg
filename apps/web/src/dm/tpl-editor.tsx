@@ -854,7 +854,7 @@ function TdocsLink({ label }: { label: ReactNode }) {
       data-dm-ed-tdocs=""
       onClick={() => {
         leave();
-        router.replace(tabHref('tdocs', 'db'));
+        router.replace(tabHref('tdocs', 'tables'));
       }}
     >
       <Icon name="db" size="sm" />

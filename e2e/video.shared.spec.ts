@@ -143,7 +143,7 @@ test.describe('Видео платформы (прототип v79)', () => {
     }
   });
 
-  test('(проверка прототипа v79) вкладка «Видео» Админки: видео в списке со статусом, «Снять с публикации» спрашивает и снимает', async ({
+  test('(проверка прототипа v79) вкладка «Видео» Админки: видео в списке со статусом, «Снять с публикации» спрашивает и снимает; «Кто смотрел» — раздел «Просмотры»', async ({
     page,
     baseURL,
     isMobile,
@@ -169,6 +169,15 @@ test.describe('Видео платформы (прототип v79)', () => {
         page.getByRole('status').filter({ hasText: 'Видео снято с публикации' }),
       ).toBeVisible();
       await expect(row).toContainText('снято');
+
+      // «Кто смотрел» (прототип v170 `vidWho`): раздел «Просмотры» вкладки «Видео» с фильтром по видео.
+      await row.locator('[data-row-menu]').click();
+      await page
+        .getByRole('menu', { name: 'Действия' })
+        .getByRole('menuitem', { name: 'Кто смотрел' })
+        .click();
+      await expect(page.locator('[data-kba-sub="views"]')).toBeVisible();
+      await expect(page).toHaveURL(/\/app\/kbadm\/video$/);
     } finally {
       await removeVideo(page.request, origin, video.id);
     }

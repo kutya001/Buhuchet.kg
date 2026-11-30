@@ -915,6 +915,15 @@ async function kbAudits(tx: Tx, list: KbAdminList): Promise<Map<string, AdminKbA
   );
 }
 
+/**
+ * Когда статьи «Базы знаний» последний раз меняли в Админке (столбец «Статья изменена» списка «Модули»
+ * «Документации платформы», прототип v170 `_ua`): код статьи → момент; статьи без правок нет.
+ */
+export async function adminKbArticleChangedAt(tx: Tx): Promise<Map<string, string>> {
+  const audits = await kbAudits(tx, 'arts');
+  return new Map([...audits].flatMap(([id, a]) => (a.updatedAt ? [[id, a.updatedAt]] : [])));
+}
+
 async function permissionNames(tx: Tx): Promise<Map<string, string>> {
   const rows = await tx
     .select({ id: permissions.id, name: permissions.name })

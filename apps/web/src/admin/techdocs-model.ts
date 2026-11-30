@@ -1,4 +1,4 @@
-import { DM_BUILD_MAX } from '@buhuchet/domain';
+import { DM_BUILD_MAX, isTdocTab, TDOC_FN_NAME, TDOC_NAME, type TdocTab } from '@buhuchet/domain';
 import type { IconName } from '@buhuchet/ui';
 
 /** Вкладки карточки метода (прототип tdMethod). */
@@ -13,17 +13,21 @@ export const METHOD_TAB_ICONS: Readonly<Record<MethodCardTab, IconName>> = {
   code: 'folder',
 };
 
-/** Адреса страницы схемы (прототип tdShowTable, tdShowMethod, tdShowFn). */
+/**
+ * Адреса холста «Схема связей» (прототип v170 tdGoErd): с доработок 29.11.2026 страница схемы — только
+ * холст `#/d/…`: группа, таблица с соседями (`#/d/=таблица`) и таблицы метода (`#/d/@метод`).
+ */
 export const schemaHash = {
-  start: '#/t',
-  table: (name: string) => `#/t/${encodeURIComponent(name)}`,
+  start: '#/d/core',
+  table: (name: string) => `#/d/=${encodeURIComponent(name)}`,
   method: (id: string) => `#/d/${encodeURIComponent(`@${id}`)}`,
-  fn: (name: string) => `#/r/${encodeURIComponent(name)}`,
 };
 
-/** Адрес страницы схемы из сообщения рамки: только «#/…» разумной длины, иначе — начало. */
+/** Адрес холста из сообщения рамки: только «#/d…» разумной длины, иначе — начало. */
 export function safeSchemaHash(hash: unknown): string {
-  return typeof hash === 'string' && /^#\/[^\s<>"']{0,300}$/.test(hash) ? hash : schemaHash.start;
+  return typeof hash === 'string' && /^#\/d(\/[^\s<>"']{0,300})?$/.test(hash)
+    ? hash
+    : schemaHash.start;
 }
 
 type PillTone = 'plain' | 'ok' | 'bad' | 'caution' | 'warn' | 'violet' | 'info';
@@ -135,18 +139,25 @@ export function frameHeight(at: { top: number; bottom: number; phone: boolean })
   return Math.max(420, at.bottom - Math.max(0, at.top) - (at.phone ? 8 : 16));
 }
 
-/** Сообщение страницы схемы (прототип: `{tdx:1, ready|hash|open|full|esc|build}`); чужое — null. */
+/**
+ * Сообщение страницы схемы (прототип: `{tdx:1, ready|hash|open|table|enum|fn|tab|full|esc|build}`);
+ * чужое — null.
+ */
 export interface SchemaPageMessage {
   ready?: boolean;
   hash?: string;
   open?: string;
+  /** Окно таблицы, списка значений или функции базы программы (доработки 29.11.2026). */
+  table?: string;
+  enum?: string;
+  fn?: string;
+  /** «Все таблицы» и подобные — другая вкладка модуля (не сам холст). */
+  tab?: Exclude<TdocTab, 'erd'>;
   full?: boolean;
   esc?: boolean;
   /** «Собрать запрос» (консоль, этап 2, П9): отмеченные таблицы — в окно сборщика. */
   build?: string[];
 }
-
-const TABLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
 /** Номер метода в снимке — «GET /admin/users»; другое страница схемы открыть не просит. */
 const METHOD_ID = /^(GET|POST|PUT|PATCH|DELETE) \/[\w\-{}/.:]{0,290}$/;
@@ -159,6 +170,11 @@ export function schemaPageMessage(data: unknown): SchemaPageMessage | null {
   if (d.ready) out.ready = true;
   if (typeof d.hash === 'string') out.hash = safeSchemaHash(d.hash);
   if (typeof d.open === 'string' && METHOD_ID.test(d.open)) out.open = d.open;
+  if (typeof d.table === 'string' && TDOC_NAME.test(d.table)) out.table = d.table;
+  if (typeof d.enum === 'string' && TDOC_NAME.test(d.enum)) out.enum = d.enum;
+  if (typeof d.fn === 'string' && TDOC_FN_NAME.test(d.fn)) out.fn = d.fn;
+  if (typeof d.tab === 'string' && isTdocTab(d.tab) && d.tab !== 'erd')
+    out.tab = d.tab as Exclude<TdocTab, 'erd'>;
   if ('full' in d) out.full = Boolean(d.full);
   if (d.esc) out.esc = true;
   // Только имена таблиц строками, от 1 до 5 (прототип `techdocs.js` `d.build`): окно сборщика само
@@ -167,8 +183,109 @@ export function schemaPageMessage(data: unknown): SchemaPageMessage | null {
     Array.isArray(d.build) &&
     d.build.length > 0 &&
     d.build.length <= DM_BUILD_MAX &&
-    d.build.every((x) => typeof x === 'string' && TABLE_NAME.test(x))
+    d.build.every((x) => typeof x === 'string' && TDOC_NAME.test(x))
   )
     out.build = [...(d.build as string[])];
   return out;
 }
+
+/** Как метод обращается к таблице (прототип TD_RW). */
+export type TdocRw = 'r' | 'w' | 'rw';
+export type TdocMethodRef = readonly [id: string, rw: TdocRw];
+
+interface DbColumn {
+  name: string;
+  ru: string;
+  type: string;
+  fk?: string | null | undefined;
+}
+interface DbTable {
+  name: string;
+  ru: string;
+  group?: string | null | undefined;
+  status: string;
+  columns: readonly DbColumn[];
+}
+interface DbEnum {
+  name: string;
+  ru: string;
+}
+interface DbMethod {
+  m: string;
+  p: string;
+  r: readonly string[];
+  w: readonly string[];
+  fns: readonly string[];
+}
+
+/** Описание базы для окон: таблицы, списки значений, связи, методы таблиц и функций. */
+export interface TechDbIndex<T extends DbTable, E extends DbEnum> {
+  table: ReadonlyMap<string, T>;
+  enumOf: ReadonlyMap<string, E>;
+  group: ReadonlyMap<string, string>;
+  /** Кто ссылается на таблицу: таблица и поле-ссылка (прототип `tdRel().inn`). */
+  inn: ReadonlyMap<string, readonly { t: T; c: T['columns'][number] }[]>;
+  /** Где используется список значений (прототип `tdEnumUse`). */
+  uses: ReadonlyMap<string, readonly { t: T; c: T['columns'][number] }[]>;
+  /** Методы, которые читают и меняют таблицу, по адресу (прототип `tdIdx().t`). */
+  api: ReadonlyMap<string, readonly TdocMethodRef[]>;
+  /** Методы, которые вызывают функцию базы, по её ключу (прототип `tdFnDlg`). */
+  fnApi: ReadonlyMap<string, readonly TdocMethodRef[]>;
+  /** Название таблицы; нет в описании — её код. */
+  ru: (name: string) => string;
+}
+
+const COLL = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+
+/** Карта описания базы (прототип tdRel, tdEnumUse, tdIdx): считается один раз на ответ. */
+export function techDbIndex<T extends DbTable, E extends DbEnum>(
+  schema: {
+    tables: readonly T[];
+    enums: readonly E[];
+    groups: readonly { id: string; ru: string }[];
+  },
+  methods: Readonly<Record<string, DbMethod>>,
+): TechDbIndex<T, E> {
+  const table = new Map(schema.tables.map((t) => [t.name, t]));
+  const enumOf = new Map(schema.enums.map((e) => [e.name, e]));
+  const inn = new Map<string, { t: T; c: T['columns'][number] }[]>();
+  const uses = new Map<string, { t: T; c: T['columns'][number] }[]>();
+  for (const t of schema.tables) {
+    for (const c of t.columns) {
+      const to = c.fk ? c.fk.split('.')[0]! : '';
+      if (to && table.has(to)) inn.set(to, [...(inn.get(to) ?? []), { t, c }]);
+      if (enumOf.has(c.type)) uses.set(c.type, [...(uses.get(c.type) ?? []), { t, c }]);
+    }
+  }
+  const api = new Map<string, TdocMethodRef[]>();
+  const fnApi = new Map<string, TdocMethodRef[]>();
+  for (const [id, m] of Object.entries(methods)) {
+    for (const n of new Set([...m.r, ...m.w])) {
+      const rw: TdocRw = m.w.includes(n) ? (m.r.includes(n) ? 'rw' : 'w') : 'r';
+      api.set(n, [...(api.get(n) ?? []), [id, rw]]);
+    }
+    for (const f of m.fns) fnApi.set(f, [...(fnApi.get(f) ?? []), [id, m.w.length ? 'w' : 'r']]);
+  }
+  const byPath = (a: TdocMethodRef, b: TdocMethodRef) =>
+    COLL.compare(methods[a[0]]!.p, methods[b[0]]!.p) ||
+    COLL.compare(methods[a[0]]!.m, methods[b[0]]!.m);
+  for (const list of api.values()) list.sort(byPath);
+  return {
+    table,
+    enumOf,
+    group: new Map(schema.groups.map((g) => [g.id, g.ru])),
+    inn,
+    uses,
+    api,
+    fnApi,
+    ru: (name) => table.get(name)?.ru ?? name,
+  };
+}
+
+/** Чьи данные: у таблицы организаций есть `org_id` (прототип `tdOwn`). */
+export const tdocOwn = (t: { columns: readonly { name: string }[] }): 'org' | 'platform' =>
+  t.columns.some((c) => c.name === 'org_id') ? 'org' : 'platform';
+
+/** Список строк описания: строка или массив (поля `logic`, `uniques`, `indexes`). */
+export const tdocLines = (v: string | readonly string[] | null | undefined): readonly string[] =>
+  Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : [];

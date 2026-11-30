@@ -19,9 +19,8 @@ import {
   type KeyValueItem,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { ApiFailure } from '../api-client';
-import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useCopyText } from '../kb/video/video-copy';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
@@ -150,8 +149,12 @@ interface TabProps {
   known: ReadonlySet<string>;
   onSchema: (name: string) => void;
   onCopy: (text: string) => void;
-  /** Перейти на вкладку «Схема базы» по адресу её страницы. */
+  /** Перейти на вкладку «Схема связей» по адресу холста. */
   onGo: (hash: string) => void;
+  /** Открыть окно таблицы (прототип tdShowTable: там, где пользователь сейчас). */
+  onTable: (name: string) => void;
+  /** Открыть окно функции базы (прототип tdShowFn). */
+  onFn: (name: string) => void;
 }
 
 /** «Запрос» (прототип tdReqHtml): параметры адреса и строки запроса, заголовки, тело с примером. */
@@ -240,15 +243,15 @@ function ResponsesTab({ t, card, known, onSchema }: TabProps) {
 }
 
 /** «Таблицы» (прототип tdTblHtml): что метод читает и что меняет, представления, «Показать на схеме». */
-function TablesTab({ t, card, onGo }: TabProps) {
+function TablesTab({ t, card, onGo, onTable }: TabProps) {
   const button = (x: { name: string; ru: string }) => (
     <button
       key={x.name}
       type="button"
       data-td-table={x.name}
-      title={t('tdocs.tbl.open')}
+      title={t('tdocs.act.open_table')}
       className="flex min-h-11 cursor-pointer items-center gap-[9px] rounded-lg border border-line bg-raised px-2.5 py-[7px] text-left text-ink hover:bg-row-hover"
-      onClick={() => onGo(schemaHash.table(x.name))}
+      onClick={() => onTable(x.name)}
     >
       <Icon name="db" size="sm" />
       <span className="flex min-w-0 flex-col">
@@ -310,7 +313,7 @@ const CONTEXT_FN = {
 } as const;
 
 /** «SQL» (прототип tdSqlHtml): контекст выполнения, функции базы, правила RLS, запросы метода. */
-function SqlTab({ t, card, onCopy, onGo }: TabProps) {
+function SqlTab({ t, card, onCopy, onFn }: TabProps) {
   const contexts = [
     ...card.contexts.filter((c): c is 'org' | 'user' => c === 'org' || c === 'user'),
     ...(card.access === 'admin' ? (['admin'] as const) : []),
@@ -344,7 +347,7 @@ function SqlTab({ t, card, onCopy, onGo }: TabProps) {
                   data-td-fn={fn}
                   title={t('tdocs.sql.fn.open')}
                   className="cursor-pointer rounded-md border-0 bg-label-bg px-2 py-0.5 font-mono text-[11.5px] text-label hover:bg-row-hover"
-                  onClick={() => onGo(schemaHash.fn(fn))}
+                  onClick={() => onFn(fn)}
                 >
                   app.{fn}
                 </button>
@@ -518,7 +521,7 @@ function SchemaDialog({
 
 /**
  * Вкладка карточки. Переход на страницу схемы закрывает окно: с другой вкладки модуля — как переход с
- * заменой записи истории (`leave`: «Назад» не вернёт к окну), на «Схеме базы» — обычным закрытием.
+ * заменой записи истории (`leave`: «Назад» не вернёт к окну), на «Схеме связей» — обычным закрытием.
  */
 function MethodTabs({
   tab,
@@ -551,20 +554,25 @@ function MethodTabs({
 /**
  * Карточка метода API (ТЗ «Админка» → «Техническая документация»; прототип v83 admin/techdocs.js,
  * tdMethod): вкладки «Запрос», «Ответы», «Таблицы», «SQL», «Код». Только просмотр: метод из Админки не
- * вызывается. Таблица, «Показать на схеме» и функция базы закрывают окно и ведут на вкладку «Схема
- * базы».
+ * вызывается. Таблица и функция базы открываются своим окном вместо карточки (прототип v170
+ * tdShowTable, tdShowFn), «Показать на схеме связей» закрывает окно и ведёт на холст. Рисует карточку
+ * хост окон документации (`techdocs-windows.tsx`).
  */
-function MethodCard({
+export function MethodCard({
   id,
   open,
   onClose,
   onGo,
+  onTable,
+  onFn,
   leaves,
 }: {
   id: string;
   open: boolean;
   onClose: () => void;
   onGo: (hash: string) => void;
+  onTable: (name: string) => void;
+  onFn: (name: string) => void;
   /** Переход на схему уводит на другую вкладку модуля (с заменой записи истории). */
   leaves: boolean;
 }) {
@@ -652,6 +660,8 @@ function MethodCard({
                 onSchema={(name) => setSchemas((list) => [...list, name])}
                 onCopy={(text) => void copier.copy(text, t('tdocs.copied'))}
                 onGo={onGo}
+                onTable={onTable}
+                onFn={onFn}
               />
             </>
           ) : null}
@@ -665,26 +675,4 @@ function MethodCard({
       {copier.node}
     </>
   );
-}
-
-/**
- * Карточка метода для экрана: `open(id)` открывает её (новая карточка заменяет открытую, прототип:
- * закрыть окна `td`), `node` ставится в разметку экрана. `onGo` — переход на страницу схемы (окно при
- * этом закрывается); `leaves` — переход уводит на другую вкладку модуля.
- */
-export function useMethodCard(onGo: (hash: string) => void, leaves: boolean) {
-  const [slot, setSlot] = useState<DialogSlot<string> | null>(null);
-  const open = useCallback((id: string) => setSlot(openSlot(id)), []);
-  const close = useCallback(() => setSlot(closeSlot), []);
-  const node = slot ? (
-    <MethodCard
-      key={`method-${slot.n}`}
-      id={slot.data}
-      open={slot.open}
-      onClose={close}
-      onGo={onGo}
-      leaves={leaves}
-    />
-  ) : null;
-  return { open, close, isOpen: slot?.open ?? false, node };
 }

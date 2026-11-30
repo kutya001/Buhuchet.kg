@@ -85,6 +85,7 @@ export * from './admin-org-activity';
 export * from './admin-org-card';
 export * from './admin-org-lists';
 export * from './admin-techdocs';
+export * from './admin-techdocs-lists';
 export * from './admin-users';
 export * from './admin-user-card';
 export * from './admin-ui-texts';

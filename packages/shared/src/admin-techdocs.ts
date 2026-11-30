@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { KbArticle, KbScreen } from './kb';
 import { listPageSchema } from './list';
 
 // Админка → «Техническая документация» (ТЗ «Админка» → «Техническая документация», решение заказчика
@@ -149,3 +150,173 @@ export const AdminApiSchemaFields = z.object({
   schemas: z.array(z.string()),
 });
 export type AdminApiSchemaFields = z.infer<typeof AdminApiSchemaFields>;
+
+/* ───────────── «Документация платформы»: описание базы (доработки 29.11.2026, блоки 2–5) ───────────── */
+
+const text = z.string().nullish();
+const lines = z.union([z.string(), z.array(z.string())]).nullish();
+
+/** Поле таблицы в описании базы (db/schema.json). */
+export const TechDbColumn = z
+  .object({
+    name: z.string(),
+    ru: z.string().default(''),
+    type: z.string().default(''),
+    /** Может быть пустым (NULL); нет признака — обязательное. */
+    null: z.boolean().default(false),
+    pk: z.boolean().optional(),
+    unique: z.boolean().optional(),
+    default: text,
+    /** Ссылка `таблица.поле`. */
+    fk: text,
+    onDelete: text,
+    desc: text,
+    status: text,
+    migration: text,
+  })
+  .loose();
+export type TechDbColumn = z.infer<typeof TechDbColumn>;
+
+/** Таблица в описании базы. */
+export const TechDbTable = z
+  .object({
+    name: z.string(),
+    ru: z.string().default(''),
+    group: text,
+    /** `actual` — есть в базе, иначе — спроектировано. */
+    status: z.string().default('planned'),
+    desc: text,
+    logic: lines,
+    rls: text,
+    issue: text,
+    source: text,
+    migration: text,
+    uniques: lines,
+    indexes: lines,
+    columns: z.array(TechDbColumn).default([]),
+  })
+  .loose();
+export type TechDbTable = z.infer<typeof TechDbTable>;
+
+/** Список значений поля (перечисление). */
+export const TechDbEnum = z
+  .object({
+    name: z.string(),
+    ru: z.string().default(''),
+    desc: text,
+    values: z
+      .array(z.object({ v: z.string(), ru: z.string().default(''), desc: text }).loose())
+      .default([]),
+  })
+  .loose();
+export type TechDbEnum = z.infer<typeof TechDbEnum>;
+
+/** Функция схемы `app`. */
+export const TechDbFunction = z
+  .object({
+    name: z.string(),
+    ru: text,
+    migration: text,
+    definer: z.boolean().default(false),
+    desc: text,
+  })
+  .loose();
+export type TechDbFunction = z.infer<typeof TechDbFunction>;
+
+/** Описание базы целиком (spec/prototype/db/schema.json). */
+export const TechDbSchema = z
+  .object({
+    meta: z
+      .object({
+        title: text,
+        schemaVersion: z.number().nullish(),
+        updated: z.string().default(''),
+        rules: z.array(z.string()).default([]),
+        statuses: z
+          .record(z.string(), z.object({ ru: z.string(), desc: z.string().default('') }))
+          .default({}),
+        sources: z
+          .array(
+            z.object({
+              name: z.string(),
+              ref: z.string().default(''),
+              what: z.string().default(''),
+            }),
+          )
+          .default([]),
+        maintain: z.array(z.string()).default([]),
+      })
+      .loose(),
+    groups: z
+      .array(z.object({ id: z.string(), ru: z.string().default(''), color: text }).loose())
+      .default([]),
+    types: z.record(z.string(), z.string()).default({}),
+    enums: z.array(TechDbEnum).default([]),
+    tables: z.array(TechDbTable),
+    functions: z.array(TechDbFunction).default([]),
+  })
+  .loose();
+export type TechDbSchema = z.infer<typeof TechDbSchema>;
+
+/** Метод API для окон документации: метод HTTP, адрес, описание, таблицы, функции базы. */
+export const TechDbMethod = z.object({
+  m: z.string(),
+  p: z.string(),
+  s: z.string(),
+  r: z.array(z.string()),
+  w: z.array(z.string()),
+  fns: z.array(z.string()),
+});
+export type TechDbMethod = z.infer<typeof TechDbMethod>;
+
+/** Окна «Документации платформы»: описание базы и методы API по номеру метода. */
+export const AdminTechDb = z.object({
+  schema: TechDbSchema,
+  methods: z.record(z.string(), TechDbMethod),
+});
+export type AdminTechDb = z.infer<typeof AdminTechDb>;
+
+/** Строка списков «Таблицы», «Все поля», «Значения полей», «Функции базы», «Модули». */
+export const AdminTdocRow = z.object({
+  id: z.string(),
+  values: z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
+});
+export type AdminTdocRow = z.infer<typeof AdminTdocRow>;
+
+export const AdminTdocList = listPageSchema(AdminTdocRow);
+export type AdminTdocList = z.infer<typeof AdminTdocList>;
+
+const TdocRef = z.object({ name: z.string(), ru: z.string() });
+
+/** «О платформе»: числа плашек и статья «Что такое Buhuchet.kg». */
+export const AdminTdocAbout = z.object({
+  biz: z.number().int(),
+  adm: z.number().int(),
+  tables: z.number().int(),
+  actual: z.number().int(),
+  methods: z.number().int(),
+  perms: z.number().int(),
+  article: KbArticle.nullable(),
+});
+export type AdminTdocAbout = z.infer<typeof AdminTdocAbout>;
+
+/** Окно модуля (прототип tdModDlg): статья, экран, уроки и видео, таблицы и методы. */
+export const AdminTdocModule = z.object({
+  key: z.string(),
+  mode: z.enum(['biz', 'adm']),
+  id: z.string(),
+  perm: z.string(),
+  feat: z.string(),
+  tz: z.string(),
+  tabs: z.number().int(),
+  article: KbArticle.nullable(),
+  /** Описание вкладок и кнопок модуля (`kbUi`): пусто — описания нет. */
+  screen: KbScreen.nullable(),
+  steps: z.array(
+    z.object({ title: z.string(), look: z.boolean(), perm: z.string(), why: z.string() }),
+  ),
+  videos: z.array(z.object({ id: z.string(), title: z.string(), published: z.boolean() })),
+  tables: z.array(TdocRef),
+  methods: z.array(z.tuple([z.string(), z.enum(['r', 'w'])])),
+});
+export type AdminTdocModule = z.infer<typeof AdminTdocModule>;

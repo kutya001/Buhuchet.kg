@@ -1,13 +1,23 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { platformAdmin, search } from './admin';
-import { cardTab, newOrgOwner } from './helpers';
+import { cardTab, newOrgOwner, stillElement } from './helpers';
 
-// Админка → «Техническая документация» (ТЗ «Админка» → «Техническая документация», решение заказчика
-// 09.11.2026; прототип v83 admin/techdocs.js): вкладки «Схема базы» (страница схемы в рамке) и «API»
-// (методы продукта со связями «метод → таблицы → SQL»). Только просмотр; видит только администратор
-// платформы. Данные собраны при сборке сайта по исходникам этого же репозитория.
+// Админка → «Документация платформы» (ТЗ «Админка» → «Техническая документация», решение заказчика
+// 09.11.2026; доработки 29.11.2026, блок 1; прототип v170 admin/techdocs.js): 7 вкладок в группах
+// «Платформа», «База данных», «Для разработчиков» — «О платформе», «Модули», «Таблицы», «Схема связей»
+// (страница схемы в рамке), «Значения полей», «Устройство базы», «API». Окна таблицы, метода, модуля,
+// списка значений и функции — у сайта; «На весь экран» — один режим на весь модуль. Только просмотр;
+// видит только администратор платформы. Данные собраны при сборке сайта по исходникам этого репозитория.
 
 const USERS = 'GET /admin/users';
+
+/** «Готово» окна документации: на телефоне — когда шторка встала (№ 34); дальше окна нет. */
+async function done(page: Page) {
+  const dialog = page.getByRole('dialog');
+  await stillElement(dialog);
+  await dialog.getByRole('button', { name: 'Готово' }).click();
+  await expect(dialog).toHaveCount(0);
+}
 
 test.describe('Админка: техническая документация', () => {
   test('(приёмка) GET /admin/users: карточка метода со схемой Zod, таблица users на «Схеме базы» с блоком «Где используется в API», «Показать на схеме»', async ({
@@ -75,48 +85,164 @@ test.describe('Админка: техническая документация',
       /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/[0-9a-f]+\/packages\//,
     );
 
-    // «Таблицы»: users — в «Читает»; нажатие открывает таблицу на «Схеме базы».
+    // «Таблицы»: users — в «Читает»; нажатие открывает окно таблицы поверх карточки метода.
     await openTab('Таблицы');
     const tables = body.locator('[data-td-tab="tbl"]');
     await expect(tables).toContainText('Читает');
     await expect(tables).toContainText('Меняет (добавляет, изменяет, удаляет) · 0');
     await tables.locator('[data-td-table="users"]').click();
-    await expect(page).toHaveURL(/\/app\/tdocs\/db$/);
     await expect(card).toHaveCount(0);
+    const table = page.getByRole('dialog', { name: 'Пользователи (учётные записи)' });
+    const tableBody = table.locator('[data-tdoc-table="users"]');
+    await expect(tableBody.locator('[data-tdoc-col="login"]')).toBeVisible();
 
-    // Страница схемы — в рамке, без доступа к сайту; открыта таблица users с блоком «Где используется в API».
+    // Окно таблицы: «API» — методы, которые читают и меняют таблицу; метод открывает свою карточку.
+    await cardTab(page, table, isMobile, 'API');
+    await expect(tableBody.locator(`[data-tdoc-method="${USERS}"]`)).toContainText('/admin/users');
+    // «Связи» → «Показать на схеме связей»: таблица и соседи на холсте вкладки «Схема связей».
+    await cardTab(page, table, isMobile, 'Связи');
+    await tableBody.locator('[data-tdoc-erd]').click();
+    await expect(page).toHaveURL(/\/app\/tdocs\/erd$/);
+    await expect(table).toHaveCount(0);
+
+    // Страница схемы — в рамке, без доступа к сайту; на холсте — users. На ПК справа описание таблицы с
+    // блоком «Где используется в API» (на телефоне оно не раскрывается само).
     const frameEl = page.locator('iframe.td-frame');
     await expect(frameEl).toHaveAttribute('sandbox', 'allow-scripts');
     const schema = page.frameLocator('iframe.td-frame');
-    await expect(schema.locator('body')).toContainText('Пользователи (учётные записи)');
-    await expect(schema.locator('body')).toContainText('Где используется в API');
-    const usage = schema.locator(`[data-api="${USERS}"]`).first();
-    await expect(usage).toContainText('/admin/users');
-    await expect(usage).toContainText('чтение');
+    await expect(schema.locator('#nodes .node[data-n="users"]')).toBeVisible();
+    if (!isMobile) {
+      const ins = schema.locator('#eins');
+      await expect(ins).toContainText('Пользователи (учётные записи)');
+      await expect(ins).toContainText('Где используется в API');
+      const usage = ins.locator(`[data-api="${USERS}"]`).first();
+      await expect(usage).toContainText('/admin/users');
+      await expect(usage).toContainText('чтение');
 
-    // Метод из блока открывает карточку поверх схемы; «Показать на схеме» — диаграмма таблиц метода.
-    await usage.click();
-    await expect(body).toContainText('Только администратор платформы');
-    await openTab('Таблицы');
-    await tables.locator('[data-td-show]').click();
-    await expect(card).toHaveCount(0);
-    await expect(page).toHaveURL(/\/app\/tdocs\/db$/);
-    await expect
-      .poll(
-        () =>
-          page
-            .frames()
-            .find((f) => f.url().includes('/schema-page'))
-            ?.url() ?? '',
-      )
-      .toContain('#/d/');
+      // «Полное описание» в описании таблицы — окно таблицы у сайта.
+      await schema.locator('#eins [data-iact="full"]').click();
+      await expect(page.locator('[data-tdoc-table]')).toBeVisible();
+      await done(page);
 
-    // «На весь экран»: схема закрывает окно программы, Esc возвращает обычный вид.
-    const wrap = page.locator('[data-td-frame]');
-    await page.locator('[data-td-full]').click();
-    await expect(wrap).toHaveAttribute('data-td-frame', 'full');
+      // Метод из блока открывает карточку поверх схемы; «Показать на схеме» — диаграмма таблиц метода.
+      await usage.click();
+      await expect(body).toContainText('Только администратор платформы');
+      await openTab('Таблицы');
+      await tables.locator('[data-td-show]').click();
+      await expect(card).toHaveCount(0);
+      await expect(page).toHaveURL(/\/app\/tdocs\/erd$/);
+      await expect
+        .poll(
+          () =>
+            page
+              .frames()
+              .find((f) => f.url().includes('/schema-page'))
+              ?.url() ?? '',
+        )
+        .toMatch(/#\/d\/(%40|@)/);
+    }
+
+    // «На весь экран» — на весь модуль: левая панель уходит, Esc возвращает обычный вид.
+    const full = page.locator('[data-td-full]');
+    await full.click();
+    await expect(full).toHaveAttribute('data-td-full', 'on');
+    await expect(page.locator('body')).toHaveClass(/(^|\s)td-full-on(\s|$)/);
     await page.keyboard.press('Escape');
-    await expect(wrap).toHaveAttribute('data-td-frame', '');
+    await expect(full).toHaveAttribute('data-td-full', '');
+    await expect(page.locator('body')).not.toHaveClass(/(^|\s)td-full-on(\s|$)/);
+  });
+
+  test('«О платформе» → плашка «Модули организаций» → «Модули» только организаций → окно модуля', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+
+    // Без вкладки в адресе — «О платформе»: плашки с числами модулей, таблиц, методов и прав.
+    await page.goto('/app/tdocs');
+    await expect(page).toHaveURL(/\/app\/tdocs\/about$/);
+    const about = page.locator('[data-td-about]');
+    await expect(about.locator('[data-plate="tbl"]')).toContainText(/\d/);
+    await about.locator('[data-plate="biz"]').click();
+    await expect(page).toHaveURL(/\/app\/tdocs\/mods$/);
+    const grid = page.locator('[data-td-list="mods"] [data-grid]');
+    await expect(grid.locator('[data-id="biz.cps"]')).toBeVisible();
+    await expect(grid.locator('[data-id^="adm."]')).toHaveCount(0);
+    await grid.locator('[data-id="biz.cps"]').click();
+    await expect(page.locator('[data-tdoc-module="biz.cps"]')).toBeVisible();
+    await done(page);
+  });
+
+  test('«Таблицы» → «Все поля»: строка поля открывает окно таблицы с подсвеченным полем', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    await page.goto('/app/tdocs/tables');
+    await expect(page.locator('[data-td-view="tables"]')).toBeVisible();
+    await page.getByRole('button', { name: /^Все поля/ }).click();
+    await expect(page.locator('[data-td-view="fields"]')).toBeVisible();
+    await search(page, isMobile, 'login');
+    const row = page.locator('[data-td-list="fields"] [data-grid] [data-id="users.login"]');
+    await expect(row).toBeVisible();
+    await row.click();
+    const table = page.locator('[data-tdoc-table="users"]');
+    await expect(table.locator('[data-tdoc-col="login"]')).toHaveAttribute('data-hl', '');
+    await done(page);
+  });
+
+  test('«Значения полей» и «Устройство базы»: строка открывает окно списка значений и окно функции базы', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+
+    await page.goto('/app/tdocs/enums');
+    const enums = page.locator('[data-td-list="enums"] [data-grid] [data-id]').first();
+    await expect(enums).toBeVisible();
+    const name = (await enums.getAttribute('data-id'))!;
+    await enums.click();
+    await expect(page.locator(`[data-tdoc-enum-window="${name}"]`)).toBeVisible();
+    // Окно закрылось — «Назад» его заглушки истории прошёл, только потом другой адрес (№ 6).
+    await done(page);
+
+    // «Устройство базы»: правила, легенда, функции базы — строка открывает окно функции.
+    await page.goto('/app/tdocs/base');
+    const base = page.locator('[data-td-base]');
+    await expect(base.locator('[data-td-legend]')).toBeVisible();
+    const fn = base.locator('[data-td-list="fns"] [data-grid] [data-id]').first();
+    await expect(fn).toBeVisible();
+    await fn.click();
+    await expect(page.locator('[data-tdoc-fn-window]')).toBeVisible();
+  });
+
+  test('прежние адреса: «Схема базы» → «Таблицы», «Показы» → «Уроки» с разделом «Показы», «Просмотры видео» → «Видео» с разделом «Просмотры»', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    await page.goto('/app/tdocs/db');
+    await expect(page).toHaveURL(/\/app\/tdocs\/tables$/);
+    await expect(page.locator('[data-td-view]')).toBeVisible();
+
+    await page.goto('/app/kbadm/shows');
+    await expect(page).toHaveURL(/\/app\/kbadm\/steps$/);
+    await expect(page.locator('[data-kba-sub="shows"]')).toBeVisible();
+    // Раздел «Шаги» — переключателем над вкладкой.
+    await page
+      .getByRole('group', { name: 'Раздел вкладки' })
+      .getByRole('button', { name: 'Шаги' })
+      .click();
+    await expect(page.locator('[data-kba-sub="steps"]')).toBeVisible();
+
+    await page.goto('/app/kbadm/vviews');
+    await expect(page).toHaveURL(/\/app\/kbadm\/video$/);
+    await expect(page.locator('[data-kba-sub="views"]')).toBeVisible();
   });
 
   test('«API»: фильтр «Таблица», «Скачать OpenAPI» с таблицами и доступом методов', async ({

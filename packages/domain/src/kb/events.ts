@@ -147,3 +147,56 @@ export function kbStepRule(
   if (event) return { module, done: event.rule.done!, ...policy };
   return isLook(step.evk) ? { module } : undefined;
 }
+
+/**
+ * Модуль шага (прототип `kbMod`): модуль правила отметки, иначе «Место для «Перейти»», иначе модуль
+ * первого экрана шага.
+ */
+export function kbStepModule(step: Pick<KbStepDef, 'id' | 'evk' | 'mod' | 'at'>): string | null {
+  return (
+    kbStepRule({ id: step.id, evk: step.evk, ...(step.mod ? { mod: step.mod } : {}) })?.module ??
+    step.mod ??
+    step.at?.[0]?.split('.')[0] ??
+    null
+  );
+}
+
+/** Шаг блока «Уроки и видео» статьи: название и «Посмотреть» (`look`) или «Сделать». */
+export interface KbLearnStep {
+  title: string;
+  look: boolean;
+}
+
+/**
+ * Шаги уроков модуля для блока `<kb-learn data-mod>` статьи (прототип v171 `kbLearnHtml`): включённые
+ * шаги модуля, видные читающему — администратору платформы все, остальным — без права или по праву.
+ */
+export function kbLearnSteps(
+  steps: readonly KbStepDef[],
+  module: string,
+  access: { admin: boolean; can: (permission: string) => boolean },
+): KbLearnStep[] {
+  return steps
+    .filter(
+      (s) =>
+        s.active !== false &&
+        kbStepModule(s) === module &&
+        (access.admin || !s.perm || access.can(s.perm)),
+    )
+    .map((s) => ({ title: s.t, look: !!s.learn }));
+}
+
+/** Шаги для всех блоков `learn` статьи: модуль → шаги (поле `learn` ответа статьи). */
+export function kbArticleLearn(
+  blocks: readonly { type: string; module?: string }[],
+  steps: readonly KbStepDef[],
+  access: { admin: boolean; can: (permission: string) => boolean },
+): Record<string, KbLearnStep[]> {
+  const out: Record<string, KbLearnStep[]> = {};
+  for (const b of blocks) {
+    if (b.type === 'learn' && b.module && !Object.hasOwn(out, b.module)) {
+      out[b.module] = kbLearnSteps(steps, b.module, access);
+    }
+  }
+  return out;
+}

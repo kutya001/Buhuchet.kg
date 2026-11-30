@@ -20,19 +20,12 @@ import {
   type VideoStatus,
   type VideoViewStatus,
 } from '@buhuchet/domain';
-import { and, asc, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import type { Db, Tx } from './client';
-import {
-  selectListExport,
-  selectListPage,
-  selectListValues,
-  type ListColumn,
-  type ListColumns,
-  type ListFrom,
-  type ListTexts,
-} from './list';
+import type { ListTexts } from './list';
 import { readPlatformHistory, writePlatformHistory } from './platform-history';
+import { rowList, rowListExport, rowListPage, rowListValues, type RowColumn } from './row-list';
 import { videoGuestStats, videos, videoSessions, videoUploads, videoViews } from './schema';
 
 /*
@@ -311,147 +304,6 @@ export async function landingVideoRecords(db: Db | Tx): Promise<VideoRecord[]> {
       ),
     )
     .orderBy(asc(videos.landingOrd), asc(videos.ord), asc(videos.title));
-}
-
-/* ───────────── Списки из посчитанных строк ───────────── */
-
-type SqlType = 'text' | 'integer' | 'real' | 'date' | 'timestamptz' | 'boolean';
-
-/** Столбец списка из посчитанных строк: тип, подпись, тип в SQL и поле сортировки. */
-interface RowColumn {
-  type: ListColumn['type'];
-  label: string;
-  sqlType: SqlType;
-  /** Сортировать по другому полю строки (число, порядок), а не по тексту столбца. */
-  sortBy?: { key: string; sqlType: SqlType };
-  /** Искать ещё и по другому полю строки (название — и по описанию, прототип `searchText`). */
-  searchAlso?: string;
-}
-
-/** Поле строки `jsonb_to_recordset`: имена — постоянные, не ввод пользователя. */
-const field = (key: string) => sql.raw(`"r"."${key}"`);
-
-interface RowList<R extends { id: string }> {
-  rows: readonly R[];
-  source: SQL;
-  columns: ListColumns;
-}
-
-/**
- * Строки, посчитанные в коде, одним параметром запроса (`jsonb_to_recordset`): поиск, фильтры,
- * сортировка, группы и выгрузка — общим механизмом списков (как «Уровни сотрудников»).
- */
-function rowList<R extends { id: string }>(
-  rows: readonly R[],
-  defs: Readonly<Record<string, RowColumn>>,
-  cell: (row: R, key: string) => unknown,
-): RowList<R> {
-  const keys = Object.keys(defs);
-  const records = rows.map((r, n) => {
-    const out: Record<string, unknown> = { id: r.id, n };
-    for (const k of keys) {
-      out[k] = cell(r, k);
-      const by = defs[k]!.sortBy;
-      if (by) out[by.key] = cell(r, by.key);
-      const also = defs[k]!.searchAlso;
-      if (also) out[also] = cell(r, also);
-    }
-    return out;
-  });
-  const types = new Map<string, SqlType>([
-    ['id', 'text'],
-    ['n', 'integer'],
-  ]);
-  for (const k of keys) {
-    types.set(k, defs[k]!.sqlType);
-    const by = defs[k]!.sortBy;
-    if (by) types.set(by.key, by.sqlType);
-    const also = defs[k]!.searchAlso;
-    if (also) types.set(also, 'text');
-  }
-  const defsSql = [...types].map(([k, t]) => `"${k}" ${t}`).join(', ');
-  const columns: Record<string, ListColumn> = {};
-  for (const k of keys) {
-    const d = defs[k]!;
-    columns[k] = {
-      type: d.type,
-      label: d.label,
-      value: field(k),
-      ...(d.sortBy ? { sort: { value: field(d.sortBy.key), text: false } } : {}),
-      ...(d.searchAlso
-        ? { searchDisplay: sql`concat_ws(' ', ${field(k)}, ${field(d.searchAlso)})` }
-        : {}),
-    };
-  }
-  return {
-    rows,
-    columns,
-    source: sql`jsonb_to_recordset(${JSON.stringify(records)}::jsonb) as r(${sql.raw(defsSql)})`,
-  };
-}
-
-const fromOf =
-  (tx: Tx, source: SQL): ListFrom =>
-  (fields) =>
-    tx.select(fields).from(source).$dynamic();
-
-async function rowListPage<R extends { id: string }>(
-  tx: Tx,
-  list: RowList<R>,
-  query: ListQuery,
-  defaultSort: ListSort,
-) {
-  const byId = new Map(list.rows.map((r) => [r.id, r]));
-  const page = await selectListPage({
-    query,
-    columns: list.columns,
-    natural: [field('n')],
-    defaultSort,
-    scope: undefined,
-    select: ({ window, where, orderBy, limit, offset }) =>
-      tx
-        .select({ id: sql<string>`${field('id')}`, ...window })
-        .from(list.source)
-        .where(where)
-        .orderBy(...orderBy)
-        .limit(limit)
-        .offset(offset),
-    from: fromOf(tx, list.source),
-  });
-  return { ...page, rows: page.rows.map((r) => byId.get(r.id)!) };
-}
-
-function rowListValues<R extends { id: string }>(
-  tx: Tx,
-  list: RowList<R>,
-  key: string,
-  q?: string,
-) {
-  return selectListValues({
-    columns: list.columns,
-    key,
-    scope: undefined,
-    from: fromOf(tx, list.source),
-    q,
-  });
-}
-
-function rowListExport<R extends { id: string }>(
-  tx: Tx,
-  list: RowList<R>,
-  query: ListQuery,
-  keys: readonly string[],
-  defaultSort: ListSort,
-) {
-  return selectListExport({
-    query,
-    columns: list.columns,
-    keys,
-    natural: [field('n')],
-    defaultSort,
-    scope: undefined,
-    from: fromOf(tx, list.source),
-  });
 }
 
 /** Длительность «3:25» (прототип `vidT`). */

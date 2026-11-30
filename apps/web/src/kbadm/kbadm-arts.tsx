@@ -235,6 +235,55 @@ export function KbAdmArtsTab() {
   );
 }
 
+/**
+ * «Изменить статью» с другого экрана (прототип v170 `kbArtEditDlg` из «Документации платформы»): то же
+ * окно «Статья» с «Предпросмотром»; `edit(id)` открывает его по свежей статье, `node` — в разметку.
+ */
+export function useArticleEditor(onSaved?: () => void) {
+  const toast = useToast();
+  const errorText = useErrorText();
+  const client = useQueryClient();
+  const [dialog, setDialog] = useState<DialogSlot<AdminKbArticle> | null>(null);
+  const [preview, setPreview] = useState<DialogSlot<KbArticle> | null>(null);
+  const edit = useCallback(
+    (id: string) =>
+      void client.fetchQuery(kbAdminArticleQuery(id)).then(
+        (a) => setDialog(openSlot(a)),
+        (e: unknown) =>
+          toast(errorText(e instanceof ApiFailure ? e.error : { code: 'network', message: '' }), {
+            bad: true,
+          }),
+      ),
+    [client, toast, errorText],
+  );
+  const node = (
+    <>
+      {dialog ? (
+        <KbArticleEditDialog
+          key={`ae-${dialog.n}`}
+          article={dialog.data}
+          open={dialog.open}
+          onClose={() => setDialog(closeSlot)}
+          onSaved={() => {
+            refreshKbAdmin(client);
+            onSaved?.();
+          }}
+          onPreview={(p) => setPreview(openSlot(p))}
+        />
+      ) : null}
+      {preview ? (
+        <KbArticlePreview
+          key={`ap-${preview.n}`}
+          article={preview.data}
+          open={preview.open}
+          onClose={() => setPreview(closeSlot)}
+        />
+      ) : null}
+    </>
+  );
+  return { edit, node };
+}
+
 /** Статья так, как её увидит пользователь: блоки без разметки (`POST arts/preview`). */
 async function previewArticle(input: { t: string; sec: string; mod: string; html: string }) {
   const res = await kb.arts.preview.$post({ json: input });
@@ -583,7 +632,7 @@ function KbArticleEditDialog({
 }
 
 /** Описание экрана в предпросмотре: все вкладки модуля, переходов нет. */
-function usePreviewInfo(): ArticleScreenInfo {
+export function usePreviewInfo(): ArticleScreenInfo {
   const t = useT();
   return useMemo(
     () => ({

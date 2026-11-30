@@ -183,7 +183,7 @@ export function VideoViewsTab({ admin }: { admin: boolean }) {
   const stats = useModuleStats(admin ? 'kbadm' : 'kb');
   const { search, clearSearch, access } = useShell();
   const allowed = admin || access.can('kbLevels');
-  const preset = usePresetFilters(admin ? 'kbadm' : 'kb', 'vviews');
+  const preset = usePresetFilters(admin ? 'kbadm' : 'kb', admin ? 'video' : 'vviews');
   const columns = useMemo(() => viewColumns(t, admin), [t, admin]);
   const visibleByDefault = admin ? ADMIN_VISIBLE : ORG_VISIBLE;
   const list = useListPage({

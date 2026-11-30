@@ -47,6 +47,13 @@ test('сборка: снимок API по исходникам продукта,
       assert.ok(api.sections[m.sec], `нет названия раздела ${m.sec} (${m.id})`);
       assert.ok(access.has(m.acc), `неизвестный доступ ${m.acc} (${m.id})`);
       assert.ok(Array.isArray(m.r) && Array.isArray(m.w), m.id);
+      // Адрес — как требует схема ApiDocs (packages/shared): иначе сайт не прочитает снимок целиком и
+      // покажет «нет данных». Адрес из составной константы скрипт не разбирает (этап 5 плана 29.11).
+      assert.match(
+        `${m.m} ${m.p}`,
+        /^(GET|POST|PUT|PATCH|DELETE) \/[\w\-{}/.:]*$/,
+        `адрес метода: ${m.id}`,
+      );
       if (m.acc === 'perm') assert.ok(m.perm.length > 0, `метод с правом без прав: ${m.id}`);
     }
 
@@ -65,13 +72,14 @@ test('сборка: снимок API по исходникам продукта,
     assert.ok(page.includes('window.TDX_IN'), 'страница схемы не читает встроенные данные');
     // Страница работает без сети: внешних скриптов, стилей и запросов в ней нет.
     assert.doesNotMatch(page, /<script[^>]+src=|<link[^>]+href=["']https?:/i);
-    // До этапа 5 плана 29.11.2026 страница — закреплённая копия v169 (docs/deviations.md п. О-116):
-    // встроенная страница v170 показывает только холст, и «Схема базы» продукта теряет таблицы.
+    // Холст «Схема связей» прототипа v170: таблицы, значения и функции открывает окнами программы
+    // (сообщения {table|enum|fn|tab}, доработки 29.11.2026, блок 1).
     assert.equal(
       page,
-      readFileSync(new URL('./techdocs-page/index.html', import.meta.url), 'utf8'),
-      'страница схемы не закреплённая копия scripts/techdocs-page/index.html',
+      readFileSync(new URL('../spec/prototype/db/index.html', import.meta.url), 'utf8'),
+      'страница схемы не из spec/prototype/db/index.html',
     );
+    assert.ok(page.includes('table:'), 'холст не просит открыть окно таблицы');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

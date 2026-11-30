@@ -104,6 +104,11 @@ interface TabDef {
   when?: When;
   /** Куда вести, когда вкладка скрыта (прототип renderReports: «Ожидают» без подтверждения → «Все»). */
   fallback?: string;
+  /**
+   * Разделы вкладки переключателем над списком (прототип v170 `KBA_SEG`: «Шаги / Показы», «Список /
+   * Просмотры»); первый — по умолчанию. Выбранный раздел — `useTabSub` (`tab-sub.ts`).
+   */
+  subs?: readonly string[];
 }
 
 export interface AddDef {
@@ -131,6 +136,11 @@ interface ModuleDef {
   orgDesc?: UiTextKey;
   tabs?: readonly TabDef[];
   add?: readonly AddDef[];
+  /**
+   * Прежние вкладки, которые стали вкладкой или её разделом (прототип v170 `alias`): старый адрес ведёт
+   * туда; способы «+ Добавить» и «Статистика» раздела — по прежнему имени вкладки (`tabPart`).
+   */
+  alias?: Readonly<Record<string, { tab: string; sub?: string }>>;
 }
 
 /** «Финансовые операции»: учёт оплаты налогов с правом «Учёт денег и оплата налогов» (taxVis). */
@@ -563,17 +573,30 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
     title: 'nav.kb_content',
     short: 'nav.short.kbadm',
     desc: 'nav.desc.kbadm',
+    // «Материалы» (доработки 29.11.2026, блок 6; прототип v170 kbAdmTabs): 6 вкладок в порядке «Базы
+    // знаний» пользователя; «Показы» — разделом «Уроков», «Просмотры видео» — разделом «Видео».
     tabs: [
-      { id: 'steps', icon: 'list', label: 'tab.kbadm.steps' },
-      { id: 'shows', icon: 'play', label: 'tab.kbadm.shows' },
+      {
+        id: 'steps',
+        icon: 'list',
+        label: 'tab.kbadm.steps',
+        group: 'tab.kbadm.group.learn',
+        subs: ['steps', 'shows'],
+      },
+      { id: 'levels', icon: 'grad', label: 'tab.kbadm.levels', group: 'tab.kbadm.group.learn' },
+      { id: 'arts', icon: 'book', label: 'tab.kbadm.arts', group: 'tab.kbadm.group.pub' },
+      {
+        id: 'video',
+        icon: 'film',
+        label: 'tab.kbadm.video',
+        group: 'tab.kbadm.group.pub',
+        subs: ['list', 'views'],
+      },
+      { id: 'news', icon: 'bell', label: 'tab.kbadm.news', group: 'tab.kbadm.group.pub' },
       // Подсказки и обучение на странице контрагента (доработки 15.11.2026, прототип v120).
-      { id: 'cppage', icon: 'building', label: 'tab.kbadm.cppage' },
-      { id: 'arts', icon: 'book', label: 'tab.kbadm.arts' },
-      { id: 'levels', icon: 'grad', label: 'tab.kbadm.levels' },
-      { id: 'news', icon: 'bell', label: 'tab.kbadm.news' },
-      { id: 'video', icon: 'film', label: 'tab.kbadm.video' },
-      { id: 'vviews', icon: 'eye', label: 'tab.kbadm.vviews' },
+      { id: 'cppage', icon: 'building', label: 'tab.kbadm.cppage', group: 'tab.kbadm.group.cps' },
     ],
+    alias: { shows: { tab: 'steps', sub: 'shows' }, vviews: { tab: 'video', sub: 'views' } },
     // У каждой вкладки — своё (прототип kbAdmAdd), у «Уровней» — ничего; «Выгрузить» и «Загрузить» —
     // шаги, показы, статьи и новости (задача 2.39).
     add: [
@@ -596,16 +619,23 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'io_import', icon: 'upload', label: 'pdicts.add.io_import', tabs: KBADM_IO_TABS },
     ],
   },
-  // «Техническая документация» (прототип v83): только просмотр, добавлять нечего.
+  // «Документация платформы» (доработки 29.11.2026, блоки 1–5; прототип v170 tdTabs): только
+  // просмотр, добавлять нечего; прежняя «Схема базы» — «Таблицы».
   tdocs: {
     icon: 'db',
     title: 'nav.tdocs',
     short: 'nav.short.tdocs',
     desc: 'nav.desc.tdocs',
     tabs: [
-      { id: 'db', icon: 'db', label: 'tab.tdocs.db' },
-      { id: 'api', icon: 'code', label: 'tab.tdocs.api' },
+      { id: 'about', icon: 'info', label: 'tab.tdocs.about', group: 'tab.tdocs.group.platform' },
+      { id: 'mods', icon: 'layers', label: 'tab.tdocs.mods', group: 'tab.tdocs.group.platform' },
+      { id: 'tables', icon: 'table', label: 'tab.tdocs.tables', group: 'tab.tdocs.group.db' },
+      { id: 'erd', icon: 'db', label: 'tab.tdocs.erd', group: 'tab.tdocs.group.db' },
+      { id: 'enums', icon: 'list', label: 'tab.tdocs.enums', group: 'tab.tdocs.group.db' },
+      { id: 'base', icon: 'book', label: 'tab.tdocs.base', group: 'tab.tdocs.group.db' },
+      { id: 'api', icon: 'code', label: 'tab.tdocs.api', group: 'tab.tdocs.group.dev' },
     ],
+    alias: { db: { tab: 'tables' } },
   },
   // «Запуски» (прототип v132): только просмотр, добавлять нечего.
   runs: {
@@ -687,6 +717,24 @@ export function addActions(
   );
 }
 
+/** Разделы вкладки (`TabDef.subs`); у вкладки без разделов — пусто. */
+export function tabSubs(id: MenuModuleId, tabId: string | null): readonly string[] {
+  return (MODULES[id].tabs ?? []).find((t) => t.id === tabId)?.subs ?? [];
+}
+
+/**
+ * Часть экрана для «+ Добавить» и «Статистики»: раздел вкладки, который был отдельной вкладкой
+ * (`alias`), — её прежнее имя («Уроки» → «Показы» — `shows`); иначе — сама вкладка.
+ */
+export function tabPart(id: MenuModuleId, tabId: string | null, sub: string | null): string | null {
+  const subs = tabSubs(id, tabId);
+  if (!subs.length || !sub || sub === subs[0] || !subs.includes(sub)) return tabId;
+  const hit = Object.entries(MODULES[id].alias ?? {}).find(
+    ([, a]) => a.tab === tabId && a.sub === sub,
+  );
+  return hit ? hit[0] : tabId;
+}
+
 export function tabHref(moduleId: MenuModuleId, tabId: string): string {
   return `${APP_PATH}/${moduleId}/${tabId}`;
 }
@@ -728,6 +776,11 @@ export function resolveAppRoute(
   }
   if (tabPath?.length === 1 && tabs.some((t) => t.id === tabId)) {
     return { moduleId: allowed, tabId: tabId! };
+  }
+  const alias = tabPath?.length === 1 ? MODULES[allowed].alias?.[tabId!] : undefined;
+  if (alias && tabs.some((t) => t.id === alias.tab)) {
+    const sub = alias.sub ? `?sub=${encodeURIComponent(alias.sub)}` : '';
+    return { redirect: `${tabHref(allowed, alias.tab)}${sub}` };
   }
   const fallback = (MODULES[allowed].tabs ?? []).find((t) => t.id === tabId)?.fallback;
   const to = tabs.find((t) => t.id === fallback) ?? tabs[0]!;

@@ -49,7 +49,12 @@ export type KbBlock =
    * Видео платформы (`<kb-video data-id="…">`, решение заказчика 08.11.2026, прототип v79): кнопка
    * «▶ <название> · 3:25» открывает окно видео; видео нет или оно недоступно — экран кнопку не показывает.
    */
-  | { type: 'video'; id: string };
+  | { type: 'video'; id: string }
+  /**
+   * «Уроки и видео» модуля (`<kb-learn data-mod="…">`, доработки 29.11.2026, блок 5; прототип v171
+   * kbLearnHtml): шаги уроков модуля и его видеоинструкции — сами, из «Материалов».
+   */
+  | { type: 'learn'; module: string };
 
 /** Код видео в `kb-video`: как код записи справочника. */
 const VIDEO_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -211,6 +216,9 @@ export function kbArticleBlocks(html: string): KbBlock[] {
         flushText();
         // Описание экрана — только у модуля меню: ключ ищется в справочнике `kbUi`.
         if (token.mod && MENU.has(token.mod)) blocks.push({ type: 'screen', module: token.mod });
+      } else if (tag === 'kb-learn' && !lists.length) {
+        flushText();
+        if (token.mod && MENU.has(token.mod)) blocks.push({ type: 'learn', module: token.mod });
       } else if (tag === 'kb-video' && !lists.length) {
         // ОТКЛОНЕНИЕ: docs/deviations.md#О-57 — у прототипа кнопка видео стоит прямо в строке абзаца.
         // Видео — отдельным блоком, как картинка; текст абзаца после него — новым абзацем.

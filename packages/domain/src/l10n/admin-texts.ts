@@ -617,13 +617,12 @@ const T = 'Техническая документация';
  * заказчика 09.11.2026; прототип v83, admin/techdocs.js и core/registry.js, ADM tdocs).
  */
 export const ADMIN_TECHDOCS_TEXTS = {
-  'nav.tdocs': { ru: 'Техническая документация', section: 'Меню' },
+  'nav.tdocs': { ru: 'Документация платформы', section: 'Меню' },
   'nav.short.tdocs': { ru: 'Документация', section: 'Меню' },
   'nav.desc.tdocs': {
-    ru: 'Схема базы данных (ER-диаграмма) и описание API продукта со связями: какой метод какие таблицы читает и меняет, какой SQL выполняет. Только просмотр.',
+    ru: 'Описание платформы и каждого модуля, таблицы базы данных и их связи, списки значений полей, устройство базы и методы API продукта. Только просмотр: изменить отсюда ничего нельзя.',
     section: 'Меню',
   },
-  'tab.tdocs.db': { ru: 'Схема базы', section: 'Вкладки' },
   'tab.tdocs.api': { ru: 'API', section: 'Вкладки' },
   'tdocs.ver.repo': {
     ru: 'Описание API собрано по репозиторию продукта {repo}: ветка',
@@ -650,8 +649,11 @@ export const ADMIN_TECHDOCS_TEXTS = {
     section: T,
   },
   'tdocs.full': { ru: 'На весь экран', section: T },
-  'tdocs.full.title': { ru: 'Схема базы на весь экран: Esc — обычный вид', section: T },
-  'tdocs.frame.title': { ru: 'Схема базы данных Buhuchet.kg', section: T },
+  'tdocs.full.title': {
+    ru: 'Модуль на весь экран: вкладки остаются, Esc — обычный вид',
+    section: T,
+  },
+  'tdocs.frame.title': { ru: 'Схема связей таблиц базы данных Buhuchet.kg', section: T },
   'tdocs.table': { ru: 'Таблица', section: T },
   'tdocs.table.all': { ru: 'Все таблицы', section: T },
   'tdocs.table.filter': { ru: 'Фильтр по таблице', section: T },
@@ -685,7 +687,7 @@ export const ADMIN_TECHDOCS_TEXTS = {
   'tdocs.count.many': { ru: '{n} методов', section: T },
   'tdocs.export.title': { ru: 'Методы API', section: T },
   'tdocs.action.open': { ru: 'Открыть', section: T },
-  'tdocs.action.show': { ru: 'Показать на схеме', section: T },
+  'tdocs.action.show': { ru: 'Показать на схеме связей', section: T },
   'tdocs.action.show.none': { ru: 'Метод не обращается к таблицам', section: T },
   'tdocs.action.copy': { ru: 'Скопировать адрес', section: T },
   'tdocs.copied.path': { ru: 'Адрес метода скопирован', section: T },

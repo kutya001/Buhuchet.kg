@@ -125,6 +125,8 @@ test.describe('Витрина данных: урок «Базы знаний»',
     const article = page.getByRole('dialog', { name: texts['nav.dm'] });
     await expect(article).toBeVisible();
     await expect(article).toContainText(lead);
+    // «Уроки и видео» модуля (прототип v171 `<kb-learn data-mod="dm">`): шаги уроков, видные по праву.
+    await expect(article.locator('[data-kb-learn="dm"]')).toContainText(texts['kb.learn.steps']!);
   });
 
   test('(доработки 20.11.2026, Витрина данных, этап 3) «Выпустить API-токен»: при выключенном API «Перейти» подсвечивает красную плашку; включён — сразу «Новый API-токен», а «Готово» — только после окна с токеном', async ({

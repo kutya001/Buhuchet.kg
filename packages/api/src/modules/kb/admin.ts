@@ -14,7 +14,6 @@ import {
   adminKbStepSave,
   adminKbSteps,
   exportAdminKb,
-  kbScreenUi,
   listAdminKbPage,
   listAdminKbValues,
   videoRecords,
@@ -25,10 +24,8 @@ import {
 import {
   DICT_HISTORY_SHOWN,
   KB_ADMIN_MESSAGES,
-  kbArticleBlocks,
   kbArticleProblems,
   kbLevelsProblem,
-  kbScreenBlocks,
   kbStepProblems,
   type KbArticleInput,
   type KbShowProblem,
@@ -71,6 +68,7 @@ import { apiError, apiFail, listQueryOf, listQueryResponses } from '../../errors
 import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '../../lists/export';
 import { requirePlatformAdmin } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
+import { articleBody } from './articles';
 
 /*
  * Админка → «База знаний (содержимое)» (задача 2.39, docs/decisions.md п. Д-11; прототип
@@ -553,25 +551,15 @@ export function previewAdminKbArticleHandler(
 ): RouteHandler<typeof previewAdminKbArticleRoute, AppEnv> {
   return async (c) => {
     const input = c.req.valid('json');
-    const blocks = kbArticleBlocks(input.html);
-    const ui = await adminTx(deps, c, (tx) => kbScreenUi(tx));
-    const screens = Object.fromEntries(
-      blocks.flatMap((b) =>
-        b.type === 'screen' ? [[b.module, kbScreenBlocks(ui, b.module)]] : [],
+    const body = await adminTx(deps, c, (tx) =>
+      articleBody(
+        tx,
+        { id: 'preview', sec: input.sec, t: input.t, mod: input.mod, html: input.html },
+        false,
+        { admin: true, can: () => true },
       ),
     );
-    return c.json(
-      {
-        id: 'preview',
-        section: input.sec,
-        title: input.t,
-        module: input.mod || null,
-        read: false,
-        blocks,
-        screens,
-      },
-      200,
-    );
+    return c.json(body, 200);
   };
 }
 
