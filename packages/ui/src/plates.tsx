@@ -141,7 +141,7 @@ export function Plate({
     <>
       <span
         data-plate-label
-        className="flex items-center gap-2 text-[12.5px] font-semibold text-muted md:min-w-0 md:gap-[7px] md:leading-[1.25] max-md:group-data-row/plates:block max-md:group-data-row/plates:text-[11.5px] max-md:group-data-row/plates:leading-[1.25] max-md:group-data-static/plates:gap-1.5 max-md:group-data-static/plates:text-[11.5px]"
+        className="flex items-center gap-2 text-[12.5px] font-semibold text-muted md:min-w-min md:flex-[1_1_0] md:gap-[7px] md:leading-[1.25] max-md:group-data-row/plates:block max-md:group-data-row/plates:text-[11.5px] max-md:group-data-row/plates:leading-[1.25] max-md:group-data-static/plates:gap-1.5 max-md:group-data-static/plates:text-[11.5px]"
       >
         <span
           data-plate-dot={color}
@@ -154,7 +154,7 @@ export function Plate({
       {value !== undefined && (
         <span
           data-plate-value
-          className={`leading-[1.05] font-[720] tracking-[-0.025em] tabular-nums md:text-right md:whitespace-nowrap md:text-[19px] md:leading-[1.1] ${small ? 'text-[20px]' : 'text-[25px] max-md:text-[21px] max-md:group-data-row/plates:text-[18px] max-md:group-data-static/plates:text-[18px]'}${danger ? ' text-danger' : ''}${color === 'red' ? ' max-md:group-data-row/plates:text-danger' : ''}`}
+          className={`leading-[1.05] font-[720] tracking-[-0.025em] tabular-nums md:ml-auto md:flex-none md:text-right md:whitespace-nowrap md:text-[19px] md:leading-[1.1] ${small ? 'text-[20px]' : 'text-[25px] max-md:text-[21px] max-md:group-data-row/plates:text-[18px] max-md:group-data-static/plates:text-[18px]'}${danger ? ' text-danger' : ''}${color === 'red' ? ' max-md:group-data-row/plates:text-danger' : ''}`}
         >
           {value}
           {unit && (
@@ -174,9 +174,11 @@ export function Plate({
       )}
     </>
   );
+  // ПК (прототип v180 css/compact.css): подпись не уже своего длинного слова и не заходит под число —
+  // переносится; число уходит строкой ниже, только когда рядом не помещается и одно слово.
   // Телефон, плашки модуля (прототип v139–v141 css/mobile.css): число сверху, подпись под ним, без
   // значка и пояснения; красное число — только у красной плашки (просрочка).
-  const box = `flex min-w-0 flex-col rounded-xl border border-line bg-raised text-left text-ink md:relative md:grid md:min-h-[46px] md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-x-2.5 md:gap-y-0 md:rounded-lg md:py-2 md:pr-[11px] md:pl-[9px]${wide ? ' md:col-span-2' : ''} max-md:group-data-row/plates:min-w-min max-md:group-data-row/plates:flex-[1_1_0] max-md:group-data-row/plates:flex-col-reverse max-md:group-data-row/plates:justify-end max-md:group-data-row/plates:gap-px max-md:group-data-row/plates:rounded-[10px] max-md:group-data-row/plates:px-[9px] max-md:group-data-row/plates:py-[7px] max-md:group-data-all/plates:basis-[30%] ${small ? 'gap-[5px] px-3 pt-2.5 pb-[11px]' : 'gap-[7px] px-3.5 pt-3 pb-[13px] max-md:group-data-static/plates:gap-1 max-md:group-data-static/plates:px-3 max-md:group-data-static/plates:py-2.5'}`;
+  const box = `flex min-w-0 flex-col rounded-xl border border-line bg-raised text-left text-ink md:relative md:min-h-[46px] md:flex-row md:flex-wrap md:items-center md:gap-x-2.5 md:gap-y-0.5 md:rounded-lg md:py-2 md:pr-[11px] md:pl-[9px]${wide ? ' md:col-span-2' : ''} max-md:group-data-row/plates:min-w-min max-md:group-data-row/plates:flex-[1_1_0] max-md:group-data-row/plates:flex-col-reverse max-md:group-data-row/plates:justify-end max-md:group-data-row/plates:gap-px max-md:group-data-row/plates:rounded-[10px] max-md:group-data-row/plates:px-[9px] max-md:group-data-row/plates:py-[7px] max-md:group-data-all/plates:basis-[30%] ${small ? 'gap-[5px] px-3 pt-2.5 pb-[11px]' : 'gap-[7px] px-3.5 pt-3 pb-[13px] max-md:group-data-static/plates:gap-1 max-md:group-data-static/plates:px-3 max-md:group-data-static/plates:py-2.5'}`;
   if (disabled) {
     return (
       <button
