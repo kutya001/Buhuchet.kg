@@ -23,6 +23,10 @@ import {
   monthPlanItem,
   monthPlanQuick,
   reportWeek,
+  CAL_PLACE_ON,
+  CAL_RANGE_MAX_DAYS,
+  calSliceRead,
+  diffDays,
   type AccessSubject,
 } from '@buhuchet/domain';
 import {
@@ -82,8 +86,18 @@ async function listOptions(
   q: TabQuery,
 ): Promise<ReportListOptions> {
   const subject = subjectOf(c);
-  if (q.tab === 'calendar' && !q.day) {
-    apiFail(400, 'validation_failed', 'Укажите день календаря', { field: 'day' });
+  const from = q.from ?? q.day;
+  const to = q.to ?? q.day;
+  if (q.tab === 'calendar' && (!from || !to)) {
+    apiFail(400, 'validation_failed', 'Укажите период календаря', { field: 'from' });
+  }
+  if (
+    q.tab === 'calendar' &&
+    from &&
+    to &&
+    (from > to || diffDays(to, from) >= CAL_RANGE_MAX_DAYS)
+  ) {
+    apiFail(400, 'calendar_range', 'Период календаря — не длиннее 6 недель', { field: 'to' });
   }
   if (q.tab === 'months' && !q.month) {
     apiFail(400, 'validation_failed', 'Укажите месяц отчётов', { field: 'month' });
@@ -105,8 +119,19 @@ async function listOptions(
     waiting: waitingView(subject, policy.confirm),
     contractorId: q.contractorId ?? null,
     taxpay: settings.features.taxpay,
-    ...(q.tab === 'calendar' && q.day
-      ? { day: { date: q.day, taxpay: settings.features.taxpay } }
+    // Прежний `day` — день без «Фильтров»: виды события по умолчанию.
+    ...(q.tab === 'calendar' && from && to
+      ? {
+          cal: {
+            ...calSliceRead('rep', {
+              ...q,
+              from,
+              to,
+              ck: q.ck ?? CAL_PLACE_ON.rep.join(','),
+            }),
+            me: subject.employeeId,
+          },
+        }
       : {}),
     ...(q.tab === 'months' && q.month ? { month: q.month } : {}),
   };

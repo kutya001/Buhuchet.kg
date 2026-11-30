@@ -1,6 +1,6 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { ApiError, CalendarData, HomeWaiting, Task } from '@buhuchet/shared';
+import { ApiError, CalendarData, HomeWaiting, ReportList, Task, TaskList } from '@buhuchet/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
@@ -8,7 +8,8 @@ import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../tes
 /*
  * Календарь событий и «Ждут моих действий» (доработки 29.11.2026, план переноса 29.11, этап 3,
  * П12–П13): права и область «Свои», выключенные функции, чужая организация, неверный период, прогноз
- * без уже созданных отчётов, порядок «Ждут моих действий».
+ * без уже созданных отчётов, порядок «Ждут моих действий»; этап 4 (П16–П17) — таблица среза «Отчетов для
+ * сдачи» и «Задач»: строки тех же событий, что в клетках, по периоду и «Фильтрам» календаря.
  */
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
@@ -17,6 +18,8 @@ type Report = typeof schema.reports.$inferInsert;
 const som = (n: number) => n * 100;
 /** С понедельника 19.10 по воскресенье 29.11 — 42 дня, как сетка месяца. */
 const RANGE = 'from=2026-10-19&to=2026-11-29';
+/** С 12.10 по 22.11 — 42 дня, сегодня (18.10) внутри: срез показывает и просроченное до начала. */
+const TODAY_RANGE = 'from=2026-10-12&to=2026-11-22';
 const WEEKLY = { every: 1, unit: 'week', weekDays: [0, 2], end: { kind: 'never' } } as const;
 
 // Сегодня в тестах — 18.10.2026 (воскресенье, `createTestDeps`).
@@ -58,6 +61,17 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
     HomeWaiting.parse(
       await (await expectStatus(await call(login, 'GET', '/api/home/waiting'), 200)).json(),
     ).items;
+  const ids_ = async (login: string, path: string) => {
+    const res = await expectStatus(await call(login, 'GET', path), 200);
+    const body = (await res.json()) as unknown;
+    const items = path.startsWith('/api/reports')
+      ? ReportList.parse(body).items
+      : TaskList.parse(body).items;
+    return items.map((r) => r.id).sort();
+  };
+  const repSlice = (login: string, q: string) =>
+    ids_(login, `/api/reports?size=all&tab=calendar&${q}`);
+  const taskSlice = (login: string, q: string) => ids_(login, `/api/tasks?size=all&tab=cal&${q}`);
   const settings = (orgId: string, features: Record<string, boolean>, reportConfirm = true) =>
     f.t.admin.db
       .update(schema.orgSettings)
@@ -415,6 +429,92 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
           (x) => x.kind === 'report_fix' || x.kind === 'report_confirm',
         ),
       ).toBe(true);
+    } finally {
+      await settings(f.a.orgId, ON);
+    }
+  });
+
+  it('таблица среза «Отчетов для сдачи»: события периода по «Фильтрам» календаря', async () => {
+    const sorted = (...keys: Key[]) => keys.map((k) => ids[k]).sort();
+    // Сегодня в периоде: срок в периоде и просроченное до начала; за периодом и чужого — нет.
+    expect(await repSlice('owner-a', TODAY_RANGE)).toEqual(sorted('ovr', 'fix', 'wait'));
+    // Сегодня вне периода: просроченное до начала — у среза с сегодня, здесь его нет.
+    expect(await repSlice('owner-a', RANGE)).toEqual(sorted('fix', 'wait'));
+    // «Фильтры»: только просроченные, контрагент, вид отчёта, виды событий, «Мои».
+    expect(await repSlice('owner-a', `${TODAY_RANGE}&cover=1`)).toEqual(sorted('ovr'));
+    expect(await repSlice('owner-a', `${TODAY_RANGE}&ccp=${cpChief}`)).toEqual(sorted('wait'));
+    expect(await repSlice('owner-a', `${TODAY_RANGE}&crt=t1m`)).toEqual(sorted('ovr', 'fix'));
+    expect(await repSlice('owner-a', `${TODAY_RANGE}&ck=pay`)).toEqual(sorted('wait'));
+    expect(await repSlice('owner-a', `${TODAY_RANGE}&ck=task`)).toEqual([]);
+    expect(await repSlice('owner-a', `${TODAY_RANGE}&cwho=mine`)).toEqual([]);
+    expect(await repSlice('owner-a', `${TODAY_RANGE}&cemp=${employee('chief-a')}`)).toEqual(
+      sorted('wait'),
+    );
+    // Прежний `day` — по-прежнему день календаря.
+    expect(await repSlice('owner-a', 'day=2026-11-16')).toEqual(sorted('fix'));
+    // Область «Свои» и чужая организация.
+    expect(await repSlice('acc-a', TODAY_RANGE)).toEqual(sorted('ovr', 'fix'));
+    expect(await repSlice('owner-b', TODAY_RANGE)).toEqual(sorted('other'));
+    // Значения фильтра и Excel — с теми же условиями.
+    expect(
+      (await call('owner-a', 'GET', `/api/reports/values?col=status&tab=calendar&${TODAY_RANGE}`))
+        .status,
+    ).toBe(200);
+    // Без периода, длиннее 6 недель, без права — отказ.
+    for (const q of ['', 'from=2026-10-01&to=2026-11-12', 'from=2026-10-20&to=2026-10-19']) {
+      const res = await call('owner-a', 'GET', `/api/reports?tab=calendar&${q}`);
+      expect(res.status, q).toBe(400);
+    }
+    const long = await call(
+      'owner-a',
+      'GET',
+      '/api/reports?tab=calendar&from=2026-10-01&to=2026-11-12',
+    );
+    expect((await failure(long)).code).toBe('calendar_range');
+    expect((await call('senior-a', 'GET', `/api/reports?tab=calendar&${TODAY_RANGE}`)).status).toBe(
+      403,
+    );
+    expect((await call(null, 'GET', `/api/reports?tab=calendar&${TODAY_RANGE}`)).status).toBe(401);
+  });
+
+  it('таблица среза «Задач»: те же задачи, что в клетках, по «Фильтрам» календаря', async () => {
+    const cal = await calendar('owner-a', `place=task&${TODAY_RANGE}`);
+    const all = cal.tasks.map((t) => t.id).sort();
+    expect(all).toEqual(
+      expect.arrayContaining([ids.task, ids.chiefTask, ids.confirmTask, ids.reworkTask]),
+    );
+    expect(await taskSlice('owner-a', TODAY_RANGE)).toEqual(all);
+    expect(await taskSlice('owner-a', `${TODAY_RANGE}&ck=task,tdone`)).toEqual(all);
+    // Выполненных нет; «Поставленные мной», «Мои», исполнитель, «Общие задачи», контрагент, категория.
+    expect(await taskSlice('owner-a', `${TODAY_RANGE}&ck=tdone`)).toEqual([]);
+    expect(await taskSlice('owner-a', `${TODAY_RANGE}&cwho=byme`)).toEqual(all);
+    expect(await taskSlice('owner-a', `${TODAY_RANGE}&cwho=mine`)).toEqual([]);
+    expect(await taskSlice('owner-a', `${TODAY_RANGE}&cemp=${employee('chief-a')}`)).toEqual([
+      ids.chiefTask,
+    ]);
+    expect(await taskSlice('owner-a', `${TODAY_RANGE}&ccp=gen`)).toEqual(all);
+    expect(await taskSlice('owner-a', `${TODAY_RANGE}&ccp=${cpA}`)).toEqual([]);
+    expect(await taskSlice('owner-a', `${TODAY_RANGE}&ccat=КАТ-001`)).toEqual(all);
+    // Просроченных пока нет: сроки задач — с 20.10, сегодня 18.10.
+    expect(await taskSlice('owner-a', `${TODAY_RANGE}&cover=1`)).toEqual([]);
+    // Бухгалтер видит свои задачи, как в клетках; чужая организация — пусто.
+    const acc = await calendar('acc-a', `place=task&${TODAY_RANGE}`);
+    const mine = await taskSlice('acc-a', TODAY_RANGE);
+    expect(mine).toEqual(acc.tasks.map((t) => t.id).sort());
+    expect(mine).not.toContain(ids.chiefTask);
+    expect(await taskSlice('acc-a', `${TODAY_RANGE}&cwho=byme`)).toEqual([]);
+    expect(await taskSlice('owner-b', TODAY_RANGE)).toEqual([]);
+    expect(
+      (await call('owner-a', 'GET', `/api/tasks/values?col=status&tab=cal&${TODAY_RANGE}`)).status,
+    ).toBe(200);
+    // Без периода и длиннее 6 недель — 400; задачи выключены — 403.
+    expect((await call('owner-a', 'GET', '/api/tasks?tab=cal')).status).toBe(400);
+    const long = await call('owner-a', 'GET', '/api/tasks?tab=cal&from=2026-10-01&to=2026-11-12');
+    expect([long.status, (await failure(long)).code]).toEqual([400, 'calendar_range']);
+    await settings(f.a.orgId, { ...ON, tasks: false });
+    try {
+      const off = await call('owner-a', 'GET', `/api/tasks?tab=cal&${TODAY_RANGE}`);
+      expect([off.status, (await failure(off)).code]).toEqual([403, 'tasks_off']);
     } finally {
       await settings(f.a.orgId, ON);
     }

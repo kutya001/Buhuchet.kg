@@ -478,16 +478,12 @@ describe.skipIf(!databaseAvailable())(
       expect((await cal(owner, '1999-12')).status).toBe(400);
       expect((await cal(senior, '2026-11')).status).toBe(403);
 
-      // Список дня — та же область; без дня вкладка «Календарь» не отвечает.
+      // Список дня (прежний `day`) — та же область и правила событий нового календаря (доработки 29.11,
+      // `calEvents`): «только уплата» без суммы к оплате — не событие; без дня вкладка не отвечает.
       const list = await call('GET', '/api/reports?size=all&tab=calendar&day=2026-11-25', owner);
       expect(
         ReportList.parse(await json(list)).items.map((r) => [r.contractor.id, r.type.code]),
-      ).toEqual(
-        expect.arrayContaining([
-          [cpA, 'nds'],
-          [cpChief, 'nds'],
-        ]),
-      );
+      ).toEqual([[cpChief, 'nds']]);
       expect((await call('GET', '/api/reports?tab=calendar', owner)).status).toBe(400);
       expect(
         (await call('GET', '/api/reports/values?col=status&tab=calendar&day=2026-11-25', owner))

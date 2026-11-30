@@ -1,6 +1,7 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   activeSeriesCount,
+  calendarTaskListWhere,
   exportTasks,
   listTasksPage,
   listTaskValues,
@@ -14,7 +15,14 @@ import {
   type TaskTab,
   type Tx,
 } from '@buhuchet/db';
-import { hasPermission, monthStart } from '@buhuchet/domain';
+import {
+  CAL_PLACE_ON,
+  CAL_RANGE_MAX_DAYS,
+  calSliceRead,
+  diffDays,
+  hasPermission,
+  monthStart,
+} from '@buhuchet/domain';
 import {
   ListExportParams,
   ListQueryParams,
@@ -26,34 +34,76 @@ import {
   TaskTabParam,
 } from '@buhuchet/shared';
 import type { Context } from 'hono';
+import type { z } from 'zod';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
-import { listQueryOf, listQueryResponses } from '../../errors';
+import { apiFail, listQueryOf, listQueryResponses } from '../../errors';
 import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '../../lists/export';
 import { orgContextOf, requireEmployee, requirePermission } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
-import { error, listRowBody, requireTasks, subjectOf, todayOf, viewerOf } from './common';
+import {
+  error,
+  listRowBody,
+  requireTasks,
+  subjectOf,
+  taskAccessOf,
+  todayOf,
+  viewerOf,
+} from './common';
 import { seriesSeeAll } from './series';
 
 const off = { description: 'Задачи выключены в учётной политике', content: error };
 
+type TabQuery = z.infer<typeof TaskTabParam>;
+
 /**
  * Условия списка того, кто смотрит: его права, вкладка и сегодня по Бишкеку. Задачи выключены — 403.
+ * Вкладка «Календарь» (доработки 29.11) — таблица среза: задачи периода по «Фильтрам» календаря, теми же
+ * правилами, что события в клетках (`calendarTaskListWhere`), и с той же видимостью.
  */
 async function listOptions(
   deps: ApiDeps,
   c: Context<AppEnv>,
   tx: Tx,
-  tab: TaskTab,
+  q: TabQuery,
 ): Promise<TaskListOptions> {
+  const subject = subjectOf(c);
+  const today = todayOf(deps);
+  if (q.tab === 'cal' && (!q.from || !q.to)) {
+    apiFail(400, 'validation_failed', 'Укажите период календаря', { field: 'from' });
+  }
+  if (
+    q.tab === 'cal' &&
+    q.from &&
+    q.to &&
+    (q.from > q.to || diffDays(q.to, q.from) >= CAL_RANGE_MAX_DAYS)
+  ) {
+    apiFail(400, 'calendar_range', 'Период календаря — не длиннее 6 недель', { field: 'to' });
+  }
   await requireTasks(tx, orgContextOf(c).orgId);
   const t = await serverTexts(deps);
+  const tab: TaskTab = q.tab;
   return {
     t,
-    today: todayOf(deps),
-    viewer: viewerOf(subjectOf(c)),
+    today,
+    viewer: viewerOf(subject),
     tab,
     series: await seriesTexts(tx, t),
+    ...(q.tab === 'cal' && q.from && q.to
+      ? {
+          where: calendarTaskListWhere({
+            access: taskAccessOf(subject),
+            today,
+            slice: calSliceRead('task', {
+              ...q,
+              from: q.from,
+              to: q.to,
+              ck: q.ck ?? CAL_PLACE_ON.task.join(','),
+            }),
+            me: subject.employeeId,
+          }),
+        }
+      : {}),
   };
 }
 
@@ -87,7 +137,7 @@ export function listTasksHandler(deps: ApiDeps): RouteHandler<typeof listTasksRo
     const query = listQueryOf(params);
     const today = todayOf(deps);
     const page = await withOrgContext(deps.db, orgContextOf(c), async (tx) =>
-      listTasksPage(tx, query, await listOptions(deps, c, tx, params.tab)),
+      listTasksPage(tx, query, await listOptions(deps, c, tx, params)),
     );
     return c.json(
       {
@@ -199,9 +249,15 @@ export const taskValuesRoute = createRoute({
 /** Значения для фильтра-галочек: «Общие задачи» — первым в «Контрагенте» (ТЗ). */
 export function taskValuesHandler(deps: ApiDeps): RouteHandler<typeof taskValuesRoute, AppEnv> {
   return async (c) => {
-    const { col, q, tab } = c.req.valid('query');
+    const params = c.req.valid('query');
     const values = await withOrgContext(deps.db, orgContextOf(c), async (tx) =>
-      listTaskValues(tx, col, await listOptions(deps, c, tx, tab), { filters: {} }, q),
+      listTaskValues(
+        tx,
+        params.col,
+        await listOptions(deps, c, tx, params),
+        { filters: {} },
+        params.q,
+      ),
     );
     return c.json(values, 200);
   };
@@ -243,7 +299,7 @@ export function exportTasksHandler(deps: ApiDeps): RouteHandler<typeof exportTas
       const result = await withOrgContext(
         deps.db,
         { ...orgContextOf(c), kind: 'export' },
-        async (tx) => exportTasks(tx, query, keys, await listOptions(deps, c, tx, params.tab)),
+        async (tx) => exportTasks(tx, query, keys, await listOptions(deps, c, tx, params)),
       );
       return xlsxResponse(c, {
         title: t('nav.tasks'),

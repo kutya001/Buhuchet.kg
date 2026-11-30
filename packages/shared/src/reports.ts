@@ -10,6 +10,7 @@ import {
 } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
+import { CalSliceParams } from './calendar-slice';
 import { SocfundBrief } from './contractors';
 import { listPageSchema } from './list';
 import { ReportFunds } from './money';
@@ -279,8 +280,10 @@ export const ReportTabParam = z.object({
   quick: z.enum(['all', 'sub', 'pay']).default('all'),
   /** Только отчёты контрагента: вкладка «Отчёты к сдаче» его карточки. */
   contractorId: Uuid.optional(),
-  /** Вкладка «Календарь»: день, отчёты которого показать (прототип `S.calSel`). */
+  /** Вкладка «Календарь» прежде: день (то же, что `from` = `to` = день). */
   day: ReportDate.optional(),
+  /** Вкладка «Календарь»: таблица среза — период и «Фильтры» календаря. */
+  ...CalSliceParams.shape,
   /** Вкладка «По месяцам»: месяц отчётов `YYYY-MM` (прототип `S.rmM`). */
   month: ReportMonth.optional(),
 });
