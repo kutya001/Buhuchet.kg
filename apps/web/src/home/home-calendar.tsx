@@ -42,13 +42,19 @@ export function HomeCalendar({
   const openWaiting = (x: HomeWaitingItem) => {
     if (x.kind === 'report_fix' || x.kind === 'report_confirm') openReport(x.id);
     else if (x.kind === 'series_stopped')
-      series.open({ id: x.id, title: x.title, executorName: x.who ?? '', contractorName: null });
+      series.open({
+        id: x.id,
+        title: x.title,
+        executorName: x.who ?? '',
+        contractorName: x.contractorName ?? null,
+      });
     else openTask(x.id);
   };
   return (
     <>
-      <div data-home-calendar="" className="min-w-0">
-        <Box title={t('cal.title')}>
+      {/* Шапки «Календарь» на «Главной» нет (прототип v174 `.home-cal>h3{display:none}`). */}
+      <div data-home-calendar="" role="region" aria-label={t('cal.title')} className="min-w-0">
+        <Box>
           <Calendar cal={cal} open={open} />
         </Box>
       </div>

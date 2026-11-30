@@ -1,6 +1,7 @@
 import { addDays, type IsoDate } from '../common/dates';
 import { addMonths, lastDayOf, monthOf } from '../common/months';
 import type { HomePlateTarget } from '../home/home';
+import type { CalViewKey } from './keys';
 import {
   CAL_GROUPS,
   CAL_PLACE_KINDS,
@@ -43,8 +44,7 @@ export interface CalSaved {
 }
 
 /** Ключ настроек вида календаря места. */
-export const CAL_VIEW_KEYS = ['cal.home', 'cal.rep', 'cal.task'] as const;
-export type CalViewKey = (typeof CAL_VIEW_KEYS)[number];
+export { CAL_VIEW_KEYS, type CalViewKey } from './keys';
 export const calViewKey = (place: CalPlace): CalViewKey => `cal.${place}`;
 
 /** Что запомнено и сейчас выбрано (прототип `st`): `sel` — срез, `noDef` — «Весь календарь» на «Главной». */

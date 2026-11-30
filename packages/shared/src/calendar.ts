@@ -154,6 +154,8 @@ export const HomeWaitingItem = z.object({
   /** Причина возврата или остановки, кто выполнил или сдал. */
   reason: z.string(),
   who: z.string().nullable(),
+  /** Контрагент остановленного повтора: строка «Контрагент» окна повтора (прототип `calSerDlg`). */
+  contractorName: z.string().nullable().optional(),
 });
 export type HomeWaitingItem = z.infer<typeof HomeWaitingItem>;
 

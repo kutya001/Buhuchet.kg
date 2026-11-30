@@ -1,4 +1,5 @@
-import { CAL_VIEW_KEYS, type CalSaved, type CalViewKey } from '../calendar/view';
+import { CAL_VIEW_KEYS, type CalViewKey } from '../calendar/keys';
+import type { CalSaved } from '../calendar/view';
 import { MENU_MODULE_IDS, type MenuModuleId } from '../org/modules';
 
 /**

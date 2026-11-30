@@ -266,6 +266,7 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
       'from=2026-10-01&to=2026-11-12',
       'from=2026-10-01',
       'from=2026-13-01&to=2026-13-02',
+      `place=nope&${RANGE}`,
     ]) {
       const res = await call('owner-a', 'GET', `/api/calendar?${q}`);
       expect(res.status, q).toBe(400);
@@ -364,6 +365,8 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
     // Повтор, где бухгалтер — исполнитель, виден.
     expect(data.series.map((s) => s.id)).toEqual([ids.series]);
     expect(data.options.contractors.map((c) => c.id)).not.toContain(cpChief);
+    // Кто не видит чужого, в «Фильтрах» получает только себя.
+    expect(data.options.employees.map((e) => e.id)).toEqual([employee('acc-a')]);
   });
 
   it('«Отчеты для сдачи» и «Задачи»: своё место, права и выключенные функции', async () => {
@@ -384,6 +387,13 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
     expect(senior.reports).toEqual([]);
     expect(senior.forecast).toEqual([]);
     expect(senior.seeReportsAll).toBe(false);
+    // Контрагенты «Фильтров» без отчётов — только те, что он видит в «Контрагентах» (или никаких).
+    const cps = await call('senior-a', 'GET', '/api/contractors?size=all');
+    const seen =
+      cps.status === 200
+        ? ((await cps.json()) as { items: { id: string }[] }).items.map((x) => x.id).sort()
+        : [];
+    expect(senior.options.contractors.map((c) => c.id).sort()).toEqual(seen);
 
     // Выключены «Календарь отчётов» и «Задачи»: 403 в своих местах, на «Главной» — без задач.
     await settings(f.a.orgId, { taxpay: false, tasks: false, calendar: false });
@@ -419,7 +429,7 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
     ]);
     expect(acc[0]!.title).toContain('ОсОО «Ала-Тоо Трейд»');
     expect(acc[1]).toMatchObject({ reason: 'Нет выписки за сентябрь', who: 'acc-a' });
-    expect(acc[2]).toMatchObject({ title: 'Остановленный', reason: '' });
+    expect(acc[2]).toMatchObject({ title: 'Остановленный', reason: '', contractorName: null });
 
     // Владелец: задача ждёт подтверждения, его остановленный повтор, сдача на подтверждение.
     const owner = await waiting('owner-a');

@@ -1,4 +1,4 @@
-import { calDefaultFilters, calStateOf, defaultUiTexts } from '@buhuchet/domain';
+import { calDefaultFilters, calStateOf, defaultUiTexts, type CalState } from '@buhuchet/domain';
 import type { CalendarData } from '@buhuchet/shared';
 import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../l10n/translate';
@@ -16,6 +16,8 @@ import {
   rangeLabel,
   viewTitle,
   dayFacts,
+  extraRanges,
+  mergeCalendarData,
   whoText,
 } from './calendar-model';
 
@@ -55,12 +57,8 @@ describe('Календарь: подписи', () => {
     expect(rangeLabel(t, '2026-10-19', '2026-10-25')).toBe('19 октября — 25 октября');
     expect(viewTitle(t, { view: 'month', anchor: '2026-11-30' })).toBe('Ноябрь 2026');
     expect(viewTitle(t, { view: 'list', anchor: '2026-11-30' })).toBe('Ноябрь 2026');
-    expect(viewTitle(t, { view: 'week', anchor: '2026-11-30' })).toBe(
-      '30 ноября — 6 декабря 2026',
-    );
-    expect(viewTitle(t, { view: 'day', anchor: '2026-11-30' })).toBe(
-      'Понедельник, 30 ноября 2026',
-    );
+    expect(viewTitle(t, { view: 'week', anchor: '2026-11-30' })).toBe('30 ноября — 6 декабря 2026');
+    expect(viewTitle(t, { view: 'day', anchor: '2026-11-30' })).toBe('Понедельник, 30 ноября 2026');
   });
 
   it('у сервера спрашивается вся сетка месяца (6 недель), у недели и дня — они сами', () => {
@@ -82,6 +80,39 @@ describe('Календарь: подписи', () => {
     });
   });
 
+  it('сверх сетки спрашиваются срез, период «Статистики» и сегодня, если их в сетке нет', () => {
+    const base = calStateOf('home', undefined, TODAY);
+    const grid = { from: '2026-10-26', to: '2026-12-06' };
+    expect(extraRanges(base, TODAY, grid)).toEqual([]);
+    // Листнули на январь: «Сегодня и просроченное» остаётся — сегодня спрашивается отдельно.
+    const jan: CalState = { ...base, anchor: '2027-01-15' };
+    expect(extraRanges(jan, TODAY, fetchRange(jan))).toEqual([{ from: TODAY, to: TODAY }]);
+    // Неделя со срезом «Месяц»: месяц целиком.
+    const week: CalState = {
+      ...base,
+      view: 'week',
+      sel: { from: '2026-11-01', to: '2026-11-30' },
+    };
+    expect(extraRanges(week, TODAY, fetchRange(week))).toEqual([
+      { from: '2026-11-01', to: '2026-11-30' },
+    ]);
+  });
+
+  it('ответы периодов сливаются без повторов одной записи', () => {
+    const d = (reports: string[], tasks: string[]) =>
+      ({
+        reports: reports.map((id) => ({ id })),
+        forecast: [{ contractorId: 'c', typeCode: 'en', periodStart: '2026-10-01' }],
+        tasks: tasks.map((id) => ({ id })),
+        series: [{ id: 's1' }],
+      }) as never;
+    const m = mergeCalendarData(d(['r1', 'r2'], ['t1']), [d(['r2', 'r3'], ['t1', 't2'])]);
+    expect(m.reports.map((x) => x.id)).toEqual(['r1', 'r2', 'r3']);
+    expect(m.tasks.map((x) => x.id)).toEqual(['t1', 't2']);
+    expect(m.forecast).toHaveLength(1);
+    expect(m.series).toHaveLength(1);
+  });
+
   it('сетка месяца — 6 недель с понедельника; на телефоне со срезом — неделя выбранного дня', () => {
     expect(monthCells({ anchor: '2026-11-30', sel: null }, true)).toEqual({
       start: '2026-10-26',
@@ -101,7 +132,9 @@ describe('Календарь: фильтры и праздники', () => {
     expect(filterChips(t, 'home', calDefaultFilters('home'), options)).toEqual([]);
     const f = {
       ...calDefaultFilters('home'),
-      kinds: calDefaultFilters('home').kinds.filter((k) => k !== 'fc').concat('done'),
+      kinds: calDefaultFilters('home')
+        .kinds.filter((k) => k !== 'fc')
+        .concat('done'),
       who: 'mine' as const,
       emp: 'e1',
       cp: 'gen',
@@ -185,9 +218,7 @@ describe('Календарь: названия строк, окно повтор
     expect(waitingText(t, row('task_rework', 'нет файла'))).toBe(
       'Задачу вернули на доработку: нет файла',
     );
-    expect(waitingText(t, row('task_confirm'))).toBe(
-      'Ждёт вашего подтверждения · выполнил Айгуль',
-    );
+    expect(waitingText(t, row('task_confirm'))).toBe('Ждёт вашего подтверждения · выполнил Айгуль');
     expect(waitingText(t, row('series_stopped', 'исполнитель заблокирован'))).toBe(
       'Повтор остановлен: исполнитель заблокирован',
     );

@@ -181,8 +181,13 @@ export function calendarHandler(deps: ApiDeps): RouteHandler<typeof calendarRout
             })
           : [],
         calendarEmployees(tx),
-        // Контрагенты «Фильтров» (прототип `visCps`): в «Задачах» — область группы «Контрагенты».
-        calendarContractors(tx, place === 'task' ? cpScopeOf(subject) : contractorScope(own)),
+        // Контрагенты «Фильтров» (прототип `visCps`) — только кому их можно видеть: где есть отчёты —
+        // в области отчётов, иначе (задачи) — с «Просматривать контрагентов» в её области.
+        parts.reports && place !== 'task'
+          ? calendarContractors(tx, contractorScope(own))
+          : parts.tasks && hasPermission(subject, 'cpView')
+            ? calendarContractors(tx, cpScopeOf(subject))
+            : [],
       ]);
       const names = new Map(employees.map((e) => [e.id, e.shortName]));
       const types = new Map<string, string>();
@@ -195,6 +200,12 @@ export function calendarHandler(deps: ApiDeps): RouteHandler<typeof calendarRout
           .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
       const seeReportsAll = parts.reports && scopeOf(subject, 'reports') === 'all';
       const seeTasksAll = parts.tasks && hasPermission(subject, 'tasksAll');
+      const seeOthers =
+        place === 'task'
+          ? seeTasksAll
+          : place === 'rep'
+            ? seeReportsAll
+            : seeReportsAll || seeTasksAll;
       return {
         place,
         from,
@@ -202,12 +213,7 @@ export function calendarHandler(deps: ApiDeps): RouteHandler<typeof calendarRout
         today,
         taxpay: f.taxpay,
         tasksOn: f.tasks,
-        seeOthers:
-          place === 'task'
-            ? seeTasksAll
-            : place === 'rep'
-              ? seeReportsAll
-              : seeReportsAll || seeTasksAll,
+        seeOthers,
         seeReportsAll,
         seeTasksAll,
         taskCreate: f.tasks && hasPermission(subject, 'tasksCreate'),
@@ -242,9 +248,14 @@ export function calendarHandler(deps: ApiDeps): RouteHandler<typeof calendarRout
           categoryName: s.categoryName,
         })),
         options: {
-          // Прототип `calFilterPop`: действующие сотрудники без владельца, сам — всегда.
+          // Прототип `calFilterPop`: действующие сотрудники без владельца, сам — всегда; кто не видит
+          // чужого, получает только себя (поля «Сотрудник» у него нет).
           employees: employees
-            .filter((e) => (e.active && !e.owner) || e.id === subject.employeeId)
+            .filter((e) =>
+              seeOthers
+                ? (e.active && !e.owner) || e.id === subject.employeeId
+                : e.id === subject.employeeId,
+            )
             .map((e) => ({ id: e.id, name: e.shortName })),
           contractors,
           reportTypes: sorted(types),
@@ -337,6 +348,7 @@ export function homeWaitingHandler(deps: ApiDeps): RouteHandler<typeof homeWaiti
           title: s.title,
           reason: s.stopReason === 'manual' ? '' : seriesStopText(s.stopReason),
           who: s.executorName,
+          contractorName: s.contractorName,
         });
       rep('report_confirm');
       return out;

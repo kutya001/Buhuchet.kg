@@ -520,7 +520,15 @@ export async function calendarForecast(
         start: reports.periodStart,
       })
       .from(reports)
-      .where(and(eq(reports.superseded, false), inArray(reports.contractorId, contractorIds))),
+      // Периоды прогноза начинаются не раньше чем за 2 года до `from` (годовой отчёт сдают в следующем
+      // году): старые отчёты не читаются.
+      .where(
+        and(
+          eq(reports.superseded, false),
+          inArray(reports.contractorId, contractorIds),
+          gte(reports.periodStart, sql`(${o.from}::date - interval '24 months')::date`),
+        ),
+      ),
   ]);
   const exists = new Set(have.map((r) => `${r.contractorId}|${r.typeCode}|${r.start}`));
   return rows.flatMap(({ a, contractorName, contractorResponsible, typeShort }) => {

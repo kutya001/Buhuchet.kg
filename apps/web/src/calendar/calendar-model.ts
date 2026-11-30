@@ -4,6 +4,7 @@ import {
   CAL_COUNT_KEYS,
   CAL_PLACE_ON,
   calMonthGrid,
+  calPeriod,
   calViewRange,
   calWeekStart,
   addDays,
@@ -159,6 +160,64 @@ export function viewTitle(t: Translate, st: Pick<CalState, 'view' | 'anchor'>): 
 export function fetchRange(st: Pick<CalState, 'view' | 'anchor'>): { from: IsoDate; to: IsoDate } {
   if (st.view === 'month' || st.view === 'list') return calMonthGrid(monthOf(st.anchor));
   return calViewRange(st.view, st.anchor);
+}
+
+type DayRange = { from: IsoDate; to: IsoDate };
+
+/**
+ * Что спросить у сервера сверх сетки (прототип считает события по всем данным): срез или период
+ * «Статистики» (быстрый срез «Месяц» в виде «Неделя») и сегодняшний день — «Сегодня и
+ * просроченное» сбоку «Главной» остаётся и после листания на другой месяц. Каждый период не длиннее
+ * месяца, поэтому укладывается в предел сервера.
+ */
+export function extraRanges(st: CalState, today: IsoDate, main: DayRange): DayRange[] {
+  const p = calPeriod(st);
+  const want: DayRange[] = [{ from: p.from, to: p.to }];
+  if (!st.sel) want.push({ from: today, to: today });
+  const out: DayRange[] = [];
+  for (const r of want) {
+    const inside = r.from >= main.from && r.to <= main.to;
+    if (!inside && !out.some((o) => o.from === r.from && o.to === r.to)) out.push(r);
+  }
+  return out;
+}
+
+const uniqBy = <T>(rows: readonly T[], key: (x: T) => string) => {
+  const seen = new Set<string>();
+  return rows.filter((x) => {
+    const k = key(x);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+};
+
+/** Ответы сетки и добавочных периодов — одним набором, без повторов одной записи. */
+export function mergeCalendarData(
+  main: CalendarData,
+  extra: readonly CalendarData[],
+): CalendarData {
+  if (!extra.length) return main;
+  const all = [main, ...extra];
+  return {
+    ...main,
+    reports: uniqBy(
+      all.flatMap((d) => d.reports),
+      (x) => x.id,
+    ),
+    forecast: uniqBy(
+      all.flatMap((d) => d.forecast),
+      (x) => `${x.contractorId}:${x.typeCode}:${x.periodStart}`,
+    ),
+    tasks: uniqBy(
+      all.flatMap((d) => d.tasks),
+      (x) => x.id,
+    ),
+    series: uniqBy(
+      all.flatMap((d) => d.series),
+      (x) => x.id,
+    ),
+  };
 }
 
 /** Дни сетки месяца с понедельника: 6 недель или одна неделя (телефон со срезом). */

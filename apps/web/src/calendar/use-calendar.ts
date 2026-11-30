@@ -11,12 +11,19 @@ import {
   type IsoDate,
 } from '@buhuchet/domain';
 import { PHONE_QUERY, useMediaQuery } from '@buhuchet/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useViewSettings } from '../lists/view-settings';
 import { useShell } from '../shell/context';
 import { calendarQuery, prodCalendarQuery } from './calendar-data';
-import { calInputOf, calViewOf, fetchRange, prodCalendarOf } from './calendar-model';
+import {
+  calInputOf,
+  calViewOf,
+  extraRanges,
+  fetchRange,
+  mergeCalendarData,
+  prodCalendarOf,
+} from './calendar-model';
 
 /**
  * Что показано в календаре места до перезагрузки страницы (прототип `S.calv`): период, срез, «На весь
@@ -48,6 +55,13 @@ export function useCalendar(place: CalPlace, today: IsoDate) {
 
   const range = st ? fetchRange(st) : { from: today, to: today };
   const query = useQuery({ ...calendarQuery(place, range.from, range.to), enabled: !!st });
+  // Срез, период «Статистики» и сегодня за пределами сетки — отдельными запросами (каждый ≤ месяца).
+  const extra = useQueries({
+    queries: (st ? extraRanges(st, today, range) : []).map((r) => ({
+      ...calendarQuery(place, r.from, r.to),
+      enabled: !!st,
+    })),
+  });
   const y1 = Number(range.from.slice(0, 4));
   const y2 = Number(range.to.slice(0, 4));
   const cal1 = useQuery({ ...prodCalendarQuery(y1), enabled: !!st });
@@ -57,7 +71,19 @@ export function useCalendar(place: CalPlace, today: IsoDate) {
     [cal1.data, cal2.data, y1, y2],
   );
 
-  const data = query.data;
+  const extraData = extra.map((q) => q.data);
+  const extraKey = extra.map((q) => `${q.dataUpdatedAt}`).join(',');
+  const data = useMemo(
+    () =>
+      query.data
+        ? mergeCalendarData(
+            query.data,
+            extraData.filter((d): d is NonNullable<typeof d> => !!d),
+          )
+        : undefined,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ответы добавочных периодов — по времени ответа
+    [query.data, extraKey],
+  );
   const input = useMemo(() => (data ? calInputOf(data) : null), [data]);
   const v = st ? calViewOf(place, st, employeeId ?? '', today) : null;
   const events = (from: IsoDate, to: IsoDate) => (input && v ? calEvents(input, v, from, to) : []);
@@ -76,8 +102,11 @@ export function useCalendar(place: CalPlace, today: IsoDate) {
     events,
     overdue,
     loading: query.isPending,
-    failed: query.isError,
-    retry: () => void query.refetch(),
+    failed: query.isError || extra.some((q) => q.isError),
+    retry: () => {
+      void query.refetch();
+      for (const q of extra) if (q.isError) void q.refetch();
+    },
   };
 }
 
