@@ -389,6 +389,7 @@ describe.skipIf(!databaseAvailable())('Календарь событий и «Ж
     expect(senior.seeReportsAll).toBe(false);
     // Контрагенты «Фильтров» без отчётов — только те, что он видит в «Контрагентах» (или никаких).
     const cps = await call('senior-a', 'GET', '/api/contractors?size=all');
+    expect([200, 403]).toContain(cps.status);
     const seen =
       cps.status === 200
         ? ((await cps.json()) as { items: { id: string }[] }).items.map((x) => x.id).sort()

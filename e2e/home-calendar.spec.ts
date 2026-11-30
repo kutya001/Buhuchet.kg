@@ -82,14 +82,18 @@ async function todaySlice(page: Page, isMobile: boolean) {
 
 /**
  * Дождаться, пока вид календаря сохранится у пользователя (через 300 мс после правки): ответ на PUT
- * `cal.home`, в теле которого вид `view` и есть (`filtered`) или нет изменённых «Фильтров».
+ * `cal.home` с видом `view`, в «Фильтрах» которого задачи скрыты (`hidden`) или видны. Фильтры
+ * уходят в каждом сохранении — отличаем их по содержимому.
  */
-const savedView = (page: Page, view: string, filtered: boolean) =>
+const savedView = (page: Page, view: string, hidden: boolean) =>
   page.waitForResponse((r) => {
     if (!r.url().includes('/api/view-settings/cal.home') || r.request().method() !== 'PUT')
       return false;
-    const cal = (r.request().postDataJSON() as { cal?: { view?: string; f?: unknown } }).cal;
-    return r.ok() && (cal?.view ?? 'month') === view && !!cal?.f === filtered;
+    const cal = (
+      r.request().postDataJSON() as { cal?: { view?: string; f?: { kinds?: string[] } } }
+    ).cal;
+    const tasksHidden = !!cal?.f?.kinds && !cal.f.kinds.includes('task');
+    return r.ok() && (cal?.view ?? 'month') === view && tasksHidden === hidden;
   });
 
 /** Своя организация и повтор задачи владельца, остановленный вручную: строка «Ждут моих действий». */
