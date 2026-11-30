@@ -177,6 +177,8 @@ export const KbBlockSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('image'), src: z.string(), alt: z.string() }),
   // Видео платформы (прототип v79 `<kb-video data-id>`): кнопка открывает окно видео.
   z.object({ type: z.literal('video'), id: z.string() }),
+  // «Уроки и видео» модуля (прототип v171 `<kb-learn data-mod>`): шаги — в `learn` статьи.
+  z.object({ type: z.literal('learn'), module: z.string() }),
 ]);
 
 /** Описание экрана модуля из `kbUi`: подписи вкладок, элементы и формы с полями. */
@@ -203,6 +205,13 @@ export const KbArticle = z.object({
   read: z.boolean(),
   blocks: z.array(KbBlockSchema),
   screens: z.record(z.string(), KbScreen),
+  /**
+   * Шаги уроков модулей блоков `learn` (прототип v171 kbLearnHtml): включённые и видные читающему по
+   * праву; `look` — шаг «Посмотреть».
+   */
+  learn: z
+    .record(z.string(), z.array(z.object({ title: z.string(), look: z.boolean() })))
+    .default({}),
 });
 export type KbArticle = z.infer<typeof KbArticle>;
 

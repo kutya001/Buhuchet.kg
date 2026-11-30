@@ -568,8 +568,14 @@ export const GRID_KEYS = [
   // `'dm-' + код`; docs/deviations.md п. И-16).
   'dm.out',
   'l10n.list',
-  // Админка → «Техническая документация» → «API» (прототип v83).
+  // Админка → «Документация платформы»: «API» (прототип v83), «Таблицы», «Все поля», «Значения полей»,
+  // «Функции базы» и «Модули» (прототип v170 `adm-td-*`).
   'tdocs.api',
+  'tdocs.tables',
+  'tdocs.fields',
+  'tdocs.enums',
+  'tdocs.fns',
+  'tdocs.mods',
   'dicts.types',
   // «Справочники платформы»: «Поиск по всем значениям» и окно каждого справочника (ORG_DICT_WINDOW_IDS).
   'dicts.platform',

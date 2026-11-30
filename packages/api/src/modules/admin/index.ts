@@ -230,6 +230,20 @@ import {
   techDocsOpenApiRoute,
 } from './techdocs';
 import {
+  exportTdocHandler,
+  exportTdocRoute,
+  listTdocHandler,
+  listTdocRoute,
+  tdocAboutHandler,
+  tdocAboutRoute,
+  tdocModuleHandler,
+  tdocModuleRoute,
+  tdocValuesHandler,
+  tdocValuesRoute,
+  techDbHandler,
+  techDbRoute,
+} from './techdocs-docs';
+import {
   endUserSessionsHandler,
   endUserSessionsRoute,
   userCardHandler,
@@ -302,6 +316,12 @@ export function adminModule(deps: ApiDeps) {
       .openapi(apiSchemaFieldsRoute, apiSchemaFieldsHandler(deps))
       .openapi(schemaPageRoute, schemaPageHandler(deps))
       .openapi(techDocsOpenApiRoute, techDocsOpenApiHandler(deps))
+      .openapi(tdocValuesRoute, tdocValuesHandler(deps))
+      .openapi(exportTdocRoute, exportTdocHandler(deps))
+      .openapi(listTdocRoute, listTdocHandler(deps))
+      .openapi(techDbRoute, techDbHandler(deps))
+      .openapi(tdocAboutRoute, tdocAboutHandler(deps))
+      .openapi(tdocModuleRoute, tdocModuleHandler(deps))
       .openapi(createOrganizationRoute, createOrganizationHandler(deps))
       .openapi(blockOrganizationRoute, organizationStatusHandler(deps, 'block'))
       .openapi(unblockOrganizationRoute, organizationStatusHandler(deps, 'unblock'))

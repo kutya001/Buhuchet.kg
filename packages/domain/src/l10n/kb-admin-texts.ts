@@ -75,6 +75,27 @@ export const KB_ADMIN_TEXTS = {
   },
 
   // Меню строки.
+  'kbadm.seg.label': { ru: 'Раздел вкладки', section: S },
+  'kbadm.seg.steps': { ru: 'Шаги', section: S },
+  'kbadm.seg.steps.hint': {
+    ru: 'Шаги уроков: что сделать или посмотреть, право, условие отметки, порядок',
+    section: S,
+  },
+  'kbadm.seg.shows': { ru: 'Показы', section: S },
+  'kbadm.seg.shows.hint': {
+    ru: 'Сценарии «Показать как» для шагов: какие элементы и с каким текстом подсвечиваются',
+    section: S,
+  },
+  'kbadm.seg.list': { ru: 'Список', section: S },
+  'kbadm.seg.list.hint': {
+    ru: 'Видео платформы: загрузка, публикация, показ на лендинге',
+    section: S,
+  },
+  'kbadm.seg.views': { ru: 'Просмотры', section: S },
+  'kbadm.seg.views.hint': {
+    ru: 'Кто и сколько смотрел видео во всех организациях и на лендинге',
+    section: S,
+  },
   'kbadm.act.edit': { ru: 'Изменить', section: S },
   'kbadm.act.up': { ru: 'Выше', section: S },
   'kbadm.act.down': { ru: 'Ниже', section: S },
