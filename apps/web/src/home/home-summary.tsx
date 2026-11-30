@@ -7,14 +7,12 @@ import {
   formatSomWithUnit,
   homePlateTarget,
   pluralForm,
-  progressPercent,
   weekdayMondayFirst,
   type HomePlate,
   type UiTextKey,
 } from '@buhuchet/domain';
-import type { HomeSummary, ReportRow, TaskListRow } from '@buhuchet/shared';
+import type { HomeSummary } from '@buhuchet/shared';
 import {
-  Box,
   buttonClass,
   HelpTip,
   Icon,
@@ -22,13 +20,11 @@ import {
   Note,
   Plate,
   Plates,
-  StatusPill,
   Tag,
   type PlateProps,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import type { KeyboardEvent, ReactNode } from 'react';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { presetHref } from '../lists/preset';
@@ -36,8 +32,8 @@ import { useModuleStats } from '../lists/stats';
 import { useReportActions } from '../reports/report-actions';
 import { useShell } from '../shell/context';
 import { tabHref } from '../shell/modules';
-import { statusPillView } from '../status/status-view';
 import { useTaskActions } from '../tasks/task-actions';
+import { HomeCalendar } from './home-calendar';
 import { homeSummaryQuery, useHomeRefreshOnSave } from './home-data';
 
 /** «18 октября, воскресенье» (прототип: `MONTHS_G`, `DOW`). */
@@ -192,186 +188,14 @@ function platesOf(t: Translate, s: HomeSummary, repConfirm: boolean): PlateProps
   return out;
 }
 
-/** Строка блока (прототип `.li`): нажатие и Enter открывают запись. */
-function Row({
-  onOpen,
-  children,
-  ...data
-}: {
-  onOpen: () => void;
-  children: ReactNode;
-  [key: `data-${string}`]: string;
-}) {
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Enter') onOpen();
-  };
-  return (
-    <div
-      {...data}
-      role="button"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={onKeyDown}
-      className="flex min-w-0 cursor-pointer items-center gap-2.5 border-b border-line px-0.5 py-[9px] last:border-b-0 hover:bg-row-hover"
-    >
-      {children}
-    </div>
-  );
-}
-
-const LINE1 = 'truncate text-[13px] font-semibold';
-const LINE2 = 'truncate text-[12px] text-faint';
-
-/** «Ближайшие сроки сдачи» (прототип: девять несданных отчётов со сроком с сегодня). */
-function UpcomingBox({
-  t,
-  rows,
-  onOpen,
-  onAll,
-}: {
-  t: Translate;
-  rows: readonly ReportRow[];
-  onOpen: (id: string) => void;
-  onAll: () => void;
-}) {
-  return (
-    <Box
-      title={t('home.upcoming.title')}
-      actions={
-        <button
-          type="button"
-          className={`${linkButtonClass()} text-[12.5px] tracking-normal normal-case`}
-          onClick={onAll}
-        >
-          {t('home.upcoming.all')}
-        </button>
-      }
-    >
-      <div data-home-upcoming="" className="flex flex-col">
-        {rows.length ? (
-          rows.map((r) => {
-            const month = t(`rule.month_gen.${Number(r.dueDate.slice(5, 7))}` as UiTextKey);
-            return (
-              <Row key={r.id} data-home-report={r.id} onOpen={() => onOpen(r.id)}>
-                <div
-                  className={`w-[42px] flex-none rounded-lg border py-[3px] text-center leading-[1.1] ${r.overdue ? 'border-transparent bg-danger-bg text-danger' : 'border-line bg-pane-alt'}`}
-                >
-                  <b className="block text-[15px] tabular-nums">{Number(r.dueDate.slice(8, 10))}</b>
-                  <span className="text-[10px] tracking-[.05em] text-faint uppercase">
-                    {month.slice(0, 3)}
-                  </span>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className={LINE1}>
-                    {r.type.shortName} · {r.contractor.name}
-                  </div>
-                  <div className={LINE2}>
-                    {r.periodFull} · {r.responsible?.shortName ?? t('home.upcoming.no_resp')}
-                    {r.overdue ? (
-                      <>
-                        {' · '}
-                        <span className="text-danger">{t('home.upcoming.overdue')}</span>
-                      </>
-                    ) : null}
-                  </div>
-                </div>
-                <StatusPill {...statusPillView(t, 'report', r.status)} />
-              </Row>
-            );
-          })
-        ) : (
-          <div className="text-muted">{t('home.upcoming.empty')}</div>
-        )}
-      </div>
-    </Box>
-  );
-}
-
-/** «Отчёты со сроком в этом месяце: сдано» (прототип `.prog`). */
-function ProgressBox({ t, rows }: { t: Translate; rows: NonNullable<HomeSummary['progress']> }) {
-  return (
-    <Box title={t('home.progress.title')}>
-      <div data-home-progress="" className="flex flex-col gap-2.5">
-        {rows.length ? (
-          rows.map((p) => (
-            <div
-              key={p.employeeId}
-              className="grid grid-cols-[minmax(0,150px)_minmax(0,1fr)_64px] items-center gap-2.5 py-1.5 text-[13px]"
-            >
-              <span className="truncate">{p.name}</span>
-              <div
-                role="progressbar"
-                aria-valuenow={p.done}
-                aria-valuemax={p.all}
-                className="h-2 overflow-hidden rounded-full bg-pane-alt shadow-[inset_0_0_0_1px_var(--bu-border)]"
-              >
-                <i
-                  className="block h-full rounded-full bg-ok"
-                  style={{ width: `${progressPercent(p)}%` }}
-                />
-              </div>
-              <span className="text-right text-[12.5px] text-muted tabular-nums">
-                {t('home.progress.n', { done: p.done, all: p.all })}
-              </span>
-            </div>
-          ))
-        ) : (
-          <div className="text-muted">{t('home.progress.empty')}</div>
-        )}
-      </div>
-    </Box>
-  );
-}
-
-/** «Мои задачи на сегодня» — до пяти (прототип: блок только когда задачи есть). */
-function TasksBox({
-  t,
-  rows,
-  today,
-  onOpen,
-}: {
-  t: Translate;
-  rows: readonly TaskListRow[];
-  today: string;
-  onOpen: (task: TaskListRow) => void;
-}) {
-  return (
-    <Box title={t('home.tasks.title')}>
-      <div data-home-tasks="" className="flex flex-col">
-        {rows.map((r) => {
-          const status = statusPillView(t, 'task', r.status);
-          return (
-            <Row key={r.id} data-home-task={r.id} onOpen={() => onOpen(r)}>
-              <Icon name="task" className="flex-none text-muted" />
-              <div className="min-w-0 flex-1">
-                <div className={LINE1}>{r.title}</div>
-                <div className={LINE2}>
-                  {r.dueDate < today ? (
-                    <>
-                      <span className="text-danger">{t('home.tasks.overdue')}</span>
-                      {' · '}
-                    </>
-                  ) : null}
-                  {formatDateRu(r.dueDate)}
-                  {r.category.name ? ` · ${r.category.name}` : ''}
-                </div>
-              </div>
-              <StatusPill {...status} />
-            </Row>
-          );
-        })}
-      </div>
-    </Box>
-  );
-}
-
 /**
  * «Главная» → «Сводка» (ТЗ «Главная»; прототип modules/home.js, `renderHome`): строка приветствия;
  * организации без контрагентов — подсказка «Добавьте контрагентов…» и та же сводка с нулями, без
  * чек-листов и обучающих плашек; плашки (нажатие открывает список с тем же фильтром — в нём столько же
- * строк, сколько на плашке); под ними «Ближайшие сроки сдачи», «Сдано за месяц», «Мои задачи на
- * сегодня»; «Должники по обслуживанию» — плашкой (прототип v177). Что не разрешают права и функции, не
- * приходит с сервера и не показывается.
+ * строк, сколько на плашке); «Должники по обслуживанию» — плашкой (прототип v177). Под плашками —
+ * «Календарь» (доработки 29.11.2026, прототип v172–v175), под ним в ряд «Ждут моих действий» и
+ * «Статистика» по выбранному в календаре. Что не разрешают права и функции, не приходит с сервера и не
+ * показывается.
  */
 export function HomeSummaryTab() {
   const t = useT();
@@ -442,22 +266,12 @@ export function HomeSummaryTab() {
           ))}
         </Plates>
       ) : null}
-      <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-3.5 max-[900px]:grid-cols-1">
-        {s.upcoming ? (
-          <UpcomingBox
-            t={t}
-            rows={s.upcoming}
-            onOpen={(id) => reports.openCard({ id })}
-            onAll={() => router.push(tabHref('reports', 'all'))}
-          />
-        ) : null}
-        <div className="flex min-w-0 flex-col gap-3.5">
-          {s.progress ? <ProgressBox t={t} rows={s.progress} /> : null}
-          {s.tasks?.length ? (
-            <TasksBox t={t} rows={s.tasks} today={s.today} onOpen={tasks.openCard} />
-          ) : null}
-        </div>
-      </div>
+      <HomeCalendar
+        today={s.today}
+        openReport={(id) => reports.openCard({ id })}
+        openTask={tasks.openById}
+        newTask={(date) => tasks.newTask({ date })}
+      />
       {reports.dialogs}
       {tasks.dialogs}
     </div>

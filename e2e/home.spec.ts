@@ -53,20 +53,21 @@ test.describe('«Главная»', () => {
     for (const value of await values.all()) await expect(value).toHaveText('0');
     await expect(home.locator('[data-plate="ovr"]')).toContainText('всё сдано в срок');
 
-    // Под плашками — только пустые блоки: ни чек-листов, ни обучающих плашек.
-    await expect(home.locator('[data-box]')).toHaveCount(2);
-    await expect(home.locator('[data-home-upcoming]')).toHaveText('Несданных отчётов нет.');
-    await expect(home.locator('[data-home-progress]')).toHaveText(
-      'Нет отчётов со сроком в этом месяце.',
+    // Под плашками — «Календарь», «Ждут моих действий» и «Статистика» (доработки 29.11.2026): ни
+    // чек-листов, ни обучающих плашек; ждать нечего.
+    await expect(home.locator('[data-box]')).toHaveCount(3);
+    await expect(home.locator('[data-calendar="home"]')).toBeVisible();
+    await expect(home.locator('[data-home-wait-empty]')).toHaveText(
+      'Сейчас ничего не ждёт ваших действий.',
     );
     await expect(home).not.toContainText(/чек-лист|урок|обучени/i);
-    // Кнопки сводки — только два перехода: «Ещё N» ряда плашек (на ПК скрыта) и «?» выходного дня
-    // (прототип v139) к ним не относятся.
+    // Кнопки сводки вне календаря и «Статистики» — только «Перейти к контрагентам»: «Ещё N» ряда
+    // плашек (на ПК скрыта) и «?» выходного дня (прототип v139) к ним не относятся.
     await expect(
       home.locator(
-        'button:not([data-plate]):not([data-plates-more]):not([data-home-day-off] button)',
+        'button:not([data-plate]):not([data-plates-more]):not([data-home-day-off] button):not([data-home-calendar] button):not([data-home-stats] button)',
       ),
-    ).toHaveCount(2);
+    ).toHaveCount(1);
 
     // Первое действие: «Перейти к контрагентам» — пустой список с подсказкой и «Добавить контрагента».
     await hint.getByRole('button', { name: 'Перейти к контрагентам' }).click();

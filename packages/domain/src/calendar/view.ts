@@ -13,6 +13,7 @@ import {
   type CalKind,
   type CalPlace,
   type CalStatReportStatus,
+  type CalWho,
 } from './events';
 
 /*
@@ -31,8 +32,8 @@ export interface CalSaved {
   grp?: CalGroup;
   hol?: boolean;
   f?: {
-    kinds?: string[];
-    who?: string;
+    kinds?: CalKind[];
+    who?: CalWho;
     emp?: string | null;
     cp?: string | null;
     rt?: string | null;

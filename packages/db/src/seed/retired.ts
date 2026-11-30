@@ -390,6 +390,18 @@ export const RETIRED = {
     'shell.clock_title',
     // Там же (v177): «Должники по обслуживанию» на «Главной» — плашкой, ссылки «Открыть список» нет.
     'home.debtors.open',
+    // Календарь на «Главной» 29.11.2026 (v172–v175): блоки «Ближайшие сроки сдачи», «Сдано за месяц»
+    // и «Мои задачи на сегодня» под плашками заменили «Календарь», «Ждут моих действий» и «Статистика».
+    'home.upcoming.title',
+    'home.upcoming.all',
+    'home.upcoming.empty',
+    'home.upcoming.no_resp',
+    'home.upcoming.overdue',
+    'home.progress.title',
+    'home.progress.n',
+    'home.progress.empty',
+    'home.tasks.title',
+    'home.tasks.overdue',
   ],
 } as const;
 

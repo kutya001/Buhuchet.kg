@@ -30,7 +30,7 @@ describe('вид календаря (прототип calendar.js)', () => {
         view: 'week',
         grp: 'task',
         hol: false,
-        f: { kinds: ['due', 'task', 'x'], who: 'byme', over: true },
+        f: { kinds: ['due', 'task', 'x' as never], who: 'byme', over: true },
       },
       TODAY,
     );
