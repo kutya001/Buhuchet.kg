@@ -1,3 +1,5 @@
+import { CAL_VIEW_KEYS, type CalViewKey } from '../calendar/keys';
+import type { CalSaved } from '../calendar/view';
 import { MENU_MODULE_IDS, type MenuModuleId } from '../org/modules';
 
 /**
@@ -459,6 +461,8 @@ export interface GridViewSettings {
   widths?: Record<string, number>;
   sort?: ListSort | null;
   size?: ListPageSize;
+  /** Календарь места (ключи `cal.<место>`, доработки 29.11.2026): вид, мини-кнопки, праздники, фильтры. */
+  cal?: CalSaved;
 }
 
 /**
@@ -630,10 +634,11 @@ export function statsViewKey(moduleId: MenuModuleId): StatsViewKey {
 }
 
 /** Ключ настроек вида, которые хранит сервер: список или «Статистика» модуля. */
-export type ViewKey = GridKey | StatsViewKey;
+export type ViewKey = GridKey | StatsViewKey | CalViewKey;
 
 export function isViewKey(value: string): value is ViewKey {
   if (isGridKey(value)) return true;
+  if ((CAL_VIEW_KEYS as readonly string[]).includes(value)) return true;
   return MENU_MODULE_IDS.some((id) => value === statsViewKey(id));
 }
 

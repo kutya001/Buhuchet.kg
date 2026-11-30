@@ -1316,6 +1316,89 @@ export async function reportMonthOverviewRows(
     );
 }
 
+/** Отчёт для календаря событий (доработки 29.11.2026; прототип v172 `calReps`). */
+export interface CalendarReportRow {
+  id: string;
+  contractorId: string;
+  contractorName: string;
+  typeCode: string;
+  typeShort: string;
+  act: ReportAct;
+  status: ReportStatus;
+  confirmed: boolean;
+  period: ReportPeriod;
+  periodStart: IsoDate;
+  eventDate: IsoDate | null;
+  due: IsoDate;
+  payDue: IsoDate | null;
+  amount: number;
+  paid: number;
+  overdue: boolean;
+  payOverdue: boolean;
+  responsibleId: string | null;
+  responsibleName: string | null;
+}
+
+/**
+ * Отчёты для календаря в области сотрудника (прототип `calReps`): как в списке отчётов — без прежних
+ * версий и «Не требуется», без приостановленных контрагентов; со сроком сдачи или оплаты в днях с
+ * `from` по `to` и просроченные (для «Просрочено» среза с сегодняшним днём). Какой отчёт в каком дне —
+ * правила `calEvents` и `calOverdue` домена.
+ */
+export async function calendarReportRows(
+  tx: Tx,
+  o: { scope: SQL | undefined; today: IsoDate; taxpay: boolean; from: IsoDate; to: IsoDate },
+): Promise<CalendarReportRow[]> {
+  const between = (col: typeof reports.dueDate | typeof reports.payDue) =>
+    sql`${col} between ${dateLiteral(o.from)} and ${dateLiteral(o.to)}`;
+  const rows = await tx
+    .select({
+      id: reports.id,
+      contractorId: reports.contractorId,
+      contractorName: contractors.name,
+      typeCode: reportTypes.code,
+      typeShort: reportTypes.shortName,
+      act: reports.act,
+      status: reports.status,
+      confirmed: sql<boolean>`${reports.confirmedAt} is not null`,
+      period: reports.period,
+      periodStart: reports.periodStart,
+      eventDate: reports.eventDate,
+      due: reports.dueDate,
+      payDue: reports.payDue,
+      amount: reports.amount,
+      paid: reports.paid,
+      overdue: sql<boolean>`${overdueOf(o.today)}`,
+      payOverdue: sql<boolean>`${payOverdueOf(o.today, o.taxpay)}`,
+      responsibleId: reports.responsibleEmployeeId,
+      responsibleName: employees.shortName,
+    })
+    .from(reports)
+    .innerJoin(contractors, eq(contractors.id, reports.contractorId))
+    .innerJoin(reportTypes, eq(reportTypes.code, reports.reportTypeCode))
+    .leftJoin(employees, eq(employees.id, reports.responsibleEmployeeId))
+    .where(
+      and(
+        eq(reports.superseded, false),
+        ne(reports.status, 'not_required'),
+        ne(contractors.serviceStatus, 'paused'),
+        o.scope,
+        or(
+          between(reports.dueDate),
+          between(reports.payDue),
+          overdueOf(o.today),
+          payOverdueOf(o.today, o.taxpay),
+        ),
+      ),
+    )
+    .orderBy(asc(reports.dueDate), asc(contractors.name), asc(reports.id));
+  return rows.map((r) => ({
+    ...r,
+    amount: Number(r.amount),
+    paid: Number(r.paid),
+  })) as CalendarReportRow[];
+}
+
 /**
  * Месяцы отчётов контрагента, у которых срок оплаты (а без него — срок сдачи) попадает в дни с `from`
  * по `to`: для «К оплате» клиенту за 5 дней до срока. Месяц отчёта и его срок оплаты могут далеко

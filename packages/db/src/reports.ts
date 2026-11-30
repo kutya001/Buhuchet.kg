@@ -1,6 +1,7 @@
 import {
   activeSingleTax,
   assignmentRateText,
+  calForecastStarts,
   defaultAssignmentFrom,
   dueRuleText,
   effectiveRule,
@@ -452,6 +453,113 @@ export async function createDueReports(
       );
   });
   return (await insertMissing(tx, values)).length;
+}
+
+/** Отчёт, которого ещё нет, — прогноз календаря (прототип v172 `calForecast`). */
+export interface CalendarForecastRow {
+  contractorId: string;
+  contractorName: string;
+  typeCode: string;
+  typeShort: string;
+  period: ReportPeriod;
+  periodStart: IsoDate;
+  due: IsoDate;
+  responsibleId: string | null;
+}
+
+/**
+ * Прогноз отчётов по назначениям «Кто что сдаёт» со сроком сдачи в днях с `from` по `to` (прототип
+ * `calForecast`): те же назначения, что у задачи `reports.create-due` (действующие, у постоянных
+ * неархивных и не приостановленных контрагентов, по действующим неразовым видам), периоды — в окне
+ * назначения и обслуживания (`servedWithin`), отчёта за период ещё нет. `scope` — область «Свои»:
+ * контрагент или назначение закреплены за сотрудником (те, чей отчёт он увидит). Срок с завтрашнего дня
+ * и не дальше 12 месяцев отсекает вызывающий (`calEvents` домена).
+ */
+export async function calendarForecast(
+  tx: Tx,
+  o: { from: IsoDate; to: IsoDate; today: IsoDate; ownEmployeeId: string | null },
+): Promise<CalendarForecastRow[]> {
+  if (o.from > o.to) return [];
+  const rows = await tx
+    .select({
+      a: assignments,
+      contractorName: contractors.name,
+      contractorResponsible: contractors.responsibleEmployeeId,
+      typeShort: reportTypes.shortName,
+    })
+    .from(assignments)
+    .innerJoin(contractors, eq(contractors.id, assignments.contractorId))
+    .innerJoin(reportTypes, eq(reportTypes.code, assignments.reportTypeCode))
+    .where(
+      and(
+        isNull(assignments.endedOn),
+        eq(contractors.serviceStatus, 'active'),
+        eq(contractors.kind, 'regular'),
+        eq(reportTypes.active, true),
+        eq(reportTypes.oneOff, false),
+        o.ownEmployeeId
+          ? or(
+              eq(contractors.responsibleEmployeeId, o.ownEmployeeId),
+              eq(assignments.responsibleEmployeeId, o.ownEmployeeId),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(asc(contractors.name), asc(assignments.contractorId), asc(assignments.reportTypeCode));
+  if (rows.length === 0) return [];
+  const contractorIds = [...new Set(rows.map((r) => r.a.contractorId))];
+  const [types, calendar, statuses, periods, have] = await Promise.all([
+    reportTypeInfos(tx, [...new Set(rows.map((r) => r.a.reportTypeCode))]),
+    calendarOf(tx),
+    statusDueRules(tx, contractorIds, o.today),
+    servicePeriodsOf(tx, contractorIds),
+    tx
+      .select({
+        contractorId: reports.contractorId,
+        typeCode: reports.reportTypeCode,
+        start: reports.periodStart,
+      })
+      .from(reports)
+      // Периоды прогноза начинаются не раньше чем за 2 года до `from` (годовой отчёт сдают в следующем
+      // году): старые отчёты не читаются.
+      .where(
+        and(
+          eq(reports.superseded, false),
+          inArray(reports.contractorId, contractorIds),
+          gte(reports.periodStart, sql`(${o.from}::date - interval '24 months')::date`),
+        ),
+      ),
+  ]);
+  const exists = new Set(have.map((r) => `${r.contractorId}|${r.typeCode}|${r.start}`));
+  return rows.flatMap(({ a, contractorName, contractorResponsible, typeShort }) => {
+    const rule = assignmentRule(
+      types.get(a.reportTypeCode)!,
+      a,
+      statuses.get(ruleKey(a.contractorId, a.reportTypeCode)) ?? null,
+    );
+    const served = periods.get(a.contractorId)!;
+    const responsibleId = a.responsibleEmployeeId ?? contractorResponsible;
+    return calForecastStarts(
+      rule,
+      { from: o.from, to: o.to, assignFrom: a.fromMonth, assignUntil: a.untilMonth },
+      calendar,
+    )
+      .filter(
+        (x) =>
+          !exists.has(`${a.contractorId}|${a.reportTypeCode}|${x.start}`) &&
+          servedWithin(served, x.start.slice(0, 7), lastMonth(rule.period, x.start)),
+      )
+      .map((x) => ({
+        contractorId: a.contractorId,
+        contractorName,
+        typeCode: a.reportTypeCode,
+        typeShort,
+        period: rule.period,
+        periodStart: x.start,
+        due: x.due,
+        responsibleId,
+      }));
+  });
 }
 
 /**

@@ -22,6 +22,7 @@ import {
   revenueValuesHandler,
   revenueValuesRoute,
 } from './analytics';
+import { calendarHandler, calendarRoute, homeWaitingHandler, homeWaitingRoute } from './calendar';
 import { homeSummaryHandler, homeSummaryRoute } from './summary';
 
 /**
@@ -33,6 +34,8 @@ import { homeSummaryHandler, homeSummaryRoute } from './summary';
 export function homeModule(deps: ApiDeps) {
   return createModuleApp()
     .openapi(homeSummaryRoute, homeSummaryHandler(deps))
+    .openapi(homeWaitingRoute, homeWaitingHandler(deps))
+    .openapi(calendarRoute, calendarHandler(deps))
     .openapi(revenueOverviewRoute, revenueOverviewHandler(deps))
     .openapi(revenueListRoute, revenueListHandler(deps))
     .openapi(revenueValuesRoute, revenueValuesHandler(deps))

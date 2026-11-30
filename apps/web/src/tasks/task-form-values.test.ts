@@ -111,6 +111,18 @@ describe('значения формы', () => {
     ).toBe(RESP);
   });
 
+  it('«+ Задача» в срезе дня календаря — срок этот день, месяц — его месяц', () => {
+    expect(
+      initialTaskForm({
+        task: null,
+        preset: { date: '2026-11-03' },
+        options,
+        employeeId: ME,
+        today: '2026-10-18',
+      }),
+    ).toMatchObject({ scope: 'general', date: '2026-11-03', month: '2026-11', term: 'day' });
+  });
+
   it('исполнитель по умолчанию: ответственный, если он действующий; иначе тот, кто ставит', () => {
     expect(defaultExecutor(options, CP, ME)).toBe(RESP);
     expect(defaultExecutor(options, CP_BLOCKED_RESP, ME)).toBe(ME);
