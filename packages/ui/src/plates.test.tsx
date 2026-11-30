@@ -186,7 +186,10 @@ describe('Компактные плашки ПК (доработки 29.11.2026,
       </Plates>,
     );
     expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(184px,1fr))]');
-    expect(html).toContain('md:grid-cols-[minmax(0,1fr)_auto]');
+    // Число не налезает на подпись (прототип v180): строка с переносом, подпись не уже длинного слова.
+    expect(html).toContain('md:flex-wrap');
+    expect(html).toMatch(/data-plate-label="true" class="[^"]*md:min-w-min md:flex-\[1_1_0\]/);
+    expect(html).toMatch(/data-plate-value="true" class="[^"]*md:ml-auto md:flex-none/);
     expect(html).toContain('md:col-span-2');
     expect(html).toMatch(/data-plate-sub="true" class="[^"]*md:sr-only/);
     expect(html).toContain('md:text-[19px]');
