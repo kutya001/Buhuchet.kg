@@ -76,3 +76,17 @@ test('драйвер базы — postgres 3: переход на 4 — отде
     'postgres не 3.x: старшую версию драйвера берём отдельной задачей (docs/decisions.md п. О-78)',
   );
 });
+
+test('редактор SQL — по одной версии @codemirror/state и @codemirror/view', () => {
+  // С двумя копиями части CodeMirror не узнают друг друга, и редактор «Витрины данных» не собирается:
+  // сквозные тесты упадут, а этот тест назовёт причину одной строкой. Лечится `pnpm dedupe`
+  // (скилл dependabot-review, п. 2).
+  for (const name of ['@codemirror/state', '@codemirror/view']) {
+    const versions = lockedVersions(name);
+    assert.equal(
+      versions.length,
+      1,
+      `${name}: в pnpm-lock.yaml версий — ${versions.length} (${versions.join(', ')}), нужна одна: pnpm dedupe`,
+    );
+  }
+});
