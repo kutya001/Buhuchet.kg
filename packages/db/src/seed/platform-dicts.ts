@@ -120,7 +120,11 @@ export const LawLinkSchema = z
     act: z.string().min(1),
     ref: z.string().min(1),
     ed: z.string().nullable(),
-    url: z.string().nullable(),
+    // Только https, как `lawHttps` прототипа: адрес станет ссылкой на экране (ТЗ, блок 5, пункт 1).
+    url: z
+      .string()
+      .regex(/^https:\/\/[^\s"'<>]+$/i)
+      .nullable(),
     exact: z.boolean(),
     at: z.string().optional(),
   })
