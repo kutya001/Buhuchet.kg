@@ -39,6 +39,7 @@ import {
   type ReportPayment,
 } from './catalog';
 import { CALENDAR_DAY_KINDS } from './calendar';
+import { LAW_ACT_KEY_RE, lawLinkCode } from './law';
 import {
   GKED_CODE_PATTERN,
   GKED_GROUP_ID_PATTERN,
@@ -92,6 +93,10 @@ export const IO_SECTION_DICTS = [
   'enrates',
   'proprates',
   'gkgroups',
+  // «Акты и редакции» и все ссылки на закон одной таблицей (доработки 30.11.2026, прототип v181
+  // DX.acts, DX.lawlinks; этап 1, П8).
+  'lawacts',
+  'lawlinks',
   ...KB_IO_DICTS,
 ] as const;
 export type IoSectionDict = (typeof IO_SECTION_DICTS)[number];
@@ -119,7 +124,8 @@ export interface IoValue {
  * Справочники, на значения которых ссылаются столбцы: в файле — названием, в базе — кодом; `kbgroups` —
  * модули программы обучения, `perms` — права.
  */
-export type IoRefDict = 'organs' | 'regimes' | 'bases' | 'types' | 'ugns' | 'kbgroups' | 'perms';
+export type IoRefDict =
+  'organs' | 'regimes' | 'bases' | 'types' | 'ugns' | 'kbgroups' | 'perms' | 'lawacts';
 
 /**
  * Значение, на которое ссылаются: код и подпись в файле (у вида отчёта — краткое название, у УГНС —
@@ -550,6 +556,27 @@ export const IO_COLUMNS: Readonly<Record<IoDict, readonly IoColumn[]>> = {
     col('region', 'pdicts.io.col.oblast'),
     ...PROPERTY_MONEY.map(([key, title]) => col(key, title, { type: 'money' })),
   ],
+  // «Акты и редакции» (прототип DX.acts): сопоставление по ключу; новая редакция ссылки не переводит.
+  lawacts: [
+    col('code', 'pdicts.io.col.key'),
+    col('name', 'pdicts.law.col.short', { type: 'text' }, { required: true }),
+    col('fullName', 'pdicts.io.col.full', { type: 'text' }, { required: true }),
+    col('edition', 'pdicts.law.col.edition', { type: 'date' }),
+    col('editionLaw', 'pdicts.law.col.edition_law'),
+    col('url', 'pdicts.law.col.url'),
+    col('note', 'pdicts.io.col.remark'),
+  ],
+  // «Ссылки на закон» (прототип DX.lawlinks): код — «код записи#номер ссылки», новый номер — ссылка в
+  // конец записи, удаления нет; акт — коротким названием или ключом.
+  lawlinks: [
+    CODE,
+    col('act', 'pdicts.law.col.act', { type: 'ref', ref: 'lawacts' }, { required: true }),
+    col('place', 'pdicts.law.col.place', { type: 'text' }, { required: true }),
+    col('edition', 'pdicts.law.col.edition', { type: 'date' }),
+    col('url', 'pdicts.law.col.url'),
+    col('opensAt', 'pdicts.law.col.opens'),
+    col('verify', 'pdicts.io.col.verify', { type: 'yesno' }),
+  ],
   // «Группы кодов ГКЭД» (прототип DX.gkgroups).
   gkgroups: [
     CODE,
@@ -741,6 +768,8 @@ export function ioCodeValid(dict: IoDict, code: string): boolean {
   if (isKbIoDict(dict)) return /^[a-z0-9][a-z0-9_-]{0,63}$/.test(code);
   if (dict === 'calendar') return isIsoDate(code);
   if (dict === 'gkgroups') return GKED_GROUP_ID_PATTERN.test(code);
+  if (dict === 'lawacts') return LAW_ACT_KEY_RE.test(code) && code.length <= 40;
+  if (dict === 'lawlinks') return lawLinkCode(code) !== null;
   if (!isAdminValueDict(dict)) return /^[\p{L}\d][\p{L}\d_-]{0,39}$/u.test(code);
   if (dict === 'phones') return /^[A-Z]{2}$/.test(code);
   if ('key' in ADMIN_DICT_META[dict].code) return /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(code);

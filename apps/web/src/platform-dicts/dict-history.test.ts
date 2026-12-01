@@ -329,3 +329,54 @@ describe('шапка вкладки', () => {
     expect(pdictsHead(groups, 'organs')).toBeNull();
   });
 });
+
+describe('«История изменений»: ссылки на закон и «Акты и редакции» (этап 1, П7)', () => {
+  it('окно «Ссылки на закон» и загрузка из Excel — в истории самой записи', () => {
+    const law = item({ label: 'НДС', changes: [{ field: 'law', from: 1, to: 2 }] });
+    expect(dictHistoryText('types', law, t)).toBe(
+      'Виды отчётов: «НДС» — ссылки на закон: было 1, стало 2',
+    );
+    const edit = item({ label: 'Упрощённый', changes: [{ field: 'lawEdit', to: 2 }] });
+    expect(dictHistoryText('regimes', edit, t)).toBe(
+      'Режимы налогообложения: «Упрощённый» — ссылка на закон № 2 изменена загрузкой из Excel',
+    );
+    const rate = item({
+      section: 'enrates',
+      label: 'ЕНС-01',
+      changes: [{ field: 'law', from: 0, to: 1 }],
+    });
+    expect(sectionHistoryText(rate, t)).toBe(
+      'Ставки единого налога: «ЕНС-01» — ссылки на закон: было 0, стало 1',
+    );
+  });
+
+  it('акты: добавлен, удалён, изменены поля с редакцией, перевод ссылок', () => {
+    const act = (patch: Parameters<typeof item>[0]) =>
+      dictHistoryItem('lawacts', item({ label: 'Налоговый кодекс', ...patch }), t).text;
+    expect(act({ action: 'create' })).toBe('Акты и редакции: добавлен «Налоговый кодекс»');
+    expect(act({ action: 'delete' })).toBe('Акты и редакции: удалён «Налоговый кодекс»');
+    expect(
+      act({
+        changes: [
+          { field: 'edition', from: '2025-01-01', to: '2026-08-06' },
+          { field: 'url', from: null, to: 'https://x.kg' },
+        ],
+      }),
+    ).toBe(
+      'Акты и редакции: «Налоговый кодекс» — изменено: 2 поля; редакция 01.01.2025 → 06.08.2026, ссылки не переведены',
+    );
+    expect(
+      act({
+        changes: [
+          { field: 'move', from: '01.01.2025', to: '06.08.2026' },
+          { field: 'n', to: 5 },
+        ],
+      }),
+    ).toBe(
+      'Акты и редакции: «Налоговый кодекс» — 5 ссылок переведено с ред. 01.01.2025 на ред. 06.08.2026',
+    );
+    expect(
+      act({ action: 'import', code: '', changes: [{ field: 'added', to: 1 }] }),
+    ).toBe('Акты и редакции: загрузка из Excel — добавлено 1, изменено 0, отключено 0');
+  });
+});

@@ -1,10 +1,17 @@
-import { LAW_ACT_KEY_RE, LAW_URL_RE, lawEditionDate, type LawLinkDict } from '@buhuchet/domain';
+import {
+  LAW_ACT_KEY_RE,
+  LAW_HISTORY_DICT,
+  LAW_URL_RE,
+  lawEditionDate,
+  type LawLinkDict,
+} from '@buhuchet/domain';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../client';
 import {
   lawActs,
   lawLinks,
+  platformAuditLog,
   platformReference,
   reportTypes,
   singleTaxRates,
@@ -19,7 +26,10 @@ import type { SeedOptions, SeedReport } from './platform';
  * этап 0, П3; docs/decisions.md п. О-79). Без `--update` добавляются недостающие акты и ссылки записей,
  * у которых ссылок ещё нет; с `--update` изменившиеся акты обновляются, а ссылки записи становятся как в
  * refDB.json — кроме актов и записей, поправленных в Админке (`updated_by` задан у акта или хоть у одной
- * ссылки записи). Записи, которых нет в справочнике (удалены в Админке), пропускаются.
+ * ссылки записи). Записи, которых нет в справочнике (удалены в Админке), пропускаются. Поправленное в
+ * Админке узнаётся ещё и по истории (этап 1, docs/decisions.md п. О-80): запись, у которой ссылки меняли
+ * в Админке (даже удалили все), не получает ссылок заново; акт, удалённый в Админке, не заводится снова, а
+ * записи со ссылками на акт, которого нет, пропускаются.
  */
 
 const Url = z.string().regex(LAW_URL_RE).nullable();
@@ -173,13 +183,40 @@ export interface LawLinksReport {
 }
 
 /** Акты и ссылки на закон из refDB.json (после налогов и справочников со своими таблицами). */
+/** Что поправлено в Админке по истории: записи со сменой ссылок и удалённые акты. */
+async function editedInAdmin(db: Db): Promise<{ records: Set<string>; deletedActs: Set<string> }> {
+  const rows = await db
+    .select({ entityId: platformAuditLog.entityId, action: platformAuditLog.action })
+    .from(platformAuditLog)
+    .where(
+      and(
+        eq(platformAuditLog.entity, 'platform_dict'),
+        sql`(${platformAuditLog.changes} @> '[{"field":"law"}]'::jsonb
+          or ${platformAuditLog.changes} @> '[{"field":"lawEdit"}]'::jsonb
+          or (starts_with(${platformAuditLog.entityId}, 'lawacts:') and ${platformAuditLog.action} = 'delete'))`,
+      ),
+    );
+  const records = new Set<string>();
+  const deletedActs = new Set<string>();
+  for (const r of rows) {
+    if (r.entityId.startsWith('lawacts:')) deletedActs.add(r.entityId.slice('lawacts:'.length));
+    else records.add(r.entityId);
+  }
+  return { records, deletedActs };
+}
+
 export async function seedLawLinks(
   db: Db,
   refDB: unknown,
   options: SeedOptions,
 ): Promise<LawLinksReport> {
-  const { acts, records } = lawLinkRows(refDB);
-  const acts$ = { inserted: 0, updated: 0, unchanged: 0 };
+  const parsed = lawLinkRows(refDB);
+  const edited = await editedInAdmin(db);
+  const present = new Set((await db.select({ key: lawActs.key }).from(lawActs)).map((a) => a.key));
+  // Акт, удалённый в Админке и не заведённый снова, наполнение не возвращает.
+  const acts = parsed.acts.filter((a) => present.has(a.key) || !edited.deletedActs.has(a.key));
+  const { records } = parsed;
+  const acts$ = { inserted: 0, updated: 0, unchanged: parsed.acts.length - acts.length };
   if (acts.length) {
     const insert = db.insert(lawActs).values(acts);
     const result = options.update
@@ -208,8 +245,9 @@ export async function seedLawLinks(
       : await insert.onConflictDoNothing().returning({ inserted: sql<boolean>`true` });
     acts$.inserted = result.filter((r) => r.inserted).length;
     acts$.updated = result.length - acts$.inserted;
-    acts$.unchanged = acts.length - result.length;
+    acts$.unchanged += acts.length - result.length;
   }
+  const actsNow = new Set((await db.select({ key: lawActs.key }).from(lawActs)).map((a) => a.key));
 
   const links$ = { inserted: 0, updated: 0, unchanged: 0 };
   const live = await existingCodes(db);
@@ -236,6 +274,12 @@ export async function seedLawLinks(
   for (const r of records) {
     if (!live[r.dict].has(r.code)) continue;
     const have = (byRecord.get(`${r.dict}|${r.code}`) ?? []).sort((a, b) => a.ord - b.ord);
+    // Ссылки записи меняли в Админке (история) или акта ссылки нет — запись не трогается.
+    const touched = edited.records.has(`${LAW_HISTORY_DICT[r.dict]}:${r.code}`);
+    if (touched || r.links.some((l) => !actsNow.has(l.actKey))) {
+      if (have.length || r.links.length) links$.unchanged++;
+      continue;
+    }
     if (!have.length) {
       if (!r.links.length) continue;
       await db.insert(lawLinks).values(r.links);

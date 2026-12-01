@@ -42,6 +42,7 @@ const ctx: IoContext = {
       { code: 'adm', label: 'Администратор платформы' },
     ],
     perms: [{ code: 'cp.create', label: 'Создавать контрагентов' }],
+    lawacts: [{ code: 'nk', label: 'Налоговый кодекс', alt: ['nk'] }],
   },
 };
 

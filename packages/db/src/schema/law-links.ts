@@ -32,6 +32,17 @@ import { users } from './users';
 const httpsOnly = (column: string) =>
   sql.raw(`(${column} is null or ${column} ~* '^https://[^[:space:]"''<>]+$')`);
 
+/**
+ * Управляющие знаки и знаки смены направления письма (`LAW_BAD_CHARS` домена): с ними подпись ссылки
+ * можно подделать (U+202E переворачивает текст), поэтому база их не принимает (этап 1, П7, П9).
+ * `lines` — переводы строк и табуляция можно (примечание акта).
+ */
+const BAD_CHARS = '\\u0001-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069';
+const BAD_CHARS_LINES =
+  '\\u0001-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069';
+const clean = (column: string, lines = false) =>
+  `coalesce(${column}, '') !~ '[${lines ? BAD_CHARS_LINES : BAD_CHARS}]'`;
+
 /** Кто и когда завёл и кто поправил значение в Админке; null — значение из наполнения. */
 const auditColumns = () => ({
   createdAt: timestamp('created_at', { withTimezone: true }),
@@ -68,6 +79,25 @@ export const lawActs = pgTable(
     check('law_acts_names_check', sql`btrim(${t.name}) <> '' and btrim(${t.shortName}) <> ''`),
     check('law_acts_url_check', httpsOnly('url')),
     check('law_acts_editions_check', sql`jsonb_typeof(${t.editions}) = 'object'`),
+    // Номера редакций на сайте Минюста — целые больше нуля: перевод ставит номер в адрес (этап 1, П9).
+    check(
+      'law_acts_editions_int_check',
+      sql`not jsonb_path_exists(${t.editions}, '$.* ? (@.type() != "number" || @ < 1 || @ != @.floor())')`,
+    ),
+    check(
+      'law_acts_text_check',
+      sql.raw(
+        [
+          clean('name'),
+          clean('short_name'),
+          clean('edition_law'),
+          clean('url'),
+          clean('note', true),
+          'length(name) <= 500 and length(short_name) <= 200 and length(edition_law) <= 300',
+          'coalesce(length(url), 0) <= 500 and length(note) <= 2000',
+        ].join(' and '),
+      ),
+    ),
     platformReadOnly('law_acts_read'),
   ],
 ).enableRLS();
@@ -110,6 +140,18 @@ export const lawLinks = pgTable(
     check('law_links_place_check', sql`btrim(${t.place}) <> ''`),
     check('law_links_record_check', sql`btrim(${t.recordCode}) <> ''`),
     check('law_links_url_check', httpsOnly('url')),
+    check(
+      'law_links_text_check',
+      sql.raw(
+        [
+          clean('place'),
+          clean('url'),
+          clean('opens_at'),
+          clean('record_code'),
+          'length(place) <= 200 and length(opens_at) <= 200 and coalesce(length(url), 0) <= 500',
+        ].join(' and '),
+      ),
+    ),
     platformReadOnly('law_links_read'),
   ],
 ).enableRLS();

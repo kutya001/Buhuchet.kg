@@ -57,6 +57,7 @@ import {
   useGkedRuleDraft,
   type GkedFieldError,
 } from './gked-rule-fields';
+import { LawBox } from './law-ui';
 import {
   fetchAdminDictValue,
   pdictsBasesQuery,
@@ -747,6 +748,7 @@ export function TypeDialog({
           })}
           {input('article', t('pdicts.col.article'))}
           <div />
+          <LawBox dict="report_types" code={current?.code ?? null} name={current?.name ?? ''} />
           {check('verify', t('pdicts.type.verify'), t('pdicts.type.verify_hint'))}
           {input('verifyNote', t('pdicts.type.verify_note'), { full: true })}
           {input('rates', t('pdicts.type.rates'), {

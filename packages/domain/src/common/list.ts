@@ -600,6 +600,8 @@ export const GRID_KEYS = [
   'pdicts.taxes',
   'pdicts.en_rates',
   'pdicts.property_rates',
+  // «Акты и редакции» (доработки 30.11.2026, прототип v181 `'adm-lawacts'`).
+  'pdicts.lawacts',
   'pdicts.bases',
   'pdicts.regimes',
   'pdicts.benefits',

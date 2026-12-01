@@ -36,6 +36,7 @@ import {
   type DictUsage,
   type DictValueProblem,
   type HistoryChange,
+  type LawLinkDict,
   type HistoryValue,
   type DueFrom,
   type GkedEditProblem,
@@ -51,6 +52,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, count, desc, eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
+import { lawLinkCount, lawLinksHistory } from './admin-law-links';
 import type { Db, Tx } from './client';
 import { withOrgContext } from './context';
 import {
@@ -1543,6 +1545,9 @@ export async function adminDictDelete(
   if (before.usage.total > 0) return { ok: false, reason: 'used', usage: before.usage };
   // Код ГКЭД, в который входят другие коды, не удалить (прототип: «У кода есть вложенные коды»).
   if (before.children) return { ok: false, reason: 'children' };
+  // Ссылки на закон уходят вместе с записью (триггер миграции 0184) — в историю «было N, стало 0».
+  const lawDict = LAW_DICT_OF[dict];
+  const lawN = lawDict ? await lawLinkCount(tx, lawDict, code) : 0;
   let deleted: boolean | null | undefined;
   try {
     // Точка сохранения: после отказа базы транзакция остаётся рабочей, чтобы пересчитать «Используется».
@@ -1566,8 +1571,16 @@ export async function adminDictDelete(
     action: 'delete',
     changes: kept.map((f) => ({ field: f, from: fields[f] ?? null })),
   });
+  if (lawDict && lawN > 0) await lawLinksHistory(tx, lawDict, code, lawN, 0);
   return { ok: true };
 }
+
+/** Справочники значений, у записей которых есть ссылки на закон (`law_links.dict`). */
+const LAW_DICT_OF: Partial<Record<AdminValueDict, LawLinkDict>> = {
+  types: 'report_types',
+  regimes: 'regimes',
+  benefits: 'benefits',
+};
 
 /**
  * Значение уже есть (уникальный индекс названия или кода ГНС): другой администратор успел сохранить

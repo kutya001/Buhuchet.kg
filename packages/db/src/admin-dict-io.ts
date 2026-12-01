@@ -41,6 +41,7 @@ import { mergeRedueScopes, type RedueScope } from './reports-redue';
 import {
   authorities,
   dictLoads,
+  lawActs,
   permissions,
   reportBases,
   reportTypes,
@@ -97,7 +98,7 @@ async function kbGroupRefs(tx: Tx): Promise<IoRef[]> {
  * «Базы знаний (содержимое)» (задача 2.39).
  */
 export async function ioRefs(tx: Tx): Promise<IoRefs> {
-  const [organs, regimes, bases, types, ugns, kbgroups, perms] = await Promise.all([
+  const [organs, regimes, bases, types, ugns, kbgroups, perms, acts] = await Promise.all([
     tx
       .select({ code: authorities.code, label: authorities.name })
       .from(authorities)
@@ -128,6 +129,10 @@ export async function ioRefs(tx: Tx): Promise<IoRefs> {
       .select({ code: permissions.id, label: permissions.name })
       .from(permissions)
       .orderBy(asc(permissions.sortOrder), asc(permissions.id)),
+    tx
+      .select({ code: lawActs.key, label: lawActs.shortName })
+      .from(lawActs)
+      .orderBy(asc(lawActs.sortOrder), asc(lawActs.key)),
   ]);
   return {
     organs: uniqueLabels(organs.map((x) => ({ code: x.code, label: x.label }))),
@@ -139,6 +144,8 @@ export async function ioRefs(tx: Tx): Promise<IoRefs> {
     ),
     kbgroups: uniqueLabels(kbgroups),
     perms: uniqueLabels(perms),
+    // Акт в файле «Ссылки на закон» — коротким названием или ключом (прототип DX.lawlinks).
+    lawacts: uniqueLabels(acts.map((x) => ({ code: x.code, label: x.label, alt: [x.code] }))),
   };
 }
 

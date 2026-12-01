@@ -175,6 +175,7 @@ export const SHELL_TEXTS = {
   'tab.grouped': { ru: '{group} · {tab}', section: 'Вкладки' },
   'tab.pdicts.types': { ru: 'Виды отчётов', section: 'Вкладки' },
   'tab.pdicts.taxes': { ru: 'Налоги и ставки', section: 'Вкладки' },
+  'tab.pdicts.acts': { ru: 'Акты и редакции', section: 'Вкладки' },
   'tab.pdicts.bases': { ru: 'Основания для отчётов', section: 'Вкладки' },
   'tab.pdicts.regimes': { ru: 'Режимы', section: 'Вкладки' },
   'tab.pdicts.benefits': { ru: 'Льготы и статусы', section: 'Вкладки' },

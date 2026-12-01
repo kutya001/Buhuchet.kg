@@ -149,7 +149,7 @@ const taxVis: When = (a) => a.feature('taxpay') && a.can('money');
 const feeVis: When = (a) => a.feature('fee') && a.can('fee');
 
 /** Вкладки «Справочников платформы» с «Выгрузить в Excel» и «Загрузить из Excel». */
-const IO_TABS: readonly string[] = [...ADMIN_VALUE_DICTS, 'calendar'];
+const IO_TABS: readonly string[] = [...ADMIN_VALUE_DICTS, 'calendar', 'acts'];
 const KBADM_IO_TABS: readonly string[] = ['steps', 'shows', 'cppage', 'arts', 'news'];
 
 /** Группы вкладок «Справочников платформы» (ТЗ «Группы справочников»). */
@@ -509,6 +509,7 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
     tabs: [
       { id: 'types', icon: 'file', label: 'tab.pdicts.types', group: G.taxes },
       { id: 'taxes', icon: 'coins', label: 'tab.pdicts.taxes', group: G.taxes },
+      { id: 'acts', icon: 'book', label: 'tab.pdicts.acts', group: G.taxes },
       { id: 'bases', icon: 'tag', label: 'tab.pdicts.bases', group: G.taxes },
       { id: 'regimes', icon: 'tag', label: 'tab.pdicts.regimes', group: G.regimes },
       { id: 'benefits', icon: 'star', label: 'tab.pdicts.benefits', group: G.regimes },
@@ -531,6 +532,7 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
     // Способы добавления — по вкладке (прототип pdAdd); вкладки других частей задачи добавят свои.
     add: [
       { id: 'type', icon: 'file', label: 'pdicts.add.type', tabs: ['types'] },
+      { id: 'act', icon: 'plus', label: 'pdicts.law.act_add', tabs: ['acts'] },
       { id: 'base', icon: 'plus', label: 'pdicts.add.base', tabs: ['bases'] },
       { id: 'regime', icon: 'plus', label: 'pdicts.add.regime', tabs: ['regimes'] },
       { id: 'benefit', icon: 'plus', label: 'pdicts.add.benefit', tabs: ['benefits'] },
@@ -560,6 +562,9 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
         sep: true,
       },
       { id: 'io_import', icon: 'upload', label: 'pdicts.add.io_import', tabs: IO_TABS },
+      // Ссылки на закон одной таблицей (прототип v181 pdAdd `acts`).
+      { id: 'law_export', icon: 'download', label: 'pdicts.law.add_export', tabs: ['acts'] },
+      { id: 'law_import', icon: 'upload', label: 'pdicts.law.add_import', tabs: ['acts'] },
     ],
   },
   l10n: {

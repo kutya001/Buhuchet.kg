@@ -619,7 +619,9 @@ export const AdminDictHistory = z.object({
       /** Правка кода страны: вся строка до и после («Кыргызстан +996 XXX XXX XXX»), как в прототипе. */
       summary: z.object({ from: z.string(), to: z.string() }).optional(),
       /** Раздел записи на вкладке из нескольких: ГКЭД и группы кодов, налоги и две таблицы ставок. */
-      section: z.enum(['gked', 'gkgroups', 'taxes', 'enrates', 'proprates', 'calendar']).optional(),
+      section: z
+        .enum(['gked', 'gkgroups', 'taxes', 'enrates', 'proprates', 'calendar', 'lawacts', 'lawlinks'])
+        .optional(),
     }),
   ),
 });

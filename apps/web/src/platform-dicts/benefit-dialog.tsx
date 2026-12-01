@@ -44,6 +44,7 @@ import {
   useGkedRuleDraft,
   type GkedFieldError,
 } from './gked-rule-fields';
+import { LawBox } from './law-ui';
 import { fetchAdminDictValue, reportTypeOptionsQuery } from './pdicts-data';
 import { savedValue } from './saved-value';
 
@@ -501,6 +502,7 @@ export function BenefitDialog({
             )}
           </Field>
           {input('article', t('pdicts.col.article'), false)}
+          <LawBox dict="benefits" code={current?.code ?? null} name={current?.name ?? ''} />
           <Field
             id={`${id}-kind`}
             label={t('pdicts.col.kind')}

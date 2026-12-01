@@ -1,3 +1,21 @@
+import {
+  adminLawActsHandler,
+  adminLawActsRoute,
+  createLawActHandler,
+  createLawActRoute,
+  deleteLawActHandler,
+  deleteLawActRoute,
+  lawActsHistoryHandler,
+  lawActsHistoryRoute,
+  moveLawActHandler,
+  moveLawActRoute,
+  recordLawLinksHandler,
+  recordLawLinksRoute,
+  saveRecordLawLinksHandler,
+  saveRecordLawLinksRoute,
+  updateLawActHandler,
+  updateLawActRoute,
+} from './admin-law';
 import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
 import {
@@ -247,6 +265,14 @@ export function platformDictsModule(deps: ApiDeps) {
       .openapi(adminGkedGroupsRoute, adminGkedGroupsHandler(deps))
       .openapi(saveGkedGroupRoute, saveGkedGroupHandler(deps))
       .openapi(adminEnRateRoute, adminEnRateHandler(deps))
+      .openapi(adminLawActsRoute, adminLawActsHandler(deps))
+      .openapi(lawActsHistoryRoute, lawActsHistoryHandler(deps))
+      .openapi(createLawActRoute, createLawActHandler(deps))
+      .openapi(updateLawActRoute, updateLawActHandler(deps))
+      .openapi(deleteLawActRoute, deleteLawActHandler(deps))
+      .openapi(moveLawActRoute, moveLawActHandler(deps))
+      .openapi(recordLawLinksRoute, recordLawLinksHandler(deps))
+      .openapi(saveRecordLawLinksRoute, saveRecordLawLinksHandler(deps))
       .openapi(saveEnRateGkedRoute, saveEnRateGkedHandler(deps))
       // «types/due» и «types/gns» — раньше «{dict}/active»: разные адреса, но порядок — от частного.
       .openapi(bulkDuePreviewRoute, bulkDuePreviewHandler(deps))

@@ -20,6 +20,7 @@ import {
   useGkedRuleDraft,
   type GkedFieldError,
 } from './gked-rule-fields';
+import { LawBox } from './law-ui';
 import { fetchAdminEnRate, usePdictsRefresh } from './pdicts-data';
 
 /**
@@ -140,6 +141,11 @@ export function EnRateDialog({
       >
         {current ? (
           <FormGrid>
+            <LawBox
+              dict="en_rates"
+              code={current.code}
+              name={t('pdicts.enrate.title', { code: current.code, name: current.activity })}
+            />
             <GkedRuleFields id={id} state={gked} error={error} />
             <div className="col-span-full">
               <Hint>{t('pdicts.enrate.hint')}</Hint>

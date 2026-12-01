@@ -43,6 +43,10 @@ import { dictIoFileQuery, usePdictsRefresh } from './pdicts-data';
 
 const io = api.api.admin['platform-dicts-io'];
 
+/** Своя подсказка загрузки (прототип `DX.<справочник>.hint`): акты и ссылки на закон. */
+const OWN_IMPORT_HINT: Partial<Record<IoDict, 'pdicts.law.io.hint_acts' | 'pdicts.law.io.hint_links'>> =
+  { lawacts: 'pdicts.law.io.hint_acts', lawlinks: 'pdicts.law.io.hint_links' };
+
 const rowsText = (t: Translate, n: number) => t(`pdicts.io.rows.${pluralForm(n)}`, { n });
 
 /**
@@ -50,11 +54,20 @@ const rowsText = (t: Translate, n: number) => t(`pdicts.io.rows.${pluralForm(n)}
  * коду, перед применением — сравнение.» и кнопки «Выгрузить» и «Загрузить» — те же окна, что пункты
  * «+ Добавить».
  */
-export function IoBar({ onExport, onImport }: { onExport: () => void; onImport: () => void }) {
+export function IoBar({
+  onExport,
+  onImport,
+  text,
+}: {
+  onExport: () => void;
+  onImport: () => void;
+  /** Своя подпись строки (вкладка «Акты и редакции»: акты и ссылки на закон). */
+  text?: string;
+}) {
   const t = useT();
   return (
     <div className="flex flex-wrap items-center gap-2" data-io-bar="">
-      <span className="text-[13px] text-muted">{t('pdicts.io.bar.text')}</span>
+      <span className="text-[13px] text-muted">{text ?? t('pdicts.io.bar.text')}</span>
       <div className="grow" />
       <button type="button" className={buttonClass('default', 'sm')} onClick={onExport}>
         <Icon name="download" size="sm" />
@@ -411,10 +424,14 @@ export function ImportDialog({
             label={t('pdicts.io.import.data')}
             full
             error={error ?? undefined}
-            hint={t(active ? 'pdicts.io.import.hint' : 'pdicts.io.import.hint_no_active', {
-              cols: columns.map((c) => t(c.title)).join(', '),
-              active: activeTitle,
-            })}
+            hint={
+              OWN_IMPORT_HINT[dict]
+                ? t(OWN_IMPORT_HINT[dict], { cols: columns.map((c) => t(c.title)).join(', ') })
+                : t(active ? 'pdicts.io.import.hint' : 'pdicts.io.import.hint_no_active', {
+                    cols: columns.map((c) => t(c.title)).join(', '),
+                    active: activeTitle,
+                  })
+            }
           >
             {file ? (
               <div className={`${inputClass()} flex items-center gap-2`}>
