@@ -113,6 +113,9 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
     for (const report of Object.values(result.platformDicts))
       expect(report).toMatchObject({ inserted: 0, updated: 0 });
     expect(result.gked).toMatchObject({ inserted: 0, updated: 0 });
+    expect(result.lawLinks.acts).toMatchObject({ inserted: 0, updated: 0 });
+    expect(result.lawLinks.links).toMatchObject({ inserted: 0, updated: 0 });
+    expect(result.royq).toBe(0);
     expect(result.permissions).toEqual({ inserted: 0, updated: 0, unchanged: 42 });
     expect(result.roleTemplates).toEqual({ inserted: 0, updated: 0, unchanged: 2 });
     expect(result.uiTexts).toMatchObject({ inserted: 0, updated: 0 });

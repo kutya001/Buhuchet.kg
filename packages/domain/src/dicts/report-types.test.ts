@@ -21,7 +21,7 @@ describe('Сроки вида отчёта словами — как в прот
   });
 
   it('эталон проходит все виды отчётов каталога и все ветки правила', () => {
-    expect(types.filter((x) => !x.code.startsWith('case-'))).toHaveLength(145);
+    expect(types.filter((x) => !x.code.startsWith('case-'))).toHaveLength(146);
     expect(new Set(types.map((x) => x.expected.due)).size).toBeGreaterThan(60);
   });
 });

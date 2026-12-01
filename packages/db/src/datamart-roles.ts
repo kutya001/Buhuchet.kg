@@ -93,6 +93,8 @@ export const DM_PLATFORM_TABLES = [
   'banks',
   'due_change_reasons',
   'gked_items',
+  'law_acts',
+  'law_links',
   'message_templates',
   'ownership_forms',
   'permissions',

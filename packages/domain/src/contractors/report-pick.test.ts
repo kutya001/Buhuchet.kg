@@ -29,7 +29,7 @@ import {
 } from './report-pick';
 
 // Эталон — прототип (scripts/oracle-report-pick.mjs): все демо-контрагенты с видами демо-организации и
-// придуманные контрагенты на пункты приёмки 28, 51, 53–55 со всеми подключёнными видами.
+// придуманные контрагенты на пункты приёмки 28, 51, 53–55 и доработки 30.11.2026 со всеми подключёнными видами.
 const t: Translate = (key, params) => formatText(UI_TEXTS[key].ru, params);
 
 const rule = (r: unknown) => (r as GkedRule | null) ?? null;
@@ -153,6 +153,23 @@ describe('Пункты приёмки', () => {
     const { r } = pick('придуманный 8');
     expect(r.rec.get('utlq')).toMatchObject({ section: 'basis', pre: true });
     expect(r.rec.get('utli')).toMatchObject({ section: 'choice', pre: false });
+  });
+
+  // Доработки 30.11.2026 (прототип v181; план разработки 01.12.2026, этап 0, П4): данные справочника.
+  it('полис заранее — ИП на ОНР; организации полис не предлагается', () => {
+    expect(pick('придуманный 25').r.rec.get('socip')).toMatchObject({ section: 'all', pre: true });
+    expect(pick('придуманный 26').r.rec.has('socip')).toBe(false);
+  });
+
+  it('роялти: малому бизнесу с недропользованием — квартальный, среднему и крупному — ежемесячный', () => {
+    const small = pick('придуманный 26').r;
+    expect(small.rec.get('royq')).toMatchObject({ section: 'basis', pre: true });
+    expect(small.rec.has('roy')).toBe(false);
+    for (const name of ['придуманный 27', 'придуманный 28']) {
+      const { r } = pick(name);
+      expect(r.rec.get('roy')).toMatchObject({ section: 'basis', pre: true });
+      expect(r.rec.has('royq')).toBe(false);
+    }
   });
 });
 

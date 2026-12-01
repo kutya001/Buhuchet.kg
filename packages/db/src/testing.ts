@@ -14,6 +14,7 @@ import { seedPermissions, seedRoleTemplates } from './seed/access';
 import { referenceSections, seedGked, seedPlatformReference } from './seed/platform';
 import { platformDictRows, seedPlatformDicts } from './seed/platform-dicts';
 import { seedUiTexts } from './seed/l10n';
+import { seedLawLinks } from './seed/law-links';
 import { seedMessageTemplates, seedStatusTones } from './seed/system-dicts';
 import { readSpecJson } from './spec-data';
 
@@ -195,7 +196,13 @@ export async function seedTaxes(db: Db): Promise<void> {
   const refDB = await readSpecJson<Record<string, unknown>>('data/refDB.json');
   await db
     .insert(platformReference)
-    .values({ key: 'taxes', payload: refDB.taxes, checksum: 'test', source: 'test' })
+    // Как после настоящего наполнения: ссылки на закон — в `law_links`, не в разделе.
+    .values({
+      key: 'taxes',
+      payload: referenceSections(refDB).taxes,
+      checksum: 'test',
+      source: 'test',
+    })
     .onConflictDoNothing();
 }
 
@@ -214,6 +221,7 @@ export async function seedAllPlatformDictionaries(db: Db): Promise<void> {
   const refDB = await readSpecJson<Record<string, unknown>>('data/refDB.json');
   await seedPlatformDicts(db, refDB, { update: false });
   await seedPlatformReference(db, refDB, 'test', { update: false });
+  await seedLawLinks(db, refDB, { update: false });
   await seedStatusTones(db, { update: false });
   await seedMessageTemplates(db, refDB.messageTemplates, refDB.templateNotes, { update: false });
   await seedGked(db, await readSpecJson('data/gkedDB.json'), { update: false });
