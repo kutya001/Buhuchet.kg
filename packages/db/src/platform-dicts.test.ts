@@ -109,6 +109,22 @@ describe('справочники платформы из refDB.json: прове�
     expect(() => platformDictRows(office)).toThrow(/ЛЬГ-30\.suggest\.ugns/);
   });
 
+  it('ссылки на закон (`law`, прототип v181): адрес только https, акт обязателен, лишних полей нет', () => {
+    const bad: Record<string, unknown>[] = [
+      { url: 'http://cbd.minjust.gov.kg/3-39' },
+      { url: 'javascript:alert(1)' },
+      { url: 'https://a b' },
+      { act: '' },
+      { extra: true },
+    ];
+    for (const patch of bad) {
+      const copy = clone(ref);
+      const type = copy.reportTypes.find((x) => (x.law as unknown[] | undefined)?.length)!;
+      Object.assign((type.law as Record<string, unknown>[])[0]!, patch);
+      expect(() => platformDictRows(copy), JSON.stringify(patch)).toThrow();
+    }
+  });
+
   it('коды ставок ЕН, форм собственности и налогов в ссылках тоже проверяются', () => {
     const rate = clone(ref);
     rate.reportTypes.find((x) => (x.enRatesNot as string[] | undefined)?.length)!.enRatesNot = [
