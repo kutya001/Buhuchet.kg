@@ -59,6 +59,16 @@ export function LawAnchor({
   );
 }
 
+/**
+ * Открыть ссылку на закон из пункта меню, где `<a>` не поставить («Открыть» акта в Админке): та же
+ * проверка `lawHttps`, новая вкладка без `opener` и адреса нашей страницы. Других мест, где ссылка на
+ * закон открывается не через `LawAnchor`, нет.
+ */
+export function openLawUrl(href: string | null | undefined) {
+  const url = lawHttps(href);
+  if (url) window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 /** Акт для подписи ссылки: ключ и короткое название (у Админки и у организации). */
 export type LawActName = { readonly key: string; readonly shortName: string };
 

@@ -129,7 +129,7 @@ test.describe('Ссылки на закон, этап 2', () => {
 
     await cardTab(page, card, isMobile, /^Подбор отчётов/);
     const tab = card.locator('[data-pick-tab]');
-    await tab.getByRole('button', { name: 'Все', exact: true }).click();
+    await tab.getByRole('button', { name: texts['cp.pick.ui.tab.all']!, exact: true }).click();
     await tab.locator('[data-pick-row="enq"]').click({ position: { x: 150, y: 12 } });
     // Описание: на ПК — справа, на телефоне — под строкой.
     const desc = tab.locator('[data-pick-side], [data-pick-row="enq"] + div');
@@ -262,5 +262,30 @@ test.describe('Ссылки на закон, этап 2', () => {
     await expectLawLinks(tax, catalog, taxLinks);
     await closeWindow(tax);
     await closeWindow(taxWin);
+
+    // Режим (блок 4, пункт 1): то же у описания режима «Единый налог» в плитке «Режимы» — строку
+    // «Закон» здесь даёт `value-guide.tsx`, а не форма налога (этап 3, П14).
+    const regimeLinks = catalog.links.filter((l) => l.dict === 'regimes' && l.code === 'РЕЖ-03');
+    expect(regimeLinks.length).toBeGreaterThan(0);
+    const regimes = (await (await page.request.get('/api/tax-regimes')).json()) as {
+      items: { code: string; name: string }[];
+    };
+    const regimeName = regimes.items.find((x) => x.code === 'РЕЖ-03')!.name;
+    await page.locator('[data-dict-tile="regimes"]').click();
+    const regimeWin = page
+      .getByRole('dialog')
+      .filter({ has: page.locator('[data-grid] [data-id="РЕЖ-03"]') });
+    await regimeWin
+      .locator('[data-grid] [data-id="РЕЖ-03"]')
+      .getByText(regimeName, { exact: true })
+      .first()
+      .click();
+    const regime = page
+      .getByRole('dialog', { name: regimeName, exact: true })
+      .filter({ has: page.locator('[data-value-view]') });
+    await expect(regime).toContainText(texts['law.row']!);
+    await expectLawLinks(regime, catalog, regimeLinks);
+    await closeWindow(regime);
+    await closeWindow(regimeWin);
   });
 });
