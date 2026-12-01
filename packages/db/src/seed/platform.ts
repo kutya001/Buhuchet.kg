@@ -39,6 +39,15 @@ export function referenceSections(refDB: Record<string, unknown>): Record<string
           : [key, payload],
       ),
   );
+  // Ссылки на закон у налогов (`taxes[].law`, прототип v181) лежат в таблице `law_links`
+  // (`seed/law-links.ts`): в разделе `taxes` второй копии нет.
+  if (Array.isArray(sections.taxes)) {
+    sections.taxes = (sections.taxes as unknown[]).map((t) => {
+      if (!t || typeof t !== 'object' || !('law' in t)) return t;
+      const { law: _law, ...rest } = t as Record<string, unknown>;
+      return rest;
+    });
+  }
   // Подсказки страницы контрагента (`kbUi.cpHelp`, прототип v120) — своей строкой `cpHelp`: их правит
   // Админка, а правка раздела останавливает его наполнение — остальной `kbUi` пусть обновляется.
   const ui = sections.kbUi;

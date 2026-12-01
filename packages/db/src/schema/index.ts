@@ -23,6 +23,7 @@ export * from './kb';
 export * from './news';
 export * from './status';
 export * from './platform-dicts';
+export * from './law-links';
 export * from './dicts';
 export * from './money';
 export * from './fees';

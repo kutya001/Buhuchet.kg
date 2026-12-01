@@ -6,6 +6,7 @@ import { seedPlatformAdmin, type PlatformAdminReport, type PlatformAdminSeed } f
 import { seedDmTemplates } from './datamart';
 import { seedDemoOrganization, type DemoSeedReport } from './demo';
 import { seedUiTexts } from './l10n';
+import { copyRoyToRoyq, hasRoyq, seedLawLinks, type LawLinksReport } from './law-links';
 import { seedNews } from './news';
 import { seedRemoveRetired } from './retired';
 import { seedGked, seedPlatformReference, type SeedReport } from './platform';
@@ -58,6 +59,10 @@ export interface SeedAllResult {
   permissions: SeedReport;
   roleTemplates: SeedReport;
   statusTones: SeedReport;
+  /** «Акты и редакции» и ссылки на закон (план 01.12.2026, этап 0, П3). */
+  lawLinks: LawLinksReport;
+  /** Организаций, которым подключено квартальное роялти (П5). */
+  royq: number;
   messageTemplates: SeedReport;
   /** Готовые шаблоны «Витрины данных» (блок 7). */
   dmTemplates: SeedReport;
@@ -89,7 +94,11 @@ export async function seedAll(
       `refDB.json@${commit}`,
       options,
     );
+    // Квартальное роялти (П5 плана 01.12.2026): подключается в прогоне, который заводит вид `royq`.
+    const royqBefore = await hasRoyq(t);
     const platformDicts = await seedPlatformDicts(t, refDB, options);
+    const lawLinks = await seedLawLinks(t, refDB, options);
+    const royq = !royqBefore && (await hasRoyq(t)) ? await copyRoyToRoyq(t) : 0;
     const gked = await seedGked(t, await readSpecJson('data/gkedDB.json'), options);
     const permissions = await seedPermissions(t, refDB.permissions, options);
     const roleTemplates = await seedRoleTemplates(t, refDB.roleTemplates, options);
@@ -116,6 +125,8 @@ export async function seedAll(
     return {
       platformReference,
       platformDicts,
+      lawLinks,
+      royq,
       gked,
       permissions,
       roleTemplates,
