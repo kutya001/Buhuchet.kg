@@ -69,6 +69,7 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон в Адми�
       .select({ code: lawLinks.recordCode })
       .from(lawLinks)
       .where(eq(lawLinks.dict, 'report_types'))
+      .orderBy(lawLinks.recordCode)
       .limit(1);
     return r!.code;
   };

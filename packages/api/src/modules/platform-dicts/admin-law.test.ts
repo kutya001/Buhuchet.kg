@@ -462,6 +462,15 @@ describe.skipIf(!databaseAvailable())('Админка → «Акты и реда
       col('pdicts.law.col.act'),
       col('pdicts.law.col.place'),
     ];
+    // Выгрузка → загрузка без правок — без изменений (дата редакции, «куда откроется», «Сверить»).
+    const same = await preview('lawlinks', ioTsv([data.header, ...data.rows]));
+    expect(data.rows.length).toBeGreaterThan(400);
+    expect({ change: same.change, add: same.add, errors: same.errors }).toEqual({
+      change: [],
+      add: [],
+      errors: [],
+    });
+
     const target = data.rows.find((r) => /^НАЛ-(?!01#)/.test(r[codeCol] ?? ''))!;
     const record = target[codeCol]!.split('#')[0]!;
     const before = await links('taxes', record);
@@ -472,6 +481,19 @@ describe.skipIf(!databaseAvailable())('Админка → «Акты и реда
     const refused = await preview('lawlinks', ioTsv([data.header, ...wrongAct]));
     expect(refused.errors.length).toBeGreaterThan(0);
     expect(refused.change).toEqual([]);
+    // Адрес не https и знак U+202E в строке файла — тоже ошибка строки, а не отказ базы.
+    const urlCol = col('pdicts.law.col.url');
+    for (const bad of [
+      'http://cbd.minjust.gov.kg/3-39',
+      'javascript:alert(1)',
+      'https://x.kg/\u202E',
+    ]) {
+      const wrongUrl = data.rows.map((r) => [...r]);
+      wrongUrl.find((r) => r[codeCol] === target[codeCol])![urlCol] = bad;
+      const p = await preview('lawlinks', ioTsv([data.header, ...wrongUrl]));
+      expect(p.errors.length, bad).toBeGreaterThan(0);
+      expect(p.change, bad).toEqual([]);
+    }
 
     const rows = data.rows.map((r) => [...r]);
     rows.find((r) => r[codeCol] === `${record}#1`)![placeCol] = 'ст. 2 (из Excel)';
@@ -535,5 +557,12 @@ describe.skipIf(!databaseAvailable())('Админка → «Акты и реда
     expect((await get(`${LINKS}/benefits/${encodeURIComponent(code)}`)).status).toBe(404);
     const h = AdminDictHistory.parse(await (await get(`${PD}/benefits/history`)).json());
     expect(h.items.some((x) => x.code === code && x.action === 'delete')).toBe(true);
+    // Ссылки ушли с записью — в истории «было 1, стало 0».
+    expect(
+      h.items.some(
+        (x) =>
+          x.code === code && x.changes.some((c) => c.field === 'law' && c.from === 1 && c.to === 0),
+      ),
+    ).toBe(true);
   });
 });

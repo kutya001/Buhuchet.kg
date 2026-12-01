@@ -51,6 +51,18 @@ async function cleanup(api: APIRequestContext, origin: string, word: string) {
   expect(res.status(), await res.text()).toBe(200);
 }
 
+/** Записи «Истории изменений» вида `nds` о ссылках: номера записей. */
+async function lawHistoryIds(api: APIRequestContext): Promise<string[]> {
+  const res = await api.get('/api/admin/platform-dicts/types/history');
+  expect(res.status(), await res.text()).toBe(200);
+  const { items } = (await res.json()) as {
+    items: { id: string; code: string; changes: { field: string }[] }[];
+  };
+  return items
+    .filter((x) => x.code === 'nds' && x.changes.some((c) => c.field === 'law'))
+    .map((x) => x.id);
+}
+
 /** Строка вида отчёта после ответа поиска с этим текстом (docs/typical-mistakes.md № 27). */
 async function typeRow(page: Page, isMobile: boolean, text: string) {
   const searched = page.waitForResponse((r) => {
@@ -99,6 +111,7 @@ test.describe('Админка: ссылки на закон', () => {
       const box = edit.locator('[data-law-box="report_types|nds"]');
       await expect(box).toBeVisible();
       const before = (await links(page.request)).length;
+      const historyBefore = new Set(await lawHistoryIds(page.request));
 
       await box.locator('[data-law-edit]').click();
       const dialog = page.locator('[role="dialog"]:has([data-law-dialog])');
@@ -119,7 +132,13 @@ test.describe('Админка: ссылки на закон', () => {
       await expect(dialog).toBeHidden();
       await expect(box.locator('[data-law-link]').filter({ hasText: word })).toHaveCount(1);
       expect((await links(page.request)).at(-1)).toMatchObject({ act: 'nk', place });
-      // «История изменений» вкладки: «было N, стало N+1».
+      // «История изменений»: новая запись этого сохранения (не чужая такая же строка — № 3), её текст
+      // виден на вкладке после закрытия окна вида.
+      const fresh = async () =>
+        (await lawHistoryIds(page.request)).filter((id) => !historyBefore.has(id));
+      await expect.poll(async () => (await fresh()).length).toBe(1);
+      await page.keyboard.press('Escape');
+      await expect(edit).toBeHidden();
       await expect(
         page
           .getByText(`«${typeName}» — ссылки на закон: было ${before}, стало ${before + 1}`)
