@@ -18,6 +18,25 @@ export const PLATFORM_DICTS_LAW_TEXTS = {
 
   // Подпись ссылки и серые пометки (прототип lawLabel, lawMarks).
   'law.ed': { ru: 'ред. {ed}', section: L },
+  // Строка «Закон» в описаниях записей (этап 2, П10; прототип lawRow).
+  'law.row': { ru: 'Закон', section: L },
+  // Окно акта у организации (этап 2, П11; прототип lawActViewDlg).
+  'law.act.sec': { ru: 'Акт', section: L },
+  'law.act.edition_on': { ru: 'от {date}', section: L },
+  'law.act.no_edition': { ru: 'без редакции', section: L },
+  'law.act.uses': { ru: 'Где используется', section: L },
+  'law.act.uses_n.one': { ru: '{n} ссылка', section: L },
+  'law.act.uses_n.few': { ru: '{n} ссылки', section: L },
+  'law.act.uses_n.many': { ru: '{n} ссылок', section: L },
+  'law.act.uses_text': {
+    ru: '{n} в описаниях налогов, видов отчётов, режимов, льгот и ставок единого налога: {list}.',
+    section: L,
+  },
+  'law.act.uses_none': {
+    ru: 'Пока ни одна запись справочников не ссылается на этот акт.',
+    section: L,
+  },
+  'law.act.uses_ed': { ru: 'ред. {ed} — {n}', section: L },
   'law.mark.no_url': { ru: 'адрес уточняется', section: L },
   'law.mark.opens': { ru: 'откроется: {at}', section: L },
   'law.mark.verify': { ru: 'сверить', section: L },

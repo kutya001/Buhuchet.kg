@@ -4,6 +4,8 @@ import {
   calendarYear,
   defaultUiTexts,
   formatDateRu,
+  lawEditionText,
+  lawHttps,
   ORG_DICT_COLUMNS,
   ORG_DICT_NATURAL_ORDER,
   ORG_DICT_WINDOW_IDS,
@@ -50,6 +52,7 @@ import {
   banks,
   dueChangeReasons,
   gkedItems,
+  lawActs,
   messageTemplateTexts,
   ownershipForms,
   platformReference,
@@ -157,6 +160,31 @@ const WINDOW_ROWS: Record<
       activity: x.activity,
       explain: x.explanation,
     })),
+  // «Акты и редакции» (план 01.12.2026, этап 2, П11; прототип lawOrgDef): адрес — только https, без
+  // него — «адрес уточняется»; `href` — адрес для ссылки «Открыть».
+  law_acts: async (db, t) =>
+    (
+      await db
+        .select({
+          key: lawActs.key,
+          shortName: lawActs.shortName,
+          name: lawActs.name,
+          edition: lawActs.edition,
+          url: lawActs.url,
+        })
+        .from(lawActs)
+        .orderBy(asc(lawActs.sortOrder), asc(lawActs.key))
+    ).map((x) => {
+      const href = lawHttps(x.url) ?? '';
+      return {
+        id: x.key,
+        short: x.shortName,
+        edition: lawEditionText(x.edition) || '—',
+        name: x.name,
+        url: href ? t('law.open') : t('law.mark.no_url'),
+        href,
+      };
+    }),
   bases: async (db) =>
     (await listReportBases(db)).map((x) => ({ id: x.code, name: x.name, desc: x.description })),
   regimes: async (db) =>
@@ -257,8 +285,11 @@ const CODED: Partial<Record<OrgDictWindowId, readonly string[]>> = {
   cats: ['kind'],
 };
 
-/** Поля строки сверх столбцов: пометка «сверить» у налога. */
-const EXTRA: Partial<Record<OrgDictWindowId, readonly string[]>> = { taxes: ['verify'] };
+/** Поля строки сверх столбцов: пометка «сверить» у налога, адрес акта для ссылки «Открыть». */
+const EXTRA: Partial<Record<OrgDictWindowId, readonly string[]>> = {
+  taxes: ['verify'],
+  law_acts: ['href'],
+};
 
 /** Столбец строки из `jsonb_to_recordset`: ключи — постоянные имена столбцов, не ввод пользователя. */
 const field = (key: string) => sql.raw(`"r"."${key}"`);

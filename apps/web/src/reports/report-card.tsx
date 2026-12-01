@@ -393,6 +393,7 @@ export function ReportCardWindow({
   onBack,
   onVersion,
   onResponsible,
+  type,
 }: {
   id: string;
   /** Строка списка — показывается, пока карточка не загрузилась. */
@@ -411,6 +412,11 @@ export function ReportCardWindow({
   onVersion: (id: string) => void;
   /** «сменить» ответственного: выбран сотрудник. */
   onResponsible: (r: Card, employeeId: string) => void;
+  /**
+   * «Подробнее о виде» в подзаголовке (прототип v182 `#rc-type`; план 01.12.2026, этап 2, П12): форма вида
+   * поверх окна отчёта; вида нет в справочнике видов (`known`) — ссылки нет.
+   */
+  type?: { known: (code: string) => boolean; open: (code: string) => void };
 }) {
   const t = useT();
   const toast = useToast();
@@ -461,6 +467,20 @@ export function ReportCardWindow({
     <>
       <ContractorLink id={shown.contractor.id} name={shown.contractor.name} />
       {` · ${shown.periodFull} · ${shown.organ}`}
+      {type?.known(shown.type.code) ? (
+        <>
+          {' · '}
+          <button
+            type="button"
+            data-report-type=""
+            className={linkButtonClass()}
+            title={t('report.card.type_tip')}
+            onClick={() => type.open(shown.type.code)}
+          >
+            {t('report.card.type')}
+          </button>
+        </>
+      ) : null}
       {reportHasAmount(shown.act) && shown.pays ? (
         <>
           {' '}

@@ -19,6 +19,7 @@ import { statusName } from '../status/status-view';
 /** Действия с отчётом из меню, кнопок карточки и шагов шкалы. */
 export type ReportAction =
   | 'open'
+  | 'type'
   | 'submit'
   | 'start'
   | 'confirm'
@@ -109,11 +110,17 @@ export function reportMenuEntries({
   actor,
   run,
   card = false,
+  typeKnown,
 }: {
   t: Translate;
   actor: ReportActor;
   run: ReportMenuRun;
   card?: boolean;
+  /**
+   * Вид отчёта есть в справочнике видов — тогда второй пункт «Подробнее о виде отчёта» (прототип v182
+   * `reportActions`; план 01.12.2026, этап 2, П12), и у прежней версии тоже. Не задано — пункта нет.
+   */
+  typeKnown?: (r: ReportMenuRow) => boolean;
 }): (r: ReportMenuRow) => ActionEntry[] {
   const no = t('report.menu.no_status');
   return (r) => {
@@ -129,6 +136,7 @@ export function reportMenuEntries({
     const items: ActionEntry[] = card
       ? []
       : [item('open', { label: t('report.act.open'), icon: 'file' })];
+    if (typeKnown?.(r)) items.push(item('type', { label: t('report.act.type'), icon: 'info' }));
     const file =
       actor.filesOn && actor.can.filesUpload
         ? [item('file', { label: t('report.act.file'), icon: 'clip' })]

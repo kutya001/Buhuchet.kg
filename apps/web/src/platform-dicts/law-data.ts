@@ -29,6 +29,9 @@ const json = async <T>(res: JsonResponse, parse: (v: unknown) => T) => {
 
 export const LAW_KEY = ['admin', 'pdicts', 'law'] as const;
 
+/** Ключ `lawCatalogQuery` (`dicts/dicts-data.ts`): ссылки на закон в описаниях записей. */
+export const LAW_CATALOG_KEY = ['dicts', 'law'] as const;
+
 /** Акты с числом ссылок по редакциям. */
 export const lawActsQuery = queryOptions({
   queryKey: [...LAW_KEY, 'acts'],
@@ -63,5 +66,8 @@ export function useLawRefresh() {
   return useCallback(() => {
     void client.invalidateQueries({ queryKey: ['admin', 'pdicts'] });
     void client.invalidateQueries({ queryKey: ['list', 'pdicts.lawacts'] });
+    // Строка «Закон» в описаниях записей и плитка «Акты и редакции» (этап 2, П10).
+    void client.invalidateQueries({ queryKey: LAW_CATALOG_KEY });
+    void client.invalidateQueries({ queryKey: ['dicts', 'platform'] });
   }, [client]);
 }

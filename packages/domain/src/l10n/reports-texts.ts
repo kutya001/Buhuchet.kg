@@ -362,6 +362,8 @@ export const REPORTS_TEXTS = {
   'report.fix.ok': { ru: 'На исправление', section: S },
   'report.fix.done': { ru: 'Отчёт возвращён на исправление', section: S },
   'report.act.open': { ru: 'Открыть карточку', section: S },
+  // Окно вида отчёта из справочника (прототип v182; план 01.12.2026, этап 2, П12).
+  'report.act.type': { ru: 'Подробнее о виде отчёта', section: S },
   'report.act.submit': { ru: 'Отметить сданным', section: S },
   'report.act.submit_many': { ru: 'Отметить сданными', section: S },
   'report.act.start': { ru: 'Взять в работу', section: S },
@@ -432,6 +434,11 @@ export const REPORTS_TEXTS = {
   'report.sums.paid': { ru: 'Оплачено', section: S },
   'report.sums.left': { ru: 'Осталось', section: S },
   'report.card.pays_tip': { ru: 'Что уплачивается', section: S },
+  'report.card.type': { ru: 'Подробнее о виде', section: S },
+  'report.card.type_tip': {
+    ru: 'Окно вида отчёта из справочника: описание, налоги, статья и ссылки на закон',
+    section: S,
+  },
   'report.card.penalty_tip': { ru: 'Как считается пеня', section: S },
   'report.pay_first.tip': { ru: 'Почему сначала оплата', section: S },
   'report.card.history_empty': { ru: 'Изменений пока не было', section: S },

@@ -23,6 +23,8 @@ import {
   authoritiesRoute,
   dueChangeReasonsHandler,
   dueChangeReasonsRoute,
+  lawCatalogHandler,
+  lawCatalogRoute,
   ownershipFormsHandler,
   ownershipFormsRoute,
   productionCalendarHandler,
@@ -215,6 +217,7 @@ export function platformDictsModule(deps: ApiDeps) {
       .openapi(singleTaxRatesRoute, singleTaxRatesHandler(deps))
       .openapi(dueChangeReasonsRoute, dueChangeReasonsHandler(deps))
       .openapi(taxesRoute, taxesHandler(deps))
+      .openapi(lawCatalogRoute, lawCatalogHandler(deps))
       .openapi(productionCalendarRoute, productionCalendarHandler(deps))
       // Админка. Сначала адреса без кода значения: иначе «groups», «values» и «export» разбирались бы как
       // справочник или код.
