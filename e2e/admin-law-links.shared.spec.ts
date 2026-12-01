@@ -20,18 +20,21 @@ type Link = {
 };
 
 const LINKS = '/api/admin/law-links/report_types/nds';
+/** Налог «НДС на облагаемые поставки» — окно налога в «Налогах и ставках» (этап 3, П14). */
+const TAX = 'НАЛ-06';
+const TAX_LINKS = `/api/admin/law-links/taxes/${encodeURIComponent(TAX)}`;
 
-async function links(api: APIRequestContext): Promise<Link[]> {
-  const res = await api.get(LINKS);
+async function links(api: APIRequestContext, path = LINKS): Promise<Link[]> {
+  const res = await api.get(path);
   expect(res.status(), await res.text()).toBe(200);
   return ((await res.json()) as { links: Link[] }).links;
 }
 
 /** Убрать ссылки теста (тест мог упасть посередине): остальные — как были. */
-async function cleanup(api: APIRequestContext, origin: string, word: string) {
-  const now = await links(api);
+async function cleanup(api: APIRequestContext, origin: string, word: string, path = LINKS) {
+  const now = await links(api, path);
   if (!now.some((l) => l.place.includes(word))) return;
-  const res = await api.put(LINKS, {
+  const res = await api.put(path, {
     headers: { origin },
     data: {
       expect: now.map((l) => ({ id: l.id, version: l.version })),
@@ -146,6 +149,72 @@ test.describe('Админка: ссылки на закон', () => {
       ).toBeVisible();
     } finally {
       await cleanup(page.request, origin, word);
+    }
+  });
+
+  test('окно налога: после «Сохранить» в «Ссылках на закон» строка «Закон» показывает новую ссылку без перезагрузки', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    // Обновление строки «Закон» в открытом окне налога (docs/deviations.md п. О-124, О-125; план
+    // 01.12.2026, этап 3, П14): окно перечитывает ссылки после сохранения (`useLawRefresh`).
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    const word = uniqueLogin('lawtax');
+    const place = `ст. 1 ${word}`;
+    const taxName = await (async () => {
+      const res = await page.request.get('/api/taxes');
+      expect(res.status(), await res.text()).toBe(200);
+      const { items } = (await res.json()) as { items: { code: string; name: string }[] };
+      return items.find((x) => x.code === TAX)!.name;
+    })();
+    // Короткое название акта новой ссылки (окно ставит новой строке «nk») — из справочника, а не копией.
+    const actName = await (async () => {
+      const res = await page.request.get('/api/dicts/law');
+      expect(res.status(), await res.text()).toBe(200);
+      const { acts } = (await res.json()) as { acts: { key: string; shortName: string }[] };
+      return acts.find((a) => a.key === 'nk')!.shortName;
+    })();
+    const before = (await links(page.request, TAX_LINKS)).length;
+    // Ссылка из наполнения есть: `toHaveCount(before)` ниже ждёт загрузки каталога до «Сохранить».
+    expect(before).toBeGreaterThan(0);
+
+    try {
+      await page.goto('/app/pdicts/taxes');
+      // Строку — после ответа списка с этим поиском (docs/typical-mistakes.md № 27).
+      const searched = page.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return url.pathname === '/api/admin/tax-ref/taxes' && url.searchParams.get('q') === taxName;
+      });
+      await search(page, isMobile, taxName);
+      expect((await searched).status()).toBe(200);
+      const found = page.locator(`[data-grid] [data-id="${TAX}"]`);
+      await expect(found).toHaveCount(1);
+      await found.getByText(taxName, { exact: true }).click();
+      const view = page.getByRole('dialog', { name: taxName });
+      const law = view.locator('[data-value-view] [data-law-link]');
+      await expect(law).toHaveCount(before);
+      await expect(law.filter({ hasText: word })).toHaveCount(0);
+
+      await view.locator('[data-law-edit="taxes"]').click();
+      const dialog = page.locator('[role="dialog"]:has([data-law-dialog])');
+      await expect(dialog.locator('[data-law-row]')).toHaveCount(before);
+      await dialog.locator('[data-law-add]').click();
+      await dialog.locator(`[data-law-row="${before}"] [data-law-field="place"]`).fill(place);
+      const saving = page.waitForResponse(
+        (r) => r.url().endsWith(TAX_LINKS) && r.request().method() === 'PUT',
+      );
+      await dialog.locator('[data-law-save]').click();
+      expect((await saving).status()).toBe(200);
+      await expect(dialog).toBeHidden();
+      // Окно налога открыто и уже показывает новую ссылку — без перезагрузки и повторного открытия.
+      await expect(view).toBeVisible();
+      await expect(law).toHaveCount(before + 1);
+      await expect(law.filter({ hasText: word })).toContainText(`${actName}, ${place}`);
+      expect((await links(page.request, TAX_LINKS)).at(-1)).toMatchObject({ act: 'nk', place });
+    } finally {
+      await cleanup(page.request, origin, word, TAX_LINKS);
     }
   });
 });

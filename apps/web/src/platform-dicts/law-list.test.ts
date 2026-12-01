@@ -1,9 +1,9 @@
 import { UI_TEXTS } from '@buhuchet/domain';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { L10nProvider } from '../l10n/provider';
-import { LawAnchor, LawList, type LawLinkShown } from './law-list';
+import { LawAnchor, LawList, openLawUrl, type LawLinkShown } from './law-list';
 
 // Безопасность ссылок на закон (план разработки 01.12.2026, этап 2, П13; ТЗ «Ссылки на закон у налогов
 // и отчётов», блок 5): `<a>` — только из https-адреса, ровно три атрибута новой вкладки, подпись и
@@ -98,5 +98,24 @@ describe('LawList: ссылки на закон', () => {
       createElement(LawAnchor, { href: 'https://cbd.minjust.gov.kg/1', children: 'x' }),
     );
     expect(ok).toContain('href="https://cbd.minjust.gov.kg/1"');
+  });
+
+  describe('openLawUrl: «Открыть» акта из меню', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('https — новая вкладка без opener и Referer; иначе ничего не открывает', () => {
+      const open = vi.fn();
+      vi.stubGlobal('window', { open });
+      openLawUrl('https://cbd.minjust.gov.kg/1');
+      expect(open).toHaveBeenCalledWith(
+        'https://cbd.minjust.gov.kg/1',
+        '_blank',
+        'noopener,noreferrer',
+      );
+      for (const href of ['http://x.kg', 'javascript:alert(1)', 'https://a"b', null, undefined]) {
+        openLawUrl(href);
+      }
+      expect(open).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -52,6 +52,7 @@ import {
   updateLawAct,
   useLawRefresh,
 } from './law-data';
+import { openLawUrl } from './law-list';
 import { LawAnchor } from './law-ui';
 
 /*
@@ -236,9 +237,7 @@ export function LawActsTab() {
         icon: 'link',
         disabled: !url,
         reason: url ? undefined : t('law.mark.no_url'),
-        run: () => {
-          if (url) window.open(url, '_blank', 'noopener,noreferrer');
-        },
+        run: () => openLawUrl(url),
       },
       { id: 'sep', separator: true },
       {
