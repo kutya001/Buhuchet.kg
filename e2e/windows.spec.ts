@@ -160,12 +160,16 @@ test.describe('Этап 1: окна и уведомления', () => {
       await card.getByRole('button', { name: 'На весь экран' }).click();
       // Окно развёрнуто — кнопка сменилась; только потом ждём, пока оно встанет на место.
       await expect(card.getByRole('button', { name: 'Свернуть окно' })).toBeVisible();
-      expectBox(await settledBox(card), {
-        x: 12,
-        y: 12,
-        width: view.width - 24,
-        height: view.height - 24,
-      });
+      // Замер — пока не совпадёт (`toPass`), как у окна помощи выше: на медленной машине CI два
+      // одинаковых замера подряд могут прийтись на карточку, которая ещё не начала разворачиваться.
+      await expect(async () =>
+        expectBox(await settledBox(card), {
+          x: 12,
+          y: 12,
+          width: view.width - 24,
+          height: view.height - 24,
+        }),
+      ).toPass();
       const wide = (await table.boundingBox())!.width;
       expect(wide - narrow).toBeGreaterThanOrEqual(view.width - 24 - before - 2);
       await card.getByRole('button', { name: 'Свернуть окно' }).click();
@@ -174,8 +178,9 @@ test.describe('Этап 1: окна и уведомления', () => {
     }
 
     await card.getByRole('button', { name: 'На весь экран' }).click();
+    const full = { x: 0, y: 0, width: view.width, height: view.height };
+    await expect(async () => expectBox(await settledBox(card), full)).toPass();
     const box = await settledBox(card);
-    expectBox(box, { x: 0, y: 0, width: view.width, height: view.height });
     const swipe = await finger(page);
     const y = box.y + box.height * 0.6;
     const left = { x: box.x + box.width * 0.85, y };
@@ -186,7 +191,7 @@ test.describe('Этап 1: окна и уведомления', () => {
       await expect(current).toContainText('Контрагенты');
       await expect(card).toContainText('Закреплено контрагентов:');
       // Развёрнутой карточка и осталась.
-      expectBox(await settledBox(card), { x: 0, y: 0, width: view.width, height: view.height });
+      await expect(async () => expectBox(await settledBox(card), full)).toPass();
     });
 
     await test.step('рывок вправо — снова «Основное»', async () => {
@@ -280,19 +285,25 @@ test.describe('Этап 1: окна и уведомления', () => {
     // Одинаковые уведомления встают столбиком.
     await add();
     const first = toasts.filter({ hasText: /Вебхук .* · проверено \d\d:\d\d/ }).first();
+    // По центру внизу экрана; на телефоне — над нижней панелью. Замер — до совпадения (`toPass`):
+    // уведомление въезжает снизу, и два замера подряд могут прийтись на кадр до начала въезда (№ 102).
+    await expect(async () => {
+      const b = await settledBox(first);
+      expect(b.x + b.width / 2).toBeCloseTo(view.width / 2, 0);
+      expect(view.height - (b.y + b.height)).toBeCloseTo(isMobile ? 84 : 22, 0);
+    }).toPass();
     const box = await settledBox(first);
-    // По центру внизу экрана; на телефоне — над нижней панелью.
-    expect(box.x + box.width / 2).toBeCloseTo(view.width / 2, 0);
-    expect(view.height - (box.y + box.height)).toBeCloseTo(isMobile ? 84 : 22, 0);
     if (!isMobile) {
       // Второе уведомление встаёт под первым. На телефоне уведомление закрывает часть нижней панели
       // (как в прототипе), поэтому второе там вызывается, когда первое уже исчезло.
       await add();
       const second = toasts.nth(1);
       await expect(toasts).toHaveCount(2);
-      const below = await settledBox(second);
-      expect(below.y).toBeGreaterThan((await settledBox(first)).y + box.height - 1);
-      expect(view.height - (below.y + below.height)).toBeCloseTo(22, 0);
+      await expect(async () => {
+        const below = await settledBox(second);
+        expect(below.y).toBeGreaterThan((await settledBox(first)).y + box.height - 1);
+        expect(view.height - (below.y + below.height)).toBeCloseTo(22, 0);
+      }).toPass();
     }
 
     await test.step('исчезают сами примерно через 3 секунды', async () => {
