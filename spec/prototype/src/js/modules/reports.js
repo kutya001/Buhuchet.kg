@@ -143,6 +143,8 @@ function renderCalendar(body){return calRender(body,'rep')}
 function reportActions(r){
   const t=tR(r),st=t.payOnly?'—':r.status,cs=can('changeStatus');const no='Нет права менять статус';const it=[];
   it.push({label:'Открыть карточку',icon:'file',run:()=>openReport(r)});
+  // Окно вида отчёта из справочника: описание, налоги, «Статья НК» и «Закон» (просьба заказчика 01.12.2026)
+  if(T[r.t])it.push({label:'Подробнее о виде отчёта',icon:'info',run:()=>typeSettingsDlg(T[r.t])});
   // Прежняя версия после «Создать уточнённый» не меняется: к ней можно только прикрепить файл (решение заказчика 30.10.2026, Б-7 «А»)
   if(r.superseded){if(feat('files')&&can('filesUpload'))it.push({label:'Прикрепить файл',icon:'clip',run:()=>fileDlg(r)});if(st==='Сдан')it.push({sep:true},repBackItem(r,st));return it}
   if(OPEN.has(st)){const w=subPayWhy(r);it.push({label:'Отметить сданным',icon:'send',disabled:!cs||!!w,reason:!cs?no:w,run:()=>submitDlg([r])})}

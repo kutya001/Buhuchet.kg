@@ -191,6 +191,18 @@
 .tg-law{font-size:12px}
 .tg-ways{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .tg-ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+/* Ссылки на закон (доработки 30.11.2026): по одной в строке, пометки серым; длинное название переносится */
+.law-ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.law-ul li{display:flex;gap:6px;align-items:flex-start;line-height:1.45;min-width:0}
+.law-ul li>svg{flex:none;margin-top:3px;color:var(--muted)}
+.law-ul li>span{min-width:0;overflow-wrap:anywhere}
+.law-ul .law-m{font-size:12px}
+/* В сетке «ключ — значение» строка «Закон» во всю ширину: ссылки длинные */
+.kv>div:has(>.v>.law-ul){grid-column:1/-1}
+.law-h{margin:8px 0 4px;font-size:12px;font-weight:600;color:var(--muted)}
+.law-ed{display:flex;flex-direction:column;gap:10px;margin:10px 0}
+.law-ed-row{padding:10px 12px;margin:0}
+.law-url{overflow-wrap:anywhere}
 .tg-tax{border:1px solid var(--border);border-radius:var(--r-l);background:var(--pane);margin-top:14px}
 .tg-tax>summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;padding:10px 14px;-webkit-tap-highlight-color:transparent}
 .tg-tax>summary::-webkit-details-marker{display:none}

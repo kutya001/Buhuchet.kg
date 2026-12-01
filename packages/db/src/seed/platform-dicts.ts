@@ -109,6 +109,28 @@ const audit = {
 
 const Codes = z.array(z.string().min(1));
 
+/**
+ * Ссылки на закон у записи справочника (прототип v181, поле `law`: акт, место, редакция, адрес, ведёт ли
+ * ссылка на саму статью и куда откроется). До миграции таблиц актов и ссылок (план 01.12.2026, этап 0,
+ * П2–П3) наполнение их только проверяет и не пишет (docs/deviations.md п. О-123).
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-123
+export const LawLinkSchema = z
+  .object({
+    act: z.string().min(1),
+    ref: z.string().min(1),
+    ed: z.string().nullable(),
+    // Только https, как `lawHttps` прототипа: адрес станет ссылкой на экране (ТЗ, блок 5, пункт 1).
+    url: z
+      .string()
+      .regex(/^https:\/\/[^\s"'<>]+$/i)
+      .nullable(),
+    exact: z.boolean(),
+    at: z.string().optional(),
+  })
+  .strict();
+const LawLinks = z.array(LawLinkSchema).optional();
+
 const GkedRuleSchema = z
   .object({
     in: Codes,
@@ -154,6 +176,7 @@ const RegimeSchema = z
     combines: z.string().default(''),
     acc: z.string().default(''),
     art: z.string().default(''),
+    law: LawLinks,
     gked: GkedRuleSchema.optional(),
     active: z.boolean(),
     ...audit,
@@ -209,6 +232,7 @@ const BenefitSchema = z
     kind: z.enum(['status']).optional(),
     gives: z.string().default(''),
     art: z.string().default(''),
+    law: LawLinks,
     who: z.enum(PAYER_KINDS),
     cond: z.string().default(''),
     confirm: z.string().default(''),
@@ -305,6 +329,7 @@ const ReportTypeSchema = z
     desc: z.string().default(''),
     clientNote: z.string().default(''),
     art: z.string().default(''),
+    law: LawLinks,
     note: z.string().default(''),
     source: z.string().default(''),
     verify: z.boolean(),
@@ -342,6 +367,7 @@ const EnRateSchema = z
     rateCash: z.string().default(''),
     cond: z.string().default(''),
     art: z.string().default(''),
+    law: LawLinks,
     explain: z.string().default(''),
     gked: GkedRuleSchema.optional(),
     addTo: Codes.default([]),

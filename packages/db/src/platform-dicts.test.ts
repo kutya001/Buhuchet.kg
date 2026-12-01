@@ -63,6 +63,9 @@ const clone = <T>(value: T): T => structuredClone(value);
 const without = (item: Record<string, unknown>, keys: string[]) =>
   Object.fromEntries(Object.entries(item).filter(([k]) => !keys.includes(k)));
 const AUDIT = ['_cb', '_ca', '_ub', '_ua'];
+// Ссылки на закон (`law`, прототип v181) — не столбец справочника: их таблицы — этап 0 плана 01.12.2026
+// (docs/deviations.md п. О-123).
+const LAW = 'law';
 
 describe('справочники платформы из refDB.json: проверка ссылок до записи', () => {
   let ref: RefDB;
@@ -104,6 +107,22 @@ describe('справочники платформы из refDB.json: прове�
     const status = office.dictionaries.benefits.items.find((b) => b.code === 'ЛЬГ-30')!;
     (status.suggest as { ugns: string[] }).ugns = ['ugns-none'];
     expect(() => platformDictRows(office)).toThrow(/ЛЬГ-30\.suggest\.ugns/);
+  });
+
+  it('ссылки на закон (`law`, прототип v181): адрес только https, акт обязателен, лишних полей нет', () => {
+    const bad: Record<string, unknown>[] = [
+      { url: 'http://cbd.minjust.gov.kg/3-39' },
+      { url: 'javascript:alert(1)' },
+      { url: 'https://a b' },
+      { act: '' },
+      { extra: true },
+    ];
+    for (const patch of bad) {
+      const copy = clone(ref);
+      const type = copy.reportTypes.find((x) => (x.law as unknown[] | undefined)?.length)!;
+      Object.assign((type.law as Record<string, unknown>[])[0]!, patch);
+      expect(() => platformDictRows(copy), JSON.stringify(patch)).toThrow();
+    }
   });
 
   it('коды ставок ЕН, форм собственности и налогов в ссылках тоже проверяются', () => {
@@ -330,7 +349,7 @@ describe.skipIf(!databaseAvailable())('справочники платформы
         explain: r.explanation,
         ...(r.addsTo.length && { addTo: r.addsTo }),
       })),
-    ).toEqual(ref.enRates.map((x) => without(x, AUDIT)));
+    ).toEqual(ref.enRates.map((x) => without(x, [...AUDIT, LAW])));
     // Безналичная и наличная ставки строки хранятся вместе; ЕНС-16 добавляется к другим строкам.
     expect(rates.find((r) => r.code === 'ЕНС-04')).toMatchObject({
       rateCashless: '4 %',
@@ -418,8 +437,11 @@ describe.skipIf(!databaseAvailable())('справочники платформы
         ...(r.gked && { gked: r.gked }),
         active: r.active,
       };
-      const want = without(src, [...AUDIT, 'sum', 'payOnly', 'range', 'rate']);
+      const want = without(src, [...AUDIT, LAW, 'sum', 'payOnly', 'range', 'rate']);
       want.regimes = [...(want.regimes as string[])].sort();
+      // Пустые «Не для режимов» и «Не для ставок ЕН» (у socip с прототипа v181) — то же, что их нет.
+      for (const k of ['regimesNot', 'enRatesNot'])
+        if (Array.isArray(want[k]) && !(want[k] as unknown[]).length) delete want[k];
       if (want.regimesNot) want.regimesNot = [...(want.regimesNot as string[])].sort();
       want.basis = [...(want.basis as string[])].sort();
       expect(back, src.id as string).toEqual(want);
