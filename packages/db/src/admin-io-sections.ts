@@ -20,6 +20,8 @@ import {
 import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { adminCalendarDelete, calendarDays } from './admin-calendar';
 import type { IoRecord } from './admin-dict-io';
+import { dropLawLinks, lawLinkCount, lawLinksHistory } from './admin-law-links';
+import { LAW_SECTION_WRITERS } from './admin-law-links-io';
 import { KB_SECTION_WRITERS } from './admin-kb-io';
 import {
   adminEnRates,
@@ -261,6 +263,8 @@ function arrayWriter(
       );
       if (version === null) return CHANGED;
       await history(tx, dict, record.code, 'delete', [{ field: 'name', from: record.name }]);
+      // Ссылки на закон налога уходят вместе с ним (как в прототипе: они лежат внутри записи).
+      if (dict === 'taxes') await dropLawLinks(tx, 'taxes', record.code);
       return { ok: true };
     },
   };
@@ -435,6 +439,8 @@ const enratesWriter: SectionWriter = {
   async remove(tx, record) {
     const [now] = await adminEnRates(tx, record.code);
     if (!now) return { ok: true };
+    // Ссылки на закон ставки удаляет вместе с ней триггер миграции 0184 — в историю «было N, стало 0».
+    const lawN = await lawLinkCount(tx, 'en_rates', record.code);
     try {
       const deleted = await tx.transaction(async (sp) => {
         const [row] = await sp.execute<{ deleted: boolean | null }>(
@@ -446,6 +452,7 @@ const enratesWriter: SectionWriter = {
         await history(tx, 'enrates', record.code, 'delete', [
           { field: 'name', from: now.activity },
         ]);
+        if (lawN > 0) await lawLinksHistory(tx, 'en_rates', record.code, lawN, 0);
         return { ok: true };
       }
     } catch (err) {
@@ -530,6 +537,7 @@ export const SECTION_WRITERS: Readonly<Record<IoSectionDict, SectionWriter>> = {
   enrates: enratesWriter,
   proprates: propratesWriter,
   gkgroups: gkgroupsWriter,
+  ...LAW_SECTION_WRITERS,
   ...KB_SECTION_WRITERS,
 };
 

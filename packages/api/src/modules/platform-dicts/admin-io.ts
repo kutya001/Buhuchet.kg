@@ -49,6 +49,7 @@ import {
   ioCodeValid,
   ioHeader,
   ioMerge,
+  lawIoExact,
   ioNewValue,
   ioRow,
   parseIoRows,
@@ -379,6 +380,8 @@ function newCodeError(dict: IoDict): UiTextKey {
   if (dict === 'calendar') return 'pdicts.io.err.code_date';
   if (dict === 'gkgroups') return 'pdicts.io.err.code_group';
   if (dict === 'kbshows') return 'kbadm.io.err.show_code';
+  if (dict === 'lawacts') return 'pdicts.law.io.err.key';
+  if (dict === 'lawlinks') return 'pdicts.law.io.err.code';
   // «Страница контрагента»: тексты и облачка новыми строками не добавляются, слово — до 60 знаков.
   if (dict === 'cpwel' || dict === 'cphints' || dict === 'cptour') return 'cph.io.err.no_new';
   if (dict === 'cpgloss') return 'cph.adm.err.word';
@@ -613,7 +616,12 @@ async function runSectionImport(
       fail([t(newCodeError(dict))]);
       continue;
     }
-    const after = ioMerge(base ?? ioNewValue(dict, row.code), row.values);
+    const merged = ioMerge(base ?? ioNewValue(dict, row.code), row.values);
+    // Ссылка на закон: «ведёт на саму статью» — по «Куда откроется» (прототип DX.lawlinks).
+    const after =
+      dict === 'lawlinks'
+        ? { ...merged, data: { ...merged.data, exact: lawIoExact(base?.data, merged.data) } }
+        : merged;
     const changes = base ? ioChanges(parsed.columns, base, after, ctx) : [];
     if (base && !changes.length) {
       preview.same++;

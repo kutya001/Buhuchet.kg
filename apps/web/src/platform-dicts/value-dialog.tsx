@@ -44,6 +44,7 @@ import {
   useGkedRuleDraft,
   type GkedFieldError,
 } from './gked-rule-fields';
+import { LawBox } from './law-ui';
 import { fetchAdminDictValue, reportTypeOptionsQuery } from './pdicts-data';
 import { savedValue } from './saved-value';
 
@@ -414,6 +415,7 @@ export function ValueDialog({
             />
           )}
         </Field>
+        <LawBox dict="regimes" code={current?.code ?? null} name={current?.name ?? ''} />
         <GkedRuleFields id={id} state={gked} error={gkedError} />
       </FormGrid>
     );

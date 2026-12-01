@@ -13,6 +13,7 @@ import { pdictsGroupsQuery } from './pdicts-data';
 const HEAD_KEY: Readonly<Record<string, string>> = {
   types: 'reportTypes',
   taxes: 'taxes',
+  acts: 'lawActs',
   bases: 'bases',
   regimes: 'regimes',
   benefits: 'benefits',

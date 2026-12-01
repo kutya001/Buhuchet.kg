@@ -5,6 +5,7 @@ import {
   gkedGroupActText,
   gkedRuleText,
   isAdminSystemDict,
+  lawEditionText,
   payRuleText,
   paysText,
   payScheduleText,
@@ -123,6 +124,56 @@ function loadHistoryText(dict: IoDict, item: Item, t: Translate): string | null 
 }
 
 /**
+ * Ссылки на закон записи справочника (доработки 30.11.2026, план 01.12.2026, этап 1, П7; прототип
+ * lawEditDlg, pdLog): окно «Ссылки на закон» — «Виды отчётов: «НДС» — ссылки на закон: было 1, стало 2»,
+ * загрузка из Excel — «… — ссылка на закон № 2 изменена загрузкой из Excel».
+ */
+const LAW_HIST_DICTS = ['taxes', 'types', 'regimes', 'benefits', 'enrates'] as const;
+
+function lawHistoryText(dict: string, item: Item, t: Translate): string | null {
+  const title = (LAW_HIST_DICTS as readonly string[]).includes(dict)
+    ? t(`pdicts.law.hist_dict.${dict as (typeof LAW_HIST_DICTS)[number]}`)
+    : t(`pdicts.title.${dict}` as UiTextKey);
+  const name = item.label;
+  const law = item.changes.find((c) => c.field === 'law');
+  if (law) {
+    return t('pdicts.hist.law', { dict: title, name, from: shown(law.from), to: shown(law.to) });
+  }
+  const edit = item.changes.find((c) => c.field === 'lawEdit');
+  if (edit) return t('pdicts.hist.law_edit', { dict: title, name, n: shown(edit.to) });
+  return null;
+}
+
+/**
+ * «Акты и редакции» (прототип lawActDlg, pdLog('acts')): «добавлен «…»», «удалён «…»», ««…» — изменено:
+ * 2 поля; редакция 01.01.2026 → 06.08.2026, ссылки не переведены», ««…» — 3 ссылки переведены с ред. X на
+ * ред. Y».
+ */
+function lawActHistoryText(item: Item, t: Translate): string {
+  const name = item.label;
+  if (item.action === 'create') return t('pdicts.hist.lawact_create', { name });
+  if (item.action === 'delete') return t('pdicts.hist.lawact_delete', { name });
+  const change = (field: string) => item.changes.find((c) => c.field === field);
+  const ed = (v: unknown) => lawEditionText(typeof v === 'string' ? v : null) || shown(v);
+  const move = change('move');
+  if (move) {
+    const n = Number(change('n')?.to ?? 0);
+    return t(`pdicts.hist.lawact_move.${pluralForm(n)}`, {
+      name,
+      n,
+      from: shown(move.from),
+      to: shown(move.to),
+    });
+  }
+  const n = item.changes.length;
+  const edition = change('edition');
+  return (
+    t(`pdicts.hist.lawact_update.${pluralForm(n)}`, { name, n }) +
+    (edition ? t('pdicts.hist.lawact_edition', { from: ed(edition.from), to: ed(edition.to) }) : '')
+  );
+}
+
+/**
  * Что изменено, словами — как пишет прототип (admin/platform-dicts*.js, pdLog): «Формы: добавлено
  * «ОсОО»», «Органы: «ГНС» → «ГНС при МФ»», «отключено (было: активно)», «перемещено с № 3 на № 2»; у
  * УГНС — «изменено. Было: … Стало: …» по изменённым полям; у режима — «изменено: 2 поля», у
@@ -140,6 +191,8 @@ export function dictHistoryText(
   if (dict === 'gked') return sectionHistoryText(item, t);
   const load = loadHistoryText(dict, item, t);
   if (load !== null) return load;
+  const law = lawHistoryText(dict, item, t);
+  if (law !== null) return law;
   // «Отметить сверку с ГНС» — одной строкой по всем отмеченным видам (прототип markGns).
   const gns = item.changes.find((c) => c.field === 'gns');
   if (dict === 'types' && gns) {
@@ -267,6 +320,9 @@ export function sectionHistoryText(item: Item, t: Translate): string {
   const section = item.section ?? 'gked';
   const load = loadHistoryText(section, item, t);
   if (load !== null) return load;
+  if (section === 'lawacts') return lawActHistoryText(item, t);
+  const law = lawHistoryText(section, item, t);
+  if (law !== null) return law;
   const change = (field: string) => item.changes.find((c) => c.field === field);
   const name = item.label;
   const code = item.code;
@@ -403,7 +459,7 @@ export function systemHistoryText(
 
 /** Запись «Истории изменений» для ленты: дата и время по Бишкеку, что изменено, кто. */
 export function dictHistoryItem(
-  dict: AdminValueDict | AdminSystemDict | 'calendar' | 'taxes',
+  dict: AdminValueDict | AdminSystemDict | 'calendar' | 'taxes' | 'lawacts',
   item: Item,
   t: Translate,
   names: HistoryNames = new Map(),
@@ -416,8 +472,8 @@ export function dictHistoryItem(
     text:
       dict === 'calendar'
         ? calendarHistoryText(item, t)
-        : dict === 'taxes'
-          ? sectionHistoryText(item, t)
+        : dict === 'taxes' || dict === 'lawacts'
+          ? sectionHistoryText({ ...item, section: item.section ?? dict }, t)
           : isAdminSystemDict(dict)
             ? systemHistoryText(dict, item, t, names)
             : dictHistoryText(dict, item, t, names),
