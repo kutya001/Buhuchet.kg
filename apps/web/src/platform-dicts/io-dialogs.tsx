@@ -44,8 +44,9 @@ import { dictIoFileQuery, usePdictsRefresh } from './pdicts-data';
 const io = api.api.admin['platform-dicts-io'];
 
 /** Своя подсказка загрузки (прототип `DX.<справочник>.hint`): акты и ссылки на закон. */
-const OWN_IMPORT_HINT: Partial<Record<IoDict, 'pdicts.law.io.hint_acts' | 'pdicts.law.io.hint_links'>> =
-  { lawacts: 'pdicts.law.io.hint_acts', lawlinks: 'pdicts.law.io.hint_links' };
+const OWN_IMPORT_HINT: Partial<
+  Record<IoDict, 'pdicts.law.io.hint_acts' | 'pdicts.law.io.hint_links'>
+> = { lawacts: 'pdicts.law.io.hint_acts', lawlinks: 'pdicts.law.io.hint_links' };
 
 const rowsText = (t: Translate, n: number) => t(`pdicts.io.rows.${pluralForm(n)}`, { n });
 

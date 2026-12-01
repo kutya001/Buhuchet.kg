@@ -79,7 +79,9 @@ export async function adminLawActs(tx: Tx, key?: string): Promise<AdminLawAct[]>
       .orderBy(sql`${lawLinks.edition} nulls first`),
   ]);
   return acts.map((a) => {
-    const byEdition = uses.filter((u) => u.act === a.key).map((u) => ({ edition: u.edition, n: u.n }));
+    const byEdition = uses
+      .filter((u) => u.act === a.key)
+      .map((u) => ({ edition: u.edition, n: u.n }));
     return {
       ...a,
       editions: { ...(a.editions ?? {}) },
@@ -206,7 +208,8 @@ export async function adminLawActDelete(
   return { ok: true };
 }
 
-export type LawActMoveResult = { ok: true; n: number } | { ok: false; reason: 'changed' | 'cannot' };
+export type LawActMoveResult =
+  { ok: true; n: number } | { ok: false; reason: 'changed' | 'cannot' };
 
 /**
  * «Перевести N ссылок с ред. X на ред. Y» (прототип lawActDlg, `data-lamv`): все ссылки акта на редакции
@@ -245,7 +248,11 @@ export async function adminLawActMove(
   }
   if (n) {
     await actHistory(tx, key, 'update', [
-      { field: 'move', from: from === null ? null : lawEditionText(from), to: lawEditionText(act.edition) },
+      {
+        field: 'move',
+        from: from === null ? null : lawEditionText(from),
+        to: lawEditionText(act.edition),
+      },
       { field: 'n', to: n },
     ]);
   }
@@ -306,8 +313,7 @@ const linkValue2 = (l: LawLinkValue) => [
 ];
 
 export type LawLinksSaveResult =
-  | { ok: true; links: AdminLawLink[]; changed: boolean }
-  | { ok: false; reason: 'changed' };
+  { ok: true; links: AdminLawLink[]; changed: boolean } | { ok: false; reason: 'changed' };
 
 /**
  * Ссылки записи целиком (окно «Ссылки на закон», «Сохранить»): `expect` — набор (номер, версия), который
@@ -373,7 +379,9 @@ export async function lawRecordName(
         .select({ payload: platformReference.payload })
         .from(platformReference)
         .where(eq(platformReference.key, 'taxes'));
-      const items = Array.isArray(ref?.payload) ? (ref.payload as { code?: unknown; name?: unknown }[]) : [];
+      const items = Array.isArray(ref?.payload)
+        ? (ref.payload as { code?: unknown; name?: unknown }[])
+        : [];
       const tax = items.find((t) => t.code === code);
       return tax ? String(tax.name ?? code) : null;
     }
@@ -385,15 +393,24 @@ export async function lawRecordName(
       return r ? `${r.code} · ${r.activity}` : null;
     }
     case 'report_types': {
-      const [r] = await tx.select({ name: reportTypes.name }).from(reportTypes).where(eq(reportTypes.code, code));
+      const [r] = await tx
+        .select({ name: reportTypes.name })
+        .from(reportTypes)
+        .where(eq(reportTypes.code, code));
       return r?.name ?? null;
     }
     case 'regimes': {
-      const [r] = await tx.select({ name: taxRegimes.name }).from(taxRegimes).where(eq(taxRegimes.code, code));
+      const [r] = await tx
+        .select({ name: taxRegimes.name })
+        .from(taxRegimes)
+        .where(eq(taxRegimes.code, code));
       return r?.name ?? null;
     }
     case 'benefits': {
-      const [r] = await tx.select({ name: taxBenefits.name }).from(taxBenefits).where(eq(taxBenefits.code, code));
+      const [r] = await tx
+        .select({ name: taxBenefits.name })
+        .from(taxBenefits)
+        .where(eq(taxBenefits.code, code));
       return r?.name ?? null;
     }
   }

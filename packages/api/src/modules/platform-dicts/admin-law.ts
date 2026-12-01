@@ -62,7 +62,12 @@ const denied = {
   403: { description: 'Не администратор платформы', content: error },
 } as const;
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
-const invalid = { 400: { description: 'Поле заполнено неверно: `details.field`, `details.problem`', content: error } };
+const invalid = {
+  400: {
+    description: 'Поле заполнено неверно: `details.field`, `details.problem`',
+    content: error,
+  },
+};
 
 const P = '/admin/law-acts';
 
@@ -213,7 +218,8 @@ export const deleteLawActRoute = createRoute({
     204: { description: 'Удалено' },
     404: { description: 'Нет такого акта', content: error },
     409: {
-      description: 'На акт есть ссылки (`law_act_used`, `details.n`) или он изменён другим пользователем',
+      description:
+        'На акт есть ссылки (`law_act_used`, `details.n`) или он изменён другим пользователем',
       content: error,
     },
     ...denied,

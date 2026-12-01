@@ -42,7 +42,11 @@ import {
  * (перевод редакции, окно записи), откат останавливает (ОТКЛОНЕНИЕ: docs/deviations.md#Д-15).
  */
 
-const fail = (key: UiTextKey, col?: UiTextKey, params?: Record<string, string>): SectionSaveResult => ({
+const fail = (
+  key: UiTextKey,
+  col?: UiTextKey,
+  params?: Record<string, string>,
+): SectionSaveResult => ({
   ok: false,
   fail: { key, ...(col ? { col } : {}), ...(params ? { params } : {}) },
 });
@@ -64,9 +68,18 @@ export async function lawRecordIndex(tx: Tx): Promise<{ dict: LawLinkDict; code:
       .select({ payload: platformReference.payload })
       .from(platformReference)
       .where(eq(platformReference.key, 'taxes')),
-    tx.select({ code: reportTypes.code }).from(reportTypes).orderBy(asc(reportTypes.sortOrder), asc(reportTypes.code)),
-    tx.select({ code: taxRegimes.code }).from(taxRegimes).orderBy(asc(taxRegimes.sortOrder), asc(taxRegimes.code)),
-    tx.select({ code: taxBenefits.code }).from(taxBenefits).orderBy(asc(taxBenefits.sortOrder), asc(taxBenefits.code)),
+    tx
+      .select({ code: reportTypes.code })
+      .from(reportTypes)
+      .orderBy(asc(reportTypes.sortOrder), asc(reportTypes.code)),
+    tx
+      .select({ code: taxRegimes.code })
+      .from(taxRegimes)
+      .orderBy(asc(taxRegimes.sortOrder), asc(taxRegimes.code)),
+    tx
+      .select({ code: taxBenefits.code })
+      .from(taxBenefits)
+      .orderBy(asc(taxBenefits.sortOrder), asc(taxBenefits.code)),
     tx
       .select({ code: singleTaxRates.code })
       .from(singleTaxRates)
@@ -109,21 +122,19 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '');
 /** Акты (прототип DX.acts): код — ключ, название — короткое. */
 const lawactsWriter: SectionWriter = {
   async records(tx) {
-    return (await adminLawActs(tx)).map(
-      (a): IoRecord => ({
-        code: a.key,
-        name: a.shortName,
-        active: true,
-        data: {
-          fullName: a.name,
-          edition: a.edition,
-          editionLaw: a.editionLaw,
-          url: a.url ?? '',
-          note: a.note,
-        },
-        version: a.version,
-      }),
-    );
+    return (await adminLawActs(tx)).map((a): IoRecord => ({
+      code: a.key,
+      name: a.shortName,
+      active: true,
+      data: {
+        fullName: a.name,
+        edition: a.edition,
+        editionLaw: a.editionLaw,
+        url: a.url ?? '',
+        note: a.note,
+      },
+      version: a.version,
+    }));
   },
   async save(tx, value, base) {
     const [before] = base ? await adminLawActs(tx, value.code) : [];

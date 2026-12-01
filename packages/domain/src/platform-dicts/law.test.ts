@@ -171,7 +171,9 @@ describe('Ссылки на закон в Админке: правила окн�
 
   it('подпись и пометки ссылки (прототип lawLabel, lawMarks)', () => {
     const ed = (d: string) => `ред. ${d}`;
-    expect(lawLabel(link(), 'Налоговый кодекс', ed)).toBe('Налоговый кодекс, ст. 423 · ред. 06.08.2026');
+    expect(lawLabel(link(), 'Налоговый кодекс', ed)).toBe(
+      'Налоговый кодекс, ст. 423 · ред. 06.08.2026',
+    );
     expect(lawLabel(link({ edition: null, place: '' }), undefined, ed)).toBe('nk');
     expect(lawMarks(link({ url: null, verify: true }))).toEqual([
       { kind: 'no_url' },

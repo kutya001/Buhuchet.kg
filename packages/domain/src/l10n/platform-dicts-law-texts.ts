@@ -178,7 +178,10 @@ export const PLATFORM_DICTS_LAW_TEXTS = {
     section: S,
   },
   'pdicts.law.io.err.key': { ru: 'ключ — латиница и цифры', section: S },
-  'pdicts.io.err.ref.lawacts': { ru: 'акта «{value}» нет в «Актах и редакциях»', section: 'Ошибки' },
+  'pdicts.io.err.ref.lawacts': {
+    ru: 'акта «{value}» нет в «Актах и редакциях»',
+    section: 'Ошибки',
+  },
   'pdicts.law.io.err.links': { ru: 'у записи уже 99 ссылок', section: S },
   'pdicts.law.io.err.used': { ru: 'на акт есть ссылки: {n}', section: S },
   'pdicts.law.io.hint_acts': {

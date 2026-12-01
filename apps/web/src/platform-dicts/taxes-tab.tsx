@@ -20,6 +20,7 @@ import {
   buttonClass,
   DataGrid,
   EmptyState,
+  Icon,
   KeyValues,
   Modal,
   MONO_CLASS,
@@ -44,6 +45,7 @@ import { useShell } from '../shell/context';
 import { DictHistory } from './dict-history-box';
 import { EnRateDialog } from './enrate-dialog';
 import { ExportDialog, ImportDialog, IoBar } from './io-dialogs';
+import { useLawLinksDialog } from './law-ui';
 
 const ref = api.api.admin['tax-ref'];
 
@@ -263,6 +265,7 @@ type TaxIoDict = 'taxes' | 'enrates' | 'proprates';
 type TaxIo = { dict: TaxIoDict; action: 'export' | 'import' };
 
 interface TaxView {
+  code: string;
   title: string;
   sub: string;
   body: ReactNode;
@@ -279,6 +282,7 @@ export function TaxesTab() {
   const client = useQueryClient();
   const info = useQuery(infoQuery);
   const [view, setView] = useState<DialogSlot<TaxView> | null>(null);
+  const law = useLawLinksDialog();
   const [enRate, setEnRate] = useState<DialogSlot<string> | null>(null);
   const [io, setIo] = useState<DialogSlot<TaxIo> | null>(null);
   // «Выгрузить» и «Загрузить» над таблицей (задача 2.37, часть 3, прототип ioBar).
@@ -298,6 +302,7 @@ export function TaxesTab() {
     if (!tax) return;
     setView(
       openSlot<TaxView>({
+        code: tax.code,
         title: tax.name,
         sub: t('dicts.value.tax_sub', { code: tax.code, group: tax.group }),
         body: <TaxGuide tax={tax} catalog={catalog} gkedNames={taxes.gkedNames} />,
@@ -376,6 +381,16 @@ export function TaxesTab() {
           sub={view.data.sub}
           footer={
             <>
+              {/* «Ссылки на закон» налога — только здесь, в Админке (прототип taxViewDlg). */}
+              <button
+                type="button"
+                className={buttonClass('default')}
+                onClick={() => law.open('taxes', view.data.code, view.data.title)}
+                data-law-edit="taxes"
+              >
+                <Icon name="edit" size="sm" />
+                {t('pdicts.law.btn')}
+              </button>
               <div className="flex-1" />
               <button
                 type="button"
@@ -390,6 +405,7 @@ export function TaxesTab() {
           <div data-value-view="">{view.data.body}</div>
         </Modal>
       ) : null}
+      {law.node}
     </div>
   );
 }

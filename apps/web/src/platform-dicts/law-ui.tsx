@@ -49,7 +49,10 @@ import { lawActsQuery, recordLawQuery, saveRecordLaw, useLawRefresh } from './la
  * записи их не перезаписывает.
  */
 
-type Link = Pick<LawLinkValue, 'act' | 'place' | 'edition' | 'url' | 'exact' | 'opensAt' | 'verify'>;
+type Link = Pick<
+  LawLinkValue,
+  'act' | 'place' | 'edition' | 'url' | 'exact' | 'opensAt' | 'verify'
+>;
 
 /** Ссылка открывается в новой вкладке без адреса нашей страницы (прототип lawA). */
 export function LawAnchor({ href, children }: { href: string; children: ReactNode }) {
@@ -95,9 +98,7 @@ export function LawList({ links, acts }: { links: readonly Link[]; acts: readonl
             <Icon name="link" size="sm" className="mt-[3px] flex-none text-muted" />
             <span className="min-w-0">
               {url ? <LawAnchor href={url}>{label}</LawAnchor> : <span>{label}</span>}
-              {marks.length ? (
-                <span className="text-faint"> · {marks.join(' · ')}</span>
-              ) : null}
+              {marks.length ? <span className="text-faint"> · {marks.join(' · ')}</span> : null}
             </span>
           </li>
         );
@@ -123,23 +124,9 @@ export function LawBox({
 }) {
   const t = useT();
   const id = useId();
-  const client = useQueryClient();
-  const toast = useToast();
   const links = useQuery({ ...recordLawQuery(dict, code ?? ''), enabled: code !== null });
   const acts = useQuery({ ...lawActsQuery, enabled: code !== null });
-  const [dlg, setDlg] = useState<DialogSlot<{ links: AdminLawLinks; acts: AdminLawAct[] }> | null>(
-    null,
-  );
-  // Окно — по свежим ссылкам и актам: фокус сразу в первом поле, версии — те, что видит окно.
-  const edit = async () => {
-    if (code === null) return;
-    const fresh = await Promise.all([
-      client.fetchQuery({ ...recordLawQuery(dict, code), staleTime: 0 }),
-      client.fetchQuery({ ...lawActsQuery, staleTime: 0 }),
-    ]).catch(() => null);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
-    setDlg(openSlot({ links: fresh[0], acts: fresh[1].items }));
-  };
+  const dialog = useLawLinksDialog();
   return (
     <Field
       id={`${id}-law`}
@@ -166,30 +153,60 @@ export function LawBox({
                 {...c}
                 type="button"
                 className={buttonClass('default', 'sm')}
-                onClick={() => void edit()}
+                onClick={() => dialog.open(dict, code, name)}
                 data-law-edit=""
               >
                 <Icon name="edit" size="sm" />
                 {t('pdicts.law.edit')}
               </button>
             </div>
-            {dlg ? (
-              <LawLinksDialog
-                key={`law-links-${dlg.n}`}
-                open={dlg.open}
-                onClose={() => setDlg(closeSlot)}
-                dict={dict}
-                code={code}
-                name={dlg.data.links.name || name}
-                initial={dlg.data.links.links}
-                acts={dlg.data.acts}
-              />
-            ) : null}
+            {dialog.node}
           </div>
         )
       }
     </Field>
   );
+}
+
+/**
+ * Окно «Ссылки на закон» записи по свежим ссылкам и актам (фокус сразу в первом поле, версии — те, что
+ * видит окно): блок записи и кнопка «Ссылки на закон» окна налога (прототип taxViewDlg).
+ */
+export function useLawLinksDialog() {
+  const t = useT();
+  const client = useQueryClient();
+  const toast = useToast();
+  const [dlg, setDlg] = useState<DialogSlot<{
+    dict: LawLinkDict;
+    code: string;
+    name: string;
+    links: AdminLawLinks;
+    acts: AdminLawAct[];
+  }> | null>(null);
+  const open = async (dict: LawLinkDict, code: string, name: string) => {
+    const fresh = await Promise.all([
+      client.fetchQuery({ ...recordLawQuery(dict, code), staleTime: 0 }),
+      client.fetchQuery({ ...lawActsQuery, staleTime: 0 }),
+    ]).catch(() => null);
+    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    setDlg(openSlot({ dict, code, name, links: fresh[0], acts: fresh[1].items }));
+  };
+  const node = dlg ? (
+    <LawLinksDialog
+      key={`law-links-${dlg.n}`}
+      open={dlg.open}
+      onClose={() => setDlg(closeSlot)}
+      dict={dlg.data.dict}
+      code={dlg.data.code}
+      name={dlg.data.links.name || dlg.data.name}
+      initial={dlg.data.links.links}
+      acts={dlg.data.acts}
+    />
+  ) : null;
+  return {
+    open: (dict: LawLinkDict, code: string, name: string) => void open(dict, code, name),
+    node,
+  };
 }
 
 /** Строка окна: редакция — как набрал администратор («ДД.ММ.ГГГГ»). */
@@ -299,7 +316,10 @@ export function LawLinksDialog({
     });
   // «Куда откроется» стёрли — ссылка снова на саму статью (прототип read: `exact: at ? false : l.at ? true : …`).
   const setOpens = (key: number, v: string) =>
-    change(key, (r) => ({ opensAt: v, exact: v.trim() ? false : r.opensAt.trim() ? true : r.exact }));
+    change(key, (r) => ({
+      opensAt: v,
+      exact: v.trim() ? false : r.opensAt.trim() ? true : r.exact,
+    }));
   const add = () => {
     const nk = actOf('nk') ?? actList[0];
     const url = lawHttps(nk?.url) ?? '';
@@ -362,7 +382,10 @@ export function LawLinksDialog({
       // Редакция не дата — остальные поля всё равно проверяются, как в прототипе (все ошибки сразу).
       const problems: RowErrors = value
         ? lawLinkProblems(value, keys)
-        : { ...lawLinkProblems({ ...lawLinkClean(rowLink(r)), edition: null }, keys), edition: 'edition' };
+        : {
+            ...lawLinkProblems({ ...lawLinkClean(rowLink(r)), edition: null }, keys),
+            edition: 'edition',
+          };
       if (Object.keys(problems).length) found[r.key] = problems;
       if (value) values.push(value);
     }
@@ -387,7 +410,8 @@ export function LawLinksDialog({
       );
     }
     if (res.error.code === 'record_changed') return setChanged(true);
-    const d = res.error.details as { index?: unknown; field?: unknown; problem?: unknown } | undefined;
+    const d = res.error.details as
+      { index?: unknown; field?: unknown; problem?: unknown } | undefined;
     const row = typeof d?.index === 'number' ? rows[d.index] : undefined;
     if (res.error.code === 'law_invalid' && row && typeof d?.field === 'string') {
       return setErrors({ [row.key]: { [d.field as LawLinkField]: d.problem as LawProblem } });
@@ -445,7 +469,12 @@ export function LawLinksDialog({
               aria-label={t('pdicts.law.n', { n: i + 1 })}
             >
               <div className="grid grid-cols-2 gap-x-3.5 gap-y-3 max-md:grid-cols-1">
-                <Field id={`${f}-act`} label={t('pdicts.law.col.act')} required error={errText(t, e.act)}>
+                <Field
+                  id={`${f}-act`}
+                  label={t('pdicts.law.col.act')}
+                  required
+                  error={errText(t, e.act)}
+                >
                   {(c) => (
                     <select
                       {...c}
