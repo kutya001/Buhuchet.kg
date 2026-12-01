@@ -162,6 +162,39 @@ describe('Ссылки на закон в Админке: правила окн�
     expect(lawMove(old, act({ edition: null }), 'начало акта')).toBeNull();
   });
 
+  it('перевод редакции разбирает адрес как регулярное выражение прототипа и быстро на длинном адресе', () => {
+    const proto = (l: string, a: string): string | null => {
+      const m = /^(.*\/edition\/)(\d+)(\/.*)?$/.exec(a);
+      const n = /^(.*\/edition\/)(\d+)(\/.*)$/.exec(l);
+      return m && n && m[1] === n[1] ? `${n[1]}${m[2]}${n[3]}` : null;
+    };
+    const acts = [
+      'https://x.kg/1/edition/9',
+      'https://x.kg/1/edition/9/ru',
+      'https://x.kg/1/edition/9/edition/8/ru',
+      'https://x.kg/1/edition/x/ru',
+      'https://x.kg/1/edition//ru',
+    ];
+    const links = [
+      'https://x.kg/1/edition/5/ru#st1',
+      'https://x.kg/1/edition/5',
+      'https://x.kg/1/edition/9/edition/5/kg',
+      'https://x.kg/1/edition/5/edition/x/ru',
+      'https://x.kg/2/edition/5/ru',
+    ];
+    for (const a of acts)
+      for (const u of links) {
+        const got = lawMove(link({ url: u }), act({ url: a }), 'начало акта');
+        const want = proto(u, a);
+        expect(got?.url).toBe(want ?? a);
+      }
+    // Адрес из повторов «/edition/0/» — разбор линейный, без зависания (CodeQL).
+    const long = `https://x.kg${'/edition/0'.repeat(20000)}x`;
+    const started = performance.now();
+    expect(lawMove(link({ url: long }), act({ url: long }), 'начало акта')?.url).toBe(long);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('номер редакции запоминается по адресу акта', () => {
     expect(
       lawActEditions({ '01.01.2025': 1 }, '2026-08-06', 'https://x.kg/a/edition/1700000/ru'),

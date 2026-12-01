@@ -225,11 +225,29 @@ export function lawMove(
 ): LawLinkValue | null {
   if (!lawCanMove(a)) return null;
   const actUrl = lawHttps(a.url)!;
-  const m = /^(.*\/edition\/)(\d+)(\/.*)?$/.exec(actUrl);
-  const n = /^(.*\/edition\/)(\d+)(\/.*)$/.exec(l.url ?? '');
+  const m = editionParts(actUrl, false);
+  const n = editionParts(l.url ?? '', true);
   const out: LawLinkValue = { ...l, edition: a.edition };
-  if (m && n && m[1] === n[1]) return { ...out, url: `${n[1]}${m[2]}${n[3]}` };
+  if (m && n && m[0] === n[0]) return { ...out, url: `${n[0]}${m[1]}${n[2]}` };
   return { ...out, url: actUrl, exact: false, opensAt: l.opensAt || startText, verify: true };
+}
+
+/**
+ * Адрес по последнему «/edition/<цифры>»: начало с «/edition/», номер редакции и остаток (с «/» или пусто,
+ * если `tail` не обязателен). То же, что `^(.*\/edition\/)(\d+)(\/.*)?$` прототипа, но без регулярного
+ * выражения: у него время растёт полиномом на адресе из повторов «/edition/0/» (CodeQL).
+ */
+function editionParts(url: string, tail: boolean): [string, string, string] | null {
+  if (/[\n\r\u2028\u2029]/.test(url)) return null;
+  const mark = '/edition/';
+  for (let i = url.lastIndexOf(mark); i >= 0; i = i > 0 ? url.lastIndexOf(mark, i - 1) : -1) {
+    const from = i + mark.length;
+    let to = from;
+    while (to < url.length && url[to]! >= '0' && url[to]! <= '9') to++;
+    if (to > from && (to === url.length ? !tail : url[to] === '/'))
+      return [url.slice(0, from), url.slice(from, to), url.slice(to)];
+  }
+  return null;
 }
 
 /** Подпись ссылки: «Налоговый кодекс, ст. 423 · ред. 06.08.2026» (прототип lawLabel). */
