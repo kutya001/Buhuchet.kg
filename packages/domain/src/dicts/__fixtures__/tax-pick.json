@@ -66,6 +66,15 @@
         "preselect": true
       },
       {
+        "code": "royq",
+        "kind": "cross",
+        "pickGroup": "basis",
+        "regimes": [],
+        "bases": ["subsoil"],
+        "authority": "ГНС",
+        "preselect": true
+      },
+      {
         "code": "bon",
         "kind": "cross",
         "pickGroup": "optional",
@@ -1332,7 +1341,7 @@
           { "title": "Есть жилые объекты", "codes": ["imh"] },
           { "title": "Есть земля", "codes": ["imn"] },
           { "title": "Импорт из ЕАЭС", "codes": ["imp"] },
-          { "title": "Недропользование", "codes": ["roy", "bon"] },
+          { "title": "Недропользование", "codes": ["roy", "royq", "bon"] },
           { "title": "Выплаты иностранным организациям", "codes": ["pni"] },
           { "title": "Аренда государственного имущества", "codes": ["imi"] },
           { "title": "Есть выбросы, сбросы или размещение отходов", "codes": ["eco"] },

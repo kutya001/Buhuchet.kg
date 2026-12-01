@@ -112,6 +112,12 @@ const invented = [
       'utilGoods',
     ],
   },
+  // Доработки 30.11.2026 (прототип v181): полис заранее ИП на любом режиме; роялти — квартальный
+  // малому бизнесу, ежемесячный среднему и крупному.
+  { form: IP, regime: 'ОНР', gked: '47.11.0' },
+  { form: LLC, regime: 'ОНР', size: 'small', bases: ['subsoil'], gked: '07.29.0' },
+  { form: LLC, regime: 'ОНР', size: 'medium', bases: ['subsoil'], gked: '07.29.0' },
+  { form: LLC, regime: 'ОНР', size: 'large', bases: ['subsoil'], gked: '07.29.0' },
 ].map((c, i) => ({
   name: `придуманный ${i + 1}`,
   assign: [],
