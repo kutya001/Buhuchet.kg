@@ -3,6 +3,7 @@
 import type { TaxPickCatalog } from '@buhuchet/domain';
 import {
   Authorities,
+  LawCatalog,
   OrgReportTypeSettings,
   OwnershipForms,
   PlatformDictGroups,
@@ -124,6 +125,16 @@ export const catalogQuery = queryOptions({
 export const taxesQuery = queryOptions({
   queryKey: ['dicts', 'taxes'],
   queryFn: async () => json(await api.api.taxes.$get({ query: {} }), (v) => Taxes.parse(v)),
+  staleTime: Infinity,
+});
+
+/**
+ * Ссылки на закон (план 01.12.2026, этап 2, П10–П11): все акты и ссылки пяти справочников одним
+ * ответом, как каталог — один раз за сеанс страницы; после правки ссылок Админка перечитывает их сама.
+ */
+export const lawCatalogQuery = queryOptions({
+  queryKey: ['dicts', 'law'],
+  queryFn: async () => json(await api.api.dicts.law.$get(), (v) => LawCatalog.parse(v)),
   staleTime: Infinity,
 });
 

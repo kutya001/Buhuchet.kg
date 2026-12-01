@@ -29,6 +29,7 @@ import { useShell } from '../shell/context';
 import { rollbackLabels, rollbackTitle, statusName } from '../status/status-view';
 import { reportMove } from './report-board';
 import { ReportCardWindow, reportToday } from './report-card';
+import { useReportTypeView } from './report-type-view';
 import { DueChangeDialog, ManualReportDialog } from './report-dialogs';
 import {
   confirmRefusal,
@@ -132,6 +133,8 @@ export function useReportActions(): {
   const [backBusy, setBackBusy] = useState(false);
   const [backError, setBackError] = useState<string | undefined>();
   const moneyRefresh = useMoneyRefresh();
+  const typeView = useReportTypeView();
+  const typeKnown = (r: { type: { code: string } }) => typeView.known(r.type.code);
   const [pay, setPay] = useState<DialogSlot<ReportCard> | null>(null);
   const [receive, setReceive] = useState<DialogSlot<ReceiveSlot> | null>(null);
   const [cancelPay, setCancelPay] = useState<DialogSlot<ReportCard> | null>(null);
@@ -310,6 +313,7 @@ export function useReportActions(): {
 
   const run: ReportMenuRun = {
     open: openCard,
+    type: (r) => typeView.open(r.type.code),
     submit: (r) => void openDialog(r, 'submit'),
     start: (r) => void step(r, 'start'),
     confirm: (r) => void openDialog(r, 'confirm'),
@@ -325,7 +329,7 @@ export function useReportActions(): {
     rollback: (r) => askBack(r),
     not_required: setNotRequired,
   };
-  const actions = actor ? reportMenuEntries({ t, actor, run }) : () => [];
+  const actions = actor ? reportMenuEntries({ t, actor, run, typeKnown }) : () => [];
 
   /**
    * Перенос карточки на доске в столбец `to` столбца списка `key` (прототип `repKanban.drop`): то же,
@@ -352,7 +356,9 @@ export function useReportActions(): {
       );
     if (move.kind === 'action') run[move.action](r);
   };
-  const cardActions = actor ? reportMenuEntries({ t, actor, run, card: true }) : () => [];
+  const cardActions = actor
+    ? reportMenuEntries({ t, actor, run, card: true, typeKnown })
+    : () => [];
 
   /**
    * Массовые действия списка (прототип repGrid `bulk`): «Отметить сданными» — с правом «Менять статус
@@ -441,6 +447,7 @@ export function useReportActions(): {
           onBack={(r, to) => askBack(r, to)}
           onVersion={(id) => openCard({ id })}
           onResponsible={(r, employeeId) => void changeResponsible(r, employeeId)}
+          type={typeView}
         />
       ) : null}
       {dialog?.data.kind === 'submit' ? (
@@ -602,6 +609,8 @@ export function useReportActions(): {
           onConfirm={(reason) => void rollback(reason)}
         />
       ) : null}
+      {/* Форма вида — последней: поверх окна отчёта. */}
+      {typeView.node}
     </>
   );
   return {

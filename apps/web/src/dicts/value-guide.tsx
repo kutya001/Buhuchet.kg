@@ -21,6 +21,7 @@ import type { ReactNode } from 'react';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import type { Catalog } from './dicts-data';
+import { useRecordLaw } from './law-row';
 import {
   gkedEmpty,
   gkedText,
@@ -50,6 +51,7 @@ const orNone = (node: ReactNode) => node ?? <None />;
 /** Режим: полное название, тип, от чего освобождает, кто применяет, переход, совмещение, статья. */
 export function RegimeGuide({ x }: { x: TaxRegime }) {
   const t = useT();
+  const law = useRecordLaw('regimes', x.code);
   return orNone(
     kv([
       [t('dicts.value.full'), x.fullName || x.name],
@@ -60,6 +62,7 @@ export function RegimeGuide({ x }: { x: TaxRegime }) {
       [t('dicts.value.combines'), x.combines],
       [t('dicts.value.acc'), regimeAccountantNote(x.accountantNote)],
       [t('dicts.value.art'), x.article],
+      [t('law.row'), law, false, true],
     ]),
   );
 }
@@ -157,6 +160,7 @@ function benefitItems(
   offices: readonly TaxOffice[],
   t: Translate,
   ownOffice: ReactNode,
+  law: ReactNode,
 ): KeyValueItem[] {
   const short = (codes: readonly string[]) =>
     codes.map((c) => catalog.type(c)?.shortName ?? c).join(', ');
@@ -193,6 +197,7 @@ function benefitItems(
     x.adds.length > 0 && [t('dicts.value.adds'), short(x.adds)],
     x.removes.length > 0 && [t('dicts.value.removes'), short(x.removes)],
     !!x.article && [t('dicts.value.art_full'), x.article],
+    !!law && [t('law.row'), law, true],
   ];
   return rows.flatMap((r, i) =>
     r ? [{ id: String(i), label: r[0], value: r[1], wide: r[2] ?? false }] : [],
@@ -220,6 +225,7 @@ export function BenefitGuide({
   footer?: ReactNode;
 }) {
   const t = useT();
+  const law = useRecordLaw('benefits', x.code);
   const own =
     office?.code && x.taxOffices.includes(office.code) ? (
       <Pill tone="info" size="sm">
@@ -239,7 +245,7 @@ export function BenefitGuide({
             : t('dicts.value.verify')}
         </Note>
       ) : null}
-      <KeyValues items={benefitItems(x, catalog, offices, t, own)} columns={2} />
+      <KeyValues items={benefitItems(x, catalog, offices, t, own, law)} columns={2} />
       {footer}
     </div>
   );
@@ -258,6 +264,7 @@ export function SingleTaxRateGuide({
   rates: readonly SingleTaxRate[];
 }) {
   const t = useT();
+  const law = useRecordLaw('en_rates', x.code);
   const parts = singleTaxRateParts(x, rates, bishkekDate(new Date()), t);
   return (
     <div className={SECTIONS_CLASS}>
@@ -274,6 +281,7 @@ export function SingleTaxRateGuide({
           [t('dicts.value.en_parts'), parts.map((p) => `${p.name}, ${p.pct}`).join('; ')],
           !gkedEmpty(x.gked) && [t('dicts.guide.gked'), gkedText(x.gked, t)],
           [t('dicts.value.art'), x.article],
+          [t('law.row'), law, false, true],
         ])}
       </Section>
     </div>

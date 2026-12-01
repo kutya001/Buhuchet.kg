@@ -2,6 +2,7 @@ import { ORG_DICT_COLUMNS, UI_TEXTS, type ListQuery } from '@buhuchet/domain';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from './context';
+import { lawCatalog } from './law-catalog';
 import { ListQueryError } from './list';
 import {
   exportPlatformDict,
@@ -57,7 +58,8 @@ describe.skipIf(!databaseAvailable())('Справочники платформы
     const tiles = groups.flatMap((g) => g.tabs);
     expect(tiles.map((x) => x.tab)).not.toContain('Шаблоны ролей');
     expect(tiles.map((x) => x.tab)).not.toContain('Права ролей');
-    expect(tiles.slice(0, 3).map((x) => x.id)).toEqual(['taxes', 'en_rates', 'types']);
+    // «Акты и редакции» — после «Налогов и ставок» и «Ставок единого налога» (план 01.12.2026, этап 2, П11).
+    expect(tiles.slice(0, 4).map((x) => x.id)).toEqual(['taxes', 'en_rates', 'law_acts', 'types']);
     const count = (id: string) => tiles.find((x) => x.id === id)!.count;
     const ref = refDB as {
       enRates: unknown[];
@@ -119,6 +121,33 @@ describe.skipIf(!databaseAvailable())('Справочники платформы
 
     const taxes = await inOrg((tx) => listPlatformDictPage(tx, 'taxes', query(), t, TODAY));
     expect(taxes.rows.some((r) => r.values.verify === '1')).toBe(true);
+  });
+
+  it('«Акты и редакции»: акты в порядке справочника, «Открыть» — только у https-адреса, без него — «адрес уточняется»', async () => {
+    const page = await inOrg((tx) => listPlatformDictPage(tx, 'law_acts', query(), t, TODAY));
+    // Число актов — из refDB.json (18 в прототипе v181), а не числом в тесте.
+    const acts = (refDB as { lawActs: unknown[] }).lawActs.length;
+    expect(acts).toBeGreaterThan(0);
+    expect(page.total).toBe(acts);
+    const nk = page.rows.find((r) => r.id === 'nk')!;
+    expect(Object.keys(nk.values)).toEqual([
+      ...ORG_DICT_COLUMNS.law_acts.map((c) => c.key),
+      'href',
+    ]);
+    expect(nk.values.short).toBe('Налоговый кодекс');
+    expect(nk.values.edition).toMatch(/^\d{2}\.\d{2}\.\d{4}$/);
+    expect(nk.values.href).toMatch(/^https:\/\//);
+    expect(nk.values.url).toBe(t('law.open'));
+    for (const r of page.rows)
+      expect(r.values.url).toBe(r.values.href ? t('law.open') : t('law.mark.no_url'));
+    // Порядок справочника (прототип `sort: null`), а не по алфавиту.
+    const catalog = await inOrg((tx) => lawCatalog(tx));
+    expect(page.rows.map((r) => r.id)).toEqual(catalog.acts.map((a) => a.key));
+    const tiles = (await inOrg((tx) => platformDictTiles(tx, t, TODAY))).flatMap((g) => g.tabs);
+    expect(tiles.find((x) => x.id === 'law_acts')).toMatchObject({
+      tab: 'Акты и редакции',
+      count: acts,
+    });
   });
 
   it('календарь — текущий год по дате, тип словами; категории задач вместе с причинами изменения срока', async () => {

@@ -581,6 +581,7 @@ export const GRID_KEYS = [
   'dicts.platform',
   'dicts.platform.taxes',
   'dicts.platform.en_rates',
+  'dicts.platform.law_acts',
   'dicts.platform.bases',
   'dicts.platform.regimes',
   'dicts.platform.benefits',

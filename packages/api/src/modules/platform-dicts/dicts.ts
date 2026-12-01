@@ -1,5 +1,6 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
+  lawCatalog,
   listAuthorities,
   listDueChangeReasons,
   listOwnershipForms,
@@ -20,6 +21,7 @@ import {
   CalendarQuery,
   DictListQuery,
   DueChangeReasons,
+  LawCatalog,
   OwnershipForms,
   ProductionCalendarYear,
   ReportBases,
@@ -267,6 +269,33 @@ export function taxesHandler(deps: ApiDeps): RouteHandler<typeof taxesRoute, App
       const items = await listTaxes(tx, options);
       return { items, gkedNames: await taxGkedNames(tx, items) };
     });
+    return c.json(body, 200);
+  };
+}
+
+export const lawCatalogRoute = createRoute({
+  method: 'get',
+  path: '/dicts/law',
+  tags: ['platform-dicts'],
+  summary:
+    'Ссылки на закон: акты и редакции и ссылки налогов, видов отчётов, режимов, льгот и ставок ЕН',
+  responses: {
+    200: {
+      description:
+        'Все акты по порядку справочника и все ссылки пяти справочников по записям; у всех организаций один ответ',
+      content: { 'application/json': { schema: LawCatalog } },
+    },
+    401: { description: 'Нет входа', content: error },
+  },
+});
+
+/**
+ * Строка «Закон» в описаниях и плитка «Акты и редакции» (план 01.12.2026, этап 2, П10–П11; docs/decisions.md
+ * п. О-81): читает любой вошедший, как «Налоги и ставки»; отдельного права нет — справочник платформы.
+ */
+export function lawCatalogHandler(deps: ApiDeps): RouteHandler<typeof lawCatalogRoute, AppEnv> {
+  return async (c) => {
+    const body = await asSessionUser(deps, c.get('session')!, (tx) => lawCatalog(tx));
     return c.json(body, 200);
   };
 }

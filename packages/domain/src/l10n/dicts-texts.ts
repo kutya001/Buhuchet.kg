@@ -319,6 +319,11 @@ export const DICTS_TEXTS = {
   'dicts.platform.col.en_rates.rate': { ru: 'Ставка', section: S },
   'dicts.platform.col.en_rates.activity': { ru: 'Деятельность', section: S },
   'dicts.platform.col.en_rates.explain': { ru: 'Когда применяется', section: S },
+  // «Акты и редакции» (план 01.12.2026, этап 2, П11; прототип lawOrgDef).
+  'dicts.platform.col.law_acts.short': { ru: 'Акт', section: S },
+  'dicts.platform.col.law_acts.edition': { ru: 'Редакция', section: S },
+  'dicts.platform.col.law_acts.name': { ru: 'Полное название', section: S },
+  'dicts.platform.col.law_acts.url': { ru: 'Открыть', section: S },
   'dicts.platform.col.bases.name': { ru: 'Основание', section: S },
   'dicts.platform.col.bases.desc': { ru: 'Описание', section: S },
   'dicts.platform.col.regimes.name': { ru: 'Режим', section: S },

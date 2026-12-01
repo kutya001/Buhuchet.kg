@@ -6,10 +6,8 @@ import {
   lawEditionDate,
   lawEditionText,
   lawHttps,
-  lawLabel,
   lawLinkClean,
   lawLinkProblems,
-  lawMarks,
   lawMove,
   type LawLinkDict,
   type LawLinkField,
@@ -36,11 +34,14 @@ import {
   useToast,
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { lawActsQuery, recordLawQuery, saveRecordLaw, useLawRefresh } from './law-data';
+import { LawList } from './law-list';
+
+export { LawAnchor, LawList, lawLinkLabel, lawMarkTexts } from './law-list';
 
 /*
  * Ссылки на закон в Админке (доработки 30.11.2026, ТЗ «Ссылки на закон у налогов и отчётов», блок 3;
@@ -48,64 +49,6 @@ import { lawActsQuery, recordLawQuery, saveRecordLaw, useLawRefresh } from './la
  * 01.12.2026, этап 1, П7). Ссылки меняются в своём окне поверх окна записи и сохраняются сразу: окно
  * записи их не перезаписывает.
  */
-
-type Link = Pick<
-  LawLinkValue,
-  'act' | 'place' | 'edition' | 'url' | 'exact' | 'opensAt' | 'verify'
->;
-
-/** Ссылка открывается в новой вкладке без адреса нашей страницы (прототип lawA). */
-export function LawAnchor({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      referrerPolicy="no-referrer"
-      className="text-link underline decoration-1 underline-offset-[3px]"
-    >
-      {children}
-    </a>
-  );
-}
-
-/** Подпись ссылки: «Налоговый кодекс, ст. 423 · ред. 06.08.2026». */
-export const lawLinkLabel = (t: Translate, l: Link, acts: readonly AdminLawAct[]) =>
-  lawLabel(l, acts.find((a) => a.key === l.act)?.shortName, (ed) => t('law.ed', { ed }));
-
-/** Серые пометки ссылки словами: «адрес уточняется», «откроется: глава 25», «сверить». */
-export const lawMarkTexts = (t: Translate, l: Link) =>
-  lawMarks(l).map((m) =>
-    m.kind === 'opens' ? t('law.mark.opens', { at: m.at }) : t(`law.mark.${m.kind}`),
-  );
-
-/**
- * Ссылки записи по одной в строке (прототип lawHtml): подпись — ссылкой, только если адрес https;
- * пометки — серым после точки.
- */
-export function LawList({ links, acts }: { links: readonly Link[]; acts: readonly AdminLawAct[] }) {
-  const t = useT();
-  const shown = links.filter((l) => l.act || l.place);
-  if (!shown.length) return null;
-  return (
-    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]" data-law-list="">
-      {shown.map((l, i) => {
-        const url = lawHttps(l.url);
-        const label = lawLinkLabel(t, l, acts);
-        const marks = lawMarkTexts(t, l);
-        return (
-          <li key={i} className="flex items-start gap-1.5" data-law-link="">
-            <Icon name="link" size="sm" className="mt-[3px] flex-none text-muted" />
-            <span className="min-w-0">
-              {url ? <LawAnchor href={url}>{label}</LawAnchor> : <span>{label}</span>}
-              {marks.length ? <span className="text-faint"> · {marks.join(' · ')}</span> : null}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
 
 /**
  * Блок «Ссылки на закон» в окне записи справочника (прототип lawBoxHtml): ссылки записи и «Изменить

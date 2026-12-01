@@ -23,6 +23,7 @@ import type { ReactNode } from 'react';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import type { Catalog } from './dicts-data';
+import { useRecordLaw } from './law-row';
 
 /*
  * Содержательные описания справочников (ТЗ «Форма просмотра налога и вида отчёта»; прототип
@@ -34,7 +35,8 @@ import type { Catalog } from './dicts-data';
  */
 
 /** Строка «подпись — значение»; пустое значение — строки нет. */
-export type KvRow = readonly [label: string, value: ReactNode, mono?: boolean] | null | false;
+export type KvRow =
+  readonly [label: string, value: ReactNode, mono?: boolean, wide?: boolean] | null | false;
 
 const blank = (v: ReactNode, dash = false) =>
   v === null ||
@@ -49,7 +51,7 @@ const blank = (v: ReactNode, dash = false) =>
 export function kv(rows: readonly KvRow[], columns: 'auto' | 2 = 'auto', dash = false): ReactNode {
   const items: KeyValueItem[] = rows.flatMap((r, i) =>
     r && !blank(r[1], dash)
-      ? [{ id: String(i), label: r[0], value: r[1], mono: r[2] ?? false }]
+      ? [{ id: String(i), label: r[0], value: r[1], mono: r[2] ?? false, wide: r[3] ?? false }]
       : [],
   );
   return items.length ? <KeyValues items={items} columns={columns} /> : null;
@@ -274,6 +276,7 @@ export function TaxGuide({
   gkedNames: Taxes['gkedNames'];
 }) {
   const t = useT();
+  const law = useRecordLaw('taxes', tax.code);
   const g = tax.guide;
   const gked = (codes: readonly string[]) =>
     codes.length
@@ -365,6 +368,12 @@ export function TaxGuide({
       </Section>
       <Section title={t('dicts.tax.art')} icon="book">
         <Para>{g.art || tax.art || '—'}</Para>
+        {law ? (
+          <>
+            <div className="mt-2 mb-1 text-[12px] font-semibold text-muted">{t('law.row')}</div>
+            {law}
+          </>
+        ) : null}
         <VerifyNote on={tax.verify} text={g.verifyNote} />
       </Section>
       <Section title={t('dicts.tax.sources')} icon="globe">
@@ -456,6 +465,7 @@ export function TypeGuide({
   taxes: Taxes;
 }) {
   const t = useT();
+  const law = useRecordLaw('report_types', x.code);
   const r = typeRows(x, catalog, t);
   const own = taxesOfType(taxes.items, x.code);
   const lists = x.gked
@@ -511,6 +521,7 @@ export function TypeGuide({
             ...lists,
             [t('dicts.guide.who'), whoText(x, t)],
             [t('dicts.guide.art_type'), x.article],
+            [t('law.row'), law, false, true],
             [t('dicts.guide.note'), x.note],
           ])}
           <VerifyNote on={x.verify} text={x.verifyNote} />
@@ -549,6 +560,7 @@ export function TypeDesc({
   pick?: { statusDue: string; near: string | null; enRates: string; footer: ReactNode };
 }) {
   const t = useT();
+  const law = useRecordLaw('report_types', x.code);
   const r = typeRows(x, catalog, t);
   const adds = catalog.benefits.filter((b) => b.adds.includes(x.code)).map((b) => b.name);
   const removes = catalog.benefits.filter((b) => b.removes.includes(x.code)).map((b) => b.name);
@@ -612,6 +624,7 @@ export function TypeDesc({
           ],
           [t('dicts.guide.who'), whoText(x, t)],
           [t('dicts.guide.art_type'), x.article],
+          [t('law.row'), law, false, true],
           x.source ? [t('dicts.guide.source'), <SourceLink key="src" url={x.source} />] : null,
         ],
         2,

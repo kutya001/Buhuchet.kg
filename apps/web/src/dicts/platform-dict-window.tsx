@@ -36,7 +36,9 @@ import { useRequestWhere } from '../requests/request-menu';
 import { openRequestForm } from '../requests/requests-store';
 import { useShell } from '../shell/context';
 import { statusPillView } from '../status/status-view';
-import { catalogQuery, taxesQuery, valueDictsQuery } from './dicts-data';
+import { LawAnchor } from '../platform-dicts/law-list';
+import { catalogQuery, lawCatalogQuery, taxesQuery, valueDictsQuery } from './dicts-data';
+import { LawActOpen, LawActView } from './law-act-view';
 import { TaxGuide, VerifyPill } from './type-guide';
 import {
   BaseGuide,
@@ -66,6 +68,10 @@ const WIDTHS: Record<string, number> = {
   'en_rates.rate': 120,
   'en_rates.activity': 300,
   'en_rates.explain': 380,
+  'law_acts.short': 260,
+  'law_acts.edition': 120,
+  'law_acts.name': 380,
+  'law_acts.url': 110,
   'bases.name': 260,
   'bases.desc': 420,
   'regimes.name': 200,
@@ -106,6 +112,7 @@ const WIDTHS: Record<string, number> = {
 const STRONG: Partial<Record<OrgDictWindowId, string>> = {
   taxes: 'name',
   en_rates: 'activity',
+  law_acts: 'short',
   bases: 'name',
   regimes: 'name',
   benefits: 'name',
@@ -142,7 +149,18 @@ function dictColumns(id: OrgDictWindowId, t: Translate): GridColumn<PlatformDict
         c.type === 'date' && value(r, c.key) ? formatDateRu(value(r, c.key)) : value(r, c.key),
     };
     if (MONO.has(path)) column.className = MONO_CLASS;
-    if (id === 'statuses' && c.key === 'name') {
+    if (id === 'law_acts' && c.key === 'url') {
+      // «Открыть» — только у https-адреса (прототип lawOrgDef), без него — «адрес уточняется».
+      column.cell = (r) =>
+        value(r, 'href') ? (
+          <LawAnchor href={value(r, 'href')} small>
+            <Icon name="link" size="sm" />
+            {value(r, c.key)}
+          </LawAnchor>
+        ) : (
+          <span className="text-faint">{value(r, c.key)}</span>
+        );
+    } else if (id === 'statuses' && c.key === 'name') {
       column.cell = (r) => <StatusPill {...statusPillView(t, 'report', r.id)} />;
     } else if (STRONG[id] === c.key) {
       column.cell = (r) => (
@@ -164,6 +182,7 @@ const defaultSortOf = (id: OrgDictWindowId): ListSort | null =>
 const OPENS: ReadonlySet<OrgDictWindowId> = new Set([
   'taxes',
   'en_rates',
+  'law_acts',
   'bases',
   'regimes',
   'benefits',
@@ -171,11 +190,12 @@ const OPENS: ReadonlySet<OrgDictWindowId> = new Set([
   'organs',
 ]);
 
-/** Описание значения: название, строка под ним и содержимое. */
+/** Описание значения: название, строка под ним, содержимое и кнопки слева внизу (у акта — «Открыть»). */
 interface ValueView {
   title: string;
   sub: string;
   body: ReactNode;
+  foot?: ReactNode;
 }
 
 /** Описание значения по коду: справочники — из кеша (каталог, «Налоги и ставки», формы, ставки ЕН, УГНС). */
@@ -234,6 +254,18 @@ function useValueView(tile: DictTile) {
                 title: t('dicts.value.en_title', { code: x.code, rate: x.rate }),
                 sub: x.activity,
                 body: <SingleTaxRateGuide x={x} rates={rates} />,
+              }
+            : null;
+        }
+        case 'law_acts': {
+          const law = await client.fetchQuery(lawCatalogQuery);
+          const act = law.acts.find((a) => a.key === code);
+          return act
+            ? {
+                title: act.shortName || act.name,
+                sub: t('pdicts.law.act_sub'),
+                body: <LawActView act={act} catalog={law} />,
+                foot: <LawActOpen act={act} />,
               }
             : null;
         }
@@ -435,6 +467,7 @@ export function PlatformDictWindow({
           sub={view.data.sub}
           footer={
             <>
+              {view.data.foot}
               <div className="flex-1" />
               <button
                 type="button"

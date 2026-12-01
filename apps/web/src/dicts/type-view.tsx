@@ -37,7 +37,16 @@ interface Settings {
   version: number;
 }
 
-const settingsOf = (row: OrgReportTypeRow): Settings | null =>
+/**
+ * Настройки организации по виду: строка списка «Виды отчётов» или запись `typeSettingsQuery` (окно
+ * отчёта, план 01.12.2026, этап 2, П12); вид ещё не подключали — `enabled: false`, `version: null`.
+ */
+export type TypeViewRow = Pick<
+  OrgReportTypeRow,
+  'enabled' | 'version' | 'remindDays' | 'needFile' | 'needReceipt'
+>;
+
+const settingsOf = (row: TypeViewRow): Settings | null =>
   row.enabled && row.version !== null
     ? {
         remindDays: normalizeRemindDays(row.remindDays ?? []),
@@ -70,7 +79,7 @@ export function TypeView({
   onClose,
   onSaved,
 }: {
-  row: OrgReportTypeRow;
+  row: TypeViewRow;
   type: ReportType;
   catalog: Catalog;
   taxes: Taxes;

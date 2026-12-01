@@ -7,11 +7,13 @@
 
 /**
  * Справочники, которые видит организация, в порядке прототипа. «Ставки единого налога» — своя плитка
- * сразу после «Налогов и ставок», «Виды отчётов» ведут на вкладку «Виды отчётов».
+ * сразу после «Налогов и ставок», «Виды отчётов» ведут на вкладку «Виды отчётов». «Акты и редакции» —
+ * только просмотр (доработки 30.11.2026, ТЗ «Ссылки на закон», блок 2, пункт 3; план 01.12.2026, этап 2, П11).
  */
 export const ORG_DICT_IDS = [
   'taxes',
   'en_rates',
+  'law_acts',
   'types',
   'bases',
   'regimes',
@@ -40,6 +42,7 @@ export function isOrgDictId(value: string): value is OrgDictId {
  */
 const ID_BY_KEY: Readonly<Record<string, OrgDictId>> = {
   taxes: 'taxes',
+  lawActs: 'law_acts',
   reportTypes: 'types',
   bases: 'bases',
   regimes: 'regimes',
@@ -182,6 +185,7 @@ const col = (key: string, type: OrgDictColumnType = 'text'): OrgDictColumn => ({
 export const ORG_DICT_COLUMNS: Readonly<Record<OrgDictWindowId, readonly OrgDictColumn[]>> = {
   taxes: [col('code'), col('name'), col('about'), col('period', 'enum')],
   en_rates: [col('code'), col('rate'), col('activity'), col('explain')],
+  law_acts: [col('short'), col('edition'), col('name'), col('url')],
   bases: [col('name'), col('desc')],
   regimes: [col('name'), col('full'), col('acc')],
   benefits: [col('name'), col('gives')],
@@ -198,10 +202,12 @@ export const ORG_DICT_COLUMNS: Readonly<Record<OrgDictWindowId, readonly OrgDict
 };
 
 /**
- * Справочники в своём порядке, без сортировки по умолчанию (прототип `sort: null`): статусы — по шкале,
- * шаблоны — как в справочнике. Остальные — по первому столбцу (у календаря — по дате).
+ * Справочники в своём порядке, без сортировки по умолчанию (прототип `sort: null`): акты — как в
+ * «Актах и редакциях», статусы — по шкале, шаблоны — как в справочнике. Остальные — по первому столбцу
+ * (у календаря — по дате).
  */
 export const ORG_DICT_NATURAL_ORDER: ReadonlySet<OrgDictWindowId> = new Set([
+  'law_acts',
   'statuses',
   'templates',
 ]);

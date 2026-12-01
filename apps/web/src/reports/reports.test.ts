@@ -97,10 +97,16 @@ const actor = (
   ...o,
 });
 
-const menu = (r: ReportMenuRow, who: ReportActor = actor(), card = false) => {
+const menu = (
+  r: ReportMenuRow,
+  who: ReportActor = actor(),
+  card = false,
+  typeKnown?: (r: ReportMenuRow) => boolean,
+) => {
   const run = Object.fromEntries(
     [
       'open',
+      'type',
       'submit',
       'start',
       'confirm',
@@ -117,7 +123,7 @@ const menu = (r: ReportMenuRow, who: ReportActor = actor(), card = false) => {
       'not_required',
     ].map((k) => [k, vi.fn()]),
   ) as unknown as ReportMenuRun & Record<string, ReturnType<typeof vi.fn>>;
-  return { run, entries: reportMenuEntries({ t, actor: who, run, card })(r) };
+  return { run, entries: reportMenuEntries({ t, actor: who, run, card, typeKnown })(r) };
 };
 const items = (list: readonly ActionEntry[]) =>
   list.filter((x): x is ActionItem => !('separator' in x));
@@ -141,6 +147,30 @@ describe('меню отчёта (прототип reportActions)', () => {
     expect(run.submit).toHaveBeenCalledWith(r);
     // В карточке «Открыть карточку» нет.
     expect(labels(menu(r, actor(), true).entries)[0]).toBe('Отметить сданным');
+  });
+
+  it('«Подробнее о виде отчёта» — вторым после «Открыть карточку», в карточке — первым, у прежней версии тоже; вида нет — пункта нет (прототип v182)', () => {
+    const r = report();
+    const known = () => true;
+    const { run, entries } = menu(r, actor(), false, known);
+    expect(labels(entries).slice(0, 3)).toEqual([
+      'Открыть карточку',
+      'Подробнее о виде отчёта',
+      'Отметить сданным',
+    ]);
+    entry(entries, 'type')!.run();
+    expect(run.type).toHaveBeenCalledWith(r);
+    expect(labels(menu(r, actor(), true, known).entries)[0]).toBe('Подробнее о виде отчёта');
+    const old = { ...report({ status: 'submitted' }), superseded: true };
+    expect(labels(menu(old, actor(), false, known).entries).slice(0, 2)).toEqual([
+      'Открыть карточку',
+      'Подробнее о виде отчёта',
+    ]);
+    // Даже без прав на статус пункт доступен: форма вида только для просмотра.
+    expect(
+      entry(menu(r, actor({ changeStatus: false }), false, known).entries, 'type')?.disabled,
+    ).toBeFalsy();
+    expect(entry(menu(r, actor(), false, () => false).entries, 'type')).toBeUndefined();
   });
 
   it('без прав пункты видны бледными с причиной', () => {
