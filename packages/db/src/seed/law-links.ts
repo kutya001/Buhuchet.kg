@@ -194,13 +194,15 @@ export async function seedLawLinks(
               url: sql`excluded.url`,
               note: sql`excluded.note`,
               editions: sql`excluded.editions`,
+              sortOrder: sql`excluded.sort_order`,
               updatedAt: sql`now()`,
               version: sql`${lawActs.version} + 1`,
             },
             setWhere: sql`${lawActs.updatedBy} is null and (${lawActs.name}, ${lawActs.shortName},
               ${lawActs.edition}, ${lawActs.editionLaw}, ${lawActs.url}, ${lawActs.note},
-              ${lawActs.editions}) is distinct from (excluded.name, excluded.short_name,
-              excluded.edition, excluded.edition_law, excluded.url, excluded.note, excluded.editions)`,
+              ${lawActs.editions}, ${lawActs.sortOrder}) is distinct from (excluded.name,
+              excluded.short_name, excluded.edition, excluded.edition_law, excluded.url, excluded.note,
+              excluded.editions, excluded.sort_order)`,
           })
           .returning({ inserted: sql<boolean>`(xmax = 0)` })
       : await insert.onConflictDoNothing().returning({ inserted: sql<boolean>`true` });

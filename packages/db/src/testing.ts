@@ -196,7 +196,13 @@ export async function seedTaxes(db: Db): Promise<void> {
   const refDB = await readSpecJson<Record<string, unknown>>('data/refDB.json');
   await db
     .insert(platformReference)
-    .values({ key: 'taxes', payload: refDB.taxes, checksum: 'test', source: 'test' })
+    // Как после настоящего наполнения: ссылки на закон — в `law_links`, не в разделе.
+    .values({
+      key: 'taxes',
+      payload: referenceSections(refDB).taxes,
+      checksum: 'test',
+      source: 'test',
+    })
     .onConflictDoNothing();
 }
 
