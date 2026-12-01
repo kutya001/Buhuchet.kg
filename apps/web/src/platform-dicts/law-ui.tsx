@@ -128,12 +128,7 @@ export function LawBox({
   const acts = useQuery({ ...lawActsQuery, enabled: code !== null });
   const dialog = useLawLinksDialog();
   return (
-    <Field
-      id={`${id}-law`}
-      label={t('pdicts.law.box')}
-      hint={code === null ? undefined : t('pdicts.law.box_hint')}
-      full
-    >
+    <Field id={`${id}-law`} label={t('pdicts.law.box')} hint={t('pdicts.law.box_hint')} full>
       {(c) =>
         code === null ? (
           <div id={c.id} className="text-[12px] text-muted" data-law-box="new">

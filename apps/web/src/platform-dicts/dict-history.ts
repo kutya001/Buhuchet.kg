@@ -128,8 +128,12 @@ function loadHistoryText(dict: IoDict, item: Item, t: Translate): string | null 
  * lawEditDlg, pdLog): окно «Ссылки на закон» — «Виды отчётов: «НДС» — ссылки на закон: было 1, стало 2»,
  * загрузка из Excel — «… — ссылка на закон № 2 изменена загрузкой из Excel».
  */
+const LAW_HIST_DICTS = ['taxes', 'types', 'regimes', 'benefits', 'enrates'] as const;
+
 function lawHistoryText(dict: string, item: Item, t: Translate): string | null {
-  const title = t(`pdicts.title.${dict}` as UiTextKey);
+  const title = (LAW_HIST_DICTS as readonly string[]).includes(dict)
+    ? t(`pdicts.law.hist_dict.${dict as (typeof LAW_HIST_DICTS)[number]}`)
+    : t(`pdicts.title.${dict}` as UiTextKey);
   const name = item.label;
   const law = item.changes.find((c) => c.field === 'law');
   if (law) {

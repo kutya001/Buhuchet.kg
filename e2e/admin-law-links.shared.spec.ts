@@ -65,7 +65,7 @@ async function typeRow(page: Page, isMobile: boolean, text: string) {
 }
 
 test.describe('Админка: ссылки на закон', () => {
-  test('«Акты и редакции»: список актов с числом ссылок', async ({ page, baseURL }) => {
+  test('«Акты и редакции»: список актов', async ({ page, baseURL }) => {
     await platformAdmin(page.request, new URL(baseURL!).origin);
     await page.goto('/app/pdicts/acts');
     const grid = page.locator('[data-law-acts]');

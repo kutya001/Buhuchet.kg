@@ -192,7 +192,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Акты и реда
       ['http', { url: 'http://cbd.minjust.gov.kg/1/edition/1/ru' }, 'url', 'url'],
       ['javascript:', { url: 'javascript:alert(1)' }, 'url', 'url'],
       ['data:', { url: 'data:text/html,<b>x</b>' }, 'url', 'url'],
-      ['U+202E', { shortName: 'Кодекс‮тxet' }, 'shortName', 'chars'],
+      ['U+202E', { shortName: 'Кодекс\u202Eтxet' }, 'shortName', 'chars'],
     ];
     for (const [what, patch, field, problem] of bad) {
       const res = await send('PUT', `${ACTS}/apiAct`, {
@@ -267,7 +267,9 @@ describe.skipIf(!databaseAvailable())('Админка → «Акты и реда
       ['http', { url: 'http://cbd.minjust.gov.kg/3-39/edition/57656/ru' }, 'url', 'url'],
       ['javascript:', { url: 'javascript:alert(1)' }, 'url', 'url'],
       ['data:', { url: 'data:text/html;base64,PGI+' }, 'url', 'url'],
-      ['U+202E', { place: 'ст. 1‮' }, 'place', 'chars'],
+      ['U+202E', { place: 'ст. 1\u202E' }, 'place', 'chars'],
+      ['U+0000', { place: 'ст.\u0000 1' }, 'place', 'chars'],
+      ['U+061C', { opensAt: 'глава\u061C 1' }, 'opensAt', 'chars'],
       ['нет акта', { act: 'noSuchAct' }, 'act', 'act'],
     ];
     for (const [what, patch, field, problem] of bad) {
@@ -434,7 +436,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Акты и реда
       version: first.version + 1,
     });
 
-    // Неизвестная запись и ссылка с адресом не https — ошибки строк, ничего не применяется.
+    // Неизвестная запись — ошибка строки, ничего не применяется.
     const wrong = rows.map((r) => [...r]);
     wrong[0]![codeCol] = 'NOPE#1';
     const p = await preview('lawlinks', ioTsv([data.header, ...wrong]));
@@ -452,6 +454,56 @@ describe.skipIf(!databaseAvailable())('Админка → «Акты и реда
     expect((await errorOf(refused)).code).toBe('load_changed_after');
     expect((await links('taxes', 'НАЛ-01')).links[0]!.place).toBe('ст. 1 (из окна)');
   });
+  it('Excel ссылок: неизвестный акт — ошибка строки; правка и новый номер, откат возвращает только записи загрузки, правка другой записи после загрузки остаётся', async () => {
+    const data = await file('lawlinks');
+    const col = (key: keyof typeof UI_TEXTS) => data.header.indexOf(title(key));
+    const [codeCol, actCol, placeCol] = [
+      col('pdicts.io.col.code'),
+      col('pdicts.law.col.act'),
+      col('pdicts.law.col.place'),
+    ];
+    const target = data.rows.find((r) => /^НАЛ-(?!01#)/.test(r[codeCol] ?? ''))!;
+    const record = target[codeCol]!.split('#')[0]!;
+    const before = await links('taxes', record);
+    expect(before.links.length).toBeGreaterThan(0);
+
+    const wrongAct = data.rows.map((r) => [...r]);
+    wrongAct.find((r) => r[codeCol] === target[codeCol])![actCol] = 'Нет такого акта';
+    const refused = await preview('lawlinks', ioTsv([data.header, ...wrongAct]));
+    expect(refused.errors.length).toBeGreaterThan(0);
+    expect(refused.change).toEqual([]);
+
+    const rows = data.rows.map((r) => [...r]);
+    rows.find((r) => r[codeCol] === `${record}#1`)![placeCol] = 'ст. 2 (из Excel)';
+    const added = data.header.map(() => '');
+    added[codeCol] = `${record}#${before.links.length + 1}`;
+    added[actCol] = 'nk';
+    added[placeCol] = 'ст. 3 (новая из Excel)';
+    const applied = await apply('lawlinks', ioTsv([data.header, ...rows, added]));
+    expect({ change: applied.preview.change.length, add: applied.preview.add.length }).toEqual({
+      change: 1,
+      add: 1,
+    });
+    const loaded = await links('taxes', record);
+    expect(loaded.links).toHaveLength(before.links.length + 1);
+    expect(loaded.links[0]!.place).toBe('ст. 2 (из Excel)');
+    expect(loaded.links.at(-1)).toMatchObject({ act: 'nk', place: 'ст. 3 (новая из Excel)' });
+
+    // Другая запись, которую загрузка не трогала, правится после загрузки.
+    const other = await links('report_types', 'nds');
+    const kept = await saveLinks('report_types', 'nds', {
+      expect: expectOf(other),
+      links: [...other.links.map(body), { ...LINK, place: 'ст. 4 (после загрузки)' }],
+    });
+    expect(kept.status, await kept.clone().text()).toBe(200);
+
+    const back = await rollback(applied.load.id);
+    expect(back.status, await back.clone().text()).toBe(200);
+    const restored = await links('taxes', record);
+    expect(restored.links.map(body)).toEqual(before.links.map(body));
+    expect((await links('report_types', 'nds')).links.at(-1)!.place).toBe('ст. 4 (после загрузки)');
+  });
+
   it('удаление записи справочника уносит её ссылки, в истории записи — удаление', async () => {
     const PD = '/api/admin/platform-dicts';
     const created = await send('POST', `${PD}/benefits`, {

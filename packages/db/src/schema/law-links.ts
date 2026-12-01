@@ -37,9 +37,15 @@ const httpsOnly = (column: string) =>
  * можно подделать (U+202E переворачивает текст), поэтому база их не принимает (этап 1, П7, П9).
  * `lines` — переводы строк и табуляция можно (примечание акта).
  */
-const BAD_CHARS = '\\u0001-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069';
+const BAD_CHARS =
+  '\\u0001-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069';
 const BAD_CHARS_LINES =
-  '\\u0001-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069';
+  '\\u0001-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069';
+/** Пробелы вне ASCII в адресе: `[:space:]` в `httpsOnly` при правиле сравнения «C» — только ASCII. */
+const noWideSpace = (column: string) =>
+  sql.raw(
+    `coalesce(${column}, '') !~ '[\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]'`,
+  );
 const clean = (column: string, lines = false) =>
   `coalesce(${column}, '') !~ '[${lines ? BAD_CHARS_LINES : BAD_CHARS}]'`;
 
@@ -78,6 +84,7 @@ export const lawActs = pgTable(
     check('law_acts_key_check', sql`${t.key} ~ '^[A-Za-z][A-Za-z0-9]*$'`),
     check('law_acts_names_check', sql`btrim(${t.name}) <> '' and btrim(${t.shortName}) <> ''`),
     check('law_acts_url_check', httpsOnly('url')),
+    check('law_acts_url_space_check', noWideSpace('url')),
     check('law_acts_editions_check', sql`jsonb_typeof(${t.editions}) = 'object'`),
     // Номера редакций на сайте Минюста — целые больше нуля: перевод ставит номер в адрес (этап 1, П9).
     check(
@@ -140,6 +147,7 @@ export const lawLinks = pgTable(
     check('law_links_place_check', sql`btrim(${t.place}) <> ''`),
     check('law_links_record_check', sql`btrim(${t.recordCode}) <> ''`),
     check('law_links_url_check', httpsOnly('url')),
+    check('law_links_url_space_check', noWideSpace('url')),
     check(
       'law_links_text_check',
       sql.raw(

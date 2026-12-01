@@ -194,6 +194,12 @@ export const PLATFORM_DICTS_LAW_TEXTS = {
   },
 
   // «История изменений» (прототип pdLog).
+  // Начало строки истории ссылок — короткое название справочника, как pdLog прототипа (law-admin.js).
+  'pdicts.law.hist_dict.taxes': { ru: 'Налоги', section: S },
+  'pdicts.law.hist_dict.types': { ru: 'Виды отчётов', section: S },
+  'pdicts.law.hist_dict.regimes': { ru: 'Режимы', section: S },
+  'pdicts.law.hist_dict.benefits': { ru: 'Льготы и статусы', section: S },
+  'pdicts.law.hist_dict.enrates': { ru: 'Ставки единого налога', section: S },
   'pdicts.hist.law': {
     ru: '{dict}: «{name}» — ссылки на закон: было {from}, стало {to}',
     section: S,

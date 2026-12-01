@@ -49,11 +49,12 @@ export function lawEditionText(date: string | null | undefined): string {
  * переворачивает «ст. 423»). Тот же набор проверяет база (миграция 0184). `LAW_BAD_CHARS_LINES` — для
  * примечания акта: переводы строк и табуляция в нём можно.
  */
-// eslint-disable-next-line no-control-regex -- управляющие знаки и есть то, что ищем
-export const LAW_BAD_CHARS = /[\u0001-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+export const LAW_BAD_CHARS =
+  // eslint-disable-next-line no-control-regex -- управляющие знаки и есть то, что ищем
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
 export const LAW_BAD_CHARS_LINES =
   // eslint-disable-next-line no-control-regex -- то же, кроме переводов строк и табуляции
-  /[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
 
 /** Пределы длины — как проверки базы (миграция 0184). */
 export const LAW_LIMITS = {

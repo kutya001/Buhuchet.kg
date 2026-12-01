@@ -338,7 +338,7 @@ describe('«История изменений»: ссылки на закон и
     );
     const edit = item({ label: 'Упрощённый', changes: [{ field: 'lawEdit', to: 2 }] });
     expect(dictHistoryText('regimes', edit, t)).toBe(
-      'Режимы налогообложения: «Упрощённый» — ссылка на закон № 2 изменена загрузкой из Excel',
+      'Режимы: «Упрощённый» — ссылка на закон № 2 изменена загрузкой из Excel',
     );
     const rate = item({
       section: 'enrates',

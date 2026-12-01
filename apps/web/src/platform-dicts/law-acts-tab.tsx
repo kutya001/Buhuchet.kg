@@ -435,7 +435,11 @@ function LawActDialog({
     };
     setErrors(found);
     if (Object.keys(found).length) return;
-    if (!dirty && current) return onClose();
+    if (!dirty && current) {
+      // Без правок — «Сохранено», как lawActDlg прототипа.
+      toast(t('pdicts.law.saved'));
+      return onClose();
+    }
     const body = {
       shortName: value.shortName,
       name: value.name,

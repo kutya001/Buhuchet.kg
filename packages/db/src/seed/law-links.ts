@@ -54,7 +54,7 @@ const ActSchema = z
     editionLaw: z.string().nullable().default(''),
     url: Url,
     note: z.string().nullable().default(''),
-    editions: z.record(z.string(), z.number().int()).default({}),
+    editions: z.record(z.string(), z.number().int().positive()).default({}),
   })
   .strict();
 

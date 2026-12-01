@@ -18101,6 +18101,10 @@
           "name": "law_acts_url_check",
           "value": "(url is null or url ~* '^https://[^[:space:]\"''<>]+$')"
         },
+        "law_acts_url_space_check": {
+          "name": "law_acts_url_space_check",
+          "value": "coalesce(url, '') !~ '[\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]'"
+        },
         "law_acts_editions_check": {
           "name": "law_acts_editions_check",
           "value": "jsonb_typeof(\"law_acts\".\"editions\") = 'object'"
@@ -18111,7 +18115,7 @@
         },
         "law_acts_text_check": {
           "name": "law_acts_text_check",
-          "value": "coalesce(name, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(short_name, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(edition_law, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(url, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(note, '') !~ '[\\u0001-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and length(name) <= 500 and length(short_name) <= 200 and length(edition_law) <= 300 and coalesce(length(url), 0) <= 500 and length(note) <= 2000"
+          "value": "coalesce(name, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(short_name, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(edition_law, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(url, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(note, '') !~ '[\\u0001-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and length(name) <= 500 and length(short_name) <= 200 and length(edition_law) <= 300 and coalesce(length(url), 0) <= 500 and length(note) <= 2000"
         }
       },
       "isRLSEnabled": true
@@ -18348,9 +18352,13 @@
           "name": "law_links_url_check",
           "value": "(url is null or url ~* '^https://[^[:space:]\"''<>]+$')"
         },
+        "law_links_url_space_check": {
+          "name": "law_links_url_space_check",
+          "value": "coalesce(url, '') !~ '[\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]'"
+        },
         "law_links_text_check": {
           "name": "law_links_text_check",
-          "value": "coalesce(place, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(url, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(opens_at, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(record_code, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and length(place) <= 200 and length(opens_at) <= 200 and coalesce(length(url), 0) <= 500"
+          "value": "coalesce(place, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(url, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(opens_at, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and coalesce(record_code, '') !~ '[\\u0001-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]' and length(place) <= 200 and length(opens_at) <= 200 and coalesce(length(url), 0) <= 500"
         }
       },
       "isRLSEnabled": true

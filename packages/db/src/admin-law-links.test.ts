@@ -147,6 +147,62 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон в Адми�
     expect(await db.admin.db.select().from(lawActs).where(eq(lawActs.key, 'plain'))).toEqual([]);
   });
 
+  it('каждая функция записи напрямую: без пользователя и не администратору — пусто, данные не меняются; search_path задан, PUBLIC не зовёт', async () => {
+    const code = await typeCode();
+    const before = await asAdmin((tx) => recordLawLinks(tx, 'report_types', code));
+    const first = before[0]!;
+    const acts = async () =>
+      db.admin.db.select({ key: lawActs.key, version: lawActs.version }).from(lawActs);
+    const actsBefore = await acts();
+    const nk = actsBefore.find((a) => a.key === 'nk')!;
+    const row = JSON.stringify(link({ place: 'Взлом' }));
+    const actRow = JSON.stringify({ name: 'Взлом', shortName: 'Взлом', editions: {} });
+    const calls = [
+      sql`select app.admin_law_act_save('hack', ${actRow}::jsonb, null)::text as v`,
+      sql`select app.admin_law_act_save('nk', ${actRow}::jsonb, ${nk.version}::int)::text as v`,
+      sql`select app.admin_law_act_delete('nk', ${nk.version}::int)::text as v`,
+      sql`select app.admin_law_links_replace('report_types', ${code}, ${JSON.stringify(
+        before.map((l) => ({ id: l.id, version: l.version })),
+      )}::jsonb, ${`[${row}]`}::jsonb)::text as v`,
+      sql`select app.admin_law_link_update(${first.id}::uuid, ${first.version}::int, ${row}::jsonb)::text as v`,
+      sql`select app.admin_law_link_append('report_types', ${code}, ${row}::jsonb)::text as v`,
+      sql`select app.admin_law_link_delete(${first.id}::uuid, ${first.version}::int)::text as v`,
+      sql`select app.admin_law_links_drop('report_types', ${code})::text as v`,
+    ];
+    for (const call of calls) {
+      const [none] = await db.app.db.execute<{ v: string | null }>(call);
+      expect(none!.v).toBeNull();
+      const [plain] = await asPlain((tx) => tx.execute<{ v: string | null }>(call));
+      expect(plain!.v).toBeNull();
+    }
+    expect(await asAdmin((tx) => recordLawLinks(tx, 'report_types', code))).toEqual(before);
+    expect(await acts()).toEqual(actsBefore);
+
+    const fns = await db.admin.db.execute<{
+      name: string;
+      config: string[] | null;
+      definer: boolean;
+      pub: boolean;
+    }>(sql`
+      select p.proname as name, p.proconfig as config, p.prosecdef as definer,
+        has_function_privilege('public', p.oid, 'execute') as pub
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'app' and p.proname like 'admin_law_%'`);
+    expect(fns.map((f) => f.name).sort()).toEqual([
+      'admin_law_act_delete',
+      'admin_law_act_save',
+      'admin_law_link_append',
+      'admin_law_link_delete',
+      'admin_law_link_update',
+      'admin_law_links_drop',
+      'admin_law_links_replace',
+    ]);
+    for (const f of fns) {
+      expect(f, f.name).toMatchObject({ definer: true, pub: false });
+      expect(f.config, f.name).toContain('search_path=pg_catalog, pg_temp');
+    }
+  });
+
   it('акт: новый, правка по версии, устаревшая версия и занятый ключ; история раздела', async () => {
     const value = {
       key: 'tk2',
