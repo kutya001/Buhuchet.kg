@@ -857,6 +857,10 @@ test.describe('Этап 3: страница контрагента — разд�
     ]);
     await rows.first().click();
     const first = page.getByRole('dialog', { name: names.get(order[0]!) });
+    // «›» — только когда окно открылось и прочитало свой файл, как в одиночном шаге выше: нажатие сразу
+    // после открытия на телефоне однажды не дало второго окна (docs/typical-mistakes.md № 104).
+    await expect(first.locator(`[data-file-viewer="${order[0]}"]`)).toBeVisible();
+    await expect(first.locator('[data-fv="pdf"] iframe')).toHaveAttribute('src', /^blob:/);
     await expect(first.locator('[data-fv-prev]')).toBeDisabled();
     await first.locator('[data-fv-next]').click();
     const second = page.getByRole('dialog', { name: names.get(order[1]!) });
