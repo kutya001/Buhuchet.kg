@@ -76,6 +76,12 @@
 .rm-ovt th.sel,.rm-ovt td.sel{background:var(--sel)}
 .rm-ovt thead th.sel .linkbtn{color:var(--text)}
 .rm-ovt tfoot th,.rm-ovt tfoot td{border-top:1px solid var(--border-strong);border-bottom:0}
+/* Доработки 03.12.2026: название вида — кнопка отбора; строка выбранного вида выделена; на ПК строка и столбец под курсором подсвечены */
+.rm-ovt .rm-on{all:unset;box-sizing:border-box;display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;border-radius:6px}
+.rm-ovt .rm-on:hover{text-decoration:underline}.rm-ovt .rm-on:focus-visible{outline:2px solid var(--b-blue);outline-offset:1px}
+.rm-ovt tbody tr.on>*{background:var(--sel)}.rm-ovt tbody tr.on>th:first-child{background:linear-gradient(var(--sel),var(--sel)),var(--raised);font-weight:650}
+@media (hover:hover){.rm-ovt :is(tbody,tfoot) tr:hover>*,.rm-ovt .ch{background:var(--row-hover)}
+  .rm-ovt :is(tbody,tfoot) tr:hover>th:first-child,.rm-ovt th.ch:first-child{background:linear-gradient(var(--row-hover),var(--row-hover)),var(--raised)}}
 .rm-ob{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:44px;padding:1px 6px;border-radius:6px;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;line-height:20px}
 .rm-ob .ic{width:12px;height:12px}
 .rm-ob:hover{box-shadow:inset 0 0 0 1px currentColor}
