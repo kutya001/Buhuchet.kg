@@ -588,6 +588,17 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     Object.entries(A).forEach(([id,ua])=>{const a=(R.kbArticles||[]).findIndex(x=>x.id===id),b=(r.kbArticles||[]).find(x=>x.id===id);if(b&&a>=0&&(R.kbArticles[a]._ua||null)===ua)R.kbArticles[a]=structuredClone(b)});
     const a=(R.kbSteps||[]).find(x=>x.id==='rtabs'),b=(r.kbSteps||[]).find(x=>x.id==='rtabs');if(a&&b&&a.t==='Посмотреть вкладки «На неделе», «По месяцам», «Просрочено», «Ожидают подтверждения» и «Календарь»')a.t=b.t;
     const U=(R.kbUi||{}).tabs,RU=(r.kbUi||{}).tabs||{};if(U&&U['reports.week']==='Отчёты, которые нужно сдать или оплатить на этой неделе. С неё бухгалтер начинает день.')U['reports.week']=RU['reports.week']}
+  // Доработки 03.12.2026, П3 (значок «?» вместо «Подробнее о виде» в окне отчёта): статья a8, шаг rtype и показ sh-rtype из refDB.json — если их не меняли
+  if(!db.meta.qt0312){db.meta.qt0312=1;const R=db.ref;
+    const a=(R.kbArticles||[]).findIndex(x=>x.id==='a8'),b=(r.kbArticles||[]).find(x=>x.id==='a8');if(b&&a>=0&&R.kbArticles[a]._ua==='2026-12-03 19:49')R.kbArticles[a]=structuredClone(b);
+    const s0=(R.kbSteps||[]).find(x=>x.id==='rtype'),s1=(r.kbSteps||[]).find(x=>x.id==='rtype');
+    if(s0&&s1){if(s0.t==='Открыть «Подробнее о виде» и ссылку на закон')s0.t=s1.t;if(s0.w==='В окне отчёта под названием — «Подробнее о виде»: описание вида, налоги и строка «Закон» со ссылкой на статью.')s0.w=s1.w}
+    const h0=(R.kbShows||[]).find(x=>x.id==='sh-rtype'),h1=(r.kbShows||[]).find(x=>x.id==='sh-rtype');
+    if(h0&&h1){const i0=(h0.items||[]).findIndex(x=>x.s==='#rc-type'&&x.t==='«Подробнее о виде»'),n=(h1.items||[]).find(x=>x.s==='#rc-type');if(i0>=0&&n)h0.items[i0]=structuredClone(n)}}
+  // Доработки 03.12.2026, часть Б, блок 2: новое право «Массово изменять параметры контрагентов» — после «Отправлять в архив…»; заранее только у владельца
+  if(!db.meta.bulk0312){db.meta.bulk0312=1;const ps=db.ref.permissions,np=(r.permissions||[]).find(x=>x.id==='cpBulk');
+    if(Array.isArray(ps)&&np&&!ps.some(x=>x.id==='cpBulk')){const i=ps.findIndex(x=>x.id==='cpArchive');ps.splice(i<0?ps.length:i+1,0,structuredClone(np))}
+    const ow=(db.roles||[]).find(x=>x.id==='owner');if(ow&&Array.isArray(ow.perms)&&!ow.perms.includes('cpBulk'))ow.perms.push('cpBulk')}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   if(db.organization&&db.organization.repConfirm==null)db.organization.repConfirm=true;
   if(db.organization&&db.organization.taskConfirm==null)db.organization.taskConfirm=true;

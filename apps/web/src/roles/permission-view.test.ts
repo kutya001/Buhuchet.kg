@@ -58,7 +58,7 @@ describe('группы прав роли', () => {
     const cps = groups.find((g) => g.id === 'cps')!;
     expect({ count: cps.count, total: cps.total, view: cps.view }).toEqual({
       count: 2,
-      total: 9,
+      total: 10,
       view: 'cpView',
     });
     expect(groups.find((g) => g.id === 'tasks')).toMatchObject({ count: 1, total: 3 });
@@ -142,7 +142,7 @@ describe('«Выбрать все» и «Снять все» в группе', (
     const next = toggleGroup(catalog, 'cps', new Set(), lockWith(MANAGER), 'select');
     expect(next.has('cpView')).toBe(true);
     expect(next.has('archiveRest')).toBe(false);
-    expect(next.size).toBe(8);
+    expect(next.size).toBe(9);
     expect(toggleGroup(catalog, 'org', new Set(), lockWith(OWNER), 'select').size).toBe(0);
   });
 

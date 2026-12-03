@@ -105,6 +105,16 @@ function compatible(t,cp){
     if(er.length&&er.every(e=>rtParts(e.x,e.v).every(p=>EN_ZERO.includes(p.pct))))return `ЕНД не сдают плательщики единого налога по ставке ${er.map(e=>`${e.code} · ${rtTxt(e.x,e.v)}`).join(', ')} (ст. 106)`}
   return '';
 }
+// Доработки 03.12.2026, П1–П2: развёрнутая причина «не подходит» и что сделать — {why, todo}; null, если вид назначить можно.
+// Причины те же, что у compatible(); форма собственности вида (pkWho в «Подборе отчётов») — тоже
+function compatHelp(t,cp){const why=compatible(t,cp),rs=regsOf(cp);
+  if(!why){if(typeof pkWho==='function'&&cp.form&&!pkWho(t,cp))return {why:`Вид «${t.short}» сдают: ${whoText(t.who)}. У контрагента форма собственности «${cp.form}», поэтому назначить его нельзя.`,todo:'если форма собственности указана неверно, исправьте её в карточке — «Изменить» → «Форма собственности».'};return null}
+  if(t.who==='org'&&cp.form&&formEnd(cp)==='ip')return {why:'Этот вид — для организаций, а контрагент — ИП.',todo:'назначьте «ЕНД для ИП».'};
+  if(t.who==='ip'&&cp.form&&formEnd(cp)!=='ip')return {why:'Этот вид — для ИП, а контрагент — организация.',todo:'назначьте «ЕНД для организаций».'};
+  if(t.kind==='regime'&&rs.length&&!t.regimes.some(r=>rs.includes(r)))return {why:`Вид «${t.short}» сдают на режиме: ${t.regimes.join(', ')}. У контрагента режим «${rs.join(' + ')}», поэтому назначить его нельзя.`,todo:'если контрагент перешёл на другой режим или ведёт второй, укажите это в карточке — «Изменить» → «Налоговый режим» или «Дополнительный режим»; после сохранения вид станет доступен.'};
+  return {why:why+'.',todo:'ничего — этот отчёт контрагенту не нужен; он станет доступен, если режим или ставка изменятся.'}}
+const compatTxt=h=>h?`${h.why} Что сделать: ${h.todo}`:'';
+const compatBox=h=>h?`<div class="note warn pk-off">${ic('ban')}<span><b>Почему не подходит и что сделать</b><br>${esc(h.why)}<br><b>Что сделать:</b> ${esc(h.todo)}</span></div>`:'';
 const benOf=cp=>(cp.ben||[]).map(n=>DICT.benefits.items.find(b=>b.name===n)).filter(Boolean);
 /* Подсказка по льготам: какие выбранные виды статус делает ненужными и какие добавляет; решение за бухгалтером */
 function benHint(cp,sel){const bs=benOf(cp);if(!bs.length)return '';const ids=[...sel];const out=[];
