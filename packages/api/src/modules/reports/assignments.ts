@@ -212,7 +212,7 @@ function refuseContractor(cp: { serviceStatus: string; kind: string }): void {
   if (cp.kind === 'oneoff') apiFail(409, 'contractor_oneoff', REPORT_MESSAGES.contractor_oneoff);
 }
 
-// ОТКЛОНЕНИЕ: docs/deviations.md#О-128
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-129
 export const assignmentPeriodsRoute = createRoute({
   method: 'get',
   path: '/assignments/periods',

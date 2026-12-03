@@ -77,7 +77,7 @@ export async function assignFromCurrent(target: MatrixAssignTarget) {
 const ROW =
   'flex items-center gap-2.5 border-b border-line py-2 text-[12px] font-semibold tracking-[.01em] text-muted last:border-b-0';
 
-// ОТКЛОНЕНИЕ: docs/deviations.md#О-128
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-129
 /**
  * Окно галочки «Кто что сдаёт» (прототип v184 `mxAsgDlg`): «С текущего периода (…)» — как прежняя
  * галочка; «С прошлого периода» — один из прошлых периодов вида (у ежемесячного 12, квартального 4,
