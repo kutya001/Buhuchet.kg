@@ -44,12 +44,17 @@ const CKG=[
   {id:'assign',star:1,perm:'assign',done:()=>CPS.some(c=>c.assign.length),go:G('reports','matrix','#add-btn','#fab',()=>massAssignDlg())},
   {id:'matrix',learn:1,at:['reports.matrix'],go:G('reports','matrix','#mbody')},
   {id:'rtabs',learn:1,at:['reports.week'],go:G('reports','week','#tabs')},
+  // Уроки v185 (просьба заказчика 03.12.2026): «По месяцам» и «Календарь» отчётов
+  {id:'rmon',learn:1,at:['reports.months'],go:G('reports','months','#mbody .rm-ov, #mbody')},
+  {id:'rcal',learn:1,at:['reports.calendar'],go:G('reports','calendar','#mbody .calw')},
   {id:'submit',star:1,staff:1,perm:'changeStatus',done:()=>REPORTS.some(r=>r.status==='Сдан'),go:G('reports','week','#mbody .gscroll, #mbody .gcards',null,()=>{const r=payFirstOn()&&subPick();if(r)openReport(r);else ckFlash('#mbody .gscroll, #mbody .gcards')})},
   {id:'accept',staff:1,perm:'repConfirm',feat:()=>repConfOn(),done:()=>REPORTS.some(r=>r.status==='Сдан'&&r.confAt&&EMP.some(e=>e.id===r.confBy)),go:G('reports','waiting','#mbody .gscroll, #mbody .gcards')},
   {id:'bulk',learn:1,hit:'bulk',go:G('reports','all','#mbody .gscroll, #mbody .gcards')},
   {id:'ver',learn:1,done:()=>REPORTS.some(r=>r.ver>0),go:G('reports','all','#mbody .gscroll, #mbody .gcards')},
   {id:'na',learn:1,done:()=>REPORTS.some(r=>r.status==='Не требуется'),go:G('reports','all','#mbody .gscroll, #mbody .gcards')},
-  {id:'scale',learn:1,hit:'hist',go:G('reports','all','#mbody .gscroll, #mbody .gcards')}]},
+  {id:'scale',learn:1,hit:'hist',go:G('reports','all','#mbody .gscroll, #mbody .gcards')},
+  // «Подробнее о виде» и «Закон» — в окне отчёта; шаг засчитывается показом или статьёй
+  {id:'rtype',learn:1,go:G('reports','all','#mbody .gscroll, #mbody .gcards')}]},
  {id:'money',feat:()=>feat('taxpay'),items:[
   {id:'in',star:1,staff:1,perm:'money',done:()=>OPS.some(o=>o.kind==='in'),go:G('reports','week','[data-recv], #mbody .gscroll, #mbody .gcards')},
   {id:'split',perm:'money',done:()=>OPS.some(o=>o.kind==='in'&&o.alloc&&o.alloc.length>1),go:G('fin','journal','#add-btn','#fab',()=>inDlg())},
@@ -63,7 +68,11 @@ const CKG=[
   {id:'feepause',learn:1,hit:'cp.fee',go:G('cps','all','#mbody .gscroll, #mbody .gcards')}]},
  {id:'tasks',feat:()=>feat('tasks'),items:[
   {id:'mtask',perm:'tasksCreate',done:()=>TASKS.some(t=>!t.reg),go:G('tasks','byme','#add-btn','#fab',()=>taskDlg())},
+  // «Поставить задачу с повтором»: «Перейти» открывает новую задачу, как у «Поставить первую ручную задачу» (до v185 шаг вёл никуда)
+  {id:'trep',perm:'tasksCreate',go:G('tasks','byme','#add-btn','#fab',()=>taskDlg())},
+  {id:'tser',learn:1,perm:'tasksCreate',at:['tasks.series'],go:G('tasks','series','#mbody .gscroll, #mbody .gcards, #mbody')},
   {id:'daymonth',learn:1,staff:1,at:['tasks.mine','tasks.overdue','tasks.all'],go:G('tasks','mine','.kd-legend')},
+  {id:'tcal',learn:1,at:['tasks.cal'],go:G('tasks','cal','#mbody .calw')},
   {id:'tdone',staff:1,done:()=>TASKS.some(t=>['Выполнена','Не выполнена','На подтверждении','Подтверждена'].includes(t.status)),go:G('tasks','mine','#mbody .gscroll, #mbody .gcards')},
   {id:'tconf',perm:'tasksConfirm',done:()=>TASKS.some(t=>t.confBy===S.me||t.reworkBy===S.me),go:G('tasks','mine','#mbody .plates, #mbody')}]},
  {id:'projects',perm:'projects',feat:()=>feat('projects'),items:[
@@ -91,6 +100,8 @@ const CKG=[
   {id:'dmtok',feat:()=>!dmDemo(),go:G('dm','tok','#add-btn','#fab',()=>{if(ORG.apiOn)dmNewDlg();else ckFlash('#mbody .note.red')})}]},
  {id:'home',items:[
   {id:'today',learn:1,at:['home.today'],go:G('home','today','#mbody .plates')},
+  {id:'hcal',learn:1,at:['home.today'],go:G('home','today','#home-cal')},
+  {id:'hact',learn:1,at:['home.today'],go:G('home','today','#mbody .home-act')},
   {id:'anl',learn:1,perm:'fee',feat:()=>feat('fee'),at:['home.analytics'],go:G('home','analytics','#mbody')}]},
  {id:'lists',items:[
   {id:'search',learn:1,staff:1,hit:'search',go:G(null,null,'.search,#q-open','#q-open')},

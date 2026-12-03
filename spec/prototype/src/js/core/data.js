@@ -577,6 +577,11 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     const sig=h=>(h.items||[]).map(x=>String(x.t||x.auto||'')).join('|');
     Object.entries(O.shows).forEach(([id,old])=>{const i=(R.kbShows||[]).findIndex(x=>x.id===id),b=(r.kbShows||[]).find(x=>x.id===id);if(b&&i>=0&&sig(R.kbShows[i])===old)R.kbShows[i]=structuredClone(b)});
     const U=(R.kbUi||{}).ui,RU=(r.kbUi||{}).ui||{};if(U)Object.entries(O.ui).forEach(([k,old])=>{if(U[k]===old)U[k]=RU[k]})}
+  // v185 (просьба заказчика 03.12.2026: новые уроки): шаги и показы календаря, «Ждут моих действий», «По месяцам», «Подробнее о виде» и «Повторы» —
+  // у данных, сохранённых в браузере раньше, недостающие записи из refDB по коду; изменённое администратором не трогается
+  if(!db.meta.kb185){db.meta.kb185=1;const R=db.ref;
+    const add=(k,ids)=>{const a=R[k],b=r[k];if(!Array.isArray(a)||!Array.isArray(b))return;b.filter(x=>ids.includes(x.id)&&!a.some(y=>y.id===x.id)).forEach(x=>{const p=b[b.indexOf(x)-1],i=p?a.findIndex(y=>y.id===p.id):-1;a.splice(i>=0?i+1:a.length,0,structuredClone(x))})};
+    add('kbSteps',['hcal','hact','rmon','rcal','rtype','tser','tcal']);add('kbShows',['sh-hcal','sh-hact','sh-rmon','sh-rcal','sh-rtype','sh-tser','sh-tcal'])}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   if(db.organization&&db.organization.repConfirm==null)db.organization.repConfirm=true;
   if(db.organization&&db.organization.taskConfirm==null)db.organization.taskConfirm=true;
