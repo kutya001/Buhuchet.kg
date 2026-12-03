@@ -565,12 +565,13 @@ test.describe('Этап 2: База знаний — «Показать как»
     expect(name).toBeGreaterThan(edit);
     // После «Сохранить» у шага с действием ещё облачко «Теперь сделайте сами».
     expect(before.titles.indexOf('Кнопка «Сохранить»')).toBeGreaterThan(name);
-    await expect(page.locator('main form [type=submit]')).toBeVisible();
+    // Последнее облачко — уже не про поля: показ вернул профиль к просмотру (прототип tPrep → tBase).
+    await expect(page.locator('main [data-org-edit]')).toBeVisible();
     await nextButton(page).click();
     await expect(bubble(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/app\/org\/main/);
-    // Как прототип (tourEnd с done): профиль остаётся в правке — его заполняют.
-    await expect(page.locator('main form [type=submit]')).toBeVisible();
+    // Как прототип (tourDoit → ckGo): «Моя организация» в просмотре, место подсвечено.
+    await expect(page.locator('main [data-org-edit]')).toBeVisible();
     await expect(page.locator('main [data-ck-flash]')).toBeVisible();
     expect(await stepDone(page.request, 'profile')).toBeNull();
   });
