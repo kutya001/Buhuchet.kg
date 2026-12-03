@@ -268,7 +268,7 @@ describe.skipIf(!databaseAvailable())('Роли: API', () => {
       expect(fromChief.permissions).not.toContain('viewAll');
       expect(fromChief.permissions.every((p) => hrRole.permissions.includes(p))).toBe(true);
       const byOwner = await newRole('Всё кроме настроек', f.a.roles.find((r) => r.isOwner)!.id);
-      expect(byOwner.permissions).toHaveLength(41);
+      expect(byOwner.permissions).toHaveLength(42);
     });
 
     it('название уникально в организации; образец из чужой организации — 400', async () => {

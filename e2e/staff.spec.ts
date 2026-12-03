@@ -632,7 +632,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       await expect(form.locator('[data-permission-group][data-open]')).toHaveCount(0);
       await expect(form.locator('[data-permission]')).toHaveCount(0);
       await expect(form.locator('[data-permission-group="cps"] [data-group-count]')).toHaveText(
-        'Выбрано 2 из 9',
+        'Выбрано 2 из 10',
       );
       await expect(tasks.locator('[data-group-count]')).toHaveText('Выбрано 0 из 3');
       await tasks.getByRole('button', { name: 'Задачи' }).click();
