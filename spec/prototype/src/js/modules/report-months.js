@@ -104,8 +104,8 @@ function rmRecvWhy(gs,k,all){const ns=(all||gs).filter(g=>rmRecvNoSum(g,k));
 function rmRecvBtn(c,all,k){if(!rmRecvOn(c))return '';const gs=all.filter(g=>(k==='all'||g.m===k)&&rmRecvOpen(g));if(!gs.length)return '';const w=rmRecvWhy(gs,k,k==='all'?all:null);
   return `<button type="button" class="btn sm ${w?'dis':''}" data-rm-recv="${k}" ${w?`aria-disabled="true" data-why="${esc(w)}" title="${esc(w)}"`:''}>${ic('download','sm')}<span class="bl">${k==='all'?'Принять деньги за весь период':'Принять деньги'}</span></button>`}
 
-/* Вкладка «По месяцам» модуля «Отчеты для сдачи»: один месяц по всем контрагентам. Общий список сгруппирован по контрагенту:
-   у каждого видно, что сдать и что оплатить за месяц, суммы и сроки. По умолчанию — прошлый месяц: отчёты за него сдаются сейчас */
+/* Вкладка «По месяцам» модуля «Отчеты для сдачи»: один месяц по всем контрагентам. С 03.12.2026 список по умолчанию без группировки,
+   первым столбцом «Контрагент»; группировку пользователь включает сам (доработки 03.12.2026, блок 2). У каждого видно, что сдать и что оплатить за месяц, суммы и сроки. По умолчанию — прошлый месяц: отчёты за него сдаются сейчас */
 const rmNow=()=>addMonths(ym(TODAY),-1);
 function rmRender(body,fresh){if(!S.rmM)S.rmM=rmNow();const m=S.rmM,q=S.repAct||'all';
   const base=()=>visReports().filter(r=>!r.superseded&&r.status!=='Не требуется'&&rmYm(r)===m);
@@ -117,7 +117,7 @@ function rmRender(body,fresh){if(!S.rmM)S.rmM=rmNow();const m=S.rmM,q=S.repAct||
   $('.rm-head',body).onclick=e=>{const b=e.target.closest('[data-rmm]');if(!b)return;const k=+b.dataset.rmm;S.rmM=k?addMonths(m,k):rmNow();renderPage()};
   rmOvBind(body);
   actqBind($('#rg',body));
-  repGrid($('#rg',body),'rep-months',()=>base().filter(r=>actQ(r,q)),{load:fresh,emptyTitle:`${rmTitle(m)} отчётов нет`,emptyText:q==='all'?'Выберите другой месяц стрелками.':'По выбранной плашке за этот месяц ничего не осталось.',cfg:{lead:()=>actqHtml(base,q),defGroup:['cp'],sort:{key:'due',dir:1},ordered:true,searchText:r=>CPM[r.cp].name+' '+CPM[r.cp].inn}})}
+  repGrid($('#rg',body),'rep-months',()=>base().filter(r=>actQ(r,q)),{load:fresh,emptyTitle:`${rmTitle(m)} отчётов нет`,emptyText:q==='all'?'Выберите другой месяц стрелками.':'По выбранной плашке за этот месяц ничего не осталось.',cfg:{lead:()=>actqHtml(base,q),sort:{key:'due',dir:1},ordered:true,searchText:r=>CPM[r.cp].name+' '+CPM[r.cp].inn}})}
 /* Доработки 29.11.2026, п. 3: обзор «Какие отчёты в каком месяце» над списком месяца — строки — виды отчётов, столбцы — 12 месяцев,
    в клетке «сдано и оплачено / всего» с цветом: зелёный — всё закрыто, красный — есть просрочка, синий — в работе. Месяц отчёта — как во вкладке (rmYm).
    Нажатие на месяц — список этого месяца ниже; на клетку — тот же месяц с фильтром по виду отчёта. Учитывает «Все / Сдать / Уплатить» */
