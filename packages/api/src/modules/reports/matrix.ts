@@ -8,14 +8,21 @@ import {
   createAssignment,
   lockAssignee,
   massAssignOptions,
+  massAssignPlans,
   orgMenuSettings,
   reportMatrix,
   responsibleOptions,
   singleTaxRateRows,
   singleTaxSubject,
+  updateAssignment,
   withOrgContext,
 } from '@buhuchet/db';
-import { defaultSingleTaxRates, isSingleTaxType, typeIncompatibility } from '@buhuchet/domain';
+import {
+  defaultSingleTaxRates,
+  isSingleTaxType,
+  periodFull,
+  typeIncompatibility,
+} from '@buhuchet/domain';
 import {
   AssignmentBulkCreate,
   AssignmentBulkResult,
@@ -29,6 +36,7 @@ import {
 } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
+import { apiFail } from '../../errors';
 import { orgContextOf, requirePermission } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
 import { subjectOf, todayOf, translateOf } from '../contractors/common';
@@ -95,28 +103,63 @@ export const massAssignOptionsRoute = createRoute({
         'Подключённые действующие виды, выбранный вид и контрагенты в области: уже сдаёт, не подходит, ставка по ГКЭД',
       content: { 'application/json': { schema: AssignmentMassOptions } },
     },
-    400: { description: 'Неверный вид', content: error },
+    400: {
+      description: 'Неверный вид или такого прошлого периода в окне нет',
+      content: error,
+    },
     401: { description: 'Нет входа', content: error },
     403: noAssign,
   },
 });
 
+/**
+ * Окно массового назначения (прототип v189 massAssignDlg): с `fromMonth` — что сделает «Назначить» с
+ * прошлого периода: кому назначить с него или с начала обслуживания, у кого из сдающих период сдвинется
+ * назад, сколько отчётов будет создано. Только читает.
+ */
 export function massAssignOptionsHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof massAssignOptionsRoute, AppEnv> {
   return async (c) => {
-    const { type } = c.req.valid('query');
+    const { type, fromMonth } = c.req.valid('query');
     const t = await translateOf(deps);
     const body = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
-      massAssignOptions(tx, type, {
-        scope: assigneeScopeOf(subjectOf(c)),
-        today: todayOf(deps),
-        t,
-      }),
+      withReportErrors(() =>
+        massAssignOptions(tx, type, {
+          scope: assigneeScopeOf(subjectOf(c)),
+          today: todayOf(deps),
+          t,
+          from: fromMonth ?? null,
+        }),
+      ),
     );
-    return c.json(body, 200);
+    const periods = body.type?.periods;
+    // Подписи периодов — как в окне «Кто что сдаёт»: «С текущего периода (декабрь 2026)».
+    const option = (start: string) => {
+      const period = periods!.period;
+      const text = periodFull({ period, start }, t);
+      return { periodStart: start, label: period === 'M' ? lowerFirst(text) : text };
+    };
+    return c.json(
+      {
+        ...body,
+        type: body.type && {
+          ...body.type,
+          periods: periods
+            ? {
+                period: periods.period,
+                current: option(periods.current),
+                past: periods.past.map(option),
+              }
+            : null,
+        },
+      },
+      200,
+    );
   };
 }
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 export const bulkAssignRoute = createRoute({
   method: 'post',
@@ -129,22 +172,35 @@ export const bulkAssignRoute = createRoute({
   },
   responses: {
     200: {
-      description: 'Скольким назначено, сколько отчётов создано и скольких пропустили',
+      description:
+        'Скольким назначено, у скольких изменён период, сколько отчётов создано (из них за прошлые периоды) и скольких пропустили',
       content: { 'application/json': { schema: AssignmentBulkResult } },
     },
-    400: { description: 'Неверные данные: вид, ставка или список контрагентов', content: error },
+    400: {
+      description:
+        'Неверные данные: вид, ставка, список контрагентов или прошлого периода нет в окне',
+      content: error,
+    },
     401: { description: 'Нет входа', content: error },
     403: noAssign,
     404: { description: 'Контрагента нет или он вне области сотрудника', content: error },
-    409: { description: 'Вид не подключён или отключён в каталоге', content: error },
+    409: {
+      description:
+        'Вид не подключён или отключён в каталоге; назначение тем временем изменил другой пользователь',
+      content: error,
+    },
   },
 });
 
 /**
- * «Назначить» (прототип massAssignDlg → assignTypes каждому отмеченному): одним сохранением; с какого
- * периода — первый, за который сегодня должен быть отчёт; ставка — выбранная для отмеченных, у единого
- * налога — строки ЕНС по ГКЭД каждого; ответственный — ответственный контрагента. Контрагент вне
- * области — 404 на всё; уже назначенный, неподходящий, разовый или ушедший в архив — пропускается.
+ * «Назначить» (прототип v189 massAssignDlg → assignTypes и maMake каждому отмеченному): одним
+ * сохранением. С какого периода — без `fromMonth` первый, за который сегодня должен быть отчёт; с
+ * `fromMonth` (только из предложенных окном, иначе 400) — с него, а кого обслуживают позже, — с начала
+ * обслуживания, прошлые отчёты — как в окне «Кто что сдаёт», `markPast` отмечает их сданными. Тем, кто
+ * вид уже сдаёт, с более ранним периодом меняется только начало назначения и создаются недостающие
+ * прошлые отчёты; в истории — «массовое назначение». Ставка — выбранная для отмеченных, у единого
+ * налога — строки ЕНС по ГКЭД каждого; ответственный — ответственный контрагента. Контрагент вне области
+ * — 404 на всё; неподходящий, уже сдающий без сдвига периода, разовый или ушедший в архив — пропускается.
  */
 export function bulkAssignHandler(deps: ApiDeps): RouteHandler<typeof bulkAssignRoute, AppEnv> {
   return async (c) => {
@@ -157,32 +213,82 @@ export function bulkAssignHandler(deps: ApiDeps): RouteHandler<typeof bulkAssign
     const single = isSingleTaxType(body.reportTypeCode);
     const result = await withOrgContext(deps.db, ctx, async (tx) => {
       const type = await typeFor(tx, body.reportTypeCode, true);
+      const direct = type.oneOff || type.kind === 'internal' || type.periodPerAssignment;
+      if (direct && body.fromMonth) {
+        apiFail(400, 'validation_failed', 'Вид назначается без выбора периода', {
+          field: 'fromMonth',
+        });
+      }
       const [rates, { reportConfirm }] = await Promise.all([
         singleTaxRateRows(tx),
         orgMenuSettings(tx, ctx.orgId),
       ]);
-      const out = { done: 0, created: 0, skipped: 0 };
+      // Прошлые периоды отмечаются сданными, только когда выбран прошлый период (прототип: `st.k === 'old'`).
+      const markPast = !!body.fromMonth && body.markPast;
+      const context = {
+        today,
+        scope,
+        markPast,
+        confirm: reportConfirm,
+        texts: assignmentTexts(t, { bulk: true }),
+        bulk: true,
+      };
+      const out = { done: 0, changed: 0, created: 0, past: 0, skipped: 0 };
       // По порядку номеров: два одновременных назначения блокируют контрагентов в одном порядке.
+      const locked = [];
       for (const contractorId of [...new Set(body.contractorIds)].sort()) {
-        const cp = await lockAssignee(tx, contractorId, scope);
-        const blocked =
-          cp.serviceStatus === 'archived' ||
-          cp.kind === 'oneoff' ||
-          (await activeAssignments(tx, contractorId)).codes.includes(body.reportTypeCode) ||
-          !!typeIncompatibility(
-            type,
-            await compatibilitySubject(tx, contractorId),
-            rates,
-            today,
-            tt,
+        locked.push(await lockAssignee(tx, contractorId, scope));
+      }
+      const open = locked.filter((cp) => cp.serviceStatus !== 'archived' && cp.kind !== 'oneoff');
+      out.skipped += locked.length - open.length;
+      const plans = direct
+        ? null
+        : (
+            await withReportErrors(() =>
+              massAssignPlans(
+                tx,
+                {
+                  reportTypeCode: body.reportTypeCode,
+                  from: body.fromMonth,
+                  contractors: open.map((cp) => ({ id: cp.id, startDate: cp.startDate })),
+                },
+                today,
+              ),
+            )
+          ).plans;
+      for (const cp of open) {
+        const plan = plans?.get(cp.id);
+        if ((await activeAssignments(tx, cp.id)).codes.includes(body.reportTypeCode)) {
+          // Уже сдаёт: только сдвиг периода назад (прототип v189 `maRow`, `k === 'chg'`).
+          if (plan?.kind !== 'chg') {
+            out.skipped++;
+            continue;
+          }
+          const saved = await withReportErrors(() =>
+            updateAssignment(
+              tx,
+              plan.assignment!.id,
+              { fromMonth: plan.fromMonth! },
+              {
+                ...context,
+                version: plan.assignment!.version,
+                matrix: true,
+                pastBefore: plan.since!,
+              },
+            ),
           );
-        if (blocked) {
+          out.changed++;
+          out.past += saved.effect.past;
+          out.created += saved.effect.created + saved.effect.past;
+          continue;
+        }
+        if (typeIncompatibility(type, await compatibilitySubject(tx, cp.id), rates, today, tt)) {
           out.skipped++;
           continue;
         }
         let enRates: { code: string; variant: number | null }[] = [];
         if (single) {
-          const subject = await singleTaxSubject(tx, contractorId);
+          const subject = await singleTaxSubject(tx, cp.id);
           const dicts = await contractorGkedDicts(
             tx,
             [subject.gked, ...subject.gkedExtra].filter((x): x is string => !!x),
@@ -190,7 +296,7 @@ export function bulkAssignHandler(deps: ApiDeps): RouteHandler<typeof bulkAssign
           enRates = defaultSingleTaxRates(subject, dicts.rates, dicts.index);
         }
         const input = {
-          contractorId,
+          contractorId: cp.id,
           reportTypeCode: body.reportTypeCode,
           untilMonth: null,
           responsibleEmployeeId: null,
@@ -204,22 +310,19 @@ export function bulkAssignHandler(deps: ApiDeps): RouteHandler<typeof bulkAssign
           fixedAmount: null,
           note: '',
         };
-        const fromMonth = await assignmentDefaultFrom(tx, input, today);
+        // С прошлого периода — как «Назначить» окна «Кто что сдаёт»: прошлые — все периоды до текущего.
+        const matrix = !!plan?.fromMonth;
+        const fromMonth = plan?.fromMonth ?? (await assignmentDefaultFrom(tx, input, today));
         await checkFields(tx, { ...input, fromMonth }, type);
         const saved = await withReportErrors(() =>
           createAssignment(
             tx,
             { ...input, fromMonth },
-            {
-              today,
-              scope,
-              markPast: false,
-              confirm: reportConfirm,
-              texts: assignmentTexts(t),
-            },
+            { ...context, markPast: matrix && markPast, matrix },
           ),
         );
         out.done++;
+        if (matrix) out.past += saved.effect.past;
         out.created += saved.effect.created + saved.effect.past + saved.effect.restored;
       }
       return out;

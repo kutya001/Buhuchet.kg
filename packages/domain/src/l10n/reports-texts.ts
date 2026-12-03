@@ -179,6 +179,19 @@ export const REPORTS_TEXTS = {
     ru: 'Создан за прошлый период и отмечен сданным и подтверждённым при назначении',
     section: S,
   },
+  // Прошлые периоды массового назначения (доработки 03.12.2026, часть Б, П1; прототип v189 `maMake`).
+  'report.reason.past_bulk': {
+    ru: 'Создан за прошлый период при массовом назначении',
+    section: S,
+  },
+  'report.reason.past_marked_bulk': {
+    ru: 'Создан за прошлый период и отмечен сданным при массовом назначении',
+    section: S,
+  },
+  'report.reason.past_confirmed_bulk': {
+    ru: 'Создан за прошлый период и отмечен сданным и подтверждённым при массовом назначении',
+    section: S,
+  },
   'report.note.past_marked': { ru: 'Прошлый период отмечен при назначении', section: S },
   'report.reason.own_rule_changed': {
     ru: 'В назначении изменены периодичность или срок — отчёт создан заново',
@@ -628,7 +641,7 @@ export const REPORTS_TEXTS = {
   'report.unassign.done': { ru: 'Назначение снято', section: S },
   // «+ Добавить» → «Назначить отчёты массово» (прототип massAssignDlg).
   'report.mass.title': { ru: 'Назначить отчёт нескольким контрагентам', section: S },
-  'report.mass.sub': { ru: 'Выберите вид отчёта и отметьте компании', section: S },
+  'report.mass.sub': { ru: 'Выберите вид отчёта, период и отметьте компании', section: S },
   'report.mass.no_types': {
     ru: 'В организации не включён ни один вид отчёта. Включите нужные виды в «Справочники → Виды отчётов».',
     section: S,
@@ -650,15 +663,58 @@ export const REPORTS_TEXTS = {
   'report.mass.all': { ru: 'Отметить все подходящие', section: S },
   'report.mass.has': { ru: 'уже сдаёт', section: S },
   'report.mass.gked_fit': { ru: 'Подходит по ГКЭД', section: S },
-  'report.mass.selected': { ru: 'Выбрано: {n}', section: S },
   'report.mass.ok': { ru: 'Назначить', section: S },
-  'report.mass.done.one': { ru: '{type} назначен: {n} контрагенту', section: S },
-  'report.mass.done.few': { ru: '{type} назначен: {n} контрагентам', section: S },
-  'report.mass.done.many': { ru: '{type} назначен: {n} контрагентам', section: S },
+  'report.mass.done.one': { ru: '{type}: назначен {n} контрагенту', section: S },
+  'report.mass.done.few': { ru: '{type}: назначен {n} контрагентам', section: S },
+  'report.mass.done.many': { ru: '{type}: назначен {n} контрагентам', section: S },
   'report.mass.skipped': {
     ru: '{text}. Пропущено: {n} — вид уже назначен или больше не подходит',
     section: S,
   },
+  // «С какого периода» при массовом назначении (доработки 03.12.2026, часть Б, П1; прототип v189).
+  'report.mass.from': { ru: 'С какого периода', section: S },
+  'report.mass.old_hint': {
+    ru: 'Тем, кого обслуживают позже, — с начала обслуживания. Тем, кто вид уже сдаёт, период можно сдвинуть только назад',
+    section: S,
+  },
+  'report.mass.since': { ru: 'сдаёт с {since}', section: S },
+  'report.mass.since_old': { ru: 'Уже сдаёт с {since}', section: S },
+  'report.mass.since_none': {
+    ru: 'сдаёт с {since}; отчёты за прошлые периоды уже есть',
+    section: S,
+  },
+  'report.mass.since_change': { ru: 'сдаёт с {since} → с {from}', section: S },
+  'report.mass.change': { ru: 'изменится период', section: S },
+  'report.mass.will.one': {
+    ru: 'Будет создано отчётов: {n} у {m} контрагента, из них с прошедшим сроком: {late}',
+    section: S,
+  },
+  'report.mass.will.few': {
+    ru: 'Будет создано отчётов: {n} у {m} контрагентов, из них с прошедшим сроком: {late}',
+    section: S,
+  },
+  'report.mass.will.many': {
+    ru: 'Будет создано отчётов: {n} у {m} контрагентов, из них с прошедшим сроком: {late}',
+    section: S,
+  },
+  'report.mass.count': { ru: 'Назначить: {n}', section: S },
+  'report.mass.count_change': { ru: 'Назначить: {n} · изменить период: {m}', section: S },
+  'report.mass.ask.title': { ru: 'Изменить период назначения?', section: S },
+  'report.mass.ask.text.one': {
+    ru: 'У {n} контрагента изменится период назначения, будет создано {count} за прошлые периоды. Продолжить?',
+    section: S,
+  },
+  'report.mass.ask.text.few': {
+    ru: 'У {n} контрагентов изменится период назначения, будет создано {count} за прошлые периоды. Продолжить?',
+    section: S,
+  },
+  'report.mass.ask.text.many': {
+    ru: 'У {n} контрагентов изменится период назначения, будет создано {count} за прошлые периоды. Продолжить?',
+    section: S,
+  },
+  'report.mass.ask.ok': { ru: 'Продолжить', section: S },
+  'report.mass.done_changed': { ru: '{text}, период изменён у {n}', section: S },
+  'report.mass.done_past': { ru: '{text}; отчётов за прошлые периоды — {n}', section: S },
   // Листание месяцев и дни недели (прежний «Календарь», прототип renderCalendar): нужны другим экранам.
   'report.cal.prev': { ru: 'Предыдущий месяц', section: S },
   'report.cal.next': { ru: 'Следующий месяц', section: S },

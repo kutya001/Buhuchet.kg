@@ -187,6 +187,37 @@ describe('история контрагента', () => {
     expect(asg({ changes: [{ field: 'endedOn', from: null, to: '2026-10-18' }] })).toBe(
       'Снят отчёт: НДС',
     );
+    // Окно «Назначить отчёт нескольким контрагентам» (доработки 03.12.2026, часть Б, П1; прототип v189).
+    const bulk = { field: 'bulk', to: true };
+    expect(asg({ action: 'create', changes: [bulk] })).toBe(
+      'Назначен отчёт: НДС · массовое назначение',
+    );
+    expect(
+      asg({
+        action: 'create',
+        changes: [
+          { field: 'fromMonth', to: '2026-07-01' },
+          { field: 'past', to: { n: 3, period: 'M', marked: true } },
+          bulk,
+        ],
+      }),
+    ).toBe(
+      'Назначен отчёт: НДС с июля 2026; отчётов за прошлые периоды: 3 (отмечены сданными) · массовое назначение',
+    );
+    const moved = (period: string, marked: boolean, from: string, to: string) =>
+      asg({
+        changes: [
+          { field: 'fromMonth', from, to },
+          { field: 'past', to: { n: 2, period, marked } },
+          bulk,
+        ],
+      });
+    expect(moved('M', false, '2026-09-01', '2026-07-01')).toBe(
+      'Изменено назначение: НДС — с июля 2026 (было: с сентября 2026); отчётов за прошлые периоды: 2 · массовое назначение',
+    );
+    expect(moved('Q', true, '2026-07-01', '2026-01-01')).toBe(
+      'Изменено назначение: НДС — с периода «I квартал 2026» (было: с периода «III квартал 2026»); отчётов за прошлые периоды: 2 (отмечены сданными) · массовое назначение',
+    );
     expect(
       asg({
         changes: [

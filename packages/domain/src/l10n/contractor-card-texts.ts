@@ -397,6 +397,16 @@ export const CONTRACTOR_CARD_TEXTS = {
     section: H,
   },
   'cp.hist.asg.since_period': { ru: 'периода «{period}»', section: H },
+  // Окно «Назначить отчёт нескольким контрагентам» (доработки 03.12.2026, часть Б, П1; прототип v189).
+  'cp.hist.asg.bulk': { ru: '{text} · массовое назначение', section: H },
+  'cp.hist.asg.update_past': {
+    ru: 'Изменено назначение: {name} — с {since} (было: с {was}); отчётов за прошлые периоды: {n}',
+    section: H,
+  },
+  'cp.hist.asg.update_past_marked': {
+    ru: 'Изменено назначение: {name} — с {since} (было: с {was}); отчётов за прошлые периоды: {n} (отмечены сданными)',
+    section: H,
+  },
   'cp.hist.asg.delete': { ru: 'Удалено назначение: {name}', section: H },
   'cp.hist.asg.end': { ru: 'Снят отчёт: {name}', section: H },
   'cp.hist.asg.update': { ru: 'Назначение {name}: {fields}', section: H },

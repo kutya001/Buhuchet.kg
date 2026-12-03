@@ -8,7 +8,6 @@ import {
   isYearMonth,
   monthLabel,
   monthLabelGen,
-  periodFull,
   type FirstMonthMode,
   type UiTextKey,
 } from '@buhuchet/domain';
@@ -27,6 +26,7 @@ import {
 } from '../finance/finance-history';
 import type { Translate } from '../l10n/translate';
 import { projectHistoryText, projectPaymentHistoryText } from '../projects/project-history';
+import { sinceText, type PeriodKind } from '../reports/mass-assign-model';
 import { reportHistoryText } from '../reports/report-history';
 
 type Entry = ContractorHistory['items'][number];
@@ -327,43 +327,67 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
   return lines;
 }
 
-/** Строки изменения назначения: «Назначен отчёт: НДС», «Снят отчёт: НДС», «Изменено назначение …». */
-/**
- * «Назначен отчёт: НДС с ноября 2026; отчётов за прошлые периоды: 2 (отмечены сданными)» — назначение из
- * окна «Кто что сдаёт» (доработки 03.12.2026; прототип v184 mxAsgDlg): месяц — «с ноября 2026», другой
- * период — «с периода «III квартал 2026»»; null — обычное назначение.
- */
-function assignmentPastLine(t: Translate, e: Entry, name: string): string | null {
+/** Отчёты за прошлые периоды из записи истории назначения: сколько, вид периода, отмечены ли сданными. */
+function pastOf(e: Entry): { n: number; period: PeriodKind; marked: boolean } | null {
   const past = e.changes.find((c) => c.field === 'past')?.to;
-  const from = e.changes.find((c) => c.field === 'fromMonth')?.to;
   if (typeof past !== 'object' || past === null || Array.isArray(past)) return null;
   const { n, period, marked } = past as Record<string, unknown>;
-  if (typeof n !== 'number' || typeof from !== 'string') return null;
+  if (typeof n !== 'number') return null;
   if (period !== 'M' && period !== 'Q' && period !== 'H' && period !== 'Y') return null;
-  const since =
-    period === 'M'
-      ? monthLabelGen(from.slice(0, 7))
-      : t('cp.hist.asg.since_period', { period: periodFull({ period, start: from }, t) });
-  return t(
-    marked === true && n > 0 ? 'cp.hist.asg.create_past_marked' : 'cp.hist.asg.create_past',
-    {
-      name,
-      since,
-      n,
-    },
-  );
+  return { n, period, marked: marked === true && n > 0 };
 }
 
-function assignmentLines(t: Translate, e: Entry): string[] {
-  const name = e.subject ?? '';
+/**
+ * «Назначен отчёт: НДС с ноября 2026; отчётов за прошлые периоды: 2 (отмечены сданными)» — назначение из
+ * окна «Кто что сдаёт» (доработки 03.12.2026; прототип v184 mxAsgDlg) и массовое с прошлого периода
+ * (прототип v189): месяц — «с ноября 2026», другой период — «с периода «III квартал 2026»»; null —
+ * обычное назначение.
+ */
+function assignmentPastLine(t: Translate, e: Entry, name: string): string | null {
+  const past = pastOf(e);
+  const from = e.changes.find((c) => c.field === 'fromMonth')?.to;
+  if (!past || typeof from !== 'string') return null;
+  return t(past.marked ? 'cp.hist.asg.create_past_marked' : 'cp.hist.asg.create_past', {
+    name,
+    since: sinceText(t, past.period, from),
+    n: past.n,
+  });
+}
+
+/**
+ * «Изменено назначение: НДС — с апреля 2026 (было: с июля 2026); отчётов за прошлые периоды: 3» — период
+ * сдвинут назад массовым назначением (доработки 03.12.2026, часть Б, П1; прототип v189); null — другая
+ * правка.
+ */
+function assignmentMoveLine(t: Translate, e: Entry, name: string): string | null {
+  const past = pastOf(e);
+  const from = e.changes.find((c) => c.field === 'fromMonth');
+  if (!past || typeof from?.to !== 'string' || typeof from.from !== 'string') return null;
+  return t(past.marked ? 'cp.hist.asg.update_past_marked' : 'cp.hist.asg.update_past', {
+    name,
+    since: sinceText(t, past.period, from.to),
+    was: sinceText(t, past.period, from.from),
+    n: past.n,
+  });
+}
+
+/** Строка изменения назначения: «Назначен отчёт: НДС», «Снят отчёт: НДС», «Изменено назначение …». */
+function assignmentLine(t: Translate, e: Entry, name: string): string {
   if (e.action === 'create')
-    return [assignmentPastLine(t, e, name) ?? t('cp.hist.asg.create', { name })];
-  if (e.action === 'delete') return [t('cp.hist.asg.delete', { name })];
-  if (e.changes.some((c) => c.field === 'endedOn' && c.to)) return [t('cp.hist.asg.end', { name })];
+    return assignmentPastLine(t, e, name) ?? t('cp.hist.asg.create', { name });
+  if (e.action === 'delete') return t('cp.hist.asg.delete', { name });
+  if (e.changes.some((c) => c.field === 'endedOn' && c.to)) return t('cp.hist.asg.end', { name });
+  const moved = assignmentMoveLine(t, e, name);
+  if (moved) return moved;
   const fields = labelsOf(t, e.changes, ASSIGNMENT_FIELD);
-  return [
-    fields ? t('cp.hist.asg.update', { name, fields }) : t('cp.hist.asg.update_any', { name }),
-  ];
+  return fields ? t('cp.hist.asg.update', { name, fields }) : t('cp.hist.asg.update_any', { name });
+}
+
+/** То же с пометкой «· массовое назначение» у записи окна «Назначить отчёт нескольким контрагентам». */
+function assignmentLines(t: Translate, e: Entry): string[] {
+  const line = assignmentLine(t, e, e.subject ?? '');
+  const bulk = e.changes.some((c) => c.field === 'bulk' && c.to === true);
+  return [bulk ? t('cp.hist.asg.bulk', { text: line }) : line];
 }
 
 /**
