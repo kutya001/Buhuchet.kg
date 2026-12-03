@@ -271,6 +271,28 @@ describe.skipIf(!databaseAvailable())(
         help: { why: expect.stringMatching(/^Вид «НДС» сдают на режиме: /) },
       });
       expect(m.rows.find((r) => r.contractor.id === cpPatent)?.contractor.regime).toBe('Патент');
+      // Разовому регулярные виды не назначаются — своя причина и «что сделать» (docs/deviations.md п. О-134).
+      const cpOnce = await contractor(
+        f.a.orgId,
+        'ИП «Разовый»',
+        '03744097401899',
+        employee('acc-a'),
+        {
+          kind: 'oneoff',
+        },
+      );
+      try {
+        expect(cellOf(await matrix(owner, '03744097401899'), cpOnce, 'nds')).toEqual({
+          assignment: null,
+          why: 'Разовому контрагенту регулярные отчёты не назначаются — создайте разовый отчёт',
+          help: {
+            why: 'Контрагент разовый: регулярные отчёты ему не назначаются.',
+            todo: 'создайте разовый отчёт; если контрагента обслуживают постоянно, переведите его в карточке — «Перевести в постоянное обслуживание».',
+          },
+        });
+      } finally {
+        await f.t.admin.db.delete(schema.contractors).where(eq(schema.contractors.id, cpOnce));
+      }
 
       // Бухгалтер (область «Свои») — свои контрагенты; поиск по названию и ИНН.
       expect(new Set((await matrix(acc)).rows.map((r) => r.contractor.id))).toEqual(

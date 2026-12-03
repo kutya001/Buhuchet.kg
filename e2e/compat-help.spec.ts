@@ -28,7 +28,7 @@ const fill = (text: string, values: Record<string, string>) =>
   text.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? `{${k}}`);
 
 test.describe('Доработки 03.12.2026, часть А: почему вид не подходит и что сделать', () => {
-  test('(часть А, П1, П4, П5) «Кто что сдаёт»: у штриховки — «Внимание:», причина и «Что сделать:»; название контрагента открывает окно на «Основном»; в «Подборе отчётов» описание неподходящего вида начинается с «Почему не подходит и что сделать»', async ({
+  test('(часть А, П1, П2, П4, П5) «Кто что сдаёт»: у штриховки — «Внимание:», причина и «Что сделать:»; при прокрутке клетки уходят под закреплённый первый столбец; название контрагента открывает окно на «Основном»; в «Подборе отчётов» описание неподходящего вида начинается с «Почему не подходит и что сделать»', async ({
     page,
     request,
     baseURL,
@@ -44,7 +44,8 @@ test.describe('Доработки 03.12.2026, часть А: почему вид
     const todo = texts['report.compat.for_org.todo']!;
 
     await page.goto('/app/reports/matrix');
-    await expect(page.locator('[data-matrix]')).toBeVisible();
+    const grid = page.locator('[data-matrix]');
+    await expect(grid).toBeVisible();
     await search(page, isMobile, word);
     const row = page.locator(`[data-matrix-cp="${cp.id}"]`);
     await expect(page.locator('[data-matrix-cp]')).toHaveCount(1);
@@ -66,9 +67,27 @@ test.describe('Доработки 03.12.2026, часть А: почему вид
       await expect(tip).toBeHidden();
     });
 
+    await test.step('П4: при прокрутке вправо клетки уходят под закреплённый первый столбец', async () => {
+      await grid.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+      });
+      await expect.poll(() => grid.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+      // У правого края закреплённой ячейки строки и шапки — сама ячейка, а не галочка или клетка под ней.
+      for (const fixed of [row.locator('th'), grid.locator('thead th').first()]) {
+        await expect
+          .poll(() =>
+            fixed.evaluate((th) => {
+              const r = th.getBoundingClientRect();
+              const hit = document.elementFromPoint(r.right - 4, r.top + r.height / 2);
+              return !!hit && th.contains(hit);
+            }),
+          )
+          .toBe(true);
+      }
+    });
+
     const card = page.getByRole('dialog', { name });
-    // Сетка прокручена к столбцу «ЕНД ИП»: после окна контрагента она остаётся на том же месте.
-    const grid = page.locator('[data-matrix]');
+    // Сетка прокручена вправо: после окна контрагента она остаётся на том же месте.
     const scrolled = await grid.evaluate((el) => el.scrollLeft);
     await test.step('название контрагента — его окно на «Основном»', async () => {
       await row.locator(`[data-matrix-open="${cp.id}"]`).click();
@@ -94,7 +113,7 @@ test.describe('Доработки 03.12.2026, часть А: почему вид
     await expect.poll(() => grid.evaluate((el) => el.scrollLeft)).toBe(scrolled);
   });
 
-  test('(часть А, П2) «Назначить отчёт нескольким контрагентам»: у строки, которой вид не подходит, подсказка «<причина> Что сделать: <что сделать>»', async ({
+  test('(часть А, П1) «Назначить отчёт нескольким контрагентам»: у строки, которой вид не подходит, подсказка «<причина> Что сделать: <что сделать>»', async ({
     page,
     request,
     baseURL,

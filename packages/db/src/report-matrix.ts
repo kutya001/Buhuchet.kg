@@ -286,6 +286,7 @@ function whyNot(
   today: IsoDate,
   t: Translate,
 ): WhyNot | null {
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-134 — у разового своя причина и «что сделать», в прототипе их нет.
   if (c.kind === 'oneoff') {
     return {
       why: t('err.contractor_oneoff'),

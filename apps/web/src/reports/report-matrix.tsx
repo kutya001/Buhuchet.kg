@@ -54,9 +54,11 @@ const FOOT_CELL = `${CELL} sticky bottom-0 bg-pane-alt text-[12px] font-bold`;
 // `--bu-*`: `--color-*` у `@theme inline` в страницу не попадают.
 const NA =
   'relative cursor-help bg-[repeating-linear-gradient(135deg,transparent_0_5px,var(--bu-sel)_5px_6px)] hover:bg-[repeating-linear-gradient(135deg,var(--bu-row-hover)_0_5px,var(--bu-sel)_5px_6px)]';
-// Строка под курсором: закреплённый первый столбец — цветом строки поверх своего непрозрачного фона.
+// Строка под курсором: клетки — цветом строки, штриховка остаётся только у клетки под курсором (прототип
+// `.mx tbody tr:hover td` перебивает `.mx td.na`, а `.mx td.na:hover` — его); закреплённый первый
+// столбец — цветом строки поверх своего непрозрачного фона.
 const ROW_HOVER =
-  '[&_tbody_tr:hover>td:not([data-na])]:bg-row-hover [&_tbody_tr:hover>th]:bg-[linear-gradient(var(--bu-row-hover),var(--bu-row-hover)),linear-gradient(var(--bu-raised),var(--bu-raised))]';
+  '[&_tbody_tr:hover>td]:bg-row-hover [&_tbody_tr:hover>td:not(:hover)]:bg-none [&_tbody_tr:hover>th]:bg-[linear-gradient(var(--bu-row-hover),var(--bu-row-hover)),linear-gradient(var(--bu-raised),var(--bu-raised))]';
 const HOVER_QUERY = '(hover: hover) and (min-width: 768px)';
 const HOVER_OPEN_MS = 300;
 const HOVER_CLOSE_MS = 220;
@@ -318,7 +320,7 @@ export function ReportMatrixTab() {
                     return (
                       <td
                         key={type.code}
-                        {...(na ? { 'data-na': type.code } : { title: type.name })}
+                        {...(na ? { 'data-na': type.code } : { title: cell.why ?? type.name })}
                         className={`${CELL} ${na ? NA : ''}`}
                         onPointerEnter={
                           help ? (e) => naEnter(e, row.contractor, type, help) : undefined
