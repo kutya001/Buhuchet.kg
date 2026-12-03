@@ -232,8 +232,12 @@ export function useTour(o: TourOptions): { controls: TourControls; overlay: Reac
       cur.current = null;
       setView(null);
       // Форма, открытая «Сделать сейчас», остаётся открытой — её заполняют; всё, что открыл сам
-      // показ, закрывается.
-      void dom.closePopovers().then(() => dom.closeWindows(tour.form ? dom.scene.mbase : 0));
+      // показ, закрывается. «Изменить», нажатая показом, закрывается, только если показ закончили на
+      // середине (прототип v183 tourEnd: `!done && S.orgEd`).
+      void dom
+        .closePopovers()
+        .then(() => dom.closeWindows(tour.form ? dom.scene.mbase : 0))
+        .then(() => (done ? undefined : dom.undoOpened()));
       if (done || full) writeSaved(run.key, null);
       else if (tour.i > 0) writeSaved(run.key, { i: tour.i, n: tour.list.length, all: run.all });
       flush();

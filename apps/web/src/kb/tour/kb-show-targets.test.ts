@@ -1,7 +1,14 @@
 import { UI_TEXTS } from '@buhuchet/domain';
 import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../../l10n/translate';
-import { fieldForm, fieldText, formTitle, productTarget, productUp } from './kb-show-targets';
+import {
+  CLICK_UNDO,
+  fieldForm,
+  fieldText,
+  formTitle,
+  productTarget,
+  productUp,
+} from './kb-show-targets';
 
 const t = makeTranslate(Object.fromEntries(Object.entries(UI_TEXTS).map(([k, v]) => [k, v.ru])));
 
@@ -36,6 +43,14 @@ describe('«Показать как»: элементы прототипа на 
     expect(productTarget('#pj-pay')).toBe(
       '[data-pj-pay] || [data-window-foot] [data-pj-main="pay"]',
     );
+  });
+
+  it('прототип v183: «Изменить» профиля (показ нажимает её и закрывает «Отменой»), «Принять» в списке отчётов, «⋯» и «Ещё N» телефона', () => {
+    expect(productTarget('#og-edit')).toBe('main [data-org-edit]');
+    expect(CLICK_UNDO['#og-edit']).toBe('main [data-org-cancel]');
+    expect(productTarget('#mbody [data-recv]')).toBe('main [data-report-receive]');
+    expect(productTarget('#mbody [data-a=mmore]')).toBe('main [data-grid-phone="more"]');
+    expect(productTarget('#mbody .pl-more')).toBe('main [data-plates-more]');
   });
 
   it('урок «Витрина данных»: элементы показов и «Обзора экрана» есть в продукте', () => {

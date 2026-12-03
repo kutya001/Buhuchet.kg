@@ -35,6 +35,10 @@ const SHARED_TARGETS: Readonly<Record<string, string>> = {
   '#mbody [data-a=grp]': 'main [data-grid-group-button]',
   '#mbody [data-a=xls]': 'main [data-grid-export]',
   '#mbody [data-a=opts]': 'main [data-grid-options-button]',
+  // Телефон: «⋯» у списка — столбцы, группировка, «В Excel», выбор (прототип v183 `data-a=mmore`).
+  '#mbody [data-a=mmore]': 'main [data-grid-phone="more"]',
+  // Телефон: «Ещё N» под плашками статистики (прототип v183 `.pl-more`).
+  '#mbody .pl-more': 'main [data-plates-more]',
   '#mbody th.selc': 'main [data-grid-scroll] thead th:has(input[type=checkbox])',
   '#mbody tbody tr[data-id] || #mbody .gcard': ROW,
   '#mbody tbody tr[data-id]:not(.muted) || #mbody .gcard:not(.muted) || #mbody tbody tr[data-id] || #mbody .gcard':
@@ -53,7 +57,9 @@ const SHARED_TARGETS: Readonly<Record<string, string>> = {
 export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   // Моя организация: «Основное», учётная политика, «Настройки».
   '#mbody .box': 'main [data-box]',
-  // Прототип v176: поля — после «Изменить»; до него показывается кнопка «Изменить».
+  // Прототип v176: поля — после «Изменить»; показ нажимает её сам (v183, `pre` у облачков полей) и
+  // после показа возвращает профиль к просмотру (`CLICK_UNDO`).
+  '#og-edit': 'main [data-org-edit]',
   '#og-save': 'main form [type=submit] || main [data-org-edit]',
   '#og-accs': 'main [data-box]:has([data-org-account-add])',
   '#og-addacc': '[data-org-account-add]',
@@ -73,7 +79,9 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#cp-page': '[data-cp-page-fold]',
   '#cp-page .acts':
     '[data-cp-page] > div:has([data-cp-page-action]) || [data-cp-page-fold] > summary',
-  // Отчеты для сдачи: главная кнопка карточки отчёта — «Отметить сданным» или «Подтвердить».
+  // Отчеты для сдачи: «Принять» в строке списка (прототип v183 `data-recv`); главная кнопка карточки
+  // отчёта — «Отметить сданным» или «Подтвердить».
+  '#mbody [data-recv]': 'main [data-report-receive]',
   '#rc-main':
     '[data-window-foot] [data-report-button="submit"] || [data-window-foot] [data-report-button="confirm"]',
   // Задачи: легенда «на день / на месяц».
@@ -107,6 +115,14 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#mbody [data-dm-show]': 'main [data-dm-show]',
   '#mbody [data-dm-tok]': 'main [data-dm-tok]',
   '#mbody .note.red': 'main [data-dm-api-off]',
+};
+
+/**
+ * Что показ открыл нажатием и должен закрыть, когда уходит с контекста или заканчивается (прототип
+ * v183 tBase, tourEnd: «Изменить» профиля → «Отмена»). Ключ — обозначение прототипа в `pre`.
+ */
+export const CLICK_UNDO: Readonly<Record<string, string>> = {
+  '#og-edit': 'main [data-org-cancel]',
 };
 
 /** Обозначения прототипа, которые переводятся по образцу. */
