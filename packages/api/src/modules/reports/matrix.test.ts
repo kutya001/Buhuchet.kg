@@ -281,14 +281,23 @@ describe.skipIf(!databaseAvailable())(
           kind: 'oneoff',
         },
       );
+      const onceHelp = {
+        why: 'Контрагент разовый: регулярные отчёты ему не назначаются.',
+        todo: 'создайте разовый отчёт; если контрагента обслуживают постоянно, переведите его в карточке — «Перевести в постоянное обслуживание».',
+      };
       try {
         expect(cellOf(await matrix(owner, '03744097401899'), cpOnce, 'nds')).toEqual({
           assignment: null,
           why: 'Разовому контрагенту регулярные отчёты не назначаются — создайте разовый отчёт',
-          help: {
-            why: 'Контрагент разовый: регулярные отчёты ему не назначаются.',
-            todo: 'создайте разовый отчёт; если контрагента обслуживают постоянно, переведите его в карточке — «Перевести в постоянное обслуживание».',
-          },
+          help: onceHelp,
+        });
+        // То же — в строке окна «Назначить отчёт нескольким контрагентам».
+        const mass = AssignmentMassOptions.parse(
+          await json(await call('GET', '/api/assignments/mass', owner)),
+        );
+        expect(mass.contractors.find((c) => c.id === cpOnce)).toMatchObject({
+          assigned: false,
+          help: onceHelp,
         });
       } finally {
         await f.t.admin.db.delete(schema.contractors).where(eq(schema.contractors.id, cpOnce));

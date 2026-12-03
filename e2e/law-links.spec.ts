@@ -168,15 +168,21 @@ test.describe('Ссылки на закон, этап 2', () => {
     const report = page.locator(`[data-report-card="${id}"]`);
     await expect(report).toBeVisible();
 
-    // «?» в подзаголовке окна отчёта (прототип v188 `#rc-type`): на ПК при наведении — подсказка,
-    // нажатие открывает форму вида.
-    const more = report.locator('[data-report-type]');
+    // «?» в подзаголовке окна отчёта (прототип v188 `#rc-type`): на ПК при наведении — подсказка
+    // «Подробнее о виде отчёта» и что уплачивается, нажатие открывает форму вида. Подзаголовок — в шапке
+    // окна, а не в `[data-report-card]`: ищем от окна.
+    const win = page.getByRole('dialog').filter({ has: report });
+    const more = win.locator('[data-report-type]');
     await expect(more).toHaveAttribute('aria-label', texts['report.card.type']!);
     if (!isMobile) {
+      const res = await page.request.get(`/api/reports/${id}`);
+      expect(res.status()).toBe(200);
+      const { pays } = (await res.json()) as { pays: string };
+      expect(pays).not.toBe('');
       await more.hover();
-      await expect(report.locator('[data-report-type-tip]')).toContainText(
-        texts['report.card.type']!,
-      );
+      const tip = win.locator('[data-report-type-tip]');
+      await expect(tip).toContainText(texts['report.card.type']!);
+      await expect(tip).toContainText(texts['report.card.pays']!.replace('{pays}', pays));
     }
     await more.click();
     const view = page.getByRole('dialog').filter({ has: page.locator('[data-type-view="nds"]') });

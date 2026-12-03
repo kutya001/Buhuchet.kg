@@ -23,6 +23,17 @@ async function dictionary(api: APIRequestContext): Promise<Texts> {
   return ((await res.json()) as { texts: Texts }).texts;
 }
 
+/** Краткое название вида отчёта из каталога (`GET /api/report-types`): тест не копирует его из spec/data. */
+async function typeShortName(api: APIRequestContext, code: string): Promise<string> {
+  const res = await api.get('/api/report-types');
+  expect(res.status()).toBe(200);
+  const type = ((await res.json()) as { items: { code: string; shortName: string }[] }).items.find(
+    (x) => x.code === code,
+  );
+  expect(type).toBeDefined();
+  return type!.shortName;
+}
+
 /** Подстановки `{имя}` в текст словаря. */
 const fill = (text: string, values: Record<string, string>) =>
   text.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? `{${k}}`);
@@ -42,6 +53,7 @@ test.describe('Доработки 03.12.2026, часть А: почему вид
     const texts = await dictionary(page.request);
     const why = texts['report.compat.for_org.why']!;
     const todo = texts['report.compat.for_org.todo']!;
+    const endiShort = await typeShortName(page.request, 'endi');
 
     await page.goto('/app/reports/matrix');
     const grid = page.locator('[data-matrix]');
@@ -59,7 +71,7 @@ test.describe('Доработки 03.12.2026, часть А: почему вид
       await expect(tip).toBeVisible();
       await expect(tip).toContainText(texts['report.matrix.na_head']!);
       await expect(tip).toContainText(
-        fill(texts['report.matrix.na_text']!, { type: 'ЕНД ИП', cp: name }),
+        fill(texts['report.matrix.na_text']!, { type: endiShort, cp: name }),
       );
       await expect(tip).toContainText(why);
       await expect(tip).toContainText(`${texts['report.compat.todo_label']!} ${todo}`);
@@ -89,6 +101,7 @@ test.describe('Доработки 03.12.2026, часть А: почему вид
     const card = page.getByRole('dialog', { name });
     // Сетка прокручена вправо: после окна контрагента она остаётся на том же месте.
     const scrolled = await grid.evaluate((el) => el.scrollLeft);
+    expect(scrolled).toBeGreaterThan(0);
     await test.step('название контрагента — его окно на «Основном»', async () => {
       await row.locator(`[data-matrix-open="${cp.id}"]`).click();
       await expect(card.locator(`[data-cp-card="${cp.id}"]`)).toHaveAttribute(
@@ -132,6 +145,8 @@ test.describe('Доработки 03.12.2026, часть А: почему вид
       .click();
     const dialog = page.getByRole('dialog', { name: texts['report.mass.title']! });
     await dialog.locator('[data-mass-type]').selectOption('endi');
+    // Пока список прежнего вида (`aria-busy`), галочки выключены у всех: ждём список «ЕНД ИП».
+    await expect(dialog.locator('[data-mass-list]')).toHaveAttribute('aria-busy', 'false');
     const line = dialog.locator(`[data-mass-cp="${cp.id}"]`);
     await expect(line.locator('input')).toBeDisabled();
     await expect(line).toHaveAttribute(
