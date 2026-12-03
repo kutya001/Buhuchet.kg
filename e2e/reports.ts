@@ -15,6 +15,7 @@ export type Row = {
   dueBase: string;
   dueDate: string;
   payDue: string | null;
+  status: string;
 };
 
 export async function asOwner(api: APIRequestContext, baseURL: string | undefined) {

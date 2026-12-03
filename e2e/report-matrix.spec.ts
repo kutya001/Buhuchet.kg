@@ -122,8 +122,12 @@ test.describe('Этап 2: отчёты — «Кто что сдаёт», мас
       const left = (await reportsOf(request, cps[2]!.inn)).filter((r) => r.type.code === 'nds');
       expect(left).toHaveLength(2);
 
-      // Галочка снова назначает вид с текущего месяца.
+      // Галочка снова назначает вид: окно «С какого периода» — «С текущего периода» по умолчанию.
       await cell(cps[2]!.id).click();
+      const again = page.getByRole('dialog', { name: 'Назначение: НДС', exact: true });
+      await expect(again.locator('[data-mx-k="cur"]')).toBeChecked();
+      await again.getByRole('button', { name: 'Назначить' }).click();
+      await expect(again).toBeHidden();
       await expect(
         page.getByRole('status').getByText(`НДС назначен: ОсОО «${word} 3»`),
       ).toBeVisible();
@@ -219,5 +223,136 @@ test.describe('Этап 2: отчёты — «Кто что сдаёт», мас
     const card = page.getByRole('dialog').filter({ has: page.locator('[data-report-card]') });
     await expect(card).toContainText('14.12.2026');
     await expect(card).toContainText('срок 12.12.2026 — нерабочий день, перенесён на 14.12.2026');
+  });
+  test('(доработки 03.12.2026) галочка в «Кто что сдаёт» открывает окно «С какого периода создавать отчёты?»: «Отмена» ничего не назначает; с прошлого периода — прошлые отчёты «К сдаче» или сразу сданные, в сообщении и истории — их число; внутренняя отчётность — сразу, без окна', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Прошлые');
+    const cp = await newContractor(request, origin, { name: `ОсОО «${word}»` });
+    const cp2 = await newContractor(request, origin, { name: `ОсОО «${word} 2»` });
+    // Прошлые месяцы берутся из окна (ближайший и следующий за ним): «сегодня» считает сервер.
+    let near = '';
+    let from = '';
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await page.goto('/app/reports/matrix');
+    await expect(page.locator('[data-matrix]')).toBeVisible();
+    await expect(page.locator('[data-report-matrix]')).toContainText(
+      'окно спросит, с текущего или с прошлого периода создавать отчёты',
+    );
+    await search(page, isMobile, word);
+    await expect(page.locator('[data-matrix-cp]')).toHaveCount(2);
+    const cellOf = (id: string, type = 'nds') =>
+      page.locator(`[data-matrix-cp="${id}"] [data-matrix-cell="${type}"]`);
+    const cell = cellOf(cp.id);
+    const dialog = page.getByRole('dialog', { name: 'Назначение: НДС', exact: true });
+
+    await test.step('«Отмена» — галочка пустая, отчётов нет', async () => {
+      await cell.click();
+      await expect(dialog).toContainText('С какого периода создавать отчёты?');
+      await expect(dialog).toContainText(`ОсОО «${word}»`);
+      await expect(dialog.locator('[data-mx-k="cur"]')).toBeChecked();
+      // Фокус — на «С текущего периода» на ПК, на телефоне — нет (прототип: `if(!isMobile())`).
+      if (isMobile) await expect(dialog.locator('[data-mx-k="cur"]')).not.toBeFocused();
+      else await expect(dialog.locator('[data-mx-k="cur"]')).toBeFocused();
+      await expect(dialog.locator('[data-mx-from]')).toBeDisabled();
+      await expect(dialog.locator('[data-mx-mark]')).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Отмена' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(cell).not.toBeChecked();
+      expect((await reportsOf(request, cp.inn)).filter((r) => r.type.code === 'nds')).toEqual([]);
+    });
+
+    await test.step('«С прошлого периода»: два месяца назад — прошлые отчёты в списке «Будут созданы»', async () => {
+      await cell.click();
+      await dialog.locator('[data-mx-k="old"]').check();
+      await expect(dialog.locator('[data-mx-from]')).toBeEnabled();
+      if (!isMobile) await expect(dialog.locator('[data-mx-from]')).toBeFocused();
+      // Прошлые месяцы — от ближайшего назад; обслуживание с 01.01.2026.
+      const options = dialog.locator('[data-mx-from] option');
+      near = (await options.nth(0).getAttribute('value'))!;
+      from = (await options.nth(1).getAttribute('value'))!;
+      expect(from < near && near < `${bishkekToday().slice(0, 7)}-01`).toBe(true);
+      await expect(dialog.locator('[data-mx-from]')).toHaveValue(near);
+      await dialog.locator('[data-mx-from]').selectOption(from);
+      const label = (await dialog.locator(`[data-mx-from] option[value="${from}"]`).textContent())!;
+      await expect(dialog.locator('[data-mx-will]')).toContainText(
+        `Будут созданы отчёты: ${label} — срок`,
+      );
+      await expect(dialog.locator('[data-mx-will]')).toContainText('(просрочен)');
+      // Прошлые отчёты будут созданы — можно сразу отметить сданными; оставляем «К сдаче».
+      await expect(dialog.locator('[data-mx-mark]')).toBeVisible();
+      await dialog.getByRole('button', { name: 'Назначить' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(
+        page
+          .getByRole('status')
+          .getByText(`НДС назначен: ОсОО «${word}»; за прошлые периоды — 2 отчёта`),
+      ).toBeVisible();
+      await expect(cell).toBeChecked();
+    });
+
+    await test.step('прошлые отчёты — «К сдаче»; в истории — с какого месяца и сколько', async () => {
+      const rows = (await reportsOf(request, cp.inn))
+        .filter((r) => r.type.code === 'nds')
+        .sort((a, b) => a.periodStart.localeCompare(b.periodStart));
+      expect(rows.slice(0, 2).map((r) => [r.periodStart, r.status])).toEqual([
+        [from, 'todo'],
+        [near, 'todo'],
+      ]);
+      const res = await request.get(`/api/contractors/${cp.id}/history`);
+      expect(res.status()).toBe(200);
+      const { items } = (await res.json()) as {
+        items: { entity: string; action: string; changes: { field: string; to?: unknown }[] }[];
+      };
+      const created = items.find((e) => e.entity === 'assignment' && e.action === 'create');
+      expect(created?.changes.find((c) => c.field === 'past')?.to).toEqual({
+        n: 2,
+        period: 'M',
+        marked: false,
+      });
+    });
+
+    await test.step('«Сразу отметить сданными» и Enter: прошлый месяц сразу «Сдан»', async () => {
+      await cellOf(cp2.id).click();
+      await expect(dialog).toContainText(`ОсОО «${word} 2»`);
+      await dialog.locator('[data-mx-k="old"]').check();
+      await expect(dialog.locator('[data-mx-from]')).toHaveValue(near);
+      const nearLabel = (await dialog.locator('[data-mx-from] option').first().textContent())!;
+      await expect(dialog.locator('[data-mx-will]')).toContainText(
+        `Будут созданы отчёты: ${nearLabel} — срок`,
+      );
+      await dialog.locator('[data-mx-mark] input').check();
+      // Enter в окне — «Назначить», как в прототипе; и когда фокус на самом окне (так его ставит окно
+      // на телефоне).
+      await dialog.focus();
+      await page.keyboard.press('Enter');
+      await expect(dialog).toBeHidden();
+      await expect(
+        page
+          .getByRole('status')
+          .getByText(`НДС назначен: ОсОО «${word} 2»; за прошлые периоды — 1 отчёт`),
+      ).toBeVisible();
+      const rows = (await reportsOf(request, cp2.inn)).filter(
+        (r) => r.type.code === 'nds' && r.periodStart === near,
+      );
+      expect(rows.map((r) => r.status)).toEqual(['submitted']);
+    });
+
+    await test.step('внутренняя отчётность (ОПУ) — сразу, без окна', async () => {
+      await expect(cellOf(cp2.id, 'opu')).not.toBeChecked();
+      await cellOf(cp2.id, 'opu').click();
+      await expect(
+        page.getByRole('status').getByText(`ОПУ назначен: ОсОО «${word} 2»`),
+      ).toBeVisible();
+      await expect(cellOf(cp2.id, 'opu')).toBeChecked();
+      await expect(page.getByRole('dialog', { name: 'Назначение: ОПУ', exact: true })).toHaveCount(
+        0,
+      );
+    });
   });
 });
