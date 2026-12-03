@@ -139,10 +139,14 @@ export async function assignableType(tx: Tx, code: string): Promise<AssignableTy
       .select({ rateAdditions: reportTypes.rateAdditions, payer: reportTypes.payer })
       .from(reportTypes)
       .where(eq(reportTypes.code, code)),
+    // Только «применяется»: «не применяется» — не режим вида (как каталог `listReportTypes`, сетка и
+    // окно массового назначения).
     tx
       .select({ code: reportTypeRegimes.regimeCode })
       .from(reportTypeRegimes)
-      .where(eq(reportTypeRegimes.reportTypeCode, code)),
+      .where(
+        and(eq(reportTypeRegimes.reportTypeCode, code), eq(reportTypeRegimes.relation, 'applies')),
+      ),
     // FOR SHARE: одновременное отключение вида ждёт конца назначения и видит его (п. А-2 docs/decisions.md).
     tx
       .select({ enabled: orgReportTypes.enabled })

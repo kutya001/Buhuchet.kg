@@ -546,7 +546,8 @@ export function TypeGuide({
  * прототип pkDescHtml): название с пометкой «сверить», описание, выбор, подсказка, «Данные
  * уточняются», пары «подпись — значение» и свёрнутые налоги. `pick` — строки для контрагента из
  * «Подбора отчётов»: «Срок по статусу», «Ближайший срок» (null — у разового вида строки нет), ставки
- * ЕН по ГКЭД у ставок и то, что идёт под парами (тариф Соцфонда, «Подходит» / «Не подходит»).
+ * ЕН по ГКЭД у ставок, то, что идёт под парами (тариф Соцфонда, «Подходит» / «Не подходит»), и `lead` —
+ * первым под названием («Почему не подходит и что сделать», прототип v188 `compatBox`).
  */
 export function TypeDesc({
   type: x,
@@ -557,7 +558,13 @@ export function TypeDesc({
   type: ReportType;
   catalog: Catalog;
   taxes: Taxes | undefined;
-  pick?: { statusDue: string; near: string | null; enRates: string; footer: ReactNode };
+  pick?: {
+    statusDue: string;
+    near: string | null;
+    enRates: string;
+    footer: ReactNode;
+    lead?: ReactNode;
+  };
 }) {
   const t = useT();
   const law = useRecordLaw('report_types', x.code);
@@ -571,6 +578,7 @@ export function TypeDesc({
         {x.name}
         {x.verify ? <VerifyPill /> : null}
       </h3>
+      {pick?.lead}
       {x.description ? <Para>{x.description}</Para> : null}
       {x.choiceNote ? <Note>{x.choiceNote}</Note> : null}
       {x.pickHint ? <div className="text-[12px] leading-[1.4] text-muted">{x.pickHint}</div> : null}

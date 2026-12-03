@@ -213,6 +213,36 @@ export const REPORTS_TEXTS = {
     ru: 'ЕНД не сдают плательщики единого налога по ставке {rates} (ст. 106)',
     section: S,
   },
+  // Доработки 03.12.2026, часть А, П1–П2 (прототип v188 `compatHelp`): почему не подходит и что сделать.
+  'report.compat.title': { ru: 'Почему не подходит и что сделать', section: S },
+  'report.compat.todo_label': { ru: 'Что сделать:', section: S },
+  'report.compat.text': { ru: '{why} Что сделать: {todo}', section: S },
+  'report.compat.why': { ru: '{why}.', section: S },
+  'report.compat.for_ip.why': { ru: 'Этот вид — для организаций, а контрагент — ИП.', section: S },
+  'report.compat.for_ip.todo': { ru: 'назначьте «ЕНД для ИП».', section: S },
+  'report.compat.for_org.why': { ru: 'Этот вид — для ИП, а контрагент — организация.', section: S },
+  'report.compat.for_org.todo': { ru: 'назначьте «ЕНД для организаций».', section: S },
+  'report.compat.regime.why': {
+    ru: 'Вид «{type}» сдают на режиме: {regimes}. У контрагента режим «{cp}», поэтому назначить его нельзя.',
+    section: S,
+  },
+  'report.compat.regime.todo': {
+    ru: 'если контрагент перешёл на другой режим или ведёт второй, укажите это в карточке — «Изменить» → «Налоговый режим» или «Дополнительный режим»; после сохранения вид станет доступен.',
+    section: S,
+  },
+  'report.compat.todo.none': {
+    ru: 'ничего — этот отчёт контрагенту не нужен; он станет доступен, если режим или ставка изменятся.',
+    section: S,
+  },
+  'report.compat.todo.short': { ru: 'ничего — этот отчёт контрагенту не нужен.', section: S },
+  'report.compat.oneoff.why': {
+    ru: 'Контрагент разовый: регулярные отчёты ему не назначаются.',
+    section: S,
+  },
+  'report.compat.oneoff.todo': {
+    ru: 'создайте разовый отчёт; если контрагента обслуживают постоянно, переведите его в карточке — «Перевести в постоянное обслуживание».',
+    section: S,
+  },
   // Сдача, подтверждение и карточка отчёта (задача 2.14; прототип ui/status-scale.js, report-card.js).
   'report.line.main': { ru: 'Основная ставка', section: S },
   'report.line.label': { ru: '{name}, {pct}', section: S },
@@ -435,11 +465,7 @@ export const REPORTS_TEXTS = {
   'report.sums.paid': { ru: 'Оплачено', section: S },
   'report.sums.left': { ru: 'Осталось', section: S },
   'report.card.pays_tip': { ru: 'Что уплачивается', section: S },
-  'report.card.type': { ru: 'Подробнее о виде', section: S },
-  'report.card.type_tip': {
-    ru: 'Окно вида отчёта из справочника: описание, налоги, статья и ссылки на закон',
-    section: S,
-  },
+  'report.card.type': { ru: 'Подробнее о виде отчёта', section: S },
   'report.card.penalty_tip': { ru: 'Как считается пеня', section: S },
   'report.pay_first.tip': { ru: 'Почему сначала оплата', section: S },
   'report.card.history_empty': { ru: 'Изменений пока не было', section: S },
@@ -546,6 +572,11 @@ export const REPORTS_TEXTS = {
   'report.matrix.no_regime': { ru: 'режим не указан', section: S },
   'report.matrix.total': { ru: 'Назначено', section: S },
   'report.matrix.cell': { ru: '{type} — {cp}', section: S },
+  // Доработки 03.12.2026, часть А, П2, П5 (прототип v188 `renderMatrix`).
+  'report.matrix.open_cp': { ru: '{cp} — открыть контрагента', section: S },
+  'report.matrix.na_label': { ru: 'Почему «{type}» не назначается', section: S },
+  'report.matrix.na_head': { ru: 'Внимание:', section: S },
+  'report.matrix.na_text': { ru: '«{type}» контрагенту «{cp}» не назначается.', section: S },
   'report.matrix.inactive': {
     ru: 'Вид отключён администратором платформы: новые назначения недоступны',
     section: S,

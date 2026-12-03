@@ -51,6 +51,7 @@ import { useTaxPick } from '../dicts/tax-pick';
 import { periodOwn, TypeDesc } from '../dicts/type-guide';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
+import { CompatNote, pickHelp } from '../reports/compat-help';
 import { pickDictOf, pickSubjectOf, reportPickQuery } from './report-pick-data';
 
 /*
@@ -206,12 +207,14 @@ function PickTypeDesc({
   catalog,
   taxes,
   footer,
+  lead,
 }: {
   type: ReportType;
   ctx: ReportPickContext;
   catalog: Catalog;
   taxes: Taxes | undefined;
   footer: ReactNode;
+  lead?: ReactNode;
 }) {
   const d = ctx.details.find((r) => r.code === x.code);
   const sf = ctx.socfund?.types.includes(x.code) ? ctx.socfund : null;
@@ -224,6 +227,7 @@ function PickTypeDesc({
         statusDue: d?.statusDue ?? '',
         near: x.oneOff ? null : d?.near || '—',
         enRates: isSingleTaxType(x.code) ? ctx.enRates : '',
+        lead,
         footer: (
           <>
             {sf ? (
@@ -418,12 +422,22 @@ function PickView({ ctx, catalog, st, set, before, edit, editBases, single }: Pi
   const desc = (x: ReportType) => {
     const off = calc.off.get(x.code);
     const locked = !!off || isTypeOff(x);
+    // Доработки 03.12.2026, часть А, П1 (прототип v188 `pkDescHtml`): почему не подходит — первым.
+    const help = off
+      ? pickHelp(
+          off,
+          calc.offWhy.get(x.code),
+          { shortName: x.shortName, regimes: x.regimes.map(catalog.regime) },
+          t,
+        )
+      : null;
     return (
       <PickTypeDesc
         type={x}
         ctx={ctx}
         catalog={catalog}
         taxes={taxes}
+        lead={help ? <CompatNote help={help} /> : null}
         footer={
           edit && (!locked || on(x.code)) ? (
             <div className="mt-1 flex flex-wrap gap-2">
@@ -446,10 +460,6 @@ function PickView({ ctx, catalog, st, set, before, edit, editBases, single }: Pi
                 {t('cp.pick.ui.not_fits')}
               </button>
             </div>
-          ) : off ? (
-            <Note tone="warn" icon="ban">
-              {off}
-            </Note>
           ) : null
         }
       />

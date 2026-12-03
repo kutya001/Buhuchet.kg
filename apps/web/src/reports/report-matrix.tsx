@@ -6,10 +6,18 @@ import {
   type AssignmentPeriods,
   type ReportMatrix,
 } from '@buhuchet/shared';
-import { ConfirmDialog, EmptyState, Note, NothingFound, useToast } from '@buhuchet/ui';
+import {
+  ConfirmDialog,
+  EmptyState,
+  FloatingPanel,
+  Note,
+  NothingFound,
+  useToast,
+} from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { api, ApiFailure, callApi } from '../api-client';
+import { openContractorCard, useContractorCardOn } from '../contractors/card-store';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useErrorText, useT } from '../l10n/provider';
 import { SEARCH_DELAY_MS, useDebounced } from '../lists/use-list-page';
@@ -36,11 +44,37 @@ interface Unassign {
 }
 
 const CELL = 'border-b border-line px-2 py-1.5 text-center whitespace-nowrap';
-const HEAD_CELL = `${CELL} sticky top-0 z-[2] min-w-[76px] bg-pane-alt text-[11.5px] font-[650] text-muted`;
-const ROW_HEAD = `${CELL} sticky left-0 z-[1] max-w-[240px] overflow-hidden border-r bg-raised text-left font-semibold text-ellipsis`;
+// Закреплённые шапка, первый столбец и «Назначено» непрозрачны и стоят поверх клеток: галочки уходят под
+// них при прокрутке (доработки 03.12.2026, часть А, П4; прототип v188 `.mx … z-index`).
+const HEAD_CELL = `${CELL} sticky top-0 z-[3] min-w-[76px] bg-pane-alt text-[11.5px] font-[650] text-muted`;
+const ROW_HEAD = `${CELL} sticky left-0 max-w-[240px] overflow-hidden border-r text-left font-semibold text-ellipsis`;
 const FOOT_CELL = `${CELL} sticky bottom-0 bg-pane-alt text-[12px] font-bold`;
-// Заштрихованная клетка: вид не подходит по режиму или форме собственности (`.mx td.na`).
-const NA = 'bg-[repeating-linear-gradient(135deg,transparent_0_5px,var(--color-sel)_5px_6px)]';
+// Заштрихованная клетка: вид не подходит по режиму или форме собственности (`.mx td.na`); под курсором —
+// цветом строки и с курсором-вопросом (прототип v188 `.mx td.na:hover`). Цвета — переменными темы
+// `--bu-*`: `--color-*` у `@theme inline` в страницу не попадают.
+const NA =
+  'relative cursor-help bg-[repeating-linear-gradient(135deg,transparent_0_5px,var(--bu-sel)_5px_6px)] hover:bg-[repeating-linear-gradient(135deg,var(--bu-row-hover)_0_5px,var(--bu-sel)_5px_6px)]';
+// Строка под курсором: клетки — цветом строки, штриховка остаётся только у клетки под курсором (прототип
+// `.mx tbody tr:hover td` перебивает `.mx td.na`, а `.mx td.na:hover` — его); закреплённый первый
+// столбец — цветом строки поверх своего непрозрачного фона.
+const ROW_HOVER =
+  '[&_tbody_tr:hover>td]:bg-row-hover [&_tbody_tr:hover>td:not(:hover)]:bg-none [&_tbody_tr:hover>th]:bg-[linear-gradient(var(--bu-row-hover),var(--bu-row-hover)),linear-gradient(var(--bu-raised),var(--bu-raised))]';
+const HOVER_QUERY = '(hover: hover) and (min-width: 768px)';
+const HOVER_OPEN_MS = 300;
+const HOVER_CLOSE_MS = 220;
+
+/** Место прокрутки сетки: после окна контрагента, назначения и смены вкладки — то же (прототип v188 `S.mxSc`). */
+let matrixScroll: { left: number; top: number } | null = null;
+
+/** Подсказка заштрихованной клетки: у какой клетки, чем открыта (наведением уход закрывает). */
+interface NaTip {
+  key: string;
+  anchor: HTMLElement;
+  by: 'hover' | 'click';
+  cp: Row['contractor'];
+  type: Type;
+  help: NonNullable<Row['cells'][number]['help']>;
+}
 
 /**
  * Вкладка «Кто что сдаёт» (ТЗ «Назначение отчётов контрагентам» → «Вкладка «Кто что сдаёт»»; прототип
@@ -64,6 +98,8 @@ export function ReportMatrixTab() {
   const mass = useMassAssign();
   useReportAddRequest({ adhoc: reports.newReport, mass: mass.open });
   const can = access.can('assign');
+  // Название открывает окно контрагента только с правом «Просматривать контрагентов», как ссылки в других модулях.
+  const cardOn = useContractorCardOn();
   // Клетки, по которым запрос ещё идёт: повторное нажатие не шлёт второй запрос.
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [unassign, setUnassign] = useState<Unassign | null>(null);
@@ -72,6 +108,55 @@ export function ReportMatrixTab() {
     initial: AssignmentPeriods;
   }> | null>(null);
   const client = useQueryClient();
+  const [tip, setTip] = useState<NaTip | null>(null);
+  const tipTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const closeTip = useCallback(() => setTip(null), []);
+  useEffect(() => () => clearTimeout(tipTimer.current), []);
+  const box = useRef<HTMLDivElement>(null);
+  const hasRows = !!query.data?.rows.length;
+  // Сетка появилась — на прежнее место прокрутки.
+  useEffect(() => {
+    const el = box.current;
+    if (!hasRows || !el || !matrixScroll) return;
+    el.scrollLeft = matrixScroll.left;
+    el.scrollTop = matrixScroll.top;
+  }, [hasRows]);
+
+  // Почему вид не подходит: на ПК — при наведении, нажатием — везде (прототип v188 `.tip-h`, `data-mxw`).
+  const tipOf = (el: HTMLElement, cp: Row['contractor'], type: Type, help: NaTip['help']) => ({
+    key: `${cp.id}|${type.code}`,
+    anchor: el,
+    cp,
+    type,
+    help,
+  });
+  const naEnter = (
+    e: PointerEvent<HTMLElement>,
+    cp: Row['contractor'],
+    type: Type,
+    help: NaTip['help'],
+  ) => {
+    if (e.pointerType !== 'mouse' || !window.matchMedia(HOVER_QUERY).matches) return;
+    clearTimeout(tipTimer.current);
+    const next = tipOf(e.currentTarget, cp, type, help);
+    if (tip?.key === next.key) return;
+    tipTimer.current = setTimeout(
+      () => setTip((v) => (v?.by === 'click' ? v : { ...next, by: 'hover' })),
+      HOVER_OPEN_MS,
+    );
+  };
+  const naLeave = () => {
+    clearTimeout(tipTimer.current);
+    if (tip?.by !== 'hover') return;
+    tipTimer.current = setTimeout(
+      () => setTip((v) => (v?.by === 'hover' ? null : v)),
+      HOVER_CLOSE_MS,
+    );
+  };
+  const naClick = (el: HTMLElement, cp: Row['contractor'], type: Type, help: NaTip['help']) => {
+    clearTimeout(tipTimer.current);
+    setTip({ ...tipOf(el, cp, type, help), by: 'click' });
+  };
 
   const once = async (key: string, send: () => Promise<void>) => {
     if (pending.has(key)) return;
@@ -181,13 +266,19 @@ export function ReportMatrixTab() {
       ) : null}
       {data?.rows.length ? (
         <div
+          ref={box}
           data-matrix=""
+          onScroll={(e) => {
+            matrixScroll = { left: e.currentTarget.scrollLeft, top: e.currentTarget.scrollTop };
+          }}
           className="max-h-[max(360px,calc(100dvh_-_300px))] overflow-auto rounded-xl border border-line bg-raised"
         >
-          <table className="bu-vlines-all border-separate border-spacing-0 text-[13px] [&_tbody_tr:hover>*]:bg-row-hover">
+          <table
+            className={`bu-vlines-all border-separate border-spacing-0 text-[13px] ${ROW_HOVER}`}
+          >
             <thead>
               <tr>
-                <th className={`${ROW_HEAD} top-0 z-[3] bg-pane-alt text-[11.5px] text-muted`}>
+                <th className={`${ROW_HEAD} top-0 z-[5] bg-pane-alt text-[11.5px] text-muted`}>
                   {t('report.matrix.cp')}
                 </th>
                 {data.types.map((x) => (
@@ -200,28 +291,51 @@ export function ReportMatrixTab() {
             <tbody>
               {data.rows.map((row) => (
                 <tr key={row.contractor.id} data-matrix-cp={row.contractor.id}>
-                  <th title={row.contractor.name} className={ROW_HEAD}>
-                    <div className="max-w-[230px] overflow-hidden text-ellipsis">
-                      {row.contractor.name}
-                    </div>
+                  <th className={`${ROW_HEAD} z-[2] bg-raised`}>
+                    {/* Название — окно контрагента на «Основном» (доработки 03.12.2026, часть А, П5). */}
+                    {cardOn ? (
+                      <button
+                        type="button"
+                        data-matrix-open={row.contractor.id}
+                        title={t('report.matrix.open_cp', { cp: row.contractor.name })}
+                        onClick={() => openContractorCard({ id: row.contractor.id }, 'main')}
+                        className="block max-w-[230px] cursor-pointer overflow-hidden rounded text-left font-semibold text-ellipsis whitespace-nowrap text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                      >
+                        {row.contractor.name}
+                      </button>
+                    ) : (
+                      <div className="max-w-[230px] overflow-hidden font-semibold text-ellipsis whitespace-nowrap text-ink">
+                        {row.contractor.name}
+                      </div>
+                    )}
                     <div className="text-[11.5px] font-[450] text-faint">
                       {row.contractor.regime || t('report.matrix.no_regime')}
                     </div>
                   </th>
                   {data.types.map((type, i) => {
-                    const cell = row.cells[i] ?? { assignment: null, why: null };
+                    const cell = row.cells[i] ?? { assignment: null, why: null, help: null };
                     const na = !!cell.why && !cell.assignment;
                     const key = `${row.contractor.id}|${type.code}`;
+                    const help = na ? cell.help : null;
                     return (
                       <td
                         key={type.code}
-                        title={cell.why ?? type.name}
+                        {...(na ? { 'data-na': type.code } : { title: cell.why ?? type.name })}
                         className={`${CELL} ${na ? NA : ''}`}
+                        onPointerEnter={
+                          help ? (e) => naEnter(e, row.contractor, type, help) : undefined
+                        }
+                        onPointerLeave={help ? naLeave : undefined}
+                        onClick={
+                          help
+                            ? (e) => naClick(e.currentTarget, row.contractor, type, help)
+                            : undefined
+                        }
                       >
                         <input
                           type="checkbox"
                           data-matrix-cell={type.code}
-                          className="m-0 h-4 w-4 cursor-pointer accent-accent disabled:cursor-default"
+                          className={`m-0 h-4 w-4 cursor-pointer accent-accent disabled:cursor-default ${na ? 'pointer-events-none' : ''}`}
                           checked={!!cell.assignment}
                           disabled={!can || na || pending.has(key)}
                           aria-label={t('report.matrix.cell', {
@@ -230,6 +344,28 @@ export function ReportMatrixTab() {
                           })}
                           onChange={(e) => onCell(row, type, cell, e.target.checked)}
                         />
+                        {tip?.key === key ? (
+                          <FloatingPanel
+                            anchor={tip.anchor}
+                            label={t('report.matrix.na_label', { type: type.shortName })}
+                            onClose={closeTip}
+                          >
+                            <div
+                              data-matrix-tip={type.code}
+                              className="max-w-[340px] text-left text-[13px] leading-[1.45] whitespace-normal"
+                            >
+                              <b>{t('report.matrix.na_head')}</b>{' '}
+                              {t('report.matrix.na_text', {
+                                type: tip.type.shortName,
+                                cp: tip.cp.name,
+                              })}
+                              <br />
+                              {tip.help.why}
+                              <br />
+                              <b>{t('report.compat.todo_label')}</b> {tip.help.todo}
+                            </div>
+                          </FloatingPanel>
+                        ) : null}
                       </td>
                     );
                   })}
@@ -238,9 +374,9 @@ export function ReportMatrixTab() {
             </tbody>
             <tfoot>
               <tr>
-                <th className={`${FOOT_CELL} left-0 z-[3]`}>{t('report.matrix.total')}</th>
+                <th className={`${FOOT_CELL} left-0 z-[5]`}>{t('report.matrix.total')}</th>
                 {data.types.map((x, i) => (
-                  <td key={x.code} className={FOOT_CELL} data-matrix-total={x.code}>
+                  <td key={x.code} className={`${FOOT_CELL} z-[3]`} data-matrix-total={x.code}>
                     {data.rows.filter((r) => r.cells[i]?.assignment).length}
                   </td>
                 ))}

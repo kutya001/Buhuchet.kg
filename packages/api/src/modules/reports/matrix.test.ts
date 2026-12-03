@@ -158,9 +158,17 @@ describe.skipIf(!databaseAvailable())(
         new Set([cpA, cpChief, cpHr, cpPatent]),
       );
       expect(options.contractors.find((c) => c.id === cpPatent)?.why).toMatch(/Патент/);
+      // Доработки 03.12.2026, часть А (прототип v188 `compatHelp`): развёрнуто и что сделать.
+      expect(options.contractors.find((c) => c.id === cpPatent)?.help).toEqual({
+        why: expect.stringMatching(
+          /^Вид «НДС» сдают на режиме: .+\. У контрагента режим «Патент», поэтому назначить его нельзя\.$/,
+        ),
+        todo: expect.stringMatching(/^если контрагент перешёл на другой режим/),
+      });
       expect(options.contractors.find((c) => c.id === cpA)).toMatchObject({
         assigned: false,
         why: null,
+        help: null,
       });
       const soc = AssignmentMassOptions.parse(
         await json(await call('GET', '/api/assignments/mass?type=soc', owner)),
@@ -256,12 +264,44 @@ describe.skipIf(!databaseAvailable())(
         new Set([cpA, cpChief, cpHr, cpPatent]),
       );
       expect(cellOf(m, cpA, 'nds').assignment).not.toBeNull();
-      expect(cellOf(m, cpA, 'soc')).toEqual({ assignment: null, why: null });
+      expect(cellOf(m, cpA, 'soc')).toEqual({ assignment: null, why: null, help: null });
       expect(cellOf(m, cpPatent, 'nds')).toMatchObject({
         assignment: null,
         why: expect.stringMatching(/Патент/),
+        help: { why: expect.stringMatching(/^Вид «НДС» сдают на режиме: /) },
       });
       expect(m.rows.find((r) => r.contractor.id === cpPatent)?.contractor.regime).toBe('Патент');
+      // Разовому регулярные виды не назначаются — своя причина и «что сделать» (docs/deviations.md п. О-134).
+      const cpOnce = await contractor(
+        f.a.orgId,
+        'ИП «Разовый»',
+        '03744097401899',
+        employee('acc-a'),
+        {
+          kind: 'oneoff',
+        },
+      );
+      const onceHelp = {
+        why: 'Контрагент разовый: регулярные отчёты ему не назначаются.',
+        todo: 'создайте разовый отчёт; если контрагента обслуживают постоянно, переведите его в карточке — «Перевести в постоянное обслуживание».',
+      };
+      try {
+        expect(cellOf(await matrix(owner, '03744097401899'), cpOnce, 'nds')).toEqual({
+          assignment: null,
+          why: 'Разовому контрагенту регулярные отчёты не назначаются — создайте разовый отчёт',
+          help: onceHelp,
+        });
+        // То же — в строке окна «Назначить отчёт нескольким контрагентам».
+        const mass = AssignmentMassOptions.parse(
+          await json(await call('GET', '/api/assignments/mass', owner)),
+        );
+        expect(mass.contractors.find((c) => c.id === cpOnce)).toMatchObject({
+          assigned: false,
+          help: onceHelp,
+        });
+      } finally {
+        await f.t.admin.db.delete(schema.contractors).where(eq(schema.contractors.id, cpOnce));
+      }
 
       // Бухгалтер (область «Свои») — свои контрагенты; поиск по названию и ИНН.
       expect(new Set((await matrix(acc)).rows.map((r) => r.contractor.id))).toEqual(

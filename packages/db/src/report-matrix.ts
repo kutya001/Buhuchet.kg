@@ -5,6 +5,7 @@ import {
   dueRuleText,
   endsWithAssignment,
   gkedFitOf,
+  incompatibilityHelp,
   incompatibilityText,
   isSingleTaxType,
   RecordNotFoundError,
@@ -19,6 +20,7 @@ import {
   type PayerKind,
   type ReportKind,
   type Translate,
+  type IncompatibilityHelp,
 } from '@buhuchet/domain';
 import { and, asc, eq, inArray, isNull, ne, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -189,6 +191,8 @@ interface ConnectedType {
   oneOff: boolean;
   periodPerAssignment: boolean;
   regimes: string[];
+  /** Названия «Применимых режимов» — для «Почему не подходит» (прототип v188 `compatHelp`). */
+  regimeNames: string[];
   rates: string[];
   gked: GkedRule | null;
   organ: string;
@@ -218,21 +222,35 @@ async function connectedTypes(tx: Tx, activeOnly: boolean): Promise<ConnectedTyp
     )
     .orderBy(asc(reportTypes.sortOrder), asc(reportTypes.code));
   if (rows.length === 0) return [];
+  // Только «применяется»: «не применяется» — не режим вида (как каталог `listReportTypes` и `assignableType`).
   const regimes = await tx
-    .select({ type: reportTypeRegimes.reportTypeCode, code: reportTypeRegimes.regimeCode })
+    .select({
+      type: reportTypeRegimes.reportTypeCode,
+      code: reportTypeRegimes.regimeCode,
+      name: taxRegimes.name,
+    })
     .from(reportTypeRegimes)
+    .innerJoin(taxRegimes, eq(taxRegimes.code, reportTypeRegimes.regimeCode))
     .where(
-      inArray(
-        reportTypeRegimes.reportTypeCode,
-        rows.map((r) => r.code),
+      and(
+        inArray(
+          reportTypeRegimes.reportTypeCode,
+          rows.map((r) => r.code),
+        ),
+        eq(reportTypeRegimes.relation, 'applies'),
       ),
-    );
-  return rows.map((r) => ({
-    ...r,
-    rates: r.rates ?? [],
-    gked: r.gked ?? null,
-    regimes: regimes.filter((x) => x.type === r.code).map((x) => x.code),
-  }));
+    )
+    .orderBy(asc(taxRegimes.code));
+  return rows.map((r) => {
+    const own = regimes.filter((x) => x.type === r.code);
+    return {
+      ...r,
+      rates: r.rates ?? [],
+      gked: r.gked ?? null,
+      regimes: own.map((x) => x.code),
+      regimeNames: own.map((x) => x.name),
+    };
+  });
 }
 
 /**
@@ -251,17 +269,37 @@ const compatibilityOf = (c: Assignee): CompatibilitySubject => ({
   singleTax: activeSingleTax(c.assignments.map((a) => ({ ...a, endedOn: null }))),
 });
 
-/** Почему вид не назначается контрагенту (прототип `compatible`); разовому — регулярные не назначаются. */
+/** Почему вид не назначается: коротко и развёрнуто с «что сделать». */
+interface WhyNot {
+  why: string;
+  help: IncompatibilityHelp;
+}
+
+/**
+ * Почему вид не назначается контрагенту (прототип `compatible`, развёрнуто — v188 `compatHelp`);
+ * разовому — регулярные не назначаются.
+ */
 function whyNot(
   type: ConnectedType,
   c: Assignee,
   rates: readonly CompatibilityRate[],
   today: IsoDate,
   t: Translate,
-): string | null {
-  if (c.kind === 'oneoff') return t('err.contractor_oneoff');
-  const why = typeIncompatibility(type, compatibilityOf(c), rates, today, t);
-  return why ? incompatibilityText(why, t) : null;
+): WhyNot | null {
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-134 — у разового своя причина и «что сделать», в прототипе их нет.
+  if (c.kind === 'oneoff') {
+    return {
+      why: t('err.contractor_oneoff'),
+      help: { why: t('report.compat.oneoff.why'), todo: t('report.compat.oneoff.todo') },
+    };
+  }
+  const x = typeIncompatibility(type, compatibilityOf(c), rates, today, t);
+  return x
+    ? {
+        why: incompatibilityText(x, t),
+        help: incompatibilityHelp(x, { shortName: type.shortName, regimes: type.regimeNames }, t),
+      }
+    : null;
 }
 
 export interface ReportMatrixResult {
@@ -278,6 +316,7 @@ export interface ReportMatrixResult {
     cells: {
       assignment: { id: string; version: number } | null;
       why: string | null;
+      help: IncompatibilityHelp | null;
     }[];
   }[];
 }
@@ -310,9 +349,11 @@ export async function reportMatrix(
       contractor: { id: c.id, name: c.name, inn: c.inn, regime: regimeText(c) },
       cells: types.map((type) => {
         const a = c.assignments.find((x) => x.reportTypeCode === type.code);
+        const no = whyNot(type, c, rates, options.today, options.t);
         return {
           assignment: a ? { id: a.id, version: a.version } : null,
-          why: whyNot(type, c, rates, options.today, options.t),
+          why: no?.why ?? null,
+          help: no?.help ?? null,
         };
       }),
     })),
@@ -336,6 +377,7 @@ export interface MassAssignOptions {
     regime: string | null;
     assigned: boolean;
     why: string | null;
+    help: IncompatibilityHelp | null;
     singleTaxRate: string | null;
     gkedFit: boolean;
   }[];
@@ -379,8 +421,8 @@ export async function massAssignOptions(
     },
     contractors: cps.map((c) => {
       const assigned = c.assignments.some((a) => a.reportTypeCode === type.code);
-      const why = assigned ? null : whyNot(type, c, rates, options.today, options.t);
-      const free = !assigned && !why;
+      const no = assigned ? null : whyNot(type, c, rates, options.today, options.t);
+      const free = !assigned && !no;
       const subject: GkedSubject = {
         gked: c.gked,
         gkedExtra: c.gkedExtra,
@@ -393,7 +435,8 @@ export async function massAssignOptions(
         name: c.name,
         regime: regimeText(c),
         assigned,
-        why,
+        why: no?.why ?? null,
+        help: no?.help ?? null,
         singleTaxRate:
           free && singleTax
             ? assignmentRateText(
