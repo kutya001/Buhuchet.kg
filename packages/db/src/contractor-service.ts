@@ -407,7 +407,8 @@ function statusReason(action: ServiceAction, to: ServiceState, texts: ServiceTex
  * Выполнить действие с обслуживанием контрагента в области `scope` (вне области — «не найден»):
  * `version` — версия, с которой открыто окно (устарела — «изменено другим пользователем»); у «В архив»
  * из списка — без версии. Правило отказало — `ServiceRefusedError`, архивного не меняет —
- * `ContractorArchivedError`, разовому нет приостановки — `ContractorOneOffError`.
+ * `ContractorArchivedError`, разовому нет приостановки — `ContractorOneOffError`. `bulk` — из окна
+ * «Изменить параметры» у выбранных: в истории — пометка «массовое изменение» полем `bulk`.
  */
 export async function changeService(
   tx: Tx,
@@ -418,6 +419,7 @@ export async function changeService(
     scope: SQL | undefined;
     version: number | null;
     texts: ServiceTexts;
+    bulk?: boolean;
   },
 ): Promise<ServiceEffect> {
   const { today, texts } = context;
@@ -468,7 +470,10 @@ export async function changeService(
     entityId: contractorId,
     action: 'update',
     contractorId,
-    changes: historyChanges(cp, next, action, before, after),
+    changes: [
+      ...historyChanges(cp, next, action, before, after),
+      ...(context.bulk ? [{ field: 'bulk', to: true }] : []),
+    ],
     reason: action.kind === 'pause' || action.kind === 'rollback' ? action.reason || null : null,
   });
 

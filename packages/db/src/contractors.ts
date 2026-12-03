@@ -1493,13 +1493,15 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  * Назначить ответственного контрагентам (ТЗ «Массовое закрепление»; прототип respDlg и transferCp):
  * каждому — запись истории «Ответственный: было → стало». Тот же ответственный — без изменений. Все
  * контрагенты должны быть в области и не в архиве. Незавершённые отчёты, открытые задачи и деньги
- * переходят вместе с контрагентом в этой же транзакции.
+ * переходят вместе с контрагентом в этой же транзакции. `bulk` — из окна «Изменить параметры» у
+ * выбранных: в истории — пометка «массовое изменение» полем `bulk`.
  */
 export async function assignContractors(
   tx: Tx,
   ids: readonly string[],
   employeeId: string,
   scope: SQL | undefined,
+  options: { bulk?: boolean } = {},
 ): Promise<{ changed: number; archived: string[] }> {
   const wanted = [...new Set(ids)];
   const bad = wanted.find((id) => !UUID_RE.test(id));
@@ -1548,7 +1550,10 @@ export async function assignContractors(
       entity: 'contractor' as const,
       entityId: r.id,
       action: 'update' as const,
-      changes: [{ field: 'responsibleEmployeeId', from: r.responsibleEmployeeId, to: employeeId }],
+      changes: [
+        { field: 'responsibleEmployeeId', from: r.responsibleEmployeeId, to: employeeId },
+        ...(options.bulk ? [{ field: 'bulk', to: true }] : []),
+      ],
       contractorId: r.id,
     })),
   );

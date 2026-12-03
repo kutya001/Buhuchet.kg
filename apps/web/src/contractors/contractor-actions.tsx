@@ -22,6 +22,7 @@ import { useErrorText, useT } from '../l10n/provider';
 import { useProjectActions } from '../projects/project-actions';
 import { useShell } from '../shell/context';
 import { BaseChangesDialog } from './base-changes';
+import { BulkParamsDialog } from './bulk-params-dialog';
 import { closeContractorCard, openContractorCard, useContractorCardRequest } from './card-store';
 import { ContractorCardWindow, type ContractorCardProps } from './contractor-card';
 import { contractorMove } from './contractor-board';
@@ -107,6 +108,7 @@ export function useContractorActions(): {
     createCp: access.can('createCp'),
     assign: access.can('assign'),
     cpArchive: access.can('cpArchive'),
+    cpBulk: access.can('cpBulk'),
   };
   const people = rights.assign || rights.createCp;
   const pagesOn = access.feature('cppage') && access.can('cpPage');
@@ -126,6 +128,10 @@ export function useContractorActions(): {
   const [edit, setEdit] = useState<DialogSlot<string> | null>(null);
   const [bases, setBases] = useState<DialogSlot<BaseChanges> | null>(null);
   const [resp, setResp] = useState<DialogSlot<RespTargets> | null>(null);
+  const [params, setParams] = useState<DialogSlot<{
+    rows: { id: string; name: string }[];
+    done: () => void;
+  }> | null>(null);
   const [remove, setRemove] = useState<{ id: string; name: string } | null>(null);
   const [move, setMove] = useState<{
     id: string;
@@ -279,6 +285,19 @@ export function useContractorActions(): {
   };
 
   const bulk: GridBulkAction<ContractorRow>[] = [
+    // «Изменить параметры» (доработки 03.12.2026, часть Б, П2; прототип v189): первым, по праву
+    // «Массово изменять параметры контрагентов»; у каждого параметра — ещё и своё право.
+    ...(rights.cpBulk
+      ? [
+          {
+            id: 'params',
+            label: t('cp.bulk.params'),
+            icon: 'sliders',
+            run: (rows, done) =>
+              setParams(openSlot({ rows: rows.map((r) => ({ id: r.id, name: r.name })), done })),
+          } satisfies GridBulkAction<ContractorRow>,
+        ]
+      : []),
     ...(people
       ? [
           {
@@ -357,6 +376,15 @@ export function useContractorActions(): {
           changes={bases.data}
           open={bases.open}
           onClose={() => setBases(closeSlot)}
+        />
+      ) : null}
+      {params ? (
+        <BulkParamsDialog
+          key={`params-${params.n}`}
+          rows={params.data.rows}
+          open={params.open}
+          onClose={() => setParams(closeSlot)}
+          onDone={params.data.done}
         />
       ) : null}
       {resp ? (

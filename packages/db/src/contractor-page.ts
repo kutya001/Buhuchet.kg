@@ -216,12 +216,14 @@ const freshCode = (code: string) => ({
 /**
  * «Включить» (прототип pgEnable): страница с новым кодом; выключенная раньше включается снова с новым
  * номером кода, разделы, скрытые у контрагента, остаются. Уже включённая — `already`, ничего не
- * меняется. Контрагента и право проверяет вызывающий.
+ * меняется. Контрагента и право проверяет вызывающий. `changes` — в запись истории (пометка
+ * «массовое изменение» окна «Изменить параметры»).
  */
 export async function enableContractorPage(
   tx: Tx,
   contractorId: string,
   code: string,
+  changes?: HistoryChange[],
 ): Promise<'enabled' | 'already'> {
   const [existing] = await tx
     .select({ enabled: contractorPages.enabled })
@@ -243,7 +245,7 @@ export async function enableContractorPage(
       updatedBy: sql`app.current_user_id()`,
     });
   }
-  await writeContractorPageHistory(tx, contractorId, 'page_on');
+  await writeContractorPageHistory(tx, contractorId, 'page_on', { changes });
   return 'enabled';
 }
 
@@ -308,12 +310,14 @@ export async function enableContractorPages(
 
 /**
  * «Выключить» (прототип pgOff): ссылка перестаёт открываться. Причина — например, «контрагент в
- * архиве» (задача 2.12 выключает страницу при отправке в архив). Выключенная — false.
+ * архиве» (задача 2.12 выключает страницу при отправке в архив). Выключенная — false. `changes` — в
+ * запись истории (пометка «массовое изменение» окна «Изменить параметры»).
  */
 export async function disableContractorPage(
   tx: Tx,
   contractorId: string,
   reason: string | null = null,
+  changes?: HistoryChange[],
 ): Promise<boolean> {
   const done = await tx
     .update(contractorPages)
@@ -326,7 +330,7 @@ export async function disableContractorPage(
     .where(and(eq(contractorPages.contractorId, contractorId), eq(contractorPages.enabled, true)))
     .returning({ id: contractorPages.contractorId });
   if (!done.length) return false;
-  await writeContractorPageHistory(tx, contractorId, 'page_off', { reason });
+  await writeContractorPageHistory(tx, contractorId, 'page_off', { reason, changes });
   return true;
 }
 
