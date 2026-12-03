@@ -62,7 +62,7 @@ function bellGo(x){const o=x.open;bellRead(x.id);closePop();bellPaint();if(!o)re
     case 'cp_fee':return c?openCp(c,'fee'):gone();
     // «Отправленные файлы» — раздел вкладки «Файлы» карточки контрагента: окно прокручивается к нему
     case 'cp_sent':if(!c)return gone();openCp(c,'files');setTimeout(()=>{const s=$$('.modal .snt-box').pop();if(s)s.scrollIntoView({block:'start',behavior:'smooth'})},60);return;
-    // Строка «Сроки на сегодня»: «Отчёты для сдачи» → «На неделе», мои отчёты (по умолчанию)
+    // Строка «Сроки на сегодня»: «Отчёты для сдачи» → «В этом месяце», мои отчёты (по умолчанию)
     case 'reports_day':return go('reports','week',seeAll('reports')?{resp:{type:'enum',vals:[empName(S.me)]}}:null);
     case 'reports_tab':return go('reports',id==='wait'?'waiting':id);
     case 'tasks_tab':return feat('tasks')?go('tasks',id):gone();

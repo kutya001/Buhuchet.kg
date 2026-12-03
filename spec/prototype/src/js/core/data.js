@@ -582,6 +582,12 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
   if(!db.meta.kb185){db.meta.kb185=1;const R=db.ref;
     const add=(k,ids)=>{const a=R[k],b=r[k];if(!Array.isArray(a)||!Array.isArray(b))return;b.filter(x=>ids.includes(x.id)&&!a.some(y=>y.id===x.id)).forEach(x=>{const p=b[b.indexOf(x)-1],i=p?a.findIndex(y=>y.id===p.id):-1;a.splice(i>=0?i+1:a.length,0,structuredClone(x))})};
     add('kbSteps',['hcal','hact','rmon','rcal','rtype','tser','tcal']);add('kbShows',['sh-hcal','sh-hact','sh-rmon','sh-rcal','sh-rtype','sh-tser','sh-tcal'])}
+  // Доработки 03.12.2026 (вкладка «На неделе» → «В этом месяце»): статьи a7, a8, a20, a21, шаг rtabs и описание вкладки из refDB.json — у данных, сохранённых в браузере раньше;
+  // статья заменяется, только если её не менял администратор (отметка изменения прежняя), шаг — если название прежнее
+  if(!db.meta.mon0312){db.meta.mon0312=1;const R=db.ref,A={a7:'2026-11-29 12:00',a8:'2026-12-03 12:00',a20:'2026-11-17 18:00',a21:null};
+    Object.entries(A).forEach(([id,ua])=>{const a=(R.kbArticles||[]).findIndex(x=>x.id===id),b=(r.kbArticles||[]).find(x=>x.id===id);if(b&&a>=0&&(R.kbArticles[a]._ua||null)===ua)R.kbArticles[a]=structuredClone(b)});
+    const a=(R.kbSteps||[]).find(x=>x.id==='rtabs'),b=(r.kbSteps||[]).find(x=>x.id==='rtabs');if(a&&b&&a.t==='Посмотреть вкладки «На неделе», «По месяцам», «Просрочено», «Ожидают подтверждения» и «Календарь»')a.t=b.t;
+    const U=(R.kbUi||{}).tabs,RU=(r.kbUi||{}).tabs||{};if(U&&U['reports.week']==='Отчёты, которые нужно сдать или оплатить на этой неделе. С неё бухгалтер начинает день.')U['reports.week']=RU['reports.week']}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   if(db.organization&&db.organization.repConfirm==null)db.organization.repConfirm=true;
   if(db.organization&&db.organization.taskConfirm==null)db.organization.taskConfirm=true;
