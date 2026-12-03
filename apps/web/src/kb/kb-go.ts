@@ -93,7 +93,7 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   // Уроки v185: обзор «Какие отчёты в каком месяце» и календарь отчётов.
   rmon: { module: 'reports', tab: 'months', flash: '[data-months-overview], main' },
   rcal: { module: 'reports', tab: 'calendar', flash: '[data-calendar]' },
-  // Сдача и подтверждение (задача 2.14): «На неделе» и «Ожидают подтверждения»; массовая отметка,
+  // Сдача и подтверждение (задача 2.14): «В этом месяце» и «Ожидают подтверждения»; массовая отметка,
   // «Создать уточнённый» (меню сданного), «Не требуется» и шкала — список «Все».
   submit: { module: 'reports', tab: 'week', flash: LIST },
   accept: { module: 'reports', tab: 'waiting', flash: LIST },

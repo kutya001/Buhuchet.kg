@@ -131,7 +131,7 @@ export const SHELL_TEXTS = {
   'tab.cps.all': { ru: 'Все', section: 'Вкладки' },
   'tab.cps.mine': { ru: 'Мои контрагенты', section: 'Вкладки' },
   'tab.cps.debtors': { ru: 'Должники', section: 'Вкладки' },
-  'tab.reports.week': { ru: 'На неделе', section: 'Вкладки' },
+  'tab.reports.week': { ru: 'В этом месяце', section: 'Вкладки' },
   'tab.reports.overdue': { ru: 'Просрочено', section: 'Вкладки' },
   'tab.reports.waiting': { ru: 'Ожидают подтверждения', section: 'Вкладки' },
   'tab.reports.all': { ru: 'Все отчёты', section: 'Вкладки' },

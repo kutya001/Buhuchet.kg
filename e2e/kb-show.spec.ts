@@ -94,7 +94,7 @@ async function showStep(page: Page, id: string) {
     .click();
 }
 
-/** Новая организация с контрагентом и отчётом НДС на вкладке «На неделе» (срок — сегодня). */
+/** Новая организация с контрагентом и отчётом НДС на вкладке «В этом месяце» (срок — сегодня). */
 async function reportThisWeek(page: Page, origin: string) {
   await newOrgOwner(page.request, origin);
   await connectAllTypes(page.request, origin);
@@ -122,7 +122,7 @@ async function reportThisWeek(page: Page, origin: string) {
     contractorId: cp.id,
     reportTypeCode: 'nds',
     month: '2026-09-01',
-    // Срок — сегодня по Бишкеку: отчёт на вкладке «На неделе».
+    // Срок — сегодня по Бишкеку: отчёт на вкладке «В этом месяце».
     due: new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10),
   });
 }
@@ -286,7 +286,7 @@ test.describe('Этап 2: База знаний — «Показать как»
     expect(titles.length).toBe(all.n);
     expect(titles).toEqual(
       expect.arrayContaining([
-        'Вкладка «На неделе»',
+        'Вкладка «В этом месяце»',
         'Вкладка «Просрочено»',
         'Вкладка «Ожидают подтверждения»',
         'Вкладка «Календарь»',

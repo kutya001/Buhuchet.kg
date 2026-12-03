@@ -159,7 +159,7 @@ test.describe('Этап 1: оболочка на телефоне', () => {
     const y = pane.y + pane.height * 0.6;
     const left = { x: pane.x + pane.width * 0.85, y };
     const right = { x: pane.x + pane.width * 0.15, y };
-    // У вкладок «Отчетов для сдачи» — счётчики: «На неделе 4».
+    // У вкладок «Отчетов для сдачи» — счётчики: «В этом месяце 4».
     const tab = (name: string) =>
       page.getByRole('tab', { name: new RegExp(`^${name}(\\s[\\d\\s]+)?$`) });
 
@@ -183,13 +183,13 @@ test.describe('Этап 1: оболочка на телефоне', () => {
       });
       await page.waitForTimeout(400);
       await expect(page).toHaveURL(/\/app\/reports\/week$/);
-      await expect(tab('На неделе')).toHaveAttribute('aria-selected', 'true');
+      await expect(tab('В этом месяце')).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('main')).not.toHaveAttribute('data-paging');
     });
 
     await test.step('протяжка влево дальше трети ширины — следующая вкладка', async () => {
       await swipe.drag(left, { x: left.x - pane.width / 3 - 40, y });
-      // Прототип v176: за «На неделе» — «По месяцам».
+      // Прототип v176: за первой вкладкой («В этом месяце» с прототипа v186) — «По месяцам».
       await expect(page).toHaveURL(/\/app\/reports\/months$/);
       await expect(tab('По месяцам')).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('main')).not.toHaveAttribute('data-paging');

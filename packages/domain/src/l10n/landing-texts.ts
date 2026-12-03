@@ -396,7 +396,7 @@ export const LANDING_PRODUCT_TEXTS = {
     ru: 'Документы из заявки нужны только для создания организации и видны только администратору платформы. После отказа они удаляются через 7 дней, без решения — через 30 дней; после одобрения переходят в файлы вашей организации.',
     section: S,
   },
-  'land.shot.tab.week': { ru: 'На неделе', section: S },
+  'land.shot.tab.week': { ru: 'В этом месяце', section: S },
   'land.shot.tab.overdue': { ru: 'Просрочено', section: S },
   'land.shot.tab.wait': { ru: 'Ожидают подтверждения', section: S },
   'land.shot.tab.all': { ru: 'Все отчёты', section: S },

@@ -24,7 +24,7 @@ export const HomeProgressRow = z.object({
 /** «Сводка» (прототип renderHome). */
 export const HomeSummary = z.object({
   today: IsoDate,
-  /** Неделя «На неделе» (в выходные — следующая) и сегодня выходной. */
+  /** Неделя плашки «На этой неделе» (в выходные — следующая) и сегодня выходной. */
   weekFrom: IsoDate,
   weekTo: IsoDate,
   weekend: z.boolean(),
