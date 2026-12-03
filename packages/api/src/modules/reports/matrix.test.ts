@@ -14,7 +14,7 @@ import {
   ReportSaved,
   ResponsibleOptions,
 } from '@buhuchet/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
@@ -186,7 +186,7 @@ describe.skipIf(!databaseAvailable())(
           }),
         ),
       );
-      expect(done).toEqual({ done: 3, created: 6, skipped: 0 });
+      expect(done).toEqual({ done: 3, changed: 0, created: 6, past: 0, skipped: 0 });
       for (const cp of [cpA, cpChief, cpHr]) {
         expect((await reportsOf(cp, 'nds')).map((r) => [r.periodStart, r.dueDate])).toEqual([
           ['2026-10-01', '2026-11-25'],
@@ -216,7 +216,7 @@ describe.skipIf(!databaseAvailable())(
             }),
           ),
         ),
-      ).toEqual({ done: 0, created: 0, skipped: 3 });
+      ).toEqual({ done: 0, changed: 0, created: 0, past: 0, skipped: 3 });
     });
 
     it('массовое назначение: чужой контрагент — 404 на всё, неверные данные — 400, неподключённый вид — 409', async () => {
@@ -241,7 +241,9 @@ describe.skipIf(!databaseAvailable())(
       // НДС у Ала-Тоо уже есть, патенту не подходит — пропуск раньше проверки ставки.
       expect(AssignmentBulkResult.parse(await json(badRate))).toEqual({
         done: 0,
+        changed: 0,
         created: 0,
+        past: 0,
         skipped: 2,
       });
       const rate = await bulk(owner, { reportTypeCode: 'soc', contractorIds: [cpA], rate: '15 %' });
@@ -550,6 +552,306 @@ describe.skipIf(!databaseAvailable())(
         }),
       );
       expect((await cal(chief, '2026-11')).status).toBe(200);
+    });
+    it('«С какого периода» массового назначения: позже обслуживаемым — с начала обслуживания, сдающим — период назад, отметка сданными, история (доработки 03.12, часть Б, П1)', async () => {
+      const cpFrom = await contractor(
+        f.a.orgId,
+        'ОсОО «С июля»',
+        '03744097401861',
+        employee('acc-a'),
+      );
+      const cpLate = await contractor(
+        f.a.orgId,
+        'ОсОО «С сентября»',
+        '03744097401862',
+        employee('acc-a'),
+        {
+          startDate: '2026-09-10',
+        },
+      );
+      const cpHas = await contractor(
+        f.a.orgId,
+        'ОсОО «Сдаёт»',
+        '03744097401863',
+        employee('acc-a'),
+      );
+      const cpNone = await contractor(
+        f.a.orgId,
+        'ОсОО «Новое»',
+        '03744097401864',
+        employee('acc-a'),
+        {
+          startDate: '2026-10-05',
+        },
+      );
+      const cpShift = await contractor(
+        f.a.orgId,
+        'ОсОО «Сдвиг»',
+        '03744097401865',
+        employee('acc-a'),
+      );
+      const mine = [cpFrom, cpLate, cpHas, cpNone, cpShift];
+      const periods = async (cp: string) =>
+        (await reportsOf(cp, 'nds')).map((r) => [r.periodStart, r.status]);
+      const asg = async (cp: string) =>
+        AssignmentList.parse(
+          await json(await call('GET', `/api/contractors/${cp}/assignments`, owner)),
+        ).items[0]!;
+      // Записи истории назначений контрагента по порядку; `bulk` — с пометкой «массовое назначение».
+      const entries = async (cp: string) =>
+        f.t.admin.db
+          .select({ action: schema.auditLog.action, changes: schema.auditLog.changes })
+          .from(schema.auditLog)
+          .where(
+            and(eq(schema.auditLog.contractorId, cp), eq(schema.auditLog.entity, 'assignment')),
+          )
+          .orderBy(schema.auditLog.id);
+      const history = async (cp: string) =>
+        (await entries(cp)).filter((r) => r.changes.some((c) => c.field === 'bulk'));
+      try {
+        // Сетка «Кто что сдаёт» зовёт тот же метод без `mass`: назначено с октября, в «Истории» — без
+        // «массового назначения» (прототип `assignTypes`).
+        expect(
+          AssignmentBulkResult.parse(
+            await json(
+              await bulk(owner, {
+                reportTypeCode: 'nds',
+                contractorIds: [cpHas, cpNone, cpShift],
+                rate: '0 %',
+              }),
+            ),
+          ),
+        ).toMatchObject({ done: 3, changed: 0, past: 0 });
+        expect((await entries(cpNone)).map((r) => r.action)).toEqual(['create']);
+        expect(await history(cpNone)).toEqual([]);
+
+        const mass = async (query: string, cookie = owner) =>
+          AssignmentMassOptions.parse(
+            await json(await call('GET', `/api/assignments/mass?${query}`, cookie)),
+          );
+        const cur = await mass('type=nds');
+        // Прошлые периоды — один список на всех: 12 месяцев назад от текущего.
+        expect(cur.type?.periods?.current).toEqual({
+          periodStart: '2026-10-01',
+          label: 'октябрь 2026',
+        });
+        expect(cur.type?.periods?.past.map((p) => p.periodStart)).toEqual(
+          Array.from({ length: 12 }, (_, k) => {
+            const d = new Date(Date.UTC(2026, 8 - k, 1));
+            return d.toISOString().slice(0, 10);
+          }),
+        );
+        expect(cur.fromMonth).toBeNull();
+        const row = (o: AssignmentMassOptions, id: string) =>
+          o.contractors.find((c) => c.id === id)!;
+        // С текущего: новому — октябрь и ноябрь; сдающему — «сдаёт с», без сдвига.
+        expect(row(cur, cpFrom)).toMatchObject({
+          assigned: false,
+          change: null,
+          reports: { n: 2, late: 0, past: 0 },
+        });
+        expect(row(cur, cpHas)).toMatchObject({
+          assigned: true,
+          since: '2026-10-01',
+          change: null,
+          none: false,
+          reports: null,
+        });
+
+        const old = await mass('type=nds&fromMonth=2026-07-01');
+        expect(old.fromMonth).toBe('2026-07-01');
+        // С июля: июль, август (срок прошёл), сентябрь, октябрь и ноябрь.
+        expect(row(old, cpFrom).reports).toEqual({ n: 5, late: 2, past: 3 });
+        // Обслуживается с сентября — с сентября.
+        expect(row(old, cpLate).reports).toEqual({ n: 3, late: 0, past: 1 });
+        // Сдаёт с октября — изменится период: с июля, отчёты за июль — сентябрь.
+        expect(row(old, cpHas)).toMatchObject({
+          assigned: true,
+          since: '2026-10-01',
+          change: '2026-07-01',
+          reports: { n: 3, late: 2, past: 3 },
+        });
+        // Обслуживается с октября — прошлых периодов нет: «отчёты за прошлые периоды уже есть».
+        expect(row(old, cpNone)).toMatchObject({ change: null, none: true, reports: null });
+
+        // С прошлым периодом окно показывает только контрагентов своей области и своей организации.
+        const hrOld = await mass('type=nds&fromMonth=2026-07-01', hr);
+        expect(hrOld.contractors.map((c) => c.id)).toContain(cpHr);
+        expect(hrOld.contractors.filter((c) => mine.includes(c.id))).toEqual([]);
+        const bOld = await mass('type=nds&fromMonth=2026-07-01', ownerB);
+        expect(bOld.contractors.map((c) => c.id)).toContain(cpB);
+        expect(bOld.contractors.filter((c) => mine.includes(c.id))).toEqual([]);
+
+        // Период не из окна — 400 и в окне, и при «Назначить».
+        for (const bad of ['2026-10-01', '2025-09-01']) {
+          const res = await call('GET', `/api/assignments/mass?type=nds&fromMonth=${bad}`, owner);
+          expect([res.status, await errorCode(res)]).toEqual([400, 'validation_failed']);
+          const post = await bulk(owner, {
+            reportTypeCode: 'nds',
+            contractorIds: [cpFrom],
+            fromMonth: bad,
+            mass: true,
+          });
+          expect(post.status).toBe(400);
+        }
+        // Вид без выбора периода (разовый): поля нет, прошлый период — 400 и в окне, и при «Назначить».
+        expect((await mass('type=utli')).type).toMatchObject({ code: 'utli', periods: null });
+        const utliOld = await call(
+          'GET',
+          '/api/assignments/mass?type=utli&fromMonth=2026-09-01',
+          owner,
+        );
+        expect([utliOld.status, await errorCode(utliOld)]).toEqual([400, 'validation_failed']);
+        const utliPost = await bulk(owner, {
+          reportTypeCode: 'utli',
+          contractorIds: [cpFrom],
+          fromMonth: '2026-09-01',
+          mass: true,
+        });
+        expect([utliPost.status, await errorCode(utliPost)]).toEqual([400, 'validation_failed']);
+        expect(await reportsOf(cpFrom, 'utli')).toEqual([]);
+        // Контрагент другой организации или вне области «Свои» — 404 на весь запрос: у сдающего период
+        // не сдвинут, прошлых отчётов нет.
+        for (const [cookie, ids] of [
+          [owner, [cpHas, cpB]],
+          [hr, [cpFrom]],
+        ] as const) {
+          const res = await bulk(cookie, {
+            reportTypeCode: 'nds',
+            contractorIds: ids,
+            fromMonth: '2026-07-01',
+            markPast: true,
+            mass: true,
+          });
+          expect(res.status).toBe(404);
+        }
+        expect((await asg(cpHas)).fromMonth).toBe('2026-10-01');
+        expect((await periods(cpHas)).map(([p]) => p)).toEqual(['2026-10-01', '2026-11-01']);
+        expect(await reportsOf(cpFrom, 'nds')).toEqual([]);
+
+        // Ответственный октябрьского отчёта сменён в карточке отчёта: сдвиг периода его не трогает
+        // (прототип `maMake` прежние отчёты не меняет).
+        const [october] = await reportsOf(cpHas, 'nds');
+        await f.t.admin.db
+          .update(schema.reports)
+          .set({ responsibleEmployeeId: employee('chief-a') })
+          .where(eq(schema.reports.id, october!.id));
+
+        const result = AssignmentBulkResult.parse(
+          await json(
+            await bulk(owner, {
+              reportTypeCode: 'nds',
+              contractorIds: [cpFrom, cpLate, cpHas, cpNone],
+              rate: '12 %',
+              fromMonth: '2026-07-01',
+              markPast: true,
+              mass: true,
+            }),
+          ),
+        );
+        expect(result).toEqual({ done: 2, changed: 1, created: 11, past: 7, skipped: 1 });
+        expect(await periods(cpFrom)).toEqual([
+          ['2026-07-01', 'submitted'],
+          ['2026-08-01', 'submitted'],
+          ['2026-09-01', 'submitted'],
+          ['2026-10-01', 'todo'],
+          ['2026-11-01', 'todo'],
+        ]);
+        expect(await periods(cpLate)).toEqual([
+          ['2026-09-01', 'submitted'],
+          ['2026-10-01', 'todo'],
+          ['2026-11-01', 'todo'],
+        ]);
+        expect((await periods(cpHas)).map(([p]) => p)).toEqual([
+          '2026-07-01',
+          '2026-08-01',
+          '2026-09-01',
+          '2026-10-01',
+          '2026-11-01',
+        ]);
+        const [moved] = await f.t.admin.db
+          .select({ responsible: schema.reports.responsibleEmployeeId })
+          .from(schema.reports)
+          .where(eq(schema.reports.id, october!.id));
+        expect(moved?.responsible).toBe(employee('chief-a'));
+        expect([(await asg(cpFrom)).fromMonth, (await asg(cpLate)).fromMonth]).toEqual([
+          '2026-07-01',
+          '2026-09-01',
+        ]);
+        // У сдающего меняется только начало: ставка и прочее — как были.
+        expect(await asg(cpHas)).toMatchObject({ fromMonth: '2026-07-01', rateText: '0 %' });
+        expect((await asg(cpNone)).fromMonth).toBe('2026-10-01');
+
+        // История: «массовое назначение», число прошлых отчётов и отметка; причина в «Истории статусов».
+        expect(await history(cpFrom)).toEqual([
+          {
+            action: 'create',
+            changes: expect.arrayContaining([
+              { field: 'fromMonth', to: '2026-07-01' },
+              { field: 'past', to: { n: 3, period: 'M', marked: true } },
+              { field: 'bulk', to: true },
+            ]),
+          },
+        ]);
+        expect(await history(cpHas)).toEqual([
+          {
+            action: 'update',
+            changes: [
+              { field: 'fromMonth', from: '2026-10-01', to: '2026-07-01' },
+              { field: 'past', to: { n: 3, period: 'M', marked: true } },
+              { field: 'bulk', to: true },
+            ],
+          },
+        ]);
+        const [july] = await reportsOf(cpHas, 'nds');
+        const [reason] = await f.t.admin.db
+          .select({ reason: schema.statusHistory.reason })
+          .from(schema.statusHistory)
+          .where(eq(schema.statusHistory.entityId, july!.id));
+        expect(reason?.reason).toMatch(
+          /^Создан за прошлый период и отмечен сданным.* при массовом назначении$/,
+        );
+
+        // Без «Сразу отметить сданными» — прошлые отчёты «К сдаче» (приёмка, второй сценарий).
+        expect(
+          AssignmentBulkResult.parse(
+            await json(
+              await bulk(owner, {
+                reportTypeCode: 'nds',
+                contractorIds: [cpShift],
+                fromMonth: '2026-08-01',
+                mass: true,
+              }),
+            ),
+          ),
+        ).toEqual({ done: 0, changed: 1, created: 2, past: 2, skipped: 0 });
+        expect(await periods(cpShift)).toEqual([
+          ['2026-08-01', 'todo'],
+          ['2026-09-01', 'todo'],
+          ['2026-10-01', 'todo'],
+          ['2026-11-01', 'todo'],
+        ]);
+
+        // Повтор: сдвигать больше нечего — все пропущены, ничего не создаётся.
+        expect(
+          AssignmentBulkResult.parse(
+            await json(
+              await bulk(owner, {
+                reportTypeCode: 'nds',
+                contractorIds: [cpFrom, cpHas],
+                fromMonth: '2026-07-01',
+                mass: true,
+              }),
+            ),
+          ),
+        ).toEqual({ done: 0, changed: 0, created: 0, past: 0, skipped: 2 });
+      } finally {
+        // Контрагенты теста уходят в архив: тесты выше сверяют точный набор контрагентов окна и сетки.
+        await f.t.admin.db
+          .update(schema.contractors)
+          .set({ serviceStatus: 'archived' })
+          .where(inArray(schema.contractors.id, mine));
+      }
     });
   },
 );

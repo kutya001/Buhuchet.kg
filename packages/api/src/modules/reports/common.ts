@@ -1,6 +1,7 @@
 import {
   AssignmentEndedError,
   AssignmentExistsError,
+  AssignmentFromError,
   ContractorArchivedError,
   ContractorOneOffError,
   contractorScope,
@@ -33,15 +34,19 @@ export const reportScopeOf = (subject: AccessSubject): SQL | undefined =>
 export const assigneeScopeOf = (subject: AccessSubject): SQL | undefined =>
   contractorScope(ownReportsEmployeeOf(subject));
 
-/** Причины, которые система пишет в «Историю статусов» при назначениях. */
-export function assignmentTexts(t: ListTexts): AssignmentTexts {
+/**
+ * Причины, которые система пишет в «Историю статусов» при назначениях; `bulk` — у прошлых периодов
+ * массового назначения «при массовом назначении» (прототип v189 `maMake`).
+ */
+export function assignmentTexts(t: ListTexts, options: { bulk?: boolean } = {}): AssignmentTexts {
+  const bulk = options.bulk ? '_bulk' : '';
   return {
     ended: t('report.reason.ended'),
     restored: t('report.reason.restored'),
     until: t('report.reason.until'),
-    past: t('report.reason.past'),
-    pastMarked: t('report.reason.past_marked'),
-    pastConfirmed: t('report.reason.past_confirmed'),
+    past: t(`report.reason.past${bulk}`),
+    pastMarked: t(`report.reason.past_marked${bulk}`),
+    pastConfirmed: t(`report.reason.past_confirmed${bulk}`),
     pastConfirmNote: t('report.note.past_marked'),
     ownRuleChanged: t('report.reason.own_rule_changed'),
   };
@@ -69,6 +74,11 @@ export async function withReportErrors<T>(
     if (e instanceof AssignmentExistsError) {
       apiFail(409, 'assignment_exists', REPORT_MESSAGES.assignment_exists, {
         field: 'reportTypeCode',
+      });
+    }
+    if (e instanceof AssignmentFromError) {
+      apiFail(400, 'validation_failed', 'Такого прошлого периода в окне нет', {
+        field: 'fromMonth',
       });
     }
     if (e instanceof AssignmentEndedError) {

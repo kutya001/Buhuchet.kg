@@ -71,21 +71,21 @@ test.describe('Этап 2: отчёты — «Кто что сдаёт», мас
       await dialog.locator('[data-mass-all]').click();
       for (const cp of cps) await expect(box(cp.id)).toBeChecked();
       const free = await dialog.locator('[data-mass-cp] input:not(:disabled)').count();
-      await expect(dialog.locator('[data-mass-selected]')).toHaveText(`Выбрано: ${free}`);
+      await expect(dialog.locator('[data-mass-selected]')).toHaveText(`Назначить: ${free}`);
       const other = await dialog
         .locator('[data-mass-type] option:not([value="nds"])')
         .first()
         .getAttribute('value');
       await dialog.locator('[data-mass-type]').selectOption(other!);
       await dialog.locator('[data-mass-type]').selectOption('nds');
-      await expect(dialog.locator('[data-mass-selected]')).toHaveText('Выбрано: 0');
+      await expect(dialog.locator('[data-mass-selected]')).toHaveText('Назначить: 0');
       for (const cp of cps) await box(cp.id).check();
-      await expect(dialog.locator('[data-mass-selected]')).toHaveText('Выбрано: 3');
+      await expect(dialog.locator('[data-mass-selected]')).toHaveText('Назначить: 3');
       await dialog.locator('[data-mass-rate]').selectOption('12 %');
       await dialog.getByRole('button', { name: 'Назначить' }).click();
       await expect(dialog).toBeHidden();
       await expect(
-        page.getByRole('status').getByText('НДС назначен: 3 контрагентам'),
+        page.getByRole('status').getByText('НДС: назначен 3 контрагентам'),
       ).toBeVisible();
     });
 

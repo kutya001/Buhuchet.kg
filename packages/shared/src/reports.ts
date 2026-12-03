@@ -851,7 +851,11 @@ export const ReportMatrix = z.object({
 export type ReportMatrix = z.infer<typeof ReportMatrix>;
 
 /** Окно «Назначить отчёт нескольким контрагентам»: какой вид показать (пусто — НДС или первый). */
-export const AssignmentMassQuery = z.object({ type: Code.optional() });
+export const AssignmentMassQuery = z.object({
+  type: Code.optional(),
+  /** «С какого периода» — прошлый период из окна (доработки 03.12.2026, часть Б, П1); пусто — с текущего. */
+  fromMonth: Month.optional(),
+});
 
 /** Что показывает окно массового назначения (прототип massAssignDlg). */
 export const AssignmentMassOptions = z.object({
@@ -870,8 +874,24 @@ export const AssignmentMassOptions = z.object({
       defaultRate: z.string().nullable(),
       /** Единый налог: ставка подставится каждому контрагенту по его ГКЭД. */
       singleTax: z.boolean(),
+      /** Период вида в каталоге: «сдаёт с …» в строке (прототип v189 `maSince` — по `t.per`). */
+      period: z.enum(['M', 'Q', 'H', 'Y']),
+      /**
+       * «С какого периода» (доработки 03.12.2026, часть Б, П1; прототип v189 massAssignDlg): вид периода,
+       * текущий и прошлые на выбор — один список на всех; null — вид без выбора периода (разовый,
+       * внутренний, со своим периодом в назначении).
+       */
+      periods: z
+        .object({
+          period: z.enum(['M', 'Q', 'H', 'Y']),
+          current: PeriodOption,
+          past: z.array(PeriodOption),
+        })
+        .nullable(),
     })
     .nullable(),
+  /** Выбранный прошлый период; пусто — «С текущего периода». */
+  fromMonth: IsoDate.nullable(),
   contractors: z.array(
     z.object({
       id: Uuid,
@@ -887,6 +907,14 @@ export const AssignmentMassOptions = z.object({
       singleTaxRate: z.string().nullable(),
       /** Вид подходит по ГКЭД контрагента (метка «Подходит по ГКЭД»). */
       gkedFit: z.boolean(),
+      /** Уже сдаёт — с какого периода (начало назначения). */
+      since: IsoDate.nullable(),
+      /** Уже сдаёт, а период сдвинется назад — новое начало («изменится период»); его можно отметить. */
+      change: IsoDate.nullable(),
+      /** Уже сдаёт, и отчёты за выбранные прошлые периоды уже есть. */
+      none: z.boolean(),
+      /** Сколько отчётов создаст «Назначить» для строки: всего, с прошедшим сроком, за прошлые периоды. */
+      reports: z.object({ n: Count, late: Count, past: Count }).nullable(),
     }),
   ),
 });
@@ -903,14 +931,33 @@ export const AssignmentBulkCreate = z.strictObject({
   reportTypeCode: Code,
   contractorIds: z.array(Uuid).min(1).max(ASSIGNMENT_BULK_MAX),
   rate: assignmentFields.rate.default(null),
+  /**
+   * «С какого периода» — прошлый период из окна (доработки 03.12.2026, часть Б, П1); пусто — с текущего.
+   * Тем, кто вид уже сдаёт, период сдвигается назад, если выбранный раньше их начала.
+   */
+  fromMonth: Month.nullable().default(null),
+  /** «Сразу отметить прошлые периоды сданными [и подтверждёнными]» — только с прошлым периодом. */
+  markPast: z.boolean().default(false),
+  /**
+   * Из окна «Назначить отчёт нескольким контрагентам»: в «Истории» — «· массовое назначение» (прототип v189
+   * `massAssignDlg`). Сетка «Кто что сдаёт» зовёт тот же метод без пометки (прототип `assignTypes`).
+   */
+  mass: z.boolean().default(false),
 });
 export type AssignmentBulkCreate = z.infer<typeof AssignmentBulkCreate>;
 
 /**
- * Итог массового назначения: скольким назначено, сколько отчётов создано и скольких пропустили — вид
- * уже назначен, не подходит или контрагент тем временем ушёл в архив.
+ * Итог массового назначения: скольким назначено, у скольких изменён период, сколько отчётов создано (из
+ * них за прошлые периоды) и скольких пропустили — вид уже назначен, не подходит или контрагент тем
+ * временем ушёл в архив.
  */
-export const AssignmentBulkResult = z.object({ done: Count, created: Count, skipped: Count });
+export const AssignmentBulkResult = z.object({
+  done: Count,
+  changed: Count,
+  created: Count,
+  past: Count,
+  skipped: Count,
+});
 export type AssignmentBulkResult = z.infer<typeof AssignmentBulkResult>;
 
 /** Сколько будущих несданных отчётов получат «Не требуется», если снять назначение сегодня. */

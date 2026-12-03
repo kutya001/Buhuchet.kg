@@ -853,11 +853,18 @@ async function createPastReports(
      * отчёта за которые ещё не прошёл, только периоды, в которых контрагент обслуживался хоть месяц.
      */
     matrix?: boolean;
+    /**
+     * «Изменить период» массового назначения (доработки 03.12.2026, часть Б, П1; прототип v189 `maMake`):
+     * только периоды раньше прежнего начала назначения.
+     */
+    pastBefore?: IsoDate;
   },
 ): Promise<number> {
-  const starts = context.matrix
-    ? await matrixPastStarts(tx, a, rule, context.today, context.calendar)
-    : pastStarts(rule, a, context.today, context.calendar);
+  const starts = (
+    context.matrix
+      ? await matrixPastStarts(tx, a, rule, context.today, context.calendar)
+      : pastStarts(rule, a, context.today, context.calendar)
+  ).filter((start) => !context.pastBefore || start < context.pastBefore);
   if (starts.length === 0) return 0;
   const values = starts.map((start) => {
     const v = reportValues(rule, start, context.calendar, {
@@ -931,6 +938,10 @@ const assignmentChanges = (a: AssignmentRow): HistoryChange[] =>
   )
     .filter(([, v]) => v !== null)
     .map(([field, to]) => ({ field, to: to as HistoryChange['to'] }));
+
+/** «· массовое назначение» прототипа v189 — поле `bulk` в записи истории назначения. */
+const bulkMark = (bulk: boolean | undefined): HistoryChange[] =>
+  bulk ? [{ field: 'bulk', to: true }] : [];
 
 /** Правило сроков будущего назначения, календарь и «с какого периода» по умолчанию. */
 async function ruleFor(
@@ -1043,6 +1054,23 @@ export const PAST_PERIODS_BACK: Readonly<Record<ReportPeriod, number>> = {
 };
 
 /**
+ * Прошлые периоды на выбор (прототип v184 `mxPast`): от ближайшего к текущему назад, не больше
+ * `PAST_PERIODS_BACK`, без кварталов `skipQuarters`; с `startDate` — не раньше периода, в котором
+ * началось обслуживание (окно массового назначения предлагает один список всем — без него).
+ */
+function offeredPast(rule: EffectiveRule, current: IsoDate, startDate: IsoDate | null): IsoDate[] {
+  const { period } = rule;
+  const past: IsoDate[] = [];
+  for (let k = 1; k <= PAST_PERIODS_BACK[period]; k++) {
+    const start = shiftPeriod(period, current, -k);
+    if (startDate && periodEnd({ period, start }) < startDate) break;
+    if (period === 'Q' && rule.skipQuarters.includes((Number(start.slice(5, 7)) + 2) / 3)) continue;
+    past.push(start);
+  }
+  return past;
+}
+
+/**
  * Окно «С какого периода создавать отчёты?» галочки «Кто что сдаёт» (доработки 03.12.2026; прототип v184
  * `mxPast`, `mxWill`): вид периода, текущий период, прошлые периоды вида на выбор — от ближайшего назад
  * (`PAST_PERIODS_BACK`; не раньше периода, в котором началось обслуживание, без кварталов `skipQuarters`),
@@ -1072,13 +1100,7 @@ export async function assignmentPeriods(
   );
   const { period } = rule;
   const current = periodStartOf(period, context.today);
-  const past: IsoDate[] = [];
-  for (let k = 1; k <= PAST_PERIODS_BACK[period]; k++) {
-    const start = shiftPeriod(period, current, -k);
-    if (periodEnd({ period, start }) < cp.startDate) break;
-    if (period === 'Q' && rule.skipQuarters.includes((Number(start.slice(5, 7)) + 2) / 3)) continue;
-    past.push(start);
-  }
+  const past = offeredPast(rule, current, cp.startDate);
   const due = (start: IsoDate) => reportDue(rule, { period, start }, calendar).due;
   const fromMonth = input.from ?? defaultFrom;
   const window = { fromMonth, untilMonth: null };
@@ -1120,6 +1142,167 @@ export async function assignmentPeriods(
   };
 }
 
+/** «С какого периода» массового назначения — не из прошлых периодов, которые предлагает окно (400). */
+export class AssignmentFromError extends Error {
+  constructor(readonly from: IsoDate) {
+    super(`assignments: периода ${from} в окне нет`);
+    this.name = 'AssignmentFromError';
+  }
+}
+
+/** Отчёт, который создаст массовое назначение: начало периода, срок, прошёл ли он, прошлый ли период. */
+export interface PlannedReport {
+  start: IsoDate;
+  due: IsoDate;
+  late: boolean;
+  past: boolean;
+}
+
+/**
+ * Строка окна «Назначить отчёт нескольким контрагентам» (доработки 03.12.2026, часть Б, П1; прототип
+ * v189 `maRow`): `new` — назначить, `has` — уже сдаёт (`none` — отчёты за выбранные прошлые периоды уже
+ * есть), `chg` — сдаёт, «с какого периода» сдвинется назад на `fromMonth`.
+ */
+export interface MassAssignPlan {
+  kind: 'new' | 'has' | 'chg';
+  /** Начало действующего назначения (has, chg). */
+  since: IsoDate | null;
+  /** new — «с какого периода» нового назначения (пусто — по умолчанию), chg — новое начало. */
+  fromMonth: IsoDate | null;
+  none: boolean;
+  assignment: { id: string; version: number } | null;
+  /** Отчёты, которые будут созданы. */
+  created: PlannedReport[];
+}
+
+/**
+ * «С какого периода» окна массового назначения (прототип v189 `massAssignDlg`, `maRow`, `mxPast`,
+ * `mxWill`): прошлые периоды вида — один список на всех (без начала обслуживания), `from` — выбранный из
+ * них (пусто — «С текущего периода»). Новому назначению — с выбранного, а кого обслуживают позже, — с
+ * начала обслуживания; отчёты — как в окне «Кто что сдаёт» (`assignmentPeriods`). Тем, кто вид уже сдаёт,
+ * период сдвигается только назад: создаются недостающие отчёты раньше прежнего начала, в периодах
+ * обслуживания. Только читает; вид с периодом (не разовый, не внутренний, не со своим периодом).
+ */
+export async function massAssignPlans(
+  tx: Tx,
+  input: {
+    reportTypeCode: string;
+    from: IsoDate | null;
+    contractors: readonly { id: string; startDate: IsoDate }[];
+  },
+  today: IsoDate,
+): Promise<{
+  period: ReportPeriod;
+  current: IsoDate;
+  past: IsoDate[];
+  plans: Map<string, MassAssignPlan>;
+}> {
+  const code = input.reportTypeCode;
+  const ids = input.contractors.map((c) => c.id);
+  const own = { dueDay: null, ownPeriod: null, ownDay: null, ownMonth: null };
+  const [types, calendar, statuses, served, active, have] = await Promise.all([
+    reportTypeInfos(tx, [code]),
+    calendarOf(tx),
+    statusDueRules(tx, ids, today),
+    servicePeriodsOf(tx, ids),
+    ids.length
+      ? tx
+          .select()
+          .from(assignments)
+          .where(
+            and(
+              inArray(assignments.contractorId, ids),
+              eq(assignments.reportTypeCode, code),
+              isNull(assignments.endedOn),
+            ),
+          )
+      : [],
+    ids.length
+      ? tx
+          .select({ contractorId: reports.contractorId, start: reports.periodStart })
+          .from(reports)
+          .where(
+            and(
+              inArray(reports.contractorId, ids),
+              eq(reports.reportTypeCode, code),
+              isNull(reports.eventDate),
+            ),
+          )
+      : [],
+  ]);
+  const type = types.get(code);
+  if (!type) throw new RecordNotFoundError('report_type', code);
+  const base = assignmentRule(type, own, null);
+  const current = periodStartOf(base.period, today);
+  const past = offeredPast(base, current, null);
+  if (input.from && !past.includes(input.from)) throw new AssignmentFromError(input.from);
+  const activeOf = new Map(active.map((a) => [a.contractorId, a]));
+  const haveOf = new Map<string, Set<string>>();
+  for (const r of have)
+    haveOf.set(r.contractorId, (haveOf.get(r.contractorId) ?? new Set()).add(r.start));
+  const plans = new Map<string, MassAssignPlan>();
+  for (const c of input.contractors) {
+    const a = activeOf.get(c.id);
+    const rule = assignmentRule(type, a ?? own, statuses.get(ruleKey(c.id, code)) ?? null);
+    const { period } = rule;
+    const servedOf = served.get(c.id) ?? [];
+    const exists = haveOf.get(c.id) ?? new Set<string>();
+    const open = (start: IsoDate) =>
+      !exists.has(start) && servedWithin(servedOf, start.slice(0, 7), lastMonth(period, start));
+    const planned = (start: IsoDate): PlannedReport => {
+      const { due } = reportDue(rule, { period, start }, calendar);
+      return { start, due, late: due < today, past: start < current };
+    };
+    const mine = offeredPast(rule, current, c.startDate);
+    if (!a) {
+      const old = input.from ? mine.filter((s) => s >= input.from!) : [];
+      const fromMonth = old.length
+        ? old.reduce((x, y) => (y < x ? y : x))
+        : defaultAssignmentFrom(rule, today, calendar);
+      const window = { fromMonth, untilMonth: null };
+      const starts = [
+        ...new Set([
+          ...pastStarts(rule, window, today, calendar),
+          ...periodsDue(rule, { today, from: fromMonth, until: null }, calendar),
+        ]),
+      ]
+        .filter(open)
+        .sort();
+      plans.set(c.id, {
+        kind: 'new',
+        since: null,
+        fromMonth: old.length ? fromMonth : null,
+        none: false,
+        assignment: null,
+        created: starts.map(planned),
+      });
+      continue;
+    }
+    const since = periodStartOf(period, a.fromMonth);
+    const assignment = { id: a.id, version: a.version };
+    const has = { kind: 'has' as const, since, fromMonth: null, assignment, created: [] };
+    if (!input.from || input.from >= since) {
+      plans.set(c.id, { ...has, none: false });
+      continue;
+    }
+    const old = mine.filter((s) => s >= input.from! && s < since && open(s)).sort();
+    plans.set(
+      c.id,
+      old.length
+        ? {
+            kind: 'chg',
+            since,
+            fromMonth: old[0]!,
+            none: false,
+            assignment,
+            created: old.map(planned),
+          }
+        : { ...has, none: true },
+    );
+  }
+  return { period: base.period, current, past, plans };
+}
+
 /**
  * Назначить вид отчёта контрагенту (ТЗ «Назначение отчётов контрагентам»): один действующий вид у
  * контрагента; отчёты «Не требуется», срок которых не прошёл, возвращаются в «К сдаче»; отчёты на
@@ -1141,6 +1324,8 @@ export async function createAssignment(
     texts: AssignmentTexts;
     /** «Назначить» окна «Кто что сдаёт» (доработки 03.12.2026): прошлые — все периоды до текущего. */
     matrix?: boolean;
+    /** Окно «Назначить отчёт нескольким контрагентам»: в истории — «массовое назначение» (поле `bulk`). */
+    bulk?: boolean;
   },
 ): Promise<{ assignment: AssignmentRow; effect: AssignmentEffect }> {
   const cp = await lockAssignee(tx, input.contractorId, context.scope);
@@ -1202,7 +1387,7 @@ export async function createAssignment(
     entity: 'assignment',
     entityId: a!.id,
     action: 'create',
-    changes: [...assignmentChanges(a!), ...past],
+    changes: [...assignmentChanges(a!), ...past, ...bulkMark(context.bulk)],
     contractorId: input.contractorId,
   });
   return { assignment: a!, effect };
@@ -1226,6 +1411,7 @@ async function applyAssignment(
     redue: boolean;
     amountChanged?: boolean;
     matrix?: boolean;
+    pastBefore?: IsoDate;
   },
 ): Promise<AssignmentEffect> {
   const { today } = context;
@@ -1310,6 +1496,7 @@ async function applyAssignment(
       confirm: context.confirm,
       texts: context.texts,
       matrix: context.matrix,
+      pastBefore: context.pastBefore,
     });
   // Окно «Кто что сдаёт»: прошлые — раньше отчётов на сегодня, чтобы и прошлый период, срок которого
   // ещё не прошёл, был прошлым (с отметкой — сданным), как в прототипе v184.
@@ -1373,6 +1560,19 @@ export async function updateAssignment(
     markPast: boolean;
     confirm: boolean;
     texts: AssignmentTexts;
+    /**
+     * «Изменить период» окна «Назначить отчёт нескольким контрагентам» (доработки 03.12.2026, часть Б,
+     * П1; прототип v189 `maMake`): прошлые — как в окне «Кто что сдаёт», только раньше `pastBefore`; в
+     * истории — их число и «массовое назначение».
+     */
+    matrix?: boolean;
+    pastBefore?: IsoDate;
+    bulk?: boolean;
+    /**
+     * false — несданные отчёты назначения не трогать (ответственный, сроки): «Изменить период» окна
+     * массового назначения меняет только начало и создаёт прошлые (прототип v189 `maMake`).
+     */
+    redue?: boolean;
   },
 ): Promise<{ assignment: AssignmentRow; effect: AssignmentEffect }> {
   const {
@@ -1421,13 +1621,16 @@ export async function updateAssignment(
     })
     .where(eq(assignments.id, id))
     .returning();
-  await writeHistory(tx, {
-    entity: 'assignment',
-    entityId: id,
-    action: 'update',
-    changes,
-    contractorId: before.contractorId,
-  });
+  const history = (extra: HistoryChange[]) =>
+    writeHistory(tx, {
+      entity: 'assignment',
+      entityId: id,
+      action: 'update',
+      changes: [...changes, ...extra],
+      contractorId: before.contractorId,
+    });
+  // Массовое назначение пишет и число созданных прошлых отчётов — после них.
+  if (!context.matrix) await history(bulkMark(context.bulk));
   // Новые периодичность или срок в назначении: несданные первичные отчёты этого назначения со сроком с
   // сегодняшнего дня удаляются и создаются заново по новому правилу (прототип asgDlg, «Настроить»).
   // Разовые и с изменённым вручную сроком остаются со своим журналом (docs/decisions.md п. А-2).
@@ -1458,9 +1661,16 @@ export async function updateAssignment(
   const effect = await applyAssignment(tx, a!, contractorResponsible, {
     ...context,
     restore: false,
-    redue: true,
+    redue: context.redue ?? true,
     amountChanged: changes.some((c) => c.field === 'fixedAmount'),
   });
+  if (context.matrix) {
+    const { period } = (await ruleFor(tx, a!, context.today)).rule;
+    await history([
+      { field: 'past', to: { n: effect.past, period, marked: context.markPast } },
+      ...bulkMark(context.bulk),
+    ]);
+  }
   return { assignment: a!, effect };
 }
 

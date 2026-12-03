@@ -19,6 +19,7 @@ import {
   type IsoDate,
   type PayerKind,
   type ReportKind,
+  type ReportPeriod,
   type Translate,
   type IncompatibilityHelp,
 } from '@buhuchet/domain';
@@ -27,7 +28,12 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from './client';
 import { contractorGkedDicts } from './contractors';
 import { searchCondition, type ListColumns } from './list';
-import { reportTypeInfos, singleTaxRateRows } from './reports';
+import {
+  AssignmentFromError,
+  massAssignPlans,
+  reportTypeInfos,
+  singleTaxRateRows,
+} from './reports';
 import {
   assignments,
   authorities,
@@ -59,6 +65,7 @@ interface ActiveAssignment {
   id: string;
   version: number;
   reportTypeCode: string;
+  fromMonth: IsoDate;
   enRates: AssignmentEnRate[];
 }
 
@@ -68,6 +75,7 @@ interface Assignee {
   name: string;
   inn: string;
   kind: string;
+  startDate: IsoDate;
   regimes: { code: string; name: string }[];
   form: { code: string; declarationFor: 'org' | 'ip' };
   gked: string | null;
@@ -94,6 +102,7 @@ async function assignees(tx: Tx, scope: SQL | undefined, q?: string): Promise<As
       name: contractors.name,
       inn: contractors.inn,
       kind: contractors.kind,
+      startDate: contractors.startDate,
       formCode: contractors.formCode,
       declarationFor: ownershipForms.declarationFor,
       regime: regime1.code,
@@ -138,6 +147,7 @@ async function assignees(tx: Tx, scope: SQL | undefined, q?: string): Promise<As
         version: assignments.version,
         contractorId: assignments.contractorId,
         reportTypeCode: assignments.reportTypeCode,
+        fromMonth: assignments.fromMonth,
         enRates: assignments.enRates,
       })
       .from(assignments)
@@ -157,6 +167,7 @@ async function assignees(tx: Tx, scope: SQL | undefined, q?: string): Promise<As
     name: r.name,
     inn: r.inn,
     kind: r.kind,
+    startDate: r.startDate,
     regimes: [
       ...(r.regime ? [{ code: r.regime, name: r.regimeName! }] : []),
       ...(r.regime2 ? [{ code: r.regime2, name: r.regime2Name! }] : []),
@@ -172,6 +183,7 @@ async function assignees(tx: Tx, scope: SQL | undefined, q?: string): Promise<As
       id: a.id,
       version: a.version,
       reportTypeCode: a.reportTypeCode,
+      fromMonth: a.fromMonth,
       enRates: a.enRates as AssignmentEnRate[],
     })),
   }));
@@ -370,7 +382,16 @@ export interface MassAssignOptions {
     rates: string[];
     defaultRate: string | null;
     singleTax: boolean;
+    /** Период вида в каталоге — «сдаёт с …» в строке. */
+    period: ReportPeriod;
+    /**
+     * «С какого периода» (доработки 03.12.2026, часть Б, П1): вид периода, текущий и прошлые на выбор;
+     * null — вид без выбора периода (разовый, внутренний, со своим периодом в назначении).
+     */
+    periods: { period: ReportPeriod; current: IsoDate; past: IsoDate[] } | null;
   } | null;
+  /** Выбранный прошлый период; пусто — «С текущего периода». */
+  fromMonth: IsoDate | null;
   contractors: {
     id: string;
     name: string;
@@ -380,6 +401,14 @@ export interface MassAssignOptions {
     help: IncompatibilityHelp | null;
     singleTaxRate: string | null;
     gkedFit: boolean;
+    /** Начало действующего назначения вида (уже сдаёт). */
+    since: IsoDate | null;
+    /** Сдаёт, а «с какого периода» сдвинется назад — на этот период («изменится период»). */
+    change: IsoDate | null;
+    /** Сдаёт, и отчёты за выбранные прошлые периоды уже есть. */
+    none: boolean;
+    /** Сколько отчётов создаст «Назначить», из них с прошедшим сроком и за прошлые периоды. */
+    reports: { n: number; late: number; past: number } | null;
   }[];
 }
 
@@ -391,14 +420,20 @@ export interface MassAssignOptions {
 export async function massAssignOptions(
   tx: Tx,
   code: string | undefined,
-  options: { scope: SQL | undefined; today: IsoDate; t: Translate },
+  options: { scope: SQL | undefined; today: IsoDate; t: Translate; from?: IsoDate | null },
 ): Promise<MassAssignOptions> {
+  const from = options.from ?? null;
   const types = await connectedTypes(tx, true);
   const type =
     types.find((x) => x.code === code) ??
     (code ? undefined : (types.find((x) => x.code === 'nds') ?? types[0]));
   const list = types.map((x) => ({ code: x.code, name: x.name, organ: x.organ }));
-  if (!type) return { types: list, type: null, contractors: [] };
+  if (!type) {
+    if (from) throw new AssignmentFromError(from);
+    return { types: list, type: null, fromMonth: null, contractors: [] };
+  }
+  const direct = type.oneOff || type.kind === 'internal' || type.periodPerAssignment;
+  if (direct && from) throw new AssignmentFromError(from);
   const [cps, rates, info] = await Promise.all([
     assignees(tx, options.scope),
     singleTaxRateRows(tx),
@@ -408,6 +443,26 @@ export async function massAssignOptions(
   const dicts = await contractorGkedDicts(tx, [
     ...new Set(cps.flatMap((c) => [c.gked, ...c.gkedExtra].filter((x): x is string => !!x))),
   ]);
+  const wrong = new Map(
+    cps.map((c) => [
+      c.id,
+      c.assignments.some((a) => a.reportTypeCode === type.code)
+        ? null
+        : whyNot(type, c, rates, options.today, options.t),
+    ]),
+  );
+  // Планы — только тем, кому вид подходит или кто его уже сдаёт.
+  const plan = direct
+    ? null
+    : await massAssignPlans(
+        tx,
+        {
+          reportTypeCode: type.code,
+          from,
+          contractors: cps.filter((c) => !wrong.get(c.id)),
+        },
+        options.today,
+      );
   return {
     types: list,
     type: {
@@ -418,11 +473,17 @@ export async function massAssignOptions(
       rates: type.rates,
       defaultRate: defaultAssignmentRate(type),
       singleTax,
+      period: info.get(type.code)!.period,
+      periods: plan && { period: plan.period, current: plan.current, past: plan.past },
     },
+    fromMonth: from,
     contractors: cps.map((c) => {
-      const assigned = c.assignments.some((a) => a.reportTypeCode === type.code);
-      const no = assigned ? null : whyNot(type, c, rates, options.today, options.t);
+      const active = c.assignments.find((a) => a.reportTypeCode === type.code);
+      const assigned = !!active;
+      const no = wrong.get(c.id) ?? null;
       const free = !assigned && !no;
+      const p = plan?.plans.get(c.id);
+      const made = p && p.kind !== 'has' ? p.created : null;
       const subject: GkedSubject = {
         gked: c.gked,
         gkedExtra: c.gkedExtra,
@@ -453,6 +514,14 @@ export async function massAssignOptions(
               )
             : null,
         gkedFit: free && !!gkedFitOf(type.gked, subject, dicts.index).fit?.length,
+        since: p?.since ?? active?.fromMonth ?? null,
+        change: p?.kind === 'chg' ? p.fromMonth : null,
+        none: p?.none ?? false,
+        reports: made && {
+          n: made.length,
+          late: made.filter((r) => r.late).length,
+          past: made.filter((r) => r.past).length,
+        },
       };
     }),
   };

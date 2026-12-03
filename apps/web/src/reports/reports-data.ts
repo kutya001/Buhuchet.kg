@@ -163,13 +163,19 @@ export function reportMatrixQuery(q: string) {
   });
 }
 
-/** Окно «Назначить отчёт нескольким контрагентам»: виды, выбранный вид и контрагенты в области. */
-export function massAssignQuery(type: string | null) {
+/**
+ * Окно «Назначить отчёт нескольким контрагентам»: виды, выбранный вид и контрагенты в области; `fromMonth` —
+ * выбранный прошлый период (доработки 03.12.2026, часть Б, П1), пусто — с текущего.
+ */
+export function massAssignQuery(type: string | null, fromMonth: string | null = null) {
   return queryOptions({
-    queryKey: ['reports', 'mass', type ?? ''],
+    queryKey: ['reports', 'mass', type ?? '', fromMonth ?? ''],
     queryFn: async () =>
-      json(await api.api.assignments.mass.$get({ query: type ? { type } : {} }), (v) =>
-        AssignmentMassOptions.parse(v),
+      json(
+        await api.api.assignments.mass.$get({
+          query: { ...(type ? { type } : {}), ...(fromMonth ? { fromMonth } : {}) },
+        }),
+        (v) => AssignmentMassOptions.parse(v),
       ),
     staleTime: 30_000,
   });
