@@ -321,3 +321,11 @@ export function overviewTypeOf(filters: Readonly<Record<string, ListFilterValue>
 export function overviewTypePick(current: string | null, short: string): string | null {
   return current === short ? null : short;
 }
+
+/**
+ * Фильтры, с которыми список месяца открывается из обзора (прототип `g.filters`): у клетки и названия
+ * вида — только фильтр «Вид» по этому виду, у месяца и при снятом отборе — никаких.
+ */
+export function overviewTypeFilters(type: string | null): Record<string, ListFilterValue> {
+  return type ? { type: { type: 'enum', vals: [type] } } : {};
+}

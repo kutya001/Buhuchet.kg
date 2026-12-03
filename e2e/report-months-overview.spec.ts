@@ -6,6 +6,12 @@ import { DEMO_PASSWORD, signIn } from './helpers';
 // повторное нажатие снимает отбор; на ПК подсвечены строка и столбец месяца под курсором. Тест только
 // читает отчёты демо-организации и меняет фильтр своего списка на экране.
 
+/** Следующий месяц «ГГГГ-ММ». */
+function nextMonth(month: string): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+}
+
 /** Запрос списка отчётов месяца: с фильтром по виду `type` или (`null`) без фильтра по виду. */
 function monthList(page: Page, month: string, type: string | null): Promise<Request> {
   return page.waitForRequest((r) => {
@@ -35,9 +41,9 @@ test.describe('Доработки 03.12.2026: обзор «Какие отчёт
     const picks = ov.locator('[data-ov-type-pick]');
     await expect(picks.first()).toBeVisible();
     await expect(ov.locator('[aria-pressed="true"]')).toHaveCount(0);
-    const first = picks.first();
-    const type = (await first.getAttribute('data-ov-type-pick'))!;
-    const row = ov.locator('tbody tr').filter({ has: first });
+    const type = (await picks.first().getAttribute('data-ov-type-pick'))!;
+    const first = ov.locator(`[data-ov-type-pick="${type}"]`);
+    const row = ov.locator(`tbody tr:has([data-ov-type-pick="${type}"])`);
 
     // Название вида: список того же месяца — только этот вид, строка выделена.
     const only = monthList(page, month, type);
@@ -48,6 +54,18 @@ test.describe('Доработки 03.12.2026: обзор «Какие отчёт
     await expect(first).toHaveAttribute('aria-pressed', 'true');
     await expect(row).toHaveAttribute('data-on', '');
     await expect(ov.locator('tbody tr[data-on]')).toHaveCount(1);
+
+    // Стрелка месяца отбор не снимает (прототип: фильтры списка при смене месяца остаются).
+    const next = nextMonth(month);
+    const moved = monthList(page, next, type);
+    await page.locator('[data-months-move="1"]').click();
+    await moved;
+    await expect(page.locator(`[data-months-grid="${next}"]`)).toBeVisible();
+    await expect(first).toHaveAttribute('aria-pressed', 'true');
+    const back = monthList(page, month, type);
+    await page.locator('[data-months-move="-1"]').click();
+    await back;
+    await expect(page.locator(`[data-months-grid="${month}"]`)).toBeVisible();
 
     // Повторное нажатие — все виды, выделения нет.
     const all = monthList(page, month, null);

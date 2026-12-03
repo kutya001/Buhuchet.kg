@@ -8,6 +8,7 @@ import {
   formatSom,
   formatSomWithUnit,
   pluralForm,
+  type ListFilterValue,
   type ListSort,
   type MonthPay,
   type MonthPlanGroup,
@@ -40,7 +41,7 @@ import {
   type MiniRow,
 } from '@buhuchet/ui';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, apiFailure, ApiFailure, callApi } from '../api-client';
 import { refreshContractorHistory } from '../contractors/contractor-data';
 import { useErrorText, useT } from '../l10n/provider';
@@ -58,6 +59,7 @@ import {
   monthDueText,
   monthPills,
   monthTitle,
+  overviewTypeFilters,
   overviewTypeOf,
   overviewTypePick,
   parseReportsMode,
@@ -763,6 +765,8 @@ const MONTHS_SEARCH_ALSO = ['cp', 'inn'] as const;
 const RAISED_ICON =
   'inline-grid h-[33px] w-[33px] flex-none cursor-pointer place-items-center rounded-lg border-0 bg-btn text-muted shadow-flat hover:bg-btn-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
+type ListFilters = Readonly<Record<string, ListFilterValue>>;
+
 function cpsText(t: Translate, n: number): string {
   return t(`report.months.cps.${pluralForm(n)}`, { n });
 }
@@ -779,13 +783,25 @@ export function ReportMonthsTab() {
   const errorText = useErrorText();
   const now = currentPlanMonth(bishkekDate(new Date()));
   const [month, setMonthState] = useState(() => remembered.month ?? now);
-  // Нажатие в обзоре «Какие отчёты в каком месяце»: список месяца заново, у клетки — с фильтром вида.
-  const [pick, setPick] = useState<{ n: number; type: string | null }>({ n: 0, type: null });
+  // Список месяца создаётся заново (`n`) с фильтрами `filters`: из обзора «Какие отчёты в каком месяце»
+  // у клетки и названия вида — только по виду, у месяца — без фильтров.
+  const [pick, setPick] = useState<{ n: number; filters: ListFilters }>({ n: 0, filters: {} });
+  // Фильтры списка на экране: стрелки месяца их не снимают (прототип: `g.filters` при смене `S.rmM`).
+  const shown = useRef<ListFilters>({});
   // Вид, по которому сейчас отобран список месяца (прототип v187 `rmTypeF`): строка обзора выделена.
   const [listType, setListType] = useState<string | null>(null);
+  const onFilters = useCallback((filters: ListFilters) => {
+    shown.current = filters;
+    setListType(overviewTypeOf(filters));
+  }, []);
   const setMonth = (m: string) => {
     remembered.month = m;
     setMonthState(m);
+  };
+  // Стрелки и «Прошлый месяц»: другой месяц с теми же фильтрами списка.
+  const moveMonth = (m: string) => {
+    setMonth(m);
+    setPick((p) => ({ n: p.n, filters: shown.current }));
   };
   const quick = useReportQuick();
   const reports = useReportActions();
@@ -810,7 +826,7 @@ export function ReportMonthsTab() {
           aria-label={t('report.cal.prev')}
           title={t('report.cal.prev')}
           data-months-move="-1"
-          onClick={() => setMonth(addMonths(month, -1))}
+          onClick={() => moveMonth(addMonths(month, -1))}
         >
           <Icon name="left" />
         </button>
@@ -826,7 +842,7 @@ export function ReportMonthsTab() {
           aria-label={t('report.cal.next')}
           title={t('report.cal.next')}
           data-months-move="1"
-          onClick={() => setMonth(addMonths(month, 1))}
+          onClick={() => moveMonth(addMonths(month, 1))}
         >
           <Icon name="right" />
         </button>
@@ -836,7 +852,7 @@ export function ReportMonthsTab() {
             className={buttonClass('ghost', 'sm')}
             title={t('report.months.now_title')}
             data-months-move="0"
-            onClick={() => setMonth(now)}
+            onClick={() => moveMonth(now)}
           >
             <Icon name="calendar" size="sm" />
             {t('report.months.now')}
@@ -858,10 +874,15 @@ export function ReportMonthsTab() {
         typeOn={listType}
         onPick={(m, type) => {
           setMonth(m);
-          setPick((p) => ({ n: p.n + 1, type: type ?? null }));
+          setPick((p) => ({ n: p.n + 1, filters: overviewTypeFilters(type ?? null) }));
         }}
         // Название вида (прототип v187): месяц тот же, список заново — только этот вид или все.
-        onType={(type) => setPick((p) => ({ n: p.n + 1, type: overviewTypePick(listType, type) }))}
+        onType={(type) =>
+          setPick((p) => ({
+            n: p.n + 1,
+            filters: overviewTypeFilters(overviewTypePick(listType, type)),
+          }))
+        }
       />
       {s && s.quick.all ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5" data-months-total="">
@@ -874,8 +895,8 @@ export function ReportMonthsTab() {
         month={month}
         title={title}
         reports={reports}
-        type={pick.type}
-        onType={setListType}
+        filters={pick.filters}
+        onFilters={onFilters}
         lead={<ReportQuickChips quick={quick} counts={s?.quick} />}
       />
       {mass.dialog}
@@ -893,17 +914,17 @@ function MonthList({
   month,
   title,
   reports,
-  type,
-  onType,
+  filters,
+  onFilters,
   lead,
 }: {
   month: string;
   title: string;
   reports: ReportActions;
-  /** Краткое название вида из клетки или названия вида в обзоре: список открывается с фильтром по нему. */
-  type: string | null;
-  /** Вид, по которому сейчас отобран список (`overviewTypeOf`), — обзору для выделения строки. */
-  onType: (type: string | null) => void;
+  /** Фильтры, с которыми список открывается: из обзора — по виду, при смене месяца стрелками — прежние. */
+  filters: ListFilters;
+  /** Фильтры списка на экране — для стрелок месяца и выделения строки вида в обзоре. */
+  onFilters: (filters: ListFilters) => void;
   /** «Все / Сдать / Уплатить» — в начале панели списка. */
   lead: ReactNode;
 }) {
@@ -962,11 +983,10 @@ function MonthList({
     extra,
     kanban,
     searchAlso: MONTHS_SEARCH_ALSO,
-    ...(type ? { initialFilters: { type: { type: 'enum' as const, vals: [type] } } } : {}),
+    initialFilters: filters,
   });
   const { params, visible } = list;
-  const typeOn = overviewTypeOf(list.filters);
-  useEffect(() => onType(typeOn), [typeOn, onType]);
+  useEffect(() => onFilters(list.filters), [list.filters, onFilters]);
   const sendExport = useCallback(
     () => api.api.reports.export.$get({ query: { ...params, cols: visible.join(',') } }),
     [params, visible],

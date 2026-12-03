@@ -10,6 +10,7 @@ import {
   overviewCellTip,
   overviewMonthLabel,
   overviewOpenCookie,
+  overviewTypeFilters,
   overviewTypeOf,
   overviewTypePick,
   parseOverviewOpen,
@@ -373,5 +374,8 @@ describe('обзор «Какие отчёты в каком месяце» (д�
     expect(overviewTypePick(null, 'НДС')).toBe('НДС');
     expect(overviewTypePick('НДС', 'НДС')).toBeNull();
     expect(overviewTypePick('НДС', 'Соцфонд')).toBe('Соцфонд');
+    expect(overviewTypeFilters('НДС')).toEqual({ type: { type: 'enum', vals: ['НДС'] } });
+    expect(overviewTypeOf(overviewTypeFilters('НДС'))).toBe('НДС');
+    expect(overviewTypeFilters(null)).toEqual({});
   });
 });
