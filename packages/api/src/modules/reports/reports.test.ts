@@ -533,6 +533,25 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
         details: { field: 'reportTypeCode' },
       },
     });
+    // Режим со связью «не применяется» — не режим вида: назначение по-прежнему не подходит (как в сетке
+    // «Кто что сдаёт» и окне массового назначения).
+    await f.t.admin.db
+      .insert(schema.reportTypeRegimes)
+      .values({ reportTypeCode: 'enq', regimeCode: 'РЕЖ-01', relation: 'excludes' });
+    try {
+      const excluded = await assign(owner, { contractorId: cafe, reportTypeCode: 'enq' });
+      expect(excluded.status).toBe(400);
+      expect(await excluded.json()).toMatchObject({ error: { code: 'report_type_incompatible' } });
+    } finally {
+      await f.t.admin.db
+        .delete(schema.reportTypeRegimes)
+        .where(
+          and(
+            eq(schema.reportTypeRegimes.reportTypeCode, 'enq'),
+            eq(schema.reportTypeRegimes.regimeCode, 'РЕЖ-01'),
+          ),
+        );
+    }
     await f.t.admin.db
       .update(schema.contractors)
       .set({ regimeCode: 'РЕЖ-03', gked: '56.10.0', taxOfficeCode: 'ugns-bishkek-lenin' })

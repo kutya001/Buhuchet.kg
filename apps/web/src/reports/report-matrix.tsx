@@ -17,7 +17,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { api, ApiFailure, callApi } from '../api-client';
-import { openContractorCard } from '../contractors/card-store';
+import { openContractorCard, useContractorCardOn } from '../contractors/card-store';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useErrorText, useT } from '../l10n/provider';
 import { SEARCH_DELAY_MS, useDebounced } from '../lists/use-list-page';
@@ -96,6 +96,8 @@ export function ReportMatrixTab() {
   const mass = useMassAssign();
   useReportAddRequest({ adhoc: reports.newReport, mass: mass.open });
   const can = access.can('assign');
+  // Название открывает окно контрагента только с правом «Просматривать контрагентов», как ссылки в других модулях.
+  const cardOn = useContractorCardOn();
   // Клетки, по которым запрос ещё идёт: повторное нажатие не шлёт второй запрос.
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [unassign, setUnassign] = useState<Unassign | null>(null);
@@ -149,12 +151,7 @@ export function ReportMatrixTab() {
       HOVER_CLOSE_MS,
     );
   };
-  const naClick = (
-    el: HTMLElement,
-    cp: Row['contractor'],
-    type: Type,
-    help: NaTip['help'],
-  ) => {
+  const naClick = (el: HTMLElement, cp: Row['contractor'], type: Type, help: NaTip['help']) => {
     clearTimeout(tipTimer.current);
     setTip({ ...tipOf(el, cp, type, help), by: 'click' });
   };
@@ -274,7 +271,9 @@ export function ReportMatrixTab() {
           }}
           className="max-h-[max(360px,calc(100dvh_-_300px))] overflow-auto rounded-xl border border-line bg-raised"
         >
-          <table className={`bu-vlines-all border-separate border-spacing-0 text-[13px] ${ROW_HOVER}`}>
+          <table
+            className={`bu-vlines-all border-separate border-spacing-0 text-[13px] ${ROW_HOVER}`}
+          >
             <thead>
               <tr>
                 <th className={`${ROW_HEAD} top-0 z-[5] bg-pane-alt text-[11.5px] text-muted`}>
@@ -292,15 +291,21 @@ export function ReportMatrixTab() {
                 <tr key={row.contractor.id} data-matrix-cp={row.contractor.id}>
                   <th className={`${ROW_HEAD} z-[2] bg-raised`}>
                     {/* Название — окно контрагента на «Основном» (доработки 03.12.2026, часть А, П5). */}
-                    <button
-                      type="button"
-                      data-matrix-open={row.contractor.id}
-                      title={t('report.matrix.open_cp', { cp: row.contractor.name })}
-                      onClick={() => openContractorCard({ id: row.contractor.id }, 'main')}
-                      className="block max-w-[230px] cursor-pointer overflow-hidden rounded text-left font-semibold text-ellipsis whitespace-nowrap text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                    >
-                      {row.contractor.name}
-                    </button>
+                    {cardOn ? (
+                      <button
+                        type="button"
+                        data-matrix-open={row.contractor.id}
+                        title={t('report.matrix.open_cp', { cp: row.contractor.name })}
+                        onClick={() => openContractorCard({ id: row.contractor.id }, 'main')}
+                        className="block max-w-[230px] cursor-pointer overflow-hidden rounded text-left font-semibold text-ellipsis whitespace-nowrap text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                      >
+                        {row.contractor.name}
+                      </button>
+                    ) : (
+                      <div className="max-w-[230px] overflow-hidden font-semibold text-ellipsis whitespace-nowrap text-ink">
+                        {row.contractor.name}
+                      </div>
+                    )}
                     <div className="text-[11.5px] font-[450] text-faint">
                       {row.contractor.regime || t('report.matrix.no_regime')}
                     </div>

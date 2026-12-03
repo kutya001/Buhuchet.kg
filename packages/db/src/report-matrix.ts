@@ -222,7 +222,7 @@ async function connectedTypes(tx: Tx, activeOnly: boolean): Promise<ConnectedTyp
     )
     .orderBy(asc(reportTypes.sortOrder), asc(reportTypes.code));
   if (rows.length === 0) return [];
-  // Только «применяется»: «не применяется» — не режим вида (как `assignableType` подбора отчётов).
+  // Только «применяется»: «не применяется» — не режим вида (как каталог `listReportTypes` и `assignableType`).
   const regimes = await tx
     .select({
       type: reportTypeRegimes.reportTypeCode,
