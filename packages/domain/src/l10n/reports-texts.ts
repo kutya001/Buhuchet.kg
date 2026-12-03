@@ -78,6 +78,7 @@ export const REPORTS_TEXTS = {
   'report.quick.pay': { ru: 'Уплатить', section: S },
   'report.empty': { ru: 'Отчётов нет', section: S },
   'report.empty.week': { ru: 'На этой неделе всё сдано и оплачено', section: S },
+  'report.empty.month': { ru: 'В этом месяце всё сдано и оплачено', section: S },
   'report.empty.overdue': { ru: 'Просрочек нет', section: S },
   'report.empty.overdue_text': { ru: 'Все отчёты сданы и оплачены в срок.', section: S },
   'report.empty.waiting': { ru: 'Нет отчётов, ожидающих подтверждения', section: S },

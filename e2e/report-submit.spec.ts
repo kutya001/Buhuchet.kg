@@ -340,8 +340,12 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     await page.keyboard.press('Escape');
     await expect(card).toBeHidden();
     await expect(row(page, nds)).toHaveCount(0);
+    // «В этом месяце» (прототип v186): сданного НДС нет; отчёты за август и июль — к сдаче, их период
+    // закончился.
     await openTab(page, isMobile, 'week', word);
-    await expect(page.locator('[data-grid] [data-id]')).toHaveCount(0);
+    await expect(row(page, toFix)).toHaveCount(1);
+    await expect(row(page, own)).toHaveCount(1);
+    await expect(row(page, nds)).toHaveCount(0);
     await openTab(page, isMobile, 'waiting', word);
     await expect(row(page, nds)).toHaveCount(1);
     await submit(page.request, origin, toFix, { amount: 100_000 });

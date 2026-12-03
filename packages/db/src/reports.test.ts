@@ -1239,4 +1239,154 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
     await setStatus('archived');
     expect((await counts()).overdue).toBe(active.overdue);
   });
+
+  it('«В этом месяце» (прототип v186 `inMonth`): закончившийся период, срок в этом месяце или прошёл; плашка «На этой неделе» — пересечение с неделей; приостановленного — нет', async () => {
+    // Сегодня — понедельник 16.11.2026: неделя 16–22.11, месяц — ноябрь.
+    const today = '2026-11-16';
+    const cp = await inA((tx) =>
+      createContractor(
+        tx,
+        a.orgId,
+        fields({ name: 'ОсОО «Месяц»', inn: '01504200510071', responsibleEmployeeId: null }),
+        null,
+      ),
+    );
+    const options = (patch: Partial<ReportListOptions> = {}): ReportListOptions => ({
+      t,
+      today,
+      scope: undefined,
+      tab: 'week',
+      quick: 'all',
+      waiting: { confirm: true, own: null },
+      taxpay: true,
+      ...patch,
+    });
+    const summary = () =>
+      inA((tx) =>
+        reportSummary(tx, {
+          scope: undefined,
+          today,
+          waiting: { confirm: true, own: null },
+          taxpay: true,
+        }),
+      );
+    const before = await summary();
+    const manual = (reportTypeCode: string, month: string, due: string) =>
+      inA((tx) =>
+        createManualReport(
+          tx,
+          {
+            contractorId: cp,
+            reportTypeCode,
+            month,
+            eventDate: null,
+            due,
+            reasonCode: 'ПРЧ-001',
+            reasonName: 'Причина',
+          },
+          { today, scope: undefined },
+        ),
+      );
+    // Сентябрь — срок прошёл; октябрь — период закончился, срок в декабре; ноябрь — срок на этой
+    // неделе; январь — период впереди, срок в феврале. Квартальный: III квартал закончился (срок в
+    // декабре), IV идёт до 31.12 — со сроком в январе ждёт.
+    await manual('soc', '2026-09-01', '2026-10-20');
+    await manual('soc', '2026-10-01', '2026-12-21');
+    await manual('soc', '2026-11-01', '2026-11-20');
+    await manual('soc', '2027-01-01', '2027-02-22');
+    await manual('npa', '2026-07-01', '2026-12-28');
+    await manual('npa', '2026-10-01', '2027-01-25');
+    const rowsOf = async (patch: Partial<ReportListOptions>) =>
+      (await inA((tx) => listReportsPage(tx, query(), options(patch)))).rows
+        .filter((r) => r.contractor.id === cp)
+        .map((r) => `${r.type.code} ${r.periodStart}`)
+        .sort();
+    expect(await rowsOf({})).toEqual([
+      'npa 2026-07-01',
+      'soc 2026-09-01',
+      'soc 2026-10-01',
+      'soc 2026-11-01',
+    ]);
+    expect(await rowsOf({ week: 'plate' })).toEqual(['soc 2026-11-01']);
+    expect(await rowsOf({ week: 'week' })).toEqual(['soc 2026-11-01']);
+    const after = await summary();
+    expect(after.thisMonth - before.thisMonth).toBe(4);
+    expect(after.week - before.week).toBe(1);
+    expect(after.quick.wk.all - before.quick.wk.all).toBe(1);
+    expect(after.quick.wk.sub - before.quick.wk.sub).toBe(1);
+    // Уплата: январский отчёт ждёт сдачи, но налог к оплате до 25.11 — он «В этом месяце», только
+    // при «Учёте оплаты налогов».
+    await db.admin.db.execute(
+      sql`update reports set amount = 1000000, pay_due = '2026-11-25' where contractor_id = ${cp} and period_start = '2027-01-01'`,
+    );
+    expect(await rowsOf({})).toContain('soc 2027-01-01');
+    expect(await rowsOf({ taxpay: false })).not.toContain('soc 2027-01-01');
+
+    await db.admin.db.execute(
+      sql`update contractors set service_status = 'paused' where id = ${cp}`,
+    );
+    expect(await rowsOf({})).toEqual([]);
+    expect((await summary()).thisMonth).toBe(before.thisMonth);
+  });
+
+  it('«В этом месяце» на стыке месяцев: конец года и событие — конец периода; неделя «Главной» берёт срок следующего месяца, которого во вкладке нет', async () => {
+    // Сегодня — среда 30.09.2026: неделя 28.09–04.10, месяц — сентябрь.
+    const today = '2026-09-30';
+    const cp = await inA((tx) =>
+      createContractor(
+        tx,
+        a.orgId,
+        fields({ name: 'ОсОО «Стык»', inn: '01504200510072', responsibleEmployeeId: null }),
+        null,
+      ),
+    );
+    const manual = (code: string, at: { month?: string; eventDate?: string }, due: string) =>
+      inA((tx) =>
+        createManualReport(
+          tx,
+          {
+            contractorId: cp,
+            reportTypeCode: code,
+            month: at.month ?? null,
+            eventDate: at.eventDate ?? null,
+            due,
+            reasonCode: 'ПРЧ-001',
+            reasonName: 'Причина',
+          },
+          { today, scope: undefined },
+        ),
+      );
+    // Годовой за 2025 закончился 31.12.2025 — во вкладке, хоть срок и в 2027-м; за 2026 идёт до 31.12.
+    await manual('bon', { month: '2025-01-01' }, '2027-03-01');
+    await manual('bon', { month: '2026-01-01' }, '2027-03-01');
+    // Сентябрьский со сроком 02.10: на неделе «Главной», но не в месяце — период идёт, срок в октябре.
+    await manual('soc', { month: '2026-09-01' }, '2026-10-02');
+    // Разовый по событию: событие 20.09 прошло — период закончился; событие 05.10 впереди — ждёт.
+    await manual('utli', { eventDate: '2026-09-20' }, '2026-10-20');
+    await manual('utli', { eventDate: '2026-10-05' }, '2026-10-20');
+    await db.admin.db.execute(
+      sql`update reports set amount = 1000000, pay_due = due_date where contractor_id = ${cp} and report_type_code = 'utli'`,
+    );
+    const rowsOf = async (week?: ReportListOptions['week']) =>
+      (
+        await inA((tx) =>
+          listReportsPage(tx, query(), {
+            t,
+            today,
+            scope: undefined,
+            tab: 'week',
+            quick: 'all',
+            waiting: { confirm: true, own: null },
+            taxpay: true,
+            ...(week ? { week } : {}),
+          }),
+        )
+      ).rows
+        .filter((r) => r.contractor.id === cp)
+        .map((r) => `${r.type.code} ${r.eventDate ?? r.periodStart}`)
+        .sort();
+    expect(await rowsOf()).toEqual(['bon 2025-01-01', 'utli 2026-09-20']);
+    expect(await rowsOf('plate')).toEqual([]);
+    expect(await rowsOf('week')).toEqual(['soc 2026-09-01']);
+  });
 });

@@ -220,15 +220,21 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
     const counts = ReportTabCounts.parse(
       await (await apiRequest(f.app, 'GET', '/api/reports/tab-counts', owner)).json(),
     );
-    // Просрочены Соцфонд за июль и август; на неделе 19–25.10 — Соцфонд за сентябрь (срок 20.10).
-    expect(counts).toMatchObject({ overdue: 2, week: 1 });
+    // Просрочены Соцфонд за июль и август; на неделе 19–25.10 — Соцфонд за сентябрь (срок 20.10);
+    // «В этом месяце» (прототип v186) — все три: просроченные и закончившийся сентябрь.
+    expect(counts).toMatchObject({ overdue: 2, week: 1, thisMonth: 3 });
     expect((await list(owner, '&tab=overdue')).items.map((r) => r.periodStart)).toEqual([
       '2026-07-01',
       '2026-08-01',
     ]);
     expect((await list(owner, '&tab=week')).items.map((r) => [r.type.code, r.dueDate])).toEqual([
+      ['soc', '2026-08-20'],
+      ['soc', '2026-09-21'],
       ['soc', '2026-10-20'],
     ]);
+    expect(
+      (await list(owner, '&tab=week&wk=1')).items.map((r) => [r.type.code, r.dueDate]),
+    ).toEqual([['soc', '2026-10-20']]);
     expect((await apiRequest(f.app, 'GET', '/api/reports?tab=nope', owner)).status).toBe(400);
 
     const values = (await (

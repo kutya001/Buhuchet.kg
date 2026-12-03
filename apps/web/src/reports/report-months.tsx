@@ -8,7 +8,6 @@ import {
   formatSom,
   formatSomWithUnit,
   pluralForm,
-  type GridViewSettings,
   type ListSort,
   type MonthPay,
   type MonthPlanGroup,
@@ -733,12 +732,15 @@ export function ContractorReportMonths({
 /** Месяц вкладки «По месяцам» — до перезагрузки страницы (прототип `S.rmM`). */
 const remembered: { month: string | null } = { month: null };
 
-/** От ближайшего срока (прототип `sort:{key:'due',dir:1}`), по контрагентам (`defGroup:['cp']`). */
+/**
+ * От ближайшего срока (прототип `sort:{key:'due',dir:1}`). С прототипа v186 (доработки 03.12.2026,
+ * блок 2) без группировки по умолчанию: группировку пользователь включает сам.
+ */
 const MONTHS_SORT: ListSort = { key: 'due', dir: 'asc' };
-const MONTHS_VIEW: GridViewSettings = { group: ['cp'] };
 
-/** Видимые по умолчанию (прототип `SHOW['rep-months']`): контрагент — в заголовке группы. */
+/** Видимые по умолчанию (прототип v186 `SHOW['rep-months']`): «Контрагент» — первым столбцом. */
 const monthsVisible = (taxpay: boolean): string[] => [
+  'cp',
   'type',
   'act',
   'period',
@@ -751,8 +753,8 @@ const monthsVisible = (taxpay: boolean): string[] => [
 ];
 
 /**
- * Контрагент скрыт столбцом, но виден заголовком группы: поиск по названию и ИНН находит его отчёты
- * (прототип с v92: `searchText` вкладки «По месяцам»).
+ * Поиск по названию и ИНН контрагента находит его отчёты, даже когда столбец «Контрагент» скрыт
+ * настройкой вида (прототип с v92: `searchText` вкладки «По месяцам»).
  */
 const MONTHS_SEARCH_ALSO = ['cp', 'inn'] as const;
 
@@ -767,7 +769,8 @@ function cpsText(t: Translate, n: number): string {
  * Вкладка «По месяцам» модуля «Отчеты для сдачи» (решение заказчика 13.11.2026; прототип v90
  * `rmRender`): один месяц по всем контрагентам — что сдать и что оплатить, суммы и сроки. Месяц
  * листается стрелками, по умолчанию — прошлый: отчёты за него сдаются сейчас. Под заголовком — итог
- * месяца, плашки «Все / Сдать / Уплатить», общий список, сгруппированный по контрагенту.
+ * месяца, плашки «Все / Сдать / Уплатить», общий список (с прототипа v186 — без группировки,
+ * «Контрагент» первым столбцом).
  */
 export function ReportMonthsTab() {
   const t = useT();
@@ -875,7 +878,8 @@ export function ReportMonthsTab() {
 
 /**
  * Отчёты месяца (прототип `repGrid(…, 'rep-months', …)`): общий список со своим видом — по умолчанию
- * сгруппирован по контрагенту, от ближайшего срока; поиск, фильтры, «В Excel», массовые действия.
+ * без группировки, «Контрагент» первым столбцом (прототип v186), от ближайшего срока; поиск,
+ * фильтры, «В Excel», массовые действия.
  */
 function MonthList({
   month,
@@ -919,11 +923,6 @@ function MonthList({
   );
   const defaultVisible = useMemo(() => monthsVisible(taxpay), [taxpay]);
   const view = useViewSettings('reports.months');
-  // Пока вид не настроен — группы по контрагенту (прототип `defGroup`).
-  const settings = useMemo(
-    () => (Object.keys(view.settings).length ? view.settings : { ...MONTHS_VIEW }),
-    [view.settings],
-  );
   const extra = useMemo(() => ({ tab: 'months', quick, month }), [quick, month]);
   const fetchPage = useCallback<FetchListPage<ReportRow>>(async (params) => {
     const res = await api.api.reports.$get({ query: params });
@@ -944,7 +943,7 @@ function MonthList({
     gridKey: 'reports.months',
     columns,
     defaultVisible,
-    settings,
+    settings: view.settings,
     defaultSort: MONTHS_SORT,
     search,
     enabled: view.ready,
@@ -969,7 +968,7 @@ function MonthList({
         audit={REPORT_AUDIT}
         defaultVisible={defaultVisible}
         defaultSort={MONTHS_SORT}
-        settings={settings}
+        settings={view.settings}
         onSettingsChange={view.save}
         onResetView={() => void view.reset()}
         data={view.ready ? list.data : undefined}

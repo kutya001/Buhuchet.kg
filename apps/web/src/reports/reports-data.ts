@@ -99,13 +99,13 @@ export const contractorMonthPayQuery = (contractorId: string, month: string) =>
   });
 
 /**
- * Числа у вкладок (прототип repTabs): «На неделе», «Просрочено» — красным, «Ожидают подтверждения»; у
- * «Все отчёты» числа нет. Ноль — серым, как в прототипе (`badge` без цвета).
+ * Числа у вкладок (прототип repTabs): «В этом месяце» (прототип v186 `c.month`), «Просрочено» — красным,
+ * «Ожидают подтверждения»; у «Все отчёты» числа нет. Ноль — серым, как в прототипе (`badge` без цвета).
  */
 export const reportTabCounts = (
-  s: Pick<ReportTabCounts, 'week' | 'overdue' | 'waiting'>,
+  s: Pick<ReportTabCounts, 'thisMonth' | 'overdue' | 'waiting'>,
 ): Partial<Record<string, ShellCount>> => ({
-  week: { value: s.week },
+  week: { value: s.thisMonth },
   overdue: { value: s.overdue, tone: 'red' },
   waiting: { value: s.waiting },
 });

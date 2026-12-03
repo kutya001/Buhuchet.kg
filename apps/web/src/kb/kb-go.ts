@@ -90,7 +90,7 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   },
   matrix: { module: 'reports', tab: 'matrix', flash: '[data-matrix], main' },
   rtabs: { module: 'reports', tab: 'week', flash: TABS },
-  // Сдача и подтверждение (задача 2.14): «На неделе» и «Ожидают подтверждения»; массовая отметка,
+  // Сдача и подтверждение (задача 2.14): «В этом месяце» и «Ожидают подтверждения»; массовая отметка,
   // «Создать уточнённый» (меню сданного), «Не требуется» и шкала — список «Все».
   submit: { module: 'reports', tab: 'week', flash: LIST },
   accept: { module: 'reports', tab: 'waiting', flash: LIST },

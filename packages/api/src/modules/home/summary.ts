@@ -58,7 +58,11 @@ const plateQuery = (
   filters: homePlateTarget(plate, ctx).filters,
 });
 
-/** «Отчеты для сдачи»: «Просрочено», «На неделе», «Ожидают подтверждения» — как список вкладки. */
+/**
+ * «Отчеты для сдачи»: «Просрочено», «Сдать» и «Оплатить на этой неделе», «Ожидают подтверждения» — как
+ * список вкладки; неделя — сроки этой недели, как плашка «На этой неделе» (прототип v186 `wkSub`,
+ * `wkPay`), а не отчёты месяца вкладки «В этом месяце».
+ */
 async function reportParts(
   deps: ApiDeps,
   tx: Tx,
@@ -78,6 +82,7 @@ async function reportParts(
     scope,
     tab,
     quick: 'all',
+    week: 'week',
     // Как вкладка «Ожидают подтверждения» (`waitingView`): без права подтверждать — только свои.
     waiting: hasPermission(subject, 'repConfirm')
       ? { confirm: reportConfirm, own: null }
