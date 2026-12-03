@@ -60,13 +60,15 @@ export const SCOPE_GROUPS = PERMISSION_GROUPS.filter((g) => g.scope).map(
 export const SCOPES = ['own', 'all'] as const;
 export type Scope = (typeof SCOPES)[number];
 
-/** 42 права: [код, группа]. */
+/** 43 права: [код, группа]. */
 export const PERMISSIONS = [
   ['cpView', 'cps'],
   ['createCp', 'cps'],
   ['cpImport', 'cps'],
   ['cpPause', 'cps'],
   ['cpArchive', 'cps'],
+  // «Массово изменять параметры контрагентов» (доработки 03.12.2026, часть Б, П2; прототип v189).
+  ['cpBulk', 'cps'],
   ['fee', 'cps'],
   ['tariff', 'cps'],
   ['cpPage', 'cps'],

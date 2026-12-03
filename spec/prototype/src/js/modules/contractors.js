@@ -98,7 +98,7 @@ function renderCps(body,tab,fresh){
   const rows=()=>{const v=visCps(true);const g=GS[gid];const fs=g&&g.filters&&g.filters.svc;if(fs&&fs.vals&&fs.vals.includes('В архиве'))return v;const a=v.filter(c=>!c.archived);if(tab==='mine')return a.filter(c=>c.resp===S.me);if(tab==='debtors')return a.filter(c=>c.feeDebt>0);if(tab==='paused')return a.filter(c=>c.paused);if(tab==='oneoff')return a.filter(c=>c.kind==='oneoff');return a};
   grid($('#cg',body),{id:gid,cols:cpCols(),rows,title:'name',noun:['контрагент','контрагента','контрагентов'],rowClass:c=>!c.resp&&!c.archived?'warn':c.archived||c.paused?'muted':'',
     actions:cpActions,open:openCp,sort:tab==='debtors'?{key:'debt',dir:-1}:{key:'name',dir:1},ordered:tab==='debtors',preset:S.preset,simulateLoad:fresh,kanban:cpKanban(),
-    bulk:tab==='archive'||!(can('assign')||can('createCp')||can('cpArchive')||(feat('cppage')&&can('cpPage')))?null:[...(can('assign')||can('createCp')?[{label:'Назначить ответственного',icon:'user',run:(rs,done)=>respDlg(rs,done)}]:[]),...(feat('cppage')&&can('cpPage')?[{label:'Включить страницу',icon:'link',run:(rs,done)=>pgEnable(rs,done)}]:[]),...(can('cpArchive')?[{label:'В архив',icon:'archive',danger:true,run:(rs,done)=>archiveDlg(rs,done)}]:[])],
+    bulk:tab==='archive'||!(can('assign')||can('createCp')||can('cpArchive')||can('cpBulk')||(feat('cppage')&&can('cpPage')))?null:[...(can('cpBulk')?[{label:'Изменить параметры',icon:'sliders',run:(rs,done)=>cpParamsDlg(rs,done)}]:[]),...(can('assign')||can('createCp')?[{label:'Назначить ответственного',icon:'user',run:(rs,done)=>respDlg(rs,done)}]:[]),...(feat('cppage')&&can('cpPage')?[{label:'Включить страницу',icon:'link',run:(rs,done)=>pgEnable(rs,done)}]:[]),...(can('cpArchive')?[{label:'В архив',icon:'archive',danger:true,run:(rs,done)=>archiveDlg(rs,done)}]:[])],
     empty:{icon:'building',title:tab==='mine'?'За вами пока не закреплены контрагенты':tab==='archive'?'Архив пуст':'Контрагентов пока нет',text:'',add:tab==='all'&&can('createCp')?addCpDlg:null}});
 }
 /* Доска контрагентов: столбцы — ответственный (по умолчанию), статус обслуживания, режим, тип обслуживания, форма, налоговый орган, тариф Соцфонда.
@@ -257,19 +257,94 @@ function assignDlg(c){
           Object.assign(a,n);assignTypes(c,[a.t],null,null,null,true);log('cp',c.id,`${T[a.t].short}: ${PER_LABEL[n.per].toLowerCase()}, ${ruleText(tEff(T[a.t],a))}`,c.id)});
         if(add.length)assignTypes(c,add,null,st.rates,st.fixed,false,Object.fromEntries(add.filter(id=>perOwn(T[id])).map(id=>[id,cfgOf(id)])));m.close();if(rem.length)unassignDlg(c,rem);else{refreshAll();toast(add.length?`Назначено: ${add.map(x=>T[x].short).join(', ')}`:'Без изменений')}}}})});
 }
+/* Доработки 03.12.2026, часть Б, блок 1: «С какого периода» при массовом назначении. Период один на всех отмеченных; контрагенту, которого обслуживают позже,
+   отчёты создаются с начала обслуживания. Тем, кто вид уже сдаёт, можно поставить более ранний период — создаются недостающие прошлые отчёты, остальное в назначении не меняется */
+const mxNoPer=t=>!t||t.oneOff||perOwn(t);
+const maFirst=(t,ps)=>ps.reduce((a,p)=>!a||pstart(t,p)<pstart(t,a)?p:a,null);
+const maSince=(t,from)=>t.per==='M'?ymG(ym(from)):`периода «${phuman(t,perOfYm(t,ym(from)))}»`;
+function maRow(c,t,st){const a=c.assign.find(a=>a.t===t.id&&!a.to),why=compatible(t,c);
+  if(!a){if(why)return {k:'off',why};const old=st.k==='old'&&!mxNoPer(t)?mxPast(c,t).filter(p=>pstart(t,p)>=st.from):[];return {k:'new',old,w:mxNoPer(t)?{old:[],now:[]}:mxWill(c,t,old)}}
+  const fs=pstart(t,perOfYm(t,ym(a.from||TODAY))),since=maSince(t,a.from||TODAY);
+  if(mxNoPer(t)||st.k!=='old'||st.from>=fs)return {k:'has',since,a};
+  const w=mxWill(c,t,mxPast(c,t).filter(p=>pstart(t,p)>=st.from&&pstart(t,p)<fs));if(!w.old.length)return {k:'has',since,a,none:true};
+  return {k:'chg',since,a,old:w.old,w:{te:w.te,old:w.old,now:[]}}}
+// Создать отчёты за прошлые периоды (как в окне сетки); mark — сразу «Сдан» и подтверждён
+function maMake(c,t,a,ps,mark){const te=tEff(t,a,c);let n=0;
+  ps.forEach(p=>{if(REPORTS.some(r=>r.cp===c.id&&r.t===t.id&&r.pkey===pstart(te,p)&&!r.superseded))return;const r=born(makeReport(c,te,p,a.resp||c.resp));
+    if(mark){Object.assign(r,{status:'Сдан',subDate:r.dueBase,subAt:nowStamp(),subBy:S.me,confAt:nowStamp(),confBy:S.me,confNote:'Прошлый период отмечен при назначении'});r.sum=r.sum??0;r.paid=r.sum||0}
+    REPORTS.push(r);n++;log('r',r.id,mark?`Создан за прошлый период и отмечен сданным${repConfOn()?' и подтверждённым':''} при массовом назначении`:'Создан за прошлый период при массовом назначении',c.id)});return n}
 function massAssignDlg(){
-  const st={t:(RT.find(x=>x.id==='nds'&&x.active!==false&&ORG.types.nds&&ORG.types.nds.on)||RT.find(x=>x.active!==false&&ORG.types[x.id]&&ORG.types[x.id].on)||{}).id,sel:new Set(),rate:null};
+  const st={t:(RT.find(x=>x.id==='nds'&&x.active!==false&&ORG.types.nds&&ORG.types.nds.on)||RT.find(x=>x.active!==false&&ORG.types[x.id]&&ORG.types[x.id].on)||{}).id,sel:new Set(),rate:null,k:'cur',from:'',mark:false};
+  const pastOf=t=>mxNoPer(t)?[]:mxPast({},t);const fix=t=>{const ps=pastOf(t);if(!ps.some(p=>pstart(t,p)===st.from))st.from=ps.length?pstart(t,ps[0]):''};
   openModal({form:true,size:'mid',render:m=>{const t=T[st.t];const cps=visCps(false,'reports');
     if(!t)return {title:'Назначить отчёт нескольким контрагентам',body:`<div class="note">${ic('info')}<span>В организации не включён ни один вид отчёта. Включите нужные виды в «Справочники → Виды отчётов».</span></div>`,foot:`<div class="grow"></div><button class="btn" data-close>Закрыть</button>`};
-    return {title:'Назначить отчёт нескольким контрагентам',sub:'Выберите вид отчёта и отметьте компании',body:`${fld('Вид отчёта',sel('ma-t',RT.filter(x=>ORG.types[x.id]&&ORG.types[x.id].on&&x.active!==false).map(x=>[x.id,`${x.name} · ${x.organ}`]),st.t),{id:'ma-t'})}
+    fix(t);const ps=pastOf(t),rows=new Map(cps.map(c=>[c.id,maRow(c,t,st)]));[...st.sel].forEach(id=>{const r=rows.get(id);if(!r||!['new','chg'].includes(r.k))st.sel.delete(id)});
+    const picked=[...st.sel].map(id=>[CPM[id],rows.get(id)]),nNew=picked.filter(([,r])=>r.k==='new').length,nChg=picked.length-nNew;
+    let nRep=0,nLate=0,nOld=0;picked.forEach(([,r])=>{const all=[...r.w.old,...r.w.now];nRep+=all.length;nOld+=r.w.old.length;all.forEach(p=>{if(dueOf(r.w.te,p).due<TODAY)nLate++})});
+    const cur=perOfYm(t,ym(TODAY));
+    return {title:'Назначить отчёт нескольким контрагентам',sub:'Выберите вид отчёта, период и отметьте компании',body:`${fld('Вид отчёта',sel('ma-t',RT.filter(x=>ORG.types[x.id]&&ORG.types[x.id].on&&x.active!==false).map(x=>[x.id,`${x.name} · ${x.organ}`]),st.t),{id:'ma-t'})}
     ${isEnT(t)?`<div class="note">${ic('info')}<span>Ставка единого налога подставится каждому контрагенту по его основному и дополнительным ГКЭД и статусам — строками справочника «Ставки единого налога», например «ЕНС-04 · 4 % безнал + 6 % нал». Изменить её можно в карточке контрагента, кнопка «Ставки».</span></div>`:t.rates&&t.rates.length>1?fld(`Ставка для отмеченных ${tipI('Ставку отдельного контрагента потом можно изменить в его карточке')}`,sel('ma-rate',t.rates,st.rate||t.rates[1]),{id:'ma-rate'}):''}
+    ${mxNoPer(t)?'':`<div class="form"><div class="fld full"><label>С какого периода</label>
+      <label class="check-row"><input type="radio" name="ma-k" value="cur" ${st.k==='cur'?'checked':''}><span class="grow">С текущего периода (${esc(phuman(t,cur))})</span></label>
+      <label class="check-row"><input type="radio" name="ma-k" value="old" ${st.k==='old'?'checked':''} ${ps.length?'':'disabled'}><span class="grow">С прошлого периода<div class="hint">Тем, кого обслуживают позже, — с начала обслуживания. Тем, кто вид уже сдаёт, период можно сдвинуть только назад</div></span></label>
+      ${ps.length?`<div class="mx-per">${sel('ma-from',ps.map(p=>[pstart(t,p),phuman(t,p)]),st.from,`aria-label="Прошлый период" ${st.k==='old'?'':'disabled'}`)}</div>`:''}</div>
+      ${st.k==='old'?`<label class="check-row full" style="grid-column:1/-1"><input type="checkbox" class="sw" id="ma-mark" ${st.mark?'checked':''}><span class="grow">Сразу отметить прошлые периоды сданными${repConfOn()?' и подтверждёнными':''}<div class="hint">Обычно не нужно: прошлый отчёт создают, чтобы его сдать</div></span></label>`:''}</div>`}
     <div class="row"><span class="muted">Срок: ${esc(ruleText(t))}${t.rates&&t.rates.length===1?' · ставка '+esc(t.rates[0]):''}</span><div class="grow"></div><button class="linkbtn" id="ma-all">Отметить все подходящие</button></div>
-    <div class="fl-list" style="max-height:340px">${cps.map(c=>{const has=c.assign.some(a=>a.t===t.id&&!a.to);const why=compatible(t,c);return `<label title="${esc(why)}" style="${why?'opacity:.5':''}"><input type="checkbox" data-c="${c.id}" ${has||st.sel.has(c.id)?'checked':''} ${has||why?'disabled':''}> ${esc(c.name)}<span class="n">${has?'уже сдаёт':why?esc(why):esc(c.regime||'')+(isEnT(t)?' · '+esc(aRateTxt({t:t.id,en:enAuto(c)},t,true)):'')}</span>${!has&&!why&&gkFitType(t,c)?'<span class="pill green sm">Подходит по ГКЭД</span>':''}</label>`}).join('')}</div>`,
-    foot:`<span class="muted">Выбрано: ${st.sel.size}</span><div class="grow"></div><button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="ma-ok" ${st.sel.size?'':'disabled'}>Назначить</button>`,
-    mount(el){if(!$('#ma-t',el))return;$('#ma-t',el).onchange=e=>{st.t=e.target.value;st.sel.clear();st.rate=null;m.draw()};if($('#ma-rate',el))$('#ma-rate',el).onchange=e=>st.rate=e.target.value;
+    <div class="fl-list" style="max-height:340px">${cps.map(c=>{const r=rows.get(c.id),on=r.k==='new'||r.k==='chg';
+      const n=r.k==='off'?esc(r.why):r.k==='has'?(r.none?`сдаёт с ${esc(r.since)}; отчёты за прошлые периоды уже есть`:st.k==='old'&&!mxNoPer(t)?`Уже сдаёт с ${esc(r.since)}`:`сдаёт с ${esc(r.since)}`):r.k==='chg'?`сдаёт с ${esc(r.since)} → с ${esc(maSince(t,pstart(t,maFirst(t,r.old))))}`:esc(c.regime||'')+(isEnT(t)?' · '+esc(aRateTxt({t:t.id,en:enAuto(c)},t,true)):'');
+      return `<label title="${esc(r.k==='off'?compatTxt(compatHelp(t,c)):'')}" style="${r.k==='off'?'opacity:.5':''}"><input type="checkbox" data-c="${c.id}" ${r.k==='has'||st.sel.has(c.id)?'checked':''} ${on?'':'disabled'}> ${esc(c.name)}<span class="n">${n}</span>${r.k==='new'&&gkFitType(t,c)?'<span class="pill green sm">Подходит по ГКЭД</span>':''}${r.k==='chg'?'<span class="pill blue sm">изменится период</span>':''}</label>`}).join('')}</div>
+    ${picked.length&&!mxNoPer(t)?`<div class="note">${ic('file')}<span>Будет создано отчётов: ${nRep} у ${picked.length} ${plural(picked.length,'контрагента','контрагентов','контрагентов')}, из них с прошедшим сроком: ${nLate}</span></div>`:''}`,
+    foot:`<span class="muted">Назначить: ${nNew}${nChg?` · изменить период: ${nChg}`:''}</span><div class="grow"></div><button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="ma-ok" ${picked.length?'':'disabled'}>Назначить</button>`,
+    mount(el){if(!$('#ma-t',el))return;$('#ma-t',el).onchange=e=>{st.t=e.target.value;st.sel.clear();st.rate=null;st.from='';m.draw()};if($('#ma-rate',el))$('#ma-rate',el).onchange=e=>st.rate=e.target.value;
+      el.querySelectorAll('[name="ma-k"]').forEach(r=>r.onchange=()=>{st.k=r.value;m.draw()});if($('#ma-from',el))$('#ma-from',el).onchange=e=>{st.from=e.target.value;m.draw()};if($('#ma-mark',el))$('#ma-mark',el).onchange=e=>st.mark=e.target.checked;
       el.querySelector('.fl-list').onchange=e=>{const x=e.target;x.checked?st.sel.add(+x.dataset.c):st.sel.delete(+x.dataset.c);m.draw()};
-      $('#ma-all',el).onclick=()=>{cps.forEach(c=>{if(!c.assign.some(a=>a.t===t.id&&!a.to)&&!compatible(t,c))st.sel.add(c.id)});m.draw()};
-      $('#ma-ok',el).onclick=()=>{const rt=$('#ma-rate',el)?{[st.t]:val(el,'ma-rate')}:null;[...st.sel].forEach(id=>assignTypes(CPM[id],[st.t],null,rt));m.close();refreshAll();toast(`${t.short} назначен: ${st.sel.size} ${plural(st.sel.size,'контрагенту','контрагентам','контрагентам')}`)}}}}});
+      $('#ma-all',el).onclick=()=>{rows.forEach((r,id)=>{if(r.k==='new'||r.k==='chg')st.sel.add(id)});m.draw()};
+      $('#ma-ok',el).onclick=()=>{const rt=$('#ma-rate',el)?{[st.t]:val(el,'ma-rate')}:null,mark=st.k==='old'&&st.mark;
+        const run=()=>{let a1=0,c1=0,k1=0;
+          picked.forEach(([c,r])=>{if(r.k==='new'){const from=r.old.length?pstart(t,maFirst(t,r.old)):TODAY;assignTypes(c,[t.id],from,rt,null,true);const a=c.assign.find(x=>x.t===t.id&&!x.to);
+              const n=mxNoPer(t)?0:maMake(c,t,a,r.w.old,mark);k1+=n;a1++;
+              log('cp',c.id,`Назначен отчёт: ${t.name}${r.old.length?` с ${maSince(t,from)}; отчётов за прошлые периоды: ${n}${mark&&n?' (отмечены сданными)':''}`:''} · массовое назначение`,c.id)}
+            else{const was=maSince(t,r.a.from||TODAY),from=pstart(t,maFirst(t,r.old));r.a.from=from;const n=maMake(c,t,r.a,r.old,mark);k1+=n;c1++;
+              log('cp',c.id,`Изменено назначение: ${t.name} — с ${maSince(t,from)} (было: с ${was}); отчётов за прошлые периоды: ${n}${mark&&n?' (отмечены сданными)':''} · массовое назначение`,c.id)}
+            touch(c)});
+          m.close();derive();refreshAll();toast(`${t.short}: назначен ${a1} ${plural(a1,'контрагенту','контрагентам','контрагентам')}${c1?`, период изменён у ${c1}`:''}${k1?`; отчётов за прошлые периоды — ${k1}`:''}`)};
+        if(nChg)confirmDlg({title:'Изменить период назначения?',text:`У ${nChg} ${plural(nChg,'контрагента','контрагентов','контрагентов')} изменится период назначения, будет создано ${nOld} ${plural(nOld,'отчёт','отчёта','отчётов')} за прошлые периоды. Продолжить?`,ok:'Продолжить',run});else run()}}}}});
+}
+/* Доработки 03.12.2026, часть Б, блок 2: «Изменить параметры» у выбранных контрагентов. Право «Массово изменять параметры контрагентов» (cpBulk) и у каждого параметра — его собственное право,
+   как в карточке. Шаг подтверждения перечисляет пропущенных с причиной; в истории — пометка «массовое изменение», общей «Отменить» нет */
+const permNm=id=>(PERM_REF.find(x=>x.id===id)||{}).name||id;
+function cpParamDefs(){const on=a=>!a.archived&&a.kind!=='oneoff',lp=c=>lastPeriod(c),paused=c=>{const l=lp(c);return !!(l&&l.to)},active=c=>{const l=lp(c);return !!(l&&l.to==null&&l.from<=ym(TODAY))&&!planPause(c)};
+  return [
+  feat('taxpay')&&{k:'pays',l:'Деньги на налоги переводит',perm:['createCp'],opts:[['emp','На кошелёк ответственного сотрудника'],['org','На счёт организации']],cur:c=>c.paysTo==='org'?'org':'emp',skip:c=>c.archived?'в архиве':'',
+    run:(c,v)=>{c.paysTo=v;OPS.filter(o=>o.cp===c.id&&!o.self).forEach(o=>o.holder=v==='org'?'org':c.resp);return 'Деньги на налоги: '+(v==='org'?'на счёт организации':'на кошелёк ответственного')}},
+  feat('taxpay')&&feat('fee')&&{k:'one',l:'Платит одной суммой: налоги и обслуживание вместе',perm:['createCp','fee'],opts:[['1','Да'],['0','Нет']],cur:c=>c.oneSum?'1':'0',skip:c=>c.archived?'в архиве':c.kind==='oneoff'?'разовый контрагент':'',
+    run:(c,v)=>{c.oneSum=v==='1';return c.oneSum?'Отмечено: платит одной суммой (налоги и обслуживание)':'Снята отметка «Платит одной суммой»'}},
+  feat('taxpay')&&{k:'needf',l:'Обязательно требовать прикрепления при поступлении',perm:['createCp'],opts:[['1','Да'],['0','Нет']],cur:c=>c.needInFile?'1':'0',skip:c=>c.archived?'в архиве':'',
+    run:(c,v)=>{c.needInFile=v==='1';return c.needInFile?'Включено: обязательно требовать прикрепления при поступлении от контрагента':'Выключено требование файла при поступлении'}},
+  feat('cppage')&&{k:'page',l:'Страница контрагента',perm:['cpPage'],opts:[['on','Включить'],['off','Выключить']],cur:c=>c.page&&c.page.on?'on':'off',skip:(c,v)=>v==='on'&&c.archived?'в архиве':'',
+    run:(c,v)=>{if(v==='off'){pgOff(c,'массовое изменение');return ''}const p=c.page||{};c.page={on:true,code:pgNewCode(),at:nowStamp(),by:S.me,codeAt:nowStamp(),hide:p.hide||[],...(p.noUp?{noUp:true}:{}),last:null,lastDev:'',fails:0,lock:0};return 'Страница контрагента включена: создан код доступа'}},
+  {k:'svc',l:'Обслуживание',perm:['cpPause'],opts:[['pause','Приостановить с месяца'],['resume','Возобновить']],cur:()=>'',skip:(c,v)=>!on(c)?(c.archived?'в архиве':'разовый контрагент'):v==='pause'?(active(c)?'':planPause(c)?'приостановка уже запланирована':'обслуживание уже приостановлено'):(paused(c)&&!planPause(c)?'':'обслуживается'),
+    run:(c,v,x)=>{if(v==='pause'){const f=x.month,l=lp(c);if(l){l.to=addMonths(f,-1);if(l.to<l.from)c.periods.pop()}applyService(c);return `Обслуживание приостановлено с ${ymG(f)}`}
+      const l=lp(c),f=maxIso(ym(TODAY),addMonths(l.to,2));if(addMonths(l.to,1)>=f)l.to=null;else c.periods.push({from:f,to:null});applyService(c);return `Обслуживание возобновлено с ${ymG(f)}`}},
+  {k:'resp',l:'Ответственный бухгалтер',perm:['assign','createCp'],any:true,opts:EMP.filter(e=>e.active).map(e=>[String(e.id),e.short]),cur:c=>String(c.resp),skip:()=>'',
+    run:(c,v)=>{const to=EMP.find(e=>String(e.id)===v).id;transferCp(c,to);return 'Ответственный: '+empName(to)}}].filter(Boolean)}
+function cpParamsDlg(cs0,done){const cs=cs0.filter(c=>seeAll('cps')||c.resp===S.me),defs=cpParamDefs(),st={v:{},month:addMonths(ym(TODAY),1),step:1};
+  const miss=d=>d.any?(d.perm.some(can)?'':d.perm.map(permNm).join('» или «')):d.perm.filter(p=>!can(p)).map(permNm).join('», «');
+  const plan=()=>{const ch=new Map(),sk=[];defs.forEach(d=>{const v=st.v[d.k];if(!v)return;cs.forEach(c=>{const why=d.skip(c,v)||(d.cur(c)===v?'значение уже такое':'');if(why)sk.push([c,d,why]);else{if(!ch.has(c.id))ch.set(c.id,[]);ch.get(c.id).push(d)}})});return {ch,sk}};
+  const vTxt=d=>{const v=st.v[d.k],o=d.opts.find(x=>x[0]===v);return d.k==='svc'&&v==='pause'?'приостановить с '+ymG(st.month):(o?o[1]:v)};
+  openModal({form:true,size:'mid',render:m=>{const n=cs.length,act=defs.filter(d=>st.v[d.k]);
+    if(st.step===2){const P=plan(),sk=P.sk;
+      return {title:`Изменить параметры: ${n} ${plural(n,'контрагент','контрагента','контрагентов')}`,sub:'Проверьте, что изменится',body:`<div class="note">${ic('info')}<span>Отменить разом будет нельзя: каждое изменение записывается в историю контрагента с пометкой «массовое изменение».</span></div>
+        <div class="box"><h3>Что изменится</h3><ul>${act.map(d=>{const k=[...P.ch.values()].filter(x=>x.includes(d)).length;return `<li><b>${esc(d.l)}</b>: ${esc(vTxt(d))} — ${k} ${plural(k,'контрагент','контрагента','контрагентов')}</li>`}).join('')}</ul></div>
+        ${sk.length?`<div class="box"><h3>Пропускаются · ${sk.length}</h3><ul>${sk.slice(0,40).map(([c,d,w])=>`<li>${esc(c.name)} — ${esc(d.l.split(':')[0])}: ${esc(w)}</li>`).join('')}${sk.length>40?`<li class="faint">и ещё ${sk.length-40}</li>`:''}</ul></div>`:''}`,
+        foot:`<button class="btn ghost" id="cb-back">Назад</button><div class="grow"></div><button class="btn cta" id="cb-ok" ${P.ch.size?'':'disabled'}>Применить: ${P.ch.size}</button>`,
+        mount(el){$('#cb-back',el).onclick=()=>{st.step=1;m.draw()};$('#cb-ok',el).onclick=()=>{P.ch.forEach((ds,id)=>{const c=CPM[id];ds.forEach(d=>{const t=d.run(c,st.v[d.k],{month:st.month});if(t)log('cp',c.id,t+' · массовое изменение',c.id)});touch(c)});
+          const k=P.ch.size,s=cs.length-k;m.close();done&&done();derive();refreshAll();toast(`Изменено: ${k} ${plural(k,'контрагент','контрагента','контрагентов')}; пропущено: ${s}`)}}}}
+    return {title:`Изменить параметры: ${n} ${plural(n,'контрагент','контрагента','контрагентов')}`,sub:cs0.length>n?`Без ${cs0.length-n}: вне вашей области «Свои»`:'Выберите, что изменить; остальное не меняется',
+      body:`<div class="form">${defs.map(d=>{const w=miss(d);return fld(esc(d.l),`${sel('cb-'+d.k,[['','Не менять'],...d.opts],st.v[d.k]||'',w?'disabled':'')}${d.k==='svc'&&st.v.svc==='pause'?inp('cb-month',st.month,`type="month" min="${ym(TODAY)}" aria-label="Приостановить с месяца" style="margin-top:6px"`):''}`,{id:'cb-'+d.k,full:true,hint:w?`Нужно право «${w}»`:d.k==='svc'?'К разовым контрагентам и контрагентам в архиве не применяется; «В архив» — отдельное действие':d.k==='page'?'При включении у каждого контрагента свой код':''})}).join('')}</div>
+        <div class="hint">Реквизиты, форма, режим, ГКЭД, льготы и статусы меняются только в карточке: от них зависит подбор отчётов.</div>`,
+      foot:`<button class="btn ghost" data-close>Отмена</button><div class="grow"></div><button class="btn cta" id="cb-next" ${act.length?'':'disabled'}>Далее</button>`,
+      mount(el){defs.forEach(d=>{const s=$('#cb-'+d.k,el);if(s)s.onchange=()=>{st.v[d.k]=s.value;m.draw()}});const mo=$('#cb-month',el);if(mo)mo.onchange=()=>{if(mo.value>=ym(TODAY))st.month=mo.value};$('#cb-next',el).onclick=()=>{st.step=2;m.draw()}}}}});
 }
 function allocText(o){const p=(o.alloc||[]).map(x=>{const r=REPORTS.find(y=>y.id===x.r);return r?`${T[r.t].short} ${r.plabel} — ${fmtM(x.a,false)}`:''}).filter(Boolean);(o.feeAlloc||[]).forEach(x=>p.push(`обслуживание ${ymLabel(x.m)} — ${fmtM(x.a,false)}`));const adv=advOf(o);if(adv>0&&p.length)p.push(`аванс — ${fmtM(adv,false)}`);return p.join('; ')}
 const advOf=o=>Math.max(0,o.amount-(o.alloc||[]).reduce((a,x)=>a+x.a,0));
