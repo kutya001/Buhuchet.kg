@@ -597,7 +597,8 @@ test.describe('Этап 2: База знаний — «Показать как»
     ]);
     await nextButton(page).click();
     await expect(bubble(page)).toHaveCount(0);
-    expect(await stepDone(page.request, 'hcal')).toMatchObject({ how: 'show' });
+    // Показ засчитывается запросом после «Готово» — ждать ответа, а не читать сразу.
+    await expect.poll(() => stepDone(page.request, 'hcal')).toMatchObject({ how: 'show' });
 
     await showStep(page, 'tcal');
     await expect(nextButton(page)).toBeEnabled({ timeout: 15_000 });
@@ -612,6 +613,7 @@ test.describe('Этап 2: База знаний — «Показать как»
     await expect(page).toHaveURL(/\/app\/tasks/);
     await nextButton(page).click();
     await expect(bubble(page)).toHaveCount(0);
-    expect(await stepDone(page.request, 'tcal')).toMatchObject({ how: 'show' });
+    // Показ засчитывается запросом после «Готово» — ждать ответа, а не читать сразу.
+    await expect.poll(() => stepDone(page.request, 'tcal')).toMatchObject({ how: 'show' });
   });
 });
