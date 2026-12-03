@@ -10,6 +10,7 @@ import { FIELD_LABEL_SELECTOR } from '@buhuchet/ui';
 import type { Translate } from '../../l10n/translate';
 import { SCREEN_BUSY } from '../kb-go';
 import {
+  CLICK_UNDO,
   fieldForm,
   fieldText,
   formTitle,
@@ -188,6 +189,8 @@ export interface TourScene {
   /** Чем открыто текущее меню (`add`, `menu`, `cols`…): то же действие его не закрывает. */
   pop: string | null;
   on: boolean;
+  /** Что показ открыл нажатием (`CLICK_UNDO`) и закроет при уходе с контекста и в конце. */
+  undo: string[];
 }
 
 /**
@@ -201,7 +204,16 @@ export class TourDom {
     private readonly env: TourEnv,
     scene: Partial<TourScene> = {},
   ) {
-    this.scene = { sid: null, scr: null, ctx: null, mbase: 0, pop: null, on: true, ...scene };
+    this.scene = {
+      sid: null,
+      scr: null,
+      ctx: null,
+      mbase: 0,
+      pop: null,
+      on: true,
+      undo: [],
+      ...scene,
+    };
   }
 
   private q(key: string): string {
@@ -255,10 +267,22 @@ export class TourDom {
     await this.settle(260);
   }
 
+  /**
+   * Закрыть то, что показ открыл нажатием: «Изменить» профиля → «Отмена» (прототип v183 tBase, tourEnd
+   * сбрасывают `S.orgEd`). Открытое самим пользователем до показа не трогается.
+   */
+  async undoOpened() {
+    const undo = this.scene.undo.splice(0);
+    for (const sel of undo.reverse()) {
+      if (this.click(sel)) await this.settle(120);
+    }
+  }
+
   /** Назад к экрану показа: без меню и окон, открытых показом (прототип tBase). */
   async base(scr: string | null) {
     await this.closePopovers();
     await this.closeWindows();
+    await this.undoOpened();
     if (scr) await this.goScreen(scr);
   }
 
@@ -355,7 +379,8 @@ export class TourDom {
       const root = where === undefined ? document : where && rootOf(where);
       if (!sel || !root) return;
       if (a.pop) return this.openPop(`click:${a.click}`, sel, root);
-      this.click(sel, root);
+      const undo = CLICK_UNDO[a.click];
+      if (this.click(sel, root) && undo) this.scene.undo.push(undo);
       await this.settle(260);
       return;
     }
