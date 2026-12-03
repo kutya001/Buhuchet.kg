@@ -202,6 +202,7 @@ export const bulkAssignRoute = createRoute({
  * налога — строки ЕНС по ГКЭД каждого; ответственный — ответственный контрагента. Контрагент вне области
  * — 404 на всё; неподходящий, уже сдающий без сдвига периода, разовый или ушедший в архив — пропускается.
  */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-135
 export function bulkAssignHandler(deps: ApiDeps): RouteHandler<typeof bulkAssignRoute, AppEnv> {
   return async (c) => {
     const body = c.req.valid('json');
