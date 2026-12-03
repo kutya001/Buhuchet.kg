@@ -187,6 +187,41 @@ function asgDlg(c,a){const t=T[a.t];const st={from:(a.from||TODAY).slice(0,7),un
         miss.forEach(p=>{const r=born(makeReport(c,te,p,a.resp||c.resp));if(st.mark){Object.assign(r,{status:'Сдан',subDate:r.dueBase,subAt:nowStamp(),subBy:S.me,confAt:nowStamp(),confBy:S.me,confNote:'Прошлый период отмечен при назначении'});r.sum=r.sum??0;r.paid=r.sum||0}REPORTS.push(r);log('r',r.id,st.mark?`Создан за прошлый период и отмечен сданным${repConfOn()?' и подтверждённым':''} при назначении`:'Создан за прошлый период при назначении',c.id)});
         if(miss.length)ch.push(`отчётов за прошлые периоды: ${miss.length}${st.mark?' (отмечены сданными)':''}`);
         if(ch.length)log('cp',c.id,`${t.short}: назначение изменено — ${ch.join(', ')}`,c.id);m.close();derive();refreshAll();toast(ch.length?'Назначение сохранено':'Без изменений')}}}}})}
+/* Отметка в «Кто что сдаёт» (доработки 03.12.2026): окно «С какого периода создавать отчёты?» — с текущего или с одного из прошлых периодов вида.
+   Прошлых периодов: у ежемесячного 12, квартального 4, полугодового 2, годового 2, не раньше начала обслуживания. done(true) — назначено, done(false) — отмена */
+const MX_BACK={M:12,Q:4,H:2,Y:2};
+const perPrev=(t,p)=>t.per==='M'?(p.m>1?{y:p.y,m:p.m-1}:{y:p.y-1,m:12}):t.per==='Q'?(p.q>1?{y:p.y,q:p.q-1}:{y:p.y-1,q:4}):t.per==='H'?(p.h>1?{y:p.y,h:1}:{y:p.y-1,h:2}):{y:p.y-1};
+function mxPast(c,t){const out=[];let p=perOfYm(t,ym(TODAY));for(let i=0;i<(MX_BACK[t.per]||0);i++){p=perPrev(t,p);if(c.start&&c.kind!=='oneoff'&&pend(t,p)<c.start)break;if(!(t.skipQ&&t.skipQ.includes(p.q)))out.push(p)}return out}
+// Какие отчёты появятся: прошлые (с выбранного по ближайший прошлый, кроме уже созданных и периодов без обслуживания) и те, что назначение создаёт само
+function mxWill(c,t,past){const a={t:t.id,from:TODAY,to:null,resp:null},te=tEff(t,a,c),has=p=>REPORTS.some(r=>r.cp===c.id&&r.t===t.id&&r.pkey===pstart(te,p)&&!r.superseded),svc=p=>c.kind==='oneoff'||pInService(c,te,p);
+  const old=past.slice().reverse().filter(p=>!has(p)&&svc(p));const seen=new Set(old.map(p=>pstart(te,p)));
+  const now=periodList(te).filter(p=>{const s=pstart(te,p);if(seen.has(s)||has(p)||!svc(p))return false;if(te.per==='M')return s>=TODAY.slice(0,8)+'01';return dueOf(te,p).due>=TODAY});
+  return {te,old,now}}
+function mxAsgDlg(c,t,done){const past=mxPast(c,t);const st={k:'cur',from:past.length?pstart(t,past[0]):'',mark:false};let ok=false;
+  const cur=perOfYm(t,ym(TODAY)),near=past[0],nearDue=near?dueOf(tEff(t,{t:t.id},c),near).due:null;
+  const chosen=()=>st.k==='old'?past.filter(p=>pstart(t,p)>=st.from):[];
+  openModal({form:true,size:'mid',onClose:()=>done(ok),render:m=>{const w=mxWill(c,t,chosen()),all=[...w.old,...w.now].sort((a,b)=>pstart(w.te,a)<pstart(w.te,b)?-1:1);
+    return {title:'Назначение: '+esc(t.short),sub:`${esc(c.name)} · ${esc(t.name)}`,body:`<div class="form"><div class="fld full"><label>С какого периода создавать отчёты?</label>
+      <label class="check-row"><input type="radio" name="mx-k" value="cur" ${st.k==='cur'?'checked':''}><span class="grow">С текущего периода (${esc(phuman(t,cur))})</span></label>
+      <label class="check-row"><input type="radio" name="mx-k" value="old" ${st.k==='old'?'checked':''} ${past.length?'':'disabled'}><span class="grow">С прошлого периода${past.length?'':`<div class="hint">Прошлых периодов нет: контрагент обслуживается с ${fmtD(c.start)}</div>`}</span></label>
+      ${past.length?`<div class="mx-per">${sel('mx-from',past.map(p=>[pstart(t,p),phuman(t,p)]),st.from,`aria-label="Прошлый период" ${st.k==='old'?'':'disabled'}`)}</div>`:''}
+      ${near&&nearDue>=TODAY?`<div class="hint">${ic('info','sm')} Срок отчёта за ${esc(phuman(t,near))} ещё не прошёл: ${fmtD(nearDue)}</div>`:''}</div></div>
+      <div class="note">${ic('file')}<span>${all.length?`Будут созданы отчёты: ${all.map(p=>`${esc(phuman(w.te,p))} — срок ${fmtD(dueOf(w.te,p).due)}${dueOf(w.te,p).due<TODAY?' (просрочен)':''}`).join(', ')}.`:'Новых отчётов сейчас не будет: они появятся, когда наступит период.'}</span></div>
+      ${st.k==='old'&&w.old.length?`<label class="check-row"><input type="checkbox" class="sw" id="mx-mark" ${st.mark?'checked':''}><span class="grow">Сразу отметить прошлые периоды сданными${repConfOn()?' и подтверждёнными':''}<div class="hint">Обычно не нужно: прошлый отчёт создают, чтобы его сдать</div></span></label>`:''}`,
+      foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="mx-ok">Назначить</button>',
+      mount(el){el.querySelectorAll('[name="mx-k"]').forEach(r=>r.onchange=()=>{st.k=r.value;m.draw()});
+        if($('#mx-from',el))$('#mx-from',el).onchange=e=>{st.from=e.target.value;m.draw()};if($('#mx-mark',el))$('#mx-mark',el).onchange=e=>st.mark=e.target.checked;
+        // после перерисовки фокус в окне, чтобы Enter нажимал «Назначить»
+        if(!isMobile()){const f=st.k==='old'&&$('#mx-from',el)||el.querySelector('[name="mx-k"]:checked');if(f)f.focus({preventScroll:true})}
+        el.onkeydown=e=>{if(e.key==='Enter'&&!e.target.closest('textarea,button')){e.preventDefault();$('#mx-ok',el).click()}};
+        $('#mx-ok',el).onclick=()=>{const old=chosen(),w=mxWill(c,t,old);const from=st.k==='old'&&old.length?st.from:TODAY;
+          assignTypes(c,[t.id],from,null,null,true);const a=c.assign.find(x=>x.t===t.id&&!x.to),te=tEff(t,a,c);let n=0;
+          w.old.forEach(p=>{if(REPORTS.some(r=>r.cp===c.id&&r.t===t.id&&r.pkey===pstart(te,p)&&!r.superseded))return;const r=born(makeReport(c,te,p,a.resp||c.resp));
+            if(st.mark){Object.assign(r,{status:'Сдан',subDate:r.dueBase,subAt:nowStamp(),subBy:S.me,confAt:nowStamp(),confBy:S.me,confNote:'Прошлый период отмечен при назначении'});r.sum=r.sum??0;r.paid=r.sum||0}
+            REPORTS.push(r);n++;log('r',r.id,st.mark?`Создан за прошлый период и отмечен сданным${repConfOn()?' и подтверждённым':''} при назначении`:'Создан за прошлый период при назначении',c.id)});
+          const since=st.k==='old'&&old.length?(t.per==='M'?ymG(ym(st.from)):`периода «${phuman(t,old[old.length-1])}»`):'';
+          log('cp',c.id,`Назначен отчёт: ${t.name}${since?` с ${since}; отчётов за прошлые периоды: ${n}${st.mark&&n?' (отмечены сданными)':''}`:''}`,c.id);touch(c);
+          ok=true;m.close();derive();refreshAll();toast(`${t.short} назначен: ${c.name}${n?`; за прошлые периоды — ${n} ${plural(n,'отчёт','отчёта','отчётов')}`:''}`)}}}}})}
 function dueEditDlg(r){const t=tR(r);const rs=DICT.reasons.items.filter(x=>x.active).map(x=>x.name);
   openModal({form:true,render:()=>({title:'Изменить срок сдачи',sub:`${esc(CPM[r.cp].name)} · ${esc(t.short)} ${esc(r.plabel)}`,body:`<div class="form">${fld('Новый срок',inp('de-d',r.due,'type="date"'),{req:true,id:'de-d',hint:'Сейчас: '+fmtD(r.due)+(r.dueBase!==r.due?' · по закону '+fmtD(r.dueBase):'')})}${fld('Причина',sel('de-r',rs,rs[0]),{req:true,id:'de-r'})}${fld('Комментарий',inp('de-c',''),{id:'de-c',full:true})}</div>`,
     foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="de-ok">Сохранить</button>',
