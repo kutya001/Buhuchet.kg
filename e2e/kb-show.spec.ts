@@ -558,11 +558,13 @@ test.describe('Этап 2: База знаний — «Показать как»
     expect(before.label).toBe('Сделать сейчас');
     // Прототип v183: поля профиля — после «Изменить»; показ сначала показывает кнопку, потом сам
     // нажимает её и идёт по полям до «Сохранить».
-    // На телефоне перед облачками — облачко с названием шага, поэтому порядок, а не номер.
+    // Перед облачками — облачко с названием шага, поэтому порядок, а не номер.
     const edit = before.titles.indexOf('Кнопка «Изменить»');
     expect(edit).toBeGreaterThanOrEqual(0);
-    expect(before.titles.indexOf('Название · обязательно')).toBeGreaterThan(edit);
-    expect(before.titles.at(-1)).toBe('Кнопка «Сохранить»');
+    const name = before.titles.indexOf('Название · обязательно');
+    expect(name).toBeGreaterThan(edit);
+    // После «Сохранить» у шага с действием ещё облачко «Теперь сделайте сами».
+    expect(before.titles.indexOf('Кнопка «Сохранить»')).toBeGreaterThan(name);
     await expect(page.locator('main form [type=submit]')).toBeVisible();
     await nextButton(page).click();
     await expect(bubble(page)).toHaveCount(0);
