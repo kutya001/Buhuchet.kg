@@ -1568,6 +1568,11 @@ export async function updateAssignment(
     matrix?: boolean;
     pastBefore?: IsoDate;
     bulk?: boolean;
+    /**
+     * false — несданные отчёты назначения не трогать (ответственный, сроки): «Изменить период» окна
+     * массового назначения меняет только начало и создаёт прошлые (прототип v189 `maMake`).
+     */
+    redue?: boolean;
   },
 ): Promise<{ assignment: AssignmentRow; effect: AssignmentEffect }> {
   const {
@@ -1656,7 +1661,7 @@ export async function updateAssignment(
   const effect = await applyAssignment(tx, a!, contractorResponsible, {
     ...context,
     restore: false,
-    redue: true,
+    redue: context.redue ?? true,
     amountChanged: changes.some((c) => c.field === 'fixedAmount'),
   });
   if (context.matrix) {

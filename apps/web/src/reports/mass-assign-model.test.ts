@@ -42,6 +42,7 @@ const type = (over: Partial<Type> = {}): Type => ({
   rates: ['12 %'],
   defaultRate: '12 %',
   singleTax: false,
+  period: 'M',
   periods: {
     period: 'M',
     current: { periodStart: '2026-10-01', label: 'октябрь 2026' },
@@ -78,6 +79,10 @@ describe('массовое назначение с периода (дорабо�
     expect(massRowNote(t, nds, has, false)).toBe('сдаёт с сентября 2026');
     expect(massRowNote(t, nds, has, true)).toBe('Уже сдаёт с сентября 2026');
     expect(massRowNote(t, type({ periods: null }), has, true)).toBe('сдаёт с сентября 2026');
+    // Вид без выбора периода, годовой (внутренняя отчётность): как `maSince` по периоду вида.
+    expect(
+      massRowNote(t, type({ period: 'Y', periods: null }), { ...has, since: '2026-01-01' }, true),
+    ).toBe('сдаёт с периода «2026 год»');
     expect(massRowNote(t, nds, { ...has, none: true }, true)).toBe(
       'сдаёт с сентября 2026; отчёты за прошлые периоды уже есть',
     );
@@ -98,7 +103,8 @@ describe('массовое назначение с периода (дорабо�
     });
     const off = row({ id: 'd', why: 'не подходит', reports: { n: 9, late: 9, past: 9 } });
     const p = massPicked([a, b, c, off], new Set(['a', 'c', 'd']));
-    expect(p).toEqual({ add: 1, change: 1, reports: 7, late: 4, changePast: 2 });
+    // За прошлые периоды — у всех отмеченных, и у нового, и у того, кому меняется период (`nOld`).
+    expect(p).toEqual({ add: 1, change: 1, reports: 7, late: 4, past: 5 });
     expect(massSummary(t, type(), p)).toBe(
       'Будет создано отчётов: 7 у 2 контрагентов, из них с прошедшим сроком: 4',
     );
@@ -107,7 +113,7 @@ describe('массовое назначение с периода (дорабо�
     expect(massCount(t, p)).toBe('Назначить: 1 · изменить период: 1');
     expect(massCount(t, massPicked([a, b], new Set(['a', 'b'])))).toBe('Назначить: 2');
     expect(massAskText(t, p)).toBe(
-      'У 1 контрагента изменится период назначения, будет создано 2 отчёта за прошлые периоды. Продолжить?',
+      'У 1 контрагента изменится период назначения, будет создано 5 отчётов за прошлые периоды. Продолжить?',
     );
     expect(massDoneText(t, 'НДС', { done: 3, changed: 0, created: 3, past: 0, skipped: 0 })).toBe(
       'НДС: назначен 3 контрагентам',

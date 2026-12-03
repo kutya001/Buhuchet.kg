@@ -874,6 +874,8 @@ export const AssignmentMassOptions = z.object({
       defaultRate: z.string().nullable(),
       /** Единый налог: ставка подставится каждому контрагенту по его ГКЭД. */
       singleTax: z.boolean(),
+      /** Период вида в каталоге: «сдаёт с …» в строке (прототип v189 `maSince` — по `t.per`). */
+      period: z.enum(['M', 'Q', 'H', 'Y']),
       /**
        * «С какого периода» (доработки 03.12.2026, часть Б, П1; прототип v189 massAssignDlg): вид периода,
        * текущий и прошлые на выбор — один список на всех; null — вид без выбора периода (разовый,
@@ -936,6 +938,11 @@ export const AssignmentBulkCreate = z.strictObject({
   fromMonth: Month.nullable().default(null),
   /** «Сразу отметить прошлые периоды сданными [и подтверждёнными]» — только с прошлым периодом. */
   markPast: z.boolean().default(false),
+  /**
+   * Из окна «Назначить отчёт нескольким контрагентам»: в «Истории» — «· массовое назначение» (прототип v189
+   * `massAssignDlg`). Сетка «Кто что сдаёт» зовёт тот же метод без пометки (прототип `assignTypes`).
+   */
+  mass: z.boolean().default(false),
 });
 export type AssignmentBulkCreate = z.infer<typeof AssignmentBulkCreate>;
 

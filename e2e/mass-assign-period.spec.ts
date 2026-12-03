@@ -64,6 +64,8 @@ test('(часть Б, П1) массовое назначение «С прошл
   await expect(dialog.locator('[data-mass-type]')).toHaveValue('nds');
   const row = (id: string) => dialog.locator(`[data-mass-cp="${id}"]`);
   let from = '';
+  // Три ближайших прошлых периода из окна: прошлые — по часам сервера, не теста (№ 95).
+  let past: string[] = [];
 
   await test.step('по умолчанию — «С текущего периода»: список прошлых закрыт, уже сдающий не отмечается', async () => {
     await expect(dialog.locator('[data-mass-k="cur"]')).toBeChecked();
@@ -80,7 +82,11 @@ test('(часть Б, П1) массовое назначение «С прошл
     await dialog.locator('[data-mass-k="old"]').check();
     await expect(dialog.locator('[data-mass-from]')).toBeEnabled();
     // Прошлые периоды — от ближайшего назад; третий заведомо раньше начала уже сдающего.
-    from = (await dialog.locator('[data-mass-from] option').nth(2).getAttribute('value'))!;
+    const options = dialog.locator('[data-mass-from] option');
+    past = await Promise.all(
+      [0, 1, 2].map(async (k) => (await options.nth(k).getAttribute('value'))!),
+    );
+    from = past[2]!;
     await dialog.locator('[data-mass-from]').selectOption(from);
     await expect(row(has.id)).toHaveAttribute('data-mass-row', 'chg');
     await expect(row(has.id)).toContainText(texts['report.mass.change']!);
@@ -91,8 +97,10 @@ test('(часть Б, П1) массовое назначение «С прошл
     await expect(dialog.locator('[data-mass-selected]')).toHaveText(
       fill(texts['report.mass.count_change']!, { n: 1, m: 1 }),
     );
+    // НДС месячный: новому — три прошлых, текущий и следующий месяц; сдающему с текущего — три прошлых.
+    // Сколько из них с прошедшим сроком — от дня месяца, его не сверяем.
     await expect(dialog.locator('[data-mass-will]')).toContainText(
-      fill(texts['report.mass.will.few']!, { n: 'N', m: 2, late: 'K' }).split(':')[0]!,
+      fill(texts['report.mass.will.few']!, { n: 8, m: 2 }).split('{late}')[0]!,
     );
     await dialog.locator('[data-mass-rate]').selectOption('12 %');
     await dialog.locator('[data-mass-mark] input').check();
@@ -101,32 +109,39 @@ test('(часть Б, П1) массовое назначение «С прошл
   await test.step('«Назначить» — вопрос «Изменить период назначения?», «Продолжить»', async () => {
     await dialog.locator('[data-mass-ok]').click();
     const ask = page.getByRole('dialog', { name: texts['report.mass.ask.title']! });
+    // За прошлые периоды — у обоих отмеченных: 3 у нового и 3 у того, кому меняется период.
     await expect(ask).toContainText(
-      fill(texts['report.mass.ask.text.one']!, { n: 1, count: '' }).split(',')[0]!,
+      fill(texts['report.mass.ask.text.one']!, {
+        n: 1,
+        count: fill(texts['report.count.many']!, { n: 6 }),
+      }),
     );
     await ask.getByRole('button', { name: texts['report.mass.ask.ok']! }).click();
     await expect(dialog).toBeHidden();
-    const done = fill(texts['report.mass.done_changed']!, {
-      text: fill(texts['report.mass.done.one']!, { type: 'НДС', n: 1 }),
-      n: 1,
+    const done = fill(texts['report.mass.done_past']!, {
+      text: fill(texts['report.mass.done_changed']!, {
+        text: fill(texts['report.mass.done.one']!, { type: 'НДС', n: 1 }),
+        n: 1,
+      }),
+      n: 6,
     });
     await expect(page.getByRole('status').getByText(done)).toBeVisible();
   });
 
   await test.step('отчёты с выбранного периода, прошлые — «Сдан»; в истории — «массовое назначение»', async () => {
-    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 7);
     for (const cp of [fresh, has]) {
       const rows = (await reportsOf(request, cp.inn))
         .filter((r) => r.type.code === 'nds')
         .sort((a, b) => a.periodStart.localeCompare(b.periodStart));
       expect(rows[0]?.periodStart).toBe(from);
-      const past = rows.filter(
+      // Созданные за прошлые периоды из окна — «Сдан»; отчёты, что уже были у сдающего, не трогаются.
+      const made = rows.filter(
         (r) =>
-          r.periodStart < `${today}-01` &&
+          past.includes(r.periodStart) &&
           !hasBefore.some((h) => cp === has && h.periodStart === r.periodStart),
       );
-      expect(past.length).toBeGreaterThan(0);
-      expect(past.every((r) => r.status === 'submitted')).toBe(true);
+      expect(made.length).toBeGreaterThan(0);
+      expect(made.every((r) => r.status === 'submitted')).toBe(true);
     }
     const created = (await historyOf(request, fresh.id)).find(
       (e) => e.entity === 'assignment' && e.action === 'create',

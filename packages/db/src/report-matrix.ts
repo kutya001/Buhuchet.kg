@@ -382,6 +382,8 @@ export interface MassAssignOptions {
     rates: string[];
     defaultRate: string | null;
     singleTax: boolean;
+    /** Период вида в каталоге — «сдаёт с …» в строке. */
+    period: ReportPeriod;
     /**
      * «С какого периода» (доработки 03.12.2026, часть Б, П1): вид периода, текущий и прошлые на выбор;
      * null — вид без выбора периода (разовый, внутренний, со своим периодом в назначении).
@@ -471,6 +473,7 @@ export async function massAssignOptions(
       rates: type.rates,
       defaultRate: defaultAssignmentRate(type),
       singleTax,
+      period: info.get(type.code)!.period,
       periods: plan && { period: plan.period, current: plan.current, past: plan.past },
     },
     fromMonth: from,

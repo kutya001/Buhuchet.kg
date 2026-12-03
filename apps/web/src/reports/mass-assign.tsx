@@ -132,6 +132,17 @@ function MassAssignDialog({
   // Пока список нового вида или периода не пришёл, прежний виден, но отмечать в нём нельзя.
   const stale =
     query.isPlaceholderData || (type?.code ?? null) !== code || data.fromMonth !== fromMonth;
+  // Строка, которая перестала быть «новой» или «изменится период», снимается с отметки и не вернётся
+  // сама при обратном переключении периода (прототип v189: `st.sel.delete` при каждой перерисовке).
+  // Сверка — во время отрисовки, один раз на свежий ответ.
+  const [checked, setChecked] = useState(data);
+  if (!stale && checked !== data) {
+    setChecked(data);
+    const keep = new Set(
+      data.contractors.filter((c) => sel.has(c.id) && massSelectable(c)).map((c) => c.id),
+    );
+    if (keep.size !== sel.size) setSel(keep);
+  }
 
   if (!type) {
     return (
@@ -178,6 +189,7 @@ function MassAssignDialog({
           rate: type.singleTax ? null : (chosenRate ?? type.defaultRate),
           fromMonth,
           markPast: !!fromMonth && mark,
+          mass: true,
         },
       }),
     );

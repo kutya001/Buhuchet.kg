@@ -10,7 +10,7 @@ type MassType = NonNullable<AssignmentMassOptions['type']>;
 
 /**
  * «С какого периода» назначения словами (прототип v189 `maSince`): месяц — «ноября 2026», другой период —
- * «периода «III квартал 2026»»; вид без своего периода (разовый, внутренний) — месяцем.
+ * «периода «III квартал 2026»»; без периода — месяцем.
  */
 export function sinceText(t: Translate, period: PeriodKind | null, start: IsoDate): string {
   if (!period || period === 'M') return monthLabelGen(start.slice(0, 7));
@@ -30,7 +30,7 @@ export const massSelectable = (c: MassRow): boolean => (!c.assigned && !c.why) |
  * режим и у единого налога строки ЕНС.
  */
 export function massRowNote(t: Translate, type: MassType, c: MassRow, old: boolean): string {
-  const period = type.periods?.period ?? null;
+  const period = type.periods?.period ?? type.period;
   if (c.assigned || c.change) {
     const since = c.since ? sinceText(t, period, c.since) : '';
     if (c.change)
@@ -46,26 +46,26 @@ export function massRowNote(t: Translate, type: MassType, c: MassRow, old: boole
 /**
  * Что создаст «Назначить» у отмеченных (прототип v189: строка «Будет создано отчётов: N у M контрагентов,
  * из них с прошедшим сроком: K» и вопрос «Изменить период назначения?»): назначить, изменить период,
- * отчётов всего, с прошедшим сроком и за прошлые периоды у тех, кому меняется период.
+ * отчётов всего, с прошедшим сроком и за прошлые периоды — у всех отмеченных, и новых, и тех, кому
+ * меняется период (прототип `nOld`; ТЗ, блок 1, п. 3).
  */
 export interface MassPicked {
   add: number;
   change: number;
   reports: number;
   late: number;
-  changePast: number;
+  past: number;
 }
 
 export function massPicked(rows: readonly MassRow[], sel: ReadonlySet<string>): MassPicked {
-  const out: MassPicked = { add: 0, change: 0, reports: 0, late: 0, changePast: 0 };
+  const out: MassPicked = { add: 0, change: 0, reports: 0, late: 0, past: 0 };
   for (const c of rows) {
     if (!sel.has(c.id) || !massSelectable(c)) continue;
-    if (c.change) {
-      out.change++;
-      out.changePast += c.reports?.past ?? 0;
-    } else out.add++;
+    if (c.change) out.change++;
+    else out.add++;
     out.reports += c.reports?.n ?? 0;
     out.late += c.reports?.late ?? 0;
+    out.past += c.reports?.past ?? 0;
   }
   return out;
 }
@@ -87,7 +87,7 @@ export const massCount = (t: Translate, p: MassPicked): string =>
 export const massAskText = (t: Translate, p: MassPicked): string =>
   t(`report.mass.ask.text.${pluralForm(p.change)}`, {
     n: p.change,
-    count: t(`report.count.${pluralForm(p.changePast)}`, { n: p.changePast }),
+    count: t(`report.count.${pluralForm(p.past)}`, { n: p.past }),
   });
 
 /**

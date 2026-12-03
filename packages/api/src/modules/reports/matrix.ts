@@ -198,9 +198,10 @@ export const bulkAssignRoute = createRoute({
  * `fromMonth` (только из предложенных окном, иначе 400) — с него, а кого обслуживают позже, — с начала
  * обслуживания, прошлые отчёты — как в окне «Кто что сдаёт», `markPast` отмечает их сданными. Тем, кто
  * вид уже сдаёт, с более ранним периодом меняется только начало назначения и создаются недостающие
- * прошлые отчёты; в истории — «массовое назначение». Ставка — выбранная для отмеченных, у единого
- * налога — строки ЕНС по ГКЭД каждого; ответственный — ответственный контрагента. Контрагент вне области
- * — 404 на всё; неподходящий, уже сдающий без сдвига периода, разовый или ушедший в архив — пропускается.
+ * прошлые отчёты, несданные отчёты назначения не меняются; из окна (`mass`) в истории — «массовое
+ * назначение». Ставка — выбранная для отмеченных, у единого налога — строки ЕНС по ГКЭД каждого;
+ * ответственный — ответственный контрагента. Контрагент вне области — 404 на всё; неподходящий, уже
+ * сдающий без сдвига периода, разовый или ушедший в архив — пропускается.
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#О-135
 export function bulkAssignHandler(deps: ApiDeps): RouteHandler<typeof bulkAssignRoute, AppEnv> {
@@ -226,13 +227,14 @@ export function bulkAssignHandler(deps: ApiDeps): RouteHandler<typeof bulkAssign
       ]);
       // Прошлые периоды отмечаются сданными, только когда выбран прошлый период (прототип: `st.k === 'old'`).
       const markPast = !!body.fromMonth && body.markPast;
+      // «· массовое назначение» — только из окна массового назначения, не из сетки «Кто что сдаёт».
       const context = {
         today,
         scope,
         markPast,
         confirm: reportConfirm,
-        texts: assignmentTexts(t, { bulk: true }),
-        bulk: true,
+        texts: assignmentTexts(t, { bulk: body.mass }),
+        bulk: body.mass,
       };
       const out = { done: 0, changed: 0, created: 0, past: 0, skipped: 0 };
       // По порядку номеров: два одновременных назначения блокируют контрагентов в одном порядке.
@@ -275,6 +277,7 @@ export function bulkAssignHandler(deps: ApiDeps): RouteHandler<typeof bulkAssign
                 version: plan.assignment!.version,
                 matrix: true,
                 pastBefore: plan.since!,
+                redue: false,
               },
             ),
           );
