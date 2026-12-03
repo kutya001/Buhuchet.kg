@@ -132,8 +132,9 @@ describe.skipIf(!databaseAvailable())(
         'sh-profile#1',
         'sh-profile#2',
         'sh-profile#3',
+        'sh-profile#4',
       ]);
-      expect(shows.rows.find((r) => r[0] === 'sh-profile#2')![2]).toBe('Автоматически: Поля формы');
+      expect(shows.rows.find((r) => r[0] === 'sh-profile#3')![2]).toBe('Автоматически: Поля формы');
     });
 
     it('(проверка задачи #95) шаги: правка и новый шаг — в предпросмотре, после «ОК, применить» — история; откат возвращает как было', async () => {
@@ -198,16 +199,16 @@ describe.skipIf(!databaseAvailable())(
         data,
         [['sh-profile#1', 'Заголовок облачка', 'Профиль']],
         [
-          { Код: 'sh-profile#4', 'Заголовок облачка': 'Четвёртое', 'Сценарий активен': 'Да' },
+          { Код: 'sh-profile#5', 'Заголовок облачка': 'Пятое', 'Сценарий активен': 'Да' },
           { Код: 'sh-profile#9', 'Заголовок облачка': 'Девятое', 'Сценарий активен': 'Да' },
           { Код: 'sh-profile', 'Заголовок облачка': 'Без номера' },
         ],
       );
       const p = await preview('kbshows', text);
-      // Номер в файле не важен: девятое встаёт пятым (прототип DX.kbshows.add).
+      // Номер в файле не важен: девятое встаёт шестым (прототип DX.kbshows.add).
       expect(p.add.map((x) => [x.code, x.name])).toEqual([
-        ['sh-profile#4', 'Заполнить профиль организации · облачко 4'],
-        ['sh-profile#9', 'Заполнить профиль организации · облачко 5'],
+        ['sh-profile#5', 'Заполнить профиль организации · облачко 5'],
+        ['sh-profile#9', 'Заполнить профиль организации · облачко 6'],
       ]);
       expect(p.change.map((x) => [x.code, x.name])).toEqual([
         ['sh-profile#1', 'Заполнить профиль организации · облачко 1'],
@@ -219,9 +220,10 @@ describe.skipIf(!databaseAvailable())(
       const show = AdminKbShow.parse(await (await get('/api/admin/kb/shows/profile')).json());
       expect(show.items.map((x) => x.t)).toEqual([
         'Профиль',
+        'Профиль организации',
         '',
         'Кнопка «Сохранить»',
-        'Четвёртое',
+        'Пятое',
         'Девятое',
       ]);
       expect((await rollback(load.id)).status).toBe(200);

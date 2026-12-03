@@ -14,7 +14,7 @@ const CKG=[
   {id:'profile',star:1,perm:'org',done:()=>!!(ORG.name&&ORG.inn&&(ORG.head||hasLog('org','main'))),go:G('org','main','#mbody .box')},
   {id:'accs',perm:'org',done:()=>ORG.accounts.length>0,go:G('org','main','#og-addacc',null,()=>{const b=$('#og-addacc');if(b)b.click()})},
   {id:'policy',star:1,perm:'org',hit:'policy',done:()=>hasLog('org','policy'),go:G('org','policy','#mbody .box')},
-  {id:'remind',perm:'org',hit:'remind',go:G('org','policy','#rd-add')},
+  {id:'remind',perm:'org',hit:'remind',go:G('org','policy','#rd-add,#pol-edit')},
   {id:'settings',perm:'org',done:()=>hasLog('org','settings'),go:G('org','settings','#st-save')},
   {id:'storage',learn:1,perm:'org',at:['org.settings'],go:G('org','settings','#org-storage')}]},
  {id:'me',items:[
@@ -93,7 +93,7 @@ const CKG=[
   {id:'today',learn:1,at:['home.today'],go:G('home','today','#mbody .plates')},
   {id:'anl',learn:1,perm:'fee',feat:()=>feat('fee'),at:['home.analytics'],go:G('home','analytics','#mbody')}]},
  {id:'lists',items:[
-  {id:'search',learn:1,staff:1,hit:'search',go:G(null,null,'.search','#q-open')},
+  {id:'search',learn:1,staff:1,hit:'search',go:G(null,null,'.search,#q-open','#q-open')},
   {id:'cols',learn:1,staff:1,hit:'cols',go:G('cps','all','[data-a=cols]')},
   {id:'grp',learn:1,staff:1,hit:'grp',go:G('cps','all','[data-a=grp]')},
   {id:'xls',learn:1,staff:1,hit:'xls',go:G('cps','all','[data-a=xls]')},

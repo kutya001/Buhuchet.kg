@@ -43,12 +43,17 @@ async function tAct(a){if(!a)return;
   if(a.tab){const md=MODALS[MODALS.length-1];const t=md&&$$('.ctabs .tab',md.el).find(x=>tLbl(x).replace(/\s*\d+ из \d+.*$/,'')===a.tab);if(t&&!t.classList.contains('on')){t.click();await tSettle(220)}return}
   if(a.nav){const[m,t]=a.nav.split('.');if(S.mod!==m||(t&&S.tab!==t)){go(m,t||null);await tSettle(260)}return}}
 const tScr=()=>S.mod+(S.tab?'.'+S.tab:'');
-async function tBase(scr){closePop();while(MODALS.length>TOUR.mbase)MODALS[MODALS.length-1].close();if(scr&&scr!==tScr()){const[m,t]=scr.split('.');go(m,t||null);await tSettle(300)}}
+async function tBase(scr){closePop();
+  // «Изменить» в «Моей организации», нажатое показом (v183), снимается при смене облачка: экран — как до показа
+  if(S.orgEd){S.orgEd=null;S.polD=null;if(S.mod==='org'){renderPage();await tSettle(120)}}
+  while(MODALS.length>TOUR.mbase)MODALS[MODALS.length-1].close();if(scr&&scr!==tScr()){const[m,t]=scr.split('.');go(m,t||null);await tSettle(300)}}
 // Привести экран к пункту: при смене контекста — назад к экрану и заново pre; внутри контекста — только sub
 async function tPrep(p){const scr=p.scr||TOUR.scr;if(p.ctx!==TOUR.ctx||(scr&&scr!==tScr())){await tBase(scr);for(const a of p.pre||[])await tAct(a);TOUR.ctx=p.ctx}
   const opensPop=(p.sub||[]).some(a=>['menu','add','cols','grp','opts','filter'].includes(a)||(a&&(a.pop||a.menuWith)));if(!opensPop)closePop();for(const a of p.sub||[])await tAct(a);
   // Плашка, спрятанная вместе со статистикой (на телефоне по умолчанию), на время показа видна; выбор пользователя не меняется
-  if(/\.plate\b/.test(p.s||'')){const pg=$('#page');if(pg&&pg.classList.contains('nostats'))pg.classList.remove('nostats')}}
+  if(/\.plate\b/.test(p.s||'')){const pg=$('#page');if(pg&&pg.classList.contains('nostats'))pg.classList.remove('nostats');
+    // на телефоне плашки сверх трёх спрятаны под «Ещё N» (v183): на время показа видны все
+    const pl=$('#mbody .plates');if(pl&&$('#mbody .pl-more'))pl.classList.add('pl-all')}}
 
 /* Тексты для элементов: справочник kbUi */
 const tTabTxt=(mod,id,label)=>(KBUI.tabs||{})[mod+'.'+id]||tq('tab').replace('{t}',label);
@@ -120,7 +125,7 @@ function tExpFields(inSel,c={}){const r=$$(inSel).filter(tVis).pop();if(!r)retur
     P.push({...c,in:inSel,el:row,t:`Переключатель «${l}»`,x:tSwTxt(l)||(h?h.textContent.trim():tq('check'))})});
   return P}
 // Полный обзор текущего экрана
-function tExpScreen(){return [...tExpTitle(),...tExpTabs(),...tExpEls('top'),...tExpAdd(),{s:'.search',m:'#q-open',t:'Поиск',x:tq('search'),g:'search'},...($('#stat-btn')&&tVis($('#stat-btn'))?[{s:'#stat-btn',t:'Кнопка «Статистика»',x:tq('stats'),g:'stats'}]:[]),
+function tExpScreen(){return [...tExpTitle(),...tExpTabs(),...tExpEls('top'),...tExpAdd(),{s:'.search || #q-open',m:'#q-open',t:'Поиск',x:tq('search'),g:'search'},...($('#stat-btn')&&tVis($('#stat-btn'))?[{s:'#stat-btn',t:'Кнопка «Статистика»',x:tq('stats'),g:'stats'}]:[]),
   ...tExpPlates(),...tExpEls('body'),...tExpBoxes(),...tExpGrid(),...tExpEls('end')]}
 
 /* Сценарий показа: явный из kbShows или собранный по виду шага */
@@ -226,6 +231,8 @@ async function tourShow(){TOUR.busy=true;const p=TOUR.list[TOUR.i];if(!p){TOUR.b
     <b>${esc(p.t||'')}</b><p>${esc(p.x||'')}</p>${sk?`<div class="row tour-skip">${ic('check','sm')}<span class="grow">${esc(tq('skipped','Пропущено знакомых элементов: {n}').replace('{n}',sk.n))}</span>${solo?'':`<button class="linkbtn" data-tour="all">${esc(tq('showAll','Показать всё'))}</button>`}</div>`:''}<div class="row tour-nav"><button class="linkbtn" data-tour="end">Закончить показ</button><div class="grow"></div>${k?'<button class="btn sm ghost" data-tour="prev">Назад</button>':''}${solo?`<button class="btn sm ghost" data-tour="all">${esc(tq('showAll','Показать всё'))}</button>`:''}<button class="btn sm cta" data-tour="next">${nextL}</button></div>${isMobile()?'':`<div class="tour-keys">← → — листать, Esc — закончить</div>`}`;
   TOUR.busy=false;requestAnimationFrame(tourPlace);setTimeout(tourPlace,260)}
 function tourEnd(full,quiet){if(!TOUR.on)return;const p=TOUR.list[TOUR.i];const done=full&&p&&['done','end','save','doit'].includes(p.kind);TOUR.on=false;const o=$('#tour');if(o)o.hidden=true;closePop();
+  // показ закрыли раньше конца — «Изменить», нажатое показом, снимается (v183); после «Сделать сейчас» поля остаются открытыми
+  if(!done&&S.orgEd){S.orgEd=null;S.polD=null;if(S.mod==='org')renderPage()}
   // Форма, открытая «Сделать сейчас», остаётся открытой — её заполняют; всё, что открыл сам показ, закрывается
   if(!TOUR.form)while(MODALS.length)MODALS[MODALS.length-1].close();else while(MODALS.length>TOUR.mbase)MODALS[MODALS.length-1].close();ovClosed();
   if(done||full)store.set(TOUR.key,null);else if(TOUR.i>0)store.set(TOUR.key,{i:TOUR.i,n:TOUR.list.length,all:TOUR.all});
