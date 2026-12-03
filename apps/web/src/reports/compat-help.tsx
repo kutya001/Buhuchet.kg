@@ -1,6 +1,10 @@
 'use client';
 
-import { incompatibilityHelp, type Incompatibility, type IncompatibilityHelp } from '@buhuchet/domain';
+import {
+  incompatibilityHelp,
+  type Incompatibility,
+  type IncompatibilityHelp,
+} from '@buhuchet/domain';
 import { Note } from '@buhuchet/ui';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
