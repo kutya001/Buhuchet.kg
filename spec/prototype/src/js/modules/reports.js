@@ -128,12 +128,14 @@ function renderMatrix(body){
   const types=RT.filter(t=>ORG.types[t.id]&&ORG.types[t.id].on);
   const q=norm(S.search);const cps=visCps(false,'reports').filter(c=>!q||norm(c.name).includes(q)||c.inn.includes(q));
   const ca=can('assign');
-  body.innerHTML=`<div class="note">${ic('info')}<span>Галочка назначает отчёт контрагенту, снятая — завершает назначение: сданные отчёты остаются, будущие несданные получают статус «Не требуется». Заштрихованные ячейки не подходят по режиму или форме собственности.${ca?'':' <b>У вас нет права назначать отчёты.</b>'}</span></div>
+  body.innerHTML=`<div class="note">${ic('info')}<span>Галочка назначает отчёт контрагенту: окно спросит, с текущего или с прошлого периода создавать отчёты. Снятая — завершает назначение: сданные отчёты остаются, будущие несданные получают статус «Не требуется». Заштрихованные ячейки не подходят по режиму или форме собственности.${ca?'':' <b>У вас нет права назначать отчёты.</b>'}</span></div>
   <div class="mx"><table><thead><tr><th>Контрагент · режим</th>${types.map(t=>`<th title="${esc(t.name)}">${esc(t.short)}</th>`).join('')}</tr></thead><tbody>${cps.map(c=>`<tr><th title="${esc(c.name)}"><div style="max-width:230px;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</div><div class="faint" style="font-weight:450;font-size:11.5px">${esc(c.regime||'режим не указан')}</div></th>${types.map(t=>{const a=c.assign.find(a=>a.t===t.id&&!a.to);const why=compatible(t,c);return `<td class="${why&&!a?'na':''}" title="${esc(why||t.name)}"><input type="checkbox" data-cp="${c.id}" data-t="${t.id}" ${a?'checked':''} ${(!ca||(why&&!a))?'disabled':''} aria-label="${esc(t.short)} — ${esc(c.name)}"></td>`}).join('')}</tr>`).join('')}</tbody>
   <tfoot><tr><th>Назначено</th>${types.map(t=>`<td>${cps.filter(c=>c.assign.some(a=>a.t===t.id&&!a.to)).length}</td>`).join('')}</tr></tfoot></table></div>`;
   body.onchange=e=>{const x=e.target;if(!x.dataset.cp)return;const c=CPM[+x.dataset.cp],t=T[x.dataset.t];
     if(x.checked&&t.active===false){x.checked=false;return toast('Вид отключён администратором платформы: новые назначения недоступны','alert',true)}
-    if(x.checked){assignTypes(c,[t.id]);toast(`${t.short} назначен: ${c.name}`);refreshAll()}
+    // Разовый вид и внутренняя отчётность — сразу, как раньше; остальные — окно «С какого периода создавать отчёты?» (доработки 03.12.2026)
+    if(x.checked&&(t.oneOff||perOwn(t))){assignTypes(c,[t.id]);toast(`${t.short} назначен: ${c.name}`);refreshAll()}
+    else if(x.checked){x.checked=false;mxAsgDlg(c,t,()=>{})}
     else{x.checked=true;unassignDlg(c,[t.id])}};
 }
 // Вкладка «Календарь» — общий календарь (доработки 29.11.2026): виды, фильтры, срез дня сбоку с той же таблицей отчётов
