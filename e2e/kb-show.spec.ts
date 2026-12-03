@@ -373,6 +373,8 @@ test.describe('Этап 2: База знаний — «Показать как»
     );
     await endShow(page);
     await expect(bubble(page)).toHaveCount(0);
+    // Показ закончен на середине: «Изменить», нажатую показом, он закрыл (прототип v183 tourEnd).
+    await expect(page.locator('main [data-org-edit]')).toBeVisible();
     // Показ профиля пройден: его элементы стали знакомыми на сервере.
     await expect.poll(() => knownCount(page.request), { timeout: 15_000 }).toBeGreaterThan(0);
 
@@ -554,13 +556,22 @@ test.describe('Этап 2: База знаний — «Показать как»
     await showStep(page, 'profile');
     const before = await toEnd(page, ['Сделать сейчас']);
     expect(before.label).toBe('Сделать сейчас');
-    // Прототип v176: поля профиля — только после «Изменить», облачков полей в показе нет; облачко
-    // «Кнопка «Сохранить»» стоит на «Изменить».
-    expect(before.titles).not.toContain('Название · обязательно');
-    expect(before.titles).toContain('Кнопка «Сохранить»');
+    // Прототип v183: поля профиля — после «Изменить»; показ сначала показывает кнопку, потом сам
+    // нажимает её и идёт по полям до «Сохранить».
+    // Перед облачками — облачко с названием шага, поэтому порядок, а не номер.
+    const edit = before.titles.indexOf('Кнопка «Изменить»');
+    expect(edit).toBeGreaterThanOrEqual(0);
+    const name = before.titles.indexOf('Название · обязательно');
+    expect(name).toBeGreaterThan(edit);
+    // После «Сохранить» у шага с действием ещё облачко «Теперь сделайте сами».
+    expect(before.titles.indexOf('Кнопка «Сохранить»')).toBeGreaterThan(name);
+    // Последнее облачко — уже не про поля: показ вернул профиль к просмотру (прототип tPrep → tBase).
+    await expect(page.locator('main [data-org-edit]')).toBeVisible();
     await nextButton(page).click();
     await expect(bubble(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/app\/org\/main/);
+    // Как прототип (tourDoit → ckGo): «Моя организация» в просмотре, место подсвечено.
+    await expect(page.locator('main [data-org-edit]')).toBeVisible();
     await expect(page.locator('main [data-ck-flash]')).toBeVisible();
     expect(await stepDone(page.request, 'profile')).toBeNull();
   });
