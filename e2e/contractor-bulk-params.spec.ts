@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { DEMO_PASSWORD, openSearch, phoneSelectMode, signIn } from './helpers';
 import { asOwner, newContractor } from './reports';
 
@@ -24,6 +24,22 @@ async function dictionary(api: APIRequestContext): Promise<Texts> {
 const fill = (text: string, values: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (_, k: string) => String(values[k] ?? `{${k}}`));
 
+/**
+ * «Применить» одного пользователя идёт по одному (docs/deviations.md п. О-136): копии теста для ПК и
+ * телефона работают под одним входом, и чужое «Применить» в ту же секунду даёт 429 — нажать ещё раз.
+ */
+async function pressApply(page: Page, button: Locator): Promise<void> {
+  await expect(async () => {
+    const res = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/contractors/bulk-params' &&
+        r.request().method() === 'POST',
+    );
+    await button.click();
+    expect((await res).status()).not.toBe(429);
+  }).toPass({ timeout: 20_000, intervals: [250, 500, 1_000] });
+}
+
 interface HistoryEntry {
   entity: string;
   action: string;
@@ -40,17 +56,26 @@ test('(часть Б, П2) «Изменить параметры» у выбра
   const a = await newContractor(request, origin, { name: `ОсОО «${word} 1»` });
   const b = await newContractor(request, origin, { name: `ОсОО «${word} 2»` });
   // У второго деньги на налоги уже идут на счёт организации: этот параметр у него пропустится.
-  const pre = await request.post('/api/contractors/bulk-params', {
-    headers: { origin },
-    data: { ids: [b.id], values: { pays: 'org' }, apply: true },
-  });
-  expect(pre.status(), await pre.text()).toBe(200);
+  // Под тем же входом копия теста другого проекта может в эту секунду «Применять» (429) — повторить.
+  await expect(async () => {
+    const pre = await request.post('/api/contractors/bulk-params', {
+      headers: { origin },
+      data: { ids: [b.id], values: { pays: 'org' }, apply: true },
+    });
+    expect(pre.status(), await pre.text()).toBe(200);
+  }).toPass({ timeout: 20_000, intervals: [250, 500, 1_000] });
 
   await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
   const texts = await dictionary(page.request);
   await page.goto('/app/cps/all');
   const row = (id: string) => page.locator(`[data-grid] [data-id="${id}"]`);
+  // Ответ поиска — до галочек (docs/typical-mistakes.md № 27).
+  const searched = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === '/api/contractors' && url.searchParams.get('q') === word;
+  });
   await (await openSearch(page)).fill(word);
+  expect((await searched).status()).toBe(200);
   await expect(row(a.id)).toBeVisible();
   await expect(row(b.id)).toBeVisible();
   await phoneSelectMode(page);
@@ -59,10 +84,10 @@ test('(часть Б, П2) «Изменить параметры» у выбра
       .getByRole('checkbox', { name: /Выбрать/ })
       .check();
   }
-  await page
-    .locator('[data-grid-bulk]')
-    .getByRole('button', { name: texts['cp.bulk.params']! })
-    .click();
+  // «Изменить параметры» — первая кнопка панели «Выбрано: N» (ТЗ ред. 277, блок 2, п. 1).
+  const bulkBar = page.locator('[data-grid-bulk]');
+  await expect(bulkBar.getByRole('button').first()).toHaveText(texts['cp.bulk.params']!);
+  await bulkBar.getByRole('button', { name: texts['cp.bulk.params']! }).click();
   const dialog = page.getByRole('dialog', { name: fill(texts['cp.params.title.few']!, { n: 2 }) });
 
   await test.step('шаг 1: все поля — «Не менять», «Далее» — когда выбрано хоть одно', async () => {
@@ -83,6 +108,8 @@ test('(часть Б, П2) «Изменить параметры» у выбра
 
   await test.step('шаг 2: «Что изменится», «Пропускаются · 1», «Применить: 2»', async () => {
     await expect(dialog.locator('[data-cp-params-plan]')).toBeVisible();
+    await expect(dialog.getByText(texts['cp.params.sub_check']!)).toBeVisible();
+    await expect(dialog.getByText(texts['cp.params.note']!)).toBeVisible();
     await expect(dialog.locator('[data-cp-params-change="pays"]')).toHaveText(
       `${texts['cp.params.label.pays']}: ${texts['cp.params.opt.pays.org']} — ${fill(texts['cp.count.one']!, { n: 1 })}`,
     );
@@ -100,7 +127,7 @@ test('(часть Б, П2) «Изменить параметры» у выбра
     await expect(dialog.locator('[data-cp-params-apply]')).toHaveText(
       fill(texts['cp.params.apply']!, { n: 2 }),
     );
-    await dialog.locator('[data-cp-params-apply]').click();
+    await pressApply(page, dialog.locator('[data-cp-params-apply]'));
     await expect(dialog).toBeHidden();
     await expect(
       page.getByRole('status').getByText(
@@ -119,19 +146,31 @@ test('(часть Б, П2) «Изменить параметры» у выбра
       [a, 1],
       [b, 2],
     ] as const) {
-      const card = await request.get(`/api/contractors/${cp.id}`);
+      // Соединение простояло шаги интерфейса — повтор при обрыве (docs/typical-mistakes.md № 26).
+      const card = await request.get(`/api/contractors/${cp.id}`, { maxRetries: 2 });
       expect(card.status()).toBe(200);
       expect(await card.json()).toMatchObject({ paysTo: 'org', needReceiptFile: true });
-      const res = await request.get(`/api/contractors/${cp.id}/history`);
+      const res = await request.get(`/api/contractors/${cp.id}/history`, { maxRetries: 2 });
       expect(res.status()).toBe(200);
-      const items = ((await res.json()) as { items: HistoryEntry[] }).items.filter(
-        (e) => e.entity === 'contractor' && e.changes.some((c) => c.field === 'bulk' && c.to),
+      const marked = ((await res.json()) as { items: HistoryEntry[] }).items.filter((e) =>
+        e.changes.some((c) => c.field === 'bulk' && c.to),
       );
+      // Страницу и обслуживание («Не менять») массовое изменение не трогало.
+      expect(marked.filter((e) => e.entity !== 'contractor')).toEqual([]);
+      const items = marked;
       const fields = items.flatMap((e) => e.changes.map((c) => c.field));
       expect(fields).toContain('needReceiptFile');
       // У второго «Деньги на налоги» изменились раньше, тоже массово, а в этот раз пропущены.
       expect(fields.filter((f) => f === 'paysTo')).toHaveLength(1);
       expect(items).toHaveLength(entries);
+      // У первого — одна запись: только выбранные параметры, «Не менять» у остальных.
+      if (cp === a) {
+        expect(items[0]!.changes.map((c) => c.field).sort()).toEqual([
+          'bulk',
+          'needReceiptFile',
+          'paysTo',
+        ]);
+      }
     }
   });
 });

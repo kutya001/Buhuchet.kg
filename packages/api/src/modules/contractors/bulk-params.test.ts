@@ -1,9 +1,10 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { ApiError, CpBulkParamsResult } from '@buhuchet/shared';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
+import { CP_PARAMS_RATE_LIMIT } from './bulk-params';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
 
@@ -178,6 +179,24 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Изменит�
     expect(res.status).toBe(404);
     expect(await rowsOf([id])).toEqual(before);
     expect(await historyOf(id)).toEqual([]);
+    // Свой контрагент Б вместе с контрагентом А — отказ целиком, свой тоже не меняется.
+    const own = await contractor(employee('acc-b'), { orgId: f.b.orgId });
+    const mixed = await post(ownerB, { ids: [own, id], values: { needf: true }, apply: true });
+    expect(mixed.status).toBe(404);
+    expect((await rowsOf([own, id])).map((r) => r.needReceiptFile)).toEqual([false, false]);
+    expect(await historyOf(own)).toEqual([]);
+    // Ответственный — сотрудник другой организации: как несуществующий, ничего не меняется.
+    const alien = await post(owner, {
+      ids: [id],
+      values: { needf: true, resp: employee('acc-b') },
+      apply: true,
+    });
+    expect(alien.status).toBe(400);
+    expect(await failure(alien)).toMatchObject({
+      code: 'validation_failed',
+      details: { field: 'resp' },
+    });
+    expect(await rowsOf([id])).toEqual(before);
   });
 
   it('«Что изменится» ничего не пишет; «Применить» — одной записью истории на параметр с пометкой', async () => {
@@ -243,6 +262,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Изменит�
       .where(inArray(schema.contractorPages.contractorId, [a, b, archived]));
     expect(pages).toHaveLength(2);
     expect(pages.every((p) => /^\d{6}$/.test(p.code))).toBe(true);
+    expect(new Set(pages.map((p) => p.code)).size).toBe(2);
     const off = await ok(await post(owner, { ids: [a], values: { page: 'off' }, apply: true }));
     expect(off.changed).toBe(1);
     const page = (await historyOf(a)).filter((h) => h.entity === 'contractor_page');
@@ -302,6 +322,15 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Изменит�
         expect(res.status).toBe(403);
         expect((await failure(res)).code).toBe(code);
       }
+      // «Платит одной суммой» при включённой «Деньги на налоги», но выключенной «Обслуживание».
+      await f.t.admin.db
+        .update(schema.orgSettings)
+        .set({ features: { fee: false, taxpay: true, cppage: true } })
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+      const res = await post(owner, { ids: [id], values: { one: true }, apply: true });
+      expect(res.status).toBe(403);
+      expect((await failure(res)).code).toBe('fee_off');
+      expect((await rowsOf([id]))[0]!.oneSum).toBe(false);
     } finally {
       await f.t.admin.db
         .update(schema.orgSettings)
@@ -310,7 +339,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Изменит�
     }
   });
 
-  it('одна транзакция: отказ по ответственному отменяет и остальные параметры', async () => {
+  it('заблокированный ответственный — 400, остальные параметры не записываются', async () => {
     const id = await contractor();
     await f.t.admin.db
       .update(schema.employees)
@@ -344,6 +373,12 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Изменит�
       { ids: [id], values: { svc: 'pause' }, month: '2026-09', apply: false },
       { ids: [id], values: { name: 'x' }, apply: false },
       { ids: Array.from({ length: 501 }, () => id), values: { pays: 'org' }, apply: false },
+      // 501 разный номер — предел сам по себе, без повторов.
+      {
+        ids: Array.from({ length: 501 }, () => crypto.randomUUID()),
+        values: { pays: 'org' },
+        apply: false,
+      },
     ]) {
       const res = await post(owner, body);
       expect(res.status, JSON.stringify(body).slice(0, 80)).toBe(400);
@@ -354,6 +389,42 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Изменит�
       code: 'validation_failed',
       details: { field: 'resp' },
     });
+  });
+
+  it('«Применить» по очереди: идёт прежнее — 429 «ещё идёт», за час уже 60 — 429; «Далее» без слота', async () => {
+    const { userId } = f.people['acc-a']!;
+    const mine = and(
+      eq(schema.rateLimits.kind, CP_PARAMS_RATE_LIMIT.kind),
+      eq(schema.rateLimits.subject, userId),
+    );
+    const id = await contractor();
+    const body = { ids: [id], values: { pays: 'org' } };
+    await f.t.admin.db.delete(schema.rateLimits).where(mine);
+    await f.t.admin.db.insert(schema.rateLimits).values({
+      kind: CP_PARAMS_RATE_LIMIT.kind,
+      subject: userId,
+      busyUntil: new Date(Date.now() + 60_000),
+    });
+    const busy = await post(acc, { ...body, apply: true });
+    expect(busy.status).toBe(429);
+    expect((await failure(busy)).code).toBe('cp_params_busy');
+    expect((await ok(await post(acc, { ...body, apply: false }))).changed).toBe(1);
+    expect((await rowsOf([id]))[0]!.paysTo).toBe('emp');
+    // Другой сотрудник в это время применяет своё.
+    expect((await ok(await post(owner, { ...body, apply: true }))).changed).toBe(1);
+    await f.t.admin.db.update(schema.rateLimits).set({ busyUntil: null }).where(mine);
+    await f.t.admin.db.insert(schema.rateLimits).values(
+      Array.from({ length: CP_PARAMS_RATE_LIMIT.max - 1 }, () => ({
+        kind: CP_PARAMS_RATE_LIMIT.kind,
+        subject: userId,
+        at: new Date(Date.now() - 30 * 60_000),
+      })),
+    );
+    const limited = await post(acc, { ...body, values: { needf: true }, apply: true });
+    expect(limited.status).toBe(429);
+    expect((await failure(limited)).code).toBe('cp_params_limit');
+    expect((await rowsOf([id]))[0]!.needReceiptFile).toBe(false);
+    await f.t.admin.db.delete(schema.rateLimits).where(mine);
   });
 
   it('без входа — 401', async () => {

@@ -20,6 +20,7 @@ import { useFeeDialogs } from '../fees/fee-dialogs';
 import { feeMenuEntries, type FeeMenuContractor } from '../fees/fee-menu';
 import { useErrorText, useT } from '../l10n/provider';
 import { useProjectActions } from '../projects/project-actions';
+import { responsibleOptionsQuery } from '../reports/reports-data';
 import { useShell } from '../shell/context';
 import { BaseChangesDialog } from './base-changes';
 import { BulkParamsDialog } from './bulk-params-dialog';
@@ -294,7 +295,21 @@ export function useContractorActions(): {
             label: t('cp.bulk.params'),
             icon: 'sliders',
             run: (rows, done) =>
-              setParams(openSlot({ rows: rows.map((r) => ({ id: r.id, name: r.name })), done })),
+              // Окно с полями открывается, когда сотрудники для «Ответственного» загружены (apps/web,
+              // `fetchQuery` до `openSlot`): тот же запрос, что берёт окно.
+              void (
+                rights.createCp
+                  ? client.fetchQuery(formOptionsQuery)
+                  : rights.assign
+                    ? client.fetchQuery(responsibleOptionsQuery)
+                    : Promise.resolve(null)
+              )
+                .catch(() => null)
+                .then(() =>
+                  setParams(
+                    openSlot({ rows: rows.map((r) => ({ id: r.id, name: r.name })), done }),
+                  ),
+                ),
           } satisfies GridBulkAction<ContractorRow>,
         ]
       : []),

@@ -1,6 +1,12 @@
 'use client';
 
-import { bishkekDate, cpPauseDefault, pluralForm, type CpParam } from '@buhuchet/domain';
+import {
+  bishkekDate,
+  CP_PARAMS_MAX,
+  cpPauseDefault,
+  pluralForm,
+  type CpParam,
+} from '@buhuchet/domain';
 import { CpBulkParamsResult } from '@buhuchet/shared';
 import {
   Box,
@@ -90,6 +96,8 @@ export function BulkParamsDialog({
   });
   const employees = (formOptions.data ?? respOptions.data)?.employees ?? [];
   const n = rows.length;
+  // Сервер принимает не больше CP_PARAMS_MAX строк за раз (страница «Все» может дать больше).
+  const tooMany = n > CP_PARAMS_MAX;
   const title = t(`cp.params.title.${pluralForm(n)}`, { n });
 
   /** Запрос окна: без `apply` — «Что изменится», с `apply` — запись. */
@@ -123,7 +131,7 @@ export function BulkParamsDialog({
     refresh();
     onDone();
     onClose();
-    toast(paramsDoneText(t, out), { icon: 'sliders' });
+    toast(paramsDoneText(t, out));
   };
 
   if (plan) {
@@ -219,7 +227,7 @@ export function BulkParamsDialog({
             type="button"
             className={buttonClass('cta')}
             data-cp-params-next=""
-            disabled={busy || chosen.length === 0}
+            disabled={busy || chosen.length === 0 || tooMany}
             onClick={() => void next()}
           >
             {t('cp.params.next')}
@@ -287,6 +295,11 @@ export function BulkParamsDialog({
           })}
         </FormGrid>
         <Hint>{t('cp.params.hint')}</Hint>
+        {tooMany ? (
+          <Note tone="warn" data-cp-params-too-many="">
+            {t('cp.params.too_many', { max: CP_PARAMS_MAX })}
+          </Note>
+        ) : null}
         {error ? (
           <Note tone="bad" alert>
             {error}

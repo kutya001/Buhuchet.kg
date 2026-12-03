@@ -5,7 +5,10 @@ import {
   bulkParamContractors,
   employeeActive,
   orgMenuSettings,
+  releaseRateLimit,
+  takeRateLimit,
   withOrgContext,
+  type RateLimit,
 } from '@buhuchet/db';
 import {
   CONTRACTOR_MESSAGES,
@@ -53,6 +56,33 @@ const FEATURE_OFF: Record<CpParamFeature, { code: string; text: string }> = {
   },
 };
 
+/**
+ * «Применить» одного пользователя: одно одновременно и не больше 60 за час — запись до 500 контрагентов
+ * идёт одной транзакцией и держит соединение и блокировки строк (как проверка загрузки списком). «Далее»
+ * только читает — без слота. Не отпущенное (сбой процесса) перестаёт мешать через 5 минут.
+ */
+export const CP_PARAMS_RATE_LIMIT: RateLimit = {
+  kind: 'cp_bulk_params',
+  max: 60,
+  windowSeconds: 3600,
+  leaseSeconds: 300,
+};
+
+async function withApplySlot<T>(deps: ApiDeps, userId: string, run: () => Promise<T>) {
+  const slot = await takeRateLimit(deps.db, CP_PARAMS_RATE_LIMIT, userId);
+  if (!slot.ok) {
+    if (slot.reason === 'busy') apiFail(429, 'cp_params_busy', 'Предыдущее изменение ещё идёт');
+    apiFail(429, 'cp_params_limit', 'Слишком много изменений параметров за час');
+  }
+  try {
+    return await run();
+  } finally {
+    await releaseRateLimit(deps.db, CP_PARAMS_RATE_LIMIT, userId, slot.ticket).catch(
+      (err: unknown) => deps.logger.error({ err }, 'изменение параметров контрагентов не отпущено'),
+    );
+  }
+}
+
 export const bulkParamsRoute = createRoute({
   method: 'post',
   path: '/contractors/bulk-params',
@@ -85,6 +115,10 @@ export const bulkParamsRoute = createRoute({
       content: error,
     },
     409: { description: 'Контрагент изменён одновременно с записью', content: error },
+    429: {
+      description: '«Применить»: идёт прежнее изменение пользователя или за час их уже 60',
+      content: error,
+    },
   },
 });
 
@@ -115,57 +149,59 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
     const t = apply ? await translateOf(deps) : null;
     const scope = scopeSqlOf(subject);
     const ctx = orgContextOf(c);
-    const body = await withOrgContext(deps.db, ctx, async (tx) => {
-      const { features } = await orgMenuSettings(tx, ctx.orgId);
-      for (const param of chosen) {
-        if (cpParamShown(param, (f) => features[f])) continue;
-        const off = CP_PARAM_RULES[param].features.find((f) => !features[f])!;
-        apiFail(403, FEATURE_OFF[off].code, FEATURE_OFF[off].text, { param });
-      }
-      if (values.resp) {
-        const active = await employeeActive(tx, values.resp);
-        if (active === null) {
-          apiFail(400, 'validation_failed', 'Нет такого сотрудника', { field: 'resp' });
+    const run = () =>
+      withOrgContext(deps.db, ctx, async (tx) => {
+        const { features } = await orgMenuSettings(tx, ctx.orgId);
+        for (const param of chosen) {
+          if (cpParamShown(param, (f) => features[f])) continue;
+          const off = CP_PARAM_RULES[param].features.find((f) => !features[f])!;
+          apiFail(403, FEATURE_OFF[off].code, FEATURE_OFF[off].text, { param });
         }
-        if (!active) {
-          apiFail(400, 'responsible_inactive', CONTRACTOR_MESSAGES.responsible_inactive, {
-            field: 'resp',
-          });
+        if (values.resp) {
+          const active = await employeeActive(tx, values.resp);
+          if (active === null) {
+            apiFail(400, 'validation_failed', 'Нет такого сотрудника', { field: 'resp' });
+          }
+          if (!active) {
+            apiFail(400, 'responsible_inactive', CONTRACTOR_MESSAGES.responsible_inactive, {
+              field: 'resp',
+            });
+          }
         }
-      }
-      let cs;
-      try {
-        cs = await bulkParamContractors(tx, ids, scope, apply);
-      } catch (err) {
-        if (err instanceof RecordNotFoundError) notFound();
-        throw err;
-      }
-      const plan = cpParamsPlan(cs, values, current);
-      if (apply && plan.change.size) {
+        let cs;
         try {
-          await applyBulkParams(tx, {
-            contractors: cs,
-            change: plan.change,
-            values,
-            pauseFrom: month ?? current,
-            today,
-            scope,
-            serviceTexts: serviceTextsOf(t!),
-            newCode: newPageCode,
-          });
+          cs = await bulkParamContractors(tx, ids, scope, apply);
         } catch (err) {
-          serviceFail(err);
+          if (err instanceof RecordNotFoundError) notFound();
+          throw err;
         }
-      }
-      const names = new Map(cs.map((x) => [x.id, x.name]));
-      return {
-        selected: cs.length,
-        changed: plan.change.size,
-        counts: cpParamsCounts(plan, values),
-        skipped: plan.skipped.map((s) => ({ ...s, name: names.get(s.id)! })),
-        applied: apply,
-      };
-    });
+        const plan = cpParamsPlan(cs, values, current);
+        if (apply && plan.change.size) {
+          try {
+            await applyBulkParams(tx, {
+              contractors: cs,
+              change: plan.change,
+              values,
+              pauseFrom: month ?? current,
+              today,
+              scope,
+              serviceTexts: serviceTextsOf(t!),
+              newCode: newPageCode,
+            });
+          } catch (err) {
+            serviceFail(err);
+          }
+        }
+        const names = new Map(cs.map((x) => [x.id, x.name]));
+        return {
+          selected: cs.length,
+          changed: plan.change.size,
+          counts: cpParamsCounts(plan, values),
+          skipped: plan.skipped.map((s) => ({ ...s, name: names.get(s.id)! })),
+          applied: apply,
+        };
+      });
+    const body = apply ? await withApplySlot(deps, c.get('session')!.userId, run) : await run();
     return c.json(body, 200);
   };
 }

@@ -127,6 +127,14 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.params.apply': { ru: 'Применить: {n}', section: L },
   'cp.params.done': { ru: 'Изменено: {changed}; пропущено: {skipped}', section: L },
   'cp.params.too_many': { ru: 'Выберите не больше {max} контрагентов', section: L },
+  'err.cp_params_busy': {
+    ru: 'Предыдущее изменение параметров ещё идёт. Попробуйте чуть позже.',
+    section: 'Ошибки',
+  },
+  'err.cp_params_limit': {
+    ru: 'Слишком много изменений параметров за час. Попробуйте позже.',
+    section: 'Ошибки',
+  },
   'cp.delete.title': { ru: 'Удалить {name}?', section: L },
   'cp.delete.text': {
     ru: 'По контрагенту нет отчётов, денег и проектов. Он будет удалён вместе с задачами и файлами карточки; вернуть его нельзя.',

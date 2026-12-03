@@ -70,7 +70,10 @@ export async function bulkParamContractors(
   const rows = lock ? await query.for('update') : await query;
   if (rows.length !== wanted.length) {
     const found = new Set(rows.map((r) => r.id));
-    throw new RecordNotFoundError('contractor', wanted.find((id) => !found.has(id))!);
+    throw new RecordNotFoundError(
+      'contractor',
+      wanted.find((id) => !found.has(id))!,
+    );
   }
   const pages = await tx
     .select({ id: contractorPages.contractorId })
