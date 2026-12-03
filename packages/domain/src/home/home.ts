@@ -20,7 +20,7 @@ export interface HomePlateTarget {
   filters: Record<string, ListFilterValue>;
 }
 
-/** Неделя вкладки «На неделе» (`reportWeek`), сегодня и видит ли сотрудник задачи всех. */
+/** Неделя плашки «На этой неделе» (`reportWeek`), сегодня и видит ли сотрудник задачи всех. */
 export interface HomePlateContext {
   week: { from: IsoDate; to: IsoDate };
   today: IsoDate;

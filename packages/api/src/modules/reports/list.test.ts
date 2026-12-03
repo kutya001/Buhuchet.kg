@@ -249,7 +249,11 @@ describe.skipIf(!databaseAvailable())(
       expect((await names(owner)).sort()).toEqual(
         of('ndsSep', 't1Jul', 't1Q3', 'patOct', 'ndsAug', 'ndsJul', 't1Q2', 'ndsJun'),
       );
-      expect(await names(owner, '&tab=week')).toEqual(of('ndsSep'));
+      // «В этом месяце» (прототип v186 `inMonth`): НДС за сентябрь — период закончился, 1-Т — срок
+      // прошёл; плашка «На этой неделе» (`wk=1`) оставляет срок этой недели (19–25.10).
+      expect((await names(owner, '&tab=week')).sort()).toEqual(of('ndsSep', 't1Q3'));
+      expect(await names(owner, '&tab=week&wk=1')).toEqual(of('ndsSep'));
+      expect((await get(owner, '/api/reports?tab=week&wk=2')).status).toBe(400);
       expect(await names(owner, '&tab=overdue')).toEqual(of('t1Q3'));
       expect((await names(owner, '&tab=waiting')).sort()).toEqual(of('ndsAug', 'ndsJun'));
       // «Сдать» — несданные со сдачей; «Уплатить» — с уплатой, где сумма не указана или больше нуля.
@@ -268,6 +272,7 @@ describe.skipIf(!databaseAvailable())(
       expect(s).toEqual({
         overdue: 1,
         week: 1,
+        thisMonth: 2,
         waiting: 2,
         submittedMonth: 2,
         // Патент 5 000 и НДС за август 3 000 сом — срок оплаты в октябре.
@@ -275,7 +280,8 @@ describe.skipIf(!databaseAvailable())(
         // Оплат нет (деньги по отчётам — задача 2.19).
         paidMonth: 0,
         quick: {
-          week: { all: 1, sub: 1, pay: 1 },
+          week: { all: 2, sub: 2, pay: 1 },
+          wk: { all: 1, sub: 1, pay: 1 },
           overdue: { all: 1, sub: 1, pay: 0 },
           waiting: { all: 2, sub: 0, pay: 1 },
           all: { all: 8, sub: 2, pay: 4 },
@@ -403,6 +409,67 @@ describe.skipIf(!databaseAvailable())(
       expect((await get(senior, '/api/reports/values?col=cp&tab=waiting')).status).toBe(403);
       expect((await get(senior, '/api/reports/export?cols=cp&tab=waiting')).status).toBe(403);
       expect((await list(ownerB, '&tab=waiting')).items).toEqual([]);
+    });
+
+    it('«В этом месяце» и плашка «На этой неделе» (`wk=1`): область «Свои» у списка, значений, выгрузки и чисел; чужая организация', async () => {
+      // 1-Т за сентябрь у контрагента главного бухгалтера: в месяце и на неделе, бухгалтеру не виден.
+      await report('t1SepChief', {
+        contractorId: cpChief,
+        responsibleEmployeeId: employee('chief-a'),
+        reportTypeCode: 't1m',
+        period: 'M',
+        periodStart: '2026-09-01',
+        act: 'sub',
+        dueBase: '2026-10-20',
+        dueDate: '2026-10-20',
+      });
+      try {
+        expect((await names(owner, '&tab=week')).sort()).toEqual(
+          of('ndsSep', 't1Q3', 't1SepChief'),
+        );
+        expect((await names(owner, '&tab=week&wk=1')).sort()).toEqual(of('ndsSep', 't1SepChief'));
+        expect((await names(acc, '&tab=week')).sort()).toEqual(of('ndsSep', 't1Q3'));
+        expect(await names(acc, '&tab=week&wk=1')).toEqual(of('ndsSep'));
+
+        const cps = async (cookie: string) =>
+          ListValues.parse(
+            await (await get(cookie, '/api/reports/values?col=cp&tab=week&wk=1')).json(),
+          ).items.map((v) => v.label);
+        expect((await cps(owner)).sort()).toEqual(['ИП Садыков', 'ОсОО «Ала-Тоо Трейд»']);
+        expect(await cps(acc)).toEqual(['ОсОО «Ала-Тоо Трейд»']);
+
+        const rows = async (cookie: string) => {
+          const file = await get(cookie, '/api/reports/export?cols=cp,type&tab=week&wk=1');
+          expect(file.status).toBe(200);
+          const sheet = unzipTexts(new Uint8Array(await file.arrayBuffer()))[
+            'xl/worksheets/sheet1.xml'
+          ]!;
+          return (sheet.match(/<row /g) ?? []).length;
+        };
+        // Строка заголовка и строки отчётов.
+        expect(await rows(owner)).toBe(3);
+        expect(await rows(acc)).toBe(2);
+
+        expect(await summary(owner)).toMatchObject({
+          thisMonth: 3,
+          week: 2,
+          quick: { week: { all: 3 }, wk: { all: 2, sub: 2 } },
+        });
+        expect(await summary(acc)).toMatchObject({
+          thisMonth: 2,
+          week: 1,
+          quick: { week: { all: 2 }, wk: { all: 1, sub: 1 } },
+        });
+        expect(await summary(ownerB)).toMatchObject({
+          thisMonth: 0,
+          week: 0,
+          quick: { week: { all: 0 }, wk: { all: 0 } },
+        });
+        expect((await list(ownerB, '&tab=week')).items).toEqual([]);
+        expect((await list(ownerB, '&tab=week&wk=1')).items).toEqual([]);
+      } finally {
+        await f.t.admin.db.delete(schema.reports).where(eq(schema.reports.id, ids.t1SepChief!));
+      }
     });
 
     describe('«По месяцам» (доработки 13.11.2026, К2; прототип v90 modules/report-months.js)', () => {

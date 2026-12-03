@@ -267,8 +267,9 @@ test.describe('Доработки 13.11.2026, К2: отчёты и налоги 
     await expect(grid.locator('[data-id]')).toHaveCount(2);
     await expect(row(nds)).toBeVisible();
     await expect(row(t1)).toBeVisible();
-    // По умолчанию — группы по контрагенту.
-    await expect(grid).toContainText(`ОсОО «${word}»`);
+    // С прототипа v186 — без группировки: контрагент — в строке (первым столбцом).
+    await expect(grid.locator('[data-group]')).toHaveCount(0);
+    await expect(row(nds)).toContainText(`ОсОО «${word}»`);
 
     // «Уплатить»: по 1-Т платить нечего.
     await page.locator('[data-report-quick] [data-quick="pay"]').click();

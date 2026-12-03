@@ -1,3 +1,4 @@
+import { fixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { homePlateTarget, reportWeek, type HomePlate } from '@buhuchet/domain';
@@ -13,6 +14,7 @@ import {
 } from '@buhuchet/shared';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../../app';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD, unzipTexts } from '../../testing';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
@@ -345,6 +347,44 @@ describe.skipIf(!databaseAvailable())('Главная: «Сводка» и «А�
     });
     for (const plate of ['ovr', 'ovp', 'wks', 'wkp', 'wait'] as const) {
       expect((await plateList(acc, plate)).total, plate).toBe(own.plates[plate]!.count);
+    }
+  });
+
+  it('«Сдать на этой неделе» остаётся недельной, когда неделя заходит в следующий месяц (прототип v186 `wkSub`), а вкладка «В этом месяце» такой отчёт не показывает', async () => {
+    // Суббота 31.10.2026: неделя плашки — следующая, 02–08.11; месяц вкладки — октябрь.
+    const later = createApp({ ...f.deps, clock: fixedClock('2026-10-31T06:00:00Z') });
+    const laterCtx = { week: reportWeek('2026-10-31'), today: '2026-10-31', tasksAll: true };
+    expect(laterCtx.week).toEqual({ from: '2026-11-02', to: '2026-11-08' });
+    const cookie = await signIn(later, 'owner-a', TEST_PASSWORD);
+    const wks = async () =>
+      HomeSummary.parse(
+        await (
+          await expectStatus(await apiRequest(later, 'GET', '/api/home/summary', cookie), 200)
+        ).json(),
+      ).plates.wks!.count;
+    const before = await wks();
+    // 1-Т за октябрь со сроком 05.11: период ещё идёт, срок в ноябре — на неделе, но не в месяце.
+    await report('nextMonth', {
+      contractorId: cpChief,
+      responsibleEmployeeId: employee('chief-a'),
+      reportTypeCode: 't1m',
+      period: 'M',
+      periodStart: '2026-10-01',
+      act: 'sub',
+      dueBase: '2026-11-05',
+      dueDate: '2026-11-05',
+    });
+    try {
+      expect(await wks()).toBe(before + 1);
+      // Плашка открывает «В этом месяце» с фильтром срока недели — там его нет, как в прототипе.
+      const target = homePlateTarget('wks', laterCtx);
+      const path = `/api/reports?size=all&tab=${target.tab}&filters=${encodeURIComponent(JSON.stringify(target.filters))}`;
+      const opened = ReportList.parse(
+        await (await expectStatus(await apiRequest(later, 'GET', path, cookie), 200)).json(),
+      );
+      expect(opened.items.map((r) => r.id)).not.toContain(ids.nextMonth);
+    } finally {
+      await f.t.admin.db.delete(schema.reports).where(eq(schema.reports.id, ids.nextMonth!));
     }
   });
 

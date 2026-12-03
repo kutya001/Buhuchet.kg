@@ -5,6 +5,7 @@ import {
   formatDateRu,
   formatSom,
   type GridKey,
+  type ListSort,
   type UiTextKey,
 } from '@buhuchet/domain';
 import { ListValues, ReportList, type ReportQuick, type ReportRow } from '@buhuchet/shared';
@@ -165,8 +166,11 @@ export function NoTypesNote() {
   );
 }
 
+/** «В этом месяце» — от ближайшего срока (прототип v186: `sort:{key:'due',dir:1}`, без группировки). */
+const MONTH_NOW_SORT: ListSort = { key: 'due', dir: 'asc' };
+
 /**
- * «Отчеты для сдачи» → вкладка «На неделе», «Просрочено», «Ожидают подтверждения» или «Все отчёты»
+ * «Отчеты для сдачи» → вкладка «В этом месяце», «Просрочено», «Ожидают подтверждения» или «Все отчёты»
  * (ТЗ «Отчеты для сдачи» → «Вкладки модуля», плашки, столбцы, «Метка «Что нужно сделать»»; прототип
  * modules/reports.js, `renderReports`): плашки-итоги (клик ставит вкладку или фильтр), быстрый фильтр
  * «Все / Сдать / Уплатить» с числами, общий список с поиском, фильтрами, группировкой, итогом сумм и «В
@@ -180,6 +184,10 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
   const query = useSearchParams();
   const plateParam = query.get('plate');
   const reportParam = query.get('report');
+  // Плашка «На этой неделе» нажата — фильтр вкладки «В этом месяце» (прототип v186 `S.repWk`): живёт в
+  // адресе `?wk=1`, поэтому вкладка в ряду (адрес без него) и уход на другую вкладку его снимают.
+  const wk = tab === 'week' && query.get('wk') === '1';
+  const defaultSort = tab === 'week' ? MONTH_NOW_SORT : REPORT_DEFAULT_SORT;
   const gridKey: GridKey = `reports.${tab}`;
   const preset = usePresetFilters('reports', tab);
   const labels = useGridLabels('report.count');
@@ -212,7 +220,10 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
   const view = useViewSettings(gridKey);
   const stats = useModuleStats('reports');
   const quick = useReportQuick();
-  const extra = useMemo(() => ({ tab, quick }), [tab, quick]);
+  const extra = useMemo((): Readonly<Record<string, string>> => {
+    const base = { tab, quick };
+    return wk ? { ...base, wk: '1' } : base;
+  }, [tab, quick, wk]);
   const fetchPage = useCallback<FetchListPage<ReportRow>>(async (params) => {
     const res = await api.api.reports.$get({ query: params });
     if (!res.ok) throw await apiFailure(res);
@@ -220,13 +231,12 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
   }, []);
   const loadValues = useCallback(
     async (col: string, q?: string) => {
-      const res = await api.api.reports.values.$get({
-        query: q ? { col, q, tab, quick } : { col, tab, quick },
-      });
+      const query = { col, tab, quick, ...(wk ? { wk: '1' as const } : {}) };
+      const res = await api.api.reports.values.$get({ query: q ? { ...query, q } : query });
       if (!res.ok) throw await apiFailure(res);
       return ListValues.parse(await res.json());
     },
-    [tab, quick],
+    [tab, quick, wk],
   );
   const kanban = useReportKanban(reports.drop);
   const list = useListPage({
@@ -234,7 +244,7 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
     columns,
     defaultVisible,
     settings: view.settings,
-    defaultSort: REPORT_DEFAULT_SORT,
+    defaultSort,
     search,
     enabled: view.ready,
     fetchPage,
@@ -276,6 +286,12 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
   const goTab = (to: ReportListTab) => {
     if (to !== tab) router.push(tabHref('reports', to));
   };
+  // «На этой неделе»: на «В этом месяце» — включить или снять фильтр, с другой вкладки — перейти с ним.
+  const toggleWeek = () => {
+    const href = tabHref('reports', 'week');
+    if (tab !== 'week') router.push(`${href}?wk=1`);
+    else router.replace(wk ? href : `${href}?wk=1`, { scroll: false });
+  };
 
   const plates: PlateProps[] = s
     ? [
@@ -299,8 +315,8 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
             from: formatDateRu(s.weekFrom).slice(0, 5),
             to: formatDateRu(s.weekTo).slice(0, 5),
           }),
-          on: tab === 'week',
-          onClick: () => goTab('week'),
+          on: wk,
+          onClick: toggleWeek,
         },
         ...(access.reportConfirm
           ? [
@@ -344,7 +360,7 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
       ]
     : [];
 
-  const quickCounts = s?.quick[tab];
+  const quickCounts = s?.quick[wk ? 'wk' : tab];
   const empty = s?.empty ? (
     <EmptyState
       icon="file"
@@ -365,7 +381,9 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
       icon="ok"
       title={t(
         tab === 'week'
-          ? 'report.empty.week'
+          ? wk
+            ? 'report.empty.week'
+            : 'report.empty.month'
           : tab === 'overdue'
             ? 'report.empty.overdue'
             : tab === 'waiting'
@@ -391,7 +409,7 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
         columns={columns}
         audit={REPORT_AUDIT}
         defaultVisible={defaultVisible}
-        defaultSort={REPORT_DEFAULT_SORT}
+        defaultSort={defaultSort}
         settings={view.settings}
         onSettingsChange={view.save}
         onResetView={() => void view.reset()}

@@ -551,8 +551,8 @@ describe('плашки и счётчики', () => {
     expect(isPlateFilter('overdue')).toBe(false);
   });
 
-  it('у вкладок — «На неделе», «Просрочено» красным и «Ожидают подтверждения»; ноль тоже виден', () => {
-    expect(reportTabCounts({ week: 4, overdue: 53, waiting: 0 })).toEqual({
+  it('у вкладок — «В этом месяце» (число отчётов месяца), «Просрочено» красным и «Ожидают подтверждения»; ноль тоже виден', () => {
+    expect(reportTabCounts({ thisMonth: 4, overdue: 53, waiting: 0 })).toEqual({
       week: { value: 4 },
       overdue: { value: 53, tone: 'red' },
       waiting: { value: 0 },
@@ -573,10 +573,10 @@ describe('плашки и счётчики', () => {
       tabs: [{ id: 'overdue', label: 'Просрочено' }],
     } as unknown as ShellModule;
     expect(
-      withTabCounts(module, reportTabCounts({ week: 0, overdue: 3, waiting: 0 })).count,
+      withTabCounts(module, reportTabCounts({ thisMonth: 0, overdue: 3, waiting: 0 })).count,
     ).toEqual({ value: 3, tone: 'red' });
     expect(
-      withTabCounts(module, reportTabCounts({ week: 0, overdue: 0, waiting: 0 })).count,
+      withTabCounts(module, reportTabCounts({ thisMonth: 0, overdue: 0, waiting: 0 })).count,
     ).toBeUndefined();
   });
 });

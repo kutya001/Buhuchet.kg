@@ -72,7 +72,7 @@ export interface AssignmentEnRate {
 export const MANUAL_REPORT_DUE_DAYS = 7;
 
 /**
- * Неделя вкладки «На неделе» (прототип weekRange): с понедельника по воскресенье текущей недели, а в
+ * Неделя плашки «На этой неделе» (прототип weekRange): с понедельника по воскресенье текущей недели, а в
  * субботу и воскресенье — следующей.
  */
 export function reportWeek(today: IsoDate): { from: IsoDate; to: IsoDate } {

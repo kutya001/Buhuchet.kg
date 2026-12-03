@@ -65,13 +65,13 @@ import { readStatusHistory, type StatusHistoryItem } from './status';
 
 /*
  * Список «Отчеты для сдачи» на сервере (ТЗ «Отчеты для сдачи» → список; прототип modules/reports.js,
- * reportCols): столбцы, вкладки «На неделе», «Просрочено», «Ожидают подтверждения», «Все отчёты» и
- * быстрый фильтр «Все / Сдать / Уплатить» (задача 2.13). Прежние версии уточнённых отчётов в списке не
+ * reportCols): столбцы, вкладки «В этом месяце» (до прототипа v186 — «На неделе»), «Просрочено», «Ожидают
+ * подтверждения», «Все отчёты» и быстрый фильтр «Все / Сдать / Уплатить» (задача 2.13). Прежние версии уточнённых отчётов в списке не
  * видны (прототип visReports). Тексты, которые видны в ячейках (подписи периодов, «Что сделать», ставки
  * словами), приходят одной записью `lt` в FROM запроса: так у столбцов нет параметров и по ним работают
  * фильтр, сортировка и группы. Деньги и оплата (задача 2.19): «Оплачено в бюджет», «Получено от
  * контрагента», статус оплаты и сверка «Деньги» — из подзапроса `rm` (`REPORT_MONEY`), при включённом
- * «Учёте оплаты налогов»; просрочка оплаты — во вкладках «Просрочено» и «На неделе».
+ * «Учёте оплаты налогов»; просрочка оплаты — во вкладках «Просрочено» и «В этом месяце».
  */
 
 const responsible = alias(employees, 'report_responsible');
@@ -574,8 +574,10 @@ export interface ReportListOptions {
   cal?: CalSliceList & { me: string | null };
   /** Вкладка «По месяцам»: месяц отчётов (`reportMonth` домена). */
   month?: YearMonth;
-  /** «Учёт оплаты налогов» включён: просрочка оплаты во вкладках «Просрочено» и «На неделе». */
+  /** «Учёт оплаты налогов» включён: просрочка оплаты во вкладках «Просрочено» и «В этом месяце». */
   taxpay: boolean;
+  /** Вкладка `week`: весь месяц (по умолчанию), с нажатой плашкой «На этой неделе» или только неделя. */
+  week?: ReportWeekView;
   /**
    * Только эти статусы сдачи: плитки-фильтры «К сдаче», «В работе», «Сдано» списка отчётов организации в
    * Админке (`REPORT_PLATE_STATUSES`).
@@ -664,6 +666,45 @@ function weekCondition(today: IsoDate, taxpay: boolean): SQL {
   return sql`(${contractors.serviceStatus} <> 'paused' and ((${reports.act} <> 'pay' and ${OPEN} and ${reports.dueDate} between ${dateLiteral(from)} and ${dateLiteral(to)})${pay}))`;
 }
 
+/**
+ * Последний день периода отчёта (прототип `pend`): у отчёта по событию — день события, иначе — конец
+ * месяца, квартала, полугодия или года, с которого начинается период.
+ */
+const PERIOD_END = sql`coalesce(${reports.eventDate}, ((${reports.periodStart} + (case ${reports.period} ${sql.join(
+  Object.entries(REPORT_MONTH_SHIFT).map(
+    ([period, shift]) => sql`when ${textLiteral(period)} then ${sql.raw(String(shift + 1))}`,
+  ),
+  sql` `,
+)} else 1 end) * interval '1 month')::date - 1))`;
+
+/**
+ * Вкладка «В этом месяце» (доработки 03.12.2026, блок 1; прототип v186 `inMonth`): контрагент не
+ * приостановлен; несданные со сдачей и, при «Учёте оплаты налогов», неоплаченные — если период отчёта
+ * закончился (за ноябрь — с 1 декабря, за IV квартал и год — с 1 января) или срок сдачи (оплаты) в этом
+ * месяце или уже прошёл. Срок «в этом месяце или раньше» — то же, что «не позже конца месяца»: сегодня
+ * всегда внутри месяца. Отчёт идущего периода со сроком в следующем месяце ждёт.
+ */
+function monthNowCondition(today: IsoDate, taxpay: boolean): SQL {
+  const end = dateLiteral(monthEnd(today));
+  const ended = sql`${PERIOD_END} < ${dateLiteral(today)}`;
+  const pay = taxpay ? sql` or (${UNPAID} and (${ended} or ${reports.payDue} <= ${end}))` : sql``;
+  return sql`(${contractors.serviceStatus} <> 'paused' and ((${reports.act} <> 'pay' and ${OPEN} and (${ended} or ${reports.dueDate} <= ${end}))${pay}))`;
+}
+
+/** Последний день месяца даты `YYYY-MM-DD`. */
+function monthEnd(day: IsoDate): IsoDate {
+  const [y, m] = day.split('-').map(Number) as [number, number];
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${day.slice(0, 7)}-${String(last).padStart(2, '0')}`;
+}
+
+/**
+ * Что показывает вкладка `week`: `month` — «В этом месяце» (по умолчанию), `plate` — она же с нажатой
+ * плашкой «На этой неделе» (прототип `S.repWk`: сроки этой недели среди отчётов месяца), `week` — только
+ * сроки этой недели, как плашки «Сдать» и «Оплатить на этой неделе» «Главной» (прототип `wkSub`, `wkPay`).
+ */
+export type ReportWeekView = 'month' | 'plate' | 'week';
+
 /** «Ожидают подтверждения» в области сотрудника (прототип repWaitList). */
 function waitingCondition(w: ReportWaitingView): SQL {
   const own = w.own ? eq(reports.responsibleEmployeeId, w.own) : undefined;
@@ -733,9 +774,13 @@ function monthCondition(month: YearMonth): SQL {
 }
 
 function tabCondition(
-  o: Pick<ReportListOptions, 'tab' | 'today' | 'waiting' | 'cal' | 'month' | 'taxpay'>,
+  o: Pick<ReportListOptions, 'tab' | 'today' | 'waiting' | 'cal' | 'month' | 'taxpay' | 'week'>,
 ): SQL | undefined {
-  if (o.tab === 'week') return weekCondition(o.today, o.taxpay);
+  if (o.tab === 'week') {
+    if (o.week === 'week') return weekCondition(o.today, o.taxpay);
+    const month = monthNowCondition(o.today, o.taxpay);
+    return o.week === 'plate' ? and(month, weekCondition(o.today, o.taxpay)) : month;
+  }
   if (o.tab === 'overdue')
     return sql`(${overdueOf(o.today)} or ${payOverdueOf(o.today, o.taxpay)})`;
   if (o.tab === 'waiting') return waitingCondition(o.waiting);
@@ -756,6 +801,7 @@ function listScope(
     | 'cal'
     | 'month'
     | 'taxpay'
+    | 'week'
     | 'statuses'
   >,
 ): SQL | undefined {
@@ -1176,14 +1222,20 @@ export interface ReportQuickCounts {
   pay: number;
 }
 
-/** Вкладки с быстрым фильтром и счётчиком: у «Календаря» их нет. */
-const SUMMARY_TABS = ['week', 'overdue', 'waiting', 'all'] as const;
+/**
+ * Вкладки с быстрым фильтром и счётчиком (у «Календаря» их нет) и `wk` — вкладка «В этом месяце» с
+ * нажатой плашкой «На этой неделе» (прототип v186: числа «Все / Сдать / Уплатить» — по строкам списка).
+ */
+const SUMMARY_TABS = ['week', 'wk', 'overdue', 'waiting', 'all'] as const;
 type ReportSummaryTab = (typeof SUMMARY_TABS)[number];
 
 /** Счётчики вкладок, плашек и быстрого фильтра (прототип counts, renderReports). */
 export interface ReportSummary {
   overdue: number;
+  /** Плашка «На этой неделе» (прототип `c.week`, `inWeek`): сроки сдачи или оплаты этой недели. */
   week: number;
+  /** Число у вкладки «В этом месяце» (прототип v186 `c.month`, `inMonth`). */
+  thisMonth: number;
   waiting: number;
   /** «Сдано в этом месяце»: сданные со сдачей, дата сдачи — в текущем месяце. */
   submittedMonth: number;
@@ -1199,8 +1251,8 @@ export interface ReportSummary {
 
 /**
  * Счётчики вкладок и плашек в области сотрудника (прототип counts, renderReports): просрочено, на этой
- * неделе, ожидают подтверждения, «Сдано в этом месяце», «К уплате за <месяц>» и числа быстрого
- * фильтра на каждой вкладке — одним проходом по отчётам.
+ * неделе, в этом месяце, ожидают подтверждения, «Сдано в этом месяце», «К уплате за <месяц>» и числа
+ * быстрого фильтра на каждой вкладке — одним проходом по отчётам.
  */
 export async function reportSummary(
   tx: Tx,
@@ -1213,13 +1265,20 @@ export async function reportSummary(
     sql<number>`count(*) filter (where ${where ?? sql`true`})`.mapWith(Number);
   const tabs = Object.fromEntries(
     SUMMARY_TABS.flatMap((tab) => {
-      const base = tabCondition({ tab, today: o.today, waiting: o.waiting, taxpay: o.taxpay });
+      const base = tabCondition({
+        tab: tab === 'wk' ? 'week' : tab,
+        week: tab === 'wk' ? 'plate' : 'month',
+        today: o.today,
+        waiting: o.waiting,
+        taxpay: o.taxpay,
+      });
       return REPORT_QUICK.map((q) => [`${tab}_${q}`, count(and(base, quickOf(q)))]);
     }),
   );
   const [row] = await tx
     .select({
       ...tabs,
+      weekPlate: count(weekCondition(o.today, o.taxpay)),
       submitted: count(
         sql`${reports.status} = 'submitted' and ${reports.act} <> 'pay' and ${reports.submittedOn} between ${from} and ${to}`,
       ),
@@ -1246,7 +1305,8 @@ export async function reportSummary(
   ) as Record<ReportSummaryTab, ReportQuickCounts>;
   return {
     overdue: quick.overdue.all,
-    week: quick.week.all,
+    week: n('weekPlate'),
+    thisMonth: quick.week.all,
     waiting: quick.waiting.all,
     submittedMonth: n('submitted'),
     toPayMonth: n('toPay'),

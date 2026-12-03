@@ -32,7 +32,7 @@ export const ONBOARDING_TEXTS = {
   // Экран 1: картинка интерфейса
   'onboarding.pic.label': { ru: 'Как выглядит программа', section: S },
   'onboarding.pic.title': { ru: 'Отчеты для сдачи', section: S },
-  'onboarding.pic.week': { ru: 'На неделе', section: S },
+  'onboarding.pic.week': { ru: 'В этом месяце', section: S },
   'onboarding.pic.overdue': { ru: 'Просрочено', section: S },
   'onboarding.pic.add': { ru: '+ Добавить', section: S },
   'onboarding.pic.plate_overdue': { ru: 'Просрочено', section: S },

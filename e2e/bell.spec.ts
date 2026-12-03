@@ -345,7 +345,7 @@ test.describe('Доработки 16.11, блок 3: колокольчик ув
     );
     await expect(panel.getByText(texts['bell.group.today']!, { exact: true })).toBeVisible();
 
-    // Телефон: та же строка; нажатие — «Отчеты для сдачи» → «На неделе».
+    // Телефон: та же строка; нажатие — «Отчеты для сдачи» → «В этом месяце» (до прототипа v186 — «На неделе»).
     const phone = await device(browser, baseURL!, 'phone', login);
     await bellPage(phone.page);
     const phonePanel = await openPanel(phone.page);

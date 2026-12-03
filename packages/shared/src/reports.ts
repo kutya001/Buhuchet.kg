@@ -319,6 +319,11 @@ export const ReportTabParam = z.object({
   ...CalSliceParams.shape,
   /** Вкладка «По месяцам»: месяц отчётов `YYYY-MM` (прототип `S.rmM`). */
   month: ReportMonth.optional(),
+  /**
+   * Вкладка «В этом месяце» с нажатой плашкой «На этой неделе» (прототип v186 `S.repWk`): только сроки
+   * сдачи или оплаты этой недели; у других вкладок не действует.
+   */
+  wk: z.literal('1').optional(),
 });
 export type ReportTab = z.infer<typeof ReportTabParam>['tab'];
 export type ReportQuick = z.infer<typeof ReportTabParam>['quick'];
@@ -431,7 +436,10 @@ export type ContractorMonthPayCopied = z.infer<typeof ContractorMonthPayCopied>;
  */
 export const ReportTabCounts = z.object({
   overdue: Count,
+  /** Плашка «На этой неделе»: сроки сдачи или оплаты этой недели. */
   week: Count,
+  /** Число у вкладки «В этом месяце» (прототип v186). */
+  thisMonth: Count,
   waiting: Count,
   submittedMonth: Count,
   toPayMonth: Tyiyn,
@@ -439,6 +447,8 @@ export const ReportTabCounts = z.object({
   paidMonth: Tyiyn,
   quick: z.object({
     week: QuickCounts,
+    /** «В этом месяце» с нажатой плашкой «На этой неделе». */
+    wk: QuickCounts,
     overdue: QuickCounts,
     waiting: QuickCounts,
     all: QuickCounts,
