@@ -584,13 +584,16 @@ test.describe('Этап 2: База знаний — «Показать как»
     await showStep(page, 'hcal');
     await expect(nextButton(page)).toBeEnabled({ timeout: 15_000 });
     const home = await toEnd(page);
+    // Первое облачко — название шага, последнее — «Готово».
     expect(home.titles).toEqual([
+      'Календарь на «Главной»: день, срез и «Сбросить»',
       'Календарь',
       'Срез дня',
       '«Все», «Задачи», «Отчёты»',
       'Вид календаря',
       '«Фильтры»',
       '«Сбросить»',
+      'Готово',
     ]);
     await nextButton(page).click();
     await expect(bubble(page)).toHaveCount(0);
@@ -599,7 +602,13 @@ test.describe('Этап 2: База знаний — «Показать как»
     await showStep(page, 'tcal');
     await expect(nextButton(page)).toBeEnabled({ timeout: 15_000 });
     const tasks = await toEnd(page);
-    expect(tasks.titles).toEqual(['Календарь задач', 'Задачи дня', 'Вид календаря']);
+    expect(tasks.titles).toEqual([
+      'Календарь задач',
+      'Календарь задач',
+      'Задачи дня',
+      'Вид календаря',
+      'Готово',
+    ]);
     await expect(page).toHaveURL(/\/app\/tasks/);
     await nextButton(page).click();
     await expect(bubble(page)).toHaveCount(0);
