@@ -84,8 +84,9 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'home',
       'lists',
     ]);
-    // «Сообщить об ошибке или опечатке» (пакет 28.11, этап 3, П19) — 48-й шаг.
-    expect(own.progress).toMatchObject({ total: 48, done: 0, pct: 0, level: 0, next: 1, need: 12 });
+    // «Сообщить об ошибке или опечатке» (пакет 28.11, этап 3, П19) — 48-й шаг; уроки прототипа v185
+    // (календари, «Ждут моих действий», «По месяцам», «Подробнее о виде», повтор задачи) — ещё 7.
+    expect(own.progress).toMatchObject({ total: 55, done: 0, pct: 0, level: 0, next: 1, need: 14 });
     expect(own.lessons.find((l) => l.id === 'dm')!.steps.map((x) => x.id)).toEqual([
       'dmshow',
       'dmxl',
@@ -145,8 +146,11 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'files',
       'lists',
     ]);
+    // Уроки v185 — по своим местам в группах; «Изменить или остановить повтор» — с правом «Ставить задачи».
     expect(steps(mine).map((s) => s.id)).toEqual([
       'today',
+      'hcal',
+      'hact',
       'tg',
       'theme',
       'pdicts',
@@ -154,12 +158,16 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'oneoff',
       'matrix',
       'rtabs',
+      'rmon',
+      'rcal',
       'submit',
       'bulk',
       'ver',
       'na',
       'scale',
+      'rtype',
       'daymonth',
+      'tcal',
       'tdone',
       'upload',
       'ffind',
@@ -291,7 +299,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const notMine = KbMarkResult.parse(await ok(await call('POST', '/api/kb/hits/profile', acc)));
     expect(notMine.fresh).toEqual([]);
 
-    // Ещё 12 шагов — 13 из 48 (27 %): уровень «Ученик». «Добавить первого контрагента» (задача 2.09) —
+    // Ещё 13 шагов — 14 из 55 (25 %): уровень «Ученик». «Календарь на «Главной»» (урок v185) —
+    // «Перейти» и 3 секунды на «Сводке». «Добавить первого контрагента» (задача 2.09) —
     // по истории создания контрагента, «Закрепить ответственных» (задача 2.10) — ответственный в той же
     // записи, «Загрузка из Excel» (задача 2.16) — запись о загрузке, «Создать уточнённый отчёт»
     // (задача 2.14) — у прежней версии
@@ -336,6 +345,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     );
     await saved(f.a.ownerUserId, 'org_settings', 'remindDays');
     await saved(f.a.ownerUserId, 'org_settings', 'timezone');
+    const cal = KbMarkResult.parse(await ok(await call('POST', '/api/kb/steps/hcal/look', owner)));
+    expect(cal.fresh.map((x) => [x.id, x.how])).toEqual([['hcal', 'visit']]);
     const hit = KbMarkResult.parse(await ok(await call('POST', '/api/kb/hits/search', owner)));
     expect(hit.fresh.map((x) => [x.id, x.how])).toEqual([['search', 'use']]);
     const cols = KbMarkResult.parse(await ok(await call('POST', '/api/kb/hits/cols', owner)));
@@ -362,7 +373,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'ver',
     ]);
     expect(second.congrats).toBe('Ученик');
-    expect(second.state.progress).toMatchObject({ done: 13, pct: 27, level: 1 });
+    expect(second.state.progress).toMatchObject({ done: 14, pct: 25, level: 1 });
     // Повтор ничего не меняет.
     const again = KbMarkResult.parse(
       await ok(await call('POST', '/api/kb/sync', owner, { reason: 'open' })),
@@ -398,35 +409,39 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       .where(where);
     const homeSteps = (s: KbState) =>
       s.lessons.find((l) => l.id === 'home')?.steps.map((x) => [x.id, x.module, x.learn]);
-    expect(homeSteps(await state(owner))).toEqual([['today', 'home', true]]);
+    // «Календарь на «Главной»» и «Ждут моих действий» (уроки v185) — у всех, кому видна «Главная».
+    const look = [
+      ['today', 'home', true],
+      ['hcal', 'home', true],
+      ['hact', 'home', true],
+    ];
+    expect(homeSteps(await state(owner))).toEqual(look);
     await f.t.admin.db
       .update(schema.orgSettings)
       .set({ features: { ...row!.features, fee: true } })
       .where(where);
     try {
-      expect(homeSteps(await state(owner))).toEqual([
-        ['today', 'home', true],
-        ['anl', 'home', true],
-      ]);
+      expect(homeSteps(await state(owner))).toEqual([...look, ['anl', 'home', true]]);
       // У «Бухгалтера» права «Видеть плату за обслуживание» нет — шага нет.
-      expect(homeSteps(await state(acc))).toEqual([['today', 'home', true]]);
+      expect(homeSteps(await state(acc))).toEqual(look);
     } finally {
       await f.t.admin.db.update(schema.orgSettings).set({ features: row!.features }).where(where);
     }
   });
 
   it('«Пропустить» и «Вернуть»: следующий шаг идёт мимо пропущенного; выполненный не пропускается', async () => {
-    // Первым у сотрудника идёт «Сводка на сегодня» (урок «Главная и аналитика»).
+    // Первым у сотрудника идёт «Сводка на сегодня» (урок «Главная и аналитика»), за ней — «Календарь
+    // на «Главной»» и «Ждут моих действий» (уроки v185).
     const first = KbState.parse(await ok(await call('POST', '/api/kb/steps/today/skip', acc)));
-    expect(first.nextStepId).toBe('tg');
-    const skipped = KbState.parse(await ok(await call('POST', '/api/kb/steps/tg/skip', acc)));
-    expect(step(skipped, 'tg')?.skipped).toBe(true);
-    expect(skipped.nextStepId).toBe('theme');
+    expect(first.nextStepId).toBe('hcal');
+    const skipped = KbState.parse(await ok(await call('POST', '/api/kb/steps/hcal/skip', acc)));
+    expect(step(skipped, 'hcal')?.skipped).toBe(true);
+    expect(skipped.nextStepId).toBe('hact');
     const done = KbState.parse(await ok(await call('POST', '/api/kb/steps/pdicts/skip', acc)));
     expect(step(done, 'pdicts')).toMatchObject({ skipped: false, done: { how: 'visit' } });
-    const back = KbState.parse(await ok(await call('DELETE', '/api/kb/steps/tg/skip', acc)));
-    expect(step(back, 'tg')?.skipped).toBe(false);
-    expect(back.nextStepId).toBe('tg');
+    const back = KbState.parse(await ok(await call('DELETE', '/api/kb/steps/hcal/skip', acc)));
+    expect(step(back, 'hcal')?.skipped).toBe(false);
+    expect(back.nextStepId).toBe('hcal');
     await ok(await call('DELETE', '/api/kb/steps/today/skip', acc));
     expect((await call('POST', '/api/kb/steps/roles/skip', acc)).status).toBe(404);
   });
@@ -480,12 +495,13 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       level: 1,
       levelName: 'Ученик',
       of: 5,
-      done: 14,
-      total: 48,
+      done: 15,
+      total: 55,
       levelAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
     const accRow = team.items.find((r) => r.fullName === 'Сотрудник acc-a');
-    expect(accRow).toMatchObject({ level: 0, done: 1, total: 24, pct: 4 });
+    // У бухгалтера из уроков v185 нет «Изменить или остановить повтор» (право «Ставить задачи»).
+    expect(accRow).toMatchObject({ level: 0, done: 1, total: 30, pct: 3 });
     const values = ListValues.parse(
       await ok(await call('GET', '/api/kb/team/values?col=level', owner)),
     );
@@ -511,7 +527,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const self = KbMemberProgress.parse(
       await ok(await call('GET', `/api/kb/employees/${id}`, acc)),
     );
-    expect(self).toMatchObject({ employeeId: id, progress: { done: 1, total: 24 } });
+    expect(self).toMatchObject({ employeeId: id, progress: { done: 1, total: 30 } });
     expect(self.progress.groups.map((g) => g.id)).toEqual([
       'home',
       'me',
@@ -537,7 +553,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     expect(own.items.find((e) => e.login === 'owner-a')?.kb).toEqual({
       level: 1,
       name: 'Ученик',
-      pct: 29,
+      pct: 27,
       of: 5,
     });
     const sorted = await staff(

@@ -90,6 +90,9 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   },
   matrix: { module: 'reports', tab: 'matrix', flash: '[data-matrix], main' },
   rtabs: { module: 'reports', tab: 'week', flash: TABS },
+  // Уроки v185: обзор «Какие отчёты в каком месяце» и календарь отчётов.
+  rmon: { module: 'reports', tab: 'months', flash: '[data-months-overview], main' },
+  rcal: { module: 'reports', tab: 'calendar', flash: '[data-calendar]' },
   // Сдача и подтверждение (задача 2.14): «В этом месяце» и «Ожидают подтверждения»; массовая отметка,
   // «Создать уточнённый» (меню сданного), «Не требуется» и шкала — список «Все».
   submit: { module: 'reports', tab: 'week', flash: LIST },
@@ -98,11 +101,16 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   ver: { module: 'reports', tab: 'all', flash: LIST },
   na: { module: 'reports', tab: 'all', flash: LIST },
   scale: { module: 'reports', tab: 'all', flash: LIST },
+  // «Подробнее о виде» — в окне отчёта: строки списка (v185).
+  rtype: { module: 'reports', tab: 'all', flash: LIST },
   // Задачи (задача 2.23).
   mtask: { module: 'tasks', tab: 'byme', flash: LIST, open: { add: 'task' } },
   // «Поставить задачу с повтором» (доработки 28.11.2026): окно новой задачи, строка «Повтор».
   trep: { module: 'tasks', tab: 'byme', flash: LIST, open: { add: 'task' } },
+  // «Изменить или остановить повтор» и «Календарь задач» (v185).
+  tser: { module: 'tasks', tab: 'series', flash: `${LIST}, main` },
   daymonth: { module: 'tasks', tab: 'mine', flash: '[data-task-legend]' },
+  tcal: { module: 'tasks', tab: 'cal', flash: '[data-calendar]' },
   tdone: { module: 'tasks', tab: 'mine', flash: LIST },
   tconf: { module: 'tasks', tab: 'mine', flash: '[data-plate="pend"], main' },
   // «Проекты контрагентов» (2.26): «Создать проект» сразу открывает окно; работы — в карточке проекта.
@@ -149,6 +157,9 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   },
   // «Главная» (2.34): плашки «Сводки» (на телефоне скрыты — тогда экран) и экран «Аналитики».
   today: { module: 'home', tab: 'today', flash: '[data-plates], main' },
+  // Календарь и «Ждут моих действий» на «Главной» (v185).
+  hcal: { module: 'home', tab: 'today', flash: '[data-calendar]' },
+  hact: { module: 'home', tab: 'today', flash: '[data-home-wait]' },
   anl: { module: 'home', tab: 'analytics', flash: 'main' },
   search: { module: null, flash: SEARCH, phoneFlash: '[data-search-open]' },
   // На списке контрагентов (2.10), как в прототипе.
