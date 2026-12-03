@@ -816,10 +816,17 @@ export const ReportMatrixType = z.object({
   direct: z.boolean(),
 });
 
+/**
+ * Почему вид не подходит и что сделать (доработки 03.12.2026, часть А; прототип v188 `compatHelp`):
+ * подсказка заштрихованной клетки сетки и строки окна массового назначения.
+ */
+export const CompatHelp = z.object({ why: z.string(), todo: z.string() });
+
 /** Клетка сетки: действующее назначение и почему вид не подходит контрагенту (пусто — подходит). */
 export const ReportMatrixCell = z.object({
   assignment: z.object({ id: Uuid, version: RecordVersion }).nullable(),
   why: z.string().nullable(),
+  help: CompatHelp.nullable(),
 });
 
 /**
@@ -874,6 +881,8 @@ export const AssignmentMassOptions = z.object({
       assigned: z.boolean(),
       /** Почему вид не подходит (пусто — подходит). */
       why: z.string().nullable(),
+      /** То же развёрнуто и что сделать — подсказка строки. */
+      help: CompatHelp.nullable(),
       /** Строки ЕНС, которые встанут при назначении единого налога. */
       singleTaxRate: z.string().nullable(),
       /** Вид подходит по ГКЭД контрагента (метка «Подходит по ГКЭД»). */

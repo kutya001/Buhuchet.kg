@@ -24,8 +24,16 @@ const PLACEMENTS = {
 } as const;
 
 export interface PopoverProps {
-  /** Кнопка, которая открывает окошко: `toggle` по нажатию, `open` и `id` — для aria-expanded/controls. */
-  trigger: (props: { open: boolean; toggle: () => void; id: string }) => ReactNode;
+  /**
+   * Кнопка, которая открывает окошко: `toggle` по нажатию, `open` и `id` — для aria-expanded/controls;
+   * `close` — у кнопки со своим действием, для которой окошко — только подсказка при наведении.
+   */
+  trigger: (props: {
+    open: boolean;
+    toggle: () => void;
+    close: () => void;
+    id: string;
+  }) => ReactNode;
   /** Содержимое; `close` закрывает окошко (например, после выбора пункта меню). */
   children: (close: () => void) => ReactNode;
   /** Название окошка для экранного диктора. */
@@ -169,7 +177,7 @@ export function Popover({
       onPointerEnter={hover ? pointerEnter : undefined}
       onPointerLeave={hover ? pointerLeave : undefined}
     >
-      {trigger({ open, toggle, id })}
+      {trigger({ open, toggle, close, id })}
       {open &&
         (() => {
           const sheet = (

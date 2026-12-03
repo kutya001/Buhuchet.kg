@@ -109,6 +109,43 @@ export function incompatibilityText(x: Incompatibility, t: Translate): string {
   }
 }
 
+/** Развёрнутая причина «не подходит» и что сделать (прототип v188 `compatHelp`: `{why, todo}`). */
+export interface IncompatibilityHelp {
+  why: string;
+  todo: string;
+}
+
+/**
+ * Почему вид не подходит и что сделать — для «Подбора отчётов», сетки «Кто что сдаёт» и окна массового
+ * назначения (доработки 03.12.2026, части А, П1–П2; прототип v188 core/reference.js `compatHelp`).
+ * `type.regimes` — названия «Применимых режимов» вида.
+ */
+export function incompatibilityHelp(
+  x: Incompatibility,
+  type: { shortName: string; regimes: readonly string[] },
+  t: Translate,
+): IncompatibilityHelp {
+  switch (x.reason) {
+    case 'for_ip':
+    case 'for_org':
+      return { why: t(`report.compat.${x.reason}.why`), todo: t(`report.compat.${x.reason}.todo`) };
+    case 'regime':
+      return {
+        why: t('report.compat.regime.why', {
+          type: type.shortName,
+          regimes: type.regimes.join(', '),
+          cp: x.regimes.join(' + '),
+        }),
+        todo: t('report.compat.regime.todo'),
+      };
+    default:
+      return {
+        why: t('report.compat.why', { why: incompatibilityText(x, t) }),
+        todo: t('report.compat.todo.none'),
+      };
+  }
+}
+
 /** Строки ЕНС действующего назначения единого налога (прототип: первое с непустыми строками). */
 export function activeSingleTax(
   list: readonly {

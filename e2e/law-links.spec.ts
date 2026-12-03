@@ -168,10 +168,16 @@ test.describe('Ссылки на закон, этап 2', () => {
     const report = page.locator(`[data-report-card="${id}"]`);
     await expect(report).toBeVisible();
 
-    // Ссылка в подзаголовке окна отчёта — с подсказкой, что откроется.
-    const more = page.locator('[data-report-type]');
-    await expect(more).toHaveText(texts['report.card.type']!);
-    await expect(more).toHaveAttribute('title', texts['report.card.type_tip']!);
+    // «?» в подзаголовке окна отчёта (прототип v188 `#rc-type`): на ПК при наведении — подсказка,
+    // нажатие открывает форму вида.
+    const more = report.locator('[data-report-type]');
+    await expect(more).toHaveAttribute('aria-label', texts['report.card.type']!);
+    if (!isMobile) {
+      await more.hover();
+      await expect(report.locator('[data-report-type-tip]')).toContainText(
+        texts['report.card.type']!,
+      );
+    }
     await more.click();
     const view = page.getByRole('dialog').filter({ has: page.locator('[data-type-view="nds"]') });
     await expect(view).toBeVisible();

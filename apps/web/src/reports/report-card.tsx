@@ -25,6 +25,7 @@ import {
   Modal,
   Note,
   Pill,
+  Popover,
   StatusHistory,
   StatusLine,
   StatusNone,
@@ -72,6 +73,60 @@ import {
 import { reportQuery, responsibleOptionsQuery } from './reports-data';
 
 /** Кто и когда: имя, под ним момент мелким серым (прототип `auditKv`). */
+
+/**
+ * Значок «?» после органа в подзаголовке окна отчёта (доработки 03.12.2026, часть А, П3; прототип v188
+ * `#rc-type`, `.tip-hv`): на ПК наведение показывает подсказку «Подробнее о виде отчёта» и что
+ * уплачивается, нажатие открывает окно вида.
+ */
+function TypeMoreButton({
+  label,
+  pays,
+  onOpen,
+}: {
+  label: string;
+  pays: string;
+  onOpen: () => void;
+}) {
+  return (
+    <Popover
+      label={label}
+      padded
+      hover
+      className="relative inline-flex align-middle"
+      trigger={({ close }) => (
+        <button
+          type="button"
+          data-report-type=""
+          aria-label={label}
+          onClick={() => {
+            close();
+            onOpen();
+          }}
+          className="relative inline-grid h-[22px] w-[22px] flex-none cursor-pointer place-items-center rounded-lg text-muted transition-[background-color,color] duration-100 before:absolute before:-inset-[11px] before:content-[''] hover:bg-row-hover hover:text-ink max-md:h-6 max-md:w-6"
+        >
+          <Icon name="help" size="sm" />
+        </button>
+      )}
+    >
+      {() => (
+        <span
+          data-report-type-tip=""
+          className="block max-w-[320px] px-0.5 text-[13.5px] leading-normal font-normal whitespace-normal text-ink"
+        >
+          {label}
+          {pays ? (
+            <>
+              <br />
+              {pays}
+            </>
+          ) : null}
+        </span>
+      )}
+    </Popover>
+  );
+}
+
 function Audit({ who, at }: { who: string | null; at: string }) {
   return (
     <>
@@ -469,19 +524,18 @@ export function ReportCardWindow({
       {` · ${shown.periodFull} · ${shown.organ}`}
       {type?.known(shown.type.code) ? (
         <>
-          {' · '}
-          <button
-            type="button"
-            data-report-type=""
-            className={linkButtonClass()}
-            title={t('report.card.type_tip')}
-            onClick={() => type.open(shown.type.code)}
-          >
-            {t('report.card.type')}
-          </button>
+          {' '}
+          <TypeMoreButton
+            label={t('report.card.type')}
+            pays={
+              reportHasAmount(shown.act) && shown.pays
+                ? t('report.card.pays', { pays: shown.pays })
+                : ''
+            }
+            onOpen={() => type.open(shown.type.code)}
+          />
         </>
-      ) : null}
-      {reportHasAmount(shown.act) && shown.pays ? (
+      ) : reportHasAmount(shown.act) && shown.pays ? (
         <>
           {' '}
           <InfoTip

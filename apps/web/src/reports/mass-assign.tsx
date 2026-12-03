@@ -18,6 +18,7 @@ import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { InfoTip } from '../kpi/kpi-table';
 import { useErrorText, useT } from '../l10n/provider';
+import { compatText } from './compat-help';
 import { massAssignQuery, useReportsRefresh } from './reports-data';
 
 const ROW =
@@ -259,7 +260,7 @@ function MassAssignDialog({
               <label
                 key={c.id}
                 data-mass-cp={c.id}
-                title={c.why ?? undefined}
+                title={c.help ? compatText(c.help, t) : undefined}
                 className={`${ROW} ${c.why ? 'opacity-50' : ''}`}
               >
                 <input

@@ -158,9 +158,17 @@ describe.skipIf(!databaseAvailable())(
         new Set([cpA, cpChief, cpHr, cpPatent]),
       );
       expect(options.contractors.find((c) => c.id === cpPatent)?.why).toMatch(/Патент/);
+      // Доработки 03.12.2026, часть А (прототип v188 `compatHelp`): развёрнуто и что сделать.
+      expect(options.contractors.find((c) => c.id === cpPatent)?.help).toEqual({
+        why: expect.stringMatching(
+          /^Вид «НДС» сдают на режиме: .+\. У контрагента режим «Патент», поэтому назначить его нельзя\.$/,
+        ),
+        todo: expect.stringMatching(/^если контрагент перешёл на другой режим/),
+      });
       expect(options.contractors.find((c) => c.id === cpA)).toMatchObject({
         assigned: false,
         why: null,
+        help: null,
       });
       const soc = AssignmentMassOptions.parse(
         await json(await call('GET', '/api/assignments/mass?type=soc', owner)),
@@ -256,10 +264,11 @@ describe.skipIf(!databaseAvailable())(
         new Set([cpA, cpChief, cpHr, cpPatent]),
       );
       expect(cellOf(m, cpA, 'nds').assignment).not.toBeNull();
-      expect(cellOf(m, cpA, 'soc')).toEqual({ assignment: null, why: null });
+      expect(cellOf(m, cpA, 'soc')).toEqual({ assignment: null, why: null, help: null });
       expect(cellOf(m, cpPatent, 'nds')).toMatchObject({
         assignment: null,
         why: expect.stringMatching(/Патент/),
+        help: { why: expect.stringMatching(/^Вид «НДС» сдают на режиме: /) },
       });
       expect(m.rows.find((r) => r.contractor.id === cpPatent)?.contractor.regime).toBe('Патент');
 

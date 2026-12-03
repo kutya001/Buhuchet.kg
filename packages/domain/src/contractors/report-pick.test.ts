@@ -8,6 +8,7 @@ import type {
   PickGroup,
   ReportKind,
 } from '../platform-dicts/catalog';
+import { incompatibilityText } from '../reports/compatible';
 import { effectiveRule, type ReportTypeRule } from '../reports/due';
 import { periodFull } from '../reports/periods';
 import fixture from './__fixtures__/report-pick.json';
@@ -74,6 +75,9 @@ describe('Подбор отчётов — как в прототипе', () => {
     ).toEqual(expected.rec);
     expect(Object.fromEntries(r.no)).toEqual(expected.no);
     expect(Object.fromEntries(r.off)).toEqual(expected.off);
+    // Причина правила `typeIncompatibility` — для «Почему не подходит и что сделать» (прототип v188).
+    expect(r.offWhy.size).toBe(r.off.size);
+    for (const [code, why] of r.offWhy) expect(incompatibilityText(why, t)).toBe(r.off.get(code));
     expect(r.hidden).toEqual(expected.hidden);
     expect([...r.stat]).toEqual(expected.stat);
   });

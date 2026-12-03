@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { formatText, UI_TEXTS, type Translate } from '../l10n/texts';
 import type { PayerKind, ReportKind } from '../platform-dicts/catalog';
 import fixture from './__fixtures__/compatible.json';
-import { activeSingleTax, incompatibilityText, typeIncompatibility } from './compatible';
+import {
+  activeSingleTax,
+  incompatibilityHelp,
+  incompatibilityText,
+  typeIncompatibility,
+} from './compatible';
 
 // Эталон — прототип (scripts/oracle-compatible.mjs): compatible на контрагентах demoDB.json и
 // придуманных случаях каждой ветки.
@@ -40,5 +45,50 @@ describe('Подходит ли вид отчёта контрагенту', () 
         { reportTypeCode: 'nds', endedOn: null, enRates: [] },
       ]),
     ).toEqual([]);
+  });
+});
+
+// Доработки 03.12.2026, часть А, П1 (прототип v188 core/reference.js `compatHelp`): причина развёрнуто и
+// что сделать — в «Подборе отчётов», в подсказке строки «Массово назначить» и штриховке «Кто что сдаёт».
+describe('«Почему не подходит и что сделать» — как compatHelp прототипа', () => {
+  const type = { shortName: 'НДС', regimes: ['Общий режим', 'Единый налог'] };
+
+  it('вид для организаций у ИП и вид для ИП у организации — назначить другой ЕНД', () => {
+    expect(incompatibilityHelp({ reason: 'for_ip' }, type, t)).toEqual({
+      why: 'Этот вид — для организаций, а контрагент — ИП.',
+      todo: 'назначьте «ЕНД для ИП».',
+    });
+    expect(incompatibilityHelp({ reason: 'for_org' }, type, t)).toEqual({
+      why: 'Этот вид — для ИП, а контрагент — организация.',
+      todo: 'назначьте «ЕНД для организаций».',
+    });
+  });
+
+  it('режим: режимы вида через запятую, режимы контрагента через «+», что сделать — сменить режим в карточке', () => {
+    expect(
+      incompatibilityHelp(
+        { reason: 'regime', regimes: ['Патент', 'Налог на основе обязательного патента'] },
+        type,
+        t,
+      ),
+    ).toEqual({
+      why: 'Вид «НДС» сдают на режиме: Общий режим, Единый налог. У контрагента режим «Патент + Налог на основе обязательного патента», поэтому назначить его нельзя.',
+      todo: 'если контрагент перешёл на другой режим или ведёт второй, укажите это в карточке — «Изменить» → «Налоговый режим» или «Дополнительный режим»; после сохранения вид станет доступен.',
+    });
+  });
+
+  it('остальные причины — краткая причина с точкой и «ничего — этот отчёт не нужен»', () => {
+    const todo =
+      'ничего — этот отчёт контрагенту не нужен; он станет доступен, если режим или ставка изменятся.';
+    for (const x of [
+      { reason: 'declaration_regime', regime: 'Патент' },
+      { reason: 'declaration_farm' },
+      { reason: 'declaration_zero', rates: ['ЕНС-0'] },
+    ] as const) {
+      expect(incompatibilityHelp(x, type, t)).toEqual({
+        why: `${incompatibilityText(x, t)}.`,
+        todo,
+      });
+    }
   });
 });

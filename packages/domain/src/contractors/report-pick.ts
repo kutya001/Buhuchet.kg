@@ -14,6 +14,7 @@ import {
   typeIncompatibility,
   type CompatibilityRate,
   type CompatibilitySubject,
+  type Incompatibility,
 } from '../reports/compatible';
 import {
   effectiveRule,
@@ -130,13 +131,16 @@ export interface PickRec {
 
 /**
  * Итог подбора: `rec` — «Рекомендуемые» по порядку каталога; `no` — не нужен по статусу (названия
- * статусов); `off` — нельзя назначить (причина); `hidden` — подходят, но не подключены в организации;
+ * статусов); `off` — нельзя назначить (причина), `offWhy` — та же причина правила `typeIncompatibility`
+ * для развёрнутого «Почему не подходит и что сделать» (прототип v188 `compatHelp`); `hidden` — подходят,
+ * но не подключены в организации;
  * `stat` — формы Нацстаткома без основания «В списке Нацстаткома» (во «Все» — «Если в списке Нацстаткома»).
  */
 export interface PickResult {
   rec: Map<string, PickRec>;
   no: Map<string, string[]>;
   off: Map<string, string>;
+  offWhy: Map<string, Incompatibility>;
   hidden: string[];
   stat: Set<string>;
 }
@@ -192,6 +196,7 @@ export function reportPick(s: PickSubject, dict: PickDict, date: string, t: Tran
     rec: new Map(),
     no: new Map(),
     off: new Map(),
+    offWhy: new Map(),
     hidden: [],
     stat: new Set(),
   };
@@ -229,6 +234,7 @@ export function reportPick(s: PickSubject, dict: PickDict, date: string, t: Tran
     const bad = typeIncompatibility(type, s, dict.rates, date, t);
     if (bad) {
       out.off.set(type.code, incompatibilityText(bad, t));
+      out.offWhy.set(type.code, bad);
       continue;
     }
     if (type.payer !== 'all' && s.form && s.form.declarationFor !== type.payer) {
