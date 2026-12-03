@@ -146,8 +146,11 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'files',
       'lists',
     ]);
+    // Уроки v185 — по своим местам в группах; «Изменить или остановить повтор» — с правом «Ставить задачи».
     expect(steps(mine).map((s) => s.id)).toEqual([
       'today',
+      'hcal',
+      'hact',
       'tg',
       'theme',
       'pdicts',
@@ -155,12 +158,16 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'oneoff',
       'matrix',
       'rtabs',
+      'rmon',
+      'rcal',
       'submit',
       'bulk',
       'ver',
       'na',
       'scale',
+      'rtype',
       'daymonth',
+      'tcal',
       'tdone',
       'upload',
       'ffind',

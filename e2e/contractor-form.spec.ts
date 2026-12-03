@@ -222,14 +222,26 @@ test.describe('Этап 2: форма контрагента', () => {
     // Остальные свои шаги — тем же, чем их засчитывают экраны: Telegram, просмотр экрана шага,
     // «Тема оформления» — показом (задача 2.31), первое использование, своя задача «Выполнена».
     await linkTelegram(acct, origin, uniqueChat());
-    // «Массовая отметка» и «Шкала статусов» (задача 2.14) — «Посмотреть» без своего экрана: показом.
-    for (const id of ['theme', 'bulk', 'scale']) {
+    // «Массовая отметка» и «Шкала статусов» (задача 2.14) — «Посмотреть» без своего экрана: показом;
+    // так же «Подробнее о виде» (урок v185).
+    for (const id of ['theme', 'bulk', 'scale', 'rtype']) {
       const shown = await acct.post(`/api/kb/steps/${id}/show`, { headers: { origin } });
       expect(shown.status(), await shown.text()).toBe(200);
     }
     // «Посмотреть сетку «Кто что сдаёт»» (задача 2.15) и «Сводка на сегодня» (задача 2.34) — просмотром
-    // вкладки.
-    for (const id of ['today', 'pdicts', 'matrix', 'rtabs', 'daymonth']) {
+    // вкладки; так же календари, «Ждут моих действий» и «По месяцам» (уроки v185).
+    for (const id of [
+      'today',
+      'hcal',
+      'hact',
+      'pdicts',
+      'matrix',
+      'rtabs',
+      'rmon',
+      'rcal',
+      'daymonth',
+      'tcal',
+    ]) {
       const look = await acct.post(`/api/kb/steps/${id}/look`, { headers: { origin } });
       expect(look.status(), await look.text()).toBe(200);
     }
