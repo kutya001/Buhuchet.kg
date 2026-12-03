@@ -550,7 +550,12 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
     default:
       lines = [];
   }
-  const text = lines.filter(Boolean).join('; ');
+  const joined = lines.filter(Boolean).join('; ');
+  // «Изменить параметры» у выбранных (прототип v189: `log(…, ' · массовое изменение')`): поле `bulk`.
+  const bulk =
+    (e.entity === 'contractor' || e.entity === 'contractor_page') &&
+    e.changes.some((c) => c.field === 'bulk' && c.to === true);
+  const text = joined && bulk ? t('cp.hist.bulk', { text: joined }) : joined;
   if (!e.reason) return text || t('cp.hist.update');
   return text ? `${text} (${e.reason})` : e.reason;
 }

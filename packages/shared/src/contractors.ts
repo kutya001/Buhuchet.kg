@@ -1,6 +1,9 @@
 import {
   BIZ_SIZES,
   CONTRACTOR_KINDS,
+  CP_PARAM_SKIPS,
+  CP_PARAMS,
+  CP_PARAMS_MAX,
   CONTRACTOR_TEXT_MAX,
   FEE_DAY_MAX,
   FEE_DAY_MIN,
@@ -496,6 +499,58 @@ export type AssignContractorsRequest = z.infer<typeof AssignContractorsRequest>;
 /** Сколько контрагентов получили нового ответственного (тот же ответственный — без изменений). */
 export const AssignContractorsResult = z.object({ changed: z.number().int().nonnegative() });
 export type AssignContractorsResult = z.infer<typeof AssignContractorsResult>;
+
+/**
+ * «Изменить параметры» у выбранных контрагентов (доработки 03.12.2026, часть Б, П2; прототип v189
+ * `cpParamsDlg`): значения окна (нет параметра — «Не менять»), «Приостановить с месяца» и `apply` —
+ * записать (без него — только «Что изменится»).
+ */
+export const CpBulkParamsRequest = z
+  .strictObject({
+    ids: z
+      .array(Uuid)
+      .min(1)
+      .max(CP_PARAMS_MAX)
+      .refine((ids) => new Set(ids).size === ids.length, 'Контрагенты без повторов'),
+    values: z
+      .strictObject({
+        pays: z.enum(PAYS_TO).optional(),
+        one: z.boolean().optional(),
+        needf: z.boolean().optional(),
+        page: z.enum(['on', 'off']).optional(),
+        svc: z.enum(['pause', 'resume']).optional(),
+        resp: Uuid.optional(),
+      })
+      .refine((v) => Object.values(v).some((x) => x !== undefined), 'Выберите, что изменить'),
+    /** «Приостановить с месяца» — только у «Обслуживание: приостановить». */
+    month: YearMonth.optional(),
+    apply: z.boolean(),
+  })
+  .refine((b) => b.values.svc !== 'pause' || b.month !== undefined, {
+    path: ['month'],
+    message: 'Месяц приостановки',
+  });
+export type CpBulkParamsRequest = z.infer<typeof CpBulkParamsRequest>;
+
+/**
+ * «Что изменится» и итог: сколько выбрано, скольким контрагентам что-то изменится (изменилось — у
+ * `applied`), строки по параметрам и пропущенные с причиной (прототип `plan`).
+ */
+export const CpBulkParamsResult = z.object({
+  selected: z.number().int().nonnegative(),
+  changed: z.number().int().nonnegative(),
+  counts: z.array(z.object({ param: z.enum(CP_PARAMS), n: z.number().int().nonnegative() })),
+  skipped: z.array(
+    z.object({
+      id: Uuid,
+      name: z.string(),
+      param: z.enum(CP_PARAMS),
+      reason: z.enum(CP_PARAM_SKIPS),
+    }),
+  ),
+  applied: z.boolean(),
+});
+export type CpBulkParamsResult = z.infer<typeof CpBulkParamsResult>;
 
 /** Передача дел от сотрудника (прототип transferDlg). */
 export const TransferContractorsQuery = z.object({ from: Uuid });

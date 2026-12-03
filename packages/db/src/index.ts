@@ -50,6 +50,7 @@ export * from './contractor-regdocs';
 export { gkedNames, gkedSearch, type GkedFound } from './gked';
 export * from './socfund';
 export * from './contractor-service';
+export * from './contractor-bulk-params';
 export * from './contractor-start';
 export * from './service-periods';
 export * from './contractor-page';

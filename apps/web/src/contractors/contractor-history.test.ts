@@ -29,6 +29,46 @@ const entry = (over: Partial<Entry>): Entry => ({
 });
 
 describe('история контрагента', () => {
+  it('«Изменить параметры» у выбранных (прототип v189): у контрагента и страницы — « · массовое изменение»', () => {
+    const bulk = { field: 'bulk', to: true };
+    expect(
+      contractorHistoryText(
+        t,
+        entry({ changes: [{ field: 'responsibleEmployeeId', from: A, to: B }, bulk] }),
+        names,
+      ),
+    ).toBe('Ответственный: Айгуль С. → Бакыт Т. · массовое изменение');
+    expect(
+      contractorHistoryText(
+        t,
+        entry({ changes: [{ field: 'paysTo', from: 'emp', to: 'org' }, bulk] }),
+        names,
+      ),
+    ).toBe(`${t('cp.hist.pays_to', { to: t('money.cp.pays_to.org') })} · массовое изменение`);
+    expect(
+      contractorHistoryText(
+        t,
+        entry({ entity: 'contractor_page', action: 'page_off', changes: [bulk] }),
+        names,
+      ),
+    ).toBe('Страница контрагента выключена · массовое изменение');
+    expect(
+      contractorHistoryText(
+        t,
+        entry({ entity: 'contractor_page', action: 'page_on', changes: [bulk] }),
+        names,
+      ),
+    ).toBe('Страница контрагента включена: создан код доступа · массовое изменение');
+    // Без пометки — как раньше.
+    expect(
+      contractorHistoryText(
+        t,
+        entry({ changes: [{ field: 'responsibleEmployeeId', from: A, to: B }] }),
+        names,
+      ),
+    ).toBe('Ответственный: Айгуль С. → Бакыт Т.');
+  });
+
   it('файл контрагента (вручную или из свидетельства и выписки): прикреплён и удалён — с именем файла', () => {
     const file = (action: Entry['action'], change: Entry['changes'][number]) =>
       contractorHistoryText(t, entry({ entity: 'file', action, changes: [change] }), names);

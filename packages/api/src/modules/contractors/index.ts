@@ -8,6 +8,7 @@ import {
   transferPreviewHandler,
   transferPreviewRoute,
 } from './assign';
+import { bulkParamsHandler, bulkParamsRoute } from './bulk-params';
 import {
   getContractorHandler,
   getContractorRoute,
@@ -94,7 +95,8 @@ import {
  * карточка и её «История», значения формы, поиск и сверка с ГКЭД и тариф Соцфонда для формы, создание
  * одним целым вместе с отчётами, «Изменить», удаление, назначение ответственного, передача дел, окно «Тариф Соцфонда»,
  * «Подбор отчётов», обслуживание (приостановка, возобновление, архив, перевод разового в постоянное —
- * задача 2.12), загрузка из Excel (задача 2.16) и создание «Из свидетельства и выписки» (задача 2.17).
+ * задача 2.12), загрузка из Excel (задача 2.16), создание «Из свидетельства и выписки» (задача 2.17) и
+ * «Изменить параметры» у выбранных (доработки 03.12.2026, часть Б, П2).
  * Экраны — задачи 2.09–2.11, 2.16 и 2.17.
  */
 export function contractorsModule(deps: ApiDeps) {
@@ -112,6 +114,7 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(transferPreviewRoute, transferPreviewHandler(deps))
       .openapi(transferContractorsRoute, transferContractorsHandler(deps))
       .openapi(assignContractorsRoute, assignContractorsHandler(deps))
+      .openapi(bulkParamsRoute, bulkParamsHandler(deps))
       .openapi(gkedCheckRoute, gkedCheckHandler(deps))
       .openapi(gkedSearchRoute, gkedSearchHandler(deps))
       .openapi(formOptionsRoute, formOptionsHandler(deps))

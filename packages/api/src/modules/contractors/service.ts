@@ -132,7 +132,7 @@ const RESUME_FIELD: Partial<Record<ServiceRefusal, string>> = {
 };
 
 /** Отказы правил и состояния контрагента — ответом API; `fields` — поле окна по отказу. */
-function serviceFail(err: unknown, fields = REFUSAL_FIELD): never {
+export function serviceFail(err: unknown, fields = REFUSAL_FIELD): never {
   if (err instanceof ServiceRefusedError) {
     const field = fields[err.code];
     if (field) apiFail(400, err.code, SERVICE_MESSAGES[err.code], { field });
