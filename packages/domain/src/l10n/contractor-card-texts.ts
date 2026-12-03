@@ -387,6 +387,16 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.hist.field.start': { ru: 'начало обслуживания', section: H },
   'cp.hist.field.socfund': { ru: 'тариф Соцфонда', section: H },
   'cp.hist.asg.create': { ru: 'Назначен отчёт: {name}', section: H },
+  // Из окна «Кто что сдаёт» (доработки 03.12.2026; прототип v184 mxAsgDlg).
+  'cp.hist.asg.create_past': {
+    ru: 'Назначен отчёт: {name} с {since}; отчётов за прошлые периоды: {n}',
+    section: H,
+  },
+  'cp.hist.asg.create_past_marked': {
+    ru: 'Назначен отчёт: {name} с {since}; отчётов за прошлые периоды: {n} (отмечены сданными)',
+    section: H,
+  },
+  'cp.hist.asg.since_period': { ru: 'периода «{period}»', section: H },
   'cp.hist.asg.delete': { ru: 'Удалено назначение: {name}', section: H },
   'cp.hist.asg.end': { ru: 'Снят отчёт: {name}', section: H },
   'cp.hist.asg.update': { ru: 'Назначение {name}: {fields}', section: H },

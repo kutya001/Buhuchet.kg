@@ -1,14 +1,26 @@
 'use client';
 
-import { AssignmentBulkResult, AssignmentEndPreview, type ReportMatrix } from '@buhuchet/shared';
+import {
+  AssignmentBulkResult,
+  AssignmentEndPreview,
+  type AssignmentPeriods,
+  type ReportMatrix,
+} from '@buhuchet/shared';
 import { ConfirmDialog, EmptyState, Note, NothingFound, useToast } from '@buhuchet/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, ApiFailure, callApi } from '../api-client';
+import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useErrorText, useT } from '../l10n/provider';
 import { SEARCH_DELAY_MS, useDebounced } from '../lists/use-list-page';
 import { useShell } from '../shell/context';
 import { useMassAssign } from './mass-assign';
+import {
+  assignFromCurrent,
+  MatrixAssignDialog,
+  matrixPeriodsQuery,
+  type MatrixAssignTarget,
+} from './matrix-assign';
 import { useReportActions, useReportAddRequest } from './report-actions';
 import { reportMatrixQuery, useReportsRefresh } from './reports-data';
 
@@ -33,7 +45,9 @@ const NA = 'bg-[repeating-linear-gradient(135deg,transparent_0_5px,var(--color-s
 /**
  * Вкладка «Кто что сдаёт» (ТЗ «Назначение отчётов контрагентам» → «Вкладка «Кто что сдаёт»»; прототип
  * modules/reports.js, `renderMatrix`): сетка контрагенты × подключённые виды с поиском оболочки.
- * Галочка назначает вид контрагенту с периода, за который сегодня должен быть отчёт; снятая — после
+ * Галочка открывает окно «С какого периода создавать отчёты?» (доработки 03.12.2026, прототип v184):
+ * с текущего периода или с прошлого; разовый вид, внутренняя отчётность и вид с периодом у каждого
+ * назначения назначаются сразу, с периода, за который сегодня должен быть отчёт. Снятая — после
  * вопроса «Снять назначение» с числом будущих несданных отчётов завершает назначение. Неподходящие
  * клетки заштрихованы, у отключённого в каталоге вида новое назначение не ставится; без права
  * «Назначать отчёты» галочки только видны. Внизу — сколько контрагентов сдаёт каждый вид.
@@ -53,6 +67,11 @@ export function ReportMatrixTab() {
   // Клетки, по которым запрос ещё идёт: повторное нажатие не шлёт второй запрос.
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [unassign, setUnassign] = useState<Unassign | null>(null);
+  const [asg, setAsg] = useState<DialogSlot<{
+    target: MatrixAssignTarget;
+    initial: AssignmentPeriods;
+  }> | null>(null);
+  const client = useQueryClient();
 
   const once = async (key: string, send: () => Promise<void>) => {
     if (pending.has(key)) return;
@@ -70,11 +89,18 @@ export function ReportMatrixTab() {
 
   const assign = (cp: Row['contractor'], type: Type) =>
     once(`${cp.id}|${type.code}`, async () => {
-      const res = await callApi(() =>
-        api.api.assignments.bulk.$post({
-          json: { reportTypeCode: type.code, contractorIds: [cp.id], rate: type.defaultRate },
-        }),
-      );
+      if (!type.direct) {
+        // Окно открывается с загруженными периодами — фокус сразу в выборе периода.
+        try {
+          const initial = await client.fetchQuery(matrixPeriodsQuery(cp.id, type.code, null));
+          setAsg(openSlot({ target: { cp, type }, initial }));
+        } catch (e) {
+          refresh();
+          toast(e instanceof ApiFailure ? errorText(e.error) : t('err.unknown'), { bad: true });
+        }
+        return;
+      }
+      const res = await assignFromCurrent({ cp, type });
       refresh();
       if (!res.ok) return void toast(errorText(res.error), { bad: true });
       const result = AssignmentBulkResult.parse(res.data);
@@ -238,6 +264,16 @@ export function ReportMatrixTab() {
           if (unassign) void end(unassign);
         }}
       />
+      {asg ? (
+        <MatrixAssignDialog
+          key={`mx-${asg.n}`}
+          open={asg.open}
+          target={asg.data.target}
+          initial={asg.data.initial}
+          onClose={() => setAsg(closeSlot)}
+          onDone={refresh}
+        />
+      ) : null}
       {mass.dialog}
       {reports.dialogs}
     </div>

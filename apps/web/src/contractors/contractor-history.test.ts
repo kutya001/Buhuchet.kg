@@ -166,6 +166,24 @@ describe('история контрагента', () => {
     const asg = (over: Partial<Entry>) =>
       contractorHistoryText(t, entry({ entity: 'assignment', subject: 'НДС', ...over }), names);
     expect(asg({ action: 'create' })).toBe('Назначен отчёт: НДС');
+    // Из окна «Кто что сдаёт» (доработки 03.12.2026; прототип v184 mxAsgDlg).
+    const past = (to: Record<string, string | number | boolean>, from = '2026-11-01') =>
+      asg({
+        action: 'create',
+        changes: [
+          { field: 'fromMonth', to: from },
+          { field: 'past', to },
+        ],
+      });
+    expect(past({ n: 1, period: 'M', marked: false })).toBe(
+      'Назначен отчёт: НДС с ноября 2026; отчётов за прошлые периоды: 1',
+    );
+    expect(past({ n: 2, period: 'Q', marked: true }, '2026-07-01')).toBe(
+      'Назначен отчёт: НДС с периода «III квартал 2026»; отчётов за прошлые периоды: 2 (отмечены сданными)',
+    );
+    expect(past({ n: 0, period: 'Y', marked: true }, '2025-01-01')).toBe(
+      'Назначен отчёт: НДС с периода «2025 год»; отчётов за прошлые периоды: 0',
+    );
     expect(asg({ changes: [{ field: 'endedOn', from: null, to: '2026-10-18' }] })).toBe(
       'Снят отчёт: НДС',
     );
