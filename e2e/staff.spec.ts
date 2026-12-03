@@ -573,7 +573,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
         .filter({ hasText: 'Владелец организации' });
       await expect(owner).toHaveCount(1);
       await expect(owner).toContainText('все права');
-      await expect(owner).toContainText('42 из 42');
+      await expect(owner).toContainText('43 из 43');
       await owner.locator('[data-row-menu]').click();
       const menu = page.getByRole('menu', { name: 'Действия' });
       const edit = menu.getByRole('menuitem', { name: 'Изменить' });
