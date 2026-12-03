@@ -569,7 +569,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
   it('«Показать как»: сценарии и тексты облачков — любому вошедшему; без входа — 401', async () => {
     const content = KbShowContent.parse(await ok(await call('GET', '/api/kb/shows', acc)));
     expect(content.shows.find((x) => x.step === 'profile')?.items[0]).toMatchObject({
-      t: 'Профиль организации',
+      t: 'Кнопка «Изменить»',
     });
     expect(content.ui.ui?.skipped).toBe('Пропущено знакомых элементов: {n}');
     KbShowContent.parse(await ok(await call('GET', '/api/kb/shows', admin)));
