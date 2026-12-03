@@ -125,9 +125,9 @@ describe.skipIf(!databaseAvailable())(
           {
             active: false,
             items: [
-              { from: 2, t: 'Сохранить', x: profile.items[2]!.x, common: true },
-              { from: 1 },
-              { from: 0, t: profile.items[0]!.t, x: 'Новый текст' },
+              { from: 3, t: 'Сохранить', x: profile.items[3]!.x, common: true },
+              { from: 2 },
+              { from: 1, t: profile.items[1]!.t, x: 'Новый текст' },
             ],
           },
           profile.version,
@@ -137,7 +137,12 @@ describe.skipIf(!databaseAvailable())(
       const raw = (await rawShow('sh-profile'))!;
       expect(raw.active).toBe(false);
       expect(raw.items[0]).toMatchObject({ s: '#og-save', t: 'Сохранить', common: true });
-      expect(raw.items[1]).toEqual({ auto: 'fields', in: '#mbody' });
+      expect(raw.items[1]).toEqual({
+        ctx: 'og-edit',
+        pre: [{ click: '#og-edit' }],
+        auto: 'fields',
+        in: '#mbody',
+      });
       expect(raw.items[2]).toMatchObject({ s: '#mbody .box', x: 'Новый текст' });
       // Без изменений — без записи.
       const same = await asAdmin((tx) =>
@@ -147,9 +152,9 @@ describe.skipIf(!databaseAvailable())(
           {
             active: false,
             items: [
-              { from: 0, t: 'Сохранить', x: profile.items[2]!.x, common: true },
+              { from: 0, t: 'Сохранить', x: profile.items[3]!.x, common: true },
               { from: 1 },
-              { from: 2, t: profile.items[0]!.t, x: 'Новый текст' },
+              { from: 2, t: profile.items[1]!.t, x: 'Новый текст' },
             ],
           },
           profile.version + 1,
