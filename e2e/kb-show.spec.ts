@@ -266,7 +266,7 @@ test.describe('Этап 2: База знаний — «Показать как»
     const first = await position(page);
     expect(first.i).toBe(1);
     await expect(titleOf(page)).toHaveText(
-      /^Посмотреть вкладки «На неделе», «По месяцам», «Просрочено»/,
+      /^Посмотреть вкладки «В этом месяце», «По месяцам», «Просрочено»/,
     );
     await forward(page);
     await forward(page);

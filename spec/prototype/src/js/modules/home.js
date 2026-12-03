@@ -8,7 +8,7 @@ function renderHome(body,tab){
   if(tab==='analytics')return renderAnalytics(body);
   if(tab==='act')return renderHomeAct(body);
   const u=me();const vr=visReports();const[w0,w1]=weekRange();
-  // Как во вкладке «На неделе»: у приостановленных контрагентов сроков нет, у отчётов «Уплата» сдавать нечего, оплатить можно только указанную сумму
+  // Как в плашке «На этой неделе» вкладки «В этом месяце»: у приостановленных контрагентов сроков нет, у отчётов «Уплата» сдавать нечего, оплатить можно только указанную сумму
   const live=r=>!CPM[r.cp].paused;
   const ovRep=vr.filter(r=>r.overdue),ovPay=vr.filter(r=>r.payOverdue);
   const wkSub=vr.filter(r=>live(r)&&!tR(r).payOnly&&OPEN.has(r.status)&&r.due>=w0&&r.due<=w1),wkPay=vr.filter(r=>live(r)&&feat('taxpay')&&['Не оплачено','Оплачено частично'].includes(r.payStatus)&&r.sum>0&&r.payDue>=w0&&r.payDue<=w1);

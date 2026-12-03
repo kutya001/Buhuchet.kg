@@ -4,9 +4,14 @@
 function counts(){const vr=visReports();const[w0,w1]=weekRange();
   const overdue=vr.filter(r=>r.overdue||r.payOverdue).length;
   const week=vr.filter(r=>inWeek(r,w0,w1)).length;
+  const month=vr.filter(inMonth).length;
   const waiting=repWaitList().length;
-  return {overdue,week,waiting}}
+  return {overdue,week,month,waiting}}
 function inWeek(r,w0,w1){if(CPM[r.cp].paused)return false;return (OPEN.has(r.status)&&!tR(r).payOnly&&r.due>=w0&&r.due<=w1)||(feat('taxpay')&&['Не оплачено','Оплачено частично'].includes(r.payStatus)&&r.sum>0&&r.payDue>=w0&&r.payDue<=w1)}
+// Вкладка «В этом месяце» (доработки 03.12.2026, блок 1): несданное и неоплаченное, если период отчёта закончился (ноябрь — с 1 декабря, IV квартал и год — с 1 января),
+// срок сдачи или оплаты в этом месяце или уже прошёл; отчёт идущего месяца ждёт, пока срок не в этом месяце. Приостановленные — нет
+function inMonth(r){if(CPM[r.cp].paused||r.superseded)return false;const t=tR(r),m=ym(TODAY);let ended=false;try{ended=!!r.p&&pend(T[r.t],r.p)<TODAY}catch(e){}
+  return (OPEN.has(r.status)&&!t.payOnly&&(ended||r.overdue||(r.due&&ym(r.due)===m)))||(feat('taxpay')&&['Не оплачено','Оплачено частично'].includes(r.payStatus)&&r.sum>0&&(ended||r.payOverdue||(r.payDue&&ym(r.payDue)===m)))}
 function renderSide(){
   const l=mods();const u=me();
   let h=`<div class="brand">${logoSvg()}<div><div class="brand-name">Buhuchet.kg</div>${isAdmin()?'<div class="mode">Admin</div>':''}</div></div><nav class="tree">`;
@@ -22,7 +27,7 @@ function renderSide(){
   h+=demoBox()+`</div>`;
   $('#side').innerHTML=h;
 }
-const PROTO_VER='v185 · 03.12.2026';
+const PROTO_VER='v186 · 03.12.2026';
 // В демо-режиме — только «Войти как» (без администратора платформы) и «Очистить рабочие данные»
 function demoBox(){if(DEMO.on)return `<div class="demo"><div class="row" style="gap:6px"><b>${LE('land.demo.box')}</b></div><label for="demo-user">Войти как:</label>${sel('demo-user',EMP.filter(e=>e.active).map(e=>[e.id,`${e.short} — ${ROLES.find(r=>r.id===e.role).name}`]),S.me)}<div class="demo-db"><button type="button" class="linkbtn" data-db="clear">Очистить рабочие данные</button></div><span>${LE('land.demo.box.sub')}</span></div>`;
   return `<div class="demo"><div class="row" style="gap:6px"><b>Прототип ${PROTO_VER}</b></div><label>Данные:</label>${sel('demo-data-x',[['demo','Демо-данные'],['empty','Пустая организация']],DATA_MODE,'data-demo-data aria-label="Данные макета"')}<label for="demo-user">Войти как:</label>${sel('demo-user',[...EMP.filter(e=>e.active).map(e=>[e.id,`${e.short} — ${ROLES.find(r=>r.id===e.role).name}`]),['admin','Администратор платформы']],S.me)}<button type="button" class="linkbtn" data-demo-fail style="align-self:flex-start">Показать ошибку загрузки списка</button><label>Данные прототипа:</label><div class="demo-db"><button type="button" class="linkbtn" data-db="export">Экспорт TemDB.json</button><button type="button" class="linkbtn" data-db="load">Загрузить TemDB.json</button><button type="button" class="linkbtn" data-db="clear">Очистить рабочие данные</button><button type="button" class="linkbtn" data-db="ref">Экспорт refDB.json</button><button type="button" class="linkbtn" data-db="gked">Экспорт gkedDB.json</button></div><span>${DATA_MODE==='empty'?'Организация как сразу после регистрации.':'Демо-данные из demoDB.json.'} Все изменения сохраняются в этом браузере (TemDB). Файлы данных: ${DBSRC.demo.from}.</span></div>`}

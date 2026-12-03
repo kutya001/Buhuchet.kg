@@ -2,7 +2,8 @@
 // Модуль «Отчеты для сдачи»: список, матрица, календарь, действия
 /* ═════════════ Отчеты для сдачи ═════════════ */
 function repTabs(){const c=counts();return [
- {id:'week',label:'На неделе',icon:'calendar',count:c.week},
+ // Доработки 03.12.2026, блок 1: первая вкладка — отчёты на месяц (адрес #reports.week прежний: на него ведут уроки, колокольчик и «Главная»)
+ {id:'week',label:'В этом месяце',icon:'calendar',count:c.month},
  // Доработки 29.11.2026, п. 3: «По месяцам» — второй вкладкой
  {id:'months',label:'По месяцам',icon:'layers'},
  {id:'overdue',label:'Просрочено',icon:'alert',count:c.overdue,red:true},
@@ -100,17 +101,23 @@ function renderReports(body,tab,fresh){
     const toPay=vr.filter(r=>tR(r).sum&&r.sum>0&&r.payDue&&ym(r.payDue)===month);
     body.innerHTML=`${txNote()}<div class="plates">
       ${plate({id:'overdue',icon:'alert',color:c.overdue?'red':'green',label:'Просрочено',value:c.overdue,sub:'сдача или оплата',on:tab==='overdue'})}
-      ${plate({id:'week',icon:'calendar',color:'yellow',label:'На этой неделе',value:c.week,sub:`${fmtD(w0).slice(0,5)}–${fmtD(w1).slice(0,5)}`,on:tab==='week'})}
+      ${plate({id:'week',icon:'calendar',color:'yellow',label:'На этой неделе',value:c.week,sub:`${fmtD(w0).slice(0,5)}–${fmtD(w1).slice(0,5)}`,on:tab==='week'&&!!S.repWk})}
       ${repConfOn()?plate({id:'waiting',icon:'hourglass',color:'blue',label:'Ожидают подтверждения',value:c.waiting,sub:'сданы, ждут старшего бухгалтера',on:tab==='waiting'}):''}
       ${plate({id:'subm',icon:'ok',color:'green',label:'Сдано в этом месяце',value:subm,sub:ymLabel(month)})}
       ${plate({id:'sum',icon:'coins',color:'purple',label:'К уплате за '+MONTHS[+month.slice(5)-1],value:fmtM(toPay.reduce((a,r)=>a+r.sum,0),false),unit:'сом',sub:`оплачено ${fmtM(toPay.reduce((a,r)=>a+r.paid,0),false)}`})}
     </div><div id="rg"></div>`;
     body.querySelector('.plates').onclick=e=>{const b=e.target.closest('[data-plate]');if(!b)return;const id=b.dataset.plate;
-      if(['overdue','week','waiting'].includes(id))go('reports',id);
+      // Плашка «На этой неделе» — фильтр вкладки «В этом месяце» по сроку сдачи или оплаты на этой неделе; повторное нажатие снимает его
+      if(id==='week'){S.repWk=!(tab==='week'&&S.repWk);if(tab==='week')renderPage();else go('reports','week');return}
+      if(['overdue','waiting'].includes(id))go('reports',id);
       if(id==='subm')go('reports','all',{status:{type:'enum',vals:['Сдан']},sub:{type:'date',from:month+'-01',to:lastDay(month)}});
       if(id==='sum')go('reports','all',{paydue:{type:'date',from:month+'-01',to:lastDay(month)}})};
     let rows,extra={load:fresh};
-    if(tab==='week'){rows=()=>visReports().filter(r=>inWeek(r,w0,w1));extra.emptyTitle='На этой неделе всё сдано и оплачено';}
+    if(tab!=='week')S.repWk=false;
+    if(tab==='week'){const wk=!!S.repWk;rows=()=>visReports().filter(r=>inMonth(r)&&(!wk||inWeek(r,w0,w1)));extra.emptyTitle=wk?'На этой неделе всё сдано и оплачено':'В этом месяце всё сдано и оплачено';
+      // Сортировка от ближайшего срока, без группировки (сохранённый вид пользователя остаётся)
+      extra.cfg={sort:{key:'due',dir:1},ordered:true};
+      const ta=$('#tabs a[href="#reports.week"]');if(ta)ta.onclick=()=>{if(S.repWk){S.repWk=false;if(S.tab==='week'){renderPage();return false}}}}
     if(tab==='overdue'){rows=()=>visReports().filter(r=>r.overdue||r.payOverdue);extra.emptyTitle='Просрочек нет';extra.emptyText='Все отчёты сданы и оплачены в срок.'}
     if(tab==='waiting'){rows=()=>repWaitList();extra.waiting=true;extra.emptyTitle='Нет отчётов, ожидающих подтверждения';if(can('repConfirm'))extra.cfg={bulk:[{label:'Подтвердить',icon:'check',run:(rs,done)=>repConfDlg(rs,done)}]}}
     if(tab==='all'){rows=()=>visReports()}
