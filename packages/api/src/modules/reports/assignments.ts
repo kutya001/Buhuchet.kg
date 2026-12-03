@@ -2,6 +2,7 @@ import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
 import {
   assignableType,
   assignmentDefaultFrom,
+  assignmentPeriods,
   assignmentPreview,
   compatibilitySubject,
   contractorGkedDicts,
@@ -25,6 +26,7 @@ import {
   incompatibilityText,
   isSingleTaxType,
   ORG_REPORT_TYPE_MESSAGES,
+  periodFull,
   periodLabel,
   RecordNotFoundError,
   REPORT_MESSAGES,
@@ -37,6 +39,8 @@ import {
   AssignmentEnded,
   AssignmentIdParam,
   AssignmentList,
+  AssignmentPeriods,
+  AssignmentPeriodsQuery,
   AssignmentPreview,
   AssignmentPreviewRequest,
   AssignmentSaved,
@@ -188,6 +192,102 @@ export function assignmentPreviewHandler(
   };
 }
 
+/**
+ * Вид, который галочка «Кто что сдаёт» назначает сразу, без окна «С какого периода создавать отчёты?»
+ * (прототип v184: разовый, внутренняя отчётность, период у каждого назначения): окну — 400.
+ */
+function refuseDirect(type: AssignableType): void {
+  if (type.oneOff || type.kind === 'internal' || type.periodPerAssignment) {
+    apiFail(400, 'validation_failed', 'Вид назначается без выбора периода', {
+      field: 'reportTypeCode',
+    });
+  }
+}
+
+/** Контрагент, которому можно назначить вид: не в архиве и не разовый (409). */
+function refuseContractor(cp: { serviceStatus: string; kind: string }): void {
+  if (cp.serviceStatus === 'archived') {
+    apiFail(409, 'contractor_archived', REPORT_MESSAGES.contractor_archived);
+  }
+  if (cp.kind === 'oneoff') apiFail(409, 'contractor_oneoff', REPORT_MESSAGES.contractor_oneoff);
+}
+
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-128
+export const assignmentPeriodsRoute = createRoute({
+  method: 'get',
+  path: '/assignments/periods',
+  tags: ['reports'],
+  summary: 'Окно «С какого периода создавать отчёты?» сетки «Кто что сдаёт»',
+  middleware: [requirePermission('assign')] as const,
+  request: { query: AssignmentPeriodsQuery },
+  responses: {
+    200: {
+      description:
+        'Текущий период, прошлые на выбор, срок отчёта за ближайший прошлый и какие отчёты будут созданы',
+      content: { 'application/json': { schema: AssignmentPeriods } },
+    },
+    400: {
+      description:
+        'Неверные данные, вид назначается без окна или такого прошлого периода нет в окне',
+      content: error,
+    },
+    401: { description: 'Нет входа', content: error },
+    403: noAssign,
+    404: { description: 'Нет такого контрагента или он вне области сотрудника', content: error },
+    409: {
+      description: 'Вид не подключён или отключён в каталоге; контрагент в архиве или разовый',
+      content: error,
+    },
+  },
+});
+
+/**
+ * Окно «С какого периода создавать отчёты?» (доработки 03.12.2026; прототип v184 `mxAsgDlg`): с текущего
+ * или с одного из прошлых периодов вида (у ежемесячного 12, квартального 4, полугодового и годового 2, не
+ * раньше начала обслуживания) и «Будут созданы отчёты: … — срок …». Только читает.
+ */
+export function assignmentPeriodsHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof assignmentPeriodsRoute, AppEnv> {
+  return async (c) => {
+    const query = c.req.valid('query');
+    const t = await translateOf(deps);
+    const result = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
+      const type = await typeFor(tx, query.reportTypeCode, true);
+      refuseDirect(type);
+      const scope = assigneeScopeOf(subjectOf(c));
+      refuseContractor(await lockAssignee(tx, query.contractorId, scope, 'share'));
+      const today = todayOf(deps);
+      const input = { contractorId: query.contractorId, reportTypeCode: query.reportTypeCode };
+      const offered = await assignmentPeriods(tx, { ...input, from: null }, { today, scope });
+      if (!query.fromMonth) return offered;
+      if (!offered.past.includes(query.fromMonth)) {
+        apiFail(400, 'validation_failed', 'Такого прошлого периода в окне нет', {
+          field: 'fromMonth',
+        });
+      }
+      return assignmentPeriods(tx, { ...input, from: query.fromMonth }, { today, scope });
+    });
+    const { period } = result;
+    // Месяц внутри фразы окна — строчными, как `phuman` прототипа: «С текущего периода (октябрь 2026)».
+    const label = (start: string) => {
+      const text = periodFull({ period, start }, t);
+      return period === 'M' ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+    };
+    const option = (start: string) => ({ periodStart: start, label: label(start) });
+    return c.json(
+      {
+        current: option(result.current),
+        past: result.past.map(option),
+        nearDue: result.nearDue,
+        since: result.since,
+        created: result.created.map((r) => ({ ...option(r.start), due: r.due, late: r.late })),
+      },
+      200,
+    );
+  };
+}
+
 export const createAssignmentRoute = createRoute({
   method: 'post',
   path: '/assignments',
@@ -226,7 +326,7 @@ export function createAssignmentHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof createAssignmentRoute, AppEnv> {
   return async (c) => {
-    const { markPast, ...input } = c.req.valid('json');
+    const { markPast, matrix, ...input } = c.req.valid('json');
     const ctx = orgContextOf(c);
     const t = await serverTexts(deps);
     const tt = await translateOf(deps);
@@ -235,11 +335,21 @@ export function createAssignmentHandler(
     const saved = await withOrgContext(deps.db, ctx, async (tx) => {
       const type = await typeFor(tx, input.reportTypeCode, true);
       const cp = await lockAssignee(tx, input.contractorId, scope);
-      if (cp.serviceStatus === 'archived') {
-        apiFail(409, 'contractor_archived', REPORT_MESSAGES.contractor_archived);
+      refuseContractor(cp);
+      // Окно «Кто что сдаёт»: «с какого периода» — только один из прошлых периодов, предложенных окном.
+      if (matrix) {
+        refuseDirect(type);
+        const { past } = await assignmentPeriods(
+          tx,
+          { contractorId: input.contractorId, reportTypeCode: input.reportTypeCode, from: null },
+          { today, scope },
+        );
+        if (!input.fromMonth || !past.includes(input.fromMonth)) {
+          apiFail(400, 'validation_failed', 'Такого прошлого периода в окне нет', {
+            field: 'fromMonth',
+          });
+        }
       }
-      if (cp.kind === 'oneoff')
-        apiFail(409, 'contractor_oneoff', REPORT_MESSAGES.contractor_oneoff);
       // Неподходящий вид не назначается (прототип compatible: в подборе и массовом назначении он недоступен).
       const why = typeIncompatibility(
         type,
@@ -278,6 +388,7 @@ export function createAssignmentHandler(
             markPast,
             confirm: reportConfirm,
             texts: assignmentTexts(t),
+            matrix,
           },
         ),
       );

@@ -186,6 +186,8 @@ interface ConnectedType {
   active: boolean;
   payer: PayerKind;
   kind: ReportKind;
+  oneOff: boolean;
+  periodPerAssignment: boolean;
   regimes: string[];
   rates: string[];
   gked: GkedRule | null;
@@ -202,6 +204,8 @@ async function connectedTypes(tx: Tx, activeOnly: boolean): Promise<ConnectedTyp
       active: reportTypes.active,
       payer: reportTypes.payer,
       kind: reportTypes.kind,
+      oneOff: reportTypes.oneOff,
+      periodPerAssignment: reportTypes.periodPerAssignment,
       rates: reportTypes.rates,
       gked: reportTypes.gked,
       organ: authorities.name,
@@ -267,6 +271,7 @@ export interface ReportMatrixResult {
     shortName: string;
     active: boolean;
     defaultRate: string | null;
+    direct: boolean;
   }[];
   rows: {
     contractor: { id: string; name: string; inn: string; regime: string | null };
@@ -297,6 +302,9 @@ export async function reportMatrix(
       shortName: x.shortName,
       active: x.active,
       defaultRate: defaultAssignmentRate(x),
+      // Разовый, внутренняя отчётность, период у каждого назначения свой — галочка назначает сразу, без
+      // окна «С какого периода создавать отчёты?» (прототип v184 `perOwn`, `t.oneOff`).
+      direct: x.oneOff || x.kind === 'internal' || x.periodPerAssignment,
     })),
     rows: cps.map((c) => ({
       contractor: { id: c.id, name: c.name, inn: c.inn, regime: regimeText(c) },

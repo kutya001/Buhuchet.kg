@@ -1,6 +1,8 @@
 import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
 import {
+  assignmentPeriodsHandler,
+  assignmentPeriodsRoute,
   assignmentPreviewHandler,
   assignmentPreviewRoute,
   createAssignmentHandler,
@@ -105,6 +107,7 @@ export function reportsModule(deps: ApiDeps) {
     createModuleApp()
       .openapi(listAssignmentsRoute, listAssignmentsHandler(deps))
       .openapi(assignmentPreviewRoute, assignmentPreviewHandler(deps))
+      .openapi(assignmentPeriodsRoute, assignmentPeriodsHandler(deps))
       .openapi(createAssignmentRoute, createAssignmentHandler(deps))
       .openapi(updateAssignmentRoute, updateAssignmentHandler(deps))
       .openapi(endAssignmentRoute, endAssignmentHandler(deps))

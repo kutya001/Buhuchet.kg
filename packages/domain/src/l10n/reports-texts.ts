@@ -537,7 +537,7 @@ export const REPORTS_TEXTS = {
   'err.calendar_off': { ru: 'Календарь отчётов выключен в учётной политике', section: E },
   // «Кто что сдаёт» (задача 2.15; прототип modules/reports.js, renderMatrix; contractors.js, unassignDlg).
   'report.matrix.note': {
-    ru: 'Галочка назначает отчёт контрагенту, снятая — завершает назначение: сданные отчёты остаются, будущие несданные получают статус «Не требуется». Заштрихованные ячейки не подходят по режиму или форме собственности.',
+    ru: 'Галочка назначает отчёт контрагенту: окно спросит, с текущего или с прошлого периода создавать отчёты. Снятая — завершает назначение: сданные отчёты остаются, будущие несданные получают статус «Не требуется». Заштрихованные ячейки не подходят по режиму или форме собственности.',
     section: S,
   },
   'report.matrix.no_right': { ru: 'У вас нет права назначать отчёты.', section: S },
@@ -554,11 +554,39 @@ export const REPORTS_TEXTS = {
     ru: '{type} не назначен: вид уже назначен или больше не подходит контрагенту',
     section: S,
   },
+  'report.matrix.assigned_past': {
+    ru: '{type} назначен: {cp}; за прошлые периоды — {count}',
+    section: S,
+  },
   'report.matrix.empty': { ru: 'Контрагентов нет', section: S },
   'report.matrix.empty_text': {
     ru: 'Сетка покажет контрагентов на обслуживании и виды отчётов, подключённые в организации.',
     section: S,
   },
+  // Окно «С какого периода создавать отчёты?» (доработки 03.12.2026; прототип v184 contractors.js, mxAsgDlg).
+  'report.mx.title': { ru: 'Назначение: {type}', section: S },
+  'report.mx.sub': { ru: '{cp} · {name}', section: S },
+  'report.mx.ask': { ru: 'С какого периода создавать отчёты?', section: S },
+  'report.mx.cur': { ru: 'С текущего периода ({period})', section: S },
+  'report.mx.old': { ru: 'С прошлого периода', section: S },
+  'report.mx.no_past': {
+    ru: 'Прошлых периодов нет: контрагент обслуживается с {date}',
+    section: S,
+  },
+  'report.mx.past': { ru: 'Прошлый период', section: S },
+  'report.mx.near': { ru: 'Срок отчёта за {period} ещё не прошёл: {date}', section: S },
+  'report.mx.will': { ru: 'Будут созданы отчёты: {list}.', section: S },
+  'report.mx.will_item': { ru: '{period} — срок {date}', section: S },
+  'report.mx.will_late': { ru: '{period} — срок {date} (просрочен)', section: S },
+  'report.mx.none': {
+    ru: 'Новых отчётов сейчас не будет: они появятся, когда наступит период.',
+    section: S,
+  },
+  'report.mx.mark_hint': {
+    ru: 'Обычно не нужно: прошлый отчёт создают, чтобы его сдать',
+    section: S,
+  },
+  'report.mx.ok': { ru: 'Назначить', section: S },
   'report.unassign.title': { ru: 'Снять назначение: {types}?', section: S },
   'report.unassign.text': {
     ru: '{cp} больше не сдаёт {types} с сегодняшнего дня. Будущих несданных отчётов: {n}, они получат статус «Не требуется». Сданные отчёты останутся.',

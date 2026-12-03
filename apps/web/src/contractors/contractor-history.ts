@@ -8,6 +8,7 @@ import {
   isYearMonth,
   monthLabel,
   monthLabelGen,
+  periodFull,
   type FirstMonthMode,
   type UiTextKey,
 } from '@buhuchet/domain';
@@ -327,9 +328,36 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
 }
 
 /** Строки изменения назначения: «Назначен отчёт: НДС», «Снят отчёт: НДС», «Изменено назначение …». */
+/**
+ * «Назначен отчёт: НДС с ноября 2026; отчётов за прошлые периоды: 2 (отмечены сданными)» — назначение из
+ * окна «Кто что сдаёт» (доработки 03.12.2026; прототип v184 mxAsgDlg): месяц — «с ноября 2026», другой
+ * период — «с периода «III квартал 2026»»; null — обычное назначение.
+ */
+function assignmentPastLine(t: Translate, e: Entry, name: string): string | null {
+  const past = e.changes.find((c) => c.field === 'past')?.to;
+  const from = e.changes.find((c) => c.field === 'fromMonth')?.to;
+  if (typeof past !== 'object' || past === null || Array.isArray(past)) return null;
+  const { n, period, marked } = past as Record<string, unknown>;
+  if (typeof n !== 'number' || typeof from !== 'string') return null;
+  if (period !== 'M' && period !== 'Q' && period !== 'H' && period !== 'Y') return null;
+  const since =
+    period === 'M'
+      ? monthLabelGen(from.slice(0, 7))
+      : t('cp.hist.asg.since_period', { period: periodFull({ period, start: from }, t) });
+  return t(
+    marked === true && n > 0 ? 'cp.hist.asg.create_past_marked' : 'cp.hist.asg.create_past',
+    {
+      name,
+      since,
+      n,
+    },
+  );
+}
+
 function assignmentLines(t: Translate, e: Entry): string[] {
   const name = e.subject ?? '';
-  if (e.action === 'create') return [t('cp.hist.asg.create', { name })];
+  if (e.action === 'create')
+    return [assignmentPastLine(t, e, name) ?? t('cp.hist.asg.create', { name })];
   if (e.action === 'delete') return [t('cp.hist.asg.delete', { name })];
   if (e.changes.some((c) => c.field === 'endedOn' && c.to)) return [t('cp.hist.asg.end', { name })];
   const fields = labelsOf(t, e.changes, ASSIGNMENT_FIELD);

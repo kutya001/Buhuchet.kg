@@ -14,6 +14,7 @@ import {
   endsWithAssignment,
   OPEN_REPORT_STATUSES,
   pastPeriods,
+  shiftPeriod,
   periodInAssignment,
   periodsDue,
   periodStartOf,
@@ -771,6 +772,7 @@ export async function lockAssignee(
       kind: contractors.kind,
       responsibleEmployeeId: contractors.responsibleEmployeeId,
       serviceStatus: contractors.serviceStatus,
+      startDate: contractors.startDate,
     })
     .from(contractors)
     .where(and(eq(contractors.id, contractorId), scope))
@@ -799,6 +801,33 @@ function pastStarts(
 }
 
 /**
+ * Прошлые периоды назначения из окна «Кто что сдаёт» (прототип v184 `mxWill`): с «с какого периода» по
+ * последний до текущего — закончившиеся и те, срок отчёта за которые ещё не прошёл; только периоды, в
+ * которых контрагент обслуживался хоть месяц.
+ */
+async function matrixPastStarts(
+  tx: Tx,
+  a: Pick<AssignmentRow, 'contractorId' | 'fromMonth' | 'untilMonth'>,
+  rule: EffectiveRule,
+  today: IsoDate,
+  calendar: ProductionCalendar,
+): Promise<IsoDate[]> {
+  if (rule.oneOff) return [];
+  const current = periodStartOf(rule.period, today);
+  const starts = [
+    ...new Set([
+      ...pastStarts(rule, a, today, calendar),
+      ...periodsDue(rule, { today, from: a.fromMonth, until: a.untilMonth }, calendar),
+    ]),
+  ].filter((s) => s < current);
+  if (starts.length === 0) return [];
+  const served = (await servicePeriodsOf(tx, [a.contractorId])).get(a.contractorId) ?? [];
+  return starts
+    .filter((s) => servedWithin(served, s.slice(0, 7), lastMonth(rule.period, s)))
+    .sort();
+}
+
+/**
  * Прошлые периоды назначения (ТЗ «Если «с какого периода» сдвинуто в прошлое, система предлагает
  * создать недостающие прошлые отчёты»; прототип asgDlg): закончившиеся периоды с «с какого периода»,
  * отчётов за которые нет. С отметкой — сразу «Сдан» (дата сдачи — срок по закону, сумма 0) и, если в
@@ -815,9 +844,16 @@ async function createPastReports(
     mark: boolean;
     confirm: boolean;
     texts: AssignmentTexts;
+    /**
+     * Окно «Кто что сдаёт» (прототип v184 `mxWill`): прошлые — все периоды до текущего, и те, срок
+     * отчёта за которые ещё не прошёл, только периоды, в которых контрагент обслуживался хоть месяц.
+     */
+    matrix?: boolean;
   },
 ): Promise<number> {
-  const starts = pastStarts(rule, a, context.today, context.calendar);
+  const starts = context.matrix
+    ? await matrixPastStarts(tx, a, rule, context.today, context.calendar)
+    : pastStarts(rule, a, context.today, context.calendar);
   if (starts.length === 0) return 0;
   const values = starts.map((start) => {
     const v = reportValues(rule, start, context.calendar, {
@@ -994,6 +1030,92 @@ export async function assignmentPreview(
   };
 }
 
+/** Сколько прошлых периодов предлагает окно «Кто что сдаёт» (прототип v184 `MX_BACK`). */
+export const PAST_PERIODS_BACK: Readonly<Record<ReportPeriod, number>> = {
+  M: 12,
+  Q: 4,
+  H: 2,
+  Y: 2,
+};
+
+/**
+ * Окно «С какого периода создавать отчёты?» галочки «Кто что сдаёт» (доработки 03.12.2026; прототип v184
+ * `mxPast`, `mxWill`): вид периода, текущий период, прошлые периоды вида на выбор — от ближайшего назад
+ * (`PAST_PERIODS_BACK`; не раньше периода, в котором началось обслуживание, без кварталов `skipQuarters`),
+ * срок отчёта за ближайший прошлый, если он ещё не прошёл, и отчёты, которые создаст назначение с периода `from` (пусто — с
+ * текущего, как галочка до доработки): прошлые и те, что назначение создаёт само, кроме уже созданных и
+ * периодов, в которых контрагент не обслуживался ни месяца.
+ */
+export async function assignmentPeriods(
+  tx: Tx,
+  input: { contractorId: string; reportTypeCode: string; from: IsoDate | null },
+  context: { today: IsoDate; scope: SQL | undefined },
+): Promise<{
+  period: ReportPeriod;
+  current: IsoDate;
+  past: IsoDate[];
+  nearDue: IsoDate | null;
+  since: IsoDate;
+  created: { start: IsoDate; due: IsoDate; late: boolean }[];
+}> {
+  // Только читает: контрагента не меняют, пока идёт запрос, но и не ждут его.
+  const cp = await lockAssignee(tx, input.contractorId, context.scope, 'share');
+  const own = { dueDay: null, ownPeriod: null, ownDay: null, ownMonth: null };
+  const { rule, calendar, defaultFrom } = await ruleFor(
+    tx,
+    { contractorId: input.contractorId, reportTypeCode: input.reportTypeCode, ...own },
+    context.today,
+  );
+  const { period } = rule;
+  const current = periodStartOf(period, context.today);
+  const past: IsoDate[] = [];
+  for (let k = 1; k <= PAST_PERIODS_BACK[period]; k++) {
+    const start = shiftPeriod(period, current, -k);
+    if (periodEnd({ period, start }) < cp.startDate) break;
+    if (period === 'Q' && rule.skipQuarters.includes((Number(start.slice(5, 7)) + 2) / 3)) continue;
+    past.push(start);
+  }
+  const due = (start: IsoDate) => reportDue(rule, { period, start }, calendar).due;
+  const fromMonth = input.from ?? defaultFrom;
+  const window = { fromMonth, untilMonth: null };
+  const served = (await servicePeriodsOf(tx, [cp.id])).get(cp.id) ?? [];
+  const starts = [
+    ...new Set([
+      ...pastStarts(rule, window, context.today, calendar),
+      ...periodsDue(rule, { today: context.today, from: fromMonth, until: null }, calendar),
+    ]),
+  ]
+    .filter((s) => servedWithin(served, s.slice(0, 7), lastMonth(period, s)))
+    .sort();
+  const have = starts.length
+    ? new Set(
+        (
+          await tx
+            .select({ start: reports.periodStart })
+            .from(reports)
+            .where(
+              and(
+                eq(reports.contractorId, cp.id),
+                eq(reports.reportTypeCode, input.reportTypeCode),
+                inArray(reports.periodStart, starts),
+                isNull(reports.eventDate),
+              ),
+            )
+        ).map((r) => r.start),
+      )
+    : new Set<string>();
+  return {
+    period,
+    current,
+    past,
+    nearDue: past[0] && due(past[0]) >= context.today ? due(past[0]) : null,
+    since: cp.startDate,
+    created: starts
+      .filter((s) => !have.has(s))
+      .map((start) => ({ start, due: due(start), late: due(start) < context.today })),
+  };
+}
+
 /**
  * Назначить вид отчёта контрагенту (ТЗ «Назначение отчётов контрагентам»): один действующий вид у
  * контрагента; отчёты «Не требуется», срок которых не прошёл, возвращаются в «К сдаче»; отчёты на
@@ -1013,6 +1135,8 @@ export async function createAssignment(
     markPast: boolean;
     confirm: boolean;
     texts: AssignmentTexts;
+    /** «Назначить» окна «Кто что сдаёт» (доработки 03.12.2026): прошлые — все периоды до текущего. */
+    matrix?: boolean;
   },
 ): Promise<{ assignment: AssignmentRow; effect: AssignmentEffect }> {
   const cp = await lockAssignee(tx, input.contractorId, context.scope);
@@ -1051,17 +1175,31 @@ export async function createAssignment(
       updatedBy: sql`app.current_user_id()`,
     })
     .returning();
-  await writeHistory(tx, {
-    entity: 'assignment',
-    entityId: a!.id,
-    action: 'create',
-    changes: assignmentChanges(a!),
-    contractorId: input.contractorId,
-  });
   const effect = await applyAssignment(tx, a!, cp.responsibleEmployeeId, {
     ...context,
     restore: true,
     redue: false,
+  });
+  // Из окна «Кто что сдаёт» — «Назначен отчёт: НДС с ноября 2026; отчётов за прошлые периоды: 1»
+  // (прототип v184 mxAsgDlg): вид периода, число прошлых отчётов и отметка сданными.
+  const past = context.matrix
+    ? [
+        {
+          field: 'past',
+          to: {
+            n: effect.past,
+            period: (await ruleFor(tx, a!, context.today)).rule.period,
+            marked: context.markPast,
+          },
+        },
+      ]
+    : [];
+  await writeHistory(tx, {
+    entity: 'assignment',
+    entityId: a!.id,
+    action: 'create',
+    changes: [...assignmentChanges(a!), ...past],
+    contractorId: input.contractorId,
   });
   return { assignment: a!, effect };
 }
@@ -1083,6 +1221,7 @@ async function applyAssignment(
     restore: boolean;
     redue: boolean;
     amountChanged?: boolean;
+    matrix?: boolean;
   },
 ): Promise<AssignmentEffect> {
   const { today } = context;
@@ -1158,15 +1297,21 @@ async function applyAssignment(
       .where(eq(reports.id, r.id));
   }
 
+  const past = () =>
+    createPastReports(tx, a, rule, {
+      today,
+      calendar,
+      responsible,
+      mark: context.markPast,
+      confirm: context.confirm,
+      texts: context.texts,
+      matrix: context.matrix,
+    });
+  // Окно «Кто что сдаёт»: прошлые — раньше отчётов на сегодня, чтобы и прошлый период, срок которого
+  // ещё не прошёл, был прошлым (с отметкой — сданным), как в прототипе v184.
+  if (context.matrix) effect.past = await past();
   effect.created = await createDueReports(tx, { today, assignmentIds: [a.id], calendar });
-  effect.past = await createPastReports(tx, a, rule, {
-    today,
-    calendar,
-    responsible,
-    mark: context.markPast,
-    confirm: context.confirm,
-    texts: context.texts,
-  });
+  if (!context.matrix) effect.past = await past();
   return effect;
 }
 

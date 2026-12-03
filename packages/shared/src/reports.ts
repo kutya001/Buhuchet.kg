@@ -100,6 +100,13 @@ export const AssignmentCreate = z.strictObject({
   fixedAmount: assignmentFields.fixedAmount.default(null),
   note: assignmentFields.note.default(''),
   markPast: z.boolean().default(true),
+  /**
+   * «Назначить» окна «С какого периода создавать отчёты?» сетки «Кто что сдаёт» (доработки 03.12.2026,
+   * прототип v184 `mxAsgDlg`): `fromMonth` — один из прошлых периодов окна; прошлыми считаются все
+   * периоды до текущего, только те, в которых контрагент обслуживался хоть месяц, `markPast` отмечает
+   * сданными их все; в истории — число прошлых отчётов.
+   */
+  matrix: z.boolean().default(false),
 });
 export type AssignmentCreate = z.infer<typeof AssignmentCreate>;
 
@@ -128,6 +135,32 @@ export const AssignmentPreviewRequest = z.strictObject({
   ownDay: assignmentFields.ownDay.default(null),
   ownMonth: assignmentFields.ownMonth.default(null),
 });
+
+/** Окно «С какого периода создавать отчёты?» сетки «Кто что сдаёт»: контрагент, вид и выбранный период. */
+export const AssignmentPeriodsQuery = z.object({
+  contractorId: Uuid,
+  reportTypeCode: Code,
+  /** Прошлый период, с которого создавать отчёты; пусто — с текущего. */
+  fromMonth: Month.optional(),
+});
+
+const PeriodOption = z.object({ periodStart: IsoDate, label: z.string() });
+
+/**
+ * Что показывает окно (прототип v184 `mxAsgDlg`): текущий период, прошлые на выбор (от ближайшего назад),
+ * срок отчёта за ближайший прошлый, начало обслуживания и отчёты, которые создаст «Назначить».
+ */
+export const AssignmentPeriods = z.object({
+  current: PeriodOption,
+  past: z.array(PeriodOption),
+  /** Срок отчёта за ближайший прошлый период, если он ещё не прошёл; иначе пусто. */
+  nearDue: IsoDate.nullable(),
+  /** Дата начала обслуживания контрагента. */
+  since: IsoDate,
+  /** Отчёты, которые создаст «Назначить»: период, срок и просрочен ли он уже. */
+  created: z.array(PeriodOption.extend({ due: IsoDate, late: z.boolean() })),
+});
+export type AssignmentPeriods = z.infer<typeof AssignmentPeriods>;
 
 export const AssignmentPreview = z.object({
   defaultFrom: IsoDate,
@@ -766,6 +799,11 @@ export const ReportMatrixType = z.object({
   active: z.boolean(),
   /** Ставка нового назначения из сетки (прототип assignTypes: вторая ставка вида или единственная). */
   defaultRate: z.string().nullable(),
+  /**
+   * Галочка назначает сразу, без окна «С какого периода создавать отчёты?» (прототип v184: разовый вид,
+   * внутренняя отчётность, период у каждого назначения).
+   */
+  direct: z.boolean(),
 });
 
 /** Клетка сетки: действующее назначение и почему вид не подходит контрагенту (пусто — подходит). */
