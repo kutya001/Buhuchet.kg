@@ -7,6 +7,7 @@ import {
   incompatibilityHelp,
   incompatibilityText,
   typeIncompatibility,
+  type Incompatibility,
 } from './compatible';
 
 // Эталон — прототип (scripts/oracle-compatible.mjs): compatible на контрагентах demoDB.json и
@@ -84,7 +85,7 @@ describe('«Почему не подходит и что сделать» — к
       { reason: 'declaration_regime', regime: 'Патент' },
       { reason: 'declaration_farm' },
       { reason: 'declaration_zero', rates: ['ЕНС-0'] },
-    ] as const) {
+    ] satisfies Incompatibility[]) {
       expect(incompatibilityHelp(x, type, t)).toEqual({
         why: `${incompatibilityText(x, t)}.`,
         todo,
