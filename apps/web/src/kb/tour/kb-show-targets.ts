@@ -84,8 +84,19 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#mbody [data-recv]': 'main [data-report-receive]',
   '#rc-main':
     '[data-window-foot] [data-report-button="submit"] || [data-window-foot] [data-report-button="confirm"]',
+  // Отчеты для сдачи (уроки v185): «По месяцам» — обзор, месяц и итог; «Подробнее о виде» в окне отчёта.
+  '#mbody .rm-ov': 'main [data-months-overview]',
+  '#mbody .rm-head': 'main [data-months-head]',
+  '#mbody .rm-total': 'main [data-months-total]',
+  '#rc-type': '[data-report-type]',
+  // Календарь вкладки «Отчётов» и «Задач» (уроки v185): тот же календарь, что на «Главной».
+  '#mbody .calw': 'main [data-calendar]',
+  '#mbody [data-cvm]': 'main [data-cal-view]',
   // Задачи: легенда «на день / на месяц».
   '#mbody .kd-legend': '[data-task-legend]',
+  // «Изменить повтор» и «Остановить повтор» в окне задачи серии (урок v185).
+  '#ts-edit': '[data-series-edit]',
+  '#ts-stop': '[data-series-stop]',
   // Проекты контрагентов: «Записать оплату» в карточке проекта — в блоке «Оплаты» или, на вкладке
   // «Главное» (карточка открывается на ней, прототип v136), главной кнопкой внизу.
   '#pj-pay': '[data-pj-pay] || [data-window-foot] [data-pj-main="pay"]',
@@ -96,6 +107,13 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#mbody .kset': 'main [data-kpi-setup-list]',
   '#mbody [data-ksv="list"]': 'main [data-kpi-setup-view] [data-segments] button:nth-child(1)',
   '#mbody [data-ksv="who"]': 'main [data-kpi-setup-view] [data-segments] button:nth-child(2)',
+  // Главная (уроки v185): календарь — вид, «Все / Задачи / Отчёты», фильтры, «Сбросить»; «Ждут моих действий».
+  '#home-cal': 'main [data-calendar="home"]',
+  '#home-cal .cal-grp': 'main [data-calendar="home"] [data-segments]',
+  '#home-cal [data-cvm]': 'main [data-calendar="home"] [data-cal-view]',
+  '#home-cal [data-cf]': 'main [data-calendar="home"] [data-cal-filters]',
+  '#home-cal [data-creset]': 'main [data-calendar="home"] [data-cal-reset]',
+  '#mbody .home-act': 'main [data-home-wait]',
   // База знаний: «Мой уровень» и «Уроки».
   '#mbody .kb-hero': 'main [data-box]:has([data-kb-level-head])',
   '#mbody .kb-rules': 'main [data-kb-rules]',

@@ -53,6 +53,38 @@ describe('«Показать как»: элементы прототипа на 
     expect(productTarget('#mbody .pl-more')).toBe('main [data-plates-more]');
   });
 
+  it('прототип v185: новые уроки (календари, «Ждут моих действий», «По месяцам», «Подробнее о виде», повтор задачи)', () => {
+    // Обозначения показов sh-hcal, sh-hact, sh-rmon, sh-rcal, sh-rtype, sh-tser, sh-tcal: без перевода
+    // облачко молча пропускается, и урок показывает меньше, чем в прототипе.
+    const proto = [
+      '#home-cal',
+      '#home-cal .cal-grp',
+      '#home-cal [data-cvm]',
+      '#home-cal [data-cf]',
+      '#home-cal [data-creset]',
+      '#mbody .home-act',
+      '#mbody .rm-ov',
+      '#mbody .rm-head',
+      '#mbody .rm-total',
+      '#mbody tbody tr[data-id] || #mbody .gcard',
+      '#mbody .calw',
+      '#mbody [data-cvm]',
+      '#rc-type',
+      '#ts-edit',
+      '#ts-stop',
+    ];
+    for (const p of proto) expect(productTarget(p), p).not.toBeNull();
+    // Календарь «Главной» — по своему месту: на экране может быть только он.
+    expect(productTarget('#home-cal')).toBe('main [data-calendar="home"]');
+    expect(productTarget('#home-cal [data-creset]')).toBe(
+      'main [data-calendar="home"] [data-cal-reset]',
+    );
+    expect(productTarget('#mbody .calw')).toBe('main [data-calendar]');
+    expect(productTarget('#mbody .home-act')).toBe('main [data-home-wait]');
+    expect(productTarget('#rc-type')).toBe('[data-report-type]');
+    expect(productTarget('#ts-stop')).toBe('[data-series-stop]');
+  });
+
   it('урок «Витрина данных»: элементы показов и «Обзора экрана» есть в продукте', () => {
     // Обозначения показов sh-dmshow, sh-dmxl, sh-dmcat, sh-dmtok и kbUi.els экранов dm (прототип v157).
     const proto = [

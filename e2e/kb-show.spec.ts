@@ -575,4 +575,34 @@ test.describe('Этап 2: База знаний — «Показать как»
     await expect(page.locator('main [data-ck-flash]')).toBeVisible();
     expect(await stepDone(page.request, 'profile')).toBeNull();
   });
+
+  test('(уроки прототипа v185) «Показать как» у шагов «Календарь на «Главной»…» и «Календарь задач»: показ проходит по каждому элементу календаря, «Готово» засчитывает шаг показом', async ({
+    page,
+    baseURL,
+  }) => {
+    await newOrgOwner(page.request, new URL(baseURL!).origin);
+    await showStep(page, 'hcal');
+    await expect(nextButton(page)).toBeEnabled({ timeout: 15_000 });
+    const home = await toEnd(page);
+    expect(home.titles).toEqual([
+      'Календарь',
+      'Срез дня',
+      '«Все», «Задачи», «Отчёты»',
+      'Вид календаря',
+      '«Фильтры»',
+      '«Сбросить»',
+    ]);
+    await nextButton(page).click();
+    await expect(bubble(page)).toHaveCount(0);
+    expect(await stepDone(page.request, 'hcal')).toMatchObject({ how: 'show' });
+
+    await showStep(page, 'tcal');
+    await expect(nextButton(page)).toBeEnabled({ timeout: 15_000 });
+    const tasks = await toEnd(page);
+    expect(tasks.titles).toEqual(['Календарь задач', 'Задачи дня', 'Вид календаря']);
+    await expect(page).toHaveURL(/\/app\/tasks/);
+    await nextButton(page).click();
+    await expect(bubble(page)).toHaveCount(0);
+    expect(await stepDone(page.request, 'tcal')).toMatchObject({ how: 'show' });
+  });
 });

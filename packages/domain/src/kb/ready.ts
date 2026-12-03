@@ -185,6 +185,9 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   },
   matrix: { module: 'reports' },
   rtabs: { module: 'reports' },
+  // Уроки v185 (просьба заказчика 03.12.2026): «По месяцам» и «Календарь отчётов» — «Посмотреть».
+  rmon: { module: 'reports' },
+  rcal: { module: 'reports' },
   // «Отметить сданным», массовая отметка и прошлые периоды «сданными» при назначении (прототип
   // `KB_EV['r.sub']`: «отмечен сданн…»).
   submit: {
@@ -221,13 +224,18 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
     },
   },
   scale: { module: 'reports' },
+  // «Подробнее о виде» и «Закон» (v185) — «Посмотреть»: засчитывается показом или статьёй (`art`).
+  rtype: { module: 'reports' },
   // 9. Задачи (задача 2.23); шага «Посмотреть регулярные задачи по отчётам» нет (прототип v129). «Выполнена» или «Не
   // выполнена» — и отправленная на подтверждение (прототип `KB_EV['t.done']`); «Подтвердить» или «На
   // доработку» (`KB_EV['t.conf']`).
   mtask: { module: 'tasks', done: { kind: 'history', entity: 'task', actions: ['create'] } },
   // «Поставить задачу с повтором» (доработки 28.11.2026; прототип `KB_EV['t.rep']`: «Повтор настроен: …»).
   trep: { module: 'tasks', done: { kind: 'history', entity: 'task', actions: ['series_set'] } },
+  // «Изменить или остановить повтор» и «Календарь задач» (v185) — «Посмотреть».
+  tser: { module: 'tasks' },
   daymonth: { module: 'tasks' },
+  tcal: { module: 'tasks' },
   tdone: {
     module: 'tasks',
     done: {
@@ -305,6 +313,9 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   // 13. Главная и аналитика (задача 2.34): оба шага — «Посмотреть»; «Аналитика выручки» — с правом и
   // функцией «Плата за обслуживание» (справочник шагов: `perm`, `featk`).
   today: { module: 'home' },
+  // Календарь на «Главной» и «Ждут моих действий» (v185) — «Посмотреть».
+  hcal: { module: 'home' },
+  hact: { module: 'home' },
   anl: { module: 'home' },
   // 14. Работа со списками и интерфейсом: «Столбцы», «Группировка» и «В Excel» — на списке контрагентов
   // (2.10), «Статистика» и «Свайпы» — на «Отчетах для сдачи» (2.13), как в прототипе.
