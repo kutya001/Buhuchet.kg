@@ -127,16 +127,24 @@ function rmOvHtml(m,q){const ms=rmOvWin(m),set=new Set(ms),by={};
     const c=(by[t]=by[t]||{})[k]=by[t][k]||{n:0,d:0,l:0};c.n++;if(x.subDone&&x.payDone)c.d++;if(x.late)c.l++});
   const types=RT.filter(t=>by[t.id]).map(t=>t.id);if(!types.length)return '';
   const tot=ms.map(k=>types.reduce((a,t)=>{const c=by[t][k];if(c){a.n+=c.n;a.d+=c.d;a.l+=c.l}return a},{n:0,d:0,l:0}));
-  const ml=k=>`${MONTHS[+k.slice(5,7)-1].slice(0,3)} ${k.slice(2,4)}`;
+  const ml=k=>`${MONTHS[+k.slice(5,7)-1].slice(0,3)} ${k.slice(2,4)}`,fv=rmTypeF();
   const cell=(c,k,t)=>{if(!c)return `<td class="rm-oc${k===m?' sel':''}"><span class="faint">·</span></td>`;const cl=c.d===c.n?'ok':c.l?'late':'open';
     const tip=`${t?T[t].short+' · ':''}${rmTitle(k).toLowerCase()}: всего ${c.n}, закрыто ${c.d}${c.l?`, просрочено ${c.l}`:''}`;
     return `<td class="rm-oc${k===m?' sel':''}"><button type="button" class="rm-ob ${cl}" data-rmo="${k}" ${t?`data-rmt="${esc(T[t].short)}"`:''} title="${esc(tip)}">${cl==='ok'?ic('check','sm'):''}${c.d===c.n?c.n:`${c.d}/${c.n}`}</button></td>`};
   return `<details class="box rm-ov" ${store.get('rm.ov',isMobile()?'closed':'open')==='open'?'open':''}><summary><b>Какие отчёты в каком месяце</b><span class="hint">закрыто / всего: <span class="rm-lg ok">${ic('check','sm')}всё сдано и оплачено</span><span class="rm-lg open">в работе</span><span class="rm-lg late">есть просрочка</span></span></summary>
     <div class="tbl-wrap rm-ovw"><table class="mini rm-ovt"><thead><tr><th>Вид отчёта</th>${ms.map(k=>`<th class="${k===m?'sel':''}${k===rmNow()?' now':''}"><button type="button" class="linkbtn" data-rmo="${k}" title="${esc(rmTitle(k))}${k===rmNow()?' — сдаётся сейчас':''}">${ml(k)}</button></th>`).join('')}</tr></thead>
-    <tbody>${types.map(t=>`<tr><th title="${esc(T[t].name)}">${esc(T[t].short)}</th>${ms.map(k=>cell(by[t][k],k,t)).join('')}</tr>`).join('')}</tbody>
+    <tbody>${types.map(t=>{const on=fv===T[t].short;return `<tr class="${on?'on':''}"><th><button type="button" class="rm-on" data-rmf="${esc(T[t].short)}" aria-pressed="${on}" title="${esc(T[t].name)} — ${on?'показать все виды':'показать в списке только этот вид'}">${esc(T[t].short)}</button></th>${ms.map(k=>cell(by[t][k],k,t)).join('')}</tr>`}).join('')}</tbody>
     <tfoot><tr><th>Всего</th>${tot.map((c,i)=>cell(c.n?c:null,ms[i],'')).join('')}</tr></tfoot></table></div></details>`}
+// Доработки 03.12.2026 (обзор): вид отчёта, по которому сейчас отобран список месяца, — его строка выделена
+function rmTypeF(){const g=GS['rep-months'],f=g&&g.filters&&g.filters.type;return f&&f.vals&&f.vals.length===1?f.vals[0]:''}
 function rmOvBind(body){const ov=$('.rm-ov',body);if(!ov)return;
   // выбранный месяц — в поле зрения, если таблица шире экрана (телефон)
   const fit=()=>{const w=$('.rm-ovw',ov),th=$('thead th.sel',ov),f=$('thead th',ov);if(w&&th&&f&&w.scrollWidth>w.clientWidth)w.scrollLeft=Math.max(0,th.offsetLeft-f.offsetWidth-th.offsetWidth*2)};fit();
   ov.ontoggle=()=>{store.set('rm.ov',ov.open?'open':'closed');if(ov.open)fit();gridFill()};
-  ov.onclick=e=>{const b=e.target.closest('[data-rmo]');if(!b)return;S.rmM=b.dataset.rmo;const g=GS['rep-months'];if(g){g.filters=b.dataset.rmt?{type:{type:'enum',vals:[b.dataset.rmt]}}:{};g.page=0}renderPage()}}
+  // Наведение (ПК): строка подсвечивается стилем, столбец месяца под курсором — классом .ch у его клеток
+  const tb=$('.rm-ovt',ov);if(tb&&matchMedia('(hover:hover)').matches){let ci=-1;const mark=i=>{if(i===ci)return;tb.querySelectorAll('.ch').forEach(x=>x.classList.toggle('ch',false));ci=i;if(i>0)[...tb.rows].forEach(r=>{const c=r.cells[i];if(c)c.classList.add('ch')})};
+    tb.onmouseover=e=>{const c=e.target.closest('td,th');mark(c&&c.cellIndex>0?c.cellIndex:-1)};tb.onmouseleave=()=>mark(-1)}
+  ov.onclick=e=>{const f=e.target.closest('[data-rmf]');
+    // Название вида: месяц не меняется, список отбирается по виду; повторное нажатие снимает отбор
+    if(f){const g=GS['rep-months'];if(g){const v=f.dataset.rmf;g.filters=rmTypeF()===v?{}:{type:{type:'enum',vals:[v]}};g.page=0}renderPage();return}
+    const b=e.target.closest('[data-rmo]');if(!b)return;S.rmM=b.dataset.rmo;const g=GS['rep-months'];if(g){g.filters=b.dataset.rmt?{type:{type:'enum',vals:[b.dataset.rmt]}}:{};g.page=0}renderPage()}}
