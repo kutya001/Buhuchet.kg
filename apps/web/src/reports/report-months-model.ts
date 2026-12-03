@@ -6,6 +6,7 @@ import {
   monthPlanQuick,
   monthReceiveOffer,
   monthToPay,
+  type ListFilterValue,
   type MonthPay,
   type MonthPlanGroup,
   type MonthPlanQuick,
@@ -304,4 +305,19 @@ export function overviewCellTip(
   return c.late
     ? t('report.months.ov.tip_late', { what, n: c.n, done: c.done, late: c.late })
     : t('report.months.ov.tip', { what, n: c.n, done: c.done });
+}
+
+/**
+ * Вид отчёта, по которому сейчас отобран список месяца (доработки 03.12.2026, обзор; прототип v187
+ * `rmTypeF`): в фильтре «Вид» ровно одно значение, без шагов «Выбрать все»; иначе — `null`. Его строка
+ * в обзоре выделена, а нажатие на его название снимает отбор.
+ */
+export function overviewTypeOf(filters: Readonly<Record<string, ListFilterValue>>): string | null {
+  const f = filters.type;
+  return f?.type === 'enum' && f.vals.length === 1 && !f.steps?.length ? f.vals[0]! : null;
+}
+
+/** Нажатие на название вида в обзоре: тот же вид — отбор снимается, другой — список только по нему. */
+export function overviewTypePick(current: string | null, short: string): string | null {
+  return current === short ? null : short;
 }

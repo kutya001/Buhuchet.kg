@@ -129,4 +129,7 @@ export const REPORT_MONTHS_TEXTS = {
     ru: '{what}: всего {n}, закрыто {done}, просрочено {late}',
     section: S,
   },
+  // Название вида — отбор списка месяца по нему (доработки 03.12.2026, обзор; прототип v187).
+  'report.months.ov.type_only': { ru: '{name} — показать в списке только этот вид', section: S },
+  'report.months.ov.type_all': { ru: '{name} — показать все виды', section: S },
 } as const satisfies Record<string, UiTextDefault>;

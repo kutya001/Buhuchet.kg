@@ -40,7 +40,7 @@ import {
   type MiniRow,
 } from '@buhuchet/ui';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, apiFailure, ApiFailure, callApi } from '../api-client';
 import { refreshContractorHistory } from '../contractors/contractor-data';
 import { useErrorText, useT } from '../l10n/provider';
@@ -58,6 +58,8 @@ import {
   monthDueText,
   monthPills,
   monthTitle,
+  overviewTypeOf,
+  overviewTypePick,
   parseReportsMode,
   receiveNote,
   receiveShown,
@@ -779,6 +781,8 @@ export function ReportMonthsTab() {
   const [month, setMonthState] = useState(() => remembered.month ?? now);
   // Нажатие в обзоре «Какие отчёты в каком месяце»: список месяца заново, у клетки — с фильтром вида.
   const [pick, setPick] = useState<{ n: number; type: string | null }>({ n: 0, type: null });
+  // Вид, по которому сейчас отобран список месяца (прототип v187 `rmTypeF`): строка обзора выделена.
+  const [listType, setListType] = useState<string | null>(null);
   const setMonth = (m: string) => {
     remembered.month = m;
     setMonthState(m);
@@ -851,10 +855,13 @@ export function ReportMonthsTab() {
       <ReportMonthOverview
         month={month}
         quick={quick}
+        typeOn={listType}
         onPick={(m, type) => {
           setMonth(m);
           setPick((p) => ({ n: p.n + 1, type: type ?? null }));
         }}
+        // Название вида (прототип v187): месяц тот же, список заново — только этот вид или все.
+        onType={(type) => setPick((p) => ({ n: p.n + 1, type: overviewTypePick(listType, type) }))}
       />
       {s && s.quick.all ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5" data-months-total="">
@@ -868,6 +875,7 @@ export function ReportMonthsTab() {
         title={title}
         reports={reports}
         type={pick.type}
+        onType={setListType}
         lead={<ReportQuickChips quick={quick} counts={s?.quick} />}
       />
       {mass.dialog}
@@ -886,13 +894,16 @@ function MonthList({
   title,
   reports,
   type,
+  onType,
   lead,
 }: {
   month: string;
   title: string;
   reports: ReportActions;
-  /** Краткое название вида из клетки обзора: список открывается с фильтром по нему. */
+  /** Краткое название вида из клетки или названия вида в обзоре: список открывается с фильтром по нему. */
   type: string | null;
+  /** Вид, по которому сейчас отобран список (`overviewTypeOf`), — обзору для выделения строки. */
+  onType: (type: string | null) => void;
   /** «Все / Сдать / Уплатить» — в начале панели списка. */
   lead: ReactNode;
 }) {
@@ -954,6 +965,8 @@ function MonthList({
     ...(type ? { initialFilters: { type: { type: 'enum' as const, vals: [type] } } } : {}),
   });
   const { params, visible } = list;
+  const typeOn = overviewTypeOf(list.filters);
+  useEffect(() => onType(typeOn), [typeOn, onType]);
   const sendExport = useCallback(
     () => api.api.reports.export.$get({ query: { ...params, cols: visible.join(',') } }),
     [params, visible],

@@ -10,6 +10,8 @@ import {
   overviewCellTip,
   overviewMonthLabel,
   overviewOpenCookie,
+  overviewTypeOf,
+  overviewTypePick,
   parseOverviewOpen,
   parseReportsMode,
   receiveNote,
@@ -358,5 +360,18 @@ describe('обзор «Какие отчёты в каком месяце» (д�
     expect(parseOverviewOpen('a=1; bh_rmov=closed')).toBe(false);
     expect(parseOverviewOpen('bh_rmov=open')).toBe(true);
     expect(overviewOpenCookie(false, true)).toContain('bh_rmov=closed');
+  });
+  it('(v187) вид отбора — ровно одно значение фильтра «Вид» без шагов; повторное нажатие снимает отбор', () => {
+    expect(overviewTypeOf({})).toBeNull();
+    expect(overviewTypeOf({ type: { type: 'enum', vals: ['НДС'] } })).toBe('НДС');
+    expect(overviewTypeOf({ type: { type: 'enum', vals: ['НДС', 'Соцфонд'] } })).toBeNull();
+    expect(overviewTypeOf({ type: { type: 'enum', vals: [] } })).toBeNull();
+    expect(
+      overviewTypeOf({ type: { type: 'enum', vals: ['НДС'], steps: [{ on: true, match: 'Н' }] } }),
+    ).toBeNull();
+    expect(overviewTypeOf({ cp: { type: 'enum', vals: ['ОсОО «А»'] } })).toBeNull();
+    expect(overviewTypePick(null, 'НДС')).toBe('НДС');
+    expect(overviewTypePick('НДС', 'НДС')).toBeNull();
+    expect(overviewTypePick('НДС', 'Соцфонд')).toBe('Соцфонд');
   });
 });
