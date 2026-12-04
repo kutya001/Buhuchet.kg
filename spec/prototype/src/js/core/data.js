@@ -6,7 +6,7 @@
 const DB_VER=1,DB_KEY=BU_P+'temdb';
 const DB_FILES={demo:'demoDB.json',empty:'TemDB.json',ref:'refDB.json',gked:'gkedDB.json'};
 const DB_ORG_KEYS=['organization','roles','employees','contractors','reports','moneyOps','history','tasks','taskSeries','feePayments','services','projects','files','indicators','indicatorValues','indicatorMonths','indicatorHistory','indicatorImports','kbProgress','newsRead','platformOrgs','platformUsers','dictRequests','telegramLog','leads','videoViews','videoGuest','sessions','bonusOps','sentFiles','bell','subPays','storage','dmTokens','dmLog'];
-const DB_REF_KEYS=['dictionaries','taxes','enRates','propertyRates','bizSize','notes','reportTypes','singleTaxRates','taxRates','defaultRates','phoneCodes','holidays','workingSaturdays','statuses','statusNames','roleTemplates','messageTemplates','localization','kbGroups','kbSteps','kbLevels','kbArticles','news','dictHistory','dictLoads','calendarAudit','permissions','kbUi','kbShows','onboarding','videos','subKinds','subPrices','dmTemplates','lawActs'];
+const DB_REF_KEYS=['dictionaries','taxes','enRates','propertyRates','bizSize','notes','reportTypes','singleTaxRates','taxRates','defaultRates','phoneCodes','holidays','workingSaturdays','statuses','statusNames','roleTemplates','messageTemplates','localization','kbGroups','kbSteps','kbLevels','kbArticles','news','dictHistory','dictLoads','calendarAudit','permissions','kbUi','kbShows','onboarding','videos','subKinds','subPrices','dmTemplates','lawActs','avgWages','ipSelfRates'];
 const DB_OBJ=new Set(['storage','notes','organization','kbProgress','newsRead','dictionaries','taxRates','defaultRates','holidays','statuses','statusNames','messageTemplates','kbLevels','calendarAudit','kbUi','onboarding','videoGuest','subPrices']);
 const DB_T={storage:'Хранилище файлов: ждут удаления и сверка',bell:'Колокольчик уведомлений',organization:'Организация',roles:'Роли',employees:'Сотрудники',contractors:'Контрагенты',reports:'Отчёты',moneyOps:'Поступления и оплаты',history:'История',tasks:'Задачи',taskSeries:'Повторы задач',feePayments:'Оплаты за обслуживание',services:'Разовые услуги',projects:'Проекты',files:'Файлы',indicators:'Показатели',indicatorValues:'Значения показателей',indicatorMonths:'Статусы месяцев показателей',indicatorHistory:'История показателей',indicatorImports:'Загрузки показателей из Excel',kbProgress:'Прогресс в Базе знаний',newsRead:'Прочитанные новости',platformOrgs:'Организации платформы',sessions:'Сеансы входа',platformUsers:'Учётные записи',dictRequests:'Запросы на справочники',telegramLog:'Журнал Telegram',leads:'Заявки с сайта',videoViews:'Просмотры видео',videoGuest:'Просмотры видео гостями лендинга',sessions:'Сеансы входа',bonusOps:'Списания бонусов сотрудников',sentFiles:'Файлы от контрагентов',subPays:'Оплаты подписки',dmTokens:'API-токены витрины данных',dmLog:'Журнал запросов витрины данных'};
 function dbRead(name,id){
@@ -68,6 +68,8 @@ function dbFill(db){const miss=[],e=DBSRC.empty.db,r=DBSRC.ref.db;db.meta=db.met
   if(hadRef)['subKinds','subPrices'].forEach(k=>{if(db.ref[k]==null)db.ref[k]=structuredClone(r[k]||(k==='subPrices'?{}:[]))});
   if(hadRef&&db.ref.dmTemplates==null)db.ref.dmTemplates=structuredClone(r.dmTemplates||[]);
   if(hadRef&&db.ref.lawActs==null)db.ref.lawActs=structuredClone(r.lawActs||[]);
+  // Доработки 04.12.2026 (взнос ИП за себя): среднемесячная зарплата по районам и городам и ставка взноса ИП за себя — из refDB.json
+  if(hadRef)['avgWages','ipSelfRates'].forEach(k=>{if(db.ref[k]==null)db.ref[k]=structuredClone(r[k]||[])});
   DB_REF_KEYS.forEach(k=>{if(db.ref[k]==null){if(hadRef)miss.push('справочник '+k);db.ref[k]=structuredClone(r[k]!=null?r[k]:DB_OBJ.has(k)?{}:[])}});
   // Витрина данных: права «Смотреть витрину данных» и «Управлять API-токенами» — после прав «Файлового менеджера», у владельца — обе; состояния шаблонов — из refDB.json
   if(!db.meta.dm1){db.meta.dm1=1;const ps=db.ref.permissions;if(Array.isArray(ps)&&!ps.some(x=>x.id==='dmView')){let i=-1;ps.forEach((x,j)=>{if(x.group==='files')i=j});ps.splice(i<0?ps.length:i+1,0,...(r.permissions||[]).filter(x=>x.group==='dm').map(x=>structuredClone(x)))}
@@ -606,6 +608,11 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     const U=R.kbUi||{},RU=r.kbUi||{},k='Отметить сданным';
     if(U.buttons&&U.buttons[k]==='Ставит статус «Сдан»: укажите дату сдачи, сумму к уплате и при необходимости приложите файл.'&&RU.buttons)U.buttons[k]=RU.buttons[k];
     if(U.acts&&U.acts[k]==='Ставит статус «Сдан»: дата, сумма к уплате, файл.'&&RU.acts)U.acts[k]=RU.acts[k]}
+  // Доработки 04.12.2026 (взнос ИП за себя): вкладка «Среднемесячная зарплата» в группах справочников и статья a8 — из refDB.json, если их не меняли
+  if(!db.meta.ips0412){db.meta.ips0412=1;const R=db.ref;
+    const g=(R.dictGroups||[]).find(x=>x.group==='Налоги и отчёты'),rg=(r.dictGroups||[]).find(x=>x.group==='Налоги и отчёты'),nt=rg&&rg.tabs.find(x=>x.tab==='Среднемесячная зарплата');
+    if(g&&nt&&!g.tabs.some(x=>x.tab===nt.tab)){const i=g.tabs.findIndex(x=>x.tab==='Акты и редакции');g.tabs.splice(i<0?g.tabs.length:i+1,0,structuredClone(nt))}
+    const a=(R.kbArticles||[]).findIndex(x=>x.id==='a8'),b=(r.kbArticles||[]).find(x=>x.id==='a8');if(b&&a>=0&&R.kbArticles[a]._ua==='2026-12-04 10:56')R.kbArticles[a]=structuredClone(b)}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   if(db.organization&&db.organization.repConfirm==null)db.organization.repConfirm=true;
   if(db.organization&&db.organization.taskConfirm==null)db.organization.taskConfirm=true;
