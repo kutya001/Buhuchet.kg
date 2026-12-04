@@ -599,6 +599,13 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
   if(!db.meta.bulk0312){db.meta.bulk0312=1;const ps=db.ref.permissions,np=(r.permissions||[]).find(x=>x.id==='cpBulk');
     if(Array.isArray(ps)&&np&&!ps.some(x=>x.id==='cpBulk')){const i=ps.findIndex(x=>x.id==='cpArchive');ps.splice(i<0?ps.length:i+1,0,structuredClone(np))}
     const ow=(db.roles||[]).find(x=>x.id==='owner');if(ow&&Array.isArray(ow.perms)&&!ow.perms.includes('cpBulk'))ow.perms.push('cpBulk')}
+  // Доработки 04.12.2026 (сдача только после суммы к уплате): статьи a2, a8, a21, шаг submit и подсказки «Отметить сданным» из refDB.json — если их не меняли
+  if(!db.meta.sum0412){db.meta.sum0412=1;const R=db.ref,A={a2:'2026-11-17 18:00',a8:'2026-12-03 22:38',a21:'2026-12-03 19:49'};
+    Object.entries(A).forEach(([id,ua])=>{const a=(R.kbArticles||[]).findIndex(x=>x.id===id),b=(r.kbArticles||[]).find(x=>x.id===id);if(b&&a>=0&&(R.kbArticles[a]._ua||null)===ua)R.kbArticles[a]=structuredClone(b)});
+    const s0=(R.kbSteps||[]).find(x=>x.id==='submit'),s1=(r.kbSteps||[]).find(x=>x.id==='submit');if(s0&&s1&&s0.w==='Нажмите следующий шаг на шкале статуса.')s0.w=s1.w;
+    const U=R.kbUi||{},RU=r.kbUi||{},k='Отметить сданным';
+    if(U.buttons&&U.buttons[k]==='Ставит статус «Сдан»: укажите дату сдачи, сумму к уплате и при необходимости приложите файл.'&&RU.buttons)U.buttons[k]=RU.buttons[k];
+    if(U.acts&&U.acts[k]==='Ставит статус «Сдан»: дата, сумма к уплате, файл.'&&RU.acts)U.acts[k]=RU.acts[k]}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   if(db.organization&&db.organization.repConfirm==null)db.organization.repConfirm=true;
   if(db.organization&&db.organization.taskConfirm==null)db.organization.taskConfirm=true;

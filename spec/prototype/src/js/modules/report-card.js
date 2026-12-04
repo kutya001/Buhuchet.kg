@@ -14,7 +14,7 @@ function openReport(r){
     const hist=HIST.filter(h=>h.ent==='r'&&h.id===r.id).sort((a,b)=>a.at<b.at?1:-1);
     // «Сдача отчёта только после оплаты»: пока оплаты нет, «Отметить сданным» неактивна с причиной, рядом — «Принять деньги» и «Отметить оплаченным»
     const payOk=feat('taxpay')&&t.sum&&r.sum>0&&r.paid<r.sum&&r.status!=='Не требуется'&&!r.superseded,subW=subPayWhy(r);
-    const primary=OPEN.has(r.status)&&!t.payOnly?{l:'Отметить сданным',i:'send',f:()=>submitDlg([r]),ok:can('changeStatus')&&!subW,why:subW}:repWait(r)&&!repConfWhy(r)?{l:'Подтвердить',i:'check',f:()=>repConfDlg([r]),ok:true,fix:true}:payOk?{l:'Отметить оплаченным',i:'wallet',f:()=>payDlg(r),ok:can('money')}:null;
+    const primary=OPEN.has(r.status)&&!t.payOnly&&subNoSum(r)&&can('changeSum')?{l:'Указать сумму',i:'coins',f:()=>sumDlg(r),ok:true}:OPEN.has(r.status)&&!t.payOnly?{l:'Отметить сданным',i:'send',f:()=>submitDlg([r]),ok:can('changeStatus')&&!subW,why:subW}:repWait(r)&&!repConfWhy(r)?{l:'Подтвердить',i:'check',f:()=>repConfDlg([r]),ok:true,fix:true}:payOk?{l:'Отметить оплаченным',i:'wallet',f:()=>payDlg(r),ok:can('money')}:null;
     const payBtn=payOk&&!!subW&&can('money');
     // Блок сумм вверху карточки — в том же порядке, что столбцы списка (решение заказчика 25.10.2026)
     const sumNo=feat('taxpay')&&t.sum&&r.status!=='Не требуется'&&r.sum==null&&!(r.got>0)&&!(r.paid>0);
