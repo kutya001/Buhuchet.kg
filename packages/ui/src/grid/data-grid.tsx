@@ -381,9 +381,19 @@ export function DataGrid<Row>({
     else delete next[key];
     onFiltersChange(next);
   };
-  const resetAll = () => {
+  /** «Сбросить фильтры» в «Ничего не найдено»: фильтры и поиск — строки находит не группировка. */
+  const resetFilters = () => {
     onFiltersChange?.({});
     onClearSearch?.();
+  };
+  /**
+   * «Сбросить всё» в чипах — всё, что показано чипами: фильтры, поиск и группировку (баг заказчика
+   * 04.12.2026: при одной группировке кнопка ничего не делала; docs/deviations.md п. О-137).
+   */
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-137
+  const resetAll = () => {
+    resetFilters();
+    if (group.length) onSettingsChange(withGroup(settings, []));
   };
   const toggleGroupBy = (key: string) => {
     const { group: next, replaced } = toggleGroupLevel(group, key);
@@ -436,7 +446,7 @@ export function DataGrid<Row>({
           <NothingFound
             title={labels.notFound}
             resetLabel={labels.resetFilters}
-            onReset={resetAll}
+            onReset={resetFilters}
           />
         ) : (
           empty
@@ -713,7 +723,7 @@ export function pickRows<Row>(
 /**
  * Чипы над списком (прототип ui/grid.js, `.chips`; ТЗ «Активные фильтры видны «чипами» над таблицей с
  * кнопкой «Сбросить всё»»): группировка «A → B», поиск «…» и фильтры столбцов, у каждого — крестик;
- * «Сбросить всё» убирает фильтры и поиск (группировка остаётся — она часть вида).
+ * «Сбросить всё» убирает всё это, и группировку тоже (docs/deviations.md п. О-137).
  */
 export function GridChips({
   group,

@@ -361,10 +361,19 @@ test.describe('Списки: UnifiedDataGrid', () => {
     expect(((await (await both).json()) as StaffPage).total).toBe(2);
     await expect(grid.locator('[data-id]')).toHaveCount(2);
 
-    // «Сбросить всё» убирает поиск и фильтры, группировка остаётся.
+    // «Сбросить всё» убирает всё, что в чипах: поиск, фильтры и группировку (docs/deviations.md
+    // п. О-137) — список заново без них.
+    const reset = page.waitForResponse((r) => {
+      if (!isStaffList(r)) return false;
+      const params = new URL(r.url()).searchParams;
+      return !params.get('q') && !params.has('filters') && !params.get('group');
+    });
     await grid.locator('[data-grid-reset]').click();
+    expect((await reset).status()).toBe(200);
     await expect(grid.locator('[data-chip="search"]')).toHaveCount(0);
-    await expect(grid.locator('[data-chip="group"]')).toBeVisible();
+    await expect(grid.locator('[data-chip="group"]')).toHaveCount(0);
+    await expect(grid.locator('[data-grid-chips]')).toHaveCount(0);
+    await expect(grid.locator('[data-group-level="0"]')).toHaveCount(0);
   });
   test('фильтр-галочки: значений больше, чем показано, — «Найти значение» ищет по всем, «Выбрать все» отмечает и не показанные', async ({
     page,
