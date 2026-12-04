@@ -361,10 +361,23 @@ test.describe('Списки: UnifiedDataGrid', () => {
     expect(((await (await both).json()) as StaffPage).total).toBe(2);
     await expect(grid.locator('[data-id]')).toHaveCount(2);
 
-    // «Сбросить всё» убирает поиск и фильтры, группировка остаётся.
+    // «Сбросить всё» убирает всё, что в чипах: поиск, фильтры и группировку (docs/deviations.md
+    // п. О-137); вид сохраняется без группировки. Ответа списка не ждём: с теми же параметрами, что
+    // при первой загрузке, он берётся из кеша (docs/typical-mistakes.md № 107).
+    const ungrouped = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'PUT' &&
+        new URL(r.url()).pathname === '/api/view-settings/staff.list' &&
+        !(JSON.parse(r.request().postData() ?? '{}') as { group?: string[] }).group?.length,
+    );
     await grid.locator('[data-grid-reset]').click();
+    expect((await ungrouped).status()).toBe(200);
     await expect(grid.locator('[data-chip="search"]')).toHaveCount(0);
-    await expect(grid.locator('[data-chip="group"]')).toBeVisible();
+    await expect(grid.locator('[data-chip="group"]')).toHaveCount(0);
+    await expect(grid.locator('[data-grid-chips]')).toHaveCount(0);
+    await expect(grid.locator('[data-group-level="0"]')).toHaveCount(0);
+    // Список без поиска: видны и сотрудники без слова теста.
+    await expect(grid.locator('[data-id]').filter({ hasNotText: word }).first()).toBeVisible();
   });
   test('фильтр-галочки: значений больше, чем показано, — «Найти значение» ищет по всем, «Выбрать все» отмечает и не показанные', async ({
     page,
