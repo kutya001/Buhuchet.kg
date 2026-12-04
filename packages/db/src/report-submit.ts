@@ -13,6 +13,7 @@ import {
   reportReceiptRequired,
   reportSubmittable,
   submitNeedsPayment,
+  submitNeedsSum,
   type HistoryChange,
   type HistoryValue,
   type IsoDate,
@@ -56,7 +57,9 @@ import { writeStatusChange } from './status';
  * Смена статуса пишется в «Историю статусов», сумма, строки, дата сдачи и файлы — в историю отчёта, в
  * той же транзакции. Отчёт блокируется до конца транзакции; устаревшая версия —
  * `ReportChangedError`. «Сдача отчёта только после оплаты» (задача 2.19): отчёт «Сдача + уплата» с
- * суммой больше 0 без оплаты «Сдан» не получает — сумма и файлы сохраняются, отчёт ждёт оплаты.
+ * суммой больше 0 без оплаты «Сдан» не получает — сумма и файлы сохраняются, отчёт ждёт оплаты. При тех
+ * же условиях отчёт «Сдача + уплата» без суммы «Сдан» не получает вовсе, каким бы путём ни пришла
+ * отметка (доработки 04.12.2026, ТЗ ред. 282, П6; прототип v190 `subNoSum`).
  */
 
 /** Отказ действия с отчётом: код и текст — `REPORT_MESSAGES`; 400 — неверный ввод, 403 — не по правам. */
@@ -518,6 +521,10 @@ export async function submitReport(
   const before = r.amount === null ? null : Number(r.amount);
   const amount = sum ? sum.amount : before;
   const paid = Number(r.paid);
+  // Без суммы «Сдан» не ставится и ничего не сохраняется (прототип v190 submitDlg: «Укажите сумму…»).
+  if (submitNeedsSum({ ...r, sum: before, superseded: r.superseded }, ctx.payFirst, amount)) {
+    throw new ReportRefusedError(id, 'report_sum_required', 400, 'amount');
+  }
   if (submitNeedsPayment({ ...r, sum: before, paid }, ctx.payFirst, amount)) {
     const report = await keepForPayment(tx, r, sum, added, ctx);
     if (sum && input.amount !== null && sum.amount !== null) {
@@ -625,9 +632,13 @@ export interface ReportBatchResult {
   skipped: number;
 }
 
-/** Итог массовой «Сдан»: ещё — пропущено без оплаты при «Сдаче только после оплаты» («Нет оплаты»). */
+/**
+ * Итог массовой «Сдан»: ещё — пропущено без оплаты при «Сдаче только после оплаты» («Нет оплаты») и без
+ * суммы при тех же условиях («Нет суммы», доработки 04.12.2026).
+ */
 export interface ReportSubmitBatchResult extends ReportBatchResult {
   skippedPay: number;
+  skippedSum: number;
 }
 
 /**
@@ -649,7 +660,13 @@ export async function submitReports(
   ctx: ReportActionContext & { texts: Pick<ReportSubmitTexts, 'afterPayment'> },
 ): Promise<ReportSubmitBatchResult> {
   if (date > ctx.today) throw new ReportRefusedError('', 'submit_date_invalid', 400, 'date');
-  const result: ReportSubmitBatchResult = { done: 0, skippedFile: 0, skipped: 0, skippedPay: 0 };
+  const result: ReportSubmitBatchResult = {
+    done: 0,
+    skippedFile: 0,
+    skipped: 0,
+    skippedPay: 0,
+    skippedSum: 0,
+  };
   const types = new Map<string, { needFile: boolean; needReceipt: boolean }>();
   for (const item of byId(items)) {
     const r = await lockCurrent(tx, item.id, item.version, ctx.scope);
@@ -668,6 +685,11 @@ export async function submitReports(
     }
     const before = r.amount === null ? null : Number(r.amount);
     const amount = reportHasAmount(r.act) && item.amount !== null ? item.amount : before;
+    // «Нет суммы» (прототип v190 submitDlg): не отмечается и не меняется.
+    if (submitNeedsSum({ ...r, sum: before, superseded: r.superseded }, ctx.payFirst, amount)) {
+      result.skippedSum++;
+      continue;
+    }
     const sumChanges: HistoryChange[] = [];
     if (amount !== before) {
       sumChanges.push({ field: 'amount', from: before, to: amount });

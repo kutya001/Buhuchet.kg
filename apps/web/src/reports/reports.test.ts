@@ -24,7 +24,13 @@ import {
   type ReportMenuRow,
   type ReportMenuRun,
 } from './report-menu';
-import { rowNeedsFile, rowNeedsReceipt } from './report-status-dialogs';
+import {
+  batchDoneText,
+  batchNoneKey,
+  rowNeedsFile,
+  rowNeedsReceipt,
+  submitDialogProblem,
+} from './report-status-dialogs';
 import { boardSumText } from '../lists/board-sum';
 import { boardEmployees, reportKanban, reportMove } from './report-board';
 import { isPlateFilter, monthEnd, plateFilters } from './report-plates';
@@ -318,6 +324,43 @@ describe('кнопки и шкала карточки', () => {
     ).toMatchObject({ primary: 'pay', disabled: true, why: 'Нет права на учёт денег' });
   });
 
+  it('ТЗ ред. 282: без суммы главная — «Указать сумму»; «Отметить сданным» — с причиной «Сначала укажите сумму»', () => {
+    const money = actor({}, { taxpay: true, payFirst: true });
+    const noSum = report();
+    expect(reportCardButtons(noSum, money, t)).toEqual({
+      primary: 'amount',
+      disabled: false,
+      why: null,
+      fix: false,
+      pay: false,
+    });
+    const submit = entry(menu(noSum, money).entries, 'submit')!;
+    expect(submit).toMatchObject({ disabled: true, reason: 'Сначала укажите сумму к уплате' });
+    // «Взять в работу» доступна и без суммы.
+    expect(entry(menu(noSum, money).entries, 'start')?.disabled).toBeFalsy();
+    // Без права «Указывать сумму» — «Отметить сданным», неактивная с той же причиной.
+    expect(
+      reportCardButtons(noSum, { ...money, can: { ...money.can, changeSum: false } }, t),
+    ).toEqual({
+      primary: 'submit',
+      disabled: true,
+      why: 'Сначала укажите сумму к уплате',
+      fix: false,
+      pay: false,
+    });
+    // Нулевой отчёт, статистический, «Уплата», «Не требуется», выключенная политика — правило не действует.
+    expect(reportCardButtons(report({ amount: 0 }), money, t)).toMatchObject({
+      primary: 'submit',
+      disabled: false,
+    });
+    expect(reportCardButtons(report({ act: 'sub' }), money, t).primary).toBe('submit');
+    expect(reportCardButtons(noSum, actor({}, { taxpay: true }), t).primary).toBe('submit');
+    expect(reportCardButtons(noSum, actor({}, { payFirst: true }), t).primary).toBe('submit');
+    expect(reportCardButtons(report({ status: 'not_required' }), money, t).primary).not.toBe(
+      'amount',
+    );
+  });
+
   it('у ждущего оплаты в меню — «Принять деньги» и «Отметить оплаченным»; без права — бледные', () => {
     const r = report({ amount: 500_000, funds: { state: 'short', need: 500_000, short: 400_000 } });
     const on = actor({}, { taxpay: true });
@@ -392,6 +435,58 @@ describe('массовые окна', () => {
     expect(rowNeedsFile(report({ needReceipt: true }), { ...on, confirmOn: false })).toBe(true);
     expect(rowNeedsFile(report({ needFile: true }), { ...on, filesOn: false })).toBe(false);
     expect(rowNeedsReceipt(report({ needReceipt: true }), on)).toBe(true);
+  });
+
+  it('никто не отмечен — причина как в прототипе v190 (без суммы, без оплаты, без файла)', () => {
+    const msg = (missed: number, noSum: number, unpaid: number) =>
+      t(batchNoneKey(missed, noSum, unpaid));
+    expect(msg(0, 2, 0)).toBe('Выбранные отчёты без суммы: сначала укажите сумму к уплате');
+    expect(msg(0, 1, 1)).toBe('Выбранные отчёты не оплачены: «Сдан» ставится после оплаты налога');
+    expect(msg(1, 1, 0)).toBe('Выбранные отчёты без суммы или без оплаты: «Сдан» не ставится');
+    expect(msg(2, 0, 0)).toBe('Все выбранные отчёты требуют файл: сдайте их из карточки');
+    expect(t(batchNoneKey(0, 0, 0))).toBe(t('report.submit.none'));
+  });
+
+  it('уведомление массовой отметки — части в порядке прототипа v190: файл, сумма, оплата', () => {
+    const n = { done: 2, missed: 0, noSum: 0, unpaid: 0 };
+    expect(batchDoneText(t, n)).toBe('Сданными отмечено: 2');
+    expect(batchDoneText(t, { ...n, noSum: 1 })).toBe(
+      'Сданными отмечено: 2; без суммы не отмечено: 1',
+    );
+    expect(batchDoneText(t, { ...n, missed: 1, unpaid: 3 })).toBe(
+      'Сданными отмечено: 2; без файла не отмечено: 1; без оплаты не отмечено: 3',
+    );
+    expect(batchDoneText(t, { done: 1, missed: 2, noSum: 3, unpaid: 4 })).toBe(
+      'Сданными отмечено: 1; без файла не отмечено: 2; без суммы не отмечено: 3; без оплаты не отмечено: 4',
+    );
+  });
+
+  it('окно «Сдан» одного отчёта: сначала обязательный файл, потом пустая сумма (прототип v190 submitDlg)', () => {
+    const card = {
+      act: 'both' as const,
+      status: 'todo' as const,
+      superseded: false,
+      taxpay: true,
+      payFirst: true,
+      fileRequired: false,
+      hasFiles: false,
+      amount: 500_000,
+    };
+    // Поле суммы очистили — «Сдан» не ставится, даже если сумма у отчёта уже была (`subNoSum(r0, null)`).
+    expect(submitDialogProblem(card, null, 0)).toBe('amount');
+    expect(submitDialogProblem({ ...card, amount: null }, null, 0)).toBe('amount');
+    expect(submitDialogProblem(card, 0, 0)).toBeNull();
+    expect(submitDialogProblem(card, 500_000, 0)).toBeNull();
+    // Нет ни файла, ни суммы — сначала файл, как у сервера; файл выбран — дальше сумма.
+    const file = { ...card, fileRequired: true };
+    expect(submitDialogProblem(file, null, 0)).toBe('files');
+    expect(submitDialogProblem(file, null, 1)).toBe('amount');
+    expect(submitDialogProblem({ ...file, hasFiles: true }, 0, 0)).toBeNull();
+    // Без «Сдачи только после оплаты» или «Учёта оплаты налогов», у «Сдачи» и без поля суммы — не мешает.
+    expect(submitDialogProblem({ ...card, payFirst: false }, null, 0)).toBeNull();
+    expect(submitDialogProblem({ ...card, taxpay: false }, null, 0)).toBeNull();
+    expect(submitDialogProblem({ ...card, act: 'sub' }, null, 0)).toBeNull();
+    expect(submitDialogProblem(card, undefined, 0)).toBeNull();
   });
 });
 
@@ -674,6 +769,10 @@ describe('доска отчётов', () => {
       kind: 'refusal',
       text: 'Сначала оплатите налог: к уплате 1\u00a0000\u00a0сом, оплачено 0\u00a0сом',
     });
+    // v190: без суммы — «Сначала укажите сумму к уплате».
+    expect(
+      move(report(), 'status', col('submitted'), actor({}, { taxpay: true, payFirst: true })),
+    ).toEqual({ kind: 'refusal', text: 'Сначала укажите сумму к уплате' });
     // Как в прототипе: у вида «Уплата» сначала «Это только оплата…», и только потом право.
     expect(
       move(report({ act: 'pay' }), 'status', col('submitted'), actor({ changeStatus: false })),

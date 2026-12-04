@@ -198,7 +198,8 @@ export const submitReportsRoute = createRoute({
   responses: {
     ...batchResponses(STATUS_RIGHT),
     200: {
-      description: 'Сколько сделано и сколько пропущено (без файла, без оплаты, по статусу)',
+      description:
+        'Сколько сделано и сколько пропущено (без файла, без суммы, без оплаты, по статусу)',
       content: { 'application/json': { schema: ReportBatchSubmitResult } },
     },
   },

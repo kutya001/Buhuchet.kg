@@ -264,6 +264,21 @@ export function submitNeedsPayment(
   return (sum ?? 0) > 0 && !(r.paid > 0);
 }
 
+/**
+ * «Сдан» только после суммы к уплате (доработки 04.12.2026, ТЗ ред. 282, П5; прототип v190 `subNoSum`): при
+ * тех же условиях, что «Сдача после оплаты», отчёт «Сдача + уплата» без суммы «Сдан» не получает; 0 —
+ * нулевой отчёт. Не у «Не требуется» и не у прежней версии уточнённого; сданные раньше без суммы остаются
+ * сданными — правило проверяется только при отметке «Сдан».
+ */
+export function submitNeedsSum(
+  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'superseded'>,
+  payFirst: boolean,
+  sum: Tyiyn | null = r.sum,
+): boolean {
+  if (!payFirst || r.superseded || r.status === 'not_required' || r.act !== 'both') return false;
+  return sum === null;
+}
+
 /** Причина «Сначала оплатите налог: к уплате 5 000 сом, оплачено 0 сом» (прототип `subPayWhy`). */
 export function submitPaymentReason(
   r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'superseded'>,

@@ -8,6 +8,7 @@ import {
   parseSom,
   pluralForm,
   reportHasAmount,
+  submitNeedsSum,
 } from '@buhuchet/domain';
 import {
   isRecordChanged,
@@ -46,7 +47,7 @@ import { ReportTaxBox, useReportTaxBox } from '../kpi/kpi-tax-box';
 import { InfoTip } from '../kpi/kpi-table';
 import { useErrorText, useT } from '../l10n/provider';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
-import { payFirstWhy } from '../money/report-money';
+import { payFirstNeedsPay, payFirstNeedsSum } from '../money/report-money';
 import {
   amountFormOf,
   readAmount,
@@ -395,6 +396,27 @@ function amountErrors(t: Translate, read: ReturnType<typeof readAmount>): Amount
     : { amount: t('report.amount.invalid') };
 }
 
+/**
+ * Что мешает «Отметить сданным» одного отчёта, когда дата и поля суммы уже прочитаны (прототип v190
+ * submitDlg): сначала обязательный файл, потом пустая сумма — тот же порядок, что у сервера; null — можно.
+ * `amount` — сумма из поля (null — поле пустое, даже если у отчёта сумма уже была: `subNoSum(r0, null)`),
+ * `undefined` — поля суммы нет. Пустая сумма — «Сдан» не ставится, файлы не загружаются.
+ * `hasFiles`, а не список: без права «Просматривать файлы» имён файлов в карточке нет.
+ */
+export const submitDialogProblem = (
+  card: Pick<
+    ReportCard,
+    'act' | 'status' | 'superseded' | 'taxpay' | 'payFirst' | 'fileRequired' | 'hasFiles' | 'amount'
+  >,
+  amount: number | null | undefined,
+  picked: number,
+): 'files' | 'amount' | null => {
+  if (card.fileRequired && !card.hasFiles && picked === 0) return 'files';
+  const facts = { ...card, sum: card.amount };
+  if (amount === null && submitNeedsSum(facts, card.taxpay && card.payFirst, null)) return 'amount';
+  return null;
+};
+
 interface CardDialogProps {
   card: ReportCard;
   open: boolean;
@@ -457,9 +479,9 @@ export function ReportSubmitDialog({
     const read = withAmount ? readAmount(card.lineDefs, form, false) : null;
     const bad = read && amountErrors(t, read);
     if (bad) return setErrors(bad);
-    // `hasFiles`, а не список: без права «Просматривать файлы» имён файлов в карточке нет.
-    if (card.fileRequired && !card.hasFiles && picked.length === 0)
-      return setErrors({ files: t('err.report_file_required') });
+    const problem = submitDialogProblem(card, read?.ok ? read.amount : undefined, picked.length);
+    if (problem === 'files') return setErrors({ files: t('err.report_file_required') });
+    if (problem === 'amount') return setErrors({ amount: t('err.report_sum_required') });
     setBusy(true);
     const files = await uploadPicked(t, errorText, card.id, picked);
     if (!files.ok) {
@@ -630,19 +652,41 @@ export function ReportSubmitDialog({
             </FormMore>
           ) : null}
         </FormGrid>
-        {card.taxpay &&
-        card.payFirst &&
-        card.act === 'both' &&
-        card.amount === null &&
-        !(card.paid > 0) ? (
-          <Note icon="lock">{t('report.pay_first.submit_note')}</Note>
-        ) : null}
       </div>
     </Modal>
   );
 }
 
 /* ───────────── Массово «Отметить сданными» ───────────── */
+
+/**
+ * Ни один не отмечен — почему (прототип v190 submitDlg): только «Нет суммы», есть «Нет оплаты», «Нет суммы»
+ * вместе с «нужен файл», только «нужен файл» или ничего из этого (отчёты уже не в работе).
+ */
+export const batchNoneKey = (missed: number, noSum: number, unpaid: number) =>
+  noSum && !unpaid && !missed
+    ? 'report.pay_first.all_no_sum'
+    : unpaid
+      ? 'report.pay_first.all_unpaid'
+      : noSum
+        ? 'report.pay_first.all_no_sum_or_pay'
+        : missed
+          ? 'report.submit.all_need_file'
+          : 'report.submit.none';
+
+/** «Сданными отмечено: N; без файла …; без суммы …; без оплаты не отмечено: M» (прототип v190 submitDlg). */
+export const batchDoneText = (
+  t: Translate,
+  n: { done: number; missed: number; noSum: number; unpaid: number },
+) =>
+  [
+    t('report.submit.done_many', { n: n.done }),
+    n.missed ? t('report.submit.skip_file', { n: n.missed }) : '',
+    n.noSum ? t('report.submit.skip_sum', { n: n.noSum }) : '',
+    n.unpaid ? t('report.submit.skip_pay', { n: n.unpaid }) : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
 
 /** Файл обязателен, а файлов нет: в массовом окне строка помечена и не отмечается (прототип needF). */
 export const rowNeedsFile = (r: ReportRow, o: { confirmOn: boolean; filesOn: boolean }) =>
@@ -690,8 +734,11 @@ export function ReportBatchSubmitDialog({
   const [busy, setBusy] = useState(false);
   const needFile = (r: ReportRow) => rowNeedsFile(r, { confirmOn, filesOn });
   const skip = rows.filter(needFile).length;
-  // «Нет оплаты»: при «Сдаче только после оплаты» такие не отмечаются (прототип subNeedPay).
-  const needPay = (r: ReportRow) => !needFile(r) && !!payFirstWhy(t, r, payFirst);
+  // «Нет суммы» и «Нет оплаты»: при «Сдаче только после оплаты» такие не отмечаются — их пропускает сервер;
+  // сумму можно вписать в таблице (прототип v190 subNoSum, subNeedPay).
+  const needSum = (r: ReportRow) => !needFile(r) && payFirstNeedsSum(r, payFirst);
+  const needPay = (r: ReportRow) => !needFile(r) && payFirstNeedsPay(r, payFirst);
+  const noSum = rows.filter(needSum).length;
   const unpaid = rows.filter(needPay).length;
 
   const submit = async () => {
@@ -719,29 +766,16 @@ export function ReportBatchSubmitDialog({
     if (!out?.success) return void toast(t('err.unknown'), { bad: true });
     onDone();
     onClose();
-    const { done, skippedFile, skippedPay } = out.data;
+    const { done, skippedFile, skippedPay, skippedSum } = out.data;
     const missed = skippedFile + skip;
     if (!done)
-      return void toast(
-        t(
-          skippedPay
-            ? 'report.pay_first.all_unpaid'
-            : missed
-              ? 'report.submit.all_need_file'
-              : 'report.submit.none',
-        ),
-        { bad: true, icon: 'alert' },
-      );
-    toast(
-      missed && skippedPay
-        ? t('report.submit.done_many_skip_both', { n: done, m: missed, k: skippedPay })
-        : skippedPay
-          ? t('report.submit.done_many_skip_pay', { n: done, m: skippedPay })
-          : missed
-            ? t('report.submit.done_many_skip', { n: done, m: missed })
-            : t('report.submit.done_many', { n: done }),
-      { icon: 'send' },
-    );
+      return void toast(t(batchNoneKey(missed, skippedSum, skippedPay)), {
+        bad: true,
+        icon: 'alert',
+      });
+    toast(batchDoneText(t, { done, missed, noSum: skippedSum, unpaid: skippedPay }), {
+      icon: 'send',
+    });
   };
 
   return (
@@ -782,6 +816,13 @@ export function ReportBatchSubmitDialog({
             )}
           </Field>
         </FormGrid>
+        {noSum ? (
+          <Note tone="warn" icon="coins">
+            {t('report.pay_first.no_sum_note', {
+              n: t(`report.count.${pluralForm(noSum)}`, { n: noSum }),
+            })}
+          </Note>
+        ) : null}
         {unpaid ? (
           <Note tone="warn" icon="lock">
             {t('report.pay_first.batch_note', {
@@ -809,6 +850,10 @@ export function ReportBatchSubmitDialog({
                   {needPay(r) ? (
                     <Pill tone="warn" size="sm" icon="lock">
                       {t('report.pay_first.pill')}
+                    </Pill>
+                  ) : needSum(r) ? (
+                    <Pill tone="warn" size="sm" icon="coins">
+                      {t('report.pay_first.no_sum_pill')}
                     </Pill>
                   ) : null}
                   {needFile(r) ? (

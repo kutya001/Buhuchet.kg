@@ -31,6 +31,7 @@ describe('«Показать как»: элементы прототипа на 
     // «Сделать сейчас» в показах сдачи и подтверждения — главная кнопка карточки отчёта.
     expect(productTarget('#rc-main')).toContain('[data-report-button="submit"]');
     expect(productTarget('#rc-main')).toContain('[data-report-button="confirm"]');
+    expect(productTarget('#rc-main')).toContain('[data-report-button="amount"]');
     // Карточка контрагента: «сменить» ответственного и блок «Страница контрагента».
     expect(productTarget('#cp-resp')).toBe('[data-cp-resp]');
     // Блок свёрнут (v137): цель — сам блок, а кнопки у свёрнутого — строка, которая его раскрывает.

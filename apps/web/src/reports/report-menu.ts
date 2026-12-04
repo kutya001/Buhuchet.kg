@@ -7,6 +7,7 @@ import {
   reportSubmittable,
   reportWaiting,
   scaleNext,
+  submitNeedsSum,
   type ReportFacts,
 } from '@buhuchet/domain';
 import { formatSomWithUnit } from '@buhuchet/domain';
@@ -271,11 +272,12 @@ function rollbackItem(
 }
 
 /**
- * Кнопки внизу карточки (прототип openReport, `primary`, `payBtn`): «Отметить сданным», «Подтвердить»
- * или «Отметить оплаченным» (у ждущего оплаты, когда сдавать и подтверждать нечего).
+ * Кнопки внизу карточки (прототип openReport, `primary`, `payBtn`): «Указать сумму» (у «Сдачи + уплаты»
+ * без суммы, когда «Сдан» — только после суммы, прототип v190), «Отметить сданным», «Подтвердить» или
+ * «Отметить оплаченным» (у ждущего оплаты, когда сдавать и подтверждать нечего).
  */
 export interface ReportCardButtons {
-  primary: 'submit' | 'confirm' | 'pay' | null;
+  primary: 'amount' | 'submit' | 'confirm' | 'pay' | null;
   /** «Отметить сданным» без права «Менять статус сдачи» или без оплаты — видна, но недоступна. */
   disabled: boolean;
   /** Почему недоступна (подсказка). */
@@ -294,6 +296,12 @@ export function reportCardButtons(
   const facts = reportFacts(r);
   const payOk = actor.taxpay && reportWaitsPayment(r);
   if (reportSubmittable(facts)) {
+    const noSum = submitNeedsSum(
+      { ...r, sum: r.amount, superseded: r.superseded ?? false },
+      actor.taxpay && actor.payFirst,
+    );
+    if (noSum && actor.can.changeSum)
+      return { primary: 'amount', disabled: false, why: null, fix: false, pay: false };
     const why = payFirstWhy(t, r, actor.taxpay && actor.payFirst);
     return {
       primary: 'submit',

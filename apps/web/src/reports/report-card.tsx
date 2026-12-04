@@ -9,6 +9,7 @@ import {
   formatSomWithUnit,
   reportHasAmount,
   type IsoDate,
+  type UiTextKey,
 } from '@buhuchet/domain';
 import type { ReportCard as Card, ReportRow } from '@buhuchet/shared';
 import {
@@ -35,6 +36,7 @@ import {
   Timeline,
   useToast,
   type ActionEntry,
+  type IconName,
   type KeyValueItem,
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -47,6 +49,7 @@ import {
   PayFirstNote,
   PaymentMini,
   PaymentScale,
+  payFirstNeedsPay,
   payFirstWhy,
   paymentEvents,
   ScheduleBox,
@@ -69,6 +72,7 @@ import {
   reportScaleBack,
   reportScaleSteps,
   type ReportActor,
+  type ReportCardButtons,
 } from './report-menu';
 import { reportQuery, responsibleOptionsQuery } from './reports-data';
 
@@ -423,6 +427,17 @@ function ScaleBox({
   );
 }
 
+/** Главная кнопка внизу карточки: значок и подпись (прототип openReport, `primary`). */
+const PRIMARY: Record<
+  NonNullable<ReportCardButtons['primary']>,
+  { icon: IconName; label: UiTextKey }
+> = {
+  amount: { icon: 'coins', label: 'report.act.amount' },
+  submit: { icon: 'send', label: 'report.act.submit' },
+  confirm: { icon: 'check', label: 'report.act.confirm' },
+  pay: { icon: 'wallet', label: 'report.act.mark_paid' },
+};
+
 /**
  * Карточка отчёта (ТЗ «Отчеты для сдачи» → «Карточка отчёта», «Подтверждение сдачи»; прототип v134
  * modules/report-card.js, `openReport`; решение заказчика 17.11.2026 «Меньше текста, понятнее,
@@ -433,7 +448,8 @@ function ScaleBox({
  * причина «Сначала оплатите налог», возврат на исправление, сумма со строками, «Срок оплаты», «Деньги
  * контрагента», пеня с «?», свёрнутые «Подробности», график оплаты, «Версии» (строка открывает другую
  * версию), «Файлы» и свёрнутая «История» (статусы и «Изменения»). Внизу один ряд: «Действия» и следующий
- * шаг — «Отметить сданным», «Подтвердить» с «На исправление» или «Отметить оплаченным»; «Принять
+ * шаг — «Указать сумму» (прототип v190), «Отметить сданным», «Подтвердить» с «На исправление» или
+ * «Отметить оплаченным»; «Принять
  * деньги» и прочее — в «Действиях».
  */
 export function ReportCardWindow({
@@ -605,23 +621,8 @@ export function ReportCardWindow({
               title={buttons.disabled ? (buttons.why ?? undefined) : undefined}
               onClick={() => onAction(buttons.primary!, r)}
             >
-              <Icon
-                name={
-                  buttons.primary === 'submit'
-                    ? 'send'
-                    : buttons.primary === 'pay'
-                      ? 'wallet'
-                      : 'check'
-                }
-                size="sm"
-              />
-              {t(
-                buttons.primary === 'submit'
-                  ? 'report.act.submit'
-                  : buttons.primary === 'pay'
-                    ? 'report.act.mark_paid'
-                    : 'report.act.confirm',
-              )}
+              <Icon name={PRIMARY[buttons.primary].icon} size="sm" />
+              {t(PRIMARY[buttons.primary].label)}
             </button>
           ) : null}
         </>
@@ -702,7 +703,8 @@ function CardBody({
   // Суммы ещё нет и денег не было — одна строка с «Указать» вместо четырёх пустых плиток (прототип `sumNo`).
   const sumNone = sums && r.amount === null && !(r.received > 0) && !(r.paid > 0);
   const payHistory = money ? historyView(t, 'payment', paymentEvents(t, r), now) : null;
-  const why = OPEN_REPORT_STATUSES.has(r.status) ? payFirstWhy(t, r, r.taxpay && r.payFirst) : '';
+  // «Сначала оплатите налог: осталось …» — только у ждущего оплаты (прототип v190 subPayNote: subNeedPay).
+  const needPay = OPEN_REPORT_STATUSES.has(r.status) && payFirstNeedsPay(r, r.taxpay && r.payFirst);
   const scales = r.act !== 'pay' || money;
   const kv = cardItems(t, r, { sums, onReceive });
 
@@ -768,7 +770,7 @@ function CardBody({
       ) : sums ? (
         <SumsBox t={t} r={r} />
       ) : null}
-      {why ? <PayFirstNote t={t} r={r} /> : null}
+      {needPay ? <PayFirstNote t={t} r={r} /> : null}
       <FixBox t={t} r={r} />
       <Box>
         {kv.length > 0 ? <KeyValues items={kv} /> : null}

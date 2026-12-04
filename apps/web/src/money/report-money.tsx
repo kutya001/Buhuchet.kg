@@ -7,6 +7,7 @@ import {
   monthLabel,
   pluralForm,
   submitNeedsPayment,
+  submitNeedsSum,
   type YearMonth,
 } from '@buhuchet/domain';
 import { fileDownloadPath, type ReportCard, type ReportRow } from '@buhuchet/shared';
@@ -41,7 +42,18 @@ export const reportWaitsPayment = (r: ReportRow & { superseded?: boolean }) =>
   r.status !== 'not_required' &&
   !r.superseded;
 
-/** «Сначала оплатите налог: к уплате 5 000 сом, оплачено 0 сом» (прототип subPayWhy); пусто — можно. */
+/** «Сдан» ждёт оплаты налога (прототип subNeedPay): у отчёта без суммы — нет, ему сначала нужна сумма. */
+export const payFirstNeedsPay = (r: ReportRow & { superseded?: boolean }, payFirst: boolean) =>
+  submitNeedsPayment({ ...r, sum: r.amount, superseded: r.superseded ?? false }, payFirst);
+
+/** «Сдан» ждёт суммы к уплате (прототип v190 subNoSum): «Нет суммы» в массовой отметке. */
+export const payFirstNeedsSum = (r: ReportRow & { superseded?: boolean }, payFirst: boolean) =>
+  submitNeedsSum({ ...r, sum: r.amount, superseded: r.superseded ?? false }, payFirst);
+
+/**
+ * Почему «Сдан» пока нельзя (прототип subPayWhy): «Сначала укажите сумму к уплате» (v190 subNoSum) или
+ * «Сначала оплатите налог: к уплате 5 000 сом, оплачено 0 сом»; пусто — можно.
+ */
 export function payFirstWhy(
   t: Translate,
   r: ReportRow & { superseded?: boolean },
@@ -49,6 +61,7 @@ export function payFirstWhy(
   sum: number | null = r.amount,
 ): string {
   const facts = { ...r, sum: r.amount, superseded: r.superseded ?? false };
+  if (submitNeedsSum(facts, payFirst, sum)) return t('report.pay_first.no_sum');
   if (!submitNeedsPayment(facts, payFirst, sum)) return '';
   return t('report.pay_first.why', {
     amount: formatSomWithUnit(sum ?? 0),

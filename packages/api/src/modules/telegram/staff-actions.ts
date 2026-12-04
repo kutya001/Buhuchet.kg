@@ -182,6 +182,8 @@ function reportDoneRefusal(
 ): TelegramTemplateKey | null {
   const amount = r.amount === null ? null : Number(r.amount);
   const paid = Number(r.paid);
+  // Сначала сумма, потом оплата (прототип v190 `tgRepDoneWhy`, ТЗ ред. 283).
+  if (reportHasAmount(r.act) && amount === null) return 'tgActRepSum';
   if (
     submitNeedsPayment(
       { act: r.act, status: r.status, sum: amount, paid, superseded: r.superseded },
@@ -190,7 +192,6 @@ function reportDoneRefusal(
   ) {
     return 'tgActRepPay';
   }
-  if (reportHasAmount(r.act) && amount === null) return 'tgActRepSum';
   if (r.revision > 0 && paid > (amount ?? 0)) return 'tgActRepSite';
   // Виду нужен файл, а «Файлы в карточках» выключены: прикрепить нечем — на сайт.
   if ((type.needFile || (!rc.confirmOn && type.needReceipt)) && !rc.filesOn) return 'tgActRepSite';

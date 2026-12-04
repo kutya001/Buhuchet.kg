@@ -393,7 +393,7 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
         { ...act(), texts },
       ),
     );
-    expect(res).toEqual({ done: 1, skippedFile: 0, skipped: 0, skippedPay: 1 });
+    expect(res).toEqual({ done: 1, skippedFile: 0, skipped: 0, skippedPay: 1, skippedSum: 0 });
     expect(await reportOf(cpOrg, 'nds', '2026-08-01')).toMatchObject({
       status: aug.status,
       amount: som(1_200),
@@ -412,6 +412,54 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
       }),
     );
     expect(off).toMatchObject({ done: 1, skippedPay: 0 });
+  });
+
+  it('ТЗ ред. 282: «Сдача + уплата» без суммы — «Сдан» нельзя ни окном, ни массово; 0 — нулевой отчёт', async () => {
+    const sep = await reportOf(cpOrg, 'soc', '2026-09-01');
+    expect(sep).toMatchObject({ amount: null, status: 'todo' });
+    const one = (id: string, version: number, amount: number | null, patch = {}) =>
+      inA((tx) =>
+        submitReport(
+          tx,
+          id,
+          { date: TODAY, amount, lines: null, repeat: false, fileIds: [] },
+          { ...act(patch), version, texts },
+        ),
+      );
+    await expect(one(sep.id, sep.version, null)).rejects.toEqual(
+      expect.objectContaining({ code: 'report_sum_required', status: 400, field: 'amount' }),
+    );
+    const many = (amount: number | null) =>
+      inA((tx) =>
+        submitReports(tx, [{ id: sep.id, version: sep.version, amount }], TODAY, {
+          ...act(),
+          texts,
+        }),
+      );
+    expect(await many(null)).toEqual({
+      done: 0,
+      skippedFile: 0,
+      skipped: 0,
+      skippedPay: 0,
+      skippedSum: 1,
+    });
+    // Пропущенный не меняется: ни статуса, ни версии, ни истории.
+    expect(await reportOf(cpOrg, 'soc', '2026-09-01')).toMatchObject({
+      status: 'todo',
+      amount: null,
+      version: sep.version,
+    });
+    expect(await inA((tx) => readHistory(tx, 'report', sep.id))).toEqual([]);
+    // Сумма из таблицы окна — 0: нулевой отчёт сдаётся сразу.
+    expect(await many(0)).toMatchObject({ done: 1, skippedSum: 0 });
+    expect(await reportOf(cpOrg, 'soc', '2026-09-01')).toMatchObject({
+      status: 'submitted',
+      amount: 0,
+    });
+    // Без «Сдачи только после оплаты» правило не действует.
+    const oct = await reportOf(cpOrg, 'soc', '2026-10-01');
+    const off = await one(oct.id, oct.version, null, { payFirst: false });
+    expect(off.report).toMatchObject({ status: 'submitted', amount: null });
   });
 
   it('п. 73: у контрагента 1 000, к уплате 5 000 — «Оплатил контрагент сам» отмечено, остаток не меняется', async () => {

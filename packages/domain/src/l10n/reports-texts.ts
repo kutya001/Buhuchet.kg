@@ -330,10 +330,6 @@ export const REPORTS_TEXTS = {
     section: S,
   },
   'report.submit.done_many': { ru: 'Сданными отмечено: {n}', section: S },
-  'report.submit.done_many_skip': {
-    ru: 'Сданными отмечено: {n}; без файла не отмечено: {m}',
-    section: S,
-  },
   'report.submit.none': {
     ru: 'Среди выбранных нет отчётов, которые можно сдать',
     section: S,
@@ -567,6 +563,7 @@ export const REPORTS_TEXTS = {
   'err.report_no_amount': { ru: REPORT_MESSAGES.report_no_amount, section: E },
   'err.report_amount_not_required': { ru: REPORT_MESSAGES.report_amount_not_required, section: E },
   'err.report_amount_required': { ru: REPORT_MESSAGES.report_amount_required, section: E },
+  'err.report_sum_required': { ru: REPORT_MESSAGES.report_sum_required, section: E },
   'err.report_lines_invalid': { ru: REPORT_MESSAGES.report_lines_invalid, section: E },
   'err.report_rollback_superseded': { ru: REPORT_MESSAGES.report_rollback_superseded, section: E },
   'err.report_rollback_none': { ru: REPORT_MESSAGES.report_rollback_none, section: E },
