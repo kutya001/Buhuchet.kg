@@ -376,7 +376,8 @@ test.describe('Списки: UnifiedDataGrid', () => {
     await expect(grid.locator('[data-chip="group"]')).toHaveCount(0);
     await expect(grid.locator('[data-grid-chips]')).toHaveCount(0);
     await expect(grid.locator('[data-group-level="0"]')).toHaveCount(0);
-    await expect(grid.locator('[data-id]').first()).toBeVisible();
+    // Список без поиска: видны и сотрудники без слова теста.
+    await expect(grid.locator('[data-id]').filter({ hasNotText: word }).first()).toBeVisible();
   });
   test('фильтр-галочки: значений больше, чем показано, — «Найти значение» ищет по всем, «Выбрать все» отмечает и не показанные', async ({
     page,
