@@ -58,3 +58,6 @@
 .ktx-row .grow{min-width:200px}
 .ktx-row .grow>.hint{display:block}
 .ktx-row b{font-variant-numeric:tabular-nums}
+.ktx-ip{display:flex;flex-direction:column;gap:6px}
+.ktx>*+.ktx-ip{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border)}
+.ktx-ip .check-row{margin:0;padding:2px 0;border-bottom:0}
