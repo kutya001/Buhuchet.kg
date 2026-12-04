@@ -112,6 +112,7 @@ function wageColumns(t: Translate, names: ReadonlyMap<string, string>): GridColu
       type: 'text',
       width: 260,
       text: (w) => officesText(w, names),
+      emptyCell: true,
       cell: (w) =>
         w.offices.length ? (
           officesText(w, names)
@@ -133,6 +134,7 @@ function wageColumns(t: Translate, names: ReadonlyMap<string, string>): GridColu
       width: 130,
       numeric: true,
       text: sumText,
+      emptyCell: true,
       cell: (w) =>
         w.amount === null ? (
           <span className="text-faint">{t('pdicts.smz.no_sum')}</span>
