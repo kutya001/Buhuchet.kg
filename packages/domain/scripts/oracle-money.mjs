@@ -1,7 +1,7 @@
 // Эталон для денег по отчётам: статус оплаты, график оплаты, сверка денег контрагента («Получено от
 // контрагента», «Достаточно» / «Недостача», свободный остаток), просрочка оплаты, «Сдан» только после
 // оплаты и окно «Отметить оплаченным» (прототип core/derive.js `derive`, core/org.js `schedule`,
-// ui/status-scale.js `subNeedPay`, `subPayWhy`, `payDlg`). Данные — отчёты и операции demoDB.json и тот
+// ui/status-scale.js `subNeedPay`, `subNoSum` (v190), `subPayWhy`, `payDlg`). Данные — отчёты и операции demoDB.json и тот
 // же набор с правками, которые проходят остальные ветки (оплатил сам, уточнённый, «Уплата», возвраты,
 // обратные записи, переводы, отрицательный остаток); «сегодня» — две даты. Вход записывается полями
 // продукта. Запуск: node packages/domain/scripts/oracle-money.mjs — пишет
@@ -54,7 +54,7 @@ const source = `
   ${pick(ORG, /^const (inService|cpStatus|curTariff)=/)}
   ${['schedule', 'tariffAt', 'feeDue', 'feeMonths', 'feeCharge'].map((n) => block(ORG, n)).join('\n')}
   ${read('spec/prototype/src/js/core/derive.js').replace("'use strict';", '')}
-  ${pick(SCALE, /^const (payFirstOn|subNeedPay|subPayWhy)=/)}
+  ${pick(SCALE, /^const (payFirstOn|subNoSum|SUB_NOSUM|subNeedPay|subPayWhy)=/)}
   ${pick(CARD, /^const OPK=/)}
   function moneyTab(c, pm) {
     ${moneyTab}
@@ -162,6 +162,8 @@ function run(db, today) {
       schedules: Object.fromEntries(taxed.filter((r) => schedule(r).length > 1).map((r) => [r.id, schedule(r).map((x) => j(x.due, t(x.amount), t(x.paid)))])),
       // отчёт | нужна оплата при сумме отчёта, 4 000 сом, 0 | причина при сумме отчёта
       submit: taxed.map((r) => j(r.id, ...sentSums.map((s) => subNeedPay(r, s)), subPayWhy(r))),
+      // v190: отчёт | «Сдан» ждёт суммы при сумме отчёта, пустой, 0 и 4 000 сом
+      noSum: taxed.map((r) => j(r.id, ...[undefined, null, 0, 4000].map((s) => subNoSum(r, s)))),
       // отчёт | сумма по умолчанию | «Оплатил сам» включён | ошибки без «Оплатил сам»: 0, 1 сом, остаток + 1 сом
       pay: taxed.filter((r) => r.sum > 0 && r.paid < r.sum && r.status !== 'Не требуется').map((r) => {
         const c = CPM[r.cp];

@@ -208,32 +208,39 @@ export const TAX_MONEY_TEXTS = {
     section: R,
   },
   'report.pay_first.left': { ru: 'Сначала оплатите налог: осталось {amount}', section: R },
-  'report.pay_first.submit_note': {
-    ru: 'Сначала оплата налога, потом «Сдан». Нулевой отчёт — впишите 0.',
-    section: R,
-  },
   'report.pay_first.saved': {
     ru: '{why}. Сумма сохранена: примите деньги и отметьте оплату, потом «Сдан».',
     section: R,
   },
   'report.pay_first.batch_note': {
-    ru: '{n} без оплаты помечены «Нет оплаты» и не отмечаются: «Сдан» ставится после оплаты налога.',
+    ru: '{n} с пометкой «Нет оплаты»: «Сдан» ставится после оплаты налога.',
     section: R,
   },
   'report.pay_first.pill': { ru: 'Нет оплаты', section: R },
+  // Доработки 04.12.2026 (прототип v190 subNoSum): «Сдан» у «Сдачи + уплаты» — только после суммы к уплате.
+  'report.pay_first.no_sum': { ru: 'Сначала укажите сумму к уплате', section: R },
+  'report.pay_first.no_sum_pill': { ru: 'Нет суммы', section: R },
+  'report.pay_first.no_sum_note': {
+    ru: '«Нет суммы» — {n}: впишите сумму в таблице (0 — нулевой отчёт), без суммы «Сдан» не ставится.',
+    section: R,
+  },
+  'report.pay_first.all_no_sum': {
+    ru: 'Выбранные отчёты без суммы: сначала укажите сумму к уплате',
+    section: R,
+  },
+  'report.pay_first.all_no_sum_or_pay': {
+    ru: 'Выбранные отчёты без суммы или без оплаты: «Сдан» не ставится',
+    section: R,
+  },
   'report.pay_first.scale_hint': { ru: '«Сдан»: {why}', section: R },
   'report.pay_first.all_unpaid': {
     ru: 'Выбранные отчёты не оплачены: «Сдан» ставится после оплаты налога',
     section: R,
   },
-  'report.submit.done_many_skip_pay': {
-    ru: 'Сданными отмечено: {n}; без оплаты не отмечено: {m}',
-    section: R,
-  },
-  'report.submit.done_many_skip_both': {
-    ru: 'Сданными отмечено: {n}; без файла не отмечено: {m}; без оплаты не отмечено: {k}',
-    section: R,
-  },
+  // «Сданными отмечено: N» и через «; » — сколько не отмечено и почему (прототип v190 submitDlg).
+  'report.submit.skip_file': { ru: 'без файла не отмечено: {n}', section: R },
+  'report.submit.skip_sum': { ru: 'без суммы не отмечено: {n}', section: R },
+  'report.submit.skip_pay': { ru: 'без оплаты не отмечено: {n}', section: R },
 
   // Карточка отчёта: суммы, график оплаты, деньги контрагента
   'report.money.self_paid': { ru: 'оплатил контрагент сам: {amount}', section: R },

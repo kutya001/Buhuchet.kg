@@ -8,6 +8,7 @@ import {
   parseSom,
   pluralForm,
   reportHasAmount,
+  submitNeedsSum,
 } from '@buhuchet/domain';
 import {
   isRecordChanged,
@@ -46,7 +47,7 @@ import { ReportTaxBox, useReportTaxBox } from '../kpi/kpi-tax-box';
 import { InfoTip } from '../kpi/kpi-table';
 import { useErrorText, useT } from '../l10n/provider';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
-import { payFirstWhy } from '../money/report-money';
+import { payFirstNeedsPay, payFirstNeedsSum } from '../money/report-money';
 import {
   amountFormOf,
   readAmount,
@@ -457,6 +458,14 @@ export function ReportSubmitDialog({
     const read = withAmount ? readAmount(card.lineDefs, form, false) : null;
     const bad = read && amountErrors(t, read);
     if (bad) return setErrors(bad);
+    // Пустая сумма — «Сдан» не ставится, файлы не загружаются (прототип v190 submitDlg, `subNoSum(r0, null)`).
+    const facts = { ...card, sum: card.amount, superseded: card.superseded };
+    if (
+      read?.ok &&
+      read.amount === null &&
+      submitNeedsSum(facts, card.taxpay && card.payFirst, null)
+    )
+      return setErrors({ amount: t('err.report_sum_required') });
     // `hasFiles`, а не список: без права «Просматривать файлы» имён файлов в карточке нет.
     if (card.fileRequired && !card.hasFiles && picked.length === 0)
       return setErrors({ files: t('err.report_file_required') });
@@ -630,19 +639,27 @@ export function ReportSubmitDialog({
             </FormMore>
           ) : null}
         </FormGrid>
-        {card.taxpay &&
-        card.payFirst &&
-        card.act === 'both' &&
-        card.amount === null &&
-        !(card.paid > 0) ? (
-          <Note icon="lock">{t('report.pay_first.submit_note')}</Note>
-        ) : null}
       </div>
     </Modal>
   );
 }
 
 /* ───────────── Массово «Отметить сданными» ───────────── */
+
+/**
+ * Ни один не отмечен — почему (прототип v190 submitDlg): только «Нет суммы», есть «Нет оплаты», «Нет суммы»
+ * вместе с «нужен файл», только «нужен файл» или ничего из этого (отчёты уже не в работе).
+ */
+export const batchNoneKey = (missed: number, noSum: number, unpaid: number) =>
+  noSum && !unpaid && !missed
+    ? 'report.pay_first.all_no_sum'
+    : unpaid
+      ? 'report.pay_first.all_unpaid'
+      : noSum
+        ? 'report.pay_first.all_no_sum_or_pay'
+        : missed
+          ? 'report.submit.all_need_file'
+          : 'report.submit.none';
 
 /** Файл обязателен, а файлов нет: в массовом окне строка помечена и не отмечается (прототип needF). */
 export const rowNeedsFile = (r: ReportRow, o: { confirmOn: boolean; filesOn: boolean }) =>
@@ -690,8 +707,11 @@ export function ReportBatchSubmitDialog({
   const [busy, setBusy] = useState(false);
   const needFile = (r: ReportRow) => rowNeedsFile(r, { confirmOn, filesOn });
   const skip = rows.filter(needFile).length;
-  // «Нет оплаты»: при «Сдаче только после оплаты» такие не отмечаются (прототип subNeedPay).
-  const needPay = (r: ReportRow) => !needFile(r) && !!payFirstWhy(t, r, payFirst);
+  // «Нет суммы» и «Нет оплаты»: при «Сдаче только после оплаты» такие не отмечаются — их пропускает сервер;
+  // сумму можно вписать в таблице (прототип v190 subNoSum, subNeedPay).
+  const needSum = (r: ReportRow) => !needFile(r) && payFirstNeedsSum(r, payFirst);
+  const needPay = (r: ReportRow) => !needFile(r) && payFirstNeedsPay(r, payFirst);
+  const noSum = rows.filter(needSum).length;
   const unpaid = rows.filter(needPay).length;
 
   const submit = async () => {
@@ -719,29 +739,21 @@ export function ReportBatchSubmitDialog({
     if (!out?.success) return void toast(t('err.unknown'), { bad: true });
     onDone();
     onClose();
-    const { done, skippedFile, skippedPay } = out.data;
+    const { done, skippedFile, skippedPay, skippedSum } = out.data;
     const missed = skippedFile + skip;
     if (!done)
-      return void toast(
-        t(
-          skippedPay
-            ? 'report.pay_first.all_unpaid'
-            : missed
-              ? 'report.submit.all_need_file'
-              : 'report.submit.none',
-        ),
-        { bad: true, icon: 'alert' },
-      );
-    toast(
-      missed && skippedPay
-        ? t('report.submit.done_many_skip_both', { n: done, m: missed, k: skippedPay })
-        : skippedPay
-          ? t('report.submit.done_many_skip_pay', { n: done, m: skippedPay })
-          : missed
-            ? t('report.submit.done_many_skip', { n: done, m: missed })
-            : t('report.submit.done_many', { n: done }),
-      { icon: 'send' },
-    );
+      return void toast(t(batchNoneKey(missed, skippedSum, skippedPay)), {
+        bad: true,
+        icon: 'alert',
+      });
+    // «Сданными отмечено: N; без файла …; без суммы …; без оплаты не отмечено: M» (прототип v190).
+    const parts = [
+      t('report.submit.done_many', { n: done }),
+      missed ? t('report.submit.skip_file', { n: missed }) : '',
+      skippedSum ? t('report.submit.skip_sum', { n: skippedSum }) : '',
+      skippedPay ? t('report.submit.skip_pay', { n: skippedPay }) : '',
+    ];
+    toast(parts.filter(Boolean).join('; '), { icon: 'send' });
   };
 
   return (
@@ -782,6 +794,13 @@ export function ReportBatchSubmitDialog({
             )}
           </Field>
         </FormGrid>
+        {noSum ? (
+          <Note tone="warn" icon="coins">
+            {t('report.pay_first.no_sum_note', {
+              n: t(`report.count.${pluralForm(noSum)}`, { n: noSum }),
+            })}
+          </Note>
+        ) : null}
         {unpaid ? (
           <Note tone="warn" icon="lock">
             {t('report.pay_first.batch_note', {
@@ -809,6 +828,10 @@ export function ReportBatchSubmitDialog({
                   {needPay(r) ? (
                     <Pill tone="warn" size="sm" icon="lock">
                       {t('report.pay_first.pill')}
+                    </Pill>
+                  ) : needSum(r) ? (
+                    <Pill tone="warn" size="sm" icon="coins">
+                      {t('report.pay_first.no_sum_pill')}
                     </Pill>
                   ) : null}
                   {needFile(r) ? (

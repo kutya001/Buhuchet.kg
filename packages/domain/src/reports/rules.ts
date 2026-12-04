@@ -116,6 +116,8 @@ export const REPORT_MESSAGES = {
   report_no_amount: 'У этого вида отчёта суммы нет',
   report_amount_not_required: 'У отчёта «Не требуется» сумма не указывается',
   report_amount_required: 'Введите сумму числом, например 1 250,50',
+  // «Сдан» только после суммы к уплате (доработки 04.12.2026; прототип v190 submitDlg).
+  report_sum_required: 'Укажите сумму к уплате. Нулевой отчёт — 0',
   report_lines_invalid: 'Строки суммы: выручку и налог введите числом не меньше нуля',
   report_rollback_superseded: 'Сначала откатите уточнённую версию отчёта',
   report_rollback_none: 'Откатывать некуда: это первый шаг',

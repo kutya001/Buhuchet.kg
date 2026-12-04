@@ -240,6 +240,15 @@ test.describe('Этап 3: «Расчёт по показателям» в ок�
     });
     expect(off.status(), await off.text()).toBe(200);
     expect((await taxBox(request, nsp.id)).box?.rows[0]).toMatchObject({ role: 'rev', on: false });
+    // ТЗ ред. 282 (прототип v190): без суммы «Отметить сданным» неактивна — сумма 0 заранее, «Подставить
+    // в сумму» окна «Сдан» меняет её на налог по показателям.
+    const fresh = await request.get(`/api/reports/${nsp.id}`);
+    expect(fresh.status(), await fresh.text()).toBe(200);
+    const zero = await request.post(`/api/reports/${nsp.id}/amount`, {
+      headers: { origin },
+      data: { version: ((await fresh.json()) as { version: number }).version, amount: 0 },
+    });
+    expect(zero.status(), await zero.text()).toBe(200);
 
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
     const card = await openCard(

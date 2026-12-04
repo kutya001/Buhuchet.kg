@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { search } from './admin';
 import { cardTab, DEMO_PASSWORD, expandCard, signIn } from './helpers';
@@ -202,7 +201,7 @@ test.describe('Этап 2: деньги по отчётам — поступле
     expect((await cardOf(request, t1)).status).toBe('submitted');
   });
 
-  test('(п. 72) у ЕН за III кв. 2026 ещё нет суммы: «Отметить сданным» открывает окно «Сдан»; ввели 4 000 сом и приложили файл — сумма и файл сохранены, отчёт не отмечен «Сдан», в истории запись «(сдача — после оплаты)»', async ({
+  test('(п. 72, ТЗ ред. 282) у ЕН за III кв. 2026 ещё нет суммы: главная кнопка — «Указать сумму», «Отметить сданным» и шаг «Сдан» неактивны с причиной «Сначала укажите сумму к уплате»; ввели 4 000 сом — сумма сохранена, отчёт не отмечен «Сдан», дальше — «Отметить оплаченным»', async ({
     page,
     request,
     baseURL,
@@ -218,39 +217,48 @@ test.describe('Этап 2: деньги по отчётам — поступле
       month: '2026-07-01',
       due: '2030-01-15',
     });
-    const file = `единый-налог-${Date.now().toString(36)}${randomBytes(3).toString('hex')}.pdf`;
 
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
     await openList(page, isMobile, word);
     const card = await openCard(page, en, name, 'Единый налог, квартальный');
+    const why = 'Сначала укажите сумму к уплате';
+    // Без суммы «Сдан» не ставится (прототип v190): внизу — «Указать сумму», строки «осталось …» нет.
     await expect(card.locator('[data-pay-first]')).toHaveCount(0);
-    await card.locator('[data-report-button="submit"]').click();
-    const dialog = page.getByRole('dialog', { name: 'Отметить отчёт сданным' });
+    await expect(card.locator('[data-report-button]')).toHaveCount(1);
+    await expect(card.locator('[data-report-button="amount"]')).toHaveText('Указать сумму');
+    const scale = card.locator('[data-status-scale]').first();
+    await expect(
+      scale.locator('button[aria-disabled="true"]').filter({ hasText: 'Сдан' }),
+    ).toHaveAttribute('title', why);
+    // В «Действиях» «Отметить сданным» неактивна с той же причиной.
+    await card.locator('[data-report-more]').click();
+    const menu = page.getByRole('menu', { name: 'Действия' });
+    await expect(menu.getByRole('menuitem', { name: 'Отметить сданным' })).toBeDisabled();
+    await expect(menu).toContainText(why);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+
+    await card.locator('[data-report-button="amount"]').click();
+    const dialog = page.getByRole('dialog', { name: 'Сумма к уплате' });
     await dialog.locator('[data-report-amount]').fill('4 000');
-    await dialog.locator('[data-report-files]').setInputFiles({
-      name: file,
-      mimeType: 'application/pdf',
-      buffer: Buffer.from('%PDF-1.4\n%%EOF\n'),
-    });
     await dialog.locator('[data-report-ok]').click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('status').filter({ hasText: 'Сумма сохранена' })).toBeVisible();
 
     expect(await cardOf(request, en)).toMatchObject({ status: 'todo', amount: 400_000 });
-    await expect(card).toContainText(file);
     await expect(sum(card, 'К уплате')).toContainText(som('4 000 сом'));
+    // Сумма есть, оплаты нет — следующий шаг «Отметить оплаченным», «Сдан» — после оплаты.
     await expect(card.locator('[data-report-button="submit"]')).toHaveCount(0);
     await expect(card.locator('[data-report-button="pay"]')).toBeVisible();
     await expect(card.locator('[data-pay-first]')).toContainText(
       som('Сначала оплатите налог: осталось 4 000 сом'),
     );
-    const entry = card
-      .getByRole('list', { name: 'Изменения' })
-      .locator('[data-timeline-item]')
-      .filter({ hasText: '(сдача — после оплаты)' });
-    await expect(entry).toHaveCount(1);
-    await expect(entry).toContainText(som('Сумма к уплате: не указана → 4 000 сом'));
-    await expect(entry).toContainText(file);
+    await expect(
+      card
+        .getByRole('list', { name: 'Изменения' })
+        .locator('[data-timeline-item]')
+        .filter({ hasText: som('Сумма к уплате: не указана → 4 000 сом') }),
+    ).toHaveCount(1);
   });
 
   test('(п. 73) у контрагента на налоги 1 000 сом, а к уплате 5 000 сом: в окне «Отметить оплаченным» «Оплатил контрагент сам» уже включён; после сохранения «Оплачено в бюджет» — 5 000 сом, а «Получено от контрагента» и остаток контрагента не изменились', async ({

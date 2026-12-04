@@ -740,8 +740,14 @@ export const ReportBatchResult = z.object({
 });
 export type ReportBatchResult = z.infer<typeof ReportBatchResult>;
 
-/** Итог массовой «Сдан»: ещё — без оплаты при «Сдаче только после оплаты» («Нет оплаты»). */
-export const ReportBatchSubmitResult = ReportBatchResult.extend({ skippedPay: Count });
+/**
+ * Итог массовой «Сдан»: ещё — без оплаты при «Сдаче только после оплаты» («Нет оплаты») и без суммы при
+ * тех же условиях («Нет суммы», доработки 04.12.2026).
+ */
+export const ReportBatchSubmitResult = ReportBatchResult.extend({
+  skippedPay: Count,
+  skippedSum: Count,
+});
 export type ReportBatchSubmitResult = z.infer<typeof ReportBatchSubmitResult>;
 
 /**

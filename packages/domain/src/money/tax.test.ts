@@ -18,12 +18,13 @@ import {
   scheduleDues,
   schedulePayDue,
   submitNeedsPayment,
+  submitNeedsSum,
   submitPaymentReason,
   type MoneyOpKind,
   type TaxReport,
 } from './tax';
 
-// Эталон — прототип (scripts/oracle-money.mjs): derive, schedule, subNeedPay, subPayWhy, payDlg на
+// Эталон — прототип (scripts/oracle-money.mjs): derive, schedule, subNeedPay, subNoSum, subPayWhy, payDlg на
 // отчётах и операциях demoDB.json и на том же наборе с правками. Строки эталона — поля через «|».
 const calendar = productionCalendar([
   ...Object.entries(fixture.holidays).map(([day, name]) => ({
@@ -161,10 +162,18 @@ describe.each(fixture.datasets)('$name — как в прототипе', (d) =>
         row(
           r.id,
           ...[r.sum, 400000, 0].map((s) => submitNeedsPayment(r, true, s)),
-          submitPaymentReason(r, true),
+          // v190: без суммы причина — «Сначала укажите сумму…» (на сайте — текст словаря, payFirstWhy).
+          submitNeedsSum(r, true) ? 'Сначала укажите сумму к уплате' : submitPaymentReason(r, true),
         ),
       );
     expect(got).toEqual(d.expected.submit);
+  });
+
+  it('«Сдан» только после суммы к уплате (v190): при сумме отчёта, пустой, 0 и 4 000 сом', () => {
+    const got = reports
+      .filter((r) => r.act !== 'sub')
+      .map((r) => row(r.id, ...[r.sum, null, 0, 400000].map((s) => submitNeedsSum(r, true, s))));
+    expect(got).toEqual(d.expected.noSum);
   });
 
   it('окно «Отметить оплаченным»: сумма по умолчанию, «Оплатил сам», ошибки суммы', () => {
@@ -242,6 +251,19 @@ describe('правила ТЗ на коротких примерах', () => {
     expect(submitNeedsPayment(noSum, true)).toBe(false);
     expect(submitNeedsPayment(noSum, true, 400000)).toBe(true);
     expect(submitNeedsPayment(noSum, true, 0)).toBe(false);
+  });
+
+  it('ТЗ ред. 282: без суммы «Сдан» нельзя, 0 — нулевой отчёт; правило — при тех же условиях, что оплата', () => {
+    const noSum = { ...base, sum: null };
+    expect(submitNeedsSum(noSum, true)).toBe(true);
+    expect(submitNeedsSum(noSum, true, 0)).toBe(false);
+    expect(submitNeedsSum(noSum, true, 400000)).toBe(false);
+    expect(submitNeedsSum(base, true, null)).toBe(true);
+    expect(submitNeedsSum(noSum, false)).toBe(false);
+    expect(submitNeedsSum({ ...noSum, act: 'sub' }, true)).toBe(false);
+    expect(submitNeedsSum({ ...noSum, act: 'pay' }, true)).toBe(false);
+    expect(submitNeedsSum({ ...noSum, status: 'not_required' }, true)).toBe(false);
+    expect(submitNeedsSum({ ...noSum, superseded: true }, true)).toBe(false);
   });
 
   it('п. 73: денег контрагента 1 000 из 5 000 — «Оплатил сам» включён; сам — остаток не меняется', () => {

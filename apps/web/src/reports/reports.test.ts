@@ -24,7 +24,7 @@ import {
   type ReportMenuRow,
   type ReportMenuRun,
 } from './report-menu';
-import { rowNeedsFile, rowNeedsReceipt } from './report-status-dialogs';
+import { batchNoneKey, rowNeedsFile, rowNeedsReceipt } from './report-status-dialogs';
 import { boardSumText } from '../lists/board-sum';
 import { boardEmployees, reportKanban, reportMove } from './report-board';
 import { isPlateFilter, monthEnd, plateFilters } from './report-plates';
@@ -318,6 +318,43 @@ describe('кнопки и шкала карточки', () => {
     ).toMatchObject({ primary: 'pay', disabled: true, why: 'Нет права на учёт денег' });
   });
 
+  it('ТЗ ред. 282: без суммы главная — «Указать сумму»; «Отметить сданным» — с причиной «Сначала укажите сумму»', () => {
+    const money = actor({}, { taxpay: true, payFirst: true });
+    const noSum = report();
+    expect(reportCardButtons(noSum, money, t)).toEqual({
+      primary: 'amount',
+      disabled: false,
+      why: null,
+      fix: false,
+      pay: false,
+    });
+    const submit = entry(menu(noSum, money).entries, 'submit')!;
+    expect(submit).toMatchObject({ disabled: true, reason: 'Сначала укажите сумму к уплате' });
+    // «Взять в работу» доступна и без суммы.
+    expect(entry(menu(noSum, money).entries, 'start')?.disabled).toBeFalsy();
+    // Без права «Указывать сумму» — «Отметить сданным», неактивная с той же причиной.
+    expect(
+      reportCardButtons(noSum, { ...money, can: { ...money.can, changeSum: false } }, t),
+    ).toEqual({
+      primary: 'submit',
+      disabled: true,
+      why: 'Сначала укажите сумму к уплате',
+      fix: false,
+      pay: false,
+    });
+    // Нулевой отчёт, статистический, «Уплата», «Не требуется», выключенная политика — правило не действует.
+    expect(reportCardButtons(report({ amount: 0 }), money, t)).toMatchObject({
+      primary: 'submit',
+      disabled: false,
+    });
+    expect(reportCardButtons(report({ act: 'sub' }), money, t).primary).toBe('submit');
+    expect(reportCardButtons(noSum, actor({}, { taxpay: true }), t).primary).toBe('submit');
+    expect(reportCardButtons(noSum, actor({}, { payFirst: true }), t).primary).toBe('submit');
+    expect(reportCardButtons(report({ status: 'not_required' }), money, t).primary).not.toBe(
+      'amount',
+    );
+  });
+
   it('у ждущего оплаты в меню — «Принять деньги» и «Отметить оплаченным»; без права — бледные', () => {
     const r = report({ amount: 500_000, funds: { state: 'short', need: 500_000, short: 400_000 } });
     const on = actor({}, { taxpay: true });
@@ -392,6 +429,16 @@ describe('массовые окна', () => {
     expect(rowNeedsFile(report({ needReceipt: true }), { ...on, confirmOn: false })).toBe(true);
     expect(rowNeedsFile(report({ needFile: true }), { ...on, filesOn: false })).toBe(false);
     expect(rowNeedsReceipt(report({ needReceipt: true }), on)).toBe(true);
+  });
+
+  it('никто не отмечен — причина как в прототипе v190 (без суммы, без оплаты, без файла)', () => {
+    const msg = (missed: number, noSum: number, unpaid: number) =>
+      t(batchNoneKey(missed, noSum, unpaid));
+    expect(msg(0, 2, 0)).toBe('Выбранные отчёты без суммы: сначала укажите сумму к уплате');
+    expect(msg(0, 1, 1)).toBe('Выбранные отчёты не оплачены: «Сдан» ставится после оплаты налога');
+    expect(msg(1, 1, 0)).toBe('Выбранные отчёты без суммы или без оплаты: «Сдан» не ставится');
+    expect(msg(2, 0, 0)).toBe('Все выбранные отчёты требуют файл: сдайте их из карточки');
+    expect(t(batchNoneKey(0, 0, 0))).toBe(t('report.submit.none'));
   });
 });
 
@@ -674,6 +721,10 @@ describe('доска отчётов', () => {
       kind: 'refusal',
       text: 'Сначала оплатите налог: к уплате 1\u00a0000\u00a0сом, оплачено 0\u00a0сом',
     });
+    // v190: без суммы — «Сначала укажите сумму к уплате».
+    expect(
+      move(report(), 'status', col('submitted'), actor({}, { taxpay: true, payFirst: true })),
+    ).toEqual({ kind: 'refusal', text: 'Сначала укажите сумму к уплате' });
     // Как в прототипе: у вида «Уплата» сначала «Это только оплата…», и только потом право.
     expect(
       move(report({ act: 'pay' }), 'status', col('submitted'), actor({ changeStatus: false })),
