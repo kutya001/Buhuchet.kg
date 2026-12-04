@@ -361,6 +361,17 @@ test.describe('Списки: UnifiedDataGrid', () => {
     expect(((await (await both).json()) as StaffPage).total).toBe(2);
     await expect(grid.locator('[data-id]')).toHaveCount(2);
 
+    // «Сбросить фильтры» в «Ничего не найдено» снимает поиск и фильтры, а группировку оставляет: её
+    // снимает только «Сбросить всё» в чипах (прототип v191 clrall, docs/deviations.md п. О-137). Ответа
+    // списка после сброса не ждём — он из кеша (docs/typical-mistakes.md № 107).
+    const nothing = page.waitForResponse(listWith('q', `${word}нет`));
+    await page.getByRole('searchbox').fill(`${word}нет`);
+    expect(((await (await nothing).json()) as StaffPage).total).toBe(0);
+    await grid.getByRole('button', { name: 'Сбросить фильтры' }).click();
+    await expect(grid.locator('[data-chip="search"]')).toHaveCount(0);
+    await expect(grid.locator('[data-chip="group"]')).toBeVisible();
+    await expect(grid.locator('[data-group-level="0"]').first()).toBeVisible();
+
     // «Сбросить всё» убирает всё, что в чипах: поиск, фильтры и группировку (docs/deviations.md
     // п. О-137); вид сохраняется без группировки. Ответа списка не ждём: с теми же параметрами, что
     // при первой загрузке, он берётся из кеша (docs/typical-mistakes.md № 107).

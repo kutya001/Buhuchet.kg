@@ -27,6 +27,7 @@ import {
 import {
   batchDoneText,
   batchNoneKey,
+  batchRowMark,
   rowNeedsFile,
   rowNeedsReceipt,
   submitDialogProblem,
@@ -435,6 +436,21 @@ describe('массовые окна', () => {
     expect(rowNeedsFile(report({ needReceipt: true }), { ...on, confirmOn: false })).toBe(true);
     expect(rowNeedsFile(report({ needFile: true }), { ...on, filesOn: false })).toBe(false);
     expect(rowNeedsReceipt(report({ needReceipt: true }), on)).toBe(true);
+  });
+
+  it('пометка строки «Отметить сданными»: «нужен файл» — без «Нет суммы» и «Нет оплаты» (прототип v191 submitDlg)', () => {
+    const o = { ...on, payFirst: true };
+    const file = { needFile: true, hasFiles: false };
+    // Нужен файл — только эта пометка, и без суммы, и с неоплаченной суммой: в числа «Нет суммы» и «Нет оплаты» строка не входит.
+    expect(batchRowMark(report({ ...file, amount: null }), o)).toBe('file');
+    expect(batchRowMark(report({ ...file, amount: 500_000, paid: 0 }), o)).toBe('file');
+    // Без обязательного файла: суммы нет — «Нет суммы», сумма больше 0 без оплаты — «Нет оплаты».
+    expect(batchRowMark(report({ amount: null }), o)).toBe('sum');
+    expect(batchRowMark(report({ amount: 500_000, paid: 0 }), o)).toBe('pay');
+    expect(batchRowMark(report({ amount: 500_000, paid: 500_000 }), o)).toBeNull();
+    expect(batchRowMark(report({ amount: 0 }), o)).toBeNull();
+    // Без «Сдачи только после оплаты» сумма и оплата не мешают.
+    expect(batchRowMark(report({ amount: null }), { ...o, payFirst: false })).toBeNull();
   });
 
   it('никто не отмечен — причина как в прототипе v190 (без суммы, без оплаты, без файла)', () => {
