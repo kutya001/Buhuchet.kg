@@ -25,8 +25,8 @@ tgAct('repWork',{change:true,perm:'changeStatus',scope:tgRepIn,stale:(u,id)=>{co
   run:(u,id)=>{const r=tgRepOf(id);r.status='В работе';tgLog('r',r.id,'Статус: К сдаче → В работе',r.cp);return {done:'✓ В работе',eph:tplFill('tgActRepWork',{отчёт:tgRepFull(r)})}}});
 // Что мешает отметить «Сдан» из чата; пусто — можно
 function tgRepDoneWhy(r){const v={отчёт:tgRepFull(r)};
-  if(subPayWhy(r))return tplFill('tgActRepPay',v);
   if(tR(r).sum&&r.sum==null)return tplFill('tgActRepSum',v);
+  if(subPayWhy(r))return tplFill('tgActRepPay',v);
   if(r.ver&&r.paid>(r.sum||0))return tplFill('tgActRepSite',v);
   if(needF(r)&&!feat('files'))return tplFill('tgActRepSite',v);
   return ''}
