@@ -104,7 +104,8 @@ export const pdictsTabCountsQuery = queryOptions({
 });
 
 /** Вкладка с «Историей изменений»: справочник общего механизма, календарь, «Налоги и ставки» или вкладка части 3. */
-export type HistoryDict = AdminValueDict | AdminSystemDict | 'calendar' | 'taxes' | 'lawacts';
+export type HistoryDict =
+  AdminValueDict | AdminSystemDict | 'calendar' | 'taxes' | 'lawacts' | 'smz';
 
 /** Адрес истории вкладки, у которой он свой (календарь — ключ записи день, docs/deviations.md п. Д-6). */
 function ownHistory(dict: HistoryDict) {
@@ -115,6 +116,8 @@ function ownHistory(dict: HistoryDict) {
       return api.api.admin['tax-ref'].history.$get();
     case 'lawacts':
       return api.api.admin['law-acts'].history.$get();
+    case 'smz':
+      return api.api.admin['avg-wages'].history.$get();
     case 'statuses':
       return pd.statuses.history.$get();
     case 'perms':

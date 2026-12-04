@@ -37,7 +37,8 @@ export type NewContractor = {
  * `name` — название (по умолчанию «Сроки отчётов <ИНН>»), `responsible` — id ответственного сотрудника
  * (по умолчанию — `defaultResponsible`),
  * `tariff: false` — без стоимости обслуживания (в организации без «Платы за обслуживание»),
- * `tariffAmount` — ставка в тыйынах в месяц (по умолчанию 10 000 сом).
+ * `tariffAmount` — ставка в тыйынах в месяц (по умолчанию 10 000 сом), `formCode` — форма собственности
+ * (по умолчанию ФС-01 — ОсОО; ИП — ФС-02).
  */
 export async function newContractor(
   api: APIRequestContext,
@@ -49,6 +50,7 @@ export async function newContractor(
     responsible?: string;
     tariff?: boolean;
     tariffAmount?: number;
+    formCode?: string;
   } = {},
 ): Promise<NewContractor> {
   const inn = freshInn();
@@ -59,7 +61,7 @@ export async function newContractor(
       inn,
       phone: '+996505890076',
       kind: 'regular',
-      formCode: 'ФС-01',
+      formCode: options.formCode ?? 'ФС-01',
       regimeCode: 'РЕЖ-01',
       gked: '46.34.0',
       taxOfficeCode: options.taxOfficeCode ?? null,

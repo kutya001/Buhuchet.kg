@@ -603,6 +603,8 @@ export const GRID_KEYS = [
   'pdicts.property_rates',
   // «Акты и редакции» (доработки 30.11.2026, прототип v181 `'adm-lawacts'`).
   'pdicts.lawacts',
+  // «Среднемесячная зарплата» (доработки 04.12.2026, прототип v192 `'adm-smz'`).
+  'pdicts.smz',
   'pdicts.bases',
   'pdicts.regimes',
   'pdicts.benefits',

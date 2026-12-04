@@ -6,6 +6,7 @@ import {
   DueChangeReasons,
   ManualReportOptions,
   ReportCard,
+  ReportIpSelf,
   ReportList,
   ReportMatrix,
   ReportMonthOverview,
@@ -134,6 +135,20 @@ export function reportQuery(id: string) {
       json(await api.api.reports[':id'].$get({ param: { id } }), (v) => ReportCard.parse(v)),
   });
 }
+
+/**
+ * «Взнос ИП за себя» окон «Сумма к уплате» и «Сдан» (доработки 04.12.2026); ключ — под карточкой отчёта:
+ * перечитывается вместе с ней после действия с отчётом.
+ */
+export const reportIpSelfQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['reports', 'card', id, 'ip-self'],
+    queryFn: async () =>
+      json(await api.api.reports[':id']['ip-self'].$get({ param: { id } }), (v) =>
+        ReportIpSelf.parse(v),
+      ),
+    staleTime: 0,
+  });
 
 /** Списки окна «Разовый отчёт»: контрагенты в области и подключённые виды. */
 export const manualOptionsQuery = queryOptions({

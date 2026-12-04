@@ -629,6 +629,7 @@ export const AdminDictHistory = z.object({
           'calendar',
           'lawacts',
           'lawlinks',
+          'smz',
         ])
         .optional(),
     }),

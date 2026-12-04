@@ -18,6 +18,7 @@ import {
   type UiTextKey,
 } from '@buhuchet/domain';
 import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { smzWriter } from './admin-avg-wages-io';
 import { adminCalendarDelete, calendarDays } from './admin-calendar';
 import type { IoRecord } from './admin-dict-io';
 import { dropLawLinks, lawLinkCount, lawLinksHistory } from './admin-law-links';
@@ -538,6 +539,7 @@ export const SECTION_WRITERS: Readonly<Record<IoSectionDict, SectionWriter>> = {
   proprates: propratesWriter,
   gkgroups: gkgroupsWriter,
   ...LAW_SECTION_WRITERS,
+  smz: smzWriter,
   ...KB_SECTION_WRITERS,
 };
 

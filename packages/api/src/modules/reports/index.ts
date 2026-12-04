@@ -15,6 +15,7 @@ import {
   updateAssignmentRoute,
 } from './assignments';
 import { reportCalendarHandler, reportCalendarRoute } from './calendar';
+import { reportIpSelfHandler, reportIpSelfRoute } from './ip-self';
 import {
   contractorMonthPayCopiedHandler,
   contractorMonthPayCopiedRoute,
@@ -132,6 +133,7 @@ export function reportsModule(deps: ApiDeps) {
       .openapi(reportMatrixRoute, reportMatrixHandler(deps))
       .openapi(reportCalendarRoute, reportCalendarHandler(deps))
       .openapi(getReportRoute, getReportHandler(deps))
+      .openapi(reportIpSelfRoute, reportIpSelfHandler(deps))
       .openapi(createManualReportRoute, createManualReportHandler(deps))
       .openapi(changeReportDueRoute, changeReportDueHandler(deps))
       .openapi(changeReportResponsibleRoute, changeReportResponsibleHandler(deps))

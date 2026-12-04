@@ -12,6 +12,11 @@ export function uniqueViolation(error: unknown): string | null {
   return pgError(error, '23505');
 }
 
+/** Имя нарушенной проверки (код 23514), если ошибка — она; иначе null. */
+export function checkViolation(error: unknown): string | null {
+  return pgError(error, '23514');
+}
+
 /** Имя нарушенного внешнего ключа (код 23503), если ошибка — она; иначе null. */
 export function foreignKeyViolation(error: unknown): string | null {
   return pgError(error, '23503');

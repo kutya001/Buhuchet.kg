@@ -581,6 +581,28 @@ describe('UnifiedDataGrid: карточки', () => {
     expect(html).toContain('data-view="cards"');
   });
 
+  it('пустое значение — «—», а у столбца с emptyCell — его разметка (прототип: html столбца в карточке)', () => {
+    const login = (emptyCell?: boolean): GridColumn<Person> => ({
+      key: 'login',
+      label: 'Логин',
+      type: 'text',
+      text: () => '',
+      cell: () => <span data-no-login>не задан</span>,
+      ...(emptyCell ? { emptyCell } : {}),
+    });
+    const cards = (emptyCell?: boolean) =>
+      grid({
+        columns: [COLUMNS[0]!, login(emptyCell)],
+        settings: { view: 'cards', shown: ['name', 'login'] },
+        titleKey: 'name',
+        data: { items: people(1), total: 1, page: 1, totals: {} },
+      });
+    expect(cards()).toContain('<span class="text-faint">—</span>');
+    expect(cards()).not.toContain('data-no-login');
+    expect(cards(true)).toContain('<span data-no-login="true">не задан</span>');
+    expect(cards(true)).not.toContain('<span class="text-faint">—</span>');
+  });
+
   it('суммы, которые читаются вместе, — одной строкой «К уплате · Получено · Оплачено» (прототип cline)', () => {
     const money = (
       key: string,

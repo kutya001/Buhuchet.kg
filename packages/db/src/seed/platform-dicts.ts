@@ -85,6 +85,10 @@ export const TABLE_SECTIONS = [
   'dmTemplates',
   // «Акты и редакции» (прототип v181) — таблица law_acts (план разработки 01.12.2026, этап 0, П2).
   'lawActs',
+  // «Среднемесячная зарплата по районам и городам» и ставка взноса ИП за себя (прототип v192) — таблицы
+  // avg_wages и ip_self_rates (`seed/avg-wages.ts`).
+  'avgWages',
+  'ipSelfRates',
 ] as const;
 
 /** Справочники раздела `dictionaries`, которые лежат в своих таблицах. */

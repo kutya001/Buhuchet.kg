@@ -24,6 +24,7 @@ export * from './news';
 export * from './status';
 export * from './platform-dicts';
 export * from './law-links';
+export * from './avg-wages';
 export * from './dicts';
 export * from './money';
 export * from './fees';

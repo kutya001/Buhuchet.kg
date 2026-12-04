@@ -191,7 +191,7 @@ export function GridCards<Row>({
                 <div key={c.key} className="contents">
                   <dt className="text-faint">{c.label}</dt>
                   <dd title={text} className="m-0 min-w-0 truncate text-right tabular-nums">
-                    {text === '' ? (
+                    {text === '' && !(c.emptyCell && c.cell) ? (
                       <span className="text-faint">—</span>
                     ) : c.cell ? (
                       c.cell(row)

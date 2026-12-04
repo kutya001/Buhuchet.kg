@@ -2,8 +2,10 @@ import {
   bishkekDate,
   bishkekTime,
   formatDateRu,
+  formatSomWithUnit,
   gkedGroupActText,
   gkedRuleText,
+  ipSelfRateText,
   isAdminSystemDict,
   lawEditionText,
   payRuleText,
@@ -309,6 +311,71 @@ export function calendarHistoryText(item: Item, t: Translate): string {
 const actsText = (v: unknown, k: 'en' | 'spino', t: Translate) =>
   gkedGroupActText({ en: null, spino: null, [k]: (v ?? null) as GkedGroupActs }, k, t);
 
+/** Запись «Среднемесячной зарплаты» в истории: район или город, «Действует с» и сумма (`wageBrief` базы). */
+interface SmzBrief {
+  place?: unknown;
+  from?: unknown;
+  amount?: unknown;
+  rate?: unknown;
+}
+
+const briefOf = (v: unknown): SmzBrief => (v && typeof v === 'object' ? (v as SmzBrief) : {});
+const briefDate = (v: unknown) => (typeof v === 'string' ? formatDateRu(v) : shown(v));
+const briefSum = (t: Translate, v: unknown) =>
+  typeof v === 'number' ? formatSomWithUnit(v) : t('pdicts.smz.no_sum');
+const briefRate = (v: unknown) => (typeof v === 'number' ? ipSelfRateText(v) : shown(v));
+
+/**
+ * «Среднемесячная зарплата» (доработки 04.12.2026; прототип v192 awDlg, awRateDlg, pdLog('smz')):
+ * «Среднемесячная зарплата: добавлена «г. Бишкек с 01.01.2026: 28 829 сом»», «… «было» → «стало»»,
+ * «… «г. Бишкек» с 01.01.2026 (28 829 сом) удалена»; ставка — «Ставка взноса ИП за себя: добавлена 6 % с
+ * 01.01.2026», «6 % с 01.01.2026 → 6,5 % с 01.01.2027», «… с 01.01.2026 (6 %) удалена».
+ */
+export function smzHistoryText(item: Item, t: Translate): string {
+  const rate = item.changes.find((c) => c.field === 'rate');
+  if (rate) {
+    const from = briefOf(rate.from);
+    const to = briefOf(rate.to);
+    if (item.action === 'create') {
+      return t('pdicts.hist.smz_rate_create', {
+        rate: briefRate(to.rate),
+        date: briefDate(to.from),
+      });
+    }
+    if (item.action === 'delete') {
+      return t('pdicts.hist.smz_rate_delete', {
+        rate: briefRate(from.rate),
+        date: briefDate(from.from),
+      });
+    }
+    return t('pdicts.hist.smz_rate_update', {
+      from_rate: briefRate(from.rate),
+      from_date: briefDate(from.from),
+      to_rate: briefRate(to.rate),
+      to_date: briefDate(to.from),
+    });
+  }
+  const smz = item.changes.find((c) => c.field === 'smz');
+  const what = (v: unknown) => {
+    const b = briefOf(v);
+    return t('pdicts.smz.hist_what', {
+      place: shown(b.place),
+      date: briefDate(b.from),
+      sum: briefSum(t, b.amount),
+    });
+  };
+  if (item.action === 'create') return t('pdicts.hist.smz_create', { what: what(smz?.to) });
+  if (item.action === 'delete') {
+    const b = briefOf(smz?.from);
+    return t('pdicts.hist.smz_delete', {
+      place: shown(b.place ?? item.label),
+      date: briefDate(b.from),
+      sum: briefSum(t, b.amount),
+    });
+  }
+  return t('pdicts.hist.smz_update', { from: what(smz?.from), to: what(smz?.to) });
+}
+
 /**
  * Запись вкладки из нескольких разделов (задача 2.38; прототип pdLog 'gked' и 'taxes'): коды ГКЭД —
  * «ГКЭД: добавлен код 69.20.0 «…»», «ГКЭД: 69.20.0 — «Действует»: нет», «ГКЭД: 69.20.0 изменён»;
@@ -321,6 +388,7 @@ export function sectionHistoryText(item: Item, t: Translate): string {
   const load = loadHistoryText(section, item, t);
   if (load !== null) return load;
   if (section === 'lawacts') return lawActHistoryText(item, t);
+  if (section === 'smz') return smzHistoryText(item, t);
   const law = lawHistoryText(section, item, t);
   if (law !== null) return law;
   const change = (field: string) => item.changes.find((c) => c.field === field);
@@ -459,7 +527,7 @@ export function systemHistoryText(
 
 /** Запись «Истории изменений» для ленты: дата и время по Бишкеку, что изменено, кто. */
 export function dictHistoryItem(
-  dict: AdminValueDict | AdminSystemDict | 'calendar' | 'taxes' | 'lawacts',
+  dict: AdminValueDict | AdminSystemDict | 'calendar' | 'taxes' | 'lawacts' | 'smz',
   item: Item,
   t: Translate,
   names: HistoryNames = new Map(),
@@ -472,7 +540,7 @@ export function dictHistoryItem(
     text:
       dict === 'calendar'
         ? calendarHistoryText(item, t)
-        : dict === 'taxes' || dict === 'lawacts'
+        : dict === 'taxes' || dict === 'lawacts' || dict === 'smz'
           ? sectionHistoryText({ ...item, section: item.section ?? dict }, t)
           : isAdminSystemDict(dict)
             ? systemHistoryText(dict, item, t, names)
