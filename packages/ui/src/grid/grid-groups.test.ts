@@ -7,6 +7,7 @@ import {
   groupLabelSpan,
   groupPaths,
   groupTree,
+  settingsAfterResetAll,
   withGroup,
 } from './grid-groups';
 
@@ -24,6 +25,17 @@ describe('группировка', () => {
   it('пустая группировка убирается из настроек вида, остальное не трогается', () => {
     expect(withGroup({ group: ['role'], density: 'compact' }, [])).toEqual({ density: 'compact' });
     expect(withGroup({}, ['role', 'active'])).toEqual({ group: ['role', 'active'] });
+  });
+
+  it('«Сбросить всё» снимает сохранённую группировку и на «Доске», где её чипа нет (прототип v191 clrall)', () => {
+    // Группировка таблицы сохранена, а на доске экран её не показывает: снимается всё равно.
+    expect(settingsAfterResetAll({ group: ['role'], view: 'kanban' })).toEqual({ view: 'kanban' });
+    expect(settingsAfterResetAll({ group: ['role', 'active'], density: 'compact' })).toEqual({
+      density: 'compact',
+    });
+    // Группировки нет — сохранять нечего.
+    expect(settingsAfterResetAll({ view: 'kanban' })).toBeNull();
+    expect(settingsAfterResetAll({ group: [] })).toBeNull();
   });
 
   it('итоги групп: у видимых числовых — выбор или сумма по умолчанию; «Не считать» — без итога', () => {

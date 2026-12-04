@@ -42,7 +42,14 @@ import {
   type GridKanban,
 } from './grid-board';
 import { activeFilterKeys, chipText, unlabeledEnumFilters } from './grid-filters';
-import { effectiveGroup, groupAggs, groupPaths, groupTree, withGroup } from './grid-groups';
+import {
+  effectiveGroup,
+  groupAggs,
+  groupPaths,
+  groupTree,
+  settingsAfterResetAll,
+  withGroup,
+} from './grid-groups';
 import {
   effectiveSort,
   effectiveView,
@@ -387,13 +394,14 @@ export function DataGrid<Row>({
     onClearSearch?.();
   };
   /**
-   * «Сбросить всё» в чипах — всё, что показано чипами: фильтры, поиск и группировку (баг заказчика
-   * 04.12.2026: при одной группировке кнопка ничего не делала; docs/deviations.md п. О-137).
+   * «Сбросить всё» в чипах — фильтры, поиск и группировку (баг заказчика 04.12.2026: при одной
+   * группировке кнопка ничего не делала; docs/deviations.md п. О-137). На «Доске» чипа группировки нет,
+   * но сохранённая группировка таблицы тоже снимается — как `clrall` прототипа v191.
    */
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-137
   const resetAll = () => {
     resetFilters();
-    if (group.length) onSettingsChange(withGroup(settings, []));
+    const next = settingsAfterResetAll(settings);
+    if (next) onSettingsChange(next);
   };
   const toggleGroupBy = (key: string) => {
     const { group: next, replaced } = toggleGroupLevel(group, key);

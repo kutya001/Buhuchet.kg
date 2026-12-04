@@ -32,6 +32,15 @@ export function withGroup(settings: GridViewSettings, group: readonly string[]):
 }
 
 /**
+ * Настройки вида после «Сбросить всё» в чипах: без группировки, в том числе на «Доске», где её чипа нет
+ * (прототип v191 `clrall` с `data-all` обнуляет сохранённую группировку таблицы, docs/deviations.md п. О-137);
+ * группировки нет — `null`, сохранять нечего.
+ */
+export function settingsAfterResetAll(settings: GridViewSettings): GridViewSettings | null {
+  return settings.group?.length ? withGroup(settings, []) : null;
+}
+
+/**
  * Итоги в строке группы, которые считает сервер: у видимых числовых столбцов — выбор пользователя или
  * сумма по умолчанию (`groupAggOf`); «Не считать» — без итога.
  */

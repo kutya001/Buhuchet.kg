@@ -692,6 +692,23 @@ export const batchDoneText = (
 export const rowNeedsFile = (r: ReportRow, o: { confirmOn: boolean; filesOn: boolean }) =>
   o.filesOn && (r.needFile || (!o.confirmOn && r.needReceipt)) && !r.hasFiles;
 
+/**
+ * Пометка строки «Отметить сданными» (прототип v191 `submitDlg`): «нужен файл» — без «Нет суммы» и «Нет оплаты»
+ * и не в их числах, такой отчёт сдают из карточки; «Нет оплаты» — сумма больше 0 без оплаты, «Нет суммы» —
+ * суммы нет (при «Сдаче только после оплаты» такие не отмечаются — их пропускает сервер).
+ */
+export const batchRowMark = (
+  r: ReportRow,
+  o: { confirmOn: boolean; filesOn: boolean; payFirst: boolean },
+): 'file' | 'pay' | 'sum' | null =>
+  rowNeedsFile(r, o)
+    ? 'file'
+    : payFirstNeedsPay(r, o.payFirst)
+      ? 'pay'
+      : payFirstNeedsSum(r, o.payFirst)
+        ? 'sum'
+        : null;
+
 /** Квитанция обязательна, а файлов нет: массово не подтверждается (прототип needRcpt). */
 export const rowNeedsReceipt = (r: ReportRow, o: { filesOn: boolean }) =>
   o.filesOn && r.needReceipt && !r.hasFiles;
@@ -732,12 +749,12 @@ export function ReportBatchSubmitDialog({
     ),
   );
   const [busy, setBusy] = useState(false);
-  const needFile = (r: ReportRow) => rowNeedsFile(r, { confirmOn, filesOn });
+  // Сумму «Нет суммы» можно вписать в таблице (прототип v190 subNoSum, subNeedPay).
+  const mark = (r: ReportRow) => batchRowMark(r, { confirmOn, filesOn, payFirst });
+  const needFile = (r: ReportRow) => mark(r) === 'file';
   const skip = rows.filter(needFile).length;
-  // «Нет суммы» и «Нет оплаты»: при «Сдаче только после оплаты» такие не отмечаются — их пропускает сервер;
-  // сумму можно вписать в таблице (прототип v190 subNoSum, subNeedPay).
-  const needSum = (r: ReportRow) => !needFile(r) && payFirstNeedsSum(r, payFirst);
-  const needPay = (r: ReportRow) => !needFile(r) && payFirstNeedsPay(r, payFirst);
+  const needSum = (r: ReportRow) => mark(r) === 'sum';
+  const needPay = (r: ReportRow) => mark(r) === 'pay';
   const noSum = rows.filter(needSum).length;
   const unpaid = rows.filter(needPay).length;
 

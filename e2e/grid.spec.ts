@@ -14,6 +14,7 @@ import {
   uniqueLogin,
   openSearch,
 } from './helpers';
+import { openBoard } from './board';
 
 // Общий список записей (UnifiedDataGrid, задачи #14–#16) на списке сотрудников через настоящий
 // сайт: страницы с сервера, настройки вида пользователя, группировка, фильтры у столбцов, поиск и
@@ -37,6 +38,12 @@ interface StaffPage {
 /** Ответ списка, у которого параметр `name` равен `value`. */
 const listWith = (name: string, value: string) => (r: Response) =>
   isStaffList(r) && new URL(r.url()).searchParams.get(name) === value;
+
+/** Ответ сохранения вида списка сотрудников без группировки. */
+const savedUngrouped = (r: Response) =>
+  r.request().method() === 'PUT' &&
+  new URL(r.url()).pathname === '/api/view-settings/staff.list' &&
+  !(JSON.parse(r.request().postData() ?? '{}') as { group?: string[] }).group?.length;
 
 /**
  * Владелец создаёт двух бухгалтеров с общим редким словом в ФИО и блокирует второго: поиск по слову
@@ -361,15 +368,26 @@ test.describe('Списки: UnifiedDataGrid', () => {
     expect(((await (await both).json()) as StaffPage).total).toBe(2);
     await expect(grid.locator('[data-id]')).toHaveCount(2);
 
+    // «Сбросить фильтры» в «Ничего не найдено» снимает поиск и фильтры, а группировку оставляет: её
+    // снимает только «Сбросить всё» в чипах (прототип v191 clrall, docs/deviations.md п. О-137). Ответа
+    // списка после сброса не ждём — он из кеша (docs/typical-mistakes.md № 107).
+    const nothing = page.waitForResponse(listWith('q', `${word}нет`));
+    await page.getByRole('searchbox').fill(`${word}нет`);
+    expect(((await (await nothing).json()) as StaffPage).total).toBe(0);
+    await grid.getByRole('button', { name: 'Сбросить фильтры' }).click();
+    await expect(grid.locator('[data-chip="search"]')).toHaveCount(0);
+    await expect(grid.locator('[data-chip="group"]')).toBeVisible();
+    await expect(grid.locator('[data-group-level="0"]').first()).toBeVisible();
+    // Поиск снова — «Сбросить всё» ниже проверяет и его снятие. Ответа не ждём: с теми же параметрами
+    // список уже загружен шагом без фильтра (№ 107).
+    await (await openSearch(page)).fill(word);
+    await expect(grid.locator('[data-chip="search"]')).toContainText(`Поиск: «${word}»`);
+    await expect(grid.locator('[data-id]')).toHaveCount(2);
+
     // «Сбросить всё» убирает всё, что в чипах: поиск, фильтры и группировку (docs/deviations.md
     // п. О-137); вид сохраняется без группировки. Ответа списка не ждём: с теми же параметрами, что
     // при первой загрузке, он берётся из кеша (docs/typical-mistakes.md № 107).
-    const ungrouped = page.waitForResponse(
-      (r) =>
-        r.request().method() === 'PUT' &&
-        new URL(r.url()).pathname === '/api/view-settings/staff.list' &&
-        !(JSON.parse(r.request().postData() ?? '{}') as { group?: string[] }).group?.length,
-    );
+    const ungrouped = page.waitForResponse(savedUngrouped);
     await grid.locator('[data-grid-reset]').click();
     expect((await ungrouped).status()).toBe(200);
     await expect(grid.locator('[data-chip="search"]')).toHaveCount(0);
@@ -378,6 +396,50 @@ test.describe('Списки: UnifiedDataGrid', () => {
     await expect(grid.locator('[data-group-level="0"]')).toHaveCount(0);
     // Список без поиска: видны и сотрудники без слова теста.
     await expect(grid.locator('[data-id]').filter({ hasNotText: word }).first()).toBeVisible();
+  });
+  test('(прототип v191, п. О-137) «Сбросить всё» на «Доске», где чипа группировки нет, снимает и сохранённую группировку таблицы', async ({
+    page,
+    playwright,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    // Слово из букв без цифр: поиск ищет его в ФИО, а не в логине.
+    const word = `Доска${Array.from({ length: 6 }, () => 'абвгдежзиклмнопрстуф'[Math.floor(Math.random() * 20)]).join('')}`;
+    const setup = await playwright.request.newContext({ baseURL });
+    await hirePair(setup, origin, word);
+    await setup.dispose();
+    await signInAsNewChief(page, origin);
+    await page.goto('/app/staff/list');
+    const grid = page.locator('[data-grid]');
+    await expect(grid.locator('[data-id]').first()).toBeVisible();
+    if (isMobile) await phoneTableView(page);
+
+    // Таблица сгруппирована по роли; на «Доске» чипа группировки нет, поиск даёт чип и «Сбросить всё».
+    const panel = await openGrouping(page);
+    await panel.getByLabel('Уровень 1').selectOption({ label: 'Роль' });
+    await panel.getByRole('button', { name: 'Применить' }).click();
+    await expect(grid.locator('[data-chip="group"]')).toContainText('Группировка: Роль');
+    const board = await openBoard(page, isMobile);
+    await expect(grid.locator('[data-chip="group"]')).toHaveCount(0);
+    await (await openSearch(page)).fill(word);
+    await expect(grid.locator('[data-chip="search"]')).toContainText(`Поиск: «${word}»`);
+    await expect(board.locator('[data-board-card]')).toHaveCount(2);
+
+    // «Сбросить всё» сохраняет вид без группировки, как `clrall` прототипа v191 с `data-all`.
+    const saved = page.waitForResponse(savedUngrouped);
+    await grid.locator('[data-grid-reset]').click();
+    expect((await saved).status()).toBe(200);
+    await expect(grid.locator('[data-chip="search"]')).toHaveCount(0);
+    await expect(board).toBeVisible();
+
+    // В «Таблице» группировки больше нет.
+    if (isMobile) await phoneTableView(page);
+    else await grid.getByRole('button', { name: 'Таблица', exact: true }).click();
+    await expect(grid).toHaveAttribute('data-view', 'table');
+    await expect(grid.locator('[data-id]').first()).toBeVisible();
+    await expect(grid.locator('[data-chip="group"]')).toHaveCount(0);
+    await expect(grid.locator('[data-group-level="0"]')).toHaveCount(0);
   });
   test('фильтр-галочки: значений больше, чем показано, — «Найти значение» ищет по всем, «Выбрать все» отмечает и не показанные', async ({
     page,
