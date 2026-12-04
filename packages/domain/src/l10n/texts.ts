@@ -28,6 +28,7 @@ import { ADMIN_FILES_TEXTS } from './admin-files-texts';
 import { KB_ADMIN_TEXTS } from './kb-admin-texts';
 import { KB_TEXTS } from './kb-texts';
 import { KB_VIDEO_TEXTS } from './kb-video-texts';
+import { IP_SELF_TEXTS } from './ip-self-texts';
 import { KPI_TEXTS } from './kpi-texts';
 import { LANDING_PRODUCT_TEXTS, LANDING_TEXTS } from './landing-texts';
 import { LEADS_TEXTS } from './leads-texts';
@@ -152,6 +153,7 @@ export const UI_TEXTS = {
   ...STAFF_BONUS_TEXTS,
   ...PROJECTS_TEXTS,
   ...KPI_TEXTS,
+  ...IP_SELF_TEXTS,
   ...FILES_TEXTS,
   ...DATAMART_TEXTS,
   ...KB_TEXTS,

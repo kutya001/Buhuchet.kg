@@ -149,7 +149,7 @@ const taxVis: When = (a) => a.feature('taxpay') && a.can('money');
 const feeVis: When = (a) => a.feature('fee') && a.can('fee');
 
 /** Вкладки «Справочников платформы» с «Выгрузить в Excel» и «Загрузить из Excel». */
-const IO_TABS: readonly string[] = [...ADMIN_VALUE_DICTS, 'calendar', 'acts'];
+const IO_TABS: readonly string[] = [...ADMIN_VALUE_DICTS, 'calendar', 'acts', 'smz'];
 const KBADM_IO_TABS: readonly string[] = ['steps', 'shows', 'cppage', 'arts', 'news'];
 
 /** Группы вкладок «Справочников платформы» (ТЗ «Группы справочников»). */
@@ -510,6 +510,8 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'types', icon: 'file', label: 'tab.pdicts.types', group: G.taxes },
       { id: 'taxes', icon: 'coins', label: 'tab.pdicts.taxes', group: G.taxes },
       { id: 'acts', icon: 'book', label: 'tab.pdicts.acts', group: G.taxes },
+      // «Среднемесячная зарплата» (доработки 04.12.2026, прототип v192 pdTabs).
+      { id: 'smz', icon: 'coins', label: 'tab.pdicts.smz', group: G.taxes },
       { id: 'bases', icon: 'tag', label: 'tab.pdicts.bases', group: G.taxes },
       { id: 'regimes', icon: 'tag', label: 'tab.pdicts.regimes', group: G.regimes },
       { id: 'benefits', icon: 'star', label: 'tab.pdicts.benefits', group: G.regimes },
@@ -533,6 +535,9 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
     add: [
       { id: 'type', icon: 'file', label: 'pdicts.add.type', tabs: ['types'] },
       { id: 'act', icon: 'plus', label: 'pdicts.law.act_add', tabs: ['acts'] },
+      // Запись и ставка взноса ИП за себя (прототип v192 pdAdd `smz`).
+      { id: 'smz_wage', icon: 'plus', label: 'pdicts.smz.add_wage', tabs: ['smz'] },
+      { id: 'smz_rate', icon: 'plus', label: 'pdicts.smz.add_rate', tabs: ['smz'] },
       { id: 'base', icon: 'plus', label: 'pdicts.add.base', tabs: ['bases'] },
       { id: 'regime', icon: 'plus', label: 'pdicts.add.regime', tabs: ['regimes'] },
       { id: 'benefit', icon: 'plus', label: 'pdicts.add.benefit', tabs: ['benefits'] },

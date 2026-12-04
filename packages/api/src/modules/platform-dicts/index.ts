@@ -16,6 +16,24 @@ import {
   updateLawActHandler,
   updateLawActRoute,
 } from './admin-law';
+import {
+  adminAvgWagesHandler,
+  adminAvgWagesRoute,
+  avgWagesHistoryHandler,
+  avgWagesHistoryRoute,
+  createAvgWageHandler,
+  createAvgWageRoute,
+  createIpSelfRateHandler,
+  createIpSelfRateRoute,
+  deleteAvgWageHandler,
+  deleteAvgWageRoute,
+  deleteIpSelfRateHandler,
+  deleteIpSelfRateRoute,
+  updateAvgWageHandler,
+  updateAvgWageRoute,
+  updateIpSelfRateHandler,
+  updateIpSelfRateRoute,
+} from './admin-avg-wage';
 import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
 import {
@@ -276,6 +294,14 @@ export function platformDictsModule(deps: ApiDeps) {
       .openapi(moveLawActRoute, moveLawActHandler(deps))
       .openapi(recordLawLinksRoute, recordLawLinksHandler(deps))
       .openapi(saveRecordLawLinksRoute, saveRecordLawLinksHandler(deps))
+      .openapi(adminAvgWagesRoute, adminAvgWagesHandler(deps))
+      .openapi(avgWagesHistoryRoute, avgWagesHistoryHandler(deps))
+      .openapi(createAvgWageRoute, createAvgWageHandler(deps))
+      .openapi(updateAvgWageRoute, updateAvgWageHandler(deps))
+      .openapi(deleteAvgWageRoute, deleteAvgWageHandler(deps))
+      .openapi(createIpSelfRateRoute, createIpSelfRateHandler(deps))
+      .openapi(updateIpSelfRateRoute, updateIpSelfRateHandler(deps))
+      .openapi(deleteIpSelfRateRoute, deleteIpSelfRateHandler(deps))
       .openapi(saveEnRateGkedRoute, saveEnRateGkedHandler(deps))
       // «types/due» и «types/gns» — раньше «{dict}/active»: разные адреса, но порядок — от частного.
       .openapi(bulkDuePreviewRoute, bulkDuePreviewHandler(deps))

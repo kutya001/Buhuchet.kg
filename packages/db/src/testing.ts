@@ -11,6 +11,7 @@ import { createDb, type Db, type DbHandle } from './client';
 import { ensureAppLoginRole, MIGRATIONS_FOLDER, runMigrations } from './migrate';
 import { countryPhoneCodes, platformReference } from './schema';
 import { seedPermissions, seedRoleTemplates } from './seed/access';
+import { seedAvgWages } from './seed/avg-wages';
 import { referenceSections, seedGked, seedPlatformReference } from './seed/platform';
 import { platformDictRows, seedPlatformDicts } from './seed/platform-dicts';
 import { seedUiTexts } from './seed/l10n';
@@ -225,6 +226,15 @@ export async function seedAllPlatformDictionaries(db: Db): Promise<void> {
   await seedStatusTones(db, { update: false });
   await seedMessageTemplates(db, refDB.messageTemplates, refDB.templateNotes, { update: false });
   await seedGked(db, await readSpecJson('data/gkedDB.json'), { update: false });
+}
+
+/**
+ * «Среднемесячная зарплата по районам и городам» и ставка взноса ИП за себя из refDB.json (как после
+ * `pnpm db:seed`) — для строки «Взнос ИП за себя» и вкладки Админки. УГНС записей — из справочника УГНС:
+ * сначала `seedPlatformDictionaries`.
+ */
+export async function seedIpSelfDictionary(db: Db): Promise<void> {
+  await seedAvgWages(db, await readSpecJson('data/refDB.json'), { update: false });
 }
 
 /**

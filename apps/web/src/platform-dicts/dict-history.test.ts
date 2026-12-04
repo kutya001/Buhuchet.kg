@@ -380,3 +380,42 @@ describe('«История изменений»: ссылки на закон и
     );
   });
 });
+
+describe('«История изменений»: «Среднемесячная зарплата» (доработки 04.12.2026, П5; прототип v192 pdLog smz)', () => {
+  const smz = (patch: Parameters<typeof item>[0]) =>
+    String(
+      dictHistoryItem('smz', item({ code: 'smz:a', label: 'г. Бишкек', ...patch }), t).text,
+    ).replace(/[\s\u00a0]+/g, ' ');
+  const bishkek = { place: 'г. Бишкек', from: '2026-01-01', amount: 2_882_900 };
+
+  it('запись: добавлена, «было» → «стало», удалена; без суммы — «нет значения»', () => {
+    expect(smz({ action: 'create', changes: [{ field: 'smz', to: bishkek }] })).toBe(
+      'Среднемесячная зарплата: добавлена «г. Бишкек с 01.01.2026: 28 829 сом»',
+    );
+    expect(
+      smz({
+        changes: [{ field: 'smz', from: bishkek, to: { ...bishkek, amount: null } }],
+      }).replace(/ /g, ' '),
+    ).toBe(
+      'Среднемесячная зарплата: «г. Бишкек с 01.01.2026: 28 829 сом» → «г. Бишкек с 01.01.2026: нет значения»',
+    );
+    expect(
+      smz({ action: 'delete', changes: [{ field: 'smz', from: bishkek }] }).replace(/ /g, ' '),
+    ).toBe('Среднемесячная зарплата: «г. Бишкек» с 01.01.2026 (28 829 сом) удалена');
+  });
+
+  it('ставка взноса ИП за себя: добавлена, изменена, удалена', () => {
+    const rate = (from: string, value: number) => ({ from, rate: value });
+    expect(smz({ action: 'create', changes: [{ field: 'rate', to: rate('2026-01-01', 6) }] })).toBe(
+      'Ставка взноса ИП за себя: добавлена 6 % с 01.01.2026',
+    );
+    expect(
+      smz({
+        changes: [{ field: 'rate', from: rate('2026-01-01', 6), to: rate('2027-01-01', 6.5) }],
+      }),
+    ).toBe('Ставка взноса ИП за себя: 6 % с 01.01.2026 → 6,5 % с 01.01.2027');
+    expect(
+      smz({ action: 'delete', changes: [{ field: 'rate', from: rate('2026-01-01', 6) }] }),
+    ).toBe('Ставка взноса ИП за себя с 01.01.2026 (6 %) удалена');
+  });
+});

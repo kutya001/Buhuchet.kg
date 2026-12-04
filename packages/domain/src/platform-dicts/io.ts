@@ -39,6 +39,7 @@ import {
   type ReportPayment,
 } from './catalog';
 import { CALENDAR_DAY_KINDS } from './calendar';
+import { AVG_WAGE_KEY_RE } from './avg-wage';
 import { LAW_ACT_KEY_RE, lawLinkCode } from './law';
 import {
   GKED_CODE_PATTERN,
@@ -97,6 +98,8 @@ export const IO_SECTION_DICTS = [
   // DX.acts, DX.lawlinks; этап 1, П8).
   'lawacts',
   'lawlinks',
+  // «Среднемесячная зарплата по районам и городам» (доработки 04.12.2026, прототип v192 DX.smz).
+  'smz',
   ...KB_IO_DICTS,
 ] as const;
 export type IoSectionDict = (typeof IO_SECTION_DICTS)[number];
@@ -186,8 +189,11 @@ type IoField =
   | { type: 'gkedCodes' }
   /** Действие группы кодов: «Запрет», «Предупреждение» или по кодам. */
   | { type: 'groupActs' }
-  /** Сумма в сомах с копейками («12,50») — в тыйынах. */
-  | { type: 'money' }
+  /**
+   * Сумма в сомах с копейками («12,50») — в тыйынах; пустая ячейка — 0, с `empty: 'null'` — «нет значения»;
+   * `whole` — округляется до сома (среднемесячная зарплата, прототип DX.smz: `Math.round`).
+   */
+  | { type: 'money'; empty?: 'null'; whole?: boolean }
   /** Что подсвечивает облачко показа (`kbShowWhat`): только в выгрузке. */
   | { type: 'showWhat' };
 
@@ -577,6 +583,20 @@ export const IO_COLUMNS: Readonly<Record<IoDict, readonly IoColumn[]>> = {
     col('opensAt', 'pdicts.law.col.opens'),
     col('verify', 'pdicts.io.col.verify', { type: 'yesno' }),
   ],
+  // «Среднемесячная зарплата по районам и городам» (прототип v192 DX.smz): сопоставление по ключу; УГНС —
+  // через «;» кратким или полным названием, кодом ГНС или ключом; пустая сумма — значения ещё нет.
+  smz: [
+    col('code', 'pdicts.io.col.key'),
+    col('name', 'pdicts.smz.col.place', { type: 'text' }, { required: true }),
+    col('region', 'pdicts.smz.col.region'),
+    col('offices', 'pdicts.smz.col.ugns', { type: 'refs', ref: 'ugns' }),
+    col('from', 'pdicts.smz.col.from', { type: 'date' }, { required: true }),
+    col('amount', 'pdicts.smz.col.sum', { type: 'money', empty: 'null', whole: true }),
+    col('source', 'pdicts.smz.col.source'),
+    col('note', 'pdicts.io.col.remark'),
+    col('verify', 'pdicts.io.col.verify', { type: 'yesno' }),
+    ACTIVE,
+  ],
   // «Группы кодов ГКЭД» (прототип DX.gkgroups).
   gkgroups: [
     CODE,
@@ -770,6 +790,7 @@ export function ioCodeValid(dict: IoDict, code: string): boolean {
   if (dict === 'gkgroups') return GKED_GROUP_ID_PATTERN.test(code);
   if (dict === 'lawacts') return LAW_ACT_KEY_RE.test(code) && code.length <= 40;
   if (dict === 'lawlinks') return lawLinkCode(code) !== null;
+  if (dict === 'smz') return AVG_WAGE_KEY_RE.test(code);
   if (!isAdminValueDict(dict)) return /^[\p{L}\d][\p{L}\d_-]{0,39}$/u.test(code);
   if (dict === 'phones') return /^[A-Z]{2}$/.test(code);
   if ('key' in ADMIN_DICT_META[dict].code) return /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(code);
@@ -1230,9 +1251,10 @@ export function parseIoCell(column: IoColumn, text: string, ctx: IoContext): Par
       return { value: parsed.value };
     }
     case 'money': {
-      if (!s) return { value: 0 };
+      if (!s) return { value: f.empty === 'null' ? null : 0 };
       const v = parseSom(s);
-      return v === null || v < 0 ? bad(ctx, 'pdicts.io.err.money') : { value: v };
+      if (v === null || v < 0) return bad(ctx, 'pdicts.io.err.money');
+      return { value: f.whole ? Math.round(v / 100) * 100 : v };
     }
     case 'showWhat':
       return { value: undefined };
@@ -1309,7 +1331,7 @@ export function ioNewValue(dict: IoDict, code: string): IoValue {
     // Перечисление с пустым значением — пусто (функция, модуль): без столбца в файле поле не задаётся.
     else if (f.type === 'enum') data[c.key] = f.empty ?? f.values[0];
     else if (f.type === 'ref') data[c.key] = '';
-    else if (f.type === 'money') data[c.key] = 0;
+    else if (f.type === 'money') data[c.key] = f.empty === 'null' ? null : 0;
     else if (f.type === 'groupActs') data[c.key] = null;
     else data[c.key] = [];
   }

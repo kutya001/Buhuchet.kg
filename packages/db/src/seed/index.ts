@@ -5,6 +5,7 @@ import { seedPermissions, seedRoleTemplates } from './access';
 import { seedPlatformAdmin, type PlatformAdminReport, type PlatformAdminSeed } from './admin';
 import { seedDmTemplates } from './datamart';
 import { seedDemoOrganization, type DemoSeedReport } from './demo';
+import { seedAvgWages, type AvgWagesReport } from './avg-wages';
 import { seedUiTexts } from './l10n';
 import { copyRoyToRoyq, hasRoyq, seedLawLinks, type LawLinksReport } from './law-links';
 import { seedNews } from './news';
@@ -63,6 +64,8 @@ export interface SeedAllResult {
   lawLinks: LawLinksReport;
   /** Организаций, которым подключено квартальное роялти (П5). */
   royq: number;
+  /** «Среднемесячная зарплата по районам и городам» и ставка взноса ИП за себя (прототип v192). */
+  avgWages: AvgWagesReport;
   messageTemplates: SeedReport;
   /** Готовые шаблоны «Витрины данных» (блок 7). */
   dmTemplates: SeedReport;
@@ -99,6 +102,7 @@ export async function seedAll(
     const platformDicts = await seedPlatformDicts(t, refDB, options);
     const lawLinks = await seedLawLinks(t, refDB, options);
     const royq = !royqBefore && (await hasRoyq(t)) ? await copyRoyToRoyq(t) : 0;
+    const avgWages = await seedAvgWages(t, refDB, options);
     const gked = await seedGked(t, await readSpecJson('data/gkedDB.json'), options);
     const permissions = await seedPermissions(t, refDB.permissions, options);
     const roleTemplates = await seedRoleTemplates(t, refDB.roleTemplates, options);
@@ -127,6 +131,7 @@ export async function seedAll(
       platformDicts,
       lawLinks,
       royq,
+      avgWages,
       gked,
       permissions,
       roleTemplates,

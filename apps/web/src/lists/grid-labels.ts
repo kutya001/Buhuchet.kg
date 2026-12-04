@@ -39,6 +39,7 @@ export type CountKey =
   | 'pdicts.en_rates_count'
   | 'pdicts.property_rates_count'
   | 'pdicts.lawacts_count'
+  | 'pdicts.smz_count'
   | 'pdicts.bases_count'
   | 'pdicts.regimes_count'
   | 'pdicts.types_count'

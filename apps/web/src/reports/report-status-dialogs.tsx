@@ -43,7 +43,7 @@ import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
 import { FileNoteInput } from '../files/attach-dialog';
 import { filesQuery, pickedFilesProblem, uploadFile } from '../files/files-data';
-import { ReportTaxBox, useReportTaxBox } from '../kpi/kpi-tax-box';
+import { useReportTaxBox } from '../kpi/kpi-tax-box';
 import { InfoTip } from '../kpi/kpi-table';
 import { useErrorText, useT } from '../l10n/provider';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
@@ -56,6 +56,7 @@ import {
   withTaxFill,
   type AmountForm,
 } from './report-amount';
+import { ReportCalcBox, useReportIpSelf } from './ip-self-box';
 import { reportSub } from './report-menu';
 import { reportQuery } from './reports-data';
 
@@ -463,6 +464,7 @@ export function ReportSubmitDialog({
   const canUpload = useCanUpload(card);
   const withAmount = reportHasAmount(card.act);
   const tax = useReportTaxBox(card);
+  const ips = useReportIpSelf(card);
   // ОТКЛОНЕНИЕ: docs/deviations.md#О-82 — со строками по ставкам «Дополнительно» раскрыто сразу: итог у
   // такого отчёта только для чтения, и без строк сумму не ввести (в прототипе блок свёрнут всегда).
   const [more, setMore] = useState(() => initial.lineDefs.some((d) => d.kind === 'rate'));
@@ -531,16 +533,17 @@ export function ReportSubmitDialog({
     toast(message, { bad: true });
   };
 
-  // Редкое — под «Дополнительно» (прототип v134 `fMore`): расчёт по показателям, строки по ставкам, «Повторять».
+  // Редкое — под «Дополнительно» (прототип v134 `fMore`, v192): расчёт по показателям, взнос ИП за себя,
+  // строки по ставкам, «Повторять».
   const hasLines = card.lineDefs.some((d) => d.kind === 'rate');
-  const hasMore = withAmount && (!!tax.box || hasLines || !!card.repeat);
+  const hasMore = withAmount && (!!tax.box || !!ips.ips || hasLines || !!card.repeat);
 
   return (
     <Modal
       open={open}
       onClose={onClose}
       kind="form"
-      size={card.lineDefs.length || (withAmount && tax.wide) ? 'mid' : undefined}
+      size={card.lineDefs.length || (withAmount && (tax.wide || ips.wide)) ? 'mid' : undefined}
       dirty={picked.length > 0 || typed}
       title={t('report.submit.title')}
       sub={reportSub(card, 'full')}
@@ -616,26 +619,29 @@ export function ReportSubmitDialog({
           {hasMore ? (
             <FormMore
               data-report-more-fields=""
-              label={t(tax.box ? 'report.submit.more_tax' : 'status.fold.more')}
+              label={t(
+                tax.box
+                  ? 'report.submit.more_tax'
+                  : ips.ips
+                    ? 'report.submit.more_ips'
+                    : 'status.fold.more',
+              )}
               open={more || !!errors.lines}
               onToggle={setMore}
             >
               <FormGrid>
-                {tax.box ? (
-                  <ReportTaxBox
-                    reportId={card.id}
-                    box={tax.box}
-                    period={card.periodFull}
-                    typeShort={card.type.shortName}
-                    onFill={(fill) => {
-                      const next = withTaxFill(card.lineDefs, form, fill);
-                      if (!next) return false;
-                      setForm(next);
-                      setErrors((x) => ({ ...x, lines: undefined, amount: undefined }));
-                      return true;
-                    }}
-                  />
-                ) : null}
+                <ReportCalcBox
+                  card={card}
+                  tax={tax}
+                  ips={ips}
+                  onFill={(fill) => {
+                    const next = withTaxFill(card.lineDefs, form, fill);
+                    if (!next) return false;
+                    setForm(next);
+                    setErrors((x) => ({ ...x, lines: undefined, amount: undefined }));
+                    return true;
+                  }}
+                />
                 <AmountFields
                   t={t}
                   id={id}
@@ -1292,6 +1298,7 @@ export function ReportAmountDialog({ card: initial, open, onClose, onDone }: Car
   const fresh = useFreshCard(initial, (c) => setForm(amountFormOf(c)));
   const { card } = fresh;
   const tax = useReportTaxBox(card);
+  const ips = useReportIpSelf(card);
 
   const submit = async () => {
     const read = readAmount(card.lineDefs, form, true);
@@ -1323,7 +1330,7 @@ export function ReportAmountDialog({ card: initial, open, onClose, onDone }: Car
       open={open}
       onClose={onClose}
       kind="form"
-      size={card.lineDefs.length || tax.wide ? 'mid' : undefined}
+      size={card.lineDefs.length || tax.wide || ips.wide ? 'mid' : undefined}
       dirty={form.amount !== form.initial}
       title={t('report.amount.title')}
       sub={reportSub(card)}
@@ -1350,21 +1357,18 @@ export function ReportAmountDialog({ card: initial, open, onClose, onDone }: Car
       >
         {fresh.notice}
         <FormGrid>
-          {tax.box ? (
-            <ReportTaxBox
-              reportId={card.id}
-              box={tax.box}
-              period={card.periodFull}
-              typeShort={card.type.shortName}
-              onFill={(fill) => {
-                const next = withTaxFill(card.lineDefs, form, fill);
-                if (!next) return false;
-                setForm(next);
-                setErrors({});
-                return true;
-              }}
-            />
-          ) : null}
+          <ReportCalcBox
+            card={card}
+            tax={tax}
+            ips={ips}
+            onFill={(fill) => {
+              const next = withTaxFill(card.lineDefs, form, fill);
+              if (!next) return false;
+              setForm(next);
+              setErrors({});
+              return true;
+            }}
+          />
           <AmountFields
             t={t}
             id={id}

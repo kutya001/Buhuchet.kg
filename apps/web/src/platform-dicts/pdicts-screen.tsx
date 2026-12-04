@@ -4,6 +4,7 @@ import { isAdminValueDict } from '@buhuchet/domain';
 import { ModuleStub } from '../shell/module-stub';
 import { CalendarList } from './calendar-list';
 import { GkedTab } from './gked-tab';
+import { AvgWageTab } from './avg-wage-tab';
 import { LawActsTab } from './law-acts-tab';
 import { LoadsList } from './loads-list';
 import { PdictsHead } from './pdicts-head';
@@ -29,6 +30,7 @@ export function PlatformDictsAdmin({ tabId }: { tabId: string }) {
   else if (isAdminValueDict(tabId)) body = <ValueDictList key={tabId} dict={tabId} />;
   else if (tabId === 'taxes') body = <TaxesTab />;
   else if (tabId === 'acts') body = <LawActsTab />;
+  else if (tabId === 'smz') body = <AvgWageTab />;
   else if (tabId === 'calendar') body = <CalendarList />;
   else if (tabId === 'statuses') body = <StatusesTab />;
   else if (tabId === 'roletpl') body = <RoletplTab />;

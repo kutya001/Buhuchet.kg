@@ -320,6 +320,28 @@ describe('Выгрузка и загрузка справочников: раз�
     expect(cell('paySchedule', '20.13')).toEqual({ error: t('pdicts.err.schedule') });
   });
 
+  it('«Среднемесячная зарплата» (прототип v192 DX.smz): пустая сумма — значения нет, дробная — целые сомы; УГНС — названием, кодом ГНС или ключом; у прежних денег пусто — 0', () => {
+    const smz = (key: string, text: string) =>
+      parseIoCell(
+        IO_COLUMNS.smz.find((c) => c.key === key)!,
+        text,
+        ctx,
+      );
+    expect(smz('amount', '')).toEqual({ value: null });
+    expect(smz('amount', '28 829')).toEqual({ value: 2_882_900 });
+    expect(smz('amount', '28 829,60')).toEqual({ value: 2_883_000 });
+    expect(smz('amount', '28 829,40')).toEqual({ value: 2_882_900 });
+    expect(smz('amount', 'много')).toHaveProperty('error');
+    expect(smz('amount', '-5')).toHaveProperty('error');
+    expect(smz('offices', 'Ленинский')).toEqual({ value: ['ugns-lenin'] });
+    expect(smz('offices', 'ugns-lenin; 002')).toEqual({ value: ['ugns-lenin'] });
+    expect(smz('offices', '')).toEqual({ value: [] });
+    expect(smz('offices', 'Нет такой')).toHaveProperty('error');
+    const prop = IO_COLUMNS.proprates.find((c) => c.key === 'homeA')!;
+    expect(parseIoCell(prop, '', ctx)).toEqual({ value: 0 });
+    expect(parseIoCell(prop, '12,50', ctx)).toEqual({ value: 1_250 });
+  });
+
   it('значения — по подписи без учёта регистра и «ё», по коду или другому написанию', () => {
     const cell = (key: string, text: string) =>
       parseIoCell(

@@ -1296,6 +1296,13 @@
       "when": 1796109997316,
       "tag": "0184_law_links_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1796401938418,
+      "tag": "0185_avg_wages",
+      "breakpoints": true
     }
   ]
 }

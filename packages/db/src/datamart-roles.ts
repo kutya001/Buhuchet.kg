@@ -90,9 +90,11 @@ export const DM_ADMIN_ONLY_TABLES = [
 /** Справочники платформы без организации — обеим ролям целиком. */
 export const DM_PLATFORM_TABLES = [
   'authorities',
+  'avg_wages',
   'banks',
   'due_change_reasons',
   'gked_items',
+  'ip_self_rates',
   'law_acts',
   'law_links',
   'message_templates',

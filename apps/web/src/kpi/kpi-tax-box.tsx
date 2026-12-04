@@ -5,6 +5,7 @@ import {
   formatSomWithUnit,
   reportTaxMonths,
   reportTaxRoles,
+  type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
 import type { KpiTaxBox, ReportCard } from '@buhuchet/shared';
@@ -61,9 +62,9 @@ export function useReportTaxBox(
 // Жирные суммы внутри текста словаря: значение подстановки берётся в эти скобки.
 const OPEN = '⟦';
 const CLOSE = '⟧';
-const strong = (text: string) => `${OPEN}${text}${CLOSE}`;
+export const strong = (text: string) => `${OPEN}${text}${CLOSE}`;
 
-function Rich({ text }: { text: string }) {
+export function Rich({ text }: { text: string }) {
   return (
     <>
       {text.split(new RegExp(`${OPEN}|${CLOSE}`)).map((part, n) =>
@@ -152,12 +153,27 @@ function CellInput({
   );
 }
 
+/** Рамка блока (прототип `.ktx`): её же берёт «Взнос ИП за себя», когда расчёта по показателям нет. */
+export const TAX_BOX_CLASS =
+  'col-span-full min-w-0 rounded-lg border border-line bg-pane-alt px-3 py-2.5';
+
+/**
+ * «Взнос ИП за себя» в том же блоке (доработки 04.12.2026; прототип v192 kTaxHtml: ipsHtml после расчёта,
+ * `ipS` — у ФОТ расчёт становится частью «Сотрудники»). `add` — взнос, который «Подставить в сумму»
+ * прибавляет к страховым взносам (null — галочка снята или взнос не посчитан).
+ */
+export interface TaxBoxIpSelf {
+  add: Tyiyn | null;
+  part: ReactNode;
+}
+
 export function ReportTaxBox({
   reportId,
   box,
   period,
   typeShort,
   onFill,
+  ips,
 }: {
   reportId: string;
   box: Box;
@@ -167,6 +183,7 @@ export function ReportTaxBox({
   typeShort: string;
   /** «Подставить»: окно ставит значения в свои поля; false — поля не нашлось. */
   onFill: (fill: TaxFill) => boolean;
+  ips?: TaxBoxIpSelf;
 }) {
   const t = useT();
   const toast = useToast();
@@ -176,6 +193,9 @@ export function ReportTaxBox({
   const { months, result } = box;
   const contractorId = box.contractor.id;
   const key = taxBoxQuery(reportId).queryKey;
+  // У ИП с «Взносом ИП за себя» расчёт по ФОТ — только по сотрудникам (прототип `ipS`).
+  const staff = !!ips && box.main === 'fot';
+  const ipsAdd = staff ? (ips?.add ?? 0) : 0;
 
   const commit = async (row: Row, month: YearMonth, prev: number | null, text: string) => {
     const value = parseCell(row.indicator.type, text);
@@ -269,10 +289,17 @@ export function ReportTaxBox({
     if (result.kind === 'missing') {
       rows = (
         <ResultRow alert>
-          {t(box.editable ? 'kpi.tax.missing_edit' : 'kpi.tax.missing', {
-            name: result.indicator,
-            months: result.months.map((m) => monthName(t, m)).join(', '),
-          })}
+          {t(
+            box.editable
+              ? staff
+                ? 'kpi.tax.missing_edit_staff'
+                : 'kpi.tax.missing_edit'
+              : 'kpi.tax.missing',
+            {
+              name: result.indicator,
+              months: result.months.map((m) => monthName(t, m)).join(', '),
+            },
+          )}
         </ResultRow>
       );
     } else if (result.kind === 'no_tariff') {
@@ -282,11 +309,12 @@ export function ReportTaxBox({
         result.incomeKey !== null && result.contributionsKey !== null
           ? [
               { key: result.incomeKey, tax: result.incomeTax },
-              { key: result.contributionsKey, tax: result.contributions },
+              { key: result.contributionsKey, tax: result.contributions + ipsAdd },
             ]
           : null;
       rows = (
         <>
+          {staff ? <b data-kpi-tax-staff="">{t('kpi.tax.staff')}</b> : null}
           <ResultRow
             hint={t('kpi.tax.income_hint', {
               rate: result.incomeRate,
@@ -299,13 +327,13 @@ export function ReportTaxBox({
           </ResultRow>
           <ResultRow
             hint={`${t('kpi.tax.contrib_hint', { tariff: result.tariff, total: result.total })}${
-              result.capped ? t('kpi.tax.contrib_cap', { cap: formatSom(result.cap, 'auto') }) : ''
-            }`}
+              staff ? t('kpi.tax.contrib_staff') : ''
+            }${result.capped ? t('kpi.tax.contrib_cap', { cap: formatSom(result.cap, 'auto') }) : ''}`}
             actions={fillButton(
-              t('kpi.tax.to_sum'),
+              t(staff && ips?.add != null ? 'kpi.tax.to_sum_ips' : 'kpi.tax.to_sum'),
               parts
                 ? { kind: 'parts', parts }
-                : { kind: 'amount', amount: result.incomeTax + result.contributions },
+                : { kind: 'amount', amount: result.incomeTax + result.contributions + ipsAdd },
               'sum',
             )}
           >
@@ -472,17 +500,16 @@ export function ReportTaxBox({
   }
 
   return (
-    <div
-      data-field=""
-      data-kpi-tax-box={box.main}
-      className="col-span-full min-w-0 rounded-lg border border-line bg-pane-alt px-3 py-2.5"
-    >
+    <div data-field="" data-kpi-tax-box={box.main} className={TAX_BOX_CLASS}>
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
         <Icon name="gauge" size="sm" />
         <b>{t('kpi.tax.title')}</b>
         <Hint>{t(`kpi.tax.sub.${box.main}`, { period })}</Hint>
       </div>
       {body}
+      {ips?.part ? (
+        <div className="mt-2.5 border-t border-dashed border-line pt-2.5">{ips.part}</div>
+      ) : null}
     </div>
   );
 }
