@@ -559,6 +559,13 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
   it('ТЗ ред. 282, П6: «Сдача + уплата» без суммы — 400 у поля суммы, массово — «без суммы не отмечено»', async () => {
     const oct = await reportOf(cpChief, 'nds', '2026-10-01');
     expect(oct).toMatchObject({ amount: null, status: 'todo' });
+    // Чужая организация и отчёт вне области «Свои» — 404 раньше правила суммы, а не 400.
+    for (const cookie of [ownerB, acc]) {
+      const body = { version: oct.version, date: '2026-10-18' };
+      expect((await call('POST', `/api/reports/${oct.id}/submit`, cookie, body)).status).toBe(404);
+      const batch = { date: '2026-10-18', items: [{ id: oct.id, version: oct.version }] };
+      expect((await call('POST', '/api/reports/submit', cookie, batch)).status).toBe(404);
+    }
     const one = await expectStatus(
       await call('POST', `/api/reports/${oct.id}/submit`, chief, {
         version: oct.version,
