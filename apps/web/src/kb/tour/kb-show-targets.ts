@@ -82,8 +82,10 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   // Отчеты для сдачи: «Принять» в строке списка (прототип v183 `data-recv`); главная кнопка карточки
   // отчёта — «Отметить сданным» или «Подтвердить».
   '#mbody [data-recv]': 'main [data-report-receive]',
+  // Главная кнопка карточки отчёта; у «Сдачи + уплаты» без суммы при «Сдаче после оплаты» — «Указать сумму»
+  // (прототип v190 `modules/report-card.js`).
   '#rc-main':
-    '[data-window-foot] [data-report-button="submit"] || [data-window-foot] [data-report-button="confirm"]',
+    '[data-window-foot] [data-report-button="submit"] || [data-window-foot] [data-report-button="confirm"] || [data-window-foot] [data-report-button="amount"]',
   // Отчеты для сдачи (уроки v185): «По месяцам» — обзор, месяц и итог; «Подробнее о виде» в окне отчёта.
   '#mbody .rm-ov': 'main [data-months-overview]',
   '#mbody .rm-head': 'main [data-months-head]',

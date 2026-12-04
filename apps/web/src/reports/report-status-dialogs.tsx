@@ -396,6 +396,27 @@ function amountErrors(t: Translate, read: ReturnType<typeof readAmount>): Amount
     : { amount: t('report.amount.invalid') };
 }
 
+/**
+ * Что мешает «Отметить сданным» одного отчёта, когда дата и поля суммы уже прочитаны (прототип v190
+ * submitDlg): сначала обязательный файл, потом пустая сумма — тот же порядок, что у сервера; null — можно.
+ * `amount` — сумма из поля (null — поле пустое, даже если у отчёта сумма уже была: `subNoSum(r0, null)`),
+ * `undefined` — поля суммы нет. Пустая сумма — «Сдан» не ставится, файлы не загружаются.
+ * `hasFiles`, а не список: без права «Просматривать файлы» имён файлов в карточке нет.
+ */
+export const submitDialogProblem = (
+  card: Pick<
+    ReportCard,
+    'act' | 'status' | 'superseded' | 'taxpay' | 'payFirst' | 'fileRequired' | 'hasFiles' | 'amount'
+  >,
+  amount: number | null | undefined,
+  picked: number,
+): 'files' | 'amount' | null => {
+  if (card.fileRequired && !card.hasFiles && picked === 0) return 'files';
+  const facts = { ...card, sum: card.amount };
+  if (amount === null && submitNeedsSum(facts, card.taxpay && card.payFirst, null)) return 'amount';
+  return null;
+};
+
 interface CardDialogProps {
   card: ReportCard;
   open: boolean;
@@ -458,17 +479,9 @@ export function ReportSubmitDialog({
     const read = withAmount ? readAmount(card.lineDefs, form, false) : null;
     const bad = read && amountErrors(t, read);
     if (bad) return setErrors(bad);
-    // Пустая сумма — «Сдан» не ставится, файлы не загружаются (прототип v190 submitDlg, `subNoSum(r0, null)`).
-    const facts = { ...card, sum: card.amount, superseded: card.superseded };
-    if (
-      read?.ok &&
-      read.amount === null &&
-      submitNeedsSum(facts, card.taxpay && card.payFirst, null)
-    )
-      return setErrors({ amount: t('err.report_sum_required') });
-    // `hasFiles`, а не список: без права «Просматривать файлы» имён файлов в карточке нет.
-    if (card.fileRequired && !card.hasFiles && picked.length === 0)
-      return setErrors({ files: t('err.report_file_required') });
+    const problem = submitDialogProblem(card, read?.ok ? read.amount : undefined, picked.length);
+    if (problem === 'files') return setErrors({ files: t('err.report_file_required') });
+    if (problem === 'amount') return setErrors({ amount: t('err.report_sum_required') });
     setBusy(true);
     const files = await uploadPicked(t, errorText, card.id, picked);
     if (!files.ok) {
@@ -661,6 +674,20 @@ export const batchNoneKey = (missed: number, noSum: number, unpaid: number) =>
           ? 'report.submit.all_need_file'
           : 'report.submit.none';
 
+/** «Сданными отмечено: N; без файла …; без суммы …; без оплаты не отмечено: M» (прототип v190 submitDlg). */
+export const batchDoneText = (
+  t: Translate,
+  n: { done: number; missed: number; noSum: number; unpaid: number },
+) =>
+  [
+    t('report.submit.done_many', { n: n.done }),
+    n.missed ? t('report.submit.skip_file', { n: n.missed }) : '',
+    n.noSum ? t('report.submit.skip_sum', { n: n.noSum }) : '',
+    n.unpaid ? t('report.submit.skip_pay', { n: n.unpaid }) : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
+
 /** Файл обязателен, а файлов нет: в массовом окне строка помечена и не отмечается (прототип needF). */
 export const rowNeedsFile = (r: ReportRow, o: { confirmOn: boolean; filesOn: boolean }) =>
   o.filesOn && (r.needFile || (!o.confirmOn && r.needReceipt)) && !r.hasFiles;
@@ -746,14 +773,9 @@ export function ReportBatchSubmitDialog({
         bad: true,
         icon: 'alert',
       });
-    // «Сданными отмечено: N; без файла …; без суммы …; без оплаты не отмечено: M» (прототип v190).
-    const parts = [
-      t('report.submit.done_many', { n: done }),
-      missed ? t('report.submit.skip_file', { n: missed }) : '',
-      skippedSum ? t('report.submit.skip_sum', { n: skippedSum }) : '',
-      skippedPay ? t('report.submit.skip_pay', { n: skippedPay }) : '',
-    ];
-    toast(parts.filter(Boolean).join('; '), { icon: 'send' });
+    toast(batchDoneText(t, { done, missed, noSum: skippedSum, unpaid: skippedPay }), {
+      icon: 'send',
+    });
   };
 
   return (

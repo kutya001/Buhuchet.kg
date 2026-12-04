@@ -753,39 +753,50 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
 });
 
 test.describe('Доработки 04.12. «Сдан» только после суммы к уплате', () => {
-  test('(доработки 04.12.2026, ТЗ ред. 282) у НДС без суммы главная кнопка — «Указать сумму», «Отметить сданным» неактивна с причиной «Сначала укажите сумму к уплате», «Взять в работу» доступна; сумма 0 — нулевой отчёт отмечается «Сдан»; в «Отметить сданными» отчёт без суммы помечен «Нет суммы» и не отмечается — «без суммы не отмечено: 1»', async ({
-    page,
-    request,
-    baseURL,
-    isMobile,
-  }) => {
-    const origin = await asOwner(request, baseURL);
+  /** Свой контрагент и отчёты НДС без суммы (срок позже — не попадут в «просроченные»). */
+  async function ndsReports(request: APIRequestContext, origin: string, months: string[]) {
     const word = uniqueWord('Сумма');
     const name = `ОсОО «${word}»`;
     const cp = await newContractor(request, origin, { name });
-    const report = (month: string) =>
-      manualReport(request, origin, {
-        contractorId: cp.id,
-        reportTypeCode: 'nds',
-        month,
-        due: '2030-01-15',
-      });
-    const single = await report('2026-09-01');
-    const noSum = await report('2026-08-01');
-    const zero = await report('2026-07-01');
-    await setAmount(request, origin, zero, 0);
+    const ids: string[] = [];
+    for (const month of months) {
+      ids.push(
+        await manualReport(request, origin, {
+          contractorId: cp.id,
+          reportTypeCode: 'nds',
+          month,
+          due: '2030-01-15',
+        }),
+      );
+    }
+    return { word, name, ids };
+  }
 
-    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+  /** «Отчеты для сдачи» → «Все» с поиском по своему слову: ждём свой ответ (docs/typical-mistakes.md № 27). */
+  async function openMine(page: Page, isMobile: boolean, word: string, count: number) {
     await page.goto('/app/reports/all');
     await expect(page.locator('[data-grid]')).toBeVisible();
-    // Ответ поиска — до галочек (docs/typical-mistakes.md № 27).
     const searched = page.waitForResponse((r) => {
       const url = new URL(r.url());
       return url.pathname === '/api/reports' && url.searchParams.get('q') === word;
     });
     await search(page, isMobile, word);
     expect((await searched).status()).toBe(200);
-    await expect(page.locator('[data-grid] [data-id]')).toHaveCount(3);
+    await expect(page.locator('[data-grid] [data-id]')).toHaveCount(count);
+  }
+
+  test('(доработки 04.12.2026, ТЗ ред. 282) у НДС без суммы главная кнопка — «Указать сумму», «Отметить сданным» неактивна с причиной «Сначала укажите сумму к уплате», «Взять в работу» доступна; пустое поле суммы в окне «Сдан» — «Укажите сумму к уплате. Нулевой отчёт — 0»; сумма 0 — нулевой отчёт отмечается «Сдан»', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const { word, name, ids } = await ndsReports(request, origin, ['2026-09-01']);
+    const [single] = ids as [string];
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openMine(page, isMobile, word, 1);
 
     const card = await openCard(page, single, name, 'НДС');
     await test.step('без суммы: внизу «Указать сумму», в «Действиях» «Отметить сданным» неактивна', async () => {
@@ -801,51 +812,69 @@ test.describe('Доработки 04.12. «Сдан» только после с
       await expect(menu).toHaveCount(0);
     });
 
-    await test.step('сумма 0 — нулевой отчёт: «Отметить сданным» ставит «Сдан»', async () => {
+    await test.step('сумма 0 — нулевой отчёт; пустое поле в окне «Сдан» не сохраняется', async () => {
       await card.locator('[data-report-button="amount"]').click();
       const amount = page.getByRole('dialog', { name: 'Сумма к уплате' });
       await amount.locator('[data-report-amount]').fill('0');
       await amount.locator('[data-report-ok]').click();
       await expect(amount).toBeHidden();
       await expect(card.locator('[data-report-button="submit"]')).toBeEnabled();
+      const version = (await cardOf(request, single)).version;
       await card.locator('[data-report-button="submit"]').click();
       const dialog = page.getByRole('dialog', { name: 'Отметить отчёт сданным' });
-      await expect(dialog.locator('[data-report-amount]')).toHaveValue('0');
+      const field = dialog.locator('[data-report-amount]');
+      await expect(field).toHaveValue('0');
+      // Поле очистили — «Сдан» не ставится, хотя сумма у отчёта уже есть (прототип v190 `subNoSum(r0, null)`).
+      await field.fill('');
+      await dialog.locator('[data-report-ok]').click();
+      await expect(dialog).toContainText('Укажите сумму к уплате. Нулевой отчёт — 0');
+      expect(await cardOf(request, single)).toMatchObject({ status: 'todo', version });
+      await field.fill('0');
       await dialog.locator('[data-report-ok]').click();
       await expect(dialog).toBeHidden();
       await current(card, 'Сдан');
       expect(await cardOf(request, single)).toMatchObject({ status: 'submitted', amount: 0 });
-      await page.keyboard.press('Escape');
-      await expect(card).toBeHidden();
     });
+  });
 
-    await test.step('«Отметить сданными»: без суммы — «Нет суммы» и не отмечен, с суммой 0 — «Сдан»', async () => {
-      await phoneSelectMode(page);
-      for (const id of [noSum, zero]) {
-        await row(page, id)
-          .getByRole('checkbox', { name: /Выбрать/ })
-          .check();
-      }
-      await page
-        .locator('[data-grid-bulk]')
-        .getByRole('button', { name: 'Отметить сданными' })
-        .click();
-      const dialog = page.getByRole('dialog', { name: 'Отметить сданными: 2' });
-      await expect(dialog).toContainText(
-        '«Нет суммы» — 1 отчёт: впишите сумму в таблице (0 — нулевой отчёт), без суммы «Сдан» не ставится.',
-      );
-      await expect(dialog.getByText('Нет суммы', { exact: true })).toHaveCount(1);
-      await expect(dialog.locator(`[data-batch-amount="${noSum}"]`)).toHaveValue('');
-      await expect(dialog.locator(`[data-batch-amount="${zero}"]`)).toHaveValue('0');
-      await dialog.locator('[data-report-ok]').click();
-      await expect(dialog).toBeHidden();
-      await expect(
-        page
-          .getByRole('status')
-          .filter({ hasText: 'Сданными отмечено: 1; без суммы не отмечено: 1' }),
-      ).toBeVisible();
-      expect((await cardOf(request, noSum)).status).toBe('todo');
-      expect((await cardOf(request, zero)).status).toBe('submitted');
-    });
+  test('(доработки 04.12.2026, ТЗ ред. 282) в «Отметить сданными» отчёт НДС без суммы помечен «Нет суммы» и не отмечается, с суммой 0 — отмечается «Сдан»: «Сданными отмечено: 1; без суммы не отмечено: 1»', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const { word, ids } = await ndsReports(request, origin, ['2026-08-01', '2026-07-01']);
+    const [noSum, zero] = ids as [string, string];
+    await setAmount(request, origin, zero, 0);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openMine(page, isMobile, word, 2);
+    await phoneSelectMode(page);
+    for (const id of [noSum, zero]) {
+      await row(page, id)
+        .getByRole('checkbox', { name: /Выбрать/ })
+        .check();
+    }
+    await page
+      .locator('[data-grid-bulk]')
+      .getByRole('button', { name: 'Отметить сданными' })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Отметить сданными: 2' });
+    await expect(dialog).toContainText(
+      '«Нет суммы» — 1 отчёт: впишите сумму в таблице (0 — нулевой отчёт), без суммы «Сдан» не ставится.',
+    );
+    await expect(dialog.getByText('Нет суммы', { exact: true })).toHaveCount(1);
+    await expect(dialog.locator(`[data-batch-amount="${noSum}"]`)).toHaveValue('');
+    await expect(dialog.locator(`[data-batch-amount="${zero}"]`)).toHaveValue('0');
+    await dialog.locator('[data-report-ok]').click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      page
+        .getByRole('status')
+        .filter({ hasText: 'Сданными отмечено: 1; без суммы не отмечено: 1' }),
+    ).toBeVisible();
+    expect((await cardOf(request, noSum)).status).toBe('todo');
+    expect((await cardOf(request, zero)).status).toBe('submitted');
   });
 });

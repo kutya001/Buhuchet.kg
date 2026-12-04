@@ -24,7 +24,13 @@ import {
   type ReportMenuRow,
   type ReportMenuRun,
 } from './report-menu';
-import { batchNoneKey, rowNeedsFile, rowNeedsReceipt } from './report-status-dialogs';
+import {
+  batchDoneText,
+  batchNoneKey,
+  rowNeedsFile,
+  rowNeedsReceipt,
+  submitDialogProblem,
+} from './report-status-dialogs';
 import { boardSumText } from '../lists/board-sum';
 import { boardEmployees, reportKanban, reportMove } from './report-board';
 import { isPlateFilter, monthEnd, plateFilters } from './report-plates';
@@ -439,6 +445,48 @@ describe('массовые окна', () => {
     expect(msg(1, 1, 0)).toBe('Выбранные отчёты без суммы или без оплаты: «Сдан» не ставится');
     expect(msg(2, 0, 0)).toBe('Все выбранные отчёты требуют файл: сдайте их из карточки');
     expect(t(batchNoneKey(0, 0, 0))).toBe(t('report.submit.none'));
+  });
+
+  it('уведомление массовой отметки — части в порядке прототипа v190: файл, сумма, оплата', () => {
+    const n = { done: 2, missed: 0, noSum: 0, unpaid: 0 };
+    expect(batchDoneText(t, n)).toBe('Сданными отмечено: 2');
+    expect(batchDoneText(t, { ...n, noSum: 1 })).toBe(
+      'Сданными отмечено: 2; без суммы не отмечено: 1',
+    );
+    expect(batchDoneText(t, { ...n, missed: 1, unpaid: 3 })).toBe(
+      'Сданными отмечено: 2; без файла не отмечено: 1; без оплаты не отмечено: 3',
+    );
+    expect(batchDoneText(t, { done: 1, missed: 2, noSum: 3, unpaid: 4 })).toBe(
+      'Сданными отмечено: 1; без файла не отмечено: 2; без суммы не отмечено: 3; без оплаты не отмечено: 4',
+    );
+  });
+
+  it('окно «Сдан» одного отчёта: сначала обязательный файл, потом пустая сумма (прототип v190 submitDlg)', () => {
+    const card = {
+      act: 'both' as const,
+      status: 'todo' as const,
+      superseded: false,
+      taxpay: true,
+      payFirst: true,
+      fileRequired: false,
+      hasFiles: false,
+      amount: 500_000,
+    };
+    // Поле суммы очистили — «Сдан» не ставится, даже если сумма у отчёта уже была (`subNoSum(r0, null)`).
+    expect(submitDialogProblem(card, null, 0)).toBe('amount');
+    expect(submitDialogProblem({ ...card, amount: null }, null, 0)).toBe('amount');
+    expect(submitDialogProblem(card, 0, 0)).toBeNull();
+    expect(submitDialogProblem(card, 500_000, 0)).toBeNull();
+    // Нет ни файла, ни суммы — сначала файл, как у сервера; файл выбран — дальше сумма.
+    const file = { ...card, fileRequired: true };
+    expect(submitDialogProblem(file, null, 0)).toBe('files');
+    expect(submitDialogProblem(file, null, 1)).toBe('amount');
+    expect(submitDialogProblem({ ...file, hasFiles: true }, 0, 0)).toBeNull();
+    // Без «Сдачи только после оплаты» или «Учёта оплаты налогов», у «Сдачи» и без поля суммы — не мешает.
+    expect(submitDialogProblem({ ...card, payFirst: false }, null, 0)).toBeNull();
+    expect(submitDialogProblem({ ...card, taxpay: false }, null, 0)).toBeNull();
+    expect(submitDialogProblem({ ...card, act: 'sub' }, null, 0)).toBeNull();
+    expect(submitDialogProblem(card, undefined, 0)).toBeNull();
   });
 });
 
