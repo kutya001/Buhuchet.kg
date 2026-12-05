@@ -412,10 +412,9 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     // (прототип v195 `repStepBtn`).
     const ownConfirm = mine.locator('[data-report-button="confirm"]');
     await expect(ownConfirm).toBeDisabled();
-    await expect(ownConfirm).toHaveAttribute('title', 'Свой сданный отчёт подтвердить нельзя');
-    await expect(mine.locator('[data-report-why="conf"]')).toHaveText(
-      'Свой сданный отчёт подтвердить нельзя',
-    );
+    const ownWhy = 'Свой сданный отчёт подтвердить нельзя: подтверждает другой сотрудник с правом';
+    await expect(ownConfirm).toHaveAttribute('title', ownWhy);
+    await expect(mine.locator('[data-report-why="conf"]')).toHaveText(ownWhy);
     await expect(mine.locator('[data-report-button="fix"]')).toHaveCount(0);
     const refused = await page.request.post(`/api/reports/${own}/confirm`, {
       headers: { origin },

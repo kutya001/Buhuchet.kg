@@ -465,41 +465,44 @@ function OpsBox({
   if (pays.length < 2) return null;
   const title = t('report.ops.title', { n: pays.length });
   return (
-    <Box title={title} data-report-ops-box="">
-      <MiniTable
-        label={title}
-        empty=""
-        columns={[
-          { key: 'date', label: t('report.ops.col_date') },
-          { key: 'amount', label: t('report.ops.col_amount'), numeric: true },
-          { key: 'holder', label: t('report.ops.col_holder') },
-          { key: 'file', label: t('report.ops.col_file') },
-        ]}
-        rows={pays.map((p) => ({
-          key: p.id,
-          cells: {
-            date: formatDateRu(p.date),
-            amount: formatSom(p.amount),
-            holder: p.self
-              ? t('report.ops.self')
-              : p.holder.kind === 'org'
-                ? t('report.ops.org')
-                : (p.holder.name ?? '—'),
-            file: p.files.length ? (
-              <>
-                {p.files[0]}
-                {p.files.length > 1 ? (
-                  <span className="text-faint">{` +${p.files.length - 1}`}</span>
-                ) : null}
-              </>
-            ) : (
-              <span className="text-faint">—</span>
-            ),
-          },
-        }))}
-        {...(onOpen && r.money?.opsOpen ? { onOpen } : {})}
-      />
-    </Box>
+    // `Box` своих атрибутов не принимает: метка для тестов — на обёртке.
+    <div data-report-ops-box="">
+      <Box title={title}>
+        <MiniTable
+          label={title}
+          empty=""
+          columns={[
+            { key: 'date', label: t('report.ops.col_date') },
+            { key: 'amount', label: t('report.ops.col_amount'), numeric: true },
+            { key: 'holder', label: t('report.ops.col_holder') },
+            { key: 'file', label: t('report.ops.col_file') },
+          ]}
+          rows={pays.map((p) => ({
+            key: p.id,
+            cells: {
+              date: formatDateRu(p.date),
+              amount: formatSom(p.amount),
+              holder: p.self
+                ? t('report.ops.self')
+                : p.holder.kind === 'org'
+                  ? t('report.ops.org')
+                  : (p.holder.name ?? '—'),
+              file: p.files.length ? (
+                <>
+                  {p.files[0]}
+                  {p.files.length > 1 ? (
+                    <span className="text-faint">{` +${p.files.length - 1}`}</span>
+                  ) : null}
+                </>
+              ) : (
+                <span className="text-faint">—</span>
+              ),
+            },
+          }))}
+          {...(onOpen && r.money?.opsOpen ? { onOpen } : {})}
+        />
+      </Box>
+    </div>
   );
 }
 

@@ -206,7 +206,8 @@ test.describe('Этап 2: деньги по отчётам — поступле
       );
       await expect(grid.locator('th[data-column="paid"]')).toContainText('Оплачено в бюджет');
       expect(await cellText(page, nds, 'amount')).toMatch(/5\s000/);
-      expect(await cellText(page, nds, 'paid')).toMatch(/^0/);
+      // До оплаты в ячейке перед суммой — быстрая «Оплатить» (прототип v195 `repQA(r,'pay')`).
+      expect(await cellText(page, nds, 'paid')).toMatch(/^Оплатить0,00/);
     }
 
     const card = await openCard(page, nds, name, 'НДС');
