@@ -464,24 +464,46 @@ describe.skipIf(!databaseAvailable())('Отчёты: сдача, подтвер�
     const sep = await pick('2026-09-01');
     const oct = await pick('2026-10-01');
     const step = (id: string, version: number, inWork: boolean) =>
-      inB((tx) =>
-        setReportStep(tx, id, 'in_progress', { ...act({ inWork }), version }),
-      );
+      inB((tx) => setReportStep(tx, id, 'in_progress', { ...act({ inWork }), version }));
     await expect(step(sep.id, sep.version, false)).rejects.toEqual(refused('report_in_work_off'));
     expect((await pick('2026-09-01')).status).toBe('todo');
     const taken = await step(oct.id, oct.version, true);
     expect(taken.status).toBe('in_progress');
+    // У организации А отчёт «В работе» есть (его оставляет тест отката выше, тесты файла идут по
+    // порядку): без него проверка «чужие не тронуты» в конце была бы пустой.
     const inA0 = await inA((tx) => countInWorkReports(tx));
-    expect(await inB((tx) => countInWorkReports(tx))).toBe(1);
+    expect(inA0).toBeGreaterThan(0);
+    // Прежняя версия «В работе» тоже становится «К сдаче» (ТЗ ред. 309, П3; прототип v195 polDiff).
+    const setRow = (id: string, set: Partial<typeof reports.$inferInsert>) =>
+      inB((tx) => tx.update(reports).set(set).where(eq(reports.id, id)));
+    await setRow(sep.id, { status: 'in_progress', superseded: true });
+    expect(await inB((tx) => countInWorkReports(tx))).toBe(2);
     const reason = t('report.reason.work_st_off');
-    expect(await inB((tx) => resetInWorkReports(tx, reason))).toBe(1);
+    expect(await inB((tx) => resetInWorkReports(tx, reason))).toBe(2);
     const after = await pick('2026-10-01');
     expect(after).toMatchObject({ status: 'todo', version: taken.version + 1 });
+    expect(await pick('2026-09-01')).toMatchObject({ status: 'todo', superseded: true });
     const history = await inB((tx) => readStatusHistory(tx, 'report', oct.id));
     expect(history.at(-1)).toMatchObject({ from: 'in_progress', to: 'todo', reason });
     expect(await inB((tx) => countInWorkReports(tx))).toBe(0);
     // Отчёты другой организации не тронуты.
     expect(await inA((tx) => countInWorkReports(tx))).toBe(inA0);
+    await setRow(sep.id, { superseded: false });
+
+    // Откат «Сдан» при выключенном переключателе — в «К сдаче», «В работе» нет (docs/deviations.md
+    // п. О-148); при включённом — в «В работе», как прежде.
+    await setRow(oct.id, { status: 'submitted', submittedOn: '2026-10-20' });
+    const back = async (to: string, inWork: boolean) => {
+      const { version } = await pick('2026-10-01');
+      return inB((tx) =>
+        rollbackReport(tx, oct.id, { to, reason: 'Ошибка' }, { ...act({ inWork }), version }),
+      );
+    };
+    await expect(back('in_progress', false)).rejects.toEqual(refused('report_step_invalid', 400));
+    expect(await back('todo', false)).toMatchObject({ status: 'todo', submittedOn: null });
+    await setRow(oct.id, { status: 'submitted', submittedOn: '2026-10-20' });
+    await expect(back('todo', true)).rejects.toEqual(refused('report_step_invalid', 400));
+    expect(await back('in_progress', true)).toMatchObject({ status: 'in_progress' });
   });
 
   it('«Указать сумму» с «Повторять эту сумму»: сумма в назначении и в следующих несданных', async () => {

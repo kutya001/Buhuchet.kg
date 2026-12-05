@@ -42,7 +42,13 @@ import { useWelcome } from '../onboarding/welcome-provider';
 import { useShell } from '../shell/context';
 import { FeatureOnDialog } from './feature-on-dialog';
 import { policyHistoryQuery, policyQuery, useOrgRefresh } from './org-data';
-import { policyDraftDiff, policySnap, policyWith, type PolicyDraft } from './policy-draft';
+import {
+  policyDraftDiff,
+  policyOffAsks,
+  policySnap,
+  policyWith,
+  type PolicyDraft,
+} from './policy-draft';
 import { policyHistoryItem } from './policy-history';
 
 /** Сколько записей истории видно (прототип: `h.slice(0, 20)`); в заголовке — сколько всего. */
@@ -141,17 +147,14 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
       setDraft(null);
       return toast(t('org.policy.no_changes'));
     }
-    const confirmOff = diff.patch.reportConfirm === false;
-    const workOff = diff.patch.inWorkStatus === false;
-    if (confirmOff || workOff) {
+    if (diff.patch.reportConfirm === false || diff.patch.inWorkStatus === false) {
       setBusy(true);
       const res = await callApi(() => api.api.org.policy['waiting-reports'].$get());
       setBusy(false);
       if (!res.ok) return toast(errorText(res.error), { bad: true, icon: 'alert' });
-      const { count, inWork } = OrgWaitingReports.parse(res.data);
-      const waitingN = confirmOff ? count : 0;
-      if (workOff && inWork > 0) return setInWorkOff({ n: inWork, waiting: waitingN });
-      if (waitingN > 0) return setWaiting(waitingN);
+      const asks = policyOffAsks(diff.patch, OrgWaitingReports.parse(res.data));
+      if (asks.inWork > 0) return setInWorkOff({ n: asks.inWork, waiting: asks.waiting });
+      if (asks.waiting > 0) return setWaiting(asks.waiting);
     }
     await commit();
   };

@@ -107,3 +107,19 @@ export function policyDraftDiff(
   }
   return { patch, count, enabled };
 }
+
+/**
+ * Вопросы перед сохранением (прототип v195 `polSave`): выключается «Статус «В работе»», а отчёты «В
+ * работе» есть, — сначала «Выключить статус «В работе»?» с их числом (`inWork`); выключается
+ * подтверждение сдачи, а отчёты ждут подтверждения, — «Выключить подтверждение сдачи?» (`waiting`), после
+ * первого вопроса, если выключаются оба. Нули — сохранить без вопросов.
+ */
+export function policyOffAsks(
+  patch: Pick<Partial<PolicyDraft>, 'inWorkStatus' | 'reportConfirm'>,
+  counts: { count: number; inWork: number },
+): { inWork: number; waiting: number } {
+  return {
+    inWork: patch.inWorkStatus === false ? counts.inWork : 0,
+    waiting: patch.reportConfirm === false ? counts.count : 0,
+  };
+}

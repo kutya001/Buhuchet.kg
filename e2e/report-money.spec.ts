@@ -30,6 +30,8 @@ const today = () => new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 1
 
 /** Сумма на экране: «5 000 сом» с неразрывными пробелами. */
 const som = (text: string) => new RegExp(text.replace(/ /g, '\\s'));
+/** Отказ окна оплаты, когда «Частичная оплата налога» выключена (прототип v195, `PARTPAY_ERR`). */
+const PARTIAL_OFF = 'Оплатите всю сумму: частичная оплата выключена в учётной политике';
 
 async function cardOf(api: APIRequestContext, id: string): Promise<Card> {
   const res = await api.get(`/api/reports/${id}`, { maxRetries: 2 });
@@ -163,7 +165,7 @@ const cellText = (page: Page, id: string, key: string) =>
   );
 
 test.describe('Этап 2: деньги по отчётам — поступления и оплата налога', () => {
-  test('(п. 69) суммы идут столбцами «К уплате», «Получено от контрагента», «Оплачено в бюджет»; у НДС с суммой 5 000 сом без оплаты «Отметить сданным» неактивна с причиной «Сначала оплатите налог…»; после оплаты 3 000 сом отчёт отмечается «Сдан»; статистический отчёт отмечается «Сдан» сразу', async ({
+  test('(п. 69) суммы идут столбцами «К уплате», «Получено от контрагента», «Оплачено в бюджет»; у НДС с суммой 5 000 сом без оплаты «Отметить сданным» неактивна с причиной «Сначала оплатите налог…»; частичная оплата 3 000 сом не сохраняется («Оплатите всю сумму…»: в демо-организации она выключена), после оплаты 5 000 сом отчёт отмечается «Сдан»; статистический отчёт отмечается «Сдан» сразу', async ({
     page,
     request,
     baseURL,
@@ -229,13 +231,19 @@ test.describe('Этап 2: деньги по отчётам — поступле
     await card.locator('[data-report-button="pay"]').click();
     const pay = page.getByRole('dialog', { name: 'Оплата налога в бюджет' });
     await expect(pay.locator('[data-payment-self] input')).toBeChecked();
+    // «Частичная оплата налога» в демо-организации выключена (прототип v195, docs/deviations.md п. О-148):
+    // меньше остатка не сохраняется.
     await pay.locator('[data-payment-amount]').fill('3 000');
     await pay.locator('[data-money-ok]').click();
+    await expect(pay.getByText(PARTIAL_OFF)).toBeVisible();
+    expect((await cardOf(request, nds)).paid).toBe(0);
+    await pay.locator('[data-payment-amount]').fill('5 000');
+    await pay.locator('[data-money-ok]').click();
     await expect(pay).toBeHidden();
-    await expect(sum(card, 'Оплачено')).toContainText(som('3 000 сом'));
-    expect((await cardOf(request, nds)).paid).toBe(300_000);
+    await expect(sum(card, 'Оплачено')).toContainText(som('5 000 сом'));
+    expect((await cardOf(request, nds)).paid).toBe(500_000);
 
-    // Частичная оплата — «Сдан» можно поставить.
+    // Налог оплачен — «Сдан» можно поставить.
     await expect(card.locator('[data-report-button="submit"]')).toBeEnabled();
     await card.locator('[data-report-button="submit"]').click();
     const submit = page.getByRole('dialog', { name: 'Отметить отчёт сданным' });
@@ -406,12 +414,16 @@ test.describe('Этап 2: деньги по отчётам — поступле
     await setAmount(request, origin, nds, 500_000);
     // Контрагент перевёл 5 000 сом за этот НДС; из них 2 000 сом оплачено в бюджет.
     await receive(request, origin, cp.id, 500_000, [{ reportId: nds, amount: 500_000 }]);
+    // «Частичная оплата налога» в демо-организации выключена (прототип v195, docs/deviations.md п. О-148):
+    // 2 000 сом — полная оплата суммы 2 000 сом, после неё к уплате снова 5 000 сом.
+    await setAmount(request, origin, nds, 200_000);
     const { version } = await cardOf(request, nds);
     const paid = await request.post(`/api/reports/${nds}/payments`, {
       headers: { origin },
       data: { version, amount: 200_000, date: today(), self: false },
     });
     expect(paid.status(), await paid.text()).toBe(200);
+    await setAmount(request, origin, nds, 500_000);
     expect(await cardOf(request, nds)).toMatchObject({ received: 500_000, paid: 200_000 });
 
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
@@ -486,7 +498,7 @@ test.describe('Доработки 05.12: обязательный файл пр�
     await expect.poll(() => needPayFile(request, cp.id)).toBe(true);
   });
 
-  test('у контрагента «Файл при оплате налога: обязательно требовать»: в окне «Оплата налога в бюджет» «Платёжное поручение» обязательно — «Оплатил контрагент сам» без файла не отмечается («Прикрепите файл…»); с новым файлом оплата отмечена и файл виден у оплаты; следующая частичная оплата — с файлом «Из файлов контрагента»', async ({
+  test('у контрагента «Файл при оплате налога: обязательно требовать»: в окне «Оплата налога в бюджет» «Платёжное поручение» обязательно — «Оплатил контрагент сам» без файла не отмечается («Прикрепите файл…»); с новым файлом оплата отмечена и файл виден у оплаты; оплата другого отчёта — с файлом «Из файлов контрагента»', async ({
     page,
     request,
     baseURL,
@@ -503,6 +515,13 @@ test.describe('Доработки 05.12: обязательный файл пр�
       due: '2030-01-15',
     });
     await setAmount(request, origin, nds, 500_000);
+    const oct = await manualReport(request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'nds',
+      month: '2026-10-01',
+      due: '2030-01-15',
+    });
+    await setAmount(request, origin, oct, 300_000);
     const kept = `чек-${word}.pdf`;
     await contractorFile(request, origin, cp.id, kept);
     await requirePayFile(request, origin, cp.id);
@@ -517,7 +536,8 @@ test.describe('Доработки 05.12: обязательный файл пр�
     await expect(pay).toContainText(
       'Для этого контрагента файл обязателен: чек или квитанция об оплате в бюджет',
     );
-    await pay.locator('[data-payment-amount]').fill('2000');
+    // Вся сумма: «Частичная оплата налога» в демо-организации выключена (прототип v195, п. О-148).
+    await expect(pay.locator('[data-payment-amount]')).toHaveValue(/^5\s000$/);
     await pay.locator('[data-money-ok]').click();
     await expect(pay).toContainText(
       'Прикрепите файл: для этого контрагента оплата налога без файла не сохраняется',
@@ -535,16 +555,14 @@ test.describe('Доработки 05.12: обязательный файл пр�
     await expect(
       page.getByRole('status').filter({ hasText: 'Оплата контрагентом напрямую отмечена' }),
     ).toBeVisible();
-    await expect(sum(card, 'Оплачено')).toContainText(som('2 000 сом'));
-    await expect.poll(() => paymentsOf(request, nds)).toEqual([{ amount: 200_000, file: fresh }]);
+    await expect(sum(card, 'Оплачено')).toContainText(som('5 000 сом'));
+    await expect.poll(() => paymentsOf(request, nds)).toEqual([{ amount: 500_000, file: fresh }]);
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
 
-    // Оплата начата — главная кнопка «Отметить сданным», следующая оплата — из «Действий».
-    await expect(card.locator('[data-report-button="pay"]')).toHaveCount(0);
-    await card.locator('[data-report-more]').click();
-    await page
-      .getByRole('menu', { name: 'Действия' })
-      .getByRole('menuitem', { name: /Отметить оплаченным/ })
-      .click();
+    // Другой отчёт того же контрагента — файл «Из файлов контрагента».
+    const next = await openCard(page, oct, name, 'НДС');
+    await next.locator('[data-report-button="pay"]').click();
     await expect(pay.locator('[data-payment-amount]')).toHaveValue(/^3\s000$/);
     await pay.locator('[data-link-pick]').click();
     const pick = page.getByRole('dialog', { name: 'Из файлов контрагента' });
@@ -555,7 +573,7 @@ test.describe('Доработки 05.12: обязательный файл пр�
     await expect(pay.locator(`[data-link-picked="${kept}"]`)).toBeVisible();
     await pay.locator('[data-money-ok]').click();
     await expect(pay).toBeHidden();
-    await expect(sum(card, 'Оплачено')).toContainText(som('5 000 сом'));
-    await expect.poll(async () => (await cardOf(request, nds)).paid).toBe(500_000);
+    await expect(sum(next, 'Оплачено')).toContainText(som('3 000 сом'));
+    await expect.poll(() => paymentsOf(request, oct)).toEqual([{ amount: 300_000, file: kept }]);
   });
 });

@@ -66,7 +66,11 @@ async function actionContext(
 ): Promise<ReportConfirmContext> {
   const subject = subjectOf(c);
   const org = orgContextOf(c);
-  const { features, reportConfirm, payFirst, inWork } = await orgMenuSettings(tx, org.orgId);
+  // Под блокировкой строки политики (FOR KEY SHARE, до блокировки отчёта): выключение «Статуса «В
+  // работе»» не разойдётся с «Взять в работу», идущим в тот же момент (docs/deviations.md п. О-148).
+  const { features, reportConfirm, payFirst, inWork } = await orgMenuSettings(tx, org.orgId, {
+    lock: true,
+  });
   return {
     today: todayOf(deps),
     scope: reportScopeOf(subject),

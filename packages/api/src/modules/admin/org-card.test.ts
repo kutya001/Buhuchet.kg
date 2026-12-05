@@ -437,7 +437,26 @@ describe.skipIf(!databaseAvailable())('Админка → карточка ор�
       all: 5,
     });
     // Пустая вкладка: контрагентов без архива и у скольких есть действующее назначение.
-    expect(c.reports).toMatchObject({ contractors: 3, assigned: 1 });
+    expect(c.reports).toMatchObject({ contractors: 3, assigned: 1, inWork: false, partPay: false });
+    // Шкалы отчётов карточки — по учётной политике этой организации, а не администратора
+    // (доработки 05.12.2026, П3): у Б оба переключателя включены, у А — нет.
+    const policyB = (on: boolean) =>
+      f.t.admin.db
+        .update(schema.orgSettings)
+        .set({ inWorkStatus: on, partialPay: on })
+        .where(eq(schema.orgSettings.orgId, f.b.orgId));
+    await policyB(true);
+    onTestFinished(async () => {
+      await policyB(false);
+    });
+    expect((await card(f.b.orgId, '?refresh=1')).reports).toMatchObject({
+      inWork: true,
+      partPay: true,
+    });
+    expect((await card(f.a.orgId, '?refresh=1')).reports).toMatchObject({
+      inWork: false,
+      partPay: false,
+    });
 
     const base = `/api/admin/organizations/${f.a.orgId}/reports`;
     const page = async (query: string) => {

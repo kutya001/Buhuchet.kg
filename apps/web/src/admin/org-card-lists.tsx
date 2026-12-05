@@ -66,6 +66,7 @@ import { useGridLabels } from '../lists/grid-labels';
 import { useListPage, type FetchListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
 import { reportColumns, reportShortCard, reportTone } from '../reports/report-columns';
+import { ShellContext, useShell } from '../shell/context';
 import { historyLabels, historyView, statusEvents, statusName } from '../status/status-view';
 import { ORG_CARD_KEY } from './org-actions';
 
@@ -512,7 +513,7 @@ export function OrgReportsTab({
     );
   }
   return (
-    <>
+    <OrgScales inWork={reports.inWork} partPay={reports.partPay}>
       <Fold
         box
         title={t('orgs.card.rep.by_month')}
@@ -562,8 +563,30 @@ export function OrgReportsTab({
           onClose={() => setWin((prev) => prev && { ...prev, open: false })}
         />
       ) : null}
-    </>
+    </OrgScales>
   );
+}
+
+/**
+ * Шкалы отчётов организации (доработки 05.12.2026, П3): столбец «Статус» и оплата строятся по
+ * «Статусу «В работе» у отчётов» и «Частичной оплате налога» этой организации, а не по «кто я»
+ * администратора платформы.
+ */
+function OrgScales({
+  inWork,
+  partPay,
+  children,
+}: {
+  inWork: boolean;
+  partPay: boolean;
+  children: ReactNode;
+}) {
+  const shell = useShell();
+  const value = useMemo(
+    () => ({ ...shell, access: { ...shell.access, inWork, partPay } }),
+    [shell, inWork, partPay],
+  );
+  return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }
 
 /** «По месяцам и видам отчётов»: 6 прошлых месяцев, текущий и 3 следующих. */

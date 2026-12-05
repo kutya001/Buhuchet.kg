@@ -89,10 +89,10 @@ async function reportContext(
   subject: AccessSubject,
   t: Translate,
 ): Promise<ReportConfirmContext> {
-  const { features, reportConfirm, payFirst, inWork } = await orgMenuSettings(
-    tx,
-    ctx.user.orgId!,
-  );
+  // Под блокировкой строки политики, до блокировки отчёта (docs/deviations.md п. О-148).
+  const { features, reportConfirm, payFirst, inWork } = await orgMenuSettings(tx, ctx.user.orgId!, {
+    lock: true,
+  });
   return {
     today: bishkekDate(ctx.deps.clock.now()),
     scope: reportScopeOf(subject),

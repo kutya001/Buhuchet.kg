@@ -75,11 +75,16 @@ describe.skipIf(!databaseAvailable())('Админка на новой орган
     const ownerEmp = f.b.ownerEmployeeId;
     accEmp = f.people['acc-b']!.employeeId;
 
-    // Учётная политика: все функции включены, как у фирмы, которая пользуется всем.
+    // Учётная политика: все функции включены, как у фирмы, которая пользуется всем; «Статус «В работе»
+    // у отчётов» тоже (у новой организации он выключен, доработки 05.12.2026, П3).
     const policy = await get('/api/org/policy', owner, (x) => OrgPolicy.parse(x));
     const features = Object.fromEntries(Object.keys(policy.features).map((k) => [k, true]));
     await ok(
-      await call('PATCH', '/api/org/policy', owner, { version: policy.version, features }),
+      await call('PATCH', '/api/org/policy', owner, {
+        version: policy.version,
+        features,
+        inWorkStatus: true,
+      }),
       (x) => x,
     );
     await ok(

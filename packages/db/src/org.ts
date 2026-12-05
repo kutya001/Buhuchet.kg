@@ -236,10 +236,16 @@ export function orgRoleOptions(tx: Tx): Promise<{ id: string; name: string }[]> 
  * подтверждения» (вкладка «Ожидают подтверждения»), «Сдача отчёта только после оплаты», «Статус «В
  * работе» у отчётов» и «Частичная оплата налога» (шкалы сдачи и оплаты). Чужая организация не видна
  * (RLS) — всё выключено.
+ *
+ * `lock` — для действий с отчётами и деньгами: строка читается FOR KEY SHARE в начале транзакции, до
+ * блокировки отчёта. Сохранение политики берёт её FOR UPDATE раньше сброса отчётов «В работе»
+ * (`lockOrgSettings`), поэтому «Взять в работу» или оплата частями, начатые в момент выключения, либо
+ * закончатся до сброса, либо прочитают уже выключенный переключатель (docs/deviations.md п. О-148).
  */
 export async function orgMenuSettings(
   tx: Tx,
   orgId: string,
+  { lock = false }: { lock?: boolean } = {},
 ): Promise<{
   features: Record<Feature, boolean>;
   reportConfirm: boolean;
@@ -247,7 +253,7 @@ export async function orgMenuSettings(
   inWork: boolean;
   partPay: boolean;
 }> {
-  const [r] = await tx
+  const q = tx
     .select({
       features: orgSettings.features,
       reportConfirm: orgSettings.reportConfirm,
@@ -257,6 +263,7 @@ export async function orgMenuSettings(
     })
     .from(orgSettings)
     .where(eq(orgSettings.orgId, orgId));
+  const [r] = lock ? await q.for('key share') : await q;
   const features = featureSet(r?.features ?? {});
   return {
     features,
@@ -279,6 +286,19 @@ export interface HistoryItem {
 }
 
 const actor = alias(employees, 'actor');
+
+/**
+ * Сохранение учётной политики блокирует её строку FOR UPDATE в начале транзакции — раньше, чем
+ * выключение подтверждает ждущие отчёты или сбрасывает отчёты «В работе», и в том же порядке (сначала
+ * политика, потом отчёты), что действия с отчётами и деньгами (`orgMenuSettings` с `lock`).
+ */
+export async function lockOrgSettings(tx: Tx, orgId: string): Promise<void> {
+  await tx
+    .select({ orgId: orgSettings.orgId })
+    .from(orgSettings)
+    .where(eq(orgSettings.orgId, orgId))
+    .for('update');
+}
 
 /**
  * Поля учётной политики (вкладка «Учётная политика»); изменения вкладки «Настройки» (часовой пояс,

@@ -160,18 +160,23 @@ export async function prepay(
     expect(res.status(), await res.text()).toBe(200);
     return (await res.json()) as { version: number; amount: number | null };
   };
-  let r = await card();
-  if (r.amount !== amount) {
+  const setAmount = async (sum: number) => {
+    const r = await card();
+    if (r.amount === sum) return;
     const set = await api.post(`/api/reports/${id}/amount`, {
       headers: { origin },
-      data: { version: r.version, amount },
+      data: { version: r.version, amount: sum },
     });
     expect(set.status(), await set.text()).toBe(200);
-    r = await card();
-  }
+  };
+  // В демо-организации «Частичная оплата налога» выключена (прототип v195, docs/deviations.md п. О-148):
+  // часть суммы — это полная оплата меньшей суммы, после неё сумма к уплате становится полной.
+  await setAmount(paid);
+  const r = await card();
   const res = await api.post(`/api/reports/${id}/payments`, {
     headers: { origin },
     data: { version: r.version, amount: paid, date: bishkekToday(), self: true },
   });
   expect(res.status(), await res.text()).toBe(200);
+  await setAmount(amount);
 }

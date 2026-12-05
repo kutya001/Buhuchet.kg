@@ -6,6 +6,7 @@ import {
   countWaitingReports,
   getOrgPolicy,
   getRole,
+  lockOrgSettings,
   orgIsDemo,
   orgPolicyHistory,
   orgRoleOptions,
@@ -238,6 +239,9 @@ export function updateOrgPolicyHandler(
     // владелец: право «Настройки и учётная политика» метода — только у владельца.
     const ctx = orgContextOf(c);
     const policy = await withOrgContext(deps.db, ctx, async (tx) => {
+      // Строка политики — FOR UPDATE до подтверждения ждущих и сброса отчётов «В работе»: действия с
+      // отчётами и деньгами читают её FOR KEY SHARE и ждут сохранения (docs/deviations.md п. О-148).
+      await lockOrgSettings(tx, ctx.orgId);
       const current = await getOrgPolicy(tx, ctx.orgId);
       if (!current) throw new RecordNotFoundError('org_settings', ctx.orgId);
       // Устаревшая версия — 409 сразу, до подтверждения ждущих отчётов, которые всё равно откатятся.

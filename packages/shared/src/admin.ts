@@ -436,6 +436,9 @@ export const AdminOrgCard = z.object({
     assigned: Count,
     taxpay: z.boolean(),
     confirm: z.boolean(),
+    /** «Статус «В работе» у отчётов» и «Частичная оплата налога» организации: шкалы из трёх шагов. */
+    inWork: z.boolean(),
+    partPay: z.boolean(),
   }),
   money: z.object({
     feeMonth: z.object({ charged: Money, paid: Money }),

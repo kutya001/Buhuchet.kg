@@ -224,7 +224,14 @@ describe.skipIf(!databaseAvailable())(
       storage = createMemoryStorage();
       deps = createTestDeps({ db: f.t.app.db, telegram: tg, clock, storage });
       app = createApp(deps);
-      await settings({ features: FEATURES, remindDays: [3], reportConfirm: true });
+      // «Статус «В работе» у отчётов» включён: кнопка «В работе» есть (новая организация — без него,
+      // доработки 05.12.2026, П3; выключенный — отдельный тест).
+      await settings({
+        features: FEATURES,
+        remindDays: [3],
+        reportConfirm: true,
+        inWorkStatus: true,
+      });
       const cookies: Record<string, string> = {};
       for (const [login, chat] of [
         ['owner-a', CHAT.owner],
@@ -1155,6 +1162,29 @@ describe.skipIf(!databaseAvailable())(
       expect(row!.status).toBe('todo');
       expect(await filesOf('task', task.id)).toEqual([]);
       expect(storage.files.size).toBe(files);
+    });
+
+    it('«Статус «В работе» у отчётов» выключен: в напоминании у отчёта только «Сдан» и «Открыть», прежняя кнопка «В работе» — «Кнопка устарела», статус не меняется (доработки 05.12.2026, П3)', async () => {
+      await settings({ inWorkStatus: false });
+      clock.set('2026-10-27T03:00:00Z');
+      try {
+        const id = await manual(cpAcc, 't1m', '2024-11-01', '2026-10-30');
+        const old = await give('acc-a', CHAT.acc, reportMessage(id));
+        const from = sent(CHAT.acc).length;
+        await telegramRemindersJob(SITE, noPause).run(deps, clock.now());
+        const m = sent(CHAT.acc)
+          .slice(from)
+          .find((x) => keys(x).some((b) => b.url?.endsWith(`report=${id}`)))!;
+        expect(keys(m)).toEqual([
+          { text: 'Сдан', data: `repDone:${id}` },
+          { text: 'Открыть', url: `${SITE}/app/reports/all?report=${id}` },
+        ]);
+        expect((await press(CHAT.acc, old.id, `repWork:${id}`)).text).toBe(TPL.tgActStale);
+        expect(await report(id)).toMatchObject({ status: 'todo', version: 1 });
+      } finally {
+        await settings({ inWorkStatus: true });
+        clock.set('2026-10-19T03:00:00Z');
+      }
     });
 
     it('ответ боту: на закрытую просьбу не принимается и другой не достаётся, повтор доставки — один раз, команда — не ответ, без права файл не скачивается, не больше 30 ответов в минуту', async () => {

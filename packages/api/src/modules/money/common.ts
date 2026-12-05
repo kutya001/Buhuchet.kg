@@ -43,7 +43,9 @@ export function inTaxpay<T>(
 ): Promise<T> {
   const ctx = orgContextOf(c);
   return withOrgContext(deps.db, ctx, async (tx) => {
-    const settings = await orgMenuSettings(tx, ctx.orgId);
+    // Под блокировкой строки политики (FOR KEY SHARE, до блокировки отчёта и операции): выключение
+    // «Частичной оплаты налога» не разойдётся с оплатой в тот же момент (docs/deviations.md п. О-148).
+    const settings = await orgMenuSettings(tx, ctx.orgId, { lock: true });
     if (!settings.features.taxpay) moneyFail(403, 'taxpay_off');
     return withMoneyErrors(() => fn(tx, settings));
   });
