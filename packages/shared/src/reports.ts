@@ -1,5 +1,6 @@
 import {
   ASSIGNMENT_DUE_DAYS,
+  MONEY_HOLDER_KINDS,
   MONTH_PAY_REFUSALS,
   MONTH_PAY_SEND_REFUSALS,
   PAYMENT_STATUSES,
@@ -267,8 +268,18 @@ const Person = z.object({ id: Uuid, shortName: z.string() });
 /** Строка списка отчётов (прототип repCols): тексты, как в столбцах экрана. */
 export const ReportRow = z.object({
   id: Uuid,
-  /** `archived` — контрагент в архиве: «Принять» не показывается (прототип canRecv). */
-  contractor: z.object({ id: Uuid, name: z.string(), inn: z.string(), archived: z.boolean() }),
+  /**
+   * `archived` — контрагент в архиве: «Принять» не показывается (прототип canRecv). `responsibleId` —
+   * ответственный за контрагента: по нему область «Свои» «Финансовых операций» у быстрых кнопок и
+   * ссылок на оплату (docs/deviations.md п. О-149).
+   */
+  contractor: z.object({
+    id: Uuid,
+    name: z.string(),
+    inn: z.string(),
+    archived: z.boolean(),
+    responsibleId: Uuid.nullable(),
+  }),
   taxOffice: z.string().nullable(),
   type: z.object({ code: z.string(), name: z.string(), shortName: z.string() }),
   act: z.enum(REPORT_ACTS),
@@ -308,6 +319,12 @@ export const ReportRow = z.object({
   received: Tyiyn,
   /** Принято под отчёт детализацией поступлений: «Принять» в «Деньгах (сверка)» — пока меньше суммы. */
   receivedFor: Tyiyn,
+  /**
+   * Сколько действующих оплат и поступлений по отчёту (доработки 05.12.2026, П1; прототип `repOpLink`):
+   * есть — сумма ссылкой, одна — сразу окно, несколько — меню.
+   */
+  payOps: z.number().int().nonnegative(),
+  inOps: z.number().int().nonnegative(),
   paymentStatus: z.enum(PAYMENT_STATUSES),
   /** Просрочена оплата (при «Учёте оплаты налогов»). */
   payOverdue: z.boolean(),
@@ -538,17 +555,30 @@ export const ReportCardMoney = z.object({
   schedule: z.array(z.object({ due: IsoDate, amount: Tyiyn, paid: Tyiyn })),
   payments: z.array(
     z.object({
+      /** Номер операции: окно оплаты по ссылке (доработки 05.12.2026, П1). */
+      id: Uuid,
       at: z.iso.datetime(),
       amount: Tyiyn,
       self: z.boolean(),
       date: IsoDate,
       actor: z.string().nullable(),
       file: z.object({ id: Uuid, name: z.string() }).nullable(),
+      /** «Оплаты по отчёту», столбец «Счёт»: организация, сотрудник (краткое имя) или контрагент сам. */
+      holder: z.object({ kind: z.enum(MONEY_HOLDER_KINDS), name: z.string().nullable() }),
+      /** Файлы оплаты (свои и ссылки) по названию — без «Файлов в карточках» или права их видеть пусто. */
+      files: z.array(z.string()),
       cancelled: z
         .object({ at: z.iso.datetime(), actor: z.string().nullable(), reason: z.string() })
         .nullable(),
     }),
   ),
+  /** Поступления под отчёт: доля под этот отчёт (доработки 05.12.2026, П1; прототип v195 repOps('in')). */
+  receipts: z.array(z.object({ id: Uuid, date: IsoDate, amount: Tyiyn })),
+  /**
+   * Окно оплаты и поступления открывается по ссылке: право «Видеть финансовые операции» или «Учёт денег»
+   * и контрагент в области «Финансовые операции» (как у `GET /api/money-operations/{id}`).
+   */
+  opsOpen: z.boolean(),
   /** «Отметить оплаченным» и «Принять деньги»: право «Учёт денег», область «Финансовые операции». */
   canPay: z.boolean(),
   canReceive: z.boolean(),
@@ -820,6 +850,27 @@ export const ReportFixRequest = z.strictObject({
   reason: Text(REPORT_NOTE_MAX),
 });
 export type ReportFixRequest = z.infer<typeof ReportFixRequest>;
+
+/** Отчёты массового действия: номер и версия, на которой их видели. */
+const BulkItems = z
+  .array(z.strictObject({ id: Uuid, version: RecordVersion }))
+  .min(1)
+  .max(REPORT_BATCH_MAX);
+
+/** Массовое «Не требуется» (доработки 05.12.2026, П5). */
+export const ReportBulkNotRequiredRequest = z.strictObject({ items: BulkItems });
+export type ReportBulkNotRequiredRequest = z.infer<typeof ReportBulkNotRequiredRequest>;
+
+/** Массово «Сменить ответственного» (доработки 05.12.2026, П9). */
+export const ReportBulkResponsibleRequest = z.strictObject({
+  items: BulkItems,
+  responsibleEmployeeId: Uuid,
+});
+export type ReportBulkResponsibleRequest = z.infer<typeof ReportBulkResponsibleRequest>;
+
+/** Итог массового «Не требуется» и «Сменить ответственного»: сделано и пропущено. */
+export const ReportBulkResult = z.object({ done: Count, skipped: Count });
+export type ReportBulkResult = z.infer<typeof ReportBulkResult>;
 
 /** Шаг без окна: «Взять в работу», «Требует исправления», «Не требуется» — по версии отчёта. */
 export const ReportStepRequest = z.strictObject({ version: RecordVersion });

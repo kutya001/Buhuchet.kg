@@ -1,8 +1,10 @@
 import { createRoute, type RouteHandler, type z } from '@hono/zod-openapi';
 import {
+  changeReportsResponsible,
   confirmReport,
   confirmReports,
   employeeShortName,
+  markReportsNotRequired,
   orgMenuSettings,
   reportMessageFacts,
   returnReportForFix,
@@ -29,6 +31,9 @@ import {
   ReportBatchResult,
   ReportBatchSubmitRequest,
   ReportBatchSubmitResult,
+  ReportBulkNotRequiredRequest,
+  ReportBulkResponsibleRequest,
+  ReportBulkResult,
   ReportConfirmRequest,
   ReportFixRequest,
   ReportIdParam,
@@ -46,7 +51,7 @@ import { serverTexts } from '../l10n/texts';
 import { queueTelegramEvents, reportBell, type TelegramEvent } from '../telegram/events';
 import { flushEvents } from '../telegram/outbox';
 import { fixView } from '../telegram/staff-view';
-import { subjectOf, todayOf } from '../contractors/common';
+import { checkResponsible, subjectOf, todayOf } from '../contractors/common';
 import { assigneeScopeOf, error, reportScopeOf, withReportErrors } from './common';
 
 /*
@@ -262,6 +267,75 @@ export function confirmReportsHandler(
   return async (c) => {
     const { note, items } = c.req.valid('json');
     const result = await run(deps, c, (tx, ctx) => confirmReports(tx, items, note, ctx));
+    return c.json(result, 200);
+  };
+}
+
+const bulk = { 'application/json': { schema: ReportBulkResult } };
+
+export const notRequiredReportsRoute = createRoute({
+  method: 'post',
+  path: '/reports/not-required',
+  tags: ['reports'],
+  summary: 'Массово «Не требуется»',
+  middleware: [requirePermission('changeStatus')] as const,
+  request: { body: body(ReportBulkNotRequiredRequest) },
+  responses: {
+    ...batchResponses(STATUS_RIGHT),
+    200: {
+      description:
+        'Сколько отмечено и сколько пропущено (прежняя версия, уже «Не требуется», сдан окончательно)',
+      content: bulk,
+    },
+  },
+});
+
+/**
+ * Массовое «Не требуется» у выбранных (доработки 05.12.2026, П5, П7; прототип v195 repNaDlg): право
+ * «Менять статус сдачи» и область «Свои» — у каждого отчёта, пропуски считает сервер.
+ */
+export function notRequiredReportsHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof notRequiredReportsRoute, AppEnv> {
+  return async (c) => {
+    const { items } = c.req.valid('json');
+    const result = await run(deps, c, (tx, ctx) => markReportsNotRequired(tx, items, ctx));
+    return c.json(result, 200);
+  };
+}
+
+export const responsibleReportsRoute = createRoute({
+  method: 'post',
+  path: '/reports/responsible',
+  tags: ['reports'],
+  summary: 'Массово «Сменить ответственного»',
+  middleware: [requirePermission('assign')] as const,
+  request: { body: body(ReportBulkResponsibleRequest) },
+  responses: {
+    ...batchResponses('Нет права «Назначать отчёты контрагентам»'),
+    200: {
+      description:
+        'Сколько изменено и сколько пропущено (прежняя версия, контрагент в архиве, уже этот сотрудник)',
+      content: bulk,
+    },
+    400: { description: 'Нет такого сотрудника или он отключён', content: error },
+  },
+});
+
+/**
+ * Массово «Сменить ответственного» (доработки 05.12.2026, П9; прототип v195 repRespDlg): сотрудник —
+ * действующий своей организации, право «Назначать отчёты контрагентам» и область «Свои» — у каждого
+ * отчёта; пропуски считает сервер.
+ */
+export function responsibleReportsHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof responsibleReportsRoute, AppEnv> {
+  return async (c) => {
+    const { items, responsibleEmployeeId } = c.req.valid('json');
+    const result = await run(deps, c, async (tx, ctx) => {
+      await checkResponsible(tx, responsibleEmployeeId);
+      return changeReportsResponsible(tx, items, responsibleEmployeeId, ctx);
+    });
     return c.json(result, 200);
   };
 }

@@ -4,13 +4,10 @@ import {
   reportConfirmRefusal,
   reportHasAmount,
   reportNotRequiredAllowed,
-  reportSubmittable,
   reportWaiting,
-  scaleNext,
-  submitNeedsSum,
   type ReportFacts,
 } from '@buhuchet/domain';
-import { formatSomWithUnit } from '@buhuchet/domain';
+import { formatSomWithUnit, monthLabel, type YearMonth } from '@buhuchet/domain';
 import type { ReportRow } from '@buhuchet/shared';
 import type { ActionEntry, ActionItem } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
@@ -34,6 +31,7 @@ export type ReportAction =
   | 'file'
   | 'revision'
   | 'rollback'
+  | 'cancel_pay'
   | 'not_required';
 
 /** Что делают пункты меню отчёта: открывают окно или спрашивают. */
@@ -60,6 +58,11 @@ export interface ReportActor {
    */
   inWork: boolean;
   partPay: boolean;
+  /**
+   * Область «Финансовых операций» — «Все контрагенты»; иначе только контрагенты, за которых отвечает
+   * сам (быстрые «Принять», «Оплатить» и суммы-ссылки списка, docs/deviations.md п. О-149).
+   */
+  finAll: boolean;
   can: Readonly<
     Record<
       | 'changeStatus'
@@ -69,7 +72,8 @@ export interface ReportActor {
       | 'rollback'
       | 'filesUpload'
       | 'assign'
-      | 'money',
+      | 'money'
+      | 'finView',
       boolean
     >
   >;
@@ -105,12 +109,14 @@ const locked = (ok: boolean, reason: string): Partial<ActionItem> =>
  * со сдачей — «Отметить сданным», у «К сдаче» — «Взять в работу»; у ждущего подтверждения —
  * «Подтвердить» и «На исправление»; у сданного — «Требует исправления»; «Изменить срок»; у вида с
  * уплатой — «Указать сумму»; «Прикрепить файл» (с «Файлами в карточках» и правом «Загружать файлы»);
- * у сданного — «Создать уточнённый»; черта; у сданного — «Снять подтверждение» или «Откатить в «…»»;
- * «Не требуется». Без права пункт виден бледным с причиной. У прежней версии (её открывают из «Версий»
- * карточки) сервер действия отклоняет — в меню только «Прикрепить файл» и откат с причиной. `card` —
- * меню «Ещё действия» карточки, без «Открыть карточку». С «Учётом оплаты налогов» у отчёта, который
- * ждёт оплаты, — «Принять деньги» и «Отметить оплаченным» (право «Учёт денег»); при «Сдаче только
- * после оплаты» «Отметить сданным» без оплаты неактивна с причиной (задача 2.19).
+ * у сданного — «Создать уточнённый»; черта; откат сдачи на шаг у любого статуса, где он есть («Снять
+ * подтверждение», «Снять «Не требуется»» или «Откатить в «…»»), «Отменить последнюю оплату» и «Не
+ * требуется» — полной шкалы в карточке нет (доработки 05.12.2026, П2; прототип v195). Без права пункт
+ * виден бледным с причиной. У прежней версии (её открывают из «Версий» карточки) сервер действия
+ * отклоняет — в меню только «Прикрепить файл» и откат с причиной. `card` — меню «Действия» карточки:
+ * без пунктов, которые уже стоят кнопками шагов (`STEP_ACTIONS`). С «Учётом оплаты налогов» у отчёта,
+ * который ждёт оплаты, — «Принять деньги» и «Отметить оплаченным» (право «Учёт денег»); при «Сдаче
+ * только после оплаты» «Отметить сданным» без оплаты неактивна с причиной (задача 2.19).
  */
 export function reportMenuEntries({
   t,
@@ -148,10 +154,10 @@ export function reportMenuEntries({
       actor.filesOn && actor.can.filesUpload
         ? [item('file', { label: t('report.act.file'), icon: 'clip' })]
         : [];
-    const rollback = st === 'submitted' ? [rollbackItem(t, r, actor, item)] : [];
     // ОТКЛОНЕНИЕ: docs/deviations.md#Б-7 (решение «А») — в прототипе у прежней версии меню как у последней.
     if (facts.superseded) {
-      return [...items, ...file, ...(rollback.length ? [SEP, ...rollback] : [])];
+      const old = st === 'submitted' ? [rollbackItem(t, r, actor, item)] : [];
+      return [...items, ...file, ...(old.length ? [SEP, ...old] : [])];
     }
     if (st && OPEN_REPORT_STATUSES.has(st)) {
       const why = payFirstWhy(t, r, actor.taxpay && actor.payFirst);
@@ -242,7 +248,10 @@ export function reportMenuEntries({
       items.push(
         item('revision', { label: t('report.menu.revision'), icon: 'repeat', ...locked(cs, no) }),
       );
-    const tail: ActionEntry[] = [...rollback];
+    const tail: ActionEntry[] = [];
+    if (st && reportBackOf(r, actor)) tail.push(rollbackItem(t, r, actor, item));
+    const cancel = cancelPayItem(t, r, actor, item);
+    if (cancel) tail.push(cancel);
     if (reportNotRequiredAllowed(facts, actor.confirmOn))
       tail.push(
         item('not_required', {
@@ -251,11 +260,61 @@ export function reportMenuEntries({
           ...locked(cs, no),
         }),
       );
-    return tail.length ? [...items, SEP, ...tail] : items;
+    const all = tail.length ? [...items, SEP, ...tail] : items;
+    return card ? withoutSteps(all) : all;
   };
 }
 
 const SEP: ActionEntry = { id: 'sep', separator: true };
+
+/**
+ * Пункты, которые в карточке стоят кнопками шагов (прототип v195 `RL_DUP`): в «Действиях» карточки
+ * их нет.
+ */
+const STEP_ACTIONS: ReadonlySet<string> = new Set<ReportAction>([
+  'open',
+  'submit',
+  'confirm',
+  'fix',
+  'amount',
+  'receive',
+  'pay',
+]);
+
+/** Меню карточки без пунктов-шагов; черта — только между пунктами (прототип `rc-more`). */
+function withoutSteps(items: ActionEntry[]): ActionEntry[] {
+  const kept = items.filter((x) => !STEP_ACTIONS.has(x.id));
+  const sep = (x: ActionEntry | undefined) => !!x && 'separator' in x;
+  return kept.filter((x, k) => !sep(x) || (k > 0 && k < kept.length - 1 && !sep(kept[k - 1])));
+}
+
+/**
+ * «Отменить последнюю оплату» (прототип v195 `scBack('pay')` в «Действиях»): у вида с уплатой при «Учёте
+ * оплаты налогов», когда оплата есть; без права «Откат статусов» или «Учёт денег» — бледный с
+ * причиной; месяц последней оплаты закрыт (видно по карточке) — тоже.
+ */
+function cancelPayItem(
+  t: Translate,
+  r: ReportMenuRow & { money?: { cancelClosed: string | null } | null },
+  actor: ReportActor,
+  item: (id: ReportAction, rest: Omit<ActionItem, 'id' | 'run'>) => ActionItem,
+): ActionItem | null {
+  if (!actor.taxpay || !reportHasAmount(r.act) || !(r.paid > 0)) return null;
+  const closed = r.money?.cancelClosed ?? null;
+  const reason = !actor.can.rollback
+    ? t('status.need_rollback_right')
+    : !actor.can.money
+      ? t('report.act.money_no')
+      : closed
+        ? t('err.payment_month_closed', { month: monthLabel(closed as YearMonth) })
+        : '';
+  return item('cancel_pay', {
+    label: t('report.act.cancel_pay'),
+    icon: 'history',
+    sub: t('report.act.cancel_pay_sub'),
+    ...locked(!reason, reason),
+  });
+}
 
 /** «Снять подтверждение» или «Откатить в «…»» (прототип: без права — с причиной, у прежней версии — «—»). */
 function rollbackItem(
@@ -269,89 +328,15 @@ function rollbackItem(
   const label =
     to === 'waiting'
       ? t('status.unconfirm')
-      : t('status.rollback_to', { name: to ? statusName(t, 'report', to) : '—' });
+      : r.status === 'not_required'
+        ? t('report.act.unset_na')
+        : t('status.rollback_to', { name: to ? statusName(t, 'report', to) : '—' });
   const reason = !actor.can.rollback
     ? t('status.need_rollback_right')
     : back && 'refusal' in back
       ? t(`err.${back.refusal}`)
       : '';
   return item('rollback', { label, icon: 'history', ...locked(!reason && !!to, reason) });
-}
-
-/**
- * Кнопки внизу карточки (прототип openReport, `primary`, `payBtn`): «Указать сумму» (у «Сдачи + уплаты»
- * без суммы, когда «Сдан» — только после суммы, прототип v190), «Отметить сданным», «Подтвердить» или
- * «Отметить оплаченным» (у ждущего оплаты, когда сдавать и подтверждать нечего).
- */
-export interface ReportCardButtons {
-  primary: 'amount' | 'submit' | 'confirm' | 'pay' | null;
-  /** «Отметить сданным» без права «Менять статус сдачи» или без оплаты — видна, но недоступна. */
-  disabled: boolean;
-  /** Почему недоступна (подсказка). */
-  why: string | null;
-  /** «На исправление» рядом с «Подтвердить». */
-  fix: boolean;
-  /** «Отметить оплаченным» рядом с недоступной без оплаты «Отметить сданным». */
-  pay: boolean;
-}
-
-export function reportCardButtons(
-  r: ReportMenuRow,
-  actor: ReportActor,
-  t: Translate,
-): ReportCardButtons {
-  const facts = reportFacts(r);
-  const payOk = actor.taxpay && reportWaitsPayment(r);
-  if (reportSubmittable(facts)) {
-    const noSum = submitNeedsSum(
-      { ...r, sum: r.amount, superseded: r.superseded ?? false },
-      actor.taxpay && actor.payFirst,
-    );
-    if (noSum && actor.can.changeSum)
-      return { primary: 'amount', disabled: false, why: null, fix: false, pay: false };
-    const why = payFirstWhy(t, r, actor.taxpay && actor.payFirst);
-    return {
-      primary: 'submit',
-      disabled: !actor.can.changeStatus || !!why,
-      why: !actor.can.changeStatus ? t('report.menu.no_status') : why || null,
-      fix: false,
-      pay: payOk && !!why && actor.can.money,
-    };
-  }
-  if (reportWaiting(facts, actor.confirmOn) && !confirmRefusal(r, actor))
-    return { primary: 'confirm', disabled: false, why: null, fix: true, pay: false };
-  if (payOk)
-    return {
-      primary: 'pay',
-      disabled: !actor.can.money,
-      why: actor.can.money ? null : t('report.act.money_no'),
-      fix: false,
-      pay: false,
-    };
-  return { primary: null, disabled: false, why: null, fix: false, pay: false };
-}
-
-/**
- * Шаги шкалы, которые можно нажать (прототип scNext, stepTo): «В работе» — сразу, «Сдан» — окно
- * «Отметить сданным»; не у прежней версии. Без права «Менять статус сдачи» шаг нажимается, но карточка
- * отвечает «Нет права менять статус», как прототип.
- */
-export function reportScaleSteps(
-  r: ReportMenuRow,
-  inWork: boolean,
-): Partial<Record<string, 'start' | 'submit'>> {
-  if (r.superseded || r.act === 'pay') return {};
-  const steps: Partial<Record<string, 'start' | 'submit'>> = {};
-  for (const to of scaleNext('report', r.status, { inWork }))
-    steps[to] = to === 'in_progress' ? 'start' : 'submit';
-  return steps;
-}
-
-/** Шаг отката на шкале — только с правом «Откат статусов» (прототип scaleFull, `bk`). */
-export function reportScaleBack(r: ReportMenuRow, actor: ReportActor): string | null {
-  if (!actor.can.rollback) return null;
-  const back = reportBackOf(r, actor);
-  return back && 'to' in back ? back.to : null;
 }
 
 /**

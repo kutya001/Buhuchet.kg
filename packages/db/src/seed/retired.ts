@@ -424,6 +424,9 @@ export const RETIRED = {
     'report.submit.done_many_skip_pay',
     'report.submit.done_many_skip_both',
     'report.pay_first.submit_note',
+    // Строка «Сумма к уплате не указана» с «Указать» — теперь плитки сумм с кнопкой шага (прототип v195).
+    'report.sums.none',
+    'report.sums.set',
     // Доработки 05.12.2026 (прототип v193): окно «Изменить отчёты контрагента?» вместо строк «Удалится
     // несданных…» и «Отчёты прошлых периодов не меняются» показывает блок с галочками, итог — общий текст.
     'cp.pick.ui.confirm_kept',

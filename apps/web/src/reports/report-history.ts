@@ -9,6 +9,7 @@ import type { ReportHistoryEntry } from '@buhuchet/shared';
 import type { TimelineItem } from '@buhuchet/ui';
 import { fileHistoryText } from '../files/file-history';
 import type { Translate } from '../l10n/translate';
+import { statusName } from '../status/status-view';
 
 type Change = ReportHistoryEntry['changes'][number];
 
@@ -21,6 +22,7 @@ const FIELD_LABEL: Readonly<Record<string, UiTextKey>> = {
   eventDate: 'report.hist.field.event_date',
   submittedOn: 'report.hist.field.submitted_on',
   responsibleEmployeeId: 'report.hist.field.responsible',
+  status: 'report.hist.field.status',
 };
 
 const DATE_FIELDS = new Set(['dueDate', 'payDue', 'periodStart', 'eventDate', 'submittedOn']);
@@ -57,6 +59,8 @@ function valueText(t: Translate, field: string, v: unknown): string {
     return field === 'amount' ? t('report.hist.none') : '—';
   if (field === 'amount' && typeof v === 'number') return formatSomWithUnit(v);
   if (DATE_FIELDS.has(field) && typeof v === 'string') return formatDateRu(v);
+  // Массовое «Не требуется» (доработки 05.12.2026, П5): «Статус: К сдаче → Не требуется».
+  if (field === 'status' && typeof v === 'string') return statusName(t, 'report', v);
   return String(v);
 }
 
@@ -184,6 +188,9 @@ export function reportHistoryText(
         entry.changes.flatMap((c) => changeLines(t, c, revision)).join('; ') ||
         t('report.hist.update');
   }
+  // «· массовое изменение» — поле `bulk` записи (прототип v195 `repNaDlg`, `repRespDlg`; как у контрагентов).
+  if (entry.changes.some((c) => c.field === 'bulk' && c.to === true))
+    text = t('cp.hist.bulk', { text });
   return entry.reason ? `${text} (${entry.reason})` : text;
 }
 

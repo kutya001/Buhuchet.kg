@@ -109,23 +109,27 @@ test.describe('Этап 2: отчёты — список и вкладки', () 
     } else {
       expect(await cellText(grid, pat, 'status')).toBe('—');
       expect(await cellText(grid, t1, 'amount')).toBe('—');
-      expect(await cellText(grid, nds, 'amount')).toBe('не указана');
+      // Суммы нет, а указать её можно — вместо «не указана» быстрая кнопка «Указать» (прототип v195
+      // `repQA(r,'sum')`).
+      expect(await cellText(grid, nds, 'amount')).toBe('Указать');
+      await expect(row(nds).locator('[data-report-qa="amount"]')).toHaveText('Указать');
     }
 
-    // Карточка отчёта: у НДС — шкалы «Сдача» и «Оплата», у патента — только «Оплата», у 1-Т — только
-    // «Сдача».
-    const scales = async (id: string, typeName: string, steps: string[]) => {
+    // Карточка отчёта (прототип v195, шкал в ней нет): у НДС — статус сдачи в строке состояния и плитки
+    // сумм, у патента — только плитки сумм, у 1-Т — только статус сдачи.
+    const parts = async (id: string, typeName: string, submit: boolean, sums: boolean) => {
       await row(id).getByText(`ОсОО «${word}»`).first().click();
-      const card = page.getByRole('dialog', { name: typeName });
-      const scale = card.locator(`[data-report-card="${id}"] ol[data-status-scale]`);
-      await expect(scale).toHaveCount(steps.length);
-      for (const [i, text] of steps.entries()) await expect(scale.nth(i)).toContainText(text);
+      const dialog = page.getByRole('dialog', { name: typeName });
+      const card = dialog.locator(`[data-report-card="${id}"]`);
+      await expect(card.locator('[data-status-line]')).toBeVisible();
+      await expect(card.locator('[data-report-status="todo"]')).toHaveCount(submit ? 1 : 0);
+      await expect(card.locator('[data-report-sums]')).toHaveCount(sums ? 1 : 0);
       await page.keyboard.press('Escape');
-      await expect(card).toBeHidden();
+      await expect(dialog).toBeHidden();
     };
-    await scales(nds, 'НДС', ['К сдаче', 'Не оплачено']);
-    await scales(pat, 'Патент', ['Не оплачено']);
-    await scales(t1, 'Форма 1-Т — отчёт по труду, месячный', ['К сдаче']);
+    await parts(nds, 'НДС', true, true);
+    await parts(pat, 'Патент', false, true);
+    await parts(t1, 'Форма 1-Т — отчёт по труду, месячный', true, false);
     await expect(row(t1).locator('[data-payment-mini]')).toHaveCount(0);
 
     // Быстрый фильтр над списком.

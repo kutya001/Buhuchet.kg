@@ -44,6 +44,7 @@ import {
   dueChangeReasons,
   employees,
   files,
+  moneyAllocations,
   moneyOperations,
   orgReportTypes,
   reportDueChanges,
@@ -878,8 +879,17 @@ export async function reportPlateCounts(
 /** Строка списка отчётов. */
 export interface ReportRow {
   id: string;
-  /** `archived` — контрагент в архиве: «Принять» у отчёта не показывается (прототип canRecv). */
-  contractor: { id: string; name: string; inn: string; archived: boolean };
+  /**
+   * `archived` — контрагент в архиве: «Принять» у отчёта не показывается (прототип canRecv);
+   * `responsibleId` — ответственный за контрагента (область «Свои» «Финансовых операций»).
+   */
+  contractor: {
+    id: string;
+    name: string;
+    inn: string;
+    archived: boolean;
+    responsibleId: string | null;
+  };
   taxOffice: string | null;
   type: { code: string; name: string; shortName: string };
   act: ReportAct;
@@ -923,6 +933,9 @@ export interface ReportRow {
   received: number;
   /** Принято под отчёт детализацией поступлений (прототип r.recv): «Принять» в строке — пока меньше суммы. */
   receivedFor: number;
+  /** Действующие оплаты и поступления по отчёту (прототип v195 `repOps`): сумма ссылкой, пока они есть. */
+  payOps: number;
+  inOps: number;
   paymentStatus: PaymentStatus;
   /** Просрочена оплата — при «Учёте оплаты налогов» (прототип r.payOverdue). */
   payOverdue: boolean;
@@ -966,6 +979,7 @@ function rowFields(today: IsoDate, taxpay: boolean) {
     contractorName: contractors.name,
     inn: contractors.inn,
     contractorArchived: sql<boolean>`${contractors.serviceStatus} = 'archived'`,
+    contractorResponsibleId: contractors.responsibleEmployeeId,
     taxOffice: TAX_OFFICE_LABEL,
     typeCode: reports.reportTypeCode,
     typeName: reportTypes.name,
@@ -1007,6 +1021,8 @@ function rowFields(today: IsoDate, taxpay: boolean) {
     selfPaid: sql<number>`coalesce(${rmField('self_paid')}, 0)`,
     received: RECEIVED,
     receivedFor: sql<number>`coalesce(${rmField('recv')}, 0)`,
+    payOps: sql<number>`(select count(*)::int from ${moneyOperations} o where o.org_id = ${reports.orgId} and o.report_id = ${reports.id} and o.kind = 'pay' and o.cancelled_at is null)`,
+    inOps: sql<number>`(select count(distinct a.operation_id)::int from ${moneyAllocations} a join ${moneyOperations} o on o.id = a.operation_id and o.org_id = a.org_id where a.org_id = ${reports.orgId} and a.report_id = ${reports.id} and o.kind = 'in' and o.cancelled_at is null)`,
     paymentStatus: PAYMENT_STATUS,
     payOverdue: sql<boolean>`${payOverdueOf(today, taxpay)}`,
     fundsState: FUNDS_STATE,
@@ -1061,6 +1077,7 @@ function toRow(r: RowData): ReportRow {
       name: r.contractorName as string,
       inn: r.inn as string,
       archived: r.contractorArchived as boolean,
+      responsibleId: (r.contractorResponsibleId as string | null) ?? null,
     },
     taxOffice: r.taxOffice as string | null,
     type: {
@@ -1102,6 +1119,8 @@ function toRow(r: RowData): ReportRow {
     selfPaid: Number(r.selfPaid),
     received: Number(r.received),
     receivedFor: Number(r.receivedFor),
+    payOps: Number(r.payOps),
+    inOps: Number(r.inOps),
     paymentStatus: r.paymentStatus as PaymentStatus,
     payOverdue: Boolean(r.payOverdue),
     funds: fundsOf(r),

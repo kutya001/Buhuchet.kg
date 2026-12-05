@@ -23,7 +23,8 @@ function remember(id: string) {
 /**
  * Строка состояния карточки (решение заказчика 17.11.2026, «Меньше текста, понятнее, плавнее», ТЗ п. 8;
  * прототип v134 `stLine`): сразу под шапкой — коротко шкала, срок и ответственный; полная шкала с датами
- * и откатом раскрывается по нажатию на короткую. Без `full` короткая шкала не нажимается.
+ * и откатом раскрывается по нажатию на короткую. Без `full` короткая шкала не нажимается, без `minis` —
+ * только части (карточка отчёта, прототип v195: шаги — кнопками в строке и плитках сумм).
  */
 export function StatusLine({
   id,
@@ -34,7 +35,7 @@ export function StatusLine({
 }: {
   /** Ключ записи («r<id>», «t<id>»): раскрытое помнится по нему. */
   id: string;
-  minis: ReactNode;
+  minis?: ReactNode;
   parts: ReactNode[];
   full?: ReactNode;
   /** Подпись кнопки шкалы («Шкала статусов»). */
@@ -75,9 +76,9 @@ export function StatusLine({
               <Icon name="down" size="sm" />
             </span>
           </button>
-        ) : (
+        ) : minis ? (
           <span className={pill}>{minis}</span>
-        )}
+        ) : null}
         {parts.filter(Boolean).map((p, i) => (
           <span
             key={i}

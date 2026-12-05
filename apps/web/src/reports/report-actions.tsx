@@ -1,6 +1,6 @@
 'use client';
 
-import { formatDateRu, formatSomWithUnit, OPEN_REPORT_STATUSES } from '@buhuchet/domain';
+import { formatDateRu, formatSomWithUnit, OPEN_REPORT_STATUSES, scopeOf } from '@buhuchet/domain';
 import {
   ReportSaved,
   type DueChangeReason,
@@ -9,6 +9,7 @@ import {
   type ReportRow,
 } from '@buhuchet/shared';
 import {
+  ActionMenu,
   ConfirmDialog,
   RollbackDialog,
   useToast,
@@ -17,9 +18,18 @@ import {
   type GridBulkAction,
 } from '@buhuchet/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
+import { OperationWindowDialog } from '../finance/operation-window';
 import { useErrorText, useT } from '../l10n/provider';
 import { PaymentDialog, ReceiptDialog, type ReceiptPreset } from '../money/tax-dialogs';
 import { useMoneyRefresh } from '../money/tax-data';
@@ -28,7 +38,10 @@ import { lastPayment, payFirstWhy } from '../money/report-money';
 import { useShell } from '../shell/context';
 import { rollbackLabels, rollbackTitle, statusName } from '../status/status-view';
 import { reportMove } from './report-board';
-import { ReportCardWindow, reportToday } from './report-card';
+import { bulkSplit, naSkipWhy, respSkipWhy, type BulkSplit } from './report-bulk-model';
+import { ReportBulkNaDialog, ReportBulkRespDialog } from './report-bulk';
+import { opsOf, ReportCardWindow, reportToday } from './report-card';
+import type { ReportStepQuick } from './report-columns';
 import { useReportTypeView } from './report-type-view';
 import { DueChangeDialog, ManualReportDialog } from './report-dialogs';
 import {
@@ -76,11 +89,15 @@ const STEP = {
 /** Окно «Поступление от контрагента»: чей и как сразу распределить. */
 type ReceiveSlot = { contractorId: string; preset: ReceiptPreset | null };
 
+/** Массовое окно «Не требуется» или «Сменить ответственного». */
+type BulkSlot = { kind: 'na' | 'resp'; split: BulkSplit<ReportRow>; done: () => void };
+
 /**
  * Действия с отчётом (прототип modules/reports.js, `reportActions`, `repAdd`, массовые действия
  * списка; modules/report-card.js, `openReport`; ui/status-scale.js — окна сдачи, подтверждения, отката):
- * в списке — нажатием на строку (карточка), кнопкой «⋯», долгим нажатием и правым кликом; в карточке —
- * «Ещё действия», кнопками внизу и шагами шкалы. «Взять в работу» и «Требует исправления» — сразу, «Не
+ * в списке — нажатием на строку (карточка), кнопкой «⋯», долгим нажатием и правым кликом, быстрыми
+ * кнопками шагов в ячейках (доработки 05.12.2026, П4); в карточке — кнопками шагов в плитках сумм и в
+ * строке под заголовком и меню «Действия» (П2). «Взять в работу» и «Требует исправления» — сразу, «Не
  * требуется» и «Создать уточнённый» — после вопроса, остальное — окном по свежей карточке. «+ Добавить»
  * → «Разовый отчёт» — окно; созданный отчёт открывается карточкой. Отказ сервера — уведомлением.
  */
@@ -100,8 +117,12 @@ export function useReportActions(): {
   drop: ((r: ReportRow, key: string, to: BoardValue) => void) | undefined;
   bulk: (tab: ReportListTab | 'calendar') => GridBulkAction<ReportRow>[];
   newReport: () => void;
-  /** «Принять» в строке списка: с «Учётом оплаты налогов» и правом «Учёт денег», иначе null. */
-  receive: ((r: ReportRow) => void) | null;
+  /**
+   * Быстрые кнопки шагов и ссылки на оплаты и поступления в ячейках списка (доработки 05.12.2026, П1,
+   * П4; прототип v195 `repQA`, `repOpLink`); без вошедшего сотрудника — null. Один и тот же объект,
+   * пока не сменились права: столбцы списка не пересобираются.
+   */
+  quick: ReportStepQuick | null;
   /**
    * «Принять деньги» за месяц и за весь период во вкладке «Отчёты к сдаче» (прототип v110 `inDlg` с
    * `pre.list`): форма поступления контрагента сразу с распределением; права — как у `receive`.
@@ -139,6 +160,14 @@ export function useReportActions(): {
   const [receive, setReceive] = useState<DialogSlot<ReceiveSlot> | null>(null);
   const [cancelPay, setCancelPay] = useState<DialogSlot<ReportCard> | null>(null);
   const [remind, setRemind] = useState<DialogSlot<string> | null>(null);
+  const [bulkDialog, setBulkDialog] = useState<DialogSlot<BulkSlot> | null>(null);
+  // Окно оплаты или поступления по ссылке из списка, уведомления «Оплата отмечена» и карточки.
+  const [op, setOp] = useState<DialogSlot<string> | null>(null);
+  const [opsMenu, setOpsMenu] = useState<{
+    anchor: HTMLElement;
+    kind: 'pay' | 'in';
+    items: ActionEntry[];
+  } | null>(null);
   // Отчёты, по которым запрос ещё идёт: повторное нажатие не шлёт второй запрос.
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -266,6 +295,42 @@ export function useReportActions(): {
     setReceive(openSlot<ReceiveSlot>({ contractorId, preset }));
   }, []);
 
+  /** «Отменить последнюю оплату» (прототип v195 rollbackDlg('pay')) — по свежей карточке. */
+  const openCancelPay = async (r: { id: string }) => {
+    const full = await load(r.id, () => fresh(r.id));
+    if (!full) return;
+    setBackError(undefined);
+    setCancelPay(openSlot(full));
+  };
+
+  const openOp = (id: string) => setOp(openSlot(id));
+
+  /**
+   * Сумма-ссылка в списке (прототип v195 `repOpOpen`): по свежей карточке одна операция — её окно,
+   * несколько — меню «дата · сумма» у ячейки.
+   */
+  const openListOps = async (kind: 'pay' | 'in', r: ReportRow, anchor: HTMLElement) => {
+    const full = await load(r.id, () => fresh(r.id));
+    if (!full) return;
+    if (!full.money?.opsOpen) return void toast(t('report.ops.no'), { bad: true, icon: 'lock' });
+    const ops = opsOf(full, kind);
+    if (!ops.length) return;
+    if (ops.length === 1) return openOp(ops[0]!.id);
+    setOpsMenu({
+      anchor,
+      kind,
+      items: ops.map((o) => ({
+        id: o.id,
+        label: t(o.self ? 'report.ops.menu_self' : 'report.ops.menu', {
+          date: formatDateRu(o.date),
+          amount: formatSomWithUnit(o.amount),
+        }),
+        icon: kind === 'pay' ? 'wallet' : 'download',
+        run: () => openOp(o.id),
+      })),
+    });
+  };
+
   const cancelPayment = async (reason: string) => {
     if (!cancelPay) return;
     const card = cancelPay.data;
@@ -327,8 +392,26 @@ export function useReportActions(): {
     file: (r) => setFile(openSlot(r)),
     revision: setRevision,
     rollback: (r) => askBack(r),
+    cancel_pay: (r) => void openCancelPay(r),
     not_required: setNotRequired,
   };
+
+  // Быстрые кнопки списка зовут свежие обработчики: столбцы держат один и тот же объект `quick`.
+  const latest = useRef({ run, openListOps });
+  useEffect(() => {
+    latest.current = { run, openListOps };
+  });
+  const quick = useMemo<ReportStepQuick | null>(
+    () =>
+      actor
+        ? {
+            actor,
+            run: (action, r) => latest.current.run[action](r),
+            ops: (kind, r, anchor) => void latest.current.openListOps(kind, r, anchor),
+          }
+        : null,
+    [actor],
+  );
   const actions = actor ? reportMenuEntries({ t, actor, run, typeKnown }) : () => [];
 
   /**
@@ -362,13 +445,13 @@ export function useReportActions(): {
 
   /**
    * Массовые действия списка (прототип repGrid `bulk`): «Отметить сданными» — с правом «Менять статус
-   * сдачи»; во вкладке «Ожидают подтверждения» вместо него — «Подтвердить» с правом «Подтверждать сдачу
-   * отчётов». Один подходящий отчёт — обычным окном по его карточке.
+   * сдачи»; во вкладке «Ожидают подтверждения» с правом «Подтверждать сдачу отчётов» вместо всех —
+   * «Подтвердить», без него — те же, что в других вкладках (прототип `extra.cfg.bulk` только при
+   * `can('repConfirm')`). Один подходящий отчёт — обычным окном по его карточке.
    */
   const bulk = (tab: ReportListTab | 'calendar'): GridBulkAction<ReportRow>[] => {
     if (!actor) return [];
-    if (tab === 'waiting') {
-      if (!actor.can.repConfirm) return [];
+    if (tab === 'waiting' && actor.can.repConfirm) {
       return [
         {
           id: 'confirm',
@@ -397,25 +480,57 @@ export function useReportActions(): {
         },
       ];
     }
-    if (!actor.can.changeStatus) return [];
-    return [
-      {
-        id: 'submit',
-        label: t('report.act.submit_many'),
-        icon: 'send',
-        run: (rows, done) => {
-          const ok = rows.filter((r) => r.act !== 'pay' && OPEN_REPORT_STATUSES.has(r.status));
-          if (!ok.length) return void toast(t('report.submit.none'), { bad: true, icon: 'alert' });
-          if (ok.length === 1) {
-            // Один неоплаченный — сразу причина, окно не открывается (прототип reports.js, bulk).
-            const why = payFirstWhy(t, ok[0]!, actor.taxpay && actor.payFirst);
-            if (why) return void toast(why, { bad: true, icon: 'lock' });
-            return void openDialog(ok[0]!, 'submit');
-          }
-          setBatch(openSlot<BatchDialog>({ kind: 'submit', rows: ok, done }));
+    const out: GridBulkAction<ReportRow>[] = [];
+    // Доработки 05.12.2026, П5, П9 (прототип v195 `repNaDlg`, `repRespDlg`): подходящие — окном, где
+    // пропущенные перечислены с причиной; подходящих нет — уведомлением.
+    const open = (kind: BulkSlot['kind'], split: BulkSplit<ReportRow>, done: () => void) => {
+      if (!split.ok.length)
+        return void toast(t(kind === 'na' ? 'report.bulk.na_none' : 'report.bulk.resp_none'), {
+          bad: true,
+          icon: 'alert',
+        });
+      setBulkDialog(openSlot<BulkSlot>({ kind, split, done }));
+    };
+    const na: GridBulkAction<ReportRow> = {
+      id: 'not_required',
+      label: t('report.act.not_required'),
+      icon: 'ban',
+      run: (rows, done) =>
+        open(
+          'na',
+          bulkSplit(rows, (r) => naSkipWhy(r, actor.confirmOn)),
+          done,
+        ),
+    };
+    const resp: GridBulkAction<ReportRow> = {
+      id: 'responsible',
+      label: t('report.act.responsible_many'),
+      icon: 'user',
+      run: (rows, done) => open('resp', bulkSplit(rows, respSkipWhy), done),
+    };
+    if (actor.can.changeStatus)
+      out.push(
+        {
+          id: 'submit',
+          label: t('report.act.submit_many'),
+          icon: 'send',
+          run: (rows, done) => {
+            const ok = rows.filter((r) => r.act !== 'pay' && OPEN_REPORT_STATUSES.has(r.status));
+            if (!ok.length)
+              return void toast(t('report.submit.none'), { bad: true, icon: 'alert' });
+            if (ok.length === 1) {
+              // Один неоплаченный — сразу причина, окно не открывается (прототип reports.js, bulk).
+              const why = payFirstWhy(t, ok[0]!, actor.taxpay && actor.payFirst);
+              if (why) return void toast(why, { bad: true, icon: 'lock' });
+              return void openDialog(ok[0]!, 'submit');
+            }
+            setBatch(openSlot<BatchDialog>({ kind: 'submit', rows: ok, done }));
+          },
         },
-      },
-    ];
+        na,
+      );
+    if (actor.can.assign) out.push(resp);
+    return out;
   };
 
   const cardProps = (d: DialogSlot<CardDialog>) => ({
@@ -437,14 +552,8 @@ export function useReportActions(): {
           onClose={() => setCard(closeSlot)}
           actor={actor}
           actions={cardActions}
-          onAction={(action, r) => {
-            if (action === 'cancelPay') {
-              setBackError(undefined);
-              return setCancelPay(openSlot(r));
-            }
-            run[action](r);
-          }}
-          onBack={(r, to) => askBack(r, to)}
+          onAction={(action, r) => run[action](r)}
+          onOperation={openOp}
           onVersion={(id) => openCard({ id })}
           onResponsible={(r, employeeId) => void changeResponsible(r, employeeId)}
           type={typeView}
@@ -466,6 +575,7 @@ export function useReportActions(): {
             setPay(closeSlot);
             void openPay(card);
           }}
+          onOpenOperation={openOp}
         />
       ) : null}
       {receive ? (
@@ -534,6 +644,47 @@ export function useReportActions(): {
             batch.data.done();
             refresh();
           }}
+        />
+      ) : null}
+      {bulkDialog?.data.kind === 'na' ? (
+        <ReportBulkNaDialog
+          key={`bulk-${bulkDialog.n}`}
+          split={bulkDialog.data.split}
+          open={bulkDialog.open}
+          onClose={() => setBulkDialog(closeSlot)}
+          onDone={() => {
+            bulkDialog.data.done();
+            refresh();
+          }}
+        />
+      ) : null}
+      {bulkDialog?.data.kind === 'resp' ? (
+        <ReportBulkRespDialog
+          key={`bulk-${bulkDialog.n}`}
+          split={bulkDialog.data.split}
+          open={bulkDialog.open}
+          onClose={() => setBulkDialog(closeSlot)}
+          onDone={() => {
+            bulkDialog.data.done();
+            refresh();
+          }}
+        />
+      ) : null}
+      {opsMenu ? (
+        <ActionMenu
+          items={opsMenu.items}
+          place={{ anchor: opsMenu.anchor }}
+          label={t(opsMenu.kind === 'pay' ? 'report.ops.pay_many' : 'report.ops.in_many')}
+          onClose={() => setOpsMenu(null)}
+        />
+      ) : null}
+      {op ? (
+        <OperationWindowDialog
+          key={`op-${op.n}`}
+          id={op.data}
+          open={op.open}
+          onClose={() => setOp(closeSlot)}
+          onOpenReport={(reportId) => openCard({ id: reportId })}
         />
       ) : null}
       {file ? (
@@ -621,7 +772,7 @@ export function useReportActions(): {
     drop: actor ? drop : undefined,
     bulk,
     newReport: () => void newReport(),
-    receive: actor?.taxpay && actor.can.money ? openReceive : null,
+    quick,
     receiveFor: actor?.taxpay && actor.can.money ? openReceiveFor : null,
     dialogs,
   };
@@ -645,27 +796,35 @@ function cancelPayEffect(t: ReturnType<typeof useT>, card: ReportCard): string {
 /** Кто действует: права, подтверждение сдачи и «Файлы в карточках» учётной политики. */
 export function useReportActor(): ReportActor | null {
   const { access, employeeId, editor } = useShell();
-  if (!employeeId) return null;
-  return {
-    employeeId,
-    isOwner: editor?.isOwner ?? false,
-    confirmOn: access.reportConfirm,
-    filesOn: access.feature('files'),
-    taxpay: access.feature('taxpay'),
-    payFirst: access.payFirst,
-    inWork: access.inWork ?? false,
-    partPay: access.partPay ?? false,
-    can: {
-      changeStatus: access.can('changeStatus'),
-      repDue: access.can('repDue'),
-      repConfirm: access.can('repConfirm'),
-      changeSum: access.can('changeSum'),
-      rollback: access.can('rollback'),
-      filesUpload: access.can('filesUpload'),
-      assign: access.can('assign'),
-      money: access.can('money'),
-    },
-  };
+  const isOwner = editor?.isOwner ?? false;
+  return useMemo(
+    () =>
+      employeeId
+        ? {
+            employeeId,
+            isOwner,
+            confirmOn: access.reportConfirm,
+            filesOn: access.feature('files'),
+            taxpay: access.feature('taxpay'),
+            payFirst: access.payFirst,
+            inWork: access.inWork ?? false,
+            partPay: access.partPay ?? false,
+            finAll: editor ? scopeOf(editor.subject, 'fin') === 'all' : false,
+            can: {
+              changeStatus: access.can('changeStatus'),
+              repDue: access.can('repDue'),
+              repConfirm: access.can('repConfirm'),
+              changeSum: access.can('changeSum'),
+              rollback: access.can('rollback'),
+              filesUpload: access.can('filesUpload'),
+              assign: access.can('assign'),
+              money: access.can('money'),
+              finView: access.can('finView'),
+            },
+          }
+        : null,
+    [access, employeeId, isOwner, editor],
+  );
 }
 
 /**

@@ -126,7 +126,8 @@ test.describe('Доработки 13.11.2026, К2: отчёты и налоги 
       await expect(sep.locator('[data-month-sum]')).toContainText(/сроки \d\d\.\d\d–15\.01\.2030/);
       await expect(row(nds)).toContainText('Сдача + уплата');
       await expect(row(nds)).toContainText('15.01.2030');
-      await expect(row(nds)).toContainText('не указана');
+      // Сумма не указана — в её ячейке быстрая «Указать» (доработки 05.12.2026, П4; прототип v195 `repQA`).
+      await expect(row(nds).locator('[data-report-qa="amount"]')).toHaveText('Указать');
       await expect(row(t1)).toContainText('Сдача');
       // Август: патент — только уплата, сдавать нечего.
       await expect(aug.locator('[data-month-pill="submitted"]')).toHaveCount(0);

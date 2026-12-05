@@ -576,7 +576,7 @@ export function ContractorReportMonths({
   const { quick, showClosed, toggled } = view;
   const [menu, setMenu] = useState<{ place: MenuPlace; items: ActionEntry[] } | null>(null);
   const query = useQuery(contractorMonthReportsQuery(contractorId));
-  const onReceive = reports.receive;
+  const stepQuick = reports.quick;
   const columns = useMemo(
     () =>
       new Map(
@@ -586,10 +586,10 @@ export function ContractorReportMonths({
           waitDays: 3,
           phone,
           taxpay,
-          onReceive,
+          quick: stepQuick,
         }).map((c) => [c.key, c]),
       ),
-    [t, access.reportConfirm, phone, taxpay, onReceive],
+    [t, access.reportConfirm, phone, taxpay, stepQuick],
   );
   // «Прошлый месяц» (прототип `rmNow`): прошедший месяц без сумм запирает «Принять деньги за весь период».
   const lastMonth = currentPlanMonth(bishkekDate(new Date()));
@@ -935,7 +935,7 @@ function MonthList({
   const tabCounts = useQuery(reportSummaryQuery);
   const quick = useReportQuick();
   const taxpay = access.feature('taxpay');
-  const onReceive = reports.receive;
+  const stepQuick = reports.quick;
   const columns = useMemo(
     () =>
       reportColumns(t, {
@@ -944,14 +944,14 @@ function MonthList({
         waitDays: tabCounts.data?.waitDays ?? 3,
         phone,
         taxpay,
-        onReceive,
+        quick: stepQuick,
       }),
-    [t, access.reportConfirm, tabCounts.data?.waitDays, phone, taxpay, onReceive],
+    [t, access.reportConfirm, tabCounts.data?.waitDays, phone, taxpay, stepQuick],
   );
   // Телефон (прототип v141): короткая карточка отчёта.
   const phoneCard = useMemo(
-    () => reportShortCard(t, { confirm: access.reportConfirm }),
-    [t, access.reportConfirm],
+    () => reportShortCard(t, { confirm: access.reportConfirm, quick: stepQuick }),
+    [t, access.reportConfirm, stepQuick],
   );
   const defaultVisible = useMemo(() => monthsVisible(taxpay), [taxpay]);
   const view = useViewSettings('reports.months');

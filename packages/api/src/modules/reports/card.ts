@@ -20,6 +20,7 @@ import {
 import {
   canSeeContractor,
   formatText,
+  hasPermission,
   ORG_REPORT_TYPE_MESSAGES,
   penaltyText,
   REPORT_MESSAGES,
@@ -235,6 +236,11 @@ export function getReportHandler(deps: ApiDeps): RouteHandler<typeof getReportRo
         filesVisible,
         taxpay,
         settings.features.files,
+        // Видит ли плату за обслуживание (как `feeSeenFor` модуля файлов, прототип `feeSee`).
+        !!contractor &&
+          settings.features.fee &&
+          hasPermission(subject, 'fee') &&
+          canSeeContractor(subject, 'cps', contractor),
       );
       return { card, view, settings, ...socfund, contractor, filesVisible, money };
     });

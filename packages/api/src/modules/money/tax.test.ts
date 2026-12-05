@@ -394,11 +394,49 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
     c = await card(acc, nds.id);
     expect(c.money!.payments).toEqual([
       expect.objectContaining({
+        id: paid.operationId,
         amount: som(5000),
         self: true,
         file: expect.objectContaining({ name: 'пп.pdf' }),
+        files: ['пп.pdf'],
       }),
     ]);
+    // Доработки 05.12.2026, П1: поступление под отчёт и окна операций по ссылке — своему бухгалтеру.
+    expect(c.money).toMatchObject({
+      receipts: [{ id: receiptId, date: '2026-10-17', amount: som(1000) }],
+      opsOpen: true,
+    });
+    // Отчёт виден «Кадрам» (они ответственные за отчёт), а контрагент — вне их области «Финансовых
+    // операций» («Свои», ответственный — бухгалтер): ссылок нет, поступлений и чьих счетов нет.
+    const hrFin = and(
+      eq(schema.roleScopes.roleId, f.roleIds.hr),
+      eq(schema.roleScopes.permGroup, 'fin'),
+    );
+    const [hrScope] = await f.t.admin.db
+      .select({ scope: schema.roleScopes.scope })
+      .from(schema.roleScopes)
+      .where(hrFin);
+    await f.t.admin.db.update(schema.roleScopes).set({ scope: 'own' }).where(hrFin);
+    await f.t.admin.db
+      .update(schema.reports)
+      .set({ responsibleEmployeeId: f.people['hr-a']!.employeeId })
+      .where(eq(schema.reports.id, nds.id));
+    try {
+      const outside = await card(await signIn(f.app, 'hr-a', TEST_PASSWORD), nds.id);
+      expect(outside.money).toMatchObject({
+        receipts: [],
+        opsOpen: false,
+        canPay: false,
+        canReceive: false,
+      });
+      expect(outside.money!.payments.map((p) => p.holder.name)).toEqual([null]);
+    } finally {
+      await f.t.admin.db
+        .update(schema.reports)
+        .set({ responsibleEmployeeId: employee('acc-a') })
+        .where(eq(schema.reports.id, nds.id));
+      await f.t.admin.db.update(schema.roleScopes).set({ scope: hrScope!.scope }).where(hrFin);
+    }
 
     // Оплачено — «Сдан» ставится.
     await expectStatus(

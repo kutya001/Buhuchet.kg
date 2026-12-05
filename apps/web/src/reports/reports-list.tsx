@@ -198,7 +198,7 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
   const waiting = tab === 'waiting';
   const reports = useReportActions();
   const taxpay = access.feature('taxpay');
-  const onReceive = reports.receive;
+  const stepQuick = reports.quick;
   const columns = useMemo(
     () =>
       reportColumns(t, {
@@ -207,14 +207,14 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
         waitDays: s?.waitDays ?? 3,
         phone,
         taxpay,
-        onReceive,
+        quick: stepQuick,
       }),
-    [t, waiting, access.reportConfirm, s?.waitDays, phone, taxpay, onReceive],
+    [t, waiting, access.reportConfirm, s?.waitDays, phone, taxpay, stepQuick],
   );
   // Телефон (прототип v141): короткая карточка отчёта.
   const phoneCard = useMemo(
-    () => reportShortCard(t, { confirm: access.reportConfirm }),
-    [t, access.reportConfirm],
+    () => reportShortCard(t, { confirm: access.reportConfirm, quick: stepQuick }),
+    [t, access.reportConfirm, stepQuick],
   );
   const defaultVisible = useMemo(() => reportDefaultVisible(waiting, taxpay), [waiting, taxpay]);
   const view = useViewSettings(gridKey);

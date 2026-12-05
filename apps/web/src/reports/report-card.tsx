@@ -8,8 +8,8 @@ import {
   formatSom,
   formatSomWithUnit,
   reportHasAmount,
+  reportWaiting,
   type IsoDate,
-  type UiTextKey,
 } from '@buhuchet/domain';
 import type { ReportCard as Card, ReportRow } from '@buhuchet/shared';
 import {
@@ -29,14 +29,11 @@ import {
   Popover,
   StatusHistory,
   StatusLine,
-  StatusNone,
   StatusPill,
-  StatusScale,
   Tag,
   Timeline,
   useToast,
   type ActionEntry,
-  type IconName,
   type KeyValueItem,
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -44,37 +41,36 @@ import { useState, type ReactNode } from 'react';
 import { ContractorLink } from '../contractors/contractor-link';
 import { RecordFiles } from '../files/record-files';
 import { InfoTip } from '../kpi/kpi-table';
+import { OperationWindowDialog } from '../finance/operation-window';
+import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import {
   FundsCell,
   PayFirstNote,
-  PaymentMini,
-  PaymentScale,
   payFirstNeedsPay,
-  payFirstWhy,
   paymentEvents,
   ScheduleBox,
   SumsBox,
 } from '../money/report-money';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
-import { useShell } from '../shell/context';
-import { dueWords, MiniScale } from '../status/status-line';
+import { dueWords } from '../status/status-line';
 import {
   confirmMarkLabel,
   historyLabels,
   historyView,
-  scaleView,
   statusEvents,
+  statusName,
   statusPillView,
 } from '../status/status-view';
 import { reportHistoryItem } from './report-history';
+import { reportFacts, type ReportActor } from './report-menu';
 import {
-  reportCardButtons,
-  reportScaleBack,
-  reportScaleSteps,
-  type ReportActor,
-  type ReportCardButtons,
-} from './report-menu';
+  reportSteps,
+  stepFocus,
+  stepOf,
+  type ReportStep,
+  type ReportStepAction,
+} from './report-steps';
 import { reportQuery, responsibleOptionsQuery } from './reports-data';
 
 /**
@@ -192,7 +188,7 @@ function LinesValue({ t, lines }: { t: Translate; lines: Card['lines'] }) {
 function cardItems(
   t: Translate,
   r: Card,
-  money: { sums: boolean; onReceive: (() => void) | null },
+  money: { sums: boolean; amount: ReactNode; sumStep: ReactNode },
 ): KeyValueItem[] {
   const items: KeyValueItem[] = [];
   if (r.act !== 'pay' && !OPEN_REPORT_STATUSES.has(r.status))
@@ -208,13 +204,14 @@ function cardItems(
           {r.amount === null ? (
             <span className="text-faint">{t('report.amount.none')}</span>
           ) : (
-            <b className="tabular-nums">{formatSomWithUnit(r.amount)}</b>
+            <b className="tabular-nums">{money.amount}</b>
           )}
           {r.amountAuto ? (
             <Tag icon="repeat" title={t('report.amount.repeat')}>
               {t('report.repeat.tag')}
             </Tag>
           ) : null}
+          {money.sumStep}
         </span>
       ),
     });
@@ -240,7 +237,7 @@ function cardItems(
       {
         id: 'funds',
         label: t('report.money.funds'),
-        value: <FundsCell t={t} r={r} onReceive={money.onReceive} />,
+        value: <FundsCell t={t} r={r} onReceive={null} />,
       },
     );
   }
@@ -285,30 +282,25 @@ function detailItems(t: Translate, r: Card): KeyValueItem[] {
   return items;
 }
 
-/** Срок в строке состояния (прототип v134 openReport, `stLine`): сдача, оплата у «Уплаты» или «сдан». */
-function duePart(t: Translate, r: Card, today: IsoDate): ReactNode {
-  if (r.act === 'pay') {
-    const shown =
-      r.taxpay &&
-      r.payDue &&
-      r.paymentStatus !== 'paid' &&
-      r.status !== 'not_required' &&
-      r.paymentStatus !== 'not_required';
-    if (!shown || !r.payDue) return null;
-    return (
-      <DueBit
-        text={t('report.line.pay_due', { date: formatDateRu(r.payDue) })}
-        {...dueWords(t, r.payDue, r.payOverdue, today)}
-      />
-    );
-  }
-  if (r.submittedOn && !OPEN_REPORT_STATUSES.has(r.status))
-    return (
-      <>
-        <Icon name="send" size="sm" />
-        <span>{t('report.line.submitted', { date: formatDateRu(r.submittedOn) })}</span>
-      </>
-    );
+/** Срок у вида «Уплата» в строке состояния: «оплата до …», пока не оплачено (прототип v195 `stLine`). */
+function payDuePart(t: Translate, r: Card, today: IsoDate): ReactNode {
+  const shown =
+    r.taxpay &&
+    r.payDue &&
+    r.paymentStatus !== 'paid' &&
+    r.status !== 'not_required' &&
+    r.paymentStatus !== 'not_required';
+  if (!shown || !r.payDue) return null;
+  return (
+    <DueBit
+      text={t('report.line.pay_due', { date: formatDateRu(r.payDue) })}
+      {...dueWords(t, r.payDue, r.payOverdue, today)}
+    />
+  );
+}
+
+/** Срок сдачи с пояснением переноса (прототип `dueBit`). */
+function DueOf({ t, r, today }: { t: Translate; r: Card; today: IsoDate }) {
   const base = formatDateRu(r.dueBase).slice(0, 5);
   const note =
     r.dueDate === r.dueBase
@@ -323,25 +315,61 @@ function duePart(t: Translate, r: Card, today: IsoDate): ReactNode {
   );
 }
 
-/** Шкала сдачи коротко (прототип `scaleMini0('rep')`), с отметкой подтверждения. */
-function ReportMini({ t, r }: { t: Translate; r: Card }) {
-  const inWork = useShell().access.inWork ?? false;
+/** Что делает кнопка шага карточки: окно действия (или «На исправление»). */
+export type ReportStepRun = ReportStepAction | 'fix';
+
+/**
+ * Кнопки шага (прототип v195 `repStepBtn`): основная — у первого шага, который можно сделать сейчас;
+ * неактивная — с причиной подсказкой, а причина строкой — только у первого несделанного шага; у
+ * «Подтвердить» — ещё «На исправление».
+ */
+function StepButtons({
+  t,
+  s,
+  focus,
+  onStep,
+}: {
+  t: Translate;
+  s: ReportStep | null;
+  focus: ReturnType<typeof stepFocus>;
+  onStep: (action: ReportStepRun) => void;
+}) {
+  if (!s || !(s.button || s.fix)) return null;
+  const b = s.button;
   return (
-    <MiniScale
-      t={t}
-      input={{
-        scale: 'report',
-        status: r.status,
-        history: [],
-        inWork,
-        ...(r.mark
-          ? {
-              mark: r.mark,
-              markLabel: confirmMarkLabel(t, statusEvents(r.statusHistory), r.mark, new Date()),
-            }
-          : {}),
-      }}
-    />
+    <>
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        {b ? (
+          <button
+            type="button"
+            data-report-button={b.action}
+            className={buttonClass(focus.cta === s.key ? 'cta' : 'default', 'sm')}
+            disabled={!!b.why}
+            title={b.why || undefined}
+            onClick={() => onStep(b.action)}
+          >
+            <Icon name={b.icon} size="sm" />
+            {b.label}
+          </button>
+        ) : null}
+        {s.fix ? (
+          <button
+            type="button"
+            data-report-button="fix"
+            className={buttonClass('dangerOutline', 'sm')}
+            onClick={() => onStep('fix')}
+          >
+            <Icon name="refresh" size="sm" />
+            {t('report.act.fix')}
+          </button>
+        ) : null}
+      </span>
+      {b?.why && focus.first === s.key ? (
+        <small data-report-why={s.key} className="text-[11.5px] leading-[1.3] text-faint">
+          {b.why}
+        </small>
+      ) : null}
+    </>
   );
 }
 
@@ -349,7 +377,7 @@ const periodKey = (p: Card['period']) => p.toLowerCase() as 'm' | 'q' | 'h' | 'y
 
 /**
  * Причина возврата «На исправление» (прототип v134: `repConfBox` — только у «Требует исправления»; кто
- * подтвердил и сколько ждёт — на шкале и в «Истории»).
+ * подтвердил и сколько ждёт — в строке состояния и в «Истории»).
  */
 function FixBox({ t, r }: { t: Translate; r: Card }) {
   if (r.status !== 'needs_fix' || !r.fix?.reason) return null;
@@ -364,97 +392,131 @@ function FixBox({ t, r }: { t: Translate; r: Card }) {
   );
 }
 
-/** Шкала «Сдача» (прототип scaleFull): шаги нажатием по правам, откат — с правом «Откат статусов». */
-function ScaleBox({
+/** Операции по отчёту на экране: живые оплаты (по дате) и поступления под отчёт (прототип `repOps`). */
+export function opsOf(r: Card, kind: 'pay' | 'in') {
+  const m = r.money;
+  if (!m) return [];
+  if (kind === 'in')
+    return m.receipts.map((x) => ({ id: x.id, date: x.date, amount: x.amount, self: false }));
+  return m.payments
+    .filter((p) => !p.cancelled)
+    .sort((a, b) => (a.date === b.date ? a.at.localeCompare(b.at) : a.date.localeCompare(b.date)))
+    .map((p) => ({ id: p.id, date: p.date, amount: p.amount, self: p.self }));
+}
+
+/**
+ * Сумма ссылкой на оплаты или поступления (прототип v195 `repOpLink`): одна операция — её окно,
+ * несколько — меню. Без права открыть операцию или без операций — текстом.
+ */
+function OpsLink({
   t,
   r,
-  actor,
-  onStep,
-  onBack,
+  kind,
+  onOps,
+  children,
 }: {
   t: Translate;
   r: Card;
-  actor: ReportActor | null;
-  onStep: (action: 'start' | 'submit') => void;
-  onBack: (to: string) => void;
+  kind: 'pay' | 'in';
+  onOps: ((kind: 'pay' | 'in', anchor: HTMLElement) => void) | null;
+  children: ReactNode;
 }) {
-  const toast = useToast();
-  const events = statusEvents(r.statusHistory);
-  const steps = actor ? reportScaleSteps(r, actor.inWork) : {};
-  const back = actor ? reportScaleBack(r, actor) : null;
-  // «Сдан» до оплаты закрыт: шаг неактивен с причиной, под шкалой — подсказка (прототип scaleFull, `blk`).
-  const why = steps.submitted ? payFirstWhy(t, r, r.taxpay && r.payFirst) : '';
-  const view = scaleView(t, {
-    scale: 'report',
-    status: r.status,
-    history: events,
-    inWork: actor?.inWork ?? false,
-    mark: r.mark,
-    markLabel: r.mark ? confirmMarkLabel(t, events, r.mark, new Date()) : null,
-    next: Object.keys(steps),
-    back,
-    blocked: why ? { submitted: why } : {},
-  });
-  if (view.kind === 'none')
-    return (
-      <StatusNone
-        title={view.title}
-        text={view.text}
-        since={view.since}
-        undo={view.undo && back ? { label: view.undo, onClick: () => onBack(back) } : null}
-      />
-    );
-  if (view.kind === 'pill') return <StatusPill {...view.pill} />;
+  const n = opsOf(r, kind).length;
+  if (!n || !onOps || !r.money?.opsOpen) return <>{children}</>;
+  const title = t(
+    kind === 'pay'
+      ? n > 1
+        ? 'report.ops.pay_many'
+        : 'report.ops.pay_one'
+      : n > 1
+        ? 'report.ops.in_many'
+        : 'report.ops.in_one',
+  );
   return (
-    <StatusScale
-      {...view.props}
-      hints={
-        why
-          ? [
-              ...(view.props.hints ?? []),
-              <span key="pay-first" className="inline-flex items-center gap-1">
-                <Icon name="lock" size="sm" />
-                {t('report.pay_first.scale_hint', { why })}
-              </span>,
-            ]
-          : view.props.hints
-      }
-      onStep={(to) => {
-        const action = steps[to];
-        if (!action) return;
-        // Без права шаг нажимается, но статус не меняет (прототип status-scale.js).
-        if (!actor?.can.changeStatus) return void toast(t('report.menu.no_status'), { bad: true });
-        onStep(action);
-      }}
-      onBack={onBack}
-    />
+    <button
+      type="button"
+      data-report-ops={kind}
+      title={title}
+      aria-haspopup={n > 1 ? 'menu' : undefined}
+      className={`${linkButtonClass()} [font:inherit] tabular-nums`}
+      onClick={(e) => onOps(kind, e.currentTarget)}
+    >
+      {children}
+    </button>
   );
 }
 
-/** Главная кнопка внизу карточки: значок и подпись (прототип openReport, `primary`). */
-const PRIMARY: Record<
-  NonNullable<ReportCardButtons['primary']>,
-  { icon: IconName; label: UiTextKey }
-> = {
-  amount: { icon: 'coins', label: 'report.act.amount' },
-  submit: { icon: 'send', label: 'report.act.submit' },
-  confirm: { icon: 'check', label: 'report.act.confirm' },
-  pay: { icon: 'wallet', label: 'report.act.mark_paid' },
-};
+/**
+ * «Оплаты по отчёту · N» (прототип v195 `repOpsBox`): при двух и больше оплатах — список под строкой
+ * состояния: дата, сумма, счёт, файл; строка открывает окно оплаты.
+ */
+function OpsBox({
+  t,
+  r,
+  onOpen,
+}: {
+  t: Translate;
+  r: Card;
+  onOpen: ((id: string) => void) | null;
+}) {
+  const pays = (r.money?.payments ?? [])
+    .filter((p) => !p.cancelled)
+    .sort((a, b) => (a.date === b.date ? a.at.localeCompare(b.at) : a.date.localeCompare(b.date)));
+  if (pays.length < 2) return null;
+  const title = t('report.ops.title', { n: pays.length });
+  return (
+    // `Box` своих атрибутов не принимает: метка для тестов — на обёртке.
+    <div data-report-ops-box="">
+      <Box title={title}>
+        <MiniTable
+          label={title}
+          empty=""
+          columns={[
+            { key: 'date', label: t('report.ops.col_date') },
+            { key: 'amount', label: t('report.ops.col_amount'), numeric: true },
+            { key: 'holder', label: t('report.ops.col_holder') },
+            { key: 'file', label: t('report.ops.col_file') },
+          ]}
+          rows={pays.map((p) => ({
+            key: p.id,
+            cells: {
+              date: formatDateRu(p.date),
+              amount: formatSom(p.amount),
+              holder: p.self
+                ? t('report.ops.self')
+                : p.holder.kind === 'org'
+                  ? t('report.ops.org')
+                  : (p.holder.name ?? '—'),
+              file: p.files.length ? (
+                <>
+                  {p.files[0]}
+                  {p.files.length > 1 ? (
+                    <span className="text-faint">{` +${p.files.length - 1}`}</span>
+                  ) : null}
+                </>
+              ) : (
+                <span className="text-faint">—</span>
+              ),
+            },
+          }))}
+          {...(onOpen && r.money?.opsOpen ? { onOpen } : {})}
+        />
+      </Box>
+    </div>
+  );
+}
 
 /**
- * Карточка отчёта (ТЗ «Отчеты для сдачи» → «Карточка отчёта», «Подтверждение сдачи»; прототип v134
- * modules/report-card.js, `openReport`; решение заказчика 17.11.2026 «Меньше текста, понятнее,
- * плавнее»). В заголовке — вид, «Что нужно сделать», «уточнённый N»; под ним — контрагент ссылкой,
- * период, орган и «?» «Что уплачивается». Сразу под шапкой — строка состояния: шкалы коротко, срок и
- * ответственный со «сменить»; полные шкалы «Сдача» и «Оплата» (шаги, откат, закрытый до оплаты «Сдан»)
- * раскрываются нажатием на короткие. Дальше — блок сумм или «Сумма к уплате не указана» с «Указать»,
- * причина «Сначала оплатите налог», возврат на исправление, сумма со строками, «Срок оплаты», «Деньги
- * контрагента», пеня с «?», свёрнутые «Подробности», график оплаты, «Версии» (строка открывает другую
- * версию), «Файлы» и свёрнутая «История» (статусы и «Изменения»). Внизу один ряд: «Действия» и следующий
- * шаг — «Указать сумму» (прототип v190), «Отметить сданным», «Подтвердить» с «На исправление» или
- * «Отметить оплаченным»; «Принять
- * деньги» и прочее — в «Действиях».
+ * Карточка отчёта (ТЗ «Отчеты для сдачи» → «Карточка отчёта», «Подтверждение сдачи»; прототип v195
+ * modules/report-card.js, `openReport`; доработки 05.12.2026, П1–П2). В заголовке — вид, «Что нужно
+ * сделать», «уточнённый N»; под ним — контрагент ссылкой, период, орган и «?» «Что уплачивается». Сразу
+ * под шапкой — строка состояния: статус и срок с «Сдать», у сданного — подтверждение с «Подтвердить» и
+ * «На исправление», ответственный со «сменить»; полной шкалы нет — откаты в «Действиях». Дальше — блок
+ * сумм (виден и без суммы) с кнопками шагов «Указать сумму», «Принять», «Оплатить» и ссылками на
+ * поступления и оплаты, «Оплаты по отчёту» (две и больше), причина «Сначала оплатите налог», возврат на
+ * исправление, сумма со строками, «Срок оплаты», «Деньги контрагента», пеня с «?», свёрнутые
+ * «Подробности», график оплаты, «Версии», «Файлы» и свёрнутая «История». Внизу — только «Действия»
+ * без пунктов, которые стоят кнопками шагов.
  */
 export function ReportCardWindow({
   id,
@@ -464,9 +526,9 @@ export function ReportCardWindow({
   actor,
   actions,
   onAction,
-  onBack,
   onVersion,
   onResponsible,
+  onOperation,
   type,
 }: {
   id: string;
@@ -475,17 +537,15 @@ export function ReportCardWindow({
   open: boolean;
   onClose: () => void;
   actor: ReportActor | null;
-  /** Пункты «Действия» (без «Открыть карточку»). */
+  /** Пункты «Действия» (без «Открыть карточку» и шагов). */
   actions: (r: Card) => ActionEntry[];
-  onAction: (
-    action: 'submit' | 'start' | 'confirm' | 'fix' | 'receive' | 'pay' | 'cancelPay' | 'amount',
-    r: Card,
-  ) => void;
-  onBack: (r: Card, to: string) => void;
+  onAction: (action: ReportStepRun, r: Card) => void;
   /** Открыть другую версию отчёта. */
   onVersion: (id: string) => void;
   /** «сменить» ответственного: выбран сотрудник. */
   onResponsible: (r: Card, employeeId: string) => void;
+  /** Окно операции поверх карточки — оплата или поступление по ссылке. */
+  onOperation?: (operationId: string) => void;
   /**
    * «?» в подзаголовке (прототип v188 `#rc-type`; доработки 03.12.2026, часть А, П3; прежде — ссылка
    * «Подробнее о виде», план 01.12.2026, этап 2, П12): форма вида поверх окна отчёта; вида нет в
@@ -504,6 +564,12 @@ export function ReportCardWindow({
     anchor: HTMLElement;
     items: ActionEntry[];
   } | null>(null);
+  const [opsMenu, setOpsMenu] = useState<{
+    kind: 'pay' | 'in';
+    anchor: HTMLElement;
+    items: ActionEntry[];
+  } | null>(null);
+  const [op, setOp] = useState<DialogSlot<string> | null>(null);
   // Меню действующих сотрудников (прототип `#rc-resp`): текущий ответственный отмечен.
   const openPeople = async (anchor: HTMLElement) => {
     if (!r) return;
@@ -523,9 +589,26 @@ export function ReportCardWindow({
   const changeResponsible =
     r && actor?.can.assign && !r.superseded ? (a: HTMLElement) => void openPeople(a) : null;
   const items = r ? actions(r) : [];
-  const buttons = r && actor ? reportCardButtons(r, actor, t) : null;
-  const canReceive = !!r?.money?.canReceive;
-  const canPay = !!r?.money?.canPay;
+  const openOp = (opId: string) => (onOperation ? onOperation(opId) : setOp(openSlot(opId)));
+  // Прототип `repOpOpen`: одна операция — окно, несколько — меню «дата · сумма».
+  const openOps = (kind: 'pay' | 'in', anchor: HTMLElement) => {
+    if (!r) return;
+    const ops = opsOf(r, kind);
+    if (ops.length === 1) return openOp(ops[0]!.id);
+    setOpsMenu({
+      kind,
+      anchor,
+      items: ops.map((o) => ({
+        id: o.id,
+        label: t(o.self ? 'report.ops.menu_self' : 'report.ops.menu', {
+          date: formatDateRu(o.date),
+          amount: formatSomWithUnit(o.amount),
+        }),
+        icon: kind === 'pay' ? 'wallet' : 'download',
+        run: () => openOp(o.id),
+      })),
+    });
+  };
 
   const title = shown ? (
     <span className="inline-flex flex-wrap items-center gap-2">
@@ -566,8 +649,6 @@ export function ReportCardWindow({
       ) : null}
     </>
   ) : null;
-  // Сдача закрыта оплатой — главным становится «Отметить оплаченным» (прототип `payBtn`).
-  const payInstead = !!buttons?.pay && canPay && buttons.primary === 'submit';
 
   return (
     <Modal
@@ -579,57 +660,20 @@ export function ReportCardWindow({
       label={shown?.type.name ?? ''}
       sub={sub}
       footer={
-        <>
-          {items.length > 0 ? (
-            <button
-              type="button"
-              data-report-more=""
-              className={`${buttonClass('default')} max-md:min-w-11 max-md:px-2.5`}
-              aria-haspopup="menu"
-              aria-expanded={menu !== null}
-              aria-label={t('status.act.more')}
-              onClick={(e) => setMenu(menu ? null : e.currentTarget)}
-            >
-              <Icon name="more" size="sm" />
-              <span className="max-md:hidden">{t('status.act.more')}</span>
-            </button>
-          ) : null}
-          <div className="flex-1" />
-          {r && buttons?.fix ? (
-            <button
-              type="button"
-              data-report-button="fix"
-              className={buttonClass('dangerOutline')}
-              onClick={() => onAction('fix', r)}
-            >
-              <Icon name="refresh" size="sm" />
-              {t('report.act.fix')}
-            </button>
-          ) : null}
-          {r && payInstead ? (
-            <button
-              type="button"
-              data-report-button="pay"
-              className={buttonClass('cta')}
-              onClick={() => onAction('pay', r)}
-            >
-              <Icon name="wallet" size="sm" />
-              {t('report.act.mark_paid')}
-            </button>
-          ) : r && buttons?.primary && (buttons.primary !== 'pay' || canPay) ? (
-            <button
-              type="button"
-              data-report-button={buttons.primary}
-              className={buttonClass('cta')}
-              disabled={buttons.disabled}
-              title={buttons.disabled ? (buttons.why ?? undefined) : undefined}
-              onClick={() => onAction(buttons.primary!, r)}
-            >
-              <Icon name={PRIMARY[buttons.primary].icon} size="sm" />
-              {t(PRIMARY[buttons.primary].label)}
-            </button>
-          ) : null}
-        </>
+        items.length > 0 ? (
+          <button
+            type="button"
+            data-report-more=""
+            className={`${buttonClass('default')} max-md:min-w-11 max-md:px-2.5`}
+            aria-haspopup="menu"
+            aria-expanded={menu !== null}
+            aria-label={t('status.act.more')}
+            onClick={(e) => setMenu(menu ? null : e.currentTarget)}
+          >
+            <Icon name="more" size="sm" />
+            <span className="max-md:hidden">{t('status.act.more')}</span>
+          </button>
+        ) : null
       }
     >
       <div data-report-card={id} className="flex flex-col gap-3.5">
@@ -640,14 +684,10 @@ export function ReportCardWindow({
             r={r}
             actor={actor}
             onStep={(action) => onAction(action, r)}
-            onBack={(to) => onBack(r, to)}
             onVersion={onVersion}
             onResponsible={changeResponsible}
-            onReceive={canReceive ? () => onAction('receive', r) : null}
-            onPay={canPay ? () => onAction('pay', r) : null}
-            onCancelPay={r.money?.canCancel ? () => onAction('cancelPay', r) : null}
-            // ОТКЛОНЕНИЕ: docs/deviations.md#О-82 — у прежней версии отчёта «Указать» нет.
-            onAmount={actor?.can.changeSum && !r.superseded ? () => onAction('amount', r) : null}
+            onOps={openOps}
+            onOpenOp={openOp}
           />
         ) : null}
       </div>
@@ -659,12 +699,31 @@ export function ReportCardWindow({
           onClose={() => setPeople(null)}
         />
       ) : null}
+      {opsMenu ? (
+        <ActionMenu
+          items={opsMenu.items}
+          place={{ anchor: opsMenu.anchor }}
+          label={t(opsMenu.kind === 'pay' ? 'report.ops.pay_many' : 'report.ops.in_many')}
+          onClose={() => setOpsMenu(null)}
+        />
+      ) : null}
       {menu && r ? (
         <ActionMenu
           items={items}
           place={{ anchor: menu }}
           label={t('status.act.more')}
           onClose={() => setMenu(null)}
+        />
+      ) : null}
+      {op ? (
+        <OperationWindowDialog
+          key={`op-${op.n}`}
+          id={op.data}
+          open={op.open}
+          onClose={() => setOp(closeSlot)}
+          onOpenReport={(reportId) => {
+            if (reportId !== id) onVersion(reportId);
+          }}
         />
       ) : null}
     </Modal>
@@ -676,59 +735,118 @@ function CardBody({
   r,
   actor,
   onStep,
-  onBack,
   onVersion,
   onResponsible,
-  onReceive,
-  onPay,
-  onCancelPay,
-  onAmount,
+  onOps,
+  onOpenOp,
 }: {
   t: Translate;
   r: Card;
   actor: ReportActor | null;
-  onStep: (action: 'start' | 'submit') => void;
-  onBack: (to: string) => void;
+  onStep: (action: ReportStepRun) => void;
   onVersion: (id: string) => void;
   onResponsible: ((anchor: HTMLElement) => void) | null;
-  onReceive: (() => void) | null;
-  onPay: (() => void) | null;
-  onCancelPay: (() => void) | null;
-  onAmount: (() => void) | null;
+  onOps: (kind: 'pay' | 'in', anchor: HTMLElement) => void;
+  onOpenOp: (id: string) => void;
 }) {
   const now = new Date();
   const today = bishkekDate(now);
   const events = statusEvents(r.statusHistory);
   const history = historyView(t, 'report', events, now);
   const timeline = r.history.map((h, i) => reportHistoryItem(t, h, i, r.revision));
+  const steps = actor
+    ? reportSteps(
+        t,
+        r,
+        actor,
+        r.money ? { canReceive: r.money.canReceive, canPay: r.money.canPay } : null,
+      )
+    : [];
+  const focus = stepFocus(steps);
+  const step = (key: Parameters<typeof stepOf>[1]) => (
+    <StepButtons t={t} s={stepOf(steps, key)} focus={focus} onStep={onStep} />
+  );
   // Деньги отчёта — при «Учёте оплаты налогов» у вида с суммой (прототип `feat('taxpay') && t.sum`).
   const money = r.taxpay && reportHasAmount(r.act);
+  // Блок сумм виден и без суммы (прототип v195 `sums`): «не указана» с «Указать сумму».
   const sums = money && r.status !== 'not_required';
-  // Суммы ещё нет и денег не было — одна строка с «Указать» вместо четырёх пустых плиток (прототип `sumNo`).
-  const sumNone = sums && r.amount === null && !(r.received > 0) && !(r.paid > 0);
   const payHistory = money ? historyView(t, 'payment', paymentEvents(t, r), now) : null;
   // «Сначала оплатите налог: осталось …» — только у ждущего оплаты (прототип v190 subPayNote: subNeedPay).
   const needPay = OPEN_REPORT_STATUSES.has(r.status) && payFirstNeedsPay(r, r.taxpay && r.payFirst);
-  const scales = r.act !== 'pay' || money;
-  const kv = cardItems(t, r, { sums, onReceive });
+  // Сумма ссылкой «Изменить сумму к уплате» (прототип v195 шаг `sum`, `st`).
+  const off = !!r.superseded || r.status === 'not_required' || r.contractor.archived;
+  const amount =
+    r.amount === null ? null : !off && actor?.can.changeSum ? (
+      <button
+        type="button"
+        data-report-amount-edit=""
+        title={t('report.step.amount_edit')}
+        className={`${linkButtonClass()} [font:inherit] tabular-nums`}
+        onClick={() => onStep('amount')}
+      >
+        {formatSomWithUnit(r.amount)}
+      </button>
+    ) : (
+      formatSomWithUnit(r.amount)
+    );
+  const kv = cardItems(t, r, { sums, amount, sumStep: sums ? null : step('sum') });
+  const sub = stepOf(steps, 'sub');
+  const conf = stepOf(steps, 'conf');
+  const waiting = reportWaiting(reportFacts(r), true);
+  const confText = conf?.done
+    ? r.confirmedBy
+      ? t('report.line.confirmed_by', { who: r.confirmedBy.shortName })
+      : t('report.line.confirmed')
+    : waiting
+      ? confirmMarkLabel(t, events, 'waiting', now)
+      : t('report.line.unconfirmed');
 
   return (
     <>
       <StatusLine
         id={`r${r.id}`}
         label={t('status.line.scale')}
-        minis={
-          scales ? (
+        parts={[
+          r.act === 'pay' ? (
+            payDuePart(t, r, today)
+          ) : OPEN_REPORT_STATUSES.has(r.status) && sub ? (
             <>
-              {r.act !== 'pay' ? <ReportMini t={t} r={r} /> : null}
-              {money ? <PaymentMini t={t} r={r} /> : null}
+              <b
+                data-report-status={r.status}
+                className={r.status === 'needs_fix' ? 'text-danger' : undefined}
+              >
+                {statusName(t, 'report', r.status)}
+              </b>
+              <DueOf t={t} r={r} today={today} />
+              {step('sub')}
+            </>
+          ) : r.submittedOn && !OPEN_REPORT_STATUSES.has(r.status) ? (
+            <>
+              <Icon name={r.status === 'submitted' ? 'check' : 'send'} size="sm" />
+              <span>
+                {t(
+                  r.status === 'submitted' ? 'report.line.submitted_cap' : 'report.line.submitted',
+                  {
+                    date: formatDateRu(r.submittedOn),
+                  },
+                )}
+              </span>
             </>
           ) : (
-            <span className="text-faint">—</span>
-          )
-        }
-        parts={[
-          duePart(t, r, today),
+            <DueOf t={t} r={r} today={today} />
+          ),
+          conf && r.status === 'submitted' ? (
+            <>
+              <Icon name={conf.done ? 'check' : 'hourglass'} size="sm" />
+              <span
+                data-report-conf={conf.done ? 'confirmed' : waiting ? 'waiting' : ''}
+                className={conf.done ? 'text-ok' : waiting ? undefined : 'text-faint'}
+              >
+                {confText}
+              </span>
+              {step('conf')}
+            </>
+          ) : null,
           <>
             <Icon name="user" size="sm" />
             <span>{r.responsible?.shortName ?? '—'}</span>
@@ -745,35 +863,26 @@ function CardBody({
             ) : null}
           </>,
         ]}
-        full={
-          scales ? (
-            <div className="flex flex-col gap-3">
-              {r.act !== 'pay' ? (
-                <ScaleBox t={t} r={r} actor={actor} onStep={onStep} onBack={onBack} />
-              ) : null}
-              {money ? <PaymentScale t={t} r={r} onPay={onPay} onCancel={onCancelPay} /> : null}
-            </div>
-          ) : undefined
-        }
       />
-      {sumNone ? (
-        <div data-report-sum-none="" className="flex flex-wrap items-center gap-2.5">
-          <span className="text-faint">{t('report.sums.none')}</span>
-          {onAmount ? (
-            <button
-              type="button"
-              data-report-sum-set=""
-              className={buttonClass('default', 'sm')}
-              onClick={onAmount}
-            >
-              <Icon name="coins" size="sm" />
-              {t('report.sums.set')}
-            </button>
-          ) : null}
-        </div>
-      ) : sums ? (
-        <SumsBox t={t} r={r} />
+      {sums ? (
+        <SumsBox
+          t={t}
+          r={r}
+          amount={amount}
+          received={
+            <OpsLink t={t} r={r} kind="in" onOps={onOps}>
+              {formatSomWithUnit(r.received)}
+            </OpsLink>
+          }
+          paid={
+            <OpsLink t={t} r={r} kind="pay" onOps={onOps}>
+              {formatSomWithUnit(r.paid)}
+            </OpsLink>
+          }
+          steps={{ sum: step('sum'), got: step('got'), pay: step('pay') }}
+        />
       ) : null}
+      <OpsBox t={t} r={r} onOpen={onOpenOp} />
       {needPay ? <PayFirstNote t={t} r={r} /> : null}
       <FixBox t={t} r={r} />
       <Box>

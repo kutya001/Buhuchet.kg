@@ -492,7 +492,13 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
       lines = assignmentLines(t, e);
       break;
     case 'report': {
-      const text = reportHistoryText(t, { ...e, reason: null }, 0);
+      // Ответственный отчёта — краткими именами (прежде в «Истории» контрагента стояли номера).
+      const changes = e.changes.map((c) =>
+        c.field === 'responsibleEmployeeId'
+          ? { ...c, from: nameOf(names, c.from), to: nameOf(names, c.to) }
+          : c,
+      );
+      const text = reportHistoryText(t, { ...e, changes, reason: null }, 0);
       lines = [e.subject ? `${e.subject} · ${text}` : text];
       break;
     }

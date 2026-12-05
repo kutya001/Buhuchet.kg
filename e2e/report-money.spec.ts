@@ -140,11 +140,9 @@ async function openCard(page: Page, id: string, text: string, typeName: string):
   await expect(row(page, id)).toHaveCount(1);
   await row(page, id).getByText(text).first().click();
   const card = page.getByRole('dialog', { name: typeName });
-  // Под шапкой — строка состояния; шкалы, «Подробности» и «История» раскрываются (прототип v134).
+  // Под шапкой — строка состояния; «Подробности» и «История» раскрываются (прототип v134). Шкалы в
+  // карточке нет: шаги — кнопками в строке и плитках сумм (прототип v195, docs/deviations.md п. О-149).
   await expandCard(card.locator(`[data-report-card="${id}"]`));
-  await expect(
-    card.locator(`[data-report-card="${id}"] [data-status-scale]`).first(),
-  ).toBeVisible();
   return card;
 }
 
@@ -165,7 +163,7 @@ const cellText = (page: Page, id: string, key: string) =>
   );
 
 test.describe('Этап 2: деньги по отчётам — поступления и оплата налога', () => {
-  test('(п. 69) суммы идут столбцами «К уплате», «Получено от контрагента», «Оплачено в бюджет»; у НДС с суммой 5 000 сом без оплаты «Отметить сданным» неактивна с причиной «Сначала оплатите налог…»; частичная оплата 3 000 сом не сохраняется («Оплатите всю сумму…»: в демо-организации она выключена), после оплаты 5 000 сом отчёт отмечается «Сдан»; статистический отчёт отмечается «Сдан» сразу', async ({
+  test('(п. 69) суммы идут столбцами «К уплате», «Получено от контрагента», «Оплачено в бюджет»; у НДС с суммой 5 000 сом без оплаты «Сдать» в строке под заголовком неактивна с причиной «Сначала оплатите налог…»; частичная оплата 3 000 сом не сохраняется («Оплатите всю сумму…»: в демо-организации она выключена), после оплаты 5 000 сом отчёт отмечается «Сдан»; статистический отчёт отмечается «Сдан» сразу', async ({
     page,
     request,
     baseURL,
@@ -208,24 +206,21 @@ test.describe('Этап 2: деньги по отчётам — поступле
       );
       await expect(grid.locator('th[data-column="paid"]')).toContainText('Оплачено в бюджет');
       expect(await cellText(page, nds, 'amount')).toMatch(/5\s000/);
-      expect(await cellText(page, nds, 'paid')).toMatch(/^0/);
+      // До оплаты в ячейке перед суммой — быстрая «Оплатить» (прототип v195 `repQA(r,'pay')`).
+      expect(await cellText(page, nds, 'paid')).toMatch(/^Оплатить0,00/);
     }
 
     const card = await openCard(page, nds, name, 'НДС');
     const why = som('Сначала оплатите налог: к уплате 5 000 сом, оплачено 0 сом');
-    // Сдача закрыта оплатой: внизу вместо неактивной «Отметить сданным» — «Отметить оплаченным», причина —
-    // строкой «осталось …» с правилом под «?» (решение заказчика 17.11.2026, прототип v134).
-    await expect(card.locator('[data-report-button="submit"]')).toHaveCount(0);
-    await expect(card.locator('[data-report-button="pay"]')).toBeVisible();
+    // Сдача закрыта оплатой (прототип v195): «Сдать» в строке состояния неактивна с причиной подсказкой,
+    // «Оплатить» — в плитке «Оплачено»; под плитками — «осталось …» с правилом под «?».
+    const submitButton = card.locator('[data-report-button="submit"]');
+    await expect(submitButton).toBeDisabled();
+    await expect(submitButton).toHaveAttribute('title', why);
+    await expect(sum(card, 'Оплачено').locator('[data-report-button="pay"]')).toBeEnabled();
     await expect(card.locator('[data-pay-first]')).toContainText(
       som('Сначала оплатите налог: осталось 5 000 сом'),
     );
-    // Шаг «Сдан» на шкале закрыт с той же причиной, под шкалой — подсказка (прототип scaleFull).
-    const scale = card.locator('[data-status-scale]').first();
-    await expect(
-      scale.locator('button[aria-disabled="true"]').filter({ hasText: 'Сдан' }),
-    ).toHaveAttribute('title', why);
-    await expect(card.getByText(som('«Сдан»: Сначала оплатите налог')).first()).toBeVisible();
 
     // «Отметить оплаченным»: денег контрагента нет — «Оплатил контрагент сам» уже включён.
     await card.locator('[data-report-button="pay"]').click();
@@ -265,7 +260,7 @@ test.describe('Этап 2: деньги по отчётам — поступле
     expect((await cardOf(request, t1)).status).toBe('submitted');
   });
 
-  test('(п. 72, ТЗ ред. 282) у ЕН за III кв. 2026 ещё нет суммы: главная кнопка — «Указать сумму», «Отметить сданным» и шаг «Сдан» неактивны с причиной «Сначала укажите сумму к уплате»; ввели 4 000 сом — сумма сохранена, отчёт не отмечен «Сдан», дальше — «Отметить оплаченным»', async ({
+  test('(п. 72, ТЗ ред. 282) у ЕН за III кв. 2026 ещё нет суммы: в плитке «К уплате» — «Указать сумму», «Сдать» неактивна с причиной «Сначала укажите сумму к уплате»; ввели 4 000 сом — сумма сохранена, отчёт не отмечен «Сдан», дальше — «Оплатить»', async ({
     page,
     request,
     baseURL,
@@ -286,19 +281,19 @@ test.describe('Этап 2: деньги по отчётам — поступле
     await openList(page, isMobile, word);
     const card = await openCard(page, en, name, 'Единый налог, квартальный');
     const why = 'Сначала укажите сумму к уплате';
-    // Без суммы «Сдан» не ставится (прототип v190): внизу — «Указать сумму», строки «осталось …» нет.
+    // Без суммы «Сдан» не ставится (прототип v190): «Указать сумму» — в плитке «К уплате», «Сдать» в
+    // строке состояния неактивна с причиной, строки «осталось …» нет (прототип v195).
     await expect(card.locator('[data-pay-first]')).toHaveCount(0);
-    await expect(card.locator('[data-report-button]')).toHaveCount(1);
-    await expect(card.locator('[data-report-button="amount"]')).toHaveText('Указать сумму');
-    const scale = card.locator('[data-status-scale]').first();
-    await expect(
-      scale.locator('button[aria-disabled="true"]').filter({ hasText: 'Сдан' }),
-    ).toHaveAttribute('title', why);
-    // В «Действиях» «Отметить сданным» неактивна с той же причиной.
+    await expect(sum(card, 'К уплате').locator('[data-report-button="amount"]')).toHaveText(
+      'Указать сумму',
+    );
+    const submitButton = card.locator('[data-report-button="submit"]');
+    await expect(submitButton).toBeDisabled();
+    await expect(submitButton).toHaveAttribute('title', why);
+    // «Отметить сданным» в «Действиях» карточки нет: шаги — кнопками (прототип v195 `RL_DUP`).
     await card.locator('[data-report-more]').click();
     const menu = page.getByRole('menu', { name: 'Действия' });
-    await expect(menu.getByRole('menuitem', { name: 'Отметить сданным' })).toBeDisabled();
-    await expect(menu).toContainText(why);
+    await expect(menu.getByRole('menuitem', { name: /^Отметить сданным/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
 
@@ -311,9 +306,9 @@ test.describe('Этап 2: деньги по отчётам — поступле
 
     expect(await cardOf(request, en)).toMatchObject({ status: 'todo', amount: 400_000 });
     await expect(sum(card, 'К уплате')).toContainText(som('4 000 сом'));
-    // Сумма есть, оплаты нет — следующий шаг «Отметить оплаченным», «Сдан» — после оплаты.
-    await expect(card.locator('[data-report-button="submit"]')).toHaveCount(0);
-    await expect(card.locator('[data-report-button="pay"]')).toBeVisible();
+    // Сумма есть, оплаты нет — следующий шаг «Оплатить», «Сдан» — после оплаты.
+    await expect(submitButton).toBeDisabled();
+    await expect(card.locator('[data-report-button="pay"]')).toBeEnabled();
     await expect(card.locator('[data-pay-first]')).toContainText(
       som('Сначала оплатите налог: осталось 4 000 сом'),
     );

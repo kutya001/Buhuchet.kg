@@ -4,12 +4,9 @@ import {
   formatDateRu,
   formatSom,
   formatSomWithUnit,
-  monthLabel,
   pluralForm,
-  scaleNext,
   submitNeedsPayment,
   submitNeedsSum,
-  type YearMonth,
 } from '@buhuchet/domain';
 import { fileDownloadPath, type ReportCard, type ReportRow } from '@buhuchet/shared';
 import {
@@ -21,14 +18,13 @@ import {
   StatusMini,
   StatusMiniNone,
   StatusPill,
-  StatusScale,
   Tag,
-  useToast,
+  TOUCH_AREA,
 } from '@buhuchet/ui';
 import { InfoTip } from '../kpi/kpi-table';
 import type { Translate } from '../l10n/translate';
 import { useShell } from '../shell/context';
-import { miniView, scaleView, statusName, type StatusEvent } from '../status/status-view';
+import { miniView, statusName, type StatusEvent } from '../status/status-view';
 
 /*
  * Деньги отчёта на экране (задача 2.19; прототип modules/reports.js — столбцы «Получено от
@@ -88,13 +84,27 @@ export function PaymentMini({ t, r }: { t: Translate; r: ReportRow }) {
   );
 }
 
-const PayOverdue = ({ t }: { t: Translate }) => (
-  <span title={t('report.pay.overdue_title')}>
-    <Pill tone="bad" size="sm" icon="alert">
-      {t('report.pay.overdue')}
-    </Pill>
-  </span>
-);
+/**
+ * «Просрочено» оплаты: меткой, а в столбце «Оплачено в бюджет» — значком перед шкалой (прототип v195
+ * `.pst-od`).
+ */
+export const PayOverdue = ({ t, icon = false }: { t: Translate; icon?: boolean }) =>
+  icon ? (
+    <span
+      data-pay-overdue=""
+      className="inline-flex text-danger"
+      title={t('report.pay.overdue_title')}
+      aria-label={t('report.pay.overdue')}
+    >
+      <Icon name="alert" size="sm" />
+    </span>
+  ) : (
+    <span title={t('report.pay.overdue_title')}>
+      <Pill tone="bad" size="sm" icon="alert">
+        {t('report.pay.overdue')}
+      </Pill>
+    </span>
+  );
 
 /** «Принять» в строке списка: окно поступления под этот отчёт (прототип `data-recv`). */
 export function ReceiveButton({ t, onClick }: { t: Translate; onClick: () => void }) {
@@ -103,7 +113,7 @@ export function ReceiveButton({ t, onClick }: { t: Translate; onClick: () => voi
       type="button"
       data-report-receive=""
       title={t('report.receive.title')}
-      className={buttonClass('default', 'sm')}
+      className={`${buttonClass('default', 'xs')} ${TOUCH_AREA}`}
       onClick={(e) => {
         e.stopPropagation();
         onClick();
@@ -112,40 +122,6 @@ export function ReceiveButton({ t, onClick }: { t: Translate; onClick: () => voi
       <Icon name="plus" size="sm" />
       {t('report.receive.short')}
     </button>
-  );
-}
-
-/** «Получено от контрагента» в списке: зелёным, когда получено всё; «Принять», пока не всё. */
-export function ReceivedCell({
-  t,
-  r,
-  onReceive,
-}: {
-  t: Translate;
-  r: ReportRow;
-  onReceive: (() => void) | null;
-}) {
-  if (r.act === 'sub' || !((r.amount ?? 0) > 0)) return <span className="text-faint">—</span>;
-  const full = r.received >= r.amount!;
-  return (
-    <span className="inline-flex max-w-full items-center gap-1.5">
-      <span className={full ? 'text-ok' : undefined}>{formatSom(r.received)}</span>
-      {onReceive && r.received + r.selfPaid < r.amount! ? (
-        <ReceiveButton t={t} onClick={onReceive} />
-      ) : null}
-    </span>
-  );
-}
-
-/** «Оплачено в бюджет» в списке: сумма, под ней — шкала оплаты и «просрочено». */
-export function PaidCell({ t, r }: { t: Translate; r: ReportRow }) {
-  if (r.act === 'sub') return <span className="text-faint">—</span>;
-  return (
-    <span className="inline-flex flex-col items-end gap-[3px] leading-[1.2]">
-      <span className="tabular-nums">{formatSom(r.paid)}</span>
-      <PaymentMini t={t} r={r} />
-      {r.payOverdue ? <PayOverdue t={t} /> : null}
-    </span>
   );
 }
 
@@ -224,9 +200,20 @@ export function FundsCell({
 export const fundsText = (t: Translate, r: ReportRow) =>
   r.funds ? t(`report.funds.${r.funds.state}`) : '';
 
-function Cell({ label, children }: { label: string; children: React.ReactNode }) {
+function Cell({
+  label,
+  data,
+  children,
+}: {
+  label: string;
+  data: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="flex min-w-0 flex-col gap-[3px] rounded-lg bg-btn px-2.5 py-2">
+    <div
+      data-report-sum={data}
+      className="flex min-w-0 flex-col items-start gap-[3px] rounded-lg bg-btn px-2.5 py-2"
+    >
       <span className="text-[12px] text-muted">{label}</span>
       {children}
     </div>
@@ -239,10 +226,29 @@ const Sub = ({ children }: { children: React.ReactNode }) => (
 
 /**
  * Блок сумм вверху карточки — в том же порядке, что столбцы списка (решение заказчика 25.10.2026):
- * «К уплате», «Получено», «Оплачено», «Осталось». Подписи короткие, шкала оплаты — в строке состояния
- * (прототип v134, решение 17.11.2026 «Меньше текста»).
+ * «К уплате», «Получено», «Оплачено», «Осталось». Виден и без суммы — «не указана» с «Указать сумму»;
+ * кнопки шагов «Указать сумму», «Принять», «Оплатить» — в плитках (доработки 05.12.2026, П2; прототип
+ * v195 `sums4`), «Получено» и «Оплачено» — ссылкой на поступления и оплаты по отчёту, сумма — ссылкой
+ * на «Указать сумму» (карточка даёт готовые части).
  */
-export function SumsBox({ t, r }: { t: Translate; r: ReportCard }) {
+export function SumsBox({
+  t,
+  r,
+  amount,
+  received,
+  paid,
+  steps,
+}: {
+  t: Translate;
+  r: ReportCard;
+  /** Сумма к уплате (ссылкой «Изменить сумму к уплате» или текстом). */
+  amount: React.ReactNode;
+  /** «Получено» и «Оплачено» — ссылкой на поступления и оплаты, если они есть. */
+  received: React.ReactNode;
+  paid: React.ReactNode;
+  /** Кнопки шагов плиток. */
+  steps: { sum: React.ReactNode; got: React.ReactNode; pay: React.ReactNode };
+}) {
   const sum = r.amount;
   const left = Math.max(0, (sum ?? 0) - r.paid);
   return (
@@ -251,29 +257,27 @@ export function SumsBox({ t, r }: { t: Translate; r: ReportCard }) {
       data-report-sums=""
       className="grid grid-cols-4 gap-2.5 rounded-xl border border-line bg-raised px-4 py-3.5 max-md:grid-cols-2"
     >
-      <Cell label={t('money.pay.due')}>
+      <Cell label={t('money.pay.due')} data="sum">
         <b className="text-[18px] font-bold tabular-nums">
-          {sum === null ? (
-            <span className="text-faint">{t('report.amount.none')}</span>
-          ) : (
-            formatSomWithUnit(sum)
-          )}
+          {sum === null ? <span className="text-faint">{t('report.amount.none')}</span> : amount}
         </b>
         {r.amountAuto ? (
           <span>
             <Tag icon="repeat">{t('report.repeat.tag')}</Tag>
           </span>
         ) : null}
+        {steps.sum}
       </Cell>
-      <Cell label={t('report.sums.received')}>
+      <Cell label={t('report.sums.received')} data="got">
         <b
           className={`text-[18px] font-bold tabular-nums ${(sum ?? 0) > 0 && r.received >= sum! ? 'text-ok' : ''}`}
         >
-          {formatSomWithUnit(r.received)}
+          {received}
         </b>
+        {steps.got}
       </Cell>
-      <Cell label={t('report.sums.paid')}>
-        <b className="text-[18px] font-bold tabular-nums">{formatSomWithUnit(r.paid)}</b>
+      <Cell label={t('report.sums.paid')} data="pay">
+        <b className="text-[18px] font-bold tabular-nums">{paid}</b>
         {r.selfPaid ? (
           <Sub>{t('report.money.self_paid', { amount: formatSomWithUnit(r.selfPaid) })}</Sub>
         ) : null}
@@ -284,8 +288,9 @@ export function SumsBox({ t, r }: { t: Translate; r: ReportCard }) {
             </Pill>
           </span>
         ) : null}
+        {steps.pay}
       </Cell>
-      <Cell label={t('report.sums.left')}>
+      <Cell label={t('report.sums.left')} data="left">
         <b className={`text-[18px] font-bold tabular-nums ${r.payOverdue ? 'text-danger' : ''}`}>
           {formatSomWithUnit(left)}
         </b>
@@ -370,60 +375,6 @@ export function paymentEvents(t: Translate, r: ReportCard): StatusEvent[] {
     cur = next;
   }
   return out;
-}
-
-/**
- * Шкала «Оплата» (прототип scaleFull('pay')): шаги нажатием — окно «Отметить оплаченным», без права
- * «Учёт денег» шаг нажимается, но отвечает «Нет права на учёт денег» (прототип stepTo); откат — отмена
- * последней оплаты (с правом «Откат статусов»).
- */
-export function PaymentScale({
-  t,
-  r,
-  onPay,
-  onCancel,
-}: {
-  t: Translate;
-  r: ReportCard;
-  onPay: (() => void) | null;
-  onCancel: (() => void) | null;
-}) {
-  const toast = useToast();
-  const events = paymentEvents(t, r);
-  const last = lastPayment(r);
-  const paidRest = last ? r.paid - last.amount : null;
-  const back = onCancel && paidRest !== null ? (paidRest <= 0 ? 'unpaid' : 'partial') : null;
-  const partPay = useShell().access.partPay ?? false;
-  // Следующие шаги — по шкале учётной политики: без частичной оплаты — сразу «Оплачено» (прототип v195 scNext('pay')).
-  const next = reportWaitsPayment(r) ? scaleNext('payment', r.paymentStatus, { partPay }) : [];
-  const view = scaleView(t, {
-    scale: 'payment',
-    status: r.paymentStatus,
-    history: events,
-    partPay,
-    next,
-    back,
-  });
-  if (view.kind === 'none') return <StatusMiniNone label={view.title} title={view.text} />;
-  if (view.kind === 'pill') return <StatusPill {...view.pill} />;
-  // Месяц последней оплаты закрыт: отката нет, под шкалой — почему (прототип scBack('pay') с `no`).
-  const closed = r.money?.cancelClosed;
-  const hints = closed
-    ? [
-        ...(view.props.hints ?? []),
-        t('err.payment_month_closed', { month: monthLabel(closed as YearMonth) }),
-      ]
-    : view.props.hints;
-  return (
-    <StatusScale
-      {...view.props}
-      hints={hints}
-      onStep={() =>
-        onPay ? onPay() : toast(t('report.act.money_no'), { bad: true, icon: 'alert' })
-      }
-      onBack={() => onCancel?.()}
-    />
-  );
 }
 
 /** График оплаты: срок, сумма, оплачено, статус платежа (прототип report-card.js, `sch`). */

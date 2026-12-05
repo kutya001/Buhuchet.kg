@@ -112,25 +112,15 @@ async function openCard(page: Page, id: string, text: string, typeName: string):
   await expect(row(page, id)).toHaveCount(1);
   await row(page, id).getByText(text).first().click();
   const card = page.getByRole('dialog', { name: typeName });
-  // Под шапкой — строка состояния; шкалы, «Подробности» и «История» раскрываются (прототип v134).
+  // Под шапкой — строка состояния; «Подробности» и «История» раскрываются (прототип v134). Шкалы в
+  // карточке нет: шаги — кнопками в строке и плитках сумм (прототип v195, docs/deviations.md п. О-149).
   await expandCard(card.locator(`[data-report-card="${id}"]`));
-  // С «Учётом оплаты налогов» у вида с суммой две шкалы — «Сдача» и «Оплата» (задача 2.19).
-  await expect(
-    card.locator(`[data-report-card="${id}"] [data-status-scale]`).first(),
-  ).toBeVisible();
   return card;
 }
 
-/** Шкала «Сдача» карточки: с «Учётом оплаты налогов» рядом ещё шкала «Оплата» (задача 2.19). */
-const SUBMIT_SCALE = 'ol[data-status-scale][aria-label="Сдача"]';
-
-/** Шаг шкалы «Сдача» по названию. */
-const step = (card: Locator, name: string) =>
-  card.locator(`${SUBMIT_SCALE} > li`).filter({ hasText: name });
-
-/** Шкала стоит на шаге: у его кнопки `aria-current="step"`. */
+/** Статус в строке состояния карточки: открытый — словом, сданный — «Сдан ДД.ММ.ГГГГ» (прототип v195). */
 const current = (card: Locator, name: string) =>
-  expect(step(card, name).locator('button')).toHaveAttribute('aria-current', 'step');
+  expect(card.locator('[data-status-line]')).toContainText(name);
 
 test.describe('Этап 2: отчёты — сдача, подтверждение и карточка', () => {
   test('(п. 2, п. 10) у компании А Соцфонд, налог у источника (ГНС) и НДС за 09.2026 сданы с суммами 2 500, 3 000 и 5 000 сом: список с фильтром «компания А, 09.2026» показывает итог 10 500 сом; изменения статуса и суммы — в истории с автором и временем; массовая сдача пропускает отчёт без обязательного файла', async ({
@@ -260,7 +250,7 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     await openTab(page, isMobile, 'all', word);
     const card = await openCard(page, t1, name, 'Форма 1-Т — отчёт по труду, месячный');
     // У вида без суммы строки «Сумма к уплате» и блока сумм в карточке нет (прототип v134).
-    await expect(card.locator('[data-report-sums], [data-report-sum-none]')).toHaveCount(0);
+    await expect(card.locator('[data-report-sums]')).toHaveCount(0);
     await expect(card).not.toContainText('Сумма к уплате');
     await card.locator('[data-report-more]').click();
     const menu = page.getByRole('menu', { name: 'Действия' });
@@ -355,8 +345,9 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     await dialog.locator('[data-report-amount]').fill('12 000');
     await dialog.locator('[data-report-ok]').click();
     await expect(dialog).toBeHidden();
-    await expect(step(card, 'Сдан')).toContainText('Ждёт подтверждения');
-    await expect(card.locator(SUBMIT_SCALE)).not.toContainText('Принят');
+    await current(card, 'Сдан');
+    await expect(card.locator('[data-report-conf="waiting"]')).toContainText('Ждёт подтверждения');
+    await expect(card.locator('[data-status-line]')).not.toContainText('Принят');
     // Без права «Подтверждать сдачу» — ни «Подтвердить», ни «На исправление».
     await expect(card.locator('[data-report-button]')).toHaveCount(0);
     await page.keyboard.press('Escape');
@@ -383,8 +374,10 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     await expect(confirm).toContainText('Алишер Т.');
     await confirm.locator('[data-report-ok]').click();
     await expect(confirm).toBeHidden();
-    await expect(step(waiting, 'Сдан')).toContainText('Подтвердил Мээрим К.');
-    // Кто и когда подтвердил — на шкале и в «Истории»: отдельной плашки в карточке больше нет (прототип v134).
+    await expect(waiting.locator('[data-report-conf="confirmed"]')).toHaveText(
+      'Подтверждено · Мээрим К.',
+    );
+    // Кто подтвердил — в строке состояния, когда — в «Истории» (прототип v195).
     const confirmed = waiting.locator('details[data-report-history]');
     await expect(confirmed).toContainText('Мээрим К.');
     await expect(confirmed).toContainText(ru(bishkek()));
@@ -415,15 +408,14 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     await submit(page.request, origin, own, { amount: 100_000 });
     await openTab(page, isMobile, 'waiting', word);
     const mine = await openCard(page, own, name, 'НДС');
-    await expect(mine.locator('[data-report-button="confirm"]')).toHaveCount(0);
-    // Причина — у бледного пункта «Подтвердить» в «Действиях» (прототип v134: плашки ожидания нет).
-    await mine.locator('[data-report-more]').click();
-    const ownConfirm = page
-      .getByRole('menu', { name: 'Действия' })
-      .getByRole('menuitem', { name: /^Подтвердить/ });
+    // «Подтвердить» неактивна, причина — подсказкой и строкой под кнопкой; «На исправление» нет
+    // (прототип v195 `repStepBtn`).
+    const ownConfirm = mine.locator('[data-report-button="confirm"]');
     await expect(ownConfirm).toBeDisabled();
-    await expect(ownConfirm).toContainText('Свой сданный отчёт подтвердить нельзя');
-    await page.keyboard.press('Escape');
+    const ownWhy = 'Свой сданный отчёт подтвердить нельзя: подтверждает другой сотрудник с правом';
+    await expect(ownConfirm).toHaveAttribute('title', ownWhy);
+    await expect(mine.locator('[data-report-why="conf"]')).toHaveText(ownWhy);
+    await expect(mine.locator('[data-report-button="fix"]')).toHaveCount(0);
     const refused = await page.request.post(`/api/reports/${own}/confirm`, {
       headers: { origin },
       data: { version: (await cardOf(page.request, own)).version },
@@ -471,7 +463,7 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     const card = await openCard(page, enq!.id, name, 'Единый налог, квартальный');
     await expect(card).toContainText('ЕНС-04 · 4 % безнал + 6 % нал');
     // ТЗ ред. 282 (прототип v190): без суммы «Сдан» не ставится — выручку по ставкам вносят в «Указать
-    // сумму» (главная кнопка карточки), в окне те же строки, что в окне «Сдан».
+    // сумму» (кнопка в плитке «К уплате», прототип v195), в окне те же строки, что в окне «Сдан».
     await card.locator('[data-report-button="amount"]').click();
     const dialog = page.getByRole('dialog', { name: 'Сумма к уплате' });
     const lines = dialog.locator('[data-report-lines]');
@@ -488,7 +480,7 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     expect((await cardOf(request, enq!.id)).amount).toBe(2_400_000);
   });
 
-  test('(п. 33, карточка отчёта) на телефоне в карточке отчёта шкала — шаги столбиком с датами справа, «История статусов» — записи одна под другой; ничего не обрезано и не прокручивается вбок', async ({
+  test('(п. 33, карточка отчёта) на телефоне в карточке отчёта плитки сумм — по две в ряд, «История статусов» — записи одна под другой; ничего не обрезано и не прокручивается вбок', async ({
     page,
     request,
     baseURL,
@@ -513,27 +505,28 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
     await openTab(page, isMobile, 'all', word);
     const card = await openCard(page, nds, name, 'НДС');
-    const steps = card.locator(`${SUBMIT_SCALE} > li > button`);
-    await expect(steps.first()).toBeVisible();
+    // Плитки сумм (прототип v195 `sums4`): на ПК — четыре в ряд, на телефоне — по две.
+    await expect(card.locator('[data-report-sums]')).toBeVisible();
+    const tiles = await Promise.all(
+      ['sum', 'got', 'pay'].map(
+        async (k) => (await card.locator(`[data-report-sum="${k}"]`).boundingBox())!,
+      ),
+    );
+    expect(Math.abs(tiles[1]!.y - tiles[0]!.y)).toBeLessThanOrEqual(1);
+    expect(tiles[1]!.x).toBeGreaterThan(tiles[0]!.x + tiles[0]!.width);
+    if (isMobile) expect(tiles[2]!.y).toBeGreaterThan(tiles[0]!.y + tiles[0]!.height - 1);
+    else expect(tiles[2]!.x).toBeGreaterThan(tiles[1]!.x + tiles[1]!.width);
     // Первая «История статусов» — шкалы «Сдача»; вторая — «Оплата» (задача 2.19).
     const history = card.locator('[data-status-history]').first();
     const rows = history.locator('tbody > tr');
     await expect(rows).toHaveCount(2);
-    const boxes = await Promise.all([0, 1].map(async (i) => (await steps.nth(i).boundingBox())!));
     if (isMobile) {
-      expect(Math.abs(boxes[1]!.x - boxes[0]!.x)).toBeLessThanOrEqual(1);
-      expect(boxes[1]!.y).toBeGreaterThan(boxes[0]!.y + boxes[0]!.height - 1);
-      const date = steps.nth(1).locator('small', { hasText: /^\d\d\.\d\d\.\d{4} \d\d:\d\d$/ });
-      const at = (await date.boundingBox())!;
-      expect(at.x).toBeGreaterThan(boxes[1]!.x + boxes[1]!.width / 2);
       await expect(history.locator('thead')).toBeHidden();
       const [first, second] = await Promise.all([
         rows.nth(0).boundingBox(),
         rows.nth(1).boundingBox(),
       ]);
       expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height - 1);
-    } else {
-      expect(boxes[1]!.x).toBeGreaterThan(boxes[0]!.x + boxes[0]!.width);
     }
     const overflow = await card.evaluate((dialog) => {
       const edge = dialog.getBoundingClientRect().right + 1;
@@ -609,7 +602,7 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     ).toBeVisible();
   });
 
-  test('(доработки 17.11.2026, карточка отчёта) под шапкой одна строка — шкала коротко, срок и ответственный; полная шкала, «Подробности» и «История» раскрываются нажатием, раскрытая шкала остаётся раскрытой при повторном открытии; у отчёта без суммы — «Сумма к уплате не указана» с «Указать»; внизу один ряд — «Действия» и следующий шаг', async ({
+  test('(доработки 05.12.2026, карточка отчёта) под шапкой одна строка — статус, срок со «Сдать» и ответственный, шкалы нет; плитки сумм видны и без суммы — «не указана» с «Указать сумму», «Принять» и «Оплатить» неактивны; «Подробности» и «История» раскрываются нажатием; внизу только «Действия», шагов в них нет', async ({
     page,
     request,
     baseURL,
@@ -632,30 +625,29 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     const dialog = page.getByRole('dialog', { name: 'НДС' });
     const card = dialog.locator(`[data-report-card="${nds}"]`);
 
-    // Строка состояния: шкалы «Сдача» и «Оплата» коротко, срок, ответственный со «сменить».
+    // Строка состояния (прототип v195 `stLine` без шкалы): статус, срок со «Сдать», ответственный со
+    // «сменить». Суммы нет — «Сдать» неактивна с причиной (ТЗ ред. 282).
     const line = card.locator('[data-status-line]');
     await expect(line).toBeVisible();
-    const short = line.locator('[data-status-line-scale]');
-    await expect(short).toContainText('К сдаче');
-    await expect(short).toContainText('Не оплачено');
-    await expect(short).toHaveAttribute('aria-expanded', 'false');
+    await expect(line.locator('[data-report-status="todo"]')).toHaveText('К сдаче');
     await expect(line).toContainText('до 15.01.2030');
+    const submit = line.locator('[data-report-button="submit"]');
+    await expect(submit).toHaveText('Сдать');
+    await expect(submit).toBeDisabled();
+    await expect(submit).toHaveAttribute('title', 'Сначала укажите сумму к уплате');
     await expect(line.locator('[data-report-responsible]')).toHaveText('сменить');
+    await expect(card.locator('[data-status-line-scale], [data-status-scale]')).toHaveCount(0);
     // Контрагент в шапке — ссылкой на его карточку.
     await expect(dialog.locator(`[data-cp-link="${cp.id}"]`)).toHaveText(name);
 
-    // Полная шкала скрыта, пока не нажата короткая; раскрытое помнится до перезагрузки страницы.
-    const full = card.locator('[data-status-line-full]');
-    await expect(full).toBeHidden();
-    await short.click();
-    await expect(short).toHaveAttribute('aria-expanded', 'true');
-    await expect(full.locator(SUBMIT_SCALE)).toBeVisible();
-
-    // Суммы ещё нет: одна строка с «Указать» вместо плиток; «Указать» открывает «Сумма к уплате».
-    await expect(card.locator('[data-report-sums]')).toHaveCount(0);
-    const none = card.locator('[data-report-sum-none]');
-    await expect(none).toContainText('Сумма к уплате не указана');
-    await none.locator('[data-report-sum-set]').click();
+    // Плитки сумм видны и без суммы: «не указана» с «Указать сумму»; «Принять» и «Оплатить» неактивны.
+    const sums = card.locator('[data-report-sums]');
+    await expect(sums.locator('[data-report-sum="sum"]')).toContainText('не указана');
+    await expect(sums.locator('[data-report-button="receive"]')).toBeDisabled();
+    await expect(sums.locator('[data-report-button="pay"]')).toBeDisabled();
+    const set = sums.locator('[data-report-sum="sum"] [data-report-button="amount"]');
+    await expect(set).toHaveText('Указать сумму');
+    await set.click();
     const amount = page.getByRole('dialog', { name: 'Сумма к уплате' });
     await expect(amount.locator('[data-report-amount]')).toHaveAttribute(
       'placeholder',
@@ -676,21 +668,15 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     await expect(history.locator('[data-status-history]').first()).toBeVisible();
     await expect(history.getByRole('heading', { name: 'Изменения' })).toBeVisible();
 
-    // Внизу один ряд: «Действия» и следующий шаг; «Принять деньги» — в «Действиях».
-    // Суммы нет — следующий шаг «Указать сумму» (ТЗ ред. 282, прототип v190).
-    await expect(dialog.locator('[data-report-button]')).toHaveCount(1);
-    await expect(dialog.locator('[data-report-button="amount"]')).toHaveText('Указать сумму');
+    // Внизу только «Действия»: пунктов, которые стоят кнопками шагов, в них нет (прототип v195 `RL_DUP`).
+    await expect(dialog.locator('[data-window-foot] [data-report-button]')).toHaveCount(0);
     await dialog.locator('[data-report-more]').click();
     const menu = page.getByRole('menu', { name: 'Действия' });
-    await expect(menu.getByRole('menuitem', { name: 'Указать сумму' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Изменить срок' })).toBeVisible();
+    for (const item of [/^Указать сумму/, /^Принять деньги/, /^Отметить сданным/])
+      await expect(menu.getByRole('menuitem', { name: item })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
-
-    // Повторное открытие той же карточки: шкала осталась раскрытой.
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
-    await row(page, nds).getByText(name).first().click();
-    await expect(card.locator('[data-status-line-full]').locator(SUBMIT_SCALE)).toBeVisible();
   });
 
   // Своя новая организация: выключение подтверждения меняет учётную политику, а у демо-организации
@@ -799,14 +785,17 @@ test.describe('Доработки 04.12. «Сдан» только после с
     await openMine(page, isMobile, word, 1);
 
     const card = await openCard(page, single, name, 'НДС');
-    await test.step('без суммы: внизу «Указать сумму», в «Действиях» «Отметить сданным» неактивна', async () => {
-      await expect(card.locator('[data-report-button]')).toHaveCount(1);
-      await expect(card.locator('[data-report-button="amount"]')).toHaveText('Указать сумму');
+    await test.step('без суммы: главная — «Указать сумму», «Сдать» неактивна с причиной', async () => {
+      // Прототип v195: «Указать сумму» — в плитке «К уплате», «Сдать» — в строке состояния.
+      const set = card.locator('[data-report-button="amount"]');
+      await expect(set).toHaveText('Указать сумму');
+      await expect(set).toBeEnabled();
+      const submitButton = card.locator('[data-report-button="submit"]');
+      await expect(submitButton).toBeDisabled();
+      await expect(submitButton).toHaveAttribute('title', 'Сначала укажите сумму к уплате');
       await card.locator('[data-report-more]').click();
       const menu = page.getByRole('menu', { name: 'Действия' });
-      const submitItem = menu.getByRole('menuitem', { name: /^Отметить сданным/ });
-      await expect(submitItem).toBeDisabled();
-      await expect(submitItem).toContainText('Сначала укажите сумму к уплате');
+      await expect(menu.getByRole('menuitem', { name: /^Отметить сданным/ })).toHaveCount(0);
       await expect(menu.getByRole('menuitem', { name: /^Взять в работу/ })).toBeEnabled();
       await page.keyboard.press('Escape');
       await expect(menu).toHaveCount(0);

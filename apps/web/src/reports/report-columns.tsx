@@ -10,12 +10,15 @@ import {
 import type { ReportRow } from '@buhuchet/shared';
 import {
   ActPill,
+  buttonClass,
   Icon,
+  linkButtonClass,
   Pill,
   StatusMini,
   StatusMiniNone,
   StatusPill,
   Tag,
+  TOUCH_AREA,
   type GridAudit,
   type GridColumn,
   type GridRowTone,
@@ -27,14 +30,24 @@ import { useShell } from '../shell/context';
 import {
   FundsCell,
   fundsText,
-  PaidCell,
   PaidTile,
   PaymentMini,
   PaymentStatusCell,
-  ReceivedCell,
+  PayOverdue,
   reportWaitsPayment,
 } from '../money/report-money';
 import { miniView, statusName, type StatusEvent } from '../status/status-view';
+import type { ReportActor } from './report-menu';
+import {
+  finScopeOpen,
+  listMoney,
+  firstQuickStep,
+  quickStep,
+  reportSteps,
+  type ReportStepAction,
+  type ReportStepButton,
+  type ReportStepKey,
+} from './report-steps';
 
 /**
  * Сортировка по умолчанию во всех списках — от новых к старым по «Создано» (ТЗ «Списки записей»,
@@ -162,9 +175,31 @@ function DaysCell({ t, r }: { t: Translate; r: ReportRow }) {
  * Компактная шкала сдачи (прототип `scaleMini('rep', …)`): у вида «Уплата» — «—»; у сданного — отметка
  * «Ждёт подтверждения» или «Подтверждено»; под шкалой — когда и кем поставлен статус.
  */
-function StatusCell({ t, r, confirm }: { t: Translate; r: ReportRow; confirm: boolean }) {
-  const inWork = useShell().access.inWork ?? false;
+function StatusCell({
+  t,
+  r,
+  confirm,
+  quick = null,
+}: {
+  t: Translate;
+  r: ReportRow;
+  confirm: boolean;
+  quick?: Quick | null;
+}) {
   if (r.act === 'pay') return <Dash />;
+  const b = quick?.step(r, 'sub');
+  if (!b) return <StatusMiniOf t={t} r={r} confirm={confirm} />;
+  return (
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
+      <StatusMiniOf t={t} r={r} confirm={confirm} />
+      <QuickButton b={b} onRun={() => quick!.run(b.action, r)} />
+    </span>
+  );
+}
+
+/** Компактная шкала сдачи с отметкой подтверждения (прототип `scaleMini('rep', …)`). */
+function StatusMiniOf({ t, r, confirm }: { t: Translate; r: ReportRow; confirm: boolean }) {
+  const inWork = useShell().access.inWork ?? false;
   const history: StatusEvent[] = r.lastStatus
     ? [
         {
@@ -190,9 +225,19 @@ function StatusCell({ t, r, confirm }: { t: Translate; r: ReportRow; confirm: bo
   return <StatusMini {...view.props} />;
 }
 
-function AmountCell({ t, r }: { t: Translate; r: ReportRow }) {
+function AmountCell({ t, r, quick }: { t: Translate; r: ReportRow; quick: Quick | null }) {
   if (r.act === 'sub') return <Dash />;
-  if (r.amount === null) return <span className="text-faint">{t('report.amount.none')}</span>;
+  if (r.amount === null) {
+    // Прототип v195 `repQA(r,'sum')`: «Указать», когда сумму можно указать сейчас.
+    const b = quick?.step(r, 'sum');
+    return b ? (
+      <span className="inline-flex" title={t('report.sums.no_sum_title')}>
+        <QuickButton b={b} onRun={() => quick!.run(b.action, r)} />
+      </span>
+    ) : (
+      <span className="text-faint">{t('report.amount.none')}</span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1">
       {formatSom(r.amount)}
@@ -218,17 +263,173 @@ function WaitCell({ t, r, limit }: { t: Translate; r: ReportRow; limit: number }
   );
 }
 
-function ConfirmCell({ t, r, confirm }: { t: Translate; r: ReportRow; confirm: boolean }) {
+function ConfirmCell({
+  t,
+  r,
+  confirm,
+  quick,
+}: {
+  t: Translate;
+  r: ReportRow;
+  confirm: boolean;
+  quick: Quick | null;
+}) {
   const mark = reportMark(r, confirm);
   if (!mark) return <Dash />;
+  const b = mark === 'waiting' ? quick?.step(r, 'conf') : null;
   return mark === 'waiting' ? (
-    <Pill tone="warn" icon="hourglass" size="sm">
-      {reportMarkText(t, r, confirm)}
-    </Pill>
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
+      <Pill tone="warn" icon="hourglass" size="sm">
+        {reportMarkText(t, r, confirm)}
+      </Pill>
+      {b ? <QuickButton b={b} onRun={() => quick!.run(b.action, r)} /> : null}
+    </span>
   ) : (
     <Pill tone="ok" icon="check" size="sm">
       {reportMarkText(t, r, confirm)}
     </Pill>
+  );
+}
+
+/**
+ * Быстрые кнопки и ссылки списка (доработки 05.12.2026, П1, П4; прототип v195 `repQA`, `repQA1`,
+ * `repOpLink`): кнопка шага видна, только когда действие можно сделать сейчас; «Получено» и «Оплачено» —
+ * ссылкой на поступления и оплаты отчёта.
+ */
+export interface ReportStepQuick {
+  actor: ReportActor;
+  /** Окно действия шага. */
+  run: (action: ReportStepAction, r: ReportRow) => void;
+  /** Окно оплаты или поступления (несколько — меню у `anchor`); null — без ссылок. */
+  ops: ((kind: 'pay' | 'in', r: ReportRow, anchor: HTMLElement) => void) | null;
+}
+
+/** Быстрые кнопки с шагами отчёта, посчитанными по правилам карточки. */
+interface Quick {
+  step: (r: ReportRow, key: ReportStepKey) => ReportStepButton | null;
+  first: (r: ReportRow) => ReportStepButton | null;
+  run: ReportStepQuick['run'];
+  ops: ReportStepQuick['ops'];
+  /** Можно ли открыть операции отчёта: как `opsOpen` карточки (право и область «Финансовых операций»). */
+  opsSee: (r: ReportRow) => boolean;
+}
+
+function quickOf(t: Translate, q: ReportStepQuick | null | undefined): Quick | null {
+  if (!q) return null;
+  const steps = (r: ReportRow) => reportSteps(t, r, q.actor);
+  return {
+    step: (r, key) => quickStep(steps(r), key),
+    first: (r) => firstQuickStep(steps(r)),
+    run: q.run,
+    ops: q.ops,
+    opsSee: (r) => (q.actor.can.finView || q.actor.can.money) && finScopeOpen(q.actor, r),
+  };
+}
+
+/** Быстрая кнопка ячейки (прототип `.btn.xs`): нажатие не открывает карточку строки. */
+function QuickButton({
+  b,
+  onRun,
+  icon = false,
+}: {
+  b: ReportStepButton;
+  onRun: () => void;
+  icon?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      data-report-qa={b.action}
+      {...(b.action === 'receive' ? { 'data-report-receive': '' } : {})}
+      title={b.label}
+      className={`${buttonClass('default', 'xs')} ${TOUCH_AREA}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onRun();
+      }}
+    >
+      {icon ? <Icon name={b.icon} size="sm" /> : null}
+      {b.quick}
+    </button>
+  );
+}
+
+/** Сумма ссылкой на оплаты или поступления отчёта (прототип `repOpLink`); нет операций — текстом. */
+function OpsLink({
+  t,
+  r,
+  kind,
+  quick,
+  children,
+}: {
+  t: Translate;
+  r: ReportRow;
+  kind: 'pay' | 'in';
+  quick: Quick | null;
+  children: ReactNode;
+}) {
+  const n = kind === 'pay' ? r.payOps : r.inOps;
+  if (!n || !quick?.ops || !quick.opsSee(r)) return <>{children}</>;
+  const open = quick.ops;
+  return (
+    <button
+      type="button"
+      data-report-ops={kind}
+      title={t(
+        kind === 'pay'
+          ? n > 1
+            ? 'report.ops.pay_many'
+            : 'report.ops.pay_one'
+          : n > 1
+            ? 'report.ops.in_many'
+            : 'report.ops.in_one',
+      )}
+      className={`${linkButtonClass()} tabular-nums`}
+      onClick={(e) => {
+        e.stopPropagation();
+        open(kind, r, e.currentTarget);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** «Получено от контрагента»: «Принять», пока можно, и сумма (зелёным, когда получено всё). */
+function ReceivedCell({ t, r, quick }: { t: Translate; r: ReportRow; quick: Quick | null }) {
+  if (r.act === 'sub' || !((r.amount ?? 0) > 0)) return <Dash />;
+  const b = quick?.step(r, 'got');
+  return (
+    <span className="inline-flex max-w-full flex-wrap items-center justify-end gap-1.5">
+      {b ? <QuickButton b={b} onRun={() => quick!.run(b.action, r)} /> : null}
+      <span className={r.received >= r.amount! ? 'text-ok' : undefined}>
+        <OpsLink t={t} r={r} kind="in" quick={quick}>
+          {formatSom(r.received)}
+        </OpsLink>
+      </span>
+    </span>
+  );
+}
+
+/** «Оплачено в бюджет»: «Оплатить», пока можно, сумма ссылкой; под ней — шкала оплаты и «просрочено». */
+function PaidCell({ t, r, quick }: { t: Translate; r: ReportRow; quick: Quick | null }) {
+  if (r.act === 'sub') return <Dash />;
+  const b = quick?.step(r, 'pay');
+  return (
+    <span className="inline-flex flex-col items-end gap-[3px] leading-[1.2]">
+      <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+        {b ? <QuickButton b={b} onRun={() => quick!.run(b.action, r)} /> : null}
+        <span className="tabular-nums">
+          <OpsLink t={t} r={r} kind="pay" quick={quick}>
+            {formatSom(r.paid)}
+          </OpsLink>
+        </span>
+      </span>
+      <span className="inline-flex items-center gap-1">
+        {r.payOverdue ? <PayOverdue t={t} icon /> : null}
+        <PaymentMini t={t} r={r} />
+      </span>
+    </span>
   );
 }
 
@@ -242,7 +443,11 @@ const SHORT_CARD_KEYS = ['cp', 'type', 'act', 'period', 'due', 'status', 'respon
  * оплата» — срок и статус оплаты. В строку попадают только видимые столбцы; `title` — столбец-заголовок
  * карточки (в карточке контрагента это вид отчёта — в строке он не повторяется).
  */
-export function reportShortCard(t: Translate, o: { confirm: boolean; title?: string }) {
+export function reportShortCard(
+  t: Translate,
+  o: { confirm: boolean; title?: string; quick?: ReportStepQuick | null },
+) {
+  const quick = quickOf(t, o.quick);
   return (r: ReportRow, visible: ReadonlySet<string>): GridShortCard => {
     const payOnly = r.act === 'pay';
     const due = payOnly ? r.payDue : r.dueDate;
@@ -274,13 +479,43 @@ export function reportShortCard(t: Translate, o: { confirm: boolean; title?: str
             </Fragment>
           ))
         : undefined,
-      right: !visible.has('status') ? undefined : payOnly ? (
-        <PaymentMini t={t} r={r} />
-      ) : (
-        <StatusCell t={t} r={r} confirm={o.confirm} />
+      right: (
+        <ShortRight t={t} r={r} confirm={o.confirm} status={visible.has('status')} quick={quick} />
       ),
     };
   };
+}
+
+/**
+ * Справа на короткой карточке (прототип v195 `mcard.right`): статус сдачи (у «только оплаты» — оплаты)
+ * и кнопка первого шага, который можно сделать сейчас (`repQA1`, со значком).
+ */
+function ShortRight({
+  t,
+  r,
+  confirm,
+  status,
+  quick,
+}: {
+  t: Translate;
+  r: ReportRow;
+  confirm: boolean;
+  status: boolean;
+  quick: Quick | null;
+}) {
+  const b = quick?.first(r) ?? null;
+  const mini = !status ? null : r.act === 'pay' ? (
+    <PaymentMini t={t} r={r} />
+  ) : (
+    <StatusMiniOf t={t} r={r} confirm={confirm} />
+  );
+  if (!mini && !b) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+      {mini}
+      {b ? <QuickButton b={b} icon onRun={() => quick!.run(b.action, r)} /> : null}
+    </span>
+  );
 }
 
 export interface ReportColumnsOptions {
@@ -294,8 +529,11 @@ export interface ReportColumnsOptions {
   phone: boolean;
   /** «Учёт оплаты налогов»: столбцы денег (задача 2.19). */
   taxpay?: boolean;
-  /** «Принять» в строке — окно поступления под отчёт (право «Учёт денег»); null — без кнопки. */
-  onReceive?: ((r: ReportRow) => void) | null;
+  /**
+   * Быстрые кнопки шагов и ссылки на оплаты (доработки 05.12.2026, П1, П4); null — без них (Админка).
+   * «Принять» в «Деньгах (сверка)» — окно поступления под отчёт (право «Учёт денег»).
+   */
+  quick?: ReportStepQuick | null;
 }
 
 /**
@@ -306,9 +544,13 @@ export interface ReportColumnsOptions {
  */
 export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn<ReportRow>[] {
   const money = (v: number) => formatSom(v);
-  // «Принять» — не у архивного контрагента (прототип canRecv).
+  const quick = quickOf(t, o.quick);
+  // «Принять» в «Деньгах (сверка)» — не у архивного контрагента (прототип canRecv); право и область
+  // «Финансовых операций» — как у «Принять» в «Получено» (docs/deviations.md п. О-149).
   const receive = (r: ReportRow) =>
-    o.onReceive && reportWaitsPayment(r) && !r.contractor.archived ? () => o.onReceive!(r) : null;
+    quick && listMoney(o.quick!.actor, r) && reportWaitsPayment(r) && !r.contractor.archived
+      ? () => quick.run('receive', r)
+      : null;
   const withSum = (r: ReportRow) => r.act !== 'sub' && (r.amount ?? 0) > 0;
   const moneyColumns: GridColumn<ReportRow>[] = o.taxpay
     ? [
@@ -319,7 +561,7 @@ export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn
           width: 170,
           total: money,
           text: (r) => (withSum(r) ? formatSom(r.received, 'auto') : ''),
-          cell: (r) => <ReceivedCell t={t} r={r} onReceive={receive(r)} />,
+          cell: (r) => <ReceivedCell t={t} r={r} quick={quick} />,
           tileLine: { label: t('report.col.received_short'), amount: (r) => r.received },
         },
         {
@@ -329,7 +571,7 @@ export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn
           width: 178,
           total: money,
           text: (r) => (r.act === 'sub' ? '' : formatSom(r.paid, 'auto')),
-          cell: (r) => <PaidCell t={t} r={r} />,
+          cell: (r) => <PaidCell t={t} r={r} quick={quick} />,
           tileLine: {
             label: t('report.col.paid_short'),
             cell: (r) => <PaidTile t={t} r={r} />,
@@ -456,7 +698,7 @@ export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn
       type: 'enum',
       width: 175,
       text: statusText,
-      cell: (r) => <StatusCell t={t} r={r} confirm={o.confirm} />,
+      cell: (r) => <StatusCell t={t} r={r} confirm={o.confirm} quick={quick} />,
     },
     ...(o.waiting
       ? ([
@@ -495,7 +737,7 @@ export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn
       width: 130,
       total: money,
       text: amountText,
-      cell: (r) => <AmountCell t={t} r={r} />,
+      cell: (r) => <AmountCell t={t} r={r} quick={quick} />,
       // Прототип v141: у отчёта без суммы к уплате строки денег на плитке нет.
       tileLine: { amount: (r) => (r.act === 'sub' ? null : r.amount) },
     },
@@ -561,7 +803,7 @@ export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn
             type: 'enum',
             width: 190,
             text: (r) => reportMarkText(t, r, o.confirm),
-            cell: (r) => <ConfirmCell t={t} r={r} confirm={o.confirm} />,
+            cell: (r) => <ConfirmCell t={t} r={r} confirm={o.confirm} quick={quick} />,
           },
           {
             key: 'confirmedOn',

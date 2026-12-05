@@ -9,6 +9,7 @@ import {
   FileList,
   FileManagerList,
   FileUploadTicket,
+  ReportCard,
 } from '@buhuchet/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -372,6 +373,52 @@ describe.skipIf(!databaseAvailable())('Ссылки файлов контраг�
     }
     expect((await unlink(owner, act, 'fee_payment', fee)).status).toBe(200);
     expect((await managerRow(acc, act))!.links.map((l) => l.kind)).toEqual(['receipt']);
+  });
+
+  it('доработки 05.12.2026, П1: в «Оплатах по отчёту» карточки отчёта файл, прикреплённый и к оплате за обслуживание, — только тому, кто видит плату', async () => {
+    const [rep] = await f.t.admin.db
+      .insert(schema.reports)
+      .values({
+        orgId: f.a.orgId,
+        contractorId: cpAcc.id,
+        responsibleEmployeeId: employee('acc-a'),
+        reportTypeCode: 'nds',
+        period: 'M',
+        act: 'both',
+        periodStart: '2026-09-01',
+        dueBase: '2026-10-25',
+        dueDate: '2026-10-25',
+        amount: 100_000,
+      })
+      .returning({ id: schema.reports.id });
+    const [pay] = await f.t.admin.db
+      .insert(schema.moneyOperations)
+      .values({
+        orgId: f.a.orgId,
+        contractorId: cpAcc.id,
+        kind: 'pay',
+        amount: 100_000,
+        opDate: '2026-11-12',
+        holderKind: 'client',
+        self: true,
+        reportId: rep!.id,
+      })
+      .returning({ id: schema.moneyOperations.id });
+    expect((await link(owner, 'tax_payment', pay!.id, [act])).status).toBe(200);
+    expect((await link(chief, 'fee_payment', fee, [act])).status).toBe(200);
+    const payFiles = async (cookie: string) => {
+      const res = await call('GET', `/api/reports/${rep!.id}`, cookie);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return ReportCard.parse(await res.json()).money!.payments.map((p) => p.files);
+    };
+    try {
+      expect(await payFiles(chief)).toEqual([['Акт сверки.pdf']]);
+      // Бухгалтер без права «Видеть плату за обслуживание» — как в «Файловом менеджере».
+      expect(await payFiles(acc)).toEqual([[]]);
+    } finally {
+      expect((await unlink(owner, act, 'fee_payment', fee)).status).toBe(200);
+      expect((await unlink(owner, act, 'tax_payment', pay!.id)).status).toBe(200);
+    }
   });
 
   it('повтор ссылки её не задваивает; ссылка отменённой записи денег остаётся в базе, но не видна и в «ещё N записей» не считается', async () => {

@@ -93,7 +93,7 @@ function ReportSliceList({
   const { search, clearSearch, access } = useShell();
   const summary = useQuery(reportSummaryQuery);
   const taxpay = access.feature('taxpay');
-  const onReceive = reports.receive;
+  const stepQuick = reports.quick;
   const columns = useMemo(
     () =>
       reportColumns(t, {
@@ -102,14 +102,14 @@ function ReportSliceList({
         waitDays: summary.data?.waitDays ?? 3,
         phone,
         taxpay,
-        onReceive,
+        quick: stepQuick,
       }),
-    [t, access.reportConfirm, summary.data?.waitDays, phone, taxpay, onReceive],
+    [t, access.reportConfirm, summary.data?.waitDays, phone, taxpay, stepQuick],
   );
   // Телефон (прототип v141): короткая карточка отчёта.
   const phoneCard = useMemo(
-    () => reportShortCard(t, { confirm: access.reportConfirm }),
-    [t, access.reportConfirm],
+    () => reportShortCard(t, { confirm: access.reportConfirm, quick: stepQuick }),
+    [t, access.reportConfirm, stepQuick],
   );
   const defaultVisible = useMemo(() => reportDefaultVisible(false, taxpay), [taxpay]);
   const view = useViewSettings('reports.calendar');
