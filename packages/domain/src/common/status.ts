@@ -49,15 +49,21 @@ export interface StatusLook {
   icon: string;
 }
 
-/** Боковой статус — отметка на шаге шкалы, а не отдельный шаг; `at` < 0 — от конца шкалы. */
+/**
+ * Боковой статус — отметка на шаге шкалы, а не отдельный шаг; `at` < 0 — от конца шкалы. `part` —
+ * шаг, выключенный в учётной политике («В работе», «Оплачено частично»): отметка на первом шаге, без
+ * крестика (прототип v195 `cls: 'part'`).
+ */
 export interface SideStatus {
   at: number;
-  tone: 'red' | 'faint';
+  tone: 'red' | 'faint' | 'part';
 }
 
 export interface StatusScaleDef {
   /** Шаги по порядку. */
   steps: readonly string[];
+  /** Шаги, когда в учётной политике включён средний шаг («В работе», «Оплачено частично»). */
+  stepsWide?: readonly string[];
   /** Шаги с подтверждением (задача «Требуется подтверждение»). */
   stepsConfirm?: readonly string[];
   side?: Readonly<Record<string, SideStatus>>;
@@ -71,12 +77,15 @@ export interface StatusScaleDef {
 
 /**
  * Шкалы по умолчанию (ТЗ «Шкала статусов» → «Шкалы по умолчанию»). Шага «Принят» у отчёта нет:
- * подтверждение сдачи — отметка на шаге «Сдан» (решение заказчика 24.10.2026).
+ * подтверждение сдачи — отметка на шаге «Сдан» (решение заказчика 24.10.2026). Сдача и оплата —
+ * пары «нет / да»; «В работе» и «Оплачено частично» — шаг, только когда включены в учётной политике
+ * (доработки 05.12.2026, П3; прототип v195 `SCALES`, `scSteps`), иначе — отметка на первом шаге.
  */
 export const STATUS_SCALE_DEFS: Readonly<Record<StatusScaleKey, StatusScaleDef>> = {
   report: {
-    steps: ['todo', 'in_progress', 'submitted'],
-    side: { needs_fix: { at: 2, tone: 'red' } },
+    steps: ['todo', 'submitted'],
+    stepsWide: ['todo', 'in_progress', 'submitted'],
+    side: { in_progress: { at: 0, tone: 'part' }, needs_fix: { at: -1, tone: 'red' } },
     none: ['not_required'],
     marks: ['waiting', 'confirmed'],
     look: {
@@ -90,7 +99,9 @@ export const STATUS_SCALE_DEFS: Readonly<Record<StatusScaleKey, StatusScaleDef>>
     },
   },
   payment: {
-    steps: ['unpaid', 'partial', 'paid'],
+    steps: ['unpaid', 'paid'],
+    stepsWide: ['unpaid', 'partial', 'paid'],
+    side: { partial: { at: 0, tone: 'part' } },
     none: ['not_required'],
     look: {
       unpaid: { tone: 'gray', icon: 'circle' },
@@ -181,18 +192,27 @@ export function isNoScale(scale: StatusScaleKey, status: string): boolean {
 export interface ScaleOptions {
   /** Задача с подтверждением: шкала «… → На подтверждении → Подтверждена». */
   confirm?: boolean;
+  /** Учётная политика: «Статус «В работе» у отчётов» (прототип `repWorkOn`). */
+  inWork?: boolean;
+  /** Учётная политика: «Частичная оплата налога» (прототип `partPayOn`). */
+  partPay?: boolean;
 }
 
 /** Статусы задачи, при которых шкала — с подтверждением, даже если признак не передан (прототип `taskConfSt`). */
 const TASK_CONFIRM_STATUSES: readonly string[] = ['on_confirm', 'confirmed', 'rework'];
 
-/** Шаги шкалы (прототип `scSteps`): с подтверждением — если включено или статус только из неё. */
+/**
+ * Шаги шкалы (прототип `scSteps`): сдача и оплата — три шага, когда средний включён в учётной
+ * политике; задача — с подтверждением, если включено или статус только из неё.
+ */
 export function scaleSteps(
   scale: StatusScaleKey,
   status: string | null,
   options: ScaleOptions = {},
 ): readonly string[] {
   const def = STATUS_SCALE_DEFS[scale];
+  if (scale === 'report' && options.inWork) return def.stepsWide!;
+  if (scale === 'payment' && options.partPay) return def.stepsWide!;
   if (!def.stepsConfirm) return def.steps;
   const confirmOnly =
     status !== null && TASK_CONFIRM_STATUSES.includes(status) && !def.steps.includes(status);
@@ -235,10 +255,10 @@ export function scaleNext(
 ): string[] {
   switch (scale) {
     case 'report':
-      if (status === 'todo') return ['in_progress', 'submitted'];
+      if (status === 'todo') return options.inWork ? ['in_progress', 'submitted'] : ['submitted'];
       return status === 'in_progress' || status === 'needs_fix' ? ['submitted'] : [];
     case 'payment':
-      if (status === 'unpaid') return ['partial', 'paid'];
+      if (status === 'unpaid') return options.partPay ? ['partial', 'paid'] : ['paid'];
       return status === 'partial' ? ['paid'] : [];
     case 'task':
       if (status === 'todo') return ['in_progress'];

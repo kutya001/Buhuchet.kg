@@ -1,5 +1,7 @@
 // Эталон для шкал статусов: scSteps, scPos, scNext, scBack и durTxt из прототипа
-// (spec/prototype/src/js/ui/status-scale.js) на всех статусах справочника «Статусы» refDB.json. Запуск:
+// (spec/prototype/src/js/ui/status-scale.js) на всех статусах справочника «Статусы» refDB.json; у сдачи и
+// оплаты — с выключенными и включёнными «Статус «В работе» у отчётов» и «Частичная оплата налога»
+// учётной политики (прототип v195 `repWorkOn`, `partPayOn`). Запуск:
 // node packages/domain/scripts/oracle-status.mjs — пишет
 // packages/domain/src/common/__fixtures__/status-scales.json (скилл prototype-oracle).
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -15,7 +17,7 @@ const ref = JSON.parse(read('spec/data/refDB.json'));
 // Берутся строки от начала объявления до следующего объявления верхнего уровня.
 const lines = read('spec/prototype/src/js/ui/status-scale.js').split('\n');
 const wanted =
-  /^(const SCALES|const REP_MK|const repConfOn|const taskConfSt|function scSteps|function scPos|function scNext|function scBack|const stAt|function durTxt)\b/;
+  /^(const SCALES|const REP_MK|const repConfOn|const repWorkOn|const partPayOn|const taskConfSt|function scSteps|function scPos|function scNext|function scBack|const stAt|function durTxt)\b/;
 const top = /^(const|let|function|document|\/[/*])/;
 const picked = [];
 let on = false;
@@ -35,10 +37,10 @@ vm.runInContext(
   const ymLabel = (x) => x;
   const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k > 1 && k < 5 ? b : k === 1 ? a : c; };
   ${source}
-  globalThis.oracle = { SCALES, scSteps, scPos, scNext, scBack, durTxt };`,
+  globalThis.oracle = { ORG, SCALES, scSteps, scPos, scNext, scBack, durTxt };`,
   context,
 );
-const { scPos, scNext, scBack, durTxt } = context.oracle;
+const { ORG, scPos, scNext, scBack, durTxt } = context.oracle;
 
 // Шкала прототипа → шкала продукта и раздел справочника «Статусы».
 const SCALES = {
@@ -51,23 +53,38 @@ const SCALES = {
   lead: ['lead', 'lead'],
 };
 
+// Варианты шкалы: задача — без подтверждения и с ним; сдача и оплата — со средним шагом, выключенным и
+// включённым в учётной политике (у продукта — параметры `confirm`, `inWork`, `partPay`).
+const variants = (k) =>
+  k === 'task'
+    ? [{ confirm: false }, { confirm: true }]
+    : k === 'rep'
+      ? [{ inWork: false }, { inWork: true }]
+      : k === 'pay'
+        ? [{ partPay: false }, { partPay: true }]
+        : [{}];
+
 const position = [];
 const next = [];
 for (const [k, [scale, section]] of Object.entries(SCALES)) {
   for (const status of Object.keys(ref.statuses[section])) {
-    for (const confirm of k === 'task' ? [false, true] : [false]) {
-      const o = { confirm };
+    for (const v of variants(k)) {
+      ORG.workSt = v.inWork === true;
+      ORG.partPay = v.partPay === true;
+      const o = { confirm: v.confirm === true };
       const p = scPos(k, status, o);
       position.push([
         scale,
         status,
-        confirm,
+        v,
         p.i < 0 ? null : { index: p.i, steps: p.steps, side: p.side ? p.side.cls : null },
       ]);
-      next.push([scale, status, confirm, scNext(k, status, o)]);
+      next.push([scale, status, v, scNext(k, status, o)]);
     }
   }
 }
+ORG.workSt = false;
+ORG.partPay = false;
 
 // Откат: у отчёта — с подтверждённой сдачей и без; у оплаты — после отмены последней оплаты
 // останется 0, больше 0 или меньше 0 (оплат больше суммы); без оплат — откатывать нечего.
