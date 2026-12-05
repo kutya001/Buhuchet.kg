@@ -27,5 +27,6 @@ export function useReportKanban(drop: ReportActions['drop']): GridKanban<ReportR
     t,
     boardEmployees(staff.data?.employees ?? [], withCps.data),
     drop,
+    access.inWork ?? false,
   );
 }

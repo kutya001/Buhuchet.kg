@@ -191,6 +191,8 @@ export async function getOrgPolicy(tx: Tx, orgId: string): Promise<OrgPolicyReco
     taskConfirm: s.taskConfirm,
     reportConfirm: s.reportConfirm,
     payBeforeSubmit: s.payBeforeSubmit,
+    inWorkStatus: s.inWorkStatus,
+    partialPay: s.partialPay,
     pageSections: PAGE_SECTIONS.filter((p) => s.pageSections.includes(p)) as PageSection[],
     defaultRoleId: s.defaultRoleId,
     defaultRoleName: r.defaultRoleName,
@@ -231,18 +233,27 @@ export function orgRoleOptions(tx: Tx): Promise<{ id: string; name: string }[]> 
 
 /**
  * Учётная политика для меню в «кто я»: включённые функции (модули) и «Сдача отчётов требует
- * подтверждения» (вкладка «Ожидают подтверждения»), «Сдача отчёта только после оплаты». Чужая организация
- * не видна (RLS) — всё выключено.
+ * подтверждения» (вкладка «Ожидают подтверждения»), «Сдача отчёта только после оплаты», «Статус «В
+ * работе» у отчётов» и «Частичная оплата налога» (шкалы сдачи и оплаты). Чужая организация не видна
+ * (RLS) — всё выключено.
  */
 export async function orgMenuSettings(
   tx: Tx,
   orgId: string,
-): Promise<{ features: Record<Feature, boolean>; reportConfirm: boolean; payFirst: boolean }> {
+): Promise<{
+  features: Record<Feature, boolean>;
+  reportConfirm: boolean;
+  payFirst: boolean;
+  inWork: boolean;
+  partPay: boolean;
+}> {
   const [r] = await tx
     .select({
       features: orgSettings.features,
       reportConfirm: orgSettings.reportConfirm,
       payBeforeSubmit: orgSettings.payBeforeSubmit,
+      inWorkStatus: orgSettings.inWorkStatus,
+      partialPay: orgSettings.partialPay,
     })
     .from(orgSettings)
     .where(eq(orgSettings.orgId, orgId));
@@ -252,6 +263,9 @@ export async function orgMenuSettings(
     reportConfirm: r?.reportConfirm ?? false,
     // «Сдача отчёта только после оплаты» действует при включённом «Учёт оплаты налогов» (прототип payFirstOn).
     payFirst: features.taxpay && (r?.payBeforeSubmit ?? true),
+    // Доработки 05.12.2026, П3: прототип v195 `repWorkOn`, `partPayOn` — `ORG.workSt === true`.
+    inWork: r?.inWorkStatus ?? false,
+    partPay: r?.partialPay ?? false,
   };
 }
 
@@ -281,6 +295,11 @@ export const ORG_POLICY_FIELDS = [
   'confirmedReports',
   'confirmWaitDays',
   'payBeforeSubmit',
+  // Доработки 05.12.2026, П3 (прототип v195 polDiff).
+  'inWorkStatus',
+  'partialPay',
+  // Сколько отчётов «В работе» стали «К сдаче» при выключении «Статуса «В работе»».
+  'inWorkReports',
   'remindDays',
   'pageSections',
 ] as const;

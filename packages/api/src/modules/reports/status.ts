@@ -66,7 +66,7 @@ async function actionContext(
 ): Promise<ReportConfirmContext> {
   const subject = subjectOf(c);
   const org = orgContextOf(c);
-  const { features, reportConfirm, payFirst } = await orgMenuSettings(tx, org.orgId);
+  const { features, reportConfirm, payFirst, inWork } = await orgMenuSettings(tx, org.orgId);
   return {
     today: todayOf(deps),
     scope: reportScopeOf(subject),
@@ -74,6 +74,7 @@ async function actionContext(
     confirmOn: reportConfirm,
     filesOn: features.files,
     payFirst,
+    inWork,
     t,
     confirmer: {
       canConfirm: hasPermission(subject, 'repConfirm'),

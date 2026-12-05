@@ -91,6 +91,11 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
   const [enabledOpen, setEnabledOpen] = useState(false);
   /** Сколько отчётов ждут подтверждения — вопрос «Выключить подтверждение сдачи?». */
   const [waiting, setWaiting] = useState(0);
+  /**
+   * Вопрос «Выключить статус «В работе»?» (прототип v195 `polSave`): сколько отчётов «В работе» станут
+   * «К сдаче» и сколько ждут подтверждения — следующий вопрос, если выключается и подтверждение.
+   */
+  const [inWorkOff, setInWorkOff] = useState({ n: 0, waiting: 0 });
   const welcome = useWelcome();
   const onboarding = useQuery(onboardingQuery).data;
   const policy = policyWith(saved, draft);
@@ -126,8 +131,9 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
   };
 
   /**
-   * «Сохранить» (прототип `polSave`): правок нет — «Изменений нет»; выключается подтверждение сдачи, а
-   * отчёты ждут подтверждения — сначала вопрос с их числом и кнопкой «Выключить и сохранить».
+   * «Сохранить» (прототип `polSave`): правок нет — «Изменений нет»; выключается «Статус «В работе»», а
+   * отчёты «В работе» есть, или выключается подтверждение сдачи, а отчёты ждут подтверждения, — сначала
+   * вопрос с их числом и кнопкой «Выключить и сохранить» (оба — по очереди, как в прототипе v195).
    */
   const save = async () => {
     if (!diff) return;
@@ -135,13 +141,17 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
       setDraft(null);
       return toast(t('org.policy.no_changes'));
     }
-    if (diff.patch.reportConfirm === false) {
+    const confirmOff = diff.patch.reportConfirm === false;
+    const workOff = diff.patch.inWorkStatus === false;
+    if (confirmOff || workOff) {
       setBusy(true);
       const res = await callApi(() => api.api.org.policy['waiting-reports'].$get());
       setBusy(false);
       if (!res.ok) return toast(errorText(res.error), { bad: true, icon: 'alert' });
-      const { count } = OrgWaitingReports.parse(res.data);
-      if (count > 0) return setWaiting(count);
+      const { count, inWork } = OrgWaitingReports.parse(res.data);
+      const waitingN = confirmOff ? count : 0;
+      if (workOff && inWork > 0) return setInWorkOff({ n: inWork, waiting: waitingN });
+      if (waitingN > 0) return setWaiting(waitingN);
     }
     await commit();
   };
@@ -361,6 +371,30 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
               <Hint>{t('org.policy.pay_first_short')}</Hint>
             </CheckRow>
           ) : null}
+          {policy.features.taxpay ? (
+            <CheckRow
+              data-policy-part-pay=""
+              checked={policy.partialPay}
+              disabled={off}
+              onChange={(on) => edit({ partialPay: on })}
+              label={t('org.policy.part_pay')}
+              tip={
+                <HelpTip label={t('org.policy.part_pay')} text={t('org.policy.part_pay_hint')} />
+              }
+            >
+              <Hint>{t('org.policy.part_pay_short')}</Hint>
+            </CheckRow>
+          ) : null}
+          <CheckRow
+            data-policy-work-st=""
+            checked={policy.inWorkStatus}
+            disabled={off}
+            onChange={(on) => edit({ inWorkStatus: on })}
+            label={t('org.policy.work_st')}
+            tip={<HelpTip label={t('org.policy.work_st')} text={t('org.policy.work_st_hint')} />}
+          >
+            <Hint>{t('org.policy.work_st_short')}</Hint>
+          </CheckRow>
         </Box>
         <RemindDays
           days={policy.remindDays}
@@ -370,6 +404,14 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
         />
         <PolicyHistory />
       </div>
+      <ConfirmDialog
+        open={inWorkOff.n > 0}
+        onClose={() => setInWorkOff((v) => ({ ...v, n: 0 }))}
+        title={t('org.policy.work_st_off.title')}
+        text={t(`org.policy.work_st_off.text.${pluralForm(inWorkOff.n)}`, { n: inWorkOff.n })}
+        ok={t('org.policy.off_and_save')}
+        onConfirm={() => (inWorkOff.waiting > 0 ? setWaiting(inWorkOff.waiting) : void commit())}
+      />
       <ConfirmDialog
         open={waiting > 0}
         onClose={() => setWaiting(0)}

@@ -681,6 +681,18 @@ export interface PaymentInput {
   files: number;
 }
 
+/**
+ * Сумма окна «Оплата налога в бюджет» по умолчанию (прототип payDlg `def`): остаток ближайшего
+ * неоплаченного платежа графика, без графика — остаток к уплате.
+ */
+async function paymentDefault(tx: Tx, r: typeof reports.$inferSelect): Promise<number> {
+  const amount = r.amount === null ? null : Number(r.amount);
+  const paid = Number(r.paid);
+  const parts = await reportSchedule(tx, { ...r, amount, paid });
+  const next = parts.find((x) => x.paid < x.amount);
+  return next ? next.amount - next.paid : (amount ?? 0) - paid;
+}
+
 /** Можно ли отметить оплату (прототип reportActions: «Отметить оплаченным»). */
 function payable(r: typeof reports.$inferSelect): void {
   // У прежней версии оплаты нет: её оплаченное уже в уточнённой (прототип: кнопки нет).
@@ -707,7 +719,14 @@ export async function payReport(
   tx: Tx,
   id: string,
   input: PaymentInput,
-  ctx: { today: IsoDate; scope: SQL | undefined; finScope: SQL | undefined; filesOn: boolean },
+  ctx: {
+    today: IsoDate;
+    scope: SQL | undefined;
+    finScope: SQL | undefined;
+    filesOn: boolean;
+    /** «Частичная оплата налога» учётной политики (доработки 05.12.2026, П3, П7). */
+    partPay: boolean;
+  },
 ): Promise<{ report: typeof reports.$inferSelect; operationId: string }> {
   const { r, c } = await lockReportMoney(tx, id, ctx);
   if (r.version !== input.version) throw new ReportChangedError(id, r.version);
@@ -715,6 +734,11 @@ export async function payReport(
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
   if (input.amount > MONEY_AMOUNT_MAX)
     throw new MoneyRefusedError('payment_not_allowed', 400, 'amount');
+  // Частичная оплата выключена: не меньше остатка к уплате, у графика — остатка ближайшего платежа
+  // (прототип v195 payDlg: `!partPayOn() && n < def`); больше — можно (пеня).
+  if (!ctx.partPay && input.amount < (await paymentDefault(tx, r))) {
+    throw new MoneyRefusedError('payment_partial_off', 400, 'amount');
+  }
   if (!input.self) {
     const { money } = await contractorMoneyOf(tx, r.contractorId);
     const funds = money.reports.get(id)?.funds ?? null;

@@ -19,9 +19,11 @@ import {
   confirmReports,
   confirmSubmittedWhileOff,
   confirmWaitingReports,
+  countInWorkReports,
   reportFileTarget,
   ReportRefusedError,
   reportSubmitView,
+  resetInWorkReports,
   returnReportForFix,
   rollbackReport,
   setReportAmount,
@@ -138,6 +140,7 @@ describe.skipIf(!databaseAvailable())('Отчёты: сдача, подтвер�
     contractorScope: undefined,
     confirmOn: true,
     filesOn: true,
+    inWork: true,
     payFirst: false,
     t,
     ...patch,
@@ -445,6 +448,40 @@ describe.skipIf(!databaseAvailable())('Отчёты: сдача, подтвер�
         ),
       ),
     ).rejects.toEqual(refused('report_amount_not_required'));
+  });
+
+  // Доработки 05.12.2026, П3 (прототип v195): у организации Б, чтобы не трогать отчёты А других тестов.
+  it('«Статус «В работе»» выключен: «Взять в работу» отклоняется; выключение делает «В работе» «К сдаче»', async () => {
+    const pick = async (period: string) => {
+      const [r] = await inB((tx) =>
+        tx
+          .select()
+          .from(reports)
+          .where(and(eq(reports.reportTypeCode, 'nds'), eq(reports.periodStart, period))),
+      );
+      return r!;
+    };
+    const sep = await pick('2026-09-01');
+    const oct = await pick('2026-10-01');
+    const step = (id: string, version: number, inWork: boolean) =>
+      inB((tx) =>
+        setReportStep(tx, id, 'in_progress', { ...act({ inWork }), version }),
+      );
+    await expect(step(sep.id, sep.version, false)).rejects.toEqual(refused('report_in_work_off'));
+    expect((await pick('2026-09-01')).status).toBe('todo');
+    const taken = await step(oct.id, oct.version, true);
+    expect(taken.status).toBe('in_progress');
+    const inA0 = await inA((tx) => countInWorkReports(tx));
+    expect(await inB((tx) => countInWorkReports(tx))).toBe(1);
+    const reason = t('report.reason.work_st_off');
+    expect(await inB((tx) => resetInWorkReports(tx, reason))).toBe(1);
+    const after = await pick('2026-10-01');
+    expect(after).toMatchObject({ status: 'todo', version: taken.version + 1 });
+    const history = await inB((tx) => readStatusHistory(tx, 'report', oct.id));
+    expect(history.at(-1)).toMatchObject({ from: 'in_progress', to: 'todo', reason });
+    expect(await inB((tx) => countInWorkReports(tx))).toBe(0);
+    // Отчёты другой организации не тронуты.
+    expect(await inA((tx) => countInWorkReports(tx))).toBe(inA0);
   });
 
   it('«Указать сумму» с «Повторять эту сумму»: сумма в назначении и в следующих несданных', async () => {

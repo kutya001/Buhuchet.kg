@@ -306,20 +306,24 @@ export function paymentDefaults(
   };
 }
 
-export const PAYMENT_PROBLEMS = ['amount_required', 'not_enough'] as const;
+export const PAYMENT_PROBLEMS = ['amount_required', 'partial_off', 'not_enough'] as const;
 export type PaymentProblem = (typeof PAYMENT_PROBLEMS)[number];
 
 /**
- * Проверка оплаты: сумма больше 0; без «Оплатил контрагент сам» — только деньгами контрагента: сверка
- * по отчёту «Достаточно» и сумма не больше денег на счетах. Оплатить больше суммы к уплате можно (пеня).
+ * Проверка оплаты (прототип v195 payDlg): сумма больше 0; при выключенной «Частичной оплате налога»
+ * (`whole` — сумма окна по умолчанию, `paymentDefaults`) — не меньше её; без «Оплатил контрагент сам» —
+ * только деньгами контрагента: сверка по отчёту «Достаточно» и сумма не больше денег на счетах.
+ * Оплатить больше суммы к уплате можно (пеня).
  */
 export function paymentProblem(
   amount: Tyiyn,
   self: boolean,
   funds: ReportFunds | null,
   available: Tyiyn,
+  whole: Tyiyn | null = null,
 ): PaymentProblem | null {
   if (!(amount > 0)) return 'amount_required';
+  if (whole !== null && amount < whole) return 'partial_off';
   if (!self && (funds?.state !== 'enough' || amount > available)) return 'not_enough';
   return null;
 }
@@ -335,6 +339,7 @@ export function paymentProblemText(
   available: Tyiyn,
 ): string {
   if (problem === 'amount_required') return 'Введите сумму больше нуля';
+  if (problem === 'partial_off') return MONEY_MESSAGES.payment_partial_off;
   const how =
     funds?.state === 'short'
       ? `: ${formatSomWithUnit(funds.short)}`
@@ -445,6 +450,8 @@ export const MONEY_MESSAGES = {
   money_file_not_found: 'Файл не найден: загрузите его ещё раз',
   money_date_future: 'Укажите дату не позже сегодняшней',
   payment_not_allowed: 'Этот отчёт не ждёт оплаты',
+  // «Частичная оплата налога» выключена (доработки 05.12.2026, П3, П7; прототип v195 `PARTPAY_ERR`).
+  payment_partial_off: 'Оплатите всю сумму: частичная оплата выключена в учётной политике',
   payment_not_enough:
     'Денег контрагента на этот отчёт не хватает. Примите деньги или отметьте «Оплатил контрагент сам»',
   'payment_not_enough.short':

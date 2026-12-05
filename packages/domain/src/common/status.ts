@@ -284,6 +284,11 @@ export interface BackOptions {
   /** Отчёт: сдача подтверждена — откат снимает подтверждение (на «Ждёт подтверждения»). */
   confirmed?: boolean;
   /**
+   * Отчёт: «Статус «В работе» у отчётов» включён — «Сдан» откатывается в «В работе», выключен — в «К
+   * сдаче» (доработки 05.12.2026, П3, П7).
+   */
+  inWork?: boolean;
+  /**
    * Оплата: сколько останется оплачено после отмены последней оплаты; null — оплат нет. Откат оплаты —
    * отмена записи об оплате (ТЗ «Последствия отката»).
    */
@@ -303,7 +308,12 @@ export function scaleBack(
 ): string | null {
   switch (scale) {
     case 'report':
-      if (status === 'submitted') return options.confirmed ? 'waiting' : 'in_progress';
+      // ОТКЛОНЕНИЕ: docs/deviations.md#О-148 — прототип v195 `scBack` откатывает «Сдан» в «В работе» и при
+      // выключенном статусе, а такого шага на его шкале нет; у продукта — в «К сдаче».
+      if (status === 'submitted') {
+        if (options.confirmed) return 'waiting';
+        return options.inWork ? 'in_progress' : 'todo';
+      }
       if (status === 'needs_fix') return 'submitted';
       return status === 'in_progress' || status === 'not_required' ? 'todo' : null;
     case 'payment':

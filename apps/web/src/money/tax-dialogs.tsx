@@ -143,6 +143,7 @@ export function PaymentDialog({
   const toast = useToast();
   const errorText = useErrorText();
   const id = useId();
+  const partPay = useShell().access.partPay ?? false;
   const available = card.money?.available ?? 0;
   const defaults = paymentDefaults(
     { sum: card.amount, paid: card.paid },
@@ -172,8 +173,11 @@ export function PaymentDialog({
   const save = async () => {
     if (!date || date > todayBishkek()) return setErrors({ date: t('err.money_date_future') });
     const n = parseSom(amount);
-    const problem = paymentProblem(n ?? 0, self, card.funds, available);
+    // «Частичная оплата налога» выключена — не меньше суммы окна по умолчанию (прототип v195 payDlg).
+    const whole = partPay ? null : defaults.amount;
+    const problem = paymentProblem(n ?? 0, self, card.funds, available, whole);
     if (problem === 'amount_required') return setErrors({ amount: t('money.amount_invalid') });
+    if (problem === 'partial_off') return setErrors({ amount: t('err.payment_partial_off') });
     if (problem === 'not_enough') return setErrors({ amount: notEnough() });
     const bad = pickedMoneyFilesProblem(t, errorText, picked);
     if (bad) return setErrors({ files: bad });

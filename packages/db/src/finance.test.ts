@@ -175,7 +175,7 @@ describe.skipIf(!databaseAvailable())(
           tx,
           id,
           { version: r!.version, amount, date: TODAY, self: false, files: 0 },
-          { today: TODAY, scope: undefined, finScope: undefined, filesOn: true },
+          { today: TODAY, scope: undefined, finScope: undefined, filesOn: true, partPay: true },
         ),
       );
     };
@@ -499,6 +499,7 @@ describe.skipIf(!databaseAvailable())(
               confirmOn: false,
               filesOn: false,
               payFirst: false,
+              inWork: true,
               t,
               version: r[0]!.version,
               texts: { repeat: '', afterPayment: '' },

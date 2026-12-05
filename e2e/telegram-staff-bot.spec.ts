@@ -136,9 +136,11 @@ test.describe('Доработки 13.11. Т2: действия сотрудни�
     test.setTimeout(180_000);
     const origin = new URL(baseURL!).origin;
     await orgWithTypes(request, origin, false);
+    // Кнопка «В работе» — только при включённом «Статусе «В работе»» (доработки 05.12.2026, П3).
     await policy(request, origin, {
       features: { telegram: false, tasks: true, files: true },
       digestTime: '00:00',
+      inWorkStatus: true,
     });
     const connected = await request.post('/api/org-report-types/connect', {
       headers: { origin },
@@ -472,9 +474,11 @@ test.describe('Доработки 13.11. Т3: таблицы в сообщени
     test.setTimeout(180_000);
     const origin = new URL(baseURL!).origin;
     await orgWithTypes(request, origin, false);
+    // Кнопка «В работе» — только при включённом «Статусе «В работе»» (доработки 05.12.2026, П3).
     await policy(request, origin, {
       features: { telegram: false, tasks: true, files: true },
       digestTime: '00:00',
+      inWorkStatus: true,
     });
     const connected = await request.post('/api/org-report-types/connect', {
       headers: { origin },

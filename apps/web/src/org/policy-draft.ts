@@ -13,6 +13,8 @@ export type PolicyDraft = Pick<
   | 'reportConfirm'
   | 'confirmWaitDays'
   | 'payBeforeSubmit'
+  | 'inWorkStatus'
+  | 'partialPay'
   | 'cpFilesUpload'
   | 'pageSections'
   | 'remindDays'
@@ -31,6 +33,8 @@ export function policySnap(p: OrgPolicy): PolicyDraft {
     reportConfirm: p.reportConfirm,
     confirmWaitDays: p.confirmWaitDays,
     payBeforeSubmit: p.payBeforeSubmit,
+    inWorkStatus: p.inWorkStatus,
+    partialPay: p.partialPay,
     cpFilesUpload: p.cpFilesUpload,
     pageSections: [...p.pageSections],
     remindDays: [...p.remindDays],
@@ -64,7 +68,15 @@ export function policyDraftDiff(
     if (d.features[f]) enabled.push(f);
   }
   if (count) patch.features = features;
-  const flag = <K extends 'taskConfirm' | 'reportConfirm' | 'payBeforeSubmit' | 'cpFilesUpload'>(
+  const flag = <
+    K extends
+      | 'taskConfirm'
+      | 'reportConfirm'
+      | 'payBeforeSubmit'
+      | 'inWorkStatus'
+      | 'partialPay'
+      | 'cpFilesUpload',
+  >(
     k: K,
   ) => {
     if (d[k] === p[k]) return;
@@ -78,6 +90,9 @@ export function policyDraftDiff(
     count += 1;
   }
   flag('payBeforeSubmit');
+  // Прототип v195 `POL_KEYS`: «Статус «В работе» у отчётов» и «Частичная оплата налога» — после «Сдачи только после оплаты».
+  flag('inWorkStatus');
+  flag('partialPay');
   flag('cpFilesUpload');
   const sections = PAGE_SECTIONS.filter(
     (s: PageSection) => d.pageSections.includes(s) !== p.pageSections.includes(s),

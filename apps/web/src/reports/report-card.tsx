@@ -57,6 +57,7 @@ import {
 } from '../money/report-money';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
+import { useShell } from '../shell/context';
 import { dueWords, MiniScale } from '../status/status-line';
 import {
   confirmMarkLabel,
@@ -324,6 +325,7 @@ function duePart(t: Translate, r: Card, today: IsoDate): ReactNode {
 
 /** Шкала сдачи коротко (прототип `scaleMini0('rep')`), с отметкой подтверждения. */
 function ReportMini({ t, r }: { t: Translate; r: Card }) {
+  const inWork = useShell().access.inWork ?? false;
   return (
     <MiniScale
       t={t}
@@ -331,6 +333,7 @@ function ReportMini({ t, r }: { t: Translate; r: Card }) {
         scale: 'report',
         status: r.status,
         history: [],
+        inWork,
         ...(r.mark
           ? {
               mark: r.mark,
@@ -377,7 +380,7 @@ function ScaleBox({
 }) {
   const toast = useToast();
   const events = statusEvents(r.statusHistory);
-  const steps = actor ? reportScaleSteps(r) : {};
+  const steps = actor ? reportScaleSteps(r, actor.inWork) : {};
   const back = actor ? reportScaleBack(r, actor) : null;
   // «Сдан» до оплаты закрыт: шаг неактивен с причиной, под шкалой — подсказка (прототип scaleFull, `blk`).
   const why = steps.submitted ? payFirstWhy(t, r, r.taxpay && r.payFirst) : '';
@@ -385,6 +388,7 @@ function ScaleBox({
     scale: 'report',
     status: r.status,
     history: events,
+    inWork: actor?.inWork ?? false,
     mark: r.mark,
     markLabel: r.mark ? confirmMarkLabel(t, events, r.mark, new Date()) : null,
     next: Object.keys(steps),

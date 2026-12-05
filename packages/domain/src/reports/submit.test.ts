@@ -214,18 +214,26 @@ describe('Подтверждение сдачи', () => {
   });
 
   it('откат на шаг: подтверждение снимается, затем «Сдан» → «В работе»; прежняя версия — сначала уточнённая', () => {
-    expect(reportBack(sub({ confirmed: true }), true)).toEqual({ to: 'waiting' });
-    expect(reportBack(sub({ confirmed: true }), false)).toEqual({ to: 'in_progress' });
-    expect(reportBack(sub(), true)).toEqual({ to: 'in_progress' });
-    expect(reportBack(sub({ status: 'needs_fix' }), true)).toEqual({ to: 'submitted' });
-    expect(reportBack(sub({ status: 'not_required' }), true)).toEqual({ to: 'todo' });
-    expect(reportBack(sub({ status: 'todo' }), true)).toBeNull();
-    expect(reportBack(sub({ superseded: true }), true)).toEqual({
+    expect(reportBack(sub({ confirmed: true }), true, true)).toEqual({ to: 'waiting' });
+    expect(reportBack(sub({ confirmed: true }), false, true)).toEqual({ to: 'in_progress' });
+    expect(reportBack(sub(), true, true)).toEqual({ to: 'in_progress' });
+    expect(reportBack(sub({ status: 'needs_fix' }), true, true)).toEqual({ to: 'submitted' });
+    expect(reportBack(sub({ status: 'not_required' }), true, true)).toEqual({ to: 'todo' });
+    expect(reportBack(sub({ status: 'todo' }), true, true)).toBeNull();
+    expect(reportBack(sub({ superseded: true }), true, true)).toEqual({
       refusal: 'report_rollback_superseded',
     });
-    expect(reportBack(sub({ status: 'not_required', superseded: true }), true)).toEqual({
+    expect(reportBack(sub({ status: 'not_required', superseded: true }), true, true)).toEqual({
       to: 'todo',
     });
+  });
+
+  // Доработки 05.12.2026, П3, П7: «В работе» не ставится и откатом (docs/deviations.md п. О-148).
+  it('«Статус «В работе»» выключен — «Сдан» откатывается в «К сдаче», подтверждение снимается как раньше', () => {
+    expect(reportBack(sub(), true, false)).toEqual({ to: 'todo' });
+    expect(reportBack(sub({ confirmed: true }), false, false)).toEqual({ to: 'todo' });
+    expect(reportBack(sub({ confirmed: true }), true, false)).toEqual({ to: 'waiting' });
+    expect(reportBack(sub({ status: 'in_progress' }), true, false)).toEqual({ to: 'todo' });
   });
 });
 

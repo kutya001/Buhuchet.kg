@@ -105,9 +105,12 @@ for (const [k, [scale, section]] of Object.entries(SCALES)) {
       }
       continue;
     }
-    back.push([scale, status, {}, scBack(k, status, {})]);
+    // У отчёта прототип откатывает «Сдан» в «В работе» при любом `workSt`: эталон — со включённым
+    // (у продукта при выключенном — «К сдаче», docs/deviations.md п. О-148; тест — status.test.ts).
+    const o = k === 'rep' ? { inWork: true } : {};
+    back.push([scale, status, o, scBack(k, status, {})]);
     if (k === 'rep')
-      back.push([scale, status, { confirmed: true }, scBack(k, status, { confAt: 'x' })]);
+      back.push([scale, status, { ...o, confirmed: true }, scBack(k, status, { confAt: 'x' })]);
   }
 }
 

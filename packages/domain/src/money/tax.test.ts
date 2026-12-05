@@ -373,4 +373,21 @@ describe('правила ТЗ на коротких примерах', () => {
       'Денег контрагента на этот отчёт не хватает. Примите деньги или отметьте «Оплатил контрагент сам»',
     );
   });
+
+  // Прототип v195 payDlg: «Частичная оплата налога» выключена — сумма не меньше суммы окна по
+  // умолчанию (больше — можно: пеня); проверка идёт после «сумма больше 0» и до «денег не хватает».
+  it('частичная оплата выключена — не меньше суммы по умолчанию, больше можно', () => {
+    const enough = { state: 'enough', need: 1 } as const;
+    expect(paymentProblem(40000, false, enough, 100000, 50000)).toBe('partial_off');
+    expect(paymentProblem(40000, true, null, 0, 50000)).toBe('partial_off');
+    expect(paymentProblem(50000, false, enough, 100000, 50000)).toBeNull();
+    expect(paymentProblem(60000, true, null, 0, 50000)).toBeNull();
+    expect(paymentProblem(0, true, null, 0, 50000)).toBe('amount_required');
+    expect(paymentProblem(60000, false, enough, 10000, 50000)).toBe('not_enough');
+    // Включена (`null`) — частями можно.
+    expect(paymentProblem(40000, false, enough, 100000, null)).toBeNull();
+    expect(paymentProblemText('partial_off', null, 0)).toBe(
+      'Оплатите всю сумму: частичная оплата выключена в учётной политике',
+    );
+  });
 });

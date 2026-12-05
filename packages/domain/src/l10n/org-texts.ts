@@ -232,6 +232,32 @@ export const ORG_TEXTS = {
   'org.policy.pay_first_short': { ru: '«Сдан» — когда налог оплачен', section: S },
   'org.policy.pay_first_on': { ru: '«Сдан» — только после оплаты налога', section: S },
   'org.policy.pay_first_off': { ru: '«Сдан» можно ставить до оплаты', section: S },
+  // Доработки 05.12.2026, П3 (прототип v195 `pol-partpay`, `pol-workst`).
+  'org.policy.part_pay': { ru: 'Частичная оплата налога', section: S },
+  'org.policy.part_pay_hint': {
+    ru: 'Выключена: в окне «Оплата налога в бюджет» сумма меньше остатка к уплате не сохраняется (с пеней — можно больше), шкала оплаты — «Не оплачено» → «Оплачено». Платёж графика оплачивается целиком. Включена: налог можно оплачивать частями, шкала «Не оплачено» → «Оплачено частично» → «Оплачено».',
+    section: S,
+  },
+  'org.policy.part_pay_short': { ru: 'Налог можно оплачивать частями', section: S },
+  'org.policy.work_st': { ru: 'Статус «В работе» у отчётов', section: S },
+  'org.policy.work_st_hint': {
+    ru: 'Выключен: шкала сдачи — «К сдаче» → «Сдан», пункта «Взять в работу» и столбца «В работе» на «Доске» нет. Включён: шкала «К сдаче» → «В работе» → «Сдан». Из «К сдаче» отчёт сдаётся сразу в обоих случаях. При выключении отчёты «В работе» станут «К сдаче».',
+    section: S,
+  },
+  'org.policy.work_st_short': { ru: 'Отметка «Взять в работу»', section: S },
+  'org.policy.work_st_off.title': { ru: 'Выключить статус «В работе»?', section: S },
+  'org.policy.work_st_off.text.one': {
+    ru: '{n} отчёт «В работе» станет «К сдаче».',
+    section: S,
+  },
+  'org.policy.work_st_off.text.few': {
+    ru: '{n} отчёта «В работе» станут «К сдаче».',
+    section: S,
+  },
+  'org.policy.work_st_off.text.many': {
+    ru: '{n} отчётов «В работе» станут «К сдаче».',
+    section: S,
+  },
   'org.remind.title': { ru: 'Напоминания о сроках по умолчанию', section: S },
   'org.remind.day.one': { ru: 'за {n} день', section: S },
   'org.remind.day.few': { ru: 'за {n} дня', section: S },
@@ -261,6 +287,9 @@ export const ORG_TEXTS = {
     section: S,
   },
   'org.history.pay_first': { ru: 'Сдача отчёта только после оплаты: {state}', section: S },
+  'org.history.work_st': { ru: 'Статус «В работе» у отчётов: {state}', section: S },
+  'org.history.part_pay': { ru: 'Частичная оплата налога: {state}', section: S },
+  'org.history.work_st_reset': { ru: 'Отчёты «В работе» стали «К сдаче»: {n}', section: S },
   'org.history.on': { ru: 'включено', section: S },
   'org.history.off': { ru: 'выключено', section: S },
   'org.history.wait_days': {

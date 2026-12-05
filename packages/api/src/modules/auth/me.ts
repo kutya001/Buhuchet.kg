@@ -45,6 +45,8 @@ function meBody(
     features: Record<Feature, boolean>;
     reportConfirm: boolean;
     payFirst: boolean;
+    inWork: boolean;
+    partPay: boolean;
   } | null,
   phone: string | null = null,
   subscription: MeResponse['subscription'] = null,
@@ -82,6 +84,8 @@ function meBody(
     features: features ?? {},
     reportConfirm: settings?.reportConfirm ?? false,
     payFirst: settings?.payFirst ?? false,
+    inWork: settings?.inWork ?? false,
+    partPay: settings?.partPay ?? false,
     // Доступ закрыт по подписке: так входит только владелец, и ему — только «Моя организация» с
     // «Подпиской» (доработки 20.11.2026, блок 4, пункты 4–5; прототип subLockMods).
     modules: user.isPlatformAdmin

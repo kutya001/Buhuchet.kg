@@ -260,6 +260,8 @@ async function insertOrganization(
     taskConfirm: policy.taskConfirm,
     reportConfirm: policy.reportConfirm,
     payBeforeSubmit: policy.payBeforeSubmit,
+    inWorkStatus: policy.inWorkStatus,
+    partialPay: policy.partialPay,
     pageSections: policy.pageSections,
     createdBy,
     updatedBy: createdBy,

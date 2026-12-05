@@ -188,7 +188,7 @@ describe.skipIf(!databaseAvailable())('Журнал финансовых опе�
         tx,
         id,
         { version: r!.version, amount, date: TODAY, self: false, files: 0 },
-        { today: TODAY, scope: undefined, finScope: undefined, filesOn: true },
+        { today: TODAY, scope: undefined, finScope: undefined, filesOn: true, partPay: true },
       ),
     );
   };
@@ -205,7 +205,7 @@ describe.skipIf(!databaseAvailable())('Журнал финансовых опе�
     inA(
       async (tx) => (await tx.select().from(moneyOperations).where(eq(moneyOperations.id, id)))[0]!,
     );
-  const edit = (id: string, patch: Partial<OperationEditInput>) =>
+  const edit = (id: string, patch: Partial<OperationEditInput>, partPay = true) =>
     inA(async (tx) => {
       const locked = await lockOperation(tx, id, undefined);
       return editOperation(
@@ -219,7 +219,7 @@ describe.skipIf(!databaseAvailable())('Журнал финансовых опе�
           reason: '',
           ...patch,
         },
-        { today: TODAY, t },
+        { today: TODAY, t, partPay },
       );
     });
   const journal = (o: Partial<FinJournalOptions> = {}, q: Partial<ListQuery> = {}) =>
@@ -515,7 +515,7 @@ describe.skipIf(!databaseAvailable())('Журнал финансовых опе�
           tx,
           await lockOperation(tx, bonusId, undefined),
           { version: 1, amount: som(10), date: TODAY, note: '', reason: 'x' },
-          { today: TODAY, t },
+          { today: TODAY, t, partPay: true },
         ),
       ),
     ).rejects.toEqual(expect.objectContaining({ name: 'RecordChangedError' }));
@@ -532,6 +532,16 @@ describe.skipIf(!databaseAvailable())('Журнал финансовых опе�
     });
     const r = await reportOf(cpMine, '2026-10-01');
     expect(Number(r.paid)).toBe(som(400));
+    // «Частичная оплата налога» выключена: уменьшить так, что отчёт станет оплачен частично, нельзя
+    // (прототип v195 opEditDlg); включена — можно.
+    await expect(edit(operationId, { amount: som(300), reason: 'Ошибка' }, false)).rejects.toEqual(
+      refused('payment_partial_off', 400),
+    );
+    expect(Number((await reportOf(cpMine, '2026-10-01')).paid)).toBe(som(400));
+    expect(await edit(operationId, { amount: som(300), reason: 'Ошибка' }, true)).toEqual({
+      changed: true,
+    });
+    expect(Number((await reportOf(cpMine, '2026-10-01')).paid)).toBe(som(300));
   });
 
   it('закрытый месяц: «Закрыть» — один раз, с записью в истории; оплаты и списания в него не переносят', async () => {

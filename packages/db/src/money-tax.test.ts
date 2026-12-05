@@ -128,6 +128,7 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     contractorScope: undefined,
     confirmOn: false,
     filesOn: true,
+    inWork: true,
     payFirst: true,
     t,
     ...patch,
@@ -165,7 +166,14 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     );
   const pay = async (
     id: string,
-    patch: { amount: number; self?: boolean; date?: string; files?: number; filesOn?: boolean },
+    patch: {
+      amount: number;
+      self?: boolean;
+      date?: string;
+      files?: number;
+      filesOn?: boolean;
+      partPay?: boolean;
+    },
   ) => {
     const [r] = await inA((tx) => tx.select().from(reports).where(eq(reports.id, id)));
     return inA((tx) =>
@@ -179,7 +187,13 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
           self: patch.self ?? false,
           files: patch.files ?? 0,
         },
-        { today: TODAY, scope: undefined, finScope: undefined, filesOn: patch.filesOn ?? true },
+        {
+          today: TODAY,
+          scope: undefined,
+          finScope: undefined,
+          filesOn: patch.filesOn ?? true,
+          partPay: patch.partPay ?? true,
+        },
       ),
     );
   };
@@ -483,7 +497,12 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     await expect(pay(oct.id, { amount: som(5_000) })).rejects.toEqual(
       refused('payment_not_enough', 409),
     );
-    await pay(oct.id, { amount: som(5_000), self: true });
+    // «Частичная оплата налога» выключена: меньше остатка к уплате — нельзя, весь остаток — можно
+    // (доработки 05.12.2026, П3, П7; прототип v195 payDlg).
+    await expect(pay(oct.id, { amount: som(4_000), self: true, partPay: false })).rejects.toEqual(
+      refused('payment_partial_off', 400),
+    );
+    await pay(oct.id, { amount: som(5_000), self: true, partPay: false });
     expect(await rowOf(oct.id)).toMatchObject({ paid: som(5_000), selfPaid: som(5_000) });
     const after = await inA((tx) => contractorBalance(tx, cpOrg));
     expect(after).toMatchObject({

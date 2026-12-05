@@ -512,6 +512,11 @@ export const REPORTS_TEXTS = {
     ru: 'Сдан, когда подтверждение было выключено',
     section: S,
   },
+  // Выключили «Статус «В работе» у отчётов» (доработки 05.12.2026, П3; прототип v195 polDiff).
+  'report.reason.work_st_off': {
+    ru: 'статус «В работе» выключен в учётной политике',
+    section: S,
+  },
   // Вопрос в учётной политике перед выключением подтверждения (прототип org.js, repConfSet).
   'report.confirm_off.title': { ru: 'Выключить подтверждение сдачи?', section: S },
   'report.confirm_off.text.one': {
@@ -552,6 +557,7 @@ export const REPORTS_TEXTS = {
   'err.report_not_open_submit': { ru: REPORT_MESSAGES.report_not_open_submit, section: E },
   'err.report_pay_only_submit': { ru: REPORT_MESSAGES.report_pay_only_submit, section: E },
   'err.report_step_invalid': { ru: REPORT_MESSAGES.report_step_invalid, section: E },
+  'err.report_in_work_off': { ru: REPORT_MESSAGES.report_in_work_off, section: E },
   'err.submit_date_invalid': { ru: REPORT_MESSAGES.submit_date_invalid, section: E },
   'err.report_file_required': { ru: REPORT_MESSAGES.report_file_required, section: E },
   'err.report_receipt_required': { ru: REPORT_MESSAGES.report_receipt_required, section: E },
