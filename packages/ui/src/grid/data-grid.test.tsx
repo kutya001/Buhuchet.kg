@@ -575,8 +575,8 @@ describe('UnifiedDataGrid: карточки', () => {
     });
     expect(html).toContain('data-grid-cards');
     expect(html).not.toContain('<table');
-    expect(html).toContain('<dt class="text-faint">Роль</dt>');
-    expect(html).not.toContain('<dt class="text-faint">ФИО</dt>');
+    expect(html).toContain('<dt class="min-w-0 leading-[1.3] text-faint">Роль</dt>');
+    expect(html).not.toContain('<dt class="min-w-0 leading-[1.3] text-faint">ФИО</dt>');
     expect(html).toContain('Создал: Кутман О., 12.03.2026 10:15');
     expect(html).toContain('data-view="cards"');
   });
@@ -635,7 +635,7 @@ describe('UnifiedDataGrid: карточки', () => {
     // Пустая сумма не показывается; строка стоит на месте первой суммы — выше роли.
     expect(line).toBe('К уплате 5 000·Оплачено 3 000');
     expect(html.indexOf('data-tile-line')).toBeLessThan(html.indexOf('>Роль</dt>'));
-    expect(html).not.toContain('<dt class="text-faint">К уплате</dt>');
+    expect(html).not.toContain('<dt class="min-w-0 leading-[1.3] text-faint">К уплате</dt>');
   });
 
   it('(прототип v141 `clineHtml`) у первой суммы строки значение не больше нуля — строки сумм на плитке нет', () => {
@@ -698,7 +698,7 @@ describe('UnifiedDataGrid: карточки', () => {
     );
     // «Роль» и «Статус» уже показаны: в парах остаётся только «Логин».
     expect(html.match(/<dt /g)).toHaveLength(1);
-    expect(html).toContain('<dt class="text-faint">Логин</dt>');
+    expect(html).toContain('<dt class="min-w-0 leading-[1.3] text-faint">Логин</dt>');
     // Все столбцы показаны в строке и справа — блока пар нет вовсе.
     expect(cards({ columns: [COLUMNS[0]!, COLUMNS[2]!, COLUMNS[3]!] })).not.toContain('<dl');
     // Без `short` карточка обычная: все столбцы парами.

@@ -79,20 +79,15 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#cp-page': '[data-cp-page-fold]',
   '#cp-page .acts':
     '[data-cp-page] > div:has([data-cp-page-action]) || [data-cp-page-fold] > summary',
-  // Отчеты для сдачи: «Принять» в строке списка (прототип v183 `data-recv`); главная кнопка карточки
-  // отчёта — «Отметить сданным» или «Подтвердить».
+  // Отчеты для сдачи: «Принять» в строке списка — быстрая кнопка ячейки (прототип v183 `data-recv`,
+  // v195 `repQA`). «Сдать», «Подтвердить» и «Оплатить» карточки отчёта (прототип v195 `#rl-sub`,
+  // `#rl-conf`, `#rl-pay`): «Сдать» и «Подтвердить» — в строке под заголовком, «Оплатить» — в плитке
+  // «Оплачено»; без суммы при «Сдаче после оплаты» первым шагом стоит «Указать сумму» в плитке.
   '#mbody [data-recv]': 'main [data-report-receive]',
-  // Главная кнопка карточки отчёта; у «Сдачи + уплаты» без суммы при «Сдаче после оплаты» — «Указать сумму»
-  // (прототип v190 `modules/report-card.js`).
-  '#rc-main':
-    '[data-window-foot] [data-report-button="submit"] || [data-window-foot] [data-report-button="confirm"] || [data-window-foot] [data-report-button="amount"]',
-  // «Сдать», «Подтвердить» и «Оплатить» карточки отчёта (прототип v195 `#rl-sub`, `#rl-conf`, `#rl-pay`:
-  // под заголовком и в плитках сумм): до переноса — прежние кнопки внизу карточки.
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-147
   '#rl-sub':
-    '[data-window-foot] [data-report-button="submit"] || [data-window-foot] [data-report-button="amount"]',
-  '#rl-conf': '[data-window-foot] [data-report-button="confirm"]',
-  '#rl-pay': '[data-window-foot] [data-report-button="pay"]',
+    '[data-report-card] [data-report-button="submit"] || [data-report-card] [data-report-button="amount"]',
+  '#rl-conf': '[data-report-card] [data-report-button="confirm"]',
+  '#rl-pay': '[data-report-card] [data-report-button="pay"]',
   // Отчеты для сдачи (уроки v185): «По месяцам» — обзор, месяц и итог; «Подробнее о виде» в окне отчёта.
   '#mbody .rm-ov': 'main [data-months-overview]',
   '#mbody .rm-head': 'main [data-months-head]',

@@ -7,6 +7,7 @@ import {
   FileUploadTicket,
   OrgPolicy,
   ReportBatchResult,
+  ReportBulkResult,
   ReportCard,
   ReportList,
   ReportSaved,
@@ -313,6 +314,95 @@ describe.skipIf(!databaseAvailable())(
       expect(confirm.status, await confirm.clone().text()).toBe(200);
       // Свой сданный (НДС ИП Садыкова за август) главный бухгалтер пропускает.
       expect(ReportBatchResult.parse(await confirm.json())).toMatchObject({ skipped: 1 });
+    });
+
+    it('доработки 05.12.2026, П9: массово «Не требуется» и «Сменить ответственного» — неподходящие пропущены, в «Истории изменений» — «массовое изменение»', async () => {
+      const cp = await contractor(f.a.orgId, 'ОсОО «Массово»', '01512199010045', employee('acc-a'));
+      const assigned = await call('POST', '/api/assignments', owner, {
+        contractorId: cp,
+        reportTypeCode: 'soc',
+        rate: '10 %',
+        fromMonth: '2026-08-01',
+        markPast: false,
+      });
+      expect(assigned.status, await assigned.clone().text()).toBe(201);
+      const aug = await reportOf(cp, 'soc', '2026-08-01');
+      const sep = await reportOf(cp, 'soc', '2026-09-01');
+      const items = async () =>
+        Promise.all(
+          [aug, sep].map(async (r) => ({ id: r.id, version: (await card(owner, r.id)).version })),
+        );
+      const bulk = async (path: string, cookie: string, body: unknown, status = 200) => {
+        const res = await call('POST', `/api/reports/${path}`, cookie, body);
+        expect(res.status, await res.clone().text()).toBe(status);
+        return res;
+      };
+
+      // «Не требуется»: право «Менять статус отчёта»; отчёты чужой организации не найти.
+      await bulk('not-required', senior, { items: await items() }, 403);
+      await bulk('not-required', ownerB, { items: await items() }, 404);
+      await bulk('not-required', acc, { items: [] }, 400);
+      const first = await bulk('not-required', acc, { items: (await items()).slice(0, 1) });
+      expect(ReportBulkResult.parse(await first.json())).toEqual({ done: 1, skipped: 0 });
+      // Август уже «Не требуется» — пропущен, сентябрь — отмечен.
+      const second = await bulk('not-required', acc, { items: await items() });
+      expect(ReportBulkResult.parse(await second.json())).toEqual({ done: 1, skipped: 1 });
+      for (const r of [aug, sep]) {
+        const after = await card(acc, r.id);
+        expect(after.status).toBe('not_required');
+        expect(after.statusHistory.at(-1)).toMatchObject({ from: 'todo', to: 'not_required' });
+        expect(after.history.find((h) => h.changes.some((c) => c.field === 'bulk'))).toMatchObject({
+          action: 'update',
+          changes: [
+            { field: 'status', from: 'todo', to: 'not_required' },
+            { field: 'bulk', to: true },
+          ],
+        });
+      }
+      // Устаревшая версия — «запись изменена другим пользователем», ничего не меняется.
+      await bulk('not-required', acc, { items: [{ id: aug.id, version: aug.version }] }, 409);
+
+      // «Сменить ответственного»: право «Назначать отчёты»; сотрудник — действующий своей организации.
+      const to = (id: string) => ({ items: [] as unknown[], responsibleEmployeeId: id });
+      await bulk('responsible', acc, { ...to(employee('chief-a')), items: await items() }, 403);
+      await bulk('responsible', chief, { ...to(employee('acc-b')), items: await items() }, 400);
+      await bulk(
+        'responsible',
+        chief,
+        { ...to('00000000-0000-4000-8000-000000000000'), items: await items() },
+        400,
+      );
+      const moved = await bulk('responsible', chief, {
+        ...to(employee('chief-a')),
+        items: await items(),
+      });
+      expect(ReportBulkResult.parse(await moved.json())).toEqual({ done: 2, skipped: 0 });
+      const augCard = await card(owner, aug.id);
+      expect(augCard.responsible?.id).toBe(employee('chief-a'));
+      expect(
+        augCard.history.find((h) => h.changes.some((c) => c.field === 'responsibleEmployeeId')),
+      ).toMatchObject({
+        changes: [
+          // Карточка отдаёт сотрудников краткими ФИО.
+          { field: 'responsibleEmployeeId', from: 'acc-a', to: 'chief-a' },
+          { field: 'bulk', to: true },
+        ],
+      });
+      // Тот же сотрудник — пропущено; контрагент в архиве — пропущено.
+      const same = await bulk('responsible', chief, {
+        ...to(employee('chief-a')),
+        items: await items(),
+      });
+      expect(ReportBulkResult.parse(await same.json())).toEqual({ done: 0, skipped: 2 });
+      await f.t.admin.db
+        .update(schema.contractors)
+        .set({ serviceStatus: 'archived' })
+        .where(eq(schema.contractors.id, cp));
+      const archived = await bulk('responsible', chief, {
+        ...to(employee('acc-a')),
+        items: await items(),
+      });
+      expect(ReportBulkResult.parse(await archived.json())).toEqual({ done: 0, skipped: 2 });
     });
 
     it('файл отчёта: загружается в блок «Файлы», сдача с ним; в Файловом менеджере — источник «Отчёт»', async () => {

@@ -914,6 +914,92 @@ export async function confirmReports(
   return result;
 }
 
+/** Итог массового «Не требуется» и «Сменить ответственного»: сделано и пропущено. */
+export interface ReportBulkResult {
+  done: number;
+  skipped: number;
+}
+
+/** «· массовое изменение» в «Истории изменений» отчёта — поле `bulk` записи (как у контрагентов). */
+const BULK_MARK = { field: 'bulk', to: true } as const;
+
+/**
+ * Массовое «Не требуется» (доработки 05.12.2026, П5; прототип v195 repNaDlg): каждый отчёт сверяется
+ * заново под блокировкой — прежняя версия, уже «Не требуется» и сданный окончательно пропускаются (то же
+ * правило, что у пункта меню, `reportNotRequiredAllowed`); у сданного, но ждущего подтверждения поля
+ * сдачи снимаются, как у одного отчёта. В «Истории изменений» — «Статус: … → Не требуется · массовое
+ * изменение», в «Истории статусов» — шаг.
+ */
+export async function markReportsNotRequired(
+  tx: Tx,
+  items: readonly { id: string; version: number }[],
+  ctx: Pick<ReportActionContext, 'scope' | 'confirmOn'>,
+): Promise<ReportBulkResult> {
+  const result: ReportBulkResult = { done: 0, skipped: 0 };
+  for (const item of byId(items)) {
+    const r = await lockCurrent(tx, item.id, item.version, ctx.scope);
+    const facts = { ...r, confirmed: r.confirmedAt !== null };
+    if (r.superseded || !reportNotRequiredAllowed(facts, ctx.confirmOn)) {
+      result.skipped++;
+      continue;
+    }
+    await setStatus(tx, r, 'not_required', {
+      clear: r.status === 'submitted' ? CLEAR_SUBMIT : {},
+    });
+    await writeHistory(tx, {
+      entity: 'report',
+      entityId: r.id,
+      action: 'update',
+      changes: [{ field: 'status', from: r.status, to: 'not_required' }, BULK_MARK],
+      contractorId: r.contractorId,
+    });
+    result.done++;
+  }
+  return result;
+}
+
+/**
+ * Массовая смена ответственного (доработки 05.12.2026, П9; прототип v195 repRespDlg): прежняя версия,
+ * отчёт контрагента в архиве и отчёт, у которого этот сотрудник уже ответственный, пропускаются. В
+ * «Истории изменений» — «Ответственный: … → … · массовое изменение». Действующего сотрудника проверяет
+ * API до вызова.
+ */
+export async function changeReportsResponsible(
+  tx: Tx,
+  items: readonly { id: string; version: number }[],
+  employeeId: string,
+  ctx: Pick<ReportActionContext, 'scope'>,
+): Promise<ReportBulkResult> {
+  const result: ReportBulkResult = { done: 0, skipped: 0 };
+  for (const item of byId(items)) {
+    const r = await lockCurrent(tx, item.id, item.version, ctx.scope);
+    const [cp] = await tx
+      .select({ archived: sql<boolean>`${contractors.serviceStatus} = 'archived'` })
+      .from(contractors)
+      .where(eq(contractors.id, r.contractorId));
+    if (r.superseded || cp?.archived || r.responsibleEmployeeId === employeeId) {
+      result.skipped++;
+      continue;
+    }
+    await tx
+      .update(reports)
+      .set({ responsibleEmployeeId: employeeId, ...bump() })
+      .where(eq(reports.id, r.id));
+    await writeHistory(tx, {
+      entity: 'report',
+      entityId: r.id,
+      action: 'update',
+      changes: [
+        { field: 'responsibleEmployeeId', from: r.responsibleEmployeeId, to: employeeId },
+        BULK_MARK,
+      ],
+      contractorId: r.contractorId,
+    });
+    result.done++;
+  }
+  return result;
+}
+
 /**
  * «На исправление» (ТЗ: старший бухгалтер возвращает отчёт с обязательной причиной; прототип repFixDlg):
  * «Требует исправления», отчёт снова несданный, подтверждение снимается; причина — в «Истории

@@ -8,7 +8,7 @@
  * и зелёной. Нажатая кнопка чуть сжимается (прототип v131: `scale(.98)` за 100 мс).
  */
 const BUTTON_BASE =
-  'inline-flex cursor-pointer items-center gap-[7px] rounded-lg border-0 leading-[1.2] font-[550] whitespace-nowrap no-underline transition-[background-color,box-shadow,color,scale] duration-100 enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-flat';
+  'inline-flex cursor-pointer items-center rounded-lg border-0 leading-[1.2] font-[550] whitespace-nowrap no-underline transition-[background-color,box-shadow,color,scale] duration-100 enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-flat';
 
 const BUTTON_VARIANTS = {
   default:
@@ -24,8 +24,13 @@ const BUTTON_VARIANTS = {
 
 /** На телефоне всё нажимаемое не ниже 44 px (прототип v131, css/mobile.css; решение заказчика 17.11.2026). */
 const BUTTON_SIZES = {
-  md: 'min-h-[33px] px-[13px] py-1.5 text-[13px] max-md:min-h-11',
-  sm: 'min-h-[29px] px-2.5 py-1 text-[12.5px] max-md:min-h-11',
+  md: 'min-h-[33px] gap-[7px] px-[13px] py-1.5 text-[13px] max-md:min-h-11',
+  sm: 'min-h-[29px] gap-[7px] px-2.5 py-1 text-[12.5px] max-md:min-h-11',
+  /**
+   * Быстрая кнопка шага в ячейке списка отчётов (прототип v195 `.btn.xs`): компактная, на телефоне в
+   * карточке — 32 px; область касания 44 px — `TOUCH_AREA`.
+   */
+  xs: 'min-h-6 gap-1 px-[9px] py-0.5 text-[12px] max-md:min-h-8 max-md:px-[11px] max-md:py-1 max-md:text-[12.5px]',
 } as const;
 
 export type ButtonVariant = keyof typeof BUTTON_VARIANTS;

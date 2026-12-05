@@ -183,13 +183,14 @@ export function GridCards<Row>({
             ))}
         </div>
         {pairs.length > 0 && (
-          <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-[5px] text-[12.5px] empty:hidden">
+          // Подпись — не шире 55 % карточки, длинная переносится (прототип v195 `.gcard dl`).
+          <dl className="m-0 grid grid-cols-[fit-content(55%)_minmax(0,1fr)] items-center gap-x-3 gap-y-[5px] text-[12.5px] empty:hidden">
             {pairs.map((c) => {
               if (c.tileLine) return c === line[0] ? tileLine(row, line) : null;
               const text = c.text(row);
               return (
                 <div key={c.key} className="contents">
-                  <dt className="text-faint">{c.label}</dt>
+                  <dt className="min-w-0 leading-[1.3] text-faint">{c.label}</dt>
                   <dd title={text} className="m-0 min-w-0 truncate text-right tabular-nums">
                     {text === '' && !(c.emptyCell && c.cell) ? (
                       <span className="text-faint">—</span>
@@ -216,7 +217,11 @@ export function GridCards<Row>({
 
   const nums = columns.filter((c) => groups?.aggs[c.key]);
   const grid = (list: readonly Row[]) => (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-2.5" data-grid-cards>
+    // Карточки шире — около трёх в ряд на широком экране (замечание заказчика 05.12.2026, прототип v195).
+    <div
+      className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,440px),1fr))] gap-2.5"
+      data-grid-cards
+    >
       {list.map(card)}
     </div>
   );

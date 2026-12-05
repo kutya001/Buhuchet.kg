@@ -1,5 +1,5 @@
 import { defaultUiTexts } from '@buhuchet/domain';
-import type { ReportRow } from '@buhuchet/shared';
+import type { ReportHistoryEntry, ReportRow } from '@buhuchet/shared';
 import type { ActionEntry, ActionItem, ShellModule } from '@buhuchet/ui';
 import { describe, expect, it, vi } from 'vitest';
 import { makeTranslate } from '../l10n/translate';
@@ -14,16 +14,23 @@ import {
   reportMarkText,
   reportTone,
 } from './report-columns';
+import { reportHistoryText } from './report-history';
 import {
-  reportCardButtons,
+  bulkDoneText,
+  bulkSplit,
+  naSkipWhy,
+  reportsCount,
+  reportsGen,
+  respSkipWhy,
+} from './report-bulk-model';
+import {
   reportMenuEntries,
   reportRollbackEffect,
-  reportScaleBack,
-  reportScaleSteps,
   type ReportActor,
   type ReportMenuRow,
   type ReportMenuRun,
 } from './report-menu';
+import { firstQuickStep, quickStep, reportSteps, stepFocus, stepOf } from './report-steps';
 import {
   batchDoneText,
   batchNoneKey,
@@ -101,6 +108,7 @@ const actor = (
     filesUpload: true,
     assign: true,
     money: true,
+    finView: true,
     ...over,
   },
   ...o,
@@ -129,6 +137,7 @@ const menu = (
       'file',
       'revision',
       'rollback',
+      'cancel_pay',
       'not_required',
     ].map((k) => [k, vi.fn()]),
   ) as unknown as ReportMenuRun & Record<string, ReturnType<typeof vi.fn>>;
@@ -154,8 +163,17 @@ describe('меню отчёта (прототип reportActions)', () => {
     ]);
     entry(entries, 'submit')!.run();
     expect(run.submit).toHaveBeenCalledWith(r);
-    // В карточке «Открыть карточку» нет.
-    expect(labels(menu(r, actor(), true).entries)[0]).toBe('Отметить сданным');
+    // В «Действиях» карточки нет «Открыть карточку» и пунктов, которые стоят кнопками шагов (прототип
+    // v195 `RL_DUP`); черта — только между пунктами.
+    const inCard = menu(r, actor(), true).entries;
+    expect(labels(inCard)).toEqual([
+      'Взять в работу',
+      'Изменить срок',
+      'Прикрепить файл',
+      'Не требуется',
+    ]);
+    expect(inCard.at(0)).not.toHaveProperty('separator');
+    expect(inCard.at(-2)).toHaveProperty('separator', true);
   });
 
   it('«Статус «В работе»» выключен в учётной политике — пункта «Взять в работу» нет (прототип v195 reportActions)', () => {
@@ -275,98 +293,121 @@ describe('меню отчёта (прототип reportActions)', () => {
   });
 });
 
-describe('кнопки и шкала карточки', () => {
-  it('несданный — «Отметить сданным» (без права — недоступна); ждущий — «Подтвердить» и «На исправление»', () => {
-    expect(reportCardButtons(report(), actor(), t)).toEqual({
-      primary: 'submit',
-      disabled: false,
-      why: null,
+describe('шаги отчёта (доработки 05.12.2026, П1–П4; прототип v195 repSteps)', () => {
+  const noSum = 'Сначала укажите сумму к уплате';
+  const money = actor({}, { taxpay: true, payFirst: true });
+
+  it('с уплатой и «Учётом оплаты налогов» — сумма, деньги, оплата, сдача, подтверждение; без суммы основная — «Указать сумму»', () => {
+    const steps = reportSteps(t, report(), money);
+    expect(steps.map((s) => s.key)).toEqual(['sum', 'got', 'pay', 'sub', 'conf']);
+    expect(stepOf(steps, 'sum')).toEqual({
+      key: 'sum',
+      done: false,
       fix: false,
-      pay: false,
+      button: {
+        action: 'amount',
+        label: 'Указать сумму',
+        quick: 'Указать',
+        icon: 'coins',
+        why: '',
+      },
     });
-    expect(reportCardButtons(report(), actor({ changeStatus: false }), t).disabled).toBe(true);
+    expect(stepOf(steps, 'got')?.button).toMatchObject({ action: 'receive', why: noSum });
+    expect(stepOf(steps, 'pay')?.button).toMatchObject({ action: 'pay', why: noSum });
+    expect(stepOf(steps, 'sub')?.button).toMatchObject({ action: 'submit', why: noSum });
+    expect(stepOf(steps, 'conf')?.button).toMatchObject({
+      action: 'confirm',
+      why: 'Сначала сдайте отчёт',
+    });
+    expect(stepFocus(steps)).toEqual({ cta: 'sum', first: 'sum' });
+    // В списке видна только кнопка, которую можно нажать сейчас.
+    expect(quickStep(steps, 'sum')).toMatchObject({ quick: 'Указать' });
+    expect(quickStep(steps, 'pay')).toBeNull();
+    expect(firstQuickStep(steps)?.action).toBe('amount');
+    // Без права «Указывать сумму» — та же кнопка с причиной, основной нет.
+    const noRight = reportSteps(t, report(), actor({ changeSum: false }, { taxpay: true }));
+    expect(stepOf(noRight, 'sum')?.button?.why).toBe('Нет права менять сумму');
+    expect(stepFocus(noRight).cta).toBe('sub');
+  });
+
+  it('сумма есть — «Принять», потом «Оплатить»; «Сдать» до оплаты — с причиной при «Сдаче только после оплаты»', () => {
+    const r = report({ amount: 500_000 });
+    const steps = reportSteps(t, r, money);
+    expect(stepOf(steps, 'sum')).toMatchObject({ done: true, button: null });
+    expect(stepOf(steps, 'got')?.button).toMatchObject({
+      action: 'receive',
+      label: 'Принять',
+      why: '',
+    });
+    expect(stepOf(steps, 'pay')?.button).toMatchObject({
+      action: 'pay',
+      label: 'Оплатить',
+      why: '',
+    });
+    expect(stepOf(steps, 'sub')?.button?.why).toBe(
+      'Сначала оплатите налог: к уплате 5 000 сом, оплачено 0 сом',
+    );
+    expect(stepFocus(steps)).toEqual({ cta: 'got', first: 'got' });
+    expect(quickStep(steps, 'sub')).toBeNull();
+    // Деньги получены — шаг сделан, основная — «Оплатить».
+    const got = reportSteps(t, { ...r, received: 500_000 }, money);
+    expect(stepOf(got, 'got')).toMatchObject({ done: true, button: null });
+    expect(stepFocus(got).cta).toBe('pay');
+    // Оплачен — «Принять» и «Оплатить» не нужны, «Сдать» можно.
+    const paid = reportSteps(t, { ...r, paid: 500_000 }, money);
+    expect(stepOf(paid, 'got')?.button).toBeNull();
+    expect(stepOf(paid, 'pay')).toMatchObject({ done: true, button: null });
+    expect(stepOf(paid, 'sub')?.button?.why).toBe('');
+    expect(stepFocus(paid).cta).toBe('sub');
+    // Без права на деньги — кнопки с причиной; в карточке права — по ответу сервера.
+    const noMoney = reportSteps(t, r, actor({ money: false }, { taxpay: true }));
+    expect(stepOf(noMoney, 'got')?.button?.why).toBe('Нет права на учёт денег');
+    expect(stepOf(noMoney, 'pay')?.button?.why).toBe('Нет права на учёт денег');
+    const server = reportSteps(t, r, money, { canReceive: false, canPay: true });
+    expect(stepOf(server, 'got')?.button?.why).toBe('Нет права на учёт денег');
+    expect(stepOf(server, 'pay')?.button?.why).toBe('');
+  });
+
+  it('ждущий подтверждения — «Подтвердить» и «На исправление»; свой — с причиной; подтверждённый — шаг сделан', () => {
+    const waiting = report({ act: 'sub', status: 'submitted', submittedBy: OTHER });
+    const steps = reportSteps(t, waiting, actor());
+    expect(steps.map((s) => s.key)).toEqual(['sub', 'conf']);
+    expect(stepOf(steps, 'sub')).toMatchObject({ done: true, button: null });
+    expect(stepOf(steps, 'conf')).toMatchObject({
+      done: false,
+      fix: true,
+      button: { action: 'confirm', why: '' },
+    });
+    expect(stepFocus(steps).cta).toBe('conf');
+    const own = reportSteps(t, { ...waiting, submittedBy: { id: ME, shortName: 'Я' } }, actor());
+    expect(stepOf(own, 'conf')?.fix).toBe(false);
+    expect(stepOf(own, 'conf')?.button?.why).not.toBe('');
+    const ok = reportSteps(t, { ...waiting, confirmedAt: '2026-10-20T10:00:00Z' }, actor());
+    expect(stepOf(ok, 'conf')).toMatchObject({ done: true, button: null, fix: false });
+    // Без права «Подтверждать сдачу» кнопки нет, без подтверждения в политике — и шага.
     expect(
-      reportCardButtons(report({ status: 'submitted', submittedBy: OTHER }), actor(), t),
-    ).toEqual({ primary: 'confirm', disabled: false, why: null, fix: true, pay: false });
-    expect(
-      reportCardButtons(
-        report({ status: 'submitted', submittedBy: { id: ME, shortName: 'Я' } }),
-        actor(),
-        t,
-      ).primary,
+      stepOf(reportSteps(t, waiting, actor({ repConfirm: false })), 'conf')?.button,
     ).toBeNull();
+    expect(stepOf(reportSteps(t, waiting, actor({}, { confirmOn: false })), 'conf')).toBeNull();
   });
 
-  it('п. 69: «Сдача только после оплаты» — «Отметить сданным» неактивна с причиной, рядом «Отметить оплаченным»', () => {
-    const money = actor({}, { taxpay: true, payFirst: true });
-    const unpaid = report({ amount: 500_000 });
-    expect(reportCardButtons(unpaid, money, t)).toEqual({
-      primary: 'submit',
-      disabled: true,
-      why: 'Сначала оплатите налог: к уплате 5\u00a0000\u00a0сом, оплачено 0\u00a0сом',
-      fix: false,
-      pay: true,
-    });
-    const submit = entry(menu(unpaid, money).entries, 'submit')!;
-    expect(submit).toMatchObject({ disabled: true });
-    expect(submit.reason).toContain('Сначала оплатите налог');
-    // Оплачено частично — «Сдан» можно; статистический отчёт и сумма 0 — сразу.
-    expect(reportCardButtons({ ...unpaid, paid: 300_000 }, money, t).disabled).toBe(false);
-    expect(reportCardButtons(report({ act: 'sub' }), money, t).disabled).toBe(false);
-    expect(reportCardButtons(report({ amount: 0 }), money, t).disabled).toBe(false);
-    // Без «Сдачи только после оплаты» — можно и без оплаты.
-    expect(reportCardButtons(unpaid, actor({}, { taxpay: true }), t).disabled).toBe(false);
-    // Сдан, но не оплачен — главная кнопка «Отметить оплаченным»; пока сдача ждёт подтверждения —
-    // «Подтвердить» (прототип: подтверждение раньше оплаты).
-    const submitted = report({ amount: 500_000, status: 'submitted' });
-    expect(reportCardButtons(submitted, money, t).primary).toBe('confirm');
-    expect(reportCardButtons(submitted, { ...money, confirmOn: false }, t)).toMatchObject({
-      primary: 'pay',
-      disabled: false,
-    });
+  it('прежняя версия, «Не требуется» и контрагент в архиве шагов не делают; у «Уплаты» нет сдачи', () => {
+    const r = report();
+    const none = (steps: ReturnType<typeof reportSteps>) => steps.every((s) => !s.button && !s.fix);
+    expect(none(reportSteps(t, { ...r, superseded: true }, money))).toBe(true);
+    expect(none(reportSteps(t, report({ status: 'not_required' }), money))).toBe(true);
     expect(
-      reportCardButtons(
-        submitted,
-        { ...money, confirmOn: false, can: { ...money.can, money: false } },
-        t,
-      ),
-    ).toMatchObject({ primary: 'pay', disabled: true, why: 'Нет права на учёт денег' });
-  });
-
-  it('ТЗ ред. 282: без суммы главная — «Указать сумму»; «Отметить сданным» — с причиной «Сначала укажите сумму»', () => {
-    const money = actor({}, { taxpay: true, payFirst: true });
-    const noSum = report();
-    expect(reportCardButtons(noSum, money, t)).toEqual({
-      primary: 'amount',
-      disabled: false,
-      why: null,
-      fix: false,
-      pay: false,
-    });
-    const submit = entry(menu(noSum, money).entries, 'submit')!;
-    expect(submit).toMatchObject({ disabled: true, reason: 'Сначала укажите сумму к уплате' });
-    // «Взять в работу» доступна и без суммы.
-    expect(entry(menu(noSum, money).entries, 'start')?.disabled).toBeFalsy();
-    // Без права «Указывать сумму» — «Отметить сданным», неактивная с той же причиной.
-    expect(
-      reportCardButtons(noSum, { ...money, can: { ...money.can, changeSum: false } }, t),
-    ).toEqual({
-      primary: 'submit',
-      disabled: true,
-      why: 'Сначала укажите сумму к уплате',
-      fix: false,
-      pay: false,
-    });
-    // Нулевой отчёт, статистический, «Уплата», «Не требуется», выключенная политика — правило не действует.
-    expect(reportCardButtons(report({ amount: 0 }), money, t)).toMatchObject({
-      primary: 'submit',
-      disabled: false,
-    });
-    expect(reportCardButtons(report({ act: 'sub' }), money, t).primary).toBe('submit');
-    expect(reportCardButtons(noSum, actor({}, { taxpay: true }), t).primary).toBe('submit');
-    expect(reportCardButtons(noSum, actor({}, { payFirst: true }), t).primary).toBe('submit');
-    expect(reportCardButtons(report({ status: 'not_required' }), money, t).primary).not.toBe(
-      'amount',
+      none(reportSteps(t, { ...r, contractor: { ...r.contractor, archived: true } }, money)),
+    ).toBe(true);
+    expect(reportSteps(t, report({ act: 'pay' }), money).map((s) => s.key)).toEqual([
+      'sum',
+      'got',
+      'pay',
+    ]);
+    expect(reportSteps(t, report({ act: 'pay' }), actor()).map((s) => s.key)).toEqual(['sum']);
+    // Без права менять статус «Сдать» — с причиной.
+    expect(stepOf(reportSteps(t, r, actor({ changeStatus: false })), 'sub')?.button?.why).toBe(
+      'Нет права менять статус',
     );
   });
 
@@ -402,22 +443,39 @@ describe('кнопки и шкала карточки', () => {
     ).not.toContain('Напомнить в WhatsApp');
   });
 
-  it('шаги шкалы: «В работе» — сразу, «Сдан» — окном, у прежней версии — нет; откат — с правом', () => {
-    expect(reportScaleSteps(report(), true)).toEqual({
-      in_progress: 'start',
-      submitted: 'submit',
+  it('«Действия»: откат на шаг, «Снять «Не требуется»» и «Отменить последнюю оплату» (прототип v195)', () => {
+    const na = menu(report({ status: 'not_required' })).entries;
+    expect(entry(na, 'rollback')?.label).toBe('Снять «Не требуется»');
+    const on = actor({}, { taxpay: true });
+    const r = report({ amount: 500_000, paid: 500_000, paymentStatus: 'paid' });
+    const { run, entries } = menu(r, on, true);
+    const cancel = entry(entries, 'cancel_pay');
+    expect(cancel).toMatchObject({
+      label: 'Отменить последнюю оплату',
+      sub: 'Откат оплаты; или «Удалить» в окне оплаты',
     });
-    // «Статус «В работе»» выключен в учётной политике — из «К сдаче» сразу «Сдан» (прототип v195 scNext).
-    expect(reportScaleSteps(report(), false)).toEqual({ submitted: 'submit' });
-    expect(reportScaleSteps(report({ status: 'needs_fix' }), true)).toEqual({
-      submitted: 'submit',
-    });
-    // Шаги не зависят от права: без него карточка отвечает «Нет права менять статус» (прототип).
-    expect(reportScaleSteps({ ...report(), superseded: true }, true)).toEqual({});
-    expect(reportScaleBack(report({ status: 'in_progress' }), actor())).toBe('todo');
+    expect(cancel).not.toHaveProperty('disabled', true);
+    cancel?.run();
+    expect(run.cancel_pay).toHaveBeenCalledWith(r);
     expect(
-      reportScaleBack(report({ status: 'in_progress' }), actor({ rollback: false })),
-    ).toBeNull();
+      entry(menu(r, actor({ rollback: false }, { taxpay: true })).entries, 'cancel_pay'),
+    ).toMatchObject({
+      disabled: true,
+      reason: 'Нужно право «Откат статусов»',
+    });
+    expect(
+      entry(menu(r, actor({ money: false }, { taxpay: true })).entries, 'cancel_pay'),
+    ).toMatchObject({
+      disabled: true,
+      reason: 'Нет права на учёт денег',
+    });
+    const closed = { ...r, money: { cancelClosed: '2026-09' } } as ReportMenuRow;
+    expect(entry(menu(closed, on).entries, 'cancel_pay')?.reason).toMatch(
+      /закрыт отчётом о списаниях/,
+    );
+    // Оплаты нет или учёт выключен — пункта нет.
+    expect(entry(menu(report({ amount: 500_000 }), on).entries, 'cancel_pay')).toBeUndefined();
+    expect(entry(menu(r).entries, 'cancel_pay')).toBeUndefined();
   });
 
   it('последствия отката (прототип rollbackDlg)', () => {
@@ -434,6 +492,71 @@ describe('кнопки и шкала карточки', () => {
     expect(
       reportRollbackEffect(t, report({ status: 'submitted', confirmedBy: OTHER }), 'waiting', o),
     ).toMatch(/^Подтверждение Айбек С\. будет снято/);
+  });
+});
+
+describe('массовые «Не требуется» и «Сменить ответственного» (П5, П9; прототип v195 repNaDlg, repRespDlg)', () => {
+  it('«Не требуется»: пропускаются прежняя версия, уже «Не требуется» и сданный окончательно', () => {
+    expect(naSkipWhy(report(), true)).toBeNull();
+    expect(naSkipWhy({ ...report(), superseded: true }, true)).toBe('old');
+    expect(naSkipWhy(report({ status: 'not_required' }), true)).toBe('na');
+    const submitted = report({ status: 'submitted' });
+    // Сданный, но ждущий подтверждения, отметить можно; без подтверждения в политике — сдан.
+    expect(naSkipWhy(submitted, true)).toBeNull();
+    expect(naSkipWhy(submitted, false)).toBe('done');
+    expect(naSkipWhy({ ...submitted, confirmedAt: '2026-10-20T10:00:00Z' }, true)).toBe('done');
+  });
+
+  it('«Сменить ответственного»: пропускаются прежняя версия и контрагент в архиве', () => {
+    const r = report();
+    expect(respSkipWhy(r)).toBeNull();
+    expect(respSkipWhy({ ...r, superseded: true })).toBe('old');
+    expect(respSkipWhy({ ...r, contractor: { ...r.contractor, archived: true } })).toBe('archived');
+    const split = bulkSplit(
+      [r, { ...r, id: 'x', contractor: { ...r.contractor, archived: true } }],
+      respSkipWhy,
+    );
+    expect(split.ok).toHaveLength(1);
+    expect(split.skipped).toEqual([{ row: expect.objectContaining({ id: 'x' }), why: 'archived' }]);
+  });
+
+  it('«История изменений»: статус и ответственный — «было → стало» с пометкой «массовое изменение»', () => {
+    const entry = (changes: ReportHistoryEntry['changes']): ReportHistoryEntry => ({
+      at: '2026-12-05T10:00:00.000Z',
+      actor: 'Айбек С.',
+      via: null,
+      action: 'update',
+      reason: null,
+      changes,
+    });
+    const bulk = { field: 'bulk', to: true };
+    expect(
+      reportHistoryText(t, entry([{ field: 'status', from: 'todo', to: 'not_required' }, bulk]), 0),
+    ).toBe('Статус: К сдаче → Не требуется · массовое изменение');
+    expect(
+      reportHistoryText(
+        t,
+        entry([{ field: 'responsibleEmployeeId', from: 'Айбек С.', to: 'Нурлан Т.' }, bulk]),
+        0,
+      ),
+    ).toBe('Ответственный: Айбек С. → Нурлан Т. · массовое изменение');
+    expect(
+      reportHistoryText(
+        t,
+        entry([{ field: 'responsibleEmployeeId', from: 'Айбек С.', to: 'Нурлан Т.' }]),
+        0,
+      ),
+    ).toBe('Ответственный: Айбек С. → Нурлан Т.');
+  });
+
+  it('тексты окна и уведомления', () => {
+    expect(reportsCount(t, 3)).toBe('3 отчёта');
+    expect(reportsGen(t, 1)).toBe('1 отчёта');
+    expect(reportsGen(t, 5)).toBe('5 отчётов');
+    expect(bulkDoneText(t, 'na', 3, 0)).toBe('Не требуется: 3 отчёта');
+    expect(bulkDoneText(t, 'na', 1, 2)).toBe('Не требуется: 1 отчёт; пропущено: 2');
+    expect(bulkDoneText(t, 'resp', 5, 0)).toBe('Ответственный изменён: 5 отчётов');
+    expect(bulkDoneText(t, 'resp', 2, 1)).toBe('Ответственный изменён: 2 отчёта; пропущено: 1');
   });
 });
 

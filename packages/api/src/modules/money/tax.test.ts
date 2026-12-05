@@ -394,11 +394,18 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
     c = await card(acc, nds.id);
     expect(c.money!.payments).toEqual([
       expect.objectContaining({
+        id: paid.operationId,
         amount: som(5000),
         self: true,
         file: expect.objectContaining({ name: 'пп.pdf' }),
+        files: ['пп.pdf'],
       }),
     ]);
+    // Доработки 05.12.2026, П1: поступление под отчёт и окна операций по ссылке — своему бухгалтеру.
+    expect(c.money).toMatchObject({
+      receipts: [{ id: receiptId, date: '2026-10-17', amount: som(1000) }],
+      opsOpen: true,
+    });
 
     // Оплачено — «Сдан» ставится.
     await expectStatus(

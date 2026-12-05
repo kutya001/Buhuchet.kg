@@ -129,6 +129,7 @@ export function PaymentDialog({
   onClose,
   onDone,
   onReload,
+  onOpenOperation,
 }: {
   card: ReportCard;
   /** Можно ли прикрепить платёжку: «Файлы в карточках» и право «Загружать файлы». */
@@ -138,6 +139,8 @@ export function PaymentDialog({
   onDone: () => void;
   /** Запись изменил другой: перечитать карточку и открыть окно заново. */
   onReload: () => void;
+  /** «Открыть оплату» в уведомлении «Оплата отмечена» (прототип v195 `payDlg`). */
+  onOpenOperation?: (id: string) => void;
 }) {
   const t = useT();
   const toast = useToast();
@@ -207,7 +210,13 @@ export function PaymentDialog({
       onDone();
       onClose();
       if (failed) toast(failed, { bad: true });
-      return void toast(t(self ? 'money.pay.done_self' : 'money.pay.done'), { icon: 'wallet' });
+      const opId = saved.data.operationId;
+      return void toast(t(self ? 'money.pay.done_self' : 'money.pay.done'), {
+        icon: 'wallet',
+        ...(onOpenOperation
+          ? { action: { label: t('report.ops.pay_one'), run: () => onOpenOperation(opId) } }
+          : {}),
+      });
     }
     setBusy(false);
     if (res.ok) return void toast(t('err.unknown'), { bad: true });

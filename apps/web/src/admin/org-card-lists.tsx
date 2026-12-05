@@ -468,7 +468,7 @@ function repColumns(
       waitDays: 3,
       phone: o.phone,
       taxpay: o.taxpay,
-      onReceive: null,
+      quick: null,
     }),
     dueMonth,
   ];

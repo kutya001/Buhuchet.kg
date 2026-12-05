@@ -1302,7 +1302,7 @@ function ReportsListTab({
   const phone = useMediaQuery(PHONE_QUERY);
   const labels = useGridLabels('report.count');
   const taxpay = access.feature('taxpay');
-  const onReceive = reports.receive;
+  const stepQuick = reports.quick;
   const columns = useMemo(
     () =>
       reportColumns(t, {
@@ -1311,14 +1311,14 @@ function ReportsListTab({
         waitDays: 3,
         phone,
         taxpay,
-        onReceive,
+        quick: stepQuick,
       }),
-    [t, access.reportConfirm, phone, taxpay, onReceive],
+    [t, access.reportConfirm, phone, taxpay, stepQuick],
   );
   // Телефон (прототип v141): короткая карточка отчёта.
   const phoneCard = useMemo(
-    () => reportShortCard(t, { confirm: access.reportConfirm, title: 'type' }),
-    [t, access.reportConfirm],
+    () => reportShortCard(t, { confirm: access.reportConfirm, title: 'type', quick: stepQuick }),
+    [t, access.reportConfirm, stepQuick],
   );
   const defaultVisible = useMemo(
     () => reportDefaultVisible(false, taxpay).filter((k) => k !== 'cp'),

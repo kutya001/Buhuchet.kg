@@ -59,10 +59,14 @@ import {
   fixReportRoute,
   notRequiredReportHandler,
   notRequiredReportRoute,
+  notRequiredReportsHandler,
+  notRequiredReportsRoute,
   rejectReportHandler,
   rejectReportRoute,
   reportAmountHandler,
   reportAmountRoute,
+  responsibleReportsHandler,
+  responsibleReportsRoute,
   rollbackReportHandler,
   rollbackReportRoute,
   startReportHandler,
@@ -140,6 +144,8 @@ export function reportsModule(deps: ApiDeps) {
       .openapi(createRevisionRoute, createRevisionHandler(deps))
       .openapi(submitReportsRoute, submitReportsHandler(deps))
       .openapi(confirmReportsRoute, confirmReportsHandler(deps))
+      .openapi(notRequiredReportsRoute, notRequiredReportsHandler(deps))
+      .openapi(responsibleReportsRoute, responsibleReportsHandler(deps))
       .openapi(submitReportRoute, submitReportHandler(deps))
       .openapi(startReportRoute, startReportHandler(deps))
       .openapi(confirmReportRoute, confirmReportHandler(deps))

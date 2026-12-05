@@ -28,16 +28,14 @@ describe('«Показать как»: элементы прототипа на 
     // блок со своей меткой (показы `sh-settings`, `sh-storage`).
     expect(productTarget('#st-save')).toBe('main [data-org-settings-save]');
     expect(productTarget('#org-storage')).toBe('main [data-org-storage]');
-    // «Сделать сейчас» в показах сдачи и подтверждения — главная кнопка карточки отчёта.
-    expect(productTarget('#rc-main')).toContain('[data-report-button="submit"]');
-    expect(productTarget('#rc-main')).toContain('[data-report-button="confirm"]');
-    expect(productTarget('#rc-main')).toContain('[data-report-button="amount"]');
-    // Прототип v195: «Сдать», «Подтвердить» и «Оплатить» карточки отчёта — до переноса кнопки внизу
-    // карточки (п. О-147).
-    expect(productTarget('#rl-sub')).toContain('[data-report-button="submit"]');
-    expect(productTarget('#rl-sub')).toContain('[data-report-button="amount"]');
-    expect(productTarget('#rl-conf')).toBe('[data-window-foot] [data-report-button="confirm"]');
-    expect(productTarget('#rl-pay')).toBe('[data-window-foot] [data-report-button="pay"]');
+    // Прототип v195: «Сдать» и «Подтвердить» — в строке под заголовком карточки отчёта, «Оплатить» — в
+    // плитке «Оплачено»; без суммы первым шагом — «Указать сумму» (п. О-149). Прежней главной кнопки
+    // внизу карточки (`#rc-main`) больше нет.
+    expect(productTarget('#rc-main')).toBeNull();
+    expect(productTarget('#rl-sub')).toContain('[data-report-card] [data-report-button="submit"]');
+    expect(productTarget('#rl-sub')).toContain('[data-report-card] [data-report-button="amount"]');
+    expect(productTarget('#rl-conf')).toBe('[data-report-card] [data-report-button="confirm"]');
+    expect(productTarget('#rl-pay')).toBe('[data-report-card] [data-report-button="pay"]');
     // Карточка контрагента: «сменить» ответственного и блок «Страница контрагента».
     expect(productTarget('#cp-resp')).toBe('[data-cp-resp]');
     // Блок свёрнут (v137): цель — сам блок, а кнопки у свёрнутого — строка, которая его раскрывает.

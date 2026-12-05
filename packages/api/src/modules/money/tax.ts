@@ -14,6 +14,7 @@ import {
   reportLabel,
   reportMoneyCard,
   reportPayments,
+  reportReceipts,
   reportSchedule,
   reportScope,
   saveMoneySettings,
@@ -552,6 +553,8 @@ export async function reportCardMoney(
       available: null,
       schedule,
       payments: [],
+      receipts: [],
+      opsOpen: false,
       canPay: false,
       canReceive: false,
       canCancel: false,
@@ -559,13 +562,14 @@ export async function reportCardMoney(
       cancelClosed: null,
     };
   }
-  const [m, payments] = await Promise.all([
+  const [m, payments, receipts] = await Promise.all([
     reportMoneyCard(tx, {
       ...card,
       contractorId: card.contractor.id,
       reportTypeCode: card.type.code,
     }),
     reportPayments(tx, card.id),
+    reportReceipts(tx, card.id),
   ]);
   const fin =
     !!contractor && hasPermission(subject, 'money') && canSeeContractor(subject, 'fin', contractor);
@@ -577,16 +581,25 @@ export async function reportCardMoney(
   const mayCancel =
     fin && hasPermission(subject, 'rollback') && !card.superseded && live.length > 0;
   const cancelClosed = mayCancel ? await paymentCancelClosed(tx, card.id) : null;
+  // Окно оплаты и поступления по ссылке (доработки 05.12.2026, П1): права и область — как у
+  // `GET /api/money-operations/{id}`, иначе ссылок нет.
+  const opsOpen =
+    !!contractor &&
+    (hasPermission(subject, 'finView') || hasPermission(subject, 'money')) &&
+    (scopeOf(subject, 'fin') === 'all' || contractor.responsibleEmployeeId === subject.employeeId);
   return {
     available: canPay || canReceive ? m.available : null,
     schedule: m.schedule,
     payments: payments.map((p) => ({
+      id: p.id,
       at: p.at.toISOString(),
       amount: p.amount,
       self: p.self,
       date: p.date,
       actor: p.actorName,
       file: filesVisible && p.fileId && p.fileName ? { id: p.fileId, name: p.fileName } : null,
+      holder: p.holder,
+      files: filesVisible ? p.fileNames : [],
       cancelled: p.cancelled
         ? {
             at: p.cancelled.at.toISOString(),
@@ -595,6 +608,8 @@ export async function reportCardMoney(
           }
         : null,
     })),
+    receipts,
+    opsOpen,
     canPay,
     canReceive,
     canCancel: mayCancel && !cancelClosed,

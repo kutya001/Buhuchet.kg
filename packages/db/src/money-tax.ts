@@ -44,6 +44,7 @@ import {
   contractors,
   employees,
   feePayments,
+  fileLinks,
   files,
   moneyAllocations,
   moneyOperations,
@@ -926,6 +927,8 @@ export async function cancelPayment(
 
 /** Событие шкалы оплаты (прототип statusHist('pay')): оплата или её отмена. */
 export interface PaymentEvent {
+  /** Номер операции: окно оплаты по ссылке (доработки 05.12.2026, П1). */
+  id: string;
   at: Date;
   amount: Tyiyn;
   self: boolean;
@@ -934,6 +937,13 @@ export interface PaymentEvent {
   actorName: string | null;
   fileId: string | null;
   fileName: string | null;
+  /**
+   * Чей счёт (прототип v195 repOpsBox, столбец «Счёт»): организация, сотрудник (краткое имя) или
+   * «Контрагент сам».
+   */
+  holder: { kind: MoneyHolderKind; name: string | null };
+  /** Файлы оплаты — свои и ссылки из файлов контрагента, загруженные (столбец «Файл»). */
+  fileNames: string[];
   /** Отмена оплаты: причина. */
   cancelled: {
     at: Date;
@@ -945,6 +955,7 @@ export interface PaymentEvent {
 
 const payActor = alias(employees, 'pay_actor');
 const cancelActor = alias(employees, 'pay_cancel_actor');
+const payHolder = alias(employees, 'pay_holder');
 
 /** Оплаты отчёта по порядку записи: для «Истории статусов» оплаты и файлов платёжных поручений. */
 export async function reportPayments(tx: Tx, reportId: string): Promise<PaymentEvent[]> {
@@ -967,13 +978,20 @@ export async function reportPayments(tx: Tx, reportId: string): Promise<PaymentE
       fileName: sql<
         string | null
       >`(select f.name from ${files} f where f.source_kind = 'tax_payment' and f.source_id = ${moneyOperations.id} and f.state = 'ready' order by f.created_at, f.id limit 1)`,
+      fileNames: sql<
+        string[]
+      >`array(select f.name from ${files} f where f.state = 'ready' and ((f.source_kind = 'tax_payment' and f.source_id = ${moneyOperations.id}) or f.id in (select l.file_id from ${fileLinks} l where l.source_kind = 'tax_payment' and l.source_id = ${moneyOperations.id})) order by f.created_at, f.id)`,
+      holderKind: moneyOperations.holderKind,
+      holderName: payHolder.shortName,
     })
     .from(moneyOperations)
     .leftJoin(payActor, eq(payActor.userId, moneyOperations.createdBy))
     .leftJoin(cancelActor, eq(cancelActor.userId, moneyOperations.cancelledBy))
+    .leftJoin(payHolder, eq(payHolder.id, moneyOperations.holderEmployeeId))
     .where(and(eq(moneyOperations.reportId, reportId), eq(moneyOperations.kind, 'pay')))
     .orderBy(asc(moneyOperations.createdAt), asc(moneyOperations.id));
   return rows.map((o) => ({
+    id: o.id,
     at: o.at,
     amount: Number(o.amount),
     self: o.self,
@@ -982,6 +1000,8 @@ export async function reportPayments(tx: Tx, reportId: string): Promise<PaymentE
     actorName: o.actorName,
     fileId: o.fileId,
     fileName: o.fileName,
+    holder: { kind: o.holderKind, name: o.holderName },
+    fileNames: o.fileNames ?? [],
     cancelled: o.cancelledAt
       ? {
           at: o.cancelledAt,
@@ -991,6 +1011,38 @@ export async function reportPayments(tx: Tx, reportId: string): Promise<PaymentE
         }
       : null,
   }));
+}
+
+/** Поступление от контрагента с долей под отчёт (детализация). */
+export interface ReportReceipt {
+  id: string;
+  date: IsoDate;
+  /** Доля поступления под этот отчёт. */
+  amount: Tyiyn;
+}
+
+/**
+ * Поступления под отчёт (доработки 05.12.2026, П1; прототип v195 repOps('in')): действующие
+ * поступления с долей под этот отчёт — от старых к новым; сумма — доля под отчёт.
+ */
+export async function reportReceipts(tx: Tx, reportId: string): Promise<ReportReceipt[]> {
+  const rows = await tx
+    .select({
+      id: moneyOperations.id,
+      date: moneyOperations.opDate,
+      amount: moneyAllocations.amount,
+    })
+    .from(moneyAllocations)
+    .innerJoin(moneyOperations, eq(moneyOperations.id, moneyAllocations.operationId))
+    .where(
+      and(
+        eq(moneyAllocations.reportId, reportId),
+        eq(moneyOperations.kind, 'in'),
+        isNull(moneyOperations.cancelledAt),
+      ),
+    )
+    .orderBy(asc(moneyOperations.opDate), asc(moneyOperations.createdAt), asc(moneyOperations.id));
+  return rows.map((o) => ({ id: o.id, date: o.date, amount: Number(o.amount) }));
 }
 
 /** Операция вкладки «Деньги» карточки контрагента. */
