@@ -1,11 +1,19 @@
 import { createHash } from 'node:crypto';
-import { loadUiTexts, statusTonesStamp, statusToneTexts, uiTextsStamp } from '@buhuchet/db';
+import {
+  loadUiTexts,
+  statusTonesStamp,
+  statusToneTexts,
+  uiTextsStamp,
+  type Db,
+  type Tx,
+} from '@buhuchet/db';
 import { DEFAULT_UI_LANGUAGE, defaultUiTexts, type UiLanguage } from '@buhuchet/domain';
 import type { UiDictionary } from '@buhuchet/shared';
+import { sql } from 'drizzle-orm';
 import type { ApiDeps } from '../../deps';
 
 /** Что нужно словарю: база, своё соединение, частота сверки (у задач — по умолчанию) и журнал. */
-type TextDeps = Pick<ApiDeps, 'db' | 'textsDb' | 'renewTextsDb' | 'l10nRecheckMs'> &
+type TextDeps = Pick<ApiDeps, 'db' | 'textsDb' | 'textsConnection' | 'l10nRecheckMs'> &
   Partial<Pick<ApiDeps, 'logger'>>;
 
 /** Тексты экранов продукта по умолчанию (`UI_TEXTS`): под ними — тексты базы. */
@@ -15,10 +23,16 @@ export const DEFAULT_TEXTS = defaultUiTexts();
 const RECHECK_MS = 1000;
 
 /**
- * Сколько ждать ответа базы на сверку. У соединения словаря нет предела времени запроса (он вне
- * транзакций), а сверку ждут и методы с открытыми транзакциями: зависший запрос не должен держать их.
+ * Сколько ждать ответа базы на сверку. Сверку ждут и методы с открытыми транзакциями: зависший
+ * запрос не должен держать их.
  */
 const CHECK_LIMIT_MS = 5000;
+
+/**
+ * Предел времени запроса и ожидания блокировки у сверки на стороне базы — меньше `CHECK_LIMIT_MS`:
+ * запрос, который сайт перестал ждать, база снимает сама и не держит соединение (п. О-82).
+ */
+const SERVER_LIMIT_MS = 4000;
 
 /** После неудачной сверки словарь из памяти отдаётся без новой попытки столько миллисекунд. */
 const FAILED_CHECK_PAUSE_MS = 15_000;
@@ -47,6 +61,17 @@ function versionOf(lang: UiLanguage, stamp: string): string {
 
 type LoadDictionary = (lang: UiLanguage) => Promise<UiDictionary>;
 
+/**
+ * Ошибку прислала сама база (`severity` ERROR: предел запроса или блокировки, нет таблицы) — соединение
+ * исправно, открывать его заново незачем. Drizzle оборачивает ошибку postgres.js: она в `cause`.
+ */
+function answeredByDb(err: unknown): boolean {
+  for (let e = err; e && typeof e === 'object'; e = (e as { cause?: unknown }).cause) {
+    if ((e as { severity?: unknown }).severity === 'ERROR') return true;
+  }
+  return false;
+}
+
 const loaders = new WeakMap<TextDeps, LoadDictionary>();
 
 /**
@@ -73,15 +98,17 @@ function edits(): Map<UiLanguage, number> {
  * дождался бы соединения никогда — вместе с ним навсегда встали бы и они. Одновременные запросы
  * ждут одну общую сверку, а не встают за своей каждый. База не ответила на сверку (ошибка или дольше
  * `CHECK_LIMIT_MS`) — отдаётся словарь из памяти, если он есть, и следующая попытка — после паузы;
- * словаря ещё нет — ошибка (метод словаря для экранов отвечает тогда текстами по умолчанию). После
- * такой сверки соединение словаря открывается заново (`deps.renewTextsDb`): зависший на нём запрос
- * иначе держал бы его до конца процесса (п. О-82).
+ * словаря ещё нет — ошибка (метод словаря для экранов отвечает тогда текстами по умолчанию). Сверка
+ * идёт короткой транзакцией с пределами на стороне базы (`SERVER_LIMIT_MS`); база не ответила совсем
+ * (предел сайта, обрыв) — соединение словаря открывается заново (`deps.textsConnection`): зависший на
+ * нём запрос иначе держал бы его до конца процесса (п. О-82).
  */
 export function uiDictionary(deps: TextDeps): LoadDictionary {
   const existing = loaders.get(deps);
   if (existing) return existing;
   const recheckMs = deps.l10nRecheckMs ?? RECHECK_MS;
-  let db = deps.textsDb ?? deps.db;
+  /** Соединение для новой сверки: копии зависимостей делят одно `textsConnection`. */
+  const connection = (): Db => deps.textsConnection?.db ?? deps.textsDb ?? deps.db;
   const cache = new Map<
     UiLanguage,
     { stamp: string; checkedAt: number; edits: number; body: UiDictionary }
@@ -92,7 +119,7 @@ export function uiDictionary(deps: TextDeps): LoadDictionary {
   /** До какого момента после неудачной сверки словарь языка отдаётся из памяти без новой попытки. */
   const pausedUntil = new Map<UiLanguage, number>();
 
-  const recheck = async (lang: UiLanguage, edited: number): Promise<UiDictionary> => {
+  const recheck = async (lang: UiLanguage, edited: number, db: Tx): Promise<UiDictionary> => {
     const cached = cache.get(lang);
     const now = Date.now();
     // Цвета статусов из Админки едут вместе с текстами (`tone.<шкала>.<код>`): шкалы и метки всех
@@ -125,9 +152,17 @@ export function uiDictionary(deps: TextDeps): LoadDictionary {
     if (cached && now < (pausedUntil.get(lang) ?? 0)) return Promise.resolve(cached.body);
     const running = checking.get(lang);
     if (running?.edits === edited) return running.result;
-    const result = withLimit(recheck(lang, edited), CHECK_LIMIT_MS)
+    const db = connection();
+    const check = async () =>
+      db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select set_config('statement_timeout', ${String(SERVER_LIMIT_MS)}, true), set_config('lock_timeout', ${String(SERVER_LIMIT_MS)}, true)`,
+        );
+        return recheck(lang, edited, tx);
+      });
+    const result = withLimit(check(), CHECK_LIMIT_MS)
       .catch((err: unknown) => {
-        if (deps.renewTextsDb) db = deps.renewTextsDb();
+        if (!answeredByDb(err)) deps.textsConnection?.renew(db);
         const last = cache.get(lang);
         if (!last) throw err;
         pausedUntil.set(lang, Date.now() + FAILED_CHECK_PAUSE_MS);

@@ -1,4 +1,4 @@
-import { createDb, schema, type Db } from '@buhuchet/db';
+import { createDb, schema, type Db, type DbHandle } from '@buhuchet/db';
 import { createTestDatabase, databaseAvailable, type TestDatabase } from '@buhuchet/db/testing';
 import { UI_TEXTS } from '@buhuchet/domain';
 import { ApiError, UiDictionary } from '@buhuchet/shared';
@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createApp } from '../../app';
 import { createTestDeps } from '../../testing';
 import { serverTexts } from './texts';
-import { renewableTexts } from './texts-connection';
+import { renewableTexts, type RenewableTexts } from './texts-connection';
 
 const { uiTexts } = schema;
 
@@ -28,20 +28,52 @@ function failingDb(): Db {
   return chain as Db;
 }
 
-/** База без строк, которая считает запросы; ответ приходит не сразу — запросы успевают совпасть. */
+/**
+ * База без строк, которая считает запросы; ответ приходит не сразу — запросы успевают совпасть.
+ * Транзакция — та же база: сверка идёт короткой транзакцией с пределами (первый запрос — пределы).
+ */
 function countingDb(): { db: Db; queries: () => number } {
   let count = 0;
   const chain: object = new Proxy(() => chain, {
-    get: (_target, prop) =>
-      prop === 'then'
-        ? (resolve: (rows: unknown[]) => void) => {
-            count += 1;
-            setTimeout(() => resolve([]), 5);
-          }
-        : chain,
+    get: (_target, prop) => {
+      if (prop === 'transaction') return (work: (tx: unknown) => unknown) => work(chain);
+      if (prop !== 'then') return chain;
+      return (resolve: (rows: unknown[]) => void) => {
+        count += 1;
+        setTimeout(() => resolve([]), 5);
+      };
+    },
     apply: () => chain,
   });
   return { db: chain as Db, queries: () => count };
+}
+
+/** База, которая не отвечает никогда (запрос, оборванный вместе с базой, п. О-82). */
+function silentDb(): Db {
+  const never: object = new Proxy(() => never, {
+    get: (_target, prop) => (prop === 'then' ? () => {} : never),
+    apply: () => never,
+  });
+  return never as Db;
+}
+
+/** Соединение словаря, как у сайта (`renewableTexts`), на поддельных базах: первая — `first`. */
+function fakeConnection(first: Db, next: () => Db) {
+  let current = first;
+  const renewedFrom: Db[] = [];
+  const connection: RenewableTexts = {
+    get db() {
+      return current;
+    },
+    renew(failed) {
+      if (failed !== current) return current;
+      renewedFrom.push(failed);
+      current = next();
+      return current;
+    },
+    close: async () => {},
+  };
+  return { connection, renewed: () => renewedFrom.length };
 }
 
 describe('словарь текстов: сверка с базой', () => {
@@ -49,12 +81,12 @@ describe('словарь текстов: сверка с базой', () => {
     const { db, queries } = countingDb();
     const deps = createTestDeps({ db });
     const texts = await Promise.all([serverTexts(deps), serverTexts(deps), serverTexts(deps)]);
-    // Отметка текстов, отметка цветов, тексты и цвета — один раз на троих.
-    expect(queries()).toBe(4);
+    // Пределы, отметка текстов, отметка цветов, тексты и цвета — один раз на троих.
+    expect(queries()).toBe(5);
     for (const t of texts) expect(t('health.title')).toBe(UI_TEXTS['health.title'].ru);
-    // Следующая сверка — только отметки: словарь не изменился.
+    // Следующая сверка — пределы и отметки: словарь не изменился.
     await serverTexts(deps);
-    expect(queries()).toBe(6);
+    expect(queries()).toBe(8);
   });
 
   it('сверка идёт по своему соединению словаря, пул методов не занят', async () => {
@@ -63,7 +95,7 @@ describe('словарь текстов: сверка с базой', () => {
     const text = await serverTexts(createTestDeps({ db: pool.db, textsDb: own.db }));
     expect(text('health.title')).toBe(UI_TEXTS['health.title'].ru);
     expect(pool.queries()).toBe(0);
-    expect(own.queries()).toBe(4);
+    expect(own.queries()).toBe(5);
   });
 
   it('сверка упала — ошибку получают все, кто её ждал, а следующая идёт заново', async () => {
@@ -80,7 +112,7 @@ describe('словарь текстов: сверка с базой', () => {
     expect(failed.map((r) => r.status)).toEqual(['rejected', 'rejected']);
     broken = false;
     expect((await serverTexts(deps))('health.title')).toBe(UI_TEXTS['health.title'].ru);
-    expect(queries()).toBe(4);
+    expect(queries()).toBe(5);
   });
 });
 
@@ -103,19 +135,19 @@ describe('словарь текстов: база не отвечает на с�
     const first = serverTexts(deps);
     await vi.advanceTimersByTimeAsync(50);
     expect((await first)('health.title')).toBe(UI_TEXTS['health.title'].ru);
-    expect(queries()).toBe(4);
+    expect(queries()).toBe(5);
 
     broken = true;
     expect((await serverTexts(deps))('health.title')).toBe(UI_TEXTS['health.title'].ru);
     // Пока пауза — к базе не ходит совсем, даже когда она уже ожила.
     broken = false;
     await serverTexts(deps);
-    expect(queries()).toBe(4);
+    expect(queries()).toBe(5);
     await vi.advanceTimersByTimeAsync(15_000);
     const again = serverTexts(deps);
     await vi.advanceTimersByTimeAsync(50);
     await again;
-    expect(queries()).toBe(6);
+    expect(queries()).toBe(8);
   });
 
   it('база молчит дольше предела — словарь из памяти, запросы не ждут её', async () => {
@@ -151,38 +183,148 @@ describe('словарь текстов: база не отвечает на с�
     ]);
   });
 
-  it('сверка не уложилась в предел — соединение словаря открывается заново, следующая идёт по новому', async () => {
+  it('база не ответила — соединение словаря открывается заново один раз, копии зависимостей идут по новому', async () => {
     vi.useFakeTimers();
-    // Соединение словаря зависло на оборванном запросе (стенд 05.12.2026, п. О-82): ответа нет никогда.
-    const never: object = new Proxy(() => never, {
-      get: (_target, prop) => (prop === 'then' ? () => {} : never),
-      apply: () => never,
-    });
     const pool = countingDb();
     const fresh = countingDb();
-    let renewed = 0;
-    const deps = createTestDeps({
-      db: pool.db,
-      textsDb: never as Db,
-      renewTextsDb: () => {
-        renewed += 1;
-        return fresh.db;
-      },
+    let opened = 0;
+    const { connection, renewed } = fakeConnection(silentDb(), () => {
+      opened += 1;
+      return fresh.db;
     });
-    const first = serverTexts(deps).then(
-      () => 'ответил',
-      (err: Error) => err.message,
+    const deps = createTestDeps({ db: pool.db, textsConnection: connection });
+    // Копия зависимостей — как у задачи `tasks.series-notify` (`jobDeps`): свой словарь, общее соединение.
+    const copy = { ...deps };
+    const failed = Promise.all(
+      [serverTexts(deps), serverTexts(deps), serverTexts(copy)].map((p) =>
+        p.then(
+          () => 'ответил',
+          (err: Error) => err.message,
+        ),
+      ),
     );
     await vi.advanceTimersByTimeAsync(5100);
-    expect(await first).toBe('словарь текстов: база не ответила за 5000 мс');
-    expect(renewed).toBe(1);
+    expect(await failed).toEqual(Array(3).fill('словарь текстов: база не ответила за 5000 мс'));
+    // Сверки двух словарей упали на одном соединении — открыто заново одно, а не два.
+    expect(renewed()).toBe(1);
+    expect(opened).toBe(1);
 
-    const second = serverTexts(deps);
+    const next = Promise.all([serverTexts(deps), serverTexts(copy)]);
     await vi.advanceTimersByTimeAsync(50);
-    expect((await second)('health.title')).toBe(UI_TEXTS['health.title'].ru);
-    expect(fresh.queries()).toBe(4);
+    for (const t of await next) expect(t('health.title')).toBe(UI_TEXTS['health.title'].ru);
+    expect(fresh.queries()).toBe(10);
     expect(pool.queries()).toBe(0);
-    expect(renewed).toBe(1);
+    expect(opened).toBe(1);
+  });
+
+  it('словарь в памяти и база не ответила — словарь из памяти, после паузы сверка по новому соединению', async () => {
+    vi.useFakeTimers();
+    const first = countingDb();
+    let hung = false;
+    const flaky = new Proxy(first.db, {
+      get: (target, prop, receiver) =>
+        hung ? silentDb()[prop as keyof Db] : (Reflect.get(target, prop, receiver) as unknown),
+    });
+    const fresh = countingDb();
+    const { connection, renewed } = fakeConnection(flaky, () => fresh.db);
+    const deps = createTestDeps({ db: countingDb().db, textsConnection: connection });
+    const warm = serverTexts(deps);
+    await vi.advanceTimersByTimeAsync(50);
+    await warm;
+
+    hung = true;
+    const waiting = serverTexts(deps);
+    await vi.advanceTimersByTimeAsync(5100);
+    expect((await waiting)('health.title')).toBe(UI_TEXTS['health.title'].ru);
+    expect(renewed()).toBe(1);
+    // Пауза: к базе не ходит; после неё — по новому соединению.
+    expect(fresh.queries()).toBe(0);
+    await vi.advanceTimersByTimeAsync(15_000);
+    const again = serverTexts(deps);
+    await vi.advanceTimersByTimeAsync(50);
+    await again;
+    expect(fresh.queries()).toBe(3);
+    expect(renewed()).toBe(1);
+  });
+
+  it('ошибку прислала сама база — соединение исправно, заново не открывается', async () => {
+    // Как у postgres.js под drizzle: ошибка базы — в `cause`, с `severity` ERROR.
+    const err = Object.assign(new Error('Failed query'), {
+      cause: Object.assign(new Error('canceling statement due to statement timeout'), {
+        severity: 'ERROR',
+        code: '57014',
+      }),
+    });
+    const chain: object = new Proxy(() => chain, {
+      get: (_target, prop) => {
+        if (prop === 'transaction') return (work: (tx: unknown) => unknown) => work(chain);
+        return prop === 'then'
+          ? (_resolve: unknown, reject: (e: Error) => void) => reject(err)
+          : chain;
+      },
+      apply: () => chain,
+    });
+    const answered = chain as Db;
+    const { connection, renewed } = fakeConnection(answered, () => countingDb().db);
+    const deps = createTestDeps({ db: countingDb().db, textsConnection: connection });
+    await expect(serverTexts(deps)).rejects.toThrow('Failed query');
+    expect(renewed()).toBe(0);
+  });
+});
+
+describe('соединение словаря: открыть заново', () => {
+  /** Соединение-подделка: считает закрытия и с каким пределом закрыто. */
+  function handle(name: string, ended: string[]): DbHandle {
+    return {
+      db: { name } as unknown as Db,
+      sql: {
+        end: async ({ timeout }: { timeout?: number } = {}) => {
+          ended.push(`${name}:${timeout}`);
+        },
+      } as unknown as DbHandle['sql'],
+      close: async () => {
+        ended.push(`${name}:close`);
+      },
+    };
+  }
+
+  it('текущее соединение закрывается сразу и заменяется, уже заменённое — нет', async () => {
+    const ended: string[] = [];
+    let n = 0;
+    const texts = renewableTexts(
+      () => handle(`c${++n}`, ended),
+      () => {},
+    );
+    const first = texts.db;
+    const second = texts.renew(first);
+    expect(second).not.toBe(first);
+    expect(texts.db).toBe(second);
+    // Сверка другого словаря на прежнем соединении упала позже — новое не трогается.
+    expect(texts.renew(first)).toBe(second);
+    expect(n).toBe(2);
+    await texts.close();
+    expect(ended).toEqual(['c1:0', 'c2:close']);
+  });
+
+  it('прежнее соединение не закрылось — ошибка уходит в журнал, новое работает', async () => {
+    const errors: unknown[] = [];
+    let n = 0;
+    const texts = renewableTexts(
+      () => {
+        n += 1;
+        return {
+          db: { n } as unknown as Db,
+          sql: { end: () => Promise.reject(new Error('закрыть не удалось')) },
+          close: async () => {},
+        } as unknown as DbHandle;
+      },
+      (err) => errors.push(err),
+    );
+    const next = texts.renew(texts.db);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(errors).toHaveLength(1);
+    expect(texts.db).toBe(next);
   });
 });
 
@@ -310,19 +452,37 @@ describe.skipIf(!databaseAvailable())('словарь текстов интер�
     }
   }, 30_000);
 
+  /** Запросы соединения `app` в базе, которые сейчас выполняются или ждут блокировку. */
+  async function activeOf(app: string): Promise<number> {
+    const rows = await t.admin.db.execute<{ n: number }>(
+      sql`select count(*)::int as n from pg_stat_activity where application_name = ${app} and state = 'active'`,
+    );
+    return rows[0]?.n ?? 0;
+  }
+
+  /** Дождаться, пока у соединения `app` в базе выполняется запрос. */
+  async function untilActive(app: string): Promise<void> {
+    for (let i = 0; i < 100 && (await activeOf(app)) === 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(await activeOf(app)).toBe(1);
+  }
+
   it('запрос на соединении словаря завис — сверка ждёт предел, соединение открывается заново, тексты — по новому', async () => {
+    const app = 'buhuchet-test-l10n-renew';
     const texts = renewableTexts(
-      () => createDb(t.appUrl, { max: 1, applicationName: 'buhuchet-test-l10n-renew' }),
+      () => createDb(t.appUrl, { max: 1, applicationName: app }),
       () => {},
     );
     try {
-      // Запрос, который не ответит до предела сверки: все запросы словаря встают за ним в очередь.
-      const hung = texts.db.execute(sql`select pg_sleep(8)`).then(
+      // Запрос, который не ответит до предела сверки: сверка словаря встаёт в очередь за ним.
+      const hung = texts.db.execute(sql`select pg_sleep(20)`).then(
         () => 'ответил',
         // Drizzle оборачивает ошибку postgres.js: её код — в `cause`.
         (err: { code?: string; cause?: { code?: string } }) => err.cause?.code ?? err.code,
       );
-      const deps = createTestDeps({ db: t.app.db, textsDb: texts.db, renewTextsDb: texts.renew });
+      await untilActive(app);
+      const deps = createTestDeps({ db: t.app.db, textsConnection: texts });
       await expect(serverTexts(deps)).rejects.toThrow(
         'словарь текстов: база не ответила за 5000 мс',
       );
@@ -334,6 +494,45 @@ describe.skipIf(!databaseAvailable())('словарь текстов интер�
     } finally {
       await texts.close();
       await t.admin.db.delete(uiTexts).where(eq(uiTexts.key, 'x.renew'));
+    }
+  }, 30_000);
+
+  it('таблица словаря заблокирована — база сама снимает запрос сверки, соединение остаётся прежним', async () => {
+    const app = 'buhuchet-test-l10n-lock';
+    let opened = 0;
+    const texts = renewableTexts(
+      () => {
+        opened += 1;
+        return createDb(t.appUrl, { max: 1, applicationName: app });
+      },
+      () => {},
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    // Долгая блокировка, как у миграции выпуска с ALTER TABLE.
+    const lock = t.admin.db.transaction(async (tx) => {
+      await tx.execute(sql`lock table ui_texts in access exclusive mode`);
+      locked();
+      await held;
+    });
+    try {
+      await isLocked;
+      const deps = createTestDeps({ db: t.app.db, textsConnection: texts });
+      const err = await serverTexts(deps).then(
+        () => null,
+        (e: { cause?: { code?: string } }) => e,
+      );
+      // Запрос сняла сама база (предел блокировки или запроса), а не предел сайта: брошенного
+      // запроса в базе нет.
+      expect(['55P03', '57014']).toContain(err?.cause?.code);
+      expect(await activeOf(app)).toBe(0);
+      expect(opened).toBe(1);
+    } finally {
+      release();
+      await lock;
+      await texts.close();
     }
   }, 30_000);
 

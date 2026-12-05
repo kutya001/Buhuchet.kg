@@ -39,8 +39,8 @@ export function createRuntime(
     caCert: config.DATABASE_CA_CERT,
     applicationName: `buhuchet-${service}`,
   });
-  // Словарь текстов — на своём соединении (`ApiDeps.textsDb`): открывается первым запросом словаря и
-  // закрывается через полминуты простоя; после неудачной сверки — заново (`renewTextsDb`, п. О-82).
+  // Словарь текстов — на своём соединении (`ApiDeps.textsConnection`): открывается первым запросом
+  // словаря и закрывается через полминуты простоя; база на нём не ответила — заново (п. О-82).
   const texts = renewableTexts(
     () =>
       createDb(config.DATABASE_URL, {
@@ -54,11 +54,7 @@ export function createRuntime(
   const deps: ApiDeps = {
     config,
     db: database.db,
-    textsDb: texts.db,
-    renewTextsDb: () => {
-      deps.textsDb = texts.renew();
-      return deps.textsDb;
-    },
+    textsConnection: texts,
     storage: createS3Storage(config),
     clock: clockFromConfig(config),
     logger,
