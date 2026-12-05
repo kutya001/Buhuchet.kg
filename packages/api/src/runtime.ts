@@ -12,6 +12,7 @@ import { createDb } from '@buhuchet/db';
 import type { ApiDeps } from './deps';
 import { jobsFor } from './jobs/registry';
 import { fileTechDocs } from './modules/admin/techdocs-source';
+import { renewableTexts } from './modules/l10n/texts-connection';
 
 export interface Runtime {
   config: AppConfig;
@@ -39,17 +40,25 @@ export function createRuntime(
     applicationName: `buhuchet-${service}`,
   });
   // Словарь текстов — на своём соединении (`ApiDeps.textsDb`): открывается первым запросом словаря и
-  // закрывается через полминуты простоя.
-  const texts = createDb(config.DATABASE_URL, {
-    max: 1,
-    idleTimeoutSeconds: TEXTS_IDLE_SECONDS,
-    caCert: config.DATABASE_CA_CERT,
-    applicationName: `buhuchet-${service}-l10n`,
-  });
+  // закрывается через полминуты простоя; после неудачной сверки — заново (`renewTextsDb`, п. О-82).
+  const texts = renewableTexts(
+    () =>
+      createDb(config.DATABASE_URL, {
+        max: 1,
+        idleTimeoutSeconds: TEXTS_IDLE_SECONDS,
+        caCert: config.DATABASE_CA_CERT,
+        applicationName: `buhuchet-${service}-l10n`,
+      }),
+    (err) => logger.warn({ err }, 'словарь текстов: прежнее соединение не закрылось'),
+  );
   const deps: ApiDeps = {
     config,
     db: database.db,
     textsDb: texts.db,
+    renewTextsDb: () => {
+      deps.textsDb = texts.renew();
+      return deps.textsDb;
+    },
     storage: createS3Storage(config),
     clock: clockFromConfig(config),
     logger,

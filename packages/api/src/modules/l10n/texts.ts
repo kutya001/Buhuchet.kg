@@ -5,7 +5,7 @@ import type { UiDictionary } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 
 /** Что нужно словарю: база, своё соединение, частота сверки (у задач — по умолчанию) и журнал. */
-type TextDeps = Pick<ApiDeps, 'db' | 'textsDb' | 'l10nRecheckMs'> &
+type TextDeps = Pick<ApiDeps, 'db' | 'textsDb' | 'renewTextsDb' | 'l10nRecheckMs'> &
   Partial<Pick<ApiDeps, 'logger'>>;
 
 /** Тексты экранов продукта по умолчанию (`UI_TEXTS`): под ними — тексты базы. */
@@ -73,13 +73,15 @@ function edits(): Map<UiLanguage, number> {
  * дождался бы соединения никогда — вместе с ним навсегда встали бы и они. Одновременные запросы
  * ждут одну общую сверку, а не встают за своей каждый. База не ответила на сверку (ошибка или дольше
  * `CHECK_LIMIT_MS`) — отдаётся словарь из памяти, если он есть, и следующая попытка — после паузы;
- * словаря ещё нет — ошибка (метод словаря для экранов отвечает тогда текстами по умолчанию).
+ * словаря ещё нет — ошибка (метод словаря для экранов отвечает тогда текстами по умолчанию). После
+ * такой сверки соединение словаря открывается заново (`deps.renewTextsDb`): зависший на нём запрос
+ * иначе держал бы его до конца процесса (п. О-82).
  */
 export function uiDictionary(deps: TextDeps): LoadDictionary {
   const existing = loaders.get(deps);
   if (existing) return existing;
   const recheckMs = deps.l10nRecheckMs ?? RECHECK_MS;
-  const db = deps.textsDb ?? deps.db;
+  let db = deps.textsDb ?? deps.db;
   const cache = new Map<
     UiLanguage,
     { stamp: string; checkedAt: number; edits: number; body: UiDictionary }
@@ -125,6 +127,7 @@ export function uiDictionary(deps: TextDeps): LoadDictionary {
     if (running?.edits === edited) return running.result;
     const result = withLimit(recheck(lang, edited), CHECK_LIMIT_MS)
       .catch((err: unknown) => {
+        if (deps.renewTextsDb) db = deps.renewTextsDb();
         const last = cache.get(lang);
         if (!last) throw err;
         pausedUntil.set(lang, Date.now() + FAILED_CHECK_PAUSE_MS);

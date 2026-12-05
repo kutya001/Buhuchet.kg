@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createApp } from '../../app';
 import { createTestDeps } from '../../testing';
 import { serverTexts } from './texts';
+import { renewableTexts } from './texts-connection';
 
 const { uiTexts } = schema;
 
@@ -149,6 +150,40 @@ describe('словарь текстов: база не отвечает на с�
       UI_TEXTS['health.title'].ru,
     ]);
   });
+
+  it('сверка не уложилась в предел — соединение словаря открывается заново, следующая идёт по новому', async () => {
+    vi.useFakeTimers();
+    // Соединение словаря зависло на оборванном запросе (стенд 05.12.2026, п. О-82): ответа нет никогда.
+    const never: object = new Proxy(() => never, {
+      get: (_target, prop) => (prop === 'then' ? () => {} : never),
+      apply: () => never,
+    });
+    const pool = countingDb();
+    const fresh = countingDb();
+    let renewed = 0;
+    const deps = createTestDeps({
+      db: pool.db,
+      textsDb: never as Db,
+      renewTextsDb: () => {
+        renewed += 1;
+        return fresh.db;
+      },
+    });
+    const first = serverTexts(deps).then(
+      () => 'ответил',
+      (err: Error) => err.message,
+    );
+    await vi.advanceTimersByTimeAsync(5100);
+    expect(await first).toBe('словарь текстов: база не ответила за 5000 мс');
+    expect(renewed).toBe(1);
+
+    const second = serverTexts(deps);
+    await vi.advanceTimersByTimeAsync(50);
+    expect((await second)('health.title')).toBe(UI_TEXTS['health.title'].ru);
+    expect(fresh.queries()).toBe(4);
+    expect(pool.queries()).toBe(0);
+    expect(renewed).toBe(1);
+  });
 });
 
 describe('словарь текстов: без базы', () => {
@@ -272,6 +307,33 @@ describe.skipIf(!databaseAvailable())('словарь текстов интер�
     } finally {
       clearTimeout(timer);
       await Promise.all([pool.close(), own.close()]);
+    }
+  }, 30_000);
+
+  it('запрос на соединении словаря завис — сверка ждёт предел, соединение открывается заново, тексты — по новому', async () => {
+    const texts = renewableTexts(
+      () => createDb(t.appUrl, { max: 1, applicationName: 'buhuchet-test-l10n-renew' }),
+      () => {},
+    );
+    try {
+      // Запрос, который не ответит до предела сверки: все запросы словаря встают за ним в очередь.
+      const hung = texts.db.execute(sql`select pg_sleep(8)`).then(
+        () => 'ответил',
+        // Drizzle оборачивает ошибку postgres.js: её код — в `cause`.
+        (err: { code?: string; cause?: { code?: string } }) => err.cause?.code ?? err.code,
+      );
+      const deps = createTestDeps({ db: t.app.db, textsDb: texts.db, renewTextsDb: texts.renew });
+      await expect(serverTexts(deps)).rejects.toThrow(
+        'словарь текстов: база не ответила за 5000 мс',
+      );
+      expect(await hung).toBe('CONNECTION_DESTROYED');
+      // Следующая сверка идёт по новому соединению: текст из базы, без ожидания предела.
+      await t.admin.db.insert(uiTexts).values({ key: 'x.renew', text: 'Новое', section: 'Тест' });
+      const text = await serverTexts(deps);
+      expect(text('x.renew')).toBe('Новое');
+    } finally {
+      await texts.close();
+      await t.admin.db.delete(uiTexts).where(eq(uiTexts.key, 'x.renew'));
     }
   }, 30_000);
 
