@@ -11,6 +11,7 @@ import type { DocumentReader } from '@buhuchet/adapters/documents';
 import type { Db, RateLimit } from '@buhuchet/db';
 import type { TechDocsSource } from './modules/admin/techdocs-source';
 import type { FileSource } from './modules/files/sources';
+import type { RenewableTexts } from './modules/l10n/texts-connection';
 import type { BotAction } from './modules/telegram/press';
 
 export interface JobContext {
@@ -24,6 +25,13 @@ export interface JobContext {
    * словарь читает через `db`.
    */
   textsDb?: Db;
+  /**
+   * Своё соединение словаря, которое открывается заново (`createRuntime`; при нём `textsDb` не
+   * нужен). База не ответила на сверку — соединение могло зависнуть на оборванном запросе: у
+   * postgres.js с `max: 1` за ним встают все следующие, и словарь не отвечает, пока жив процесс
+   * (docs/decisions.md п. О-82). Не задано (тесты) — словарь всегда на `textsDb` или `db`.
+   */
+  textsConnection?: RenewableTexts;
   storage: Storage;
   clock: Clock;
   logger: Logger;
