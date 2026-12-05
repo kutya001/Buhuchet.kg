@@ -44,7 +44,7 @@ async function shortName(page: Page, login: string): Promise<{ id: string; short
 }
 
 test.describe('Этап 2: отчёты — «Кто что сдаёт», массовое назначение и «Календарь»', () => {
-  test('(п. 1) вид «НДС» назначен трём контрагентам одним действием: у каждого отчёты на текущий и следующий месяц с правильным сроком; в «Кто что сдаёт» — галочки, снятая галочка спрашивает «Снять назначение» с числом будущих отчётов', async ({
+  test('(п. 1) вид «НДС» назначен трём контрагентам одним действием: у каждого отчёты на текущий и следующий месяц с правильным сроком; в «Кто что сдаёт» — галочки, снятая галочка спрашивает «Снять назначение» с галочками «Что сделать с уже созданными отчётами»', async ({
     page,
     request,
     baseURL,
@@ -114,13 +114,18 @@ test.describe('Этап 2: отчёты — «Кто что сдаёт», мас
 
       await cell(cps[2]!.id).click();
       const ask = page.getByRole('dialog', { name: 'Снять назначение: НДС?' });
-      await expect(ask).toContainText('Будущих несданных отчётов: 2');
+      // Доработки 05.12.2026, П4: те же галочки, что у «Подбора отчётов»; текущий и будущие — отмечены.
+      const cur = ask.locator('[data-report-drop="cur"]');
+      await expect(cur).toContainText('Убрать отчёты текущего и будущих периодов: 2');
+      await expect(cur.getByRole('checkbox')).toBeChecked();
       await ask.getByRole('button', { name: 'Снять' }).click();
-      await expect(page.getByRole('status').getByText('Назначение снято')).toBeVisible();
+      await expect(
+        page.getByRole('status').getByText('Назначение снято; удалено отчётов «К сдаче»: 2'),
+      ).toBeVisible();
       await expect(cell(cps[2]!.id)).not.toBeChecked();
       await expect(page.locator('[data-matrix-total="nds"]')).toHaveText('2');
       const left = (await reportsOf(request, cps[2]!.inn)).filter((r) => r.type.code === 'nds');
-      expect(left).toHaveLength(2);
+      expect(left).toEqual([]);
 
       // Галочка снова назначает вид: окно «С какого периода» — «С текущего периода» по умолчанию.
       await cell(cps[2]!.id).click();

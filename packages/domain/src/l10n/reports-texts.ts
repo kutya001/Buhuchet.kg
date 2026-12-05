@@ -631,11 +631,35 @@ export const REPORTS_TEXTS = {
   'report.mx.ok': { ru: 'Назначить', section: S },
   'report.unassign.title': { ru: 'Снять назначение: {types}?', section: S },
   'report.unassign.text': {
-    ru: '{cp} больше не сдаёт {types} с сегодняшнего дня. Будущих несданных отчётов: {n}, они получат статус «Не требуется». Сданные отчёты останутся.',
+    ru: '{cp} больше не сдаёт {types} с сегодняшнего дня. Сданные отчёты останутся.',
     section: S,
   },
   'report.unassign.ok': { ru: 'Снять', section: S },
   'report.unassign.done': { ru: 'Назначение снято', section: S },
+  'report.unassign.history': { ru: 'Снято назначение', section: S },
+  'report.unassign.report_deleted': {
+    ru: 'Назначение снято: отчёт «К сдаче» удалён',
+    section: S,
+  },
+  // Уже созданные отчёты снимаемого вида (доработки 05.12.2026; прототип v193 pkDropBox, pkDelTxt).
+  'report.drop.title': { ru: 'Что сделать с уже созданными отчётами', section: S },
+  'report.drop.cur': { ru: 'Убрать отчёты текущего и будущих периодов: {n}', section: S },
+  'report.drop.past': {
+    ru: 'Убрать отчёты прошлых периодов, которые не сданы и не оплачены: {n}',
+    section: S,
+  },
+  'report.drop.by_type': { ru: '{type} — {n}', section: S },
+  'report.drop.none': { ru: 'Созданных отчётов, которые можно убрать, нет', section: S },
+  'report.drop.cur_off': {
+    ru: 'Созданные отчёты текущего и будущих периодов останутся и сдаются как обычно; новые периоды не создаются.',
+    section: S,
+  },
+  'report.drop.kept': {
+    ru: 'Остаются {n}: по ним уже есть движение (статус, деньги или файлы), их доведите вручную.',
+    section: S,
+  },
+  'report.drop.deleted': { ru: 'удалено отчётов «К сдаче»: {n}', section: S },
+  'report.drop.deleted_past': { ru: ', из них за прошлые периоды: {m}', section: S },
   // «+ Добавить» → «Назначить отчёты массово» (прототип massAssignDlg).
   'report.mass.title': { ru: 'Назначить отчёт нескольким контрагентам', section: S },
   'report.mass.sub': { ru: 'Выберите вид отчёта, период и отметьте компании', section: S },

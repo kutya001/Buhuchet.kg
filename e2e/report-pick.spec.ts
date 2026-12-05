@@ -246,7 +246,7 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
     await expect(page.getByRole('dialog', { name: 'Выбор налогов' })).toBeVisible();
   });
 
-  test('(п. 30) вкладка «Подбор отчётов»: снятый вид с текущим отчётом «К сдаче» — подтверждение «удалится 1», после сохранения текущий отчёт удалён, прошлый на месте', async ({
+  test('(п. 30) вкладка «Подбор отчётов»: снятый вид с текущим отчётом «К сдаче» — в подтверждении отмечена галочка «Убрать отчёты текущего и будущих периодов: 1», после сохранения текущий отчёт удалён, прошлый на месте', async ({
     page,
     baseURL,
   }) => {
@@ -298,13 +298,17 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
 
     const ask = page.getByRole('dialog', { name: 'Изменить отчёты контрагента?' });
     await expect(ask).toContainText('Будет снято: Утильсбор произв.');
-    await expect(ask).toContainText('Удалится несданных отчётов текущего и будущих периодов: 1.');
-    await expect(ask).toContainText('Отчёты прошлых периодов не меняются.');
+    // Доработки 05.12.2026, П1: «Что сделать с уже созданными отчётами», первая галочка отмечена.
+    const drop = ask.locator('[data-report-drop-box]');
+    await expect(drop).toContainText('Что сделать с уже созданными отчётами');
+    const curRow = drop.locator('[data-report-drop="cur"]');
+    await expect(curRow).toContainText('Убрать отчёты текущего и будущих периодов: 1');
+    await expect(curRow.getByRole('checkbox')).toBeChecked();
     await ask.getByRole('button', { name: 'Сохранить' }).click();
     await expect(
-      page
-        .getByRole('status')
-        .filter({ hasText: 'Отчёты изменены: добавлено 0, снято 1, удалено отчётов 1' }),
+      page.getByRole('status').filter({
+        hasText: 'Отчёты изменены: добавлено 0, снято 1, удалено отчётов «К сдаче»: 1',
+      }),
     ).toBeVisible();
     await expect(box(tab, 'utlq')).not.toBeChecked();
     await expect(row(tab, 'utlq')).not.toContainText('Назначен');

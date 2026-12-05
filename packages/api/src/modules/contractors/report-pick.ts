@@ -331,7 +331,10 @@ export const reportPickPreviewRoute = createRoute({
   },
 });
 
-/** Подтверждение «Изменить отчёты контрагента?» (прототип pkConfirm, pkChangesHtml): ничего не меняет. */
+/**
+ * Подтверждение «Изменить отчёты контрагента?» (прототип v193 pkConfirm, pkChangesHtml, pkDropBox): что
+ * добавится и снимется и блок «Что сделать с уже созданными отчётами»; ничего не меняет.
+ */
 export function reportPickPreviewHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof reportPickPreviewRoute, AppEnv> {
@@ -388,12 +391,14 @@ export const applyReportPickRoute = createRoute({
 });
 
 /**
- * «Применить» (ТЗ «Изменение у существующего контрагента»; прототип pkCpMount, pkApply): основания — с
- * правом «Создавать и изменять контрагентов» и версией записи (тариф Соцфонда пересчитывается, как при
- * «Изменить»); снятые виды — назначение заканчивается сегодня, текущие и будущие отчёты «К сдаче» без
- * движения удаляются; обязательный вид снимается только после подтверждения (`forced`), в истории — «снял,
- * хотя отчёт обязателен…»; добавленные — назначение с текущего периода, как обычное (ставка ЕН — по ГКЭД,
- * ставка другого вида — как в прототипе assignTypes, остальное задают «Ставки»).
+ * «Применить» (ТЗ «Изменение у существующего контрагента»; прототип v193 pkCpMount, pkApply): основания —
+ * с правом «Создавать и изменять контрагентов» и версией записи (тариф Соцфонда пересчитывается, как при
+ * «Изменить»); снятые виды — назначение заканчивается сегодня, уже созданные отчёты «К сдаче» без движения
+ * удаляются по галочкам окна (`drop`, ТЗ «Доработки 05.12.2026», П1–П3; правило проверяется при
+ * сохранении, в ответе — сколько удалено на самом деле, П8); обязательный вид снимается только после
+ * подтверждения (`forced`), в истории — «снял, хотя отчёт обязателен…»; добавленные — назначение с
+ * текущего периода, как обычное (ставка ЕН — по ГКЭД, ставка другого вида — как в прототипе assignTypes,
+ * остальное задают «Ставки»).
  */
 export function applyReportPickHandler(
   deps: ApiDeps,
@@ -497,11 +502,13 @@ export function applyReportPickHandler(
         return type;
       });
 
-      const deleted = await removePickedTypes(tx, id, remove, {
+      const { deleted, past } = await removePickedTypes(tx, id, remove, {
         today,
-        reason: (code, n) =>
+        drop: body.drop,
+        reason: (code, n, m) =>
           t('cp.pick.history.removed') +
           (n ? t('cp.pick.history.deleted_n', { n }) : '') +
+          (m ? t('cp.pick.history.past_n', { m }) : '') +
           (must.get(code) ? t('cp.pick.history.forced', { must: must.get(code)! }) : ''),
         deleteReason: t('cp.pick.history.report_deleted'),
       });
@@ -540,7 +547,7 @@ export function applyReportPickHandler(
           ),
         );
       }
-      return { add, remove, deleted, version };
+      return { add, remove, deleted, past, version };
     });
     return c.json(out, 200);
   };

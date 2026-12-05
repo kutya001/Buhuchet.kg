@@ -401,6 +401,7 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.base.later': { ru: 'Не сейчас', section: C },
   'cp.base.added': { ru: 'Добавлено: {names}', section: C },
   'cp.base.removed': { ru: 'Снято: {names}', section: C },
+  'cp.base.removed_deleted': { ru: '; удалено несданных отчётов «К сдаче»: {n}', section: C },
 
   'cp.hist.empty': { ru: 'Изменений пока не было', section: H },
   'cp.hist.created': { ru: 'Контрагент создан', section: H },

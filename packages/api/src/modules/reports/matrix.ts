@@ -344,7 +344,7 @@ export const assignmentEndPreviewRoute = createRoute({
   request: { params: AssignmentIdParam },
   responses: {
     200: {
-      description: 'Сколько будущих несданных отчётов получат «Не требуется»',
+      description: 'Уже созданные отчёты вида: сколько можно убрать и сколько останется',
       content: { 'application/json': { schema: AssignmentEndPreview } },
     },
     400: { description: 'Неверный номер назначения', content: error },
@@ -354,19 +354,22 @@ export const assignmentEndPreviewRoute = createRoute({
   },
 });
 
-/** Окно «Снять назначение: НДС?» (прототип unassignDlg): «Будущих несданных отчётов: N». */
+/**
+ * Окно «Снять назначение: НДС?» (прототип v193 unassignDlg → pkDropBox): блок «Что сделать с уже
+ * созданными отчётами»; ничего не меняет.
+ */
 export function assignmentEndPreviewHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof assignmentEndPreviewRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
-    const notRequired = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
+    const counts = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
       assignmentEndPreview(tx, id, {
         scope: assigneeScopeOf(subjectOf(c)),
         today: todayOf(deps),
       }),
     );
-    return c.json({ notRequired }, 200);
+    return c.json(counts, 200);
   };
 }
 

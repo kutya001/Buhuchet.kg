@@ -45,6 +45,7 @@ import {
   createManualReport,
   createRevision,
   endAssignment,
+  reportDropCounts,
   listAssignments,
   moveUnfinishedReports,
   ReportChangedError,
@@ -375,42 +376,79 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
     expect((await preview('2026-07-01')).missing).toEqual([]);
   });
 
-  it('снятие назначения: несданные со сроком впереди — «Не требуется», повторное назначение возвращает', async () => {
+  it('снятие назначения: отчёты без движения удаляются по галочкам, с движением и сданные остаются (доработки 05.12.2026)', async () => {
+    // Прошлый несданный — «Разовый отчёт» за июнь; октябрь «В работе» — движение, он остаётся.
+    await inA((tx) =>
+      createManualReport(
+        tx,
+        {
+          contractorId: cpA,
+          reportTypeCode: 'soc',
+          month: '2026-06-01',
+          eventDate: null,
+          due: null,
+          reasonCode: 'ПРЧ-001',
+          reasonName: 'Продление от госоргана',
+        },
+        { today: TODAY, scope: undefined },
+      ),
+    );
+    const october = (await reportsOf(cpA, 'soc')).find((r) => r.periodStart === '2026-10-01')!;
+    const setStatus = (status: 'todo' | 'in_progress') =>
+      db.admin.db.update(reports).set({ status }).where(eq(reports.id, october.id));
+    await setStatus('in_progress');
+    expect(await inA((tx) => reportDropCounts(tx, cpA, ['soc'], TODAY))).toEqual({
+      cur: 1,
+      past: 1,
+      keepCur: 1,
+      keepPast: 0,
+      byType: [{ code: 'soc', cur: 1, past: 1 }],
+    });
+
     const [current] = await inA((tx) => listAssignments(tx, cpA, lctx())).then((list) =>
       list.filter((x) => x.reportTypeCode === 'soc'),
     );
-    const { notRequired } = await inA((tx) =>
-      endAssignment(tx, current!.id, {
-        version: current!.version,
-        today: TODAY,
-        scope: undefined,
-        texts: TEXTS,
-      }),
-    );
-    expect(notRequired).toBe(2);
-    expect((await reportsOf(cpA, 'soc')).map((r) => r.status)).toEqual([
-      'submitted',
-      'submitted',
-      'submitted',
-      'not_required',
-      'not_required',
-    ]);
-    await expect(
+    const end = (drop: { cur: boolean; past: boolean }, version = current!.version) =>
       inA((tx) =>
         endAssignment(tx, current!.id, {
-          version: current!.version + 1,
+          version,
           today: TODAY,
           scope: undefined,
-          texts: TEXTS,
+          drop,
+          reason: (n, m) => (n ? `удалено ${n}, за прошлые ${m}` : undefined),
+          deleteReason: 'Назначение снято: отчёт удалён',
         }),
-      ),
-    ).rejects.toBeInstanceOf(AssignmentEndedError);
-    const notRequiredId = (await reportsOf(cpA, 'soc'))[3]!.id;
-    expect(await inA((tx) => readStatusHistory(tx, 'report', notRequiredId))).toEqual([
-      expect.objectContaining({ to: 'todo' }),
-      expect.objectContaining({ from: 'todo', to: 'not_required', reason: TEXTS.ended }),
+      );
+    const before = await reportsOf(cpA, 'soc');
+    const ended = await end({ cur: true, past: true });
+    expect([ended.deleted, ended.past]).toEqual([2, 1]);
+    const after = await reportsOf(cpA, 'soc');
+    expect(after.map((r) => [r.periodStart, r.status])).toEqual([
+      ['2026-07-01', 'submitted'],
+      ['2026-08-01', 'submitted'],
+      ['2026-09-01', 'submitted'],
+      ['2026-10-01', 'in_progress'],
     ]);
+    await expect(end({ cur: true, past: false }, current!.version + 1)).rejects.toBeInstanceOf(
+      AssignmentEndedError,
+    );
+    const [history] = (await inA((tx) => readHistory(tx, 'assignment', current!.id))).filter(
+      (h) => h.action === 'update',
+    );
+    expect(history).toMatchObject({
+      reason: 'удалено 2, за прошлые 1',
+      changes: [{ field: 'endedOn', from: null, to: TODAY }],
+    });
+    const gone = before.filter((r) => !after.some((x) => x.id === r.id));
+    expect(gone.map((r) => r.periodStart)).toEqual(['2026-06-01', '2026-11-01']);
+    for (const r of gone) {
+      const rows = await inA((tx) => readHistory(tx, 'report', r.id));
+      expect(rows.filter((h) => h.action === 'delete')).toEqual([
+        expect.objectContaining({ reason: 'Назначение снято: отчёт удалён', contractorId: cpA }),
+      ]);
+    }
 
+    // Повторное назначение создаёт удалённый период заново.
     const { effect } = await inA((tx) =>
       createAssignment(
         tx,
@@ -422,7 +460,8 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
         ctx(),
       ),
     );
-    expect(effect).toMatchObject({ restored: 2, created: 0, past: 0 });
+    expect(effect).toMatchObject({ created: 1, past: 0 });
+    await setStatus('todo');
     expect((await reportsOf(cpA, 'soc')).map((r) => r.status).slice(3)).toEqual(['todo', 'todo']);
     const list = await inA((tx) => listAssignments(tx, cpA, lctx()));
     expect(list.filter((x) => x.reportTypeCode === 'soc').map((x) => x.endedOn)).toEqual([

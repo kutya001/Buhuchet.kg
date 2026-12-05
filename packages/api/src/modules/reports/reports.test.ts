@@ -2,6 +2,7 @@ import { fixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import {
+  AssignmentEnded,
   AssignmentList,
   AssignmentPreview,
   AssignmentSaved,
@@ -382,7 +383,7 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
     );
   });
 
-  it('«Изменить» и «Снять назначение»: ответственный и сроки несданных, «Не требуется» будущим', async () => {
+  it('«Изменить» и «Снять назначение»: ответственный и сроки несданных, отчёты «К сдаче» удаляются по галочкам', async () => {
     const [nds] = AssignmentList.parse(
       await (await apiRequest(f.app, 'GET', `/api/contractors/${cpA}/assignments`, owner)).json(),
     ).items;
@@ -403,16 +404,23 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
     const stale = await patch({ dueDay: 20, version: nds!.version });
     expect([stale.status, await errorCode(stale)]).toEqual([409, 'record_changed']);
 
+    // Отмечены обе галочки (доработки 05.12.2026, П4): убираются и октябрь с ноябрём, и июнь — прошлый
+    // период «К сдаче» без движения; галочки по умолчанию проверяет «Кто что сдаёт» (matrix.test.ts).
     const end = await apiRequest(f.app, 'POST', `/api/assignments/${nds!.id}/end`, owner, {
       version: saved.version,
+      drop: { cur: true, past: true },
     });
     expect(end.status, await end.clone().text()).toBe(200);
-    expect(((await end.json()) as { notRequired: number }).notRequired).toBe(2);
-    expect((await reportsOf(cpA, 'nds')).map((r) => r.status)).toEqual([
-      'todo',
-      'not_required',
-      'not_required',
-    ]);
+    expect(AssignmentEnded.parse(await end.json())).toMatchObject({ deleted: 3, past: 1 });
+    expect(await reportsOf(cpA, 'nds')).toEqual([]);
+    const ended = await f.t.admin.db
+      .select({ reason: schema.auditLog.reason })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.entity, 'assignment'), eq(schema.auditLog.entityId, nds!.id)))
+      .orderBy(schema.auditLog.at);
+    expect(ended.at(-1)!.reason).toBe(
+      'Снято назначение; удалено отчётов «К сдаче»: 3, из них за прошлые периоды: 1',
+    );
     const endAgain = await apiRequest(f.app, 'POST', `/api/assignments/${nds!.id}/end`, owner, {
       version: saved.version + 1,
     });

@@ -2,7 +2,7 @@ import { BIZ_SIZES } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, RecordVersion, Uuid } from './common';
 import { ContractorSocfundRequest } from './contractors';
-import { AssignmentEnRate } from './reports';
+import { AssignmentEnRate, REPORT_DROP_DEFAULT, ReportDrop, ReportDropCounts } from './reports';
 
 /*
  * «Подбор отчётов» и окно «Льготы и особые статусы» (задача 2.07; ТЗ «Контрагенты» → «Подбор отчётов и
@@ -96,22 +96,24 @@ export const ReportPickContext = z.object({
 });
 export type ReportPickContext = z.infer<typeof ReportPickContext>;
 
-/** Что сделает «Применить»: какие виды добавятся и снимутся, сколько отчётов удалится и сколько останется. */
+/**
+ * Что сделает «Применить»: какие виды добавятся и снимутся и блок «Что сделать с уже созданными отчётами»
+ * снимаемых видов (прототип v193 `pkConfirm`, `pkDropBox`).
+ */
 export const ReportPickPreviewRequest = z.object({
   codes: Codes(300),
 });
-export const ReportPickPreview = z.object({
+export const ReportPickPreview = ReportDropCounts.extend({
   add: z.array(z.string()),
   remove: z.array(z.string()),
-  deleted: z.number().int().nonnegative(),
-  kept: z.number().int().nonnegative(),
 });
 export type ReportPickPreview = z.infer<typeof ReportPickPreview>;
 
 /**
  * «Применить» у созданного контрагента: отмеченные виды (`codes`), назначенные, какими их видело окно
- * (`assigned` — другой пользователь мог изменить их раньше), основания с версией записи и обязательные
- * виды, снятые после подтверждения (`forced`).
+ * (`assigned` — другой пользователь мог изменить их раньше), основания с версией записи, обязательные
+ * виды, снятые после подтверждения (`forced`), и галочки «Что сделать с уже созданными отчётами» (`drop`;
+ * без них, как окно «Основания изменились», — текущий и будущие периоды).
  */
 export const ReportPickApply = z.object({
   assigned: Codes(300),
@@ -119,13 +121,16 @@ export const ReportPickApply = z.object({
   bases: Codes(50).optional(),
   version: RecordVersion.optional(),
   forced: Codes(300).default([]),
+  drop: ReportDrop.default(REPORT_DROP_DEFAULT),
 });
 export type ReportPickApply = z.input<typeof ReportPickApply>;
 
 export const ReportPickApplied = z.object({
   add: z.array(z.string()),
   remove: z.array(z.string()),
+  /** Сколько отчётов удалено на самом деле (П8), из них за прошлые периоды. */
   deleted: z.number().int().nonnegative(),
+  past: z.number().int().nonnegative(),
   /** Версия контрагента после сохранения оснований. */
   version: z.number().int(),
 });

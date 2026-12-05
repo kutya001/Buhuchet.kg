@@ -2,18 +2,13 @@
 
 import {
   AssignmentBulkResult,
+  AssignmentEnded,
   AssignmentEndPreview,
   type AssignmentPeriods,
+  type ReportDrop,
   type ReportMatrix,
 } from '@buhuchet/shared';
-import {
-  ConfirmDialog,
-  EmptyState,
-  FloatingPanel,
-  Note,
-  NothingFound,
-  useToast,
-} from '@buhuchet/ui';
+import { EmptyState, FloatingPanel, Note, NothingFound, useToast } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { api, ApiFailure, callApi } from '../api-client';
@@ -23,6 +18,7 @@ import { useErrorText, useT } from '../l10n/provider';
 import { SEARCH_DELAY_MS, useDebounced } from '../lists/use-list-page';
 import { useShell } from '../shell/context';
 import { useMassAssign } from './mass-assign';
+import { DropConfirmDialog, droppedText } from './report-drop';
 import {
   assignFromCurrent,
   MatrixAssignDialog,
@@ -35,11 +31,16 @@ import { reportMatrixQuery, useReportsRefresh } from './reports-data';
 type Row = ReportMatrix['rows'][number];
 type Type = ReportMatrix['types'][number];
 
-/** Снять назначение: контрагент, вид и сколько будущих несданных отчётов получат «Не требуется». */
+/**
+ * Снять назначение (прототип v193 `unassignDlg`): контрагент, вид и уже созданные отчёты вида, которые
+ * можно убрать; `n` — номер открытия (свои галочки у каждого окна).
+ */
 interface Unassign {
   cp: Row['contractor'];
   type: Type;
   assignment: { id: string; version: number };
+  counts: AssignmentEndPreview;
+  open: boolean;
   n: number;
 }
 
@@ -208,22 +209,25 @@ export function ReportMatrixTab() {
         refresh();
         return void toast(errorText(res.error), { bad: true });
       }
-      const { notRequired } = AssignmentEndPreview.parse(res.data);
-      setUnassign({ cp, type, assignment, n: notRequired });
+      const counts = AssignmentEndPreview.parse(res.data);
+      setUnassign((x) => ({ cp, type, assignment, counts, open: true, n: (x?.n ?? 0) + 1 }));
     });
 
   // ОТКЛОНЕНИЕ: docs/deviations.md#Б-9
-  const end = (u: Unassign) =>
+  const end = (u: Unassign, drop: ReportDrop) =>
     once(`${u.cp.id}|${u.type.code}`, async () => {
       const res = await callApi(() =>
         api.api.assignments[':id'].end.$post({
           param: { id: u.assignment.id },
-          json: { version: u.assignment.version },
+          json: { version: u.assignment.version, drop },
         }),
       );
       refresh();
       if (!res.ok) return void toast(errorText(res.error), { bad: true });
-      toast(t('report.unassign.done'), { icon: 'ban' });
+      const { deleted, past } = AssignmentEnded.parse(res.data);
+      toast(t('report.unassign.done') + (deleted ? `; ${droppedText(t, deleted, past)}` : ''), {
+        icon: 'ban',
+      });
     });
 
   const onCell = (row: Row, type: Type, cell: Row['cells'][number], on: boolean) => {
@@ -385,21 +389,24 @@ export function ReportMatrixTab() {
           </table>
         </div>
       ) : null}
-      <ConfirmDialog
-        open={!!unassign}
-        onClose={() => setUnassign(null)}
-        title={t('report.unassign.title', { types: unassign?.type.shortName ?? '' })}
-        text={t('report.unassign.text', {
-          cp: unassign?.cp.name ?? '',
-          types: unassign?.type.shortName ?? '',
-          n: unassign?.n ?? 0,
-        })}
-        ok={t('report.unassign.ok')}
-        danger
-        onConfirm={() => {
-          if (unassign) void end(unassign);
-        }}
-      />
+      {unassign ? (
+        <DropConfirmDialog
+          key={`unassign-${unassign.n}`}
+          open={unassign.open}
+          onClose={() => setUnassign({ ...unassign, open: false })}
+          title={t('report.unassign.title', { types: unassign.type.shortName })}
+          text={t('report.unassign.text', {
+            cp: unassign.cp.name,
+            types: unassign.type.shortName,
+          })}
+          counts={unassign.counts}
+          name={() => unassign.type.shortName}
+          ok={t('report.unassign.ok')}
+          danger
+          onConfirm={(drop) => void end(unassign, drop)}
+          data-unassign=""
+        />
+      ) : null}
       {asg ? (
         <MatrixAssignDialog
           key={`mx-${asg.n}`}

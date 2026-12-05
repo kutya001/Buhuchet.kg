@@ -11,7 +11,6 @@ import {
   type CompatibilityRate,
   type CompatibilitySubject,
   type DueRule,
-  endsWithAssignment,
   OPEN_REPORT_STATUSES,
   pastPeriods,
   shiftPeriod,
@@ -39,7 +38,21 @@ import {
   type YearMonth,
   nextWorkingDay,
 } from '@buhuchet/domain';
-import { and, asc, count, eq, gte, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  getTableName,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { alias, type PgInsertValue } from 'drizzle-orm/pg-core';
 import type { Tx } from './client';
 import { writeHistory } from './history';
@@ -52,6 +65,10 @@ import {
   contractors,
   dueChangeReasons,
   employees,
+  fileLinks,
+  files,
+  moneyAllocations,
+  moneyOperations,
   orgReportTypes,
   ownershipForms,
   reportDueChanges,
@@ -1675,14 +1692,164 @@ export async function updateAssignment(
 }
 
 /**
- * Снять назначение (ТЗ «Снять назначение — значит указать дату окончания; сданные отчёты остаются,
- * будущие несданные получают статус «Не требуется»»; прототип unassignDlg): с сегодняшнего дня.
+ * Что сделать с уже созданными отчётами снимаемого вида (ТЗ «Доработки 05.12.2026: снятие отчёта у
+ * контрагента», П1–П5; прототип v193 `pkDropBox`): галочки «Убрать отчёты текущего и будущих периодов»
+ * (по умолчанию отмечена) и «Убрать отчёты прошлых периодов, которые не сданы и не оплачены» (снята).
+ */
+export interface ReportDropChoice {
+  cur: boolean;
+  past: boolean;
+}
+
+/**
+ * Несданные отчёты снимаемых видов (прототип `pkDropCalc`): убираются (`cur` — текущий и будущие периоды,
+ * `past` — прошлые) и остаются «с движением» (`keepCur`, `keepPast`); `byType` — разбивка убираемых по
+ * видам для подписи под галочкой.
+ */
+export interface ReportDropCounts {
+  cur: number;
+  past: number;
+  keepCur: number;
+  keepPast: number;
+  byType: { code: string; cur: number; past: number }[];
+}
+
+// Столбец внешней строки — с именем таблицы: в выборке из одной таблицы drizzle пишет столбцы без него.
+const reportIdRef = sql.raw(`"${getTableName(reports)}"."id"`);
+const noFiles = sql`not exists (select 1 from ${files} f where f.source_id = ${reportIdRef} and f.state <> 'deleted')`;
+const noLinkedFiles = sql`not exists (select 1 from ${fileLinks} l where l.source_kind = 'report' and l.source_id = ${reportIdRef})`;
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-142 — ссылка на файл и отменённая оплата тоже держат отчёт.
+const noMoney = sql`not exists (select 1 from ${moneyOperations} o where o.report_id = ${reportIdRef}) and not exists (select 1 from ${moneyAllocations} m where m.report_id = ${reportIdRef})`;
+
+/**
+ * Какие отчёты убирает снятие вида — одно правило для прошлых, текущего и будущих периодов (П2; прототип
+ * `pkDropOk`): «К сдаче», без даты сдачи, «Оплачено» ноль (уточнённый получает его от прежней версии), без
+ * разнесённых денег и без файлов (последняя версия — и уточнённый). Сумма к уплате и изменённый вручную
+ * срок движением не считаются — журнал сроков удаляется вместе с отчётом. Строже прототипа (п. О-142):
+ * держат отчёт и оплата или возврат по нему, даже отменённые (строка операции ссылается на отчёт внешним
+ * ключом), и файл контрагента, прикреплённый ссылкой.
+ */
+const droppableSql = sql<boolean>`(${reports.status} = 'todo' and ${reports.submittedOn} is null and ${reports.paid} = 0 and ${noFiles} and ${noLinkedFiles} and ${noMoney})`;
+
+/**
+ * Несданные отчёты снимаемых видов (прототип `pkDropCalc`): не заменённые уточнённым, «К сдаче», «В работе»,
+ * «Требует исправления». Граница «текущий и будущие / прошлые» — начало периода вида, в который попадает
+ * текущий месяц (у вида с периодичностью в назначении — текущий месяц, у разового — год, его период в
+ * каталоге; прототип `pkBound`), по периоду отчёта, а не по сроку. С `lock` строки отчётов блокируются
+ * раньше, чем считается правило: отчёт, который успели сдать, оплатить или на который разнесли деньги,
+ * пока окно было открыто, не удаляется (П8) — второй запрос видит их уже после блокировки.
+ */
+async function dropCandidates(
+  tx: Tx,
+  contractorId: string,
+  codes: readonly string[],
+  today: IsoDate,
+  lock: boolean,
+): Promise<{ id: string; typeCode: string; past: boolean; droppable: boolean }[]> {
+  if (codes.length === 0) return [];
+  const types = await reportTypeInfos(tx, codes);
+  const where = and(
+    eq(reports.contractorId, contractorId),
+    inArray(reports.reportTypeCode, [...codes]),
+    eq(reports.superseded, false),
+    inArray(reports.status, [...OPEN_REPORT_STATUSES]),
+  );
+  if (lock) await tx.select({ id: reports.id }).from(reports).where(where).for('update');
+  const rows = await tx
+    .select({
+      id: reports.id,
+      typeCode: reports.reportTypeCode,
+      periodStart: reports.periodStart,
+      droppable: droppableSql,
+    })
+    .from(reports)
+    .where(where);
+  const bound = new Map(
+    [...types.values()].map((type) => [
+      type.code,
+      periodInAssignment(type) ? periodStartOf('M', today) : periodStartOf(type.period, today),
+    ]),
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    typeCode: r.typeCode,
+    past: r.periodStart < bound.get(r.typeCode)!,
+    droppable: r.droppable,
+  }));
+}
+
+/** Числа блока «Что сделать с уже созданными отчётами» (прототип `pkDropBox`); ничего не меняет. */
+export async function reportDropCounts(
+  tx: Tx,
+  contractorId: string,
+  codes: readonly string[],
+  today: IsoDate,
+): Promise<ReportDropCounts> {
+  const list = await dropCandidates(tx, contractorId, codes, today, false);
+  const n = (past: boolean, droppable: boolean) =>
+    list.filter((r) => r.past === past && r.droppable === droppable).length;
+  return {
+    cur: n(false, true),
+    past: n(true, true),
+    keepCur: n(false, false),
+    keepPast: n(true, false),
+    byType: codes.map((code) => {
+      const mine = list.filter((r) => r.typeCode === code && r.droppable);
+      return {
+        code,
+        cur: mine.filter((r) => !r.past).length,
+        past: mine.filter((r) => r.past).length,
+      };
+    }),
+  };
+}
+
+/**
+ * Убрать (удалить) отчёты снимаемых видов по отмеченным галочкам (прототип `pkDrop`); сколько удалено на
+ * самом деле — по правилу на момент сохранения (П8). Историю удалённых отчётов пишет вызывающий.
+ */
+export async function dropReports(
+  tx: Tx,
+  contractorId: string,
+  codes: readonly string[],
+  today: IsoDate,
+  choice: ReportDropChoice,
+): Promise<{ id: string; typeCode: string; past: boolean }[]> {
+  if (!choice.cur && !choice.past) return [];
+  const drop = (await dropCandidates(tx, contractorId, codes, today, true)).filter(
+    (r) => r.droppable && (r.past ? choice.past : choice.cur),
+  );
+  if (drop.length) {
+    await tx.delete(reports).where(
+      inArray(
+        reports.id,
+        drop.map((r) => r.id),
+      ),
+    );
+  }
+  return drop.map(({ id, typeCode, past }) => ({ id, typeCode, past }));
+}
+
+/**
+ * Снять назначение (прототип v193 `unassignDlg`; ТЗ «Доработки 05.12.2026», П4): назначение заканчивается
+ * сегодня, сданные отчёты остаются; уже созданные отчёты без движения удаляются по галочкам окна (`drop`),
+ * а не получают «Не требуется», как до 05.12.2026; отчёты с движением остаются и доводятся вручную. В
+ * истории контрагента — снятие с причиной (`reason`: сколько удалено, из них за прошлые периоды) и каждый
+ * удалённый отчёт.
  */
 export async function endAssignment(
   tx: Tx,
   id: string,
-  context: { version: number; today: IsoDate; scope: SQL | undefined; texts: AssignmentTexts },
-): Promise<{ assignment: AssignmentRow; notRequired: number }> {
+  context: {
+    version: number;
+    today: IsoDate;
+    scope: SQL | undefined;
+    drop: ReportDropChoice;
+    /** Причина в истории назначения по числам удалённых; пусто — без причины. */
+    reason: (deleted: number, past: number) => string | undefined;
+    deleteReason: string;
+  },
+): Promise<{ assignment: AssignmentRow; deleted: number; past: number }> {
   const { a: before, serviceStatus } = await lockAssignment(tx, id, context.scope);
   if (before.version !== context.version) throw new AssignmentChangedError(id, before.version);
   if (serviceStatus === 'archived') throw new ContractorArchivedError(before.contractorId);
@@ -1697,18 +1864,33 @@ export async function endAssignment(
     })
     .where(eq(assignments.id, id))
     .returning();
-  await writeHistory(tx, {
-    entity: 'assignment',
-    entityId: id,
-    action: 'update',
-    changes: [{ field: 'endedOn', from: null, to: context.today }],
-    contractorId: before.contractorId,
-  });
-  const open = (await lockTypeReports(tx, before.contractorId, before.reportTypeCode)).filter((r) =>
-    endsWithAssignment({ status: r.status, dueDate: r.dueDate }, context.today),
+  const gone = await dropReports(
+    tx,
+    before.contractorId,
+    [before.reportTypeCode],
+    context.today,
+    context.drop,
   );
-  await setStatuses(tx, open, 'not_required', context.texts.ended);
-  return { assignment: a!, notRequired: open.length };
+  const past = gone.filter((r) => r.past).length;
+  await writeHistory(
+    tx,
+    {
+      entity: 'assignment',
+      entityId: id,
+      action: 'update',
+      changes: [{ field: 'endedOn', from: null, to: context.today }],
+      reason: context.reason(gone.length, past),
+      contractorId: before.contractorId,
+    },
+    ...gone.map((r) => ({
+      entity: 'report' as const,
+      entityId: r.id,
+      action: 'delete' as const,
+      reason: context.deleteReason,
+      contractorId: before.contractorId,
+    })),
+  );
+  return { assignment: a!, deleted: gone.length, past };
 }
 
 /** Назначение для экрана: поля, как называется вид, ставка словами и ответственный. */

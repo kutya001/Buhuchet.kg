@@ -29,13 +29,6 @@ export const OPEN_REPORT_STATUSES: ReadonlySet<ReportStatus> = new Set([
 export const REPORT_MARKS = STATUS_SCALE_DEFS.report.marks ?? [];
 
 /**
- * Снятие назначения или «до какого периода»: несданные отчёты, срок которых ещё не прошёл, получают «Не
- * требуется»; сданные и просроченные остаются (прототип unassignDlg).
- */
-export const endsWithAssignment = (r: { status: ReportStatus; dueDate: IsoDate }, today: IsoDate) =>
-  OPEN_REPORT_STATUSES.has(r.status) && r.dueDate >= today;
-
-/**
  * Повторное назначение возвращает в «К сдаче» отчёт «Не требуется», который не сдавали, срок которого
  * ещё не прошёл (прототип assignTypes); обслуживание контрагента в этом периоде проверяет вызывающий.
  */
