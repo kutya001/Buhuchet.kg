@@ -35,7 +35,10 @@ import {
 import { calendarOf, reportTypeInfos, singleTaxRateRows } from './reports';
 import {
   assignments,
+  fileLinks,
   files,
+  moneyAllocations,
+  moneyOperations,
   orgReportTypes,
   ownershipForms,
   reports,
@@ -259,15 +262,19 @@ export async function reportPickDetails(
 
 /**
  * Отчёты, которые снятие вида удаляет (прототип pkDroppable): текущего и будущих периодов, в статусе «К
- * сдаче», без даты сдачи, без файлов (последняя версия — и уточнённый); у вида с периодичностью
+ * сдаче», без даты сдачи, без файлов — своих и прикреплённых ссылкой (последняя версия — и уточнённый),
+ * без денег — оплаты или возврата по отчёту и части поступления, разнесённой на него (прототип `paid` и
+ * `alloc`; отменённая операция тоже держит отчёт: на него ссылается её строка); у вида с периодичностью
  * в назначении и у разового — с текущего месяца. Изменённый вручную срок движением не считается (ТЗ:
- * «статус дальше «К сдаче», деньги, файлы») — журнал сроков удаляется вместе с отчётом.
- * Денег у отчётов пока нет — условие «без денег» добавит задача денег (поток В).
+ * «статус дальше «К сдаче», деньги, файлы») — журнал сроков удаляется вместе с отчётом. Отчёт с
+ * движением остаётся: окно говорит «Остаются N… доведите вручную».
  */
 // Столбец внешней строки — с именем таблицы: в выборке из одной таблицы drizzle пишет столбцы без него.
-const noFiles = sql`not exists (select 1 from ${files} f where f.source_id = ${sql.raw(
-  `"${getTableName(reports)}"."id"`,
-)} and f.state <> 'deleted')`;
+const reportIdRef = sql.raw(`"${getTableName(reports)}"."id"`);
+const noFiles = sql`not exists (select 1 from ${files} f where f.source_id = ${reportIdRef} and f.state <> 'deleted')`;
+const noLinkedFiles = sql`not exists (select 1 from ${fileLinks} l where l.source_kind = 'report' and l.source_id = ${reportIdRef})`;
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-142 — отменённая операция тоже держит отчёт.
+const noMoney = sql`not exists (select 1 from ${moneyOperations} o where o.report_id = ${reportIdRef}) and not exists (select 1 from ${moneyAllocations} m where m.report_id = ${reportIdRef})`;
 
 async function droppableReports(
   tx: Tx,
@@ -296,6 +303,8 @@ async function droppableReports(
           isNull(reports.submittedOn),
           gte(reports.periodStart, from),
           noFiles,
+          noLinkedFiles,
+          noMoney,
         ),
       );
     const rows = lock ? await query.for('update') : await query;

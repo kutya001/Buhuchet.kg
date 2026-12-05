@@ -354,6 +354,97 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
     expect(await reportsOf(cp.id, 'nds')).toEqual([]);
   });
 
+  it('снятие вида не удаляет отчёт с деньгами и с файлом-ссылкой: остаются, сохранение проходит', async () => {
+    // Стенд 05.12.2026: на отчёт «К сдаче» разнесли поступление — снятие вида удаляло его, база
+    // отказывала (money_allocations_report_fk), «Применить» отвечал 500. Прототип pkDroppable: отчёт с
+    // деньгами (paid, alloc) и файлами не удаляется, окно пишет «Остаются N… доведите вручную».
+    const cp = await created();
+    await applied(owner, cp.id, { assigned: [], codes: ['nds'] });
+    expect(await reportsOf(cp.id, 'nds')).toEqual(['2026-10-01', '2026-11-01']);
+    const reportOf = async (contractorId: string, start: string) =>
+      (
+        await f.t.admin.db
+          .select({ id: schema.reports.id })
+          .from(schema.reports)
+          .where(
+            and(
+              eq(schema.reports.contractorId, contractorId),
+              eq(schema.reports.reportTypeCode, 'nds'),
+              eq(schema.reports.periodStart, start),
+            ),
+          )
+      )[0]!.id;
+    const removal = async (id: string) =>
+      ReportPickPreview.parse(await (await preview(owner, id, [])).json());
+    const [oct, nov] = [await reportOf(cp.id, '2026-10-01'), await reportOf(cp.id, '2026-11-01')];
+
+    // Октябрь: часть поступления «Деньги на налоги» разнесена на отчёт.
+    const [receipt] = await f.t.admin.db
+      .insert(schema.moneyOperations)
+      .values({
+        orgId: f.a.orgId,
+        contractorId: cp.id,
+        kind: 'in' as const,
+        amount: 50_000,
+        total: 50_000,
+        opDate: '2026-10-16',
+        holderKind: 'org' as const,
+      })
+      .returning({ id: schema.moneyOperations.id });
+    await f.t.admin.db
+      .insert(schema.moneyAllocations)
+      .values({ orgId: f.a.orgId, operationId: receipt!.id, reportId: oct, amount: 50_000 });
+    expect(await removal(cp.id)).toMatchObject({ deleted: 1, kept: 1 });
+    // Ноябрь: оплата по отчёту, уже отменённая, — её строка всё равно ссылается на отчёт.
+    await f.t.admin.db.insert(schema.moneyOperations).values({
+      orgId: f.a.orgId,
+      contractorId: cp.id,
+      kind: 'pay' as const,
+      amount: 1_000,
+      opDate: '2026-10-17',
+      holderKind: 'org' as const,
+      reportId: nov,
+      cancelledAt: new Date('2026-10-17T05:00:00Z'),
+      cancelledBy: f.people['acc-a']!.userId,
+      cancelReason: 'ошибка',
+    });
+    expect(await removal(cp.id)).toMatchObject({ remove: ['nds'], deleted: 0, kept: 2 });
+    expect(
+      await applied(owner, cp.id, { assigned: ['nds'], codes: [], forced: ['nds'] }),
+    ).toMatchObject({ remove: ['nds'], deleted: 0 });
+    expect(await reportsOf(cp.id, 'nds')).toEqual(['2026-10-01', '2026-11-01']);
+    expect((await assignmentsOf(cp.id))[0]).toMatchObject({ endedOn: '2026-10-18' });
+    expect((await history(cp.id, 'report')).filter((h) => h.action === 'delete')).toEqual([]);
+
+    // Файл контрагента, прикреплённый к отчёту ссылкой (блок 2 пакета 16.11), — тоже файл отчёта.
+    const other = await created();
+    await applied(owner, other.id, { assigned: [], codes: ['nds'] });
+    const fileId = randomUUID();
+    await f.t.admin.db.insert(schema.files).values({
+      id: fileId,
+      orgId: f.a.orgId,
+      sourceKind: 'contractor',
+      sourceId: other.id,
+      contractorId: other.id,
+      name: 'Акт сверки.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 10,
+      storageKey: `org/${f.a.orgId}/files/${fileId}`,
+      state: 'ready',
+      createdBy: f.people['acc-a']!.userId,
+    });
+    await f.t.admin.db.insert(schema.fileLinks).values({
+      orgId: f.a.orgId,
+      fileId,
+      sourceKind: 'report',
+      sourceId: await reportOf(other.id, '2026-11-01'),
+      createdBy: f.people['acc-a']!.userId,
+    });
+    expect(await removal(other.id)).toMatchObject({ deleted: 1, kept: 1 });
+    await applied(owner, other.id, { assigned: ['nds'], codes: [], forced: ['nds'] });
+    expect(await reportsOf(other.id, 'nds')).toEqual(['2026-11-01']);
+  });
+
   it('основания из шапки окна: с правом «Создавать и изменять контрагентов» и версией записи, в истории', async () => {
     const cp = await created({ bases: [] });
     const saved = await applied(owner, cp.id, {
