@@ -173,6 +173,8 @@ export const ContractorMoney = z.object({
     holder: z.string().nullable(),
     archived: z.boolean(),
     needReceiptFile: z.boolean(),
+    /** «Файл при оплате налога: обязательно требовать» (доработки 05.12.2026). */
+    needPayFile: z.boolean(),
     version: RecordVersion,
   }),
   month: Month,
@@ -274,12 +276,17 @@ export type ReceiptRequest = z.input<typeof ReceiptRequest>;
 export const ReceiptSaved = z.object({ id: Uuid });
 export type ReceiptSaved = z.infer<typeof ReceiptSaved>;
 
-/** «Отметить оплаченным»: сумма (может быть больше к уплате — пеня), дата, «Оплатил контрагент сам». */
+/**
+ * «Отметить оплаченным»: сумма (может быть больше к уплате — пеня), дата, «Оплатил контрагент сам» и
+ * сколько файлов окно загрузит или привяжет к оплате после сохранения (у контрагента с «Файл при оплате
+ * налога: обязательно требовать» без файла оплата не сохраняется).
+ */
 export const PaymentRequest = z.strictObject({
   version: RecordVersion,
   amount: Positive,
   date: IsoDate,
   self: z.boolean().default(false),
+  files: z.number().int().min(0).max(MONEY_FILES_MAX).default(0),
 });
 export type PaymentRequest = z.input<typeof PaymentRequest>;
 
@@ -295,19 +302,25 @@ export const PaymentRollbackRequest = z.strictObject({
 export type PaymentRollbackRequest = z.infer<typeof PaymentRollbackRequest>;
 
 /**
- * «Файл при поступлении», «Деньги на налоги переводит» и «Платит одной суммой» на «Основном» карточки
- * контрагента.
+ * «Файл при поступлении», «Файл при оплате налога», «Деньги на налоги переводит» и «Платит одной суммой»
+ * на «Основном» карточки контрагента.
  */
 export const MoneySettingsRequest = z
   .strictObject({
     version: RecordVersion,
     needReceiptFile: z.boolean().optional(),
+    /** «Файл при оплате налога: обязательно требовать» (доработки 05.12.2026, ТЗ ред. 303–305). */
+    needPayFile: z.boolean().optional(),
     paysTo: z.enum(['emp', 'org']).optional(),
     /** «Платит одной суммой» (задача 2.21): только тому, кто видит плату за обслуживание. */
     oneSum: z.boolean().optional(),
   })
   .refine(
-    (b) => b.needReceiptFile !== undefined || b.paysTo !== undefined || b.oneSum !== undefined,
+    (b) =>
+      b.needReceiptFile !== undefined ||
+      b.needPayFile !== undefined ||
+      b.paysTo !== undefined ||
+      b.oneSum !== undefined,
     'Нечего менять',
   );
 export type MoneySettingsRequest = z.infer<typeof MoneySettingsRequest>;

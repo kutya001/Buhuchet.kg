@@ -25,7 +25,22 @@ describe('«Изменить параметры»: поля окна', () => {
   it('параметра выключенной функции нет; порядок — как в окне', () => {
     expect(shownParams(() => false)).toEqual(['svc', 'resp']);
     expect(shownParams((f) => f === 'taxpay')).toEqual(['pays', 'needf', 'svc', 'resp']);
-    expect(shownParams(() => true)).toEqual(['pays', 'one', 'needf', 'page', 'svc', 'resp']);
+    expect(shownParams((f) => f === 'taxpay' || f === 'files')).toEqual([
+      'pays',
+      'needf',
+      'needpf',
+      'svc',
+      'resp',
+    ]);
+    expect(shownParams(() => true)).toEqual([
+      'pays',
+      'one',
+      'needf',
+      'needpf',
+      'page',
+      'svc',
+      'resp',
+    ]);
   });
 
   it('«Нужно право «…»»: все нужные — через запятую, хватит одного — через «или»', () => {
@@ -51,13 +66,15 @@ describe('«Изменить параметры»: поля окна', () => {
       pays: 'org',
       one: '0',
       needf: '1',
+      needpf: '0',
       svc: 'pause',
       resp: E1,
     };
-    expect(paramsValues(draft, ['pays', 'one', 'needf', 'svc', 'resp'])).toEqual({
+    expect(paramsValues(draft, ['pays', 'one', 'needf', 'needpf', 'svc', 'resp'])).toEqual({
       pays: 'org',
       one: false,
       needf: true,
+      needpf: false,
       svc: 'pause',
       resp: E1,
     });

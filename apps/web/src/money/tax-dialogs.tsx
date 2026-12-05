@@ -160,6 +160,9 @@ export function PaymentDialog({
   const [errors, setErrors] = useState<{ date?: string; amount?: string; files?: string }>({});
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
+  // «Файл при оплате налога: обязательно требовать» (доработки 05.12.2026; прототип v194 payDlg): без
+  // нового файла или «Из файлов контрагента» оплата не сохраняется, и «Оплатил контрагент сам» тоже.
+  const needFile = !!card.money?.needPayFile;
 
   const notEnough = () =>
     card.funds?.state === 'short'
@@ -174,11 +177,19 @@ export function PaymentDialog({
     if (problem === 'not_enough') return setErrors({ amount: notEnough() });
     const bad = pickedMoneyFilesProblem(t, errorText, picked);
     if (bad) return setErrors({ files: bad });
+    if (needFile && picked.length === 0 && links.length === 0)
+      return setErrors({ files: t('err.payment_file_required') });
     setBusy(true);
     const res = await callApi(() =>
       api.api.reports[':id'].payments.$post({
         param: { id: card.id },
-        json: { version: card.version, amount: n!, date, self },
+        json: {
+          version: card.version,
+          amount: n!,
+          date,
+          self,
+          files: canUpload ? picked.length + links.length : 0,
+        },
       }),
     );
     const saved = res.ok ? PaymentSaved.safeParse(res.data) : null;
@@ -199,7 +210,8 @@ export function PaymentDialog({
     if (isRecordChanged(res.error)) return setChanged(true);
     const message = errorText(res.error);
     const field = fieldOf(res.error.details);
-    if (field === 'date' || field === 'amount') return setErrors({ [field]: message });
+    if (field === 'date' || field === 'amount' || field === 'files')
+      return setErrors({ [field]: message });
     toast(message, { bad: true });
   };
 
@@ -304,13 +316,23 @@ export function PaymentDialog({
             )}
           </Field>
           {canUpload ? (
-            <Field id={`${id}-files`} label={t('money.pay.file')} full error={errors.files}>
+            <Field
+              id={`${id}-files`}
+              label={t('money.pay.file')}
+              full
+              required={needFile}
+              hint={needFile ? t('money.pay.file_need') : undefined}
+              error={errors.files}
+            >
               {(control) => (
                 <div>
                   <LinkPickRow
                     contractorId={card.contractor.id}
                     picked={links}
-                    onChange={setLinks}
+                    onChange={(next) => {
+                      setLinks(next);
+                      setErrors((x) => ({ ...x, files: undefined }));
+                    }}
                   />
                   <FilesInput
                     control={control}
@@ -324,6 +346,11 @@ export function PaymentDialog({
             </Field>
           ) : null}
         </FormGrid>
+        {!canUpload && needFile ? (
+          <Note tone="warn" icon="clip">
+            {errors.files ?? t('err.payment_file_required')}
+          </Note>
+        ) : null}
         {self ? null : (
           <Note icon="lock">
             {t('money.pay.lock')}

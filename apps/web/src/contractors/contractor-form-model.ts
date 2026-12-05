@@ -130,6 +130,12 @@ export interface ContractorDraft {
   contractNo: string;
   contractDate: string;
   note: string;
+  /**
+   * «Обязательно требовать прикрепления при поступлении» и «… файл при оплате налога» (прототип addCpDlg
+   * `nc-needf`, v194 `nc-needpf`; доработки 05.12.2026).
+   */
+  needReceiptFile: boolean;
+  needPayFile: boolean;
 }
 
 /**
@@ -175,6 +181,8 @@ export function newDraft(o: {
     contractNo: '',
     contractDate: '',
     note: '',
+    needReceiptFile: false,
+    needPayFile: false,
   };
 }
 
@@ -338,6 +346,8 @@ export function createRequestOf(d: ContractorDraft, x: CreateExtras): CreateCont
     note: d.note.trim(),
     registration,
     startDate: d.startDate,
+    needReceiptFile: regular && d.needReceiptFile,
+    needPayFile: regular && d.needPayFile,
     ...(showFee
       ? {
           tariff: { amount: amount ?? 0, period: d.period },

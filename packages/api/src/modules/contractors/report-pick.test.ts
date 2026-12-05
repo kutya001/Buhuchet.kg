@@ -389,7 +389,7 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
     );
   });
 
-  it('снятие вида не удаляет отчёт с файлом, сданный и заменённый уточнённым; уточнённый «К сдаче» удаляет', async () => {
+  it('снятие вида не удаляет отчёт с файлом, сданный, заменённый уточнённым и уточнённый «К сдаче»', async () => {
     const cp = await created();
     await applied(owner, cp.id, { assigned: [], codes: ['nds'] });
     // Октябрь и ноябрь — текущий и следующий месяц.
@@ -402,16 +402,18 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
       );
     const set = (start: string, patch: Partial<typeof schema.reports.$inferInsert>) =>
       f.t.admin.db.update(schema.reports).set(patch).where(period(start));
-    const deleted = async () =>
-      ReportPickPreview.parse(await (await preview(owner, cp.id, [])).json()).cur;
+    const counts = async () =>
+      ReportPickPreview.parse(await (await preview(owner, cp.id, [])).json());
+    const deleted = async () => (await counts()).cur;
     const [oct] = await f.t.admin.db
       .select({ id: schema.reports.id })
       .from(schema.reports)
       .where(period('2026-10-01'));
 
-    // Ноябрь — уточнённый «К сдаче» (ТЗ и прототип pkDroppable: удаляется, как первичный), октябрь —
-    // с файлом, который ещё загружается.
+    // Ноябрь — уточнённый «К сдаче»: с прототипа v193 уточнённая версия — тоже движение (`pkDropOk`:
+    // «ver > 0»), отчёт остаётся и входит в «Остаются N»; октябрь — с файлом, который ещё загружается.
     await set('2026-11-01', { revision: 1 });
+    expect(await counts()).toMatchObject({ cur: 1, keepCur: 1 });
     const fileId = randomUUID();
     await f.t.admin.db.insert(schema.files).values({
       id: fileId,
@@ -425,22 +427,22 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
       storageKey: `org/${f.a.orgId}/files/${fileId}`,
       createdBy: f.people['acc-a']!.userId,
     });
-    expect(await deleted()).toBe(1);
+    expect(await counts()).toMatchObject({ cur: 0, keepCur: 2 });
     // Файл удалён, но есть дата сдачи.
     await f.t.admin.db
       .update(schema.files)
       .set({ state: 'deleted', deletedAt: new Date(), deletedBy: f.people['acc-a']!.userId })
       .where(eq(schema.files.id, fileId));
     await set('2026-10-01', { submittedOn: '2026-10-17' });
-    expect(await deleted()).toBe(1);
+    expect(await deleted()).toBe(0);
     // Заменён уточнённым.
     await set('2026-10-01', { submittedOn: null, superseded: true });
-    expect(await deleted()).toBe(1);
+    expect(await deleted()).toBe(0);
     await set('2026-10-01', { superseded: false });
-    expect(await deleted()).toBe(2);
+    expect(await counts()).toMatchObject({ cur: 1, keepCur: 1 });
 
     await applied(owner, cp.id, { assigned: ['nds'], codes: [], forced: ['nds'] });
-    expect(await reportsOf(cp.id, 'nds')).toEqual([]);
+    expect(await reportsOf(cp.id, 'nds')).toEqual(['2026-11-01']);
   });
 
   it('снятие вида не удаляет отчёт с деньгами и с файлом-ссылкой: остаются, сохранение проходит', async () => {

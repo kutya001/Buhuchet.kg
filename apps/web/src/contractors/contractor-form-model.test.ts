@@ -223,6 +223,19 @@ describe('запрос создания', () => {
     expect(r).not.toHaveProperty('firstMonthMode');
   });
 
+  it('«Обязательно требовать» файл (прототип v194): по умолчанию — нет, у разового — никогда', () => {
+    expect(createRequestOf({ ...filled(), fee: '100' }, x())).toMatchObject({
+      needReceiptFile: false,
+      needPayFile: false,
+    });
+    const need = { needReceiptFile: true, needPayFile: true };
+    expect(createRequestOf({ ...filled(), fee: '100', ...need }, x())).toMatchObject(need);
+    expect(createRequestOf({ ...filled('oneoff'), ...need }, x())).toMatchObject({
+      needReceiptFile: false,
+      needPayFile: false,
+    });
+  });
+
   it('разовый: без отчётов, оснований, стоимости и Соцфонда', () => {
     const r = createRequestOf({ ...filled('oneoff'), fee: '100', bases: ['ОСН-01'] }, x());
     expect(r.kind).toBe('oneoff');

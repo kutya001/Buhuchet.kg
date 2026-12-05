@@ -129,6 +129,26 @@ describe('история контрагента: деньги', () => {
         {},
       ),
     ).toBe('Выключено требование файла при поступлении');
+    // «Файл при оплате налога» (прототип v194); из «Изменить параметры» — с пометкой.
+    expect(
+      contractorHistoryText(
+        t,
+        cp({ changes: [{ field: 'needPayFile', from: false, to: true }] }),
+        {},
+      ),
+    ).toBe('Включено: обязательно требовать файл при оплате налога');
+    expect(
+      contractorHistoryText(
+        t,
+        cp({
+          changes: [
+            { field: 'needPayFile', from: true, to: false },
+            { field: 'bulk', to: true },
+          ],
+        }),
+        {},
+      ),
+    ).toBe('Выключено требование файла при оплате налога · массовое изменение');
     expect(
       contractorHistoryText(t, cp({ changes: [{ field: 'paysTo', from: 'emp', to: 'org' }] }), {}),
     ).toBe('Деньги на налоги: на счёт организации');

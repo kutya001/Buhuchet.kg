@@ -61,6 +61,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Изменит�
         paysTo: schema.contractors.paysTo,
         oneSum: schema.contractors.oneSum,
         needReceiptFile: schema.contractors.needReceiptFile,
+        needPayFile: schema.contractors.needPayFile,
         responsible: schema.contractors.responsibleEmployeeId,
         status: schema.contractors.serviceStatus,
         version: schema.contractors.version,
@@ -336,6 +337,46 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Изменит�
         .update(schema.orgSettings)
         .set({ features: { fee: true, taxpay: true, cppage: true } })
         .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    }
+  });
+
+  it('«Файл при оплате налога» (прототип v194): нужны «Учёт оплаты налогов» и «Файлы в карточках»', async () => {
+    const a = await contractor();
+    const archived = await contractor(employee('acc-a'), { serviceStatus: 'archived' });
+    const features = (files: boolean) =>
+      f.t.admin.db
+        .update(schema.orgSettings)
+        .set({ features: { fee: true, taxpay: true, cppage: true, files } })
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    // «Файлы в карточках» выключены — 403 с её кодом, ничего не меняется.
+    const off = await post(owner, { ids: [a], values: { needpf: true }, apply: true });
+    expect(off.status).toBe(403);
+    expect((await failure(off)).code).toBe('files_off');
+    expect((await rowsOf([a]))[0]!.needPayFile).toBe(false);
+    await features(true);
+    try {
+      const done = await ok(
+        await post(owner, { ids: [a, archived], values: { needpf: true }, apply: true }),
+      );
+      expect(done).toMatchObject({ selected: 2, changed: 1, applied: true });
+      expect(done.counts).toEqual([{ param: 'needpf', n: 1 }]);
+      expect(done.skipped).toEqual([
+        expect.objectContaining({ id: archived, param: 'needpf', reason: 'archived' }),
+      ]);
+      const rows = new Map((await rowsOf([a, archived])).map((r) => [r.id, r.needPayFile]));
+      expect(rows.get(a)).toBe(true);
+      expect(rows.get(archived)).toBe(false);
+      const entries = (await historyOf(a)).filter((h) => h.entity === 'contractor');
+      expect(entries.map((h) => h.changes.map((c) => c.field).sort())).toEqual([
+        ['bulk', 'needPayFile'],
+      ]);
+      // Повтор: уже требуется — меняться некому.
+      const again = await ok(
+        await post(owner, { ids: [a], values: { needpf: true }, apply: false }),
+      );
+      expect(again.skipped.map((x) => x.reason)).toEqual(['same']);
+    } finally {
+      await features(false);
     }
   });
 

@@ -300,6 +300,9 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
       case 'needReceiptFile':
         lines.push(t(c.to ? 'cp.hist.need_file_on' : 'cp.hist.need_file_off'));
         break;
+      case 'needPayFile':
+        lines.push(t(c.to ? 'cp.hist.need_pay_file_on' : 'cp.hist.need_pay_file_off'));
+        break;
       case 'paysTo':
         lines.push(
           t('cp.hist.pays_to', {

@@ -135,6 +135,71 @@ describe.skipIf(!databaseAvailable())('Контрагенты: методы API'
     expect((await card(acc, cp.id)).tariff).toBeNull();
   });
 
+  it('«Новый контрагент»: «Обязательно требовать» файл при поступлении и при оплате налога (прототип v194)', async () => {
+    const features = (on: Record<string, boolean>) =>
+      f.t.admin.db
+        .update(schema.orgSettings)
+        .set({ features: on })
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    const need = { needReceiptFile: true, needPayFile: true };
+    // Без «Учёта оплаты налогов» галочек в форме нет — ничего не ставится.
+    expect(await created(owner, need)).toMatchObject({
+      needReceiptFile: false,
+      needPayFile: false,
+    });
+    await features({ fee: true, taxpay: true });
+    try {
+      // «Файл при оплате налога» — ещё и при «Файлах в карточках».
+      expect(await created(owner, need)).toMatchObject({
+        needReceiptFile: true,
+        needPayFile: false,
+      });
+      await features({ fee: true, taxpay: true, files: true });
+      const both = await created(owner, need);
+      expect(both).toMatchObject({ needReceiptFile: true, needPayFile: true });
+      const [entry] = await history(both.id);
+      expect(entry!.changes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ field: 'needReceiptFile', to: true }),
+          expect.objectContaining({ field: 'needPayFile', to: true }),
+        ]),
+      );
+      // Разовому — не ставятся.
+      expect(await created(owner, { ...need, kind: 'oneoff', tariff: null })).toMatchObject({
+        needReceiptFile: false,
+        needPayFile: false,
+      });
+      // По умолчанию — выключены.
+      const plain = await created(owner);
+      expect(plain).toMatchObject({ needReceiptFile: false, needPayFile: false });
+
+      // Скрытый столбец «Файл к оплате налога обязателен»: фильтр «Да» / «Нет» и значения.
+      const listed = async (vals: string[]) =>
+        ContractorList.parse(
+          await (
+            await get(
+              owner,
+              `/api/contractors?size=all&filters=${encodeURIComponent(
+                JSON.stringify({ needPayFile: { type: 'enum', vals } }),
+              )}`,
+            )
+          ).json(),
+        ).items.map((r) => r.id);
+      const yes = await listed(['yes']);
+      expect(yes).toContain(both.id);
+      expect(yes).not.toContain(plain.id);
+      const no = await listed(['no']);
+      expect(no).toContain(plain.id);
+      expect(no).not.toContain(both.id);
+      const values = ListValues.parse(
+        await (await get(owner, '/api/contractors/values?col=needPayFile')).json(),
+      );
+      expect(values.items.map((v) => v.label)).toEqual(expect.arrayContaining(['Да', 'Нет']));
+    } finally {
+      await features({ fee: true });
+    }
+  });
+
   it('права: без «Создавать» — 403; ставку задаёт только тот, кто видит плату; у постоянного она обязательна', async () => {
     expect((await post(senior)).status).toBe(403);
     const withTariff = await post(acc);

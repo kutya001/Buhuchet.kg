@@ -99,6 +99,11 @@ export const contractors = pgTable(
     paysTo: text('pays_to', { enum: PAYS_TO }).notNull().default('emp'),
     /** «Файл при поступлении: обязательно требовать» — поступление без файла не сохраняется (2.19). */
     needReceiptFile: boolean('need_receipt_file').notNull().default(false),
+    /**
+     * «Файл при оплате налога: обязательно требовать» — оплата налога в бюджет без файла не сохраняется,
+     * и «Оплатил контрагент сам» тоже (доработки 05.12.2026, ТЗ ред. 303–305).
+     */
+    needPayFile: boolean('need_pay_file').notNull().default(false),
     /** «Платит одной суммой»: налоги и обслуживание одним поступлением, деление подставляется само (2.21). */
     oneSum: boolean('one_sum').notNull().default(false),
     serviceStatus: text('service_status', { enum: SERVICE_STATUSES }).notNull().default('active'),

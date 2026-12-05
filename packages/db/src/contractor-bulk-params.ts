@@ -62,6 +62,7 @@ export async function bulkParamContractors(
       paysTo: contractors.paysTo,
       oneSum: contractors.oneSum,
       needReceiptFile: contractors.needReceiptFile,
+      needPayFile: contractors.needPayFile,
       responsibleId: contractors.responsibleEmployeeId,
     })
     .from(contractors)
@@ -90,6 +91,7 @@ export async function bulkParamContractors(
     paysTo: r.paysTo,
     oneSum: r.oneSum,
     needReceiptFile: r.needReceiptFile,
+    needPayFile: r.needPayFile,
     pageOn: on.has(r.id),
     periods: periods.get(r.id)!.map((p) => ({ from: p.from, to: p.to })),
     responsibleId: r.responsibleId,
@@ -123,10 +125,16 @@ export async function applyBulkParams(
 
   const moved: string[] = [];
   for (const c of list) {
-    const patch: { paysTo?: 'emp' | 'org'; oneSum?: boolean; needReceiptFile?: boolean } = {};
+    const patch: {
+      paysTo?: 'emp' | 'org';
+      oneSum?: boolean;
+      needReceiptFile?: boolean;
+      needPayFile?: boolean;
+    } = {};
     if (has(c, 'pays')) patch.paysTo = values.pays;
     if (has(c, 'one')) patch.oneSum = values.one;
     if (has(c, 'needf')) patch.needReceiptFile = values.needf;
+    if (has(c, 'needpf')) patch.needPayFile = values.needpf;
     if (Object.keys(patch).length === 0) continue;
     await updateWithHistory(tx, {
       table: contractors,

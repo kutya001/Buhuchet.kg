@@ -536,10 +536,12 @@ export function ContractorBalanceBox({ contractorId }: { contractorId: string })
 }
 
 /**
- * Строки «Платит одной суммой», «Файл при поступлении» и «Деньги на налоги переводит» на «Основном»
- * (прототип `#cp-one`, `#cp-needf`, `#cp-pays`): при «Учёте оплаты налогов»; «Платит одной суммой» —
- * ещё при «Плате за обслуживание», с правом «Видеть плату» и у постоянного контрагента (`oneSum` не
- * null). Менять — с правом «Создавать и изменять контрагентов», у архивного — только смотреть.
+ * Строки «Платит одной суммой», «Файл при поступлении», «Файл при оплате налога» и «Деньги на налоги
+ * переводит» на «Основном» (прототип `#cp-one`, `#cp-needf`, `#cp-needpf`, `#cp-pays`): при «Учёте оплаты
+ * налогов»; «Платит одной суммой» — ещё при «Плате за обслуживание», с правом «Видеть плату» и у
+ * постоянного контрагента (`oneSum` не null); «Файл при оплате налога» — при «Файлах в карточках»
+ * (доработки 05.12.2026). Менять — с правом «Создавать и изменять контрагентов», у архивного — только
+ * смотреть.
  * Сохраняется сразу, с версией записи; в уведомлении «Сохранено» — «Отменить» (прототип v137).
  */
 export function useMoneySettingsItems(c: Contractor): KeyValueItem[] {
@@ -552,7 +554,12 @@ export function useMoneySettingsItems(c: Contractor): KeyValueItem[] {
   if (!access.feature('taxpay')) return [];
   const edit = access.can('createCp');
   const live = c.serviceStatus !== 'archived';
-  type Settings = { needReceiptFile?: boolean; paysTo?: 'emp' | 'org'; oneSum?: boolean };
+  type Settings = {
+    needReceiptFile?: boolean;
+    needPayFile?: boolean;
+    paysTo?: 'emp' | 'org';
+    oneSum?: boolean;
+  };
   // «Отменить» в уведомлении возвращает прежнее значение — уже с новой версией записи.
   const revert = async (was: Settings, version: number) => {
     const res = await saveMoneySettings(c.id, { version, ...was });
@@ -624,12 +631,38 @@ export function useMoneySettingsItems(c: Contractor): KeyValueItem[] {
         </span>
       ),
     },
+    ...(access.feature('files')
+      ? [
+          {
+            id: 'need-pay-file',
+            label: t('money.cp.need_pay_file'),
+            value: (
+              <span data-money-need-pay-file="" className="inline-flex items-center gap-1">
+                <CheckRow
+                  plain
+                  compact
+                  checked={c.needPayFile}
+                  disabled={!edit || !live || busy}
+                  onChange={(on) => void save({ needPayFile: on }, { needPayFile: !on })}
+                  label={t('money.cp.need_file_on')}
+                />
+                <InfoTip
+                  label={t('money.cp.need_pay_file')}
+                  text={t('money.cp.need_pay_file_hint')}
+                />
+              </span>
+            ),
+          } satisfies KeyValueItem,
+        ]
+      : []),
     {
       id: 'pays-to',
       label: t('money.cp.pays_to'),
       value: edit ? (
+        // Не шире своей ячейки, как `.inp` прототипа (`width: 100%`): на телефоне строка встаёт в пару
+        // с «Файлом при оплате налога» (`packKvItems`), и список шириной по варианту вылез бы за карточку.
         <select
-          className={`${inputClass({ full: false })} min-h-[30px] w-auto cursor-pointer px-2 py-[3px]`}
+          className={`${inputClass({ full: false })} min-h-[30px] w-auto max-w-full cursor-pointer px-2 py-[3px]`}
           aria-label={t('money.cp.pays_to')}
           data-money-pays-to=""
           value={c.paysTo}

@@ -22,6 +22,7 @@ import {
 } from '@buhuchet/db';
 import {
   canSeeContractor,
+  FILE_MESSAGES,
   formatText,
   hasPermission,
   periodLabel,
@@ -198,6 +199,7 @@ export function contractorMoneyHandler(
         holder: cp.responsibleName,
         archived: cp.archived,
         needReceiptFile: cp.needReceiptFile,
+        needPayFile: cp.needPayFile,
         version: cp.version,
       },
       month,
@@ -376,11 +378,15 @@ export const payReportRoute = createRoute({
         'Оплата записана: новая версия отчёта и операция — к ней загружается платёжное поручение',
       content: json(PaymentSaved),
     },
-    400: { description: 'Неверная сумма или дата позже сегодня', content: error },
+    400: {
+      description:
+        'Неверная сумма, дата позже сегодня или нет файла у контрагента с «Файл при оплате налога: обязательно требовать»',
+      content: error,
+    },
     401: { description: 'Нет входа', content: error },
     403: {
       description:
-        'Нет права «Просматривать отчёты» или «Учёт денег»; «Учёт оплаты налогов» выключен',
+        'Нет права «Просматривать отчёты» или «Учёт денег»; «Учёт оплаты налогов» выключен; файлы к оплате загружать нельзя',
       content: error,
     },
     404: { description: 'Нет такого отчёта или он вне области', content: error },
@@ -394,15 +400,21 @@ export const payReportRoute = createRoute({
 
 /**
  * «Отметить оплаченным» (прототип payDlg): без «Оплатил контрагент сам» — только деньгами этого
- * контрагента (сверка «Достаточно» и сумма не больше денег на счетах).
+ * контрагента (сверка «Достаточно» и сумма не больше денег на счетах). У контрагента с «Файл при оплате
+ * налога: обязательно требовать» без файла оплата не сохраняется, и «Оплатил контрагент сам» тоже
+ * (доработки 05.12.2026, П6): окно сообщает, сколько файлов загрузит и привяжет после ответа.
  */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-146
 export function payReportHandler(deps: ApiDeps): RouteHandler<typeof payReportRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
     const { version, ...input } = c.req.valid('json');
     const subject = subjectOf(c);
-    const { report, operationId } = await inTaxpay(deps, c, (tx) =>
-      payReport(
+    const { report, operationId } = await inTaxpay(deps, c, (tx, settings) => {
+      // Платёжное поручение окно загрузит или привяжет после сохранения — значит, это должно быть можно.
+      if (input.files > 0 && !(settings.features.files && hasPermission(subject, 'filesUpload')))
+        apiFail(403, 'forbidden', 'Нет права на это действие');
+      return payReport(
         tx,
         id,
         { ...input, version },
@@ -410,9 +422,10 @@ export function payReportHandler(deps: ApiDeps): RouteHandler<typeof payReportRo
           today: todayOf(deps),
           scope: reportScopeOfSubject(subject),
           finScope: finScopeOf(subject),
+          filesOn: settings.features.files,
         },
-      ),
-    );
+      );
+    });
     return c.json({ id: report.id, version: report.version, operationId }, 200);
   };
 }
@@ -474,7 +487,8 @@ export const moneySettingsRoute = createRoute({
     400: { description: 'Нечего менять', content: error },
     401: { description: 'Нет входа', content: error },
     403: {
-      description: 'Нет права «Создавать и изменять контрагентов»; «Учёт оплаты налогов» выключен',
+      description:
+        'Нет права «Создавать и изменять контрагентов»; «Учёт оплаты налогов» выключен; «Файл при оплате налога» без «Файлов в карточках»',
       content: error,
     },
     404: { description: 'Нет такого контрагента или он вне области', content: error },
@@ -483,10 +497,13 @@ export const moneySettingsRoute = createRoute({
 });
 
 /**
- * «Файл при поступлении» и «Деньги на налоги переводит» на «Основном» (прототип contractor-card.js,
- * `cp-needf`, `cp-pays`): смена счёта переносит на него деньги контрагента (операции, кроме «Оплатил
- * сам»); в истории контрагента — было → стало.
+ * «Файл при поступлении», «Файл при оплате налога» и «Деньги на налоги переводит» на «Основном»
+ * (прототип contractor-card.js, `cp-needf`, `cp-needpf`, `cp-pays`): смена счёта переносит на него деньги
+ * контрагента (операции, кроме «Оплатил сам»); в истории контрагента — было → стало. «Файл при оплате
+ * налога» — только при «Файлах в карточках» (прототип показывает строку при `feat('files')`), иначе 403
+ * `files_off`.
  */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-146
 export function moneySettingsHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof moneySettingsRoute, AppEnv> {
@@ -495,11 +512,14 @@ export function moneySettingsHandler(
     const { version, ...patch } = c.req.valid('json');
     const subject = subjectOf(c);
     // Область — группы «Контрагенты», как у «Изменить» карточки: переключатели на «Основном» (прототип).
-    const saved = await inTaxpay(deps, c, async (tx) => {
+    const saved = await inTaxpay(deps, c, async (tx, settings) => {
       // «Платит одной суммой» видит и меняет только тот, кто видит плату (прототип: переключатель
       // показан при feat('fee') && can('fee')).
       if (patch.oneSum !== undefined && !(await feeVisible(tx, orgContextOf(c).orgId, subject)))
         apiFail(403, 'forbidden', 'Нет права на это действие');
+      // «Файл при оплате налога» — только при «Файлах в карточках» (прототип: строка при feat('files')).
+      if (patch.needPayFile !== undefined && !settings.features.files)
+        apiFail(403, 'files_off', FILE_MESSAGES.files_off);
       return saveMoneySettings(tx, id, { version, ...patch }, scopeSqlOf(subject));
     });
     return c.json(saved, 200);
@@ -518,6 +538,8 @@ export async function reportCardMoney(
   contractor: { responsibleEmployeeId: string | null; archived: boolean } | undefined,
   filesVisible: boolean,
   taxpay: boolean,
+  /** «Файлы в карточках» в учётной политике. */
+  filesOn: boolean,
 ): Promise<ReportCardMoney | null> {
   if (card.act === 'sub') return null;
   if (!taxpay) {
@@ -532,6 +554,7 @@ export async function reportCardMoney(
       canPay: false,
       canReceive: false,
       canCancel: false,
+      needPayFile: false,
       cancelClosed: null,
     };
   }
@@ -574,6 +597,8 @@ export async function reportCardMoney(
     canPay,
     canReceive,
     canCancel: mayCancel && !cancelClosed,
+    // Без «Файлов в карточках» файл не требуется (прототип payDlg: `c.needPayFile && feat('files')`).
+    needPayFile: filesOn && m.needPayFile,
     cancelClosed,
   };
 }
