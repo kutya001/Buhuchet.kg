@@ -628,6 +628,30 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
     } finally {
       await features({ files: true, taxpay: true });
     }
+    // Без права «Загружать файлы» — тоже 403: файл к оплате ему не загрузить, оплата не записана.
+    const right = and(
+      eq(schema.rolePermissions.roleId, f.templateRole(f.a, 'acc')),
+      eq(schema.rolePermissions.permissionId, 'filesUpload'),
+    );
+    await f.t.admin.db.delete(schema.rolePermissions).where(right);
+    try {
+      c = await card(acc, nds.id);
+      const noRight = await call('POST', `/api/reports/${nds.id}/payments`, acc, {
+        version: c.version,
+        amount: som(2000),
+        date: '2026-10-18',
+        files: 1,
+      });
+      expect(noRight.status).toBe(403);
+      expect((await failure(noRight)).code).toBe('forbidden');
+      expect(await reportOf(cp, 'nds', '2026-09-01')).toMatchObject({ paid: som(1000) });
+    } finally {
+      await f.t.admin.db.insert(schema.rolePermissions).values({
+        orgId: f.a.orgId,
+        roleId: f.templateRole(f.a, 'acc'),
+        permissionId: 'filesUpload',
+      });
+    }
     // С платёжным поручением — сохраняется.
     c = await card(acc, nds.id);
     await expectStatus(
