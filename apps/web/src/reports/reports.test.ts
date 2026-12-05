@@ -30,7 +30,15 @@ import {
   type ReportMenuRow,
   type ReportMenuRun,
 } from './report-menu';
-import { firstQuickStep, quickStep, reportSteps, stepFocus, stepOf } from './report-steps';
+import {
+  finScopeOpen,
+  firstQuickStep,
+  listMoney,
+  quickStep,
+  reportSteps,
+  stepFocus,
+  stepOf,
+} from './report-steps';
 import {
   batchDoneText,
   batchNoneKey,
@@ -99,6 +107,7 @@ const actor = (
   payFirst: false,
   inWork: true,
   partPay: true,
+  finAll: true,
   can: {
     changeStatus: true,
     repDue: true,
@@ -328,6 +337,31 @@ describe('шаги отчёта (доработки 05.12.2026, П1–П4; пр�
     const noRight = reportSteps(t, report(), actor({ changeSum: false }, { taxpay: true }));
     expect(stepOf(noRight, 'sum')?.button?.why).toBe('Нет права менять сумму');
     expect(stepFocus(noRight).cta).toBe('sub');
+  });
+
+  it('доработки 05.12.2026, П1, П4: в списке «Принять» и «Оплатить» — по праву «Учёт денег», «Видеть финансовые операции» и области «Финансовых операций» (как canReceive и canPay карточки)', () => {
+    const r = report({ amount: 500_000 });
+    const of = (responsibleId: string | null) =>
+      ({ ...r, contractor: { ...r.contractor, responsibleId } }) as ReportRow;
+    const mineOnly = actor({}, { taxpay: true, finAll: false });
+    // Контрагент другого сотрудника при области «Свои» — в строке кнопок нет.
+    const other = reportSteps(t, of(OTHER.id), mineOnly);
+    expect(quickStep(other, 'got')).toBeNull();
+    expect(quickStep(other, 'pay')).toBeNull();
+    expect(listMoney(mineOnly, of(OTHER.id))).toBe(false);
+    // Свой контрагент — есть.
+    const mine = reportSteps(t, of(ME), mineOnly);
+    expect(quickStep(mine, 'got')).toMatchObject({ action: 'receive' });
+    expect(quickStep(mine, 'pay')).toMatchObject({ action: 'pay' });
+    // Без «Видеть финансовые операции» — нет и у своего; без ответственного — только при области «Все».
+    const noView = actor({ finView: false }, { taxpay: true, finAll: false });
+    expect(quickStep(reportSteps(t, of(ME), noView), 'pay')).toBeNull();
+    expect(finScopeOpen(mineOnly, of(null))).toBe(false);
+    expect(finScopeOpen(actor(), of(null))).toBe(true);
+    // Карточка решает сама: её canReceive и canPay сильнее права в списке.
+    const card = reportSteps(t, of(OTHER.id), mineOnly, { canReceive: true, canPay: false });
+    expect(quickStep(card, 'got')).toMatchObject({ action: 'receive' });
+    expect(quickStep(card, 'pay')).toBeNull();
   });
 
   it('сумма есть — «Принять», потом «Оплатить»; «Сдать» до оплаты — с причиной при «Сдаче только после оплаты»', () => {

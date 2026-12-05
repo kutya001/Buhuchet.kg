@@ -1,6 +1,6 @@
 'use client';
 
-import { formatDateRu, formatSomWithUnit, OPEN_REPORT_STATUSES } from '@buhuchet/domain';
+import { formatDateRu, formatSomWithUnit, OPEN_REPORT_STATUSES, scopeOf } from '@buhuchet/domain';
 import {
   ReportSaved,
   type DueChangeReason,
@@ -445,13 +445,13 @@ export function useReportActions(): {
 
   /**
    * Массовые действия списка (прототип repGrid `bulk`): «Отметить сданными» — с правом «Менять статус
-   * сдачи»; во вкладке «Ожидают подтверждения» вместо него — «Подтвердить» с правом «Подтверждать сдачу
-   * отчётов». Один подходящий отчёт — обычным окном по его карточке.
+   * сдачи»; во вкладке «Ожидают подтверждения» с правом «Подтверждать сдачу отчётов» вместо всех —
+   * «Подтвердить», без него — те же, что в других вкладках (прототип `extra.cfg.bulk` только при
+   * `can('repConfirm')`). Один подходящий отчёт — обычным окном по его карточке.
    */
   const bulk = (tab: ReportListTab | 'calendar'): GridBulkAction<ReportRow>[] => {
     if (!actor) return [];
-    if (tab === 'waiting') {
-      if (!actor.can.repConfirm) return [];
+    if (tab === 'waiting' && actor.can.repConfirm) {
       return [
         {
           id: 'confirm',
@@ -809,6 +809,7 @@ export function useReportActor(): ReportActor | null {
             payFirst: access.payFirst,
             inWork: access.inWork ?? false,
             partPay: access.partPay ?? false,
+            finAll: editor ? scopeOf(editor.subject, 'fin') === 'all' : false,
             can: {
               changeStatus: access.can('changeStatus'),
               repDue: access.can('repDue'),
@@ -822,7 +823,7 @@ export function useReportActor(): ReportActor | null {
             },
           }
         : null,
-    [access, employeeId, isOwner],
+    [access, employeeId, isOwner, editor],
   );
 }
 

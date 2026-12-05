@@ -36,11 +36,30 @@ export interface ReportStep {
 
 /**
  * Деньги карточки: «Принять деньги» и «Отметить оплаченным» по ответу сервера (право «Учёт денег» и
- * область «Финансовые операции»). В списке их нет — тогда по праву вошедшего.
+ * область «Финансовые операции»). В списке их нет — тогда по праву и области вошедшего (`listMoney`).
  */
 export interface ReportStepMoney {
   canReceive: boolean;
   canPay: boolean;
+}
+
+/**
+ * Контрагент отчёта — в области «Финансовых операций» вошедшего: «Все контрагенты» или он
+ * ответственный (как `canSeeContractor(…, 'fin', …)` сервера).
+ */
+export function finScopeOpen(actor: ReportActor, r: ReportMenuRow): boolean {
+  return (
+    actor.finAll ||
+    (r.contractor.responsibleId !== null && r.contractor.responsibleId === actor.employeeId)
+  );
+}
+
+/**
+ * Деньги строки списка (доработки 05.12.2026, П4: кнопка видна, только когда действие можно сделать
+ * сейчас): «Учёт денег», просмотр «Финансовых операций» и их область — как `canPay` карточки.
+ */
+export function listMoney(actor: ReportActor, r: ReportMenuRow): boolean {
+  return actor.can.money && actor.can.finView && finScopeOpen(actor, r);
 }
 
 export function reportSteps(
@@ -77,7 +96,7 @@ export function reportSteps(
     });
   if (actor.taxpay && has) {
     const got = zero || na || (sum > 0 && r.received + r.selfPaid >= sum);
-    const receiveRight = money ? money.canReceive : actor.can.money;
+    const receiveRight = money ? money.canReceive : listMoney(actor, r);
     // Прототип canRecv: есть что принимать и отчёт ещё ждёт оплаты.
     const canReceive = receiveRight && sum > 0 && r.paid < sum && !off;
     steps.push({
@@ -102,7 +121,7 @@ export function reportSteps(
           : null,
     });
     const paid = zero || na || (sum > 0 && r.paid >= sum);
-    const payRight = money ? money.canPay : actor.can.money;
+    const payRight = money ? money.canPay : listMoney(actor, r);
     steps.push({
       key: 'pay',
       done: paid && !nos,

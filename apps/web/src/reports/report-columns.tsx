@@ -18,6 +18,7 @@ import {
   StatusMiniNone,
   StatusPill,
   Tag,
+  TOUCH_AREA,
   type GridAudit,
   type GridColumn,
   type GridRowTone,
@@ -38,6 +39,8 @@ import {
 import { miniView, statusName, type StatusEvent } from '../status/status-view';
 import type { ReportActor } from './report-menu';
 import {
+  finScopeOpen,
+  listMoney,
   firstQuickStep,
   quickStep,
   reportSteps,
@@ -307,6 +310,8 @@ interface Quick {
   first: (r: ReportRow) => ReportStepButton | null;
   run: ReportStepQuick['run'];
   ops: ReportStepQuick['ops'];
+  /** Можно ли открыть операции отчёта: как `opsOpen` карточки (право и область «Финансовых операций»). */
+  opsSee: (r: ReportRow) => boolean;
 }
 
 function quickOf(t: Translate, q: ReportStepQuick | null | undefined): Quick | null {
@@ -316,7 +321,8 @@ function quickOf(t: Translate, q: ReportStepQuick | null | undefined): Quick | n
     step: (r, key) => quickStep(steps(r), key),
     first: (r) => firstQuickStep(steps(r)),
     run: q.run,
-    ops: q.actor.can.finView || q.actor.can.money ? q.ops : null,
+    ops: q.ops,
+    opsSee: (r) => (q.actor.can.finView || q.actor.can.money) && finScopeOpen(q.actor, r),
   };
 }
 
@@ -336,7 +342,7 @@ function QuickButton({
       data-report-qa={b.action}
       {...(b.action === 'receive' ? { 'data-report-receive': '' } : {})}
       title={b.label}
-      className={buttonClass('default', 'xs')}
+      className={`${buttonClass('default', 'xs')} ${TOUCH_AREA}`}
       onClick={(e) => {
         e.stopPropagation();
         onRun();
@@ -362,14 +368,22 @@ function OpsLink({
   quick: Quick | null;
   children: ReactNode;
 }) {
-  const has = kind === 'pay' ? r.paid > 0 : r.received > 0;
-  if (!has || !quick?.ops) return <>{children}</>;
+  const n = kind === 'pay' ? r.payOps : r.inOps;
+  if (!n || !quick?.ops || !quick.opsSee(r)) return <>{children}</>;
   const open = quick.ops;
   return (
     <button
       type="button"
       data-report-ops={kind}
-      title={t(kind === 'pay' ? 'report.ops.pay_one' : 'report.ops.in_one')}
+      title={t(
+        kind === 'pay'
+          ? n > 1
+            ? 'report.ops.pay_many'
+            : 'report.ops.pay_one'
+          : n > 1
+            ? 'report.ops.in_many'
+            : 'report.ops.in_one',
+      )}
       className={`${linkButtonClass()} tabular-nums`}
       onClick={(e) => {
         e.stopPropagation();
@@ -531,9 +545,10 @@ export interface ReportColumnsOptions {
 export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn<ReportRow>[] {
   const money = (v: number) => formatSom(v);
   const quick = quickOf(t, o.quick);
-  // «Принять» в «Деньгах (сверка)» — не у архивного контрагента (прототип canRecv).
+  // «Принять» в «Деньгах (сверка)» — не у архивного контрагента (прототип canRecv); право и область
+  // «Финансовых операций» — как у «Принять» в «Получено» (docs/deviations.md п. О-149).
   const receive = (r: ReportRow) =>
-    quick && o.quick!.actor.can.money && reportWaitsPayment(r) && !r.contractor.archived
+    quick && listMoney(o.quick!.actor, r) && reportWaitsPayment(r) && !r.contractor.archived
       ? () => quick.run('receive', r)
       : null;
   const withSum = (r: ReportRow) => r.act !== 'sub' && (r.amount ?? 0) > 0;

@@ -577,6 +577,9 @@ describe('UnifiedDataGrid: карточки', () => {
     expect(html).not.toContain('<table');
     expect(html).toContain('<dt class="min-w-0 leading-[1.3] text-faint">Роль</dt>');
     expect(html).not.toContain('<dt class="min-w-0 leading-[1.3] text-faint">ФИО</dt>');
+    // Доработки 05.12.2026, П10 (прототип v195): карточка не уже 440 px, подпись — не шире 55 %.
+    expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(min(100%,440px),1fr))]');
+    expect(html).toContain('grid-cols-[fit-content(55%)_minmax(0,1fr)]');
     expect(html).toContain('Создал: Кутман О., 12.03.2026 10:15');
     expect(html).toContain('data-view="cards"');
   });

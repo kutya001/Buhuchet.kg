@@ -29,6 +29,23 @@ const entry = (over: Partial<Entry>): Entry => ({
 });
 
 describe('история контрагента', () => {
+  it('доработки 05.12.2026, П9: «Сменить ответственного» у отчётов — именами, а не номерами, и « · массовое изменение»', () => {
+    expect(
+      contractorHistoryText(
+        t,
+        entry({
+          entity: 'report',
+          subject: 'НДС 09.2026',
+          changes: [
+            { field: 'responsibleEmployeeId', from: A, to: B },
+            { field: 'bulk', to: true },
+          ],
+        }),
+        names,
+      ),
+    ).toBe('НДС 09.2026 · Ответственный: Айгуль С. → Бакыт Т. · массовое изменение');
+  });
+
   it('«Изменить параметры» у выбранных (прототип v189): у контрагента и страницы — « · массовое изменение»', () => {
     const bulk = { field: 'bulk', to: true };
     expect(

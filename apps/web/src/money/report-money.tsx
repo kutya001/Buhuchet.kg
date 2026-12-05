@@ -19,6 +19,7 @@ import {
   StatusMiniNone,
   StatusPill,
   Tag,
+  TOUCH_AREA,
 } from '@buhuchet/ui';
 import { InfoTip } from '../kpi/kpi-table';
 import type { Translate } from '../l10n/translate';
@@ -112,7 +113,7 @@ export function ReceiveButton({ t, onClick }: { t: Translate; onClick: () => voi
       type="button"
       data-report-receive=""
       title={t('report.receive.title')}
-      className={buttonClass('default', 'xs')}
+      className={`${buttonClass('default', 'xs')} ${TOUCH_AREA}`}
       onClick={(e) => {
         e.stopPropagation();
         onClick();

@@ -561,9 +561,11 @@ export function ReportCardWindow({
     anchor: HTMLElement;
     items: ActionEntry[];
   } | null>(null);
-  const [opsMenu, setOpsMenu] = useState<{ anchor: HTMLElement; items: ActionEntry[] } | null>(
-    null,
-  );
+  const [opsMenu, setOpsMenu] = useState<{
+    kind: 'pay' | 'in';
+    anchor: HTMLElement;
+    items: ActionEntry[];
+  } | null>(null);
   const [op, setOp] = useState<DialogSlot<string> | null>(null);
   // Меню действующих сотрудников (прототип `#rc-resp`): текущий ответственный отмечен.
   const openPeople = async (anchor: HTMLElement) => {
@@ -591,6 +593,7 @@ export function ReportCardWindow({
     const ops = opsOf(r, kind);
     if (ops.length === 1) return openOp(ops[0]!.id);
     setOpsMenu({
+      kind,
       anchor,
       items: ops.map((o) => ({
         id: o.id,
@@ -697,7 +700,7 @@ export function ReportCardWindow({
         <ActionMenu
           items={opsMenu.items}
           place={{ anchor: opsMenu.anchor }}
-          label={t('report.ops.pay_many')}
+          label={t(opsMenu.kind === 'pay' ? 'report.ops.pay_many' : 'report.ops.in_many')}
           onClose={() => setOpsMenu(null)}
         />
       ) : null}

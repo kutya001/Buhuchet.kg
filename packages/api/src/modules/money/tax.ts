@@ -542,6 +542,11 @@ export async function reportCardMoney(
   taxpay: boolean,
   /** «Файлы в карточках» в учётной политике. */
   filesOn: boolean,
+  /**
+   * Видит ли сотрудник плату за обслуживание контрагента (`feeSeenFor`): без неё в файлах оплат нет
+   * файлов, прикреплённых ещё и к оплате за обслуживание.
+   */
+  feeSeen: boolean,
 ): Promise<ReportCardMoney | null> {
   if (card.act === 'sub') return null;
   if (!taxpay) {
@@ -562,14 +567,21 @@ export async function reportCardMoney(
       cancelClosed: null,
     };
   }
+  // Окно оплаты и поступления по ссылке (доработки 05.12.2026, П1, П7): права и область — как у
+  // `GET /api/money-operations/{id}`. Без них ссылок нет, а поступления под отчёт и чей счёт у оплаты
+  // (данные «Финансовых операций») не отдаются (docs/deviations.md п. О-149).
+  const opsOpen =
+    !!contractor &&
+    (hasPermission(subject, 'finView') || hasPermission(subject, 'money')) &&
+    (scopeOf(subject, 'fin') === 'all' || contractor.responsibleEmployeeId === subject.employeeId);
   const [m, payments, receipts] = await Promise.all([
     reportMoneyCard(tx, {
       ...card,
       contractorId: card.contractor.id,
       reportTypeCode: card.type.code,
     }),
-    reportPayments(tx, card.id),
-    reportReceipts(tx, card.id),
+    reportPayments(tx, card.id, { feeFiles: feeSeen }),
+    opsOpen ? reportReceipts(tx, card.id) : [],
   ]);
   const fin =
     !!contractor && hasPermission(subject, 'money') && canSeeContractor(subject, 'fin', contractor);
@@ -581,12 +593,6 @@ export async function reportCardMoney(
   const mayCancel =
     fin && hasPermission(subject, 'rollback') && !card.superseded && live.length > 0;
   const cancelClosed = mayCancel ? await paymentCancelClosed(tx, card.id) : null;
-  // Окно оплаты и поступления по ссылке (доработки 05.12.2026, П1): права и область — как у
-  // `GET /api/money-operations/{id}`, иначе ссылок нет.
-  const opsOpen =
-    !!contractor &&
-    (hasPermission(subject, 'finView') || hasPermission(subject, 'money')) &&
-    (scopeOf(subject, 'fin') === 'all' || contractor.responsibleEmployeeId === subject.employeeId);
   return {
     available: canPay || canReceive ? m.available : null,
     schedule: m.schedule,
@@ -598,7 +604,7 @@ export async function reportCardMoney(
       date: p.date,
       actor: p.actorName,
       file: filesVisible && p.fileId && p.fileName ? { id: p.fileId, name: p.fileName } : null,
-      holder: p.holder,
+      holder: opsOpen ? p.holder : { kind: p.holder.kind, name: null },
       files: filesVisible ? p.fileNames : [],
       cancelled: p.cancelled
         ? {

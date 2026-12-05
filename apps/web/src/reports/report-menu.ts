@@ -58,6 +58,11 @@ export interface ReportActor {
    */
   inWork: boolean;
   partPay: boolean;
+  /**
+   * Область «Финансовых операций» — «Все контрагенты»; иначе только контрагенты, за которых отвечает
+   * сам (быстрые «Принять», «Оплатить» и суммы-ссылки списка, docs/deviations.md п. О-149).
+   */
+  finAll: boolean;
   can: Readonly<
     Record<
       | 'changeStatus'

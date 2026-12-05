@@ -268,8 +268,18 @@ const Person = z.object({ id: Uuid, shortName: z.string() });
 /** Строка списка отчётов (прототип repCols): тексты, как в столбцах экрана. */
 export const ReportRow = z.object({
   id: Uuid,
-  /** `archived` — контрагент в архиве: «Принять» не показывается (прототип canRecv). */
-  contractor: z.object({ id: Uuid, name: z.string(), inn: z.string(), archived: z.boolean() }),
+  /**
+   * `archived` — контрагент в архиве: «Принять» не показывается (прототип canRecv). `responsibleId` —
+   * ответственный за контрагента: по нему область «Свои» «Финансовых операций» у быстрых кнопок и
+   * ссылок на оплату (docs/deviations.md п. О-149).
+   */
+  contractor: z.object({
+    id: Uuid,
+    name: z.string(),
+    inn: z.string(),
+    archived: z.boolean(),
+    responsibleId: Uuid.nullable(),
+  }),
   taxOffice: z.string().nullable(),
   type: z.object({ code: z.string(), name: z.string(), shortName: z.string() }),
   act: z.enum(REPORT_ACTS),
@@ -309,6 +319,12 @@ export const ReportRow = z.object({
   received: Tyiyn,
   /** Принято под отчёт детализацией поступлений: «Принять» в «Деньгах (сверка)» — пока меньше суммы. */
   receivedFor: Tyiyn,
+  /**
+   * Сколько действующих оплат и поступлений по отчёту (доработки 05.12.2026, П1; прототип `repOpLink`):
+   * есть — сумма ссылкой, одна — сразу окно, несколько — меню.
+   */
+  payOps: z.number().int().nonnegative(),
+  inOps: z.number().int().nonnegative(),
   paymentStatus: z.enum(PAYMENT_STATUSES),
   /** Просрочена оплата (при «Учёте оплаты налогов»). */
   payOverdue: z.boolean(),

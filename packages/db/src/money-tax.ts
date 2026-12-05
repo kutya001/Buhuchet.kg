@@ -957,8 +957,19 @@ const payActor = alias(employees, 'pay_actor');
 const cancelActor = alias(employees, 'pay_cancel_actor');
 const payHolder = alias(employees, 'pay_holder');
 
-/** Оплаты отчёта по порядку записи: для «Истории статусов» оплаты и файлов платёжных поручений. */
-export async function reportPayments(tx: Tx, reportId: string): Promise<PaymentEvent[]> {
+/**
+ * Оплаты отчёта по порядку записи: для «Истории статусов» оплаты и файлов платёжных поручений.
+ * `feeFiles: false` — без файлов контрагента, прикреплённых ещё и к действующей оплате за обслуживание:
+ * их видит только тот, кто видит плату (как `GET /api/files`, прототип v124 `fFeeHid`).
+ */
+export async function reportPayments(
+  tx: Tx,
+  reportId: string,
+  opts: { feeFiles: boolean } = { feeFiles: true },
+): Promise<PaymentEvent[]> {
+  const feeHidden = opts.feeFiles
+    ? sql``
+    : sql` and not exists (select 1 from ${fileLinks} fl join ${feePayments} fp on fp.id = fl.source_id and fp.org_id = fl.org_id where fl.file_id = l.file_id and fl.source_kind = 'fee_payment' and fp.deleted_at is null)`;
   const rows = await tx
     .select({
       id: moneyOperations.id,
@@ -980,7 +991,7 @@ export async function reportPayments(tx: Tx, reportId: string): Promise<PaymentE
       >`(select f.name from ${files} f where f.source_kind = 'tax_payment' and f.source_id = ${moneyOperations.id} and f.state = 'ready' order by f.created_at, f.id limit 1)`,
       fileNames: sql<
         string[]
-      >`array(select f.name from ${files} f where f.state = 'ready' and ((f.source_kind = 'tax_payment' and f.source_id = ${moneyOperations.id}) or f.id in (select l.file_id from ${fileLinks} l where l.source_kind = 'tax_payment' and l.source_id = ${moneyOperations.id})) order by f.created_at, f.id)`,
+      >`array(select f.name from ${files} f where f.state = 'ready' and ((f.source_kind = 'tax_payment' and f.source_id = ${moneyOperations.id}) or f.id in (select l.file_id from ${fileLinks} l where l.source_kind = 'tax_payment' and l.source_id = ${moneyOperations.id}${feeHidden})) order by f.created_at, f.id)`,
       holderKind: moneyOperations.holderKind,
       holderName: payHolder.shortName,
     })

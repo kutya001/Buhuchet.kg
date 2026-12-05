@@ -405,6 +405,140 @@ describe.skipIf(!databaseAvailable())(
       expect(ReportBulkResult.parse(await archived.json())).toEqual({ done: 0, skipped: 2 });
     });
 
+    it('доработки 05.12.2026, П7: массовые методы — вход, чужая организация и область «Свои» на весь пакет, устаревшая версия; подтверждённый и прежняя версия пропущены, у ждущего подтверждения сдача снята', async () => {
+      const cp = await contractor(f.a.orgId, 'ОсОО «Пакет»', '01512199010046', employee('chief-a'));
+      const assigned = await call('POST', '/api/assignments', owner, {
+        contractorId: cp,
+        reportTypeCode: 'nds',
+        rate: '12 %',
+        fromMonth: '2026-07-01',
+        markPast: false,
+      });
+      expect(assigned.status, await assigned.clone().text()).toBe(201);
+      const [jul, aug, sep] = await Promise.all(
+        ['2026-07-01', '2026-08-01', '2026-09-01'].map((m) => reportOf(cp, 'nds', m)),
+      );
+      const fresh = async (id: string) => ({ id, version: (await card(owner, id)).version });
+      const bulk = async (path: string, cookie: string, body: unknown, status = 200) => {
+        const res = await call('POST', `/api/reports/${path}`, cookie, body);
+        expect(res.status, await res.clone().text()).toBe(status);
+        return res;
+      };
+      const to = (id: string) => ({ responsibleEmployeeId: id });
+
+      // Без входа — 401.
+      for (const [path, extra] of [
+        ['not-required', {}],
+        ['responsible', to(employee('acc-a'))],
+      ] as const)
+        expect(
+          (
+            await apiRequest(f.app, 'POST', `/api/reports/${path}`, '', {
+              items: [await fresh(jul!.id)],
+              ...extra,
+            })
+          ).status,
+        ).toBe(401);
+      // Чужая организация — 404.
+      await bulk(
+        'responsible',
+        ownerB,
+        { items: [await fresh(jul!.id)], ...to(employee('acc-b')) },
+        404,
+      );
+      // Отчёт вне области «Свои» бухгалтера — 404 на весь пакет: свой отчёт в нём тоже не меняется.
+      const mine = await reportOf(cpA, 'nds', '2026-09-01');
+      const mineBefore = await card(acc, mine.id);
+      await bulk(
+        'not-required',
+        acc,
+        { items: [{ id: mine.id, version: mineBefore.version }, await fresh(jul!.id)] },
+        404,
+      );
+      expect(await card(acc, mine.id)).toMatchObject({
+        status: mineBefore.status,
+        version: mineBefore.version,
+      });
+      // «Сменить ответственного» с областью «Свои»: роль «Кадры» с правом «Назначать отчёты».
+      const [hrRole] = await f.t.admin.db
+        .select({ id: schema.roles.id })
+        .from(schema.roles)
+        .where(and(eq(schema.roles.orgId, f.a.orgId), eq(schema.roles.name, 'Кадры')));
+      const grant = { orgId: f.a.orgId, roleId: hrRole!.id, permissionId: 'assign' };
+      await f.t.admin.db.insert(schema.rolePermissions).values(grant);
+      try {
+        const hr = await signIn(f.app, 'hr-a', TEST_PASSWORD);
+        await bulk(
+          'responsible',
+          hr,
+          { items: [await fresh(jul!.id)], ...to(employee('hr-a')) },
+          404,
+        );
+        expect((await card(owner, jul!.id)).responsible?.id).toBe(employee('chief-a'));
+      } finally {
+        await f.t.admin.db
+          .delete(schema.rolePermissions)
+          .where(
+            and(
+              eq(schema.rolePermissions.roleId, hrRole!.id),
+              eq(schema.rolePermissions.permissionId, 'assign'),
+            ),
+          );
+      }
+      // Устаревшая версия — 409, ничего не меняется.
+      const stale = await bulk(
+        'responsible',
+        chief,
+        { items: [{ id: jul!.id, version: jul!.version + 1 }], ...to(employee('acc-a')) },
+        409,
+      );
+      expect((await failure(stale)).code).toBe('record_changed');
+
+      // Июль сдан и подтверждён, август сдан, подтверждён и заменён уточнённым, сентябрь ждёт
+      // подтверждения. Август подтверждён, чтобы прежняя версия не ждала подтверждения: следующий тест
+      // считает ждущие отчёты организации.
+      const submit = async (id: string) =>
+        ReportSaved.parse(
+          await (
+            await act(owner, id, 'submit', {
+              version: (await card(owner, id)).version,
+              date: '2026-10-18',
+              amount: 100_000,
+            })
+          ).json(),
+        );
+      await act(chief, jul!.id, 'confirm', { version: (await submit(jul!.id)).version });
+      await act(chief, aug!.id, 'confirm', { version: (await submit(aug!.id)).version });
+      await act(owner, aug!.id, 'revision', { version: (await card(owner, aug!.id)).version }, 201);
+      await submit(sep!.id);
+      expect(await card(owner, aug!.id)).toMatchObject({ superseded: true });
+
+      const done = await bulk('not-required', owner, {
+        items: await Promise.all([jul!.id, aug!.id, sep!.id].map(fresh)),
+      });
+      expect(ReportBulkResult.parse(await done.json())).toEqual({ done: 1, skipped: 2 });
+      expect(await card(owner, jul!.id)).toMatchObject({ status: 'submitted', mark: 'confirmed' });
+      expect(await card(owner, aug!.id)).toMatchObject({ status: 'submitted', superseded: true });
+      const off = await card(owner, sep!.id);
+      expect(off).toMatchObject({
+        status: 'not_required',
+        submittedOn: null,
+        submittedBy: null,
+      });
+      expect(off.history.find((h) => h.changes.some((c) => c.field === 'bulk'))).toMatchObject({
+        changes: [
+          { field: 'status', from: 'submitted', to: 'not_required' },
+          { field: 'bulk', to: true },
+        ],
+      });
+      // Прежнюю версию не назначить другому.
+      const moved = await bulk('responsible', chief, {
+        items: [await fresh(aug!.id)],
+        ...to(employee('acc-a')),
+      });
+      expect(ReportBulkResult.parse(await moved.json())).toEqual({ done: 0, skipped: 1 });
+    });
+
     it('файл отчёта: загружается в блок «Файлы», сдача с ним; в Файловом менеджере — источник «Отчёт»', async () => {
       const t1 = await reportOf(cpA, 't1m', '2026-08-01');
       await act(acc, t1.id, 'submit', { version: t1.version, date: '2026-10-18' }, 400);
