@@ -571,9 +571,27 @@ test.describe('Доработки 05.12: обязательный файл пр�
     await pick.locator('[data-file-pick-ok]').click();
     await expect(pick).toBeHidden();
     await expect(pay.locator(`[data-link-picked="${kept}"]`)).toBeVisible();
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith(`/api/reports/${oct}/payments`),
+    );
     await pay.locator('[data-money-ok]').click();
+    const savedRes = await saved;
+    expect(savedRes.status(), await savedRes.text()).toBe(200);
+    const { operationId } = (await savedRes.json()) as { operationId: string };
     await expect(pay).toBeHidden();
     await expect(sum(next, 'Оплачено')).toContainText(som('3 000 сом'));
-    await expect.poll(() => paymentsOf(request, oct)).toEqual([{ amount: 300_000, file: kept }]);
+    // Своего файла у оплаты нет: файл контрагента прикреплён к ней ссылкой, без копии (доработки
+    // 16.11, блок 2; прототип — `fPickSave` окна оплаты).
+    await expect.poll(() => paymentsOf(request, oct)).toEqual([{ amount: 300_000, file: null }]);
+    await expect
+      .poll(async () => {
+        const res = await request.get(`/api/files?kind=tax_payment&id=${operationId}`, {
+          maxRetries: 2,
+        });
+        expect(res.status(), await res.text()).toBe(200);
+        const files = (await res.json()) as { items: { name: string; linked: boolean }[] };
+        return files.items.map((f) => [f.name, f.linked]);
+      })
+      .toEqual([[kept, true]]);
   });
 });
