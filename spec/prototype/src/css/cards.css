@@ -270,6 +270,10 @@
 .sm4 .k{font-size:12px;color:var(--muted)}.sm4 b{font-size:18px;font-weight:700}.sm4 .faint,.sm4 .tag{font-size:11.5px}.sm4 .scm{font-size:11.5px}
 .note.sub-pay{flex-wrap:wrap}
 @media (max-width:767px){.sums4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Линия шагов отчёта (доработки 05.12.2026, П2): одна строка на ПК, столбиком на телефоне */
+.sm4 .rl-bs{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.sm4 .btn{max-width:100%}.sm4 b .linkbtn{font:inherit}
+.rl-why{font-size:11.5px;color:var(--faint);line-height:1.3}.sm4 .rl-why{display:block}
+.stl .rl-bs{display:inline-flex;flex-wrap:wrap;gap:6px}.stl .btn.sm{min-height:28px}.rc-st{font-weight:650}.rc-st.red{color:var(--red)}
 
 /* Окно назначения из «Кто что сдаёт» (доработки 03.12.2026): список прошлых периодов под переключателем */
 .mx-per{padding:2px 0 4px 30px}.mx-per .inp{max-width:260px}
