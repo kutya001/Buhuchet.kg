@@ -160,7 +160,7 @@ function pkCpTab(c,cs){const before=pkCpBefore(c);
 function pkCpMount(el,c,cs,draw){const o={cx:c,before:pkCpBefore(c),edit:pkEdit(c),title:c.name};pkMount(el,o,cs.pk,draw);
   if($('#pk-reset',el))$('#pk-reset',el).onclick=()=>{cs.pk=null;draw()};
   if($('#pk-ok',el))$('#pk-ok',el).onclick=()=>{const p=cs.pk;const bases=p.cx.bases;const bch=JSON.stringify(bases)!==JSON.stringify(c.bases||[]);
-    const fin=r=>{cs.pk=null;refreshAll();draw();toast(r?`Отчёты изменены: добавлено ${r.add.length}, снято ${r.rem.length}${r.del?`, удалено отчётов ${r.del}`:''}`:bch?'Основания сохранены':'Без изменений')};
+    const fin=r=>{cs.pk=null;refreshAll();draw();toast(r?`Отчёты изменены: добавлено ${r.add.length}, снято ${r.rem.length}${r.del?`, ${pkDelTxt(r.del,r.past)}`:''}`:bch?'Основания сохранены':'Без изменений')};
     pkConfirm(c,p.sel,{forced:p.forced},r=>{if(bch){c.bases=[...bases];touch(c);log('cp',c.id,'Основания: '+(bases.map(baseLow).join(', ')||'нет'),c.id)}fin(r)})}}
 
 
@@ -210,18 +210,33 @@ function benPickDlg(o){const cx=o.cx;const ugb=ugBens(cx.ugns);const st={tab:'fi
 }
 
 /* ═════════════ Применение выбора к контрагенту ═════════════
-   Снятый отчёт: прошлые периоды не меняются; отчёты текущего и будущих периодов в статусе «К сдаче» без денег и файлов удаляются;
-   отчёты, по которым уже есть движение (статус дальше «К сдаче», деньги, файлы), остаются и доводятся вручную. */
+   Снятый отчёт (доработки 05.12.2026): одно правило для всех периодов — удаляется отчёт «К сдаче» без даты сдачи, оплаты, разнесённых денег и файлов;
+   какие периоды убирать, спрашивают две галочки: «текущего и будущих» (отмечена заранее) и «прошлых, которые не сданы и не оплачены» (снята).
+   Остальные отчёты остаются и доводятся вручную; сданные, «Не требуется» и прежние версии не меняются. */
 function pkCurStart(t){return pstart(t,perOfYm(t,ym(TODAY)))}
-function pkDroppable(c,id){const t=tFor({cp:c.id,t:id});const k=perOwn(T[id])?TODAY.slice(0,8)+'01':pkCurStart(t);
-  return REPORTS.filter(r=>r.cp===c.id&&r.t===id&&!r.superseded&&r.status==='К сдаче'&&!r.subDate&&!(r.paid>0)&&!(r.files||[]).length&&r.pkey>=k&&!OPS.some(o=>(o.alloc||[]).some(x=>x.r===r.id)))}
+const pkBound=(c,id)=>perOwn(T[id])?TODAY.slice(0,8)+'01':pkCurStart(tFor({cp:c.id,t:id}));
+const pkDropOk=r=>r.status==='К сдаче'&&!r.subDate&&!(r.paid>0)&&!(r.files||[]).length&&!OPS.some(o=>(o.alloc||[]).some(x=>x.r===r.id));
+// Отчёты снятых видов: убираемые (cur — текущий и будущие периоды, past — прошлые) и остающиеся с движением (keepCur, keepPast)
+function pkDropCalc(c,ids){const o={cur:[],past:[],keepCur:[],keepPast:[]};
+  ids.forEach(id=>{const k=pkBound(c,id);REPORTS.filter(r=>r.cp===c.id&&r.t===id&&!r.superseded&&OPEN.has(r.status)).forEach(r=>{const f=r.pkey>=k?'cur':'past';(pkDropOk(r)?o[f]:o[f==='cur'?'keepCur':'keepPast']).push(r)})});return o}
+const pkByT=(rs,ids)=>ids.length>1?ids.map(id=>[id,rs.filter(r=>r.t===id).length]).filter(x=>x[1]).map(([id,n])=>`${esc(T[id].short)} — ${n}`).join(', '):'';
+// Блок «Что сделать с уже созданными отчётами»: две галочки, галочка с N = 0 не показывается; «Остаются N» — по отмеченным галочкам
+function pkDropBox(c,ids,st){const d=pkDropCalc(c,ids);
+  const row=(k,lbl,rs)=>rs.length?`<label class="check-row"><input type="checkbox" data-pkdrop="${k}" ${st[k]?'checked':''}><span class="grow">${lbl}: ${rs.length}${pkByT(rs,ids)?`<div class="hint">${pkByT(rs,ids)}</div>`:''}</span></label>`:'';
+  const rows=row('cur','Убрать отчёты текущего и будущих периодов',d.cur)+row('past','Убрать отчёты прошлых периодов, которые не сданы и не оплачены',d.past);
+  const keep=(st.cur?d.keepCur.length:0)+(st.past?d.keepPast.length:0);
+  return `<div class="box flat pk-drop"><p style="margin:0 0 4px"><b>Что сделать с уже созданными отчётами</b></p>${rows||'<div class="hint" style="margin:0">Созданных отчётов, которые можно убрать, нет</div>'}${!st.cur&&d.cur.length?'<div class="hint" style="margin:4px 0 0">Созданные отчёты текущего и будущих периодов останутся и сдаются как обычно; новые периоды не создаются.</div>':''}${keep?`<div class="hint" style="margin:4px 0 0">Остаются ${keep}: по ним уже есть движение (статус, деньги или файлы), их доведите вручную.</div>`:''}</div>`}
+const pkDropBind=(el,st,m)=>$$('[data-pkdrop]',el).forEach(x=>x.onchange=()=>{st[x.dataset.pkdrop]=x.checked;m.draw()});
+// Удалить отчёты одного вида по отмеченным галочкам
+function pkDrop(c,id,st){const d=pkDropCalc(c,[id]);const rs=[...(st.cur?d.cur:[]),...(st.past?d.past:[])];rs.forEach(r=>{const i=REPORTS.indexOf(r);if(i>=0)REPORTS.splice(i,1)});return {del:rs.length,past:st.past?d.past.length:0}}
+const pkDelTxt=(n,m)=>n?`удалено отчётов «К сдаче»: ${n}${m?`, из них за прошлые периоды: ${m}`:''}`:'';
 const pkList=ids=>ids.map(id=>esc(T[id].short)).join(', ').replace(/\.$/,'');
-function pkChangesHtml(c,add,rem){const del=rem.reduce((a,id)=>a+pkDroppable(c,id).length,0);const keep=rem.reduce((a,id)=>a+REPORTS.filter(r=>r.cp===c.id&&r.t===id&&!r.superseded&&OPEN.has(r.status)&&r.due>=TODAY).length,0)-del;
-  return [add.length?`<b>Будет добавлено:</b> ${pkList(add)}. Отчёты создадутся с текущего периода.`:'',rem.length?`<b>Будет снято:</b> ${pkList(rem)}. Удалится несданных отчётов текущего и будущих периодов: ${del}.${keep>0?` Остаются ${keep}: по ним уже есть движение (статус, деньги или файлы), их доведите вручную.`:''} Отчёты прошлых периодов не меняются.`:''].filter(Boolean).join('<br><br>')}
-function pkApply(c,sel,{rates,forced}={}){const cur=new Set(c.assign.filter(a=>!a.to).map(a=>a.t));const add=[...sel].filter(x=>!cur.has(x)),rem=[...cur].filter(x=>!sel.has(x));let del=0;
-  rem.forEach(id=>{const a=c.assign.find(a=>a.t===id&&!a.to);const drop=pkDroppable(c,id);drop.forEach(r=>{const i=REPORTS.indexOf(r);if(i>=0)REPORTS.splice(i,1)});del+=drop.length;if(a)a.to=TODAY;
-    log('cp',c.id,`Снят отчёт: ${T[id].name}${drop.length?` (удалено отчётов «К сдаче»: ${drop.length})`:''}${forced&&forced[id]?` — снял, хотя отчёт ${forced[id]}`:''}`,c.id)});
-  if(add.length)assignTypes(c,add,null,rates||{});touch(c);derive();return {add,rem,del}}
+function pkChangesHtml(c,add,rem){return [add.length?`<b>Будет добавлено:</b> ${pkList(add)}. Отчёты создадутся с текущего периода.`:'',rem.length?`<b>Будет снято:</b> ${pkList(rem)}.`:''].filter(Boolean).join('<br><br>')}
+// drop — галочки окна; без них (окно «Основания изменились») — как раньше: текущий и будущие периоды
+function pkApply(c,sel,{rates,forced,drop}={}){const st=drop||{cur:true,past:false};const cur=new Set(c.assign.filter(a=>!a.to).map(a=>a.t));const add=[...sel].filter(x=>!cur.has(x)),rem=[...cur].filter(x=>!sel.has(x));let del=0,past=0;
+  rem.forEach(id=>{const a=c.assign.find(a=>a.t===id&&!a.to);const x=pkDrop(c,id,st);del+=x.del;past+=x.past;if(a)a.to=TODAY;
+    log('cp',c.id,`Снят отчёт: ${T[id].name}${x.del?` (${pkDelTxt(x.del,x.past)})`:''}${forced&&forced[id]?` — снял, хотя отчёт ${forced[id]}`:''}`,c.id)});
+  if(add.length)assignTypes(c,add,null,rates||{});touch(c);derive();return {add,rem,del,past}}
 // Основание включили или выключили в «Изменить» контрагента: какие отчёты предложить добавить и какие снять (ТЗ «Основания для отчётов», решение заказчика 30.10.2026, продукт п. А-7).
 // Добавить — отчёты, которые отмечаются сами из-за нового основания; снять — назначенные отчёты выключенного основания, если их не требует оставшееся
 function pkBaseDiff(c,bases0){const b1=c.bases||[],on=b1.filter(k=>!bases0.includes(k)),off=bases0.filter(k=>!b1.includes(k));const cur=new Set(c.assign.filter(a=>!a.to).map(a=>a.t));
@@ -240,7 +255,10 @@ function pkBaseDlg(c,pb){const st={add:new Set(pb.add),rem:new Set(pb.rem),done:
 // Подтверждение перед сохранением: что будет добавлено, что снято и сколько отчётов удалится
 function pkConfirm(c,sel,opts,done){const cur=new Set(c.assign.filter(a=>!a.to).map(a=>a.t));const add=[...sel].filter(x=>!cur.has(x)),rem=[...cur].filter(x=>!sel.has(x));
   if(!add.length&&!rem.length){done&&done(null);return}
-  confirmDlg({title:'Изменить отчёты контрагента?',text:pkChangesHtml(c,add,rem),ok:'Сохранить',danger:rem.length>0,run:()=>{const r=pkApply(c,sel,opts);done&&done(r)}})}
+  const st={cur:true,past:false};
+  const m0=openModal({noMax:true,live:true,render:m=>({title:'Изменить отчёты контрагента?',body:`<p style="margin:0;color:var(--muted);line-height:1.55">${pkChangesHtml(c,add,rem)}</p>${rem.length?pkDropBox(c,rem,st):''}`,
+    foot:`<button class="btn ghost" data-close>Отмена</button><button class="btn ${rem.length?'danger':'cta'}" id="cf-ok">Сохранить</button>`,
+    mount(el){pkDropBind(el,st,m);$('#cf-ok',el).onclick=()=>{m.close();const r=pkApply(c,sel,Object.assign({},opts,{drop:st}));done&&done(r)}}})});m0.el.classList.add('cfm')}
 // С областью «Свои» в «Отчетах для сдачи» назначать отчёты можно только своим контрагентам (ТЗ «Роли», решение заказчика 27.10.2026)
 const pkEdit=c=>!c.archived&&(can('createCp')||can('assign'))&&(seeAll('reports')||c.resp===S.me);
 // «Подобрать отчёты» из списка и меню открывает карточку контрагента на вкладке «Подбор отчётов»
