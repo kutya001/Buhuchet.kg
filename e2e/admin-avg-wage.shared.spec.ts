@@ -177,7 +177,10 @@ test.describe('Админка: «Среднемесячная зарплата»
       // ПК и телефона (общая база), ставка — своя у запуска: строка истории прежнего прогона не подойдёт.
       const rateFrom = isMobile ? '2031-02-01' : '2031-01-01';
       const rateDay = isMobile ? '01.02.2031' : '01.01.2031';
-      const pct = `7,${10 + (Date.now() % 90)}`;
+      // Обе цифры после запятой — не ноль: экран пишет ставку без нулей на конце (7,90 → «7,9 %»),
+      // и строка «7,90 %» в блоке ставок и в истории не нашлась бы (docs/typical-mistakes.md № 111).
+      const n = Date.now();
+      const pct = `7,${1 + (n % 9)}${1 + (Math.floor(n / 9) % 9)}`;
       await tab.locator('[data-smz-rate-add]').click();
       const rateNew = page.getByRole('dialog', { name: 'Новая ставка взноса ИП за себя' });
       await rateNew.locator('[data-smz-rate-field="from"]').fill(rateFrom);
