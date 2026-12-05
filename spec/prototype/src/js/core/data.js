@@ -613,6 +613,8 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     const g=(R.dictGroups||[]).find(x=>x.group==='Налоги и отчёты'),rg=(r.dictGroups||[]).find(x=>x.group==='Налоги и отчёты'),nt=rg&&rg.tabs.find(x=>x.tab==='Среднемесячная зарплата');
     if(g&&nt&&!g.tabs.some(x=>x.tab===nt.tab)){const i=g.tabs.findIndex(x=>x.tab==='Акты и редакции');g.tabs.splice(i<0?g.tabs.length:i+1,0,structuredClone(nt))}
     const a=(R.kbArticles||[]).findIndex(x=>x.id==='a8'),b=(r.kbArticles||[]).find(x=>x.id==='a8');if(b&&a>=0&&R.kbArticles[a]._ua==='2026-12-04 10:56')R.kbArticles[a]=structuredClone(b)}
+  // Доработки 05.12.2026 (снятие отчёта — вопрос об уже созданных отчётах): статья a8 из refDB.json, если её не меняли
+  if(!db.meta.drop0512){db.meta.drop0512=1;const R=db.ref,a=(R.kbArticles||[]).findIndex(x=>x.id==='a8'),b=(r.kbArticles||[]).find(x=>x.id==='a8');if(b&&a>=0&&R.kbArticles[a]._ua==='2026-12-04 19:30')R.kbArticles[a]=structuredClone(b)}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   if(db.organization&&db.organization.repConfirm==null)db.organization.repConfirm=true;
   if(db.organization&&db.organization.taskConfirm==null)db.organization.taskConfirm=true;

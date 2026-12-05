@@ -226,10 +226,14 @@ function dueEditDlg(r){const t=tR(r);const rs=DICT.reasons.items.filter(x=>x.act
   openModal({form:true,render:()=>({title:'Изменить срок сдачи',sub:`${esc(CPM[r.cp].name)} · ${esc(t.short)} ${esc(r.plabel)}`,body:`<div class="form">${fld('Новый срок',inp('de-d',r.due,'type="date"'),{req:true,id:'de-d',hint:'Сейчас: '+fmtD(r.due)+(r.dueBase!==r.due?' · по закону '+fmtD(r.dueBase):'')})}${fld('Причина',sel('de-r',rs,rs[0]),{req:true,id:'de-r'})}${fld('Комментарий',inp('de-c',''),{id:'de-c',full:true})}</div>`,
     foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="de-ok">Сохранить</button>',
     mount(el,m){$('#de-ok',el).onclick=()=>{const d=val(el,'de-d');if(!setErr(el,'de-d',d?'':'Укажите дату'))return;if(d===r.due){m.close();return}const why=val(el,'de-r'),cm=val(el,'de-c');log('r',r.id,`Срок сдачи: ${fmtD(r.due)} → ${fmtD(d)} (${why}${cm?', '+cm:''})`,r.cp);r.due=d;r.dueManual=true;touch(r);m.close();derive();refreshAll();toast('Срок сдачи изменён')}}})})}
+// «Снять назначение» (доработки 05.12.2026): те же две галочки и правило, что в «Подборе отчётов» (pkDropBox, src/js/modules/report-pick.js) — отчёты без движения удаляются, а не получают «Не требуется»
 function unassignDlg(c,ids,done){
-  const names=ids.map(id=>T[id].short).join(', ');const fut=REPORTS.filter(r=>r.cp===c.id&&ids.includes(r.t)&&OPEN.has(r.status)&&r.due>=TODAY).length;
-  confirmDlg({title:`Снять назначение: ${esc(names)}?`,text:`${esc(c.name)} больше не сдаёт ${esc(names)} с сегодняшнего дня. Будущих несданных отчётов: ${fut}, они получат статус «Не требуется». Сданные отчёты останутся.`,ok:'Снять',danger:true,run:()=>{
-    ids.forEach(id=>{const a=c.assign.find(a=>a.t===id&&!a.to);if(a)a.to=TODAY;REPORTS.filter(r=>r.cp===c.id&&r.t===id&&OPEN.has(r.status)&&r.due>=TODAY).forEach(r=>r.status='Не требуется');log('cp',c.id,`Снято назначение: ${T[id].name}`,c.id)});done&&done();refreshAll();toast('Назначение снято')}});
+  const names=ids.map(id=>T[id].short).join(', ');const st={cur:true,past:false};
+  const m0=openModal({noMax:true,live:true,render:m=>({title:`Снять назначение: ${esc(names)}?`,body:`<p style="margin:0;color:var(--muted);line-height:1.55">${esc(c.name)} больше не сдаёт ${esc(names)} с сегодняшнего дня. Сданные отчёты останутся.</p>${pkDropBox(c,ids,st)}`,
+    foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn danger" id="cf-ok">Снять</button>',
+    mount(el){pkDropBind(el,st,m);$('#cf-ok',el).onclick=()=>{m.close();let del=0,past=0;
+      ids.forEach(id=>{const a=c.assign.find(a=>a.t===id&&!a.to);if(a)a.to=TODAY;const x=pkDrop(c,id,st);del+=x.del;past+=x.past;log('cp',c.id,`Снято назначение: ${T[id].name}${x.del?` (${pkDelTxt(x.del,x.past)})`:''}`,c.id)});
+      touch(c);derive();done&&done();refreshAll();toast(`Назначение снято${del?`; ${pkDelTxt(del,past)}`:''}`)}}})});m0.el.classList.add('cfm')
 }
 function typeChips(id,c,selected){
   return `<div class="chipsel" id="${id}">${RT.filter(t=>ORG.types[t.id]&&ORG.types[t.id].on&&(t.active!==false||selected.has(t.id))).map(t=>{const why=compatible(t,c);const fit=!why&&gkFitType(t,c);return `<button type="button" data-t="${t.id}" class="${selected.has(t.id)?'on':''} ${fit?'gkfit':''}" ${why&&!selected.has(t.id)?'disabled':''} title="${esc(why||(fit?'Подходит по ГКЭД · ':'')+t.name+' · '+t.organ+' · '+ruleText(t))}">${selected.has(t.id)?ic('check','sm'):''}${esc(t.short)}${fit?'<i class="gk-dot" aria-label="Подходит по ГКЭД"></i>':''}</button>`}).join('')}</div>`}
