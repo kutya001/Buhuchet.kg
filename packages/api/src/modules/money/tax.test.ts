@@ -573,27 +573,25 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
     expect(c.money!.needPayFile).toBe(true);
 
     // Неверное число файлов и неверное значение настройки — 400 до записи.
-    for (const files of [-1, 1.5, MONEY_FILES_MAX + 1, '1'])
-      expect(
-        (
-          await call('POST', `/api/reports/${nds.id}/payments`, acc, {
-            version: c.version,
-            amount: som(3000),
-            date: '2026-10-18',
-            self: true,
-            files,
-          })
-        ).status,
-      ).toBe(400);
+    // Код ответа — схемы, а не `payment_file_required`: требование у контрагента уже включено.
+    for (const files of [-1, 1.5, MONEY_FILES_MAX + 1, '1']) {
+      const bad = await call('POST', `/api/reports/${nds.id}/payments`, acc, {
+        version: c.version,
+        amount: som(3000),
+        date: '2026-10-18',
+        self: true,
+        files,
+      });
+      expect(bad.status).toBe(400);
+      expect((await failure(bad)).code).toBe('validation_failed');
+    }
     const fresh = await money(owner, cp);
-    expect(
-      (
-        await call('PATCH', `/api/contractors/${cp}/money-settings`, owner, {
-          version: fresh.contractor.version,
-          needPayFile: 'yes',
-        })
-      ).status,
-    ).toBe(400);
+    const badFlag = await call('PATCH', `/api/contractors/${cp}/money-settings`, owner, {
+      version: fresh.contractor.version,
+      needPayFile: 'yes',
+    });
+    expect(badFlag.status).toBe(400);
+    expect((await failure(badFlag)).code).toBe('validation_failed');
 
     // «Оплатил контрагент сам» без файла — 400 у поля файлов.
     const selfNoFile = await call('POST', `/api/reports/${nds.id}/payments`, acc, {
