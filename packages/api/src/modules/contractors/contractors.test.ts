@@ -170,7 +170,31 @@ describe.skipIf(!databaseAvailable())('Контрагенты: методы API'
         needPayFile: false,
       });
       // По умолчанию — выключены.
-      expect(await created(owner)).toMatchObject({ needReceiptFile: false, needPayFile: false });
+      const plain = await created(owner);
+      expect(plain).toMatchObject({ needReceiptFile: false, needPayFile: false });
+
+      // Скрытый столбец «Файл к оплате налога обязателен»: фильтр «Да» / «Нет» и значения.
+      const listed = async (vals: string[]) =>
+        ContractorList.parse(
+          await (
+            await get(
+              owner,
+              `/api/contractors?size=all&filters=${encodeURIComponent(
+                JSON.stringify({ needPayFile: { type: 'enum', vals } }),
+              )}`,
+            )
+          ).json(),
+        ).items.map((r) => r.id);
+      const yes = await listed(['yes']);
+      expect(yes).toContain(both.id);
+      expect(yes).not.toContain(plain.id);
+      const no = await listed(['no']);
+      expect(no).toContain(plain.id);
+      expect(no).not.toContain(both.id);
+      const values = ListValues.parse(
+        await (await get(owner, '/api/contractors/values?col=needPayFile')).json(),
+      );
+      expect(values.items.map((v) => v.label)).toEqual(expect.arrayContaining(['Да', 'Нет']));
     } finally {
       await features({ fee: true });
     }

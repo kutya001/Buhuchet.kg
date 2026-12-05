@@ -7,6 +7,7 @@ import {
   ContractorMoney,
   FileManagerList,
   FileUploadTicket,
+  MONEY_FILES_MAX,
   PaymentSaved,
   ReceiptForm,
   ReceiptSaved,
@@ -570,6 +571,29 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
     expect(await cpCard.json()).toMatchObject({ needPayFile: true });
     let c = await card(acc, nds.id);
     expect(c.money!.needPayFile).toBe(true);
+
+    // Неверное число файлов и неверное значение настройки — 400 до записи.
+    for (const files of [-1, 1.5, MONEY_FILES_MAX + 1, '1'])
+      expect(
+        (
+          await call('POST', `/api/reports/${nds.id}/payments`, acc, {
+            version: c.version,
+            amount: som(3000),
+            date: '2026-10-18',
+            self: true,
+            files,
+          })
+        ).status,
+      ).toBe(400);
+    const fresh = await money(owner, cp);
+    expect(
+      (
+        await call('PATCH', `/api/contractors/${cp}/money-settings`, owner, {
+          version: fresh.contractor.version,
+          needPayFile: 'yes',
+        })
+      ).status,
+    ).toBe(400);
 
     // «Оплатил контрагент сам» без файла — 400 у поля файлов.
     const selfNoFile = await call('POST', `/api/reports/${nds.id}/payments`, acc, {

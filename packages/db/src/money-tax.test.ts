@@ -563,17 +563,21 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     const setNeed = (needPayFile: boolean) =>
       inA((tx) => tx.update(contractors).set({ needPayFile }).where(eq(contractors.id, cpOrg)));
     await setNeed(true);
-    expect(await needOf()).toBe(true);
-    await expect(pay(aug.id, { amount: som(200), self: true })).rejects.toEqual(
-      refused('payment_file_required', 400),
-    );
-    expect(await rowOf(aug.id)).toMatchObject({ paid: 0 });
-    // Без «Файлов в карточках» файл приложить некуда — требование не действует (прототип: `feat('files')`).
-    await pay(aug.id, { amount: som(200), self: true, filesOn: false });
-    // С файлом (новым или «Из файлов контрагента») — сохраняется.
-    await pay(aug.id, { amount: som(1_000), self: true, files: 1 });
-    expect(await rowOf(aug.id)).toMatchObject({ paid: som(1_200), paymentStatus: 'paid' });
-    await setNeed(false);
+    // Требование снимается и при падении посередине: следующие оплаты файла — у того же контрагента.
+    try {
+      expect(await needOf()).toBe(true);
+      await expect(pay(aug.id, { amount: som(200), self: true })).rejects.toEqual(
+        refused('payment_file_required', 400),
+      );
+      expect(await rowOf(aug.id)).toMatchObject({ paid: 0 });
+      // Без «Файлов в карточках» файл приложить некуда — требование не действует (прототип: `feat('files')`).
+      await pay(aug.id, { amount: som(200), self: true, filesOn: false });
+      // С файлом (новым или «Из файлов контрагента») — сохраняется.
+      await pay(aug.id, { amount: som(1_000), self: true, files: 1 });
+      expect(await rowOf(aug.id)).toMatchObject({ paid: som(1_200), paymentStatus: 'paid' });
+    } finally {
+      await setNeed(false);
+    }
   });
 
   it('поступление: проверки детализации, файла и архива', async () => {
