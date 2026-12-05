@@ -122,7 +122,8 @@ function opEditDlg(d){const k=opKind(d),x=d.ref;const L=opLock(d,'edit');if(L)re
       const ch=[];if(Math.abs(s1-s0)>0.001)ch.push(`сумма ${sgn(sg0)}${fmtM(a0)} → ${sgn(sg)}${fmtM(n)} сом`);if(dt!==x.date)ch.push(`дата ${fmtD(x.date)} → ${fmtD(dt)}`);
       if(acc&&acc!==x.holder)ch.push(`счёт: ${accName(x.holder)} → ${accName(acc)}`);
       const files=[...$('#oe-f',el).files].map(f=>f.name),nch=note!==note0;
-      const ok=[setErr(el,'oe-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':lim.max!=null&&n>lim.max+0.001?lim.msg:k==='corr'&&s1-s0<-0.001&&s0-s1>c.avail+0.001?`Уменьшить остаток можно не больше чем на ${som(c.avail)}: столько денег контрагента не потрачено`:''),
+      const pp=k==='pay'&&!partPayOn()&&n<a0-0.001&&(()=>{const r=REPORTS.find(y=>y.id===x.report);if(!r||!(r.sum>0)||schedule(r).length>1)return false;const np=r.paid-a0+n;return np>0.001&&np<r.sum-0.001})();
+      const ok=[setErr(el,'oe-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':lim.max!=null&&n>lim.max+0.001?lim.msg:pp?PARTPAY_ERR:k==='corr'&&s1-s0<-0.001&&s0-s1>c.avail+0.001?`Уменьшить остаток можно не больше чем на ${som(c.avail)}: столько денег контрагента не потрачено`:''),
         setErr(el,'oe-date',!dt?'Укажите дату':dt>TODAY?'Дата не может быть позже сегодняшней':['pay','bonus','refund'].includes(k)&&CLOSED.has(ym(dt))?'Этот месяц закрыт: перенести операцию в него нельзя':''),
         setErr(el,'oe-why',ch.length&&!why?'Укажите причину: меняется '+ch.map(s=>s.split(/[ :]/)[0]).join(', '):'')].every(Boolean);if(!ok)return;
       if(!ch.length&&!nch&&!files.length){m.close();return toast('Без изменений')}

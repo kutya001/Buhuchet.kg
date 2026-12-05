@@ -32,6 +32,12 @@ describe('«Показать как»: элементы прототипа на 
     expect(productTarget('#rc-main')).toContain('[data-report-button="submit"]');
     expect(productTarget('#rc-main')).toContain('[data-report-button="confirm"]');
     expect(productTarget('#rc-main')).toContain('[data-report-button="amount"]');
+    // Прототип v195: «Сдать», «Подтвердить» и «Оплатить» карточки отчёта — до переноса кнопки внизу
+    // карточки (п. О-147).
+    expect(productTarget('#rl-sub')).toContain('[data-report-button="submit"]');
+    expect(productTarget('#rl-sub')).toContain('[data-report-button="amount"]');
+    expect(productTarget('#rl-conf')).toBe('[data-window-foot] [data-report-button="confirm"]');
+    expect(productTarget('#rl-pay')).toBe('[data-window-foot] [data-report-button="pay"]');
     // Карточка контрагента: «сменить» ответственного и блок «Страница контрагента».
     expect(productTarget('#cp-resp')).toBe('[data-cp-resp]');
     // Блок свёрнут (v137): цель — сам блок, а кнопки у свёрнутого — строка, которая его раскрывает.
