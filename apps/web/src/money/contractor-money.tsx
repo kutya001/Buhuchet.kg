@@ -659,8 +659,10 @@ export function useMoneySettingsItems(c: Contractor): KeyValueItem[] {
       id: 'pays-to',
       label: t('money.cp.pays_to'),
       value: edit ? (
+        // Не шире своей ячейки, как `.inp` прототипа (`width: 100%`): на телефоне строка встаёт в пару
+        // с «Файлом при оплате налога» (`packKvItems`), и список шириной по варианту вылез бы за карточку.
         <select
-          className={`${inputClass({ full: false })} min-h-[30px] w-auto cursor-pointer px-2 py-[3px]`}
+          className={`${inputClass({ full: false })} min-h-[30px] w-auto max-w-full cursor-pointer px-2 py-[3px]`}
           aria-label={t('money.cp.pays_to')}
           data-money-pays-to=""
           value={c.paysTo}
