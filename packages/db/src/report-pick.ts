@@ -262,10 +262,12 @@ export async function reportPickDetails(
 
 /**
  * Отчёты, которые снятие вида удаляет (прототип pkDroppable): текущего и будущих периодов, в статусе «К
- * сдаче», без даты сдачи, без файлов — своих и прикреплённых ссылкой (последняя версия — и уточнённый),
- * без денег — оплаты или возврата по отчёту и части поступления, разнесённой на него (прототип `paid` и
- * `alloc`; отменённая операция тоже держит отчёт: на него ссылается её строка); у вида с периодичностью
- * в назначении и у разового — с текущего месяца. Изменённый вручную срок движением не считается (ТЗ:
+ * сдаче», без даты сдачи, без файлов (последняя версия — и уточнённый), без денег: «Оплачено» ноль
+ * (прототип `paid`; уточнённый получает его от прежней версии) и нет части поступления, разнесённой на
+ * отчёт (прототип `alloc`); у вида с периодичностью в назначении и у разового — с текущего месяца.
+ * Строже прототипа (docs/deviations.md п. О-142): держат отчёт и оплата или возврат по нему, даже
+ * отменённые (строка операции ссылается на отчёт внешним ключом), и файл контрагента, прикреплённый
+ * ссылкой. Изменённый вручную срок движением не считается (ТЗ:
  * «статус дальше «К сдаче», деньги, файлы») — журнал сроков удаляется вместе с отчётом. Отчёт с
  * движением остаётся: окно говорит «Остаются N… доведите вручную».
  */
@@ -273,7 +275,7 @@ export async function reportPickDetails(
 const reportIdRef = sql.raw(`"${getTableName(reports)}"."id"`);
 const noFiles = sql`not exists (select 1 from ${files} f where f.source_id = ${reportIdRef} and f.state <> 'deleted')`;
 const noLinkedFiles = sql`not exists (select 1 from ${fileLinks} l where l.source_kind = 'report' and l.source_id = ${reportIdRef})`;
-// ОТКЛОНЕНИЕ: docs/deviations.md#О-142 — отменённая операция тоже держит отчёт.
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-142 — ссылка на файл и отменённая оплата тоже держат отчёт.
 const noMoney = sql`not exists (select 1 from ${moneyOperations} o where o.report_id = ${reportIdRef}) and not exists (select 1 from ${moneyAllocations} m where m.report_id = ${reportIdRef})`;
 
 async function droppableReports(
@@ -302,6 +304,7 @@ async function droppableReports(
           eq(reports.status, 'todo'),
           isNull(reports.submittedOn),
           gte(reports.periodStart, from),
+          eq(reports.paid, 0),
           noFiles,
           noLinkedFiles,
           noMoney,

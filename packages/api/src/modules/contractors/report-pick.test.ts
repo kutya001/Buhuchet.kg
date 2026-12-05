@@ -443,6 +443,18 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
     expect(await removal(other.id)).toMatchObject({ deleted: 1, kept: 1 });
     await applied(owner, other.id, { assigned: ['nds'], codes: [], forced: ['nds'] });
     expect(await reportsOf(other.id, 'nds')).toEqual(['2026-11-01']);
+
+    // Уточнённый «К сдаче» с «Оплачено» от прежней версии (прототип `!(r.paid>0)`): операции денег
+    // ссылаются на прежнюю, а у него самого их нет — всё равно остаётся.
+    const third = await created();
+    await applied(owner, third.id, { assigned: [], codes: ['nds'] });
+    await f.t.admin.db
+      .update(schema.reports)
+      .set({ revision: 1, paid: 100_000 })
+      .where(eq(schema.reports.id, await reportOf(third.id, '2026-11-01')));
+    expect(await removal(third.id)).toMatchObject({ deleted: 1, kept: 1 });
+    await applied(owner, third.id, { assigned: ['nds'], codes: [], forced: ['nds'] });
+    expect(await reportsOf(third.id, 'nds')).toEqual(['2026-11-01']);
   });
 
   it('основания из шапки окна: с правом «Создавать и изменять контрагентов» и версией записи, в истории', async () => {
