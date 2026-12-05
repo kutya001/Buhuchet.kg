@@ -18,8 +18,11 @@ import {
   type PickSection,
 } from '@buhuchet/domain';
 import {
+  REPORT_DROP_DEFAULT,
   ReportPickApplied,
   ReportPickPreview,
+  type ReportDrop,
+  type ReportDropCounts,
   type ReportPickContext,
   type ReportPickRequest,
   type ReportType,
@@ -52,6 +55,7 @@ import { periodOwn, TypeDesc } from '../dicts/type-guide';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { CompatNote, pickHelp } from '../reports/compat-help';
+import { DropConfirmDialog, droppedText } from '../reports/report-drop';
 import { pickDictOf, pickSubjectOf, reportPickQuery } from './report-pick-data';
 
 /*
@@ -1004,6 +1008,8 @@ export function ReportPickTab({
     node: ReactNode;
     danger: boolean;
     open: boolean;
+    counts: ReportDropCounts | null;
+    n: number;
   } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -1035,7 +1041,7 @@ export function ReportPickTab({
     void client.invalidateQueries({ queryKey: ['contractors'] });
   };
 
-  const save = async () => {
+  const save = async (drop: ReportDrop = REPORT_DROP_DEFAULT) => {
     setBusy(true);
     const res = await callApi(() =>
       api.api.contractors[':id']['report-pick'].$put({
@@ -1045,6 +1051,7 @@ export function ReportPickTab({
           codes: [...st.sel],
           ...(basesChanged ? { bases: [...st.bases], version: data.version ?? 0 } : {}),
           forced: remove.filter((c) => st.forced.has(c)),
+          drop,
         },
       }),
     );
@@ -1060,7 +1067,7 @@ export function ReportPickTab({
     toast(
       done.add.length || done.remove.length
         ? t('cp.pick.ui.done', { add: done.add.length, remove: done.remove.length }) +
-            (done.deleted ? t('cp.pick.ui.done_deleted', { n: done.deleted }) : '')
+            (done.deleted ? `, ${droppedText(t, done.deleted, done.past)}` : '')
         : basesChanged
           ? t('cp.pick.ui.bases_saved')
           : t('cp.pick.ui.unchanged'),
@@ -1068,14 +1075,14 @@ export function ReportPickTab({
     );
   };
 
-  // Что удалится, считает сервер: текущие и будущие «К сдаче» без движения; остальное остаётся.
+  // Уже созданные отчёты снимаемых видов считает сервер (прототип v193 pkDropBox): какие можно убрать
+  // по галочкам окна и сколько остаётся «с движением».
   const apply = async () => {
     if (!add.length && !remove.length) {
       await save();
       return;
     }
-    let deleted = 0;
-    let kept = 0;
+    let counts: ReportDropCounts | null = null;
     if (remove.length) {
       setBusy(true);
       const res = await callApi(() =>
@@ -1089,11 +1096,13 @@ export function ReportPickTab({
         toast(errorText(res.error), { bad: true, icon: 'alert' });
         return;
       }
-      ({ deleted, kept } = ReportPickPreview.parse(res.data));
+      counts = ReportPickPreview.parse(res.data);
     }
-    setConfirm({
+    setConfirm((x) => ({
       open: true,
       danger: remove.length > 0,
+      counts,
+      n: (x?.n ?? 0) + 1,
       node: (
         <div className="flex flex-col gap-3" data-pick-confirm="">
           {add.length ? (
@@ -1105,14 +1114,12 @@ export function ReportPickTab({
           {remove.length ? (
             <p className="m-0">
               <b>{t('cp.pick.ui.confirm_remove')}</b>{' '}
-              {t('cp.pick.ui.confirm_remove_text', { names: typeList(remove, cat), n: deleted })}
-              {kept > 0 ? t('cp.pick.ui.confirm_kept', { n: kept }) : ''}
-              {t('cp.pick.ui.confirm_past')}
+              {t('cp.pick.ui.confirm_remove_text', { names: typeList(remove, cat) })}
             </p>
           ) : null}
         </div>
       ),
-    });
+    }));
   };
 
   return (
@@ -1157,14 +1164,17 @@ export function ReportPickTab({
         )}
       </div>
       {confirm ? (
-        <ConfirmDialog
+        <DropConfirmDialog
+          key={`pick-${confirm.n}`}
           open={confirm.open}
           onClose={() => setConfirm({ ...confirm, open: false })}
           title={t('cp.pick.ui.confirm_title')}
           text={confirm.node}
+          counts={confirm.counts}
+          name={(code) => cat.type(code)?.shortName ?? code}
           ok={t('btn.save')}
           danger={confirm.danger}
-          onConfirm={() => void save()}
+          onConfirm={(drop) => void save(drop)}
         />
       ) : null}
     </div>

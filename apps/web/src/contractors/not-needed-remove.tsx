@@ -1,19 +1,26 @@
 'use client';
 
-import { ReportPickApplied, ReportPickPreview } from '@buhuchet/shared';
-import { ConfirmDialog, useToast } from '@buhuchet/ui';
+import {
+  ReportPickApplied,
+  ReportPickPreview,
+  type ReportDrop,
+  type ReportDropCounts,
+} from '@buhuchet/shared';
+import { useToast } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { api, callApi } from '../api-client';
 import { catalogQuery } from '../dicts/dicts-data';
 import { useErrorText, useT } from '../l10n/provider';
+import { DropConfirmDialog, droppedText } from '../reports/report-drop';
 import { useContractorsRefresh } from './contractor-data';
 
 /**
  * «Снять» у заметки «По статусу «…» не нужны» в блоке «Сдаёт отчёты» карточки (ТЗ «Подбор отчётов»;
- * прототип pkNotNeededNote с `data-nnrm` → pkConfirm): сервер считает, сколько отчётов удалится, окно
- * спрашивает, как «Применить» во вкладке «Подбор отчётов» (pkConfirm: «Сохранить», красная), и снимает
- * виды тем же методом; итог — «Снято отчётов: N».
+ * прототип v193 pkNotNeededNote с `data-nnrm` → pkConfirm): сервер считает уже созданные отчёты, окно
+ * спрашивает, как «Применить» во вкладке «Подбор отчётов» (pkConfirm: «Сохранить», красная, блок «Что
+ * сделать с уже созданными отчётами»), и снимает виды тем же методом с отмеченными галочками; итог —
+ * «Снято отчётов: N; удалено отчётов «К сдаче»: M…».
  */
 export function useNotNeededRemove(
   contractorId: string,
@@ -24,9 +31,14 @@ export function useNotNeededRemove(
   const errorText = useErrorText();
   const refresh = useContractorsRefresh();
   const catalog = useQuery(catalogQuery).data;
-  const [ask, setAsk] = useState<{ codes: string[]; text: string; open: boolean } | null>(null);
-  const names = (codes: readonly string[]) =>
-    codes.map((c) => catalog?.type(c)?.shortName ?? c).join(', ');
+  const [ask, setAsk] = useState<{
+    codes: string[];
+    counts: ReportDropCounts;
+    open: boolean;
+    n: number;
+  } | null>(null);
+  const name = (code: string) => catalog?.type(code)?.shortName ?? code;
+  const names = (codes: readonly string[]) => codes.map(name).join(', ');
   const keep = (codes: readonly string[]) => assigned.filter((c) => !codes.includes(c));
 
   const onRemove = (codes: string[]) => {
@@ -38,41 +50,45 @@ export function useNotNeededRemove(
         }),
       );
       if (!res.ok) return toast(errorText(res.error), { bad: true, icon: 'alert' });
-      const { deleted, kept } = ReportPickPreview.parse(res.data);
-      setAsk({
-        codes,
-        open: true,
-        text:
-          `${t('cp.pick.ui.confirm_remove')} ` +
-          t('cp.pick.ui.confirm_remove_text', { names: names(codes), n: deleted }) +
-          (kept > 0 ? t('cp.pick.ui.confirm_kept', { n: kept }) : '') +
-          t('cp.pick.ui.confirm_past'),
-      });
+      const counts = ReportPickPreview.parse(res.data);
+      setAsk((x) => ({ codes, counts, open: true, n: (x?.n ?? 0) + 1 }));
     })();
   };
 
-  const remove = async (codes: readonly string[]) => {
+  const remove = async (codes: readonly string[], drop: ReportDrop) => {
     const res = await callApi(() =>
       api.api.contractors[':id']['report-pick'].$put({
         param: { id: contractorId },
-        json: { assigned: [...assigned], codes: keep(codes) },
+        json: { assigned: [...assigned], codes: keep(codes), drop },
       }),
     );
     refresh();
     if (!res.ok) return toast(errorText(res.error), { bad: true, icon: 'alert' });
     const done = ReportPickApplied.parse(res.data);
-    toast(t('cp.card.asg.removed', { n: done.remove.length }), { icon: 'check' });
+    const deleted = droppedText(t, done.deleted, done.past);
+    toast(t('cp.card.asg.removed', { n: done.remove.length }) + (deleted ? `; ${deleted}` : ''), {
+      icon: 'check',
+    });
   };
 
   const dialog = ask ? (
-    <ConfirmDialog
+    <DropConfirmDialog
+      key={`nnrm-${ask.n}`}
       open={ask.open}
       onClose={() => setAsk({ ...ask, open: false })}
       title={t('cp.pick.ui.confirm_title')}
-      text={ask.text}
+      text={
+        <>
+          <b>{t('cp.pick.ui.confirm_remove')}</b>{' '}
+          {t('cp.pick.ui.confirm_remove_text', { names: names(ask.codes) })}
+        </>
+      }
+      counts={ask.counts}
+      name={name}
       ok={t('btn.save')}
       danger
-      onConfirm={() => void remove(ask.codes)}
+      onConfirm={(drop) => void remove(ask.codes, drop)}
+      data-pick-confirm=""
     />
   ) : null;
   return { onRemove, dialog };

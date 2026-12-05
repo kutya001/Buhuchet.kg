@@ -288,6 +288,7 @@ export const CONTRACTORS_TEXTS = {
   'cp.pick.status_due.pay': { ru: '; уплата — {rule}', section: S },
   'cp.pick.history.removed': { ru: 'Снят в «Подборе отчётов»', section: S },
   'cp.pick.history.deleted_n': { ru: '; удалено отчётов «К сдаче»: {n}', section: S },
+  'cp.pick.history.past_n': { ru: ', из них за прошлые периоды: {m}', section: S },
   'cp.pick.history.forced': { ru: ' — снял, хотя отчёт {must}', section: S },
   'cp.pick.history.report_deleted': {
     ru: 'Вид снят в «Подборе отчётов»: отчёт «К сдаче» удалён',
@@ -409,17 +410,8 @@ export const CONTRACTORS_TEXTS = {
     section: S,
   },
   'cp.pick.ui.confirm_remove': { ru: 'Будет снято:', section: S },
-  'cp.pick.ui.confirm_remove_text': {
-    ru: '{names}. Удалится несданных отчётов текущего и будущих периодов: {n}.',
-    section: S,
-  },
-  'cp.pick.ui.confirm_kept': {
-    ru: ' Остаются {n}: по ним уже есть движение (статус, деньги или файлы), их доведите вручную.',
-    section: S,
-  },
-  'cp.pick.ui.confirm_past': { ru: ' Отчёты прошлых периодов не меняются.', section: S },
+  'cp.pick.ui.confirm_remove_text': { ru: '{names}.', section: S },
   'cp.pick.ui.done': { ru: 'Отчёты изменены: добавлено {add}, снято {remove}', section: S },
-  'cp.pick.ui.done_deleted': { ru: ', удалено отчётов {n}', section: S },
   'cp.pick.ui.bases_saved': { ru: 'Основания сохранены', section: S },
   'cp.pick.ui.unchanged': { ru: 'Без изменений', section: S },
   'cp.pick.ui.load_error': {

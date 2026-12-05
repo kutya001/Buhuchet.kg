@@ -76,7 +76,7 @@ export function BaseChangesDialog({
       part === 'add'
         ? t('cp.base.added', { names: r.add.map(short).join(', ') })
         : t('cp.base.removed', { names: r.remove.map(short).join(', ') }) +
-          (r.deleted ? t('cp.pick.ui.done_deleted', { n: r.deleted }) : '');
+          (r.deleted ? t('cp.base.removed_deleted', { n: r.deleted }) : '');
     const next = { ...done, [part]: text };
     setDone(next);
     if (Object.keys(next).length === want) {

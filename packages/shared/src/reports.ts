@@ -121,8 +121,36 @@ export const AssignmentUpdate = z.strictObject({
 });
 export type AssignmentUpdate = z.infer<typeof AssignmentUpdate>;
 
-/** «Снять назначение»: с сегодняшнего дня. */
-export const AssignmentEnd = z.strictObject({ version: RecordVersion });
+/**
+ * Галочки «Что сделать с уже созданными отчётами» (ТЗ «Доработки 05.12.2026: снятие отчёта у контрагента»,
+ * П1, П4; прототип v193 `pkDropBox`): убрать отчёты текущего и будущих периодов (по умолчанию — да) и
+ * прошлых, которые не сданы и не оплачены (по умолчанию — нет).
+ */
+export const ReportDrop = z.strictObject({ cur: z.boolean(), past: z.boolean() });
+export type ReportDrop = z.infer<typeof ReportDrop>;
+export const REPORT_DROP_DEFAULT: ReportDrop = { cur: true, past: false };
+
+const DropCount = z.number().int().nonnegative();
+
+/**
+ * Числа блока (прототип `pkDropCalc`): сколько отчётов убирается — текущего и будущих периодов (`cur`) и
+ * прошлых (`past`), сколько остаётся «с движением» (`keepCur`, `keepPast`) и разбивка убираемых по видам.
+ */
+export const ReportDropCounts = z.object({
+  cur: DropCount,
+  past: DropCount,
+  keepCur: DropCount,
+  keepPast: DropCount,
+  byType: z.array(z.object({ code: z.string(), cur: DropCount, past: DropCount })),
+});
+export type ReportDropCounts = z.infer<typeof ReportDropCounts>;
+
+/** «Снять назначение»: с сегодняшнего дня; `drop` — галочки окна. */
+export const AssignmentEnd = z.strictObject({
+  version: RecordVersion,
+  drop: ReportDrop.default(REPORT_DROP_DEFAULT),
+});
+export type AssignmentEnd = z.input<typeof AssignmentEnd>;
 
 /** Что увидит пользователь до сохранения: «с какого периода» по умолчанию и прошлые периоды без отчётов. */
 export const AssignmentPreviewRequest = z.strictObject({
@@ -223,10 +251,12 @@ export const AssignmentSaved = z.object({
 });
 export type AssignmentSaved = z.infer<typeof AssignmentSaved>;
 
+/** Назначение снято: сколько отчётов удалено на самом деле (П8), из них за прошлые периоды. */
 export const AssignmentEnded = z.object({
   id: Uuid,
   version: RecordVersion,
-  notRequired: z.number().int().nonnegative(),
+  deleted: z.number().int().nonnegative(),
+  past: z.number().int().nonnegative(),
 });
 
 export const AssignmentIdParam = z.object({ id: Uuid });
@@ -966,8 +996,9 @@ export const AssignmentBulkResult = z.object({
 });
 export type AssignmentBulkResult = z.infer<typeof AssignmentBulkResult>;
 
-/** Сколько будущих несданных отчётов получат «Не требуется», если снять назначение сегодня. */
-export const AssignmentEndPreview = z.object({ notRequired: Count });
+/** Блок «Что сделать с уже созданными отчётами» окна «Снять назначение» (прототип v193 `unassignDlg`). */
+export const AssignmentEndPreview = ReportDropCounts;
+export type AssignmentEndPreview = z.infer<typeof AssignmentEndPreview>;
 
 /** Действующие сотрудники для «сменить» ответственного (прототип: `EMP.filter(e => e.active)`). */
 export const ResponsibleOptions = z.object({

@@ -336,12 +336,16 @@ describe.skipIf(!databaseAvailable())(
         .where(eq(schema.reportTypes.code, 'soc'));
     });
 
-    it('снятая галочка: сколько будущих несданных отчётов получат «Не требуется», затем снятие', async () => {
+    it('снятая галочка: сколько отчётов «К сдаче» можно убрать, затем снятие удаляет их по галочкам', async () => {
       const cell = cellOf(await matrix(owner), cpHr, 'nds');
       const id = cell.assignment!.id;
       const preview = (cookie: string) => call('GET', `/api/assignments/${id}/end-preview`, cookie);
       expect(AssignmentEndPreview.parse(await json(await preview(owner)))).toEqual({
-        notRequired: 2,
+        cur: 2,
+        past: 0,
+        keepCur: 0,
+        keepPast: 0,
+        byType: [{ code: 'nds', cur: 2, past: 0 }],
       });
       expect((await preview(acc)).status).toBe(403);
       expect((await preview(ownerB)).status).toBe(404);
@@ -352,10 +356,8 @@ describe.skipIf(!databaseAvailable())(
         }),
       );
       expect(cellOf(await matrix(owner), cpHr, 'nds').assignment).toBeNull();
-      expect((await reportsOf(cpHr, 'nds')).map((r) => r.status)).toEqual([
-        'not_required',
-        'not_required',
-      ]);
+      // Галочки по умолчанию (доработки 05.12.2026, П1): текущий и будущие периоды убираются.
+      expect(await reportsOf(cpHr, 'nds')).toEqual([]);
     });
 
     it('«сменить» ответственного в карточке отчёта: право, версия, история с именами, область', async () => {

@@ -4,9 +4,6 @@ import {
   defaultSingleTaxRates,
   effectiveRule,
   nearestDueText,
-  OPEN_REPORT_STATUSES,
-  periodInAssignment,
-  periodStartOf,
   RecordNotFoundError,
   SINGLE_TAX_REGIME,
   SINGLE_TAX_TYPES,
@@ -20,7 +17,7 @@ import {
   type StatusDueRule,
   type Translate,
 } from '@buhuchet/domain';
-import { and, asc, eq, getTableName, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Tx } from './client';
 import { contractorGkedDicts } from './contractors';
 import { gkedIndexOf } from './gked';
@@ -32,19 +29,16 @@ import {
   type ReportTypeRecord,
   type TaxBenefitRecord,
 } from './platform-dicts';
-import { calendarOf, reportTypeInfos, singleTaxRateRows } from './reports';
 import {
-  assignments,
-  fileLinks,
-  files,
-  moneyAllocations,
-  moneyOperations,
-  orgReportTypes,
-  ownershipForms,
-  reports,
-  taxOffices,
-  taxRegimes,
-} from './schema';
+  calendarOf,
+  dropReports,
+  reportDropCounts,
+  reportTypeInfos,
+  singleTaxRateRows,
+  type ReportDropChoice,
+  type ReportDropCounts,
+} from './reports';
+import { assignments, orgReportTypes, ownershipForms, taxOffices, taxRegimes } from './schema';
 
 /*
  * «Подбор отчётов» (ТЗ «Контрагенты» → «Подбор отчётов и налогов, льгот и статусов»; прототип
@@ -261,97 +255,25 @@ export async function reportPickDetails(
 }
 
 /**
- * Отчёты, которые снятие вида удаляет (прототип pkDroppable): текущего и будущих периодов, в статусе «К
- * сдаче», без даты сдачи, без файлов (последняя версия — и уточнённый), без денег: «Оплачено» ноль
- * (прототип `paid`; уточнённый получает его от прежней версии) и нет части поступления, разнесённой на
- * отчёт (прототип `alloc`); у вида с периодичностью в назначении и у разового — с текущего месяца.
- * Строже прототипа (docs/deviations.md п. О-142): держат отчёт и оплата или возврат по нему, даже
- * отменённые (строка операции ссылается на отчёт внешним ключом), и файл контрагента, прикреплённый
- * ссылкой. Изменённый вручную срок движением не считается (ТЗ:
- * «статус дальше «К сдаче», деньги, файлы») — журнал сроков удаляется вместе с отчётом. Отчёт с
- * движением остаётся: окно говорит «Остаются N… доведите вручную».
- */
-// Столбец внешней строки — с именем таблицы: в выборке из одной таблицы drizzle пишет столбцы без него.
-const reportIdRef = sql.raw(`"${getTableName(reports)}"."id"`);
-const noFiles = sql`not exists (select 1 from ${files} f where f.source_id = ${reportIdRef} and f.state <> 'deleted')`;
-const noLinkedFiles = sql`not exists (select 1 from ${fileLinks} l where l.source_kind = 'report' and l.source_id = ${reportIdRef})`;
-// ОТКЛОНЕНИЕ: docs/deviations.md#О-142 — ссылка на файл и отменённая оплата тоже держат отчёт.
-const noMoney = sql`not exists (select 1 from ${moneyOperations} o where o.report_id = ${reportIdRef}) and not exists (select 1 from ${moneyAllocations} m where m.report_id = ${reportIdRef})`;
-
-async function droppableReports(
-  tx: Tx,
-  contractorId: string,
-  codes: readonly string[],
-  today: IsoDate,
-  lock: boolean,
-): Promise<{ id: string; typeCode: string }[]> {
-  if (codes.length === 0) return [];
-  const types = await reportTypeInfos(tx, codes);
-  const out: { id: string; typeCode: string }[] = [];
-  for (const type of types.values()) {
-    const from =
-      type.oneOff || periodInAssignment(type)
-        ? periodStartOf('M', today)
-        : periodStartOf(type.period, today);
-    const query = tx
-      .select({ id: reports.id })
-      .from(reports)
-      .where(
-        and(
-          eq(reports.contractorId, contractorId),
-          eq(reports.reportTypeCode, type.code),
-          eq(reports.superseded, false),
-          eq(reports.status, 'todo'),
-          isNull(reports.submittedOn),
-          gte(reports.periodStart, from),
-          eq(reports.paid, 0),
-          noFiles,
-          noLinkedFiles,
-          noMoney,
-        ),
-      );
-    const rows = lock ? await query.for('update') : await query;
-    out.push(...rows.map((r) => ({ id: r.id, typeCode: type.code })));
-  }
-  return out;
-}
-
-/**
- * Что сделает снятие видов (прототип pkChangesHtml): сколько отчётов удалится и сколько несданных со
- * сроком с сегодняшнего дня останется — по ним уже есть движение, их доводят вручную.
+ * Что сделает снятие видов (прототип v193 `pkDropBox`): сколько отчётов текущего и будущих периодов и
+ * сколько прошлых можно убрать и сколько останется «с движением» — правило `reportDropCounts`.
  */
 export async function reportPickRemovePreview(
   tx: Tx,
   contractorId: string,
   codes: readonly string[],
   today: IsoDate,
-): Promise<{ deleted: number; kept: number }> {
-  if (codes.length === 0) return { deleted: 0, kept: 0 };
-  const [drop, open] = await Promise.all([
-    droppableReports(tx, contractorId, codes, today, false),
-    tx
-      .select({ id: reports.id })
-      .from(reports)
-      .where(
-        and(
-          eq(reports.contractorId, contractorId),
-          inArray(reports.reportTypeCode, [...codes]),
-          eq(reports.superseded, false),
-          inArray(reports.status, [...OPEN_REPORT_STATUSES]),
-          gte(reports.dueDate, today),
-        ),
-      ),
-  ]);
-  const gone = new Set(drop.map((r) => r.id));
-  return { deleted: drop.length, kept: open.filter((r) => !gone.has(r.id)).length };
+): Promise<ReportDropCounts> {
+  return reportDropCounts(tx, contractorId, codes, today);
 }
 
 /**
- * Снять виды у контрагента из подбора (прототип pkApply): назначение заканчивается сегодня, отчёты
- * текущего и будущих периодов «К сдаче» без движения удаляются, остальные остаются как есть и доводятся
- * вручную; отчёты прошлых периодов не меняются. В истории контрагента — снятие с причиной (у
- * обязательного вида — «снял, хотя отчёт обязателен…») и каждый удалённый отчёт. Контрагента уже
- * заблокировали и проверили; `codes` — виды с действующим назначением.
+ * Снять виды у контрагента из подбора (прототип v193 `pkApply`): назначение заканчивается сегодня, уже
+ * созданные отчёты без движения удаляются по галочкам окна (`drop`: текущий и будущие периоды, прошлые;
+ * окно «Основания изменились» — только текущий и будущие), остальные остаются как есть и доводятся вручную.
+ * В истории контрагента — снятие с причиной (сколько удалено, из них за прошлые периоды; у обязательного
+ * вида — «снял, хотя отчёт обязателен…») и каждый удалённый отчёт. Контрагента уже заблокировали и
+ * проверили; `codes` — виды с действующим назначением.
  */
 export async function removePickedTypes(
   tx: Tx,
@@ -359,12 +281,13 @@ export async function removePickedTypes(
   codes: readonly string[],
   context: {
     today: IsoDate;
-    /** Причина снятия в истории: вид и сколько его отчётов удалено. */
-    reason: (code: string, deleted: number) => string;
+    drop: ReportDropChoice;
+    /** Причина снятия в истории: вид, сколько его отчётов удалено и сколько из них за прошлые периоды. */
+    reason: (code: string, deleted: number, past: number) => string;
     deleteReason: string;
   },
-): Promise<number> {
-  if (codes.length === 0) return 0;
+): Promise<{ deleted: number; past: number }> {
+  if (codes.length === 0) return { deleted: 0, past: 0 };
   const ended = await tx
     .update(assignments)
     .set({
@@ -384,15 +307,7 @@ export async function removePickedTypes(
   if (ended.length !== codes.length) {
     throw new RecordNotFoundError('assignment', codes.join(','));
   }
-  const drop = await droppableReports(tx, contractorId, codes, context.today, true);
-  if (drop.length) {
-    await tx.delete(reports).where(
-      inArray(
-        reports.id,
-        drop.map((r) => r.id),
-      ),
-    );
-  }
+  const drop = await dropReports(tx, contractorId, codes, context.today, context.drop);
   await writeHistory(
     tx,
     ...ended.map((a) => ({
@@ -400,7 +315,11 @@ export async function removePickedTypes(
       entityId: a.id,
       action: 'update' as const,
       changes: [{ field: 'endedOn', from: null, to: context.today }],
-      reason: context.reason(a.code, drop.filter((r) => r.typeCode === a.code).length),
+      reason: context.reason(
+        a.code,
+        drop.filter((r) => r.typeCode === a.code).length,
+        drop.filter((r) => r.typeCode === a.code && r.past).length,
+      ),
       contractorId,
     })),
     ...drop.map((r) => ({
@@ -411,5 +330,5 @@ export async function removePickedTypes(
       contractorId,
     })),
   );
-  return drop.length;
+  return { deleted: drop.length, past: drop.filter((r) => r.past).length };
 }

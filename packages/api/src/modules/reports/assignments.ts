@@ -484,7 +484,7 @@ export const endAssignmentRoute = createRoute({
   },
   responses: {
     200: {
-      description: 'Снято; сколько будущих несданных отчётов получили «Не требуется»',
+      description: 'Снято; сколько уже созданных отчётов удалено, из них за прошлые периоды',
       content: { 'application/json': { schema: AssignmentEnded } },
     },
     400: badInput,
@@ -495,21 +495,32 @@ export const endAssignmentRoute = createRoute({
   },
 });
 
-/** «Снять назначение» (прототип unassignDlg): сданные остаются, будущие несданные — «Не требуется». */
+/**
+ * «Снять назначение» (прототип v193 unassignDlg; ТЗ «Доработки 05.12.2026», П4, П6, П8): сданные остаются,
+ * уже созданные отчёты «К сдаче» без движения удаляются по галочкам окна (`drop`), правило — на момент
+ * сохранения; в ответе — сколько удалено на самом деле, из них за прошлые периоды.
+ */
 export function endAssignmentHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof endAssignmentRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
-    const { version } = c.req.valid('json');
-    const t = await serverTexts(deps);
+    const { version, drop } = c.req.valid('json');
+    const t = await translateOf(deps);
     const result = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
       withReportErrors(() =>
         endAssignment(tx, id, {
           version,
           today: todayOf(deps),
           scope: assigneeScopeOf(subjectOf(c)),
-          texts: assignmentTexts(t),
+          drop,
+          reason: (n, m) =>
+            n
+              ? t('report.unassign.history') +
+                t('cp.pick.history.deleted_n', { n }) +
+                (m ? t('cp.pick.history.past_n', { m }) : '')
+              : undefined,
+          deleteReason: t('report.unassign.report_deleted'),
         }),
       ),
     );
@@ -517,7 +528,8 @@ export function endAssignmentHandler(
       {
         id: result.assignment.id,
         version: result.assignment.version,
-        notRequired: result.notRequired,
+        deleted: result.deleted,
+        past: result.past,
       },
       200,
     );

@@ -3,7 +3,6 @@ import {
   assignmentRateText,
   defaultSingleTaxRates,
   dueRuleText,
-  endsWithAssignment,
   gkedFitOf,
   incompatibilityHelp,
   incompatibilityText,
@@ -31,8 +30,10 @@ import { searchCondition, type ListColumns } from './list';
 import {
   AssignmentFromError,
   massAssignPlans,
+  reportDropCounts,
   reportTypeInfos,
   singleTaxRateRows,
+  type ReportDropCounts,
 } from './reports';
 import {
   assignments,
@@ -42,7 +43,6 @@ import {
   contractors,
   orgReportTypes,
   ownershipForms,
-  reports,
   reportTypeRegimes,
   reportTypes,
   taxOffices,
@@ -528,29 +528,20 @@ export async function massAssignOptions(
 }
 
 /**
- * Сколько будущих несданных отчётов получат «Не требуется», если снять назначение сегодня (прототип
- * unassignDlg: «Будущих несданных отчётов: N»), — то же условие, что у `endAssignment`.
+ * Окно «Снять назначение» (прототип v193 `unassignDlg` → `pkDropBox`; ТЗ «Доработки 05.12.2026», П4):
+ * сколько уже созданных отчётов вида можно убрать (текущий и будущие периоды, прошлые) и сколько останется
+ * «с движением» — то же правило, что у `endAssignment`.
  */
 export async function assignmentEndPreview(
   tx: Tx,
   id: string,
   options: { scope: SQL | undefined; today: IsoDate },
-): Promise<number> {
+): Promise<ReportDropCounts> {
   const [a] = await tx
     .select({ contractorId: assignments.contractorId, code: assignments.reportTypeCode })
     .from(assignments)
     .innerJoin(contractors, eq(contractors.id, assignments.contractorId))
     .where(and(eq(assignments.id, id), options.scope));
   if (!a) throw new RecordNotFoundError('assignment', id);
-  const list = await tx
-    .select({ status: reports.status, dueDate: reports.dueDate })
-    .from(reports)
-    .where(
-      and(
-        eq(reports.contractorId, a.contractorId),
-        eq(reports.reportTypeCode, a.code),
-        eq(reports.superseded, false),
-      ),
-    );
-  return list.filter((r) => endsWithAssignment(r, options.today)).length;
+  return reportDropCounts(tx, a.contractorId, [a.code], options.today);
 }

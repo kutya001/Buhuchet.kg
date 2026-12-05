@@ -183,6 +183,7 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
       add: ['enq', 'pkid', 'soc'],
       remove: [],
       deleted: 0,
+      past: 0,
       version: cp.version,
     });
     const items = await assignmentsOf(cp.id);
@@ -257,8 +258,11 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
     expect(ReportPickPreview.parse(await p.json())).toEqual({
       add: [],
       remove: ['utlq'],
-      deleted: 1,
-      kept: 0,
+      cur: 1,
+      past: 0,
+      keepCur: 0,
+      keepPast: 0,
+      byType: [{ code: 'utlq', cur: 1, past: 0 }],
     });
     expect(await applied(owner, cp.id, { assigned: ['utlq'], codes: [] })).toMatchObject({
       remove: ['utlq'],
@@ -295,9 +299,94 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
       );
     // Октябрь «В работе» остаётся, ноябрь «К сдаче» удаляется.
     const kept = ReportPickPreview.parse(await (await preview(owner, cp.id, [])).json());
-    expect(kept).toEqual({ add: [], remove: ['nds'], deleted: 1, kept: 1 });
+    expect(kept).toEqual({
+      add: [],
+      remove: ['nds'],
+      cur: 1,
+      past: 0,
+      keepCur: 1,
+      keepPast: 0,
+      byType: [{ code: 'nds', cur: 1, past: 0 }],
+    });
     await applied(owner, cp.id, { assigned: ['nds'], codes: [], forced: ['nds'] });
     expect(await reportsOf(cp.id, 'nds')).toEqual(['2026-10-01']);
+  });
+
+  it('галочки снятия (доработки 05.12.2026, П1, П5): по умолчанию прошлые «К сдаче» остаются, «прошлые» удаляет их с причиной в истории; неверные галочки — 400', async () => {
+    const cp = await created();
+    // НДС с июля без отметки прошлых: июль–сентябрь — прошлые «К сдаче», октябрь и ноябрь — текущие.
+    const res = await apiRequest(f.app, 'POST', '/api/assignments', owner, {
+      contractorId: cp.id,
+      reportTypeCode: 'nds',
+      fromMonth: '2026-07-01',
+      markPast: false,
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const all = ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
+    expect(await reportsOf(cp.id, 'nds')).toEqual(all);
+    const counts = async () =>
+      ReportPickPreview.parse(await (await preview(owner, cp.id, [])).json());
+    expect(await counts()).toEqual({
+      add: [],
+      remove: ['nds'],
+      cur: 2,
+      past: 3,
+      keepCur: 0,
+      keepPast: 0,
+      byType: [{ code: 'nds', cur: 2, past: 3 }],
+    });
+
+    // Галочки — только две и только да/нет; лишнее поле в теле — тоже 400.
+    const body = { assigned: ['nds'], codes: [], forced: ['nds'] };
+    for (const bad of [
+      { ...body, drop: { cur: 'да', past: false } },
+      { ...body, drop: { cur: true } },
+      { ...body, drop: { cur: true, past: false, all: true } },
+      { ...body, extra: 1 },
+    ]) {
+      expect((await apply(owner, cp.id, bad)).status).toBe(400);
+    }
+    expect(
+      (
+        await apiRequest(f.app, 'POST', `/api/contractors/${cp.id}/report-pick/preview`, owner, {
+          codes: [],
+          extra: 1,
+        })
+      ).status,
+    ).toBe(400);
+    const [nds] = await assignmentsOf(cp.id);
+    const end = (drop: unknown) =>
+      apiRequest(f.app, 'POST', `/api/assignments/${nds!.id}/end`, owner, {
+        version: nds!.version,
+        drop,
+      });
+    expect((await end({ cur: true })).status).toBe(400);
+    expect((await end({ cur: 1, past: 0 })).status).toBe(400);
+    expect(await reportsOf(cp.id, 'nds')).toEqual(all);
+
+    // По умолчанию (П1): удалены текущие, прошлые остаются.
+    expect(await applied(owner, cp.id, body)).toMatchObject({
+      remove: ['nds'],
+      deleted: 2,
+      past: 0,
+    });
+    expect(await reportsOf(cp.id, 'nds')).toEqual(all.slice(0, 3));
+    const reasons = async () =>
+      (await history(cp.id, 'assignment'))
+        .filter((h) => h.action === 'update')
+        .map((h) => h.reason ?? '');
+    expect((await reasons()).at(-1)).toContain('; удалено отчётов «К сдаче»: 2 —');
+
+    // Снова назначен с текущего месяца; «прошлые» отмечены — удалены все пять (П5).
+    await applied(owner, cp.id, { assigned: [], codes: ['nds'] });
+    expect(await counts()).toMatchObject({ cur: 2, past: 3 });
+    expect(await applied(owner, cp.id, { ...body, drop: { cur: true, past: true } })).toMatchObject(
+      { remove: ['nds'], deleted: 5, past: 3 },
+    );
+    expect(await reportsOf(cp.id, 'nds')).toEqual([]);
+    expect((await reasons()).at(-1)).toContain(
+      '; удалено отчётов «К сдаче»: 5, из них за прошлые периоды: 3 —',
+    );
   });
 
   it('снятие вида не удаляет отчёт с файлом, сданный и заменённый уточнённым; уточнённый «К сдаче» удаляет', async () => {
@@ -314,7 +403,7 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
     const set = (start: string, patch: Partial<typeof schema.reports.$inferInsert>) =>
       f.t.admin.db.update(schema.reports).set(patch).where(period(start));
     const deleted = async () =>
-      ReportPickPreview.parse(await (await preview(owner, cp.id, [])).json()).deleted;
+      ReportPickPreview.parse(await (await preview(owner, cp.id, [])).json()).cur;
     const [oct] = await f.t.admin.db
       .select({ id: schema.reports.id })
       .from(schema.reports)
@@ -394,7 +483,7 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
     await f.t.admin.db
       .insert(schema.moneyAllocations)
       .values({ orgId: f.a.orgId, operationId: receipt!.id, reportId: oct, amount: 50_000 });
-    expect(await removal(cp.id)).toMatchObject({ deleted: 1, kept: 1 });
+    expect(await removal(cp.id)).toMatchObject({ cur: 1, keepCur: 1 });
     // Ноябрь: оплата по отчёту, уже отменённая, — её строка всё равно ссылается на отчёт.
     await f.t.admin.db.insert(schema.moneyOperations).values({
       orgId: f.a.orgId,
@@ -408,7 +497,7 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
       cancelledBy: f.people['acc-a']!.userId,
       cancelReason: 'ошибка',
     });
-    expect(await removal(cp.id)).toMatchObject({ remove: ['nds'], deleted: 0, kept: 2 });
+    expect(await removal(cp.id)).toMatchObject({ remove: ['nds'], cur: 0, keepCur: 2 });
     expect(
       await applied(owner, cp.id, { assigned: ['nds'], codes: [], forced: ['nds'] }),
     ).toMatchObject({ remove: ['nds'], deleted: 0 });
@@ -440,7 +529,7 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
       sourceId: await reportOf(other.id, '2026-11-01'),
       createdBy: f.people['acc-a']!.userId,
     });
-    expect(await removal(other.id)).toMatchObject({ deleted: 1, kept: 1 });
+    expect(await removal(other.id)).toMatchObject({ cur: 1, keepCur: 1 });
     await applied(owner, other.id, { assigned: ['nds'], codes: [], forced: ['nds'] });
     expect(await reportsOf(other.id, 'nds')).toEqual(['2026-11-01']);
 
@@ -452,7 +541,7 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
       .update(schema.reports)
       .set({ revision: 1, paid: 100_000 })
       .where(eq(schema.reports.id, await reportOf(third.id, '2026-11-01')));
-    expect(await removal(third.id)).toMatchObject({ deleted: 1, kept: 1 });
+    expect(await removal(third.id)).toMatchObject({ cur: 1, keepCur: 1 });
     await applied(owner, third.id, { assigned: ['nds'], codes: [], forced: ['nds'] });
     expect(await reportsOf(third.id, 'nds')).toEqual(['2026-11-01']);
   });
