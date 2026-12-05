@@ -615,6 +615,8 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     const a=(R.kbArticles||[]).findIndex(x=>x.id==='a8'),b=(r.kbArticles||[]).find(x=>x.id==='a8');if(b&&a>=0&&R.kbArticles[a]._ua==='2026-12-04 10:56')R.kbArticles[a]=structuredClone(b)}
   // Доработки 05.12.2026 (снятие отчёта — вопрос об уже созданных отчётах): статья a8 из refDB.json, если её не меняли
   if(!db.meta.drop0512){db.meta.drop0512=1;const R=db.ref,a=(R.kbArticles||[]).findIndex(x=>x.id==='a8'),b=(r.kbArticles||[]).find(x=>x.id==='a8');if(b&&a>=0&&R.kbArticles[a]._ua==='2026-12-04 19:30')R.kbArticles[a]=structuredClone(b)}
+  // Доработки 05.12.2026 (обязательный файл при оплате налога): статьи a7, a9 (и a8 — уточнённые версии при снятии отчёта) из refDB.json, если их не меняли
+  if(!db.meta.payf0512){db.meta.payf0512=1;const R=db.ref;[['a7','2026-12-03 19:49'],['a9','2026-11-29 12:00'],['a8','2026-12-05 14:10']].forEach(([id,u])=>{const a=(R.kbArticles||[]).findIndex(x=>x.id===id),b=(r.kbArticles||[]).find(x=>x.id===id);if(b&&a>=0&&R.kbArticles[a]._ua===u)R.kbArticles[a]=structuredClone(b)})}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   if(db.organization&&db.organization.repConfirm==null)db.organization.repConfirm=true;
   if(db.organization&&db.organization.taskConfirm==null)db.organization.taskConfirm=true;

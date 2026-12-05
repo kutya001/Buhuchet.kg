@@ -215,7 +215,8 @@ function benPickDlg(o){const cx=o.cx;const ugb=ugBens(cx.ugns);const st={tab:'fi
    Остальные отчёты остаются и доводятся вручную; сданные, «Не требуется» и прежние версии не меняются. */
 function pkCurStart(t){return pstart(t,perOfYm(t,ym(TODAY)))}
 const pkBound=(c,id)=>perOwn(T[id])?TODAY.slice(0,8)+'01':pkCurStart(tFor({cp:c.id,t:id}));
-const pkDropOk=r=>r.status==='К сдаче'&&!r.subDate&&!(r.paid>0)&&!(r.files||[]).length&&!OPS.some(o=>(o.alloc||[]).some(x=>x.r===r.id));
+// Уточнённый отчёт (ver > 0) создан намеренно — считается движением и не удаляется (v194, вопрос продукта по v193)
+const pkDropOk=r=>r.status==='К сдаче'&&!(r.ver>0)&&!r.subDate&&!(r.paid>0)&&!(r.files||[]).length&&!OPS.some(o=>(o.alloc||[]).some(x=>x.r===r.id));
 // Отчёты снятых видов: убираемые (cur — текущий и будущие периоды, past — прошлые) и остающиеся с движением (keepCur, keepPast)
 function pkDropCalc(c,ids){const o={cur:[],past:[],keepCur:[],keepPast:[]};
   ids.forEach(id=>{const k=pkBound(c,id);REPORTS.filter(r=>r.cp===c.id&&r.t===id&&!r.superseded&&OPEN.has(r.status)).forEach(r=>{const f=r.pkey>=k?'cur':'past';(pkDropOk(r)?o[f]:o[f==='cur'?'keepCur':'keepPast']).push(r)})});return o}
@@ -225,7 +226,7 @@ function pkDropBox(c,ids,st){const d=pkDropCalc(c,ids);
   const row=(k,lbl,rs)=>rs.length?`<label class="check-row"><input type="checkbox" data-pkdrop="${k}" ${st[k]?'checked':''}><span class="grow">${lbl}: ${rs.length}${pkByT(rs,ids)?`<div class="hint">${pkByT(rs,ids)}</div>`:''}</span></label>`:'';
   const rows=row('cur','Убрать отчёты текущего и будущих периодов',d.cur)+row('past','Убрать отчёты прошлых периодов, которые не сданы и не оплачены',d.past);
   const keep=(st.cur?d.keepCur.length:0)+(st.past?d.keepPast.length:0);
-  return `<div class="box flat pk-drop"><p style="margin:0 0 4px"><b>Что сделать с уже созданными отчётами</b></p>${rows||'<div class="hint" style="margin:0">Созданных отчётов, которые можно убрать, нет</div>'}${!st.cur&&d.cur.length?'<div class="hint" style="margin:4px 0 0">Созданные отчёты текущего и будущих периодов останутся и сдаются как обычно; новые периоды не создаются.</div>':''}${keep?`<div class="hint" style="margin:4px 0 0">Остаются ${keep}: по ним уже есть движение (статус, деньги или файлы), их доведите вручную.</div>`:''}</div>`}
+  return `<div class="box flat pk-drop"><p style="margin:0 0 4px"><b>Что сделать с уже созданными отчётами</b></p>${rows||'<div class="hint" style="margin:0">Созданных отчётов, которые можно убрать, нет</div>'}${!st.cur&&d.cur.length?'<div class="hint" style="margin:4px 0 0">Созданные отчёты текущего и будущих периодов останутся и сдаются как обычно; новые периоды не создаются.</div>':''}${keep?`<div class="hint" style="margin:4px 0 0">Остаются ${keep}: по ним уже есть движение (статус, деньги, файлы или уточнённая версия), их доведите вручную.</div>`:''}</div>`}
 const pkDropBind=(el,st,m)=>$$('[data-pkdrop]',el).forEach(x=>x.onchange=()=>{st[x.dataset.pkdrop]=x.checked;m.draw()});
 // Удалить отчёты одного вида по отмеченным галочкам
 function pkDrop(c,id,st){const d=pkDropCalc(c,[id]);const rs=[...(st.cur?d.cur:[]),...(st.past?d.past:[])];rs.forEach(r=>{const i=REPORTS.indexOf(r);if(i>=0)REPORTS.splice(i,1)});return {del:rs.length,past:st.past?d.past.length:0}}
