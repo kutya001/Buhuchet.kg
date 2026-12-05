@@ -60,7 +60,7 @@ async function openCard(
   return card;
 }
 
-/** Карточка отчёта → «Действия» → «Указать сумму». */
+/** Карточка отчёта → «Указать сумму» (кнопка в плитке «К уплате» или сумма ссылкой). */
 async function openAmount(
   page: Page,
   cp: NewContractor,
@@ -69,11 +69,8 @@ async function openAmount(
   typeName: string,
 ) {
   const card = await openCard(page, cp, name, reportId, typeName);
-  await card.locator('[data-report-more]').click();
-  await page
-    .getByRole('menu', { name: 'Действия' })
-    .getByRole('menuitem', { name: 'Указать сумму' })
-    .click();
+  // Прототип v195: без суммы — «Указать сумму» в плитке «К уплате», с суммой — сама сумма ссылкой.
+  await card.locator('[data-report-button="amount"], [data-report-amount-edit]').click();
   return page.getByRole('dialog', { name: 'Сумма к уплате' });
 }
 
