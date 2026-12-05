@@ -29,20 +29,24 @@ const RECHECK_MS = 1000;
 const CHECK_LIMIT_MS = 5000;
 
 /**
- * Предел времени запроса и ожидания блокировки у сверки на стороне базы — меньше `CHECK_LIMIT_MS`:
- * запрос, который сайт перестал ждать, база снимает сама и не держит соединение (п. О-82).
+ * Предел времени запроса, ожидания блокировки и простоя транзакции у сверки на стороне базы — меньше
+ * `CHECK_LIMIT_MS`: запрос, который сайт перестал ждать, база снимает сама и не держит соединение
+ * (п. О-82).
  */
 const SERVER_LIMIT_MS = 4000;
 
 /** После неудачной сверки словарь из памяти отдаётся без новой попытки столько миллисекунд. */
 const FAILED_CHECK_PAUSE_MS = 15_000;
 
+/** Сверка не уложилась в срок сайта: база на этом соединении не ответила совсем. */
+class CheckTimeoutError extends Error {}
+
 /** Результат работы или ошибка, если она не уложилась в срок (сама работа не прерывается). */
 function withLimit<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(
-      () => reject(new Error(`словарь текстов: база не ответила за ${ms} мс`)),
+      () => reject(new CheckTimeoutError(`словарь текстов: база не ответила за ${ms} мс`)),
       ms,
     );
   });
@@ -61,13 +65,25 @@ function versionOf(lang: UiLanguage, stamp: string): string {
 
 type LoadDictionary = (lang: UiLanguage) => Promise<UiDictionary>;
 
+/** Ошибки сети, после которых соединение не годится. */
+const NETWORK_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND']);
+
 /**
- * Ошибку прислала сама база (`severity` ERROR: предел запроса или блокировки, нет таблицы) — соединение
- * исправно, открывать его заново незачем. Drizzle оборачивает ошибку postgres.js: она в `cause`.
+ * Соединение словаря пора открыть заново: база не ответила совсем (предел сайта), соединение
+ * оборвалось (`CONNECTION_*` postgres.js, ошибка сети) или база закрыла его (`severity` FATAL, PANIC).
+ * Ошибка, которую прислала база на исправном соединении (ERROR: предел запроса или блокировки, нет
+ * таблицы), и ошибка в коде — нет. Drizzle оборачивает ошибку postgres.js: она в `cause`.
  */
-function answeredByDb(err: unknown): boolean {
-  for (let e = err; e && typeof e === 'object'; e = (e as { cause?: unknown }).cause) {
-    if ((e as { severity?: unknown }).severity === 'ERROR') return true;
+function needsNewConnection(err: unknown): boolean {
+  let e = err;
+  for (let depth = 0; depth < 5 && e && typeof e === 'object'; depth += 1) {
+    if (e instanceof CheckTimeoutError) return true;
+    const { code, severity } = e as { code?: unknown; severity?: unknown };
+    if (typeof code === 'string' && (code.startsWith('CONNECTION_') || NETWORK_CODES.has(code))) {
+      return true;
+    }
+    if (severity === 'FATAL' || severity === 'PANIC') return true;
+    e = (e as { cause?: unknown }).cause;
   }
   return false;
 }
@@ -93,7 +109,7 @@ function edits(): Map<UiLanguage, number> {
  * перечитывается, только когда она изменилась. Им пользуются метод словаря для экранов и методы,
  * которым нужны подписи на сервере (поиск по подписям статусов, заголовки выгрузки в Excel).
  *
- * Сверка идёт по своему соединению (`deps.textsDb`), а не по пулу методов: тексты нужны и внутри
+ * Сверка идёт по своему соединению (`deps.textsConnection`, в тестах — `deps.textsDb`), а не по пулу методов: тексты нужны и внутри
  * открытых транзакций, и запрос к пулу, все соединения которого заняты такими же транзакциями, не
  * дождался бы соединения никогда — вместе с ним навсегда встали бы и они. Одновременные запросы
  * ждут одну общую сверку, а не встают за своей каждый. База не ответила на сверку (ошибка или дольше
@@ -153,16 +169,17 @@ export function uiDictionary(deps: TextDeps): LoadDictionary {
     const running = checking.get(lang);
     if (running?.edits === edited) return running.result;
     const db = connection();
+    const limit = String(SERVER_LIMIT_MS);
     const check = async () =>
       db.transaction(async (tx) => {
         await tx.execute(
-          sql`select set_config('statement_timeout', ${String(SERVER_LIMIT_MS)}, true), set_config('lock_timeout', ${String(SERVER_LIMIT_MS)}, true)`,
+          sql`select set_config('statement_timeout', ${limit}, true), set_config('lock_timeout', ${limit}, true), set_config('idle_in_transaction_session_timeout', ${limit}, true)`,
         );
         return recheck(lang, edited, tx);
       });
     const result = withLimit(check(), CHECK_LIMIT_MS)
       .catch((err: unknown) => {
-        if (!answeredByDb(err)) deps.textsConnection?.renew(db);
+        if (needsNewConnection(err)) deps.textsConnection?.renew(db);
         const last = cache.get(lang);
         if (!last) throw err;
         pausedUntil.set(lang, Date.now() + FAILED_CHECK_PAUSE_MS);

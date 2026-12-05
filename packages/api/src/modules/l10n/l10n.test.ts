@@ -247,28 +247,30 @@ describe('словарь текстов: база не отвечает на с�
     expect(renewed()).toBe(1);
   });
 
-  it('ошибку прислала сама база — соединение исправно, заново не открывается', async () => {
-    // Как у postgres.js под drizzle: ошибка базы — в `cause`, с `severity` ERROR.
-    const err = Object.assign(new Error('Failed query'), {
-      cause: Object.assign(new Error('canceling statement due to statement timeout'), {
-        severity: 'ERROR',
-        code: '57014',
-      }),
-    });
+  /** Ошибка, как у postgres.js под drizzle: исходная — в `cause`. */
+  const failedQuery = (cause: object) =>
+    Object.assign(new Error('Failed query'), { cause: Object.assign(new Error('сбой'), cause) });
+
+  it.each([
+    ['база прислала ошибку (предел запроса)', failedQuery({ severity: 'ERROR', code: '57014' }), 0],
+    ['ошибка в коде, не от базы', new TypeError('сбой разбора'), 0],
+    ['соединение оборвалось', failedQuery({ code: 'CONNECTION_CLOSED' }), 1],
+    ['ошибка сети', failedQuery({ code: 'ECONNRESET' }), 1],
+    ['база закрыла соединение', failedQuery({ severity: 'FATAL', code: '08006' }), 1],
+  ])('%s — соединение открывается заново: %i раз', async (_name, err, times) => {
     const chain: object = new Proxy(() => chain, {
       get: (_target, prop) => {
         if (prop === 'transaction') return (work: (tx: unknown) => unknown) => work(chain);
         return prop === 'then'
-          ? (_resolve: unknown, reject: (e: Error) => void) => reject(err)
+          ? (_resolve: unknown, reject: (e: unknown) => void) => reject(err)
           : chain;
       },
       apply: () => chain,
     });
-    const answered = chain as Db;
-    const { connection, renewed } = fakeConnection(answered, () => countingDb().db);
+    const { connection, renewed } = fakeConnection(chain as Db, () => countingDb().db);
     const deps = createTestDeps({ db: countingDb().db, textsConnection: connection });
-    await expect(serverTexts(deps)).rejects.toThrow('Failed query');
-    expect(renewed()).toBe(0);
+    await expect(serverTexts(deps)).rejects.toBe(err);
+    expect(renewed()).toBe(times);
   });
 });
 
@@ -452,20 +454,12 @@ describe.skipIf(!databaseAvailable())('словарь текстов интер�
     }
   }, 30_000);
 
-  /** Запросы соединения `app` в базе, которые сейчас выполняются или ждут блокировку. */
+  /** Запросы соединения `app` во временной базе теста, которые выполняются или ждут блокировку. */
   async function activeOf(app: string): Promise<number> {
     const rows = await t.admin.db.execute<{ n: number }>(
-      sql`select count(*)::int as n from pg_stat_activity where application_name = ${app} and state = 'active'`,
+      sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and application_name = ${app} and state = 'active'`,
     );
     return rows[0]?.n ?? 0;
-  }
-
-  /** Дождаться, пока у соединения `app` в базе выполняется запрос. */
-  async function untilActive(app: string): Promise<void> {
-    for (let i = 0; i < 100 && (await activeOf(app)) === 0; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    expect(await activeOf(app)).toBe(1);
   }
 
   it('запрос на соединении словаря завис — сверка ждёт предел, соединение открывается заново, тексты — по новому', async () => {
@@ -481,7 +475,7 @@ describe.skipIf(!databaseAvailable())('словарь текстов интер�
         // Drizzle оборачивает ошибку postgres.js: её код — в `cause`.
         (err: { code?: string; cause?: { code?: string } }) => err.cause?.code ?? err.code,
       );
-      await untilActive(app);
+      await expect.poll(() => activeOf(app), { timeout: 10_000, interval: 50 }).toBe(1);
       const deps = createTestDeps({ db: t.app.db, textsConnection: texts });
       await expect(serverTexts(deps)).rejects.toThrow(
         'словарь текстов: база не ответила за 5000 мс',
@@ -507,6 +501,8 @@ describe.skipIf(!databaseAvailable())('словарь текстов интер�
       },
       () => {},
     );
+    // Соединение открыто заранее: в запасе до предела сайта — только обмен с базой.
+    await texts.db.execute(sql`select 1`);
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     let locked!: () => void;
