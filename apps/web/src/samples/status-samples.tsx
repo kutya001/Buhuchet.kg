@@ -43,6 +43,7 @@ import {
   moveSample,
   rollbackFrom,
   rollbackSample,
+  SAMPLE_POLICY,
   sampleBack,
   sampleNext,
   type Sample,
@@ -198,6 +199,7 @@ function SamplesPage({
                       status: s.status,
                       history: s.history,
                       confirm: !!s.confirm,
+                      ...SAMPLE_POLICY,
                       mark: s.mark ?? null,
                       markLabel: s.mark
                         ? confirmMarkLabel(t, s.history, s.mark, new Date(now))
@@ -310,6 +312,7 @@ function Mini({ t, scale, now }: { t: Translate; scale: SampleScale; now: number
     status: scale.status,
     history: scale.history,
     confirm: !!scale.confirm,
+    ...SAMPLE_POLICY,
     mark: scale.mark ?? null,
     markLabel: scale.mark ? confirmMarkLabel(t, scale.history, scale.mark, new Date(now)) : null,
   });

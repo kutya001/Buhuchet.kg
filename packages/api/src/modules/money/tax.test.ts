@@ -113,7 +113,9 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
     await seedAllPlatformDictionaries(f.t.admin.db);
     await f.t.admin.db
       .update(schema.orgSettings)
-      .set({ features: { files: true, taxpay: true }, reportConfirm: false })
+      // «Частичная оплата налога» включена: тесты оплаты частями писались до неё; выключенная —
+      // отдельный тест (доработки 05.12.2026, П3, П7).
+      .set({ features: { files: true, taxpay: true }, reportConfirm: false, partialPay: true })
       .where(eq(schema.orgSettings.orgId, f.a.orgId));
     // У другой организации учёт тоже включён: чужие записи — 404, а не «выключено».
     await f.t.admin.db
@@ -770,6 +772,80 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
     );
     expect(ReportSubmitted.parse(await zero.json()).waitsPayment).toBeNull();
     expect(await card(chief, oct.id)).toMatchObject({ status: 'submitted', amount: 0 });
+  });
+
+  it('доработки 05.12.2026, П3, П7: «Частичная оплата налога» выключена — меньше остатка 400 у поля суммы, остаток целиком и больше (пеня) — можно; включена — частями', async () => {
+    const partial = (on: boolean) =>
+      f.t.admin.db
+        .update(schema.orgSettings)
+        .set({ partialPay: on })
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    const cp = await contractor(f.a.orgId, 'ОсОО «Частями»', '01512199010033', employee('acc-a'));
+    await expectStatus(
+      await call('POST', '/api/assignments', owner, {
+        contractorId: cp,
+        reportTypeCode: 'nds',
+        rate: '12 %',
+        fromMonth: '2026-09-01',
+        markPast: false,
+      }),
+      201,
+    );
+    const nds = await reportOf(cp, 'nds', '2026-09-01');
+    await setAmount(nds.id, som(5000));
+    const pay = async (amount: number) =>
+      call('POST', `/api/reports/${nds.id}/payments`, acc, {
+        version: (await card(acc, nds.id)).version,
+        amount,
+        date: '2026-10-18',
+        self: true,
+      });
+    await partial(false);
+    try {
+      const less = await pay(som(3000));
+      expect(less.status).toBe(400);
+      expect(await failure(less)).toMatchObject({
+        code: 'payment_partial_off',
+        message: 'Оплатите всю сумму: частичная оплата выключена в учётной политике',
+        details: { field: 'amount' },
+      });
+      expect(await card(acc, nds.id)).toMatchObject({ paymentStatus: 'unpaid', paid: 0 });
+      // Больше остатка (пеня) — сохраняется.
+      await expectStatus(await pay(som(5100)), 200);
+      expect(await card(acc, nds.id)).toMatchObject({ paymentStatus: 'paid', paid: som(5100) });
+      // Сумму к уплате увеличили после оплаты — «Оплачено частично»; остаток — только целиком.
+      await setAmount(nds.id, som(8000));
+      expect((await card(acc, nds.id)).paymentStatus).toBe('partial');
+      expect((await failure(await pay(som(1000)))).code).toBe('payment_partial_off');
+      const rest = await expectStatus(await pay(som(2900)), 200);
+      expect(await card(acc, nds.id)).toMatchObject({ paymentStatus: 'paid', paid: som(8000) });
+      // «Изменить» оплаты (`PUT /api/money-operations/{id}`): уменьшить так, что отчёт станет оплачен
+      // частично, нельзя — 400 у поля суммы (прототип v195 opEditDlg).
+      const { operationId } = (await rest.json()) as { operationId: string };
+      const [op] = await f.t.admin.db
+        .select({ version: schema.moneyOperations.version })
+        .from(schema.moneyOperations)
+        .where(eq(schema.moneyOperations.id, operationId));
+      const edit = await apiRequest(f.app, 'PUT', `/api/money-operations/${operationId}`, owner, {
+        version: op!.version,
+        amount: som(1000),
+        date: '2026-10-18',
+        reason: 'Ошибка',
+      });
+      expect(edit.status).toBe(400);
+      expect(await failure(edit)).toMatchObject({
+        code: 'payment_partial_off',
+        details: { field: 'amount' },
+      });
+      expect((await card(acc, nds.id)).paid).toBe(som(8000));
+      // Включили — частями можно.
+      await partial(true);
+      await setAmount(nds.id, som(9000));
+      await expectStatus(await pay(som(300)), 200);
+      expect(await card(acc, nds.id)).toMatchObject({ paymentStatus: 'partial', paid: som(8300) });
+    } finally {
+      await partial(true);
+    }
   });
 
   it('статистический отчёт отмечается «Сдан» сразу (п. 69)', async () => {

@@ -23,6 +23,7 @@ import {
 } from '@buhuchet/ui';
 import { Fragment, type ReactNode } from 'react';
 import type { Translate } from '../l10n/translate';
+import { useShell } from '../shell/context';
 import {
   FundsCell,
   fundsText,
@@ -162,6 +163,7 @@ function DaysCell({ t, r }: { t: Translate; r: ReportRow }) {
  * «Ждёт подтверждения» или «Подтверждено»; под шкалой — когда и кем поставлен статус.
  */
 function StatusCell({ t, r, confirm }: { t: Translate; r: ReportRow; confirm: boolean }) {
+  const inWork = useShell().access.inWork ?? false;
   if (r.act === 'pay') return <Dash />;
   const history: StatusEvent[] = r.lastStatus
     ? [
@@ -180,6 +182,7 @@ function StatusCell({ t, r, confirm }: { t: Translate; r: ReportRow; confirm: bo
     scale: 'report',
     status: r.status,
     history,
+    inWork,
     ...(mark ? { mark, markLabel: reportMarkText(t, r, confirm) } : {}),
   });
   if (view.kind === 'none') return <StatusMiniNone label={view.label} title={view.title} />;

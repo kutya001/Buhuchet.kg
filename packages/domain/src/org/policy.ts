@@ -26,6 +26,16 @@ export interface OrgPolicy {
   reportConfirm: boolean;
   /** «Сдан» только после оплаты (действует при включённом «Учёте оплаты налогов»). */
   payBeforeSubmit: boolean;
+  /**
+   * «Статус «В работе» у отчётов» (доработки 05.12.2026, П3; прототип v195 `ORG.workSt`): выключен —
+   * шкала сдачи «К сдаче» → «Сдан», «Взять в работу» нет.
+   */
+  inWorkStatus: boolean;
+  /**
+   * «Частичная оплата налога» (доработки 05.12.2026, П3; прототип v195 `ORG.partPay`): выключена —
+   * оплата меньше остатка не сохраняется, шкала оплаты «Не оплачено» → «Оплачено».
+   */
+  partialPay: boolean;
   /** Разделы страницы контрагента по ссылке для всех контрагентов (при включённой `cppage`). */
   pageSections: PageSection[];
 }
@@ -51,6 +61,8 @@ export function defaultOrgPolicy(): OrgPolicy {
     taskConfirm: true,
     reportConfirm: true,
     payBeforeSubmit: true,
+    inWorkStatus: false,
+    partialPay: false,
     pageSections: [...PAGE_SECTIONS],
   };
 }

@@ -21,6 +21,7 @@ import {
   statusLook,
   statusTextKey,
   statusTotals,
+  type ScaleOptions,
   type StatusScaleKey,
 } from './status';
 
@@ -49,23 +50,25 @@ describe('шкалы статусов — как в прототипе (status-s
     expect(keys.length).toBe(STATUS_SCALES.reduce((n, s) => n + scaleStatuses(s).length, 0));
   });
 
+  // Вариант шкалы: задача — с подтверждением и без; сдача и оплата — со средним шагом, выключенным и
+  // включённым в учётной политике (прототип v195 `repWorkOn`, `partPayOn`).
   it('шаг, шаги и боковой статус (scPos) — у всех статусов справочника', () => {
-    for (const [scale, name, confirm, want] of fixture.position as [
+    for (const [scale, name, options, want] of fixture.position as [
       StatusScaleKey,
       string,
-      boolean,
+      ScaleOptions,
       { index: number; steps: string[]; side: string | null } | null,
     ][]) {
-      const got = scalePosition(scale, codeOf(scale, name), { confirm });
+      const got = scalePosition(scale, codeOf(scale, name), options);
       const expected = want && {
         index: want.index,
         steps: want.steps.map((s) => codeOf(scale, s)),
         side: want.side,
       };
-      expect([scale, name, confirm, got && { ...got, side: got.side?.tone ?? null }]).toEqual([
+      expect([scale, name, options, got && { ...got, side: got.side?.tone ?? null }]).toEqual([
         scale,
         name,
-        confirm,
+        options,
         expected,
       ]);
     }
@@ -73,16 +76,16 @@ describe('шкалы статусов — как в прототипе (status-s
   });
 
   it('следующие шаги (scNext)', () => {
-    for (const [scale, name, confirm, want] of fixture.next as [
+    for (const [scale, name, options, want] of fixture.next as [
       StatusScaleKey,
       string,
-      boolean,
+      ScaleOptions,
       string[],
     ][]) {
-      expect([scale, name, confirm, scaleNext(scale, codeOf(scale, name), { confirm })]).toEqual([
+      expect([scale, name, options, scaleNext(scale, codeOf(scale, name), options)]).toEqual([
         scale,
         name,
-        confirm,
+        options,
         want.map((s) => codeOf(scale, s)),
       ]);
     }
@@ -92,7 +95,7 @@ describe('шкалы статусов — как в прототипе (status-s
     for (const [scale, name, options, want] of fixture.back as [
       StatusScaleKey,
       string,
-      { confirmed?: boolean; paidRest?: number | null },
+      { confirmed?: boolean; inWork?: boolean; paidRest?: number | null },
       string | null,
     ][]) {
       expect([scale, name, options, scaleBack(scale, codeOf(scale, name), options)]).toEqual([
@@ -113,6 +116,35 @@ describe('шкалы статусов — как в прототипе (status-s
 });
 
 describe('шкала — мелочи', () => {
+  // Прототип v195 `scBack` откатывает «Сдан» в «В работе» и при выключенном статусе (такого шага на
+  // его шкале нет — кнопки отката не видно); продукт — в «К сдаче» (docs/deviations.md п. О-148).
+  it('откат «Сдан» при выключенном «Статусе «В работе»» — в «К сдаче», подтверждённого — снятие отметки', () => {
+    expect(scaleBack('report', 'submitted')).toBe('todo');
+    expect(scaleBack('report', 'submitted', { inWork: false })).toBe('todo');
+    expect(scaleBack('report', 'submitted', { inWork: true })).toBe('in_progress');
+    expect(scaleBack('report', 'submitted', { confirmed: true })).toBe('waiting');
+  });
+
+  it('при выключенных переключателях шкалы сдачи и оплаты — по два шага, «В работе» и «Оплачено частично» — отметка на первом', () => {
+    expect(scaleSteps('report', 'todo')).toEqual(['todo', 'submitted']);
+    expect(scaleSteps('report', 'todo', { inWork: true })).toEqual([
+      'todo',
+      'in_progress',
+      'submitted',
+    ]);
+    expect(scaleSteps('payment', 'unpaid', { partPay: true })).toHaveLength(3);
+    expect(scalePosition('report', 'in_progress')).toEqual({
+      index: 0,
+      steps: ['todo', 'submitted'],
+      side: { at: 0, tone: 'part' },
+    });
+    expect(scalePosition('payment', 'partial')?.side).toEqual({ at: 0, tone: 'part' });
+    expect(scaleNext('report', 'todo')).toEqual(['submitted']);
+    expect(scaleNext('payment', 'unpaid')).toEqual(['paid']);
+    expect(scaleNext('report', 'in_progress')).toEqual(['submitted']);
+    expect(scaleNext('payment', 'partial')).toEqual(['paid']);
+  });
+
   it('заявка: «Отказ» вне шкалы, снятие возвращает в статус до отказа, иначе — в «Новая»', () => {
     expect(isNoScale('lead', 'rejected')).toBe(true);
     expect(scalePosition('lead', 'rejected')).toBeNull();

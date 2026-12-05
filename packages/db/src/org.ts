@@ -191,6 +191,8 @@ export async function getOrgPolicy(tx: Tx, orgId: string): Promise<OrgPolicyReco
     taskConfirm: s.taskConfirm,
     reportConfirm: s.reportConfirm,
     payBeforeSubmit: s.payBeforeSubmit,
+    inWorkStatus: s.inWorkStatus,
+    partialPay: s.partialPay,
     pageSections: PAGE_SECTIONS.filter((p) => s.pageSections.includes(p)) as PageSection[],
     defaultRoleId: s.defaultRoleId,
     defaultRoleName: r.defaultRoleName,
@@ -231,27 +233,46 @@ export function orgRoleOptions(tx: Tx): Promise<{ id: string; name: string }[]> 
 
 /**
  * Учётная политика для меню в «кто я»: включённые функции (модули) и «Сдача отчётов требует
- * подтверждения» (вкладка «Ожидают подтверждения»), «Сдача отчёта только после оплаты». Чужая организация
- * не видна (RLS) — всё выключено.
+ * подтверждения» (вкладка «Ожидают подтверждения»), «Сдача отчёта только после оплаты», «Статус «В
+ * работе» у отчётов» и «Частичная оплата налога» (шкалы сдачи и оплаты). Чужая организация не видна
+ * (RLS) — всё выключено.
+ *
+ * `lock` — для действий с отчётами и деньгами: строка читается FOR KEY SHARE в начале транзакции, до
+ * блокировки отчёта. Сохранение политики берёт её FOR UPDATE раньше сброса отчётов «В работе»
+ * (`lockOrgSettings`), поэтому «Взять в работу» или оплата частями, начатые в момент выключения, либо
+ * закончатся до сброса, либо прочитают уже выключенный переключатель (docs/deviations.md п. О-148).
  */
 export async function orgMenuSettings(
   tx: Tx,
   orgId: string,
-): Promise<{ features: Record<Feature, boolean>; reportConfirm: boolean; payFirst: boolean }> {
-  const [r] = await tx
+  { lock = false }: { lock?: boolean } = {},
+): Promise<{
+  features: Record<Feature, boolean>;
+  reportConfirm: boolean;
+  payFirst: boolean;
+  inWork: boolean;
+  partPay: boolean;
+}> {
+  const q = tx
     .select({
       features: orgSettings.features,
       reportConfirm: orgSettings.reportConfirm,
       payBeforeSubmit: orgSettings.payBeforeSubmit,
+      inWorkStatus: orgSettings.inWorkStatus,
+      partialPay: orgSettings.partialPay,
     })
     .from(orgSettings)
     .where(eq(orgSettings.orgId, orgId));
+  const [r] = lock ? await q.for('key share') : await q;
   const features = featureSet(r?.features ?? {});
   return {
     features,
     reportConfirm: r?.reportConfirm ?? false,
     // «Сдача отчёта только после оплаты» действует при включённом «Учёт оплаты налогов» (прототип payFirstOn).
     payFirst: features.taxpay && (r?.payBeforeSubmit ?? true),
+    // Доработки 05.12.2026, П3: прототип v195 `repWorkOn`, `partPayOn` — `ORG.workSt === true`.
+    inWork: r?.inWorkStatus ?? false,
+    partPay: r?.partialPay ?? false,
   };
 }
 
@@ -265,6 +286,19 @@ export interface HistoryItem {
 }
 
 const actor = alias(employees, 'actor');
+
+/**
+ * Сохранение учётной политики блокирует её строку FOR UPDATE в начале транзакции — раньше, чем
+ * выключение подтверждает ждущие отчёты или сбрасывает отчёты «В работе», и в том же порядке (сначала
+ * политика, потом отчёты), что действия с отчётами и деньгами (`orgMenuSettings` с `lock`).
+ */
+export async function lockOrgSettings(tx: Tx, orgId: string): Promise<void> {
+  await tx
+    .select({ orgId: orgSettings.orgId })
+    .from(orgSettings)
+    .where(eq(orgSettings.orgId, orgId))
+    .for('update');
+}
 
 /**
  * Поля учётной политики (вкладка «Учётная политика»); изменения вкладки «Настройки» (часовой пояс,
@@ -281,6 +315,11 @@ export const ORG_POLICY_FIELDS = [
   'confirmedReports',
   'confirmWaitDays',
   'payBeforeSubmit',
+  // Доработки 05.12.2026, П3 (прототип v195 polDiff).
+  'inWorkStatus',
+  'partialPay',
+  // Сколько отчётов «В работе» стали «К сдаче» при выключении «Статуса «В работе»».
+  'inWorkReports',
   'remindDays',
   'pageSections',
 ] as const;

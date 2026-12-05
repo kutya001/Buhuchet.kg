@@ -106,6 +106,13 @@ function lastSet(history: readonly StatusEvent[], status: string): Date | null {
 
 const moment = (at: Date | null) => (at ? formatMomentRu(at) : null);
 
+/** Вариант шкалы: подтверждение задачи, средние шаги сдачи и оплаты по учётной политике. */
+const scaleOptions = (input: Pick<ScaleInput, 'confirm' | 'inWork' | 'partPay'>) => ({
+  confirm: !!input.confirm,
+  inWork: !!input.inWork,
+  partPay: !!input.partPay,
+});
+
 export interface ScaleInput {
   scale: StatusScaleKey;
   status: string;
@@ -113,6 +120,10 @@ export interface ScaleInput {
   history: readonly StatusEvent[];
   /** Задача «Требуется подтверждение». */
   confirm?: boolean;
+  /** Учётная политика: «Статус «В работе» у отчётов» (шкала сдачи из трёх шагов). */
+  inWork?: boolean;
+  /** Учётная политика: «Частичная оплата налога» (шкала оплаты из трёх шагов). */
+  partPay?: boolean;
   /** Отметка на последнем шаге отчёта: `waiting` или `confirmed`. */
   mark?: string | null;
   /** Текст отметки вместо названия: «Ждёт подтверждения · 3 дн.», «Подтвердил Тилекова А.» (`confirmMarkLabel`). */
@@ -151,7 +162,7 @@ export function scaleView(t: Translate, input: ScaleInput): ScaleView {
       undo: input.back ? t('status.undo_none', { name }) : null,
     };
   }
-  const pos = scalePosition(scale, status, input.confirm ? { confirm: true } : {});
+  const pos = scalePosition(scale, status, scaleOptions(input));
   if (!pos) return { kind: 'pill', title, pill: statusPillView(t, scale, status) };
   const mark = input.mark && !pos.side ? statusPillView(t, scale, input.mark) : null;
   return {
@@ -165,8 +176,14 @@ export function scaleView(t: Translate, input: ScaleInput): ScaleView {
       })),
       index: pos.index,
       tone: mark ? mark.tone : statusTone(t, scale, status),
+      // «В работе» и «Оплачено частично» при выключенном среднем шаге (`part`) — как «Отменена»:
+      // бледный кружок со значком запрета (прототип v195 `scaleFull`: не red — faint).
       side: pos.side
-        ? { label: name, tone: pos.side.tone, at: moment(lastSet(history, status)) }
+        ? {
+            label: name,
+            tone: pos.side.tone === 'red' ? 'red' : 'faint',
+            at: moment(lastSet(history, status)),
+          }
         : null,
       mark: mark && {
         ...mark,
@@ -193,13 +210,16 @@ export type MiniView =
  */
 export function miniView(
   t: Translate,
-  input: Pick<ScaleInput, 'scale' | 'status' | 'history' | 'confirm' | 'mark' | 'markLabel'>,
+  input: Pick<
+    ScaleInput,
+    'scale' | 'status' | 'history' | 'confirm' | 'inWork' | 'partPay' | 'mark' | 'markLabel'
+  >,
 ): MiniView {
   const { scale, status, history } = input;
   const name = statusName(t, scale, status);
   if (isNoScale(scale, status))
     return { kind: 'none', label: name, title: t('status.no_scale', { name }) };
-  const pos = scalePosition(scale, status, input.confirm ? { confirm: true } : {});
+  const pos = scalePosition(scale, status, scaleOptions(input));
   if (!pos) return { kind: 'pill', pill: statusPillView(t, scale, status) };
   const mark = input.mark ? statusPillView(t, scale, input.mark) : null;
   const step = t('status.step_of', { i: pos.index + 1, n: pos.steps.length, name });
@@ -211,7 +231,8 @@ export function miniView(
       index: pos.index,
       tone: statusTone(t, scale, status),
       label: name,
-      side: !!pos.side,
+      // Отметка `part` — без крестика (прототип v195 `scaleMini0`: `side.cls !== 'part'`).
+      side: !!pos.side && pos.side.tone !== 'part',
       title: mark ? `${step} · ${input.markLabel ?? mark.label}` : step,
       at: last ? formatMomentRu(last.at) : null,
       atTitle: last

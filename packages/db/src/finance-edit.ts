@@ -52,6 +52,7 @@ import {
   MoneyRefusedError,
   receiptFormRows,
   reportLabel,
+  reportSchedule,
   syncPaymentState,
   type MoneyContractor,
 } from './money-tax';
@@ -194,7 +195,12 @@ export async function editOperation(
   tx: Tx,
   { op, c }: LockedOperation,
   input: OperationEditInput,
-  ctx: { today: IsoDate; t: Translate },
+  ctx: {
+    today: IsoDate;
+    t: Translate;
+    /** «Частичная оплата налога» учётной политики (доработки 05.12.2026, П3, П7). */
+    partPay: boolean;
+  },
 ): Promise<{ changed: boolean }> {
   if (op.cancelledAt) throw new MoneyRefusedError('op_deleted');
   if (op.kind === 'back') throw new MoneyRefusedError('op_system');
@@ -255,6 +261,15 @@ export async function editOperation(
     if (r.superseded) throw new MoneyRefusedError('payment_superseded');
     const paid = Number(r.paid);
     const next = Math.max(0, paid - a0 + input.amount);
+    // Частичная оплата выключена: уменьшить оплату так, чтобы отчёт стал оплачен частично, нельзя;
+    // исключение — график из нескольких платежей (прототип v195 opEditDlg `pp`).
+    if (!ctx.partPay && input.amount < a0) {
+      const sum = r.amount === null ? 0 : Number(r.amount);
+      if (sum > 0 && next > 0 && next < sum) {
+        const parts = await reportSchedule(tx, { ...r, amount: sum, paid });
+        if (parts.length <= 1) throw new MoneyRefusedError('payment_partial_off', 400, 'amount');
+      }
+    }
     await tx
       .update(reports)
       .set({

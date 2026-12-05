@@ -89,7 +89,10 @@ async function reportContext(
   subject: AccessSubject,
   t: Translate,
 ): Promise<ReportConfirmContext> {
-  const { features, reportConfirm, payFirst } = await orgMenuSettings(tx, ctx.user.orgId!);
+  // Под блокировкой строки политики, до блокировки отчёта (docs/deviations.md п. О-148).
+  const { features, reportConfirm, payFirst, inWork } = await orgMenuSettings(tx, ctx.user.orgId!, {
+    lock: true,
+  });
   return {
     today: bishkekDate(ctx.deps.clock.now()),
     scope: reportScopeOf(subject),
@@ -97,6 +100,7 @@ async function reportContext(
     confirmOn: reportConfirm,
     filesOn: features.files,
     payFirst,
+    inWork,
     t,
     confirmer: {
       canConfirm: hasPermission(subject, 'repConfirm'),
@@ -159,7 +163,10 @@ const reportWork: BotAction = {
       const o = await openReport(ctx, tx, access);
       if (typeof o === 'string') return refused(ctx, o);
       const { r, rc, t, full } = o;
-      if (!reportSubmittable(r) || r.status !== 'todo') return refused(ctx, 'tgActStale');
+      // «Статус «В работе»» выключили после сообщения — кнопка устарела (доработки 05.12.2026, П7).
+      if (!rc.inWork || !reportSubmittable(r) || r.status !== 'todo') {
+        return refused(ctx, 'tgActStale');
+      }
       const done = await staleOnRefusal(() =>
         setReportStep(tx, r.id, 'in_progress', { ...rc, version: r.version }),
       );

@@ -94,6 +94,11 @@ export interface ReportActionContext {
    * payFirstOn).
    */
   payFirst: boolean;
+  /**
+   * «Статус «В работе» у отчётов» учётной политики (доработки 05.12.2026, П3, П7; прототип v195
+   * `repWorkOn`): выключен — «В работе» не ставится.
+   */
+  inWork: boolean;
   t: Translate;
 }
 
@@ -966,6 +971,8 @@ export async function setReportStep(
   to: ReportStep,
   ctx: ReportActionContext & { version: number },
 ): Promise<ReportRecord> {
+  // «В работе» выключен в учётной политике — отказ до блокировки, как переносу на «Доске» прототипа.
+  if (to === 'in_progress' && !ctx.inWork) throw new ReportRefusedError(id, 'report_in_work_off');
   const r = await lockCurrent(tx, id, ctx.version, ctx.scope);
   if (r.superseded) throw new ReportStateError(id, 'superseded');
   const facts = { ...r, confirmed: r.confirmedAt !== null };
@@ -1003,7 +1010,7 @@ export async function rollbackReport(
   ctx: ReportActionContext & { version: number },
 ): Promise<ReportRecord> {
   const r = await lockCurrent(tx, id, ctx.version, ctx.scope);
-  const back = reportBack({ ...r, confirmed: r.confirmedAt !== null }, ctx.confirmOn);
+  const back = reportBack({ ...r, confirmed: r.confirmedAt !== null }, ctx.confirmOn, ctx.inWork);
   if (back && 'refusal' in back) throw new ReportRefusedError(id, back.refusal);
   if (!back) throw new ReportRefusedError(id, 'report_rollback_none');
   if (back.to !== input.to) throw new ReportRefusedError(id, 'report_step_invalid', 400, 'to');
@@ -1081,6 +1088,46 @@ export async function confirmWaitingReports(tx: Tx, reason: string): Promise<num
         entityId: x.id,
         from: 'submitted',
         to: 'confirmed',
+        reason,
+        cause: 'policy' as const,
+      })),
+    );
+  }
+  return rows.length;
+}
+
+/** Отчёты «В работе» (и прежние версии тоже: их статус шкалы — тот же). */
+const inWork = () => eq(reports.status, 'in_progress');
+
+/**
+ * Сколько отчётов организации «В работе» — для вопроса «Выключить статус «В работе»?» (доработки
+ * 05.12.2026, П3; прототип v195 polSave): все отчёты, а не только видимые сотруднику, потому что
+ * выключение меняет все.
+ */
+export async function countInWorkReports(tx: Tx): Promise<number> {
+  const [row] = await tx.select({ n: count() }).from(reports).where(inWork());
+  return row?.n ?? 0;
+}
+
+/**
+ * Выключили «Статус «В работе» у отчётов» (доработки 05.12.2026, П3; прототип v195 polDiff): отчёты «В
+ * работе» становятся «К сдаче», в «Истории статусов» каждого — «В работе → К сдаче» с причиной;
+ * прежние записи истории остаются. Возвращает, сколько отчётов изменено.
+ */
+export async function resetInWorkReports(tx: Tx, reason: string): Promise<number> {
+  const rows = await tx
+    .update(reports)
+    .set({ status: 'todo', ...bump() })
+    .where(inWork())
+    .returning({ id: reports.id });
+  for (let i = 0; i < rows.length; i += 500) {
+    await writeStatusChange(
+      tx,
+      ...rows.slice(i, i + 500).map((x) => ({
+        scale: 'report' as const,
+        entityId: x.id,
+        from: 'in_progress',
+        to: 'todo',
         reason,
         cause: 'policy' as const,
       })),

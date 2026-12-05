@@ -24,6 +24,12 @@ export interface ShellAccess {
   reportConfirm: boolean;
   /** «Сдача отчёта только после оплаты» действует (задача 2.19). */
   payFirst: boolean;
+  /**
+   * «Статус «В работе» у отчётов» и «Частичная оплата налога» учётной политики (доработки 05.12.2026,
+   * П3): шкалы сдачи и оплаты из трёх шагов, «Взять в работу» и столбец «В работе» на «Доске».
+   */
+  inWork?: boolean;
+  partPay?: boolean;
   can: (permission: PermissionId) => boolean;
   feature: (feature: Feature) => boolean;
   /** Владелец организации: вкладка «Подписка» (доработки 20.11.2026, блок 5, пункт 1). */
@@ -38,6 +44,8 @@ export function shellAccess(me: MeResponse): ShellAccess {
     admin: me.user.isPlatformAdmin,
     reportConfirm: me.reportConfirm,
     payFirst: me.payFirst,
+    inWork: me.inWork,
+    partPay: me.partPay,
     can: (p) => permissions.has(p),
     feature: (f) => me.features[f] === true,
     owner: !me.user.isPlatformAdmin && me.employee?.isOwner === true,

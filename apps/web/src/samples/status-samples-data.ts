@@ -198,9 +198,18 @@ export function buildSamples(t: Translate, now: number, actor: string): Sample[]
   ];
 }
 
+/**
+ * Образцы — со всеми шагами шкал: «Статус «В работе» у отчётов» и «Частичная оплата налога» включены
+ * (прототип v195; у организации они — по учётной политике).
+ */
+export const SAMPLE_POLICY = { inWork: true, partPay: true } as const;
+
 /** Следующие шаги шкалы (`scaleNext`); у отметки подтверждения шагов нет. */
 export function sampleNext(s: SampleScale): string[] {
-  return scaleNext(s.scale, s.status, s.confirm ? { confirm: true } : {});
+  return scaleNext(s.scale, s.status, {
+    ...SAMPLE_POLICY,
+    ...(s.confirm ? { confirm: true } : {}),
+  });
 }
 
 /**
@@ -215,7 +224,11 @@ export function sampleBack(s: SampleScale, canRollback: boolean): string | null 
       : s.status === 'paid' && s.history.some((e) => e.to === 'partial' && !e.rollback)
         ? 1
         : 0;
-  return scaleBack(s.scale, s.status, { confirmed: s.mark === 'confirmed', paidRest });
+  return scaleBack(s.scale, s.status, {
+    confirmed: s.mark === 'confirmed',
+    inWork: SAMPLE_POLICY.inWork,
+    paidRest,
+  });
 }
 
 /** Отметка подтверждения после смены статуса отчёта: «Сдан» при включённом подтверждении — ждёт. */

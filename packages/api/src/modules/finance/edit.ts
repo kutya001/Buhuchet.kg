@@ -199,7 +199,7 @@ export const operationEditRoute = createRoute({
     200: { description: 'Сохранено (или без изменений)', content: json(OperationEdited) },
     400: {
       description:
-        'Сумма больше предела, дата позже сегодня или в закрытом месяце, нет причины, не тот счёт',
+        'Сумма больше предела, оплата станет частичной при выключенной «Частичной оплате налога», дата позже сегодня или в закрытом месяце, нет причины, не тот счёт',
       content: error,
     },
     401: unauthorized,
@@ -222,7 +222,7 @@ export function operationEditHandler(
     const input = c.req.valid('json');
     const subject = subjectOf(c);
     const t = await translateOf(deps);
-    const out = await inTaxpay(deps, c, async (tx) => {
+    const out = await inTaxpay(deps, c, async (tx, settings) => {
       const locked = await lockOperation(tx, id, finScopeOf(subject));
       if (locked.op.kind === 'in') apiFail(404, 'not_found', 'Операция не найдена');
       const lock = await editLock(tx, t, subject, locked);
@@ -239,7 +239,7 @@ export function operationEditHandler(
           note: input.note ?? '',
           reason: input.reason ?? '',
         },
-        { today: todayOf(deps), t },
+        { today: todayOf(deps), t, partPay: settings.partPay },
       );
     });
     return c.json(out, 200);

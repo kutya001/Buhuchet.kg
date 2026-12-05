@@ -101,6 +101,8 @@ export interface ReminderOrgData {
   weekDay: WeekDay;
   confirmWaitDays: number;
   reportConfirm: boolean;
+  /** «Статус «В работе» у отчётов» (доработки 05.12.2026, П3): выключен — кнопки «В работе» нет. */
+  inWorkStatus: boolean;
   employees: ReminderEmployee[];
   /** Короткие имена всех сотрудников организации, в том числе уволенных и заблокированных. */
   employeeNames: ReadonlyMap<string, string>;
@@ -184,6 +186,7 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
       overdueRepeat: orgSettings.overdueRepeat,
       confirmWaitDays: orgSettings.confirmWaitDays,
       reportConfirm: orgSettings.reportConfirm,
+      inWorkStatus: orgSettings.inWorkStatus,
     })
     .from(orgSettings)
     .innerJoin(organizations, eq(organizations.id, orgSettings.orgId));
@@ -264,6 +267,7 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
     weekDay,
     confirmWaitDays: settings.confirmWaitDays,
     reportConfirm: settings.reportConfirm,
+    inWorkStatus: settings.inWorkStatus,
     employees: employeeRows,
     employeeNames: new Map(nameRows.map((e) => [e.id, e.shortName])),
     reports: reportRows.map((r) => ({

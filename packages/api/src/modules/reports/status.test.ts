@@ -62,6 +62,12 @@ describe.skipIf(!databaseAvailable())(
     };
     const policy = async () =>
       OrgPolicy.parse(await (await call('GET', '/api/org/policy', owner)).json());
+    /** «Статус «В работе» у отчётов» прямо в базе — без вопроса и сброса отчётов (как до 05.12.2026). */
+    const inWorkStatus = (on: boolean) =>
+      f.t.admin.db
+        .update(schema.orgSettings)
+        .set({ inWorkStatus: on })
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
 
     async function contractor(orgId: string, name: string, inn: string, responsible: string) {
       const [row] = await f.t.admin.db
@@ -259,9 +265,19 @@ describe.skipIf(!databaseAvailable())(
       const sum = ReportSaved.parse(
         await (await act(acc, oct.id, 'amount', { version: oct.version, amount: 125_050 })).json(),
       );
+      // «Статус «В работе» у отчётов» выключен (у новой организации — по умолчанию): «Взять в работу»
+      // отклоняется, статус прежний (доработки 05.12.2026, П3, П7).
+      const off = await act(acc, oct.id, 'start', { version: sum.version }, 409);
+      expect(await failure(off)).toMatchObject({
+        code: 'report_in_work_off',
+        message: 'Статус «В работе» выключен в учётной политике',
+      });
+      expect(await card(acc, oct.id)).toMatchObject({ status: 'todo', version: sum.version });
+      await inWorkStatus(true);
       const started = ReportSaved.parse(
         await (await act(acc, oct.id, 'start', { version: sum.version })).json(),
       );
+      await inWorkStatus(false);
       expect(await card(acc, oct.id)).toMatchObject({ status: 'in_progress', amount: 125_050 });
       const wrong = await act(acc, oct.id, 'reject', { version: started.version }, 409);
       expect((await failure(wrong)).code).toBe('report_step_invalid');
@@ -375,11 +391,11 @@ describe.skipIf(!databaseAvailable())(
       const waitingNow = (await list(owner, '&tab=waiting')).items.length;
       const count = await call('GET', '/api/org/policy/waiting-reports', owner);
       expect(count.status, await count.clone().text()).toBe(200);
-      expect(await count.json()).toEqual({ count: waitingNow });
+      expect(await count.json()).toEqual({ count: waitingNow, inWork: 0 });
       expect((await call('GET', '/api/org/policy/waiting-reports', senior)).status).toBe(403);
       // Чужая организация: своё число, отчёты организации А не видны.
       const foreign = await call('GET', '/api/org/policy/waiting-reports', ownerB);
-      expect(await foreign.json()).toEqual({ count: 0 });
+      expect(await foreign.json()).toEqual({ count: 0, inWork: 0 });
       // Устаревшая версия политики — 409, ждущие отчёты не подтверждены.
       const stale = await call('PATCH', '/api/org/policy', owner, {
         version: (await policy()).version - 1,
@@ -424,6 +440,90 @@ describe.skipIf(!databaseAvailable())(
         confirmNote: 'Сдан, когда подтверждение было выключено',
       });
       expect((await list(owner, '&tab=waiting')).items.map((r) => r.id)).not.toContain(oct.id);
+    });
+
+    it('доработки 05.12.2026, П3: «Статус «В работе» у отчётов» и «Частичная оплата налога» — в политике и «кто я»; выключили «В работе» — такие отчёты «К сдаче» с записью в истории, в истории политики — сколько', async () => {
+      const me = async (cookie: string) =>
+        (await (await call('GET', '/api/auth/me', cookie)).json()) as {
+          inWork: boolean;
+          partPay: boolean;
+        };
+      // Новая организация — оба выключены.
+      expect(await policy()).toMatchObject({ inWorkStatus: false, partialPay: false });
+      expect(await me(acc)).toMatchObject({ inWork: false, partPay: false });
+      // Меняет только право «Настройки и учётная политика».
+      const denied = await call('PATCH', '/api/org/policy', senior, {
+        version: (await policy()).version,
+        inWorkStatus: true,
+      });
+      expect(denied.status).toBe(403);
+      const on = await call('PATCH', '/api/org/policy', owner, {
+        version: (await policy()).version,
+        inWorkStatus: true,
+        partialPay: true,
+      });
+      expect(on.status, await on.clone().text()).toBe(200);
+      expect(await policy()).toMatchObject({ inWorkStatus: true, partialPay: true });
+      expect(await me(acc)).toMatchObject({ inWork: true, partPay: true });
+      const history = async () =>
+        (
+          (await (await call('GET', '/api/org/policy/history', owner)).json()) as {
+            items: { changes: unknown[] }[];
+          }
+        ).items[0]!.changes;
+      expect(await history()).toEqual([
+        { field: 'inWorkStatus', from: false, to: true },
+        { field: 'partialPay', from: false, to: true },
+      ]);
+
+      const cp = await contractor(
+        f.a.orgId,
+        'ОсОО «В работе»',
+        '01512199010044',
+        employee('acc-a'),
+      );
+      const assigned = await call('POST', '/api/assignments', owner, {
+        contractorId: cp,
+        reportTypeCode: 't1m',
+        rate: null,
+        fromMonth: '2026-08-01',
+        markPast: false,
+      });
+      expect(assigned.status, await assigned.clone().text()).toBe(201);
+      const aug = await reportOf(cp, 't1m', '2026-08-01');
+      const sep = await reportOf(cp, 't1m', '2026-09-01');
+      for (const r of [aug, sep]) await act(acc, r.id, 'start', { version: r.version });
+      const count = await call('GET', '/api/org/policy/waiting-reports', owner);
+      expect((await count.json()) as unknown).toMatchObject({ inWork: 2 });
+      expect(await (await call('GET', '/api/org/policy/waiting-reports', ownerB)).json()).toEqual({
+        count: 0,
+        inWork: 0,
+      });
+
+      const off = await call('PATCH', '/api/org/policy', owner, {
+        version: (await policy()).version,
+        inWorkStatus: false,
+      });
+      expect(off.status, await off.clone().text()).toBe(200);
+      expect(await history()).toEqual([
+        { field: 'inWorkStatus', from: true, to: false },
+        { field: 'inWorkReports', to: 2 },
+      ]);
+      for (const r of [aug, sep]) {
+        const after = await card(acc, r.id);
+        expect(after).toMatchObject({ status: 'todo', version: r.version + 2 });
+        expect(after.statusHistory.at(-1)).toMatchObject({
+          from: 'in_progress',
+          to: 'todo',
+          reason: 'статус «В работе» выключен в учётной политике',
+        });
+      }
+      expect(await me(acc)).toMatchObject({ inWork: false, partPay: true });
+      const back = await call('PATCH', '/api/org/policy', owner, {
+        version: (await policy()).version,
+        partialPay: false,
+      });
+      expect(back.status, await back.clone().text()).toBe(200);
     });
   },
 );

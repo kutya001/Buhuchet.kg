@@ -40,6 +40,13 @@ export const orgSettings = pgTable(
     reportConfirm: boolean('report_confirm').notNull().default(true),
     payBeforeSubmit: boolean('pay_before_submit').notNull().default(true),
     /**
+     * «Статус «В работе» у отчётов» (доработки 05.12.2026, П3; прототип v195 `ORG.workSt`): по умолчанию
+     * выключен; у организации, где на день выпуска есть отчёты «В работе», миграция 0187 его включила.
+     */
+    inWorkStatus: boolean('in_work_status').notNull().default(false),
+    /** «Частичная оплата налога» (доработки 05.12.2026, П3; прототип v195 `ORG.partPay`): выключена. */
+    partialPay: boolean('partial_pay').notNull().default(false),
+    /**
      * «Действия из Telegram» (поток Т, задача Т1): кнопки под сообщениями бота, которые меняют данные.
      * Выключает только владелец организации; выключено — бот отвечает нажавшему скрытым ответом.
      */

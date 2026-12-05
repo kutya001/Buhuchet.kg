@@ -56,6 +56,8 @@ describe('схемы входа', () => {
       features: { tasks: true, projects: false },
       reportConfirm: true,
       payFirst: false,
+      inWork: false,
+      partPay: false,
       modules: ['home', 'cps', 'tasks'],
     };
     expect(MeResponse.parse(me)).toEqual(me);

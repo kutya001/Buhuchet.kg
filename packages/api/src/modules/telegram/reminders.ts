@@ -397,7 +397,9 @@ export async function buildDailyReminders(
               id: r.id,
               name: botReportNames(r, tr).name,
               contractor: r.contractorName,
-              todo: r.status === 'todo',
+              // «В работе» — только при включённом статусе в учётной политике (доработки 05.12.2026,
+              // П3, П7). ОТКЛОНЕНИЕ: docs/deviations.md#О-148
+              todo: r.status === 'todo' && data.inWorkStatus,
             },
             botDueText(r.dueDate, day, dueTexts),
             { work: tpl('tgBtnWork'), done: tpl('tgBtnDone'), open: tpl('tgBtnOpen') },

@@ -110,6 +110,9 @@ export interface AdminOrgCardRecord {
     taxpay: boolean;
     /** «Сдача отчётов требует подтверждения»: отметки подтверждения в статусе. */
     confirm: boolean;
+    /** «Статус «В работе» у отчётов» и «Частичная оплата налога»: шкалы сдачи и оплаты из трёх шагов. */
+    inWork: boolean;
+    partPay: boolean;
   };
   money: {
     feeMonth: { charged: Tyiyn; paid: Tyiyn };
@@ -614,6 +617,8 @@ export async function adminOrgCard(
       assigned: assignedN.n,
       taxpay,
       confirm: policy?.reportConfirm ?? false,
+      inWork: policy?.inWorkStatus ?? false,
+      partPay: policy?.partialPay ?? false,
     },
     money: {
       feeMonth,

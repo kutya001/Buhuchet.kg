@@ -41,6 +41,7 @@ describe('полная шкала (scaleFull)', () => {
   it('шаги с датой последней установки, текущий — цветом статуса, будущих дат нет', () => {
     const view = scaleView(t, {
       scale: 'report',
+      inWork: true,
       status: 'in_progress',
       history: report.slice(0, 2),
       next: ['submitted'],
@@ -60,7 +61,12 @@ describe('полная шкала (scaleFull)', () => {
   });
 
   it('после отката шаг показывает последнюю установку', () => {
-    const view = scaleView(t, { scale: 'report', status: 'submitted', history: report });
+    const view = scaleView(t, {
+      scale: 'report',
+      status: 'submitted',
+      history: report,
+      inWork: true,
+    });
     if (view.kind !== 'scale') throw new Error(view.kind);
     expect(view.props.steps.map((s) => s.at)).toEqual([
       '01.10.2026 09:00',
@@ -73,6 +79,7 @@ describe('полная шкала (scaleFull)', () => {
   it('отметка подтверждения: цвет шкалы по отметке, значок «ждёт» или «подтверждено»', () => {
     const waiting = scaleView(t, {
       scale: 'report',
+      inWork: true,
       status: 'submitted',
       history: report,
       mark: 'waiting',
@@ -86,6 +93,7 @@ describe('полная шкала (scaleFull)', () => {
     });
     const confirmed = scaleView(t, {
       scale: 'report',
+      inWork: true,
       status: 'submitted',
       history: report,
       mark: 'confirmed',
@@ -97,6 +105,7 @@ describe('полная шкала (scaleFull)', () => {
   it('боковой статус — на своём шаге с его датой; задача с подтверждением — четыре шага', () => {
     const fix = scaleView(t, {
       scale: 'report',
+      inWork: true,
       status: 'needs_fix',
       history: [...report, ev('2026-10-10T11:00', 'submitted', 'needs_fix')],
       back: 'submitted',
@@ -167,6 +176,7 @@ describe('отметка подтверждения сдачи (repConfTxt)', ()
   it('текст отметки — на шаге «Сдан» и в подсказке компактной шкалы', () => {
     const view = scaleView(t, {
       scale: 'report',
+      inWork: true,
       status: 'submitted',
       history: report,
       mark: 'waiting',
@@ -176,6 +186,7 @@ describe('отметка подтверждения сдачи (repConfTxt)', ()
     expect(view.props.mark?.label).toBe('Ждёт подтверждения · 3 дн.');
     const mini = miniView(t, {
       scale: 'report',
+      inWork: true,
       status: 'submitted',
       history: report,
       mark: 'waiting',
@@ -190,6 +201,7 @@ describe('компактная шкала (scaleMini)', () => {
   it('«Этап 2 из 3», время последней смены и кто в подсказке; система — «Система»', () => {
     const view = miniView(t, {
       scale: 'report',
+      inWork: true,
       status: 'in_progress',
       history: report.slice(0, 2),
     });
@@ -207,7 +219,12 @@ describe('компактная шкала (scaleMini)', () => {
         mark: null,
       },
     });
-    const first = miniView(t, { scale: 'report', status: 'todo', history: report.slice(0, 1) });
+    const first = miniView(t, {
+      scale: 'report',
+      status: 'todo',
+      history: report.slice(0, 1),
+      inWork: true,
+    });
     if (first.kind !== 'mini') throw new Error(first.kind);
     expect(first.props.atTitle).toBe('Установлен 01.10.2026 09:00, Система');
   });
@@ -215,6 +232,7 @@ describe('компактная шкала (scaleMini)', () => {
   it('отметка — в подсказке; без истории — без времени; «Не требуется» — серая надпись', () => {
     const marked = miniView(t, {
       scale: 'report',
+      inWork: true,
       status: 'submitted',
       history: [],
       mark: 'waiting',
@@ -347,11 +365,58 @@ describe('цвет статуса из Админки (справочник «С
     const tt = makeTranslate({ ...defaultUiTexts(), 'tone.report.submitted': 'purple' });
     expect(statusPillView(tt, 'report', 'submitted').tone).toBe('purple');
     expect(statusPillView(t, 'report', 'submitted').tone).toBe('green');
-    const full = scaleView(tt, { scale: 'report', status: 'submitted', history: report });
+    const full = scaleView(tt, {
+      scale: 'report',
+      status: 'submitted',
+      history: report,
+      inWork: true,
+    });
     expect(full.kind === 'scale' && full.props.tone).toBe('purple');
-    const mini = miniView(tt, { scale: 'report', status: 'submitted', history: report });
+    const mini = miniView(tt, {
+      scale: 'report',
+      status: 'submitted',
+      history: report,
+      inWork: true,
+    });
     expect(mini.kind === 'mini' && mini.props.tone).toBe('purple');
     const odd = makeTranslate({ ...defaultUiTexts(), 'tone.report.submitted': 'pink' });
     expect(statusPillView(odd, 'report', 'submitted').tone).toBe('green');
+  });
+});
+
+describe('шкалы при выключенных «Статусе «В работе»» и «Частичной оплате налога» (доработки 05.12.2026, П3)', () => {
+  it('сдача и оплата — два шага; «В работе» и «Оплачено частично» — бледная отметка на первом шаге, у компактной без крестика', () => {
+    const full = scaleView(t, {
+      scale: 'report',
+      status: 'in_progress',
+      history: report.slice(0, 2),
+    });
+    if (full.kind !== 'scale') throw new Error(full.kind);
+    expect(full.props.steps.map((s) => s.code)).toEqual(['todo', 'submitted']);
+    expect(full.props.index).toBe(0);
+    expect(full.props.side).toEqual({ label: 'В работе', tone: 'faint', at: '05.10.2026 14:20' });
+    const mini = miniView(t, {
+      scale: 'report',
+      status: 'in_progress',
+      history: report.slice(0, 2),
+    });
+    if (mini.kind !== 'mini') throw new Error(mini.kind);
+    expect(mini.props).toMatchObject({
+      count: 2,
+      index: 0,
+      side: false,
+      title: 'Этап 1 из 2: В работе',
+    });
+    // «Требует исправления» — по-прежнему красная отметка на последнем шаге.
+    const fix = scaleView(t, { scale: 'report', status: 'needs_fix', history: [] });
+    if (fix.kind !== 'scale') throw new Error(fix.kind);
+    expect(fix.props.index).toBe(1);
+    expect(fix.props.side?.tone).toBe('red');
+    const part = miniView(t, { scale: 'payment', status: 'partial', history: [] });
+    if (part.kind !== 'mini') throw new Error(part.kind);
+    expect(part.props).toMatchObject({ count: 2, index: 0, side: false });
+    const wide = miniView(t, { scale: 'payment', status: 'partial', history: [], partPay: true });
+    if (wide.kind !== 'mini') throw new Error(wide.kind);
+    expect(wide.props).toMatchObject({ count: 3, index: 1, side: false });
   });
 });

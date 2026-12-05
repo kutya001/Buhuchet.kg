@@ -380,7 +380,7 @@ export const payReportRoute = createRoute({
     },
     400: {
       description:
-        'Неверная сумма, дата позже сегодня или нет файла у контрагента с «Файл при оплате налога: обязательно требовать»',
+        'Неверная сумма, сумма меньше остатка при выключенной «Частичной оплате налога», дата позже сегодня или нет файла у контрагента с «Файл при оплате налога: обязательно требовать»',
       content: error,
     },
     401: { description: 'Нет входа', content: error },
@@ -423,6 +423,7 @@ export function payReportHandler(deps: ApiDeps): RouteHandler<typeof payReportRo
           scope: reportScopeOfSubject(subject),
           finScope: finScopeOf(subject),
           filesOn: settings.features.files,
+          partPay: settings.partPay,
         },
       );
     });

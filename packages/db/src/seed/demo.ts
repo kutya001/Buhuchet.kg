@@ -123,6 +123,10 @@ const DemoFile = z.object({
     taskConfirm: z.boolean().optional(),
     repConfirm: z.boolean().optional(),
     payFirst: z.boolean().optional(),
+    // «Статус «В работе» у отчётов» и «Частичная оплата налога» (прототип v195 `ORG.workSt`,
+    // `ORG.partPay`; нет в файле — как `core/data.js`: «В работе» включён, если есть такие отчёты).
+    workSt: z.boolean().optional(),
+    partPay: z.boolean().optional(),
     // «Telegram контрагентов» в настройках организации (прототип v94 ORG.tgCpPay, ORG.tgCpDebt).
     tgCpPay: z.boolean().optional(),
     tgCpDebt: z.boolean().optional(),
@@ -131,6 +135,10 @@ const DemoFile = z.object({
     apiOn: z.boolean().optional(),
     types: z.record(z.string(), DemoReportType).default({}),
   }),
+  // Только для `workSt` по умолчанию: отчёты наполняет `seedDemoReports`.
+  reports: z
+    .array(z.looseObject({ status: z.string(), superseded: z.boolean().optional() }))
+    .default([]),
   roles: z.array(
     z.object({
       id: z.string(),
@@ -318,6 +326,9 @@ export async function seedDemoOrganization(
       taskConfirm: org.taskConfirm ?? defaults.taskConfirm,
       reportConfirm: org.repConfirm ?? defaults.reportConfirm,
       payBeforeSubmit: org.payFirst ?? defaults.payBeforeSubmit,
+      inWorkStatus:
+        org.workSt ?? demo.reports.some((r) => r.status === 'В работе' && !r.superseded),
+      partialPay: org.partPay ?? defaults.partialPay,
       cpTgPay: org.tgCpPay ?? defaults.cpTgPay,
       cpTgDebt: org.tgCpDebt ?? defaults.cpTgDebt,
       extApi: org.apiOn ?? false,

@@ -54,6 +54,12 @@ export interface ReportActor {
   /** «Учёт оплаты налогов» и «Сдача отчёта только после оплаты» (учётная политика). */
   taxpay: boolean;
   payFirst: boolean;
+  /**
+   * «Статус «В работе» у отчётов» и «Частичная оплата налога» учётной политики (доработки 05.12.2026,
+   * П3): выключены — «Взять в работу» нет, шкалы сдачи и оплаты из двух шагов.
+   */
+  inWork: boolean;
+  partPay: boolean;
   can: Readonly<
     Record<
       | 'changeStatus'
@@ -89,7 +95,7 @@ export function confirmRefusal(r: ReportMenuRow, actor: ReportActor) {
 
 /** Куда откатить на шаг (прототип scBack): шаг, отказ «сначала уточнённую версию» или null. */
 export const reportBackOf = (r: ReportMenuRow, actor: ReportActor) =>
-  reportBack(reportFacts(r), actor.confirmOn);
+  reportBack(reportFacts(r), actor.confirmOn, actor.inWork);
 
 const locked = (ok: boolean, reason: string): Partial<ActionItem> =>
   ok ? {} : { disabled: true, reason };
@@ -157,7 +163,8 @@ export function reportMenuEntries({
         }),
       );
     }
-    if (st === 'todo')
+    // «Взять в работу» — только при включённом «Статусе «В работе»» (прототип v195 `repWorkOn`).
+    if (st === 'todo' && actor.inWork)
       items.push(item('start', { label: t('report.act.start'), icon: 'clock', ...locked(cs, no) }));
     if (reportWaiting(facts, actor.confirmOn)) {
       const why = confirmRefusal(r, actor);
@@ -329,10 +336,13 @@ export function reportCardButtons(
  * «Отметить сданным»; не у прежней версии. Без права «Менять статус сдачи» шаг нажимается, но карточка
  * отвечает «Нет права менять статус», как прототип.
  */
-export function reportScaleSteps(r: ReportMenuRow): Partial<Record<string, 'start' | 'submit'>> {
+export function reportScaleSteps(
+  r: ReportMenuRow,
+  inWork: boolean,
+): Partial<Record<string, 'start' | 'submit'>> {
   if (r.superseded || r.act === 'pay') return {};
   const steps: Partial<Record<string, 'start' | 'submit'>> = {};
-  for (const to of scaleNext('report', r.status))
+  for (const to of scaleNext('report', r.status, { inWork }))
     steps[to] = to === 'in_progress' ? 'start' : 'submit';
   return steps;
 }

@@ -31,7 +31,14 @@ import {
 import { createOrganization, type CreatedOrganization } from './organizations';
 import { getReportRow } from './report-list';
 import { submitReport, submitReports, type ReportActionContext } from './report-submit';
-import { createAssignment, type AssignmentInput, type AssignmentTexts } from './reports';
+import { lockOperation } from './finance';
+import { editOperation } from './finance-edit';
+import {
+  createAssignment,
+  createManualReport,
+  type AssignmentInput,
+  type AssignmentTexts,
+} from './reports';
 import { contractors, moneyAllocations, moneyOperations, reports } from './schema';
 import { readSpecJson } from './spec-data';
 import { seedPermissions, seedRoleTemplates } from './seed';
@@ -128,6 +135,7 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     contractorScope: undefined,
     confirmOn: false,
     filesOn: true,
+    inWork: true,
     payFirst: true,
     t,
     ...patch,
@@ -165,7 +173,14 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     );
   const pay = async (
     id: string,
-    patch: { amount: number; self?: boolean; date?: string; files?: number; filesOn?: boolean },
+    patch: {
+      amount: number;
+      self?: boolean;
+      date?: string;
+      files?: number;
+      filesOn?: boolean;
+      partPay?: boolean;
+    },
   ) => {
     const [r] = await inA((tx) => tx.select().from(reports).where(eq(reports.id, id)));
     return inA((tx) =>
@@ -179,7 +194,13 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
           self: patch.self ?? false,
           files: patch.files ?? 0,
         },
-        { today: TODAY, scope: undefined, finScope: undefined, filesOn: patch.filesOn ?? true },
+        {
+          today: TODAY,
+          scope: undefined,
+          finScope: undefined,
+          filesOn: patch.filesOn ?? true,
+          partPay: patch.partPay ?? true,
+        },
       ),
     );
   };
@@ -483,7 +504,12 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     await expect(pay(oct.id, { amount: som(5_000) })).rejects.toEqual(
       refused('payment_not_enough', 409),
     );
-    await pay(oct.id, { amount: som(5_000), self: true });
+    // «Частичная оплата налога» выключена: меньше остатка к уплате — нельзя, весь остаток — можно
+    // (доработки 05.12.2026, П3, П7; прототип v195 payDlg).
+    await expect(pay(oct.id, { amount: som(4_000), self: true, partPay: false })).rejects.toEqual(
+      refused('payment_partial_off', 400),
+    );
+    await pay(oct.id, { amount: som(5_000), self: true, partPay: false });
     expect(await rowOf(oct.id)).toMatchObject({ paid: som(5_000), selfPaid: som(5_000) });
     const after = await inA((tx) => contractorBalance(tx, cpOrg));
     expect(after).toMatchObject({
@@ -578,6 +604,50 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     } finally {
       await setNeed(false);
     }
+  });
+
+  it('доработки 05.12.2026, П3: частичная оплата выключена — платёж графика оплачивается целиком, «Изменить» у графика можно уменьшить', async () => {
+    // Налог на имущество: график из четырёх платежей (20.03, 20.06, 20.09, 20.12) — по 1 000 из 4 000.
+    const imn = await inA((tx) =>
+      createManualReport(
+        tx,
+        {
+          contractorId: cpOrg,
+          reportTypeCode: 'imn',
+          month: '2026-01-01',
+          eventDate: null,
+          due: '2027-03-20',
+          reasonCode: 'ПРЧ-001',
+          reasonName: 'Продление от госоргана',
+        },
+        { today: TODAY, scope: undefined },
+      ),
+    );
+    await setAmount(imn.id, som(4_000));
+    // Меньше остатка ближайшего платежа — нельзя; ровно платёж (меньше всей суммы) — можно.
+    await expect(pay(imn.id, { amount: som(500), self: true, partPay: false })).rejects.toEqual(
+      refused('payment_partial_off', 400),
+    );
+    await pay(imn.id, { amount: som(1_000), self: true, partPay: false });
+    const { operationId } = await pay(imn.id, { amount: som(1_000), self: true, partPay: false });
+    expect(await rowOf(imn.id)).toMatchObject({ paid: som(2_000) });
+    // «Изменить» оплаты: у графика из нескольких платежей уменьшить можно (прототип v195 opEditDlg `pp`).
+    await inA(async (tx) => {
+      const locked = await lockOperation(tx, operationId, undefined);
+      return editOperation(
+        tx,
+        locked,
+        {
+          version: locked.op.version,
+          amount: som(500),
+          date: locked.op.opDate,
+          note: locked.op.note,
+          reason: 'Ошибка',
+        },
+        { today: TODAY, t, partPay: false },
+      );
+    });
+    expect(await rowOf(imn.id)).toMatchObject({ paid: som(1_500) });
   });
 
   it('поступление: проверки детализации, файла и архива', async () => {

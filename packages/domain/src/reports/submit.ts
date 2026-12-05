@@ -274,16 +274,18 @@ export function reportConfirmRefusal(
 /**
  * Куда откатить отчёт на один шаг (прототип scBack): у прежней версии уточнённого — сначала откатить
  * уточнённую (кроме «Не требуется»); «Сдан» с подтверждением — снять подтверждение («Ждёт
- * подтверждения»), иначе — в «В работе»; «Требует исправления» — в «Сдан»; «В работе» и «Не
- * требуется» — в «К сдаче».
+ * подтверждения»), иначе — в «В работе», а при выключенном «Статусе «В работе»» — в «К сдаче»;
+ * «Требует исправления» — в «Сдан»; «В работе» и «Не требуется» — в «К сдаче».
  */
 export function reportBack(
   r: Pick<ReportFacts, 'status' | 'act' | 'confirmed' | 'superseded'>,
   confirmOn: boolean,
+  inWork: boolean,
 ): { to: string } | { refusal: 'report_rollback_superseded' } | null {
   if (r.superseded && r.status !== 'not_required') return { refusal: 'report_rollback_superseded' };
   const to = scaleBack('report', r.status, {
     confirmed: confirmOn && r.confirmed && r.act !== 'pay',
+    inWork,
   });
   return to ? { to } : null;
 }

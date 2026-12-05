@@ -6,6 +6,7 @@ import {
   formatSomWithUnit,
   monthLabel,
   pluralForm,
+  scaleNext,
   submitNeedsPayment,
   submitNeedsSum,
   type YearMonth,
@@ -26,6 +27,7 @@ import {
 } from '@buhuchet/ui';
 import { InfoTip } from '../kpi/kpi-table';
 import type { Translate } from '../l10n/translate';
+import { useShell } from '../shell/context';
 import { miniView, scaleView, statusName, type StatusEvent } from '../status/status-view';
 
 /*
@@ -71,7 +73,8 @@ export function payFirstWhy(
 
 /** Компактная шкала оплаты без строки «когда» (прототип scaleMini0('pay')). */
 export function PaymentMini({ t, r }: { t: Translate; r: ReportRow }) {
-  const view = miniView(t, { scale: 'payment', status: r.paymentStatus, history: [] });
+  const partPay = useShell().access.partPay ?? false;
+  const view = miniView(t, { scale: 'payment', status: r.paymentStatus, history: [], partPay });
   return (
     <span data-payment-mini={r.paymentStatus} className="inline-flex max-w-full">
       {view.kind === 'none' ? (
@@ -390,13 +393,14 @@ export function PaymentScale({
   const last = lastPayment(r);
   const paidRest = last ? r.paid - last.amount : null;
   const back = onCancel && paidRest !== null ? (paidRest <= 0 ? 'unpaid' : 'partial') : null;
-  const next = reportWaitsPayment(r)
-    ? (['partial', 'paid'] as const).filter((s) => s !== r.paymentStatus)
-    : [];
+  const partPay = useShell().access.partPay ?? false;
+  // Следующие шаги — по шкале учётной политики: без частичной оплаты — сразу «Оплачено» (прототип v195 scNext('pay')).
+  const next = reportWaitsPayment(r) ? scaleNext('payment', r.paymentStatus, { partPay }) : [];
   const view = scaleView(t, {
     scale: 'payment',
     status: r.paymentStatus,
     history: events,
+    partPay,
     next,
     back,
   });

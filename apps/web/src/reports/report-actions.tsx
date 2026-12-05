@@ -653,6 +653,8 @@ export function useReportActor(): ReportActor | null {
     filesOn: access.feature('files'),
     taxpay: access.feature('taxpay'),
     payFirst: access.payFirst,
+    inWork: access.inWork ?? false,
+    partPay: access.partPay ?? false,
     can: {
       changeStatus: access.can('changeStatus'),
       repDue: access.can('repDue'),

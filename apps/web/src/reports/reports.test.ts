@@ -90,6 +90,8 @@ const actor = (
   filesOn: true,
   taxpay: false,
   payFirst: false,
+  inWork: true,
+  partPay: true,
   can: {
     changeStatus: true,
     repDue: true,
@@ -154,6 +156,12 @@ describe('меню отчёта (прототип reportActions)', () => {
     expect(run.submit).toHaveBeenCalledWith(r);
     // В карточке «Открыть карточку» нет.
     expect(labels(menu(r, actor(), true).entries)[0]).toBe('Отметить сданным');
+  });
+
+  it('«Статус «В работе»» выключен в учётной политике — пункта «Взять в работу» нет (прототип v195 reportActions)', () => {
+    const { entries } = menu(report(), actor({}, { inWork: false }));
+    expect(entry(entries, 'start')).toBeUndefined();
+    expect(labels(entries)).toContain('Отметить сданным');
   });
 
   it('«Подробнее о виде отчёта» — вторым после «Открыть карточку», в карточке — первым, у прежней версии тоже; вида нет — пункта нет (прототип v182)', () => {
@@ -395,15 +403,17 @@ describe('кнопки и шкала карточки', () => {
   });
 
   it('шаги шкалы: «В работе» — сразу, «Сдан» — окном, у прежней версии — нет; откат — с правом', () => {
-    expect(reportScaleSteps(report())).toEqual({
+    expect(reportScaleSteps(report(), true)).toEqual({
       in_progress: 'start',
       submitted: 'submit',
     });
-    expect(reportScaleSteps(report({ status: 'needs_fix' }))).toEqual({
+    // «Статус «В работе»» выключен в учётной политике — из «К сдаче» сразу «Сдан» (прототип v195 scNext).
+    expect(reportScaleSteps(report(), false)).toEqual({ submitted: 'submit' });
+    expect(reportScaleSteps(report({ status: 'needs_fix' }), true)).toEqual({
       submitted: 'submit',
     });
     // Шаги не зависят от права: без него карточка отвечает «Нет права менять статус» (прототип).
-    expect(reportScaleSteps({ ...report(), superseded: true })).toEqual({});
+    expect(reportScaleSteps({ ...report(), superseded: true }, true)).toEqual({});
     expect(reportScaleBack(report({ status: 'in_progress' }), actor())).toBe('todo');
     expect(
       reportScaleBack(report({ status: 'in_progress' }), actor({ rollback: false })),
@@ -705,7 +715,7 @@ describe('доска отчётов', () => {
   ) => reportMove(t, r, who, key, to, active);
 
   it('столбцы: статус по умолчанию; «К сдаче», «В работе», «Сдан» видны и пустыми; сумма — целыми сомами', () => {
-    const kanban = reportKanban(t, [OTHER], () => {});
+    const kanban = reportKanban(t, [OTHER], () => {}, true);
     expect(kanban.def).toBe('status');
     expect(kanban.by).toEqual([
       'status',
@@ -734,7 +744,23 @@ describe('доска отчётов', () => {
     expect(kanban.show?.responsible).toEqual([{ key: OTHER.id, label: OTHER.shortName }]);
     expect(kanban.sum?.(125050)).toBe('1\u00a0251');
     expect(boardSumText(0)).toBe('0');
-    expect(reportKanban(t, [], undefined).drop).toBeUndefined();
+    expect(reportKanban(t, [], undefined, true).drop).toBeUndefined();
+  });
+
+  it('«Статус «В работе»» выключен: столбца «В работе» среди видных пустыми нет, перенос туда — отказ', () => {
+    expect(reportKanban(t, [], undefined, false).show?.status).toEqual([
+      { key: 'todo', label: 'К сдаче' },
+      { key: 'submitted', label: 'Сдан' },
+    ]);
+    const who = actor({}, { inWork: false });
+    expect(move(report(), 'status', { key: 'in_progress', label: 'В работе' }, who)).toEqual({
+      kind: 'refusal',
+      text: 'Статус «В работе» выключен в учётной политике',
+    });
+    expect(move(report(), 'status', { key: 'submitted', label: 'Сдан' }, who)).toEqual({
+      kind: 'action',
+      action: 'submit',
+    });
   });
 
   it('сотрудники-столбцы — действующие с закреплёнными контрагентами; числа не пришли — все действующие', () => {

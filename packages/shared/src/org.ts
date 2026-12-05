@@ -137,6 +137,10 @@ export const OrgPolicy = z.object({
   confirmWaitDays: z.number().int(),
   /** «Сдача отчёта только после оплаты» (при включённом «Учёте оплаты налогов»). */
   payBeforeSubmit: z.boolean(),
+  /** «Статус «В работе» у отчётов» (доработки 05.12.2026, П3). */
+  inWorkStatus: z.boolean(),
+  /** «Частичная оплата налога» (доработки 05.12.2026, П3; при включённом «Учёте оплаты налогов»). */
+  partialPay: z.boolean(),
   /** Напоминания о сроках по умолчанию: за сколько дней, от большего к меньшему; в день срока — всегда. */
   remindDays: z.array(z.number().int()),
   /** Разделы страницы контрагента по ссылке для всех контрагентов. */
@@ -193,9 +197,13 @@ export type OrgRoleOptions = z.infer<typeof OrgRoleOptions>;
 
 /**
  * Сколько отчётов организации ждут подтверждения — для вопроса «Выключить подтверждение сдачи?»
- * (прототип modules/org.js, repConfSet).
+ * (прототип modules/org.js, repConfSet), и сколько «В работе» — для вопроса «Выключить статус «В
+ * работе»?» (доработки 05.12.2026, П3; прототип v195 polSave).
  */
-export const OrgWaitingReports = z.object({ count: z.number().int().nonnegative() });
+export const OrgWaitingReports = z.object({
+  count: z.number().int().nonnegative(),
+  inWork: z.number().int().nonnegative(),
+});
 export type OrgWaitingReports = z.infer<typeof OrgWaitingReports>;
 
 /**
@@ -227,6 +235,8 @@ export const UpdateOrgPolicyRequest = z.object({
   reportConfirm: z.boolean().optional(),
   confirmWaitDays: z.number().int().optional(),
   payBeforeSubmit: z.boolean().optional(),
+  inWorkStatus: z.boolean().optional(),
+  partialPay: z.boolean().optional(),
   remindDays: z.array(z.number().int()).max(REMIND_DAY_MAX).optional(),
   pageSections: z.array(PageSectionSchema).max(PAGE_SECTIONS.length).optional(),
   timezone: z.enum(ORG_TIMEZONE_IDS as [OrgTimezone, ...OrgTimezone[]]).optional(),

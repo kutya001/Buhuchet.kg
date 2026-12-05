@@ -2,12 +2,15 @@ import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   confirmSubmittedWhileOff,
   confirmWaitingReports,
+  countInWorkReports,
   countWaitingReports,
   getOrgPolicy,
   getRole,
+  lockOrgSettings,
   orgIsDemo,
   orgPolicyHistory,
   orgRoleOptions,
+  resetInWorkReports,
   schema,
   setCpNotice,
   setStaffWeekDay,
@@ -55,6 +58,8 @@ function orgPolicyBody(p: OrgPolicyRecord): OrgPolicy {
     reportConfirm: p.reportConfirm,
     confirmWaitDays: p.confirmWaitDays,
     payBeforeSubmit: p.payBeforeSubmit,
+    inWorkStatus: p.inWorkStatus,
+    partialPay: p.partialPay,
     remindDays: p.remindDays,
     pageSections: p.pageSections,
     timezone: p.timezone,
@@ -144,11 +149,12 @@ export const orgWaitingReportsRoute = createRoute({
   method: 'get',
   path: '/org/policy/waiting-reports',
   tags: ['org'],
-  summary: 'Сколько отчётов ждут подтверждения — для вопроса «Выключить подтверждение сдачи?»',
+  summary:
+    'Сколько отчётов ждут подтверждения и сколько «В работе» — для вопросов «Выключить подтверждение сдачи?» и «Выключить статус «В работе»?»',
   middleware: [requirePermission('org')] as const,
   responses: {
     200: {
-      description: 'Число отчётов организации, ждущих подтверждения',
+      description: 'Число отчётов организации, ждущих подтверждения, и отчётов «В работе»',
       content: { 'application/json': { schema: OrgWaitingReports } },
     },
     401: { description: 'Нет входа', content: error },
@@ -157,17 +163,20 @@ export const orgWaitingReportsRoute = createRoute({
 });
 
 /**
- * Число для вопроса «Выключить подтверждение сдачи?» (прототип modules/org.js, repConfSet) — тому, кто
- * меняет учётную политику: выключение подтверждает все ждущие отчёты организации, поэтому и число — по
- * всем, а не по области «Свои».
+ * Числа для вопросов «Выключить подтверждение сдачи?» (прототип modules/org.js, repConfSet) и
+ * «Выключить статус «В работе»?» (прототип v195 polSave) — тому, кто меняет учётную политику:
+ * выключение меняет все отчёты организации, поэтому и числа — по всем, а не по области «Свои».
  */
 export function orgWaitingReportsHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof orgWaitingReportsRoute, AppEnv> {
   return async (c) => {
     const ctx = orgContextOf(c);
-    const count = await withOrgContext(deps.db, ctx, (tx) => countWaitingReports(tx));
-    return c.json({ count }, 200);
+    const body = await withOrgContext(deps.db, ctx, async (tx) => ({
+      count: await countWaitingReports(tx),
+      inWork: await countInWorkReports(tx),
+    }));
+    return c.json(body, 200);
   };
 }
 
@@ -230,6 +239,9 @@ export function updateOrgPolicyHandler(
     // владелец: право «Настройки и учётная политика» метода — только у владельца.
     const ctx = orgContextOf(c);
     const policy = await withOrgContext(deps.db, ctx, async (tx) => {
+      // Строка политики — FOR UPDATE до подтверждения ждущих и сброса отчётов «В работе»: действия с
+      // отчётами и деньгами читают её FOR KEY SHARE и ждут сохранения (docs/deviations.md п. О-148).
+      await lockOrgSettings(tx, ctx.orgId);
       const current = await getOrgPolicy(tx, ctx.orgId);
       if (!current) throw new RecordNotFoundError('org_settings', ctx.orgId);
       // Устаревшая версия — 409 сразу, до подтверждения ждущих отчётов, которые всё равно откатятся.
@@ -269,6 +281,13 @@ export function updateOrgPolicyHandler(
         current.reportConfirm && body.reportConfirm === false
           ? await confirmWaitingReports(tx, (await serverTexts(deps))('report.reason.confirm_off'))
           : 0;
+      // Выключили «Статус «В работе» у отчётов» — такие отчёты становятся «К сдаче» с записью в их
+      // «Истории статусов», в истории политики — сколько их (доработки 05.12.2026, П3; прототип v195
+      // polDiff).
+      const inWorkReports =
+        current.inWorkStatus && body.inWorkStatus === false
+          ? await resetInWorkReports(tx, (await serverTexts(deps))('report.reason.work_st_off'))
+          : 0;
       // День недельной сводки (блок «Telegram-уведомления», пакет 14.11.2026): хранится строкой
       // «staff_week» таблицы org_telegram_notices, а в историю и версию — запись учётной политики, как
       // «Час напоминаний»: одна версия на весь блок, устаревшая правка — 409.
@@ -304,6 +323,8 @@ export function updateOrgPolicyHandler(
           reportConfirm: body.reportConfirm,
           confirmWaitDays: body.confirmWaitDays,
           payBeforeSubmit: body.payBeforeSubmit,
+          inWorkStatus: body.inWorkStatus,
+          partialPay: body.partialPay,
           remindDays: changed(
             body.remindDays && normalizeRemindDays(body.remindDays),
             current.remindDays,
@@ -324,6 +345,7 @@ export function updateOrgPolicyHandler(
         },
         changes: [
           ...(confirmed ? [{ field: 'confirmedReports', to: confirmed }] : []),
+          ...(inWorkReports ? [{ field: 'inWorkReports', to: inWorkReports }] : []),
           ...(weekDay !== undefined
             ? [{ field: 'weekDay', from: current.weekDay, to: weekDay }]
             : []),

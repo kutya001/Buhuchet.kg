@@ -62,6 +62,8 @@ function me({
     features,
     reportConfirm,
     payFirst: false,
+    inWork: true,
+    partPay: false,
     modules,
   };
 }

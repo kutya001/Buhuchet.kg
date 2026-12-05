@@ -31,24 +31,33 @@ const REPORT_BOARD_ORDER = {
   paymentStatus: ['unpaid', 'partial', 'paid'],
 };
 
-/** Столбцы статусов, которые видны и пустыми (прототип `show.status`). */
-const REPORT_BOARD_STATUS_SHOWN = ['todo', 'in_progress', 'submitted'] as const;
+/**
+ * Столбцы статусов, которые видны и пустыми (прототип v195 `show.status`): «В работе» — только при
+ * включённом «Статусе «В работе»» учётной политики.
+ */
+const reportBoardStatusShown = (inWork: boolean) =>
+  inWork ? (['todo', 'in_progress', 'submitted'] as const) : (['todo', 'submitted'] as const);
 
 /**
  * Доска списка отчётов: `employees` — сотрудники, столбцы «Столбцы: Ответственный», видные и без
- * отчётов (тому, кто назначает отчёты); `drop` — перенос карточки, нет — доска для просмотра.
+ * отчётов (тому, кто назначает отчёты); `drop` — перенос карточки, нет — доска для просмотра;
+ * `inWork` — «Статус «В работе» у отчётов» учётной политики.
  */
 export function reportKanban<Row>(
   t: Translate,
   employees: readonly { id: string; shortName: string }[],
   drop: ((row: Row, key: string, to: BoardValue) => void) | undefined,
+  inWork: boolean,
 ): GridKanban<Row> {
   return {
     by: REPORT_BOARD_BY,
     def: 'status',
     order: REPORT_BOARD_ORDER,
     show: {
-      status: REPORT_BOARD_STATUS_SHOWN.map((s) => ({ key: s, label: statusName(t, 'report', s) })),
+      status: reportBoardStatusShown(inWork).map((s) => ({
+        key: s,
+        label: statusName(t, 'report', s),
+      })),
       responsible: employees.map((e) => ({ key: e.id, label: e.shortName })),
     },
     sum: boardSumText,
@@ -78,7 +87,7 @@ export type ReportMove =
 /**
  * Перенос отчёта в столбец `to` доски по столбцу списка `key` (прототип `repKanban.drop`): по
  * ответственному — смена ответственного (право «Назначать отчёты», столбец работающего сотрудника);
- * по статусу — «Взять в работу», «Отметить сданным» (при «Сдаче только после оплаты» — после оплаты),
+ * по статусу — «Взять в работу» (при включённом «Статусе «В работе»»), «Отметить сданным» (при «Сдаче только после оплаты» — после оплаты),
  * «Требует исправления» у сданного, «Не требуется»; у вида «Уплата» статуса сдачи нет. По остальным
  * столбцам перенос ничего не меняет. `active` — действующие сотрудники, если список известен.
  */
@@ -102,6 +111,7 @@ export function reportMove(
   if (r.act === 'pay') return bad(t('report.board.pay_only'));
   if (!actor.can.changeStatus) return bad(t('report.menu.no_status'));
   const st = r.status;
+  if (to.key === 'in_progress' && !actor.inWork) return bad(t('err.report_in_work_off'));
   if (to.key === 'in_progress' && st === 'todo') return { kind: 'action', action: 'start' };
   if (to.key === 'submitted' && OPEN_REPORT_STATUSES.has(st)) {
     const why = payFirstWhy(t, r, actor.taxpay && actor.payFirst);
