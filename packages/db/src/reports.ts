@@ -1819,15 +1819,24 @@ export async function dropReports(
   const drop = (await dropCandidates(tx, contractorId, codes, today, true)).filter(
     (r) => r.droppable && (r.past ? choice.past : choice.cur),
   );
-  if (drop.length) {
-    await tx.delete(reports).where(
-      inArray(
-        reports.id,
-        drop.map((r) => r.id),
+  if (drop.length === 0) return [];
+  // Правило — ещё раз в самом удалении: удаляется и считается только то, что ему отвечает сейчас.
+  const gone = await tx
+    .delete(reports)
+    .where(
+      and(
+        inArray(
+          reports.id,
+          drop.map((r) => r.id),
+        ),
+        droppableSql,
       ),
-    );
-  }
-  return drop.map(({ id, typeCode, past }) => ({ id, typeCode, past }));
+    )
+    .returning({ id: reports.id });
+  const ids = new Set(gone.map((r) => r.id));
+  return drop
+    .filter((r) => ids.has(r.id))
+    .map(({ id, typeCode, past }) => ({ id, typeCode, past }));
 }
 
 /**

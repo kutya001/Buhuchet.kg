@@ -44,6 +44,7 @@ import {
   createDueReports,
   createManualReport,
   createRevision,
+  dropReports,
   endAssignment,
   reportDropCounts,
   listAssignments,
@@ -432,9 +433,9 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
     await expect(end({ cur: true, past: false }, current!.version + 1)).rejects.toBeInstanceOf(
       AssignmentEndedError,
     );
-    const [history] = (await inA((tx) => readHistory(tx, 'assignment', current!.id))).filter(
-      (h) => h.action === 'update',
-    );
+    const history = (await inA((tx) => readHistory(tx, 'assignment', current!.id)))
+      .filter((h) => h.action === 'update')
+      .at(-1);
     expect(history).toMatchObject({
       reason: 'удалено 2, за прошлые 1',
       changes: [{ field: 'endedOn', from: null, to: TODAY }],
@@ -468,6 +469,116 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
       null,
       TODAY,
     ]);
+  });
+
+  it('снятие: галочки не по умолчанию, граница квартального и разового вида, правило на момент сохранения (доработки 05.12.2026, П1, П5, П8)', async () => {
+    const cpX = await inA((tx) =>
+      createContractor(
+        tx,
+        a.orgId,
+        fields({ name: 'ОсОО «Граница»', inn: '01712201810011' }),
+        null,
+      ),
+    );
+    // Квартальный НсП с июля без отметки прошлых: III квартал — прошлый «К сдаче».
+    const { assignment } = await inA((tx) =>
+      createAssignment(
+        tx,
+        {
+          ...input({ fromMonth: '2026-07-01', rate: '1 %' }),
+          contractorId: cpX,
+          reportTypeCode: 'nspq',
+        },
+        ctx({ confirm: true }),
+      ),
+    );
+    // Разовый утильсбор за март: граница разового вида — начало года (прототип `pkBound`).
+    await inA((tx) =>
+      createManualReport(
+        tx,
+        {
+          contractorId: cpX,
+          reportTypeCode: 'utli',
+          month: null,
+          eventDate: '2026-03-10',
+          due: null,
+          reasonCode: 'ПРЧ-001',
+          reasonName: 'Продление от госоргана',
+        },
+        { today: TODAY, scope: undefined },
+      ),
+    );
+    const quarters = async () =>
+      (await reportsOf(cpX, 'nspq')).map((r) => [r.periodStart, r.status]);
+    expect(await quarters()).toEqual([
+      ['2026-07-01', 'todo'],
+      ['2026-10-01', 'todo'],
+    ]);
+    const counts = (today: string, codes = ['nspq', 'utli']) =>
+      inA((tx) => reportDropCounts(tx, cpX, codes, today));
+    // Второй месяц квартала: IV квартал — текущий, III — прошлый; разовый за март — этого года.
+    expect(await counts('2026-11-20')).toEqual({
+      cur: 2,
+      past: 1,
+      keepCur: 0,
+      keepPast: 0,
+      byType: [
+        { code: 'nspq', cur: 1, past: 1 },
+        { code: 'utli', cur: 1, past: 0 },
+      ],
+    });
+    // Новый год: оба квартала и мартовский разовый — прошлые.
+    expect(await counts('2027-01-15')).toMatchObject({ cur: 0, past: 3 });
+    // Прошлый «В работе» остаётся «с движением».
+    const [q3, q4] = await reportsOf(cpX, 'nspq');
+    const setQ3 = (status: 'todo' | 'in_progress') =>
+      db.admin.db.update(reports).set({ status }).where(eq(reports.id, q3!.id));
+    await setQ3('in_progress');
+    expect(await counts('2026-11-20', ['nspq'])).toEqual({
+      cur: 1,
+      past: 0,
+      keepCur: 0,
+      keepPast: 1,
+      byType: [{ code: 'nspq', cur: 1, past: 0 }],
+    });
+    await setQ3('todo');
+
+    // Обе галочки сняты: ничего не удалено, отчёты остаются «К сдаче» (не «Не требуется»), причины нет.
+    const ended = await inA((tx) =>
+      endAssignment(tx, assignment.id, {
+        version: assignment.version,
+        today: '2026-11-20',
+        scope: undefined,
+        drop: { cur: false, past: false },
+        reason: (n, m) => (n ? `удалено ${n}, за прошлые ${m}` : undefined),
+        deleteReason: 'Назначение снято: отчёт удалён',
+      }),
+    );
+    expect([ended.deleted, ended.past]).toEqual([0, 0]);
+    expect(await quarters()).toEqual([
+      ['2026-07-01', 'todo'],
+      ['2026-10-01', 'todo'],
+    ]);
+    const endHistory = (await inA((tx) => readHistory(tx, 'assignment', assignment.id)))
+      .filter((h) => h.action === 'update')
+      .at(-1);
+    expect(endHistory?.reason).toBeFalsy();
+
+    // Только прошлые: удаляется III квартал, IV остаётся.
+    const pastOnly = await inA((tx) =>
+      dropReports(tx, cpX, ['nspq'], '2026-11-20', { cur: false, past: true }),
+    );
+    expect(pastOnly).toEqual([{ id: q3!.id, typeCode: 'nspq', past: true }]);
+    expect(await quarters()).toEqual([['2026-10-01', 'todo']]);
+
+    // П8: на IV квартал после подсчёта пришла оплата — при сохранении он уже не удаляется.
+    expect(await counts('2026-11-20', ['nspq'])).toMatchObject({ cur: 1 });
+    await db.admin.db.update(reports).set({ paid: 100 }).where(eq(reports.id, q4!.id));
+    const late = await inA((tx) =>
+      dropReports(tx, cpX, ['nspq'], '2026-11-20', { cur: true, past: true }),
+    );
+    expect(late).toEqual([]);
+    expect(await quarters()).toEqual([['2026-10-01', 'todo']]);
   });
 
   it('«Изменить» назначение: новые сроки и ответственный несданных, «до какого периода», повторяющаяся сумма', async () => {

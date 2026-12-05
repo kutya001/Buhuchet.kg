@@ -100,7 +100,7 @@ export type ReportPickContext = z.infer<typeof ReportPickContext>;
  * Что сделает «Применить»: какие виды добавятся и снимутся и блок «Что сделать с уже созданными отчётами»
  * снимаемых видов (прототип v193 `pkConfirm`, `pkDropBox`).
  */
-export const ReportPickPreviewRequest = z.object({
+export const ReportPickPreviewRequest = z.strictObject({
   codes: Codes(300),
 });
 export const ReportPickPreview = ReportDropCounts.extend({
@@ -115,7 +115,7 @@ export type ReportPickPreview = z.infer<typeof ReportPickPreview>;
  * виды, снятые после подтверждения (`forced`), и галочки «Что сделать с уже созданными отчётами» (`drop`;
  * без них, как окно «Основания изменились», — текущий и будущие периоды).
  */
-export const ReportPickApply = z.object({
+export const ReportPickApply = z.strictObject({
   assigned: Codes(300),
   codes: Codes(300),
   bases: Codes(50).optional(),

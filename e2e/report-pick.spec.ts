@@ -304,6 +304,12 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
     const curRow = drop.locator('[data-report-drop="cur"]');
     await expect(curRow).toContainText('Убрать отчёты текущего и будущих периодов: 1');
     await expect(curRow.getByRole('checkbox')).toBeChecked();
+    // Прошлый квартал не сдан: вторая галочка видна, но не отмечена — он остаётся.
+    const pastRow = drop.locator('[data-report-drop="past"]');
+    await expect(pastRow).toContainText(
+      'Убрать отчёты прошлых периодов, которые не сданы и не оплачены: 1',
+    );
+    await expect(pastRow.getByRole('checkbox')).not.toBeChecked();
     await ask.getByRole('button', { name: 'Сохранить' }).click();
     await expect(
       page.getByRole('status').filter({

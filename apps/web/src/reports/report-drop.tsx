@@ -18,6 +18,12 @@ type Translate = ReturnType<typeof useT>;
 export const dropKept = (counts: ReportDropCounts, drop: ReportDrop) =>
   (drop.cur ? counts.keepCur : 0) + (drop.past ? counts.keepPast : 0);
 
+/** Только видимые галочки: строка с числом 0 не показывается и не уходит отмеченной. */
+export const dropShown = (counts: ReportDropCounts | null, drop: ReportDrop): ReportDrop => ({
+  cur: drop.cur && !!counts?.cur,
+  past: drop.past && !!counts?.past,
+});
+
 /** «НДС — 2, Соцфонд — 1» под галочкой (прототип `pkByT`): только когда снимается несколько видов. */
 export function dropByType(
   counts: ReportDropCounts,
@@ -76,29 +82,29 @@ export function ReportDropBox({
     );
   };
   return (
-    // Прототип: `box flat pk-drop` — рамка на фоне `--pane-alt`.
+    // Прототип: `box flat pk-drop` — рамка на фоне `--pane-alt`, строки прямо в рамке с шагом 10px.
     <section
-      className="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-pane-alt px-4 py-3.5"
+      className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-pane-alt px-4 py-3.5"
       data-report-drop-box=""
     >
-      <p className="m-0 mb-1 text-ink">
+      <p className="m-0 text-ink">
         <b>{t('report.drop.title')}</b>
       </p>
       {counts.cur || counts.past ? (
-        <div className="flex flex-col">
+        <>
           {row('cur', t('report.drop.cur', { n: counts.cur }))}
           {row('past', t('report.drop.past', { n: counts.past }))}
-        </div>
+        </>
       ) : (
         <Hint>{t('report.drop.none')}</Hint>
       )}
       {!drop.cur && counts.cur ? (
-        <div className="mt-1" data-report-drop-cur-off="">
+        <div data-report-drop-cur-off="">
           <Hint>{t('report.drop.cur_off')}</Hint>
         </div>
       ) : null}
       {kept ? (
-        <div className="mt-1" data-report-drop-kept={kept}>
+        <div data-report-drop-kept={kept}>
           <Hint>{t('report.drop.kept', { n: kept })}</Hint>
         </div>
       ) : null}
@@ -153,7 +159,8 @@ export function DropConfirmDialog({
             className={buttonClass(danger ? 'danger' : 'cta')}
             onClick={() => {
               onClose();
-              onConfirm(drop);
+              // Галочка, которой нет на экране (N = 0), не уходит отмеченной.
+              onConfirm(dropShown(counts, drop));
             }}
           >
             {ok}

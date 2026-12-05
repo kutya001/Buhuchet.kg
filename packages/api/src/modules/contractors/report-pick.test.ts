@@ -312,6 +312,83 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
     expect(await reportsOf(cp.id, 'nds')).toEqual(['2026-10-01']);
   });
 
+  it('галочки снятия (доработки 05.12.2026, П1, П5): по умолчанию прошлые «К сдаче» остаются, «прошлые» удаляет их с причиной в истории; неверные галочки — 400', async () => {
+    const cp = await created();
+    // НДС с июля без отметки прошлых: июль–сентябрь — прошлые «К сдаче», октябрь и ноябрь — текущие.
+    const res = await apiRequest(f.app, 'POST', '/api/assignments', owner, {
+      contractorId: cp.id,
+      reportTypeCode: 'nds',
+      fromMonth: '2026-07-01',
+      markPast: false,
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const all = ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
+    expect(await reportsOf(cp.id, 'nds')).toEqual(all);
+    const counts = async () =>
+      ReportPickPreview.parse(await (await preview(owner, cp.id, [])).json());
+    expect(await counts()).toEqual({
+      add: [],
+      remove: ['nds'],
+      cur: 2,
+      past: 3,
+      keepCur: 0,
+      keepPast: 0,
+      byType: [{ code: 'nds', cur: 2, past: 3 }],
+    });
+
+    // Галочки — только две и только да/нет; лишнее поле в теле — тоже 400.
+    const body = { assigned: ['nds'], codes: [], forced: ['nds'] };
+    for (const bad of [
+      { ...body, drop: { cur: 'да', past: false } },
+      { ...body, drop: { cur: true } },
+      { ...body, drop: { cur: true, past: false, all: true } },
+      { ...body, extra: 1 },
+    ]) {
+      expect((await apply(owner, cp.id, bad)).status).toBe(400);
+    }
+    expect(
+      (
+        await apiRequest(f.app, 'POST', `/api/contractors/${cp.id}/report-pick/preview`, owner, {
+          codes: [],
+          extra: 1,
+        })
+      ).status,
+    ).toBe(400);
+    const [nds] = await assignmentsOf(cp.id);
+    const end = (drop: unknown) =>
+      apiRequest(f.app, 'POST', `/api/assignments/${nds!.id}/end`, owner, {
+        version: nds!.version,
+        drop,
+      });
+    expect((await end({ cur: true })).status).toBe(400);
+    expect((await end({ cur: 1, past: 0 })).status).toBe(400);
+    expect(await reportsOf(cp.id, 'nds')).toEqual(all);
+
+    // По умолчанию (П1): удалены текущие, прошлые остаются.
+    expect(await applied(owner, cp.id, body)).toMatchObject({
+      remove: ['nds'],
+      deleted: 2,
+      past: 0,
+    });
+    expect(await reportsOf(cp.id, 'nds')).toEqual(all.slice(0, 3));
+    const reasons = async () =>
+      (await history(cp.id, 'assignment'))
+        .filter((h) => h.action === 'update')
+        .map((h) => h.reason ?? '');
+    expect((await reasons()).at(-1)).toContain('; удалено отчётов «К сдаче»: 2 —');
+
+    // Снова назначен с текущего месяца; «прошлые» отмечены — удалены все пять (П5).
+    await applied(owner, cp.id, { assigned: [], codes: ['nds'] });
+    expect(await counts()).toMatchObject({ cur: 2, past: 3 });
+    expect(await applied(owner, cp.id, { ...body, drop: { cur: true, past: true } })).toMatchObject(
+      { remove: ['nds'], deleted: 5, past: 3 },
+    );
+    expect(await reportsOf(cp.id, 'nds')).toEqual([]);
+    expect((await reasons()).at(-1)).toContain(
+      '; удалено отчётов «К сдаче»: 5, из них за прошлые периоды: 3 —',
+    );
+  });
+
   it('снятие вида не удаляет отчёт с файлом, сданный и заменённый уточнённым; уточнённый «К сдаче» удаляет', async () => {
     const cp = await created();
     await applied(owner, cp.id, { assigned: [], codes: ['nds'] });
