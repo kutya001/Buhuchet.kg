@@ -10,7 +10,7 @@ import { plannedPause, type ServicePeriod } from './service';
  */
 
 /** Параметры окна в порядке прототипа. */
-export const CP_PARAMS = ['pays', 'one', 'needf', 'page', 'svc', 'resp'] as const;
+export const CP_PARAMS = ['pays', 'one', 'needf', 'needpf', 'page', 'svc', 'resp'] as const;
 export type CpParam = (typeof CP_PARAMS)[number];
 
 /** Значения окна: не указан — «Не менять». */
@@ -21,6 +21,8 @@ export interface CpParamValues {
   one?: boolean;
   /** «Обязательно требовать прикрепления при поступлении». */
   needf?: boolean;
+  /** «Обязательно требовать файл при оплате налога» (доработки 05.12.2026, прототип v194). */
+  needpf?: boolean;
   /** «Страница контрагента»: включить или выключить. */
   page?: 'on' | 'off';
   /** «Обслуживание»: приостановить с месяца или возобновить. */
@@ -30,7 +32,7 @@ export interface CpParamValues {
 }
 
 /** Функции организации, без которых параметра в окне нет (прототип `feat`). */
-export type CpParamFeature = 'taxpay' | 'fee' | 'cppage';
+export type CpParamFeature = 'taxpay' | 'fee' | 'cppage' | 'files';
 
 /**
  * Права и функции параметра (прототип `perm`, `any`): `any` — хватит одного из прав, иначе нужны все.
@@ -42,6 +44,7 @@ export const CP_PARAM_RULES: Record<
   pays: { perms: ['createCp'], features: ['taxpay'] },
   one: { perms: ['createCp', 'fee'], features: ['taxpay', 'fee'] },
   needf: { perms: ['createCp'], features: ['taxpay'] },
+  needpf: { perms: ['createCp'], features: ['taxpay', 'files'] },
   page: { perms: ['cpPage'], features: ['cppage'] },
   svc: { perms: ['cpPause'], features: [] },
   resp: { perms: ['assign', 'createCp'], any: true, features: [] },
@@ -69,6 +72,7 @@ export interface CpParamSubject {
   paysTo: 'emp' | 'org';
   oneSum: boolean;
   needReceiptFile: boolean;
+  needPayFile: boolean;
   pageOn: boolean;
   periods: readonly ServicePeriod[];
   responsibleId: string | null;
@@ -122,6 +126,8 @@ function current(param: CpParam, c: CpParamSubject): string | null {
       return String(c.oneSum);
     case 'needf':
       return String(c.needReceiptFile);
+    case 'needpf':
+      return String(c.needPayFile);
     case 'page':
       return c.pageOn ? 'on' : 'off';
     case 'svc':
@@ -146,6 +152,7 @@ export function cpParamSkip(
   switch (param) {
     case 'pays':
     case 'needf':
+    case 'needpf':
     case 'resp':
       if (c.archived) return 'archived';
       break;

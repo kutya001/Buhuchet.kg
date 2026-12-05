@@ -187,8 +187,8 @@ describe.skipIf(!databaseAvailable())('Журнал финансовых опе�
       payReport(
         tx,
         id,
-        { version: r!.version, amount, date: TODAY, self: false },
-        { today: TODAY, scope: undefined, finScope: undefined },
+        { version: r!.version, amount, date: TODAY, self: false, files: 0 },
+        { today: TODAY, scope: undefined, finScope: undefined, filesOn: true },
       ),
     );
   };

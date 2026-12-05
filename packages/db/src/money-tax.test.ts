@@ -163,7 +163,10 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
         { today: TODAY, scope: undefined, filesOn, t },
       ),
     );
-  const pay = async (id: string, patch: { amount: number; self?: boolean; date?: string }) => {
+  const pay = async (
+    id: string,
+    patch: { amount: number; self?: boolean; date?: string; files?: number; filesOn?: boolean },
+  ) => {
     const [r] = await inA((tx) => tx.select().from(reports).where(eq(reports.id, id)));
     return inA((tx) =>
       payReport(
@@ -174,8 +177,9 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
           amount: patch.amount,
           date: patch.date ?? TODAY,
           self: patch.self ?? false,
+          files: patch.files ?? 0,
         },
-        { today: TODAY, scope: undefined, finScope: undefined },
+        { today: TODAY, scope: undefined, finScope: undefined, filesOn: patch.filesOn ?? true },
       ),
     );
   };
@@ -543,6 +547,35 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     expect((await inA((tx) => contractorBalance(tx, cpA))).paid).toBe(som(4_500));
   });
 
+  it('«Файл при оплате налога»: без файла оплата не сохраняется, и «Оплатил контрагент сам» тоже (доработки 05.12.2026, П2, П3, П6)', async () => {
+    const aug = await reportOf(cpOrg, 'nds', '2026-08-01');
+    const needOf = () =>
+      inA(async (tx) => {
+        const [r] = await tx.select().from(reports).where(eq(reports.id, aug.id));
+        const card = await reportMoneyCard(tx, {
+          ...r!,
+          amount: Number(r!.amount),
+          paid: Number(r!.paid),
+        });
+        return card.needPayFile;
+      });
+    expect(await needOf()).toBe(false);
+    const setNeed = (needPayFile: boolean) =>
+      inA((tx) => tx.update(contractors).set({ needPayFile }).where(eq(contractors.id, cpOrg)));
+    await setNeed(true);
+    expect(await needOf()).toBe(true);
+    await expect(pay(aug.id, { amount: som(200), self: true })).rejects.toEqual(
+      refused('payment_file_required', 400),
+    );
+    expect(await rowOf(aug.id)).toMatchObject({ paid: 0 });
+    // Без «Файлов в карточках» файл приложить некуда — требование не действует (прототип: `feat('files')`).
+    await pay(aug.id, { amount: som(200), self: true, filesOn: false });
+    // С файлом (новым или «Из файлов контрагента») — сохраняется.
+    await pay(aug.id, { amount: som(1_000), self: true, files: 1 });
+    expect(await rowOf(aug.id)).toMatchObject({ paid: som(1_200), paymentStatus: 'paid' });
+    await setNeed(false);
+  });
+
   it('поступление: проверки детализации, файла и архива', async () => {
     const oct = await reportOf(cpA, 'nds', '2026-10-01');
     await setAmount(oct.id, som(1_000));
@@ -670,6 +703,16 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     ).rejects.toEqual(expect.objectContaining({ name: 'RecordChangedError' }));
     await inA(async (tx) =>
       saveMoneySettings(tx, cpOrg, { version: await version(), paysTo: 'org' }, undefined),
+    );
+    // «Файл при оплате налога» (доработки 05.12.2026) — с версией и строкой истории.
+    await inA(async (tx) =>
+      saveMoneySettings(tx, cpOrg, { version: await version(), needPayFile: true }, undefined),
+    );
+    expect((await inA((tx) => readHistory(tx, 'contractor', cpOrg))).at(-1)).toMatchObject({
+      changes: [{ field: 'needPayFile', from: false, to: true }],
+    });
+    await inA(async (tx) =>
+      saveMoneySettings(tx, cpOrg, { version: await version(), needPayFile: false }, undefined),
     );
   });
 

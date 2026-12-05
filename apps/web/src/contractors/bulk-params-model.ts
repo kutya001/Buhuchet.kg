@@ -27,6 +27,7 @@ export const EMPTY_PARAMS_DRAFT: ParamsDraft = {
   pays: '',
   one: '',
   needf: '',
+  needpf: '',
   page: '',
   svc: '',
   resp: '',
@@ -46,6 +47,10 @@ export const PARAM_OPTIONS: Record<
     ['0', 'cp.params.opt.no'],
   ],
   needf: [
+    ['1', 'cp.params.opt.yes'],
+    ['0', 'cp.params.opt.no'],
+  ],
+  needpf: [
     ['1', 'cp.params.opt.yes'],
     ['0', 'cp.params.opt.no'],
   ],
@@ -109,6 +114,7 @@ export function paramsValues(draft: ParamsDraft, open: readonly CpParam[]): CpPa
     if (p === 'pays') out.pays = v === 'org' ? 'org' : 'emp';
     else if (p === 'one') out.one = v === '1';
     else if (p === 'needf') out.needf = v === '1';
+    else if (p === 'needpf') out.needpf = v === '1';
     else if (p === 'page') out.page = v === 'on' ? 'on' : 'off';
     else if (p === 'svc') out.svc = v === 'pause' ? 'pause' : 'resume';
     else out.resp = v;

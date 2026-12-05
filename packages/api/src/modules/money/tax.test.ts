@@ -525,6 +525,126 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
     expect(await cpCard.json()).toMatchObject({ needReceiptFile: true, paysTo: 'org' });
   });
 
+  it('ТЗ ред. 303, П6: «Файл при оплате налога: обязательно требовать» — без файла оплата не сохраняется', async () => {
+    const cp = await contractor(
+      f.a.orgId,
+      'ОсОО «Файл к оплате»',
+      '01512199010022',
+      employee('acc-a'),
+    );
+    await expectStatus(
+      await call('POST', '/api/assignments', owner, {
+        contractorId: cp,
+        reportTypeCode: 'nds',
+        rate: '12 %',
+        fromMonth: '2026-09-01',
+        markPast: false,
+      }),
+      201,
+    );
+    const nds = await reportOf(cp, 'nds', '2026-09-01');
+    await setAmount(nds.id, som(3000));
+    const m = await money(owner, cp);
+    expect(m.contractor.needPayFile).toBe(false);
+    expect((await card(acc, nds.id)).money!.needPayFile).toBe(false);
+    const on = { version: m.contractor.version, needPayFile: true };
+    // Право — как у остальных настроек оплаты.
+    expect((await call('PATCH', `/api/contractors/${cp}/money-settings`, senior, on)).status).toBe(
+      403,
+    );
+    // «Файлы в карточках» выключены — настройки нет (в прототипе её не видно).
+    await features({ taxpay: true });
+    try {
+      const off = await call('PATCH', `/api/contractors/${cp}/money-settings`, owner, on);
+      expect(off.status).toBe(403);
+      expect((await failure(off)).code).toBe('files_off');
+    } finally {
+      await features({ files: true, taxpay: true });
+    }
+    await expectStatus(
+      await call('PATCH', `/api/contractors/${cp}/money-settings`, owner, on),
+      200,
+    );
+    expect((await money(owner, cp)).contractor.needPayFile).toBe(true);
+    const cpCard = await expectStatus(await call('GET', `/api/contractors/${cp}`, owner), 200);
+    expect(await cpCard.json()).toMatchObject({ needPayFile: true });
+    let c = await card(acc, nds.id);
+    expect(c.money!.needPayFile).toBe(true);
+
+    // «Оплатил контрагент сам» без файла — 400 у поля файлов.
+    const selfNoFile = await call('POST', `/api/reports/${nds.id}/payments`, acc, {
+      version: c.version,
+      amount: som(3000),
+      date: '2026-10-18',
+      self: true,
+    });
+    expect(selfNoFile.status).toBe(400);
+    expect(await failure(selfNoFile)).toMatchObject({
+      code: 'payment_file_required',
+      details: { field: 'files' },
+    });
+    // Деньгами контрагента без файла — тоже.
+    await expectStatus(
+      await call('POST', `/api/contractors/${cp}/receipts`, acc, {
+        total: som(3000),
+        date: '2026-10-17',
+        rows: [{ reportId: nds.id, amount: som(3000) }],
+      }),
+      201,
+    );
+    c = await card(acc, nds.id);
+    const noFile = await call('POST', `/api/reports/${nds.id}/payments`, acc, {
+      version: c.version,
+      amount: som(3000),
+      date: '2026-10-18',
+      files: 0,
+    });
+    expect(noFile.status).toBe(400);
+    expect((await failure(noFile)).code).toBe('payment_file_required');
+
+    // «Файлы в карточках» выключены: требования нет, а файлы к оплате окно не обещает (403).
+    await features({ taxpay: true });
+    try {
+      c = await card(acc, nds.id);
+      expect(c.money!.needPayFile).toBe(false);
+      const claimed = await call('POST', `/api/reports/${nds.id}/payments`, acc, {
+        version: c.version,
+        amount: som(1000),
+        date: '2026-10-18',
+        self: true,
+        files: 1,
+      });
+      expect(claimed.status).toBe(403);
+      expect((await failure(claimed)).code).toBe('forbidden');
+      await expectStatus(
+        await call('POST', `/api/reports/${nds.id}/payments`, acc, {
+          version: c.version,
+          amount: som(1000),
+          date: '2026-10-18',
+          self: true,
+        }),
+        200,
+      );
+    } finally {
+      await features({ files: true, taxpay: true });
+    }
+    // С платёжным поручением — сохраняется.
+    c = await card(acc, nds.id);
+    await expectStatus(
+      await call('POST', `/api/reports/${nds.id}/payments`, acc, {
+        version: c.version,
+        amount: som(2000),
+        date: '2026-10-18',
+        files: 1,
+      }),
+      200,
+    );
+    expect(await reportOf(cp, 'nds', '2026-09-01')).toMatchObject({
+      paid: som(3000),
+      paymentStatus: 'paid',
+    });
+  });
+
   it('контрагента с деньгами нельзя удалить — только в архив (has_money); поступление — в истории', async () => {
     const cpNew = await contractor(
       f.a.orgId,

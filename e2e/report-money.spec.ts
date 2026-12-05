@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { search } from './admin';
-import { cardTab, DEMO_PASSWORD, expandCard, signIn } from './helpers';
+import { cardTab, closeWindow, DEMO_PASSWORD, expandCard, openCardFold, signIn } from './helpers';
 import { asOwner, manualReport, newContractor } from './reports';
 
 // «Отчеты для сдачи»: деньги по отчётам — поступления и оплата налога (задача 2.19, #75) через
@@ -76,6 +76,50 @@ async function openList(page: Page, isMobile: boolean, word: string) {
 }
 
 const row = (page: Page, id: string) => page.locator(`[data-grid] [data-id="${id}"]`);
+
+/** Маленький PDF: файл контрагента и платёжное поручение. */
+const PDF = Buffer.from(
+  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+);
+
+/** Файл контрагента, загруженный вручную, — для «Из файлов контрагента»: начать, положить, закончить. */
+async function contractorFile(
+  api: APIRequestContext,
+  origin: string,
+  contractorId: string,
+  name: string,
+) {
+  const start = await api.post('/api/files/uploads', {
+    headers: { origin },
+    data: { name, size: PDF.length, source: { kind: 'manual', id: null }, contractorId },
+  });
+  expect(start.status(), await start.text()).toBe(201);
+  const ticket = (await start.json()) as {
+    id: string;
+    upload: { url: string; headers: Record<string, string> };
+  };
+  const put = await api.put(ticket.upload.url, { headers: ticket.upload.headers, data: PDF });
+  expect(put.status(), await put.text()).toBe(200);
+  const done = await api.post(`/api/files/${ticket.id}/complete`, { headers: { origin } });
+  expect(done.status(), await done.text()).toBe(200);
+}
+
+/** Оплаты отчёта из карточки: сумма и файл «Платёжное поручение». */
+async function paymentsOf(api: APIRequestContext, id: string) {
+  const res = await api.get(`/api/reports/${id}`);
+  expect(res.status(), await res.text()).toBe(200);
+  const card = (await res.json()) as {
+    money: { payments: { amount: number; file: { name: string } | null }[] } | null;
+  };
+  return card.money?.payments.map((p) => ({ amount: p.amount, file: p.file?.name ?? null })) ?? [];
+}
+
+/** «Файл при оплате налога: обязательно требовать» контрагента. */
+async function needPayFile(api: APIRequestContext, id: string): Promise<boolean> {
+  const res = await api.get(`/api/contractors/${id}`);
+  expect(res.status(), await res.text()).toBe(200);
+  return ((await res.json()) as { needPayFile: boolean }).needPayFile;
+}
 
 /** Касание строки или плитки открывает карточку отчёта (окно с названием вида). */
 async function openCard(page: Page, id: string, text: string, typeName: string): Promise<Locator> {
@@ -397,5 +441,90 @@ test.describe('Этап 2: деньги по отчётам — поступле
     await expect(hot.filter({ hasText: 'Просрочено отчётов' })).toHaveCount(0);
     await hot.filter({ hasText: 'На счёте' }).click();
     await expect(cpCard.locator('[data-money-balance]')).toBeVisible();
+  });
+});
+
+test.describe('Доработки 05.12: обязательный файл при оплате налога (ТЗ ред. 303–305, прототип v194)', () => {
+  test('в карточке контрагента включили «Файл при оплате налога: обязательно требовать»: в окне «Оплата налога в бюджет» «Платёжное поручение» обязательно — «Оплатил контрагент сам» без файла не отмечается («Прикрепите файл…»); с новым файлом оплата отмечена и файл виден в карточке отчёта; следующая частичная оплата — с файлом «Из файлов контрагента»', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Квитанция');
+    const name = `ОсОО «${word}»`;
+    const cp = await newContractor(request, origin, { name });
+    const nds = await manualReport(request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'nds',
+      month: '2026-09-01',
+      due: '2030-01-15',
+    });
+    await setAmount(request, origin, nds, 500_000);
+    const kept = `чек-${word}.pdf`;
+    await contractorFile(request, origin, cp.id, kept);
+    expect(await needPayFile(request, cp.id)).toBe(false);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    // Карточка контрагента → «Основное» → «Настройки оплаты»: строка под «Файл при поступлении».
+    await page.goto('/app/cps/all');
+    await expect(page.locator('[data-grid]')).toBeVisible();
+    await search(page, isMobile, word);
+    await row(page, cp.id).getByText(name, { exact: true }).click();
+    const cpCard = page.getByRole('dialog', { name });
+    await expect(cpCard.locator('[data-cp-card]')).toBeVisible();
+    const fold = await openCardFold(cpCard, 'pay');
+    const need = fold.locator('[data-money-need-pay-file] input');
+    await expect(need).not.toBeChecked();
+    await need.check();
+    await expect(page.getByRole('status').filter({ hasText: 'Сохранено' })).toBeVisible();
+    await expect.poll(() => needPayFile(request, cp.id)).toBe(true);
+    await closeWindow(cpCard);
+
+    await openList(page, isMobile, word);
+    const card = await openCard(page, nds, name, 'НДС');
+    await card.locator('[data-report-button="pay"]').click();
+    const pay = page.getByRole('dialog', { name: 'Оплата налога в бюджет' });
+    // Денег контрагента нет — «Оплатил контрагент сам» уже включён.
+    await expect(pay.locator('[data-payment-self] input')).toBeChecked();
+    await expect(pay).toContainText(
+      'Для этого контрагента файл обязателен: чек или квитанция об оплате в бюджет',
+    );
+    await pay.locator('[data-payment-amount]').fill('2000');
+    await pay.locator('[data-money-ok]').click();
+    await expect(pay).toContainText(
+      'Прикрепите файл: для этого контрагента оплата налога без файла не сохраняется',
+    );
+    await expect(pay).toBeVisible();
+    expect(await paymentsOf(request, nds)).toEqual([]);
+
+    // С новым файлом — оплата отмечена, файл — у оплаты в карточке отчёта.
+    const fresh = `пп-${word}.pdf`;
+    await pay
+      .locator('[data-money-files]')
+      .setInputFiles({ name: fresh, mimeType: 'application/pdf', buffer: PDF });
+    await pay.locator('[data-money-ok]').click();
+    await expect(pay).toBeHidden();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Оплата контрагентом напрямую отмечена' }),
+    ).toBeVisible();
+    await expect(sum(card, 'Оплачено')).toContainText(som('2 000 сом'));
+    expect(await paymentsOf(request, nds)).toEqual([{ amount: 200_000, file: fresh }]);
+
+    // Следующая частичная оплата — файлом «Из файлов контрагента».
+    await card.locator('[data-report-button="pay"]').click();
+    await expect(pay.locator('[data-payment-amount]')).toHaveValue(/^3\s000$/);
+    await pay.locator('[data-link-pick]').click();
+    const pick = page.getByRole('dialog', { name: 'Из файлов контрагента' });
+    await expect(pick.locator('[data-file-pick-dialog]')).toBeVisible();
+    await pick.locator(`[data-file-pick-row="${kept}"]`).click();
+    await pick.locator('[data-file-pick-ok]').click();
+    await expect(pick).toBeHidden();
+    await expect(pay.locator(`[data-link-picked="${kept}"]`)).toBeVisible();
+    await pay.locator('[data-money-ok]').click();
+    await expect(pay).toBeHidden();
+    await expect(sum(card, 'Оплачено')).toContainText(som('5 000 сом'));
+    await expect.poll(async () => (await cardOf(request, nds)).paid).toBe(500_000);
   });
 });

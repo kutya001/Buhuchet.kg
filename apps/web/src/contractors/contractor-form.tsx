@@ -22,6 +22,7 @@ import {
   ActPill,
   BetaBadge,
   buttonClass,
+  CheckRow,
   ConfirmDialog,
   EmptyState,
   Field,
@@ -1019,6 +1020,37 @@ function NewContractorForm({
       ) : regular && options.feeOn ? (
         <div className="col-span-full">
           <Note icon="lock">{t('cp.form.fee_locked')}</Note>
+        </div>
+      ) : null}
+      {regular && access.feature('taxpay') ? (
+        <div className="col-span-full" data-cp-field="need-file">
+          <CheckRow
+            checked={d.needReceiptFile}
+            onChange={(on) => set({ needReceiptFile: on })}
+            label={
+              <>
+                {t('cp.form.need_file')}{' '}
+                <InfoTip label={t('money.cp.need_file')} text={t('cp.form.need_file_tip')} />
+              </>
+            }
+          />
+        </div>
+      ) : null}
+      {regular && access.feature('taxpay') && access.feature('files') ? (
+        <div className="col-span-full" data-cp-field="need-pay-file">
+          <CheckRow
+            checked={d.needPayFile}
+            onChange={(on) => set({ needPayFile: on })}
+            label={
+              <>
+                {t('cp.form.need_pay_file')}{' '}
+                <InfoTip
+                  label={t('money.cp.need_pay_file')}
+                  text={t('money.cp.need_pay_file_hint')}
+                />
+              </>
+            }
+          />
         </div>
       ) : null}
       <Field id={`${id}-cno`} label={t('cp.form.contract_no')}>

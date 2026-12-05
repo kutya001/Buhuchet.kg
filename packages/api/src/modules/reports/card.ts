@@ -227,7 +227,15 @@ export function getReportHandler(deps: ApiDeps): RouteHandler<typeof getReportRo
       ]);
       const contractor = target?.contractor;
       const filesVisible = reportFilesVisible(subject, contractor, settings.features.files);
-      const money = await reportCardMoney(tx, card, subject, contractor, filesVisible, taxpay);
+      const money = await reportCardMoney(
+        tx,
+        card,
+        subject,
+        contractor,
+        filesVisible,
+        taxpay,
+        settings.features.files,
+      );
       return { card, view, settings, ...socfund, contractor, filesVisible, money };
     });
     if (!out) notFound();

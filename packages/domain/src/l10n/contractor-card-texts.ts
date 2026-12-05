@@ -80,6 +80,10 @@ export const CONTRACTOR_CARD_TEXTS = {
     ru: 'Обязательно требовать прикрепления при поступлении',
     section: L,
   },
+  'cp.params.label.needpf': {
+    ru: 'Обязательно требовать файл при оплате налога',
+    section: L,
+  },
   'cp.params.label.page': { ru: 'Страница контрагента', section: L },
   'cp.params.label.svc': { ru: 'Обслуживание', section: L },
   'cp.params.label.resp': { ru: 'Ответственный бухгалтер', section: L },

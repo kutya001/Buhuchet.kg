@@ -20,6 +20,7 @@ import {
   cpParamsPlan,
   cpParamValue,
   FEE_MESSAGES,
+  FILE_MESSAGES,
   hasPermission,
   MONEY_MESSAGES,
   RecordNotFoundError,
@@ -54,6 +55,7 @@ const FEATURE_OFF: Record<CpParamFeature, { code: string; text: string }> = {
     code: 'cppage_off',
     text: 'Функция «Страница контрагента по ссылке» выключена в учётной политике',
   },
+  files: { code: 'files_off', text: FILE_MESSAGES.files_off },
 };
 
 /**

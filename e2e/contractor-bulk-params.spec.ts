@@ -92,7 +92,7 @@ test('(часть Б, П2) «Изменить параметры» у выбра
 
   await test.step('шаг 1: все поля — «Не менять», «Далее» — когда выбрано хоть одно', async () => {
     await expect(dialog.locator('[data-cp-params-form]')).toBeVisible();
-    for (const p of ['pays', 'one', 'needf', 'page', 'svc', 'resp']) {
+    for (const p of ['pays', 'one', 'needf', 'needpf', 'page', 'svc', 'resp']) {
       await expect(dialog.locator(`[data-cp-params="${p}"]`)).toHaveValue('');
     }
     await expect(dialog.locator('[data-cp-params-next]')).toBeDisabled();
@@ -103,6 +103,8 @@ test('(часть Б, П2) «Изменить параметры» у выбра
     await expect(dialog.locator('[data-cp-params-month]')).toHaveCount(0);
     await dialog.locator('[data-cp-params="pays"]').selectOption('org');
     await dialog.locator('[data-cp-params="needf"]').selectOption('1');
+    // «Обязательно требовать файл при оплате налога» (прототип v194).
+    await dialog.locator('[data-cp-params="needpf"]').selectOption('1');
     await dialog.locator('[data-cp-params-next]').click();
   });
 
@@ -115,6 +117,9 @@ test('(часть Б, П2) «Изменить параметры» у выбра
     );
     await expect(dialog.locator('[data-cp-params-change="needf"]')).toHaveText(
       `${texts['cp.params.label.needf']}: ${texts['cp.params.opt.yes']} — ${fill(texts['cp.count.few']!, { n: 2 })}`,
+    );
+    await expect(dialog.locator('[data-cp-params-change="needpf"]')).toHaveText(
+      `${texts['cp.params.label.needpf']}: ${texts['cp.params.opt.yes']} — ${fill(texts['cp.count.few']!, { n: 2 })}`,
     );
     await expect(dialog.getByText(fill(texts['cp.params.skipped']!, { n: 1 }))).toBeVisible();
     await expect(dialog.locator('[data-cp-params-skipped] li')).toHaveText([
@@ -149,7 +154,11 @@ test('(часть Б, П2) «Изменить параметры» у выбра
       // Соединение простояло шаги интерфейса — повтор при обрыве (docs/typical-mistakes.md № 26).
       const card = await request.get(`/api/contractors/${cp.id}`, { maxRetries: 2 });
       expect(card.status()).toBe(200);
-      expect(await card.json()).toMatchObject({ paysTo: 'org', needReceiptFile: true });
+      expect(await card.json()).toMatchObject({
+        paysTo: 'org',
+        needReceiptFile: true,
+        needPayFile: true,
+      });
       const res = await request.get(`/api/contractors/${cp.id}/history`, { maxRetries: 2 });
       expect(res.status()).toBe(200);
       const marked = ((await res.json()) as { items: HistoryEntry[] }).items.filter((e) =>
@@ -160,6 +169,7 @@ test('(часть Б, П2) «Изменить параметры» у выбра
       const items = marked;
       const fields = items.flatMap((e) => e.changes.map((c) => c.field));
       expect(fields).toContain('needReceiptFile');
+      expect(fields).toContain('needPayFile');
       // У второго «Деньги на налоги» изменились раньше, тоже массово, а в этот раз пропущены.
       expect(fields.filter((f) => f === 'paysTo')).toHaveLength(1);
       expect(items).toHaveLength(entries);
@@ -167,6 +177,7 @@ test('(часть Б, П2) «Изменить параметры» у выбра
       if (cp === a) {
         expect(items[0]!.changes.map((c) => c.field).sort()).toEqual([
           'bulk',
+          'needPayFile',
           'needReceiptFile',
           'paysTo',
         ]);

@@ -27,6 +27,7 @@ const cp = (over: Partial<CpParamSubject> = {}): CpParamSubject => ({
   paysTo: 'emp',
   oneSum: false,
   needReceiptFile: false,
+  needPayFile: false,
   pageOn: false,
   periods: [{ from: '2026-01', to: null }],
   responsibleId: 'e1',
@@ -40,7 +41,7 @@ const only =
 
 describe('права и функции параметров (прототип perm, any, feat)', () => {
   it('параметры — в порядке окна', () => {
-    expect(CP_PARAMS).toEqual(['pays', 'one', 'needf', 'page', 'svc', 'resp']);
+    expect(CP_PARAMS).toEqual(['pays', 'one', 'needf', 'needpf', 'page', 'svc', 'resp']);
   });
 
   it('«Платит одной суммой» — нужны оба права; ответственный — хватит одного из двух', () => {
@@ -51,6 +52,8 @@ describe('права и функции параметров (прототип pe
     expect(cpParamMissing('resp', only())).toEqual(['assign', 'createCp']);
     expect(cpParamMissing('svc', only('createCp'))).toEqual(['cpPause']);
     expect(cpParamMissing('page', only('cpPage'))).toEqual([]);
+    expect(cpParamMissing('needpf', only())).toEqual(['createCp']);
+    expect(cpParamMissing('needpf', only('createCp'))).toEqual([]);
   });
 
   it('параметра нет в окне без функции организации', () => {
@@ -63,6 +66,10 @@ describe('права и функции параметров (прототип pe
     expect(cpParamShown('one', on('taxpay'))).toBe(false);
     expect(cpParamShown('one', on('taxpay', 'fee'))).toBe(true);
     expect(cpParamShown('page', on('cppage'))).toBe(true);
+    // «Файл при оплате налога» (прототип v194): и «Учёт оплаты налогов», и «Файлы в карточках».
+    expect(cpParamShown('needpf', on('taxpay'))).toBe(false);
+    expect(cpParamShown('needpf', on('files'))).toBe(false);
+    expect(cpParamShown('needpf', on('taxpay', 'files'))).toBe(true);
     expect(cpParamShown('svc', on())).toBe(true);
     expect(cpParamShown('resp', on())).toBe(true);
   });
@@ -73,6 +80,7 @@ describe('кто пропускается (прототип skip и «значе
     const arch = cp({ archived: true });
     expect(cpParamSkip('pays', 'org', arch, month)).toBe('archived');
     expect(cpParamSkip('needf', 'true', arch, month)).toBe('archived');
+    expect(cpParamSkip('needpf', 'true', arch, month)).toBe('archived');
     expect(cpParamSkip('one', 'true', arch, month)).toBe('archived');
     expect(cpParamSkip('one', 'true', cp({ oneOff: true }), month)).toBe('one_off');
     expect(cpParamSkip('svc', 'pause', arch, month)).toBe('archived');
@@ -93,6 +101,8 @@ describe('кто пропускается (прототип skip и «значе
     expect(cpParamSkip('one', 'false', cp(), month)).toBe('same');
     expect(cpParamSkip('one', 'true', cp(), month)).toBeNull();
     expect(cpParamSkip('needf', 'true', cp({ needReceiptFile: true }), month)).toBe('same');
+    expect(cpParamSkip('needpf', 'true', cp({ needPayFile: true }), month)).toBe('same');
+    expect(cpParamSkip('needpf', 'true', cp(), month)).toBeNull();
     expect(cpParamSkip('page', 'on', cp({ pageOn: true }), month)).toBe('same');
     expect(cpParamSkip('resp', 'e1', cp(), month)).toBe('same');
     expect(cpParamSkip('resp', 'e2', cp(), month)).toBeNull();
@@ -191,6 +201,7 @@ describe('что изменится (прототип plan)', () => {
   it('значение строкой — как его сравнивает правило', () => {
     expect(cpParamValue('one', { one: true })).toBe('true');
     expect(cpParamValue('needf', { needf: false })).toBe('false');
+    expect(cpParamValue('needpf', { needpf: true })).toBe('true');
     expect(cpParamValue('svc', { svc: 'pause' })).toBe('pause');
     expect(cpParamValue('pays', {})).toBeNull();
   });

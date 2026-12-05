@@ -174,6 +174,13 @@ export const CreateContractorRequest = z.object({
   reportsForced: z.array(Code).max(300).default([]),
   // Создание «Из свидетельства и выписки» (задача 2.17): документы окна прикрепятся к контрагенту.
   regdocs: ContractorRegdocs.optional(),
+  /**
+   * «Обязательно требовать прикрепления при поступлении» и «Обязательно требовать файл при оплате
+   * налога» (прототип addCpDlg `nc-needf`, v194 `nc-needpf`): у постоянного при «Учёте оплаты налогов»,
+   * второе — ещё при «Файлах в карточках»; иначе сервер их не ставит.
+   */
+  needReceiptFile: z.boolean().default(false),
+  needPayFile: z.boolean().default(false),
 });
 export type CreateContractorRequest = z.input<typeof CreateContractorRequest>;
 
@@ -301,6 +308,10 @@ export const Contractor = z.object({
   /** «Файл при поступлении»: поступление нельзя сохранить без файла (задача 2.19). */
   needReceiptFile: z.boolean(),
   /**
+   * «Файл при оплате налога»: оплату налога по отчётам нельзя отметить без файла (доработки 05.12.2026).
+   */
+  needPayFile: z.boolean(),
+  /**
    * Создан «Из свидетельства и выписки» с документами (задача 2.17; прототип `c.regFiles`): подпись у
    * блока «Регистрационные данные».
    */
@@ -379,6 +390,8 @@ export const ContractorRow = z.object({
   oneSum: z.boolean(),
   /** «Файл к поступлению обязателен». */
   needReceiptFile: z.boolean(),
+  /** «Файл к оплате налога обязателен» (доработки 05.12.2026). */
+  needPayFile: z.boolean(),
   /**
    * Тариф Соцфонда: выбранный кратко (`id` null — «Не определён») и «Тариф под вопросом» (не определён
    * или выбран вручную вопреки условиям); null — тариф контрагенту не нужен.
@@ -517,6 +530,7 @@ export const CpBulkParamsRequest = z
         pays: z.enum(PAYS_TO).optional(),
         one: z.boolean().optional(),
         needf: z.boolean().optional(),
+        needpf: z.boolean().optional(),
         page: z.enum(['on', 'off']).optional(),
         svc: z.enum(['pause', 'resume']).optional(),
         resp: Uuid.optional(),

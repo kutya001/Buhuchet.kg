@@ -120,12 +120,18 @@ export function pickedMoneyFilesProblem(
 }
 
 /**
- * «Файл при поступлении», «Деньги на налоги переводит» и «Платит одной суммой» на «Основном» карточки
- * контрагента.
+ * «Файл при поступлении», «Файл при оплате налога», «Деньги на налоги переводит» и «Платит одной суммой»
+ * на «Основном» карточки контрагента.
  */
 export function saveMoneySettings(
   id: string,
-  body: { version: number; needReceiptFile?: boolean; paysTo?: 'emp' | 'org'; oneSum?: boolean },
+  body: {
+    version: number;
+    needReceiptFile?: boolean;
+    needPayFile?: boolean;
+    paysTo?: 'emp' | 'org';
+    oneSum?: boolean;
+  },
 ) {
   return callApi(() =>
     api.api.contractors[':id']['money-settings'].$patch({ param: { id }, json: body }),

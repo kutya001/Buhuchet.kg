@@ -1,0 +1,1 @@
+ALTER TABLE "contractors" ADD COLUMN "need_pay_file" boolean DEFAULT false NOT NULL;

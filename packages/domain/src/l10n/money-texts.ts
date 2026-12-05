@@ -282,6 +282,10 @@ export const TAX_MONEY_TEXTS = {
     section: S,
   },
   'money.pay.file': { ru: 'Платёжное поручение', section: S },
+  'money.pay.file_need': {
+    ru: 'Для этого контрагента файл обязателен: чек или квитанция об оплате в бюджет',
+    section: S,
+  },
   'money.pay.lock': {
     ru: 'Налог контрагента оплачивается только его деньгами. Это правило не отключается.',
     section: S,
@@ -438,6 +442,13 @@ export const TAX_MONEY_TEXTS = {
     ru: 'Поступление от контрагента нельзя сохранить без скрина перевода или квитанции',
     section: S,
   },
+  // «Файл при оплате налога» (доработки 05.12.2026, ТЗ ред. 303–305; прототип v194 `cp-needpf`).
+  'cp.col.need_pay_file': { ru: 'Файл к оплате налога обязателен', section: S },
+  'money.cp.need_pay_file': { ru: 'Файл при оплате налога', section: S },
+  'money.cp.need_pay_file_hint': {
+    ru: 'Оплату налога по отчётам контрагента нельзя отметить без чека или квитанции об оплате в бюджет',
+    section: S,
+  },
   'money.cp.pays_to': { ru: 'Деньги на налоги переводит', section: S },
   'money.cp.pays_to.emp': { ru: 'на кошелёк ответственного', section: S },
   'money.cp.pays_to.org': { ru: 'на счёт организации', section: S },
@@ -462,6 +473,14 @@ export const TAX_MONEY_TEXTS = {
     section: S,
   },
   'cp.hist.need_file_off': { ru: 'Выключено требование файла при поступлении', section: S },
+  'cp.hist.need_pay_file_on': {
+    ru: 'Включено: обязательно требовать файл при оплате налога',
+    section: S,
+  },
+  'cp.hist.need_pay_file_off': {
+    ru: 'Выключено требование файла при оплате налога',
+    section: S,
+  },
   'cp.hist.pays_to': { ru: 'Деньги на налоги: {to}', section: S },
 
   ...MONEY_ERR_TEXTS,

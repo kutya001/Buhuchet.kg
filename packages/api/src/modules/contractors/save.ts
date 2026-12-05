@@ -173,6 +173,25 @@ export const createContractorRoute = createRoute({
 });
 
 /**
+ * «Обязательно требовать прикрепления при поступлении» и «… файл при оплате налога» формы создания
+ * (прототип addCpDlg `nc-needf`, v194 `nc-needpf`): галочки есть у постоянного при «Учёте оплаты
+ * налогов», вторая — ещё при «Файлах в карточках»; без них — не ставятся, как в прототипе.
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-146
+async function createNeedFiles(
+  tx: Parameters<typeof orgMenuSettings>[0],
+  orgId: string,
+  body: { kind: 'regular' | 'oneoff'; needReceiptFile: boolean; needPayFile: boolean },
+): Promise<{ needReceiptFile: boolean; needPayFile: boolean }> {
+  const { features } = await orgMenuSettings(tx, orgId);
+  const on = body.kind === 'regular' && features.taxpay;
+  return {
+    needReceiptFile: on && body.needReceiptFile,
+    needPayFile: on && features.files && body.needPayFile,
+  };
+}
+
+/**
  * «Новый контрагент» (ТЗ «Регистрация контрагентов», «Обязательные поля»; прототип addCpDlg): всё —
  * одним целым в одной транзакции, вместе с отчётами; при сбое не создаётся ничего (экран показывает
  * «Не удалось сохранить контрагента, ничего не создано»). Стоимость обслуживания — первая запись
@@ -301,6 +320,7 @@ export function createContractorHandler(
             ...(body.regdocs?.recognized
               ? { reason: t(body.regdocs.ip ? 'cp.rd.reason_ip' : 'cp.rd.reason') }
               : {}),
+            needFiles: await createNeedFiles(tx, ctx.orgId, body),
           },
         );
         if (regdocs.length) {

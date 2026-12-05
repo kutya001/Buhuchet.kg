@@ -170,6 +170,8 @@ export interface ContractorRecord {
   feeDay: number;
   paysTo: 'emp' | 'org';
   needReceiptFile: boolean;
+  /** «Файл при оплате налога: обязательно требовать» (доработки 05.12.2026). */
+  needPayFile: boolean;
   /**
    * Создан из свидетельства и выписки с документами (прототип `c.regFiles`): у блока «Регистрационные
    * данные» карточки подпись «из свидетельства и выписки». Удаление документов её не снимает — в
@@ -228,6 +230,8 @@ export interface ContractorRow {
   oneSum: boolean;
   /** «Файл при поступлении обязателен» (задача 2.19). */
   needReceiptFile: boolean;
+  /** «Файл к оплате налога обязателен» (доработки 05.12.2026). */
+  needPayFile: boolean;
   /**
    * Тариф Соцфонда (прототип cpCols, «Тариф Соцфонда» и «Тариф под вопросом»): выбранный (`id` null —
    * не определён) и «под вопросом»; null — тариф контрагенту не нужен.
@@ -345,6 +349,7 @@ function rowFields(today: IsoDate) {
     contact: contractors.contact,
     oneSum: contractors.oneSum,
     needReceiptFile: contractors.needReceiptFile,
+    needPayFile: contractors.needPayFile,
     tariffAmount: sql<number | null>`${tariffOf(today, 'amount')}`.mapWith((v) =>
       v == null ? null : Number(v),
     ),
@@ -479,6 +484,7 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     feeCharged: r.feeCharged == null ? null : Boolean(r.feeCharged),
     oneSum: Boolean(r.oneSum),
     needReceiptFile: Boolean(r.needReceiptFile),
+    needPayFile: Boolean(r.needPayFile),
     tariff:
       r.tariffAmount == null
         ? null
@@ -612,6 +618,12 @@ export function contractorListColumns(
       label: 'cp.col.need_file',
       value: sql`case when ${contractors.needReceiptFile} then 'yes' else 'no' end`,
       display: sql`case when ${contractors.needReceiptFile} then ${t('cp.yes')} else ${t('cp.no')} end`,
+    },
+    needPayFile: {
+      type: 'enum',
+      label: 'cp.col.need_pay_file',
+      value: sql`case when ${contractors.needPayFile} then 'yes' else 'no' end`,
+      display: sql`case when ${contractors.needPayFile} then ${t('cp.yes')} else ${t('cp.no')} end`,
     },
     contract: {
       type: 'text',
@@ -920,6 +932,7 @@ export async function getContractor(
     feeDay: contractors.feeDay,
     paysTo: contractors.paysTo,
     needReceiptFile: contractors.needReceiptFile,
+    needPayFile: contractors.needPayFile,
     regdocs: sql<boolean>`exists (select 1 from ${files} where ${files.contractorId} = ${contractors.id} and ${files.sourceKind} = 'contractor')`,
     gkedConfirmation: contractors.gkedConfirmation,
     socfundFlags: contractors.socfundFlags,
@@ -1004,6 +1017,7 @@ export async function getContractor(
     feeDay: r.feeDay as number,
     paysTo: r.paysTo as 'emp' | 'org',
     needReceiptFile: r.needReceiptFile as boolean,
+    needPayFile: r.needPayFile as boolean,
     regdocs: r.regdocs as boolean,
     oneSum: base.oneSum,
     serviceStatus: base.serviceStatus,
@@ -1214,6 +1228,11 @@ export async function createContractor(
     today?: IsoDate;
     /** Причина в истории: «Создан загрузкой из Excel». */
     reason?: string;
+    /**
+     * «Файл при поступлении» и «Файл при оплате налога» из формы создания (прототип addCpDlg `nc-needf`,
+     * v194 `nc-needpf`); можно ли их ставить, решает вызывающий.
+     */
+    needFiles?: { needReceiptFile: boolean; needPayFile: boolean };
   } = {},
 ): Promise<string> {
   const values = Object.fromEntries(CONTRACTOR_COLUMNS.map((k) => [k, input[k]])) as Pick<
@@ -1229,6 +1248,7 @@ export async function createContractor(
     .insert(contractors)
     .values({
       ...values,
+      ...options.needFiles,
       orgId,
       serviceStatus: serviceState({ archived: false, oneOff, periods }, month),
       createdBy: sql`app.current_user_id()`,
@@ -1258,6 +1278,8 @@ export async function createContractor(
     { field: 'bases', to: [...input.bases].sort() },
   ];
   if (tariff) changes.push({ field: 'tariff', to: { ...tariff } });
+  for (const [field, on] of Object.entries(options.needFiles ?? {}))
+    if (on) changes.push({ field, to: true });
   if (input.gkedConfirmation) {
     changes.push({ field: 'gkedConfirmation', to: { ...input.gkedConfirmation } });
   }

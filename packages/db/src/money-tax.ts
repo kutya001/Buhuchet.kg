@@ -261,6 +261,8 @@ export interface MoneyContractor {
   responsibleName: string | null;
   archived: boolean;
   needReceiptFile: boolean;
+  /** «Файл при оплате налога: обязательно требовать» (доработки 05.12.2026, ТЗ ред. 303–305). */
+  needPayFile: boolean;
   /** «Платит одной суммой»: налоги и обслуживание вместе (задача 2.21). */
   oneSum: boolean;
   /** Разовый контрагент: без платы за обслуживание. */
@@ -286,6 +288,7 @@ export async function moneyContractor(
       responsibleName: respEmployee.shortName,
       archived: sql<boolean>`${contractors.serviceStatus} = 'archived'`,
       needReceiptFile: contractors.needReceiptFile,
+      needPayFile: contractors.needPayFile,
       oneSum: contractors.oneSum,
       oneOff: sql<boolean>`${contractors.kind} = 'oneoff'`,
       version: contractors.version,
@@ -670,6 +673,12 @@ export interface PaymentInput {
   date: IsoDate;
   /** «Оплатил контрагент сам». */
   self: boolean;
+  /**
+   * Сколько файлов окно прикрепит к оплате после записи — новых и выбранных «Из файлов контрагента»
+   * (как у поступления): у контрагента с «Файл при оплате налога: обязательно требовать» и включёнными
+   * «Файлами в карточках» — не меньше одного (доработки 05.12.2026, П2, П3, П6).
+   */
+  files: number;
 }
 
 /** Можно ли отметить оплату (прототип reportActions: «Отметить оплаченным»). */
@@ -690,13 +699,15 @@ function payable(r: typeof reports.$inferSelect): void {
 /**
  * «Отметить оплаченным» (ТЗ «Оплата налога», «Сдача после оплаты»; прототип payDlg): сумма больше 0
  * (может быть больше «К уплате» — пеня), дата не позже сегодня. Без «Оплатил контрагент сам» — только
- * деньгами этого контрагента: сверка по отчёту «Достаточно» и сумма не больше денег на счетах.
+ * деньгами этого контрагента: сверка по отчёту «Достаточно» и сумма не больше денег на счетах. У
+ * контрагента с «Файл при оплате налога: обязательно требовать» — с файлом, и при «Оплатил контрагент
+ * сам» тоже, если «Файлы в карточках» включены (доработки 05.12.2026, П2, П3, П6; прототип v194 payDlg).
  */
 export async function payReport(
   tx: Tx,
   id: string,
   input: PaymentInput,
-  ctx: { today: IsoDate; scope: SQL | undefined; finScope: SQL | undefined },
+  ctx: { today: IsoDate; scope: SQL | undefined; finScope: SQL | undefined; filesOn: boolean },
 ): Promise<{ report: typeof reports.$inferSelect; operationId: string }> {
   const { r, c } = await lockReportMoney(tx, id, ctx);
   if (r.version !== input.version) throw new ReportChangedError(id, r.version);
@@ -714,6 +725,9 @@ export async function payReport(
         amount: formatSomWithUnit(amount),
       });
     }
+  }
+  if (c.needPayFile && ctx.filesOn && input.files < 1) {
+    throw new MoneyRefusedError('payment_file_required', 400, 'files');
   }
   const [op] = await tx
     .insert(moneyOperations)
@@ -1135,6 +1149,8 @@ export interface ReportMoneyCard {
   available: Tyiyn;
   schedule: SchedulePart[];
   status: PaymentStatus;
+  /** «Файл при оплате налога: обязательно требовать» у контрагента отчёта (доработки 05.12.2026). */
+  needPayFile: boolean;
 }
 
 /** Деньги отчёта в карточке (прототип report-card.js: блок сумм, «Деньги контрагента», график). */
@@ -1154,9 +1170,13 @@ export async function reportMoneyCard(
     superseded: boolean;
   },
 ): Promise<ReportMoneyCard> {
-  const [{ money, reports: list }, schedule] = await Promise.all([
+  const [{ money, reports: list }, schedule, [cp]] = await Promise.all([
     contractorMoneyOf(tx, r.contractorId),
     reportSchedule(tx, r),
+    tx
+      .select({ needPayFile: contractors.needPayFile })
+      .from(contractors)
+      .where(eq(contractors.id, r.contractorId)),
   ]);
   const own = money.reports.get(r.id);
   const self = list.find((x) => x.id === r.id)?.selfPaid;
@@ -1186,6 +1206,7 @@ export async function reportMoneyCard(
     available: money.available,
     schedule,
     status: paymentStatus({ act: r.act, status: r.status, sum: r.amount, paid: r.paid }),
+    needPayFile: cp?.needPayFile ?? false,
   };
 }
 
@@ -1256,15 +1277,30 @@ export async function moneyFileSource(
 export async function saveMoneySettings(
   tx: Tx,
   contractorId: string,
-  input: { version: number; needReceiptFile?: boolean; paysTo?: 'emp' | 'org'; oneSum?: boolean },
+  input: {
+    version: number;
+    needReceiptFile?: boolean;
+    needPayFile?: boolean;
+    paysTo?: 'emp' | 'org';
+    oneSum?: boolean;
+  },
   scope: SQL | undefined,
 ): Promise<{ id: string; version: number }> {
   const c = await lockContractor(tx, contractorId, scope);
   if (c.version !== input.version) throw new RecordChangedError('contractor', c.id, c.version);
-  const patch: { needReceiptFile?: boolean; paysTo?: 'emp' | 'org'; oneSum?: boolean } = {};
+  const patch: {
+    needReceiptFile?: boolean;
+    needPayFile?: boolean;
+    paysTo?: 'emp' | 'org';
+    oneSum?: boolean;
+  } = {};
   if (input.needReceiptFile !== undefined && input.needReceiptFile !== c.needReceiptFile) {
     if (c.archived) throw new MoneyRefusedError('contractor_archived');
     patch.needReceiptFile = input.needReceiptFile;
+  }
+  if (input.needPayFile !== undefined && input.needPayFile !== c.needPayFile) {
+    if (c.archived) throw new MoneyRefusedError('contractor_archived');
+    patch.needPayFile = input.needPayFile;
   }
   if (input.oneSum !== undefined && input.oneSum !== c.oneSum) {
     if (c.archived) throw new MoneyRefusedError('contractor_archived');

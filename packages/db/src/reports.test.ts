@@ -542,6 +542,15 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
       byType: [{ code: 'nspq', cur: 1, past: 0 }],
     });
     await setQ3('todo');
+    // Уточнённая версия «К сдаче» без движения тоже остаётся (прототип v194 `pkDropOk`: `ver > 0`).
+    const setQ3Revision = (revision: number) =>
+      db.admin.db.update(reports).set({ revision }).where(eq(reports.id, q3!.id));
+    await setQ3Revision(1);
+    expect(await counts('2026-11-20', ['nspq'])).toMatchObject({ cur: 1, past: 0, keepPast: 1 });
+    expect(
+      await inA((tx) => dropReports(tx, cpX, ['nspq'], '2026-11-20', { cur: false, past: true })),
+    ).toEqual([]);
+    await setQ3Revision(0);
 
     // Обе галочки сняты: ничего не удалено, отчёты остаются «К сдаче» (не «Не требуется»), причины нет.
     const ended = await inA((tx) =>

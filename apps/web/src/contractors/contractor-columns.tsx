@@ -317,6 +317,13 @@ export function contractorColumns(
       text: (r) => yes(r.needReceiptFile),
     },
     {
+      key: 'needPayFile',
+      label: t('cp.col.need_pay_file'),
+      type: 'enum',
+      width: 220,
+      text: (r) => yes(r.needPayFile),
+    },
+    {
       key: 'contract',
       label: t('cp.col.contract'),
       type: 'text',

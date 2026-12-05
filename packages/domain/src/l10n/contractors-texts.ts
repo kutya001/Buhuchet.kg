@@ -562,6 +562,16 @@ export const CONTRACTORS_TEXTS = {
   'cp.form.contract_no_placeholder': { ru: 'Например: 45/26', section: S },
   'cp.form.contract_date': { ru: 'Дата договора', section: S },
   'cp.form.note': { ru: 'Примечание', section: S },
+  // Галочки денег формы создания (прототип addCpDlg `nc-needf`, v194 `nc-needpf`).
+  'cp.form.need_file': {
+    ru: 'Обязательно требовать прикрепления при поступлении от контрагента',
+    section: S,
+  },
+  'cp.form.need_file_tip': {
+    ru: 'Поступление денег нельзя будет сохранить без скрина перевода или квитанции',
+    section: S,
+  },
+  'cp.form.need_pay_file': { ru: 'Обязательно требовать файл при оплате налога', section: S },
   'cp.form.created': { ru: 'Контрагент добавлен, отчётов создано: {n}', section: S },
   'cp.form.created_oneoff': { ru: 'Разовый контрагент добавлен', section: S },
   'cp.form.no_regime': {
