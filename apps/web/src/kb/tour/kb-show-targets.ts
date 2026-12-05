@@ -87,7 +87,8 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#rc-main':
     '[data-window-foot] [data-report-button="submit"] || [data-window-foot] [data-report-button="confirm"] || [data-window-foot] [data-report-button="amount"]',
   // «Сдать», «Подтвердить» и «Оплатить» карточки отчёта (прототип v195 `#rl-sub`, `#rl-conf`, `#rl-pay`:
-  // под заголовком и в плитках сумм): до переноса — прежние кнопки внизу карточки (docs/deviations.md п. О-147).
+  // под заголовком и в плитках сумм): до переноса — прежние кнопки внизу карточки.
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-147
   '#rl-sub':
     '[data-window-foot] [data-report-button="submit"] || [data-window-foot] [data-report-button="amount"]',
   '#rl-conf': '[data-window-foot] [data-report-button="confirm"]',
