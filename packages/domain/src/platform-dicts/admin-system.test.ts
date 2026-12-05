@@ -40,7 +40,12 @@ describe('Админка → «Статусы»: место статуса на 
 
   it('«Этап N», «отметка» на шаге «Сдан» и «боковой» — как в прототипе', () => {
     expect(statusPlace('report', 'todo')).toEqual({ kind: 'step', n: 1 });
-    expect(statusPlace('report', 'submitted')).toEqual({ kind: 'step', n: 3 });
+    // Прототип v195: шкала сдачи по умолчанию — «К сдаче» → «Сдан», «В работе» — боковой (как и
+    // «Оплачено частично» у оплаты): Админка берёт `SCALES[sk].steps`, без учётной политики.
+    expect(statusPlace('report', 'submitted')).toEqual({ kind: 'step', n: 2 });
+    expect(statusPlace('report', 'in_progress')).toEqual({ kind: 'side' });
+    expect(statusPlace('payment', 'paid')).toEqual({ kind: 'step', n: 2 });
+    expect(statusPlace('payment', 'partial')).toEqual({ kind: 'side' });
     expect(statusPlace('report', 'waiting')).toEqual({ kind: 'mark' });
     expect(statusPlace('report', 'needs_fix')).toEqual({ kind: 'side' });
     expect(statusPlace('report', 'not_required')).toEqual({ kind: 'side' });

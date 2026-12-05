@@ -21,6 +21,7 @@ import {
   statusLook,
   statusTextKey,
   statusTotals,
+  type ScaleOptions,
   type StatusScaleKey,
 } from './status';
 
@@ -49,23 +50,25 @@ describe('шкалы статусов — как в прототипе (status-s
     expect(keys.length).toBe(STATUS_SCALES.reduce((n, s) => n + scaleStatuses(s).length, 0));
   });
 
+  // Вариант шкалы: задача — с подтверждением и без; сдача и оплата — со средним шагом, выключенным и
+  // включённым в учётной политике (прототип v195 `repWorkOn`, `partPayOn`).
   it('шаг, шаги и боковой статус (scPos) — у всех статусов справочника', () => {
-    for (const [scale, name, confirm, want] of fixture.position as [
+    for (const [scale, name, options, want] of fixture.position as [
       StatusScaleKey,
       string,
-      boolean,
+      ScaleOptions,
       { index: number; steps: string[]; side: string | null } | null,
     ][]) {
-      const got = scalePosition(scale, codeOf(scale, name), { confirm });
+      const got = scalePosition(scale, codeOf(scale, name), options);
       const expected = want && {
         index: want.index,
         steps: want.steps.map((s) => codeOf(scale, s)),
         side: want.side,
       };
-      expect([scale, name, confirm, got && { ...got, side: got.side?.tone ?? null }]).toEqual([
+      expect([scale, name, options, got && { ...got, side: got.side?.tone ?? null }]).toEqual([
         scale,
         name,
-        confirm,
+        options,
         expected,
       ]);
     }
@@ -73,16 +76,16 @@ describe('шкалы статусов — как в прототипе (status-s
   });
 
   it('следующие шаги (scNext)', () => {
-    for (const [scale, name, confirm, want] of fixture.next as [
+    for (const [scale, name, options, want] of fixture.next as [
       StatusScaleKey,
       string,
-      boolean,
+      ScaleOptions,
       string[],
     ][]) {
-      expect([scale, name, confirm, scaleNext(scale, codeOf(scale, name), { confirm })]).toEqual([
+      expect([scale, name, options, scaleNext(scale, codeOf(scale, name), options)]).toEqual([
         scale,
         name,
-        confirm,
+        options,
         want.map((s) => codeOf(scale, s)),
       ]);
     }
