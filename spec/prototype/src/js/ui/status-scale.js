@@ -2,8 +2,10 @@
 // Шкала статусов, переходы, откат, «История статусов»
 /* ═════════════ Шкала статусов и история статусов ═════════════ */
 const SCALES={
- rep:{map:()=>ST,steps:['К сдаче','В работе','Сдан'],side:{'Требует исправления':{at:2,cls:'red'}},none:['Не требуется']},
- pay:{map:()=>PST,steps:['Не оплачено','Оплачено частично','Оплачено'],none:['Не требуется']},
+ // Доработки 05.12.2026, П3 (ТЗ ed309): пары «нет / да»; при включённых в учётной политике «Статус «В работе» у отчётов» и «Частичная оплата налога» — три шага, как раньше (scSteps)
+ // Доработки 05.12.2026, П3: пары «нет / да» — «К сдаче → Сдан», «Не оплачено → Оплачено»; «В работе» и «Оплачено частично» — отметка на первом шаге (cls 'part'), справочники и данные прежние
+ rep:{map:()=>ST,steps:['К сдаче','Сдан'],side:{'В работе':{at:0,cls:'part'},'Требует исправления':{at:-1,cls:'red'}},none:['Не требуется']},
+ pay:{map:()=>PST,steps:['Не оплачено','Оплачено'],side:{'Оплачено частично':{at:0,cls:'part'}},none:['Не требуется']},
  task:{map:()=>TST,steps:['К выполнению','В работе','Выполнена'],stepsC:['К выполнению','В работе','На подтверждении','Подтверждена'],side:{'На доработке':{at:1,cls:'red'},'Не выполнена':{at:-1,cls:'red'},'Отменена':{at:-1,cls:'faint'}}},
  svc:{map:()=>SVST,steps:['Обслуживается','Приостановлен','В архиве']},
  proj:{map:()=>PRS,steps:['Планируется','В работе','Завершён'],side:{'Отменён':{at:2,cls:'faint'}}},
@@ -24,6 +26,10 @@ const repStKey=r=>repMark(r)||r.status;
 // «Сдача отчёта только после оплаты» (решение заказчика 25.10.2026): у «Сдача + уплата» с суммой к уплате больше 0 «Сдан» — только при оплате «Оплачено частично» или «Оплачено».
 // Не действует у «Сдача» без уплаты, при сумме 0 или «Не требуется», без «Учёта оплаты налогов» и у уточнённого, у которого оплаченного по первичному хватает. sum — сумма, введённая в окне «Сдан»
 const payFirstOn=()=>feat('taxpay')&&ORG.payFirst!==false;
+// Учётная политика (доработки 05.12.2026, П3, ТЗ ed309): «Статус «В работе» у отчётов» и «Частичная оплата налога» — по умолчанию выключены
+const repWorkOn=()=>ORG.workSt===true;
+const partPayOn=()=>ORG.partPay===true;
+const PARTPAY_ERR='Оплатите всю сумму: частичная оплата выключена в учётной политике';
 const subNeedPay=(r,sum)=>{if(!payFirstOn()||!r||r.superseded||r.status==='Не требуется'||actOf(r)!=='both')return false;const n=sum===undefined?r.sum:sum;return n>0&&!(r.paid>0)};
 // Доработки 04.12.2026: при тех же условиях «Сдан» — только после суммы к уплате (0 — нулевой отчёт). Отчёты, уже сданные без суммы, остаются сданными
 const subNoSum=(r,sum)=>{if(!payFirstOn()||!r||r.superseded||r.status==='Не требуется'||actOf(r)!=='both'||!tR(r).sum)return false;return (sum===undefined?r.sum:sum)==null};
@@ -39,7 +45,7 @@ function repConfWhy(r){if(!repWait(r))return 'Отчёт не ждёт подт�
 const repConfTxt=r=>{const k=repMark(r);return !k?'':k===REP_MK.wait?`${stl(k)} · ${repWaitDays(r)} дн.`:r.confBy&&EMP.some(e=>e.id===r.confBy)?'Подтвердил '+empName(r.confBy):stl(k)};
 // Шкала задачи с подтверждением: 1 К выполнению → 2 В работе → 3 На подтверждении → 4 Подтверждена; без подтверждения — 1 → 2 → 3 Выполнена
 const taskConfSt=new Set(['На подтверждении','Подтверждена','На доработке']);
-function scSteps(k,o,st){const D=SCALES[k];return D.stepsC&&((o&&o.confirm)||taskConfSt.has(st))?D.stepsC:D.steps}
+function scSteps(k,o,st){const D=SCALES[k];if(k==='rep'&&repWorkOn())return ['К сдаче','В работе','Сдан'];if(k==='pay'&&partPayOn())return ['Не оплачено','Оплачено частично','Оплачено'];return D.stepsC&&((o&&o.confirm)||taskConfSt.has(st))?D.stepsC:D.steps}
 function scPos(k,st,o){const D=SCALES[k];const S=scSteps(k,o,st);let i=S.indexOf(st),side=null;if(i<0&&D.side&&D.side[st]){side=D.side[st];i=side.at<0?S.length+side.at:side.at}return {i,side,n:S.length,steps:S}}
 const scCol=(k,st)=>((SCALES[k].map()[st])||['gray'])[0];
 const objOf=(k,id)=>k==='rep'||k==='pay'?REPORTS.find(x=>x.id===+id):k==='task'?TASKS.find(x=>x.id===id):k==='svc'?CPM[+id]:k==='proj'?PROJECTS.find(x=>x.id===id):k==='ind'?KMI[id]:k==='lead'?LEADS.find(x=>x.id===id):null;
@@ -48,7 +54,7 @@ function stSince(k,o){if(!o)return null;const h=statusHist(k,o);return h.length?
    «шкала коротко · срок · ответственный»; полная шкала с датами и откатом раскрывается по нажатию на короткую. Раскрытое помнится до перезагрузки */
 const STL_OPEN=new Set();
 function stLine(key,minis,parts,full){const op=STL_OPEN.has(key);
-  return `<div class="stl">${full?`<button type="button" class="stl-sc" data-stl="${esc(key)}" aria-expanded="${op}" title="Шкала статусов">${minis}<span class="stl-ch">${ic('down','sm')}</span></button>`:`<span class="stl-sc">${minis}</span>`}${parts.filter(Boolean).map(p=>`<span class="stl-p">${p}</span>`).join('')}</div>${full?`<div class="stl-full" ${op?'':'hidden'}>${full}</div>`:''}`}
+  return `<div class="stl">${full?`<button type="button" class="stl-sc" data-stl="${esc(key)}" aria-expanded="${op}" title="Шкала статусов">${minis}<span class="stl-ch">${ic('down','sm')}</span></button>`:minis?`<span class="stl-sc">${minis}</span>`:''}${parts.filter(Boolean).map(p=>`<span class="stl-p">${p}</span>`).join('')}</div>${full?`<div class="stl-full" ${op?'':'hidden'}>${full}</div>`:''}`}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-stl]');if(!b)return;const k=b.dataset.stl,f=b.parentElement.nextElementSibling,op=!STL_OPEN.has(k);
   op?STL_OPEN.add(k):STL_OPEN.delete(k);b.setAttribute('aria-expanded',op);if(f&&f.classList.contains('stl-full'))f.hidden=!op});
 // Срок в строке состояния: «до 20.10 · осталось 3 дн.» или красным «просрочен на 28 дн.»; пояснение переноса — коротко
@@ -59,10 +65,10 @@ const fMore=(html,t='Дополнительно',o={})=>html?`<details class="fm
 function scaleMini(k,st,o){const h=scaleMini0(k,st,o);const e=o&&stSince(k,o);return e?`<span class="scm-w" title="Установлен ${fmtDT(e.at)}${e.who?', '+esc(whoName(e.who)):''}">${h}<small>${fmtDT(e.at)}</small></span>`:h}
 function scaleMini0(k,st,o){const D=SCALES[k];if(!st)return '<span class="faint">—</span>';if((D.none||[]).includes(st))return `<span class="scm none" title="${esc(st)}: шкала не ведётся">${ic('ban','sm')}${esc(st)}</span>`;
   const {i,side,n,steps}=scPos(k,st,o);if(i<0)return pill(st,D.map());const mk=k==='rep'&&o&&o.status===st?repMark(o):'';const mi=mk&&(ST[mk]||[])[1];
-  return `<span class="scm sc-${scCol(k,mk||st)}" title="Этап ${i+1} из ${n}: ${esc(st)}${mk?' · '+esc(repConfTxt(o)):''}"><span class="scm-d">${steps.map((x,j)=>`<i class="${j<i?'p':j===i?(side?'c x':'c'):''}"></i>`).join('')}</span><b>${i+1}/${n}</b><span class="scm-l">${esc(stl(st))}</span>${mk?`<span class="scm-mk" aria-label="${esc(stl(mk))}">${ic(mi||'hourglass','sm')}</span>`:''}</span>`}
+  return `<span class="scm sc-${scCol(k,mk||st)}" title="Этап ${i+1} из ${n}: ${esc(st)}${mk?' · '+esc(repConfTxt(o)):''}"><span class="scm-d">${steps.map((x,j)=>`<i class="${j<i?'p':j===i?(side&&side.cls!=='part'?'c x':'c'):''}"></i>`).join('')}</span><b>${i+1}/${n}</b><span class="scm-l">${esc(stl(st))}</span>${mk?`<span class="scm-mk" aria-label="${esc(stl(mk))}">${ic(mi||'hourglass','sm')}</span>`:''}</span>`}
 function scNext(k,st,o){
-  if(k==='rep')return st==='К сдаче'?['В работе','Сдан']:st==='В работе'||st==='Требует исправления'?['Сдан']:[];
-  if(k==='pay')return st==='Не оплачено'?['Оплачено частично','Оплачено']:st==='Оплачено частично'?['Оплачено']:[];
+  if(k==='rep')return st==='К сдаче'?(repWorkOn()?['В работе','Сдан']:['Сдан']):st==='В работе'||st==='Требует исправления'?['Сдан']:[];
+  if(k==='pay')return st==='Не оплачено'?(partPayOn()?['Оплачено частично','Оплачено']:['Оплачено']):st==='Оплачено частично'?['Оплачено']:[];
   if(k==='task'){const c=o&&o.confirm;return st==='К выполнению'?['В работе']:st==='В работе'||st==='На доработке'?[c?'На подтверждении':'Выполнена']:st==='На подтверждении'?['Подтверждена']:[]}
   if(k==='svc')return st==='Обслуживается'?(o&&o.kind==='oneoff'?['В архиве']:['Приостановлен','В архиве']):st==='Приостановлен'?['В архиве']:st==='В архиве'?['Обслуживается']:[];
   if(k==='proj')return st==='Планируется'?['В работе']:st==='В работе'?['Завершён']:[];
@@ -258,10 +264,10 @@ function payDlg(r){const c=CPM[r.cp];const need=r.sum-r.paid;const sch=schedule(
     <div class="note" id="py-lock" ${st.self?'hidden':''}>${ic('lock')}<span>Налог контрагента оплачивается только его деньгами. Это правило не отключается.${short?` Сейчас денег не хватает: примите деньги или отметьте «Оплатил контрагент сам».`:''}</span></div>`,
     foot:`<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="py-ok">${ic('wallet','sm')}Отметить оплаченным</button>`,
     mount(el,m){$('#py-self',el).onchange=e=>{st.self=e.target.checked;$('#py-lock',el).hidden=st.self};fPickBind(el,'py-lk',c.id,st.lk);
-      $('#py-ok',el).onclick=()=>{const n=parseNum(val(el,'py-sum'));if(!setErr(el,'py-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':!st.self&&(short||n>c.avail)?`Денег контрагента на этот отчёт не хватает${short&&r.money?`: ${som(r.money.n)}`:`: доступно ${som(c.avail)}`}. Примите деньги или отметьте «Оплатил контрагент сам»`:''))return;
+      $('#py-ok',el).onclick=()=>{const n=parseNum(val(el,'py-sum'));if(!setErr(el,'py-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':!partPayOn()&&n<def-0.001?PARTPAY_ERR:!st.self&&(short||n>c.avail)?`Денег контрагента на этот отчёт не хватает${short&&r.money?`: ${som(r.money.n)}`:`: доступно ${som(c.avail)}`}. Примите деньги или отметьте «Оплатил контрагент сам»`:''))return;
       const d=val(el,'py-date');const pf=$('#py-file',el)?[...$('#py-file',el).files]:[];if(!setErr(el,'py-file',pf.some(x=>x.size>20*1048576)?'Файл больше 20 МБ':c.needPayFile&&feat('files')&&!pf.length&&!st.lk.length?'Прикрепите файл: для этого контрагента оплата налога без файла не сохраняется':''))return;
       const po=born(Object.assign({id:OPID++,cp:c.id,kind:'pay',amount:n,date:d,by:S.me,holder:st.self?'client':c.paysTo==='org'?'org':c.resp,report:r.id,note:`${st.self?'Оплата контрагентом напрямую · ':''}${T[r.t].short} ${r.plabel}`,files:pf.map(x=>x.name)},st.self?{self:true}:{}));OPS.push(po);fPickSave(po,st.lk,'op',po.id,c.id);r.paid=Math.round((r.paid+n)*100)/100;
-      log('r',r.id,`Оплата в бюджет ${som(n)} от ${fmtD(d)}${st.self?' (оплатил контрагент сам)':''}${n>need?` (больше суммы к уплате на ${som(n-need)})`:''}`,r.cp);m.close();refreshAll();toast(st.self?'Оплата контрагентом напрямую отмечена':'Оплата отмечена','wallet')}}})});
+      log('r',r.id,`Оплата в бюджет ${som(n)} от ${fmtD(d)}${st.self?' (оплатил контрагент сам)':''}${n>need?` (больше суммы к уплате на ${som(n-need)})`:''}`,r.cp);m.close();refreshAll();toast(st.self?'Оплата контрагентом напрямую отмечена':'Оплата отмечена','wallet',false,{label:'Открыть оплату',run:()=>opWin({src:'op',ref:po})})}}})});
 }
 function fileDlg(r){openModal({form:true,render:()=>({title:'Прикрепить файлы',sub:`${esc(T[r.t].short)} · ${esc(CPM[r.cp].name)} · ${esc(r.phuman)}`,body:fld('Файлы: отчёт, квитанция, скриншот',`<input class="inp" type="file" id="fl-f" multiple>`,{id:'fl-f'})+fld('Примечание',`<textarea class="inp f-note-i" id="fl-note" maxlength="${FNOTE_MAX}" placeholder="Необязательно: что это за документ"></textarea>`,{id:'fl-note',hint:fNoteHint(r.cp)}),
   foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="fl-ok">Прикрепить</button>',mount(el,m){$('#fl-ok',el).onclick=()=>{const fs=[...$('#fl-f',el).files],f=fs.map(x=>x.name);if(!setErr(el,'fl-f',f.length?'':'Выберите хотя бы один файл'))return;const note=fNoteClean(val(el,'fl-note'));f.forEach(n=>FUP.add(n));r.files.push(...f);fNoteAdd(r.cp,fs,note);log('r',r.id,'Прикреплены файлы: '+f.join(', ')+fNoteLog(note),r.cp);m.close();refreshAll();toast('Файлы прикреплены','clip')}}})})}

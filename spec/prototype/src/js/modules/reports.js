@@ -33,14 +33,14 @@ function reportCols(o={}){const tp=feat('taxpay');const cols=[
  {key:'period',label:'Период',type:'enum',w:112,val:r=>r.plabel,sortVal:r=>r.pkey},
  {key:'due',label:'Срок сдачи',type:'date',w:176,val:r=>r.due,html:dueHtml},
  {key:'days',label:'Дней до срока',type:'int',w:132,num:true,val:r=>isDone(r)?null:diffDays(r.due,TODAY),html:daysHtml,hide:true},
- {key:'status',label:'Статус сдачи',type:'enum',w:175,val:r=>tR(r).payOnly?'—':r.status,html:r=>tR(r).payOnly?'<span class="faint">—</span>':scaleMini('rep',r.status,r)},
+ {key:'status',label:'Статус сдачи',type:'enum',w:175,val:r=>tR(r).payOnly?'—':r.status,html:r=>tR(r).payOnly?'<span class="faint">—</span>':`<span class="mwrap">${scaleMini('rep',r.status,r)}${repQA(r,'sub')}</span>`},
  ...(o.waiting?[{key:'wait',label:'Ждёт, дней',type:'int',w:100,num:true,val:r=>repWait(r)?repWaitDays(r):null,html:r=>{const d=repWaitDays(r);return d>=(ORG.waitDays||3)?`<span class="pill orange sm" title="Дольше ${ORG.waitDays||3} дн.: старшим бухгалтерам ушло напоминание">${d}</span>`:String(d)}},{key:'subby',label:'Сдал',type:'enum',w:130,val:r=>empName(r.subBy||r.resp)}]:[]),
  {key:'sub',label:'Дата сдачи',type:'date',w:108,val:r=>tR(r).payOnly?null:r.subDate,html:r=>tR(r).payOnly?'<span class="faint">—</span>':r.subDate?fmtD(r.subDate):'',hide:true},
  // Суммы всегда в одном порядке (решение заказчика 25.10.2026): «К уплате» → «Получено от контрагента» → «Оплачено в бюджет» (под суммой — статус оплаты); на телефоне — одной строкой плитки
- {key:'sum',label:'К уплате',cl:'К уплате',cline:true,type:'money',w:130,num:true,total:true,val:r=>tR(r).sum?r.sum:null,cv:r=>r.sum==null?'не указана':fmtM(r.sum,false),html:r=>!tR(r).sum?'<span class="faint">—</span>':r.sum==null?'<span class="faint">не указана</span>':fmtM(r.sum)+(r.auto?` <span title="Повторяющаяся сумма из назначения">${ic('repeat','sm')}</span>`:'')},
+ {key:'sum',label:'К уплате',cl:'К уплате',cline:true,type:'money',w:130,num:true,total:true,val:r=>tR(r).sum?r.sum:null,cv:r=>r.sum==null?'не указана':fmtM(r.sum,false),html:r=>!tR(r).sum?'<span class="faint">—</span>':r.sum==null?(repQA(r,'sum')?`<span class="mwrap" title="Сумма не указана">${repQA(r,'sum')}</span>`:'<span class="faint">не указана</span>'):fmtM(r.sum)+(r.auto?` <span title="Повторяющаяся сумма из назначения">${ic('repeat','sm')}</span>`:'')},
  ...(tp?[
- {key:'got',label:'Получено от контрагента',cl:'Получено',cline:true,type:'money',w:170,num:true,total:true,val:r=>tR(r).sum&&r.sum>0?r.got:null,cv:r=>fmtM(r.got,false),html:r=>!(tR(r).sum&&r.sum>0)?'<span class="faint">—</span>':`<span class="mwrap"><span class="${r.got>=r.sum?'green':''}">${fmtM(r.got)}</span>${canRecv(r)&&r.got+(r.selfPaid||0)<r.sum?` <button class="btn xs" data-recv="${r.id}" title="Принять деньги от контрагента под этот отчёт">${ic('plus','sm')}Принять</button>`:''}</span>`},
- {key:'paid',label:'Оплачено в бюджет',cl:'Оплачено',cline:true,type:'money',w:178,num:true,total:true,val:r=>tR(r).sum?r.paid:null,cv:r=>fmtM(r.paid,false)+(r.payOverdue?` <span class="pill red sm">${ic('alert')}просрочено</span>`:''),html:r=>!tR(r).sum?'<span class="faint">—</span>':`<div class="sum-st"><span class="tnum">${fmtM(r.paid)}</span>${scaleMini0('pay',r.payStatus,r)}${r.payOverdue?`<span class="pill red sm" title="Срок оплаты прошёл">${ic('alert')}просрочено</span>`:''}</div>`},
+ {key:'got',label:'Получено от контрагента',cl:'Получено',cline:true,type:'money',w:170,num:true,total:true,val:r=>tR(r).sum&&r.sum>0?r.got:null,cv:r=>fmtM(r.got,false),html:r=>!(tR(r).sum&&r.sum>0)?'<span class="faint">—</span>':`<span class="mwrap">${repQA(r,'got')}<span class="${r.got>=r.sum?'green':''}">${repOpLink(r,'in',fmtM(r.got))}</span></span>`},
+ {key:'paid',label:'Оплачено в бюджет',cl:'Оплачено',cline:true,type:'money',w:178,num:true,total:true,val:r=>tR(r).sum?r.paid:null,cv:r=>fmtM(r.paid,false)+(r.payOverdue?` <span class="pill red sm">${ic('alert')}просрочено</span>`:''),html:r=>!tR(r).sum?'<span class="faint">—</span>':`<div class="sum-st"><span class="mwrap">${repQA(r,'pay')}<span class="tnum">${repOpLink(r,'pay',fmtM(r.paid))}</span></span><span class="pst${r.payOverdue?' od':''}">${r.payOverdue?`<span class="pst-od" title="Просрочено: срок оплаты прошёл" aria-label="Просрочено">${ic('alert','sm')}</span>`:''}${scaleMini0('pay',r.payStatus,r)}</span></div>`},
  {key:'left',label:'Осталось оплатить',type:'money',w:140,num:true,total:true,val:r=>tR(r).sum&&r.sum>0?Math.max(0,Math.round((r.sum-r.paid)*100)/100):null,hide:true},
  {key:'paydue',label:'Срок оплаты',type:'date',w:116,val:r=>tR(r).sum?r.payDue:null,html:r=>tR(r).sum?`<span class="${r.payOverdue?'red strong':''}">${fmtD(r.payDue)}</span>`:'<span class="faint">—</span>',hide:true},
  {key:'paystatus',label:'Статус оплаты',type:'enum',w:170,val:r=>tR(r).sum?r.payStatus:'—',html:r=>!tR(r).sum?'<span class="faint">—</span>':scaleMini('pay',r.payStatus,r)+(r.payOverdue?` <span class="pill red sm" title="Срок оплаты прошёл">${ic('alert')}просрочено</span>`:''),hide:true},
@@ -51,7 +51,7 @@ function reportCols(o={}){const tp=feat('taxpay');const cols=[
  {key:'fcode',label:'Код формы',type:'text',w:110,val:r=>T[r.t].code||'',cls:'mono',hide:true},
  {key:'pfull',label:'Период полностью',type:'text',w:170,val:r=>r.phuman,sortVal:r=>r.pkey,hide:true},
  {key:'duebase',label:'Срок по закону',type:'date',w:120,val:r=>r.dueBase,hide:true},
- ...(repConfOn()?[{key:'conf',label:'Подтверждение',type:'enum',w:190,val:r=>repMark(r)===REP_MK.wait?stl(REP_MK.wait):repMark(r)?repConfTxt(r):'',html:r=>{const k=repMark(r);return !k?'<span class="faint">—</span>':k===REP_MK.wait?`<span class="pill yellow sm">${ic('hourglass')}${esc(repConfTxt(r))}</span>`:`<span class="pill green sm">${ic('check')}${esc(repConfTxt(r))}</span>`},hide:true},
+ ...(repConfOn()?[{key:'conf',label:'Подтверждение',type:'enum',w:190,val:r=>repMark(r)===REP_MK.wait?stl(REP_MK.wait):repMark(r)?repConfTxt(r):'',html:r=>{const k=repMark(r);return !k?'<span class="faint">—</span>':k===REP_MK.wait?`<span class="mwrap"><span class="pill yellow sm">${ic('hourglass')}${esc(repConfTxt(r))}</span>${repQA(r,'conf')}</span>`:`<span class="pill green sm">${ic('check')}${esc(repConfTxt(r))}</span>`},hide:true},
  {key:'confd',label:'Дата подтверждения',type:'date',w:130,val:r=>repMark(r)===REP_MK.ok&&r.confAt?r.confAt.slice(0,10):null,hide:true}]:[]),
  {key:'ver',label:'Версия',type:'enum',w:110,val:r=>r.ver?'Уточнённый '+r.ver:'Первичный',hide:true},
  {key:'rfiles',label:'Файлов',type:'int',w:90,num:true,val:r=>r.files.length,hide:true},
@@ -63,7 +63,7 @@ const repRowClass=r=>r.overdue||r.payOverdue?'overdue':r.status==='Не треб
    Перенос в столбец статуса — то же, что действие в меню отчёта; перенос в столбец сотрудника меняет ответственного за отчёт (право «Назначать отчёты контрагентам», v87) */
 function repKanban(){return {def:'status',by:['status','resp','cp','type','period','act','organ','paystatus','ovk'],
   order:{status:['К сдаче','В работе','Требует исправления','Сдан','Не требуется','—'],paystatus:['Не оплачено','Оплачено частично','Оплачено','Не требуется']},
-  show:{status:['К сдаче','В работе','Сдан'],resp:()=>can('assign')?EMP.filter(e=>e.active&&CPS.some(c=>c.resp===e.id&&!c.archived)).map(e=>e.short):[]},
+  show:{status:()=>repWorkOn()?['К сдаче','В работе','Сдан']:['К сдаче','Сдан'],resp:()=>can('assign')?EMP.filter(e=>e.active&&CPS.some(c=>c.resp===e.id&&!c.archived)).map(e=>e.short):[]},
   drop(r,key,v,label){const bad=m=>toast(m,'alert',true);
     if(key==='resp'){if(!can('assign'))return bad('Нужно право «Назначать отчёты контрагентам»');if(r.superseded)return bad('Прежняя версия отчёта не меняется');
       const e=empByName(v);if(!e||!e.active)return bad('Выберите столбец работающего сотрудника');if(e.id===r.resp)return;
@@ -71,6 +71,7 @@ function repKanban(){return {def:'status',by:['status','resp','cp','type','perio
     if(key!=='status')return bad('Перетаскиванием меняются статус сдачи и ответственный. Срок и сумма — в меню отчёта');
     const t=tR(r),st=t.payOnly?'—':r.status;if(r.superseded)return bad('Прежняя версия отчёта не меняется');if(t.payOnly)return bad('Это только оплата: отметьте её в меню «Отметить оплаченным»');
     if(!can('changeStatus'))return bad('Нет права менять статус');
+    if(v==='В работе'&&!repWorkOn())return bad('Статус «В работе» выключен в учётной политике');
     if(v==='В работе'&&st==='К сдаче')return setStatus(r,'В работе');
     if(v==='Сдан'&&OPEN.has(st)){const w=subPayWhy(r);if(w)return bad(w);return submitDlg([r])}
     if(v==='Требует исправления'&&st==='Сдан')return setStatus(r,'Требует исправления');
@@ -83,8 +84,10 @@ function repGrid(host,id,rows,extra={}){
     mcard:(r,v)=>{const p=tR(r).payOnly,d=p?r.payDue:r.due,ov=p?r.payOverdue:r.overdue;
       return {keys:['cp','type','act','period','due','status','resp',...(p?['paydue','paystatus']:[])],
         sub:[v.has('type')?esc(T[r.t].short):'',v.has('period')?esc(r.plabel||''):'',v.has('due')&&d?`<span class="${ov?'red strong':''}">до ${fmtD(d).slice(0,5)}</span>`:'',v.has('resp')&&r.resp?esc(empName(r.resp)):''].filter(Boolean).join(' · '),
-        right:v.has('status')?(p?(tR(r).sum?scaleMini0('pay',r.payStatus,r):''):scaleMini0('rep',r.status,r)):''}},
-    bulk:can('changeStatus')?[{label:'Отметить сданными',icon:'send',run:(rs,done)=>{const ok=rs.filter(r=>OPEN.has(r.status)&&!tR(r).payOnly);if(!ok.length){toast('Среди выбранных нет отчётов, которые можно сдать','alert',true);return}if(ok.length===1&&subPayWhy(ok[0])){toast(subPayWhy(ok[0]),'lock',true);return}submitDlg(ok,done)}}]:null,
+        right:(v.has('status')?(p?(tR(r).sum?scaleMini0('pay',r.payStatus,r):''):scaleMini0('rep',r.status,r)):'')+repQA1(r)}},
+    bulk:(()=>{const a=can('changeStatus')?[{label:'Отметить сданными',icon:'send',run:(rs,done)=>{const ok=rs.filter(r=>OPEN.has(r.status)&&!tR(r).payOnly);if(!ok.length){toast('Среди выбранных нет отчётов, которые можно сдать','alert',true);return}if(ok.length===1&&subPayWhy(ok[0])){toast(subPayWhy(ok[0]),'lock',true);return}submitDlg(ok,done)}},{label:'Не требуется',icon:'ban',run:(rs,done)=>repNaDlg(rs,done)}]:[];
+      // Доработки 05.12.2026: массовая смена ответственного — тем, кто может сменить его у одного отчёта
+      if(can('assign'))a.push({label:'Сменить ответственного',icon:'user',run:(rs,done)=>repRespDlg(rs,done)});return a.length?a:null})(),
     empty:{icon:'ok',title:extra.emptyTitle||'Отчётов нет',text:extra.emptyText||''}},extra.cfg||{}));
 }
 // «Сдать» — not yet submitted reports that need submitting; «Уплатить» — not yet paid reports that need paying.
@@ -164,7 +167,7 @@ function reportActions(r){
   // Прежняя версия после «Создать уточнённый» не меняется: к ней можно только прикрепить файл (решение заказчика 30.10.2026, Б-7 «А»)
   if(r.superseded){if(feat('files')&&can('filesUpload'))it.push({label:'Прикрепить файл',icon:'clip',run:()=>fileDlg(r)});if(st==='Сдан')it.push({sep:true},repBackItem(r,st));return it}
   if(OPEN.has(st)){const w=subPayWhy(r);it.push({label:'Отметить сданным',icon:'send',disabled:!cs||!!w,reason:!cs?no:w,run:()=>submitDlg([r])})}
-  if(st==='К сдаче')it.push({label:'Взять в работу',icon:'clock',disabled:!cs,reason:!cs&&no,run:()=>setStatus(r,'В работе')});
+  if(st==='К сдаче'&&repWorkOn())it.push({label:'Взять в работу',icon:'clock',disabled:!cs,reason:!cs&&no,run:()=>setStatus(r,'В работе')});
   if(repWait(r)){const why=repConfWhy(r);it.push({label:'Подтвердить',icon:'check',sub:'Сдача проверена старшим бухгалтером',disabled:!!why,reason:why,run:()=>repConfDlg([r])},{label:'На исправление',icon:'refresh',danger:true,sub:'Вернуть ответственному с причиной',disabled:!!why,reason:why,run:()=>repFixDlg(r)})}
   if(st==='Сдан')it.push({label:'Орган не принял',icon:'alert',sub:'Статус «Требует исправления»',disabled:!cs,reason:!cs&&no,run:()=>setStatus(r,'Требует исправления')});
   if(OPEN.has(r.status)&&!t.payOnly)it.push({label:'Изменить срок',icon:'calendar',disabled:!can('repDue'),reason:'Нужно право «Изменять срок отчёта»',run:()=>dueEditDlg(r)});
@@ -176,11 +179,13 @@ function reportActions(r){
   if(feat('files')&&can('filesUpload'))it.push({label:'Прикрепить файл',icon:'clip',run:()=>fileDlg(r)});
   if(st==='Сдан')it.push({label:'Создать уточнённый',icon:'repeat',disabled:!cs,reason:!cs&&no,run:()=>createRevision(r)});
   it.push({sep:true});
-  if(st==='Сдан')it.push(repBackItem(r,st));
+  // Доработки 05.12.2026, П2: полной шкалы в карточке нет — откаты в «Действиях»: сдача (любой статус с шагом назад) и последняя оплата
+  if(!t.payOnly&&scBack('rep',r.status,r))it.push(repBackItem(r,r.status));
+  if(feat('taxpay')&&t.sum){const pb=scBack('pay',r.payStatus,r);if(pb)it.push({label:'Отменить последнюю оплату',icon:'history',sub:'Откат оплаты; или «Удалить» в окне оплаты',disabled:!can('rollback')||!!pb.no,reason:!can('rollback')?'Нужно право «Откат статусов»':pb.no||'',run:()=>rollbackDlg('pay',r.id,pb)})}
   if(r.status!=='Не требуется'&&!repFin(r))it.push({label:'Не требуется',icon:'ban',disabled:!cs,run:()=>confirmDlg({title:'Отметить «Не требуется»?',text:'Отчёт не нужно сдавать за этот период. Напоминания по нему прекратятся.',ok:'Отметить',run:()=>setStatus(r,'Не требуется')})});
   return it;
 }
-function repBackItem(r,st){const bk=scBack('rep',st,r);return {label:bk===REP_MK.wait?'Снять подтверждение':`Откатить в «${bk&&!bk.no?bk:'—'}»`,icon:'history',disabled:!can('rollback')||!bk||!!bk.no,reason:!can('rollback')?'Нужно право «Откат статусов»':bk&&bk.no?bk.no:'',run:()=>rollbackDlg('rep',r.id,bk)}}
+function repBackItem(r,st){const bk=scBack('rep',st,r);return {label:bk===REP_MK.wait?'Снять подтверждение':st==='Не требуется'?'Снять «Не требуется»':`Откатить в «${bk&&!bk.no?bk:'—'}»`,icon:'history',disabled:!can('rollback')||!bk||!!bk.no,reason:!can('rollback')?'Нужно право «Откат статусов»':bk&&bk.no?bk.no:'',run:()=>rollbackDlg('rep',r.id,bk)}}
 const canRecv=r=>feat('taxpay')&&can('money')&&tR(r).sum&&r.sum>0&&r.paid<r.sum&&r.status!=='Не требуется'&&!r.superseded&&!CPM[r.cp].archived;
 function recvDlg(r){const amt=Math.max(0,r.sum-Math.max(r.paid,r.recv||0));inDlg(CPM[r.cp],null,{r:r.id,amt:amt||r.sum-r.paid})}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-recv]');if(!b)return;e.stopPropagation();e.preventDefault();recvDlg(REPORTS.find(r=>r.id===+b.dataset.recv))},true);

@@ -617,7 +617,16 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
   if(!db.meta.drop0512){db.meta.drop0512=1;const R=db.ref,a=(R.kbArticles||[]).findIndex(x=>x.id==='a8'),b=(r.kbArticles||[]).find(x=>x.id==='a8');if(b&&a>=0&&R.kbArticles[a]._ua==='2026-12-04 19:30')R.kbArticles[a]=structuredClone(b)}
   // Доработки 05.12.2026 (обязательный файл при оплате налога): статьи a7, a9 (и a8 — уточнённые версии при снятии отчёта) из refDB.json, если их не меняли
   if(!db.meta.payf0512){db.meta.payf0512=1;const R=db.ref;[['a7','2026-12-03 19:49'],['a9','2026-11-29 12:00'],['a8','2026-12-05 14:10']].forEach(([id,u])=>{const a=(R.kbArticles||[]).findIndex(x=>x.id===id),b=(r.kbArticles||[]).find(x=>x.id===id);if(b&&a>=0&&R.kbArticles[a]._ua===u)R.kbArticles[a]=structuredClone(b)})}
+  // Доработки 05.12.2026 (отчёты: линия шагов, ссылка на оплату, быстрые кнопки, массовое «Не требуется»): статьи a5, a8, a9 и показы sh-submit, sh-accept, sh-pay из refDB.json, если их не меняли
+  if(!db.meta.line0512){db.meta.line0512=1;const R=db.ref;[['a5','2026-12-03 12:00'],['a8','2026-12-05 15:30'],['a9','2026-12-05 15:30']].forEach(([id,u])=>{const a=(R.kbArticles||[]).findIndex(x=>x.id===id),b=(r.kbArticles||[]).find(x=>x.id===id);if(b&&a>=0&&R.kbArticles[a]._ua===u)R.kbArticles[a]=structuredClone(b)});
+    ['sh-submit','sh-accept','sh-pay'].forEach(id=>{const a=(R.kbShows||[]).findIndex(x=>x.id===id),b=(r.kbShows||[]).find(x=>x.id===id);if(b&&a>=0&&(JSON.stringify(R.kbShows[a]).includes('#rc-main')||(id==='sh-pay'&&(R.kbShows[a].items||[]).some(x=>x.ctx==='cmenu'))))R.kbShows[a]=structuredClone(b)})}
+  // Доработки 05.12.2026 (замечания к v195: кнопки шагов в плитках сумм карточки, массовая смена ответственного): статьи a8, a9 и показы sh-submit, sh-pay из refDB.json, если их не меняли
+  if(!db.meta.tiles0512){db.meta.tiles0512=1;const R=db.ref;[['a8','2026-12-06 00:30'],['a9','2026-12-06 00:30']].forEach(([id,u])=>{const a=(R.kbArticles||[]).findIndex(x=>x.id===id),b=(r.kbArticles||[]).find(x=>x.id===id);if(b&&a>=0&&R.kbArticles[a]._ua===u)R.kbArticles[a]=structuredClone(b)});
+    ['sh-submit','sh-pay'].forEach(id=>{const a=(R.kbShows||[]).findIndex(x=>x.id===id),b=(r.kbShows||[]).find(x=>x.id===id);if(b&&a>=0&&/линией шагов|На линии шагов|у шага «Оплата»/.test(JSON.stringify(R.kbShows[a])))R.kbShows[a]=structuredClone(b)})}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
+  // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
+  if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);
+  if(db.organization&&db.organization.partPay==null)db.organization.partPay=false;
   if(db.organization&&db.organization.repConfirm==null)db.organization.repConfirm=true;
   if(db.organization&&db.organization.taskConfirm==null)db.organization.taskConfirm=true;
   if(!db.kbProgress.u)db.kbProgress.u={};
