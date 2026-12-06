@@ -515,8 +515,22 @@ function NewContractorForm({
     } else go();
   };
 
+  // Кнопка занята с первого нажатия — и пока идёт проверка ГКЭД, и пока сохраняется: второе нажатие
+  // не создаёт второй запрос и «ИНН уже есть» (аудит 06.12, Н-20).
+  const saving = useRef(false);
   const save = async (over: Partial<Decisions> = {}, again = true) => {
-    if (busy) return;
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    try {
+      await saveNow(over, again);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  };
+
+  const saveNow = async (over: Partial<Decisions> = {}, again = true): Promise<void> => {
     const dec = { ...decided, ...over };
     const bad = validate();
     if (bad) return focusField(bad);
@@ -629,7 +643,7 @@ function NewContractorForm({
     // Сервер сам спросил о праве на режим (сверку не удалось получить заранее): спросить один раз,
     // повторный отказ — обычная ошибка под полем.
     if (res.error.code === 'gked_confirm_required' && again)
-      return save({ ...over, gked: '' }, false);
+      return saveNow({ ...over, gked: '' }, false);
     if (field) {
       setErrors((e) => ({ ...e, [field]: errorText(res.error) }));
       return focusField(field);

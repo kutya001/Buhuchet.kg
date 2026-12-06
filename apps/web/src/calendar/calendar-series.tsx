@@ -6,6 +6,7 @@ import {
   buttonClass,
   Icon,
   KeyValues,
+  linkButtonClass,
   Modal,
   Note,
   ReasonButton,
@@ -15,7 +16,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useT } from '../l10n/provider';
+import { useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { statusPillView } from '../status/status-view';
 import { seriesTasksQuery, useSeriesActions } from '../tasks/series-actions';
@@ -87,6 +88,7 @@ function SeriesBody({
  */
 export function useCalendarSeries(today: IsoDate, onOpenTask: (id: string) => void) {
   const t = useT();
+  const failText = useFailText();
   const [slot, setSlot] = useState<DialogSlot<SeriesHead> | null>(null);
   const actions = useSeriesActions(onOpenTask);
   const q = useQuery({ ...seriesTasksQuery(slot?.data.id ?? ''), enabled: !!slot?.open });
@@ -138,7 +140,30 @@ export function useCalendarSeries(today: IsoDate, onOpenTask: (id: string) => vo
           }
         >
           <div data-cal-ser-window={slot.data.id}>
-            {data ? <SeriesBody row={slot.data} data={data} today={today} t={t} /> : null}
+            {data ? (
+              <SeriesBody row={slot.data} data={data} today={today} t={t} />
+            ) : q.isError && !q.isFetching ? (
+              // Не загрузилось — причина и «Повторить», а не пустое окно (аудит 06.12, Н-22).
+              <Note tone="bad">
+                <span data-cal-ser-failed="">{failText(q.error)}</span>{' '}
+                <button
+                  type="button"
+                  data-cal-ser-retry=""
+                  className={linkButtonClass()}
+                  onClick={() => void q.refetch()}
+                >
+                  {t('grid.retry')}
+                </button>
+              </Note>
+            ) : (
+              <div
+                className="flex min-h-40 items-center justify-center text-faint"
+                aria-busy="true"
+                data-cal-ser-loading=""
+              >
+                <Icon name="refresh" className="animate-spin" />
+              </div>
+            )}
           </div>
         </Modal>
       ) : null}

@@ -449,7 +449,9 @@ export function DataGrid<Row>({
     body = <GridSkeleton />;
   } else if (data.total === 0) {
     body = (
-      <div data-grid-state="" className="flex flex-col">
+      // Н-108: при «до низа» (`useGridFill`) растягивается сама пунктирная рамка, как прототип
+      // `gridFill` — `minHeight` у `.state`, а не у обёртки.
+      <div data-grid-state="" className="flex flex-col [&>*]:flex-1">
         {filterKeys.length || searching ? (
           <NothingFound
             title={labels.notFound}

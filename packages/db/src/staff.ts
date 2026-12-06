@@ -6,6 +6,8 @@ import {
   PERMISSION_IDS,
   SCOPE_GROUPS,
   type ListQuery,
+  OPEN_REPORT_STATUSES,
+  type IsoDate,
   type PermissionId,
   type RoleRights,
   type Scope,
@@ -17,6 +19,7 @@ import type { Db, Tx } from './client';
 import { markSessionEnd } from './auth';
 import { employeeBalance } from './finance-journal';
 import { writeHistory } from './history';
+import { dateLiteral, textLiteral } from './sql-text';
 import {
   auditActorValue,
   selectListExport,
@@ -30,8 +33,10 @@ import {
   type ListWindowFields,
 } from './list';
 import {
+  contractors,
   countryPhoneCodes,
   employees,
+  reports,
   rolePermissions,
   roleScopes,
   roles,
@@ -78,6 +83,26 @@ export interface EmployeeRecord {
   version: number;
   /** Уровень знаний в списке — только у того, кто видит уровни сотрудников; иначе null. */
   kb: { level: number; name: string; pct: number; of: number } | null;
+  /** Нагрузка в списке (Н-97); null — не список. */
+  stats: { cps: number; overdue: number; open: number } | null;
+}
+
+/**
+ * Нагрузка сотрудника для столбцов «Контрагентов», «Просрочено», «Несданных» (аудит 06.12, Н-97;
+ * прототип modules/staff.js `empStats`): по всей организации (её отсекает RLS) — у сотрудников нет
+ * области «Свои», и прототип считает так же; отчёты — без прежних версий уточнённых.
+ */
+function employeeStatsSql(today: IsoDate) {
+  const own = sql`${reports.orgId} = ${employees.orgId} and ${reports.responsibleEmployeeId} = ${employees.id} and not ${reports.superseded}`;
+  const open = sql`${reports.status} in (${sql.join([...OPEN_REPORT_STATUSES].map(textLiteral), sql`, `)})`;
+  // Просрочена сдача — как `overdueOf` списка отчётов (прототип derive: `r.overdue`): со сдачей, срок
+  // прошёл, контрагент не приостановлен.
+  const overdue = sql`${contractors.serviceStatus} <> 'paused' and ${reports.act} <> 'pay' and ${open} and ${reports.dueDate} < ${dateLiteral(today)}`;
+  return {
+    cps: sql<number>`(select count(*)::int from ${contractors} where ${contractors.orgId} = ${employees.orgId} and ${contractors.responsibleEmployeeId} = ${employees.id} and ${contractors.serviceStatus} <> 'archived')`,
+    overdue: sql<number>`(select count(*)::int from ${reports} inner join ${contractors} on ${contractors.id} = ${reports.contractorId} and ${contractors.orgId} = ${reports.orgId} where ${own} and ${overdue})`,
+    open: sql<number>`(select count(*)::int from ${reports} where ${own} and ${open})`,
+  };
 }
 
 /**
@@ -157,7 +182,9 @@ function selectEmployeePage(
   window: ListWindowFields,
   kb: EmployeeKbLevels | undefined,
   balance: EmployeeBalanceView | undefined,
+  today: IsoDate | undefined,
 ) {
+  const stats = today && employeeStatsSql(today);
   return tx
     .select({
       ...employeeFields,
@@ -165,6 +192,9 @@ function selectEmployeePage(
       kbName: sql<string | null>`"kb"."name"`,
       kbPct: sql<number | null>`"kb"."pct"`,
       balance: balance ? employeeBalance(balance.scope) : sql<number | null>`null::bigint`,
+      statCps: stats ? stats.cps : sql<number | null>`null::int`,
+      statOverdue: stats ? stats.overdue : sql<number | null>`null::int`,
+      statOpen: stats ? stats.open : sql<number | null>`null::int`,
       ...window,
     })
     .from(employees)
@@ -200,6 +230,9 @@ type KbFields = {
   kbName?: string | null;
   kbPct?: number | null;
   balance?: number | string | null;
+  statCps?: number | null;
+  statOverdue?: number | null;
+  statOpen?: number | null;
 };
 
 function toEmployee(r: EmployeeRow & KbFields, codes: PhoneCodes, kbOf = 0): EmployeeRecord {
@@ -234,6 +267,10 @@ function toEmployee(r: EmployeeRow & KbFields, codes: PhoneCodes, kbOf = 0): Emp
       r.kbLevel !== null && r.kbLevel !== undefined && r.kbName !== null && r.kbName !== undefined
         ? { level: r.kbLevel, name: r.kbName, pct: r.kbPct ?? 0, of: kbOf }
         : null,
+    stats:
+      r.statCps === null || r.statCps === undefined
+        ? null
+        : { cps: r.statCps, overdue: r.statOverdue ?? 0, open: r.statOpen ?? 0 },
   };
 }
 
@@ -243,7 +280,8 @@ function toEmployee(r: EmployeeRow & KbFields, codes: PhoneCodes, kbOf = 0): Emp
  * ищется по названию; статус и Telegram — коды `active`/`blocked`, `linked`/`none`, а сортируются и
  * ищутся как подписи на экране («Активен» выше «Заблокирован», «Не привязан» выше «Привязан»;
  * подписи — из словаря `t`). «Создал» и «Изменил» — как на экране; «Изменил» у записи без правок —
- * тот, кто создал. Контрагенты и отчёты добавят их модули; «Баланс счёта» — с `balance`.
+ * тот, кто создал. «Баланс счёта» — с `balance`; «Контрагентов», «Просрочено», «Несданных» — с `today`
+ * (Н-97).
  */
 const CREATED_BY = auditActorValue(employees.createdBy, creator.shortName);
 
@@ -251,7 +289,9 @@ export function employeeListColumns(
   t: ListTexts,
   kb?: EmployeeKbLevels,
   balance?: EmployeeBalanceView,
+  today?: IsoDate,
 ): ListColumns {
+  const stats = today && employeeStatsSql(today);
   return {
     ...(kb && {
       kb: {
@@ -291,6 +331,11 @@ export function employeeListColumns(
         total: true,
       },
     }),
+    ...(stats && {
+      cps: { type: 'int', label: 'staff.col.cps', value: stats.cps },
+      overdue: { type: 'int', label: 'staff.col.overdue', value: stats.overdue },
+      open: { type: 'int', label: 'staff.col.open', value: stats.open },
+    }),
     lastLoginAt: { type: 'datetime', label: 'staff.col.last_login', value: users.lastLoginAt },
     active: {
       type: 'enum',
@@ -323,15 +368,16 @@ export async function listEmployeesPage(
   t: ListTexts,
   kb?: EmployeeKbLevels,
   balance?: EmployeeBalanceView,
+  today?: IsoDate,
 ): Promise<ListPageResult<EmployeeRecord>> {
   const page = await selectListPage({
     query,
-    columns: employeeListColumns(t, kb, balance),
+    columns: employeeListColumns(t, kb, balance, today),
     natural: EMPLOYEE_NATURAL,
     // У сотрудников нет области «Свои»: список — вся организация (её отсекает RLS).
     scope: undefined,
     select: ({ window, where, orderBy, limit, offset }) =>
-      selectEmployeePage(tx, window, kb, balance)
+      selectEmployeePage(tx, window, kb, balance, today)
         .where(where)
         .orderBy(...orderBy)
         .limit(limit)
@@ -366,9 +412,10 @@ export function listEmployeeValues(
   q?: string,
   kb?: EmployeeKbLevels,
   balance?: EmployeeBalanceView,
+  today?: IsoDate,
 ) {
   return selectListValues({
-    columns: employeeListColumns(t, kb, balance),
+    columns: employeeListColumns(t, kb, balance, today),
     key,
     scope: undefined,
     from: employeeListFrom(tx, kb),
@@ -387,10 +434,11 @@ export async function exportEmployees(
   t: ListTexts,
   kb?: EmployeeKbLevels,
   balance?: EmployeeBalanceView,
+  today?: IsoDate,
 ) {
   const result = await selectListExport({
     query,
-    columns: employeeListColumns(t, kb, balance),
+    columns: employeeListColumns(t, kb, balance, today),
     keys,
     natural: EMPLOYEE_NATURAL,
     scope: undefined,
