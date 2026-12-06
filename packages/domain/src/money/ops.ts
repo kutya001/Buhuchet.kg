@@ -384,8 +384,25 @@ export function blockingPayments<P extends BlockingPayment>(
     .slice(0, 8);
 }
 
-/** Прошлый месяц: его закрывает «Закрыть <месяц>» во вкладке «Списания в бонус». */
+/** Прошлый месяц: позже него «Закрыть <месяц>» во вкладке «Списания в бонус» не закрывает. */
 export const monthToClose = (today: IsoDate): YearMonth => addMonths(monthOf(today), -1);
+
+/**
+ * Какой месяц закрывает «Закрыть <месяц>» (ТЗ «Доработки 06.12.2026: исправления по аудиту», П13;
+ * прототип v196 `bonusCloseM`): самый ранний незакрытый прошлый месяц, считая с первого месяца, где есть
+ * оплата налога, списание в бонус или возврат (`first`; нет таких — с прошлого месяца); все закрыты —
+ * null.
+ */
+export function nextMonthToClose(
+  today: IsoDate,
+  first: YearMonth | null,
+  closed: ReadonlySet<YearMonth>,
+): YearMonth | null {
+  const prev = monthToClose(today);
+  for (let m = first && first < prev ? first : prev; m <= prev; m = addMonths(m, 1))
+    if (!closed.has(m)) return m;
+  return null;
+}
 
 /** Месяц операции закрыт. */
 export const inClosedMonth = (date: IsoDate, closed: ReadonlySet<YearMonth>): boolean =>

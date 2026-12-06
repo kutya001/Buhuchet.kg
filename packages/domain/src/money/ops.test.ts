@@ -7,6 +7,7 @@ import {
   employeeAccount,
   inClosedMonth,
   monthToClose,
+  nextMonthToClose,
   needsReason,
   opAmountLimit,
   opLock,
@@ -237,6 +238,14 @@ describe('закрытие месяца и разовые услуги', () => {
     expect(monthToClose('2026-01-15')).toBe('2025-12');
     expect(inClosedMonth('2026-10-31', new Set(['2026-10']))).toBe(true);
     expect(inClosedMonth('2026-11-01', new Set(['2026-10']))).toBe(false);
+  });
+  it('П13 (Н-88): самый ранний незакрытый прошлый месяц с первого месяца с операциями (bonusCloseM)', () => {
+    const today = '2026-11-15';
+    expect(nextMonthToClose(today, null, new Set())).toBe('2026-10');
+    expect(nextMonthToClose(today, '2026-08', new Set())).toBe('2026-08');
+    expect(nextMonthToClose(today, '2026-08', new Set(['2026-08', '2026-10']))).toBe('2026-09');
+    expect(nextMonthToClose(today, '2026-12', new Set())).toBe('2026-10');
+    expect(nextMonthToClose(today, '2026-09', new Set(['2026-09', '2026-10']))).toBeNull();
   });
   it('статус оплаты услуги (svcStatus)', () => {
     expect(serviceStatus(100, 0)).toBe('unpaid');

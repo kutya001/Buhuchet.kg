@@ -7,7 +7,7 @@ import {
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from './client';
 import { writeHistory } from './history';
@@ -957,6 +957,23 @@ export async function closedMonthsOf(tx: Tx): Promise<YearMonth[]> {
     .from(closedMonths)
     .orderBy(sql`${closedMonths.month} desc`);
   return rows.map((r) => r.month.slice(0, 7) as YearMonth);
+}
+
+/**
+ * Первый месяц, где есть оплата налога, списание в бонус или возврат (не отменённые) — с него считают
+ * месяцы к закрытию (П13 аудита 06.12; прототип v196 `bonusCloseM`); нет таких — null.
+ */
+export async function firstClosableMonth(tx: Tx): Promise<YearMonth | null> {
+  const [row] = await tx
+    .select({ d: sql<string | null>`min(${moneyOperations.opDate})::text` })
+    .from(moneyOperations)
+    .where(
+      and(
+        inArray(moneyOperations.kind, ['pay', 'bonus', 'refund']),
+        isNull(moneyOperations.cancelledAt),
+      ),
+    );
+  return row?.d ? (row.d.slice(0, 7) as YearMonth) : null;
 }
 
 /** Месяц даты закрыт. */
