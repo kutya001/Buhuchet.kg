@@ -94,7 +94,7 @@ function fLinkRecs(){const out=[],add=(o,x)=>{x.lk=o.lk||(o.lk=[]);out.push(x)};
   SERVICES.forEach(s=>{if(s.del)return;add(s,{rec:s,cp:s.cp,nm:`Разовая услуга «${s.name}»`,gen:`разовой услуги «${s.name}»`,src:`Разовая услуга «${s.name}»`,open:()=>serviceCard(s),ent:'s',id:s.id,vis:true});
     s.pays.forEach(x=>{if(x.del)return;add(x,{rec:x,cp:s.cp,nm:`Оплата разовой услуги от ${dt(x.date)}`,gen:`оплаты разовой услуги «${s.name}» от ${dt(x.date)}`,src:`Оплата разовой услуги «${s.name}» ${dt(x.date)}, ${som(x.amount)}`,open:()=>opWin({src:'sp',ref:x,own:s}),ent:'s',id:s.id,sub:x.id,vis:true})})});
   PROJECTS.forEach(p=>{const v=projVisible(p);add(p,{rec:p,cp:p.cp,nm:`Проект «${p.name}»`,gen:`проекта «${p.name}»`,src:`Проект «${p.name}»`,open:()=>openProject(p),ent:'p',id:p.id,vis:v});
-    p.pays.forEach(x=>{if(x.del)return;add(x,{rec:x,cp:p.cp,nm:`Оплата по проекту от ${dt(x.date)}`,gen:`оплаты по проекту «${p.name}» от ${dt(x.date)}`,src:`Оплата по проекту «${p.name}» ${dt(x.date)}, ${som(x.amount)}`,open:()=>opWin({src:'pt',ref:x,own:p}),ent:'p',id:p.id,sub:x.id,vis:v})})});
+    p.pays.forEach(x=>{if(x.del)return;const k=x.back?['Возврат','возврата']:['Оплата','оплаты'];add(x,{rec:x,cp:p.cp,nm:`${k[0]} по проекту от ${dt(x.date)}`,gen:`${k[1]} по проекту «${p.name}» от ${dt(x.date)}`,src:`${k[0]} по проекту «${p.name}» ${dt(x.date)}, ${som(x.amount)}`,open:()=>opWin({src:'pt',ref:x,own:p}),ent:'p',id:p.id,sub:x.id,vis:v})})});
   return out}
 // Ссылки файла контрагента cp с названием n: все (all) или только видимые сотруднику
 const fLinksOf=(cp,n,all)=>fLinkRecs().filter(l=>l.cp===cp&&l.lk.includes(n)&&(all||l.vis));
