@@ -32,3 +32,17 @@ export class RecordNotFoundError extends Error {
     this.name = 'RecordNotFoundError';
   }
 }
+
+/**
+ * Ключ повтора (аудит 06.12, Н-4 и Н-82): запись с этим ключом уже есть, но повтор не совпал с ней —
+ * другой автор, контрагент или данные. API отвечает 409 `request_key_conflict`, не показывая найденную
+ * запись: ключ не даёт узнать чужие данные.
+ */
+export class RequestKeyConflictError extends Error {
+  readonly code = 'request_key_conflict';
+
+  constructor() {
+    super('Ключ повтора уже использован для другого запроса');
+    this.name = 'RequestKeyConflictError';
+  }
+}

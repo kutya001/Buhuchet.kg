@@ -52,6 +52,7 @@ export const REPORTS_TEXTS = {
   'report.col.period_full': { ru: 'Период полностью', section: S },
   'report.col.due_base': { ru: 'Срок по закону', section: S },
   'report.col.version': { ru: 'Версия', section: S },
+  'report.col.files': { ru: 'Файлов', section: S },
   'report.col.ownership': { ru: 'Форма собственности', section: S },
   'report.col.regime': { ru: 'Режим', section: S },
   'report.col.wait': { ru: 'Ждёт, дней', section: S },
@@ -300,6 +301,10 @@ export const REPORTS_TEXTS = {
   'report.amount.invalid': { ru: 'Введите сумму числом, например 1 250,50', section: S },
   'report.amount.ok': { ru: 'Сохранить', section: S },
   'report.amount.done': { ru: 'Сумма сохранена', section: S },
+  'report.amount.below_paid': {
+    ru: 'Уже оплачено {sum}, излишек станет переплатой',
+    section: S,
+  },
   'report.repeat.label': { ru: 'Повторять эту сумму в следующих отчётах', section: S },
   'report.repeat.hint': {
     ru: 'Сумма сохранится в назначении «{type}» и будет подставляться во все следующие отчёты этого контрагента, пока её не изменят. В конкретном отчёте её можно поправить, повторяющаяся от этого не меняется.',
@@ -424,6 +429,11 @@ export const REPORTS_TEXTS = {
     section: S,
   },
   'report.not_required.ok': { ru: 'Отметить', section: S },
+  'report.not_required.money': {
+    ru: 'У отчёта есть оплата {sum}. Деньги останутся свободным остатком. Продолжить?',
+    section: S,
+  },
+  'report.not_required.go': { ru: 'Продолжить', section: S },
   'report.act.unset_na': { ru: 'Снять «Не требуется»', section: S },
   'report.act.cancel_pay': { ru: 'Отменить последнюю оплату', section: S },
   'report.act.cancel_pay_sub': { ru: 'Откат оплаты; или «Удалить» в окне оплаты', section: S },
@@ -459,6 +469,7 @@ export const REPORTS_TEXTS = {
   'report.bulk.why_old': { ru: 'прежняя версия', section: S },
   'report.bulk.why_na': { ru: 'уже «Не требуется»', section: S },
   'report.bulk.why_done': { ru: 'сдан', section: S },
+  'report.bulk.why_money': { ru: 'есть оплата', section: S },
   'report.bulk.why_archived': { ru: 'контрагент в архиве', section: S },
   'report.bulk.gen.one': { ru: '{n} отчёта', section: S },
   'report.bulk.gen.few': { ru: '{n} отчётов', section: S },

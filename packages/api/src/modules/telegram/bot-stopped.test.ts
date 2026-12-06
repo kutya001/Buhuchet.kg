@@ -216,13 +216,29 @@ describe.skipIf(!databaseAvailable())(
         permanent: true,
       });
       const was = (await botHistory()).length;
-      await telegramSendJob(noPause).run(deps, clock.now());
-      expect((await me(acc)).telegram).toMatchObject({ stopped: true });
-      expect(await botHistory()).toHaveLength(was + 1);
+      const stopLines = async () =>
+        (await bell(owner)).filter((b) => b.text.includes('остановил бота')).length;
+      // Тот же день, другой час: остановка снова пишется в историю, а строки колокольчика — одна в день.
+      clock.advance(60 * 60_000);
+      try {
+        await telegramSendJob(noPause).run(deps, clock.now());
+        expect((await me(acc)).telegram).toMatchObject({ stopped: true });
+        expect(await botHistory()).toHaveLength(was + 1);
+        expect(await stopLines()).toBe(1);
 
-      await sendToBot(app, member(CHAT.acc, 'member'));
-      expect((await me(acc)).telegram).not.toHaveProperty('stopped');
-      expect(await botHistory()).toHaveLength(was + 2);
+        await sendToBot(app, member(CHAT.acc, 'member'));
+        expect((await me(acc)).telegram).not.toHaveProperty('stopped');
+        expect(await botHistory()).toHaveLength(was + 2);
+
+        // На следующий день — новая строка.
+        clock.advance(24 * 60 * 60_000);
+        await sendToBot(app, member(CHAT.acc, 'kicked'));
+        expect(await stopLines()).toBe(2);
+        await sendToBot(app, member(CHAT.acc, 'member'));
+        expect((await me(acc)).telegram).not.toHaveProperty('stopped');
+      } finally {
+        clock.set('2026-12-07T04:00:00Z');
+      }
     });
 
     it('403 в общий чат фирмы или с другой ошибкой отметку не ставит', () => {

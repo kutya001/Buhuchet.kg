@@ -327,5 +327,13 @@ export const reportNotRequiredAllowed = (
   r.status !== 'not_required' &&
   !(r.status === 'submitted' && !reportWaiting(r, confirmOn));
 
+/**
+ * Деньги отчёта для «Не требуется» (аудит 06.12, Н-8; ТЗ «Доработки 06.12.2026», П4; прототип v196
+ * `repNaMoney`): большее из «Оплачено» (в том числе «Оплатил контрагент сам») и разнесённых на отчёт
+ * поступлений. Больше нуля — одиночное действие спрашивает, массовое пропускает «есть оплата».
+ */
+export const reportMoneyHeld = (r: { paid: number; receivedFor: number }) =>
+  Math.max(r.paid, r.receivedFor);
+
 /** Есть ли у отчёта сумма к уплате (прототип tR(r).sum): у вида «Сдача» суммы нет. */
 export const reportHasAmount = (act: ReportAct) => act !== 'sub';

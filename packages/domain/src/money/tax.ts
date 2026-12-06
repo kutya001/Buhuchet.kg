@@ -119,8 +119,29 @@ export function schedulePayDue(parts: readonly SchedulePart[], fallback: IsoDate
 }
 
 /**
+ * Срок оплаты отчёта при пересчёте сроков (аудит 06.12, Н-7): у вида с оплатой долями и указанной суммой —
+ * первого неоплаченного платежа, как после оплаты (`syncPaymentState`); иначе — срок по правилу `payDue`.
+ * Без этого пересчёт (календарь, правило вида, статус, назначение) возвращал срок к первому платежу,
+ * и после первой доли появлялась ложная «Оплата просрочена».
+ */
+export function installmentPayDue(
+  installments: readonly (readonly [number, number])[] | null,
+  r: { act: ReportAct; periodStart: IsoDate; sum: Tyiyn | null; paid: Tyiyn },
+  payDue: IsoDate | null,
+  calendar: ProductionCalendar,
+): IsoDate | null {
+  if (payDue === null || r.sum === null || !hasTaxSum(r.act)) return payDue;
+  if (!installments || installments.length < 2) return payDue;
+  const year = Number(r.periodStart.slice(0, 4));
+  const dues = scheduleDues(installments, year, payDue, calendar);
+  return schedulePayDue(paymentSchedule(r.sum, r.paid, dues), payDue);
+}
+
+/**
  * Оплата просрочена (прототип `payOverdue`): не оплачено или оплачено частично, сумма больше 0, срок
- * оплаты прошёл; у приостановленного контрагента и у заменённой уточнённой версии просрочки нет.
+ * оплаты прошёл; у приостановленного контрагента и у заменённой уточнённой версии просрочки нет. У
+ * отчёта «Уплата» без суммы (извещение не пришло) срок оплаты тоже прошёл — просрочена (аудит 06.12,
+ * Н-9; ТЗ «Доработки 06.12.2026», П5; прототип v196 `derive`).
  */
 export function paymentOverdue(
   r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'superseded' | 'payDue'>,
@@ -132,7 +153,7 @@ export function paymentOverdue(
     !contractorPaused &&
     !r.superseded &&
     (s === 'unpaid' || s === 'partial') &&
-    (r.sum ?? 0) > 0 &&
+    ((r.sum ?? 0) > 0 || (r.sum === null && r.act === 'pay')) &&
     r.payDue < today
   );
 }
@@ -306,14 +327,21 @@ export function paymentDefaults(
   };
 }
 
-export const PAYMENT_PROBLEMS = ['amount_required', 'partial_off', 'not_enough'] as const;
+export const PAYMENT_PROBLEMS = [
+  'amount_required',
+  'partial_off',
+  'not_enough',
+  'free_short',
+] as const;
 export type PaymentProblem = (typeof PAYMENT_PROBLEMS)[number];
 
 /**
- * Проверка оплаты (прототип v195 payDlg): сумма больше 0; при выключенной «Частичной оплате налога»
+ * Проверка оплаты (прототип v196 payDlg): сумма больше 0; при выключенной «Частичной оплате налога»
  * (`whole` — сумма окна по умолчанию, `paymentDefaults`) — не меньше её; без «Оплатил контрагент сам» —
  * только деньгами контрагента: сверка по отчёту «Достаточно» и сумма не больше денег на счетах.
- * Оплатить больше суммы к уплате можно (пеня).
+ * Оплатить больше суммы к уплате можно (пеня), но сверх остатка к уплате (`over.need`) — только из
+ * свободного остатка (`over.free`): деньги, принятые под другие отчёты, пеня не забирает (ТЗ «Доработки
+ * 06.12.2026», П2).
  */
 export function paymentProblem(
   amount: Tyiyn,
@@ -321,12 +349,18 @@ export function paymentProblem(
   funds: ReportFunds | null,
   available: Tyiyn,
   whole: Tyiyn | null = null,
+  over: { need: Tyiyn; free: Tyiyn } | null = null,
 ): PaymentProblem | null {
   if (!(amount > 0)) return 'amount_required';
   if (whole !== null && amount < whole) return 'partial_off';
   if (!self && (funds?.state !== 'enough' || amount > available)) return 'not_enough';
+  if (!self && over && amount - over.need > Math.max(0, over.free)) return 'free_short';
   return null;
 }
+
+/** Сколько не хватает свободного остатка на оплату с пеней (ТЗ «Доработки 06.12.2026», П2). */
+export const paymentFreeShort = (amount: Tyiyn, over: { need: Tyiyn; free: Tyiyn }): Tyiyn =>
+  Math.max(0, amount - over.need - Math.max(0, over.free));
 
 /**
  * Текст ошибки оплаты (прототип `payDlg`): «Денег контрагента на этот отчёт не хватает: 2 000 сом.
@@ -337,9 +371,12 @@ export function paymentProblemText(
   problem: PaymentProblem,
   funds: ReportFunds | null,
   available: Tyiyn,
+  freeShort: Tyiyn = 0,
 ): string {
   if (problem === 'amount_required') return 'Введите сумму больше нуля';
   if (problem === 'partial_off') return MONEY_MESSAGES.payment_partial_off;
+  if (problem === 'free_short')
+    return MONEY_MESSAGES.payment_free_short.replace('{amount}', formatSomWithUnit(freeShort));
   const how =
     funds?.state === 'short'
       ? `: ${formatSomWithUnit(funds.short)}`
@@ -458,6 +495,11 @@ export const MONEY_MESSAGES = {
     'Денег контрагента на этот отчёт не хватает: {amount}. Примите деньги или отметьте «Оплатил контрагент сам»',
   'payment_not_enough.available':
     'Денег контрагента на этот отчёт не хватает: доступно {amount}. Примите деньги или отметьте «Оплатил контрагент сам»',
+  // Оплата с пеней — сверх остатка к уплате только из свободного остатка (доработки 06.12.2026, П2).
+  payment_free_short: 'Не хватает {amount} свободного остатка',
+  // «Со счёта» окна оплаты (доработки 06.12.2026, П8; прототип v196 payDlg).
+  payment_account_invalid: 'Выберите счёт, на котором лежат деньги этого контрагента',
+  payment_account_short: 'На этом счёте денег контрагента {amount}: выберите другой счёт',
   payment_none: 'Оплат по отчёту нет: отменять нечего',
   payment_superseded: 'Сначала откатите уточнённую версию отчёта',
   payment_bonus_after: 'Сначала отмените списание остатка от {date}: оно сделано после этой оплаты',

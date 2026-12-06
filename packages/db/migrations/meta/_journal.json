@@ -1328,8 +1328,22 @@
     {
       "idx": 189,
       "version": "7",
-      "when": 1796576887803,
-      "tag": "0189_telegram_cleanup_job_orgs",
+      "when": 1796587986241,
+      "tag": "0189_audit_0612_money_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1796587988536,
+      "tag": "0190_telegram_cleanup_job_orgs",
+      "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1796587990965,
+      "tag": "0191_dues_recalc_schedule",
       "breakpoints": true
     }
   ]

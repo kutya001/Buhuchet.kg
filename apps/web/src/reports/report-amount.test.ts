@@ -2,7 +2,14 @@ import { defaultUiTexts } from '@buhuchet/domain';
 import type { ReportCard, ReportHistoryEntry } from '@buhuchet/shared';
 import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../l10n/translate';
-import { amountFormOf, readAmount, withRevenue, withTax, withTaxFill } from './report-amount';
+import {
+  amountBelowPaid,
+  amountFormOf,
+  readAmount,
+  withRevenue,
+  withTax,
+  withTaxFill,
+} from './report-amount';
 import { reportHistoryText } from './report-history';
 
 // Поля суммы окон «Отметить сданным» и «Сумма к уплате» и «История изменений» карточки (задача 2.14;
@@ -267,5 +274,21 @@ describe('«История изменений» карточки', () => {
         0,
       ),
     ).toBe('строки по ставкам очищены');
+  });
+});
+
+describe('Н-10: сумма к уплате меньше оплаченного (ТЗ П6; прототип v196 sumDlg)', () => {
+  it('предупреждение — когда оплата есть и введённая сумма меньше неё', () => {
+    const form = (amount: string) => ({ ...amountFormOf(card({ lineDefs: [] })), amount });
+    expect(amountBelowPaid(form('6 000'), som(10_000))).toBe(true);
+    expect(amountBelowPaid(form('10 000'), som(10_000))).toBe(false);
+    expect(amountBelowPaid(form('0'), som(1))).toBe(true);
+    // Оплаты нет, сумма не введена или введена с ошибкой — предупреждения нет.
+    expect(amountBelowPaid(form('100'), 0)).toBe(false);
+    expect(amountBelowPaid(form(''), som(10_000))).toBe(false);
+    expect(amountBelowPaid(form('абв'), som(10_000))).toBe(false);
+    expect(t('report.amount.below_paid', { sum: '10 000 сом' })).toBe(
+      'Уже оплачено 10 000 сом, излишек станет переплатой',
+    );
   });
 });

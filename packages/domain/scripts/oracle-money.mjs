@@ -168,6 +168,8 @@ function run(db, today) {
       pay: taxed.filter((r) => r.sum > 0 && r.paid < r.sum && r.status !== 'Не требуется').map((r) => {
         const c = CPM[r.cp];
         ${payHead}
+        // v195: «Частичная оплата налога» — переключатель учётной политики; эталон — как до него (включена).
+        const partPayOn = () => true; const PARTPAY_ERR = '';
         const err = (n, self) => { const st = { self }; return ${payErr}; };
         const ns = [0, 1, c.avail + 1];
         return [j(r.id, t(def), short), ...ns.map((n) => j(t(n), err(n, false), err(n, true)))];

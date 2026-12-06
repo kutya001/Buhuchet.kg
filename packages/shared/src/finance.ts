@@ -427,7 +427,7 @@ export const ReceiptEditForm = ReceiptForm.extend({
 export type ReceiptEditForm = z.infer<typeof ReceiptEditForm>;
 
 /** Новые файлы окно изменения загружает к поступлению отдельно, после сохранения. */
-export const ReceiptEditRequest = ReceiptRequest.omit({ files: true }).extend({
+export const ReceiptEditRequest = ReceiptRequest.omit({ files: true, requestKey: true }).extend({
   version: RecordVersion,
   holder: z.string().max(40),
   reason: EditReason,
@@ -476,7 +476,10 @@ export const FeePaymentEditForm = FeePaymentForm.extend({
 export type FeePaymentEditForm = z.infer<typeof FeePaymentEditForm>;
 
 /** Новые файлы окно изменения загружает к оплате отдельно, после сохранения. */
-export const FeePaymentEditRequest = FeePaymentRequest.omit({ files: true }).extend({
+export const FeePaymentEditRequest = FeePaymentRequest.omit({
+  files: true,
+  requestKey: true,
+}).extend({
   version: RecordVersion,
   reason: EditReason,
 });
@@ -619,6 +622,11 @@ export const ServicePaymentRequest = z.strictObject({
   date: IsoDate,
   note: Note.default(''),
   files: z.number().int().nonnegative().max(50).default(0),
+  /**
+   * Ключ повтора от окна (аудит 06.12, Н-4 и Н-82): повтор с тем же ключом не пишет вторую запись, а
+   * отвечает первой; ключ в ответах и истории не возвращается.
+   */
+  requestKey: Uuid.optional(),
 });
 export type ServicePaymentRequest = z.input<typeof ServicePaymentRequest>;
 

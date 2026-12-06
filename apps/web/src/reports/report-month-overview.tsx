@@ -26,8 +26,9 @@ const TONE: Record<MonthOverviewTone, string> = {
 };
 
 const FIRST =
-  'sticky left-0 z-[1] w-[120px] overflow-hidden bg-raised text-left text-[12.5px] text-ellipsis whitespace-nowrap text-ink max-md:w-[86px]';
-const CELL = 'px-1 py-[3px] text-center';
+  'sticky left-0 z-[1] w-[120px] overflow-hidden border-b border-line bg-raised text-left text-[12.5px] text-ellipsis whitespace-nowrap text-ink max-md:w-[86px]';
+// Линии между строками — как у `.mini td` прототипа (аудит 06.12, Н-101).
+const CELL = 'border-b border-line px-1 py-[3px] text-center';
 const SIDE = 'border-l border-line';
 /** Строка под курсором (только где есть наведение): своим цветом поверх выделения месяца и вида. */
 const ROW = 'group/ovr';
@@ -231,7 +232,7 @@ export function ReportMonthOverview({
             })}
           </tbody>
           <tfoot>
-            <tr className={`border-t border-line-strong ${ROW}`} data-ov-total="">
+            <tr className={`border-t border-line-strong [&>*]:border-b-0 ${ROW}`} data-ov-total="">
               <th className={`${FIRST} px-1 py-[3px] ${FIRST_HOVER}`}>
                 {t('report.months.ov.total')}
               </th>

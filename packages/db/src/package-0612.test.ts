@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminAssignedTypeCounts, adminTypeReportCounts } from './admin-platform-dicts';
@@ -49,6 +50,26 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
 
   /** Запросы владельцем базы: данные «до выпуска» в столбцах схемы 0187. */
   const raw = () => db.admin.sql;
+
+  /** Запросы «было — станет» для заказчика (`src/audit/*.sql`) владельцем схемы, как в SQL-редакторе. */
+  const auditQuery = <T extends Record<string, unknown>>(file: string) =>
+    db.admin.db.execute<T>(
+      sql.raw(readFileSync(new URL(`./audit/${file}`, import.meta.url), 'utf8')),
+    );
+  /** Строки Н-80 запроса денег: ИНН контрагента, чей бонус сейчас, чей станет. */
+  const bonusPreview = async () =>
+    (
+      await auditQuery<{
+        inn: string;
+        finding: string;
+        who_was: string | null;
+        who_becomes: string | null;
+      }>('money-preview-06-12.sql')
+    )
+      .filter((r) => r.finding === 'Н-80')
+      .map((r) => [r.inn, r.who_was, r.who_becomes].join(' | '))
+      .sort();
+  let bonusPreviewBefore: string[] = [];
 
   const asOwner = <T>(org: CreatedOrganization, fn: Parameters<typeof withOrgContext<T>>[2]) =>
     withOrgContext(db.app.db, { orgId: org.orgId, userId: org.ownerUserId }, fn);
@@ -162,6 +183,10 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
     project.zero = zero!.id;
     project.plan = plan!.id;
 
+    // Списки «было — станет» заказчик смотрит на рабочей базе до выпуска — она на 0187, без 0188.
+    bonusPreviewBefore = await bonusPreview();
+    expect(await auditQuery('pay-due-preview-06-12.sql')).toEqual([]);
+
     await db.migrateRest((line) => notices.push(line));
   }, 240_000);
 
@@ -176,6 +201,16 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
   };
 
   describe('выпуск на базе 0187', () => {
+    it('запросы «было — станет» идут и на базе до выпуска; получатели Н-80 — те же, что ставит 0188', async () => {
+      expect(bonusPreviewBefore).toEqual([
+        '01206201800001 | счёт организации | Нынешний',
+        '01206201800001 | счёт организации | Прежний',
+        '01206201800002 | Кассир | Нынешний',
+        '01206201800005 | счёт организации | —',
+      ]);
+      expect(await bonusPreview()).toEqual(bonusPreviewBefore);
+    });
+
     it('получатель прежних списаний — ответственный в момент списания по истории', async () => {
       // Первая смена после списания — «было» прежний: он и отвечал 10.10.
       expect(await recipientOf(op.beforeMove)).toBe(emp.old);

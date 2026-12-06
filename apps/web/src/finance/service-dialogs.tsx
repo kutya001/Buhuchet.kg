@@ -21,18 +21,17 @@ import {
   type ServicePaymentWindow,
 } from '@buhuchet/shared';
 import {
-  buttonClass,
   CheckRow,
   Field,
   FormGrid,
   Hint,
-  Icon,
   inputClass,
   Modal,
   Note,
   RecordChangedNotice,
   useToast,
-  type IconName,
+  FormFooter,
+  FilesPickInput,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
@@ -60,6 +59,7 @@ import {
   payService,
   serviceFormQuery,
 } from './service-data';
+import { useRequestKey } from '../money/request-key';
 
 /*
  * Окна разовой услуги (задача 2.22; ТЗ «Финансовые операции по контрагентам» → «Ручная операция
@@ -81,42 +81,6 @@ const loadError = (errorText: (e: ApiErrorLike) => string, e: unknown) =>
 type Errors = Partial<
   Record<'contractor' | 'name' | 'date' | 'amount' | 'files' | 'reason' | 'bonuses', string>
 >;
-
-function Footer({
-  t,
-  label,
-  icon,
-  busy,
-  danger = false,
-  onClose,
-  onOk,
-}: {
-  t: Translate;
-  label: string;
-  icon?: IconName;
-  busy: boolean;
-  danger?: boolean;
-  onClose: () => void;
-  onOk: () => void;
-}) {
-  return (
-    <>
-      <button type="button" className={buttonClass('ghost')} onClick={onClose}>
-        {t('btn.cancel')}
-      </button>
-      <button
-        type="button"
-        data-svc-ok=""
-        className={buttonClass(danger ? 'danger' : 'cta')}
-        disabled={busy}
-        onClick={onOk}
-      >
-        {icon ? <Icon name={icon} size="sm" /> : null}
-        {label}
-      </button>
-    </>
-  );
-}
 
 /** Отказ сервера — под полем, если он про поле, иначе — всплывающим сообщением. */
 function useFail(setErrors: (e: Errors) => void) {
@@ -144,19 +108,6 @@ const problemText = (t: Translate, p: { problem: string; amount?: number }) =>
   t(`err.${p.problem}` as UiTextKey, {
     amount: p.amount !== undefined ? formatSomWithUnit(p.amount) : '',
   });
-
-function FilesInput({ control, onPick }: { control: object; onPick: (files: File[]) => void }) {
-  return (
-    <input
-      {...control}
-      type="file"
-      multiple
-      data-svc-files=""
-      className={inputClass({ file: true })}
-      onChange={(e) => onPick([...(e.target.files ?? [])])}
-    />
-  );
-}
 
 /* ───────────── «Разовая услуга» и «Изменить разовую услугу» ───────────── */
 
@@ -334,12 +285,13 @@ function ServiceModal({
       title={t(edit ? 'fin.svc.title_edit' : 'fin.svc.title')}
       sub={preset?.name}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-svc-ok"
           label={t(edit ? 'btn.save' : 'fin.svc.add')}
           busy={busy || !form}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -506,7 +458,8 @@ function ServiceModal({
             {canUpload ? (
               <Field id={`${id}-files`} label={t('fin.svc.files')} full error={errors.files}>
                 {(control) => (
-                  <FilesInput
+                  <FilesPickInput
+                    attr="data-svc-files"
                     control={control}
                     onPick={(files) => {
                       setPicked(files);
@@ -564,6 +517,7 @@ export function ServicePayDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const requestKey = useRequestKey(open);
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -592,6 +546,7 @@ export function ServicePayDialog({
       amount: n ?? 0,
       date: paidOn,
       files: picked.length + links.length,
+      requestKey,
     });
     const saved = res.ok ? ServiceSaved.safeParse(res.data) : null;
     if (res.ok && saved?.success) {
@@ -620,12 +575,13 @@ export function ServicePayDialog({
       title={t('fin.svc.pay_title')}
       sub={t('fin.svc.pay_sub', { name: service.name, cp: service.contractor })}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-svc-ok"
           label={t('fin.svc.pay')}
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -678,7 +634,8 @@ export function ServicePayDialog({
                     picked={links}
                     onChange={setLinks}
                   />
-                  <FilesInput
+                  <FilesPickInput
+                    attr="data-svc-files"
                     control={control}
                     onPick={(files) => {
                       setPicked(files);
@@ -757,14 +714,15 @@ export function ServiceDeleteDialog({
         date: formatDateRu(rec.date),
       })}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-svc-ok"
           label={t('fin.del.ok')}
           icon="trash"
           danger
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -894,12 +852,13 @@ export function ServicePaymentEditDialog({
         date: formatDateRu(p.date),
       })}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-svc-ok"
           label={t('btn.save')}
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -973,7 +932,8 @@ export function ServicePaymentEditDialog({
               error={errors.files}
             >
               {(control) => (
-                <FilesInput
+                <FilesPickInput
+                  attr="data-svc-files"
                   control={control}
                   onPick={(files) => {
                     setPicked(files);

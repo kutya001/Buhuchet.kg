@@ -175,7 +175,12 @@ export function projectPayHandler(deps: ApiDeps): RouteHandler<typeof projectPay
         return addProjectPayment(
           tx,
           await projectOf(tx, id, projectWhere(subject), true),
-          { amount: input.amount, date: input.date, note: input.note ?? '' },
+          {
+            amount: input.amount,
+            date: input.date,
+            note: input.note ?? '',
+            requestKey: input.requestKey ?? null,
+          },
           { today: todayOf(deps) },
         );
       }),
