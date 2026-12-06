@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminAssignedTypeCounts, adminTypeReportCounts } from './admin-platform-dicts';
+import { adminReportTypeCounts } from './admin-platform-dicts';
 import { withUserContext } from './auth';
 import { withOrgContext } from './context';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import { moneyOperations, projectPayments, projects, users } from './schema';
+import { activeAssignmentCounts } from './reports';
+import { typeReportCountsOfOrg } from './reports-redue';
 import { createEmployee } from './staff';
 import {
   createTestDatabaseAt,
@@ -479,10 +481,23 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
       await report(b, bCp!.id, code1!, 'in_progress', '2026-10-01');
       await report(b, bCp!.id, code2!, 'not_required', '2026-10-01');
 
-      const [assigned, reportCounts] = await Promise.all([
-        adminAssignedTypeCounts(db.app.db),
-        adminTypeReportCounts(db.app.db),
-      ]);
+      // Прежний подсчёт — по организации своей транзакцией; функция базы должна давать то же.
+      const assigned = new Map<string, number>();
+      const reportCounts = new Map<string, { total: number; open: number; orgs: number }>();
+      for (const org of [a, b]) {
+        const ctx = { orgId: org.orgId };
+        for (const [code, n] of await withOrgContext(db.app.db, ctx, activeAssignmentCounts)) {
+          assigned.set(code, (assigned.get(code) ?? 0) + n);
+        }
+        for (const [code, n] of await withOrgContext(db.app.db, ctx, typeReportCountsOfOrg)) {
+          const x = reportCounts.get(code) ?? { total: 0, open: 0, orgs: 0 };
+          reportCounts.set(code, {
+            total: x.total + n.total,
+            open: x.open + n.open,
+            orgs: x.orgs + (n.open > 0 ? 1 : 0),
+          });
+        }
+      }
       const one = await withUserContext(db.app.db, adminId, (tx) =>
         tx.execute<{ code: string; assigned: number; total: number; open: number; orgs: number }>(
           sql`select * from app.admin_report_type_counts() order by code`,
@@ -504,6 +519,12 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
         open: 2,
         orgs: 2,
       });
+      // Обёртка для Админки (Н-37): одним запросом — «Назначен» и отчёты; пустые виды не попадают.
+      const counts = await adminReportTypeCounts(db.app.db, adminId);
+      expect(counts.assigned.get(code1!)).toBe(1);
+      expect(counts.reports.get(code1!)).toEqual({ total: 4, open: 2, orgs: 2 });
+      expect([...counts.assigned.values()].every((n) => n > 0)).toBe(true);
+      expect([...counts.reports.values()].every((r) => r.total > 0)).toBe(true);
 
       // Не администратору платформы — пусто.
       const owner = await asOwner(a, (tx) =>

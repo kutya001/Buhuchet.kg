@@ -34,6 +34,15 @@ export const ADMIN_ACCOUNTS_TEXTS = {
     section: S,
   },
   'accounts.block.done': { ru: 'Учётная запись заблокирована', section: S },
+  // Другой администратор платформы (ТЗ «Доработки 06.12.2026», П17; прототип v196 accActions).
+  'accounts.action.end_sessions': { ru: 'Завершить сеансы', section: S },
+  'accounts.end_sessions.title': { ru: 'Завершить сеансы {login}?', section: S },
+  'accounts.end_sessions.text': {
+    ru: 'Пользователь выйдет на всех устройствах и войдёт снова своим паролем.',
+    section: S,
+  },
+  'accounts.end_sessions.done': { ru: 'Завершено сеансов: {n}', section: S },
+  'accounts.end_sessions.none': { ru: 'Открытых сеансов не было', section: S },
   'accounts.unblock.done': { ru: 'Учётная запись разблокирована', section: S },
   'accounts.reset.sessions': { ru: 'Все сеансы пользователя завершены.', section: S },
   'accounts.reset.sessions_tg': {

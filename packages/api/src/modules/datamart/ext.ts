@@ -180,6 +180,45 @@ function fail(
   return c.json(apiError(code, message, wait === undefined ? undefined : { wait }), status);
 }
 
+/** Сколько помнить «всего строк» внешнего адреса и сколько таких чисел держать в памяти процесса. */
+export const DM_EXT_TOTAL_TTL_MS = 120_000;
+const DM_EXT_TOTAL_KEEP = 1_000;
+const extTotals = new Map<string, { total: number; more: boolean; until: number }>();
+
+/**
+ * Ключ «всего строк»: токен, шаблон и значения параметров (с подставленными по умолчанию). Области «Свои» в
+ * ключе нет: внешний адрес её не применяет — токен выпускается только к шаблону, который «Свои» не
+ * отбирает (п. Т-26, `ownContractorIds: null` ниже).
+ */
+function extTotalKey(tokenId: string, code: string, shown: Record<string, string | null>): string {
+  const params = Object.entries(shown).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return createHash('sha256')
+    .update(JSON.stringify([tokenId, code, params]))
+    .digest('hex');
+}
+
+function extTotalOf(key: string, nowMs: number): { total: number; more: boolean } | undefined {
+  const hit = extTotals.get(key);
+  if (!hit) return undefined;
+  if (hit.until <= nowMs) {
+    extTotals.delete(key);
+    return undefined;
+  }
+  return { total: hit.total, more: hit.more };
+}
+
+function rememberExtTotal(key: string, v: { total: number; more: boolean }, nowMs: number): void {
+  extTotals.delete(key);
+  extTotals.set(key, { ...v, until: nowMs + DM_EXT_TOTAL_TTL_MS });
+  // Старые — первыми в Map: лишние убираются с начала.
+  while (extTotals.size > DM_EXT_TOTAL_KEEP) extTotals.delete(extTotals.keys().next().value!);
+}
+
+/** Для тестов: забыть подсчитанные «всего строк». */
+export function forgetDmExtTotals(): void {
+  extTotals.clear();
+}
+
 export function extHandler(deps: ApiDeps): RouteHandler<typeof EXT_ROUTE, AppEnv> {
   return async (c) => {
     const { code } = c.req.valid('param');
@@ -318,6 +357,18 @@ export function extHandler(deps: ApiDeps): RouteHandler<typeof EXT_ROUTE, AppEnv
         return badParam(req.param);
       }
       given = req.input;
+      // Значения параметров для ссылки на следующую страницу: из адреса или по умолчанию на сегодня.
+      const shown: Record<string, string | null> = {};
+      for (const p of template.params) {
+        shown[p.code] = Object.hasOwn(req.input, p.code)
+          ? req.input[p.code]!
+          : dmParamDefault(p.default, today);
+      }
+      // Шаблон выполняется только до конца нужной страницы (+1 строка — есть ли следующая), «всего строк»
+      // база считает отдельно и помнит 2 минуты для тех же токена и параметров (аудит 06.12.2026, Н-43).
+      const maxRows = Math.min(DM_ROWS_MAX, req.page * req.limit + 1);
+      const key = extTotalKey(target.tokenId, code, shown);
+      const known = extTotalOf(key, now.getTime());
       const out = await runDmTemplate(deps, {
         template,
         query: seen.query,
@@ -327,8 +378,9 @@ export function extHandler(deps: ApiDeps): RouteHandler<typeof EXT_ROUTE, AppEnv
         via: 'api',
         tokenId: target.tokenId,
         ip,
-        maxRows: DM_ROWS_MAX,
+        maxRows,
         today,
+        total: { upTo: DM_ROWS_MAX, known },
       });
       if (!out.ok) {
         if (out.outcome === 'bad_param') return badParam(out.param);
@@ -342,18 +394,14 @@ export function extHandler(deps: ApiDeps): RouteHandler<typeof EXT_ROUTE, AppEnv
         );
         return fail(c, 503, 'dm_ext_broken', broken);
       }
-      // Значения параметров для ссылки на следующую страницу: из адреса или по умолчанию на сегодня.
-      const shown: Record<string, string | null> = {};
-      for (const p of template.params) {
-        shown[p.code] = Object.hasOwn(req.input, p.code)
-          ? req.input[p.code]!
-          : dmParamDefault(p.default, today);
-      }
+      // Подсчитано заново — запомнить; взятое из памяти срок не продлевает.
+      if (out.counted && out.counted !== known) rememberExtTotal(key, out.counted, now.getTime());
+      const all = out.counted ?? { total: out.rows.length, more: out.more };
       return answer(c, deps, {
         code,
         req,
         cols: dmExtColumns(out.columns),
-        result: { columns: out.columns.map((col) => col.code), rows: out.rows, more: out.more },
+        result: { columns: out.columns.map((col) => col.code), rows: out.rows, ...all },
         shown,
       });
     } finally {
@@ -370,11 +418,12 @@ function answer(
     code: string;
     req: Extract<ReturnType<typeof dmExtRequest>, { ok: true }>;
     cols: ReturnType<typeof dmExtColumns>;
-    result: { columns: string[]; rows: unknown[][]; more: boolean };
+    /** Строки — с первой до конца страницы; `total` — сколько всего (не больше 50 000). */
+    result: { columns: string[]; rows: unknown[][]; total: number; more: boolean };
     shown: Record<string, string | null>;
   },
 ) {
-  const total = o.result.rows.length;
+  const total = o.result.total;
   const page = dmExtPage(total, o.req.page, o.req.limit);
   const rows = dmExtRows(o.result, o.cols, page.from, page.to);
   let next: string | null = null;

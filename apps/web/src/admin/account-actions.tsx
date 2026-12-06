@@ -1,6 +1,10 @@
 'use client';
 
-import { AdminTemporaryPasswordResponse, type AdminUser } from '@buhuchet/shared';
+import {
+  AdminSessionsEnded,
+  AdminTemporaryPasswordResponse,
+  type AdminUser,
+} from '@buhuchet/shared';
 import {
   Box,
   buttonClass,
@@ -51,6 +55,7 @@ export function useAccountActions(options: { open?: (u: AdminUser) => void } = {
   const client = useQueryClient();
   const { userId } = useShell();
   const [askBlock, setAskBlock] = useState<AdminUser | null>(null);
+  const [askEnd, setAskEnd] = useState<AdminUser | null>(null);
   const [reset, setReset] = useState<{
     account: ResetAccount;
     password: string;
@@ -97,6 +102,22 @@ export function useAccountActions(options: { open?: (u: AdminUser) => void } = {
     });
   };
 
+  // «Завершить сеансы» другого администратора платформы (П17; прототип v196 accActions, endS).
+  const endSessions = async (u: AdminUser) => {
+    const res = await once(u.id, () =>
+      callApi(() => api.api.admin.users[':id'].sessions.end.$post({ param: { id: u.id } })),
+    );
+    if (!res) return;
+    refresh();
+    if (!res.ok) return toast(errorText(res.error), { bad: true });
+    const body = AdminSessionsEnded.safeParse(res.data);
+    if (!body.success) return toast(t('err.unknown'), { bad: true });
+    const n = body.data.ended;
+    toast(n ? t('accounts.end_sessions.done', { n }) : t('accounts.end_sessions.none'), {
+      icon: 'logout',
+    });
+  };
+
   const resetPassword = async (u: ResetAccount) => {
     const res = await once(u.id, () =>
       callApi(() => api.api.admin.users[':id']['password-reset'].$post({ param: { id: u.id } })),
@@ -116,16 +137,25 @@ export function useAccountActions(options: { open?: (u: AdminUser) => void } = {
 
   const run = {
     resetPassword: (u: ResetAccount) => void resetPassword(u),
+    endSessions: setAskEnd,
     block: setAskBlock,
     unblock: (u: AdminUser) => void setBlocked(u, false),
   };
   const me = userId ?? '';
   const actions = accountMenu({ userId: me, t, run: { ...run, open: options.open } });
   const menu = accountMenu({ userId: me, t, run });
-  const cardActions = (u: AdminUser) => accountHeadActions(menu(u));
+  const cardActions = (u: AdminUser) => accountHeadActions(menu(u), u);
 
   const dialogs = (
     <>
+      <ConfirmDialog
+        open={askEnd !== null}
+        onClose={() => setAskEnd(null)}
+        title={t('accounts.end_sessions.title', { login: askEnd?.login ?? '' })}
+        text={t('accounts.end_sessions.text')}
+        ok={t('accounts.action.end_sessions')}
+        onConfirm={() => askEnd && void endSessions(askEnd)}
+      />
       <ConfirmDialog
         open={askBlock !== null}
         onClose={() => setAskBlock(null)}

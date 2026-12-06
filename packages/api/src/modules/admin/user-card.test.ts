@@ -302,19 +302,22 @@ describe.skipIf(!databaseAvailable())('Админка → карточка по�
     expect(ApiError.parse(await refused.json()).error.code).toBe('account_self');
     expect((await get('/api/auth/me')).status).toBe(200);
 
-    // Сеансы другого администратора платформы завершить нельзя; его карточка открывается.
+    // Сеансы другого администратора платформы завершаются (П17, Н-38): запись — в его истории.
     const [other] = await f.t.admin.db
       .insert(schema.users)
       .values({ login: 'platform-admin-2', passwordHash: 'x', isPlatformAdmin: true })
       .returning({ id: schema.users.id });
     const foreign = await post(`/api/admin/users/${other!.id}/sessions/end`);
-    expect(foreign.status).toBe(400);
-    expect(ApiError.parse(await foreign.json()).error.code).toBe('account_platform_admin');
+    expect(foreign.status).toBe(200);
+    expect(AdminSessionsEnded.parse(await foreign.json())).toEqual({ ended: 0 });
     const otherCard = AdminUserCard.parse(
       await (await get(`/api/admin/users/${other!.id}/card`)).json(),
     );
     expect(otherCard.sessions.self).toBe(false);
     expect(otherCard).toMatchObject({ employee: null, work: null });
+    expect(otherCard.history.map((h) => h.reason)).toContain(
+      'Сеансы завершены администратором платформы: 0',
+    );
 
     const none = '00000000-0000-4000-8000-000000000000';
     expect((await get(`/api/admin/users/${none}/card`)).status).toBe(404);

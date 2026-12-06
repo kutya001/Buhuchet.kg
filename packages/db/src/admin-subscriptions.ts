@@ -87,9 +87,11 @@ const field = (key: string) => sql.raw(`"r"."${key.replace(/[^a-z0-9_]/gi, '')}"
 /**
  * Все организации платформы с подпиской, местами, памятью, статусом и чеком на проверке. Чек ждёт
  * дольше срока — дней после дня прикрепления (по Бишкеку) больше «Срока проверки чека» (прототип
- * `subPayLate`). Первая и последняя оплата — подтверждённые оплаты с суммой.
+ * `subPayLate`). Первая и последняя оплата — подтверждённые оплаты с суммой. Занятое место (сумма
+ * размеров файлов) — только с `bytes`: оно нужно, лишь когда по памяти сортируют, фильтруют, ищут или
+ * группируют, иначе его досчитывают для строк страницы (`withPageBytes`; аудит 06.12.2026, Н-36).
  */
-function subscriptionsSource(today: IsoDate): SQL {
+function subscriptionsSource(today: IsoDate, bytes = true): SQL {
   const order = sql.raw(
     `case r0.status ${Object.entries(SUBSCRIPTION_STATUS_ORDER)
       .map(([k, v]) => `when '${k}' then ${v}`)
@@ -127,7 +129,7 @@ function subscriptionsSource(today: IsoDate): SQL {
         f.first_day as first_day,
         f.last_day as last_day
       from app.admin_organizations o
-      join app.org_usage(${today}::date, true) u on u.org_id = o.id
+      join app.org_usage(${today}::date, ${bytes}) u on u.org_id = o.id
       left join public.org_subscriptions s on s.org_id = o.id
       left join public.subscription_plans k on k.id = s.plan_id
       left join lateral (
@@ -288,6 +290,31 @@ function subscriptionColumns(t: ListTexts): ListColumns {
   };
 }
 
+/**
+ * Нужно ли занятое место всех организаций: по столбцу «Память» сортируют, фильтруют, группируют или ищут
+ * (поиск без выбранных столбцов идёт по всем). Иначе его считают только для строк страницы (Н-36).
+ */
+function memoryUsed(query: Pick<ListQuery, 'sort' | 'filters' | 'search' | 'group'>): boolean {
+  if (query.sort?.key === 'mem' || Object.hasOwn(query.filters, 'mem')) return true;
+  if (query.group?.includes('mem')) return true;
+  const search = query.search;
+  return !!search?.q.trim() && (search.keys.length === 0 || search.keys.includes('mem'));
+}
+
+/** Занятое место организаций строк страницы (`app.org_bytes_used`, Н-36). */
+async function withPageBytes<R extends { id: string; bytesUsed: number }>(
+  tx: Tx,
+  rows: R[],
+): Promise<R[]> {
+  if (!rows.length) return rows;
+  const ids = rows.map((r) => r.id);
+  const used = await tx.execute<{ org_id: string; bytes_used: string | number }>(
+    sql`select org_id, bytes_used from app.org_bytes_used(${`{${ids.join(',')}}`}::uuid[])`,
+  );
+  const byOrg = new Map(used.map((u) => [u.org_id, Number(u.bytes_used)]));
+  return rows.map((r) => ({ ...r, bytesUsed: byOrg.get(r.id) ?? 0 }));
+}
+
 /** По умолчанию — по статусу (прототип `sort: {key: 'st', dir: 1}`). */
 const SORT: ListSort = { key: 'st', dir: 'asc' };
 const NATURAL = [field('sort_key'), field('name'), field('id')];
@@ -303,7 +330,8 @@ export async function listSubscriptionsPage(
   today: IsoDate,
   t: ListTexts,
 ) {
-  const source = subscriptionsSource(today);
+  const bytes = memoryUsed(query);
+  const source = subscriptionsSource(today, bytes);
   const page = await selectListPage({
     query,
     columns: subscriptionColumns(t),
@@ -320,7 +348,8 @@ export async function listSubscriptionsPage(
         .offset(offset),
     from: fromOf(tx, source),
   });
-  return { ...page, rows: page.rows.map((r) => toRow(r)) };
+  const rows = page.rows.map((r) => toRow(r));
+  return { ...page, rows: bytes ? rows : await withPageBytes(tx, rows) };
 }
 
 export function listSubscriptionValues(
@@ -334,7 +363,7 @@ export function listSubscriptionValues(
     columns: subscriptionColumns(t),
     key,
     scope: undefined,
-    from: fromOf(tx, subscriptionsSource(today)),
+    from: fromOf(tx, subscriptionsSource(today, key === 'mem')),
     q,
   });
 }
@@ -353,7 +382,7 @@ export function exportSubscriptions(
     natural: NATURAL,
     defaultSort: SORT,
     scope: undefined,
-    from: fromOf(tx, subscriptionsSource(today)),
+    from: fromOf(tx, subscriptionsSource(today, keys.includes('mem') || memoryUsed(query))),
   });
 }
 
@@ -368,7 +397,7 @@ export async function subscriptionsSummary(
       n: sql<number>`count(*)::integer`,
       late: sql<number>`count(*) filter (where ${field('late')})::integer`,
     })
-    .from(subscriptionsSource(today))
+    .from(subscriptionsSource(today, false))
     .groupBy(field('status'));
   const byStatus: Partial<Record<SubscriptionStatus, number>> = {};
   let late = 0;

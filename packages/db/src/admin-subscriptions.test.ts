@@ -172,6 +172,13 @@ describe.skipIf(!databaseAvailable())('Админка: подписки орга
     expect(limitOf('ОсОО «Бета»')).toBe(2_000 * 1024 * 1024);
     expect(limitOf('Демо')).toBeNull();
     expect(page.totals).toMatchObject({ pack: 30 });
+    // Н-36: место без сортировки по памяти досчитывается для строк страницы — то же, что при сортировке.
+    const byMem = await asAdmin((tx) =>
+      listSubscriptionsPage(tx, query({ sort: { key: 'mem', dir: 'desc' } }), TODAY, t),
+    );
+    const memOf = (rows: typeof page.rows) =>
+      Object.fromEntries(rows.map((r) => [r.id, [r.bytesUsed, r.bytesLimit]]));
+    expect(memOf(page.rows)).toEqual(memOf(byMem.rows));
     const kinds = await asAdmin((tx) => listSubscriptionValues(tx, 'kind', TODAY, t));
     expect(kinds.items.map((v) => v.value).sort()).toEqual(['', 'm1']);
     const file = await asAdmin((tx) =>

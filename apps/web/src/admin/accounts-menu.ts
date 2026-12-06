@@ -8,6 +8,8 @@ export interface AccountMenuRun {
   /** «Открыть карточку» — первым пунктом меню строки списка; в шапке карточки его нет. */
   open?: (u: AdminUser) => void;
   resetPassword: (u: AdminUser) => void;
+  /** «Завершить сеансы» — только у другого администратора платформы (П17). */
+  endSessions: (u: AdminUser) => void;
   block: (u: AdminUser) => void;
   unblock: (u: AdminUser) => void;
 }
@@ -17,8 +19,9 @@ export interface AccountMenuRun {
  * пароль», черта и «Заблокировать» (красным, после вопроса) или у заблокированной администратором —
  * «Разблокировать» (сразу). Блокировку сотрудника владельцем администратор не снимает: у такой записи
  * «Заблокировать» (docs/deviations.md, п. 49). На своей строке — недоступный пункт «Это вы», как в
- * прототипе; у других администраторов платформы пунктов нет (`accountActionRefusal`). В меню строки
- * списка первым идёт «Открыть карточку» (прототип v83, renderAccounts: `run.open`).
+ * прототипе. У другого администратора платформы вместо «Сбросить пароль» — «Завершить сеансы» после
+ * вопроса (ТЗ «Доработки 06.12.2026», П17; прототип v196). В меню строки списка первым идёт «Открыть
+ * карточку» (прототип v83, renderAccounts: `run.open`).
  */
 export function accountMenu({
   userId,
@@ -43,15 +46,23 @@ export function accountMenu({
         { id: 'self', label: t('accounts.self'), icon: 'user', disabled: true, run: () => {} },
       ];
     }
-    if (refusal) return card;
+    const first: ActionEntry =
+      refusal === 'platform_admin'
+        ? {
+            id: 'end-sessions',
+            label: t('accounts.action.end_sessions'),
+            icon: 'logout',
+            run: () => run.endSessions(u),
+          }
+        : {
+            id: 'reset-password',
+            label: t('accounts.action.reset'),
+            icon: 'key',
+            run: () => run.resetPassword(u),
+          };
     return [
       ...head,
-      {
-        id: 'reset-password',
-        label: t('accounts.action.reset'),
-        icon: 'key',
-        run: () => run.resetPassword(u),
-      },
+      first,
       { id: 'sep', separator: true },
       u.blocked
         ? {
@@ -73,8 +84,13 @@ export function accountMenu({
 
 /**
  * Кнопки шапки карточки пользователя: пункты меню без черт и без «Это вы» — у своей записи кнопок в
- * шапке нет (прототип admin/admin-cards.js, accCard: `acts=adm?[]:accActions(...)`).
+ * шапке нет; у администратора платформы — тоже (прототип admin/admin-cards.js, accCard:
+ * `acts=adm?[]:accActions(...)`; его действия — в меню строки списка).
  */
-export function accountHeadActions(entries: readonly ActionEntry[]): ActionItem[] {
+export function accountHeadActions(
+  entries: readonly ActionEntry[],
+  account?: Pick<AdminUser, 'isPlatformAdmin'>,
+): ActionItem[] {
+  if (account?.isPlatformAdmin) return [];
   return entries.filter((a): a is ActionItem => !('separator' in a) && a.id !== 'self');
 }

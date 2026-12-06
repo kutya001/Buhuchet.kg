@@ -297,6 +297,19 @@ describe.skipIf(!databaseAvailable())('защита тяжёлых запрос�
       expect(await rows('u-clean')).toHaveLength(2);
     });
 
+    it('очистка с коротким сроком всё равно не трогает строки моложе суток (хвост сборки этапа 1)', async () => {
+      const hourAgo = new Date(Date.now() - 3_600_000);
+      await t.admin.db.insert(rateLimits).values([
+        { kind: 'test', subject: 'u-short', at: hourAgo },
+        { kind: 'test', subject: 'u-short', at: new Date(Date.now() - 2 * 86_400_000) },
+      ]);
+      for (const keep of [0, 60, -5]) {
+        await t.app.db.execute(sql`select app.rate_limit_cleanup(${keep})`);
+      }
+      await t.app.db.execute(sql`select app.rate_limit_cleanup(null)`);
+      expect(await rows('u-short')).toHaveLength(1);
+    });
+
     it('роль приложения не читает и не меняет таблицу напрямую', async () => {
       await expect(t.app.db.select().from(rateLimits)).rejects.toThrow();
       await expect(

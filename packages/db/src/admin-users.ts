@@ -10,6 +10,7 @@ import { eq, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { boolean, integer, pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { Tx } from './client';
 import { writeHistory } from './history';
+import { writePlatformHistory } from './platform-history';
 import {
   auditActorValue,
   selectListExport,
@@ -283,6 +284,39 @@ export async function adminSetUserBlocked(
   // Блокировка завершает сеансы; сколько их было — в той же записи истории (прототип accActions).
   const ended = input.blocked ? await endUserSessions(tx, input.userId) : 0;
   await writeHistory(tx, {
+    entity: 'user',
+    entityId: input.userId,
+    action: 'update',
+    changes: [{ field: 'blocked', from: before.blocked, to: input.blocked }],
+    reason: input.blocked
+      ? `Учётная запись заблокирована администратором платформы${ended ? `, завершено сеансов: ${ended}` : ''}`
+      : 'Учётная запись разблокирована администратором платформы',
+  });
+  const after = await adminGetUser(tx, input.userId);
+  return after ? { ok: true, record: after } : { ok: false, reason: 'not_found' };
+}
+
+/**
+ * «Заблокировать» и «Разблокировать» другого администратора платформы (ТЗ «Доработки 06.12.2026», П17;
+ * аудит Н-38; прототип accActions): в `withUserContext` вошедшего администратора, по версии; себя и не
+ * администратора платформы — `not_found`. Функция базы `app.admin_set_platform_admin_blocked` блокирует
+ * обе учётные записи и не даёт двум администраторам заблокировать друг друга одновременно; блокировка
+ * завершает сеансы. «Было → стало» — в историю платформы (`platform_audit_log`) в той же транзакции.
+ */
+export async function adminSetPlatformAdminBlocked(
+  tx: Tx,
+  input: { userId: string; blocked: boolean; version: number },
+): Promise<AdminUserBlockResult> {
+  const before = await adminGetUser(tx, input.userId);
+  if (!before?.isPlatformAdmin) return { ok: false, reason: 'not_found' };
+  if (before.version !== input.version) return { ok: false, reason: 'changed' };
+  if (before.blocked === input.blocked) return { ok: true, record: before };
+  const [row] = await tx.execute<{ version: number | null; ended: number | null }>(
+    sql`select * from app.admin_set_platform_admin_blocked(${input.userId}, ${input.blocked}, ${input.version})`,
+  );
+  if (row?.version == null) return { ok: false, reason: 'changed' };
+  const ended = Number(row.ended ?? 0);
+  await writePlatformHistory(tx, {
     entity: 'user',
     entityId: input.userId,
     action: 'update',

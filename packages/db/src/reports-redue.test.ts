@@ -403,7 +403,7 @@ describe.skipIf(!databaseAvailable())(
     });
 
     it('отчёты по видам во всех организациях: всего, несданных и в скольких организациях', async () => {
-      const counts = await adminTypeReportCounts(db.app.db);
+      const counts = await adminTypeReportCounts(db.app.db, adminId);
       // А: три контрагента × два периода (один ноябрьский сдан); Б: два.
       expect(counts.get('nds')).toEqual({ total: 8, open: 7, orgs: 2 });
       expect(counts.get('soc')).toBeUndefined();

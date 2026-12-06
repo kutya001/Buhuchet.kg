@@ -35,6 +35,7 @@ import {
   oneOffServices,
   organizations,
   orgSettings,
+  platformAuditLog,
   platformLeads,
   projectPayments,
   projects,
@@ -50,6 +51,7 @@ import {
   DEMO_ORG_ID,
   demoId,
   DM_BUILTIN_PERMISSION,
+  DM_PRODUCT_TEMPLATES,
   dmBuiltinRows,
   dmParamDefsOf,
   seedAll,
@@ -301,9 +303,9 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(dmBuiltinRows([debtors])[0]!.template.needPermission).toBe('fee');
   });
 
-  it('наполнение: 12 шаблонов организаций и 6 Админки из refDB.json — опубликованы, готовые, для всех; повтор ничего не дублирует, --update возвращает запрос и описание, но не состояние', async () => {
+  it('наполнение: 12 шаблонов организаций и 6 Админки из refDB.json и «Журнал платформы» только продукта (Н-39) — опубликованы, готовые, для всех; повтор ничего не дублирует, --update возвращает запрос и описание, но не состояние', async () => {
     const all = await db.admin.db.select().from(dmTemplates).orderBy(asc(dmTemplates.code));
-    const list = refDB.dmTemplates as {
+    const list = [...(refDB.dmTemplates as unknown[]), ...DM_PRODUCT_TEMPLATES] as {
       code: string;
       name: string;
       kind: string;
@@ -314,7 +316,7 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     }[];
     expect(all.map((x) => x.code).sort()).toEqual(list.map((x) => x.code).sort());
     expect(all.filter((x) => x.audience === 'org')).toHaveLength(12);
-    expect(all.filter((x) => x.audience === 'admin')).toHaveLength(6);
+    expect(all.filter((x) => x.audience === 'admin')).toHaveLength(7);
     for (const x of all) {
       const src = list.find((s) => s.code === x.code)!;
       expect(x, x.code).toMatchObject({
@@ -347,7 +349,7 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(await seedDmTemplates(db.admin.db, refDB.dmTemplates, { update: true })).toEqual({
       inserted: 0,
       updated: 0,
-      unchanged: 18,
+      unchanged: 19,
     });
     // Администратор выключил шаблон; запрос и название поменяли мимо Админки — выпуск их вернёт.
     const leads = all.find((x) => x.code === 'leads')!;
@@ -362,12 +364,12 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(await seedDmTemplates(db.admin.db, refDB.dmTemplates, { update: false })).toEqual({
       inserted: 0,
       updated: 0,
-      unchanged: 18,
+      unchanged: 19,
     });
     expect(await seedDmTemplates(db.admin.db, refDB.dmTemplates, { update: true })).toEqual({
       inserted: 0,
       updated: 1,
-      unchanged: 17,
+      unchanged: 18,
     });
     const [after] = await db.admin.db
       .select({
@@ -392,7 +394,7 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
   });
 
   it('каждый готовый шаблон выполняется со значениями параметров по умолчанию: столбцы ответа — столбцы шаблона по порядку', async () => {
-    expect(builtin.size).toBe(18);
+    expect(builtin.size).toBe(19);
     for (const [code, tpl] of builtin) {
       const r = await run(code);
       expect(r.columns, code).toEqual(tpl.columns.map((c) => c.code));
@@ -1003,6 +1005,62 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
       ['dm.unknown-job', 1, 1, 0],
     ]);
     expect(Date.parse(runs.objs[0]!.last as string)).toBe(slot(3).getTime());
+
+    // «Журнал платформы» (аудит 06.12.2026, Н-39): автор — логин, без автора — «Система»; поля — только
+    // названия изменённых полей, значения «было → стало» в ответ не попадают.
+    const logDay = '2020-03-05';
+    const logAt = (time: string) => new Date(`${logDay}T${time}+06:00`);
+    await db.admin.db.insert(platformAuditLog).values([
+      {
+        entity: 'user',
+        entityId: 'dmt-log-user',
+        action: 'update',
+        changes: [
+          { field: 'blocked', from: false, to: true },
+          { field: 'note', from: 'секрет-было', to: 'секрет-стало' },
+        ],
+        reason: 'Проверка журнала',
+        actorUserId: adminId,
+        at: logAt('10:00:00'),
+      },
+      {
+        entity: 'dm_template',
+        entityId: 'dmt-log-tpl',
+        action: 'check',
+        actorUserId: null,
+        at: logAt('11:00:00'),
+      },
+      // Другой день в ответ не попадает.
+      {
+        entity: 'user',
+        entityId: 'dmt-log-other',
+        action: 'update',
+        actorUserId: adminId,
+        at: new Date('2020-03-06T00:00:01+06:00'),
+      },
+    ]);
+    const log = await run('platform-log', { date_from: logDay, date_to: logDay });
+    expect(log.objs.map(({ at: _at, ...x }) => x)).toEqual([
+      {
+        who: 'Система',
+        entity: 'Шаблон Витрины',
+        entity_id: 'dmt-log-tpl',
+        // Код без названия — как есть.
+        action: 'check',
+        fields: '',
+        reason: '',
+      },
+      {
+        who: 'dmt-platform',
+        entity: 'Учётная запись',
+        entity_id: 'dmt-log-user',
+        action: 'Изменение',
+        fields: 'blocked, note',
+        reason: 'Проверка журнала',
+      },
+    ]);
+    expect(Date.parse(log.objs[0]!.at as string)).toBe(logAt('11:00:00').getTime());
+    expect(JSON.stringify(log.rows)).not.toContain('секрет');
   });
 
   it('«Внешний доступ по API» демо-организации — как в demoDB.json (включён); выключенный у демо-организации, наполненной до этапа 3 (стенд), включает только --update', async () => {

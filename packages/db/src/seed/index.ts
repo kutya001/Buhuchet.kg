@@ -19,6 +19,7 @@ export { seedPermissions, seedRoleTemplates } from './access';
 export {
   DM_BUILTIN_PERMISSION,
   DM_COLUMN_TYPES,
+  DM_PRODUCT_TEMPLATES,
   dmBuiltinRows,
   dmParamDefsOf,
   seedDmTemplates,

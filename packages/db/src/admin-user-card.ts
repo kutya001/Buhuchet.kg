@@ -638,6 +638,30 @@ export async function adminEndUserSessions(tx: Tx, userId: string): Promise<numb
   return ended;
 }
 
+/**
+ * «Завершить сеансы» другого администратора платформы (ТЗ «Доработки 06.12.2026», П17; аудит Н-38): в
+ * `withUserContext` вошедшего администратора, запись — в историю платформы в той же транзакции. Сеансы
+ * администратора — без организации, их удаляет только функция базы `app.admin_end_platform_admin_sessions`.
+ * Ответ — сколько сеансов ещё действовало; null — себя или не администратора платформы.
+ */
+export async function adminEndPlatformAdminSessions(
+  tx: Tx,
+  userId: string,
+): Promise<number | null> {
+  const [row] = await tx.execute<{ ended: number | null }>(
+    sql`select app.admin_end_platform_admin_sessions(${userId}) as ended`,
+  );
+  if (row?.ended == null) return null;
+  const ended = Number(row.ended);
+  await writePlatformHistory(tx, {
+    entity: 'user',
+    entityId: userId,
+    action: 'sessions_end',
+    reason: `Сеансы завершены администратором платформы: ${ended}`,
+  });
+  return ended;
+}
+
 /** Сколько минут повторное чтение уже открытой карточки не считается новым открытием. */
 export const CARD_REFRESH_MINUTES = 30;
 

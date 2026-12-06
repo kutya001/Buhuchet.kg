@@ -705,6 +705,19 @@ describe.skipIf(!databaseAvailable())(
       expect(
         (await inA((tx) => orgUsage(tx, '2026-11-25', { bytes: false })))!.bytesUsed,
       ).toBeNull();
+      // Н-36: место только названных организаций — тот же подсчёт; организация видит только свою,
+      // администратор платформы — любые.
+      const bytesOf = (rows: Iterable<{ org_id: string; bytes_used: string | number }>) =>
+        Object.fromEntries([...rows].map((r) => [r.org_id, Number(r.bytes_used)]));
+      const named = sql`select * from app.org_bytes_used(${`{${a.orgId},${b.orgId}}`}::uuid[])`;
+      expect(bytesOf(await asAdmin((tx) => tx.execute(named)))).toEqual({
+        [a.orgId]: 11 * MB,
+        [b.orgId]: 0,
+      });
+      expect(bytesOf(await inA((tx) => tx.execute(named)))).toEqual({ [a.orgId]: 11 * MB });
+      expect(
+        bytesOf(await withUserContext(db.app.db, a.ownerUserId, (tx) => tx.execute(named))),
+      ).toEqual({});
       // «Скоро истекает» — за 7 дней; в последний оплаченный день доступ открыт, на следующий — закрыт.
       expect((await inA((tx) => orgUsage(tx, '2026-12-12')))!.status).toBe('active');
       expect((await inA((tx) => orgUsage(tx, '2026-12-13')))!.status).toBe('expiring');

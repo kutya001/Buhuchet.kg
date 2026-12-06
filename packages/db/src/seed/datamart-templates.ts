@@ -1,5 +1,5 @@
 /*
- * Запросы 18 готовых шаблонов «Витрины данных» (доработки 20.11.2026: Витрина данных, блок 7; общий план
+ * Запросы готовых шаблонов «Витрины данных» (18 из refDB.json и `DM_PRODUCT_TEMPLATES`) (доработки 20.11.2026: Витрина данных, блок 7; общий план
  * 20.11, этап 1, П11). Прототип SQL не выполняет: строки готовых шаблонов считает его код на демо-данных
  * (`modules/vitrina.js`, `DM_RUN`), а текст запроса в `refDB.dmTemplates` — «для вида» и местами написан
  * по столбцам, которых в базе нет. Поэтому запросы здесь свои: они повторяют то, что показывает `DM_RUN`, на
@@ -385,4 +385,63 @@ LEFT JOIN ui_texts t ON t.lang = 'ru' AND t.key = 'alert.job.' || translate(r.jo
 WHERE r.started_at::date BETWEEN :date_from AND :date_to
 GROUP BY 1
 ORDER BY errors DESC, job`,
+
+  // Только продукт (аудит 06.12.2026, Н-39; docs/deviations.md п. С-6): общий журнал платформы. Автор —
+  // логин администратора, без автора — «Система»; «Что» и «Действие» — русскими названиями (неизвестный
+  // код — как есть); поля — названия изменённых полей без значений, как их хранит история.
+  'platform-log': `SELECT l.at, coalesce(u.login::text, 'Система') AS who,
+       CASE l.entity
+         WHEN 'organization' THEN 'Организация'
+         WHEN 'org_settings' THEN 'Настройки организации'
+         WHEN 'subscription' THEN 'Подписка'
+         WHEN 'subscription_plan' THEN 'Вид подписки'
+         WHEN 'subscription_settings' THEN 'Цены и реквизиты'
+         WHEN 'user' THEN 'Учётная запись'
+         WHEN 'contractor' THEN 'Контрагент'
+         WHEN 'contractor_page' THEN 'Страница контрагента'
+         WHEN 'org_report_type' THEN 'Вид отчёта организации'
+         WHEN 'dict_request' THEN 'Запрос в справочник'
+         WHEN 'org_account' THEN 'Счёт организации'
+         WHEN 'news' THEN 'Новость'
+         WHEN 'ui_text' THEN 'Текст словаря'
+         WHEN 'platform_dict' THEN 'Справочник платформы'
+         WHEN 'telegram_broadcast' THEN 'Рассылка Telegram'
+         WHEN 'telegram_bot' THEN 'Бот платформы'
+         WHEN 'storage_file' THEN 'Файл хранилища'
+         WHEN 'dm_token' THEN 'API токен Витрины'
+         WHEN 'dm_template' THEN 'Шаблон Витрины'
+         WHEN 'dm_console' THEN 'Запрос консоли'
+         WHEN 'dm_console_plan' THEN 'План запроса консоли'
+         ELSE l.entity END AS entity,
+       l.entity_id,
+       CASE l.action
+         WHEN 'create' THEN 'Создание'
+         WHEN 'update' THEN 'Изменение'
+         WHEN 'delete' THEN 'Удаление'
+         WHEN 'card_view' THEN 'Открытие карточки'
+         WHEN 'sessions_end' THEN 'Завершение сеансов'
+         WHEN 'login_lock' THEN 'Вход закрыт'
+         WHEN 'not_me' THEN '«Это не я»'
+         WHEN 'storage_delete' THEN 'Удаление из хранилища'
+         WHEN 'file_restore' THEN 'Возврат файла'
+         WHEN 'sub_paid' THEN 'Оплата подтверждена'
+         WHEN 'sub_rejected' THEN 'Оплата отклонена'
+         WHEN 'dm_reissue' THEN 'Перевыпуск токена'
+         WHEN 'dm_revoke' THEN 'Отзыв токена'
+         WHEN 'dm_copy' THEN 'Копия шаблона'
+         WHEN 'dm_state' THEN 'Смена состояния'
+         WHEN 'dm_console_run' THEN 'Запрос консоли'
+         WHEN 'dm_console_export' THEN 'Выгрузка консоли в Excel'
+         WHEN 'dm_console_plan' THEN 'План запроса'
+         WHEN 'import' THEN 'Загрузка'
+         WHEN 'rollback' THEN 'Откат'
+         ELSE l.action END AS action,
+       coalesce((SELECT string_agg(c->>'field', ', ' ORDER BY n)
+                 FROM jsonb_array_elements(l.changes) WITH ORDINALITY AS x(c, n)
+                 WHERE jsonb_typeof(c) = 'object'), '') AS fields,
+       coalesce(l.reason, '') AS reason
+FROM platform_audit_log l
+LEFT JOIN users u ON u.id = l.actor_user_id
+WHERE l.at::date BETWEEN :date_from AND :date_to
+ORDER BY l.at DESC, l.id DESC`,
 };
