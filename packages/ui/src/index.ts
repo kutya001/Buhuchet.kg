@@ -49,6 +49,13 @@ export {
   type PlatesLabels,
 } from './plates';
 export { HelpTip } from './help-tip';
+export {
+  MonthInput,
+  MonthLabelsProvider,
+  monthInputSupported,
+  type MonthInputProps,
+  type MonthLabels,
+} from './month-input';
 export { PHONE_SHEET, POP_LEAVE, Popover, type PopoverProps } from './popover';
 export { RecordChangedNotice, type RecordChangedNoticeProps } from './record-changed';
 export {

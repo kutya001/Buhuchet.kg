@@ -242,6 +242,11 @@ export const SHELL_TEXTS = {
   'shell.mode.admin': { ru: 'Admin', section: 'Оболочка' },
   'shell.modules': { ru: 'Модули', section: 'Оболочка' },
   'shell.menu': { ru: 'Меню', section: 'Оболочка' },
+  // Полоса «Нет связи» (аудит 06.12, Н-29; в прототипе её нет — docs/deviations.md п. О-152).
+  'shell.offline': {
+    ru: 'Нет связи. Изменения не сохранятся, пока связь не вернётся',
+    section: 'Оболочка',
+  },
   'shell.nav_collapse': { ru: 'Свернуть панель до значков', section: 'Оболочка' },
   'shell.nav_expand': { ru: 'Развернуть панель модулей', section: 'Оболочка' },
   'shell.wide_on': { ru: 'На всю ширину экрана', section: 'Оболочка' },
@@ -328,6 +333,9 @@ export const SHELL_TEXTS = {
   'cpsel.placeholder': { ru: 'Название или ИНН', section: 'Формы' },
   'cpsel.search': { ru: 'Поиск контрагента по названию или ИНН', section: 'Формы' },
   'cpsel.nothing': { ru: 'Ничего не найдено', section: 'Формы' },
+  // Поле месяца списками там, где браузер не знает поля месяца (аудит 06.12, Н-31).
+  'month_input.month': { ru: 'Месяц', section: 'Формы' },
+  'month_input.year': { ru: 'Год', section: 'Формы' },
   'cpsel.more': { ru: 'Показаны первые {shown} из {total} — уточните поиск', section: 'Формы' },
   'toast.close': { ru: 'Закрыть уведомление', section: 'Уведомления' },
   'toast.close_title': { ru: 'Закрыть', section: 'Уведомления' },

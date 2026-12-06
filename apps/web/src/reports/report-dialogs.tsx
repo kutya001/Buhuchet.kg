@@ -17,6 +17,7 @@ import {
   FormGrid,
   inputClass,
   Modal,
+  MonthInput,
   RecordChangedNotice,
   useToast,
 } from '@buhuchet/ui';
@@ -501,13 +502,12 @@ export function ManualReportDialog({
                 />
               </>,
               (control) => (
-                <input
+                <MonthInput
                   {...control}
-                  type="month"
                   className={inputClass()}
                   value={month}
-                  onChange={(e) => {
-                    setMonth(e.target.value);
+                  onChange={(ym) => {
+                    setMonth(ym);
                     clear('month');
                   }}
                 />

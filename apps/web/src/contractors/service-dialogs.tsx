@@ -15,6 +15,7 @@ import {
   FormGrid,
   inputClass,
   Modal,
+  MonthInput,
   Note,
   RecordChangedNotice,
   useToast,
@@ -146,7 +147,7 @@ function Footer({
   );
 }
 
-/** Поле месяца (`<input type="month">`) с идущего месяца. */
+/** Поле месяца (`MonthInput`, прототип — поле месяца браузера) с идущего месяца. */
 function MonthField({
   id,
   label,
@@ -171,14 +172,13 @@ function MonthField({
   return (
     <Field id={id} label={label} required={required} hint={hint} error={error}>
       {(control) => (
-        <input
+        <MonthInput
           {...control}
-          type="month"
           data-service-month={data}
           className={inputClass()}
           min={min}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(ym) => onChange(ym)}
         />
       )}
     </Field>

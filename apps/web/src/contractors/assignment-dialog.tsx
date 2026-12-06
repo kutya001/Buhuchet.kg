@@ -9,6 +9,7 @@ import {
   FormGrid,
   inputClass,
   Modal,
+  MonthInput,
   Note,
   useToast,
 } from '@buhuchet/ui';
@@ -152,13 +153,12 @@ export function AssignmentDialog({
             error={error?.field === 'from' ? error.text : undefined}
           >
             {(control) => (
-              <input
+              <MonthInput
                 {...control}
-                type="month"
                 className={inputClass()}
                 value={from}
-                onChange={(e) => {
-                  setFrom(e.target.value);
+                onChange={(ym) => {
+                  setFrom(ym);
                   setError(null);
                 }}
               />
@@ -171,13 +171,12 @@ export function AssignmentDialog({
             error={error?.field === 'until' ? error.text : undefined}
           >
             {(control) => (
-              <input
+              <MonthInput
                 {...control}
-                type="month"
                 className={inputClass()}
                 value={until}
-                onChange={(e) => {
-                  setUntil(e.target.value);
+                onChange={(ym) => {
+                  setUntil(ym);
                   setError(null);
                 }}
               />

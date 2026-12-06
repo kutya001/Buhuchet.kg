@@ -29,6 +29,7 @@ import {
   MiniTable,
   miniWide,
   Modal,
+  MonthInput,
   Note,
   Pill,
   Plate,
@@ -386,23 +387,21 @@ function TemplateStep({
         {steps}
         <FormGrid>
           <Field id={`${id}-f`} label={t('kpi.import.from')}>
-            <input
+            <MonthInput
               id={`${id}-f`}
-              type="month"
               className={month}
               value={filter.from}
               max={options.currentMonth}
-              onChange={(e) => setPeriod(e.target.value, filter.to)}
+              onChange={(ym) => setPeriod(ym, filter.to)}
             />
           </Field>
           <Field id={`${id}-t`} label={t('kpi.import.to')} hint={t('kpi.import.to_hint')}>
-            <input
+            <MonthInput
               id={`${id}-t`}
-              type="month"
               className={month}
               value={filter.to}
               max={options.currentMonth}
-              onChange={(e) => setPeriod(filter.from, e.target.value)}
+              onChange={(ym) => setPeriod(filter.from, ym)}
             />
           </Field>
           <Field id={`${id}-resp`} label={t('kpi.import.resp')}>

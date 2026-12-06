@@ -26,6 +26,7 @@ import {
   inputClass,
   MiniTable,
   Modal,
+  MonthInput,
   RecordChangedNotice,
   Segments,
   useToast,
@@ -459,13 +460,12 @@ function IndicatorDialog({
             error={errors.start}
           >
             {(control) => (
-              <input
+              <MonthInput
                 {...control}
-                type="month"
                 max={current}
                 className={`${inputClass({ full: false })} w-auto`}
                 value={st.start}
-                onChange={(e) => set({ start: e.target.value || st.start }, 'start')}
+                onChange={(ym) => set({ start: ym || st.start }, 'start')}
               />
             )}
           </Field>

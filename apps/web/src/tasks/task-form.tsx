@@ -20,6 +20,7 @@ import {
   iconButtonClass,
   inputClass,
   Modal,
+  MonthInput,
   RecordChangedNotice,
   Segments,
   SWITCH_CLASS,
@@ -510,12 +511,11 @@ export function TaskFormDialog({
               'month',
               t('task.form.month'),
               (control) => (
-                <input
+                <MonthInput
                   {...control}
-                  type="month"
                   className={inputClass()}
                   value={values.month}
-                  onChange={(e) => set('month', e.target.value)}
+                  onChange={(ym) => set('month', ym)}
                 />
               ),
               { required: true },
