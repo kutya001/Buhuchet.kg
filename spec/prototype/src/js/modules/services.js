@@ -5,7 +5,8 @@ const SVST=DB.ref.statuses.service;
 const PRS=DB.ref.statuses.project;
 STATUS_GROUPS.push(['Статусы обслуживания',SVST,'svc'],['Статусы проектов',PRS,'proj']);
 // Удалённые оплаты (отметка del) не входят в «получено» и статусы
-const sumPays=a=>(a||[]).reduce((s,x)=>x.del?s:s+x.amount,0);
+// Возврат по проекту (back, П9 аудита 06.12.2026) уменьшает полученное
+const sumPays=a=>(a||[]).reduce((s,x)=>x.del?s:s+(x.back?-x.amount:x.amount),0);
 const svcPaid=s=>sumPays(s.pays);
 const svcStatus=s=>{const p=svcPaid(s);return p>=s.amount?'Оплачено':p>0?'Оплачено частично':'Не оплачено'};
 const projPlan=p=>p.plan||0;
@@ -95,7 +96,8 @@ function tranchDlg({title,sub,left,run,note,cp}){const lim=left!=null;const lk=[
    Бонус за услугу начисляется после её полной оплаты, датой последней оплаты (v87, решение заказчика 12.11.2026); до этого он «Ожидает оплаты услуги» и в остаток не входит.
    Начисленное копится как остаток бонусов сотрудника; выплата — отдельным списанием (BONUSOPS) в Сотрудники → «Бонусы» */
 function bonusLog(){const out=[];
-  OPS.forEach(o=>{if(o.kind==='bonus'&&!o.del&&o.holder&&o.holder!=='org')out.push({id:'o'+o.id,date:o.date,emp:o.holder,kind:'Остаток контрагента',amount:o.amount,cp:o.cp,what:o.note||'',by:o.by,_ca:o._ca,op:o})});
+  // П7 (аудит 06.12.2026): бонус получает тот, кто отвечал за контрагента в момент списания (bonusTo); смена ответственного и счёта его не меняют
+  OPS.forEach(o=>{const to=o.bonusTo||(o.holder!=='org'?o.holder:null);if(o.kind==='bonus'&&!o.del&&to)out.push({id:'o'+o.id,date:o.date,emp:to,kind:'Остаток контрагента',amount:o.amount,cp:o.cp,what:o.note||'',by:o.by,_ca:o._ca,op:o})});
   SERVICES.forEach(s=>{if(s.del)return;const pd=svcBonusOn(s);(s.bonus||[]).forEach((b,i)=>out.push({id:s.id+'-b'+i,date:pd||s.date,emp:b.emp,kind:pd?'Разовая услуга':BWAIT,wait:!pd,amount:b.amount,cp:s.cp,what:s.name+(pd?'':` · оплачено ${som(svcPaid(s))} из ${som(s.amount)}`),by:s._cb,_ca:s._ca,svc:s}))});
   BONUSOPS.forEach(x=>{if(!x.del)out.push({id:x.id,date:x.date,emp:x.emp,kind:'Списание',amount:-x.amount,what:x.note||'',by:x.by,_ca:x._ca,out:x})});
   return out}
