@@ -320,6 +320,11 @@ export const ProjectPaymentRequest = z.strictObject({
   date: IsoDate,
   note: PayNote.default(''),
   files: z.number().int().nonnegative().max(50).default(0),
+  /**
+   * Ключ повтора от окна (аудит 06.12, Н-4 и Н-82): повтор с тем же ключом не пишет вторую запись, а
+   * отвечает первой; ключ в ответах и истории не возвращается.
+   */
+  requestKey: Uuid.optional(),
 });
 export type ProjectPaymentRequest = z.input<typeof ProjectPaymentRequest>;
 

@@ -299,7 +299,7 @@ export async function bonusLogRows(
       .select({
         id: moneyOperations.id,
         date: moneyOperations.opDate,
-        employeeId: sql<string>`${moneyOperations.holderEmployeeId}`,
+        employeeId: sql<string>`${moneyOperations.bonusEmployeeId}`,
         employeeName: logEmp.shortName,
         amount: moneyOperations.amount,
         contractorId: contractors.id,
@@ -312,14 +312,13 @@ export async function bonusLogRows(
       })
       .from(moneyOperations)
       .innerJoin(contractors, eq(contractors.id, moneyOperations.contractorId))
-      .innerJoin(logEmp, eq(logEmp.id, moneyOperations.holderEmployeeId))
+      .innerJoin(logEmp, eq(logEmp.id, moneyOperations.bonusEmployeeId))
       .leftJoin(logBy, eq(logBy.userId, moneyOperations.createdBy))
       .where(
         and(
           eq(moneyOperations.kind, 'bonus'),
           isNull(moneyOperations.cancelledAt),
-          eq(moneyOperations.holderKind, 'employee'),
-          only(moneyOperations.holderEmployeeId),
+          only(moneyOperations.bonusEmployeeId),
         ),
       ),
     tx

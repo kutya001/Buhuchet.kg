@@ -1,7 +1,7 @@
 // Эталон для платы за обслуживание: ставки, начисления, срок оплаты, оплаты по месяцам, аванс, долг,
 // напоминание о долге, окна «Новая ставка» и «Принять / Изменить оплату за обслуживание» (прототип
 // core/org.js `tariffAt`, `feeMonths`, `feeCharge`, `feeDue`, core/derive.js `fpAlloc`, `fpAdv`,
-// `feeAdvSplit`, `feeGot`, `derive`, modules/contractor-card.js `tariffDlg`, `feePayDlg`, вкладка
+// `feeAdvSplit`, `feePaidIn`, `feeOver`, `feeGot`, `derive`, modules/contractor-card.js `tariffDlg`, `feePayDlg`, вкладка
 // «Обслуживание», ui/status-scale.js `waDlg`). Данные — контрагенты и оплаты demoDB.json и тот же набор
 // с правками, которые проходят остальные ветки (полный первый месяц, «со следующего месяца», контрагента
 // завели позже начала, долги, аванс, удалённая оплата); «сегодня» — две даты. Вход записывается полями
@@ -99,7 +99,7 @@ const source = `
   ${block(DATA, 'fmtM')}
   ${pick(ORG, /^const (curTariff|inService|cpStatus)=/)}
   ${['tariffAt', 'feeDue', 'feeMonths', 'feeCharge'].map((n) => block(ORG, n)).join('\n')}
-  ${pick(DERIVE, /^const (fpAlloc|fpAdv|feeGot)=/)}
+  ${pick(DERIVE, /^const (fpAlloc|fpAdv|feePaidIn|feeOver|feeGot)=/)}
   ${block(DERIVE, 'feeAdvSplit')}
   ${pick(CARD, /^const feeAccOk=/)}
 `;
@@ -184,7 +184,7 @@ function run(db, today) {
     const j = (...a) => a.map((v) => (v == null ? '' : v === true ? 1 : v === false ? 0 : v)).join('|');
     const state = (html) => !html ? '' : /больше долга|больше суммы/.test(html) ? 'over' : /аванс/.test(html) ? 'advance' : /сходится/.test(html) ? 'even' : /оплачено/.test(html) ? 'paid' : /частично/.test(html) ? 'partial' : '';
     // окно оплаты: заголовок, строки, ошибки
-    function dlg(c, edit) {
+    function dlg(c, edit, pre = null) {
       ${payHead}
       return { ms, debt, st, order, got, left, base, auto };
     }
@@ -212,7 +212,7 @@ function run(db, today) {
       // красная отметка по сроку оплаты с переносом первого месяца — решение заказчика 27.10.2026, п. В-6)
       months(c).forEach((m) => {
         const ch = feeCharge(c, m), p = feeGot(c, m);
-        out.months.push(j(c.id, m, t(ch), t(c.feePaid[m] || 0), t((c.feeAdvUse || {})[m] || 0), feeDue(c, m), p >= ch ? 'paid' : p > 0 ? 'partial' : 'unpaid', p < ch && feeDue(c, m) < TODAY));
+        out.months.push(j(c.id, m, t(ch), t(feePaidIn(c, m)), t((c.feeAdvUse || {})[m] || 0), feeDue(c, m), p >= ch ? 'paid' : p > 0 ? 'partial' : 'unpaid', p < ch && feeDue(c, m) < TODAY));
       });
       if (c.feeDebt > 0) {
         ${waFee}

@@ -160,13 +160,17 @@ export function contractorFees(
 ): ContractorFees {
   const months = feeMonths(c, today);
   const paid = paidByMonth(payments);
-  const paidOf = (m: YearMonth) => paid.get(m) ?? 0;
   const charges = new Map(months.map((m) => [m, feeCharge(c, m)]));
+  const chargeOf = (m: YearMonth) => charges.get(m) ?? feeCharge(c, m);
+  // Аудит 06.12, Н-3 (прототип v196 `feePaidIn`, `feeOver`): оплачено за месяц больше начисленного
+  // (ставку снизили задним числом, месяц в паузе) — в месяце засчитывается начисленное, излишек — в аванс.
+  const paidOf = (m: YearMonth) => Math.min(paid.get(m) ?? 0, chargeOf(m));
+  const over = [...paid].reduce((a, [m, x]) => a + Math.max(0, x - chargeOf(m)), 0);
   const split = advanceSplit(
     months,
-    (m) => charges.get(m)!,
+    chargeOf,
     paidOf,
-    payments.reduce((a, p) => a + paymentAdvance(p), 0),
+    payments.reduce((a, p) => a + paymentAdvance(p), 0) + over,
   );
   let debt = 0;
   const rows = months.map((month): FeeMonth => {

@@ -245,6 +245,8 @@ export const TAX_MONEY_TEXTS = {
   // Карточка отчёта: суммы, график оплаты, деньги контрагента
   'report.money.self_paid': { ru: 'оплатил контрагент сам: {amount}', section: R },
   'report.money.over': { ru: '+{amount} пеня/переплата', section: R },
+  // Аудит 06.12, Н-1 (прототип v196 report-card.js, r.overSelf)
+  'report.money.over_self': { ru: 'Переплата контрагента в бюджет: {amount}', section: R },
   'report.money.pay_overdue': { ru: 'срок оплаты прошёл', section: R },
   'report.money.pay_due': { ru: 'Срок оплаты', section: R },
   'report.money.funds': { ru: 'Деньги контрагента', section: R },
@@ -278,9 +280,23 @@ export const TAX_MONEY_TEXTS = {
   'money.pay.date': { ru: 'Дата оплаты', section: S },
   'money.pay.amount': { ru: 'Оплачено в бюджет, сом', section: S },
   'money.pay.amount_hint': {
-    ru: 'С пеней — можно больше',
+    ru: 'С пеней — можно больше: сверх суммы к уплате — только из свободного остатка',
     section: S,
   },
+  // Ключ повтора (аудит 06.12, Н-4 и Н-82): общий для поступления, оплат за обслуживание, проекта и услуги.
+  'err.request_key_conflict': {
+    ru: 'Этот запрос уже выполнен с другими данными. Обновите страницу',
+    section: E,
+  },
+  // «Со счёта» (аудит 06.12, Н-81; прототип v196 payDlg, accLabel)
+  'money.pay.account': { ru: 'Со счёта', section: S },
+  'money.pay.account_hint': {
+    ru: 'Деньги этого контрагента лежат на нескольких счетах',
+    section: S,
+  },
+  'money.pay.account_org': { ru: 'Счёт организации · {amount}', section: S },
+  'money.pay.account_emp': { ru: 'Счёт {name} · {amount}', section: S },
+  'money.pay.account_emp_none': { ru: 'Счёт сотрудника · {amount}', section: S },
   'money.pay.file': { ru: 'Платёжное поручение', section: S },
   'money.pay.file_need': {
     ru: 'Для этого контрагента файл обязателен: чек или квитанция об оплате в бюджет',

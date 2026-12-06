@@ -16,6 +16,7 @@ import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from './client';
 import type { FileListPart } from './files';
+import { createdByMe, replayed, requestBody } from './request-key';
 import { writeHistory, type HistoryEntry } from './history';
 import { MoneyRefusedError } from './money-tax';
 import { orgMenuSettings } from './org';
@@ -62,6 +63,8 @@ export interface ProjectPaymentInput {
   amount: Tyiyn;
   date: IsoDate;
   note: string;
+  /** Ключ повтора от окна (аудит 06.12, Н-82): повтор с ним отвечает первой записью. */
+  requestKey?: string | null;
 }
 
 /**
@@ -76,6 +79,28 @@ export async function addProjectPayment(
   ctx: { today: IsoDate },
 ): Promise<{ id: string }> {
   const plan = project.plan === null ? null : Number(project.plan);
+  // Повтор по ключу (Н-82) — под блокировкой, которую взял вызывающий.
+  if (input.requestKey) {
+    const [found] = await tx
+      .select({
+        id: projectPayments.id,
+        mine: createdByMe(projectPayments.createdBy),
+        owner: projectPayments.projectId,
+        amount: projectPayments.amount,
+        date: projectPayments.paidOn,
+        note: projectPayments.note,
+      })
+      .from(projectPayments)
+      .where(eq(projectPayments.requestKey, input.requestKey));
+    if (found) {
+      const body = (x: { owner: string; amount: number; date: string; note: string }) =>
+        requestBody([x.owner, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX)]);
+      return replayed(
+        { ...found, body: body({ ...found, amount: Number(found.amount) }) },
+        body({ owner: project.id, amount: input.amount, date: input.date, note: input.note }),
+      )!;
+    }
+  }
   const paid = await projectPaid(tx, project.id);
   const refusal = projectPayRefusal({ status: project.status as ProjectStatus, plan, paid });
   if (refusal) throw refuse(refusal, 409);
@@ -90,6 +115,7 @@ export async function addProjectPayment(
       amount: input.amount,
       paidOn: input.date,
       note,
+      requestKey: input.requestKey ?? null,
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,
     })

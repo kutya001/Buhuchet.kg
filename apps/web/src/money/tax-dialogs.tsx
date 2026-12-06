@@ -9,6 +9,7 @@ import {
   monthOf,
   parseSom,
   paymentDefaults,
+  paymentFreeShort,
   paymentProblem,
   pluralForm,
 } from '@buhuchet/domain';
@@ -34,6 +35,8 @@ import {
   Pill,
   RecordChangedNotice,
   useToast,
+  FormFooter,
+  FilesPickInput,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
@@ -54,6 +57,7 @@ import {
   receiptFormQuery,
   uploadMoneyFiles,
 } from './tax-data';
+import { useRequestKey } from './request-key';
 
 /*
  * Окна денег по отчётам (задача 2.19; ТЗ «Отчеты для сдачи» → «Оплата налога»; прототип
@@ -66,53 +70,6 @@ const todayBishkek = () => bishkekDate(new Date());
 /** Поле, к которому относится отказ сервера (`details.field`). */
 const fieldOf = (details: unknown): string | undefined =>
   (details as { field?: string } | undefined)?.field;
-
-function Footer({
-  label,
-  icon,
-  busy,
-  onClose,
-  onOk,
-  cancel,
-}: {
-  label: string;
-  icon: 'wallet' | 'download';
-  busy: boolean;
-  onClose: () => void;
-  onOk: () => void;
-  cancel: string;
-}) {
-  return (
-    <>
-      <button type="button" className={buttonClass('ghost')} onClick={onClose}>
-        {cancel}
-      </button>
-      <button
-        type="button"
-        data-money-ok=""
-        className={buttonClass('cta')}
-        disabled={busy}
-        onClick={onOk}
-      >
-        <Icon name={icon} size="sm" />
-        {label}
-      </button>
-    </>
-  );
-}
-
-function FilesInput({ control, onPick }: { control: object; onPick: (files: File[]) => void }) {
-  return (
-    <input
-      {...control}
-      type="file"
-      multiple
-      data-money-files=""
-      className={inputClass({ file: true })}
-      onChange={(e) => onPick([...(e.target.files ?? [])])}
-    />
-  );
-}
 
 /* ───────────── «Оплата налога в бюджет» ───────────── */
 
@@ -161,12 +118,32 @@ export function PaymentDialog({
   // «Из файлов контрагента» (доработки 16.11.2026, блок 2, пункт 9; прототип v124 `payDlg`): прикрепятся
   // ссылкой к оплате после её записи.
   const [links, setLinks] = useState<PickedLink[]>([]);
-  const [errors, setErrors] = useState<{ date?: string; amount?: string; files?: string }>({});
+  const [errors, setErrors] = useState<{
+    date?: string;
+    amount?: string;
+    account?: string;
+    files?: string;
+  }>({});
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   // «Файл при оплате налога: обязательно требовать» (доработки 05.12.2026; прототип v194 payDlg): без
   // нового файла или «Из файлов контрагента» оплата не сохраняется, и «Оплатил контрагент сам» тоже.
   const needFile = !!card.money?.needPayFile;
+  // Аудит 06.12, Н-2 и Н-81 (прототип v196 payDlg): сверх нужного на отчёт — только из свободного
+  // остатка; деньги на нескольких счетах — «Со счёта», по умолчанию первый (cpPayAcc).
+  const accounts = card.money?.accounts ?? [];
+  const [account, setAccount] = useState(accounts[0]?.account ?? null);
+  const over = {
+    need: Math.max(0, (card.amount ?? 0) - card.paid),
+    free: card.money?.free ?? 0,
+  };
+  const accountLabel = (a: (typeof accounts)[number]) => {
+    const amount = formatSomWithUnit(a.amount);
+    if (a.account === 'org') return t('money.pay.account_org', { amount });
+    return a.name
+      ? t('money.pay.account_emp', { name: a.name, amount })
+      : t('money.pay.account_emp_none', { amount });
+  };
 
   const notEnough = () =>
     card.funds?.state === 'short'
@@ -178,10 +155,21 @@ export function PaymentDialog({
     const n = parseSom(amount);
     // «Частичная оплата налога» выключена — не меньше суммы окна по умолчанию (прототип v195 payDlg).
     const whole = partPay ? null : defaults.amount;
-    const problem = paymentProblem(n ?? 0, self, card.funds, available, whole);
+    const problem = paymentProblem(n ?? 0, self, card.funds, available, whole, over);
     if (problem === 'amount_required') return setErrors({ amount: t('money.amount_invalid') });
     if (problem === 'partial_off') return setErrors({ amount: t('err.payment_partial_off') });
     if (problem === 'not_enough') return setErrors({ amount: notEnough() });
+    if (problem === 'free_short')
+      return setErrors({
+        amount: t('err.payment_free_short', {
+          amount: formatSomWithUnit(paymentFreeShort(n!, over)),
+        }),
+      });
+    const from = accounts.find((a) => a.account === account);
+    if (!self && accounts.length > 1 && from && n! > from.amount)
+      return setErrors({
+        account: t('err.payment_account_short', { amount: formatSomWithUnit(from.amount) }),
+      });
     const bad = pickedMoneyFilesProblem(t, errorText, picked);
     if (bad) return setErrors({ files: bad });
     if (needFile && picked.length === 0 && links.length === 0)
@@ -196,6 +184,7 @@ export function PaymentDialog({
           date,
           self,
           files: canUpload ? picked.length + links.length : 0,
+          account: self ? null : account,
         },
       }),
     );
@@ -223,7 +212,7 @@ export function PaymentDialog({
     if (isRecordChanged(res.error)) return setChanged(true);
     const message = errorText(res.error);
     const field = fieldOf(res.error.details);
-    if (field === 'date' || field === 'amount' || field === 'files')
+    if (field === 'date' || field === 'amount' || field === 'account' || field === 'files')
       return setErrors({ [field]: message });
     toast(message, { bad: true });
   };
@@ -237,12 +226,13 @@ export function PaymentDialog({
       title={t('money.pay.title')}
       sub={reportSub(card)}
       footer={
-        <Footer
+        <FormFooter
+          okAttr="data-money-ok"
           label={t('money.pay.ok')}
           icon="wallet"
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
           cancel={t('btn.cancel')}
         />
       }
@@ -323,11 +313,39 @@ export function PaymentDialog({
                 value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value);
-                  setErrors((x) => ({ ...x, amount: undefined }));
+                  setErrors((x) => ({ ...x, amount: undefined, account: undefined }));
                 }}
               />
             )}
           </Field>
+          {accounts.length > 1 && !self ? (
+            <Field
+              id={`${id}-account`}
+              label={t('money.pay.account')}
+              required
+              hint={t('money.pay.account_hint')}
+              error={errors.account}
+            >
+              {(control) => (
+                <select
+                  {...control}
+                  data-payment-account=""
+                  className={`${inputClass()} cursor-pointer`}
+                  value={account ?? ''}
+                  onChange={(e) => {
+                    setAccount(e.target.value);
+                    setErrors((x) => ({ ...x, account: undefined }));
+                  }}
+                >
+                  {accounts.map((a) => (
+                    <option key={a.account} value={a.account}>
+                      {accountLabel(a)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          ) : null}
           {canUpload ? (
             <Field
               id={`${id}-files`}
@@ -347,7 +365,8 @@ export function PaymentDialog({
                       setErrors((x) => ({ ...x, files: undefined }));
                     }}
                   />
-                  <FilesInput
+                  <FilesPickInput
+                    attr="data-money-files"
                     control={control}
                     onPick={(f) => {
                       setPicked(f);
@@ -537,6 +556,7 @@ function ReceiptModal({
   edit: ReceiptEdit | null;
   onOpenOperation: ((id: string) => void) | null;
 }) {
+  const requestKey = useRequestKey(open);
   const toast = useToast();
   const errorText = useErrorText();
   const id = useId();
@@ -781,6 +801,7 @@ function ReceiptModal({
           rows: rowsOut(),
           ...(feeDetail > 0 ? { fee: feeOut() } : {}),
           files: picked.length + links.length + (receipt ? 1 : 0),
+          requestKey,
         },
       }),
     );
@@ -841,12 +862,13 @@ function ReceiptModal({
       title={t(edit ? 'fin.in_edit.title' : 'money.in.title')}
       sub={sub}
       footer={
-        <Footer
+        <FormFooter
+          okAttr="data-money-ok"
           label={t(edit ? 'btn.save' : 'money.in.ok')}
           icon={edit ? 'wallet' : 'download'}
           busy={busy || !form}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
           cancel={t('btn.cancel')}
         />
       }
@@ -1168,7 +1190,8 @@ function ReceiptModal({
                       }}
                     />
                   ) : null}
-                  <FilesInput
+                  <FilesPickInput
+                    attr="data-money-files"
                     control={control}
                     onPick={(f) => {
                       setPicked(f);

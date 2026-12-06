@@ -1,4 +1,10 @@
-import { formatText, UI_TEXTS, type ListQuery, type Translate } from '@buhuchet/domain';
+import {
+  formatText,
+  RequestKeyConflictError,
+  UI_TEXTS,
+  type ListQuery,
+  type Translate,
+} from '@buhuchet/domain';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext, type OrgContext } from './context';
@@ -541,5 +547,49 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание:
           .values({ orgId: a.orgId, contractorId: cpPay, amount: 1, paidOn: TODAY, toKind: 'org' }),
       ),
     ).rejects.toThrow();
+  });
+
+  it('аудит 06.12, Н-4: повтор с тем же ключом не пишет вторую оплату; другой запрос с ключом — отказ', async () => {
+    const cp = await inA((tx) =>
+      createContractor(
+        tx,
+        a.orgId,
+        fields({ name: 'ОсОО «Повтор»', inn: '01503198700099' }),
+        TARIFF,
+      ),
+    );
+    await db.admin.db
+      .update(contractors)
+      .set({ createdAt: new Date('2026-06-20T10:00:00+06:00') })
+      .where(eq(contractors.id, cp));
+    const requestKey = crypto.randomUUID();
+    const input = {
+      amount: som(30_000),
+      allocation: [{ month: '2026-09', amount: som(30_000) }],
+      requestKey,
+    };
+    const first = await pay(cp, input);
+    expect(await pay(cp, input)).toEqual(first);
+    const rows = await inA((tx) =>
+      tx.select().from(feePayments).where(eq(feePayments.contractorId, cp)),
+    );
+    expect(rows).toHaveLength(1);
+    await expect(pay(cp, { ...input, amount: som(31_000) })).rejects.toBeInstanceOf(
+      RequestKeyConflictError,
+    );
+    await expect(pay(cpDebt, input)).rejects.toBeInstanceOf(RequestKeyConflictError);
+    // Ключ — в своей организации: у другой тот же ключ ничего не находит.
+    const other = await inB((tx) =>
+      createFeePayment(
+        tx,
+        cpB,
+        { amount: som(1_000), date: TODAY, to: 'org', allocation: [], note: '', requestKey },
+        ctx,
+      ),
+    );
+    expect(other.id).not.toBe(first.id);
+    // Ключ не пишется в историю.
+    const hist = await inA((tx) => readHistory(tx, 'fee_payment', first.id));
+    expect(JSON.stringify(hist)).not.toContain(requestKey);
   });
 });

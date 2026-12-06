@@ -87,6 +87,9 @@ export function MyWalletsBox({ holderDefault }: { holderDefault: string }) {
   const codes = useQuery(phoneCodesQuery);
   const [dialog, setDialog] = useState<{ wallet: Wallet | null } | null>(null);
   const [removing, setRemoving] = useState<Wallet | null>(null);
+  // Аудит 06.12, Н-6: пока идёт «Сделать основным», ссылки не нажимаются — второе нажатие не получает
+  // «Запись изменена другим пользователем».
+  const [mainBusy, setMainBusy] = useState<string | null>(null);
 
   if (wallets.isError || banks.isError || codes.isError) {
     return <Note tone="bad">{t('money.load_error')}</Note>;
@@ -105,15 +108,21 @@ export function MyWalletsBox({ holderDefault }: { holderDefault: string }) {
   };
 
   const makeMain = async (w: Wallet) => {
+    if (mainBusy) return;
     const { id, version, ...rest } = w;
-    done(
-      await callApi(() =>
-        api.api.profile.wallets[':id'].$patch({
-          param: { id },
-          json: { ...rest, isMain: true, version },
-        }),
-      ),
-    );
+    setMainBusy(id);
+    try {
+      done(
+        await callApi(() =>
+          api.api.profile.wallets[':id'].$patch({
+            param: { id },
+            json: { ...rest, isMain: true, version },
+          }),
+        ),
+      );
+    } finally {
+      setMainBusy(null);
+    }
   };
 
   const remove = async (w: Wallet) => {
@@ -174,6 +183,9 @@ export function MyWalletsBox({ holderDefault }: { holderDefault: string }) {
                 <button
                   type="button"
                   className={linkButtonClass()}
+                  disabled={mainBusy !== null}
+                  aria-busy={mainBusy === w.id}
+                  data-wallet-make-main=""
                   onClick={() => void makeMain(w)}
                 >
                   {t('money.wallets.make_main')}

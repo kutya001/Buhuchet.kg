@@ -59,7 +59,14 @@ import {
   taxRegimes,
 } from './schema';
 import type { FileListPart } from './files';
-import { FUNDS_STATE, PAYMENT_STATUS, RECEIVED, REPORT_MONEY, rmField } from './money-tax';
+import {
+  FUNDS_STATE,
+  NO_REPORT_MONEY,
+  PAYMENT_STATUS,
+  RECEIVED,
+  reportMoney,
+  rmField,
+} from './money-tax';
 import { dateLiteral, dictLiteral, monthLiteral, textLiteral } from './sql-text';
 import type { AuditRecord } from './staff';
 import { readStatusHistory, type StatusHistoryItem } from './status';
@@ -177,8 +184,8 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
   return sql`jsonb_to_record(${JSON.stringify(record)}::jsonb) as lt(${sql.raw(fields.join(', '))})`;
 }
 
-/** Отчёты со справочными названиями, назначением, ответственным и записью текстов `lt`. */
-function fromReports(tx: Tx, fields: object, texts: SQL) {
+/** Отчёты со справочными названиями, назначением и ответственным — без денег и текстов. */
+function joinReports(tx: Tx, fields: object) {
   return tx
     .select(fields as Record<string, SQL>)
     .from(reports)
@@ -194,9 +201,29 @@ function fromReports(tx: Tx, fields: object, texts: SQL) {
     .leftJoin(confirmer, eq(confirmer.userId, reports.confirmedBy))
     .leftJoin(creator, eq(creator.userId, reports.createdBy))
     .leftJoin(updater, eq(updater.userId, reports.updatedBy))
-    .leftJoin(REPORT_MONEY, sql`${rmField('id')} = ${reports.id}`)
-    .innerJoin(texts, sql`true`)
     .$dynamic();
+}
+
+/**
+ * Сверка денег `rm` для отчётов, отобранных `where` (аудит 06.12, Н-11): только по их контрагентам,
+ * а без «Учёта оплаты налогов» — пустая (денежных столбцов на экране нет). Раньше каждый запрос считал
+ * резерв по всем отчётам и операциям организации.
+ */
+function moneyFor(tx: Tx, where: SQL | undefined, taxpay: boolean): SQL {
+  if (!taxpay) return NO_REPORT_MONEY;
+  return reportMoney(
+    joinReports(tx, { id: reports.contractorId })
+      .where(where)
+      .groupBy(reports.contractorId)
+      .getSQL(),
+  );
+}
+
+/** Отчёты со справочными названиями, назначением, ответственным, сверкой денег `money` и текстами `lt`. */
+function fromReports(tx: Tx, fields: object, texts: SQL, money: SQL) {
+  return joinReports(tx, fields)
+    .leftJoin(money, sql`${rmField('id')} = ${reports.id}`)
+    .innerJoin(texts, sql`true`);
 }
 
 /** Месяц срока сдачи `YYYY-MM`. */
@@ -1153,9 +1180,9 @@ const columnsOf = (o: ReportListOptions) =>
 const DEFAULT_SORT = { key: 'createdAt', dir: 'desc' } as const;
 
 const listFrom =
-  (tx: Tx, texts: SQL): ListFrom =>
+  (tx: Tx, texts: SQL, money: SQL): ListFrom =>
   (fields) =>
-    fromReports(tx, fields, texts);
+    fromReports(tx, fields, texts, money);
 
 /** Страница списка отчётов: по умолчанию — по сроку сдачи (прототип repGrid: sort due). */
 export async function listReportsPage(
@@ -1165,14 +1192,16 @@ export async function listReportsPage(
 ): Promise<ListPageResult<ReportRow>> {
   const texts = await listTexts(tx, o.t, o.today);
   const fields = rowFields(o.today, o.taxpay);
+  const scope = listScope(o);
+  const money = moneyFor(tx, scope, o.taxpay);
   const page = await selectListPage({
     query,
     columns: columnsOf(o),
     natural: REPORT_NATURAL,
     defaultSort: DEFAULT_SORT,
-    scope: listScope(o),
+    scope,
     select: ({ window, where, orderBy, limit, offset }) =>
-      fromReports(tx, { ...fields, ...window } as typeof fields & ListWindowFields, texts)
+      fromReports(tx, { ...fields, ...window } as typeof fields & ListWindowFields, texts, money)
         .where(where)
         .orderBy(...orderBy)
         .limit(limit)
@@ -1183,7 +1212,7 @@ export async function listReportsPage(
           listGroups: string[] | null;
         })[]
       >,
-    from: listFrom(tx, texts),
+    from: listFrom(tx, texts, money),
   });
   return { ...page, rows: page.rows.map((r) => toRow(r as RowData)) };
 }
@@ -1191,11 +1220,12 @@ export async function listReportsPage(
 /** Значения столбца для фильтра-галочек — в той же области и вкладке. */
 export async function listReportValues(tx: Tx, key: string, o: ReportListOptions, q?: string) {
   const texts = await listTexts(tx, o.t, o.today);
+  const scope = listScope(o);
   return selectListValues({
     columns: columnsOf(o),
     key,
-    scope: listScope(o),
-    from: listFrom(tx, texts),
+    scope,
+    from: listFrom(tx, texts, moneyFor(tx, scope, o.taxpay && MONEY_KEYS.has(key))),
     q,
   });
 }
@@ -1208,15 +1238,38 @@ export async function exportReports(
   o: ReportListOptions,
 ) {
   const texts = await listTexts(tx, o.t, o.today);
+  const scope = listScope(o);
   return selectListExport({
     query,
     columns: columnsOf(o),
     keys,
     natural: REPORT_NATURAL,
     defaultSort: DEFAULT_SORT,
-    scope: listScope(o),
-    from: listFrom(tx, texts),
+    scope,
+    from: listFrom(tx, texts, moneyFor(tx, scope, o.taxpay && exportNeedsMoney(query, keys))),
   });
+}
+
+/** Столбцы списка, которым нужна сверка `rm`: «Получено от контрагента» и «Деньги (сверка)». */
+const MONEY_KEYS: ReadonlySet<string> = new Set(['received', 'funds']);
+
+/**
+ * Выгрузке нужна сверка, только если денежный столбец выгружается или участвует в поиске, фильтре,
+ * сортировке, группах или итогах (Н-11). Поиск без списка столбцов идёт по всем — нужна.
+ */
+export function exportNeedsMoney(query: ListQuery, keys: readonly string[]): boolean {
+  const used = [
+    ...keys,
+    ...Object.keys(query.filters),
+    ...(query.sort ? [query.sort.key] : []),
+    ...(query.group ?? []),
+    ...Object.keys(query.agg ?? {}),
+    ...(query.search ? query.search.keys : []),
+  ];
+  return (
+    (query.search !== undefined && query.search.keys.length === 0) ||
+    used.some((k) => MONEY_KEYS.has(k))
+  );
 }
 
 /**
@@ -1549,14 +1602,18 @@ export async function upcomingReports(
   o: { t: ListTexts; today: IsoDate; scope: SQL | undefined; taxpay: boolean; limit: number },
 ): Promise<ReportRow[]> {
   const texts = await listTexts(tx, o.t, o.today);
-  const rows = await fromReports(tx, rowFields(o.today, o.taxpay), texts)
-    .where(
-      and(
-        eq(reports.superseded, false),
-        o.scope,
-        sql`${contractors.serviceStatus} <> 'paused' and ${reports.act} <> 'pay' and ${OPEN} and ${reports.dueDate} >= ${dateLiteral(o.today)}`,
-      ),
-    )
+  const where = and(
+    eq(reports.superseded, false),
+    o.scope,
+    sql`${contractors.serviceStatus} <> 'paused' and ${reports.act} <> 'pay' and ${OPEN} and ${reports.dueDate} >= ${dateLiteral(o.today)}`,
+  );
+  const rows = await fromReports(
+    tx,
+    rowFields(o.today, o.taxpay),
+    texts,
+    moneyFor(tx, where, o.taxpay),
+  )
+    .where(where)
     .orderBy(asc(reports.dueDate), asc(reports.createdAt), asc(reports.id))
     .limit(o.limit);
   return rows.map((r) => toRow(r as RowData));
@@ -1632,9 +1689,13 @@ export async function getReportRow(
   o: { t: ListTexts; today: IsoDate; scope: SQL | undefined; taxpay?: boolean },
 ): Promise<ReportRow | null> {
   const texts = await listTexts(tx, o.t, o.today);
-  const [row] = await fromReports(tx, rowFields(o.today, o.taxpay ?? false), texts).where(
-    and(eq(reports.id, id), o.scope),
-  );
+  const where = and(eq(reports.id, id), o.scope);
+  const [row] = await fromReports(
+    tx,
+    rowFields(o.today, o.taxpay ?? false),
+    texts,
+    moneyFor(tx, where, true),
+  ).where(where);
   return row ? toRow(row as RowData) : null;
 }
 
@@ -1702,6 +1763,8 @@ export async function getReportCard(
       assignmentEnded: assignments.endedOn,
     },
     texts,
+    // Одна карточка — сверка по одному контрагенту, при любом «Учёте оплаты» (поля строки как раньше).
+    moneyFor(tx, and(eq(reports.id, id), o.scope), true),
   ).where(and(eq(reports.id, id), o.scope));
   if (!row) return null;
   const base = toRow(row as RowData);

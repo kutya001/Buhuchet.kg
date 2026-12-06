@@ -590,3 +590,132 @@ test.describe('Доработки 05.12: обязательный файл пр�
       .toEqual([[kept, true]]);
   });
 });
+
+test.describe('Исправления по аудиту 06.12. Этап 1: деньги (Н-81, П8)', () => {
+  test('(Н-81) деньги контрагента на двух счетах: в окне «Оплата налога в бюджет» — «Со счёта» с остатками; оплатили со счёта сотрудника — у него ничего не осталось, на счёте организации остаток прежний', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Сосчёта');
+    const name = `ОсОО «${word}»`;
+    const cp = await newContractor(request, origin, { name });
+    // «Деньги на налоги переводит» — на счёт организации: поступление ложится туда.
+    const got = await request.get(`/api/contractors/${cp.id}/money`, { maxRetries: 2 });
+    expect(got.status(), await got.text()).toBe(200);
+    const { version } = ((await got.json()) as { contractor: { version: number } }).contractor;
+    const set = await request.patch(`/api/contractors/${cp.id}/money-settings`, {
+      headers: { origin },
+      data: { version, paysTo: 'org' },
+    });
+    expect(set.status(), await set.text()).toBe(200);
+    const nds = await manualReport(request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'nds',
+      month: '2026-09-01',
+      due: '2030-01-15',
+    });
+    await setAmount(request, origin, nds, 600_000);
+    await receive(request, origin, cp.id, 1_000_000);
+    // 6 000 сом — на счёт ответственного («Перевод на счёт сотрудника»).
+    const form = await request.get(`/api/contractors/${cp.id}/transfer-form`, { maxRetries: 2 });
+    expect(form.status(), await form.text()).toBe(200);
+    const target = (
+      (await form.json()) as { targets: { id: string; responsible: boolean }[] }
+    ).targets.find((x) => x.responsible)!;
+    const xfer = await request.post(`/api/contractors/${cp.id}/transfers`, {
+      headers: { origin },
+      data: { to: target.id, amount: 600_000, date: today() },
+    });
+    expect(xfer.status(), await xfer.text()).toBe(201);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openList(page, isMobile, word);
+    const card = await openCard(page, nds, name, 'НДС');
+    await card.locator('[data-report-button="pay"]').click();
+    const pay = page.getByRole('dialog', { name: 'Оплата налога в бюджет' });
+    await expect(pay.locator('[data-payment-self] input')).not.toBeChecked();
+    const account = pay.locator('[data-payment-account]');
+    await expect(account.locator('option')).toHaveCount(2);
+    await expect(account.locator('option').filter({ hasText: 'Счёт организации' })).toHaveText(
+      som('^Счёт организации · 4 000 сом$'),
+    );
+    const emp = account.locator('option').filter({ hasNotText: 'Счёт организации' });
+    await expect(emp).toHaveText(som('^Счёт .+ · 6 000 сом$'));
+    // Первым выбран счёт сотрудника (прототип `cpAccs`); с «Оплатил контрагент сам» строки нет.
+    await expect(account).toHaveValue((await emp.getAttribute('value'))!);
+    await pay.locator('[data-payment-self] input').check();
+    await expect(account).toBeHidden();
+    await pay.locator('[data-payment-self] input').uncheck();
+    await account.selectOption((await emp.getAttribute('value'))!);
+    await pay.locator('[data-money-ok]').click();
+    await expect(pay).toBeHidden();
+    await expect(sum(card, 'Оплачено')).toContainText(som('6 000 сом'));
+
+    // Остатки после оплаты: денег контрагента 4 000 сом, и все — на счёте организации (сколько можно
+    // перевести сотруднику), то есть у сотрудника ничего не осталось.
+    expect((await balanceOf(request, cp.id)).available).toBe(400_000);
+    const left = await request.get(`/api/contractors/${cp.id}/transfer-form`, { maxRetries: 2 });
+    expect(left.status(), await left.text()).toBe(200);
+    expect(((await left.json()) as { max: number }).max).toBe(400_000);
+  });
+
+  test('(Н-1, П1) контрагент сам оплатил 10 000 сом, уточнённый снизил налог до 6 000 сом: на счёт ничего не вернулось, в карточке — «Переплата контрагента в бюджет: 4 000 сом», в истории — «платил сам, на счёт не зачисляется»', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Самплатил');
+    const name = `ОсОО «${word}»`;
+    const cp = await newContractor(request, origin, { name });
+    const nds = await manualReport(request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'nds',
+      month: '2026-09-01',
+      due: '2030-01-15',
+    });
+    await setAmount(request, origin, nds, 1_000_000);
+    const paid = await request.post(`/api/reports/${nds}/payments`, {
+      headers: { origin },
+      data: {
+        version: (await cardOf(request, nds)).version,
+        amount: 1_000_000,
+        date: today(),
+        self: true,
+      },
+    });
+    expect(paid.status(), await paid.text()).toBe(200);
+    const submitted = await request.post(`/api/reports/${nds}/submit`, {
+      headers: { origin },
+      data: { version: (await cardOf(request, nds)).version, date: today() },
+    });
+    expect(submitted.status(), await submitted.text()).toBe(200);
+    const created = await request.post(`/api/reports/${nds}/revision`, {
+      headers: { origin },
+      data: { version: (await cardOf(request, nds)).version },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const rev = ((await created.json()) as { id: string }).id;
+    const done = await request.post(`/api/reports/${rev}/submit`, {
+      headers: { origin },
+      data: { version: (await cardOf(request, rev)).version, date: today(), amount: 600_000 },
+    });
+    expect(done.status(), await done.text()).toBe(200);
+    // Денег контрагента на счетах не прибавилось.
+    expect((await balanceOf(request, cp.id)).available).toBe(0);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openList(page, isMobile, word);
+    const card = await openCard(page, rev, name, 'НДС');
+    await expect(sum(card, 'Оплачено')).toContainText(
+      som('Переплата контрагента в бюджет: 4 000 сом'),
+    );
+    await expect(card).toContainText(
+      som('Переплата контрагента в бюджет: 4 000 сом — платил сам, на счёт не зачисляется'),
+    );
+  });
+});

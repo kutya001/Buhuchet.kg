@@ -1324,6 +1324,13 @@
       "when": 1796570367326,
       "tag": "0188_audit_0612",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1796579601140,
+      "tag": "0189_audit_0612_money_fix",
+      "breakpoints": true
     }
   ]
 }

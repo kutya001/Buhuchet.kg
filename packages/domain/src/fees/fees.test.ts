@@ -382,6 +382,35 @@ describe('правила ТЗ на коротких примерах', () => {
     );
   });
 
+  it('аудит 06.12, Н-3: оплачено за месяц больше начисленного — излишек в аванс (прототип v196 feeOver)', () => {
+    const c = {
+      ...base,
+      start: '2026-09-01',
+      createdOn: '2026-09-01',
+      periods: [{ from: '2026-09', to: null }],
+      // Ставку снизили задним числом: сентябрь оплачен по 10 000, начислено 6 000.
+      tariffs: [{ amount: 600000, period: 'M' as const, from: '2026-09' }],
+    };
+    const pay = { amount: 1000000, allocation: [{ month: '2026-09', amount: 1000000 }] };
+    const oct = contractorFees(c, [pay], '2026-10-05');
+    expect(oct.months.map((m) => [m.month, m.paid, m.fromAdvance, m.got, m.status])).toEqual([
+      ['2026-09', 600000, 0, 600000, 'paid'],
+      ['2026-10', 0, 400000, 400000, 'partial'],
+    ]);
+    expect(oct).toMatchObject({ advance: 0 });
+    // За месяц начислено 0 (ставка только с октября): оплата за него вся — аванс.
+    const later = {
+      ...c,
+      tariffs: [{ amount: 600000, period: 'M' as const, from: '2026-10' }],
+    };
+    const fees = contractorFees(later, [pay], '2026-10-05');
+    expect(fees.months.map((m) => [m.month, m.paid, m.fromAdvance])).toEqual([
+      ['2026-09', 0, 0],
+      ['2026-10', 0, 600000],
+    ]);
+    expect(fees.advance).toBe(400000);
+  });
+
   it('новая ставка: только со следующего месяца, не чаще раза в месяц, первая — с текущего', () => {
     const today = '2026-10-18';
     expect(tariffProblem([], 3000000, '2026-10', today)).toBeNull();

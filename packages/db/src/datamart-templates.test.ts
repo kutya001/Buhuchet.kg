@@ -656,6 +656,32 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     );
   });
 
+  it('«Должники»: оплата месяца сверх начисленного уходит в аванс и закрывает долг других месяцев (аудит 06.12, Н-3)', async () => {
+    const ledgers = await inDemo((tx) => feeLedgers(tx, { scope: undefined, today: TODAY }));
+    const [id, f] = [...ledgers].find(([, x]) => x.debt > 0)!;
+    const m = f.months.find((x) => x.due <= TODAY && x.charge - x.got > 0)!;
+    // Месяцу — начисленное и ещё весь долг контрагента сверху: излишек закрывает остальные месяцы.
+    await inDemo(async (tx) => {
+      const [p] = await tx
+        .insert(feePayments)
+        .values({ contractorId: id, amount: m.charge + f.debt, paidOn: TODAY, toKind: 'org' })
+        .returning({ id: feePayments.id });
+      await tx
+        .insert(feeAllocations)
+        .values({ paymentId: p!.id, month: `${m.month}-01`, amount: m.charge + f.debt });
+    });
+    const after = await inDemo((tx) => feeLedgers(tx, { scope: undefined, today: TODAY }));
+    expect(after.get(id)!.debt).toBe(0);
+    const r = await run('debtors', { date: TODAY });
+    expect(r.objs.map((x) => x.contractor_id)).not.toContain(id);
+    expect(r.objs.map((x) => [x.contractor_id, num(x.debt)]).sort()).toEqual(
+      [...after]
+        .filter(([, x]) => x.debt > 0)
+        .map(([k, x]) => [k, x.debt])
+        .sort(),
+    );
+  });
+
   it('«Финансовые операции»: действующие операции с датой в периоде, вид словами, сумма без части за обслуживание', async () => {
     const r = await run('money-operations', { date_from: '2026-10-01', date_to: '2026-10-31' });
     const own = await db.admin.db
