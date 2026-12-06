@@ -52,7 +52,7 @@ describe('условие отметки шага (прототип KB_EV, KB_MAP
   });
 
   it('событие, которое ещё не работает, и «первое использование» не меняют шаг разработчика', () => {
-    expect(kbStepRule({ id: 'cp1', evk: 'in.new' })).toBe(KB_STEP_RULES.cp1);
+    expect(kbStepRule({ id: 'cp1', evk: 'emp.notify' })).toBe(KB_STEP_RULES.cp1);
     expect(kbStepRule({ id: 'remind', evk: 'use' })).toBe(KB_STEP_RULES.remind);
     expect(kbStepRule({ id: 'tg', evk: 'state' })).toBe(KB_STEP_RULES.tg);
   });
@@ -65,7 +65,7 @@ describe('условие отметки шага (прототип KB_EV, KB_MAP
     expect(kbStepRule({ id: 'u1', evk: 'open', mod: 'reports' })).toEqual({ module: 'reports' });
     // Модуль ещё не сделан, события нет, условие в данных и первое использование задать нечем.
     expect(kbStepRule({ id: 'u1', evk: 'open', mod: 'fin' })).toBeUndefined();
-    expect(kbStepRule({ id: 'u1', evk: 'in.new', mod: 'cps' })).toBeUndefined();
+    expect(kbStepRule({ id: 'u1', evk: 'emp.notify', mod: 'cps' })).toBeUndefined();
     expect(kbStepRule({ id: 'u1', evk: 'state', mod: 'cps' })).toBeUndefined();
     expect(kbStepRule({ id: 'u1', evk: 'use', mod: 'cps' })).toBeUndefined();
     expect(kbStepRule({ id: 'u1', evk: 'open' })).toBeUndefined();
@@ -73,9 +73,9 @@ describe('условие отметки шага (прототип KB_EV, KB_MAP
 
   it('какие условия работают', () => {
     expect(kbEventWorks('cp.new', false)).toBe(true);
-    expect(kbEventWorks('in.new', false)).toBe(false);
+    expect(kbEventWorks('emp.notify', false)).toBe(false);
     expect(kbEventWorks('use', false)).toBe(false);
     expect(kbEventWorks('hand', false)).toBe(true);
-    expect(kbEventWorks('in.new', true)).toBe(true);
+    expect(kbEventWorks('emp.notify', true)).toBe(true);
   });
 });

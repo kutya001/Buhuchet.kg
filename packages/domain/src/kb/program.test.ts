@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import refDB from '../../../../spec/data/refDB.json';
 import type { Feature, PermissionId } from '../roles/permissions';
 import type { KbCatalog, KbLevelDef, KbStepDef } from './catalog';
 import {
@@ -209,10 +210,20 @@ describe('программа обучения', () => {
     ).toBe(false);
     expect(kbStepVisible({ ...CATALOG.steps[0]!, active: false }, OWNER, RULES)).toBe(false);
     // Реестр работающих шагов продукта: «Добавить первого контрагента» (2.09) и «Загрузка из Excel»
-    // (2.16) есть, «Указать стоимость обслуживания» пока нет (задачи денег).
+    // (2.16) есть, «Выбрать режим и виды уведомлений» пока нет. Шаги денег и платы за обслуживание
+    // (Н-105 аудита 06.12) — все: 3 в «Контрагентах», 6 в «Деньгах на налоги», 3 в «Плате за обслуживание».
     expect(Object.keys(KB_STEP_RULES)).toContain('cp1');
     expect(Object.keys(KB_STEP_RULES)).toContain('import');
-    expect(Object.keys(KB_STEP_RULES)).not.toContain('tariff');
+    expect(Object.keys(KB_STEP_RULES)).not.toContain('nmode');
+    expect(Object.keys(KB_STEP_RULES)).toEqual(
+      expect.arrayContaining(
+        ['tariff', 'flags', 'balance', 'in', 'split', 'pay', 'bonus', 'journal', 'svc'].concat([
+          'debtors',
+          'feepay',
+          'feepause',
+        ]),
+      ),
+    );
     expect(
       kbStepVisible(
         CATALOG.steps.find((s) => s.id === 'profile')!,
@@ -496,5 +507,38 @@ describe('урок, экран шага, первое использование
     };
     expect(kbHitMark(dmshow, 'dm.run')).toBe('use');
     expect(kbHitMark(dmshow, 'dmshow')).toBeNull();
+  });
+});
+
+describe('Н-105 аудита 06.12: шаги денег в «Моём уровне» (справочник шагов refDB)', () => {
+  const ref = refDB as unknown as {
+    kbSteps: KbCatalog['steps'];
+    kbGroups: KbCatalog['groups'];
+  };
+  const real = { steps: ref.kbSteps, groups: ref.kbGroups };
+  const ids = (a: KbAccess, group: string) =>
+    kbProgram(real, a)
+      .find((g) => g.def.id === group)
+      ?.steps.map((s) => s.def.id) ?? [];
+
+  it('владелец с «Учётом оплаты налогов», «Платой за обслуживание», счетами и операциями — все шаги денег', () => {
+    const owner = access({
+      owner: true,
+      features: ['taxpay', 'fee', 'accounts', 'finops', 'projects'],
+      modules: ['home', 'cps', 'reports', 'fin', 'org', 'kb'],
+    });
+    expect(ids(owner, 'money')).toEqual(['in', 'split', 'pay', 'bonus', 'journal', 'svc']);
+    expect(ids(owner, 'fee')).toEqual(['debtors', 'feepay', 'feepause']);
+    expect(ids(owner, 'cps')).toEqual(expect.arrayContaining(['tariff', 'flags', 'balance']));
+  });
+
+  it('без функций денег — нет ни групп, ни тарифа; «Баланс…» остаётся', () => {
+    const owner = access({ owner: true, features: [], modules: ['home', 'cps', 'reports', 'fin'] });
+    expect(ids(owner, 'money')).toEqual([]);
+    expect(ids(owner, 'fee')).toEqual([]);
+    const cps = ids(owner, 'cps');
+    expect(cps).toContain('balance');
+    expect(cps).not.toContain('tariff');
+    expect(cps).not.toContain('flags');
   });
 });
