@@ -40,7 +40,8 @@ export function collectDurations(texts) {
   const sorted = Object.fromEntries(
     Object.keys(out)
       .sort()
-      .map((file) => [file, Math.round(out[file])]),
+      // Измеренный файл — не меньше 1 с: 0 раскладка считает «нет измерения».
+      .map((file) => [file, out[file] > 0 ? Math.max(1, Math.round(out[file])) : 0]),
   );
   return { durations: sorted, machines };
 }

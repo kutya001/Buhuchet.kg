@@ -167,8 +167,10 @@ export function summarize(machine, reports, { expected = [] } = {}) {
 
 /** Строка журнала с секундами файлов — её читает scripts/e2e-durations.mjs. */
 export function durationsLine(durations) {
+  // Десятые доли: файл из коротких тестов API (меньше полсекунды) не должен стать «0 с» — такой файл
+  // scripts/e2e-shard.mjs считает неизмеренным.
   const rounded = Object.fromEntries(
-    Object.entries(durations).map(([file, sec]) => [file, Math.round(sec)]),
+    Object.entries(durations).map(([file, sec]) => [file, Math.round(sec * 10) / 10]),
   );
   return `E2E_DURATIONS ${JSON.stringify(rounded)}`;
 }

@@ -167,11 +167,24 @@ test('длительности из журналов: строки E2E_DURATIONS
   const log1 =
     '2026-12-06T10:00:00.1Z ### Сквозные тесты\n2026-12-06T10:00:00.2Z E2E_DURATIONS {"a.spec.ts":120.4,"b.shared.spec.ts":30}';
   const log2 =
-    'E2E_DURATIONS {"a.spec.ts":10,"c.spec.ts":5}\nE2E_DURATIONS не json\nE2E_DURATIONS {"../x.ts":1,"d.spec.ts":"-3"}';
+    'E2E_DURATIONS {"a.spec.ts":10,"c.spec.ts":5,"e.spec.ts":0.3,"f.spec.ts":0}\nE2E_DURATIONS не json\nE2E_DURATIONS {"../x.ts":1,"d.spec.ts":"-3"}';
   const { durations, machines } = collectDurations([log1, log2]);
   assert.equal(machines, 3);
-  assert.deepEqual(durations, { 'a.spec.ts': 130, 'b.shared.spec.ts': 30, 'c.spec.ts': 5 });
-  assert.deepEqual(Object.keys(durations), ['a.spec.ts', 'b.shared.spec.ts', 'c.spec.ts']);
+  // Короткий файл — не меньше 1 с (0 раскладка считает «нет измерения»), ноль остаётся нулём.
+  assert.deepEqual(durations, {
+    'a.spec.ts': 130,
+    'b.shared.spec.ts': 30,
+    'c.spec.ts': 5,
+    'e.spec.ts': 1,
+    'f.spec.ts': 0,
+  });
+  assert.deepEqual(Object.keys(durations), [
+    'a.spec.ts',
+    'b.shared.spec.ts',
+    'c.spec.ts',
+    'e.spec.ts',
+    'f.spec.ts',
+  ]);
   assert.equal(collectDurations(['нет строк']).machines, 0);
 });
 
@@ -199,6 +212,12 @@ test('строка сводки E2E_DURATIONS читается обратно с
     ],
   };
   const line = durationsLine(summarize('1/6', { main: report }).durations);
+  assert.equal(line, 'E2E_DURATIONS {"a.spec.ts":61.4}');
   const log = `2026-12-06T18:00:00.0000000Z ${line}`;
   assert.deepEqual(collectDurations([log]), { durations: { 'a.spec.ts': 61 }, machines: 1 });
+  // Файл из коротких тестов API: в строке — десятые, в длительностях — 1 с, а не 0.
+  assert.equal(durationsLine({ 'b.spec.ts': 0.34 }), 'E2E_DURATIONS {"b.spec.ts":0.3}');
+  assert.deepEqual(collectDurations([durationsLine({ 'b.spec.ts': 0.34 })]).durations, {
+    'b.spec.ts': 1,
+  });
 });
