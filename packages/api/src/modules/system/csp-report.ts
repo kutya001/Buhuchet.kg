@@ -9,9 +9,11 @@ import type { AppEnv } from '../../env';
  * Отчёты браузера о нарушениях CSP страниц в режиме наблюдения (аудит 06.12.2026, Н-56, часть 1;
  * политика — apps/web/src/csp.ts). Без входа и без Origin (браузер шлёт отчёт сам, Origin у него есть
  * не всегда), поэтому метод ничего не меняет и ничего не хранит, кроме строки журнала сервера: вид
- * нарушения, что заблокировано бы (только схема и адрес сайта), страница и файл скрипта без ключей
- * и ИНН в адресе. Пределы: тело до `CSP_REPORT_MAX_BYTES`, с адреса и всего за час; сверх них отчёт
- * молча пропускается (браузеру ответ не важен).
+ * нарушения, что заблокировано бы (только схема и адрес сайта), страница и файл скрипта своего сайта
+ * без ключей и ИНН в адресе (у чужого файла — только схема и сайт). Отчёт не со своей страницы
+ * (чужой сайт может указать наш адрес в своём `report-uri`) пропускается до базы. Пределы: тело до
+ * `CSP_REPORT_MAX_BYTES`, всего за час и с адреса; сверх них отчёт молча пропускается (браузеру
+ * ответ не важен).
  */
 
 export const CSP_REPORT_MAX_BYTES = 16 * 1024;
@@ -74,31 +76,39 @@ export function cspBlocked(value: unknown): string {
   return url.host ? `${url.protocol}//${url.host}` : url.protocol;
 }
 
-function pageOf(value: unknown): string {
-  const url = urlOf(value);
-  return url ? cspPagePath(url.pathname) : 'other';
-}
+const isWeb = (url: URL) => url.protocol === 'https:' || url.protocol === 'http:';
 
-function sourceOf(value: unknown): string | null {
+/** Файл скрипта: у своего сайта — путь шаблоном, у чужого — только схема и сайт. */
+function sourceOf(value: unknown, own: ReadonlySet<string>): string | null {
   const url = urlOf(value);
   if (!url) return null;
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return url.protocol;
-  return `${url.protocol}//${url.host}${cspPagePath(url.pathname)}`.slice(0, 300);
+  if (!isWeb(url)) return url.protocol;
+  const site = `${url.protocol}//${url.host}`;
+  return own.has(url.host) ? `${site}${cspPagePath(url.pathname)}`.slice(0, 300) : site;
 }
 
 const wordOf = (value: unknown) => (typeof value === 'string' && WORD.test(value) ? value : null);
 
-function violationOf(r: Record<string, unknown>, keys: Record<keyof CspViolation, string>) {
+/** Нарушение со своей страницы (http(s) и свой сайт); с чужой или непонятной — `null`. */
+function violationOf(
+  r: Record<string, unknown>,
+  keys: Record<keyof CspViolation, string>,
+  own: ReadonlySet<string>,
+): CspViolation | null {
+  const page = urlOf(r[keys.page]);
+  if (!page || !isWeb(page) || !own.has(page.host)) return null;
   const line = r[keys.line];
   return {
     directive: wordOf(r[keys.directive]) ?? 'other',
     blocked: cspBlocked(r[keys.blocked]),
-    page: pageOf(r[keys.page]),
-    source: sourceOf(r[keys.source]),
+    page: cspPagePath(page.pathname),
+    source: sourceOf(r[keys.source], own),
     line: typeof line === 'number' && Number.isSafeInteger(line) && line >= 0 ? line : null,
     disposition: wordOf(r[keys.disposition]),
   };
 }
+
+const isViolation = (v: CspViolation | null): v is CspViolation => v !== null;
 
 const LEGACY_KEYS = {
   directive: 'effective-directive',
@@ -123,9 +133,10 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 /**
  * Нарушения из тела отчёта: `report-uri` (`{"csp-report": {...}}`) или Reporting API
- * (`[{ "type": "csp-violation", "body": {...} }]`); всё лишнее и непонятное пропускается.
+ * (`[{ "type": "csp-violation", "body": {...} }]`); всё лишнее, непонятное и не со своих страниц
+ * (`own` — сайты продукта, `host` с портом) пропускается.
  */
-export function parseCspReports(text: string): CspViolation[] {
+export function parseCspReports(text: string, own: ReadonlySet<string>): CspViolation[] {
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -139,7 +150,7 @@ export function parseCspReports(text: string): CspViolation[] {
       typeof r['effective-directive'] === 'string'
         ? r
         : { ...r, 'effective-directive': String(r['violated-directive'] ?? '').split(' ')[0] };
-    return [violationOf(legacy, LEGACY_KEYS)];
+    return [violationOf(legacy, LEGACY_KEYS, own)].filter(isViolation);
   }
   if (!Array.isArray(data)) return [];
   return data
@@ -147,7 +158,8 @@ export function parseCspReports(text: string): CspViolation[] {
     .map((x) => x.body)
     .filter(isRecord)
     .slice(0, CSP_REPORT_MAX_ITEMS)
-    .map((b) => violationOf(b, REPORTING_KEYS));
+    .map((b) => violationOf(b, REPORTING_KEYS, own))
+    .filter(isViolation);
 }
 
 export const cspReportRoute = createRoute({
@@ -169,12 +181,19 @@ export function cspReportHandler(
   deps: ApiDeps,
   limits: CspReportLimits = CSP_REPORT_LIMITS,
 ): RouteHandler<typeof cspReportRoute, AppEnv> {
+  const base = new URL(deps.config.APP_BASE_URL).host;
   return async (c) => {
-    const ip = await takeRateLimit(deps.db, limits.ip, clientIpSubject(c, deps, 'csp'));
-    if (!ip.ok) return c.body(null, 204);
+    // Свой сайт — адрес продукта и сайт, на который пришёл запрос (стенд, превью).
+    const own = new Set([base, new URL(c.req.url).host]);
+    const list = parseCspReports(await c.req.text(), own);
+    // Не со своих страниц — без обращения к базе; общий предел — раньше предела адреса, чтобы
+    // строк пределов не прибавлялось без общего потолка.
+    if (!list.length) return c.body(null, 204);
     const all = await takeRateLimit(deps.db, limits.all, 'all');
     if (!all.ok) return c.body(null, 204);
-    for (const csp of parseCspReports(await c.req.text())) {
+    const ip = await takeRateLimit(deps.db, limits.ip, clientIpSubject(c, deps, 'csp'));
+    if (!ip.ok) return c.body(null, 204);
+    for (const csp of list) {
       deps.logger.warn({ requestId: c.get('requestId'), csp }, 'CSP: нарушение (наблюдение)');
     }
     return c.body(null, 204);

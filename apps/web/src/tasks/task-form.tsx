@@ -224,8 +224,10 @@ export function TaskFormDialog({
     setBusy(true);
     const res = await callApi(() => api.api.tasks[':id'].$get({ param: { id: task.id } }));
     setBusy(false);
-    const fresh = res.ok ? Task.safeParse(res.data) : null;
-    if (!fresh?.success) return toast(t('err.unknown'), { bad: true });
+    // Отказ сервера — его причиной (Н-28); «Не получилось» — только непонятный ответ.
+    if (!res.ok) return toast(errorText(res.error), { bad: true });
+    const fresh = Task.safeParse(res.data);
+    if (!fresh.success) return toast(t('err.unknown'), { bad: true });
     setCurrent(fresh.data);
     setValues(
       initialTaskForm({ task: fresh.data, options, employeeId, today: bishkekDate(new Date()) }),

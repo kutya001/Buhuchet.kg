@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { search } from './admin';
-import { DEMO_PASSWORD, pickContractor, signIn } from './helpers';
+import { DEMO_PASSWORD, discardChanges, pickContractor, signIn } from './helpers';
 import { asOwner, manualReport, newContractor, reportsOf } from './reports';
 
 // «Кто что сдаёт», массовое назначение, «Календарь», «сменить» ответственного и перенос срока «Разового
@@ -270,6 +270,15 @@ test.describe('Этап 2: отчёты — «Кто что сдаёт», мас
       await expect(dialog).toBeHidden();
       await expect(cell).not.toBeChecked();
       expect((await reportsOf(request, cp.inn)).filter((r) => r.type.code === 'nds')).toEqual([]);
+    });
+
+    await test.step('выбрал «С прошлого периода» и «Отмена» — «Закрыть без сохранения?» (аудит 06.12, Н-27)', async () => {
+      await cell.click();
+      await dialog.locator('[data-mx-k="old"]').check();
+      await dialog.getByRole('button', { name: 'Отмена' }).click();
+      await discardChanges(page);
+      await expect(dialog).toBeHidden();
+      await expect(cell).not.toBeChecked();
     });
 
     await test.step('«С прошлого периода»: два месяца назад — прошлые отчёты в списке «Будут созданы»', async () => {

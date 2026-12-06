@@ -118,12 +118,35 @@ export type MonthInputProps = Rest & {
   max?: string | undefined;
 };
 
+/** Выбор в списке «Месяц» года `year`: «—» — пусто, иначе месяц, подтянутый к границам. */
+export function monthFromSelect(
+  year: number,
+  raw: string,
+  min: string | undefined,
+  max: string | undefined,
+): string {
+  const m = Number(raw);
+  return m >= 1 && m <= 12 ? clampMonth(monthValue(year, m), min, max) : '';
+}
+
+/**
+ * Выбор в списке «Год»: при выбранном месяце — тот же месяц нового года (подтянутый к границам);
+ * без месяца — `null`: год ещё не значение и ждёт выбора месяца.
+ */
+export function monthFromYear(
+  year: number,
+  value: string,
+  min: string | undefined,
+  max: string | undefined,
+): string | null {
+  const parsed = parseMonth(value);
+  return parsed ? clampMonth(monthValue(year, parsed[1]), min, max) : null;
+}
+
 /** Поле месяца `YYYY-MM`: обычное поле браузера или «Месяц» и «Год» списками. */
 export function MonthInput({ value, onChange, min, max, className, ...rest }: MonthInputProps) {
   const labels = useContext(MonthLabelsContext);
   const native = useSyncExternalStore(noSubscribe, monthInputSupported, serverNative);
-  // Год без месяца ещё не значение: держим его, пока не выбран месяц.
-  const [pendingYear, setPendingYear] = useState<number | null>(null);
 
   if (native || !labels) {
     return (
@@ -138,14 +161,37 @@ export function MonthInput({ value, onChange, min, max, className, ...rest }: Mo
       />
     );
   }
+  return (
+    <MonthSelects
+      {...rest}
+      labels={labels}
+      value={value}
+      onChange={onChange}
+      min={min}
+      max={max}
+      className={className}
+    />
+  );
+}
 
+/** Запасной вид поля месяца — «Месяц» и «Год» списками (браузер без `<input type="month">`). */
+export function MonthSelects({
+  labels,
+  value,
+  onChange,
+  min,
+  max,
+  className,
+  ...rest
+}: MonthInputProps & { labels: MonthLabels }) {
+  // Год без месяца ещё не значение: держим его, пока не выбран месяц.
+  const [pendingYear, setPendingYear] = useState<number | null>(null);
   const parsed = parseMonth(value);
   const today = new Date().getFullYear();
   const fallbackYear = parseMonth(clampMonth(monthValue(today, 1), min, max))?.[0] ?? today;
   const year = parsed?.[0] ?? pendingYear ?? fallbackYear;
   const years = monthYears(value, min, max, year);
   const { id, disabled, required, ...more } = rest;
-  const pick = (y: number, m: number) => onChange(clampMonth(monthValue(y, m), min, max));
 
   return (
     <span data-month-input="" className="flex min-w-0 gap-1.5">
@@ -157,14 +203,7 @@ export function MonthInput({ value, onChange, min, max, className, ...rest }: Mo
         aria-label={rest['aria-label'] ?? labels.month}
         className={`${className ?? ''} min-w-0 flex-[3_1_0%]`}
         value={parsed ? String(parsed[1]) : ''}
-        onChange={(e) => {
-          const m = Number(e.target.value);
-          if (!m) {
-            onChange('');
-            return;
-          }
-          pick(year, m);
-        }}
+        onChange={(e) => onChange(monthFromSelect(year, e.target.value, min, max))}
       >
         {!parsed || !required ? <option value="">—</option> : null}
         {labels.months.map((name, i) => (
@@ -181,7 +220,8 @@ export function MonthInput({ value, onChange, min, max, className, ...rest }: Mo
         onChange={(e) => {
           const y = Number(e.target.value);
           setPendingYear(y);
-          if (parsed) pick(y, parsed[1]);
+          const next = monthFromYear(y, value, min, max);
+          if (next !== null) onChange(next);
         }}
       >
         {years.map((y) => (

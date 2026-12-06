@@ -35,6 +35,7 @@ import {
   Icon,
   inputClass,
   Modal,
+  MonthInput,
   Note,
 } from '@buhuchet/ui';
 import { useId, useState, type ReactNode } from 'react';
@@ -314,16 +315,26 @@ export function SeriesRuleDialog({
             hint={t('task.series.dlg.start_hint')}
             error={errors.start}
           >
-            {(control) => (
-              <input
-                {...control}
-                type={monthTerm ? 'month' : 'date'}
-                data-series-start=""
-                className={inputClass()}
-                value={monthTerm ? draft.start.slice(0, 7) : draft.start}
-                onChange={(e) => set({ start: e.target.value }, 'start')}
-              />
-            )}
+            {(control) =>
+              monthTerm ? (
+                <MonthInput
+                  {...control}
+                  data-series-start=""
+                  className={inputClass()}
+                  value={draft.start.slice(0, 7)}
+                  onChange={(v) => set({ start: v }, 'start')}
+                />
+              ) : (
+                <input
+                  {...control}
+                  type="date"
+                  data-series-start=""
+                  className={inputClass()}
+                  value={draft.start}
+                  onChange={(e) => set({ start: e.target.value }, 'start')}
+                />
+              )
+            }
           </Field>
           <div />
           <div data-field="" data-full="" className="col-span-full flex min-w-0 flex-col gap-[5px]">

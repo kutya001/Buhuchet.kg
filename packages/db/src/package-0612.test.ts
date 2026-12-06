@@ -377,6 +377,29 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
         { n: number }[]
       >`select app.telegram_outbox_expire(now()) as n`;
       expect(again!.n).toBe(0);
+      // Будущая дата — не позже часов базы: ждавшая 2 часа строка остаётся.
+      const [future] = await db.app.sql<
+        { n: number }[]
+      >`select app.telegram_outbox_expire(now() + interval '30 days') as n`;
+      expect(future!.n).toBe(0);
+      // Из контекста запроса (организация, пользователь) — 0 и ничего не меняется.
+      await add('pending', 30);
+      const inOrg = await asOwner(a, (tx) =>
+        tx.execute<{ n: number }>(sql`select app.telegram_outbox_expire(now()) as n`),
+      );
+      expect([...inOrg][0]?.n).toBe(0);
+      const asUser = await withUserContext(db.app.db, adminId, (tx) =>
+        tx.execute<{ n: number }>(sql`select app.telegram_outbox_expire(now()) as n`),
+      );
+      expect([...asUser][0]?.n).toBe(0);
+      const [later] = await db.app.sql<
+        { n: number }[]
+      >`select app.telegram_outbox_expire(now()) as n`;
+      expect(later!.n).toBe(1);
+      expect(
+        (await raw()`select 1 from telegram_outbox where id = ${fresh} and status = 'pending'`)
+          .length,
+      ).toBe(1);
     });
 
     it('счётчики видов отчётов Админки одним запросом совпадают с прежними по организациям', async () => {
@@ -456,6 +479,13 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
         tx.execute(sql`select * from app.admin_report_type_counts()`),
       );
       expect([...ownerNoOrg]).toEqual([]);
+      // Администратор платформы в контексте организации (карточка организации) — тоже пусто.
+      const adminInOrg = await withOrgContext(
+        db.app.db,
+        { orgId: a.orgId, userId: adminId },
+        (tx) => tx.execute(sql`select * from app.admin_report_type_counts()`),
+      );
+      expect([...adminInOrg]).toEqual([]);
     });
   });
 });

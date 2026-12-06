@@ -127,8 +127,10 @@ export function DueChangeDialog({
     setReloading(true);
     const res = await callApi(() => api.api.reports[':id'].$get({ param: { id: report.id } }));
     setReloading(false);
-    const fresh = res.ok ? ReportCard.safeParse(res.data) : null;
-    if (!fresh?.success) return void toast(t('err.unknown'), { bad: true });
+    // Отказ сервера — его причиной (Н-28); «Не получилось» — только непонятный ответ.
+    if (!res.ok) return void toast(errorText(res.error), { bad: true });
+    const fresh = ReportCard.safeParse(res.data);
+    if (!fresh.success) return void toast(t('err.unknown'), { bad: true });
     setReport(fresh.data);
     setDue(fresh.data.dueDate);
     setChanged(false);

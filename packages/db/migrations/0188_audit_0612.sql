@@ -4,48 +4,13 @@
 -- пустые или со значением по умолчанию, а то, что прежний код ещё пишет по-старому (стоимость проекта 0,
 -- списание в бонус без получателя), правят триггеры. Откат — новой миграцией.
 SET LOCAL lock_timeout = '5s';--> statement-breakpoint
-ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_status_check";--> statement-breakpoint
-ALTER TABLE "projects" DROP CONSTRAINT "projects_plan_check";--> statement-breakpoint
-ALTER TABLE "telegram_links" ADD COLUMN "bot_stopped_at" timestamp with time zone;--> statement-breakpoint
+-- Порядок — ради коротких блокировок (миграция идёт одной транзакцией, блокировки держатся до её
+-- конца): сначала `money_operations` и заполнение получателя бонуса — самый долгий шаг, потом остальные
+-- таблицы и политики, их блокировки держатся миллисекунды. Внешняя связь — после заполнения (одна
+-- проверка, а не на каждую строку); проверки по большим таблицам — NOT VALID (новые строки они
+-- проверяют, прежние им и так соответствуют).
 ALTER TABLE "money_operations" ADD COLUMN "bonus_employee_id" uuid;--> statement-breakpoint
 ALTER TABLE "money_operations" ADD COLUMN "request_key" uuid;--> statement-breakpoint
-ALTER TABLE "fee_payments" ADD COLUMN "request_key" uuid;--> statement-breakpoint
-ALTER TABLE "one_off_service_payments" ADD COLUMN "request_key" uuid;--> statement-breakpoint
-ALTER TABLE "project_payments" ADD COLUMN "back" boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE "project_payments" ADD COLUMN "request_key" uuid;--> statement-breakpoint
-ALTER TABLE "money_operations" ADD CONSTRAINT "money_operations_bonus_employee_fk" FOREIGN KEY ("bonus_employee_id","org_id") REFERENCES "public"."employees"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "money_operations_bonus_employee_idx" ON "money_operations" USING btree ("org_id","bonus_employee_id") WHERE "money_operations"."bonus_employee_id" is not null;--> statement-breakpoint
-CREATE INDEX "money_operations_holder_employee_idx" ON "money_operations" USING btree ("org_id","holder_employee_id") WHERE "money_operations"."holder_employee_id" is not null;--> statement-breakpoint
-CREATE UNIQUE INDEX "money_operations_request_key" ON "money_operations" USING btree ("org_id","request_key") WHERE "money_operations"."request_key" is not null;--> statement-breakpoint
-CREATE UNIQUE INDEX "fee_payments_request_key" ON "fee_payments" USING btree ("org_id","request_key") WHERE "fee_payments"."request_key" is not null;--> statement-breakpoint
-CREATE UNIQUE INDEX "one_off_service_payments_request_key" ON "one_off_service_payments" USING btree ("org_id","request_key") WHERE "one_off_service_payments"."request_key" is not null;--> statement-breakpoint
-CREATE UNIQUE INDEX "project_payments_request_key" ON "project_payments" USING btree ("org_id","request_key") WHERE "project_payments"."request_key" is not null;--> statement-breakpoint
-ALTER TABLE "telegram_outbox" ADD CONSTRAINT "telegram_outbox_status_check" CHECK ("telegram_outbox"."status" in ('pending', 'sent', 'error', 'stale'));--> statement-breakpoint
-ALTER TABLE "money_operations" ADD CONSTRAINT "money_operations_bonus_employee_check" CHECK ("money_operations"."bonus_employee_id" is null or "money_operations"."kind" = 'bonus');--> statement-breakpoint
--- П11 (Н-86): стоимость проекта 0 — «не задана»; уже записанные нули становятся пустыми (прототип v196,
--- миграция `audit0612`). Версия растёт: открытое окно проекта получит «изменено другим пользователем».
-UPDATE "projects" SET "plan" = NULL, "version" = "version" + 1, "updated_at" = now() WHERE "plan" = 0;--> statement-breakpoint
-ALTER TABLE "projects" ADD CONSTRAINT "projects_plan_check" CHECK ("projects"."plan" is null or ("projects"."plan" > 0 and "projects"."plan" <= 1000000000000));--> statement-breakpoint
-ALTER POLICY "video_sessions_platform_admin_read" ON "video_sessions" TO buhuchet_app USING (app.current_org_id() is null and app.is_platform_admin());--> statement-breakpoint
-ALTER POLICY "video_views_platform_admin_read" ON "video_views" TO buhuchet_app USING (app.current_org_id() is null and app.is_platform_admin());--> statement-breakpoint
-ALTER POLICY "news_reads_admin_count" ON "news_reads" TO buhuchet_app USING (app.current_org_id() is null and app.is_platform_admin());--> statement-breakpoint
-ALTER POLICY "dm_template_orgs_admin" ON "dm_template_orgs" TO buhuchet_app USING (app.current_org_id() is null and app.is_platform_admin()) WITH CHECK (app.current_org_id() is null and app.is_platform_admin());
---> statement-breakpoint
--- П11: прежний код ещё может прислать стоимость 0 — до проверки она становится пустой (тот же смысл
--- «не задана»), сохранение не падает. Новый код ноль не присылает: «Укажите от 0,01 сом…» (поток Ф).
-CREATE FUNCTION app.projects_plan_zero_null() RETURNS trigger
-  LANGUAGE plpgsql
-  SET search_path = pg_catalog, pg_temp
-  AS $$
-  BEGIN
-    IF NEW.plan = 0 THEN
-      NEW.plan := NULL;
-    END IF;
-    RETURN NEW;
-  END
-  $$;--> statement-breakpoint
-CREATE TRIGGER projects_plan_zero_null BEFORE INSERT OR UPDATE OF plan ON public.projects
-  FOR EACH ROW EXECUTE FUNCTION app.projects_plan_zero_null();--> statement-breakpoint
 -- П7 (Н-80): получатель «Списания в бонус» — кто отвечал за контрагента в момент списания. Код, который
 -- получателя не передаёт (прежний или новый без него), получает ответственного сейчас, а без
 -- ответственного — сотрудника счёта (прототип `bonusTo`). Работает в контексте организации под RLS.
@@ -99,9 +64,50 @@ BEGIN
   RAISE NOTICE 'Списания в бонус без получателя после заполнения: %', n;
 END
 $$;--> statement-breakpoint
+ALTER TABLE "money_operations" ADD CONSTRAINT "money_operations_bonus_employee_fk" FOREIGN KEY ("bonus_employee_id","org_id") REFERENCES "public"."employees"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "money_operations_bonus_employee_idx" ON "money_operations" USING btree ("org_id","bonus_employee_id") WHERE "money_operations"."bonus_employee_id" is not null;--> statement-breakpoint
+CREATE INDEX "money_operations_holder_employee_idx" ON "money_operations" USING btree ("org_id","holder_employee_id") WHERE "money_operations"."holder_employee_id" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "money_operations_request_key" ON "money_operations" USING btree ("org_id","request_key") WHERE "money_operations"."request_key" is not null;--> statement-breakpoint
+ALTER TABLE "money_operations" ADD CONSTRAINT "money_operations_bonus_employee_check" CHECK ("money_operations"."bonus_employee_id" is null or "money_operations"."kind" = 'bonus') NOT VALID;--> statement-breakpoint
+ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_status_check";--> statement-breakpoint
+ALTER TABLE "telegram_outbox" ADD CONSTRAINT "telegram_outbox_status_check" CHECK ("telegram_outbox"."status" in ('pending', 'sent', 'error', 'stale')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "telegram_links" ADD COLUMN "bot_stopped_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "fee_payments" ADD COLUMN "request_key" uuid;--> statement-breakpoint
+ALTER TABLE "one_off_service_payments" ADD COLUMN "request_key" uuid;--> statement-breakpoint
+ALTER TABLE "project_payments" ADD COLUMN "back" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "project_payments" ADD COLUMN "request_key" uuid;--> statement-breakpoint
+CREATE UNIQUE INDEX "fee_payments_request_key" ON "fee_payments" USING btree ("org_id","request_key") WHERE "fee_payments"."request_key" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "one_off_service_payments_request_key" ON "one_off_service_payments" USING btree ("org_id","request_key") WHERE "one_off_service_payments"."request_key" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "project_payments_request_key" ON "project_payments" USING btree ("org_id","request_key") WHERE "project_payments"."request_key" is not null;--> statement-breakpoint
+ALTER TABLE "projects" DROP CONSTRAINT "projects_plan_check";--> statement-breakpoint
+-- П11 (Н-86): стоимость проекта 0 — «не задана»; уже записанные нули становятся пустыми (прототип v196,
+-- миграция `audit0612`). Версия растёт: открытое окно проекта получит «изменено другим пользователем».
+UPDATE "projects" SET "plan" = NULL, "version" = "version" + 1, "updated_at" = now() WHERE "plan" = 0;--> statement-breakpoint
+ALTER TABLE "projects" ADD CONSTRAINT "projects_plan_check" CHECK ("projects"."plan" is null or ("projects"."plan" > 0 and "projects"."plan" <= 1000000000000));--> statement-breakpoint
+-- П11: прежний код ещё может прислать стоимость 0 — до проверки она становится пустой (тот же смысл
+-- «не задана»), сохранение не падает. Новый код ноль не присылает: «Укажите от 0,01 сом…» (поток Ф).
+CREATE FUNCTION app.projects_plan_zero_null() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  BEGIN
+    IF NEW.plan = 0 THEN
+      NEW.plan := NULL;
+    END IF;
+    RETURN NEW;
+  END
+  $$;--> statement-breakpoint
+CREATE TRIGGER projects_plan_zero_null BEFORE INSERT OR UPDATE OF plan ON public.projects
+  FOR EACH ROW EXECUTE FUNCTION app.projects_plan_zero_null();--> statement-breakpoint
+ALTER POLICY "video_sessions_platform_admin_read" ON "video_sessions" TO buhuchet_app USING (app.current_org_id() is null and app.is_platform_admin());--> statement-breakpoint
+ALTER POLICY "video_views_platform_admin_read" ON "video_views" TO buhuchet_app USING (app.current_org_id() is null and app.is_platform_admin());--> statement-breakpoint
+ALTER POLICY "news_reads_admin_count" ON "news_reads" TO buhuchet_app USING (app.current_org_id() is null and app.is_platform_admin());--> statement-breakpoint
+ALTER POLICY "dm_template_orgs_admin" ON "dm_template_orgs" TO buhuchet_app USING (app.current_org_id() is null and app.is_platform_admin()) WITH CHECK (app.current_org_id() is null and app.is_platform_admin());--> statement-breakpoint
 -- Н-47: строки очереди, которые ждали дольше суток (организация была заблокирована, бот отключён),
 -- становятся «устарело» и не отправляются. По всем организациям — задача отправки зовёт функцию до
--- выборки (поток С, этап 1). Возвращает, сколько строк стало «устарело».
+-- выборки (поток С, этап 1), без пользователя и организации в контексте (как 0168, 0173); из
+-- контекста запроса — 0. Момент — не позже часов базы: будущая дата не делает «устарело» всё сразу.
+-- Возвращает, сколько строк стало «устарело».
 CREATE FUNCTION app.telegram_outbox_expire(p_now timestamptz)
   RETURNS integer
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
@@ -110,9 +116,12 @@ CREATE FUNCTION app.telegram_outbox_expire(p_now timestamptz)
   DECLARE
     n integer;
   BEGIN
+    IF app.current_user_id() IS NOT NULL OR app.current_org_id() IS NOT NULL THEN
+      RETURN 0;
+    END IF;
     UPDATE public.telegram_outbox
     SET status = 'stale', last_error = 'stale'
-    WHERE status = 'pending' AND created_at < p_now - interval '1 day';
+    WHERE status = 'pending' AND created_at < least(p_now, now()) - interval '1 day';
     GET DIAGNOSTICS n = ROW_COUNT;
     RETURN n;
   END
@@ -123,14 +132,15 @@ GRANT EXECUTE ON FUNCTION app.telegram_outbox_expire(timestamptz) TO buhuchet_ap
 -- организаций одним запросом вместо двух транзакций на организацию (подключит поток С, этап 2).
 -- Правила — как `activeAssignmentCounts` и `typeReportCountsOfOrg`: назначение действует и контрагент
 -- не в архиве; несданные — «К сдаче», «В работе», «На доработке», кроме заменённых уточнённым;
--- организаций — с несданными. Только числа; не администратору платформы — пусто.
+-- организаций — с несданными. Только числа; не администратору платформы и с организацией в контексте
+-- (как 0166 и политики Н-57) — пусто.
 CREATE FUNCTION app.admin_report_type_counts()
   RETURNS TABLE (code text, assigned integer, total integer, open integer, orgs integer)
   LANGUAGE plpgsql STABLE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
   BEGIN
-    IF NOT app.is_platform_admin() THEN
+    IF app.current_org_id() IS NOT NULL OR NOT app.is_platform_admin() THEN
       RETURN;
     END IF;
     RETURN QUERY
@@ -193,9 +203,29 @@ CREATE FUNCTION app.revoke_api_roles()
   $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.revoke_api_roles() FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 SELECT app.revoke_api_roles();--> statement-breakpoint
+-- Итог в журнале выпуска: право, выданное другой ролью (на Supabase — `supabase_admin`), REVOKE от
+-- владельца миграций не снимает (только WARNING) — тогда число не 0 и Data API должен быть выключен.
+DO $$
+DECLARE
+  n integer;
+BEGIN
+  -- По `has_table_privilege`, а не `information_schema`: тот показывает только права, где выдавший
+  -- или получивший — роль владельца миграций, и право от `supabase_admin` не увидел бы.
+  SELECT count(*) INTO n
+  FROM pg_class c
+  JOIN pg_namespace s ON s.oid = c.relnamespace
+  CROSS JOIN pg_roles r
+  WHERE s.nspname IN ('public', 'app', 'dm') AND c.relkind IN ('r', 'v', 'm', 'p')
+    AND r.rolname IN ('anon', 'authenticated')
+    AND has_table_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE');
+  RAISE NOTICE 'Права anon и authenticated на таблицы после отзыва: %', n;
+END
+$$;--> statement-breakpoint
 -- «Витрина данных» (0166, `src/datamart-roles.ts`): новые столбцы — обеим ролям, как остальные столбцы
 -- таблиц; ключ повтора — служебный и наружу не идёт.
 GRANT SELECT (bonus_employee_id) ON TABLE public.money_operations TO buhuchet_dm_admin, buhuchet_dm_org;--> statement-breakpoint
 GRANT SELECT (back) ON TABLE public.project_payments TO buhuchet_dm_admin, buhuchet_dm_org;--> statement-breakpoint
 GRANT SELECT (bot_stopped_at) ON TABLE public.telegram_links TO buhuchet_dm_admin, buhuchet_dm_org;--> statement-breakpoint
+-- Заполнено до четверти строк, у нового столбца нет статистики (docs/typical-mistakes.md № 13).
+ANALYZE "money_operations";--> statement-breakpoint
 SET LOCAL lock_timeout TO DEFAULT;

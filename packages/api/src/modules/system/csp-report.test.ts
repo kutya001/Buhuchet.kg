@@ -20,6 +20,9 @@ const INN = '01234567890123';
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcde';
 
 const legacy = (r: Record<string, unknown>) => JSON.stringify({ 'csp-report': r });
+/** Сайты продукта в тестах разбора. */
+const OWN = new Set(['buhuchet.kg']);
+const PAGE = 'https://buhuchet.kg/app/reports';
 
 describe('разбор отчёта о нарушении CSP', () => {
   it('старый формат report-uri: вид, что заблокировано бы — только схема и сайт, страница шаблоном', () => {
@@ -32,6 +35,7 @@ describe('разбор отчёта о нарушении CSP', () => {
         'line-number': 12,
         disposition: 'report',
       }),
+      OWN,
     );
     expect(v).toEqual({
       directive: 'script-src-elem',
@@ -48,7 +52,12 @@ describe('разбор отчёта о нарушении CSP', () => {
 
   it('старый браузер без effective-directive — первое слово violated-directive', () => {
     const [v] = parseCspReports(
-      legacy({ 'violated-directive': "script-src 'self'", 'blocked-uri': 'inline' }),
+      legacy({
+        'document-uri': PAGE,
+        'violated-directive': "script-src 'self'",
+        'blocked-uri': 'inline',
+      }),
+      OWN,
     );
     expect(v?.directive).toBe('script-src');
     expect(v?.blocked).toBe('inline');
@@ -58,14 +67,14 @@ describe('разбор отчёта о нарушении CSP', () => {
     const body = {
       effectiveDirective: 'img-src',
       blockedURL: 'data:image/png;base64,AAAA',
-      documentURL: 'https://buhuchet.kg/app/reports',
+      documentURL: PAGE,
       lineNumber: -1,
     };
     const many = [
       { type: 'deprecation', body: { message: 'x' } },
       ...Array.from({ length: CSP_REPORT_MAX_ITEMS + 5 }, () => ({ type: 'csp-violation', body })),
     ];
-    const list = parseCspReports(JSON.stringify(many));
+    const list = parseCspReports(JSON.stringify(many), OWN);
     expect(list).toHaveLength(CSP_REPORT_MAX_ITEMS);
     expect(list[0]).toEqual({
       directive: 'img-src',
@@ -78,14 +87,49 @@ describe('разбор отчёта о нарушении CSP', () => {
   });
 
   it('мусор и чужое — пусто или «other», без исключений', () => {
-    expect(parseCspReports('не json')).toEqual([]);
-    expect(parseCspReports('{"x":1}')).toEqual([]);
-    expect(parseCspReports('[1, null, {"type":"csp-violation","body":"x"}]')).toEqual([]);
+    expect(parseCspReports('не json', OWN)).toEqual([]);
+    expect(parseCspReports('{"x":1}', OWN)).toEqual([]);
+    expect(parseCspReports('[1, null, {"type":"csp-violation","body":"x"}]', OWN)).toEqual([]);
     const [v] = parseCspReports(
-      legacy({ 'effective-directive': 'Script Src<script>', 'blocked-uri': 42 }),
+      legacy({
+        'document-uri': PAGE,
+        'effective-directive': 'Script Src<script>',
+        'blocked-uri': 42,
+      }),
+      OWN,
     );
-    expect(v).toMatchObject({ directive: 'other', blocked: 'other', page: 'other', line: null });
+    expect(v).toMatchObject({
+      directive: 'other',
+      blocked: 'other',
+      page: '/app/reports',
+      line: null,
+    });
     expect(cspBlocked('x'.repeat(5000))).toBe('other');
+  });
+
+  it('не со своей страницы (чужой сайт, data:, без адреса) — пропускается целиком', () => {
+    for (const page of [
+      'https://evil.example/app',
+      'data:text/html,<b>x</b>',
+      undefined,
+      'about:blank',
+    ]) {
+      expect(
+        parseCspReports(legacy({ 'document-uri': page, 'blocked-uri': 'inline' }), OWN),
+      ).toEqual([]);
+    }
+  });
+
+  it('файл скрипта чужого сайта — только схема и сайт, без пути', () => {
+    const [v] = parseCspReports(
+      legacy({
+        'document-uri': PAGE,
+        'blocked-uri': 'eval',
+        'source-file': 'https://cdn.example/u/12345/track.js?id=7',
+      }),
+      OWN,
+    );
+    expect(v?.source).toBe('https://cdn.example');
   });
 
   it('путь страницы: ИНН и ключ ссылки заменены, длина ограничена', () => {
@@ -113,7 +157,19 @@ describe.skipIf(!databaseAvailable())('адрес отчётов о наруше
     }),
   });
   const cspLines = () => lines.filter((l) => l.includes('"csp"'));
-  const report = (ip: string, body = legacy({ 'effective-directive': 'script-src' })) => ({
+  const deps = () =>
+    createTestDeps({
+      db: t.app.db,
+      logger,
+      config: { ...createTestDeps().config, APP_BASE_URL: 'https://buhuchet.kg' },
+    });
+  const report = (
+    ip: string,
+    body = legacy({
+      'document-uri': 'https://buhuchet.kg/app',
+      'effective-directive': 'script-src',
+    }),
+  ) => ({
     method: 'POST',
     headers: { 'content-type': 'application/csp-report', 'x-forwarded-for': ip },
     body,
@@ -129,7 +185,7 @@ describe.skipIf(!databaseAvailable())('адрес отчётов о наруше
 
   it('без входа и без Origin — 204, в журнал сервера — только очищенная строка', async () => {
     lines.length = 0;
-    const app = createApp(createTestDeps({ db: t.app.db, logger }));
+    const app = createApp(deps());
     const res = await app.request(
       '/api/csp-report',
       report(
@@ -148,9 +204,23 @@ describe.skipIf(!databaseAvailable())('адрес отчётов о наруше
     expect(out).not.toContain(INN);
   });
 
+  it('отчёт с чужой страницы — 204 без журнала и без строки предела', async () => {
+    lines.length = 0;
+    const res = await createApp(createTestDeps({ logger })).request(
+      '/api/csp-report',
+      report(
+        '203.0.113.9',
+        legacy({ 'document-uri': 'https://evil.example/', 'blocked-uri': 'inline' }),
+      ),
+    );
+    // База-заглушка: обращение к ней уронило бы запрос в 500.
+    expect(res.status).toBe(204);
+    expect(cspLines()).toHaveLength(0);
+  });
+
   it(`тело больше ${CSP_REPORT_MAX_BYTES} байт — 413 и ничего в журнал`, async () => {
     lines.length = 0;
-    const app = createApp(createTestDeps({ db: t.app.db, logger }));
+    const app = createApp(deps());
     const big = legacy({
       'effective-directive': 'script-src',
       pad: 'x'.repeat(CSP_REPORT_MAX_BYTES),
@@ -162,7 +232,7 @@ describe.skipIf(!databaseAvailable())('адрес отчётов о наруше
 
   it('сверх предела с адреса — 204 молча, без строки журнала; другой адрес — пишется', async () => {
     lines.length = 0;
-    const app = createApp(createTestDeps({ db: t.app.db, logger }));
+    const app = createApp(deps());
     for (let i = 0; i < CSP_REPORT_IP_LIMIT.max; i += 1) {
       expect((await app.request('/api/csp-report', report('203.0.113.3'))).status).toBe(204);
     }
@@ -175,10 +245,9 @@ describe.skipIf(!databaseAvailable())('адрес отчётов о наруше
 
   it('сверх общего предела — молча и с другого адреса', async () => {
     lines.length = 0;
-    const deps = createTestDeps({ db: t.app.db, logger });
     const app = createModuleApp().openapi(
       cspReportRoute,
-      cspReportHandler(deps, {
+      cspReportHandler(deps(), {
         ip: { kind: 'csp_report_ip_test', max: 10, windowSeconds: 600 },
         all: { kind: 'csp_report_all_test', max: 2, windowSeconds: 3600 },
       }),

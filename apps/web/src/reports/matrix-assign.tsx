@@ -237,8 +237,10 @@ export function MatrixAssignDialog({
       }
     >
       <div ref={box} className="flex flex-col gap-3" data-mx-dialog={type.code}>
+        {/* Поле формы, как `.fld` прототипа: выбор периода — ввод, окно спросит «Закрыть без сохранения?». */}
         <div
           role="radiogroup"
+          data-field=""
           aria-labelledby={`${id}-ask`}
           className="flex min-w-0 flex-col gap-[5px]"
         >
