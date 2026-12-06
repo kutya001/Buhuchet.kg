@@ -36,7 +36,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
 import { localGridPage, type LocalColumn } from '../admin/subs-model';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useGridLabels } from '../lists/grid-labels';
 import { useListPage, type FetchListPage } from '../lists/use-list-page';
@@ -381,6 +382,7 @@ function LawActDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useLawRefresh();
   const id = useId();
@@ -406,9 +408,9 @@ function LawActDialog({
   const reload = async () => {
     if (!current) return;
     setReloading(true);
-    const a = await fresh(current.key).catch(() => null);
+    const [a, failure] = await settled(fresh(current.key));
     setReloading(false);
-    if (!a) return toast(t('err.unknown'), { bad: true });
+    if (!a) return toast(failText(failure), { bad: true });
     setCurrent(a);
     setForm(formOf(a));
     setErrors({});

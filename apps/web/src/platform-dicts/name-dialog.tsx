@@ -7,7 +7,8 @@ import { useId, useState, type FormEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { callApi } from '../api-client';
 import { fieldError } from '../auth/fields';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 
 type Saved = { ok: boolean; status: number; json(): Promise<unknown> };
 
@@ -47,6 +48,7 @@ export function NameDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const id = useId();
   // Название и версия, от которых правят: после «Перечитать» — свежие.
   const [base, setBase] = useState({ name: target.name, version: target.version });
@@ -65,9 +67,9 @@ export function NameDialog({
 
   const reload = async () => {
     setReloading(true);
-    const fresh = await target.reload().catch(() => null);
+    const [fresh, failure] = await settled(target.reload());
     setReloading(false);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setBase(fresh);
     reset({ name: fresh.name });
     setChanged(false);

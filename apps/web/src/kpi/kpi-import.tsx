@@ -48,7 +48,7 @@ import {
 } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { exportFailureText, exportFileName, saveFile } from '../lists/export';
 import { useKpiRefresh } from './kpi-data';
@@ -127,7 +127,7 @@ const historyQuery = queryOptions({
 
 /** Окно «Ввод из Excel»: данные шага 1 загружаются до открытия — фокус сразу в первом поле. */
 export function useKpiImport() {
-  const t = useT();
+  const failText = useFailText();
   const toast = useToast();
   const client = useQueryClient();
   const [slot, setSlot] = useState<DialogSlot<{ options: KpiImportOptions; step: Step }> | null>(
@@ -139,11 +139,11 @@ export function useKpiImport() {
       try {
         const options = await client.fetchQuery({ ...optionsQuery, staleTime: 0 });
         setSlot(openSlot({ options, step }));
-      } catch {
-        toast(t('err.unknown'), { bad: true });
+      } catch (e) {
+        toast(failText(e), { bad: true });
       }
     },
-    [client, toast, t],
+    [client, toast, failText],
   );
   const dialog = slot ? (
     <KpiImportDialog

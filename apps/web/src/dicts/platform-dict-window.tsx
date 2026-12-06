@@ -26,7 +26,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useMemo, useState, type ReactNode } from 'react';
 import { api, apiFailure } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useT } from '../l10n/provider';
+import { useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
@@ -293,6 +293,7 @@ export function PlatformDictWindow({
   onClose: () => void;
 }) {
   const t = useT();
+  const failText = useFailText();
   const toast = useToast();
   const searchId = useId();
   const { access } = useShell();
@@ -354,8 +355,8 @@ export function PlatformDictWindow({
     try {
       const next = await valueView(row.id);
       if (next) setView(openSlot(next));
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
     }
   };
 

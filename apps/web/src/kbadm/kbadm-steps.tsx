@@ -39,7 +39,8 @@ import { useCallback, useId, useMemo, useState, type FormEvent } from 'react';
 import { ApiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { KB_GO } from '../kb/kb-go';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { videoOptionsQuery } from '../kb/video/video-data';
 import { useListExport } from '../lists/export';
@@ -307,6 +308,7 @@ function KbStepDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const id = useId();
   const meta = useQuery(kbAdminMetaQuery).data;
   const videoOptions = useQuery(videoOptionsQuery).data?.items;
@@ -328,9 +330,9 @@ function KbStepDialog({
   const reload = async () => {
     if (!base) return;
     setReloading(true);
-    const fresh = await client.fetchQuery(kbAdminStepQuery(base.id)).catch(() => null);
+    const [fresh, failure] = await settled(client.fetchQuery(kbAdminStepQuery(base.id)));
     setReloading(false);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setBase(fresh);
     setForm(inputOf(fresh));
     setChanged(false);

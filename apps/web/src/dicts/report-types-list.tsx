@@ -28,7 +28,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { useRequestOpeners } from '../requests/request-menu';
 import type { Translate } from '../l10n/translate';
 import { useListExport } from '../lists/export';
@@ -313,6 +313,7 @@ export function ReportTypesList() {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useDictsRefresh();
   const labels = useGridLabels('dicts.count');
@@ -396,8 +397,8 @@ export function ReportTypesList() {
       ]);
       const type = catalog.type(row.code);
       if (type) setViewSlot(openSlot({ row, type, catalog, taxes }));
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
     }
   };
 

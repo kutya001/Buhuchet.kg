@@ -36,7 +36,7 @@ import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, callApi } from '../api-client';
 import { catalogQuery, valueDictsQuery, type Catalog, type ValueDicts } from '../dicts/dicts-data';
 import { InfoTip } from '../kpi/kpi-table';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { phoneCodesQuery } from '../staff/staff-data';
 import { BenefitPickDialog } from './benefit-pick';
@@ -143,6 +143,7 @@ export function EditContractorDialog({
   onBases?: (diff: BaseChanges) => void;
 }) {
   const t = useT();
+  const failText = useFailText();
   const contractor = useQuery(contractorQuery(contractorId));
   const options = useQuery(formOptionsQuery);
   const catalog = useQuery(catalogQuery);
@@ -166,7 +167,7 @@ export function EditContractorDialog({
     );
   }
   const failed =
-    contractor.isError || options.isError || catalog.isError || dicts.isError || codes.isError;
+    contractor.error ?? options.error ?? catalog.error ?? dicts.error ?? codes.error ?? null;
   return (
     <Modal
       open={open}
@@ -181,7 +182,7 @@ export function EditContractorDialog({
       }
     >
       {failed ? (
-        <EmptyState icon="alert" title={t('err.unknown')} />
+        <EmptyState icon="alert" title={failText(failed)} />
       ) : (
         <div className="flex min-h-40 items-center justify-center text-faint" aria-busy="true">
           <Icon name="refresh" className="animate-spin" />

@@ -47,7 +47,7 @@ import {
 import { fetchApiMethods } from '../admin/techdocs-data';
 import { MethodBadge } from '../admin/techdocs-method';
 import { tdocWindows, TdocWindowsHost } from '../admin/techdocs-windows';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useListExport } from '../lists/export';
@@ -1123,6 +1123,7 @@ function MineDialog({ tab, open, onClose }: { tab: Tab; open: boolean; onClose: 
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const own = tab.mine;
   const [name, setName] = useState(() => tabName(t, tab));
@@ -1189,8 +1190,8 @@ function MineDialog({ tab, open, onClose }: { tab: Tab; open: boolean; onClose: 
         setName(fresh.name);
       } else consoleStore.forgetMine(own.id);
       setChanged(false);
-    } catch {
-      toast(t('err.unknown'), { icon: 'alert', bad: true });
+    } catch (e) {
+      toast(failText(e), { icon: 'alert', bad: true });
     } finally {
       setReloading(false);
     }

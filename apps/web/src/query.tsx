@@ -6,10 +6,14 @@ import { ApiFailure } from './api-client';
 
 /**
  * Ошибка запроса повторяется один раз. Запрос дольше предела сервера (`query_timeout`) — нет: второй
- * раз он упрётся в тот же предел, а человек будет ждать вдвое дольше.
+ * раз он упрётся в тот же предел, а человек будет ждать вдвое дольше. Отказ сервера 4xx (нет права,
+ * записи нет, неверный запрос) — тоже нет: повтор ответит тем же, а причина появится позже (аудит
+ * 06.12.2026, Н-32). Повторяются обрыв связи и ошибки сервера 5xx.
  */
 export function retryOnce(failures: number, error: unknown): boolean {
-  return failures < 1 && !(error instanceof ApiFailure && error.error.code === 'query_timeout');
+  if (failures >= 1) return false;
+  if (!(error instanceof ApiFailure)) return true;
+  return error.error.code !== 'query_timeout' && !(error.status >= 400 && error.status < 500);
 }
 
 /**

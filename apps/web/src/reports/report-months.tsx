@@ -44,7 +44,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, apiFailure, ApiFailure, callApi } from '../api-client';
 import { refreshContractorHistory } from '../contractors/contractor-data';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
@@ -780,7 +780,7 @@ function cpsText(t: Translate, n: number): string {
  */
 export function ReportMonthsTab() {
   const t = useT();
-  const errorText = useErrorText();
+  const failText = useFailText();
   const now = currentPlanMonth(bishkekDate(new Date()));
   const [month, setMonthState] = useState(() => remembered.month ?? now);
   // Список месяца создаётся заново (`n`) с фильтрами `filters`: из обзора «Какие отчёты в каком месяце»
@@ -863,11 +863,7 @@ export function ReportMonthsTab() {
           {t('report.months.head_hint')}
         </span>
       </div>
-      {summary.isError && !summary.data ? (
-        <Note tone="bad">
-          {summary.error instanceof ApiFailure ? errorText(summary.error.error) : t('err.unknown')}
-        </Note>
-      ) : null}
+      {summary.isError && !summary.data ? <Note tone="bad">{failText(summary.error)}</Note> : null}
       <ReportMonthOverview
         month={month}
         quick={quick}

@@ -30,7 +30,7 @@ import {
 import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { OperationWindowDialog } from '../finance/operation-window';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { PaymentDialog, ReceiptDialog, type ReceiptPreset } from '../money/tax-dialogs';
 import { useMoneyRefresh } from '../money/tax-data';
 import { TaxReminderDialog } from '../finance/tax-reminder';
@@ -133,6 +133,7 @@ export function useReportActions(): {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useReportsRefresh();
   const actor = useReportActor();
@@ -188,8 +189,8 @@ export function useReportActions(): {
   const load = async <T,>(key: string, fetch: () => Promise<T>): Promise<T | null> => {
     try {
       return await once(key, fetch);
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
       return null;
     }
   };

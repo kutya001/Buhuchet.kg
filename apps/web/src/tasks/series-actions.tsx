@@ -19,7 +19,7 @@ import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanst
 import { useState, type ReactNode } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { MiniScale } from '../status/status-line';
 import { SeriesRuleDialog } from './series-dialog';
@@ -73,6 +73,7 @@ export function useSeriesActions(onOpenTask?: (id: string) => void): {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const refresh = useTasksRefresh();
   const [ruleDlg, setRuleDlg] = useState<DialogSlot<SeriesRef> | null>(null);
   const [stopAsk, setStopAsk] = useState<SeriesRef | null>(null);
@@ -122,8 +123,8 @@ export function useSeriesActions(onOpenTask?: (id: string) => void): {
       const fresh = await seriesById(client, s.info.id);
       setRuleChanged(false);
       setRuleDlg(openSlot({ ...fresh, title: s.title }));
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
     } finally {
       setBusy(false);
     }
@@ -162,7 +163,7 @@ export function useSeriesActions(onOpenTask?: (id: string) => void): {
 
   /** Свежая серия перед действием из меню списка: правило и версия — с сервера, не из строки. */
   const withFresh = (load: () => Promise<SeriesRef>, run: (s: SeriesRef) => void) => {
-    load().then(run, () => toast(t('err.unknown'), { bad: true }));
+    load().then(run, (e: unknown) => toast(failText(e), { bad: true }));
   };
 
   const menu = (
@@ -276,6 +277,7 @@ function SeriesTasksDialog({
   onOpen: (id: string) => void;
 }) {
   const t = useT();
+  const failText = useFailText();
   const query = useQuery(seriesTasksQuery(series.info.id));
   const data = query.data;
   return (
@@ -288,7 +290,7 @@ function SeriesTasksDialog({
       sub={`${data?.title ?? series.title} · ${data?.text ?? series.info.text}`}
     >
       <div data-series-tasks="" className="flex flex-col">
-        {query.isError ? <Pill tone="bad">{t('err.unknown')}</Pill> : null}
+        {query.isError ? <Pill tone="bad">{failText(query.error)}</Pill> : null}
         {data && !data.items.length ? (
           <p className="m-0 text-muted">{t('task.series.list.empty')}</p>
         ) : null}

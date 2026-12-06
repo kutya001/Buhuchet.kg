@@ -37,7 +37,8 @@ import { useId, useState, type FormEvent } from 'react';
 import { Controller, useFieldArray, useForm, type FieldError, type Path } from 'react-hook-form';
 import { api, callApi } from '../api-client';
 import { fieldError } from '../auth/fields';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import {
   gkedFieldError,
   GkedRuleFields,
@@ -167,6 +168,7 @@ export function ValueDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const id = useId();
   const ugns = dict === 'ugns';
   const [current, setCurrent] = useState(item);
@@ -203,9 +205,9 @@ export function ValueDialog({
   const reload = async () => {
     if (!item) return;
     setReloading(true);
-    const fresh = await fetchAdminDictValue(dict, item.code).catch(() => null);
+    const [fresh, failure] = await settled(fetchAdminDictValue(dict, item.code));
     setReloading(false);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setCurrent(fresh);
     reset(formOf(dict, fresh, ''));
     gked.reset(fresh.data.gked);

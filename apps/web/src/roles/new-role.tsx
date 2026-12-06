@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useId, useState, type ReactNode } from 'react';
 import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { tabHref } from '../shell/modules';
 import { allRolesQuery, useStaffRefresh } from '../staff/staff-data';
 
@@ -157,6 +157,7 @@ export function useNewRole(onCreated?: (role: Role) => void): {
   dialog: ReactNode;
 } {
   const t = useT();
+  const failText = useFailText();
   const toast = useToast();
   const router = useRouter();
   const client = useQueryClient();
@@ -174,8 +175,8 @@ export function useNewRole(onCreated?: (role: Role) => void): {
         roles[0]?.id ??
         '';
       setSlot(openSlot({ roles, copyFrom }));
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
     }
   };
 

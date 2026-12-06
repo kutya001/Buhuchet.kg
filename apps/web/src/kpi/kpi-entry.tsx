@@ -23,10 +23,10 @@ import {
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useMemo, useState, type FormEvent } from 'react';
-import { api, ApiFailure, callApi } from '../api-client';
+import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { RecordFiles } from '../files/record-files';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import {
   historyLabels,
   historyView,
@@ -47,9 +47,8 @@ import { InfoTip } from './kpi-table';
  */
 
 export function useKpiEntry() {
-  const t = useT();
   const toast = useToast();
-  const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const [slot, setSlot] = useState<DialogSlot<{ contractorId: string; month: string }> | null>(
     null,
@@ -62,10 +61,10 @@ export function useKpiEntry() {
         await client.fetchQuery({ ...entryQuery(contractorId, month), staleTime: 0 });
         setSlot(openSlot({ contractorId, month }));
       } catch (e) {
-        toast(e instanceof ApiFailure ? errorText(e.error) : t('err.unknown'), { bad: true });
+        toast(failText(e), { bad: true });
       }
     },
-    [client, toast, errorText, t],
+    [client, toast, failText],
   );
 
   const dialog = slot ? (
@@ -104,6 +103,7 @@ function EntryDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const refresh = useKpiRefresh();
   const id = useId();
   const client = useQueryClient();
@@ -184,7 +184,7 @@ function EntryDialog({
       setErrors({});
       setChanged(false);
     } catch (e) {
-      toast(e instanceof ApiFailure ? errorText(e.error) : t('err.unknown'), { bad: true });
+      toast(failText(e), { bad: true });
     } finally {
       setReloading(false);
     }

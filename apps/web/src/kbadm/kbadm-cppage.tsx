@@ -52,7 +52,7 @@ import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
 import { apiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
 import { useKbAdmAdd } from './kbadm-add';
 import { kb } from './kbadm-data';
@@ -125,6 +125,7 @@ export function KbAdmCpPageTab() {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const help = useQuery(cpHelpAdminQuery);
   const [sub, setSubState] = useState<Sub>(remembered.sub);
@@ -184,7 +185,7 @@ export function KbAdmCpPageTab() {
         <GlossTable {...props} />
       );
   } else if (help.isError) {
-    table = <EmptyState icon="alert" title={t('err.unknown')} />;
+    table = <EmptyState icon="alert" title={failText(help.error)} />;
   }
 
   const d = dialog?.data;
