@@ -65,6 +65,12 @@ export const telegramLinks = pgTable(
     username: text('username'),
     firstName: text('first_name'),
     linkedAt: timestamp('linked_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Бот остановлен: человек заблокировал или удалил бота, Telegram отвечает 403 (ТЗ «Доработки
+     * 06.12.2026: исправления по аудиту», П15). Сообщения ему в очередь не ставятся; «Запустить»
+     * (/start) снимает отметку. Пусто — бот работает.
+     */
+    botStoppedAt: timestamp('bot_stopped_at', { withTimezone: true }),
   },
   (t) => [
     foreignKey({

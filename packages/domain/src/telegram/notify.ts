@@ -5,7 +5,11 @@
  */
 
 /** Состояние строки журнала (прототип: «Ожидает», «Отправлено», «Ошибка»). */
-export const OUTBOX_STATUSES = ['pending', 'sent', 'error'] as const;
+/**
+ * Состояния строки очереди: ждёт, ушло, ошибка; «устарело» — ждало дольше суток (организация
+ * заблокирована, бот отключён) и уже не отправляется (аудит 06.12.2026, Н-47).
+ */
+export const OUTBOX_STATUSES = ['pending', 'sent', 'error', 'stale'] as const;
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
 
 /**
