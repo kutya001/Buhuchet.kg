@@ -14,7 +14,7 @@ import { IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
 import { CalSliceParams } from './calendar-slice';
 import { SocfundBrief } from './contractors';
 import { listPageSchema } from './list';
-import { ReportFunds } from './money';
+import { MoneyAccountId, ReportFunds } from './money';
 import { StatusHistoryEntry, StatusRollback } from './status';
 
 /*
@@ -552,6 +552,23 @@ export type ReportHistoryEntry = z.infer<typeof ReportHistoryEntry>;
 export const ReportCardMoney = z.object({
   /** Деньги контрагента на счетах (окно «Отметить оплаченным»); null — оплачивать нельзя. */
   available: Tyiyn.nullable(),
+  /**
+   * Свободный остаток контрагента (аудит 06.12, Н-2; прототип v196 payDlg): сверх нужного на этот отчёт
+   * платить можно только из него. null — оплачивать нельзя.
+   */
+  free: Tyiyn.nullable(),
+  /**
+   * Счета с деньгами контрагента (аудит 06.12, Н-81; прототип v196 cpAccs): сотрудники по убыванию,
+   * организация последней; первый — счёт по умолчанию. Пусто — оплачивать нельзя.
+   */
+  accounts: z.array(
+    z.object({ account: MoneyAccountId, name: z.string().nullable(), amount: Tyiyn }),
+  ),
+  /**
+   * «Переплата контрагента в бюджет» (аудит 06.12, Н-1; прототип v196 r.overSelf): платил сам, а
+   * уточнённый отчёт уменьшил сумму — на счёт не зачисляется. У прежней версии — 0.
+   */
+  overSelf: Tyiyn,
   schedule: z.array(z.object({ due: IsoDate, amount: Tyiyn, paid: Tyiyn })),
   payments: z.array(
     z.object({

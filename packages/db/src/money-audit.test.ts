@@ -10,6 +10,8 @@ import { writeHistory } from './history';
 import {
   createReceipt,
   lockMoneyContractor,
+  MoneyRefusedError,
+  overSelfOf,
   payReport,
   syncMoneyHolders,
   type ReceiptInput,
@@ -34,9 +36,9 @@ import {
 } from './testing';
 
 /*
- * Ошибки денег из аудита 06.12.2026 (ТЗ «Доработки 06.12.2026: исправления по аудиту», блок 1, П1, П7,
- * П8), воспроизведённые на функциях базы до исправления. `it.fails` — тест описывает правильное
- * поведение и сейчас падает; исправление потока Ф снимает `.fails` в той же правке.
+ * Ошибки денег из аудита 06.12.2026 (ТЗ «Доработки 06.12.2026: исправления по аудиту», блок 1, П1, П2,
+ * П7, П8; прототип v196): сначала воспроизведены на функциях базы (`it.fails`), теперь — правильное
+ * поведение. Запрос «что будет исправлено» проверяется на записях, какие делал прежний код.
  */
 
 const TODAY = '2026-10-28';
@@ -255,41 +257,97 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
     await db?.drop();
   });
 
-  describe('Н-1, П1: возврат по уточнённому отчёту', () => {
-    it.fails(
-      'налог оплатил контрагент сам — уточнённый с меньшей суммой денег на счёт не кладёт',
-      async () => {
-        const cp = await newContractor({ responsibleEmployeeId: emp1 });
-        const aug = await reportOf(cp, '2026-08-01');
-        await setAmount(aug.id, som(10_000));
-        await pay(aug.id, som(10_000), true);
-        const done = await submit(aug.id);
-        const rev = await inA((tx) =>
-          createRevision(tx, aug.id, {
-            version: done.report.version,
-            today: TODAY,
-            scope: undefined,
-          }),
-        );
-        const before = await account(emp1);
-        await setAmount(rev.id, som(6_000));
-        await submit(rev.id);
-        // Контрагент своих денег не передавал: 4 000 вернёт ему бюджет, а не наш счёт.
-        expect((await funds(cp)).available).toBe(0);
-        expect((await account(emp1)).balance).toBe(before.balance);
-        const back = await inA((tx) =>
-          tx
-            .select()
-            .from(moneyOperations)
-            .where(and(eq(moneyOperations.reportId, rev.id), eq(moneyOperations.kind, 'back'))),
-        );
-        expect(back).toEqual([]);
-      },
+  /** Оплата со счёта `account` (Н-81): без него — счёт по умолчанию. */
+  const payFrom = async (id: string, amount: number, account: string) => {
+    const [r] = await inA((tx) => tx.select().from(reports).where(eq(reports.id, id)));
+    return inA((tx) =>
+      payReport(
+        tx,
+        id,
+        { version: r!.version, amount, date: TODAY, self: false, files: 0, account },
+        { today: TODAY, scope: undefined, finScope: undefined, filesOn: true, partPay: true },
+      ),
     );
+  };
+  const refusal = (p: Promise<unknown>) =>
+    p.then(
+      () => null,
+      (e: unknown) => (e instanceof MoneyRefusedError ? e.code : e),
+    );
+  const revise = async (id: string, amount: number) => {
+    const [r] = await inA((tx) => tx.select().from(reports).where(eq(reports.id, id)));
+    const rev = await inA((tx) =>
+      createRevision(tx, id, { version: r!.version, today: TODAY, scope: undefined }),
+    );
+    await setAmount(rev.id, amount);
+    await submit(rev.id);
+    const [now] = await inA((tx) => tx.select().from(reports).where(eq(reports.id, rev.id)));
+    return now!;
+  };
+  const backsOf = (reportId: string) =>
+    inA((tx) =>
+      tx
+        .select()
+        .from(moneyOperations)
+        .where(and(eq(moneyOperations.reportId, reportId), eq(moneyOperations.kind, 'back'))),
+    );
+  const overSelf = (r: typeof reports.$inferSelect) => inA((tx) => overSelfOf(tx, r));
+
+  describe('Н-1, П1: возврат по уточнённому отчёту', () => {
+    it('налог оплатил контрагент сам — уточнённый с меньшей суммой денег на счёт не кладёт', async () => {
+      const cp = await newContractor({ responsibleEmployeeId: emp1 });
+      const aug = await reportOf(cp, '2026-08-01');
+      await setAmount(aug.id, som(10_000));
+      await pay(aug.id, som(10_000), true);
+      await submit(aug.id);
+      const before = await account(emp1);
+      const rev = await revise(aug.id, som(6_000));
+      // Контрагент своих денег не передавал: 4 000 вернёт ему бюджет, а не наш счёт.
+      expect((await funds(cp)).available).toBe(0);
+      expect((await account(emp1)).balance).toBe(before.balance);
+      expect(await backsOf(rev.id)).toEqual([]);
+      expect(rev.paid).toBe(som(6_000));
+      expect(await overSelf(rev)).toBe(som(4_000));
+    });
+
+    it('часть со счёта, часть сам: возвращается только оплаченное со счёта, на счёт последней оплаты', async () => {
+      const cp = await newContractor({ paysTo: 'org', responsibleEmployeeId: emp1 });
+      const aug = await reportOf(cp, '2026-08-01');
+      await setAmount(aug.id, som(10_000));
+      await receipt(cp, { total: som(5_000), rows: [{ reportId: aug.id, amount: som(5_000) }] });
+      await pay(aug.id, som(5_000), true);
+      await pay(aug.id, som(5_000), false);
+      await submit(aug.id);
+      const rev1 = await revise(aug.id, som(6_000));
+      // Разница 4 000, со счёта оплачено 5 000 — вернуть можно все 4 000.
+      expect((await backsOf(rev1.id)).map((o) => [o.amount, o.holderKind])).toEqual([
+        [som(4_000), 'org'],
+      ]);
+      expect(await overSelf(rev1)).toBe(0);
+      const rev2 = await revise(rev1.id, 0);
+      // Разница 6 000, со счёта осталось 1 000 — 5 000 «Переплата контрагента в бюджет».
+      expect((await backsOf(rev2.id)).map((o) => o.amount)).toEqual([som(1_000)]);
+      expect(await overSelf(rev2)).toBe(som(5_000));
+      expect((await funds(cp)).available).toBe(som(5_000));
+    });
+  });
+
+  describe('Н-2, П2: сверх нужного на отчёт — только из свободного остатка', () => {
+    it('деньги, принятые под другой отчёт, на пеню этого не идут', async () => {
+      const cp = await newContractor({ paysTo: 'org', responsibleEmployeeId: emp1 });
+      const aug = await reportOf(cp, '2026-08-01');
+      const sep = await reportOf(cp, '2026-09-01');
+      await setAmount(aug.id, som(5_000));
+      await setAmount(sep.id, som(3_000));
+      await receipt(cp, { total: som(8_000), rows: [{ reportId: sep.id, amount: som(3_000) }] });
+      expect(await refusal(pay(aug.id, som(8_000), false))).toBe('payment_free_short');
+      await receipt(cp, { total: som(1_000) });
+      expect(await refusal(pay(aug.id, som(6_000), false))).toBeNull();
+    });
   });
 
   describe('Н-80, П7: получатель бонуса', () => {
-    it.fails('смена ответственного прошлые бонусы не переносит', async () => {
+    it('смена ответственного прошлые бонусы не переносит', async () => {
       const cp = await newContractor({ responsibleEmployeeId: emp1 });
       await receipt(cp, { total: som(1_000) });
       await inA(async (tx) =>
@@ -307,7 +365,7 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
       expect(now.get(emp2)?.cp ?? 0).toBe(was.get(emp2)?.cp ?? 0);
     });
 
-    it.fails('«Деньги на налоги переводит» на счёт организации — бонус не пропадает', async () => {
+    it('«Деньги на налоги переводит» на счёт организации — бонус не пропадает', async () => {
       const cp = await newContractor({ responsibleEmployeeId: emp1 });
       await receipt(cp, { total: som(1_000) });
       await inA(async (tx) =>
@@ -325,50 +383,119 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
   });
 
   describe('Н-81, П8: с какого счёта платится налог', () => {
-    it.fails(
-      'после перевода сотруднику оплата налога не оставляет на его счёте лишних денег',
-      async () => {
-        const cp = await newContractor({ paysTo: 'org', responsibleEmployeeId: emp1 });
-        const aug = await reportOf(cp, '2026-08-01');
-        await setAmount(aug.id, som(10_000));
-        await receipt(cp, {
-          total: som(10_000),
-          rows: [{ reportId: aug.id, amount: som(10_000) }],
-        });
-        await inA(async (tx) =>
-          transferToEmployee(
-            tx,
-            await lockMoneyContractor(tx, cp, undefined),
-            { to: emp1, amount: som(6_000), date: TODAY, note: 'Для оплаты налога' },
-            { today: TODAY, t },
-          ),
-        );
-        await pay(aug.id, som(10_000), false);
-        const f = await funds(cp);
-        expect(f.available).toBe(0);
-        const row = (await account(emp1)).rows.find((r) => r.contractorId === cp);
-        // Деньги контрагента на счетах (организации и сотрудника) — столько же, сколько у контрагента.
-        expect(f.orgHeld + (row?.rest ?? 0)).toBe(f.available);
-      },
-    );
+    it('после перевода сотруднику оплата идёт с выбранного счёта и лишних денег не оставляет', async () => {
+      const cp = await newContractor({ paysTo: 'org', responsibleEmployeeId: emp1 });
+      const aug = await reportOf(cp, '2026-08-01');
+      await setAmount(aug.id, som(10_000));
+      await receipt(cp, { total: som(10_000), rows: [{ reportId: aug.id, amount: som(10_000) }] });
+      await inA(async (tx) =>
+        transferToEmployee(
+          tx,
+          await lockMoneyContractor(tx, cp, undefined),
+          { to: emp1, amount: som(6_000), date: TODAY, note: 'Для оплаты налога' },
+          { today: TODAY, t },
+        ),
+      );
+      // Счёт по умолчанию — сотрудника (6 000): 10 000 с него не оплатить.
+      expect(await refusal(pay(aug.id, som(10_000), false))).toBe('payment_account_short');
+      expect(await refusal(payFrom(aug.id, som(1_000), crypto.randomUUID()))).toBe(
+        'payment_account_invalid',
+      );
+      await payFrom(aug.id, som(6_000), emp1);
+      await payFrom(aug.id, som(4_000), 'org');
+      const f = await funds(cp);
+      expect(f.available).toBe(0);
+      expect(f.orgHeld).toBe(0);
+      const row = (await account(emp1)).rows.find((r) => r.contractorId === cp);
+      expect(row?.rest ?? 0).toBe(0);
+    });
   });
+
   describe('запрос «что будет исправлено» (план исправлений, раздел 4)', () => {
-    it('находит записи Н-1, Н-80 и Н-81 из случаев выше: было и станет', async () => {
+    const preview = async () => {
       const text = readFileSync(
         new URL('./audit/money-preview-06-12.sql', import.meta.url),
         'utf8',
       );
       const rows = await db.admin.db.execute<{
+        contractor: string;
         finding: string;
         who_was: string | null;
         who_becomes: string | null;
         was_som: string;
         becomes_som: string;
       }>(sql.raw(text));
-      const seen = rows
+      return rows
+        .filter((r) => r.contractor.startsWith('ОсОО «Было'))
         .map((r) => [r.finding, r.who_was, r.who_becomes, r.was_som, r.becomes_som].join(' | '))
         .sort();
-      expect(seen).toEqual(
+    };
+
+    it('находит записи, сделанные прежним кодом: было и станет', async () => {
+      // Н-1: прежний код клал на счёт возврат с оплаты «сам».
+      const c1 = await newContractor({ name: 'ОсОО «Было 1»', responsibleEmployeeId: emp1 });
+      const aug = await reportOf(c1, '2026-08-01');
+      await setAmount(aug.id, som(10_000));
+      await pay(aug.id, som(10_000), true);
+      await submit(aug.id);
+      const rev = await revise(aug.id, som(6_000));
+      await inA((tx) =>
+        tx.insert(moneyOperations).values({
+          contractorId: c1,
+          kind: 'back',
+          amount: som(4_000),
+          opDate: TODAY,
+          reportId: rev.id,
+          holderKind: 'employee',
+          holderEmployeeId: emp1,
+        }),
+      );
+      // Н-80: бонус остался за прежним ответственным, деньги ушли за новым и на счёт организации.
+      for (const [name, amount, patch, why] of [
+        ['ОсОО «Было 2»', 200, { responsibleEmployeeId: emp2 }, 'responsible'],
+        ['ОсОО «Было 3»', 300, { paysTo: 'org' }, 'paysTo'],
+      ] as const) {
+        const cp = await newContractor({ name, responsibleEmployeeId: emp1 });
+        await receipt(cp, { total: som(1_000) });
+        await inA(async (tx) =>
+          writeOff(
+            tx,
+            await lockMoneyContractor(tx, cp, undefined),
+            { kind: 'bonus', amount: som(amount), date: TODAY, note: '' },
+            { today: TODAY },
+          ),
+        );
+        await moveContractor(cp, patch, why);
+      }
+      // Н-81: прежний код платил налог со счёта организации, хотя 6 000 уже лежали у сотрудника.
+      const c4 = await newContractor({
+        name: 'ОсОО «Было 4»',
+        paysTo: 'org',
+        responsibleEmployeeId: emp1,
+      });
+      const r4 = await reportOf(c4, '2026-08-01');
+      await setAmount(r4.id, som(10_000));
+      await receipt(c4, { total: som(10_000), rows: [{ reportId: r4.id, amount: som(10_000) }] });
+      await inA(async (tx) =>
+        transferToEmployee(
+          tx,
+          await lockMoneyContractor(tx, c4, undefined),
+          { to: emp1, amount: som(6_000), date: TODAY, note: '' },
+          { today: TODAY, t },
+        ),
+      );
+      await inA(async (tx) => {
+        await tx.insert(moneyOperations).values({
+          contractorId: c4,
+          kind: 'pay',
+          amount: som(10_000),
+          opDate: TODAY,
+          reportId: r4.id,
+          holderKind: 'org',
+        });
+        await tx.update(reports).set({ paid: som(10_000) }).where(eq(reports.id, r4.id));
+      });
+      expect(await preview()).toEqual(
         [
           'Н-1 |  |  | 4000.00 | 0.00',
           'Н-80 | Айгуль К. | Алишер Т. | 200.00 | 200.00',

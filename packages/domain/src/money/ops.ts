@@ -156,7 +156,8 @@ export interface HeldOp {
 /**
  * Деньги контрагента на счёте организации (прототип `orgHeld`): поступления, возвраты по уточнённому и
  * обратные записи на счёт организации прибавляют, оплаты, списания и возвраты с него — вычитают, каждый
- * перевод на счёт сотрудника — вычитает; не меньше 0.
+ * перевод на счёт сотрудника — вычитает. Остаток молча не обрезается до нуля (ТЗ «Доработки 06.12.2026»,
+ * П8; прототип v196): с ним сумма по счетам всегда равна деньгам контрагента.
  */
 export function orgHeld(ops: readonly HeldOp[]): Tyiyn {
   let b = 0;
@@ -168,7 +169,81 @@ export function orgHeld(ops: readonly HeldOp[]): Tyiyn {
     if (o.holderKind !== 'org') continue;
     b += o.kind === 'in' || o.kind === 'back' || o.kind === 'corr' ? o.amount : -o.amount;
   }
-  return Math.max(0, b);
+  return b;
+}
+
+/** Счёт денег контрагента: `org` — счёт организации, иначе номер сотрудника. */
+export type MoneyAccount = 'org' | (string & {});
+
+/** Сколько денег контрагента лежит на счёте. */
+export interface AccountMoney {
+  account: MoneyAccount;
+  amount: Tyiyn;
+}
+
+/**
+ * Счета, где лежат деньги контрагента (ТЗ «Доработки 06.12.2026», П8; прототип v196 `cpAccs`): по каждой
+ * действующей операции, кроме «Оплатил контрагент сам», — приход или расход её счёта; перевод — со счёта
+ * организации на счёт сотрудника. Только счета, где денег больше нуля: сначала счета сотрудников (больше
+ * денег — выше), счёт организации — последним.
+ */
+export function contractorAccounts(ops: readonly HeldOp[]): AccountMoney[] {
+  const by = new Map<MoneyAccount, Tyiyn>();
+  const add = (account: MoneyAccount, amount: Tyiyn) =>
+    by.set(account, (by.get(account) ?? 0) + amount);
+  for (const o of ops) {
+    if (o.self || o.holderKind === 'client') continue;
+    const own: MoneyAccount =
+      o.holderKind === 'employee' && o.holderEmployeeId ? o.holderEmployeeId : 'org';
+    if (o.kind === 'xfer') {
+      add('org', -o.amount);
+      add(own, o.amount);
+      continue;
+    }
+    add(own, o.kind === 'in' || o.kind === 'back' || o.kind === 'corr' ? o.amount : -o.amount);
+  }
+  return [...by]
+    .map(([account, amount]) => ({ account, amount }))
+    .filter((x) => x.amount > 0)
+    .sort(
+      (x, y) =>
+        Number(x.account === 'org') - Number(y.account === 'org') ||
+        y.amount - x.amount ||
+        (x.account < y.account ? -1 : x.account > y.account ? 1 : 0),
+    );
+}
+
+/**
+ * Счёт, с которого по умолчанию платится налог и списывается остаток (прототип v196 `cpPayAcc`): первый из
+ * `contractorAccounts`; денег нет ни на одном — счёт, куда контрагент переводит деньги (`fallback`).
+ */
+export const defaultAccount = (
+  accounts: readonly AccountMoney[],
+  fallback: MoneyAccount,
+): MoneyAccount => accounts[0]?.account ?? fallback;
+
+/** Счёт операции в базе: организация или сотрудник. */
+export const accountHolder = (
+  account: MoneyAccount,
+): { holderKind: 'org' | 'employee'; holderEmployeeId: string | null } =>
+  account === 'org'
+    ? { holderKind: 'org', holderEmployeeId: null }
+    : { holderKind: 'employee', holderEmployeeId: account };
+
+/**
+ * Проверка «Со счёта» окна оплаты (прототип v196 payDlg): счёт — из тех, где лежат деньги контрагента, и
+ * денег там не меньше суммы оплаты. Пока денег на одном счёте, выбора нет — хватает проверки остатка.
+ */
+export function accountProblem(
+  accounts: readonly AccountMoney[],
+  account: MoneyAccount,
+  amount: Tyiyn,
+): { code: 'payment_account_invalid' } | { code: 'payment_account_short'; amount: Tyiyn } | null {
+  const a = accounts.find((x) => x.account === account);
+  if (!a) return accounts.length > 1 ? { code: 'payment_account_invalid' } : null;
+  if (accounts.length > 1 && amount > a.amount)
+    return { code: 'payment_account_short', amount: a.amount };
+  return null;
 }
 
 /** Строка «В разрезе контрагентов» вкладки «Счёт» сотрудника. */

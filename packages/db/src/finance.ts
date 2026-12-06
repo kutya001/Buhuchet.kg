@@ -27,7 +27,10 @@ import { writeHistory } from './history';
 import { listEmployeeWallets, listOrgAccounts, type OrgAccountRecord } from './money';
 import {
   availableOf,
+  heldOpsOf,
   holderOf,
+  payingHolder,
+  revisionChainOf,
   lockMoneyContractor,
   moneyContractor,
   moneyReportsOf,
@@ -63,22 +66,6 @@ import {
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Действующие операции контрагента для счетов (`orgHeld`, `employeeAccount`). */
-async function heldOpsOf(tx: Tx, contractorId: string): Promise<HeldOp[]> {
-  const rows = await tx
-    .select({
-      kind: moneyOperations.kind,
-      amount: moneyOperations.amount,
-      holderKind: moneyOperations.holderKind,
-      holderEmployeeId: moneyOperations.holderEmployeeId,
-      self: moneyOperations.self,
-    })
-    .from(moneyOperations)
-    .where(and(eq(moneyOperations.contractorId, contractorId), isNull(moneyOperations.cancelledAt)))
-    .orderBy(asc(moneyOperations.createdAt), asc(moneyOperations.id));
-  return rows.map((o) => ({ ...o, amount: Number(o.amount) }));
-}
 
 /** Деньги контрагента на счёте организации (прототип `orgHeld`). */
 export async function orgHeldOf(tx: Tx, contractorId: string): Promise<Tyiyn> {
@@ -143,10 +130,12 @@ export async function writeOff(
   ctx: { today: IsoDate },
 ): Promise<{ id: string }> {
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
-  const holder = holderOf(c, false);
-  if (input.kind === 'bonus' && holder.holderKind !== 'employee') {
+  if (input.kind === 'bonus' && holderOf(c, false).holderKind !== 'employee') {
     throw new MoneyRefusedError('writeoff_org');
   }
+  // Деньги уходят со счёта, где лежат деньги контрагента (доработки 06.12.2026, П8; прототип v196
+  // moneyOpDlg `cpPayAcc`); бонус получает ответственный в день списания (П7, `bonusTo`).
+  const holder = await payingHolder(tx, c);
   const { free } = await contractorFunds(tx, c.id);
   if (input.amount > free) {
     throw new MoneyRefusedError('writeoff_free_over', 400, 'amount', {
@@ -162,6 +151,7 @@ export async function writeOff(
       amount: input.amount,
       opDate: input.date,
       ...holder,
+      ...(input.kind === 'bonus' ? { bonusEmployeeId: c.responsibleEmployeeId } : {}),
       note,
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,
@@ -578,12 +568,23 @@ export async function deleteOperation(
 const feeOf = (rows: readonly { amount: string | number }[]) =>
   rows.reduce((a, r) => a + Number(r.amount), 0);
 
+/** Счёт возврата без оплат со счетов (не бывает при back > 0, но на всякий случай): счёт по умолчанию. */
+async function revisionBackHolder(
+  tx: Tx,
+  contractorId: string,
+): Promise<{ holderKind: MoneyHolderKind; holderEmployeeId: string | null }> {
+  const c = await moneyContractor(tx, contractorId, undefined);
+  return c ? payingHolder(tx, c) : { holderKind: 'org', holderEmployeeId: null };
+}
+
 /**
  * Возврат по уточнённому расчёту (ТЗ «Возврат по уточнённому расчёту: создаётся системой, когда
- * уточнённый отчёт уменьшил уже оплаченный налог»; прототип `revBack`): уточнённая версия получила «Сдан»,
- * а по ней оплачено больше новой суммы — разница возвращается в остаток контрагента операцией «Возврат по
- * уточнённому» (на счёт, куда он переводит деньги), «Оплачено в бюджет» становится равным сумме. Вызывает
- * сдача отчёта в той же транзакции; контрагента не блокирует — операция только добавляет деньги.
+ * уточнённый отчёт уменьшил уже оплаченный налог»; прототип v196 `revBack`, аудит 06.12 Н-1): уточнённая
+ * версия получила «Сдан», а по ней оплачено больше новой суммы. В остаток контрагента возвращается только
+ * то, что платили со счетов: min(разница, оплачено − «Оплатил контрагент сам» по всей цепочке версий),
+ * на счёт последней оплаты не «сам» (нет такой — на счёт по умолчанию). Остальное — «Переплата контрагента
+ * в бюджет»: на счёт не зачисляется, видна в карточке отчёта. «Оплачено в бюджет» становится равным сумме.
+ * Вызывает сдача отчёта в той же транзакции; контрагента не блокирует — операция только добавляет деньги.
  */
 export async function revisionRefund(
   tx: Tx,
@@ -594,27 +595,41 @@ export async function revisionRefund(
   const paid = Number(r.paid);
   if (!(r.revision > 0 && paid > sum)) return r;
   const diff = paid - sum;
-  const [c] = await tx
+  const pays = await tx
     .select({
-      paysTo: contractors.paysTo,
-      responsibleEmployeeId: contractors.responsibleEmployeeId,
+      amount: moneyOperations.amount,
+      self: moneyOperations.self,
+      holderKind: moneyOperations.holderKind,
+      holderEmployeeId: moneyOperations.holderEmployeeId,
     })
-    .from(contractors)
-    .where(eq(contractors.id, r.contractorId));
-  const toOrg = !c || c.paysTo === 'org' || !c.responsibleEmployeeId;
-  const holder: { holderKind: MoneyHolderKind; holderEmployeeId: string | null } = toOrg
-    ? { holderKind: 'org', holderEmployeeId: null }
-    : { holderKind: 'employee', holderEmployeeId: c.responsibleEmployeeId };
-  await tx.insert(moneyOperations).values({
-    contractorId: r.contractorId,
-    kind: 'back',
-    amount: diff,
-    opDate: date,
-    reportId: r.id,
-    ...holder,
-    createdBy: sql`app.current_user_id()`,
-    updatedBy: sql`app.current_user_id()`,
-  });
+    .from(moneyOperations)
+    .where(
+      and(
+        eq(moneyOperations.kind, 'pay'),
+        isNull(moneyOperations.cancelledAt),
+        sql`${moneyOperations.reportId} in (${revisionChainOf(r)})`,
+      ),
+    )
+    .orderBy(asc(moneyOperations.createdAt), asc(moneyOperations.id));
+  const self = pays.filter((o) => o.self).reduce((a, o) => a + Number(o.amount), 0);
+  const back = Math.min(diff, Math.max(0, paid - self));
+  const over = diff - back;
+  if (back > 0) {
+    const last = pays.filter((o) => !o.self).at(-1);
+    const holder: { holderKind: MoneyHolderKind; holderEmployeeId: string | null } = last
+      ? { holderKind: last.holderKind, holderEmployeeId: last.holderEmployeeId }
+      : await revisionBackHolder(tx, r.contractorId);
+    await tx.insert(moneyOperations).values({
+      contractorId: r.contractorId,
+      kind: 'back',
+      amount: back,
+      opDate: date,
+      reportId: r.id,
+      ...holder,
+      createdBy: sql`app.current_user_id()`,
+      updatedBy: sql`app.current_user_id()`,
+    });
+  }
   const [updated] = await tx
     .update(reports)
     .set({ paid: sum })
@@ -626,7 +641,7 @@ export async function revisionRefund(
     entityId: r.id,
     action: 'update',
     changes: [
-      { field: 'revisionRefund', to: { amount: diff, revision: r.revision } },
+      { field: 'revisionRefund', to: { amount: back, over, revision: r.revision } },
       { field: 'paid', from: paid, to: sum },
     ],
     contractorId: r.contractorId,

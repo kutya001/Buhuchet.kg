@@ -898,4 +898,75 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
     expect(ReportSubmitted.parse(await res.json()).waitsPayment).toBeNull();
     expect((await card(acc, t1.id)).money).toBeNull();
   });
+
+  it('аудит 06.12, Н-81 и Н-2: в карточке счета и свободный остаток; «Со счёта» — счёт с деньгами контрагента', async () => {
+    const cp = await contractor(f.a.orgId, 'ОсОО «Два счёта»', '03744097409911', employee('acc-a'));
+    await f.t.admin.db
+      .update(schema.contractors)
+      .set({ paysTo: 'org' })
+      .where(eq(schema.contractors.id, cp));
+    await expectStatus(
+      await call('POST', '/api/assignments', owner, {
+        contractorId: cp,
+        reportTypeCode: 'nds',
+        rate: '12 %',
+        fromMonth: '2026-09-01',
+        markPast: false,
+      }),
+      201,
+    );
+    const nds = await reportOf(cp, 'nds', '2026-09-01');
+    await setAmount(nds.id, som(10_000));
+    await expectStatus(
+      await call('POST', `/api/contractors/${cp}/receipts`, owner, {
+        total: som(10_000),
+        date: '2026-10-17',
+        rows: [{ reportId: nds.id, amount: som(10_000) }],
+      }),
+      201,
+    );
+    // Перевод 6 000 на счёт ответственного (как «Перевод на счёт сотрудника»).
+    await f.t.admin.db.insert(schema.moneyOperations).values({
+      orgId: f.a.orgId,
+      contractorId: cp,
+      kind: 'xfer',
+      amount: som(6_000),
+      opDate: '2026-10-17',
+      holderKind: 'employee',
+      holderEmployeeId: employee('acc-a'),
+    });
+    let c = await card(owner, nds.id);
+    expect(c.money).toMatchObject({
+      available: som(10_000),
+      free: 0,
+      overSelf: 0,
+      accounts: [
+        { account: employee('acc-a'), name: expect.any(String), amount: som(6_000) },
+        { account: 'org', name: null, amount: som(4_000) },
+      ],
+    });
+    const pay = (amount: number, account?: string | null) =>
+      call('POST', `/api/reports/${nds.id}/payments`, owner, {
+        version: c.version,
+        amount,
+        date: '2026-10-18',
+        ...(account === undefined ? {} : { account }),
+      });
+    // Счёт по умолчанию — сотрудника: 10 000 с него не оплатить.
+    const short = await pay(som(10_000));
+    expect(short.status).toBe(409);
+    expect(await failure(short)).toMatchObject({ code: 'payment_account_short' });
+    const invalid = await pay(som(1_000), '00000000-0000-4000-8000-000000000000');
+    expect(invalid.status).toBe(400);
+    expect(await failure(invalid)).toMatchObject({ code: 'payment_account_invalid' });
+    expect((await pay(som(1_000), 'кошелёк')).status).toBe(400);
+    await expectStatus(await pay(som(6_000), employee('acc-a')), 200);
+    c = await card(owner, nds.id);
+    await expectStatus(await pay(som(4_000), 'org'), 200);
+    const m = await money(owner, cp);
+    expect(m.balance.available).toBe(0);
+    c = await card(owner, nds.id);
+    // Оплачено целиком — оплачивать нечего: счета и свободный остаток не отдаются.
+    expect(c.money).toMatchObject({ canPay: false, free: null, accounts: [] });
+  });
 });

@@ -556,6 +556,9 @@ export async function reportCardMoney(
     });
     return {
       available: null,
+      free: null,
+      accounts: [],
+      overSelf: 0,
       schedule,
       payments: [],
       receipts: [],
@@ -595,6 +598,10 @@ export async function reportCardMoney(
   const cancelClosed = mayCancel ? await paymentCancelClosed(tx, card.id) : null;
   return {
     available: canPay || canReceive ? m.available : null,
+    // Окно оплаты (аудит 06.12, Н-2 и Н-81): свободный остаток и счета — только тому, кто может оплатить.
+    free: canPay ? m.free : null,
+    accounts: canPay ? m.accounts : [],
+    overSelf: m.overSelf,
     schedule: m.schedule,
     payments: payments.map((p) => ({
       id: p.id,

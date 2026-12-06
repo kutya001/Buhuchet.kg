@@ -1037,8 +1037,9 @@ export function bonusColumns(t: ListTexts): ListColumns {
     emp: {
       type: 'enum',
       label: 'fin.b.col.emp',
-      value: sql`coalesce(${B('holder_employee_id')}::text, 'org')`,
-      display: sql`case when ${B('holder_kind')} = 'org' then ${lit(t, 'fin.b.org')} else coalesce(${bh.shortName}, '—') end`,
+      // Получатель бонуса (доработки 06.12.2026, П7; прототип v196 `bonusTo`), без него — счёт списания.
+      value: sql`coalesce(${B('bonus_employee_id')}::text, ${B('holder_employee_id')}::text, 'org')`,
+      display: sql`case when ${B('bonus_employee_id')} is null and ${B('holder_kind')} = 'org' then ${lit(t, 'fin.b.org')} else coalesce(${bh.shortName}, '—') end`,
     },
     cp: {
       type: 'enum',
@@ -1075,7 +1076,10 @@ function bonusQuery(tx: Tx, fields: Record<string, SQL>) {
     .select(fields)
     .from(moneyOperations)
     .innerJoin(contractors, eq(contractors.id, moneyOperations.contractorId))
-    .leftJoin(bh, eq(bh.id, moneyOperations.holderEmployeeId))
+    .leftJoin(
+      bh,
+      eq(bh.id, sql`coalesce(${moneyOperations.bonusEmployeeId}, ${moneyOperations.holderEmployeeId})`),
+    )
     .leftJoin(bc, eq(bc.userId, moneyOperations.createdBy))
     .leftJoin(bu, eq(bu.userId, moneyOperations.updatedBy))
     .$dynamic();
@@ -1115,7 +1119,8 @@ export async function listBonusPage(
     date: sql<string>`${B('op_date')}::text`,
     contractorId: sql<string>`${contractors.id}`,
     contractorName: sql<string>`${contractors.name}`,
-    holderKind: sql<string>`${B('holder_kind')}`,
+    // Н-80: в «Списаниях в бонус» сотрудник — получатель бонуса, а не держатель денег
+    holderKind: sql<string>`case when ${B('bonus_employee_id')} is null then ${B('holder_kind')} else 'employee' end`,
     holderName: sql<string | null>`${bh.shortName}`,
     amount: sql<string>`${B('amount')}::text`,
     note: sql<string>`${B('note')}`,

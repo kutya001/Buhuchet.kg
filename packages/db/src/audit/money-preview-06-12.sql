@@ -6,7 +6,8 @@
 -- Н-1 (П1). «Возврат по уточнённому» больше той части, что платили деньгами контрагента со счёта:
 --   станет = не больше оплаченного со счёта по этому отчёту (все версии) за вычетом прежних возвратов.
 -- Н-80 (П7). «Списание в бонус» сейчас на счёте не того, кто отвечал за контрагента в день списания:
---   станет = ответственный в день списания (по истории контрагента).
+--   станет = получатель бонуса (bonus_employee_id, его заполнила миграция 0188; без него — ответственный
+--   в день списания по истории контрагента). Деньги не двигаются: меняется только, чей это бонус.
 -- Н-81 (П8). На счёте сотрудника по контрагенту больше денег, чем у контрагента осталось:
 --   станет = остаток сотрудника минус то, что оплата налога «обрезала» на счёте организации.
 with
@@ -40,16 +41,25 @@ back_fix as (
   from back_ops b
 ),
 h1 as (
+  -- «Было» — с обратными записями, которые уже есть у возврата: исправленный возврат второй раз не
+  -- попадает в список.
   select org_id, contractor_id, 'Н-1' as finding,
     'Возврат по уточнённому, отчёт ' || report_type_code || ' за ' || to_char(period_start, 'MM.YYYY')
       || ', версия ' || revision as what,
-    id as operation_id, amount as was,
+    id as operation_id, amount + fixed as was,
     least(amount, greatest(0, paid_account - backed_before)) as becomes
-  from back_fix
+  from (
+    select f.*, coalesce((
+      select sum(k.amount) from money_operations k
+      where k.org_id = f.org_id and k.ref_operation_id = f.id and k.kind = 'corr'
+        and k.cancelled_at is null
+    ), 0) as fixed
+    from back_fix f
+  ) f
 ),
 bonus_ops as (
   select o.id, o.org_id, o.contractor_id, o.amount, o.op_date, o.holder_kind,
-    o.holder_employee_id, c.responsible_employee_id as responsible_now,
+    o.holder_employee_id, o.bonus_employee_id, c.responsible_employee_id as responsible_now,
     (
       select (ch ->> 'from')::uuid
       from audit_log a, jsonb_array_elements(a.changes) ch
@@ -68,10 +78,10 @@ h80 as (
     'Списание в бонус от ' || to_char(b.op_date, 'DD.MM.YYYY') || ': получатель' as what,
     b.id as operation_id, b.amount as was, b.amount as becomes,
     b.holder_kind, b.holder_employee_id,
-    coalesce(b.responsible_then_changed, b.responsible_now) as recipient
+    coalesce(b.bonus_employee_id, b.responsible_then_changed, b.responsible_now) as recipient
   from bonus_ops b
   where (b.holder_kind, b.holder_employee_id) is distinct from
-    ('employee', coalesce(b.responsible_then_changed, b.responsible_now))
+    ('employee', coalesce(b.bonus_employee_id, b.responsible_then_changed, b.responsible_now))
 ),
 held as (
   select o.org_id, o.contractor_id,
