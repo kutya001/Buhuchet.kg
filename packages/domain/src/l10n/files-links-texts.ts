@@ -89,6 +89,16 @@ export const FILES_LINKS_TEXTS = {
     ru: 'Оплата по проекту «{name}» {date}, {amount}',
     section: FM,
   },
+  // Возврат по проекту (прототип v200 files.js `fLinkRecs`: `x.back` → «Возврат», «возврата»).
+  'files.link.nm.project_payment_back': { ru: 'Возврат по проекту от {date}', section: FM },
+  'files.link.gen.project_payment_back': {
+    ru: 'возврата по проекту «{name}» от {date}',
+    section: FM,
+  },
+  'files.link.src.project_payment_back': {
+    ru: 'Возврат по проекту «{name}» {date}, {amount}',
+    section: FM,
+  },
   // Файловый менеджер: «Перейти к источнику» по каждой ссылке и «Удалить отовсюду?» (прототип `fGoActs`, `fDelDlg`).
   'files.act.source_cp': { ru: 'Перейти к источнику: файлы контрагента', section: FM },
   'files.act.source_to': { ru: 'Перейти к источнику: {name}', section: FM },

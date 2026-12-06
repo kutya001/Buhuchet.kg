@@ -249,8 +249,11 @@ export const PROJECTS_TEXTS = {
   'fin.pt.source': { ru: 'Проект «{name}»', section: S },
   'fin.pt.open': { ru: 'Открыть оплату по проекту', section: S },
   'fin.del.cons.pt': { ru: '«Получено» по проекту уменьшится.', section: S },
-  // Удаление возврата «Получено» увеличивает (прототип v196 пишет «уменьшится»; docs/deviations.md п. Ф-3).
-  'fin.del.cons.ptb': { ru: '«Получено» по проекту увеличится.', section: S },
+  // Удаление возврата «Получено» увеличивает (прототип v200 fin-op.js `opDelDlg`; docs/deviations.md п. Ф-3).
+  'fin.del.cons.ptb': {
+    ru: '«Получено» по проекту увеличится, остаток к получению уменьшится.',
+    section: S,
+  },
   'fin.j.col.proj': { ru: 'Проект', section: S },
   'cp.card.tab.projects': { ru: 'Проекты', section: S },
   // Поле «Проект» формы задачи и карточка задачи (прототип tasks.js `taskDlg`, `openTask`).

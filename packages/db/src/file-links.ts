@@ -235,7 +235,7 @@ export interface FileLinkLabel {
   total: number | null;
   name: string | null;
   parentId: string | null;
-  /** Вид финансовой операции (`MONEY_OP_KINDS`). */
+  /** Вид финансовой операции (`MONEY_OP_KINDS`); у оплаты по проекту — `back`, если это возврат. */
   op: string | null;
   report: { short: string; period: ReportPeriod; start: IsoDate; event: IsoDate | null } | null;
 }
@@ -382,6 +382,7 @@ export async function fileLinkLabels(
           id: projectPayments.id,
           date: projectPayments.paidOn,
           amount: projectPayments.amount,
+          back: projectPayments.back,
           name: projects.name,
           parentId: projects.id,
         })
@@ -395,6 +396,8 @@ export async function fileLinkLabels(
           amount: Number(r.amount),
           name: r.name,
           parentId: r.parentId,
+          // Возврат по проекту — «Возврат по проекту от …» (прототип v200 `fLinkRecs`, `x.back`).
+          op: r.back ? 'back' : null,
         });
       }
     }
