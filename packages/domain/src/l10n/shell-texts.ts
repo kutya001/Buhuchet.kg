@@ -334,8 +334,8 @@ export const SHELL_TEXTS = {
   'cpsel.search': { ru: 'Поиск контрагента по названию или ИНН', section: 'Формы' },
   'cpsel.nothing': { ru: 'Ничего не найдено', section: 'Формы' },
   // Поле месяца списками там, где браузер не знает поля месяца (аудит 06.12, Н-31).
-  'month_input.month': { ru: 'Месяц', section: 'Формы' },
-  'month_input.year': { ru: 'Год', section: 'Формы' },
+  'monthsel.month': { ru: 'Месяц', section: 'Формы' },
+  'monthsel.year': { ru: 'Год', section: 'Формы' },
   'cpsel.more': { ru: 'Показаны первые {shown} из {total} — уточните поиск', section: 'Формы' },
   'toast.close': { ru: 'Закрыть уведомление', section: 'Уведомления' },
   'toast.close_title': { ru: 'Закрыть', section: 'Уведомления' },

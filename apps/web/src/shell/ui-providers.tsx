@@ -54,8 +54,8 @@ export function UiProviders({
   const monthLabels = useMemo<MonthLabels>(
     () => ({
       months: Array.from({ length: 12 }, (_, i) => t(`report.month.${(i + 1) as 1}`)),
-      month: t('month_input.month'),
-      year: t('month_input.year'),
+      month: t('monthsel.month'),
+      year: t('monthsel.year'),
     }),
     [t],
   );
