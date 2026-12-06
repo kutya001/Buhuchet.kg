@@ -30727,9 +30727,40 @@
   },
   {
    "id": "v199",
-   "t": "Версия 199: план",
+   "t": "Версия 199: «Должники» в Витрине учитывают аванс",
    "type": "Обновление",
    "ver": "199",
+   "date": "2026-12-07",
+   "short": "Витрина «Должники»: аванс закрывает долг месяцев по порядку.",
+   "md": "## Что нового\n- **Витрина → «Должники».** Долг за обслуживание считается так же, как в карточке контрагента: переплата за месяц и оплата без распределения по месяцам — это аванс, он закрывает неоплаченные месяцы по порядку, начиная с самого раннего. Раньше шаблон мог показать долг, которого в карточке нет.",
+   "status": "Опубликовано",
+   "aud": "all",
+   "off": false,
+   "pin": false,
+   "login": true,
+   "link": null,
+   "hist": [
+    {
+     "at": "2026-12-07 00:31",
+     "to": "Черновик",
+     "who": "admin"
+    },
+    {
+     "at": "2026-12-07 00:42",
+     "to": "Опубликовано",
+     "who": "admin"
+    }
+   ],
+   "_ub": "admin",
+   "_cb": "admin",
+   "_ua": "2026-12-07 00:42",
+   "_ca": "2026-12-07 00:31"
+  },
+  {
+   "id": "v200",
+   "t": "Версия 200: план",
+   "type": "Обновление",
+   "ver": "200",
    "date": "2026-12-07",
    "short": "Черновик: текст готовится.",
    "md": "## Что нового\n- Черновик: текст готовится",
@@ -30741,15 +30772,15 @@
    "link": null,
    "hist": [
     {
-     "at": "2026-12-07 00:31",
+     "at": "2026-12-07 00:42",
      "to": "Черновик",
      "who": "admin"
     }
    ],
    "_ub": "admin",
    "_cb": "admin",
-   "_ua": "2026-12-07 00:31",
-   "_ca": "2026-12-07 00:31"
+   "_ua": "2026-12-07 00:42",
+   "_ca": "2026-12-07 00:42"
   }
  ],
  "videos": [
@@ -41500,7 +41531,7 @@
      "total": false
     }
    ],
-   "sql": "WITH due AS (\n  SELECT p.contractor_id, m::date AS month,\n         (SELECT t.amount FROM contractor_tariffs t\n          WHERE t.contractor_id = p.contractor_id AND t.valid_from <= m\n          ORDER BY t.valid_from DESC LIMIT 1) AS charge\n  FROM contractor_service_periods p,\n       generate_series(p.from_month, coalesce(p.to_month, date_trunc('month', :date::date)), interval '1 month') m\n), got AS (\n  SELECT fp.contractor_id, fa.month, sum(fa.amount) AS amount\n  FROM fee_payments fp JOIN fee_allocations fa ON fa.payment_id = fp.id\n  WHERE fp.deleted_at IS NULL AND fp.paid_on <= :date\n  GROUP BY fp.contractor_id, fa.month\n), left_to_pay AS (\n  SELECT d.contractor_id, d.charge - coalesce(g.amount, 0) AS rest\n  FROM due d LEFT JOIN got g ON g.contractor_id = d.contractor_id AND g.month = d.month\n  WHERE d.charge - coalesce(g.amount, 0) > 0\n)\nSELECT c.id AS contractor_id, c.name AS cp, sum(l.rest) AS debt, count(*) AS months, e.short_name AS resp\nFROM left_to_pay l\nJOIN contractors c ON c.id = l.contractor_id\nLEFT JOIN employees e ON e.id = c.responsible_employee_id\nGROUP BY c.id, c.name, e.short_name\nORDER BY debt DESC",
+   "sql": "WITH due AS (\n  SELECT p.contractor_id, m::date AS month,\n         (SELECT t.amount FROM contractor_tariffs t\n          WHERE t.contractor_id = p.contractor_id AND t.valid_from <= m\n          ORDER BY t.valid_from DESC LIMIT 1) AS charge\n  FROM contractor_service_periods p,\n       generate_series(p.from_month, coalesce(p.to_month, date_trunc('month', :date::date)), interval '1 month') m\n), paid AS (\n  SELECT fp.contractor_id, fa.month, sum(fa.amount) AS amount\n  FROM fee_payments fp JOIN fee_allocations fa ON fa.payment_id = fp.id\n  WHERE fp.deleted_at IS NULL AND fp.paid_on <= :date\n  GROUP BY fp.contractor_id, fa.month\n), surplus AS (\n  SELECT pd.contractor_id,\n         greatest(0, pd.amount - coalesce((SELECT t.amount FROM contractor_tariffs t\n           WHERE t.contractor_id = pd.contractor_id AND t.valid_from <= pd.month\n           ORDER BY t.valid_from DESC LIMIT 1), 0)) AS amount\n  FROM paid pd\n), unallocated AS (\n  SELECT fp.contractor_id,\n         fp.amount - coalesce((SELECT sum(fa.amount) FROM fee_allocations fa WHERE fa.payment_id = fp.id), 0) AS amount\n  FROM fee_payments fp\n  WHERE fp.deleted_at IS NULL AND fp.paid_on <= :date\n), pool AS (\n  SELECT contractor_id, sum(amount) AS amount\n  FROM (SELECT contractor_id, amount FROM surplus UNION ALL SELECT contractor_id, amount FROM unallocated) x\n  GROUP BY contractor_id\n), need AS (\n  SELECT d.contractor_id, d.month, d.charge - least(coalesce(pd.amount, 0), d.charge) AS need\n  FROM due d LEFT JOIN paid pd ON pd.contractor_id = d.contractor_id AND pd.month = d.month\n  WHERE d.charge > 0\n), left_to_pay AS (\n  SELECT n.contractor_id,\n         n.need - greatest(0, least(n.need, coalesce(pl.amount, 0)\n           - (sum(n.need) OVER (PARTITION BY n.contractor_id ORDER BY n.month) - n.need))) AS rest\n  FROM need n LEFT JOIN pool pl ON pl.contractor_id = n.contractor_id\n)\nSELECT c.id AS contractor_id, c.name AS cp, sum(l.rest) AS debt, count(*) AS months, e.short_name AS resp\nFROM left_to_pay l\nJOIN contractors c ON c.id = l.contractor_id\nLEFT JOIN employees e ON e.id = c.responsible_employee_id\nWHERE l.rest > 0\nGROUP BY c.id, c.name, e.short_name\nORDER BY debt DESC",
    "id": "dt07",
    "state": "Опубликован",
    "access": "all",
@@ -41512,10 +41543,17 @@
      "at": "2026-11-20 03:00",
      "who": "system",
      "what": "Готовый шаблон: Опубликован"
+    },
+    {
+     "at": "2026-12-07 00:45",
+     "who": "system",
+     "what": "Аванс за обслуживание закрывает долг месяцев по порядку (П3, v199)"
     }
    ],
    "_cb": "system",
-   "_ca": "2026-11-20 03:00"
+   "_ca": "2026-11-20 03:00",
+   "_ua": "2026-12-07 00:45",
+   "_ub": "system"
   },
   {
    "code": "money-operations",

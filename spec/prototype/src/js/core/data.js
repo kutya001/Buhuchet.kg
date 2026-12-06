@@ -634,6 +634,9 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
       const amt=+Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];c.tariffs.unshift({amount:amt,from:first,by:'e1',at:first+'-01',note:'Ставка на 2025 год',per:'M'});
       if(first===c.start.slice(0,7)&&c.start.slice(8)!=='01'&&c.first==='prorate'){const days=+lastDay(first).slice(8),left=days-(+c.start.slice(8))+1,pr=Math.round(amt*left/days);mine.filter(f=>f.month===first).forEach((f,i)=>{f.amount=i?0:pr});by[first]=pr}
       c.feePaid=c.feePaid||{};ms.forEach(m=>{c.feePaid[m]=by[m]})})}
+  // Витрина «Должники» (dt07): аванс за обслуживание закрывает долг месяцев по порядку, как в карточке (П3, v199); шаблон, который меняли, не трогаем
+  if(!db.meta.dm0712){db.meta.dm0712=1;const n=(r.dmTemplates||[]).find(x=>x.id==='dt07'),o=((db.ref&&db.ref.dmTemplates)||[]).find(x=>x.id==='dt07'&&x.src==='system');
+    if(n&&o&&!/surplus/.test(o.sql)&&(o.hist||[]).every(h=>h.who==='system')){o.sql=n.sql;(o.hist=o.hist||[]).push(structuredClone(n.hist[n.hist.length-1]))}}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);
