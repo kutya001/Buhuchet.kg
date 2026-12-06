@@ -746,7 +746,10 @@ export const duesRecalcs = pgTable(
   'dues_recalcs',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** Что пересчитать: виды отчётов, статусы или всё (календарь) — `RedueScope`. */
+    /**
+     * Что пересчитать: виды отчётов, статусы, всё (календарь) или срок оплаты по графику платежей
+     * (`schedule`, исправление по аудиту 06.12, Н-7) — `RedueScope`.
+     */
     kind: text('kind').notNull(),
     /** Коды видов или статусов; у календаря — пусто. */
     codes: text('codes')
@@ -777,7 +780,10 @@ export const duesRecalcs = pgTable(
     index('dues_recalcs_pending_idx')
       .on(t.createdAt)
       .where(sql`${t.doneAt} is null`),
-    check('dues_recalcs_kind_check', sql`${t.kind} in ('types', 'statuses', 'calendar')`),
+    check(
+      'dues_recalcs_kind_check',
+      sql`${t.kind} in ('types', 'statuses', 'calendar', 'schedule')`,
+    ),
     check('dues_recalcs_counts_check', sql`least(${t.attempts}, ${t.reports}, ${t.orgs}) >= 0`),
     platformService('dues_recalcs_service'),
   ],

@@ -30,7 +30,7 @@ export interface DuesRecalcTask {
 export async function enqueueDuesRecalc(tx: Tx, scope: RedueScope): Promise<string> {
   const [row] = await tx
     .insert(duesRecalcs)
-    .values({ kind: scope.kind, codes: scope.kind === 'calendar' ? [] : [...scope.codes] })
+    .values({ kind: scope.kind, codes: 'codes' in scope ? [...scope.codes] : [] })
     .returning({ id: duesRecalcs.id });
   return row!.id;
 }
@@ -71,8 +71,8 @@ export async function claimDuesRecalc(
     .returning();
   if (!row?.claimToken) return null;
   const scope: RedueScope =
-    row.kind === 'calendar'
-      ? { kind: 'calendar' }
+    row.kind === 'calendar' || row.kind === 'schedule'
+      ? { kind: row.kind }
       : { kind: row.kind as 'types' | 'statuses', codes: row.codes };
   return {
     id: row.id,

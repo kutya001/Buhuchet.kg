@@ -75,6 +75,7 @@ export async function redueTexts(deps: JobContext): Promise<CatalogRedueTexts> {
   return {
     byType: t('pdicts.dues.reason.type'),
     byCalendar: t('pdicts.dues.reason.calendar'),
+    bySchedule: t('pdicts.dues.reason.schedule'),
     byStatus: t('report.reason.due_status'),
     byStatusDropped: t('report.reason.due_catalog_dropped'),
     byCatalog: t('report.reason.due_catalog'),

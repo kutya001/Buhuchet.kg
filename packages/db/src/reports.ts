@@ -5,6 +5,7 @@ import {
   defaultAssignmentFrom,
   dueRuleText,
   effectiveRule,
+  installmentPayDue,
   periodEnd,
   servedWithin,
   type AssignmentEnRate,
@@ -28,6 +29,7 @@ import {
   type IsoDate,
   type PayerKind,
   type ProductionCalendar,
+  type ReportDue,
   type ReportAct,
   type ReportPeriod,
   type ReportStatus,
@@ -692,6 +694,8 @@ function lockTypeReports(tx: Tx, contractorId: string, typeCode: string) {
       responsibleEmployeeId: reports.responsibleEmployeeId,
       assignmentId: reports.assignmentId,
       amount: reports.amount,
+      paid: reports.paid,
+      act: reports.act,
       amountAuto: reports.amountAuto,
     })
     .from(reports)
@@ -1482,7 +1486,12 @@ async function applyAssignment(
     if (r.responsibleEmployeeId !== responsible) set.responsibleEmployeeId = responsible;
     if (r.assignmentId !== null && r.assignmentId !== a.id) set.assignmentId = a.id;
     if (!r.dueManual && !r.eventDate && r.period === rule.period) {
-      const d = reportDue(rule, { period: r.period, start: r.periodStart }, calendar);
+      const d = withInstallments(
+        reportDue(rule, { period: r.period, start: r.periodStart }, calendar),
+        type,
+        r,
+        calendar,
+      );
       if (d.due !== r.dueDate) effect.redue++;
       if (d.base !== r.dueBase || d.due !== r.dueDate || d.payDue !== r.payDue) {
         Object.assign(set, { dueBase: d.base, dueDate: d.due, payDue: d.payDue });
@@ -2150,6 +2159,31 @@ export interface RedueTexts {
 const CREATED_BY_HAND = sql`exists (select 1 from ${reportDueChanges} where ${reportDueChanges.orgId} = ${reports.orgId} and ${reportDueChanges.reportId} = ${reports.id} and ${reportDueChanges.fromDue} is null)`;
 
 /**
+ * Сроки пересчёта (`reportDue`) с графиком платежей вида (аудит 06.12, Н-7): у налога долями с суммой
+ * срок оплаты — первого неоплаченного платежа, как после оплаты (`syncPaymentState`), а не первого
+ * платежа по правилу — иначе после первой доли пересчёт даёт ложную «Оплата просрочена».
+ */
+export function withInstallments(
+  d: ReportDue,
+  type: Pick<ReportTypeInfo, 'paySchedule'>,
+  r: Pick<typeof reports.$inferSelect, 'act' | 'periodStart' | 'amount' | 'paid'>,
+  calendar: ProductionCalendar,
+): ReportDue {
+  const payDue = installmentPayDue(
+    type.paySchedule,
+    {
+      act: r.act,
+      periodStart: r.periodStart,
+      sum: r.amount === null ? null : Number(r.amount),
+      paid: Number(r.paid),
+    },
+    d.payDue,
+    calendar,
+  );
+  return payDue === d.payDue ? d : { ...d, payDue };
+}
+
+/**
  * Срок по правилу — только у отчётов, созданных по правилу: не разового вида (дата события), не
  * уточнённых и не созданных вручную (решение заказчика 30.10.2026, docs/deviations.md п. Д-18): их
  * срок не пересчитывают ни правка каталога (задача 2.37), ни статус контрагента.
@@ -2215,7 +2249,12 @@ export async function redueContractorReports(
     const key = ruleKey(contractorId, r.reportTypeCode);
     const rule = ruleOf(type, a, statuses.get(key) ?? null);
     if (rule.period !== r.period) continue;
-    const d = reportDue(rule, { period: r.period, start: r.periodStart }, calendar);
+    const d = withInstallments(
+      reportDue(rule, { period: r.period, start: r.periodStart }, calendar),
+      type,
+      r,
+      calendar,
+    );
     if (d.due === r.dueDate && d.base === r.dueBase && d.payDue === r.payDue) continue;
     await tx
       .update(reports)
