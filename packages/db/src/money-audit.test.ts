@@ -688,6 +688,22 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
             ),
         );
       const [back] = await backsOf(rev.id);
+      // Пользователь сам записал обратную запись с похожей причиной — миграция всё равно исправляет:
+      // защита от повтора видит только свои записи (без автора).
+      const c5 = await newContractor({ name: 'ОсОО «Резерв 5»', responsibleEmployeeId: emp1 });
+      await receipt(c5, { total: som(1_000) });
+      await inA((tx) =>
+        tx.insert(moneyOperations).values({
+          contractorId: c5,
+          kind: 'corr',
+          amount: -som(100),
+          opDate: TODAY,
+          holderKind: 'employee',
+          holderEmployeeId: emp1,
+          note: 'Аудит 06.12 (Н-1): ручная правка',
+          createdBy: sql`app.current_user_id()`,
+        }),
+      );
       await migrateFix();
       expect(await fixOps(c1)).toEqual([
         {

@@ -164,4 +164,5 @@ BEGIN
   RAISE NOTICE 'Аудит 06.12: Н-1 обратных записей %, Н-81 записей % (пар %), Н-80 бонусов без получателя %, счёт организации в минусе у %, деньги в минусе у %',
     n1, n81, n81 / 2, n80, neg_org, neg_all;
 END
-$$;
+$$;--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;
