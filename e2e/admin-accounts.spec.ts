@@ -1,5 +1,12 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { E2E_SUBSCRIPTION, ownerPassword, platformAdmin, search, uniqueInn } from './admin';
+import {
+  ADMIN_PASSWORD,
+  E2E_SUBSCRIPTION,
+  ownerPassword,
+  platformAdmin,
+  search,
+  uniqueInn,
+} from './admin';
 import {
   botMessages,
   cardTab,
@@ -123,6 +130,57 @@ test.describe('Админка: учётные записи', () => {
     await expect(row).toContainText('Активен');
     await signIn(user, origin, owner, OWNER_PASSWORD);
     await user.dispose();
+  });
+
+  // Аудит 06.12.2026, Н-38 (ТЗ «Доработки 06.12.2026», П17): другого администратора платформы можно
+  // заблокировать и завершить его сеансы; «Сбросить пароль» ему не предлагается.
+  test('(аудит 06.12, Н-38, ТЗ П17) другой администратор платформы: «Завершить сеансы» — он вышел; «Заблокировать» — не входит; «Разблокировать» возвращает вход; «Сбросить пароль» нет', async ({
+    page,
+    baseURL,
+    isMobile,
+    playwright,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    const other = await playwright.request.newContext({ baseURL });
+    const second = await platformAdmin(other, origin);
+    expect((await other.get('/api/auth/me')).status()).toBe(200);
+    const menu = page.getByRole('menu', { name: 'Действия' });
+    const toast = page.getByRole('status');
+
+    const row = await accountRow(page, isMobile, second);
+    await expect(row).toContainText('Администратор платформы');
+    await row.locator('[data-row-menu]').click();
+    await expect(menu.getByRole('menuitem', { name: 'Сбросить пароль' })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Завершить сеансы' }).click();
+    const askEnd = page.getByRole('dialog', { name: `Завершить сеансы ${second}?` });
+    await expect(askEnd).toContainText(
+      'Пользователь выйдет на всех устройствах и войдёт снова своим паролем.',
+    );
+    await askEnd.getByRole('button', { name: 'Завершить сеансы' }).click();
+    await expect(toast.filter({ hasText: 'Завершено сеансов: 1' })).toBeVisible();
+    expect((await other.get('/api/auth/me')).status()).toBe(401);
+    await signIn(other, origin, second, ADMIN_PASSWORD);
+
+    await row.locator('[data-row-menu]').click();
+    await menu.getByRole('menuitem', { name: 'Заблокировать' }).click();
+    const ask = page.getByRole('dialog', { name: `Заблокировать ${second}?` });
+    await ask.getByRole('button', { name: 'Заблокировать' }).click();
+    await expect(toast.filter({ hasText: 'Учётная запись заблокирована' })).toBeVisible();
+    await expect(row).toContainText('Заблокирован');
+    expect((await other.get('/api/auth/me')).status()).toBe(401);
+    const denied = await other.post('/api/auth/login', {
+      headers: { origin },
+      data: { login: second, password: ADMIN_PASSWORD },
+    });
+    expect(denied.status()).toBe(403);
+
+    await row.locator('[data-row-menu]').click();
+    await menu.getByRole('menuitem', { name: 'Разблокировать' }).click();
+    await expect(toast.filter({ hasText: 'Учётная запись разблокирована' })).toBeVisible();
+    await expect(row).toContainText('Активен');
+    await signIn(other, origin, second, ADMIN_PASSWORD);
+    await other.dispose();
   });
 
   test('(проверка задачи #91) сброс пароля: окно с временным паролем; прежний пароль не подходит, при входе — сменить пароль', async ({

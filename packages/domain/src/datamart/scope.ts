@@ -97,3 +97,15 @@ export function dmScopeQuery(
   const col = `"${column.replace(/"/g, '""')}"`;
   return `SELECT * FROM (\n${text}\n) dm_s WHERE (dm_s.${col})::text = ANY ('{${ids.join(',')}}'::text[])`;
 }
+
+/**
+ * Сколько строк у запроса шаблона, но не больше `max` (+1 — чтобы знать, что их больше): результат
+ * шаблона — подзапрос, строки не уходят из базы. Внешний адрес Витрины выполняет шаблон только до конца
+ * нужной страницы, а «всего строк» узнаёт так (аудит 06.12.2026, Н-43). Перевод строки перед скобкой —
+ * чтобы комментарий «--» в конце текста шаблона не закрыл её.
+ */
+export function dmCountQuery(text: string, max: number): string {
+  if (!Number.isInteger(max) || max < 1)
+    throw new RangeError('dm: предел подсчёта — целое больше 0');
+  return `SELECT count(*) AS n FROM (SELECT 1 FROM (\n${text}\n) dm_c LIMIT ${max + 1}) dm_n`;
+}

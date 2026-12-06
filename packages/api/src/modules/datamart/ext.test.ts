@@ -141,6 +141,13 @@ describe.skipIf(!databaseAvailable())('Витрина данных: внешни
     await add('ext-many', 'SELECT g AS n FROM generate_series(1, 2500) g ORDER BY g', {
       columns: [{ code: 'n', name: 'Номер', type: 'num', total: false, contractor: false }],
     });
+    // Строки после 1 002-й падают «деление на ноль»: шаблон выполняется только до конца страницы и ещё
+    // две строки — «есть ли следующая» и признак «больше» исполнителя (Н-43).
+    await add(
+      'ext-lazy',
+      "SELECT g AS n, CASE WHEN g > 1002 THEN (1 / (g - g))::text ELSE '' END AS boom FROM generate_series(1, 2500) g",
+      { columns: [{ code: 'n', name: 'Номер', type: 'num', total: false, contractor: false }] },
+    );
     await add('ext-proj', 'SELECT 1 AS n', {
       module: 'projects',
       columns: [{ code: 'n', name: 'Номер', type: 'num', total: false, contractor: false }],
@@ -248,6 +255,30 @@ describe.skipIf(!databaseAvailable())('Витрина данных: внешни
       );
       expect(e.message).toMatch(/^Неверный параметр: (limit|page|format)$/);
     }
+  });
+
+  // Аудит 06.12.2026, Н-43: шаблон выполняется до конца нужной страницы, «всего строк» — отдельным
+  // подсчётом в базе; в журнале «Строк» — сколько всего.
+  it('страница: шаблон выполняется только до конца страницы, «всего» считает база; в журнале — всего строк', async () => {
+    const a = await issue('owner-a', 'ext-lazy', 'До конца страницы');
+    const first = await answer(await ext('ext-lazy', { token: a.token, ip: nextIp() }));
+    expect(first.rows.map((r) => r.n)).toEqual(Array.from({ length: 1000 }, (_, i) => i + 1));
+    expect(first.total).toBe(2500);
+    expect(first.next).toBe('http://localhost:3000/api/ext/v1/ext-lazy?page=2');
+    // CSV — то же число в заголовке; второй раз «всего» берётся из памяти (2 минуты).
+    const csv = await ext('ext-lazy?format=csv', { token: a.token, ip: nextIp() });
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get('x-dm-total')).toBe('2500');
+    expect((await logOf(a.item.id)).map((r) => [r.outcome, r.rowCount])).toEqual([
+      ['ok', 2500],
+      ['ok', 2500],
+    ]);
+    // Страница дальше 1 002-й строки доходит до «деления на ноль»: шаблон сломан — как прежде.
+    await expectErr(
+      await ext('ext-lazy?page=2', { token: a.token, ip: nextIp() }),
+      503,
+      'dm_ext_broken',
+    );
   });
 
   it('параметры по типам: неверный месяц — «Неверный параметр: month», в журнале — итог и параметры', async () => {

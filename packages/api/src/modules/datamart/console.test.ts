@@ -294,6 +294,9 @@ describe.skipIf(!databaseAvailable())('Витрина данных: консол
 
   describe('«План запроса» и «Остановить»', () => {
     it('план без выполнения', async () => {
+      const consoleRows = () =>
+        f.t.admin.db.$count(platformAuditLog, eq(platformAuditLog.entity, 'dm_console'));
+      const before = await consoleRows();
       const res = await ok(
         await call('platform-admin', 'POST', '/explain', {
           query: 'select count(*) from contractors where name = :n',
@@ -320,6 +323,45 @@ describe.skipIf(!databaseAvailable())('Витрина данных: консол
         400,
       );
       expect(e.code).toBe('dm_console_forbidden');
+
+      // Аудит 06.12.2026, Н-44: каждый план — строка истории платформы своим видом; «История» консоли
+      // (`dm_console`) не меняется — как в прототипе «В журнал консоли он не пишется».
+      const plans = await f.t.admin.db
+        .select()
+        .from(platformAuditLog)
+        .where(eq(platformAuditLog.entity, 'dm_console_plan'))
+        .orderBy(platformAuditLog.id);
+      expect(
+        plans.map((x) => [x.action, x.changes.find((ch) => ch.field === 'outcome')?.to]),
+      ).toEqual([
+        ['dm_console_plan', 'ok'],
+        ['dm_console_plan', 'error'],
+        ['dm_console_plan', 'refused'],
+      ]);
+      expect(plans[0]!.changes.find((ch) => ch.field === 'query')?.to).toBe(
+        'select count(*) from contractors where name = :n',
+      );
+      expect(plans.every((x) => x.actorUserId !== null)).toBe(true);
+      expect(await consoleRows()).toBe(before);
+    });
+
+    it('«Выполнять как»: плана нет — отказ словами, в истории ничего', async () => {
+      const count = () =>
+        f.t.admin.db.$count(platformAuditLog, eq(platformAuditLog.entity, 'dm_console_plan'));
+      const before = await count();
+      const e = await fail(
+        await call('platform-admin', 'POST', '/explain', {
+          query: 'select count(*) from contractors',
+          params: {},
+          orgId: f.a.orgId,
+        }),
+        400,
+      );
+      expect(e).toMatchObject({
+        code: 'dm_console_plan_org',
+        message: txt('err.dm_console_plan_org'),
+      });
+      expect(await count()).toBe(before);
     });
 
     // Долгий запрос, который разборщик пускает: «Остановить» и предел 60 с ловят его на середине.

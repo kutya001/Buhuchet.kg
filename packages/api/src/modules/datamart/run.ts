@@ -18,6 +18,7 @@ import {
 import {
   dmBind,
   dmContractorColumn,
+  dmCountQuery,
   dmScopeQuery,
   formatText,
   type DmQueryProblem,
@@ -78,6 +79,13 @@ export interface DmRunRequest {
   today: IsoDate;
   /** Предел времени запроса, мс (не больше 15 с; тесты — меньше). */
   timeoutMs?: number;
+  /**
+   * Строк оказалось больше `maxRows` — узнать, сколько их всего, но не больше `upTo` (`dmCountQuery`):
+   * внешний адрес выполняет шаблон только до конца страницы (аудит 06.12.2026, Н-43). `known` — число,
+   * подсчитанное недавно для тех же токена и параметров: если оно не меньше `maxRows`, второй раз не
+   * считается.
+   */
+  total?: { upTo: number; known?: { total: number; more: boolean } };
 }
 
 export type DmRunOutcome =
@@ -88,6 +96,11 @@ export type DmRunOutcome =
       rows: unknown[][];
       more: boolean;
       ms: number;
+      /**
+       * Сколько строк всего (не больше `total.upTo`) и есть ли сверх него — только если просили `total`
+       * и строк больше `maxRows`; иначе всего — `rows.length`.
+       */
+      counted?: { total: number; more: boolean };
     }
   /** «Неверный параметр: <какой>» (блок 6, пункт 5): код параметра и почему. */
   | { ok: false; outcome: 'bad_param'; param: string; why: 'type' | 'required' | 'range' }
@@ -270,12 +283,26 @@ export async function runDmTemplate(deps: ApiDeps, r: DmRunRequest): Promise<DmR
 
   const q = { text, params: bound.params, maxRows: r.maxRows, timeoutMs: r.timeoutMs };
   let res: DmResult;
+  let counted: { total: number; more: boolean } | undefined;
   try {
     const who = r.who;
-    const exec = () =>
+    const run = (query: typeof q) =>
       who.kind === 'org'
-        ? runDmOrg(deps.db, { orgId: who.orgId, userId: who.userId }, q)
-        : runDmAdmin(deps.db, who.adminId, q);
+        ? runDmOrg(deps.db, { orgId: who.orgId, userId: who.userId }, query)
+        : runDmAdmin(deps.db, who.adminId, query);
+    const exec = async () => {
+      const main = await run(q);
+      const want = r.total;
+      if (!main.more || !want || want.upTo <= r.maxRows) return main;
+      if (want.known && want.known.total >= r.maxRows) {
+        counted = want.known;
+        return main;
+      }
+      const n = await run({ ...q, text: dmCountQuery(text, want.upTo), maxRows: 1 });
+      const total = Number(n.rows[0]?.[n.columns.indexOf('n')] ?? 0);
+      counted = { total: Math.min(total, want.upTo), more: total > want.upTo };
+      return main;
+    };
     res = r.via === 'api' || r.poolHeld ? await exec() : await withDmPoolSlot(deps, t, exec);
   } catch (err) {
     const pg = dmErrorOf(err);
@@ -298,8 +325,13 @@ export async function runDmTemplate(deps: ApiDeps, r: DmRunRequest): Promise<DmR
     return failed(tr('err.dm_run_missing', { columns: missing.join(', ') }));
   }
   const rows = res.rows.map((row) => at.map((i) => row[i]));
-  await logDmRun(deps, r.who, entry({ outcome: 'ok', rows: rows.length, ms: res.ms, error: null }));
-  return { ok: true, columns, rows, more: res.more, ms: res.ms };
+  // «Строк» в журнале — сколько строк у результата: у внешнего адреса — всего, а не до конца страницы.
+  await logDmRun(
+    deps,
+    r.who,
+    entry({ outcome: 'ok', rows: counted?.total ?? rows.length, ms: res.ms, error: null }),
+  );
+  return { ok: true, columns, rows, more: res.more, ms: res.ms, ...(counted ? { counted } : {}) };
 }
 
 export { DM_ROWS_MAX };
