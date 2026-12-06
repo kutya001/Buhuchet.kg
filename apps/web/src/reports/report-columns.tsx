@@ -24,7 +24,7 @@ import {
   type GridRowTone,
   type GridShortCard,
 } from '@buhuchet/ui';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useSyncExternalStore, type ReactNode } from 'react';
 import type { Translate } from '../l10n/translate';
 import { useShell } from '../shell/context';
 import {
@@ -37,6 +37,7 @@ import {
   reportWaitsPayment,
 } from '../money/report-money';
 import { miniView, statusName, type StatusEvent } from '../status/status-view';
+import type { PendingStore } from './pending-store';
 import type { ReportActor } from './report-menu';
 import {
   finScopeOpen,
@@ -180,38 +181,54 @@ function StatusCell({
   r,
   confirm,
   quick = null,
+  bare = false,
 }: {
   t: Translate;
   r: ReportRow;
   confirm: boolean;
   quick?: Quick | null;
+  bare?: boolean;
 }) {
   if (r.act === 'pay') return <Dash />;
   const b = quick?.step(r, 'sub');
-  if (!b) return <StatusMiniOf t={t} r={r} confirm={confirm} />;
+  if (!b) return <StatusMiniOf t={t} r={r} confirm={confirm} bare={bare} />;
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
       <StatusMiniOf t={t} r={r} confirm={confirm} />
-      <QuickButton b={b} onRun={() => quick!.run(b.action, r)} />
+      <QuickButton b={b} r={r} quick={quick!} />
     </span>
   );
 }
 
-/** Компактная шкала сдачи с отметкой подтверждения (прототип `scaleMini('rep', …)`). */
-function StatusMiniOf({ t, r, confirm }: { t: Translate; r: ReportRow; confirm: boolean }) {
+/**
+ * Компактная шкала сдачи с отметкой подтверждения (прототип `scaleMini('rep', …)`); `bare` — без строки
+ * «когда и кем» под шкалой (прототип `scaleMini0`).
+ */
+function StatusMiniOf({
+  t,
+  r,
+  confirm,
+  bare = false,
+}: {
+  t: Translate;
+  r: ReportRow;
+  confirm: boolean;
+  bare?: boolean;
+}) {
   const inWork = useShell().access.inWork ?? false;
-  const history: StatusEvent[] = r.lastStatus
-    ? [
-        {
-          at: new Date(r.lastStatus.at),
-          from: null,
-          to: r.status,
-          rollback: false,
-          reason: null,
-          actor: r.lastStatus.by,
-        },
-      ]
-    : [];
+  const history: StatusEvent[] =
+    r.lastStatus && !bare
+      ? [
+          {
+            at: new Date(r.lastStatus.at),
+            from: null,
+            to: r.status,
+            rollback: false,
+            reason: null,
+            actor: r.lastStatus.by,
+          },
+        ]
+      : [];
   const mark = reportMark(r, confirm);
   const view = miniView(t, {
     scale: 'report',
@@ -232,7 +249,7 @@ function AmountCell({ t, r, quick }: { t: Translate; r: ReportRow; quick: Quick 
     const b = quick?.step(r, 'sum');
     return b ? (
       <span className="inline-flex" title={t('report.sums.no_sum_title')}>
-        <QuickButton b={b} onRun={() => quick!.run(b.action, r)} />
+        <QuickButton b={b} r={r} quick={quick!} />
       </span>
     ) : (
       <span className="text-faint">{t('report.amount.none')}</span>
@@ -282,7 +299,7 @@ function ConfirmCell({
       <Pill tone="warn" icon="hourglass" size="sm">
         {reportMarkText(t, r, confirm)}
       </Pill>
-      {b ? <QuickButton b={b} onRun={() => quick!.run(b.action, r)} /> : null}
+      {b ? <QuickButton b={b} r={r} quick={quick!} /> : null}
     </span>
   ) : (
     <Pill tone="ok" icon="check" size="sm">
@@ -302,6 +319,8 @@ export interface ReportStepQuick {
   run: (action: ReportStepAction, r: ReportRow) => void;
   /** Окно оплаты или поступления (несколько — меню у `anchor`); null — без ссылок. */
   ops: ((kind: 'pay' | 'in', r: ReportRow, anchor: HTMLElement) => void) | null;
+  /** Отчёты, по которым запрос ещё идёт (аудит 06.12, Н-14); нет — кнопки не ждут. */
+  pending?: PendingStore;
 }
 
 /** Быстрые кнопки с шагами отчёта, посчитанными по правилам карточки. */
@@ -312,6 +331,7 @@ interface Quick {
   ops: ReportStepQuick['ops'];
   /** Можно ли открыть операции отчёта: как `opsOpen` карточки (право и область «Финансовых операций»). */
   opsSee: (r: ReportRow) => boolean;
+  pending: PendingStore | undefined;
 }
 
 function quickOf(t: Translate, q: ReportStepQuick | null | undefined): Quick | null {
@@ -323,32 +343,54 @@ function quickOf(t: Translate, q: ReportStepQuick | null | undefined): Quick | n
     run: q.run,
     ops: q.ops,
     opsSee: (r) => (q.actor.can.finView || q.actor.can.money) && finScopeOpen(q.actor, r),
+    pending: q.pending,
   };
 }
 
-/** Быстрая кнопка ячейки (прототип `.btn.xs`): нажатие не открывает карточку строки. */
+const NO_PENDING = () => () => {};
+const NOT_PENDING = () => false;
+
+/**
+ * Быстрая кнопка ячейки (прототип `.btn.xs`): нажатие не открывает карточку строки. Пока по отчёту идёт
+ * запрос (шаг или данные окна), кнопка недоступна и со значком ожидания (аудит 06.12, Н-14).
+ */
 function QuickButton({
   b,
-  onRun,
+  r,
+  quick,
   icon = false,
 }: {
   b: ReportStepButton;
-  onRun: () => void;
+  r: ReportRow;
+  quick: Quick;
   icon?: boolean;
 }) {
+  const store = quick.pending;
+  const busy = useSyncExternalStore(
+    store?.subscribe ?? NO_PENDING,
+    store ? () => store.has(r.id) : NOT_PENDING,
+    NOT_PENDING,
+  );
   return (
     <button
       type="button"
       data-report-qa={b.action}
       {...(b.action === 'receive' ? { 'data-report-receive': '' } : {})}
+      {...(busy ? { 'data-busy': '' } : {})}
       title={b.label}
+      disabled={busy}
+      aria-busy={busy || undefined}
       className={`${buttonClass('default', 'xs')} ${TOUCH_AREA}`}
       onClick={(e) => {
         e.stopPropagation();
-        onRun();
+        quick.run(b.action, r);
       }}
     >
-      {icon ? <Icon name={b.icon} size="sm" /> : null}
+      {busy ? (
+        <Icon name="refresh" size="sm" className="animate-spin" />
+      ) : icon ? (
+        <Icon name={b.icon} size="sm" />
+      ) : null}
       {b.quick}
     </button>
   );
@@ -401,7 +443,7 @@ function ReceivedCell({ t, r, quick }: { t: Translate; r: ReportRow; quick: Quic
   const b = quick?.step(r, 'got');
   return (
     <span className="inline-flex max-w-full flex-wrap items-center justify-end gap-1.5">
-      {b ? <QuickButton b={b} onRun={() => quick!.run(b.action, r)} /> : null}
+      {b ? <QuickButton b={b} r={r} quick={quick!} /> : null}
       <span className={r.received >= r.amount! ? 'text-ok' : undefined}>
         <OpsLink t={t} r={r} kind="in" quick={quick}>
           {formatSom(r.received)}
@@ -418,7 +460,7 @@ function PaidCell({ t, r, quick }: { t: Translate; r: ReportRow; quick: Quick | 
   return (
     <span className="inline-flex flex-col items-end gap-[3px] leading-[1.2]">
       <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
-        {b ? <QuickButton b={b} onRun={() => quick!.run(b.action, r)} /> : null}
+        {b ? <QuickButton b={b} r={r} quick={quick!} /> : null}
         <span className="tabular-nums">
           <OpsLink t={t} r={r} kind="pay" quick={quick}>
             {formatSom(r.paid)}
@@ -513,7 +555,7 @@ function ShortRight({
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
       {mini}
-      {b ? <QuickButton b={b} icon onRun={() => quick!.run(b.action, r)} /> : null}
+      {b ? <QuickButton b={b} r={r} quick={quick!} icon /> : null}
     </span>
   );
 }
@@ -534,6 +576,11 @@ export interface ReportColumnsOptions {
    * «Принять» в «Деньгах (сверка)» — окно поступления под отчёт (право «Учёт денег»).
    */
   quick?: ReportStepQuick | null;
+  /**
+   * Таблица месяца в карточке контрагента (аудит 06.12, Н-100; прототип `rmRowHtml`, `scaleMini0`): в
+   * ячейках только статус — без быстрых кнопок, ссылок на оплаты и строки «когда и кем»; действия — «⋯».
+   */
+  bare?: boolean;
 }
 
 /**
@@ -544,7 +591,7 @@ export interface ReportColumnsOptions {
  */
 export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn<ReportRow>[] {
   const money = (v: number) => formatSom(v);
-  const quick = quickOf(t, o.quick);
+  const quick = o.bare ? null : quickOf(t, o.quick);
   // «Принять» в «Деньгах (сверка)» — не у архивного контрагента (прототип canRecv); право и область
   // «Финансовых операций» — как у «Принять» в «Получено» (docs/deviations.md п. О-149).
   const receive = (r: ReportRow) =>
@@ -698,7 +745,9 @@ export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn
       type: 'enum',
       width: 175,
       text: statusText,
-      cell: (r) => <StatusCell t={t} r={r} confirm={o.confirm} quick={quick} />,
+      cell: (r) => (
+        <StatusCell t={t} r={r} confirm={o.confirm} quick={quick} bare={o.bare ?? false} />
+      ),
     },
     ...(o.waiting
       ? ([
@@ -824,6 +873,14 @@ export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn
       width: 110,
       text: (r) =>
         r.revision ? t('report.version.revision', { n: r.revision }) : t('report.version.primary'),
+    },
+    {
+      // Аудит 06.12, Н-99 (прототип `rfiles`).
+      key: 'rfiles',
+      label: t('report.col.files'),
+      type: 'int',
+      width: 90,
+      text: (r) => String(r.fileCount),
     },
     {
       key: 'ownership',

@@ -33,6 +33,13 @@ describe('колокольчик: строки (доработки 16.11.2026, �
       'Сроки на сегодня: нет; просрочено 13; скоро 21',
     );
     expect(bellDayText({ today: 0, pay: 0, over: 0, soon: 0 }, t)).toBeNull();
+    // Аудит 06.12, Н-9 (прототип v196 bellDayText): «Уплата» без суммы.
+    expect(bellDayText({ today: 0, pay: 0, over: 0, soon: 0, noSum: 2 }, t)).toBe(
+      'Сроки на сегодня: нет; укажите сумму к уплате: 2',
+    );
+    expect(bellDayText({ today: 1, pay: 0, over: 1, soon: 0, noSum: 1 }, t)).toBe(
+      'Сроки на сегодня: 1 отчёт; просрочено 1; укажите сумму к уплате: 1',
+    );
   });
 
   it('задача: название и причина возврата', () => {
@@ -154,7 +161,7 @@ describe('колокольчик: строки дня — как утренне�
     const plans = bellDayPlans([acc, chief], { reports, tasks: [] }, policy());
     expect(plans[0]).toEqual({
       employeeId: 'acc',
-      dues: { today: 2, pay: 2, over: 1, soon: 1 },
+      dues: { today: 2, pay: 2, over: 1, soon: 1, noSum: 0 },
       others: false,
       confWait: 0,
       tasks: { soon: 0, over: 0, wait: 0 },

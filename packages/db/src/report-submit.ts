@@ -7,6 +7,7 @@ import {
   reportFileRequired,
   reportHasAmount,
   reportLinesOf,
+  reportMoneyHeld,
   reportNotRequiredAllowed,
   reportPaymentLines,
   reportRateLines,
@@ -40,6 +41,8 @@ import {
   contractors,
   employees,
   files,
+  moneyAllocations,
+  moneyOperations,
   orgReportTypes,
   reports,
   reportTaxLines,
@@ -969,10 +972,34 @@ async function lockCurrentMany(
 }
 
 /**
+ * Разнесено поступлений на отчёты (прототип `r.recv`; в списке — `receivedFor`): одним запросом на все
+ * выбранные, отменённые поступления не считаются.
+ */
+async function receivedForMany(tx: Tx, ids: readonly string[]): Promise<Map<string, number>> {
+  if (!ids.length) return new Map();
+  const rows = await tx
+    .select({
+      id: moneyAllocations.reportId,
+      sum: sql<string>`sum(${moneyAllocations.amount})`,
+    })
+    .from(moneyAllocations)
+    .innerJoin(moneyOperations, eq(moneyOperations.id, moneyAllocations.operationId))
+    .where(
+      and(
+        inArray(moneyAllocations.reportId, [...ids]),
+        eq(moneyOperations.kind, 'in'),
+        isNull(moneyOperations.cancelledAt),
+      ),
+    )
+    .groupBy(moneyAllocations.reportId);
+  return new Map(rows.map((x) => [x.id, Number(x.sum)]));
+}
+
+/**
  * Массовое «Не требуется» (доработки 05.12.2026, П5; прототип v195 repNaDlg): каждый отчёт сверяется
  * заново под блокировкой — прежняя версия, уже «Не требуется» и сданный окончательно пропускаются (то же
  * правило, что у пункта меню, `reportNotRequiredAllowed`); у сданного, но ждущего подтверждения поля
- * сдачи снимаются, как у одного отчёта. В «Истории изменений» — «Статус: … → Не требуется · массовое
+ * сдачи снимаются, как у одного отчёта. Отчёт с деньгами пропускается (аудит 06.12, Н-8). В «Истории изменений» — «Статус: … → Не требуется · массовое
  * изменение», в «Истории статусов» — шаг. Блокировка, изменение и история — пакетом (аудит 06.12, Н-13).
  */
 export async function markReportsNotRequired(
@@ -981,13 +1008,22 @@ export async function markReportsNotRequired(
   ctx: Pick<ReportActionContext, 'scope' | 'confirmOn'>,
 ): Promise<ReportBulkResult> {
   const rows = await lockCurrentMany(tx, items, ctx.scope);
-  const marked = rows
+  const allowed = rows
     .map((x) => x.r)
     .filter(
       (r) =>
         !r.superseded &&
         reportNotRequiredAllowed({ ...r, confirmed: r.confirmedAt !== null }, ctx.confirmOn),
     );
+  // Аудит 06.12, Н-8 (ТЗ П4; прототип v196 `repNaDlg`): отчёт с деньгами — оплата по нему или
+  // разнесённое на него поступление — пропускается с причиной «есть оплата», деньги из сверки не выпадают.
+  const recv = await receivedForMany(
+    tx,
+    allowed.map((r) => r.id),
+  );
+  const marked = allowed.filter(
+    (r) => reportMoneyHeld({ paid: Number(r.paid), receivedFor: recv.get(r.id) ?? 0 }) <= 0,
+  );
   const submitted = marked.filter((r) => r.status === 'submitted').map((r) => r.id);
   const other = marked.filter((r) => r.status !== 'submitted').map((r) => r.id);
   if (submitted.length) {

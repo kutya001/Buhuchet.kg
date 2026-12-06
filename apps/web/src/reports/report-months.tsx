@@ -576,7 +576,6 @@ export function ContractorReportMonths({
   const { quick, showClosed, toggled } = view;
   const [menu, setMenu] = useState<{ place: MenuPlace; items: ActionEntry[] } | null>(null);
   const query = useQuery(contractorMonthReportsQuery(contractorId));
-  const stepQuick = reports.quick;
   const columns = useMemo(
     () =>
       new Map(
@@ -586,10 +585,11 @@ export function ContractorReportMonths({
           waitDays: 3,
           phone,
           taxpay,
-          quick: stepQuick,
+          // Аудит 06.12, Н-100 (прототип `rmRowHtml`): в таблице месяца — только статус.
+          bare: true,
         }).map((c) => [c.key, c]),
       ),
-    [t, access.reportConfirm, phone, taxpay, stepQuick],
+    [t, access.reportConfirm, phone, taxpay],
   );
   // «Прошлый месяц» (прототип `rmNow`): прошедший месяц без сумм запирает «Принять деньги за весь период».
   const lastMonth = currentPlanMonth(bishkekDate(new Date()));

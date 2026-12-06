@@ -121,6 +121,8 @@ export function reminderReports(
     open: OPEN_REPORT_STATUSES.has(r.status),
     // Как в прототипе (главная, «Оплатить на неделе»): только отчёты с суммой к уплате больше нуля.
     unpaid: r.amount !== null && r.amount > r.paid,
+    // «Уплата» без суммы — «Укажите сумму к уплате» (аудит 06.12, Н-9; ТЗ П5).
+    noSum: r.act === 'pay' && r.amount === null,
     responsibleId: r.responsibleId,
     remindDays: r.remindDays,
     waitingSince: r.waitingSince,

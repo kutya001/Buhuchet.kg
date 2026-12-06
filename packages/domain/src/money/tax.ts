@@ -139,7 +139,9 @@ export function installmentPayDue(
 
 /**
  * Оплата просрочена (прототип `payOverdue`): не оплачено или оплачено частично, сумма больше 0, срок
- * оплаты прошёл; у приостановленного контрагента и у заменённой уточнённой версии просрочки нет.
+ * оплаты прошёл; у приостановленного контрагента и у заменённой уточнённой версии просрочки нет. У
+ * отчёта «Уплата» без суммы (извещение не пришло) срок оплаты тоже прошёл — просрочена (аудит 06.12,
+ * Н-9; ТЗ «Доработки 06.12.2026», П5; прототип v196 `derive`).
  */
 export function paymentOverdue(
   r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'superseded' | 'payDue'>,
@@ -151,7 +153,7 @@ export function paymentOverdue(
     !contractorPaused &&
     !r.superseded &&
     (s === 'unpaid' || s === 'partial') &&
-    (r.sum ?? 0) > 0 &&
+    ((r.sum ?? 0) > 0 || (r.sum === null && r.act === 'pay')) &&
     r.payDue < today
   );
 }

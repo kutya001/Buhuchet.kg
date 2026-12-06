@@ -29,6 +29,11 @@ export interface ReminderReport {
   open: boolean;
   /** Налог не оплачен полностью: сумма не указана или оплачено меньше суммы. */
   unpaid: boolean;
+  /**
+   * «Уплата» без суммы (извещение не пришло): ответственному с самого раннего дня напоминаний вида и
+   * после срока оплаты — «Укажите сумму к уплате» (аудит 06.12, Н-9; ТЗ П5; прототип v196 `tgMine`).
+   */
+  noSum?: boolean;
   /** Ответственный за отчёт (сотрудник); null — не назначен. */
   responsibleId: string | null;
   /** Дни напоминаний до срока у вида в организации. */
@@ -104,6 +109,7 @@ export type ReminderLine =
   | { key: 'tgToday' | 'tgOver' | 'tgPayToday' | 'tgPayOver'; items: ReminderItem[] }
   | { key: 'tgBefore' | 'tgPay'; days: number; items: ReminderItem[] }
   | { key: 'tgConfWait'; days: number; items: ReminderItem[] }
+  | { key: 'tgNoSum'; items: ReminderItem[] }
   | { key: 'tgTaskSoon' | 'tgTaskOver' | 'tgTaskWait'; items: ReminderItem[] }
   | {
       key: 'tgWeek';
@@ -162,6 +168,17 @@ function whenOf(due: IsoDate, days: readonly number[], p: ReminderPolicy): When 
   const left = diffDays(due, p.today);
   return days.includes(left) ? left : null;
 }
+
+/**
+ * «Укажите сумму к уплате» (аудит 06.12, Н-9; прототип v196 `tgMine`): «Уплата» без суммы, срок оплаты
+ * не дальше самого раннего дня напоминаний вида — каждый день, пока суммы нет, и после срока.
+ */
+const noSumDue = (r: ReminderReport, p: Pick<ReminderPolicy, 'taxpay' | 'today'>) =>
+  p.taxpay &&
+  !!r.noSum &&
+  r.payDue !== null &&
+  !r.paused &&
+  diffDays(r.payDue, p.today) <= Math.max(0, ...r.remindDays);
 
 const subOpen = (r: ReminderReport) => r.open && r.act !== 'pay' && !r.paused;
 const payOpen = (r: ReminderReport, p: Pick<ReminderPolicy, 'taxpay'>) =>
@@ -421,8 +438,12 @@ export function remindersFor(
   const sub = bucket();
   const pay = bucket();
   const wait: ReminderItem[] = [];
+  const noSum: ReminderItem[] = [];
   for (const r of data.reports) {
     const responsible = r.responsibleId ? data.people.get(r.responsibleId) : undefined;
+    if (noSumDue(r, p) && r.responsibleId === person.employeeId) {
+      noSum.push({ id: r.id, label: r.label });
+    }
     if (subOpen(r)) {
       const when = whenOf(r.dueDate, r.remindDays, p);
       const item = when === null ? null : reportReach(person, r, when, responsible);
@@ -461,6 +482,7 @@ export function remindersFor(
   for (const days of [...pay.before.keys()].sort((a, b) => a - b)) {
     lines.push({ key: 'tgPay', days, items: pay.before.get(days)! });
   }
+  if (noSum.length) lines.push({ key: 'tgNoSum', items: noSum });
   if (wait.length) lines.push({ key: 'tgConfWait', days: p.confirmWaitDays, items: wait });
   if (p.tasks && notifyOn(person.settings, person.boss, 'tasks')) {
     const soon: ReminderItem[] = [];

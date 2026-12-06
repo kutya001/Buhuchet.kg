@@ -13,7 +13,8 @@ import {
 } from './report-list';
 import { changeReportsResponsible, markReportsNotRequired } from './report-submit';
 import { createAssignment, type AssignmentTexts } from './reports';
-import { reports, statusHistory } from './schema';
+import { loadReminderData } from './telegram-reminders';
+import { moneyAllocations, moneyOperations, reports, statusHistory } from './schema';
 import { seedPermissions, seedRoleTemplates } from './seed';
 import { readSpecJson } from './spec-data';
 import {
@@ -198,6 +199,53 @@ describe.skipIf(!databaseAvailable())(
       expect(totals.ovr!.count).toBe(N);
     });
 
+    it('Н-9: «Уплата» без суммы после срока оплаты — «Оплата просрочена», и в выборке напоминаний', async () => {
+      const [one] = await items();
+      const [was] = await db.admin.db.select().from(reports).where(eq(reports.id, one!.id));
+      await db.admin.db
+        .update(reports)
+        .set({ act: 'pay', amount: null, payDue: '2026-11-20' })
+        .where(eq(reports.id, one!.id));
+      try {
+        const options: ReportListOptions = {
+          t: (key) => key,
+          today: '2026-11-21',
+          scope: undefined,
+          tab: 'all',
+          quick: 'all',
+          waiting: { confirm: true, own: null },
+          taxpay: true,
+        };
+        const row = async (today: string, taxpay = true) =>
+          (
+            await inOrg((tx) =>
+              listReportsPage(
+                tx,
+                { sort: undefined, page: 1, size: 100, filters: {} },
+                {
+                  ...options,
+                  today,
+                  taxpay,
+                },
+              ),
+            )
+          ).rows.find((r) => r.id === one!.id);
+        expect((await row('2026-11-21'))?.payOverdue).toBe(true);
+        expect((await row('2026-11-20'))?.payOverdue).toBe(false);
+        expect((await row('2026-11-21', false))?.payOverdue).toBe(false);
+        // Напоминание «Укажите сумму к уплате»: отчёт попадает в выборку за неделю до срока и после.
+        for (const day of ['2026-11-13', '2026-12-10']) {
+          const data = await inOrg((tx) => loadReminderData(tx, day));
+          expect(data.reports.map((r) => r.id)).toContain(one!.id);
+        }
+      } finally {
+        await db.admin.db
+          .update(reports)
+          .set({ act: was!.act, amount: was!.amount, payDue: was!.payDue })
+          .where(eq(reports.id, one!.id));
+      }
+    });
+
     it('«Сменить ответственного» у N отчётов — обращений к отчётам не больше пяти, история у каждого', async () => {
       const list = await items();
       const { result, n } = await inOrg(async (tx) => {
@@ -216,6 +264,39 @@ describe.skipIf(!databaseAvailable())(
           { field: 'bulk', to: true },
         ],
       });
+    });
+
+    it('Н-8: «Не требуется» массово пропускает отчёт с оплатой или разнесённым поступлением', async () => {
+      const list = await items();
+      const [paid, alloc] = list;
+      await db.admin.db.update(reports).set({ paid: 100_00 }).where(eq(reports.id, paid!.id));
+      const [op] = await db.admin.db
+        .insert(moneyOperations)
+        .values({
+          orgId: org.orgId,
+          contractorId: cp,
+          kind: 'in',
+          amount: 500_00,
+          total: 500_00,
+          opDate: TODAY,
+          holderKind: 'org',
+        })
+        .returning();
+      await db.admin.db.insert(moneyAllocations).values({
+        orgId: org.orgId,
+        operationId: op!.id,
+        reportId: alloc!.id,
+        amount: 500_00,
+      });
+      const fresh = (await items()).filter((x) => x.id === paid!.id || x.id === alloc!.id);
+      const out = await inOrg((tx) =>
+        markReportsNotRequired(tx, fresh, { scope: undefined, confirmOn: true }),
+      );
+      expect(out).toEqual({ done: 0, skipped: 2 });
+      // Поступление отменено, оплата снята — отчёты снова можно отметить (вернуть как было для теста ниже).
+      await db.admin.db.delete(moneyAllocations).where(eq(moneyAllocations.operationId, op!.id));
+      await db.admin.db.delete(moneyOperations).where(eq(moneyOperations.id, op!.id));
+      await db.admin.db.update(reports).set({ paid: 0 }).where(eq(reports.id, paid!.id));
     });
 
     it('«Не требуется» у N отчётов — обращений к отчётам не больше пяти, история статусов у каждого', async () => {

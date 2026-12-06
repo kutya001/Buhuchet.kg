@@ -1,4 +1,4 @@
-import { pluralForm, reportNotRequiredAllowed } from '@buhuchet/domain';
+import { pluralForm, reportMoneyHeld, reportNotRequiredAllowed } from '@buhuchet/domain';
 import type { Translate } from '../l10n/translate';
 import { reportFacts, type ReportMenuRow } from './report-menu';
 
@@ -8,13 +8,17 @@ import { reportFacts, type ReportMenuRow } from './report-menu';
  * проверяет то же сам и считает пропуски заново (вдруг отчёт изменили), окно только перечисляет их.
  */
 
-export type BulkSkipWhy = 'old' | 'na' | 'done' | 'archived';
+export type BulkSkipWhy = 'old' | 'na' | 'done' | 'money' | 'archived';
 
-/** Почему отчёту нельзя поставить «Не требуется» (прототип `why` в `repNaDlg`); null — можно. */
+/**
+ * Почему отчёту нельзя поставить «Не требуется» (прототип v196 `why` в `repNaDlg`); null — можно. С
+ * деньгами — оплатой или разнесённым поступлением — «есть оплата» (аудит 06.12, Н-8; ТЗ П4).
+ */
 export function naSkipWhy(r: ReportMenuRow, confirmOn: boolean): BulkSkipWhy | null {
   if (r.superseded) return 'old';
   if (r.status === 'not_required') return 'na';
-  return reportNotRequiredAllowed(reportFacts(r), confirmOn) ? null : 'done';
+  if (!reportNotRequiredAllowed(reportFacts(r), confirmOn)) return 'done';
+  return reportMoneyHeld(r) > 0 ? 'money' : null;
 }
 
 /**
@@ -46,6 +50,7 @@ const WHY_KEY = {
   old: 'report.bulk.why_old',
   na: 'report.bulk.why_na',
   done: 'report.bulk.why_done',
+  money: 'report.bulk.why_money',
   archived: 'report.bulk.why_archived',
 } as const satisfies Record<BulkSkipWhy, string>;
 

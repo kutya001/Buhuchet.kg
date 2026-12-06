@@ -459,3 +459,149 @@ test.describe('Доработки 05.12.2026: шаги отчёта в спис�
     expect((await cardOf(request, only)).responsible?.id).toBe(staff.meerim);
   });
 });
+
+test.describe('Аудит 06.12, этап 1: отчёты с деньгами, уплата без суммы, ожидание кнопок', () => {
+  test('(аудит 06.12, Н-8, ТЗ П4) «Не требуется» у отчёта с оплатой: одиночное спрашивает «У отчёта есть оплата … Продолжить?», массовое пропускает его с причиной «есть оплата»', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const { word, ids } = await ndsReports(request, origin, 'Соплатой', [
+      '2026-09-01',
+      '2026-08-01',
+    ]);
+    const [paid, free] = ids as [string, string];
+    await prepay(request, origin, paid, 100_000);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openAll(page, isMobile, word, 2);
+    await test.step('одиночное: вопрос с суммой оплаты и «Продолжить»; «Отмена» ничего не меняет', async () => {
+      await row(page, paid).locator('[data-row-menu]').click();
+      const menu = page.getByRole('menu', { name: 'Действия' });
+      await stillElement(menu);
+      await menu.getByRole('menuitem', { name: 'Не требуется' }).click();
+      const ask = page.getByRole('dialog', { name: 'Отметить «Не требуется»?' });
+      await stillElement(ask);
+      await expect(ask).toContainText(
+        /У отчёта есть оплата 1\s000 сом\. Деньги останутся свободным остатком\. Продолжить\?/,
+      );
+      await expect(ask.getByRole('button', { name: 'Продолжить' })).toBeVisible();
+      await ask.getByRole('button', { name: 'Отмена' }).click();
+      await expect(ask).toBeHidden();
+      expect((await cardOf(request, paid)).status).not.toBe('not_required');
+    });
+    await test.step('массовое: отчёт с оплатой — «Пропускаются · 1» с причиной «есть оплата»', async () => {
+      await bulkRun(page, [paid, free], 'Не требуется');
+      const dialog = page.getByRole('dialog', { name: 'Отметить «Не требуется»: 1 отчёт?' });
+      await stillElement(dialog);
+      const skipped = dialog.locator('[data-report-bulk-skipped]');
+      await expect(skipped.locator('li')).toHaveCount(1);
+      await expect(skipped.locator('li')).toContainText('— есть оплата');
+      await dialog.locator('[data-report-ok]').click();
+      await expect(dialog).toBeHidden();
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Не требуется: 1 отчёт; пропущено: 1' }),
+      ).toBeVisible();
+      expect((await cardOf(request, free)).status).toBe('not_required');
+      expect((await cardOf(request, paid)).status).not.toBe('not_required');
+    });
+  });
+
+  test('(аудит 06.12, Н-10, ТЗ П6) «Сумма к уплате» меньше оплаченного — предупреждение «Уже оплачено …, излишек станет переплатой», сохранить можно', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const { word, ids } = await ndsReports(request, origin, 'Переплата', ['2026-09-01']);
+    const [id] = ids as [string];
+    await prepay(request, origin, id, 100_000);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openAll(page, isMobile, word, 1);
+    await row(page, id).locator('[data-row-menu]').click();
+    const menu = page.getByRole('menu', { name: 'Действия' });
+    await stillElement(menu);
+    await menu.getByRole('menuitem', { name: 'Указать сумму' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Сумма к уплате' });
+    await stillElement(dialog);
+    const over = dialog.locator('[data-report-amount-over]');
+    await expect(over).toHaveCount(0);
+    await dialog.locator('[data-report-amount]').fill('600');
+    await expect(over).toHaveText(/Уже оплачено 1\s000 сом, излишек станет переплатой/);
+    await dialog.locator('[data-report-amount]').fill('1 200');
+    await expect(over).toHaveCount(0);
+    await dialog.locator('[data-report-amount]').fill('600');
+    await dialog.locator('[data-report-ok]').click();
+    await expect(dialog).toBeHidden();
+    const card = (await cardOf(request, id)) as Card & { amount: number | null };
+    expect(card.amount).toBe(60_000);
+  });
+
+  test('(аудит 06.12, Н-9, ТЗ П5) «Уплата» без суммы после срока оплаты — «Оплата просрочена» в строке списка', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Безсуммы');
+    const cp = await newContractor(request, origin, { name: `ОсОО «${word}»` });
+    const id = await manualReport(request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'pat',
+      month: '2026-02-01',
+      due: '2026-03-16',
+    });
+    const card = (await cardOf(request, id)) as Card & {
+      amount: number | null;
+      payDue: string | null;
+      payOverdue: boolean;
+    };
+    expect(card.amount).toBeNull();
+    expect(card.payDue! < today()).toBe(true);
+    expect(card.payOverdue).toBe(true);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openAll(page, isMobile, word, 1);
+    await expect(row(page, id).locator('[data-pay-overdue]').first()).toBeVisible();
+  });
+
+  test('(аудит 06.12, Н-14) быстрая кнопка строки ждёт ответа: недоступна и со значком ожидания, потом открывает окно', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    // На телефоне — та же кнопка (`QuickButton`) в короткой карточке строки.
+    test.skip(isMobile, 'та же кнопка, что на ПК');
+    const origin = await asOwner(request, baseURL);
+    const { word, ids } = await ndsReports(request, origin, 'Ожидание', ['2026-09-01']);
+    const [id] = ids as [string];
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openAll(page, isMobile, word, 1);
+    // Карточку для окна «Сумма к уплате» сервер «держит», пока тест не отпустит.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/api/reports/${id}`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await held;
+      await route.fallback();
+    });
+    const button = row(page, id).locator('[data-report-qa="amount"]');
+    await button.click();
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('data-busy', '');
+    release();
+    const dialog = page.getByRole('dialog', { name: 'Сумма к уплате' });
+    await expect(dialog).toBeVisible();
+    await page.unroute(`**/api/reports/${id}`);
+    await closeWindow(dialog);
+    await expect(button).toBeEnabled();
+    await expect(button).not.toHaveAttribute('data-busy', '');
+  });
+});
