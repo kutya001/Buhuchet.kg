@@ -1,5 +1,5 @@
 import { HTTPException } from 'hono/http-exception';
-import { ListQueryError, queryTimedOut } from '@buhuchet/db';
+import { ListQueryError, queryTimedOut, uniqueViolation } from '@buhuchet/db';
 import { RecordChangedError, RecordNotFoundError, RequestKeyConflictError } from '@buhuchet/domain';
 import { ApiError, parseListQuery, type ListQuery, type ListQueryParams } from '@buhuchet/shared';
 
@@ -34,7 +34,9 @@ export function recordErrorResponse(
     return { status: 404, body: apiError('not_found', 'Запись не найдена') };
   }
   // Аудит 06.12, Н-4 и Н-82: повтор по ключу не совпал с записанным — без подробностей о записи.
-  if (err instanceof RequestKeyConflictError) {
+  // Тот же ключ одновременно с другим контрагентом (проектом, услугой): запросы не ждут друг друга, и
+  // второй упирается в уникальный индекс ключа — тоже 409, ошибка базы с ключом не уходит в журнал.
+  if (err instanceof RequestKeyConflictError || uniqueViolation(err)?.endsWith('_request_key')) {
     return {
       status: 409,
       body: apiError('request_key_conflict', 'Этот запрос уже выполнен с другими данными'),

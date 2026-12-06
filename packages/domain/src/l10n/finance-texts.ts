@@ -172,6 +172,10 @@ export const FINANCE_TEXTS = {
     ru: 'Возврат по уточнённому расчёту (версия {n}): {amount} в остаток контрагента',
     section: S,
   },
+  'fin.hist.revision_over': {
+    ru: 'Переплата контрагента в бюджет: {amount} — платил сам, на счёт не зачисляется',
+    section: S,
+  },
   'fin.hist.tax_reminder': { ru: 'Напоминание в WhatsApp отправлено контрагенту', section: S },
   // Вкладка «Счёт» карточки сотрудника
   'fin.acc.tab': { ru: 'Счёт', section: S },

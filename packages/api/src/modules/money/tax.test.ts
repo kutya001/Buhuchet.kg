@@ -976,7 +976,9 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
         date: '2026-10-17',
         requestKey,
       });
-    const once = ReceiptSaved.parse(await (await expectStatus(await advance(som(100)), 201)).json());
+    const once = ReceiptSaved.parse(
+      await (await expectStatus(await advance(som(100)), 201)).json(),
+    );
     const again = ReceiptSaved.parse(
       await (await expectStatus(await advance(som(100)), 201)).json(),
     );

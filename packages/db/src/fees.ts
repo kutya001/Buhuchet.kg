@@ -962,8 +962,7 @@ async function feePaymentReplay(
     .select({ month: feeAllocations.month, amount: feeAllocations.amount })
     .from(feeAllocations)
     .where(eq(feeAllocations.paymentId, p.id));
-  const to =
-    p.toKind === 'owner' ? 'owner' : p.toAccountId ? `acc:${p.toAccountId}` : 'org';
+  const to = p.toKind === 'owner' ? 'owner' : p.toAccountId ? `acc:${p.toAccountId}` : 'org';
   return replayed(
     {
       id: p.id,

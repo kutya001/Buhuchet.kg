@@ -12,10 +12,13 @@ DECLARE
   n1 integer;
   n81 integer;
   n80 integer;
+  neg_org integer;
+  neg_all integer;
   today date := (now() AT TIME ZONE 'Asia/Bishkek')::date;
 BEGIN
+  -- Записи миграции — без автора: обратную запись пользователя с той же причиной не считаем.
   SELECT count(*) INTO done FROM public.money_operations
-  WHERE kind = 'corr' AND note LIKE 'Аудит 06.12 (Н-%';
+  WHERE kind = 'corr' AND created_by IS NULL AND note LIKE 'Аудит 06.12 (Н-%';
   IF done > 0 THEN
     RAISE NOTICE 'Аудит 06.12: исправление уже сделано, записей %', done;
     RETURN;
@@ -140,7 +143,25 @@ BEGIN
   SELECT count(*) INTO n80 FROM public.money_operations
   WHERE kind = 'bonus' AND bonus_employee_id IS NULL;
 
-  RAISE NOTICE 'Аудит 06.12: Н-1 обратных записей %, Н-81 записей % (пар %), Н-80 бонусов без получателя %',
-    n1, n81, n81 / 2, n80;
+  -- Полностью ли сработало: контрагенты, у которых счёт организации ещё в минусе (денег сотрудников не
+  -- хватило), и у которых деньги на счетах в сумме стали меньше нуля.
+  SELECT count(*) FILTER (WHERE org_raw < 0), count(*) FILTER (WHERE total < 0)
+  INTO neg_org, neg_all
+  FROM (
+    SELECT sum(CASE
+        WHEN o.kind = 'xfer' THEN -o.amount
+        WHEN o.holder_kind <> 'org' THEN 0
+        WHEN o.kind IN ('in', 'back', 'corr') THEN o.amount
+        ELSE -o.amount END) AS org_raw,
+      sum(CASE WHEN o.kind = 'xfer' OR o.self THEN 0
+        WHEN o.kind IN ('in', 'back', 'corr') THEN o.amount
+        ELSE -o.amount END) AS total
+    FROM public.money_operations o
+    WHERE o.cancelled_at IS NULL
+    GROUP BY o.org_id, o.contractor_id
+  ) x;
+
+  RAISE NOTICE 'Аудит 06.12: Н-1 обратных записей %, Н-81 записей % (пар %), Н-80 бонусов без получателя %, счёт организации в минусе у %, деньги в минусе у %',
+    n1, n81, n81 / 2, n80, neg_org, neg_all;
 END
 $$;

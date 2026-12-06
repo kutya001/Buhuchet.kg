@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buttonClass } from './button';
 import { FilesPickInput, FormFooter, runOnce } from './form-footer';
 
@@ -41,7 +41,7 @@ describe('нижняя строка денежного окна', () => {
   it('повторное нажатие, пока сохранение идёт, ничего не делает; после окончания — снова можно', async () => {
     const running = { current: false };
     let calls = 0;
-    let finish = noop;
+    let finish: () => void = noop;
     const onOk = () => {
       calls += 1;
       return new Promise<void>((resolve) => {
@@ -52,10 +52,16 @@ describe('нижняя строка денежного окна', () => {
     expect(runOnce(running, false, onOk)).toBe(false);
     expect(calls).toBe(1);
     finish();
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(running.current).toBe(false));
     expect(runOnce(running, false, onOk)).toBe(true);
     expect(calls).toBe(2);
+  });
+
+  it('сохранение с ошибкой тоже снимает блокировку', async () => {
+    const running = { current: false };
+    expect(runOnce(running, false, () => Promise.reject(new Error('409')))).toBe(true);
+    expect(running.current).toBe(true);
+    await vi.waitFor(() => expect(running.current).toBe(false));
   });
 
   it('пока кнопка занята, нажатие не запускает действие; синхронное действие не держит блокировку', () => {

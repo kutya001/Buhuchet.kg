@@ -290,7 +290,10 @@ export const TAX_MONEY_TEXTS = {
   },
   // «Со счёта» (аудит 06.12, Н-81; прототип v196 payDlg, accLabel)
   'money.pay.account': { ru: 'Со счёта', section: S },
-  'money.pay.account_hint': { ru: 'Деньги этого контрагента лежат на нескольких счетах', section: S },
+  'money.pay.account_hint': {
+    ru: 'Деньги этого контрагента лежат на нескольких счетах',
+    section: S,
+  },
   'money.pay.account_org': { ru: 'Счёт организации · {amount}', section: S },
   'money.pay.account_emp': { ru: 'Счёт {name} · {amount}', section: S },
   'money.pay.account_emp_none': { ru: 'Счёт сотрудника · {amount}', section: S },

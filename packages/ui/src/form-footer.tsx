@@ -24,9 +24,11 @@ export function runOnce(
   const done = onOk();
   if (done instanceof Promise) {
     running.current = true;
-    void done.finally(() => {
+    const release = () => {
       running.current = false;
-    });
+    };
+    // Ошибку сохранения показывает само окно: здесь только снимаем блокировку.
+    done.then(release, release);
   }
   return true;
 }

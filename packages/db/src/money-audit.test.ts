@@ -539,7 +539,13 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
     });
 
     it('без «Учёта оплаты налогов» список строится без сверки', async () => {
-      const page = await inA((tx) => listReportsPage(tx, query(), listOptions({ taxpay: false })));
+      const c = await newContractor({ name: 'ОсОО «Резерв 3»', responsibleEmployeeId: emp1 });
+      const r = await reportOf(c, '2026-08-01');
+      await setAmount(r.id, som(1_000));
+      await receipt(c, { total: som(1_000), rows: [{ reportId: r.id, amount: som(600) }] });
+      const page = await inA((tx) =>
+        listReportsPage(tx, query(), listOptions({ taxpay: false, contractorId: c })),
+      );
       expect(page.rows.length).toBeGreaterThan(0);
       expect(page.rows.every((r) => r.selfPaid === 0 && r.receivedFor === 0)).toBe(true);
     });
@@ -719,7 +725,7 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
       expect((await preview()).map((line) => line.split(' | ')[0])).toEqual(['Н-80', 'Н-80']);
       // История: запись о каждой обратной записи с причиной.
       const hist = await db.admin.db.execute<{ n: number }>(
-        sql`select count(*)::int as n from audit_log where entity = 'money_operation' and action = 'create' and reason like 'Аудит 06.12 (Н-%'`,
+        sql`select count(*)::int as n from audit_log where entity = 'money_operation' and action = 'create' and reason like 'Аудит 06.12 (Н-%' and contractor_id in (${c1}, ${c4})`,
       );
       expect(hist[0]!.n).toBe(3);
       // Повторный запуск ничего не меняет.

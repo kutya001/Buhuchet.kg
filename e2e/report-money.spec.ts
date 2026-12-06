@@ -644,17 +644,78 @@ test.describe('Исправления по аудиту 06.12. Этап 1: де�
     );
     const emp = account.locator('option').filter({ hasNotText: 'Счёт организации' });
     await expect(emp).toHaveText(som('^Счёт .+ · 6 000 сом$'));
+    // Первым выбран счёт сотрудника (прототип `cpAccs`); с «Оплатил контрагент сам» строки нет.
+    await expect(account).toHaveValue((await emp.getAttribute('value'))!);
+    await pay.locator('[data-payment-self] input').check();
+    await expect(account).toBeHidden();
+    await pay.locator('[data-payment-self] input').uncheck();
     await account.selectOption((await emp.getAttribute('value'))!);
     await pay.locator('[data-money-ok]').click();
     await expect(pay).toBeHidden();
     await expect(sum(card, 'Оплачено')).toContainText(som('6 000 сом'));
 
-    // Остатки по счетам после оплаты: у сотрудника — 0, у организации — прежние 4 000 сом.
-    const after = await request.get(`/api/reports/${nds}`, { maxRetries: 2 });
-    expect(after.status(), await after.text()).toBe(200);
-    const accounts = (
-      (await after.json()) as { money: { accounts: { account: string; amount: number }[] } }
-    ).money.accounts.filter((a) => a.amount > 0);
-    expect(accounts).toEqual([expect.objectContaining({ account: 'org', amount: 400_000 })]);
+    // Остатки после оплаты: денег контрагента 4 000 сом, и все — на счёте организации (сколько можно
+    // перевести сотруднику), то есть у сотрудника ничего не осталось.
+    expect((await balanceOf(request, cp.id)).available).toBe(400_000);
+    const left = await request.get(`/api/contractors/${cp.id}/transfer-form`, { maxRetries: 2 });
+    expect(left.status(), await left.text()).toBe(200);
+    expect(((await left.json()) as { max: number }).max).toBe(400_000);
+  });
+
+  test('(Н-1, П1) контрагент сам оплатил 10 000 сом, уточнённый снизил налог до 6 000 сом: на счёт ничего не вернулось, в карточке — «Переплата контрагента в бюджет: 4 000 сом», в истории — «платил сам, на счёт не зачисляется»', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Самплатил');
+    const name = `ОсОО «${word}»`;
+    const cp = await newContractor(request, origin, { name });
+    const nds = await manualReport(request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'nds',
+      month: '2026-09-01',
+      due: '2030-01-15',
+    });
+    await setAmount(request, origin, nds, 1_000_000);
+    const paid = await request.post(`/api/reports/${nds}/payments`, {
+      headers: { origin },
+      data: {
+        version: (await cardOf(request, nds)).version,
+        amount: 1_000_000,
+        date: today(),
+        self: true,
+      },
+    });
+    expect(paid.status(), await paid.text()).toBe(200);
+    const submitted = await request.post(`/api/reports/${nds}/submit`, {
+      headers: { origin },
+      data: { version: (await cardOf(request, nds)).version, date: today() },
+    });
+    expect(submitted.status(), await submitted.text()).toBe(200);
+    const created = await request.post(`/api/reports/${nds}/revision`, {
+      headers: { origin },
+      data: { version: (await cardOf(request, nds)).version },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const rev = ((await created.json()) as { id: string }).id;
+    const done = await request.post(`/api/reports/${rev}/submit`, {
+      headers: { origin },
+      data: { version: (await cardOf(request, rev)).version, date: today(), amount: 600_000 },
+    });
+    expect(done.status(), await done.text()).toBe(200);
+    // Денег контрагента на счетах не прибавилось.
+    expect((await balanceOf(request, cp.id)).available).toBe(0);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openList(page, isMobile, word);
+    const card = await openCard(page, rev, name, 'НДС');
+    await expect(sum(card, 'Оплачено')).toContainText(
+      som('Переплата контрагента в бюджет: 4 000 сом'),
+    );
+    await expect(card).toContainText(
+      som('Переплата контрагента в бюджет: 4 000 сом — платил сам, на счёт не зачисляется'),
+    );
   });
 });

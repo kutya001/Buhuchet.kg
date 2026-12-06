@@ -281,15 +281,15 @@ export function SumsBox({
         {r.selfPaid ? (
           <Sub>{t('report.money.self_paid', { amount: formatSomWithUnit(r.selfPaid) })}</Sub>
         ) : null}
-        {r.money && r.money.overSelf > 0 ? (
-          <Sub>{t('report.money.over_self', { amount: formatSomWithUnit(r.money.overSelf) })}</Sub>
-        ) : null}
         {sum !== null && r.paid > sum ? (
           <span>
             <Pill tone="caution" size="sm">
               {t('report.money.over', { amount: formatSom(r.paid - sum) })}
             </Pill>
           </span>
+        ) : null}
+        {r.money && r.money.overSelf > 0 ? (
+          <Sub>{t('report.money.over_self', { amount: formatSomWithUnit(r.money.overSelf) })}</Sub>
         ) : null}
         {steps.pay}
       </Cell>

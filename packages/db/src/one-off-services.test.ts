@@ -524,10 +524,7 @@ describe.skipIf(!databaseAvailable())('Разовые услуги', () => {
     const first = await send(som(1_000));
     expect(await send(som(1_000))).toEqual(first);
     const rows = await inA((tx) =>
-      tx
-        .select()
-        .from(oneOffServicePayments)
-        .where(eq(oneOffServicePayments.serviceId, id)),
+      tx.select().from(oneOffServicePayments).where(eq(oneOffServicePayments.serviceId, id)),
     );
     expect(rows).toHaveLength(1);
     await expect(send(som(2_000))).rejects.toBeInstanceOf(RequestKeyConflictError);
