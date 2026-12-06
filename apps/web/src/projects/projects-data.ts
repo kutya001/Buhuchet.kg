@@ -58,14 +58,14 @@ export const projectSummaryQuery = queryOptions({
 
 /**
  * Числа у вкладок (прототип `projTabs`): «Активные» и «Мои» — активные проекты; у «Все» числа нет.
- * Нулевой счётчик не показывается.
+ * Ноль показывается серым (Н-95, прототип ui/shell.js: `t.count!=null` → badge).
  */
 export const projectTabCountsQuery = queryOptions({
   queryKey: ['projects', 'summary'],
   queryFn: async () => json(await api.api.projects.summary.$get(), (v) => ProjectSummary.parse(v)),
   select: (s): Partial<Record<string, ShellCount>> => ({
-    active: s.active ? { value: s.active } : undefined,
-    mine: s.mine ? { value: s.mine } : undefined,
+    active: { value: s.active },
+    mine: { value: s.mine },
   }),
 });
 

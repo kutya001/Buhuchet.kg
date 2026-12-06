@@ -35,3 +35,21 @@ describe('столбцы вкладки «Должники» (прототип v
     expect(contractorColumns(t, { fee: false, kpi: true }).map((c) => c.key)).not.toContain('debt');
   });
 });
+
+describe('«Свободный остаток» (аудит 06.12, Н-98; прототип cpCols `free`)', () => {
+  it('только при «Учёте оплаты налогов» и праве на деньги, скрыт по умолчанию', () => {
+    const keys = (free: boolean) =>
+      contractorColumns(t, { fee: false, kpi: false, free }).map((c) => c.key);
+    expect(keys(true)).toContain('free');
+    expect(keys(false)).not.toContain('free');
+    expect(CONTRACTOR_DEFAULT_VISIBLE).not.toContain('free');
+  });
+
+  it('пусто, когда сервер значения не дал (контрагент вне области денег)', () => {
+    const col = contractorColumns(t, { fee: false, kpi: false, free: true }).find(
+      (c) => c.key === 'free',
+    )!;
+    expect(col.text({ free: null } as never)).toBe('');
+    expect(col.text({ free: 125050 } as never)).toMatch(/^1\s250,50$/);
+  });
+});

@@ -97,7 +97,7 @@ export function PhoneLinks({ t, phone, text }: { t: Translate; phone: string; te
 /** Тариф Соцфонда меткой (прототип sfPill) и «под вопросом». */
 export function SocfundPill({ t, s }: { t: Translate; s: NonNullable<ContractorRow['socfund']> }) {
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1">
       <Pill
         tone={
           s.id === null ? 'warn' : s.id === 'spino' ? 'ok' : s.id === 'pvtpki' ? 'info' : 'plain'
@@ -148,12 +148,16 @@ export interface ContractorColumnsOptions {
   fee: boolean;
   /** Индикатор «Показателей контрагентов» доступен: значок в названии и столбец «Не заполнены показатели». */
   kpi: boolean;
+  /**
+   * «Свободный остаток» (аудит 06.12, Н-98; прототип `cpCols`: `feat('taxpay') && can('money')`), скрыт
+   * по умолчанию; значения считает сервер (`contractorMoney`).
+   */
+  free?: boolean;
 }
 
 /**
  * Столбцы списка контрагентов — как в прототипе (modules/contractors.js, `cpCols`), ключи — как на
- * сервере. «Долг за обслуживание» — красным, с итогом по фильтру; «Свободный остаток» добавит задача
- * денег (поток В); служебные «Создал», «Изменил», «Создано», «Изменено» добавляет сам список
+ * сервере. «Долг за обслуживание» — красным, с итогом по фильтру; служебные «Создал», «Изменил», «Создано», «Изменено» добавляет сам список
  * (`CONTRACTOR_AUDIT`).
  */
 export function contractorColumns(
@@ -170,8 +174,9 @@ export function contractorColumns(
       width: 250,
       text: (r) => r.name,
       cell: (r) => (
-        <span className="inline-flex flex-wrap items-center gap-1">
-          <span className="font-semibold">{r.name}</span>
+        // Н-94: строка в одну линию, длинное имя — с «…» (прототип: ячейка `nowrap; ellipsis`).
+        <span className="inline-flex max-w-full min-w-0 items-center gap-1">
+          <span className="min-w-0 truncate font-semibold">{r.name}</span>
           {!r.responsible && live(r) ? (
             <Pill tone="caution" size="sm" icon="alert">
               {t('cp.no_responsible')}
@@ -373,6 +378,17 @@ export function contractorColumns(
           <Faint>0</Faint>
         ),
     },
+    ...(o.free
+      ? ([
+          {
+            key: 'free',
+            label: t('cp.col.free'),
+            type: 'money',
+            width: 140,
+            text: (r) => (r.free == null ? '' : formatSom(r.free)),
+          },
+        ] satisfies GridColumn<ContractorRow>[])
+      : []),
     ...(o.fee
       ? ([
           {

@@ -73,6 +73,17 @@ export const Employee = z.object({
    * контрагентов его области на счёте сотрудника; иначе нет.
    */
   balance: Tyiyn.nullable().optional(),
+  /**
+   * Нагрузка в списке (аудит 06.12, Н-97; прототип `empStats`): закреплённых контрагентов (кроме
+   * архивных), просроченных и несданных отчётов, где сотрудник ответственный; в карточке — нет.
+   */
+  stats: z
+    .object({
+      cps: z.number().int().nonnegative(),
+      overdue: z.number().int().nonnegative(),
+      open: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 export type Employee = z.infer<typeof Employee>;
 

@@ -26,6 +26,8 @@ export const FEE_TEXTS = {
   'cp.plate.debtors': { ru: 'Должники', section: S },
   'cp.plate.debtors_ok': { ru: 'долгов нет', section: S },
   'cp.col.debt': { ru: 'Долг за обслуживание', section: S },
+  // Аудит 06.12, Н-98 (прототип cpCols `free`).
+  'cp.col.free': { ru: 'Свободный остаток', section: S },
   'cp.col.one_sum': { ru: 'Платит одной суммой', section: S },
   'cp.menu.fee_accept': { ru: 'Принять оплату за обслуживание', section: S },
   'cp.menu.fee_debt': { ru: 'Долг {amount}', section: S },

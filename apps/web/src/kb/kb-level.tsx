@@ -81,7 +81,8 @@ export function KbLevelTab() {
           className="rounded-lg bg-pane-alt px-3.5 py-2.5 text-[13px] leading-normal"
         >
           <b>{t('kb.rules.title')}</b>
-          <ul className="mt-1 mb-0 pl-5 text-muted [&>li]:my-0.5">
+          {/* Н-106: маркеры списка, как прототип `.kb-rules ul` (у Tailwind их сброс). */}
+          <ul className="mt-1 mb-0 list-disc pl-5 text-muted [&>li]:my-0.5">
             <li>{t('kb.rules.program')}</li>
             <li>{t('kb.rules.marks')}</li>
             <li>{t('kb.rules.once')}</li>

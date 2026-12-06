@@ -93,7 +93,8 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
   const { search, clearSearch, access } = useShell();
   const fee = access.feature('fee') && access.can('fee');
   const kpi = access.feature('indicators') && access.can('kpiView');
-  const columns = useMemo(() => contractorColumns(t, { fee, kpi }), [t, fee, kpi]);
+  const free = access.feature('taxpay') && access.can('money');
+  const columns = useMemo(() => contractorColumns(t, { fee, kpi, free }), [t, fee, kpi, free]);
   const view = useViewSettings(gridKey);
   const stats = useModuleStats('cps');
   const summary = useQuery(contractorSummaryQuery);

@@ -38,11 +38,11 @@ import { allRolesQuery, boardRoleQuery, employeeQuery } from './staff-data';
 const DEFAULT_SORT: ListSort = { key: 'createdAt', dir: 'desc' };
 
 /**
- * Видимые по умолчанию (ТЗ «Столбцы, видимые по умолчанию»: ФИО, роль, телефон, контрагентов,
- * просрочено, статус, уровень знаний). Контрагентов, несданные и просрочено добавят их модули;
- * «Уровень знаний» — только с правом «Видеть уровни сотрудников»; «Баланс счёта» скрыт.
+ * Видимые по умолчанию (ТЗ «Столбцы, видимые по умолчанию», прототип `SHOW.staff`: ФИО, роль, телефон,
+ * контрагентов, просрочено, статус, уровень знаний; аудит 06.12, Н-97). «Уровень знаний» — только с
+ * правом «Видеть уровни сотрудников»; «Несданных» и «Баланс счёта» скрыты.
  */
-const DEFAULT_VISIBLE = ['fullName', 'role', 'phone', 'active'];
+const DEFAULT_VISIBLE = ['fullName', 'role', 'phone', 'cps', 'overdue', 'active'];
 const DEFAULT_VISIBLE_KB = [...DEFAULT_VISIBLE, 'kb'];
 
 const moment = (iso: string | null) => (iso ? formatMomentRu(new Date(iso)) : '');
@@ -83,6 +83,38 @@ export function staffColumns(t: Translate, kb = false, balance = false): GridCol
       width: 160,
       text: (e) => e.phoneText ?? '',
       className: MONO_CLASS,
+    },
+    // Нагрузка (Н-97; прототип renderStaff `cps`, `over`, `open` — считает сервер).
+    {
+      key: 'cps',
+      label: t('staff.col.cps'),
+      type: 'int',
+      width: 120,
+      text: (e) => String(e.stats?.cps ?? 0),
+      className: 'tabular-nums',
+    },
+    {
+      key: 'overdue',
+      label: t('staff.col.overdue'),
+      type: 'int',
+      width: 110,
+      text: (e) => String(e.stats?.overdue ?? 0),
+      cell: (e) =>
+        e.stats?.overdue ? (
+          <Pill tone="bad" size="sm">
+            {e.stats.overdue}
+          </Pill>
+        ) : (
+          <span className="text-faint">0</span>
+        ),
+    },
+    {
+      key: 'open',
+      label: t('staff.col.open'),
+      type: 'int',
+      width: 110,
+      text: (e) => String(e.stats?.open ?? 0),
+      className: 'tabular-nums',
     },
     {
       key: 'telegram',

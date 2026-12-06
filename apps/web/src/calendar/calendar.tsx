@@ -228,9 +228,7 @@ function MonthView({
           title={fx.holiday || (fx.workSat ? t('cal.work_sat') : undefined)}
           className={[
             'flex min-w-0 cursor-pointer flex-col gap-[3px] rounded-lg border border-line-strong text-left transition-shadow hover:shadow-flat',
-            compact
-              ? 'min-h-[54px] px-1.5 py-1 max-md:min-h-[58px] max-md:px-[5px]'
-              : 'min-h-[92px] px-2 py-1.5',
+            compact ? 'min-h-[54px] px-1.5 py-1' : 'min-h-[92px] px-2 py-1.5',
             fx.holiday ? 'bg-danger-bg' : fx.working ? 'bg-raised' : 'bg-pane-alt',
             inM || weeks === 1 ? '' : 'opacity-40',
             d === cal.today ? 'shadow-[inset_0_0_0_2px_var(--color-accent)]' : '',
@@ -585,7 +583,7 @@ function Head({
         role="dialog"
         padded
         placement="bottom-end"
-        className="max-md:order-6"
+        className="relative inline-flex max-md:order-6 max-md:flex-[1_1_auto]"
         trigger={({ open, toggle, id }) => (
           <button
             type="button"
@@ -594,11 +592,12 @@ function Head({
             aria-expanded={open}
             aria-controls={id}
             aria-label={nf ? t('cal.filters_on_aria') : t('cal.filters')}
-            className={`${buttonClass(nf ? 'default' : 'ghost', 'sm')} ${nf ? 'border border-accent' : ''}`}
+            className={`${buttonClass(nf ? 'default' : 'ghost', 'sm')} max-md:w-full max-md:justify-center ${nf ? 'border border-accent' : ''}`}
             onClick={toggle}
           >
             <Icon name="filter" size="sm" />
-            <span className="max-md:hidden">{t(nf ? 'cal.filters_on' : 'cal.filters')}</span>
+            {/* Н-92: на телефоне подпись видна (прототип `.cal-tb [data-cf] .cl{display:inline}`). */}
+            <span>{t(nf ? 'cal.filters_on' : 'cal.filters')}</span>
           </button>
         )}
       >
@@ -610,14 +609,14 @@ function Head({
         disabled={init}
         aria-label={t('cal.reset')}
         title={t(init ? 'cal.reset_init' : 'cal.reset_tip')}
-        className={`${buttonClass('default', 'sm')} ${init ? '' : 'border border-accent'}`}
+        className={`${buttonClass('default', 'sm')} max-md:flex-[1_1_auto] max-md:justify-center ${init ? '' : 'border border-accent'}`}
         onClick={() => {
           cal.update(() => calReset(cal.place, cal.today));
           toast(t('cal.reset_done'));
         }}
       >
         <Icon name="refresh" size="sm" />
-        <span className="max-md:hidden">{t('cal.reset')}</span>
+        <span>{t('cal.reset')}</span>
       </button>
       {/* «+ Добавить» модуля — в конце шапки календаря (прототип v177: `.calhead` — `pg-bar`). */}
       <DockSlot prio={1} />

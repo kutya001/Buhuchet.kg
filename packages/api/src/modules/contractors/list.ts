@@ -39,6 +39,7 @@ import { listQueryOf, listQueryResponses } from '../../errors';
 import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '../../lists/export';
 import { orgContextOf, requirePermission } from '../../middleware/access';
 import { kpiScopeOf } from '../kpi/common';
+import { finScopeOf } from '../money/common';
 import { serverTexts } from '../l10n/texts';
 import { error, feeVisible, scopeSqlOf, subjectOf, todayOf } from './common';
 
@@ -89,7 +90,22 @@ async function listOptions(
     tab,
     employeeId: subject.employeeId,
     kpiMissing: kpi ? await kpiMissingIds(deps, c, tx) : null,
+    free: await freeVisible(c, tx, subject),
   };
+}
+
+/**
+ * «Свободный остаток» в списке (аудит 06.12, Н-98; прототип cpCols `free`): при «Учёте оплаты налогов» и
+ * праве «Деньги контрагентов»; значения — только в области «Финансовых операций».
+ */
+async function freeVisible(
+  c: Context<AppEnv>,
+  tx: Tx,
+  subject: ReturnType<typeof subjectOf>,
+): Promise<ContractorListOptions['free']> {
+  if (!hasPermission(subject, 'money')) return null;
+  const { features } = await orgMenuSettings(tx, orgContextOf(c).orgId);
+  return features.taxpay ? { scope: finScopeOf(subject) } : null;
 }
 
 type RowService = ContractorRowBody['service'];
@@ -130,6 +146,7 @@ function rowBody(r: ContractorRow, fee: boolean, service: RowService): Contracto
     tariff: fee ? r.tariff : null,
     feeDebt: fee ? r.feeDebt : null,
     feeCharged: fee ? r.feeCharged : null,
+    free: r.free,
     service,
     serviceSince: { at: r.serviceSince.at.toISOString(), by: r.serviceSince.by },
     audit: {

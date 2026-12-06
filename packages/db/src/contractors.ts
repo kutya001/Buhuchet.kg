@@ -55,6 +55,7 @@ import {
   employees,
   files,
   gkedItems,
+  moneyOperations,
   oneOffServices,
   ownershipForms,
   platformReference,
@@ -226,6 +227,8 @@ export interface ContractorRow {
   feeDebt: number | null;
   /** Есть начисление больше 0 (прототип `feeAccOk`); null — плата не видна. */
   feeCharged: boolean | null;
+  /** «Свободный остаток» (Н-98); null — столбца нет или контрагент вне области денег. */
+  free: number | null;
   /** «Платит одной суммой»: налоги и обслуживание вместе (задача 2.21). */
   oneSum: boolean;
   /** «Файл при поступлении обязателен» (задача 2.19). */
@@ -297,6 +300,17 @@ const OPEN_STATUSES = sql.join(['todo', 'in_progress', 'needs_fix'].map(textLite
 function overdueCount(today: IsoDate): SQL<number> {
   return sql<number>`(case when ${contractors.serviceStatus} = 'paused' then 0 else (select count(*)::int from ${reports} where ${reports.contractorId} = ${contractors.id} and not ${reports.superseded} and ${reports.act} <> 'pay' and ${reports.status} in (${OPEN_STATUSES}) and ${reports.dueDate} < ${dateLiteral(today)}) end)`;
 }
+
+/**
+ * «Свободный остаток» (аудит 06.12, Н-98; прототип derive: `c.free`) — то же, что `contractorMoney(…).free`
+ * (@buhuchet/domain, money/tax.ts) одним выражением для списка: деньги на счетах (`availableOf`) минус
+ * неоплаченные налоги (сумма больше 0, не «Сдача», не «Не требуется», без прежних версий). Распределение
+ * по отчётам в `contractorMoney` расходует деньги до нуля, поэтому итог — разность, но не меньше 0; без
+ * долгов по налогам — сами деньги (даже ниже 0). Совпадение с `contractorMoney` проверяет тест.
+ */
+const FREE_AVAILABLE = sql`(select coalesce(sum(case when ${moneyOperations.kind} in ('in', 'back', 'corr') then ${moneyOperations.amount} else -${moneyOperations.amount} end) filter (where ${moneyOperations.kind} <> 'xfer' and not ${moneyOperations.self}), 0) from ${moneyOperations} where ${moneyOperations.orgId} = ${contractors.orgId} and ${moneyOperations.contractorId} = ${contractors.id} and ${moneyOperations.cancelledAt} is null)`;
+const FREE_NEEDS = sql`(select coalesce(sum(greatest(0, ${reports.amount} - ${reports.paid})), 0) from ${reports} where ${reports.orgId} = ${contractors.orgId} and ${reports.contractorId} = ${contractors.id} and not ${reports.superseded} and ${reports.act} <> 'sub' and ${reports.status} <> 'not_required' and ${reports.amount} > 0)`;
+export const CONTRACTOR_FREE = sql<number>`(select case when n.needs = 0 then n.avail else greatest(0, n.avail - n.needs) end from (select ${FREE_AVAILABLE} as avail, ${FREE_NEEDS} as needs) n)`;
 
 /** Незавершённых отчётов (как при передаче дел): ещё не «Сдан» и не «Не требуется». */
 const OPEN_REPORTS = sql<number>`(select count(*)::int from ${reports} where ${reports.contractorId} = ${contractors.id} and not ${reports.superseded} and ${reports.status} not in ('submitted', 'not_required'))`;
@@ -440,6 +454,7 @@ function socfundOfRow(r: Record<string, unknown>): ContractorRow['socfund'] {
 type RowData = Record<keyof ReturnType<typeof rowFields>, unknown> & {
   feeDebt?: unknown;
   feeCharged?: unknown;
+  free?: unknown;
 };
 
 type PhoneCodes = Awaited<ReturnType<typeof phoneCodes>>;
@@ -482,6 +497,7 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     contact: r.contact as string,
     feeDebt: r.feeDebt == null ? null : Number(r.feeDebt),
     feeCharged: r.feeCharged == null ? null : Boolean(r.feeCharged),
+    free: r.free == null ? null : Number(r.free),
     oneSum: Boolean(r.oneSum),
     needReceiptFile: Boolean(r.needReceiptFile),
     needPayFile: Boolean(r.needPayFile),
@@ -522,11 +538,16 @@ function contractText(t: ListTexts): SQL {
  * плату за обслуживание» (`fee`). Тариф Соцфонда — из таблицы `sf` (`socfundListTable`). «Не заполнены
  * показатели» — только когда передан список контрагентов с незаполненными месяцами (`kpiMissing`).
  * «Долг за обслуживание» — с правом на плату, из таблицы `fd` (`feeDebtTable`), с итогом. «Свободный
- * остаток» добавит задача 2.20.
+ * остаток» — при `free` (Н-98): у контрагента вне `freeScope` — пусто.
  */
 export function contractorListColumns(
   t: ListTexts,
-  options: { today: IsoDate; fee: boolean; kpiMissing?: readonly string[] | null },
+  options: {
+    today: IsoDate;
+    fee: boolean;
+    kpiMissing?: readonly string[] | null;
+    free?: { scope: SQL | undefined } | null;
+  },
 ): ListColumns {
   const columns: Record<string, ListColumns[string]> = {
     name: { type: 'text', label: 'cp.col.name', value: contractors.name },
@@ -660,7 +681,16 @@ export function contractorListColumns(
     };
     columns.debt = { type: 'money', label: 'cp.col.debt', value: FEE_DEBT_VALUE, total: true };
   }
+  if (options.free)
+    columns.free = { type: 'money', label: 'cp.col.free', value: freeOf(options.free) };
   return columns;
+}
+
+/** «Свободный остаток» в области «Финансовых операций» того, кто смотрит; вне её — null. */
+function freeOf(free: { scope: SQL | undefined }): SQL<number | null> {
+  return free.scope
+    ? sql<number | null>`case when ${free.scope} then ${CONTRACTOR_FREE} end`
+    : sql<number | null>`${CONTRACTOR_FREE}`;
 }
 
 /**
@@ -688,6 +718,11 @@ export interface ContractorListOptions {
    * заполнены показатели»; null — столбца нет (функция выключена, нет права или он не нужен запросу).
    */
   kpiMissing?: readonly string[] | null;
+  /**
+   * «Свободный остаток» (аудит 06.12, Н-98; прототип cpCols `free`: при «Учёте оплаты налогов» и праве
+   * «Деньги контрагентов»): `scope` — область «Финансовых операций»; null — столбца нет.
+   */
+  free?: { scope: SQL | undefined } | null;
   /**
    * Архивные видны и без фильтра «Статус обслуживания»: «Контрагенты» карточки организации в Админке
    * (прототип v150 ocGrids: все контрагенты, «В архиве» — в «Состоянии»).
@@ -725,6 +760,7 @@ export async function listContractorsPage(
     ...rowFields(o.today),
     ...SOCFUND_ROW,
     ...(tables.fd ? { feeDebt: FEE_DEBT_VALUE, feeCharged: FEE_CHARGED_VALUE } : {}),
+    ...(o.free ? { free: freeOf(o.free) } : {}),
   };
   const page = await selectListPage({
     query,

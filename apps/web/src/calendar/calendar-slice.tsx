@@ -203,13 +203,17 @@ function SectionRows({ t, list, open }: { t: Translate; list: CalEvent[]; open: 
             data-cal-group={code}
             className="group/g overflow-hidden rounded-lg border border-line bg-raised open:shadow-[0_0_0_1px_var(--sec-color)]"
           >
-            <summary className="flex cursor-pointer list-none items-center gap-1 px-2.5 py-2 text-[13px] [&::-webkit-details-marker]:hidden">
+            {/* Н-91: как прототип `.cal-g>summary` — обычная строка с «▶» браузера, не flex. */}
+            <summary
+              data-cal-group-head=""
+              className="cursor-pointer px-2.5 py-2 text-[13px] group-open/g:border-b group-open/g:border-line"
+            >
               <span className="font-semibold">
                 {(es[0]!.ref as unknown as { typeShort: string }).typeShort}
               </span>
               <span className="text-muted">
                 {t(`cal.group.${pluralForm(es.length)}`, { n: es.length })}
-              </span>
+              </span>{' '}
               {es.some((e) => e.over) ? (
                 <Pill tone="bad" size="sm" icon="alert">
                   {t('cal.group.over')}
@@ -367,8 +371,9 @@ export function CalendarSlice({
       data-cal-slice={sel.def ? 'def' : `${from}:${to}`}
       className="flex min-w-0 flex-col gap-2.5"
     >
-      <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">
+      {/* Н-91: как прототип `.cal-sh` — одна строка, кнопки по центру, заголовок `flex:1 1 150px`. */}
+      <div className="flex flex-wrap items-center gap-2" data-cal-slice-head="">
+        <div className="min-w-0 flex-[1_1_150px]">
           <h3 className="m-0 text-[15.5px] font-bold" data-cal-slice-title="">
             {sel.def ? t('cal.slice.def') : rangeLabel(t, from, to)}
             {hol ? (
