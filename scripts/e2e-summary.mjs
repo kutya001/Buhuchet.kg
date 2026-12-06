@@ -165,6 +165,14 @@ export function summarize(machine, reports, { expected = [] } = {}) {
   return { markdown: lines.join('\n'), annotations, durations, red };
 }
 
+/** Строка журнала с секундами файлов — её читает scripts/e2e-durations.mjs. */
+export function durationsLine(durations) {
+  const rounded = Object.fromEntries(
+    Object.entries(durations).map(([file, sec]) => [file, Math.round(sec)]),
+  );
+  return `E2E_DURATIONS ${JSON.stringify(rounded)}`;
+}
+
 function main() {
   const args = process.argv.slice(2);
   const lists = args
@@ -196,10 +204,7 @@ function main() {
   const { markdown, annotations, durations, red } = summarize(machine, reports, { expected });
   console.log(markdown);
   for (const a of annotations) console.log(a);
-  const rounded = Object.fromEntries(
-    Object.entries(durations).map(([file, sec]) => [file, Math.round(sec)]),
-  );
-  console.log(`E2E_DURATIONS ${JSON.stringify(rounded)}`);
+  console.log(durationsLine(durations));
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`);
   if (red.length) process.exitCode = 1;

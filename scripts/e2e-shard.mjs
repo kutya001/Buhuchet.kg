@@ -5,13 +5,18 @@
 // первыми, каждый — на машину, где сейчас меньше всего (жадная раскладка). Все машины считают одно и то
 // же по одним и тем же файлам, поэтому каждый файл идёт ровно на одной машине.
 //
+// Как при `--shard`, копии ПК идут на первой половине машин, копии телефона — на второй: две копии
+// одного теста не идут одновременно на одной базе и с одной подделкой Telegram. Файлы *.shared (меняют
+// общую запись демо-организации) — на любой машине, после остальных, оба проекта по очереди и по одному
+// тесту (`--workers=1` в ci.yml): какие файлы *.shared окажутся вместе, зависит от длительностей.
+//
 // Длительность файла — `e2e/durations.json` (секунды всех тестов файла на ПК и телефоне по прошлому
 // прогону CI; обновляет scripts/e2e-durations.mjs). Нового файла там нет — его вес по числу тестов в нём
-// и средней длительности теста остальных файлов.
+// и медиане секунд на тест остальных файлов.
 //
 // Запуск: node scripts/e2e-shard.mjs <машина> <всего машин> <папка>
-// Пишет в папку списки для `playwright test --test-list`: main.txt (обычные файлы) и shared.txt
-// (*.shared.spec.ts — они идут после остальных, e2e/playwright.config.ts).
+// Пишет в папку списки для `playwright test --test-list`: main.txt (обычные файлы своего проекта:
+// «[desktop] › файл»), shared.txt (*.shared.spec.ts) и expect.txt (все файлы машины — для сверки сводкой).
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -26,7 +31,7 @@ export function countTests(source) {
 }
 
 /**
- * Вес каждого файла: измеренные секунды, а у нового — число тестов × средние секунды на тест по
+ * Вес каждого файла: измеренные секунды, а у нового — число тестов × медиана секунд на тест по
  * измеренным файлам (нет измерений — 1 на тест: тогда раскладка просто по числу тестов).
  */
 export function weigh(files, durations) {
@@ -42,18 +47,53 @@ export function weigh(files, durations) {
   }));
 }
 
-/** Жадная раскладка: длинные первыми, каждый — на самую свободную машину (при равенстве — с меньшим номером). */
-export function plan(weighted, total) {
-  const machines = Array.from({ length: total }, () => ({ files: [], load: 0 }));
-  const order = [...weighted].sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name));
-  for (const file of order) {
-    let target = machines[0];
-    for (const m of machines) if (m.load < target.load) target = m;
-    target.files.push(file);
-    target.load += file.weight;
+/** Потоков Playwright на машине CI (половина из 4 ядер): обычные файлы идут в два потока, *.shared — в один. */
+export const WORKERS = 2;
+
+/**
+ * Что раскладывать: обычный файл — две части (копии ПК и телефона, каждая на своей половине машин),
+ * файл *.shared — целиком на любую машину. `time` — оценка времени машины с учётом потоков.
+ */
+export function parts(weighted, total) {
+  const all = Array.from({ length: total }, (_, i) => i);
+  const half = Math.floor(total / 2);
+  const desktop = total > 1 ? all.slice(0, half) : all;
+  const mobile = total > 1 ? all.slice(half) : all;
+  return weighted.flatMap((f) =>
+    SHARED.test(f.name)
+      ? [{ name: f.name, project: null, time: f.weight, allowed: all }]
+      : [
+          { name: f.name, project: 'desktop', time: f.weight / 2 / WORKERS, allowed: desktop },
+          { name: f.name, project: 'mobile', time: f.weight / 2 / WORKERS, allowed: mobile },
+        ],
+  );
+}
+
+/** Жадная раскладка: длинные первыми, каждая часть — на самую свободную из своих машин (при равенстве — с меньшим номером). */
+export function plan(items, total) {
+  const machines = Array.from({ length: total }, () => ({ items: [], load: 0 }));
+  const key = (it) => `${it.name}\u0000${it.project ?? ''}`;
+  const order = [...items].sort((a, b) => b.time - a.time || (key(a) < key(b) ? -1 : 1));
+  for (const item of order) {
+    let target = item.allowed[0];
+    for (const i of item.allowed) if (machines[i].load < machines[target].load) target = i;
+    machines[target].items.push(item);
+    machines[target].load += item.time;
   }
-  for (const m of machines) m.files.sort((a, b) => a.name.localeCompare(b.name));
+  for (const m of machines) m.items.sort((a, b) => (key(a) < key(b) ? -1 : 1));
   return machines;
+}
+
+/** Списки машины для `--test-list` и сверки сводкой. */
+export function lists(machine) {
+  const main = machine.items.filter((it) => it.project);
+  const shared = machine.items.filter((it) => !it.project);
+  const text = (rows) => (rows.length ? `${rows.join('\n')}\n` : '');
+  return {
+    main: text(main.map((it) => `[${it.project}] › ${it.name}`)),
+    shared: text(shared.map((it) => it.name)),
+    expect: text([...new Set(machine.items.map((it) => it.name))].sort()),
+  };
 }
 
 /** Файлы сквозных тестов папки e2e/ с числом тестов. */
@@ -62,6 +102,36 @@ export function specFiles(dir) {
     .filter((name) => name.endsWith('.spec.ts'))
     .sort()
     .map((name) => ({ name, tests: countTests(readFileSync(join(dir, name), 'utf8')) }));
+}
+
+/** Списки машины `machine` из `total` в папку `outDir`; возвращает строку для журнала. */
+export function writeLists(machine, total, outDir, e2eDir = join(ROOT, 'e2e')) {
+  let durations = {};
+  try {
+    durations = JSON.parse(readFileSync(join(e2eDir, 'durations.json'), 'utf8'));
+  } catch {
+    // нет файла — раскладка по числу тестов
+  }
+  const weighted = weigh(specFiles(e2eDir), durations);
+  const machines = plan(parts(weighted, total), total);
+  const mine = machines[machine - 1];
+  const out = lists(mine);
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, 'main.txt'), out.main);
+  writeFileSync(join(outDir, 'shared.txt'), out.shared);
+  writeFileSync(join(outDir, 'expect.txt'), out.expect);
+  const measured = weighted.some((f) => f.measured);
+  const show = (load) => (measured ? `${(load / 60).toFixed(1)}` : String(Math.round(load)));
+  const unit = measured
+    ? 'мин (оценка времени машины)'
+    : 'условных единиц (длительностей нет — по числу тестов)';
+  const fresh = weighted.filter((f) => !f.measured).map((f) => f.name);
+  return (
+    `Машина ${machine}/${total}: ${out.main.split('\n').filter(Boolean).length} частей обычных файлов, ` +
+    `${out.shared.split('\n').filter(Boolean).length} файлов *.shared; ${show(mine.load)}; ` +
+    `все машины: ${machines.map((m) => show(m.load)).join(' / ')} ${unit}.` +
+    (measured && fresh.length ? `\nБез измерений (вес по числу тестов): ${fresh.join(', ')}.` : '')
+  );
 }
 
 function main() {
@@ -78,30 +148,7 @@ function main() {
     console.error('Запуск: node scripts/e2e-shard.mjs <машина> <всего машин> <папка>');
     process.exit(1);
   }
-  const e2e = join(ROOT, 'e2e');
-  let durations = {};
-  try {
-    durations = JSON.parse(readFileSync(join(e2e, 'durations.json'), 'utf8'));
-  } catch {
-    console.log('e2e/durations.json не прочитан — раскладка по числу тестов.');
-  }
-  const weighted = weigh(specFiles(e2e), durations);
-  const machines = plan(weighted, total);
-  const mine = machines[machine - 1].files;
-  mkdirSync(outDir, { recursive: true });
-  const list = (files) => `${files.map((f) => f.name).join('\n')}\n`;
-  writeFileSync(join(outDir, 'main.txt'), list(mine.filter((f) => !SHARED.test(f.name))));
-  writeFileSync(join(outDir, 'shared.txt'), list(mine.filter((f) => SHARED.test(f.name))));
-  const unit = weighted.some((f) => f.measured) ? 'мин' : 'тестов';
-  const show = (load) => (unit === 'мин' ? (load / 60).toFixed(1) : String(Math.round(load)));
-  const shared = mine.filter((f) => SHARED.test(f.name)).length;
-  console.log(
-    `Машина ${machine}/${total}: ${mine.length} файлов (из них общих *.shared — ${shared}), ` +
-      `оценка ${show(machines[machine - 1].load)} ${unit}; все машины: ${machines.map((m) => show(m.load)).join(' / ')} ${unit}.`,
-  );
-  const fresh = weighted.filter((f) => !f.measured).map((f) => f.name);
-  if (fresh.length && unit === 'мин')
-    console.log(`Без измерений (вес по числу тестов): ${fresh.join(', ')}.`);
+  console.log(writeLists(machine, total, outDir));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();

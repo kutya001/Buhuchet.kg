@@ -287,7 +287,9 @@ jobs:
         run: node scripts/e2e-shard.mjs "$SHARD" 6 "$RUNNER_TEMP/e2e-shard"
       # Три запуска по порядку вместо зависимостей проектов: иначе Playwright целиком повторяет
       # проекты-зависимости на каждой машине. --no-deps — порядок задают сами запуски; у машины может
-      # не оказаться тестов *.shared — это не ошибка. Подделка Telegram запущена заранее одна на все три
+      # не оказаться тестов *.shared — это не ошибка. На машине — копии только одного проекта обычных файлов
+      # (ПК — машины 1–3, телефон — 4–6), *.shared — по одному тесту (--workers=1): они меняют общую запись
+      # демо-организации, а соседи по машине теперь зависят от длительностей (п. О-85). Подделка Telegram запущена заранее одна на все три
       # запуска (Playwright берёт уже запущенную): сообщения в ней живут весь прогон, как в одном запуске.
       # Все три запуска идут до конца, даже если первый упал, итог — по всем трём: иначе падения тестов
       # *.shared этой машины видны только в следующем прогоне (п. О-53). У каждого запуска свой отчёт
@@ -306,8 +308,8 @@ jobs:
           rc=0
           list="$RUNNER_TEMP/e2e-shard"
           E2E_RUN=main pnpm test:e2e --project=desktop --project=mobile --pass-with-no-tests --test-list="$list/main.txt" || rc=1
-          E2E_RUN=desktop-shared pnpm test:e2e --project=desktop-shared --no-deps --pass-with-no-tests --test-list="$list/shared.txt" || rc=1
-          E2E_RUN=mobile-shared pnpm test:e2e --project=mobile-shared --no-deps --pass-with-no-tests --test-list="$list/shared.txt" || rc=1
+          E2E_RUN=desktop-shared pnpm test:e2e --project=desktop-shared --no-deps --pass-with-no-tests --workers=1 --test-list="$list/shared.txt" || rc=1
+          E2E_RUN=mobile-shared pnpm test:e2e --project=mobile-shared --no-deps --pass-with-no-tests --workers=1 --test-list="$list/shared.txt" || rc=1
           took=$(( ($(date +%s) - start) / 60 ))
           echo "Сквозные тесты машины $SHARD: $took мин из 30."
           if [ "$took" -ge 20 ]; then
@@ -323,9 +325,8 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: >-
-          node scripts/e2e-summary.mjs --expect="$RUNNER_TEMP/e2e-shard/main.txt"
-          --expect="$RUNNER_TEMP/e2e-shard/shared.txt" playwright-report "$SHARD/6"
-          main desktop-shared mobile-shared
+          node scripts/e2e-summary.mjs --expect="$RUNNER_TEMP/e2e-shard/expect.txt"
+          playwright-report "$SHARD/6" main desktop-shared mobile-shared
       # Журналы — и при падении, и при отмене: зависший прогон без них не разобрать.
       - name: Соединения базы (кто чего ждёт)
         if: failure() || cancelled()

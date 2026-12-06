@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { collectDurations } from './e2e-durations.mjs';
-import { countTests, plan, specFiles, weigh } from './e2e-shard.mjs';
+import { countTests, lists, parts, plan, specFiles, weigh, writeLists } from './e2e-shard.mjs';
+import { durationsLine, summarize } from './e2e-summary.mjs';
 
 // Аудит 06.12, Н-74: файлы сквозных тестов — по машинам по длительности, каждый ровно на одной.
 
@@ -20,7 +23,7 @@ const step = await test.step('шаг', async () => {});`;
   assert.equal(countTests(src), 4);
 });
 
-test('вес: измеренные секунды; новый файл — число тестов × средние секунды на тест', () => {
+test('вес: измеренные секунды; новый файл — число тестов × медиана секунд на тест', () => {
   const files = [
     { name: 'a.spec.ts', tests: 2 },
     { name: 'b.spec.ts', tests: 4 },
@@ -56,55 +59,108 @@ test('вес: измеренные секунды; новый файл — чи�
   );
 });
 
-test('раскладка: каждый файл ровно на одной машине, нагрузка ровная, порядок не важен', () => {
+/** Части всех машин: «проект › файл» (у *.shared проекта нет). */
+const allParts = (machines) =>
+  machines.flatMap((m) => m.items.map((it) => `${it.project ?? 'shared'} › ${it.name}`)).sort();
+
+test('раскладка: каждая часть ровно на одной машине, нагрузка ровная, порядок не важен', () => {
   const weighted = Array.from({ length: 40 }, (_, i) => ({
-    name: `f${String(i).padStart(2, '0')}.spec.ts`,
+    name: `f${String(i).padStart(2, '0')}${i % 7 === 0 ? '.shared' : ''}.spec.ts`,
     weight: ((i * 37) % 23) + 1,
   }));
-  const machines = plan(weighted, 6);
-  const names = machines.flatMap((m) => m.files.map((f) => f.name)).sort();
-  assert.deepEqual(names, weighted.map((f) => f.name).sort());
+  const items = parts(weighted, 6);
+  const machines = plan(items, 6);
+  assert.deepEqual(allParts(machines), allParts([{ items }]));
   const loads = machines.map((m) => m.load);
-  const biggest = Math.max(...weighted.map((f) => f.weight));
+  const biggest = Math.max(...items.map((it) => it.time));
   assert.ok(Math.max(...loads) - Math.min(...loads) <= biggest, loads.join(' '));
   // Все машины считают одно и то же, в каком бы порядке ни пришли файлы.
-  const again = plan([...weighted].reverse(), 6);
+  const again = plan(parts([...weighted].reverse(), 6), 6);
   assert.deepEqual(
-    again.map((m) => m.files.map((f) => f.name)),
-    machines.map((m) => m.files.map((f) => f.name)),
+    again.map((m) => m.items.map((it) => `${it.project} ${it.name}`)),
+    machines.map((m) => m.items.map((it) => `${it.project} ${it.name}`)),
   );
 });
 
-test('один длинный файл занимает машину целиком, остальные делят прочие', () => {
-  const machines = plan(
+test('копии ПК — на машинах 1–3, телефона — на 4–6; *.shared — целиком на одной машине', () => {
+  const weighted = [
+    { name: 'a.spec.ts', weight: 400 },
+    { name: 'b.spec.ts', weight: 40 },
+    { name: 'org.shared.spec.ts', weight: 60 },
+  ];
+  const items = parts(weighted, 6);
+  // Обычный файл — две части по половине веса, деленные на потоки; *.shared — один поток.
+  assert.deepEqual(
+    items.map((it) => [it.project, it.name, it.time, it.allowed.join('')]),
     [
-      { name: 'long.spec.ts', weight: 600 },
-      ...Array.from({ length: 10 }, (_, i) => ({ name: `s${i}.spec.ts`, weight: 60 })),
+      ['desktop', 'a.spec.ts', 100, '012'],
+      ['mobile', 'a.spec.ts', 100, '345'],
+      ['desktop', 'b.spec.ts', 10, '012'],
+      ['mobile', 'b.spec.ts', 10, '345'],
+      [null, 'org.shared.spec.ts', 60, '012345'],
     ],
-    3,
   );
-  assert.deepEqual(
-    machines[0].files.map((f) => f.name),
-    ['long.spec.ts'],
-  );
-  assert.deepEqual(
-    machines.map((m) => m.load),
-    [600, 300, 300],
-  );
+  const machines = plan(items, 6);
+  for (const [i, m] of machines.entries())
+    for (const it of m.items)
+      if (it.project) assert.equal(it.project, i < 3 ? 'desktop' : 'mobile', `${i} ${it.name}`);
+  assert.equal(machines.filter((m) => m.items.some((it) => !it.project)).length, 1);
+  // Одна машина — все части на ней.
+  assert.equal(plan(parts(weighted, 1), 1)[0].items.length, 5);
 });
 
-test('настоящая папка e2e: все файлы разложены по 6 машинам ровно по одному разу', () => {
+test('списки машины: проект › файл, *.shared отдельно, сверка — все файлы', () => {
+  const out = lists({
+    items: [
+      { name: 'b.spec.ts', project: 'mobile' },
+      { name: 'a.spec.ts', project: 'mobile' },
+      { name: 'org.shared.spec.ts', project: null },
+    ],
+  });
+  assert.equal(out.main, '[mobile] › b.spec.ts\n[mobile] › a.spec.ts\n');
+  assert.equal(out.shared, 'org.shared.spec.ts\n');
+  assert.equal(out.expect, 'a.spec.ts\nb.spec.ts\norg.shared.spec.ts\n');
+  assert.deepEqual(lists({ items: [] }), { main: '', shared: '', expect: '' });
+});
+
+test('настоящая папка e2e: списки шести машин покрывают все файлы ровно по разу', () => {
   const files = specFiles('e2e');
   assert.ok(files.length > 50);
-  const durations = JSON.parse(readFileSync('e2e/durations.json', 'utf8'));
-  const machines = plan(weigh(files, durations), 6);
-  const names = machines.flatMap((m) => m.files.map((f) => f.name));
-  assert.equal(new Set(names).size, names.length);
-  assert.deepEqual(
-    [...names].sort(),
-    files.map((f) => f.name),
-  );
-  assert.ok(machines.every((m) => m.files.length > 0));
+  const out = mkdtempSync(join(tmpdir(), 'e2e-shard-'));
+  try {
+    const seen = { main: [], shared: [], expect: [] };
+    for (let i = 1; i <= 6; i += 1) {
+      const line = writeLists(i, 6, join(out, String(i)));
+      assert.match(line, new RegExp(`^Машина ${i}/6: `));
+      for (const kind of ['main', 'shared', 'expect']) {
+        const rows = readFileSync(join(out, String(i), `${kind}.txt`), 'utf8')
+          .split('\n')
+          .filter(Boolean);
+        seen[kind].push(...rows);
+      }
+      const main = readFileSync(join(out, String(i), 'main.txt'), 'utf8');
+      assert.ok(!/shared\.spec/.test(main), 'в main.txt нет *.shared');
+      assert.ok(
+        main
+          .split('\n')
+          .filter(Boolean)
+          .every((l) => l.startsWith(i <= 3 ? '[desktop] › ' : '[mobile] › ')),
+      );
+    }
+    const regular = files.filter((f) => !f.name.includes('.shared.')).map((f) => f.name);
+    const shared = files.filter((f) => f.name.includes('.shared.')).map((f) => f.name);
+    assert.deepEqual(
+      [...seen.main].sort(),
+      [...regular.map((f) => `[desktop] › ${f}`), ...regular.map((f) => `[mobile] › ${f}`)].sort(),
+    );
+    assert.deepEqual([...seen.shared].sort(), shared);
+    assert.deepEqual(
+      [...new Set(seen.expect)].sort(),
+      files.map((f) => f.name),
+    );
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });
 
 test('длительности из журналов: строки E2E_DURATIONS всех машин, части одного файла складываются', () => {
@@ -117,4 +173,32 @@ test('длительности из журналов: строки E2E_DURATIONS
   assert.deepEqual(durations, { 'a.spec.ts': 130, 'b.shared.spec.ts': 30, 'c.spec.ts': 5 });
   assert.deepEqual(Object.keys(durations), ['a.spec.ts', 'b.shared.spec.ts', 'c.spec.ts']);
   assert.equal(collectDurations(['нет строк']).machines, 0);
+});
+
+test('строка сводки E2E_DURATIONS читается обратно скриптом длительностей', () => {
+  const report = {
+    errors: [],
+    suites: [
+      {
+        title: 'a.spec.ts',
+        specs: [
+          {
+            title: 'x',
+            file: 'a.spec.ts',
+            line: 1,
+            tests: [
+              {
+                projectName: 'desktop',
+                status: 'expected',
+                results: [{ status: 'passed', duration: 61_400 }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const line = durationsLine(summarize('1/6', { main: report }).durations);
+  const log = `2026-12-06T18:00:00.0000000Z ${line}`;
+  assert.deepEqual(collectDurations([log]), { durations: { 'a.spec.ts': 61 }, machines: 1 });
 });
