@@ -101,9 +101,9 @@ test.describe('Этап 1: оболочка на телефоне', () => {
     const handle = await openMenu();
     await test.step('панель «Меню»: короткая медленная протяжка вниз — возвращается на место', async () => {
       await swipe.drag(handle, { x: handle.x, y: handle.y + 40 });
-      await page.waitForTimeout(400);
       await expect(menu).toBeVisible();
-      expect((await menu.boundingBox())!.y).toBeCloseTo(handle.y - 8, 0);
+      // Панель возвращается анимацией: ждать её место, а не паузу (docs/typical-mistakes.md № 8).
+      await expect.poll(async () => (await menu.boundingBox())?.y).toBeCloseTo(handle.y - 8, 0);
     });
 
     await test.step('протяжка вниз дальше четверти высоты — закрывается', async () => {
@@ -147,9 +147,8 @@ test.describe('Этап 1: оболочка на телефоне', () => {
         expect(seen.windowOpacity).toBe(1);
         expect(seen.coverOpacity).toBeLessThan(1);
       });
-      await page.waitForTimeout(400);
       await expect(help).toBeVisible();
-      expect((await help.boundingBox())!.y).toBeCloseTo(head.top, 0);
+      await expect.poll(async () => (await help.boundingBox())?.y).toBeCloseTo(head.top, 0);
       await swipe.drag(head, { x: head.x, y: head.y + threshold + 30 });
       await expect(help).toBeHidden();
       await expect(page).toHaveURL(/\/app\/reports\/week$/);
@@ -184,10 +183,10 @@ test.describe('Этап 1: оболочка на телефоне', () => {
         expect(Math.round(g.height)).toBe(Math.round(t.height));
         expect(Math.round(await place())).toBe(Math.round(before));
       });
-      await page.waitForTimeout(400);
+      // Листание кончилось (страница вернулась на место) — тогда вкладка та же.
+      await expect(page.locator('main')).not.toHaveAttribute('data-paging');
       await expect(page).toHaveURL(/\/app\/reports\/week$/);
       await expect(tab('В этом месяце')).toHaveAttribute('aria-selected', 'true');
-      await expect(page.locator('main')).not.toHaveAttribute('data-paging');
     });
 
     await test.step('протяжка влево дальше трети ширины — следующая вкладка', async () => {
@@ -199,11 +198,17 @@ test.describe('Этап 1: оболочка на телефоне', () => {
     });
 
     await test.step('у левого края экрана и на ряду вкладок свайп не листает', async () => {
+      // Начатое листание сразу ставит `data-paging` у `main` и рамку-призрак в ряду, а снимает их только
+      // после анимации: проверка сразу после рывка и пока палец на экране — без паузы.
+      const notPaging = async () => {
+        expect(await page.locator('main').getAttribute('data-paging')).toBeNull();
+        await expect(page.locator('[data-tab-ghost]')).toHaveCount(0);
+      };
       await swipe.flick({ x: 12, y }, { x: 300, y });
+      await notPaging();
       const row = (await page.getByRole('tablist').boundingBox())!;
       const onRow = { x: row.x + row.width * 0.8, y: row.y + row.height / 2 };
-      await swipe.drag(onRow, { x: onRow.x - 200, y: onRow.y });
-      await page.waitForTimeout(400);
+      await swipe.drag(onRow, { x: onRow.x - 200, y: onRow.y }, notPaging);
       await expect(page).toHaveURL(/\/app\/reports\/months$/);
     });
 
@@ -214,7 +219,7 @@ test.describe('Этап 1: оболочка на телефоне', () => {
 
     await test.step('с первой вкладки вправо — не переходит по кругу', async () => {
       await swipe.drag(right, { x: right.x + pane.width / 2, y });
-      await page.waitForTimeout(400);
+      await expect(page.locator('main')).not.toHaveAttribute('data-paging');
       await expect(page).toHaveURL(/\/app\/reports\/week$/);
     });
 
@@ -244,8 +249,10 @@ test.describe('Этап 1: оболочка на телефоне', () => {
       // касание там закрыло бы меню как нажатие мимо него.
       const box = await settledBox(add);
       const from = { x: box.x + box.width - 12, y: box.y + box.height / 2 };
-      await swipe.drag(from, { x: from.x - pane.width / 2, y: from.y });
-      await page.waitForTimeout(400);
+      await swipe.drag(from, { x: from.x - pane.width / 2, y: from.y }, async () => {
+        await expect(page.locator('main')).not.toHaveAttribute('data-paging');
+        await expect(page.locator('[data-tab-ghost]')).toHaveCount(0);
+      });
       await expect(page).toHaveURL(cps);
       await expect(add).toBeVisible();
       await page.keyboard.press('Escape');
