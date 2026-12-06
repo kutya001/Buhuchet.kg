@@ -11,7 +11,6 @@ import {
   requisiteText,
   taxRequisiteChoices,
   type EmployeeAccount,
-  type HeldOp,
   type IsoDate,
   type MoneyHolderKind,
   type MoneyOpKind,
