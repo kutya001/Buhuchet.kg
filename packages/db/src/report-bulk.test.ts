@@ -5,6 +5,12 @@ import { withOrgContext } from './context';
 import { createContractor, type ContractorFields } from './contractors';
 import { readHistory } from './history';
 import { createOrganization, type CreatedOrganization } from './organizations';
+import {
+  listReportsPage,
+  reportPlateTotals,
+  type ReportCountPlate,
+  type ReportListOptions,
+} from './report-list';
 import { changeReportsResponsible, markReportsNotRequired } from './report-submit';
 import { createAssignment, type AssignmentTexts } from './reports';
 import { reports, statusHistory } from './schema';
@@ -153,6 +159,43 @@ describe.skipIf(!databaseAvailable())(
 
     afterAll(async () => {
       await db?.drop();
+    });
+
+    it('Н-21: числа плашек «Сводки» одним запросом равны числам их списков', async () => {
+      const options = (tab: ReportListOptions['tab']): ReportListOptions => ({
+        t: (key) => key,
+        today: '2027-03-01',
+        scope: undefined,
+        tab,
+        quick: 'all',
+        week: 'week',
+        waiting: { confirm: true, own: null },
+        taxpay: true,
+      });
+      const plates: Record<'ovr' | 'all', ReportCountPlate> = {
+        ovr: {
+          filters: { overdue: { type: 'enum', vals: ['sub', 'both'] } },
+          options: options('overdue'),
+        },
+        all: { filters: {}, options: options('all') },
+      };
+      const { totals, n } = await inOrg(async (tx) => {
+        const before = await scans(tx);
+        const totals = await reportPlateTotals(tx, plates);
+        return { totals, n: (await scans(tx)) - before };
+      });
+      expect(n).toBe(1);
+      for (const key of ['ovr', 'all'] as const) {
+        const page = await inOrg((tx) =>
+          listReportsPage(
+            tx,
+            { sort: undefined, page: 1, size: 25, filters: plates[key].filters },
+            plates[key].options,
+          ),
+        );
+        expect(totals[key]).toEqual({ count: page.total, left: page.totals.left ?? 0 });
+      }
+      expect(totals.ovr!.count).toBe(N);
     });
 
     it('«Сменить ответственного» у N отчётов — обращений к отчётам не больше пяти, история у каждого', async () => {

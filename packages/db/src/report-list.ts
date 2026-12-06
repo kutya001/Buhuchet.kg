@@ -27,6 +27,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from './client';
 import {
   auditActorValue,
+  listWhere,
   selectListExport,
   selectListPage,
   selectListValues,
@@ -1186,6 +1187,45 @@ export async function listReportsPage(
     from: listFrom(tx, texts),
   });
   return { ...page, rows: page.rows.map((r) => toRow(r as RowData)) };
+}
+
+/** Плашка «Сводки» «Главной»: фильтры столбцов списка и его вкладка, область, «Учёт оплаты налогов». */
+export interface ReportCountPlate {
+  filters: ListQuery['filters'];
+  options: ReportListOptions;
+}
+
+/**
+ * Числа плашек «Сводки» «Главной» одним запросом (аудит 06.12, Н-21): сколько отчётов и «Осталось
+ * оплатить» — те же условия, что у списка вкладки плашки (`listScope` и фильтры столбцов `listWhere`),
+ * но `count(*) filter (…)` по отчётам с контрагентом, без остальных соединений, итогов и сортировки
+ * списка; раньше на каждую плашку шёл полный запрос страницы списка.
+ */
+export async function reportPlateTotals<K extends string>(
+  tx: Tx,
+  plates: Readonly<Partial<Record<K, ReportCountPlate>>>,
+): Promise<Partial<Record<K, { count: number; left: number }>>> {
+  const list = (Object.entries(plates) as [K, ReportCountPlate | undefined][]).filter(
+    (x): x is [K, ReportCountPlate] => x[1] !== undefined,
+  );
+  if (list.length === 0) return {};
+  const fields: Record<string, SQL> = {};
+  list.forEach(([, { filters, options }], i) => {
+    const columns = columnsOf(options);
+    const where = and(listScope(options), listWhere(columns, filters)) ?? sql`true`;
+    fields[`c${i}`] = sql`count(*) filter (where ${where})`;
+    fields[`l${i}`] = sql`coalesce(sum(${columns.left!.value}) filter (where ${where}), 0)`;
+  });
+  const [row] = await tx
+    .select(fields)
+    .from(reports)
+    .innerJoin(contractors, eq(contractors.id, reports.contractorId));
+  return Object.fromEntries(
+    list.map(([key], i) => [
+      key,
+      { count: Number(row?.[`c${i}`] ?? 0), left: Number(row?.[`l${i}`] ?? 0) },
+    ]),
+  ) as Partial<Record<K, { count: number; left: number }>>;
 }
 
 /** Значения столбца для фильтра-галочек — в той же области и вкладке. */
