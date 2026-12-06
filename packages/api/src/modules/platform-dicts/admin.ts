@@ -381,9 +381,7 @@ export function getAdminDictValueHandler(
   return async (c) => {
     const { dict, code } = c.req.valid('param');
     const reports =
-      dict === 'types'
-        ? await adminTypeReportCounts(deps.db, c.get('session')!.userId)
-        : undefined;
+      dict === 'types' ? await adminTypeReportCounts(deps.db, c.get('session')!.userId) : undefined;
     const found = await adminTx(deps, c, (tx) => getAdminDictValue(tx, dict, code, reports));
     if (!found) throw new RecordNotFoundError('platform_dict', code);
     return c.json(valueBody(found), 200);

@@ -771,7 +771,8 @@ export function adminDictImportPreviewHandler(
           throw new DryRun(await runImport(tx, dict, table, t, todayOf(deps)));
         });
       } catch (err) {
-        if (err instanceof DryRun) return c.json(await withDues(deps, c.get('session')!.userId, err.outcome), 200);
+        if (err instanceof DryRun)
+          return c.json(await withDues(deps, c.get('session')!.userId, err.outcome), 200);
         throw err;
       }
       throw new Error('сравнение без результата');
