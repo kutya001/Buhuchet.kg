@@ -185,7 +185,11 @@ export const DM_EXT_TOTAL_TTL_MS = 120_000;
 const DM_EXT_TOTAL_KEEP = 1_000;
 const extTotals = new Map<string, { total: number; more: boolean; until: number }>();
 
-/** Ключ «всего строк»: токен, шаблон и значения параметров (с подставленными по умолчанию). */
+/**
+ * Ключ «всего строк»: токен, шаблон и значения параметров (с подставленными по умолчанию). Области «Свои» в
+ * ключе нет: внешний адрес её не применяет — токен выпускается только к шаблону, который «Свои» не
+ * отбирает (п. Т-26, `ownContractorIds: null` ниже).
+ */
 function extTotalKey(tokenId: string, code: string, shown: Record<string, string | null>): string {
   const params = Object.entries(shown).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return createHash('sha256')

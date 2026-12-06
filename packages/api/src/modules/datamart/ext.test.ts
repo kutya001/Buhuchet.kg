@@ -20,6 +20,7 @@ import {
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
+import { forgetDmExtTotals } from './ext';
 
 /*
  * Внешний адрес «Витрины данных» GET /api/ext/v1/<код> (доработки 20.11.2026: Витрина данных, блок 6;
@@ -146,6 +147,13 @@ describe.skipIf(!databaseAvailable())('Витрина данных: внешни
     await add(
       'ext-lazy',
       "SELECT g AS n, CASE WHEN g > 1002 THEN (1 / (g - g))::text ELSE '' END AS boom FROM generate_series(1, 2500) g",
+      { columns: [{ code: 'n', name: 'Номер', type: 'num', total: false, contractor: false }] },
+    );
+    // «Всего строк» зависит от функции «Показатели» организации: тест памяти «всего» меняет её между
+    // запросами (Н-43).
+    await add(
+      'ext-cached',
+      "SELECT g AS n FROM generate_series(1, (SELECT CASE WHEN coalesce((s.features ->> 'kpi')::boolean, false) THEN 2600 ELSE 2500 END FROM org_settings s)) g",
       { columns: [{ code: 'n', name: 'Номер', type: 'num', total: false, contractor: false }] },
     );
     await add('ext-proj', 'SELECT 1 AS n', {
@@ -279,6 +287,37 @@ describe.skipIf(!databaseAvailable())('Витрина данных: внешни
       503,
       'dm_ext_broken',
     );
+  });
+
+  it('«всего строк» помнится 2 минуты для того же токена и параметров: другой токен считает своё, забытое — считается заново', async () => {
+    const kpi = (on: boolean) =>
+      f.t.admin.db
+        .update(orgSettings)
+        .set({ features: sql`${orgSettings.features} || ${JSON.stringify({ kpi: on })}::jsonb` })
+        .where(eq(orgSettings.orgId, f.a.orgId));
+    const [before] = await f.t.admin.db
+      .select({ features: orgSettings.features })
+      .from(orgSettings)
+      .where(eq(orgSettings.orgId, f.a.orgId));
+    const was = (before!.features as Record<string, boolean>).kpi ?? false;
+    const totalOf = async (token: string) =>
+      (await answer(await ext('ext-cached', { token, ip: nextIp() }))).total;
+    try {
+      forgetDmExtTotals();
+      await kpi(false);
+      const one = await issue('owner-a', 'ext-cached', 'Память всего 1');
+      expect(await totalOf(one.token)).toBe(2500);
+      await kpi(true);
+      // Тот же токен — число из памяти; другой токен — своё, по новым данным.
+      expect(await totalOf(one.token)).toBe(2500);
+      const two = await issue('owner-a', 'ext-cached', 'Память всего 2');
+      expect(await totalOf(two.token)).toBe(2600);
+      forgetDmExtTotals();
+      expect(await totalOf(one.token)).toBe(2600);
+    } finally {
+      await kpi(was);
+      forgetDmExtTotals();
+    }
   });
 
   it('параметры по типам: неверный месяц — «Неверный параметр: month», в журнале — итог и параметры', async () => {

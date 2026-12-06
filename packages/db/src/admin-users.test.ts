@@ -388,7 +388,8 @@ describe.skipIf(!databaseAvailable())(
       const ends = await db.admin.db
         .select({ reason: platformAuditLog.reason })
         .from(platformAuditLog)
-        .where(eq(platformAuditLog.entityId, third!.id));
+        .where(eq(platformAuditLog.entityId, third!.id))
+        .orderBy(platformAuditLog.id);
       expect(ends.map((r) => r.reason)).toEqual([
         'Сеансы завершены администратором платформы: 2',
         'Сеансы завершены администратором платформы: 0',

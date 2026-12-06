@@ -1043,17 +1043,18 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(log.objs.map(({ at: _at, ...x }) => x)).toEqual([
       {
         who: 'Система',
-        entity: 'dm_template',
+        entity: 'Шаблон Витрины',
         entity_id: 'dmt-log-tpl',
+        // Код без названия — как есть.
         action: 'check',
         fields: '',
         reason: '',
       },
       {
         who: 'dmt-platform',
-        entity: 'user',
+        entity: 'Учётная запись',
         entity_id: 'dmt-log-user',
-        action: 'update',
+        action: 'Изменение',
         fields: 'blocked, note',
         reason: 'Проверка журнала',
       },

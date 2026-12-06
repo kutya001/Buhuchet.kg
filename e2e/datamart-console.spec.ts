@@ -97,11 +97,16 @@ test.describe('Витрина данных: консоль запросов, э�
     }
 
     // «План запроса» — без выполнения.
-    const plan = await api.post('/api/admin/dm/console/explain', {
-      headers: { origin },
-      data: { query: 'select count(*) from organizations', params: {} },
-    });
-    expect(plan.status(), await plan.text()).toBe(200);
+    // План тоже занимает место консоли на весь сайт (аудит 06.12, Н-44): занято — повтор, как у run().
+    let plan: APIResponse | undefined;
+    await expect(async () => {
+      plan = await api.post('/api/admin/dm/console/explain', {
+        headers: { origin },
+        data: { query: 'select count(*) from organizations', params: {} },
+      });
+      expect(plan.status()).not.toBe(429);
+    }).toPass({ intervals: [300, 600, 1000], timeout: 15_000 });
+    expect(plan!.status(), await plan!.text()).toBe(200);
     // «Остановить», когда нечего останавливать, — 0.
     const stop = await api.post('/api/admin/dm/console/stop', { headers: { origin } });
     expect(await stop.json()).toEqual({ stopped: 0 });

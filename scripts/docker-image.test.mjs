@@ -146,6 +146,9 @@ test('PostgreSQL в docker-compose.prod.yml настроен под сервер
     'work_mem=${PG_WORK_MEM:-',
     'max_connections=${PG_MAX_CONNECTIONS:-',
     'random_page_cost=1.1',
+    // Медленные запросы — в журнал без значений параметров (ИНН, ФИО, хеши сеансов).
+    'log_parameter_max_length=0',
+    'log_parameter_max_length_on_error=0',
   ]) {
     assert.ok(prod.includes(key), `нет настройки ${key}`);
   }

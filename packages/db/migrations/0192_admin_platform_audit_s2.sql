@@ -70,8 +70,8 @@ GRANT EXECUTE ON FUNCTION app.org_bytes_used(uuid[]) TO buhuchet_app;
 -- администратора платформы, по версии. Обе строки блокируются по порядку номеров, и вошедший сам должен
 -- быть не заблокирован: два администратора, заблокировавшие друг друга одновременно, не оставят платформу
 -- без администраторов — второй получит «изменено» после первого. Блокировка завершает сеансы (причина в
--- журнале сеансов — «заблокирован»). Ответ — новая версия и сколько сеансов ещё действовало; NULL —
--- нельзя или версия устарела. Запись в историю пишет сервер в той же транзакции (platform_audit_log).
+-- журнале сеансов — «заблокирован»). Ответ — новая версия и сколько сеансов ещё действовало; пустой
+-- ответ (ни одной строки) — нельзя или версия устарела. Запись в историю пишет сервер в той же транзакции (platform_audit_log).
 CREATE FUNCTION app.admin_set_platform_admin_blocked(p_user uuid, p_blocked boolean, p_version integer)
   RETURNS TABLE (version integer, ended integer)
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
@@ -83,7 +83,7 @@ CREATE FUNCTION app.admin_set_platform_admin_blocked(p_user uuid, p_blocked bool
     v_ended integer := 0;
   BEGIN
     IF v_actor IS NULL OR app.current_org_id() IS NOT NULL OR NOT app.is_platform_admin()
-       OR p_user IS NULL OR p_user = v_actor THEN
+       OR p_user IS NULL OR p_blocked IS NULL OR p_user = v_actor THEN
       RETURN;
     END IF;
     PERFORM 1 FROM public.users u WHERE u.id IN (v_actor, p_user) ORDER BY u.id FOR UPDATE;
