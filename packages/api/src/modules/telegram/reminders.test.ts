@@ -292,7 +292,7 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
           clock.now(),
         ),
       );
-    await queue([
+    const [first] = await queue([
       [CHAT.owner, 'Владельцу 1'],
       [CHAT.owner, 'Владельцу 2'],
       [CHAT.acc, 'Бухгалтеру 1'],
@@ -311,13 +311,21 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
 
     // Пауза ждёт, пока не начнётся отправка в другой чат: значит, чаты идут одновременно.
     const waits: number[] = [];
+    // Пока чат ждёт секунду до следующего сообщения, итог предыдущего уже записан: по номеру сообщения
+    // бот принимает нажатие кнопки сразу после прихода («Кнопка устарела» не отвечает).
+    const firstAtPause: string[] = [];
     expect(
       await sendQueue(deps, {
         pause: async (ms) => {
           waits.push(ms);
+          if (ms > 500) {
+            const row = (await inA((tx) => listOutbox(tx))).find((r) => r.id === first);
+            firstAtPause.push(row!.status);
+          }
         },
       }),
     ).toEqual({ sent: 4, failed: [] });
+    expect(firstAtPause[0]).toBe('sent');
     expect(to(CHAT.owner).slice(-3)).toEqual(['Владельцу 1', 'Владельцу 2', 'Владельцу 3']);
     expect(to(CHAT.acc).at(-1)).toBe('Бухгалтеру 1');
     const last = tg.sent.slice(-4).map((m) => m.chatId);

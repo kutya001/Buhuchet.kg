@@ -234,12 +234,21 @@ async function sendOne(
  * Отправить взятые строки с учётом пределов Telegram (аудит 06.12.2026, Н-48, Н-50): разные чаты —
  * одновременно (не больше `OUTBOX_PARALLEL_CHATS`), сообщения одного чата — по порядку очереди и не чаще
  * одного в секунду, всего — не чаще `OUTBOX_GAP_MS`. Telegram ответил «слишком часто» — эта строка и все
- * ещё не отправленные откладываются на просьбу Telegram без засчитанной попытки. Итоги — в порядке строк.
+ * ещё не отправленные откладываются на просьбу Telegram без засчитанной попытки.
+ * Итог отправленной строки записывается сразу (`record`), а не после всей пачки: по номеру сообщения в
+ * чате бот принимает нажатие кнопки, и кнопка, нажатая через секунду после прихода, не должна отвечать
+ * «Кнопка устарела». Отложенные — одной записью в конце. Итоги — в порядке строк.
  */
 async function sendRows(
   ctx: JobContext,
   rows: readonly QueuedRow[],
-  o: { pacer: OutboxPacer; pause: Pause; rich: () => Promise<boolean>; stopAt?: number },
+  o: {
+    pacer: OutboxPacer;
+    pause: Pause;
+    rich: () => Promise<boolean>;
+    stopAt?: number;
+    record: (rows: QueuedRow[], outcomes: OutboxOutcome[]) => Promise<void>;
+  },
 ): Promise<OutboxOutcome[]> {
   const now = () => ctx.clock.now();
   const chats = new Map<number, QueuedRow[]>();
@@ -249,6 +258,7 @@ async function sendRows(
     else chats.set(row.chatId, [row]);
   }
   const results = new Map<string, OutboxOutcome>();
+  const deferred: QueuedRow[] = [];
   // «Сообщения с таблицами» платформы читаются раз и только если есть такие сообщения.
   const rich = rows.some((r) => r.message) ? await o.rich() : true;
   const queue = [...chats.values()];
@@ -259,6 +269,7 @@ async function sendRows(
         // попытки — иначе второй отправитель взял бы те же строки (сообщения ушли бы дважды).
         if (o.stopAt !== undefined && Date.now() >= o.stopAt) {
           results.set(row.id, { id: row.id, result: 'defer', at: now() });
+          deferred.push(row);
           continue;
         }
         if (o.pacer.heldUntil > Date.now()) {
@@ -268,6 +279,7 @@ async function sendRows(
             result: 'defer',
             at: new Date(now().getTime() + (o.pacer.heldUntil - Date.now())),
           });
+          deferred.push(row);
           continue;
         }
         const at = o.pacer.reserve(row.chatId, Date.now());
@@ -276,12 +288,19 @@ async function sendRows(
         const sent = await sendOne(ctx, row, { rich }, now);
         if (sent.tooMany !== null) o.pacer.holdUntil(Date.now() + sent.tooMany * 1000);
         results.set(row.id, sent.outcome);
+        if (sent.outcome.result === 'defer') deferred.push(row);
+        else await o.record([row], [sent.outcome]);
       }
     }
   };
   await Promise.all(
     Array.from({ length: Math.min(OUTBOX_PARALLEL_CHATS, queue.length) }, () => worker()),
   );
+  if (deferred.length)
+    await o.record(
+      deferred,
+      deferred.map((r) => results.get(r.id)!),
+    );
   return rows.map((r) => results.get(r.id)!);
 }
 
@@ -377,7 +396,24 @@ async function sendSource(
   for (let batch = 0; batch < (o.maxBatches ?? OUTBOX_MAX_BATCHES); batch++) {
     const rows = await source.claim(ctx.clock.now(), OUTBOX_BATCH);
     if (!rows.length) break;
-    sent += await finishRows(ctx, source, rows, await sendRows(ctx, rows, { pacer, pause, rich }));
+    // Запись итога не удалась — остальные строки пачки ещё отправятся, ошибка — после них.
+    let failed: unknown = null;
+    await sendRows(ctx, rows, {
+      pacer,
+      pause,
+      rich,
+      record: async (done, outcomes) => {
+        try {
+          // Сначала дождаться, потом прибавить: `sent += await …` читает `sent` до ожидания, и
+          // одновременные записи разных чатов теряли бы счёт.
+          const n = await finishRows(ctx, source, done, outcomes);
+          sent += n;
+        } catch (err) {
+          failed ??= err;
+        }
+      },
+    });
+    if (failed) throw failed;
     if (rows.length < OUTBOX_BATCH || pacer.heldUntil > Date.now()) break;
   }
   return sent;
@@ -470,24 +506,38 @@ export async function sendQueue(
         }
       }
       if (!total) break;
-      const outcomes = await sendRows(
+      const sourceOf = new Map(
+        taken.flatMap(({ source, rows }) => rows.map((r) => [r.id, source] as const)),
+      );
+      await sendRows(
         ctx,
         taken.flatMap((x) => x.rows),
-        { pacer, pause, rich: richOnce, stopAt: started + SEND_STOP_MS },
+        {
+          pacer,
+          pause,
+          rich: richOnce,
+          stopAt: started + SEND_STOP_MS,
+          // Итоги — по источнику строки: у каждой организации своя транзакция.
+          record: async (done, outcomes) => {
+            for (const source of new Set(done.map((r) => sourceOf.get(r.id)!))) {
+              const mine = done.flatMap((r, i) =>
+                sourceOf.get(r.id) === source ? [[r, outcomes[i]!] as const] : [],
+              );
+              try {
+                const n = await finishRows(
+                  ctx,
+                  source,
+                  mine.map(([r]) => r),
+                  mine.map(([, x]) => x),
+                );
+                out.sent += n;
+              } catch (err) {
+                fail(source, err);
+              }
+            }
+          },
+        },
       );
-      const byId = new Map(outcomes.map((x) => [x.id, x]));
-      for (const { source, rows } of taken) {
-        try {
-          out.sent += await finishRows(
-            ctx,
-            source,
-            rows,
-            rows.map((r) => byId.get(r.id)!),
-          );
-        } catch (err) {
-          fail(source, err);
-        }
-      }
       if (pacer.heldUntil > Date.now()) break;
       // Ни один источник не отдал полную пачку — очередь разобрана.
       if (taken.every((x) => x.rows.length < OUTBOX_BATCH) && total < OUTBOX_ROUND_MAX) break;
