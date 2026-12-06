@@ -108,12 +108,14 @@ export function ShellBell() {
   const newsUnseen = count.data?.news ?? 0;
 
   // Открыл панель — строки просмотрены; пока она открыта, пришедшие строки — тоже (прототип bellPaint).
+  // Число гаснет сразу, как в прототипе; сервер не принял отметку (нет связи, ошибка) — число
+  // перечитывается с сервера, а не остаётся нулём до следующей минуты (аудит 06.12.2026, Н-33).
   const seen = useEffectEvent(() => {
     client.setQueryData<BellCount>(COUNT_KEY, { unseen: 0, news: 0 });
-    void api.api.bell.seen.$post().then(
-      (res) => json(res, (v) => BellDone.parse(v)),
-      () => {},
-    );
+    void api.api.bell.seen
+      .$post()
+      .then((res) => json(res, (v) => BellDone.parse(v)))
+      .catch(() => client.invalidateQueries({ queryKey: COUNT_KEY }));
   });
   useEffect(() => {
     if (open && page.isSuccess) seen();

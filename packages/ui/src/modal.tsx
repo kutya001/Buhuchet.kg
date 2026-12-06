@@ -164,7 +164,8 @@ export interface ModalProps {
    * В форме есть несохранённые изменения: крестик, Esc, касание фона, «Отмена», протяжка вниз, «Назад»
    * и выход из аккаунта сначала спрашивают. У карточки — если в ней своя форма с изменениями («Смена
    * пароля» в «Мой профиль»). Вопрос задаётся, только если человек что-то делал в теле окна (ввод,
-   * выбор, нажатие): форма, открытая уже заполненной, закрывается без вопроса.
+   * выбор, нажатие): форма, открытая уже заполненной, закрывается без вопроса. Форма (`kind="form"`)
+   * без `dirty` считается изменённой после первого ввода в поле (как прототип; аудит 06.12.2026, Н-27).
    */
   dirty?: boolean;
   /** Касание фона не закрывает окно. */
@@ -274,6 +275,10 @@ function trapTab(e: KeyboardEvent, dialog: HTMLElement) {
  */
 /** Действия человека в теле окна, после которых изменения формы считаются его изменениями. */
 const TOUCH_EVENTS = ['input', 'change', 'click', 'drop'] as const;
+/** Ввод, после которого форма без `dirty` считается изменённой (прототип `mark` в openModal). */
+const TYPED_EVENTS = ['input', 'change'] as const;
+/** Где ввод считается вводом в форму: поле `Field` или `<form>` (прототип `.form`, `.fld`). */
+const TYPED_SCOPE = 'form, [data-field]';
 
 export function Modal({
   open,
@@ -286,7 +291,7 @@ export function Modal({
   footer,
   kind = 'card',
   size = 'narrow',
-  dirty = false,
+  dirty,
   sticky = false,
   noMax = false,
   swipeHead = false,
@@ -305,6 +310,7 @@ export function Modal({
   const [openedMax, setOpenedMax] = useState(false);
   const [asking, setAsking] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [typed, setTyped] = useState(false);
   // Окно открылось — развёрнуто, если так выбрали в прошлый раз (для карточек и форм отдельно).
   if (shown !== open) {
     const startMax = open && canMax && windows.max[kind as keyof typeof windows.max];
@@ -313,6 +319,7 @@ export function Modal({
     setOpenedMax(startMax);
     setAsking(false);
     setTouched(false);
+    setTyped(false);
   }
 
   const frame = useRef<HTMLDivElement>(null);
@@ -329,7 +336,7 @@ export function Modal({
    * `m.dirty` ставится по событиям ввода): форма, которая открылась уже заполненной, закрывается без
    * вопроса, пока её не тронули.
    */
-  const unsaved = unsavedNow(dirty, touched);
+  const unsaved = unsavedNow(dirty, touched, kind === 'form' && typed);
   const self = useRef<OpenWindow>({ kind, dirty: unsaved });
   useEffect(() => {
     self.current.kind = kind;
@@ -339,9 +346,15 @@ export function Modal({
     const el = body.current;
     if (!live || !el) return;
     const mark = () => setTouched(true);
-    for (const type of TOUCH_EVENTS) el.addEventListener(type, mark, true);
+    // Ввод в поле формы (прототип: `.form`, `.fld`), а не поиск списка или переключатель вида.
+    const type = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest(TYPED_SCOPE)) setTyped(true);
+    };
+    for (const name of TOUCH_EVENTS) el.addEventListener(name, mark, true);
+    for (const name of TYPED_EVENTS) el.addEventListener(name, type, true);
     return () => {
-      for (const type of TOUCH_EVENTS) el.removeEventListener(type, mark, true);
+      for (const name of TOUCH_EVENTS) el.removeEventListener(name, mark, true);
+      for (const name of TYPED_EVENTS) el.removeEventListener(name, type, true);
     };
   }, [live]);
   /** Можно ли закрыть сразу; форма с несохранёнными изменениями сначала спрашивает. */
