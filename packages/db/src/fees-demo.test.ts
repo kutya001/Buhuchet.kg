@@ -84,17 +84,21 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
         .where(eq(feeAllocations.paymentId, demoId('fee_payment', id)));
       return [p?.amount, ...allocs.map((a) => a.amount)];
     };
-    await old('f258', 750_000, 1);
-    await old('f273', 1_350_000, 2);
-    // Без --update наполнение только досоздаёт недостающее.
-    await seedAll(db.admin.db, { update: false, demo: true });
-    expect(await amounts('f258')).toEqual([750_000, 750_000]);
-    await seedAll(db.admin.db, { update: true, demo: true });
-    expect(await amounts('f258')).toEqual([629_000, 629_000]);
-    expect(await amounts('f273')).toEqual([1_350_000, 1_350_000]);
-    expect(await count()).toEqual({ payments: 443, allocations: 443 });
-    // Следующий тест считает долги по демо-данным.
-    await old('f273', 217_700, 1);
+    try {
+      await old('f258', 750_000, 1);
+      await old('f273', 1_350_000, 2);
+      // Без --update наполнение только досоздаёт недостающее.
+      await seedAll(db.admin.db, { update: false, demo: true });
+      expect(await amounts('f258')).toEqual([750_000, 750_000]);
+      await seedAll(db.admin.db, { update: true, demo: true });
+      expect(await amounts('f258')).toEqual([629_000, 629_000]);
+      expect(await amounts('f273')).toEqual([1_350_000, 1_350_000]);
+      expect(await count()).toEqual({ payments: 443, allocations: 443 });
+    } finally {
+      // Следующий тест считает долги по демо-данным.
+      await old('f258', 629_000, 1);
+      await old('f273', 217_700, 1);
+    }
   });
 
   it('«Должники» на день выгрузки — как в прототипе: 4 контрагента, 151 000 сом', async () => {
