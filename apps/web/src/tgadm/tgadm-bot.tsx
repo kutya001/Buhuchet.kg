@@ -24,7 +24,7 @@ import {
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { BotSamplesDialog } from './bot-samples';
 
@@ -81,6 +81,7 @@ export function TgAdmBot() {
   const toast = useToast();
   const bot = useQuery(botQuery);
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const [token, setToken] = useState(false);
   const [samples, setSamples] = useState(false);
@@ -112,7 +113,7 @@ export function TgAdmBot() {
     const was = data?.ok ?? true;
     const res = await bot.refetch();
     const now = res.data;
-    if (!now) return toast(t('err.unknown'), { bad: true });
+    if (!now) return toast(failText(res.error), { bad: true });
     const hm = bishkekTime(new Date(now.checkedAt));
     if (now.ok)
       toast(t(was ? 'tgadm.bot.check_ok' : 'tgadm.bot.check_again', { hm }), { icon: 'check' });

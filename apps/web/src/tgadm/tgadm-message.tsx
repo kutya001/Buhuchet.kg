@@ -26,7 +26,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query';
 import { useCallback, useState, type ReactNode } from 'react';
 import { api, apiFailure, ApiFailure } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { BUBBLE, ChatTable, SIDE } from './bot-chat';
 import { errorOf, kindText, rowText, STATUS_PILL } from './tgadm-log-model';
@@ -343,7 +343,7 @@ function JournalMessage({
 }: { id: string; open: boolean; onClose: () => void } & JournalMessageHandlers) {
   const t = useT();
   const toast = useToast();
-  const errorText = useErrorText();
+  const failText = useFailText();
   const query = useQuery(journalMessageQuery(id));
   const data = query.data;
   const m = data?.message;
@@ -428,13 +428,7 @@ function JournalMessage({
     >
       <div data-tg-message={id} className="flex min-w-0 flex-col gap-2.5">
         {query.isError ? (
-          <Note tone="bad">
-            {missing
-              ? t('tgadm.msg.missing')
-              : query.error instanceof ApiFailure
-                ? errorText(query.error.error)
-                : t('err.unknown')}
-          </Note>
+          <Note tone="bad">{missing ? t('tgadm.msg.missing') : failText(query.error)}</Note>
         ) : null}
         {data ? (
           <MessageBody

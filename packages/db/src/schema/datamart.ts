@@ -171,12 +171,13 @@ export const dmTemplateOrgs = pgTable(
     index('dm_template_orgs_org_idx').on(t.orgId),
     // Организация видит, к каким шаблонам у неё доступ; даёт и снимает доступ только администратор.
     orgIsolation('dm_template_orgs_isolation', t.orgId),
+    // Доступ к шаблонам даёт администратор без организации (аудит 06.12.2026, Н-57).
     pgPolicy('dm_template_orgs_admin', {
       as: 'permissive',
       for: 'all',
       to: appRole,
-      using: isPlatformAdmin,
-      withCheck: isPlatformAdmin,
+      using: sql`${currentOrgId} is null and ${isPlatformAdmin}`,
+      withCheck: sql`${currentOrgId} is null and ${isPlatformAdmin}`,
     }),
     pgPolicy('dm_template_orgs_admin_insert', {
       as: 'restrictive',

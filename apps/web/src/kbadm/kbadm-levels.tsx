@@ -14,7 +14,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { callApi } from '../api-client';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { kb, kbAdminLevelsQuery, refreshKbAdmin } from './kbadm-data';
 import { KbAdmHistory } from './kbadm-history';
 
@@ -31,6 +31,7 @@ const TD = 'px-2 py-[7px] align-middle';
  */
 export function KbAdmLevelsTab() {
   const t = useT();
+  const failText = useFailText();
   const levels = useQuery(kbAdminLevelsQuery);
   return (
     <div className="flex flex-col gap-3.5">
@@ -51,7 +52,7 @@ export function KbAdmLevelsTab() {
           />
         </>
       ) : levels.isError ? (
-        <EmptyState icon="alert" title={t('err.unknown')} />
+        <EmptyState icon="alert" title={failText(levels.error)} />
       ) : null}
       <KbAdmHistory section="kblevels" />
     </div>

@@ -36,7 +36,8 @@ import { useId, useState, type FormEvent } from 'react';
 import { Controller, useForm, useWatch, type FieldError, type Path } from 'react-hook-form';
 import { api, apiFailure, callApi } from '../api-client';
 import { fieldError } from '../auth/fields';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { duesNote, useDuesPreview } from './dues-preview';
 import {
   gkedFieldError,
@@ -140,6 +141,7 @@ export function BenefitDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const id = useId();
   const [current, setCurrent] = useState(item);
   const [changed, setChanged] = useState(false);
@@ -187,9 +189,9 @@ export function BenefitDialog({
   const reload = async () => {
     if (!item) return;
     setReloading(true);
-    const fresh = await fetchAdminDictValue('benefits', item.code).catch(() => null);
+    const [fresh, failure] = await settled(fetchAdminDictValue('benefits', item.code));
     setReloading(false);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setCurrent(fresh);
     reset(formOf(fresh));
     gked.reset(fresh.data.gked);

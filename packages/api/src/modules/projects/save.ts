@@ -59,14 +59,18 @@ import {
  * ответственный проекта (прототип `mine`). Проект — только видимый сотруднику (`projectVisibility`).
  */
 
-/** Без права видеть деньги стоимость не меняется (прототип `projectDlg`: `if (mv) o.plan = plan`). */
+/**
+ * Без права видеть деньги стоимость не меняется (прототип `projectDlg`: `if (mv) o.plan = plan`).
+ * Стоимость 0 — «не задана» (аудит 06.12, Н-86; база тоже так хранит, миграция 0188): иначе история
+ * показала бы «→ 0», а в базе пусто.
+ */
 function planOf(
   subject: AccessSubject,
   features: Readonly<Record<Feature, boolean>>,
   plan: number | null,
   before: number | null,
 ): number | null {
-  return projectMoneyVisible(subject, features) ? plan : before;
+  return projectMoneyVisible(subject, features) ? plan || null : before;
 }
 
 const worksOf = (works: { name: string; executorId: string; due: string | null; id?: string }[]) =>

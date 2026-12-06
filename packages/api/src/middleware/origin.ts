@@ -6,8 +6,10 @@ import { apiError } from '../errors';
 /** Методы, которые ничего не меняют; остальные проверяются. */
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 // Планировщик и вебхук Telegram приходят не из браузера, без Origin; у них свой секрет в заголовке.
+// Отчёт о нарушении CSP браузер шлёт сам и не всегда с Origin; метод ничего не меняет и не хранит, кроме
+// строки журнала сервера (аудит 06.12, Н-56).
 const ORIGIN_EXEMPT_PREFIXES = ['/api/cron/'];
-const ORIGIN_EXEMPT_PATHS = new Set(['/api/telegram/webhook']);
+const ORIGIN_EXEMPT_PATHS = new Set(['/api/telegram/webhook', '/api/csp-report']);
 
 function hostOf(url: string): string | null {
   try {
@@ -22,7 +24,8 @@ function hostOf(url: string): string | null {
  * заголовок Origin — наш адрес: `APP_BASE_URL` или адрес, на который пришёл запрос (Host; на Vercel —
  * домен сайта или превью). Браузер ставит Origin и Host сам, страница чужого сайта подменить их не
  * может; заголовкам прокси вроде X-Forwarded-Host не верим. Без Origin изменяющий запрос не
- * принимается (кроме вызовов планировщика и вебхука Telegram — они проверяют свой секрет).
+ * принимается (кроме вызовов планировщика и вебхука Telegram — они проверяют свой секрет — и отчёта
+ * браузера о нарушении CSP, который ничего не меняет).
  */
 export function originCheck(deps: ApiDeps) {
   const base = hostOf(deps.config.APP_BASE_URL);

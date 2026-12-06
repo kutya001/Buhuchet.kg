@@ -4,8 +4,11 @@
  * и очередь с повторами, режим и переключатели сотрудника (задача 2.25, docs/decisions.md, п. Б-5).
  */
 
-/** Состояние строки журнала (прототип: «Ожидает», «Отправлено», «Ошибка»). */
-export const OUTBOX_STATUSES = ['pending', 'sent', 'error'] as const;
+/**
+ * Состояние строки журнала (прототип: «Ожидает», «Отправлено», «Ошибка»); «устарело» — ждало дольше
+ * суток (организация заблокирована, бот отключён) и уже не отправляется (аудит 06.12.2026, Н-47).
+ */
+export const OUTBOX_STATUSES = ['pending', 'sent', 'error', 'stale'] as const;
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
 
 /**

@@ -24,7 +24,7 @@ import { useState, type ReactNode } from 'react';
 import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { RestDialog } from '../finance/finance-dialogs';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
 import { rollbackLabels, rollbackTitle, statusPillView } from '../status/status-view';
 import { useSeatGuard } from './seat-dialog';
@@ -73,6 +73,7 @@ export function useServiceActions(
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useServiceRefresh();
   const { access } = useShell();
@@ -112,8 +113,8 @@ export function useServiceActions(
     setPending(true);
     try {
       return await fetch();
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
       return null;
     } finally {
       setPending(false);

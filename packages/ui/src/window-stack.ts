@@ -35,10 +35,12 @@ export function closesAtOnce(window: OpenWindow): boolean {
 /**
  * Несохранённое есть, когда экран сказал `dirty` и человек что-то делал в окне (прототип v131: `m.dirty`
  * ставится по событиям ввода): форма, которая открылась уже заполненной, закрывается без вопроса, пока
- * её не тронули.
+ * её не тронули. Форма, которая `dirty` не передаёт, — изменена после первого ввода в её поле (`typed`,
+ * прототип: `input` и `change` в `.form`, `.fld`; аудит 06.12.2026, Н-27): иначе крестик и Esc молча
+ * теряли введённое.
  */
-export function unsavedNow(dirty: boolean | undefined, touched: boolean): boolean {
-  return !!dirty && touched;
+export function unsavedNow(dirty: boolean | undefined, touched: boolean, typed = false): boolean {
+  return dirty === undefined ? typed : dirty && touched;
 }
 
 /**

@@ -15,6 +15,7 @@ import {
   FormGrid,
   inputClass,
   Modal,
+  MonthInput,
   Note,
   RecordChangedNotice,
   useToast,
@@ -22,7 +23,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { ApiErrorLike } from '../l10n/translate';
 import { serviceQuery } from './service-data';
 
@@ -55,6 +56,7 @@ function useServiceSave({
   const toast = useToast();
   const errorText = useErrorText();
   const t = useT();
+  const failText = useFailText();
   const client = useQueryClient();
   const [service, setService] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -92,8 +94,8 @@ function useServiceSave({
     try {
       setService(await client.fetchQuery({ ...serviceQuery(service.id), staleTime: 0 }));
       setChanged(false);
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
     } finally {
       setReloading(false);
     }
@@ -145,7 +147,7 @@ function Footer({
   );
 }
 
-/** Поле месяца (`<input type="month">`) с идущего месяца. */
+/** Поле месяца (`MonthInput`, прототип — поле месяца браузера) с идущего месяца. */
 function MonthField({
   id,
   label,
@@ -170,14 +172,13 @@ function MonthField({
   return (
     <Field id={id} label={label} required={required} hint={hint} error={error}>
       {(control) => (
-        <input
+        <MonthInput
           {...control}
-          type="month"
           data-service-month={data}
           className={inputClass()}
           min={min}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(ym) => onChange(ym)}
         />
       )}
     </Field>

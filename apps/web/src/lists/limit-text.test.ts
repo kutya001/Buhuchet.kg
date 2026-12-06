@@ -50,7 +50,7 @@ describe('Защита тяжёлых запросов: причина отка�
     expect(broken.error).toEqual({ code: 'unknown', message: '' });
   });
 
-  it('retryOnce: ошибка повторяется один раз, запрос дольше предела — ни разу', async () => {
+  it('retryOnce: ошибка повторяется один раз; запрос дольше предела и отказ 4xx — ни разу', async () => {
     const timeout = await apiFailure(
       response(503, { error: { code: 'query_timeout', message: '…' } }),
     );
@@ -61,5 +61,12 @@ describe('Защита тяжёлых запросов: причина отка�
     expect(retryOnce(0, new Error('нет связи'))).toBe(true);
     expect(retryOnce(1, other)).toBe(false);
     expect(retryOnce(0, timeout)).toBe(false);
+    // Аудит 06.12.2026, Н-32: нет права, записи нет, неверный запрос — повтор ответит тем же.
+    for (const status of [400, 403, 404, 409, 429]) {
+      const refused = await apiFailure(response(status, { error: { code: 'x', message: '…' } }));
+      expect(retryOnce(0, refused)).toBe(false);
+    }
+    const gateway = await apiFailure(response(502, null));
+    expect(retryOnce(0, gateway)).toBe(true);
   });
 });

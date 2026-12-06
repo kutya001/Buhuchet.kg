@@ -20,6 +20,7 @@ import {
   Icon,
   inputClass,
   Modal,
+  MonthInput,
   Note,
   useToast,
 } from '@buhuchet/ui';
@@ -215,15 +216,14 @@ export function TariffEditDialog({
             error={errors.from}
           >
             {(control) => (
-              <input
+              <MonthInput
                 {...control}
-                type="month"
                 data-fee-tedit-from=""
                 min={tariff.first ? cp.startDate.slice(0, 7) : undefined}
                 className={inputClass()}
                 value={from}
-                onChange={(e) => {
-                  setFrom(e.target.value);
+                onChange={(ym) => {
+                  setFrom(ym);
                   setErrors((x) => ({ ...x, from: undefined }));
                 }}
               />

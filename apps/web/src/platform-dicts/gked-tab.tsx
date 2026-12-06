@@ -46,7 +46,7 @@ import {
 } from 'react';
 import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useShell } from '../shell/context';
 import { DictHistory } from './dict-history-box';
@@ -435,6 +435,7 @@ function GkedGroupDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const refresh = usePdictsRefresh();
   const id = useId();
   const [draft, setDraft] = useState(() => draftOf(group));
@@ -452,7 +453,10 @@ function GkedGroupDialog({
     set({ acts: { ...draft.acts, [k]: { ...draft.acts[k], [code]: a } } });
 
   const reload = async () => {
-    const fresh = await refetchGroups();
+    const res = await groupsQuery.refetch();
+    // Отказ сервера или обрыв — его причиной (Н-28); «Не получилось» — только пропавшая группа.
+    if (res.isError) return toast(failText(res.error), { bad: true });
+    const fresh = res.data;
     const g = fresh?.items.find((x) => x.id === group.id);
     if (!fresh || !g) return toast(t('err.unknown'), { bad: true });
     setDraft(draftOf(g));
@@ -461,7 +465,6 @@ function GkedGroupDialog({
     setChanged(false);
   };
   const groupsQuery = useQuery({ ...pdictsGkedGroupsQuery, enabled: false });
-  const refetchGroups = async () => (await groupsQuery.refetch()).data;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();

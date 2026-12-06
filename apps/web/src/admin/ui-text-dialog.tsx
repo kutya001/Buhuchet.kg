@@ -61,8 +61,10 @@ export function UiTextDialog({
       api.api.admin['ui-texts'][':key'].$get({ param: { key: item.key } }),
     );
     setReloading(false);
-    const fresh = res.ok ? AdminUiText.safeParse(res.data) : null;
-    if (!fresh?.success) return toast(t('err.unknown'), { bad: true });
+    // Отказ сервера — его причиной (Н-28); «Не получилось» — только непонятный ответ.
+    if (!res.ok) return toast(errorText(res.error), { bad: true });
+    const fresh = AdminUiText.safeParse(res.data);
+    if (!fresh.success) return toast(t('err.unknown'), { bad: true });
     setCurrent(fresh.data);
     reset({ text: fresh.data.text });
     setChanged(false);
