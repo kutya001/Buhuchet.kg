@@ -115,6 +115,56 @@ describe.skipIf(!databaseAvailable())('RLS: организации не видя
     expect(loose).toEqual([]);
   });
 
+  // Аудит 06.12, Н-57: разрешающие политики складываются через ИЛИ — одна политика без проверки
+  // организации открывает чужие строки. Каждое условие роли приложения — со своей организацией или
+  // только без организации в контексте (Админка платформы).
+  it('каждая разрешающая политика роли приложения проверяет организацию', async () => {
+    const loose = await t.admin.sql<{ policy: string }[]>`
+      select p.tablename || '.' || p.policyname as policy from pg_policies p
+      where p.schemaname = 'public' and p.permissive = 'PERMISSIVE' and p.roles = '{buhuchet_app}'::name[]
+        and exists (
+          select 1 from information_schema.columns c
+          where c.table_schema = 'public' and c.table_name = p.tablename and c.column_name = 'org_id'
+        )
+        and (
+          (p.qual is not null and p.qual not like '%org_id = app.current_org_id()%'
+            and p.qual not like '%(app.current_org_id() IS NULL)%')
+          or (p.with_check is not null and p.with_check not like '%org_id = app.current_org_id()%'
+            and p.with_check not like '%(app.current_org_id() IS NULL)%')
+        )
+      order by 1`;
+    expect(loose).toEqual([]);
+  });
+
+  // Аудит 06.12, Н-54: роли Data API Supabase (anon, authenticated) не получают ничего в наших схемах.
+  it('роли anon и authenticated без прав в схемах public, app, dm', async () => {
+    await t.admin.sql.unsafe(`
+      do $$ begin
+        if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+      end $$;
+      grant usage on schema public to anon;
+      grant select on table public.organizations to anon;
+      grant execute on function app.current_org_id() to anon`);
+    const before = await t.admin.sql<{ n: number }[]>`
+      select count(*)::int as n from information_schema.role_table_grants where grantee = 'anon'`;
+    expect(before[0]!.n).toBeGreaterThan(0);
+    await t.admin.sql`select app.revoke_api_roles()`;
+    const left = await t.admin.sql<{ what: string }[]>`
+      select 'table ' || table_schema || '.' || table_name as what from information_schema.role_table_grants
+      where grantee in ('anon', 'authenticated') and table_schema in ('public', 'app', 'dm')
+      union all
+      select 'schema ' || n.nspname from pg_namespace n
+      where n.nspname in ('public', 'app', 'dm') and has_schema_privilege('anon', n.oid, 'usage')
+        and not has_schema_privilege('public', n.oid, 'usage')
+      union all
+      select 'function ' || p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public', 'app', 'dm') and has_function_privilege('anon', p.oid, 'execute')
+        and not has_function_privilege('public', p.oid, 'execute')`;
+    expect(left).toEqual([]);
+    // Вызвать может только владелец: роль приложения — нет.
+    await expect(t.app.sql`select app.revoke_api_roles()`).rejects.toThrow(/permission denied/);
+  });
+
   it('функции SECURITY DEFINER: свой search_path и не исполняются кем угодно', async () => {
     const unsafe = await t.admin.sql<{ proname: string }[]>`
       select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
