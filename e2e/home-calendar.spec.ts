@@ -275,8 +275,9 @@ test.describe('«Главная» → «Календарь»', () => {
     await expect(win.locator('[data-cal-ser-failed]')).toBeVisible({ timeout: 10_000 });
     broken = false;
     await win.locator('[data-cal-ser-retry]').click();
+    // Кнопки действий повтора приходят только с ответом сервера: повтор загрузился.
+    await expect(win.locator('[data-cal-ser-act]').first()).toBeVisible();
     await expect(win.locator('[data-cal-ser-failed]')).toHaveCount(0);
-    await expect(win).toContainText(title);
     await page.unroute('**/api/task-series/*/tasks');
   });
 });
