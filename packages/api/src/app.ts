@@ -44,6 +44,7 @@ import { staffModule } from './modules/staff';
 import { systemModule } from './modules/system';
 import { tasksModule } from './modules/tasks';
 import { telegramModule } from './modules/telegram';
+import { maintenanceGuard } from './maintenance';
 import { viewsModule } from './modules/views';
 
 /**
@@ -92,6 +93,9 @@ export function createApp(deps: ApiDeps) {
       'request',
     );
   });
+
+  // Технические работы на время выпуска с миграциями (П19, аудит Н-69): сохранение — 503, чтение идёт.
+  app.use('*', maintenanceGuard(deps));
 
   // Общий слой для всех методов: сначала Origin изменяющих запросов, потом сеанс, организация и
   // права сотрудника; право конкретного метода — requirePermission в его createRoute.

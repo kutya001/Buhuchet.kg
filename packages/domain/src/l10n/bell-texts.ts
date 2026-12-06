@@ -70,6 +70,11 @@ export const BELL_TEXTS = {
     ru: 'Сотрудник {name} нажал «Это не я»: вход закрыт, выдайте новый пароль',
     section: S,
   },
+  // «Бот остановлен» (ТЗ «Доработки 06.12.2026», П15; прототип v196 `tgStopSet`).
+  'bell.line.bot_stopped': {
+    ru: '{name} остановил бота Telegram: напоминания не доходят',
+    section: S,
+  },
   'bell.line.broadcast': { ru: 'Сообщение платформы: {text}', section: S },
   'bell.line.lead': { ru: 'Новая заявка с сайта: {name}', section: S },
   'bell.line.storage_check': {

@@ -110,6 +110,7 @@ export * from './admin-telegram';
 export * from './lead-docs';
 export * from './leads';
 export * from './rate-limits';
+export * from './maintenance';
 export * from './dicts';
 export * from './taxes';
 export * from './platform-values';

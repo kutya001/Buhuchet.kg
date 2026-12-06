@@ -6,15 +6,22 @@
 -- не трогаются. Роль приложения сама строки журнала не удаляет (миграция 0079) — только этой функцией.
 CREATE OR REPLACE FUNCTION app.telegram_outbox_cleanup(p_before timestamptz)
   RETURNS integer
-  LANGUAGE sql VOLATILE SECURITY DEFINER
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
-    WITH gone AS (
-      DELETE FROM public.telegram_outbox
-      WHERE status <> 'pending' AND created_at < p_before
-      RETURNING 1
-    )
-    SELECT count(*)::integer FROM gone
+  DECLARE
+    v_count integer;
+  BEGIN
+    -- Только задача без пользователя и организации в контексте; срок — не позже 30 дней по часам базы
+    -- (строки моложе нужны кнопкам под сообщениями), как app.telegram_outbox_expire и telegram_inbox_cleanup.
+    IF app.current_user_id() IS NOT NULL OR app.current_org_id() IS NOT NULL THEN
+      RETURN 0;
+    END IF;
+    DELETE FROM public.telegram_outbox
+    WHERE status <> 'pending' AND created_at < least(p_before, now() - interval '30 days');
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    RETURN v_count;
+  END
   $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION app.telegram_outbox_cleanup(timestamptz) FROM PUBLIC;
@@ -44,9 +51,80 @@ CREATE OR REPLACE FUNCTION app.job_org_times(p_series_since timestamptz)
     LEFT JOIN public.org_settings s ON s.org_id = o.id
     LEFT JOIN public.org_telegram_notices p ON p.org_id = o.id AND p.code = 'cp_pay'
     LEFT JOIN public.org_telegram_notices f ON f.org_id = o.id AND f.code = 'cp_fee'
+    -- Только задачам без пользователя и организации в контексте: из контекста — пусто.
+    WHERE app.current_user_id() IS NULL AND app.current_org_id() IS NULL
     ORDER BY o.id
   $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION app.job_org_times(timestamptz) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.job_org_times(timestamptz) TO buhuchet_app;
+--> statement-breakpoint
+-- Н-46 (ТЗ «Доработки 06.12.2026», П15). Привязанный Telegram отдаёт и «бот остановлен»: «Мой профиль»
+-- и задачи напоминаний видят его без второго запроса. Новый столбец — последним: прежний код читает
+-- столбцы по имени (`select *`, `SELECT * INTO` в app.auth_reset_request), лишний ему не мешает.
+DROP FUNCTION app.telegram_chat(uuid);
+--> statement-breakpoint
+CREATE FUNCTION app.telegram_chat(p_user uuid)
+  RETURNS TABLE (chat_id bigint, username text, first_name text, linked_at timestamptz,
+                 shared boolean, stopped boolean)
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT l.chat_id, l.username, l.first_name, l.linked_at,
+           EXISTS (SELECT 1 FROM public.telegram_links o
+                   WHERE o.chat_id = l.chat_id AND o.user_id <> l.user_id),
+           l.bot_stopped_at IS NOT NULL
+    FROM public.telegram_links l
+    WHERE l.user_id = p_user
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.telegram_chat(uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.telegram_chat(uuid) TO buhuchet_app;
+--> statement-breakpoint
+-- Н-46. Бот остановлен (Telegram ответил 403 или прислал my_chat_member «kicked») или запущен снова
+-- («/start», my_chat_member «member»): отметка у всех привязок этого чата — один Telegram может быть
+-- привязан к нескольким логинам. Отдаёт привязки, у которых отметка сменилась, — по ним сайт пишет историю
+-- и строку колокольчика. Зовут вебхук и отправка очереди без пользователя и организации в контексте; из
+-- контекста — пусто (как app.telegram_outbox_expire).
+CREATE FUNCTION app.telegram_bot_state(p_chat bigint, p_stopped boolean)
+  RETURNS TABLE (user_id uuid, org_id uuid)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  BEGIN
+    IF app.current_user_id() IS NOT NULL OR app.current_org_id() IS NOT NULL THEN
+      RETURN;
+    END IF;
+    RETURN QUERY
+      WITH changed AS (
+        UPDATE public.telegram_links l
+        SET bot_stopped_at = CASE WHEN p_stopped THEN now() END
+        WHERE l.chat_id = p_chat AND (l.bot_stopped_at IS NULL) = p_stopped
+        RETURNING l.user_id, l.org_id
+      )
+      SELECT c.user_id, c.org_id FROM changed c;
+  END
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.telegram_bot_state(bigint, boolean) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.telegram_bot_state(bigint, boolean) TO buhuchet_app;
+--> statement-breakpoint
+-- Н-69 (П19). Режим технических работ на время выпуска с миграциями: до какого момента сохранение
+-- отвечает 503 «Идут технические работы…». Включает и выключает команда `pnpm db:maintenance` от
+-- владельца схемы (release-production.yml, до и после миграций) строкой счёта частоты вида
+-- `maintenance` — без новой таблицы; срок истекает сам, если выпуск оборвался. Пусто — режим выключен.
+CREATE FUNCTION app.maintenance_until()
+  RETURNS timestamptz
+  LANGUAGE sql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT max(r.busy_until) FROM public.rate_limits r
+    WHERE r.kind = 'maintenance' AND r.subject = 'all' AND r.busy_until > clock_timestamp()
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.maintenance_until() FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.maintenance_until() TO buhuchet_app;

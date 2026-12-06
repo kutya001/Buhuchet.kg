@@ -36,6 +36,8 @@ export const TELEGRAM_ADMIN_TEXTS = {
   'tgadm.st.sent': { ru: 'Отправлено', section: S },
   'tgadm.st.pending': { ru: 'Ожидает', section: S },
   'tgadm.st.error': { ru: 'Ошибка', section: S },
+  // Ждало дольше суток и не отправлено (аудит 06.12.2026, Н-47; в прототипе такого статуса нет).
+  'tgadm.st.stale': { ru: 'Устарело', section: S },
   'tgadm.st.new': { ru: 'Получено', section: S },
   'tgadm.st.done': { ru: 'Обработано', section: S },
   'tgadm.st.unknown': { ru: 'Не распознано', section: S },
@@ -112,6 +114,14 @@ export const TELEGRAM_ADMIN_TEXTS = {
   'tgadm.msg.me': { ru: 'Собеседник', section: S },
   'tgadm.err.unlinked': {
     ru: 'Получатель отвязал или сменил Telegram либо заблокирован: в прежний чат сообщение не отправляется',
+    section: S,
+  },
+  'tgadm.err.bot_stopped': {
+    ru: 'Получатель остановил бота: сообщение не отправляется, пока он не нажмёт в боте «Запустить»',
+    section: S,
+  },
+  'tgadm.err.stale': {
+    ru: 'Ждало отправки дольше суток и устарело: не отправлено',
     section: S,
   },
   'tgadm.count.one': { ru: '{n} сообщение', section: S },

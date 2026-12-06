@@ -362,6 +362,21 @@ export async function bellOwnerUsers(
   return rows.map((r) => r.userId).filter((u) => u !== except);
 }
 
+/**
+ * Сотрудник учётной записи в организации контекста: номер (строка колокольчика открывает его карточку) и
+ * имя для текста строки — краткое ФИО, иначе полное. Нет такого — null.
+ */
+export async function bellEmployeeOfUser(
+  tx: Tx,
+  userId: string,
+): Promise<{ id: string; name: string } | null> {
+  const [row] = await tx
+    .select({ id: employees.id, short: employees.shortName, full: employees.fullName })
+    .from(employees)
+    .where(eq(employees.userId, userId));
+  return row ? { id: row.id, name: row.short.trim() || row.full } : null;
+}
+
 /** Ответственный контрагента и действующие владельцы организации по порядку (для `bellContractorUsers`). */
 export async function contractorBellStaff(
   tx: Tx,

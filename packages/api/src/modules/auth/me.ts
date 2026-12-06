@@ -73,6 +73,7 @@ function meBody(
       name: telegramName(telegram),
       linkedAt: telegram.linkedAt.toISOString(),
       plain: telegram.plain,
+      ...(telegram.stopped ? { stopped: true } : {}),
     },
     telegramPrevious: previous && {
       name: previous.username || previous.firstName?.trim() ? telegramName(previous) : null,

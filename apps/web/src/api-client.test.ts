@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callApi, leaveIfClosed, MEM_FULL_EVENT } from './api-client';
+import {
+  callApi,
+  leaveIfClosed,
+  maintenanceNow,
+  MEM_FULL_EVENT,
+  noteMaintenance,
+  subscribeMaintenance,
+} from './api-client';
 
 const forbidden = (code: string) =>
   new Response(JSON.stringify({ error: { code, message: 'Доступ закрыт' } }), {
@@ -63,5 +70,33 @@ describe('callApi и «Память организации заполнена»'
     await callApi(reply(409, { error: { code: 'record_changed', message: '' } }));
     await callApi(reply(200, { ok: true }));
     expect(got).toHaveLength(1);
+  });
+});
+
+// Технические работы (ТЗ «Доработки 06.12.2026», П19; аудит Н-69): заголовок `x-maintenance` ответа API
+// показывает полосу, ответ без него — убирает.
+describe('noteMaintenance: полоса «Идут технические работы»', () => {
+  const answer = (until?: string) =>
+    new Response('{}', { headers: until ? { 'x-maintenance': until } : {} });
+
+  it('заголовок появился — режим включён и подписчик узнал; пропал — выключен', () => {
+    const seen = vi.fn();
+    const off = subscribeMaintenance(seen);
+    try {
+      const until = '2026-12-07T10:20:00.000Z';
+      noteMaintenance(answer(until), '/api/reports');
+      expect(maintenanceNow()).toBe(until);
+      // Тот же срок — подписчика не будят второй раз.
+      noteMaintenance(answer(until), '/api/staff');
+      expect(seen).toHaveBeenCalledTimes(1);
+      // Ответ не API (страница, картинка) режим не меняет.
+      noteMaintenance(answer(), '/app/home/today');
+      expect(maintenanceNow()).toBe(until);
+      noteMaintenance(answer(), '/api/reports');
+      expect(maintenanceNow()).toBeNull();
+      expect(seen).toHaveBeenCalledTimes(2);
+    } finally {
+      off();
+    }
   });
 });

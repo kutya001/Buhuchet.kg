@@ -124,6 +124,25 @@ export const OUTBOX_ERROR_MAX = 300;
  * журнала вместо ответа Telegram, текст для Админки — по словарю (задача 2.41).
  */
 export const OUTBOX_UNDELIVERABLE = 'recipient_unlinked';
+/** Код итога строки, получатель которой остановил бота (аудит Н-46): сообщение не отправляется. */
+export const OUTBOX_BOT_STOPPED = 'bot_stopped';
+/** Код итога строки, которая ждала отправки дольше суток (аудит Н-47, `app.telegram_outbox_expire`). */
+export const OUTBOX_STALE = 'stale';
+/** Подписи кодов итога в «Ошибке» журнала по словарю; остальное в «Ошибке» — ответ Telegram как есть. */
+export const OUTBOX_RESULT_TEXTS = {
+  [OUTBOX_UNDELIVERABLE]: 'tgadm.err.unlinked',
+  [OUTBOX_BOT_STOPPED]: 'tgadm.err.bot_stopped',
+  [OUTBOX_STALE]: 'tgadm.err.stale',
+} as const;
+
+/** Ключ словаря для кода итога строки или null — ошибка Telegram (показывается как есть). */
+export function outboxResultTextKey(
+  error: string,
+): (typeof OUTBOX_RESULT_TEXTS)[keyof typeof OUTBOX_RESULT_TEXTS] | null {
+  return Object.hasOwn(OUTBOX_RESULT_TEXTS, error)
+    ? OUTBOX_RESULT_TEXTS[error as keyof typeof OUTBOX_RESULT_TEXTS]
+    : null;
+}
 
 /**
  * Через сколько секунд повторить после временной ошибки: сколько попросил Telegram (429), иначе 1, 2,

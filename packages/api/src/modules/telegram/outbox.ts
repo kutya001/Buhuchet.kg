@@ -2,6 +2,7 @@ import {
   claimOutbox,
   claimPlatformOutbox,
   enqueueTelegram,
+  expireTelegramOutbox,
   finishOutbox,
   finishPlatformOutbox,
   releaseRateLimit,
@@ -45,6 +46,7 @@ import {
   type OutboxPacer,
 } from '@buhuchet/domain';
 import type { Job, JobContext } from '../../deps';
+import { blockedChats, botStateChanged } from './bot-stopped';
 
 /*
  * Очередь Telegram (ТЗ «Уведомления в Telegram», Админка → «Модуль Телеграмм»; прототип
@@ -237,7 +239,7 @@ async function sendOne(
 async function sendRows(
   ctx: JobContext,
   rows: readonly QueuedRow[],
-  o: { pacer: OutboxPacer; pause: Pause; rich: () => Promise<boolean> },
+  o: { pacer: OutboxPacer; pause: Pause; rich: () => Promise<boolean>; stopAt?: number },
 ): Promise<OutboxOutcome[]> {
   const now = () => ctx.clock.now();
   const chats = new Map<number, QueuedRow[]>();
@@ -253,6 +255,12 @@ async function sendRows(
   const worker = async () => {
     for (let list = queue.shift(); list; list = queue.shift()) {
       for (const row of list) {
+        // Занятие «один отправитель» скоро истечёт: остаток круга ждёт следующего запуска без засчитанной
+        // попытки — иначе второй отправитель взял бы те же строки (сообщения ушли бы дважды).
+        if (o.stopAt !== undefined && Date.now() >= o.stopAt) {
+          results.set(row.id, { id: row.id, result: 'defer', at: now() });
+          continue;
+        }
         if (o.pacer.heldUntil > Date.now()) {
           // Telegram попросил подождать: строка остаётся в очереди, попытка не засчитывается.
           results.set(row.id, {
@@ -329,9 +337,18 @@ function platformSource(ctx: JobContext): OutboxSource {
 async function finishRows(
   ctx: JobContext,
   source: OutboxSource,
+  rows: readonly QueuedRow[],
   outcomes: OutboxOutcome[],
 ): Promise<number> {
   await source.finish(outcomes);
+  // 403 в личный чат — человек заблокировал бота: «Бот остановлен» (П15, аудит Н-46).
+  for (const chatId of blockedChats(rows, outcomes)) {
+    try {
+      await botStateChanged(ctx, chatId, true);
+    } catch (err) {
+      ctx.logger.error({ err }, 'Telegram: отметка «бот остановлен» не поставлена');
+    }
+  }
   for (const x of outcomes) {
     if (x.result !== 'sent' && x.result !== 'defer') {
       ctx.logger.warn(
@@ -360,7 +377,7 @@ async function sendSource(
   for (let batch = 0; batch < (o.maxBatches ?? OUTBOX_MAX_BATCHES); batch++) {
     const rows = await source.claim(ctx.clock.now(), OUTBOX_BATCH);
     if (!rows.length) break;
-    sent += await finishRows(ctx, source, await sendRows(ctx, rows, { pacer, pause, rich }));
+    sent += await finishRows(ctx, source, rows, await sendRows(ctx, rows, { pacer, pause, rich }));
     if (rows.length < OUTBOX_BATCH || pacer.heldUntil > Date.now()) break;
   }
   return sent;
@@ -396,6 +413,9 @@ export function sendPlatformOutbox(
  * после ответа Telegram «слишком часто». Организация, у которой взять или записать не удалось, остальным
  * не мешает. Возвращает число отправленных и организации, очередь которых не разобрана.
  */
+/** Позже стольких мс от начала `sendQueue` строки не отправляются: запас до конца занятия отправителя. */
+const SEND_STOP_MS = OUTBOX_SEND_LEASE.leaseSeconds * 1000 - 15_000;
+
 export async function sendQueue(
   ctx: JobContext,
   o: { pause?: Pause } = {},
@@ -404,6 +424,15 @@ export async function sendQueue(
   const lease = await takeRateLimit(ctx.db, OUTBOX_SEND_LEASE, 'all');
   if (!lease.ok) return out;
   try {
+    // Ждавшие дольше суток — «Устарело» и не отправляются (аудит Н-47): без пользователя и организации в
+    // контексте, момент — часы приложения (функция базы берёт не позже своих часов). Сбой отправке не мешает.
+    try {
+      const stale = await expireTelegramOutbox(ctx.db, ctx.clock.now());
+      if (stale)
+        ctx.logger.warn({ job: 'telegram.send', stale }, 'Telegram: строки очереди устарели');
+    } catch (err) {
+      ctx.logger.error({ err }, 'Telegram: устаревшие строки очереди не отмечены');
+    }
     const pause = o.pause ?? realPause;
     const pacer = outboxPacer();
     let rich: Promise<boolean> | undefined;
@@ -444,7 +473,7 @@ export async function sendQueue(
       const outcomes = await sendRows(
         ctx,
         taken.flatMap((x) => x.rows),
-        { pacer, pause, rich: richOnce },
+        { pacer, pause, rich: richOnce, stopAt: started + SEND_STOP_MS },
       );
       const byId = new Map(outcomes.map((x) => [x.id, x]));
       for (const { source, rows } of taken) {
@@ -452,6 +481,7 @@ export async function sendQueue(
           out.sent += await finishRows(
             ctx,
             source,
+            rows,
             rows.map((r) => byId.get(r.id)!),
           );
         } catch (err) {

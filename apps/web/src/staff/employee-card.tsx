@@ -202,7 +202,16 @@ function MainTab({ t, e }: { t: Translate; e: Employee }) {
     {
       id: 'telegram',
       label: t('staff.col.telegram'),
-      value: e.telegram ? (
+      // «Бот остановлен…» над именем чата (П15, аудит Н-46; прототип v196 staff.js).
+      value: e.telegram?.stopped ? (
+        <span className="flex flex-col">
+          <span className="flex items-start gap-1 text-caution-label" data-telegram-stopped="">
+            <Icon name="alert" size="sm" />
+            {t('staff.telegram.stopped_note')}
+          </span>
+          {e.telegram.name}
+        </span>
+      ) : e.telegram ? (
         e.telegram.name
       ) : (
         <span className="text-caution-label">{t('staff.telegram.none_pill')}</span>

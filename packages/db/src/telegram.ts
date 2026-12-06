@@ -33,24 +33,34 @@ export interface TelegramChat {
   linkedAt: Date;
   /** Этот же Telegram привязан к другим логинам — в сообщениях указывается организация. */
   shared: boolean;
+  /**
+   * Бот остановлен: человек заблокировал бота (ТЗ «Доработки 06.12.2026», П15; аудит Н-46) — сообщения
+   * ему в очередь не ставятся, пока он не нажмёт в боте «Запустить».
+   */
+  stopped: boolean;
 }
 
+type TelegramChatRow = {
+  chat_id: number | string;
+  username: string | null;
+  first_name: string | null;
+  linked_at: Date | string;
+  shared: boolean;
+  stopped: boolean | null;
+};
+
+const chatOf = (row: TelegramChatRow): TelegramChat => ({
+  chatId: Number(row.chat_id),
+  username: row.username,
+  firstName: row.first_name,
+  linkedAt: asDate(row.linked_at)!,
+  shared: row.shared,
+  stopped: row.stopped === true,
+});
+
 export async function telegramChat(db: Db | Tx, userId: string): Promise<TelegramChat | null> {
-  const [row] = await db.execute<{
-    chat_id: number | string;
-    username: string | null;
-    first_name: string | null;
-    linked_at: Date | string;
-    shared: boolean;
-  }>(sql`select * from app.telegram_chat(${userId})`);
-  if (!row) return null;
-  return {
-    chatId: Number(row.chat_id),
-    username: row.username,
-    firstName: row.first_name,
-    linkedAt: asDate(row.linked_at)!,
-    shared: row.shared,
-  };
+  const [row] = await db.execute<TelegramChatRow>(sql`select * from app.telegram_chat(${userId})`);
+  return row ? chatOf(row) : null;
 }
 
 /**
@@ -63,28 +73,32 @@ export async function telegramChatsFor(
 ): Promise<Map<string, TelegramChat>> {
   const ids = [...new Set(userIds)];
   if (!ids.length) return new Map();
-  const rows = await db.execute<{
-    user_id: string;
-    chat_id: number | string;
-    username: string | null;
-    first_name: string | null;
-    linked_at: Date | string;
-    shared: boolean;
-  }>(
+  const rows = await db.execute<TelegramChatRow & { user_id: string }>(
     sql`select u.id as user_id, c.* from unnest(${`{${ids.join(',')}}`}::uuid[]) as u(id) cross join lateral app.telegram_chat(u.id) as c`,
   );
-  return new Map(
-    rows.map((r) => [
-      r.user_id,
-      {
-        chatId: Number(r.chat_id),
-        username: r.username,
-        firstName: r.first_name,
-        linkedAt: asDate(r.linked_at)!,
-        shared: r.shared,
-      },
-    ]),
+  return new Map(rows.map((r) => [r.user_id, chatOf(r)]));
+}
+
+/** Привязка, у которой сменилась отметка «бот остановлен»: чья и в какой организации (пусто — администратор платформы). */
+export interface TelegramBotStateChange {
+  userId: string;
+  orgId: string | null;
+}
+
+/**
+ * Бот остановлен или запущен снова в этом чате (ТЗ «Доработки 06.12.2026», П15; аудит Н-46): отметка у
+ * всех привязок чата. Отдаёт привязки, у которых она сменилась. Только без пользователя и организации в
+ * контексте (вебхук, отправка очереди): из контекста функция базы ничего не меняет.
+ */
+export async function setTelegramBotState(
+  db: Db,
+  chatId: number,
+  stopped: boolean,
+): Promise<TelegramBotStateChange[]> {
+  const rows = await db.execute<{ user_id: string; org_id: string | null }>(
+    sql`select * from app.telegram_bot_state(${chatId}, ${stopped})`,
   );
+  return rows.map((r) => ({ userId: r.user_id, orgId: r.org_id }));
 }
 
 /**
@@ -353,7 +367,9 @@ export async function useTelegramRelink(
  * Отвязать Telegram пользователя из контекста (ожидающий код «Забыли пароль?» отменяется): что было
  * привязано и привязан ли этот чат к другим логинам; null — ничего не было привязано.
  */
-export async function unlinkTelegram(tx: Tx): Promise<Omit<TelegramChat, 'linkedAt'> | null> {
+export async function unlinkTelegram(
+  tx: Tx,
+): Promise<Omit<TelegramChat, 'linkedAt' | 'stopped'> | null> {
   const [row] = await tx.execute<{
     chat_id: number | string;
     username: string | null;
@@ -398,7 +414,8 @@ export async function passwordResetStatus(
 
 /** Итог запроса кода «Забыли пароль?». */
 export type PasswordResetRequest =
-  { status: 'sent'; expiresAt: Date; chat: Omit<TelegramChat, 'linkedAt'> } | PasswordResetRefusal;
+  | { status: 'sent'; expiresAt: Date; chat: Omit<TelegramChat, 'linkedAt' | 'stopped'> }
+  | PasswordResetRefusal;
 
 /**
  * Записать код (хеш) для пользователя: лимиты те же, что в passwordResetStatus (проверяются ещё раз

@@ -401,6 +401,8 @@ describe('createTelegramBotApi', () => {
     expect(fetch.mock.calls[0]![0]).toBe('http://tg.local/bott/setWebhook');
     expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toMatchObject({
       secret_token: 'secret',
+      // Без my_chat_member Telegram не сообщает «бот остановлен» (Н-46) и «бот удалён из группы» (Т8).
+      allowed_updates: expect.arrayContaining(['message', 'callback_query', 'my_chat_member']),
     });
     const failing = createTelegramBotApi({
       token: 't',

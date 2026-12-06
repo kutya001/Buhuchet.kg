@@ -10,6 +10,7 @@ import {
   listOutbox,
   releaseRateLimit,
   schema,
+  setTelegramBotState,
   takeRateLimit,
   withOrgContext,
 } from '@buhuchet/db';
@@ -300,10 +301,13 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
     // Другой отправитель (следующая минута расписания) ещё работает — этот ничего не берёт.
     const lease = await takeRateLimit(f.t.app.db, OUTBOX_SEND_LEASE, 'all');
     if (!lease.ok) throw new Error('отправитель занят');
-    const before = tg.sent.length;
-    expect(await sendQueue(deps, { pause: noPause })).toEqual({ sent: 0, failed: [] });
-    expect(tg.sent.length).toBe(before);
-    await releaseRateLimit(f.t.app.db, OUTBOX_SEND_LEASE, 'all', lease.ticket);
+    try {
+      const before = tg.sent.length;
+      expect(await sendQueue(deps, { pause: noPause })).toEqual({ sent: 0, failed: [] });
+      expect(tg.sent.length).toBe(before);
+    } finally {
+      await releaseRateLimit(f.t.app.db, OUTBOX_SEND_LEASE, 'all', lease.ticket);
+    }
 
     // Пауза ждёт, пока не начнётся отправка в другой чат: значит, чаты идут одновременно.
     const waits: number[] = [];
@@ -375,6 +379,13 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
     });
     await job.run(deps, clock.now());
     expect(await row(blocked!)).toMatchObject({ status: 'error', tries: 1 });
+    // 403 — человек заблокировал бота: «Бот остановлен» (П15, аудит Н-46), в очередь ему больше не
+    // ставится. Он нажал «Запустить» — дальше как обычно.
+    try {
+      expect(await queue('Пока бот остановлен')).toEqual([]);
+    } finally {
+      await setTelegramBotState(f.t.app.db, CHAT.owner, false);
+    }
 
     const [flaky] = await queue('Сбой сети');
     for (let n = 1; n <= 5; n++) {

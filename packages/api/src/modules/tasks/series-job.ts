@@ -217,12 +217,12 @@ export const taskSeriesJob: Job = {
 /** Ключ сообщения о событии серии: номер записи истории. */
 export const seriesNoticeKey = (auditId: number) => `ser:${auditId}`;
 
-/** Наступил ли сегодня «Час напоминаний» организации к моменту `now` (по Бишкеку). */
 /** С какого момента искать события серий: с начала вчерашнего дня по Бишкеку. */
 export function seriesSince(now: Date): Date {
   return new Date(`${addDays(bishkekDate(now), -1)}T00:00:00+06:00`);
 }
 
+/** Наступил ли сегодня «Час напоминаний» организации к моменту `now` (по Бишкеку). */
 export function seriesNoticeDue(digestAt: string, now: Date): boolean {
   return bishkekTime(now) >= cpNoticeAt(digestAt);
 }

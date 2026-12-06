@@ -1,6 +1,7 @@
 import {
   JOURNAL_DAYS,
   journalKindKey,
+  outboxResultTextKey,
   type GridViewSettings,
   type JournalStatus,
   type ListFilterValue,
@@ -20,6 +21,7 @@ export const STATUS_PILL: Readonly<Record<JournalStatus, { tone: PillTone; icon?
   sent: { tone: 'ok', icon: 'check' },
   pending: { tone: 'warn', icon: 'hourglass' },
   error: { tone: 'bad', icon: 'alert' },
+  stale: { tone: 'plain', icon: 'clock' },
   new: { tone: 'plain' },
   done: { tone: 'ok', icon: 'check' },
   unknown: { tone: 'warn', icon: 'help' },
@@ -35,7 +37,8 @@ export function kindText(t: Translate, kind: string): string {
 /** «Ошибка» строки: ответ Telegram или подпись кода итога из словаря. */
 export function errorOf(t: Translate, row: Pick<Row, 'error'>): string {
   if (!row.error) return '';
-  return row.error === 'recipient_unlinked' ? t('tgadm.err.unlinked') : row.error;
+  const key = outboxResultTextKey(row.error);
+  return key ? t(key) : row.error;
 }
 
 /** «Текст» строки одной строкой: у кода и одноразовой ссылки — «Текст скрыт: …» (прототип `tgTxt`). */
