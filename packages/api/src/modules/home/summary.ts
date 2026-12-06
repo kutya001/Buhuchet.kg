@@ -3,13 +3,14 @@ import {
   feeDebtors,
   homeMonthProgress,
   kpiMissingRows,
-  listReportsPage,
+  reportPlateTotals,
   listTasksPage,
   orgHasNoContractors,
   orgMenuSettings,
   taskPendingStats,
   upcomingReports,
   withOrgContext,
+  type ReportCountPlate,
   type ReportListOptions,
   type Tx,
 } from '@buhuchet/db';
@@ -89,23 +90,29 @@ async function reportParts(
       : { confirm: reportConfirm && !!subject.employeeId, own: subject.employeeId },
     taxpay,
   });
-  const count = async (plate: HomePlate) => {
-    const target = homePlateTarget(plate, ctx);
-    const page = await listReportsPage(
-      tx,
-      plateQuery(plate, ctx),
-      base(target.tab as ReportListOptions['tab']),
-    );
-    return { count: page.total, left: page.totals.left ?? 0 };
+  // Все плашки — одним запросом с теми же условиями, что у списка плашки (аудит 06.12, Н-21).
+  const plate = (p: HomePlate) => {
+    const target = homePlateTarget(p, ctx);
+    return {
+      filters: plateQuery(p, ctx).filters,
+      options: base(target.tab as ReportListOptions['tab']),
+    };
   };
-  const [ovr, ovp, wks, wkp, wait, upcoming] = await Promise.all([
-    count('ovr'),
-    taxpay ? count('ovp') : null,
-    count('wks'),
-    taxpay ? count('wkp') : null,
-    reportConfirm ? count('wait') : null,
+  const plates: Partial<Record<HomePlate, ReportCountPlate>> = {
+    ovr: plate('ovr'),
+    wks: plate('wks'),
+  };
+  if (taxpay) Object.assign(plates, { ovp: plate('ovp'), wkp: plate('wkp') });
+  if (reportConfirm) plates.wait = plate('wait');
+  const [totals, upcoming] = await Promise.all([
+    reportPlateTotals(tx, plates),
     upcomingReports(tx, { t, today: ctx.today, scope, taxpay, limit: HOME_UPCOMING_MAX }),
   ]);
+  const ovr = totals.ovr!;
+  const wks = totals.wks!;
+  const ovp = totals.ovp ?? null;
+  const wkp = totals.wkp ?? null;
+  const wait = totals.wait ?? null;
   const progress = await homeMonthProgress(tx, {
     today: ctx.today,
     employeeId: scopeOf(subject, 'reports') === 'all' ? null : subject.employeeId,

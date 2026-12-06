@@ -55,6 +55,7 @@ const t = (key: string) => formatText((UI_TEXTS as Record<string, { ru: string }
 const TEXTS: CatalogRedueTexts = {
   byType: t('pdicts.dues.reason.type'),
   byCalendar: t('pdicts.dues.reason.calendar'),
+  bySchedule: t('pdicts.dues.reason.schedule'),
   byStatus: t('report.reason.due_status'),
   byStatusDropped: t('report.reason.due_catalog_dropped'),
   byCatalog: t('report.reason.due_catalog'),
@@ -184,6 +185,9 @@ describe.skipIf(!databaseAvailable())(
 
     beforeAll(async () => {
       db = await createTestDatabase();
+      // Строка исправления графика из миграции (аудит 06.12, Н-7) — своя проверка в
+      // reports-redue-installments.test.ts; здесь очередь начинается пустой.
+      await db.admin.db.delete(duesRecalcs);
       const refDB = await readSpecJson<Record<string, unknown>>('data/refDB.json');
       await seedPermissions(db.admin.db, refDB.permissions, { update: false });
       await seedRoleTemplates(db.admin.db, refDB.roleTemplates, { update: false });

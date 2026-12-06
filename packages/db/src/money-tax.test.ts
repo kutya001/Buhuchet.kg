@@ -24,6 +24,7 @@ import {
   RECEIVED,
   receiptFormRows,
   REPORT_MONEY,
+  reportMoney,
   reportMoneyCard,
   rmField,
   type ReceiptInput,
@@ -872,6 +873,22 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
           .leftJoin(REPORT_MONEY, sql`${rmField('id')} = ${reports.id}`)
           .where(and(eq(reports.contractorId, cpOrg), eq(reports.superseded, false))),
       );
+      // Н-11: сверка, суженная до одного контрагента, совпадает с полной (окна — по контрагенту).
+      const narrowed = await inA((tx) =>
+        tx
+          .select({
+            id: reports.id,
+            received: RECEIVED.mapWith(Number),
+            state: FUNDS_STATE,
+            need: sql<string | null>`${rmField('need')}`,
+            short: sql<string | null>`${rmField('short')}`,
+          })
+          .from(reports)
+          .leftJoin(reportMoney(sql`select ${cpOrg}::uuid`), sql`${rmField('id')} = ${reports.id}`)
+          .where(and(eq(reports.contractorId, cpOrg), eq(reports.superseded, false))),
+      );
+      const byId = (rows: typeof fromSql) => [...rows].sort((x, y) => x.id.localeCompare(y.id));
+      expect(byId(narrowed)).toEqual(byId(fromSql));
       for (const row of fromSql) {
         const m = money.reports.get(row.id)!;
         expect({ id: row.id, received: row.received, state: row.state }).toEqual({

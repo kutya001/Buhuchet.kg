@@ -14,7 +14,7 @@ import {
   type HistoryValue,
   type ServicePeriod,
 } from '@buhuchet/domain';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../client';
 import {
@@ -257,19 +257,60 @@ export async function seedDemoContractors(
   const baseRows = rows.flatMap(({ c }) =>
     c.bases.map((baseCode) => ({ orgId, contractorId: contractorId(c), baseCode })),
   );
+  // Номер ставки — по её месту в списке контрагента. Прототип v197 добавил ставки 2025 года в начало
+  // списка, и у прежних ставок место сдвинулось. Поэтому ставка, которая у контрагента уже есть
+  // (стенд, `seed --update`), узнаётся не по номеру, а по дате начала или по сумме с примечанием (ту же
+  // ставку могли перенести на другой месяц) — её не досоздаём; новая ставка, чей номер занят, берёт
+  // номер по дате начала.
+  const seededTariffs = rows.length
+    ? await db
+        .select({
+          id: contractorTariffs.id,
+          contractorId: contractorTariffs.contractorId,
+          validFrom: contractorTariffs.validFrom,
+          amount: contractorTariffs.amount,
+          note: contractorTariffs.note,
+        })
+        .from(contractorTariffs)
+        .where(
+          and(
+            eq(contractorTariffs.orgId, orgId),
+            inArray(
+              contractorTariffs.contractorId,
+              rows.map(({ c }) => contractorId(c)),
+            ),
+          ),
+        )
+    : [];
+  const takenIds = new Set(seededTariffs.map((t) => t.id));
+  const tariffLook = (amount: number, note: string | null) => `${amount}:${note ?? ''}`;
+  const seededOf = new Map<string, Set<string>>();
+  for (const t of seededTariffs) {
+    const had = seededOf.get(t.contractorId) ?? new Set<string>();
+    had.add(t.validFrom).add(tariffLook(t.amount, t.note));
+    seededOf.set(t.contractorId, had);
+  }
   const tariffRows = rows.flatMap(({ c }) =>
-    c.tariffs.map((t, i) => ({
-      id: demoId('tariff', `${c.id}:${i}`),
-      orgId,
-      contractorId: contractorId(c),
-      // Сомы прототипа — в тыйыны.
-      amount: Math.round(t.amount * 100),
-      period: t.per,
-      validFrom: `${t.from}-01`,
-      note: t.note,
-      createdBy: user(t.by),
-      createdAt: new Date(`${t.at}T00:00:00+06:00`),
-    })),
+    c.tariffs
+      .map((t, i) => {
+        const byPlace = demoId('tariff', `${c.id}:${i}`);
+        return {
+          id: takenIds.has(byPlace) ? demoId('tariff', `${c.id}:${t.from}`) : byPlace,
+          orgId,
+          contractorId: contractorId(c),
+          // Сомы прототипа — в тыйыны.
+          amount: Math.round(t.amount * 100),
+          period: t.per,
+          validFrom: `${t.from}-01`,
+          note: t.note,
+          createdBy: user(t.by),
+          createdAt: new Date(`${t.at}T00:00:00+06:00`),
+        };
+      })
+      .filter((t) => {
+        const had = seededOf.get(t.contractorId);
+        return !had?.has(t.validFrom) && !had?.has(tariffLook(t.amount, t.note));
+      }),
   );
   if (extra.length) await db.insert(contractorGkedExtra).values(extra).onConflictDoNothing();
   if (benefitRows.length) {

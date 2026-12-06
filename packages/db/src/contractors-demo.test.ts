@@ -182,7 +182,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты демо-орга�
           .where(eq(contractorTariffs.orgId, DEMO_ORG_ID))
       ).length;
     const before = await tariffs();
-    expect(before).toBe(35);
+    expect(before).toBe(54);
     await seedAll(db.admin.db, { update: true, demo: true });
     expect(await tariffs()).toBe(before);
     expect(
@@ -190,5 +190,52 @@ describe.skipIf(!databaseAvailable())('Контрагенты демо-орга�
         .length,
     ).toBe(30);
     expect(await confirmations()).toHaveLength(1);
+  });
+
+  it('стенд со ставками до v197: ставка 2025 года досоздаётся, ставка 2026 года не задваивается, и перенесённая тоже', async () => {
+    // До v197 ставка 2026 года стояла в списке первой и получила номер «1:0» — его теперь
+    // занимает ставка 2025 года.
+    const first = demoId('contractor', '1');
+    const startsOf = async () =>
+      (
+        await db.admin.db
+          .select({ validFrom: contractorTariffs.validFrom })
+          .from(contractorTariffs)
+          .where(eq(contractorTariffs.contractorId, first))
+      )
+        .map((r) => r.validFrom)
+        .sort();
+    await db.admin.db.delete(contractorTariffs).where(eq(contractorTariffs.contractorId, first));
+    await db.admin.db.insert(contractorTariffs).values({
+      id: demoId('tariff', '1:0'),
+      orgId: DEMO_ORG_ID,
+      contractorId: first,
+      amount: 2_800_000,
+      period: 'M',
+      validFrom: '2026-01-01',
+      note: 'Ставка на 2026 год',
+      createdBy: demoId('user', 'e1'),
+      createdAt: new Date('2025-12-20T00:00:00+06:00'),
+    });
+    await seedAll(db.admin.db, { update: true, demo: true });
+    expect(await startsOf()).toEqual(['2025-01-01', '2026-01-01']);
+    await seedAll(db.admin.db, { update: true, demo: true });
+    expect(await startsOf()).toEqual(['2025-01-01', '2026-01-01']);
+
+    // Пользователь стенда перенёс ставку 2026 года на март: наполнение не ставит рядом ставку января.
+    await db.admin.db.delete(contractorTariffs).where(eq(contractorTariffs.contractorId, first));
+    await db.admin.db.insert(contractorTariffs).values({
+      id: demoId('tariff', '1:0'),
+      orgId: DEMO_ORG_ID,
+      contractorId: first,
+      amount: 2_800_000,
+      period: 'M',
+      validFrom: '2026-03-01',
+      note: 'Ставка на 2026 год',
+      createdBy: demoId('user', 'e1'),
+      createdAt: new Date('2025-12-20T00:00:00+06:00'),
+    });
+    await seedAll(db.admin.db, { update: true, demo: true });
+    expect(await startsOf()).toEqual(['2025-01-01', '2026-03-01']);
   });
 });

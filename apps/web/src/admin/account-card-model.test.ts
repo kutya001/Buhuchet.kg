@@ -58,6 +58,13 @@ describe('карточка пользователя: «История»', () => 
     ).toBe('Открыта карточка пользователя');
   });
 
+  it('«Бот остановлен» и «Бот запущен снова» (П15, аудит Н-46)', () => {
+    const bot = (from: boolean, to: boolean) =>
+      accountHistoryText(t, entry({ changes: [{ field: 'botStopped', from, to }] }));
+    expect(bot(false, true)).toBe(t('accounts.card.hist.bot_stopped'));
+    expect(bot(true, false)).toBe(t('accounts.card.hist.bot_started'));
+  });
+
   it('создание учётной записи и сотрудника, закрытие входа', () => {
     expect(accountHistoryText(t, entry({ action: 'create' }))).toBe('Учётная запись создана');
     expect(accountHistoryText(t, entry({ entity: 'employee', action: 'create' }))).toBe(
@@ -216,6 +223,7 @@ describe('карточка пользователя: сеансы и ссылк�
 describe('карточка пользователя: «Telegram»', () => {
   it('ошибка сообщения: код итога — подписью из словаря, ответ Telegram — как есть', () => {
     expect(telegramErrorText(t, 'recipient_unlinked')).toBe(t('tgadm.err.unlinked'));
+    expect(telegramErrorText(t, 'stale')).toBe(t('tgadm.err.stale'));
     expect(telegramErrorText(t, '403: Forbidden')).toBe('403: Forbidden');
     expect(telegramErrorText(t, null)).toBe(t('tgadm.st.error'));
   });

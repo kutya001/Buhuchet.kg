@@ -1082,7 +1082,8 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
       inA((tx) =>
         reportSummary(tx, { scope, today, waiting: { confirm: true, own: null }, taxpay: true }),
       );
-    expect(await summary(undefined)).toMatchObject({ overdue: 2, week: 3 });
+    // Утильсбор за март без суммы — «Оплата просрочена» (аудит 06.12, Н-9, ТЗ П5; прототип v196 `payOverdue`).
+    expect(await summary(undefined)).toMatchObject({ overdue: 3, week: 3 });
     // Область «Свои» (п. А-2, вариант В): отчёты своих контрагентов и Соцфонд ИП Садыкова, который
     // перешёл к бухгалтеру при передаче, хотя контрагент закреплён за главным бухгалтером.
     expect(await summary(reportScope(accA))).toMatchObject({ overdue: 2, week: 2 });
@@ -1100,6 +1101,7 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
     ).toEqual([
       ['1-Т', '06.2026', 'Июнь 2026', -13, true, 0],
       ['Соцфонд', '07.2026', 'Июль 2026', -10, true, 1],
+      ['Утильсбор импорт', '03.2026 · 10.03', 'Март 2026 · дата ввоза 10.03.2026', -236, false, 0],
     ]);
 
     const all = await inA((tx) => listReportsPage(tx, query(), options()));
@@ -1164,6 +1166,7 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
     expect(xls.rows).toEqual([
       ['ОсОО «Ала-Тоо Трейд»', '06.2026', 'Первичный'],
       ['ОсОО «Ала-Тоо Трейд»', '07.2026', 'Уточнённый 1'],
+      ['ОсОО «Граница»', '03.2026 · 10.03', 'Первичный'],
     ]);
     expect(
       await inA((tx) => getReportRow(tx, npa.id, { t, today, scope: reportScope(accA) })),

@@ -89,9 +89,21 @@ export function staffColumns(t: Translate, kb = false, balance = false): GridCol
       label: t('staff.col.telegram'),
       type: 'enum',
       width: 140,
-      text: (e) => t(e.telegram ? 'staff.telegram.linked' : 'staff.telegram.none'),
+      text: (e) =>
+        t(
+          !e.telegram
+            ? 'staff.telegram.none'
+            : e.telegram.stopped
+              ? 'staff.telegram.stopped'
+              : 'staff.telegram.linked',
+        ),
+      // «бот остановлен» (П15, аудит Н-46; прототип v196 staff.js).
       cell: (e) =>
-        e.telegram ? (
+        e.telegram?.stopped ? (
+          <Pill tone="caution" icon="alert" size="sm">
+            {t('staff.telegram.stopped_pill')}
+          </Pill>
+        ) : e.telegram ? (
           <Pill tone="ok" icon="tg" size="sm">
             {t('staff.telegram.linked_pill')}
           </Pill>

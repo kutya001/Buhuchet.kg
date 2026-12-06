@@ -216,6 +216,11 @@ export const FeePaymentRequest = z.strictObject({
   note: z.string().max(MONEY_NOTE_MAX).default(''),
   /** Сколько файлов окно загрузит к оплате после сохранения (источник «Оплата за обслуживание»). */
   files: z.number().int().min(0).max(FEE_FILES_MAX).default(0),
+  /**
+   * Ключ повтора от окна (аудит 06.12, Н-4 и Н-82): повтор с тем же ключом не пишет вторую запись, а
+   * отвечает первой; ключ в ответах и истории не возвращается.
+   */
+  requestKey: Uuid.optional(),
 });
 export type FeePaymentRequest = z.input<typeof FeePaymentRequest>;
 

@@ -27,6 +27,7 @@ import {
 } from './bonuses';
 import type { Tx } from './client';
 import type { FileListPart } from './files';
+import { createdByMe, replayed, requestBody } from './request-key';
 import { writeHistory, type HistoryEntry } from './history';
 import { MoneyRefusedError } from './money-tax';
 import {
@@ -556,6 +557,8 @@ export interface ServicePaymentInput {
   amount: Tyiyn;
   date: IsoDate;
   note: string;
+  /** Ключ повтора от окна (аудит 06.12, Н-82): повтор с ним отвечает первой записью. */
+  requestKey?: string | null;
 }
 
 /**
@@ -569,6 +572,28 @@ export async function addServicePayment(
   ctx: { today: IsoDate },
 ): Promise<{ id: string }> {
   if (service.deletedAt) throw refuse('service_deleted', 409);
+  // Повтор по ключу (Н-82) — под блокировкой, которую взял вызывающий.
+  if (input.requestKey) {
+    const [found] = await tx
+      .select({
+        id: oneOffServicePayments.id,
+        mine: createdByMe(oneOffServicePayments.createdBy),
+        owner: oneOffServicePayments.serviceId,
+        amount: oneOffServicePayments.amount,
+        date: oneOffServicePayments.paidOn,
+        note: oneOffServicePayments.note,
+      })
+      .from(oneOffServicePayments)
+      .where(eq(oneOffServicePayments.requestKey, input.requestKey));
+    if (found) {
+      const body = (x: { owner: string; amount: number; date: string; note: string }) =>
+        requestBody([x.owner, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX)]);
+      return replayed(
+        { ...found, body: body({ ...found, amount: Number(found.amount) }) },
+        body({ owner: service.id, amount: input.amount, date: input.date, note: input.note }),
+      )!;
+    }
+  }
   const left = Number(service.amount) - (await paidOf(tx, service.id));
   if (left <= 0) throw refuse('service_paid_full', 409);
   const problem = servicePaymentProblem(input.amount, left);
@@ -581,6 +606,7 @@ export async function addServicePayment(
       amount: input.amount,
       paidOn: input.date,
       note: input.note.trim().slice(0, MONEY_NOTE_MAX),
+      requestKey: input.requestKey ?? null,
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,
     })

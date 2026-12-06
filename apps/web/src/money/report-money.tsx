@@ -288,6 +288,9 @@ export function SumsBox({
             </Pill>
           </span>
         ) : null}
+        {r.money && r.money.overSelf > 0 ? (
+          <Sub>{t('report.money.over_self', { amount: formatSomWithUnit(r.money.overSelf) })}</Sub>
+        ) : null}
         {steps.pay}
       </Cell>
       <Cell label={t('report.sums.left')} data="left">

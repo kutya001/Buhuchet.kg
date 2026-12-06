@@ -40,7 +40,8 @@ const calFDef=place=>{const st=calState(place),P=CAL_P[place],f=st.f;return f.wh
 const calSeeOthers=place=>place==='task'?can('tasksAll'):place==='rep'?seeAll('reports'):seeAll('reports')||can('tasksAll');
 const calHorizon=()=>lastDay(addMonths(ym(TODAY),CAL_AHEAD));
 const calWeekStart=d=>addDays(d,-((D(d).getUTCDay()+6)%7));
-const calIsoWeek=d=>{const t=D(addDays(d,3-((D(d).getUTCDay()+6)%7)));const y=t.getUTCFullYear();return 1+Math.round((t-Date.UTC(y,0,4))/864e5/7-((new Date(Date.UTC(y,0,4)).getUTCDay()+6)%7-3)/7)};
+// Номер недели по ISO 8601: неделя с четвергом; П22 аудита 06.12.2026 — прежняя формула давала на одну меньше
+const calIsoWeek=d=>{const t=D(addDays(d,3-((D(d).getUTCDay()+6)%7)));const y=t.getUTCFullYear();return 1+Math.floor((t-Date.UTC(y,0,1))/864e5/7)};
 const calDayTitle=d=>{const x=D(d);return `${DOW[x.getUTCDay()].replace(/^./,c=>c.toUpperCase())}, ${x.getUTCDate()} ${MONTHS_G[x.getUTCMonth()]}`};
 function calRangeLabel(a,b){if(a===b)return calDayTitle(a);const A=D(a),B=D(b);
   if(a.slice(0,7)===b.slice(0,7)&&a.slice(8)==='01'&&b===lastDay(a.slice(0,7)))return ymLabel(a.slice(0,7)).replace(/^./,c=>c.toUpperCase());

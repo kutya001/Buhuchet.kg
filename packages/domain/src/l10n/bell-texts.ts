@@ -18,6 +18,7 @@ export const BELL_TEXTS = {
   'bell.line.day.pay.many': { ru: '{n} оплат', section: S },
   'bell.line.day.over': { ru: '; просрочено {n}', section: S },
   'bell.line.day.soon': { ru: '; скоро {n}', section: S },
+  'bell.line.day.no_sum': { ru: '; укажите сумму к уплате: {n}', section: S },
   'bell.line.conf_wait': { ru: 'Ждут подтверждения сдачи: {n}', section: S },
   'bell.line.task_day': { ru: 'Задачи: {list}', section: S },
   'bell.line.task_day.soon': { ru: 'завтра срок {n}', section: S },
@@ -68,6 +69,11 @@ export const BELL_TEXTS = {
   },
   'bell.line.not_me': {
     ru: 'Сотрудник {name} нажал «Это не я»: вход закрыт, выдайте новый пароль',
+    section: S,
+  },
+  // «Бот остановлен» (ТЗ «Доработки 06.12.2026», П15; прототип v196 `tgStopSet`).
+  'bell.line.bot_stopped': {
+    ru: '{name} остановил бота Telegram: напоминания не доходят',
     section: S,
   },
   'bell.line.broadcast': { ru: 'Сообщение платформы: {text}', section: S },

@@ -511,10 +511,18 @@ test.describe('Доработки 13.11. Т3: таблицы в сообщени
     expect(morning!.text).not.toContain('<');
 
     // Сводка недели владельцу: только в понедельник (день — по Бишкеку, на момент сбора напоминаний).
-    const week = all.find((m) => m.text.startsWith('🗓 Неделя ') && m.html?.includes('<table'));
+    const isWeek = (m: BotSent) => m.text.startsWith('🗓 Неделя ') && m.html?.includes('<table');
+    let week = all.find(isWeek);
     const monday = new Date(`${today}T00:00:00Z`).getUTCDay() === 1;
     if (monday && bishkekToday() === today) {
-      expect(week, 'сводка недели в понедельник').toBeTruthy();
+      // Сообщения одного чата уходят не чаще раза в секунду (аудит Н-50): сводка может прийти чуть позже
+      // сообщения с кнопками — ждём её.
+      await expect
+        .poll(async () => (week = (await botSent(request, chat)).find(isWeek)), {
+          message: 'сводка недели в понедельник',
+          timeout: 30_000,
+        })
+        .toBeTruthy();
       expect(week!.html).toContain('<th>Сотрудник</th><th align="right">Сдать</th>');
       expect(week!.text).toMatch(/Сдать \d+ · оплатить \d+ · просрочено \d+/);
     } else if (!monday && bishkekToday() === today) {

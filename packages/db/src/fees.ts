@@ -46,6 +46,7 @@ import { and, asc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from './client';
 import type { FileListPart } from './files';
+import { createdByMe, replayed, requestBody } from './request-key';
 import { writeHistory } from './history';
 import { somUnitText, type ListTexts } from './list';
 import {
@@ -836,6 +837,8 @@ export interface FeePaymentInput {
   to: string;
   allocation: Allocation;
   note: string;
+  /** Ключ повтора от окна (аудит 06.12, Н-4): повтор с ним отвечает первой записью. */
+  requestKey?: string | null;
 }
 
 /**
@@ -851,6 +854,11 @@ export async function createFeePayment(
   ctx: { today: IsoDate; scope: SQL | undefined; t: Translate },
 ): Promise<{ id: string }> {
   const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
+  // Повтор по ключу (Н-4) — под той же блокировкой контрагента.
+  if (input.requestKey) {
+    const again = await feePaymentReplay(tx, contractorId, input.requestKey, input);
+    if (again) return again;
+  }
   const fees = contractorFees(subject, payments, ctx.today);
   if (!canAcceptFeePayment(subject, subject.archived, fees)) {
     throw new FeeRefusedError('fee_not_accepted');
@@ -890,6 +898,7 @@ export async function createFeePayment(
       toAccountId: to.key.startsWith('acc:') ? to.key.slice(4) : null,
       toLabel: to.label,
       note: input.note.trim().slice(0, MONEY_NOTE_MAX),
+      requestKey: input.requestKey ?? null,
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,
     })
@@ -908,6 +917,64 @@ export async function createFeePayment(
     contractorId,
   });
   return { id: row!.id };
+}
+
+/** Данные оплаты за обслуживание для сравнения повтора. */
+const feePaymentBody = (
+  contractorId: string,
+  p: { amount: Tyiyn; date: IsoDate; to: string; note: string },
+  allocation: readonly { month: string; amount: Tyiyn }[],
+) =>
+  requestBody([
+    contractorId,
+    p.amount,
+    p.date,
+    p.to,
+    p.note.trim().slice(0, MONEY_NOTE_MAX),
+    allocation
+      .filter((x) => x.amount > 0)
+      .map((x) => `${x.month}:${x.amount}`)
+      .sort(),
+  ]);
+
+/** Оплата за обслуживание с этим ключом повтора (аудит 06.12, Н-4): совпала — её id, нет — null, иначе 409. */
+async function feePaymentReplay(
+  tx: Tx,
+  contractorId: string,
+  key: string,
+  input: FeePaymentInput,
+): Promise<{ id: string } | null> {
+  const [p] = await tx
+    .select({
+      id: feePayments.id,
+      mine: createdByMe(feePayments.createdBy),
+      contractorId: feePayments.contractorId,
+      amount: feePayments.amount,
+      date: feePayments.paidOn,
+      toKind: feePayments.toKind,
+      toAccountId: feePayments.toAccountId,
+      note: feePayments.note,
+    })
+    .from(feePayments)
+    .where(eq(feePayments.requestKey, key));
+  if (!p) return null;
+  const alloc = await tx
+    .select({ month: feeAllocations.month, amount: feeAllocations.amount })
+    .from(feeAllocations)
+    .where(eq(feeAllocations.paymentId, p.id));
+  const to = p.toKind === 'owner' ? 'owner' : p.toAccountId ? `acc:${p.toAccountId}` : 'org';
+  return replayed(
+    {
+      id: p.id,
+      mine: p.mine,
+      body: feePaymentBody(
+        p.contractorId,
+        { amount: Number(p.amount), date: p.date, to, note: p.note },
+        alloc.map((x) => ({ month: String(x.month).slice(0, 7), amount: Number(x.amount) })),
+      ),
+    },
+    feePaymentBody(contractorId, input, savedAllocation(input.allocation)),
+  );
 }
 
 async function insertAllocations(tx: Tx, paymentId: string, allocation: Allocation) {

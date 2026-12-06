@@ -49,6 +49,7 @@ import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
 import { payFirstNeedsPay, payFirstNeedsSum } from '../money/report-money';
 import {
+  amountBelowPaid,
   amountFormOf,
   readAmount,
   withRevenue,
@@ -1385,6 +1386,13 @@ export function ReportAmountDialog({ card: initial, open, onClose, onDone }: Car
             mode="amount"
           />
         </FormGrid>
+        {amountBelowPaid(form, card.paid) ? (
+          <div data-report-amount-over="">
+            <Note tone="warn">
+              {t('report.amount.below_paid', { sum: formatSomWithUnit(card.paid) })}
+            </Note>
+          </div>
+        ) : null}
       </div>
     </Modal>
   );

@@ -129,7 +129,9 @@ export function operationBasis(t: Translate, o: Operation): string {
       return o.note ? `${head.replace(/\.$/, '')}. ${o.note}` : head;
     }
     case 'corr': {
-      const head = t('fin.basis.corr', { date: o.receiptDate ? formatDateRu(o.receiptDate) : '—' });
+      // Без поступления (исправление по аудиту 06.12) — только причина.
+      if (!o.receiptDate) return o.note || '—';
+      const head = t('fin.basis.corr', { date: formatDateRu(o.receiptDate) });
       return o.note ? `${head}: ${o.note}` : head;
     }
     case 'back':

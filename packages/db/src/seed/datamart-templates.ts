@@ -29,6 +29,37 @@ const REPORT_NAME = `coalesce(nullif(t.short_name, ''), r.report_type_code)`;
 const OPEN = `r.status NOT IN ('submitted', 'not_required')`;
 
 /**
+ * Начисление за каждый месяц строк `src` (столбцы `contractor_id`, `month`) — правило `feeCharge` домена;
+ * периоды обслуживания здесь не смотрятся (их отбирает `months`). Нужен CTE `cp`.
+ */
+const feeChargeRows = (src: string) => `  SELECT mo.contractor_id, mo.month,
+         CASE
+           WHEN t.amount IS NULL THEN 0
+           WHEN t.period = 'Y' THEN
+             CASE WHEN extract(month FROM t.valid_from) = extract(month FROM mo.month) THEN t.amount ELSE 0 END
+           WHEN mo.month = date_trunc('month', cp.start_date)::date AND extract(day FROM cp.start_date) <> 1 THEN
+             CASE cp.first_month_mode
+               WHEN 'next' THEN 0
+               WHEN 'prorate' THEN
+                 round(t.amount * (dim.days - extract(day FROM cp.start_date) + 1) / (dim.days * 100)) * 100
+               ELSE t.amount
+             END
+           ELSE t.amount
+         END AS charge
+  FROM ${src} mo
+  JOIN cp ON cp.id = mo.contractor_id
+  CROSS JOIN LATERAL (
+    SELECT extract(day FROM mo.month + interval '1 month' - interval '1 day') AS days
+  ) dim
+  LEFT JOIN LATERAL (
+    SELECT x.amount, x.period, x.valid_from
+    FROM contractor_tariffs x
+    WHERE x.contractor_id = mo.contractor_id AND date_trunc('month', x.valid_from)::date <= mo.month
+    ORDER BY x.valid_from DESC, x.created_at DESC
+    LIMIT 1
+  ) t ON true`;
+
+/**
  * Начисления платы за обслуживание по месяцам — правила домена `feeMonths` и `feeCharge`
  * (`packages/domain/src/fees/charges.ts`, прототип `core/org.js`): месяцы обслуживания с месяца начала, но
  * не раньше месяца, когда контрагента завели в программе, по текущий; ставка — последняя, действующая с
@@ -51,32 +82,7 @@ const FEE_CHARGES = `cp AS (
     WHERE p.contractor_id = cp.id AND p.from_month <= m.m::date
       AND (p.to_month IS NULL OR m.m::date <= p.to_month))
 ), charges AS (
-  SELECT mo.contractor_id, mo.month,
-         CASE
-           WHEN t.amount IS NULL THEN 0
-           WHEN t.period = 'Y' THEN
-             CASE WHEN extract(month FROM t.valid_from) = extract(month FROM mo.month) THEN t.amount ELSE 0 END
-           WHEN mo.month = date_trunc('month', cp.start_date)::date AND extract(day FROM cp.start_date) <> 1 THEN
-             CASE cp.first_month_mode
-               WHEN 'next' THEN 0
-               WHEN 'prorate' THEN
-                 round(t.amount * (dim.days - extract(day FROM cp.start_date) + 1) / (dim.days * 100)) * 100
-               ELSE t.amount
-             END
-           ELSE t.amount
-         END AS charge
-  FROM months mo
-  JOIN cp ON cp.id = mo.contractor_id
-  CROSS JOIN LATERAL (
-    SELECT extract(day FROM mo.month + interval '1 month' - interval '1 day') AS days
-  ) dim
-  LEFT JOIN LATERAL (
-    SELECT x.amount, x.period, x.valid_from
-    FROM contractor_tariffs x
-    WHERE x.contractor_id = mo.contractor_id AND date_trunc('month', x.valid_from)::date <= mo.month
-    ORDER BY x.valid_from DESC, x.created_at DESC
-    LIMIT 1
-  ) t ON true
+  ${feeChargeRows('months')}
 )`;
 
 /** Код шаблона → запрос продукта. Шаблон refDB.json без строки здесь наполнение не заводит (ошибка). */
@@ -173,13 +179,21 @@ ORDER BY debt DESC, c.name`,
 
   // Прототип: `DM_RUN.debtors` — месяцы по сегодняшний, срок оплаты которых не позже даты; получено —
   // оплаты по месяцам и аванс, засчитанный от старых месяцев к новым (`feeAdvSplit`), как долг на вкладке
-  // «Обслуживание» (`contractorFees`).
+  // «Обслуживание» (`contractorFees`). Аудит 06.12, Н-3 (прототип v196 `feePaidIn`, `feeOver`, шаблон dt07 v199):
+  // оплачено за месяц больше начисленного — в месяце засчитывается начисленное, излишек — в аванс.
   debtors: `WITH ${FEE_CHARGES}, paid AS (
   SELECT fp.contractor_id, date_trunc('month', fa.month)::date AS month, sum(fa.amount) AS amount
   FROM fee_payments fp
   JOIN fee_allocations fa ON fa.payment_id = fp.id
   WHERE fp.deleted_at IS NULL
   GROUP BY 1, 2
+), paid_charge AS (
+  ${feeChargeRows('paid')}
+), surplus AS (
+  SELECT pd.contractor_id, sum(greatest(pd.amount - pc.charge, 0)) AS amount
+  FROM paid pd
+  JOIN paid_charge pc ON pc.contractor_id = pd.contractor_id AND pc.month = pd.month
+  GROUP BY pd.contractor_id
 ), advance AS (
   SELECT fp.contractor_id, sum(greatest(fp.amount - coalesce(a.amount, 0), 0)) AS amount
   FROM fee_payments fp
@@ -189,11 +203,13 @@ ORDER BY debt DESC, c.name`,
   WHERE fp.deleted_at IS NULL
   GROUP BY fp.contractor_id
 ), ledger AS (
-  SELECT ch.contractor_id, ch.month, ch.charge, coalesce(pd.amount, 0) AS paid,
-         greatest(ch.charge - coalesce(pd.amount, 0), 0) AS need, coalesce(adv.amount, 0) AS adv
+  SELECT ch.contractor_id, ch.month, ch.charge, least(coalesce(pd.amount, 0), ch.charge) AS paid,
+         greatest(ch.charge - coalesce(pd.amount, 0), 0) AS need,
+         coalesce(adv.amount, 0) + coalesce(ov.amount, 0) AS adv
   FROM charges ch
   LEFT JOIN paid pd ON pd.contractor_id = ch.contractor_id AND pd.month = ch.month
   LEFT JOIN advance adv ON adv.contractor_id = ch.contractor_id
+  LEFT JOIN surplus ov ON ov.contractor_id = ch.contractor_id
 ), months_due AS (
   SELECT l.contractor_id,
          l.charge - l.paid - greatest(0, least(l.need, l.adv - coalesce(sum(l.need) OVER (

@@ -38,6 +38,7 @@ import {
   Pill,
   RecordChangedNotice,
   useToast,
+  FormFooter,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
@@ -66,6 +67,7 @@ import {
   logFeeReminder,
   useFeesRefresh,
 } from './fees-data';
+import { useRequestKey } from '../money/request-key';
 
 /*
  * Окна платы за обслуживание (задача 2.21; прототип modules/contractor-card.js — `tariffDlg`,
@@ -90,40 +92,6 @@ function SectionTitle({ title, actions }: { title: string; actions?: ReactNode }
       <span className="flex-1">{title}</span>
       {actions}
     </h3>
-  );
-}
-
-function Footer({
-  t,
-  label,
-  icon,
-  busy,
-  onClose,
-  onOk,
-}: {
-  t: Translate;
-  label: string;
-  icon?: 'wallet';
-  busy: boolean;
-  onClose: () => void;
-  onOk: () => void;
-}) {
-  return (
-    <>
-      <button type="button" className={buttonClass('ghost')} onClick={onClose}>
-        {t('btn.cancel')}
-      </button>
-      <button
-        type="button"
-        data-fee-ok=""
-        className={buttonClass('cta')}
-        disabled={busy}
-        onClick={onOk}
-      >
-        {icon ? <Icon name={icon} size="sm" /> : null}
-        {label}
-      </button>
-    </>
   );
 }
 
@@ -189,12 +157,13 @@ export function TariffDialog({
       title={t('fee.tariff.title')}
       sub={fees.contractor.name}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-fee-ok"
           label={t('fee.tariff.ok')}
           busy={busy || !form}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -375,6 +344,7 @@ function FeePaymentModal({
   edit?: FeeEdit | null;
   preset?: FeePaymentPreset | null;
 }) {
+  const requestKey = useRequestKey(open);
   const toast = useToast();
   const errorText = useErrorText();
   const id = useId();
@@ -521,6 +491,7 @@ function FeePaymentModal({
       allocation: allocation.filter((x) => x.amount > 0),
       note,
       files: picked.length + links.length + (receipt ? 1 : 0),
+      requestKey,
     });
     const saved = res.ok ? FeePaymentSaved.safeParse(res.data) : null;
     if (res.ok && saved?.success) {
@@ -579,13 +550,14 @@ function FeePaymentModal({
       title={t(edit ? 'fin.fee.edit_title' : 'fee.pay.title')}
       sub={sub}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-fee-ok"
           label={t(edit ? 'btn.save' : 'fee.pay.ok')}
           icon="wallet"
           busy={busy || !form}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >

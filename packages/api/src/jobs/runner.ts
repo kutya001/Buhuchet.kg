@@ -7,6 +7,7 @@ import {
   finishJobRun,
   hasHungJobRuns,
   jobStates,
+  maintenanceUntil,
   recordJobOutcome,
   setJobAlert,
 } from '@buhuchet/db';
@@ -51,6 +52,13 @@ export async function runDueJobs(ctx: JobContext, jobs: readonly Job[]): Promise
   const now = ctx.clock.now();
   const result: CronTickResponse = { ran: [], skipped: [] };
   if (!jobs.length) return result;
+  // Технические работы на время выпуска (П19, Н-69, docs/decisions.md п. С-4): задачи ждут — и вызов
+  // `/api/cron/tick` (его закрывает слой API), и worker на VPS, который зовёт эту функцию сам. Слоты не
+  // заняты, после режима задачи догонят их сами. База не ответила — запуск как обычно.
+  if (await maintenanceUntil(ctx.db).catch(() => null)) {
+    ctx.logger.info('задачи по расписанию ждут: идут технические работы');
+    return result;
+  }
   const names = new Set(jobs.map((j) => j.name));
   // До занятия слотов: зависшие попытки становятся неудачными (их слот можно повторить), а пропуск
   // виден по прошлым запускам — после занятия слота этого запуска он бы уже не был виден.

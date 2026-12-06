@@ -38,6 +38,9 @@ describe('Журнал «Телеграм»: строка', () => {
   it('ошибка: код итога — словами, ответ Telegram — как есть', () => {
     expect(errorOf(t, { error: null })).toBe('');
     expect(errorOf(t, { error: 'recipient_unlinked' })).toContain('отвязал');
+    // Аудит Н-46, Н-47: остановил бота и «Устарело» — тоже словами, а не кодом.
+    expect(errorOf(t, { error: 'bot_stopped' })).toBe(t('tgadm.err.bot_stopped'));
+    expect(errorOf(t, { error: 'stale' })).toBe(t('tgadm.err.stale'));
     expect(errorOf(t, { error: 'Forbidden: bot was blocked' })).toBe('Forbidden: bot was blocked');
   });
 

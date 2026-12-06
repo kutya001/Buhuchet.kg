@@ -79,7 +79,7 @@ const isPayment = (v: unknown): v is PaymentValue =>
   typeof (v as PaymentValue).date === 'string';
 
 /** Возврат по уточнённому расчёту (задача 2.20): сколько вернулось в остаток и номер версии. */
-const isRevisionRefund = (v: unknown): v is { amount: number; revision: number } =>
+const isRevisionRefund = (v: unknown): v is { amount: number; revision: number; over?: unknown } =>
   typeof v === 'object' &&
   v !== null &&
   typeof (v as { amount?: unknown }).amount === 'number' &&
@@ -118,14 +118,19 @@ function changeLines(t: Translate, c: Change, revision: number): string[] {
         date: formatDateRu(c.from.date),
       }),
     ];
-  // Уточнённый расчёт меньше оплаченного — разница вернулась в остаток (прототип `revBack`).
-  if (c.field === 'revisionRefund' && isRevisionRefund(c.to))
-    return [
-      t('fin.hist.revision_refund', {
-        n: c.to.revision,
-        amount: formatSomWithUnit(c.to.amount),
-      }),
+  // Уточнённый расчёт меньше оплаченного (прототип v196 `revBack`, ТЗ «Доработки 06.12.2026», П1): со счёта —
+  // «Возврат … в остаток контрагента», уплаченное контрагентом самим — «Переплата контрагента в бюджет».
+  if (c.field === 'revisionRefund' && isRevisionRefund(c.to)) {
+    const { amount, revision } = c.to;
+    const over = typeof c.to.over === 'number' ? c.to.over : 0;
+    const parts = [
+      ...(amount > 0
+        ? [t('fin.hist.revision_refund', { n: revision, amount: formatSomWithUnit(amount) })]
+        : []),
+      ...(over > 0 ? [t('fin.hist.revision_over', { amount: formatSomWithUnit(over) })] : []),
     ];
+    return parts.length ? [parts.join('; ')] : [];
+  }
   // «Напомнить в WhatsApp» по отчёту (прототип `waDlg({r})`).
   if (c.field === 'taxReminder') return [t('fin.hist.tax_reminder')];
   // Сумма без «было» — сохранена окном «Сдан» без оплаты (прототип: «Сумма к уплате: 5 000 сом»).

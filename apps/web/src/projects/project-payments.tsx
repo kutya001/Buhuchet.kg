@@ -37,9 +37,10 @@ import {
   TOUCH_AREA,
   useToast,
   type ActionEntry,
-  type IconName,
   type KeyValueItem,
   type TimelineItem,
+  FormFooter,
+  FilesPickInput,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useId, useState } from 'react';
@@ -65,6 +66,7 @@ import {
   projectPaymentQuery,
   usePaymentsRefresh,
 } from './projects-data';
+import { useRequestKey } from '../money/request-key';
 
 /*
  * Оплаты по проекту — транши (задача 2.26, часть 2; ТЗ «Оплата по проекту траншами», «Окно оплаты»;
@@ -112,42 +114,6 @@ export const payAction = (p: {
   },
 });
 
-function Footer({
-  t,
-  label,
-  icon,
-  busy,
-  danger = false,
-  onClose,
-  onOk,
-}: {
-  t: Translate;
-  label: string;
-  icon?: IconName;
-  busy: boolean;
-  danger?: boolean;
-  onClose: () => void;
-  onOk: () => void;
-}) {
-  return (
-    <>
-      <button type="button" className={buttonClass('ghost')} onClick={onClose}>
-        {t('btn.cancel')}
-      </button>
-      <button
-        type="button"
-        data-pt-ok=""
-        className={buttonClass(danger ? 'danger' : 'cta')}
-        disabled={busy}
-        onClick={onOk}
-      >
-        {icon ? <Icon name={icon} size="sm" /> : null}
-        {label}
-      </button>
-    </>
-  );
-}
-
 /** Отказ сервера — под полем, если он про поле, иначе — всплывающим сообщением. */
 function useFail(setErrors: (e: Errors) => void) {
   const toast = useToast();
@@ -159,19 +125,6 @@ function useFail(setErrors: (e: Errors) => void) {
       return setErrors({ [field]: message });
     toast(message, { bad: true });
   };
-}
-
-function FilesInput({ control, onPick }: { control: object; onPick: (files: File[]) => void }) {
-  return (
-    <input
-      {...control}
-      type="file"
-      multiple
-      data-pt-files=""
-      className={inputClass({ file: true })}
-      onChange={(e) => onPick([...(e.target.files ?? [])])}
-    />
-  );
 }
 
 /* ───────────── Блок карточки «Оплаты» ───────────── */
@@ -429,6 +382,7 @@ export function ProjectPayDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const requestKey = useRequestKey(open);
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -465,6 +419,7 @@ export function ProjectPayDialog({
       date: paidOn,
       note: note.trim(),
       files: picked.length + links.length,
+      requestKey,
     });
     const saved = res.ok ? ProjectSaved.safeParse(res.data) : null;
     if (res.ok && saved?.success) {
@@ -493,12 +448,13 @@ export function ProjectPayDialog({
       title={t('proj.pay.title')}
       sub={t('proj.pay.sub', { name: project.name, cp: project.contractor })}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-pt-ok"
           label={t('proj.pay.ok')}
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -569,7 +525,8 @@ export function ProjectPayDialog({
                     picked={links}
                     onChange={setLinks}
                   />
-                  <FilesInput
+                  <FilesPickInput
+                    attr="data-pt-files"
                     control={control}
                     onPick={(files) => {
                       setPicked(files);
@@ -922,12 +879,13 @@ export function ProjectPaymentEditDialog({
         date: formatDateRu(p.date),
       })}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-pt-ok"
           label={t('btn.save')}
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -1003,7 +961,8 @@ export function ProjectPaymentEditDialog({
               error={errors.files}
             >
               {(control) => (
-                <FilesInput
+                <FilesPickInput
+                  attr="data-pt-files"
                   control={control}
                   onPick={(files) => {
                     setPicked(files);
@@ -1091,14 +1050,15 @@ export function ProjectPaymentDeleteDialog({
         date: formatDateRu(p.date),
       })}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-pt-ok"
           label={t('fin.del.ok')}
           icon="trash"
           danger
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >

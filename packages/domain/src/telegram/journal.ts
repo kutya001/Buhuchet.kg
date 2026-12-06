@@ -66,7 +66,16 @@ export const JOURNAL_KINDS = [
 export type JournalKind = (typeof JOURNAL_KINDS)[number];
 
 /** Статусы строки журнала: отправленного («Отправлено», «Ожидает», «Ошибка») и полученного. */
-export const JOURNAL_STATUSES = ['sent', 'pending', 'error', 'new', 'done', 'unknown'] as const;
+export const JOURNAL_STATUSES = [
+  'sent',
+  'pending',
+  'error',
+  // «Устарело» — ждало дольше суток и уже не отправляется (аудит 06.12.2026, Н-47).
+  'stale',
+  'new',
+  'done',
+  'unknown',
+] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
 
 /** Ключ словаря с подписью вида: у отправок — прежний `telegram.kind.*`, у остальных — `tgadm.kind.*`. */

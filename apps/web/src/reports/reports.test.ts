@@ -1,4 +1,4 @@
-import { defaultUiTexts } from '@buhuchet/domain';
+import { defaultUiTexts, reportMoneyHeld } from '@buhuchet/domain';
 import type { ReportHistoryEntry, ReportRow } from '@buhuchet/shared';
 import type { ActionEntry, ActionItem, ShellModule } from '@buhuchet/ui';
 import { describe, expect, it, vi } from 'vitest';
@@ -539,6 +539,15 @@ describe('массовые «Не требуется» и «Сменить от�
     expect(naSkipWhy(submitted, true)).toBeNull();
     expect(naSkipWhy(submitted, false)).toBe('done');
     expect(naSkipWhy({ ...submitted, confirmedAt: '2026-10-20T10:00:00Z' }, true)).toBe('done');
+  });
+
+  it('Н-8: отчёт с оплатой или разнесённым поступлением — «есть оплата» (ТЗ П4, прототип v196 repNaMoney)', () => {
+    expect(naSkipWhy(report({ paid: 100_00 }), true)).toBe('money');
+    expect(naSkipWhy(report({ receivedFor: 50_00 }), true)).toBe('money');
+    // Порядок причин — как у прототипа: сданный окончательно — «сдан», даже с оплатой.
+    expect(naSkipWhy(report({ status: 'submitted', paid: 100_00 }), false)).toBe('done');
+    expect(reportMoneyHeld({ paid: 300, receivedFor: 700 })).toBe(700);
+    expect(reportMoneyHeld({ paid: 0, receivedFor: 0 })).toBe(0);
   });
 
   it('«Сменить ответственного»: пропускаются прежняя версия и контрагент в архиве', () => {

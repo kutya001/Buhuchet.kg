@@ -236,6 +236,12 @@ export const ADMIN_ACCOUNT_CARD_TEXTS = {
     ru: 'Сообщения бота простым текстом: выключено',
     section: S,
   },
+  // «Бот остановлен» (ТЗ «Доработки 06.12.2026», П15; прототип v196 `tgStopSet`).
+  'accounts.card.hist.bot_stopped': {
+    ru: 'Бот остановлен: напоминания в Telegram не доходят',
+    section: S,
+  },
+  'accounts.card.hist.bot_started': { ru: 'Бот запущен снова: Telegram привязан', section: S },
   'accounts.card.hist.blocked': { ru: 'Заблокирован', section: S },
   'accounts.card.hist.unblocked': { ru: 'Разблокирован', section: S },
   'accounts.card.hist.login_unlock': { ru: 'Вход разблокирован', section: S },

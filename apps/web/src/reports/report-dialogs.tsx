@@ -21,9 +21,10 @@ import {
   RecordChangedNotice,
   useToast,
 } from '@buhuchet/ui';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { api, callApi } from '../api-client';
 import { InfoTip } from '../kpi/kpi-table';
+import { dueGuard } from './manual-due-model';
 import { useErrorText, useT } from '../l10n/provider';
 import { ContractorSelect } from '../shell/contractor-select';
 import type { Translate } from '../l10n/translate';
@@ -297,6 +298,8 @@ export function ManualReportDialog({
   const [event, setEvent] = useState(initial.event);
   const [due, setDue] = useState(initial.due);
   const [dueTouched, setDueTouched] = useState(false);
+  // Ответ о сроке — только на последний запрос и пока срок не вписали руками (аудит 06.12, Н-15).
+  const guard = useRef(dueGuard()).current;
   const [reason, setReason] = useState(initial.reason);
   // Срок после переноса с нерабочего дня — для вида и даты, по которым посчитан (прототип `offTxt`).
   const [shift, setShift] = useState<{ key: string; date: string } | null>(null);
@@ -308,13 +311,14 @@ export function ManualReportDialog({
   /** Срок разового вида от даты события — с сервера, пока срок не меняли руками (прототип evDue). */
   const computeDue = async (code: string, date: string, contractorId: string) => {
     if (!contractorId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    const ticket = guard.start();
     const res = await callApi(() =>
       api.api.reports['manual-due'].$get({
         query: { contractorId, reportTypeCode: code, eventDate: date },
       }),
     );
     const next = res.ok ? (res.data as { due?: string | null }).due : null;
-    if (next) setDue(next);
+    if (next && guard.accept(ticket)) setDue(next);
   };
 
   // «21.11.2026 — нерабочий день: срок будет 23.11.2026» под сроком: перенос — по календарю сервера.
@@ -340,6 +344,7 @@ export function ManualReportDialog({
   const pickType = (code: string) => {
     setTypeCode(code);
     setDueTouched(false);
+    guard.reset();
     clear('reportTypeCode', 'month', 'eventDate');
     if (options.types.find((x) => x.code === code)?.oneOff) void computeDue(code, event, cp);
   };
@@ -528,6 +533,7 @@ export function ManualReportDialog({
               onChange={(e) => {
                 setDue(e.target.value);
                 setDueTouched(true);
+                guard.touch();
                 clear('due');
               }}
             />

@@ -7,7 +7,7 @@ import {
   messageTemplates,
   productionCalendarEntries,
   readTelegramGroup,
-  telegramChat,
+  telegramChatsFor,
   telegramDigestOrgs,
   orgSubscriptionClosed,
   withOrgContext,
@@ -65,7 +65,7 @@ import type { Job, JobContext } from '../../deps';
 import { refreshOrgWidgets } from './widget';
 import { scopeSqlOf } from '../contractors/common';
 import { serverTexts } from '../l10n/texts';
-import { sendOrgOutbox, type Pause } from './outbox';
+import { sendQueue, type Pause } from './outbox';
 import { botReportNames, botReportRow, botSiteUrl, reportTableTexts } from './staff-view';
 
 /*
@@ -73,8 +73,9 @@ import { botReportNames, botReportRow, botSiteUrl, reportTableTexts } from './st
  * docs/decisions.md, п. Б-5): каждую минуту задача спрашивает базу, каким организациям пора — время
  * сводки из «Моей организации» по их часовому поясу наступило, «Напоминания в Telegram» включены, есть
  * привязанный Telegram, а за этот день ещё не собрано. Для такой организации в одной транзакции —
- * отметка дня, данные, одно сообщение каждому, у кого есть что сказать (ключ «человек + день»), и сразу
- * отправка. Повторный запуск в тот же день ничего не добавляет.
+ * отметка дня, данные, одно сообщение каждому, у кого есть что сказать (ключ «человек + день»); собранное
+ * всеми организациями сразу уходит одним отправителем очереди (аудит 06.12.2026, Н-50). Повторный запуск
+ * в тот же день ничего не добавляет.
  *
  * Следом за сообщением дня — сообщения с кнопками (поток Т, задача Т2; прототип v97 `tgStaffList`): по
  * одному на каждый свой несданный отчёт из напоминания, сначала самые срочные, не больше 10 («В работе»,
@@ -121,6 +122,8 @@ export function reminderReports(
     open: OPEN_REPORT_STATUSES.has(r.status),
     // Как в прототипе (главная, «Оплатить на неделе»): только отчёты с суммой к уплате больше нуля.
     unpaid: r.amount !== null && r.amount > r.paid,
+    // «Уплата» без суммы — «Укажите сумму к уплате» (аудит 06.12, Н-9; ТЗ П5).
+    noSum: r.act === 'pay' && r.amount === null,
     responsibleId: r.responsibleId,
     remindDays: r.remindDays,
     waitingSince: r.waitingSince,
@@ -279,17 +282,39 @@ export async function buildDailyReminders(
     return debts;
   };
   const out: OutboxMessage[] = [];
+  // Привязанные Telegram получателей — одним запросом (аудит 06.12.2026, Н-52).
+  const chats = await telegramChatsFor(
+    tx,
+    messages.map((m) => byEmployee.get(m.employeeId)!.userId),
+  );
   for (const m of messages) {
     const e = byEmployee.get(m.employeeId)!;
-    const chat = await telegramChat(tx, e.userId);
+    const chat = chats.get(e.userId);
     if (!chat) continue;
     const key = `reminders:${e.userId}:${day}`;
+    // «Укажите сумму к уплате» (аудит 06.12, П5) — отдельным сообщением перед сообщением дня, как
+    // `tgStaffList` прототипа v196; в сообщении дня его строки нет.
+    const noSum = m.lines.filter((l) => l.key === 'tgNoSum');
+    const dayMsg = { ...m, lines: m.lines.filter((l) => l.key !== 'tgNoSum') };
+    if (noSum.length) {
+      out.push({
+        userId: e.userId,
+        chatId: chat.chatId,
+        kind: 'reminders',
+        text: withOrganization(
+          reminderText({ lines: noSum }, texts, null),
+          data.orgName,
+          chat.shared,
+        ),
+        dedupeKey: `${key}:nosum`,
+      });
+    }
     // Сообщение дня: с отчётами — таблицами по разделам, простой текст — прежние строки; под таблицами
     // вместо ссылки в тексте — кнопка «Открыть отчёты на сайте» (если сайт по https). Не собралось —
     // прежним текстом.
-    const morning = m.lines.length
+    const morning = dayMsg.lines.length
       ? morningTables(
-          m.lines,
+          dayMsg.lines,
           (item, pay) => botReportRow(rows.get(item.id)!, item, pay, day, tr),
           {
             over: tpl('tgSecOver'),
@@ -308,7 +333,7 @@ export async function buildDailyReminders(
         )
       : null;
     const weekUrl = botSiteUrl(site.deps, '/app/reports/week');
-    const rest = m.lines.filter((l) => !TABLE_LINES.includes(l.key));
+    const rest = dayMsg.lines.filter((l) => !TABLE_LINES.includes(l.key));
     const tables: BotMessage | null = morning && {
       heading: withOrganization(
         tpl('tgMornHead', { день: botDayWords(day, weekdayMondayFirst(day), tr) }),
@@ -319,7 +344,7 @@ export async function buildDailyReminders(
       ...(rest.length ? { text: reminderText({ lines: rest }, texts, null) } : {}),
       tables: morning.tables,
       plain: withOrganization(
-        reminderText(m, texts, weekUrl ? null : link),
+        reminderText(dayMsg, texts, weekUrl ? null : link),
         data.orgName,
         chat.shared,
       ),
@@ -341,12 +366,12 @@ export async function buildDailyReminders(
         message: tables,
         dedupeKey: key,
       });
-    } else if (m.lines.length) {
+    } else if (dayMsg.lines.length) {
       out.push({
         userId: e.userId,
         chatId: chat.chatId,
         kind: 'reminders',
-        text: withOrganization(reminderText(m, texts, link), data.orgName, chat.shared),
+        text: withOrganization(reminderText(dayMsg, texts, link), data.orgName, chat.shared),
         dedupeKey: key,
       });
     }
@@ -585,7 +610,6 @@ export function telegramRemindersJob(baseUrl: string, pause?: Pause): Job {
           });
           if (n === null) continue;
           queued += n;
-          if (n) await sendOrgOutbox(ctx, orgId, pause ? { pause } : {});
           // Виджеты «Мои отчёты на неделю» (задача Т9) — свежий список без нового сообщения. Сбой
           // обновления не отменяет напоминаний: они уже в очереди.
           try {
@@ -601,7 +625,20 @@ export function telegramRemindersJob(baseUrl: string, pause?: Pause): Job {
           );
         }
       }
-      if (queued) ctx.logger.info({ job: 'telegram.reminders', queued }, 'напоминания за день');
+      if (queued) {
+        ctx.logger.info({ job: 'telegram.reminders', queued }, 'напоминания за день');
+        // Собранное всех организаций уходит одним отправителем очереди: разные чаты одновременно, в
+        // пределах Telegram (аудит 06.12.2026, Н-50). Занят — разошлёт тот, кто занял, или следующая
+        // минута расписания.
+        try {
+          const { failed: unsent } = await sendQueue(ctx, pause ? { pause } : {});
+          if (unsent.length) {
+            ctx.logger.warn({ job: 'telegram.reminders', unsent }, 'напоминания отправит очередь');
+          }
+        } catch (err) {
+          ctx.logger.warn({ job: 'telegram.reminders', err }, 'напоминания отправит очередь');
+        }
+      }
       if (failed.length) {
         throw new Error(`telegram.reminders: не собраны напоминания организаций: ${failed.length}`);
       }

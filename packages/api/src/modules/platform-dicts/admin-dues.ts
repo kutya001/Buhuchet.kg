@@ -6,6 +6,7 @@ import {
   adminCalendarDelete,
   claimDuesRecalc,
   cleanupDuesRecalcs,
+  ensureScheduleRecalc,
   DUES_RECALC_ATTEMPTS,
   dictValueTakenField,
   dueCatalog,
@@ -75,6 +76,7 @@ export async function redueTexts(deps: JobContext): Promise<CatalogRedueTexts> {
   return {
     byType: t('pdicts.dues.reason.type'),
     byCalendar: t('pdicts.dues.reason.calendar'),
+    bySchedule: t('pdicts.dues.reason.schedule'),
     byStatus: t('report.reason.due_status'),
     byStatusDropped: t('report.reason.due_catalog_dropped'),
     byCatalog: t('report.reason.due_catalog'),
@@ -292,6 +294,8 @@ export const duesRecalcJob: Job = {
   lookbackMinutes: 5,
   async run(ctx) {
     await cleanupDuesRecalcs(ctx.db, 30);
+    // Исправление по аудиту 06.12 (Н-7) — один раз, следующим проходом (строка моложе JOB_OLDER_THAN_SECONDS).
+    await ensureScheduleRecalc(ctx.db);
     const until = Date.now() + JOB_MS;
     while (Date.now() < until) {
       const task = await claimDuesRecalc(ctx.db, {

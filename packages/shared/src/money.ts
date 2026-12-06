@@ -270,6 +270,11 @@ export const ReceiptRequest = z.strictObject({
     .max(RECEIPT_ROWS_MAX)
     .default([]),
   files: z.number().int().min(0).max(MONEY_FILES_MAX).default(0),
+  /**
+   * Ключ повтора от окна (аудит 06.12, Н-4 и Н-82): повтор с тем же ключом не пишет вторую запись, а
+   * отвечает первой; ключ в ответах и истории не возвращается.
+   */
+  requestKey: Uuid.optional(),
 });
 export type ReceiptRequest = z.input<typeof ReceiptRequest>;
 
@@ -281,12 +286,21 @@ export type ReceiptSaved = z.infer<typeof ReceiptSaved>;
  * сколько файлов окно загрузит или привяжет к оплате после сохранения (у контрагента с «Файл при оплате
  * налога: обязательно требовать» без файла оплата не сохраняется).
  */
+/** Счёт с деньгами контрагента: организации ('org') или виртуальный счёт сотрудника. */
+export const MoneyAccountId = z.union([z.literal('org'), Uuid]);
+export type MoneyAccountId = z.infer<typeof MoneyAccountId>;
+
 export const PaymentRequest = z.strictObject({
   version: RecordVersion,
   amount: Positive,
   date: IsoDate,
   self: z.boolean().default(false),
   files: z.number().int().min(0).max(MONEY_FILES_MAX).default(0),
+  /**
+   * «Со счёта» (аудит 06.12, Н-81; прототип v196 payDlg): счёт с деньгами контрагента — 'org' или
+   * сотрудник. Не задан — счёт по умолчанию (`cpPayAcc`); при «Оплатил контрагент сам» не нужен.
+   */
+  account: MoneyAccountId.nullable().default(null),
 });
 export type PaymentRequest = z.input<typeof PaymentRequest>;
 

@@ -2,6 +2,7 @@ import {
   bishkekDate,
   bishkekTime,
   formatDateRu,
+  outboxResultTextKey,
   SECURITY_NOTICE_DEFS,
   SECURITY_NOTICES,
   type SessionEndReason,
@@ -52,6 +53,10 @@ function changeText(t: Translate, c: HistoryChange): string | null {
   // «Сообщения простым текстом» в «Мой профиль» (прототип profile.js, `#pf-tgplain`).
   if (c.field === 'telegramPlain' && typeof c.to === 'boolean') {
     return t(c.to ? 'accounts.card.hist.tg_plain_on' : 'accounts.card.hist.tg_plain_off');
+  }
+  // «Бот остановлен» и «Бот запущен снова» (П15, аудит Н-46; прототип v196 `tgStopSet`).
+  if (c.field === 'botStopped' && typeof c.to === 'boolean') {
+    return t(c.to ? 'accounts.card.hist.bot_stopped' : 'accounts.card.hist.bot_started');
   }
   // Блокировка сотрудника владельцем: `active` false — заблокирован.
   if (c.field === 'active' && typeof c.to === 'boolean') {
@@ -156,7 +161,8 @@ export function sessionEndText(t: Translate, reason: SessionEndReason | null): s
 /** «Ошибка» сообщения бота: подпись кода итога из словаря или ответ Telegram (как журнал «Телеграм»). */
 export function telegramErrorText(t: Translate, error: string | null): string {
   if (!error) return t('tgadm.st.error');
-  return error === 'recipient_unlinked' ? t('tgadm.err.unlinked') : error;
+  const key = outboxResultTextKey(error);
+  return key ? t(key) : error;
 }
 
 /** Адрес карточки пользователя на странице «Учётные записи»: `#accounts/<логин>` (прототип admCardRoute). */

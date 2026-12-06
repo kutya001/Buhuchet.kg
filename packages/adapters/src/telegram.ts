@@ -536,7 +536,8 @@ export function createTelegramBotApi(options: {
       const data = await call<boolean>('setWebhook', {
         url,
         secret_token: secretToken,
-        allowed_updates: ['message', 'callback_query'],
+        // `my_chat_member` — бота удалили из группы (Т8) и человек заблокировал или запустил бота (Н-46).
+        allowed_updates: ['message', 'callback_query', 'my_chat_member'],
       });
       if (!data.ok) throw new Error(`Telegram setWebhook: ${data.description ?? data.error_code}`);
     },

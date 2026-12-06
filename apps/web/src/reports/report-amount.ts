@@ -167,3 +167,12 @@ export function withTaxFill(
   }
   return next;
 }
+
+/**
+ * Сумма к уплате меньше уже оплаченного (аудит 06.12, Н-10; ТЗ «Доработки 06.12.2026», П6; прототип
+ * v196 `sumDlg`): окно предупреждает «Уже оплачено N сом, излишек станет переплатой», сохранить можно.
+ */
+export function amountBelowPaid(form: AmountForm, paid: Tyiyn): boolean {
+  const amount = valueOf(form.amount);
+  return paid > 0 && amount !== null && !Number.isNaN(amount) && amount < paid;
+}

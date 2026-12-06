@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Команда базы (миграции, наполнение) с повтором после паузы, если она упала из-за соединения с пулом
-// Supabase, а не из-за самой миграции (аудит 06.12, Н-71; docs/typical-mistakes.md № 115). 05.12 так
+// Supabase, а не из-за самой миграции (аудит 06.12, Н-71; docs/typical-mistakes.md № 116). 05.12 так
 // упали 3 из 60 запусков «Migrate test»: «(ECHECKOUTTIMEOUT) unable to check out connection from the
 // pool» на входе и «write CONNECTION_CLOSED» посреди наполнения — после него postgres.js роняет процесс
 // своей ошибкой, поэтому повтор — всей командой, отдельным процессом.

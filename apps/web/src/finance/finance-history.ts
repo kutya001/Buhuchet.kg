@@ -128,6 +128,14 @@ export function operationCreatedText(
     }
     case 'corr': {
       const receipt = valueOf(changes, 'receipt', 'to');
+      // Исправление по аудиту 06.12 — не к поступлению: «Обратная запись −X: причина».
+      if (typeof receipt !== 'string') {
+        const note = valueOf(changes, 'note', 'to');
+        return t('fin.hist.correction', {
+          amount: signedSom(amount),
+          reason: typeof note === 'string' ? note : '—',
+        });
+      }
       return t('fin.hist.corr', {
         date: typeof receipt === 'string' ? formatDateRu(receipt) : '—',
         amount: signedSom(amount),
