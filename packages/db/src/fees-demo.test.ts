@@ -60,6 +60,47 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     expect(await count()).toEqual({ payments: 443, allocations: 443 });
   });
 
+  it('стенд с оплатами до v197: сумма первого месяца исправляется, пока оплату никто не менял', async () => {
+    // До v197 первый месяц обслуживания 2025 года был оплачен полной ставкой: f258 — 7 500 сом,
+    // теперь — 6 290 (пропорционально дням); f273 — 13 500 и 2 177, но её изменили на стенде.
+    const old = async (id: string, amount: number, version: number) => {
+      await db.admin.db
+        .update(feePayments)
+        .set({ amount, version })
+        .where(eq(feePayments.id, demoId('fee_payment', id)));
+      await db.admin.db
+        .update(feeAllocations)
+        .set({ amount })
+        .where(eq(feeAllocations.paymentId, demoId('fee_payment', id)));
+    };
+    const amounts = async (id: string) => {
+      const [p] = await db.admin.db
+        .select({ amount: feePayments.amount })
+        .from(feePayments)
+        .where(eq(feePayments.id, demoId('fee_payment', id)));
+      const allocs = await db.admin.db
+        .select({ amount: feeAllocations.amount })
+        .from(feeAllocations)
+        .where(eq(feeAllocations.paymentId, demoId('fee_payment', id)));
+      return [p?.amount, ...allocs.map((a) => a.amount)];
+    };
+    try {
+      await old('f258', 750_000, 1);
+      await old('f273', 1_350_000, 2);
+      // Без --update наполнение только досоздаёт недостающее.
+      await seedAll(db.admin.db, { update: false, demo: true });
+      expect(await amounts('f258')).toEqual([750_000, 750_000]);
+      await seedAll(db.admin.db, { update: true, demo: true });
+      expect(await amounts('f258')).toEqual([629_000, 629_000]);
+      expect(await amounts('f273')).toEqual([1_350_000, 1_350_000]);
+      expect(await count()).toEqual({ payments: 443, allocations: 443 });
+    } finally {
+      // Следующий тест считает долги по демо-данным.
+      await old('f258', 629_000, 1);
+      await old('f273', 217_700, 1);
+    }
+  });
+
   it('«Должники» на день выгрузки — как в прототипе: 4 контрагента, 151 000 сом', async () => {
     const summary = await inDemo((tx) =>
       contractorSummary(tx, {

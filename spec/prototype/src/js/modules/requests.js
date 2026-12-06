@@ -130,7 +130,7 @@ const reqLink=r=>`https://buhuchet.kg/#reqs.all/${r.no}`;
 const reqBellTxt=t=>t.replace(/\s*Открыть:[\s\S]*$/,'').replace(/[\s:.]+$/,'');
 function reqTell(r,ev,text){const u=r.oid===ORG.id?EM[r._cb]:null,t=tplFill(REQ_TPL[ev],{номер:r.no,ответ:reqClip(text,120),причина:reqClip(text,160),ссылка:reqLink(r)});
   if(u&&u.active!==false)bellPut(u.id,{kind:'req',ev:'req_'+ev,open:{k:'request',id:r.id},text:reqBellTxt(t),key:bellOnce(`req_${ev}:${r.id}`)});
-  const tgOn=u?u.tg&&tgNotifyOn(u,'req'):true;if(tgOn)TG_LOG.unshift({id:TG_LOG.length+1,at:nowStamp(),to:u?u.short+' '+u.tg:reqWho(r._cb),org:r.org,kind:'Ответ на запрос',txt:t,st:'Ожидает',tries:0,err:''})}
+  const tgOn=u?tgLive(u)&&tgNotifyOn(u,'req'):true;if(tgOn)TG_LOG.unshift({id:TG_LOG.length+1,at:nowStamp(),to:u?u.short+' '+u.tg:reqWho(r._cb),org:r.org,kind:'Ответ на запрос',txt:t,st:'Ожидает',tries:0,err:''})}
 function reqTellAdm(r,ev,text){const t=ev==='new'?tplFill('tgReqNew',{номер:r.no,вид:REQ_KINDS[r.kind],организация:r.org,тема:reqClip(r.topic,100),ссылка:reqLink(r)}):tplFill('tgReqReply',{номер:r.no,организация:r.org,начало:reqClip(text,120),ссылка:reqLink(r)});
   bellPut('admin',{kind:'req',ev:'req_adm_'+ev,open:{k:'request',id:r.id},text:reqBellTxt(t),key:bellOnce(`req_adm_${ev}:${r.id}`)});
   TG_LOG.unshift({id:TG_LOG.length+1,at:nowStamp(),to:ev!=='new'&&r.lead?'Администратор платформы (ведёт запрос)':'Администраторы платформы',org:r.org,kind:ev==='new'?'Новый запрос':'Ответ автора в запросе',txt:t,st:'Ожидает',tries:0,err:''})}

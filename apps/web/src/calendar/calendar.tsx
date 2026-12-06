@@ -676,7 +676,9 @@ export function Calendar({
     return () => ro.disconnect();
   }, [fit]);
 
-  if (!st) return <div data-cal-loading="" className="min-h-[200px]" />;
+  // Пока нет настроек вида — заглушка «грузится»: «Показать как» и «Перейти» ждут календарь, а не
+  // выбрасывают его облачка (docs/typical-mistakes.md № 81).
+  if (!st) return <div data-cal-loading="" className="min-h-[200px]" aria-busy="true" />;
 
   const onWeek = (ws: IsoDate) => act.toggleSel({ from: ws, to: addDays(ws, 6) });
   const onMonth = (m: string) => act.toggleSel({ from: `${m}-01`, to: lastDayOf(m) }, true);

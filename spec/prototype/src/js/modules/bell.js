@@ -49,9 +49,9 @@ function bellFix(r){if(!r||!bellTo(r.resp,'regtasks'))return;
 const bellDayAt=()=>{const a=tgnAt(),n=bishkekNow().hm;return TODAY+' '+(a<n?a:n)};
 const bellWd=iso=>D(iso).getUTCDay()||7;
 function bellDayText(m){const pl=(n,a,b,c)=>`${n} ${plural(n,a,b,c)}`,today=[m.td.length?pl(m.td.length,'отчёт','отчёта','отчётов'):'',m.pay.length?pl(m.pay.length,'оплата','оплаты','оплат'):''].filter(Boolean);
-  return `Сроки на сегодня: ${today.join(', ')||'нет'}${m.ov.length?`; просрочено ${m.ov.length}`:''}${m.bf.length?`; скоро ${m.bf.length}`:''}`}
+  return `Сроки на сегодня: ${today.join(', ')||'нет'}${m.ov.length?`; просрочено ${m.ov.length}`:''}${m.bf.length?`; скоро ${m.bf.length}`:''}${m.ns&&m.ns.length?`; укажите сумму к уплате: ${m.ns.length}`:''}`}
 function bellStaffDay(u){const at=bellDayAt(),m=tgMine(u);
-  if(m.mine.length||m.pay.length)bellPut(u.id,{kind:'reports',ev:'day_dues',need:'repView',open:{k:'reports_day',id:TODAY},text:bellDayText(m),key:'day_dues:'+TODAY,at},true);
+  if(m.mine.length||m.pay.length||m.ns.length)bellPut(u.id,{kind:'reports',ev:'day_dues',need:'repView',open:{k:'reports_day',id:TODAY},text:bellDayText(m),key:'day_dues:'+TODAY,at},true);
   if(can('repConfirm')){const w=repWaitList().filter(r=>!tgConfOwn(r)&&!CPM[r.cp].archived).length;
     if(w)bellPut(u.id,{kind:'reports',ev:'conf_wait',need:'repConfirm',open:{k:'reports_tab',id:'wait'},text:`Ждут подтверждения сдачи: ${w}`,key:'conf_wait:'+TODAY,at},true)}
   if(tgIsBoss(u)&&tgNotifyOn(u,'week')&&bellWd(TODAY)===tgnWeekDay()){const W=tgWeekRows(),sub=W.rows.reduce((a,x)=>a+x.sub,0),ov=W.rows.reduce((a,x)=>a+x.over,0),debt=tgDebtors().length;
