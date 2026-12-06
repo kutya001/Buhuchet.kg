@@ -20,7 +20,7 @@ B2B SaaS для бухгалтерских аутсорсинговых орга
 - `pnpm setup:local` — PostgreSQL и MinIO в Docker, миграции, наполнение, корзина (нужен `.env`: `cp .env.example .env`).
 - `pnpm dev` — сайт на http://localhost:3000 (API — /api, «здоровье» — /health).
 - `pnpm check` — типы, линтер, переносимость, карта приёмки, все тесты. **Готово только когда он зелёный** (кроме короткого пути для правки только лендинга, `docs/decisions.md` п. О-5).
-- `pnpm test`, `pnpm test:coverage` (порог 80 % для domain и api), `pnpm test:e2e` (против запущенного сайта, `E2E_BASE_URL`).
+- `pnpm test`, `pnpm test:coverage` (порог 80 % для domain, api и adapters), `pnpm test:e2e` (против запущенного сайта, `E2E_BASE_URL`).
 - `pnpm db:generate` (миграция из схемы), `pnpm db:migrate`, `pnpm db:seed [--update]`.
 - `pnpm db:create-org --name … --inn … --owner-fio … --owner-login …` и `pnpm db:create-admin --login …` — организация с владельцем и администратор платформы с временным паролем (до Админки).
 - `pnpm check:portability`, `pnpm check:acceptance`, `pnpm check:retired` (убранный текст словаря записан в `RETIRED.uiTexts`), `pnpm format`; `pnpm typecheck:e2e` и `pnpm check:e2e-list` — типы и загрузка сквозных тестов (входят в `pnpm check`).
