@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { fixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
@@ -425,6 +426,100 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
       version: saved.version + 1,
     });
     expect([endAgain.status, await errorCode(endAgain)]).toEqual([409, 'assignment_ended']);
+  });
+
+  it('новая периодичность или срок в назначении: отчёт с деньгами или файлом не удаляется, сохранение проходит (п. О-150)', async () => {
+    // Как случай стенда 05.12.2026 у «Снять назначение» (п. О-142): удаление отчёта с разнесённым
+    // поступлением останавливала база (money_allocations_report_fk), «Сохранить» отвечал 500, а файл отчёта
+    // оставался без записи. Правило — то же: «Сдан», «Оплачено», деньги и файлы держат отчёт.
+    const connect = await apiRequest(f.app, 'POST', '/api/org-report-types/connect', owner, {
+      connect: ['opu'],
+      disconnect: [],
+    });
+    expect(connect.status, await connect.clone().text()).toBe(200);
+    const cp = await contractor(f.a.orgId, 'ОсОО «Свой срок»', '03744097401863', employee('acc-a'));
+    const created = await assign(owner, {
+      contractorId: cp,
+      reportTypeCode: 'opu',
+      rate: null,
+      fromMonth: '2026-10-01',
+      ownPeriod: 'M',
+      ownDay: 25,
+      ownMonth: 1,
+    });
+    expect(created.status, await created.clone().text()).toBe(201);
+    const saved = AssignmentSaved.parse(await created.json());
+    const before = await reportsOf(cp, 'opu');
+    // Октябрь и ноябрь — текущий и следующий месяц, сроки 25-го (25.10 — воскресенье, 25.11 — среда).
+    expect(before.map((r) => [r.periodStart, r.dueDate])).toEqual([
+      ['2026-10-01', '2026-11-25'],
+      ['2026-11-01', '2026-12-25'],
+    ]);
+    const [oct, nov] = before;
+
+    // Октябрь: часть поступления разнесена на отчёт; ноябрь пока без движения.
+    const [receipt] = await f.t.admin.db
+      .insert(schema.moneyOperations)
+      .values({
+        orgId: f.a.orgId,
+        contractorId: cp,
+        kind: 'in' as const,
+        amount: 50_000,
+        total: 50_000,
+        opDate: '2026-10-16',
+        holderKind: 'org' as const,
+      })
+      .returning({ id: schema.moneyOperations.id });
+    await f.t.admin.db
+      .insert(schema.moneyAllocations)
+      .values({ orgId: f.a.orgId, operationId: receipt!.id, reportId: oct!.id, amount: 50_000 });
+    const patch = (body: Record<string, unknown>) =>
+      apiRequest(f.app, 'PATCH', `/api/assignments/${saved.id}`, owner, body);
+    const first = await patch({ ownDay: 20, version: saved.version });
+    expect(first.status, await first.clone().text()).toBe(200);
+    const afterFirst = await reportsOf(cp, 'opu');
+    // Октябрь с деньгами остался той же записью и получил новый срок; ноябрь удалён и создан заново.
+    expect(afterFirst.map((r) => [r.periodStart, r.dueDate])).toEqual([
+      ['2026-10-01', '2026-11-20'],
+      ['2026-11-01', '2026-12-21'],
+    ]);
+    expect(afterFirst[0]!.id).toBe(oct!.id);
+    expect(afterFirst[1]!.id).not.toBe(nov!.id);
+    const deleted = await f.t.admin.db
+      .select({ entityId: schema.auditLog.entityId, reason: schema.auditLog.reason })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.entity, 'report'), eq(schema.auditLog.action, 'delete')));
+    expect(deleted.filter((h) => h.entityId === oct!.id)).toEqual([]);
+    expect(deleted.filter((h) => h.entityId === nov!.id)).toEqual([
+      {
+        entityId: nov!.id,
+        reason: 'В назначении изменены периодичность или срок — отчёт создан заново',
+      },
+    ]);
+
+    // Новый ноябрь: свой файл отчёта — тоже движение; квартальная периодичность его не удаляет.
+    const fileId = randomUUID();
+    await f.t.admin.db.insert(schema.files).values({
+      id: fileId,
+      orgId: f.a.orgId,
+      sourceKind: 'report',
+      sourceId: afterFirst[1]!.id,
+      contractorId: cp,
+      name: 'ОПУ за ноябрь.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 10,
+      storageKey: `org/${f.a.orgId}/files/${fileId}`,
+      state: 'ready',
+      createdBy: f.people['acc-a']!.userId,
+    });
+    const second = await patch({
+      ownPeriod: 'Q',
+      ownDay: 15,
+      version: AssignmentSaved.parse(await first.json()).version,
+    });
+    expect(second.status, await second.clone().text()).toBe(200);
+    // Оба месячных отчёта остаются (их доводят вручную); октябрь занят — IV квартал не создаётся.
+    expect((await reportsOf(cp, 'opu')).map((r) => r.id)).toEqual([oct!.id, afterFirst[1]!.id]);
   });
 
   it('задача по расписанию: недостающие отчёты во всех организациях, повтор не создаёт дублей', async () => {
