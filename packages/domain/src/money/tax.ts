@@ -119,8 +119,29 @@ export function schedulePayDue(parts: readonly SchedulePart[], fallback: IsoDate
 }
 
 /**
+ * Срок оплаты отчёта при пересчёте сроков (аудит 06.12, Н-7): у вида с оплатой долями и указанной суммой —
+ * первого неоплаченного платежа, как после оплаты (`syncPaymentState`); иначе — срок по правилу `payDue`.
+ * Без этого пересчёт (календарь, правило вида, статус, назначение) возвращал срок к первому платежу,
+ * и после первой доли появлялась ложная «Оплата просрочена».
+ */
+export function installmentPayDue(
+  installments: readonly (readonly [number, number])[] | null,
+  r: { act: ReportAct; periodStart: IsoDate; sum: Tyiyn | null; paid: Tyiyn },
+  payDue: IsoDate | null,
+  calendar: ProductionCalendar,
+): IsoDate | null {
+  if (payDue === null || r.sum === null || !hasTaxSum(r.act)) return payDue;
+  if (!installments || installments.length < 2) return payDue;
+  const year = Number(r.periodStart.slice(0, 4));
+  const dues = scheduleDues(installments, year, payDue, calendar);
+  return schedulePayDue(paymentSchedule(r.sum, r.paid, dues), payDue);
+}
+
+/**
  * Оплата просрочена (прототип `payOverdue`): не оплачено или оплачено частично, сумма больше 0, срок
- * оплаты прошёл; у приостановленного контрагента и у заменённой уточнённой версии просрочки нет.
+ * оплаты прошёл; у приостановленного контрагента и у заменённой уточнённой версии просрочки нет. У
+ * отчёта «Уплата» без суммы (извещение не пришло) срок оплаты тоже прошёл — просрочена (аудит 06.12,
+ * Н-9; ТЗ «Доработки 06.12.2026», П5; прототип v196 `derive`).
  */
 export function paymentOverdue(
   r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'superseded' | 'payDue'>,
@@ -132,7 +153,7 @@ export function paymentOverdue(
     !contractorPaused &&
     !r.superseded &&
     (s === 'unpaid' || s === 'partial') &&
-    (r.sum ?? 0) > 0 &&
+    ((r.sum ?? 0) > 0 || (r.sum === null && r.act === 'pay')) &&
     r.payDue < today
   );
 }

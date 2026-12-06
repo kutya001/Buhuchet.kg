@@ -95,6 +95,8 @@ export interface BellDayCounts {
   pay: number;
   over: number;
   soon: number;
+  /** «Уплата» без суммы — «укажите сумму к уплате: N» (аудит 06.12, Н-9; прототип v196 `bellDayText`). */
+  noSum?: number;
 }
 
 /**
@@ -102,7 +104,7 @@ export interface BellDayCounts {
  * «Сроки на сегодня: 3 отчёта, 2 оплаты; просрочено 1; скоро 4». Ничего нет — строки нет (`null`).
  */
 export function bellDayText(c: BellDayCounts, tr: Translate): string | null {
-  if (!c.today && !c.pay && !c.over && !c.soon) return null;
+  if (!c.today && !c.pay && !c.over && !c.soon && !c.noSum) return null;
   const today = [
     c.today ? tr(`bell.line.day.reports.${pluralForm(c.today)}`, { n: c.today }) : '',
     c.pay ? tr(`bell.line.day.pay.${pluralForm(c.pay)}`, { n: c.pay }) : '',
@@ -110,7 +112,8 @@ export function bellDayText(c: BellDayCounts, tr: Translate): string | null {
   return (
     tr('bell.line.day', { list: today.join(', ') || tr('bell.line.day.none') }) +
     (c.over ? tr('bell.line.day.over', { n: c.over }) : '') +
-    (c.soon ? tr('bell.line.day.soon', { n: c.soon }) : '')
+    (c.soon ? tr('bell.line.day.soon', { n: c.soon }) : '') +
+    (c.noSum ? tr('bell.line.day.no_sum', { n: c.noSum }) : '')
   );
 }
 
@@ -194,6 +197,7 @@ export function bellDayPlans(
       pay: countOf(lines, ['tgPayToday', 'tgPay', 'tgPayOver']),
       over: countOf(lines, ['tgOver']),
       soon: countOf(lines, ['tgBefore']),
+      noSum: countOf(lines, ['tgNoSum']),
     };
     const others = lines.some(
       (l) => dueKeys.includes(l.key) && 'items' in l && l.items.some((i) => !own.has(i.id)),

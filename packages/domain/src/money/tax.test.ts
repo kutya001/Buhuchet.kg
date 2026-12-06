@@ -4,6 +4,7 @@ import { calendarKindOf, productionCalendar } from '../platform-dicts/calendar';
 import fixture from './__fixtures__/tax.json';
 import {
   contractorMoney,
+  installmentPayDue,
   fundsBalance,
   leftToPay,
   monthReconciliation,
@@ -309,6 +310,27 @@ describe('правила ТЗ на коротких примерах', () => {
       { due: '2026-03-20', amount: 0, paid: 0 },
     ]);
     expect(schedulePayDue([], '2026-01-01')).toBe('2026-01-01');
+  });
+
+  it('Н-7: пересчёт срока у налога долями — первого неоплаченного платежа, без суммы — по правилу', () => {
+    const inst = [
+      [3, 20],
+      [6, 20],
+      [9, 20],
+      [12, 20],
+    ] as const;
+    const cal = productionCalendar([]);
+    const r = { act: 'pay' as ReportAct, periodStart: '2026-01-01', sum: 4000000, paid: 1000000 };
+    // Первая доля оплачена — срок второй (20.06.2026 — суббота, перенос на понедельник).
+    expect(installmentPayDue(inst, r, '2026-03-20', cal)).toBe('2026-06-22');
+    expect(installmentPayDue(inst, { ...r, paid: 0 }, '2026-03-20', cal)).toBe('2026-03-20');
+    // Оплачено всё — срок последнего платежа.
+    expect(installmentPayDue(inst, { ...r, paid: 4000000 }, '2026-03-20', cal)).toBe('2026-12-21');
+    // Суммы ещё нет, вид без графика, «Сдача», нет срока оплаты — срок по правилу как есть.
+    expect(installmentPayDue(inst, { ...r, sum: null }, '2026-03-20', cal)).toBe('2026-03-20');
+    expect(installmentPayDue(null, r, '2026-03-20', cal)).toBe('2026-03-20');
+    expect(installmentPayDue([[3, 20]], r, '2026-03-20', cal)).toBe('2026-03-20');
+    expect(installmentPayDue(inst, { ...r, act: 'sub' }, null, cal)).toBeNull();
   });
 
   it('«Уплата» сдана, когда оплачена полностью; «Осталось оплатить» не меньше 0', () => {

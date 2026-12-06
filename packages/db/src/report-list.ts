@@ -27,6 +27,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from './client';
 import {
   auditActorValue,
+  listWhere,
   selectListExport,
   selectListPage,
   selectListValues,
@@ -241,17 +242,27 @@ const DONE = statusIn(['submitted', 'not_required']);
 const overdueOf = (today: IsoDate) =>
   sql`(${contractors.serviceStatus} <> 'paused' and ${reports.act} <> 'pay' and ${OPEN} and ${reports.dueDate} < ${dateLiteral(today)})`;
 
+/** Загруженные файлы отчёта (столбец «Файлов», аудит 06.12, Н-99). */
+const REPORT_FILES = sql<number>`(select count(*)::int from ${files} where ${files.orgId} = ${reports.orgId} and ${files.sourceKind} = 'report' and ${files.sourceId} = ${reports.id} and ${files.state} = 'ready')`;
+
 /** Налог не оплачен полностью: сумма больше 0, «Не оплачено» или «Оплачено частично». */
 const UNPAID = sql`(${reports.act} <> 'sub' and ${reports.status} <> 'not_required' and ${reports.amount} > 0 and ${reports.paid} < ${reports.amount})`;
 
 /**
+ * «Уплата» без суммы (извещение по налогу ещё не пришло): после срока оплаты — тоже «Оплата
+ * просрочена» (аудит 06.12, Н-9; ТЗ «Доработки 06.12.2026», П5; прототип v196 `derive`).
+ */
+const NO_SUM = sql`(${reports.act} = 'pay' and ${reports.status} <> 'not_required' and ${reports.amount} is null)`;
+
+/**
  * Просрочена оплата (прототип derive: r.payOverdue): при «Учёте оплаты налогов» — налог не оплачен
- * полностью, срок оплаты прошёл, контрагент не приостановлен (прежних версий в списке нет).
+ * полностью (или у «Уплаты» нет суммы), срок оплаты прошёл, контрагент не приостановлен (прежних версий
+ * в списке нет).
  */
 const payOverdueOf = (today: IsoDate, taxpay: boolean) =>
   taxpay
     ? // Без срока оплаты — не просрочена (а не NULL: ответ календаря и списков ждёт true или false).
-      sql`coalesce(${contractors.serviceStatus} <> 'paused' and not ${reports.superseded} and ${UNPAID} and ${reports.payDue} < ${dateLiteral(today)}, false)`
+      sql`coalesce(${contractors.serviceStatus} <> 'paused' and not ${reports.superseded} and (${UNPAID} or ${NO_SUM}) and ${reports.payDue} < ${dateLiteral(today)}, false)`
     : sql`false`;
 
 /**
@@ -535,6 +546,8 @@ export function reportListColumns(
       label: 'report.col.confirmed_on',
       value: sql`case when ${marked} then (${reports.confirmedAt} at time zone 'Asia/Bishkek')::date end`,
     },
+    // Аудит 06.12, Н-99 (прототип `rfiles`): «Файлов» — сколько файлов загружено к отчёту.
+    rfiles: { type: 'int', label: 'report.col.files', value: REPORT_FILES },
     version: {
       type: 'enum',
       label: 'report.col.version',
@@ -977,6 +990,7 @@ export interface ReportRow {
   needFile: boolean;
   needReceipt: boolean;
   hasFiles: boolean;
+  fileCount: number;
   responsible: { id: string; shortName: string } | null;
   formCode: string;
   ownershipForm: string;
@@ -1060,6 +1074,7 @@ function rowFields(today: IsoDate, taxpay: boolean) {
     needFile: sql<boolean>`coalesce((select ${orgReportTypes.needFile} from ${orgReportTypes} where ${orgReportTypes.orgId} = ${reports.orgId} and ${orgReportTypes.reportTypeCode} = ${reports.reportTypeCode} limit 1), false)`,
     needReceipt: sql<boolean>`coalesce((select ${orgReportTypes.needReceipt} from ${orgReportTypes} where ${orgReportTypes.orgId} = ${reports.orgId} and ${orgReportTypes.reportTypeCode} = ${reports.reportTypeCode} limit 1), false)`,
     hasFiles: sql<boolean>`exists (select 1 from ${files} where ${files.orgId} = ${reports.orgId} and ${files.sourceKind} = 'report' and ${files.sourceId} = ${reports.id} and ${files.state} = 'ready')`,
+    fileCount: REPORT_FILES,
     responsibleId: reports.responsibleEmployeeId,
     responsibleName: responsible.shortName,
     formCode: reportTypes.formCode,
@@ -1156,6 +1171,7 @@ function toRow(r: RowData): ReportRow {
     needFile: Boolean(r.needFile),
     needReceipt: Boolean(r.needReceipt),
     hasFiles: Boolean(r.hasFiles),
+    fileCount: Number(r.fileCount),
     responsible: responsibleId
       ? { id: responsibleId, shortName: (r.responsibleName as string | null) ?? '' }
       : null,
@@ -1215,6 +1231,45 @@ export async function listReportsPage(
     from: listFrom(tx, texts, money),
   });
   return { ...page, rows: page.rows.map((r) => toRow(r as RowData)) };
+}
+
+/** Плашка «Сводки» «Главной»: фильтры столбцов списка и его вкладка, область, «Учёт оплаты налогов». */
+export interface ReportCountPlate {
+  filters: ListQuery['filters'];
+  options: ReportListOptions;
+}
+
+/**
+ * Числа плашек «Сводки» «Главной» одним запросом (аудит 06.12, Н-21): сколько отчётов и «Осталось
+ * оплатить» — те же условия, что у списка вкладки плашки (`listScope` и фильтры столбцов `listWhere`),
+ * но `count(*) filter (…)` по отчётам с контрагентом, без остальных соединений, итогов и сортировки
+ * списка; раньше на каждую плашку шёл полный запрос страницы списка.
+ */
+export async function reportPlateTotals<K extends string>(
+  tx: Tx,
+  plates: Readonly<Partial<Record<K, ReportCountPlate>>>,
+): Promise<Partial<Record<K, { count: number; left: number }>>> {
+  const list = (Object.entries(plates) as [K, ReportCountPlate | undefined][]).filter(
+    (x): x is [K, ReportCountPlate] => x[1] !== undefined,
+  );
+  if (list.length === 0) return {};
+  const fields: Record<string, SQL> = {};
+  list.forEach(([, { filters, options }], i) => {
+    const columns = columnsOf(options);
+    const where = and(listScope(options), listWhere(columns, filters)) ?? sql`true`;
+    fields[`c${i}`] = sql`count(*) filter (where ${where})`;
+    fields[`l${i}`] = sql`coalesce(sum(${columns.left!.value}) filter (where ${where}), 0)`;
+  });
+  const [row] = await tx
+    .select(fields)
+    .from(reports)
+    .innerJoin(contractors, eq(contractors.id, reports.contractorId));
+  return Object.fromEntries(
+    list.map(([key], i) => [
+      key,
+      { count: Number(row?.[`c${i}`] ?? 0), left: Number(row?.[`l${i}`] ?? 0) },
+    ]),
+  ) as Partial<Record<K, { count: number; left: number }>>;
 }
 
 /** Значения столбца для фильтра-галочек — в той же области и вкладке. */

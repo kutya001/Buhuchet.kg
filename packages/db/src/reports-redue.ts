@@ -12,7 +12,20 @@ import {
   type ReportPeriod,
   type StatusDueRule,
 } from '@buhuchet/domain';
-import { and, asc, count, eq, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import type { Db, Tx } from './client';
 import { withOrgContext } from './context';
 import { writeHistory } from './history';
@@ -22,12 +35,14 @@ import {
   calendarOf,
   DUE_BY_RULE,
   reportTypeInfos,
+  withInstallments,
   type ReportTypeInfo,
 } from './reports';
 import {
   assignments,
   contractorBenefits,
   reports,
+  reportTypes,
   taxBenefitDueRules,
   taxBenefits,
 } from './schema';
@@ -90,7 +105,12 @@ export async function dueCatalog(tx: Tx): Promise<DueCatalog> {
 export type RedueScope =
   | { kind: 'types'; codes: readonly string[] }
   | { kind: 'statuses'; codes: readonly string[] }
-  | { kind: 'calendar' };
+  | { kind: 'calendar' }
+  /**
+   * Исправление по аудиту 06.12 (Н-7): срок оплаты налога долями с указанной суммой — первого
+   * неоплаченного платежа; сроки сдачи не меняются. Ставит в очередь миграция исправления.
+   */
+  | { kind: 'schedule' };
 
 /** Причины пересчёта в истории отчёта; `{name}` — название статуса. */
 export interface CatalogRedueTexts {
@@ -98,6 +118,8 @@ export interface CatalogRedueTexts {
   byType: string;
   /** «Изменён производственный календарь». */
   byCalendar: string;
+  /** «Срок оплаты по графику платежей (исправление по аудиту 06.12)». */
+  bySchedule: string;
   /** «Срок по статусу «…»» (как при установке статуса у контрагента). */
   byStatus: string;
   /** «Срок по каталогу (снят статус «…»)» — статус больше не меняет этот срок. */
@@ -106,10 +128,16 @@ export interface CatalogRedueTexts {
   byCatalog: string;
 }
 
-/** Объединить области пересчёта: виды и статусы — по кодам, календарь поглощает остальные. */
+/**
+ * Объединить области пересчёта: виды и статусы — по кодам, календарь поглощает остальные (и
+ * исправление графика: календарь тоже считает срок оплаты по графику).
+ */
 export function mergeRedueScopes(scopes: readonly (RedueScope | null)[]): RedueScope | null {
   const list = scopes.filter((x): x is RedueScope => x !== null);
   if (list.some((x) => x.kind === 'calendar')) return { kind: 'calendar' };
+  if (list.some((x) => x.kind === 'schedule')) {
+    return list.every((x) => x.kind === 'schedule') ? { kind: 'schedule' } : { kind: 'calendar' };
+  }
   const codes = (kind: 'types' | 'statuses') => [
     ...new Set(list.flatMap((x) => (x.kind === kind ? x.codes : []))),
   ];
@@ -139,6 +167,14 @@ function scopeSql(scope: RedueScope): SQL | undefined {
       );
     case 'calendar':
       return undefined;
+    case 'schedule':
+      return and(
+        isNotNull(reports.amount),
+        inArray(
+          reports.reportTypeCode,
+          sql`(select ${reportTypes.code} from ${reportTypes} where jsonb_array_length(coalesce(${reportTypes.paySchedule}, '[]'::jsonb)) > 1)`,
+        ),
+      );
   }
 }
 
@@ -256,7 +292,9 @@ export async function redueOpenReports(
     const status = rules.get(`${r.contractorId}:${r.reportTypeCode}`) ?? null;
     const rule = a ? assignmentRule(type, a, status) : effectiveRule(type, null, status);
     let d: ReportDue;
-    if (scope.kind === 'calendar') {
+    if (scope.kind === 'schedule') {
+      d = { base: r.dueBase, due: r.dueDate, payDue: r.payDue };
+    } else if (scope.kind === 'calendar') {
       d = calendarDue(r, rule, catalog.calendar);
     } else {
       if (type.oneOff || rule.period !== r.period) continue;
@@ -267,6 +305,7 @@ export async function redueOpenReports(
         catalog.calendar,
       );
     }
+    d = withInstallments(d, type, r, catalog.calendar);
     if (d.due === r.dueDate && d.payDue === r.payDue) {
       if (options.write && d.base !== r.dueBase) {
         await tx.update(reports).set({ dueBase: d.base }).where(eq(reports.id, r.id));
@@ -300,11 +339,13 @@ export async function redueOpenReports(
           ? options.texts.byType
           : scope.kind === 'calendar'
             ? options.texts.byCalendar
-            : rule.benefitCode
-              ? named(options.texts.byStatus, rule.benefitCode)
-              : dropped
-                ? named(options.texts.byStatusDropped, dropped)
-                : options.texts.byCatalog,
+            : scope.kind === 'schedule'
+              ? options.texts.bySchedule
+              : rule.benefitCode
+                ? named(options.texts.byStatus, rule.benefitCode)
+                : dropped
+                  ? named(options.texts.byStatusDropped, dropped)
+                  : options.texts.byCatalog,
       contractorId: r.contractorId,
     });
   }

@@ -339,6 +339,8 @@ export const ReportRow = z.object({
   needFile: z.boolean(),
   needReceipt: z.boolean(),
   hasFiles: z.boolean(),
+  /** Столбец «Файлов» (аудит 06.12, Н-99; прототип `rfiles`): загруженные файлы отчёта. */
+  fileCount: z.number().int().nonnegative(),
   responsible: Person.nullable(),
   formCode: z.string(),
   ownershipForm: z.string(),

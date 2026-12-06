@@ -285,9 +285,10 @@ export function parseOverviewOpen(cookies: string): boolean | null {
 export const overviewOpenCookie = (open: boolean, secure: boolean): string =>
   prefCookie(REPORTS_OVERVIEW_COOKIE, open ? 'open' : 'closed', secure);
 
-/** Заголовок месяца в обзоре (прототип `ml`): «Окт 26». */
+/** Заголовок месяца в обзоре (прототип `ml`): «окт 26» — строчными (аудит 06.12, Н-101). */
 export function overviewMonthLabel(t: Translate, month: string): string {
-  return `${t(`report.month.${Number(month.slice(5, 7))}` as UiTextKey).slice(0, 3)} ${month.slice(2, 4)}`;
+  const name = t(`report.month.${Number(month.slice(5, 7))}` as UiTextKey).toLocaleLowerCase('ru');
+  return `${name.slice(0, 3)} ${month.slice(2, 4)}`;
 }
 
 /**

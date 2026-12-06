@@ -235,6 +235,8 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
           or(
             sql`(${reports.status} in ${OPEN} and ${reports.act} <> 'pay' and ${reports.dueDate} <= ${horizon}::date)`,
             sql`(${reports.act} <> 'sub' and ${reports.payDue} <= ${horizon}::date and ${reports.amount} > ${reports.paid})`,
+            // «Уплата» без суммы — «Укажите сумму к уплате» и после срока (аудит 06.12, Н-9).
+            sql`(${reports.act} = 'pay' and ${reports.amount} is null and ${reports.payDue} <= ${horizon}::date)`,
             sql`(${reports.status} = 'submitted' and ${reports.act} <> 'pay' and ${reports.confirmedAt} is null)`,
           ),
         ),

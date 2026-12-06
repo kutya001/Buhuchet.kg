@@ -122,6 +122,8 @@ export function reminderReports(
     open: OPEN_REPORT_STATUSES.has(r.status),
     // Как в прототипе (главная, «Оплатить на неделе»): только отчёты с суммой к уплате больше нуля.
     unpaid: r.amount !== null && r.amount > r.paid,
+    // «Уплата» без суммы — «Укажите сумму к уплате» (аудит 06.12, Н-9; ТЗ П5).
+    noSum: r.act === 'pay' && r.amount === null,
     responsibleId: r.responsibleId,
     remindDays: r.remindDays,
     waitingSince: r.waitingSince,
@@ -290,12 +292,29 @@ export async function buildDailyReminders(
     const chat = chats.get(e.userId);
     if (!chat) continue;
     const key = `reminders:${e.userId}:${day}`;
+    // «Укажите сумму к уплате» (аудит 06.12, П5) — отдельным сообщением перед сообщением дня, как
+    // `tgStaffList` прототипа v196; в сообщении дня его строки нет.
+    const noSum = m.lines.filter((l) => l.key === 'tgNoSum');
+    const dayMsg = { ...m, lines: m.lines.filter((l) => l.key !== 'tgNoSum') };
+    if (noSum.length) {
+      out.push({
+        userId: e.userId,
+        chatId: chat.chatId,
+        kind: 'reminders',
+        text: withOrganization(
+          reminderText({ lines: noSum }, texts, null),
+          data.orgName,
+          chat.shared,
+        ),
+        dedupeKey: `${key}:nosum`,
+      });
+    }
     // Сообщение дня: с отчётами — таблицами по разделам, простой текст — прежние строки; под таблицами
     // вместо ссылки в тексте — кнопка «Открыть отчёты на сайте» (если сайт по https). Не собралось —
     // прежним текстом.
-    const morning = m.lines.length
+    const morning = dayMsg.lines.length
       ? morningTables(
-          m.lines,
+          dayMsg.lines,
           (item, pay) => botReportRow(rows.get(item.id)!, item, pay, day, tr),
           {
             over: tpl('tgSecOver'),
@@ -314,7 +333,7 @@ export async function buildDailyReminders(
         )
       : null;
     const weekUrl = botSiteUrl(site.deps, '/app/reports/week');
-    const rest = m.lines.filter((l) => !TABLE_LINES.includes(l.key));
+    const rest = dayMsg.lines.filter((l) => !TABLE_LINES.includes(l.key));
     const tables: BotMessage | null = morning && {
       heading: withOrganization(
         tpl('tgMornHead', { день: botDayWords(day, weekdayMondayFirst(day), tr) }),
@@ -325,7 +344,7 @@ export async function buildDailyReminders(
       ...(rest.length ? { text: reminderText({ lines: rest }, texts, null) } : {}),
       tables: morning.tables,
       plain: withOrganization(
-        reminderText(m, texts, weekUrl ? null : link),
+        reminderText(dayMsg, texts, weekUrl ? null : link),
         data.orgName,
         chat.shared,
       ),
@@ -347,12 +366,12 @@ export async function buildDailyReminders(
         message: tables,
         dedupeKey: key,
       });
-    } else if (m.lines.length) {
+    } else if (dayMsg.lines.length) {
       out.push({
         userId: e.userId,
         chatId: chat.chatId,
         kind: 'reminders',
-        text: withOrganization(reminderText(m, texts, link), data.orgName, chat.shared),
+        text: withOrganization(reminderText(dayMsg, texts, link), data.orgName, chat.shared),
         dedupeKey: key,
       });
     }
