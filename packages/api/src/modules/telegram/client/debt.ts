@@ -15,7 +15,6 @@ import {
   contractorTaxTransfer,
   feeTransfer,
   messageTemplates,
-  orgIds,
   payClaimMonths,
   refreshContractorTelegramMessage,
   setContractorTelegramNoDebt,
@@ -54,6 +53,7 @@ import {
   type Tyiyn,
 } from '@buhuchet/domain';
 import type { ApiDeps, Job, JobContext } from '../../../deps';
+import { dueOrgIds } from '../../../jobs/due-orgs';
 import { orgAccessClosed } from '../../contractor-page/org-closed';
 import { serverTexts } from '../../l10n/texts';
 import { sendNow } from '../bot';
@@ -342,7 +342,8 @@ export const contractorDebtJob: Job = {
     const failed: string[] = [];
     let sent = 0;
     let orgs = 0;
-    for (const orgId of await orgIds(ctx.db)) {
+    // Только тем, чьё время «Оплаты за обслуживание» пришлось на этот запуск (аудит 06.12.2026, Н-51).
+    for (const orgId of await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.feeAt ?? '', slot))) {
       try {
         const prepared = await withOrgContext(ctx.db, { orgId, kind: 'job' }, (tx) =>
           prepareDebt(tx, t, orgId, slot),

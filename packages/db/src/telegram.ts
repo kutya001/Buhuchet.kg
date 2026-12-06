@@ -54,6 +54,40 @@ export async function telegramChat(db: Db | Tx, userId: string): Promise<Telegra
 }
 
 /**
+ * Привязанные Telegram нескольких пользователей одним запросом (аудит 06.12.2026, Н-52): то же, что
+ * `telegramChat` для каждого, — для рассылки напоминаний за день. Непривязанных в ответе нет.
+ */
+export async function telegramChatsFor(
+  db: Db | Tx,
+  userIds: readonly string[],
+): Promise<Map<string, TelegramChat>> {
+  const ids = [...new Set(userIds)];
+  if (!ids.length) return new Map();
+  const rows = await db.execute<{
+    user_id: string;
+    chat_id: number | string;
+    username: string | null;
+    first_name: string | null;
+    linked_at: Date | string;
+    shared: boolean;
+  }>(
+    sql`select u.id as user_id, c.* from unnest(${`{${ids.join(',')}}`}::uuid[]) as u(id) cross join lateral app.telegram_chat(u.id) as c`,
+  );
+  return new Map(
+    rows.map((r) => [
+      r.user_id,
+      {
+        chatId: Number(r.chat_id),
+        username: r.username,
+        firstName: r.first_name,
+        linkedAt: asDate(r.linked_at)!,
+        shared: r.shared,
+      },
+    ]),
+  );
+}
+
+/**
  * Прежний Telegram для подсказки в «Мой профиль» (прототип v77, docs/deviations.md п. О-20): сейчас не
  * привязан, а отвязанный есть. null — нет такого; имя пустое — отвязан до миграции 0104.
  */

@@ -1317,6 +1317,13 @@
       "when": 1796495082844,
       "tag": "0187_policy_in_work_partial_pay",
       "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1796570437195,
+      "tag": "0188_telegram_cleanup_job_orgs",
+      "breakpoints": true
     }
   ]
 }

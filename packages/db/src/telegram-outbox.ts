@@ -176,10 +176,15 @@ export async function claimOutbox(
     }));
 }
 
-/** Итог попытки: отправлено, повторить в такой момент или окончательная ошибка. */
+/**
+ * Итог попытки: отправлено, повторить в такой момент, окончательная ошибка или «отложено» — Telegram
+ * попросил подождать (429) или строку не успели отправить после такой просьбы: попытка не засчитывается
+ * (аудит 06.12.2026, Н-48).
+ */
 export type OutboxOutcome =
   | { id: string; result: 'sent'; at: Date; messageId?: number }
   | { id: string; result: 'retry'; at: Date; error: string }
+  | { id: string; result: 'defer'; at: Date; error?: string }
   | { id: string; result: 'error'; error: string };
 
 /** Записать итоги попыток. */
@@ -199,7 +204,15 @@ export async function finishOutbox(tx: Tx, outcomes: readonly OutboxOutcome[]): 
               nextAt: o.at,
               lastError: o.error.slice(0, OUTBOX_ERROR_MAX),
             }
-          : { status: 'error' as const, lastError: o.error.slice(0, OUTBOX_ERROR_MAX) };
+          : o.result === 'defer'
+            ? {
+                status: 'pending' as const,
+                nextAt: o.at,
+                // Попытку засчитал `claimOutbox` — здесь она возвращается.
+                tries: sql`greatest(${telegramOutbox.tries} - 1, 0)`,
+                ...(o.error !== undefined ? { lastError: o.error.slice(0, OUTBOX_ERROR_MAX) } : {}),
+              }
+            : { status: 'error' as const, lastError: o.error.slice(0, OUTBOX_ERROR_MAX) };
     await tx.update(telegramOutbox).set(set).where(eq(telegramOutbox.id, o.id));
   }
 }
@@ -402,4 +415,49 @@ export async function saveNotifySettings(
     changes: [{ field: 'notify', from: input.from, to: input.to }],
   });
   return getNotifySettings(tx, input.userId);
+}
+
+/**
+ * Журнал отправок: удалить отправленные, ошибки и устаревшие строки, записанные раньше `before`
+ * (аудит 06.12.2026, Н-49; функция `app.telegram_outbox_cleanup`, строки всех организаций и платформы).
+ * Возвращает, сколько удалено.
+ */
+export async function cleanupTelegramOutbox(db: Db, before: Date): Promise<number> {
+  const [row] = await db.execute<{ n: number }>(
+    sql`select app.telegram_outbox_cleanup(${before.toISOString()}::timestamptz) as n`,
+  );
+  return Number(row?.n ?? 0);
+}
+
+/** Времена задач «каждые 5 минут» одной организации (`jobOrgTimes`). */
+export interface JobOrgTimes {
+  orgId: string;
+  /** «Час напоминаний» «ЧЧ:ММ»; пусто — нет строки настроек (по умолчанию 09:00). */
+  digestAt: string | null;
+  /** Время строк «К оплате» и «Оплата за обслуживание» «ЧЧ:ММ»; пусто — по умолчанию. */
+  payAt: string | null;
+  feeAt: string | null;
+  /** С `seriesSince` были события повторов задач (поставлена, закончилась, остановлена). */
+  series: boolean;
+}
+
+/**
+ * Все организации с временами задач «каждые 5 минут» одним запросом (аудит 06.12.2026, Н-51; функция
+ * `app.job_org_times`): задача открывает транзакцию только тем, кому пора.
+ */
+export async function jobOrgTimes(db: Db, seriesSince: Date): Promise<JobOrgTimes[]> {
+  const rows = await db.execute<{
+    org_id: string;
+    digest_at: string | null;
+    pay_at: string | null;
+    fee_at: string | null;
+    series: boolean;
+  }>(sql`select * from app.job_org_times(${seriesSince.toISOString()}::timestamptz)`);
+  return rows.map((r) => ({
+    orgId: r.org_id,
+    digestAt: r.digest_at,
+    payAt: r.pay_at,
+    feeAt: r.fee_at,
+    series: r.series,
+  }));
 }

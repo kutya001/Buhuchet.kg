@@ -7,6 +7,7 @@ import {
   cleanupLoginAttempts,
   cleanupRateLimits,
   cleanupTelegramInbox,
+  cleanupTelegramOutbox,
   schema,
 } from '@buhuchet/db';
 import {
@@ -46,7 +47,8 @@ const DAY_MS = 86_400_000;
 
 /**
  * Очистка журналов: запуски хранятся 30 дней, полученные ботом сообщения — 90 (Админка → «Запуски» и
- * «Телеграм» → «Журнал»; docs/decisions.md п. Т-15, Т-16), журнал запросов «Витрины данных» — 90
+ * «Телеграм» → «Журнал»; docs/decisions.md п. Т-15, Т-16), отправленные ботом (кроме ждущих отправки) —
+ * 90 (аудит 06.12.2026, Н-49), журнал запросов «Витрины данных» — 90
  * (доработки 20.11.2026: Витрина данных, блок 6, пункт 7; п. Т-20), журнал консоли «Витрины данных» — год
  * (миграция 0177). Отвечает, сколько строк удалено.
  */
@@ -61,12 +63,13 @@ export const cleanupSchedulerRuns: Job = {
       .where(lt(schedulerRuns.slot, new Date(now - RUN_KEEP_DAYS * DAY_MS)))
       .returning({ job: schedulerRuns.job });
     const inbox = await cleanupTelegramInbox(ctx.db, new Date(now - JOURNAL_DAYS * DAY_MS));
+    const outbox = await cleanupTelegramOutbox(ctx.db, new Date(now - JOURNAL_DAYS * DAY_MS));
     // Журнал запросов «Витрины данных» — 90 дней, по часам базы (своей задачи у него нет).
     // ОТКЛОНЕНИЕ: docs/deviations.md#Т-29
     const requests = await cleanupDmRequests(ctx.db, DM_REQUEST_KEEP_DAYS);
     // Журнал консоли «Витрины данных» — год (доработки 27.11.2026: консоль запросов, блок 2, пункт 9).
     const consoleLog = await cleanupDmConsoleLog(ctx.db);
-    return runs.length + inbox + requests + consoleLog;
+    return runs.length + inbox + outbox + requests + consoleLog;
   },
 };
 

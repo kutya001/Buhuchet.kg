@@ -18,7 +18,6 @@ import {
   markContractorTelegramMessage,
   messageTemplates,
   notifyTarget,
-  orgIds,
   orgMenuSettings,
   pageClosedNotice,
   payClaimMonths,
@@ -87,6 +86,7 @@ import {
 } from '@buhuchet/domain';
 import { z } from '@hono/zod-openapi';
 import type { ApiDeps, Job, JobContext } from '../../../deps';
+import { dueOrgIds } from '../../../jobs/due-orgs';
 import { orgAccessClosed, orgClosedNow } from '../../contractor-page/org-closed';
 import { serverTexts } from '../../l10n/texts';
 import { monthPayRows } from '../../reports/month-pay-rows';
@@ -1087,7 +1087,8 @@ export const contractorPayJob: Job = {
     let sent = 0;
     let orgs = 0;
     const t = await translateOf(ctx);
-    for (const orgId of await orgIds(ctx.db)) {
+    // Только тем, чьё время «К оплате» пришлось на этот запуск (аудит 06.12.2026, Н-51).
+    for (const orgId of await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.payAt ?? '', slot))) {
       try {
         const plan = await withOrgContext(ctx.db, { orgId, kind: 'job' }, (tx) =>
           prepareAutoPay(tx, ctx, t, orgId, slot),
