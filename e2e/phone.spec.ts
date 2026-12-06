@@ -78,6 +78,9 @@ test.describe('Этап 1: оболочка на телефоне', () => {
     isMobile,
   }) => {
     test.skip(!isMobile, 'Жесты — только на касание; на ПК окна и вкладки закрываются нажатием.');
+    // Больше десяти жестов, каждый ждёт конца анимации: на загруженной машине CI тест упирался
+    // в 30 с (docs/typical-mistakes.md № 9).
+    test.slow();
     await signIn(page.request, new URL(baseURL!).origin);
     await page.goto('/app/home/today');
     await bottomNav(page).getByRole('link', { name: 'Отчёты' }).click();
