@@ -151,9 +151,11 @@ export function summarize(machine, reports, { expected = [] } = {}) {
       `со второй попытки: ${flaky.length} — не зелёный (п. О-56): свой или задетый правкой — причину найти в этом PR, ` +
         'старый чужой — отдельным коротким PR (docs/typical-mistakes.md № 48)',
     );
-  // Оборванный запуск и так красит шаг тестов; без отчёта нечего сверять.
-  const complete = Object.values(reports).every(Boolean);
-  const missing = complete ? expected.filter((f) => !seen.has(f)) : [];
+  // Запуск без отчёта (оборван или не начинался) — красный сам по себе, не только по коду шага тестов;
+  // Playwright пишет отчёт и при пустом списке файлов. Без всех отчётов сверять файлы не с чем.
+  const lost = Object.keys(reports).filter((run) => !reports[run]);
+  if (lost.length) red.push(`нет отчёта запуска: ${lost.join(', ')}`);
+  const missing = lost.length ? [] : expected.filter((f) => !seen.has(f));
   if (missing.length)
     red.push(
       `файлы из списка машины не попали в отчёты (список не сработал?): ${missing.join(', ')}`,

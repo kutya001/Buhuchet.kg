@@ -33,7 +33,13 @@ jobs:
         run: |
           script=base/scripts/check-pr-policy.mjs
           [ -f "$script" ] || script=head/scripts/check-pr-policy.mjs
-          PR_FILES=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename')
+          # Перенос файла — оба пути. Список — того коммита, что проверяем: сразу после push GitHub
+          # может ещё отдавать прежнюю разницу.
+          PR_FILES=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')
+          head=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
+          if [ "$head" != "$PR_HEAD_SHA" ]; then
+            echo "::error::PR обновился во время проверки ($head) — pr-policy проверит новый коммит отдельным запуском."; exit 1
+          fi
           export PR_FILES
           node "$script"
         env:

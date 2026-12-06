@@ -3,8 +3,14 @@ import { welcomeSeenState } from './page-help';
 
 const DESKTOP = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } };
 const MOBILE = { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } };
+/**
+ * Файлы тестов — только `e2e/<имя>.spec.ts`, без подпапок: столько же видит раскладка по машинам CI
+ * (scripts/e2e-shard.mjs), иначе тест в подпапке шёл бы локально, а в CI — никогда (аудит 06.12, Н-74).
+ * Другие имена ловит `pnpm check:e2e-list`.
+ */
+const SPEC = /[\\/]e2e[\\/][^\\/]+\.spec\.ts$/;
 /** Тесты, которые меняют общую запись демо-организации. */
-const SHARED = /\.shared\.spec\.ts$/;
+const SHARED = /[\\/]e2e[\\/][^\\/]+\.shared\.spec\.ts$/;
 
 /**
  * Имя запуска для отчётов. В CI машина запускает Playwright трижды подряд со своим списком файлов
@@ -19,6 +25,7 @@ const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
 // локально — `pnpm dev` или `docker compose --profile app up`. Адрес — E2E_BASE_URL.
 export default defineConfig({
   testDir: '.',
+  testMatch: SPEC,
   outputDir: `../test-results/${RUN}`,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),

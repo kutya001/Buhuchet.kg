@@ -24,6 +24,10 @@ test('сбой соединения с пулом — да; ошибка миг�
     false,
   );
   assert.equal(isConnectionFailure(undefined), false);
+  // Ответы пула про вход и блокировку — тоже не повторяются: повтор только добавит неудачных попыток.
+  assert.equal(isConnectionFailure('(ENOTFOUND) tenant/user postgres.abc not found'), false);
+  assert.equal(isConnectionFailure('Tenant or user not found'), false);
+  assert.equal(isConnectionFailure('(ECIRCUITBREAKER) too many authentication errors'), false);
 });
 
 /** Подставной запуск: коды и выводы по очереди. */

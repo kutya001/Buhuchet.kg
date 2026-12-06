@@ -11,7 +11,7 @@ function branchFiles() {
   const main = mainRef();
   if (!main) return undefined;
   try {
-    return execFileSync('git', ['diff', '--name-only', `${main}...HEAD`], {
+    return execFileSync('git', ['diff', '--name-only', '--no-renames', `${main}...HEAD`], {
       cwd: ROOT,
       encoding: 'utf8',
     })
