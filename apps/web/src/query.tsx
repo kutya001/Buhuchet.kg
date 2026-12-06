@@ -19,14 +19,21 @@ export function retryOnce(failures: number, error: unknown): boolean {
 /**
  * Данные экранов за входом — через TanStack Query: один кеш на вкладку браузера, поэтому соседняя
  * вкладка, которая въезжает при свайпе, и сам экран не запрашивают одно и то же дважды. Ошибка
- * запроса повторяется один раз (`retryOnce`), затем экран показывает «Повторить».
+ * запроса повторяется один раз (`retryOnce`), затем экран показывает «Повторить». Пока у браузера
+ * нет связи, сверху полоса «Нет связи» (`OfflineBar`); вернулась связь — открытые экраны
+ * перечитываются все, а не только устаревшие (аудит 06.12.2026, Н-29).
  */
 export function QueryProvider({ children }: { children: ReactNode }) {
   const [client] = useState(
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { retry: retryOnce, refetchOnWindowFocus: false, staleTime: 30_000 },
+          queries: {
+            retry: retryOnce,
+            refetchOnWindowFocus: false,
+            refetchOnReconnect: 'always',
+            staleTime: 30_000,
+          },
         },
       }),
   );
