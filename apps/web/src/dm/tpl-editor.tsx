@@ -34,7 +34,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useCallback, useId, useMemo, useState, type ReactNode } from 'react';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { tabHref } from '../shell/modules';
 import { checkConsole, consoleSchemaQuery } from './console-data';
@@ -112,6 +112,7 @@ export function TemplateEditor({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const id = useId();
   const form = useQuery(templateFormQuery);
@@ -248,8 +249,8 @@ export function TemplateEditor({
       setResult(null);
       setErrors({});
       setChanged(false);
-    } catch {
-      toast(t('err.unknown'), { bad: true, icon: 'alert' });
+    } catch (e) {
+      toast(failText(e), { bad: true, icon: 'alert' });
     } finally {
       setReloading(false);
     }

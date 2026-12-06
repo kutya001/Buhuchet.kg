@@ -11,10 +11,10 @@ import {
 import { EmptyState, FloatingPanel, Note, NothingFound, useToast } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
-import { api, ApiFailure, callApi } from '../api-client';
+import { api, callApi } from '../api-client';
 import { openContractorCard, useContractorCardOn } from '../contractors/card-store';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { SEARCH_DELAY_MS, useDebounced } from '../lists/use-list-page';
 import { useShell } from '../shell/context';
 import { useMassAssign } from './mass-assign';
@@ -91,6 +91,7 @@ export function ReportMatrixTab() {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const { search, clearSearch, access } = useShell();
   const refresh = useReportsRefresh();
   const q = useDebounced(search.trim(), SEARCH_DELAY_MS);
@@ -182,7 +183,7 @@ export function ReportMatrixTab() {
           setAsg(openSlot({ target: { cp, type }, initial }));
         } catch (e) {
           refresh();
-          toast(e instanceof ApiFailure ? errorText(e.error) : t('err.unknown'), { bad: true });
+          toast(failText(e), { bad: true });
         }
         return;
       }
@@ -249,11 +250,7 @@ export function ReportMatrixTab() {
           </>
         )}
       </Note>
-      {query.isError && !data ? (
-        <Note tone="bad">
-          {query.error instanceof ApiFailure ? errorText(query.error.error) : t('err.unknown')}
-        </Note>
-      ) : null}
+      {query.isError && !data ? <Note tone="bad">{failText(query.error)}</Note> : null}
       {data && !data.rows.length && q ? (
         <NothingFound
           title={t('grid.not_found')}

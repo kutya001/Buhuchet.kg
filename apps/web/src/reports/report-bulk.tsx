@@ -16,7 +16,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import {
   BULK_SKIP_SHOWN,
@@ -153,6 +153,7 @@ export function ReportBulkRespDialog({ split, open, onClose, onDone }: BulkDialo
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const id = useId();
   const people = useQuery(responsibleOptionsQuery);
   // Один и тот же ответственный у всех подходящих — он и выбран (прототип `one`).
@@ -229,7 +230,7 @@ export function ReportBulkRespDialog({ split, open, onClose, onDone }: BulkDialo
           // Список сотрудников не загрузился — «Повторить», иначе кнопка недоступна до перезагрузки
           // страницы (аудит 06.12, Н-16).
           <Note tone="bad">
-            {t('err.unknown')}{' '}
+            {failText(people.error)}{' '}
             <button
               type="button"
               data-report-bulk-retry=""

@@ -30,10 +30,10 @@ import {
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useState } from 'react';
-import { ApiFailure, type ApiResult } from '../api-client';
+import { type ApiResult } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useCopyText } from '../kb/video/video-copy';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { HowBox } from './how-box';
 import {
@@ -323,7 +323,7 @@ function TokenCardDialog({
   onRevoke: (row: DmTokenRow) => void;
 }) {
   const t = useT();
-  const errorText = useErrorText();
+  const failText = useFailText();
   const query = useQuery(tokenCardQuery(side, id));
   const k = query.data;
   const info: KeyValueItem[] = k
@@ -426,11 +426,7 @@ function TokenCardDialog({
       }
     >
       <div data-dm-card={id} className="flex min-w-0 flex-col gap-2.5">
-        {query.isError ? (
-          <Note tone="bad">
-            {query.error instanceof ApiFailure ? errorText(query.error.error) : t('err.unknown')}
-          </Note>
-        ) : null}
+        {query.isError ? <Note tone="bad">{failText(query.error)}</Note> : null}
         {k ? (
           <>
             <Box>
@@ -472,6 +468,7 @@ export function useTokenActions(side: DmSide) {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const [form, setForm] = useState<DialogSlot<{
     form: DmTokenForm;
@@ -501,7 +498,7 @@ export function useTokenActions(side: DmSide) {
       try {
         data = await client.fetchQuery({ ...tokenFormQuery(side), staleTime: 0 });
       } catch (err) {
-        return toast(err instanceof ApiFailure ? errorText(err.error) : t('err.unknown'), {
+        return toast(failText(err), {
           bad: true,
         });
       }
@@ -523,7 +520,7 @@ export function useTokenActions(side: DmSide) {
       }
       setForm(openSlot({ form: data, templateId }));
     },
-    [client, side, toast, errorText, t],
+    [client, side, toast, errorText, failText],
   );
 
   const issued = useCallback(

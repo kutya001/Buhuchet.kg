@@ -28,7 +28,8 @@ import { useForm } from 'react-hook-form';
 import { api, callApi } from '../api-client';
 import { fieldError } from '../auth/fields';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
@@ -87,6 +88,7 @@ function PermDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const id = useId();
   const [version, setVersion] = useState(item.version);
@@ -105,12 +107,12 @@ function PermDialog({
 
   const reload = async () => {
     setReloading(true);
-    const all = await client
-      .fetchQuery({ ...pdictsPermissionsQuery, staleTime: 0 })
-      .catch(() => null);
+    const [all, failure] = await settled(
+      client.fetchQuery({ ...pdictsPermissionsQuery, staleTime: 0 }),
+    );
     setReloading(false);
     const fresh = all?.find((p) => p.id === item.id);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setVersion(fresh.version);
     reset({ name: fresh.name, description: fresh.description });
     setChanged(false);

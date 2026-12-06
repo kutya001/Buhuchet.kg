@@ -13,7 +13,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 import { api, callApi } from '../api-client';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import {
   gkedFieldError,
   GkedRuleFields,
@@ -40,6 +40,7 @@ export function EnRateDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const refresh = usePdictsRefresh();
   const id = useId();
   const rate = useQuery({
@@ -60,8 +61,9 @@ export function EnRateDialog({
   }
 
   const reload = async () => {
-    const fresh = (await rate.refetch()).data;
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    const res = await rate.refetch();
+    const fresh = res.data;
+    if (!fresh) return toast(failText(res.error), { bad: true });
     setCurrent(fresh);
     gked.reset(fresh.gked);
     setChanged(false);

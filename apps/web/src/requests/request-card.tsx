@@ -488,9 +488,14 @@ export function OrgRequestCard({
   const mine = query.data?.mine ?? false;
   // Автор открыл карточку — ответы прочитаны, число у кнопки гаснет (прототип `seen`).
   const feedSize = query.data?.feed.length ?? 0;
+  // Отметка не прошла (нет связи) — число у кнопки остаётся, как на сервере: отметится при следующем
+  // открытии; ошибка не уходит необработанной (аудит 06.12.2026, Н-33).
   useEffect(() => {
     if (!mine) return;
-    void markRequestRead(id).then(() => refreshRequests(client));
+    markRequestRead(id).then(
+      () => refreshRequests(client),
+      () => undefined,
+    );
   }, [mine, id, feedSize, client]);
 
   const send = (card: RequestCard) => {

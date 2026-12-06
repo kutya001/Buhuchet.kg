@@ -19,7 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
 import { rollbackLabels, rollbackTitle, statusName } from '../status/status-view';
 import { executorChangeBody, manualTaskMove } from './task-board';
@@ -81,6 +81,7 @@ export function useTaskActions(): {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useTasksRefresh();
   const { access, employeeId, editor } = useShell();
@@ -122,8 +123,8 @@ export function useTaskActions(): {
   const load = async <T,>(key: string, fetch: () => Promise<T>): Promise<T | null> => {
     try {
       return await once(key, fetch);
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
       return null;
     }
   };

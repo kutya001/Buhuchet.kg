@@ -277,6 +277,15 @@ describe('стопка открытых окон', () => {
     expect(closesAtOnce({ kind: 'form', dirty: unsavedNow(true, true) })).toBe(false);
   });
 
+  it('(аудит 06.12, Н-27) форма без `dirty` — изменена после первого ввода в поле, как прототип', () => {
+    // Экран `dirty` не передал: решает ввод в поле формы, нажатия сами по себе — нет.
+    expect(unsavedNow(undefined, true, false)).toBe(false);
+    expect(unsavedNow(undefined, false, true)).toBe(true);
+    // Экран передал `dirty` — решает он (ввод в окно без изменений вопроса не даёт).
+    expect(unsavedNow(false, true, true)).toBe(false);
+    expect(unsavedNow(true, true, true)).toBe(true);
+  });
+
   it('(прототип v131) «Отмена» в нижней строке формы узнаётся по отметке или по надписи из словаря; «Сохранить» — нет', () => {
     expect(isCancelButton({ marked: true, text: 'Не сейчас' }, 'Отмена')).toBe(true);
     expect(isCancelButton({ marked: false, text: '  Отмена ' }, 'Отмена')).toBe(true);

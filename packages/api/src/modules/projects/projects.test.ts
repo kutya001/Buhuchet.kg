@@ -318,6 +318,31 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов �
     ]);
     expect((await card(acc, id)).history).toHaveLength(accBefore);
     expect(await cpHistory(acc)).toHaveLength(accCpBefore);
+
+    // Стоимость 0 — «не задана» (Н-86): в базе и в истории пусто, а не 0.
+    const c70 = await card(chief, id);
+    await expectStatus(
+      await call('PUT', `/api/projects/${id}`, chief, {
+        version: c70.version,
+        name: c70.name,
+        startsOn: c70.startsOn,
+        endsOn: c70.endsOn,
+        description: '',
+        plan: 0,
+        members: c70.members.map((m) => m.id),
+        lead: c70.lead.id,
+        works: c70.works.map((w) => ({
+          id: w.id,
+          name: w.name,
+          executorId: w.executor.id,
+          due: w.due,
+        })),
+      }),
+      200,
+    );
+    const c0 = await card(chief, id);
+    expect(c0.money?.plan).toBeNull();
+    expect(c0.history[0]!.changes).toEqual([{ field: 'plan', from: som(70_000), to: null }]);
   });
 
   it('шкала статусов: шаги с правом «Вести проекты», откат — с «Откатом статусов» и причиной', async () => {

@@ -46,7 +46,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
 import { localGridPage, type LocalColumn } from '../admin/subs-model';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useGridLabels } from '../lists/grid-labels';
 import { useListPage, type FetchListPage } from '../lists/use-list-page';
@@ -557,6 +558,7 @@ function WageDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useAvgWageRefresh();
   const id = useId();
@@ -582,12 +584,13 @@ function WageDialog({
   const reload = async () => {
     if (!current) return;
     setReloading(true);
-    const fresh = await client
-      .fetchQuery({ ...avgWagesQuery, staleTime: 0 })
-      .then((d) => d.items.find((w) => w.key === current.key) ?? null)
-      .catch(() => null);
+    const [fresh, failure] = await settled(
+      client
+        .fetchQuery({ ...avgWagesQuery, staleTime: 0 })
+        .then((d) => d.items.find((w) => w.key === current.key) ?? null),
+    );
     setReloading(false);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setCurrent(fresh);
     setForm(wageFormOf(fresh, null, tab.today));
     setErrors({});
@@ -857,6 +860,7 @@ function RateDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useAvgWageRefresh();
   const id = useId();
@@ -876,12 +880,13 @@ function RateDialog({
   const reload = async () => {
     if (!current) return;
     setReloading(true);
-    const fresh = await client
-      .fetchQuery({ ...avgWagesQuery, staleTime: 0 })
-      .then((d) => d.rates.find((r) => r.key === current.key) ?? null)
-      .catch(() => null);
+    const [fresh, failure] = await settled(
+      client
+        .fetchQuery({ ...avgWagesQuery, staleTime: 0 })
+        .then((d) => d.rates.find((r) => r.key === current.key) ?? null),
+    );
     setReloading(false);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setCurrent(fresh);
     setForm(rateFormOf(fresh));
     setErrors({});

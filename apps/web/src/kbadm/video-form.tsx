@@ -35,7 +35,8 @@ import { api, ApiFailure, callApi } from '../api-client';
 import { fileSizeText } from '../files/files-data';
 import { videoCoverUrl } from '../kb/video/video-data';
 import { PlayerHost } from '../kb/video/video-window';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { kbAdminMetaQuery } from './kbadm-data';
 import { adminStatus, adminVideoCardQuery, refreshAdminVideos } from './kbadm-video';
@@ -271,6 +272,7 @@ export function VideoEditDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const id = useId();
   const meta = useQuery(kbAdminMetaQuery).data;
@@ -347,9 +349,9 @@ export function VideoEditDialog({
   const reload = async () => {
     if (!base) return;
     setReloading(true);
-    const fresh = await client.fetchQuery(adminVideoCardQuery(base.id)).catch(() => null);
+    const [fresh, failure] = await settled(client.fetchQuery(adminVideoCardQuery(base.id)));
     setReloading(false);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setBase(fresh.video);
     setForm(stateOf(fresh.video, next));
     setChanged(false);

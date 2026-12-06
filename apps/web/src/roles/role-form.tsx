@@ -121,8 +121,10 @@ export function RoleForm({
     setBusy(true);
     const res = await callApi(() => api.api.roles[':id'].$get({ param: { id: role.id } }));
     setBusy(false);
-    const fresh = res.ok ? Role.safeParse(res.data) : null;
-    if (!fresh?.success) return toast(t('err.unknown'), { bad: true });
+    // Отказ сервера — его причиной (Н-28); «Не получилось» — только непонятный ответ.
+    if (!res.ok) return toast(errorText(res.error), { bad: true });
+    const fresh = Role.safeParse(res.data);
+    if (!fresh.success) return toast(t('err.unknown'), { bad: true });
     setRole(fresh.data);
     setName(fresh.data.name);
     setState(stateOf(fresh.data));

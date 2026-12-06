@@ -33,6 +33,7 @@ import {
   MiniTable,
   Modal,
   MONO_CLASS,
+  MonthInput,
   Note,
   Pill,
   RecordChangedNotice,
@@ -241,15 +242,14 @@ export function TariffDialog({
             error={errors.from}
           >
             {(control) => (
-              <input
+              <MonthInput
                 {...control}
-                type="month"
                 data-fee-tariff-from=""
                 min={form?.minFrom}
                 className={inputClass()}
                 value={from}
-                onChange={(e) => {
-                  setFrom(e.target.value);
+                onChange={(ym) => {
+                  setFrom(ym);
                   setErrors((x) => ({ ...x, from: undefined }));
                 }}
               />

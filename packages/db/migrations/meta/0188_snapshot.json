@@ -1,5 +1,5 @@
 {
-  "id": "1cd6374a-ffc1-4172-82bc-b14d8c5a033f",
+  "id": "6e74af66-f59b-4c7c-b889-af69921ea072",
   "prevId": "43c92233-878f-4bc2-95da-660594614469",
   "version": "7",
   "dialect": "postgresql",
@@ -10952,6 +10952,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "bot_stopped_at": {
+          "name": "bot_stopped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -11427,7 +11433,7 @@
         },
         "telegram_outbox_status_check": {
           "name": "telegram_outbox_status_check",
-          "value": "\"telegram_outbox\".\"status\" in ('pending', 'sent', 'error')"
+          "value": "\"telegram_outbox\".\"status\" in ('pending', 'sent', 'error', 'stale')"
         },
         "telegram_outbox_tries_check": {
           "name": "telegram_outbox_tries_check",
@@ -13204,7 +13210,7 @@
           "to": [
             "buhuchet_app"
           ],
-          "using": "app.is_platform_admin()"
+          "using": "app.current_org_id() is null and app.is_platform_admin()"
         }
       },
       "checkConstraints": {
@@ -13573,7 +13579,7 @@
           "to": [
             "buhuchet_app"
           ],
-          "using": "app.is_platform_admin()"
+          "using": "app.current_org_id() is null and app.is_platform_admin()"
         }
       },
       "checkConstraints": {
@@ -14426,7 +14432,7 @@
           "to": [
             "buhuchet_app"
           ],
-          "using": "app.is_platform_admin()"
+          "using": "app.current_org_id() is null and app.is_platform_admin()"
         }
       },
       "checkConstraints": {},
@@ -15583,7 +15589,7 @@
       "checkConstraints": {
         "dues_recalcs_kind_check": {
           "name": "dues_recalcs_kind_check",
-          "value": "\"dues_recalcs\".\"kind\" in ('types', 'statuses', 'calendar', 'schedule')"
+          "value": "\"dues_recalcs\".\"kind\" in ('types', 'statuses', 'calendar')"
         },
         "dues_recalcs_counts_check": {
           "name": "dues_recalcs_counts_check",
@@ -20314,6 +20320,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "bonus_employee_id": {
+          "name": "bonus_employee_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "report_id": {
           "name": "report_id",
           "type": "uuid",
@@ -20362,6 +20374,12 @@
         "cancel_reason": {
           "name": "cancel_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "request_key": {
+          "name": "request_key",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -20439,6 +20457,72 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "money_operations_bonus_employee_idx": {
+          "name": "money_operations_bonus_employee_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "bonus_employee_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"money_operations\".\"bonus_employee_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "money_operations_holder_employee_idx": {
+          "name": "money_operations_holder_employee_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "holder_employee_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"money_operations\".\"holder_employee_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "money_operations_request_key": {
+          "name": "money_operations_request_key",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "request_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"money_operations\".\"request_key\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -20578,6 +20662,21 @@
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
+        },
+        "money_operations_bonus_employee_fk": {
+          "name": "money_operations_bonus_employee_fk",
+          "tableFrom": "money_operations",
+          "tableTo": "employees",
+          "columnsFrom": [
+            "bonus_employee_id",
+            "org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -20607,6 +20706,10 @@
         "money_operations_ref_check": {
           "name": "money_operations_ref_check",
           "value": "\"money_operations\".\"ref_operation_id\" is null or \"money_operations\".\"kind\" = 'corr'"
+        },
+        "money_operations_bonus_employee_check": {
+          "name": "money_operations_bonus_employee_check",
+          "value": "\"money_operations\".\"bonus_employee_id\" is null or \"money_operations\".\"kind\" = 'bonus'"
         },
         "money_operations_kind_check": {
           "name": "money_operations_kind_check",
@@ -21115,6 +21218,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "request_key": {
+          "name": "request_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -21150,6 +21259,28 @@
         }
       },
       "indexes": {
+        "fee_payments_request_key": {
+          "name": "fee_payments_request_key",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "request_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"fee_payments\".\"request_key\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "fee_payments_contractor_idx": {
           "name": "fee_payments_contractor_idx",
           "columns": [
@@ -21906,6 +22037,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "request_key": {
+          "name": "request_key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -21941,6 +22078,28 @@
         }
       },
       "indexes": {
+        "one_off_service_payments_request_key": {
+          "name": "one_off_service_payments_request_key",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "request_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"one_off_service_payments\".\"request_key\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "one_off_service_payments_service_idx": {
           "name": "one_off_service_payments_service_idx",
           "columns": [
@@ -22497,6 +22656,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "back": {
+          "name": "back",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "note": {
           "name": "note",
           "type": "text",
@@ -22526,6 +22692,12 @@
         "delete_reason": {
           "name": "delete_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "request_key": {
+          "name": "request_key",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -22564,6 +22736,28 @@
         }
       },
       "indexes": {
+        "project_payments_request_key": {
+          "name": "project_payments_request_key",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "request_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"project_payments\".\"request_key\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "project_payments_project_idx": {
           "name": "project_payments_project_idx",
           "columns": [
@@ -23162,7 +23356,7 @@
         },
         "projects_plan_check": {
           "name": "projects_plan_check",
-          "value": "\"projects\".\"plan\" is null or (\"projects\".\"plan\" >= 0 and \"projects\".\"plan\" <= 1000000000000)"
+          "value": "\"projects\".\"plan\" is null or (\"projects\".\"plan\" > 0 and \"projects\".\"plan\" <= 1000000000000)"
         },
         "projects_text_check": {
           "name": "projects_text_check",
@@ -26366,8 +26560,8 @@
           "to": [
             "buhuchet_app"
           ],
-          "using": "app.is_platform_admin()",
-          "withCheck": "app.is_platform_admin()"
+          "using": "app.current_org_id() is null and app.is_platform_admin()",
+          "withCheck": "app.current_org_id() is null and app.is_platform_admin()"
         },
         "dm_template_orgs_admin_insert": {
           "name": "dm_template_orgs_admin_insert",

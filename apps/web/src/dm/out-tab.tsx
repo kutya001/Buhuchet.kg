@@ -8,6 +8,7 @@ import {
   Field,
   Icon,
   inputClass,
+  MonthInput,
   Note,
   type FieldControl,
 } from '@buhuchet/ui';
@@ -316,7 +317,15 @@ function ParamInput({
     case 'date':
       return <input type="date" {...props} />;
     case 'month':
-      return <input type="month" {...props} />;
+      return (
+        <MonthInput
+          {...control}
+          className={inputClass()}
+          value={value}
+          data-dm-par={param.code}
+          onChange={onChange}
+        />
+      );
     case 'year':
       return (
         <select {...props}>

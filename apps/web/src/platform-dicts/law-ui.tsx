@@ -36,7 +36,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useState } from 'react';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { lawActsQuery, recordLawQuery, saveRecordLaw, useLawRefresh } from './law-data';
 import { LawList } from './law-list';
@@ -111,7 +112,7 @@ export function LawBox({
  * видит окно): блок записи и кнопка «Ссылки на закон» окна налога (прототип taxViewDlg).
  */
 export function useLawLinksDialog() {
-  const t = useT();
+  const failText = useFailText();
   const client = useQueryClient();
   const toast = useToast();
   const [dlg, setDlg] = useState<DialogSlot<{
@@ -122,11 +123,13 @@ export function useLawLinksDialog() {
     acts: AdminLawAct[];
   }> | null>(null);
   const open = async (dict: LawLinkDict, code: string, name: string) => {
-    const fresh = await Promise.all([
-      client.fetchQuery({ ...recordLawQuery(dict, code), staleTime: 0 }),
-      client.fetchQuery({ ...lawActsQuery, staleTime: 0 }),
-    ]).catch(() => null);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    const [fresh, failure] = await settled(
+      Promise.all([
+        client.fetchQuery({ ...recordLawQuery(dict, code), staleTime: 0 }),
+        client.fetchQuery({ ...lawActsQuery, staleTime: 0 }),
+      ]),
+    );
+    if (!fresh) return toast(failText(failure), { bad: true });
     setDlg(openSlot({ dict, code, name, links: fresh[0], acts: fresh[1].items }));
   };
   const node = dlg ? (
@@ -220,6 +223,7 @@ export function LawLinksDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useLawRefresh();
   const id = useId();
@@ -298,12 +302,14 @@ export function LawLinksDialog({
 
   const reload = async () => {
     setReloading(true);
-    const fresh = await Promise.all([
-      client.fetchQuery({ ...recordLawQuery(dict, code), staleTime: 0 }),
-      client.fetchQuery({ ...lawActsQuery, staleTime: 0 }),
-    ]).catch(() => null);
+    const [fresh, failure] = await settled(
+      Promise.all([
+        client.fetchQuery({ ...recordLawQuery(dict, code), staleTime: 0 }),
+        client.fetchQuery({ ...lawActsQuery, staleTime: 0 }),
+      ]),
+    );
     setReloading(false);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setBase(fresh[0].links);
     setActList(fresh[1].items);
     setRows(fresh[0].links.map(rowOf));

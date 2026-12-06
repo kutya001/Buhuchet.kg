@@ -33,6 +33,8 @@ const PUBLIC_PATHS = new Set([
   '/api/leads/uploads',
   // Вебхук бота проверяет свой секрет (X-Telegram-Bot-Api-Secret-Token).
   '/api/telegram/webhook',
+  // Отчёт браузера о нарушении CSP страниц (аудит 06.12, Н-56): ничего не меняет, пишет только журнал.
+  '/api/csp-report',
 ]);
 
 /**

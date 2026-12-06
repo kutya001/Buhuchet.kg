@@ -21,6 +21,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { money, recordVersion, timestamps } from './columns';
@@ -86,7 +87,7 @@ export const projects = pgTable(
     check('projects_dates_check', sql`${t.endsOn} >= ${t.startsOn}`),
     check(
       'projects_plan_check',
-      sql`${t.plan} is null or (${t.plan} >= 0 and ${t.plan} <= ${sql.raw(String(MONEY_AMOUNT_MAX))})`,
+      sql`${t.plan} is null or (${t.plan} > 0 and ${t.plan} <= ${sql.raw(String(MONEY_AMOUNT_MAX))})`,
     ),
     check(
       'projects_text_check',
@@ -185,12 +186,19 @@ export const projectPayments = pgTable(
     projectId: uuid('project_id').notNull(),
     amount: money('amount').notNull(),
     paidOn: date('paid_on', { mode: 'string' }).notNull(),
+    /**
+     * «Возврат по проекту» (ТЗ «Доработки 06.12.2026: исправления по аудиту», П9; прототип `back: true`
+     * в `p.pays`): деньги, возвращённые клиенту, — сумма положительная, «Получено» уменьшает.
+     */
+    back: boolean('back').notNull().default(false),
     note: text('note').notNull().default(''),
     /** Изменены сумма, дата или комментарий (прототип `edited`): отметка «изменён». */
     edited: boolean('edited').notNull().default(false),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     deletedBy: uuid('deleted_by').references(() => users.id),
     deleteReason: text('delete_reason'),
+    /** Ключ повтора запроса (аудит 06.12.2026, Н-4, Н-82): повтор той же отправки не записывает оплату дважды. */
+    requestKey: uuid('request_key'),
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
     ...timestamps(),
@@ -203,6 +211,9 @@ export const projectPayments = pgTable(
       columns: [t.projectId, t.orgId],
       foreignColumns: [projects.id, projects.orgId],
     }).onDelete('restrict'),
+    uniqueIndex('project_payments_request_key')
+      .on(t.orgId, t.requestKey)
+      .where(sql`${t.requestKey} is not null`),
     index('project_payments_project_idx').on(t.projectId, t.paidOn),
     check(
       'project_payments_amount_check',
