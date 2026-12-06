@@ -1,5 +1,13 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { cardTab, DEMO_PASSWORD, openColumns, pickContractor, signIn, openSearch } from './helpers';
+import {
+  cardTab,
+  DEMO_PASSWORD,
+  newOrgOwner,
+  openColumns,
+  pickContractor,
+  signIn,
+  openSearch,
+} from './helpers';
 import { asOwner, manualReport, newContractor, staffIds } from './reports';
 
 // Остаток контрагента и счёт сотрудника (задача 2.20, #76, часть 1) через настоящий сайт. Демо-
@@ -476,5 +484,65 @@ test.describe('Этап 2: финансовые операции по контр
       status: string;
     };
     expect(saved).toMatchObject({ paid: 200_000, status: 'partial' });
+  });
+});
+
+test.describe('Исправления по аудиту 06.12, этап 2: закрытие месяца по порядку', () => {
+  /** «октябрь 2026» — как месяц назван на кнопке «Закрыть <месяц>». */
+  const NAMES =
+    'январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь'.split(' ');
+  const shift = (month: string, n: number) => {
+    const [y, m] = month.split('-').map(Number) as [number, number];
+    const d = new Date(Date.UTC(y, m - 1 + n, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  };
+  const label = (month: string) => `${NAMES[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
+
+  test('(аудит 06.12, Н-88, П13) пропущенный месяц не обойти: «Закрыть» называет самый ранний незакрытый, после него — следующий', async ({
+    page,
+    baseURL,
+  }) => {
+    // Своя организация: закрытый месяц нельзя открыть, а демо-организацию тест не трогает.
+    const origin = new URL(baseURL!).origin;
+    await newOrgOwner(page.request, origin);
+    const policy = (await (await page.request.get('/api/org/policy')).json()) as {
+      version: number;
+    };
+    const on = await page.request.patch('/api/org/policy', {
+      headers: { origin },
+      data: { version: policy.version, features: { taxpay: true, finops: true, accounts: true } },
+    });
+    expect(on.status(), await on.text()).toBe(200);
+    // Списание в бонус позапрошлого месяца: он и прошлый не закрыты.
+    const last = shift(today().slice(0, 7), -1);
+    const early = shift(last, -1);
+    const cp = await newContractor(page.request, origin, { tariff: false });
+    const got = await page.request.post(`/api/contractors/${cp.id}/receipts`, {
+      headers: { origin },
+      data: { total: 100_000, date: `${early}-10`, rows: [] },
+    });
+    expect(got.status(), await got.text()).toBe(201);
+    const off = await page.request.post(`/api/contractors/${cp.id}/write-offs`, {
+      headers: { origin },
+      data: { kind: 'bonus', amount: 30_000, date: `${early}-15`, note: 'Остаток' },
+    });
+    expect(off.status(), await off.text()).toBe(201);
+
+    await page.goto('/app/fin/wo');
+    const button = page.locator('[data-fin-close-month]');
+    await expect(button).toHaveAttribute('data-fin-close-month', early);
+    await expect(button).toHaveText(`Закрыть ${label(early)}`);
+    await button.click();
+    const ask = page.getByRole('dialog', { name: `Закрыть ${label(early)}?` });
+    await ask.getByRole('button', { name: 'Закрыть месяц' }).click();
+    await expect(ask).toBeHidden();
+    await expect(button).toHaveAttribute('data-fin-close-month', last);
+    await expect(button).toHaveText(`Закрыть ${label(last)}`);
+    await button.click();
+    const next = page.getByRole('dialog', { name: `Закрыть ${label(last)}?` });
+    await next.getByRole('button', { name: 'Закрыть месяц' }).click();
+    await expect(next).toBeHidden();
+    // Все прошлые месяцы закрыты — кнопки нет.
+    await expect(button).toHaveCount(0);
   });
 });

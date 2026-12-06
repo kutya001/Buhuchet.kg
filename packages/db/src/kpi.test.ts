@@ -426,19 +426,22 @@ describe.skipIf(!databaseAvailable())('Показатели контрагент
     const timeout = {
       cause: expect.objectContaining({ message: expect.stringMatching(/lock timeout/) }),
     };
-    // Другой контрагент — сразу; та же организация Б — тоже (ключ блокировки — с организацией).
-    expect(await tryLock([y])).toBe('ok');
-    expect(
-      await inB(async (tx) => {
-        await tx.execute(sql`set local lock_timeout = '200ms'`);
-        await lockKpi(tx, [x]);
-        return 'ok';
-      }),
-    ).toBe('ok');
-    await expect(tryLock([y, x])).rejects.toMatchObject(timeout);
-    await expect(tryLock()).rejects.toMatchObject(timeout);
-    release();
-    await editing;
+    try {
+      // Другой контрагент — сразу; тот же контрагент в организации Б — тоже (ключ — с организацией).
+      expect(await tryLock([y])).toBe('ok');
+      expect(
+        await inB(async (tx) => {
+          await tx.execute(sql`set local lock_timeout = '200ms'`);
+          await lockKpi(tx, [x]);
+          return 'ok';
+        }),
+      ).toBe('ok');
+      await expect(tryLock([y, x])).rejects.toMatchObject(timeout);
+      await expect(tryLock()).rejects.toMatchObject(timeout);
+    } finally {
+      release();
+      await editing;
+    }
     expect(await tryLock([x, y])).toBe('ok');
     expect(await tryLock()).toBe('ok');
   });

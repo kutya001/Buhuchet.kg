@@ -798,19 +798,27 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов �
       await features(f.a.orgId, ON);
     }
     // «Отменить проект?» → «Оформить возврат»: возврат и отмена одним действием.
-    expect(
-      ProjectSaved.parse(
-        await (
-          await expectStatus(
-            await refund(chief, { amount: som(6_000), date: '2026-10-18', cancel: true }),
-            201,
-          )
-        ).json(),
-      ).id,
-    ).toBeTruthy();
+    const last = {
+      amount: som(6_000),
+      date: '2026-10-18',
+      cancel: true,
+      requestKey: '00000000-0000-4000-8000-00000000b002',
+    };
+    const lastId = ProjectSaved.parse(
+      await (await expectStatus(await refund(chief, last), 201)).json(),
+    ).id;
     const done = await card(chief, id);
     expect(done.status).toBe('cancelled');
     expect(done.money!.paid).toBe(0);
+    // Повтор нажатия после отмены — тот же возврат; новая отмена отменённого — «смены статуса нет».
+    expect(
+      ProjectSaved.parse(await (await expectStatus(await refund(chief, last), 201)).json()).id,
+    ).toBe(lastId);
+    expect(await refused(await refund(chief, { ...last, requestKey: undefined }), 409)).toBe(
+      'project_status_invalid',
+    );
+    // Попытки чужой организации и без права ничего не записали.
+    expect((await card(chief, id)).payments!.filter((x) => x.back)).toHaveLength(2);
   });
 
   it('оплата архивного контрагента меняется и удаляется при праве (П10, Н-85); стоимость 0 — нельзя (П11, Н-86)', async () => {

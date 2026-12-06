@@ -153,7 +153,11 @@ export async function addProjectRefund(
   tx: Tx,
   locked: LockedProject,
   input: ProjectRefundInput,
-  ctx: { today: IsoDate },
+  ctx: {
+    today: IsoDate;
+    /** Проверки, которые повтор по ключу не повторяет (можно ли ещё отменить проект): после поиска повтора. */
+    fresh?: () => void;
+  },
 ): Promise<{ id: string }> {
   const { project, contractor } = locked;
   const note = input.note.trim().slice(0, MONEY_NOTE_MAX);
@@ -184,6 +188,7 @@ export async function addProjectRefund(
       )!;
     }
   }
+  ctx.fresh?.();
   const paid = await projectPaid(tx, project.id);
   const problem = projectRefundProblem(input.amount, paid);
   if (problem)

@@ -236,8 +236,6 @@ export function projectRefundHandler(
         if (!projectMoneyVisible(subject, features))
           apiFail(403, 'forbidden', 'Нет права на это действие');
         const locked = await projectOf(tx, id, projectWhere(subject), true);
-        if (input.cancel && !projectCancelable(locked.project.status))
-          apiFail(409, 'project_status_invalid', 'Такой смены статуса у проекта нет');
         return addProjectRefund(
           tx,
           locked,
@@ -248,7 +246,14 @@ export function projectRefundHandler(
             cancel: input.cancel ?? false,
             requestKey: input.requestKey ?? null,
           },
-          { today: todayOf(deps) },
+          {
+            today: todayOf(deps),
+            // Повтор нажатия после отмены отвечает первой записью, а не «смены статуса нет».
+            fresh: () => {
+              if (input.cancel && !projectCancelable(locked.project.status))
+                apiFail(409, 'project_status_invalid', 'Такой смены статуса у проекта нет');
+            },
+          },
         );
       }),
     );

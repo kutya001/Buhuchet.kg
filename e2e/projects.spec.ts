@@ -511,6 +511,10 @@ test.describe('Этап 2: проекты контрагентов', () => {
     await expect(card).toContainText(/Получено\s*30\s000\sсом/);
     await expect(card.locator('[data-pt-row]').filter({ hasText: 'возврат' })).toHaveCount(1);
     expect(await paidNow()).toBe(3_000_000);
+    await cardTab(page, card, isMobile, 'История');
+    await expect(card).toContainText(
+      /Возврат по проекту 20\s000\sсом: Клиент отказался от части работ/,
+    );
 
     // «Отменить проект»: по проекту получено — окно с «Не отменять», «Отменить без возврата» и
     // «Оформить возврат»; возврат всей суммы отменяет проект.
@@ -529,10 +533,10 @@ test.describe('Этап 2: проекты контрагентов', () => {
     await expect
       .poll(async () => {
         const p = (await (await page.request.get(`/api/projects/${id}`)).json()) as {
-          project: { status: string };
+          status: string;
           money: { paid: number } | null;
         };
-        return [p.project.status, p.money?.paid];
+        return [p.status, p.money?.paid];
       })
       .toEqual(['cancelled', 0]);
   });

@@ -451,11 +451,12 @@ export async function lockKpi(tx: Tx, contractorIds?: readonly string[]): Promis
   if (contractorIds.length === 0) return;
   await tx.execute(sql`select pg_advisory_xact_lock_shared(${org})`);
   const buckets = [...new Set(contractorIds.map(kpiLockBucket))].sort((a, b) => a - b);
-  // Подзапрос с порядком: корзины берутся по возрастанию в каждой транзакции — без взаимного ожидания.
-  await tx.execute(
-    sql`select count(pg_advisory_xact_lock(hashtextextended('kpi:' || app.current_org_id()::text || ':' || b::text, 0)))
-        from (select b from unnest(${`{${buckets.join(',')}}`}::int[]) as b order by b) as s`,
-  );
+  // По одной и по возрастанию (не больше 64 запросов): порядок не зависит от плана запроса.
+  for (const b of buckets) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended('kpi:' || app.current_org_id()::text || ':' || ${b}::int::text, 0))`,
+    );
+  }
 }
 
 /** «Кому вести» контрагентов (`contractorIds` — только их; без него — все). */

@@ -79,10 +79,11 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   pause: { module: 'cps', tab: 'all', flash: 'main' },
   archive: { module: 'cps', tab: 'all', flash: 'main' },
   cppage: { module: 'cps', tab: 'all', flash: LIST },
-  // Деньги в карточке контрагента (Н-105 аудита 06.12): тариф, отметки «Основного», баланс — строки списка.
+  // Деньги в карточке контрагента (Н-105 аудита 06.12): тариф, отметки «Основного» — строки списка «Все»,
+  // баланс — «Мои контрагенты» (прототип `G('cps', 'mine', …)`).
   tariff: { module: 'cps', tab: 'all', flash: LIST },
   flags: { module: 'cps', tab: 'all', flash: LIST },
-  balance: { module: 'cps', tab: 'all', flash: LIST },
+  balance: { module: 'cps', tab: 'mine', flash: LIST },
   // «Отчеты для сдачи» (задача 2.13). «Назначить отчёты» (2.15): «Кто что сдаёт» и сразу окно
   // массового назначения.
   assign: {

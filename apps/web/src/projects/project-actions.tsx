@@ -235,9 +235,18 @@ export function useProjectActions(): {
       });
     if (keep)
       items.push({ id: 'edit', label: t('proj.act.edit'), icon: 'edit', run: () => void edit(p) });
+    const money = moneyOf(p);
+    // «Возврат по проекту» (П9 аудита 06.12; прототип v196 `projActions`: `ed && moneyVis() && projPaid > 0`) —
+    // перед «Записать оплату», как в прототипе.
+    if (keep && money && money.paid > 0)
+      items.push({
+        id: 'refund',
+        label: t('proj.back.act'),
+        icon: 'refresh',
+        run: () => setPay(openSlot(refundAction(p, money.paid))),
+      });
     // «Записать оплату» (прототип `projActions`: `ed && moneyVis() && p.status !== 'Отменён'`; право
     // «Вести проекты» само открывает деньги проектов). Получена вся стоимость — пункт неактивен.
-    const money = moneyOf(p);
     if (keep && money && p.status !== 'cancelled')
       items.push({
         id: 'pay',
@@ -246,14 +255,6 @@ export function useProjectActions(): {
         disabled: !!money.plan && money.plan - money.paid <= 0,
         reason: t('err.project_paid_full'),
         run: () => setPay(openSlot(payAction({ ...p, money }))),
-      });
-    // «Возврат по проекту» (П9 аудита 06.12; прототип v196 `projActions`: `ed && moneyVis() && projPaid > 0`).
-    if (keep && money && money.paid > 0)
-      items.push({
-        id: 'refund',
-        label: t('proj.back.act'),
-        icon: 'refresh',
-        run: () => setPay(openSlot(refundAction(p, money.paid))),
       });
     if (canTask && p.status !== 'cancelled')
       items.push({ id: 'task', label: t('proj.act.task'), icon: 'task', run: () => taskFor(p) });
