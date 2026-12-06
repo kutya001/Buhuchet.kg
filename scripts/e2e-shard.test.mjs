@@ -186,6 +186,15 @@ test('длительности из журналов: строки E2E_DURATIONS
     'f.spec.ts',
   ]);
   assert.equal(collectDurations(['нет строк']).machines, 0);
+  // Журналы двух прогонов — среднее: 130 и 70 → 100; короткий файл и тут не меньше 1 с.
+  const run2 = 'E2E_DURATIONS {"a.spec.ts":70,"e.spec.ts":0.2}';
+  assert.deepEqual(collectDurations([log1, log2, run2], 2).durations, {
+    'a.spec.ts': 100,
+    'b.shared.spec.ts': 15,
+    'c.spec.ts': 3,
+    'e.spec.ts': 1,
+    'f.spec.ts': 0,
+  });
 });
 
 test('строка сводки E2E_DURATIONS читается обратно скриптом длительностей', () => {
