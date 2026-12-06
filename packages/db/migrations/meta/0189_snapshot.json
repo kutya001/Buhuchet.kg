@@ -1,5 +1,5 @@
 {
-  "id": "ddff723c-4c1f-4605-982f-0d8d13f5bd2a",
+  "id": "2a5ea1ff-cbc6-48c1-b113-d1021be4cfe5",
   "prevId": "6e74af66-f59b-4c7c-b889-af69921ea072",
   "version": "7",
   "dialect": "postgresql",
@@ -15552,6 +15552,22 @@
           ],
           "isUnique": false,
           "where": "\"dues_recalcs\".\"done_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "dues_recalcs_schedule_once": {
+          "name": "dues_recalcs_schedule_once",
+          "columns": [
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"dues_recalcs\".\"kind\" = 'schedule'",
           "concurrently": false,
           "method": "btree",
           "with": {}

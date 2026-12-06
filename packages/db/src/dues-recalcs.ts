@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from './client';
 import type { RedueScope } from './reports-redue';
 import { duesRecalcs } from './schema';
@@ -33,6 +33,22 @@ export async function enqueueDuesRecalc(tx: Tx, scope: RedueScope): Promise<stri
     .values({ kind: scope.kind, codes: 'codes' in scope ? [...scope.codes] : [] })
     .returning({ id: duesRecalcs.id });
   return row!.id;
+}
+
+/**
+ * Поставить строку исправления срока оплаты по графику платежей (`schedule`, аудит 06.12, Н-7), если её
+ * ещё не было: один раз навсегда (уникальный индекс `dues_recalcs_schedule_once`, выполненную не удаляет
+ * `cleanupDuesRecalcs`). Ставит задача пересчёта, а не миграция: миграции выходят раньше кода, и прежний
+ * код прочёл бы `schedule` как пересчёт всех отчётов по правилу вида (docs/decisions.md п. Э-1).
+ */
+export async function ensureScheduleRecalc(db: Db): Promise<void> {
+  await db
+    .insert(duesRecalcs)
+    .values({ kind: 'schedule', createdBy: null })
+    .onConflictDoNothing({
+      target: duesRecalcs.kind,
+      where: sql`${duesRecalcs.kind} = 'schedule'`,
+    });
 }
 
 /**
@@ -122,9 +138,17 @@ export async function finishDuesRecalc(
   return rows.length > 0;
 }
 
-/** Выполненные строки старше `days` дней удаляются (очередь не растёт). */
+/**
+ * Выполненные строки старше `days` дней удаляются (очередь не растёт); строка `schedule` остаётся —
+ * признак, что исправление уже поставлено (`ensureScheduleRecalc`).
+ */
 export async function cleanupDuesRecalcs(db: Db, days: number): Promise<void> {
   await db
     .delete(duesRecalcs)
-    .where(lt(duesRecalcs.doneAt, sql`now() - make_interval(days => ${days})`));
+    .where(
+      and(
+        lt(duesRecalcs.doneAt, sql`now() - make_interval(days => ${days})`),
+        ne(duesRecalcs.kind, 'schedule'),
+      ),
+    );
 }

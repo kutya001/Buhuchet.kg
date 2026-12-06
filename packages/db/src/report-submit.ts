@@ -963,10 +963,12 @@ async function lockCurrentMany(
         .for('update', { of: reports })
     : [];
   const byKey = new Map(rows.map((x) => [x.r.id, x]));
-  return sorted.map((item) => {
+  return sorted.map((item, i) => {
     const row = byKey.get(item.id);
     if (!row) throw new RecordNotFoundError('report', item.id);
-    if (row.r.version !== item.version) throw new ReportChangedError(item.id, row.r.version);
+    // Повтор номера — как прежняя блокировка по одному: второй раз версия уже другая (409, без записи).
+    if (row.r.version !== item.version || sorted[i - 1]?.id === item.id)
+      throw new ReportChangedError(item.id, row.r.version);
     return row;
   });
 }

@@ -6,6 +6,7 @@ import {
   adminCalendarDelete,
   claimDuesRecalc,
   cleanupDuesRecalcs,
+  ensureScheduleRecalc,
   DUES_RECALC_ATTEMPTS,
   dictValueTakenField,
   dueCatalog,
@@ -293,6 +294,8 @@ export const duesRecalcJob: Job = {
   lookbackMinutes: 5,
   async run(ctx) {
     await cleanupDuesRecalcs(ctx.db, 30);
+    // Исправление по аудиту 06.12 (Н-7) — один раз, следующим проходом (строка моложе JOB_OLDER_THAN_SECONDS).
+    await ensureScheduleRecalc(ctx.db);
     const until = Date.now() + JOB_MS;
     while (Date.now() < until) {
       const task = await claimDuesRecalc(ctx.db, {

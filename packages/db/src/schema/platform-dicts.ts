@@ -780,6 +780,10 @@ export const duesRecalcs = pgTable(
     index('dues_recalcs_pending_idx')
       .on(t.createdAt)
       .where(sql`${t.doneAt} is null`),
+    /** Строка исправления `schedule` (Н-7) — одна навсегда: её ставит задача пересчёта, а не миграция. */
+    uniqueIndex('dues_recalcs_schedule_once')
+      .on(t.kind)
+      .where(sql`${t.kind} = 'schedule'`),
     check(
       'dues_recalcs_kind_check',
       sql`${t.kind} in ('types', 'statuses', 'calendar', 'schedule')`,

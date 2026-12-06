@@ -436,11 +436,12 @@ test.describe('Доработки 05.12.2026: шаги отчёта в спис�
     );
     const [only] = ids as [string];
 
-    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
-    await openAll(page, isMobile, word, 1);
-    // Список сотрудников отвечает ошибкой (и на повтор запроса).
+    // Список сотрудников отвечает ошибкой (и на повтор запроса) — до открытия страницы: доска списка
+    // загружает его сразу, и окно иначе взяло бы ответ из кеша (typical-mistakes № 107).
     const options = '**/api/assignments/responsible-options';
     await page.route(options, (r) => r.fulfill({ status: 500, body: '{}' }));
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openAll(page, isMobile, word, 1);
     await bulkRun(page, [only], 'Сменить ответственного');
     const dialog = page.getByRole('dialog', { name: 'Ответственный для 1 отчёта' });
     await stillElement(dialog);
@@ -461,7 +462,7 @@ test.describe('Доработки 05.12.2026: шаги отчёта в спис�
 });
 
 test.describe('Аудит 06.12, этап 1: отчёты с деньгами, уплата без суммы, ожидание кнопок', () => {
-  test('(аудит 06.12, Н-8, ТЗ П4) «Не требуется» у отчёта с оплатой: одиночное спрашивает «У отчёта есть оплата … Продолжить?», массовое пропускает его с причиной «есть оплата»', async ({
+  test('(аудит 06.12, Н-8, ТЗ П4) «Не требуется» у отчёта с оплатой: одиночное спрашивает «У отчёта есть оплата … Продолжить?» и после «Продолжить» оплату не трогает, массовое пропускает его с причиной «есть оплата»', async ({
     page,
     request,
     baseURL,
@@ -507,6 +508,18 @@ test.describe('Аудит 06.12, этап 1: отчёты с деньгами, �
       expect((await cardOf(request, free)).status).toBe('not_required');
       expect((await cardOf(request, paid)).status).not.toBe('not_required');
     });
+    await test.step('одиночное «Продолжить»: «Не требуется», оплата остаётся у отчёта', async () => {
+      await row(page, paid).locator('[data-row-menu]').click();
+      const menu = page.getByRole('menu', { name: 'Действия' });
+      await stillElement(menu);
+      await menu.getByRole('menuitem', { name: 'Не требуется' }).click();
+      const ask = page.getByRole('dialog', { name: 'Отметить «Не требуется»?' });
+      await stillElement(ask);
+      await ask.getByRole('button', { name: 'Продолжить' }).click();
+      await expect(ask).toBeHidden();
+      await expect.poll(async () => (await cardOf(request, paid)).status).toBe('not_required');
+      expect(((await cardOf(request, paid)) as Card & { paid: number }).paid).toBe(100_000);
+    });
   });
 
   test('(аудит 06.12, Н-10, ТЗ П6) «Сумма к уплате» меньше оплаченного — предупреждение «Уже оплачено …, излишек станет переплатой», сохранить можно', async ({
@@ -541,7 +554,7 @@ test.describe('Аудит 06.12, этап 1: отчёты с деньгами, �
     expect(card.amount).toBe(60_000);
   });
 
-  test('(аудит 06.12, Н-9, ТЗ П5) «Уплата» без суммы после срока оплаты — «Оплата просрочена» в строке списка', async ({
+  test('(аудит 06.12, Н-9, ТЗ П5) «Уплата» без суммы после срока оплаты — «Оплата просрочена» в строке списка, на телефоне — красный срок оплаты', async ({
     page,
     request,
     baseURL,
@@ -567,7 +580,13 @@ test.describe('Аудит 06.12, этап 1: отчёты с деньгами, �
 
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
     await openAll(page, isMobile, word, 1);
-    await expect(row(page, id).locator('[data-pay-overdue]').first()).toBeVisible();
+    // ПК — значок «Просрочено» в «Оплачено в бюджет»; телефон — красный срок оплаты на короткой карточке
+    // (прототип v196 `mcard`: у «только оплаты» срок — оплаты, красный при `payOverdue`).
+    await expect(
+      row(page, id)
+        .locator(isMobile ? '[data-short-due="overdue"]' : '[data-pay-overdue]')
+        .first(),
+    ).toBeVisible();
   });
 
   test('(аудит 06.12, Н-14) быстрая кнопка строки ждёт ответа: недоступна и со значком ожидания, потом открывает окно', async ({

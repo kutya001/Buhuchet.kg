@@ -228,7 +228,7 @@ export function ReportBulkRespDialog({ split, open, onClose, onDone }: BulkDialo
         </Field>
         {people.isError ? (
           // Список сотрудников не загрузился — «Повторить», иначе кнопка недоступна до перезагрузки
-          // страницы (аудит 06.12, Н-16).
+          // страницы (аудит 06.12, Н-16). ОТКЛОНЕНИЕ: docs/deviations.md#Э-2
           <Note tone="bad">
             {failText(people.error)}{' '}
             <button

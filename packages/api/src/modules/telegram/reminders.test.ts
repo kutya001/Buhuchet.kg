@@ -332,4 +332,31 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
     await job.run(deps, clock.now());
     expect(to(CHAT.owner)).not.toContain('Сбой сети');
   });
+  it('аудит 06.12, П5: «Уплата» без суммы — «Укажите сумму к уплате» ответственному отдельным сообщением перед сообщением дня', async () => {
+    await f.t.admin.db
+      .update(schema.orgSettings)
+      .set({ features: { telegram: true, tasks: true, taxpay: true } })
+      .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    // Патент («только оплата») без суммы, срок оплаты прошёл.
+    const { id } = await manual(cpAcc, 'pat', '2026-09-01', '2026-10-01');
+    clock.set('2026-11-02T03:00:00Z');
+    const before = to(CHAT.acc).length;
+    try {
+      await telegramRemindersJob(BASE, noPause).run(deps, clock.now());
+      await telegramSendJob(noPause).run(deps, clock.now());
+      const fresh = to(CHAT.acc).slice(before);
+      expect(fresh[0]).toMatch(/^📝 Укажите сумму к уплате \(срок оплаты подошёл или прошёл\): /);
+      expect(fresh[0]).toContain('ОсОО «Ала-Тоо Трейд»');
+      expect(fresh.slice(1).join('\n')).not.toContain('Укажите сумму к уплате');
+      // Отчёт другого ответственного — не ему.
+      expect(to(CHAT.owner).join('\n')).not.toContain('Укажите сумму к уплате');
+    } finally {
+      await f.t.admin.db.delete(schema.reports).where(eq(schema.reports.id, id));
+      await f.t.admin.db
+        .update(schema.orgSettings)
+        .set({ features: { telegram: true, tasks: true } })
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+      clock.set('2026-10-19T03:00:00Z');
+    }
+  });
 });

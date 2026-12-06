@@ -1,5 +1,5 @@
 import { formatText, UI_TEXTS } from '@buhuchet/domain';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Tx } from './client';
 import { withOrgContext } from './context';
@@ -14,7 +14,12 @@ import {
   type AssignmentTexts,
 } from './reports';
 import { redueAllOrgs, type CatalogRedueTexts } from './reports-redue';
-import { claimDuesRecalc } from './dues-recalcs';
+import {
+  claimDuesRecalc,
+  cleanupDuesRecalcs,
+  ensureScheduleRecalc,
+  finishDuesRecalc,
+} from './dues-recalcs';
 import { assignments, duesRecalcs, reports } from './schema';
 import { seedPermissions, seedRoleTemplates } from './seed';
 import { readSpecJson } from './spec-data';
@@ -205,12 +210,17 @@ describe.skipIf(!databaseAvailable())('Пересчёт сроков у нало
     );
     expect((await report()).payDue).toBe('2026-06-22');
   });
-  it('исправление уже записанных: строка очереди «schedule» из миграции возвращает срок неоплаченного платежа с причиной', async () => {
-    // Миграция поставила строку исправления в очередь; обработчик читает её вид.
-    const [row] = await db.admin.db
+  it('исправление уже записанных: строку очереди «schedule» ставит задача один раз навсегда, она возвращает срок неоплаченного платежа с причиной', async () => {
+    // Строку ставит новый код (не миграция: прежний код прочёл бы её как пересчёт всего по правилу).
+    await db.admin.db.delete(duesRecalcs).where(eq(duesRecalcs.kind, 'schedule'));
+    await ensureScheduleRecalc(db.app.db);
+    await ensureScheduleRecalc(db.app.db);
+    const rows = await db.admin.db
       .select()
       .from(duesRecalcs)
       .where(eq(duesRecalcs.kind, 'schedule'));
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
     expect(row).toMatchObject({ doneAt: null, codes: [] });
     const task = await claimDuesRecalc(db.app.db, { id: row!.id, leaseSeconds: 60 });
     expect(task?.scope).toEqual({ kind: 'schedule' });
@@ -234,5 +244,17 @@ describe.skipIf(!databaseAvailable())('Пересчёт сроков у нало
       (await redueAllOrgs(db.app.db, { kind: 'schedule' }, LATER, { write: true, texts: TEXTS }))
         .reports,
     ).toBe(0);
+    // Выполненная строка остаётся признаком и после очистки очереди: второй раз не ставится.
+    await finishDuesRecalc(db.app.db, task!, { done: true, reports: 1, orgs: 1, error: null });
+    await db.admin.db
+      .update(duesRecalcs)
+      .set({ doneAt: sql`now() - interval '40 days'` })
+      .where(eq(duesRecalcs.id, row!.id));
+    await cleanupDuesRecalcs(db.app.db, 30);
+    await ensureScheduleRecalc(db.app.db);
+    expect(
+      await db.admin.db.select().from(duesRecalcs).where(eq(duesRecalcs.kind, 'schedule')),
+    ).toMatchObject([{ id: row!.id }]);
+    await db.admin.db.delete(duesRecalcs).where(eq(duesRecalcs.kind, 'schedule'));
   });
 });

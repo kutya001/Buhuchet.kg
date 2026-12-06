@@ -1,3 +1,5 @@
+import { homePlateTarget, RecordNotFoundError, type HomePlate } from '@buhuchet/domain';
+import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Tx } from './client';
@@ -12,9 +14,9 @@ import {
   type ReportListOptions,
 } from './report-list';
 import { changeReportsResponsible, markReportsNotRequired } from './report-submit';
-import { createAssignment, type AssignmentTexts } from './reports';
+import { createAssignment, ReportChangedError, type AssignmentTexts } from './reports';
 import { loadReminderData } from './telegram-reminders';
-import { moneyAllocations, moneyOperations, reports, statusHistory } from './schema';
+import { files, moneyAllocations, moneyOperations, reports, statusHistory } from './schema';
 import { seedPermissions, seedRoleTemplates } from './seed';
 import { readSpecJson } from './spec-data';
 import {
@@ -173,11 +175,26 @@ describe.skipIf(!databaseAvailable())(
         waiting: { confirm: true, own: null },
         taxpay: true,
       });
-      const plates: Record<'ovr' | 'all', ReportCountPlate> = {
-        ovr: {
-          filters: { overdue: { type: 'enum', vals: ['sub', 'both'] } },
-          options: options('overdue'),
-        },
+      // Плашки «Главной» — с теми же фильтрами и вкладками, что в `reportParts` (home/summary.ts).
+      const ctx = {
+        week: { from: '2027-03-01', to: '2027-03-07' },
+        today: '2027-03-01',
+        tasksAll: true,
+      };
+      const plate = (p: HomePlate): ReportCountPlate => {
+        const target = homePlateTarget(p, ctx);
+        return {
+          filters: target.filters,
+          options: options(target.tab as ReportListOptions['tab']),
+        };
+      };
+      const keys = ['ovr', 'ovp', 'wks', 'wkp', 'wait', 'all'] as const;
+      const plates: Record<(typeof keys)[number], ReportCountPlate> = {
+        ovr: plate('ovr'),
+        ovp: plate('ovp'),
+        wks: plate('wks'),
+        wkp: plate('wkp'),
+        wait: plate('wait'),
         all: { filters: {}, options: options('all') },
       };
       const { totals, n } = await inOrg(async (tx) => {
@@ -186,7 +203,7 @@ describe.skipIf(!databaseAvailable())(
         return { totals, n: (await scans(tx)) - before };
       });
       expect(n).toBe(1);
-      for (const key of ['ovr', 'all'] as const) {
+      for (const key of keys) {
         const page = await inOrg((tx) =>
           listReportsPage(
             tx,
@@ -246,6 +263,118 @@ describe.skipIf(!databaseAvailable())(
       }
     });
 
+    it('Н-13: пачка проверяется целиком — чужой, вне области, не тот номер, устаревшая версия или повтор номера отменяют всё', async () => {
+      const list = await items();
+      const [a, b] = list;
+      // Отчёт другой организации: RLS его не показывает — «не найден».
+      const other = await createOrganization(db.app.db, {
+        name: 'Организация Н-13, чужая',
+        inn: '01811201810457',
+        slug: 'bulk-n13-other',
+        owner: { fullName: 'Владелец', login: 'bulk-n13-other', passwordHash: 'x' },
+      });
+      const cpOther = await withOrgContext(
+        db.app.db,
+        { orgId: other.orgId, userId: other.ownerUserId },
+        (tx) => createContractor(tx, other.orgId, fields, null),
+      );
+      const [base] = await db.admin.db.select().from(reports).where(eq(reports.id, a!.id));
+      const { id: _id, ...copy } = base!;
+      const [foreign] = await db.admin.db
+        .insert(reports)
+        .values({
+          ...copy,
+          orgId: other.orgId,
+          contractorId: cpOther,
+          assignmentId: null,
+          responsibleEmployeeId: null,
+        })
+        .returning({ id: reports.id, version: reports.version });
+      const cases: [string, { id: string; version: number }[], unknown, object?][] = [
+        ['чужая организация', [a!, foreign!], RecordNotFoundError],
+        ['нет такого', [a!, { id: randomUUID(), version: 1 }], RecordNotFoundError],
+        ['не номер', [a!, { id: 'x', version: 1 }], RecordNotFoundError],
+        ['устаревшая версия', [a!, { id: b!.id, version: b!.version + 1 }], ReportChangedError],
+        ['повтор номера', [a!, a!], ReportChangedError],
+        // Область «Свои»: отчёт другого ответственного — «не найден».
+        [
+          'вне области',
+          [a!],
+          RecordNotFoundError,
+          { scope: eq(reports.responsibleEmployeeId, randomUUID()) },
+        ],
+      ];
+      for (const [name, batch, error, extra] of cases) {
+        const scope = (extra as { scope?: never } | undefined)?.scope;
+        await expect(
+          inOrg((tx) => markReportsNotRequired(tx, batch, { scope, confirmOn: true })),
+          name,
+        ).rejects.toBeInstanceOf(error);
+        await expect(
+          inOrg((tx) => changeReportsResponsible(tx, batch, ownerEmployee, { scope })),
+          name,
+        ).rejects.toBeInstanceOf(error);
+      }
+      // Ничего не изменилось: версии те же, шагов «Не требуется» нет.
+      expect(await items()).toEqual(list);
+      expect(
+        await db.admin.db
+          .select()
+          .from(statusHistory)
+          .where(eq(statusHistory.toStatus, 'not_required')),
+      ).toHaveLength(0);
+    });
+
+    it('Н-99: столбец «Файлов» — число готовых файлов отчёта, отбор и сортировка по нему', async () => {
+      const [one] = await items();
+      const file = (state: 'ready' | 'pending', sourceKind = 'report') => ({
+        id: randomUUID(),
+        orgId: org.orgId,
+        sourceKind,
+        sourceId: one!.id,
+        contractorId: cp,
+        name: `н99-${state}.pdf`,
+        contentType: 'application/pdf',
+        sizeBytes: 10,
+        storageKey: `org/${org.orgId}/files/${randomUUID()}`,
+        state,
+        createdBy: org.ownerUserId,
+      });
+      const rows = [file('ready'), file('ready'), file('pending'), file('ready', 'contractor')];
+      await db.admin.db.insert(files).values(rows);
+      try {
+        const page = (query: Parameters<typeof listReportsPage>[1]) =>
+          inOrg((tx) =>
+            listReportsPage(tx, query, {
+              t: (key) => key,
+              today: TODAY,
+              scope: undefined,
+              tab: 'all',
+              quick: 'all',
+              waiting: { confirm: true, own: null },
+              taxpay: true,
+            }),
+          );
+        const all = await page({
+          sort: { key: 'rfiles', dir: 'desc' },
+          page: 1,
+          size: 100,
+          filters: {},
+        });
+        expect(all.rows[0]).toMatchObject({ id: one!.id, fileCount: 2 });
+        expect(all.rows.slice(1).every((r) => r.fileCount === 0)).toBe(true);
+        const two = await page({
+          sort: undefined,
+          page: 1,
+          size: 100,
+          filters: { rfiles: { type: 'num', from: 1, to: null } },
+        });
+        expect(two.rows.map((r) => r.id)).toEqual([one!.id]);
+      } finally {
+        await db.admin.db.delete(files).where(eq(files.sourceId, one!.id));
+      }
+    });
+
     it('«Сменить ответственного» у N отчётов — обращений к отчётам не больше пяти, история у каждого', async () => {
       const list = await items();
       const { result, n } = await inOrg(async (tx) => {
@@ -288,15 +417,18 @@ describe.skipIf(!databaseAvailable())(
         reportId: alloc!.id,
         amount: 500_00,
       });
-      const fresh = (await items()).filter((x) => x.id === paid!.id || x.id === alloc!.id);
-      const out = await inOrg((tx) =>
-        markReportsNotRequired(tx, fresh, { scope: undefined, confirmOn: true }),
-      );
-      expect(out).toEqual({ done: 0, skipped: 2 });
-      // Поступление отменено, оплата снята — отчёты снова можно отметить (вернуть как было для теста ниже).
-      await db.admin.db.delete(moneyAllocations).where(eq(moneyAllocations.operationId, op!.id));
-      await db.admin.db.delete(moneyOperations).where(eq(moneyOperations.id, op!.id));
-      await db.admin.db.update(reports).set({ paid: 0 }).where(eq(reports.id, paid!.id));
+      try {
+        const fresh = (await items()).filter((x) => x.id === paid!.id || x.id === alloc!.id);
+        const out = await inOrg((tx) =>
+          markReportsNotRequired(tx, fresh, { scope: undefined, confirmOn: true }),
+        );
+        expect(out).toEqual({ done: 0, skipped: 2 });
+      } finally {
+        // Вернуть как было для теста ниже: поступление убрано, оплата снята.
+        await db.admin.db.delete(moneyAllocations).where(eq(moneyAllocations.operationId, op!.id));
+        await db.admin.db.delete(moneyOperations).where(eq(moneyOperations.id, op!.id));
+        await db.admin.db.update(reports).set({ paid: 0 }).where(eq(reports.id, paid!.id));
+      }
     });
 
     it('«Не требуется» у N отчётов — обращений к отчётам не больше пяти, история статусов у каждого', async () => {
