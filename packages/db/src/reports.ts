@@ -1652,17 +1652,20 @@ export async function updateAssignment(
   // сегодняшнего дня удаляются и создаются заново по новому правилу (прототип asgDlg, «Настроить»).
   // Разовые и с изменённым вручную сроком остаются со своим журналом (docs/decisions.md п. А-2).
   if (changes.some((c) => OWN_RULE_FIELDS.has(c.field))) {
+    const redone = and(
+      eq(reports.assignmentId, id),
+      inArray(reports.status, ['todo', 'in_progress']),
+      gte(reports.dueDate, context.today),
+      eq(reports.revision, 0),
+      eq(reports.dueManual, false),
+    );
+    // Строки блокируются раньше, чем проверяется движение: оплату или деньги, которые разносят на отчёт
+    // в это время, удаление видит уже после блокировки (как «Снять назначение», П8).
+    await tx.select({ id: reports.id }).from(reports).where(redone).for('update');
+    // ОТКЛОНЕНИЕ: docs/deviations.md#О-150 — отчёт с движением не удаляется, его доводят вручную.
     const gone = await tx
       .delete(reports)
-      .where(
-        and(
-          eq(reports.assignmentId, id),
-          inArray(reports.status, ['todo', 'in_progress']),
-          gte(reports.dueDate, context.today),
-          eq(reports.revision, 0),
-          eq(reports.dueManual, false),
-        ),
-      )
+      .where(and(redone, noMovementSql))
       .returning({ id: reports.id });
     await writeHistory(
       tx,
@@ -1722,14 +1725,20 @@ const noLinkedFiles = sql`not exists (select 1 from ${fileLinks} l where l.sourc
 const noMoney = sql`not exists (select 1 from ${moneyOperations} o where o.report_id = ${reportIdRef}) and not exists (select 1 from ${moneyAllocations} m where m.report_id = ${reportIdRef})`;
 
 /**
+ * Движение по отчёту, которое не даёт его удалить (прототип `pkDropOk`): дата сдачи, «Оплачено» больше
+ * нуля, разнесённые деньги, файлы. Сумма к уплате и изменённый вручную срок движением не считаются. Строже
+ * прототипа (п. О-142): держат отчёт и оплата или возврат по нему, даже отменённые (строка операции
+ * ссылается на отчёт внешним ключом), и файл контрагента, прикреплённый ссылкой. То же правило — у новых
+ * периодичности или срока в назначении (п. О-150).
+ */
+const noMovementSql = sql<boolean>`(${reports.submittedOn} is null and ${reports.paid} = 0 and ${noFiles} and ${noLinkedFiles} and ${noMoney})`;
+
+/**
  * Какие отчёты убирает снятие вида — одно правило для прошлых, текущего и будущих периодов (П2; прототип
  * `pkDropOk`): «К сдаче», не уточнённая версия (уточнённая — тоже движение, прототип v194: `ver > 0`), без
- * даты сдачи, «Оплачено» ноль, без разнесённых денег и без файлов. Сумма к уплате и изменённый вручную
- * срок движением не считаются — журнал сроков удаляется вместе с отчётом. Строже прототипа (п. О-142):
- * держат отчёт и оплата или возврат по нему, даже отменённые (строка операции ссылается на отчёт внешним
- * ключом), и файл контрагента, прикреплённый ссылкой.
+ * движения (`noMovementSql`); журнал сроков удаляется вместе с отчётом.
  */
-const droppableSql = sql<boolean>`(${reports.status} = 'todo' and ${reports.revision} = 0 and ${reports.submittedOn} is null and ${reports.paid} = 0 and ${noFiles} and ${noLinkedFiles} and ${noMoney})`;
+const droppableSql = sql<boolean>`(${reports.status} = 'todo' and ${reports.revision} = 0 and ${noMovementSql})`;
 
 /**
  * Несданные отчёты снимаемых видов (прототип `pkDropCalc`): не заменённые уточнённым, «К сдаче», «В работе»,
