@@ -623,6 +623,20 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
   // Доработки 05.12.2026 (замечания к v195: кнопки шагов в плитках сумм карточки, массовая смена ответственного): статьи a8, a9 и показы sh-submit, sh-pay из refDB.json, если их не меняли
   if(!db.meta.tiles0512){db.meta.tiles0512=1;const R=db.ref;[['a8','2026-12-06 00:30'],['a9','2026-12-06 00:30']].forEach(([id,u])=>{const a=(R.kbArticles||[]).findIndex(x=>x.id===id),b=(r.kbArticles||[]).find(x=>x.id===id);if(b&&a>=0&&R.kbArticles[a]._ua===u)R.kbArticles[a]=structuredClone(b)});
     ['sh-submit','sh-pay'].forEach(id=>{const a=(R.kbShows||[]).findIndex(x=>x.id===id),b=(r.kbShows||[]).find(x=>x.id===id);if(b&&a>=0&&/линией шагов|На линии шагов|у шага «Оплата»/.test(JSON.stringify(R.kbShows[a])))R.kbShows[a]=structuredClone(b)})}
+  // Исправления по аудиту 06.12.2026 (ТЗ ed315): П11 — стоимость проекта 0 становится «не задана»; П7 — у прежних списаний в бонус получатель фиксируется; П5 — шаблон «Укажите сумму к уплате»
+  if(!db.meta.audit0612){db.meta.audit0612=1;(db.projects||[]).forEach(p=>{if(p.plan===0)p.plan=null});
+    const cr=Object.fromEntries((db.contractors||[]).map(c=>[c.id,c.resp]));(db.moneyOps||[]).forEach(o=>{if(o.kind==='bonus'&&!o.bonusTo){const to=o.holder&&o.holder!=='org'?o.holder:cr[o.cp];if(to)o.bonusTo=to}});
+    ['messageTemplates','templateNotes'].forEach(k=>{const x=db.ref&&db.ref[k];if(x&&r[k]&&x.tgNoSum==null&&r[k].tgNoSum!=null)x.tgNoSum=r[k].tgNoSum})}
+  // Оплаты за обслуживание 2025 года без ставки 2025 года: ставка с первого оплаченного месяца, первый месяц — по правилу «первый месяц» (v197; иначе по правилу v196 весь год уходит в аванс)
+  if(!db.meta.fee2025){db.meta.fee2025=1;const F=(db.feePayments||[]).filter(f=>!f.del&&f.month&&f.month<'2026-01'&&!(f.alloc&&f.alloc.length));
+    (db.contractors||[]).forEach(c=>{if(c.kind==='oneoff'||!c.tariffs||c.tariffs.some(t=>t.from<'2026-01'))return;const mine=F.filter(f=>f.cp===c.id);if(!mine.length)return;
+      const by={};mine.forEach(f=>{by[f.month]=(by[f.month]||0)+f.amount});const ms=Object.keys(by).sort(),first=ms[0];const cnt={};ms.forEach(m=>{cnt[by[m]]=(cnt[by[m]]||0)+1});
+      const amt=+Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];c.tariffs.unshift({amount:amt,from:first,by:'e1',at:first+'-01',note:'Ставка на 2025 год',per:'M'});
+      if(first===c.start.slice(0,7)&&c.start.slice(8)!=='01'&&c.first==='prorate'){const days=+lastDay(first).slice(8),left=days-(+c.start.slice(8))+1,pr=Math.round(amt*left/days);mine.filter(f=>f.month===first).forEach((f,i)=>{f.amount=i?0:pr});by[first]=pr}
+      c.feePaid=c.feePaid||{};ms.forEach(m=>{c.feePaid[m]=by[m]})})}
+  // Витрина «Должники» (dt07): аванс за обслуживание закрывает долг месяцев по порядку, как в карточке (П3, v199); шаблон, который меняли, не трогаем
+  if(!db.meta.dm0712){db.meta.dm0712=1;const n=(r.dmTemplates||[]).find(x=>x.id==='dt07'),o=((db.ref&&db.ref.dmTemplates)||[]).find(x=>x.id==='dt07'&&x.src==='system');
+    if(n&&o&&!/surplus/.test(o.sql)&&(o.hist||[]).every(h=>h.who==='system')){o.sql=n.sql;(o.hist=o.hist||[]).push(structuredClone(n.hist[n.hist.length-1]))}}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);

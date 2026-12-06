@@ -52,7 +52,7 @@ function tsNew(o,rule,start){return born({id:'s'+nextNum(TSER,'s'),by:S.me,creat
 // Сообщение постановщику: «Повтор закончился: …», «Повтор остановлен: …. <причина>» — в колокольчик и строкой журнала Telegram
 function tsTell(s,ev,why){const t=tsCur(s);if(!t||!bellTo(s.by,'tasks'))return;const text=ev==='end'?tplFill('tgSerEnd',{задача:s.tpl.title}):tplFill('tgSerStop',{задача:s.tpl.title,причина:why||''}).replace(/\.\s*$/,'');
   bellPut(s.by,{kind:'tasks',ev:'task_ser_'+ev,cp:s.tpl.cp||null,open:{k:'task',id:t.id},text,key:bellOnce(`task_ser_${ev}:${s.id}:${TODAY}`)});
-  const a=EM[s.by];if(a&&a.tg)TG_LOG.unshift({id:TG_LOG.length+1,at:nowStamp(),to:a.short+' '+a.tg,org:ORG.name,kind:ev==='end'?'Повтор закончился':'Повтор остановлен',st:'Ожидает',tries:0,err:''})}
+  const a=EM[s.by];if(tgLive(a))TG_LOG.unshift({id:TG_LOG.length+1,at:nowStamp(),to:a.short+' '+a.tg,org:ORG.name,kind:ev==='end'?'Повтор закончился':'Повтор остановлен',st:'Ожидает',tries:0,err:''})}
 function tsLog(s,what,who){const t=tsCur(s);if(t)log('t',t.id,what,t.cp,who?{who}:undefined)}
 function tsFin(s){s.state='Завершена';s.why='';touch(s);tsLog(s,'Повтор закончился','system');tsTell(s,'end')}
 function tsHalt(s,why,who){s.state='Остановлена';s.why=why||'';touch(s);tsLog(s,'Повтор остановлен'+(why?': '+why:''),who);if(who==='system')tsTell(s,'stop',why)}

@@ -75,7 +75,7 @@ function repKanban(){return {def:'status',by:['status','resp','cp','type','perio
     if(v==='В работе'&&st==='К сдаче')return setStatus(r,'В работе');
     if(v==='Сдан'&&OPEN.has(st)){const w=subPayWhy(r);if(w)return bad(w);return submitDlg([r])}
     if(v==='Требует исправления'&&st==='Сдан')return setStatus(r,'Требует исправления');
-    if(v==='Не требуется'&&!repFin(r)&&r.status!=='Не требуется')return confirmDlg({title:'Отметить «Не требуется»?',text:'Отчёт не нужно сдавать за этот период. Напоминания по нему прекратятся.',ok:'Отметить',run:()=>setStatus(r,'Не требуется')});
+    if(v==='Не требуется'&&!repFin(r)&&r.status!=='Не требуется')return repNaOne(r);
     bad(`Из «${st}» в «${label}» отчёт перевести нельзя${st==='Сдан'?': откат — в меню отчёта':''}`)}}}
 function repGrid(host,id,rows,extra={}){
   return grid(host,Object.assign({id,kanban:repKanban(),cols:reportCols(extra),rows,title:'cp',noun:['отчёт','отчёта','отчётов'],rowClass:repRowClass,actions:reportActions,open:openReport,
@@ -182,7 +182,7 @@ function reportActions(r){
   // Доработки 05.12.2026, П2: полной шкалы в карточке нет — откаты в «Действиях»: сдача (любой статус с шагом назад) и последняя оплата
   if(!t.payOnly&&scBack('rep',r.status,r))it.push(repBackItem(r,r.status));
   if(feat('taxpay')&&t.sum){const pb=scBack('pay',r.payStatus,r);if(pb)it.push({label:'Отменить последнюю оплату',icon:'history',sub:'Откат оплаты; или «Удалить» в окне оплаты',disabled:!can('rollback')||!!pb.no,reason:!can('rollback')?'Нужно право «Откат статусов»':pb.no||'',run:()=>rollbackDlg('pay',r.id,pb)})}
-  if(r.status!=='Не требуется'&&!repFin(r))it.push({label:'Не требуется',icon:'ban',disabled:!cs,run:()=>confirmDlg({title:'Отметить «Не требуется»?',text:'Отчёт не нужно сдавать за этот период. Напоминания по нему прекратятся.',ok:'Отметить',run:()=>setStatus(r,'Не требуется')})});
+  if(r.status!=='Не требуется'&&!repFin(r))it.push({label:'Не требуется',icon:'ban',disabled:!cs,run:()=>repNaOne(r)});
   return it;
 }
 function repBackItem(r,st){const bk=scBack('rep',st,r);return {label:bk===REP_MK.wait?'Снять подтверждение':st==='Не требуется'?'Снять «Не требуется»':`Откатить в «${bk&&!bk.no?bk:'—'}»`,icon:'history',disabled:!can('rollback')||!bk||!!bk.no,reason:!can('rollback')?'Нужно право «Откат статусов»':bk&&bk.no?bk.no:'',run:()=>rollbackDlg('rep',r.id,bk)}}

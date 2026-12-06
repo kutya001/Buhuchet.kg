@@ -381,7 +381,7 @@ export async function seedDemoOrganization(
   // Деньги по отчётам (задача 2.19).
   await seedDemoMoneyTax(db, file, { orgId, demoId });
   // Плата за обслуживание (задача 2.21).
-  await seedDemoFees(db, file, { orgId, demoId });
+  await seedDemoFees(db, file, { orgId, demoId, update: options.update });
   // Разовые услуги (задача 2.22).
   await seedDemoServices(db, file, { orgId, demoId, employees: employeeIds });
 

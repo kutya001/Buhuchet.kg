@@ -8,7 +8,10 @@ const fpAlloc=f=>f.alloc||(f.month?[{m:f.month,a:f.amount}]:[]);
 const fpAdv=f=>Math.max(0,Math.round((f.amount-fpAlloc(f).reduce((s,x)=>s+x.a,0))*100)/100);
 // Аванс сам засчитывается в неоплаченные начисления от старых к новым (решение заказчика 24.10.2026)
 function feeAdvSplit(c,adv,paidOf){const use={};feeMonths(c).forEach(m=>{const need=feeCharge(c,m)-paidOf(m);if(adv>0.001&&need>0){const x=Math.min(need,adv);use[m]=x;adv-=x}});return {use,left:Math.round(adv*100)/100}}
-const feeGot=(c,m)=>(c.feePaid[m]||0)+((c.feeAdvUse||{})[m]||0);
+// П3 (аудит 06.12.2026): оплачено за месяц больше начисленного (ставку снизили задним числом, месяц в паузе) — излишек переходит в аванс
+const feePaidIn=(c,m)=>Math.min(c.feePaid[m]||0,feeCharge(c,m));
+const feeOver=c=>Object.keys(c.feePaid||{}).reduce((a,m)=>a+Math.max(0,(c.feePaid[m]||0)-feeCharge(c,m)),0);
+const feeGot=(c,m)=>feePaidIn(c,m)+((c.feeAdvUse||{})[m]||0);
 function derive(){
   // Повторы задач: следующая задача серии ставится после срока предыдущей (в продукте — ночной запуск, в прототипе — при открытии и смене дня)
   if(typeof reqNormAll==='function')reqNormAll();
@@ -25,7 +28,8 @@ function derive(){
     // r.got — «Получено от контрагента» (решение заказчика 25.10.2026): его деньги, уже оплаченные по отчёту, и отложенные под него из поступлений; «Оплатил контрагент сам» (r.selfPaid) сюда не входит
     r.recv=recv[r.id]||0;r.selfPaid=selfP[r.id]||0;r.got=Math.max(0,Math.round((r.paid-r.selfPaid)*100)/100);r.ear=0;const cpP=CPM[r.cp].paused;
     r.overdue=!cpP&&!r.superseded&&!t.payOnly&&OPEN.has(r.status)&&r.due<TODAY;
-    r.payOverdue=!cpP&&!r.superseded&&feat('taxpay')&&['Не оплачено','Оплачено частично'].includes(r.payStatus)&&r.sum>0&&r.payDue<TODAY;
+    // П5 (аудит 06.12.2026): у отчёта «Уплата» без суммы срок оплаты тоже прошёл — «Оплата просрочена»
+    r.payOverdue=!cpP&&!r.superseded&&feat('taxpay')&&['Не оплачено','Оплачено частично'].includes(r.payStatus)&&(r.sum>0||r.sum==null&&!!t.payOnly&&r.status!=='Не требуется')&&!!r.payDue&&r.payDue<TODAY;
     r.money=null;
     if(r.overdue)CPM[r.cp].overdue++;
     (by[r.cp]=by[r.cp]||[]).push(r);
@@ -42,7 +46,7 @@ function derive(){
       const need=r.sum-r.paid,rest=need-(ear[r.id]||0);r.got=Math.round((r.got+(ear[r.id]||0)+Math.min(rest,Math.max(0,left)))*100)/100;if(left>=rest){r.money={s:'ok',need};left-=rest}else{r.money={s:'short',n:rest-left,need};left=0}
     });
     c.free=left;
-    const sp=feeAdvSplit(c,fadv[c.id]||0,m=>c.feePaid[m]||0);c.feeAdvUse=sp.use;c.feeAdv=sp.left;
+    const sp=feeAdvSplit(c,Math.round(((fadv[c.id]||0)+feeOver(c))*100)/100,m=>feePaidIn(c,m));c.feeAdvUse=sp.use;c.feeAdv=sp.left;
     let debt=0;feeMonths(c).forEach(m=>{const due=feeDue(c,m);if(due<=TODAY)debt+=Math.max(0,feeCharge(c,m)-feeGot(c,m))});c.feeDebt=debt;
   });
 }
