@@ -65,11 +65,88 @@ test('сводка: упавшие, со второй попытки и не з�
   );
   assert.doesNotMatch(markdown, /пропущен нарочно/);
   assert.ok(!markdown.includes(String.fromCharCode(27)));
-  assert.equal(annotations.length, 1);
+  // Со второй попытки — ошибка на странице PR и красная машина (аудит 06.12, Н-65).
+  assert.equal(annotations.length, 2);
   assert.match(
     annotations[0],
-    /^::warning title=Тест прошёл только со второй попытки::auth\.spec\.ts:5 \[desktop\]/,
+    /^::error title=Тест прошёл только со второй попытки::auth\.spec\.ts:5 \[desktop\]/,
   );
+  assert.match(annotations[1], /^::error title=Машина 2\/6 красная::со второй попытки: 1/);
+});
+
+test('со второй попытки — машина красная; всё зелёное — нет (аудит 06.12, Н-65)', () => {
+  const { red, markdown } = summarize('2/6', { main: report });
+  assert.equal(red.length, 1);
+  assert.match(red[0], /^со второй попытки: 1 — не зелёный/);
+  assert.match(markdown, /\*\*Машина красная:\*\* со второй попытки: 1/);
+});
+
+test('файл из списка машины без результатов — машина красная; без отчёта сверки нет', () => {
+  const green = {
+    errors: [],
+    suites: [
+      {
+        title: 'a.spec.ts',
+        specs: [
+          {
+            ...spec('ок', 1, 'expected', [{ status: 'passed', duration: 1500 }]),
+            file: 'a.spec.ts',
+          },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(summarize('1/6', { main: green }, { expected: ['a.spec.ts'] }).red, []);
+  const { red, annotations } = summarize(
+    '1/6',
+    { main: green },
+    { expected: ['a.spec.ts', 'b.shared.spec.ts'] },
+  );
+  assert.equal(red.length, 1);
+  assert.match(red[0], /не попали в отчёты.*b\.shared\.spec\.ts/);
+  assert.match(annotations.at(-1), /^::error title=Машина 1\/6 красная::/);
+  // Запуск оборван — шаг тестов и так красный, сверять не с чем.
+  assert.deepEqual(
+    summarize('1/6', { main: green, 'mobile-shared': null }, { expected: ['b.shared.spec.ts'] })
+      .red,
+    [],
+  );
+});
+
+test('секунды по файлам — сумма всех попыток всех проектов', () => {
+  const r = {
+    errors: [],
+    suites: [
+      {
+        title: 'a.spec.ts',
+        specs: [
+          {
+            title: 'x',
+            file: 'a.spec.ts',
+            line: 1,
+            tests: [
+              {
+                projectName: 'desktop',
+                status: 'expected',
+                results: [{ status: 'passed', duration: 2000 }],
+              },
+              {
+                projectName: 'mobile',
+                status: 'flaky',
+                results: [
+                  { status: 'failed', duration: 1000 },
+                  { status: 'passed', duration: 3000 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(summarize('1/6', { main: r, 'desktop-shared': r }).durations, {
+    'a.spec.ts': 12,
+  });
 });
 
 test('нет отчёта запуска — сказано, что запуск оборван', () => {
@@ -90,7 +167,8 @@ test('всё зелёное — без таблиц и предупрежден�
     errors: [],
     suites: [{ title: 'a.spec.ts', specs: [spec('ок', 1, 'expected', [{ status: 'passed' }])] }],
   };
-  const { markdown, annotations } = summarize('4/6', { main: green });
+  const { markdown, annotations, red } = summarize('4/6', { main: green });
+  assert.deepEqual(red, []);
   assert.match(markdown, /упало: 0; со второй попытки: 0; не запускалось: 0/);
   assert.doesNotMatch(markdown, /\*\*Упало\*\*/);
   assert.deepEqual(annotations, []);
@@ -112,7 +190,7 @@ test('перевод строки в названии теста не стано
     ],
   };
   const { markdown, annotations } = summarize('3/6', { main: tricky });
-  assert.equal(annotations.length, 1);
+  assert.equal(annotations.length, 2);
   assert.ok(!annotations[0].includes('\n'));
   assert.match(annotations[0], /x%0A::add-mask::y 100%25/);
   assert.ok(markdown.split('\n').every((l) => !l.startsWith('::')));

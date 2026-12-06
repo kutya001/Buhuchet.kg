@@ -241,8 +241,29 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: cp .env.example .env
+      # Образы приложения собираются в фоне, пока ставятся пакеты и браузер (аудит 06.12, Н-74): сборка —
+      # самый долгий шаг до тестов (2,5–3,5 мин). Итог сборки (код выхода — файлом, -e шага на него не
+      # действует) ждёт шаг «Всё приложение в Docker»; вывод фона — в файл, иначе шаг ждал бы его конца.
+      - name: Сборка образов приложения (в фоне)
+        run: |
+          (
+            rc=0
+            docker compose --profile app build > "$RUNNER_TEMP/docker-build.log" 2>&1 || rc=$?
+            echo "$rc" > "$RUNNER_TEMP/docker-build.rc.tmp"
+            mv "$RUNNER_TEMP/docker-build.rc.tmp" "$RUNNER_TEMP/docker-build.rc"
+          ) < /dev/null > /dev/null 2>&1 &
+      - run: pnpm install --frozen-lockfile
+      # Тесты идут в браузере без окна — нужен только chromium-headless-shell (меньше качать).
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
       - name: Всё приложение в Docker, как на VPS
-        run: docker compose --profile app up -d --build --wait
+        timeout-minutes: 10
+        run: |
+          while [ ! -f "$RUNNER_TEMP/docker-build.rc" ]; do sleep 2; done
+          cat "$RUNNER_TEMP/docker-build.log"
+          if [ "$(cat "$RUNNER_TEMP/docker-build.rc")" != 0 ]; then
+            echo "::error::Сборка образов приложения упала — журнал выше."; exit 1
+          fi
+          docker compose --profile app up -d --wait
       - name: Задачи по расписанию с секретом
         run: |
           curl -fsS -X POST -H "Authorization: Bearer $(grep ^CRON_SECRET= .env | cut -d= -f2)" http://localhost:3000/api/cron/tick
@@ -257,9 +278,14 @@ jobs:
           -c "alter system set log_parameter_max_length = 0"
           -c "alter system set log_parameter_max_length_on_error = 0"
           -c "select pg_reload_conf()"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      # Три запуска по порядку вместо зависимостей проектов: при --shard Playwright целиком повторяет
+      # Файлы машины — по длительности прошлого прогона (e2e/durations.json), каждый файл — ровно на одной
+      # машине (scripts/e2e-shard.mjs; аудит 06.12, Н-74). Раньше --shard делил тесты поровну по числу, и
+      # машины шли от 10 до 13,5 минуты.
+      - name: Файлы этой машины
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: node scripts/e2e-shard.mjs "$SHARD" 6 "$RUNNER_TEMP/e2e-shard"
+      # Три запуска по порядку вместо зависимостей проектов: иначе Playwright целиком повторяет
       # проекты-зависимости на каждой машине. --no-deps — порядок задают сами запуски; у машины может
       # не оказаться тестов *.shared — это не ошибка. Подделка Telegram запущена заранее одна на все три
       # запуска (Playwright берёт уже запущенную): сообщения в ней живут весь прогон, как в одном запуске.
@@ -278,9 +304,10 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8091/health > /dev/null 2>&1 && break; sleep 1; done
           start=$(date +%s)
           rc=0
-          E2E_RUN=main pnpm test:e2e --project=desktop --project=mobile --shard="$SHARD" || rc=1
-          E2E_RUN=desktop-shared pnpm test:e2e --project=desktop-shared --no-deps --pass-with-no-tests --shard="$SHARD" || rc=1
-          E2E_RUN=mobile-shared pnpm test:e2e --project=mobile-shared --no-deps --pass-with-no-tests --shard="$SHARD" || rc=1
+          list="$RUNNER_TEMP/e2e-shard"
+          E2E_RUN=main pnpm test:e2e --project=desktop --project=mobile --pass-with-no-tests --test-list="$list/main.txt" || rc=1
+          E2E_RUN=desktop-shared pnpm test:e2e --project=desktop-shared --no-deps --pass-with-no-tests --test-list="$list/shared.txt" || rc=1
+          E2E_RUN=mobile-shared pnpm test:e2e --project=mobile-shared --no-deps --pass-with-no-tests --test-list="$list/shared.txt" || rc=1
           took=$(( ($(date +%s) - start) / 60 ))
           echo "Сквозные тесты машины $SHARD: $took мин из 30."
           if [ "$took" -ge 20 ]; then
@@ -288,13 +315,17 @@ jobs:
           fi
           exit $rc
       # Сводка: что упало, что прошло только со второй попытки, что не запускалось и какой запуск оборван.
+      # Тест со второй попытки или файл из списка машины без результатов — красная машина и docker-e2e
+      # (п. О-56; аудит 06.12, Н-65): такой PR сам не сливается.
       - name: Сводка сквозных тестов
         if: always() && steps.e2e.conclusion != 'skipped'
         timeout-minutes: 2
-        continue-on-error: true
         env:
           SHARD: ${{ matrix.shard }}
-        run: node scripts/e2e-summary.mjs playwright-report "$SHARD/6" main desktop-shared mobile-shared
+        run: >-
+          node scripts/e2e-summary.mjs --expect="$RUNNER_TEMP/e2e-shard/main.txt"
+          --expect="$RUNNER_TEMP/e2e-shard/shared.txt" playwright-report "$SHARD/6"
+          main desktop-shared mobile-shared
       # Журналы — и при падении, и при отмене: зависший прогон без них не разобрать.
       - name: Соединения базы (кто чего ждёт)
         if: failure() || cancelled()

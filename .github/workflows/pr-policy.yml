@@ -6,6 +6,8 @@ on:
 
 permissions:
   contents: read
+  # Список файлов PR (строка migration-reviewer нужна, когда правка меняет базу; аудит 06.12, Н-66).
+  pull-requests: read
 
 jobs:
   pr-policy:
@@ -26,12 +28,18 @@ jobs:
           sparse-checkout: scripts
           persist-credentials: false
           path: head
+      # Файлы PR — из GitHub, а не из кода PR. Не получилось — шаг красный (set -e), а не «без файлов».
       - name: Отчёт агентов-ревьюеров в описании PR
         run: |
           script=base/scripts/check-pr-policy.mjs
           [ -f "$script" ] || script=head/scripts/check-pr-policy.mjs
+          PR_FILES=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename')
+          export PR_FILES
           node "$script"
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           # Отчёт по PR Dependabot привязан к коммиту головы PR (scripts/check-pr-policy.mjs).

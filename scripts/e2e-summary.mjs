@@ -1,9 +1,12 @@
 // Сводка сквозных тестов машины CI по json-отчётам Playwright (playwright-report/<запуск>.json):
 // что упало, что прошло только со второй попытки, что не запускалось и какой запуск оборван без отчёта.
-// Пишется в журнал задания и в сводку прогона GitHub ($GITHUB_STEP_SUMMARY); тест со второй попытки
-// ещё и предупреждением на странице PR — он не зелёный (docs/typical-mistakes.md № 10, 18).
-// Запуск: node scripts/e2e-summary.mjs <папка отчётов> <машина> <запуск>...
-// Всегда выходит с кодом 0: это только сводка, красным задание делает сам шаг тестов.
+// Пишется в журнал задания и в сводку прогона GitHub ($GITHUB_STEP_SUMMARY) (docs/typical-mistakes.md
+// № 10, 18). Тест со второй попытки — не зелёный (п. О-56): ошибка на странице PR и код выхода 1, машина
+// и проверка docker-e2e красные, автослияния нет (аудит 06.12, Н-65; п. О-85). Так же красная машина, у
+// которой файл из её списка (--expect, scripts/e2e-shard.mjs) не попал в отчёты: список не сработал, и
+// тесты молча не шли. Ещё печатает строку E2E_DURATIONS — секунды каждого файла для e2e/durations.json
+// (scripts/e2e-durations.mjs, Н-74).
+// Запуск: node scripts/e2e-summary.mjs [--expect=<список файлов>]... <папка отчётов> <машина> <запуск>...
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -42,6 +45,8 @@ function collect(report) {
           test.status === 'skipped' &&
           (test.expectedStatus ? test.expectedStatus !== 'skipped' : results.length === 0);
         out.push({
+          file: spec.file,
+          ms: results.reduce((sum, r) => sum + (Number(r.duration) || 0), 0),
           where: `${spec.file}:${spec.line}`,
           title: [...here, spec.title].join(' › '),
           project: test.projectName,
@@ -59,10 +64,10 @@ function collect(report) {
 }
 
 /**
- * Сводка машины. `reports` — { запуск: отчёт | null } (null — отчёта нет: запуск оборван).
- * Возвращает markdown и предупреждения для GitHub.
+ * Сводка машины. `reports` — { запуск: отчёт | null } (null — отчёта нет: запуск оборван); `expected` —
+ * файлы из списков машины. Возвращает markdown, команды GitHub, секунды по файлам и причины красной машины.
  */
-export function summarize(machine, reports) {
+export function summarize(machine, reports, { expected = [] } = {}) {
   const lines = [`### Сквозные тесты, машина ${machine}`, ''];
   const annotations = [];
   const failed = [];
@@ -70,6 +75,8 @@ export function summarize(machine, reports) {
   const notRun = [];
   const interrupted = [];
   let total = 0;
+  const durations = {};
+  const seen = new Set();
   for (const [run, report] of Object.entries(reports)) {
     if (!report) {
       lines.push(
@@ -88,6 +95,8 @@ export function summarize(machine, reports) {
     }
     for (const t of collect(report)) {
       total += 1;
+      seen.add(t.file);
+      durations[t.file] = (durations[t.file] ?? 0) + t.ms / 1000;
       const row = { run, ...t };
       if (t.interrupted) interrupted.push(row);
       else if (t.notRun) notRun.push(row);
@@ -134,15 +143,37 @@ export function summarize(machine, reports) {
       .replace(/%/g, '%25')
       .replace(/\r/g, '%0D')
       .replace(/\n/g, '%0A');
-    annotations.push(`::warning title=Тест прошёл только со второй попытки::${escaped}`);
+    annotations.push(`::error title=Тест прошёл только со второй попытки::${escaped}`);
   }
-  return { markdown: lines.join('\n'), annotations };
+  const red = [];
+  if (flaky.length)
+    red.push(
+      `со второй попытки: ${flaky.length} — не зелёный (п. О-56): свой или задетый правкой — причину найти в этом PR, ` +
+        'старый чужой — отдельным коротким PR (docs/typical-mistakes.md № 48)',
+    );
+  // Оборванный запуск и так красит шаг тестов; без отчёта нечего сверять.
+  const complete = Object.values(reports).every(Boolean);
+  const missing = complete ? expected.filter((f) => !seen.has(f)) : [];
+  if (missing.length)
+    red.push(
+      `файлы из списка машины не попали в отчёты (список не сработал?): ${missing.join(', ')}`,
+    );
+  for (const reason of red) annotations.push(`::error title=Машина ${machine} красная::${reason}`);
+  if (red.length) lines.push(`**Машина красная:** ${red.join('; ')}.`, '');
+  return { markdown: lines.join('\n'), annotations, durations, red };
 }
 
 function main() {
-  const [dir, machine, ...runs] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const lists = args
+    .filter((a) => a.startsWith('--expect='))
+    .map((a) => a.slice('--expect='.length));
+  const [dir, machine, ...runs] = args.filter((a) => !a.startsWith('--expect='));
   if (!dir || !machine || runs.length === 0) {
-    console.error('Запуск: node scripts/e2e-summary.mjs <папка отчётов> <машина> <запуск>...');
+    console.error(
+      'Запуск: node scripts/e2e-summary.mjs [--expect=<список файлов>]... <папка отчётов> <машина> <запуск>...',
+    );
+    process.exitCode = 1;
     return;
   }
   const reports = {};
@@ -154,11 +185,22 @@ function main() {
       reports[run] = null;
     }
   }
-  const { markdown, annotations } = summarize(machine, reports);
+  const expected = lists.flatMap((list) =>
+    readFileSync(list, 'utf8')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('#')),
+  );
+  const { markdown, annotations, durations, red } = summarize(machine, reports, { expected });
   console.log(markdown);
   for (const a of annotations) console.log(a);
+  const rounded = Object.fromEntries(
+    Object.entries(durations).map(([file, sec]) => [file, Math.round(sec)]),
+  );
+  console.log(`E2E_DURATIONS ${JSON.stringify(rounded)}`);
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`);
+  if (red.length) process.exitCode = 1;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();

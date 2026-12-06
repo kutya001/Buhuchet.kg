@@ -7,7 +7,8 @@ const MOBILE = { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } };
 const SHARED = /\.shared\.spec\.ts$/;
 
 /**
- * Имя запуска для отчётов. В CI машина запускает Playwright трижды подряд (`.github/workflows/ci.yml`):
+ * Имя запуска для отчётов. В CI машина запускает Playwright трижды подряд со своим списком файлов
+ * (`.github/workflows/ci.yml`, scripts/e2e-shard.mjs):
  * у каждого запуска свои папки, иначе следующий запуск стирает отчёт и следы предыдущего.
  */
 const RUN = process.env.E2E_RUN ?? 'all';
@@ -21,6 +22,8 @@ export default defineConfig({
   outputDir: `../test-results/${RUN}`,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
+  // Вторая попытка в CI — чтобы отличить «падает всегда» от «падает через раз»; тест, прошедший только
+  // со второй попытки, всё равно красит машину и docker-e2e (scripts/e2e-summary.mjs; аудит 06.12, Н-65).
   retries: process.env.CI ? 1 : 0,
   // В CI ещё и json: по нему scripts/e2e-summary.mjs пишет сводку прогона — что упало, что прошло только
   // со второй попытки и что не запускалось (docs/typical-mistakes.md № 10, 18).
