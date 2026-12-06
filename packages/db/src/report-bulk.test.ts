@@ -1,6 +1,6 @@
 import { homePlateTarget, RecordNotFoundError, type HomePlate } from '@buhuchet/domain';
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Tx } from './client';
 import { withOrgContext } from './context';
@@ -321,7 +321,15 @@ describe.skipIf(!databaseAvailable())(
         await db.admin.db
           .select()
           .from(statusHistory)
-          .where(eq(statusHistory.toStatus, 'not_required')),
+          .where(
+            and(
+              eq(statusHistory.toStatus, 'not_required'),
+              inArray(
+                statusHistory.entityId,
+                list.map((x) => x.id),
+              ),
+            ),
+          ),
       ).toHaveLength(0);
     });
 

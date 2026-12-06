@@ -447,6 +447,8 @@ test.describe('Доработки 05.12.2026: шаги отчёта в спис�
     await stillElement(dialog);
     const retry = dialog.locator('[data-report-bulk-retry]');
     await expect(retry).toBeVisible();
+    // Окно само повторяет запрос (TanStack, через 1 с): снимать перехват — только когда повтор закончен.
+    await expect(retry).toBeEnabled();
     await page.unroute(options);
     const loaded = page.waitForResponse(
       (r) => new URL(r.url()).pathname === '/api/assignments/responsible-options',
