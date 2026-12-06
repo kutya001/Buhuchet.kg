@@ -650,6 +650,9 @@ export interface ReportSubmitBatchResult extends ReportBatchResult {
  * Отчёты пачки по номеру: две пачки с общими отчётами блокируют их в одном порядке и не ждут друг
  * друга по кругу.
  */
+/** Номер отчёта — uuid (иначе «не найден», как у `lockReport`). */
+const REPORT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const byId = <T extends { id: string }>(items: readonly T[]) =>
   [...items].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
 
@@ -924,45 +927,109 @@ export interface ReportBulkResult {
 const BULK_MARK = { field: 'bulk', to: true } as const;
 
 /**
+ * Отчёты массового действия (аудит 06.12, Н-13): все — одним запросом с блокировкой (по номеру, как
+ * раньше по одному), с признаком «контрагент в архиве». Нет отчёта или он вне области — «не найден»,
+ * версия устарела — «запись изменена»: действие отменяется целиком, как прежде на первом таком отчёте.
+ */
+async function lockCurrentMany(
+  tx: Tx,
+  items: readonly { id: string; version: number }[],
+  scope: SQL | undefined,
+) {
+  const sorted = byId(items);
+  const bad = sorted.find((x) => !REPORT_ID_RE.test(x.id));
+  if (bad) throw new RecordNotFoundError('report', bad.id);
+  const rows = sorted.length
+    ? await tx
+        .select({
+          r: reports,
+          archived: sql<boolean>`${contractors.serviceStatus} = 'archived'`,
+        })
+        .from(reports)
+        .innerJoin(contractors, eq(contractors.id, reports.contractorId))
+        .where(
+          and(
+            inArray(
+              reports.id,
+              sorted.map((x) => x.id),
+            ),
+            scope,
+          ),
+        )
+        .orderBy(asc(reports.id))
+        .for('update', { of: reports })
+    : [];
+  const byKey = new Map(rows.map((x) => [x.r.id, x]));
+  return sorted.map((item) => {
+    const row = byKey.get(item.id);
+    if (!row) throw new RecordNotFoundError('report', item.id);
+    if (row.r.version !== item.version) throw new ReportChangedError(item.id, row.r.version);
+    return row;
+  });
+}
+
+/**
  * Массовое «Не требуется» (доработки 05.12.2026, П5; прототип v195 repNaDlg): каждый отчёт сверяется
  * заново под блокировкой — прежняя версия, уже «Не требуется» и сданный окончательно пропускаются (то же
  * правило, что у пункта меню, `reportNotRequiredAllowed`); у сданного, но ждущего подтверждения поля
  * сдачи снимаются, как у одного отчёта. В «Истории изменений» — «Статус: … → Не требуется · массовое
- * изменение», в «Истории статусов» — шаг.
+ * изменение», в «Истории статусов» — шаг. Блокировка, изменение и история — пакетом (аудит 06.12, Н-13).
  */
 export async function markReportsNotRequired(
   tx: Tx,
   items: readonly { id: string; version: number }[],
   ctx: Pick<ReportActionContext, 'scope' | 'confirmOn'>,
 ): Promise<ReportBulkResult> {
-  const result: ReportBulkResult = { done: 0, skipped: 0 };
-  for (const item of byId(items)) {
-    const r = await lockCurrent(tx, item.id, item.version, ctx.scope);
-    const facts = { ...r, confirmed: r.confirmedAt !== null };
-    if (r.superseded || !reportNotRequiredAllowed(facts, ctx.confirmOn)) {
-      result.skipped++;
-      continue;
-    }
-    await setStatus(tx, r, 'not_required', {
-      clear: r.status === 'submitted' ? CLEAR_SUBMIT : {},
-    });
-    await writeHistory(tx, {
-      entity: 'report',
+  const rows = await lockCurrentMany(tx, items, ctx.scope);
+  const marked = rows
+    .map((x) => x.r)
+    .filter(
+      (r) =>
+        !r.superseded &&
+        reportNotRequiredAllowed({ ...r, confirmed: r.confirmedAt !== null }, ctx.confirmOn),
+    );
+  const submitted = marked.filter((r) => r.status === 'submitted').map((r) => r.id);
+  const other = marked.filter((r) => r.status !== 'submitted').map((r) => r.id);
+  if (submitted.length) {
+    await tx
+      .update(reports)
+      .set({ status: 'not_required', ...CLEAR_SUBMIT, ...bump() })
+      .where(inArray(reports.id, submitted));
+  }
+  if (other.length) {
+    await tx
+      .update(reports)
+      .set({ status: 'not_required', ...bump() })
+      .where(inArray(reports.id, other));
+  }
+  await writeStatusChange(
+    tx,
+    ...marked.map((r) => ({
+      scale: 'report' as const,
       entityId: r.id,
-      action: 'update',
+      from: r.status,
+      to: 'not_required',
+      reason: null,
+    })),
+  );
+  await writeHistory(
+    tx,
+    ...marked.map((r) => ({
+      entity: 'report' as const,
+      entityId: r.id,
+      action: 'update' as const,
       changes: [{ field: 'status', from: r.status, to: 'not_required' }, BULK_MARK],
       contractorId: r.contractorId,
-    });
-    result.done++;
-  }
-  return result;
+    })),
+  );
+  return { done: marked.length, skipped: rows.length - marked.length };
 }
 
 /**
  * Массовая смена ответственного (доработки 05.12.2026, П9; прототип v195 repRespDlg): прежняя версия,
  * отчёт контрагента в архиве и отчёт, у которого этот сотрудник уже ответственный, пропускаются. В
  * «Истории изменений» — «Ответственный: … → … · массовое изменение». Действующего сотрудника проверяет
- * API до вызова.
+ * API до вызова. Блокировка, изменение и история — пакетом (аудит 06.12, Н-13).
  */
 export async function changeReportsResponsible(
   tx: Tx,
@@ -970,34 +1037,35 @@ export async function changeReportsResponsible(
   employeeId: string,
   ctx: Pick<ReportActionContext, 'scope'>,
 ): Promise<ReportBulkResult> {
-  const result: ReportBulkResult = { done: 0, skipped: 0 };
-  for (const item of byId(items)) {
-    const r = await lockCurrent(tx, item.id, item.version, ctx.scope);
-    const [cp] = await tx
-      .select({ archived: sql<boolean>`${contractors.serviceStatus} = 'archived'` })
-      .from(contractors)
-      .where(eq(contractors.id, r.contractorId));
-    if (r.superseded || cp?.archived || r.responsibleEmployeeId === employeeId) {
-      result.skipped++;
-      continue;
-    }
+  const rows = await lockCurrentMany(tx, items, ctx.scope);
+  const moved = rows
+    .filter((x) => !x.r.superseded && !x.archived && x.r.responsibleEmployeeId !== employeeId)
+    .map((x) => x.r);
+  if (moved.length) {
     await tx
       .update(reports)
       .set({ responsibleEmployeeId: employeeId, ...bump() })
-      .where(eq(reports.id, r.id));
-    await writeHistory(tx, {
-      entity: 'report',
+      .where(
+        inArray(
+          reports.id,
+          moved.map((r) => r.id),
+        ),
+      );
+  }
+  await writeHistory(
+    tx,
+    ...moved.map((r) => ({
+      entity: 'report' as const,
       entityId: r.id,
-      action: 'update',
+      action: 'update' as const,
       changes: [
         { field: 'responsibleEmployeeId', from: r.responsibleEmployeeId, to: employeeId },
         BULK_MARK,
       ],
       contractorId: r.contractorId,
-    });
-    result.done++;
-  }
-  return result;
+    })),
+  );
+  return { done: moved.length, skipped: rows.length - moved.length };
 }
 
 /**

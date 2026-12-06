@@ -1,0 +1,204 @@
+import { and, eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Tx } from './client';
+import { withOrgContext } from './context';
+import { createContractor, type ContractorFields } from './contractors';
+import { readHistory } from './history';
+import { createOrganization, type CreatedOrganization } from './organizations';
+import { changeReportsResponsible, markReportsNotRequired } from './report-submit';
+import { createAssignment, type AssignmentTexts } from './reports';
+import { reports, statusHistory } from './schema';
+import { seedPermissions, seedRoleTemplates } from './seed';
+import { readSpecJson } from './spec-data';
+import {
+  createTestDatabase,
+  databaseAvailable,
+  seedAllPlatformDictionaries,
+  type TestDatabase,
+} from './testing';
+
+/*
+ * Аудит 06.12, Н-13: массовые «Не требуется» и «Сменить ответственного» — одна блокировка всех
+ * отчётов, одно изменение и пакетная запись истории, а не 4–5 запросов на каждый отчёт. Число
+ * обращений к таблице отчётов в транзакции не растёт с числом отчётов (статистика транзакции
+ * `pg_stat_xact_user_tables`).
+ */
+
+const TODAY = '2026-10-27';
+const N = 24;
+const ASSIGNMENT_TEXTS: AssignmentTexts = {
+  ended: 'Назначение снято',
+  restored: 'Назначено снова',
+  until: 'Позже «до какого периода»',
+  past: 'Создан за прошлый период при назначении',
+  pastMarked: 'Создан за прошлый период и отмечен сданным при назначении',
+  pastConfirmed: 'Создан за прошлый период и отмечен сданным и подтверждённым при назначении',
+  pastConfirmNote: 'Прошлый период отмечен при назначении',
+  ownRuleChanged: 'В назначении изменены периодичность или срок — отчёт создан заново',
+};
+
+const fields: ContractorFields = {
+  name: 'ОсОО «Много отчётов»',
+  inn: '03744097401851',
+  phone: '+996505890076',
+  kind: 'regular',
+  formCode: 'ФС-01',
+  regimeCode: 'РЕЖ-01',
+  regime2Code: null,
+  gked: '46.34.0',
+  gkedExtra: [],
+  taxOfficeCode: null,
+  bizSize: 'small',
+  benefits: [],
+  bases: [],
+  responsibleEmployeeId: null,
+  head: '',
+  contact: '',
+  contractNo: '',
+  contractDate: null,
+  note: '',
+  registration: {},
+  startDate: '2024-07-16',
+  firstMonthMode: 'full',
+  feeDay: 15,
+  paysTo: 'emp',
+  gkedConfirmation: null,
+};
+
+describe.skipIf(!databaseAvailable())(
+  'Массовые действия с отчётами одним запросом (аудит 06.12, Н-13)',
+  () => {
+    let db: TestDatabase;
+    let org: CreatedOrganization;
+    let cp = '';
+    let ownerEmployee = '';
+
+    const inOrg = <T>(fn: (tx: Tx) => Promise<T>) =>
+      withOrgContext(db.app.db, { orgId: org.orgId, userId: org.ownerUserId }, fn);
+    /** Обращения к таблице отчётов в этой транзакции: просмотры по индексу и полные. */
+    const scans = async (tx: Tx) => {
+      const [row] = await tx.execute<{ n: number }>(
+        sql`select (coalesce(idx_scan, 0) + coalesce(seq_scan, 0))::int as n
+            from pg_stat_xact_user_tables where relname = 'reports'`,
+      );
+      return Number(row?.n ?? 0);
+    };
+    const items = async () => {
+      const rows = await inOrg((tx) =>
+        tx
+          .select({ id: reports.id, version: reports.version })
+          .from(reports)
+          .where(and(eq(reports.contractorId, cp), eq(reports.reportTypeCode, 'nds'))),
+      );
+      return rows;
+    };
+
+    beforeAll(async () => {
+      db = await createTestDatabase();
+      const refDB = await readSpecJson<Record<string, unknown>>('data/refDB.json');
+      await seedPermissions(db.admin.db, refDB.permissions, { update: false });
+      await seedRoleTemplates(db.admin.db, refDB.roleTemplates, { update: false });
+      await seedAllPlatformDictionaries(db.admin.db);
+      org = await createOrganization(db.app.db, {
+        name: 'Организация Н-13',
+        inn: '01811201810456',
+        slug: 'bulk-n13',
+        owner: { fullName: 'Владелец', login: 'bulk-n13-owner', passwordHash: 'x' },
+      });
+      ownerEmployee = org.ownerEmployeeId;
+      cp = await inOrg((tx) => createContractor(tx, org.orgId, fields, null));
+      await inOrg((tx) =>
+        createAssignment(
+          tx,
+          {
+            contractorId: cp,
+            reportTypeCode: 'nds',
+            fromMonth: '2026-10-01',
+            untilMonth: null,
+            responsibleEmployeeId: null,
+            rate: '12 %',
+            enRates: [],
+            rateAdditions: [],
+            dueDay: null,
+            ownPeriod: null,
+            ownDay: null,
+            ownMonth: null,
+            fixedAmount: null,
+            note: '',
+          },
+          {
+            today: TODAY,
+            scope: undefined,
+            markPast: false,
+            confirm: false,
+            texts: ASSIGNMENT_TEXTS,
+          },
+        ),
+      );
+      // Ещё отчёты за прошлые месяцы — копии октябрьского с другим периодом.
+      const [oct] = await db.admin.db
+        .select()
+        .from(reports)
+        .where(and(eq(reports.contractorId, cp), eq(reports.periodStart, '2026-10-01')));
+      const { id: _id, ...base } = oct!;
+      const have = (await items()).length;
+      await db.admin.db.insert(reports).values(
+        Array.from({ length: N - have }, (_, i) => {
+          const month = `${2024 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-01`;
+          return { ...base, periodStart: month };
+        }),
+      );
+      expect((await items()).length).toBe(N);
+    });
+
+    afterAll(async () => {
+      await db?.drop();
+    });
+
+    it('«Сменить ответственного» у N отчётов — обращений к отчётам не больше пяти, история у каждого', async () => {
+      const list = await items();
+      const { result, n } = await inOrg(async (tx) => {
+        const before = await scans(tx);
+        const result = await changeReportsResponsible(tx, list, ownerEmployee, {
+          scope: undefined,
+        });
+        return { result, n: (await scans(tx)) - before };
+      });
+      expect(result).toEqual({ done: N, skipped: 0 });
+      expect(n).toBeLessThanOrEqual(5);
+      const history = await inOrg((tx) => readHistory(tx, 'report', list[0]!.id));
+      expect(history.at(-1)).toMatchObject({
+        changes: [
+          { field: 'responsibleEmployeeId', from: null, to: ownerEmployee },
+          { field: 'bulk', to: true },
+        ],
+      });
+    });
+
+    it('«Не требуется» у N отчётов — обращений к отчётам не больше пяти, история статусов у каждого', async () => {
+      const list = await items();
+      const { result, n } = await inOrg(async (tx) => {
+        const before = await scans(tx);
+        const result = await markReportsNotRequired(tx, list, {
+          scope: undefined,
+          confirmOn: true,
+        });
+        return { result, n: (await scans(tx)) - before };
+      });
+      expect(result).toEqual({ done: N, skipped: 0 });
+      expect(n).toBeLessThanOrEqual(5);
+      const steps = await db.admin.db
+        .select()
+        .from(statusHistory)
+        .where(eq(statusHistory.toStatus, 'not_required'));
+      expect(steps.length).toBe(N);
+      // Повтор: всё уже «Не требуется» — пропущено, ничего не пишется.
+      const again = await items();
+      expect(
+        await inOrg((tx) =>
+          markReportsNotRequired(tx, again, { scope: undefined, confirmOn: true }),
+        ),
+      ).toEqual({ done: 0, skipped: N });
+    });
+  },
+);
