@@ -164,6 +164,8 @@ export function RatesDialog({
     }
     setBusy(true);
     setError(null);
+    // Виды сохраняются по одному: при отказе — какие уже записались (аудит 06.12, Н-19).
+    const done: string[] = [];
     for (const { a, patch } of changed) {
       const res = await callApi(() =>
         api.api.assignments[':id'].$patch({
@@ -174,8 +176,12 @@ export function RatesDialog({
       if (!res.ok) {
         setBusy(false);
         refresh();
-        return setError(`${a.reportTypeShort}: ${errorText(res.error)}`);
+        const failed = `${a.reportTypeShort}: ${errorText(res.error)}`;
+        return setError(
+          done.length ? t('cp.rates.partial', { names: done.join(', '), error: failed }) : failed,
+        );
       }
+      done.push(a.reportTypeShort);
     }
     setBusy(false);
     refresh();
