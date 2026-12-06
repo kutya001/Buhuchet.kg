@@ -201,6 +201,14 @@ export const moneyOperations = pgTable(
     opDate: date('op_date', { mode: 'string' }).notNull(),
     holderKind: text('holder_kind', { enum: MONEY_HOLDER_KINDS }).notNull(),
     holderEmployeeId: uuid('holder_employee_id'),
+    /**
+     * «Списание в бонус»: кто получает бонус — сотрудник, который отвечал за контрагента в момент
+     * списания (ТЗ «Доработки 06.12.2026: исправления по аудиту», П7; прототип `bonusTo`). Отдельно от
+     * счёта: смена ответственного и «Деньги на налоги переводит» прошлые бонусы не трогают. Пусто —
+     * у других видов. Новое списание без получателя заполняет триггер миграции 0188 (ответственный
+     * сейчас, без него — сотрудник счёта).
+     */
+    bonusEmployeeId: uuid('bonus_employee_id'),
     /** Отчёт оплаты и возврата по уточнённому; у поступления отчёты — в детализации. */
     reportId: uuid('report_id'),
     /** «Оплатил контрагент сам»: в «Оплачено в бюджет», но не в деньги контрагента на счетах. */
@@ -216,6 +224,11 @@ export const moneyOperations = pgTable(
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     cancelledBy: uuid('cancelled_by').references(() => users.id),
     cancelReason: text('cancel_reason'),
+    /**
+     * Ключ повтора запроса (аудит 06.12.2026, Н-4): окно присылает свой ключ, и повтор той же отправки
+     * после обрыва связи не записывает поступление второй раз. Пусто — записи до ключа.
+     */
+    requestKey: uuid('request_key'),
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
     ...timestamps(),
@@ -248,6 +261,25 @@ export const moneyOperations = pgTable(
       foreignColumns: [reports.id, reports.orgId],
     }).onDelete('restrict'),
     index('money_operations_contractor_idx').on(t.orgId, t.contractorId, t.opDate),
+    foreignKey({
+      name: 'money_operations_bonus_employee_fk',
+      columns: [t.bonusEmployeeId, t.orgId],
+      foreignColumns: [employees.id, employees.orgId],
+    }).onDelete('restrict'),
+    check(
+      'money_operations_bonus_employee_check',
+      sql`${t.bonusEmployeeId} is null or ${t.kind} = 'bonus'`,
+    ),
+    index('money_operations_bonus_employee_idx')
+      .on(t.orgId, t.bonusEmployeeId)
+      .where(sql`${t.bonusEmployeeId} is not null`),
+    // Остаток сотрудника и журнал финансов по счёту сотрудника (аудит 06.12.2026, Н-89).
+    index('money_operations_holder_employee_idx')
+      .on(t.orgId, t.holderEmployeeId)
+      .where(sql`${t.holderEmployeeId} is not null`),
+    uniqueIndex('money_operations_request_key')
+      .on(t.orgId, t.requestKey)
+      .where(sql`${t.requestKey} is not null`),
     index('money_operations_report_idx')
       .on(t.orgId, t.reportId)
       .where(sql`${t.reportId} is not null`),

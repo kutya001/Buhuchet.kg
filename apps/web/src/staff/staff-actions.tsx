@@ -25,7 +25,7 @@ import { responsibleCountsQuery } from '../contractors/contractor-data';
 import { TransferDialog } from '../contractors/responsible-dialogs';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { usePasswordEye } from '../auth/fields';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { policyQuery } from '../org/org-data';
 import { useShell } from '../shell/context';
 import { EmployeeCard } from './employee-card';
@@ -71,6 +71,7 @@ export function useStaffActions(): {
   const eye = usePasswordEye();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useStaffRefresh();
   const { access, employeeId, editor } = useShell();
@@ -117,8 +118,8 @@ export function useStaffActions(): {
   const load = async <T,>(key: string, fetch: () => Promise<T>): Promise<T | null> => {
     try {
       return await once(key, fetch);
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
       return null;
     }
   };

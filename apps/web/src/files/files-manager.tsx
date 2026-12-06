@@ -13,12 +13,12 @@ import {
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
-import { api, ApiFailure, apiFailure, callApi } from '../api-client';
+import { api, apiFailure, callApi } from '../api-client';
 import { openContractorCard } from '../contractors/card-store';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { ServiceActionDialog } from '../finance/service-card';
 import { useKpiEntry } from '../kpi/kpi-entry';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
 import { useModuleStats } from '../lists/stats';
@@ -165,6 +165,7 @@ export function FilesManager({ upload }: { upload: { start: () => void; dialog: 
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const togglePage = useFilePageToggle(t, toast, errorText);
   const client = useQueryClient();
   const labels = useGridLabels('files.count');
@@ -242,9 +243,7 @@ export function FilesManager({ upload }: { upload: { start: () => void; dialog: 
         void client
           .fetchQuery(taskQuery(id))
           .then((task) => tasks.openCard(task))
-          .catch((e: unknown) =>
-            toast(e instanceof ApiFailure ? errorText(e.error) : t('err.unknown'), { bad: true }),
-          );
+          .catch((e: unknown) => toast(failText(e), { bad: true }));
     }
     if (file.kind === 'indicator_value' && file.contractor && file.sourceRef) {
       const { id } = file.contractor;

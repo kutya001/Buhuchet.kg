@@ -418,11 +418,12 @@ function videoViewPolicies(table: string, t: { orgId: AnyPgColumn; userId: AnyPg
       using: own,
       withCheck: own,
     }),
+    // Статистика просмотров Админки — только администратору без организации (аудит 06.12.2026, Н-57).
     pgPolicy(`${table}_platform_admin_read`, {
       as: 'permissive',
       for: 'select',
       to: appRole,
-      using: isPlatformAdmin,
+      using: sql`${currentOrgId} is null and ${isPlatformAdmin}`,
     }),
   ];
 }

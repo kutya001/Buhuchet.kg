@@ -26,6 +26,7 @@ import {
   inputClass,
   MiniTable,
   Modal,
+  MonthInput,
   RecordChangedNotice,
   Segments,
   useToast,
@@ -34,7 +35,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useState, type FormEvent } from 'react';
 import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { indicatorQuery, indicatorsQuery, useKpiRefresh, whoQuery } from './kpi-data';
 import { indicatorHistoryText } from './kpi-history';
 import { todayBishkek } from './kpi-period-bar';
@@ -60,7 +61,7 @@ interface DialogData {
 }
 
 export function useIndicatorDialog() {
-  const t = useT();
+  const failText = useFailText();
   const toast = useToast();
   const client = useQueryClient();
   const [slot, setSlot] = useState<DialogSlot<DialogData> | null>(null);
@@ -86,11 +87,11 @@ export function useIndicatorDialog() {
             })),
           }),
         );
-      } catch {
-        toast(t('err.unknown'), { bad: true });
+      } catch (e) {
+        toast(failText(e), { bad: true });
       }
     },
-    [client, toast, t],
+    [client, toast, failText],
   );
 
   const dialog = slot ? (
@@ -459,13 +460,12 @@ function IndicatorDialog({
             error={errors.start}
           >
             {(control) => (
-              <input
+              <MonthInput
                 {...control}
-                type="month"
                 max={current}
                 className={`${inputClass({ full: false })} w-auto`}
                 value={st.start}
-                onChange={(e) => set({ start: e.target.value || st.start }, 'start')}
+                onChange={(ym) => set({ start: ym || st.start }, 'start')}
               />
             )}
           </Field>

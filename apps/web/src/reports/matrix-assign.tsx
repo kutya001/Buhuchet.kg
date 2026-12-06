@@ -22,8 +22,8 @@ import {
 } from '@buhuchet/ui';
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
-import { api, ApiFailure, apiFailure, callApi } from '../api-client';
-import { useErrorText, useT } from '../l10n/provider';
+import { api, apiFailure, callApi } from '../api-client';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
 
 type Contractor = ReportMatrix['rows'][number]['contractor'];
@@ -102,6 +102,7 @@ export function MatrixAssignDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const { access } = useShell();
   const id = useId();
   const phone = useMediaQuery(PHONE_QUERY);
@@ -236,8 +237,10 @@ export function MatrixAssignDialog({
       }
     >
       <div ref={box} className="flex flex-col gap-3" data-mx-dialog={type.code}>
+        {/* Поле формы, как `.fld` прототипа: выбор периода — ввод, окно спросит «Закрыть без сохранения?». */}
         <div
           role="radiogroup"
+          data-field=""
           aria-labelledby={`${id}-ask`}
           className="flex min-w-0 flex-col gap-[5px]"
         >
@@ -336,8 +339,7 @@ export function MatrixAssignDialog({
         ) : null}
         {error || (fromMonth && query.isError) ? (
           <Note tone="bad" alert>
-            {error ??
-              (query.error instanceof ApiFailure ? errorText(query.error.error) : t('err.unknown'))}
+            {error ?? failText(query.error)}
           </Note>
         ) : null}
       </div>

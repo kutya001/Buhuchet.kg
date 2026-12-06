@@ -25,7 +25,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { typeSettingsQuery, type Catalog } from './dicts-data';
 import { TypeGuide } from './type-guide';
 
@@ -91,6 +91,7 @@ export function TypeView({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const id = `${useId()}-day`;
   const [base, setBase] = useState(() => settingsOf(row));
@@ -142,8 +143,8 @@ export function TypeView({
       setState(next);
       setChanged(false);
       onSaved();
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
     } finally {
       setBusy(false);
     }

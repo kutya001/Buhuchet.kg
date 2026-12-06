@@ -17,10 +17,11 @@ import {
 } from '@buhuchet/ui';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
-import { api, ApiFailure, callApi } from '../api-client';
+import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { InfoTip } from '../kpi/kpi-table';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
 import { compatText } from './compat-help';
 import {
@@ -47,7 +48,7 @@ const RADIO =
  * открытия, поля сразу на месте.
  */
 export function useMassAssign(): { open: () => void; dialog: ReactNode } {
-  const t = useT();
+  const failText = useFailText();
   const toast = useToast();
   const client = useQueryClient();
   const [slot, setSlot] = useState<DialogSlot<AssignmentMassOptions> | null>(null);
@@ -56,11 +57,11 @@ export function useMassAssign(): { open: () => void; dialog: ReactNode } {
   const open = async () => {
     if (loading) return;
     setLoading(true);
-    const data = await client
-      .fetchQuery({ ...massAssignQuery(null), staleTime: 0 })
-      .catch(() => null);
+    const [data, failure] = await settled(
+      client.fetchQuery({ ...massAssignQuery(null), staleTime: 0 }),
+    );
     setLoading(false);
-    if (!data) return void toast(t('err.unknown'), { bad: true });
+    if (!data) return void toast(failText(failure), { bad: true });
     setSlot(openSlot(data));
   };
 
@@ -97,6 +98,7 @@ function MassAssignDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const refresh = useReportsRefresh();
   const { access } = useShell();
   const id = useId();
@@ -204,7 +206,7 @@ function MassAssignDialog({
 
   const queryError = query.isError ? (
     <Note tone="bad" alert>
-      {query.error instanceof ApiFailure ? errorText(query.error.error) : t('err.unknown')}
+      {failText(query.error)}
     </Note>
   ) : null;
 

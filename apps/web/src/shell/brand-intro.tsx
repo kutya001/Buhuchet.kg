@@ -2,6 +2,11 @@
 
 import { BRAND_LOGO } from '@buhuchet/ui';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  INTRO_SEEN_KEY as SEEN_KEY,
+  INTRO_SKIP_KEY as SKIP_KEY,
+  INTRO_BOOT,
+} from '../boot-scripts';
 import './brand-intro.css';
 
 /*
@@ -44,15 +49,6 @@ export function LogoBody({ id, letters = '' }: { id: string; letters?: string })
 const FLY_MS = 2700;
 const GONE_MS = 850;
 const WORD = [...'BuhUchet'];
-/** После «Выйти» страница входа открывается без заставки (прототип: выход — сразу экран входа). */
-const SKIP_KEY = 'bh_intro_skip';
-/** Отметка «без заставки» действует столько, мс: только на переход, ради которого её поставили. */
-const SKIP_MS = 10_000;
-/**
- * Заставка — один раз за сеанс вкладки (прототип v133, оставлено в v143: `sessionStorage` «bu.intro»): после
- * неё ни новое открытие страницы, ни вход её не показывают.
- */
-const SEEN_KEY = 'bh_intro_seen';
 
 function introSeen(): boolean {
   try {
@@ -70,15 +66,6 @@ function markIntroSeen(): void {
     // Без хранилища заставка покажется снова.
   }
 }
-
-/**
- * Строка в начале заставки — до скриптов страницы: с какого мгновения заставка на экране (`buT0`), нажатие
- * или клавиша до загрузки скриптов (`buGo`); без заставки (класс `off`) — сразу после «Выйти», когда она в
- * этом сеансе уже была, и в браузере под управлением тестов (`navigator.webdriver`: сквозные тесты открывают сотни страниц, заставку проверяют
- * отдельно; docs/deviations.md п. О-52).
- */
-// ОТКЛОНЕНИЕ: docs/deviations.md#О-52
-const BOOT = `(function(s){var o=s&&s.parentNode,k='${SKIP_KEY}',n='${SEEN_KEY}',x=0,w=0;if(!o)return;o.buT0=performance.now();try{x=+sessionStorage.getItem(k)||0;sessionStorage.removeItem(k);w=sessionStorage.getItem(n)}catch(e){}if(Date.now()-x<${SKIP_MS}||navigator.webdriver||w){o.classList.add('off');return}try{sessionStorage.setItem(n,'1')}catch(e){}var g=function(){o.buGo=1};o.addEventListener('click',g);document.addEventListener('keydown',g,{once:true});o.buStop=function(){o.removeEventListener('click',g);document.removeEventListener('keydown',g)}})(document.currentScript)`;
 
 /** Следующая загрузка страницы в этой вкладке — без заставки (вызывается перед переходом на страницу входа). */
 export function skipNextIntro(): void {
@@ -223,7 +210,7 @@ export function BrandIntro({
   if (!on) return null;
   return (
     <div ref={ref} className="lp-intro" aria-hidden="true" suppressHydrationWarning>
-      {boot ? <script dangerouslySetInnerHTML={{ __html: BOOT }} /> : null}
+      {boot ? <script dangerouslySetInnerHTML={{ __html: INTRO_BOOT }} /> : null}
       <div className="lp-intro-c">
         <svg className="lp-intro-lg" viewBox={BRAND_LOGO.viewBox} focusable="false">
           <LogoBody id="lp-inm" letters="lp-in-l" />

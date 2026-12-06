@@ -30,9 +30,9 @@ import {
 } from '@buhuchet/ui';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { memo, useCallback, useId, useState, type ReactNode } from 'react';
-import { ApiFailure, api, apiFailure, callApi } from '../api-client';
+import { api, apiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { exportFailureText, saveFile } from '../lists/export';
 import { useShell } from '../shell/context';
 import { useContractorsRefresh } from './contractor-data';
@@ -105,6 +105,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const refresh = useContractorsRefresh();
   const client = useQueryClient();
   const { access } = useShell();
@@ -224,7 +225,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
     try {
       setTemplate(openSlot(await client.fetchQuery({ ...templateQuery, staleTime: 0 })));
     } catch (e) {
-      toast(e instanceof ApiFailure ? errorText(e.error) : t('err.unknown'), { bad: true });
+      toast(failText(e), { bad: true });
     }
   };
 

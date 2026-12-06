@@ -8,6 +8,7 @@ import {
   KeyValues,
   Modal,
   Note,
+  ReasonButton,
   type ActionItem,
   type KeyValueItem,
 } from '@buhuchet/ui';
@@ -122,17 +123,15 @@ export function useCalendarSeries(today: IsoDate, onOpenTask: (id: string) => vo
                     .menu(ref.info, cur ? () => onOpenTask(cur.id) : null, async () => ref)
                     .filter((a): a is ActionItem => !('separator' in a))
                     .map((a) => (
-                      <button
+                      <ReasonButton
                         key={a.id}
-                        type="button"
                         data-cal-ser-act={a.id}
-                        disabled={a.disabled}
-                        title={a.disabled ? a.reason : undefined}
+                        why={a.disabled ? a.reason : null}
                         className={buttonClass(a.danger ? 'danger' : 'default')}
                         onClick={run(a.run)}
                       >
                         {a.label}
-                      </button>
+                      </ReasonButton>
                     ))
                 : null}
             </>

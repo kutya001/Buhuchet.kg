@@ -24,7 +24,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { ApiFailure } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useCopyText } from '../kb/video/video-copy';
-import { useErrorText, useT } from '../l10n/provider';
+import { useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { tabHref } from '../shell/modules';
 import { requestJournalMessage } from '../tgadm/tgadm-log-store';
@@ -192,7 +192,7 @@ function RunCard({
   onOpen: (id: string) => void;
 }) {
   const t = useT();
-  const errorText = useErrorText();
+  const failText = useFailText();
   const query = useQuery(runCardQuery(id));
   const copier = useCopyText();
   const card = query.data;
@@ -227,13 +227,7 @@ function RunCard({
       >
         <div data-run-card={id} className="flex min-w-0 flex-col gap-2.5">
           {query.isError ? (
-            <Note tone="bad">
-              {missing
-                ? t('runs.card.missing')
-                : query.error instanceof ApiFailure
-                  ? errorText(query.error.error)
-                  : t('err.unknown')}
-            </Note>
+            <Note tone="bad">{missing ? t('runs.card.missing') : failText(query.error)}</Note>
           ) : null}
           {card ? (
             <RunBody

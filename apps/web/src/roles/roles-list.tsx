@@ -16,7 +16,7 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
@@ -136,6 +136,7 @@ export function RolesList() {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useStaffRefresh();
   const labels = useGridLabels('roles.count');
@@ -185,8 +186,8 @@ export function RolesList() {
     try {
       const data = await loadForm(client, id);
       if (!data.role.isOwner && !data.role.readOnly) setForm(openSlot(data));
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
     }
   };
 
@@ -206,9 +207,9 @@ export function RolesList() {
       (data) => {
         if (!data.role.isOwner && !data.role.readOnly) setForm(openSlot(data));
       },
-      () => toast(t('err.unknown'), { bad: true }),
+      (e: unknown) => toast(failText(e), { bad: true }),
     );
-  }, [editId, client, toast, t]);
+  }, [editId, client, toast, t, failText]);
 
   const actions = roleMenu({
     canDelete: access.can('staff'),

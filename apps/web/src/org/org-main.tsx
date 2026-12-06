@@ -43,7 +43,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { api, callApi, type ApiResult } from '../api-client';
 import { fieldError } from '../auth/fields';
 import { useKb } from '../kb/kb-provider';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { OrgAccountsBox } from '../money/org-accounts';
 import { useShell } from '../shell/context';
 import { phoneCodesQuery } from '../staff/staff-data';
@@ -363,6 +363,7 @@ function OrgMainEdit({
   const toast = useToast();
   const kb = useKb();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useOrgRefresh();
   const id = useId();
@@ -529,8 +530,8 @@ function OrgMainEdit({
       setPhoneError(undefined);
       setDropLogo(false);
       setChanged(false);
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
     } finally {
       setBusy(false);
     }

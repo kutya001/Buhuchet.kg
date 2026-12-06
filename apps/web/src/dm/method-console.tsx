@@ -6,8 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback } from 'react';
 import { apiMethodCardQuery } from '../admin/techdocs-data';
-import { useErrorText, useT } from '../l10n/provider';
-import { ApiFailure } from '../api-client';
+import { useFailText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
 import { tabHref } from '../shell/modules';
 import { consoleSchemaQuery } from './console-data';
@@ -26,7 +25,7 @@ import { consoleOpen } from './console-store';
 export function useMethodConsole() {
   const t = useT();
   const toast = useToast();
-  const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const router = useRouter();
   const path = usePathname();
@@ -39,7 +38,7 @@ export function useMethodConsole() {
         try {
           card = await client.fetchQuery(apiMethodCardQuery(id));
         } catch (err) {
-          return toast(err instanceof ApiFailure ? errorText(err.error) : t('err.unknown'), {
+          return toast(failText(err), {
             icon: 'alert',
             bad: true,
           });
@@ -64,7 +63,7 @@ export function useMethodConsole() {
       if (leave) router.replace(href);
       else if (path !== href) router.push(href);
     },
-    [client, toast, errorText, t, userId, router, path],
+    [client, toast, t, userId, router, path, failText],
   );
 }
 

@@ -123,7 +123,7 @@ export const DM_PLATFORM_TABLES = [
 /**
  * Столбцы, закрытые обеим ролям в открытых таблицах: ключи хранилища, номера чатов Telegram, код
  * страницы контрагента и попытки его ввода, описания сообщений бота с кнопками, попытки входа, адрес
- * запроса по токену.
+ * запроса по токену, ключи повтора сохранения оплат (служебные, аудит 06.12, Н-4).
  */
 export const DM_SECRET_COLUMNS = [
   'contractor_pages.code',
@@ -136,11 +136,15 @@ export const DM_SECRET_COLUMNS = [
   'contractor_telegram_messages.chat_id',
   'contractor_telegram_messages.payload',
   'dm_requests.ip',
+  'fee_payments.request_key',
   'file_trash.storage_key',
   'files.storage_key',
+  'money_operations.request_key',
+  'one_off_service_payments.request_key',
   'organizations.logo_key',
   'platform_lead_docs.storage_key',
   'platform_leads.tg_chat_id',
+  'project_payments.request_key',
   'request_shots.storage_key',
   'subscription_payments.receipt_key',
   'telegram_groups.chat_id',

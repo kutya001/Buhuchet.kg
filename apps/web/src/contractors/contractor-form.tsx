@@ -44,7 +44,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { api, callApi } from '../api-client';
 import { catalogQuery, valueDictsQuery, type Catalog, type ValueDicts } from '../dicts/dicts-data';
 import { InfoTip } from '../kpi/kpi-table';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
 import { phoneCodesQuery } from '../staff/staff-data';
 import { BenefitPickDialog } from './benefit-pick';
@@ -174,6 +174,7 @@ export function NewContractorDialog({
   onUnarchived?: (card: ContractorUnarchived) => void;
 }) {
   const t = useT();
+  const failText = useFailText();
   const options = useQuery(formOptionsQuery);
   const catalog = useQuery(catalogQuery);
   const dicts = useQuery(valueDictsQuery);
@@ -194,7 +195,7 @@ export function NewContractorDialog({
       />
     );
   }
-  const failed = options.isError || catalog.isError || dicts.isError || codes.isError;
+  const failed = options.error ?? catalog.error ?? dicts.error ?? codes.error ?? null;
   return (
     <Modal
       open={open}
@@ -209,7 +210,7 @@ export function NewContractorDialog({
       }
     >
       {failed ? (
-        <EmptyState icon="alert" title={t('err.unknown')} />
+        <EmptyState icon="alert" title={failText(failed)} />
       ) : (
         <div className="flex min-h-40 items-center justify-center text-faint" aria-busy="true">
           <Icon name="refresh" className="animate-spin" />

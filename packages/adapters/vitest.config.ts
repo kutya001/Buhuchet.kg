@@ -12,6 +12,8 @@ export default defineConfig({
       provider: 'v8',
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.test.ts', 'src/index.ts'],
+      // Порог, как у domain и api: CI обещает «не ниже 80 %» для всех трёх (аудит 06.12, Н-75).
+      thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 },
     },
   },
 });

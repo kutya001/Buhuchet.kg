@@ -14,7 +14,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { formOptionsQuery, useContractorsRefresh } from './contractor-data';
 
 /*
@@ -144,6 +144,7 @@ export function TransferDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const refresh = useContractorsRefresh();
   const id = useId();
   const options = useQuery(formOptionsQuery);
@@ -238,7 +239,7 @@ export function TransferDialog({
               ]}
             />
           ) : preview.isError ? (
-            <Note tone="bad">{t('err.unknown')}</Note>
+            <Note tone="bad">{failText(preview.error)}</Note>
           ) : null}
           <div className="mt-1.5 text-[12px] leading-[1.45] text-muted">
             {t('cp.transfer.hint')}

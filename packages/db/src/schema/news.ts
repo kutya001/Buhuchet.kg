@@ -207,12 +207,13 @@ export const newsReads = pgTable(
       using: sql`${t.orgId} is null and ${currentOrgId} is null and ${t.userId} = ${currentUserId} and ${isPlatformAdmin}`,
       withCheck: sql`${t.orgId} is null and ${currentOrgId} is null and ${t.userId} = ${currentUserId} and ${isPlatformAdmin}`,
     }),
-    // «Прочитали» в списке Админки — число отметок всех пользователей.
+    // «Прочитали» в списке Админки — число отметок всех пользователей; только администратору без
+    // организации (аудит 06.12.2026, Н-57).
     pgPolicy('news_reads_admin_count', {
       as: 'permissive',
       for: 'select',
       to: appRole,
-      using: isPlatformAdmin,
+      using: sql`${currentOrgId} is null and ${isPlatformAdmin}`,
     }),
   ],
 ).enableRLS();

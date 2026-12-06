@@ -13,7 +13,7 @@ import {
   type Catalog,
 } from '../dicts/dicts-data';
 import { TypeView, type TypeViewRow } from '../dicts/type-view';
-import { useT } from '../l10n/provider';
+import { useFailText } from '../l10n/provider';
 import { useShell } from '../shell/context';
 
 /*
@@ -46,7 +46,7 @@ export function useReportTypeView(): {
   open: (code: string) => void;
   node: ReactNode;
 } {
-  const t = useT();
+  const failText = useFailText();
   const toast = useToast();
   const client = useQueryClient();
   const { access } = useShell();
@@ -70,11 +70,11 @@ export function useReportTypeView(): {
           if (!type) return;
           const own = settings.items.find((x) => x.code === code);
           setView(openSlot({ row: own ?? NOT_CONNECTED, type, catalog: cat, taxes }));
-        } catch {
-          toast(t('err.unknown'), { bad: true });
+        } catch (e) {
+          toast(failText(e), { bad: true });
         }
       })(),
-    [client, t, toast],
+    [client, toast, failText],
   );
 
   const node = view ? (

@@ -27,7 +27,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { PermissionGroups } from '../roles/permission-groups';
 import type { CatalogPermission, PermissionState } from '../roles/permission-view';
 import { DictHistory } from './dict-history-box';
@@ -83,6 +84,7 @@ function TemplatePermsDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const [base, setBase] = useState(item);
   const [state, setState] = useState(() => stateOf(item));
@@ -98,12 +100,12 @@ function TemplatePermsDialog({
 
   const reload = async () => {
     setReloading(true);
-    const all = await client
-      .fetchQuery({ ...pdictsRoleTemplatesQuery, staleTime: 0 })
-      .catch(() => null);
+    const [all, failure] = await settled(
+      client.fetchQuery({ ...pdictsRoleTemplatesQuery, staleTime: 0 }),
+    );
     setReloading(false);
     const fresh = all?.find((x) => x.code === item.code);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setBase(fresh);
     setState(stateOf(fresh));
     setChanged(false);

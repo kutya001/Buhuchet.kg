@@ -1,6 +1,16 @@
 'use client';
 
-import { Hint, Icon, Pill, pillClass, SWITCH_CLASS, type IconName } from '@buhuchet/ui';
+import {
+  Hint,
+  Icon,
+  Pill,
+  pillClass,
+  REASON_OFF_CLASS,
+  reasonClick,
+  SWITCH_CLASS,
+  useToast,
+  type IconName,
+} from '@buhuchet/ui';
 import type { ReactNode } from 'react';
 import { useT } from '../l10n/provider';
 
@@ -26,7 +36,10 @@ export interface NoticeRowProps {
    * сроках, недельная сводка).
    */
   on?: boolean;
-  /** Переключатель только для просмотра; `why` — почему (подсказка). */
+  /**
+   * Переключатель только для просмотра. С `why` он нажимается и по нажатию показывает причину (аудит
+   * 06.12, Н-30); без `why` (идёт сохранение) — просто недоступен.
+   */
   disabled?: boolean;
   why?: string;
   onToggle?: (on: boolean) => void;
@@ -64,6 +77,8 @@ export function NoticeRow({
   ...data
 }: NoticeRowProps & { [attr: `data-${string}`]: string | undefined }) {
   const t = useT();
+  const toast = useToast();
+  const told = disabled && !!why;
   const mark = TO[to];
   const facts = [
     ['days', t('tgn.k.days'), days],
@@ -89,12 +104,20 @@ export function NoticeRow({
             type="checkbox"
             role="switch"
             data-tgn-sw={id}
-            className={`${SWITCH_CLASS} mt-px`}
+            className={`${SWITCH_CLASS} ${REASON_OFF_CLASS} mt-px`}
             checked={on}
-            disabled={disabled}
+            disabled={disabled && !why}
+            aria-disabled={told || undefined}
             aria-label={title}
             title={why}
-            onChange={(e) => onToggle?.(e.target.checked)}
+            onClick={(e) => {
+              if (!told) return;
+              e.preventDefault();
+              reasonClick(why, toast, undefined, e);
+            }}
+            onChange={(e) => {
+              if (!told) onToggle?.(e.target.checked);
+            }}
           />
         )}
         <div className="min-w-0 flex-1">

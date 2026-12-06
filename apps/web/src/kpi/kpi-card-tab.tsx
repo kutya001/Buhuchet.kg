@@ -15,14 +15,15 @@ import {
   Icon,
   inputClass,
   Modal,
+  MonthInput,
   Note,
   PHONE_QUERY,
   SWITCH_CLASS,
   Tag,
   useMediaQuery,
   useToast,
-  type ShellCount,
   useWindow,
+  type ShellCount,
 } from '@buhuchet/ui';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -565,16 +566,15 @@ function WhoBox({
                 title={t('kpi.card.from_title')}
               >
                 <span className="text-muted">{t('kpi.card.from')}</span>
-                <input
-                  type="month"
+                <MonthInput
                   className={`${inputClass({ full: false })} min-h-[30px] w-auto px-2 py-0.5`}
                   value={w.start}
                   max={data.current}
                   disabled={!edit}
                   aria-label={t('kpi.card.from_label', { name: w.indicator.name })}
-                  onChange={(e) => {
-                    if (e.target.value && e.target.value !== w.start) {
-                      onFrom(w.indicator.id, e.target.value, w.indicator.name);
+                  onChange={(ym) => {
+                    if (ym && ym !== w.start) {
+                      onFrom(w.indicator.id, ym, w.indicator.name);
                     }
                   }}
                 />

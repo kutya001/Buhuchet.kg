@@ -11,10 +11,9 @@ import {
 } from '@buhuchet/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { ApiFailure } from '../api-client';
 import { openContractorCard } from '../contractors/card-store';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
 import { rollbackLabels, rollbackTitle, statusName, statusPillView } from '../status/status-view';
 import { useTaskActions } from '../tasks/task-actions';
@@ -88,6 +87,7 @@ export function useProjectActions(): {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const refresh = useProjectsRefresh();
   const { access } = useShell();
@@ -147,7 +147,7 @@ export function useProjectActions(): {
       );
       if (fresh) setForm(openSlot<FormSlot>({ contractor: null, edit: fresh }));
     } catch (e) {
-      toast(e instanceof ApiFailure ? errorText(e.error) : t('err.unknown'), { bad: true });
+      toast(failText(e), { bad: true });
     }
   };
 
@@ -179,7 +179,7 @@ export function useProjectActions(): {
       if (!res.ok) return void toast(errorText(res.error), { bad: true });
       toast(t('proj.board.lead_done', { name: to.label }), { icon: 'user' });
     } catch (e) {
-      toast(e instanceof ApiFailure ? errorText(e.error) : t('err.unknown'), { bad: true });
+      toast(failText(e), { bad: true });
     }
   };
 
@@ -206,9 +206,7 @@ export function useProjectActions(): {
     void client
       .fetchQuery(taskQuery(id))
       .then((task) => tasks.openCard(task))
-      .catch((e: unknown) =>
-        toast(e instanceof ApiFailure ? errorText(e.error) : t('err.unknown'), { bad: true }),
-      );
+      .catch((e: unknown) => toast(failText(e), { bad: true }));
 
   const startBack = (p: ProjectRef, to: ProjectStatus) => {
     setBackError(undefined);

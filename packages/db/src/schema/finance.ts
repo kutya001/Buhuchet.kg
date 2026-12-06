@@ -19,6 +19,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { money, recordVersion, timestamps } from './columns';
@@ -140,6 +141,8 @@ export const oneOffServicePayments = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     deletedBy: uuid('deleted_by').references(() => users.id),
     deleteReason: text('delete_reason'),
+    /** Ключ повтора запроса (аудит 06.12.2026, Н-4, Н-82): повтор той же отправки не записывает оплату дважды. */
+    requestKey: uuid('request_key'),
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
     ...timestamps(),
@@ -152,6 +155,9 @@ export const oneOffServicePayments = pgTable(
       columns: [t.serviceId, t.orgId],
       foreignColumns: [oneOffServices.id, oneOffServices.orgId],
     }).onDelete('restrict'),
+    uniqueIndex('one_off_service_payments_request_key')
+      .on(t.orgId, t.requestKey)
+      .where(sql`${t.requestKey} is not null`),
     index('one_off_service_payments_service_idx').on(t.serviceId, t.paidOn),
     check(
       'one_off_service_payments_amount_check',
