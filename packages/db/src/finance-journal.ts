@@ -899,6 +899,11 @@ export interface FinSummary {
   wo: Tyiyn | null;
 }
 
+/**
+ * Плашки модуля за месяц одним запросом (аудит 06.12, Н-89): суммы журнала за месяц и — у вкладки
+ * «Проекты и услуги» — оплаты разовых услуг за месяц и число неоплаченных услуг подзапросами того же
+ * запроса.
+ */
 export async function finSummary(
   tx: Tx,
   month: YearMonth,
@@ -907,6 +912,10 @@ export async function finSummary(
   const first = `${month}-01`;
   const inMonth = (d: SQL) =>
     sql`${d} >= ${first}::date and ${d} < (${first}::date + interval '1 month')`;
+  // Прототип renderFin: `pj` — оплаты действующих услуг за месяц; счётчик вкладки — не «Оплачено».
+  // ОТКЛОНЕНИЕ: docs/deviations.md#В-35 — плашка, как и счётчик, по контрагентам области.
+  const services = sql`${oneOffServices} join ${contractors} on ${contractors.id} = ${oneOffServices.contractorId} where ${and(sql`${oneOffServices.deletedAt} is null`, o.scope)}`;
+  const servicePaid = sql`(select coalesce(sum(p.amount), 0) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null)`;
   const [row] = await tx
     .select({
       received: sql<string>`coalesce(sum(${j('amount')}) filter (where ${j('kind')} = 'in'), 0)::text`,
@@ -917,33 +926,26 @@ export async function finSummary(
       pt: !o.projects
         ? sql<string>`'0'`
         : sql<string>`coalesce(sum(${j('amount')}) filter (where ${j('kind')} = 'pt'${o.projects.visible ? sql` and ${j('project_id')} in ${o.projects.visible}` : sql``}), 0)::text`,
+      svcReceived: o.proj
+        ? sql<string>`(select coalesce(sum(p.amount), 0) from ${oneOffServicePayments} p join ${oneOffServices} on ${oneOffServices.id} = p.service_id join ${contractors} on ${contractors.id} = ${oneOffServices.contractorId} where p.deleted_at is null and ${inMonth(sql.raw('p.paid_on'))} and ${and(sql`${oneOffServices.deletedAt} is null`, o.scope)})::text`
+        : sql<string>`'0'`,
+      svcOpen: o.proj
+        ? sql<number>`(select count(*) from ${services} and ${servicePaid} < ${oneOffServices.amount})::int`
+        : sql<number>`0`,
     })
     .from(JOURNAL)
     .innerJoin(contractors, sql`${contractors.id} = ${j('contractor_id')}`)
     .where(and(sql`not ${j('deleted')}`, inMonth(j('op_date')), o.scope));
-  let proj: FinSummary['proj'] = null;
-  if (o.proj) {
-    // Прототип renderFin: `pj` — оплаты действующих услуг за месяц; счётчик вкладки — не «Оплачено».
-    // ОТКЛОНЕНИЕ: docs/deviations.md#В-35 — плашка, как и счётчик, по контрагентам области.
-    const paid = sql`(select coalesce(sum(p.amount), 0) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null)`;
-    const [svc] = await tx
-      .select({
-        received: sql<string>`coalesce(sum((select coalesce(sum(p.amount), 0) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null and ${inMonth(sql.raw('p.paid_on'))})), 0)::text`,
-        open: sql<number>`(count(*) filter (where ${paid} < ${oneOffServices.amount}))::int`,
-      })
-      .from(oneOffServices)
-      .innerJoin(contractors, eq(contractors.id, oneOffServices.contractorId))
-      .where(and(sql`${oneOffServices.deletedAt} is null`, o.scope));
-    proj = {
-      received: Number(svc?.received ?? 0) + Number(row?.pt ?? 0),
-      open: Number(svc?.open ?? 0),
-    };
-  }
   return {
     month,
     tax: o.tax ? { received: Number(row?.received ?? 0), paid: Number(row?.paid ?? 0) } : null,
     fee: o.fee ? Number(row?.fee ?? 0) : null,
-    proj,
+    proj: o.proj
+      ? {
+          received: Number(row?.svcReceived ?? 0) + Number(row?.pt ?? 0),
+          open: Number(row?.svcOpen ?? 0),
+        }
+      : null,
     wo: o.tax ? Number(row?.wo ?? 0) : null,
   };
 }
