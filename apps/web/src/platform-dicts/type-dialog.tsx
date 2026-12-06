@@ -49,7 +49,8 @@ import {
 } from 'react-hook-form';
 import { api, callApi } from '../api-client';
 import { fieldError } from '../auth/fields';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { duesNote, useDuesPreview } from './dues-preview';
 import {
   gkedFieldError,
@@ -198,6 +199,7 @@ export function TypeDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const id = useId();
   const [current, setCurrent] = useState(item);
   const [changed, setChanged] = useState(false);
@@ -238,9 +240,9 @@ export function TypeDialog({
   const reload = async () => {
     if (!item) return;
     setReloading(true);
-    const fresh = await fetchAdminDictValue('types', item.code).catch(() => null);
+    const [fresh, failure] = await settled(fetchAdminDictValue('types', item.code));
     setReloading(false);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     setCurrent(fresh);
     reset(formOf(fresh));
     gked.reset(fresh.data.gked);

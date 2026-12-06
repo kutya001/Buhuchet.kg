@@ -1,10 +1,12 @@
 'use client';
 
 import {
+  MonthLabelsProvider,
   PlatesLabelsProvider,
   ToastProvider,
   WindowProvider,
   type MaxPrefs,
+  type MonthLabels,
   type PlatesLabels,
   type ToastLabels,
   type WindowLabels,
@@ -49,10 +51,20 @@ export function UiProviders({
     () => ({ more: (n) => t('plates.more', { n }), less: t('plates.less') }),
     [t],
   );
+  const monthLabels = useMemo<MonthLabels>(
+    () => ({
+      months: Array.from({ length: 12 }, (_, i) => t(`report.month.${(i + 1) as 1}`)),
+      month: t('monthsel.month'),
+      year: t('monthsel.year'),
+    }),
+    [t],
+  );
   return (
     <WindowProvider labels={windowLabels} initialMax={initialMax} onMaxChange={saveMaxPrefs}>
       <ToastProvider labels={toastLabels}>
-        <PlatesLabelsProvider labels={platesLabels}>{children}</PlatesLabelsProvider>
+        <PlatesLabelsProvider labels={platesLabels}>
+          <MonthLabelsProvider labels={monthLabels}>{children}</MonthLabelsProvider>
+        </PlatesLabelsProvider>
       </ToastProvider>
     </WindowProvider>
   );

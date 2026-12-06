@@ -16,7 +16,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useId, useState, type ReactNode } from 'react';
 import { ApiFailure } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
 import { tabHref } from '../shell/modules';
 import { consoleSchemaQuery } from './console-data';
@@ -66,7 +66,7 @@ export function useTemplateActions(): {
 } {
   const t = useT();
   const toast = useToast();
-  const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const router = useRouter();
   const { userId } = useShell();
@@ -79,11 +79,11 @@ export function useTemplateActions(): {
 
   const fail = useCallback(
     (err: unknown) =>
-      toast(err instanceof ApiFailure ? errorText(err.error) : t('err.unknown'), {
+      toast(failText(err), {
         bad: true,
         icon: 'alert',
       }),
-    [toast, errorText, t],
+    [toast, failText],
   );
 
   const refresh = useCallback(() => {

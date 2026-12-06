@@ -45,7 +45,7 @@ import { FileNoteInput } from '../files/attach-dialog';
 import { filesQuery, pickedFilesProblem, uploadFile } from '../files/files-data';
 import { useReportTaxBox } from '../kpi/kpi-tax-box';
 import { InfoTip } from '../kpi/kpi-table';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
 import { payFirstNeedsPay, payFirstNeedsSum } from '../money/report-money';
 import {
@@ -112,6 +112,7 @@ function Footer({
 /** Карточка в окне: свежая с сервера по «Перечитать», если запись изменил другой пользователь. */
 function useFreshCard(initial: ReportCard, onFresh: (card: ReportCard) => void) {
   const t = useT();
+  const failText = useFailText();
   const toast = useToast();
   const client = useQueryClient();
   const [card, setCard] = useState(initial);
@@ -124,8 +125,8 @@ function useFreshCard(initial: ReportCard, onFresh: (card: ReportCard) => void) 
       setCard(fresh);
       setChanged(false);
       onFresh(fresh);
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
     } finally {
       setReloading(false);
     }

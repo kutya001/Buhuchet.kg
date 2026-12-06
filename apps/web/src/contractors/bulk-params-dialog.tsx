@@ -16,6 +16,7 @@ import {
   Hint,
   inputClass,
   Modal,
+  MonthInput,
   Note,
   useToast,
 } from '@buhuchet/ui';
@@ -275,15 +276,14 @@ export function BulkParamsDialog({
                           ))}
                     </select>
                     {p === 'svc' && draft.svc === 'pause' && !why ? (
-                      <input
-                        type="month"
+                      <MonthInput
                         min={current}
                         aria-label={t('cp.params.opt.svc.pause')}
                         data-cp-params-month=""
                         value={month}
-                        onChange={(e) => {
+                        onChange={(ym) => {
                           // Как в прототипе: прошлый месяц не принимается, остаётся прежний.
-                          if (e.target.value >= current) setMonth(e.target.value);
+                          if (ym >= current) setMonth(ym);
                         }}
                         className={inputClass()}
                       />

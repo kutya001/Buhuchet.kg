@@ -27,6 +27,7 @@ import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { toggleTheme } from '../shell/browser';
 import { parseMaxPrefs } from '../shell/prefs';
+import { LANDING_BOOT } from '../boot-scripts';
 import { BrandIntro, skipNextIntro, usePageLoad } from '../shell/brand-intro';
 import { UiProviders } from '../shell/ui-providers';
 import {
@@ -80,12 +81,6 @@ export interface LandingProps {
 const DEMO_HREF = '/demo';
 /** «Войти» открывает страницу входа без заставки (прототип landLogin — сразу экран входа, `skipNextIntro`). */
 const LOGIN_HREF = '/login';
-
-/**
- * Строка в начале страницы — до первой отрисовки: без «уменьшить движение» блоки ждут своей анимации
- * (класс `lp-anim`).
- */
-const BOOT = `(function(){var l=document.currentScript&&document.currentScript.parentNode;if(l&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&'IntersectionObserver' in window)l.classList.add('lp-anim')})()`;
 
 /**
  * Кнопка темы в шапке (прототип v72 и v88, landThemeToggle): тема та же, что в программе, — по
@@ -442,7 +437,7 @@ function LandingPage({ screens, numbers, codes, videos, today, stand, version }:
 
   return (
     <div ref={root} className="land" onKeyDown={onKeyDown} suppressHydrationWarning>
-      {boot ? <script dangerouslySetInnerHTML={{ __html: BOOT }} /> : null}
+      {boot ? <script dangerouslySetInnerHTML={{ __html: LANDING_BOOT }} /> : null}
       <BrandIntro onReveal={revealBlocks} />
       {/* Спираль логотипа на фоне: выходит из знака в шапке, при прокрутке поворачивается */}
       <BgSpiral />

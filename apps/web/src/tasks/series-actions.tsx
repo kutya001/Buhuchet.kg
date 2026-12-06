@@ -11,6 +11,7 @@ import {
   ConfirmDialog,
   Modal,
   Pill,
+  ReasonButton,
   RecordChangedNotice,
   useToast,
   type ActionEntry,
@@ -19,7 +20,7 @@ import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanst
 import { useState, type ReactNode } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { MiniScale } from '../status/status-line';
 import { SeriesRuleDialog } from './series-dialog';
@@ -73,6 +74,7 @@ export function useSeriesActions(onOpenTask?: (id: string) => void): {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const refresh = useTasksRefresh();
   const [ruleDlg, setRuleDlg] = useState<DialogSlot<SeriesRef> | null>(null);
   const [stopAsk, setStopAsk] = useState<SeriesRef | null>(null);
@@ -122,8 +124,8 @@ export function useSeriesActions(onOpenTask?: (id: string) => void): {
       const fresh = await seriesById(client, s.info.id);
       setRuleChanged(false);
       setRuleDlg(openSlot({ ...fresh, title: s.title }));
-    } catch {
-      toast(t('err.unknown'), { bad: true });
+    } catch (e) {
+      toast(failText(e), { bad: true });
     } finally {
       setBusy(false);
     }
@@ -162,7 +164,7 @@ export function useSeriesActions(onOpenTask?: (id: string) => void): {
 
   /** Свежая серия перед действием из меню списка: правило и версия — с сервера, не из строки. */
   const withFresh = (load: () => Promise<SeriesRef>, run: (s: SeriesRef) => void) => {
-    load().then(run, () => toast(t('err.unknown'), { bad: true }));
+    load().then(run, (e: unknown) => toast(failText(e), { bad: true }));
   };
 
   const menu = (
@@ -276,6 +278,7 @@ function SeriesTasksDialog({
   onOpen: (id: string) => void;
 }) {
   const t = useT();
+  const failText = useFailText();
   const query = useQuery(seriesTasksQuery(series.info.id));
   const data = query.data;
   return (
@@ -288,7 +291,7 @@ function SeriesTasksDialog({
       sub={`${data?.title ?? series.title} · ${data?.text ?? series.info.text}`}
     >
       <div data-series-tasks="" className="flex flex-col">
-        {query.isError ? <Pill tone="bad">{t('err.unknown')}</Pill> : null}
+        {query.isError ? <Pill tone="bad">{failText(query.error)}</Pill> : null}
         {data && !data.items.length ? (
           <p className="m-0 text-muted">{t('task.series.list.empty')}</p>
         ) : null}
@@ -328,9 +331,9 @@ export function SeriesCardRow({
   const why = seriesBossWhy(t, info);
   const show = info.manage || !!info.refusal;
   const link =
-    'cursor-pointer border-0 bg-transparent p-0 text-[12.5px] text-link hover:underline disabled:cursor-not-allowed disabled:text-faint disabled:no-underline max-md:min-h-9';
-  const off = !info.manage;
-  const title = off && why ? why : undefined;
+    'cursor-pointer border-0 bg-transparent p-0 text-[12.5px] text-link hover:underline aria-disabled:cursor-not-allowed aria-disabled:text-faint aria-disabled:no-underline aria-disabled:hover:no-underline max-md:min-h-9';
+  // Не может менять серию — ссылки видны бледными, нажатие говорит причину (аудит 06.12, Н-30).
+  const off = info.manage ? null : why;
   return (
     <div
       data-task-series={info.state}
@@ -364,38 +367,35 @@ export function SeriesCardRow({
           </button>
           {show ? (
             <>
-              <button
-                type="button"
+              <ReasonButton
                 data-series-edit=""
                 className={link}
-                disabled={off}
-                title={title}
+                offClass=""
+                why={off}
                 onClick={() => actions.edit(series)}
               >
                 {t('task.series.act.edit')}
-              </button>
+              </ReasonButton>
               {info.state === 'active' ? (
-                <button
-                  type="button"
+                <ReasonButton
                   data-series-stop=""
                   className={link}
-                  disabled={off}
-                  title={title}
+                  offClass=""
+                  why={off}
                   onClick={() => actions.stop(series)}
                 >
                   {t('task.series.act.stop')}
-                </button>
+                </ReasonButton>
               ) : info.state === 'stopped' ? (
-                <button
-                  type="button"
+                <ReasonButton
                   data-series-resume=""
                   className={link}
-                  disabled={off}
-                  title={title}
+                  offClass=""
+                  why={off}
                   onClick={() => actions.resume(series)}
                 >
                   {t('task.series.act.resume')}
-                </button>
+                </ReasonButton>
               ) : null}
             </>
           ) : null}

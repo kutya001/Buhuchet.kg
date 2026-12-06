@@ -91,8 +91,10 @@ export function ChangeRoleDialog({
     setBusy(true);
     const res = await callApi(() => api.api.staff[':id'].$get({ param: { id: employee.id } }));
     setBusy(false);
-    const fresh = res.ok ? Employee.safeParse(res.data) : null;
-    if (!fresh?.success) return toast(t('err.unknown'), { bad: true });
+    // Отказ сервера — его причиной (Н-28); «Не получилось» — только непонятный ответ.
+    if (!res.ok) return toast(errorText(res.error), { bad: true });
+    const fresh = Employee.safeParse(res.data);
+    if (!fresh.success) return toast(t('err.unknown'), { bad: true });
     setCurrent(fresh.data);
     setRoleId(fresh.data.role.id);
     setChanged(false);
@@ -459,8 +461,10 @@ export function EditEmployeeDialog({
     setReloading(true);
     const res = await callApi(() => api.api.staff[':id'].$get({ param: { id: employee.id } }));
     setReloading(false);
-    const fresh = res.ok ? Employee.safeParse(res.data) : null;
-    if (!fresh?.success) return toast(t('err.unknown'), { bad: true });
+    // Отказ сервера — его причиной (Н-28); «Не получилось» — только непонятный ответ.
+    if (!res.ok) return toast(errorText(res.error), { bad: true });
+    const fresh = Employee.safeParse(res.data);
+    if (!fresh.success) return toast(t('err.unknown'), { bad: true });
     setCurrent(fresh.data);
     reset({ fullName: fresh.data.fullName, shortName: fresh.data.shortName });
     auto.reset(displayNameManual(fresh.data.shortName, fresh.data.fullName));

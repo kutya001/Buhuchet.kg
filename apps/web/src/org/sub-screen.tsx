@@ -23,6 +23,7 @@ import {
   miniWide,
   Note,
   Pill,
+  ReasonButton,
   type IconName,
   type MiniRow,
 } from '@buhuchet/ui';
@@ -386,28 +387,26 @@ export function SubScreen({ view, admin = false, onOpen, onReceipt }: SubScreenP
             )}
             {own ? (
               <>
-                <button
-                  type="button"
+                <ReasonButton
                   data-sub-pay-open="mem"
                   className={buttonClass()}
-                  disabled={!!blocked}
-                  title={blocked ?? t('sub.btn.mem_tip')}
+                  why={blocked}
+                  title={t('sub.btn.mem_tip')}
                   onClick={() => openPay('mem')}
                 >
                   <Icon name="folder" size="sm" />
                   {t('sub.btn.mem')}
-                </button>
-                <button
-                  type="button"
+                </ReasonButton>
+                <ReasonButton
                   data-sub-pay-open="grow"
                   className={buttonClass()}
-                  disabled={!!blocked}
-                  title={blocked ?? t('sub.btn.grow_tip')}
+                  why={blocked}
+                  title={t('sub.btn.grow_tip')}
                   onClick={() => openPay('grow')}
                 >
                   <Icon name="building" size="sm" />
                   {t('sub.btn.grow')}
-                </button>
+                </ReasonButton>
                 <button
                   type="button"
                   data-sub-pay-open="renew"

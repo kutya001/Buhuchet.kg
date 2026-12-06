@@ -1,7 +1,7 @@
 'use client';
 
 import { bishkekDate, fillMonth, periodPresets, type PeriodPreset } from '@buhuchet/domain';
-import { DockSlot, inputClass, Segments } from '@buhuchet/ui';
+import { DockSlot, inputClass, MonthInput, Segments } from '@buhuchet/ui';
 import { useId } from 'react';
 import { useT } from '../l10n/provider';
 
@@ -49,22 +49,20 @@ export function PeriodBar({ value, onChange }: { value: Period; onChange: (p: Pe
     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5" data-kpi-period="">
       <label className="inline-flex items-center gap-1.5" htmlFor={`${id}-f`}>
         <span className="text-muted">{t('kpi.period.from')}</span>
-        <input
+        <MonthInput
           id={`${id}-f`}
-          type="month"
           className={field}
           value={value.from}
-          onChange={(e) => set(e.target.value, value.to)}
+          onChange={(ym) => set(ym, value.to)}
         />
       </label>
       <label className="inline-flex items-center gap-1.5" htmlFor={`${id}-t`}>
         <span className="text-muted">{t('kpi.period.to')}</span>
-        <input
+        <MonthInput
           id={`${id}-t`}
-          type="month"
           className={field}
           value={value.to}
-          onChange={(e) => set(value.from, e.target.value)}
+          onChange={(ym) => set(value.from, ym)}
         />
       </label>
       <Segments<PeriodPreset | ''>

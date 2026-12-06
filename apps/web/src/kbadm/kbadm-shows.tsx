@@ -33,7 +33,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useMemo, useState } from 'react';
 import { ApiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
-import { useErrorText, useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
@@ -404,6 +405,7 @@ function KbShowDialog({
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const id = useId();
   const [base, setBase] = useState(show);
@@ -421,9 +423,9 @@ function KbShowDialog({
 
   const reload = async () => {
     setReloading(true);
-    const fresh = await client.fetchQuery(kbAdminShowQuery(base.step.id)).catch(() => null);
+    const [fresh, failure] = await settled(client.fetchQuery(kbAdminShowQuery(base.step.id)));
     setReloading(false);
-    if (!fresh) return toast(t('err.unknown'), { bad: true });
+    if (!fresh) return toast(failText(failure), { bad: true });
     const next = draftsOf(fresh);
     setBase(fresh);
     setActive(fresh.active);

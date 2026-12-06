@@ -51,7 +51,8 @@ import {
   ScheduleBox,
   SumsBox,
 } from '../money/report-money';
-import { useT } from '../l10n/provider';
+import { settled } from '../l10n/fail-text';
+import { useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { dueWords } from '../status/status-line';
 import {
@@ -554,6 +555,7 @@ export function ReportCardWindow({
   type?: { known: (code: string) => boolean; open: (code: string) => void };
 }) {
   const t = useT();
+  const failText = useFailText();
   const toast = useToast();
   const client = useQueryClient();
   const query = useQuery(reportQuery(id));
@@ -573,8 +575,8 @@ export function ReportCardWindow({
   // Меню действующих сотрудников (прототип `#rc-resp`): текущий ответственный отмечен.
   const openPeople = async (anchor: HTMLElement) => {
     if (!r) return;
-    const list = await client.fetchQuery(responsibleOptionsQuery).catch(() => null);
-    if (!list) return void toast(t('err.unknown'), { bad: true });
+    const [list, failure] = await settled(client.fetchQuery(responsibleOptionsQuery));
+    if (!list) return void toast(failText(failure), { bad: true });
     setPeople({
       anchor,
       items: list.employees.map((e) => ({

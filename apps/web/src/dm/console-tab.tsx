@@ -28,6 +28,7 @@ import {
   Icon,
   inputClass,
   Modal,
+  MonthInput,
   Note,
   PHONE_QUERY,
   RecordChangedNotice,
@@ -47,7 +48,7 @@ import {
 import { fetchApiMethods } from '../admin/techdocs-data';
 import { MethodBadge } from '../admin/techdocs-method';
 import { tdocWindows, TdocWindowsHost } from '../admin/techdocs-windows';
-import { useErrorText, useT } from '../l10n/provider';
+import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useListExport } from '../lists/export';
@@ -583,19 +584,32 @@ function ParamStrip({ tab, readOnly = false }: { tab: Tab; readOnly?: boolean })
       {names.map((k) => (
         <div key={k} className="min-w-[150px] max-md:min-w-0 max-md:flex-[1_1_100%]">
           <Field id={`dmcp-${tab.id}-${k}`} label={`:${k}`}>
-            {(c) => (
-              <input
-                {...c}
-                type={consoleParamType(k)}
-                className={inputClass()}
-                value={paramValue(tab, k)}
-                readOnly={readOnly}
-                data-dm-con-par={k}
-                onChange={(e) => {
-                  consoleStore.patch(tab.id, { params: { ...tab.params, [k]: e.target.value } });
-                }}
-              />
-            )}
+            {(c) => {
+              const set = (v: string) =>
+                consoleStore.patch(tab.id, { params: { ...tab.params, [k]: v } });
+              const type = consoleParamType(k);
+              // Месяц — общим полем (Н-31): в Firefox и Safari на ПК — списки «Месяц» и «Год».
+              return type === 'month' ? (
+                <MonthInput
+                  {...c}
+                  className={inputClass()}
+                  value={paramValue(tab, k)}
+                  readOnly={readOnly}
+                  data-dm-con-par={k}
+                  onChange={set}
+                />
+              ) : (
+                <input
+                  {...c}
+                  type={type}
+                  className={inputClass()}
+                  value={paramValue(tab, k)}
+                  readOnly={readOnly}
+                  data-dm-con-par={k}
+                  onChange={(e) => set(e.target.value)}
+                />
+              );
+            }}
           </Field>
         </div>
       ))}
@@ -1123,6 +1137,7 @@ function MineDialog({ tab, open, onClose }: { tab: Tab; open: boolean; onClose: 
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
+  const failText = useFailText();
   const client = useQueryClient();
   const own = tab.mine;
   const [name, setName] = useState(() => tabName(t, tab));
@@ -1189,8 +1204,8 @@ function MineDialog({ tab, open, onClose }: { tab: Tab; open: boolean; onClose: 
         setName(fresh.name);
       } else consoleStore.forgetMine(own.id);
       setChanged(false);
-    } catch {
-      toast(t('err.unknown'), { icon: 'alert', bad: true });
+    } catch (e) {
+      toast(failText(e), { icon: 'alert', bad: true });
     } finally {
       setReloading(false);
     }
