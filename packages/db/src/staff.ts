@@ -64,7 +64,13 @@ export interface EmployeeRecord {
   phoneText: string | null;
   role: { id: string; name: string; isOwner: boolean };
   active: boolean;
-  telegram: { username: string | null; firstName: string | null; linkedAt: Date } | null;
+  telegram: {
+    username: string | null;
+    firstName: string | null;
+    linkedAt: Date;
+    /** Бот остановлен (П15, аудит Н-46). */
+    stopped: boolean;
+  } | null;
   lastLoginAt: Date | null;
   /** «Баланс счёта» в списке (задача 2.22); null — столбца нет или это не список. */
   balance: number | null;
@@ -122,6 +128,7 @@ const employeeFields = {
   tgUsername: telegramLinks.username,
   tgFirstName: telegramLinks.firstName,
   tgLinkedAt: telegramLinks.linkedAt,
+  tgStoppedAt: telegramLinks.botStoppedAt,
   lastLoginAt: users.lastLoginAt,
   createdAt: employees.createdAt,
   createdBy: employees.createdBy,
@@ -207,7 +214,12 @@ function toEmployee(r: EmployeeRow & KbFields, codes: PhoneCodes, kbOf = 0): Emp
     role: { id: r.roleId, name: r.roleName, isOwner: r.roleIsOwner },
     active: r.active,
     telegram: r.tgLinkedAt
-      ? { username: r.tgUsername, firstName: r.tgFirstName, linkedAt: r.tgLinkedAt }
+      ? {
+          username: r.tgUsername,
+          firstName: r.tgFirstName,
+          linkedAt: r.tgLinkedAt,
+          stopped: r.tgStoppedAt !== null,
+        }
       : null,
     lastLoginAt: r.lastLoginAt,
     balance: r.balance === null || r.balance === undefined ? null : Number(r.balance),
@@ -263,10 +275,11 @@ export function employeeListColumns(
     telegram: {
       type: 'enum',
       label: 'staff.col.telegram',
-      value: sql`case when ${telegramLinks.linkedAt} is null then 'none' else 'linked' end`,
-      display: sql`case when ${telegramLinks.linkedAt} is null then ${t('staff.telegram.none')} else ${t('staff.telegram.linked')} end`,
+      // «Бот остановлен» (П15, аудит Н-46; прототип v196 staff.js) — третье значение столбца.
+      value: sql`case when ${telegramLinks.linkedAt} is null then 'none' when ${telegramLinks.botStoppedAt} is not null then 'stopped' else 'linked' end`,
+      display: sql`case when ${telegramLinks.linkedAt} is null then ${t('staff.telegram.none')} when ${telegramLinks.botStoppedAt} is not null then ${t('staff.telegram.stopped')} else ${t('staff.telegram.linked')} end`,
       sort: {
-        value: sql`case when ${telegramLinks.linkedAt} is null then 0 else 1 end`,
+        value: sql`case when ${telegramLinks.linkedAt} is null then 0 when ${telegramLinks.botStoppedAt} is not null then 1 else 2 end`,
         text: false,
       },
     },

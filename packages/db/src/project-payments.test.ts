@@ -1,4 +1,9 @@
-import { formatSomWithUnit, KB_STEP_RULES, type ListQuery } from '@buhuchet/domain';
+import {
+  formatSomWithUnit,
+  KB_STEP_RULES,
+  RequestKeyConflictError,
+  type ListQuery,
+} from '@buhuchet/domain';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext, type OrgContext } from './context';
@@ -438,5 +443,28 @@ describe.skipIf(!databaseAvailable())('Оплаты по проекту — тр
       .from(projectPayments)
       .where(sql`${projectPayments.id} = ${t}`);
     expect(Number(kept!.amount)).toBe(som(500));
+  });
+
+  it('аудит 06.12, Н-82: повтор транша с тем же ключом не пишет второй; другой запрос с ключом — отказ', async () => {
+    const id = (await project({ name: 'Повтор транша', plan: null })).id;
+    const requestKey = crypto.randomUUID();
+    const send = (amount: number, projectId = id) =>
+      inA(async (tx) =>
+        addProjectPayment(
+          tx,
+          await projectOf(tx, projectId, undefined, true),
+          { amount, date: TODAY, note: 'аванс', requestKey },
+          { today: TODAY },
+        ),
+      );
+    const first = await send(som(5_000));
+    expect(await send(som(5_000))).toEqual(first);
+    const rows = await inA((tx) =>
+      tx.select().from(projectPayments).where(eq(projectPayments.projectId, id)),
+    );
+    expect(rows).toHaveLength(1);
+    await expect(send(som(6_000))).rejects.toBeInstanceOf(RequestKeyConflictError);
+    const other = (await project({ name: 'Другой проект', plan: null })).id;
+    await expect(send(som(5_000), other)).rejects.toBeInstanceOf(RequestKeyConflictError);
   });
 });

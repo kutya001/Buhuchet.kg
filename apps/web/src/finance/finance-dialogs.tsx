@@ -26,6 +26,7 @@ import {
   Note,
   useToast,
   type IconName,
+  FormFooter,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
@@ -96,42 +97,6 @@ export function WhyButton({
       <Icon name={icon} size="sm" />
       <span className={size ? 'max-md:hidden' : undefined}>{label}</span>
     </button>
-  );
-}
-
-function Footer({
-  t,
-  label,
-  icon,
-  busy,
-  danger = false,
-  onClose,
-  onOk,
-}: {
-  t: Translate;
-  label: string;
-  icon?: IconName;
-  busy: boolean;
-  danger?: boolean;
-  onClose: () => void;
-  onOk: () => void;
-}) {
-  return (
-    <>
-      <button type="button" className={buttonClass('ghost')} onClick={onClose}>
-        {t('btn.cancel')}
-      </button>
-      <button
-        type="button"
-        data-fin-ok=""
-        className={buttonClass(danger ? 'danger' : 'cta')}
-        disabled={busy}
-        onClick={onOk}
-      >
-        {icon ? <Icon name={icon} size="sm" /> : null}
-        {label}
-      </button>
-    </>
   );
 }
 
@@ -252,12 +217,13 @@ export function WriteOffDialog({
       title={t(bonus ? 'fin.bonus.title' : 'fin.refund.title')}
       sub={t('fin.wo.sub', { name: contractor.name, amount: formatSomWithUnit(free) })}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-fin-ok"
           label={t(bonus ? 'fin.bonus.ok' : 'fin.refund.ok')}
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -403,12 +369,13 @@ function TransferModal({
           : ''
       }
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-fin-ok"
           label={t('fin.xfer.ok')}
           busy={busy || !form}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -547,12 +514,13 @@ export function CorrectionDialog({
         date: formatDateRu(receipt.date),
       })}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-fin-ok"
           label={t('fin.corr.ok')}
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -749,14 +717,15 @@ export function OperationDeleteDialog({
       title={t(words.title)}
       sub={sub}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-fin-ok"
           label={t(words.ok)}
           icon={op.kind === 'bonus' || op.kind === 'refund' ? 'history' : 'trash'}
           danger
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -839,14 +808,15 @@ export function FeePaymentDeleteDialog({
         date: formatDateRu(payment.date),
       })}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-fin-ok"
           label={t('fin.del.ok')}
           icon="trash"
           danger
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >

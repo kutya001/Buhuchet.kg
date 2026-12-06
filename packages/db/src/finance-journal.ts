@@ -197,7 +197,7 @@ function whatOf(t: ListTexts, fee: boolean): SQL {
     when 'pay' then case when ${j('self')} then replace(${lit(t, 'money.op.basis_self')}, '{report}', coalesce(${opReportLabel(t)}, '—')) else coalesce(${opReportLabel(t)}, '—') end
     when 'back' then coalesce(replace(${lit(t, 'fin.basis.back')}, '{n}', (select jb.revision::text from ${reports} jb where jb.id = ${j('report_id')})), '—')
     when 'xfer' then case when ${j('note')} = '' then replace(${lit(t, 'fin.basis.xfer')}, '{name}', ${holderName}) else regexp_replace(replace(${lit(t, 'fin.basis.xfer')}, '{name}', ${holderName}), '\\.$', '') || '. ' || ${j('note')} end
-    when 'corr' then replace(${lit(t, 'fin.basis.corr')}, '{date}', coalesce((select to_char(jo.op_date, 'DD.MM.YYYY') from ${moneyOperations} jo where jo.id = ${j('ref_operation_id')}), '—')) || case when ${j('note')} = '' then '' else ': ' || ${j('note')} end
+    when 'corr' then case when exists (select 1 from ${moneyOperations} jr where jr.id = ${j('ref_operation_id')} and jr.kind = 'in') then replace(${lit(t, 'fin.basis.corr')}, '{date}', (select to_char(jo.op_date, 'DD.MM.YYYY') from ${moneyOperations} jo where jo.id = ${j('ref_operation_id')})) || case when ${j('note')} = '' then '' else ': ' || ${j('note')} end else coalesce(nullif(${j('note')}, ''), '—') end
     when 'svc' then ${j('svc_name')}
     when 'pt' then ${j('svc_name')} || case when ${j('note')} = '' then '' else ' · ' || ${j('note')} end
     when 'fee' then case when ${feeMonths} is null then ${lit(t, 'fin.j.fee_adv')} else replace(${lit(t, 'fin.j.fee_months')}, '{months}', ${feeMonths}) || case when ${feeAdv} > 0 then replace(${lit(t, 'fin.j.fee_more_adv')}, '{amount}', ${somUnitText(feeAdv)}) else '' end end || case when ${j('receipt_id')} is not null then ${lit(t, 'fin.j.from_receipt')} else '' end
@@ -1037,8 +1037,9 @@ export function bonusColumns(t: ListTexts): ListColumns {
     emp: {
       type: 'enum',
       label: 'fin.b.col.emp',
-      value: sql`coalesce(${B('holder_employee_id')}::text, 'org')`,
-      display: sql`case when ${B('holder_kind')} = 'org' then ${lit(t, 'fin.b.org')} else coalesce(${bh.shortName}, '—') end`,
+      // Получатель бонуса (доработки 06.12.2026, П7; прототип v196 `bonusTo`), без него — счёт списания.
+      value: sql`coalesce(${B('bonus_employee_id')}::text, ${B('holder_employee_id')}::text, 'org')`,
+      display: sql`case when ${B('bonus_employee_id')} is null and ${B('holder_kind')} = 'org' then ${lit(t, 'fin.b.org')} else coalesce(${bh.shortName}, '—') end`,
     },
     cp: {
       type: 'enum',
@@ -1075,7 +1076,13 @@ function bonusQuery(tx: Tx, fields: Record<string, SQL>) {
     .select(fields)
     .from(moneyOperations)
     .innerJoin(contractors, eq(contractors.id, moneyOperations.contractorId))
-    .leftJoin(bh, eq(bh.id, moneyOperations.holderEmployeeId))
+    .leftJoin(
+      bh,
+      eq(
+        bh.id,
+        sql`coalesce(${moneyOperations.bonusEmployeeId}, ${moneyOperations.holderEmployeeId})`,
+      ),
+    )
     .leftJoin(bc, eq(bc.userId, moneyOperations.createdBy))
     .leftJoin(bu, eq(bu.userId, moneyOperations.updatedBy))
     .$dynamic();
@@ -1115,7 +1122,8 @@ export async function listBonusPage(
     date: sql<string>`${B('op_date')}::text`,
     contractorId: sql<string>`${contractors.id}`,
     contractorName: sql<string>`${contractors.name}`,
-    holderKind: sql<string>`${B('holder_kind')}`,
+    // Н-80: в «Списаниях в бонус» сотрудник — получатель бонуса, а не держатель денег
+    holderKind: sql<string>`case when ${B('bonus_employee_id')} is null then ${B('holder_kind')} else 'employee' end`,
     holderName: sql<string | null>`${bh.shortName}`,
     amount: sql<string>`${B('amount')}::text`,
     note: sql<string>`${B('note')}`,

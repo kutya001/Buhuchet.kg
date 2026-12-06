@@ -241,6 +241,11 @@ export const SHELL_TEXTS = {
   // Оболочка
   'shell.mode.admin': { ru: 'Admin', section: 'Оболочка' },
   'shell.modules': { ru: 'Модули', section: 'Оболочка' },
+  // Полоса «Технические работы» (ТЗ «Доработки 06.12.2026», П19; аудит Н-69).
+  'shell.maintenance': {
+    ru: 'Идут технические работы, сохранение недоступно несколько минут',
+    section: 'Оболочка',
+  },
   'shell.menu': { ru: 'Меню', section: 'Оболочка' },
   // Полоса «Нет связи» (аудит 06.12, Н-29; в прототипе её нет — docs/deviations.md п. О-152).
   'shell.offline': {

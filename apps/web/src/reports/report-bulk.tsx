@@ -7,6 +7,7 @@ import {
   Field,
   Icon,
   inputClass,
+  linkButtonClass,
   Modal,
   Note,
   useToast,
@@ -225,7 +226,22 @@ export function ReportBulkRespDialog({ split, open, onClose, onDone }: BulkDialo
             </select>
           )}
         </Field>
-        {people.isError ? <Note tone="bad">{failText(people.error)}</Note> : null}
+        {people.isError ? (
+          // Список сотрудников не загрузился — «Повторить», иначе кнопка недоступна до перезагрузки
+          // страницы (аудит 06.12, Н-16). ОТКЛОНЕНИЕ: docs/deviations.md#Э-2
+          <Note tone="bad">
+            {failText(people.error)}{' '}
+            <button
+              type="button"
+              data-report-bulk-retry=""
+              className={linkButtonClass()}
+              disabled={people.isFetching}
+              onClick={() => void people.refetch()}
+            >
+              {t('grid.retry')}
+            </button>
+          </Note>
+        ) : null}
         <Note>{t('report.bulk.resp_note')}</Note>
         <SkippedBox t={t} split={split} />
       </div>

@@ -176,6 +176,27 @@ describe('напоминания за день (ТЗ «Уведомления в
     expect(keys(linesOf(acc, { reports: [both] }))).toEqual(['tgToday', 'tgPay']);
   });
 
+  it('Н-9: «Уплата» без суммы — ответственному «Укажите сумму к уплате» с раннего дня напоминаний и после срока (П5)', () => {
+    const at = (days: number) =>
+      report({ act: 'pay', open: false, unpaid: false, noSum: true, payDue: addDays(TODAY, days) });
+    // За 7 дней (самый ранний день вида), за 5 (не день напоминания), в день срока и после.
+    const [d7, d5, d0, late] = [at(7), at(5), at(0), at(-20)];
+    const far = at(8);
+    const lines = linesOf(acc, { reports: [d7, d5, d0, late, far] });
+    const ns = lines.find((l) => l.key === 'tgNoSum');
+    expect(ns && 'items' in ns ? ns.items.map((x) => x.id) : []).toEqual(
+      [d7, d5, d0, late].map((r) => r.id),
+    );
+    expect(reminderText({ lines: [ns!] }, texts, null)).toBe(
+      `📝 Укажите сумму к уплате (срок оплаты подошёл или прошёл): ${[d7, d5, d0, late].map((r) => r.label).join('; ')}`,
+    );
+    // Только ответственному, только при «Учёте оплаты налогов», не у приостановленного.
+    expect(keys(linesOf(chief, { reports: [d0] }))).not.toContain('tgNoSum');
+    expect(keys(linesOf(acc, { reports: [d0] }, { taxpay: false }))).not.toContain('tgNoSum');
+    expect(keys(linesOf(acc, { reports: [at(0), { ...d0, paused: true }] }))).toContain('tgNoSum');
+    expect(keys(linesOf(acc, { reports: [{ ...d0, paused: true }] }))).not.toContain('tgNoSum');
+  });
+
   it('владелец и главный бухгалтер получают по отчётам других — по режиму и переключателям', () => {
     const before = report();
     const today = report({ dueDate: TODAY });

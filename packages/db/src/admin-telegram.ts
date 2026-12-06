@@ -6,7 +6,7 @@ import {
   JOURNAL_KINDS,
   JOURNAL_STATUSES,
   journalKindKey,
-  OUTBOX_UNDELIVERABLE,
+  OUTBOX_RESULT_TEXTS,
   type BotMessage,
   type JournalChatKind,
   type JournalDir,
@@ -262,7 +262,10 @@ export function adminTelegramLogColumns(t: ListTexts, stand = false): ListColumn
     err: {
       type: 'text',
       label: 'tgadm.col.err',
-      value: sql`case when ${v.lastError} = ${OUTBOX_UNDELIVERABLE} then ${t('tgadm.err.unlinked')} else ${v.lastError} end`,
+      value: sql`case ${v.lastError} ${sql.join(
+        Object.entries(OUTBOX_RESULT_TEXTS).map(([code, key]) => sql`when ${code} then ${t(key)}`),
+        sql` `,
+      )} else ${v.lastError} end`,
     },
     tries: { type: 'int', label: 'tgadm.col.tries', value: v.tries },
     ct: {

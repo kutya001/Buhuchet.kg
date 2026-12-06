@@ -48,12 +48,39 @@ export async function leaveIfClosed(res: Response, path: string): Promise<void> 
   window.location.assign('/login');
 }
 
+/**
+ * Технические работы (ТЗ «Доработки 06.12.2026», П19; аудит Н-69): пока они идут, каждый ответ API несёт
+ * заголовок `x-maintenance` с концом режима, а сохранение отвечает 503 `maintenance`. Полоса сверху
+ * (`MaintenanceBar`) слушает это состояние: заголовок пропал из ответа — полоса уходит.
+ */
+let maintenanceUntil: string | null = null;
+const maintenanceListeners = new Set<() => void>();
+
+export function subscribeMaintenance(fn: () => void): () => void {
+  maintenanceListeners.add(fn);
+  return () => maintenanceListeners.delete(fn);
+}
+
+export function maintenanceNow(): string | null {
+  return maintenanceUntil;
+}
+
+/** Режим технических работ по заголовку ответа API: появился — полоса, пропал — полоса уходит. */
+export function noteMaintenance(res: Response, path: string): void {
+  if (!path.startsWith('/api/')) return;
+  const until = res.headers.get('x-maintenance');
+  if (until === maintenanceUntil) return;
+  maintenanceUntil = until;
+  for (const fn of maintenanceListeners) fn();
+}
+
 const savingFetch: typeof fetch = async (input, init) => {
   const res = await fetch(input, init);
   if (typeof window === 'undefined') return res;
   const method = (init?.method ?? 'GET').toUpperCase();
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const path = new URL(url, window.location.origin).pathname;
+  noteMaintenance(res, path);
   if (res.status === 403) void leaveIfClosed(res.clone(), path);
   if (res.ok && method !== 'GET' && method !== 'HEAD') {
     if (!NOT_SAVES.some((p) => path.startsWith(p))) window.dispatchEvent(new Event(SAVED_EVENT));

@@ -208,7 +208,7 @@ describe.skipIf(!databaseAvailable())(
       expect(await job.run(deps, slotOn('2026-11-20'))).toBe(0);
       expect(await outboxOf('sub')).toHaveLength(1);
       // Сообщение уходит с кнопкой «Открыть» — по правилам Bot API (проверка подставного бота).
-      await telegramSendJob().run(deps, new Date(NOW));
+      await telegramSendJob(async () => {}).run(deps, new Date(NOW));
       expect(tg.sent.at(-1)).toMatchObject({ chatId: 7101, text });
 
       // Панель: строку видит владелец, главный бухгалтер — нет; открывает «Подписку».
@@ -575,7 +575,7 @@ describe.skipIf(!databaseAvailable())(
           queued: [expect.any(String)],
           added: 1,
         });
-        await telegramSendJob().run(deps, new Date(NOW));
+        await telegramSendJob(async () => {}).run(deps, new Date(NOW));
         const [t3] = await db
           .select({ status: telegramOutbox.status, chatId: telegramOutbox.chatId })
           .from(telegramOutbox)

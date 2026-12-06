@@ -31,6 +31,7 @@ import {
   type SeriesStopReason,
 } from '@buhuchet/domain';
 import type { ApiDeps, Job, JobContext } from '../../deps';
+import { DIGEST_AT_DEFAULT, dueOrgIds } from '../../jobs/due-orgs';
 import { queueTelegramEvents, taskBell, type TelegramEvent } from '../telegram/events';
 import { botText } from '../telegram/bot';
 import { flushEvents } from '../telegram/outbox';
@@ -216,6 +217,11 @@ export const taskSeriesJob: Job = {
 /** Ключ сообщения о событии серии: номер записи истории. */
 export const seriesNoticeKey = (auditId: number) => `ser:${auditId}`;
 
+/** С какого момента искать события серий: с начала вчерашнего дня по Бишкеку. */
+export function seriesSince(now: Date): Date {
+  return new Date(`${addDays(bishkekDate(now), -1)}T00:00:00+06:00`);
+}
+
 /** Наступил ли сегодня «Час напоминаний» организации к моменту `now` (по Бишкеку). */
 export function seriesNoticeDue(digestAt: string, now: Date): boolean {
   return bishkekTime(now) >= cpNoticeAt(digestAt);
@@ -229,7 +235,7 @@ export async function seriesNoticeEvents(
   only?: { seriesId: string },
 ): Promise<TelegramEvent[]> {
   // Вчерашние на случай пропущенного запуска; уже отправленные отсекает ключ события.
-  const since = new Date(`${addDays(bishkekDate(now), -1)}T00:00:00+06:00`);
+  const since = seriesSince(now);
   const out: TelegramEvent[] = [];
   for (const n of await seriesNotices(tx, since)) {
     // После действия человека — только «поставлена» этой серии: остальное ждёт «Час напоминаний».
@@ -300,7 +306,13 @@ export function taskSeriesNotifyJob(baseUrl: string): Job {
       const now = ctx.clock.now();
       const failed: string[] = [];
       let sent = 0;
-      for (const orgId of await orgIds(ctx.db)) {
+      // Только тем, у кого были события повторов и час напоминаний уже наступил (аудит 06.12.2026, Н-51).
+      const due = await dueOrgIds(
+        ctx,
+        (o) => o.series && seriesNoticeDue(o.digestAt ?? DIGEST_AT_DEFAULT, now),
+        seriesSince(now),
+      );
+      for (const orgId of due) {
         try {
           const queued = await withOrgContext(ctx.db, { orgId, kind: 'job' }, async (tx) => {
             if (!seriesNoticeDue(await bellDigestTime(tx), now)) return null;

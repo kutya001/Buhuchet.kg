@@ -1,6 +1,12 @@
 'use client';
 
-import { formatDateRu, formatSomWithUnit, OPEN_REPORT_STATUSES, scopeOf } from '@buhuchet/domain';
+import {
+  formatDateRu,
+  formatSomWithUnit,
+  OPEN_REPORT_STATUSES,
+  reportMoneyHeld,
+  scopeOf,
+} from '@buhuchet/domain';
 import {
   ReportSaved,
   type DueChangeReason,
@@ -42,6 +48,7 @@ import { bulkSplit, naSkipWhy, respSkipWhy, type BulkSplit } from './report-bulk
 import { ReportBulkNaDialog, ReportBulkRespDialog } from './report-bulk';
 import { opsOf, ReportCardWindow, reportToday } from './report-card';
 import type { ReportStepQuick } from './report-columns';
+import { pendingStore } from './pending-store';
 import { useReportTypeView } from './report-type-view';
 import { DueChangeDialog, ManualReportDialog } from './report-dialogs';
 import {
@@ -151,6 +158,8 @@ export function useReportActions(): {
   }> | null>(null);
   const [revision, setRevision] = useState<ReportRow | null>(null);
   const [notRequired, setNotRequired] = useState<ReportRow | null>(null);
+  // Аудит 06.12, Н-8 (ТЗ П4; прототип v196 `repNaOne`): у отчёта есть деньги — вопрос с суммой.
+  const naMoney = notRequired ? reportMoneyHeld(notRequired) : 0;
   const [back, setBack] = useState<DialogSlot<{ report: ReportRow; to: string }> | null>(null);
   const [backBusy, setBackBusy] = useState(false);
   const [backError, setBackError] = useState<string | undefined>();
@@ -169,20 +178,16 @@ export function useReportActions(): {
     kind: 'pay' | 'in';
     items: ActionEntry[];
   } | null>(null);
-  // Отчёты, по которым запрос ещё идёт: повторное нажатие не шлёт второй запрос.
-  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  // Отчёты, по которым запрос ещё идёт: повторное нажатие не шлёт второй запрос, быстрая кнопка
+  // строки ждёт со значком (аудит 06.12, Н-14).
+  const [pending] = useState(pendingStore);
 
   const once = async <T,>(key: string, send: () => Promise<T>): Promise<T | null> => {
-    if (pending.has(key)) return null;
-    setPending((p) => new Set(p).add(key));
+    if (!pending.start(key)) return null;
     try {
       return await send();
     } finally {
-      setPending((p) => {
-        const next = new Set(p);
-        next.delete(key);
-        return next;
-      });
+      pending.finish(key);
     }
   };
   /** Данные окна — до открытия: поля сразу на месте. */
@@ -202,6 +207,16 @@ export function useReportActions(): {
   const openDialog = async (r: { id: string }, kind: CardDialog['kind']) => {
     const full = await load(r.id, () => fresh(r.id));
     if (full) setDialog(openSlot({ kind, card: full }));
+  };
+
+  /**
+   * «Не требуется» (аудит 06.12, Н-8): деньги отчёта — из свежей карточки. Без «Учёта оплаты налогов»
+   * строка списка поступлений не считает (Н-11), а карточка считает всегда — как прототип `repNaMoney`
+   * и массовое действие на сервере.
+   */
+  const openNotRequired = async (r: { id: string }) => {
+    const full = await load(r.id, () => fresh(r.id));
+    if (full) setNotRequired(full);
   };
 
   const openDue = async (report: ReportRow) => {
@@ -394,7 +409,7 @@ export function useReportActions(): {
     revision: setRevision,
     rollback: (r) => askBack(r),
     cancel_pay: (r) => void openCancelPay(r),
-    not_required: setNotRequired,
+    not_required: (r) => void openNotRequired(r),
   };
 
   // Быстрые кнопки списка зовут свежие обработчики: столбцы держат один и тот же объект `quick`.
@@ -409,9 +424,10 @@ export function useReportActions(): {
             actor,
             run: (action, r) => latest.current.run[action](r),
             ops: (kind, r, anchor) => void latest.current.openListOps(kind, r, anchor),
+            pending,
           }
         : null,
-    [actor],
+    [actor, pending],
   );
   const actions = actor ? reportMenuEntries({ t, actor, run, typeKnown }) : () => [];
 
@@ -734,8 +750,12 @@ export function useReportActions(): {
         open={!!notRequired}
         onClose={() => setNotRequired(null)}
         title={t('report.not_required.title')}
-        text={t('report.not_required.text')}
-        ok={t('report.not_required.ok')}
+        text={
+          naMoney > 0
+            ? t('report.not_required.money', { sum: formatSomWithUnit(naMoney) })
+            : t('report.not_required.text')
+        }
+        ok={naMoney > 0 ? t('report.not_required.go') : t('report.not_required.ok')}
         onConfirm={() => {
           if (notRequired) void step(notRequired, 'not_required');
         }}

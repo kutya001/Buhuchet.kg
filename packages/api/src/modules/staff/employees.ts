@@ -88,6 +88,7 @@ export function employeeBody(e: EmployeeRecord, manageable: boolean): Employee {
     telegram: e.telegram && {
       name: telegramName(e.telegram),
       linkedAt: e.telegram.linkedAt.toISOString(),
+      ...(e.telegram.stopped ? { stopped: true } : {}),
     },
     lastLoginAt: e.lastLoginAt?.toISOString() ?? null,
     audit: {

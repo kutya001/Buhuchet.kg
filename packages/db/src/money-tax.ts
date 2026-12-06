@@ -1,5 +1,9 @@
 import {
+  accountHolder,
+  accountProblem,
+  contractorAccounts,
   contractorMoney,
+  defaultAccount,
   hasTaxSum,
   MONEY_AMOUNT_MAX,
   monthLabel,
@@ -7,6 +11,7 @@ import {
   payOnlyReportStatus,
   formatDateRu,
   formatSomWithUnit,
+  paymentFreeShort,
   paymentProblem,
   paymentShortage,
   paymentSchedule,
@@ -16,10 +21,13 @@ import {
   RecordNotFoundError,
   scheduleDues,
   schedulePayDue,
+  type AccountMoney,
   type Allocation,
   type ContractorMoney,
+  type HeldOp,
   type IsoDate,
   type MoneyHolderKind,
+  type MoneyAccount,
   type MoneyMessageKey,
   type MoneyOpKind,
   type MonthReconciliation,
@@ -39,6 +47,7 @@ import type { Tx } from './client';
 import { updateWithHistory, writeHistory } from './history';
 import { insertReceiptFeePayments, receiptFeeLeft } from './fees';
 import { calendarOf, lockReport, ReportChangedError } from './reports';
+import { createdByMe, replayed, requestBody } from './request-key';
 import {
   closedMonths,
   contractors,
@@ -90,21 +99,27 @@ const MONEY_ORDER = sql`coalesce(r.pay_due, r.due_date), r.due_date, r.period_st
  * `id`, `self_paid`, `recv` (принято под отчёт детализацией), `reserved` (отложено именно под него),
  * `extra` (свободный остаток, пришедшийся на отчёт), `state` ('paid', 'enough', 'short'), `need`, `short`.
  * Та же сверка, что `contractorMoney` из @buhuchet/domain, но окнами SQL — по ней работают фильтр,
- * сортировка и итоги списка; тест сверяет их на случайных данных.
+ * сортировка и итоги списка; тест сверяет их на случайных данных. `contractorIds` — подзапрос с одним
+ * столбцом id контрагентов: сверка только по ним (область списка, контрагент карточки).
  */
-export const REPORT_MONEY = sql`(with
+export function reportMoney(contractorIds?: SQL): SQL {
+  // Сверка идёт окнами по контрагенту, поэтому сужение до части контрагентов ответа не меняет (аудит 06.12, Н-11).
+  const only = (column: SQL) =>
+    contractorIds ? sql` and ${column} in (select cs.id from cs)` : sql``;
+  const cs = contractorIds ? sql`cs(id) as materialized (${contractorIds}),` : sql``;
+  return sql`(with ${cs}
   avail as (
     select o.contractor_id, coalesce(sum(case when o.kind in ('in', 'back', 'corr') then o.amount else -o.amount end) filter (where o.kind <> 'xfer' and not o.self), 0) as avail
-    from ${moneyOperations} o where o.cancelled_at is null group by o.contractor_id
+    from ${moneyOperations} o where o.cancelled_at is null${only(sql`o.contractor_id`)} group by o.contractor_id
   ),
   recv as (
     select a.report_id, sum(a.amount) as recv
     from ${moneyAllocations} a join ${moneyOperations} o on o.id = a.operation_id
-    where o.kind = 'in' and o.cancelled_at is null group by a.report_id
+    where o.kind = 'in' and o.cancelled_at is null${only(sql`o.contractor_id`)} group by a.report_id
   ),
   selfp as (
     select o.report_id, sum(o.amount) as self_paid from ${moneyOperations} o
-    where o.kind = 'pay' and o.self and o.cancelled_at is null group by o.report_id
+    where o.kind = 'pay' and o.self and o.cancelled_at is null${only(sql`o.contractor_id`)} group by o.report_id
   ),
   open as (
     select r.id, r.contractor_id, r.amount - r.paid as need, coalesce(av.avail, 0) as avail,
@@ -113,7 +128,7 @@ export const REPORT_MONEY = sql`(with
     from ${reports} r
     left join recv rv on rv.report_id = r.id
     left join avail av on av.contractor_id = r.contractor_id
-    where r.act <> 'sub' and r.amount > 0 and r.status <> 'not_required' and not r.superseded and r.paid < r.amount
+    where r.act <> 'sub' and r.amount > 0 and r.status <> 'not_required' and not r.superseded and r.paid < r.amount${only(sql`r.contractor_id`)}
   ),
   s1 as (
     select *, coalesce(sum(x) over (partition by contractor_id order by ord rows between unbounded preceding and 1 preceding), 0) as cx,
@@ -143,8 +158,18 @@ export const REPORT_MONEY = sql`(with
   left join s4 on s4.id = r.id
   left join selfp sp on sp.report_id = r.id
   left join recv rv on rv.report_id = r.id
-  where r.act <> 'sub' and (s4.id is not null or sp.report_id is not null or rv.report_id is not null or (r.amount > 0 and r.status <> 'not_required' and not r.superseded))
+  where r.act <> 'sub'${only(sql`r.contractor_id`)} and (s4.id is not null or sp.report_id is not null or rv.report_id is not null or (r.amount > 0 and r.status <> 'not_required' and not r.superseded))
 ) rm`;
+}
+
+/** Сверка по всем контрагентам организации (`reportMoney` без сужения). */
+export const REPORT_MONEY = reportMoney();
+
+/**
+ * Подзапрос `rm` без сверки — список при выключенном «Учёте оплаты налогов»: денежных столбцов на экране
+ * нет (прототип reportCols: `tp ? [...] : []`), считать резерв по всей организации незачем (Н-11).
+ */
+export const NO_REPORT_MONEY = sql`(select null::uuid as id, 0::bigint as self_paid, 0::bigint as recv, 0::bigint as reserved, 0::bigint as extra, null::text as state, null::bigint as need, null::bigint as short where false) rm`;
 
 /** Поле подзапроса `rm` (`REPORT_MONEY`). */
 export const rmField = (name: string) => sql.raw(`"rm"."${name}"`);
@@ -180,6 +205,49 @@ export async function availableOf(tx: Tx, contractorId: string): Promise<Tyiyn> 
       and(eq(moneyOperations.contractorId, contractorId), isNull(moneyOperations.cancelledAt)),
     );
   return row?.avail ?? 0;
+}
+
+/** Действующие операции контрагента для счетов (`orgHeld`, `employeeAccount`, `contractorAccounts`). */
+export async function heldOpsOf(tx: Tx, contractorId: string): Promise<HeldOp[]> {
+  const rows = await tx
+    .select({
+      kind: moneyOperations.kind,
+      amount: moneyOperations.amount,
+      holderKind: moneyOperations.holderKind,
+      holderEmployeeId: moneyOperations.holderEmployeeId,
+      self: moneyOperations.self,
+    })
+    .from(moneyOperations)
+    .where(and(eq(moneyOperations.contractorId, contractorId), isNull(moneyOperations.cancelledAt)))
+    .orderBy(asc(moneyOperations.createdAt), asc(moneyOperations.id));
+  return rows.map((o) => ({ ...o, amount: Number(o.amount) }));
+}
+
+/**
+ * Счета, где лежат деньги контрагента (ТЗ «Доработки 06.12.2026», П8; прототип v196 `cpAccs`): сначала
+ * счета сотрудников, счёт организации — последним; только с деньгами.
+ */
+export async function contractorAccountsOf(tx: Tx, contractorId: string): Promise<AccountMoney[]> {
+  return contractorAccounts(await heldOpsOf(tx, contractorId));
+}
+
+/**
+ * Счёт, с которого уходят деньги контрагента по умолчанию — оплата налога, «Списать в бонус», «Вернуть
+ * остаток» (прототип v196 `cpPayAcc`): где лежат его деньги, сначала счёт сотрудника; денег нет —
+ * куда контрагент их переводит (`holderOf`).
+ */
+export async function payingHolder(
+  tx: Tx,
+  c: MoneyContractor,
+): Promise<{ holderKind: MoneyHolderKind; holderEmployeeId: string | null }> {
+  const fallback = holderOf(c, false);
+  const account = defaultAccount(
+    await contractorAccountsOf(tx, c.id),
+    fallback.holderKind === 'employee' && fallback.holderEmployeeId
+      ? fallback.holderEmployeeId
+      : 'org',
+  );
+  return accountHolder(account);
 }
 
 /** Отчёт контрагента глазами денег: поля сверки и подписи для вкладки «Деньги». */
@@ -389,6 +457,8 @@ export async function receiptFormRows(
 export interface ReceiptInput {
   total: Tyiyn;
   date: IsoDate;
+  /** Ключ повтора от окна (аудит 06.12, Н-4): повтор с ним отвечает первой записью. */
+  requestKey?: string | null;
   rows: readonly { reportId: string; amount: Tyiyn }[];
   /**
    * Часть за обслуживание по месяцам (задача 2.21; прототип inDlg, `feeAlloc`): только когда
@@ -425,6 +495,11 @@ export async function createReceipt(
 ): Promise<{ id: string }> {
   // Контрагент блокируется: два поступления или поступление с оплатой не считают остаток одновременно.
   const c = await lockContractor(tx, contractorId, ctx.scope);
+  // Повтор по ключу (Н-4) — под той же блокировкой: второй такой же запрос ждёт первый и видит его.
+  if (input.requestKey) {
+    const again = await receiptReplay(tx, contractorId, input.requestKey, input);
+    if (again) return again;
+  }
   if (c.archived) throw new MoneyRefusedError('contractor_archived');
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
   const rows = input.rows.filter((x) => x.amount > 0);
@@ -471,6 +546,7 @@ export async function createReceipt(
       total: input.total,
       opDate: input.date,
       ...holderOf(c, false),
+      requestKey: input.requestKey ?? null,
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,
     })
@@ -516,6 +592,73 @@ export async function createReceipt(
     contractorId,
   });
   return { id: op!.id };
+}
+
+/** Данные поступления для сравнения повтора: контрагент, сумма, дата, детализация и часть за обслуживание. */
+const receiptBody = (
+  contractorId: string,
+  total: Tyiyn,
+  date: IsoDate,
+  rows: readonly { reportId: string; amount: Tyiyn }[],
+  fee: readonly { month: string; amount: Tyiyn }[],
+) =>
+  requestBody([
+    contractorId,
+    total,
+    date,
+    rows
+      .filter((x) => x.amount > 0)
+      .map((x) => `${x.reportId}:${x.amount}`)
+      .sort(),
+    fee
+      .filter((x) => x.amount > 0)
+      .map((x) => `${x.month}:${x.amount}`)
+      .sort(),
+  ]);
+
+/** Поступление с этим ключом повтора (аудит 06.12, Н-4): совпало — его id, нет — null, иначе 409. */
+async function receiptReplay(
+  tx: Tx,
+  contractorId: string,
+  key: string,
+  input: ReceiptInput,
+): Promise<{ id: string } | null> {
+  const [op] = await tx
+    .select({
+      id: moneyOperations.id,
+      mine: createdByMe(moneyOperations.createdBy),
+      kind: moneyOperations.kind,
+      contractorId: moneyOperations.contractorId,
+      total: moneyOperations.total,
+      date: moneyOperations.opDate,
+    })
+    .from(moneyOperations)
+    .where(eq(moneyOperations.requestKey, key));
+  if (!op) return null;
+  const [rows, fee] = await Promise.all([
+    tx
+      .select({ reportId: moneyAllocations.reportId, amount: moneyAllocations.amount })
+      .from(moneyAllocations)
+      .where(eq(moneyAllocations.operationId, op.id)),
+    tx.execute<{ month: string; amount: string }>(sql`
+      select to_char(a.month, 'YYYY-MM') as month, a.amount
+        from fee_payments f join fee_allocations a on a.payment_id = f.id
+       where f.operation_id = ${op.id}`),
+  ]);
+  const body =
+    op.kind === 'in'
+      ? receiptBody(
+          op.contractorId,
+          Number(op.total),
+          op.date,
+          rows.map((x) => ({ reportId: x.reportId, amount: Number(x.amount) })),
+          fee.map((x) => ({ month: x.month, amount: Number(x.amount) })),
+        )
+      : '';
+  return replayed(
+    { id: op.id, mine: op.mine, body },
+    receiptBody(contractorId, input.total, input.date, input.rows, input.fee ?? []),
+  );
 }
 
 /** «НДС 09.2026» — вид кратко и период (прототип: `T[r.t].short + ' ' + r.plabel`). */
@@ -680,6 +823,12 @@ export interface PaymentInput {
    * «Файлами в карточках» — не меньше одного (доработки 05.12.2026, П2, П3, П6).
    */
   files: number;
+  /**
+   * «Со счёта» (доработки 06.12.2026, П8; прототип v196 payDlg): `org` или номер сотрудника. Пусто — счёт по
+   * умолчанию (`contractorAccounts`: сначала счёт сотрудника с деньгами контрагента). При «Оплатил
+   * контрагент сам» не учитывается.
+   */
+  account?: MoneyAccount | null;
 }
 
 /**
@@ -740,16 +889,46 @@ export async function payReport(
   if (!ctx.partPay && input.amount < (await paymentDefault(tx, r))) {
     throw new MoneyRefusedError('payment_partial_off', 400, 'amount');
   }
+  let holder = holderOf(c, input.self);
   if (!input.self) {
     const { money } = await contractorMoneyOf(tx, r.contractorId);
     const funds = money.reports.get(id)?.funds ?? null;
-    if (paymentProblem(input.amount, false, funds, money.available)) {
+    // Сверх остатка к уплате (пеня) — только из свободного остатка (доработки 06.12.2026, П2).
+    const over = { need: Math.max(0, Number(r.amount ?? 0) - Number(r.paid)), free: money.free };
+    const problem = paymentProblem(input.amount, false, funds, money.available, null, over);
+    if (problem === 'not_enough') {
       const { variant, amount } = paymentShortage(funds, money.available);
       throw new MoneyRefusedError('payment_not_enough', 409, 'amount', {
         variant,
         amount: formatSomWithUnit(amount),
       });
     }
+    if (problem === 'free_short') {
+      throw new MoneyRefusedError('payment_free_short', 409, 'amount', {
+        amount: formatSomWithUnit(paymentFreeShort(input.amount, over)),
+      });
+    }
+    // «Со счёта» (П8): со счёта, где лежат деньги контрагента, остаток счёта не уходит в минус.
+    const accounts = await contractorAccountsOf(tx, r.contractorId);
+    const fallback = holderOf(c, false);
+    const account =
+      input.account ??
+      defaultAccount(
+        accounts,
+        fallback.holderKind === 'employee' && fallback.holderEmployeeId
+          ? fallback.holderEmployeeId
+          : 'org',
+      );
+    const bad = accountProblem(accounts, account, input.amount);
+    if (bad?.code === 'payment_account_invalid')
+      throw new MoneyRefusedError('payment_account_invalid', 400, 'account');
+    if (bad?.code === 'payment_account_short')
+      throw new MoneyRefusedError('payment_account_short', 409, 'account', {
+        amount: formatSomWithUnit(bad.amount),
+      });
+    holder = accounts.some((a) => a.account === account)
+      ? accountHolder(account)
+      : await payingHolder(tx, c);
   }
   if (c.needPayFile && ctx.filesOn && input.files < 1) {
     throw new MoneyRefusedError('payment_file_required', 400, 'files');
@@ -763,7 +942,7 @@ export async function payReport(
       opDate: input.date,
       reportId: id,
       self: input.self,
-      ...holderOf(c, input.self),
+      ...holder,
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,
     })
@@ -1114,7 +1293,11 @@ export async function contractorOperations(
     .from(moneyOperations)
     .leftJoin(opActor, eq(opActor.userId, moneyOperations.createdBy))
     .leftJoin(opHolder, eq(opHolder.id, moneyOperations.holderEmployeeId))
-    .leftJoin(opReceipt, eq(opReceipt.id, moneyOperations.refOperationId))
+    // Обратная запись по аудиту 06.12 ссылается на возврат, а не на поступление: «К поступлению» — только у `in`.
+    .leftJoin(
+      opReceipt,
+      and(eq(opReceipt.id, moneyOperations.refOperationId), eq(opReceipt.kind, 'in')),
+    )
     .leftJoin(opReport, eq(opReport.id, moneyOperations.reportId))
     .leftJoin(opType, eq(opType.code, opReport.reportTypeCode))
     .where(and(eq(moneyOperations.contractorId, contractorId), isNull(moneyOperations.cancelledAt)))
@@ -1238,6 +1421,52 @@ export interface ReportMoneyCard {
   status: PaymentStatus;
   /** «Файл при оплате налога: обязательно требовать» у контрагента отчёта (доработки 05.12.2026). */
   needPayFile: boolean;
+  /** Свободный остаток контрагента (аудит 06.12, Н-2). */
+  free: Tyiyn;
+  /** Счета с деньгами контрагента, первый — по умолчанию (аудит 06.12, Н-81; прототип cpAccs). */
+  accounts: (AccountMoney & { name: string | null })[];
+  /** «Переплата контрагента в бюджет» по цепочке версий (аудит 06.12, Н-1); у прежней версии — 0. */
+  overSelf: Tyiyn;
+}
+
+/** Отчёты той же цепочки версий (тот же контрагент, вид, период и дата события). */
+export function revisionChainOf(r: {
+  contractorId: string;
+  reportTypeCode: string;
+  periodStart: IsoDate;
+  eventDate: IsoDate | null;
+}): SQL {
+  return sql`select ch.id from reports ch where ch.contractor_id = ${r.contractorId}
+    and ch.report_type_code = ${r.reportTypeCode} and ch.period_start = ${r.periodStart}
+    and ch.event_date is not distinct from ${r.eventDate}`;
+}
+
+/**
+ * «Переплата контрагента в бюджет» (аудит 06.12, Н-1; прототип v196 r.overSelf): по цепочке версий
+ * отчёта всё оплаченное (со счетов и «сам») минус возвраты по уточнённому (с их обратными записями) минус
+ * «Оплачено в бюджет» текущей версии. Хранить не нужно: считается по операциям.
+ */
+export async function overSelfOf(
+  tx: Tx,
+  r: {
+    contractorId: string;
+    reportTypeCode: string;
+    periodStart: IsoDate;
+    eventDate: IsoDate | null;
+    paid: number;
+  },
+): Promise<Tyiyn> {
+  const chain = revisionChainOf(r);
+  const [row] = await tx.execute<{ net: string | null }>(sql`
+    select coalesce(sum(o.amount) filter (where o.kind = 'pay'), 0)
+         - coalesce(sum(o.amount) filter (where o.kind = 'back'), 0)
+         - coalesce((select sum(k.amount) from money_operations k
+              where k.kind = 'corr' and k.cancelled_at is null and k.ref_operation_id in (
+                select b.id from money_operations b where b.kind = 'back' and b.cancelled_at is null
+                  and b.report_id in (${chain}))), 0) as net
+      from money_operations o
+     where o.kind in ('pay', 'back') and o.cancelled_at is null and o.report_id in (${chain})`);
+  return Math.max(0, Number(row?.net ?? 0) - r.paid);
 }
 
 /** Деньги отчёта в карточке (прототип report-card.js: блок сумм, «Деньги контрагента», график). */
@@ -1248,6 +1477,7 @@ export async function reportMoneyCard(
     contractorId: string;
     reportTypeCode: string;
     periodStart: IsoDate;
+    eventDate: IsoDate | null;
     payDue: IsoDate | null;
     dueDate: IsoDate;
     amount: number | null;
@@ -1257,13 +1487,15 @@ export async function reportMoneyCard(
     superseded: boolean;
   },
 ): Promise<ReportMoneyCard> {
-  const [{ money, reports: list }, schedule, [cp]] = await Promise.all([
+  const [{ money, reports: list }, schedule, [cp], accounts, overSelf] = await Promise.all([
     contractorMoneyOf(tx, r.contractorId),
     reportSchedule(tx, r),
     tx
       .select({ needPayFile: contractors.needPayFile })
       .from(contractors)
       .where(eq(contractors.id, r.contractorId)),
+    accountsWithNames(tx, r.contractorId),
+    r.superseded ? 0 : overSelfOf(tx, r),
   ]);
   const own = money.reports.get(r.id);
   const self = list.find((x) => x.id === r.id)?.selfPaid;
@@ -1294,7 +1526,33 @@ export async function reportMoneyCard(
     schedule,
     status: paymentStatus({ act: r.act, status: r.status, sum: r.amount, paid: r.paid }),
     needPayFile: cp?.needPayFile ?? false,
+    free: money.free,
+    accounts,
+    overSelf,
   };
+}
+
+/** Счета с деньгами контрагента и краткие имена сотрудников (окно оплаты «Со счёта»). */
+async function accountsWithNames(
+  tx: Tx,
+  contractorId: string,
+): Promise<(AccountMoney & { name: string | null })[]> {
+  const accounts = await contractorAccountsOf(tx, contractorId);
+  const ids = accounts.map((a) => a.account).filter((a) => a !== 'org');
+  const names = new Map(
+    ids.length === 0
+      ? []
+      : (
+          await tx
+            .select({ id: employees.id, name: employees.shortName })
+            .from(employees)
+            .where(inArray(employees.id, ids))
+        ).map((e) => [e.id, e.name] as const),
+  );
+  return accounts.map((a) => ({
+    ...a,
+    name: a.account === 'org' ? null : (names.get(a.account) ?? null),
+  }));
 }
 
 /**

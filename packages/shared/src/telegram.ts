@@ -14,6 +14,11 @@ export const TelegramInfo = z.object({
   linkedAt: z.iso.datetime(),
   /** «Сообщения простым текстом» — только в «кто я» (свой профиль). */
   plain: z.boolean().optional(),
+  /**
+   * Бот остановлен: человек заблокировал бота, напоминания не доходят (ТЗ «Доработки 06.12.2026», П15;
+   * аудит Н-46). Нет поля — работает.
+   */
+  stopped: z.boolean().optional(),
 });
 export type TelegramInfo = z.infer<typeof TelegramInfo>;
 

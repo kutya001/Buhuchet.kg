@@ -31,6 +31,13 @@ export const STAFF_TEXTS = {
   'staff.telegram.none': { ru: 'Не привязан', section: 'Сотрудники' },
   'staff.telegram.linked_pill': { ru: 'привязан', section: 'Сотрудники' },
   'staff.telegram.none_pill': { ru: 'не привязан', section: 'Сотрудники' },
+  // «Бот остановлен» (ТЗ «Доработки 06.12.2026», П15; прототип v196 `TG_STOP_TXT`).
+  'staff.telegram.stopped': { ru: 'Бот остановлен', section: 'Сотрудники' },
+  'staff.telegram.stopped_pill': { ru: 'бот остановлен', section: 'Сотрудники' },
+  'staff.telegram.stopped_note': {
+    ru: 'Бот остановлен: напоминания не доходят. Откройте бота и нажмите «Запустить»',
+    section: 'Сотрудники',
+  },
   'staff.action.reset_password': { ru: 'Сбросить пароль', section: 'Сотрудники' },
   'staff.action.block': { ru: 'Заблокировать', section: 'Сотрудники' },
   'staff.action.unblock': { ru: 'Разблокировать', section: 'Сотрудники' },

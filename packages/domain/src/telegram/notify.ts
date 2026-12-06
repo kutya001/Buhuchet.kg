@@ -124,6 +124,25 @@ export const OUTBOX_ERROR_MAX = 300;
  * журнала вместо ответа Telegram, текст для Админки — по словарю (задача 2.41).
  */
 export const OUTBOX_UNDELIVERABLE = 'recipient_unlinked';
+/** Код итога строки, получатель которой остановил бота (аудит Н-46): сообщение не отправляется. */
+export const OUTBOX_BOT_STOPPED = 'bot_stopped';
+/** Код итога строки, которая ждала отправки дольше суток (аудит Н-47, `app.telegram_outbox_expire`). */
+export const OUTBOX_STALE = 'stale';
+/** Подписи кодов итога в «Ошибке» журнала по словарю; остальное в «Ошибке» — ответ Telegram как есть. */
+export const OUTBOX_RESULT_TEXTS = {
+  [OUTBOX_UNDELIVERABLE]: 'tgadm.err.unlinked',
+  [OUTBOX_BOT_STOPPED]: 'tgadm.err.bot_stopped',
+  [OUTBOX_STALE]: 'tgadm.err.stale',
+} as const;
+
+/** Ключ словаря для кода итога строки или null — ошибка Telegram (показывается как есть). */
+export function outboxResultTextKey(
+  error: string,
+): (typeof OUTBOX_RESULT_TEXTS)[keyof typeof OUTBOX_RESULT_TEXTS] | null {
+  return Object.hasOwn(OUTBOX_RESULT_TEXTS, error)
+    ? OUTBOX_RESULT_TEXTS[error as keyof typeof OUTBOX_RESULT_TEXTS]
+    : null;
+}
 
 /**
  * Через сколько секунд повторить после временной ошибки: сколько попросил Telegram (429), иначе 1, 2,
@@ -132,6 +151,84 @@ export const OUTBOX_UNDELIVERABLE = 'recipient_unlinked';
 export function outboxRetryDelaySeconds(tries: number, retryAfterSeconds?: number): number {
   if (retryAfterSeconds && retryAfterSeconds > 0) return Math.ceil(retryAfterSeconds);
   return 60 * 2 ** Math.max(0, Math.min(tries, OUTBOX_MAX_TRIES) - 1);
+}
+
+/*
+ * Пределы Telegram при отправке очереди (аудит 06.12.2026, Н-48, Н-50): всего — не больше 30 сообщений в
+ * секунду, в один чат — около одного в секунду. Очередь всех организаций разбирает один отправитель
+ * (`OUTBOX_SEND_LEASE`), разные чаты — одновременно, сообщения одного чата — по порядку.
+ */
+
+/** Между любыми двумя отправками — не меньше стольких миллисекунд (25 в секунду, с запасом до 30). */
+export const OUTBOX_GAP_MS = 40;
+/** Между сообщениями в один чат — не меньше стольких миллисекунд. */
+export const OUTBOX_CHAT_GAP_MS = 1000;
+/** Сколько чатов отправляется одновременно. */
+export const OUTBOX_PARALLEL_CHATS = 10;
+/** За один круг отправитель берёт из очереди всех организаций не больше стольких строк (около 10 с). */
+export const OUTBOX_ROUND_MAX = 250;
+/**
+ * Отправитель очереди работает не дольше стольких миллисекунд: запуск расписания — раз в минуту, следующий
+ * продолжит. Остаток уйдёт в следующую минуту.
+ */
+export const OUTBOX_SEND_BUDGET_MS = 45_000;
+/** Если Telegram ответил «слишком часто» (429) без срока — подождать столько секунд. */
+export const OUTBOX_TOO_MANY_SECONDS = 5;
+/**
+ * Один отправитель очереди на все организации: занятие через счёт частоты действий (`app.rate_limit_take`).
+ * Отправитель, который упал и не отпустил, считается идущим `leaseSeconds`.
+ */
+export const OUTBOX_SEND_LEASE = {
+  kind: 'tg_send',
+  max: 100_000,
+  windowSeconds: 60,
+  leaseSeconds: 90,
+} as const;
+
+/**
+ * Расписание отправок с учётом пределов Telegram: `reserve` отдаёт момент (мс), не раньше которого можно
+ * отправить сообщение в чат, и сразу занимает его — одновременные отправители получают разные моменты.
+ * `holdUntil` — Telegram попросил подождать (429): раньше этого момента не отправляется ничего.
+ */
+export interface OutboxPacer {
+  reserve(chatId: number, now: number): number;
+  holdUntil(at: number): void;
+  /** До какого момента ждать по просьбе Telegram; 0 — не просил. */
+  readonly heldUntil: number;
+}
+
+export function outboxPacer(o: { gapMs?: number; chatGapMs?: number } = {}): OutboxPacer {
+  const gap = o.gapMs ?? OUTBOX_GAP_MS;
+  const chatGap = o.chatGapMs ?? OUTBOX_CHAT_GAP_MS;
+  let next = 0;
+  let held = 0;
+  const chats = new Map<number, number>();
+  return {
+    reserve(chatId, now) {
+      const at = Math.max(now, next, held, chats.get(chatId) ?? 0);
+      next = at + gap;
+      chats.set(chatId, at + chatGap);
+      return at;
+    },
+    holdUntil(at) {
+      held = Math.max(held, at);
+    },
+    get heldUntil() {
+      return held;
+    },
+  };
+}
+
+/** Ответ Telegram «слишком часто»: через сколько секунд можно снова. null — это не 429. */
+export function outboxTooMany(res: {
+  ok: boolean;
+  errorCode?: number;
+  retryAfterSeconds?: number;
+}): number | null {
+  if (res.ok || res.errorCode !== 429) return null;
+  return res.retryAfterSeconds && res.retryAfterSeconds > 0
+    ? Math.ceil(res.retryAfterSeconds)
+    : OUTBOX_TOO_MANY_SECONDS;
 }
 
 /** Почему строку журнала нельзя повторить (прототип `tgNoRetry`); null — можно. */
