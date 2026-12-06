@@ -257,26 +257,39 @@ export async function seedDemoContractors(
   const baseRows = rows.flatMap(({ c }) =>
     c.bases.map((baseCode) => ({ orgId, contractorId: contractorId(c), baseCode })),
   );
-  // Номер ставки — по её месту в списке контрагента. Прототип v197 поставил ставки 2025 года первыми,
-  // и у прежних ставок место сдвинулось: на стенде (`seed --update`) ставка с той же датой начала уже
-  // есть под старым номером — её не досоздаём, а новая ставка, чей номер занят, берёт номер по дате.
+  // Номер ставки — по её месту в списке контрагента. Прототип v197 добавил ставки 2025 года в начало
+  // списка, и у прежних ставок место сдвинулось. Поэтому ставка, которая у контрагента уже есть
+  // (стенд, `seed --update`), узнаётся не по номеру, а по дате начала или по сумме с примечанием (ту же
+  // ставку могли перенести на другой месяц) — её не досоздаём; новая ставка, чей номер занят, берёт
+  // номер по дате начала.
   const seededTariffs = rows.length
     ? await db
         .select({
           id: contractorTariffs.id,
           contractorId: contractorTariffs.contractorId,
           validFrom: contractorTariffs.validFrom,
+          amount: contractorTariffs.amount,
+          note: contractorTariffs.note,
         })
         .from(contractorTariffs)
         .where(
-          inArray(
-            contractorTariffs.contractorId,
-            rows.map(({ c }) => contractorId(c)),
+          and(
+            eq(contractorTariffs.orgId, orgId),
+            inArray(
+              contractorTariffs.contractorId,
+              rows.map(({ c }) => contractorId(c)),
+            ),
           ),
         )
     : [];
   const takenIds = new Set(seededTariffs.map((t) => t.id));
-  const takenStarts = new Set(seededTariffs.map((t) => `${t.contractorId}:${t.validFrom}`));
+  const tariffLook = (amount: number, note: string | null) => `${amount}:${note ?? ''}`;
+  const seededOf = new Map<string, Set<string>>();
+  for (const t of seededTariffs) {
+    const had = seededOf.get(t.contractorId) ?? new Set<string>();
+    had.add(t.validFrom).add(tariffLook(t.amount, t.note));
+    seededOf.set(t.contractorId, had);
+  }
   const tariffRows = rows.flatMap(({ c }) =>
     c.tariffs
       .map((t, i) => {
@@ -294,7 +307,10 @@ export async function seedDemoContractors(
           createdAt: new Date(`${t.at}T00:00:00+06:00`),
         };
       })
-      .filter((t) => !takenStarts.has(`${t.contractorId}:${t.validFrom}`)),
+      .filter((t) => {
+        const had = seededOf.get(t.contractorId);
+        return !had?.has(t.validFrom) && !had?.has(tariffLook(t.amount, t.note));
+      }),
   );
   if (extra.length) await db.insert(contractorGkedExtra).values(extra).onConflictDoNothing();
   if (benefitRows.length) {

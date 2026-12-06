@@ -86,6 +86,9 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     };
     await old('f258', 750_000, 1);
     await old('f273', 1_350_000, 2);
+    // Без --update наполнение только досоздаёт недостающее.
+    await seedAll(db.admin.db, { update: false, demo: true });
+    expect(await amounts('f258')).toEqual([750_000, 750_000]);
     await seedAll(db.admin.db, { update: true, demo: true });
     expect(await amounts('f258')).toEqual([629_000, 629_000]);
     expect(await amounts('f273')).toEqual([1_350_000, 1_350_000]);
