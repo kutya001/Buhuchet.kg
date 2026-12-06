@@ -44,13 +44,16 @@ export function projectPaymentHistoryText(t: Translate, e: ProjectHistoryEntry):
   if (e.action === 'create') {
     const amount = formatSomWithUnit(num(valueOf(e, 'amount', 'to')));
     const note = str(valueOf(e, 'note', 'to'));
+    // Возврат по проекту (П9 аудита 06.12; прототип v196 `projBack`): «Возврат по проекту N сом: …».
+    if (valueOf(e, 'back', 'to') === true)
+      return note ? t('proj.hist.back_note', { amount, note }) : t('proj.hist.back', { amount });
     return note ? t('proj.hist.pay_note', { amount, note }) : t('proj.hist.pay', { amount });
   }
   if (e.action === 'delete') {
     const date = str(valueOf(e, 'paidOn', 'from'));
     const params = {
       done: t('fin.del.done'),
-      kind: t('fin.pt.kind').toLowerCase(),
+      kind: t(valueOf(e, 'back', 'from') === true ? 'fin.pt.back' : 'fin.pt.kind').toLowerCase(),
       amount: formatSomWithUnit(num(valueOf(e, 'amount', 'from'))),
       date: date ? formatDateRu(date) : '—',
     };

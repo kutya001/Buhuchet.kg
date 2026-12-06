@@ -319,27 +319,32 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов �
     expect((await card(acc, id)).history).toHaveLength(accBefore);
     expect(await cpHistory(acc)).toHaveLength(accCpBefore);
 
-    // Стоимость 0 — «не задана» (Н-86): в базе и в истории пусто, а не 0.
+    // Стоимость 0 не принимается (П11, Н-86): «Укажите от 0,01 сом или оставьте пустым»; пусто — «не задана».
     const c70 = await card(chief, id);
-    await expectStatus(
-      await call('PUT', `/api/projects/${id}`, chief, {
-        version: c70.version,
-        name: c70.name,
-        startsOn: c70.startsOn,
-        endsOn: c70.endsOn,
-        description: '',
-        plan: 0,
-        members: c70.members.map((m) => m.id),
-        lead: c70.lead.id,
-        works: c70.works.map((w) => ({
-          id: w.id,
-          name: w.name,
-          executorId: w.executor.id,
-          due: w.due,
-        })),
-      }),
-      200,
+    const body70 = (plan: number | null) => ({
+      version: c70.version,
+      name: c70.name,
+      startsOn: c70.startsOn,
+      endsOn: c70.endsOn,
+      description: '',
+      plan,
+      members: c70.members.map((m) => m.id),
+      lead: c70.lead.id,
+      works: c70.works.map((w) => ({
+        id: w.id,
+        name: w.name,
+        executorId: w.executor.id,
+        due: w.due,
+      })),
+    });
+    const zero = await expectStatus(
+      await call('PUT', `/api/projects/${id}`, chief, body70(0)),
+      400,
     );
+    expect(ApiError.parse(await zero.json()).error).toMatchObject({
+      details: [expect.objectContaining({ path: ['plan'], message: 'project_plan_invalid' })],
+    });
+    await expectStatus(await call('PUT', `/api/projects/${id}`, chief, body70(null)), 200);
     const c0 = await card(chief, id);
     expect(c0.money?.plan).toBeNull();
     expect(c0.history[0]!.changes).toEqual([{ field: 'plan', from: som(70_000), to: null }]);
@@ -710,6 +715,169 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов �
     expect((await win(chief)).deleted).toMatchObject({ reason: 'Записали не тому проекту' });
     expect((await card(chief, id)).payments).toEqual([]);
     expect((await card(chief, id)).money!.paid).toBe(0);
+  });
+
+  it('возврат по проекту (П9, Н-84): не больше полученного, «Получено» уменьшается, строка журнала с минусом; отмена с возвратом', async () => {
+    const id = await create(chief, { name: 'Проект с возвратом', plan: som(30_000) });
+    const refund = (cookie: string, body: Record<string, unknown>, pid = id) =>
+      call('POST', `/api/projects/${pid}/refund`, cookie, body);
+    const back = { amount: som(4_000), date: '2026-10-16', note: 'Вернули часть аванса' };
+    expect((await apiRequest(f.app, 'POST', `/api/projects/${id}/refund`)).status).toBe(401);
+    expect(await refused(await refund(chief, back), 409)).toBe('project_back_none');
+    await expectStatus(
+      await call('POST', `/api/projects/${id}/payments`, chief, {
+        amount: som(10_000),
+        date: '2026-10-15',
+      }),
+      201,
+    );
+    expect((await refund(acc, back)).status).toBe(403);
+    expect((await refund(ownerB, back)).status).toBe(404);
+    expect(await refused(await refund(chief, { ...back, amount: som(10_001) }), 400)).toBe(
+      'project_back_over',
+    );
+    expect(await refused(await refund(chief, { ...back, date: '2026-10-19' }), 400)).toBe(
+      'money_date_future',
+    );
+    const key = '00000000-0000-4000-8000-00000000b001';
+    const r = ProjectSaved.parse(
+      await (await expectStatus(await refund(chief, { ...back, requestKey: key }), 201)).json(),
+    ).id;
+    // Повтор с тем же ключом — тот же возврат, второго нет.
+    expect(
+      ProjectSaved.parse(
+        await (await expectStatus(await refund(chief, { ...back, requestKey: key }), 201)).json(),
+      ).id,
+    ).toBe(r);
+    const c = await card(chief, id);
+    expect(c.money).toEqual({ plan: som(30_000), paid: som(6_000) });
+    expect(c.payments!.find((x) => x.id === r)).toMatchObject({ back: true, amount: som(4_000) });
+    expect(c.history[0]).toMatchObject({
+      action: 'create',
+      paymentId: r,
+      changes: expect.arrayContaining([{ field: 'back', to: true }]),
+    });
+    // Окно возврата: предел «Изменить» — полученное вместе с ним.
+    const win = await get(chief, `/api/project-payments/${r}`, (x) =>
+      ProjectPaymentWindow.parse(x),
+    );
+    expect(win).toMatchObject({ back: true, max: som(10_000), project: { paid: som(6_000) } });
+    expect(
+      await refused(
+        await call('PUT', `/api/project-payments/${r}`, chief, {
+          version: 1,
+          amount: som(10_001),
+          date: '2026-10-16',
+          reason: 'x',
+        }),
+        400,
+      ),
+    ).toBe('op_project_back_over');
+    // Оплату, без которой «Получено» уйдёт ниже нуля, не удалить, пока есть возврат (Ф-4).
+    const [t] = c.payments!.filter((x) => !x.back);
+    expect(
+      await refused(
+        await call('POST', `/api/project-payments/${t!.id}/delete`, chief, { reason: 'Ошибка' }),
+        409,
+      ),
+    ).toBe('project_paid_negative');
+    // Журнал «Финансовых операций»: «Возврат по проекту» с минусом, итог вкладки — за вычетом возврата.
+    await features(f.a.orgId, { ...ON, finops: true });
+    try {
+      const rows = (
+        await get(chief, '/api/fin/journal?tab=proj&size=all', (x) =>
+          listPageSchema(FinJournalRow).parse(x),
+        )
+      ).items;
+      expect(rows.find((x) => x.id === r)).toMatchObject({
+        src: 'pt',
+        amount: som(4_000),
+        signed: -som(4_000),
+      });
+    } finally {
+      await features(f.a.orgId, ON);
+    }
+    // «Отменить проект?» → «Оформить возврат»: возврат и отмена одним действием.
+    const last = {
+      amount: som(6_000),
+      date: '2026-10-18',
+      cancel: true,
+      requestKey: '00000000-0000-4000-8000-00000000b002',
+    };
+    const lastId = ProjectSaved.parse(
+      await (await expectStatus(await refund(chief, last), 201)).json(),
+    ).id;
+    const done = await card(chief, id);
+    expect(done.status).toBe('cancelled');
+    expect(done.money!.paid).toBe(0);
+    // Повтор нажатия после отмены — тот же возврат; новая отмена отменённого — «смены статуса нет».
+    expect(
+      ProjectSaved.parse(await (await expectStatus(await refund(chief, last), 201)).json()).id,
+    ).toBe(lastId);
+    expect(await refused(await refund(chief, { ...last, requestKey: undefined }), 409)).toBe(
+      'project_status_invalid',
+    );
+    // Попытки чужой организации и без права ничего не записали.
+    expect((await card(chief, id)).payments!.filter((x) => x.back)).toHaveLength(2);
+  });
+
+  it('оплата архивного контрагента меняется и удаляется при праве (П10, Н-85); стоимость 0 — нельзя (П11, Н-86)', async () => {
+    const id = await create(chief, { name: 'Проект до архива', plan: som(5_000) });
+    const { id: t } = ProjectSaved.parse(
+      await (
+        await expectStatus(
+          await call('POST', `/api/projects/${id}/payments`, chief, {
+            amount: som(1_000),
+            date: '2026-10-15',
+          }),
+          201,
+        )
+      ).json(),
+    );
+    const archive = (on: boolean) =>
+      f.t.admin.db
+        .update(schema.contractors)
+        .set({ serviceStatus: on ? 'archived' : 'active' })
+        .where(eq(schema.contractors.id, cpAcc));
+    await archive(true);
+    try {
+      const win = await get(chief, `/api/project-payments/${t}`, (x) =>
+        ProjectPaymentWindow.parse(x),
+      );
+      expect(win.locks).toEqual({ edit: null, del: null });
+      expect((await card(chief, id)).payments!.find((x) => x.id === t)!.locks).toEqual({
+        edit: null,
+        del: null,
+      });
+      const edited = await call('PUT', `/api/project-payments/${t}`, chief, {
+        version: 1,
+        amount: som(900),
+        date: '2026-10-15',
+        reason: 'Ошибка в сумме',
+      });
+      expect(OperationEdited.parse(await (await expectStatus(edited, 200)).json())).toEqual({
+        changed: true,
+      });
+      // Без права «Вести проекты» — только просмотр.
+      expect(
+        (await call('POST', `/api/project-payments/${t}/delete`, acc, { reason: 'x' })).status,
+      ).toBe(403);
+      await expectStatus(
+        await call('POST', `/api/project-payments/${t}/delete`, chief, { reason: 'Не тот проект' }),
+        200,
+      );
+    } finally {
+      await archive(false);
+    }
+    // П11: ноль — «Укажите от 0,01 сом или оставьте пустым»; 0,01 сом — можно.
+    const zero = await expectStatus(
+      await call('POST', '/api/projects', chief, project({ plan: 0 })),
+      400,
+    );
+    expect(ApiError.parse(await zero.json()).error).toMatchObject({
+      details: [expect.objectContaining({ path: ['plan'], message: 'project_plan_invalid' })],
+    });
+    expect(await create(chief, { name: 'Проект за 0,01', plan: 1 })).toBeTruthy();
   });
 
   it('транши: отменённому проекту и полностью оплаченному — нельзя; строка журнала «Оплата по проекту»', async () => {

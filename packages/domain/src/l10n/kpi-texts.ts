@@ -626,6 +626,11 @@ export const KPI_TEXTS = {
   },
   'kpi.import.read_error': { ru: 'Не удалось прочитать «{name}»: {error}', section: S },
   'kpi.import.again': { ru: 'Другой файл', section: S },
+  // П14 аудита 06.12: процентный показатель со значением не больше 1.
+  'kpi.import.low_pct': {
+    ru: 'У процентных показателей {n} знач. не больше 1. Проверьте, что в файле проценты, а не доли: 15, а не 0,15. Ячейки с форматом «%» уже умножены на 100.',
+    section: S,
+  },
   'kpi.import.done': {
     ru: 'Записано: новых {added}, изменённых {changed}{skipped}. Статусы месяцев пересчитаны.',
     section: S,
@@ -809,6 +814,11 @@ export const KPI_TEXTS = {
   'kpi.tax.contrib': { ru: 'Страховые взносы ≈ {sum}', section: S },
   'kpi.tax.contrib_hint': { ru: 'тариф {tariff} · {total} от ФОТ', section: S },
   'kpi.tax.contrib_cap': { ru: '; база ограничена {cap} сом на работника', section: S },
+  // П12 аудита 06.12 (прототип v196 kTaxHtml: `noEmp`).
+  'kpi.tax.no_headcount': {
+    ru: 'Предел базы не применён: нет численности за {months}',
+    section: S,
+  },
   'kpi.tax.line': { ru: '{label}: выручка {revenue} → налог ≈ {tax}', section: S },
   'kpi.tax.lines': {
     ru: 'Выручка за период — {revenue}. Строк по ставкам несколько: подставьте выручку в нужную строку, налог посчитается сам',

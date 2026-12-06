@@ -808,5 +808,33 @@ describe.skipIf(!databaseAvailable())(
           .values({ orgId: f.a.orgId, roleId: hrRole, permissionId: 'finView' });
       }
     });
+
+    it('П13 (Н-88): «Закрыть <месяц>» — самый ранний незакрытый прошлый месяц, дальше по порядку', async () => {
+      // Сентябрь закрыт раньше; списание в июле — июль и август не закрыты, кнопка называет июль.
+      await expectStatus(
+        await call('POST', `/api/contractors/${cpA}/write-offs`, owner, {
+          kind: 'bonus',
+          amount: som(1),
+          date: '2026-07-20',
+        }),
+        201,
+      );
+      const months = () => get(owner, '/api/fin/months', (x) => ClosedMonths.parse(x));
+      expect(await months()).toMatchObject({ toClose: '2026-07', canClose: true });
+      const close = (month: string) => call('POST', '/api/fin/months/close', owner, { month });
+      // Не по порядку — нельзя: сначала июль.
+      expect((await close('2026-08')).status).toBe(400);
+      expect((await failure(await expectStatus(await close('2026-09'), 409))).code).toBe(
+        'month_close_taken',
+      );
+      await expectStatus(await close('2026-07'), 200);
+      expect(await months()).toMatchObject({ toClose: '2026-08', canClose: true });
+      await expectStatus(await close('2026-08'), 200);
+      // Все прошлые месяцы закрыты — кнопки нет.
+      expect(await months()).toMatchObject({
+        closed: ['2026-09', '2026-08', '2026-07'],
+        canClose: false,
+      });
+    });
   },
 );

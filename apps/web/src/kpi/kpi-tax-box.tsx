@@ -326,9 +326,26 @@ export function ReportTaxBox({
             />
           </ResultRow>
           <ResultRow
-            hint={`${t('kpi.tax.contrib_hint', { tariff: result.tariff, total: result.total })}${
-              staff ? t('kpi.tax.contrib_staff') : ''
-            }${result.capped ? t('kpi.tax.contrib_cap', { cap: formatSom(result.cap, 'auto') }) : ''}`}
+            hint={
+              <>
+                {`${t('kpi.tax.contrib_hint', { tariff: result.tariff, total: result.total })}${
+                  staff ? t('kpi.tax.contrib_staff') : ''
+                }${result.capped ? t('kpi.tax.contrib_cap', { cap: formatSom(result.cap, 'auto') }) : ''}`}
+                {/* П12 аудита 06.12 (прототип v196 `noEmp`): все месяцы без численности. */}
+                {result.noHeadcount.length ? (
+                  <>
+                    <br />
+                    <span data-kpi-no-headcount="">
+                      {t('kpi.tax.no_headcount', {
+                        months: result.noHeadcount
+                          .map((m) => monthName(t, m).toLowerCase())
+                          .join(', '),
+                      })}
+                    </span>
+                  </>
+                ) : null}
+              </>
+            }
             actions={fillButton(
               t(staff && ips?.add != null ? 'kpi.tax.to_sum_ips' : 'kpi.tax.to_sum'),
               parts

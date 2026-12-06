@@ -368,8 +368,51 @@ function sharedStrings(xml: string, limits: SheetLimits): string[] {
   return out;
 }
 
-/** Лист: строки `<sheetData>` — значения ячеек по адресам. */
-function sheetRows(xml: string, shared: readonly string[], limits: SheetLimits): SheetCell[][] {
+/** Встроенные форматы Excel с процентом: «0%» и «0.00%». */
+const PERCENT_BUILTIN = new Set(['9', '10']);
+
+/** В коде формата есть «%» вне кавычек и не после «\» (`0.0%`, но не `0"%"` и не `0\%`). */
+function percentCode(code: string): boolean {
+  return /%/.test(code.replace(/"[^"]*"/g, '').replace(/\\./g, ''));
+}
+
+/**
+ * Стили ячеек с процентным форматом (`styles.xml`: `<cellXfs><xf numFmtId>` и свои `<numFmt formatCode>`):
+ * номера стилей — значение атрибута `s` ячейки (П14 аудита 06.12).
+ */
+function percentStyles(xml: string): Set<number> {
+  const tags = new XmlTags(xml);
+  const custom = new Set<string>();
+  const out = new Set<number>();
+  let inXfs = false;
+  let index = 0;
+  while (tags.next()) {
+    if (tags.name === 'numFmt' && !tags.closing) {
+      const id = tags.attr('numFmtId');
+      if (id !== undefined && percentCode(tags.attr('formatCode') ?? '')) custom.add(id);
+    } else if (tags.name === 'cellXfs') {
+      inXfs = !tags.closing && !tags.selfClosing;
+    } else if (inXfs && tags.name === 'xf' && !tags.closing) {
+      const id = tags.attr('numFmtId') ?? '0';
+      if (PERCENT_BUILTIN.has(id) || custom.has(id)) out.add(index);
+      index++;
+    }
+  }
+  return out;
+}
+
+/** Число из процентной ячейки: «15 %» хранится как 0,15 — записывается как 15 (без хвоста 15,000000000000002). */
+const percentValue = (n: number): number => Number((n * 100).toPrecision(15));
+
+/**
+ * Лист: строки `<sheetData>` — значения ячеек по адресам; числа ячеек со стилем из `percent` — ×100.
+ */
+function sheetRows(
+  xml: string,
+  shared: readonly string[],
+  limits: SheetLimits,
+  percent: ReadonlySet<number> = new Set(),
+): SheetCell[][] {
   const tags = new XmlTags(xml);
   for (;;) {
     if (!tags.next()) return [];
@@ -387,6 +430,7 @@ function sheetRows(xml: string, shared: readonly string[], limits: SheetLimits):
   let inCell = false;
   let col = 0;
   let type = 'n';
+  let style = -1;
   let v: string | undefined;
   let inline = '';
   let inInline = false;
@@ -398,7 +442,8 @@ function sheetRows(xml: string, shared: readonly string[], limits: SheetLimits):
     if (type === 'b') return v === undefined ? null : v.trim() === '1' ? 'TRUE' : 'FALSE';
     if (v === undefined || v.trim() === '') return null;
     const n = Number(v);
-    return Number.isFinite(n) ? n : cellText(v, limits.text);
+    if (!Number.isFinite(n)) return cellText(v, limits.text);
+    return percent.has(style) ? percentValue(n) : n;
   };
   while (tags.next()) {
     // Имя — заново после `next()`: сужение типа выше к нему не относится.
@@ -446,6 +491,7 @@ function sheetRows(xml: string, shared: readonly string[], limits: SheetLimits):
         if (col >= limits.columns) throw tooBig();
         nextCol = col + 1;
         type = tags.attr('t') ?? 'n';
+        style = Number(tags.attr('s') ?? -1);
         v = undefined;
         inline = '';
         inInline = false;
@@ -472,15 +518,26 @@ function sheetRows(xml: string, shared: readonly string[], limits: SheetLimits):
   throw unreadable();
 }
 
+/** Как читать числа: `percent` — ячейка с процентным форматом даёт число ×100 («15 %» → 15). */
+export interface SheetReadOptions {
+  percent?: boolean;
+}
+
 /** Первый лист файла .xlsx — строками: индекс строки — номер строки Excel минус 1. */
-export function readXlsxRows(buf: Buffer, limits: Partial<SheetLimits> = {}): SheetCell[][] {
+export function readXlsxRows(
+  buf: Buffer,
+  limits: Partial<SheetLimits> = {},
+  opts: SheetReadOptions = {},
+): SheetCell[][] {
   const lim = limitsOf(limits);
   const entries = zipEntries(buf);
   const budget = { left: lim.unpacked };
   const sheetPath = firstSheetPath(entries, buf, budget);
   const sharedEntry = entries.get('xl/sharedStrings.xml');
   const shared = sharedEntry ? sharedStrings(zipText(buf, sharedEntry, budget), lim) : [];
-  return sheetRows(zipText(buf, entries.get(sheetPath)!, budget), shared, lim);
+  const stylesEntry = opts.percent ? entries.get('xl/styles.xml') : undefined;
+  const percent = stylesEntry ? percentStyles(zipText(buf, stylesEntry, budget)) : undefined;
+  return sheetRows(zipText(buf, entries.get(sheetPath)!, budget), shared, lim, percent);
 }
 
 /**
@@ -546,7 +603,11 @@ export function readCsvRows(buf: Buffer, limits: Partial<SheetLimits> = {}): She
 }
 
 /** Таблица из файла: .xlsx — по подписи архива ZIP, иначе — CSV. */
-export function readSheetRows(buf: Buffer, limits: Partial<SheetLimits> = {}): SheetCell[][] {
+export function readSheetRows(
+  buf: Buffer,
+  limits: Partial<SheetLimits> = {},
+  opts: SheetReadOptions = {},
+): SheetCell[][] {
   const isZip = buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50;
-  return isZip ? readXlsxRows(buf, limits) : readCsvRows(buf, limits);
+  return isZip ? readXlsxRows(buf, limits, opts) : readCsvRows(buf, limits);
 }

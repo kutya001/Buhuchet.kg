@@ -455,7 +455,8 @@ async function sheetOf(c: Context<AppEnv>): Promise<SheetCell[][]> {
   if (bytes.length > KPI_IMPORT_MAX_BYTES) tooBig();
   if (!bytes.length) kpiFail(400, 'import_file_unreadable');
   try {
-    return readSheetRows(bytes, KPI_IMPORT_SHEET_LIMITS);
+    // П14 аудита 06.12: ячейка с процентным форматом («15 %» = 0,15 в файле) — ×100.
+    return readSheetRows(bytes, KPI_IMPORT_SHEET_LIMITS, { percent: true });
   } catch (err) {
     if (err instanceof SheetReadError) {
       kpiFail(
@@ -477,13 +478,14 @@ interface Planned {
 /**
  * Разбор файла по данным организации: контрагент — по ИНН среди всех контрагентов организации (вне
  * области — «нет доступа к контрагенту»), значения и статусы месяцев — только по найденным и месяцам
- * из заголовков.
+ * из заголовков. `lock` — блокировка показателей найденных контрагентов до чтения значений (применение).
  */
 async function planOf(
   deps: ApiDeps,
   c: Context<AppEnv>,
   tx: Tx,
   rows: SheetCell[][],
+  lock?: (contractorIds: readonly string[]) => Promise<void>,
 ): Promise<Planned> {
   const subject = subjectOf(c);
   const head = rows[0] ?? [];
@@ -504,6 +506,7 @@ async function planOf(
     }
   }
   const ids = [...used.keys()];
+  if (lock) await lock(ids);
   const current = currentMonthOf(deps);
   const from = months[0] ?? current;
   const to = months[months.length - 1] ?? current;
@@ -573,6 +576,7 @@ function previewOf(p: Planned) {
     same: p.plan.same,
     skipped: p.plan.skipped,
     errorCount: p.plan.errorCount,
+    lowPercent: p.plan.lowPercent,
     errors: errorsOf(p, PREVIEW_ERRORS),
     addedItems: p.plan.added.slice(0, PREVIEW_ITEMS).map(item),
     changedItems: p.plan.changed.slice(0, PREVIEW_ITEMS).map(item),
@@ -641,7 +645,7 @@ export const importApplyRoute = createRoute({
 });
 
 /**
- * «Применить» (прототип `kxApply`): файл разбирается заново под блокировкой показателей организации,
+ * «Применить» (прототип `kxApply`): файл разбирается заново под блокировкой показателей его контрагентов,
  * записываются строки без ошибок — новые и изменённые; изменения проверенных — только с `withChecked`
  * (иначе пропускаются). В истории значения — пометка «Из Excel», статусы месяцев пересчитываются.
  */
@@ -651,8 +655,8 @@ export function importApplyHandler(deps: ApiDeps): RouteHandler<typeof importApp
     const body = await withImportSlot(deps, c, async () => {
       const rows = await sheetOf(c);
       return inKpi(deps, c, async (tx) => {
-        await lockKpi(tx);
-        const p = await planOf(deps, c, tx, rows);
+        // Только контрагенты файла (Н-90 аудита 06.12): правки показателей других контрагентов не ждут.
+        const p = await planOf(deps, c, tx, rows, (ids) => lockKpi(tx, ids));
         if (!p.plan.added.length && !p.plan.changed.length) kpiFail(400, 'import_nothing');
         const items = importWrites(p.plan, withChecked);
         const contractors = new Map([...p.records.values()].map((r) => [r.id, kpiContractorOf(r)]));

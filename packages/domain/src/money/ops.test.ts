@@ -7,6 +7,7 @@ import {
   employeeAccount,
   inClosedMonth,
   monthToClose,
+  nextMonthToClose,
   needsReason,
   opAmountLimit,
   opLock,
@@ -70,6 +71,14 @@ describe('почему «Изменить» и «Удалить» нельзя (
     expect(opLock(facts({ kind: 'in', archived: true }), 'edit')).toBe('op_archived');
     expect(opLock(facts({ kind: 'refund', archived: true }), 'edit')).toBeNull();
   });
+  it('оплату по проекту у архивного меняют и удаляют при праве на проекты (П10, Н-85)', () => {
+    expect(opLock(facts({ kind: 'pt', archived: true }), 'edit')).toBeNull();
+    expect(opLock(facts({ kind: 'pt', archived: true }), 'del')).toBeNull();
+    expect(opLock(facts({ kind: 'pt', archived: true, canKind: false }), 'del')).toBe(
+      'op_view_only',
+    );
+    expect(opLock(facts({ kind: 'sp', archived: true }), 'edit')).toBe('op_archived');
+  });
   it('оплата, списание и возврат в закрытом месяце — корректирующей записью', () => {
     for (const kind of ['pay', 'bonus', 'refund'] as const)
       expect(opLock(facts({ kind, monthClosed: true }), 'del')).toBe('month_closed');
@@ -121,6 +130,11 @@ describe('предел суммы при изменении (opMax)', () => {
     const pt = opAmountLimit('pt', 50_000, { ...m, project: { plan: 120_000, paid: 80_000 } });
     expect(pt).toMatchObject({ max: 90_000, code: 'op_project_over' });
     expect(opAmountLimit('pt', 50_000, { ...m, project: { plan: null, paid: 80_000 } })).toBeNull();
+    // Возврат по проекту (П9, Н-84): не больше полученного вместе с самим возвратом.
+    expect(
+      opAmountLimit('pt', 30_000, { ...m, project: { plan: 120_000, paid: 50_000, back: true } }),
+    ).toMatchObject({ max: 80_000, code: 'op_project_back_over' });
+    expect(MONEY_MESSAGES.op_project_back_over).toContain('{max}');
   });
 });
 
@@ -224,6 +238,14 @@ describe('закрытие месяца и разовые услуги', () => {
     expect(monthToClose('2026-01-15')).toBe('2025-12');
     expect(inClosedMonth('2026-10-31', new Set(['2026-10']))).toBe(true);
     expect(inClosedMonth('2026-11-01', new Set(['2026-10']))).toBe(false);
+  });
+  it('П13 (Н-88): самый ранний незакрытый прошлый месяц с первого месяца с операциями (bonusCloseM)', () => {
+    const today = '2026-11-15';
+    expect(nextMonthToClose(today, null, new Set())).toBe('2026-10');
+    expect(nextMonthToClose(today, '2026-08', new Set())).toBe('2026-08');
+    expect(nextMonthToClose(today, '2026-08', new Set(['2026-08', '2026-10']))).toBe('2026-09');
+    expect(nextMonthToClose(today, '2026-12', new Set())).toBe('2026-10');
+    expect(nextMonthToClose(today, '2026-09', new Set(['2026-09', '2026-10']))).toBeNull();
   });
   it('статус оплаты услуги (svcStatus)', () => {
     expect(serviceStatus(100, 0)).toBe('unpaid');

@@ -27,6 +27,8 @@ export type KbDoneRule =
       change?: { field: string; to: HistoryValue };
       /** Поле получило одно из этих значений (вид запроса «Ошибка» или «Опечатка»). */
       anyChange?: readonly { field: string; to: HistoryValue }[];
+      /** Поле получило список из двух и больше строк (поступление на несколько отчётов). */
+      manyField?: string;
     }
   /**
    * Смена статуса записи самим пользователем («История статусов», `status_history`; откат не
@@ -171,7 +173,20 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   cppage: {
     module: 'cps',
     done: { kind: 'history', entity: 'contractor_page', actions: ['page_on'] },
+  }, // Плата за обслуживание и деньги в карточке (Н-105 аудита 06.12; прототип `KB_EV['cp.tariff']`:
+  // «Новая ставка …» или контрагент создан с тарифом); «Отметки…» и «Баланс…» — «Посмотреть».
+  tariff: {
+    module: 'cps',
+    done: {
+      kind: 'history',
+      entity: 'contractor',
+      actions: ['create', 'update'],
+      anyField: ['tariffAdded', 'tariff'],
+    },
   },
+  flags: { module: 'cps' },
+  balance: { module: 'cps' },
+
   // 6. Отчеты для сдачи (задача 2.13): вкладки списка. «Назначить отчёты контрагентам» (задача 2.15,
   // прототип `KB_EV['r.assign']`: «Назначен отчёт») — создано назначение: галочкой «Кто что сдаёт»,
   // окном массового назначения или «Подбором отчётов» в карточке контрагента; «Кто что сдаёт» —
@@ -226,6 +241,38 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   scale: { module: 'reports' },
   // «Подробнее о виде» и «Закон» (v185) — «Посмотреть»: засчитывается показом или статьёй (`art`).
   rtype: { module: 'reports' },
+  // 7. Деньги на налоги (Н-105 аудита 06.12; прототип `KB_EV['in.new']`, `in.split`, `r.pay`, `s.new`):
+  // поступление записано; поступление на два и больше отчёта (и исправленное распределение); оплата в
+  // бюджет по отчёту; разовая услуга создана. «Списать остаток…» и «Журнал…» — «Посмотреть».
+  in: {
+    module: 'reports',
+    done: {
+      kind: 'history',
+      entity: 'money_operation',
+      actions: ['create'],
+      change: { field: 'kind', to: 'in' },
+    },
+  },
+  split: {
+    module: 'fin',
+    done: {
+      kind: 'history',
+      entity: 'money_operation',
+      actions: ['create', 'update'],
+      manyField: 'allocations',
+    },
+  },
+  pay: {
+    module: 'reports',
+    done: { kind: 'history', entity: 'report', actions: ['update'], anyField: ['payment'] },
+  },
+  bonus: { module: 'fin' },
+  journal: { module: 'fin' },
+  svc: { module: 'fin', done: { kind: 'history', entity: 'one_off_service', actions: ['create'] } },
+  // 8. Плата за обслуживание (прототип `KB_EV['fee.pay']`): оплата за обслуживание записана.
+  debtors: { module: 'cps' },
+  feepay: { module: 'cps', done: { kind: 'history', entity: 'fee_payment', actions: ['create'] } },
+  feepause: { module: 'cps' },
   // 9. Задачи (задача 2.23); шага «Посмотреть регулярные задачи по отчётам» нет (прототип v129). «Выполнена» или «Не
   // выполнена» — и отправленная на подтверждение (прототип `KB_EV['t.done']`); «Подтвердить» или «На
   // доработку» (`KB_EV['t.conf']`).

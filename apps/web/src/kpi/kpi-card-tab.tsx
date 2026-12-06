@@ -936,7 +936,7 @@ function PastTable({
                     <KxTd key={col.id} r={ri} c={ci} x={at(ri, ci)!} current={data.current} />
                   ))}
                   <td>
-                    <MonthMini status={row.status} needed />
+                    <MonthMini status={row.status} needed month={row.month} />
                   </td>
                 </tr>
               );

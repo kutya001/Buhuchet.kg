@@ -7,7 +7,7 @@ import {
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from './client';
 import { writeHistory } from './history';
@@ -64,7 +64,8 @@ const j = (name: string) => sql.raw(`"j"."${name}"`);
  * задваивается»). Разовая услуга — одна строка со стоимостью и статусом оплаты (прототип finRows,
  * `src: 'svc'`): её оплаты строками журнала не бывают; «Кто внёс» у неё — исполнитель (`performer_id`).
  * Транш проекта — своя строка «Оплата по проекту» (прототип finRows, `src: 'proj'`): `svc_name` — название
- * проекта, `project_id` — проект (видимость и столбец «Проект»).
+ * проекта, `project_id` — проект (видимость и столбец «Проект»). Возврат по проекту (П9 аудита 06.12;
+ * прототип v196 finRows: `back` — «Возврат по проекту», знак «−») — та же строка с суммой меньше нуля.
  */
 const JOURNAL = sql`(
   select 'op:' || o.id::text as key, 'op' as src, o.id as ref_id, o.contractor_id, o.kind,
@@ -87,7 +88,8 @@ const JOURNAL = sql`(
     s.performer_employee_id, s.name, null::uuid
   from ${oneOffServices} s
   union all
-  select 'pt:' || pp.id::text, 'pt', pp.id, jpr.contractor_id, 'pt', 'proj', pp.paid_on, pp.amount,
+  select 'pt:' || pp.id::text, 'pt', pp.id, jpr.contractor_id, 'pt', 'proj', pp.paid_on,
+    case when pp.back then -pp.amount else pp.amount end,
     null::bigint, pp.deleted_at is not null, pp.edited, 'org', null::uuid, null::uuid, false, null::uuid,
     null::uuid, pp.note, pp.created_by, pp.created_at, pp.updated_by, pp.updated_at, null::uuid,
     jpr.name, pp.project_id
@@ -204,11 +206,11 @@ function whatOf(t: ListTexts, fee: boolean): SQL {
     else ${j('note')} end`;
 }
 
-/** Вид строки: у «Оплатил контрагент сам» — свой (прототип OP_SELF). */
-const CAT = sql<string>`case when ${j('kind')} = 'pay' and ${j('self')} then 'self' else ${j('kind')} end`;
+/** Вид строки: у «Оплатил контрагент сам» — свой (прототип OP_SELF), у возврата по проекту — `ptb` (OP_PTB). */
+const CAT = sql<string>`case when ${j('kind')} = 'pay' and ${j('self')} then 'self' when ${j('kind')} = 'pt' and ${j('amount')} < 0 then 'ptb' else ${j('kind')} end`;
 
 const catLabel = (t: ListTexts) =>
-  sql`case ${CAT} when 'self' then ${lit(t, 'money.op.self')} when 'fee' then ${lit(t, 'files.kind.fee_payment')} when 'svc' then ${lit(t, 'files.kind.one_off_service')} when 'pt' then ${lit(t, 'fin.pt.kind')} ${sql.join(
+  sql`case ${CAT} when 'self' then ${lit(t, 'money.op.self')} when 'fee' then ${lit(t, 'files.kind.fee_payment')} when 'svc' then ${lit(t, 'files.kind.one_off_service')} when 'pt' then ${lit(t, 'fin.pt.kind')} when 'ptb' then ${lit(t, 'fin.pt.back')} ${sql.join(
     ['in', 'pay', 'bonus', 'refund', 'back', 'corr', 'xfer'].map(
       (k) => sql` when ${dictLiteral(k)} then ${lit(t, `money.op.${k}`)}`,
     ),
@@ -339,7 +341,7 @@ export function finJournalColumns(o: Pick<FinJournalOptions, 't' | 'fee'>): List
       label: 'fin.j.col.amount',
       value: SIGNED,
       total: true,
-      display: sql`case when ${j('kind')} = 'svc' then '' when ${j('kind')} in ('pay', 'bonus', 'refund') and not ${j('self')} then chr(8722) when ${j('kind')} = 'corr' then case when ${j('amount')} < 0 then chr(8722) else '+' end when ${j('kind')} in ('xfer') or ${j('self')} then '' else '+' end || ${moneyText(sql`abs(${j('amount')})`)}`,
+      display: sql`case when ${j('kind')} = 'svc' then '' when ${j('kind')} in ('pay', 'bonus', 'refund') and not ${j('self')} then chr(8722) when ${j('kind')} in ('corr', 'pt') then case when ${j('amount')} < 0 then chr(8722) else '+' end when ${j('kind')} in ('xfer') or ${j('self')} then '' else '+' end || ${moneyText(sql`abs(${j('amount')})`)}`,
     },
     st: {
       type: 'enum',
@@ -897,6 +899,11 @@ export interface FinSummary {
   wo: Tyiyn | null;
 }
 
+/**
+ * Плашки модуля за месяц одним запросом (аудит 06.12, Н-89): суммы журнала за месяц и — у вкладки
+ * «Проекты и услуги» — оплаты разовых услуг за месяц и число неоплаченных услуг подзапросами того же
+ * запроса.
+ */
 export async function finSummary(
   tx: Tx,
   month: YearMonth,
@@ -905,6 +912,10 @@ export async function finSummary(
   const first = `${month}-01`;
   const inMonth = (d: SQL) =>
     sql`${d} >= ${first}::date and ${d} < (${first}::date + interval '1 month')`;
+  // Прототип renderFin: `pj` — оплаты действующих услуг за месяц; счётчик вкладки — не «Оплачено».
+  // ОТКЛОНЕНИЕ: docs/deviations.md#В-35 — плашка, как и счётчик, по контрагентам области.
+  const services = sql`${oneOffServices} join ${contractors} on ${contractors.id} = ${oneOffServices.contractorId} where ${and(sql`${oneOffServices.deletedAt} is null`, o.scope)}`;
+  const servicePaid = sql`(select coalesce(sum(p.amount), 0) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null)`;
   const [row] = await tx
     .select({
       received: sql<string>`coalesce(sum(${j('amount')}) filter (where ${j('kind')} = 'in'), 0)::text`,
@@ -915,33 +926,26 @@ export async function finSummary(
       pt: !o.projects
         ? sql<string>`'0'`
         : sql<string>`coalesce(sum(${j('amount')}) filter (where ${j('kind')} = 'pt'${o.projects.visible ? sql` and ${j('project_id')} in ${o.projects.visible}` : sql``}), 0)::text`,
+      svcReceived: o.proj
+        ? sql<string>`(select coalesce(sum(p.amount), 0) from ${oneOffServicePayments} p join ${oneOffServices} on ${oneOffServices.id} = p.service_id join ${contractors} on ${contractors.id} = ${oneOffServices.contractorId} where p.deleted_at is null and ${inMonth(sql.raw('p.paid_on'))} and ${and(sql`${oneOffServices.deletedAt} is null`, o.scope)})::text`
+        : sql<string>`'0'`,
+      svcOpen: o.proj
+        ? sql<number>`(select count(*) from ${services} and ${servicePaid} < ${oneOffServices.amount})::int`
+        : sql<number>`0`,
     })
     .from(JOURNAL)
     .innerJoin(contractors, sql`${contractors.id} = ${j('contractor_id')}`)
     .where(and(sql`not ${j('deleted')}`, inMonth(j('op_date')), o.scope));
-  let proj: FinSummary['proj'] = null;
-  if (o.proj) {
-    // Прототип renderFin: `pj` — оплаты действующих услуг за месяц; счётчик вкладки — не «Оплачено».
-    // ОТКЛОНЕНИЕ: docs/deviations.md#В-35 — плашка, как и счётчик, по контрагентам области.
-    const paid = sql`(select coalesce(sum(p.amount), 0) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null)`;
-    const [svc] = await tx
-      .select({
-        received: sql<string>`coalesce(sum((select coalesce(sum(p.amount), 0) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null and ${inMonth(sql.raw('p.paid_on'))})), 0)::text`,
-        open: sql<number>`(count(*) filter (where ${paid} < ${oneOffServices.amount}))::int`,
-      })
-      .from(oneOffServices)
-      .innerJoin(contractors, eq(contractors.id, oneOffServices.contractorId))
-      .where(and(sql`${oneOffServices.deletedAt} is null`, o.scope));
-    proj = {
-      received: Number(svc?.received ?? 0) + Number(row?.pt ?? 0),
-      open: Number(svc?.open ?? 0),
-    };
-  }
   return {
     month,
     tax: o.tax ? { received: Number(row?.received ?? 0), paid: Number(row?.paid ?? 0) } : null,
     fee: o.fee ? Number(row?.fee ?? 0) : null,
-    proj,
+    proj: o.proj
+      ? {
+          received: Number(row?.svcReceived ?? 0) + Number(row?.pt ?? 0),
+          open: Number(row?.svcOpen ?? 0),
+        }
+      : null,
     wo: o.tax ? Number(row?.wo ?? 0) : null,
   };
 }
@@ -955,6 +959,23 @@ export async function closedMonthsOf(tx: Tx): Promise<YearMonth[]> {
     .from(closedMonths)
     .orderBy(sql`${closedMonths.month} desc`);
   return rows.map((r) => r.month.slice(0, 7) as YearMonth);
+}
+
+/**
+ * Первый месяц, где есть оплата налога, списание в бонус или возврат (не отменённые) — с него считают
+ * месяцы к закрытию (П13 аудита 06.12; прототип v196 `bonusCloseM`); нет таких — null.
+ */
+export async function firstClosableMonth(tx: Tx): Promise<YearMonth | null> {
+  const [row] = await tx
+    .select({ d: sql<string | null>`min(${moneyOperations.opDate})::text` })
+    .from(moneyOperations)
+    .where(
+      and(
+        inArray(moneyOperations.kind, ['pay', 'bonus', 'refund']),
+        isNull(moneyOperations.cancelledAt),
+      ),
+    );
+  return row?.d ? (row.d.slice(0, 7) as YearMonth) : null;
 }
 
 /** Месяц даты закрыт. */

@@ -446,4 +446,98 @@ test.describe('Этап 2: проекты контрагентов', () => {
     };
     expect(after.money?.paid).toBe(4_500_000);
   });
+  test('(аудит 06.12, Н-84, П9) «Возврат по проекту» уменьшает «Получено», не больше полученного; «Отменить проект» с оплатами спрашивает о возврате и отменяет вместе с ним', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(page.request, baseURL);
+    const word = uniqueWord('Возврат');
+    const cp = await newContractor(page.request, origin, {
+      name: `ОсОО «${word}»`,
+      tariffAmount: 0,
+    });
+    const me = (await (await page.request.get('/api/auth/me')).json()) as {
+      employee: { id: string } | null;
+    };
+    const name = `Сопровождение ${word}`;
+    const created = await page.request.post('/api/projects', {
+      headers: { origin },
+      data: {
+        contractorId: cp.id,
+        status: 'in_progress',
+        name,
+        startsOn: '2026-10-01',
+        endsOn: '2026-12-31',
+        description: '',
+        plan: 6_000_000,
+        members: [me.employee!.id],
+        lead: me.employee!.id,
+        works: [],
+      },
+    });
+    expect(created.status()).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const paid = await page.request.post(`/api/projects/${id}/payments`, {
+      headers: { origin },
+      data: { amount: 5_000_000, date: '2026-10-15', note: 'Аванс' },
+    });
+    expect(paid.status()).toBe(201);
+    const paidNow = async () =>
+      (
+        (await (await page.request.get(`/api/projects/${id}`)).json()) as {
+          money: { paid: number } | null;
+        }
+      ).money?.paid;
+
+    const card = await openProject(page, isMobile, name);
+    await cardTab(page, card, isMobile, 'Оплаты');
+    await expect(card.locator('[data-pj-paid]')).toHaveText(/^50\s000/);
+    await card.locator('[data-pj-back]').click();
+    const back = page.getByRole('dialog').filter({ has: page.locator('[data-pj-back-dlg]') });
+    await expect(back).toContainText(/Получено по проекту\s*50\s000\sсом/);
+    await back.locator('[data-pb-amount]').fill('60000');
+    await back.locator('[data-pb-ok]').click();
+    await expect(back).toContainText(/Не больше полученного:\s*50\s000\sсом/);
+    expect(await paidNow()).toBe(5_000_000);
+    await back.locator('[data-pb-amount]').fill('20000');
+    await back.locator('[data-pb-note]').fill('Клиент отказался от части работ');
+    await back.locator('[data-pb-ok]').click();
+    await expect(back).toBeHidden();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Возврат по проекту записан' }),
+    ).toBeVisible();
+    await expect(card.locator('[data-pj-paid]')).toHaveText(/^30\s000/);
+    await expect(card).toContainText(/Получено\s*30\s000\sсом/);
+    await expect(card.locator('[data-pt-row]').filter({ hasText: 'возврат' })).toHaveCount(1);
+    expect(await paidNow()).toBe(3_000_000);
+    await cardTab(page, card, isMobile, 'История');
+    await expect(card).toContainText(
+      /Возврат по проекту 20\s000\sсом: Клиент отказался от части работ/,
+    );
+
+    // «Отменить проект»: по проекту получено — окно с «Не отменять», «Отменить без возврата» и
+    // «Оформить возврат»; возврат всей суммы отменяет проект.
+    await card.locator('[data-pj-more]').click();
+    await page.getByRole('menuitem', { name: 'Отменить проект' }).click();
+    const ask = page.getByRole('dialog', { name: 'Отменить проект?' });
+    await expect(ask).toContainText(/По проекту получено\s*30\s000\sсом\./);
+    await expect(ask.getByRole('button', { name: 'Не отменять' })).toBeVisible();
+    await expect(ask.locator('[data-pc-no]')).toHaveText('Отменить без возврата');
+    await ask.locator('[data-pc-back]').click();
+    await expect(ask).toBeHidden();
+    const whole = page.getByRole('dialog').filter({ has: page.locator('[data-pj-back-dlg]') });
+    await expect(whole.locator('[data-pb-amount]')).toHaveValue(/^30\s?000/);
+    await whole.locator('[data-pb-ok]').click();
+    await expect(whole).toBeHidden();
+    await expect
+      .poll(async () => {
+        const p = (await (await page.request.get(`/api/projects/${id}`)).json()) as {
+          status: string;
+          money: { paid: number } | null;
+        };
+        return [p.status, p.money?.paid];
+      })
+      .toEqual(['cancelled', 0]);
+  });
 });

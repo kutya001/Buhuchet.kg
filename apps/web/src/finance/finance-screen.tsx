@@ -163,6 +163,8 @@ function accText(t: Translate, acc: FinJournalRow['acc']): string {
 function kindOf(t: Translate, r: FinJournalRow) {
   if (r.src === 'fee') return { label: t('fin.fee.kind'), tone: 'violet' as const };
   if (r.src === 'svc') return { label: t('files.kind.one_off_service'), tone: 'caution' as const };
+  // Возврат по проекту — «Возврат по проекту», оранжевый (П9 аудита 06.12; прототип v196 OP_PTB).
+  if (r.src === 'pt' && r.signed < 0) return { label: t('fin.pt.back'), tone: 'caution' as const };
   if (r.src === 'pt') return { label: t('fin.pt.kind'), tone: 'info' as const };
   const key = r.self && r.kind === 'pay' ? 'self' : r.kind;
   return {
@@ -176,7 +178,8 @@ function kindOf(t: Translate, r: FinJournalRow) {
  * знака).
  */
 function signOf(r: FinJournalRow): string {
-  if (r.src === 'fee' || r.src === 'pt') return '+';
+  if (r.src === 'pt') return r.signed < 0 ? '−' : '+';
+  if (r.src === 'fee') return '+';
   if (r.src === 'svc') return '';
   if ((r.self && r.kind === 'pay') || r.kind === 'xfer') return '';
   if (r.kind === 'corr') return r.signed < 0 ? '−' : '+';

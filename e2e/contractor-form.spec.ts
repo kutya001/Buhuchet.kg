@@ -223,8 +223,8 @@ test.describe('Этап 2: форма контрагента', () => {
     // «Тема оформления» — показом (задача 2.31), первое использование, своя задача «Выполнена».
     await linkTelegram(acct, origin, uniqueChat());
     // «Массовая отметка» и «Шкала статусов» (задача 2.14) — «Посмотреть» без своего экрана: показом;
-    // так же «Подробнее о виде» (урок v185).
-    for (const id of ['theme', 'bulk', 'scale', 'rtype']) {
+    // так же «Подробнее о виде» (урок v185) и «Баланс контрагента и история в карточке» (аудит 06.12, Н-105).
+    for (const id of ['theme', 'bulk', 'scale', 'rtype', 'balance']) {
       const shown = await acct.post(`/api/kb/steps/${id}/show`, { headers: { origin } });
       expect(shown.status(), await shown.text()).toBe(200);
     }

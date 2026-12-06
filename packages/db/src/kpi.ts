@@ -420,14 +420,43 @@ const valueKey = (contractorId: string, indicatorId: string, month: YearMonth) =
   `${contractorId}|${indicatorId}|${month}`;
 const monthKey = (contractorId: string, month: YearMonth) => `${contractorId}|${month}`;
 
+/** Число корзин блокировок показателей: блокировок в транзакции не больше `KPI_LOCK_BUCKETS + 1`. */
+export const KPI_LOCK_BUCKETS = 64;
+
+/** Корзина блокировки контрагента (FNV-1a по строке id): у одного контрагента всегда одна и та же. */
+export function kpiLockBucket(contractorId: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < contractorId.length; i++) {
+    h ^= contractorId.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h % KPI_LOCK_BUCKETS;
+}
+
 /**
- * Правки показателей организации — по одной (значения, «Кому вести», настройки и статусы месяцев): так
- * пересчёт статуса не видит половину чужой правки, а строка статуса месяца не создаётся дважды.
+ * Правки показателей — по одной на контрагента (Н-90 аудита 06.12): значения, «Кому вести» и статусы
+ * месяцев контрагентов `contractorIds` — под общей (shared) блокировкой организации и блокировками их
+ * корзин по возрастанию, так правки разных контрагентов идут одновременно, а пересчёт статуса не видит
+ * половину чужой правки того же контрагента. Без `contractorIds` — правка на всю организацию (настройки
+ * показателей, пересчёт всех): исключительная блокировка организации ждёт все правки контрагентов.
+ * Кто правит несколько наборов контрагентов в одной транзакции, берёт блокировку сразу на все — иначе
+ * корзины берутся не по порядку и две правки могут ждать друг друга.
  */
-export async function lockKpi(tx: Tx): Promise<void> {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended('kpi:' || app.current_org_id()::text, 0))`,
-  );
+export async function lockKpi(tx: Tx, contractorIds?: readonly string[]): Promise<void> {
+  const org = sql`hashtextextended('kpi:' || app.current_org_id()::text, 0)`;
+  if (!contractorIds) {
+    await tx.execute(sql`select pg_advisory_xact_lock(${org})`);
+    return;
+  }
+  if (contractorIds.length === 0) return;
+  await tx.execute(sql`select pg_advisory_xact_lock_shared(${org})`);
+  const buckets = [...new Set(contractorIds.map(kpiLockBucket))].sort((a, b) => a - b);
+  // По одной и по возрастанию (не больше 64 запросов): порядок не зависит от плана запроса.
+  for (const b of buckets) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended('kpi:' || app.current_org_id()::text || ':' || ${b}::int::text, 0))`,
+    );
+  }
 }
 
 /** «Кому вести» контрагентов (`contractorIds` — только их; без него — все). */
@@ -632,8 +661,8 @@ export async function syncFillStatuses(
   pairs: readonly { contractor: KpiContractor; month: YearMonth; edited?: boolean }[],
 ): Promise<FillStatusChange[]> {
   if (pairs.length === 0) return [];
-  await lockKpi(tx);
   const ids = [...new Set(pairs.map((p) => p.contractor.id))];
+  await lockKpi(tx, ids);
   const months = pairs.map((p) => p.month).sort();
   const rows = await tx
     .select({
@@ -709,6 +738,8 @@ export async function resyncFillStatuses(
   today: IsoDate,
   contractorIds?: readonly string[],
 ): Promise<FillStatusChange[]> {
+  // Все контрагенты — правка на всю организацию; выбранные — их корзины (пересчёт не ждёт остальных).
+  await lockKpi(tx, contractorIds);
   const last = fillMonth(today);
   const from = addMonths(last, -KPI_LOOKBACK_MONTHS);
   const list = await kpiContractorRecords(tx, {
@@ -766,7 +797,7 @@ export async function lockFillMonth(
   contractorId: string,
   month: YearMonth,
 ): Promise<IndicatorMonthRecord | null> {
-  await lockKpi(tx);
+  await lockKpi(tx, [contractorId]);
   const [row] = await tx
     .select({
       id: indicatorMonths.id,
@@ -845,7 +876,10 @@ export async function writeTargets(
   indicatorId: string,
   writes: readonly TargetWrite[],
 ): Promise<void> {
-  await lockKpi(tx);
+  await lockKpi(
+    tx,
+    writes.map((w) => w.contractorId),
+  );
   const keep = writes.filter((w) => w.target);
   const drop = writes.filter((w) => !w.target).map((w) => w.contractorId);
   if (drop.length) {
@@ -942,8 +976,8 @@ export async function saveIndicatorValues(
   reason: string | null = null,
 ): Promise<{ changed: ValueWrite[]; statuses: FillStatusChange[] }> {
   if (writes.length === 0) return { changed: [], statuses: [] };
-  await lockKpi(tx);
   const ids = [...new Set(writes.map((w) => w.contractorId))];
+  await lockKpi(tx, ids);
   const months = writes.map((w) => w.month).sort();
   // Значения перечитаны под блокировкой: правку, сохранённую другим сотрудником, видно по `prev`.
   const fresh = await loadValues(tx, {
