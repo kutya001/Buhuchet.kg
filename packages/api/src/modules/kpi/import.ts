@@ -455,7 +455,8 @@ async function sheetOf(c: Context<AppEnv>): Promise<SheetCell[][]> {
   if (bytes.length > KPI_IMPORT_MAX_BYTES) tooBig();
   if (!bytes.length) kpiFail(400, 'import_file_unreadable');
   try {
-    return readSheetRows(bytes, KPI_IMPORT_SHEET_LIMITS);
+    // П14 аудита 06.12: ячейка с процентным форматом («15 %» = 0,15 в файле) — ×100.
+    return readSheetRows(bytes, KPI_IMPORT_SHEET_LIMITS, { percent: true });
   } catch (err) {
     if (err instanceof SheetReadError) {
       kpiFail(
@@ -573,6 +574,7 @@ function previewOf(p: Planned) {
     same: p.plan.same,
     skipped: p.plan.skipped,
     errorCount: p.plan.errorCount,
+    lowPercent: p.plan.lowPercent,
     errors: errorsOf(p, PREVIEW_ERRORS),
     addedItems: p.plan.added.slice(0, PREVIEW_ITEMS).map(item),
     changedItems: p.plan.changed.slice(0, PREVIEW_ITEMS).map(item),
