@@ -20391,7 +20391,8 @@
   "tgReqAdded": "Запрос № {номер}: добавлено в справочник. {ответ}\nОткрыть: {ссылка}",
   "tgReqRej": "Запрос № {номер} отклонён. Причина: {причина}\nОткрыть: {ссылка}",
   "tgReqNew": "🆕 Запрос № {номер}, {вид}: {организация}, {тема}. Открыть: {ссылка}",
-  "tgReqReply": "💬 Ответ в запросе № {номер}, {организация}: {начало}\nОткрыть: {ссылка}"
+  "tgReqReply": "💬 Ответ в запросе № {номер}, {организация}: {начало}\nОткрыть: {ссылка}",
+  "tgNoSum": "📝 Укажите сумму к уплате (срок оплаты подошёл или прошёл): {список}"
  },
  "localization": [
   {
@@ -30633,13 +30634,13 @@
   },
   {
    "id": "v196",
-   "t": "Версия 196: план",
+   "t": "Версия 196: исправления по аудиту: деньги, проекты, Telegram, календарь",
    "type": "Обновление",
    "ver": "196",
-   "date": "2026-12-05",
-   "short": "Черновик: текст готовится.",
-   "md": "## Что нового\n- Черновик: текст готовится",
-   "status": "Черновик",
+   "date": "2026-12-06",
+   "short": "Исправления по аудиту 06.12: возвраты и пеня, «Со счёта», «Не требуется» с деньгами, уплата без суммы, возврат по проекту, бот остановлен, номера недель.",
+   "md": "## Что нового\n- **Деньги на налоги — точнее.** Возврат по уточнённому отчёту зачисляется на счёт только за ту часть, которую платили со счёта; если налог платил сам контрагент, в карточке видна «Переплата контрагента в бюджет». Пеня сверх суммы к уплате берётся только из свободного остатка. Если деньги контрагента лежат на нескольких счетах, в окне оплаты есть «Со счёта».\n- **Сумма меньше оплаченного.** Окно суммы предупреждает: «Уже оплачено N сом, излишек станет переплатой».\n- **«Не требуется» у отчёта с деньгами** спрашивает подтверждение; массово такие отчёты пропускаются с причиной «есть оплата».\n- **Уплата без суммы** (извещение ещё не пришло): по сроку — напоминание «Укажите сумму к уплате», после срока — «Оплата просрочена».\n- **Плата за обслуживание:** если после снижения ставки оплачено больше начисленного, излишек становится авансом.\n- **Бонусы:** списание в бонус получает тот, кто отвечал за контрагента в момент списания.\n- **Проекты:** «Возврат по проекту»; при отмене проекта с оплатами — вопрос о возврате. Стоимость 0 не принимается. Оплату проекта контрагента в архиве можно изменить и удалить.\n- **Показатели:** подсказка «Предел базы не применён: нет численности за …».\n- **Бонусы → «Остатки контрагентов»:** месяцы закрываются по порядку, начиная с самого раннего незакрытого.\n- **Telegram:** «Бот остановлен» в профиле и карточке сотрудника, владельцу — строка в колокольчике. В окне «Сменить код» страницы контрагента — подключённые чаты Telegram с «Отключить».\n- **Админка:** другого администратора платформы можно заблокировать и завершить его сеансы.\n- **Исправлено:** номера недель в календаре — по ISO; в обзоре «По месяцам» отчёты, которые сдаются поквартально, больше не попадают в март следующего года.",
+   "status": "Опубликовано",
    "aud": "all",
    "off": false,
    "pin": false,
@@ -30650,12 +30651,136 @@
      "at": "2026-12-05 23:59",
      "to": "Черновик",
      "who": "admin"
+    },
+    {
+     "at": "2026-12-06 19:54",
+     "to": "Опубликовано",
+     "who": "admin"
     }
    ],
    "_ub": "admin",
    "_cb": "admin",
-   "_ua": "2026-12-05 23:59",
+   "_ua": "2026-12-06 19:54",
    "_ca": "2026-12-05 23:59"
+  },
+  {
+   "id": "v197",
+   "t": "Версия 197: ставки 2025 года в демо-данных",
+   "type": "Обновление",
+   "ver": "197",
+   "date": "2026-12-06",
+   "short": "Демо: оплаты 2025 года больше не уходят в аванс.",
+   "md": "## Что нового\n- **Демо-организация: плата за обслуживание 2025 года.** У контрагентов, которые платили в 2025 году, появилась ставка 2025 года (с первого оплаченного месяца), а первый месяц обслуживания посчитан по правилу «первый месяц — пропорционально дням». Теперь оплаты 2025 года не превращаются в аванс, долги и «Должники» не изменились.\n- Если демо-данные уже открыты в браузере, они исправятся сами при следующем входе.",
+   "status": "Опубликовано",
+   "aud": "all",
+   "off": false,
+   "pin": false,
+   "login": true,
+   "link": null,
+   "hist": [
+    {
+     "at": "2026-12-06 19:54",
+     "to": "Черновик",
+     "who": "admin"
+    },
+    {
+     "at": "2026-12-06 23:29",
+     "to": "Опубликовано",
+     "who": "admin"
+    }
+   ],
+   "_ub": "admin",
+   "_cb": "admin",
+   "_ua": "2026-12-06 23:29",
+   "_ca": "2026-12-06 19:54"
+  },
+  {
+   "id": "v198",
+   "t": "Версия 198: шаблон «укажите сумму к уплате» в Админке",
+   "type": "Обновление",
+   "ver": "198",
+   "date": "2026-12-07",
+   "short": "Админка → «Шаблоны»: строка «Telegram: укажите сумму к уплате».",
+   "md": "## Что нового\n- **Админка → «Шаблоны»:** появилась строка шаблона «Telegram: укажите сумму к уплате» — напоминание по отчёту «Уплата», у которого сумма ещё не указана (v196). Текст можно поправить, как у остальных шаблонов.",
+   "status": "Опубликовано",
+   "aud": "all",
+   "off": false,
+   "pin": false,
+   "login": true,
+   "link": null,
+   "hist": [
+    {
+     "at": "2026-12-06 23:29",
+     "to": "Черновик",
+     "who": "admin"
+    },
+    {
+     "at": "2026-12-07 00:31",
+     "to": "Опубликовано",
+     "who": "admin"
+    }
+   ],
+   "_ub": "admin",
+   "_cb": "admin",
+   "_ua": "2026-12-07 00:31",
+   "_ca": "2026-12-06 23:29"
+  },
+  {
+   "id": "v199",
+   "t": "Версия 199: «Должники» в Витрине учитывают аванс",
+   "type": "Обновление",
+   "ver": "199",
+   "date": "2026-12-07",
+   "short": "Витрина «Должники»: аванс закрывает долг месяцев по порядку.",
+   "md": "## Что нового\n- **Витрина → «Должники».** Долг за обслуживание считается так же, как в карточке контрагента: переплата за месяц и оплата без распределения по месяцам — это аванс, он закрывает неоплаченные месяцы по порядку, начиная с самого раннего. Раньше шаблон мог показать долг, которого в карточке нет.",
+   "status": "Опубликовано",
+   "aud": "all",
+   "off": false,
+   "pin": false,
+   "login": true,
+   "link": null,
+   "hist": [
+    {
+     "at": "2026-12-07 00:31",
+     "to": "Черновик",
+     "who": "admin"
+    },
+    {
+     "at": "2026-12-07 00:42",
+     "to": "Опубликовано",
+     "who": "admin"
+    }
+   ],
+   "_ub": "admin",
+   "_cb": "admin",
+   "_ua": "2026-12-07 00:42",
+   "_ca": "2026-12-07 00:31"
+  },
+  {
+   "id": "v200",
+   "t": "Версия 200: план",
+   "type": "Обновление",
+   "ver": "200",
+   "date": "2026-12-07",
+   "short": "Черновик: текст готовится.",
+   "md": "## Что нового\n- Черновик: текст готовится",
+   "status": "Черновик",
+   "aud": "all",
+   "off": false,
+   "pin": false,
+   "login": true,
+   "link": null,
+   "hist": [
+    {
+     "at": "2026-12-07 00:42",
+     "to": "Черновик",
+     "who": "admin"
+    }
+   ],
+   "_ub": "admin",
+   "_cb": "admin",
+   "_ua": "2026-12-07 00:42",
+   "_ca": "2026-12-07 00:42"
   }
  ],
  "videos": [
@@ -36343,7 +36468,8 @@
   "tgReqAdded": "Telegram и колокольчик автору: запрос «Добавить в справочник» получил статус «Добавлено»",
   "tgReqRej": "Telegram и колокольчик автору: запрос отклонён, причина обязательна",
   "tgReqNew": "Telegram администраторам платформы: организация отправила запрос",
-  "tgReqReply": "Telegram тому администратору, кто ведёт запрос, или всем, если никто не ведёт: автор написал в запрос"
+  "tgReqReply": "Telegram тому администратору, кто ведёт запрос, или всем, если никто не ведёт: автор написал в запрос",
+  "tgNoSum": "Telegram сотруднику: у отчёта «Уплата» сумма не указана, а срок оплаты подошёл или прошёл"
  },
  "dictGroups": [
   {
@@ -41405,7 +41531,7 @@
      "total": false
     }
    ],
-   "sql": "WITH due AS (\n  SELECT p.contractor_id, m::date AS month,\n         (SELECT t.amount FROM contractor_tariffs t\n          WHERE t.contractor_id = p.contractor_id AND t.valid_from <= m\n          ORDER BY t.valid_from DESC LIMIT 1) AS charge\n  FROM contractor_service_periods p,\n       generate_series(p.from_month, coalesce(p.to_month, date_trunc('month', :date::date)), interval '1 month') m\n), got AS (\n  SELECT fp.contractor_id, fa.month, sum(fa.amount) AS amount\n  FROM fee_payments fp JOIN fee_allocations fa ON fa.payment_id = fp.id\n  WHERE fp.deleted_at IS NULL AND fp.paid_on <= :date\n  GROUP BY fp.contractor_id, fa.month\n), left_to_pay AS (\n  SELECT d.contractor_id, d.charge - coalesce(g.amount, 0) AS rest\n  FROM due d LEFT JOIN got g ON g.contractor_id = d.contractor_id AND g.month = d.month\n  WHERE d.charge - coalesce(g.amount, 0) > 0\n)\nSELECT c.id AS contractor_id, c.name AS cp, sum(l.rest) AS debt, count(*) AS months, e.short_name AS resp\nFROM left_to_pay l\nJOIN contractors c ON c.id = l.contractor_id\nLEFT JOIN employees e ON e.id = c.responsible_employee_id\nGROUP BY c.id, c.name, e.short_name\nORDER BY debt DESC",
+   "sql": "WITH due AS (\n  SELECT p.contractor_id, m::date AS month,\n         (SELECT t.amount FROM contractor_tariffs t\n          WHERE t.contractor_id = p.contractor_id AND t.valid_from <= m\n          ORDER BY t.valid_from DESC LIMIT 1) AS charge\n  FROM contractor_service_periods p,\n       generate_series(p.from_month, coalesce(p.to_month, date_trunc('month', :date::date)), interval '1 month') m\n), paid AS (\n  SELECT fp.contractor_id, fa.month, sum(fa.amount) AS amount\n  FROM fee_payments fp JOIN fee_allocations fa ON fa.payment_id = fp.id\n  WHERE fp.deleted_at IS NULL AND fp.paid_on <= :date\n  GROUP BY fp.contractor_id, fa.month\n), surplus AS (\n  SELECT pd.contractor_id,\n         greatest(0, pd.amount - coalesce((SELECT t.amount FROM contractor_tariffs t\n           WHERE t.contractor_id = pd.contractor_id AND t.valid_from <= pd.month\n           ORDER BY t.valid_from DESC LIMIT 1), 0)) AS amount\n  FROM paid pd\n), unallocated AS (\n  SELECT fp.contractor_id,\n         fp.amount - coalesce((SELECT sum(fa.amount) FROM fee_allocations fa WHERE fa.payment_id = fp.id), 0) AS amount\n  FROM fee_payments fp\n  WHERE fp.deleted_at IS NULL AND fp.paid_on <= :date\n), pool AS (\n  SELECT contractor_id, sum(amount) AS amount\n  FROM (SELECT contractor_id, amount FROM surplus UNION ALL SELECT contractor_id, amount FROM unallocated) x\n  GROUP BY contractor_id\n), need AS (\n  SELECT d.contractor_id, d.month, d.charge - least(coalesce(pd.amount, 0), d.charge) AS need\n  FROM due d LEFT JOIN paid pd ON pd.contractor_id = d.contractor_id AND pd.month = d.month\n  WHERE d.charge > 0\n), left_to_pay AS (\n  SELECT n.contractor_id,\n         n.need - greatest(0, least(n.need, coalesce(pl.amount, 0)\n           - (sum(n.need) OVER (PARTITION BY n.contractor_id ORDER BY n.month) - n.need))) AS rest\n  FROM need n LEFT JOIN pool pl ON pl.contractor_id = n.contractor_id\n)\nSELECT c.id AS contractor_id, c.name AS cp, sum(l.rest) AS debt, count(*) AS months, e.short_name AS resp\nFROM left_to_pay l\nJOIN contractors c ON c.id = l.contractor_id\nLEFT JOIN employees e ON e.id = c.responsible_employee_id\nWHERE l.rest > 0\nGROUP BY c.id, c.name, e.short_name\nORDER BY debt DESC",
    "id": "dt07",
    "state": "Опубликован",
    "access": "all",
@@ -41417,10 +41543,17 @@
      "at": "2026-11-20 03:00",
      "who": "system",
      "what": "Готовый шаблон: Опубликован"
+    },
+    {
+     "at": "2026-12-07 00:45",
+     "who": "system",
+     "what": "Аванс за обслуживание закрывает долг месяцев по порядку (П3, v199)"
     }
    ],
    "_cb": "system",
-   "_ca": "2026-11-20 03:00"
+   "_ca": "2026-11-20 03:00",
+   "_ua": "2026-12-07 00:45",
+   "_ub": "system"
   },
   {
    "code": "money-operations",

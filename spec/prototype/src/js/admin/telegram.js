@@ -3,7 +3,13 @@
 const TG_LOG=DB.telegramLog;
 // Служебные сообщения бота — код восстановления, привязка и отвязка, смена и сброс пароля — тоже пишутся в журнал: тип сообщения без текста, код в журнале не виден (решение заказчика 30.10.2026, п. 12). o.chat — прежний чат, если сообщение уходит в него; o.org — организация пользователя не из демо-организации
 const TG_CODE='Код восстановления';
-function tgSvc(u,kind,o={}){const to=o.chat||u.tg;if(!to)return;TG_LOG.unshift({id:TG_LOG.length+1,at:nowStamp(),dir:'out',to:(u.short||u.fio||u.login)+' '+to,org:o.org||(u.id==='admin'?'Платформа':ORG.name),kind,st:'Отправлено',tries:1,err:''})}
+// П15 (аудит 06.12.2026): сотрудник остановил бота — сообщения ему в очередь не ставятся; владельцу — строка в колокольчике
+const TG_STOP_TXT='Бот остановлен: напоминания не доходят. Откройте бота и нажмите «Запустить»';
+const tgLive=u=>!!(u&&u.tg&&!u.tgStop);
+function tgStopSet(u,v){if(v)u.tgStop=true;else delete u.tgStop;touch(u);log('emp',u.id,v?'Бот остановлен: напоминания в Telegram не доходят':'Бот запущен снова: Telegram привязан');
+  if(v)EMP.filter(e=>e.role==='owner'&&e.active!==false&&e.id!==u.id).forEach(o=>bellPut(o.id,{kind:'other',ev:'bot_stopped',text:`${u.short||u.fio} остановил бота Telegram: напоминания не доходят`,key:bellOnce('bot_stopped:'+u.id)}));
+  toast(v?'Бот остановлен':'Telegram привязан',v?'alert':'tg')}
+function tgSvc(u,kind,o={}){const to=o.chat||u.tg;if(!to||u.tgStop&&!o.chat)return;TG_LOG.unshift({id:TG_LOG.length+1,at:nowStamp(),dir:'out',to:(u.short||u.fio||u.login)+' '+to,org:o.org||(u.id==='admin'?'Платформа':ORG.name),kind,st:'Отправлено',tries:1,err:''})}
 // Сообщение с кодом повторно не отправляется: код живёт 10 минут, пользователь запросит новый
 // Код замены Telegram (решение заказчика 07.11.2026) — тоже без повтора
 const tgNoRetry=x=>x.dir==='in'?'Полученное сообщение не отправляется: повтор — только у отправленных':x.st!=='Ошибка'?'Повтор доступен только для ошибок':x.kind===TG_CODE?'Код восстановления повторно не отправляется: пользователь запросит новый':x.kind==='Код замены Telegram'?'Код замены Telegram повторно не отправляется: пользователь запросит новый':'';

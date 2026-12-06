@@ -1,4 +1,5 @@
 import { defaultUiTexts } from '@buhuchet/domain';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../client';
 import { feeAllocations, feePayments } from '../schema';
@@ -29,7 +30,7 @@ const DemoFeesFile = z.object({ feePayments: z.array(DemoFeePayment).default([])
 export async function seedDemoFees(
   db: Db,
   file: unknown,
-  { orgId, demoId }: { orgId: string; demoId: DemoIdOf },
+  { orgId, demoId, update = false }: { orgId: string; demoId: DemoIdOf; update?: boolean },
 ): Promise<void> {
   const demo = DemoFeesFile.parse(file);
   if (!demo.feePayments.length) return;
@@ -72,5 +73,62 @@ export async function seedDemoFees(
       .insert(feeAllocations)
       .values(allocations.slice(i, i + 500))
       .onConflictDoNothing();
+  }
+  if (update) await fixDemoFeeAmounts(db, demo.feePayments, { orgId, demoId }, inserted);
+}
+
+/*
+ * Прототип v197 посчитал первый месяц обслуживания 2025 года «пропорционально дням» — оплата этого
+ * месяца стала меньше. На стенде оплата уже есть с прежней суммой: при `seed --update` сумма оплаты и
+ * её месяца исправляется, только пока оплату никто не трогал (версия 1, без правки, удаления и общего
+ * поступления).
+ */
+async function fixDemoFeeAmounts(
+  db: Db,
+  payments: readonly z.infer<typeof DemoFeePayment>[],
+  { orgId, demoId }: { orgId: string; demoId: DemoIdOf },
+  inserted: ReadonlySet<string>,
+): Promise<void> {
+  const byId = new Map(payments.map((f) => [demoId('fee_payment', f.id), f]));
+  const seeded = [...byId.keys()].filter((id) => !inserted.has(id));
+  for (let i = 0; i < seeded.length; i += 500) {
+    const untouched = await db
+      .select({ id: feePayments.id, amount: feePayments.amount })
+      .from(feePayments)
+      .where(
+        and(
+          eq(feePayments.orgId, orgId),
+          inArray(feePayments.id, seeded.slice(i, i + 500)),
+          eq(feePayments.version, 1),
+          eq(feePayments.edited, false),
+          isNull(feePayments.deletedAt),
+          isNull(feePayments.operationId),
+        ),
+      );
+    for (const p of untouched) {
+      const f = byId.get(p.id)!;
+      const amount = tyiyn(f.amount);
+      if (p.amount === amount) continue;
+      await db.transaction(async (tx) => {
+        const allocs = await tx
+          .select({ month: feeAllocations.month })
+          .from(feeAllocations)
+          .where(and(eq(feeAllocations.orgId, orgId), eq(feeAllocations.paymentId, p.id)));
+        // Оплату разнесли иначе, чем в демо-данных, — её не трогаем.
+        if (allocs.length !== 1 || allocs[0]!.month !== `${f.month}-01`) return;
+        const changed = await tx
+          .update(feePayments)
+          .set({ amount })
+          .where(
+            and(eq(feePayments.orgId, orgId), eq(feePayments.id, p.id), eq(feePayments.version, 1)),
+          )
+          .returning({ id: feePayments.id });
+        if (!changed.length) return;
+        await tx
+          .update(feeAllocations)
+          .set({ amount })
+          .where(and(eq(feeAllocations.orgId, orgId), eq(feeAllocations.paymentId, p.id)));
+      });
+    }
   }
 }

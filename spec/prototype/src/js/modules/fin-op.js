@@ -8,7 +8,8 @@ const opKind=d=>d.src==='op'?opBase(d.ref.kind):d.src;
 const opCpId=d=>d.own?d.own.cp:d.ref.cp;
 const opDelOf=d=>d.src==='op'?(d.ref.kind.endsWith('_x')?{at:d.ref.xAt,by:d.ref.xBy,why:d.ref.xWhy}:null):d.ref.del||(d.own&&d.own.del)||null;
 const OP_OWN={fee:['Оплата за обслуживание','purple'],pt:['Оплата по проекту','blue'],sp:['Оплата разовой услуги','orange'],svc:['Разовая услуга','orange']};
-const opMeta=d=>d.src==='op'&&d.ref.self&&opKind(d)==='pay'?OP_SELF:OPK[opKind(d)]||OP_OWN[opKind(d)];
+const OP_PTB=['Возврат по проекту','orange'];
+const opMeta=d=>d.src==='pt'&&d.ref.back?OP_PTB:d.src==='op'&&d.ref.self&&opKind(d)==='pay'?OP_SELF:OPK[opKind(d)]||OP_OWN[opKind(d)];
 const opAmt=d=>{const x=d.ref;return d.src!=='op'?x.amount:opBase(x.kind)==='in'?(x.total??x.amount):Math.abs(x.amount)};
 const permTitle=p=>(PERM_REF.find(x=>x.id===p)||{name:p}).name;
 const accName=a=>a==='org'?'счёт организации':a==='client'?'контрагент оплатил сам, без наших счетов':'счёт '+empName(a);
@@ -31,7 +32,7 @@ function opLock(d,act){const k=opKind(d),x=d.ref,c=CPM[opCpId(d)];
   if(opDelOf(d))return d.own&&d.own.del?'Услуга удалена':'Операция удалена';
   if(k==='back')return 'Операцию создала система (возврат по уточнённому расчёту): вручную она не изменяется и не удаляется';
   const p=opPerm(d);if(!(can(p)||(c.archived&&['bonus','refund'].includes(k)&&can('archiveRest'))))return `Только просмотр: нужно право «${permTitle(p)}»`;
-  if(c.archived&&!['bonus','refund'].includes(k))return 'Контрагент в архиве: операции только для просмотра';
+  if(c.archived&&!['bonus','refund','pt'].includes(k))return 'Контрагент в архиве: операции только для просмотра';
   if(['pay','bonus','refund'].includes(k)&&CLOSED.has(ym(x.date)))return 'Месяц закрыт: внесите корректирующую запись';
   if(k==='fee'&&x.op){if(act==='del')return 'Эта оплата — часть общего поступления: уберите её через «Изменить» или удалите поступление целиком';if(!can('money'))return 'Эта оплата — часть общего поступления: его изменяет сотрудник с правом «Учёт денег и оплата налогов»'}
   return ''}
@@ -96,6 +97,7 @@ function opMax(d){const k=opKind(d),x=d.ref,c=CPM[opCpId(d)],a=opAmt(d);
   if(k==='pay'&&!x.self)return {max:a+c.avail,msg:`Денег контрагента не хватает: на счёте ещё ${som(c.avail)}, оплата может быть не больше ${som(a+c.avail)}`};
   if(k==='bonus'||k==='refund')return {max:a+c.free,msg:`Свободный остаток контрагента ${som(c.free)}: сумма может быть не больше ${som(a+c.free)}`};
   if(k==='xfer')return {max:orgHeld(c)+a,msg:`На счёте организации по этому контрагенту ${som(orgHeld(c))}: перевод может быть не больше ${som(orgHeld(c)+a)}`};
+  if(k==='pt'&&d.ref.back){const mx=projPaid(d.own)+a;return {max:mx,msg:`Возврат не больше полученного по проекту: ${som(mx)}`}}
   if(k==='pt'&&d.own.plan){const mx=d.own.plan-(projPaid(d.own)-a);return {max:mx,msg:`Больше планируемой стоимости проекта: транш может быть не больше ${som(mx)}`}}
   if(k==='sp'){const mx=d.own.amount-(svcPaid(d.own)-a);return {max:mx,msg:`Больше стоимости услуги: оплата может быть не больше ${som(mx)}`}}
   return {max:null}}

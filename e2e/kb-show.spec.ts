@@ -616,4 +616,50 @@ test.describe('Этап 2: База знаний — «Показать как»
     // Показ засчитывается запросом после «Готово» — ждать ответа, а не читать сразу.
     await expect.poll(() => stepDone(page.request, 'tcal')).toMatchObject({ how: 'show' });
   });
+
+  test('(уроки прототипа v185, типовая ошибка № 81) «Показать как» у шага «Календарь задач», когда настройки вида отвечают медленно: показ ждёт заглушку календаря и проходит по каждому его элементу', async ({
+    page,
+    baseURL,
+  }) => {
+    await newOrgOwner(page.request, new URL(baseURL!).origin);
+    // Страница уроков настроек вида не грузит, и календарь «Задач» до их ответа рисует заглушку
+    // (ночной прогон 06.12: kb-show.spec.ts:579 со второй попытки). Показ ждёт заглушку `aria-busy`,
+    // а не выбрасывает облачка календаря. Ответ держится, пока тест не увидел заглушку, и не меньше
+    // 600 мс: показ без ожидания собрал бы облачка через ~0,4 с после смены экрана.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const settingsUrl = '**/api/view-settings';
+    const slowSettings = async (route: Route) => {
+      if (route.request().method() === 'GET') {
+        await Promise.all([held, new Promise<void>((resolve) => void setTimeout(resolve, 600))]);
+      }
+      await route.continue();
+    };
+    await page.route(settingsUrl, slowSettings);
+    let tasks: Awaited<ReturnType<typeof toEnd>>;
+    try {
+      await showStep(page, 'tcal');
+      await expect(page.locator('main [data-cal-loading][aria-busy="true"]')).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(page.locator('[data-tour-count]')).toHaveCount(0);
+      release();
+      await expect(nextButton(page)).toBeEnabled({ timeout: 15_000 });
+      tasks = await toEnd(page);
+    } finally {
+      release();
+      await page.unroute(settingsUrl, slowSettings);
+    }
+    expect(tasks.titles).toEqual([
+      'Календарь задач',
+      'Календарь задач',
+      'Задачи дня',
+      'Вид календаря',
+      'Готово',
+    ]);
+    await nextButton(page).click();
+    await expect(bubble(page)).toHaveCount(0);
+    // Показ засчитывается запросом после «Готово» — ждать ответа, а не читать сразу.
+    await expect.poll(() => stepDone(page.request, 'tcal')).toMatchObject({ how: 'show' });
+  });
 });
