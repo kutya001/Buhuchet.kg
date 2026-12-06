@@ -488,7 +488,7 @@ test.describe('Аудит 06.12, этап 1: отчёты с деньгами, �
       const ask = page.getByRole('dialog', { name: 'Отметить «Не требуется»?' });
       await stillElement(ask);
       await expect(ask).toContainText(
-        /У отчёта есть оплата 1\s000 сом\. Деньги останутся свободным остатком\. Продолжить\?/,
+        /У отчёта есть оплата 1\s000\sсом\. Деньги останутся свободным остатком\. Продолжить\?/,
       );
       await expect(ask.getByRole('button', { name: 'Продолжить' })).toBeVisible();
       await ask.getByRole('button', { name: 'Отмена' }).click();
@@ -546,7 +546,7 @@ test.describe('Аудит 06.12, этап 1: отчёты с деньгами, �
     const over = dialog.locator('[data-report-amount-over]');
     await expect(over).toHaveCount(0);
     await dialog.locator('[data-report-amount]').fill('600');
-    await expect(over).toHaveText(/Уже оплачено 1\s000 сом, излишек станет переплатой/);
+    await expect(over).toHaveText(/Уже оплачено 1\s000\sсом, излишек станет переплатой/);
     await dialog.locator('[data-report-amount]').fill('1 200');
     await expect(over).toHaveCount(0);
     await dialog.locator('[data-report-amount]').fill('600');
