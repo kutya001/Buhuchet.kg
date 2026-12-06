@@ -559,6 +559,18 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
   });
 
   describe('запрос «что будет исправлено» (план исправлений, раздел 4)', () => {
+    /** Тело миграции 0189 ещё раз — как выпуск, владельцем схемы (база теста уже на последней миграции). */
+    const migrateFix = async () => {
+      const text = readFileSync(
+        new URL('../migrations/0189_audit_0612_money_fix.sql', import.meta.url),
+        'utf8',
+      );
+      for (const part of text.split('--> statement-breakpoint')) {
+        if (part.trim() && !/^\s*(--[^\n]*\n\s*)*SET LOCAL/.test(part)) {
+          await db.admin.db.execute(sql.raw(part));
+        }
+      }
+    };
     const preview = async () => {
       const text = readFileSync(
         new URL('./audit/money-preview-06-12.sql', import.meta.url),
@@ -653,6 +665,67 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
           'Н-81 | Алишер Т. | Алишер Т. | 6000.00 | 0.00',
         ].sort(),
       );
+
+      // Миграция-исправление 0189: обратные записи «Аудит 06.12», старые записи не меняются.
+      const fixOps = (contractorId: string) =>
+        inA((tx) =>
+          tx
+            .select({
+              amount: moneyOperations.amount,
+              holderKind: moneyOperations.holderKind,
+              holderEmployeeId: moneyOperations.holderEmployeeId,
+              refOperationId: moneyOperations.refOperationId,
+            })
+            .from(moneyOperations)
+            .where(
+              and(eq(moneyOperations.contractorId, contractorId), eq(moneyOperations.kind, 'corr')),
+            ),
+        );
+      const [back] = await backsOf(rev.id);
+      await migrateFix();
+      expect(await fixOps(c1)).toEqual([
+        {
+          amount: -som(4_000),
+          holderKind: 'employee',
+          holderEmployeeId: emp1,
+          refOperationId: back!.id,
+        },
+      ]);
+      expect((await fixOps(c4)).sort((x, y) => Number(x.amount) - Number(y.amount))).toEqual([
+        {
+          amount: -som(6_000),
+          holderKind: 'employee',
+          holderEmployeeId: emp1,
+          refOperationId: null,
+        },
+        { amount: som(6_000), holderKind: 'org', holderEmployeeId: null, refOperationId: null },
+      ]);
+      // После исправления: у c1 на счету сотрудника нет чужих 4 000, у c4 нет лишних 6 000; переплата
+      // контрагента в бюджет по уточнённому — 4 000.
+      const empRest = async (contractorId: string) =>
+        (
+          await db.admin.db.execute<{ n: string }>(
+            sql`select coalesce(sum(case when kind in ('in', 'back', 'corr', 'xfer') then amount else -amount end), 0)::text as n
+              from money_operations where contractor_id = ${contractorId} and holder_kind = 'employee' and cancelled_at is null`,
+          )
+        )[0]!.n;
+      expect(await empRest(c1)).toBe('0');
+      expect(await empRest(c4)).toBe('0');
+      expect((await funds(c1)).available).toBe(0);
+      expect((await funds(c4)).orgHeld).toBe(0);
+      const [revNow] = await inA((tx) => tx.select().from(reports).where(eq(reports.id, rev.id)));
+      expect(await overSelf(revNow!)).toBe(som(4_000));
+      // В «было / станет» остаются только получатели бонусов (их заполнила 0188, деньги не двигаются).
+      expect((await preview()).map((line) => line.split(' | ')[0])).toEqual(['Н-80', 'Н-80']);
+      // История: запись о каждой обратной записи с причиной.
+      const hist = await db.admin.db.execute<{ n: number }>(
+        sql`select count(*)::int as n from audit_log where entity = 'money_operation' and action = 'create' and reason like 'Аудит 06.12 (Н-%'`,
+      );
+      expect(hist[0]!.n).toBe(3);
+      // Повторный запуск ничего не меняет.
+      await migrateFix();
+      expect(await fixOps(c1)).toHaveLength(1);
+      expect(await fixOps(c4)).toHaveLength(2);
     });
   });
 });

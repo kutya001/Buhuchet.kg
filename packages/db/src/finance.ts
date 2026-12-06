@@ -840,7 +840,8 @@ async function receiptOf(tx: Tx, id: string) {
       amount: moneyOperations.amount,
     })
     .from(moneyOperations)
-    .where(eq(moneyOperations.id, id));
+    // Обратная запись по аудиту 06.12 ссылается на возврат: поступлением он не показывается.
+    .where(and(eq(moneyOperations.id, id), eq(moneyOperations.kind, 'in')));
   return r
     ? { id: r.id, date: r.date, total: Number(r.total ?? r.amount), amount: Number(r.amount) }
     : null;

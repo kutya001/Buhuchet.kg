@@ -1293,7 +1293,11 @@ export async function contractorOperations(
     .from(moneyOperations)
     .leftJoin(opActor, eq(opActor.userId, moneyOperations.createdBy))
     .leftJoin(opHolder, eq(opHolder.id, moneyOperations.holderEmployeeId))
-    .leftJoin(opReceipt, eq(opReceipt.id, moneyOperations.refOperationId))
+    // Обратная запись по аудиту 06.12 ссылается на возврат, а не на поступление: «К поступлению» — только у `in`.
+    .leftJoin(
+      opReceipt,
+      and(eq(opReceipt.id, moneyOperations.refOperationId), eq(opReceipt.kind, 'in')),
+    )
     .leftJoin(opReport, eq(opReport.id, moneyOperations.reportId))
     .leftJoin(opType, eq(opType.code, opReport.reportTypeCode))
     .where(and(eq(moneyOperations.contractorId, contractorId), isNull(moneyOperations.cancelledAt)))
