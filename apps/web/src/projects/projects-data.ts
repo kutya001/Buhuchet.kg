@@ -11,6 +11,7 @@ import {
   type ProjectEditRequest,
   type ProjectPaymentEditRequest,
   type ProjectPaymentRequest,
+  type ProjectRefundRequest,
   type ProjectRequest,
   type ProjectStatusRequest,
   type ProjectWorkRequest,
@@ -155,6 +156,11 @@ export const projectPaymentQuery = (id: string) =>
 /** «Записать оплату» по проекту — транш. */
 export function payProject(id: string, json: ProjectPaymentRequest) {
   return callApi(() => api.api.projects[':id'].payments.$post({ param: { id }, json }));
+}
+
+/** «Оформить возврат» по проекту (П9 аудита 06.12); `cancel` — и отменить проект. */
+export function refundProject(id: string, json: ProjectRefundRequest) {
+  return callApi(() => api.api.projects[':id'].refund.$post({ param: { id }, json }));
 }
 
 /** «Сохранить» в окне «Изменить: оплата по проекту». */

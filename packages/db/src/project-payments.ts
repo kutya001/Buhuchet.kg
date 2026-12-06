@@ -6,6 +6,7 @@ import {
   projectLeft,
   projectPaymentProblem,
   projectPayRefusal,
+  projectRefundProblem,
   RecordChangedError,
   RecordNotFoundError,
   type IsoDate,
@@ -24,6 +25,7 @@ import {
   projectOf,
   projectPaid,
   projectVisibility,
+  setProjectStatus,
   type LockedProject,
   type ProjectContractor,
   type ProjectViewer,
@@ -131,6 +133,94 @@ export async function addProjectPayment(
     ],
     contractorId: contractor.id,
   });
+  return { id: row!.id };
+}
+
+/* ───────────── Возврат по проекту ───────────── */
+
+export interface ProjectRefundInput extends ProjectPaymentInput {
+  /** «Оформить возврат» из окна «Отменить проект?»: после возврата — статус «Отменён». */
+  cancel?: boolean;
+}
+
+/**
+ * «Возврат по проекту» (ТЗ «Доработки 06.12.2026: исправления по аудиту», П9; прототип v196 `projBack`,
+ * `projCancel`): по проекту что-то получено; сумма больше нуля и не больше полученного; дата не позже
+ * сегодняшней. Запись — транш с `back` и положительной суммой: «Получено» уменьшается на неё. История:
+ * «Возврат по проекту N сом: комментарий». С `cancel` проект в той же транзакции становится «Отменён».
+ */
+export async function addProjectRefund(
+  tx: Tx,
+  locked: LockedProject,
+  input: ProjectRefundInput,
+  ctx: { today: IsoDate },
+): Promise<{ id: string }> {
+  const { project, contractor } = locked;
+  const note = input.note.trim().slice(0, MONEY_NOTE_MAX);
+  if (input.requestKey) {
+    const [found] = await tx
+      .select({
+        id: projectPayments.id,
+        mine: createdByMe(projectPayments.createdBy),
+        owner: projectPayments.projectId,
+        back: projectPayments.back,
+        amount: projectPayments.amount,
+        date: projectPayments.paidOn,
+        note: projectPayments.note,
+      })
+      .from(projectPayments)
+      .where(eq(projectPayments.requestKey, input.requestKey));
+    if (found) {
+      const body = (x: {
+        owner: string;
+        back: boolean;
+        amount: number;
+        date: string;
+        note: string;
+      }) => requestBody([x.owner, x.back, x.amount, x.date, x.note]);
+      return replayed(
+        { ...found, body: body({ ...found, amount: Number(found.amount) }) },
+        body({ owner: project.id, back: true, amount: input.amount, date: input.date, note }),
+      )!;
+    }
+  }
+  const paid = await projectPaid(tx, project.id);
+  const problem = projectRefundProblem(input.amount, paid);
+  if (problem)
+    throw refuse(
+      problem.problem,
+      problem.problem === 'project_back_none' ? 409 : 400,
+      problem.problem === 'project_back_none' ? undefined : 'amount',
+      problem.amount,
+    );
+  if (input.date > ctx.today) throw refuse('money_date_future', 400, 'date');
+  const [row] = await tx
+    .insert(projectPayments)
+    .values({
+      projectId: project.id,
+      back: true,
+      amount: input.amount,
+      paidOn: input.date,
+      note,
+      requestKey: input.requestKey ?? null,
+      createdBy: sql`app.current_user_id()`,
+      updatedBy: sql`app.current_user_id()`,
+    })
+    .returning({ id: projectPayments.id });
+  await writeHistory(tx, {
+    entity: 'project_payment',
+    entityId: row!.id,
+    action: 'create',
+    changes: [
+      { field: 'back', to: true },
+      { field: 'amount', to: input.amount },
+      { field: 'paidOn', to: input.date },
+      ...(note ? [{ field: 'note', to: note }] : []),
+    ],
+    contractorId: contractor.id,
+  });
+  if (input.cancel && project.status !== 'cancelled')
+    await setProjectStatus(tx, locked, 'cancelled', {});
   return { id: row!.id };
 }
 
@@ -252,6 +342,8 @@ export async function projectPaymentCard(
 /** Транш в карточке проекта (прототип: таблица «Оплаты (транши)»). */
 export interface ProjectPaymentLine {
   id: string;
+  /** Возврат по проекту (П9 аудита 06.12): метка «возврат», сумма с минусом. */
+  back: boolean;
   date: IsoDate;
   amount: Tyiyn;
   note: string;
@@ -272,6 +364,7 @@ export async function projectPaymentLines(
   const rows = await tx
     .select({
       id: projectPayments.id,
+      back: projectPayments.back,
       date: projectPayments.paidOn,
       amount: projectPayments.amount,
       note: projectPayments.note,
@@ -300,8 +393,10 @@ export interface ProjectPaymentEditInput {
 
 /**
  * «Сохранить» в окне «Изменить: оплата по проекту» (прототип opEditDlg с `pt`): сумма больше нуля и при
- * заданной стоимости — не больше неё без остальных траншей (`opMax`), дата не позже сегодняшней,
- * причина — если меняются сумма или дата. Любое изменение ставит «изменён».
+ * заданной стоимости — не больше неё без остальных траншей (`opMax`), у возврата — не больше полученного
+ * вместе с ним; дата не позже сегодняшней, причина — если меняются сумма или дата. Уменьшить оплату так,
+ * что «Получено» станет меньше нуля, нельзя (docs/deviations.md п. Ф-4). Любое изменение ставит
+ * «изменён».
  */
 export async function editProjectPayment(
   tx: Tx,
@@ -315,17 +410,22 @@ export async function editProjectPayment(
   const amount0 = Number(payment.amount);
   if (!(Number.isInteger(input.amount) && input.amount > 0))
     throw refuse('op_amount_required', 400, 'amount');
+  const paid = await projectPaid(tx, project.id);
   const limit = opAmountLimit('pt', amount0, {
     available: 0,
     free: 0,
     orgHeld: 0,
     project: {
       plan: project.plan === null ? null : Number(project.plan),
-      paid: await projectPaid(tx, project.id),
+      paid,
+      back: payment.back,
     },
   });
   if (limit && input.amount > limit.max)
     throw new MoneyRefusedError(limit.code, 400, 'amount', limit.params);
+  // ОТКЛОНЕНИЕ: docs/deviations.md#Ф-4 — «Получено» не уходит ниже нуля.
+  if (!payment.back && paid - amount0 + input.amount < 0)
+    throw refuse('project_paid_negative', 409, 'amount');
   if (input.date > ctx.today) throw refuse('money_date_future', 400, 'date');
   const note = input.note.trim().slice(0, MONEY_NOTE_MAX);
   const changes: NonNullable<HistoryEntry['changes']> = [];
@@ -360,15 +460,22 @@ export async function editProjectPayment(
   return { changed: true };
 }
 
-/** «Удалить» транш (прототип opDelDlg с `pt`): отметка с причиной, «получено» по проекту уменьшится. */
+/**
+ * «Удалить» транш (прототип opDelDlg с `pt`): отметка с причиной, «получено» по проекту уменьшится (у
+ * возврата — увеличится). Оплату, без которой «Получено» станет меньше нуля, не удаляют, пока есть
+ * возврат (docs/deviations.md п. Ф-4).
+ */
 export async function deleteProjectPayment(
   tx: Tx,
-  { payment, contractor }: LockedProjectPayment,
+  { payment, project, contractor }: LockedProjectPayment,
   reason: string,
 ): Promise<void> {
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   const why = reason.trim();
   if (!why) throw refuse('op_reason_required', 400, 'reason');
+  // ОТКЛОНЕНИЕ: docs/deviations.md#Ф-4
+  if (!payment.back && (await projectPaid(tx, project.id)) - Number(payment.amount) < 0)
+    throw refuse('project_paid_negative', 409);
   await tx
     .update(projectPayments)
     .set({
@@ -385,6 +492,7 @@ export async function deleteProjectPayment(
     entityId: payment.id,
     action: 'delete',
     changes: [
+      ...(payment.back ? [{ field: 'back', from: true }] : []),
       { field: 'amount', from: Number(payment.amount) },
       { field: 'paidOn', from: payment.paidOn },
     ],

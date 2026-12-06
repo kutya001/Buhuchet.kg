@@ -372,6 +372,8 @@ const TAG_TONES = {
   violet: 'bg-violet-bg text-violet',
   warn: 'bg-warn-bg text-warn',
   bad: 'bg-danger-bg text-danger',
+  /** Оранжевый (`.tag.orange`): «возврат» в оплатах проекта (П9 аудита 06.12). */
+  caution: 'bg-caution-bg text-caution-label',
 } as const;
 
 /**

@@ -16,8 +16,11 @@ import {
   projectWorkOverdue,
   projectWorksClean,
   projectWorksEditable,
+  projectRefundProblem,
+  PROJECT_MESSAGES,
   type ProjectFields,
 } from './projects';
+import { MONEY_MESSAGES } from '../money/tax';
 
 // Проекты контрагентов — как в прототипе (modules/projects.js `projVisible`, `projActive`, `workOver`,
 // `openProject`, `projectDlg`; modules/services.js `projLeft`, `projOver`).
@@ -115,6 +118,12 @@ describe('окно проекта', () => {
     expect(projectProblems(fields({ plan: 1.5 }))).toEqual([
       { field: 'plan', problem: 'project_plan_invalid' },
     ]);
+    // Ноль не принимается: от 0,01 сом или пусто (П11, Н-86).
+    expect(projectProblems(fields({ plan: 0 }))).toEqual([
+      { field: 'plan', problem: 'project_plan_invalid' },
+    ]);
+    expect(PROJECT_MESSAGES.project_plan_invalid).toBe('Укажите от 0,01 сом или оставьте пустым');
+    expect(projectProblems(fields({ plan: 1 }))).toEqual([]);
     expect(projectProblems(fields({ plan: 4_000_000 }), 4_500_000)).toEqual([
       { field: 'plan', problem: 'project_plan_less', amount: 4_500_000 },
     ]);
@@ -208,5 +217,16 @@ describe('оплата по проекту — транш (прототип `pro
     expect(projectPaymentProblem(101, 100)).toEqual({ problem: 'project_pay_over', amount: 100 });
     expect(projectPaymentProblem(100, 100)).toBeNull();
     expect(projectPaymentProblem(1_000_000, null)).toBeNull();
+  });
+});
+
+describe('возврат по проекту (П9 аудита 06.12, Н-84; прототип v196 `projBack`)', () => {
+  it('ничего не получено — возврата нет; сумма больше нуля и не больше полученного', () => {
+    expect(projectRefundProblem(100, 0)).toEqual({ problem: 'project_back_none' });
+    expect(projectRefundProblem(0, 500)).toEqual({ problem: 'op_amount_required' });
+    expect(projectRefundProblem(null, 500)).toEqual({ problem: 'op_amount_required' });
+    expect(projectRefundProblem(501, 500)).toEqual({ problem: 'project_back_over', amount: 500 });
+    expect(projectRefundProblem(500, 500)).toBeNull();
+    expect(MONEY_MESSAGES.project_back_over).toBe('Не больше полученного: {amount}');
   });
 });

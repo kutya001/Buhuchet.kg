@@ -27,6 +27,8 @@ import {
   projectPaymentWindowHandler,
   projectPaymentWindowRoute,
   projectPayRoute,
+  projectRefundHandler,
+  projectRefundRoute,
 } from './payments';
 import {
   projectCreateHandler,
@@ -65,6 +67,7 @@ export function projectsModule(deps: ApiDeps) {
       .openapi(projectWorkAddRoute, projectWorkAddHandler(deps))
       .openapi(projectWorkDoneRoute, projectWorkDoneHandler(deps))
       .openapi(projectPayRoute, projectPayHandler(deps))
+      .openapi(projectRefundRoute, projectRefundHandler(deps))
       .openapi(projectPaymentWindowRoute, projectPaymentWindowHandler(deps))
       .openapi(projectPaymentEditRoute, projectPaymentEditHandler(deps))
       .openapi(projectPaymentDeleteRoute, projectPaymentDeleteHandler(deps))

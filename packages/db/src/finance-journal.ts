@@ -64,7 +64,8 @@ const j = (name: string) => sql.raw(`"j"."${name}"`);
  * задваивается»). Разовая услуга — одна строка со стоимостью и статусом оплаты (прототип finRows,
  * `src: 'svc'`): её оплаты строками журнала не бывают; «Кто внёс» у неё — исполнитель (`performer_id`).
  * Транш проекта — своя строка «Оплата по проекту» (прототип finRows, `src: 'proj'`): `svc_name` — название
- * проекта, `project_id` — проект (видимость и столбец «Проект»).
+ * проекта, `project_id` — проект (видимость и столбец «Проект»). Возврат по проекту (П9 аудита 06.12;
+ * прототип v196 finRows: `back` — «Возврат по проекту», знак «−») — та же строка с суммой меньше нуля.
  */
 const JOURNAL = sql`(
   select 'op:' || o.id::text as key, 'op' as src, o.id as ref_id, o.contractor_id, o.kind,
@@ -87,7 +88,8 @@ const JOURNAL = sql`(
     s.performer_employee_id, s.name, null::uuid
   from ${oneOffServices} s
   union all
-  select 'pt:' || pp.id::text, 'pt', pp.id, jpr.contractor_id, 'pt', 'proj', pp.paid_on, pp.amount,
+  select 'pt:' || pp.id::text, 'pt', pp.id, jpr.contractor_id, 'pt', 'proj', pp.paid_on,
+    case when pp.back then -pp.amount else pp.amount end,
     null::bigint, pp.deleted_at is not null, pp.edited, 'org', null::uuid, null::uuid, false, null::uuid,
     null::uuid, pp.note, pp.created_by, pp.created_at, pp.updated_by, pp.updated_at, null::uuid,
     jpr.name, pp.project_id
@@ -204,11 +206,11 @@ function whatOf(t: ListTexts, fee: boolean): SQL {
     else ${j('note')} end`;
 }
 
-/** Вид строки: у «Оплатил контрагент сам» — свой (прототип OP_SELF). */
-const CAT = sql<string>`case when ${j('kind')} = 'pay' and ${j('self')} then 'self' else ${j('kind')} end`;
+/** Вид строки: у «Оплатил контрагент сам» — свой (прототип OP_SELF), у возврата по проекту — `ptb` (OP_PTB). */
+const CAT = sql<string>`case when ${j('kind')} = 'pay' and ${j('self')} then 'self' when ${j('kind')} = 'pt' and ${j('amount')} < 0 then 'ptb' else ${j('kind')} end`;
 
 const catLabel = (t: ListTexts) =>
-  sql`case ${CAT} when 'self' then ${lit(t, 'money.op.self')} when 'fee' then ${lit(t, 'files.kind.fee_payment')} when 'svc' then ${lit(t, 'files.kind.one_off_service')} when 'pt' then ${lit(t, 'fin.pt.kind')} ${sql.join(
+  sql`case ${CAT} when 'self' then ${lit(t, 'money.op.self')} when 'fee' then ${lit(t, 'files.kind.fee_payment')} when 'svc' then ${lit(t, 'files.kind.one_off_service')} when 'pt' then ${lit(t, 'fin.pt.kind')} when 'ptb' then ${lit(t, 'fin.pt.back')} ${sql.join(
     ['in', 'pay', 'bonus', 'refund', 'back', 'corr', 'xfer'].map(
       (k) => sql` when ${dictLiteral(k)} then ${lit(t, `money.op.${k}`)}`,
     ),
@@ -339,7 +341,7 @@ export function finJournalColumns(o: Pick<FinJournalOptions, 't' | 'fee'>): List
       label: 'fin.j.col.amount',
       value: SIGNED,
       total: true,
-      display: sql`case when ${j('kind')} = 'svc' then '' when ${j('kind')} in ('pay', 'bonus', 'refund') and not ${j('self')} then chr(8722) when ${j('kind')} = 'corr' then case when ${j('amount')} < 0 then chr(8722) else '+' end when ${j('kind')} in ('xfer') or ${j('self')} then '' else '+' end || ${moneyText(sql`abs(${j('amount')})`)}`,
+      display: sql`case when ${j('kind')} = 'svc' then '' when ${j('kind')} in ('pay', 'bonus', 'refund') and not ${j('self')} then chr(8722) when ${j('kind')} in ('corr', 'pt') then case when ${j('amount')} < 0 then chr(8722) else '+' end when ${j('kind')} in ('xfer') or ${j('self')} then '' else '+' end || ${moneyText(sql`abs(${j('amount')})`)}`,
     },
     st: {
       type: 'enum',

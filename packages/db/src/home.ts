@@ -159,7 +159,11 @@ export async function revenueSource(
       .select({
         contractorId: projects.contractorId,
         date: projectPayments.paidOn,
-        amount: projectPayments.amount,
+        // Возврат по проекту выручку уменьшает (П9 аудита 06.12; docs/deviations.md п. Ф-3).
+        amount:
+          sql<number>`case when ${projectPayments.back} then -${projectPayments.amount} else ${projectPayments.amount} end`.mapWith(
+            Number,
+          ),
       })
       .from(projectPayments)
       .innerJoin(projects, eq(projects.id, projectPayments.projectId))

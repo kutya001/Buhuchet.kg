@@ -71,6 +71,14 @@ export const FIN_MESSAGES = {
   project_paid_full: 'Получена вся планируемая стоимость',
   project_pay_over: 'Больше остатка: осталось {amount}',
   project_pay_cancelled: 'Проект отменён: оплату по нему не записать',
+  // Возврат по проекту (ТЗ «Доработки 06.12.2026: исправления по аудиту», П9; прототип v196
+  // modules/projects.js `projBack`, modules/fin-op.js `opMax` с `back`).
+  project_back_none: 'По проекту ничего не получено',
+  project_back_over: 'Не больше полученного: {amount}',
+  op_project_back_over: 'Возврат не больше полученного по проекту: {max}',
+  // Получено по проекту не уходит ниже нуля: сначала меняют возврат (строже прототипа, docs/deviations.md п. Ф-4).
+  project_paid_negative:
+    'Получено по проекту станет меньше нуля: сначала измените или удалите возврат',
   // Бонусы сотрудников (прототип v84 и v87: modules/services.js `serviceDlg`, `bonusOutDlg`;
   // docs/deviations.md п. О-75).
   bonus_right: 'Нужно право «Списывать остаток в бонус»',

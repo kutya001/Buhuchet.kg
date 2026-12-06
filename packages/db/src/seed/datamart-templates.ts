@@ -245,13 +245,14 @@ WHERE o.cancelled_at IS NULL
 ORDER BY o.op_date, o.created_at, o.id`,
 
   // Прототип: `DM_RUN.revenue` (`revenueData`) — оплаты с датой в году: обслуживание, проекты, разовые услуги.
+  // Возврат по проекту (`back`, П9 аудита 06.12) вычитается: docs/deviations.md п. Ф-3.
   revenue: `WITH f AS (
   SELECT contractor_id, sum(amount) AS amount
   FROM fee_payments
   WHERE deleted_at IS NULL AND extract(year FROM paid_on) = :year
   GROUP BY contractor_id
 ), p AS (
-  SELECT pr.contractor_id, sum(pp.amount) AS amount
+  SELECT pr.contractor_id, sum(CASE WHEN pp.back THEN -pp.amount ELSE pp.amount END) AS amount
   FROM project_payments pp
   JOIN projects pr ON pr.id = pp.project_id
   WHERE pp.deleted_at IS NULL AND extract(year FROM pp.paid_on) = :year
@@ -280,7 +281,8 @@ ORDER BY total DESC, c.name`,
 FROM projects pr
 LEFT JOIN contractors c ON c.id = pr.contractor_id
 LEFT JOIN (
-  SELECT project_id, sum(amount) AS amount FROM project_payments WHERE deleted_at IS NULL GROUP BY project_id
+  SELECT project_id, sum(CASE WHEN back THEN -amount ELSE amount END) AS amount
+  FROM project_payments WHERE deleted_at IS NULL GROUP BY project_id
 ) pp ON pp.project_id = pr.id
 WHERE pr.starts_on BETWEEN :date_from AND :date_to
 UNION ALL

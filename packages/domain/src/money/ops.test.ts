@@ -70,6 +70,14 @@ describe('почему «Изменить» и «Удалить» нельзя (
     expect(opLock(facts({ kind: 'in', archived: true }), 'edit')).toBe('op_archived');
     expect(opLock(facts({ kind: 'refund', archived: true }), 'edit')).toBeNull();
   });
+  it('оплату по проекту у архивного меняют и удаляют при праве на проекты (П10, Н-85)', () => {
+    expect(opLock(facts({ kind: 'pt', archived: true }), 'edit')).toBeNull();
+    expect(opLock(facts({ kind: 'pt', archived: true }), 'del')).toBeNull();
+    expect(opLock(facts({ kind: 'pt', archived: true, canKind: false }), 'del')).toBe(
+      'op_view_only',
+    );
+    expect(opLock(facts({ kind: 'sp', archived: true }), 'edit')).toBe('op_archived');
+  });
   it('оплата, списание и возврат в закрытом месяце — корректирующей записью', () => {
     for (const kind of ['pay', 'bonus', 'refund'] as const)
       expect(opLock(facts({ kind, monthClosed: true }), 'del')).toBe('month_closed');
@@ -121,6 +129,11 @@ describe('предел суммы при изменении (opMax)', () => {
     const pt = opAmountLimit('pt', 50_000, { ...m, project: { plan: 120_000, paid: 80_000 } });
     expect(pt).toMatchObject({ max: 90_000, code: 'op_project_over' });
     expect(opAmountLimit('pt', 50_000, { ...m, project: { plan: null, paid: 80_000 } })).toBeNull();
+    // Возврат по проекту (П9, Н-84): не больше полученного вместе с самим возвратом.
+    expect(
+      opAmountLimit('pt', 30_000, { ...m, project: { plan: 120_000, paid: 50_000, back: true } }),
+    ).toMatchObject({ max: 80_000, code: 'op_project_back_over' });
+    expect(MONEY_MESSAGES.op_project_back_over).toContain('{max}');
   });
 });
 

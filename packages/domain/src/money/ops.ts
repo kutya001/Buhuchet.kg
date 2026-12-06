@@ -72,7 +72,9 @@ export interface OpLockFacts {
 /**
  * Почему операцию нельзя изменить (`edit`) или удалить (`del`), null — можно (прототип `opLock`):
  * удалённая; созданная системой (возврат по уточнённому расчёту); без права — только просмотр; у
- * архивного контрагента — только списание и возврат остатка с правом «Остаток при архивировании»;
+ * архивного контрагента — только списание и возврат остатка с правом «Остаток при архивировании» и
+ * оплата по проекту (ТЗ «Доработки 06.12.2026: исправления по аудиту», П10; прототип v196 `opLock`:
+ * `['bonus', 'refund', 'pt']`);
  * оплата налога, списание и возврат в закрытом месяце; часть общего поступления удаляют и меняют в
  * самом поступлении.
  */
@@ -82,7 +84,7 @@ export function opLock(f: OpLockFacts, act: 'edit' | 'del'): OpLock | null {
   if (f.kind === 'back') return 'op_system';
   const wo = isWriteOff(f.kind);
   if (!(f.canKind || (f.archived && wo && f.canArchiveRest))) return 'op_view_only';
-  if (f.archived && !wo) return 'op_archived';
+  if (f.archived && !wo && f.kind !== 'pt') return 'op_archived';
   if (closesWithMonth(f.kind) && f.monthClosed) return 'month_closed';
   if (f.kind === 'fee' && f.receiptPart) {
     if (act === 'del') return 'fee_part_delete';
@@ -95,11 +97,19 @@ export function opLock(f: OpLockFacts, act: 'edit' | 'del'): OpLock | null {
  * Предел суммы при изменении (прототип `opMax`): оплата налога — не больше денег контрагента на
  * счетах, списание и возврат — не больше свободного остатка, перевод — не больше денег контрагента на
  * счёте организации, оплата услуги — не больше её стоимости, транш — не больше планируемой стоимости
- * проекта (без неё — любая сумма). `current` — сумма операции сейчас; остальные суммы — без неё.
+ * проекта (без неё — любая сумма), возврат по проекту — не больше полученного по нему вместе с самим
+ * возвратом (прототип v196 `opMax`: `projPaid + a`). `current` — сумма операции сейчас; остальные суммы —
+ * без неё.
  */
 export type OpLimit = {
   max: Tyiyn;
-  code: 'op_pay_over' | 'op_free_over' | 'op_xfer_over' | 'op_service_over' | 'op_project_over';
+  code:
+    | 'op_pay_over'
+    | 'op_free_over'
+    | 'op_xfer_over'
+    | 'op_service_over'
+    | 'op_project_over'
+    | 'op_project_back_over';
   params: Record<string, string>;
 } | null;
 
@@ -116,8 +126,11 @@ export function opAmountLimit(
     self?: boolean;
     /** Разовая услуга: стоимость и получено по ней. */
     service?: { amount: Tyiyn; paid: Tyiyn };
-    /** Проект транша: планируемая стоимость (null — не задана) и получено по нему. */
-    project?: { plan: Tyiyn | null; paid: Tyiyn };
+    /**
+     * Проект транша: планируемая стоимость (null — не задана), получено по нему (возвраты вычтены) и
+     * возврат ли это (`back`).
+     */
+    project?: { plan: Tyiyn | null; paid: Tyiyn; back?: boolean };
   },
 ): OpLimit {
   const som = formatSomWithUnit;
@@ -136,6 +149,10 @@ export function opAmountLimit(
   if (kind === 'sp' && m.service) {
     const max = m.service.amount - (m.service.paid - current);
     return { max, code: 'op_service_over', params: { max: som(max) } };
+  }
+  if (kind === 'pt' && m.project?.back) {
+    const max = m.project.paid + current;
+    return { max, code: 'op_project_back_over', params: { max: som(max) } };
   }
   if (kind === 'pt' && m.project?.plan) {
     const max = m.project.plan - (m.project.paid - current);

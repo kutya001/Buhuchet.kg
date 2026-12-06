@@ -73,6 +73,14 @@ export const PROJECTS_TEXTS = {
     section: S,
   },
   'proj.cancel.ok': { ru: 'Отменить проект', section: S },
+  // «Отменить проект?» у проекта с оплатами (П9 аудита 06.12; прототип v196 `projCancel`).
+  'proj.cancel.got': { ru: 'По проекту получено {amount}.', section: S },
+  'proj.cancel.got_text': {
+    ru: 'Если деньги возвращаете контрагенту — оформите возврат, тогда «Получено» уменьшится.',
+    section: S,
+  },
+  'proj.cancel.keep': { ru: 'Не отменять', section: S },
+  'proj.cancel.no_back': { ru: 'Отменить без возврата', section: S },
   'proj.step.title': { ru: 'Перевести проект в «{status}»?', section: S },
   'proj.step.text': {
     ru: 'Проект «{name}»: {from} → {to}. Это попадёт в историю статусов.',
@@ -224,11 +232,25 @@ export const PROJECTS_TEXTS = {
   'proj.hist.pay': { ru: 'Оплата {amount}', section: S },
   'proj.hist.pay_note': { ru: 'Оплата {amount} ({note})', section: S },
   'fin.pt.kind': { ru: 'Оплата по проекту', section: S },
+  // Возврат по проекту (П9 аудита 06.12; прототип v196 `projBack`, OP_PTB).
+  'fin.pt.back': { ru: 'Возврат по проекту', section: S },
+  'proj.back.act': { ru: 'Возврат по проекту', section: S },
+  'proj.back.title': { ru: 'Возврат по проекту', section: S },
+  'proj.back.got': { ru: 'Получено по проекту {amount}', section: S },
+  'proj.back.note_ph': { ru: 'Например: проект отменён, вернули аванс', section: S },
+  'proj.back.ok': { ru: 'Оформить возврат', section: S },
+  'proj.back.done': { ru: 'Возврат по проекту записан', section: S },
+  'proj.pays.back': { ru: 'возврат', section: S },
+  'proj.pays.open_back': { ru: 'Открыть возврат', section: S },
+  'proj.hist.back': { ru: 'Возврат по проекту {amount}', section: S },
+  'proj.hist.back_note': { ru: 'Возврат по проекту {amount}: {note}', section: S },
   'fin.pt.received': { ru: 'Проект: получено', section: S },
   'fin.pt.received_of': { ru: '{paid} из {plan}', section: S },
   'fin.pt.source': { ru: 'Проект «{name}»', section: S },
   'fin.pt.open': { ru: 'Открыть оплату по проекту', section: S },
   'fin.del.cons.pt': { ru: '«Получено» по проекту уменьшится.', section: S },
+  // Удаление возврата «Получено» увеличивает (прототип v196 пишет «уменьшится»; docs/deviations.md п. Ф-3).
+  'fin.del.cons.ptb': { ru: '«Получено» по проекту увеличится.', section: S },
   'fin.j.col.proj': { ru: 'Проект', section: S },
   'cp.card.tab.projects': { ru: 'Проекты', section: S },
   // Поле «Проект» формы задачи и карточка задачи (прототип tasks.js `taskDlg`, `openTask`).
