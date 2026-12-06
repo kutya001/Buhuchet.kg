@@ -14,7 +14,7 @@ import {
   type HistoryValue,
   type ServicePeriod,
 } from '@buhuchet/domain';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../client';
 import {
@@ -257,19 +257,44 @@ export async function seedDemoContractors(
   const baseRows = rows.flatMap(({ c }) =>
     c.bases.map((baseCode) => ({ orgId, contractorId: contractorId(c), baseCode })),
   );
+  // Номер ставки — по её месту в списке контрагента. Прототип v197 поставил ставки 2025 года первыми,
+  // и у прежних ставок место сдвинулось: на стенде (`seed --update`) ставка с той же датой начала уже
+  // есть под старым номером — её не досоздаём, а новая ставка, чей номер занят, берёт номер по дате.
+  const seededTariffs = rows.length
+    ? await db
+        .select({
+          id: contractorTariffs.id,
+          contractorId: contractorTariffs.contractorId,
+          validFrom: contractorTariffs.validFrom,
+        })
+        .from(contractorTariffs)
+        .where(
+          inArray(
+            contractorTariffs.contractorId,
+            rows.map(({ c }) => contractorId(c)),
+          ),
+        )
+    : [];
+  const takenIds = new Set(seededTariffs.map((t) => t.id));
+  const takenStarts = new Set(seededTariffs.map((t) => `${t.contractorId}:${t.validFrom}`));
   const tariffRows = rows.flatMap(({ c }) =>
-    c.tariffs.map((t, i) => ({
-      id: demoId('tariff', `${c.id}:${i}`),
-      orgId,
-      contractorId: contractorId(c),
-      // Сомы прототипа — в тыйыны.
-      amount: Math.round(t.amount * 100),
-      period: t.per,
-      validFrom: `${t.from}-01`,
-      note: t.note,
-      createdBy: user(t.by),
-      createdAt: new Date(`${t.at}T00:00:00+06:00`),
-    })),
+    c.tariffs
+      .map((t, i) => {
+        const byPlace = demoId('tariff', `${c.id}:${i}`);
+        return {
+          id: takenIds.has(byPlace) ? demoId('tariff', `${c.id}:${t.from}`) : byPlace,
+          orgId,
+          contractorId: contractorId(c),
+          // Сомы прототипа — в тыйыны.
+          amount: Math.round(t.amount * 100),
+          period: t.per,
+          validFrom: `${t.from}-01`,
+          note: t.note,
+          createdBy: user(t.by),
+          createdAt: new Date(`${t.at}T00:00:00+06:00`),
+        };
+      })
+      .filter((t) => !takenStarts.has(`${t.contractorId}:${t.validFrom}`)),
   );
   if (extra.length) await db.insert(contractorGkedExtra).values(extra).onConflictDoNothing();
   if (benefitRows.length) {

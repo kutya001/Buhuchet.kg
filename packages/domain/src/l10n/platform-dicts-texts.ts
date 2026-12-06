@@ -143,6 +143,7 @@ const SYSTEM_TEXTS = {
   'pdicts.tpl.label.tg_today': { ru: 'Telegram: в день срока', section: S },
   'pdicts.tpl.label.tg_over': { ru: 'Telegram: просрочка', section: S },
   'pdicts.tpl.label.tg_pay': { ru: 'Telegram: срок оплаты налога', section: S },
+  'pdicts.tpl.label.tg_no_sum': { ru: 'Telegram: укажите сумму к уплате', section: S },
   'pdicts.tpl.label.tg_conf_wait': { ru: 'Telegram: сдача ждёт подтверждения', section: S },
   'pdicts.tpl.label.tg_fix': { ru: 'Telegram: возврат «На исправление»', section: S },
   'pdicts.tpl.label.tg_week': { ru: 'Telegram: еженедельная сводка', section: S },

@@ -39,10 +39,11 @@ for t in db['tables']:
         if c['type'] not in db['types'] and c['type'] not in enums:
             errors.append(f'{col}: тип {c["type"]} не описан ни в types, ни в enums')
         # Поле-статус — со списком значений в enums, а не только текстом в описании (доработки 29.11.2026, блок 4);
-        # исключение — коды любой шкалы статусов (шкала задаётся отдельным полем)
+        # исключения — коды любой шкалы статусов (шкала задаётся отдельным полем) и переключатель «да/нет»
+        # (org_settings.in_work_status, доработки 05.12.2026)
         n = c['name']
         if (n in ('status', 'state') or n.endswith(('_status', '_state'))) and c['type'] not in enums \
-                and where not in STATUS_ANY_SCALE:
+                and c['type'] != 'boolean' and where not in STATUS_ANY_SCALE:
             errors.append(f'{col}: поле-статус без списка значений — опишите его в enums и укажите тип')
         if 'fk' in c:
             to_table, to_col = c['fk'].split('.')

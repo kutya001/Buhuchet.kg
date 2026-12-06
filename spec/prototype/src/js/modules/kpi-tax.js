@@ -22,9 +22,9 @@ function kTaxSoc(c,ms,fot,emp){const s=sfState(c);const tf=s&&(s.cur||s.auto.t);
   const pnRate=tf&&tf.id==='pvtpki'?5:pctNum((((pnT&&pnT.guide&&pnT.guide.rates)||[])[0]||{}).rate||'10 %')||10;
   if(!tf)return {err:'Тариф Соцфонда не определён — укажите его в карточке контрагента, тогда появится расчёт взносов'};
   const tot=pctNum(tf.total),wk=(tf.parts||[]).find(p=>/^работник/i.test(p.payer)),wr=wk?pctNum(wk.rate):0;
-  const cap=tf.cap&&tf.cap.base?parseNum(String(tf.cap.base).replace(/[^\d,.]/g,''))||0:0;let sf=0,pn=0,capped=false;
-  ms.forEach((m,j)=>{const f=fot.vals[j];if(f==null)return;const e=emp?emp.vals[j]:null;let b=f;if(cap&&e>0&&f>cap*e){b=cap*e;capped=true}sf+=b*tot/100;pn+=Math.max(0,f-b*wr/100)*pnRate/100});
-  return {tf,wr,pnRate,sf:Math.round(sf),pn:Math.round(pn),capped,cap}}
+  const cap=tf.cap&&tf.cap.base?parseNum(String(tf.cap.base).replace(/[^\d,.]/g,''))||0:0;let sf=0,pn=0,capped=false;const noEmp=[];
+  ms.forEach((m,j)=>{const f=fot.vals[j];if(f==null)return;const e=emp?emp.vals[j]:null;let b=f;if(cap&&f>0&&!(e>0))noEmp.push(m);if(cap&&e>0&&f>cap*e){b=cap*e;capped=true}sf+=b*tot/100;pn+=Math.max(0,f-b*wr/100)*pnRate/100});
+  return {tf,wr,pnRate,sf:Math.round(sf),pn:Math.round(pn),capped,cap,noEmp}}
 // Ставка налога с выручки без строк по ставкам: налог с продаж — из назначения, отчисления ПВТ — из назначения или 1 %
 function kRevPct(r){const a=assignOfT(CPM[r.cp],r.t)||{};if(r.t==='nds')return '';if(a.rate&&/\d/.test(a.rate))return a.rate;return r.t==='pvt'?'1 %':''}
 function kTaxFld(r,id){return kTaxAny(r)?`<div class="fld full ktx" data-ktx="${id}">${kTaxHtml(r)}</div>`:''}
@@ -82,7 +82,7 @@ function kTaxHtml0(r){const c=CPM[r.cp],ms=kRepMs(r),need=kTaxNeed(r),ed=kCanEdi
   const go=ktxGo;
   if(main==='fot'){const x=kTaxSoc(c,ms,B,kTaxBase(c,'emp',ms));if(x.err)return h+`<div class="ktx-row hint" style="margin:0">${ic('alert','sm')}<span class="grow">${esc(x.err)}</span></div></div>`;
     return h+`${ipS?'<div class="ktx-h" style="margin:0"><b>Сотрудники</b></div>':''}<div class="ktx-row"><span class="grow">Подоходный налог ≈ <b>${som(x.pn)}</b><span class="hint" style="margin:0">${x.pnRate} % от ФОТ за вычетом взносов работника ${String(x.wr).replace('.',',')} %; стандартный вычет и вычеты на иждивенцев не учтены</span></span></div>
-      <div class="ktx-row"><span class="grow">Страховые взносы ≈ <b>${som(x.sf)}</b><span class="hint" style="margin:0">тариф ${esc(sfShort(x.tf))} · ${esc(x.tf.total)} от ФОТ${ipS?' — только по сотрудникам':''}${x.capped?`; база ограничена ${fmtM(x.cap,false)} сом на работника`:''}</span></span>${go('soc',ipS&&ipsChk(r)&&!ipsCalc(r).err?'Подставить в сумму вместе со взносом ИП':'Подставить в сумму')}</div></div>`}
+      <div class="ktx-row"><span class="grow">Страховые взносы ≈ <b>${som(x.sf)}</b><span class="hint" style="margin:0">тариф ${esc(sfShort(x.tf))} · ${esc(x.tf.total)} от ФОТ${ipS?' — только по сотрудникам':''}${x.capped?`; база ограничена ${fmtM(x.cap,false)} сом на работника`:''}${x.noEmp&&x.noEmp.length?`<br>Предел базы не применён: нет численности за ${x.noEmp.map(m=>ymLabel(m).toLowerCase()).join(', ')}`:''}</span></span>${go('soc',ipS&&ipsChk(r)&&!ipsCalc(r).err?'Подставить в сумму вместе со взносом ИП':'Подставить в сумму')}</div></div>`}
   const ls=taxLines(r);
   if(ls.length===1)return h+`<div class="ktx-row"><span class="grow">${esc(ls[0].label)}: выручка <b>${som(B.sum)}</b> → налог ≈ <b>${som(lineTax(B.sum,ls[0].pct))}</b></span>${go('l0','Подставить выручку')}</div></div>`;
   if(ls.length>1)return h+`<div class="ktx-row"><span class="grow">Выручка за период — <b>${som(B.sum)}</b>. Строк по ставкам несколько: подставьте выручку в нужную строку, налог посчитается сам</span></div><div class="ktx-row">${ls.map((l,k)=>go('l'+k,'В «'+l.label+'»')).join('')}</div></div>`;
