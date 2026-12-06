@@ -809,6 +809,11 @@ export const KPI_TEXTS = {
   'kpi.tax.contrib': { ru: 'Страховые взносы ≈ {sum}', section: S },
   'kpi.tax.contrib_hint': { ru: 'тариф {tariff} · {total} от ФОТ', section: S },
   'kpi.tax.contrib_cap': { ru: '; база ограничена {cap} сом на работника', section: S },
+  // П12 аудита 06.12 (прототип v196 kTaxHtml: `noEmp`).
+  'kpi.tax.no_headcount': {
+    ru: 'Предел базы не применён: нет численности за {months}',
+    section: S,
+  },
   'kpi.tax.line': { ru: '{label}: выручка {revenue} → налог ≈ {tax}', section: S },
   'kpi.tax.lines': {
     ru: 'Выручка за период — {revenue}. Строк по ставкам несколько: подставьте выручку в нужную строку, налог посчитается сам',

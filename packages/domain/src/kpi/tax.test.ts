@@ -75,11 +75,34 @@ describe('подоходный налог и взносы по ФОТ (прот�
     const cases = oracle.soc.filter((c) => c.tariff !== null);
     expect(cases.length).toBeGreaterThan(20);
     for (const c of cases) {
-      expect(
-        socfundTax({ tariff: tariffOf(c.tariff!), rateText, fot: c.fot, emp: c.emp }),
-        `${c.tariff} ${JSON.stringify(c.fot)} ${JSON.stringify(c.emp)}`,
-      ).toEqual(c.expected);
+      // Месяцы без численности (П12) эталон не содержит: без `months` их нет.
+      const { noHeadcount, ...rest } = socfundTax({
+        tariff: tariffOf(c.tariff!),
+        rateText,
+        fot: c.fot,
+        emp: c.emp,
+      });
+      expect(rest, `${c.tariff} ${JSON.stringify(c.fot)} ${JSON.stringify(c.emp)}`).toEqual(
+        c.expected,
+      );
+      expect(noHeadcount).toEqual([]);
     }
+  });
+
+  it('П12 (Н-87): предел базы не применён — все месяцы с ФОТ без численности (прототип v196 `noEmp`)', () => {
+    const ms = ['2026-07', '2026-08', '2026-09'] as const;
+    const fot = [10_000_000, 0, 20_000_000];
+    const tariff = tariffOf('spino');
+    expect(socfundTax({ tariff, rateText, fot, emp: null, months: ms }).noHeadcount).toEqual([
+      '2026-07',
+      '2026-09',
+    ]);
+    expect(
+      socfundTax({ tariff, rateText, fot, emp: [3, null, 0], months: ms }).noHeadcount,
+    ).toEqual(['2026-09']);
+    expect(socfundTax({ tariff, rateText, fot, emp: [3, 1, 2], months: ms }).noHeadcount).toEqual(
+      [],
+    );
   });
 
   it('ставка подоходного налога: из «Налогов и ставок», пусто — 10 %, у тарифа ПВТ / ПКИ — 5 %', () => {

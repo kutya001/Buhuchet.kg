@@ -99,6 +99,11 @@ export interface SocfundTax {
   capped: boolean;
   /** Предельная база на работника в месяц, тыйыны; 0 — предела у тарифа нет. */
   cap: Tyiyn;
+  /**
+   * Месяцы с ФОТ, где предел базы не применён: численность не внесена (П12 аудита 06.12; прототип v196
+   * `noEmp`); у тарифа без предела — пусто.
+   */
+  noHeadcount: YearMonth[];
 }
 
 /**
@@ -115,6 +120,8 @@ export function socfundTax(input: {
   fot: readonly (IndicatorValue | null)[];
   /** Численность по месяцам; null — показателя с отметкой «Численность» нет. */
   emp: readonly (IndicatorValue | null)[] | null;
+  /** Месяцы значений `fot` по порядку — для `noHeadcount`. */
+  months?: readonly YearMonth[];
 }): SocfundTax {
   const { tariff } = input;
   const incomeRate =
@@ -130,10 +137,13 @@ export function socfundTax(input: {
   let contributions = 0;
   let incomeTax = 0;
   let capped = false;
+  const noHeadcount: YearMonth[] = [];
   input.fot.forEach((value, j) => {
     if (value === null) return;
     const fot = value / 100;
     const people = input.emp ? (input.emp[j] ?? null) : null;
+    const month = input.months?.[j];
+    if (capSom && fot > 0 && !(people !== null && people > 0) && month) noHeadcount.push(month);
     let base = fot;
     if (capSom && people !== null && people > 0 && fot > (capSom * people) / 100) {
       base = (capSom * people) / 100;
@@ -149,6 +159,7 @@ export function socfundTax(input: {
     workerRate,
     capped,
     cap: Math.round(capSom * 100),
+    noHeadcount,
   };
 }
 
@@ -198,6 +209,8 @@ export function taxResult(input: {
   };
   rateLines: readonly { key: string; label: string; pct: string }[];
   assignmentRate: string | null;
+  /** Месяцы базы по порядку (подсказка «нет численности за <месяц>»). */
+  months?: readonly YearMonth[];
 }): TaxResult {
   const { main } = input;
   if (!main) return { kind: 'no_indicator' };
@@ -216,6 +229,7 @@ export function taxResult(input: {
         rateText: input.socfund!.rateText,
         fot: main.base.values,
         emp: input.socfund!.emp?.values ?? null,
+        months: input.months,
       }),
     };
   }

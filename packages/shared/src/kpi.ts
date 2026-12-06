@@ -539,6 +539,8 @@ export const KpiTaxResult = z.discriminatedUnion('kind', [
     workerRate: z.number(),
     capped: z.boolean(),
     cap: Money,
+    /** Месяцы, где предел базы не применён: нет численности (П12 аудита 06.12). */
+    noHeadcount: z.array(YearMonth),
     /** Ключи строк «Подоходный налог» и «Страховые взносы» окна; нет обеих — сумма идёт в итог. */
     incomeKey: z.string().nullable(),
     contributionsKey: z.string().nullable(),
