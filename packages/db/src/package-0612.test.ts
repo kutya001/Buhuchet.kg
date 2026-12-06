@@ -238,7 +238,7 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
           tx.insert(moneyOperations).values({
             orgId: a.orgId,
             contractorId: cp.moved,
-            kind: 'out',
+            kind: 'refund',
             amount: 10_000,
             opDate: '2026-12-06',
             holderKind: 'org',
