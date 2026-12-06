@@ -837,4 +837,40 @@ test.describe('Этап 2: форма контрагента', () => {
       'Со следующего месяца',
     ]);
   });
+
+  test('(аудит 06.12, Н-20) «Сохранить контрагента» дважды подряд: уходит один запрос, контрагент один', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    await asOwner(page.request, baseURL);
+    const form = await openForm(page);
+    const inn = await fillMain(page, form, { gked: '47.11.0' });
+    await toSection(form, 2, isMobile);
+    await regimeField(form).selectOption('РЕЖ-01');
+    await toSection(form, 3, isMobile);
+    const responsible = form.locator('[data-cp-field="responsible"]');
+    if (!(await responsible.inputValue())) await responsible.selectOption({ index: 1 });
+    const fee = form.locator('[data-cp-field="fee"]');
+    if ((await fee.count()) && !(await fee.inputValue())) await fee.fill('5000');
+
+    let creates = 0;
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/contractors') creates += 1;
+    });
+    // Два нажатия подряд, до ответа проверки ГКЭД: второе не должно отправить второй запрос.
+    await form.locator('[data-cp-save]').evaluate((b: HTMLButtonElement) => {
+      b.click();
+      b.click();
+    });
+    await expectCreated(page, form);
+    expect(creates).toBe(1);
+    const filters = encodeURIComponent(JSON.stringify({ inn: { type: 'text', q: inn } }));
+    const list = (await (
+      await page.request.get(`/api/contractors?size=all&filters=${filters}`)
+    ).json()) as {
+      items: unknown[];
+    };
+    expect(list.items).toHaveLength(1);
+  });
 });

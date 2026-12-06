@@ -1,5 +1,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, hire, openCardFold, signIn, tabRow, uniqueLogin } from './helpers';
+import {
+  defaultResponsible,
+  DEMO_PASSWORD,
+  hire,
+  openCardFold,
+  openSearch,
+  signIn,
+  tabRow,
+  uniqueLogin,
+} from './helpers';
 import { asOwner, assign, newContractor } from './reports';
 
 // Аудит 06.12.2026, этап 2, поток Э — экраны как в прототипе (Н-17, Н-91, Н-92, Н-94…Н-97, Н-103, Н-104).
@@ -8,6 +17,9 @@ import { asOwner, assign, newContractor } from './reports';
 // запуск и проект (ПК и телефон).
 
 const PASSWORD = 'Свой-пароль-e2e-1';
+
+const uniqueWord = (prefix: string) =>
+  `${prefix} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** Новый главный бухгалтер демо-организации входит в браузере (свои виды списков — по умолчанию). */
 async function signInAsNewChief(page: Page, origin: string) {
@@ -30,17 +42,8 @@ async function shownColumns(page: Page): Promise<string[]> {
     .evaluateAll((ths) => ths.map((th) => th.getAttribute('data-column') ?? ''));
 }
 
-/** Высоты строк таблицы списка: строка в одну линию — у всех одна высота. */
-async function rowHeights(page: Page): Promise<number[]> {
-  const grid = page.locator('[data-grid][data-view="table"]').first();
-  await expect(grid.locator('tbody [data-id]').first()).toBeVisible();
-  return grid
-    .locator('tbody tr[data-id]')
-    .evaluateAll((trs) => trs.map((tr) => Math.round(tr.getBoundingClientRect().height)));
-}
-
 test.describe('Аудит 06.12, этап 2: экраны как в прототипе', () => {
-  test('(аудит 06.12, Н-96, Н-97, Н-104, Н-95) столбцы «Задач», «Сотрудников» и «Аналитики» по умолчанию, «0» на вкладке', async ({
+  test('(аудит 06.12, Н-96, Н-97, Н-104) столбцы «Задач», «Сотрудников» и «Аналитики» по умолчанию', async ({
     page,
     baseURL,
     isMobile,
@@ -53,8 +56,6 @@ test.describe('Аудит 06.12, этап 2: экраны как в протот
     // Н-96: «Задачи» — задача, контрагент, исполнитель, срок, статус (прототип `SHOW['tasks-']`).
     await page.goto('/app/tasks/all');
     expect(await shownColumns(page)).toEqual(['title', 'cp', 'exec', 'date', 'status']);
-    // Н-95: у «Моих» нового сотрудника — «0», а не пусто.
-    await expect(tabRow(page).getByRole('tab', { name: /Мои/ })).toContainText('0');
 
     // Н-97: «Сотрудники» — контрагентов и просрочено считает сервер.
     await page.goto('/app/staff/list');
@@ -72,6 +73,20 @@ test.describe('Аудит 06.12, этап 2: экраны как в протот
     expect((await shownColumns(page)).sort()).toEqual(['cp', 'debt', 'fee', 'feeCh', 'total']);
   });
 
+  test('(аудит 06.12, Н-95) у вкладок «Задач» и «Проектов» без записей — «0»', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await signInAsNewChief(page, origin);
+    // У нового сотрудника своих задач и проектов нет: число вкладки — «0», а не пусто (прототип `t.count!=null`).
+    await page.goto('/app/tasks/all');
+    for (const name of [/^Мои/, /^Поставленные мной/])
+      await expect(tabRow(page).getByRole('tab', { name }).first()).toContainText('0');
+    await page.goto('/app/projects/all');
+    await expect(tabRow(page).getByRole('tab', { name: /^Мои/ }).first()).toContainText('0');
+  });
+
   test('(аудит 06.12, Н-94) строки «Контрагентов», «Задач» и «Проектов» — в одну линию', async ({
     page,
     baseURL,
@@ -80,13 +95,69 @@ test.describe('Аудит 06.12, этап 2: экраны как в протот
     test.skip(isMobile, 'строки таблицы — на ПК');
     const origin = new URL(baseURL!).origin;
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    const api = page.request;
+    const word = uniqueWord('Строка');
+    const me = await defaultResponsible(api);
+    // Свои записи: в каждом списке одна «длинная» (длинное название, «срок прошёл») и одна обычная.
+    await newContractor(api, origin, {
+      name: `ОсОО «${word} ${'очень длинное название '.repeat(6)}»`,
+    });
+    await newContractor(api, origin, { name: `ОсОО «${word}»` });
+    const options = (await (await api.get('/api/tasks/form-options')).json()) as {
+      categories: { code: string }[];
+    };
+    for (const dueDate of ['2026-01-05', '2099-12-30']) {
+      const res = await api.post('/api/tasks', {
+        headers: { origin },
+        data: {
+          title: `${word} ${dueDate}`,
+          description: '',
+          categoryCode: options.categories[0]!.code,
+          contractorId: null,
+          executorEmployeeId: me,
+          term: 'day',
+          dueDate,
+          needFile: false,
+          confirm: false,
+        },
+      });
+      expect(res.status(), await res.text()).toBe(201);
+    }
+    const cp = await newContractor(api, origin);
+    for (const endsOn of ['2026-01-31', '2099-12-31']) {
+      const res = await api.post('/api/projects', {
+        headers: { origin },
+        data: {
+          contractorId: cp.id,
+          status: 'in_progress',
+          name: `${word} ${endsOn}`,
+          startsOn: '2026-01-01',
+          endsOn,
+          description: '',
+          plan: null,
+          members: [me],
+          lead: me,
+        },
+      });
+      expect(res.status(), await res.text()).toBe(201);
+    }
+
     for (const path of ['/app/cps/all', '/app/tasks/all', '/app/projects/all']) {
       await page.goto(path);
-      const heights = await rowHeights(page);
-      // Плашки «нет ответственного», «срок прошёл», «День / Месяц» не переносят строку: высоты равны
-      // (последняя строка — без нижней границы, на 1 px ниже).
+      await (await openSearch(page)).fill(word);
+      const rows = page
+        .locator('[data-grid][data-view="table"]')
+        .first()
+        .locator('tbody tr[data-id]');
+      await expect(rows).toHaveCount(2);
+      if (path === '/app/tasks/all') await expect(rows.locator('[data-overdue]')).toHaveCount(1);
+      if (path === '/app/projects/all') await expect(rows.getByText('срок прошёл')).toHaveCount(1);
+      const heights = await rows.evaluateAll((trs) =>
+        trs.map((tr) => Math.round(tr.getBoundingClientRect().height)),
+      );
+      // Длинное название и плашка «срок прошёл» не переносят строку: высоты равны (допуск 1 px — граница).
       expect(
-        Math.max(...heights) - Math.min(...heights),
+        Math.abs(heights[0]! - heights[1]!),
         `${path}: ${heights.join(', ')}`,
       ).toBeLessThanOrEqual(1);
     }
@@ -113,8 +184,9 @@ test.describe('Аудит 06.12, этап 2: экраны как в протот
     const origin = new URL(baseURL!).origin;
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
     await page.goto('/app/home/today');
-    await expect(page.locator('[data-cal-filters]').first()).toContainText('Фильтры');
-    await expect(page.locator('[data-cal-reset]').first()).toContainText('Сбросить');
+    // Подпись была в DOM и раньше, но скрыта на телефоне: проверяем, что её видно.
+    await expect(page.locator('[data-cal-filters]').first().getByText('Фильтры')).toBeVisible();
+    await expect(page.locator('[data-cal-reset]').first().getByText('Сбросить')).toBeVisible();
   });
 
   test('(аудит 06.12, Н-17) «Ставки и сроки»: запись изменили — «Перечитать» берёт свежие данные', async ({
@@ -157,5 +229,39 @@ test.describe('Аудит 06.12, этап 2: экраны как в протот
     await expect(notice).toBeHidden();
     await expect(dialog.getByLabel('Примечание')).toHaveValue('Изменено в другом окне');
     await expect(save).toBeEnabled();
+  });
+
+  test('(аудит 06.12, Н-19) «Ставки и сроки отчётов»: второй вид не сохранился — окно называет сохранённый', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = await asOwner(page.request, baseURL);
+    const cp = await newContractor(page.request, origin);
+    for (const reportTypeCode of ['soc', 'nds'])
+      await assign(page.request, origin, {
+        contractorId: cp.id,
+        reportTypeCode,
+        fromMonth: '2026-07-01',
+      });
+    await page.goto(`/app/cps/all?contractor=${cp.id}`);
+    const card = page.getByRole('dialog').filter({ has: page.locator('[data-cp-card]') });
+    await openCardFold(card, 'asg');
+    // «Ставки» — в заголовке раздела «Сдаёт отчёты».
+    await card.locator('[data-cp-rates]').click();
+    const dialog = page.getByRole('dialog', { name: 'Ставки и сроки отчётов' });
+    for (const code of ['soc', 'nds'])
+      await dialog.locator(`[data-rates-fixed="${code}"]`).fill('1500');
+
+    // Виды сохраняются по одному: второй запрос обрывается.
+    let patches = 0;
+    await page.route('**/api/assignments/*', async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      patches += 1;
+      return patches === 2 ? route.abort('failed') : route.fallback();
+    });
+    await dialog.locator('[data-rates-ok]').click();
+    await expect(dialog.getByRole('alert')).toContainText(/^Сохранено: \S+\. Не сохранено — \S+: /);
+    expect(patches).toBe(2);
+    await page.unroute('**/api/assignments/*');
   });
 });

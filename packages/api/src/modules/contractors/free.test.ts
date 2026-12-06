@@ -22,8 +22,10 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Свободн�
   let f: Fixture;
   let owner: string;
   let acc: string;
+  let senior: string;
   let cpOwn = '';
   let cpOther = '';
+  let cpForeign = '';
 
   const list = async (cookie: string, query = '') => {
     const res = await apiRequest(f.app, 'GET', `/api/contractors?size=all${query}`, cookie);
@@ -36,19 +38,20 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Свободн�
   beforeAll(async () => {
     f = await createStaffFixture();
     await seedAllPlatformDictionaries(f.t.admin.db);
-    [owner, acc] = await Promise.all([
+    [owner, acc, senior] = await Promise.all([
       signIn(f.app, 'owner-a', TEST_PASSWORD),
       signIn(f.app, 'acc-a', TEST_PASSWORD),
+      signIn(f.app, 'senior-a', TEST_PASSWORD),
     ]);
     await f.t.admin.db
       .update(schema.orgSettings)
       .set({ features: { taxpay: true } })
       .where(eq(schema.orgSettings.orgId, f.a.orgId));
-    const contractor = async (inn: string, responsible: string) => {
+    const contractor = async (inn: string, responsible: string, orgId = f.a.orgId) => {
       const [row] = await f.t.admin.db
         .insert(schema.contractors)
         .values({
-          orgId: f.a.orgId,
+          orgId,
           name: `ОсОО «Остаток ${inn}»`,
           inn,
           phone: '+996505890076',
@@ -62,8 +65,10 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Свободн�
     };
     cpOwn = await contractor('03744097409001', f.people['acc-a']!.employeeId);
     cpOther = await contractor('03744097409002', f.people['chief-a']!.employeeId);
-    const money = (contractorId: string, amount: number, holder: string) => ({
-      orgId: f.a.orgId,
+    // Чужая организация: свой контрагент Б с деньгами — в список и в суммы А не попадает.
+    cpForeign = await contractor('03744097409003', f.people['acc-b']!.employeeId, f.b.orgId);
+    const money = (contractorId: string, amount: number, holder: string, orgId = f.a.orgId) => ({
+      orgId,
       contractorId,
       kind: 'in' as const,
       amount,
@@ -77,6 +82,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Свободн�
       .values([
         money(cpOwn, 500_000, f.people['acc-a']!.employeeId),
         money(cpOther, 100_000, f.people['chief-a']!.employeeId),
+        money(cpForeign, 900_000, f.people['acc-b']!.employeeId, f.b.orgId),
       ]);
     // Неоплаченный налог 2 000 сом у своего: свободно 3 000 из 5 000.
     await f.t.admin.db.insert(schema.reports).values({
@@ -101,6 +107,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Свободн�
     const items = await list(owner);
     expect(freeOf(items, cpOwn)).toBe(300_000);
     expect(freeOf(items, cpOther)).toBe(100_000);
+    expect(items.some((r) => r.id === cpForeign)).toBe(false);
     const sorted = await list(owner, '&sort=free.desc');
     expect(sorted.map((r) => r.id).slice(0, 2)).toEqual([cpOwn, cpOther]);
     const filters = encodeURIComponent(JSON.stringify({ free: { type: 'num', from: 200_000 } }));
@@ -117,6 +124,32 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Свободн�
         expect(freeOf(items, cpOwn)).toBe(300_000);
         expect(items.some((r) => r.id === cpOther)).toBe(true);
         expect(freeOf(items, cpOther)).toBeNull();
+        // Сортировка и фильтр — по тому же значению: скрытое не поднимает чужого и не проходит отбор.
+        const sorted = await list(acc, '&sort=free.desc');
+        expect(sorted[0]?.id).toBe(cpOwn);
+        const filters = encodeURIComponent(JSON.stringify({ free: { type: 'num', from: 1 } }));
+        expect((await list(acc, `&filters=${filters}`)).map((r) => r.id)).toEqual([cpOwn]);
+      },
+    );
+  });
+
+  it('без права «Деньги контрагентов» значений нет: фильтр по столбцу — 400', async () => {
+    await withRoleScopes(
+      f.t.admin.db,
+      f.people['senior-a']!.employeeId,
+      { cps: 'all' },
+      async () => {
+        const items = await list(senior);
+        expect(items.some((r) => r.id === cpOwn)).toBe(true);
+        expect(items.every((r) => r.free == null)).toBe(true);
+        const filters = encodeURIComponent(JSON.stringify({ free: { type: 'num', from: 1 } }));
+        const res = await apiRequest(
+          f.app,
+          'GET',
+          `/api/contractors?size=all&filters=${filters}`,
+          senior,
+        );
+        expect(res.status).toBe(400);
       },
     );
   });

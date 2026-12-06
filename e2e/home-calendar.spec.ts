@@ -248,4 +248,35 @@ test.describe('«Главная» → «Календарь»', () => {
     await win.locator('[data-window-close]').click();
     await expect(win).toBeHidden();
   });
+
+  test('(аудит 06.12, Н-22) окно повтора: задачи повтора не загрузились — причина и «Повторить», после него — повтор', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await orgWithTypes(page.request, origin);
+    const title = uniqueWord('Повтор не загрузился');
+    await stoppedSeries(page.request, origin, title);
+    // Задачи повтора отвечают ошибкой сервера (и на автоматический повтор запроса), пока сервер «не починили».
+    let broken = true;
+    await page.route('**/api/task-series/*/tasks', (route) =>
+      broken
+        ? route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: { code: 'internal', message: 'Ошибка сервера' } }),
+          })
+        : route.fallback(),
+    );
+    await page.goto('/app/home/today');
+    const box = page.locator('[data-home-wait]');
+    await box.locator('[data-home-wait-row="series_stopped"]').filter({ hasText: title }).click();
+    const win = page.getByRole('dialog').filter({ has: page.locator('[data-cal-ser-window]') });
+    await expect(win.locator('[data-cal-ser-failed]')).toBeVisible({ timeout: 10_000 });
+    broken = false;
+    await win.locator('[data-cal-ser-retry]').click();
+    await expect(win.locator('[data-cal-ser-failed]')).toHaveCount(0);
+    await expect(win).toContainText(title);
+    await page.unroute('**/api/task-series/*/tasks');
+  });
 });
