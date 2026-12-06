@@ -511,6 +511,21 @@ test.describe('Этап 2: проекты контрагентов', () => {
     await expect(card).toContainText(/Получено\s*30\s000\sсом/);
     await expect(card.locator('[data-pt-row]').filter({ hasText: 'возврат' })).toHaveCount(1);
     expect(await paidNow()).toBe(3_000_000);
+    // Окно возврата → «Удалить»: что станет с «Получено» — для возврата свой текст (прототип v200);
+    // «Отмена» ничего не меняет.
+    await card.locator('[data-pt-row]').filter({ hasText: 'возврат' }).click();
+    const backWin = page.getByRole('dialog').filter({ has: page.locator('[data-pt-window]') });
+    await backWin.locator('[data-fin-more]').click();
+    await page.getByRole('menuitem', { name: 'Удалить' }).click();
+    const del = page.getByRole('dialog').filter({ has: page.locator('[data-pt-delete]') });
+    await expect(del).toContainText(
+      '«Получено» по проекту увеличится, остаток к получению уменьшится.',
+    );
+    await del.getByRole('button', { name: 'Отмена' }).click();
+    await expect(del).toBeHidden();
+    await backWin.getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await expect(backWin).toBeHidden();
+    expect(await paidNow()).toBe(3_000_000);
     await cardTab(page, card, isMobile, 'История');
     await expect(card).toContainText(
       /Возврат по проекту 20\s000\sсом: Клиент отказался от части работ/,

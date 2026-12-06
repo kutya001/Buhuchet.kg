@@ -732,8 +732,11 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
       .select({ plan: projects.plan })
       .from(projects)
       .where(eq(projects.id, demo('project', 'p1')));
+    // Возврат по проекту — минусом, как в шаблоне (прототип v200).
     const [pay] = await db.admin.db
-      .select({ paid: sql<string>`coalesce(sum(${projectPayments.amount}), 0)` })
+      .select({
+        paid: sql<string>`coalesce(sum(case when ${projectPayments.back} then -${projectPayments.amount} else ${projectPayments.amount} end), 0)`,
+      })
       .from(projectPayments)
       .where(
         and(
@@ -775,6 +778,54 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(r.rows).toHaveLength(nProjects + nServices);
     const dates = r.objs.map((x) => x.date as string);
     expect(dates).toEqual([...dates].sort());
+  });
+
+  it('возврат по проекту (аудит 06.12, Н-84; прототип v200): «Выручка по контрагентам» и «Проекты и разовые услуги» вычитают его из оплаченного — как «Аналитика» на «Главной»', async () => {
+    const [project] = await db.admin.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(eq(projects.orgId, b.orgId));
+    const revenue = async () =>
+      (await run('revenue', { year: '2026' }, b.orgId)).objs.find((x) => x.contractor_id === bCp)!;
+    const projectRow = async () =>
+      (
+        await run('projects-services', { date_from: '2026-10-01', date_to: '2026-10-31' }, b.orgId)
+      ).objs.find((x) => x.name === 'Проект Б')!;
+    const before = await revenue();
+    expect(await projectRow()).toMatchObject({ cost: 200_000, paid: 50_000, debt: 150_000 });
+    const [back] = await db.admin.db
+      .insert(projectPayments)
+      .values({
+        orgId: b.orgId,
+        projectId: project!.id,
+        amount: 20_000,
+        paidOn: '2026-10-20',
+        back: true,
+      })
+      .returning({ id: projectPayments.id });
+    try {
+      const after = await revenue();
+      expect(num(after.proj) - num(before.proj)).toBe(-20_000);
+      expect(num(after.total) - num(before.total)).toBe(-20_000);
+      const source = await withOrgContext(
+        db.app.db,
+        { orgId: b.orgId, userId: b.ownerUserId },
+        (tx) => revenueSource(tx, { scope: undefined, today: TODAY, from: 2026, to: 2026 }),
+      );
+      const home = revenueRows(source.contractors, source.payments, 2026, TODAY).find(
+        (x) => x.id === bCp,
+      )!;
+      expect([num(after.fee), num(after.proj), num(after.svc), num(after.total)]).toEqual([
+        home.fee,
+        home.proj,
+        home.svc,
+        home.total,
+      ]);
+      expect(await projectRow()).toMatchObject({ cost: 200_000, paid: 30_000, debt: 170_000 });
+    } finally {
+      // Другие тесты читают организацию Б без возврата.
+      await db.admin.db.delete(projectPayments).where(eq(projectPayments.id, back!.id));
+    }
   });
 
   it('«Показатели контрагентов по месяцам»: значения как их вводят (в базе — сотые), единица показателя', async () => {

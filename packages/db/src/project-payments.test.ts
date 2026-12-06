@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext, type OrgContext } from './context';
 import { createContractor, type ContractorFields } from './contractors';
 import { finSummary, listFinJournalPage, type FinJournalOptions } from './finance-journal';
+import { fileLinkKey, fileLinkLabels } from './file-links';
 import { kbDoneFacts } from './kb';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import { revenueSource } from './home';
@@ -428,6 +429,18 @@ describe.skipIf(!databaseAvailable())('Оплаты по проекту — тр
     });
     const row = (await journal()).rows.find((x) => x.id === r)!;
     expect(row).toMatchObject({ src: 'pt', amount: som(4_000), signed: -som(4_000) });
+    // Подпись ссылки файла: у возврата — вид «Возврат по проекту», у транша вида нет (прототип v200
+    // `fLinkRecs`, `x.back`).
+    const back = { kind: 'project_payment', id: r } as const;
+    const tranche = { kind: 'project_payment', id: t } as const;
+    const labels = await inA((tx) => fileLinkLabels(tx, [back, tranche]));
+    expect(labels.get(fileLinkKey(back))).toMatchObject({
+      op: 'back',
+      amount: som(4_000),
+      name: 'Возврат',
+      parentId: id,
+    });
+    expect(labels.get(fileLinkKey(tranche))).toMatchObject({ op: null, amount: som(10_000) });
     const [hist] = await db.admin.db
       .select({ changes: auditLog.changes })
       .from(auditLog)
