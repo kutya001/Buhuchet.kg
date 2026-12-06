@@ -2,6 +2,7 @@ import {
   asBotMessage,
   CODE_KINDS,
   OUTBOX_ERROR_MAX,
+  OUTBOX_BOT_STOPPED,
   OUTBOX_UNDELIVERABLE,
   RecordChangedError,
   type NotifyKind,
@@ -58,10 +59,32 @@ export async function enqueueTelegram(
   now?: Date,
 ): Promise<string[]> {
   if (!messages.length) return [];
+  // Бот остановлен (ТЗ «Доработки 06.12.2026», П15; аудит Н-46): сотруднику, заблокировавшему бота, в
+  // очередь не ставится — до «Запустить». Сообщения в общий чат фирмы (`group`) это не касается.
+  const personal = [...new Set(messages.filter((m) => m.kind !== 'group').map((m) => m.userId))];
+  const stopped = personal.length
+    ? new Set(
+        (
+          await tx
+            .select({ userId: telegramLinks.userId, chatId: telegramLinks.chatId })
+            .from(telegramLinks)
+            .where(
+              and(
+                inArray(telegramLinks.userId, personal),
+                sql`${telegramLinks.botStoppedAt} is not null`,
+              ),
+            )
+        ).map((r) => `${r.userId} ${r.chatId}`),
+      )
+    : new Set<string>();
+  const queued = messages.filter(
+    (m) => m.kind === 'group' || !stopped.has(`${m.userId} ${m.chatId}`),
+  );
+  if (!queued.length) return [];
   const rows = await tx
     .insert(telegramOutbox)
     .values(
-      messages.map((m, i) => ({
+      queued.map((m, i) => ({
         orgId: sql`app.current_org_id()`,
         userId: m.userId,
         chatId: m.chatId,
@@ -70,7 +93,7 @@ export async function enqueueTelegram(
         dedupeKey: m.dedupeKey ?? null,
         payload: m.message ?? null,
         // Порядок отправки — порядок списка: каждое следующее сообщение на миллисекунду позже, последнее — `now`.
-        ...(now ? { nextAt: new Date(now.getTime() - (messages.length - 1 - i)) } : {}),
+        ...(now ? { nextAt: new Date(now.getTime() - (queued.length - 1 - i)) } : {}),
       })),
     )
     .onConflictDoNothing({ target: telegramOutbox.dedupeKey })
@@ -102,17 +125,22 @@ export async function claimOutbox(
   o: { now: Date; limit: number; leaseSeconds: number; ids?: readonly string[] },
 ): Promise<ClaimedOutbox[]> {
   if (o.ids && !o.ids.length) return [];
-  // Получатель отвязал или сменил Telegram, его заблокировали — строка не уходит в прежний чат. Строка в
+  // Получатель отвязал или сменил Telegram, его заблокировали, он остановил бота (Н-46) — строка не уходит
+  // в прежний чат. Строка в
   // общий чат фирмы (вид `group`, задача Т8) уходит, пока группа подключена к организации и бот в ней.
   await tx
     .update(telegramOutbox)
-    .set({ status: 'error', lastError: OUTBOX_UNDELIVERABLE })
+    .set({
+      status: 'error',
+      // Остановил бота — своя подпись в журнале (Н-46), иначе «отвязал, сменил или заблокирован».
+      lastError: sql`case when ${telegramOutbox.kind} <> 'group' and exists (select 1 from ${telegramLinks} where ${telegramLinks.userId} = ${telegramOutbox.userId} and ${telegramLinks.chatId} = ${telegramOutbox.chatId} and ${telegramLinks.botStoppedAt} is not null) then ${OUTBOX_BOT_STOPPED} else ${OUTBOX_UNDELIVERABLE} end`,
+    })
     .where(
       and(
         eq(telegramOutbox.status, 'pending'),
         lte(telegramOutbox.nextAt, o.now),
         o.ids ? inArray(telegramOutbox.id, [...o.ids]) : undefined,
-        sql`case when ${telegramOutbox.kind} = 'group' then not exists (select 1 from ${telegramGroups} where ${telegramGroups.orgId} = ${telegramOutbox.orgId} and ${telegramGroups.chatId} = ${telegramOutbox.chatId} and ${telegramGroups.goneAt} is null) else not exists (select 1 from ${telegramLinks} inner join ${users} on ${users.id} = ${telegramLinks.userId} where ${telegramLinks.userId} = ${telegramOutbox.userId} and ${telegramLinks.chatId} = ${telegramOutbox.chatId} and not ${users.blocked}) end`,
+        sql`case when ${telegramOutbox.kind} = 'group' then not exists (select 1 from ${telegramGroups} where ${telegramGroups.orgId} = ${telegramOutbox.orgId} and ${telegramGroups.chatId} = ${telegramOutbox.chatId} and ${telegramGroups.goneAt} is null) else not exists (select 1 from ${telegramLinks} inner join ${users} on ${users.id} = ${telegramLinks.userId} where ${telegramLinks.userId} = ${telegramOutbox.userId} and ${telegramLinks.chatId} = ${telegramOutbox.chatId} and ${telegramLinks.botStoppedAt} is null and not ${users.blocked}) end`,
       ),
     );
   // Сначала — по порядку очереди: строки блокируются здесь, порядок отправки — этот же (сообщения одного
@@ -176,10 +204,15 @@ export async function claimOutbox(
     }));
 }
 
-/** Итог попытки: отправлено, повторить в такой момент или окончательная ошибка. */
+/**
+ * Итог попытки: отправлено, повторить в такой момент, окончательная ошибка или «отложено» — Telegram
+ * попросил подождать (429) или строку не успели отправить после такой просьбы: попытка не засчитывается
+ * (аудит 06.12.2026, Н-48).
+ */
 export type OutboxOutcome =
   | { id: string; result: 'sent'; at: Date; messageId?: number }
   | { id: string; result: 'retry'; at: Date; error: string }
+  | { id: string; result: 'defer'; at: Date; error?: string }
   | { id: string; result: 'error'; error: string };
 
 /** Записать итоги попыток. */
@@ -199,7 +232,15 @@ export async function finishOutbox(tx: Tx, outcomes: readonly OutboxOutcome[]): 
               nextAt: o.at,
               lastError: o.error.slice(0, OUTBOX_ERROR_MAX),
             }
-          : { status: 'error' as const, lastError: o.error.slice(0, OUTBOX_ERROR_MAX) };
+          : o.result === 'defer'
+            ? {
+                status: 'pending' as const,
+                nextAt: o.at,
+                // Попытку засчитал `claimOutbox` — здесь она возвращается.
+                tries: sql`greatest(${telegramOutbox.tries} - 1, 0)`,
+                ...(o.error !== undefined ? { lastError: o.error.slice(0, OUTBOX_ERROR_MAX) } : {}),
+              }
+            : { status: 'error' as const, lastError: o.error.slice(0, OUTBOX_ERROR_MAX) };
     await tx.update(telegramOutbox).set(set).where(eq(telegramOutbox.id, o.id));
   }
 }
@@ -402,4 +443,62 @@ export async function saveNotifySettings(
     changes: [{ field: 'notify', from: input.from, to: input.to }],
   });
   return getNotifySettings(tx, input.userId);
+}
+
+/**
+ * Журнал отправок: удалить отправленные, ошибки и устаревшие строки, записанные раньше `before`
+ * (аудит 06.12.2026, Н-49; функция `app.telegram_outbox_cleanup`, строки всех организаций и платформы).
+ * Возвращает, сколько удалено.
+ */
+export async function cleanupTelegramOutbox(db: Db, before: Date): Promise<number> {
+  const [row] = await db.execute<{ n: number }>(
+    sql`select app.telegram_outbox_cleanup(${before.toISOString()}::timestamptz) as n`,
+  );
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * «Устарело» (аудит 06.12.2026, Н-47; функция этапа 0 `app.telegram_outbox_expire`): строки «Ожидает»,
+ * ждавшие дольше суток (организация заблокирована, бот отключён), больше не отправляются. Только без
+ * пользователя и организации в контексте — из контекста функция ничего не меняет; момент — не позже часов
+ * базы (функция берёт меньший). Возвращает, сколько строк устарело.
+ */
+export async function expireTelegramOutbox(db: Db, now: Date): Promise<number> {
+  const [row] = await db.execute<{ n: number }>(
+    sql`select app.telegram_outbox_expire(${now.toISOString()}::timestamptz) as n`,
+  );
+  return Number(row?.n ?? 0);
+}
+
+/** Времена задач «каждые 5 минут» одной организации (`jobOrgTimes`). */
+export interface JobOrgTimes {
+  orgId: string;
+  /** «Час напоминаний» «ЧЧ:ММ»; пусто — нет строки настроек (по умолчанию 09:00). */
+  digestAt: string | null;
+  /** Время строк «К оплате» и «Оплата за обслуживание» «ЧЧ:ММ»; пусто — по умолчанию. */
+  payAt: string | null;
+  feeAt: string | null;
+  /** С `seriesSince` были события повторов задач (поставлена, закончилась, остановлена). */
+  series: boolean;
+}
+
+/**
+ * Все организации с временами задач «каждые 5 минут» одним запросом (аудит 06.12.2026, Н-51; функция
+ * `app.job_org_times`): задача открывает транзакцию только тем, кому пора.
+ */
+export async function jobOrgTimes(db: Db, seriesSince: Date): Promise<JobOrgTimes[]> {
+  const rows = await db.execute<{
+    org_id: string;
+    digest_at: string | null;
+    pay_at: string | null;
+    fee_at: string | null;
+    series: boolean;
+  }>(sql`select * from app.job_org_times(${seriesSince.toISOString()}::timestamptz)`);
+  return rows.map((r) => ({
+    orgId: r.org_id,
+    digestAt: r.digest_at,
+    payAt: r.pay_at,
+    feeAt: r.fee_at,
+    series: r.series,
+  }));
 }

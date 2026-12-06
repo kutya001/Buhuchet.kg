@@ -8,9 +8,13 @@ import {
   createManualReport,
   enqueueTelegram,
   listOutbox,
+  releaseRateLimit,
   schema,
+  setTelegramBotState,
+  takeRateLimit,
   withOrgContext,
 } from '@buhuchet/db';
+import { OUTBOX_SEND_LEASE } from '@buhuchet/domain';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { ApiError, NotifySettingsResponse, Task, TaskList, TaskSummary } from '@buhuchet/shared';
 import { eq } from 'drizzle-orm';
@@ -25,7 +29,7 @@ import {
   signIn,
   TEST_PASSWORD,
 } from '../../testing';
-import { telegramSendJob } from './outbox';
+import { sendQueue, telegramSendJob } from './outbox';
 import { telegramRemindersJob } from './reminders';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
@@ -274,7 +278,68 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
     ).toBe(400);
   });
 
-  it('очередь: 429 — повтор через паузу Telegram, постоянная ошибка — сразу «Ошибка», после 5 попыток — «Ошибка»', async () => {
+  it('очередь разбирает один отправитель: занят — строки ждут; разные чаты — одновременно, в чате — по порядку (Н-48, Н-50)', async () => {
+    const queue = (rows: [number, string][]) =>
+      withOrgContext(f.t.app.db, { orgId: f.a.orgId, kind: 'job' }, (tx) =>
+        enqueueTelegram(
+          tx,
+          rows.map(([chatId, text]) => ({
+            userId: chatId === CHAT.owner ? f.a.ownerUserId : f.people['acc-a']!.userId,
+            chatId,
+            kind: 'reminders' as const,
+            text,
+          })),
+          clock.now(),
+        ),
+      );
+    const [first] = await queue([
+      [CHAT.owner, 'Владельцу 1'],
+      [CHAT.owner, 'Владельцу 2'],
+      [CHAT.acc, 'Бухгалтеру 1'],
+      [CHAT.owner, 'Владельцу 3'],
+    ]);
+    // Другой отправитель (следующая минута расписания) ещё работает — этот ничего не берёт.
+    const lease = await takeRateLimit(f.t.app.db, OUTBOX_SEND_LEASE, 'all');
+    if (!lease.ok) throw new Error('отправитель занят');
+    try {
+      const before = tg.sent.length;
+      expect(await sendQueue(deps, { pause: noPause })).toEqual({ sent: 0, failed: [] });
+      expect(tg.sent.length).toBe(before);
+    } finally {
+      await releaseRateLimit(f.t.app.db, OUTBOX_SEND_LEASE, 'all', lease.ticket);
+    }
+
+    // Пауза ждёт, пока не начнётся отправка в другой чат: значит, чаты идут одновременно.
+    const waits: number[] = [];
+    // Пока чат ждёт секунду до следующего сообщения, итог предыдущего уже записан: по номеру сообщения
+    // бот принимает нажатие кнопки сразу после прихода («Кнопка устарела» не отвечает).
+    const firstAtPause: string[] = [];
+    expect(
+      await sendQueue(deps, {
+        pause: async (ms) => {
+          waits.push(ms);
+          if (ms > 500) {
+            const row = (await inA((tx) => listOutbox(tx))).find((r) => r.id === first);
+            firstAtPause.push(row!.status);
+          }
+        },
+      }),
+    ).toEqual({ sent: 4, failed: [] });
+    expect(firstAtPause[0]).toBe('sent');
+    expect(to(CHAT.owner).slice(-3)).toEqual(['Владельцу 1', 'Владельцу 2', 'Владельцу 3']);
+    expect(to(CHAT.acc).at(-1)).toBe('Бухгалтеру 1');
+    const last = tg.sent.slice(-4).map((m) => m.chatId);
+    // Бухгалтер получает сообщение раньше третьего сообщения владельцу.
+    expect(last.indexOf(CHAT.acc)).toBeLessThan(last.lastIndexOf(CHAT.owner));
+    // Сообщения одного чата — с паузой около секунды.
+    expect(waits.some((ms) => ms > 500)).toBe(true);
+    // Отправитель отпустил: следующий запуск снова может взять.
+    const next = await takeRateLimit(f.t.app.db, OUTBOX_SEND_LEASE, 'all');
+    expect(next.ok).toBe(true);
+    if (next.ok) await releaseRateLimit(f.t.app.db, OUTBOX_SEND_LEASE, 'all', next.ticket);
+  });
+
+  it('очередь: 429 — повтор через паузу Telegram без засчитанной попытки (Н-48), постоянная ошибка — сразу «Ошибка», после 5 попыток — «Ошибка»', async () => {
     const job = telegramSendJob(noPause);
     const queue = (text: string) =>
       withOrgContext(f.t.app.db, { orgId: f.a.orgId, kind: 'job' }, (tx) =>
@@ -287,6 +352,8 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
     const row = async (id: string) => (await inA((tx) => listOutbox(tx))).find((r) => r.id === id)!;
 
     const [slow] = await queue('Пауза от Telegram');
+    // Следующая строка того же чата после 429 не отправляется и попытку не тратит (аудит 06.12.2026, Н-48).
+    const [next] = await queue('После паузы');
     tg.failNext({
       ok: false,
       errorCode: 429,
@@ -294,18 +361,22 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
       retryAfterSeconds: 30,
       permanent: false,
     });
+    const before = tg.sent.length;
     await job.run(deps, clock.now());
+    expect(tg.sent.length).toBe(before);
     expect(await row(slow!)).toMatchObject({
       status: 'pending',
-      tries: 1,
+      tries: 0,
       lastError: '429: Too Many Requests',
     });
+    expect(await row(next!)).toMatchObject({ status: 'pending', tries: 0 });
     await job.run(deps, clock.now());
-    expect((await row(slow!)).tries).toBe(1);
+    expect((await row(slow!)).tries).toBe(0);
     clock.advance(30_000);
     await job.run(deps, clock.now());
-    expect(await row(slow!)).toMatchObject({ status: 'sent', tries: 2 });
-    expect(to(CHAT.owner).at(-1)).toBe('Пауза от Telegram');
+    expect(await row(slow!)).toMatchObject({ status: 'sent', tries: 1 });
+    expect(await row(next!)).toMatchObject({ status: 'sent', tries: 1 });
+    expect(to(CHAT.owner).slice(-2)).toEqual(['Пауза от Telegram', 'После паузы']);
 
     const [blocked] = await queue('Бот заблокирован');
     tg.failNext({
@@ -316,6 +387,13 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
     });
     await job.run(deps, clock.now());
     expect(await row(blocked!)).toMatchObject({ status: 'error', tries: 1 });
+    // 403 — человек заблокировал бота: «Бот остановлен» (П15, аудит Н-46), в очередь ему больше не
+    // ставится. Он нажал «Запустить» — дальше как обычно.
+    try {
+      expect(await queue('Пока бот остановлен')).toEqual([]);
+    } finally {
+      await setTelegramBotState(f.t.app.db, CHAT.owner, false);
+    }
 
     const [flaky] = await queue('Сбой сети');
     for (let n = 1; n <= 5; n++) {

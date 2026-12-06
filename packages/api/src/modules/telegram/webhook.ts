@@ -46,6 +46,7 @@ import type { AppEnv } from '../../env';
 import { apiError } from '../../errors';
 import { serverTexts } from '../l10n/texts';
 import { botText, sendCodeMessage, sendNow, sendSecurityNotice } from './bot';
+import { botStateChanged } from './bot-stopped';
 import { clientStart, clientText } from './client';
 import { leadTgStart } from './lead-link';
 import { clientCodeCommand } from './client/code';
@@ -71,6 +72,12 @@ const IncomingFile = z.object({
   file_id: z.string().min(1).max(256),
   file_name: z.string().max(1024).optional(),
   file_size: z.number().int().nonnegative().optional(),
+});
+
+/** Человек заблокировал бота или запустил снова (`my_chat_member` личного чата; аудит Н-46). */
+const PrivateMember = z.object({
+  chat: z.object({ id: z.number().int().positive(), type: z.literal('private') }),
+  new_chat_member: z.object({ status: z.string().max(32) }),
 });
 
 /**
@@ -530,6 +537,20 @@ async function handleUpdate<R>(
     failed(deps, track, err, 'Telegram: обновление из группы не обработано');
     return ok;
   }
+  // Человек заблокировал бота или нажал «Запустить» (личный чат, `my_chat_member`): «Бот остановлен»
+  // (П15, аудит Н-46). Сбой не роняет вебхук.
+  const member = PrivateMember.safeParse(update.my_chat_member);
+  if (member.success) {
+    const status = member.data.new_chat_member.status;
+    if (status === 'kicked' || status === 'member') {
+      try {
+        await botStateChanged(deps, member.data.chat.id, status === 'kicked');
+      } catch (err) {
+        failed(deps, track, err, 'Telegram: отметка «бот остановлен» не изменена');
+      }
+    }
+    return ok;
+  }
   const message = PrivateMessage.safeParse(update.message);
   if (!message.success || message.data.from?.is_bot) return ok;
   const data = message.data;
@@ -541,6 +562,14 @@ async function handleUpdate<R>(
   };
 
   const command = text === null ? null : parseStartCommand(text);
+  // «/start» — «Запустить» в боте: бот снова работает у всех привязок этого чата (П15, аудит Н-46).
+  if (command) {
+    try {
+      await botStateChanged(deps, chat.id, false);
+    } catch (err) {
+      failed(deps, track, err, 'Telegram: отметка «бот остановлен» не снята');
+    }
+  }
   if (!command) {
     if (text !== null) {
       // Telegram контрагента (поток К): «Отключить» от клиента, подключившего чат к контрагенту.

@@ -19,6 +19,7 @@ import {
   type Translate,
 } from '@buhuchet/domain';
 import type { Job } from '../../deps';
+import { DIGEST_AT_DEFAULT, dueOrgIds } from '../../jobs/due-orgs';
 import { scopeSqlOf } from '../contractors/common';
 import { serverTexts } from '../l10n/texts';
 import { putBell, type BellPut } from './bell';
@@ -77,7 +78,9 @@ export const bellDayJob: Job = {
     const tr: Translate = (key, params) => formatText(t(key), params);
     const failed: string[] = [];
     let put = 0;
-    for (const orgId of await orgIds(ctx.db)) {
+    // Только тем, чей час напоминаний пришёлся на этот запуск (аудит 06.12.2026, Н-51).
+    const due = await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.digestAt ?? DIGEST_AT_DEFAULT, slot));
+    for (const orgId of due) {
       try {
         put += await withOrgContext(ctx.db, { orgId, kind: 'job' }, async (tx) => {
           const day = cpNoticeDay(await bellDigestTime(tx), slot);

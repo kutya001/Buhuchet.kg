@@ -7,7 +7,7 @@ import {
   messageTemplates,
   productionCalendarEntries,
   readTelegramGroup,
-  telegramChat,
+  telegramChatsFor,
   telegramDigestOrgs,
   orgSubscriptionClosed,
   withOrgContext,
@@ -65,7 +65,7 @@ import type { Job, JobContext } from '../../deps';
 import { refreshOrgWidgets } from './widget';
 import { scopeSqlOf } from '../contractors/common';
 import { serverTexts } from '../l10n/texts';
-import { sendOrgOutbox, type Pause } from './outbox';
+import { sendQueue, type Pause } from './outbox';
 import { botReportNames, botReportRow, botSiteUrl, reportTableTexts } from './staff-view';
 
 /*
@@ -73,8 +73,9 @@ import { botReportNames, botReportRow, botSiteUrl, reportTableTexts } from './st
  * docs/decisions.md, п. Б-5): каждую минуту задача спрашивает базу, каким организациям пора — время
  * сводки из «Моей организации» по их часовому поясу наступило, «Напоминания в Telegram» включены, есть
  * привязанный Telegram, а за этот день ещё не собрано. Для такой организации в одной транзакции —
- * отметка дня, данные, одно сообщение каждому, у кого есть что сказать (ключ «человек + день»), и сразу
- * отправка. Повторный запуск в тот же день ничего не добавляет.
+ * отметка дня, данные, одно сообщение каждому, у кого есть что сказать (ключ «человек + день»); собранное
+ * всеми организациями сразу уходит одним отправителем очереди (аудит 06.12.2026, Н-50). Повторный запуск
+ * в тот же день ничего не добавляет.
  *
  * Следом за сообщением дня — сообщения с кнопками (поток Т, задача Т2; прототип v97 `tgStaffList`): по
  * одному на каждый свой несданный отчёт из напоминания, сначала самые срочные, не больше 10 («В работе»,
@@ -279,9 +280,14 @@ export async function buildDailyReminders(
     return debts;
   };
   const out: OutboxMessage[] = [];
+  // Привязанные Telegram получателей — одним запросом (аудит 06.12.2026, Н-52).
+  const chats = await telegramChatsFor(
+    tx,
+    messages.map((m) => byEmployee.get(m.employeeId)!.userId),
+  );
   for (const m of messages) {
     const e = byEmployee.get(m.employeeId)!;
-    const chat = await telegramChat(tx, e.userId);
+    const chat = chats.get(e.userId);
     if (!chat) continue;
     const key = `reminders:${e.userId}:${day}`;
     // Сообщение дня: с отчётами — таблицами по разделам, простой текст — прежние строки; под таблицами
@@ -585,7 +591,6 @@ export function telegramRemindersJob(baseUrl: string, pause?: Pause): Job {
           });
           if (n === null) continue;
           queued += n;
-          if (n) await sendOrgOutbox(ctx, orgId, pause ? { pause } : {});
           // Виджеты «Мои отчёты на неделю» (задача Т9) — свежий список без нового сообщения. Сбой
           // обновления не отменяет напоминаний: они уже в очереди.
           try {
@@ -601,7 +606,20 @@ export function telegramRemindersJob(baseUrl: string, pause?: Pause): Job {
           );
         }
       }
-      if (queued) ctx.logger.info({ job: 'telegram.reminders', queued }, 'напоминания за день');
+      if (queued) {
+        ctx.logger.info({ job: 'telegram.reminders', queued }, 'напоминания за день');
+        // Собранное всех организаций уходит одним отправителем очереди: разные чаты одновременно, в
+        // пределах Telegram (аудит 06.12.2026, Н-50). Занят — разошлёт тот, кто занял, или следующая
+        // минута расписания.
+        try {
+          const { failed: unsent } = await sendQueue(ctx, pause ? { pause } : {});
+          if (unsent.length) {
+            ctx.logger.warn({ job: 'telegram.reminders', unsent }, 'напоминания отправит очередь');
+          }
+        } catch (err) {
+          ctx.logger.warn({ job: 'telegram.reminders', err }, 'напоминания отправит очередь');
+        }
+      }
       if (failed.length) {
         throw new Error(`telegram.reminders: не собраны напоминания организаций: ${failed.length}`);
       }

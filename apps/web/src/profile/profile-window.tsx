@@ -240,10 +240,22 @@ function TelegramBox({
       <Box title={t('profile.tg')}>
         {telegram ? (
           <>
+            {/* «Бот остановлен» (П15, аудит Н-46; прототип v196 profile.js `TG_STOP_TXT`). */}
+            {telegram.stopped ? (
+              <div data-telegram-stopped="">
+                <Note tone="warn">{t('staff.telegram.stopped_note')}</Note>
+              </div>
+            ) : null}
             <div className="flex flex-wrap items-center gap-2.5">
-              <Pill tone="ok" icon="check">
-                {t('profile.tg_linked')}
-              </Pill>
+              {telegram.stopped ? (
+                <Pill tone="caution" icon="alert">
+                  {t('staff.telegram.stopped')}
+                </Pill>
+              ) : (
+                <Pill tone="ok" icon="check">
+                  {t('profile.tg_linked')}
+                </Pill>
+              )}
               <span className={MONO_CLASS}>{telegram.name}</span>
               <div className="grow" />
               <button

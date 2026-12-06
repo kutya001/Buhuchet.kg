@@ -5,8 +5,13 @@ import {
   notifyKindLocked,
   notifyKindsFor,
   notifyOn,
+  OUTBOX_CHAT_GAP_MS,
+  OUTBOX_GAP_MS,
   OUTBOX_KINDS,
+  OUTBOX_TOO_MANY_SECONDS,
+  outboxPacer,
   outboxRetryDelaySeconds,
+  outboxTooMany,
   withNotifyKind,
   withNotifyMode,
   type NotifySettings,
@@ -68,5 +73,33 @@ describe('подписи типов сообщений журнала Админ
     const texts: Record<string, { ru: string }> = UI_TEXTS;
     expect(OUTBOX_KINDS.filter((k) => !texts[`telegram.kind.${k}`])).toEqual([]);
     expect(texts['telegram.kind.alert']?.ru).toBe('Сбой в работе сайта');
+  });
+});
+
+describe('пределы Telegram при отправке очереди (аудит 06.12.2026, Н-48)', () => {
+  it('один чат — не чаще раза в секунду, всего — с шагом 40 мс; одновременные получают разные моменты', () => {
+    const p = outboxPacer();
+    expect(p.reserve(1, 1000)).toBe(1000);
+    expect(p.reserve(2, 1000)).toBe(1000 + OUTBOX_GAP_MS);
+    expect(p.reserve(1, 1000)).toBe(1000 + OUTBOX_CHAT_GAP_MS);
+    expect(p.reserve(3, 1000)).toBe(1000 + OUTBOX_CHAT_GAP_MS + OUTBOX_GAP_MS);
+    // Время ушло вперёд — ждать нечего.
+    expect(p.reserve(4, 10_000)).toBe(10_000);
+    expect(p.heldUntil).toBe(0);
+  });
+
+  it('просьба Telegram подождать держит все чаты до срока; более ранняя просьбу не укорачивает', () => {
+    const p = outboxPacer({ gapMs: 0, chatGapMs: 0 });
+    p.holdUntil(5000);
+    p.holdUntil(3000);
+    expect(p.heldUntil).toBe(5000);
+    expect(p.reserve(1, 1000)).toBe(5000);
+  });
+
+  it('«слишком часто» — только 429: срок от Telegram, без срока — 5 секунд', () => {
+    expect(outboxTooMany({ ok: false, errorCode: 429, retryAfterSeconds: 2.5 })).toBe(3);
+    expect(outboxTooMany({ ok: false, errorCode: 429 })).toBe(OUTBOX_TOO_MANY_SECONDS);
+    expect(outboxTooMany({ ok: false, errorCode: 502, retryAfterSeconds: 9 })).toBeNull();
+    expect(outboxTooMany({ ok: true })).toBeNull();
   });
 });

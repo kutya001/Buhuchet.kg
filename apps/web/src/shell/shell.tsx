@@ -85,6 +85,7 @@ import {
   type ShellAccess,
 } from './modules';
 import { useTabSub } from './tab-sub';
+import { MaintenanceBar } from './maintenance-bar';
 import { OfflineBar } from './offline-bar';
 import { MemFullHost, SubClosedScreen, SubRenewBar } from './sub-lock';
 import { menuDot, useTabCounts, withTabCounts } from './tab-counts';
@@ -860,6 +861,7 @@ function ShellPage({
                 />
               )}
               <OfflineBar />
+              <MaintenanceBar />
               <SubRenewBar access={access} />
               {staffLock ? (
                 <SubClosedScreen />

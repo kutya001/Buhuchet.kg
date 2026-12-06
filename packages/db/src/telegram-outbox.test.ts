@@ -1,23 +1,34 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { OUTBOX_UNDELIVERABLE, RecordChangedError } from '@buhuchet/domain';
+import { OUTBOX_BOT_STOPPED, OUTBOX_UNDELIVERABLE, RecordChangedError } from '@buhuchet/domain';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from './context';
 import { readHistory } from './history';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import {
+  auditLog,
   orgSettings,
+  orgTelegramNotices,
   telegramDigestDays,
   telegramNotifySettings,
   telegramOutbox,
   users,
 } from './schema';
-import { createTelegramLinkToken, useTelegramLink } from './telegram';
+import {
+  createTelegramLinkToken,
+  setTelegramBotState,
+  telegramChat,
+  telegramChatsFor,
+  useTelegramLink,
+} from './telegram';
 import {
   claimOutbox,
+  cleanupTelegramOutbox,
   enqueueTelegram,
+  expireTelegramOutbox,
   finishOutbox,
   getNotifySettings,
+  jobOrgTimes,
   listOutbox,
   logTelegram,
   markDigestDay,
@@ -338,5 +349,258 @@ describe.skipIf(!databaseAvailable())('Журнал отправок и очер
     expect(
       (await telegramDigestOrgs(t.app.db, new Date('2026-10-30T04:00:00Z'))).map((r) => r.orgId),
     ).toEqual([a.orgId]);
+  });
+
+  it('отложенная после 429 строка: попытка не засчитывается, строка ждёт срок (аудит 06.12.2026, Н-48)', async () => {
+    const message = { userId: a.ownerUserId, chatId: 5001, kind: 'reminders' as const };
+    const now = new Date();
+    const [id] = await withOrgContext(t.app.db, ctxA(), (tx) =>
+      enqueueTelegram(tx, [{ ...message, text: 'Отложить' }], now),
+    );
+    const [claimed] = await withOrgContext(t.app.db, ctxA(), (tx) =>
+      claimOutbox(tx, { now, limit: 10, leaseSeconds: 120, ids: [id!] }),
+    );
+    expect(claimed!.tries).toBe(1);
+    const later = new Date(now.getTime() + 30_000);
+    await withOrgContext(t.app.db, ctxA(), (tx) =>
+      finishOutbox(tx, [{ id: id!, result: 'defer', at: later, error: '429: Too Many Requests' }]),
+    );
+    const row = async () =>
+      (await withOrgContext(t.app.db, ctxA(), (tx) => listOutbox(tx))).find((r) => r.id === id);
+    expect(await row()).toMatchObject({
+      status: 'pending',
+      tries: 0,
+      lastError: '429: Too Many Requests',
+    });
+    // До срока строку не взять, после — снова первая попытка.
+    expect(
+      await withOrgContext(t.app.db, ctxA(), (tx) =>
+        claimOutbox(tx, { now, limit: 10, leaseSeconds: 120, ids: [id!] }),
+      ),
+    ).toEqual([]);
+    const [again] = await withOrgContext(t.app.db, ctxA(), (tx) =>
+      claimOutbox(tx, { now: later, limit: 10, leaseSeconds: 120, ids: [id!] }),
+    );
+    expect(again!.tries).toBe(1);
+    // Отложенная без ошибки (не успели отправить после 429) — прежняя ошибка остаётся.
+    await withOrgContext(t.app.db, ctxA(), (tx) =>
+      finishOutbox(tx, [{ id: id!, result: 'defer', at: later }]),
+    );
+    expect(await row()).toMatchObject({ status: 'pending', tries: 0 });
+    await withOrgContext(t.app.db, ctxA(), (tx) =>
+      finishOutbox(tx, [{ id: id!, result: 'sent', at: later }]),
+    );
+  });
+
+  it('чистка журнала: отправленные, ошибки и устаревшие старше срока удаляются всех организаций, ждущие и свежие — нет (Н-49)', async () => {
+    const now = new Date();
+    const old = new Date(now.getTime() - 91 * 86_400_000);
+    const put = (ctx: { orgId: string; userId: string }, userId: string, text: string) =>
+      withOrgContext(t.app.db, ctx, (tx) =>
+        enqueueTelegram(tx, [{ userId, chatId: 7001, kind: 'reminders', text }], now),
+      );
+    const [oldSent] = await put(ctxA(), a.ownerUserId, 'Старое отправлено');
+    const [oldError] = await put(ctxA(), a.ownerUserId, 'Старая ошибка');
+    const [oldPending] = await put(ctxA(), a.ownerUserId, 'Старое ждёт');
+    const [freshSent] = await put(ctxA(), a.ownerUserId, 'Свежее отправлено');
+    const [oldSentB] = await put(ctxB(), b.ownerUserId, 'Старое отправлено Б');
+    const set = (id: string, status: 'sent' | 'error', created: Date) =>
+      t.admin.db
+        .update(telegramOutbox)
+        .set({ status, createdAt: created })
+        .where(eq(telegramOutbox.id, id));
+    await set(oldSent!, 'sent', old);
+    await set(oldError!, 'error', old);
+    await set(freshSent!, 'sent', now);
+    await set(oldSentB!, 'sent', old);
+    await t.admin.db
+      .update(telegramOutbox)
+      .set({ createdAt: old })
+      .where(eq(telegramOutbox.id, oldPending!));
+    const before = new Date(now.getTime() - 90 * 86_400_000);
+    // Из контекста организации функция ничего не удаляет (журнал чужих организаций цел).
+    expect(
+      await withOrgContext(t.app.db, ctxA(), (tx) =>
+        tx.execute<{ n: number }>(
+          sql`select app.telegram_outbox_cleanup(${before.toISOString()}::timestamptz) as n`,
+        ),
+      ),
+    ).toEqual([{ n: 0 }]);
+    // Срок позже «30 дней назад» по часам базы не удаляет свежие строки — нужны кнопкам.
+    await cleanupTelegramOutbox(t.app.db, new Date(now.getTime() + 86_400_000));
+    expect(
+      (await t.admin.db.select({ id: telegramOutbox.id }).from(telegramOutbox)).some(
+        (r) => r.id === freshSent,
+      ),
+    ).toBe(true);
+    expect(await cleanupTelegramOutbox(t.app.db, before)).toBe(0);
+    const left = new Set(
+      (await t.admin.db.select({ id: telegramOutbox.id }).from(telegramOutbox)).map((r) => r.id),
+    );
+    expect([oldSent, oldError, oldSentB].filter((id) => left.has(id!))).toEqual([]);
+    expect(left.has(oldPending!)).toBe(true);
+    expect(left.has(freshSent!)).toBe(true);
+  });
+
+  it('времена задач «каждые 5 минут» всех организаций одним запросом (Н-51)', async () => {
+    const since = new Date('2026-10-28T18:00:00Z');
+    await t.admin.db
+      .update(orgSettings)
+      .set({ digestTime: '08:30' })
+      .where(eq(orgSettings.orgId, a.orgId));
+    await t.admin.db.insert(orgTelegramNotices).values([
+      { orgId: a.orgId, code: 'cp_pay', atTime: '11:15' },
+      { orgId: b.orgId, code: 'cp_fee', atTime: '16:05' },
+    ]);
+    await t.admin.db.insert(auditLog).values({
+      orgId: b.orgId,
+      entity: 'task',
+      entityId: 'series-test',
+      action: 'series_make',
+      at: new Date('2026-10-29T03:00:00Z'),
+    });
+    const times = await jobOrgTimes(t.app.db, since);
+    expect(times.find((x) => x.orgId === a.orgId)).toEqual({
+      orgId: a.orgId,
+      digestAt: '08:30',
+      payAt: '11:15',
+      feeAt: null,
+      series: false,
+    });
+    expect(times.find((x) => x.orgId === b.orgId)).toMatchObject({
+      payAt: null,
+      feeAt: '16:05',
+      series: true,
+    });
+    // Из контекста организации — пусто: номера других организаций не видны.
+    expect(
+      await withOrgContext(t.app.db, ctxA(), (tx) =>
+        tx.execute<{ n: number }>(
+          sql`select count(*)::int as n from app.job_org_times(${since.toISOString()}::timestamptz)`,
+        ),
+      ),
+    ).toEqual([{ n: 0 }]);
+    // События раньше `since` не в счёт.
+    expect(
+      (await jobOrgTimes(t.app.db, new Date('2026-10-29T05:00:00Z'))).find(
+        (x) => x.orgId === b.orgId,
+      )?.series,
+    ).toBe(false);
+  });
+
+  it('привязанные Telegram нескольких пользователей одним запросом; «привязан ещё к другим логинам» (Н-52)', async () => {
+    expect(await telegramChatsFor(t.app.db, [])).toEqual(new Map());
+    const one = await withOrgContext(t.app.db, ctxA(), (tx) =>
+      telegramChatsFor(tx, [a.ownerUserId, b.ownerUserId]),
+    );
+    expect([...one.keys()]).toEqual([a.ownerUserId]);
+    expect(one.get(a.ownerUserId)).toMatchObject({ chatId: 5001, shared: false });
+    // Тот же Telegram привязан ко второму логину — у обоих «привязан ещё к другим».
+    const token = createHash('sha256').update(randomBytes(32)).digest('hex');
+    await withOrgContext(t.app.db, ctxB(), (tx) => createTelegramLinkToken(tx, token));
+    await withOrgContext(t.app.db, ctxB(), (tx) =>
+      useTelegramLink(tx, { tokenHash: token, chatId: 5001, username: 'owner', firstName: null }),
+    );
+    const both = await telegramChatsFor(t.app.db, [a.ownerUserId, b.ownerUserId, a.ownerUserId]);
+    expect(both.get(a.ownerUserId)).toMatchObject({ chatId: 5001, shared: true });
+    expect(both.get(b.ownerUserId)).toMatchObject({ chatId: 5001, shared: true });
+  });
+
+  it('бот остановлен: отметка у всех привязок чата, в очередь не ставится, стоящее не уходит; «Запустить» снимает (П15, Н-46)', async () => {
+    // После прошлого теста чат 5001 привязан к владельцам А и Б.
+    const queued = await withOrgContext(t.app.db, ctxA(), (tx) =>
+      enqueueTelegram(
+        tx,
+        [{ userId: a.ownerUserId, chatId: 5001, kind: 'reminders', text: 'До остановки' }],
+        NOW,
+      ),
+    );
+    expect(queued).toHaveLength(1);
+    // Из контекста организации или пользователя функция ничего не меняет.
+    expect(
+      await withOrgContext(t.app.db, ctxA(), (tx) =>
+        tx.execute(sql`select * from app.telegram_bot_state(5001, true)`),
+      ),
+    ).toHaveLength(0);
+    const stopped = await setTelegramBotState(t.app.db, 5001, true);
+    expect(stopped.map((x) => x.orgId).sort()).toEqual([a.orgId, b.orgId].sort());
+    // Повтор ничего не меняет — истории и колокольчика второй раз не будет.
+    expect(await setTelegramBotState(t.app.db, 5001, true)).toEqual([]);
+    expect(await telegramChat(t.app.db, a.ownerUserId)).toMatchObject({ stopped: true });
+    expect((await telegramChatsFor(t.app.db, [b.ownerUserId])).get(b.ownerUserId)).toMatchObject({
+      stopped: true,
+    });
+
+    // Новое сообщение не ставится; сообщение в общий чат фирмы — ставится (группа не та же отметка).
+    const after = await withOrgContext(t.app.db, ctxA(), (tx) =>
+      enqueueTelegram(
+        tx,
+        [
+          { userId: a.ownerUserId, chatId: 5001, kind: 'reminders', text: 'После остановки' },
+          { userId: a.ownerUserId, chatId: -9001, kind: 'group', text: 'В группу' },
+        ],
+        NOW,
+      ),
+    );
+    expect(after).toHaveLength(1);
+    // Стоявшее до остановки — «Ошибка: получатель недоступен», а не отправка в заблокированный чат.
+    const claimed = await withOrgContext(t.app.db, ctxA(), (tx) =>
+      claimOutbox(tx, { now: NOW, limit: 10, leaseSeconds: 60, ids: queued }),
+    );
+    expect(claimed).toEqual([]);
+    const [row] = await t.admin.db
+      .select({ status: telegramOutbox.status, error: telegramOutbox.lastError })
+      .from(telegramOutbox)
+      .where(eq(telegramOutbox.id, queued[0]!));
+    expect(row).toEqual({ status: 'error', error: OUTBOX_BOT_STOPPED });
+
+    const started = await setTelegramBotState(t.app.db, 5001, false);
+    expect(started).toHaveLength(2);
+    expect(await telegramChat(t.app.db, a.ownerUserId)).toMatchObject({ stopped: false });
+    expect(
+      await withOrgContext(t.app.db, ctxA(), (tx) =>
+        enqueueTelegram(
+          tx,
+          [{ userId: a.ownerUserId, chatId: 5001, kind: 'reminders', text: 'Снова' }],
+          NOW,
+        ),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('«Устарело»: ждавшие дольше суток — только без контекста, момент — не позже часов базы (Н-47)', async () => {
+    const [old, fresh] = await withOrgContext(t.app.db, ctxA(), (tx) =>
+      enqueueTelegram(
+        tx,
+        [
+          { userId: a.ownerUserId, chatId: 5001, kind: 'reminders', text: 'Давнее' },
+          { userId: a.ownerUserId, chatId: 5001, kind: 'reminders', text: 'Свежее' },
+        ],
+        NOW,
+      ),
+    );
+    await t.admin.db
+      .update(telegramOutbox)
+      .set({ createdAt: sql`now() - interval '2 days'` })
+      .where(eq(telegramOutbox.id, old!));
+    // Часы приложения далеко впереди — функция берёт часы базы: свежая строка не устаревает.
+    // Из контекста организации — ничего (стоящие с прошлых тестов давние строки тоже ждут).
+    expect(
+      await withOrgContext(t.app.db, ctxA(), (tx) =>
+        tx.execute<{ n: number }>(sql`select app.telegram_outbox_expire(now()) as n`),
+      ),
+    ).toEqual([{ n: 0 }]);
+    expect(await expireTelegramOutbox(t.app.db, new Date('2099-01-01T00:00:00Z'))).toBeGreaterThan(
+      0,
+    );
+    const status = async (id: string) =>
+      (
+        await t.admin.db
+          .select({ status: telegramOutbox.status })
+          .from(telegramOutbox)
+          .where(eq(telegramOutbox.id, id))
+      )[0]?.status;
+    expect(await status(old!)).toBe('stale');
+    expect(await status(fresh!)).toBe('pending');
   });
 });
