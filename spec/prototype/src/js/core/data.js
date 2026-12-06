@@ -637,6 +637,9 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
   // Витрина «Должники» (dt07): аванс за обслуживание закрывает долг месяцев по порядку, как в карточке (П3, v199); шаблон, который меняли, не трогаем
   if(!db.meta.dm0712){db.meta.dm0712=1;const n=(r.dmTemplates||[]).find(x=>x.id==='dt07'),o=((db.ref&&db.ref.dmTemplates)||[]).find(x=>x.id==='dt07'&&x.src==='system');
     if(n&&o&&!/surplus/.test(o.sql)&&(o.hist||[]).every(h=>h.who==='system')){o.sql=n.sql;(o.hist=o.hist||[]).push(structuredClone(n.hist[n.hist.length-1]))}}
+  // Витрина «Выручка» (dt09) и «Проекты и разовые услуги» (dt10): возврат по проекту уменьшает полученное (П9, v200); шаблон, который меняли, не трогаем
+  if(!db.meta.dm0712b){db.meta.dm0712b=1;['dt09','dt10'].forEach(id=>{const n=(r.dmTemplates||[]).find(x=>x.id===id),o=((db.ref&&db.ref.dmTemplates)||[]).find(x=>x.id===id&&x.src==='system');
+    if(n&&o&&!/back THEN/.test(o.sql)&&(o.hist||[]).every(h=>h.who==='system')){o.sql=n.sql;(o.hist=o.hist||[]).push(structuredClone(n.hist[n.hist.length-1]))}})}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);

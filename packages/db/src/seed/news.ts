@@ -158,6 +158,8 @@ function publishedAt(item: z.infer<typeof NewsSection>[number], now: Date): Date
  * только с веткой потока Э: новость открыла общая сборка этапа 1 вместе с ней (п. О-155).
  * v199 (Витрина «Должники» учитывает аванс, 07.12.2026) — запрос «Должников» в продукте свой
  * (`DM_BUILTIN_SQL`), его правит ветка потока Ф: новость открыла общая сборка этапа 1 (п. О-155, Ф-7).
+ * v200 (возврат по проекту уменьшает выручку, 06.12.2026) — выручку, запросы Витрины dt09 и dt10 и тексты
+ * возврата переносит ветка потока Ф этапа 2: новость откроет общая сборка этапа 2 вместе с ней (п. О-156).
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#О-155
 // ОТКЛОНЕНИЕ: docs/deviations.md#О-149
@@ -183,6 +185,7 @@ function publishedAt(item: z.infer<typeof NewsSection>[number], now: Date): Date
 // ОТКЛОНЕНИЕ: docs/deviations.md#О-84
 // ОТКЛОНЕНИЕ: docs/deviations.md#О-86
 // ОТКЛОНЕНИЕ: docs/deviations.md#О-99
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-156
 export const NEWS_NOT_YET: ReadonlySet<string> = new Set([
   'v107',
   'v108',
@@ -193,6 +196,7 @@ export const NEWS_NOT_YET: ReadonlySet<string> = new Set([
   'v148',
   'v149',
   'v196',
+  'v200',
 ]);
 
 /**
