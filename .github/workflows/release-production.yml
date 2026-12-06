@@ -140,6 +140,17 @@ jobs:
           node-version-file: .nvmrc
       - run: pnpm install --frozen-lockfile
 
+      # Технические работы на время миграций (ТЗ «Доработки 06.12.2026», П19; аудит Н-69): сайт отвечает на
+      # сохранение 503 «Идут технические работы…», читать можно. Команда пишет только строку режима, срок
+      # истекает сам, если выпуск оборвался. В коммите без команды (до этапа 1 аудита) шаги пропускаются.
+      - name: 'Технические работы: включить'
+        if: hashFiles('packages/db/src/cli/maintenance.ts') != ''
+        run: node scripts/retry-db.mjs pnpm db:maintenance --on --minutes 30
+        env:
+          DATABASE_ADMIN_URL: ${{ secrets.PRODUCTION_DATABASE_ADMIN_URL }}
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          DATABASE_CA_CERT: ${{ secrets.PRODUCTION_DATABASE_CA_CERT }}
+
       - name: Миграции и роль приложения
         # Пароль из секрета не подходит к базе — стоп до миграций; меняет его только отметка (п. О-71).
         # Сбой соединения с пулом Supabase — повтор с паузой; другая ошибка и неверный пароль — нет
@@ -182,6 +193,15 @@ jobs:
           DATABASE_CA_CERT: ${{ secrets.PRODUCTION_DATABASE_CA_CERT }}
           ADMIN_LOGIN: ${{ secrets.PRODUCTION_ADMIN_LOGIN }}
           ADMIN_TEMP_PASSWORD: ${{ secrets.PRODUCTION_ADMIN_PASSWORD }}
+
+      - name: 'Технические работы: выключить'
+        # И когда шаг выше упал: прежний сайт продолжает работать, сохранение не закрыто на 30 минут.
+        if: always() && hashFiles('packages/db/src/cli/maintenance.ts') != ''
+        run: node scripts/retry-db.mjs pnpm db:maintenance --off
+        env:
+          DATABASE_ADMIN_URL: ${{ secrets.PRODUCTION_DATABASE_ADMIN_URL }}
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          DATABASE_CA_CERT: ${{ secrets.PRODUCTION_DATABASE_CA_CERT }}
 
       - name: Итог первого задания
         env:
