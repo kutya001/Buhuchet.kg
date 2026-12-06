@@ -450,7 +450,7 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
     expect(created.status, await created.clone().text()).toBe(201);
     const saved = AssignmentSaved.parse(await created.json());
     const before = await reportsOf(cp, 'opu');
-    // Октябрь и ноябрь — текущий и следующий месяц, сроки 25-го (25.10 — воскресенье, 25.11 — среда).
+    // Октябрь и ноябрь — текущий и следующий месяц, сроки 25-го следующего месяца (25.11 и 25.12).
     expect(before.map((r) => [r.periodStart, r.dueDate])).toEqual([
       ['2026-10-01', '2026-11-25'],
       ['2026-11-01', '2026-12-25'],
