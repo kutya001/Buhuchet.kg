@@ -14,7 +14,7 @@ import { sendPlatformOutbox } from '../modules/telegram/outbox';
  */
 
 /**
- * Пометка сообщения со стенда — та же, что у сообщения о заявке (`STAND_MARK` в modules/admin/leads.ts,
+ * Пометка сообщения со стенда — та же, что у сообщения о заявке (`STAND_MARK` в modules/leads/leads.ts,
  * сверяет тест). Не импортом: этот файл входит в сборку worker, а модуль заявок тянет типы сайта.
  */
 export const ALERT_STAND_MARK = '🧪 Тестовый стенд ';

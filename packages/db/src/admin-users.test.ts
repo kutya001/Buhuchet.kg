@@ -4,6 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   adminGetUser,
+  adminSetPlatformAdminBlocked,
   adminSetUserBlocked,
   listAdminUsersPage,
   listAdminUserValues,
@@ -12,7 +13,8 @@ import { withUserContext } from './auth';
 import { withOrgContext } from './context';
 import { readHistory } from './history';
 import { createOrganization, type CreatedOrganization } from './organizations';
-import { employees, sessions, users } from './schema';
+import { adminEndPlatformAdminSessions } from './admin-user-card';
+import { employees, platformAuditLog, sessions, users } from './schema';
 import { setTemporaryPassword } from './telegram';
 import {
   createTestDatabase,
@@ -294,6 +296,130 @@ describe.skipIf(!databaseAvailable())(
       expect(row?.blocked).toBe(false);
     });
 
+    it('другой администратор платформы (П17, Н-38): блокировка с сеансами и историей платформы; себя, без прав и не администратора — нельзя', async () => {
+      const [second, third] = await db.admin.db
+        .insert(users)
+        .values([
+          { login: 'platform-2', passwordHash: '!', isPlatformAdmin: true },
+          { login: 'platform-3', passwordHash: '!', isPlatformAdmin: true },
+        ])
+        .returning({ id: users.id });
+      const adminSession = (userId: string, n: number, alive = true) =>
+        db.admin.db.insert(sessions).values({
+          userId,
+          orgId: null,
+          tokenHash: `adm-${userId}-${n}`,
+          expiresAt: new Date(Date.now() + (alive ? 86_400_000 : -60_000)),
+        });
+      await adminSession(second!.id, 1);
+      await adminSession(second!.id, 2, false);
+      const asAdmin = <T>(fn: Parameters<typeof withUserContext<T>>[2], id = adminId) =>
+        withUserContext(db.app.db, id, fn);
+      const before = (await asAdmin((tx) => adminGetUser(tx, second!.id)))!;
+      const done = await asAdmin((tx) =>
+        adminSetPlatformAdminBlocked(tx, {
+          userId: second!.id,
+          blocked: true,
+          version: before.version,
+        }),
+      );
+      expect(done).toMatchObject({
+        ok: true,
+        record: { blocked: true, version: before.version + 1 },
+      });
+      const left = await db.admin.db.select().from(sessions).where(eq(sessions.userId, second!.id));
+      expect(left).toEqual([]);
+      const log = await db.admin.db
+        .select({ reason: platformAuditLog.reason, actor: platformAuditLog.actorUserId })
+        .from(platformAuditLog)
+        .where(eq(platformAuditLog.entityId, second!.id));
+      expect(log).toEqual([
+        {
+          reason: 'Учётная запись заблокирована администратором платформы, завершено сеансов: 1',
+          actor: adminId,
+        },
+      ]);
+      // Повтор и устаревшая версия.
+      expect(
+        await asAdmin((tx) =>
+          adminSetPlatformAdminBlocked(tx, {
+            userId: second!.id,
+            blocked: false,
+            version: before.version,
+          }),
+        ),
+      ).toEqual({ ok: false, reason: 'changed' });
+      // Заблокированный администратор ничего не меняет.
+      const fn = (target: string, blocked: boolean, version: number) =>
+        sql`select * from app.admin_set_platform_admin_blocked(${target}, ${blocked}, ${version})`;
+      expect(await asAdmin((tx) => tx.execute(fn(third!.id, true, 1)), second!.id)).toHaveLength(0);
+      expect(
+        await asAdmin((tx) => tx.execute(fn(third!.id, true, 1)), blockedAdminId),
+      ).toHaveLength(0);
+      // Себя, сотрудника организации; из контекста организации, без контекста — пусто.
+      expect(await asAdmin((tx) => tx.execute(fn(adminId, true, 1)))).toHaveLength(0);
+      expect(await asAdmin((tx) => tx.execute(fn(a.ownerUserId, true, 1)))).toHaveLength(0);
+      expect(
+        await asAdmin((tx) =>
+          adminSetPlatformAdminBlocked(tx, { userId: a.ownerUserId, blocked: true, version: 1 }),
+        ),
+      ).toEqual({ ok: false, reason: 'not_found' });
+      expect(
+        await withOrgContext(db.app.db, { orgId: a.orgId, userId: adminId }, (tx) =>
+          tx.execute(fn(third!.id, true, 1)),
+        ),
+      ).toHaveLength(0);
+      expect(await db.app.db.transaction((tx) => tx.execute(fn(third!.id, true, 1)))).toHaveLength(
+        0,
+      );
+      const thirdNow = (await asAdmin((tx) => adminGetUser(tx, third!.id)))!;
+      expect(thirdNow.blocked).toBe(false);
+
+      // «Завершить сеансы»: сколько ещё действовало; себя, сотрудника и заблокированному — нельзя.
+      await adminSession(third!.id, 1);
+      await adminSession(third!.id, 2);
+      expect(await asAdmin((tx) => adminEndPlatformAdminSessions(tx, third!.id))).toBe(2);
+      expect(await asAdmin((tx) => adminEndPlatformAdminSessions(tx, third!.id))).toBe(0);
+      expect(await asAdmin((tx) => adminEndPlatformAdminSessions(tx, adminId))).toBeNull();
+      expect(await asAdmin((tx) => adminEndPlatformAdminSessions(tx, a.ownerUserId))).toBeNull();
+      expect(
+        await asAdmin((tx) => adminEndPlatformAdminSessions(tx, third!.id), second!.id),
+      ).toBeNull();
+      const ends = await db.admin.db
+        .select({ reason: platformAuditLog.reason })
+        .from(platformAuditLog)
+        .where(eq(platformAuditLog.entityId, third!.id));
+      expect(ends.map((r) => r.reason)).toEqual([
+        'Сеансы завершены администратором платформы: 2',
+        'Сеансы завершены администратором платформы: 0',
+      ]);
+    });
+
+    it('два администратора, блокирующие друг друга одновременно, не оставят платформу без администраторов', async () => {
+      const [x, y] = await db.admin.db
+        .insert(users)
+        .values([
+          { login: 'platform-x', passwordHash: '!', isPlatformAdmin: true },
+          { login: 'platform-y', passwordHash: '!', isPlatformAdmin: true },
+        ])
+        .returning({ id: users.id, version: users.version });
+      const block = (actor: string, target: { id: string; version: number }) =>
+        withUserContext(db.app.db, actor, (tx) =>
+          adminSetPlatformAdminBlocked(tx, {
+            userId: target.id,
+            blocked: true,
+            version: target.version,
+          }),
+        );
+      const results = await Promise.all([block(x!.id, y!), block(y!.id, x!)]);
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      const rows = await db.admin.db
+        .select({ blocked: users.blocked })
+        .from(users)
+        .where(sql`${users.id} in (${x!.id}, ${y!.id})`);
+      expect(rows.filter((r) => r.blocked)).toHaveLength(1);
+    });
+
     it('пользователь организации без записи сотрудника — не «Администратор платформы»: ФИО и роль пустые', async () => {
       const [orphan] = await db.admin.db
         .insert(users)
@@ -308,7 +434,10 @@ describe.skipIf(!databaseAvailable())(
       const roles = await withUserContext(db.app.db, adminId, (tx) =>
         listAdminUserValues(tx, 'role', t),
       );
-      expect(roles.items.find((i) => i.value === 'Администратор платформы')?.count).toBe(2);
+      // Сколько администраторов платформы — по базе: тесты П17 выше добавляют своих (история держит их строки).
+      const admins = await db.admin.db.$count(users, eq(users.isPlatformAdmin, true));
+      expect(admins).toBeGreaterThanOrEqual(2);
+      expect(roles.items.find((i) => i.value === 'Администратор платформы')?.count).toBe(admins);
       await db.admin.db.delete(users).where(eq(users.id, orphan!.id));
     });
   },

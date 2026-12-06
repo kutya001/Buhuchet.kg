@@ -1,5 +1,5 @@
 /*
- * Запросы 18 готовых шаблонов «Витрины данных» (доработки 20.11.2026: Витрина данных, блок 7; общий план
+ * Запросы готовых шаблонов «Витрины данных» (18 из refDB.json и `DM_PRODUCT_TEMPLATES`) (доработки 20.11.2026: Витрина данных, блок 7; общий план
  * 20.11, этап 1, П11). Прототип SQL не выполняет: строки готовых шаблонов считает его код на демо-данных
  * (`modules/vitrina.js`, `DM_RUN`), а текст запроса в `refDB.dmTemplates` — «для вида» и местами написан
  * по столбцам, которых в базе нет. Поэтому запросы здесь свои: они повторяют то, что показывает `DM_RUN`, на
@@ -385,4 +385,18 @@ LEFT JOIN ui_texts t ON t.lang = 'ru' AND t.key = 'alert.job.' || translate(r.jo
 WHERE r.started_at::date BETWEEN :date_from AND :date_to
 GROUP BY 1
 ORDER BY errors DESC, job`,
+
+  // Только продукт (аудит 06.12.2026, Н-39; docs/deviations.md п. С-6): общий журнал платформы. Автор —
+  // логин администратора, без автора — «Система»; поля — названия изменённых полей без значений (их
+  // секретные значения журнал и так не хранит).
+  'platform-log': `SELECT l.at, coalesce(u.login::text, 'Система') AS who, l.entity, l.entity_id,
+       l.action,
+       coalesce((SELECT string_agg(c->>'field', ', ' ORDER BY n)
+                 FROM jsonb_array_elements(l.changes) WITH ORDINALITY AS x(c, n)
+                 WHERE jsonb_typeof(c) = 'object'), '') AS fields,
+       coalesce(l.reason, '') AS reason
+FROM platform_audit_log l
+LEFT JOIN users u ON u.id = l.actor_user_id
+WHERE l.at::date BETWEEN :date_from AND :date_to
+ORDER BY l.at DESC, l.id DESC`,
 };

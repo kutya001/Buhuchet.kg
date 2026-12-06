@@ -12,7 +12,6 @@ import {
   subLineText,
   subPayTerm,
   subPayWhat,
-  subPlanPrice,
   subPlateColors,
 } from './subs-model';
 
@@ -94,12 +93,6 @@ describe('подписки: что оплачено и расчёт', () => {
     );
     expect(subLineText(t, { k: 'extra', pct: 5, sum: 0 })).toBe('Дополнительная скидка 5 %');
     expect(subLineText(t, { k: 'first', pct: 50, sum: 0 })).toBe('Скидка первого месяца 50 %');
-  });
-
-  it('цена вида за контрагента в месяц со скидкой, тыйыны', () => {
-    expect(subPlanPrice(10_000, 0)).toBe(10_000);
-    expect(subPlanPrice(10_000, 5)).toBe(9_500);
-    expect(subPlanPrice(9_999, 15)).toBe(8_499);
   });
 });
 

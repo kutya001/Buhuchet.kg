@@ -19,6 +19,7 @@ import { contractorsModule } from './modules/contractors';
 import { homeModule } from './modules/home';
 import { VIDEO_COVER_UPLOAD_PATH, kbModule } from './modules/kb';
 import { kpiModule } from './modules/kpi';
+import { leadsModule } from './modules/leads';
 import { KPI_IMPORT_UPLOAD_PATHS } from './modules/kpi/import';
 import { l10nModule } from './modules/l10n';
 import { moneyModule } from './modules/money';
@@ -137,6 +138,7 @@ export function createApp(deps: ApiDeps) {
     .route('/', filesModule(deps))
     .route('/', datamartModule(deps))
     .route('/', viewsModule(deps))
+    .route('/', leadsModule(deps))
     .route('/', adminModule(deps));
 
   // Описание всех методов API только администратору платформы.

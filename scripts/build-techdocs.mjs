@@ -68,7 +68,11 @@ export function sourceVersion(env = process.env, root = ROOT) {
  * приходит только с `pnpm spec:sync`. Название из скрипта прототипа главнее: отсюда берутся только
  * недостающие.
  */
-export const PRODUCT_SECTIONS = { datamart: 'Витрина данных', requests: 'Запросы' };
+export const PRODUCT_SECTIONS = {
+  datamart: 'Витрина данных',
+  requests: 'Запросы',
+  leads: 'Заявки с лендинга',
+};
 
 /** Дописать в снимок недостающие названия разделов (`sections`) из PRODUCT_SECTIONS. */
 export function withProductSections(api) {

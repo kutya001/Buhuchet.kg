@@ -34,13 +34,6 @@ import {
   orgInnFormRoute,
 } from './lead-approve';
 import {
-  leadUploadReadHandler,
-  leadUploadReadRoute,
-  leadUploadStartHandler,
-  leadUploadStartRoute,
-} from './lead-uploads';
-import { submitLeadHandler, submitLeadRoute } from './leads';
-import {
   deleteLeadHandler,
   deleteLeadRoute,
   exportLeadsHandler,
@@ -326,10 +319,6 @@ export function adminModule(deps: ApiDeps) {
       .openapi(blockOrganizationRoute, organizationStatusHandler(deps, 'block'))
       .openapi(unblockOrganizationRoute, organizationStatusHandler(deps, 'unblock'))
       .openapi(orgInnFormRoute, orgInnFormHandler(deps))
-      .openapi(submitLeadRoute, submitLeadHandler(deps))
-      // Документы формы заявки (без входа): начать загрузку и прочитать.
-      .openapi(leadUploadStartRoute, leadUploadStartHandler(deps))
-      .openapi(leadUploadReadRoute, leadUploadReadHandler(deps))
       // Вкладка «Заявки»: адреса без номера — раньше окна заявки `/admin/leads/{id}`.
       .openapi(listLeadsRoute, listLeadsHandler(deps))
       .openapi(leadValuesRoute, leadValuesHandler(deps))

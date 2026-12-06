@@ -2,6 +2,7 @@
 
 import {
   formatSom,
+  subscriptionDiscounted,
   subscriptionPerksOf,
   subscriptionPlanProblems,
   type ListSort,
@@ -46,7 +47,7 @@ import {
   updateSubPlan,
   useSubsRefresh,
 } from './subs-data';
-import { localGridPage, subConfigItems, subPlanPrice, type LocalColumn } from './subs-model';
+import { localGridPage, subConfigItems, type LocalColumn } from './subs-model';
 
 /*
  * «Виды подписок» вкладки «Подписки» (доработки 20.11.2026, блок 6, пункт 5; прототип `subKindsPart`,
@@ -106,7 +107,7 @@ function kindColumns(t: Translate, seatPrice: number): GridColumn<Plan>[] {
       type: 'money',
       width: 150,
       numeric: true,
-      text: (k) => formatSom(subPlanPrice(seatPrice, k.discountPct)),
+      text: (k) => formatSom(subscriptionDiscounted(seatPrice, k.discountPct)),
     },
     {
       key: 'perks',
@@ -148,7 +149,7 @@ const kindSortValue = (seatPrice: number): Record<string, (k: Plan) => number> =
   order: (k) => k.sortOrder,
   months: (k) => k.months,
   disc: (k) => k.discountPct,
-  price: (k) => subPlanPrice(seatPrice, k.discountPct),
+  price: (k) => subscriptionDiscounted(seatPrice, k.discountPct),
   used: (k) => k.subs,
 });
 

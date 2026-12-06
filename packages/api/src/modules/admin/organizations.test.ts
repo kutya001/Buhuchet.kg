@@ -299,4 +299,22 @@ describe.skipIf(!databaseAvailable())('Админка → «Организаци
     expect(busy.status).toBe(429);
     expect(ApiError.parse(await busy.json()).error.code).toBe('export_busy');
   });
+
+  // Аудит 06.12.2026, Н-40: две «Новые организации» с одним названием одновременно — обе создаются,
+  // у второй — следующий свободный адрес, а не отказ «адрес занят».
+  it('две организации с одним названием одновременно: обе создаются, адреса разные', async () => {
+    const body = (n: number) => ({
+      name: 'ОсОО «Одновременная»',
+      inn: `0681120181047${n}`,
+      ownerFullName: 'Одновременова Айгерим',
+      ownerLogin: `odnovremennaya-${n}`,
+      temporaryPassword: 'Bh-7K4M-Q9TX',
+    });
+    const res = await Promise.all([1, 2].map((n) => post('/api/admin/organizations', body(n))));
+    expect(res.map((r) => r.status)).toEqual([201, 201]);
+    const slugs = await Promise.all(
+      res.map(async (r) => CreatedOrganization.parse(await r.json()).organization.slug),
+    );
+    expect(slugs.sort()).toEqual(['odnovremennaya', 'odnovremennaya-2']);
+  });
 });

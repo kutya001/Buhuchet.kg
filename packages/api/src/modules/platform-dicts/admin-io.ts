@@ -701,12 +701,16 @@ async function runSectionImport(
  * скольких организациях изменятся сроки и сколько отчётов уже создано по видам, у которых меняется
  * «Что нужно сделать».
  */
-async function withDues(deps: ApiDeps, outcome: ImportOutcome): Promise<AdminDictImportPreview> {
+async function withDues(
+  deps: ApiDeps,
+  adminId: string,
+  outcome: ImportOutcome,
+): Promise<AdminDictImportPreview> {
   const { preview, redue, catalog, actTypes } = outcome;
   // Обход дольше минуты — сравнение без числа: сроки пересчитаются после применения.
   const dues = catalog ? await previewDues(deps, redue, catalog).catch(untimed) : preview.dues;
   if (!actTypes.length) return { ...preview, dues };
-  const counts = await adminTypeReportCounts(deps.db);
+  const counts = await adminTypeReportCounts(deps.db, adminId);
   const reports = actTypes.reduce((n, code) => n + (counts.get(code)?.total ?? 0), 0);
   return { ...preview, dues, act: { types: actTypes.length, reports } };
 }
@@ -767,7 +771,7 @@ export function adminDictImportPreviewHandler(
           throw new DryRun(await runImport(tx, dict, table, t, todayOf(deps)));
         });
       } catch (err) {
-        if (err instanceof DryRun) return c.json(await withDues(deps, err.outcome), 200);
+        if (err instanceof DryRun) return c.json(await withDues(deps, c.get('session')!.userId, err.outcome), 200);
         throw err;
       }
       throw new Error('сравнение без результата');

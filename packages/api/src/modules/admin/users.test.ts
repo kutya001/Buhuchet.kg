@@ -10,6 +10,7 @@ import {
 } from '@buhuchet/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { hashPassword } from '@buhuchet/adapters/password';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD, unzipTexts } from '../../testing';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
@@ -140,7 +141,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Учётные за�
       .where(eq(schema.employees.id, f.people['hr-a']!.employeeId));
   });
 
-  it('свою учётную запись и администраторов платформы не блокируют; нет такой — 404', async () => {
+  it('свою учётную запись не блокируют; нет такой — 404', async () => {
     const self = await account('platform-admin');
     const codeOf = async (path: string, body: unknown) => {
       const res = await post(path, body);
@@ -150,17 +151,52 @@ describe.skipIf(!databaseAvailable())('Админка → «Учётные за�
       400,
       'account_self',
     ]);
-    const [other] = await f.t.admin.db
-      .insert(schema.users)
-      .values({ login: 'platform-second', passwordHash: '!', isPlatformAdmin: true })
-      .returning({ id: schema.users.id });
-    expect(await codeOf(`/api/admin/users/${other!.id}/block`, { version: 1 })).toEqual([
-      400,
-      'account_platform_admin',
-    ]);
     expect(
       await codeOf('/api/admin/users/00000000-0000-4000-8000-00000000abcd/block', { version: 1 }),
     ).toEqual([404, 'not_found']);
+  });
+
+  it('другой администратор платформы (П17, Н-38): блокировка завершает его сеансы и пишется в историю', async () => {
+    await f.t.admin.db.insert(schema.users).values({
+      login: 'platform-second',
+      passwordHash: await hashPassword(TEST_PASSWORD),
+      isPlatformAdmin: true,
+    });
+    const second = await signIn(f.app, 'platform-second', TEST_PASSWORD);
+    expect((await get('/api/auth/me', second)).status).toBe(200);
+    const other = await account('platform-second');
+    // Пароль другому администратору не сбрасывают: «Сбросить пароль» — только пользователю организации.
+    expect((await post(`/api/admin/users/${other.id}/password-reset`, {})).status).toBe(404);
+
+    const res = await post(`/api/admin/users/${other.id}/block`, { version: other.version });
+    expect(res.status).toBe(200);
+    expect(AdminUser.parse(await res.json())).toMatchObject({ blocked: true, status: 'blocked' });
+    expect((await get('/api/auth/me', second)).status).toBe(401);
+    // Вход заблокированного — 403 «учётная запись заблокирована», как у пользователя организации.
+    expect((await login('platform-second')).status).toBe(403);
+    // Устаревшая версия — «изменено другим пользователем».
+    expect(
+      (await post(`/api/admin/users/${other.id}/unblock`, { version: other.version })).status,
+    ).toBe(409);
+    const blocked = await account('platform-second');
+    const back = await post(`/api/admin/users/${other.id}/unblock`, { version: blocked.version });
+    expect(AdminUser.parse(await back.json()).blocked).toBe(false);
+    expect((await login('platform-second')).status).toBe(200);
+
+    const history = await f.t.admin.db
+      .select({ action: schema.platformAuditLog.action, reason: schema.platformAuditLog.reason })
+      .from(schema.platformAuditLog)
+      .where(eq(schema.platformAuditLog.entityId, other.id));
+    expect(history.map((h) => h.reason)).toEqual(
+      expect.arrayContaining([
+        'Учётная запись заблокирована администратором платформы, завершено сеансов: 1',
+        'Учётная запись разблокирована администратором платформы',
+      ]),
+    );
+    // Сотрудник организации администратора платформы не блокирует.
+    expect((await post(`/api/admin/users/${other.id}/block`, { version: 1 }, owner)).status).toBe(
+      403,
+    );
   });
 
   it('сброс пароля: временный пароль, прежний не подходит, при входе — сменить пароль', async () => {

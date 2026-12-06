@@ -3,6 +3,7 @@ import {
   ADMIN_CARD_ROWS,
   adminAccountCard,
   adminEmployeeCard,
+  adminEndPlatformAdminSessions,
   adminEndUserSessions,
   adminGetUser,
   adminUserIdByLogin,
@@ -290,19 +291,17 @@ export const endUserSessionsRoute = createRoute({
       description: 'Пользователь вышел на всех устройствах; запись — в истории учётной записи',
       content: { 'application/json': { schema: AdminSessionsEnded } },
     },
-    400: {
-      description: 'Своя учётная запись или учётная запись администратора платформы',
-      content: error,
-    },
+    400: { description: 'Своя учётная запись', content: error },
     ...denied,
     ...notFound,
   },
 });
 
 /**
- * «Завершить все сеансы» (прототип accCard, `#ac-end`): пользователь выходит на всех устройствах и
- * может войти снова со своим паролем. Свои сеансы администратор так не завершает (выход — через
- * меню профиля), учётные записи администраторов платформы из Админки не меняются.
+ * «Завершить все сеансы» (прототип accCard, `#ac-end`) и «Завершить сеансы» другого администратора
+ * платформы (ТЗ «Доработки 06.12.2026», П17; аудит Н-38): пользователь выходит на всех устройствах и
+ * может войти снова со своим паролем. Свои сеансы администратор так не завершает (выход — через меню
+ * профиля). Сеансы администратора платформы — в контексте вошедшего, запись — в историю платформы.
  */
 export function endUserSessionsHandler(
   deps: ApiDeps,
@@ -314,14 +313,15 @@ export function endUserSessionsHandler(
     if (!found) throw new RecordNotFoundError('user', id);
     const refusal = accountActionRefusal(adminId, found);
     if (refusal === 'self') apiFail(400, 'account_self', 'Это ваша учётная запись');
-    if (refusal === 'platform_admin' || !found.orgId) {
-      apiFail(
-        400,
-        'account_platform_admin',
-        'Учётные записи администраторов платформы здесь не меняются',
+    const orgId = found.orgId;
+    if (refusal === 'platform_admin' || !orgId) {
+      const ended = await withUserContext(deps.db, adminId, (tx) =>
+        adminEndPlatformAdminSessions(tx, id),
       );
+      if (ended === null) throw new RecordNotFoundError('user', id);
+      return c.json({ ended }, 200);
     }
-    const ended = await withOrgContext(deps.db, { orgId: found.orgId, userId: adminId }, (tx) =>
+    const ended = await withOrgContext(deps.db, { orgId, userId: adminId }, (tx) =>
       adminEndUserSessions(tx, id),
     );
     return c.json({ ended }, 200);

@@ -1,7 +1,6 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import { randomBytes } from 'node:crypto';
 import {
-  adminAssignedTypeCounts,
   adminDictCreate,
   adminDictDelete,
   adminDictHistory,
@@ -9,6 +8,7 @@ import {
   adminSectionHistory,
   adminDictSetActive,
   adminDictUpdate,
+  adminReportTypeCounts,
   adminTypeReportCounts,
   countActiveDictLoads,
   countNewDictRequests,
@@ -109,16 +109,15 @@ function valueBody(x: AdminDictValueRecord): AdminDictValue {
 }
 
 /**
- * «Назначен» видов отчётов и созданные по ним отчёты — по всем организациям, до транзакции
- * администратора.
+ * «Назначен» видов отчётов и созданные по ним отчёты — по всем организациям одним запросом (аудит Н-37),
+ * до транзакции списка.
  */
-const listExtras = async (deps: ApiDeps, dict: AdminValueDict): Promise<AdminDictListExtras> =>
-  dict === 'types'
-    ? {
-        assigned: await adminAssignedTypeCounts(deps.db),
-        reports: await adminTypeReportCounts(deps.db),
-      }
-    : {};
+const listExtras = async (
+  deps: ApiDeps,
+  c: Context<AppEnv>,
+  dict: AdminValueDict,
+): Promise<AdminDictListExtras> =>
+  dict === 'types' ? adminReportTypeCounts(deps.db, c.get('session')!.userId) : {};
 
 const adminTx = <T>(
   deps: ApiDeps,
@@ -151,7 +150,7 @@ export function listAdminDictHandler(
     const { dict } = c.req.valid('param');
     const query = listQueryOf(c.req.valid('query'));
     const t = await serverTexts(deps);
-    const extras = await listExtras(deps, dict);
+    const extras = await listExtras(deps, c, dict);
     const page = await adminTx(deps, c, (tx) => listAdminDictPage(tx, dict, query, t, extras));
     return c.json(
       {
@@ -190,7 +189,7 @@ export function adminDictValuesHandler(
     const { col, q } = c.req.valid('query');
     const t = await serverTexts(deps);
     // Обход организаций нужен только фильтру «Назначен».
-    const extras = col === 'assigned' ? await listExtras(deps, dict) : {};
+    const extras = col === 'assigned' ? await listExtras(deps, c, dict) : {};
     const values = await adminTx(deps, c, (tx) => listAdminDictValues(tx, dict, col, t, q, extras));
     return c.json(values, 200);
   };
@@ -222,7 +221,7 @@ export function exportAdminDictHandler(
     const userId = c.get('session')!.userId;
     return withExportSlot(deps, userId, async () => {
       const t = await serverTexts(deps);
-      const extras = await listExtras(deps, dict);
+      const extras = await listExtras(deps, c, dict);
       const result = await withUserContext(
         deps.db,
         userId,
@@ -381,7 +380,10 @@ export function getAdminDictValueHandler(
 ): RouteHandler<typeof getAdminDictValueRoute, AppEnv> {
   return async (c) => {
     const { dict, code } = c.req.valid('param');
-    const reports = dict === 'types' ? await adminTypeReportCounts(deps.db) : undefined;
+    const reports =
+      dict === 'types'
+        ? await adminTypeReportCounts(deps.db, c.get('session')!.userId)
+        : undefined;
     const found = await adminTx(deps, c, (tx) => getAdminDictValue(tx, dict, code, reports));
     if (!found) throw new RecordNotFoundError('platform_dict', code);
     return c.json(valueBody(found), 200);

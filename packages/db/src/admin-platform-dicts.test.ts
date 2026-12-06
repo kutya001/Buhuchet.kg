@@ -7,7 +7,6 @@ import {
   listAdminDictRequestsPage,
 } from './admin-dict-requests';
 import {
-  adminAssignedTypeCounts,
   adminDictCreate,
   adminDictDelete,
   adminDictHistory,
@@ -15,6 +14,7 @@ import {
   adminDictSetActive,
   adminDictUpdate,
   adminDictUsage,
+  adminReportTypeCounts,
   exportAdminDict,
   getAdminDictValue,
   listAdminDictPage,
@@ -964,7 +964,7 @@ describe.skipIf(!databaseAvailable())(
       await assign(org.orgId, a2, 'nds', '2026-10-15');
       await assign(org.orgId, a3, 'nds');
       await assign(other.orgId, b1, 'nds');
-      const assigned = await adminAssignedTypeCounts(db.app.db);
+      const { assigned } = await adminReportTypeCounts(db.app.db, adminId);
       expect(Object.fromEntries(assigned)).toEqual({ nds: 2, soc: 1 });
       const page = await asAdmin((tx) =>
         listAdminDictPage(tx, 'types', query({ sort: { key: 'assigned', dir: 'desc' } }), t, {

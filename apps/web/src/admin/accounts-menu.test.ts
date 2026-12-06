@@ -6,8 +6,8 @@ import { makeTranslate } from '../l10n/translate';
 import { accountHeadActions, accountMenu } from './accounts-menu';
 
 // Меню учётной записи в Админке (прототип admin/accounts-orgs.js, accActions): «Сбросить пароль»,
-// «Заблокировать» или «Разблокировать»; на своей строке — «Это вы»; у других администраторов платформы
-// пунктов нет.
+// «Заблокировать» или «Разблокировать»; на своей строке — «Это вы»; у другого администратора платформы —
+// «Завершить сеансы» вместо «Сбросить пароль» (ТЗ «Доработки 06.12.2026», П17; прототип v196).
 
 const t = makeTranslate(defaultUiTexts());
 const ME = '00000000-0000-4000-8000-0000000000a1';
@@ -23,7 +23,12 @@ const account = (over: Partial<AdminUser> = {}) =>
     ...over,
   }) as AdminUser;
 
-const run = () => ({ resetPassword: vi.fn(), block: vi.fn(), unblock: vi.fn() });
+const run = () => ({
+  resetPassword: vi.fn(),
+  endSessions: vi.fn(),
+  block: vi.fn(),
+  unblock: vi.fn(),
+});
 
 describe('меню учётной записи в Админке', () => {
   it('активная: «Сбросить пароль», черта, «Заблокировать» красным', () => {
@@ -53,12 +58,26 @@ describe('меню учётной записи в Админке', () => {
     expect(byOwner[2]).toMatchObject({ id: 'block' });
   });
 
-  it('своя строка — недоступное «Это вы»; другой администратор платформы — без меню', () => {
+  it('своя строка — недоступное «Это вы»', () => {
     const menu = accountMenu({ userId: ME, t, run: run() });
     expect(menu(account({ id: ME, isPlatformAdmin: true }))).toEqual([
       expect.objectContaining({ id: 'self', label: 'Это вы', disabled: true }),
     ]);
-    expect(menu(account({ isPlatformAdmin: true }))).toEqual([]);
+  });
+
+  it('другой администратор платформы (П17): «Завершить сеансы», черта, «Заблокировать»; пароль не сбросить', () => {
+    const r = run();
+    const menu = accountMenu({ userId: ME, t, run: r });
+    const items = menu(account({ isPlatformAdmin: true })) as ActionItem[];
+    expect(items.map((i) => i.id)).toEqual(['end-sessions', 'sep', 'block']);
+    expect(items[0]).toMatchObject({ label: 'Завершить сеансы', icon: 'logout' });
+    items[0]!.run();
+    expect(r.endSessions).toHaveBeenCalledWith(expect.objectContaining({ isPlatformAdmin: true }));
+    items[2]!.run();
+    expect(r.block).toHaveBeenCalledOnce();
+    expect(r.resetPassword).not.toHaveBeenCalled();
+    const blocked = menu(account({ isPlatformAdmin: true, blocked: true, status: 'blocked' }));
+    expect(blocked.map((i) => i.id)).toEqual(['end-sessions', 'sep', 'unblock']);
   });
 
   it('меню строки списка (прототип v83): первым «Открыть карточку», затем черта и действия', () => {
@@ -69,22 +88,30 @@ describe('меню учётной записи в Админке', () => {
     expect(items[0]).toMatchObject({ label: 'Открыть карточку', icon: 'user' });
     (items[0] as ActionItem).run();
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ login: 'asanov' }));
-    // Своя строка — карточка и «Это вы»; другой администратор платформы — только карточка.
+    // Своя строка — карточка и «Это вы»; другой администратор платформы — карточка и его действия.
     expect(menu(account({ id: ME, isPlatformAdmin: true })).map((i) => i.id)).toEqual([
       'card',
       'sep-card',
       'self',
     ]);
-    expect(menu(account({ isPlatformAdmin: true })).map((i) => i.id)).toEqual(['card']);
+    expect(menu(account({ isPlatformAdmin: true })).map((i) => i.id)).toEqual([
+      'card',
+      'sep-card',
+      'end-sessions',
+      'sep',
+      'block',
+    ]);
   });
 
-  it('кнопки шапки карточки: действия без черт; у своей записи кнопок нет', () => {
+  it('кнопки шапки карточки: действия без черт; у своей записи и у администратора платформы кнопок нет', () => {
     const menu = accountMenu({ userId: ME, t, run: run() });
     expect(accountHeadActions(menu(account())).map((a) => a.id)).toEqual([
       'reset-password',
       'block',
     ]);
-    expect(accountHeadActions(menu(account({ id: ME, isPlatformAdmin: true })))).toEqual([]);
-    expect(accountHeadActions(menu(account({ isPlatformAdmin: true })))).toEqual([]);
+    const me = account({ id: ME, isPlatformAdmin: true });
+    expect(accountHeadActions(menu(me), me)).toEqual([]);
+    const other = account({ isPlatformAdmin: true });
+    expect(accountHeadActions(menu(other), other)).toEqual([]);
   });
 });

@@ -4,7 +4,7 @@ import { createTestDatabase, databaseAvailable, type TestDatabase } from '@buhuc
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiDeps, Job } from '../deps';
-import { STAND_MARK } from '../modules/admin/leads';
+import { STAND_MARK } from '../modules/leads/leads';
 import { createTestDeps } from '../testing';
 import { ALERT_STAND_MARK } from './alerts';
 import { telegramWebhookJob } from './registry';

@@ -25,8 +25,6 @@ import {
   ORG_PROFILE_MESSAGES,
   RecordChangedError,
   RecordNotFoundError,
-  slugFree,
-  slugOf,
 } from '@buhuchet/domain';
 import {
   AdminOrganization,
@@ -48,6 +46,7 @@ import { apiFail, listQueryOf, listQueryResponses, versionedSaveResponses } from
 import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '../../lists/export';
 import { requirePlatformAdmin } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
+import { createWithFreeSlug } from './org-slug';
 import { isSubscriptionPlanGone, newOrgSubscription, subscriptionEditFail } from './subscriptions';
 
 const error = { 'application/json': { schema: ApiError } };
@@ -298,7 +297,7 @@ function inputFail(err: OrganizationInputError): never {
  * название, ИНН (14 цифр, второй организации с таким ИНН быть не может), ФИО и логин владельца
  * (уникален на платформе), временный пароль — при первом входе владелец его меняет. Организация
  * получает копии шаблонов ролей и учётную политику по умолчанию (`createOrganization`); адрес страницы
- * — первый свободный по названию (прототип slugFree). Создание пишется в историю организации от имени
+ * — первый свободный по названию (прототип slugFree; занят в ту же минуту — следующий, `createWithFreeSlug`). Создание пишется в историю организации от имени
  * администратора. По заявке с сайта (`leadId`, прототип addOrgDlg с `lead`) заявка в той же транзакции
  * получает «Подключена» и ссылку на организацию; заявки нет или по ней уже создана организация —
  * организация не создаётся. Блок «Подписка» (доработки 20.11.2026, блок 6, пункт 4) необязателен: без
@@ -333,16 +332,18 @@ export function createOrganizationHandler(
     const passwordHash = await hashPassword(body.temporaryPassword);
     let orgId: string;
     try {
-      ({ orgId } = await createOrganization(deps.db, {
-        name: body.name,
-        inn: body.inn,
-        slug: slugFree(slugOf(body.name), taken),
-        owner: { fullName: body.ownerFullName, login, passwordHash },
-        createdBy: adminId,
-        today: bishkekDate(deps.clock.now()),
-        lead: body.leadId ? { id: body.leadId, now: deps.clock.now() } : null,
-        subscription,
-      }));
+      ({ orgId } = await createWithFreeSlug(body.name, taken, (slug) =>
+        createOrganization(deps.db, {
+          name: body.name,
+          inn: body.inn,
+          slug,
+          owner: { fullName: body.ownerFullName, login, passwordHash },
+          createdBy: adminId,
+          today: bishkekDate(deps.clock.now()),
+          lead: body.leadId ? { id: body.leadId, now: deps.clock.now() } : null,
+          subscription,
+        }),
+      ));
     } catch (err) {
       if (err instanceof OrganizationInputError) inputFail(err);
       if (isSubscriptionPlanGone(err)) {

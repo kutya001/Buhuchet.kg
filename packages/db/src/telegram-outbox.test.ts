@@ -530,6 +530,18 @@ describe.skipIf(!databaseAvailable())('Журнал отправок и очер
     expect((await telegramChatsFor(t.app.db, [b.ownerUserId])).get(b.ownerUserId)).toMatchObject({
       stopped: true,
     });
+    // Хвост проверки сборки этапа 1: из контекста организации — только пользователь этой организации.
+    expect(
+      await withOrgContext(t.app.db, ctxA(), (tx) => telegramChat(tx, a.ownerUserId)),
+    ).toMatchObject({ chatId: 5001 });
+    expect(
+      await withOrgContext(t.app.db, ctxA(), (tx) => telegramChat(tx, b.ownerUserId)),
+    ).toBeNull();
+    expect(
+      await withOrgContext(t.app.db, ctxA(), (tx) =>
+        telegramChatsFor(tx, [a.ownerUserId, b.ownerUserId]),
+      ),
+    ).toEqual(new Map([[a.ownerUserId, expect.objectContaining({ chatId: 5001 })]]));
 
     // Новое сообщение не ставится; сообщение в общий чат фирмы — ставится (группа не та же отметка).
     const after = await withOrgContext(t.app.db, ctxA(), (tx) =>
