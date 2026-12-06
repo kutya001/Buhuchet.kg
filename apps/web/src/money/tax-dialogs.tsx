@@ -35,6 +35,8 @@ import {
   Pill,
   RecordChangedNotice,
   useToast,
+  FormFooter,
+  FilesPickInput,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
@@ -68,53 +70,6 @@ const todayBishkek = () => bishkekDate(new Date());
 /** Поле, к которому относится отказ сервера (`details.field`). */
 const fieldOf = (details: unknown): string | undefined =>
   (details as { field?: string } | undefined)?.field;
-
-function Footer({
-  label,
-  icon,
-  busy,
-  onClose,
-  onOk,
-  cancel,
-}: {
-  label: string;
-  icon: 'wallet' | 'download';
-  busy: boolean;
-  onClose: () => void;
-  onOk: () => void;
-  cancel: string;
-}) {
-  return (
-    <>
-      <button type="button" className={buttonClass('ghost')} onClick={onClose}>
-        {cancel}
-      </button>
-      <button
-        type="button"
-        data-money-ok=""
-        className={buttonClass('cta')}
-        disabled={busy}
-        onClick={onOk}
-      >
-        <Icon name={icon} size="sm" />
-        {label}
-      </button>
-    </>
-  );
-}
-
-function FilesInput({ control, onPick }: { control: object; onPick: (files: File[]) => void }) {
-  return (
-    <input
-      {...control}
-      type="file"
-      multiple
-      data-money-files=""
-      className={inputClass({ file: true })}
-      onChange={(e) => onPick([...(e.target.files ?? [])])}
-    />
-  );
-}
 
 /* ───────────── «Оплата налога в бюджет» ───────────── */
 
@@ -271,12 +226,13 @@ export function PaymentDialog({
       title={t('money.pay.title')}
       sub={reportSub(card)}
       footer={
-        <Footer
+        <FormFooter
+          okAttr="data-money-ok"
           label={t('money.pay.ok')}
           icon="wallet"
           busy={busy}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
           cancel={t('btn.cancel')}
         />
       }
@@ -409,7 +365,8 @@ export function PaymentDialog({
                       setErrors((x) => ({ ...x, files: undefined }));
                     }}
                   />
-                  <FilesInput
+                  <FilesPickInput
+                    attr="data-money-files"
                     control={control}
                     onPick={(f) => {
                       setPicked(f);
@@ -905,12 +862,13 @@ function ReceiptModal({
       title={t(edit ? 'fin.in_edit.title' : 'money.in.title')}
       sub={sub}
       footer={
-        <Footer
+        <FormFooter
+          okAttr="data-money-ok"
           label={t(edit ? 'btn.save' : 'money.in.ok')}
           icon={edit ? 'wallet' : 'download'}
           busy={busy || !form}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
           cancel={t('btn.cancel')}
         />
       }
@@ -1232,7 +1190,8 @@ function ReceiptModal({
                       }}
                     />
                   ) : null}
-                  <FilesInput
+                  <FilesPickInput
+                    attr="data-money-files"
                     control={control}
                     onPick={(f) => {
                       setPicked(f);

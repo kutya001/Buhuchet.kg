@@ -38,6 +38,7 @@ import {
   Pill,
   RecordChangedNotice,
   useToast,
+  FormFooter,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
@@ -91,40 +92,6 @@ function SectionTitle({ title, actions }: { title: string; actions?: ReactNode }
       <span className="flex-1">{title}</span>
       {actions}
     </h3>
-  );
-}
-
-function Footer({
-  t,
-  label,
-  icon,
-  busy,
-  onClose,
-  onOk,
-}: {
-  t: Translate;
-  label: string;
-  icon?: 'wallet';
-  busy: boolean;
-  onClose: () => void;
-  onOk: () => void;
-}) {
-  return (
-    <>
-      <button type="button" className={buttonClass('ghost')} onClick={onClose}>
-        {t('btn.cancel')}
-      </button>
-      <button
-        type="button"
-        data-fee-ok=""
-        className={buttonClass('cta')}
-        disabled={busy}
-        onClick={onOk}
-      >
-        {icon ? <Icon name={icon} size="sm" /> : null}
-        {label}
-      </button>
-    </>
   );
 }
 
@@ -190,12 +157,13 @@ export function TariffDialog({
       title={t('fee.tariff.title')}
       sub={fees.contractor.name}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-fee-ok"
           label={t('fee.tariff.ok')}
           busy={busy || !form}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
@@ -582,13 +550,14 @@ function FeePaymentModal({
       title={t(edit ? 'fin.fee.edit_title' : 'fee.pay.title')}
       sub={sub}
       footer={
-        <Footer
-          t={t}
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-fee-ok"
           label={t(edit ? 'btn.save' : 'fee.pay.ok')}
           icon="wallet"
           busy={busy || !form}
           onClose={onClose}
-          onOk={() => void save()}
+          onOk={save}
         />
       }
     >
