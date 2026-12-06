@@ -1,4 +1,10 @@
-import { formatText, RequestKeyConflictError, UI_TEXTS, type Translate } from '@buhuchet/domain';
+import {
+  formatText,
+  RequestKeyConflictError,
+  UI_TEXTS,
+  type ListQuery,
+  type Translate,
+} from '@buhuchet/domain';
 import { and, eq, sql } from 'drizzle-orm';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -17,6 +23,13 @@ import {
   type ReceiptInput,
 } from './money-tax';
 import { createOrganization, type CreatedOrganization } from './organizations';
+import {
+  exportNeedsMoney,
+  getReportRow,
+  listReportsPage,
+  reportScope,
+  type ReportListOptions,
+} from './report-list';
 import { submitReport } from './report-submit';
 import {
   createAssignment,
@@ -435,16 +448,13 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
       expect(await refusal(receipt(cp2, { total: som(5_000), requestKey }))).toBeInstanceOf(
         RequestKeyConflictError,
       );
-      const asOther = await withOrgContext(
-        db.app.db,
-        { orgId: a.orgId, userId: otherUser },
-        (tx) =>
-          createReceipt(
-            tx,
-            cp,
-            { date: TODAY, files: 0, ...input },
-            { today: TODAY, scope: undefined, filesOn: false, t },
-          ),
+      const asOther = await withOrgContext(db.app.db, { orgId: a.orgId, userId: otherUser }, (tx) =>
+        createReceipt(
+          tx,
+          cp,
+          { date: TODAY, files: 0, ...input },
+          { today: TODAY, scope: undefined, filesOn: false, t },
+        ),
       ).then(
         () => null,
         (e: unknown) => e,
@@ -454,6 +464,97 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
         tx.select().from(moneyOperations).where(eq(moneyOperations.contractorId, cp)),
       );
       expect(ops).toHaveLength(1);
+    });
+  });
+
+  describe('Н-11: резерв денег в списке отчётов — только по нужным контрагентам', () => {
+    const lt = (key: string) => t(key as Parameters<Translate>[0]);
+    const listOptions = (patch: Partial<ReportListOptions> = {}): ReportListOptions => ({
+      t: lt,
+      today: TODAY,
+      scope: undefined,
+      tab: 'all',
+      quick: 'all',
+      waiting: { confirm: false, own: null },
+      taxpay: true,
+      ...patch,
+    });
+    const query = (patch: Partial<ListQuery> = {}): ListQuery =>
+      ({ sort: undefined, page: 1, size: 'all', filters: {}, ...patch }) as ListQuery;
+    const moneyOf = (rows: { id: string; received: number; funds: unknown }[]) =>
+      new Map(rows.map((r) => [r.id, { received: r.received, funds: r.funds }]));
+
+    it('область «Свои» и карточка контрагента дают те же деньги, что весь список', async () => {
+      const c1 = await newContractor({ name: 'ОсОО «Резерв 1»', responsibleEmployeeId: emp1 });
+      const c2 = await newContractor({ name: 'ОсОО «Резерв 2»', responsibleEmployeeId: emp2 });
+      const [r1, r1b, r2] = [
+        await reportOf(c1, '2026-08-01'),
+        await reportOf(c1, '2026-09-01'),
+        await reportOf(c2, '2026-08-01'),
+      ];
+      await setAmount(r1.id, som(1_000));
+      await setAmount(r1b.id, som(500));
+      await setAmount(r2.id, som(800));
+      // Под первый отчёт 600, свободно 700: резерв и свободный остаток делятся между отчётами c1.
+      await receipt(c1, { total: som(1_300), rows: [{ reportId: r1.id, amount: som(600) }] });
+      await receipt(c2, { total: som(300), rows: [] });
+
+      const all = await inA((tx) => listReportsPage(tx, query(), listOptions()));
+      const mine = await inA((tx) =>
+        listReportsPage(tx, query(), listOptions({ scope: reportScope(emp1) })),
+      );
+      const card = await inA((tx) =>
+        listReportsPage(tx, query(), listOptions({ contractorId: c1 })),
+      );
+      const full = moneyOf(all.rows);
+      const ids1 = [r1.id, r1b.id];
+      for (const page of [mine, card]) {
+        expect(page.rows.some((r) => r.contractor.id === c2)).toBe(false);
+        for (const id of ids1) expect(moneyOf(page.rows).get(id)).toEqual(full.get(id));
+      }
+      expect(full.get(r1.id)).toEqual({
+        received: som(1_000),
+        funds: { state: 'enough', need: som(1_000) },
+      });
+      expect(full.get(r1b.id)).toEqual({
+        received: som(300),
+        funds: expect.objectContaining({ state: 'short' }),
+      });
+      expect(full.get(r2.id)).toEqual({
+        received: som(300),
+        funds: expect.objectContaining({ state: 'short' }),
+      });
+      // Итог «Получено» своей области — сумма своих строк.
+      expect(mine.totals.received).toBe(
+        mine.rows.reduce(
+          (s, r) => s + (r.act !== 'sub' && (r.amount ?? 0) > 0 ? r.received : 0),
+          0,
+        ),
+      );
+      // Карточка отчёта считает сверку по одному контрагенту — то же, что в списке.
+      const one = await inA((tx) =>
+        getReportRow(tx, r1b.id, { t: lt, today: TODAY, scope: undefined }),
+      );
+      expect({ received: one!.received, funds: one!.funds }).toEqual(full.get(r1b.id));
+    });
+
+    it('без «Учёта оплаты налогов» список строится без сверки', async () => {
+      const page = await inA((tx) => listReportsPage(tx, query(), listOptions({ taxpay: false })));
+      expect(page.rows.length).toBeGreaterThan(0);
+      expect(page.rows.every((r) => r.selfPaid === 0 && r.receivedFor === 0)).toBe(true);
+    });
+
+    it('выгрузке сверка нужна, только когда денежный столбец участвует', () => {
+      const q = query();
+      expect(exportNeedsMoney(q, ['cp', 'type', 'amount'])).toBe(false);
+      expect(exportNeedsMoney(q, ['cp', 'received'])).toBe(true);
+      expect(
+        exportNeedsMoney(query({ filters: { funds: { type: 'enum', vals: ['short'] } } }), ['cp']),
+      ).toBe(true);
+      expect(exportNeedsMoney(query({ sort: { key: 'received', dir: 'asc' } }), ['cp'])).toBe(true);
+      expect(exportNeedsMoney(query({ group: ['funds'] }), ['cp'])).toBe(true);
+      expect(exportNeedsMoney(query({ search: { q: 'хватает', keys: [] } }), ['cp'])).toBe(true);
+      expect(exportNeedsMoney(query({ search: { q: 'Аудит', keys: ['cp'] } }), ['cp'])).toBe(false);
     });
   });
 
@@ -539,7 +640,10 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
           reportId: r4.id,
           holderKind: 'org',
         });
-        await tx.update(reports).set({ paid: som(10_000) }).where(eq(reports.id, r4.id));
+        await tx
+          .update(reports)
+          .set({ paid: som(10_000) })
+          .where(eq(reports.id, r4.id));
       });
       expect(await preview()).toEqual(
         [

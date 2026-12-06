@@ -99,21 +99,27 @@ const MONEY_ORDER = sql`coalesce(r.pay_due, r.due_date), r.due_date, r.period_st
  * `id`, `self_paid`, `recv` (принято под отчёт детализацией), `reserved` (отложено именно под него),
  * `extra` (свободный остаток, пришедшийся на отчёт), `state` ('paid', 'enough', 'short'), `need`, `short`.
  * Та же сверка, что `contractorMoney` из @buhuchet/domain, но окнами SQL — по ней работают фильтр,
- * сортировка и итоги списка; тест сверяет их на случайных данных.
+ * сортировка и итоги списка; тест сверяет их на случайных данных. `contractorIds` — подзапрос с одним
+ * столбцом id контрагентов: сверка только по ним (область списка, контрагент карточки).
  */
-export const REPORT_MONEY = sql`(with
+export function reportMoney(contractorIds?: SQL): SQL {
+  // Сверка идёт окнами по контрагенту, поэтому сужение до части контрагентов ответа не меняет (аудит 06.12, Н-11).
+  const only = (column: SQL) =>
+    contractorIds ? sql` and ${column} in (select cs.id from cs)` : sql``;
+  const cs = contractorIds ? sql`cs(id) as materialized (${contractorIds}),` : sql``;
+  return sql`(with ${cs}
   avail as (
     select o.contractor_id, coalesce(sum(case when o.kind in ('in', 'back', 'corr') then o.amount else -o.amount end) filter (where o.kind <> 'xfer' and not o.self), 0) as avail
-    from ${moneyOperations} o where o.cancelled_at is null group by o.contractor_id
+    from ${moneyOperations} o where o.cancelled_at is null${only(sql`o.contractor_id`)} group by o.contractor_id
   ),
   recv as (
     select a.report_id, sum(a.amount) as recv
     from ${moneyAllocations} a join ${moneyOperations} o on o.id = a.operation_id
-    where o.kind = 'in' and o.cancelled_at is null group by a.report_id
+    where o.kind = 'in' and o.cancelled_at is null${only(sql`o.contractor_id`)} group by a.report_id
   ),
   selfp as (
     select o.report_id, sum(o.amount) as self_paid from ${moneyOperations} o
-    where o.kind = 'pay' and o.self and o.cancelled_at is null group by o.report_id
+    where o.kind = 'pay' and o.self and o.cancelled_at is null${only(sql`o.contractor_id`)} group by o.report_id
   ),
   open as (
     select r.id, r.contractor_id, r.amount - r.paid as need, coalesce(av.avail, 0) as avail,
@@ -122,7 +128,7 @@ export const REPORT_MONEY = sql`(with
     from ${reports} r
     left join recv rv on rv.report_id = r.id
     left join avail av on av.contractor_id = r.contractor_id
-    where r.act <> 'sub' and r.amount > 0 and r.status <> 'not_required' and not r.superseded and r.paid < r.amount
+    where r.act <> 'sub' and r.amount > 0 and r.status <> 'not_required' and not r.superseded and r.paid < r.amount${only(sql`r.contractor_id`)}
   ),
   s1 as (
     select *, coalesce(sum(x) over (partition by contractor_id order by ord rows between unbounded preceding and 1 preceding), 0) as cx,
@@ -152,8 +158,18 @@ export const REPORT_MONEY = sql`(with
   left join s4 on s4.id = r.id
   left join selfp sp on sp.report_id = r.id
   left join recv rv on rv.report_id = r.id
-  where r.act <> 'sub' and (s4.id is not null or sp.report_id is not null or rv.report_id is not null or (r.amount > 0 and r.status <> 'not_required' and not r.superseded))
+  where r.act <> 'sub'${only(sql`r.contractor_id`)} and (s4.id is not null or sp.report_id is not null or rv.report_id is not null or (r.amount > 0 and r.status <> 'not_required' and not r.superseded))
 ) rm`;
+}
+
+/** Сверка по всем контрагентам организации (`reportMoney` без сужения). */
+export const REPORT_MONEY = reportMoney();
+
+/**
+ * Подзапрос `rm` без сверки — список при выключенном «Учёте оплаты налогов»: денежных столбцов на экране
+ * нет (прототип reportCols: `tp ? [...] : []`), считать резерв по всей организации незачем (Н-11).
+ */
+export const NO_REPORT_MONEY = sql`(select null::uuid as id, 0::bigint as self_paid, 0::bigint as recv, 0::bigint as reserved, 0::bigint as extra, null::text as state, null::bigint as need, null::bigint as short where false) rm`;
 
 /** Поле подзапроса `rm` (`REPORT_MONEY`). */
 export const rmField = (name: string) => sql.raw(`"rm"."${name}"`);
@@ -227,7 +243,9 @@ export async function payingHolder(
   const fallback = holderOf(c, false);
   const account = defaultAccount(
     await contractorAccountsOf(tx, c.id),
-    fallback.holderKind === 'employee' && fallback.holderEmployeeId ? fallback.holderEmployeeId : 'org',
+    fallback.holderKind === 'employee' && fallback.holderEmployeeId
+      ? fallback.holderEmployeeId
+      : 'org',
   );
   return accountHolder(account);
 }
@@ -1527,7 +1545,10 @@ async function accountsWithNames(
             .where(inArray(employees.id, ids))
         ).map((e) => [e.id, e.name] as const),
   );
-  return accounts.map((a) => ({ ...a, name: a.account === 'org' ? null : (names.get(a.account) ?? null) }));
+  return accounts.map((a) => ({
+    ...a,
+    name: a.account === 'org' ? null : (names.get(a.account) ?? null),
+  }));
 }
 
 /**
