@@ -213,6 +213,7 @@ function missingColumns(
         <MonthMini
           status={r.statusAt ? { code: r.status, at: r.statusAt, actor: null } : null}
           needed
+          month={r.month}
         />
       ),
     },
