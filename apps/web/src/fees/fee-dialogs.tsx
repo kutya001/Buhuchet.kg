@@ -66,6 +66,7 @@ import {
   logFeeReminder,
   useFeesRefresh,
 } from './fees-data';
+import { useRequestKey } from '../money/request-key';
 
 /*
  * Окна платы за обслуживание (задача 2.21; прототип modules/contractor-card.js — `tariffDlg`,
@@ -375,6 +376,7 @@ function FeePaymentModal({
   edit?: FeeEdit | null;
   preset?: FeePaymentPreset | null;
 }) {
+  const requestKey = useRequestKey(open);
   const toast = useToast();
   const errorText = useErrorText();
   const id = useId();
@@ -521,6 +523,7 @@ function FeePaymentModal({
       allocation: allocation.filter((x) => x.amount > 0),
       note,
       files: picked.length + links.length + (receipt ? 1 : 0),
+      requestKey,
     });
     const saved = res.ok ? FeePaymentSaved.safeParse(res.data) : null;
     if (res.ok && saved?.success) {

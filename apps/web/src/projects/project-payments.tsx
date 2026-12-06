@@ -65,6 +65,7 @@ import {
   projectPaymentQuery,
   usePaymentsRefresh,
 } from './projects-data';
+import { useRequestKey } from '../money/request-key';
 
 /*
  * Оплаты по проекту — транши (задача 2.26, часть 2; ТЗ «Оплата по проекту траншами», «Окно оплаты»;
@@ -429,6 +430,7 @@ export function ProjectPayDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const requestKey = useRequestKey(open);
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -465,6 +467,7 @@ export function ProjectPayDialog({
       date: paidOn,
       note: note.trim(),
       files: picked.length + links.length,
+      requestKey,
     });
     const saved = res.ok ? ProjectSaved.safeParse(res.data) : null;
     if (res.ok && saved?.success) {

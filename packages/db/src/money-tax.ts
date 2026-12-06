@@ -47,6 +47,7 @@ import type { Tx } from './client';
 import { updateWithHistory, writeHistory } from './history';
 import { insertReceiptFeePayments, receiptFeeLeft } from './fees';
 import { calendarOf, lockReport, ReportChangedError } from './reports';
+import { createdByMe, replayed, requestBody } from './request-key';
 import {
   closedMonths,
   contractors,
@@ -438,6 +439,8 @@ export async function receiptFormRows(
 export interface ReceiptInput {
   total: Tyiyn;
   date: IsoDate;
+  /** Ключ повтора от окна (аудит 06.12, Н-4): повтор с ним отвечает первой записью. */
+  requestKey?: string | null;
   rows: readonly { reportId: string; amount: Tyiyn }[];
   /**
    * Часть за обслуживание по месяцам (задача 2.21; прототип inDlg, `feeAlloc`): только когда
@@ -474,6 +477,11 @@ export async function createReceipt(
 ): Promise<{ id: string }> {
   // Контрагент блокируется: два поступления или поступление с оплатой не считают остаток одновременно.
   const c = await lockContractor(tx, contractorId, ctx.scope);
+  // Повтор по ключу (Н-4) — под той же блокировкой: второй такой же запрос ждёт первый и видит его.
+  if (input.requestKey) {
+    const again = await receiptReplay(tx, contractorId, input.requestKey, input);
+    if (again) return again;
+  }
   if (c.archived) throw new MoneyRefusedError('contractor_archived');
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
   const rows = input.rows.filter((x) => x.amount > 0);
@@ -520,6 +528,7 @@ export async function createReceipt(
       total: input.total,
       opDate: input.date,
       ...holderOf(c, false),
+      requestKey: input.requestKey ?? null,
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,
     })
@@ -565,6 +574,73 @@ export async function createReceipt(
     contractorId,
   });
   return { id: op!.id };
+}
+
+/** Данные поступления для сравнения повтора: контрагент, сумма, дата, детализация и часть за обслуживание. */
+const receiptBody = (
+  contractorId: string,
+  total: Tyiyn,
+  date: IsoDate,
+  rows: readonly { reportId: string; amount: Tyiyn }[],
+  fee: readonly { month: string; amount: Tyiyn }[],
+) =>
+  requestBody([
+    contractorId,
+    total,
+    date,
+    rows
+      .filter((x) => x.amount > 0)
+      .map((x) => `${x.reportId}:${x.amount}`)
+      .sort(),
+    fee
+      .filter((x) => x.amount > 0)
+      .map((x) => `${x.month}:${x.amount}`)
+      .sort(),
+  ]);
+
+/** Поступление с этим ключом повтора (аудит 06.12, Н-4): совпало — его id, нет — null, иначе 409. */
+async function receiptReplay(
+  tx: Tx,
+  contractorId: string,
+  key: string,
+  input: ReceiptInput,
+): Promise<{ id: string } | null> {
+  const [op] = await tx
+    .select({
+      id: moneyOperations.id,
+      mine: createdByMe(moneyOperations.createdBy),
+      kind: moneyOperations.kind,
+      contractorId: moneyOperations.contractorId,
+      total: moneyOperations.total,
+      date: moneyOperations.opDate,
+    })
+    .from(moneyOperations)
+    .where(eq(moneyOperations.requestKey, key));
+  if (!op) return null;
+  const [rows, fee] = await Promise.all([
+    tx
+      .select({ reportId: moneyAllocations.reportId, amount: moneyAllocations.amount })
+      .from(moneyAllocations)
+      .where(eq(moneyAllocations.operationId, op.id)),
+    tx.execute<{ month: string; amount: string }>(sql`
+      select to_char(a.month, 'YYYY-MM') as month, a.amount
+        from fee_payments f join fee_allocations a on a.payment_id = f.id
+       where f.operation_id = ${op.id}`),
+  ]);
+  const body =
+    op.kind === 'in'
+      ? receiptBody(
+          op.contractorId,
+          Number(op.total),
+          op.date,
+          rows.map((x) => ({ reportId: x.reportId, amount: Number(x.amount) })),
+          fee.map((x) => ({ month: x.month, amount: Number(x.amount) })),
+        )
+      : '';
+  return replayed(
+    { id: op.id, mine: op.mine, body },
+    receiptBody(contractorId, input.total, input.date, input.rows, input.fee ?? []),
+  );
 }
 
 /** «НДС 09.2026» — вид кратко и период (прототип: `T[r.t].short + ' ' + r.plabel`). */

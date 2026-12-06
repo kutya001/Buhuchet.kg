@@ -60,6 +60,7 @@ import {
   payService,
   serviceFormQuery,
 } from './service-data';
+import { useRequestKey } from '../money/request-key';
 
 /*
  * Окна разовой услуги (задача 2.22; ТЗ «Финансовые операции по контрагентам» → «Ручная операция
@@ -564,6 +565,7 @@ export function ServicePayDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const requestKey = useRequestKey(open);
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -592,6 +594,7 @@ export function ServicePayDialog({
       amount: n ?? 0,
       date: paidOn,
       files: picked.length + links.length,
+      requestKey,
     });
     const saved = res.ok ? ServiceSaved.safeParse(res.data) : null;
     if (res.ok && saved?.success) {

@@ -1,6 +1,6 @@
 import { HTTPException } from 'hono/http-exception';
 import { ListQueryError, queryTimedOut } from '@buhuchet/db';
-import { RecordChangedError, RecordNotFoundError } from '@buhuchet/domain';
+import { RecordChangedError, RecordNotFoundError, RequestKeyConflictError } from '@buhuchet/domain';
 import { ApiError, parseListQuery, type ListQuery, type ListQueryParams } from '@buhuchet/shared';
 
 export function apiError(code: string, message: string, details?: unknown): ApiError {
@@ -32,6 +32,13 @@ export function recordErrorResponse(
   }
   if (err instanceof RecordNotFoundError) {
     return { status: 404, body: apiError('not_found', 'Запись не найдена') };
+  }
+  // Аудит 06.12, Н-4 и Н-82: повтор по ключу не совпал с записанным — без подробностей о записи.
+  if (err instanceof RequestKeyConflictError) {
+    return {
+      status: 409,
+      body: apiError('request_key_conflict', 'Этот запрос уже выполнен с другими данными'),
+    };
   }
   if (queryTimedOut(err)) {
     return { status: 503, body: apiError('query_timeout', 'Запрос выполнялся слишком долго') };

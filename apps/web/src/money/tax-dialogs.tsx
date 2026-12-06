@@ -55,6 +55,7 @@ import {
   receiptFormQuery,
   uploadMoneyFiles,
 } from './tax-data';
+import { useRequestKey } from './request-key';
 
 /*
  * Окна денег по отчётам (задача 2.19; ТЗ «Отчеты для сдачи» → «Оплата налога»; прототип
@@ -598,6 +599,7 @@ function ReceiptModal({
   edit: ReceiptEdit | null;
   onOpenOperation: ((id: string) => void) | null;
 }) {
+  const requestKey = useRequestKey(open);
   const toast = useToast();
   const errorText = useErrorText();
   const id = useId();
@@ -842,6 +844,7 @@ function ReceiptModal({
           rows: rowsOut(),
           ...(feeDetail > 0 ? { fee: feeOut() } : {}),
           files: picked.length + links.length + (receipt ? 1 : 0),
+          requestKey,
         },
       }),
     );

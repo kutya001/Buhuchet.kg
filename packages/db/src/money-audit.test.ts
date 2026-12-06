@@ -1,4 +1,4 @@
-import { formatText, UI_TEXTS, type Translate } from '@buhuchet/domain';
+import { formatText, RequestKeyConflictError, UI_TEXTS, type Translate } from '@buhuchet/domain';
 import { and, eq, sql } from 'drizzle-orm';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -106,6 +106,8 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
   let db: TestDatabase;
   let a: CreatedOrganization;
   let accUser = '';
+  /** Пользователь Айгуль К. — другой автор для ключа повтора. */
+  let otherUser = '';
   /** Алишер Т. — первый ответственный. */
   let emp1 = '';
   /** Айгуль К. — новый ответственный. */
@@ -251,6 +253,7 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
       tx.execute<{ id: string; user_id: string }>(sql`select id, user_id from employees`),
     );
     accUser = ids.find((e) => e.id === emp1)!.user_id;
+    otherUser = ids.find((e) => e.id === emp2)!.user_id;
   });
 
   afterAll(async () => {
@@ -408,6 +411,49 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
       expect(f.orgHeld).toBe(0);
       const row = (await account(emp1)).rows.find((r) => r.contractorId === cp);
       expect(row?.rest ?? 0).toBe(0);
+    });
+  });
+
+  describe('Н-4: ключ повтора у поступления', () => {
+    it('повтор отвечает первой записью; другие данные, контрагент или автор — 409 без записи', async () => {
+      const cp = await newContractor({ paysTo: 'org', responsibleEmployeeId: emp1 });
+      const aug = await reportOf(cp, '2026-08-01');
+      await setAmount(aug.id, som(3_000));
+      const requestKey = crypto.randomUUID();
+      const input = {
+        total: som(5_000),
+        rows: [{ reportId: aug.id, amount: som(3_000) }],
+        requestKey,
+      };
+      const first = await receipt(cp, input);
+      expect(await receipt(cp, input)).toEqual(first);
+      expect((await funds(cp)).available).toBe(som(5_000));
+      expect(await refusal(receipt(cp, { ...input, total: som(6_000) }))).toBeInstanceOf(
+        RequestKeyConflictError,
+      );
+      const cp2 = await newContractor({ paysTo: 'org', responsibleEmployeeId: emp1 });
+      expect(await refusal(receipt(cp2, { total: som(5_000), requestKey }))).toBeInstanceOf(
+        RequestKeyConflictError,
+      );
+      const asOther = await withOrgContext(
+        db.app.db,
+        { orgId: a.orgId, userId: otherUser },
+        (tx) =>
+          createReceipt(
+            tx,
+            cp,
+            { date: TODAY, files: 0, ...input },
+            { today: TODAY, scope: undefined, filesOn: false, t },
+          ),
+      ).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(asOther).toBeInstanceOf(RequestKeyConflictError);
+      const ops = await inA((tx) =>
+        tx.select().from(moneyOperations).where(eq(moneyOperations.contractorId, cp)),
+      );
+      expect(ops).toHaveLength(1);
     });
   });
 

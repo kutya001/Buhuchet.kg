@@ -629,7 +629,12 @@ export function servicePayHandler(deps: ApiDeps): RouteHandler<typeof servicePay
       return addServicePayment(
         tx,
         await lockedService(tx, t, subject, id, 'pay'),
-        { amount: input.amount, date: input.date, note: input.note ?? '' },
+        {
+          amount: input.amount,
+          date: input.date,
+          note: input.note ?? '',
+          requestKey: input.requestKey ?? null,
+        },
         { today: todayOf(deps) },
       );
     });

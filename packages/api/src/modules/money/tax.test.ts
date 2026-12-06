@@ -968,5 +968,22 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
     c = await card(owner, nds.id);
     // Оплачено целиком — оплачивать нечего: счета и свободный остаток не отдаются.
     expect(c.money).toMatchObject({ canPay: false, free: null, accounts: [] });
+    // Н-4: повтор поступления с тем же ключом — тот же ответ, другие данные — 409 без подробностей.
+    const requestKey = crypto.randomUUID();
+    const advance = (total: number) =>
+      call('POST', `/api/contractors/${cp}/receipts`, owner, {
+        total,
+        date: '2026-10-17',
+        requestKey,
+      });
+    const once = ReceiptSaved.parse(await (await expectStatus(await advance(som(100)), 201)).json());
+    const again = ReceiptSaved.parse(
+      await (await expectStatus(await advance(som(100)), 201)).json(),
+    );
+    expect(again).toEqual(once);
+    expect(JSON.stringify(once)).not.toContain(requestKey);
+    const clash = await advance(som(200));
+    expect(clash.status).toBe(409);
+    expect(await failure(clash)).toMatchObject({ code: 'request_key_conflict' });
   });
 });

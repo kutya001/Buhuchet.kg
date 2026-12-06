@@ -410,6 +410,7 @@ export function createFeePaymentHandler(
           to: input.to,
           allocation: input.allocation ?? [],
           note: input.note ?? '',
+          requestKey: input.requestKey ?? null,
         },
         { today: todayOf(deps), scope: scopeSqlOf(subject), t },
       );

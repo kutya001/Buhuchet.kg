@@ -1,4 +1,4 @@
-import { formatSomWithUnit, type ListQuery } from '@buhuchet/domain';
+import { formatSomWithUnit, RequestKeyConflictError, type ListQuery } from '@buhuchet/domain';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext, type OrgContext } from './context';
@@ -507,5 +507,29 @@ describe.skipIf(!databaseAvailable())('Разовые услуги', () => {
     const kept = await card(id);
     expect(kept?.service.name).toBe('Проверка учёта за 2025 год');
     expect(kept?.paid).toBe(som(100));
+  });
+
+  it('аудит 06.12, Н-82: повтор оплаты услуги с тем же ключом не пишет вторую; другой запрос — отказ', async () => {
+    const id = (await service({ name: 'Повтор оплаты' })).id;
+    const requestKey = crypto.randomUUID();
+    const send = (amount: number) =>
+      inA(async (tx) =>
+        addServicePayment(
+          tx,
+          await oneOffServiceOf(tx, id, undefined, true),
+          { amount, date: TODAY, note: '', requestKey },
+          { today: TODAY },
+        ),
+      );
+    const first = await send(som(1_000));
+    expect(await send(som(1_000))).toEqual(first);
+    const rows = await inA((tx) =>
+      tx
+        .select()
+        .from(oneOffServicePayments)
+        .where(eq(oneOffServicePayments.serviceId, id)),
+    );
+    expect(rows).toHaveLength(1);
+    await expect(send(som(2_000))).rejects.toBeInstanceOf(RequestKeyConflictError);
   });
 });
