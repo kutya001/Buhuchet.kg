@@ -110,6 +110,9 @@ const selected = (select: Locator) =>
 
 /** Выбрать способ в «+ Добавить» модуля. */
 async function add(page: Page, name: string) {
+  // На телефоне круглая «+» уезжает, когда список прокручен вниз (прототип v141): карточки сотрудников
+  // выше со столбцами «Контрагентов» и «Просрочено» (аудит 06.12, Н-97) — вернуть её прокруткой вверх.
+  await page.locator('main').evaluate((el) => el.scrollTo(0, 0));
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
   await page.getByRole('menu', { name: 'Добавить' }).getByRole('menuitem', { name }).click();
 }

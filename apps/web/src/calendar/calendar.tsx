@@ -583,7 +583,8 @@ function Head({
         role="dialog"
         padded
         placement="bottom-end"
-        className="relative inline-flex max-md:order-6 max-md:flex-[1_1_auto]"
+        // Без `relative`: окно фильтров открывается у правого края шапки календаря, как раньше.
+        className="max-md:order-6 max-md:flex max-md:flex-[1_1_auto]"
         trigger={({ open, toggle, id }) => (
           <button
             type="button"
