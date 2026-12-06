@@ -528,7 +528,9 @@ test.describe('Исправления по аудиту 06.12, этап 2: за�
     });
     expect(off.status(), await off.text()).toBe(201);
 
-    await page.goto('/app/fin/wo');
+    // Кнопка закрытия месяца — в «Сотрудники» → «Бонусы» → «Остатки контрагентов» (`BonusTab`).
+    await page.goto('/app/staff/bonus');
+    await page.getByRole('button', { name: 'Остатки контрагентов', exact: true }).click();
     const button = page.locator('[data-fin-close-month]');
     await expect(button).toHaveAttribute('data-fin-close-month', early);
     await expect(button).toHaveText(`Закрыть ${label(early)}`);
