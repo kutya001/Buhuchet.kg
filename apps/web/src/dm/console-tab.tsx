@@ -28,6 +28,7 @@ import {
   Icon,
   inputClass,
   Modal,
+  MonthInput,
   Note,
   PHONE_QUERY,
   RecordChangedNotice,
@@ -583,19 +584,32 @@ function ParamStrip({ tab, readOnly = false }: { tab: Tab; readOnly?: boolean })
       {names.map((k) => (
         <div key={k} className="min-w-[150px] max-md:min-w-0 max-md:flex-[1_1_100%]">
           <Field id={`dmcp-${tab.id}-${k}`} label={`:${k}`}>
-            {(c) => (
-              <input
-                {...c}
-                type={consoleParamType(k)}
-                className={inputClass()}
-                value={paramValue(tab, k)}
-                readOnly={readOnly}
-                data-dm-con-par={k}
-                onChange={(e) => {
-                  consoleStore.patch(tab.id, { params: { ...tab.params, [k]: e.target.value } });
-                }}
-              />
-            )}
+            {(c) => {
+              const set = (v: string) =>
+                consoleStore.patch(tab.id, { params: { ...tab.params, [k]: v } });
+              const type = consoleParamType(k);
+              // Месяц — общим полем (Н-31): в Firefox и Safari на ПК — списки «Месяц» и «Год».
+              return type === 'month' ? (
+                <MonthInput
+                  {...c}
+                  className={inputClass()}
+                  value={paramValue(tab, k)}
+                  readOnly={readOnly}
+                  data-dm-con-par={k}
+                  onChange={set}
+                />
+              ) : (
+                <input
+                  {...c}
+                  type={type}
+                  className={inputClass()}
+                  value={paramValue(tab, k)}
+                  readOnly={readOnly}
+                  data-dm-con-par={k}
+                  onChange={(e) => set(e.target.value)}
+                />
+              );
+            }}
           </Field>
         </div>
       ))}

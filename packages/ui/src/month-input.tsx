@@ -116,6 +116,8 @@ export type MonthInputProps = Rest & {
   onChange: (value: string) => void;
   min?: string | undefined;
   max?: string | undefined;
+  /** Только чтение: обычное поле — `readOnly`, списки — недоступны. */
+  readOnly?: boolean | undefined;
 };
 
 /** Выбор в списке «Месяц» года `year`: «—» — пусто, иначе месяц, подтянутый к границам. */
@@ -191,7 +193,8 @@ export function MonthSelects({
   const fallbackYear = parseMonth(clampMonth(monthValue(today, 1), min, max))?.[0] ?? today;
   const year = parsed?.[0] ?? pendingYear ?? fallbackYear;
   const years = monthYears(value, min, max, year);
-  const { id, disabled, required, ...more } = rest;
+  const { id, disabled: off, readOnly, required, ...more } = rest;
+  const disabled = off || readOnly;
 
   return (
     <span data-month-input="" className="flex min-w-0 gap-1.5">
