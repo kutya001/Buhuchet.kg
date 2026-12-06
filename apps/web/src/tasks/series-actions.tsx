@@ -11,6 +11,7 @@ import {
   ConfirmDialog,
   Modal,
   Pill,
+  ReasonButton,
   RecordChangedNotice,
   useToast,
   type ActionEntry,
@@ -330,9 +331,9 @@ export function SeriesCardRow({
   const why = seriesBossWhy(t, info);
   const show = info.manage || !!info.refusal;
   const link =
-    'cursor-pointer border-0 bg-transparent p-0 text-[12.5px] text-link hover:underline disabled:cursor-not-allowed disabled:text-faint disabled:no-underline max-md:min-h-9';
-  const off = !info.manage;
-  const title = off && why ? why : undefined;
+    'cursor-pointer border-0 bg-transparent p-0 text-[12.5px] text-link hover:underline aria-disabled:cursor-not-allowed aria-disabled:text-faint aria-disabled:no-underline aria-disabled:hover:no-underline max-md:min-h-9';
+  // Не может менять серию — ссылки видны бледными, нажатие говорит причину (аудит 06.12, Н-30).
+  const off = info.manage ? null : why;
   return (
     <div
       data-task-series={info.state}
@@ -366,38 +367,35 @@ export function SeriesCardRow({
           </button>
           {show ? (
             <>
-              <button
-                type="button"
+              <ReasonButton
                 data-series-edit=""
                 className={link}
-                disabled={off}
-                title={title}
+                offClass=""
+                why={off}
                 onClick={() => actions.edit(series)}
               >
                 {t('task.series.act.edit')}
-              </button>
+              </ReasonButton>
               {info.state === 'active' ? (
-                <button
-                  type="button"
+                <ReasonButton
                   data-series-stop=""
                   className={link}
-                  disabled={off}
-                  title={title}
+                  offClass=""
+                  why={off}
                   onClick={() => actions.stop(series)}
                 >
                   {t('task.series.act.stop')}
-                </button>
+                </ReasonButton>
               ) : info.state === 'stopped' ? (
-                <button
-                  type="button"
+                <ReasonButton
                   data-series-resume=""
                   className={link}
-                  disabled={off}
-                  title={title}
+                  offClass=""
+                  why={off}
                   onClick={() => actions.resume(series)}
                 >
                   {t('task.series.act.resume')}
-                </button>
+                </ReasonButton>
               ) : null}
             </>
           ) : null}
