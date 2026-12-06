@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { formatText, UI_TEXTS } from '@buhuchet/domain';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -97,6 +98,29 @@ describe.skipIf(!databaseAvailable())('Пересчёт сроков у нало
   const report = async () => {
     const [r] = await inOrg((tx) => tx.select().from(reports).where(eq(reports.id, reportId)));
     return r!;
+  };
+  /** Запрос «было — станет» для заказчика до выпуска (`audit/pay-due-preview-06-12.sql`), владельцем схемы. */
+  const preview = async () => {
+    const text = readFileSync(
+      new URL('./audit/pay-due-preview-06-12.sql', import.meta.url),
+      'utf8',
+    );
+    const rows = await db.admin.db.execute<{
+      contractor: string;
+      report_type: string;
+      period: string;
+      sum_som: string;
+      paid_som: string;
+      pay_due_was: string;
+      pay_due_becomes: string;
+    }>(sql.raw(text));
+    return rows
+      .filter((r) => r.contractor === fields.name)
+      .map((r) =>
+        [r.report_type, r.period, r.sum_som, r.paid_som, r.pay_due_was, r.pay_due_becomes].join(
+          ' | ',
+        ),
+      );
   };
 
   beforeAll(async () => {
@@ -225,8 +249,14 @@ describe.skipIf(!databaseAvailable())('Пересчёт сроков у нало
     const task = await claimDuesRecalc(db.app.db, { id: row!.id, leaseSeconds: 60 });
     expect(task?.scope).toEqual({ kind: 'schedule' });
 
+    // Срок верный — в списке «было — станет» отчёта нет.
+    expect(await preview()).toEqual([]);
     // Как после старого пересчёта: срок оплаты — первого платежа.
     await db.admin.db.update(reports).set({ payDue: '2026-03-23' }).where(eq(reports.id, reportId));
+    // Список «было — станет» до выпуска называет тот же срок, что поставит задача (20.06 — суббота).
+    expect(await preview()).toEqual([
+      'Имущество нежил. | 01.2026 | 40000.00 | 10000.00 | 23.03.2026 | 22.06.2026',
+    ]);
     const fixed = await redueAllOrgs(db.app.db, { kind: 'schedule' }, LATER, {
       write: true,
       texts: TEXTS,
@@ -234,6 +264,7 @@ describe.skipIf(!databaseAvailable())('Пересчёт сроков у нало
     expect(fixed.reports).toBe(1);
     const r = await report();
     expect([r.dueDate, r.payDue]).toEqual(['2026-03-23', '2026-06-22']);
+    expect(await preview()).toEqual([]);
     const history = await inOrg((tx) => readHistory(tx, 'report', reportId));
     expect(history.at(-1)).toMatchObject({
       reason: 'Срок оплаты по графику платежей (исправление по аудиту 06.12)',

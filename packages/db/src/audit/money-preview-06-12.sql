@@ -1,13 +1,16 @@
 -- Аудит 06.12.2026: «что будет исправлено» в уже записанных деньгах (ТЗ «Доработки 06.12.2026:
 -- исправления по аудиту», П1, П7, П8; план исправлений, раздел 4). Только чтение: ничего не меняет.
--- Запускать владельцем схемы (видит все организации) — в SQL-редакторе Supabase или psql.
+-- Запускать владельцем схемы (видит все организации) — в SQL-редакторе Supabase или psql; работает и
+-- на базе до выпуска (рабочая база — на миграции 0187, без 0188). Н-7 (сроки оплаты долями) — свой
+-- запрос `pay-due-preview-06-12.sql`.
 -- Строка ответа: организация, контрагент, находка, что именно, было, станет (сомы).
 --
 -- Н-1 (П1). «Возврат по уточнённому» больше той части, что платили деньгами контрагента со счёта:
 --   станет = не больше оплаченного со счёта по этому отчёту (все версии) за вычетом прежних возвратов.
 -- Н-80 (П7). «Списание в бонус» сейчас на счёте не того, кто отвечал за контрагента в день списания:
---   станет = получатель бонуса (bonus_employee_id, его заполнила миграция 0188; без него — ответственный
---   в день списания по истории контрагента). Деньги не двигаются: меняется только, чей это бонус.
+--   станет = получатель бонуса (bonus_employee_id, его заполняет миграция 0188; до выпуска — так же, как
+--   она: ответственный в день списания по истории контрагента). Деньги не двигаются: меняется только,
+--   чей это бонус.
 -- Н-81 (П8). На счёте сотрудника по контрагенту больше денег, чем у контрагента осталось:
 --   станет = остаток сотрудника минус то, что оплата налога «обрезала» на счёте организации.
 --   Миграция 0189 считает Н-81 после исправления Н-1: если возврат Н-1 лежал на счёте организации,
@@ -59,31 +62,41 @@ h1 as (
     from back_fix f
   ) f
 ),
+-- Получатель бонуса — столбец `bonus_employee_id` (0188); на базе до выпуска его ещё нет, поэтому он
+-- читается через to_jsonb (нет столбца — пусто), а пустой считается, как его заполняет 0188: «было»
+-- первой смены ответственного после списания, без смен — ответственный сейчас, без него — сотрудник
+-- счёта. Запись истории с `from` не uuid или `changes` не массивом не роняет запрос (как в 0188).
 bonus_ops as (
   select o.id, o.org_id, o.contractor_id, o.amount, o.op_date, o.holder_kind,
-    o.holder_employee_id, o.bonus_employee_id, c.responsible_employee_id as responsible_now,
-    (
-      select (ch ->> 'from')::uuid
-      from audit_log a, jsonb_array_elements(a.changes) ch
-      where a.org_id = o.org_id and a.entity = 'contractor'
-        and a.entity_id = o.contractor_id::text and ch ->> 'field' = 'responsibleEmployeeId'
-        and a.at > o.created_at
-      order by a.at, a.id
-      limit 1
-    ) as responsible_then_changed
+    o.holder_employee_id,
+    coalesce(
+      (to_jsonb(o) ->> 'bonus_employee_id')::uuid,
+      case when h.found then h.resp else c.responsible_employee_id end,
+      o.holder_employee_id) as recipient
   from money_operations o
   join contractors c on c.id = o.contractor_id and c.org_id = o.org_id
+  left join lateral (
+    select true as found,
+      case when ch ->> 'from' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        then (ch ->> 'from')::uuid end as resp
+    from audit_log a
+    cross join lateral jsonb_array_elements(
+      case when jsonb_typeof(a.changes) = 'array' then a.changes else '[]'::jsonb end) as ch
+    where a.org_id = o.org_id and a.entity = 'contractor'
+      and a.entity_id = o.contractor_id::text and ch ->> 'field' = 'responsibleEmployeeId'
+      and a.at > o.created_at
+    order by a.at, a.id
+    limit 1
+  ) as h on true
   where o.kind = 'bonus' and o.cancelled_at is null
 ),
 h80 as (
   select b.org_id, b.contractor_id, 'Н-80' as finding,
     'Списание в бонус от ' || to_char(b.op_date, 'DD.MM.YYYY') || ': получатель' as what,
     b.id as operation_id, b.amount as was, b.amount as becomes,
-    b.holder_kind, b.holder_employee_id,
-    coalesce(b.bonus_employee_id, b.responsible_then_changed, b.responsible_now) as recipient
+    b.holder_kind, b.holder_employee_id, b.recipient
   from bonus_ops b
-  where (b.holder_kind, b.holder_employee_id) is distinct from
-    ('employee', coalesce(b.bonus_employee_id, b.responsible_then_changed, b.responsible_now))
+  where (b.holder_kind, b.holder_employee_id) is distinct from ('employee', b.recipient)
 ),
 held as (
   select o.org_id, o.contractor_id,

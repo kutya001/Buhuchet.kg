@@ -209,6 +209,16 @@ export function useReportActions(): {
     if (full) setDialog(openSlot({ kind, card: full }));
   };
 
+  /**
+   * «Не требуется» (аудит 06.12, Н-8): деньги отчёта — из свежей карточки. Без «Учёта оплаты налогов»
+   * строка списка поступлений не считает (Н-11), а карточка считает всегда — как прототип `repNaMoney`
+   * и массовое действие на сервере.
+   */
+  const openNotRequired = async (r: { id: string }) => {
+    const full = await load(r.id, () => fresh(r.id));
+    if (full) setNotRequired(full);
+  };
+
   const openDue = async (report: ReportRow) => {
     const reasons = await load('due', () => client.fetchQuery(dueReasonsQuery));
     if (reasons) setDue(openSlot({ report, reasons }));
@@ -399,7 +409,7 @@ export function useReportActions(): {
     revision: setRevision,
     rollback: (r) => askBack(r),
     cancel_pay: (r) => void openCancelPay(r),
-    not_required: setNotRequired,
+    not_required: (r) => void openNotRequired(r),
   };
 
   // Быстрые кнопки списка зовут свежие обработчики: столбцы держат один и тот же объект `quick`.

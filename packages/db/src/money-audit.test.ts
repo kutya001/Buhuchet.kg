@@ -548,6 +548,11 @@ describe.skipIf(!databaseAvailable())('Аудит 06.12: деньги на на�
       );
       expect(page.rows.length).toBeGreaterThan(0);
       expect(page.rows.every((r) => r.selfPaid === 0 && r.receivedFor === 0)).toBe(true);
+      // Окно «Не требуется» (Н-8) берёт деньги из карточки: она считает поступления и без функции.
+      const card = await inA((tx) =>
+        getReportRow(tx, r.id, { t: lt, today: TODAY, scope: undefined, taxpay: false }),
+      );
+      expect(card!.receivedFor).toBe(som(600));
     });
 
     it('выгрузке сверка нужна, только когда денежный столбец участвует', () => {

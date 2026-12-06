@@ -16,7 +16,8 @@ import { putBell } from './bell';
  * «Запустить» — пришло «/start» или `my_chat_member` «member». Отметка ставится у всех привязок чата
  * (`setTelegramBotState`), дальше — по каждой привязке, у которой она сменилась, в организации привязки:
  * запись истории учётной записи («Бот остановлен: напоминания в Telegram не доходят» / «Бот запущен снова:
- * Telegram привязан»), а при остановке — строка колокольчика остальным владельцам организации. Пока бот
+ * Telegram привязан»), а при остановке — строка колокольчика остальным владельцам организации (одна в день
+ * на сотрудника). Пока бот
  * остановлен, сообщения этому человеку в очередь не ставятся (`enqueueTelegram`), а уже стоящие не уходят
  * (`claimOutbox`). Зовут вебхук и отправка очереди — без транзакции и без пользователя в контексте. Сбой
  * записи истории или колокольчика не роняет ни вебхук, ни отправку: отметка уже стоит.
@@ -31,6 +32,7 @@ export async function botStateChanged(
   if (!inOrgs.length) return;
   const t = stopped ? await serverTexts(ctx) : null;
   const now = ctx.clock.now();
+  const day = ctx.clock.today();
   for (const { userId, orgId } of inOrgs) {
     try {
       await withOrgContext(ctx.db, { orgId: orgId!, kind: 'job' }, async (tx) => {
@@ -52,7 +54,9 @@ export async function botStateChanged(
             event: 'bot_stopped',
             target: { kind: 'employee' as const, id: employee.id },
             text: formatText(t('bell.line.bot_stopped'), { name: employee.name }),
-            eventKey: `bot_stopped:${userId}:${now.getTime().toString(36)}`,
+            // Одна строка в день на сотрудника: остановку и запуск можно повторять по кругу
+            // (docs/deviations.md п. С-5).
+            eventKey: `bot_stopped:${userId}:${day}`,
           })),
           now,
         );

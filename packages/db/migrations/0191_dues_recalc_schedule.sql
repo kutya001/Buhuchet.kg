@@ -10,4 +10,5 @@
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 ALTER TABLE "dues_recalcs" DROP CONSTRAINT "dues_recalcs_kind_check";--> statement-breakpoint
 CREATE UNIQUE INDEX "dues_recalcs_schedule_once" ON "dues_recalcs" USING btree ("kind") WHERE "dues_recalcs"."kind" = 'schedule';--> statement-breakpoint
-ALTER TABLE "dues_recalcs" ADD CONSTRAINT "dues_recalcs_kind_check" CHECK ("dues_recalcs"."kind" in ('types', 'statuses', 'calendar', 'schedule'));
+ALTER TABLE "dues_recalcs" ADD CONSTRAINT "dues_recalcs_kind_check" CHECK ("dues_recalcs"."kind" in ('types', 'statuses', 'calendar', 'schedule'));--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

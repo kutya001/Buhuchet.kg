@@ -1,5 +1,9 @@
 -- Аудит 06.12.2026, поток С, этап 1 (после 0188 этапа 0). Номер окончательный после слияния общей сборки
 -- (скилл db-migration, «Миграции по очереди»).
+-- Откат — новой миграцией и только вместе с откатом кода (новый код читает `stopped` и зовёт новые
+-- функции): DROP FUNCTION app.telegram_outbox_cleanup, app.job_org_times, app.telegram_bot_state,
+-- app.maintenance_until; app.telegram_chat — снова с пятью столбцами; app.rate_limit_take и
+-- app.rate_limit_release — тела из 0026.
 --
 -- Н-49. Журнал отправок Telegram чистится: отправленные, ошибки и устаревшие строки старше p_before
 -- удаляются (прототип: «Сообщения хранятся 90 дней»; кнопкам под сообщением хватает 30). Строки «Ожидает»
@@ -111,6 +115,55 @@ CREATE FUNCTION app.telegram_bot_state(p_chat bigint, p_stopped boolean)
 REVOKE ALL ON FUNCTION app.telegram_bot_state(bigint, boolean) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.telegram_bot_state(bigint, boolean) TO buhuchet_app;
+--> statement-breakpoint
+-- Н-69 (П19). Вид счёта частоты `maintenance` — только флаг технических работ от владельца схемы: роль
+-- приложения его не занимает и не отпускает функциями счёта (иначе сайт мог бы сам включить себе режим
+-- арендой на любой срок или выключить его по номеру строки). Тела — как в 0026, плюс отказ этому виду.
+CREATE OR REPLACE FUNCTION app.rate_limit_take(
+    p_kind text, p_subject text, p_max integer, p_window_seconds integer, p_lease_seconds integer)
+  RETURNS TABLE (outcome text, ticket bigint)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  DECLARE
+    v_id bigint;
+  BEGIN
+    IF p_kind = 'maintenance' THEN
+      RETURN QUERY SELECT 'limited'::text, NULL::bigint;
+      RETURN;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('rate_limit:' || p_kind || ':' || p_subject, 0));
+    IF p_lease_seconds IS NOT NULL AND EXISTS (
+      SELECT 1 FROM public.rate_limits r
+      WHERE r.kind = p_kind AND r.subject = p_subject AND r.busy_until > clock_timestamp()
+    ) THEN
+      RETURN QUERY SELECT 'busy'::text, NULL::bigint;
+      RETURN;
+    END IF;
+    IF (
+      SELECT count(*) FROM public.rate_limits r
+      WHERE r.kind = p_kind AND r.subject = p_subject
+        AND r.at > clock_timestamp() - make_interval(secs => p_window_seconds)
+    ) >= p_max THEN
+      RETURN QUERY SELECT 'limited'::text, NULL::bigint;
+      RETURN;
+    END IF;
+    INSERT INTO public.rate_limits (kind, subject, at, busy_until)
+      VALUES (p_kind, p_subject, clock_timestamp(),
+              clock_timestamp() + make_interval(secs => p_lease_seconds))
+      RETURNING id INTO v_id;
+    RETURN QUERY SELECT 'ok'::text, v_id;
+  END
+  $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app.rate_limit_release(p_ticket bigint, p_kind text, p_subject text)
+  RETURNS void
+  LANGUAGE sql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    UPDATE public.rate_limits SET busy_until = NULL
+    WHERE id = p_ticket AND kind = p_kind AND subject = p_subject AND kind <> 'maintenance'
+  $$;
 --> statement-breakpoint
 -- Н-69 (П19). Режим технических работ на время выпуска с миграциями: до какого момента сохранение
 -- отвечает 503 «Идут технические работы…». Включает и выключает команда `pnpm db:maintenance` от
