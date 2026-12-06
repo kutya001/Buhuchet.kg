@@ -1,5 +1,6 @@
 import { hashPassword } from '@buhuchet/adapters/password';
 import { applyWho, UI_TEXTS, type ListQuery } from '@buhuchet/domain';
+import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext, type OrgContext } from './context';
@@ -15,7 +16,9 @@ import {
   loadKpiData,
   loadMonths,
   loadTargets,
+  kpiLockBucket,
   lockFillMonth,
+  lockKpi,
   reorderIndicators,
   resyncFillStatuses,
   saveIndicatorValues,
@@ -397,6 +400,47 @@ describe.skipIf(!databaseAvailable())('Показатели контрагент
       listKpiPeriodPage(tx, query({ search: { q: 'Асанов', keys: [] } }), { ...period, t }),
     );
     expect(list.rows.every((r) => r.contractorName === 'ИП Асанов')).toBe(true);
+  });
+
+  it('Н-90: правки показателей разных контрагентов не ждут друг друга; того же контрагента и настройки — ждут', async () => {
+    const x = randomUUID();
+    let y = randomUUID();
+    while (kpiLockBucket(y) === kpiLockBucket(x)) y = randomUUID();
+    expect(kpiLockBucket(x)).toBe(kpiLockBucket(x));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const editing = inA(async (tx) => {
+      await lockKpi(tx, [x]);
+      locked();
+      await held;
+    });
+    await isLocked;
+    const tryLock = (ids?: string[]) =>
+      inA(async (tx) => {
+        await tx.execute(sql`set local lock_timeout = '200ms'`);
+        await lockKpi(tx, ids);
+        return 'ok';
+      });
+    const timeout = {
+      cause: expect.objectContaining({ message: expect.stringMatching(/lock timeout/) }),
+    };
+    // Другой контрагент — сразу; та же организация Б — тоже (ключ блокировки — с организацией).
+    expect(await tryLock([y])).toBe('ok');
+    expect(
+      await inB(async (tx) => {
+        await tx.execute(sql`set local lock_timeout = '200ms'`);
+        await lockKpi(tx, [x]);
+        return 'ok';
+      }),
+    ).toBe('ok');
+    await expect(tryLock([y, x])).rejects.toMatchObject(timeout);
+    await expect(tryLock()).rejects.toMatchObject(timeout);
+    release();
+    await editing;
+    expect(await tryLock([x, y])).toBe('ok');
+    expect(await tryLock()).toBe('ok');
   });
 
   it('чужая организация не видна, а строку с чужой организацией не вставить', async () => {

@@ -5,6 +5,7 @@ import {
   kpiIndicatorOf,
   listIndicators,
   loadTargets,
+  lockKpi,
   resyncFillStatuses,
   writeTargets,
   type KpiContractorRecord,
@@ -175,6 +176,8 @@ export function whoSaveHandler(deps: ApiDeps): RouteHandler<typeof whoSaveRoute,
         kpiScopeOf(subjectOf(c)),
         changes.map((ch) => ch.contractorId),
       );
+      // Сразу на всех контрагентов правки: показатели пишутся по очереди, корзины — одним заходом по порядку.
+      await lockKpi(tx, [...contractors.keys()]);
       const targets = await loadTargets(tx, [...contractors.keys()]);
       const byIndicator = new Map<string, TargetWrite[]>();
       const seen = new Set<string>();
