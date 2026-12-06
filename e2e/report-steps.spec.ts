@@ -418,4 +418,44 @@ test.describe('Доработки 05.12.2026: шаги отчёта в спис�
     for (const id of [moved, same])
       expect((await cardOf(request, id)).responsible?.id).toBe(staff.meerim);
   });
+
+  test('(аудит 06.12, Н-16) массово «Сменить ответственного»: список сотрудников не загрузился — «Повторить» загружает его, и смену можно сделать без перезагрузки страницы', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const staff = await staffIds(request);
+    const { word, ids } = await ndsReports(
+      request,
+      origin,
+      'Повтор',
+      ['2026-07-01'],
+      staff.alisher,
+    );
+    const [only] = ids as [string];
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openAll(page, isMobile, word, 1);
+    // Список сотрудников отвечает ошибкой (и на повтор запроса).
+    const options = '**/api/assignments/responsible-options';
+    await page.route(options, (r) => r.fulfill({ status: 500, body: '{}' }));
+    await bulkRun(page, [only], 'Сменить ответственного');
+    const dialog = page.getByRole('dialog', { name: 'Ответственный для 1 отчёта' });
+    await stillElement(dialog);
+    const retry = dialog.locator('[data-report-bulk-retry]');
+    await expect(retry).toBeVisible();
+    await page.unroute(options);
+    const loaded = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/assignments/responsible-options',
+    );
+    await retry.click();
+    expect((await loaded).status()).toBe(200);
+    await expect(retry).toBeHidden();
+    await dialog.locator('[data-report-bulk-emp]').selectOption(staff.meerim!);
+    await dialog.locator('[data-report-ok]').click();
+    await expect(dialog).toBeHidden();
+    expect((await cardOf(request, only)).responsible?.id).toBe(staff.meerim);
+  });
 });
