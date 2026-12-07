@@ -21,7 +21,8 @@ test.describe('Аудит 06.12, Н-73: БИК банков в счёте орг
     const dialog = page.getByRole('dialog', { name: 'Счёт организации' });
     await settledBox(dialog);
     const bik = dialog.getByRole('combobox', { name: 'БИК' });
-    const bank = dialog.getByLabel('Банк', { exact: true });
+    // По роли и имени: getByLabel на телефоне поле банка не находил (docker-e2e PR #423, mobile).
+    const bank = dialog.getByRole('combobox', { name: 'Банк', exact: true });
 
     // Пока БИК не введён — банк определится по нему и выбрать его нельзя.
     await expect(bank).toBeDisabled();
