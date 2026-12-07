@@ -13,7 +13,7 @@ import {
 // «Бот остановлен» (ТЗ «Доработки 06.12.2026», П15; аудит Н-46; прототип v196): сотрудник заблокировал
 // бота — в «Мой профиль» и карточке сотрудника «Бот остановлен», у владельца строка в колокольчике;
 // нажал в боте «Запустить» — снова «Привязан». Правила (403 при отправке, очередь, история, повтор) —
-// `packages/api/src/modules/telegram/bot-stopped.test.ts`, `packages/db/src/telegram-outbox.test.ts`.
+// `packages/api/src/modules/telegram/bot-stopped.test.ts`, `packages/db/src/telegram/telegram-outbox.test.ts`.
 
 const PASSWORD = 'Свой-пароль-e2e-1';
 

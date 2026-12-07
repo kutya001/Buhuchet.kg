@@ -24,8 +24,8 @@ import type { Db, Tx } from './client';
 import { withOrgContext } from './context';
 import { uniqueViolation } from './errors';
 import { writeHistory } from './history';
-import { connectLeadToOrganization } from './leads';
-import { startOnboarding } from './onboarding';
+import { connectLeadToOrganization } from './leads/leads';
+import { startOnboarding } from './leads/onboarding';
 import {
   employees,
   indicators,
@@ -37,7 +37,7 @@ import {
   roleTemplates,
   users,
 } from './schema';
-import { startOrgSubscription, type NewOrgSubscription } from './subscriptions';
+import { startOrgSubscription, type NewOrgSubscription } from './subscriptions/subscriptions';
 
 export interface CreateOrganizationInput {
   /** Номер новой организации: «Одобрить» копирует файлы заявки под её ключ до транзакции. Нет — новый. */

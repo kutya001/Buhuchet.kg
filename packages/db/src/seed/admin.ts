@@ -6,10 +6,10 @@ import {
   TELEGRAM_TEMPLATE_DEFAULTS,
 } from '@buhuchet/domain';
 import { and, eq, sql } from 'drizzle-orm';
-import { clearLoginAttempts } from '../auth';
+import { clearLoginAttempts } from '../auth/auth';
 import type { Db } from '../client';
 import { sessions, telegramLinks, telegramOutbox, users } from '../schema';
-import { messageTemplates } from '../telegram';
+import { messageTemplates } from '../telegram/telegram';
 
 /** Кто сбросил пароль — в сообщении бота «Пароль … сброшен … Сбросил: {кто}». */
 const RESET_BY = 'ручной запуск «Migrate test» в GitHub';
