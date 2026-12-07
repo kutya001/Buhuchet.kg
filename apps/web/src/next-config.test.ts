@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import config from '../next.config';
 
@@ -30,8 +31,10 @@ describe('next.config.ts', () => {
     const { hasLocalMatch } = require('next/dist/shared/lib/match-local-pattern') as {
       hasLocalMatch: (patterns: object[] | undefined, url: string) => boolean;
     };
-    // Копия: Next.js дописывает свои строки прямо в переданный список.
-    const resolved = await loadConfig(PHASE_PRODUCTION_BUILD, process.cwd(), {
+    // Копия: Next.js дописывает свои строки прямо в переданный список. Вызов в файле один: ответ `loadConfig`
+    // запоминает по фазе и папке, второй вызов с другими настройками получил бы ответ первого.
+    const appDir = fileURLToPath(new URL('..', import.meta.url));
+    const resolved = await loadConfig(PHASE_PRODUCTION_BUILD, appDir, {
       customConfig: { images: structuredClone(config.images) },
     });
     const patterns = resolved.images.localPatterns;
@@ -47,6 +50,9 @@ describe('next.config.ts', () => {
       '/api/files/1',
     ])
       expect(hasLocalMatch(patterns, url), url).toBe(false);
+    // Проверка самой функции: картинка из сборки под список подходит, с параметрами в адресе — нет.
+    expect(hasLocalMatch(patterns, '/_next/static/media/a.png')).toBe(true);
+    expect(hasLocalMatch(patterns, '/_next/static/media/a.png?x=1')).toBe(false);
   });
 
   it('`next dev` не пишет в рабочую папку AGENTS.md с правилами и напоминаниями для ИИ-агентов', () => {
