@@ -22,6 +22,10 @@ const config: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: root,
   poweredByHeader: false,
+  // Картинки сайт отдаёт как есть: `next/image` не используется. Маршрут оптимизации `/_next/image`
+  // включён в Next.js по умолчанию и без входа скачивает, разбирает и складывает на диск картинки сайта —
+  // отключён (docs/decisions.md п. О-86).
+  images: { unoptimized: true },
   async headers() {
     return [
       { source: SITE_PAGES, headers: SECURITY_HEADERS },
