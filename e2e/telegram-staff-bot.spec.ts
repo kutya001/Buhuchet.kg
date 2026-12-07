@@ -124,8 +124,16 @@ async function remindedWith(api: APIRequestContext, chat: number, data: string) 
   return (await withAction(api, chat, data))!;
 }
 
+/**
+ * Сводка недели владельцу (понедельник) уходит после сообщений с кнопками, а сообщения одного чата очередь
+ * отправляет не чаще раза в секунду одним отправителем на все организации (аудит 06.12, Н-50): сводка
+ * приходит в любой момент теста. Ответы бота на нажатия и файлы ищутся без неё.
+ */
+const isWeek = (m: BotSent) => m.text.startsWith('🗓 Неделя ');
+const botReplies = async (api: APIRequestContext, chat: number) =>
+  (await botSent(api, chat)).filter((m) => !isWeek(m));
 const lastText = async (api: APIRequestContext, chat: number) =>
-  (await botSent(api, chat)).at(-1)?.text ?? '';
+  (await botReplies(api, chat)).at(-1)?.text ?? '';
 
 test.describe('Доработки 13.11. Т2: действия сотрудника из чата бота', () => {
   test('(пакет заказчика 13.11.2026, идея 1) напоминание: под своим отчётом кнопки «В работе» и «Сдан»; «В работе» меняет статус, в истории на сайте — «через Telegram»; «Сдан» с обязательным файлом — бот просит файл, без файла отчёт не сдан, файл ответом прикрепляется и отчёт сдан', async ({
@@ -180,7 +188,7 @@ test.describe('Доработки 13.11. Т2: действия сотрудни�
     await expect
       .poll(() => lastText(request, chat))
       .toContain('отправьте файл отчёта или квитанцию ответом на это сообщение');
-    const ask = (await botSent(request, chat)).at(-1)!;
+    const ask = (await botReplies(request, chat)).at(-1)!;
     expect(ask.keyboard).toEqual([[{ text: 'Отмена', callback_data: 'askCancel' }]]);
     expect((await reportOf(request, id)).status).toBe('in_progress');
     // Текст вместо файла — бот объясняет, отчёт по-прежнему не сдан.
@@ -215,12 +223,12 @@ test.describe('Доработки 13.11. Т2: действия сотрудни�
     };
     expect(files.items.map((f) => f.name)).toEqual([fileName]);
     // Просьба закрыта: ещё один файл к ней уже не относится.
-    const before = (await botSent(request, chat)).length;
+    const before = (await botReplies(request, chat)).length;
     await sendToBot(request, chat, { document: { fileId: pdf, name: fileName } });
     expect(
       (await (await request.get(`/api/files?kind=report&id=${id}`)).json()) as { items: unknown[] },
     ).toMatchObject({ items: [{ name: fileName }] });
-    expect((await botSent(request, chat)).length).toBe(before);
+    expect((await botReplies(request, chat)).length).toBe(before);
 
     // На сайте: ссылка «Открыть» из сообщения открывает карточку отчёта, в истории — «через Telegram».
     await page.context().addCookies((await request.storageState()).cookies);
@@ -511,7 +519,6 @@ test.describe('Доработки 13.11. Т3: таблицы в сообщени
     expect(morning!.text).not.toContain('<');
 
     // Сводка недели владельцу: только в понедельник (день — по Бишкеку, на момент сбора напоминаний).
-    const isWeek = (m: BotSent) => m.text.startsWith('🗓 Неделя ') && m.html?.includes('<table');
     let week = all.find(isWeek);
     const monday = new Date(`${today}T00:00:00Z`).getUTCDay() === 1;
     if (monday && bishkekToday() === today) {
