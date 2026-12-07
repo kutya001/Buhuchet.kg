@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { describe, expect, it } from 'vitest';
 import { config, proxy } from '../proxy';
-import { BOOT_SCRIPTS, INTRO_BOOT, LANDING_BOOT } from './boot-scripts';
+import { BOOT_SCRIPTS, INTRO_BOOT, LANDING_BOOT, ZOD_BOOT } from './boot-scripts';
+import { ENFORCED_CSP, SECURITY_HEADERS } from './site-headers';
 import { cspBootHashes, cspNonce, reportOnlyPolicy, scriptHash } from './csp';
 
 // CSP страниц в режиме наблюдения (аудит 06.12.2026, Н-56, часть 1): nonce на запрос, отпечатки строк
@@ -17,10 +18,10 @@ describe('CSP в режиме наблюдения', () => {
     expect(cspNonce()).not.toBe(a);
   });
 
-  it('отпечатки — у обеих строк первой загрузки, SHA-256 в base64', async () => {
-    expect(BOOT_SCRIPTS).toEqual([INTRO_BOOT, LANDING_BOOT]);
+  it('отпечатки — у всех строк первой загрузки, SHA-256 в base64', async () => {
+    expect(BOOT_SCRIPTS).toEqual([INTRO_BOOT, LANDING_BOOT, ZOD_BOOT]);
     const hashes = await cspBootHashes();
-    expect(hashes).toHaveLength(2);
+    expect(hashes).toHaveLength(3);
     expect(hashes[0]).toBe(await scriptHash(INTRO_BOOT));
     // Известный отпечаток: та же функция, что считает браузер.
     expect(await scriptHash('')).toBe("'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='");
@@ -36,6 +37,29 @@ describe('CSP в режиме наблюдения', () => {
     expect(policy).toContain('report-uri /api/csp-report');
     expect(policy).toContain('report-to csp');
     expect(policy).not.toContain("'unsafe-eval'");
+  });
+
+  it('Zod в браузере — без new Function: строка в <head> включает jitless до его скриптов', () => {
+    const g = globalThis as { __zod_globalConfig?: Record<string, unknown> };
+    const saved = g.__zod_globalConfig;
+    try {
+      g.__zod_globalConfig = { customError: 1 };
+      new Function(ZOD_BOOT)();
+      // Прежние настройки Zod сохраняются, добавляется только jitless.
+      expect(g.__zod_globalConfig).toEqual({ customError: 1, jitless: true });
+    } finally {
+      g.__zod_globalConfig = saved;
+    }
+  });
+
+  it('включено сразу: плагины, <base>, чужие формы и рамки — запрещены (Н-56)', () => {
+    expect(ENFORCED_CSP).toBe(
+      "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    );
+    expect(SECURITY_HEADERS).toContainEqual({
+      key: 'Content-Security-Policy',
+      value: ENFORCED_CSP,
+    });
   });
 
   it('берёт страницы сайта; не трогает API, файлы, демо-версию и «Задать пароль»', () => {

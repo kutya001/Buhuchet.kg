@@ -2,6 +2,7 @@ import '@fontsource-variable/inter';
 import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
+import { ZOD_BOOT } from '../src/boot-scripts';
 import { getT, loadDictionary } from '../src/l10n/server';
 import { parseTheme, THEME_COOKIE } from '../src/shell/prefs';
 import './globals.css';
@@ -33,6 +34,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
     <html lang={dictionary.lang} data-theme={theme ?? undefined}>
+      <head>
+        {/* До скриптов страницы: Zod без `new Function` (src/boot-scripts.ts, Н-56). */}
+        <script dangerouslySetInnerHTML={{ __html: ZOD_BOOT }} />
+      </head>
       <body>{children}</body>
     </html>
   );
