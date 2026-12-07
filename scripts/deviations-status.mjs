@@ -48,7 +48,9 @@ export function checkDeviationStatuses(text) {
         `строка ${it.line}: п. ${it.num} — статус «${it.status}», допустимы: ${DEVIATION_STATUSES.join(', ')}`,
       );
     else if (it.status === 'долг' && !it.note)
-      problems.push(`строка ${it.line}: п. ${it.num} — у «долг» нужно пояснение: «долг — что осталось»`);
+      problems.push(
+        `строка ${it.line}: п. ${it.num} — у «долг» нужно пояснение: «долг — что осталось»`,
+      );
   }
   return problems;
 }
@@ -69,7 +71,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (process.argv.includes('--check')) {
     const problems = checkDeviationStatuses(text);
     if (problems.length) {
-      console.error(`docs/deviations.md: ${problems.length} пунктов без верного статуса:\n${problems.join('\n')}`);
+      console.error(
+        `docs/deviations.md: ${problems.length} пунктов без верного статуса:\n${problems.join('\n')}`,
+      );
       process.exit(1);
     }
     console.log(`docs/deviations.md: статус есть у всех ${parseDeviations(text).length} пунктов.`);
