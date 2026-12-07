@@ -56,6 +56,7 @@ export * from './telegram/reminders';
 export * from './telegram/security';
 export * from './telegram/staff-bot';
 export * from './telegram/tables';
+export * from './l10n/format';
 export * from './l10n/texts';
 export * from './platform-dicts/catalog';
 export * from './platform-dicts/calendar';
