@@ -6,7 +6,7 @@ packages:
 catalog:
   zod: ^4.6.7
   hono: ^4.13.23
-  '@hono/zod-openapi': ^1.6.3
+  '@hono/zod-openapi': ^1.6.4
   '@hono/node-server': ^2.1.11
   drizzle-orm: ^0.45.4
   drizzle-kit: ^0.31.11
