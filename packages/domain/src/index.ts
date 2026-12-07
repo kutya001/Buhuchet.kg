@@ -114,6 +114,7 @@ export * from './reports/ip-self';
 export * from './tasks/rules';
 export * from './tasks/series';
 export * from './money/requisites';
+export * from './money/bik';
 export * from './money/tax';
 export * from './money/fin-messages';
 export * from './money/ops';

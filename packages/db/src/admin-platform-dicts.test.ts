@@ -27,6 +27,7 @@ import { createDictRequest, listDictRequests } from './dict-requests';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import {
   authorities,
+  bikCodes,
   countryPhoneCodes,
   dueChangeReasons,
   orgAccounts,
@@ -382,6 +383,24 @@ describe.skipIf(!databaseAvailable())(
         label: 'Тест Кошелёк',
         changes: [{ field: 'byPhone', from: true, to: false }],
       });
+    });
+
+    it('строки «БИК банков» не делают банк «Используется»: банк удаляется, ссылка БИК обнуляется (аудит 06.12, Н-73)', async () => {
+      const created = await asAdmin((tx) =>
+        adminDictCreate(tx, 'banks', { name: 'Банк с БИК', data: { note: '' } }, random),
+      );
+      if (!created.ok) throw new Error('не создано');
+      const code = created.record.code;
+      await db.admin.db
+        .insert(bikCodes)
+        .values({ bik: '999001', kind: 'Банк', name: 'Банк с БИК', bankCode: code });
+      const bank = (await asAdmin((tx) => getAdminDictValue(tx, 'banks', code)))!;
+      expect(bank.usage).toEqual({ total: 0, contractors: 0 });
+      expect(await asAdmin((tx) => adminDictDelete(tx, 'banks', code, bank.version))).toEqual({
+        ok: true,
+      });
+      const [row] = await db.admin.db.select().from(bikCodes).where(eq(bikCodes.bik, '999001'));
+      expect(row?.bankCode).toBeNull();
     });
 
     it('удаление ждёт, пока сохраняется реквизит с этим банком, и тогда отказывает — «Используется»', async () => {

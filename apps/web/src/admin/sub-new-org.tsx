@@ -15,7 +15,7 @@ import {
   type SubEditValues,
 } from './sub-dialogs';
 import { subPlansQuery, subSettingsQuery } from './subs-data';
-import { subFieldError } from './subs-model';
+import { subFieldError, subNewOrgValues } from './subs-model';
 
 /*
  * Блок «Подписка» окна «Новая организация» (доработки 20.11.2026, блок 6, пункт 4; прототип
@@ -30,7 +30,10 @@ const PRICES = { seatStep: 10, extraDiscountOver: 150 };
 export interface SubNewOrgState {
   on: boolean;
   free: boolean;
-  /** null — поля ещё не правили: значения по умолчанию из видов и цен, даже пришедших позже. */
+  /**
+   * null — поля ещё не правили: значения по умолчанию из видов и цен, даже пришедших позже; пустой
+   * «Вид подписки» после правки до прихода видов дополняется видом по умолчанию (`subNewOrgValues`).
+   */
   values: SubEditValues | null;
 }
 
@@ -50,7 +53,10 @@ export function useSubNewOrg() {
   };
   const [state, setState] = useState<SubNewOrgState>({ on: false, free: true, values: null });
   const [errors, setErrors] = useState<SubEditErrors>({});
-  const values = state.values ?? subEditInitial(terms, null, bishkekDate(new Date()));
+  const values = subNewOrgValues(
+    state.values,
+    subEditInitial(terms, null, bishkekDate(new Date())),
+  );
 
   const read = (): NewOrgSubscriptionRequest | undefined | null => {
     if (!state.on) return undefined;

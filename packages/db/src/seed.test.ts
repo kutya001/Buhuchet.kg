@@ -5,6 +5,7 @@ import { hashPassword, verifyPassword } from '@buhuchet/adapters/password';
 import { eq, inArray } from 'drizzle-orm';
 import {
   banks,
+  bikCodes,
   dictChangeRequests,
   requestMessages,
   employees,
@@ -73,8 +74,8 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
     expect(result.uiTexts.inserted).toBeGreaterThan(0);
 
     // Разделы со своими таблицами в platform_reference не копируются; у `dictionaries` справочников без
-    // своей таблицы не осталось (категории задач — с задачи 2.23), кроме «БИК банков» прототипа v107:
-    // он лежит здесь, пока его не перенесут в продукт (docs/deviations.md п. Т-14).
+    // своей таблицы не осталось (категории задач — с задачи 2.23, «БИК банков» прототипа v107 — с аудита
+    // 06.12.2026, Н-73: таблица `bik_codes`).
     const keys = (await t.admin.db.select().from(platformReference)).map((r) => r.key);
     for (const key of TABLE_SECTIONS) expect(keys).not.toContain(key);
     // Подписки и «Витрина данных» (прототип v151, v155): реквизиты платформы и SQL шаблонов в общий
@@ -87,11 +88,16 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
       .select()
       .from(platformReference)
       .where(sql`${platformReference.key} = 'dictionaries'`);
-    expect(Object.keys(dictionaries!.payload as object).sort()).toEqual(['bik']);
+    expect(Object.keys(dictionaries!.payload as object).sort()).toEqual([]);
     expect(await t.admin.db.$count(reportTypes)).toBe((refDB.reportTypes as unknown[]).length);
     expect(await t.admin.db.$count(banks)).toBe(
       (refDB.dictionaries as { banks: { items: unknown[] } }).banks.items.length,
     );
+    // «БИК банков» (аудит 06.12.2026, Н-73): все коды справочника НБКР, у провайдеров — «Код банка в БИК».
+    expect(await t.admin.db.$count(bikCodes)).toBe(
+      (refDB.dictionaries as { bik: { items: unknown[] } }).bik.items.length,
+    );
+    expect(await t.admin.db.$count(banks, sql`${banks.bikCode} is not null`)).toBeGreaterThan(20);
     expect(await t.admin.db.$count(taskCategories)).toBe(
       (refDB.dictionaries as { cats: { items: unknown[] } }).cats.items.length,
     );
@@ -177,7 +183,7 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
       .select()
       .from(platformReference)
       .where(sql`${platformReference.key} = 'dictionaries'`);
-    expect(Object.keys(dictionaries!.payload as object).sort()).toEqual(['bik']);
+    expect(Object.keys(dictionaries!.payload as object).sort()).toEqual([]);
   });
 
   it('с --update уходит то, что прототип убрал: новость «Версия 104», шаблоны и тексты тем в чате с ботом (п. Т-10), прежние кнопки реквизитов (v110)', async () => {

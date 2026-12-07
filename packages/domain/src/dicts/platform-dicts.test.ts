@@ -52,6 +52,7 @@ const GROUPS: DictGroupDef[] = [
       { tab: 'Органы', key: 'organs' },
       { tab: 'УГНС', key: 'ugns' },
       { tab: 'Банки', key: 'banks' },
+      { tab: 'БИК банков', key: 'bik' },
     ],
   },
   {

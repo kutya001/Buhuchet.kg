@@ -123,7 +123,6 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
   beforeAll(async () => {
     db = await createTestDatabaseAt('0187_policy_in_work_partial_pay');
     await seedAccessReference(db.admin.db);
-    await seedPlatformDictionaries(db.admin.db);
     await raw()`
       insert into ownership_forms (code, name, sort_order) values ('ФС-01', 'ОсОО', 1)
       on conflict (code) do nothing`;
@@ -190,6 +189,9 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
     expect(await auditQuery('pay-due-preview-06-12.sql')).toEqual([]);
 
     await db.migrateRest((line) => notices.push(line));
+    // Справочники платформы — наполнением нынешнего кода, то есть после всех миграций: оно пишет и
+    // столбцы, которых на 0187 ещё нет (`banks.bik_code`, миграция 0194; аудит 06.12, Н-73).
+    await seedPlatformDictionaries(db.admin.db);
   }, 240_000);
 
   afterAll(async () => {
