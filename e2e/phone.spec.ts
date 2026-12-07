@@ -47,7 +47,15 @@ test.describe('Этап 1: оболочка на телефоне', () => {
     }
 
     const nav = bottomNav(page);
-    await expect(nav.getByRole('link')).toHaveText(['Главная', 'Контрагенты', 'Отчёты', 'Задачи']);
+    // У «Отчётов» в панели — красное число просроченных (прототип: `cn.overdue`); оно приходит своим
+    // запросом и может успеть до проверки: «Отчёты162» (№ 130). Название сверяем, число — любое
+    // ненулевое.
+    await expect(nav.getByRole('link')).toHaveText([
+      /^Главная$/,
+      /^Контрагенты$/,
+      /^Отчёты(\s*[1-9]\d*)?$/,
+      /^Задачи$/,
+    ]);
     await expect(nav.getByRole('link', { name: 'Отчёты' })).toHaveAttribute('aria-current', 'page');
     // Левой панели на телефоне нет.
     await expect(page.getByRole('complementary', { name: 'Модули' })).toBeHidden();
