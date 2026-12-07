@@ -14,16 +14,20 @@
 
 ## Пакеты
 
+Сверено с кодом 07.12.2026 (аудит 06.12, Н-68). Зависимости — из `package.json` пакетов; циклов между пакетами нет.
+
 | Пакет | Что внутри | Зависит от |
 | --- | --- | --- |
-| `apps/web` | Next.js App Router, интерфейс, `vercel.json` (cron; регион функций — в настройках проектов Vercel) | api, shared, ui |
+| `apps/web` | Next.js App Router: экраны модулей (`src/<модуль>`), оболочка (`src/shell`), лендинг (`src/landing`), реестр экранов (`src/screens`), заголовки защиты и CSP (`proxy.ts`, `src/csp.ts`, `src/boot-scripts.ts`), `vercel.json` (cron; регион функций — в настройках проектов Vercel). API подключён одним catch-all роутом | api, domain, shared, ui |
 | `apps/worker` | цикл раз в минуту для VPS, один файл после сборки | api, adapters |
-| `packages/api` | Hono + @hono/zod-openapi, модули, задачи по расписанию, `/api/openapi.json` | adapters, db, domain, shared |
-| `packages/domain` | бизнес-правила без базы и сети: деньги в тыйынах, даты по Бишкеку, дальше — сроки, отчёты, ГКЭД, тарифы | — |
-| `packages/db` | Drizzle-схема, SQL-миграции, RLS, наполнение из `spec/data` | adapters (config) |
-| `packages/adapters` | config, clock, storage (S3), scheduler, telegram, logger | domain |
-| `packages/shared` | схемы Zod для API и форм | — |
-| `packages/ui` | общие компоненты интерфейса | — |
+| `packages/api` | Hono + @hono/zod-openapi: модули (`src/modules/<модуль>`), общий слой входа, прав, подписки и режима технических работ (`src/middleware`, `src/maintenance.ts`), задачи по расписанию (`src/jobs`), общие списки (`src/lists`), `/api/openapi.json`, внешний API `/api/ext/v1` и «Витрина данных» (`modules/datamart`) | adapters, db, domain, shared |
+| `packages/domain` | бизнес-правила без базы и сети по модулям ТЗ (`src/<модуль>`): деньги в тыйынах и налоги, сроки и отчёты, взносы, показатели, «Мой уровень», словарь интерфейса (`src/l10n/<модуль>-texts.ts`) | — |
+| `packages/db` | Drizzle-схема (`src/schema/<модуль>.ts`), SQL-миграции, RLS и роли, наполнение из `spec/data` — **и слой операций с данными**: чтение и запись модулей (`src/<модуль>.ts`, ~140 файлов в одной папке, самый большой — `reports.ts`), история, списки, Витрина. Раскладка `src` по папкам модулей — отдельным PR после этапа 3 аудита (Н-68) | adapters (config), domain |
+| `packages/adapters` | config, clock, storage (S3), scheduler, telegram, logger, ошибки — единственное место для `@supabase/*` и `@vercel/*` | domain |
+| `packages/shared` | схемы Zod для API и форм (входы, ответы, списки) | domain |
+| `packages/ui` | общие компоненты интерфейса (окна, списки `DataGrid`, формы, значки) | domain |
+
+Где класть новый код: правило — в `packages/domain`; запрос к базе — в `packages/db/src` (функция получает `tx`); метод API — в `packages/api/src/modules/<модуль>` (зовёт domain и db, своей логики не держит); экран — в `apps/web/src/<модуль>`. Правило, которое живёт в функции SQL (узкий обход RLS), — строкой в реестре `docs/sql-functions.md` с модулем-владельцем и тестом (Н-77).
 
 ## Данные и организации
 
@@ -40,3 +44,4 @@
 - PR: `check` (типы, линтер, форматирование, переносимость, карта приёмки, миграции на чистой базе, отставание миграций от схемы, все тесты с покрытием ≥ 80 % для domain и api; на трёх машинах параллельно — `docs/decisions.md` п. О-50), `docker-e2e` (Docker как на VPS + Playwright на ПК и телефоне, на 6 машинах параллельно, файлы — по длительности — `docs/decisions.md` п. О-49, О-85; тест «со второй попытки» — красная проверка), `pr-policy` (в описании PR есть выводы агентов `spec-reviewer`, `security-reviewer`, `test-reviewer`, а у правки базы — и `migration-reviewer`, `docs/decisions.md` п. О-85). PR в main, который меняет только файлы лендинга и картинки, идёт коротким путём: `check` — типы и тесты сайта, линтер, переносимость, форматирование, `docker-e2e` — без шагов (задание `scope` в `ci.yml`, `docs/decisions.md` п. О-5).
 - Всё зелёное → `automerge` сливает PR (squash). Метка `hold` или черновик — не сливает; ветка отстала от main — просит обновить. Автослияние запускается после каждого успешно завершённого CI и PR policy. Если API GitHub ещё отдаёт проверку уже завершённого workflow незавершённой, оно перечитывает проверки до минуты, а не ждёт события, которого больше не будет; не помогло — запуск Automerge красный, нужен Actions → Automerge → Re-run.
 - Каждую ночь CI гоняется на main.
+- Выпуск на рабочий сайт — Actions → «Release production from main» с двумя подтверждениями заказчика; на время миграций включается режим технических работ (`pnpm db:maintenance`: сохранение отвечает 503, чтение работает, docs/decisions.md п. С-4).

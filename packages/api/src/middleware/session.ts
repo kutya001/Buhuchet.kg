@@ -1,11 +1,5 @@
 import { hashSessionToken } from '@buhuchet/adapters/tokens';
-import {
-  endSession,
-  loadEmployeeAccess,
-  orgSubscriptionClosed,
-  sessionByToken,
-  withOrgContext,
-} from '@buhuchet/db';
+import { endSession, sessionAccessByToken } from '@buhuchet/db';
 import { loginDenial } from '@buhuchet/domain';
 import { createMiddleware } from 'hono/factory';
 import { denialError, subClosedError, subClosedOwnerError } from '../auth-errors';
@@ -69,7 +63,8 @@ const BEFORE_PASSWORD_CHANGE = new Set(['/api/auth/me', '/api/auth/password']);
  * Общий слой для всех методов API (ТЗ «Проверка входа, организации и прав — общим промежуточным
  * слоем»): cookie → сеанс → организация. Без сеанса — 401; заблокированный пользователь или
  * организация — 403, сеанс закрывается; с временным паролем — только «кто я» и смена пароля. Для
- * сотрудника права и области загружаются в контексте его организации (RLS) и лежат в `access`;
+ * сотрудника права и области загружаются вместе с сеансом одним вызовом базы (`sessionAccessByToken`,
+ * только организация сеанса; аудит 06.12.2026, Н-61) и лежат в `access`;
  * право конкретного метода проверяет `requirePermission`. Доступ организации закрыт по подписке
  * (доработки 20.11.2026, блок 4, пункты 4–5) — сеанс сотрудника закрывается (403 `sub_closed`), а
  * владельцу открыта только «Подписка» (`ownerOpenWhenClosed`, иначе 403 `sub_closed_owner`).
@@ -86,7 +81,11 @@ export function sessionGuard(deps: ApiDeps) {
     // дойдёт, а продление забрало бы часовой слот у запросов самой страницы — тогда срок в базе
     // сдвигался бы, а cookie в браузере нет.
     const touch = c.env?.pageRender !== true;
-    const session = tokenHash ? await sessionByToken(deps.db, tokenHash, { touch }) : null;
+    // Сеанс, права и подписка — одним обращением к базе (аудит 06.12.2026, Н-61; app.request_access).
+    const loaded = tokenHash
+      ? await sessionAccessByToken(deps.db, tokenHash, { touch, today: subscriptionToday(deps) })
+      : null;
+    const session = loaded?.session ?? null;
     if (!token || !tokenHash || !session) {
       clearSessionCookie(c, deps);
       return c.json(apiError('unauthorized', 'Войдите в систему'), 401);
@@ -106,16 +105,8 @@ export function sessionGuard(deps: ApiDeps) {
         403,
       );
     }
-    if (session.orgId && session.employeeId) {
-      const today = subscriptionToday(deps);
-      const { access, closed } = await withOrgContext(
-        deps.db,
-        { orgId: session.orgId, userId: session.userId },
-        async (tx) => ({
-          access: await loadEmployeeAccess(tx, session.employeeId!),
-          closed: await orgSubscriptionClosed(tx, today),
-        }),
-      );
+    if (loaded && session.orgId && session.employeeId) {
+      const { access, closed } = loaded;
       // ОТКЛОНЕНИЕ: docs/deviations.md#О-89
       if (closed && !access?.subject.isOwner) {
         await endSession(deps.db, tokenHash, 'blocked');

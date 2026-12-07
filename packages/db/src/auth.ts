@@ -318,7 +318,10 @@ export async function sessionByToken(
   const [row] = await db.execute<SessionRow>(
     sql`select * from app.auth_session(${tokenHash}, ${SESSION_TTL_DAYS}, ${touchMinutes}, ${SESSION_MAX_HOURS})`,
   );
-  if (!row) return null;
+  return row ? sessionOf(row) : null;
+}
+
+function sessionOf(row: SessionRow): SessionRecord {
   return {
     sessionId: row.session_id,
     userId: row.user_id,
@@ -445,6 +448,69 @@ export async function loadEmployeeAccess(
     roleId: row.roleId,
     roleName: row.roleName,
   };
+}
+
+/** Сеанс, права сотрудника и закрыт ли доступ по подписке — одним обращением (`sessionAccessByToken`). */
+export interface SessionAccess {
+  session: SessionRecord;
+  /** Сотрудник своей организации с ролью; администратор платформы и сотрудник без роли — null. */
+  access: EmployeeAccess | null;
+  /** Доступ организации закрыт по подписке на `today` (то же правило, что `orgSubscriptionClosed`). */
+  closed: boolean;
+}
+
+interface SessionAccessRow extends SessionRow {
+  full_name: string | null;
+  short_name: string | null;
+  phone: string | null;
+  role_id: string | null;
+  role_name: string | null;
+  is_owner: boolean | null;
+  permissions: string[] | null;
+  scopes: Record<string, string> | null;
+  sub_closed: boolean;
+}
+
+/**
+ * Общий слой API на каждый запрос (аудит 06.12.2026, Н-61; миграция 0195): сеанс по хешу токена (как
+ * `sessionByToken`, с продлением), права и области сотрудника (как `loadEmployeeAccess`) и закрыт ли доступ
+ * по подписке (как `orgSubscriptionClosed`) — одним вызовом `app.request_access`, без транзакции. Сотрудник и
+ * роль — только организации сеанса; `today` — день по часам приложения (`subscriptionToday`).
+ */
+export async function sessionAccessByToken(
+  db: Db,
+  tokenHash: string,
+  { touch = true, today }: { touch?: boolean; today: string },
+): Promise<SessionAccess | null> {
+  const touchMinutes = touch ? SESSION_TOUCH_MINUTES : SESSION_TTL_DAYS * 24 * 60;
+  const [row] = await db.execute<SessionAccessRow>(
+    sql`select * from app.request_access(${tokenHash}, ${SESSION_TTL_DAYS}, ${touchMinutes}, ${SESSION_MAX_HOURS}, ${today}::date)`,
+  );
+  if (!row) return null;
+  const session = sessionOf(row);
+  let access: EmployeeAccess | null = null;
+  if (row.employee_id && row.role_id && row.full_name !== null && row.short_name !== null) {
+    const scopes: Partial<Record<ScopeGroupId, Scope>> = {};
+    for (const [group, scope] of Object.entries(row.scopes ?? {})) {
+      if ((SCOPE_GROUPS as readonly string[]).includes(group)) {
+        scopes[group as ScopeGroupId] = scope as Scope;
+      }
+    }
+    access = {
+      subject: {
+        employeeId: row.employee_id,
+        isOwner: row.is_owner === true,
+        permissions: new Set((row.permissions ?? []).filter(isPermissionId) as PermissionId[]),
+        scopes,
+      },
+      fullName: row.full_name,
+      shortName: row.short_name,
+      phone: row.phone,
+      roleId: row.role_id,
+      roleName: row.role_name ?? '',
+    };
+  }
+  return { session, access, closed: row.sub_closed === true };
 }
 
 /** Организация из контекста: для «кто я». */

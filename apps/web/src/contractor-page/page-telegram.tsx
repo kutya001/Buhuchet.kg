@@ -193,26 +193,16 @@ const STATUS_PILL: Record<CpTgStatus, { tone: 'warn' | 'ok' | 'plain'; icon: Ico
 type Decision = 'approve' | 'reject' | 'unlink';
 
 /**
- * Список «Telegram контрагента» в блоке «Страница контрагента» (прототип pgTgBox): запросы и
- * подключения с кнопками «Подтвердить», «Отклонить», «Отключить». Показан, пока раздел «Telegram»
- * страницы включён или в списке есть строки; подтверждение и отключение — через окно с вопросом.
+ * Решение по строке «Telegram контрагента»: запрос, свежий список в кэш, история контрагента и
+ * уведомление. Общее для блока «Telegram контрагента» и окна «Сменить код» (аудит 06.12, Н-24).
  */
-export function ContractorTelegramBox({ contractorId }: { contractorId: string }) {
+function useTelegramDecision(contractorId: string) {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
   const client = useQueryClient();
-  const query = useQuery(contractorTelegramQuery(contractorId));
-  const [ask, setAsk] = useState<{ item: ContractorTelegramItem; action: Decision } | null>(null);
-  const data = query.data;
-  if (!data || (!data.sectionOn && data.items.length === 0)) return null;
-
   const key = contractorTelegramQuery(contractorId).queryKey;
-  const manage = data.manage ? t(`err.${data.manage}`) : null;
-  // Подтвердить можно, только пока раздел «Telegram» страницы действует (то же проверяет сервер).
-  const whyNot = (action: Decision) =>
-    manage ?? (action === 'approve' && !data.sectionOn ? t('err.cp_tg_section_off') : null);
-  const run = async (item: ContractorTelegramItem, action: Decision) => {
+  return async (item: ContractorTelegramItem, action: Decision) => {
     const res = await callApi(() =>
       api.api.contractors[':id'].page.telegram[':linkId'].$post({
         param: { id: contractorId, linkId: item.id },
@@ -231,6 +221,75 @@ export function ContractorTelegramBox({ contractorId }: { contractorId: string }
     void refreshContractorHistory(client, contractorId);
     toast(t(`cppage.tg.toast.${action}`, { name: item.name }), { icon: 'tg' });
   };
+}
+
+/**
+ * Окно «Сменить код» (аудит 06.12.2026, Н-24; ТЗ «Доработки 06.12.2026», П16; прототип v196 `pgCodeDlg`):
+ * подключённые чаты Telegram клиента — новый код они получат командой «Код от страницы»; лишний чат
+ * отключается сразу, без второго вопроса, как в прототипе. «Отключить» — только с правом «Управлять
+ * страницей контрагента» (то же проверяет сервер). Подключённых чатов нет — блока нет.
+ */
+export function RekeyTelegramChats({ contractorId }: { contractorId: string }) {
+  const t = useT();
+  const query = useQuery(contractorTelegramQuery(contractorId));
+  const decide = useTelegramDecision(contractorId);
+  const [busy, setBusy] = useState<string | null>(null);
+  const on = (query.data?.items ?? []).filter((x) => x.status === 'on');
+  if (!on.length) return null;
+  const manage = !query.data?.manage;
+  return (
+    <div
+      data-rekey-tg=""
+      className="mt-3 flex flex-col gap-1.5 rounded-xl border border-line bg-frame px-3 py-2.5"
+    >
+      <h3 className="m-0 text-[13.5px] font-bold text-ink">
+        {t('cppage.code.tg_title', { n: on.length })}
+      </h3>
+      <p className="m-0 text-[12.5px] leading-[1.45] text-muted">{t('cppage.code.tg_text')}</p>
+      {on.map((item) => (
+        <div key={item.id} data-rekey-tg-row="" className="flex min-h-8 items-center gap-2">
+          <Icon name="tg" size="sm" className="text-info" />
+          <span className="min-w-0 grow truncate">{item.name}</span>
+          {manage ? (
+            <button
+              type="button"
+              className={buttonClass('dangerOutline', 'sm')}
+              disabled={busy === item.id}
+              onClick={() => {
+                setBusy(item.id);
+                void decide(item, 'unlink').finally(() => setBusy(null));
+              }}
+            >
+              {t('cppage.tg.btn.unlink')}
+            </button>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Список «Telegram контрагента» в блоке «Страница контрагента» (прототип pgTgBox): запросы и
+ * подключения с кнопками «Подтвердить», «Отклонить», «Отключить». Показан, пока раздел «Telegram»
+ * страницы включён или в списке есть строки; подтверждение и отключение — через окно с вопросом.
+ */
+export function ContractorTelegramBox({ contractorId }: { contractorId: string }) {
+  const t = useT();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const client = useQueryClient();
+  const query = useQuery(contractorTelegramQuery(contractorId));
+  const run = useTelegramDecision(contractorId);
+  const [ask, setAsk] = useState<{ item: ContractorTelegramItem; action: Decision } | null>(null);
+  const data = query.data;
+  if (!data || (!data.sectionOn && data.items.length === 0)) return null;
+
+  const key = contractorTelegramQuery(contractorId).queryKey;
+  const manage = data.manage ? t(`err.${data.manage}`) : null;
+  // Подтвердить можно, только пока раздел «Telegram» страницы действует (то же проверяет сервер).
+  const whyNot = (action: Decision) =>
+    manage ?? (action === 'approve' && !data.sectionOn ? t('err.cp_tg_section_off') : null);
   // «Напоминать о долге в Telegram» у этого контрагента (задача К5; прототип pgDebtRow, pgTgBoxClick).
   const debt = data.debt;
   const toggleDebt = async (on: boolean) => {

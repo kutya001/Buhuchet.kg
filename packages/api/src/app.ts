@@ -45,6 +45,7 @@ import { staffModule } from './modules/staff';
 import { systemModule } from './modules/system';
 import { tasksModule } from './modules/tasks';
 import { telegramModule } from './modules/telegram';
+import { referenceCache } from './reference-cache';
 import { maintenanceGuard } from './maintenance';
 import { viewsModule } from './modules/views';
 
@@ -109,6 +110,8 @@ export function createApp(deps: ApiDeps) {
   );
   app.use('*', originCheck(deps));
   app.use('*', sessionGuard(deps));
+  // Справочники платформы — ETag и хранение в браузере (аудит 06.12.2026, Н-63).
+  app.use('*', referenceCache());
 
   // Модули подключаются цепочкой: так их маршруты попадают в тип ApiApp для клиента интерфейса.
   const routes = app

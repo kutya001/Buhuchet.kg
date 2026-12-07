@@ -1,6 +1,14 @@
 'use client';
 
-import { DEFAULT_ORG_BANK_CODE, purposeServes, type AccountPurpose } from '@buhuchet/domain';
+import {
+  bikFind,
+  bikLine,
+  bikMark,
+  purposeServes,
+  type AccountPurpose,
+  type BikEntry,
+  type Translate,
+} from '@buhuchet/domain';
 import { OrgAccounts, type OrgAccount } from '@buhuchet/shared';
 import {
   Box,
@@ -26,7 +34,8 @@ import { useId, useState, type FormEvent } from 'react';
 import { api, callApi } from '../api-client';
 import { useErrorText, useT } from '../l10n/provider';
 import { phoneCodesQuery } from '../staff/staff-data';
-import { banksQuery, orgAccountsQuery } from './money-data';
+import { bankAfterBik } from './bik-field';
+import { banksQuery, bikQuery, orgAccountsQuery } from './money-data';
 import {
   bankText,
   banksOf,
@@ -54,6 +63,8 @@ const FIELD_OF: Record<string, keyof RequisiteErrors> = {
   bank_required: 'bankCode',
   account_no_invalid: 'accountNo',
   bik_invalid: 'bik',
+  bik_closed: 'bik',
+  bik_bank: 'bankCode',
   invalid_phone: 'phone',
   phone_banks_required: 'phoneBanks',
 };
@@ -74,15 +85,16 @@ export function OrgAccountsBox({
   const accounts = useQuery(orgAccountsQuery);
   const banks = useQuery(banksQuery);
   const codes = useQuery(phoneCodesQuery);
+  const biks = useQuery(bikQuery);
   const [dialog, setDialog] = useState<{ account: OrgAccount | null } | null>(null);
   const [removing, setRemoving] = useState<OrgAccount | null>(null);
 
-  if (accounts.isError || banks.isError || codes.isError) {
+  if (accounts.isError || banks.isError || codes.isError || biks.isError) {
     return <Note tone="bad">{t('money.load_error')}</Note>;
   }
   // Заглушка `aria-busy`: «Показать как» ждёт блок счетов, а не собирает облачка без него
   // (docs/typical-mistakes.md № 81).
-  if (!accounts.data || !banks.data || !codes.data) {
+  if (!accounts.data || !banks.data || !codes.data || !biks.data) {
     return <div className="min-h-10" aria-busy="true" data-org-loading="accounts" />;
   }
   const list = accounts.data;
@@ -129,6 +141,7 @@ export function OrgAccountsBox({
         accounts={list}
         banks={bankList}
         codes={codes.data}
+        biks={biks.data}
         {...(editable
           ? { onEdit: (a: OrgAccount) => setDialog({ account: a }), onDelete: setRemoving }
           : {})}
@@ -142,6 +155,7 @@ export function OrgAccountsBox({
           orgName={orgName}
           banks={bankList}
           codes={codes.data}
+          biks={biks.data}
         />
       ) : null}
       <ConfirmDialog
@@ -165,21 +179,27 @@ export function OrgAccountsBox({
  * налогов» и «Основной для обслуживания». «Изменить» и «Удалить» — только с `onEdit` и `onDelete`
  * (право «Организация»); в окне профиля и в Админке — без кнопок.
  */
-// ОТКЛОНЕНИЕ: docs/deviations.md#О-118 — отметок «БИК закрыт» и «БИК не из справочника» нет: справочника БИК в продукте ещё нет.
 export function OrgAccountCards({
   accounts,
   banks,
   codes,
+  biks,
   onEdit,
   onDelete,
 }: {
   accounts: readonly OrgAccount[];
   banks: readonly BankItem[];
   codes: readonly PhoneCodeItem[];
+  /** Справочник «БИК банков»: отметки «БИК закрыт» и «БИК не из справочника» (аудит 06.12.2026, Н-73). */
+  biks?: readonly BikEntry[];
   onEdit?: (a: OrgAccount) => void;
   onDelete?: (a: OrgAccount) => void;
 }) {
   const t = useT();
+  const bikTitle = (bik: string) => {
+    const entry = biks ? bikFind(biks, bik) : null;
+    return entry && biks ? bikLine(biks, entry) : undefined;
+  };
   if (!accounts.length)
     return (
       <div className="py-1.5 text-muted" data-org-accounts-empty="">
@@ -245,8 +265,12 @@ export function OrgAccountCards({
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[14px]">
               <span className={MONO_CLASS}>{numberText(a, codes)}</span>
               {a.kind === 'acc' && a.bik ? (
-                <span className="text-[12px] text-muted">
+                <span
+                  className="inline-flex flex-wrap items-center gap-1 text-[12px] text-muted"
+                  title={bikTitle(a.bik)}
+                >
                   {t('money.bik_value', { bik: a.bik })}
+                  <BikMarkPill mark={biks ? bikMark(biks, a.bik) : null} t={t} />
                 </span>
               ) : null}
             </div>
@@ -267,6 +291,20 @@ export function OrgAccountCards({
   );
 }
 
+/** Отметка БИК в карточке счёта (прототип v176 `orgAccCards`). */
+function BikMarkPill({ mark, t }: { mark: 'closed' | 'unknown' | null; t: Translate }) {
+  if (!mark) return null;
+  return mark === 'closed' ? (
+    <Pill tone="bad" size="sm" icon="ban">
+      <span data-bik-mark="closed">{t('money.bik.mark_closed')}</span>
+    </Pill>
+  ) : (
+    <Pill tone="warn" size="sm" icon="alert">
+      <span data-bik-mark="unknown">{t('money.bik.mark_unknown')}</span>
+    </Pill>
+  );
+}
+
 /** Окно «Счёт организации» / «Изменить счёт организации» (прототип orgAccDlg). */
 function OrgAccountDialog({
   open,
@@ -276,6 +314,7 @@ function OrgAccountDialog({
   orgName,
   banks,
   codes,
+  biks,
 }: {
   open: boolean;
   onClose: () => void;
@@ -285,6 +324,7 @@ function OrgAccountDialog({
   orgName: string;
   banks: readonly BankItem[];
   codes: readonly PhoneCodeItem[];
+  biks: readonly BikEntry[];
 }) {
   const t = useT();
   const toast = useToast();
@@ -292,17 +332,12 @@ function OrgAccountDialog({
   const client = useQueryClient();
   const id = useId();
   const [current, setCurrent] = useState(account);
+  // Банк — по БИК (аудит 06.12.2026, Н-73; прототип orgAccDlg `bikUpd` при открытии): у нового счёта
+  // банк пуст, пока не введён БИК; у БИК с провайдером банк — его провайдер.
+  const byBik = (d: RequisiteDraft): RequisiteDraft =>
+    d.kind === 'acc' ? { ...d, bankCode: bankAfterBik(biks, banks, d, d.bik) } : d;
   const initial = () => ({
-    draft: draftOf(
-      current,
-      {
-        bankCode: banks.some((b) => b.code === DEFAULT_ORG_BANK_CODE && b.active)
-          ? DEFAULT_ORG_BANK_CODE
-          : (banks.find((b) => b.active)?.code ?? ''),
-        holderName: orgName,
-      },
-      codes,
-    ),
+    draft: byBik(draftOf(current, { bankCode: '', holderName: orgName }, codes)),
     purpose: current?.purpose ?? ('both' as AccountPurpose),
     mainTax: current ? current.mainTax : first,
     mainFee: current ? current.mainFee : first,
@@ -322,7 +357,7 @@ function OrgAccountDialog({
     JSON.stringify([start.draft, start.purpose, start.mainTax, start.mainFee]);
 
   const focusFirst = (found: RequisiteErrors) => {
-    const field = (['bankCode', 'bik', 'accountNo', 'phone', 'phoneBanks'] as const).find(
+    const field = (['bik', 'bankCode', 'accountNo', 'phone', 'phoneBanks'] as const).find(
       (f) => found[f],
     );
     const target = {
@@ -343,7 +378,7 @@ function OrgAccountDialog({
     if (!row) return onClose();
     setCurrent(row);
     const next = {
-      draft: draftOf(row, { bankCode: '', holderName: '' }, codes),
+      draft: byBik(draftOf(row, { bankCode: '', holderName: '' }, codes)),
       purpose: row.purpose,
       mainTax: row.mainTax,
       mainFee: row.mainFee,
@@ -359,7 +394,7 @@ function OrgAccountDialog({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const checked = checkDraft(draft, 'org', banks, codes, keep, t);
+    const checked = checkDraft(draft, 'org', banks, codes, keep, t, biks);
     setErrors(checked.errors);
     if (Object.keys(checked.errors).length > 0) return focusFirst(checked.errors);
     const json = {
@@ -445,6 +480,7 @@ function OrgAccountDialog({
             keep={keep}
             t={t}
             holder={{ label: t('money.col.holder'), hint: t('money.org.field.holder_hint') }}
+            biks={biks}
             after={
               <Field
                 id={`${id}-purpose`}

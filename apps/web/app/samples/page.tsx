@@ -1,6 +1,8 @@
 import { siteInfo } from '@buhuchet/api/web';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { PageTexts } from '../../src/l10n/page-texts-server';
+import { ProgramTexts } from '../../src/l10n/program-texts';
 import { StatusSamples } from '../../src/samples/status-samples';
 import { MAX_COOKIE, parseMaxPrefs } from '../../src/shell/prefs';
 import { requestNow, requireMe } from '../../src/shell/server';
@@ -25,15 +27,19 @@ export default async function SamplesPage({
   const store = await cookies();
   const { cp } = await searchParams;
   return (
-    <StatusSamples
-      actor={me.employee?.shortName ?? me.user.login}
-      canRollback={me.permissions.includes('rollback')}
-      showFiles={me.permissions.includes('filesView') && me.features.files === true}
-      showPick={me.permissions.includes('cpView')}
-      cp={typeof cp === 'string' && UUID.test(cp) ? cp : null}
-      canEditCp={me.permissions.includes('createCp')}
-      initialMax={parseMaxPrefs(store.get(MAX_COOKIE)?.value)}
-      now={requestNow()}
-    />
+    <PageTexts page="program">
+      <ProgramTexts>
+        <StatusSamples
+          actor={me.employee?.shortName ?? me.user.login}
+          canRollback={me.permissions.includes('rollback')}
+          showFiles={me.permissions.includes('filesView') && me.features.files === true}
+          showPick={me.permissions.includes('cpView')}
+          cp={typeof cp === 'string' && UUID.test(cp) ? cp : null}
+          canEditCp={me.permissions.includes('createCp')}
+          initialMax={parseMaxPrefs(store.get(MAX_COOKIE)?.value)}
+          now={requestNow()}
+        />
+      </ProgramTexts>
+    </PageTexts>
   );
 }

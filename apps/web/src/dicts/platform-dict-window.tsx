@@ -35,6 +35,7 @@ import { useViewSettings } from '../lists/view-settings';
 import { useRequestWhere } from '../requests/request-menu';
 import { openRequestForm } from '../requests/requests-store';
 import { useShell } from '../shell/context';
+import { BikStatusPill } from '../money/bik-field';
 import { statusPillView } from '../status/status-view';
 import { LawAnchor } from '../platform-dicts/law-list';
 import { catalogQuery, lawCatalogQuery, taxesQuery, valueDictsQuery } from './dicts-data';
@@ -106,6 +107,11 @@ const WIDTHS: Record<string, number> = {
   'cats.name': 320,
   'templates.name': 320,
   'templates.text': 460,
+  'bik.bik': 100,
+  'bik.name': 320,
+  'bik.bank': 180,
+  'bik.status': 170,
+  'bik.address': 300,
 };
 
 /** Главный столбец справочника — жирным (прототип `<span class="strong">`). */
@@ -119,6 +125,7 @@ const STRONG: Partial<Record<OrgDictWindowId, string>> = {
   forms: 'name',
   organs: 'name',
   banks: 'name',
+  bik: 'name',
   cats: 'name',
   templates: 'name',
 };
@@ -130,6 +137,7 @@ const MONO = new Set([
   'gked.code',
   'ugns.code',
   'banks.code',
+  'bik.bik',
   'cats.code',
 ]);
 
@@ -160,6 +168,8 @@ function dictColumns(id: OrgDictWindowId, t: Translate): GridColumn<PlatformDict
         ) : (
           <span className="text-faint">{value(r, c.key)}</span>
         );
+    } else if (id === 'bik' && c.key === 'status') {
+      column.cell = (r) => <BikStatusPill status={value(r, c.key)} />;
     } else if (id === 'statuses' && c.key === 'name') {
       column.cell = (r) => <StatusPill {...statusPillView(t, 'report', r.id)} />;
     } else if (STRONG[id] === c.key) {

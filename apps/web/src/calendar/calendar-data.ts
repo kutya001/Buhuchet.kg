@@ -3,6 +3,7 @@
 import type { CalPlace, IsoDate } from '@buhuchet/domain';
 import { CalendarData, HomeWaiting, ProductionCalendarYear } from '@buhuchet/shared';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { REFERENCE_STALE_TIME } from '../query';
 import { api, apiFailure } from '../api-client';
 
 /*
@@ -45,5 +46,5 @@ export const prodCalendarQuery = (year: number) =>
       json(await api.api['production-calendar'].$get({ query: { year: String(year) } }), (v) =>
         ProductionCalendarYear.parse(v),
       ),
-    staleTime: 10 * 60_000,
+    staleTime: REFERENCE_STALE_TIME,
   });

@@ -1,4 +1,6 @@
 import {
+  LEAD_ALL_LIMIT,
+  LEAD_ALL_WINDOW_SECONDS,
   LEAD_IP_LIMIT,
   LEAD_IP_WINDOW_SECONDS,
   LEAD_NOTE_TOTAL_MAX,
@@ -142,7 +144,8 @@ export interface LeadNotice {
 export type LeadSubmitOutcome = 'created' | 'repeat' | 'trap' | 'limited';
 
 /**
- * Заявка гостя с лендинга: предел по адресу, повтор с того же телефона за сутки (`app.lead_submit`) и
+ * Заявка гостя с лендинга: предел по адресу, повтор с того же телефона за сутки (`app.lead_submit`),
+ * общий предел за час (`app.lead_flood_take`, Н-25) и
  * очередь Telegram администраторам платформы о новой и о повторной заявке (`app.lead_notify`) — в одной
  * транзакции: сообщение не уходит без заявки, заявка не остаётся без сообщения (миграции 0089, 0092 и
  * задача Т6). `queued` — сколько сообщений поставлено в очередь.
@@ -156,7 +159,14 @@ export async function submitLead<R = undefined>(
    * Ошибка откатывает и саму заявку.
    */
   within?: (tx: Tx, r: { outcome: LeadSubmitOutcome; leadId: string | null }) => Promise<R>,
-): Promise<{ outcome: LeadSubmitOutcome; leadId: string | null; queued: number; extra: R }> {
+): Promise<{
+  outcome: LeadSubmitOutcome;
+  leadId: string | null;
+  queued: number;
+  /** Заявка сверх общего предела за час (Н-25): сколько заявок за час с этой; иначе null. */
+  flood: number | null;
+  extra: R;
+}> {
   return db.transaction(async (tx) => {
     const now = s.now.toISOString();
     const rows = await tx.execute<{
@@ -177,7 +187,21 @@ export async function submitLead<R = undefined>(
     const row = rows[0];
     if (!row) throw new Error('app.lead_submit: нет ответа');
     let queued = 0;
-    if (s.notify && row.lead_id && (row.outcome === 'created' || row.outcome === 'repeat')) {
+    let flood: number | null = null;
+    // Общий предел со всех адресов (аудит 06.12.2026, Н-25; ТЗ «Доработки 06.12.2026», П18): сверх него
+    // заявка сохраняется, но отдельного сообщения о ней нет.
+    if (row.lead_id && (row.outcome === 'created' || row.outcome === 'repeat')) {
+      const [all] = await tx.execute<{ ok: boolean; n: number }>(
+        sql`select ok, n from app.lead_flood_take(${LEAD_ALL_LIMIT}, ${LEAD_ALL_WINDOW_SECONDS})`,
+      );
+      if (all && !all.ok) flood = Number(all.n);
+    }
+    if (
+      s.notify &&
+      flood === null &&
+      row.lead_id &&
+      (row.outcome === 'created' || row.outcome === 'repeat')
+    ) {
       const notice = s.notify({
         id: row.lead_id,
         repeat: row.outcome === 'repeat',
@@ -196,7 +220,7 @@ export async function submitLead<R = undefined>(
     const extra = (
       within ? await within(tx, { outcome: row.outcome, leadId: row.lead_id }) : undefined
     ) as R;
-    return { outcome: row.outcome, leadId: row.lead_id, queued, extra };
+    return { outcome: row.outcome, leadId: row.lead_id, queued, flood, extra };
   });
 }
 

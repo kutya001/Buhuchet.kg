@@ -9,7 +9,7 @@ import type { AppEnv } from '../../env';
  * Отчёты браузера о нарушениях CSP страниц в режиме наблюдения (аудит 06.12.2026, Н-56, часть 1;
  * политика — apps/web/src/csp.ts). Без входа и без Origin (браузер шлёт отчёт сам, Origin у него есть
  * не всегда), поэтому метод ничего не меняет и ничего не хранит, кроме строки журнала сервера: вид
- * нарушения, что заблокировано бы (только схема и адрес сайта), страница и файл скрипта своего сайта
+ * нарушения, что заблокировано бы (у файла сборки своего сайта — путь, у остального — только схема и сайт), браузер (название и версия), страница и файл скрипта своего сайта
  * без ключей и ИНН в адресе (у чужого файла — только схема и сайт). Отчёт не со своей страницы
  * (чужой сайт может указать наш адрес в своём `report-uri`) пропускается до базы. Пределы: тело до
  * `CSP_REPORT_MAX_BYTES`, всего за час и с адреса; сверх них отчёт молча пропускается (браузеру
@@ -68,15 +68,46 @@ function urlOf(value: unknown): URL | null {
   }
 }
 
-/** Что заблокировано бы: слово браузера (`inline`, `eval`, `data`) или схема и сайт без пути. */
-export function cspBlocked(value: unknown): string {
+const isWeb = (url: URL) => url.protocol === 'https:' || url.protocol === 'http:';
+
+/**
+ * Что заблокировано бы: слово браузера (`inline`, `eval`, `data`); файл сборки своего сайта — путём
+ * без запроса (`?…`), чтобы по журналу было видно, какой свой скрипт не прошёл политику (Н-56); другой
+ * адрес — только схема и сайт.
+ */
+export function cspBlocked(value: unknown, own: ReadonlySet<string> = new Set()): string {
   if (typeof value === 'string' && WORD.test(value)) return value;
   const url = urlOf(value);
   if (!url) return 'other';
-  return url.host ? `${url.protocol}//${url.host}` : url.protocol;
+  if (!url.host) return url.protocol;
+  const site = `${url.protocol}//${url.host}`;
+  // Путь — только у файлов сборки (`/_next/…`): отчёт может прислать кто угодно, а другие пути своего
+  // сайта (ключ ссылки, ИНН в адресе API) в журнал не идут.
+  return isWeb(url) && own.has(url.host) && url.pathname.startsWith('/_next/')
+    ? `${site}${url.pathname}`.slice(0, 300)
+    : site;
 }
 
-const isWeb = (url: URL) => url.protocol === 'https:' || url.protocol === 'http:';
+const BROWSERS: [string, RegExp][] = [
+  ['YaBrowser', /YaBrowser\/(\d+)/],
+  ['Edge', /Edg(?:e|A|iOS)?\/(\d+)/],
+  ['Opera', /OPR\/(\d+)/],
+  ['Firefox', /(?:Firefox|FxiOS)\/(\d+)/],
+  ['Chrome', /(?:Chrome|CriOS)\/(\d+)/],
+  ['Safari', /Version\/(\d+)[^ ]* (?:Mobile\/\S+ )?Safari\//],
+];
+
+/**
+ * Браузер отчёта для журнала — только название и главный номер версии («Chrome 131»), без остального
+ * User-Agent: по ним видно, у какого браузера свой скрипт не прошёл политику. Встроенный браузер
+ * Telegram отмечен отдельно; непонятный — `other`.
+ */
+export function cspBrowser(ua: string | undefined): string {
+  if (!ua) return 'other';
+  const found = BROWSERS.map(([name, re]) => [name, re.exec(ua)?.[1]] as const).find(([, v]) => v);
+  const name = found ? `${found[0]} ${found[1]}` : /AppleWebKit/.test(ua) ? 'WebKit' : 'other';
+  return /Telegram/i.test(ua) ? `${name} (Telegram)` : name;
+}
 
 /** Файл скрипта: у своего сайта — путь шаблоном, у чужого — только схема и сайт. */
 function sourceOf(value: unknown, own: ReadonlySet<string>): string | null {
@@ -100,7 +131,7 @@ function violationOf(
   const line = r[keys.line];
   return {
     directive: wordOf(r[keys.directive]) ?? 'other',
-    blocked: cspBlocked(r[keys.blocked]),
+    blocked: cspBlocked(r[keys.blocked], own),
     page: cspPagePath(page.pathname),
     source: sourceOf(r[keys.source], own),
     line: typeof line === 'number' && Number.isSafeInteger(line) && line >= 0 ? line : null,
@@ -193,8 +224,12 @@ export function cspReportHandler(
     if (!all.ok) return c.body(null, 204);
     const ip = await takeRateLimit(deps.db, limits.ip, clientIpSubject(c, deps, 'csp'));
     if (!ip.ok) return c.body(null, 204);
+    const browser = cspBrowser(c.req.header('user-agent'));
     for (const csp of list) {
-      deps.logger.warn({ requestId: c.get('requestId'), csp }, 'CSP: нарушение (наблюдение)');
+      deps.logger.warn(
+        { requestId: c.get('requestId'), csp, browser },
+        'CSP: нарушение (наблюдение)',
+      );
     }
     return c.body(null, 204);
   };

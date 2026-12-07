@@ -2,6 +2,8 @@ import { RETURN_PARAM } from '@buhuchet/domain';
 import { redirect } from 'next/navigation';
 import { LoginScreen } from '../../src/auth/login-screen';
 import { afterLogin } from '../../src/auth/return-to';
+import { PageTexts } from '../../src/l10n/page-texts-server';
+import { ProgramTextsPrefetch } from '../../src/l10n/program-texts';
 import { BrandIntro } from '../../src/shell/brand-intro';
 import { canEnter } from '../../src/shell/modules';
 import { loadMe } from '../../src/shell/server';
@@ -22,9 +24,10 @@ export default async function LoginPage({
   const mustChange = me?.user.mustChangePassword ? me : null;
   if (canEnter(me)) redirect(returnTo);
   return (
-    <>
+    <PageTexts page="login">
       <BrandIntro onlyOnLoad />
       <LoginScreen me={mustChange} returnTo={returnTo} />
-    </>
+      <ProgramTextsPrefetch />
+    </PageTexts>
   );
 }

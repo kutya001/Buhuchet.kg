@@ -1,4 +1,6 @@
 import {
+  BIK_KINDS,
+  BIK_STATUSES,
   BIZ_SIZES,
   calendarEntryProblem,
   DECLARATION_FOR,
@@ -31,6 +33,7 @@ import type { Db } from '../client';
 import {
   authorities,
   banks,
+  bikCodes,
   countryPhoneCodes,
   dueChangeReasons,
   ownershipForms,
@@ -102,6 +105,8 @@ export const TABLE_DICTIONARIES = [
   'reasons',
   'banks',
   'cats',
+  // «БИК банков» — таблица bik_codes (аудит 06.12.2026, Н-73).
+  'bik',
 ] as const;
 
 // Служебные отметки прототипа «кто и когда создал и изменил» в базу не переносятся: история продукта —
@@ -411,9 +416,11 @@ const BankSchema = z
     name: z.string().min(1),
     type: z.enum(['Банк', 'Электронный кошелёк']),
     byPhone: z.boolean().default(false),
-    // Код банка в БИК (прототип v107, справочник «БИК банков»): столбца у банков пока нет — поле
-    // принимается и не сохраняется, пока БИК не перенесён в продукт.
-    bikCode: z.string().optional(),
+    // «Код банка в БИК» (прототип v107; аудит 06.12.2026, Н-73): 3 цифры у банка, пусто — нет.
+    bikCode: z
+      .string()
+      .regex(/^(\d{3})?$/)
+      .optional(),
     note: z.string().default(''),
     active: z.boolean(),
     ...audit,
@@ -429,6 +436,25 @@ const PhoneCodeSchema = z
     code: z.string().regex(PHONE_DIAL_CODE_PATTERN),
     mask: z.string().regex(PHONE_MASK_PATTERN),
     active: z.boolean().default(true),
+    ...audit,
+  })
+  .strict();
+
+/** «БИК банков» (прототип v107, `DICT.bik`; аудит 06.12.2026, Н-73). */
+const BikSchema = z
+  .object({
+    bik: z.string().regex(/^\d{6}$/),
+    swift: z.string().default(''),
+    type: z.enum(BIK_KINDS),
+    name: z.string().trim().min(1),
+    addr: z.string().default(''),
+    status: z.enum(BIK_STATUSES),
+    succ: z
+      .string()
+      .regex(/^(\d{6})?$/)
+      .default(''),
+    bank: z.string().default(''),
+    note: z.string().default(''),
     ...audit,
   })
   .strict();
@@ -450,6 +476,7 @@ const RefSections = z.object({
     reasons: Dictionary(ReasonSchema),
     banks: Dictionary(BankSchema),
     cats: Dictionary(CategorySchema),
+    bik: z.object({ title: z.string(), src: z.string().optional(), items: z.array(BikSchema) }),
   }),
   reportTypes: z.array(ReportTypeSchema),
   enRates: z.array(EnRateSchema),
@@ -471,6 +498,7 @@ export type PlatformDictsReport = Record<
   | 'singleTaxRates'
   | 'dueChangeReasons'
   | 'banks'
+  | 'bikCodes'
   | 'phoneCodes'
   | 'taskCategories'
   | 'productionCalendar',
@@ -541,6 +569,14 @@ export function platformDictRows(refDB: unknown) {
   unique(
     d.cats.items.map((x) => x.code),
     'cats',
+  );
+  unique(
+    d.bik.items.map((x) => x.bik),
+    'bik',
+  );
+  unique(
+    d.banks.items.flatMap((x) => (x.bikCode ? [x.bikCode] : [])),
+    'banks.bikCode',
   );
 
   const authorityByName = new Map(d.organs.items.map((o) => [o.name, o.code]));
@@ -793,8 +829,22 @@ export function platformDictRows(refDB: unknown) {
     kind: BANK_KIND_OF[b.type],
     byPhone: b.byPhone,
     note: b.note,
+    bikCode: b.bikCode ? b.bikCode : null,
     active: b.active,
     sortOrder: i + 1,
+  }));
+
+  const bankCodes = codesIn(d.banks.items);
+  const bikCodeRows = d.bik.items.map((x) => ({
+    bik: x.bik,
+    swift: x.swift,
+    kind: x.type,
+    name: x.name,
+    address: x.addr,
+    status: x.status,
+    successor: blankToNull(x.succ),
+    bankCode: x.bank ? lookup(bankCodes, x.bank, `bik ${x.bik}`) : null,
+    note: x.note,
   }));
 
   unique(
@@ -851,6 +901,7 @@ export function platformDictRows(refDB: unknown) {
     singleTaxRates: enRateRows,
     dueChangeReasons: reasonRows,
     banks: bankRows,
+    bikCodes: bikCodeRows,
     phoneCodes: phoneCodeRows,
     taskCategories: categoryRows,
     productionCalendar: calendarRows,
@@ -1125,6 +1176,8 @@ export async function seedPlatformDicts(
     update,
   );
   const bank = await upsertDict(db, banks, banks.code, rows.banks, update);
+  // После банков: ссылка «Банк» у БИК — на провайдера.
+  const bik = await upsertDict(db, bikCodes, bikCodes.bik, rows.bikCodes, update);
   const phone = await upsertDict(
     db,
     countryPhoneCodes,
@@ -1176,6 +1229,7 @@ export async function seedPlatformDicts(
     singleTaxRates: enRate.report,
     dueChangeReasons: reason.report,
     banks: bank.report,
+    bikCodes: bik.report,
     phoneCodes: phone.report,
     taskCategories: category.report,
     productionCalendar: calendar.report,

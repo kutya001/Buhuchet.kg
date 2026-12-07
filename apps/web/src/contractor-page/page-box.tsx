@@ -35,7 +35,11 @@ import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { SentUploadRow } from '../files/sent-files';
 import { contractorPageQuery } from './page-data';
-import { ContractorTelegramBox, contractorTelegramQuery } from './page-telegram';
+import {
+  ContractorTelegramBox,
+  contractorTelegramQuery,
+  RekeyTelegramChats,
+} from './page-telegram';
 
 /*
  * Блок «Страница контрагента» на вкладке «Основное» карточки контрагента (задача 2.42; прототип
@@ -359,7 +363,10 @@ export function ContractorPageBox({
               toast(t('cppage.toast.code', { code: pageCodeText(next.code!) }), { icon: 'link' });
           })
         }
-      />
+      >
+        {/* Подключённые чаты Telegram с «Отключить» (аудит 06.12, Н-24; прототип v196 `pgCodeDlg`). */}
+        {confirm === 'code' ? <RekeyTelegramChats contractorId={contractorId} /> : null}
+      </ConfirmDialog>
       {page.whatsApp ? (
         <PageWhatsAppDialog
           open={whatsApp}

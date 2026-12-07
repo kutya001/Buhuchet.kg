@@ -1,6 +1,6 @@
 'use client';
 
-import { Banks, OrgAccounts, Wallets } from '@buhuchet/shared';
+import { Banks, BikList, OrgAccounts, Wallets } from '@buhuchet/shared';
 import { queryOptions } from '@tanstack/react-query';
 import { api, apiFailure } from '../api-client';
 
@@ -21,6 +21,16 @@ const json = async <T>(res: JsonResponse, parse: (v: unknown) => T) => {
 export const banksQuery = queryOptions({
   queryKey: ['money', 'banks'],
   queryFn: async () => json(await api.api.banks.$get(), (v) => Banks.parse(v).items),
+  staleTime: 5 * 60_000,
+});
+
+/**
+ * Справочник «БИК банков» (аудит 06.12.2026, Н-73): поиск и проверка БИК счёта организации, отметки
+ * «БИК закрыт» и «БИК не из справочника» в карточке счёта.
+ */
+export const bikQuery = queryOptions({
+  queryKey: ['money', 'bik'],
+  queryFn: async () => json(await api.api.bik.$get(), (v) => BikList.parse(v).items),
   staleTime: 5 * 60_000,
 });
 

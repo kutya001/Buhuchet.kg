@@ -15,6 +15,7 @@ import {
 } from './platform-dicts';
 import {
   authorities,
+  bikCodes,
   countryPhoneCodes,
   dueChangeReasons,
   ownershipForms,
@@ -709,6 +710,8 @@ describe.skipIf(!databaseAvailable())('справочники платформы
       dueChangeReasons,
       productionCalendar,
       countryPhoneCodes,
+      // «БИК банков» (аудит Н-73, 0194): запрет записи держится только на REVOKE миграции.
+      bikCodes,
     ].map((table) => getTableName(table));
     const rights = await app.execute<{ name: string; read: boolean; write: boolean }>(sql`
       select t.name,
