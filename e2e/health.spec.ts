@@ -34,6 +34,17 @@ test.describe('Этап 0: приложение работает на любой
     expect((await request.get('/api/openapi.json')).status()).toBe(401);
   });
 
+  // Маршрут оптимизации картинок Next.js выключен (docs/decisions.md п. О-86): без входа он скачивал бы,
+  // разбирал и складывал на диск картинки сайта. Сама картинка отдаётся как есть.
+  test('маршрута оптимизации картинок /_next/image нет, картинка сайта отдаётся как есть', async ({
+    request,
+  }) => {
+    expect((await request.get('/_next/image?url=%2Fog.jpg&w=640&q=75')).status()).toBe(404);
+    const image = await request.get('/og.jpg');
+    expect(image.status()).toBe(200);
+    expect(image.headers()['content-type']).toBe('image/jpeg');
+  });
+
   test('сайт не индексируется', async ({ request }) => {
     const robots = await request.get('/robots.txt');
     expect(await robots.text()).toContain('Disallow: /');
