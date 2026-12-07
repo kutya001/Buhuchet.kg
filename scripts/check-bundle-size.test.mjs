@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { measure, overLimits } from './check-bundle-size.mjs';
+import {
+  CHUNKS_DIR,
+  VERCEL_CHUNKS_DIRS,
+  findChunksDir,
+  measure,
+  missingDirOutcome,
+  overLimits,
+} from './check-bundle-size.mjs';
 
 test('считает только .js во вложенных папках, крупные первыми', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'chunks-'));
@@ -44,4 +51,26 @@ test('порог на одну часть и на все вместе', () => {
   );
   assert.equal(total.length, 1);
   assert.match(total[0], /^всего /);
+});
+
+test('папка частей скрипта: первая существующая из списка, иначе null', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'web-'));
+  try {
+    const candidates = [CHUNKS_DIR, ...VERCEL_CHUNKS_DIRS];
+    assert.equal(findChunksDir(root, candidates), null);
+    // На Vercel с Next.js 16.5 папки .next/static/chunks после сборки нет (№ 129).
+    mkdirSync(path.join(root, VERCEL_CHUNKS_DIRS[1]), { recursive: true });
+    assert.equal(findChunksDir(root, candidates), path.join(root, VERCEL_CHUNKS_DIRS[1]));
+    mkdirSync(path.join(root, CHUNKS_DIR), { recursive: true });
+    assert.equal(findChunksDir(root, candidates), path.join(root, CHUNKS_DIR));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('без папки частей: на Vercel — предупреждение, в CI и Docker и с папкой из аргумента — ошибка', () => {
+  assert.equal(missingDirOutcome({ VERCEL: '1' }, undefined), 'warn');
+  assert.equal(missingDirOutcome({}, undefined), 'fail');
+  assert.equal(missingDirOutcome({ VERCEL: '' }, undefined), 'fail');
+  assert.equal(missingDirOutcome({ VERCEL: '1' }, 'some/dir'), 'fail');
 });
