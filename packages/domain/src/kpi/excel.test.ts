@@ -17,6 +17,7 @@ import {
   KPI_IMPORT_MAX_MONTHS,
   parseImportHead,
   parseImportMonth,
+  isLowPercent,
   planImport,
   type ImportCellValue,
   type ImportIndicator,
@@ -285,6 +286,35 @@ describe('загрузка заполненного шаблона', () => {
     expect(p.errorCount).toBe(IMPORT_ERRORS_KEPT + 5);
     expect(p.errors[0]).toMatchObject({ ref: 'C2', problem: 'not_number' });
     expect(p.added.map((x) => x.contractorId)).toEqual(['c2']);
+  });
+
+  it('П14 (Н-83): процентный показатель со значением не больше 1 — предупреждение в плане', () => {
+    const share = indicator('k4', 'Рентабельность', { type: 'pct' });
+    const withPct: ImportLookup = {
+      ...lookup,
+      book: { ...book, indicators: [...book.indicators, share] },
+      indicators: [...lookup.indicators, share],
+    };
+    const p = planImport(
+      [
+        [
+          'ИНН',
+          'Рентабельность · 08.2026 (%)',
+          'Рентабельность · 09.2026 (%)',
+          'Выручка · 09.2026',
+        ],
+        [3744097401851, 0.15, 15, 0.5],
+        ['21503199000123', '1', 0, null],
+      ],
+      withPct,
+    );
+    expect(p.errors).toEqual([]);
+    // 0,15 и 1 — похожи на доли; 15 и 0 — нет; выручка 0,50 сом — не процент.
+    expect(p.lowPercent).toBe(2);
+    expect(isLowPercent(100)).toBe(true);
+    expect(isLowPercent(-50)).toBe(true);
+    expect(isLowPercent(0)).toBe(false);
+    expect(isLowPercent(101)).toBe(false);
   });
 
   it('ИНН из ячейки: пробелы убираются, 13 цифр — с нулём впереди', () => {

@@ -57,6 +57,11 @@ export interface FilesBoxProps {
   /** Файлы загружаются: кнопка «Прикрепить» недоступна. */
   busy?: boolean;
   labels: FilesBoxLabels;
+  /**
+   * Число файлов в заголовке «Файлы · N» (прототип `filesBox`); у карточки отчёта его нет (прототип
+   * report-card.js, аудит 06.12 Н-103).
+   */
+  count?: boolean;
   /** Выбраны файлы (можно несколько сразу). */
   onPick: (files: File[]) => void;
   onDownload: (item: FilesBoxItem) => void;
@@ -101,6 +106,7 @@ export function FilesBox({
   onUnlink,
   onOpen,
   openTitle,
+  count = true,
 }: FilesBoxProps) {
   const input = useRef<HTMLInputElement>(null);
   const picked = (e: ChangeEvent<HTMLInputElement>) => {
@@ -111,7 +117,7 @@ export function FilesBox({
   };
   return (
     <Box
-      title={`${labels.title} · ${items.length}`}
+      title={count ? `${labels.title} · ${items.length}` : labels.title}
       actions={
         canUpload || (canLink && onLinkPick) ? (
           // Две кнопки на телефоне не помещаются в строку заголовка — переносятся одна под другую.
@@ -120,7 +126,7 @@ export function FilesBox({
               <button
                 type="button"
                 data-file-pick=""
-                className={`${buttonClass('default', 'sm')} uppercase`}
+                className={buttonClass('default', 'sm')}
                 onClick={onLinkPick}
               >
                 <Icon name="folder" size="sm" />
@@ -129,10 +135,10 @@ export function FilesBox({
             ) : null}
             {canUpload ? (
               <>
-                {/* В прототипе «Прикрепить» — подпись `label.btn` в заголовке блока: прописными, как он. */}
+                {/* Обычный регистр, как прототип v195 `filesBox` (`.btn sm`; аудит 06.12, Н-103). */}
                 <button
                   type="button"
-                  className={`${buttonClass('default', 'sm')} uppercase`}
+                  className={buttonClass('default', 'sm')}
                   disabled={busy}
                   aria-busy={busy || undefined}
                   onClick={() => input.current?.click()}

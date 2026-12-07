@@ -396,6 +396,7 @@ function MonthTable({
                   <MonthMini
                     status={row.status}
                     needed={row.cells.some((c) => c.state === 'required')}
+                    month={data.month}
                   />
                 </td>
               </tr>

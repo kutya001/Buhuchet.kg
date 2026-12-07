@@ -60,7 +60,9 @@ export function fileLinkText(t: Translate, link: FileLinkInfo, form: FileLinkFor
     case 'project':
       return t(`files.link.${form}.project`, { name });
     case 'project_payment':
-      return t(`files.link.${form}.project_payment`, { name, date, amount });
+      return link.op === 'back'
+        ? t(`files.link.${form}.project_payment_back`, { name, date, amount })
+        : t(`files.link.${form}.project_payment`, { name, date, amount });
     default:
       return '';
   }

@@ -337,11 +337,14 @@ export type BonusRow = z.infer<typeof BonusRow>;
 /** Закрытые месяцы и «Закрыть <прошлый месяц>» (прототип staff.js: `CLOSED`, `bg-close`). */
 export const ClosedMonths = z.object({
   closed: z.array(Month),
-  /** Прошлый месяц — его закрывают. */
+  /**
+   * Какой месяц закрывает кнопка: самый ранний незакрытый прошлый (П13 аудита 06.12); все закрыты —
+   * прошлый месяц, `canClose` — нет.
+   */
   toClose: Month,
   /** Кнопка «Закрыть …»: право «Списывать остаток в бонус» и область «Все» финансовых операций. */
   canClose: z.boolean(),
-  /** Списаний за прошлый месяц — для подтверждения. */
+  /** Списаний за этот месяц — для подтверждения. */
   bonuses: z.object({ count: z.number().int().nonnegative(), amount: Tyiyn }),
 });
 export type ClosedMonths = z.infer<typeof ClosedMonths>;

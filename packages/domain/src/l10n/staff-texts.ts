@@ -24,6 +24,10 @@ export const STAFF_TEXTS = {
   'staff.col.role': { ru: 'Роль', section: 'Сотрудники' },
   'staff.col.telegram': { ru: 'Telegram', section: 'Сотрудники' },
   'staff.col.last_login': { ru: 'Последний вход', section: 'Сотрудники' },
+  // Нагрузка (аудит 06.12, Н-97; прототип renderStaff `cps`, `over`, `open`).
+  'staff.col.cps': { ru: 'Контрагентов', section: 'Сотрудники' },
+  'staff.col.overdue': { ru: 'Просрочено', section: 'Сотрудники' },
+  'staff.col.open': { ru: 'Несданных', section: 'Сотрудники' },
   'staff.col.active': { ru: 'Статус', section: 'Сотрудники' },
   'staff.active': { ru: 'Активен', section: 'Сотрудники' },
   'staff.blocked': { ru: 'Заблокирован', section: 'Сотрудники' },

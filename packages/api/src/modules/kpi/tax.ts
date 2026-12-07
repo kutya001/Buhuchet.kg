@@ -173,6 +173,7 @@ export function taxBoxHandler(deps: ApiDeps): RouteHandler<typeof taxBoxRoute, A
           : {}),
         rateLines: source.lineDefs.filter((d) => d.kind === 'rate'),
         assignmentRate: source.rate,
+        months,
       });
       // «Подставить в сумму» у «Соцфонда»: строки платежей «Подоходный налог» и «Страховые взносы».
       const payments = source.lineDefs.filter((d) => d.kind === 'payment');

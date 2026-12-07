@@ -141,6 +141,8 @@ export const ProjectCard = z.object({
     .array(
       z.object({
         id: Uuid,
+        /** Возврат по проекту (П9 аудита 06.12): метка «возврат», сумма с минусом. */
+        back: z.boolean(),
         date: IsoDate,
         amount: Tyiyn,
         note: z.string(),
@@ -214,7 +216,7 @@ export type ProjectForm = z.infer<typeof ProjectForm>;
 
 export const ProjectFormQuery = z.object({ contractorId: Uuid.optional() });
 
-const Plan = Tyiyn.refine((v) => v >= 0, 'project_plan_invalid').refine(
+const Plan = Tyiyn.refine((v) => v >= 1, 'project_plan_invalid').refine(
   (v) => v <= MONEY_AMOUNT_MAX,
   'project_plan_invalid',
 );
@@ -328,10 +330,26 @@ export const ProjectPaymentRequest = z.strictObject({
 });
 export type ProjectPaymentRequest = z.input<typeof ProjectPaymentRequest>;
 
+/**
+ * «Оформить возврат» (ТЗ «Доработки 06.12.2026: исправления по аудиту», П9; прототип v196 `projBack`):
+ * сумма не больше полученного; `cancel` — из окна «Отменить проект?»: после возврата проект «Отменён».
+ */
+export const ProjectRefundRequest = z.strictObject({
+  amount: PayAmount,
+  date: IsoDate,
+  note: PayNote.default(''),
+  cancel: z.boolean().default(false),
+  /** Ключ повтора от окна: повтор с тем же ключом отвечает первой записью. */
+  requestKey: Uuid.optional(),
+});
+export type ProjectRefundRequest = z.input<typeof ProjectRefundRequest>;
+
 /** Окно транша (прототип opWin с `src: 'pt'`) и данные для «Изменить». */
 export const ProjectPaymentWindow = z.object({
   id: Uuid,
   version: RecordVersion,
+  /** Возврат по проекту (П9 аудита 06.12): вид «Возврат по проекту», сумма с минусом. */
+  back: z.boolean(),
   contractor: z.object({ id: Uuid, name: z.string(), archived: z.boolean() }),
   /** Проект: «Проект: получено X из Y» (без стоимости — только X). */
   project: z.object({ id: Uuid, name: z.string(), plan: Tyiyn.nullable(), paid: Tyiyn }),

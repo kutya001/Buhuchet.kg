@@ -11,14 +11,15 @@ import {
   Modal,
   MonthInput,
   Note,
+  RecordChangedNotice,
   useToast,
 } from '@buhuchet/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import { useErrorText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
-import { formOptionsQuery, useContractorsRefresh } from './contractor-data';
+import { assignmentsQuery, formOptionsQuery, useContractorsRefresh } from './contractor-data';
 
 /** «2026-09-01» → «2026-09» (поле месяца) и обратно. */
 const monthInput = (d: string | null) => (d ? d.slice(0, 7) : '');
@@ -32,7 +33,7 @@ const monthDate = (m: string) => (m ? `${m}-01` : null);
  * «Сразу отметить прошлые периоды сданными». Ставки и повторяющуюся сумму меняет окно «Ставки».
  */
 export function AssignmentDialog({
-  assignment: a,
+  assignment: initial,
   contractor,
   open,
   onClose,
@@ -48,7 +49,12 @@ export function AssignmentDialog({
   const refresh = useContractorsRefresh();
   const { access } = useShell();
   const id = useId();
+  const client = useQueryClient();
   const options = useQuery(formOptionsQuery);
+  // Назначение, на котором держится форма: после «Перечитать» — свежее (аудит 06.12, Н-17).
+  const [a, setA] = useState(initial);
+  const [changed, setChanged] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [from, setFrom] = useState(monthInput(a.fromMonth));
   const [until, setUntil] = useState(monthInput(a.untilMonth));
   const [resp, setResp] = useState(a.responsibleEmployeeId ?? '');
@@ -106,10 +112,30 @@ export function AssignmentDialog({
       }),
     );
     setBusy(false);
+    if (!res.ok && res.error.code === 'record_changed') return setChanged(true);
     if (!res.ok) return setError({ field: 'form', text: errorText(res.error) });
     refresh();
     onClose();
     toast(t('cp.asg.saved'), { icon: 'check' });
+  };
+
+  // «Перечитать»: свежее назначение с сервера, поля формы — по нему (как в остальных формах).
+  const reload = async () => {
+    setReloading(true);
+    const fresh = await client
+      .fetchQuery({ ...assignmentsQuery(a.contractorId), staleTime: 0 })
+      .catch(() => null);
+    setReloading(false);
+    const row = fresh?.find((x) => x.id === a.id);
+    if (!row) return onClose();
+    setA(row);
+    setFrom(monthInput(row.fromMonth));
+    setUntil(monthInput(row.untilMonth));
+    setResp(row.responsibleEmployeeId ?? '');
+    setDue(row.dueDay === null ? '' : String(row.dueDay));
+    setNote(row.note);
+    setError(null);
+    setChanged(false);
   };
 
   const employees = options.data?.employees ?? [];
@@ -136,7 +162,7 @@ export function AssignmentDialog({
             type="button"
             data-asg-ok=""
             className={buttonClass('cta')}
-            disabled={busy}
+            disabled={busy || changed}
             onClick={() => void save()}
           >
             {t('btn.save')}
@@ -248,6 +274,16 @@ export function AssignmentDialog({
           </>
         ) : null}
         {error?.field === 'form' ? <Note tone="bad">{error.text}</Note> : null}
+        {changed ? (
+          <div data-asg-changed="">
+            <RecordChangedNotice
+              message={t('err.record_changed')}
+              reloadLabel={t('form.reload')}
+              onReload={() => void reload()}
+              reloading={reloading}
+            />
+          </div>
+        ) : null}
       </div>
     </Modal>
   );

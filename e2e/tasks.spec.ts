@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, expandCard, openColumns, showStats, signIn, openSearch } from './helpers';
+import { DEMO_PASSWORD, expandCard, showStats, signIn, openSearch } from './helpers';
 
 // «Задачи» (задача 2.23, #79) через настоящий сайт: форма «Общая / По контрагенту», подтверждение
 // выполнения, возврат «На доработку», карточка задачи на телефоне. Демо-организация: владелец erkin,
@@ -139,11 +139,7 @@ test.describe('Этап 2: задачи', () => {
     ).toBeVisible();
 
     await search(page, isMobile, title);
-    // «Контрагент» по умолчанию скрыт, как в прототипе (docs/deviations.md п. Б-2): включаем в «Столбцах».
-    const panel = await openColumns(page);
-    await panel.getByRole('checkbox', { name: 'Контрагент' }).check();
-    await page.keyboard.press('Escape');
-    await expect(panel).toBeHidden();
+    // «Контрагент» виден по умолчанию, как `SHOW['tasks-']` прототипа (аудит 06.12, Н-96).
     const row = page.locator('[data-grid] [data-id]').filter({ hasText: title });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('Общая');

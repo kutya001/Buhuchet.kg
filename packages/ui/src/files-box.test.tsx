@@ -59,6 +59,20 @@ describe('блок «Файлы» (прототип filesBox)', () => {
     expect(html).not.toContain('type="file"');
   });
 
+  it('кнопки — обычным регистром; у карточки отчёта — без числа в заголовке (аудит 06.12, Н-103)', () => {
+    const html = render({
+      canLink: true,
+      onLinkPick: vi.fn(),
+      labels: { ...labels, pick: 'Из файлов контрагента' },
+    });
+    expect(html).not.toContain('uppercase');
+    expect(html).toContain('Из файлов контрагента');
+    const report = render({ items: [], count: false, labels: { ...labels, empty: 'Файлов нет' } });
+    expect(report).toMatch(/>Файлы</);
+    expect(report).not.toContain('Файлы · ');
+    expect(report).toContain('Файлов нет');
+  });
+
   it('«глаз» показа на странице контрагента — только у файла с отметкой и при обработчике', () => {
     const shown = { hidden: false, label: 'Виден на странице контрагента. Скрыть' };
     const hidden = { hidden: true, label: 'Скрыт со страницы контрагента. Показать' };

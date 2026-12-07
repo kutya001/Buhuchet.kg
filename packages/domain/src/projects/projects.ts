@@ -72,7 +72,7 @@ export const PROJECT_MESSAGES: Readonly<Record<ProjectRefusal, string>> = {
   project_dates_order: 'Окончание раньше начала',
   project_members_required: 'Выберите хотя бы одного ответственного',
   project_lead_invalid: 'Главный ответственный — один из ответственных',
-  project_plan_invalid: 'Введите сумму или оставьте пустым',
+  project_plan_invalid: 'Укажите от 0,01 сом или оставьте пустым',
   project_plan_less: 'Не меньше уже полученного: {amount}',
   project_work_invalid: 'У работы нет названия, исполнителя или неверный срок',
   project_status_invalid: 'Такой смены статуса у проекта нет',
@@ -112,7 +112,8 @@ export interface ProjectFields {
   works: readonly ProjectWorkInput[];
 }
 
-const validPlan = (n: Tyiyn) => Number.isInteger(n) && n >= 0 && n <= MONEY_AMOUNT_MAX;
+/** Стоимость — от 0,01 сом: ноль не принимается (П11 аудита 06.12; прототип v196 `projectDlg`). */
+const validPlan = (n: Tyiyn) => Number.isInteger(n) && n >= 1 && n <= MONEY_AMOUNT_MAX;
 
 /**
  * Проверки окна проекта (прототип `projectDlg`): название, контрагент (у нового), обе даты и окончание не
@@ -266,5 +267,23 @@ export function projectPaymentProblem(
     return { problem: 'op_amount_required' };
   if (left !== null && amount > left)
     return { problem: 'project_pay_over', amount: Math.max(0, left) };
+  return null;
+}
+
+/**
+ * «Возврат по проекту» (ТЗ «Доработки 06.12.2026: исправления по аудиту», П9; прототип v196 `projBack`):
+ * по проекту что-то получено; сумма больше нуля и не больше полученного (`paid` — возвраты уже вычтены).
+ */
+export function projectRefundProblem(
+  amount: Tyiyn | null,
+  paid: Tyiyn,
+): {
+  problem: 'project_back_none' | 'op_amount_required' | 'project_back_over';
+  amount?: Tyiyn;
+} | null {
+  if (paid <= 0) return { problem: 'project_back_none' };
+  if (amount === null || !Number.isInteger(amount) || amount <= 0 || amount > MONEY_AMOUNT_MAX)
+    return { problem: 'op_amount_required' };
+  if (amount > paid) return { problem: 'project_back_over', amount: paid };
   return null;
 }

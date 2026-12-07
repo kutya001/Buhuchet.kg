@@ -79,6 +79,11 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   pause: { module: 'cps', tab: 'all', flash: 'main' },
   archive: { module: 'cps', tab: 'all', flash: 'main' },
   cppage: { module: 'cps', tab: 'all', flash: LIST },
+  // Деньги в карточке контрагента (Н-105 аудита 06.12): тариф, отметки «Основного» — строки списка «Все»,
+  // баланс — «Мои контрагенты» (прототип `G('cps', 'mine', …)`).
+  tariff: { module: 'cps', tab: 'all', flash: LIST },
+  flags: { module: 'cps', tab: 'all', flash: LIST },
+  balance: { module: 'cps', tab: 'mine', flash: LIST },
   // «Отчеты для сдачи» (задача 2.13). «Назначить отчёты» (2.15): «Кто что сдаёт» и сразу окно
   // массового назначения.
   assign: {
@@ -103,6 +108,18 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   scale: { module: 'reports', tab: 'all', flash: LIST },
   // «Подробнее о виде» — в окне отчёта: строки списка (v185).
   rtype: { module: 'reports', tab: 'all', flash: LIST },
+  // «Деньги на налоги» (Н-105 аудита 06.12, прототип v196): «Принять» в строке отчёта; поступление на
+  // несколько отчётов — сразу окно «Поступление»; оплата в бюджет — список «Все»; разовая услуга — окно.
+  in: { module: 'reports', tab: 'week', flash: `[data-report-receive], ${LIST}` },
+  split: { module: 'fin', tab: 'journal', flash: LIST, open: { add: 'income' } },
+  pay: { module: 'reports', tab: 'all', flash: LIST },
+  bonus: { module: 'fin', tab: 'wo', flash: 'main' },
+  journal: { module: 'fin', tab: 'journal', flash: 'main' },
+  svc: { module: 'fin', tab: 'proj', flash: LIST, open: { add: 'service' } },
+  // «Плата за обслуживание»: должники, оплата из строки должника, пауза — вкладка карточки.
+  debtors: { module: 'cps', tab: 'debtors', flash: 'main' },
+  feepay: { module: 'cps', tab: 'debtors', flash: LIST },
+  feepause: { module: 'cps', tab: 'all', flash: LIST },
   // Задачи (задача 2.23).
   mtask: { module: 'tasks', tab: 'byme', flash: LIST, open: { add: 'task' } },
   // «Поставить задачу с повтором» (доработки 28.11.2026): окно новой задачи, строка «Повтор».

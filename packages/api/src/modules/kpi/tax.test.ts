@@ -377,6 +377,13 @@ describe.skipIf(!databaseAvailable())(
         incomeKey: 'pay:0',
         contributionsKey: 'pay:1',
       });
+      // П12 (Н-87): численность за месяц не внесена — «Предел базы не применён» с этим месяцем.
+      await put(acc, [{ contractorId: cpA, indicatorId: staff, month: '2026-09', value: null }]);
+      expect((await box(acc, sep.id))!.result).toMatchObject({
+        kind: 'socfund',
+        capped: false,
+        noHeadcount: ['2026-09'],
+      });
     });
 
     it('налог с продаж за квартал: выручка трёх месяцев × ставка назначения; «Итого» — сумма; нет месяца — «внесите»', async () => {

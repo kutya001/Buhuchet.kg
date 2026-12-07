@@ -8,13 +8,16 @@ name: Release production
 # Задание release-migrate:
 # 1. Выпускаемый коммит — из main, по нему зелёный полный CI (ночной прогон или ручной запуск CI на main),
 #    и ветку production можно только сдвинуть вперёд на него (откат версии — Instant Rollback в Vercel).
-# 2. Миграции рабочей базы и роль приложения, справочники без демо-организации, корзина файлов. Миграции
+# 2. «Технические работы» включаются (сайт не сохраняет, читать можно; срок 30 минут истекает сам), потом
+#    миграции рабочей базы и роль приложения, справочники без демо-организации, корзина файлов. Миграции
 #    совместимы со старым кодом, поэтому они идут до выкладки. До миграций — пароль роли сайта: если
 #    PRODUCTION_DATABASE_URL не подходит к базе (разошёлся с DATABASE_URL в Vercel), выпуск
-#    останавливается и ничего не меняет; намеренная смена — отметка «Сменить пароль роли сайта»
-#    (docs/decisions.md п. О-71, docs/deploy.md «Пароль роли сайта»).
+#    останавливается и ничего не меняет, кроме строки режима, которую сразу снимает шаг «выключить»;
+#    намеренная смена — отметка «Сменить пароль роли сайта» (docs/decisions.md п. О-71, docs/deploy.md
+#    «Пароль роли сайта»).
 # 3. По отметке — администратор платформы из секретов: пароль временный, в журнал не печатается, уже
-#    созданного команда не трогает.
+#    созданного команда не трогает. Затем «Технические работы» выключаются — и когда шаг выше упал
+#    (docs/decisions.md п. О-85, Н-69).
 # Задание release-publish (после первого):
 # 4. Метка версии release-<дата>-<время по Бишкеку> и перенос ветки production на коммит: Vercel (проект
 #    buhuchet) сам собирает и выкладывает рабочий сайт. Ветку и метку пушит ключ развёртывания
@@ -140,10 +143,33 @@ jobs:
           node-version-file: .nvmrc
       - run: pnpm install --frozen-lockfile
 
+      # Технические работы на время миграций (ТЗ «Доработки 06.12.2026», П19; аудит Н-69): сайт отвечает на
+      # сохранение 503 «Идут технические работы…», читать можно. Команда пишет только строку режима, срок
+      # истекает сам, если выпуск оборвался. В коммите без команды (до этапа 1 аудита) шаги пропускаются —
+      # с пометкой в журнале; после первого выпуска с командой условие убрать.
+      - name: 'Технические работы: команды нет'
+        if: hashFiles('packages/db/src/cli/maintenance.ts') == ''
+        run: echo "::notice title=Технические работы::В выпускаемом коммите нет pnpm db:maintenance — выпуск идёт без режима технических работ."
+
+      - name: 'Технические работы: включить'
+        id: maintenance_on
+        if: hashFiles('packages/db/src/cli/maintenance.ts') != ''
+        run: node scripts/retry-db.mjs pnpm db:maintenance --on --minutes 30
+        env:
+          DATABASE_ADMIN_URL: ${{ secrets.PRODUCTION_DATABASE_ADMIN_URL }}
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          DATABASE_CA_CERT: ${{ secrets.PRODUCTION_DATABASE_CA_CERT }}
+
       - name: Миграции и роль приложения
         # Пароль из секрета не подходит к базе — стоп до миграций; меняет его только отметка (п. О-71).
+        # Сбой соединения с пулом Supabase — повтор с паузой; другая ошибка и неверный пароль — нет
+        # (scripts/retry-db.mjs; аудит 06.12, Н-71).
         run: |
-          if [ "$CHANGE_APP_PASSWORD" = true ]; then pnpm db:migrate --change-app-password; else pnpm db:migrate; fi
+          if [ "$CHANGE_APP_PASSWORD" = true ]; then
+            node scripts/retry-db.mjs pnpm db:migrate --change-app-password
+          else
+            node scripts/retry-db.mjs pnpm db:migrate
+          fi
         env:
           CHANGE_APP_PASSWORD: ${{ inputs.change_app_password }}
           DATABASE_ADMIN_URL: ${{ secrets.PRODUCTION_DATABASE_ADMIN_URL }}
@@ -153,7 +179,7 @@ jobs:
           DATABASE_CA_CERT: ${{ secrets.PRODUCTION_DATABASE_CA_CERT }}
 
       - name: Справочники и ГКЭД (без демо-организации; изменившиеся разделы обновляются)
-        run: pnpm db:seed --update
+        run: node scripts/retry-db.mjs pnpm db:seed --update
         env:
           DATABASE_ADMIN_URL: ${{ secrets.PRODUCTION_DATABASE_ADMIN_URL }}
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
@@ -176,6 +202,17 @@ jobs:
           DATABASE_CA_CERT: ${{ secrets.PRODUCTION_DATABASE_CA_CERT }}
           ADMIN_LOGIN: ${{ secrets.PRODUCTION_ADMIN_LOGIN }}
           ADMIN_TEMP_PASSWORD: ${{ secrets.PRODUCTION_ADMIN_PASSWORD }}
+
+      - name: 'Технические работы: выключить'
+        # И когда шаг выше упал: прежний сайт продолжает работать, сохранение не закрыто на 30 минут. Только
+        # если режим включился: после упавшей установки пакетов код с секретами базы не запускается, а
+        # неверный пароль владельца не даёт второй неудачной попытки входа.
+        if: always() && steps.maintenance_on.outcome == 'success'
+        run: node scripts/retry-db.mjs pnpm db:maintenance --off
+        env:
+          DATABASE_ADMIN_URL: ${{ secrets.PRODUCTION_DATABASE_ADMIN_URL }}
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          DATABASE_CA_CERT: ${{ secrets.PRODUCTION_DATABASE_CA_CERT }}
 
       - name: Итог первого задания
         env:

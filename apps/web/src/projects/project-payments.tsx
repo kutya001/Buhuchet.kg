@@ -9,6 +9,7 @@ import {
   formatSomWithUnit,
   parseSom,
   projectPaymentProblem,
+  projectRefundProblem,
   type UiTextKey,
 } from '@buhuchet/domain';
 import {
@@ -64,6 +65,7 @@ import {
   editProjectPayment,
   payProject,
   projectPaymentQuery,
+  refundProject,
   usePaymentsRefresh,
 } from './projects-data';
 import { useRequestKey } from '../money/request-key';
@@ -93,6 +95,12 @@ export type ProjectPaymentAction =
         left: number | null;
       };
     }
+  | {
+      /** «Возврат по проекту» (П9 аудита 06.12); `cancel` — из окна «Отменить проект?». */
+      act: 'refund';
+      project: { id: string; name: string; contractor: string; paid: number };
+      cancel?: boolean;
+    }
   | { act: 'payment'; id: string }
   | { act: 'payment-edit'; id: string }
   | { act: 'payment-delete'; id: string };
@@ -112,6 +120,17 @@ export const payAction = (p: {
     contractorId: p.contractor.id,
     left: p.money?.plan ? Math.max(0, p.money.plan - p.money.paid) : null,
   },
+});
+
+/** «Возврат по проекту» из карточки или меню проекта (прототип v196 `projBack`). */
+export const refundAction = (
+  p: { id: string; name: string; contractor: { name: string } },
+  paid: number,
+  cancel = false,
+): ProjectPaymentAction => ({
+  act: 'refund',
+  project: { id: p.id, name: p.name, contractor: p.contractor.name, paid },
+  cancel,
 });
 
 /** Отказ сервера — под полем, если он про поле, иначе — всплывающим сообщением. */
@@ -197,16 +216,32 @@ export function PaymentsBox({
         </span>
       }
       actions={
-        p.can.pay && live && !full ? (
-          <button
-            type="button"
-            data-pj-pay=""
-            className={buttonClass('default', 'sm')}
-            onClick={() => onAction(payAction(p))}
-          >
-            <Icon name="wallet" size="sm" />
-            {t('proj.act.pay')}
-          </button>
+        (p.can.keep && money.paid > 0) || (p.can.pay && live && !full) ? (
+          <span className="inline-flex flex-wrap gap-1.5">
+            {/* П9 аудита 06.12 (прототип v196): «Возврат по проекту», когда что-то получено. */}
+            {p.can.keep && money.paid > 0 ? (
+              <button
+                type="button"
+                data-pj-back=""
+                className={buttonClass('default', 'sm')}
+                onClick={() => onAction(refundAction(p, money.paid))}
+              >
+                <Icon name="refresh" size="sm" />
+                {t('proj.back.act')}
+              </button>
+            ) : null}
+            {p.can.pay && live && !full ? (
+              <button
+                type="button"
+                data-pj-pay=""
+                className={buttonClass('default', 'sm')}
+                onClick={() => onAction(payAction(p))}
+              >
+                <Icon name="wallet" size="sm" />
+                {t('proj.act.pay')}
+              </button>
+            ) : null}
+          </span>
         ) : undefined
       }
     >
@@ -233,6 +268,7 @@ export function PaymentsBox({
                   date: (
                     <span className="inline-flex flex-wrap items-center gap-1.5" data-pt-row={x.id}>
                       {formatDateRu(x.date)}
+                      {x.back ? <Tag tone="caution">{t('proj.pays.back')}</Tag> : null}
                       {x.edited ? <Tag tone="warn">{t('proj.pays.edited')}</Tag> : null}
                     </span>
                   ),
@@ -243,7 +279,12 @@ export function PaymentsBox({
                   ) : (
                     <span className="text-faint">—</span>
                   ),
-                  amount: <span className="tabular-nums">{formatSom(x.amount)}</span>,
+                  amount: (
+                    <span className="tabular-nums">
+                      {x.back ? '−' : ''}
+                      {formatSom(x.amount)}
+                    </span>
+                  ),
                   menu: (
                     <button
                       type="button"
@@ -312,6 +353,16 @@ export function ProjectPaymentActionDialog({
   if (action.act === 'pay')
     return (
       <ProjectPayDialog project={action.project} open={open} onClose={onClose} onDone={refresh} />
+    );
+  if (action.act === 'refund')
+    return (
+      <ProjectRefundDialog
+        project={action.project}
+        cancel={!!action.cancel}
+        open={open}
+        onClose={onClose}
+        onDone={refresh}
+      />
     );
   if (action.act === 'payment')
     return <ProjectPaymentWindowDialog id={action.id} open={open} onClose={onClose} />;
@@ -543,6 +594,148 @@ export function ProjectPayDialog({
   );
 }
 
+/* ───────────── «Возврат по проекту» ───────────── */
+
+/**
+ * «Возврат по проекту» (ТЗ «Доработки 06.12.2026: исправления по аудиту», П9; прототип v196 `projBack`):
+ * сумма (подставлено всё полученное, не больше него), дата (не позже сегодняшней), комментарий;
+ * «Оформить возврат». Из окна «Отменить проект?» (`cancel`) проект после возврата — «Отменён».
+ */
+export function ProjectRefundDialog({
+  project,
+  cancel,
+  open,
+  onClose,
+  onDone,
+}: {
+  project: { id: string; name: string; contractor: string; paid: number };
+  cancel: boolean;
+  open: boolean;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const requestKey = useRequestKey(open);
+  const t = useT();
+  const toast = useToast();
+  const id = useId();
+  const [amount, setAmount] = useState(formatSom(project.paid, 'auto'));
+  const [date, setDate] = useState(todayBishkek);
+  const [note, setNote] = useState('');
+  const [errors, setErrors] = useState<Errors>({});
+  const [busy, setBusy] = useState(false);
+  const fail = useFail(setErrors);
+
+  const save = async () => {
+    const n = parseSom(amount);
+    const problem = projectRefundProblem(n, project.paid);
+    const amountError = !problem
+      ? ''
+      : problem.problem === 'op_amount_required'
+        ? t('money.amount_invalid')
+        : t(`err.${problem.problem}` as UiTextKey, {
+            amount: problem.amount !== undefined ? formatSomWithUnit(problem.amount) : '',
+          });
+    const dateError = !date
+      ? t('fin.edit.date_required')
+      : date > todayBishkek()
+        ? t('fin.edit.date_future')
+        : '';
+    if (amountError || dateError)
+      return setErrors({ amount: amountError || undefined, date: dateError || undefined });
+    setBusy(true);
+    const res = await refundProject(project.id, {
+      amount: n ?? 0,
+      date,
+      note: note.trim(),
+      cancel,
+      requestKey,
+    });
+    setBusy(false);
+    if (!res.ok) return fail(res.error);
+    onDone();
+    onClose();
+    toast(t('proj.back.done'), { icon: 'refresh' });
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      kind="form"
+      dirty={note !== ''}
+      title={t('proj.back.title')}
+      sub={t('proj.pay.sub', { name: project.name, cp: project.contractor })}
+      footer={
+        <FormFooter
+          cancel={t('btn.cancel')}
+          okAttr="data-pb-ok"
+          label={t('proj.back.ok')}
+          busy={busy}
+          onClose={onClose}
+          onOk={save}
+        />
+      }
+    >
+      <div data-pj-back-dlg={project.id}>
+        <FormGrid>
+          <Field
+            id={`${id}-amount`}
+            label={t('proj.pay.amount')}
+            required
+            hint={t('proj.back.got', { amount: formatSomWithUnit(project.paid) })}
+            error={errors.amount}
+          >
+            {(control) => (
+              <input
+                {...control}
+                type="text"
+                inputMode="decimal"
+                data-pb-amount=""
+                className={`${inputClass()} tabular-nums`}
+                value={amount}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  setErrors((x) => ({ ...x, amount: undefined }));
+                }}
+              />
+            )}
+          </Field>
+          <Field id={`${id}-date`} label={t('proj.pay.date')} required error={errors.date}>
+            {(control) => (
+              <input
+                {...control}
+                type="date"
+                data-pb-date=""
+                max={todayBishkek()}
+                className={inputClass()}
+                value={date}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setErrors((x) => ({ ...x, date: undefined }));
+                }}
+              />
+            )}
+          </Field>
+          <Field id={`${id}-note`} label={t('proj.pay.note')} full>
+            {(control) => (
+              <input
+                {...control}
+                type="text"
+                data-pb-note=""
+                maxLength={500}
+                placeholder={t('proj.back.note_ph')}
+                className={inputClass()}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            )}
+          </Field>
+        </FormGrid>
+      </div>
+    </Modal>
+  );
+}
+
 /* ───────────── Окно транша ───────────── */
 
 function historyItems(t: Translate, rows: ProjectPaymentWindow['history']): TimelineItem[] {
@@ -588,7 +781,8 @@ export function ProjectPaymentWindowDialog({
         )
       : null;
   const lock = p && !p.deleted ? (p.locks.edit ?? p.locks.del) : null;
-  const kind = t('fin.pt.kind');
+  // Возврат по проекту — свой вид (прототип v196 `opMeta`: OP_PTB).
+  const kind = t(p?.back ? 'fin.pt.back' : 'fin.pt.kind');
   const openContractor = () => {
     if (!p) return;
     onClose();
@@ -811,13 +1005,17 @@ export function ProjectPaymentEditDialog({
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const fail = useFail(setErrors);
-  const kind = t('fin.pt.kind');
+  const kind = t(p.back ? 'fin.pt.back' : 'fin.pt.kind');
 
   const save = async () => {
     const n = parseSom(amount);
     if (n === null || n <= 0) return setErrors({ amount: t('err.op_amount_required') });
     if (p.max !== null && n > p.max)
-      return setErrors({ amount: t('err.op_project_over', { max: formatSomWithUnit(p.max) }) });
+      return setErrors({
+        amount: t(p.back ? 'err.op_project_back_over' : 'err.op_project_over', {
+          max: formatSomWithUnit(p.max),
+        }),
+      });
     if (!date) return setErrors({ date: t('fin.edit.date_required') });
     if (date > p.today) return setErrors({ date: t('fin.edit.date_future') });
     const parts: ChangedPart[] = [];
@@ -1044,7 +1242,7 @@ export function ProjectPaymentDeleteDialog({
       dirty={!!reason}
       title={t('fin.del.title')}
       sub={t('fin.del.sub', {
-        kind: t('fin.pt.kind'),
+        kind: t(p.back ? 'fin.pt.back' : 'fin.pt.kind'),
         name: p.contractor.name,
         amount,
         date: formatDateRu(p.date),
@@ -1064,7 +1262,7 @@ export function ProjectPaymentDeleteDialog({
     >
       <div className="flex flex-col gap-3" data-pt-delete={p.id}>
         <Note icon="history">
-          {t('fin.del.cons.pt')} {t('fin.del.keep')}
+          {t(p.back ? 'fin.del.cons.ptb' : 'fin.del.cons.pt')} {t('fin.del.keep')}
         </Note>
         <Field id={`${id}-reason`} label={t('fin.del.reason')} required full error={errors.reason}>
           {(control) => (

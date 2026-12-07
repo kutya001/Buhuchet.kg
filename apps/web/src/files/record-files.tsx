@@ -89,7 +89,9 @@ export function RecordFiles({ source }: { source: FileSource }) {
       title: t('files.title'),
       attach: t('files.attach'),
       uploading: t('files.uploading'),
-      empty: t('files.empty'),
+      // Карточка отчёта — «Файлов нет» без числа в заголовке (прототип report-card.js, аудит 06.12 Н-103);
+      // остальные блоки — как прототип `filesBox`: «Файлы · N» и «Файлов пока нет».
+      empty: t(source.kind === 'report' ? 'files.empty.report' : 'files.empty'),
       download: (name) => t('files.download', { name }),
       remove: (name) => t('files.remove', { name }),
       removeTitle: t('files.remove_title'),
@@ -101,7 +103,7 @@ export function RecordFiles({ source }: { source: FileSource }) {
       unlinkTitle: t('files.link.unlink_title'),
       unlinkAria: (name) => t('files.link.unlink_aria', { name }),
     }),
-    [t],
+    [t, source.kind],
   );
 
   // Нет права «Просматривать файлы» или «Файлы в карточках» выключены — блока нет (ТЗ: выключенная
@@ -200,6 +202,7 @@ export function RecordFiles({ source }: { source: FileSource }) {
   return (
     <>
       <FilesBox
+        count={source.kind !== 'report'}
         items={items}
         canUpload={files.data.canUpload}
         busy={busy}

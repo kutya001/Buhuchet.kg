@@ -22,6 +22,7 @@ import {
   Icon,
   iconButtonClass,
   KeyValues,
+  linkButtonClass,
   MiniTable,
   Modal,
   Note,
@@ -713,7 +714,9 @@ function HotPlates({
   return (
     <div
       data-cp-hot=""
-      className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5 max-md:grid-cols-2"
+      // Н-102: на ПК — как прототип v180 (css/compact.css `.plates` позже `.cp-hot`): плитка от 184px,
+      // число в одной строке с подписью.
+      className="grid grid-cols-[repeat(auto-fill,minmax(184px,1fr))] gap-2 max-md:grid-cols-2 max-md:gap-2.5"
     >
       {hot.map(({ tab, ...plate }, i) => (
         <Plate
@@ -791,7 +794,8 @@ function MainTab({
               <button
                 type="button"
                 data-cp-resp=""
-                className="cursor-pointer text-[12.5px] text-accent underline-offset-2 hover:underline"
+                // Н-102: ссылкой, как прототип `.linkbtn` (цвет ссылки, подчёркнуто).
+                className={linkButtonClass()}
                 onClick={() => onResponsible(c)}
               >
                 {t('cp.card.responsible_change')}

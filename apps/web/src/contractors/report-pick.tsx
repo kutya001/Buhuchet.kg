@@ -107,6 +107,30 @@ export const pickState = (sel: Iterable<string>, bases: readonly string[]): Pick
   bases: [...bases],
 });
 
+/** Свой несохранённый выбор во «Подборе отчётов»: что добавить, что снять, основания (пусто — не менялись). */
+export interface PickIntent {
+  add: readonly string[];
+  remove: readonly string[];
+  bases: readonly string[] | null;
+  forced: ReadonlyMap<string, string>;
+}
+
+/**
+ * Свой выбор поверх свежих данных (аудит 06.12, Н-18): после «запись изменена другим пользователем»
+ * отмеченные и снятые галочки не пропадают — накладываются на свежие назначения сервера.
+ */
+export function pickOverlay(
+  fresh: { assigned: readonly string[]; bases: readonly string[] },
+  mine: PickIntent,
+): PickState {
+  const drop = new Set(mine.remove);
+  const sel = new Set([...fresh.assigned, ...mine.add].filter((c) => !drop.has(c)));
+  return {
+    ...pickState(sel, mine.bases ?? fresh.bases),
+    forced: new Map([...mine.forced].filter(([c]) => drop.has(c))),
+  };
+}
+
 export const sameSet = (a: Iterable<string>, b: Iterable<string>) => {
   const x = new Set(a);
   const y = new Set(b);
@@ -1012,13 +1036,17 @@ export function ReportPickTab({
     n: number;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  // Свой выбор, который сервер не принял из-за чужой правки (409): ляжет поверх свежих данных (Н-18).
+  const [intent, setIntent] = useState<PickIntent | null>(null);
 
   // Выбор начинается с назначенных видов и сохранённых оснований; после «Применить» — заново со
   // свежего ответа сервера (не с прежнего, который ещё перечитывается). Состояние задаётся прямо при
   // отрисовке: React сразу отрисует вкладку заново, без лишнего кадра «Загрузка».
   if (!st && ctx.data && !ctx.isPlaceholderData && !ctx.isFetching) {
-    setSaved({ assigned: ctx.data.assigned, bases: ctx.data.subject.bases });
-    setSt(pickState(ctx.data.assigned, ctx.data.subject.bases));
+    const fresh = { assigned: ctx.data.assigned, bases: ctx.data.subject.bases };
+    setSaved(fresh);
+    setSt(intent ? pickOverlay(fresh, intent) : pickState(fresh.assigned, fresh.bases));
+    setIntent(null);
   }
 
   const before = useMemo(() => new Set(saved?.assigned ?? []), [saved]);
@@ -1058,7 +1086,10 @@ export function ReportPickTab({
     setBusy(false);
     if (!res.ok) {
       toast(errorText(res.error), { bad: true, icon: 'alert' });
-      if (res.status === 409) reload();
+      if (res.status === 409) {
+        setIntent({ add, remove, bases: basesChanged ? st.bases : null, forced: st.forced });
+        reload();
+      }
       return;
     }
     const done = ReportPickApplied.parse(res.data);

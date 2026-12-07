@@ -68,7 +68,8 @@ export const projectPaymentFiles: FileListSource = {
     };
     return {
       contractor,
-      editable: !p.deleted && canKeepProjects(subject) && !p.contractor.archived,
+      // Оплату архивного контрагента меняют вместе с её файлами (П10 аудита 06.12; прототип v196 `opLock`).
+      editable: !p.deleted && canKeepProjects(subject),
       history: () => ({ entity: 'project_payment', entityId: id, contractorId: contractor.id }),
     };
   },

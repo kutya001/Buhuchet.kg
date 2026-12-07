@@ -9,10 +9,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext, type OrgContext } from './context';
 import { createContractor, type ContractorFields } from './contractors';
 import { finSummary, listFinJournalPage, type FinJournalOptions } from './finance-journal';
+import { fileLinkKey, fileLinkLabels } from './file-links';
 import { kbDoneFacts } from './kb';
 import { createOrganization, type CreatedOrganization } from './organizations';
+import { revenueSource } from './home';
 import {
   addProjectPayment,
+  addProjectRefund,
   deleteProjectPayment,
   editProjectPayment,
   projectPaymentCard,
@@ -372,6 +375,97 @@ describe.skipIf(!databaseAvailable())('Оплаты по проекту — тр
         projectPaymentOf(tx, t, projectVisibility({ employeeId: alisher, seeAll: false }), false),
       ),
     ).rejects.toEqual(expect.objectContaining({ name: 'RecordNotFoundError' }));
+  });
+
+  it('возврат по проекту (П9, Н-84): уменьшает «получено», остаток, плашку месяца и выручку; история; с отменой', async () => {
+    const { id } = await project({ name: 'Возврат', plan: som(20_000) });
+    const refund = (amount: number, extra: { cancel?: boolean; date?: string } = {}) =>
+      inA(async (tx) =>
+        addProjectRefund(
+          tx,
+          await projectOf(tx, id, undefined, true),
+          { amount, date: extra.date ?? TODAY, note: 'Вернули аванс', cancel: extra.cancel },
+          { today: TODAY },
+        ),
+      );
+    // Ничего не получено — возврата нет (409).
+    await expect(refund(som(1))).rejects.toEqual(refused('project_back_none', 409));
+    const { id: t } = await pay(id, som(10_000), '2026-10-20');
+    await expect(refund(som(10_001))).rejects.toEqual(
+      expect.objectContaining({
+        code: 'project_back_over',
+        params: { amount: formatSomWithUnit(som(10_000)) },
+      }),
+    );
+    await expect(refund(som(1), { date: '2026-11-02' })).rejects.toEqual(
+      refused('money_date_future'),
+    );
+    const month = () =>
+      inA((tx) =>
+        finSummary(tx, '2026-11', {
+          tax: false,
+          fee: false,
+          proj: true,
+          projects: { visible: undefined },
+          scope: undefined,
+        }),
+      );
+    const revenue = async () =>
+      (
+        await inA((tx) =>
+          revenueSource(tx, { scope: undefined, today: TODAY, from: 2026, to: 2026 }),
+        )
+      ).payments
+        .filter((x) => x.kind === 'proj' && x.contractorId === cpA)
+        .reduce((a, x) => a + x.amount, 0);
+    const [monthBefore, revenueBefore] = [(await month()).proj!.received, await revenue()];
+    const { id: r } = await refund(som(4_000));
+    expect(await paid(id)).toBe(som(6_000));
+    expect((await month()).proj!.received - monthBefore).toBe(-som(4_000));
+    expect((await revenue()) - revenueBefore).toBe(-som(4_000));
+    expect((await inA((tx) => projectPaymentLines(tx, id))).find((x) => x.id === r)).toMatchObject({
+      back: true,
+      amount: som(4_000),
+    });
+    const row = (await journal()).rows.find((x) => x.id === r)!;
+    expect(row).toMatchObject({ src: 'pt', amount: som(4_000), signed: -som(4_000) });
+    // Подпись ссылки файла: у возврата — вид «Возврат по проекту», у транша вида нет (прототип v200
+    // `fLinkRecs`, `x.back`).
+    const back = { kind: 'project_payment', id: r } as const;
+    const tranche = { kind: 'project_payment', id: t } as const;
+    const labels = await inA((tx) => fileLinkLabels(tx, [back, tranche]));
+    expect(labels.get(fileLinkKey(back))).toMatchObject({
+      op: 'back',
+      amount: som(4_000),
+      name: 'Возврат',
+      parentId: id,
+    });
+    expect(labels.get(fileLinkKey(tranche))).toMatchObject({ op: null, amount: som(10_000) });
+    const [hist] = await db.admin.db
+      .select({ changes: auditLog.changes })
+      .from(auditLog)
+      .where(eq(auditLog.entityId, r));
+    expect(hist!.changes).toEqual(
+      expect.arrayContaining([
+        { field: 'back', to: true },
+        { field: 'amount', to: som(4_000) },
+      ]),
+    );
+    // Возврат меняют не больше полученного вместе с ним; оплату, без которой «получено» < 0, не удалить.
+    await expect(edit(r, { amount: som(10_001), reason: 'x' })).rejects.toEqual(
+      refused('op_project_back_over'),
+    );
+    await expect(remove(t, 'Ошибка')).rejects.toEqual(refused('project_paid_negative', 409));
+    await expect(edit(t, { amount: som(3_000), reason: 'x' })).rejects.toEqual(
+      refused('project_paid_negative', 409),
+    );
+    // «Отменить проект?» → «Оформить возврат»: возврат и «Отменён» в одной транзакции.
+    await refund(som(6_000), { cancel: true });
+    expect(await paid(id)).toBe(0);
+    expect((await inA((tx) => projectCard(tx, id, undefined)))!.project.status).toBe('cancelled');
+    // Удалить возврат можно: «получено» снова растёт.
+    await remove(r, 'Возврат записали по ошибке');
+    expect(await paid(id)).toBe(som(4_000));
   });
 
   it('плашка «Осталось получить» учитывает транши', async () => {

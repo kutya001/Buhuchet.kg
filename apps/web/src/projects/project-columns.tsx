@@ -73,7 +73,7 @@ export function projectColumns(t: Translate, money: boolean): GridColumn<Project
       width: 170,
       text: (r) => statusName(t, 'project', r.status),
       cell: (r) => (
-        <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
+        <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
           <ProjectStatusMini t={t} status={r.status} />
           {r.overdue ? <ProjectOverPill t={t} /> : null}
         </span>

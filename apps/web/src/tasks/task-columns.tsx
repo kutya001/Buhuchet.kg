@@ -25,15 +25,17 @@ import type { Translate } from '../l10n/translate';
 import { miniView, statusName, type StatusEvent } from '../status/status-view';
 import { SeriesIcon } from './series-dialog';
 
-/** Сортировка по умолчанию во всех списках — от новых к старым по «Создано» (прототип defSort). */
+/**
+ * Сортировка по умолчанию во всех списках — от новых к старым по «Создано» (прототип defSort: у списка
+ * со служебным столбцом «Создано» `cfg.sort` по сроку не действует; аудит 06.12, Н-96 — осталось так).
+ */
 export const TASK_DEFAULT_SORT: ListSort = { key: 'createdAt', dir: 'desc' };
 
 /**
- * Видимые по умолчанию — как в прототипе (`taskCols`, решение заказчика 30.10.2026, docs/deviations.md
- * п. Б-2): задача, категория, исполнитель, срок, статус, файл, поставил; «Контрагент» и остальные — в
- * меню «Столбцы».
+ * Видимые по умолчанию — как в прототипе (`SHOW['tasks-']` в ui/grid.js; docs/deviations.md п. Б-2,
+ * аудит 06.12 Н-96): задача, контрагент, исполнитель, срок, статус; остальные — в меню «Столбцы».
  */
-export const TASK_DEFAULT_VISIBLE = ['title', 'cat', 'exec', 'date', 'status', 'file', 'by'];
+export const TASK_DEFAULT_VISIBLE = ['title', 'cp', 'exec', 'date', 'status'];
 
 /** Срок строкой: «до 31.10.2026» у задачи на месяц (прототип `taskCols`, столбец «Срок»). */
 export function taskDueText(t: Translate, task: Pick<TaskRow, 'term' | 'dueDate'>): string {
@@ -184,7 +186,7 @@ export function taskColumns(t: Translate): GridColumn<TaskListRow>[] {
       width: 150,
       text: (r) => taskDueText(t, { term: taskTermOf(r), dueDate: r.dueDate }),
       cell: (r) => (
-        <span className="inline-flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
           <span
             data-overdue={r.overdue ? '' : undefined}
             className={r.overdue ? 'inline-flex items-center gap-1 font-semibold text-danger' : ''}

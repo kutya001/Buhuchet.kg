@@ -11,6 +11,7 @@ import {
   type ProjectEditRequest,
   type ProjectPaymentEditRequest,
   type ProjectPaymentRequest,
+  type ProjectRefundRequest,
   type ProjectRequest,
   type ProjectStatusRequest,
   type ProjectWorkRequest,
@@ -58,14 +59,14 @@ export const projectSummaryQuery = queryOptions({
 
 /**
  * Числа у вкладок (прототип `projTabs`): «Активные» и «Мои» — активные проекты; у «Все» числа нет.
- * Нулевой счётчик не показывается.
+ * Ноль показывается серым (Н-95, прототип ui/shell.js: `t.count!=null` → badge).
  */
 export const projectTabCountsQuery = queryOptions({
   queryKey: ['projects', 'summary'],
   queryFn: async () => json(await api.api.projects.summary.$get(), (v) => ProjectSummary.parse(v)),
   select: (s): Partial<Record<string, ShellCount>> => ({
-    active: s.active ? { value: s.active } : undefined,
-    mine: s.mine ? { value: s.mine } : undefined,
+    active: { value: s.active },
+    mine: { value: s.mine },
   }),
 });
 
@@ -155,6 +156,11 @@ export const projectPaymentQuery = (id: string) =>
 /** «Записать оплату» по проекту — транш. */
 export function payProject(id: string, json: ProjectPaymentRequest) {
   return callApi(() => api.api.projects[':id'].payments.$post({ param: { id }, json }));
+}
+
+/** «Оформить возврат» по проекту (П9 аудита 06.12); `cancel` — и отменить проект. */
+export function refundProject(id: string, json: ProjectRefundRequest) {
+  return callApi(() => api.api.projects[':id'].refund.$post({ param: { id }, json }));
 }
 
 /** «Сохранить» в окне «Изменить: оплата по проекту». */

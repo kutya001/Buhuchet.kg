@@ -33,17 +33,18 @@ export const taskSummaryQuery = queryOptions({
 
 /**
  * Числа у вкладок (прототип `taskTabs`): «Мои» и «Поставленные мной» — открытые задачи, «Просроченные»
- * — красным; у «Все» числа нет. Нулевой счётчик не показывается (ТЗ «нулевой счётчик не показывается»).
+ * — красным; у «Все» числа нет. Ноль показывается серым (Н-95, прототип ui/shell.js: `t.count!=null` → badge,
+ * цвет — только у ненулевого).
  */
 export const taskTabCountsQuery = queryOptions({
   queryKey: ['tasks', 'summary'],
   queryFn: async () => json(await api.api.tasks.summary.$get(), (v) => TaskSummary.parse(v)),
   select: (s): Partial<Record<string, ShellCount>> => ({
-    mine: s.mine ? { value: s.mine } : undefined,
-    byme: s.byme ? { value: s.byme } : undefined,
-    overdue: s.overdue ? { value: s.overdue, tone: 'red' } : undefined,
+    mine: { value: s.mine },
+    byme: { value: s.byme },
+    overdue: s.overdue ? { value: s.overdue, tone: 'red' } : { value: 0 },
     // «Повторы» — действующие серии (прототип `taskTabs`: `tsScope()…'Действует'`).
-    series: s.series ? { value: s.series } : undefined,
+    series: s.series === null ? undefined : { value: s.series },
   }),
 });
 

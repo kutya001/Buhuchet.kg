@@ -1,6 +1,7 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   addProjectPayment,
+  addProjectRefund,
   deleteProjectPayment,
   editProjectPayment,
   listSourceFiles,
@@ -14,6 +15,7 @@ import {
 import {
   opAmountLimit,
   opLock,
+  projectCancelable,
   type AccessSubject,
   type Feature,
   type HistoryAction,
@@ -28,6 +30,7 @@ import {
   ProjectPaymentEditRequest,
   ProjectPaymentRequest,
   ProjectPaymentWindow,
+  ProjectRefundRequest,
   ProjectSaved,
   type ProjectCard,
 } from '@buhuchet/shared';
@@ -76,8 +79,8 @@ function requireSeen(subject: AccessSubject, features: Readonly<Record<Feature, 
 }
 
 /**
- * Замок транша (прототип opLock с `pt`): удалён, нет права «Вести проекты» — «Только просмотр»,
- * контрагент в архиве — только просмотр.
+ * Замок транша (прототип opLock с `pt`): удалён, нет права «Вести проекты» — «Только просмотр». У
+ * архивного контрагента оплату меняют и удаляют (П10 аудита 06.12; прототип v196).
  */
 export async function projectPaymentLock(
   t: Translate,
@@ -189,6 +192,75 @@ export function projectPayHandler(deps: ApiDeps): RouteHandler<typeof projectPay
   };
 }
 
+/* ───────────── «Возврат по проекту» ───────────── */
+
+export const projectRefundRoute = createRoute({
+  method: 'post',
+  path: '/projects/{id}/refund',
+  tags: ['projects'],
+  summary: '«Возврат по проекту»: «Получено» уменьшается; из окна «Отменить проект?» — и отмена',
+  middleware: [requirePermission('projects')] as const,
+  request: { params: ProjectIdParam, body: body(ProjectRefundRequest) },
+  responses: {
+    201: {
+      description: 'Возврат записан (и проект отменён, если просили)',
+      content: json(ProjectSaved),
+    },
+    400: {
+      description: 'Сумма не больше нуля или больше полученного; дата позже сегодня',
+      content: error,
+    },
+    401: unauthorized,
+    403: off('«Вести проекты и разовые услуги» и права видеть деньги проектов'),
+    404: notFound,
+    409: {
+      description: 'По проекту ничего не получено; отменить проект в его статусе нельзя',
+      content: error,
+    },
+  },
+});
+
+/**
+ * «Оформить возврат» (прототип v196 `projBack`, `projCancel`): проект — видимый сотруднику, деньги
+ * проектов — видны (прототип: кнопка только при `moneyVis()`). С `cancel` — отмена в той же транзакции.
+ */
+export function projectRefundHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof projectRefundRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const input = c.req.valid('json');
+    const subject = subjectOf(c);
+    const saved = await inProjects(deps, c, (tx, features) =>
+      withMoneyErrors(async () => {
+        if (!projectMoneyVisible(subject, features))
+          apiFail(403, 'forbidden', 'Нет права на это действие');
+        const locked = await projectOf(tx, id, projectWhere(subject), true);
+        return addProjectRefund(
+          tx,
+          locked,
+          {
+            amount: input.amount,
+            date: input.date,
+            note: input.note ?? '',
+            cancel: input.cancel ?? false,
+            requestKey: input.requestKey ?? null,
+          },
+          {
+            today: todayOf(deps),
+            // Повтор нажатия после отмены отвечает первой записью, а не «смены статуса нет».
+            fresh: () => {
+              if (input.cancel && !projectCancelable(locked.project.status))
+                apiFail(409, 'project_status_invalid', 'Такой смены статуса у проекта нет');
+            },
+          },
+        );
+      }),
+    );
+    return c.json(saved, 201);
+  };
+}
+
 /* ───────────── Окно транша ───────────── */
 
 export const projectPaymentWindowRoute = createRoute({
@@ -237,13 +309,14 @@ export function projectPaymentWindowHandler(
         available: 0,
         free: 0,
         orgHeld: 0,
-        project: { plan, paid: card.paid },
+        project: { plan, paid: card.paid, back: p.back },
       });
       const filesSeen = moneyFilesSeen(subject, features.files, card.contractor);
       const files = filesSeen ? (await listSourceFiles(tx, 'project_payment', id)).length : null;
       const out: ProjectPaymentWindow = {
         id: p.id,
         version: p.version,
+        back: p.back,
         contractor: {
           id: card.contractor.id,
           name: card.contractor.name,
@@ -316,7 +389,8 @@ export const projectPaymentEditRoute = createRoute({
     403: off('«Вести проекты и разовые услуги»'),
     404: payNotFound,
     409: {
-      description: 'Транш удалён, контрагент в архиве или запись изменена другим пользователем',
+      description:
+        'Транш удалён, «Получено» станет меньше нуля или запись изменена другим пользователем',
       content: error,
     },
   },
@@ -366,7 +440,10 @@ export const projectPaymentDeleteRoute = createRoute({
     401: unauthorized,
     403: off('«Вести проекты и разовые услуги»'),
     404: payNotFound,
-    409: { description: 'Транш уже удалён, контрагент в архиве', content: error },
+    409: {
+      description: 'Транш уже удалён или без него «Получено» станет меньше нуля',
+      content: error,
+    },
   },
 });
 
