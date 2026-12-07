@@ -9,11 +9,11 @@
 // общий index.ts, библиотека без `sideEffects: false`), и только потом поднимать порог с записью в
 // docs/decisions.md (п. Э-4).
 //
-// На Vercel с Next.js 16.5 сборку раскладывает его переходник («Applying modifyConfig from Vercel»,
-// «Running onBuildComplete from Vercel»), и папки apps/web/.next/static/chunks после `next build` там нет
-// (выкладка стенда после #427, 07.12.2026). Где переходник держит части скрипта, проверка ищет по списку;
-// не нашла — на Vercel пишет предупреждение с содержимым .next и не останавливает выкладку: порог у каждого PR
-// проверяет сборка в docker-e2e (docs/typical-mistakes.md № 129).
+// На Vercel с Next.js 16.5 его переходник («Applying modifyConfig from Vercel») включает неизменяемые файлы
+// сборки, и части скрипта лежат в apps/web/.next/static/immutable/chunks (стенд отдаёт их по адресам
+// /_next/static/immutable/chunks/…), а папки apps/web/.next/static/chunks нет (выкладка стенда после #427,
+// 07.12.2026). Проверка ищет обе; не нашла ни одной — на Vercel пишет предупреждение с содержимым .next и
+// не останавливает выкладку: порог у каждого PR проверяет сборка в docker-e2e (docs/typical-mistakes.md № 129).
 //
 // Запуск: node scripts/check-bundle-size.mjs [папка частей скрипта].
 
@@ -23,11 +23,8 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 export const CHUNKS_DIR = 'apps/web/.next/static/chunks';
-/** Где ещё могут лежать части скрипта после переходника Vercel (выход сборки Vercel — .vercel/output). */
-export const VERCEL_CHUNKS_DIRS = [
-  'apps/web/.vercel/output/static/_next/static/chunks',
-  '.vercel/output/static/_next/static/chunks',
-];
+/** Части скрипта на Vercel: переходник площадки включает неизменяемые файлы (`supportsImmutableAssets`). */
+export const VERCEL_CHUNKS_DIRS = ['apps/web/.next/static/immutable/chunks'];
 /** Одна часть скрипта, байт после gzip. */
 export const MAX_CHUNK_GZIP = 200_000;
 /** Все части вместе, байт после gzip. */

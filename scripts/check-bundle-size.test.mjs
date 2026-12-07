@@ -58,9 +58,9 @@ test('папка частей скрипта: первая существующ�
   try {
     const candidates = [CHUNKS_DIR, ...VERCEL_CHUNKS_DIRS];
     assert.equal(findChunksDir(root, candidates), null);
-    // На Vercel с Next.js 16.5 папки .next/static/chunks после сборки нет (№ 129).
-    mkdirSync(path.join(root, VERCEL_CHUNKS_DIRS[1]), { recursive: true });
-    assert.equal(findChunksDir(root, candidates), path.join(root, VERCEL_CHUNKS_DIRS[1]));
+    // На Vercel с Next.js 16.5 части скрипта — в .next/static/immutable/chunks, а .next/static/chunks нет (№ 129).
+    mkdirSync(path.join(root, VERCEL_CHUNKS_DIRS[0]), { recursive: true });
+    assert.equal(findChunksDir(root, candidates), path.join(root, VERCEL_CHUNKS_DIRS[0]));
     mkdirSync(path.join(root, CHUNKS_DIR), { recursive: true });
     assert.equal(findChunksDir(root, candidates), path.join(root, CHUNKS_DIR));
   } finally {
