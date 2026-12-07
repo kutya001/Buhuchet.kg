@@ -1,11 +1,18 @@
 'use client';
 
 import type { GridViewSettings, GroupAgg, ListSort } from '@buhuchet/domain';
-import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { iconButtonClass, TOUCH_AREA } from '../button';
 import { Icon } from '../icon';
 import { aggText, groupLabelSpan, type GroupNode } from './grid-groups';
 import { clampWidth, columnWidth, dropColumn, setColumnWidth } from './grid-state';
+import { VIRTUAL_FROM, virtualWindow } from './grid-virtual';
 import type { GridColumn, GridLabels, GridRowSelection, GridRowStripe, GridRowTone } from './types';
 import type { RowEvents } from './row-events';
 
@@ -222,6 +229,53 @@ export function GridTable<Row>({
   if (groups) walk(groups.tree);
   else for (const row of rows) lines.push({ kind: 'row', row });
 
+  // Длинный список (Н-12): видимые строки и запас, остальное — пустым местом той же высоты.
+  const body = useRef<HTMLTableSectionElement>(null);
+  const many = lines.length >= VIRTUAL_FROM;
+  const [view, setView] = useState({ top: 0, bottom: 1200, row: compact ? 31 : 41 });
+  useEffect(() => {
+    if (!many) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const el = body.current;
+      if (!el) return;
+      const box = el.getBoundingClientRect();
+      const scroller = el.closest('[data-grid-scroll]')?.getBoundingClientRect();
+      const top = Math.max(0, scroller?.top ?? 0);
+      const bottom = Math.min(window.innerHeight, scroller?.bottom ?? window.innerHeight);
+      const tr = el.querySelector<HTMLTableRowElement>('tr[data-id], tr[data-group]');
+      const row = tr?.offsetHeight || (compact ? 31 : 41);
+      setView((v) =>
+        v.top === top - box.top && v.bottom === bottom - box.top && v.row === row
+          ? v
+          : { top: top - box.top, bottom: bottom - box.top, row },
+      );
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    // Прокрутка таблицы внутри себя, страницы и окна «На весь экран» — одним слушателем.
+    window.addEventListener('scroll', schedule, { capture: true, passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule, { capture: true });
+      window.removeEventListener('resize', schedule);
+    };
+  }, [many, compact, lines.length]);
+  const win = virtualWindow(lines.length, view.row, view.top, view.bottom);
+  const spacer = (height: number, key: string) =>
+    height > 0 ? (
+      <tr key={key} aria-hidden="true" data-grid-spacer>
+        <td
+          colSpan={columns.length + (selection ? 1 : 0) + (hasActions ? 1 : 0)}
+          style={{ height, padding: 0, border: 0 }}
+        />
+      </tr>
+    ) : null;
+
   const span = groupLabelSpan(columns);
   const groupRow = (node: GroupNode<Row>, last: boolean): ReactNode => {
     const { closed, onToggle, aggs } = groups!;
@@ -435,12 +489,13 @@ export function GridTable<Row>({
             )}
           </tr>
         </thead>
-        <tbody>
-          {lines.map((line, i) =>
-            line.kind === 'group'
-              ? groupRow(line.node, i === lines.length - 1)
-              : dataRow(line.row, i === lines.length - 1),
-          )}
+        <tbody ref={body}>
+          {spacer(win.before, 'v-before')}
+          {lines.slice(win.start, win.end).map((line, j) => {
+            const last = win.start + j === lines.length - 1;
+            return line.kind === 'group' ? groupRow(line.node, last) : dataRow(line.row, last);
+          })}
+          {spacer(win.after, 'v-after')}
         </tbody>
         {hasTotals && (
           <tfoot>

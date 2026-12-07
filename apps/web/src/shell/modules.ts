@@ -804,3 +804,30 @@ export function resolveAppRoute(
   const to = tabs.find((t) => t.id === fallback) ?? tabs[0]!;
   return { redirect: tabHref(allowed, to.id) };
 }
+
+/**
+ * Куда перевести адрес программы до показа (первая загрузка страницы): `/app` — первый модуль меню,
+ * модуль не из меню или неизвестная вкладка — доступные, как у страницы модуля. Макет программы
+ * решает это сам: экраны он рисует только после словаря (`ProgramTexts`, аудит 06.12.2026, Н-60), и
+ * переход страницы модуля сработал бы уже в браузере — без ответа 307 и с потерей `#…` адреса. Переходы
+ * внутри программы по-прежнему проверяет страница модуля.
+ */
+function decodePart(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
+export function appPathRedirect(me: MeResponse, path: string | null): string | null {
+  const pathname = (path ?? '').split(/[?#]/)[0]!;
+  if (pathname === '/app' || pathname === '/app/') {
+    const first = me.modules[0];
+    return first ? moduleHref(first, shellAccess(me)) : null;
+  }
+  const parts = pathname.split('/').filter(Boolean);
+  if (parts[0] !== 'app' || parts.length < 2) return null;
+  const route = resolveAppRoute(me, decodePart(parts[1]!), parts.slice(2).map(decodePart));
+  return 'redirect' in route ? route.redirect : null;
+}

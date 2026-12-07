@@ -3,6 +3,7 @@ import { PublicPage } from '@buhuchet/shared';
 import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { PublicPageScreen } from '../../../../src/contractor-page/public-page';
+import { PageTexts } from '../../../../src/l10n/page-texts-server';
 import { getT } from '../../../../src/l10n/server';
 import { localApi } from '../../../../src/server-api';
 
@@ -31,7 +32,11 @@ export default async function ContractorPublicPage({
 }) {
   const { slug, inn } = await params;
   if (!isPageAddress(slug, inn)) {
-    return <PublicPageScreen slug={slug} inn={inn} state={{ state: 'unavailable' }} />;
+    return (
+      <PageTexts page="contractorPage">
+        <PublicPageScreen slug={slug} inn={inn} state={{ state: 'unavailable' }} />
+      </PageTexts>
+    );
   }
   const jar = await cookies();
   const cookie = [PAGE_COOKIE, PAGE_COOKIE_SECURE]
@@ -56,5 +61,9 @@ export default async function ContractorPublicPage({
   );
   if (res.status !== 200) throw new Error(`GET /api/page: ${(res as Response).status}`);
   const state = PublicPage.parse(await res.json());
-  return <PublicPageScreen slug={slug} inn={inn} state={state} />;
+  return (
+    <PageTexts page="contractorPage">
+      <PublicPageScreen slug={slug} inn={inn} state={state} />
+    </PageTexts>
+  );
 }

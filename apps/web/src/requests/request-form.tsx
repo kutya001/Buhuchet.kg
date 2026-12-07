@@ -32,6 +32,7 @@ import { useRouter } from 'next/navigation';
 import { useId, useState } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import { platformTilesQuery } from '../dicts/dicts-data';
+import { REFERENCE_STALE_TIME } from '../query';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useShell } from '../shell/context';
@@ -58,7 +59,7 @@ const organsQuery = queryOptions({
     if (!res.ok) throw await apiFailure(res);
     return Authorities.parse(await res.json()).items.map((x) => x.name);
   },
-  staleTime: 10 * 60_000,
+  staleTime: REFERENCE_STALE_TIME,
 });
 
 const formLabel = (t: Translate, form: RequestDictForm, key: string) =>

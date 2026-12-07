@@ -1,3 +1,13 @@
+import type { UiTextParams } from './format';
+
+// Для старых импортов из `l10n/texts` (тесты, модули домена): те же имена из `format.ts`.
+export {
+  DEFAULT_UI_LANGUAGE,
+  formatText,
+  UI_LANGUAGES,
+  type UiLanguage,
+  type UiTextParams,
+} from './format';
 import {
   ADMIN_ACCOUNT_CARD_TEXTS,
   ADMIN_ORG_CARD_TEXTS,
@@ -53,14 +63,6 @@ import { BELL_PANEL_TEXTS } from './bell-panel-texts';
 import { RUNS_TEXTS } from './runs-texts';
 import { TECHDOCS_TEXTS } from './techdocs-texts';
 import { TELEGRAM_ADMIN_TEXTS } from './telegram-admin-texts';
-
-/**
- * Языки интерфейса (ТЗ, Админка → «Локализация»). Сейчас язык один — русский; добавление языка
- * заложено: у каждого текста словаря есть язык, непереведённые тексты показываются на русском.
- */
-export const UI_LANGUAGES = ['ru'] as const;
-export type UiLanguage = (typeof UI_LANGUAGES)[number];
-export const DEFAULT_UI_LANGUAGE: UiLanguage = 'ru';
 
 export interface UiTextDefault {
   /** Русский текст по умолчанию; `{имя}` — подстановка (`formatText`). */
@@ -171,22 +173,8 @@ export const UI_TEXTS = {
 /** Ключ текста интерфейса: только из `UI_TEXTS`, поэтому опечатка в ключе — ошибка типов. */
 export type UiTextKey = keyof typeof UI_TEXTS;
 
-/** Подстановки в текст: `{from}`, `{total}` и т. п. */
-export type UiTextParams = Readonly<Record<string, string | number>>;
-
 /** Текст по ключу из словаря с подстановками `{имя}` (`useT` на экране, тексты словаря на сервере). */
 export type Translate = (key: UiTextKey, params?: UiTextParams) => string;
-
-/**
- * Текст с подстановками: `{имя}` заменяется значением; подстановки без значения остаются как есть. Имя —
- * латиницей или кириллицей: тексты лендинга из refDB.json пишут `{телефон}`, `{год}` (прототип `LT`).
- */
-export function formatText(template: string, params?: UiTextParams): string {
-  if (!params) return template;
-  return template.replace(/\{([\p{L}\p{N}_]+)\}/gu, (whole, name: string) =>
-    Object.hasOwn(params, name) ? String(params[name]) : whole,
-  );
-}
 
 /** Тексты по умолчанию одного языка: ключ → текст. */
 export function defaultUiTexts(): Record<string, string> {
