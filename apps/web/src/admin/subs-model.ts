@@ -359,10 +359,6 @@ export function subConfigItems(t: Translate, history: readonly ConfigEntry[]): T
   }));
 }
 
-/** Цена за контрагента в месяц со скидкой вида (прототип `subR2(cp × (100 − disc) / 100)`), тыйыны. */
-export const subPlanPrice = (seatPrice: number, discountPct: number) =>
-  Math.round((seatPrice * (100 - discountPct)) / 100);
-
 /** Столбец списка, который собирается в браузере: текст для поиска и значение для сортировки. */
 export interface LocalColumn<Row> {
   key: string;

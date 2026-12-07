@@ -70,9 +70,50 @@ const PERMISSION_CODES = new Set<string>(PERMISSIONS.map(([id]) => id));
 // ОТКЛОНЕНИЕ: docs/deviations.md#К-27
 export const DM_BUILTIN_PERMISSION: Readonly<Record<string, string>> = { tasks: 'tasksAll' };
 
+/**
+ * Готовые шаблоны только продукта — в refDB.json прототипа их нет; в той же форме, что записи refDB.json.
+ * Появится шаблон с тем же кодом в refDB.json — берётся он.
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#С-6
+export const DM_PRODUCT_TEMPLATES: readonly z.input<typeof Template>[] = [
+  {
+    // Аудит 06.12.2026, Н-39: общий журнал платформы — кто и что менял в данных без организации
+    // (справочники, словарь, подписки, администраторы, консоль Витрины, «План запроса»).
+    id: 'product-platform-log',
+    code: 'platform-log',
+    name: 'Журнал платформы',
+    desc: 'Кто и что менял в общих данных платформы за период: справочники, словарь, подписки, учётные записи администраторов, запросы консоли.',
+    kind: 'adm',
+    mod: null,
+    perm: null,
+    params: [
+      { k: 'date_from', label: 'С даты', type: 'date', req: true, def: 'days_ago_30' },
+      { k: 'date_to', label: 'По дату', type: 'date', req: true, def: 'today' },
+    ],
+    cols: [
+      { k: 'at', label: 'Когда', type: 'datetime', total: false },
+      { k: 'who', label: 'Кто', type: 'text', total: false },
+      { k: 'entity', label: 'Что', type: 'text', total: false },
+      { k: 'entity_id', label: 'Запись', type: 'text', total: false },
+      { k: 'action', label: 'Действие', type: 'text', total: false },
+      { k: 'fields', label: 'Поля', type: 'text', total: false },
+      { k: 'reason', label: 'Пояснение', type: 'text', total: false },
+    ],
+    cpCol: null,
+    access: 'all',
+    state: 'Опубликован',
+    src: 'system',
+  },
+];
+
 /** Строка `dm_templates` и запрос готового шаблона из записи refDB.json. */
 export function dmBuiltinRows(section: unknown) {
-  const list = z.array(Template).parse(section ?? []);
+  const spec = z.array(Template).parse(section ?? []);
+  const own = new Set(spec.map((t) => t.code));
+  const list = [
+    ...spec,
+    ...z.array(Template).parse(DM_PRODUCT_TEMPLATES.filter((t) => !own.has(t.code))),
+  ];
   const codes = new Set<string>();
   return list.map((t) => {
     if (codes.has(t.code)) throw new Error(`dmTemplates: код «${t.code}» дважды`);

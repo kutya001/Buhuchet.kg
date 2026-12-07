@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AccessSubject } from '../roles/access';
 import type { PermissionId, Scope, ScopeGroupId } from '../roles/permissions';
-import { DM_ALSO_SCOPED, dmContractorColumn, dmOwnScope, dmScopeQuery } from './scope';
+import {
+  DM_ALSO_SCOPED,
+  dmContractorColumn,
+  dmCountQuery,
+  dmOwnScope,
+  dmScopeQuery,
+} from './scope';
 
 // Область «Свои контрагенты» в «Выводе» — прототип v155 `dmRun` (блок 2, пункт 6; этап 2, П4).
 
@@ -99,5 +105,15 @@ describe('dmScopeQuery', () => {
 
   it('номер контрагента — только UUID: иначе ошибка, в текст ничего не попадает', () => {
     expect(() => dmScopeQuery('q', 'c', ["x'}'::text[]) or true --"])).toThrow(RangeError);
+  });
+});
+
+describe('«всего строк» внешнего адреса (аудит 06.12.2026, Н-43)', () => {
+  it('подсчёт — подзапросом до предела +1; комментарий в конце шаблона скобку не закрывает', () => {
+    expect(dmCountQuery('SELECT 1 -- конец', 50_000)).toBe(
+      'SELECT count(*) AS n FROM (SELECT 1 FROM (\nSELECT 1 -- конец\n) dm_c LIMIT 50001) dm_n',
+    );
+    for (const bad of [0, -1, 1.5, Number.NaN])
+      expect(() => dmCountQuery('SELECT 1', bad)).toThrow();
   });
 });

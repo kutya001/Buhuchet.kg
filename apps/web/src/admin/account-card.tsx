@@ -592,7 +592,7 @@ function WorkTab({ t, work, user }: { t: Translate; work: Work; user: AdminUser 
 
 /**
  * «Сеансы» (прототип acSes): открытые и закрытые сеансы входа и «Завершить все сеансы» с
- * подтверждением. Свои сеансы и сеансы администраторов платформы отсюда не завершаются.
+ * подтверждением. Свои сеансы отсюда не завершаются (выход — через меню профиля).
  */
 function SessionsTab({ t, card }: { t: Translate; card: AdminUserCard }) {
   const toast = useToast();
@@ -601,15 +601,14 @@ function SessionsTab({ t, card }: { t: Translate; card: AdminUserCard }) {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
   const s = card.sessions;
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-65 — сеансы администраторов платформы из Админки не завершаются.
-  const locked = s.self || card.user.isPlatformAdmin;
+  // Сеансы другого администратора платформы завершаются тоже (ТЗ «Доработки 06.12.2026», П17;
+  // прототип v196 acSes: недоступна только своя кнопка).
+  const locked = s.self;
   const hint = s.self
     ? t('accounts.card.ses.end_self')
-    : card.user.isPlatformAdmin
-      ? t('accounts.card.admin_hint')
-      : s.open
-        ? t('accounts.card.ses.end_hint')
-        : t('accounts.card.ses.end_none');
+    : s.open
+      ? t('accounts.card.ses.end_hint')
+      : t('accounts.card.ses.end_none');
 
   const end = async () => {
     if (busy) return;

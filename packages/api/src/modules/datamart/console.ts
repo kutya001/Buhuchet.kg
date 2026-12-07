@@ -140,6 +140,11 @@ export const CONSOLE_ROUTES = {
     responses: {
       200: { description: 'План запроса (EXPLAIN FORMAT JSON)', content: json(DmConsolePlan) },
       ...sqlFails,
+      400: {
+        description: `${sqlFails[400].description}; «Выполнять как» — плана нет (\`dm_console_plan_org\`)`,
+        content: error,
+      },
+      429: { description: 'Идёт запрос консоли другого администратора', content: error },
     },
   }),
   stop: createRoute({
@@ -394,18 +399,57 @@ export function consoleHandlers(deps: ApiDeps) {
     );
   };
 
+  /**
+   * Строка истории платформы о «Плане запроса» (аудит 06.12.2026, Н-44): текст, параметры и итог —
+   * отдельным видом `dm_console_plan`, не в «Историю» консоли. ОТКЛОНЕНИЕ: docs/deviations.md#С-7
+   */
+  async function planJournal(
+    adminId: string,
+    input: DmConsoleInput,
+    outcome: Outcome,
+    error?: string,
+  ) {
+    const changes: HistoryChange[] = [
+      { field: 'query', to: input.query },
+      { field: 'params', to: input.params },
+      { field: 'outcome', to: outcome },
+    ];
+    if (error) changes.push({ field: 'error', to: error.slice(0, 2000) });
+    await withUserContext(deps.db, adminId, (tx) =>
+      writePlatformHistory(tx, {
+        entity: 'dm_console_plan',
+        entityId: randomUUID(),
+        action: 'dm_console_plan',
+        changes,
+      }),
+    );
+  }
+
+  /**
+   * «План запроса»: оценка роли платформы на месте консоли (как «Выполнить»), каждая — строка истории
+   * платформы. «Глазами организации» план не строится: роль организаций у плана своя, а план роли
+   * платформы показал бы её таблицы — отказ словами (аудит 06.12.2026, Н-44).
+   */
   const explain: RouteHandler<typeof CONSOLE_ROUTES.explain, AppEnv> = async (c) => {
     const adminId = adminOf(c);
     const input = c.req.valid('json');
     const { tr } = await texts();
-    const p = await prepare(deps, tr, input, async () => {});
+    if (input.orgId) {
+      // ОТКЛОНЕНИЕ: docs/deviations.md#С-7
+      return apiFail(400, 'dm_console_plan_org', tr('err.dm_console_plan_org'));
+    }
+    const p = await prepare(deps, tr, input, (why) => planJournal(adminId, input, 'refused', why));
     try {
-      const plan = await explainDmConsole(deps.db, adminId, { text: p.text, params: p.params });
+      const plan = await onConsoleSlot(tr, () =>
+        explainDmConsole(deps.db, adminId, { text: p.text, params: p.params }),
+      );
+      await planJournal(adminId, input, 'ok');
       return c.json({ plan }, 200);
     } catch (err) {
       const pg = dmErrorOf(err);
       if (!pg) throw err;
       const detail = `${pg.code}: ${pg.message}`;
+      await planJournal(adminId, input, 'error', detail);
       apiFail(400, 'dm_console_error', tr('err.dm_console_error', { error: detail }), {
         code: pg.code,
       });

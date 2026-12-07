@@ -104,6 +104,8 @@ export const KpiImportPreview = z.object({
   same: z.number().int().nonnegative(),
   skipped: z.number().int().nonnegative(),
   errorCount: z.number().int().nonnegative(),
+  /** Значений процентных показателей не больше 1 — предупреждение «проценты, а не доли» (П14 аудита 06.12). */
+  lowPercent: z.number().int().nonnegative(),
   errors: z.array(KpiImportError),
   addedItems: z.array(KpiImportItem),
   changedItems: z.array(KpiImportItem),

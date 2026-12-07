@@ -2,8 +2,11 @@
 
 import { projectCancelable, scaleBack, scaleNext, type ProjectStatus } from '@buhuchet/domain';
 import { ProjectCard } from '@buhuchet/shared';
+import { formatSomWithUnit } from '@buhuchet/domain';
 import {
+  buttonClass,
   ConfirmDialog,
+  Modal,
   RollbackDialog,
   useToast,
   type ActionEntry,
@@ -22,7 +25,12 @@ import { leadChangeBody, leadChangeRefusal, projectMove } from './project-board'
 import { ProjectCardDialog } from './project-card';
 import { closeProjectCard, openProjectCard, useProjectCardRequest } from './project-card-store';
 import { ProjectDialog, type ProjectContractorPreset } from './project-dialog';
-import { payAction, ProjectPaymentSlot, type ProjectPaymentAction } from './project-payments';
+import {
+  payAction,
+  ProjectPaymentSlot,
+  refundAction,
+  type ProjectPaymentAction,
+} from './project-payments';
 import {
   editProject,
   projectCardQuery,
@@ -103,6 +111,8 @@ export function useProjectActions(): {
   const [backError, setBackError] = useState<string | undefined>();
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [pay, setPay] = useState<DialogSlot<ProjectPaymentAction> | null>(null);
+  // Получено по отменяемому проекту — тому, кто видит деньги (прототип `projCancel`: `moneyVis()`).
+  const cancelPaid = (askCancel && moneyOf(askCancel)?.paid) || 0;
 
   const once = async <T,>(key: string, send: () => Promise<T>): Promise<T | null> => {
     if (pending.has(key)) return null;
@@ -225,9 +235,18 @@ export function useProjectActions(): {
       });
     if (keep)
       items.push({ id: 'edit', label: t('proj.act.edit'), icon: 'edit', run: () => void edit(p) });
+    const money = moneyOf(p);
+    // «Возврат по проекту» (П9 аудита 06.12; прототип v196 `projActions`: `ed && moneyVis() && projPaid > 0`) —
+    // перед «Записать оплату», как в прототипе.
+    if (keep && money && money.paid > 0)
+      items.push({
+        id: 'refund',
+        label: t('proj.back.act'),
+        icon: 'refresh',
+        run: () => setPay(openSlot(refundAction(p, money.paid))),
+      });
     // «Записать оплату» (прототип `projActions`: `ed && moneyVis() && p.status !== 'Отменён'`; право
     // «Вести проекты» само открывает деньги проектов). Получена вся стоимость — пункт неактивен.
-    const money = moneyOf(p);
     if (keep && money && p.status !== 'cancelled')
       items.push({
         id: 'pay',
@@ -293,7 +312,7 @@ export function useProjectActions(): {
         />
       ) : null}
       <ConfirmDialog
-        open={askCancel !== null}
+        open={askCancel !== null && !cancelPaid}
         onClose={() => setAskCancel(null)}
         title={t('proj.cancel.title')}
         text={t('proj.cancel.text', { name: askCancel?.name ?? '' })}
@@ -301,6 +320,56 @@ export function useProjectActions(): {
         danger
         onConfirm={() => askCancel && void move(askCancel, 'cancelled')}
       />
+      {/* «Отменить проект?» у проекта с оплатами (П9 аудита 06.12; прототип v196 `projCancel`). */}
+      <Modal
+        open={askCancel !== null && cancelPaid > 0}
+        onClose={() => setAskCancel(null)}
+        kind="message"
+        title={t('proj.cancel.title')}
+        footer={
+          <>
+            <button
+              type="button"
+              className={buttonClass('ghost')}
+              onClick={() => setAskCancel(null)}
+            >
+              {t('proj.cancel.keep')}
+            </button>
+            <button
+              type="button"
+              data-pc-no=""
+              className={buttonClass('default')}
+              onClick={() => {
+                const p = askCancel;
+                setAskCancel(null);
+                if (p) void move(p, 'cancelled');
+              }}
+            >
+              {t('proj.cancel.no_back')}
+            </button>
+            <button
+              type="button"
+              data-pc-back=""
+              className={buttonClass('cta')}
+              onClick={() => {
+                const p = askCancel;
+                setAskCancel(null);
+                if (p) setPay(openSlot(refundAction(p, cancelPaid, true)));
+              }}
+            >
+              {t('proj.back.ok')}
+            </button>
+          </>
+        }
+      >
+        <p className="m-0 mb-2 leading-[1.55]">
+          <b>{t('proj.cancel.got', { amount: formatSomWithUnit(cancelPaid) })}</b>{' '}
+          {t('proj.cancel.got_text')}
+        </p>
+        <p className="m-0 leading-[1.55] text-muted">
+          {t('proj.cancel.text', { name: askCancel?.name ?? '' })}
+        </p>
+      </Modal>
       <ConfirmDialog
         open={askStep !== null}
         onClose={() => setAskStep(null)}

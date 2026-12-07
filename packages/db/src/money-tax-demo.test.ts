@@ -1,5 +1,7 @@
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CONTRACTOR_FREE } from './contractors';
+import { contractorFunds } from './finance';
 import { contractors, moneyAllocations, moneyOperations, reports } from './schema';
 import { DEMO_ORG_ID, demoId, seedAll } from './seed';
 import { createTestDatabase, databaseAvailable, type TestDatabase } from './testing';
@@ -76,5 +78,24 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам демо
 
     await seedAll(db.admin.db, { update: true, demo: true });
     expect(await count()).toEqual({ ops: 324, allocations: 179, paidReports: 144 });
+  });
+
+  it('«Свободный остаток» списка (Н-98) — тот же, что `contractorMoney` у каждого контрагента', async () => {
+    await db.admin.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({ id: contractors.id, free: sql<number>`${CONTRACTOR_FREE}`.mapWith(Number) })
+        .from(contractors)
+        .where(eq(contractors.orgId, DEMO_ORG_ID));
+      expect(rows.length).toBeGreaterThan(10);
+      let positive = 0;
+      for (const r of rows) {
+        const funds = await contractorFunds(tx, r.id);
+        expect({ id: r.id, free: r.free }).toEqual({ id: r.id, free: funds.free });
+        if (funds.free > 0) positive += 1;
+      }
+      // В демо есть и контрагенты со свободными деньгами, и без них — проверка не вырожденная.
+      expect(positive).toBeGreaterThan(0);
+      expect(positive).toBeLessThan(rows.length);
+    });
   });
 });

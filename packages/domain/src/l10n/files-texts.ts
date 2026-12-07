@@ -16,6 +16,8 @@ export const FILES_TEXTS = {
   'files.attach': { ru: 'Прикрепить', section: S },
   'files.uploading': { ru: 'Загрузка…', section: S },
   'files.empty': { ru: 'Файлов пока нет', section: S },
+  // Карточка отчёта (прототип report-card.js; аудит 06.12, Н-103).
+  'files.empty.report': { ru: 'Файлов нет', section: S },
   'files.download': { ru: 'Скачать {name}', section: S },
   'files.remove': { ru: 'Удалить {name}', section: S },
   'files.remove_title': { ru: 'Удалить файл', section: S },

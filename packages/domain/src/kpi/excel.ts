@@ -304,6 +304,11 @@ export interface ImportPlan {
   skipped: number;
   /** Месяцы прочитанных значений — период загрузки в «Истории загрузок». */
   months: YearMonth[];
+  /**
+   * Новых и изменённых значений процентных показателей не больше 1 (по модулю, кроме нуля) — похоже на
+   * долю вместо процента: предпросмотр предупреждает (П14 аудита 06.12).
+   */
+  lowPercent: number;
 }
 
 /** Показатель для разбора заголовков: и в архиве (тогда ошибка «показатель в архиве»). */
@@ -380,8 +385,10 @@ export function planImport(
     errorCount: 0,
     skipped: 0,
     months: [],
+    lowPercent: 0,
   };
   // Строки Excel с ошибками: такие не записываются.
+  const lowPct = new Set<ImportItem>();
   const bad = new Set<number>();
   const err = (
     r: number,
@@ -506,19 +513,32 @@ export function planImport(
         ref: `${excelColumn(j)}${r + 1}`,
         row: r + 1,
       };
-      if (old === null) items.push(item);
-      else if (old === parsed.value) plan.same++;
-      else items.push(item);
+      if (old === parsed.value) {
+        plan.same++;
+        continue;
+      }
+      items.push(item);
+      if (indicator.type === 'pct' && isLowPercent(parsed.value)) lowPct.add(item);
     }
   }
   for (const item of items) {
     if (bad.has(item.row)) plan.skipped++;
-    else if (item.old === null) plan.added.push(item);
-    else plan.changed.push(item);
+    else {
+      if (item.old === null) plan.added.push(item);
+      else plan.changed.push(item);
+      if (lowPct.has(item)) plan.lowPercent++;
+    }
   }
   plan.months = [...months].sort();
   return plan;
 }
+
+/**
+ * Процент не больше 1 (сотые: |значение| ≤ 100, кроме нуля) — похоже на долю «0,15» вместо «15 %» (П14
+ * аудита 06.12).
+ */
+export const isLowPercent = (value: IndicatorValue): boolean =>
+  value !== 0 && Math.abs(value) <= 100;
 
 /**
  * Что записать при «Применить» (прототип `kxApply`): новые и изменённые; изменения проверенных — только

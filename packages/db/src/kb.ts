@@ -383,6 +383,13 @@ function changesCondition(rule: Extract<KbDoneRule, { kind: 'history' }>): SQL |
   for (const change of [...(rule.change ? [rule.change] : []), ...(rule.anyChange ?? [])]) {
     parts.push(sql`${auditLog.changes} @> ${JSON.stringify([change])}::jsonb`);
   }
+  if (rule.manyField) {
+    // Поле со списком из двух и больше строк (поступление на несколько отчётов, Н-105 аудита 06.12);
+    // `and` в SQL не обязан идти по порядку — длина только у списка, через `case`.
+    parts.push(
+      sql`exists (select 1 from jsonb_array_elements(case when jsonb_typeof(${auditLog.changes}) = 'array' then ${auditLog.changes} else '[]'::jsonb end) as c(x) where c.x->>'field' = ${rule.manyField} and case when jsonb_typeof(c.x->'to') = 'array' then jsonb_array_length(c.x->'to') > 1 else false end)`,
+    );
+  }
   return parts.length ? sql`(${sql.join(parts, sql` or `)})` : undefined;
 }
 

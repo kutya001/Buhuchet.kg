@@ -449,6 +449,108 @@ describe.skipIf(!databaseAvailable())('«База знаний»: прогрес
     expect((await asOwner(b, (tx) => kbDoneFacts(tx, accUserId, steps))).size).toBe(0);
   });
 
+  it('Н-105: факты «Сделать» денег и платы за обслуживание — поступление, на несколько отчётов, оплата, тариф', async () => {
+    const op = '00000000-0000-4000-8000-0000000000d1';
+    const cp = '00000000-0000-4000-8000-0000000000d2';
+    const steps = ['tariff', 'in', 'split', 'pay', 'svc', 'feepay'].map((id) => ({
+      id,
+      rule: KB_STEP_RULES[id]!.done!,
+    }));
+    // Поступление на один отчёт, списание в бонус, правка суммы оплаты в бюджет без «payment» и
+    // правка другого поля контрагента — только «Принять первые деньги».
+    await inOrg(a, accUserId, (tx) =>
+      writeHistory(
+        tx,
+        {
+          entity: 'money_operation',
+          entityId: op,
+          action: 'create',
+          changes: [
+            { field: 'kind', to: 'in' },
+            { field: 'allocations', to: [{ report: 'ЕН', amount: 100 }] },
+          ],
+        },
+        {
+          entity: 'money_operation',
+          entityId: op,
+          action: 'create',
+          changes: [
+            { field: 'kind', to: 'bonus' },
+            { field: 'allocations', to: 'не список' },
+          ],
+        },
+        {
+          entity: 'report',
+          entityId: op,
+          action: 'update',
+          changes: [{ field: 'paid', from: 0, to: 100 }],
+        },
+        {
+          entity: 'contractor',
+          entityId: cp,
+          action: 'update',
+          changes: [{ field: 'head', from: 'А', to: 'Б' }],
+        },
+      ),
+    );
+    expect([
+      ...(await inOrg(a, accUserId, (tx) => kbDoneFacts(tx, accUserId, steps))).keys(),
+    ]).toEqual(['in']);
+    // Исправленное распределение на два отчёта, оплата в бюджет, новая ставка, услуга, оплата
+    // за обслуживание.
+    await inOrg(a, accUserId, (tx) =>
+      writeHistory(
+        tx,
+        {
+          entity: 'money_operation',
+          entityId: op,
+          action: 'update',
+          changes: [
+            {
+              field: 'allocations',
+              from: [{ report: 'ЕН', amount: 100 }],
+              to: [
+                { report: 'ЕН', amount: 60 },
+                { report: 'Соцфонд', amount: 40 },
+              ],
+            },
+          ],
+        },
+        {
+          entity: 'report',
+          entityId: op,
+          action: 'update',
+          changes: [
+            { field: 'payment', to: { amount: 100, date: '2026-10-01', self: false, over: 0 } },
+          ],
+        },
+        {
+          entity: 'contractor',
+          entityId: cp,
+          action: 'update',
+          changes: [{ field: 'tariffAdded', to: { amount: 500000, period: 'm', from: '2026-10' } }],
+        },
+        {
+          entity: 'one_off_service',
+          entityId: op,
+          action: 'create',
+          changes: [{ field: 'name', to: 'Аудит' }],
+        },
+        {
+          entity: 'fee_payment',
+          entityId: op,
+          action: 'create',
+          changes: [{ field: 'amount', to: 500000 }],
+        },
+      ),
+    );
+    const acc = await inOrg(a, accUserId, (tx) => kbDoneFacts(tx, accUserId, steps));
+    expect([...acc.keys()].sort()).toEqual(['feepay', 'in', 'pay', 'split', 'svc', 'tariff']);
+    // Чужие действия владельцу не засчитываются, другая организация их не видит.
+    expect((await asOwner(a, (tx) => kbDoneFacts(tx, a.ownerUserId, steps))).size).toBe(0);
+    expect((await asOwner(b, (tx) => kbDoneFacts(tx, accUserId, steps))).size).toBe(0);
+  });
+
   it('факты «Сделать» задач — из своей «Истории статусов»', async () => {
     const entityId = '00000000-0000-4000-8000-0000000000aa';
     const steps = ['tdone', 'tconf'].map((id) => ({ id, rule: KB_STEP_RULES[id]!.done! }));

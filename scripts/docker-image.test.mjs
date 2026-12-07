@@ -135,3 +135,22 @@ test('engines корня и сайта одинаковы и включают No
   const major = Number(read('.nvmrc').trim().replace(/^v/, '').split('.')[0]);
   assert.ok(major >= Number(range[1]) && major < Number(range[2]), `${major} вне ${root}`);
 });
+
+// Аудит 06.12.2026, Н-64: PostgreSQL на VPS — с настройками под память сервера, а не по умолчанию
+// (128 МБ кеша, план под вращающийся диск); размер меняется переменными PG_* (docs/migration-vps.md).
+test('PostgreSQL в docker-compose.prod.yml настроен под сервер', () => {
+  const prod = read('docker-compose.prod.yml');
+  for (const key of [
+    'shared_buffers=${PG_SHARED_BUFFERS:-',
+    'effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-',
+    'work_mem=${PG_WORK_MEM:-',
+    'max_connections=${PG_MAX_CONNECTIONS:-',
+    'random_page_cost=1.1',
+    // Медленные запросы — в журнал без значений параметров (ИНН, ФИО, хеши сеансов).
+    'log_parameter_max_length=0',
+    'log_parameter_max_length_on_error=0',
+  ]) {
+    assert.ok(prod.includes(key), `нет настройки ${key}`);
+  }
+  assert.match(prod, /shm_size:\s*1gb/);
+});

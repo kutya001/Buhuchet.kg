@@ -1,6 +1,7 @@
 import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
 import {
   adminGetUser,
+  adminSetPlatformAdminBlocked,
   adminSetUserBlocked,
   exportAdminUsers,
   listAdminUsersPage,
@@ -198,10 +199,7 @@ function blockRoute(action: 'block' | 'unblock') {
             : 'Учётная запись разблокирована (блокировку сотрудника владельцем снимает владелец)',
         content: { 'application/json': { schema: AdminUser } },
       },
-      400: {
-        description: 'Своя учётная запись или учётная запись администратора платформы',
-        content: error,
-      },
+      400: { description: 'Своя учётная запись', content: error },
       ...denied,
       ...versionedSaveResponses,
     },
@@ -216,8 +214,9 @@ export const unblockUserRoute = blockRoute('unblock');
  * разблокировка»; прототип accActions): заблокированный пользователь не входит, открытые сеансы
  * закрываются сразу; действие идёт в контексте организации пользователя от имени администратора и
  * пишется в её историю. Блокировка сотрудника владельцем — отдельная, её снимает владелец
- * (docs/decisions.md, п. 17; docs/deviations.md, п. 49). Свою учётную запись и учётные записи
- * администраторов платформы здесь не блокируют. Устаревшая версия — 409 «запись изменена другим
+ * (docs/decisions.md, п. 17; docs/deviations.md, п. 49). Свою учётную запись здесь не блокируют.
+ * Другого администратора платформы (ТЗ «Доработки 06.12.2026», П17; аудит Н-38) — в контексте вошедшего,
+ * без организации, с записью в историю платформы. Устаревшая версия — 409 «запись изменена другим
  * пользователем».
  */
 export function userBlockHandler(
@@ -232,16 +231,14 @@ export function userBlockHandler(
     if (!found) throw new RecordNotFoundError('user', id);
     const refusal = accountActionRefusal(adminId, found);
     if (refusal === 'self') apiFail(400, 'account_self', 'Это ваша учётная запись');
-    if (refusal === 'platform_admin' || !found.orgId) {
-      apiFail(
-        400,
-        'account_platform_admin',
-        'Учётные записи администраторов платформы здесь не меняются',
-      );
-    }
-    const result = await withOrgContext(deps.db, { orgId: found.orgId, userId: adminId }, (tx) =>
-      adminSetUserBlocked(tx, { userId: id, blocked: action === 'block', version }),
-    );
+    const input = { userId: id, blocked: action === 'block', version };
+    const orgId = found.orgId;
+    const result =
+      refusal === 'platform_admin' || !orgId
+        ? await withUserContext(deps.db, adminId, (tx) => adminSetPlatformAdminBlocked(tx, input))
+        : await withOrgContext(deps.db, { orgId, userId: adminId }, (tx) =>
+            adminSetUserBlocked(tx, input),
+          );
     if (!result.ok) {
       if (result.reason === 'not_found') throw new RecordNotFoundError('user', id);
       const now = await withUserContext(deps.db, adminId, (tx) => adminGetUser(tx, id));

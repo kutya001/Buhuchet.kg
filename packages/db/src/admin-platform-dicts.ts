@@ -53,8 +53,8 @@ import {
 import { and, asc, count, desc, eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { lawLinkCount, lawLinksHistory } from './admin-law-links';
+import { withUserContext } from './auth';
 import type { Db, Tx } from './client';
-import { withOrgContext } from './context';
 import {
   selectListExport,
   selectListPage,
@@ -64,10 +64,8 @@ import {
   type ListFrom,
   type ListTexts,
 } from './list';
-import { orgIds } from './organizations';
 import { writePlatformHistory } from './platform-history';
-import { activeAssignmentCounts } from './reports';
-import { typeReportCountsOfOrg, type RedueScope } from './reports-redue';
+import type { RedueScope } from './reports-redue';
 import {
   authorities,
   banks,
@@ -424,24 +422,39 @@ const NO_USAGE: DictUsage = { total: 0, contractors: 0 };
 const NO_REPORTS: TypeReportCounts = { total: 0, open: 0, orgs: 0 };
 
 /**
- * Отчёты организаций по видам отчётов — всего, несданных и в скольких организациях есть несданные
- * (прототип typeEditDlg: «По этому виду уже создано N отчётов», `spreadTxt`): по всем организациям,
- * каждая своей транзакцией, до транзакции администратора (как «Назначен»).
+ * «Назначен» и созданные отчёты по видам отчётов во всех организациях (прототип `adm-types`,
+ * typeEditDlg: «По этому виду уже создано N отчётов», `spreadTxt`) — одним запросом базы (аудит 06.12.2026,
+ * Н-37; прежде — две транзакции на каждую организацию): функция `app.admin_report_type_counts()` (миграция
+ * 0188) отвечает только администратору платформы без организации в контексте. «Назначен» — у скольких
+ * контрагентов на обслуживании вид назначен сейчас; отчёты — всего, несданных и в скольких организациях
+ * есть несданные. Вид без назначений и без отчётов в ответе не появляется.
  */
-export async function adminTypeReportCounts(db: Db): Promise<Map<string, TypeReportCounts>> {
-  const total = new Map<string, TypeReportCounts>();
-  for (const orgId of await orgIds(db)) {
-    const counts = await withOrgContext(db, { orgId }, (tx) => typeReportCountsOfOrg(tx));
-    for (const [code, n] of counts) {
-      const x = total.get(code) ?? { ...NO_REPORTS };
-      total.set(code, {
-        total: x.total + n.total,
-        open: x.open + n.open,
-        orgs: x.orgs + (n.open > 0 ? 1 : 0),
-      });
+export async function adminReportTypeCounts(
+  db: Db,
+  adminId: string,
+): Promise<{ assigned: Map<string, number>; reports: Map<string, TypeReportCounts> }> {
+  const rows = await withUserContext(db, adminId, (tx) =>
+    tx.execute<{ code: string; assigned: number; total: number; open: number; orgs: number }>(
+      sql`select * from app.admin_report_type_counts()`,
+    ),
+  );
+  const assigned = new Map<string, number>();
+  const reports = new Map<string, TypeReportCounts>();
+  for (const r of rows) {
+    if (Number(r.assigned) > 0) assigned.set(r.code, Number(r.assigned));
+    if (Number(r.total) > 0) {
+      reports.set(r.code, { total: Number(r.total), open: Number(r.open), orgs: Number(r.orgs) });
     }
   }
-  return total;
+  return { assigned, reports };
+}
+
+/** Созданные отчёты по видам во всех организациях (`adminReportTypeCounts`). */
+export async function adminTypeReportCounts(
+  db: Db,
+  adminId: string,
+): Promise<Map<string, TypeReportCounts>> {
+  return (await adminReportTypeCounts(db, adminId)).reports;
 }
 
 /**
@@ -737,22 +750,8 @@ const naturalQuery = (dict: AdminValueDict, query: ListQuery): ListQuery =>
   query.sort === undefined ? { ...query, sort: adminDictDefaultSort(dict) } : query;
 
 /**
- * «Назначен» видов отчётов (прототип `adm-types`): у скольких контрагентов на обслуживании вид назначен
- * сейчас — по всем организациям. Каждая организация — своя транзакция в её контексте
- * (`activeAssignmentCounts` модуля отчётов): обхода RLS у администратора платформы нет.
- */
-export async function adminAssignedTypeCounts(db: Db): Promise<Map<string, number>> {
-  const total = new Map<string, number>();
-  for (const orgId of await orgIds(db)) {
-    const counts = await withOrgContext(db, { orgId }, (tx) => activeAssignmentCounts(tx));
-    for (const [code, n] of counts) total.set(code, (total.get(code) ?? 0) + n);
-  }
-  return total;
-}
-
-/**
- * Что список берёт не из таблицы справочника: «Назначен» видов отчётов (`adminAssignedTypeCounts`) и
- * созданные по ним отчёты (`adminTypeReportCounts`).
+ * Что список берёт не из таблицы справочника: «Назначен» видов отчётов и созданные по ним отчёты
+ * (`adminReportTypeCounts`).
  */
 export interface AdminDictListExtras {
   assigned?: ReadonlyMap<string, number>;

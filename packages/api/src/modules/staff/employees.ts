@@ -42,6 +42,7 @@ import { apiFail, listQueryOf, listQueryResponses } from '../../errors';
 import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '../../lists/export';
 import { orgContextOf, requirePermission } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
+import { todayOf } from '../contractors/common';
 import { finScopeOf } from '../money/common';
 
 export const error = { 'application/json': { schema: ApiError } };
@@ -100,6 +101,7 @@ export function employeeBody(e: EmployeeRecord, manageable: boolean): Employee {
     version: e.version,
     kb: e.kb,
     ...(e.balance !== null ? { balance: e.balance } : {}),
+    ...(e.stats ? { stats: e.stats } : {}),
   };
 }
 
@@ -215,6 +217,7 @@ export function listEmployeesHandler(
         t,
         await kbLevelsFor(c, tx),
         await balanceFor(c, tx),
+        todayOf(deps),
       );
       return { page, items: await employeeBodies(tx, actor, page.rows) };
     });
@@ -291,7 +294,15 @@ export function employeeValuesHandler(
     const { col, q } = c.req.valid('query');
     const t = await serverTexts(deps);
     const values = await withOrgContext(deps.db, orgContextOf(c), async (tx) =>
-      listEmployeeValues(tx, col, t, q, await kbLevelsFor(c, tx), await balanceFor(c, tx)),
+      listEmployeeValues(
+        tx,
+        col,
+        t,
+        q,
+        await kbLevelsFor(c, tx),
+        await balanceFor(c, tx),
+        todayOf(deps),
+      ),
     );
     return c.json(values, 200);
   };
@@ -337,7 +348,15 @@ export function exportEmployeesHandler(
         deps.db,
         { ...orgContextOf(c), kind: 'export' },
         async (tx) =>
-          exportEmployees(tx, query, keys, t, await kbLevelsFor(c, tx), await balanceFor(c, tx)),
+          exportEmployees(
+            tx,
+            query,
+            keys,
+            t,
+            await kbLevelsFor(c, tx),
+            await balanceFor(c, tx),
+            todayOf(deps),
+          ),
       );
       return xlsxResponse(c, {
         title: t('nav.staff'),

@@ -53,7 +53,7 @@ import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '
 import { requirePlatformAdmin } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
 import { sendLeadRefused } from '../telegram/lead-link';
-import { removeLeadObjects } from './lead-uploads';
+import { removeLeadObjects } from '../leads/lead-uploads';
 
 /*
  * Админка → «Организации» → «Заявки» (ТЗ «Админка» → «Вкладка «Заявки»»; прототип admin/leads.js):

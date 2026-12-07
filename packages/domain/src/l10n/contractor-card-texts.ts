@@ -392,6 +392,8 @@ export const CONTRACTOR_CARD_TEXTS = {
     section: C,
   },
   'cp.rates.saved': { ru: 'Сохранено: {names}', section: C },
+  // Аудит 06.12, Н-19: часть видов сохранилась до отказа — перечислить их.
+  'cp.rates.partial': { ru: 'Сохранено: {names}. Не сохранено — {error}', section: C },
   'cp.asg.saved': { ru: 'Назначение сохранено', section: C },
   'cp.asg.unchanged': { ru: 'Без изменений', section: C },
   'cp.base.title': { ru: 'Основания изменились', section: C },

@@ -563,6 +563,8 @@ describe('UnifiedDataGrid: состояния', () => {
     expect(html).toContain('<p>пусто</p>');
     expect(html).not.toContain('<table');
     expect(html).not.toContain('Показано');
+    // Н-108: рамка пустого состояния растягивается вместе с блоком «до низа» (прототип `gridFill`).
+    expect(html).toMatch(/data-grid-state=""[^>]*\[&amp;&gt;\*\]:flex-1/);
   });
 });
 

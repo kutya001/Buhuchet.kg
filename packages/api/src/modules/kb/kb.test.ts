@@ -85,8 +85,9 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'lists',
     ]);
     // «Сообщить об ошибке или опечатке» (пакет 28.11, этап 3, П19) — 48-й шаг; уроки прототипа v185
-    // (календари, «Ждут моих действий», «По месяцам», «Подробнее о виде», повтор задачи) — ещё 7.
-    expect(own.progress).toMatchObject({ total: 55, done: 0, pct: 0, level: 0, next: 1, need: 14 });
+    // (календари, «Ждут моих действий», «По месяцам», «Подробнее о виде», повтор задачи) — ещё 7;
+    // «Баланс контрагента и история в карточке» (Н-105 аудита 06.12, без функции и права) — 56-й.
+    expect(own.progress).toMatchObject({ total: 56, done: 0, pct: 0, level: 0, next: 1, need: 14 });
     expect(own.lessons.find((l) => l.id === 'dm')!.steps.map((x) => x.id)).toEqual([
       'dmshow',
       'dmxl',
@@ -119,8 +120,17 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     });
     // «Можно включить» — выключенные функции с работающим уроком (правило стыков): «Проекты
     // контрагентов» (2.26), «Показатели контрагентов» (2.27) и «Страница контрагента по ссылке» — урок
-    // «Контрагенты» (2.09).
-    expect(own.offers.map((o) => o.feature)).toEqual(['projects', 'indicators', 'cppage']);
+    // «Контрагенты» (2.09); с шагами денег (Н-105 аудита 06.12) — «Плата за обслуживание», «Учёт оплаты
+    // налогов», «Счета сотрудников» и «Финансовые операции».
+    expect(own.offers.map((o) => o.feature)).toEqual([
+      'fee',
+      'taxpay',
+      'accounts',
+      'finops',
+      'projects',
+      'indicators',
+      'cppage',
+    ]);
     // «Пройти урок» есть только у функции, чей урок уже в программе: «Напоминания в Telegram» — «Мой
     // профиль», «Задачи» — урок «Задачи» (задача 2.23), «Файлы в карточках» — урок «Файловый менеджер»
     // (задача 2.29), «Страница контрагента» — «Контрагенты», «Календарь отчётов» — урок «Отчеты для
@@ -156,6 +166,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'pdicts',
       'cp1',
       'oneoff',
+      // «Баланс контрагента и история в карточке» (Н-105 аудита 06.12) — без функции и права.
+      'balance',
       'matrix',
       'rtabs',
       'rmon',
@@ -496,12 +508,12 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       levelName: 'Ученик',
       of: 5,
       done: 15,
-      total: 55,
+      total: 56,
       levelAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
     const accRow = team.items.find((r) => r.fullName === 'Сотрудник acc-a');
     // У бухгалтера из уроков v185 нет «Изменить или остановить повтор» (право «Ставить задачи»).
-    expect(accRow).toMatchObject({ level: 0, done: 1, total: 30, pct: 3 });
+    expect(accRow).toMatchObject({ level: 0, done: 1, total: 31, pct: 3 });
     const values = ListValues.parse(
       await ok(await call('GET', '/api/kb/team/values?col=level', owner)),
     );
@@ -527,7 +539,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const self = KbMemberProgress.parse(
       await ok(await call('GET', `/api/kb/employees/${id}`, acc)),
     );
-    expect(self).toMatchObject({ employeeId: id, progress: { done: 1, total: 30 } });
+    expect(self).toMatchObject({ employeeId: id, progress: { done: 1, total: 31 } });
     expect(self.progress.groups.map((g) => g.id)).toEqual([
       'home',
       'me',
@@ -553,7 +565,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     expect(own.items.find((e) => e.login === 'owner-a')?.kb).toEqual({
       level: 1,
       name: 'Ученик',
-      pct: 27,
+      // 15 из 56 шагов.
+      pct: 26,
       of: 5,
     });
     const sorted = await staff(

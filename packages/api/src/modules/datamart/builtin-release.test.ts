@@ -49,9 +49,10 @@ interface Builtin {
   query: string;
 }
 
-/** 12 шаблонов организаций и 6 Админки из refDB.json (блок 7). */
+/** 12 шаблонов организаций и 7 Админки из refDB.json (блок 7). */
 const ORG_BUILTINS = 12;
-const ADMIN_BUILTINS = 6;
+// 6 из refDB.json и «Журнал платформы» только продукта (аудит 06.12.2026, Н-39).
+const ADMIN_BUILTINS = 7;
 
 async function builtinsOf(db: TestDatabase['admin']['db']): Promise<Map<string, Builtin>> {
   const rows = await db
@@ -123,7 +124,7 @@ describe.skipIf(!databaseAvailable())(
       await t?.drop();
     });
 
-    it('наполнение и повтор с --update: 12 шаблонов организаций и 6 Админки, каждый один раз и опубликован', async () => {
+    it('наполнение и повтор с --update: 12 шаблонов организаций и 7 Админки, каждый один раз и опубликован', async () => {
       const all = [...builtin.values()];
       expect(all.filter((x) => x.audience === 'org')).toHaveLength(ORG_BUILTINS);
       expect(all.filter((x) => x.audience === 'admin')).toHaveLength(ADMIN_BUILTINS);
@@ -294,7 +295,7 @@ describe.skipIf(!databaseAvailable())(
       await db?.drop();
     });
 
-    it('после миграций и --update: 12 шаблонов организаций и 6 Админки, опубликованы; демо-организации нет', async () => {
+    it('после миграций и --update: 12 шаблонов организаций и 7 Админки, опубликованы; демо-организации нет', async () => {
       const all = [...builtin.values()];
       expect(all.filter((x) => x.audience === 'org')).toHaveLength(ORG_BUILTINS);
       expect(all.filter((x) => x.audience === 'admin')).toHaveLength(ADMIN_BUILTINS);

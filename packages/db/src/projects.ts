@@ -130,8 +130,11 @@ const MEMBER_NAMES = sql<string>`coalesce((select string_agg(e.short_name, ', ' 
 const MEMBERS_JSON = sql<
   { id: string; name: string }[]
 >`coalesce((select json_agg(json_build_object('id', e.id, 'name', e.short_name) order by pm.position, e.short_name) from ${projectMembers} pm join ${employees} e on e.id = pm.employee_id where pm.project_id = ${projects.id}), '[]'::json)`;
-/** Получено по проекту — действующие оплаты (транши; прототип `projPaid`: без удалённых). */
-const PAID = sql<number>`(select coalesce(sum(pp.amount), 0)::bigint from ${projectPayments} pp where pp.project_id = ${projects.id} and pp.deleted_at is null)`;
+/**
+ * Получено по проекту — действующие оплаты (транши; прототип `projPaid`: без удалённых) минус возвраты
+ * (П9 аудита 06.12; прототип v196 `sumPays`: `back` — с минусом).
+ */
+const PAID = sql<number>`(select coalesce(sum(case when pp.back then -pp.amount else pp.amount end), 0)::bigint from ${projectPayments} pp where pp.project_id = ${projects.id} and pp.deleted_at is null)`;
 const LEFT = sql<number>`case when ${projects.plan} is null then null else greatest(0, ${projects.plan} - ${PAID}) end`;
 const worksOverdue = (today: IsoDate) =>
   sql<boolean>`exists (select 1 from ${projectWorks} w where w.project_id = ${projects.id} and not w.done and w.due_date < ${dateLiteral(today)})`;
@@ -654,10 +657,12 @@ export async function createProject(
   return { id };
 }
 
-/** Получено по проекту — действующие оплаты (транши) одного проекта. */
+/** Получено по проекту — действующие оплаты (транши) одного проекта минус возвраты (П9 аудита 06.12). */
 export async function projectPaid(tx: Tx, projectId: string): Promise<Tyiyn> {
   const [row] = await tx
-    .select({ paid: sql<string>`coalesce(sum(${projectPayments.amount}), 0)` })
+    .select({
+      paid: sql<string>`coalesce(sum(case when ${projectPayments.back} then -${projectPayments.amount} else ${projectPayments.amount} end), 0)`,
+    })
     .from(projectPayments)
     .where(and(eq(projectPayments.projectId, projectId), isNull(projectPayments.deletedAt)));
   return Number(row?.paid ?? 0);

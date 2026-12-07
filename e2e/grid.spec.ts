@@ -213,8 +213,11 @@ test.describe('Списки: UnifiedDataGrid', () => {
     await expect(page.locator('[data-grid] [data-id]').first()).toBeVisible();
     // На телефоне по умолчанию — карточки: переключаемся на таблицу (выбор тоже запоминается).
     if (isMobile) await phoneTableView(page);
-    // «Уровень» — у главбуха есть право «Видеть уровни сотрудников» (База знаний, 2.30).
-    await expect.poll(() => headers(page)).toEqual(['fullName', 'role', 'phone', 'active', 'kb']);
+    // «Уровень» — у главбуха есть право «Видеть уровни сотрудников» (База знаний, 2.30); «Контрагентов»
+    // и «Просрочено» — по умолчанию, как в прототипе `SHOW['staff']` (аудит 06.12, Н-97).
+    await expect
+      .poll(() => headers(page))
+      .toEqual(['fullName', 'role', 'phone', 'cps', 'overdue', 'active', 'kb']);
 
     // «Столбцы»: скрыть «Телефон», «Роль» — наверх.
     const panel = await openColumns(page);
@@ -223,7 +226,9 @@ test.describe('Списки: UnifiedDataGrid', () => {
     for (let i = 0; i < 2; i++) await panel.getByRole('button', { name: 'Выше: Роль' }).click();
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
-    await expect.poll(() => headers(page)).toEqual(['role', 'fullName', 'active', 'kb']);
+    await expect
+      .poll(() => headers(page))
+      .toEqual(['role', 'fullName', 'cps', 'overdue', 'active', 'kb']);
 
     // Сортировка по «ФИО»: настройки уходят на сервер вместе со всеми правками.
     const saved = page.waitForResponse(
@@ -249,7 +254,9 @@ test.describe('Списки: UnifiedDataGrid', () => {
     );
     await page.reload();
     expect((await reloaded).status()).toBe(200);
-    await expect.poll(() => headers(page)).toEqual(['role', 'fullName', 'active', 'kb']);
+    await expect
+      .poll(() => headers(page))
+      .toEqual(['role', 'fullName', 'cps', 'overdue', 'active', 'kb']);
     await expect(page.locator('th[data-column="fullName"]')).toHaveAttribute(
       'aria-sort',
       'ascending',

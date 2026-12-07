@@ -26,8 +26,6 @@ import {
   ORG_PROFILE_MESSAGES,
   RecordChangedError,
   RecordNotFoundError,
-  slugFree,
-  slugOf,
 } from '@buhuchet/domain';
 import {
   ApiError,
@@ -44,7 +42,8 @@ import { apiFail, versionedSaveResponses } from '../../errors';
 import { requirePlatformAdmin } from '../../middleware/access';
 import { FILES_SECTION } from '../files/files';
 import { linkLeadOwnerTelegram, sendOwnerSetup } from '../telegram/lead-link';
-import { removeLeadObjects } from './lead-uploads';
+import { removeLeadObjects } from '../leads/lead-uploads';
+import { createWithFreeSlug } from './org-slug';
 import { leadApproveInfo, textsOf } from './leads-admin';
 
 /*
@@ -144,36 +143,44 @@ export function approveLeadHandler(deps: ApiDeps): RouteHandler<typeof approveLe
     const passwordHash = await hashPassword(randomBytes(32).toString('base64url'));
     let ownerUserId: string;
     try {
-      ({ ownerUserId } = await createOrganization(deps.db, {
-        id: orgId,
-        name: lead.firm,
-        inn: lead.inn ?? '',
-        slug: slugFree(slugOf(lead.firm), pre.slugs),
-        owner: { fullName: lead.name, login, passwordHash, phone: lead.phone, passwordless: true },
-        profile: {
-          legalForm: lead.legalForm,
-          okpo: lead.okpo,
-          address: lead.address,
-          head: lead.head,
-        },
-        createdBy: adminId,
-        today: bishkekDate(now),
-        lead: { id, now, version: body.version, docs: true },
-        // «Одобрить» подписку не ставит (прототип ldApproveDlg): «Нет подписки» — владелец сначала
-        // увидит экран оплаты; поставить — «Изменить подписку» (доработки 20.11.2026, блок 6, пункт 4).
-        subscription: null,
-        within: async (tx, created) => {
-          if (!(await linkLeadOwnerTelegram(tx, { leadId: id, userId: created.ownerUserId }))) {
-            apiFail(409, 'lead_no_telegram', LEAD_APPROVE_MESSAGES.lead_no_telegram);
-          }
-          await leadDocsToOrganization(tx, {
-            leadId: id,
-            orgId,
-            ownerUserId: created.ownerUserId,
-            files: files.map((f) => ({ doc: f.doc, file: f.file })),
-          });
-        },
-      }));
+      ({ ownerUserId } = await createWithFreeSlug(lead.firm, pre.slugs, (slug) =>
+        createOrganization(deps.db, {
+          id: orgId,
+          name: lead.firm,
+          inn: lead.inn ?? '',
+          slug,
+          owner: {
+            fullName: lead.name,
+            login,
+            passwordHash,
+            phone: lead.phone,
+            passwordless: true,
+          },
+          profile: {
+            legalForm: lead.legalForm,
+            okpo: lead.okpo,
+            address: lead.address,
+            head: lead.head,
+          },
+          createdBy: adminId,
+          today: bishkekDate(now),
+          lead: { id, now, version: body.version, docs: true },
+          // «Одобрить» подписку не ставит (прототип ldApproveDlg): «Нет подписки» — владелец сначала
+          // увидит экран оплаты; поставить — «Изменить подписку» (доработки 20.11.2026, блок 6, пункт 4).
+          subscription: null,
+          within: async (tx, created) => {
+            if (!(await linkLeadOwnerTelegram(tx, { leadId: id, userId: created.ownerUserId }))) {
+              apiFail(409, 'lead_no_telegram', LEAD_APPROVE_MESSAGES.lead_no_telegram);
+            }
+            await leadDocsToOrganization(tx, {
+              leadId: id,
+              orgId,
+              ownerUserId: created.ownerUserId,
+              files: files.map((f) => ({ doc: f.doc, file: f.file })),
+            });
+          },
+        }),
+      ));
     } catch (err) {
       await removeLeadObjects(deps, copied);
       if (err instanceof OrganizationInputError) approveInputFail(err, t);

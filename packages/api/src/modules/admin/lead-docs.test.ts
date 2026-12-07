@@ -40,7 +40,7 @@ import {
   LEAD_READ_ALL_RATE_LIMIT,
   LEAD_READ_RATE_LIMIT,
   LEAD_UPLOAD_ALL_RATE_LIMIT,
-} from './lead-uploads';
+} from '../leads/lead-uploads';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
 

@@ -2,6 +2,7 @@ import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   bonusesOfMonth,
   closedMonthsOf,
+  firstClosableMonth,
   closeMonth,
   exportBonuses,
   exportFinJournal,
@@ -23,6 +24,7 @@ import {
   hasPermission,
   monthOf,
   monthToClose,
+  nextMonthToClose,
   scopeOf,
   type AccessSubject,
   type Feature,
@@ -668,20 +670,21 @@ export const closedMonthsRoute = createRoute({
 export function closedMonthsHandler(deps: ApiDeps): RouteHandler<typeof closedMonthsRoute, AppEnv> {
   return async (c) => {
     const subject = subjectOf(c);
-    const toClose = monthToClose(todayOf(deps));
+    const today = todayOf(deps);
     const can = canCloseMonth(subject);
     const out = await inBonus(deps, c, async (tx) => {
-      const [closed, bonuses] = await Promise.all([
-        closedMonthsOf(tx),
-        // Число и сумма списаний — тому, кто закрывает: он видит все финансовые операции.
-        can ? bonusesOfMonth(tx, toClose) : { count: 0, amount: 0 },
-      ]);
-      return { closed, bonuses };
+      const [closed, first] = await Promise.all([closedMonthsOf(tx), firstClosableMonth(tx)]);
+      // П13 аудита 06.12: самый ранний незакрытый прошлый месяц; все закрыты — прошлый, без кнопки.
+      const next = nextMonthToClose(today, first, new Set(closed));
+      const toClose = next ?? monthToClose(today);
+      // Число и сумма списаний — тому, кто закрывает: он видит все финансовые операции.
+      const bonuses = can && next ? await bonusesOfMonth(tx, toClose) : { count: 0, amount: 0 };
+      return { closed, toClose, open: next !== null, bonuses };
     });
     const body: ClosedMonths = {
       closed: out.closed,
-      toClose,
-      canClose: can && !out.closed.includes(toClose),
+      toClose: out.toClose,
+      canClose: can && out.open,
       bonuses: out.bonuses,
     };
     c.header('Cache-Control', 'no-store');
@@ -701,7 +704,10 @@ export const closeMonthRoute = createRoute({
       description: 'Месяц закрыт: запись в истории учётной политики',
       content: json(OkResponse),
     },
-    400: { description: 'Закрывают только прошлый месяц', content: error },
+    400: {
+      description: 'Закрывают самый ранний незакрытый прошлый месяц, дальше по порядку',
+      content: error,
+    },
     401: noAuth,
     403: {
       description:
@@ -717,9 +723,14 @@ export function closeMonthHandler(deps: ApiDeps): RouteHandler<typeof closeMonth
     const { month } = c.req.valid('json');
     const subject = subjectOf(c);
     if (!canCloseMonth(subject)) apiFail(403, 'forbidden', 'Нет права на это действие');
-    if (month !== monthToClose(todayOf(deps)))
-      apiFail(400, 'validation_failed', 'Закрывают только прошлый месяц', { field: 'month' });
     await inBonus(deps, c, async (tx) => {
+      // П13 аудита 06.12 (прототип v196 `bonusCloseM`): месяцы закрывают по порядку, с самого раннего.
+      const closed = new Set(await closedMonthsOf(tx));
+      if (closed.has(month)) moneyFail(409, 'month_close_taken');
+      if (month !== nextMonthToClose(todayOf(deps), await firstClosableMonth(tx), closed))
+        apiFail(400, 'validation_failed', 'Закрывают самый ранний незакрытый прошлый месяц', {
+          field: 'month',
+        });
       try {
         await closeMonth(tx, month);
       } catch (e) {

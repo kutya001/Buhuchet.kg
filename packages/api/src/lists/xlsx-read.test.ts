@@ -122,6 +122,23 @@ describe('Чтение загруженной таблицы (.xlsx и CSV)', ()
     ]);
   });
 
+  it('П14 (Н-83): ячейка с процентным форматом — ×100 только по просьбе; «%» в кавычках — не процент', async () => {
+    const file = await book(
+      '<row r="1"><c r="A1" s="1"><v>0.15</v></c><c r="B1" s="2"><v>0.075</v></c>' +
+        '<c r="C1" s="3"><v>0.5</v></c><c r="D1" s="4"><v>0.25</v></c><c r="E1"><v>0.15</v></c></row>',
+      {
+        'xl/styles.xml':
+          '<styleSheet><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0%"/>' +
+          '<numFmt numFmtId="165" formatCode="0&quot;%&quot;"/></numFmts>' +
+          '<cellStyleXfs count="1"><xf numFmtId="10"/></cellStyleXfs>' +
+          '<cellXfs count="5"><xf numFmtId="0"/><xf numFmtId="9"/><xf numFmtId="164"/>' +
+          '<xf numFmtId="165"/><xf numFmtId="10"/></cellXfs></styleSheet>',
+      },
+    );
+    expect(readXlsxRows(file)).toEqual([[0.15, 0.075, 0.5, 0.25, 0.15]]);
+    expect(readSheetRows(file, {}, { percent: true })).toEqual([[15, 7.5, 0.5, 25, 0.15]]);
+  });
+
   it('CSV: «;», «,» или табуляция, кавычки, BOM, Windows-1251', () => {
     const rows = [
       ['ИНН', 'Контрагент', 'Выручка · 09.2026'],

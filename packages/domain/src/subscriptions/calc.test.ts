@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addSubscriptionMonths,
   subscriptionCalc,
+  subscriptionDiscounted,
   subscriptionMemLimitBytes,
   subscriptionMinSeats,
   subscriptionMonthsLeft,
@@ -231,5 +232,13 @@ describe('проверка окна оплаты', () => {
     expect(subscriptionMinSeats(0, 10)).toBe(10);
     expect(subscriptionMinSeats(57, 10)).toBe(60);
     expect(subscriptionMemLimitBytes(PRICES, 60, 0)).toBe(14_000 * 1024 * 1024);
+  });
+});
+
+describe('subscriptionDiscounted — цена вида со скидкой (Н-42: ею же считает «Виды подписок» Админки)', () => {
+  it('тыйыны с округлением до тыйына', () => {
+    expect(subscriptionDiscounted(10_000, 0)).toBe(10_000);
+    expect(subscriptionDiscounted(10_000, 5)).toBe(9_500);
+    expect(subscriptionDiscounted(9_999, 15)).toBe(8_499);
   });
 });

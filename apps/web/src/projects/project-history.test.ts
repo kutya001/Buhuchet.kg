@@ -119,4 +119,27 @@ describe("история транша (прототип `log('p', …, {sub})`, 
       ),
     ).toContain('оплата по проекту на 45 000 сом от 15.10.2026');
   });
+
+  it('возврат по проекту (П9, Н-84): «Возврат по проекту N сом: комментарий», удаление — его видом', () => {
+    const back = pay('create', [
+      { field: 'back', to: true },
+      { field: 'amount', to: 400_000 },
+      { field: 'note', to: 'проект отменён' },
+    ]);
+    expect(nbsp(projectHistoryText(t, back, names))).toBe(
+      'Возврат по проекту 4 000 сом: проект отменён',
+    );
+    expect(
+      nbsp(
+        projectPaymentHistoryText(
+          t,
+          pay('delete', [
+            { field: 'back', from: true },
+            { field: 'amount', from: 400_000 },
+            { field: 'paidOn', from: '2026-10-16' },
+          ]),
+        ),
+      ),
+    ).toContain('возврат по проекту на 4 000 сом от 16.10.2026');
+  });
 });

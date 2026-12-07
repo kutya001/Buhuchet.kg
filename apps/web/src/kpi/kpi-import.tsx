@@ -794,6 +794,14 @@ function LoadStep({
               </Note>
             ) : null}
             <ImportPlates preview={p} />
+            {/* П14 аудита 06.12: проценты не больше 1 — похоже на доли вместо процентов. */}
+            {!done && p.lowPercent ? (
+              <Note tone="warn">
+                <span data-kx-low-pct="">
+                  {t('kpi.import.low_pct', { n: formatCount(p.lowPercent) })}
+                </span>
+              </Note>
+            ) : null}
             {p.errorCount ? (
               <ErrorsBox preview={p} onDownload={() => void downloadErrors()} />
             ) : null}

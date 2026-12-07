@@ -47,23 +47,11 @@ const GRID_KEY = 'home.analytics';
 const REVENUE_SORT: ListSort = { key: 'total', dir: 'desc' };
 
 /**
- * Видимые по умолчанию — все, кроме «Тип» (прототип: `hide: true`); прошлый год и «Изменение» — при
- * «Сравнить с …», без него скрыты и включаются в «Столбцах» (прототип: `hide: !a.cmp`).
+ * Видимые по умолчанию — как прототип `SHOW['an-cps']` (ui/grid.js; аудит 06.12, Н-104, docs/deviations.md
+ * п. Г-12): контрагент, начислено и оплачено за обслуживание, долг, итого; остальные, и при «Сравнить с …»
+ * тоже, — в «Столбцах».
  */
-const REVENUE_VISIBLE = [
-  'cp',
-  'resp',
-  'feeCh',
-  'fee',
-  'proj',
-  'svc',
-  'total',
-  'debt',
-  'share',
-  'prev',
-  'change',
-];
-const REVENUE_VISIBLE_ALONE = REVENUE_VISIBLE.filter((k) => k !== 'prev' && k !== 'change');
+const REVENUE_VISIBLE = ['cp', 'feeCh', 'fee', 'debt', 'total'];
 
 /**
  * Год «Аналитики» и «Сравнить с …» (прототип `S.an`): один на страницу до её перезагрузки — вернувшись
@@ -268,18 +256,16 @@ function Concentration({ t, v }: { t: Translate; v: RevenueOverview }) {
 function RevenueGrid({
   t,
   year,
-  compare,
   onOps,
 }: {
   t: Translate;
   year: number;
-  compare: boolean;
   onOps: (r: { id: string }) => void;
 }) {
   const { search, clearSearch, access } = useShell();
   const labels = useGridLabels('cp.count');
   const columns = useMemo(() => revenueColumns(t, year), [t, year]);
-  const defaultVisible = compare ? REVENUE_VISIBLE : REVENUE_VISIBLE_ALONE;
+  const defaultVisible = REVENUE_VISIBLE;
   const view = useViewSettings(GRID_KEY);
   const extra = useMemo(() => ({ year: String(year) }), [year]);
   const fetchPage = useCallback<FetchListPage<RevenueRow>>(async (params) => {
@@ -459,7 +445,7 @@ export function HomeAnalyticsTab() {
         </Box>
         <Concentration t={t} v={v} />
       </div>
-      <RevenueGrid t={t} year={state.year} compare={state.compare} onOps={openOps} />
+      <RevenueGrid t={t} year={state.year} onOps={openOps} />
     </div>
   );
 }
