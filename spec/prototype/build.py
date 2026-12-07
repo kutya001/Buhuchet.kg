@@ -115,7 +115,10 @@ def demo(html, site, lead):
     cfg = json.dumps({'site': site, 'lead': lead}, ensure_ascii=False).replace('<', '\\u003c')
     head = ('<meta charset=utf8><meta name="robots" content="noindex,nofollow">'
             '<meta http-equiv="Content-Security-Policy" content="connect-src \'none\'; frame-src https://www.youtube-nocookie.com">'
-            f'<script>var BU_DEMO={cfg};</script>')
+            f'<script>var BU_DEMO={cfg};'
+            # как песочница CSP продукта (Н-26): хранилища браузера нет, правки гостя живут до обновления страницы
+            '["localStorage","sessionStorage","indexedDB"].forEach(function(k){try{Object.defineProperty(window,k,{configurable:true,get:function(){throw new DOMException("Песочница демо-версии","SecurityError")}})}catch(e){}});'
+            '</script>')
     assert html.count('<meta charset=utf8>') == 1, 'в index.html нет <meta charset=utf8>'
     html = html.replace('<meta charset=utf8>', head, 1)
     n = len(TD_RE.findall(html))

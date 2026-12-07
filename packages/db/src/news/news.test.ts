@@ -503,6 +503,8 @@ describe.skipIf(!databaseAvailable())('«Новости» Базы знаний'
     expect(rows.find((r) => r.id === 'v197')).toMatchObject({ release: '197' });
     // v200 — возврат по проекту уменьшает выручку — открыла сборка этапа 2 с веткой потока Ф (п. О-156).
     expect(rows.find((r) => r.id === 'v200')).toMatchObject({ release: '200' });
+    // v201 — демо-версия в песочнице без хранилища браузера (Н-26, п. Э-5) — открыта spec:sync v201.
+    expect(rows.find((r) => r.id === 'v201')).toMatchObject({ release: '201' });
     // v155 «Подробнее» ведёт в модуль «Витрина данных» — он теперь и в меню организации.
     expect(rows.find((r) => r.id === 'v155')).toMatchObject({ linkKind: 'mod', linkId: 'dm' });
     expect(rows.filter((r) => Number(r.release) >= 147 && Number(r.release) <= 148)).toEqual([]);
