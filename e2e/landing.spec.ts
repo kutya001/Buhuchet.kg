@@ -380,8 +380,26 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await page.evaluate(() => {
       window.location.hash = '#cps';
     });
-    await expect(page.locator('#demo-strip')).toBeVisible();
+    // Сначала — что список нарисован (первый контрагент демо виден), потом — что нашего нет.
+    const firstCp = String(await page.evaluate('CPS[0].name'));
+    await expect(page.getByText(firstCp).first()).toBeVisible();
     await expect(page.getByText('ОсОО «Сквозная демо»')).toHaveCount(0);
+    // Формы демо работают и в песочнице (`allow-forms`): обработчик отправки формы вызывается — так
+    // экран кода страницы клиента принимает код; отправить данные куда-то не даёт `form-action 'none'`.
+    expect(
+      await page.evaluate(() => {
+        const form = document.createElement('form');
+        let handled = false;
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          handled = true;
+        };
+        document.body.append(form);
+        form.requestSubmit();
+        form.remove();
+        return handled;
+      }),
+    ).toBe(true);
     // Ни одного запроса к серверу, кроме самого файла демо-версии при обновлении страницы.
     expect(requests.filter((u) => !/\/demo$/.test(new URL(u).pathname))).toEqual([]);
 
@@ -392,6 +410,8 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await fresh.evaluate(() => {
       window.location.hash = '#cps';
     });
+    const freshFirst = String(await fresh.evaluate('CPS[0].name'));
+    await expect(fresh.getByText(freshFirst).first()).toBeVisible();
     await expect(fresh.getByText('ОсОО «Сквозная демо»')).toHaveCount(0);
     await other.close();
 
@@ -414,6 +434,7 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     }
     // Песочница без своего адреса (аудит 06.12.2026, Н-26).
     expect(csp).toMatch(/(^|; )sandbox allow-scripts[ ;]/);
+    expect(csp).toContain('allow-forms');
     expect(csp).not.toContain('allow-same-origin');
     expect(demo.headers()['x-robots-tag']).toBe('noindex, nofollow');
     expect(await demo.text()).toContain('var BU_DEMO=');

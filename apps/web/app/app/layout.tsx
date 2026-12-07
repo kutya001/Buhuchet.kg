@@ -15,7 +15,8 @@ import { PageTexts } from '../../src/l10n/page-texts-server';
 import { ProgramTexts } from '../../src/l10n/program-texts';
 import { BrandIntro } from '../../src/shell/brand-intro';
 import { RETURN_HEADER } from '../../src/auth/return-to';
-import { appPathRedirect, requestNow, requireMe } from '../../src/shell/server';
+import { appPathRedirect } from '../../src/shell/modules';
+import { requestNow, requireMe } from '../../src/shell/server';
 import { Shell } from '../../src/shell/shell';
 
 /**

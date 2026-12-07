@@ -133,7 +133,7 @@ describe('разбор отчёта о нарушении CSP', () => {
     expect(v?.source).toBe('https://cdn.example');
   });
 
-  it('свой заблокированный файл — путём шаблоном без запроса; чужой — только сайт (Н-56)', () => {
+  it('заблокированный файл сборки своего сайта — путём без запроса; остальное — только сайт (Н-56)', () => {
     const [v] = parseCspReports(
       legacy({
         'document-uri': PAGE,
@@ -143,9 +143,13 @@ describe('разбор отчёта о нарушении CSP', () => {
       OWN,
     );
     expect(v?.blocked).toBe('https://buhuchet.kg/_next/static/chunks/a1.js');
-    expect(cspBlocked(`https://buhuchet.kg/setpass/${TOKEN}`, OWN)).toBe(
-      'https://buhuchet.kg/setpass/:token',
-    );
+    // Другие пути своего сайта (ключ ссылки, ИНН в адресе API) — только сайт.
+    for (const path of [
+      `/setpass/${TOKEN}`,
+      `/api/auth/setup/${TOKEN}`,
+      `/api/page/firma/${INN}/x`,
+    ])
+      expect(cspBlocked(`https://buhuchet.kg${path}`, OWN)).toBe('https://buhuchet.kg');
     expect(cspBlocked('https://evil.example/x.js', OWN)).toBe('https://evil.example');
     expect(cspBlocked('https://buhuchet.kg/x.js')).toBe('https://buhuchet.kg');
   });

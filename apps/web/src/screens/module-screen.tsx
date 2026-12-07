@@ -12,79 +12,166 @@ import type { TaskTab } from '../tasks/tasks-list';
  * открытого экрана, а не всей программы; экраны Админки и «Витрины данных» не попадают в скрипт
  * сотрудника организации. Часть экрана браузер берёт из своего кеша, пока не вышла новая версия сайта.
  */
-const AccountsList = dynamic(() => import('../admin/accounts-list').then((m) => m.AccountsList));
-const ContractorsList = dynamic(() =>
-  import('../contractors/contractors-list').then((m) => m.ContractorsList),
+/**
+ * Пока часть скрипта экрана грузится — пустая область с `aria-busy`: показ «Базы знаний» и туры ждут
+ * этот признак (`SCREEN_BUSY`, src/kb/kb-go.ts) и не ищут элементы на ещё пустом экране
+ * (docs/typical-mistakes.md № 81). Next.js принимает настройки `dynamic` только литералом объекта.
+ */
+function ScreenLoading() {
+  return <div aria-busy="true" data-screen-loading="" className="min-h-40" />;
+}
+
+const AccountsList = dynamic(() => import('../admin/accounts-list').then((m) => m.AccountsList), {
+  loading: ScreenLoading,
+});
+const ContractorsList = dynamic(
+  () => import('../contractors/contractors-list').then((m) => m.ContractorsList),
+  { loading: ScreenLoading },
 );
-const L10nList = dynamic(() => import('../admin/l10n-list').then((m) => m.L10nList));
-const LeadsList = dynamic(() => import('../admin/leads-list').then((m) => m.LeadsList));
-const OrgsActivity = dynamic(() => import('../admin/orgs-activity').then((m) => m.OrgsActivity));
-const OrgsSubsTab = dynamic(() => import('../admin/subs-tab').then((m) => m.OrgsSubsTab));
-const OrgsList = dynamic(() => import('../admin/orgs-list').then((m) => m.OrgsList));
-const TechDocsScreen = dynamic(() =>
-  import('../admin/techdocs-screen').then((m) => m.TechDocsScreen),
+const L10nList = dynamic(() => import('../admin/l10n-list').then((m) => m.L10nList), {
+  loading: ScreenLoading,
+});
+const LeadsList = dynamic(() => import('../admin/leads-list').then((m) => m.LeadsList), {
+  loading: ScreenLoading,
+});
+const OrgsActivity = dynamic(() => import('../admin/orgs-activity').then((m) => m.OrgsActivity), {
+  loading: ScreenLoading,
+});
+const OrgsSubsTab = dynamic(() => import('../admin/subs-tab').then((m) => m.OrgsSubsTab), {
+  loading: ScreenLoading,
+});
+const OrgsList = dynamic(() => import('../admin/orgs-list').then((m) => m.OrgsList), {
+  loading: ScreenLoading,
+});
+const TechDocsScreen = dynamic(
+  () => import('../admin/techdocs-screen').then((m) => m.TechDocsScreen),
+  { loading: ScreenLoading },
 );
-const PlatformDicts = dynamic(() => import('../dicts/platform-tab').then((m) => m.PlatformDicts));
-const ReportTypesList = dynamic(() =>
-  import('../dicts/report-types-list').then((m) => m.ReportTypesList),
+const PlatformDicts = dynamic(() => import('../dicts/platform-tab').then((m) => m.PlatformDicts), {
+  loading: ScreenLoading,
+});
+const ReportTypesList = dynamic(
+  () => import('../dicts/report-types-list').then((m) => m.ReportTypesList),
+  { loading: ScreenLoading },
 );
-const DmScreen = dynamic(() => import('../dm/dm-screen').then((m) => m.DmScreen));
-const FilesScreen = dynamic(() => import('../files/files-manager').then((m) => m.FilesScreen));
-const StaffBonusTab = dynamic(() =>
-  import('../finance/staff-bonuses').then((m) => m.StaffBonusTab),
+const DmScreen = dynamic(() => import('../dm/dm-screen').then((m) => m.DmScreen), {
+  loading: ScreenLoading,
+});
+const FilesScreen = dynamic(() => import('../files/files-manager').then((m) => m.FilesScreen), {
+  loading: ScreenLoading,
+});
+const StaffBonusTab = dynamic(
+  () => import('../finance/staff-bonuses').then((m) => m.StaffBonusTab),
+  { loading: ScreenLoading },
 );
-const FinanceScreen = dynamic(() =>
-  import('../finance/finance-screen').then((m) => m.FinanceScreen),
+const FinanceScreen = dynamic(
+  () => import('../finance/finance-screen').then((m) => m.FinanceScreen),
+  { loading: ScreenLoading },
 );
-const KbArticlesTab = dynamic(() => import('../kb/kb-articles').then((m) => m.KbArticlesTab));
-const KbLessonsTab = dynamic(() => import('../kb/kb-lessons').then((m) => m.KbLessonsTab));
-const KbLevelTab = dynamic(() => import('../kb/kb-level').then((m) => m.KbLevelTab));
-const KbTeamTab = dynamic(() => import('../kb/kb-team').then((m) => m.KbTeamTab));
-const KbVideoTab = dynamic(() => import('../kb/video/kb-video-tab').then((m) => m.KbVideoTab));
-const VideoViewsTab = dynamic(() => import('../kb/video/video-views').then((m) => m.VideoViewsTab));
-const KpiScreen = dynamic(() => import('../kpi/kpi-screen').then((m) => m.KpiScreen));
-const KbAdmScreen = dynamic(() => import('../kbadm/kbadm-screen').then((m) => m.KbAdmScreen));
-const HomeActivityTab = dynamic(() =>
-  import('../home/home-activity').then((m) => m.HomeActivityTab),
+const KbArticlesTab = dynamic(() => import('../kb/kb-articles').then((m) => m.KbArticlesTab), {
+  loading: ScreenLoading,
+});
+const KbLessonsTab = dynamic(() => import('../kb/kb-lessons').then((m) => m.KbLessonsTab), {
+  loading: ScreenLoading,
+});
+const KbLevelTab = dynamic(() => import('../kb/kb-level').then((m) => m.KbLevelTab), {
+  loading: ScreenLoading,
+});
+const KbTeamTab = dynamic(() => import('../kb/kb-team').then((m) => m.KbTeamTab), {
+  loading: ScreenLoading,
+});
+const KbVideoTab = dynamic(() => import('../kb/video/kb-video-tab').then((m) => m.KbVideoTab), {
+  loading: ScreenLoading,
+});
+const VideoViewsTab = dynamic(
+  () => import('../kb/video/video-views').then((m) => m.VideoViewsTab),
+  { loading: ScreenLoading },
 );
-const HomeAnalyticsTab = dynamic(() =>
-  import('../home/home-analytics').then((m) => m.HomeAnalyticsTab),
+const KpiScreen = dynamic(() => import('../kpi/kpi-screen').then((m) => m.KpiScreen), {
+  loading: ScreenLoading,
+});
+const KbAdmScreen = dynamic(() => import('../kbadm/kbadm-screen').then((m) => m.KbAdmScreen), {
+  loading: ScreenLoading,
+});
+const HomeActivityTab = dynamic(
+  () => import('../home/home-activity').then((m) => m.HomeActivityTab),
+  { loading: ScreenLoading },
 );
-const HomeSummaryTab = dynamic(() => import('../home/home-summary').then((m) => m.HomeSummaryTab));
-const KbNewsTab = dynamic(() => import('../news/news-tab').then((m) => m.KbNewsTab));
-const OrgMain = dynamic(() => import('../org/org-main').then((m) => m.OrgMain));
-const OrgPolicyTab = dynamic(() => import('../org/org-policy').then((m) => m.OrgPolicyTab));
-const OrgSettingsTab = dynamic(() => import('../org/org-settings').then((m) => m.OrgSettingsTab));
-const OrgSubTab = dynamic(() => import('../org/sub-screen').then((m) => m.OrgSubTab));
-const PlatformDictsAdmin = dynamic(() =>
-  import('../platform-dicts/pdicts-screen').then((m) => m.PlatformDictsAdmin),
+const HomeAnalyticsTab = dynamic(
+  () => import('../home/home-analytics').then((m) => m.HomeAnalyticsTab),
+  { loading: ScreenLoading },
 );
-const ProjectsList = dynamic(() => import('../projects/projects-list').then((m) => m.ProjectsList));
-const ReportCalendarTab = dynamic(() =>
-  import('../reports/report-calendar').then((m) => m.ReportCalendarTab),
+const HomeSummaryTab = dynamic(() => import('../home/home-summary').then((m) => m.HomeSummaryTab), {
+  loading: ScreenLoading,
+});
+const KbNewsTab = dynamic(() => import('../news/news-tab').then((m) => m.KbNewsTab), {
+  loading: ScreenLoading,
+});
+const OrgMain = dynamic(() => import('../org/org-main').then((m) => m.OrgMain), {
+  loading: ScreenLoading,
+});
+const OrgPolicyTab = dynamic(() => import('../org/org-policy').then((m) => m.OrgPolicyTab), {
+  loading: ScreenLoading,
+});
+const OrgSettingsTab = dynamic(() => import('../org/org-settings').then((m) => m.OrgSettingsTab), {
+  loading: ScreenLoading,
+});
+const OrgSubTab = dynamic(() => import('../org/sub-screen').then((m) => m.OrgSubTab), {
+  loading: ScreenLoading,
+});
+const PlatformDictsAdmin = dynamic(
+  () => import('../platform-dicts/pdicts-screen').then((m) => m.PlatformDictsAdmin),
+  { loading: ScreenLoading },
 );
-const ReportMatrixTab = dynamic(() =>
-  import('../reports/report-matrix').then((m) => m.ReportMatrixTab),
+const ProjectsList = dynamic(
+  () => import('../projects/projects-list').then((m) => m.ProjectsList),
+  { loading: ScreenLoading },
 );
-const ReportMonthsTab = dynamic(() =>
-  import('../reports/report-months').then((m) => m.ReportMonthsTab),
+const ReportCalendarTab = dynamic(
+  () => import('../reports/report-calendar').then((m) => m.ReportCalendarTab),
+  { loading: ScreenLoading },
 );
-const ReportsList = dynamic(() => import('../reports/reports-list').then((m) => m.ReportsList));
-const RolesList = dynamic(() => import('../roles/roles-list').then((m) => m.RolesList));
-const StaffList = dynamic(() => import('../staff/staff-list').then((m) => m.StaffList));
-const SeriesList = dynamic(() => import('../tasks/series-list').then((m) => m.SeriesList));
-const TasksCalendarTab = dynamic(() =>
-  import('../tasks/tasks-calendar').then((m) => m.TasksCalendarTab),
+const ReportMatrixTab = dynamic(
+  () => import('../reports/report-matrix').then((m) => m.ReportMatrixTab),
+  { loading: ScreenLoading },
 );
-const TasksList = dynamic(() => import('../tasks/tasks-list').then((m) => m.TasksList));
-const AdminRequestsScreen = dynamic(() =>
-  import('../requests/admin-requests').then((m) => m.AdminRequestsScreen),
+const ReportMonthsTab = dynamic(
+  () => import('../reports/report-months').then((m) => m.ReportMonthsTab),
+  { loading: ScreenLoading },
 );
-const RunsScreen = dynamic(() => import('../runs/runs-screen').then((m) => m.RunsScreen));
-const AdminFilesScreen = dynamic(() =>
-  import('../afiles/afiles-screen').then((m) => m.AdminFilesScreen),
+const ReportsList = dynamic(() => import('../reports/reports-list').then((m) => m.ReportsList), {
+  loading: ScreenLoading,
+});
+const RolesList = dynamic(() => import('../roles/roles-list').then((m) => m.RolesList), {
+  loading: ScreenLoading,
+});
+const StaffList = dynamic(() => import('../staff/staff-list').then((m) => m.StaffList), {
+  loading: ScreenLoading,
+});
+const SeriesList = dynamic(() => import('../tasks/series-list').then((m) => m.SeriesList), {
+  loading: ScreenLoading,
+});
+const TasksCalendarTab = dynamic(
+  () => import('../tasks/tasks-calendar').then((m) => m.TasksCalendarTab),
+  { loading: ScreenLoading },
 );
-const TgAdmScreen = dynamic(() => import('../tgadm/tgadm-screen').then((m) => m.TgAdmScreen));
+const TasksList = dynamic(() => import('../tasks/tasks-list').then((m) => m.TasksList), {
+  loading: ScreenLoading,
+});
+const AdminRequestsScreen = dynamic(
+  () => import('../requests/admin-requests').then((m) => m.AdminRequestsScreen),
+  { loading: ScreenLoading },
+);
+const RunsScreen = dynamic(() => import('../runs/runs-screen').then((m) => m.RunsScreen), {
+  loading: ScreenLoading,
+});
+const AdminFilesScreen = dynamic(
+  () => import('../afiles/afiles-screen').then((m) => m.AdminFilesScreen),
+  { loading: ScreenLoading },
+);
+const TgAdmScreen = dynamic(() => import('../tgadm/tgadm-screen').then((m) => m.TgAdmScreen), {
+  loading: ScreenLoading,
+});
 
 /**
  * Экран модуля на вкладке. Экраны — клиентские компоненты (данные — из API через TanStack Query),
