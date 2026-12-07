@@ -172,7 +172,15 @@ test('(доработки 14.11.2026, блок 1, пункты 1–3) заявк
     await form.getByLabel('Телефон').fill(uniquePhone());
     await form.getByLabel('Сколько клиентов ведёте').selectOption('21–50');
     await form.getByLabel(/Согласен на/).check();
+    // Итог на экране — после ответа сервера (№ 131): «Заявка отправлена» дважды не появилась за 5 с
+    // (03.12 и 07.12, причина не доказана); теперь сбой покажет код и тело ответа или «ответа не было».
+    const answered = landing.waitForResponse(
+      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/leads',
+      { timeout: 30_000 },
+    );
     await form.getByRole('button', { name: 'Отправить заявку' }).click();
+    const res = await answered;
+    expect(res.status(), await res.text()).toBe(200);
     const sent = landing.locator('#lp-lead').getByRole('status');
     await expect(sent).toContainText(
       'Заявка отправлена. Подключите Telegram, чтобы узнать решение',
