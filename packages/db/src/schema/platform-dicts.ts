@@ -606,7 +606,7 @@ export const bikCodes = pgTable(
     /** «БИК преемника». */
     successor: text('successor'),
     /** «Банк» — ссылка на «Банковские провайдеры»; нет — по «Коду банка в БИК» провайдера. */
-    bankCode: text('bank_code').references(() => banks.code),
+    bankCode: text('bank_code').references(() => banks.code, { onDelete: 'set null' }),
     /** «Пояснение» (например, «статус не указан в файле НБКР»). */
     note: text('note').notNull().default(''),
     ...auditColumns(),

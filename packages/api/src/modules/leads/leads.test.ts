@@ -256,36 +256,40 @@ describe.skipIf(!databaseAvailable())('«Оставить заявку» с ле
     await f.t.admin.db.execute(
       sql`insert into rate_limits (kind, subject, at) select 'lead_all', 'all', now() from generate_series(1, 50)`,
     );
-    const [{ n: before }] = (await f.t.admin.db.execute<{ n: number }>(
-      sql`select count(*)::int as n from rate_limits where kind = 'lead_all'`,
-    )) as unknown as [{ n: number }];
-    const sentBefore = (await outbox()).length;
-    const res = await send(form({ phone: '+996700000051' }), { ip: '198.51.100.51' });
-    expect(res.status).toBe(200);
-    expect(LeadSubmitted.parse(await res.json()).ok).toBe(true);
-    expect((await leads()).filter((l) => l.phone === '+996700000051')).toHaveLength(1);
-    // Отдельного сообщения о заявке нет, есть одно оповещение с числом заявок за час.
-    expect((await outbox()).length).toBe(sentBefore);
-    const first = await alerts();
-    expect(first.map((m) => m.text)).toEqual([
-      `⚠️ Много заявок за час: ${before + 1}. Сверх 50 в час заявки сохраняются без отдельного сообщения — смотрите Админка → «Заявки».`,
-    ]);
-    expect(first[0]).toMatchObject({ userId: adminId, orgId: null });
-    // Следующая заявка за тот же час — тоже без сообщения, и второго оповещения нет.
-    const next = await send(form({ phone: '+996700000052' }), { ip: '198.51.100.52' });
-    expect(next.status).toBe(200);
-    expect((await leads()).filter((l) => l.phone === '+996700000052')).toHaveLength(1);
-    expect((await outbox()).length).toBe(sentBefore);
-    expect(await alerts()).toHaveLength(1);
-    // Ловушка место общего предела не занимает.
-    const [{ n: after }] = (await f.t.admin.db.execute<{ n: number }>(
-      sql`select count(*)::int as n from rate_limits where kind = 'lead_all'`,
-    )) as unknown as [{ n: number }];
-    await send(form({ phone: '+996700000053', website: 'spam' }), { ip: '198.51.100.53' });
-    const [{ n: trapped }] = (await f.t.admin.db.execute<{ n: number }>(
-      sql`select count(*)::int as n from rate_limits where kind = 'lead_all'`,
-    )) as unknown as [{ n: number }];
-    expect(trapped).toBe(after);
-    await f.t.admin.db.execute(sql`delete from rate_limits where kind = 'lead_all'`);
+    // Строки счёта убираются и при упавшей проверке: иначе следующие тесты файла увидят «поток заявок».
+    try {
+      const [{ n: before }] = (await f.t.admin.db.execute<{ n: number }>(
+        sql`select count(*)::int as n from rate_limits where kind = 'lead_all'`,
+      )) as unknown as [{ n: number }];
+      const sentBefore = (await outbox()).length;
+      const res = await send(form({ phone: '+996700000051' }), { ip: '198.51.100.51' });
+      expect(res.status).toBe(200);
+      expect(LeadSubmitted.parse(await res.json()).ok).toBe(true);
+      expect((await leads()).filter((l) => l.phone === '+996700000051')).toHaveLength(1);
+      // Отдельного сообщения о заявке нет, есть одно оповещение с числом заявок за час.
+      expect((await outbox()).length).toBe(sentBefore);
+      const first = await alerts();
+      expect(first.map((m) => m.text)).toEqual([
+        `⚠️ Много заявок за час: ${before + 1}. Сверх 50 в час заявки сохраняются без отдельного сообщения — смотрите Админка → «Заявки».`,
+      ]);
+      expect(first[0]).toMatchObject({ userId: adminId, orgId: null });
+      // Следующая заявка за тот же час — тоже без сообщения, и второго оповещения нет.
+      const next = await send(form({ phone: '+996700000052' }), { ip: '198.51.100.52' });
+      expect(next.status).toBe(200);
+      expect((await leads()).filter((l) => l.phone === '+996700000052')).toHaveLength(1);
+      expect((await outbox()).length).toBe(sentBefore);
+      expect(await alerts()).toHaveLength(1);
+      // Ловушка место общего предела не занимает.
+      const [{ n: after }] = (await f.t.admin.db.execute<{ n: number }>(
+        sql`select count(*)::int as n from rate_limits where kind = 'lead_all'`,
+      )) as unknown as [{ n: number }];
+      await send(form({ phone: '+996700000053', website: 'spam' }), { ip: '198.51.100.53' });
+      const [{ n: trapped }] = (await f.t.admin.db.execute<{ n: number }>(
+        sql`select count(*)::int as n from rate_limits where kind = 'lead_all'`,
+      )) as unknown as [{ n: number }];
+      expect(trapped).toBe(after);
+    } finally {
+      await f.t.admin.db.execute(sql`delete from rate_limits where kind = 'lead_all'`);
+    }
   });
 });

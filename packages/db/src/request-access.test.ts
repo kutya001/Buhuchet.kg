@@ -137,6 +137,14 @@ describe.skipIf(!databaseAvailable())('Сеанс, права и подписк�
       .from(roles)
       .where(eq(roles.id, got.access!.roleId));
     expect(role!.orgId).toBe(b.orgId);
+    // Второй рубеж к условиям `org_id` функции: сотрудника нельзя привязать к роли чужой организации —
+    // внешний ключ (role_id, org_id), поэтому чужие права через роль в ответ не попадут.
+    await expect(
+      t.admin.db
+        .update(employees)
+        .set({ roleId: a.roles[0]!.id })
+        .where(eq(employees.id, b.ownerEmployeeId)),
+    ).rejects.toThrow();
 
     // Неизвестный токен — ничего.
     expect(await now(newHash(), '2026-12-07')).toBeNull();

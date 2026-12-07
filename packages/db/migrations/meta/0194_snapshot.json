@@ -15125,7 +15125,7 @@
           "columnsTo": [
             "code"
           ],
-          "onDelete": "no action",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "bik_codes_created_by_users_id_fk": {

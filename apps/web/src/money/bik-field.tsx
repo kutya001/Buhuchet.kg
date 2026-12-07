@@ -43,7 +43,7 @@ export function BikStatusPill({ status }: { status: string }) {
   const [tone, icon] = BIK_STATUS_TONES[at < 0 ? BIK_STATUS_TONES.length - 1 : at]!;
   return (
     <Pill tone={tone} size="sm" icon={icon}>
-      {status}
+      {status || '—'}
     </Pill>
   );
 }

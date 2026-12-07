@@ -523,6 +523,15 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
         message: 'Слишком много попыток, попробуйте позже',
       });
     }
+    // «Забыли код?» и «Помощь» → «код» с этого адреса — тот же отказ для любой страницы.
+    for (const path of [`org-a/${cpLimit.inn}`, 'org-a/02000000009999']) {
+      const res = await f.app.request(`/api/page/${path}/forgot`, {
+        method: 'POST',
+        headers: { origin: TEST_ORIGIN, 'x-forwarded-for': ip },
+      });
+      expect(res.status, path).toBe(429);
+      expect((await failure(res)).code).toBe('page_inn_limited');
+    }
     // Уже открытый за час ИНН открывается и дальше; верный код с этого адреса подходит.
     expect(PublicPage.parse(await (await from(`org-a/${cpAcc.inn}`)).json()).state).toBe('code');
     expect((await enter(`org-a/${cpAcc.inn}`, code, ip)).status).toBe(200);

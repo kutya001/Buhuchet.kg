@@ -52,18 +52,22 @@ async function ownPage(api: APIRequestContext, origin: string) {
 }
 
 const part = () => Math.floor(Math.random() * 254) + 1;
+// Свой диапазон адресов: 198.19.x.x берут для неверных кодов другие тесты страницы контрагента, а ввод
+// кода тоже занимает место ИНН — совпавший адрес отказал бы чужому тесту.
+const ownIp = () => `198.20.${part()}.${part()}`;
 
 test('(аудит 06.12, Н-23; П21) перебор ИНН на странице контрагента: после 20 разных ИНН с адреса за час и своя, и чужая страница отвечают «Слишком много попыток, попробуйте позже»', async ({
   browser,
   baseURL,
   playwright,
 }) => {
-  test.setTimeout(120_000);
+  // Своя организация запросами API, 20 запросов перебора и два окна браузера — дольше обычного.
+  test.slow();
   const origin = new URL(baseURL!).origin;
   const api = await playwright.request.newContext({ baseURL });
   const t = await dictTexts(api);
   const own = await ownPage(api, origin);
-  const ip = `198.19.${part()}.${part()}`;
+  const ip = ownIp();
   // 20 разных несуществующих ИНН с одного адреса — «Страница недоступна».
   const probe = await playwright.request.newContext({
     baseURL,
@@ -94,7 +98,10 @@ test('(аудит 06.12, Н-23; П21) перебор ИНН на страниц�
   // С другого адреса та же ссылка открывает ввод кода.
   const fresh = await browser.newContext({
     baseURL,
-    extraHTTPHeaders: { 'x-forwarded-for': `198.19.${part()}.${part()}` },
+    // Другой адрес наверняка: тот же, но с другим последним числом.
+    extraHTTPHeaders: {
+      'x-forwarded-for': ip.replace(/\d+$/, (n) => String((Number(n) % 254) + 1)),
+    },
   });
   const other = await fresh.newPage();
   await other.goto(own.path);

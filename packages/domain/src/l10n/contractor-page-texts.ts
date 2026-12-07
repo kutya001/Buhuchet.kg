@@ -688,6 +688,7 @@ export const CONTRACTOR_PAGE_TEXTS = {
   },
   'err.page_paid_invalid': { ru: 'Проверьте поля «Я оплатил»', section: E },
   'err.page_paid_busy': { ru: 'Этот чек уже отправляется', section: E },
+  'err.page_inn_limited': { ru: 'Слишком много попыток, попробуйте позже', section: E },
   'err.page_forgot_limit': {
     ru: 'Слишком много запросов. Попробуйте позже или спросите код у вашего бухгалтера',
     section: E,

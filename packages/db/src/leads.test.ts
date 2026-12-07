@@ -213,7 +213,7 @@ describe.skipIf(!databaseAvailable())('заявки с лендинга', () => 
       db.app.db,
       lead({ phone: '+996700111222', note: 'Второй', now: later(23) }),
     );
-    expect(again).toEqual({ outcome: 'repeat', leadId: first.leadId, queued: 1 });
+    expect(again).toEqual({ outcome: 'repeat', leadId: first.leadId, queued: 1, flood: null });
     const empty = await submitLead(
       db.app.db,
       lead({ phone: '+996700111222', note: '', now: later(23.5) }),
@@ -305,6 +305,7 @@ describe.skipIf(!databaseAvailable())('заявки с лендинга', () => 
       outcome: 'limited',
       leadId: null,
       queued: 0,
+      flood: null,
     });
     // Повтор с того же телефона сверх предела — тоже ни записи в истории, ни сообщения.
     expect(
@@ -326,6 +327,7 @@ describe.skipIf(!databaseAvailable())('заявки с лендинга', () => 
         outcome: 'trap',
         leadId: null,
         queued: 0,
+        flood: null,
       });
     }
     expect(await db.admin.db.$count(platformLeads)).toBe(before);
