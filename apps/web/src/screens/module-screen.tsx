@@ -1,53 +1,90 @@
 'use client';
 
 import type { MenuModuleId } from '@buhuchet/domain';
-import { AccountsList } from '../admin/accounts-list';
-import { ContractorsList } from '../contractors/contractors-list';
-import { L10nList } from '../admin/l10n-list';
-import { LeadsList } from '../admin/leads-list';
-import { OrgsActivity } from '../admin/orgs-activity';
-import { OrgsSubsTab } from '../admin/subs-tab';
-import { OrgsList } from '../admin/orgs-list';
-import { TechDocsScreen } from '../admin/techdocs-screen';
-import { PlatformDicts } from '../dicts/platform-tab';
-import { ReportTypesList } from '../dicts/report-types-list';
-import { DmScreen } from '../dm/dm-screen';
-import { FilesScreen } from '../files/files-manager';
-import { StaffBonusTab } from '../finance/staff-bonuses';
-import { FinanceScreen } from '../finance/finance-screen';
-import { KbArticlesTab } from '../kb/kb-articles';
-import { KbLessonsTab } from '../kb/kb-lessons';
-import { KbLevelTab } from '../kb/kb-level';
-import { KbTeamTab } from '../kb/kb-team';
-import { KbVideoTab } from '../kb/video/kb-video-tab';
-import { VideoViewsTab } from '../kb/video/video-views';
-import { KpiScreen } from '../kpi/kpi-screen';
-import { KbAdmScreen } from '../kbadm/kbadm-screen';
-import { HomeActivityTab } from '../home/home-activity';
-import { HomeAnalyticsTab } from '../home/home-analytics';
-import { HomeSummaryTab } from '../home/home-summary';
-import { KbNewsTab } from '../news/news-tab';
-import { OrgMain } from '../org/org-main';
-import { OrgPolicyTab } from '../org/org-policy';
-import { OrgSettingsTab } from '../org/org-settings';
-import { OrgSubTab } from '../org/sub-screen';
-import { PlatformDictsAdmin } from '../platform-dicts/pdicts-screen';
-import { ProjectsList, type ProjectTab } from '../projects/projects-list';
-import { ReportCalendarTab } from '../reports/report-calendar';
-import { ReportMatrixTab } from '../reports/report-matrix';
-import { ReportMonthsTab } from '../reports/report-months';
+import dynamic from 'next/dynamic';
 import { REPORT_LIST_TABS, type ReportListTab } from '../reports/reports-data';
-import { ReportsList } from '../reports/reports-list';
-import { RolesList } from '../roles/roles-list';
 import { ModuleStub } from '../shell/module-stub';
-import { StaffList } from '../staff/staff-list';
-import { SeriesList } from '../tasks/series-list';
-import { TasksCalendarTab } from '../tasks/tasks-calendar';
-import { TasksList, type TaskTab } from '../tasks/tasks-list';
-import { AdminRequestsScreen } from '../requests/admin-requests';
-import { RunsScreen } from '../runs/runs-screen';
-import { AdminFilesScreen } from '../afiles/afiles-screen';
-import { TgAdmScreen } from '../tgadm/tgadm-screen';
+import type { ProjectTab } from '../projects/projects-list';
+import type { TaskTab } from '../tasks/tasks-list';
+
+/*
+ * Экраны модулей — отдельными частями скрипта (аудит 06.12.2026, Н-59): страница скачивает код только
+ * открытого экрана, а не всей программы; экраны Админки и «Витрины данных» не попадают в скрипт
+ * сотрудника организации. Часть экрана браузер берёт из своего кеша, пока не вышла новая версия сайта.
+ */
+const AccountsList = dynamic(() => import('../admin/accounts-list').then((m) => m.AccountsList));
+const ContractorsList = dynamic(() =>
+  import('../contractors/contractors-list').then((m) => m.ContractorsList),
+);
+const L10nList = dynamic(() => import('../admin/l10n-list').then((m) => m.L10nList));
+const LeadsList = dynamic(() => import('../admin/leads-list').then((m) => m.LeadsList));
+const OrgsActivity = dynamic(() => import('../admin/orgs-activity').then((m) => m.OrgsActivity));
+const OrgsSubsTab = dynamic(() => import('../admin/subs-tab').then((m) => m.OrgsSubsTab));
+const OrgsList = dynamic(() => import('../admin/orgs-list').then((m) => m.OrgsList));
+const TechDocsScreen = dynamic(() =>
+  import('../admin/techdocs-screen').then((m) => m.TechDocsScreen),
+);
+const PlatformDicts = dynamic(() => import('../dicts/platform-tab').then((m) => m.PlatformDicts));
+const ReportTypesList = dynamic(() =>
+  import('../dicts/report-types-list').then((m) => m.ReportTypesList),
+);
+const DmScreen = dynamic(() => import('../dm/dm-screen').then((m) => m.DmScreen));
+const FilesScreen = dynamic(() => import('../files/files-manager').then((m) => m.FilesScreen));
+const StaffBonusTab = dynamic(() =>
+  import('../finance/staff-bonuses').then((m) => m.StaffBonusTab),
+);
+const FinanceScreen = dynamic(() =>
+  import('../finance/finance-screen').then((m) => m.FinanceScreen),
+);
+const KbArticlesTab = dynamic(() => import('../kb/kb-articles').then((m) => m.KbArticlesTab));
+const KbLessonsTab = dynamic(() => import('../kb/kb-lessons').then((m) => m.KbLessonsTab));
+const KbLevelTab = dynamic(() => import('../kb/kb-level').then((m) => m.KbLevelTab));
+const KbTeamTab = dynamic(() => import('../kb/kb-team').then((m) => m.KbTeamTab));
+const KbVideoTab = dynamic(() => import('../kb/video/kb-video-tab').then((m) => m.KbVideoTab));
+const VideoViewsTab = dynamic(() => import('../kb/video/video-views').then((m) => m.VideoViewsTab));
+const KpiScreen = dynamic(() => import('../kpi/kpi-screen').then((m) => m.KpiScreen));
+const KbAdmScreen = dynamic(() => import('../kbadm/kbadm-screen').then((m) => m.KbAdmScreen));
+const HomeActivityTab = dynamic(() =>
+  import('../home/home-activity').then((m) => m.HomeActivityTab),
+);
+const HomeAnalyticsTab = dynamic(() =>
+  import('../home/home-analytics').then((m) => m.HomeAnalyticsTab),
+);
+const HomeSummaryTab = dynamic(() => import('../home/home-summary').then((m) => m.HomeSummaryTab));
+const KbNewsTab = dynamic(() => import('../news/news-tab').then((m) => m.KbNewsTab));
+const OrgMain = dynamic(() => import('../org/org-main').then((m) => m.OrgMain));
+const OrgPolicyTab = dynamic(() => import('../org/org-policy').then((m) => m.OrgPolicyTab));
+const OrgSettingsTab = dynamic(() => import('../org/org-settings').then((m) => m.OrgSettingsTab));
+const OrgSubTab = dynamic(() => import('../org/sub-screen').then((m) => m.OrgSubTab));
+const PlatformDictsAdmin = dynamic(() =>
+  import('../platform-dicts/pdicts-screen').then((m) => m.PlatformDictsAdmin),
+);
+const ProjectsList = dynamic(() => import('../projects/projects-list').then((m) => m.ProjectsList));
+const ReportCalendarTab = dynamic(() =>
+  import('../reports/report-calendar').then((m) => m.ReportCalendarTab),
+);
+const ReportMatrixTab = dynamic(() =>
+  import('../reports/report-matrix').then((m) => m.ReportMatrixTab),
+);
+const ReportMonthsTab = dynamic(() =>
+  import('../reports/report-months').then((m) => m.ReportMonthsTab),
+);
+const ReportsList = dynamic(() => import('../reports/reports-list').then((m) => m.ReportsList));
+const RolesList = dynamic(() => import('../roles/roles-list').then((m) => m.RolesList));
+const StaffList = dynamic(() => import('../staff/staff-list').then((m) => m.StaffList));
+const SeriesList = dynamic(() => import('../tasks/series-list').then((m) => m.SeriesList));
+const TasksCalendarTab = dynamic(() =>
+  import('../tasks/tasks-calendar').then((m) => m.TasksCalendarTab),
+);
+const TasksList = dynamic(() => import('../tasks/tasks-list').then((m) => m.TasksList));
+const AdminRequestsScreen = dynamic(() =>
+  import('../requests/admin-requests').then((m) => m.AdminRequestsScreen),
+);
+const RunsScreen = dynamic(() => import('../runs/runs-screen').then((m) => m.RunsScreen));
+const AdminFilesScreen = dynamic(() =>
+  import('../afiles/afiles-screen').then((m) => m.AdminFilesScreen),
+);
+const TgAdmScreen = dynamic(() => import('../tgadm/tgadm-screen').then((m) => m.TgAdmScreen));
 
 /**
  * Экран модуля на вкладке. Экраны — клиентские компоненты (данные — из API через TanStack Query),

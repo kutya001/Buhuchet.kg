@@ -2,7 +2,6 @@ import '@fontsource-variable/inter';
 import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
-import { L10nProvider } from '../src/l10n/provider';
 import { getT, loadDictionary } from '../src/l10n/server';
 import { parseTheme, THEME_COOKIE } from '../src/shell/prefs';
 import './globals.css';
@@ -34,9 +33,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
     <html lang={dictionary.lang} data-theme={theme ?? undefined}>
-      <body>
-        <L10nProvider texts={dictionary.texts}>{children}</L10nProvider>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
