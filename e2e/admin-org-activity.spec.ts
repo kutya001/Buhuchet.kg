@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { E2E_SUBSCRIPTION, ownerPassword, platformAdmin, search, uniqueInn } from './admin';
-import { notNearBishkekMidnight, showStats, signIn, uniqueLogin } from './helpers';
+import { notNearBishkekMidnight, showStats, signIn, stillElement, uniqueLogin } from './helpers';
 import { newContractor } from './reports';
 
 // Админка → «Организации» → «Активность» (прототип v84, modules/activity.js — `renderOrgAct`) через
@@ -134,8 +134,8 @@ test.describe('Админка: «Активность» организаций',
     await expect(card).toContainText('Активнова Сквозная');
     await page.keyboard.press('Escape');
     await expect(card).toBeHidden();
-    // Закрытая карточка снимает свою запись истории шагом «Назад» уже после того, как пропала с
-    // экрана: новую открываем, когда он прошёл, иначе он может закрыть её или окно вопроса (№ 28, № 104).
+    // Окно вопроса однажды не появилось (№ 104, причина не доказана). Закрытая карточка снимает свою
+    // запись истории шагом «Назад» уже после того, как пропала с экрана (№ 28): новую открываем после него.
     await expect
       .poll(() =>
         page.evaluate(
@@ -145,8 +145,10 @@ test.describe('Админка: «Активность» организаций',
       .toBe(false);
     await row.click();
     await expect(card).toBeVisible();
-    // Действие в только что открытом окне — после его содержимого (№ 104), как admin-orgs.spec.ts.
+    // Действие в только что открытом окне — после его содержимого (№ 104), как admin-orgs.spec.ts, и
+    // после того, как оно встало: на телефоне карточка въезжает шторкой (№ 34).
     await expect(card.locator('[data-org-states] [data-org-state]')).toHaveText('Активна');
+    await stillElement(card);
 
     // «Заблокировать» в шапке карточки: строка списка под ней сразу «Заблокирована».
     await card.locator('[data-org-action="block"]').click();
