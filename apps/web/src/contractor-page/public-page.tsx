@@ -61,6 +61,10 @@ export function PublicPageScreen({
     case 'org_closed':
       main = <Gate title={t('pub.org_closed.title')} text={t('pub.org_closed.text')} />;
       break;
+    // Больше 20 разных ИНН с адреса за час (аудит 06.12.2026, Н-23; ТЗ «Доработки 06.12.2026», П21).
+    case 'too_many':
+      main = <Gate title={t('pub.too_many.title')} text={t('pub.too_many.text')} />;
+      break;
     case 'code':
       main = <CodeGate slug={slug} inn={inn} help={state.help} />;
       break;
@@ -205,7 +209,8 @@ function CodeGate({ slug, inn, help }: { slug: string; inn: string; help: CpCode
     if (
       res.error.code === 'page_locked' ||
       res.error.code === 'page_closed' ||
-      res.error.code === 'page_unavailable'
+      res.error.code === 'page_unavailable' ||
+      res.error.code === 'page_inn_limited'
     ) {
       return router.refresh();
     }

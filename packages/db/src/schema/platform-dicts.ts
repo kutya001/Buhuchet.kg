@@ -1,5 +1,7 @@
 import {
   BANK_KINDS,
+  BIK_KINDS,
+  BIK_STATUSES,
   BENEFIT_EFFECTS,
   BENEFIT_KINDS,
   BIZ_SIZES,
@@ -566,12 +568,59 @@ export const banks = pgTable(
     byPhone: boolean('by_phone').notNull().default(false),
     /** «Пояснение». */
     note: text('note').notNull().default(''),
+    /**
+     * «Код банка в БИК» (3 цифры, только у банков, не повторяется; аудит 06.12.2026, Н-73): по нему
+     * банк находится для БИК без своей ссылки на провайдера.
+     */
+    bikCode: text('bik_code'),
     ...dictColumns(),
   },
   (t) => [
     uniqueIndex('banks_name_key').on(t.name),
+    uniqueIndex('banks_bik_code_key').on(t.bikCode),
     check('banks_kind_check', oneOf(t.kind, BANK_KINDS)),
+    check(
+      'banks_bik_code_check',
+      sql`${t.bikCode} is null or (${t.bikCode} ~ '^[0-9]{3}$' and ${t.kind} = 'bank')`,
+    ),
     platformReadOnly('banks_read'),
+  ],
+).enableRLS();
+
+/**
+ * «БИК банков» (ТЗ «Справочники платформы» → «БИК банков»; прототип v107; аудит 06.12.2026, Н-73): БИК
+ * участников платёжной системы КР по справочнику НБКР. Удалить БИК нельзя — только статус «Закрыт».
+ * Наполнение — из refDB.json; организации справочник только видят и выбирают из него.
+ */
+export const bikCodes = pgTable(
+  'bik_codes',
+  {
+    bik: text('bik').primaryKey(),
+    /** «БИК SWIFT». */
+    swift: text('swift').notNull().default(''),
+    kind: text('kind', { enum: BIK_KINDS }).notNull(),
+    name: text('name').notNull(),
+    address: text('address').notNull().default(''),
+    /** Пусто — НБКР статус не указал: БИК ведёт себя как активный. */
+    status: text('status', { enum: BIK_STATUSES }).notNull().default(''),
+    /** «БИК преемника». */
+    successor: text('successor'),
+    /** «Банк» — ссылка на «Банковские провайдеры»; нет — по «Коду банка в БИК» провайдера. */
+    bankCode: text('bank_code').references(() => banks.code),
+    /** «Пояснение» (например, «статус не указан в файле НБКР»). */
+    note: text('note').notNull().default(''),
+    ...auditColumns(),
+    version: recordVersion(),
+  },
+  (t) => [
+    check('bik_codes_bik_check', sql`${t.bik} ~ '^[0-9]{6}$'`),
+    check('bik_codes_kind_check', oneOf(t.kind, BIK_KINDS)),
+    check('bik_codes_status_check', oneOf(t.status, BIK_STATUSES)),
+    check(
+      'bik_codes_successor_check',
+      sql`${t.successor} is null or (${t.successor} ~ '^[0-9]{6}$' and ${t.successor} <> ${t.bik})`,
+    ),
+    platformReadOnly('bik_codes_read'),
   ],
 ).enableRLS();
 

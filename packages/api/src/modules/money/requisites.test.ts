@@ -1,6 +1,6 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { Banks, OrgAccounts, Wallets } from '@buhuchet/shared';
+import { Banks, BikList, OrgAccounts, Wallets } from '@buhuchet/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
@@ -102,6 +102,26 @@ describe.skipIf(!databaseAvailable())('Реквизиты для перевод�
     expect((await apiRequest(f.app, 'GET', '/api/banks')).status).toBe(401);
   });
 
+  it('«БИК банков» читает любой вошедший, с закрытыми и ссылкой на банк; без входа — 401 (аудит 06.12, Н-73)', async () => {
+    for (const cookie of [acc, admin]) {
+      const res = await call(cookie, 'GET', '/api/bik');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('private, max-age=300');
+      const { items } = BikList.parse(await res.json());
+      expect(items.length).toBeGreaterThan(400);
+      expect(items.map((x) => x.bik)).toEqual([...items.map((x) => x.bik)].sort());
+      expect(items.find((x) => x.bik === '109018')).toMatchObject({
+        kind: 'Филиал банка',
+        status: 'Активный',
+        bankCode: OPTIMA,
+      });
+      expect(items.find((x) => x.bik === '103003')!.status).toBe('Закрыт');
+    }
+    const banks = Banks.parse(await (await call(acc, 'GET', '/api/banks')).json()).items;
+    expect(banks.find((b) => b.code === OPTIMA)!.bikCode).toBe('109');
+    expect((await apiRequest(f.app, 'GET', '/api/bik')).status).toBe(401);
+  });
+
   it('счета организации: добавляет право «Настройки», видят все сотрудники, первый — основной', async () => {
     expect((await call(acc, 'POST', '/api/org/accounts', ACCOUNT)).status).toBe(403);
     expect((await call(chief, 'POST', '/api/org/accounts', ACCOUNT)).status).toBe(403);
@@ -135,6 +155,9 @@ describe.skipIf(!databaseAvailable())('Реквизиты для перевод�
     const cases: [object, string, string][] = [
       [{ ...ACCOUNT, accountNo: '1091 8200 0456 701' }, 'account_no_invalid', 'accountNo'],
       [{ ...ACCOUNT, bik: '10901' }, 'bik_invalid', 'bik'],
+      // Справочник «БИК банков» (аудит 06.12, Н-73): закрытый БИК и банк не того БИК.
+      [{ ...ACCOUNT, bankCode: MBANK, bik: '103003' }, 'bik_closed', 'bik'],
+      [{ ...ACCOUNT, bankCode: BAKAI }, 'bik_bank', 'bankCode'],
       [{ ...ACCOUNT, bankCode: null }, 'bank_required', 'bankCode'],
       [{ ...ACCOUNT, bankCode: 'БНК-99' }, 'bank_unavailable', 'bankCode'],
       [{ ...BY_PHONE, phone: '+99670090123' }, 'invalid_phone', 'phone'],

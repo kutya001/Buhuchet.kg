@@ -591,6 +591,7 @@ export const GRID_KEYS = [
   'dicts.platform.organs',
   'dicts.platform.ugns',
   'dicts.platform.banks',
+  'dicts.platform.bik',
   'dicts.platform.calendar',
   'dicts.platform.statuses',
   'dicts.platform.cats',

@@ -488,6 +488,61 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
     await resetLock(cpAcc.id);
   });
 
+  it('перебор ИНН: с адреса до 20 разных ИНН за час, сверх — одинаковый ответ для любой страницы (Н-23, П21)', async () => {
+    const ip = '203.0.113.40';
+    const from = (path: string) =>
+      f.app.request(`/api/page/${path}`, { headers: { 'x-forwarded-for': ip } });
+    const code = (await pageRow(cpAcc.id)).code;
+    await resetLock(cpAcc.id);
+    // Вторая включённая страница: её ИНН с этого адреса ещё не открывали.
+    const cpLimit = await contractor('ОсОО «Предел»', '03744097401869', employee('chief-a'));
+    await block(await act(owner, cpLimit.id, 'enable'));
+    // Своя страница — первый ИНН; её повтор место не занимает.
+    expect(PublicPage.parse(await (await from(`org-a/${cpAcc.inn}`)).json()).state).toBe('code');
+    for (let i = 1; i < 20; i++) {
+      const inn = `0200000000${String(i).padStart(4, '0')}`;
+      expect(PublicPage.parse(await (await from(`org-a/${inn}`)).json()), inn).toEqual({
+        state: 'unavailable',
+      });
+      expect(PublicPage.parse(await (await from(`org-a/${cpAcc.inn}`)).json()).state).toBe('code');
+    }
+    // 21-й ИНН: несуществующая и существующая страница отвечают одинаково, до поиска страницы.
+    const tooMany = { state: 'too_many' };
+    expect(PublicPage.parse(await (await from('org-a/02000000009999')).json())).toEqual(tooMany);
+    expect(PublicPage.parse(await (await from(`org-a/${cpLimit.inn}`)).json())).toEqual(tooMany);
+    expect(PublicPage.parse(await (await from(`org-b/${cpAcc.inn}`)).json())).toEqual(tooMany);
+    const limitCode = (await pageRow(cpLimit.id)).code;
+    for (const [path, tried] of [
+      [`org-a/${cpLimit.inn}`, limitCode],
+      ['org-a/02000000009999', code],
+    ] as const) {
+      const res = await enter(path, tried, ip);
+      expect(res.status, path).toBe(429);
+      expect(await failure(res)).toMatchObject({
+        code: 'page_inn_limited',
+        message: 'Слишком много попыток, попробуйте позже',
+      });
+    }
+    // Уже открытый за час ИНН открывается и дальше; верный код с этого адреса подходит.
+    expect(PublicPage.parse(await (await from(`org-a/${cpAcc.inn}`)).json()).state).toBe('code');
+    expect((await enter(`org-a/${cpAcc.inn}`, code, ip)).status).toBe(200);
+    // Другой адрес считает свои ИНН.
+    const other = await f.app.request(`/api/page/org-a/${cpLimit.inn}`, {
+      headers: { 'x-forwarded-for': '203.0.113.41' },
+    });
+    expect(PublicPage.parse(await other.json()).state).toBe('code');
+    // В базе — только хеши адреса и ссылки.
+    const rows = await f.t.admin.db.execute<{ subject: string }>(
+      sql`select subject from rate_limits where kind like 'cp_inn_ip%'`,
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      expect(r.subject).not.toContain('203.0.113');
+      expect(r.subject).not.toContain(cpAcc.inn);
+    }
+    await resetLock(cpAcc.id);
+  });
+
   it('«Сменить код»: прежний код и запомненные браузеры перестают действовать', async () => {
     const path = `org-a/${cpAcc.inn}`;
     const oldCode = (await pageRow(cpAcc.id)).code;

@@ -2,7 +2,7 @@ import { createFakeDocumentReader } from '@buhuchet/adapters/documents';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable } from '@buhuchet/db/testing';
 import { ApiError, LeadSubmitted } from '@buhuchet/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../app';
 import { createStaffFixture, createTestDeps, leadDocDraft, TEST_ORIGIN } from '../../testing';
@@ -240,5 +240,52 @@ describe.skipIf(!databaseAvailable())('«Оставить заявку» с ле
       '🧪 Тестовый стенд 🔁 Повторная заявка с сайта: ОсОО «Учёт Плюс», Айгуль Садыкова, +996 700 000 007. Открыть: https://test.example/app/orgs/leads',
     ]);
     expect(about.every((m) => m.userId === adminId && m.orgId === null)).toBe(true);
+  });
+  it('сверх 50 заявок за час со всех адресов — заявка сохраняется без сообщения, администраторам одно «Много заявок за час: N» (Н-25, П18)', async () => {
+    const alerts = () =>
+      f.t.admin.db
+        .select()
+        .from(schema.telegramOutbox)
+        .where(
+          and(
+            eq(schema.telegramOutbox.kind, 'alert'),
+            sql`${schema.telegramOutbox.text} like '%Много заявок за час%'`,
+          ),
+        );
+    // Час уже набрал 50 заявок с разных адресов (их строки счёта).
+    await f.t.admin.db.execute(
+      sql`insert into rate_limits (kind, subject, at) select 'lead_all', 'all', now() from generate_series(1, 50)`,
+    );
+    const [{ n: before }] = (await f.t.admin.db.execute<{ n: number }>(
+      sql`select count(*)::int as n from rate_limits where kind = 'lead_all'`,
+    )) as unknown as [{ n: number }];
+    const sentBefore = (await outbox()).length;
+    const res = await send(form({ phone: '+996700000051' }), { ip: '198.51.100.51' });
+    expect(res.status).toBe(200);
+    expect(LeadSubmitted.parse(await res.json()).ok).toBe(true);
+    expect((await leads()).filter((l) => l.phone === '+996700000051')).toHaveLength(1);
+    // Отдельного сообщения о заявке нет, есть одно оповещение с числом заявок за час.
+    expect((await outbox()).length).toBe(sentBefore);
+    const first = await alerts();
+    expect(first.map((m) => m.text)).toEqual([
+      `⚠️ Много заявок за час: ${before + 1}. Сверх 50 в час заявки сохраняются без отдельного сообщения — смотрите Админка → «Заявки».`,
+    ]);
+    expect(first[0]).toMatchObject({ userId: adminId, orgId: null });
+    // Следующая заявка за тот же час — тоже без сообщения, и второго оповещения нет.
+    const next = await send(form({ phone: '+996700000052' }), { ip: '198.51.100.52' });
+    expect(next.status).toBe(200);
+    expect((await leads()).filter((l) => l.phone === '+996700000052')).toHaveLength(1);
+    expect((await outbox()).length).toBe(sentBefore);
+    expect(await alerts()).toHaveLength(1);
+    // Ловушка место общего предела не занимает.
+    const [{ n: after }] = (await f.t.admin.db.execute<{ n: number }>(
+      sql`select count(*)::int as n from rate_limits where kind = 'lead_all'`,
+    )) as unknown as [{ n: number }];
+    await send(form({ phone: '+996700000053', website: 'spam' }), { ip: '198.51.100.53' });
+    const [{ n: trapped }] = (await f.t.admin.db.execute<{ n: number }>(
+      sql`select count(*)::int as n from rate_limits where kind = 'lead_all'`,
+    )) as unknown as [{ n: number }];
+    expect(trapped).toBe(after);
+    await f.t.admin.db.execute(sql`delete from rate_limits where kind = 'lead_all'`);
   });
 });

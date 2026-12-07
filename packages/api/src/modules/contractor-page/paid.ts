@@ -71,6 +71,7 @@ import { bellContractor } from '../telegram/bell';
 import { queueStaffNotice, seesFee } from '../telegram/client/pay';
 import { subscriptionToday } from '../../subscription-access';
 import { orgAccessClosed } from './org-closed';
+import { PAGE_INN_LIMITED_TEXT, pageInnLimited } from './inn-limit';
 import { clientIpHash } from './public';
 import { contractorPageBody } from './view';
 
@@ -539,7 +540,11 @@ export const pageForgotRoute = createRoute({
       content: { 'application/json': { schema: PageForgot } },
     },
     404: { description: '«Страница недоступна»', content: error },
-    429: { description: 'Слишком много запросов с этого адреса', content: error },
+    429: {
+      description:
+        'Слишком много запросов с этого адреса (`page_forgot_limit`) или больше 20 разных ИНН с адреса за час (`page_inn_limited`)',
+      content: error,
+    },
   },
 });
 
@@ -561,6 +566,9 @@ export function pageForgotHandler(deps: ApiDeps): RouteHandler<typeof pageForgot
         'page_forgot_limit',
         'Слишком много запросов. Попробуйте позже или спросите код у вашего бухгалтера',
       );
+    }
+    if (await pageInnLimited(c, deps, slug, inn)) {
+      return apiFail(429, 'page_inn_limited', PAGE_INN_LIMITED_TEXT);
     }
     const target = await contractorPageTarget(deps.db, slug, inn);
     if (!target) return unavailable();
