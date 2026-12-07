@@ -507,8 +507,8 @@ export type PublicPageBody = z.infer<typeof PublicPageBody>;
  * Что показать по ссылке: «Страница недоступна» (выключенная, неизвестный ИНН, архив — одинаково),
  * ввод кода, перерыв после неверных кодов, «Страница закрыта» после 5 неверных кодов за сутки (до
  * смены кода, docs/deviations.md п. О-21), «Страница временно недоступна» — доступ организации закрыт
- * по подписке, браузеру с верным кодом (доработки 20.11.2026, блок 4, пункт 4; п. К-24) — или саму
- * страницу.
+ * по подписке, браузеру с верным кодом (доработки 20.11.2026, блок 4, пункт 4; п. К-24), «Слишком много
+ * попыток» — больше 20 разных ИНН с адреса за час, одинаково для любой страницы (П21), — или саму страницу.
  */
 export const PublicPage = z.discriminatedUnion('state', [
   z.object({ state: z.literal('unavailable') }),
@@ -516,6 +516,8 @@ export const PublicPage = z.discriminatedUnion('state', [
   z.object({ state: z.literal('locked'), lockedUntil: z.iso.datetime() }),
   z.object({ state: z.literal('closed') }),
   z.object({ state: z.literal('org_closed') }),
+  // Больше 20 разных ИНН с адреса за час (аудит 06.12.2026, Н-23; ТЗ «Доработки 06.12.2026», П21).
+  z.object({ state: z.literal('too_many') }),
   z.object({ state: z.literal('open'), page: PublicPageBody }),
 ]);
 export type PublicPage = z.infer<typeof PublicPage>;

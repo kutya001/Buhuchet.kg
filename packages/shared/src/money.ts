@@ -1,6 +1,8 @@
 import {
   ACCOUNT_PURPOSES,
   BANK_KINDS,
+  BIK_KINDS,
+  BIK_STATUSES,
   HOLDER_NAME_MAX_LENGTH,
   MONEY_AMOUNT_MAX,
   MONEY_NOTE_MAX,
@@ -29,10 +31,32 @@ export const Banks = z.object({
       byPhone: z.boolean(),
       note: z.string(),
       active: z.boolean(),
+      /** «Код банка в БИК» (аудит 06.12.2026, Н-73). */
+      bikCode: z.string().nullable(),
     }),
   ),
 });
 export type Banks = z.infer<typeof Banks>;
+
+/**
+ * «БИК банков» целиком (аудит 06.12.2026, Н-73; прототип v107): поле БИК счёта организации ищет и
+ * проверяет по нему; закрытые — для «БИК закрыт» и отметки в карточке счёта.
+ */
+export const BikList = z.object({
+  items: z.array(
+    z.object({
+      bik: z.string(),
+      swift: z.string(),
+      kind: z.enum(BIK_KINDS),
+      name: z.string(),
+      address: z.string(),
+      status: z.enum(BIK_STATUSES),
+      successor: z.string().nullable(),
+      bankCode: z.string().nullable(),
+    }),
+  ),
+});
+export type BikList = z.infer<typeof BikList>;
 
 const BankCode = z.string().min(1).max(32);
 /** Номер счёта или кошелька — как ввели, с пробелами; цифры проверяет правило домена. */

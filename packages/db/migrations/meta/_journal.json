@@ -1352,6 +1352,27 @@
       "when": 1796587993465,
       "tag": "0192_admin_platform_audit_s2",
       "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1796587995965,
+      "tag": "0193_page_inn_lead_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1796605752954,
+      "tag": "0194_bik_codes",
+      "breakpoints": true
+    },
+    {
+      "idx": 195,
+      "version": "7",
+      "when": 1796605755454,
+      "tag": "0195_request_access",
+      "breakpoints": true
     }
   ]
 }

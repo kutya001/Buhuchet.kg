@@ -32,6 +32,24 @@ export async function takeRateLimit(
   return { ok: false, reason: row?.outcome === 'busy' ? 'busy' : 'limited' };
 }
 
+/**
+ * Занять место нового значения `item` от `subject`: не больше `limit.max` разных значений за окно
+ * (аудит 06.12.2026, Н-23: страница контрагента — не больше 20 разных ИНН с адреса за час). Значение,
+ * уже встречавшееся в окне, проходит без счёта. Как `takeRateLimit` — на `db`, не в транзакции модуля.
+ * `leaseSeconds` не используется.
+ */
+export async function takeDistinctRateLimit(
+  db: Db,
+  limit: RateLimit,
+  subject: string,
+  item: string,
+): Promise<boolean> {
+  const [row] = await db.execute<{ ok: boolean }>(
+    sql`select app.rate_limit_take_distinct(${limit.kind}, ${subject}, ${item}, ${limit.max}, ${limit.windowSeconds}) as ok`,
+  );
+  return row?.ok === true;
+}
+
 /** Действие закончилось: можно следующее (в счёте за окно оно остаётся). */
 export async function releaseRateLimit(
   db: Db,

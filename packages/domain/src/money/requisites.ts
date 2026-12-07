@@ -1,5 +1,6 @@
 import { applyPhoneMask, formatPhone, maskDigits, phoneProblem } from '../staff/rules';
 import type { PhoneCode, PhoneCodeOption } from '../staff/rules';
+import { bikCheck, type BikEntry } from './bik';
 
 /*
  * Реквизиты для переводов (ТЗ «Моя организация» → «Реквизиты организации для приёма денег», «Профиль
@@ -39,6 +40,8 @@ export interface BankOption {
   /** «Переводы по номеру телефона». */
   byPhone: boolean;
   active: boolean;
+  /** «Код банка в БИК» (3 цифры, только у банков; аудит 06.12.2026, Н-73). */
+  bikCode?: string | null;
 }
 
 /**
@@ -74,6 +77,8 @@ export const REQUISITE_PROBLEMS = [
   'bank_unavailable',
   'account_no_invalid',
   'bik_invalid',
+  'bik_closed',
+  'bik_bank',
   'wallet_no_invalid',
   'invalid_phone',
   'phone_banks_required',
@@ -85,6 +90,8 @@ export const REQUISITE_MESSAGES: Record<RequisiteProblem, string> = {
   bank_unavailable: 'Этого банка или кошелька нет среди действующих в справочнике',
   account_no_invalid: 'Счёт — 16 цифр',
   bik_invalid: 'БИК — 6 цифр',
+  bik_closed: 'БИК закрыт',
+  bik_bank: 'Банк не совпадает с банком этого БИК в справочнике НБКР',
   wallet_no_invalid: 'Введите номер: не меньше 6 цифр',
   invalid_phone: 'Введите номер полностью',
   phone_banks_required: 'Отметьте хотя бы один банк или кошелёк',
@@ -116,6 +123,11 @@ export function requisiteProblems(
   banks: readonly BankOption[],
   codes: readonly PhoneCode[],
   keep: readonly string[] = [],
+  /**
+   * Справочник «БИК банков» (аудит 06.12.2026, Н-73; прототип v107 `bikCheck`): закрытый БИК не
+   * сохраняется, банк найденного БИК с провайдером — только его провайдер. Не передан — только вид БИК.
+   */
+  biks?: readonly BikEntry[],
 ): { problem: RequisiteProblem; field: RequisiteField }[] {
   const allowed = new Set(bankChoices(banks, input.kind, keep).map((b) => b.code));
   const problems: { problem: RequisiteProblem; field: RequisiteField }[] = [];
@@ -128,6 +140,13 @@ export function requisiteProblems(
     if (owner === 'org') {
       if (digits < ACCOUNT_NO_DIGITS) add('account_no_invalid', 'accountNo');
       if (!/^\d{6}$/.test(input.bik ?? '')) add('bik_invalid', 'bik');
+      else if (biks) {
+        const check = bikCheck(biks, banks, input.bik);
+        if (check.error === 'bik_closed') add('bik_closed', 'bik');
+        else if (check.provider && input.bankCode && check.provider.code !== input.bankCode) {
+          add('bik_bank', 'bankCode');
+        }
+      }
     } else if (digits < WALLET_NO_MIN_DIGITS) {
       add('wallet_no_invalid', 'accountNo');
     }
@@ -148,8 +167,9 @@ export function requisiteProblem(
   banks: readonly BankOption[],
   codes: readonly PhoneCode[],
   keep: readonly string[] = [],
+  biks?: readonly BikEntry[],
 ): { problem: RequisiteProblem; field: RequisiteField } | null {
-  return requisiteProblems(input, owner, banks, codes, keep)[0] ?? null;
+  return requisiteProblems(input, owner, banks, codes, keep, biks)[0] ?? null;
 }
 
 /**

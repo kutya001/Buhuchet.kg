@@ -13,6 +13,7 @@ import type { MeResponse } from '@buhuchet/shared';
 import { describe, expect, it } from 'vitest';
 import {
   addActions,
+  appPathRedirect,
   lockedMe,
   MODULES,
   moduleDesc,
@@ -585,5 +586,28 @@ describe('подписка в оболочке', () => {
     const admin = { ...withSub(false, sub('overdue', true)), employee: null };
     expect(subLock(admin)).toBeNull();
     expect(lockedMe(withSub(true, sub('active'))).modules).toEqual(['home', 'cps', 'org']);
+  });
+});
+
+describe('appPathRedirect — перенаправление адреса программы при загрузке страницы (аудит 06.12, Н-60)', () => {
+  it('/app и /app/ — первый модуль меню; без модулей — никуда', () => {
+    expect(appPathRedirect(me(), '/app')).toBe('/app/home/today');
+    expect(appPathRedirect(me(), '/app/?x=1')).toBe('/app/home/today');
+    expect(appPathRedirect(me({ modules: [] }), '/app')).toBeNull();
+  });
+
+  it('модуль не из меню и неизвестная вкладка — как у страницы модуля; известный адрес — без перехода', () => {
+    expect(appPathRedirect(me(), '/app/nope')).toBe('/app/home/today');
+    expect(appPathRedirect(me(), '/app/reports/week/x')).toEqual(
+      (resolveAppRoute(me(), 'reports', ['week', 'x']) as { redirect: string }).redirect,
+    );
+    expect(appPathRedirect(me(), '/app/reports/overdue?q=1#reports/1')).toBeNull();
+  });
+
+  it('битый % в адресе не роняет макет; адрес не из /app и пустой — без перехода', () => {
+    expect(() => appPathRedirect(me(), '/app/%E0%A4%A/x')).not.toThrow();
+    expect(appPathRedirect(me(), '/login')).toBeNull();
+    expect(appPathRedirect(me(), '/application/x')).toBeNull();
+    expect(appPathRedirect(me(), null)).toBeNull();
   });
 });

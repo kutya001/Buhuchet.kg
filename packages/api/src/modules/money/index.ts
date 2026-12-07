@@ -3,6 +3,8 @@ import { createModuleApp } from '../../module';
 import {
   banksHandler,
   banksRoute,
+  bikHandler,
+  bikRoute,
   createOrgAccountHandler,
   createOrgAccountRoute,
   createWalletHandler,
@@ -45,6 +47,7 @@ import {
 export function moneyModule(deps: ApiDeps) {
   return createModuleApp()
     .openapi(banksRoute, banksHandler(deps))
+    .openapi(bikRoute, bikHandler(deps))
     .openapi(orgAccountsRoute, orgAccountsHandler(deps))
     .openapi(createOrgAccountRoute, createOrgAccountHandler(deps))
     .openapi(updateOrgAccountRoute, updateOrgAccountHandler(deps))

@@ -816,11 +816,14 @@ export function ConfirmDialog({
   cancel,
   danger = false,
   onConfirm,
+  children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   text: ReactNode;
+  /** Под пояснением — свой блок окна (например, чаты Telegram в «Сменить код», аудит 06.12, Н-24). */
+  children?: ReactNode;
   /** Надпись кнопки действия; по умолчанию «Подтвердить». */
   ok?: string;
   /**
@@ -851,6 +854,7 @@ export function ConfirmDialog({
       })}
     >
       <p className="m-0 leading-[1.55] text-muted">{text}</p>
+      {children}
     </Modal>
   );
 }

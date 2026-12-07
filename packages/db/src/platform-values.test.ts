@@ -150,6 +150,33 @@ describe.skipIf(!databaseAvailable())('Справочники платформы
     });
   });
 
+  it('«БИК банков» (аудит 06.12, Н-73): без закрытых, банк — провайдер, столбцы как в прототипе, плитка', async () => {
+    const items = (refDB as { dictionaries: { bik: { items: { bik: string; status: string }[] } } })
+      .dictionaries.bik.items;
+    const open = items.filter((x) => x.status !== 'Закрыт');
+    expect(open.length).toBeLessThan(items.length);
+    const page = await inOrg((tx) => listPlatformDictPage(tx, 'bik', query(), t, TODAY));
+    expect(page.total).toBe(open.length);
+    expect(page.rows.find((r) => r.id === '103003')).toBeUndefined();
+    const optima = page.rows.find((r) => r.id === '109018')!;
+    expect(Object.keys(optima.values)).toEqual(ORG_DICT_COLUMNS.bik.map((c) => c.key));
+    expect(optima.values).toMatchObject({
+      bik: '109018',
+      bank: 'Optima Bank',
+      status: 'Активный',
+      address: 'г.Бишкек, ул. Киевская, 104/1',
+    });
+    // Статус в файле НБКР не указан — пустой, в окне ячейка «—».
+    expect(page.rows.find((r) => r.id === '109026')!.values.status).toBe('');
+    // НБКР — не банк-провайдер: банк пустой.
+    expect(page.rows.find((r) => r.id === '101001')!.values.bank).toBe('');
+    const tiles = (await inOrg((tx) => platformDictTiles(tx, t, TODAY))).flatMap((g) => g.tabs);
+    expect(tiles.find((x) => x.id === 'bik')).toMatchObject({
+      tab: 'БИК банков',
+      count: open.length,
+    });
+  });
+
   it('календарь — текущий год по дате, тип словами; категории задач вместе с причинами изменения срока', async () => {
     const calendar = await inOrg((tx) => listPlatformDictPage(tx, 'calendar', query(), t, TODAY));
     expect(calendar.rows.every((r) => r.values.d!.startsWith('2026-'))).toBe(true);

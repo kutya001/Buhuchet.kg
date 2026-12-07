@@ -1,0 +1,27 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs"],
+      "project": ["scripts/*.mjs"]
+    },
+    "apps/web": {
+      "entry": ["app/**/*.{ts,tsx}", "proxy.ts", "instrumentation.ts"],
+      "project": ["**/*.{ts,tsx}"]
+    },
+    "apps/worker": {
+      "entry": ["src/index.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/*": {
+      "entry": ["src/index.ts"],
+      "project": ["src/**/*.ts", "src/**/*.tsx"]
+    },
+    "packages/db": {
+      "entry": ["src/index.ts", "src/scripts/*.ts", "src/seed/index.ts", "drizzle.config.ts"],
+      "project": ["src/**/*.ts"]
+    }
+  },
+  "ignore": ["e2e/**", "spec/**"],
+  "ignoreDependencies": ["tailwindcss", "server-only", "next"]
+}

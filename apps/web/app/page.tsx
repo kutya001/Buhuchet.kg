@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { SESSION_COOKIES } from '../src/auth/return-to';
 import { Landing } from '../src/landing/landing';
 import { demoScreens, LANDING_VERSION } from '../src/landing/landing-data';
+import { PageTexts } from '../src/l10n/page-texts-server';
 import { getT } from '../src/l10n/server';
 import { canEnter } from '../src/shell/modules';
 import { loadMe, requestNow } from '../src/shell/server';
@@ -52,14 +53,16 @@ export default async function HomePage() {
   const today = bishkekDate(new Date(requestNow()));
   const { numbers, codes, videos } = await landingDicts();
   return (
-    <Landing
-      screens={demoScreens(today)}
-      numbers={numbers}
-      codes={codes}
-      videos={videos}
-      today={today}
-      stand={siteInfo().env === 'staging'}
-      version={LANDING_VERSION}
-    />
+    <PageTexts page="landing">
+      <Landing
+        screens={demoScreens(today)}
+        numbers={numbers}
+        codes={codes}
+        videos={videos}
+        today={today}
+        stand={siteInfo().env === 'staging'}
+        version={LANDING_VERSION}
+      />
+    </PageTexts>
   );
 }

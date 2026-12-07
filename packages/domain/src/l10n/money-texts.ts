@@ -51,6 +51,41 @@ export const MONEY_TEXTS = {
   },
   'money.org.field.bank': { ru: 'Банк', section: S },
   'money.org.field.bik': { ru: 'БИК', section: S },
+  // Справочник «БИК банков» в счёте организации (аудит 06.12.2026, Н-73; прототип v107–v108 core/bik.js)
+  'money.org.field.bik_hint': {
+    ru: 'Введите 6 цифр или часть названия банка, филиала или города и выберите из списка. Банк и филиал определятся сами',
+    section: S,
+  },
+  'money.org.field.bik_placeholder': { ru: 'БИК или название: «Бакай Ош»', section: S },
+  'money.org.bank_by_bik': { ru: '— определится по БИК —', section: S },
+  'money.org.bank_pick': { ru: '— выберите банк —', section: S },
+  'money.bik.head_office': { ru: 'головной офис', section: S },
+  'money.bik.more': { ru: 'Показаны {n} из {total}: уточните запрос', section: S },
+  'money.bik.none_digits': { ru: 'БИК с такими цифрами нет в справочнике НБКР', section: S },
+  'money.bik.none_text': {
+    ru: 'Ничего не найдено: попробуйте часть названия, например «Бакай» или «Ош»',
+    section: S,
+  },
+  'money.bik.substitute': { ru: 'Подставить {bik}', section: S },
+  'money.bik.no_provider': {
+    ru: 'Банк этого БИК не связан с «Банковскими провайдерами»: выберите его вручную',
+    section: S,
+  },
+  'money.bik.unknown': {
+    ru: 'БИК не найден в справочнике НБКР. Проверьте код или выберите банк вручную',
+    section: S,
+  },
+  'money.bik.restricted': {
+    ru: 'У БИК статус «{status}» в справочнике НБКР: платежи через него могут не пройти. Сохранить можно',
+    section: S,
+  },
+  'money.bik.closed_next': { ru: 'БИК закрыт, новый — {bik}', section: S },
+  'money.bik.account_other': {
+    ru: 'Счёт, похоже, другого банка: первые три цифры счёта не совпадают с кодом банка в БИК. Сохранить можно',
+    section: S,
+  },
+  'money.bik.mark_closed': { ru: 'БИК закрыт', section: S },
+  'money.bik.mark_unknown': { ru: 'БИК не из справочника', section: S },
   'money.org.field.account': { ru: 'Расчётный счёт', section: S },
   'money.org.field.holder_hint': {
     ru: 'Так, как его видит отправитель в приложении банка, например «ОсОО Ахти»',
@@ -140,6 +175,8 @@ export const MONEY_TEXTS = {
   'err.bank_unavailable': { ru: REQUISITE_MESSAGES.bank_unavailable, section: E },
   'err.account_no_invalid': { ru: REQUISITE_MESSAGES.account_no_invalid, section: E },
   'err.bik_invalid': { ru: REQUISITE_MESSAGES.bik_invalid, section: E },
+  'err.bik_closed': { ru: REQUISITE_MESSAGES.bik_closed, section: E },
+  'err.bik_bank': { ru: REQUISITE_MESSAGES.bik_bank, section: E },
   'err.wallet_no_invalid': { ru: REQUISITE_MESSAGES.wallet_no_invalid, section: E },
   'err.phone_banks_required': { ru: REQUISITE_MESSAGES.phone_banks_required, section: E },
   'err.invalid_phone': { ru: REQUISITE_MESSAGES.invalid_phone, section: E },
