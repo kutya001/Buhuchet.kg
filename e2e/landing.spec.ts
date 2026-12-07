@@ -322,7 +322,7 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await page.unroute('**/api/leads');
   });
 
-  test('(лендинг, демо) «Посмотреть на демо-организацию»: программа с полосой «Демо-версия…»; изменения — без единого запроса к серверу и только в этом браузере; «Оставить заявку» в полосе — форма на лендинге', async ({
+  test('(лендинг, демо) «Посмотреть на демо-организацию»: программа с полосой «Демо-версия…»; изменения — без единого запроса к серверу, только в этой странице и до её обновления (Н-26); «Оставить заявку» в полосе — форма на лендинге', async ({
     page,
     browser,
   }) => {
@@ -344,9 +344,8 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     // Новый контрагент и отчёт «Сдан» — данными самой демо-версии (те же записи, что сохраняют её формы):
     // формы прототипа проверяет его репозиторий, здесь — что всё остаётся в браузере гостя.
     // Данные демо-версии — переменные её скрипта (`const CPS`, `let TODAY`), а не свойства `window`:
-    // их видит только выражение, выполненное в странице. Сохраняет сразу `dbSave()` (как при уходе со
-    // страницы), а не `dbSoon()` с таймером 0,7 с: снимок данных — около 2,4 млн знаков, и под нагрузкой CI
-    // таймер и запись не успевали за 5 с ожидания (docs/typical-mistakes.md № 103).
+    // их видит только выражение, выполненное в странице. `dbSave()` — запись, как при уходе со страницы:
+    // в песочнице хранилища нет, она не удаётся молча, без сообщения гостю.
     const made = await page
       .evaluate(
         `(() => {
@@ -360,23 +359,29 @@ test.describe('Этап 3: лендинг для гостей (задача #165
       )
       .catch(() => false);
     expect(made).toBe(true);
-    await expect
-      .poll(() =>
-        // Ответ — да или нет, а не весь снимок: строка в 2,4 млн знаков на каждую попытку ожидания
-        // занимает страницу и сам тест.
-        page.evaluate(() => (localStorage.getItem('budemo.temdb') ?? '').includes('Сквозная демо')),
-      )
-      .toBe(true);
-    // Хранилище демо-версии — свои ключи budemo.*, не ключи программы.
+    await page.evaluate(() => {
+      window.location.hash = '#cps';
+    });
+    await expect(page.getByText('ОсОО «Сквозная демо»').first()).toBeVisible();
+    // Демо — в песочнице без своего адреса (аудит 06.12.2026, Н-26, docs/deviations.md п. Э-5): для
+    // браузера это чужой сайт, хранилище программы ему недоступно, а правки гостя живут до обновления.
+    expect(await page.evaluate(() => self.origin)).toBe('null');
     expect(
-      await page.evaluate(() => Object.keys(localStorage).filter((k) => !k.startsWith('budemo.'))),
-    ).toEqual([]);
+      await page.evaluate(() => {
+        try {
+          return Object.keys(localStorage).length;
+        } catch {
+          return 'нет доступа';
+        }
+      }),
+    ).toBe('нет доступа');
     await page.reload();
     await expect(strip).toBeVisible();
     await page.evaluate(() => {
       window.location.hash = '#cps';
     });
-    await expect(page.getByText('ОсОО «Сквозная демо»').first()).toBeVisible();
+    await expect(page.locator('#demo-strip')).toBeVisible();
+    await expect(page.getByText('ОсОО «Сквозная демо»')).toHaveCount(0);
     // Ни одного запроса к серверу, кроме самого файла демо-версии при обновлении страницы.
     expect(requests.filter((u) => !/\/demo$/.test(new URL(u).pathname))).toEqual([]);
 
@@ -407,6 +412,9 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     for (const rule of ["default-src 'none'", "connect-src 'none'", "form-action 'none'"]) {
       expect(csp.split('; ')).toContain(rule);
     }
+    // Песочница без своего адреса (аудит 06.12.2026, Н-26).
+    expect(csp).toMatch(/(^|; )sandbox allow-scripts[ ;]/);
+    expect(csp).not.toContain('allow-same-origin');
     expect(demo.headers()['x-robots-tag']).toBe('noindex, nofollow');
     expect(await demo.text()).toContain('var BU_DEMO=');
     const landing = await (await request.get('/')).text();

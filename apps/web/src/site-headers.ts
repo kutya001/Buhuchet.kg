@@ -28,6 +28,12 @@ export const SETPASS_HEADERS = [
  * Всё нужное демо-версии встроено в файл (скрипты, стили, шрифты, чтение PDF), поэтому сайт отдаёт его
  * с запретом загружать что-либо извне: ни запросов (`connect-src 'none'`), ни внешних скриптов, картинок,
  * шрифтов и форм — отправить данные некуда даже по ошибке, — и без индексации поисковиками.
+ *
+ * `sandbox` без `allow-same-origin` (аудит 06.12.2026, Н-26): демо лежит на том же адресе, что и
+ * программа, но браузер считает его чужим сайтом без адреса — его скрипт не откроет окно программы с
+ * cookie вошедшего и не прочитает её хранилище. Скрипты, новые вкладки (ссылки на законы), скачивание
+ * и окна `alert` разрешены. Хранилище браузера демо недоступно: правки гостя живут до обновления
+ * страницы (docs/deviations.md п. Э-5).
  */
 export const DEMO_PATHS = ['/demo', '/demo.html'] as const;
 export const DEMO_CSP = [
@@ -40,6 +46,7 @@ export const DEMO_CSP = [
   "form-action 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",
+  'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals',
 ].join('; ');
 export const DEMO_HEADERS = [
   ...SECURITY_HEADERS.filter((h) => h.key !== 'Content-Security-Policy'),
