@@ -49,6 +49,16 @@ export function subFieldError(
   return on && field && field in fields ? { [field]: message } : null;
 }
 
+/**
+ * Поля блока «Подписка» окна «Новая организация»: ещё не правили — значения по умолчанию; правили до
+ * прихода видов подписок — пустой «Вид подписки» дополняется видом по умолчанию, когда виды пришли
+ * (иначе «Создать» отказывал бы «Выберите действующий вид подписки»; аудит 06.12, этап 3, поток С).
+ */
+export function subNewOrgValues<T extends { planId: string }>(stored: T | null, initial: T): T {
+  if (!stored) return initial;
+  return stored.planId ? stored : { ...stored, planId: initial.planId };
+}
+
 /** Предел памяти: нет предела — «∞» (только демо-организация; без подписки — «из 2 ГБ» с сервера). */
 export const subGbLimit = (bytes: number | null) => (bytes === null ? '∞' : subGb(bytes));
 

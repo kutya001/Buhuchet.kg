@@ -6,6 +6,7 @@ import {
   localGridPage,
   subConfigText,
   subFieldError,
+  subNewOrgValues,
   subGb,
   subGbLimit,
   subHistoryText,
@@ -294,5 +295,24 @@ describe('subFieldError: отказ сервера по полю блока «П
     expect(subFieldError(false, values, 'seats', 'x')).toBeNull();
     expect(subFieldError(true, values, null, 'x')).toBeNull();
     expect(subFieldError(true, values, 'inn', 'x')).toBeNull();
+  });
+});
+
+describe('subNewOrgValues: блок «Подписка» окна «Новая организация»', () => {
+  const initial = { planId: 'm1', seats: '10' };
+  it('поля не правили — значения по умолчанию', () => {
+    expect(subNewOrgValues(null, initial)).toBe(initial);
+  });
+  it('«Пакет» правили до прихода видов подписок — вид дополняется видом по умолчанию', () => {
+    expect(subNewOrgValues({ planId: '', seats: '20' }, initial)).toEqual({
+      planId: 'm1',
+      seats: '20',
+    });
+  });
+  it('выбранный вид не заменяется; видов ещё нет — вид пустой', () => {
+    expect(subNewOrgValues({ planId: 'y1', seats: '20' }, initial).planId).toBe('y1');
+    expect(subNewOrgValues({ planId: '', seats: '20' }, { ...initial, planId: '' }).planId).toBe(
+      '',
+    );
   });
 });
