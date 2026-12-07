@@ -36,7 +36,7 @@ updates:
       npm-minor-patch:
         update-types: [minor, patch]
     ignore:
-      # Node.js 22 (engines, .nvmrc): типы Node 23+ не к нашей версии.
+      # Node.js 24 (engines, .nvmrc): типы Node 25+ не к нашей версии.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
       # TypeScript 5.9 — решение docs/decisions.md п. 2 (typescript-eslint не поддерживает TS 7).
