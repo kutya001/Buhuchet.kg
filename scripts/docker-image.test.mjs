@@ -136,6 +136,22 @@ test('engines корня и сайта одинаковы и включают No
   assert.ok(major >= Number(range[1]) && major < Number(range[2]), `${major} вне ${root}`);
 });
 
+// Аудит 06.12.2026, Н-76 (docs/decisions.md п. Ф-20): при смене версии Node.js ни одно место не остаётся на старой.
+test('все образы node:<N>, цель сборки исполнителя и типы @types/node — той же версии, что .nvmrc', () => {
+  const major = read('.nvmrc').trim().replace(/^v/, '').split('.')[0];
+  const images = [...read('Dockerfile').matchAll(/^FROM\s+node:(\d+)\b/gim)].map((m) => m[1]);
+  assert.ok(images.length >= 3, 'в Dockerfile меньше трёх образов node:<N>');
+  assert.deepEqual([...new Set(images)], [major]);
+  assert.match(read('apps/worker/tsup.config.ts'), new RegExp(`target:\\s*'node${major}'`));
+  const types = /'@types\/node':\s*\^?(\d+)\./.exec(read('pnpm-workspace.yaml'));
+  assert.ok(types, 'в каталоге pnpm-workspace.yaml нет @types/node');
+  assert.equal(types[1], major);
+  assert.match(
+    JSON.parse(read('package.json')).devDependencies['@types/node'],
+    new RegExp(`^\\^${major}\\.`),
+  );
+});
+
 // Аудит 06.12.2026, Н-64: PostgreSQL на VPS — с настройками под память сервера, а не по умолчанию
 // (128 МБ кеша, план под вращающийся диск); размер меняется переменными PG_* (docs/migration-vps.md).
 test('PostgreSQL в docker-compose.prod.yml настроен под сервер', () => {

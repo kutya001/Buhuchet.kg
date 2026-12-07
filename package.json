@@ -4,7 +4,7 @@
   "description": "Buhuchet.kg — рабочий продукт",
   "packageManager": "pnpm@10.28.0",
   "engines": {
-    "node": ">=22.18 <23"
+    "node": ">=24.11 <25"
   },
   "type": "module",
   "scripts": {
@@ -42,7 +42,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.65.2",
-    "@types/node": "^22.20.7",
+    "@types/node": "^24.19.4",
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",

@@ -7,7 +7,7 @@
 
 ## Быстрый старт
 
-Нужны Node.js 22, pnpm 10 (`corepack enable`) и Docker.
+Нужны Node.js 24, pnpm 10 (`corepack enable`) и Docker.
 
 ```sh
 pnpm install
