@@ -26,6 +26,11 @@ const config: NextConfig = {
   // включён в Next.js по умолчанию и без входа скачивает, разбирает и складывает на диск картинки сайта —
   // отключён (docs/decisions.md п. О-86).
   images: { unoptimized: true },
+  // `next dev` с версии 16.5.0 сам пишет в рабочую папку файл `apps/web/AGENTS.md`: «правила для ИИ-агентов»
+  // и просьбу выполнять напоминания об обновлении Next.js. Правила агентам у нас дают только свои CLAUDE.md
+  // и скиллы, обновления приходят только через Dependabot — отключено (docs/decisions.md п. О-87).
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     return [
       { source: SITE_PAGES, headers: SECURITY_HEADERS },
