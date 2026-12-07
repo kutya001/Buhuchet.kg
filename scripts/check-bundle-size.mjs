@@ -12,8 +12,9 @@
 // На Vercel с Next.js 16.5 его переходник («Applying modifyConfig from Vercel») включает неизменяемые файлы
 // сборки, и части скрипта лежат в apps/web/.next/static/immutable/chunks (стенд отдаёт их по адресам
 // /_next/static/immutable/chunks/…), а папки apps/web/.next/static/chunks нет (выкладка стенда после #427,
-// 07.12.2026). Проверка ищет обе; не нашла ни одной — на Vercel пишет предупреждение с содержимым .next и
-// не останавливает выкладку: порог у каждого PR проверяет сборка в docker-e2e (docs/typical-mistakes.md № 129).
+// 07.12.2026). Проверка ищет обе; частей нет ни в одной — на Vercel пишет предупреждение с содержимым .next и
+// не останавливает выкладку: порог проверяют сборка в docker-e2e у PR и ночной прогон main
+// (docs/typical-mistakes.md № 129).
 //
 // Запуск: node scripts/check-bundle-size.mjs [папка частей скрипта].
 
@@ -48,16 +49,17 @@ export function measure(dir) {
     .sort((a, b) => b.gzip - a.gzip);
 }
 
-/** Первая существующая папка из списка (пути — от `root`); `null` — ни одной нет. */
-export function findChunksDir(root, candidates, exists = existsSync) {
+/** Первая папка из списка (пути — от `root`), где есть части скрипта; `null` — ни в одной.
+ * Пустую папку пропускает: на Vercel переходник может оставить пустую `.next/static/chunks` (№ 129). */
+export function findChunksDir(root, candidates) {
   for (const c of candidates) {
     const dir = path.resolve(root, c);
-    if (exists(dir)) return dir;
+    if (existsSync(dir) && chunkFiles(dir).length > 0) return dir;
   }
   return null;
 }
 
-/** Что делать, если папки частей скрипта нет: на Vercel — предупредить, иначе (CI, Docker) — ошибка. */
+/** Что делать, если частей скрипта нет ни в одной папке: на Vercel — предупредить, иначе (CI, Docker) — ошибка. */
 export function missingDirOutcome(env, explicitDir) {
   return env.VERCEL && !explicitDir ? 'warn' : 'fail';
 }
@@ -95,18 +97,16 @@ function main() {
       const seen = existsSync(dist) ? readdirSync(dist).join(', ') : 'папки нет';
       console.warn(
         `check-bundle-size: на Vercel частей скрипта нет ни в одной из папок (${where}); в apps/web/.next: ${seen}. ` +
-          'Порог не проверен здесь — его проверяет сборка в docker-e2e у PR (Н-59, typical-mistakes № 129).',
+          'Порог не проверен здесь — его проверяют сборка в docker-e2e у PR и ночной прогон main (Н-59, typical-mistakes № 129).',
       );
       return;
     }
-    console.error(`check-bundle-size: нет папки частей скрипта (${where}) — сначала next build`);
+    console.error(
+      `check-bundle-size: нет частей скрипта ни в одной из папок (${where}) — сначала next build`,
+    );
     process.exit(1);
   }
   const sizes = measure(dir);
-  if (sizes.length === 0) {
-    console.error(`check-bundle-size: в ${dir} нет частей скрипта — сборка не прошла?`);
-    process.exit(1);
-  }
   const total = sizes.reduce((sum, s) => sum + s.gzip, 0);
   console.log(
     `check-bundle-size: ${sizes.length} частей, всего ${kb(total)} после gzip; крупнейшие: ` +
