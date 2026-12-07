@@ -189,6 +189,27 @@ describe.skipIf(!databaseAvailable())('доступ закрыт по подпи
     expect((await apiRequest(app, 'GET', '/api/auth/me', cookie)).status).toBe(200);
   });
 
+  // Справочник с ETag (аудит 06.12, Н-63): закрытой организации — 403, а не 304 по старому ETag из кеша
+  // браузера. Держит порядок слоёв: проверка сеанса и подписки стоит до кеша справочников (ревью сборки
+  // этапа 3 аудита).
+  it('справочник с If-None-Match у закрытой организации — 403, а не 304', async () => {
+    const other = await login('acc-b');
+    expect(other.status).toBe(200);
+    const otherCookie = other.headers.get('set-cookie')!.split(';')[0]!;
+    const fresh = await apiRequest(app, 'GET', '/api/report-types', otherCookie);
+    expect(fresh.status).toBe(200);
+    const etag = fresh.headers.get('etag');
+    expect(etag).toBeTruthy();
+    const owner = await login('owner-a');
+    const cookie = owner.headers.get('set-cookie')!.split(';')[0]!;
+    const res = await app.request('/api/report-types', {
+      headers: { cookie, 'if-none-match': etag! },
+    });
+    expect(res.status).toBe(403);
+    expect(res.headers.get('etag')).toBeNull();
+    expect((await errorOf(res)).code).toBe('sub_closed_owner');
+  });
+
   it('другая организация и администратор платформы — не задеты; демо не закрывается', async () => {
     expect((await login('acc-b')).status).toBe(200);
     const admin = await login('platform-admin');

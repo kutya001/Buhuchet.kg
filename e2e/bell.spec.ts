@@ -14,7 +14,7 @@ import { newContractor } from './reports';
 // Колокольчик уведомлений (доработки 16.11.2026, блок 3; прототип v123 `ui/bell-panel.js`): число
 // непросмотренных, панель «Уведомления», «просмотрено» и «прочитано» на всех устройствах человека,
 // переход по строке. Что попадает в колокольчик и кому — тесты пакетов потока Т
-// (`packages/api/src/modules/telegram/bell.test.ts`, `packages/db/src/telegram-bell.test.ts`).
+// (`packages/api/src/modules/telegram/bell.test.ts`, `packages/db/src/telegram/telegram-bell.test.ts`).
 //
 // Оба теста проверяют ПК и телефон сразу: второе устройство — свой контекст браузера с размером
 // другого проекта, поэтому на проекте телефона они не повторяются.

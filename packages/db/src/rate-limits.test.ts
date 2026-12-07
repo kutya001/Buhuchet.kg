@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { withUserContext } from './auth';
+import { withUserContext } from './auth/auth';
 import { createDb } from './client';
 import {
   IDLE_IN_TRANSACTION_TIMEOUT_MS,

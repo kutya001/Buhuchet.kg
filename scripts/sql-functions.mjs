@@ -78,6 +78,17 @@ function definitionAt(text, start) {
   return rest.slice(0, end < 0 ? rest.length : end);
 }
 
+/**
+ * Обращение к контексту входа: организация, пользователь или «администратор платформы» (`app.is_platform_admin()`
+ * сам читает `app.current_user_id()`; ревью сборки этапа 3 аудита 06.12).
+ */
+const CONTEXT_CALL = /app\.(current_org_id|current_user_id|is_platform_admin)\(\)/i;
+
+/** Почему у функции с повышенными правами нет обращения к контексту — пишется в реестр рядом с «нет». */
+export const NO_CONTEXT_NOTES = {
+  'app.lead_flood_take': 'заявка с лендинга без входа: общий предел на все адреса',
+};
+
 /** Функции после всех миграций: имя → { migration, definer, guard }. */
 export function functionsFromMigrations(files) {
   // имя → число параметров → определение: перегрузки (`app.lead_submit`) живут и удаляются по одной
@@ -113,7 +124,7 @@ export function functionsFromMigrations(files) {
           seq: seq++,
           migration: name.replace(/\.sql$/, ''),
           definer: /security\s+definer/i.test(def),
-          guard: /app\.current_(org|user)_id\(\)/i.test(def),
+          guard: CONTEXT_CALL.test(def),
         });
       }
       if (sigs.size) byArgs.set(e.fn, sigs);
@@ -146,13 +157,13 @@ export function renderRegistry(live, tests) {
     '',
     'Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).',
     '',
-    `Функций: ${rows.length}; с повышенными правами (SECURITY DEFINER): ${definer.length}, из них без обращения к контексту входа (\`app.current_org_id()\` / \`app.current_user_id()\`): ${noGuard} — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: ${noTest} (их проверяют тесты методов API, которые функцию используют).`,
+    `Функций: ${rows.length}; с повышенными правами (SECURITY DEFINER): ${definer.length}, из них без обращения к контексту входа (\`app.current_org_id()\` / \`app.current_user_id()\` / \`app.is_platform_admin()\`): ${noGuard} — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: ${noTest} (их проверяют тесты методов API, которые функцию используют).`,
     '',
     '| Функция | Модуль | Последнее определение | Права | Обращается к контексту | Тесты |',
     '| --- | --- | --- | --- | --- | --- |',
     ...rows.map(
       (r) =>
-        `| \`${r.fn}\` | ${r.module} | ${r.migration} | ${r.definer ? 'definer' : 'invoker'} | ${r.definer ? (r.guard ? 'да' : 'нет') : '—'} | ${r.tests.length ? r.tests.map((t) => `\`${t}\``).join(', ') : 'нет'} |`,
+        `| \`${r.fn}\` | ${r.module} | ${r.migration} | ${r.definer ? 'definer' : 'invoker'} | ${r.definer ? (r.guard ? 'да' : NO_CONTEXT_NOTES[r.fn] ? `нет — ${NO_CONTEXT_NOTES[r.fn]}` : 'нет') : '—'} | ${r.tests.length ? r.tests.map((t) => `\`${t}\``).join(', ') : 'нет'} |`,
     ),
     '',
   ];

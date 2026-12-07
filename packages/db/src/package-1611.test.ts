@@ -6,9 +6,9 @@ import {
 } from '@buhuchet/domain';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { withUserContext } from './auth';
+import { withUserContext } from './auth/auth';
 import { withOrgContext } from './context';
-import { createContractor, type ContractorFields } from './contractors';
+import { createContractor, type ContractorFields } from './contractors/contractors';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import {
   bellNotifications,

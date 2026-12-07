@@ -58,6 +58,23 @@ DROP FUNCTION IF EXISTS app.lead_pair(uuid);
   assert.equal(gone.size, 0);
 });
 
+test('проверка «администратор платформы» — тоже обращение к контексту; причина «нет» — в реестре (Н-77)', () => {
+  const live = functionsFromMigrations([
+    {
+      name: '0001_a.sql',
+      text: `CREATE FUNCTION app.admin_x() RETURNS int LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN IF NOT app.is_platform_admin() THEN RAISE EXCEPTION 'нет'; END IF; RETURN 1; END $$;
+CREATE FUNCTION app.lead_flood_take(p_max integer, p_window_seconds integer) RETURNS boolean
+  LANGUAGE sql SECURITY DEFINER AS $$ select true $$;`,
+    },
+  ]);
+  assert.equal(live.get('app.admin_x').guard, true);
+  assert.match(
+    renderRegistry(live, new Map()),
+    /`app\.lead_flood_take` .*\| нет — заявка с лендинга без входа/,
+  );
+});
+
 test('модуль — по первому совпадению: частное правило раньше общего (Н-77)', () => {
   assert.equal(moduleOf('app.admin_dict_rows'), 'platform-dicts');
   assert.equal(moduleOf('app.admin_leads'), 'admin');

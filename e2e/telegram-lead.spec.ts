@@ -10,7 +10,7 @@ import { IP_CERT, leadDocsDraft, leadDocsFields } from './lead-docs';
 // Одобрить» и отказ в Telegram. Сообщение «Организация создана» с кнопкой «Задать пароль» бот шлёт
 // только у сайта по https (кнопка-ссылка), а сквозные тесты идут по http: саму страницу по ссылке, пароль
 // и вход проверяют тесты API (packages/api/src/modules/telegram/lead-link.test.ts) и базы
-// (packages/db/src/lead-telegram.test.ts).
+// (packages/db/src/telegram/lead-telegram.test.ts).
 
 type Texts = Record<string, string>;
 

@@ -2,7 +2,11 @@ import { DM_COLUMN_TYPES, DM_MODULES, DM_PARAM_TYPES, PERMISSIONS } from '@buhuc
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../client';
-import { dmParamDefsOf, type DmTemplateColumn, type DmTemplateParam } from '../datamart-output';
+import {
+  dmParamDefsOf,
+  type DmTemplateColumn,
+  type DmTemplateParam,
+} from '../datamart/datamart-output';
 import { dmTemplateSql, dmTemplates } from '../schema';
 import { DM_BUILTIN_SQL } from './datamart-templates';
 import type { SeedOptions, SeedReport } from './platform';

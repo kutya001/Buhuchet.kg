@@ -11,7 +11,7 @@ import {
 } from '@buhuchet/domain';
 import { and, eq, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from './client';
-import { FEE_DEBT, feeDebtTable, feeLedgers } from './fees';
+import { FEE_DEBT, feeDebtTable, feeLedgers } from './fees/fees';
 import {
   selectListExport,
   selectListPage,
