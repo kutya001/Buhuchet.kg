@@ -3,11 +3,18 @@ import { welcomeSeenState } from './page-help';
 
 const DESKTOP = { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } };
 const MOBILE = { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } };
+/**
+ * Файлы тестов — только `e2e/<имя>.spec.ts`, без подпапок: столько же видит раскладка по машинам CI
+ * (scripts/e2e-shard.mjs), иначе тест в подпапке шёл бы локально, а в CI — никогда (аудит 06.12, Н-74).
+ * Другие имена ловит `pnpm check:e2e-list`.
+ */
+const SPEC = /[\\/]e2e[\\/][^\\/]+\.spec\.ts$/;
 /** Тесты, которые меняют общую запись демо-организации. */
-const SHARED = /\.shared\.spec\.ts$/;
+const SHARED = /[\\/]e2e[\\/][^\\/]+\.shared\.spec\.ts$/;
 
 /**
- * Имя запуска для отчётов. В CI машина запускает Playwright трижды подряд (`.github/workflows/ci.yml`):
+ * Имя запуска для отчётов. В CI машина запускает Playwright трижды подряд со своим списком файлов
+ * (`.github/workflows/ci.yml`, scripts/e2e-shard.mjs):
  * у каждого запуска свои папки, иначе следующий запуск стирает отчёт и следы предыдущего.
  */
 const RUN = process.env.E2E_RUN ?? 'all';
@@ -18,9 +25,12 @@ const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
 // локально — `pnpm dev` или `docker compose --profile app up`. Адрес — E2E_BASE_URL.
 export default defineConfig({
   testDir: '.',
+  testMatch: SPEC,
   outputDir: `../test-results/${RUN}`,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
+  // Вторая попытка в CI — чтобы отличить «падает всегда» от «падает через раз»; тест, прошедший только
+  // со второй попытки, всё равно красит машину и docker-e2e (scripts/e2e-summary.mjs; аудит 06.12, Н-65).
   retries: process.env.CI ? 1 : 0,
   // В CI ещё и json: по нему scripts/e2e-summary.mjs пишет сводку прогона — что упало, что прошло только
   // со второй попытки и что не запускалось (docs/typical-mistakes.md № 10, 18).

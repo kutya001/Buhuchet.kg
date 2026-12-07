@@ -4,7 +4,8 @@
 // иначе PR мог бы ослабить проверки сам себе (для pull_request GitHub берёт workflow из ветки PR).
 const MERGE_GUARDS = [
   /^\.github\//,
-  /^scripts\/(automerge|check-pr-policy|check-protected|protected-paths)\.mjs$/,
+  // e2e-shard и e2e-summary решают, зелёный ли docker-e2e (аудит 06.12, Н-65, Н-74; п. О-85).
+  /^scripts\/(automerge|check-pr-policy|check-protected|protected-paths|e2e-shard|e2e-summary)\.mjs$/,
   /^\.claude\/(hooks\/|settings\.json$)/,
 ];
 

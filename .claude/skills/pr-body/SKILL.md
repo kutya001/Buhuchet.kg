@@ -5,7 +5,7 @@ description: Как собрать описание PR Buhuchet.kg по шабл
 
 # Описание PR
 
-`pr-policy` (`.github/workflows/pr-policy.yml`) читает раздел «## Отчёт ревьюеров» описания и без строк `spec-reviewer` и `security-reviewer` с вердиктом из инструкций агентов PR не сливает. За пакет 14.11 он был красным 9 раз (#258, #261, #262, #263): «**spec-reviewer** — соответствует» вместо «- spec-reviewer: соответствует», нет строки агента, слово «критичных» в пересказе (docs/typical-mistakes.md № 29, 35, 46). Каждый такой красный — PR стоит, пока тред не заметит и не поправит описание.
+`pr-policy` (`.github/workflows/pr-policy.yml`) читает раздел «## Отчёт ревьюеров» описания и без строк `spec-reviewer`, `security-reviewer` и `test-reviewer` (а если PR меняет `packages/db/migrations` или `packages/db/src/schema` — и `migration-reviewer`; список файлов PR он берёт из GitHub) с вердиктом из инструкций агентов PR не сливает (аудит 06.12, Н-66). За пакет 14.11 он был красным 9 раз (#258, #261, #262, #263): «**spec-reviewer** — соответствует» вместо «- spec-reviewer: соответствует», нет строки агента, слово «критичных» в пересказе (docs/typical-mistakes.md № 29, 35, 46). Каждый такой красный — PR стоит, пока тред не заметит и не поправит описание.
 
 ## Порядок
 1. Разделы — по `.github/pull_request_template.md`: «Что сделано», «Задача и раздел ТЗ», «Как проверить на стенде», «Отчёт ревьюеров», «Вопросы к ТЗ». Коротко, по-русски, что и зачем.
@@ -17,7 +17,7 @@ description: Как собрать описание PR Buhuchet.kg по шабл
    Строку агента руками не править и вердикт не менять. Агент нашёл критичное или «не соответствует» — исправить код и пройти агентом снова (п. 4), его новая первая строка заменяет старую. Подробности агентов и уже исправленное — отдельными пунктами под строками, без корня «критичн…»: `pr-policy` пропускает его только в «критично: нет» и «критичных нет».
 3. **Проверить до PR** — той же функцией, что в CI:
    ```sh
-   node -e "import('./scripts/check-pr-policy.mjs').then(m => { const p = m.checkPrPolicy(require('fs').readFileSync(process.argv[1], 'utf8')); console.log(p.length ? p.join('\n') : 'pr-policy: ок'); })" <файл описания>
+   node -e "import('./scripts/check-pr-policy.mjs').then(m => { const files = require('child_process').execSync('git diff --name-only origin/main...HEAD', { encoding: 'utf8' }).split('\n').filter(Boolean); const p = m.checkPrPolicy(require('fs').readFileSync(process.argv[1], 'utf8'), { files }); console.log(p.length ? p.join('\n') : 'pr-policy: ок'); })" <файл описания>
    ```
    Хук `guard-pr-body` делает то же перед `create_pull_request` и `update_pull_request` инструментов GitHub и не пропускает описание с ошибкой. `gh pr create` / `gh pr edit --body` хук не видит — описание для них проверить этой командой.
 4. Повторный проход агента после исправления — заменить его строку новой первой строкой, старую не оставлять.

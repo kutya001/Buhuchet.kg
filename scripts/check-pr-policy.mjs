@@ -1,30 +1,48 @@
 #!/usr/bin/env node
-// Проверка PR: в описании есть «Отчёт ревьюеров» с выводами spec-reviewer и security-reviewer,
-// и ни один не нашёл критичного. Без этого PR не сливается (человека-разработчика нет).
+// Проверка PR: в описании есть «Отчёт ревьюеров» с выводами агентов-ревьюеров, и ни один не нашёл
+// критичного. Без этого PR не сливается (человека-разработчика нет). Агенты — как в CLAUDE.md «Как работаем»:
+// spec-reviewer, security-reviewer и test-reviewer — у каждого PR, migration-reviewer — когда правка меняет
+// packages/db/migrations или packages/db/src/schema (аудит 06.12, Н-66; docs/decisions.md п. О-85).
 // Вердикты — как в инструкциях агентов (.claude/agents): spec-reviewer — «соответствует» /
-// «не соответствует», security-reviewer — «замечаний нет» / «есть замечания» (+ «критично: …»).
+// «не соответствует», остальные — «замечаний нет» / «есть замечания» (+ «критично: …»).
+
+/** «критично: …» останавливает, кроме «критично: нет» и «критичных нет». */
+const critical = (t) =>
+  [...t.matchAll(/критичн[а-яё]*[\s:—-]*([а-яё]*)/gi)].some((m) => m[1].toLowerCase() !== 'нет');
+const remarks = (t) => /замечаний\s+нет|есть\s+замечания/i.test(t);
 
 const VERDICTS = {
   'spec-reviewer': {
     ok: (t) => /(^|[^а-яё])соответствует/i.test(t),
     stop: (t) => /не\s+соответствует/i.test(t),
   },
-  'security-reviewer': {
-    ok: (t) => /замечаний\s+нет|есть\s+замечания/i.test(t),
-    // «критично: …» останавливает, кроме «критично: нет» и «критичных нет».
-    stop: (t) =>
-      [...t.matchAll(/критичн[а-яё]*[\s:—-]*([а-яё]*)/gi)].some(
-        (m) => m[1].toLowerCase() !== 'нет',
-      ),
+  'security-reviewer': { ok: remarks, stop: critical },
+  // `optional` — когда строка агента не обязательна; если она всё же есть, её вердикт проверяется.
+  // PR Dependabot тестов не меняет, его пакеты проверяют сами тесты CI (скилл dependabot-review).
+  'test-reviewer': {
+    ok: remarks,
+    stop: critical,
+    optional: ({ author }) => UNATTENDED_AUTHORS.includes(author),
+  },
+  // Файлы PR известны в CI (pr-policy.yml) и хуку guard-pr-body (разница с main); без списка файлов
+  // строка migration-reviewer не требуется.
+  'migration-reviewer': {
+    ok: remarks,
+    stop: critical,
+    optional: ({ files }) => !(files ?? []).some(touchesDatabase),
   },
 };
+
+/** Правка базы: миграции или схема Drizzle — тогда нужен migration-reviewer (CLAUDE.md, «Как работаем»). */
+export const touchesDatabase = (file) =>
+  /^packages\/db\/(migrations|src\/schema)\//.test(String(file).replace(/^\.\//, ''));
 
 // PR Dependabot ведёт не сессия, а сам Dependabot: он может допушить в открытый PR новую версию уже после
 // ревью. Поэтому его отчёт привязан к коммиту: в разделе должен быть SHA головы PR (от 7 знаков) — после
 // нового пуша pr-policy снова красный, пока отчёт не обновят (docs/decisions.md п. О-40).
 const UNATTENDED_AUTHORS = ['dependabot[bot]'];
 
-export function checkPrPolicy(body, { author, headSha } = {}) {
+export function checkPrPolicy(body, { author, headSha, files } = {}) {
   const problems = [];
   const text = body ?? '';
   const lines = text.split(/\r?\n/);
@@ -40,7 +58,8 @@ export function checkPrPolicy(body, { author, headSha } = {}) {
       ];
     }
     return [
-      'В описании PR нет раздела «## Отчёт ревьюеров» (выводы агентов spec-reviewer и security-reviewer).',
+      'В описании PR нет раздела «## Отчёт ревьюеров» (выводы агентов spec-reviewer, security-reviewer и test-reviewer, ' +
+        'с правкой базы — и migration-reviewer).',
     ];
   }
   const rest = lines.slice(start + 1);
@@ -49,7 +68,9 @@ export function checkPrPolicy(body, { author, headSha } = {}) {
   for (const [agent, verdict] of Object.entries(VERDICTS)) {
     const line = new RegExp(`^\\s*[-*]\\s*\\**${agent}\\**\\s*:\\s*(.+)$`, 'mi').exec(section);
     const found = line?.[1].trim() ?? '';
-    if (!found || /^<.*>$/.test(found)) {
+    const empty = !found || /^<.*>$/.test(found);
+    if (empty && verdict.optional?.({ author, files })) continue;
+    if (empty) {
       problems.push(`Нет вывода агента ${agent}: строка «- ${agent}: <вердикт и главное>».`);
     } else if (verdict.stop(found)) {
       problems.push(
@@ -76,9 +97,13 @@ export function checkPrPolicy(body, { author, headSha } = {}) {
 
 if (process.argv[1]?.endsWith('check-pr-policy.mjs')) {
   const labels = (process.env.PR_LABELS ?? '').split(',').filter(Boolean);
+  // Файлы PR — по строке (pr-policy.yml берёт их из GitHub). Не заданы — строка migration-reviewer не
+  // требуется: так проверяется и описание без списка файлов.
+  const files = process.env.PR_FILES?.split('\n').filter(Boolean);
   const problems = checkPrPolicy(process.env.PR_BODY, {
     author: process.env.PR_AUTHOR,
     headSha: process.env.PR_HEAD_SHA,
+    files,
   });
   if (problems.length) {
     for (const p of problems) console.error(`::error::${p}`);

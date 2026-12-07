@@ -19,6 +19,11 @@ test('проверки, автослияние и хуки останавлив�
       'packages/api/src/app.ts',
       'scripts/spec-sync.mjs',
       '.claude/skills/db-migration/SKILL.md',
+      // Решают, зелёный ли docker-e2e (аудит 06.12, Н-65, Н-74).
+      'scripts/e2e-shard.mjs',
+      'scripts/e2e-summary.mjs',
+      'scripts/e2e-shard.test.mjs',
+      'scripts/e2e-durations.mjs',
     ]),
     [
       '.github/workflows/ci.yml',
@@ -26,6 +31,8 @@ test('проверки, автослияние и хуки останавлив�
       'scripts/check-pr-policy.mjs',
       '.claude/hooks/guard-bash.mjs',
       '.claude/settings.json',
+      'scripts/e2e-shard.mjs',
+      'scripts/e2e-summary.mjs',
     ],
   );
 });
