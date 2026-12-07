@@ -23,7 +23,7 @@ export function parseDeviations(text) {
     if (inFence) continue;
     const m = /^## ([^\s.]+)\.\s+(.*)$/.exec(line);
     if (!m) continue;
-    const item = { num: m[1], title: m[2], line: i + 1, status: null, note: '' };
+    const item = { num: m[1], title: m[2], line: i + 1, status: null, note: '', second: false };
     for (let j = i + 1; j < lines.length && !lines[j].startsWith('## '); j += 1) {
       const s = /^- Статус:\s*(.+?)\s*$/.exec(lines[j]);
       if (!s) continue;
@@ -31,6 +31,8 @@ export function parseDeviations(text) {
       const [kind, ...rest] = value.split(' — ');
       item.status = kind.trim();
       item.note = rest.join(' — ').trim();
+      // правило п. Ф-15: статус — вторая строка, сразу под заголовком
+      item.second = j === i + 1;
       break;
     }
     items.push(item);
@@ -38,11 +40,15 @@ export function parseDeviations(text) {
   return items;
 }
 
-/** Ошибки проверки: пункт без статуса, статус не из трёх, «долг» без пояснения. */
+/** Ошибки проверки: пункт без статуса, статус не второй строкой, не из трёх, «долг» без пояснения. */
 export function checkDeviationStatuses(text) {
   const problems = [];
   for (const it of parseDeviations(text)) {
     if (!it.status) problems.push(`строка ${it.line}: п. ${it.num} — нет строки «- Статус: …»`);
+    else if (!it.second)
+      problems.push(
+        `строка ${it.line}: п. ${it.num} — «- Статус: …» должна быть второй строкой, сразу под заголовком`,
+      );
     else if (!DEVIATION_STATUSES.includes(it.status))
       problems.push(
         `строка ${it.line}: п. ${it.num} — статус «${it.status}», допустимы: ${DEVIATION_STATUSES.join(', ')}`,

@@ -33,9 +33,10 @@ test('пункты и статусы читаются, шаблон в нача�
 });
 
 test('без статуса, чужой статус и «долг» без пояснения — ошибки проверки', () => {
-  const bad = `## 1. Без статуса\n- ТЗ: …\n\n## 2. Чужой\n- Статус: потом.\n\n## 3. Долг\n- Статус: долг.\n`;
+  const bad = `## 1. Без статуса\n- ТЗ: …\n\n## 2. Чужой\n- Статус: потом.\n\n## 3. Долг\n- Статус: долг.\n\n## 4. Низко\n- ТЗ: …\n- Статус: так задумано.\n`;
   const problems = checkDeviationStatuses(bad);
-  assert.equal(problems.length, 3);
+  assert.equal(problems.length, 4);
+  assert.match(problems[3], /п\. 4 — «- Статус: …» должна быть второй строкой/);
   assert.match(problems[0], /п\. 1 — нет строки/);
   assert.match(problems[1], /п\. 2 — статус «потом»/);
   assert.match(problems[2], /п\. 3 — у «долг» нужно пояснение/);

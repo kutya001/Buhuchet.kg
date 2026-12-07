@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Реестр функций базы (аудит 06.12, Н-77; docs/decisions.md п. Ф-16): какие функции SQL есть после всех
 // миграций, в какой миграции их последнее определение, модуль-владелец, повышенные права
-// (`SECURITY DEFINER`), сверка с контекстом входа (Н-58) и тесты, которые их зовут.
+// (`SECURITY DEFINER`), обращение к контексту входа (Н-58: сверку параметра с ним видно только в теле) и тесты, которые их зовут.
 //   node scripts/sql-functions.mjs --write  — пересобрать docs/sql-functions.md;
-//   node scripts/sql-functions.mjs --check  — реестр совпадает с миграциями (входит в pnpm test:scripts).
+//   node scripts/sql-functions.mjs --check  — реестр совпадает с миграциями (входит в pnpm check:acceptance
+//   и pnpm test:scripts).
 // Новая функция с новым началом имени — строка в MODULE_RULES; правило — в packages/domain, в SQL только
 // то, что требует узкого обхода RLS (docs/architecture.md, «Где класть новый код»).
 
@@ -43,7 +44,29 @@ export const MODULE_RULES = [
 ];
 
 const CREATE = /create\s+(?:or\s+replace\s+)?function\s+([a-z_]+)\.([a-z0-9_]+)\s*\(/gi;
-const DROP = /drop\s+function\s+(?:if\s+exists\s+)?([a-z_]+)\.([a-z0-9_]+)/gi;
+const DROP = /drop\s+function\s+(?:if\s+exists\s+)?([a-z_]+)\.([a-z0-9_]+)\s*(\()?/gi;
+
+/** Комментарии SQL (`-- …`, `/* … *\/`) — пробелами той же длины: строка отката в комментарии не удаляет функцию. */
+export function stripComments(text) {
+  return text.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+}
+
+/** Число параметров по тексту в скобках от `from` (без вложенных скобок типов вроде `numeric(12,2)`). */
+function argCount(text, from) {
+  let depth = 0;
+  let commas = 0;
+  let any = false;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (c === '(') depth++;
+    else if (c === ')') {
+      depth--;
+      if (depth === 0) return any ? commas + 1 : 0;
+    } else if (depth === 1 && c === ',') commas++;
+    else if (depth === 1 && !/\s/.test(c)) any = true;
+  }
+  return any ? commas + 1 : 0;
+}
 
 /** Тело определения от `create … function` до конца оператора (`$$ … $$` или `$fn$ … $fn$`). */
 function definitionAt(text, start) {
@@ -57,28 +80,53 @@ function definitionAt(text, start) {
 
 /** Функции после всех миграций: имя → { migration, definer, guard }. */
 export function functionsFromMigrations(files) {
-  const live = new Map();
-  for (const { name, text } of files) {
+  // имя → число параметров → определение: перегрузки (`app.lead_submit`) живут и удаляются по одной
+  const byArgs = new Map();
+  let seq = 0;
+  for (const { name, text: raw } of files) {
+    const text = stripComments(raw);
     const events = [];
     for (const m of text.matchAll(CREATE))
-      events.push({ at: m.index, kind: 'create', fn: `${m[1]}.${m[2]}`.toLowerCase() });
+      events.push({
+        at: m.index,
+        kind: 'create',
+        fn: `${m[1]}.${m[2]}`.toLowerCase(),
+        args: argCount(text, m.index + m[0].length - 1),
+      });
     for (const m of text.matchAll(DROP))
-      events.push({ at: m.index, kind: 'drop', fn: `${m[1]}.${m[2]}`.toLowerCase() });
+      events.push({
+        at: m.index,
+        kind: 'drop',
+        fn: `${m[1]}.${m[2]}`.toLowerCase(),
+        // без скобок — удаляется единственная функция с этим именем
+        args: m[3] ? argCount(text, m.index + m[0].length - 1) : null,
+      });
     events.sort((a, b) => a.at - b.at);
     for (const e of events) {
+      const sigs = byArgs.get(e.fn) ?? new Map();
       if (e.kind === 'drop') {
-        live.delete(e.fn);
-        continue;
+        if (e.args === null) sigs.clear();
+        else sigs.delete(e.args);
+      } else {
+        const def = definitionAt(text, e.at);
+        sigs.set(e.args, {
+          seq: seq++,
+          migration: name.replace(/\.sql$/, ''),
+          definer: /security\s+definer/i.test(def),
+          guard: /app\.current_(org|user)_id\(\)/i.test(def),
+        });
       }
-      const def = definitionAt(text, e.at);
-      live.set(e.fn, {
-        migration: name.replace(/\.sql$/, ''),
-        definer: /security\s+definer/i.test(def),
-        guard: /app\.current_(org|user)_id\(\)/i.test(def),
-      });
+      if (sigs.size) byArgs.set(e.fn, sigs);
+      else byArgs.delete(e.fn);
     }
   }
-  return live;
+  // в реестре — последнее определение среди живых перегрузок
+  const live = new Map();
+  for (const [fn, sigs] of byArgs) {
+    const { seq: _seq, ...last } = [...sigs.values()].sort((a, b) => b.seq - a.seq)[0];
+    live.set(fn, last);
+  }
+  return new Map([...live.entries()].sort(([a], [b]) => a.localeCompare(b)));
 }
 
 export function moduleOf(fn) {
@@ -96,11 +144,11 @@ export function renderRegistry(live, tests) {
   const out = [
     '# Реестр функций базы',
     '',
-    'Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).',
+    'Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).',
     '',
     `Функций: ${rows.length}; с повышенными правами (SECURITY DEFINER): ${definer.length}, из них без обращения к контексту входа (\`app.current_org_id()\` / \`app.current_user_id()\`): ${noGuard} — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: ${noTest} (их проверяют тесты методов API, которые функцию используют).`,
     '',
-    '| Функция | Модуль | Последнее определение | Права | Контекст | Тесты |',
+    '| Функция | Модуль | Последнее определение | Права | Обращается к контексту | Тесты |',
     '| --- | --- | --- | --- | --- | --- |',
     ...rows.map(
       (r) =>
@@ -159,13 +207,14 @@ export function comparable(text) {
     .join('\n');
 }
 
-export function buildRegistry() {
+/** `withTests: false` — без `git grep` (для `--check`: столбец «Тесты» не сверяется). */
+export function buildRegistry({ withTests = true } = {}) {
   const live = functionsFromMigrations(readMigrations());
-  return { live, text: renderRegistry(live, testsOf(live)) };
+  return { live, text: renderRegistry(live, withTests ? testsOf(live) : new Map()) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { live, text } = buildRegistry();
+  const { live, text } = buildRegistry({ withTests: !process.argv.includes('--check') });
   const unowned = [...live.keys()].filter((fn) => !moduleOf(fn));
   if (unowned.length) {
     console.error(
