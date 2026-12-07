@@ -106,7 +106,9 @@ describe.skipIf(!databaseAvailable())('Реквизиты для перевод�
     for (const cookie of [acc, admin]) {
       const res = await call(cookie, 'GET', '/api/bik');
       expect(res.status).toBe(200);
-      expect(res.headers.get('cache-control')).toBe('private, max-age=300');
+      // Кеш браузера с перепроверкой по ETag, как у других справочников (Н-63, `referenceCache`).
+      expect(res.headers.get('cache-control')).toBe('private, no-cache');
+      expect(res.headers.get('etag')).toMatch(/^"/);
       const { items } = BikList.parse(await res.json());
       expect(items.length).toBeGreaterThan(400);
       expect(items.map((x) => x.bik)).toEqual([...items.map((x) => x.bik)].sort());

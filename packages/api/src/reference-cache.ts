@@ -23,6 +23,8 @@ export const REFERENCE_PATHS: ReadonlySet<string> = new Set(
     '/dicts/law',
     '/production-calendar',
     '/banks',
+    // «БИК банков» (аудит Н-73, поток С) — тот же общий справочник Нацбанка, что «Банки»; стык сборки этапа 3.
+    '/bik',
   ].map((path) => `/api${path}`),
 );
 

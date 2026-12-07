@@ -135,12 +135,12 @@ export const bikRoute = createRoute({
 /**
  * «БИК банков» (аудит 06.12.2026, Н-73; прототип v107–v108 `bikCheck`, `bikSearch`): поле БИК счёта
  * организации ищет и проверяет по нему, карточка счёта ставит «БИК закрыт» и «БИК не из справочника».
- * Справочник общий (данные Нацбанка), его читает любой вошедший.
+ * Справочник общий (данные Нацбанка), его читает любой вошедший; кеш браузера с ETag — `referenceCache`
+ * (`REFERENCE_PATHS`, Н-63): свой заголовок здесь не ставится, иначе Hono перенёс бы его и в ответ 304.
  */
 export function bikHandler(deps: ApiDeps): RouteHandler<typeof bikRoute, AppEnv> {
   return async (c) => {
     const items = await asSessionUser(deps, c.get('session')!, (tx) => listBikCodes(tx));
-    c.header('Cache-Control', 'private, max-age=300');
     return c.json({ items }, 200);
   };
 }
