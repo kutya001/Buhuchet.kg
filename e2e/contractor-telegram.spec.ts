@@ -367,6 +367,98 @@ test.describe('Доработки 13.11, К3: Telegram контрагента', 
   });
 });
 
+// Аудит 06.12.2026, Н-24 (ТЗ «Доработки 06.12.2026», П16; прототип v196 `pgCodeDlg`): окно «Сменить код»
+// показывает подключённые чаты Telegram клиента с «Отключить».
+test.describe('Аудит 06.12, Н-24: чаты Telegram в окне «Сменить код»', () => {
+  test('(аудит 06.12, Н-24, П16) «Сменить код» показывает подключённые чаты Telegram; «Отключить» отключает чат сразу, код меняется', async ({
+    page,
+    request,
+    playwright,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const part = () => Math.floor(Math.random() * 256);
+    await page.setExtraHTTPHeaders({ 'x-forwarded-for': `198.18.${part()}.${part()}` });
+    const staff = await playwright.request.newContext({ baseURL });
+    const { employee } = await hire(staff, origin, uniqueLogin('e2e-cp-rekey'));
+    await staff.dispose();
+    const name = `ОсОО «Смена кода ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}»`;
+    const cp = await enabledPage(request, origin, name, employee.id);
+
+    // Клиент ввёл код и подключил Telegram, владелец подтвердил.
+    const client = await playwright.request.newContext({
+      baseURL,
+      extraHTTPHeaders: { 'x-forwarded-for': `198.18.${part()}.${part()}` },
+    });
+    const opened = await client.post(`/api/page/${SLUG}/${cp.inn}/code`, {
+      headers: { origin },
+      data: { code: cp.code },
+    });
+    expect(opened.status(), await opened.text()).toBe(200);
+    const link = await client.post(`${cp.path}/telegram`, { headers: { origin } });
+    expect(link.status(), await link.text()).toBe(200);
+    const chat = uniqueChat();
+    const { url } = (await link.json()) as { url: string };
+    expect((await pressStart(request, url, chat)).status()).toBe(200);
+    await client.dispose();
+    const chatName = `@e2e_${chat}`;
+    const list = (await (await request.get(`/api/contractors/${cp.id}/page/telegram`)).json()) as {
+      items: { id: string; name: string; version: number }[];
+    };
+    const waiting = list.items.find((i) => i.name === chatName)!;
+    const approved = await request.post(`/api/contractors/${cp.id}/page/telegram/${waiting.id}`, {
+      headers: { origin },
+      data: { action: 'approve', version: waiting.version },
+    });
+    expect(approved.status(), await approved.text()).toBe(200);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await page.goto('/app/cps/all');
+    const rows = page.locator('[data-grid] [data-id]');
+    await expect(rows.first()).toBeVisible();
+    await search(page, isMobile, name);
+    await rows.filter({ hasText: name }).first().getByText(name, { exact: true }).click();
+    const fold = await openCardFold(page.getByRole('dialog', { name }), 'page');
+    await expect(fold.locator('[data-cp-tg]').getByText('подключено 1 из 5')).toBeVisible();
+
+    await fold.getByRole('button', { name: 'Сменить код' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Сменить код доступа?' });
+    const chats = dialog.locator('[data-rekey-tg]');
+    await expect(chats.getByText('Подключённые чаты Telegram · 1')).toBeVisible();
+    await expect(
+      chats.getByText(
+        'Новый код они получат командой «Код от страницы». Чат, которому код больше не нужен, отключите.',
+      ),
+    ).toBeVisible();
+    const row = chats.locator('[data-rekey-tg-row]').filter({ hasText: chatName });
+    await expect(row).toBeVisible();
+
+    // «Отключить» — сразу, без второго вопроса; окно остаётся открытым, чатов в нём больше нет.
+    await row.getByRole('button', { name: 'Отключить' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: `Telegram «${chatName}» отключён` }),
+    ).toBeVisible();
+    await expect(chats).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect
+      .poll(async () => (await botMessages(request, chat)).at(-1) ?? '')
+      .toBe(
+        `Telegram отключён от ${name}. Подключить снова можно на странице контрагента — кнопкой «Подключить Telegram».`,
+      );
+
+    await dialog.getByRole('button', { name: 'Сменить код' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Новый код:' })).toBeVisible();
+    await expect(fold.locator('[data-cp-tg]').getByText('подключено 0 из 5')).toBeVisible();
+    const history = (await (await request.get(`/api/contractors/${cp.id}/history`)).json()) as {
+      items: { action: string }[];
+    };
+    expect(history.items.map((h) => h.action)).toEqual(
+      expect.arrayContaining(['page_tg_off', 'page_code']),
+    );
+  });
+});
+
 // Задача К5 (прототип v94 modules/cp-telegram.js: pgTgStaffMsg, tgAct('cptg-ok'), pgDebtRow): кнопки
 // «Подтвердить» и «Отклонить» под запросом в чате сотрудника и «Напоминать о долге в Telegram» в карточке.
 const FAKE_TELEGRAM = `http://127.0.0.1:${process.env.FAKE_TELEGRAM_PORT ?? 8091}`;

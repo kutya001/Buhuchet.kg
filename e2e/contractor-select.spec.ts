@@ -10,8 +10,15 @@ import { newContractor } from './reports';
 
 const word = () => `Поиск${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
+// Кнопка «+ Добавить» модуля (на телефоне — круглая «+»). У пустого списка своя «Добавить» под «Здесь
+// пока пусто» (прототип grid.js `emptyadd`): без `[data-add-button]` локатор находил обе (№ 96).
+const addButton = (page: Page) =>
+  page
+    .getByRole('button', { name: 'Добавить', exact: true })
+    .and(page.locator('[data-add-button]'));
+
 async function addMenu(page: Page, item: string) {
-  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await addButton(page).click();
   await page.getByRole('menu', { name: 'Добавить' }).getByRole('menuitem', { name: item }).click();
 }
 
@@ -66,7 +73,7 @@ test.describe('Доработки 13.11: список контрагентов �
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
     await page.goto('/app/projects');
     await expect(page.locator('[data-grid]')).toBeVisible();
-    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await addButton(page).click();
     const dlg = page.getByRole('dialog', { name: 'Новый проект' });
     const field = dlg.locator('[data-pd-cp]');
     await expect(field).toContainText('— выберите —');
@@ -145,7 +152,7 @@ test.describe('Доработки 13.11: список контрагентов �
     // «Новая задача» → «По контрагенту».
     await page.goto('/app/tasks');
     await expect(page.locator('[data-grid]')).toBeVisible();
-    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await addButton(page).click();
     const task = page.getByRole('dialog', { name: 'Новая задача' });
     await task.locator('[data-task-scope]').getByRole('button', { name: 'По контрагенту' }).click();
     const taskCp = task.getByLabel(/^Контрагент/);
@@ -159,7 +166,7 @@ test.describe('Доработки 13.11: список контрагентов �
 
     // «Загрузить файл»: пустой выбор — «общий файл организации».
     await page.goto('/app/files');
-    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await addButton(page).click();
     const upload = page.getByRole('dialog', { name: 'Загрузить файл' });
     const uploadCp = upload.locator('[data-files-upload-cp]');
     await expect(uploadCp).toContainText('общий файл организации');

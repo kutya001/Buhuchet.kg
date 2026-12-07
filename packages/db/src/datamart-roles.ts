@@ -92,6 +92,8 @@ export const DM_PLATFORM_TABLES = [
   'authorities',
   'avg_wages',
   'banks',
+  // «БИК банков» (аудит 06.12.2026, Н-73; миграция bik_codes).
+  'bik_codes',
   'due_change_reasons',
   'gked_items',
   'ip_self_rates',

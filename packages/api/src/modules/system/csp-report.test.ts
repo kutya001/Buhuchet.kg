@@ -10,6 +10,7 @@ import {
   CSP_REPORT_MAX_BYTES,
   CSP_REPORT_MAX_ITEMS,
   cspBlocked,
+  cspBrowser,
   cspPagePath,
   cspReportHandler,
   cspReportRoute,
@@ -132,6 +133,50 @@ describe('разбор отчёта о нарушении CSP', () => {
     expect(v?.source).toBe('https://cdn.example');
   });
 
+  it('заблокированный файл сборки своего сайта — путём без запроса; остальное — только сайт (Н-56)', () => {
+    const [v] = parseCspReports(
+      legacy({
+        'document-uri': PAGE,
+        'effective-directive': 'script-src-elem',
+        'blocked-uri': 'https://buhuchet.kg/_next/static/chunks/a1.js?dpl=x',
+      }),
+      OWN,
+    );
+    expect(v?.blocked).toBe('https://buhuchet.kg/_next/static/chunks/a1.js');
+    // Другие пути своего сайта (ключ ссылки, ИНН в адресе API) — только сайт.
+    for (const path of [
+      `/setpass/${TOKEN}`,
+      `/api/auth/setup/${TOKEN}`,
+      `/api/page/firma/${INN}/x`,
+    ])
+      expect(cspBlocked(`https://buhuchet.kg${path}`, OWN)).toBe('https://buhuchet.kg');
+    expect(cspBlocked('https://evil.example/x.js', OWN)).toBe('https://evil.example');
+    expect(cspBlocked('https://buhuchet.kg/x.js')).toBe('https://buhuchet.kg');
+  });
+
+  it('браузер — название и главный номер версии, без остального User-Agent', () => {
+    const chrome =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.86 Safari/537.36';
+    expect(cspBrowser(chrome)).toBe('Chrome 131');
+    expect(cspBrowser(`${chrome} YaBrowser/25.2.1.800 Yowser/2.5`)).toBe('YaBrowser 25');
+    expect(cspBrowser(`${chrome} Edg/131.0.2903.70`)).toBe('Edge 131');
+    expect(cspBrowser('Mozilla/5.0 (Windows NT 10.0; rv:133.0) Gecko/20100101 Firefox/133.0')).toBe(
+      'Firefox 133',
+    );
+    expect(
+      cspBrowser(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+      ),
+    ).toBe('Safari 18');
+    expect(
+      cspBrowser(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Telegram-iOS/11.5',
+      ),
+    ).toBe('WebKit (Telegram)');
+    expect(cspBrowser(undefined)).toBe('other');
+    expect(cspBrowser('curl/8.0')).toBe('other');
+  });
+
   it('путь страницы: ИНН и ключ ссылки заменены, длина ограничена', () => {
     expect(cspPagePath(`/firma/inn/${INN}`)).toBe('/:org/inn/:inn');
     expect(cspPagePath(`/firma/inn/${INN}/tour`)).toBe('/:org/inn/:inn/tour');
@@ -202,6 +247,8 @@ describe.skipIf(!databaseAvailable())('адрес отчётов о наруше
     expect(out).toContain('connect-src');
     expect(out).toContain('https://evil.example');
     expect(out).not.toContain(INN);
+    // Без User-Agent — браузер «other»; сам User-Agent в журнал не попадает.
+    expect(out).toContain('"browser":"other"');
   });
 
   it('отчёт с чужой страницы — 204 без журнала и без строки предела', async () => {

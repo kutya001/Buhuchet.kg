@@ -1,4 +1,5 @@
 import type {
+  BikEntry,
   AuthorityContact,
   BankKind,
   BenefitEffect,
@@ -24,6 +25,7 @@ import type { Db, Tx } from './client';
 import {
   authorities,
   banks,
+  bikCodes,
   dueChangeReasons,
   ownershipForms,
   productionCalendar,
@@ -550,6 +552,8 @@ export interface BankRecord {
   byPhone: boolean;
   note: string;
   active: boolean;
+  /** «Код банка в БИК» (аудит 06.12.2026, Н-73). */
+  bikCode: string | null;
 }
 
 /**
@@ -565,10 +569,32 @@ export async function listBanks(db: Db | Tx, options: DictListOptions = {}): Pro
       byPhone: banks.byPhone,
       note: banks.note,
       active: banks.active,
+      bikCode: banks.bikCode,
     })
     .from(banks)
     .where(activeOnly(banks.active, options))
     .orderBy(asc(banks.sortOrder), asc(banks.code));
+}
+
+/**
+ * «БИК банков» целиком, по БИК (аудит 06.12.2026, Н-73; прототип v107 `DICT.bik`): форма счёта ищет и
+ * проверяет по всем записям, закрытые нужны для «БИК закрыт». Справочник общий, его читает любой
+ * вошедший; ~430 строк.
+ */
+export async function listBikCodes(db: Db | Tx): Promise<BikEntry[]> {
+  return db
+    .select({
+      bik: bikCodes.bik,
+      swift: bikCodes.swift,
+      kind: bikCodes.kind,
+      name: bikCodes.name,
+      address: bikCodes.address,
+      status: bikCodes.status,
+      successor: bikCodes.successor,
+      bankCode: bikCodes.bankCode,
+    })
+    .from(bikCodes)
+    .orderBy(asc(bikCodes.bik));
 }
 
 export interface TaskCategoryRecord {

@@ -52,6 +52,11 @@ describe('заголовки страниц и демо-версии', () => {
     });
     // Ни один источник не разрешает другой сайт или сам сайт: только встроенное в файл.
     expect(DEMO_CSP).not.toMatch(/https?:|'self'|\*/);
+    // Песочница без своего адреса (аудит 06.12.2026, Н-26): демо для браузера — чужой сайт.
+    const sandbox = rules.sandbox?.split(' ') ?? [];
+    expect(sandbox).toContain('allow-scripts');
+    expect(sandbox).toContain('allow-forms');
+    expect(sandbox).not.toContain('allow-same-origin');
     expect(DEMO_HEADERS).toContainEqual({ key: 'X-Robots-Tag', value: 'noindex, nofollow' });
     expect(DEMO_HEADERS).toContainEqual({ key: 'X-Frame-Options', value: 'DENY' });
   });

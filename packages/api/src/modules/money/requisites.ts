@@ -4,6 +4,7 @@ import {
   deleteOrgAccount,
   getEmployee,
   listBanks,
+  listBikCodes,
   listEmployeeWallets,
   listOrgAccounts,
   phoneCodes,
@@ -22,6 +23,7 @@ import {
 import {
   ApiError,
   Banks,
+  BikList,
   OrgAccounts,
   OrgAccountSave,
   OrgAccountUpdate,
@@ -58,7 +60,7 @@ const error = { 'application/json': { schema: ApiError } };
 const refusal = {
   400: {
     description:
-      'Неверный реквизит: банк не из действующих, номер счёта, БИК, телефон или банки номера',
+      'Неверный реквизит: банк не из действующих, номер счёта, БИК (не 6 цифр — `bik_invalid`, закрыт — `bik_closed`, банк не тот, что у БИК в справочнике, — `bik_bank`), телефон или банки номера',
     content: error,
   },
 };
@@ -75,7 +77,9 @@ async function checkedRequisite<T extends RequisiteInput>(
 ): Promise<T> {
   const banks = await listBanks(tx, { all: true });
   const value = normalizeRequisite(input, owner, banks);
-  const problem = requisiteProblem(value, owner, banks, await phoneCodes(tx), keep);
+  // БИК счёта организации — по справочнику «БИК банков» (аудит 06.12.2026, Н-73).
+  const biks = owner === 'org' && value.kind === 'acc' ? await listBikCodes(tx) : undefined;
+  const problem = requisiteProblem(value, owner, banks, await phoneCodes(tx), keep, biks);
   if (problem) {
     apiFail(400, problem.problem, REQUISITE_MESSAGES[problem.problem], { field: problem.field });
   }
@@ -110,6 +114,33 @@ export function banksHandler(deps: ApiDeps): RouteHandler<typeof banksRoute, App
     const items = await asSessionUser(deps, c.get('session')!, (tx) =>
       listBanks(tx, { all: true }),
     );
+    return c.json({ items }, 200);
+  };
+}
+
+export const bikRoute = createRoute({
+  method: 'get',
+  path: '/bik',
+  tags: ['money'],
+  summary: 'Справочник платформы «БИК банков» для счёта организации',
+  responses: {
+    200: {
+      description: 'Все БИК по порядку кода, с закрытыми',
+      content: { 'application/json': { schema: BikList } },
+    },
+    401: { description: 'Нет входа', content: error },
+  },
+});
+
+/**
+ * «БИК банков» (аудит 06.12.2026, Н-73; прототип v107–v108 `bikCheck`, `bikSearch`): поле БИК счёта
+ * организации ищет и проверяет по нему, карточка счёта ставит «БИК закрыт» и «БИК не из справочника».
+ * Справочник общий (данные Нацбанка), его читает любой вошедший; кеш браузера с ETag — `referenceCache`
+ * (`REFERENCE_PATHS`, Н-63): свой заголовок здесь не ставится, иначе Hono перенёс бы его и в ответ 304.
+ */
+export function bikHandler(deps: ApiDeps): RouteHandler<typeof bikRoute, AppEnv> {
+  return async (c) => {
+    const items = await asSessionUser(deps, c.get('session')!, (tx) => listBikCodes(tx));
     return c.json({ items }, 200);
   };
 }

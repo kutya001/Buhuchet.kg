@@ -1,6 +1,8 @@
 import {
   ALL_VALUES_DICTS,
   auditActorName,
+  BIK_CLOSED,
+  bikProvider,
   calendarYear,
   defaultUiTexts,
   formatDateRu,
@@ -37,6 +39,7 @@ import {
 import {
   listAuthorities,
   listBanks,
+  listBikCodes,
   listDueChangeReasons,
   listOwnershipForms,
   listReportBases,
@@ -238,6 +241,21 @@ const WINDOW_ROWS: Record<
     })),
   banks: async (db) =>
     (await listBanks(db)).map((x) => ({ id: x.code, name: x.name, code: x.code })),
+  // «БИК банков» (аудит 06.12.2026, Н-73; прототип v107 `orgDictDefs`): только незакрытые, банк — провайдер
+  // по ссылке записи или по «Коду банка в БИК».
+  bik: async (db) => {
+    const providers = await listBanks(db, { all: true });
+    return (await listBikCodes(db))
+      .filter((x) => x.status !== BIK_CLOSED)
+      .map((x) => ({
+        id: x.bik,
+        bik: x.bik,
+        name: x.name,
+        bank: bikProvider(x, providers)?.name ?? '',
+        status: x.status,
+        address: x.address,
+      }));
+  },
   calendar: calendarRows,
   // Порядок — шкала сдачи (в jsonb порядок ключей раздела не хранится).
   statuses: async (db, t) => {

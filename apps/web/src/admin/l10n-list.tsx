@@ -18,6 +18,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { api, apiFailure } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
+import { useReloadTexts } from '../l10n/program-texts';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useListExport } from '../lists/export';
@@ -99,12 +100,13 @@ const languagesQuery = queryOptions({
  * Админка → «Локализация» (ТЗ «Админка» → «Модуль Локализация»; прототип admin/l10n.js, renderL10n):
  * плашки языков — «Русский» (язык по умолчанию, включён, 100 %) и недоступная «Добавить язык»; заметка;
  * словарь текстов интерфейса с поиском, фильтрами, группировкой и «В Excel». Нажатие на строку и
- * «Изменить текст» открывают окно «Текст интерфейса». После сохранения словарь страницы перечитывается
- * (`router.refresh`): новый текст сразу виден на экранах, без изменения кода.
+ * «Изменить текст» открывают окно «Текст интерфейса». После сохранения словарь программы перечитывается
+ * (`useReloadTexts`): новый текст сразу виден на экранах, без изменения кода.
  */
 export function L10nList() {
   const t = useT();
   const router = useRouter();
+  const reloadTexts = useReloadTexts();
   const client = useQueryClient();
   const labels = useGridLabels('locale.count');
   const columns = useMemo(() => uiTextColumns(t), [t]);
@@ -135,6 +137,9 @@ export function L10nList() {
   ];
   const saved = () => {
     void client.invalidateQueries({ queryKey: ['list', 'l10n.list'] });
+    // Словарь программы живёт во вкладке (аудит 06.12.2026, Н-60): перечитать его, а серверные тексты
+    // страницы (заголовок) — `router.refresh`.
+    void reloadTexts().catch(() => {});
     router.refresh();
   };
 

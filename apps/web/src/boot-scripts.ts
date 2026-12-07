@@ -31,5 +31,13 @@ export const INTRO_BOOT = `(function(s){var o=s&&s.parentNode,k='${SKIP_KEY}',n=
  */
 export const LANDING_BOOT = `(function(){var l=document.currentScript&&document.currentScript.parentNode;if(l&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&'IntersectionObserver' in window)l.classList.add('lp-anim')})()`;
 
+/**
+ * Строка в `<head>` каждой страницы — до скриптов страницы: проверка схем Zod без `new Function`
+ * (`jitless`). Иначе Zod при создании первой схемы пробует `new Function("")`, а политика CSP без
+ * 'unsafe-eval' (Н-56) записывает это нарушением на каждой загрузке страницы. Zod читает настройку из
+ * `globalThis.__zod_globalConfig` в момент загрузки — поэтому строкой до его скриптов.
+ */
+export const ZOD_BOOT = `globalThis.__zod_globalConfig=Object.assign(globalThis.__zod_globalConfig||{},{jitless:true})`;
+
 /** Все такие строки: их отпечатки разрешает политика CSP. */
-export const BOOT_SCRIPTS = [INTRO_BOOT, LANDING_BOOT] as const;
+export const BOOT_SCRIPTS = [INTRO_BOOT, LANDING_BOOT, ZOD_BOOT] as const;

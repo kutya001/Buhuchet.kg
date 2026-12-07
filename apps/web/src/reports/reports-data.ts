@@ -16,6 +16,7 @@ import {
 } from '@buhuchet/shared';
 import type { ShellCount } from '@buhuchet/ui';
 import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { REFERENCE_STALE_TIME } from '../query';
 import { useCallback } from 'react';
 import { api, apiFailure } from '../api-client';
 
@@ -164,7 +165,7 @@ export const dueReasonsQuery = queryOptions({
     json(await api.api['due-change-reasons'].$get({ query: {} }), (v) =>
       DueChangeReasons.parse(v).items.filter((r) => r.active),
     ),
-  staleTime: 10 * 60_000,
+  staleTime: REFERENCE_STALE_TIME,
 });
 
 /** Сетка «Кто что сдаёт» с поиском оболочки по названию и ИНН (прототип renderMatrix). */

@@ -6,6 +6,7 @@ import {
   requisiteNumberText,
   requisiteProblems,
   splitPhone,
+  type BikEntry,
   type RequisiteField,
   type RequisiteKind,
   type Translate,
@@ -20,6 +21,14 @@ import {
   type PhoneInputValue,
 } from '@buhuchet/ui';
 import type { ReactNode } from 'react';
+import {
+  AccountBikNote,
+  bankAfterBik,
+  bankLocked,
+  BikCombo,
+  bikErrorText,
+  BikNotes,
+} from './bik-field';
 
 /*
  * Поля реквизита — общие у счёта организации и реквизита сотрудника (прототип core/requisites.js:
@@ -83,6 +92,8 @@ export function checkDraft(
   codes: readonly PhoneCodeItem[],
   keep: readonly string[],
   t: Translate,
+  /** Справочник «БИК банков» у счёта организации (аудит 06.12.2026, Н-73): закрытый БИК, банк не тот. */
+  biks?: readonly BikEntry[],
 ): {
   value: {
     kind: RequisiteKind;
@@ -107,11 +118,13 @@ export function checkDraft(
     holderName: draft.holderName.trim(),
   };
   const errors: RequisiteErrors = {};
-  for (const p of requisiteProblems(value, owner, banks, codes, keep)) {
+  for (const p of requisiteProblems(value, owner, banks, codes, keep, biks)) {
     errors[p.field] =
       p.problem === 'invalid_phone'
         ? t('money.err.phone', { n: typed.need })
-        : t(`err.${p.problem}`);
+        : p.problem === 'bik_closed' && biks
+          ? (bikErrorText(biks, banks, value.bik ?? '', t) ?? t('err.bik_closed'))
+          : t(`err.${p.problem}`);
   }
   return { value, errors };
 }
@@ -157,6 +170,7 @@ export function RequisiteFields({
   t,
   holder,
   after,
+  biks,
 }: {
   id: string;
   owner: RequisiteOwner;
@@ -169,10 +183,19 @@ export function RequisiteFields({
   t: Translate;
   holder: { label: string; hint: string };
   after?: ReactNode;
+  /**
+   * Справочник «БИК банков» (аудит 06.12.2026, Н-73; прототип v107 orgAccDlg): у счёта организации БИК —
+   * первым полем с поиском, банк определяется по нему и выбирается вручную, только если провайдера нет.
+   */
+  biks?: readonly BikEntry[] | undefined;
 }) {
   const org = owner === 'org';
   const accChoices = bankChoices(banks, 'acc', keep);
   const phoneChoices = bankChoices(banks, 'phone', keep);
+  const byBik = org && biks ? biks : null;
+  const locked = byBik ? bankLocked(byBik, banks, draft.bik) : false;
+  const setBik = (bik: string) =>
+    onChange(byBik ? { bik, bankCode: bankAfterBik(byBik, banks, draft, bik) } : { bik }, 'bik');
   return (
     <>
       <Field id={`${id}-kind`} label={t('money.col.kind')} full>
@@ -189,6 +212,17 @@ export function RequisiteFields({
       </Field>
       {draft.kind === 'acc' ? (
         <>
+          {byBik ? (
+            <BikCombo
+              id={`${id}-bik`}
+              value={draft.bik}
+              onChange={setBik}
+              list={byBik}
+              banks={banks}
+              error={errors.bik}
+              t={t}
+            />
+          ) : null}
           <Field
             id={`${id}-bank`}
             label={t(org ? 'money.org.field.bank' : 'money.wallets.field.bank')}
@@ -200,8 +234,14 @@ export function RequisiteFields({
                 {...control}
                 className={`${inputClass()} cursor-pointer`}
                 value={draft.bankCode}
+                disabled={locked}
                 onChange={(e) => onChange({ bankCode: e.target.value }, 'bankCode')}
               >
+                {byBik ? (
+                  <option value="">
+                    {t(locked ? 'money.org.bank_by_bik' : 'money.org.bank_pick')}
+                  </option>
+                ) : null}
                 {accChoices.map((b) => (
                   <option key={b.code} value={b.code}>
                     {b.name}
@@ -210,7 +250,10 @@ export function RequisiteFields({
               </select>
             )}
           </Field>
-          {org ? (
+          {byBik ? (
+            <BikNotes list={byBik} banks={banks} bik={draft.bik} onSubstitute={setBik} t={t} />
+          ) : null}
+          {org && !byBik ? (
             <Field id={`${id}-bik`} label={t('money.org.field.bik')} required error={errors.bik}>
               {(control) => (
                 <input
@@ -246,6 +289,7 @@ export function RequisiteFields({
               />
             )}
           </Field>
+          {byBik ? <AccountBikNote bik={draft.bik} accountNo={draft.accountNo} t={t} /> : null}
         </>
       ) : (
         <>

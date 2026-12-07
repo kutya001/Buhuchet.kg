@@ -1,5 +1,6 @@
 import { isSetupKeyShape } from '@buhuchet/domain';
 import type { Metadata } from 'next';
+import { PageTexts } from '../../../src/l10n/page-texts-server';
 import { getT } from '../../../src/l10n/server';
 import { SetPasswordScreen } from '../../../src/telegram/setpass-screen';
 
@@ -23,5 +24,9 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function SetPasswordPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  return <SetPasswordScreen token={isSetupKeyShape(token) ? token : null} />;
+  return (
+    <PageTexts page="setpass">
+      <SetPasswordScreen token={isSetupKeyShape(token) ? token : null} />
+    </PageTexts>
+  );
 }

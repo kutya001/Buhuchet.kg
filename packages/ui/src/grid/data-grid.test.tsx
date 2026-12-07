@@ -1482,3 +1482,53 @@ describe('поиск, фильтры и группировка (задача #15
     expect(phone).toContain('data-grid-phone="more"');
   });
 });
+
+describe('длинный список — строки виртуально (аудит 06.12.2026, Н-12)', () => {
+  const people = (n: number): Person[] =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `p${i}`,
+      name: `Сотрудник ${i}`,
+      login: `u${i}`,
+      role: 'Бухгалтер',
+      active: true,
+      balance: i,
+      by: 'Система',
+      at: '2026-12-07',
+    }));
+  const table = (rows: Person[]) =>
+    renderToStaticMarkup(
+      <GridTable
+        columns={COLUMNS.slice(0, 2)}
+        allKeys={COLUMNS.map((c) => c.key)}
+        rows={rows}
+        rowKey={(p) => p.id}
+        settings={{}}
+        onSettingsChange={() => {}}
+        sort={null}
+        onSort={() => {}}
+        totals={{}}
+        total={rows.length}
+        hasActions={false}
+        clickable={false}
+        events={rowEvents({ timer: undefined, start: null, pressed: false }, {})}
+        label="Сотрудники"
+        labels={LABELS}
+      />,
+    );
+
+  it('до порога — все строки, без пустого места', () => {
+    const html = table(people(299));
+    expect(html.match(/data-id="/g)).toHaveLength(299);
+    expect(html).not.toContain('data-grid-spacer');
+  });
+
+  it('5 000 строк — в странице только начало списка, ниже — пустое место высотой остальных строк', () => {
+    const html = table(people(5000));
+    const shown = html.match(/data-id="/g)?.length ?? 0;
+    expect(shown).toBeGreaterThan(20);
+    expect(shown).toBeLessThan(200);
+    expect(html).toContain('data-id="p0"');
+    expect(html).not.toContain('data-id="p4999"');
+    expect(html).toContain(`height:${(5000 - shown) * 41}px`);
+  });
+});

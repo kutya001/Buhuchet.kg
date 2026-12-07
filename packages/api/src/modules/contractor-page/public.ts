@@ -54,6 +54,7 @@ import { apiFail } from '../../errors';
 import { translateOf } from '../contractors/common';
 import { logoLink } from '../org/logo-link';
 import { notifyPageClosed } from './closed';
+import { PAGE_INN_LIMITED_TEXT, pageInnLimited } from './inn-limit';
 import { pageAccess } from './org-closed';
 import { contractorPageBody } from './view';
 
@@ -130,7 +131,7 @@ export const publicPageRoute = createRoute({
   responses: {
     200: {
       description:
-        '«Страница недоступна», ввод кода, ввод закрыт после неверных кодов, «Страница закрыта» после 5 неверных кодов за сутки (до «Сменить код»), «Страница временно недоступна» (`org_closed`: доступ организации закрыт по подписке, браузеру с запомненным кодом) или открытая страница (браузер с запомненным кодом)',
+        '«Страница недоступна», ввод кода, ввод закрыт после неверных кодов, «Страница закрыта» после 5 неверных кодов за сутки (до «Сменить код»), «Страница временно недоступна» (`org_closed`: доступ организации закрыт по подписке, браузеру с запомненным кодом), «Слишком много попыток» (`too_many`: больше 20 разных ИНН с адреса за час — одинаково для любой страницы) или открытая страница (браузер с запомненным кодом)',
       content: { 'application/json': { schema: PublicPage } },
     },
   },
@@ -146,6 +147,10 @@ export function publicPageHandler(deps: ApiDeps): RouteHandler<typeof publicPage
     const { slug, inn } = c.req.valid('param');
     privateHeaders(c);
     if (!isPageAddress(slug, inn)) return c.json({ state: 'unavailable' } as PublicPageBody, 200);
+    // Перебор ИНН (Н-23, П21): предел с адреса — до поиска страницы, ответ одинаковый для любой.
+    if (await pageInnLimited(c, deps, slug, inn)) {
+      return c.json({ state: 'too_many' } as PublicPageBody, 200);
+    }
     const state = await pageAccess(deps, slug, inn, pageTokenHash(c, deps));
     // Экран кода — только «Что это за страница?» и объяснение (доработки 15.11.2026, прототип v120
     // `cphCodeWhat`): остальные подсказки страница получает после кода.
@@ -270,7 +275,7 @@ export const publicPageCodeRoute = createRoute({
     404: { description: '«Страница недоступна»', content: error },
     429: {
       description:
-        'Ввод закрыт: 5 неверных кодов подряд по ссылке (`page_locked`, 15 минут) или 3 неверных за час с адреса (`page_ip_locked`, час) — до какого момента, в `details.lockedUntil`; 5 неверных кодов за сутки по ссылке с любых адресов — страница закрыта до «Сменить код» (`page_closed`)',
+        'Ввод закрыт: 5 неверных кодов подряд по ссылке (`page_locked`, 15 минут) или 3 неверных за час с адреса (`page_ip_locked`, час) — до какого момента, в `details.lockedUntil`; 5 неверных кодов за сутки по ссылке с любых адресов — страница закрыта до «Сменить код» (`page_closed`); больше 20 разных ИНН с адреса за час — `page_inn_limited`, одинаково для любой страницы',
       content: error,
     },
   },
@@ -286,6 +291,9 @@ export function publicPageCodeHandler(
     const unavailable = () =>
       apiFail(404, 'page_unavailable', 'Страница недоступна. Обратитесь к вашему бухгалтеру.');
     if (!isPageAddress(slug, inn)) unavailable();
+    if (await pageInnLimited(c, deps, slug, inn)) {
+      return apiFail(429, 'page_inn_limited', PAGE_INN_LIMITED_TEXT);
+    }
     const token = newSessionToken();
     const result = await tryContractorPageCode(deps.db, {
       slug,

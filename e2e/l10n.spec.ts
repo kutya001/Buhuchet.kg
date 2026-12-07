@@ -1,8 +1,41 @@
 import { expect, test } from '@playwright/test';
+import { DEMO_PASSWORD } from './helpers';
 
 type Dictionary = { lang: string; version: string; texts: Record<string, string> };
 
 test.describe('Этап 1: словарь текстов интерфейса', () => {
+  test('(аудит 06.12, Н-60) лендинг и вход несут в разметке только свои тексты, не словарь программы', async ({
+    request,
+  }) => {
+    const { texts } = (await (await request.get('/api/l10n')).json()) as Dictionary;
+    // Ключи экранов программы, которых нет ни в части лендинга, ни в части входа (PAGE_TEXTS).
+    const program = Object.keys(texts).filter((k) => /^(staff|tasks)\./.test(k));
+    expect(program.length).toBeGreaterThan(10);
+    for (const path of ['/', '/login']) {
+      const html = await (await request.get(path)).text();
+      const leaked = program.filter((k) => html.includes(`"${k}"`) || html.includes(`\\"${k}\\"`));
+      expect(leaked, path).toEqual([]);
+    }
+  });
+
+  test('(аудит 06.12, Н-60) словарь программы не загрузился — причина и «Повторить»; после повтора программа открывается', async ({
+    page,
+  }) => {
+    // До страницы входа: она заранее подгружает словарь программы в простое.
+    await page.route('**/api/l10n', (route) => route.abort());
+    await page.goto('/login');
+    await page.getByLabel('Логин').fill('erkin');
+    await page.locator('input[type="password"]').fill(DEMO_PASSWORD);
+    await page.getByRole('button', { name: 'Войти' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    const retry = page.getByRole('button', { name: 'Повторить' });
+    await expect(retry).toBeVisible();
+    await page.unroute('**/api/l10n');
+    await retry.click();
+    await expect(page.locator('main').first()).toBeVisible();
+    await expect(retry).toHaveCount(0);
+  });
+
   test('словарь открыт без входа и перепроверяется по версии (ETag, 304)', async ({ request }) => {
     const res = await request.get('/api/l10n');
     expect(res.status()).toBe(200);

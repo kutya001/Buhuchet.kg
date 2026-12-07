@@ -16,6 +16,7 @@ import {
   botTemplate,
   fillTemplate,
   formatPhone,
+  LEAD_ALL_LIMIT,
   LEAD_DOC_MAX_BYTES,
   LEAD_DOC_TEXT_KEYS,
   LEAD_TG_TTL_HOURS,
@@ -33,6 +34,7 @@ import { createHash } from 'node:crypto';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
+import { alertTexts, sendPlatformAlert } from '../../jobs/alerts';
 import { serverTexts } from '../l10n/texts';
 import { issueLeadTgLink, type LeadTgLink } from '../telegram/lead-link';
 import { botSiteUrl } from '../telegram/staff-view';
@@ -167,6 +169,27 @@ async function moveLeadDocs(
   }
 }
 
+/** «Много заявок за час: N» — не чаще раза в столько секунд (Н-25, П18). */
+export const LEAD_FLOOD_ALERT_EVERY_SECONDS = 3600;
+
+/**
+ * Заявка сверх общего предела за час (аудит 06.12.2026, Н-25; ТЗ «Доработки 06.12.2026», П18): сама заявка
+ * сохранена без сообщения, администраторам платформы — одно «Много заявок за час: N» не чаще раза в час.
+ * После записи заявки, вне транзакции; не бросает: заявитель всё равно видит «Спасибо!».
+ */
+async function leadFloodAlert(deps: ApiDeps, n: number): Promise<void> {
+  try {
+    const t = await alertTexts(deps);
+    await sendPlatformAlert(deps, {
+      key: 'lead-flood',
+      everySeconds: LEAD_FLOOD_ALERT_EVERY_SECONDS,
+      text: t('alert.lead_flood', { n, max: LEAD_ALL_LIMIT }),
+    });
+  } catch (err) {
+    deps.logger.error({ err }, 'заявка: оповещение «Много заявок за час» не отправлено');
+  }
+}
+
 export const submitLeadRoute = createRoute({
   method: 'post',
   path: '/leads',
@@ -176,7 +199,7 @@ export const submitLeadRoute = createRoute({
   responses: {
     200: {
       description:
-        '«Спасибо!»: заявка принята (или дописана к заявке с того же телефона за сутки, или отброшена ловушкой)',
+        '«Спасибо!»: заявка принята (или дописана к заявке с того же телефона за сутки, или отброшена ловушкой); сверх 50 заявок за час со всех адресов — сохранена без сообщения в Telegram, администраторам одно «Много заявок за час: N» в час',
       content: { 'application/json': { schema: LeadSubmitted } },
     },
     400: {
@@ -352,8 +375,9 @@ export function submitLeadHandler(deps: ApiDeps): RouteHandler<typeof submitLead
     if (res.outcome === 'created' && res.leadId) await moveLeadDocs(deps, res.leadId, docs);
     await removeLeadObjects(deps, [...docs.map((d) => d.id), ...drop].map(leadUploadKey));
     if (tg && 'token' in tg) leadTgCookie(c, deps, tg.token);
+    if (res.flood !== null) await leadFloodAlert(deps, res.flood);
     deps.logger.info(
-      { requestId: c.get('requestId'), lead: res.leadId, outcome: res.outcome },
+      { requestId: c.get('requestId'), lead: res.leadId, outcome: res.outcome, flood: res.flood },
       'заявка с лендинга',
     );
     return c.json({ ok: true as const, tg: tgOut(tg) }, 200);
