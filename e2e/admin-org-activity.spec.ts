@@ -134,12 +134,24 @@ test.describe('Админка: «Активность» организаций',
     await expect(card).toContainText('Активнова Сквозная');
     await page.keyboard.press('Escape');
     await expect(card).toBeHidden();
+    // Закрытая карточка снимает свою запись истории шагом «Назад» уже после того, как пропала с
+    // экрана: новую открываем, когда он прошёл, иначе он может закрыть её или окно вопроса (№ 28, № 104).
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+        ),
+      )
+      .toBe(false);
     await row.click();
     await expect(card).toBeVisible();
+    // Действие в только что открытом окне — после его содержимого (№ 104), как admin-orgs.spec.ts.
+    await expect(card.locator('[data-org-states] [data-org-state]')).toHaveText('Активна');
 
     // «Заблокировать» в шапке карточки: строка списка под ней сразу «Заблокирована».
     await card.locator('[data-org-action="block"]').click();
     const ask = page.getByRole('dialog', { name: `Заблокировать ${name}?` });
+    await expect(ask).toBeVisible();
     await ask.getByRole('button', { name: 'Заблокировать' }).click();
     await expect(
       page.getByRole('status').filter({ hasText: 'Организация заблокирована' }),
