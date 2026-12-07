@@ -8,6 +8,7 @@ describe('next.config.ts', () => {
 
   it('`next dev` не пишет в рабочую папку AGENTS.md с правилами и напоминаниями для ИИ-агентов', () => {
     expect(config.agentRules).toBe(false);
-    expect(config.experimental?.agentUpgrade).toBe(false);
+    // Весь `experimental`: опытные настройки Next.js (agentFeedback, imgOptSafeMode) без решения не включаем.
+    expect(config.experimental).toEqual({ agentUpgrade: false });
   });
 });
