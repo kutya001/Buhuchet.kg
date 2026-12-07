@@ -21,7 +21,7 @@ export const MODULE_RULES = [
   ],
   [/^app\.rate_limit_/, 'общее: пределы попыток'],
   [/^app\.(maintenance_until|job_org_times)$/, 'общее: выпуск и расписание'],
-  [/^app\.(auth_|password_|session_log_sync$|login_lock_stats$)/, 'auth'],
+  [/^app\.(auth_|password_|session_log_sync$|login_lock_stats$|request_access$)/, 'auth'],
   [
     /^app\.admin_(dict|calendar|benefit|avg_wage|ip_self_rate|law_|report_type_counts|mark_gns)/,
     'platform-dicts',
