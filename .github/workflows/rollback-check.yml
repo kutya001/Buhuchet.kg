@@ -1,0 +1,106 @@
+name: Rollback check
+
+# Откат сайта на прошлый выпуск (Vercel → Instant Rollback) не откатывает базу: прошлый код работает с новой
+# схемой. Каждую ночь эта проверка ставит код последнего выпуска (метка release-…), применяет к чистой базе
+# миграции из main и гоняет на ней тесты API прошлого выпуска (аудит 06.12, Н-78; docs/decisions.md п. Ф-20).
+# Красная — откатывать сайт без исправления нельзя: прошлый код с новой базой не работает (docs/deploy.md,
+# «Откат версии»). Выпуск не останавливает: CI выпуска — отдельный ci.yml.
+# Секретов и записи нет: только чистая база из docker-compose.yml и значения из .env.example.
+on:
+  schedule:
+    # Каждую ночь, 03:30 по Бишкеку — через полчаса после ночного CI (его не ждёт: база своя, чистая).
+    - cron: '30 21 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: rollback-check
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  REQUIRE_INTEGRATION_TESTS: '1'
+  TURBO_TELEMETRY_DISABLED: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  rollback-check:
+    name: rollback-check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+      # Метки выпуска — release-ГГГГ-ММ-ДД-ЧЧММ на коммитах main (их ставит Release production): берутся
+      # только такие, последняя по имени — последний выпуск. Чужой формат или коммит не из main — не код
+      # выпуска, его не запускаем.
+      # Какой выпуск проверять: после последнего выпуска есть новые миграции — его (на него откатят после
+      # следующего выпуска); новых нет — предпоследний (на него откатят сейчас; схема рабочей базы = main).
+      - name: Выпуск для проверки и миграции main
+        id: prev
+        run: |
+          # bash шагов идёт с -e -o pipefail: grep без совпадений не должен обрывать шаг.
+          tags=$(git tag -l 'release-*' | { grep -E '^release-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}$' || true; } | sort |
+            while read -r t; do if git merge-base --is-ancestor "$t" HEAD; then echo "$t"; fi; done)
+          last=$(printf '%s\n' "$tags" | sed '/^$/d' | tail -1)
+          if [ -z "$last" ]; then
+            echo "::notice::Выпусков ещё нет — проверять нечего."; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          tag=$last
+          if git diff --quiet "$last" HEAD -- packages/db/migrations; then
+            tag=$(printf '%s\n' "$tags" | sed '/^$/d' | tail -2 | head -1)
+            if [ "$tag" = "$last" ] || git diff --quiet "$tag" HEAD -- packages/db/migrations; then
+              echo "::notice::Схема main та же, с которой работают выпуски $last и предыдущий — проверять нечего."
+              echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Код выпуска $tag на схеме main; миграции, которых у него нет:"
+          git diff --name-only --diff-filter=A "$tag" HEAD -- 'packages/db/migrations/*.sql'
+          cp -r packages/db/migrations "$RUNNER_TEMP/next-migrations"
+          git checkout -q --detach "$tag"
+          rm -rf packages/db/migrations
+          cp -r "$RUNNER_TEMP/next-migrations" packages/db/migrations
+          echo "run=true" >> "$GITHUB_OUTPUT"
+      # Дальше — код выпуска на его версии Node.js и его пакетах, как после отката.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.prev.outputs.run == 'true'
+      # Без кеша pnpm: старый lockfile не должен оставлять кеш в области main (его поднимают другие workflow).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.prev.outputs.run == 'true'
+        with:
+          node-version-file: .nvmrc
+      - if: steps.prev.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Новая схема, наполнение кодом выпуска
+        if: steps.prev.outputs.run == 'true'
+        run: |
+          cp .env.example .env
+          docker compose up -d --wait postgres minio
+          pnpm db:migrate && pnpm db:seed && pnpm db:seed --update && pnpm storage:init
+      - name: Тесты API выпуска ${{ steps.prev.outputs.tag }} на схеме main
+        id: tests
+        if: steps.prev.outputs.run == 'true'
+        env:
+          TEST_DATABASE_POOL_MAX: '1'
+        run: pnpm --filter @buhuchet/api test
+      # Красный прогон — контрольный на своей схеме выпуска: тест выпуска мог устареть сам (дата, предел,
+      # поправленный потом в main). Зелёный контрольный — новая схема ломает код выпуска: откат сайта без
+      # исправления не делать; красный и он — устарел тест выпуска, откату это не мешает (docs/deploy.md).
+      - name: Контрольный прогон на схеме самого выпуска
+        if: failure() && steps.tests.outcome == 'failure'
+        env:
+          TEST_DATABASE_POOL_MAX: '1'
+        run: |
+          git checkout -q -- packages/db/migrations
+          git clean -fdq packages/db/migrations
+          if pnpm --filter @buhuchet/api test; then
+            echo "::error title=Откат небезопасен::Тесты выпуска зелёные на его схеме и красные на схеме main — новая схема ломает код выпуска (docs/deploy.md, «Откат версии»)."
+          else
+            echo "::warning title=Тест выпуска устарел::Тесты выпуска красные и на его собственной схеме — устарел тест, а не схема; сравнить списки упавших тестов двух прогонов."
+          fi

@@ -2,7 +2,7 @@
 # Образы Buhuchet.kg: web (Next.js standalone), worker (один файл), tools (миграции и наполнение).
 # Одни и те же образы — для проверок в CI и для VPS.
 
-FROM node:22-alpine AS base
+FROM node:24-alpine AS base
 # npm_config_engine_strict: установка пакетов в образе останавливается, если версия Node.js не та, что в
 # engines. В .npmrc этой настройки нет — с ней не работает Dependabot (docs/decisions.md п. О-67).
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0 npm_config_engine_strict=true
@@ -27,7 +27,7 @@ RUN pnpm --filter @buhuchet/web build && pnpm --filter @buhuchet/worker build
 FROM build AS tools
 CMD ["pnpm", "db:migrate"]
 
-FROM node:22-alpine AS web
+FROM node:24-alpine AS web
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 # Простаивающее соединение сайт держит 125 с, а не 5 с по умолчанию Node: дольше, чем его держит
@@ -41,7 +41,7 @@ USER node
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]
 
-FROM node:22-alpine AS worker
+FROM node:24-alpine AS worker
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build --chown=node:node /repo/apps/worker/dist ./
