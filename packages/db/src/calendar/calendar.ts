@@ -13,7 +13,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, eq, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import type { Tx } from './client';
+import type { Tx } from '../client';
 import {
   contractors,
   employees,
@@ -23,8 +23,8 @@ import {
   taskCategories,
   taskSeries,
   tasks,
-} from './schema';
-import { dateLiteral } from './sql-text';
+} from '../schema';
+import { dateLiteral } from '../sql-text';
 
 /*
  * Календарь событий (доработки 29.11.2026: календарь на «Главной», в «Отчетах для сдачи» и в «Задачах»;

@@ -10,8 +10,8 @@ import {
   type Tyiyn,
 } from '@buhuchet/domain';
 import { and, eq, isNull, ne, sql, type SQL } from 'drizzle-orm';
-import type { Tx } from './client';
-import { FEE_DEBT, feeDebtTable, feeLedgers } from './fees/fees';
+import type { Tx } from '../client';
+import { FEE_DEBT, feeDebtTable, feeLedgers } from '../fees/fees';
 import {
   selectListExport,
   selectListPage,
@@ -19,7 +19,7 @@ import {
   type ListColumns,
   type ListFrom,
   type ListTexts,
-} from './list';
+} from '../list';
 import {
   contractors,
   employees,
@@ -30,8 +30,8 @@ import {
   projects,
   reports,
   roles,
-} from './schema';
-import { dateLiteral } from './sql-text';
+} from '../schema';
+import { dateLiteral } from '../sql-text';
 
 /*
  * «Главная» (задача 2.34; ТЗ «Главная»; прототип modules/home.js, modules/analytics.js): блоки «Сводки»,

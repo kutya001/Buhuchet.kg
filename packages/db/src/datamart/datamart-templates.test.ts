@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from '../context';
 import { runDmAdmin, runDmOrg, type DmResult } from './datamart-run';
 import { feeLedgers } from '../fees/fees';
-import { revenueSource } from '../home';
+import { revenueSource } from '../home/home';
 import { createOrganization, type CreatedOrganization } from '../organizations';
 import {
   contractorSentFiles,

@@ -12,7 +12,7 @@ import { finSummary, listFinJournalPage, type FinJournalOptions } from '../finan
 import { fileLinkKey, fileLinkLabels } from '../files/file-links';
 import { kbDoneFacts } from '../kb/kb';
 import { createOrganization, type CreatedOrganization } from '../organizations';
-import { revenueSource } from '../home';
+import { revenueSource } from '../home/home';
 import {
   addProjectPayment,
   addProjectRefund,

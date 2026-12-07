@@ -2,7 +2,9 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 222; с повышенными правами (SECURITY DEFINER): 196, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 98 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 142 (их проверяют тесты методов API, которые функцию используют).
+Функций: 222; с повышенными правами (SECURITY DEFINER): 196, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 98 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 141 (их проверяют тесты методов API, которые функцию используют).
+
+«Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
 | Функция | Модуль | Последнее определение | Права | Обращается к контексту | Тесты |
 | --- | --- | --- | --- | --- | --- |
@@ -56,7 +58,7 @@
 | `app.lead_docs_keep` | admin: заявки | 0150_lead_docs_flow | invoker | — | нет |
 | `app.lead_docs_ready` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
 | `app.lead_docs_to_org` | admin: заявки | 0150_lead_docs_flow | definer | да | нет |
-| `app.lead_flood_take` | admin: заявки | 0193_page_inn_lead_limits | definer | нет — заявка с лендинга без входа: общий предел на все адреса | нет |
+| `app.lead_flood_take` | admin: заявки | 0193_page_inn_lead_limits | definer | нет — заявка с лендинга без входа: общий предел на все адреса | `scripts/sql-functions.test.mjs` |
 | `app.lead_notify` | admin: заявки | 0139_telegram_lead_bot | definer | нет | `packages/db/src/leads/leads.test.ts` |
 | `app.lead_owner_tg_link` | admin: заявки | 0149_lead_telegram_functions | definer | да | нет |
 | `app.lead_purge_done` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
