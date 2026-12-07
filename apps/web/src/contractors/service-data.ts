@@ -2,6 +2,7 @@
 
 import { ContractorService, TaxRegimes } from '@buhuchet/shared';
 import { queryOptions, useQueryClient } from '@tanstack/react-query';
+import { REFERENCE_STALE_TIME } from '../query';
 import { useCallback } from 'react';
 import { api, apiFailure } from '../api-client';
 
@@ -35,6 +36,7 @@ export const activeRegimesQuery = queryOptions({
     json(await api.api['tax-regimes'].$get({ query: {} }), (v) =>
       TaxRegimes.parse(v).items.filter((r) => r.active),
     ),
+  staleTime: REFERENCE_STALE_TIME,
 });
 
 /**
