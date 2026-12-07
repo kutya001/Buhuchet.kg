@@ -14,6 +14,8 @@
 
 - spec-reviewer: <вердикт и главное>
 - security-reviewer: <вердикт и главное>
+- test-reviewer: <вердикт и главное>
+<!-- Если PR меняет packages/db/migrations или packages/db/src/schema: - migration-reviewer: <вердикт и главное> -->
 
 ## Вопросы к ТЗ
 

@@ -38,7 +38,7 @@ jobs:
     # Только код из main: ручной запуск с другой ветки ничего не делает.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       APP_ENV: staging
       S3_BUCKET: buhuchet
@@ -74,8 +74,14 @@ jobs:
       - name: Миграции и роль приложения
         if: steps.ready.outputs.ok == 'true'
         # Пароль из секрета не подходит к базе — стоп до миграций; меняет его только отметка (п. О-71).
+        # Сбой соединения с пулом Supabase — повтор с паузой; другая ошибка и неверный пароль — нет
+        # (scripts/retry-db.mjs; аудит 06.12, Н-71).
         run: |
-          if [ "$CHANGE_APP_PASSWORD" = true ]; then pnpm db:migrate --change-app-password; else pnpm db:migrate; fi
+          if [ "$CHANGE_APP_PASSWORD" = true ]; then
+            node scripts/retry-db.mjs pnpm db:migrate --change-app-password
+          else
+            node scripts/retry-db.mjs pnpm db:migrate
+          fi
         env:
           CHANGE_APP_PASSWORD: ${{ inputs.change_app_password }}
           DATABASE_ADMIN_URL: ${{ secrets.TEST_DATABASE_ADMIN_URL }}
@@ -85,7 +91,7 @@ jobs:
           DATABASE_CA_CERT: ${{ secrets.TEST_DATABASE_CA_CERT }}
       - name: Справочники, ГКЭД и демо-организация (изменившиеся разделы обновляются)
         if: steps.ready.outputs.ok == 'true'
-        run: pnpm db:seed --update ${RESET_ADMIN_PASSWORD:+--reset-admin-password}
+        run: node scripts/retry-db.mjs pnpm db:seed --update ${RESET_ADMIN_PASSWORD:+--reset-admin-password}
         env:
           DATABASE_ADMIN_URL: ${{ secrets.TEST_DATABASE_ADMIN_URL }}
           DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}

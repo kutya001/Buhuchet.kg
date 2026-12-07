@@ -21,4 +21,4 @@ pnpm check            # типы, линтер, переносимость, ка
 
 ## Как вносятся правки
 
-Только через PR. PR сливается сам, когда зелёные проверки `check`, `docker-e2e` и `pr-policy` (в описании — выводы агентов `spec-reviewer` и `security-reviewer`). Метка `hold` останавливает автослияние.
+Только через PR. PR сливается сам, когда зелёные проверки `check`, `docker-e2e` и `pr-policy` (в описании — выводы агентов `spec-reviewer`, `security-reviewer`, `test-reviewer`, а у правки базы — и `migration-reviewer`, `docs/decisions.md` п. О-85). Метка `hold` останавливает автослияние.
