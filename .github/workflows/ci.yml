@@ -116,6 +116,12 @@ jobs:
       - name: Карта приёмки и тесты служебных скриптов
         if: needs.scope.outputs.landing_only != 'true'
         run: pnpm check:acceptance && pnpm test:scripts
+      # Неиспользуемый код (аудит 06.12, Н-79; docs/decisions.md п. Ф-18) — только в ночном и ручном прогоне
+      # и только предупреждением: список для разбора, а не повод остановить PR.
+      - name: Неиспользуемый код (knip, предупреждение)
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        run: pnpm check:dead
       - name: Применённые миграции и spec/ не тронуты
         if: github.event_name == 'pull_request' && needs.scope.outputs.landing_only != 'true'
         run: node scripts/check-protected.mjs HEAD^1

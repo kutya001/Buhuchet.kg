@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.18 <23"
+    "node": ">=24.11 <25"
   },
   "scripts": {
     "dev": "node ../../scripts/build-demo.mjs --dev && node ../../scripts/build-techdocs.mjs && next dev",
