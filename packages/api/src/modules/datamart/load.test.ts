@@ -27,7 +27,7 @@ import { DM_RUN_ALL_LIMIT, DM_RUN_SLOTS, runDmTemplate, type DmRunOutcome } from
  *   - предел времени обрывает тяжёлый запрос, места освобождаются;
  *   - 50 000 строк «Показать» отдаёт целиком и с отметкой «есть ещё».
  * Предел 15 с здесь короче (`timeoutMs`), чтобы тест шёл секунды: сам предел проверяют тесты
- * исполнителя (`packages/db/src/datamart-run.test.ts`).
+ * исполнителя (`packages/db/src/datamart/datamart-run.test.ts`).
  */
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from './context';
-import { createContractor, type ContractorFields } from './contractors';
+import { createContractor, type ContractorFields } from './contractors/contractors';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import { seedPermissions, seedRoleTemplates } from './seed';
 import { readSpecJson } from './spec-data';

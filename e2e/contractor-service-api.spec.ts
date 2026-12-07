@@ -4,7 +4,7 @@ import { asOwner, assign, newContractor } from './reports';
 // Контрагенты: приостановка, возобновление, архив и разовые (задача 2.12, #68). Кнопки обслуживания
 // в карточке подключит задача карточки контрагента (2.11), поэтому проверки идут через API сайта под
 // владельцем демо-организации. Правила — тесты `packages/domain/src/contractors/service.test.ts`, база —
-// `packages/db/src/contractor-service.test.ts`, права и ответы — `packages/api/src/modules/contractors/service.test.ts`.
+// `packages/db/src/contractors/contractor-service.test.ts`, права и ответы — `packages/api/src/modules/contractors/service.test.ts`.
 
 type ReportRow = { type: { code: string }; periodStart: string; status: string };
 

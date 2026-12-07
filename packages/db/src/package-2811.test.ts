@@ -2,11 +2,11 @@ import { hashPassword } from '@buhuchet/adapters/password';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { withUserContext } from './auth';
+import { withUserContext } from './auth/auth';
 import { withOrgContext } from './context';
-import { adminAnswerDictRequest } from './admin-dict-requests';
-import { runDmAdmin, runDmOrg } from './datamart-run';
-import { createDictRequest, listDictRequests } from './dict-requests';
+import { adminAnswerDictRequest } from './admin/admin-dict-requests';
+import { runDmAdmin, runDmOrg } from './datamart/datamart-run';
+import { createDictRequest, listDictRequests } from './platform-dicts/dict-requests';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import {
   dictChangeRequests,
@@ -18,7 +18,7 @@ import {
   tasks,
   users,
 } from './schema';
-import { createEmployee } from './staff';
+import { createEmployee } from './staff/staff';
 import {
   createTestDatabase,
   createTestDatabaseAt,

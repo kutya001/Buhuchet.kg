@@ -1,10 +1,10 @@
 import { hashPassword } from '@buhuchet/adapters/password';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { withUserContext } from './auth';
+import { withUserContext } from './auth/auth';
 import { withOrgContext, type OrgContext } from './context';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import { users, viewSettings } from './schema';
-import { createEmployee } from './staff';
+import { createEmployee } from './staff/staff';
 import {
   createTestDatabase,
   databaseAvailable,

@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminReportTypeCounts } from './admin-platform-dicts';
-import { withUserContext } from './auth';
+import { adminReportTypeCounts } from './admin/admin-platform-dicts';
+import { withUserContext } from './auth/auth';
 import { withOrgContext } from './context';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import { moneyOperations, projectPayments, projects, users } from './schema';
-import { activeAssignmentCounts } from './reports';
-import { typeReportCountsOfOrg } from './reports-redue';
-import { createEmployee } from './staff';
+import { activeAssignmentCounts } from './reports/reports';
+import { typeReportCountsOfOrg } from './reports/reports-redue';
+import { createEmployee } from './staff/staff';
 import {
   createTestDatabaseAt,
   databaseAvailable,

@@ -3,8 +3,12 @@ import { CP_TG_MESSAGE_KINDS, OUTBOX_KINDS } from '@buhuchet/domain';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from './context';
-import { enableContractorPage } from './contractor-page';
-import { createContractor, deleteContractor, type ContractorFields } from './contractors';
+import { enableContractorPage } from './contractor-page/contractor-page';
+import {
+  createContractor,
+  deleteContractor,
+  type ContractorFields,
+} from './contractors/contractors';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import {
   contractorPages,
