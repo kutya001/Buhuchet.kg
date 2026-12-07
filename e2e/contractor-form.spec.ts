@@ -858,8 +858,12 @@ test.describe('Этап 2: форма контрагента', () => {
     page.on('request', (r) => {
       if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/contractors') creates += 1;
     });
+    // Нажатие через `evaluate` не ждёт доступности кнопки, а она недоступна, пока после смены
+    // режима подбираются отчёты: нажатие ушло бы в пустоту (07.12.2026, прогон PR #423 [desktop]).
+    const saveButton = form.locator('[data-cp-save]');
+    await expect(saveButton).toBeEnabled({ timeout: 15_000 });
     // Два нажатия подряд, до ответа проверки ГКЭД: второе не должно отправить второй запрос.
-    await form.locator('[data-cp-save]').evaluate((b: HTMLButtonElement) => {
+    await saveButton.evaluate((b: HTMLButtonElement) => {
       b.click();
       b.click();
     });
