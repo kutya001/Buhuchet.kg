@@ -266,6 +266,11 @@ test.describe('Админка → «Подписки»', () => {
     await block.locator('summary').click();
     await block.locator('[data-new-org-sub-on]').check();
     await expect(block.locator('[data-new-org-sub-free]')).toBeChecked();
+    // Виды подписок загружаются, когда окно открыто. Первая правка поля запоминает все значения
+    // блока: правка «Пакета» до прихода видов оставит «Вид подписки» пустым, и «Создать» запроса
+    // не отправит. Так тест 07.12.2026 в прогоне PR #423 [mobile] простоял до срока на ожидании
+    // ответа «Создать». Поэтому сначала ждём выбранный вид.
+    await expect(block.getByLabel(/^Вид подписки/)).not.toHaveValue('');
 
     // Неверный пакет — ошибка под полем, организация не создана.
     const pack = block.getByLabel(/^Пакет, мест/);
