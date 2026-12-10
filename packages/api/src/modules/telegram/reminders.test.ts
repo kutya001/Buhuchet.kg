@@ -18,7 +18,7 @@ import { OUTBOX_SEND_LEASE } from '@buhuchet/domain';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { ApiError, NotifySettingsResponse, Task, TaskList, TaskSummary } from '@buhuchet/shared';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../app';
 import type { ApiDeps } from '../../deps';
 import {
@@ -410,6 +410,88 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
     await job.run(deps, clock.now());
     expect(to(CHAT.owner)).not.toContain('Сбой сети');
   });
+  /** Три сообщения владельцу одним вызовом (у них один `created_at`): номера строк в порядке очереди. */
+  const queueThree = (texts: readonly string[]) =>
+    withOrgContext(f.t.app.db, { orgId: f.a.orgId, kind: 'job' }, (tx) =>
+      enqueueTelegram(
+        tx,
+        texts.map((text) => ({
+          userId: f.a.ownerUserId,
+          chatId: CHAT.owner,
+          kind: 'reminders' as const,
+          text,
+        })),
+        clock.now(),
+      ),
+    );
+  const outboxRows = async (ids: readonly string[]) => {
+    const all = await inA((tx) => listOutbox(tx));
+    return ids.map((id) => all.find((r) => r.id === id)!);
+  };
+
+  it('после 429 сообщения чата уходят по порядку очереди, даже когда настоящие часы идут во время круга (docs/typical-mistakes.md № 137)', async () => {
+    const job = telegramSendJob(noPause);
+    const texts = ['Первое после 429', 'Второе после 429', 'Третье после 429'];
+    const ids = await queueThree(texts);
+    const before = to(CHAT.owner).length;
+    tg.failNext({
+      ok: false,
+      errorCode: 429,
+      description: 'Too Many Requests',
+      retryAfterSeconds: 30,
+      permanent: false,
+    });
+    // Каждый вызов `Date.now()` — на миллисекунду позже: так на загруженной машине идут настоящие часы.
+    let real = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => (real += 1));
+    try {
+      await job.run(deps, clock.now());
+    } finally {
+      spy.mockRestore();
+    }
+    // 429 пришёл на первое сообщение этого теста: ничего не ушло, попытки не засчитаны.
+    expect(to(CHAT.owner).length).toBe(before);
+    expect((await outboxRows(ids)).map((r) => [r.status, r.tries])).toEqual([
+      ['pending', 0],
+      ['pending', 0],
+      ['pending', 0],
+    ]);
+    clock.advance(30_000);
+    await job.run(deps, clock.now());
+    expect(to(CHAT.owner).slice(before)).toEqual(texts);
+    expect((await outboxRows(ids)).map((r) => [r.status, r.tries])).toEqual([
+      ['sent', 1],
+      ['sent', 1],
+      ['sent', 1],
+    ]);
+  });
+
+  it('занятие отправителя кончается посреди круга: остаток уходит следующим запуском с теми же часами и по порядку (№ 137)', async () => {
+    const job = telegramSendJob(noPause);
+    const texts = ['Стоп 1', 'Стоп 2', 'Стоп 3'];
+    const ids = await queueThree(texts);
+    const before = to(CHAT.owner).length;
+    // После первой отправки настоящие часы перескакивают за конец занятия «один отправитель».
+    const start = Date.now();
+    const spy = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => start + (to(CHAT.owner).length > before ? 3_600_000 : 0));
+    try {
+      await job.run(deps, clock.now());
+    } finally {
+      spy.mockRestore();
+    }
+    expect(to(CHAT.owner).slice(before)).toEqual(['Стоп 1']);
+    expect((await outboxRows(ids)).map((r) => [r.status, r.tries])).toEqual([
+      ['sent', 1],
+      ['pending', 0],
+      ['pending', 0],
+    ]);
+    // Часы приложения стоят (как на стенде с `FIXED_NOW`): остаток всё равно уходит.
+    await job.run(deps, clock.now());
+    expect(to(CHAT.owner).slice(before)).toEqual(texts);
+  });
+
   it('аудит 06.12, П5: «Уплата» без суммы — «Укажите сумму к уплате» ответственному отдельным сообщением перед сообщением дня', async () => {
     await f.t.admin.db
       .update(schema.orgSettings)
