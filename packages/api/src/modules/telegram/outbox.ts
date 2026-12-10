@@ -262,13 +262,21 @@ async function sendRows(
   // «Сообщения с таблицами» платформы читаются раз и только если есть такие сообщения.
   const rich = rows.some((r) => r.message) ? await o.rich() : true;
   const queue = [...chats.values()];
+  // Строка с 429 и строки, отложенные после неё, встают по порядку круга, по миллисекунде каждая, и все —
+  // не позже момента, который назвал Telegram (строк в круге не больше `rows.length`): сообщения чата уходят
+  // по порядку очереди (п. С-1). Момент — по часам приложения (`now`); разность настоящих часов
+  // (`Date.now()`) в него не пишется — иначе отложенная строка вставала раньше строки с 429
+  // (docs/typical-mistakes.md № 137).
+  let heldBase: number | null = null;
+  let seq = 0;
+  const next = (base: number) => new Date(base + seq++);
   const worker = async () => {
     for (let list = queue.shift(); list; list = queue.shift()) {
       for (const row of list) {
         // Занятие «один отправитель» скоро истечёт: остаток круга ждёт следующего запуска без засчитанной
         // попытки — иначе второй отправитель взял бы те же строки (сообщения ушли бы дважды).
         if (o.stopAt !== undefined && Date.now() >= o.stopAt) {
-          results.set(row.id, { id: row.id, result: 'defer', at: now() });
+          results.set(row.id, { id: row.id, result: 'defer', at: next(now().getTime()) });
           deferred.push(row);
           continue;
         }
@@ -277,7 +285,7 @@ async function sendRows(
           results.set(row.id, {
             id: row.id,
             result: 'defer',
-            at: new Date(now().getTime() + (o.pacer.heldUntil - Date.now())),
+            at: next(heldBase ?? now().getTime() + (o.pacer.heldUntil - Date.now()) - rows.length),
           });
           deferred.push(row);
           continue;
@@ -286,10 +294,15 @@ async function sendRows(
         const wait = at - Date.now();
         if (wait > 0) await o.pause(wait);
         const sent = await sendOne(ctx, row, { rich }, now);
-        if (sent.tooMany !== null) o.pacer.holdUntil(Date.now() + sent.tooMany * 1000);
-        results.set(row.id, sent.outcome);
-        if (sent.outcome.result === 'defer') deferred.push(row);
-        else await o.record([row], [sent.outcome]);
+        let outcome = sent.outcome;
+        if (sent.tooMany !== null) {
+          o.pacer.holdUntil(Date.now() + sent.tooMany * 1000);
+          heldBase = now().getTime() + sent.tooMany * 1000 - rows.length;
+          if (outcome.result === 'defer') outcome = { ...outcome, at: next(heldBase) };
+        }
+        results.set(row.id, outcome);
+        if (outcome.result === 'defer') deferred.push(row);
+        else await o.record([row], [outcome]);
       }
     }
   };
