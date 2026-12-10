@@ -54,7 +54,9 @@ export function GdriveMark() {
 
 /** Отметка для строки `FilesBox` и списков: есть только у файла с Google Диска. */
 export function gdriveMarkOf(t: Translate, origin: string | null | undefined) {
-  return origin === 'gdrive' ? { label: t('files.gd.mark'), title: t('files.gd.mark_hint') } : undefined;
+  return origin === 'gdrive'
+    ? { label: t('files.gd.mark'), title: t('files.gd.mark_hint') }
+    : undefined;
 }
 
 /* ───────────── Окна Google ───────────── */
@@ -392,7 +394,6 @@ export function AttachFilesInput({
     </div>
   );
 }
-
 
 function GdriveRow({
   files,

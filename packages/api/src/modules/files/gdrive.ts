@@ -27,9 +27,7 @@ export const gdrivePickerRoute = createRoute({
   },
 });
 
-export function gdrivePickerHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof gdrivePickerRoute, AppEnv> {
+export function gdrivePickerHandler(deps: ApiDeps): RouteHandler<typeof gdrivePickerRoute, AppEnv> {
   return (c) => {
     const {
       GOOGLE_PICKER_CLIENT_ID: clientId,

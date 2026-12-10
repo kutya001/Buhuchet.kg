@@ -263,7 +263,9 @@ function FileRowText({
       <Icon name={item.linked ? 'link' : 'file'} className="flex-none text-muted" />
       <span className="block min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="block min-w-0 truncate text-[13px] font-semibold text-ink">{item.name}</span>
+          <span className="block min-w-0 truncate text-[13px] font-semibold text-ink">
+            {item.name}
+          </span>
           {item.mark ? (
             <Tag icon="cloud" title={item.mark.title}>
               {item.mark.label}

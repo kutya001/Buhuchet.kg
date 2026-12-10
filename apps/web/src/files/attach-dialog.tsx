@@ -96,7 +96,9 @@ function AttachForm({
               <Icon name="file" className="flex-none text-muted" />
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="min-w-0 truncate text-[13px] font-semibold text-ink">{f.name}</span>
+                  <span className="min-w-0 truncate text-[13px] font-semibold text-ink">
+                    {f.name}
+                  </span>
                   {isGdriveFile(f) ? <GdriveMark /> : null}
                 </div>
                 <div className="truncate text-xs text-faint">{fileMeta(t, f.name, f.size)}</div>

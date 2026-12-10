@@ -21,8 +21,7 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
  * сайты, карты, рисунки), — нельзя (`null`, «Этот файл Google нельзя прикрепить»).
  */
 export type GdriveFetch =
-  | { kind: 'download' }
-  | { kind: 'export'; mimeType: string; extension: '.pdf' | '.xlsx' };
+  { kind: 'download' } | { kind: 'export'; mimeType: string; extension: '.pdf' | '.xlsx' };
 
 const EXPORTS: Readonly<Record<string, GdriveFetch>> = {
   [`${GOOGLE_APPS}document`]: { kind: 'export', mimeType: PDF, extension: '.pdf' },

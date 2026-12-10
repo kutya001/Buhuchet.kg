@@ -26,9 +26,7 @@ export const FileOrigin = z.enum(FILE_ORIGINS);
  * настроек сайта. `null` — ключи не заданы: кнопки «С Google Диска» нет.
  */
 export const GdrivePicker = z.object({
-  picker: z
-    .object({ clientId: z.string(), apiKey: z.string(), appId: z.string() })
-    .nullable(),
+  picker: z.object({ clientId: z.string(), apiKey: z.string(), appId: z.string() }).nullable(),
 });
 export type GdrivePicker = z.infer<typeof GdrivePicker>;
 
