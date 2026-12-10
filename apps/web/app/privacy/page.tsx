@@ -1,5 +1,4 @@
 import type { UiTextKey } from '@buhuchet/domain';
-import { linkButtonClass } from '@buhuchet/ui';
 import type { Metadata } from 'next';
 import { getT } from '../../src/l10n/server';
 
@@ -9,6 +8,12 @@ import { getT } from '../../src/l10n/server';
  * указывается в Google Cloud для проверки приложения. Абзац «Заголовок. Текст» — заголовок жирным;
  * абзац, очищенный в «Локализации», не показывается.
  */
+/**
+ * Ссылка «Вернуться на сайт» — как `linkButtonClass()` из `@buhuchet/ui`: серверная страница не
+ * импортирует общий пакет интерфейса (в нём клиентские компоненты с `createContext`).
+ */
+const LINK = 'font-[550] text-link underline decoration-1 underline-offset-[3px]';
+
 const PARAGRAPHS = [
   'land.privacy.p1',
   'land.privacy.p2',
@@ -29,7 +34,7 @@ export default async function PrivacyPage() {
   return (
     <main data-privacy="" className="min-h-dvh bg-frame px-4 py-10 text-ink">
       <article className="mx-auto flex max-w-[760px] flex-col gap-3">
-        <a href="/" className={`${linkButtonClass()} self-start`}>
+        <a href="/" className={`${LINK} self-start`}>
           {t('land.demo.back')}
         </a>
         <h1 className="m-0 text-2xl font-bold">{t('land.privacy.title')}</h1>
