@@ -43,6 +43,7 @@ import {
   type IsoDate,
 } from '@buhuchet/domain';
 import { CpBulkParamsRequest, CpBulkParamsResult } from '@buhuchet/shared';
+import { createHash } from 'node:crypto';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
@@ -147,7 +148,7 @@ export const bulkParamsRoute = createRoute({
  */
 export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParamsRoute, AppEnv> {
   return async (c) => {
-    const { ids, values, month, reason, apply } = c.req.valid('json');
+    const { ids, values, month, reason, apply, check } = c.req.valid('json');
     const subject = subjectOf(c);
     const today = todayOf(deps);
     const current = today.slice(0, 7);
@@ -207,7 +208,41 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
           throw err;
         }
         const plan = cpParamsPlan(cs, values, today);
-        if (apply && plan.change.size) {
+        const byId = new Map(cs.map((x) => [x.id, x]));
+        const own = ownReportsEmployeeOf(subject);
+        const preview = {
+          selected: cs.length,
+          changed: plan.change.size,
+          counts: cpParamsCounts(plan, values),
+          skipped: plan.skipped.map((s) => {
+            const x = byId.get(s.id)!;
+            const out = { ...s, name: x.name };
+            // Месяц оплаты и сданный отчёт называем только тому, кто их видит (как «Изменить контрагента»);
+            // остальным — только до какой даты можно.
+            // ОТКЛОНЕНИЕ: docs/deviations.md#О-73 — прототип называет месяц оплаты и отчёт любому.
+            if (s.reason === 'start_paid' && !feeSeen)
+              return { ...out, reason: 'start_limit' as const };
+            if (
+              s.reason === 'start_report' &&
+              !(
+                hasPermission(subject, 'repView') &&
+                (own === null || x.responsibleId === own || x.startReportResponsible === own)
+              )
+            ) {
+              const { report: _hidden, ...rest } = out;
+              return { ...rest, reason: 'start_limit' as const };
+            }
+            return out;
+          }),
+          ...feeSummary(cs, ids, plan, values, today, feeSeen),
+        };
+        const seen = planCheck(preview);
+        // Данные изменились после шага проверки — ничего не пишем, шаг заново (ТЗ 10.12.2026, блок 4, п. 3).
+        if (apply && check !== undefined && check !== seen) {
+          return { ...preview, applied: false, check: seen, stale: true };
+        }
+        if (!apply) return { ...preview, applied: false, check: seen };
+        if (plan.change.size) {
           try {
             await applyBulkParams(tx, {
               contractors: cs,
@@ -241,41 +276,19 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
             serviceFail(err);
           }
         }
-        const byId = new Map(cs.map((x) => [x.id, x]));
-        const own = ownReportsEmployeeOf(subject);
-        return {
-          selected: cs.length,
-          changed: plan.change.size,
-          counts: cpParamsCounts(plan, values),
-          skipped: plan.skipped.map((s) => {
-            const x = byId.get(s.id)!;
-            const out = { ...s, name: x.name };
-            // Месяц оплаты и сданный отчёт называем только тому, кто их видит (как «Изменить контрагента»);
-            // остальным — только до какой даты можно.
-            // ОТКЛОНЕНИЕ: docs/deviations.md#О-73 — прототип называет месяц оплаты и отчёт любому.
-            if (s.reason === 'start_paid' && !feeSeen)
-              return { ...out, reason: 'start_limit' as const };
-            if (
-              s.reason === 'start_report' &&
-              !(
-                hasPermission(subject, 'repView') &&
-                (own === null || x.responsibleId === own || x.startReportResponsible === own)
-              )
-            ) {
-              const { report: _hidden, ...rest } = out;
-              return { ...rest, reason: 'start_limit' as const };
-            }
-            return out;
-          }),
-          ...(apply
-            ? { rows: [], rowsTotal: 0, money: null }
-            : feeSummary(cs, plan, values, today, feeSeen)),
-          applied: apply,
-        };
+        return { ...preview, rows: [], rowsTotal: 0, money: null, applied: true, check: seen };
       });
     const body = apply ? await withApplySlot(deps, c.get('session')!.userId, run) : await run();
     return c.json(body, 200);
   };
+}
+
+/**
+ * Отпечаток шага «Проверьте, что изменится»: всё, что видит пользователь (кому что меняется, пропуски, строки,
+ * долг и «Деньги»), — у «Применить» другой отпечаток значит «данные изменились».
+ */
+function planCheck(preview: Omit<CpBulkParamsResult, 'applied' | 'check' | 'stale'>): string {
+  return createHash('sha256').update(JSON.stringify(preview)).digest('base64url');
 }
 
 /** Отказ значений параметров оплаты до чтения контрагентов: дата, месяц, причина (прототип `bad`). */
@@ -313,12 +326,14 @@ const ROW_PARAMS: readonly CpParam[] = ['start', 'fee', 'off', 'own'];
  */
 function feeSummary(
   cs: readonly BulkParamContractor[],
+  ids: readonly string[],
   plan: CpParamsPlan,
   values: CpParamValues,
   today: IsoDate,
   feeSeen: boolean,
 ) {
   const byId = new Map(cs.map((x) => [x.id, x]));
+  const order = new Map(ids.map((id, i) => [id, i]));
   const impacts = new Map<string, ReturnType<typeof feeImpact>>();
   if (feeSeen) {
     for (const [id, params] of plan.change) {
@@ -333,7 +348,8 @@ function feeSummary(
   const listed = [...plan.change]
     .filter(([, params]) => params.some((p) => ROW_PARAMS.includes(p)))
     .map(([id, params]) => ({ x: byId.get(id)!, params }))
-    .sort((a, b) => a.x.name.localeCompare(b.x.name, 'ru'));
+    // Порядок — как выбраны (прототип `rowsM` идёт по выбранным).
+    .sort((a, b) => order.get(a.x.id)! - order.get(b.x.id)!);
   const rows = listed.slice(0, CP_PARAMS_ROWS_MAX).map(({ x, params }) => {
     const imp = impacts.get(x.id);
     const f = x.fee!;

@@ -240,6 +240,10 @@ export const CONTRACTOR_CARD_TEXTS = {
     ru: 'Дата начала должна быть не позже {date}',
     section: L,
   },
+  'cp.params.stale': {
+    ru: 'Данные изменились: проверьте ещё раз, что изменится, и нажмите «Применить»',
+    section: L,
+  },
   'cp.params.apply': { ru: 'Применить: {n}', section: L },
   'cp.params.done': { ru: 'Изменено: {changed}; пропущено: {skipped}', section: L },
   'cp.params.too_many': { ru: 'Выберите не больше {max} контрагентов', section: L },

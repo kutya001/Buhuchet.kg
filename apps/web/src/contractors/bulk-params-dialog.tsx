@@ -95,6 +95,8 @@ export function BulkParamsDialog({
   const [errors, setErrors] = useState<Partial<Record<CpParam | 'reason', string>>>({});
   const [month, setMonth] = useState(cpPauseDefault(current));
   const [plan, setPlan] = useState<CpBulkParamsResult | null>(null);
+  // «Данные изменились» (ТЗ 10.12.2026, блок 4, п. 3): «Применить» ничего не записал, шаг — заново.
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
@@ -127,7 +129,7 @@ export function BulkParamsDialog({
   const title = t(`cp.params.title.${pluralForm(n)}`, { n });
 
   /** Запрос окна: без `apply` — «Что изменится», с `apply` — запись. */
-  const send = async (apply: boolean) => {
+  const send = async (apply: boolean, check?: string) => {
     setBusy(true);
     setError(undefined);
     const res = await callApi(() =>
@@ -138,6 +140,7 @@ export function BulkParamsDialog({
           ...(values.svc === 'pause' ? { month } : {}),
           ...(withReason ? { reason: reason.trim() } : {}),
           apply,
+          ...(check ? { check } : {}),
         },
       }),
     );
@@ -153,11 +156,19 @@ export function BulkParamsDialog({
     setErrors(errs);
     if (Object.values(errs).some(Boolean)) return;
     const out = await send(false);
-    if (out) setPlan(out);
+    if (out) {
+      setPlan(out);
+      setStale(false);
+    }
   };
   const apply = async () => {
-    const out = await send(true);
+    const out = await send(true, plan?.check);
     if (!out) return;
+    if (out.stale) {
+      setPlan(out);
+      setStale(true);
+      return;
+    }
     refresh();
     onDone();
     onClose();
@@ -183,6 +194,7 @@ export function BulkParamsDialog({
               data-cp-params-back=""
               onClick={() => {
                 setPlan(null);
+                setStale(false);
                 setError(undefined);
               }}
             >
@@ -202,6 +214,13 @@ export function BulkParamsDialog({
         }
       >
         <div className="flex flex-col gap-3" data-cp-params-plan="">
+          {stale ? (
+            <div data-cp-params-stale="">
+              <Note tone="warn" alert>
+                {t('cp.params.stale')}
+              </Note>
+            </div>
+          ) : null}
           <Note>{t('cp.params.note')}</Note>
           <Box title={t('cp.params.changes')}>
             <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[13px]">

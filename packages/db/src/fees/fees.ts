@@ -1259,7 +1259,7 @@ export async function setFeeFirstMonth(
   tx: Tx,
   contractorId: string,
   mode: FirstMonthMode,
-  ctx: { today: IsoDate; scope: SQL | undefined; bulk?: boolean },
+  ctx: { today: IsoDate; scope: SQL | undefined; bulk?: boolean; reason?: string },
 ): Promise<boolean> {
   const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
   if (subject.firstMonth === mode) return false;
@@ -1277,6 +1277,8 @@ export async function setFeeFirstMonth(
         : []),
       ...bulkMark(ctx.bulk),
     ],
+    // Причина окна (прототип `cpParamsDlg`: «… . Причина: …» у строки денег).
+    ...(ctx.reason ? { reason: ctx.reason } : {}),
   });
   await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
   return true;

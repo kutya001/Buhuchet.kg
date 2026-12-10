@@ -4,10 +4,12 @@ import {
   closeWindow,
   DEMO_PASSWORD,
   editSection,
+  hire,
   showStats,
   signIn,
   stillElement,
   openSearch,
+  uniqueLogin,
 } from './helpers';
 import { asOwner, assign, find, newContractor, reportsOf, staffIds } from './reports';
 
@@ -32,6 +34,18 @@ const uniqueWord = (prefix: string) =>
   `${prefix}${Array.from({ length: 6 }, () => 'абвгдежзиклмнопрстуф'[Math.floor(Math.random() * 20)]).join('')}`;
 
 /** Идущий месяц по Бишкеку (UTC+6). */
+/** Свой новый «Главный бухгалтер»: вход с постоянным паролем (вид списка — свой у этого входа). */
+async function signInAsNewChief(page: Page, origin: string) {
+  const login = uniqueLogin('e2e-fee');
+  const { temporaryPassword } = await hire(page.request, origin, login, null, 'Главный бухгалтер');
+  await signIn(page.request, origin, login, temporaryPassword);
+  const changed = await page.request.post('/api/auth/password', {
+    headers: { origin },
+    data: { currentPassword: temporaryPassword, newPassword: 'Свой-пароль-e2e-1' },
+  });
+  expect(changed.status(), await changed.text()).toBe(200);
+}
+
 const currentMonth = () => new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 7);
 
 /** Месяц на n раньше или позже: «2026-12» → «2026-09». */
@@ -94,7 +108,8 @@ async function saveRate(page: Page, dialog: Locator, id: string) {
 }
 
 async function feesOf(api: APIRequestContext, id: string): Promise<Fees> {
-  const res = await api.get(`/api/contractors/${id}/fees`);
+  // Чтение после шагов в браузере — повтор при обрыве соединения (docs/typical-mistakes.md № 26).
+  const res = await api.get(`/api/contractors/${id}/fees`, { maxRetries: 2 });
   expect(res.status(), await res.text()).toBe(200);
   return (await res.json()) as Fees;
 }
@@ -991,70 +1006,64 @@ test.describe('Доработки 10.12.2026 (параметры оплаты), 
     await expect(row(page, withRate.id)).toBeVisible();
     await expect(page.locator('[data-fee-set]')).toHaveCount(0);
 
-    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
-    // Вид списка владельца — по умолчанию: «Стоимость обслуживания» скрыта, столбец включает плашка и
-    // сохраняет в виде списка. Вид общий у всех запусков владельца (ПК и телефон идут одновременно),
-    // поэтому «скрыт до нажатия» здесь не проверяется — это проверяет юнит-тест `withColumnShown`;
-    // в конце вид списка снова по умолчанию.
-    const reset = async () => {
-      const res = await page.request.delete('/api/view-settings/cps.all', { headers: { origin } });
-      expect(res.ok(), await res.text()).toBe(true);
-    };
-    await reset();
-    try {
-      await openList(page, isMobile, word);
-      await expect(row(page, withRate.id)).toBeVisible();
-      await showStats(page);
-      const plate = page.locator('[data-plate="nofee"]');
-      await expect(plate).toContainText('Без стоимости обслуживания');
-      await plate.click();
-      await expect(plate).toHaveAttribute('aria-pressed', 'true');
-      await expect(row(page, withRate.id)).toHaveCount(0);
-      const set = row(page, bare.id).locator(`[data-fee-set="${bare.id}"]`);
-      await expect(set).toHaveText('Указать');
+    // Перед сменой входа — уход со страницы (docs/typical-mistakes.md № 6).
+    await page.goto('about:blank');
+    // Свой новый «Главный бухгалтер» (права «Видеть плату» и «Менять журнал тарифов»): плашка сохраняет
+    // показ столбца в виде списка, а вид у этого входа свой — копии теста на ПК и телефоне не мешают
+    // друг другу и общему виду владельца.
+    await signInAsNewChief(page, origin);
+    await openList(page, isMobile, word);
+    await expect(row(page, withRate.id)).toBeVisible();
+    // Вид по умолчанию: столбца «Стоимость обслуживания» нет, его показывает плашка.
+    await expect(page.locator('[data-fee-set]')).toHaveCount(0);
+    await showStats(page);
+    const plate = page.locator('[data-plate="nofee"]');
+    await expect(plate).toContainText('Без стоимости обслуживания');
+    await plate.click();
+    await expect(plate).toHaveAttribute('aria-pressed', 'true');
+    await expect(row(page, withRate.id)).toHaveCount(0);
+    const set = row(page, bare.id).locator(`[data-fee-set="${bare.id}"]`);
+    await expect(set).toHaveText('Указать');
 
-      await set.click();
-      const dialog = page.getByRole('dialog', { name: `Стоимость обслуживания: ${bareName}` });
-      await expect(dialog).toContainText('Ставка ещё не указана');
-      // Месяц заранее — первый месяц начислений (контрагента завели сегодня — текущий).
-      await expect(dialog.locator('[data-fee-tariff-from]')).toHaveValue(currentMonth());
-      await dialog.locator('[data-fee-tariff-amount]').fill('5000');
-      const prev = shiftMonth(currentMonth(), -1);
-      await dialog.locator('[data-fee-tariff-from]').fill(prev);
-      await dialog.locator('[data-fee-tariff-pre]').getByRole('checkbox').check();
-      await dialog.locator('[data-fee-tariff-reason]').fill('договор подписан в прошлом месяце');
-      await saveRate(page, dialog, bare.id);
-      await expect(
-        page.getByRole('status').filter({ hasText: /^Стоимость обслуживания указана/ }),
-      ).toBeVisible();
-      // Ставка указана — под фильтром «Без стоимости обслуживания» контрагента больше нет.
-      await expect(row(page, bare.id)).toHaveCount(0);
+    await set.click();
+    const dialog = page.getByRole('dialog', { name: `Стоимость обслуживания: ${bareName}` });
+    await expect(dialog).toContainText('Ставка ещё не указана');
+    // Месяц заранее — первый месяц начислений (контрагента завели сегодня — текущий).
+    await expect(dialog.locator('[data-fee-tariff-from]')).toHaveValue(currentMonth());
+    await dialog.locator('[data-fee-tariff-amount]').fill('5000');
+    const prev = shiftMonth(currentMonth(), -1);
+    await dialog.locator('[data-fee-tariff-from]').fill(prev);
+    await dialog.locator('[data-fee-tariff-pre]').getByRole('checkbox').check();
+    await dialog.locator('[data-fee-tariff-reason]').fill('договор подписан в прошлом месяце');
+    await saveRate(page, dialog, bare.id);
+    await expect(
+      page.getByRole('status').filter({ hasText: /^Стоимость обслуживания указана/ }),
+    ).toBeVisible();
+    // Ставка указана — под фильтром «Без стоимости обслуживания» контрагента больше нет.
+    await expect(row(page, bare.id)).toHaveCount(0);
 
-      // Без фильтра: в строке 5 000 — ссылка на изменение, долг — досчитанное задним числом.
-      await openList(page, isMobile, word);
-      const amount = row(page, bare.id).locator(`[data-fee-set="${bare.id}"]`);
-      await expect(amount).toHaveText(/^5\s000,00\s\/\sмес$/);
-      const list = await request.get('/api/contractors?size=all');
-      expect(list.status(), await list.text()).toBe(200);
-      const items = (
-        (await list.json()) as {
-          items: { id: string; feeDebt: number; feeSoon: number; tariff: unknown }[];
-        }
-      ).items;
-      const got = items.find((r) => r.id === bare.id)!;
-      expect(got.tariff).toEqual({ amount: 500_000, period: 'M', from: prev });
-      expect(got.feeDebt + got.feeSoon).toBe(500_000);
+    // Без фильтра: в строке 5 000 — ссылка на изменение, долг — досчитанное задним числом.
+    await openList(page, isMobile, word);
+    const amount = row(page, bare.id).locator(`[data-fee-set="${bare.id}"]`);
+    await expect(amount).toHaveText(/^5\s000,00\s\/\sмес$/);
+    const list = await request.get('/api/contractors?size=all', { maxRetries: 2 });
+    expect(list.status(), await list.text()).toBe(200);
+    const items = (
+      (await list.json()) as {
+        items: { id: string; feeDebt: number; feeSoon: number; tariff: unknown }[];
+      }
+    ).items;
+    const got = items.find((r) => r.id === bare.id)!;
+    expect(got.tariff).toEqual({ amount: 500_000, period: 'M', from: prev });
+    expect(got.feeDebt + got.feeSoon).toBe(500_000);
 
-      // Клик по сумме у контрагента со ставкой — окно с текущей суммой и текущим месяцем.
-      await row(page, withRate.id).locator(`[data-fee-set="${withRate.id}"]`).click();
-      const edit = page.getByRole('dialog', { name: `Стоимость обслуживания: ${rateName}` });
-      await expect(edit).toContainText(/Сейчас: 10\s000\sсом/);
-      await expect(edit.locator('[data-fee-tariff-amount]')).toHaveValue(/^10\s?000$/);
-      await expect(edit.locator('[data-fee-tariff-from]')).toHaveValue(currentMonth());
-      await closeWindow(edit);
-    } finally {
-      await reset();
-    }
+    // Клик по сумме у контрагента со ставкой — окно с текущей суммой и текущим месяцем.
+    await row(page, withRate.id).locator(`[data-fee-set="${withRate.id}"]`).click();
+    const edit = page.getByRole('dialog', { name: `Стоимость обслуживания: ${rateName}` });
+    await expect(edit).toContainText(/Сейчас: 10\s000\sсом/);
+    await expect(edit.locator('[data-fee-tariff-amount]')).toHaveValue(/^10\s?000$/);
+    await expect(edit.locator('[data-fee-tariff-from]')).toHaveValue(currentMonth());
+    await closeWindow(edit);
   });
 });
 
@@ -1117,6 +1126,30 @@ test.describe('Доработки 10.12.2026 (параметры оплаты), 
     await cardTab(page, card, isMobile, /История/);
     await expect(card).toContainText(
       /Дата начала обслуживания: 01\.01\.2026 → 01\.03\.2026\. Причина: договор с марта\. Долг за обслуживание: [\d\s]+сом → [\d\s]+сом/,
+    );
+
+    // Дата раньше (блок 2, пункт 7): февраль снова с начислением; досчитанное за прошедший месяц — со сроком
+    // «ближайший день оплаты»: долг не красный, растёт сумма «до срока».
+    await card.locator('[data-cp-more]').click();
+    await page
+      .getByRole('menu', { name: 'Действия' })
+      .getByRole('menuitem', { name: 'Изменить' })
+      .click();
+    await expect(edit.locator('[data-cf-toc]')).toBeVisible({ timeout: 15_000 });
+    await editSection(edit, isMobile, 3);
+    await expect(date).toHaveValue('2026-03-01');
+    await date.fill('2026-02-01');
+    await expect(impact).toContainText(/февраль 2026\s*0,00\s*10\s000,00/i);
+    await expect(impact).toContainText(/долг вырастет на 10\s000\sсом/);
+    await edit.locator('[data-cp-field="start-reason"]').fill('договор с февраля');
+    await edit.locator('[data-cp-save]').click();
+    await expect(edit).toBeHidden();
+    const back = await feesOf(request, cp.id);
+    expect(back.months.find((m) => m.month === '2026-02')?.charge).toBe(1_000_000);
+    expect(back.debt).toBe(after.debt);
+    expect(back.soon - after.soon).toBe(1_000_000);
+    await expect(card).toContainText(
+      /Дата начала обслуживания: 01\.03\.2026 → 01\.02\.2026\. Причина: договор с февраля\. Долг за обслуживание: [\d\s]+сом → [\d\s]+сом/,
     );
   });
 });

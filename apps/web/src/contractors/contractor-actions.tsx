@@ -1,6 +1,6 @@
 'use client';
 
-import { scopeOf, type ContractorKind } from '@buhuchet/domain';
+import { bishkekDate, scopeOf, type ContractorKind } from '@buhuchet/domain';
 import type { Contractor, ContractorFees, ContractorRow } from '@buhuchet/shared';
 import {
   ConfirmDialog,
@@ -201,11 +201,18 @@ export function useContractorActions(): {
       },
     });
 
+  /**
+   * «Возобновить обслуживание» говорит о текущей ставке (прототип `curTariff`): у строки списка без действующей
+   * ставки — ближайшая будущая, её окно не называет.
+   */
+  const currentTariff = (r: ContractorRow) =>
+    r.tariff && r.tariff.from <= bishkekDate(new Date()).slice(0, 7) ? r.tariff : null;
+
   const actions = (r: ContractorRow) => {
     const entries = menu(
       { ...menuContractorOf(r), name: r.name, responsibleId: r.responsible?.id ?? null },
       service.actions(
-        { id: r.id, name: r.name, regimeCode: r.regimeCode, tariff: r.tariff },
+        { id: r.id, name: r.name, regimeCode: r.regimeCode, tariff: currentTariff(r) },
         rowService(r),
       ),
       false,

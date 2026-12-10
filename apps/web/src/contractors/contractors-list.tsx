@@ -34,6 +34,7 @@ import {
   DEBTORS_DEFAULT_SORT,
   DEBTORS_DEFAULT_VISIBLE,
   contractorColumns,
+  feeSetOk,
   contractorTone,
   withColumnShown,
 } from './contractor-columns';
@@ -99,7 +100,7 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
   const cps = useContractorActions();
   // Сумма или «Указать» — ссылка на «Стоимость обслуживания: <контрагент>» (доработки 10.12.2026, блок 1,
   // пункт 1; прототип `feeSetOk`): права «Видеть плату» и «Менять журнал тарифов».
-  const setRate = fee && access.can('tariff') ? cps.setRate : undefined;
+  const setRate = feeSetOk(access.feature('fee'), (p) => access.can(p)) ? cps.setRate : undefined;
   const columns = useMemo(
     () => contractorColumns(t, { fee, kpi, free, setRate }),
     [t, fee, kpi, free, setRate],

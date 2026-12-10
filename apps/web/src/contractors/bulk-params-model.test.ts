@@ -161,6 +161,7 @@ describe('«Изменить параметры»: шаг «Проверьте, 
       rows: [],
       rowsTotal: 0,
       money: null,
+      check: 'x',
     };
     expect(paramsDoneText(t, r)).toBe('Изменено: 2 контрагента; пропущено: 3');
     expect(paramsDoneText(t, { ...r, changed: 5 })).toBe('Изменено: 5 контрагентов; пропущено: 0');

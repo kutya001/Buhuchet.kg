@@ -289,6 +289,12 @@ describe.skipIf(!databaseAvailable())('Контрагенты: дата нача
     expect(e.message).toBe('Дата начала должна быть не позже месяца: июнь 2026');
     expect(screen(e)).toBe(e.message);
     expect(JSON.stringify(e)).not.toMatch(/оплат|paid/);
+    // «Что изменится» у этой даты не считается: «Сохранить» её не примет (прототип `sImp` при `cpStartWhy`).
+    const impact = await apiRequest(f.app, 'POST', `/api/contractors/${id}/fee-impact`, owner, {
+      changes: [{ type: 'start', date: '2026-07-01' }],
+    });
+    expect(impact.status).toBe(400);
+    expect((await failure(impact)).code).toBe('start_refused');
 
     // В месяце оплаты — можно.
     let ok = await patch(acc, id, { startDate: '2026-06-30', startReason: 'ошибка' });

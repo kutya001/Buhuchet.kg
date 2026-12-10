@@ -15,6 +15,7 @@ import {
   markFeeOwn,
   previewFeeOff,
   mainFeeRequisite,
+  startDateFacts,
   messageTemplates,
   phoneCodes,
 } from '@buhuchet/db';
@@ -33,6 +34,8 @@ import {
   fromStartEditable,
   hasPermission,
   isFirstTariff,
+  START_DATE_MIN,
+  startDateProblem,
   tariffDefaults,
   tariffDeletable,
 } from '@buhuchet/domain';
@@ -408,7 +411,7 @@ export const feeImpactRoute = createRoute({
   path: '/contractors/{id}/fee-impact',
   tags: ['fees'],
   summary: '«Что изменится»: начисления, долг и аванс до и после правки платы за обслуживание',
-  middleware: [requirePermission('fee'), requirePermission('tariff')] as const,
+  middleware: [requirePermission('fee')] as const,
   request: { params: FeeContractorParam, body: body(FeeImpactRequest) },
   responses: {
     200: {
@@ -417,7 +420,10 @@ export const feeImpactRoute = createRoute({
     },
     400: { description: 'Неверная правка', content: error },
     401: unauthorized,
-    403: { description: `${off}; нет права «Менять журнал тарифов»`, content: error },
+    403: {
+      description: `${off}; нет права «Менять журнал тарифов» (у новой даты начала — «Создавать и изменять контрагентов»)`,
+      content: error,
+    },
     404: notFound,
   },
 });
@@ -425,16 +431,40 @@ export const feeImpactRoute = createRoute({
 /**
  * «Что изменится» (доработки 10.12.2026, блок 2, пункт 2; блок 3; прототип v202 `feeImpactHtml`): расчёт
  * домена `feeImpact` по сохранённым данным контрагента в области; ничего не записывает. Суммы — только тому,
- * у кого есть права «Видеть плату» и «Менять журнал тарифов» (блок 4, пункт 3).
+ * у кого есть права «Видеть плату» и «Менять журнал тарифов» (блок 4, пункт 3), у новой даты начала — «Видеть
+ * плату» и «Создавать и изменять контрагентов».
  */
 export function feeImpactHandler(deps: ApiDeps): RouteHandler<typeof feeImpactRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
     const { changes } = c.req.valid('json');
     const subject = subjectOf(c);
-    const impact = await inFee(deps, c, (tx) =>
-      feeImpactOf(tx, id, changes, { today: todayOf(deps), scope: scopeSqlOf(subject) }),
-    );
+    const today = todayOf(deps);
+    // Новая дата начала в «Изменить контрагента» (блок 2, пункт 7; прототип v202 `sImp` — по «Видеть плату»):
+    // право на дату, а не на журнал тарифов; правки ставки и месяцев — «Менять журнал тарифов».
+    const start = changes.find((x) => x.type === 'start');
+    const startOnly = changes.every((x) => x.type === 'start');
+    if (!hasPermission(subject, startOnly ? 'createCp' : 'tariff')) {
+      apiFail(403, 'forbidden', 'Нет права на это действие');
+    }
+    // Дата, которую «Сохранить» не примет, расчёта не получает (прототип прячет блок при `cpStartWhy`).
+    if (start && start.date > today) {
+      apiFail(400, 'start_future', 'Дата не может быть позже сегодняшней', { field: 'date' });
+    }
+    if (start && start.date < START_DATE_MIN) {
+      apiFail(400, 'start_year', 'Проверьте год', { field: 'date' });
+    }
+    const t = start ? await translateOf(deps) : null;
+    const impact = await inFee(deps, c, async (tx) => {
+      const view = await feeImpactOf(tx, id, changes, { today, scope: scopeSqlOf(subject) });
+      if (view && start) {
+        const facts = await startDateFacts(tx, id, start.date, today, t!);
+        if (startDateProblem(start.date, facts)) {
+          apiFail(400, 'start_refused', 'Эту дату начала сохранить нельзя', { field: 'date' });
+        }
+      }
+      return view;
+    });
     if (!impact) contractorNotFound();
     const out: FeeImpactResult = {
       rows: impact.rows.map((r) => ({

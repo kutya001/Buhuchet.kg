@@ -1,7 +1,7 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { ApiError, CpBulkParamsResult } from '@buhuchet/shared';
-import { asc, eq } from 'drizzle-orm';
+import { ApiError, ContractorHistory, CpBulkParamsResult } from '@buhuchet/shared';
+import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
@@ -126,6 +126,12 @@ describe.skipIf(!databaseAvailable())(
         .where(eq(schema.auditLog.contractorId, id))
         .orderBy(asc(schema.auditLog.id));
     const lastHistory = async (id: string) => (await historyOf(id)).at(-1)!;
+    /** «История» контрагента глазами сотрудника (`GET /contractors/{id}/history`). */
+    const historySeen = async (cookie: string, id: string) => {
+      const res = await apiRequest(f.app, 'GET', `/api/contractors/${id}/history`, cookie);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return ContractorHistory.parse(await res.json()).items;
+    };
     const fields = (h: { changes: { field: string }[] }) => h.changes.map((c) => c.field).sort();
 
     beforeAll(async () => {
@@ -449,6 +455,156 @@ describe.skipIf(!databaseAvailable())(
           .where(eq(schema.orgSettings.orgId, f.a.orgId));
       }
       expect((await contractorOf(id)).startDate).toBe('2026-07-10');
+    });
+
+    it('без права «Видеть плату» массовые записи платы в «Истории» не видны — ни запись, ни причина; дата начала — без долга', async () => {
+      const id = await contractor();
+      const reason = 'скидка 3 000 за ноябрь';
+      await ok(
+        await post(owner, {
+          ids: [id],
+          values: {
+            ...fee({ amount: som(28_000), from: '2026-09', only: false }),
+            first: 'next',
+            fday: 20,
+            off: { month: '2026-11', on: true },
+            own: { month: '2026-10', amount: som(27_000) },
+          },
+          reason,
+          apply: true,
+        }),
+      );
+      const own = await historySeen(owner, id);
+      const bulk = own.filter((e) => e.changes.some((c) => c.field === 'bulk'));
+      // Владельцу — все пять строк; причина и у первого неполного месяца (прототип: «. Причина: …»).
+      expect(bulk).toHaveLength(5);
+      expect(bulk.find((e) => e.changes.some((c) => c.field === 'firstMonthMode'))?.reason).toBe(
+        reason,
+      );
+      // Бухгалтер (область «Свои», без «Видеть плату») — ни одной из них и ни одной причины.
+      const seen = await historySeen(acc, id);
+      expect(seen.filter((e) => e.changes.some((c) => c.field === 'bulk'))).toEqual([]);
+      expect(JSON.stringify(seen)).not.toContain('3 000');
+      // Дата начала видна и ему — без долга за обслуживание.
+      await ok(
+        await post(owner, {
+          ids: [id],
+          values: { start: '2026-07-01' },
+          reason: 'договор с 1-го',
+          apply: true,
+        }),
+      );
+      const start = (await historySeen(acc, id)).filter((e) =>
+        e.changes.some((c) => c.field === 'bulk'),
+      );
+      expect(start).toHaveLength(1);
+      expect(start[0]!.changes.map((c) => c.field).sort()).toEqual([
+        'bulk',
+        'startDate',
+        'startReason',
+      ]);
+    });
+
+    it('«данные изменились»: у «Применить» другой отпечаток шага проверки — ничего не пишет, шаг заново', async () => {
+      const id = await contractor();
+      const body = {
+        ids: [id],
+        values: fee({ amount: som(32_000), from: '2026-09', only: false }),
+        reason: 'новый договор',
+      };
+      const seen = await ok(await post(owner, { ...body, apply: false }));
+      expect(seen.check).toMatch(/^[\w-]{20,}$/);
+      // Тот же шаг — тот же отпечаток.
+      expect((await ok(await post(owner, { ...body, apply: false }))).check).toBe(seen.check);
+      // Пока окно было открыто, записали оплату: долг в «Деньгах» уже другой.
+      const [pay] = await f.t.admin.db
+        .insert(schema.feePayments)
+        .values({
+          orgId: f.a.orgId,
+          contractorId: id,
+          amount: som(30_000),
+          paidOn: '2026-10-01',
+          toKind: 'owner',
+        })
+        .returning({ id: schema.feePayments.id });
+      await f.t.admin.db
+        .insert(schema.feeAllocations)
+        .values({ orgId: f.a.orgId, paymentId: pay!.id, month: '2026-07-01', amount: som(30_000) });
+      const stale = await ok(await post(owner, { ...body, apply: true, check: seen.check }));
+      expect(stale).toMatchObject({ applied: false, stale: true, changed: 1 });
+      expect(stale.check).not.toBe(seen.check);
+      expect(stale.money).not.toBeNull();
+      expect(stale.rows).toHaveLength(1);
+      expect((await tariffsOf(id)).map((r) => r.amount)).toEqual([som(30_000)]);
+      // С новым отпечатком — записано.
+      const done = await ok(await post(owner, { ...body, apply: true, check: stale.check }));
+      expect(done).toMatchObject({ applied: true, changed: 1 });
+      expect(done.stale).toBeUndefined();
+      expect((await tariffsOf(id)).map((r) => r.amount)).toEqual([som(30_000), som(32_000)]);
+    });
+
+    it('сданный отчёт мешает дате начала: владельцу — его название, без «Просматривать отчёты» — только дата', async () => {
+      const id = await contractor({ startDate: '2026-01-15' });
+      const connect = await apiRequest(f.app, 'POST', '/api/org-report-types/connect', owner, {
+        connect: ['soc'],
+        disconnect: [],
+      });
+      expect(connect.status, await connect.clone().text()).toBe(200);
+      const asg = await apiRequest(f.app, 'POST', '/api/assignments', owner, {
+        contractorId: id,
+        reportTypeCode: 'soc',
+        fromMonth: '2026-03-01',
+        markPast: true,
+      });
+      expect(asg.status, await asg.clone().text()).toBe(201);
+      const body = { ids: [id], values: { start: '2026-09-01' }, reason: 'позже', apply: false };
+      const byOwner = (await ok(await post(owner, body))).skipped;
+      expect(byOwner).toEqual([
+        expect.objectContaining({
+          reason: 'start_report',
+          report: expect.stringMatching(/^Соцфонд/),
+          date: expect.any(String),
+        }),
+      ]);
+      // Бухгалтер без «Просматривать отчёты» — «не позже даты», без названия отчёта.
+      const accRole = f.templateRole(f.a, 'acc');
+      const repView = and(
+        eq(schema.rolePermissions.roleId, accRole),
+        eq(schema.rolePermissions.permissionId, 'repView'),
+      );
+      const had = await f.t.admin.db.delete(schema.rolePermissions).where(repView).returning();
+      try {
+        const byAcc = (await ok(await post(acc, body))).skipped;
+        expect(byAcc).toEqual([
+          {
+            id,
+            name: expect.any(String),
+            param: 'start',
+            reason: 'start_limit',
+            date: byOwner[0]!.date,
+          },
+        ]);
+        expect(JSON.stringify(byAcc)).not.toContain('Соцфонд');
+      } finally {
+        if (had.length) await f.t.admin.db.insert(schema.rolePermissions).values(had);
+      }
+    });
+
+    it('область «Свои»: дата начала и новый ответственный вместе — дата записана, контрагент передан', async () => {
+      const id = await contractor();
+      await ok(
+        await post(acc, {
+          ids: [id],
+          values: { start: '2026-07-01', resp: employee('chief-a') },
+          reason: 'договор с 1-го',
+          apply: true,
+        }),
+      );
+      const row = await contractorOf(id);
+      expect([row.startDate, row.responsibleEmployeeId]).toEqual([
+        '2026-07-01',
+        employee('chief-a'),
+      ]);
     });
 
     it('неверные значения — 400 у поля, ничего не меняется', async () => {

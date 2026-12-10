@@ -411,6 +411,18 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       await impact(owner, { changes: [{ type: 'start', date: '2026-13-01' }] }),
       400,
     );
+    // Дату, которую «Сохранить» не примет, сервер не считает: позже сегодня, раньше 2000 года, позже
+    // окончания первого периода или оплаты — 400 без расчёта (прототип прячет блок при `cpStartWhy`).
+    for (const [date, code] of [
+      ['2026-10-19', 'start_future'],
+      ['1999-12-31', 'start_year'],
+    ] as const) {
+      const refused = await expectStatus(
+        await impact(owner, { changes: [{ type: 'start', date }] }),
+        400,
+      );
+      expect((await failure(refused)).code).toBe(code);
+    }
     await features({ ...ALL_ON, fee: false });
     try {
       await expectStatus(await impact(owner), 403);
@@ -517,6 +529,15 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       period: 'M',
       validFrom: '2027-01-01',
     });
+    // Действующая ставка и будущая — в строке действующая (будущая её не заменяет).
+    const cpBoth = await contractor(f.a.orgId, 'ИП Ставка и будущая', '21503198700946');
+    await f.t.admin.db.insert(schema.contractorTariffs).values({
+      orgId: f.a.orgId,
+      contractorId: cpBoth,
+      amount: som(45_000),
+      period: 'M',
+      validFrom: '2027-02-01',
+    });
     // Плашка — постоянные не в архиве без единой ставки: архивный, разовый и с будущей ставкой не считаются.
     expect((await summary(owner)).noFee).toBe(before + 1);
     const rows = (await list(owner)).items;
@@ -532,6 +553,11 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       from: '2027-01',
     });
     expect(rows.find((r) => r.id === cpNoFee)!.tariff).toBeNull();
+    expect(rows.find((r) => r.id === cpBoth)!.tariff).toEqual({
+      amount: som(30_000),
+      period: 'M',
+      from: '2026-07',
+    });
     const filter = (vals: string[]) =>
       `&filters=${encodeURIComponent(JSON.stringify({ feeSet: { type: 'enum', vals } }))}`;
     const ids = (await list(owner, filter(['no']))).items.map((r) => r.id);
@@ -771,6 +797,14 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       });
     // «Что изменится» — только с «Менять журнал тарифов» (доработки 10.12.2026, блок 2, пункт 2).
     await expectStatus(await impact(mine), 403);
+    // У новой даты начала — по «Видеть плату» и «Создавать и изменять контрагентов» (блок 2, пункт 7;
+    // прототип v202 `sImp`), без журнала тарифов; чужой контрагент — 404.
+    const startImpact = (cp: string) =>
+      call('POST', `/api/contractors/${cp}/fee-impact`, hrCookie, {
+        changes: [{ type: 'start', date: '2026-05-01' }],
+      });
+    await expectStatus(await startImpact(mine), 200);
+    await expectStatus(await startImpact(cpDebt), 404);
     const receiptForm = async () =>
       ReceiptForm.parse(
         await (

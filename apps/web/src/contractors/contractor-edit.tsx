@@ -245,14 +245,14 @@ function EditContractorForm({
 
   const regular = c.kind === 'regular';
   const feeDay = regular && options.feeOn && options.fee && c.feeDay !== null;
-  // «Что изменится» у новой даты начала: дата похожа на возможную (не позже сегодня, не раньше 2000 года),
-  // остальные правила проверит «Сохранить»; расчёт — тому, кто видит плату и меняет журнал тарифов.
+  // «Что изменится» у новой даты начала (прототип v202 `sImp`): тому, кто видит плату; дата похожа на возможную
+  // (не позже сегодня, не раньше 2000 года). Дату, которую «Сохранить» не примет, сервер не считает — блока нет.
   const today = bishkekDate(new Date());
   const startShown =
     regular &&
     options.feeOn &&
     options.fee &&
-    access.can('tariff') &&
+    access.can('createCp') &&
     d.startDate !== initial.startDate &&
     /^\d{4}-\d{2}-\d{2}$/.test(d.startDate) &&
     d.startDate >= '2000-01-01' &&
@@ -263,7 +263,7 @@ function EditContractorForm({
     c.id,
     startShown ? { changes: [{ type: 'start', date: startShown }] } : null,
   );
-  const startImpact = startShown ? startQuery : null;
+  const startImpact = startShown && !startQuery.isError ? startQuery : null;
   const benefitCodes = d.benefits.map((b) => b.code);
   const gkedCodes = d.gkedExtra.map((g) => g.code);
   const socfundChoice = {
@@ -878,7 +878,7 @@ function EditContractorForm({
                 v202 `sImp`): начисления за добавленные месяцы и срок досчитанного. */}
             {startImpact ? (
               <div className="col-span-full" data-cp-start-impact="">
-                <FeeImpactBox impact={startImpact.data} failed={startImpact.isError} />
+                <FeeImpactBox impact={startImpact.data} />
               </div>
             ) : null}
             {feeDay ? (

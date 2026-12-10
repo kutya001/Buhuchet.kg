@@ -10,6 +10,7 @@ import {
   contractorColumns,
   DEBTORS_DEFAULT_SORT,
   DEBTORS_DEFAULT_VISIBLE,
+  feeSetOk,
   withColumnShown,
 } from './contractor-columns';
 
@@ -155,5 +156,19 @@ describe('«Стоимость обслуживания» в списке (до�
       ),
     ).toEqual({ hidden: ['inn'], shown: ['name', 'fee'] });
     expect(withColumnShown({ shown: ['fee'] }, CONTRACTOR_DEFAULT_VISIBLE, 'fee')).toBeNull();
+  });
+});
+
+describe('ссылка на окно ставки в списке (доработки 10.12.2026, блок 1, пункт 1; прототип `feeSetOk`)', () => {
+  it('нужны функция «Плата за обслуживание», «Видеть плату» и «Менять журнал тарифов»; без журнала — текст', () => {
+    const can =
+      (...ps: string[]) =>
+      (p: string) =>
+        ps.includes(p);
+    expect(feeSetOk(true, can('fee', 'tariff'))).toBe(true);
+    // «Видеть плату» без «Менять журнал тарифов» — сумма видна обычным текстом, ссылки нет.
+    expect(feeSetOk(true, can('fee'))).toBe(false);
+    expect(feeSetOk(true, can('tariff'))).toBe(false);
+    expect(feeSetOk(false, can('fee', 'tariff'))).toBe(false);
   });
 });

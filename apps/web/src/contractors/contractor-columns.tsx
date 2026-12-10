@@ -8,6 +8,7 @@ import {
   monthLabelGen,
   type GridViewSettings,
   type ListSort,
+  type PermissionId,
 } from '@buhuchet/domain';
 import type { ContractorRow } from '@buhuchet/shared';
 import {
@@ -209,6 +210,14 @@ export interface ContractorColumnsOptions {
    */
   setRate?: (contractorId: string) => void;
 }
+
+/**
+ * Сумма или «Указать» в списке — ссылка на окно ставки (доработки 10.12.2026, блок 1, пункт 1; прототип
+ * `feeSetOk`): функция «Плата за обслуживание», права «Видеть плату за обслуживание» и «Менять журнал
+ * тарифов»; без журнала — сумма обычным текстом.
+ */
+export const feeSetOk = (feeOn: boolean, can: (p: PermissionId) => boolean) =>
+  feeOn && can('fee') && can('tariff');
 
 /**
  * Столбцы списка контрагентов — как в прототипе (modules/contractors.js, `cpCols`), ключи — как на

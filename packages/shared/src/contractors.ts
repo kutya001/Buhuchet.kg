@@ -595,6 +595,12 @@ export const CpBulkParamsRequest = z
     /** «Причина» — одна на всех выбранных; обязательна, когда меняются деньги за прошлое или дата начала. */
     reason: z.string().trim().max(CP_PARAMS_REASON_MAX).default(''),
     apply: z.boolean(),
+    /**
+     * Отпечаток шага «Проверьте, что изменится», который видел пользователь (`check` ответа «Далее»): у
+     * «Применить» сервер считает заново и при другом отпечатке ничего не пишет, а отвечает новым шагом с
+     * `stale` (доработки 10.12.2026, блок 4, пункт 3: «данные изменились»).
+     */
+    check: z.string().max(128).optional(),
   })
   .refine((b) => b.values.svc !== 'pause' || b.month !== undefined, {
     path: ['month'],
@@ -656,6 +662,10 @@ export const CpBulkParamsResult = z.object({
     })
     .nullable(),
   applied: z.boolean(),
+  /** Отпечаток шага «Проверьте, что изменится» — его возвращает «Применить». */
+  check: z.string(),
+  /** Данные изменились после шага проверки: ничего не записано, в ответе — шаг заново. */
+  stale: z.boolean().optional(),
 });
 export type CpBulkParamsResult = z.infer<typeof CpBulkParamsResult>;
 

@@ -235,11 +235,6 @@ export async function applyBulkParams(
     );
   }
 
-  const resp = list.filter((x) => has(x, 'resp')).map((c) => c.id);
-  if (resp.length && values.resp) {
-    await assignContractors(tx, resp, values.resp, input.scope, { bulk: true });
-  }
-
   // Параметры оплаты (доработки 10.12.2026, блок 1, пункт 4; прототип v202 `cpFeeDefs` `run`): у каждого
   // контрагента по порядку окна, каждое — тем же действием, что в карточке (досчитанное получает срок «ближайший
   // день оплаты», в истории — долг «было → стало»), с пометкой «массовое изменение».
@@ -281,7 +276,9 @@ export async function applyBulkParams(
         ctx,
       );
     }
-    if (has(c, 'first') && values.first) await setFeeFirstMonth(tx, c.id, values.first, ctx);
+    if (has(c, 'first') && values.first) {
+      await setFeeFirstMonth(tx, c.id, values.first, { ...ctx, reason: fee.reason });
+    }
     if (has(c, 'fday') && values.fday !== undefined) {
       await updateWithHistory(tx, {
         table: contractors,
@@ -313,5 +310,12 @@ export async function applyBulkParams(
   // Начало было в будущем, а стало в прошлом — «Обслуживается» сразу (как «Изменить контрагента»).
   if (started.length) {
     await syncServiceStatuses(tx, { today: input.today, texts: input.serviceTexts, ids: started });
+  }
+
+  // Ответственный — последним: с областью «Свои» после передачи другому контрагент уже не «свой», и правки
+  // оплаты по нему не нашлись бы.
+  const resp = list.filter((x) => has(x, 'resp')).map((c) => c.id);
+  if (resp.length && values.resp) {
+    await assignContractors(tx, resp, values.resp, input.scope, { bulk: true });
   }
 }
