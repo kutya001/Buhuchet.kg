@@ -588,7 +588,8 @@ export function DataGrid<Row>({
             ? {
                 count: picked.size,
                 actions: bulk,
-                onRun: (action) => action.run([...picked.values()], clearPicked),
+                onRun: (action) =>
+                  action.run(pickedInListOrder(picked, pageRows, rowKey), clearPicked),
                 onClear: clearPicked,
               }
             : undefined
@@ -713,6 +714,20 @@ export function DataGrid<Row>({
       )}
     </div>
   );
+}
+
+/**
+ * Выбранные строки для массового действия — в порядке списка на экране (прототип `cpFillDlg`, `ord`: «порядок
+ * строк — как в списке на момент открытия»); выбранные на других страницах — после, в порядке выбора.
+ */
+export function pickedInListOrder<Row>(
+  picked: ReadonlyMap<string, Row>,
+  pageRows: readonly Row[],
+  rowKey: (row: Row) => string,
+): Row[] {
+  const onPage = pageRows.filter((r) => picked.has(rowKey(r))).map((r) => picked.get(rowKey(r))!);
+  const seen = new Set(onPage.map(rowKey));
+  return [...onPage, ...[...picked.values()].filter((r) => !seen.has(rowKey(r)))];
 }
 
 /** Отметить или снять строки (галочка строки или «Выбрать все на странице»). */

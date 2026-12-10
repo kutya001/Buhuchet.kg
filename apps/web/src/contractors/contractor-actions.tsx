@@ -1,6 +1,12 @@
 'use client';
 
-import { bishkekDate, scopeOf, type ContractorKind, type PhoneCode } from '@buhuchet/domain';
+import {
+  bishkekDate,
+  CP_FILL_MAX,
+  scopeOf,
+  type ContractorKind,
+  type PhoneCode,
+} from '@buhuchet/domain';
 import type { Contractor, ContractorFees, ContractorRow } from '@buhuchet/shared';
 import {
   ConfirmDialog,
@@ -83,6 +89,14 @@ const feeOfCard = (c: Contractor, f: ContractorFees | undefined): FeeMenuContrac
       }
     : null;
 
+/** Окно «Заполнить по списку»: текущие значения выбранных или, если выбрано больше предела, их число. */
+interface FillSlot {
+  rows: FillCurrentRow[];
+  over?: number;
+  codes: PhoneCode[];
+  done: () => void;
+}
+
 /**
  * Действия с контрагентом (прототип modules/contractors.js — cpActions, respDlg, archiveDlg, массовые
  * действия списка; modules/contractor-card.js — кнопка «Действия» карточки): пункты меню «…» строки,
@@ -92,6 +106,7 @@ const feeOfCard = (c: Contractor, f: ContractorFees | undefined): FeeMenuContrac
  * `openContractorCard` — её рисует `ContractorCardHost` оболочки. Права — как в прототипе; сервер
  * проверяет их ещё раз.
  */
+
 export function useContractorActions(): {
   actions: (r: ContractorRow) => ActionEntry[];
   bulk: GridBulkAction<ContractorRow>[] | undefined;
@@ -138,11 +153,7 @@ export function useContractorActions(): {
     rows: { id: string; name: string }[];
     done: () => void;
   }> | null>(null);
-  const [fillSlot, setFill] = useState<DialogSlot<{
-    rows: FillCurrentRow[];
-    codes: PhoneCode[];
-    done: () => void;
-  }> | null>(null);
+  const [fillSlot, setFill] = useState<DialogSlot<FillSlot> | null>(null);
   const [remove, setRemove] = useState<{ id: string; name: string } | null>(null);
   const [move, setMove] = useState<{
     id: string;
@@ -335,13 +346,23 @@ export function useContractorActions(): {
             label: t('cp.bulk.fill'),
             icon: 'table',
             run: (rows, done) =>
-              void Promise.all([
-                fillCurrent(rows.map((r) => r.id)),
-                client.fetchQuery(phoneCodesQuery).catch((): PhoneCode[] => []),
-              ]).then(([cur, codes]) => {
-                if (!cur.ok) return toast(errorText(cur.error), { bad: true });
-                setFill(openSlot({ rows: cur.data.rows, codes: [...codes], done }));
-              }),
+              // Больше, чем окно принимает, — окно с предупреждением, как «Изменить параметры».
+              rows.length > CP_FILL_MAX
+                ? setFill(
+                    openSlot<FillSlot>({
+                      rows: [],
+                      over: rows.length,
+                      codes: [],
+                      done,
+                    }),
+                  )
+                : void Promise.all([
+                    fillCurrent(rows.map((r) => r.id)),
+                    client.fetchQuery(phoneCodesQuery).catch((): PhoneCode[] => []),
+                  ]).then(([cur, codes]) => {
+                    if (!cur.ok) return toast(errorText(cur.error), { bad: true });
+                    setFill(openSlot<FillSlot>({ rows: cur.data.rows, codes: [...codes], done }));
+                  }),
           } satisfies GridBulkAction<ContractorRow>,
         ]
       : []),
@@ -438,6 +459,7 @@ export function useContractorActions(): {
         <BulkFillDialog
           key={`fill-${fillSlot.n}`}
           rows={fillSlot.data.rows}
+          {...(fillSlot.data.over ? { over: fillSlot.data.over } : {})}
           codes={fillSlot.data.codes}
           open={fillSlot.open}
           onClose={() => setFill(closeSlot)}

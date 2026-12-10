@@ -24,6 +24,7 @@ import {
   contractorFeeLate,
   contractorFeeMonths,
   contractorSentFiles,
+  contractorServicePeriods,
   contractorTariffs,
   contractors,
   dmTemplateSql,
@@ -688,7 +689,7 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     );
   });
 
-  it('«Должники» и «Плата за обслуживание» (доработки 10.12.2026, блоки 2–3): месяц без обслуживания — 0, своя сумма — она сама, досчитанная часть до своего срока не долг, галочка «до заведения» добавляет месяцы — как вкладка «Обслуживание»', async () => {
+  it('«Должники» и «Плата за обслуживание» (доработки 10.12.2026, блоки 2–3): месяц без обслуживания — 0, своя сумма — она сама, досчитанная часть до своего срока не долг, галочка «до заведения» добавляет месяцы, оплата за месяц вне обслуживания — аванс (прототип v204 `feeIn`) — как вкладка «Обслуживание»', async () => {
     const e1 = demoId('user', 'e1');
     const before = await inDemo((tx) => feeLedgers(tx, { scope: undefined, today: TODAY }));
     // Два контрагента с недоплатой минимум за 3 месяца со сроком не позже сегодня.
@@ -700,99 +701,154 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     const [id2] = both[1]!;
     const [m1, m2, m3] = unpaid(f);
     const lateDue = addDays(TODAY, 10);
-    await inDemo(async (tx) => {
-      await tx.insert(contractorFeeMonths).values([
-        {
+    // Демо-данные этой базы файла меняются — после теста всё возвращается (тестам ниже — прежние данные).
+    const [was2] = await db.admin.db
+      .select({ createdAt: contractors.createdAt, feeFromStart: contractors.feeFromStart })
+      .from(contractors)
+      .where(eq(contractors.id, id2));
+    const periods2 = await db.admin.db
+      .select()
+      .from(contractorServicePeriods)
+      .where(eq(contractorServicePeriods.contractorId, id2));
+    const paymentIds: string[] = [];
+    try {
+      await inDemo(async (tx) => {
+        await tx.insert(contractorFeeMonths).values([
+          {
+            orgId: DEMO_ORG_ID,
+            contractorId: id,
+            month: `${m1!.month}-01`,
+            kind: 'off',
+            reason: 'каникулы',
+            createdBy: e1,
+          },
+          {
+            orgId: DEMO_ORG_ID,
+            contractorId: id,
+            month: `${m2!.month}-01`,
+            kind: 'own',
+            amount: 100_000,
+            rateAmount: m2!.charge,
+            reason: 'договорились',
+            createdBy: e1,
+          },
+        ]);
+        await tx.insert(contractorFeeLate).values({
           orgId: DEMO_ORG_ID,
           contractorId: id,
-          month: `${m1!.month}-01`,
-          kind: 'off',
-          reason: 'каникулы',
-          createdBy: e1,
-        },
-        {
-          orgId: DEMO_ORG_ID,
-          contractorId: id,
-          month: `${m2!.month}-01`,
-          kind: 'own',
-          amount: 100_000,
-          rateAmount: m2!.charge,
-          reason: 'договорились',
-          createdBy: e1,
-        },
-      ]);
-      await tx.insert(contractorFeeLate).values({
-        orgId: DEMO_ORG_ID,
-        contractorId: id,
-        month: `${m3!.month}-01`,
-        amount: m3!.charge - m3!.got,
-        dueDate: lateDue,
+          month: `${m3!.month}-01`,
+          amount: m3!.charge - m3!.got,
+          dueDate: lateDue,
+        });
       });
-    });
-    // Контрагент 2 заведён сегодня (начало раньше): без галочки — только текущий месяц, с ней — с месяца начала.
-    await db.admin.db
-      .update(contractors)
-      .set({ createdAt: new Date() })
-      .where(eq(contractors.id, id2));
+      // Контрагент 2 заведён сегодня (начало раньше): без галочки — только текущий месяц, с ней — с месяца начала.
+      await db.admin.db
+        .update(contractors)
+        .set({ createdAt: new Date() })
+        .where(eq(contractors.id, id2));
 
-    const check = async (label: string) => {
-      const ledgers = await inDemo((tx) => feeLedgers(tx, { scope: undefined, today: TODAY }));
-      const expected = [...ledgers]
-        .map(([k, x]) => {
-          const ms = x.months.filter((m) => m.due <= TODAY && m.over > 0);
-          return [k, ms.reduce((a, m) => a + m.over, 0), ms.length];
-        })
-        .filter(([, debt]) => (debt as number) > 0)
-        .sort();
-      const r = await run('debtors', { date: TODAY });
-      expect(
-        r.objs.map((x) => [x.contractor_id, num(x.debt), num(x.months)]).sort(),
-        label,
-      ).toEqual(expected);
-      for (const k of [id, id2]) {
-        const row = r.objs.find((x) => x.contractor_id === k);
-        expect(row ? num(row.debt) : 0, `${label}: ${k}`).toBe(ledgers.get(k)!.debt);
-      }
-      // «Плата за обслуживание» за годы этих месяцев — те же числа, что «Аналитика» (там — `contractorFees`).
-      for (const year of new Set([m1!.month, m3!.month, TODAY].map((m) => Number(m.slice(0, 4))))) {
-        const source = await inDemo((tx) =>
-          revenueSource(tx, { scope: undefined, today: TODAY, from: year, to: year }),
-        );
-        const rows = revenueRows(source.contractors, source.payments, year, TODAY);
-        const fee = await run('service-fee', { year: String(year) });
+      const check = async (label: string) => {
+        const ledgers = await inDemo((tx) => feeLedgers(tx, { scope: undefined, today: TODAY }));
+        const expected = [...ledgers]
+          .map(([k, x]) => {
+            const ms = x.months.filter((m) => m.due <= TODAY && m.over > 0);
+            return [k, ms.reduce((a, m) => a + m.over, 0), ms.length];
+          })
+          .filter(([, debt]) => (debt as number) > 0)
+          .sort();
+        const r = await run('debtors', { date: TODAY });
+        expect(
+          r.objs.map((x) => [x.contractor_id, num(x.debt), num(x.months)]).sort(),
+          label,
+        ).toEqual(expected);
         for (const k of [id, id2]) {
-          const x = rows.find((y) => y.id === k);
-          const got = fee.objs.find((y) => y.contractor_id === k);
-          expect(got ? num(got.charged) : 0, `${label}: ${k}, ${year}`).toBe(x?.feeCh ?? 0);
+          const row = r.objs.find((x) => x.contractor_id === k);
+          expect(row ? num(row.debt) : 0, `${label}: ${k}`).toBe(ledgers.get(k)!.debt);
         }
+        // «Плата за обслуживание» за годы этих месяцев — те же числа, что «Аналитика» (там — `contractorFees`).
+        for (const year of new Set(
+          [m1!.month, m3!.month, TODAY].map((m) => Number(m.slice(0, 4))),
+        )) {
+          const source = await inDemo((tx) =>
+            revenueSource(tx, { scope: undefined, today: TODAY, from: year, to: year }),
+          );
+          const rows = revenueRows(source.contractors, source.payments, year, TODAY);
+          const fee = await run('service-fee', { year: String(year) });
+          for (const k of [id, id2]) {
+            const x = rows.find((y) => y.id === k);
+            const got = fee.objs.find((y) => y.contractor_id === k);
+            expect(got ? num(got.charged) : 0, `${label}: ${k}, ${year}`).toBe(x?.feeCh ?? 0);
+          }
+        }
+        return ledgers;
+      };
+
+      const marked = await check('отметки и досчитанная часть');
+      const g = marked.get(id)!;
+      expect(g.months.find((m) => m.month === m1!.month)!.charge).toBe(0);
+      expect(g.months.find((m) => m.month === m2!.month)!.charge).toBe(100_000);
+      expect(g.months.find((m) => m.month === m3!.month)!.soon).toBeGreaterThan(0);
+      expect(g.soon).toBeGreaterThan(0);
+
+      // На дату срока досчитанной части она уже долг: месяц со сроком до этой даты — весь остаток.
+      const onDue = await run('debtors', { date: lateDue });
+      const left = g.months
+        .filter((m) => m.due <= lateDue && m.charge - m.got > 0)
+        .map((m) => m.charge - m.got);
+      const row = onDue.objs.find((x) => x.contractor_id === id)!;
+      expect([num(row.debt), num(row.months)]).toEqual([
+        left.reduce((a, x) => a + x, 0),
+        left.length,
+      ]);
+
+      await db.admin.db
+        .update(contractors)
+        .set({ feeFromStart: true })
+        .where(eq(contractors.id, id2));
+      const pre = await check('галочка «до заведения»');
+      expect(pre.get(id2)!.months.length).toBeGreaterThan(marked.get(id2)!.months.length);
+
+      // Обслуживание контрагента 2 закончилось в прошлом месяце, а текущий месяц оплатили: начисления за него
+      // нет — оплата вся в аванс и закрывает старый долг (прототип v204 `feeIn`, docs/deviations.md п. О-158).
+      const thisMonth = `${TODAY.slice(0, 7)}-01`;
+      const open = periods2.find((x) => x.toMonth === null)!;
+      const lastMonth = addDays(thisMonth, -1).slice(0, 7);
+      await db.admin.db
+        .update(contractorServicePeriods)
+        .set({ toMonth: `${lastMonth}-01` })
+        .where(eq(contractorServicePeriods.id, open.id));
+      const stopped = await check('обслуживание закончилось');
+      const debt2 = stopped.get(id2)!.debt;
+      expect(debt2).toBeGreaterThan(100_000);
+      await inDemo(async (tx) => {
+        const [p] = await tx
+          .insert(feePayments)
+          .values({ contractorId: id2, amount: 100_000, paidOn: TODAY, toKind: 'org' })
+          .returning({ id: feePayments.id });
+        paymentIds.push(p!.id);
+        await tx
+          .insert(feeAllocations)
+          .values({ paymentId: p!.id, month: thisMonth, amount: 100_000 });
+      });
+      const paid = await check('оплата за месяц вне обслуживания');
+      expect(paid.get(id2)!.debt).toBe(debt2 - 100_000);
+    } finally {
+      await inDemo(async (tx) => {
+        for (const p of paymentIds) {
+          await tx.delete(feeAllocations).where(eq(feeAllocations.paymentId, p));
+          await tx.delete(feePayments).where(eq(feePayments.id, p));
+        }
+        await tx.delete(contractorFeeMonths).where(eq(contractorFeeMonths.contractorId, id));
+        await tx.delete(contractorFeeLate).where(eq(contractorFeeLate.contractorId, id));
+      });
+      for (const x of periods2) {
+        await db.admin.db
+          .update(contractorServicePeriods)
+          .set({ toMonth: x.toMonth })
+          .where(eq(contractorServicePeriods.id, x.id));
       }
-      return ledgers;
-    };
-
-    const marked = await check('отметки и досчитанная часть');
-    const g = marked.get(id)!;
-    expect(g.months.find((m) => m.month === m1!.month)!.charge).toBe(0);
-    expect(g.months.find((m) => m.month === m2!.month)!.charge).toBe(100_000);
-    expect(g.months.find((m) => m.month === m3!.month)!.soon).toBeGreaterThan(0);
-    expect(g.soon).toBeGreaterThan(0);
-
-    // На дату срока досчитанной части она уже долг: месяц со сроком до этой даты — весь остаток.
-    const onDue = await run('debtors', { date: lateDue });
-    const left = g.months
-      .filter((m) => m.due <= lateDue && m.charge - m.got > 0)
-      .map((m) => m.charge - m.got);
-    const row = onDue.objs.find((x) => x.contractor_id === id)!;
-    expect([num(row.debt), num(row.months)]).toEqual([
-      left.reduce((a, x) => a + x, 0),
-      left.length,
-    ]);
-
-    await db.admin.db
-      .update(contractors)
-      .set({ feeFromStart: true })
-      .where(eq(contractors.id, id2));
-    const pre = await check('галочка «до заведения»');
-    expect(pre.get(id2)!.months.length).toBeGreaterThan(marked.get(id2)!.months.length);
+      await db.admin.db.update(contractors).set(was2!).where(eq(contractors.id, id2));
+    }
   });
 
   it('«Финансовые операции»: действующие операции с датой в периоде, вид словами, сумма без части за обслуживание', async () => {

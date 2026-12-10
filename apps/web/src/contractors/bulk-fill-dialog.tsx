@@ -32,6 +32,7 @@ import { EX_WRAP, useExTable } from '../kpi/use-ex-table';
 import { useErrorText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
 import {
+  FILL_COL_WIDTH,
   fillColLabel,
   fillCols,
   fillColsOn,
@@ -72,12 +73,15 @@ export async function fillCurrent(ids: readonly string[]): Promise<ApiResult<CpB
 
 export function BulkFillDialog({
   rows,
+  over,
   codes,
   open,
   onClose,
   onDone,
 }: {
   rows: readonly FillCurrentRow[];
+  /** Выбрано больше, чем окно принимает: строк нет, в окне — предупреждение (как «Изменить параметры»). */
+  over?: number;
   codes: readonly PhoneCode[];
   open: boolean;
   onClose: () => void;
@@ -110,7 +114,7 @@ export function BulkFillDialog({
   const cols = shown.filter((c) => on.has(c));
   const o = { pre, today, codes };
   const state = fillState(t, rows, raw, on, { ...o, server });
-  const n = rows.length;
+  const n = over ?? rows.length;
   const tooMany = n > CP_FILL_MAX;
   const title = t(`cp.fill.title.${pluralForm(n)}`, { n });
   // Галочка «до заведения» — когда есть кому начислять раньше и включён столбец суммы (прототип `early`).
@@ -172,6 +176,8 @@ export function BulkFillDialog({
       },
       label: (r, c) => `${rows[r]?.name ?? ''}: ${cols[c] ? fillColLabel(t, cols[c]) : ''}`,
       im: (_r, c) => fillKeyboard(cols[c] ?? 'note'),
+      // Прототип `.fill-wrap .ex-in`: текст поля правки слева, у сумм и дня оплаты — справа.
+      align: (_r, c) => (fillNumeric(cols[c] ?? 'note') ? 'right' : 'left'),
     },
     { enabled: open && !plan && cols.length > 0, hint: [[t('cp.fill.ex_hint')]] },
   );
@@ -187,6 +193,7 @@ export function BulkFillDialog({
           rows: state.rows,
           fromStart: pre,
           reason: reason.trim(),
+          cols,
           apply,
           ...(check ? { check } : {}),
         },
@@ -345,6 +352,28 @@ export function BulkFillDialog({
     );
   }
 
+  if (tooMany) {
+    return (
+      <Modal
+        open={open}
+        onClose={onClose}
+        kind="form"
+        size="wide"
+        title={title}
+        sub={t('cp.fill.sub')}
+        footer={
+          <button type="button" className={buttonClass('ghost')} onClick={onClose}>
+            {t('btn.cancel')}
+          </button>
+        }
+      >
+        <Note tone="warn" data-cp-fill-too-many="">
+          {t('cp.params.too_many', { max: CP_FILL_MAX })}
+        </Note>
+      </Modal>
+    );
+  }
+
   const footNote = state.bad
     ? t('cp.fill.errors', { n: state.bad })
     : missingReason
@@ -375,7 +404,7 @@ export function BulkFillDialog({
             type="button"
             className={buttonClass('cta')}
             data-cp-fill-next=""
-            disabled={busy || !cols.length || state.bad > 0 || missingReason || tooMany}
+            disabled={busy || !cols.length || state.bad > 0 || missingReason}
             onClick={() => void next()}
           >
             {t('cp.params.next')}
@@ -384,7 +413,10 @@ export function BulkFillDialog({
       }
     >
       <div className="flex flex-col gap-3" data-cp-fill-form="">
-        <div className="grid grid-cols-2 gap-x-4 max-md:grid-cols-1" data-cp-fill-cols="">
+        <div
+          className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-x-[18px] max-md:grid-cols-1"
+          data-cp-fill-cols=""
+        >
           {shown.map((col) => {
             const need = fillNeed(t, col, can);
             return (
@@ -434,7 +466,7 @@ export function BulkFillDialog({
             {exStat}
             <div
               ref={exRef}
-              className={`${WRAP_CLASS} ${EX_WRAP} max-h-[55vh]`}
+              className={`${WRAP_CLASS} ${EX_WRAP} md:max-h-[56vh]`}
               data-no-swipe=""
               data-cp-fill-table=""
             >
@@ -442,11 +474,16 @@ export function BulkFillDialog({
               <table className={TABLE_CLASS}>
                 <thead>
                   <tr>
-                    <th className={`${HEAD_CLASS} ${FIRST_CLASS} z-[3]`}>{t('cp.fill.col.cp')}</th>
+                    <th
+                      className={`${HEAD_CLASS} ${FIRST_CLASS} z-[3] min-w-[190px] max-md:min-w-[140px]`}
+                    >
+                      {t('cp.fill.col.cp')}
+                    </th>
                     {cols.map((col, c) => (
                       <th
                         key={col}
                         className={`${HEAD_CLASS} ${fillNumeric(col) ? NUM : ''}`}
+                        style={{ minWidth: FILL_COL_WIDTH[col] }}
                         data-exc={c}
                         title={t('kpi.ex.select_col')}
                       >
@@ -526,11 +563,6 @@ export function BulkFillDialog({
           )}
         </Field>
         <Hint>{t('cp.fill.hint')}</Hint>
-        {tooMany ? (
-          <Note tone="warn" data-cp-fill-too-many="">
-            {t('cp.params.too_many', { max: CP_FILL_MAX })}
-          </Note>
-        ) : null}
         {error ? (
           <Note tone="bad" alert>
             {error}

@@ -29,16 +29,21 @@ const REPORT_NAME = `coalesce(nullif(t.short_name, ''), r.report_type_code)`;
 const OPEN = `r.status NOT IN ('submitted', 'not_required')`;
 
 /**
- * Начисление за каждый месяц строк `src` (столбцы `contractor_id`, `month`) — правило `feeCharge` домена;
- * периоды обслуживания здесь не смотрятся (их отбирает `months`). Нужен CTE `cp`. Месяц без обслуживания —
- * 0, своя сумма месяца — она сама; при годовой ставке отметки начисление не меняют (доработки 10.12.2026,
- * блок 3). Месяц до заведения в программе без галочки «Начислить и за месяцы до заведения» — без начисления:
- * оплата за него целиком в аванс (`contractorFees` домена, docs/deviations.md п. О-158).
+ * Начисление за каждый месяц строк `src` (столбцы `contractor_id`, `month`) — правило `feeCharge` домена.
+ * Нужен CTE `cp`. Месяц без обслуживания — 0, своя сумма месяца — она сама; при годовой ставке отметки
+ * начисление не меняют (доработки 10.12.2026, блок 3). Месяц раньше первого месяца начислений (без галочки
+ * «Начислить и за месяцы до заведения» — до заведения в программе) или вне периода обслуживания — без
+ * начисления: оплата за него целиком в аванс (`contractorFees` домена, прототип v204 `feeIn`,
+ * docs/deviations.md п. О-158). У строк `months` оба условия всегда ложны — их отбирает сам `months`.
  */
 const feeChargeRows = (src: string) => `  SELECT mo.contractor_id, mo.month,
          CASE
-           WHEN NOT cp.fee_from_start AND mo.month >= date_trunc('month', cp.start_date)::date
-                AND mo.month < date_trunc('month', cp.created_on)::date THEN 0
+           WHEN mo.month < date_trunc('month', CASE WHEN cp.fee_from_start THEN cp.start_date
+                                                    ELSE greatest(cp.start_date, cp.created_on) END)::date
+                OR NOT EXISTS (
+                  SELECT 1 FROM contractor_service_periods p
+                  WHERE p.contractor_id = mo.contractor_id AND p.from_month <= mo.month
+                    AND (p.to_month IS NULL OR mo.month <= p.to_month)) THEN 0
            WHEN t.amount IS NULL THEN 0
            WHEN t.period = 'Y' THEN
              CASE WHEN extract(month FROM t.valid_from) = extract(month FROM mo.month) THEN t.amount ELSE 0 END

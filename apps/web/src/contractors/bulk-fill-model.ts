@@ -66,6 +66,21 @@ export const fillKeyboard = (col: CpFillCol): 'decimal' | 'numeric' | 'text' =>
 
 export const fillColLabel = (t: Translate, col: CpFillCol) => t(`cp.fill.col.${col}`);
 
+/** Ширина столбца таблицы, px (прототип `FILL_COLS`, `w`). */
+export const FILL_COL_WIDTH: Record<CpFillCol, number> = {
+  fee: 150,
+  per: 120,
+  from: 130,
+  fday: 120,
+  start: 130,
+  phone: 150,
+  head: 170,
+  contact: 170,
+  cno: 120,
+  cdate: 120,
+  note: 200,
+};
+
 /** Столбцы окна (прототип `FILL_COLS`): оплаты — только тому, кто видит плату при включённой функции. */
 export const fillCols = (feeSeen: boolean): CpFillCol[] =>
   CP_FILL_COLS.filter((c) => cpFillShown(c, feeSeen));
@@ -314,7 +329,11 @@ export function fillState(
     if (Object.keys(p.err).length) errors.set(r.id, p.err);
   }
   const byId = new Map(current.map((r) => [r.id, r]));
-  const plan = cpFillPlan(current.map(fillSubject), values, { pre: o.pre, today: o.today });
+  const plan = cpFillPlan(current.map(fillSubject), values, {
+    pre: o.pre,
+    today: o.today,
+    cols: [...on],
+  });
   for (const e of plan.errors) {
     const r = byId.get(e.id)!;
     errors.set(e.id, {
@@ -360,12 +379,6 @@ export function fillServerErrors(
   );
 }
 
-/** Ключ словаря подписи поля: в ключах словаря только строчные буквы. */
-const LINE_KEY: Partial<Record<string, string>> = {
-  contractNo: 'contract_no',
-  contractDate: 'contract_date',
-};
-
 /** Строки «было → станет» контрагента (прототип `txt`). */
 export function fillLines(
   t: Translate,
@@ -398,7 +411,8 @@ export function fillLines(
       case 'start':
       case 'contractDate':
         return t('cp.fill.line.field', {
-          label: t(`cp.fill.line.${LINE_KEY[l.k] ?? l.k}`),
+          // В ключах словаря — только строчные буквы.
+          label: t(l.k === 'contractDate' ? 'cp.fill.line.contract_date' : 'cp.fill.line.start'),
           from: l.from ? formatDateRu(l.from) : '—',
           to: formatDateRu(l.to),
         });
@@ -410,7 +424,7 @@ export function fillLines(
         });
       default:
         return t('cp.fill.line.field', {
-          label: t(`cp.fill.line.${LINE_KEY[l.k] ?? l.k}`),
+          label: t(l.k === 'contractNo' ? 'cp.fill.line.contract_no' : `cp.fill.line.${l.k}`),
           from: dash(l.from),
           to: dash(l.to),
         });

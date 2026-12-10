@@ -267,7 +267,15 @@ function filledCols(v: CpFillValues): CpFillCol[] {
 export function cpFillPlan(
   subjects: readonly CpFillSubject[],
   rows: ReadonlyMap<string, CpFillValues>,
-  o: { pre: boolean; today: IsoDate },
+  o: {
+    pre: boolean;
+    today: IsoDate;
+    /**
+     * Столбцы, включённые в окне (прототип `cols()`): по ним — причина пропуска «в архиве» и «разовый»; без
+     * них — по заполненным ячейкам.
+     */
+    cols?: readonly CpFillCol[];
+  },
 ): CpFillPlan {
   const change = new Map<string, CpFillChange>();
   const skipped: CpFillSkip[] = [];
@@ -283,7 +291,9 @@ export function cpFillPlan(
       if (v.fee.from < min) errors.push({ id: s.id, col: 'from', code: 'month_early', month: min });
       else {
         const was = f.tariffs.find((t) => t.from === v.fee!.from) ?? null;
-        const same = was && was.amount === v.fee.amount && was.period === v.fee.period && !pre;
+        // Та же ставка на тот же месяц — не изменение и с галочкой «до заведения» (прототип `row`: галочка
+        // ставится только вместе с изменением ставки).
+        const same = was && was.amount === v.fee.amount && was.period === v.fee.period;
         if (!same) ch.tariff = { ...v.fee, was, pre };
       }
     }
@@ -310,7 +320,7 @@ export function cpFillPlan(
       continue;
     }
     if (errors.some((e) => e.id === s.id)) continue;
-    const cols = filledCols(v);
+    const cols = o.cols ?? filledCols(v);
     const no = cols.length && cols.every((c) => cpFillNo(c, s)) ? cpFillNo(cols[0]!, s) : null;
     skipped.push({ id: s.id, reason: no ?? 'same' });
   }

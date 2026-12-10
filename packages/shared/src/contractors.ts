@@ -595,7 +595,7 @@ export const CpBulkParamsRequest = z
     /** «Приостановить с месяца» — только у «Обслуживание: приостановить». */
     month: YearMonth.optional(),
     /** «Причина» — одна на всех выбранных; обязательна, когда меняются деньги за прошлое или дата начала. */
-    reason: z.string().trim().max(CP_PARAMS_REASON_MAX).default(''),
+    reason: z.string().trim().max(CP_PARAMS_REASON_MAX).refine(noNul).default(''),
     apply: z.boolean(),
     /**
      * Отпечаток шага «Проверьте, что изменится», который видел пользователь (`check` ответа «Далее»): у
@@ -746,7 +746,9 @@ export const CpBulkFillRequest = z
     /** «Начислить и за месяцы до заведения в программе» — всем выбранным, у кого начало раньше. */
     fromStart: z.boolean().default(false),
     /** «Причина» — одна на всё окно; обязательна, когда меняется дата начала или ставка за прошлое. */
-    reason: z.string().trim().max(CP_PARAMS_REASON_MAX).default(''),
+    reason: z.string().trim().max(CP_PARAMS_REASON_MAX).refine(noNul).default(''),
+    /** Столбцы, включённые в окне: по ним — причина пропуска архивного и разового (прототип `cols()`). */
+    cols: z.array(z.enum(CP_FILL_COLS)).max(CP_FILL_COLS.length).optional(),
     apply: z.boolean(),
     /** Отпечаток шага «Проверьте, что изменится» (как у «Изменить параметры»). */
     check: z.string().max(128).optional(),

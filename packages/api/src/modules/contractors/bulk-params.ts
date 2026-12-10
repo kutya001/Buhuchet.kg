@@ -220,7 +220,7 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
             // Месяц оплаты и сданный отчёт называем только тому, кто их видит (как «Изменить контрагента»);
             // остальным — только до какой даты можно.
             // ОТКЛОНЕНИЕ: docs/deviations.md#О-73 — прототип называет месяц оплаты и отчёт любому.
-            if (s.reason === 'start_paid' && !feeSeen)
+            if (s.reason === 'start_paid' && !(features.fee && feeSeen))
               return { ...out, reason: 'start_limit' as const };
             if (
               s.reason === 'start_report' &&

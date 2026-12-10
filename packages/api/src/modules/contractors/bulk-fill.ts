@@ -195,7 +195,7 @@ function rowCols(r: CpBulkFillRow): CpFillCol[] {
  */
 export function bulkFillHandler(deps: ApiDeps): RouteHandler<typeof bulkFillRoute, AppEnv> {
   return async (c) => {
-    const { ids, rows, fromStart, reason, apply, check } = c.req.valid('json');
+    const { ids, rows, fromStart, reason, cols: shown, apply, check } = c.req.valid('json');
     const subject = subjectOf(c);
     const today = todayOf(deps);
     const cols = new Set(rows.flatMap(rowCols));
@@ -239,13 +239,18 @@ export function bulkFillHandler(deps: ApiDeps): RouteHandler<typeof bulkFillRout
           if (err instanceof RecordNotFoundError) notFound();
           throw err;
         }
-        const plan = cpFillPlan(cs, values, { pre: fromStart, today });
+        const plan = cpFillPlan(cs, values, {
+          pre: fromStart,
+          today,
+          ...(shown ? { cols: shown } : {}),
+        });
         const byId = new Map(cs.map((x) => [x.id, x]));
         // Месяц оплаты и сданный отчёт называем только тому, кто их видит (как «Изменить контрагента»).
         // ОТКЛОНЕНИЕ: docs/deviations.md#О-73 — прототип называет месяц оплаты и отчёт любому.
         // Тому, кто их не видит, — только до какого месяца или даты можно.
         const errors = plan.errors.map((e) => {
-          if (e.code === 'start_paid' && !feeSeen)
+          // Плату видит тот, у кого право и включена функция (`feeVisible` в save.ts, п. О-73).
+          if (e.code === 'start_paid' && !(features.fee && feeSeen))
             return { id: e.id, col: e.col, code: 'start_limit' as const, month: e.month };
           if (e.code === 'start_report') {
             const x = byId.get(e.id)!;

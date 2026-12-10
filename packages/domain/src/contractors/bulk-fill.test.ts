@@ -226,6 +226,34 @@ describe('план окна (прототип `row`, шаг 2)', () => {
     });
   });
 
+  it('причина пропуска — по включённым столбцам окна (прототип `cols()`): пустые ячейки архивного и разового — их причина, у обычного — «значения уже такие»', () => {
+    const subjects = [
+      cp({ id: 'arc', archived: true }),
+      cp({ id: 'one', oneOff: true }),
+      cp({ id: 'x' }),
+    ];
+    const rows = new Map<string, CpFillValues>();
+    const on = { pre: false, today, cols: ['fee', 'from'] as const };
+    expect(cpFillPlan(subjects, rows, { ...on, cols: [...on.cols] }).skipped).toEqual([
+      { id: 'arc', reason: 'archived' },
+      { id: 'one', reason: 'one_off' },
+      { id: 'x', reason: 'same' },
+    ]);
+    // Включён и «Телефон»: у разового он меняется — причина общая, «значения уже такие».
+    expect(
+      cpFillPlan(subjects, rows, { pre: false, today, cols: ['fee', 'phone'] }).skipped.map(
+        (x) => x.reason,
+      ),
+    ).toEqual(['archived', 'same', 'same']);
+  });
+
+  it('та же ставка на тот же месяц с галочкой «до заведения» — не изменение (прототип `row`)', () => {
+    const rate = { amount: 500_000, period: 'M' as const, from: '2026-10' };
+    const p = plan([cp({ fee: fee({ tariffs: [rate] }) })], { a: { fee: rate } }, true);
+    expect(p.change.size).toBe(0);
+    expect(p.skipped).toEqual([{ id: 'a', reason: 'same' }]);
+  });
+
   it('без платы в ответе (нет права) ставка и день оплаты не считаются', () => {
     const p = plan([cp({ fee: undefined })], {
       a: { fee: { amount: 1, period: 'M', from: '2026-12' } },
