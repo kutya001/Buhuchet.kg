@@ -1932,6 +1932,50 @@ describe.skipIf(!databaseAvailable())(
         expect(tg.sent).toHaveLength(4);
       });
 
+      it('(доработки 10.12.2026, общая проверка напоминаний об оплате) месяц без обслуживания и досчитанная задним числом часть до своего срока в напоминание не входят; после срока — входит', async () => {
+        // Сентябрь — без обслуживания (начисление 0), август досчитан задним числом со сроком 10.11.2026.
+        await f.t.admin.db.insert(schema.contractorFeeMonths).values({
+          orgId: f.a.orgId,
+          contractorId: cpA,
+          month: '2026-09-01',
+          kind: 'off',
+          reason: 'Каникулы',
+          createdBy: f.a.ownerUserId,
+        });
+        await f.t.admin.db.insert(schema.contractorFeeLate).values({
+          orgId: f.a.orgId,
+          contractorId: cpA,
+          month: '2026-08-01',
+          amount: 300_000,
+          dueDate: '2026-11-10',
+        });
+        try {
+          await runDebt();
+          expect(tg.sent.map((m) => m.chatId)).toEqual([CLIENT_1, CLIENT_2]);
+          expect(tg.sent[0]!.text.split('\n')[2]).toBe(
+            text('tgCpDebt', { сумма: som(SHORT + FEE - 2 * 300_000) }),
+          );
+          expect((await messages(cpA)).map((r) => r.total)).toEqual([
+            SHORT + FEE - 600_000,
+            SHORT + FEE - 600_000,
+          ]);
+          // Понедельник после срока досчитанного (только долг за обслуживание: раздел денег на налоги
+          // скрыт): август снова в долге, сентябрь — нет; к 16.11 прошёл и срок ноября (10-е) — июль,
+          // август, октябрь, ноябрь по 3 000.
+          tg.sent.length = 0;
+          await hide(cpA, ['money']);
+          await runDebt('2026-11-16T04:00:00Z');
+          expect((await messages(cpA)).map((r) => r.total).at(-1)).toBe(4 * 300_000);
+        } finally {
+          await f.t.admin.db
+            .delete(schema.contractorFeeMonths)
+            .where(eq(schema.contractorFeeMonths.contractorId, cpA));
+          await f.t.admin.db
+            .delete(schema.contractorFeeLate)
+            .where(eq(schema.contractorFeeLate.contractorId, cpA));
+        }
+      });
+
       it('«Показать реквизиты для перевода»: реквизиты на момент нажатия по каждой части долга с кнопкой копирования; кнопка не гаснет', async () => {
         await runDebt();
         const messageId = tg.messageIds[0]!;
