@@ -8,14 +8,18 @@ import { feeMonthMenuItems, feeOffDoneText } from './fee-month-dialogs';
 // modules/fee-month.js `feeMonMenu`, `feeOffDlg`).
 
 const t = makeTranslate(defaultUiTexts());
-const rights = { canOff: true, canOwn: true };
+const rights = {
+  canOff: true,
+  canOwn: true,
+  offList: [{ month: '2026-09', off: false, own: false }],
+};
 const month = (over: { mark?: 'off' | 'own' | null; ownOk?: boolean } = {}) => ({
   month: '2026-09',
   mark: null,
   ownOk: true,
   ...over,
 });
-const labels = (f: typeof rights, m: ReturnType<typeof month>) =>
+const labels = (f: Parameters<typeof feeMonthMenuItems>[1], m: ReturnType<typeof month>) =>
   feeMonthMenuItems(t, f, m).map((x) => x.label);
 
 describe('меню месяца', () => {
@@ -43,10 +47,14 @@ describe('меню месяца', () => {
   });
 
   it('права: без «Приостанавливать контрагентов» — только своя сумма; без «Менять журнал тарифов» — пусто (сообщение о правах)', () => {
-    expect(labels({ canOff: false, canOwn: true }, month())).toEqual(['Своя сумма за этот месяц']);
-    expect(labels({ canOff: false, canOwn: false }, month({ ownOk: false, mark: 'own' }))).toEqual(
-      [],
-    );
+    expect(labels({ ...rights, canOff: false }, month())).toEqual(['Своя сумма за этот месяц']);
+    expect(
+      labels({ canOff: false, canOwn: false, offList: null }, month({ ownOk: false, mark: 'own' })),
+    ).toEqual([]);
+  });
+
+  it('месяц вне окна «Месяцы без обслуживания» (внутри приостановки) — без пункта «Без обслуживания»', () => {
+    expect(labels({ ...rights, offList: [] }, month())).toEqual(['Своя сумма за этот месяц']);
   });
 
   it('сообщение после «Сохранить»: месяц и отчёты', () => {

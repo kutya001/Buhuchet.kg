@@ -45,17 +45,20 @@ type FeeMonth = ContractorFees['months'][number];
 
 /** Что открыть из меню месяца. */
 export type FeeMonthAction =
-  | { kind: 'off'; month: string; on: boolean }
-  | { kind: 'own'; month: string; rate: boolean };
+  { kind: 'off'; month: string; on: boolean } | { kind: 'own'; month: string; rate: boolean };
 
-/** Пункты меню «…» месяца (прототип `feeMonMenu`); пусто — нет прав, сообщение о правах. */
+/**
+ * Пункты меню «…» месяца (прототип `feeMonMenu`); пусто — нет прав, сообщение о правах. «Без обслуживания» —
+ * только у месяца из окна «Месяцы без обслуживания» (обслуживаемый, не дальше 12 месяцев вперёд): у месяца
+ * внутри приостановки пункта нет (ТЗ, блок 3, пункт 1).
+ */
 export function feeMonthMenuItems(
   t: Translate,
-  f: Pick<ContractorFees, 'canOff' | 'canOwn'>,
+  f: Pick<ContractorFees, 'canOff' | 'canOwn' | 'offList'>,
   m: Pick<FeeMonth, 'month' | 'mark' | 'ownOk'>,
 ): (MenuItem & { action: FeeMonthAction })[] {
   const out: (MenuItem & { action: FeeMonthAction })[] = [];
-  if (f.canOff)
+  if (f.canOff && (m.mark === 'off' || f.offList?.some((x) => x.month === m.month)))
     out.push(
       m.mark === 'off'
         ? {
@@ -161,7 +164,12 @@ const errorField = (error: { details?: unknown }) =>
  * Сообщение после «Без обслуживания…» / «Вернуть обслуживание…» (прототип `feeOffDlg`): месяц и сколько
  * отчётов стали «Не требуется» или снова к сдаче.
  */
-export function feeOffDoneText(t: Translate, month: string, on: boolean, saved: FeeOffSaved | null) {
+export function feeOffDoneText(
+  t: Translate,
+  month: string,
+  on: boolean,
+  saved: FeeOffSaved | null,
+) {
   const label = monthLabel(month);
   if (saved && !saved.changed) return t('fee.off.none');
   if (on)
@@ -246,7 +254,13 @@ export function FeeOffDialog({
         <FormGrid>
           <Field id={`${id}-month`} label={t('fee.off.month')}>
             {(control) => (
-              <input {...control} type="text" disabled className={inputClass()} value={monthLabel(month)} />
+              <input
+                {...control}
+                type="text"
+                disabled
+                className={inputClass()}
+                value={monthLabel(month)}
+              />
             )}
           </Field>
           <Field id={`${id}-reason`} label={t('fee.off.reason')} required full error={error}>
@@ -447,9 +461,7 @@ export function FeeOwnDialog({
   const cp = fees.contractor;
   const m = fees.months.find((x) => x.month === month);
   const own = m?.mark === 'own' ? m.markInfo : null;
-  const [amount, setAmount] = useState(() =>
-    own && m ? formatSom(m.charge, 'auto') : '',
-  );
+  const [amount, setAmount] = useState(() => (own && m ? formatSom(m.charge, 'auto') : ''));
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<{ amount?: string; reason?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -461,8 +473,9 @@ export function FeeOwnDialog({
     valid ? { changes: [{ type: 'own', month, amount: rate ? null : sum }] } : null,
   );
   const tariff =
-    [...fees.tariffs].filter((x) => x.from <= month).sort((a, b) => (a.from < b.from ? 1 : -1))[0] ??
-    null;
+    [...fees.tariffs]
+      .filter((x) => x.from <= month)
+      .sort((a, b) => (a.from < b.from ? 1 : -1))[0] ?? null;
   const byRate = t('fee.own.by_rate', {
     amount: formatSomWithUnit(m?.byRate ?? 0),
     per: tariff ? t(tariff.period === 'Y' ? 'fee.tariffs.per_year' : 'fee.tariffs.per_month') : '',
@@ -536,7 +549,13 @@ export function FeeOwnDialog({
         <FormGrid>
           <Field id={`${id}-month`} label={t('fee.off.month')} hint={byRate}>
             {(control) => (
-              <input {...control} type="text" disabled className={inputClass()} value={monthLabel(month)} />
+              <input
+                {...control}
+                type="text"
+                disabled
+                className={inputClass()}
+                value={monthLabel(month)}
+              />
             )}
           </Field>
           {rate ? null : (
@@ -563,7 +582,13 @@ export function FeeOwnDialog({
               )}
             </Field>
           )}
-          <Field id={`${id}-reason`} label={t('fee.off.reason')} required full error={errors.reason}>
+          <Field
+            id={`${id}-reason`}
+            label={t('fee.off.reason')}
+            required
+            full
+            error={errors.reason}
+          >
             {(control) => (
               <input
                 {...control}

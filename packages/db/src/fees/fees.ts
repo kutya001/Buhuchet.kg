@@ -956,7 +956,9 @@ export async function feeOffReportLabels(
   return ids.flatMap((id) => {
     const r = byId.get(id);
     return r
-      ? [`${r.short} ${periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate }, t)}`]
+      ? [
+          `${r.short} ${periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate }, t)}`,
+        ]
       : [];
   });
 }
@@ -1025,11 +1027,7 @@ export async function markFeeOff(
     const marked = feeMarkAt(subject, m.month)?.kind === 'off';
     // Уже в нужном состоянии — не отказ: окно открыли до чужого «Сохранить» с тем же.
     if (marked === m.on) continue;
-    const problem = feeOffProblem(
-      subject,
-      { month: m.month, on: m.on, reason },
-      ctx.today,
-    );
+    const problem = feeOffProblem(subject, { month: m.month, on: m.on, reason }, ctx.today);
     if (problem) throw markRefusal(problem);
   }
   if (!reason) throw markRefusal('reason_required');

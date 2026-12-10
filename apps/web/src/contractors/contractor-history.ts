@@ -263,7 +263,7 @@ function feeMarkText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): string
   const own = e.changes.find((c) => c.field === 'feeOwn');
   if (!off && !own) return null;
   const num = (v: unknown) => (typeof v === 'number' ? v : 0);
-  let text = '';
+  let text: string;
   const tail: string[] = [];
   if (off) {
     const to = (off.to ?? {}) as Record<string, unknown>;

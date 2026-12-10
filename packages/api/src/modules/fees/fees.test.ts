@@ -369,7 +369,8 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       400,
     );
     expect(
-      (await impact(owner, { changes: Array(FEE_IMPACT_CHANGES_MAX).fill(body.changes[0]) })).status,
+      (await impact(owner, { changes: Array(FEE_IMPACT_CHANGES_MAX).fill(body.changes[0]) }))
+        .status,
     ).toBe(200);
     // Правка ставки: где она действует, считается по журналу без неё самой — до следующей ставки нет.
     const moved = FeeImpactResult.parse(

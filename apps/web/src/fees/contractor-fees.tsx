@@ -113,11 +113,12 @@ function MonthsBox({
           return {
             key: m.month,
             cells: {
-              ...(f.monthMenu
-                ? { act: <FeeMonthMenu f={f} m={m} onPick={onMonth} /> }
-                : {}),
+              ...(f.monthMenu ? { act: <FeeMonthMenu f={f} m={m} onPick={onMonth} /> } : {}),
               month: (
-                <span className={`inline-flex flex-wrap items-center gap-1.5 ${dim}`} data-fee-month={m.month}>
+                <span
+                  className={`inline-flex flex-wrap items-center gap-1.5 ${dim}`}
+                  data-fee-month={m.month}
+                >
                   {monthLabel(m.month)}
                   {m.month === firstPartial ? (
                     <Tag title={t('fee.months.first_tip')}>
@@ -127,7 +128,9 @@ function MonthsBox({
                 </span>
               ),
               charge: (
-                <span className={`inline-flex flex-wrap items-center gap-1.5 md:justify-end ${dim}`}>
+                <span
+                  className={`inline-flex flex-wrap items-center gap-1.5 md:justify-end ${dim}`}
+                >
                   {formatSom(m.charge)}
                   {m.mark === 'own' && m.markInfo ? (
                     <span data-fee-month-own={m.month}>
@@ -145,7 +148,9 @@ function MonthsBox({
                 </span>
               ),
               paid: (
-                <span className={`inline-flex flex-wrap items-center gap-1.5 md:justify-end ${dim}`}>
+                <span
+                  className={`inline-flex flex-wrap items-center gap-1.5 md:justify-end ${dim}`}
+                >
                   {formatSom(m.got)}
                   {m.fromAdvance ? (
                     <Tag

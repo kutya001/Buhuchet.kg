@@ -366,9 +366,15 @@ export const FEE_TEXTS = {
     section: S,
   },
   'fee.off.done_on': { ru: '{month} — без обслуживания', section: S },
-  'fee.off.done_on_n': { ru: '{month} — без обслуживания, отчётов «Не требуется»: {n}', section: S },
+  'fee.off.done_on_n': {
+    ru: '{month} — без обслуживания, отчётов «Не требуется»: {n}',
+    section: S,
+  },
   'fee.off.done_off': { ru: 'Обслуживание за {month} возвращено', section: S },
-  'fee.off.done_off_n': { ru: 'Обслуживание за {month} возвращено, отчётов к сдаче: {n}', section: S },
+  'fee.off.done_off_n': {
+    ru: 'Обслуживание за {month} возвращено, отчётов к сдаче: {n}',
+    section: S,
+  },
   'fee.off.none': { ru: 'Ничего не изменилось: месяц уже в этом состоянии', section: S },
   // Причины системы у отчётов и задач месяца («История статусов»).
   'fee.off.report_off': { ru: '{month} без обслуживания', section: S },

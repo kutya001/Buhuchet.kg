@@ -243,7 +243,9 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
     });
     // Статус контрагента — «Обслуживается», в периодах — «без обслуживания: 09.2026».
     const service = ContractorService.parse(
-      await (await expectStatus(await call('GET', `/api/contractors/${cp}/service`, owner), 200)).json(),
+      await (
+        await expectStatus(await call('GET', `/api/contractors/${cp}/service`, owner), 200)
+      ).json(),
     );
     expect(service).toMatchObject({ status: 'active', offMonths: ['2026-09'] });
     const hist = await lastHistory(cp);
@@ -301,10 +303,7 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
     expect(saved).toMatchObject({ changed: 2, notRequired: 1, debtDelta: -som(30_000) });
     expect(await marks(cp)).toEqual(['2026-08 off', '2027-01 off']);
     const after = await fees(owner, cp);
-    expect(after.offList!.filter((x) => x.off).map((x) => x.month)).toEqual([
-      '2027-01',
-      '2026-08',
-    ]);
+    expect(after.offList!.filter((x) => x.off).map((x) => x.month)).toEqual(['2027-01', '2026-08']);
     expect(after.debt).toBe(before.debt - som(30_000));
     // Дальше 12 месяцев и раньше начала обслуживания — нельзя.
     for (const m of ['2027-11', '2026-06']) {
@@ -377,7 +376,12 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
     // Та же сумма — ничего не меняется.
     expect(
       await ownSaved(
-        await own(owner, cp, { month: '2026-08', amount: som(12_000), reason: 'то же', version: 2 }),
+        await own(owner, cp, {
+          month: '2026-08',
+          amount: som(12_000),
+          reason: 'то же',
+          version: 2,
+        }),
       ),
     ).toEqual({ changed: false, debtDelta: 0 });
     // 0 — за месяц не платит, а отчёты сдаём.
@@ -463,9 +467,9 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
       });
     }
     // Годовая ставка: своей суммы за месяц нет, а месяц без обслуживания — можно (начисление не меняется).
-    expect(
-      (await failure(await expectStatus(await own(owner, cpYear, ownBody), 400))).code,
-    ).toBe('fee_mark_own_tariff');
+    expect((await failure(await expectStatus(await own(owner, cpYear, ownBody), 400))).code).toBe(
+      'fee_mark_own_tariff',
+    );
     expect(month(await fees(owner, cpYear), '2026-07').ownOk).toBe(false);
 
     const cp = await contractor();
@@ -496,10 +500,7 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
       offList: null,
     });
     await expectStatus(await off(hrCookie, mine, body), 403);
-    await expectStatus(
-      await off(hrCookie, mine, { months: body.months, preview: true }),
-      403,
-    );
+    await expectStatus(await off(hrCookie, mine, { months: body.months, preview: true }), 403);
     await ownSaved(await own(hrCookie, mine, ownBody));
     await expectStatus(await own(hrCookie, cp, ownBody), 404);
     expect(await marks(cp)).toEqual([]);
@@ -576,12 +577,15 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
     const [reason] = await f.t.admin.db
       .select({ reason: schema.statusHistory.reason })
       .from(schema.statusHistory)
-      .where(and(eq(schema.statusHistory.scale, 'task'), eq(schema.statusHistory.entityId, task.id)))
+      .where(
+        and(eq(schema.statusHistory.scale, 'task'), eq(schema.statusHistory.entityId, task.id)),
+      )
       .orderBy(desc(schema.statusHistory.id))
       .limit(1);
     expect(reason!.reason).toBe('октябрь 2026 без обслуживания');
     // Ночной запуск 26.10: следующая по правилу — 25.11 (ноябрь без обслуживания), ставится 25.12.
-    await taskSeriesJob.run({ ...f.deps, clock: fixedClock('2026-10-26T00:10:00+06:00') });
+    const night = fixedClock('2026-10-26T00:10:00+06:00');
+    await taskSeriesJob.run({ ...f.deps, clock: night }, night.now());
     const dates = (
       await f.t.admin.db
         .select({ date: schema.tasks.seriesDate })

@@ -190,9 +190,7 @@ export const ContractorFees = z.object({
    * Окно «Месяцы без обслуживания»: обслуживаемые месяцы с начала обслуживания до 12 месяцев вперёд, сначала
    * поздние, с отметками; null — окна нет (`canOff` false).
    */
-  offList: z
-    .array(z.object({ month: Month, off: z.boolean(), own: z.boolean() }))
-    .nullable(),
+  offList: z.array(z.object({ month: Month, off: z.boolean(), own: z.boolean() })).nullable(),
 });
 export type ContractorFees = z.infer<typeof ContractorFees>;
 
