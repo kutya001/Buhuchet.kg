@@ -3,12 +3,15 @@ import {
   cardTab,
   closeWindow,
   DEMO_PASSWORD,
+  editSection,
+  hire,
   showStats,
   signIn,
   stillElement,
   openSearch,
+  uniqueLogin,
 } from './helpers';
-import { asOwner, newContractor, staffIds } from './reports';
+import { asOwner, assign, find, newContractor, reportsOf, staffIds } from './reports';
 
 // «Контрагенты» → плата за обслуживание (задача 2.21, #77) через настоящий сайт. Демо-организация:
 // «Плата за обслуживание» включена, владелец erkin видит плату и меняет журнал тарифов, бухгалтер
@@ -21,7 +24,7 @@ type Fees = {
   soon: number;
   advance: number;
   contractor: { fromStart: boolean };
-  tariffs: { id: string; from: string; first: boolean }[];
+  tariffs: { id: string; from: string; first: boolean; version: number }[];
   months: { month: string; charge: number; got: number; status: string }[];
   payments: { id: string; amount: number; allocation: { month: string; amount: number }[] }[];
 };
@@ -31,6 +34,18 @@ const uniqueWord = (prefix: string) =>
   `${prefix}${Array.from({ length: 6 }, () => 'абвгдежзиклмнопрстуф'[Math.floor(Math.random() * 20)]).join('')}`;
 
 /** Идущий месяц по Бишкеку (UTC+6). */
+/** Свой новый «Главный бухгалтер»: вход с постоянным паролем (вид списка — свой у этого входа). */
+async function signInAsNewChief(page: Page, origin: string) {
+  const login = uniqueLogin('e2e-fee');
+  const { temporaryPassword } = await hire(page.request, origin, login, null, 'Главный бухгалтер');
+  await signIn(page.request, origin, login, temporaryPassword);
+  const changed = await page.request.post('/api/auth/password', {
+    headers: { origin },
+    data: { currentPassword: temporaryPassword, newPassword: 'Свой-пароль-e2e-1' },
+  });
+  expect(changed.status(), await changed.text()).toBe(200);
+}
+
 const currentMonth = () => new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 7);
 
 /** Месяц на n раньше или позже: «2026-12» → «2026-09». */
@@ -93,7 +108,8 @@ async function saveRate(page: Page, dialog: Locator, id: string) {
 }
 
 async function feesOf(api: APIRequestContext, id: string): Promise<Fees> {
-  const res = await api.get(`/api/contractors/${id}/fees`);
+  // Чтение после шагов в браузере — повтор при обрыве соединения (docs/typical-mistakes.md № 26).
+  const res = await api.get(`/api/contractors/${id}/fees`, { maxRetries: 2 });
   expect(res.status(), await res.text()).toBe(200);
   return (await res.json()) as Fees;
 }
@@ -205,7 +221,17 @@ test.describe('Этап 2: плата за обслуживание', () => {
     // «Готово» в подвале карточки — только у «Подбора отчётов» (прототип v137): окно закрывает крестик.
     await closeWindow(card);
 
-    // Бухгалтер alisher: ответы API — 403, в строке списка долга нет.
+    // Бухгалтер alisher: ответы API — 403, в строке списка долга нет. Перед сменой входа — уход со страницы:
+    // открытая страница владельца перезаписывает cookie нового сеанса (docs/typical-mistakes.md № 6); сначала
+    // закрытая карточка снимает свою запись истории (№ 28), иначе шаг «Назад» вернёт страницу после ухода.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+        ),
+      )
+      .toBe(false);
+    await page.goto('about:blank');
     await signIn(page.request, origin, 'alisher', DEMO_PASSWORD);
     const api = page.request;
     expect((await api.get(`/api/contractors/${cp.id}/fees`)).status()).toBe(403);
@@ -605,5 +631,535 @@ test.describe('Доработки 10.12.2026 (параметры оплаты), 
       }),
     ]);
     await expect(tab).toContainText('из аванса');
+  });
+});
+
+/** «сентябрь 2026» (как `monthLabel` домена). */
+const monthName = (month: string) =>
+  `${'январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь'.split(' ')[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
+
+/**
+ * «Сохранить» в окне отметки месяца: ждёт ответ сервера (200, не расчёт до сохранения), закрытие окна и
+ * перечитанную вкладку (окна берут отметки из её данных при открытии).
+ */
+async function saveMark(
+  page: Page,
+  dialog: Locator,
+  id: string,
+  path: 'fee-off' | 'fee-own',
+  ok: string,
+) {
+  const saved = page.waitForResponse(
+    (r) =>
+      r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === `/api/contractors/${id}/${path}` &&
+      !(r.request().postData() ?? '').includes('"preview":true'),
+  );
+  const reread = page.waitForResponse(
+    (r) =>
+      r.request().method() === 'GET' && new URL(r.url()).pathname === `/api/contractors/${id}/fees`,
+  );
+  await dialog.locator(`[${ok}]`).click();
+  const res = await saved;
+  expect(res.status(), await res.text()).toBe(200);
+  await expect(dialog).toBeHidden();
+  expect((await reread).status()).toBe(200);
+}
+
+/** Статус обслуживания контрагента и месяцы без обслуживания (ответ «Обслуживания»). */
+async function serviceOf(api: APIRequestContext, id: string) {
+  const res = await api.get(`/api/contractors/${id}/service`);
+  expect(res.status(), await res.text()).toBe(200);
+  return (await res.json()) as { status: string; offMonths: string[] };
+}
+
+/** Карточка контрагента на вкладке «Обслуживание» под владельцем erkin. */
+async function feeTab(page: Page, origin: string, isMobile: boolean, word: string, id: string) {
+  const name = `ОсОО «${word}»`;
+  await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+  await openList(page, isMobile, word);
+  const card = await openCard(page, id, name);
+  await cardTab(page, card, isMobile, /Обслуживание/);
+  return { card, tab: card.locator('[data-fee-tab]') };
+}
+
+/** Пункт меню «…» строки месяца. */
+async function monthAction(page: Page, tab: Locator, month: string, item: string | RegExp) {
+  await tab.locator(`[data-fee-month-menu="${month}"]`).click();
+  await page.getByRole('menuitem', { name: item }).click();
+}
+
+test.describe('Доработки 10.12.2026 (параметры оплаты), блок 3: месяц без обслуживания и своя сумма', () => {
+  test('(доработки 10.12.2026, блок 3, пункты 1–2) ставка 5 000 с позапрошлого месяца: меню «…» прошлого месяца → «Без обслуживания в этом месяце» с причиной — начисление 0, статус «Без обслуживания»; позапрошлому — «Своя сумма за этот месяц» 2 500 с отметкой «своя сумма»; обе записи — в истории', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Каникулы');
+    const name = `ОсОО «${word}»`;
+    const cp = await newContractor(request, origin, { name, tariffAmount: 0 });
+    const month = currentMonth();
+    const [m2, m1] = [shiftMonth(month, -2), shiftMonth(month, -1)];
+    const first = await request.post(`/api/contractors/${cp.id}/tariffs`, {
+      headers: { origin },
+      data: { amount: 500_000, period: 'M', from: m2, reason: 'с начала', fromStart: true },
+    });
+    expect(first.status(), await first.text()).toBe(201);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openList(page, isMobile, word);
+    const card = await openCard(page, cp.id, name);
+    await cardTab(page, card, isMobile, /Обслуживание/);
+    const tab = card.locator('[data-fee-tab]');
+
+    // Прошлый месяц — без обслуживания: окно с месяцем, причиной, «Что изменится» и отчётами месяца.
+    await tab.locator(`[data-fee-month-menu="${m1}"]`).click();
+    await page.getByRole('menuitem', { name: /Без обслуживания в этом месяце/ }).click();
+    const off = page.getByRole('dialog', { name: 'Без обслуживания в этом месяце' });
+    await expect(off).toContainText(`${name} · ${monthName(m1)}`);
+    await expect(off.locator('[data-fee-off-note]')).toContainText(
+      'Статус контрагента остаётся «Обслуживается».',
+    );
+    await expect(off.locator('[data-fee-off-reports]')).toHaveText(/^\d+$/);
+    await expect(off.locator('[data-fee-impact]')).toContainText(/5\s000,00\s*0,00/);
+    // Без причины — не сохраняется.
+    await off.locator('[data-fee-off-ok]').click();
+    await expect(off).toContainText('Укажите причину');
+    await off.locator('[data-fee-off-reason]').fill('клиент не работал');
+    await saveMark(page, off, cp.id, 'fee-off', 'data-fee-off-ok');
+    await expect(
+      page.getByRole('status').filter({ hasText: `${monthName(m1)} — без обслуживания` }),
+    ).toBeVisible();
+    await expect(tab.locator(`[data-fee-month-off="${m1}"]`)).toContainText('Без обслуживания');
+
+    // Позапрошлый месяц — своя сумма 2 500.
+    await tab.locator(`[data-fee-month-menu="${m2}"]`).click();
+    await page.getByRole('menuitem', { name: 'Своя сумма за этот месяц' }).click();
+    const own = page.getByRole('dialog', { name: 'Своя сумма за этот месяц' });
+    await expect(own).toContainText(/По ставке: 5\s000\sсом в месяц/);
+    await own.locator('[data-fee-own-amount]').fill('2500');
+    await expect(own.locator('[data-fee-impact]')).toContainText(/5\s000,00\s*2\s500,00/);
+    await own.locator('[data-fee-own-reason]').fill('скидка за месяц');
+    await saveMark(page, own, cp.id, 'fee-own', 'data-fee-own-ok');
+    await expect(
+      page.getByRole('status').filter({ hasText: /Своя сумма за .+: 2\s500\sсом/ }),
+    ).toBeVisible();
+    await expect(tab.locator(`[data-fee-month-own="${m2}"]`)).toContainText('своя сумма');
+
+    const fees = await feesOf(request, cp.id);
+    expect(fees.months.filter((m) => m.month < month).map((m) => [m.month, m.charge])).toEqual(
+      expect.arrayContaining([
+        [m2, 250_000],
+        [m1, 0],
+      ]),
+    );
+
+    await cardTab(page, card, isMobile, /История/);
+    await expect(card).toContainText(
+      `${monthName(m1)} — без обслуживания. Причина: клиент не работал.`,
+    );
+    await expect(card).toContainText(
+      new RegExp(`Своя сумма за ${monthName(m2)}: 2\\s500\\sсом \\(по ставке 5\\s000\\sсом\\)`),
+    );
+  });
+
+  test('(доработки 10.12.2026, блок 3, пункт 1) «Месяцы без обслуживания»: следующий месяц отмечен галочкой с причиной — в карточке «Периоды обслуживания: …; без обслуживания: ММ.ГГГГ», статус «Обслуживается»; снятая галочка возвращает обслуживание', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Отпуск');
+    const name = `ОсОО «${word}»`;
+    const cp = await newContractor(request, origin, { name });
+    const next = shiftMonth(currentMonth(), 1);
+    const mmYyyy = `${next.slice(5)}.${next.slice(0, 4)}`;
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openList(page, isMobile, word);
+    const card = await openCard(page, cp.id, name);
+    await cardTab(page, card, isMobile, /Обслуживание/);
+    const tab = card.locator('[data-fee-tab]');
+    const dialog = page.getByRole('dialog', { name: 'Месяцы без обслуживания' });
+    const done = page
+      .getByRole('status')
+      .filter({ hasText: 'Месяцы без обслуживания сохранены: изменено 1' });
+    const pick = async (checked: boolean, reason: string) => {
+      // Сообщение прошлого сохранения ушло (3 с) — проверяется сообщение этого.
+      await expect(done).toHaveCount(0);
+      await tab.locator('[data-fee-off-list]').click();
+      const box = dialog.locator(`[data-fee-offs-month="${next}"]`).getByRole('checkbox');
+      await expect(box).toBeChecked({ checked: !checked });
+      await box.setChecked(checked);
+      await expect(dialog.locator('[data-fee-impact]')).toContainText('Меняется месяцев: 1.');
+      await dialog.locator('[data-fee-offs-reason]').fill(reason);
+      await saveMark(page, dialog, cp.id, 'fee-off', 'data-fee-offs-ok');
+      await expect(done).toBeVisible();
+    };
+    await pick(true, 'клиент уезжает');
+
+    await cardTab(page, card, isMobile, /Основное/);
+    await expect(card.locator('[data-service-periods]')).toContainText(
+      `Периоды обслуживания: 01.2026–…; без обслуживания: ${mmYyyy}`,
+    );
+    // Статус контрагента прежний — «Обслуживается».
+    expect(await serviceOf(request, cp.id)).toMatchObject({ status: 'active', offMonths: [next] });
+
+    await cardTab(page, card, isMobile, /Обслуживание/);
+    await pick(false, 'планы изменились');
+    await cardTab(page, card, isMobile, /Основное/);
+    await expect(card.locator('[data-service-periods]')).toHaveText(
+      'Периоды обслуживания: 01.2026–…',
+    );
+  });
+
+  test('(доработки 10.12.2026, блок 3, сценарий приёмки) август 2026 — «Без обслуживания в этом месяце»: в окне — сколько и какие отчёты получат «Не требуется»; ежемесячный Соцфонд за август — «Не требуется», квартальный НсП за III квартал остаётся «К сдаче», долг меньше на начисление августа; «Вернуть обслуживание за этот месяц» — Соцфонд за август снова «К сдаче»', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Отчётымесяца');
+    const cp = await newContractor(request, origin, { name: `ОсОО «${word}»`, tariffAmount: 0 });
+    const rate = await request.post(`/api/contractors/${cp.id}/tariffs`, {
+      headers: { origin },
+      data: { amount: 500_000, period: 'M', from: '2026-07', reason: 'с июля', fromStart: true },
+    });
+    expect(rate.status(), await rate.text()).toBe(201);
+    await assign(request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'soc',
+      fromMonth: '2026-07-01',
+    });
+    await assign(request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'nspq',
+      rate: '2 %',
+      fromMonth: '2026-07-01',
+    });
+    const statuses = async () => {
+      const rows = await reportsOf(request, cp.inn);
+      return [
+        find(rows, 'soc', '2026-08-01')?.status,
+        find(rows, 'soc', '2026-09-01')?.status,
+        find(rows, 'nspq', '2026-07-01')?.status,
+      ];
+    };
+    expect(await statuses()).toEqual(['todo', 'todo', 'todo']);
+    // Ставка задним числом — досчитанное со сроком (блок 2, п. 6): считаем долг вместе с ним.
+    const owed = async () => {
+      const f = await feesOf(request, cp.id);
+      return f.debt + f.soon;
+    };
+    const debt = await owed();
+
+    const { tab } = await feeTab(page, origin, isMobile, word, cp.id);
+    await monthAction(page, tab, '2026-08', /Без обслуживания в этом месяце/);
+    const off = page.getByRole('dialog', { name: 'Без обслуживания в этом месяце' });
+    await expect(off.locator('[data-fee-off-reports]')).toHaveText('1');
+    await expect(off.locator('[data-fee-off-note]')).toContainText('08.2026');
+    await expect(off.locator('[data-fee-off-note]')).toContainText(
+      'Квартальные и годовые отчёты остаются',
+    );
+    await off.locator('[data-fee-off-reason]').fill('клиент не работал в августе');
+    await saveMark(page, off, cp.id, 'fee-off', 'data-fee-off-ok');
+    await expect(
+      page.getByRole('status').filter({
+        hasText: 'август 2026 — без обслуживания, отчётов «Не требуется»: 1',
+      }),
+    ).toBeVisible();
+    expect(await statuses()).toEqual(['not_required', 'todo', 'todo']);
+    expect(await owed()).toBe(debt - 500_000);
+
+    await monthAction(page, tab, '2026-08', 'Вернуть обслуживание за этот месяц');
+    const back = page.getByRole('dialog', { name: 'Вернуть обслуживание за этот месяц' });
+    await expect(back).toContainText('вернутся в «К сдаче»');
+    await back.locator('[data-fee-off-reason]').fill('отметку поставили по ошибке');
+    await saveMark(page, back, cp.id, 'fee-off', 'data-fee-off-ok');
+    await expect(
+      page.getByRole('status').filter({
+        hasText: 'Обслуживание за август 2026 возвращено, отчётов к сдаче: 1',
+      }),
+    ).toBeVisible();
+    expect(await statuses()).toEqual(['todo', 'todo', 'todo']);
+    await expect(tab.locator('[data-fee-month-off="2026-08"]')).toHaveCount(0);
+  });
+
+  test('(доработки 10.12.2026, блок 3, сценарии приёмки) ставка 5 000 с третьего месяца назад, за позапрошлый оплачено 5 000, его отметили «Без обслуживания»: оплата стала авансом и закрыла самый старый неоплаченный месяц («из аванса»); своя сумма 2 500 за прошлый месяц; новая ставка 6 000 с позапрошлого месяца эти два месяца не пересчитывает; «Вернуть сумму по ставке» — 6 000', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Авансканикул');
+    const cp = await newContractor(request, origin, { name: `ОсОО «${word}»`, tariffAmount: 0 });
+    const month = currentMonth();
+    const [m3, m2, m1] = [shiftMonth(month, -3), shiftMonth(month, -2), shiftMonth(month, -1)];
+    const rate = await request.post(`/api/contractors/${cp.id}/tariffs`, {
+      headers: { origin },
+      data: { amount: 500_000, period: 'M', from: m3, reason: 'с начала', fromStart: true },
+    });
+    expect(rate.status(), await rate.text()).toBe(201);
+    const form = (await (
+      await request.get(`/api/contractors/${cp.id}/fee-payment-form`)
+    ).json()) as { to: { key: string }[] };
+    const paid = await request.post(`/api/contractors/${cp.id}/fee-payments`, {
+      headers: { origin },
+      data: {
+        amount: 500_000,
+        date: new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10),
+        to: form.to[0]!.key,
+        allocation: [{ month: m2, amount: 500_000 }],
+      },
+    });
+    expect(paid.status(), await paid.text()).toBe(201);
+
+    const { tab } = await feeTab(page, origin, isMobile, word, cp.id);
+    await monthAction(page, tab, m2, /Без обслуживания в этом месяце/);
+    const off = page.getByRole('dialog', { name: 'Без обслуживания в этом месяце' });
+    await expect(off.locator('[data-fee-off-note]')).toContainText(
+      /За месяц уже оплачено 5\s000\sсом: оплата не удаляется, а становится авансом/,
+    );
+    await off.locator('[data-fee-off-reason]').fill('клиент не работал');
+    await saveMark(page, off, cp.id, 'fee-off', 'data-fee-off-ok');
+    let fees = await feesOf(request, cp.id);
+    expect(
+      fees.months
+        .filter((m) => [m3, m2, m1].includes(m.month))
+        .map((m) => [m.month, m.charge, m.got]),
+    ).toEqual([
+      [m3, 500_000, 500_000],
+      [m2, 0, 0],
+      [m1, 500_000, 0],
+    ]);
+    // Записанная оплата прежняя: месяц m2 в ней остался, деньги легли авансом.
+    expect(fees.payments).toEqual([
+      expect.objectContaining({ amount: 500_000, allocation: [{ month: m2, amount: 500_000 }] }),
+    ]);
+    await expect(tab).toContainText('из аванса');
+
+    // Своя сумма 2 500 за прошлый месяц.
+    await monthAction(page, tab, m1, 'Своя сумма за этот месяц');
+    const own = page.getByRole('dialog', { name: 'Своя сумма за этот месяц' });
+    await own.locator('[data-fee-own-amount]').fill('2500');
+    await own.locator('[data-fee-own-reason]').fill('скидка');
+    await saveMark(page, own, cp.id, 'fee-own', 'data-fee-own-ok');
+
+    // Новая ставка 6 000 с позапрошлого месяца: месяц без обслуживания и месяц со своей суммой — «не
+    // пересчитываются», меняется только текущий.
+    await tab.locator('[data-fee-tariff]').click();
+    const dialog = page.getByRole('dialog', { name: 'Новая ставка обслуживания' });
+    await dialog.locator('[data-fee-tariff-amount]').fill('6000');
+    await dialog.locator('[data-fee-tariff-from]').fill(m2);
+    await dialog.locator('[data-fee-tariff-reason]').fill('повышение');
+    const impact = dialog.locator('[data-fee-impact]');
+    await expect(impact).toContainText(`${monthName(m2)} (без обслуживания)`);
+    await expect(impact).toContainText(`${monthName(m1)} (своя сумма)`);
+    await saveRate(page, dialog, cp.id);
+    fees = await feesOf(request, cp.id);
+    expect(
+      fees.months
+        .filter((m) => [m3, m2, m1, month].includes(m.month))
+        .map((m) => [m.month, m.charge]),
+    ).toEqual([
+      [m3, 500_000],
+      [m2, 0],
+      [m1, 250_000],
+      [month, 600_000],
+    ]);
+
+    // «Вернуть сумму по ставке» — прошлый месяц снова по ставке, уже новой.
+    await monthAction(page, tab, m1, 'Вернуть сумму по ставке');
+    const rated = page.getByRole('dialog', { name: 'Вернуть сумму по ставке' });
+    await expect(rated).toContainText(/По ставке: 6\s000\sсом в месяц/);
+    await rated.locator('[data-fee-own-reason]').fill('скидка кончилась');
+    await saveMark(page, rated, cp.id, 'fee-own', 'data-fee-own-ok');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Сумма за месяц снова по ставке' }),
+    ).toBeVisible();
+    fees = await feesOf(request, cp.id);
+    expect(fees.months.find((m) => m.month === m1)?.charge).toBe(600_000);
+    await expect(tab.locator(`[data-fee-month-own="${m1}"]`)).toHaveCount(0);
+  });
+});
+
+test.describe('Доработки 10.12.2026 (параметры оплаты), блок 1: стоимость обслуживания прямо в списке', () => {
+  test('(доработки 10.12.2026, блок 1, пункты 1–2, сценарии приёмки) владелец нажал плашку «Без стоимости обслуживания»: в списке только контрагенты без ставки, столбец «Стоимость обслуживания» виден; «Указать» → 5 000 с прошлого месяца → «Сохранить»: в строке 5 000 и долг; клик по сумме у контрагента со ставкой открывает окно с текущей суммой; бухгалтер без права «Видеть плату» ссылок не видит', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const staff = await staffIds(request);
+    const word = uniqueWord('Указать');
+    const rateName = `ОсОО «${word} со ставкой»`;
+    const withRate = await newContractor(request, origin, {
+      name: rateName,
+      responsible: staff.alisher!,
+    });
+    // Без ставки контрагента заводит бухгалтер: без права «Видеть плату» ставка при заведении не нужна.
+    await signIn(page.request, origin, 'alisher', DEMO_PASSWORD);
+    const bareName = `ОсОО «${word} без ставки»`;
+    const bare = await newContractor(page.request, origin, {
+      name: bareName,
+      tariff: false,
+      responsible: staff.alisher!,
+    });
+    await openList(page, isMobile, word);
+    await expect(row(page, bare.id)).toBeVisible();
+    await expect(row(page, withRate.id)).toBeVisible();
+    await expect(page.locator('[data-fee-set]')).toHaveCount(0);
+
+    // Перед сменой входа — уход со страницы (docs/typical-mistakes.md № 6).
+    await page.goto('about:blank');
+    // Свой новый «Главный бухгалтер» (права «Видеть плату» и «Менять журнал тарифов»): плашка сохраняет
+    // показ столбца в виде списка, а вид у этого входа свой — копии теста на ПК и телефоне не мешают
+    // друг другу и общему виду владельца.
+    await signInAsNewChief(page, origin);
+    await openList(page, isMobile, word);
+    await expect(row(page, withRate.id)).toBeVisible();
+    // Вид по умолчанию: столбца «Стоимость обслуживания» нет, его показывает плашка.
+    await expect(page.locator('[data-fee-set]')).toHaveCount(0);
+    await showStats(page);
+    const plate = page.locator('[data-plate="nofee"]');
+    await expect(plate).toContainText('Без стоимости обслуживания');
+    await plate.click();
+    await expect(plate).toHaveAttribute('aria-pressed', 'true');
+    await expect(row(page, withRate.id)).toHaveCount(0);
+    const set = row(page, bare.id).locator(`[data-fee-set="${bare.id}"]`);
+    await expect(set).toHaveText('Указать');
+
+    await set.click();
+    const dialog = page.getByRole('dialog', { name: `Стоимость обслуживания: ${bareName}` });
+    await expect(dialog).toContainText('Ставка ещё не указана');
+    // Месяц заранее — первый месяц начислений (контрагента завели сегодня — текущий).
+    await expect(dialog.locator('[data-fee-tariff-from]')).toHaveValue(currentMonth());
+    await dialog.locator('[data-fee-tariff-amount]').fill('5000');
+    const prev = shiftMonth(currentMonth(), -1);
+    await dialog.locator('[data-fee-tariff-from]').fill(prev);
+    await dialog.locator('[data-fee-tariff-pre]').getByRole('checkbox').check();
+    await dialog.locator('[data-fee-tariff-reason]').fill('договор подписан в прошлом месяце');
+    await saveRate(page, dialog, bare.id);
+    await expect(
+      page.getByRole('status').filter({ hasText: /^Стоимость обслуживания указана/ }),
+    ).toBeVisible();
+    // Ставка указана — под фильтром «Без стоимости обслуживания» контрагента больше нет.
+    await expect(row(page, bare.id)).toHaveCount(0);
+
+    // Без фильтра: в строке 5 000 — ссылка на изменение, долг — досчитанное задним числом.
+    await openList(page, isMobile, word);
+    const amount = row(page, bare.id).locator(`[data-fee-set="${bare.id}"]`);
+    await expect(amount).toHaveText(/^5\s000,00\s\/\sмес$/);
+    const list = await request.get('/api/contractors?size=all', { maxRetries: 2 });
+    expect(list.status(), await list.text()).toBe(200);
+    const items = (
+      (await list.json()) as {
+        items: { id: string; feeDebt: number; feeSoon: number; tariff: unknown }[];
+      }
+    ).items;
+    const got = items.find((r) => r.id === bare.id)!;
+    expect(got.tariff).toEqual({ amount: 500_000, period: 'M', from: prev });
+    expect(got.feeDebt + got.feeSoon).toBe(500_000);
+
+    // Клик по сумме у контрагента со ставкой — окно с текущей суммой и текущим месяцем.
+    await row(page, withRate.id).locator(`[data-fee-set="${withRate.id}"]`).click();
+    const edit = page.getByRole('dialog', { name: `Стоимость обслуживания: ${rateName}` });
+    await expect(edit).toContainText(/Сейчас: 10\s000\sсом/);
+    await expect(edit.locator('[data-fee-tariff-amount]')).toHaveValue(/^10\s?000$/);
+    await expect(edit.locator('[data-fee-tariff-from]')).toHaveValue(currentMonth());
+    await closeWindow(edit);
+  });
+});
+
+test.describe('Доработки 10.12.2026 (параметры оплаты), блок 2, пункт 7: дата начала обслуживания', () => {
+  test('(доработки 10.12.2026, блок 2, пункт 7) «Изменить контрагента»: новая дата начала — блок «Что изменится» с начислениями за месяцы, которые ушли или добавились, и долгом; после сохранения в истории дата, причина и долг «было → стало»', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Начало');
+    const name = `ОсОО «${word}»`;
+    // Обслуживание с 01.01.2026, ставка 10 000 с января и галочка «Начислить и за месяцы до заведения».
+    const cp = await newContractor(request, origin, { name });
+    const [first] = (await feesOf(request, cp.id)).tariffs;
+    const pre = await request.post(`/api/contractors/${cp.id}/tariffs`, {
+      headers: { origin },
+      data: {
+        amount: 1_000_000,
+        period: 'M',
+        from: '2026-01',
+        reason: 'договор с января',
+        fromStart: true,
+        list: false,
+        version: first!.version,
+      },
+    });
+    expect(pre.status(), await pre.text()).toBe(201);
+    const before = await feesOf(request, cp.id);
+    expect(before.months.find((m) => m.month === '2026-01')?.charge).toBe(1_000_000);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openList(page, isMobile, word);
+    const card = await openCard(page, cp.id, name);
+    await card.locator('[data-cp-more]').click();
+    await page
+      .getByRole('menu', { name: 'Действия' })
+      .getByRole('menuitem', { name: 'Изменить' })
+      .click();
+    const edit = page.getByRole('dialog', { name: 'Изменить контрагента' });
+    await expect(edit.locator('[data-cf-toc]')).toBeVisible({ timeout: 15_000 });
+    await editSection(edit, isMobile, 3);
+    const date = edit.locator('[data-cp-field="start-date"]');
+    await expect(date).toHaveValue('2026-01-01');
+    await expect(edit.locator('[data-cp-start-impact]')).toHaveCount(0);
+
+    await date.fill('2026-03-01');
+    const impact = edit.locator('[data-cp-start-impact] [data-fee-impact]');
+    await expect(impact).toContainText(/январь 2026\s*10\s000,00\s*0,00/i);
+    await expect(impact).toContainText(/февраль 2026\s*10\s000,00\s*0,00/i);
+    await expect(impact).toContainText(/долг уменьшится на 20\s000\sсом/);
+    await edit.locator('[data-cp-field="start-reason"]').fill('договор с марта');
+    await edit.locator('[data-cp-save]').click();
+    await expect(edit).toBeHidden();
+
+    const after = await feesOf(request, cp.id);
+    expect(after.months.some((m) => m.month < '2026-03' && m.charge > 0)).toBe(false);
+    expect(before.debt + before.soon - (after.debt + after.soon)).toBe(2_000_000);
+    await cardTab(page, card, isMobile, /История/);
+    await expect(card).toContainText(
+      /Дата начала обслуживания: 01\.01\.2026 → 01\.03\.2026\. Причина: договор с марта\. Долг за обслуживание: [\d\s]+сом → [\d\s]+сом/,
+    );
+
+    // Дата раньше (блок 2, пункт 7): февраль снова с начислением; досчитанное за прошедший месяц — со сроком
+    // «ближайший день оплаты»: долг не красный, растёт сумма «до срока».
+    await card.locator('[data-cp-more]').click();
+    await page
+      .getByRole('menu', { name: 'Действия' })
+      .getByRole('menuitem', { name: 'Изменить' })
+      .click();
+    await expect(edit.locator('[data-cf-toc]')).toBeVisible({ timeout: 15_000 });
+    await editSection(edit, isMobile, 3);
+    await expect(date).toHaveValue('2026-03-01');
+    await date.fill('2026-02-01');
+    await expect(impact).toContainText(/февраль 2026\s*0,00\s*10\s000,00/i);
+    await expect(impact).toContainText(/долг вырастет на 10\s000\sсом/);
+    await edit.locator('[data-cp-field="start-reason"]').fill('договор с февраля');
+    await edit.locator('[data-cp-save]').click();
+    await expect(edit).toBeHidden();
+    const back = await feesOf(request, cp.id);
+    expect(back.months.find((m) => m.month === '2026-02')?.charge).toBe(1_000_000);
+    expect(back.debt).toBe(after.debt);
+    expect(back.soon - after.soon).toBe(1_000_000);
+    await expect(card).toContainText(
+      /Дата начала обслуживания: 01\.03\.2026 → 01\.02\.2026\. Причина: договор с февраля\. Долг за обслуживание: [\d\s]+сом → [\d\s]+сом/,
+    );
   });
 });

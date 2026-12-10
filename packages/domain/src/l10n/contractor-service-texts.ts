@@ -12,6 +12,8 @@ const E = 'Ошибки';
 export const CONTRACTOR_SERVICE_TEXTS = {
   'svc.status': { ru: 'Статус обслуживания', section: S },
   'svc.periods': { ru: 'Периоды обслуживания: {text}', section: S },
+  // Месяцы «Без обслуживания» после периодов (доработки 10.12.2026, блок 3; прототип v202 `periodsText`).
+  'svc.periods_off': { ru: '{text}; без обслуживания: {months}', section: S },
   'svc.periods.none': { ru: 'Периодов обслуживания нет', section: S },
   'svc.plan.pause': { ru: 'Запланирована приостановка с {month}', section: S },
   'svc.plan.pause_resume': {

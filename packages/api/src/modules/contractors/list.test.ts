@@ -236,8 +236,9 @@ describe.skipIf(!databaseAvailable())(
         paused: 1,
         oneoff: 1,
         archived: 1,
-        // «Плата за обслуживание» выключена — плашки «Должники» нет.
+        // «Плата за обслуживание» выключена — плашек «Должники» и «Без стоимости обслуживания» нет.
         debtors: null,
+        noFee: null,
         scopeAll: true,
         orgEmpty: false,
       });

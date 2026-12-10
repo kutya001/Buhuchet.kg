@@ -28,11 +28,13 @@ import {
   RecordChangedNotice,
   useToast,
 } from '@buhuchet/ui';
-import { useId, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useId, useState } from 'react';
+import { ApiFailure } from '../api-client';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { FeeImpactBox, useFeeImpact } from './fee-impact';
-import { addTariff } from './fees-data';
+import { addTariff, contractorFeesQuery } from './fees-data';
 
 /*
  * «Новая ставка обслуживания» (карточка → «Обслуживание») и «Стоимость обслуживания: <контрагент>» (из списка
@@ -345,4 +347,36 @@ export function TariffDialog({
       </div>
     </Modal>
   );
+}
+
+/**
+ * «Стоимость обслуживания: <контрагент>» из списка контрагентов (доработки 10.12.2026, блок 1, пункт 1;
+ * прототип `feeRateDlg(c, {list:true})`): окно ждёт плату контрагента с сервера; отказ — всплывающим
+ * сообщением.
+ */
+export function ListTariffDialog({
+  contractorId,
+  open,
+  onClose,
+  onDone,
+}: {
+  contractorId: string;
+  open: boolean;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const toast = useToast();
+  const errorText = useErrorText();
+  const query = useQuery(contractorFeesQuery(contractorId));
+  const failure = query.isError ? query.error : null;
+  useEffect(() => {
+    if (!failure) return;
+    toast(
+      errorText(failure instanceof ApiFailure ? failure.error : { code: 'unknown', message: '' }),
+      { bad: true },
+    );
+    onClose();
+  }, [failure, toast, errorText, onClose]);
+  if (!query.data) return null;
+  return <TariffDialog fees={query.data} list open={open} onClose={onClose} onDone={onDone} />;
 }

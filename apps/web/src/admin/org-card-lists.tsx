@@ -56,7 +56,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useId, useMemo, useState, type ReactNode } from 'react';
 import { storageFileDownloadHref, storageFileViewSrc } from '../afiles/afiles-data';
 import { api, apiFailure } from '../api-client';
-import { contractorTone, ServiceCell } from '../contractors/contractor-columns';
+import { contractorTone, ServiceCell, TariffText } from '../contractors/contractor-columns';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { FileViewer } from '../files/file-viewer';
 import { fileSizeText } from '../files/files-data';
@@ -324,17 +324,7 @@ function cpsColumns(t: Translate): GridColumn<AdminOrgContractorRow>[] {
       type: 'money',
       width: 160,
       text: (r) => (r.tariff ? formatSom(r.tariff.amount) : ''),
-      cell: (r) =>
-        r.tariff ? (
-          <span>
-            {formatSom(r.tariff.amount)}{' '}
-            <span className="text-faint">
-              {t(r.tariff.period === 'Y' ? 'cp.list.per_year' : 'cp.list.per_month')}
-            </span>
-          </span>
-        ) : (
-          DASH
-        ),
+      cell: (r) => (r.tariff ? <TariffText t={t} tariff={r.tariff} /> : DASH),
     },
     {
       key: 'service',

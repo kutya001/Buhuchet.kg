@@ -29,14 +29,26 @@ const REPORT_NAME = `coalesce(nullif(t.short_name, ''), r.report_type_code)`;
 const OPEN = `r.status NOT IN ('submitted', 'not_required')`;
 
 /**
- * Начисление за каждый месяц строк `src` (столбцы `contractor_id`, `month`) — правило `feeCharge` домена;
- * периоды обслуживания здесь не смотрятся (их отбирает `months`). Нужен CTE `cp`.
+ * Начисление за каждый месяц строк `src` (столбцы `contractor_id`, `month`) — правило `feeCharge` домена.
+ * Нужен CTE `cp`. Месяц без обслуживания — 0, своя сумма месяца — она сама; при годовой ставке отметки
+ * начисление не меняют (доработки 10.12.2026, блок 3). Месяц раньше первого месяца начислений (без галочки
+ * «Начислить и за месяцы до заведения» — до заведения в программе) или вне периода обслуживания — без
+ * начисления: оплата за него целиком в аванс (`contractorFees` домена, прототип v204 `feeIn`,
+ * docs/deviations.md п. О-158). У строк `months` оба условия всегда ложны — их отбирает сам `months`.
  */
 const feeChargeRows = (src: string) => `  SELECT mo.contractor_id, mo.month,
          CASE
+           WHEN mo.month < date_trunc('month', CASE WHEN cp.fee_from_start THEN cp.start_date
+                                                    ELSE greatest(cp.start_date, cp.created_on) END)::date
+                OR NOT EXISTS (
+                  SELECT 1 FROM contractor_service_periods p
+                  WHERE p.contractor_id = mo.contractor_id AND p.from_month <= mo.month
+                    AND (p.to_month IS NULL OR mo.month <= p.to_month)) THEN 0
            WHEN t.amount IS NULL THEN 0
            WHEN t.period = 'Y' THEN
              CASE WHEN extract(month FROM t.valid_from) = extract(month FROM mo.month) THEN t.amount ELSE 0 END
+           WHEN mk.kind = 'off' THEN 0
+           WHEN mk.kind = 'own' THEN mk.amount
            WHEN mo.month = date_trunc('month', cp.start_date)::date AND extract(day FROM cp.start_date) <> 1 THEN
              CASE cp.first_month_mode
                WHEN 'next' THEN 0
@@ -57,24 +69,28 @@ const feeChargeRows = (src: string) => `  SELECT mo.contractor_id, mo.month,
     WHERE x.contractor_id = mo.contractor_id AND date_trunc('month', x.valid_from)::date <= mo.month
     ORDER BY x.valid_from DESC, x.created_at DESC
     LIMIT 1
-  ) t ON true`;
+  ) t ON true
+  LEFT JOIN contractor_fee_months mk ON mk.contractor_id = mo.contractor_id AND mk.month = mo.month`;
 
 /**
  * Начисления платы за обслуживание по месяцам — правила домена `feeMonths` и `feeCharge`
  * (`packages/domain/src/fees/charges.ts`, прототип `core/org.js`): месяцы обслуживания с месяца начала, но
- * не раньше месяца, когда контрагента завели в программе, по текущий; ставка — последняя, действующая с
+ * не раньше месяца, когда контрагента завели в программе (с галочкой «Начислить и за месяцы до заведения в
+ * программе» — с месяца начала), по текущий; ставка — последняя, действующая с
  * этого месяца или раньше; годовая — только в месяце «действует с»; первый неполный месяц — полный,
  * пропорционально оставшимся дням (до сома) или ничего. Разовых контрагентов здесь нет.
  */
 const FEE_CHARGES = `cp AS (
-  SELECT c.id, c.start_date, c.fee_day, c.first_month_mode, c.created_at::date AS created_on
+  SELECT c.id, c.start_date, c.fee_day, c.first_month_mode, c.fee_from_start,
+         c.created_at::date AS created_on
   FROM contractors c
   WHERE c.kind <> 'oneoff'
 ), months AS (
   SELECT cp.id AS contractor_id, m.m::date AS month
   FROM cp
   CROSS JOIN LATERAL generate_series(
-    date_trunc('month', greatest(cp.start_date, cp.created_on))::date,
+    date_trunc('month', CASE WHEN cp.fee_from_start THEN cp.start_date
+                             ELSE greatest(cp.start_date, cp.created_on) END)::date,
     date_trunc('month', current_date)::date,
     interval '1 month') AS m (m)
   WHERE EXISTS (
@@ -181,6 +197,8 @@ ORDER BY debt DESC, c.name`,
   // оплаты по месяцам и аванс, засчитанный от старых месяцев к новым (`feeAdvSplit`), как долг на вкладке
   // «Обслуживание» (`contractorFees`). Аудит 06.12, Н-3 (прототип v196 `feePaidIn`, `feeOver`, шаблон dt07 v199):
   // оплачено за месяц больше начисленного — в месяце засчитывается начисленное, излишек — в аванс.
+  // Доработки 10.12.2026, блок 2, пункт 6 (прототип v202 `feeLeftAt`): досчитанная задним числом часть, срок
+  // оплаты которой позже даты, в долг не входит; месяц считается, только если просроченное в нём есть.
   debtors: `WITH ${FEE_CHARGES}, paid AS (
   SELECT fp.contractor_id, date_trunc('month', fa.month)::date AS month, sum(fa.amount) AS amount
   FROM fee_payments fp
@@ -210,8 +228,8 @@ ORDER BY debt DESC, c.name`,
   LEFT JOIN paid pd ON pd.contractor_id = ch.contractor_id AND pd.month = ch.month
   LEFT JOIN advance adv ON adv.contractor_id = ch.contractor_id
   LEFT JOIN surplus ov ON ov.contractor_id = ch.contractor_id
-), months_due AS (
-  SELECT l.contractor_id,
+), months_left AS (
+  SELECT l.contractor_id, l.month,
          l.charge - l.paid - greatest(0, least(l.need, l.adv - coalesce(sum(l.need) OVER (
            PARTITION BY l.contractor_id ORDER BY l.month
            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0))) AS rest,
@@ -222,6 +240,11 @@ ORDER BY debt DESC, c.name`,
   CROSS JOIN LATERAL (
     SELECT make_date(extract(year FROM l.month)::int, extract(month FROM l.month)::int, cp.fee_day) AS due
   ) d
+), months_due AS (
+  SELECT m.contractor_id, m.due,
+         m.rest - CASE WHEN lt.due_date > :date THEN least(m.rest, lt.amount) ELSE 0 END AS rest
+  FROM months_left m
+  LEFT JOIN contractor_fee_late lt ON lt.contractor_id = m.contractor_id AND lt.month = m.month
 )
 SELECT c.id AS contractor_id, c.name AS cp, sum(m.rest) AS debt, count(*) AS months, e.short_name AS resp
 FROM months_due m

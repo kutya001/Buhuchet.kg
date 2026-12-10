@@ -47,6 +47,7 @@ import { contractText, PhoneLinks } from './contractor-columns';
 import { GkedNotesView } from './contractor-fields';
 import { serviceScaleSteps } from './contractor-menu';
 import { ServicePlanNote } from './service-actions';
+import { servicePeriodsText } from './service-periods-text';
 import { type ContractorCardProps, type ContractorCardTab } from './contractor-card';
 import { AssignmentsBox } from './contractor-card-reports';
 
@@ -130,7 +131,7 @@ function ServiceFull({
         <span data-service-periods="">
           <Hint>
             {service.periodsText
-              ? t('svc.periods', { text: service.periodsText })
+              ? t('svc.periods', { text: servicePeriodsText(t, service) })
               : t('svc.periods.none')}
           </Hint>
         </span>

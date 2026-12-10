@@ -27,6 +27,11 @@ export const ContractorService = z.object({
   status: z.enum(SERVICE_STATUSES),
   periods: z.array(ServicePeriod),
   periodsText: z.string(),
+  /**
+   * Месяцы «Без обслуживания» (доработки 10.12.2026, блок 3): после периодов — «; без обслуживания: 11.2026»
+   * (прототип v202 `periodsText`).
+   */
+  offMonths: z.array(YearMonth),
   /** Идущий месяц по Бишкеку: от него правила меню и окон. */
   month: YearMonth,
   plannedPause: z.object({ from: YearMonth, resume: YearMonth.nullable() }).nullable(),

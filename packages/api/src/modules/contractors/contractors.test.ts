@@ -514,9 +514,11 @@ describe.skipIf(!databaseAvailable())('Контрагенты: методы API'
     const all = ContractorList.parse(await (await get(owner, '/api/contractors?size=all')).json());
     expect(all.items.some((r) => r.id === foreign.id)).toBe(true);
     expect(all.items.every((r) => r.serviceStatus !== 'archived')).toBe(true);
+    // Строка списка несёт и месяц ставки (доработки 10.12.2026, блок 1: «с января 2027» у будущей).
     expect(all.items.find((r) => r.id === foreign.id)?.tariff).toEqual({
       amount: 2_800_000,
       period: 'M',
+      from: expect.stringMatching(/^\d{4}-\d{2}$/),
     });
     const filters = encodeURIComponent('{"service":{"type":"enum","vals":["archived"]}}');
     const archived = ContractorList.parse(

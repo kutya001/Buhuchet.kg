@@ -108,6 +108,16 @@ export interface ExOptions {
   label?: (r: number, c: number) => string;
   /** Дополнительные пункты меню правой кнопки для ячейки. */
   menu?: (r: number, c: number) => ActionEntry[];
+  /**
+   * Клавиатура телефона для поля правки ячейки (прототип `im`): по умолчанию — цифры с запятой; у текста
+   * («Заполнить по списку»: руководитель, примечание) — обычная.
+   */
+  im?: (r: number, c: number) => 'decimal' | 'numeric' | 'text';
+  /**
+   * Сторона текста в поле правки (прототип `.fill-wrap .ex-in`: слева, у чисел — справа); по умолчанию —
+   * как задано стилями таблицы.
+   */
+  align?: (r: number, c: number) => 'left' | 'right';
   /** Только просмотр: выделение, строка состояния и копирование, без правки (прототип `ro`). */
   ro?: boolean;
   /** Строка состояния (как внизу Excel): количество, сумма, среднее выделенного. */
@@ -589,6 +599,9 @@ export class ExTable {
     if (!this.C[r]?.[c]) return false;
     this.ed = { r, c, mode, t0: g.t };
     const inp = this.inp;
+    const im = this.o.im?.(r, c) ?? 'decimal';
+    inp.setAttribute('inputmode', im);
+    inp.style.textAlign = this.o.align?.(r, c) ?? '';
     inp.value = init ?? g.t;
     inp.setAttribute('aria-label', this.o.label ? this.o.label(r, c) : this.o.texts.value);
     inp.hidden = false;

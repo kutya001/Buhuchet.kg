@@ -482,6 +482,17 @@ export function PaySection({
         </span>
       );
     const monthRow = (m: (typeof F.months)[number]) => {
+      // Месяц без обслуживания (доработки 10.12.2026, блок 3; прототип v202 `mrow`): без суммы и статуса.
+      if (m.off)
+        return (
+          <PageRow key={m.month}>
+            <div className={ROW1} data-fee-off={m.month}>
+              <span>{pageMonthName(m.month, today)}</span>
+              <span className="grow" />
+              <span className="text-[13px] text-faint">{t('pub.fee.m.off')}</span>
+            </div>
+          </PageRow>
+        );
       const paid = m.got >= m.charge;
       const wait = m.status === 'wait';
       const bad = pageFeeMonthLate(m);

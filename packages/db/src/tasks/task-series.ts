@@ -5,6 +5,7 @@ import {
   seriesUpcoming,
   type HistoryChange,
   type IsoDate,
+  type YearMonth,
   type ListQuery,
   type SeriesEndKind,
   type SeriesMonthMode,
@@ -31,7 +32,15 @@ import {
   type ListTexts,
   type ListWindowFields,
 } from '../list';
-import { auditLog, contractors, employees, projects, taskSeries, tasks } from '../schema';
+import {
+  auditLog,
+  contractorFeeMonths,
+  contractors,
+  employees,
+  projects,
+  taskSeries,
+  tasks,
+} from '../schema';
 import { dateLiteral, dictLiteral } from '../sql-text';
 import { writeStatusChange } from '../status';
 
@@ -479,6 +488,11 @@ export interface SeriesRunRow {
   contractorStatus: string | null;
   /** Статус проекта; null — без проекта. */
   projectStatus: string | null;
+  /**
+   * Месяцы контрагента «Без обслуживания» (доработки 10.12.2026, блок 3, пункт 1): задачи серии за них не
+   * ставятся; пусто — у серии нет контрагента или отметок.
+   */
+  offMonths: YearMonth[];
 }
 
 /** Действующие серии организации из контекста с фактами для `seriesRunStep` (ночной запуск). */
@@ -487,6 +501,9 @@ export async function seriesForRun(tx: Tx, ids?: readonly string[]): Promise<Ser
     string | null
   >`(select max(t.series_date)::text from ${tasks} t where t.series_id = ${taskSeries.id})`;
   const made = sql<number>`(select count(*)::integer from ${tasks} t where t.series_id = ${taskSeries.id})`;
+  const off = sql<
+    string[] | null
+  >`(select array_agg(to_char(m.month, 'YYYY-MM') order by m.month) from ${contractorFeeMonths} m where m.contractor_id = ${taskSeries.contractorId} and m.kind = 'off')`;
   const rows = await tx
     .select({
       ...seriesFields,
@@ -495,6 +512,7 @@ export async function seriesForRun(tx: Tx, ids?: readonly string[]): Promise<Ser
       executorActive: employees.active,
       contractorStatus: contractors.serviceStatus,
       projectStatus: projects.status,
+      offMonths: off,
     })
     .from(taskSeries)
     .innerJoin(employees, eq(employees.id, taskSeries.executorEmployeeId))
@@ -509,6 +527,7 @@ export async function seriesForRun(tx: Tx, ids?: readonly string[]): Promise<Ser
     executorActive: Boolean(r.executorActive),
     contractorStatus: r.contractorStatus ?? null,
     projectStatus: r.projectStatus ?? null,
+    offMonths: r.offMonths ?? [],
   }));
 }
 

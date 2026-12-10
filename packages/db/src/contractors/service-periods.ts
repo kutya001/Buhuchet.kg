@@ -1,7 +1,7 @@
-import type { ServicePeriod, YearMonth } from '@buhuchet/domain';
-import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { periodsWithoutOff, type ServicePeriod, type YearMonth } from '@buhuchet/domain';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '../client';
-import { contractorServicePeriods } from '../schema';
+import { contractorFeeMonths, contractorServicePeriods } from '../schema';
 
 /** Период обслуживания из базы: с причиной приостановки, которая начинается после него. */
 export interface ServicePeriodRow extends ServicePeriod {
@@ -53,6 +53,47 @@ export async function servicePeriodsOf(
     });
   }
   return out;
+}
+
+/** Месяцы «Без обслуживания» контрагентов по порядку (доработки 10.12.2026, блок 3). */
+export async function feeOffMonthsOf(
+  tx: Tx,
+  contractorIds: readonly string[],
+): Promise<Map<string, YearMonth[]>> {
+  const out = new Map<string, YearMonth[]>(contractorIds.map((id) => [id, []]));
+  const ids = [...new Set(contractorIds)];
+  for (let i = 0; i < ids.length; i += 10_000) {
+    const rows = await tx
+      .select({ contractorId: contractorFeeMonths.contractorId, month: contractorFeeMonths.month })
+      .from(contractorFeeMonths)
+      .where(
+        and(
+          inArray(contractorFeeMonths.contractorId, ids.slice(i, i + 10_000)),
+          eq(contractorFeeMonths.kind, 'off'),
+        ),
+      )
+      .orderBy(asc(contractorFeeMonths.contractorId), asc(contractorFeeMonths.month));
+    for (const r of rows) out.get(r.contractorId)!.push(monthOfDate(r.month));
+  }
+  return out;
+}
+
+/**
+ * Периоды для отчётов: периоды обслуживания без месяцев «Без обслуживания» (доработки 10.12.2026, блок 3,
+ * пункт 1; прототип v202 `pInService`). По ним отчёты создаются, остаются открытыми и возвращаются «К сдаче»;
+ * статус контрагента и начисления считаются по настоящим периодам (`servicePeriodsOf`).
+ */
+export async function reportPeriodsOf(
+  tx: Tx,
+  contractorIds: readonly string[],
+): Promise<Map<string, ServicePeriodRow[]>> {
+  const [periods, off] = await Promise.all([
+    servicePeriodsOf(tx, contractorIds),
+    feeOffMonthsOf(tx, contractorIds),
+  ]);
+  return new Map(
+    [...periods].map(([id, list]) => [id, periodsWithoutOff(list, off.get(id) ?? [])]),
+  );
 }
 
 /**

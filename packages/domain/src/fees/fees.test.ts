@@ -378,6 +378,32 @@ describe('правила ТЗ на коротких примерах', () => {
     expect(fees.advance).toBe(400000);
   });
 
+  it('оплата за месяц вне периода обслуживания — вся в аванс (доработки 10.12.2026, блок 2, пункт 3; прототип v204 `feeIn`, docs/deviations.md п. О-158)', () => {
+    const c = {
+      ...base,
+      start: '2026-09-01',
+      createdOn: '2026-09-01',
+      // Обслуживание приостановлено с ноября: декабрь оплатили заранее.
+      periods: [{ from: '2026-09', to: '2026-10' }],
+      tariffs: [{ amount: 1000000, period: 'M' as const, from: '2026-09' }],
+    };
+    const pay = { amount: 1000000, allocation: [{ month: '2026-12', amount: 1000000 }] };
+    const fees = contractorFees(c, [pay], '2026-12-15');
+    expect(fees.months.map((m) => [m.month, m.paid, m.fromAdvance])).toEqual([
+      ['2026-09', 0, 1000000],
+      ['2026-10', 0, 0],
+    ]);
+    expect(fees).toMatchObject({ debt: 1000000, advance: 0 });
+    // Пока обслуживание идёт, оплата за будущий месяц ждёт свой месяц, а не уходит в аванс.
+    const going = contractorFees(
+      { ...c, periods: [{ from: '2026-09', to: null }] },
+      [pay],
+      '2026-10-15',
+    );
+    expect(going).toMatchObject({ debt: 2000000, advance: 0 });
+    expect(going.months.map((m) => m.fromAdvance)).toEqual([0, 0]);
+  });
+
   it('новая ставка с любого месяца начислений (доработки 10.12.2026, блок 2; прототип v202 `feeRateDlg`)', () => {
     const today = '2026-12-10';
     const fresh = { ...base, tariffs: [], start: '2026-11-12', createdOn: '2026-11-12' };

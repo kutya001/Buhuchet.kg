@@ -112,9 +112,9 @@ export function payPlan(page: Page, purpose: PayClaimPurpose, month: string | nu
     const open = fee ? pageFeeOpen(fee.months) : [];
     return {
       purpose,
-      // Сумма — просроченное, как строка «Что нужно сделать» (прототип v202 `pubPayPlan`: `c.feeDebt`);
-      // досчитанное до своего срока — в строках «Из чего сумма» со своим сроком.
-      sum: fee && fee.overdue > 0 ? fee.overdue : 0,
+      // Сумма — всё к оплате вместе с досчитанным до его срока (прототип v204 `pubPayPlan`: `pgFeeAll` —
+      // `feeDebt + feeSoon`; docs/decisions.md п. О-90); у месяца с досчитанным в «Из чего сумма» — его срок.
+      sum: fee && fee.debt > 0 ? fee.debt : 0,
       month: open[0]?.month ?? null,
       titleMonth: null,
       rows: open.map((m) => ({

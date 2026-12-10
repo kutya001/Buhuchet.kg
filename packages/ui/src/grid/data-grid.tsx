@@ -588,7 +588,8 @@ export function DataGrid<Row>({
             ? {
                 count: picked.size,
                 actions: bulk,
-                onRun: (action) => action.run([...picked.values()], clearPicked),
+                onRun: (action) =>
+                  action.run(bulkRows(action, picked, pageRows, rowKey), clearPicked),
                 onClear: clearPicked,
               }
             : undefined
@@ -713,6 +714,33 @@ export function DataGrid<Row>({
       )}
     </div>
   );
+}
+
+/**
+ * Выбранные строки для действия с `listOrder` — в порядке списка на экране (прототип `cpFillDlg`, `ord`: «порядок
+ * строк — как в списке на момент открытия»); выбранные на других страницах — после, в порядке выбора.
+ */
+export function pickedInListOrder<Row>(
+  picked: ReadonlyMap<string, Row>,
+  pageRows: readonly Row[],
+  rowKey: (row: Row) => string,
+): Row[] {
+  const onPage = pageRows.filter((r) => picked.has(rowKey(r))).map((r) => picked.get(rowKey(r))!);
+  const seen = new Set(onPage.map(rowKey));
+  return [...onPage, ...[...picked.values()].filter((r) => !seen.has(rowKey(r)))];
+}
+
+/**
+ * Строки, которые получает массовое действие: в порядке отметок (прототип `grid.js`, `[...s.sel]`), у действия с
+ * `listOrder` — в порядке списка (`pickedInListOrder`).
+ */
+export function bulkRows<Row>(
+  action: Pick<GridBulkAction<Row>, 'listOrder'>,
+  picked: ReadonlyMap<string, Row>,
+  pageRows: readonly Row[],
+  rowKey: (row: Row) => string,
+): Row[] {
+  return action.listOrder ? pickedInListOrder(picked, pageRows, rowKey) : [...picked.values()];
 }
 
 /** Отметить или снять строки (галочка строки или «Выбрать все на странице»). */

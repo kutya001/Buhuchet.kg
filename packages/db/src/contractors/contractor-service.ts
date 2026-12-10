@@ -4,12 +4,15 @@ import {
   cancelPlannedPause,
   formatText,
   inService,
+  monthLabel,
   monthLabelGen,
   notRequiredOnArchive,
   periodEnd,
   OPEN_REPORT_STATUSES,
   pause,
   periodsText,
+  periodsWithoutOff,
+  reportAfterFeeOff,
   RecordChangedError,
   RecordNotFoundError,
   reportAfterServiceChange,
@@ -40,7 +43,13 @@ import {
   createMonthReports,
 } from '../reports/reports';
 import { assignments, contractors, contractorTariffs, reports } from '../schema';
-import { servicePeriodsOf, writeServicePeriods, type ServicePeriodRow } from './service-periods';
+import {
+  feeOffMonthsOf,
+  reportPeriodsOf,
+  servicePeriodsOf,
+  writeServicePeriods,
+  type ServicePeriodRow,
+} from './service-periods';
 import { readStatusHistory, writeStatusChange, type StatusHistoryItem } from '../status';
 
 /*
@@ -376,6 +385,76 @@ async function applyToReports(
   return { notRequired: off.length, restored: on.length + filled.length };
 }
 
+/** Что отметка «Без обслуживания» сделала с отчётами месяцев. */
+export interface FeeOffReportsEffect {
+  /** Стали «Не требуется». */
+  notRequired: number;
+  /** Вернулись в «К сдаче» или досозданы. */
+  restored: number;
+  /** Какие отчёты стали «Не требуется», по порядку периодов. */
+  offIds: string[];
+}
+
+/**
+ * Отчёты месяцев, которые отметили «Без обслуживания» или сняли отметку (доработки 10.12.2026, блок 3, пункт 1;
+ * прототип v202 `feeOffApply`): по периодам без таких месяцев (`reportPeriodsOf`, отметки уже записаны)
+ * открытые несданные отчёты, у периода которых не осталось обслуживаемых месяцев, получают «Не требуется»
+ * от системы; при снятии такие «Не требуется» снова «К сдаче», в том числе с прошедшим сроком, а недостающие
+ * отчёты месяца досоздаются (прототип `fillServiceMonths`). Квартальный и годовой остаются, если в периоде
+ * есть месяц с обслуживанием. Вызывать под блокировкой контрагента.
+ */
+export async function applyFeeOffToReports(
+  tx: Tx,
+  contractorId: string,
+  changes: readonly { month: YearMonth; on: boolean }[],
+  context: { today: IsoDate; texts: { off: string; back: string } },
+): Promise<FeeOffReportsEffect> {
+  if (changes.length === 0) return { notRequired: 0, restored: 0, offIds: [] };
+  const periods = (await reportPeriodsOf(tx, [contractorId])).get(contractorId) ?? [];
+  const rows = await lockServiceReports(tx, contractorId);
+  type Hit = { r: (typeof rows)[number]; month: YearMonth };
+  const off: Hit[] = [];
+  const on: Hit[] = [];
+  for (const r of rows) {
+    const report = {
+      month: r.periodStart.slice(0, 7),
+      last: periodEnd({ period: r.period, start: r.periodStart, event: r.eventDate }).slice(0, 7),
+      status: OPEN_REPORT_STATUSES.has(r.status)
+        ? ('open' as const)
+        : r.status === 'not_required'
+          ? ('not_required' as const)
+          : ('other' as const),
+      submitted: r.submittedOn !== null,
+      byService: r.byService,
+      assigned: r.assigned,
+    };
+    // Первый месяц правки, который задевает отчёт: причина «<месяц> без обслуживания» — с ним.
+    for (const ch of changes) {
+      const next = reportAfterFeeOff(report, ch.month, ch.on, periods);
+      if (next === 'not_required') off.push({ r, month: ch.month });
+      else if (next === 'to_submit') on.push({ r, month: ch.month });
+      if (next) break;
+    }
+  }
+  const reason = (text: string, month: YearMonth) => formatText(text, { month: monthLabel(month) });
+  for (const x of off)
+    await setReportStatuses(
+      tx,
+      [x.r],
+      'not_required',
+      reason(context.texts.off, x.month),
+      'service',
+    );
+  for (const x of on)
+    await setReportStatuses(tx, [x.r], 'todo', reason(context.texts.back, x.month), null);
+  const back = changes.filter((c) => !c.on).map((c) => c.month);
+  const created = back.length
+    ? (await createMonthReports(tx, { contractorId, months: back, today: context.today })) +
+      (await createDueReports(tx, { today: context.today, contractorIds: [contractorId] }))
+    : 0;
+  return { notRequired: off.length, restored: on.length + created, offIds: off.map((x) => x.r.id) };
+}
+
 /** Причина смены статуса контрагента в «Истории статусов». */
 function statusReason(action: ServiceAction, to: ServiceState, texts: ServiceTexts): string | null {
   switch (action.kind) {
@@ -481,7 +560,15 @@ export async function changeService(
     ? { notRequired: 0, restored: 0 }
     : await applyToReports(
         tx,
-        { id: contractorId, archived: next.archived, periods: next.periods },
+        {
+          id: contractorId,
+          archived: next.archived,
+          // Месяцы «Без обслуживания» остаются без отчётов и после возобновления (доработки 10.12.2026, блок 3).
+          periods: periodsWithoutOff(
+            next.periods,
+            (await feeOffMonthsOf(tx, [contractorId])).get(contractorId) ?? [],
+          ),
+        },
         { action, today, texts },
       );
   let created = 0;
@@ -641,6 +728,8 @@ export interface ContractorServiceRecord {
   kind: 'regular' | 'oneoff';
   status: ServiceState;
   periods: ServicePeriod[];
+  /** Месяцы «Без обслуживания» по порядку (доработки 10.12.2026, блок 3; прототип v202 `periodsText`). */
+  offMonths: YearMonth[];
   version: number;
   history: StatusHistoryItem[];
 }
@@ -662,14 +751,16 @@ export async function getContractorService(
     .from(contractors)
     .where(and(eq(contractors.id, id), scope));
   if (!row) return null;
-  const [periods, history] = await Promise.all([
+  const [periods, history, off] = await Promise.all([
     servicePeriodsOf(tx, [id]),
     readStatusHistory(tx, 'service', id),
+    feeOffMonthsOf(tx, [id]),
   ]);
   return {
     ...row,
     status: row.status as ServiceState,
     periods: periods.get(id)!.map(({ from, to }) => ({ from, to })),
+    offMonths: off.get(id) ?? [],
     history,
   };
 }

@@ -31,6 +31,7 @@ import { useSeatGuard } from './seat-dialog';
 import { activeRegimesQuery, serviceQuery, useServiceRefresh } from './service-data';
 import { PauseServiceDialog, ResumeServiceDialog, ToRegularDialog } from './service-dialogs';
 import { serviceMenuEntries, servicePlanNote, type ServiceMenuAction } from './service-menu';
+import { servicePeriodsText } from './service-periods-text';
 
 /** Контрагент для окон обслуживания: название, режим и текущая ставка (если видна плата). */
 export interface ServiceContractor {
@@ -384,7 +385,7 @@ export function ServiceStatusBlock({
         {service.kind === 'regular' ? (
           <span className="text-[12.5px] text-muted">
             {service.periodsText
-              ? t('svc.periods', { text: service.periodsText })
+              ? t('svc.periods', { text: servicePeriodsText(t, service) })
               : t('svc.periods.none')}
           </span>
         ) : null}

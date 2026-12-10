@@ -13,6 +13,10 @@ import {
   editTariffRoute,
   feeImpactHandler,
   feeImpactRoute,
+  feeOffHandler,
+  feeOffRoute,
+  feeOwnHandler,
+  feeOwnRoute,
   feePaymentFormHandler,
   feePaymentFormRoute,
   feeReminderHandler,
@@ -33,6 +37,8 @@ export function feesModule(deps: ApiDeps) {
     .openapi(editTariffRoute, editTariffHandler(deps))
     .openapi(deleteTariffRoute, deleteTariffHandler(deps))
     .openapi(feeImpactRoute, feeImpactHandler(deps))
+    .openapi(feeOffRoute, feeOffHandler(deps))
+    .openapi(feeOwnRoute, feeOwnHandler(deps))
     .openapi(feePaymentFormRoute, feePaymentFormHandler(deps))
     .openapi(createFeePaymentRoute, createFeePaymentHandler(deps))
     .openapi(feeReminderRoute, feeReminderHandler(deps))

@@ -19,6 +19,7 @@ import {
  */
 
 const month = '2026-12';
+const today = '2026-12-10';
 
 const cp = (over: Partial<CpParamSubject> = {}): CpParamSubject => ({
   id: 'c1',
@@ -41,7 +42,22 @@ const only =
 
 describe('права и функции параметров (прототип perm, any, feat)', () => {
   it('параметры — в порядке окна', () => {
-    expect(CP_PARAMS).toEqual(['pays', 'one', 'needf', 'needpf', 'page', 'svc', 'resp']);
+    expect(CP_PARAMS).toEqual([
+      'pays',
+      'one',
+      'needf',
+      'needpf',
+      'page',
+      'svc',
+      'resp',
+      // Параметры оплаты (доработки 10.12.2026, блок 1, пункт 4; прототип v202 `cpFeeDefs`).
+      'start',
+      'fee',
+      'first',
+      'fday',
+      'off',
+      'own',
+    ]);
   });
 
   it('«Платит одной суммой» — нужны оба права; ответственный — хватит одного из двух', () => {
@@ -72,6 +88,10 @@ describe('права и функции параметров (прототип pe
     expect(cpParamShown('needpf', on('taxpay', 'files'))).toBe(true);
     expect(cpParamShown('svc', on())).toBe(true);
     expect(cpParamShown('resp', on())).toBe(true);
+    for (const p of ['start', 'fee', 'first', 'fday', 'off', 'own'] as const) {
+      expect(cpParamShown(p, on('taxpay', 'cppage', 'files'))).toBe(false);
+      expect(cpParamShown(p, on('fee'))).toBe(true);
+    }
   });
 });
 
@@ -175,7 +195,7 @@ describe('что изменится (прототип plan)', () => {
 
   it('у каждого — свои параметры по порядку окна; пропуски — с причиной', () => {
     const values = { resp: 'e2', pays: 'org' as const, page: 'off' as const };
-    const plan = cpParamsPlan([a, b, c], values, month);
+    const plan = cpParamsPlan([a, b, c], values, today);
     expect(Object.fromEntries(plan.change)).toEqual({ a: ['pays', 'resp'], c: ['page', 'resp'] });
     expect(plan.skipped).toEqual([
       { id: 'b', param: 'pays', reason: 'archived' },
@@ -192,7 +212,7 @@ describe('что изменится (прототип plan)', () => {
   });
 
   it('«Не менять» — параметра нет ни в плане, ни в строках', () => {
-    const plan = cpParamsPlan([a], {}, month);
+    const plan = cpParamsPlan([a], {}, today);
     expect(plan.change.size).toBe(0);
     expect(plan.skipped).toEqual([]);
     expect(cpParamsCounts(plan, {})).toEqual([]);
@@ -204,5 +224,8 @@ describe('что изменится (прототип plan)', () => {
     expect(cpParamValue('needpf', { needpf: true })).toBe('true');
     expect(cpParamValue('svc', { svc: 'pause' })).toBe('pause');
     expect(cpParamValue('pays', {})).toBeNull();
+    expect(cpParamValue('fday', { fday: 15 })).toBe('15');
+    expect(cpParamValue('off', { off: { month, on: true } })).toBe('{"month":"2026-12","on":true}');
+    expect(cpParamValue('own', {})).toBeNull();
   });
 });

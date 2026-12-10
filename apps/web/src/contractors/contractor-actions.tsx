@@ -1,6 +1,12 @@
 'use client';
 
-import { scopeOf, type ContractorKind } from '@buhuchet/domain';
+import {
+  bishkekDate,
+  CP_FILL_MAX,
+  scopeOf,
+  type ContractorKind,
+  type PhoneCode,
+} from '@buhuchet/domain';
 import type { Contractor, ContractorFees, ContractorRow } from '@buhuchet/shared';
 import {
   ConfirmDialog,
@@ -22,7 +28,10 @@ import { useErrorText, useT } from '../l10n/provider';
 import { useProjectActions } from '../projects/project-actions';
 import { responsibleOptionsQuery } from '../reports/reports-data';
 import { useShell } from '../shell/context';
+import { phoneCodesQuery } from '../staff/staff-data';
 import { BaseChangesDialog } from './base-changes';
+import { BulkFillDialog, fillCurrent } from './bulk-fill-dialog';
+import type { FillCurrentRow } from './bulk-fill-model';
 import { BulkParamsDialog } from './bulk-params-dialog';
 import { closeContractorCard, openContractorCard, useContractorCardRequest } from './card-store';
 import { ContractorCardWindow, type ContractorCardProps } from './contractor-card';
@@ -80,6 +89,14 @@ const feeOfCard = (c: Contractor, f: ContractorFees | undefined): FeeMenuContrac
       }
     : null;
 
+/** Окно «Заполнить по списку»: текущие значения выбранных или, если выбрано больше предела, их число. */
+interface FillSlot {
+  rows: FillCurrentRow[];
+  over?: number;
+  codes: PhoneCode[];
+  done: () => void;
+}
+
 /**
  * Действия с контрагентом (прототип modules/contractors.js — cpActions, respDlg, archiveDlg, массовые
  * действия списка; modules/contractor-card.js — кнопка «Действия» карточки): пункты меню «…» строки,
@@ -89,6 +106,7 @@ const feeOfCard = (c: Contractor, f: ContractorFees | undefined): FeeMenuContrac
  * `openContractorCard` — её рисует `ContractorCardHost` оболочки. Права — как в прототипе; сервер
  * проверяет их ещё раз.
  */
+
 export function useContractorActions(): {
   actions: (r: ContractorRow) => ActionEntry[];
   bulk: GridBulkAction<ContractorRow>[] | undefined;
@@ -96,6 +114,8 @@ export function useContractorActions(): {
   drop: (r: ContractorRow, key: string, to: BoardValue) => void;
   newContractor: (kind?: ContractorKind) => void;
   regdocs: () => void;
+  /** «Стоимость обслуживания: <контрагент>» из столбца списка (доработки 10.12.2026, блок 1, пункт 1). */
+  setRate: (contractorId: string) => void;
   card: CardActions;
   dialogs: ReactNode;
 } {
@@ -133,6 +153,7 @@ export function useContractorActions(): {
     rows: { id: string; name: string }[];
     done: () => void;
   }> | null>(null);
+  const [fillSlot, setFill] = useState<DialogSlot<FillSlot> | null>(null);
   const [remove, setRemove] = useState<{ id: string; name: string } | null>(null);
   const [move, setMove] = useState<{
     id: string;
@@ -199,11 +220,18 @@ export function useContractorActions(): {
       },
     });
 
+  /**
+   * «Возобновить обслуживание» говорит о текущей ставке (прототип `curTariff`): у строки списка без действующей
+   * ставки — ближайшая будущая, её окно не называет.
+   */
+  const currentTariff = (r: ContractorRow) =>
+    r.tariff && r.tariff.from <= bishkekDate(new Date()).slice(0, 7) ? r.tariff : null;
+
   const actions = (r: ContractorRow) => {
     const entries = menu(
       { ...menuContractorOf(r), name: r.name, responsibleId: r.responsible?.id ?? null },
       service.actions(
-        { id: r.id, name: r.name, regimeCode: r.regimeCode, tariff: r.tariff },
+        { id: r.id, name: r.name, regimeCode: r.regimeCode, tariff: currentTariff(r) },
         rowService(r),
       ),
       false,
@@ -311,6 +339,32 @@ export function useContractorActions(): {
                   ),
                 ),
           } satisfies GridBulkAction<ContractorRow>,
+          // «Заполнить по списку» (доработки 10.12.2026, блок 1, пункт 3; прототип v202): у каждого — своё
+          // значение. Окно открывается, когда текущие значения выбранных и коды телефонов загружены.
+          {
+            id: 'fill',
+            label: t('cp.bulk.fill'),
+            icon: 'table',
+            listOrder: true,
+            run: (rows, done) =>
+              // Больше, чем окно принимает, — окно с предупреждением, как «Изменить параметры».
+              rows.length > CP_FILL_MAX
+                ? setFill(
+                    openSlot<FillSlot>({
+                      rows: [],
+                      over: rows.length,
+                      codes: [],
+                      done,
+                    }),
+                  )
+                : void Promise.all([
+                    fillCurrent(rows.map((r) => r.id)),
+                    client.fetchQuery(phoneCodesQuery).catch((): PhoneCode[] => []),
+                  ]).then(([cur, codes]) => {
+                    if (!cur.ok) return toast(errorText(cur.error), { bad: true });
+                    setFill(openSlot<FillSlot>({ rows: cur.data.rows, codes: [...codes], done }));
+                  }),
+          } satisfies GridBulkAction<ContractorRow>,
         ]
       : []),
     ...(people
@@ -402,6 +456,17 @@ export function useContractorActions(): {
           onDone={params.data.done}
         />
       ) : null}
+      {fillSlot ? (
+        <BulkFillDialog
+          key={`fill-${fillSlot.n}`}
+          rows={fillSlot.data.rows}
+          {...(fillSlot.data.over ? { over: fillSlot.data.over } : {})}
+          codes={fillSlot.data.codes}
+          open={fillSlot.open}
+          onClose={() => setFill(closeSlot)}
+          onDone={fillSlot.data.done}
+        />
+      ) : null}
       {resp ? (
         <ResponsibleDialog
           key={`resp-${resp.n}`}
@@ -483,6 +548,7 @@ export function useContractorActions(): {
     newContractor: (kind: ContractorKind = 'regular') =>
       void seat.ask().then((ok) => ok && setCreate(openSlot<NewContractorSlot>({ kind }))),
     regdocs: () => void seat.ask().then((ok) => ok && setRegdocs(openSlot(null))),
+    setRate: fee.rate,
     card,
     dialogs,
   };

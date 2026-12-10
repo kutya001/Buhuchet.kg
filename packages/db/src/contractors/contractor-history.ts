@@ -265,6 +265,9 @@ const FEE_FIELDS: ReadonlySet<string> = new Set([
   // и долг за обслуживание «было → стало».
   'feeFromStart',
   'feeDebt',
+  // Месяц без обслуживания и своя сумма за месяц (блок 3): отметка, отчёты и задачи месяца, суммы.
+  'feeOff',
+  'feeOwn',
   'feeReminder',
   'feeTotal',
   'feeAllocations',
@@ -396,15 +399,21 @@ async function visibleEntries(
   return and(or(...own), files ? undefined : notInArray(auditLog.action, [...FILE_ACTIONS]));
 }
 
-/** Запись без полей `fields`; запись только о них — null целиком, с причиной (в ней может быть сумма). */
+/**
+ * Запись без полей `fields`; запись только о них — null целиком, с причиной (в ней может быть сумма). Пометки
+ * (`MARK_FIELDS`, «массовое изменение») сами по себе записью не считаются: без своих полей она скрыта целиком.
+ */
 function withoutFields<T extends { changes: HistoryChange[] }>(
   r: T,
   fields: ReadonlySet<string>,
 ): T | null {
   const changes = r.changes.filter((c) => !fields.has(c.field));
   if (changes.length === r.changes.length) return r;
-  return changes.length ? { ...r, changes } : null;
+  return changes.some((c) => !MARK_FIELDS.has(c.field)) ? { ...r, changes } : null;
 }
+
+/** Служебные пометки записи истории — не изменения. */
+const MARK_FIELDS: ReadonlySet<string> = new Set(['bulk']);
 
 /** Деньги проекта в его истории: планируемая стоимость (транши — часть 2 задачи 2.26). */
 const PROJECT_MONEY_FIELDS: ReadonlySet<string> = new Set(['plan']);

@@ -10,7 +10,12 @@ import {
   feeSubject,
   feeToOptions,
   logFeeReminder,
+  feeOffReportLabels,
+  markFeeOff,
+  markFeeOwn,
+  previewFeeOff,
   mainFeeRequisite,
+  startDateFacts,
   messageTemplates,
   phoneCodes,
 } from '@buhuchet/db';
@@ -18,6 +23,10 @@ import {
   canAcceptFeePayment,
   contractorFees,
   FEE_WHATSAPP_TEMPLATE,
+  feeCharge,
+  feeMarkAt,
+  feeMarkMonths,
+  feeOwnTariffOk,
   feeReminder,
   feeWhatsAppText,
   firstMonthEditable,
@@ -25,6 +34,8 @@ import {
   fromStartEditable,
   hasPermission,
   isFirstTariff,
+  START_DATE_MIN,
+  startDateProblem,
   tariffDefaults,
   tariffDeletable,
 } from '@buhuchet/domain';
@@ -33,6 +44,10 @@ import {
   FeeContractorParam,
   FeeImpactRequest,
   FeeImpactResult,
+  FeeOffRequest,
+  FeeOffSaved,
+  FeeOwnRequest,
+  FeeOwnSaved,
   FeePaymentForm,
   FeePaymentRequest,
   FeePaymentSaved,
@@ -50,7 +65,7 @@ import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
 import { requirePermission } from '../../middleware/access';
 import { scopeSqlOf, subjectOf, todayOf, translateOf } from '../contractors/common';
-import { error } from '../reports/common';
+import { error, reportScopeOf } from '../reports/common';
 import { feeFail, inFee } from './common';
 
 /*
@@ -120,6 +135,11 @@ export function contractorFeesHandler(
     const defaults = canTariff ? tariffDefaults(cp, today) : null;
     // «Изменить ставку» у архивного в прототипе нет (`can('tariff')&&!c.archived`).
     const canEditTariff = canTariff && !cp.archived;
+    // Отметки месяца (доработки 10.12.2026, блок 3; прототип `feeOffOk`, `feeOwnOk`): не разовый, не в архиве.
+    const markable = !cp.oneOff && !cp.archived;
+    const canOff = markable && tariffRight && hasPermission(subject, 'cpPause');
+    const canOwn = markable && tariffRight;
+    const markOf = new Map(view.marks.map((m) => [m.month, m]));
     const out: ContractorFees = {
       contractor: {
         id: cp.id,
@@ -148,6 +168,24 @@ export function contractorFeesHandler(
         over: m.over,
         soon: m.soon,
         soonDue: m.soonDue,
+        markInfo: ((x) =>
+          x
+            ? {
+                by: x.by,
+                at: x.at.toISOString(),
+                reason: x.reason,
+                rate: x.rate,
+                version: x.version,
+              }
+            : null)(markOf.get(m.month)),
+        ownOk: canOwn && m.mark !== 'off' && feeOwnTariffOk(cp, m.month),
+        byRate:
+          m.mark === 'own'
+            ? feeCharge(
+                { ...cp, marks: (cp.marks ?? []).filter((x) => x.month !== m.month) },
+                m.month,
+              )
+            : m.charge,
       })),
       debt: fees.debt,
       soon: fees.soon,
@@ -186,6 +224,17 @@ export function contractorFeesHandler(
       canEditTariff,
       canRemind: fees.debt > 0,
       tariffForm: defaults && { ...defaults, hasTariff: cp.tariffs.length > 0 },
+      canOff,
+      canOwn,
+      monthMenu: markable && (tariffRight || hasPermission(subject, 'cpPause')),
+      offList: canOff
+        ? feeMarkMonths(cp, today)
+            .reverse()
+            .map((month) => {
+              const mark = feeMarkAt(cp, month)?.kind;
+              return { month, off: mark === 'off', own: mark === 'own' };
+            })
+        : null,
     };
     return c.json(out, 200);
   };
@@ -249,12 +298,120 @@ export function addTariffHandler(deps: ApiDeps): RouteHandler<typeof addTariffRo
   };
 }
 
+export const feeOffRoute = createRoute({
+  method: 'post',
+  path: '/contractors/{id}/fee-off',
+  tags: ['fees'],
+  summary: '«Без обслуживания в этом месяце», «Вернуть обслуживание», «Месяцы без обслуживания»',
+  middleware: [
+    requirePermission('fee'),
+    requirePermission('cpPause'),
+    requirePermission('tariff'),
+  ] as const,
+  request: { params: FeeContractorParam, body: body(FeeOffRequest) },
+  responses: {
+    200: {
+      description: 'Отметки записаны: сколько месяцев, отчётов, задач; как изменился долг',
+      content: json(FeeOffSaved),
+    },
+    400: { description: 'Месяц нельзя отметить; нет причины', content: error },
+    401: unauthorized,
+    403: {
+      description: `${off}; нет права «Приостанавливать контрагентов» или «Менять журнал тарифов»`,
+      content: error,
+    },
+    404: notFound,
+    409: { description: 'Контрагент разовый или в архиве', content: error },
+  },
+});
+
+/**
+ * Месяц без обслуживания (доработки 10.12.2026, блок 3, пункт 1; прототип v202 `feeOffDlg`, `feeOffListDlg`):
+ * нет начисления, отчётов и задач месяца, статус контрагента прежний. Тексты отчётов и задач — из словаря до
+ * транзакции.
+ */
+export function feeOffHandler(deps: ApiDeps): RouteHandler<typeof feeOffRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const input = c.req.valid('json');
+    const subject = subjectOf(c);
+    const t = await translateOf(deps);
+    const saved = await inFee(deps, c, async (tx) => {
+      const { reportIds, ...r } = await (input.preview ? previewFeeOff : markFeeOff)(
+        tx,
+        id,
+        { months: input.months, reason: input.reason ?? '' },
+        {
+          today: todayOf(deps),
+          scope: scopeSqlOf(subject),
+          texts: {
+            reportOff: t('fee.off.report_off'),
+            reportBack: t('fee.off.report_back'),
+            taskOff: t('fee.off.task_off'),
+          },
+        },
+      );
+      // Названия отчётов — только тем, кто их видит (право и область отчётов, как п. О-73); число — всем.
+      const reportsSeen = hasPermission(subject, 'repView') ? reportScopeOf(subject) : false;
+      return { ...r, reports: await feeOffReportLabels(tx, reportIds, t, reportsSeen) };
+    });
+    return c.json(saved, 200);
+  };
+}
+
+export const feeOwnRoute = createRoute({
+  method: 'post',
+  path: '/contractors/{id}/fee-own',
+  tags: ['fees'],
+  summary: '«Своя сумма за этот месяц» и «Вернуть сумму по ставке»',
+  middleware: [requirePermission('fee'), requirePermission('tariff')] as const,
+  request: { params: FeeContractorParam, body: body(FeeOwnRequest) },
+  responses: {
+    200: { description: 'Сумма месяца записана; как изменился долг', content: json(FeeOwnSaved) },
+    400: {
+      description: 'Месяц без ставки «в месяц» или без обслуживания; нет суммы или причины',
+      content: error,
+    },
+    401: unauthorized,
+    403: { description: `${off}; нет права «Менять журнал тарифов»`, content: error },
+    404: notFound,
+    409: {
+      description:
+        'Контрагент разовый или в архиве; свою сумму месяца изменили после открытия окна (`record_changed`)',
+      content: error,
+    },
+  },
+});
+
+/** Своя сумма за месяц (доработки 10.12.2026, блок 3, пункт 2; прототип v202 `feeOwnDlg`). */
+export function feeOwnHandler(deps: ApiDeps): RouteHandler<typeof feeOwnRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const input = c.req.valid('json');
+    const subject = subjectOf(c);
+    const saved = await inFee(deps, c, (tx) =>
+      markFeeOwn(
+        tx,
+        id,
+        {
+          month: input.month,
+          amount: input.amount,
+          reason: input.reason ?? '',
+          version: input.version ?? null,
+        },
+        { today: todayOf(deps), scope: scopeSqlOf(subject) },
+      ),
+    );
+    return c.json(saved, 200);
+  };
+}
+
 export const feeImpactRoute = createRoute({
   method: 'post',
   path: '/contractors/{id}/fee-impact',
   tags: ['fees'],
   summary: '«Что изменится»: начисления, долг и аванс до и после правки платы за обслуживание',
-  middleware: [requirePermission('fee'), requirePermission('tariff')] as const,
+  middleware: [requirePermission('fee')] as const,
   request: { params: FeeContractorParam, body: body(FeeImpactRequest) },
   responses: {
     200: {
@@ -263,7 +420,10 @@ export const feeImpactRoute = createRoute({
     },
     400: { description: 'Неверная правка', content: error },
     401: unauthorized,
-    403: { description: `${off}; нет права «Менять журнал тарифов»`, content: error },
+    403: {
+      description: `${off}; нет права «Менять журнал тарифов» (у новой даты начала — «Создавать и изменять контрагентов»)`,
+      content: error,
+    },
     404: notFound,
   },
 });
@@ -271,16 +431,40 @@ export const feeImpactRoute = createRoute({
 /**
  * «Что изменится» (доработки 10.12.2026, блок 2, пункт 2; блок 3; прототип v202 `feeImpactHtml`): расчёт
  * домена `feeImpact` по сохранённым данным контрагента в области; ничего не записывает. Суммы — только тому,
- * у кого есть права «Видеть плату» и «Менять журнал тарифов» (блок 4, пункт 3).
+ * у кого есть права «Видеть плату» и «Менять журнал тарифов» (блок 4, пункт 3), у новой даты начала — «Видеть
+ * плату» и «Создавать и изменять контрагентов».
  */
 export function feeImpactHandler(deps: ApiDeps): RouteHandler<typeof feeImpactRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
     const { changes } = c.req.valid('json');
     const subject = subjectOf(c);
-    const impact = await inFee(deps, c, (tx) =>
-      feeImpactOf(tx, id, changes, { today: todayOf(deps), scope: scopeSqlOf(subject) }),
-    );
+    const today = todayOf(deps);
+    // Новая дата начала в «Изменить контрагента» (блок 2, пункт 7; прототип v202 `sImp` — по «Видеть плату»):
+    // право на дату, а не на журнал тарифов; правки ставки и месяцев — «Менять журнал тарифов».
+    const start = changes.find((x) => x.type === 'start');
+    const startOnly = changes.every((x) => x.type === 'start');
+    if (!hasPermission(subject, startOnly ? 'createCp' : 'tariff')) {
+      apiFail(403, 'forbidden', 'Нет права на это действие');
+    }
+    // Дата, которую «Сохранить» не примет, расчёта не получает (прототип прячет блок при `cpStartWhy`).
+    if (start && start.date > today) {
+      apiFail(400, 'start_future', 'Дата не может быть позже сегодняшней', { field: 'date' });
+    }
+    if (start && start.date < START_DATE_MIN) {
+      apiFail(400, 'start_year', 'Проверьте год', { field: 'date' });
+    }
+    const t = start ? await translateOf(deps) : null;
+    const impact = await inFee(deps, c, async (tx) => {
+      const view = await feeImpactOf(tx, id, changes, { today, scope: scopeSqlOf(subject) });
+      if (view && start) {
+        const facts = await startDateFacts(tx, id, start.date, today, t!);
+        if (startDateProblem(start.date, facts)) {
+          apiFail(400, 'start_refused', 'Эту дату начала сохранить нельзя', { field: 'date' });
+        }
+      }
+      return view;
+    });
     if (!impact) contractorNotFound();
     const out: FeeImpactResult = {
       rows: impact.rows.map((r) => ({
