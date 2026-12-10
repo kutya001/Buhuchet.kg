@@ -276,7 +276,12 @@ async function sendRows(
         // Занятие «один отправитель» скоро истечёт: остаток круга ждёт следующего запуска без засчитанной
         // попытки — иначе второй отправитель взял бы те же строки (сообщения ушли бы дважды).
         if (o.stopAt !== undefined && Date.now() >= o.stopAt) {
-          results.set(row.id, { id: row.id, result: 'defer', at: next(now().getTime()) });
+          // Не позже `now` (стенд с постоянными часами `FIXED_NOW` иначе её не взял бы) и после строки с 429.
+          results.set(row.id, {
+            id: row.id,
+            result: 'defer',
+            at: next(heldBase ?? now().getTime() - rows.length),
+          });
           deferred.push(row);
           continue;
         }
