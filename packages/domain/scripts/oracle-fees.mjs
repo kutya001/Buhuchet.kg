@@ -1,7 +1,7 @@
 // Эталон для платы за обслуживание: ставки, начисления, срок оплаты, оплаты по месяцам, аванс, долг,
-// напоминание о долге, окна «Новая ставка» и «Принять / Изменить оплату за обслуживание» (прототип
+// напоминание о долге, окно «Принять / Изменить оплату за обслуживание» (прототип
 // core/org.js `tariffAt`, `feeMonths`, `feeCharge`, `feeDue`, core/derive.js `fpAlloc`, `fpAdv`,
-// `feeAdvSplit`, `feePaidIn`, `feeOver`, `feeGot`, `derive`, modules/contractor-card.js `tariffDlg`, `feePayDlg`, вкладка
+// `feeAdvSplit`, `feePaidIn`, `feeOver`, `feeGot`, `derive`, modules/contractor-card.js `feePayDlg`, вкладка
 // «Обслуживание», ui/status-scale.js `waDlg`). Данные — контрагенты и оплаты demoDB.json и тот же набор
 // с правками, которые проходят остальные ветки (полный первый месяц, «со следующего месяца», контрагента
 // завели позже начала, долги, аванс, удалённая оплата); «сегодня» — две даты. Вход записывается полями
@@ -48,7 +48,7 @@ const derive = read(DERIVE);
 const feeFadv = grab(derive, /(const fadv=\{\};FEEPAYS\.forEach[^\n]*)/, 'аванс по контрагентам');
 const feeDerive = grab(
   derive,
-  /(const sp=feeAdvSplit\(c,[^\n]*\n\s*let debt=0;[^\n]*c\.feeDebt=debt;)/,
+  /(const sp=feeAdvSplit\(c,[^\n]*\n(?:\s*\/\/[^\n]*\n)?\s*let debt=0[^\n]*c\.feeSoon=[^;]*;)/,
   'долг и аванс в derive',
 );
 const pay = block(CARD, 'feePayDlg');
@@ -69,19 +69,6 @@ const payCh = grab(
 );
 const payWhy = grab(pay, /setErr\(el,'fp-why',([\s\S]*?)\)\)return;/, 'причина изменения');
 const payLog = grab(pay, /log\('fp',f\.id,(`[^`]*`),c\.id\)/, 'запись истории оплаты');
-const tariff = block(CARD, 'tariffDlg');
-const tariffErr = grab(
-  tariff,
-  /setErr\(el,'tf-from',([\s\S]*?)\)\)return;/,
-  'ошибка месяца ставки',
-);
-const tariffSumErr = grab(
-  tariff,
-  /setErr\(el,'tf-sum',([\s\S]*?)\)\)return;/,
-  'ошибка суммы ставки',
-);
-const tariffNote = grab(tariff, /inp\('tf-note',(.*?)\),\{full/, 'примечание ставки');
-const tariffLog = grab(tariff, /log\('cp',c\.id,(`[^`]*`),c\.id\)/, 'запись истории ставки');
 const wa = read(SCALE); // у waDlg параметры в фигурных скобках — ищем по файлу
 const waFee = grab(
   wa,
@@ -98,8 +85,9 @@ const source = `
   ${pick(DATA, /^const (D|toIso|mkDate|addDays|diffDays|ym|addMonths|lastDay|MONTHS|MONTHS_G|minIso|ymG|ymLabel|fmtD|som|parseNum)=/)}
   ${block(DATA, 'fmtM')}
   ${pick(ORG, /^const (curTariff|inService|cpStatus)=/)}
-  ${['tariffAt', 'feeDue', 'feeMonths', 'feeCharge'].map((n) => block(ORG, n)).join('\n')}
-  ${pick(DERIVE, /^const (fpAlloc|fpAdv|feePaidIn|feeOver|feeGot)=/)}
+  ${['tariffAt', 'feeOffM', 'feeOwnM', 'feeDue', 'feeMonths', 'feeCharge'].map((n) => block(ORG, n)).join('\n')}
+  ${pick(DERIVE, /^const (fpAlloc|fpAdv|feePaidIn|feeOver|feeGot|r2f)=/)}
+  ${block(DERIVE, 'feeLeftAt')}
   ${block(DERIVE, 'feeAdvSplit')}
   ${pick(CARD, /^const feeAccOk=/)}
 `;
@@ -205,7 +193,7 @@ function run(db, today) {
       return [ch, ${payWhy}];
     }
     const months = (c) => feeMonths(c);
-    const out = { contractors: [], months: [], reminders: [], dialogs: [], edits: [], tariffs: [] };
+    const out = { contractors: [], months: [], reminders: [], dialogs: [], edits: [] };
     CPS.forEach((c) => {
       out.contractors.push(j(c.id, t(c.feeDebt), t(c.feeAdv), feeAccOk(c), t((curTariff(c) || {}).amount)));
       // месяц | начислено | оплачено | из аванса | срок оплаты | статус | просрочено (вкладка «Обслуживание»:
@@ -218,17 +206,6 @@ function run(db, today) {
         ${waFee}
         const d = ${waDate};
         out.reminders.push(j(c.id, months.join(','), t(c.feeDebt), d));
-      }
-      // «Новая ставка»: сумма, периодичность, месяц, примечание; ошибки месяца
-      {
-        const nm = addMonths(ym(TODAY), 1), ct = curTariff(c);
-        const note = ${tariffNote};
-        const fromErr = (f) => ${tariffErr};
-        const sumErr = (n) => ${tariffSumErr};
-        const n = 40000, per = 'M', f = nm;
-        const log = ${tariffLog};
-        const fs = [addMonths(ym(TODAY), -1), ym(TODAY), nm, ...c.tariffs.map((x) => x.from), ''];
-        out.tariffs.push([j(c.id, t(ct ? ct.amount : null), ct ? ct.per || 'M' : 'M', note, log, sumErr(NaN), sumErr(-1), sumErr(0)), ...fs.map((f) => j(f, fromErr(f)))]);
       }
       if (!feeAccOk(c)) return;
       const pays = FEEPAYS.filter((f) => f.cp === c.id && !f.del);

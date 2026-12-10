@@ -124,6 +124,24 @@ function tariffAddedText(t: Translate, v: unknown): string {
   return x.back === true ? t('fee.hist.back', { text }) : text;
 }
 
+/**
+ * Ставку месяца изменили окном «Новая ставка» (прототип v202 `feeRateDlg`): «Изменена ставка с ноября 2026:
+ * 5 000 сом в месяц → 6 000 сом в месяц (задним числом)»; '' — запись не этого вида.
+ */
+function rateEditedText(t: Translate, from: unknown, to: unknown): string {
+  const a = tariffValue(from);
+  const b = tariffValue(to);
+  if (!a || !b || (to as { rate?: unknown }).rate !== true) return '';
+  const value = (x: { amount: number; period: 'M' | 'Y' }) =>
+    `${formatSomWithUnit(x.amount)} ${t(x.period === 'Y' ? 'fee.tariffs.per_year' : 'fee.tariffs.per_month')}`;
+  const text = t('fee.hist.rate_edited', {
+    month: monthLabelGen(b.month),
+    from: value(a),
+    to: value(b),
+  });
+  return (to as { back?: unknown }).back === true ? t('fee.hist.back', { text }) : text;
+}
+
 /** Значение ставки в истории: сумма, периодичность, месяц и — у первой ставки — правило первого месяца. */
 function tariffValue(v: unknown) {
   if (typeof v !== 'object' || v === null) return null;
@@ -205,6 +223,8 @@ function rateChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): str
   const debt = e.changes.find((c) => c.field === 'feeDebt');
   if (!debt || typeof debt.from !== 'number' || typeof debt.to !== 'number') return null;
   const added = e.changes.find((c) => c.field === 'tariffAdded');
+  const edited = e.changes.find((c) => c.field === 'tariffEdited');
+  const rate = edited ? rateEditedText(t, edited.from, edited.to) : '';
   const pre = e.changes.find((c) => c.field === 'feeFromStart');
   const preText =
     pre?.to === false
@@ -214,6 +234,7 @@ function rateChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): str
         : '';
   let text: string;
   if (added) text = [tariffAddedText(t, added.to), preText].filter(Boolean).join('; ');
+  else if (rate) text = [rate, preText].filter(Boolean).join('; ');
   else {
     const parts = [...(tariffEditParts(t, e) ?? []), preText].filter(Boolean);
     text = t('fee.hist.tariff_edited_short', { changes: parts.join('; ') });

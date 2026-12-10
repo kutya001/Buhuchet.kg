@@ -111,6 +111,7 @@ export const FEE_TEXTS = {
   },
   'fee.tariff.from': { ru: 'Действует с месяца', section: S },
   'fee.tariff.ok': { ru: 'Сохранить', section: S },
+  'fee.tariff.amount_err': { ru: 'Введите сумму: 0 или больше', section: S },
   'fee.tariff.saved': { ru: 'Ставка добавлена в журнал', section: S },
   // Ставка с любого месяца и окно из списка (доработки 10.12.2026, параметры оплаты, блок 1, пункт 1; блок 2;
   // прототип v202 `feeRateDlg`).
@@ -301,6 +302,7 @@ export const FEE_TEXTS = {
   },
   'fee.hist.reason': { ru: '{text}. Причина: {reason}', section: S },
   'fee.hist.tariff_edited_short': { ru: 'Изменена ставка обслуживания: {changes}', section: S },
+  'fee.hist.rate_edited': { ru: 'Изменена ставка с {month}: {from} → {to}', section: S },
   'fee.hist.debt': { ru: '{text}. Долг за обслуживание: {from} → {to}', section: S },
   'fee.hist.tariff_edited': {
     ru: 'Изменена ставка обслуживания: {changes}. Причина: {reason}',

@@ -363,6 +363,61 @@ describe.skipIf(!databaseAvailable())('Журнал тарифов: правка
     await expectStatus(await remove(chief, cp, second.id, args), 404);
   });
 
+  it('галочка «Начислить и за месяцы до заведения» (доработки 10.12.2026, блок 2, пункт 3): снять можно только у первой ставки', async () => {
+    // Обслуживание с 10.07.2026, контрагента завели 20.09.2026: без галочки начисления — с сентября.
+    const early = await contractor('ОсОО «Ранний»', '03744097401859', [], {
+      createdAt: new Date('2026-09-20T10:00:00+06:00'),
+    });
+    const before = await fees(owner, early);
+    expect(before.tariffForm).toMatchObject({
+      minFrom: '2026-09',
+      early: true,
+      startMonth: '2026-07',
+    });
+    await expectStatus(
+      await call('POST', `/api/contractors/${early}/tariffs`, owner, {
+        amount: som(10_000),
+        period: 'M',
+        from: '2026-07',
+        reason: 'с начала обслуживания',
+        fromStart: true,
+      }),
+      201,
+    );
+    await expectStatus(
+      await call('POST', `/api/contractors/${early}/tariffs`, owner, {
+        amount: som(12_000),
+        period: 'M',
+        from: '2026-12',
+      }),
+      201,
+    );
+    const v = await fees(owner, early);
+    expect(v.contractor.fromStart).toBe(true);
+    expect(v.months.filter((m) => m.charge > 0).map((m) => m.month)[0]).toBe('2026-07');
+    const firstRate = v.tariffs.find((x) => x.first)!;
+    const second = v.tariffs.find((x) => !x.first)!;
+    expect([firstRate.fromStartEditable, second.fromStartEditable]).toEqual([true, false]);
+    const off = { fromStart: false, reason: 'ошиблись' };
+    expect(
+      (
+        await failure(
+          await expectStatus(
+            await edit(owner, early, second.id, { ...off, version: second.version }),
+            400,
+          ),
+        )
+      ).code,
+    ).toBe('tariff_from_start_first');
+    await expectStatus(
+      await edit(owner, early, firstRate.id, { ...off, version: firstRate.version }),
+      200,
+    );
+    const after = await fees(owner, early);
+    expect(after.contractor.fromStart).toBe(false);
+    expect(after.months.filter((m) => m.charge > 0).map((m) => m.month)[0]).toBe('2026-09');
+  });
+
   it('область «Свои» и права: без «Менять журнал тарифов» — 403, чужой контрагент — 404; правку и удаление ставки не видит в истории тот, кто не видит плату', async () => {
     const hr = f.people['hr-a']!.employeeId;
     const [role] = await f.t.admin.db
@@ -406,6 +461,16 @@ describe.skipIf(!databaseAvailable())('Журнал тарифов: правка
     // Свой контрагент — можно.
     await expectStatus(await edit(hrCookie, mine, first.id, change), 200);
     await expectStatus(await remove(hrCookie, mine, second.id, { version: second.version }), 200);
+    // Новая ставка задним числом (доработки 10.12.2026, блок 2): в истории ставка и долг «было → стало».
+    await expectStatus(
+      await call('POST', `/api/contractors/${mine}/tariffs`, hrCookie, {
+        amount: som(13_000),
+        period: 'M',
+        from: '2026-09',
+        reason: 'ставку подняли с сентября',
+      }),
+      201,
+    );
     // Бухгалтер без права на плату — ответственный за контрагента: правки ставок и их причины ему не видны.
     await f.t.admin.db
       .update(schema.contractors)
@@ -424,8 +489,11 @@ describe.skipIf(!databaseAvailable())('Журнал тарифов: правка
     expect(fieldsOf(seen)).not.toContain('tariffDeleted');
     expect(seen.map((h) => h.reason)).not.toContain('ставку внесли с ошибкой');
     expect(seen.map((h) => h.reason)).not.toContain('внесли по ошибке');
+    for (const field of ['tariffAdded', 'feeDebt', 'feeFromStart'])
+      expect(fieldsOf(seen)).not.toContain(field);
+    expect(seen.map((h) => h.reason)).not.toContain('ставку подняли с сентября');
     expect(fieldsOf(await history(owner))).toEqual(
-      expect.arrayContaining(['tariffEdited', 'tariffDeleted']),
+      expect.arrayContaining(['tariffEdited', 'tariffDeleted', 'tariffAdded', 'feeDebt']),
     );
   });
 });

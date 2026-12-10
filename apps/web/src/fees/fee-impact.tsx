@@ -24,7 +24,10 @@ const ROWS_SHOWN = 24;
  * месяца). Пока идёт новый расчёт, виден прежний.
  */
 export function useFeeImpact(contractorId: string, request: FeeImpactRequest | null) {
-  const shown = useDebounced(request, SEARCH_DELAY_MS);
+  // Окно собирает запрос заново при каждой отрисовке: задержка — по его тексту, иначе новый объект с тем
+  // же содержимым перезапускал бы таймер и перерисовывал окно впустую.
+  const key = useDebounced(request ? JSON.stringify(request) : null, SEARCH_DELAY_MS);
+  const shown = key ? (JSON.parse(key) as FeeImpactRequest) : null;
   return useQuery({
     ...feeImpactQuery(contractorId, shown ?? { changes: [] }),
     enabled: !!shown,

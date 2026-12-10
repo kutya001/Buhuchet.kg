@@ -53,3 +53,23 @@ describe('«Свободный остаток» (аудит 06.12, Н-98; про
     expect(col.text({ free: 125050 } as never)).toMatch(/^1\s250,50$/);
   });
 });
+
+describe('«Долг за обслуживание» с досчитанным задним числом (доработки 10.12.2026, блок 2, пункт 6)', () => {
+  const col = contractorColumns(t, { fee: true, kpi: false }).find((c) => c.key === 'debt')!;
+  const cell = (r: { feeDebt: number | null; feeSoon: number | null }) =>
+    col.cell!(r as never) as { props: Record<string, unknown> };
+
+  it('сумма — просроченное вместе с досчитанным до срока', () => {
+    expect(col.text({ feeDebt: 100_000, feeSoon: 50_000 } as never)).toMatch(/^1\s500,00$/);
+    expect(col.text({ feeDebt: null, feeSoon: null } as never)).toMatch(/^0,00$/);
+  });
+
+  it('только досчитанное до срока — не красное, с меткой «срок не наступил»; есть просроченное — красное', () => {
+    const soon = cell({ feeDebt: 0, feeSoon: 500_000 });
+    expect(soon.props['data-fee-soon']).toBe('');
+    expect(String(soon.props.className ?? '')).not.toContain('text-danger');
+    const over = cell({ feeDebt: 100_000, feeSoon: 500_000 });
+    expect(String(over.props.className)).toContain('text-danger');
+    expect(over.props['data-fee-soon']).toBeUndefined();
+  });
+});

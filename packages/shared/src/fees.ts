@@ -174,6 +174,11 @@ export const TariffRequest = z.strictObject({
   reason: z.string().trim().max(Math.min(OP_REASON_MAX, MONEY_NOTE_MAX)).default(''),
   fromStart: z.boolean().default(false),
   list: z.boolean().default(false),
+  /**
+   * Версия ставки выбранного месяца, которую видело окно; null — ставки на месяце не было. Не совпала с
+   * базой — 409 `record_changed` (доработки 10.12.2026, блок 4, пункт 3).
+   */
+  version: z.number().int().positive().nullable().default(null),
 });
 export type TariffRequest = z.input<typeof TariffRequest>;
 

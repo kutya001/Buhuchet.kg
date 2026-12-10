@@ -208,7 +208,11 @@ export const addTariffRoute = createRoute({
     401: unauthorized,
     403: { description: `${off}; нет права «Менять журнал тарифов»`, content: error },
     404: notFound,
-    409: { description: 'Контрагент разовый или в архиве', content: error },
+    409: {
+      description:
+        'Контрагент разовый; у архивного меняется уже внесённая ставка; ставку месяца изменили после открытия окна (`record_changed`)',
+      content: error,
+    },
   },
 });
 
@@ -236,6 +240,7 @@ export function addTariffHandler(deps: ApiDeps): RouteHandler<typeof addTariffRo
           reason,
           note: reason || (input.list ? t('fee.tariff.note_list') : ''),
           fromStart: input.fromStart ?? false,
+          version: input.version ?? null,
         },
         { today: todayOf(deps), scope: scopeSqlOf(subject) },
       ),

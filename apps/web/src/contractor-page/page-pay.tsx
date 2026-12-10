@@ -465,7 +465,7 @@ export function PaySection({
 
   if (view.fee && page.fee) {
     const F = page.fee;
-    const { due: debt, late, account } = view.fee;
+    const { total: debt, late, account } = view.fee;
     // Месяцы приходят от новых к старым (прототип `ms … .reverse()`).
     const open = F.months.filter((m) => m.got < m.charge);
     const done = F.months.filter((m) => m.got >= m.charge);
@@ -484,7 +484,9 @@ export function PaySection({
     const monthRow = (m: (typeof F.months)[number]) => {
       const paid = m.got >= m.charge;
       const wait = m.status === 'wait';
-      const bad = !paid && !wait && pageFeeDue(m.month, F.feeDay) < today;
+      // Красный — только просроченная часть (прототип v202 `feeLeftAt(c, m).over`): досчитанное задним
+      // числом до своего срока не красное (доработки 10.12.2026, блок 2, пункт 6).
+      const bad = !paid && !wait && m.over > 0 && pageFeeDue(m.month, F.feeDay) < today;
       const st = paid ? 'paid' : wait ? 'wait' : m.got > 0 ? 'partial' : 'unpaid';
       return (
         <PageRow key={m.month}>

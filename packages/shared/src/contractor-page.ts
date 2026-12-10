@@ -276,7 +276,13 @@ export const PageMoney = z.object({
 export const PageFee = z.object({
   tariff: z.object({ amount: Tyiyn, period: z.enum(['M', 'Y']) }).nullable(),
   feeDay: z.number().int(),
+  /** К оплате — вместе с досчитанным задним числом до его срока (прототип v202: `feeDebt + feeSoon`). */
   debt: Tyiyn,
+  /**
+   * Долг со сроком в прошлом (прототип `c.feeDebt`): строка «Что нужно сделать», красный цвет; досчитанное
+   * задним числом до своего срока сюда не входит (доработки 10.12.2026, блок 2, пункт 6).
+   */
+  overdue: Tyiyn,
   paidTill: YearMonth.nullable(),
   /** Месяцы с начислением или оплатой, сначала поздние. */
   months: z.array(
@@ -284,6 +290,8 @@ export const PageFee = z.object({
       month: YearMonth,
       charge: Tyiyn,
       got: Tyiyn,
+      /** Просроченная часть месяца (прототип `feeLeftAt(c, m).over`): месяц красный, только если она есть. */
+      over: Tyiyn,
       /** «Ожидает подтверждения» — клиент сообщил об оплате месяца (прототип v116 `pgClaimWait`). */
       status: z.enum(['unpaid', 'partial', 'paid', 'wait']),
     }),

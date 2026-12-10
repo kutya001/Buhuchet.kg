@@ -677,6 +677,12 @@ export interface TariffInput {
   note: string;
   /** Галочка «Начислить и за месяцы до заведения в программе» (блок 2, пункт 3). */
   fromStart: boolean;
+  /**
+   * Версия ставки этого месяца, которую видело окно; null — окно ставки на месяце не видело. Не совпала —
+   * «Запись изменена другим пользователем» (409): чужую ставку, внесённую после открытия окна, молча не
+   * переписываем (доработки 10.12.2026, блок 4, пункт 3). Не передана — без проверки (вызовы сервера).
+   */
+  version?: number | null;
 }
 
 /** Ставка записана: id записи; на месяц ставка уже была и изменена; изменилось ли что-то; долг. */
@@ -738,6 +744,7 @@ export async function addTariff(
       id: contractorTariffs.id,
       amount: contractorTariffs.amount,
       period: contractorTariffs.period,
+      version: contractorTariffs.version,
     })
     .from(contractorTariffs)
     .where(
@@ -746,6 +753,14 @@ export async function addTariff(
         eq(contractorTariffs.validFrom, dateOfMonth(input.from)),
       ),
     );
+  if (input.version !== undefined && (existing?.version ?? null) !== input.version)
+    throw new RecordChangedError(
+      'contractor_tariff',
+      existing?.id ?? contractorId,
+      existing?.version ?? 0,
+    );
+  // Внесённую ставку архивного не меняют, как в «Изменить ставку» (`tariffEditDlg`: `!c.archived`).
+  if (existing && subject.archived) throw new FeeRefusedError('tariff_archived');
   if (
     existing &&
     existing.amount === input.amount &&
@@ -807,6 +822,8 @@ export async function addTariff(
     .where(eq(contractors.id, contractorId));
   await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
   const value = { amount: input.amount, period: input.period, from: input.from };
+  // «(задним числом)»: ставка с прошлого или текущего месяца (блок 2, пункт 8).
+  const back = input.from <= monthOf(ctx.today);
   await writeHistory(tx, {
     entity: 'contractor',
     entityId: contractorId,
@@ -820,15 +837,16 @@ export async function addTariff(
               period: existing.period as TariffPeriod,
               from: input.from,
             }),
-            to: tariffHistoryValue(value),
+            // Правка из окна «Новая ставка» — текстом прототипа «Изменена ставка с <месяца>: X → Y
+            // (задним числом)» (`feeRateDlg`), не перечнем полей «Изменить ставку».
+            to: { ...tariffHistoryValue(value), rate: true, ...(back ? { back: true } : {}) },
           }
         : {
             field: 'tariffAdded',
             to: {
               ...tariffHistoryValue(value),
               note: input.note.trim().slice(0, MONEY_NOTE_MAX),
-              // «(задним числом)»: ставка с прошлого или текущего месяца (блок 2, пункт 8).
-              ...(input.from <= monthOf(ctx.today) ? { back: true } : {}),
+              ...(back ? { back: true } : {}),
             },
           },
       ...(setFromStart

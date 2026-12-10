@@ -14,7 +14,7 @@ import {
   tariffSpan,
   type TariffPeriod,
 } from '@buhuchet/domain';
-import { TariffSaved, type ContractorFees } from '@buhuchet/shared';
+import { isRecordChanged, TariffSaved, type ContractorFees } from '@buhuchet/shared';
 import {
   CheckRow,
   Field,
@@ -25,6 +25,7 @@ import {
   Modal,
   MonthInput,
   Note,
+  RecordChangedNotice,
   useToast,
 } from '@buhuchet/ui';
 import { useId, useState } from 'react';
@@ -97,6 +98,8 @@ export function TariffDialog({
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
+  // Ставку выбранного месяца изменили после открытия окна (409 `record_changed`, блок 4, пункт 3).
+  const [changed, setChanged] = useState(false);
 
   const journal = fees.tariffs;
   const existing = journal.find((x) => x.from === from) ?? null;
@@ -142,12 +145,15 @@ export function TariffDialog({
       today,
     );
     if (problem) {
+      // Сумма — «Введите сумму: 0 или больше», как в окне прототипа v202 (`feeRateDlg`).
       const text =
         problem === 'month_early'
           ? t(form.early && !pre ? 'err.tariff_month_early_pre' : 'err.tariff_month_early', {
               month: monthLabel(minFrom),
             })
-          : t(`err.${tariffErrorCode(problem)}`);
+          : problem === 'amount_required'
+            ? t('fee.tariff.amount_err')
+            : t(`err.${tariffErrorCode(problem)}`);
       const field =
         problem === 'amount_required'
           ? 'amount'
@@ -168,6 +174,7 @@ export function TariffDialog({
       reason,
       fromStart: pre,
       list,
+      version: existing?.version ?? null,
     });
     setBusy(false);
     if (res.ok) {
@@ -176,6 +183,7 @@ export function TariffDialog({
       onClose();
       return void toast(rateSavedText(t, saved.success ? saved.data : null, list));
     }
+    if (isRecordChanged(res.error)) return setChanged(true);
     const message = errorText(res.error);
     const field = (res.error.details as { field?: string } | undefined)?.field;
     if (field === 'amount' || field === 'from' || field === 'reason')
@@ -204,13 +212,25 @@ export function TariffDialog({
           cancel={t('btn.cancel')}
           okAttr="data-fee-ok"
           label={t(existing ? 'fee.tariff.ok_edit' : 'fee.tariff.ok')}
-          busy={busy || !form}
+          busy={busy || !form || changed}
           onClose={onClose}
           onOk={save}
         />
       }
     >
       <div className="flex flex-col gap-3.5" data-fee-tariff-dialog={cp.id}>
+        {changed ? (
+          <div data-fee-tariff-changed="">
+            <RecordChangedNotice
+              message={t('err.record_changed')}
+              reloadLabel={t('form.reload')}
+              onReload={() => {
+                setChanged(false);
+                onDone();
+              }}
+            />
+          </div>
+        ) : null}
         <FormGrid>
           <Field id={`${id}-amount`} label={t('fee.tariff.amount')} required error={errors.amount}>
             {(control) => (

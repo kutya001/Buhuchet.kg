@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  bishkekDate,
   formatDateRu,
   formatMomentRu,
   formatSom,
@@ -68,7 +67,6 @@ function tariffSub(t: Translate, f: ContractorFees): string {
  * лишь на недоплату). Оплаты демо-данных за месяцы до первой ставки журнала видны только в «Оплатах».
  */
 function MonthsBox({ t, f }: { t: Translate; f: ContractorFees }) {
-  const today = bishkekDate(new Date());
   const start = f.contractor.startDate;
   const firstPartial = start.slice(8) !== '01' ? start.slice(0, 7) : null;
   const months = [...f.months].reverse().filter((m) => m.charge > 0);
@@ -118,7 +116,7 @@ function MonthsBox({ t, f }: { t: Translate; f: ContractorFees }) {
               // 10.12.2026, блок 2, пункт 6; прототип v202 `L.soon`).
               status: (
                 <span className="flex">
-                  {m.status !== 'paid' && m.due < today && m.over > 0 ? (
+                  {m.status !== 'paid' && m.over > 0 ? (
                     <Pill tone="bad" icon="alert">
                       {pill.label}
                     </Pill>

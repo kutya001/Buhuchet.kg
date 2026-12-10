@@ -274,6 +274,7 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     );
     await expectStatus(await post(owner, '2026-11', { note: 'x' }), 400);
     await expectStatus(await post(acc, '2026-11'), 403);
+    await expectStatus(await post(ownerB, '2026-11'), 404);
     const first = await saved(await post(chief, '2026-11'));
     expect(first).toMatchObject({ edited: false, changed: true, debtDelta: 0 });
     // Тот же месяц — правка этой ставки, с причиной; вторая на месяц не добавляется.
@@ -284,9 +285,20 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
         )
       ).code,
     ).toBe('tariff_reason_required');
-    expect(
-      await saved(await post(owner, '2026-11', { amount: som(36_000), reason: 'договорились' })),
-    ).toMatchObject({ id: first.id, edited: true, changed: true });
+    // Окно видело месяц свободным, а ставку на него уже внесли — «Запись изменена другим пользователем»,
+    // чужая ставка молча не переписывается (блок 4, пункт 3).
+    const edit = { amount: som(36_000), reason: 'договорились' };
+    expect((await failure(await expectStatus(await post(owner, '2026-11', edit), 409))).code).toBe(
+      'record_changed',
+    );
+    const seen = (await fees(owner, cpDebt)).tariffs.find((x) => x.id === first.id)!.version;
+    expect(await saved(await post(owner, '2026-11', { ...edit, version: seen }))).toMatchObject({
+      id: first.id,
+      edited: true,
+      changed: true,
+    });
+    // Повтор того же нажатия со старой версией — снова 409, второй правки нет.
+    await expectStatus(await post(owner, '2026-11', { ...edit, version: seen }), 409);
     // Из списка контрагентов без причины — примечание по умолчанию.
     await saved(await post(owner, '2026-12', { amount: som(36_000), list: true }));
     const v = await fees(owner, cpDebt);
@@ -332,6 +344,27 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     await expectStatus(await impact(acc), 403);
     await expectStatus(await impact(ownerB), 404);
     await expectStatus(await impact(owner, { changes: [] }), 400);
+    await expectStatus(await impact(owner, { changes: Array(5).fill(body.changes[0]) }), 400);
+    // Правка ставки: где она действует, считается по журналу без неё самой — до следующей ставки нет.
+    const moved = FeeImpactResult.parse(
+      await (
+        await expectStatus(
+          await impact(owner, {
+            changes: [
+              {
+                type: 'tariffEdit',
+                was: '2026-11',
+                amount: som(36_000),
+                period: 'M',
+                from: '2026-09',
+              },
+            ],
+          }),
+          200,
+        )
+      ).json(),
+    );
+    expect(moved.span).toEqual({ from: '2026-09', to: null, next: null });
     await expectStatus(await impact(owner, { changes: [{ type: 'drop', month: '2026-09' }] }), 400);
     await features({ ...ALL_ON, fee: false });
     try {
@@ -386,9 +419,11 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     );
     expect(counts.debtors).toBe(1);
     // Бухгалтер: ни долга, ни «Должников».
-    expect((await list(acc)).items.every((r) => r.feeDebt === null && r.feeCharged === null)).toBe(
-      true,
-    );
+    expect(
+      (await list(acc)).items.every(
+        (r) => r.feeDebt === null && r.feeSoon === null && r.feeCharged === null,
+      ),
+    ).toBe(true);
     expect((await list(acc, '&tab=debtors')).items).toEqual([]);
     const sAcc = ContractorSummary.parse(
       await (await expectStatus(await call('GET', '/api/contractors/summary', acc), 200)).json(),
@@ -603,6 +638,12 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     const hrCookie = await signIn(f.app, 'hr-a', TEST_PASSWORD);
     // Только «Видеть плату»: части за обслуживание в поступлении нет, запрос с ней — 400 (п. В-19).
     await grant('fee');
+    const impact = (cp: string) =>
+      call('POST', `/api/contractors/${cp}/fee-impact`, hrCookie, {
+        changes: [{ type: 'tariff', amount: som(1_000), period: 'M', from: '2026-12' }],
+      });
+    // «Что изменится» — только с «Менять журнал тарифов» (доработки 10.12.2026, блок 2, пункт 2).
+    await expectStatus(await impact(mine), 403);
     const receiptForm = async () =>
       ReceiptForm.parse(
         await (
@@ -625,6 +666,8 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     expect((await failure(refused)).code).toBe('receipt_fee_invalid');
     await grant('tariff');
     expect((await receiptForm()).fee!.months[0]!.month).toBe('2026-07');
+    await expectStatus(await impact(mine), 200);
+    await expectStatus(await impact(cpDebt), 404);
     for (const path of ['fees', 'fee-payment-form', 'fee-reminder']) {
       await expectStatus(await call('GET', `/api/contractors/${cpDebt}/${path}`, hrCookie), 404);
     }

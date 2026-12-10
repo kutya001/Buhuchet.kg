@@ -384,7 +384,7 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
     expect(before.issues.short).toBe(0);
     expect(before.issues.late).toBe(0);
     expect(before.issues.feeDebt).toBeGreaterThan(0);
-    expect(before.issues.feeDebt).toBe(before.fee!.debt);
+    expect(before.issues.feeDebt).toBe(before.fee!.overdue);
     expect(before.main.fee).toEqual({ debt: before.fee!.debt, paidTill: null });
     expect(pageStateTone(before.issues)).toBe('warn');
     // 1-Т за сентябрь: срок 15.10 прошёл, не сдан.
@@ -402,6 +402,33 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
     expect(pageStateTone(after.issues)).toBe('bad');
     await f.t.admin.db.delete(schema.reports).where(eq(schema.reports.id, ids.t1Sep!));
     await hide(uks, []);
+  });
+
+  it('доработки 10.12.2026, блок 2, пункт 6: досчитанное задним числом до своего срока — к оплате, но не просрочено', async () => {
+    await hide(uks, ['money']);
+    const before = await view(uks, uksCookie);
+    const month = before.fee!.months.find((m) => m.over > 0)!;
+    expect(before.fee!.overdue).toBe(before.fee!.debt);
+    // Начисление месяца целиком досчитано задним числом, срок — 15.11.2026 (сегодня — 18.10.2026).
+    await f.t.admin.db.insert(schema.contractorFeeLate).values({
+      orgId: f.a.orgId,
+      contractorId: uks.id,
+      month: `${month.month}-01`,
+      amount: month.charge - month.got,
+      dueDate: '2026-11-15',
+    });
+    try {
+      const after = await view(uks, uksCookie);
+      expect(after.fee!.debt).toBe(before.fee!.debt);
+      expect(after.fee!.overdue).toBe(before.fee!.overdue - (month.charge - month.got));
+      expect(after.issues.feeDebt).toBe(after.fee!.overdue);
+      expect(after.fee!.months.find((m) => m.month === month.month)!.over).toBe(0);
+    } finally {
+      await f.t.admin.db
+        .delete(schema.contractorFeeLate)
+        .where(eq(schema.contractorFeeLate.contractorId, uks.id));
+      await hide(uks, []);
+    }
   });
 
   it('скрытые разделы сервер не передаёт вовсе; «Ваш бухгалтер» — всегда', async () => {

@@ -26,12 +26,13 @@ const fee = {
   tariff: { amount: 500_000, period: 'M' },
   feeDay: 10,
   debt: 800_000,
+  overdue: 800_000,
   paidTill: '2026-08',
   // Как в ответе страницы — сначала новые.
   months: [
-    { month: '2026-11', charge: 500_000, got: 0, status: 'unpaid' },
-    { month: '2026-10', charge: 500_000, got: 200_000, status: 'partial' },
-    { month: '2026-09', charge: 500_000, got: 500_000, status: 'paid' },
+    { month: '2026-11', charge: 500_000, got: 0, over: 500_000, status: 'unpaid' },
+    { month: '2026-10', charge: 500_000, got: 200_000, over: 300_000, status: 'partial' },
+    { month: '2026-09', charge: 500_000, got: 500_000, over: 0, status: 'paid' },
   ],
 };
 const reports = {
@@ -88,8 +89,20 @@ describe('payView — строки «Что нужно сделать» и «О�
     expect(v.fee?.account).not.toBeNull();
     // «Как оплатить» скрыто — строка есть, реквизита нет.
     expect(payView(pageOf({ fee })).fee).toMatchObject({ due: 800_000, account: null });
+    // Досчитанное задним числом до своего срока (доработки 10.12.2026, блок 2, пункт 6): к оплате — вся сумма,
+    // «Что нужно сделать» и красный цвет — только по просроченному.
+    const soon = {
+      ...fee,
+      overdue: 0,
+      months: fee.months.map((m) => ({ ...m, over: 0 })),
+    };
+    expect(payView(pageOf({ fee: soon })).fee).toMatchObject({
+      due: 0,
+      total: 800_000,
+      late: false,
+    });
     // Переплата не показывается отрицательной суммой.
-    expect(payView(pageOf({ fee: { ...fee, debt: -100 } })).fee?.due).toBe(0);
+    expect(payView(pageOf({ fee: { ...fee, debt: -100, overdue: -100 } })).fee?.due).toBe(0);
   });
 });
 

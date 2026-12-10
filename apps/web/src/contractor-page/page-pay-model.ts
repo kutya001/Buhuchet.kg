@@ -31,8 +31,11 @@ export interface PayLine {
 export interface PayView {
   /** «Налоги»: расчёт — при показанных «Деньгах на налоги»; строка есть и с одним реквизитом. */
   tax: (PayLine & { money: PageTaxView | null }) | null;
-  /** «Услуги бухгалтера» — при показанной «Оплате за обслуживание». */
-  fee: PayLine | null;
+  /**
+   * «Услуги бухгалтера» — при показанной «Оплате за обслуживание»: `due` — просроченное («Что нужно сделать»),
+   * `total` — всё к оплате вместе с досчитанным до его срока (строка раздела «Оплата»).
+   */
+  fee: (PayLine & { total: number }) | null;
 }
 
 export function payView(page: Page): PayView {
@@ -52,8 +55,11 @@ export function payView(page: Page): PayView {
   const aFee = page.fee ? (page.pay?.fee ?? null) : null;
   const fee = page.fee
     ? {
-        due: Math.max(0, page.fee.debt),
-        late: pageFeeLate(page.fee, today),
+        // «Что нужно сделать» — просроченное (прототип `c.feeDebt`), в разделе «Оплата» — всё к оплате
+        // вместе с досчитанным до его срока (`feeDebt + feeSoon`; доработки 10.12.2026, блок 2, пункт 6).
+        due: Math.max(0, page.fee.overdue),
+        total: Math.max(0, page.fee.debt),
+        late: pageFeeLate({ ...page.fee, debt: page.fee.overdue }, today),
         account: aFee,
         waiting: aFee?.waiting ?? null,
       }
