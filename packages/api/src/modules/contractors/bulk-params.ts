@@ -4,34 +4,51 @@ import {
   applyBulkParams,
   bulkParamContractors,
   employeeActive,
+  FeeRefusedError,
   orgMenuSettings,
   releaseRateLimit,
   takeRateLimit,
   withOrgContext,
+  type BulkParamContractor,
   type RateLimit,
 } from '@buhuchet/db';
 import {
   CONTRACTOR_MESSAGES,
+  CP_FEE_MONEY,
+  CP_FEE_PARAMS,
   CP_PARAM_RULES,
   CP_PARAMS,
+  cpFeeChanges,
+  cpFeeMoney,
+  cpFeeReasonNeeded,
+  cpFeeValuesProblem,
   cpParamMissing,
   cpParamShown,
   cpParamsCounts,
   cpParamsPlan,
   cpParamValue,
+  feeCharge,
+  feeImpact,
   FEE_MESSAGES,
   FILE_MESSAGES,
+  formatText,
   hasPermission,
   MONEY_MESSAGES,
   RecordNotFoundError,
   SERVICE_MESSAGES,
+  type CpParam,
   type CpParamFeature,
+  type CpParamsPlan,
+  type CpParamValues,
+  type IsoDate,
 } from '@buhuchet/domain';
 import { CpBulkParamsRequest, CpBulkParamsResult } from '@buhuchet/shared';
+import { createHash } from 'node:crypto';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
 import { orgContextOf, requirePermission } from '../../middleware/access';
+import { ownReportsEmployeeOf } from '../reports/common';
 import { notFound } from './card';
 import { error, scopeSqlOf, subjectOf, todayOf, translateOf } from './common';
 import { serviceFail, serviceTextsOf } from './service';
@@ -102,7 +119,7 @@ export const bulkParamsRoute = createRoute({
     },
     400: {
       description:
-        'Неверные данные: пусто, повторы, больше 500, нечего менять, нет месяца приостановки или он в прошлом, нет такого сотрудника или он заблокирован',
+        'Неверные данные: пусто, повторы, больше 500, нечего менять, нет месяца приостановки или он в прошлом, нет такого сотрудника или он заблокирован; дата начала позже сегодня или раньше 2000 года, месяц дальше 12 месяцев вперёд, нет обязательной причины',
       content: error,
     },
     401: { description: 'Нет входа', content: error },
@@ -131,7 +148,7 @@ export const bulkParamsRoute = createRoute({
  */
 export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParamsRoute, AppEnv> {
   return async (c) => {
-    const { ids, values, month, apply } = c.req.valid('json');
+    const { ids, values, month, reason, apply, check } = c.req.valid('json');
     const subject = subjectOf(c);
     const today = todayOf(deps);
     const current = today.slice(0, 7);
@@ -148,9 +165,14 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
         field: 'month',
       });
     }
-    const t = apply ? await translateOf(deps) : null;
+    const feeChosen = chosen.some((p) => (CP_FEE_PARAMS as readonly CpParam[]).includes(p));
+    feeValuesCheck(values, reason, today);
+    const t = apply || values.start !== undefined ? await translateOf(deps) : null;
     const scope = scopeSqlOf(subject);
     const ctx = orgContextOf(c);
+    // Суммы — только тому, кто видит плату за обслуживание (параметры оплаты, кроме даты начала, без этого
+    // права закрыты).
+    const feeSeen = hasPermission(subject, 'fee');
     const run = () =>
       withOrgContext(deps.db, ctx, async (tx) => {
         const { features } = await orgMenuSettings(tx, ctx.orgId);
@@ -172,13 +194,55 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
         }
         let cs;
         try {
-          cs = await bulkParamContractors(tx, ids, scope, apply);
+          cs = await bulkParamContractors(
+            tx,
+            ids,
+            scope,
+            apply,
+            feeChosen
+              ? { start: values.start ? { date: values.start, today, t: t! } : undefined }
+              : undefined,
+          );
         } catch (err) {
           if (err instanceof RecordNotFoundError) notFound();
           throw err;
         }
-        const plan = cpParamsPlan(cs, values, current);
-        if (apply && plan.change.size) {
+        const plan = cpParamsPlan(cs, values, today);
+        const byId = new Map(cs.map((x) => [x.id, x]));
+        const own = ownReportsEmployeeOf(subject);
+        const preview = {
+          selected: cs.length,
+          changed: plan.change.size,
+          counts: cpParamsCounts(plan, values),
+          skipped: plan.skipped.map((s) => {
+            const x = byId.get(s.id)!;
+            const out = { ...s, name: x.name };
+            // Месяц оплаты и сданный отчёт называем только тому, кто их видит (как «Изменить контрагента»);
+            // остальным — только до какой даты можно.
+            // ОТКЛОНЕНИЕ: docs/deviations.md#О-73 — прототип называет месяц оплаты и отчёт любому.
+            if (s.reason === 'start_paid' && !feeSeen)
+              return { ...out, reason: 'start_limit' as const };
+            if (
+              s.reason === 'start_report' &&
+              !(
+                hasPermission(subject, 'repView') &&
+                (own === null || x.responsibleId === own || x.startReportResponsible === own)
+              )
+            ) {
+              const { report: _hidden, ...rest } = out;
+              return { ...rest, reason: 'start_limit' as const };
+            }
+            return out;
+          }),
+          ...feeSummary(cs, ids, plan, values, today, feeSeen),
+        };
+        const seen = planCheck(preview);
+        // Данные изменились после шага проверки — ничего не пишем, шаг заново (ТЗ 10.12.2026, блок 4, п. 3).
+        if (apply && check !== undefined && check !== seen) {
+          return { ...preview, applied: false, check: seen, stale: true };
+        }
+        if (!apply) return { ...preview, applied: false, check: seen };
+        if (plan.change.size) {
           try {
             await applyBulkParams(tx, {
               contractors: cs,
@@ -189,21 +253,123 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
               scope,
               serviceTexts: serviceTextsOf(t!),
               newCode: newPageCode,
+              ...(feeChosen
+                ? {
+                    fee: {
+                      orgId: ctx.orgId,
+                      reason,
+                      note: t!('cp.params.fee_note'),
+                      offTexts: {
+                        reportOff: t!('fee.off.report_off'),
+                        reportBack: t!('fee.off.report_back'),
+                        taskOff: t!('fee.off.task_off'),
+                      },
+                    },
+                  }
+                : {}),
             });
           } catch (err) {
+            if (err instanceof FeeRefusedError) {
+              const details = { ...(err.field ? { field: err.field } : {}), ...(err.params ?? {}) };
+              apiFail(err.status, err.code, formatText(FEE_MESSAGES[err.code], details), details);
+            }
             serviceFail(err);
           }
         }
-        const names = new Map(cs.map((x) => [x.id, x.name]));
-        return {
-          selected: cs.length,
-          changed: plan.change.size,
-          counts: cpParamsCounts(plan, values),
-          skipped: plan.skipped.map((s) => ({ ...s, name: names.get(s.id)! })),
-          applied: apply,
-        };
+        return { ...preview, rows: [], rowsTotal: 0, money: null, applied: true, check: seen };
       });
     const body = apply ? await withApplySlot(deps, c.get('session')!.userId, run) : await run();
     return c.json(body, 200);
+  };
+}
+
+/**
+ * Отпечаток шага «Проверьте, что изменится»: всё, что видит пользователь (кому что меняется, пропуски, строки,
+ * долг и «Деньги»), — у «Применить» другой отпечаток значит «данные изменились».
+ */
+function planCheck(preview: Omit<CpBulkParamsResult, 'applied' | 'check' | 'stale'>): string {
+  return createHash('sha256').update(JSON.stringify(preview)).digest('base64url');
+}
+
+/** Отказ значений параметров оплаты до чтения контрагентов: дата, месяц, причина (прототип `bad`). */
+function feeValuesCheck(values: CpParamValues, reason: string, today: IsoDate) {
+  const problem = cpFeeValuesProblem(values, today);
+  if (problem?.code === 'month_range') {
+    apiFail(400, 'fee_mark_month_range', FEE_MESSAGES.fee_mark_month_range, {
+      field: problem.field,
+    });
+  }
+  if (problem) {
+    apiFail(400, problem.code, CONTRACTOR_TEXTS[problem.code], { field: problem.field });
+  }
+  if (cpFeeReasonNeeded(values, today) && !reason) {
+    apiFail(400, 'cp_params_reason', 'Укажите причину', { field: 'reason' });
+  }
+}
+
+/** Тексты отказа даты начала по умолчанию (в словаре — `err.start_future`, `err.start_year`). */
+const CONTRACTOR_TEXTS = {
+  start_future: 'Дата не может быть позже сегодняшней',
+  start_year: 'Проверьте год',
+} as const;
+
+/** Строк «По контрагентам» в ответе — не больше (прототип `rowsM.slice(0, 200)`). */
+export const CP_PARAMS_ROWS_MAX = 200;
+
+/** Параметры со строкой «Было → станет» (прототип `txt`). */
+const ROW_PARAMS: readonly CpParam[] = ['start', 'fee', 'off', 'own'];
+
+/**
+ * «Деньги» и «По контрагентам» шага «Проверьте, что изменится» (доработки 10.12.2026, блок 1, пункт 4;
+ * прототип v202 `cpParamsDlg`, шаг 2): у каждого контрагента — его правки платы сразу (`cpFeeChanges`), долг и
+ * аванс до и после — общим `feeImpact`. Суммы — только с правом «Видеть плату за обслуживание».
+ */
+function feeSummary(
+  cs: readonly BulkParamContractor[],
+  ids: readonly string[],
+  plan: CpParamsPlan,
+  values: CpParamValues,
+  today: IsoDate,
+  feeSeen: boolean,
+) {
+  const byId = new Map(cs.map((x) => [x.id, x]));
+  const order = new Map(ids.map((id, i) => [id, i]));
+  const impacts = new Map<string, ReturnType<typeof feeImpact>>();
+  if (feeSeen) {
+    for (const [id, params] of plan.change) {
+      const x = byId.get(id)!;
+      if (!x.fee || !params.some((p) => CP_FEE_MONEY.includes(p as never))) continue;
+      impacts.set(
+        id,
+        feeImpact(x.fee, cpFeeChanges(params, values, x.fee), x.feePayments ?? [], today),
+      );
+    }
+  }
+  const listed = [...plan.change]
+    .filter(([, params]) => params.some((p) => ROW_PARAMS.includes(p)))
+    .map(([id, params]) => ({ x: byId.get(id)!, params }))
+    // Порядок — как выбраны (прототип `rowsM` идёт по выбранным).
+    .sort((a, b) => order.get(a.x.id)! - order.get(b.x.id)!);
+  const rows = listed.slice(0, CP_PARAMS_ROWS_MAX).map(({ x, params }) => {
+    const imp = impacts.get(x.id);
+    const f = x.fee!;
+    return {
+      id: x.id,
+      name: x.name,
+      params: params.filter((p) => ROW_PARAMS.includes(p)),
+      ...(params.includes('start') ? { start: f.start } : {}),
+      ...(feeSeen && params.includes('fee')
+        ? { tariff: f.tariffs.find((r) => r.from === values.fee!.from)?.amount ?? null }
+        : {}),
+      ...(feeSeen && params.includes('own') && values.own!.amount !== null
+        ? { own: feeCharge(f, values.own!.month) }
+        : {}),
+      ...(imp ? { debt: { before: imp.debtBefore, after: imp.debtAfter } } : {}),
+    };
+  });
+  return {
+    rows,
+    rowsTotal: listed.length,
+    money: impacts.size ? cpFeeMoney([...impacts.values()]) : null,
   };
 }

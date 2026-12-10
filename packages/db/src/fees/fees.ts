@@ -6,7 +6,12 @@ import {
   feePaymentErrorCode,
   feePaymentForm,
   feeFirstMonth,
+  feeCharge,
   feeImpact,
+  feeMarkAt,
+  feeMarkReason,
+  feeOffProblem,
+  feeOwnProblem,
   feePaymentProblem,
   keptMonths,
   tariffSpan,
@@ -21,6 +26,7 @@ import {
   monthOf,
   OP_REASON_MAX,
   orgMainAccount,
+  periodLabel,
   purposeServes,
   RecordChangedError,
   RecordNotFoundError,
@@ -38,12 +44,14 @@ import {
   type FeeContractor,
   type FeeImpact,
   type FeeLate,
+  type FeeMarkProblem,
   type FeeMonthMark,
   type FeeMessageKey,
   type FeePayment,
   type FeePaymentForm,
   type FeeToKind,
   type FirstMonthMode,
+  type HistoryChange,
   type IsoDate,
   type PaysTo,
   type Tariff,
@@ -58,7 +66,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
 import { createdByMe, replayed, requestBody } from '../request-key';
-import { writeHistory } from '../history';
+import { updateWithHistory, writeHistory } from '../history';
 import { somUnitText, type ListTexts } from '../list';
 import {
   banks,
@@ -72,9 +80,13 @@ import {
   files,
   orgAccounts,
   orgSettings,
+  reports as reportsTable,
+  reportTypes,
 } from '../schema';
 import { dictLiteral } from '../sql-text';
+import { applyFeeOffToReports } from '../contractors/contractor-service';
 import { dateOfMonth, servicePeriodsOf } from '../contractors/service-periods';
+import { cancelOffMonthTasks } from '../tasks/tasks';
 import { phoneCodeList } from '../staff/staff';
 
 /*
@@ -346,6 +358,8 @@ export interface ContractorFeeView {
   tariffs: TariffRow[];
   current: Tariff | null;
   canAccept: boolean;
+  /** Отметки месяцев с автором и причиной (доработки 10.12.2026, блок 3). */
+  marks: FeeMarkInfo[];
 }
 
 /** Начисления, оплаты, долг, аванс и журнал тарифов контрагента; null — нет такого в области. */
@@ -389,6 +403,7 @@ export async function contractorFeeView(
     })),
     current: currentTariff(subject.tariffs, o.today),
     canAccept: canAcceptFeePayment(subject, subject.archived, fees),
+    marks: await feeMarksOf(tx, contractorId),
   };
 }
 
@@ -439,6 +454,24 @@ export async function feeDebtorList(
 export function feeSubjectsOf(tx: Tx, ids: readonly string[]): Promise<Map<string, FeeSubject>> {
   return ids.length ? feeSubjects(tx, ids) : Promise.resolve(new Map());
 }
+
+/**
+ * Контрагенты с оплатами по id — «Деньги» окна «Изменить параметры» у выбранных (доработки 10.12.2026, блок 1,
+ * пункт 4). Область проверяет вызывающий.
+ */
+export async function feeSubjectsWithPayments(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<Map<string, { subject: FeeSubject; payments: FeePaymentRow[] }>> {
+  if (ids.length === 0) return new Map();
+  const [subjects, payments] = await Promise.all([feeSubjects(tx, ids), feePaymentsOf(tx, ids)]);
+  return new Map(
+    [...subjects].map(([id, subject]) => [id, { subject, payments: payments.get(id) ?? [] }]),
+  );
+}
+
+/** Пометка записи истории «массовое изменение» (окно «Изменить параметры» у выбранных). */
+const bulkMark = (bulk?: boolean): HistoryChange[] => (bulk ? [{ field: 'bulk', to: true }] : []);
 
 /** Поле таблицы долгов `fd` — для столбца, фильтра и плашки списка контрагентов. */
 export const FEE_DEBT = {
@@ -724,7 +757,7 @@ export async function addTariff(
   tx: Tx,
   contractorId: string,
   input: TariffInput,
-  ctx: { today: IsoDate; scope: SQL | undefined },
+  ctx: { today: IsoDate; scope: SQL | undefined; bulk?: boolean },
 ): Promise<TariffSavedResult> {
   const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
   // У архивного ставку внести можно, как в прототипе (`tariffDlg` — по одному праву); начислений по ней
@@ -853,11 +886,402 @@ export async function addTariff(
         ? [{ field: 'feeFromStart', from: false, to: dateOfMonth(monthOf(subject.start)) }]
         : []),
       { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
+      ...bulkMark(ctx.bulk),
     ],
     ...(reason ? { reason } : {}),
     contractorId,
   });
   return { id, edited: !!existing, changed: true, debtDelta: impact.debtAfter - impact.debtBefore };
+}
+
+/* ───────────── Месяц без обслуживания и своя сумма (доработки 10.12.2026, блок 3) ───────────── */
+
+/** Отказ отметки месяца: разовый и архивный — 409, остальное — неверный ввод. */
+const markRefusal = (problem: FeeMarkProblem, field = 'month'): FeeRefusedError =>
+  problem === 'oneoff' || problem === 'archived'
+    ? new FeeRefusedError(`fee_mark_${problem}`)
+    : new FeeRefusedError(
+        `fee_mark_${problem}`,
+        400,
+        problem === 'reason_required' ? 'reason' : problem === 'amount_required' ? 'amount' : field,
+      );
+
+/** Тексты системы для отчётов и задач месяца: «{month} без обслуживания», «{month} снова с обслуживанием». */
+export interface FeeOffTexts {
+  reportOff: string;
+  reportBack: string;
+  taskOff: string;
+}
+
+/** Что сделала отметка «Без обслуживания»: месяцев изменено, отчёты, задачи, долг. */
+export interface FeeOffResult {
+  changed: number;
+  notRequired: number;
+  cancelled: number;
+  restored: number;
+  debtDelta: Tyiyn;
+  /** Отчёты, которые стали «Не требуется», по порядку периодов. */
+  reportIds: string[];
+}
+
+/** Отказ «только посчитать»: откатывает точку сохранения `previewFeeOff`. */
+class FeeOffPreview extends Error {
+  constructor(readonly result: FeeOffResult) {
+    super('fee_off_preview');
+  }
+}
+
+/**
+ * Окно «Без обслуживания в этом месяце» до «Сохранить» (прототип v202 `feeOffDlg`: «Отчётов получат
+ * «Не требуется»: N (ЕН 11.2026, …); регулярных задач отменится: N»): та же запись `markFeeOff` в точке
+ * сохранения, которая откатывается, — счёт тот же, что при «Сохранить». Причина не обязательна.
+ */
+export async function previewFeeOff(
+  tx: Tx,
+  contractorId: string,
+  input: { months: readonly { month: YearMonth; on: boolean }[]; reason: string },
+  ctx: { today: IsoDate; scope: SQL | undefined; texts: FeeOffTexts },
+): Promise<FeeOffResult> {
+  try {
+    await tx.transaction(async (sp) => {
+      throw new FeeOffPreview(await markFeeOff(sp, contractorId, input, { ...ctx, preview: true }));
+    });
+  } catch (e) {
+    if (e instanceof FeeOffPreview) return e.result;
+    throw e;
+  }
+  /* c8 ignore next */
+  throw new Error('previewFeeOff: точка сохранения не откатилась');
+}
+
+/**
+ * «ЕН 11.2026» — вид кратко и период отчётов по порядку `ids`, только тех, что сотрудник видит: `scope` —
+ * область над отчётом и его контрагентом (`reportScope`), `false` — права «Просматривать отчёты» нет, названий
+ * нет (число отчётов окно берёт из `notRequired`; защита строже прототипа `feeOffDlg`, docs/decisions.md п. О-91).
+ */
+export async function feeOffReportLabels(
+  tx: Tx,
+  ids: readonly string[],
+  t: Translate,
+  scope: SQL | undefined | false,
+): Promise<string[]> {
+  if (ids.length === 0 || scope === false) return [];
+  const rows = await tx
+    .select({
+      id: reportsTable.id,
+      short: reportTypes.shortName,
+      period: reportsTable.period,
+      periodStart: reportsTable.periodStart,
+      eventDate: reportsTable.eventDate,
+    })
+    .from(reportsTable)
+    .innerJoin(reportTypes, eq(reportTypes.code, reportsTable.reportTypeCode))
+    .innerJoin(contractors, eq(contractors.id, reportsTable.contractorId))
+    .where(and(inArray(reportsTable.id, [...ids]), scope));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.flatMap((id) => {
+    const r = byId.get(id);
+    return r
+      ? [
+          `${r.short} ${periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate }, t)}`,
+        ]
+      : [];
+  });
+}
+
+/** Отметка месяца для вкладки: кто и когда поставил, причина, начисление по ставке, версия. */
+export interface FeeMarkInfo {
+  month: YearMonth;
+  kind: FeeMonthMark['kind'];
+  by: string | null;
+  at: Date;
+  reason: string;
+  rate: Tyiyn | null;
+  version: number;
+}
+
+/** Отметки месяцев контрагента с автором (подсказка «Отметил …, причина …» и «своя сумма» прототипа). */
+export async function feeMarksOf(tx: Tx, contractorId: string): Promise<FeeMarkInfo[]> {
+  const rows = await tx
+    .select({
+      month: contractorFeeMonths.month,
+      kind: contractorFeeMonths.kind,
+      by: employees.shortName,
+      at: sql<Date>`coalesce(${contractorFeeMonths.updatedAt}, ${contractorFeeMonths.createdAt})`,
+      reason: contractorFeeMonths.reason,
+      rate: contractorFeeMonths.rateAmount,
+      version: contractorFeeMonths.version,
+    })
+    .from(contractorFeeMonths)
+    .leftJoin(
+      employees,
+      eq(
+        employees.userId,
+        sql`coalesce(${contractorFeeMonths.updatedBy}, ${contractorFeeMonths.createdBy})`,
+      ),
+    )
+    .where(eq(contractorFeeMonths.contractorId, contractorId))
+    .orderBy(asc(contractorFeeMonths.month));
+  return rows.map((r) => ({
+    ...r,
+    month: monthOfDate(r.month),
+    kind: r.kind as FeeMonthMark['kind'],
+    at: new Date(r.at),
+  }));
+}
+
+/**
+ * «Без обслуживания в этом месяце», «Вернуть обслуживание за этот месяц» и «Месяцы без обслуживания»
+ * (доработки 10.12.2026, блок 3, пункт 1; прототип v202 `feeOffDlg`, `feeOffListDlg`, `feeOffApply`): месяц
+ * без начисления, отчётов и задач, статус контрагента остаётся «Обслуживается». Поставить — вместо своей
+ * суммы; оплата за месяц не удаляется, а становится авансом. Отчёты месяца — «Не требуется» от системы,
+ * открытые задачи регулярных повторов месяца — «Отменена»; снять — «Не требуется» системы снова «К сдаче»,
+ * недостающие отчёты досоздаются, отменённые задачи не восстанавливаются. Досчитанное задним числом получает
+ * срок «ближайший день оплаты» (блок 2, пункт 6). Месяцы в нужном состоянии пропускаются: повторное
+ * «Сохранить» ничего не меняет.
+ */
+export async function markFeeOff(
+  tx: Tx,
+  contractorId: string,
+  input: { months: readonly { month: YearMonth; on: boolean }[]; reason: string },
+  ctx: {
+    today: IsoDate;
+    scope: SQL | undefined;
+    texts: FeeOffTexts;
+    preview?: boolean;
+    bulk?: boolean;
+  },
+): Promise<FeeOffResult> {
+  const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
+  // Расчёт до «Сохранить» откатывается: причина ему не нужна, а база без неё строку не примет.
+  const reason = feeMarkReason(input.reason) || (ctx.preview ? '-' : '');
+  for (const m of input.months) {
+    const marked = feeMarkAt(subject, m.month)?.kind === 'off';
+    // Уже в нужном состоянии — не отказ: окно открыли до чужого «Сохранить» с тем же.
+    if (marked === m.on) continue;
+    const problem = feeOffProblem(subject, { month: m.month, on: m.on, reason }, ctx.today);
+    if (problem) throw markRefusal(problem);
+  }
+  if (!reason) throw markRefusal('reason_required');
+  const changes = input.months.filter(
+    (m, i, all) =>
+      all.findIndex((x) => x.month === m.month) === i &&
+      (feeMarkAt(subject, m.month)?.kind === 'off') !== m.on,
+  );
+  if (changes.length === 0)
+    return { changed: 0, notRequired: 0, cancelled: 0, restored: 0, debtDelta: 0, reportIds: [] };
+  const impact = feeImpact(
+    subject,
+    changes.map((m) => ({ type: 'off', month: m.month, on: m.on })),
+    payments,
+    ctx.today,
+  );
+  for (const m of changes) {
+    const month = dateOfMonth(m.month);
+    const where = and(
+      eq(contractorFeeMonths.contractorId, contractorId),
+      eq(contractorFeeMonths.month, month),
+    );
+    if (!m.on) {
+      await tx.delete(contractorFeeMonths).where(and(where, eq(contractorFeeMonths.kind, 'off')));
+      continue;
+    }
+    // Своя сумма месяца уступает «Без обслуживания» (прототип `feeOffApply`: `delete c.feeOwn[m]`).
+    await tx.delete(contractorFeeMonths).where(where);
+    await tx.insert(contractorFeeMonths).values({
+      orgId: sql`app.current_org_id()`,
+      contractorId,
+      month,
+      kind: 'off',
+      reason,
+      createdBy: sql`app.current_user_id()`,
+    });
+  }
+  await tx
+    .update(contractors)
+    .set({ updatedAt: sql`now()`, updatedBy: sql`app.current_user_id()` })
+    .where(eq(contractors.id, contractorId));
+  await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
+  const reports = subject.oneOff
+    ? { notRequired: 0, restored: 0, offIds: [] }
+    : await applyFeeOffToReports(tx, contractorId, changes, {
+        today: ctx.today,
+        texts: { off: ctx.texts.reportOff, back: ctx.texts.reportBack },
+      });
+  const cancelled = await cancelOffMonthTasks(
+    tx,
+    contractorId,
+    changes.filter((m) => m.on).map((m) => m.month),
+    (month) => ctx.texts.taskOff.replace('{month}', monthLabel(month)),
+  );
+  await writeHistory(tx, {
+    entity: 'contractor',
+    entityId: contractorId,
+    action: 'update',
+    changes: [
+      {
+        field: 'feeOff',
+        to: {
+          on: changes.filter((m) => m.on).map((m) => m.month),
+          off: changes.filter((m) => !m.on).map((m) => m.month),
+          notRequired: reports.notRequired,
+          cancelled,
+          restored: reports.restored,
+        },
+      },
+      { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
+      ...bulkMark(ctx.bulk),
+    ],
+    reason,
+    contractorId,
+  });
+  return {
+    changed: changes.length,
+    notRequired: reports.notRequired,
+    cancelled,
+    restored: reports.restored,
+    debtDelta: impact.debtAfter - impact.debtBefore,
+    reportIds: reports.offIds,
+  };
+}
+
+/**
+ * «Своя сумма за этот месяц» и «Вернуть сумму по ставке» (доработки 10.12.2026, блок 3, пункт 2; прототип v202
+ * `feeOwnDlg`): начисление месяца равно своей сумме (0 — за месяц не платит, а отчёты сдаём), смена ставки
+ * месяц не пересчитывает; записанные оплаты не меняются — излишек становится авансом, недостающее — долгом.
+ * `amount` null — сумма снова по ставке. `version` — версия своей суммы месяца, которую видело окно (null —
+ * её не было): не совпала — 409 «запись изменена»; не передана — без проверки («Изменить параметры» у
+ * выбранных считает по данным под блокировкой).
+ */
+export async function markFeeOwn(
+  tx: Tx,
+  contractorId: string,
+  input: { month: YearMonth; amount: Tyiyn | null; reason: string; version?: number | null },
+  ctx: { today: IsoDate; scope: SQL | undefined; bulk?: boolean },
+): Promise<{ changed: boolean; debtDelta: Tyiyn }> {
+  const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
+  const reason = feeMarkReason(input.reason);
+  const rate = input.amount === null;
+  const [existing] = await tx
+    .select({
+      id: contractorFeeMonths.id,
+      kind: contractorFeeMonths.kind,
+      amount: contractorFeeMonths.amount,
+      version: contractorFeeMonths.version,
+    })
+    .from(contractorFeeMonths)
+    .where(
+      and(
+        eq(contractorFeeMonths.contractorId, contractorId),
+        eq(contractorFeeMonths.month, dateOfMonth(input.month)),
+      ),
+    );
+  const own = existing?.kind === 'own' ? existing : null;
+  if (input.version !== undefined && (own?.version ?? null) !== input.version)
+    throw new RecordChangedError(
+      'contractor_fee_month',
+      own?.id ?? contractorId,
+      own?.version ?? 0,
+    );
+  const problem = feeOwnProblem(
+    subject,
+    { month: input.month, amount: input.amount, rate, reason },
+    ctx.today,
+  );
+  if (problem) throw markRefusal(problem);
+  if (!rate && own?.amount === input.amount) return { changed: false, debtDelta: 0 };
+  // Начисление по ставке без своей суммы — подсказка «По ставке: …» и история.
+  const byRate = feeCharge(
+    { ...subject, marks: (subject.marks ?? []).filter((m) => m.month !== input.month) },
+    input.month,
+  );
+  const impact = feeImpact(
+    subject,
+    [{ type: 'own', month: input.month, amount: input.amount }],
+    payments,
+    ctx.today,
+  );
+  if (rate) await tx.delete(contractorFeeMonths).where(eq(contractorFeeMonths.id, own!.id));
+  else if (own)
+    await tx
+      .update(contractorFeeMonths)
+      .set({
+        amount: input.amount,
+        rateAmount: byRate,
+        reason,
+        updatedBy: sql`app.current_user_id()`,
+        updatedAt: sql`now()`,
+        version: sql`${contractorFeeMonths.version} + 1`,
+      })
+      .where(eq(contractorFeeMonths.id, own.id));
+  else
+    await tx.insert(contractorFeeMonths).values({
+      orgId: sql`app.current_org_id()`,
+      contractorId,
+      month: dateOfMonth(input.month),
+      kind: 'own',
+      amount: input.amount,
+      rateAmount: byRate,
+      reason,
+      createdBy: sql`app.current_user_id()`,
+    });
+  await tx
+    .update(contractors)
+    .set({ updatedAt: sql`now()`, updatedBy: sql`app.current_user_id()` })
+    .where(eq(contractors.id, contractorId));
+  await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
+  await writeHistory(tx, {
+    entity: 'contractor',
+    entityId: contractorId,
+    action: 'update',
+    changes: [
+      {
+        field: 'feeOwn',
+        from: own ? { month: input.month, amount: own.amount } : null,
+        to: { month: input.month, amount: input.amount, rate: byRate },
+      },
+      { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
+      ...bulkMark(ctx.bulk),
+    ],
+    reason,
+    contractorId,
+  });
+  return { changed: true, debtDelta: impact.debtAfter - impact.debtBefore };
+}
+
+/**
+ * «Первый неполный месяц» из окна «Изменить параметры» у выбранных (доработки 10.12.2026, блок 1, пункт 4;
+ * прототип v202 `cpFeeDefs` `first`): правило контрагента; досчитанное за месяц, чей срок оплаты прошёл, получает
+ * срок «ближайший день оплаты», в истории — «было → стало» и долг. Кому правило можно менять, решает
+ * `cpFeeParamSkip`. То же правило — без изменений.
+ */
+export async function setFeeFirstMonth(
+  tx: Tx,
+  contractorId: string,
+  mode: FirstMonthMode,
+  ctx: { today: IsoDate; scope: SQL | undefined; bulk?: boolean; reason?: string },
+): Promise<boolean> {
+  const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
+  if (subject.firstMonth === mode) return false;
+  const impact = feeImpact(subject, [{ type: 'firstMonth', mode }], payments, ctx.today);
+  await updateWithHistory(tx, {
+    table: contractors,
+    entity: 'contractor',
+    id: contractorId,
+    version: subject.version,
+    patch: { firstMonthMode: mode },
+    contractorId,
+    changes: [
+      ...(impact.debtAfter !== impact.debtBefore
+        ? [{ field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter }]
+        : []),
+      ...bulkMark(ctx.bulk),
+    ],
+    // Причина окна (прототип `cpParamsDlg`: «… . Причина: …» у строки денег).
+    ...(ctx.reason ? { reason: ctx.reason } : {}),
+  });
+  await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
+  return true;
 }
 
 /* ───────────── «Изменить ставку обслуживания» (прототип v86 `tariffEditDlg`) ───────────── */

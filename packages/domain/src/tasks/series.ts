@@ -307,7 +307,15 @@ export interface SeriesRunContext {
   stop: Exclude<SeriesStopReason, 'manual'> | null;
   /** Контрагент приостановлен или функция «Задачи» выключена: ничего не делать, серия остаётся. */
   paused: boolean;
+  /**
+   * Месяцы контрагента «Без обслуживания» (доработки 10.12.2026, блок 3, пункт 1; прототип v202 `tsRun`):
+   * задача серии за такой месяц не ставится, следующая — после него.
+   */
+  offMonths?: ReadonlySet<YearMonth>;
 }
+
+/** Сколько месяцев подряд «Без обслуживания» серия перешагивает за один запуск (прототип: 36). */
+const SERIES_OFF_SKIP_MAX = 36;
 
 export type SeriesRunStep =
   | { kind: 'none' }
@@ -332,7 +340,9 @@ export function seriesRunStep(
   if (facts.lastDate && facts.lastDate >= today) return { kind: 'none' };
   const end = facts.rule.end;
   if (end.kind === 'count' && end.count && facts.made >= end.count) return { kind: 'finish' };
-  const date = seriesNextDate(facts, nextFrom(facts, today));
+  let date = seriesNextDate(facts, nextFrom(facts, today));
+  for (let k = 0; date && k < SERIES_OFF_SKIP_MAX && ctx.offMonths?.has(monthOf(date)); k++)
+    date = seriesNextDate(facts, addDays(date, 1));
   if (!date) return { kind: 'finish' };
   const after: SeriesFacts = { ...facts, lastDate: date, made: facts.made + 1 };
   return { kind: 'make', date, finish: !seriesUpcoming(after, today) };

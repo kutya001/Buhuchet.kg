@@ -40,6 +40,15 @@ export const FEE_MESSAGES = {
   fee_payment_receipt_part:
     'Эта оплата — часть общего поступления: уберите её через «Изменить» или удалите поступление целиком',
   fee_reason_required: 'Укажите причину',
+  // Месяц без обслуживания и своя сумма (доработки 10.12.2026, блок 3; прототип v202 `feeOffDlg`, `feeOwnDlg`).
+  fee_mark_oneoff: 'У разового контрагента нет платы за обслуживание',
+  fee_mark_archived: 'Контрагент в архиве: месяцы не отмечают',
+  fee_mark_month_range:
+    'Этот месяц отметить нельзя: обслуживание в нём не идёт или отметка уже изменилась',
+  fee_mark_month_off: 'Месяц без обслуживания: своя сумма за него не указывается',
+  fee_mark_own_tariff: 'Своя сумма — только за месяц со ставкой «в месяц»',
+  fee_mark_amount_required: 'Введите сумму: 0 или больше',
+  fee_mark_reason_required: 'Укажите причину',
 } as const;
 
 export type FeeMessageKey = keyof typeof FEE_MESSAGES;

@@ -26,6 +26,7 @@ import { api, callApi } from '../api-client';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { ApiErrorLike } from '../l10n/translate';
 import { serviceQuery } from './service-data';
+import { servicePeriodsText } from './service-periods-text';
 
 /*
  * Окна обслуживания контрагента (задача 2.12; прототип modules/services.js: pauseDlg, resumeDlg,
@@ -339,7 +340,7 @@ export function ResumeServiceDialog({
       onClose={onClose}
       kind="form"
       title={t('svc.resume.title')}
-      sub={s.service.periodsText ? `${name} · ${s.service.periodsText}` : name}
+      sub={s.service.periodsText ? `${name} · ${servicePeriodsText(t, s.service)}` : name}
       dirty={from !== defaultResumeMonth(props.service)}
       footer={
         <Footer

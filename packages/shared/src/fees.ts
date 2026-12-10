@@ -1,4 +1,5 @@
 import {
+  FEE_MARK_REASON_MAX,
   FEE_MONTH_MARKS,
   FIRST_MONTH_MODES,
   MONEY_AMOUNT_MAX,
@@ -51,6 +52,23 @@ const FeeMonthItem = z.object({
   soon: Tyiyn,
   /** Срок оплаты досчитанной части; null — её нет. */
   soonDue: IsoDate.nullable(),
+  /**
+   * Кто и когда поставил отметку месяца, причина, у своей суммы — начисление по ставке; версия — для «Изменить
+   * свою сумму» (прототип v202: подсказка у «Без обслуживания» и «своя сумма»). null — отметки нет.
+   */
+  markInfo: z
+    .object({
+      by: z.string().nullable(),
+      at: z.string(),
+      reason: z.string(),
+      rate: Tyiyn.nullable(),
+      version: RecordVersion,
+    })
+    .nullable(),
+  /** «Своя сумма за этот месяц» есть в меню месяца (прототип `feeOwnOk`). */
+  ownOk: z.boolean(),
+  /** Начисление по ставке без своей суммы месяца (подсказка «По ставке: …» окна своей суммы). */
+  byRate: Tyiyn,
 });
 
 const AllocationItem = z.object({ month: Month, amount: Tyiyn });
@@ -155,11 +173,83 @@ export const ContractorFees = z.object({
   canRemind: z.boolean(),
   /** Что подставить в окне «Новая ставка»; null — ставку вносить нельзя. */
   tariffForm: TariffForm.nullable(),
+  /**
+   * «Без обслуживания в этом месяце» и «Месяцы без обслуживания» (доработки 10.12.2026, блок 3; прототип
+   * `feeOffOk`): права «Видеть плату», «Приостанавливать контрагентов» и «Менять журнал тарифов», контрагент не
+   * разовый и не в архиве.
+   */
+  canOff: z.boolean(),
+  /** «Своя сумма за этот месяц» и «Вернуть сумму по ставке»: права «Видеть плату» и «Менять журнал тарифов». */
+  canOwn: z.boolean(),
+  /**
+   * Кнопка «…» у месяцев (прототип `feeMonBtn`): не разовый, не в архиве, право «Менять журнал тарифов» или
+   * «Приостанавливать контрагентов»; без нужных пунктов меню — сообщение о правах.
+   */
+  monthMenu: z.boolean(),
+  /**
+   * Окно «Месяцы без обслуживания»: обслуживаемые месяцы с начала обслуживания до 12 месяцев вперёд, сначала
+   * поздние, с отметками; null — окна нет (`canOff` false).
+   */
+  offList: z.array(z.object({ month: Month, off: z.boolean(), own: z.boolean() })).nullable(),
 });
 export type ContractorFees = z.infer<typeof ContractorFees>;
 
 /** Месяц не раньше 2000 года: месяц всегда дата базы (года 0000 в ней нет). */
 const DbMonth = Month.refine((m) => m >= '2000-01', 'Месяц — ГГГГ-ММ');
+
+/**
+ * Правок в одном расчёте — не больше: окно ставки — до двух, «Месяцы без обслуживания» — месяцы с начала
+ * обслуживания до 12 месяцев вперёд, которые изменили (доработки 10.12.2026, блок 3).
+ */
+export const FEE_IMPACT_CHANGES_MAX = 48;
+
+/** Причина отметки месяца — как в базе (`contractor_fee_months.reason`). */
+const MarkReason = z.string().trim().max(FEE_MARK_REASON_MAX).default('');
+
+/**
+ * «Без обслуживания в этом месяце», «Вернуть обслуживание за этот месяц», «Месяцы без обслуживания»
+ * (доработки 10.12.2026, блок 3, пункт 1): месяцы, где отметку ставят (`on`) или снимают; причина обязательна.
+ */
+export const FeeOffRequest = z.strictObject({
+  months: z
+    .array(z.strictObject({ month: DbMonth, on: z.boolean() }))
+    .min(1)
+    .max(FEE_IMPACT_CHANGES_MAX),
+  reason: MarkReason,
+  /**
+   * Только посчитать, ничего не записывая (окно «Без обслуживания в этом месяце» до «Сохранить»: сколько отчётов
+   * получат «Не требуется» и задач отменится). Причина при этом не обязательна.
+   */
+  preview: z.boolean().default(false),
+});
+export type FeeOffRequest = z.input<typeof FeeOffRequest>;
+
+/** Отметки записаны: месяцев изменено, отчётов «Не требуется» и снова к сдаче, задач отменено, долг. */
+export const FeeOffSaved = z.object({
+  changed: z.number().int().nonnegative(),
+  notRequired: z.number().int().nonnegative(),
+  cancelled: z.number().int().nonnegative(),
+  restored: z.number().int().nonnegative(),
+  debtDelta: Tyiyn,
+  /** Отчёты, которые получили (у `preview` — получат) «Не требуется»: «ЕН 11.2026», по порядку периодов. */
+  reports: z.array(z.string()),
+});
+export type FeeOffSaved = z.infer<typeof FeeOffSaved>;
+
+/**
+ * «Своя сумма за этот месяц» (сумма, 0 — не платит) и «Вернуть сумму по ставке» (`amount` null) (доработки
+ * 10.12.2026, блок 3, пункт 2); `version` — версия своей суммы месяца, которую видело окно (null — её не было).
+ */
+export const FeeOwnRequest = z.strictObject({
+  month: DbMonth,
+  amount: Amount.nullable(),
+  reason: MarkReason,
+  version: z.number().int().positive().nullable().default(null),
+});
+export type FeeOwnRequest = z.input<typeof FeeOwnRequest>;
+
+export const FeeOwnSaved = z.object({ changed: z.boolean(), debtDelta: Tyiyn });
+export type FeeOwnSaved = z.infer<typeof FeeOwnSaved>;
 
 /**
  * «Новая ставка обслуживания» и «Стоимость обслуживания» из списка (доработки 10.12.2026, блок 1, пункт 1;
@@ -242,15 +332,20 @@ const FeeChangeItem = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('off'), month: DbMonth, on: z.boolean() }),
   z.strictObject({ type: z.literal('own'), month: DbMonth, amount: Amount.nullable() }),
   z.strictObject({ type: z.literal('firstMonth'), mode: z.enum(FIRST_MONTH_MODES) }),
+  // Дата начала обслуживания (блок 2, пункт 7): «Что изменится» в «Изменить контрагента».
+  z.strictObject({ type: z.literal('start'), date: IsoDate }),
 ]);
 
-/** Правок в одном расчёте — не больше (окно ставки — до двух). */
-export const FEE_IMPACT_CHANGES_MAX = 4;
-
 /** «Что изменится» окна контрагента: что меняется. */
-export const FeeImpactRequest = z.strictObject({
-  changes: z.array(FeeChangeItem).min(1).max(FEE_IMPACT_CHANGES_MAX),
-});
+export const FeeImpactRequest = z
+  .strictObject({
+    changes: z.array(FeeChangeItem).min(1).max(FEE_IMPACT_CHANGES_MAX),
+  })
+  // Дата начала — одна: сервер проверяет её до расчёта, вторая обошла бы проверку.
+  .refine((r) => r.changes.filter((c) => c.type === 'start').length <= 1, {
+    path: ['changes'],
+    message: 'Дата начала — одна',
+  });
 export type FeeImpactRequest = z.input<typeof FeeImpactRequest>;
 
 /**

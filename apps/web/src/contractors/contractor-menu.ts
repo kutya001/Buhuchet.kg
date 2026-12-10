@@ -118,6 +118,7 @@ export function rowService(r: ContractorRow): ContractorService {
     status: r.serviceStatus,
     periods: r.service.periods,
     periodsText: '',
+    offMonths: [],
     month: r.service.month,
     plannedPause: r.service.plannedPause,
     plannedResume: r.service.plannedResume,

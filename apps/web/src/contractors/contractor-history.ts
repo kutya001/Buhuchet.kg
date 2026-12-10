@@ -167,6 +167,8 @@ function tariffValue(v: unknown) {
 function tariffChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): string | null {
   const per = (p: 'M' | 'Y') => t(p === 'Y' ? 'fee.tariffs.per_year' : 'fee.tariffs.per_month');
   const reason = e.reason ?? '';
+  const mark = feeMarkText(t, e);
+  if (mark) return mark;
   const rate = rateChangeText(t, e);
   if (rate) return rate;
   const deleted = tariffValue(e.changes.find((c) => c.field === 'tariffDeleted')?.from);
@@ -220,10 +222,14 @@ function tariffEditParts(t: Translate, e: Pick<Entry, 'changes'>): string[] | nu
  * без долга «было → стало» (сделана до 10.12.2026).
  */
 function rateChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): string | null {
+  // Долг при сдвиге даты начала — строкой самой даты (`contractorLines`).
+  if (e.changes.some((c) => c.field === 'startDate')) return null;
   const debt = e.changes.find((c) => c.field === 'feeDebt');
   if (!debt || typeof debt.from !== 'number' || typeof debt.to !== 'number') return null;
   const added = e.changes.find((c) => c.field === 'tariffAdded');
   const edited = e.changes.find((c) => c.field === 'tariffEdited');
+  // Долг без ставки (первый неполный месяц из «Изменить параметры») — строкой своего поля.
+  if (!added && !edited) return null;
   const rate = edited ? rateEditedText(t, edited.from, edited.to) : '';
   const pre = e.changes.find((c) => c.field === 'feeFromStart');
   const preText =
@@ -245,6 +251,66 @@ function rateChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): str
     from: formatSomWithUnit(debt.from),
     to: formatSomWithUnit(debt.to),
   });
+}
+
+const monthList = (v: unknown): string[] =>
+  (Array.isArray(v) ? v : []).filter((m): m is string => typeof m === 'string' && isYearMonth(m));
+
+/**
+ * Месяц без обслуживания и своя сумма (доработки 10.12.2026, блок 3; прототип v202 `feeOffDlg`, `feeOffListDlg`,
+ * `feeOwnDlg`): «Ноябрь 2026 — без обслуживания. Причина: …. Долг за обслуживание: 5 000 → 0; отчётов
+ * «Не требуется»: 2; задач отменено: 1», «Своя сумма за ноябрь 2026: 2 000 сом (по ставке 5 000 сом). Причина:
+ * …»; null — запись не об отметке месяца.
+ */
+function feeMarkText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): string | null {
+  const off = e.changes.find((c) => c.field === 'feeOff');
+  const own = e.changes.find((c) => c.field === 'feeOwn');
+  if (!off && !own) return null;
+  const num = (v: unknown) => (typeof v === 'number' ? v : 0);
+  let text: string;
+  const tail: string[] = [];
+  if (off) {
+    const to = (off.to ?? {}) as Record<string, unknown>;
+    const on = monthList(to.on);
+    const back = monthList(to.off);
+    const names = (ms: string[]) => ms.map((m) => monthLabel(m)).join(', ');
+    text =
+      on.length === 1 && !back.length
+        ? t('fee.hist.off_one', { month: monthLabel(on[0]!) })
+        : back.length === 1 && !on.length
+          ? t('fee.hist.back_one', { month: monthLabel(back[0]!) })
+          : [
+              on.length ? t('fee.hist.off_list', { months: names(on) }) : '',
+              back.length ? t('fee.hist.back_list', { months: names(back) }) : '',
+            ]
+              .filter(Boolean)
+              .join('; ');
+    if (num(to.notRequired)) tail.push(t('fee.hist.off_na', { n: num(to.notRequired) }));
+    if (num(to.cancelled)) tail.push(t('fee.hist.off_tasks', { n: num(to.cancelled) }));
+    if (num(to.restored)) tail.push(t('fee.hist.off_back', { n: num(to.restored) }));
+  } else {
+    const to = (own!.to ?? {}) as Record<string, unknown>;
+    const month = typeof to.month === 'string' && isYearMonth(to.month) ? to.month : null;
+    if (!month) return null;
+    const rate = formatSomWithUnit(num(to.rate));
+    text =
+      typeof to.amount === 'number'
+        ? t('fee.hist.own_set', {
+            month: monthLabel(month),
+            amount: formatSomWithUnit(to.amount),
+            rate,
+          })
+        : t('fee.hist.own_rate', { month: monthLabel(month), rate });
+  }
+  if (e.reason) text = t('fee.hist.reason', { text, reason: e.reason });
+  const debt = e.changes.find((c) => c.field === 'feeDebt');
+  if (debt && typeof debt.from === 'number' && typeof debt.to === 'number')
+    text = t('fee.hist.debt', {
+      text,
+      from: formatSomWithUnit(debt.from),
+      to: formatSomWithUnit(debt.to),
+    });
+  return tail.length ? `${text}; ${tail.join('; ')}` : text;
 }
 
 /** Распределение по месяцам из истории: `[{ month, amount }]`, лишнее отброшено. */
@@ -273,6 +339,7 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
   // Исправление даты начала (прототип cpSetStart): одной строкой с причиной; у разового — «первого обращения».
   const startReason = e.changes.find((c) => c.field === 'startReason')?.to;
   const oneoff = e.changes.find((c) => c.field === 'startKind')?.to === 'oneoff';
+  const first = e.changes.some((c) => c.field === 'firstMonthMode');
   for (const c of e.changes) {
     switch (c.field) {
       case 'startDate':
@@ -280,16 +347,58 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
           rest.push(c);
           break;
         }
-        lines.push(
-          t(oneoff ? 'cp.hist.start_oneoff' : 'cp.hist.start', {
+        {
+          const text = t(oneoff ? 'cp.hist.start_oneoff' : 'cp.hist.start', {
             from: typeof c.from === 'string' ? formatDateRu(c.from) : '—',
             to: typeof c.to === 'string' ? formatDateRu(c.to) : '—',
             reason: startReason,
-          }),
-        );
+          });
+          // Сдвиг даты изменил начисления (доработки 10.12.2026, блок 2, пункт 7) — долг «было → стало».
+          const debt = e.changes.find((x) => x.field === 'feeDebt');
+          lines.push(
+            debt && typeof debt.from === 'number' && typeof debt.to === 'number'
+              ? t('fee.hist.debt', {
+                  text,
+                  from: formatSomWithUnit(debt.from),
+                  to: formatSomWithUnit(debt.to),
+                })
+              : text,
+          );
+        }
         break;
       case 'startReason':
       case 'startKind':
+        break;
+      case 'feeDebt':
+        // Долг — частью строки ставки, отметки месяца, даты начала или первого месяца; одна запись без них —
+        // не строка.
+        if (typeof startReason !== 'string' && !first) rest.push(c);
+        break;
+      // «Изменить параметры» у выбранных (доработки 10.12.2026, блок 1, пункт 4; прототип v202 `cpFeeDefs`
+      // `run`): «Первый неполный месяц: Полный месяц → Пропорционально дням», «День оплаты обслуживания: 1 → 15».
+      case 'firstMonthMode': {
+        const mode = (v: unknown) =>
+          v === 'full' || v === 'prorate' || v === 'next' ? t(`cp.form.first.${v}`) : '—';
+        const text = t('cp.hist.first_month', { from: mode(c.from), to: mode(c.to) });
+        const debt = e.changes.find((x) => x.field === 'feeDebt');
+        lines.push(
+          debt && typeof debt.from === 'number' && typeof debt.to === 'number'
+            ? t('fee.hist.debt', {
+                text,
+                from: formatSomWithUnit(debt.from),
+                to: formatSomWithUnit(debt.to),
+              })
+            : text,
+        );
+        break;
+      }
+      case 'feeDay':
+        lines.push(
+          t('cp.hist.fee_day', {
+            from: typeof c.from === 'number' ? c.from : '—',
+            to: typeof c.to === 'number' ? c.to : '—',
+          }),
+        );
         break;
       case 'responsibleEmployeeId':
         lines.push(
@@ -547,9 +656,10 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
   let lines: string[];
   switch (e.entity) {
     case 'contractor': {
-      // Правка и удаление ставки — с причиной в тексте, как в прототипе (`log('cp', …)`).
+      // Правка и удаление ставки — с причиной в тексте, как в прототипе (`log('cp', …)`); из «Изменить
+      // параметры» у выбранных — с пометкой «массовое изменение».
       const tariff = tariffChangeText(t, e);
-      if (tariff) return tariff;
+      if (tariff) return bulkOf(e) ? t('cp.hist.bulk', { text: tariff }) : tariff;
       lines = e.changes.length || e.action !== 'update' ? contractorLines(t, e, names) : [];
       break;
     }
@@ -625,14 +735,15 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
       lines = [];
   }
   const joined = lines.filter(Boolean).join('; ');
-  // «Изменить параметры» у выбранных (прототип v189: `log(…, ' · массовое изменение')`): поле `bulk`.
-  const bulk =
-    (e.entity === 'contractor' || e.entity === 'contractor_page') &&
-    e.changes.some((c) => c.field === 'bulk' && c.to === true);
+  const bulk = (e.entity === 'contractor' || e.entity === 'contractor_page') && bulkOf(e);
   const text = joined && bulk ? t('cp.hist.bulk', { text: joined }) : joined;
   if (!e.reason) return text || t('cp.hist.update');
   return text ? `${text} (${e.reason})` : e.reason;
 }
+
+/** «Изменить параметры» у выбранных (прототип v189: `log(…, ' · массовое изменение')`): поле `bulk`. */
+const bulkOf = (e: Pick<Entry, 'changes'>) =>
+  e.changes.some((c) => c.field === 'bulk' && c.to === true);
 
 /** Запись ленты «История»: дата и время по Бишкеку, что произошло, кто. */
 export function contractorHistoryItem(t: Translate, e: Entry, names: Names): TimelineItem {

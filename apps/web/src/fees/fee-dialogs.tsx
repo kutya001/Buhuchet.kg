@@ -36,7 +36,7 @@ import {
   FormFooter,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useId, useState, type ReactNode } from 'react';
+import { useCallback, useId, useState, type ReactNode } from 'react';
 import { ApiFailure } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { reasonNeeded, type ChangedPart } from '../finance/edit-reason';
@@ -62,6 +62,7 @@ import {
   useFeesRefresh,
 } from './fees-data';
 import { useRequestKey } from '../money/request-key';
+import { ListTariffDialog } from './fee-rate-dialog';
 
 /*
  * Окна платы за обслуживание (задача 2.21; прототип modules/contractor-card.js — `tariffDlg`,
@@ -835,16 +836,32 @@ function FeeReminderModal({
 export function useFeeDialogs(): {
   accept: (contractorId: string) => void;
   remind: (contractorId: string) => void;
+  /** «Стоимость обслуживания: <контрагент>» из списка (доработки 10.12.2026, блок 1, пункт 1). */
+  rate: (contractorId: string) => void;
   dialogs: ReactNode;
 } {
   const refresh = useFeesRefresh();
   const [pay, setPay] = useState<DialogSlot<string> | null>(null);
   const [wa, setWa] = useState<DialogSlot<string> | null>(null);
+  const [rateSlot, setRateSlot] = useState<DialogSlot<string> | null>(null);
+  // Постоянная ссылка: столбцы списка строятся в useMemo от неё.
+  const rate = useCallback((cid: string) => setRateSlot(openSlot(cid)), []);
+  const closeRate = useCallback(() => setRateSlot(closeSlot), []);
   return {
     accept: (cid) => setPay(openSlot(cid)),
     remind: (cid) => setWa(openSlot(cid)),
+    rate,
     dialogs: (
       <>
+        {rateSlot ? (
+          <ListTariffDialog
+            key={`fee-rate-${rateSlot.n}`}
+            contractorId={rateSlot.data}
+            open={rateSlot.open}
+            onClose={closeRate}
+            onDone={refresh}
+          />
+        ) : null}
         {pay ? (
           <FeePaymentDialog
             key={`fee-pay-${pay.n}`}

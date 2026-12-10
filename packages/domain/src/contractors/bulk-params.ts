@@ -1,5 +1,15 @@
-import { addMonths, type YearMonth } from '../common/months';
+import type { IsoDate } from '../common/dates';
+import { addMonths, monthOf, type YearMonth } from '../common/months';
 import type { PermissionId } from '../roles/permissions';
+import {
+  CP_FEE_PARAMS,
+  CP_FEE_SKIPS,
+  cpFeeParamSkip,
+  type CpFeeParam,
+  type CpFeeSkipInfo,
+  type CpFeeSubject,
+  type CpFeeValues,
+} from './bulk-fee-params';
 import { plannedPause, type ServicePeriod } from './service';
 
 /*
@@ -9,12 +19,27 @@ import { plannedPause, type ServicePeriod } from './service';
  * и кто пропускается — одни правила у окна и у сервера; пропуск — код, текст — словарь.
  */
 
-/** Параметры окна в порядке прототипа. */
-export const CP_PARAMS = ['pays', 'one', 'needf', 'needpf', 'page', 'svc', 'resp'] as const;
+/**
+ * Параметры окна в порядке прототипа: `cpParamDefs`, затем параметры оплаты `cpFeeDefs` (доработки
+ * 10.12.2026, блок 1, пункт 4; `./bulk-fee-params.ts`).
+ */
+export const CP_PARAMS = [
+  'pays',
+  'one',
+  'needf',
+  'needpf',
+  'page',
+  'svc',
+  'resp',
+  ...CP_FEE_PARAMS,
+] as const;
 export type CpParam = (typeof CP_PARAMS)[number];
 
+const isFeeParam = (p: CpParam): p is CpFeeParam =>
+  (CP_FEE_PARAMS as readonly string[]).includes(p);
+
 /** Значения окна: не указан — «Не менять». */
-export interface CpParamValues {
+export interface CpParamValues extends CpFeeValues {
   /** «Деньги на налоги переводит»: на кошелёк ответственного или на счёт организации. */
   pays?: 'emp' | 'org';
   /** «Платит одной суммой: налоги и обслуживание вместе». */
@@ -48,6 +73,13 @@ export const CP_PARAM_RULES: Record<
   page: { perms: ['cpPage'], features: ['cppage'] },
   svc: { perms: ['cpPause'], features: [] },
   resp: { perms: ['assign', 'createCp'], any: true, features: [] },
+  // Параметры оплаты (прототип v202 `cpFeeDefs`: только с функцией «Плата за обслуживание»).
+  start: { perms: ['createCp'], features: ['fee'] },
+  fee: { perms: ['fee', 'tariff'], features: ['fee'] },
+  first: { perms: ['fee', 'tariff'], features: ['fee'] },
+  fday: { perms: ['createCp', 'fee'], features: ['fee'] },
+  off: { perms: ['cpPause', 'tariff', 'fee'], features: ['fee'] },
+  own: { perms: ['tariff', 'fee'], features: ['fee'] },
 };
 
 /** Есть ли параметр в окне при функциях организации. */
@@ -76,6 +108,8 @@ export interface CpParamSubject {
   pageOn: boolean;
   periods: readonly ServicePeriod[];
   responsibleId: string | null;
+  /** Плата за обслуживание — есть, когда в окне выбран параметр оплаты. */
+  fee?: CpFeeSubject;
 }
 
 /**
@@ -90,6 +124,7 @@ export const CP_PARAM_SKIPS = [
   'pause_planned',
   'paused',
   'serving',
+  ...CP_FEE_SKIPS,
 ] as const;
 export type CpParamSkip = (typeof CP_PARAM_SKIPS)[number];
 
@@ -134,6 +169,8 @@ function current(param: CpParam, c: CpParamSubject): string | null {
       return null;
     case 'resp':
       return c.responsibleId;
+    default:
+      return null;
   }
 }
 
@@ -156,6 +193,13 @@ export function cpParamSkip(
     case 'resp':
       if (c.archived) return 'archived';
       break;
+    case 'start':
+    case 'fee':
+    case 'first':
+    case 'fday':
+    case 'off':
+    case 'own':
+      throw new Error(`cpParamSkip: параметр оплаты ${param} — через cpParamSkipOf`);
     case 'one':
       if (c.archived) return 'archived';
       if (c.oneOff) return 'one_off';
@@ -175,33 +219,59 @@ export function cpParamSkip(
   return current(param, c) === value ? 'same' : null;
 }
 
-/** Значение параметра строкой — как его сравнивает `cpParamSkip`. */
+/**
+ * Значение параметра строкой — как его сравнивает `cpParamSkip`; у параметров оплаты — только «выбран ли»
+ * (их сравнивает `cpFeeParamSkip`).
+ */
 export function cpParamValue(param: CpParam, values: CpParamValues): string | null {
   const v = values[param];
   if (v === undefined) return null;
-  return typeof v === 'boolean' ? String(v) : v;
+  if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+  return typeof v === 'string' ? v : JSON.stringify(v);
+}
+
+/** Пропуск с подстановками текста (у параметров оплаты: месяц, отчёт и дата). */
+export type CpParamSkipInfo = Omit<CpFeeSkipInfo, 'reason'> & { reason: CpParamSkip };
+
+/**
+ * Пропускается ли контрагент по параметру со значениями окна: у параметров оплаты — в архиве, разовый
+ * (прототип `no(c)`), затем правила `cpFeeParamSkip`; остальные — `cpParamSkip`.
+ */
+export function cpParamSkipOf(
+  param: CpParam,
+  values: CpParamValues,
+  c: CpParamSubject,
+  today: IsoDate,
+): CpParamSkipInfo | null {
+  if (!isFeeParam(param)) {
+    const reason = cpParamSkip(param, cpParamValue(param, values)!, c, monthOf(today));
+    return reason ? { reason } : null;
+  }
+  if (c.archived) return { reason: 'archived' };
+  if (c.oneOff) return { reason: 'one_off' };
+  if (!c.fee) throw new Error(`cpParamSkipOf: нет платы за обслуживание у ${c.id}`);
+  return cpFeeParamSkip(param, values, c.fee);
 }
 
 /** Что изменится (прототип `plan`): параметры каждого контрагента и пропуски с причиной. */
 export interface CpParamsPlan {
   /** Номер контрагента → его параметры, которые изменятся (по порядку окна). */
   change: Map<string, CpParam[]>;
-  skipped: { id: string; param: CpParam; reason: CpParamSkip }[];
+  skipped: ({ id: string; param: CpParam } & CpParamSkipInfo)[];
 }
 
 export function cpParamsPlan(
   cs: readonly CpParamSubject[],
   values: CpParamValues,
-  month: YearMonth,
+  today: IsoDate,
 ): CpParamsPlan {
   const change = new Map<string, CpParam[]>();
   const skipped: CpParamsPlan['skipped'] = [];
   for (const param of CP_PARAMS) {
-    const v = cpParamValue(param, values);
-    if (v === null) continue;
+    if (cpParamValue(param, values) === null) continue;
     for (const c of cs) {
-      const reason = cpParamSkip(param, v, c, month);
-      if (reason) skipped.push({ id: c.id, param, reason });
+      const skip = cpParamSkipOf(param, values, c, today);
+      if (skip) skipped.push({ id: c.id, param, ...skip });
       else change.set(c.id, [...(change.get(c.id) ?? []), param]);
     }
   }

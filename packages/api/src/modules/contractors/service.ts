@@ -103,6 +103,7 @@ function serviceOut(r: ContractorServiceRecord, today: string): ContractorServic
     status: r.status,
     periods: r.periods,
     periodsText: periodsText(r.periods),
+    offMonths: r.offMonths,
     month,
     plannedPause: r.kind === 'regular' ? plannedPause(subject, month) : null,
     plannedResume: r.kind === 'regular' ? plannedResume(subject, month) : null,

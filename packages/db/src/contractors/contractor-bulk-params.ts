@@ -1,4 +1,5 @@
 import {
+  CP_FEE_PARAMS,
   cpResumeFrom,
   RecordNotFoundError,
   type CpParam,
@@ -6,13 +7,26 @@ import {
   type CpParamValues,
   type HistoryChange,
   type IsoDate,
+  type StartDateFacts,
+  type Translate,
   type YearMonth,
 } from '@buhuchet/domain';
 import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { enableContractorPage, disableContractorPage } from '../contractor-page/contractor-page';
-import { changeService, type ServiceTexts } from './contractor-service';
-import { assignContractors } from './contractors';
+import {
+  addTariff,
+  feeSubjectsWithPayments,
+  markFeeOff,
+  markFeeOwn,
+  setFeeFirstMonth,
+  type FeeOffTexts,
+  type FeePaymentRow,
+  type FeeSubject,
+} from '../fees/fees';
+import { changeService, syncServiceStatuses, type ServiceTexts } from './contractor-service';
+import { startDateFacts } from './contractor-start';
+import { assignContractors, updateContractor } from './contractors';
 import { updateWithHistory } from '../history';
 import { syncMoneyHolders } from '../money/money-tax';
 import { contractorPages, contractors } from '../schema';
@@ -35,6 +49,20 @@ const BULK: HistoryChange[] = [{ field: 'bulk', to: true }];
 export interface BulkParamContractor extends CpParamSubject {
   name: string;
   version: number;
+  /** Плата за обслуживание и что мешает новой дате начала — когда выбран параметр оплаты. */
+  fee?: FeeSubject & { startFacts?: StartDateFacts | null };
+  /** Оплаты за обслуживание — для «Деньги» (долг и аванс до и после). */
+  feePayments?: FeePaymentRow[];
+  /** Ответственный за сданный отчёт, который мешает новой дате начала: название — только тому, кто его видит. */
+  startReportResponsible?: string | null;
+}
+
+/**
+ * Что загрузить для параметров оплаты (доработки 10.12.2026, блок 1, пункт 4): плату за обслуживание с
+ * оплатами; с `start` — ещё что мешает новой дате начала (прототип `cpStartWhy`).
+ */
+export interface BulkFeeLoad {
+  start?: { date: IsoDate; today: IsoDate; t: Translate };
 }
 
 /**
@@ -47,6 +75,7 @@ export async function bulkParamContractors(
   ids: readonly string[],
   scope: SQL | undefined,
   lock: boolean,
+  fee?: BulkFeeLoad,
 ): Promise<BulkParamContractor[]> {
   const wanted = [...new Set(ids)];
   const bad = wanted.find((id) => !UUID_RE.test(id));
@@ -82,7 +111,8 @@ export async function bulkParamContractors(
     .where(and(inArray(contractorPages.contractorId, wanted), eq(contractorPages.enabled, true)));
   const on = new Set(pages.map((p) => p.id));
   const periods = await servicePeriodsOf(tx, wanted);
-  return rows.map((r) => ({
+  const fees = fee ? await feeSubjectsWithPayments(tx, wanted) : null;
+  const out: BulkParamContractor[] = rows.map((r) => ({
     id: r.id,
     name: r.name,
     version: r.version,
@@ -96,6 +126,31 @@ export async function bulkParamContractors(
     periods: periods.get(r.id)!.map((p) => ({ from: p.from, to: p.to })),
     responsibleId: r.responsibleId,
   }));
+  if (!fees) return out;
+  for (const c of out) {
+    const f = fees.get(c.id)!;
+    c.fee = f.subject;
+    c.feePayments = f.payments;
+    // Что мешает новой дате — только тем, кому она меняется (разовые и архивные пропускаются раньше).
+    const start = fee?.start;
+    if (!start || c.archived || c.oneOff || f.subject.start === start.date) continue;
+    const facts = await startDateFacts(tx, c.id, start.date, start.today, start.t);
+    c.fee = { ...f.subject, startFacts: facts };
+    c.startReportResponsible = facts.reportResponsibleId;
+  }
+  return out;
+}
+
+const FEE_PARAMS: readonly CpParam[] = CP_FEE_PARAMS;
+
+/** Свежая версия контрагента: предыдущие изменения этой же записи её подняли. */
+async function versionOf(tx: Tx, id: string): Promise<number> {
+  const [row] = await tx
+    .select({ version: contractors.version })
+    .from(contractors)
+    .where(eq(contractors.id, id));
+  if (!row) throw new RecordNotFoundError('contractor', id);
+  return row.version;
 }
 
 /**
@@ -116,6 +171,15 @@ export async function applyBulkParams(
     scope: SQL | undefined;
     serviceTexts: ServiceTexts;
     newCode: () => string;
+    /** Для параметров оплаты (доработки 10.12.2026, блок 1, пункт 4). */
+    fee?: {
+      orgId: string;
+      /** «Причина» окна — одна на всех выбранных. */
+      reason: string;
+      /** Примечание новой ставки без причины (прототип: «Массовое изменение»). */
+      note: string;
+      offTexts: FeeOffTexts;
+    };
   },
 ): Promise<void> {
   const { values, change } = input;
@@ -171,6 +235,85 @@ export async function applyBulkParams(
     );
   }
 
+  // Параметры оплаты (доработки 10.12.2026, блок 1, пункт 4; прототип v202 `cpFeeDefs` `run`): у каждого
+  // контрагента по порядку окна, каждое — тем же действием, что в карточке (досчитанное получает срок «ближайший
+  // день оплаты», в истории — долг «было → стало»), с пометкой «массовое изменение».
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-162 — прототип пишет параметры оплаты одной строкой истории с общим долгом.
+  const ctx = { today: input.today, scope: input.scope, bulk: true };
+  const started: string[] = [];
+  const fee = input.fee;
+  const feeList = list.filter((c) => FEE_PARAMS.some((p) => has(c, p)));
+  if (feeList.length && !fee) throw new Error('applyBulkParams: параметры оплаты без `fee`');
+  for (const c of feeList) {
+    if (!fee) break;
+    if (has(c, 'start') && values.start) {
+      await updateContractor(
+        tx,
+        fee.orgId,
+        c.id,
+        await versionOf(tx, c.id),
+        { startDate: values.start, startReason: fee.reason },
+        input.scope,
+        undefined,
+        input.today,
+        { bulk: true },
+      );
+      started.push(c.id);
+    }
+    if (has(c, 'fee') && values.fee) {
+      const x = values.fee;
+      await addTariff(
+        tx,
+        c.id,
+        {
+          amount: x.amount,
+          period: x.period,
+          from: x.from,
+          reason: fee.reason,
+          note: fee.reason || fee.note,
+          fromStart: x.fromStart,
+        },
+        ctx,
+      );
+    }
+    if (has(c, 'first') && values.first) {
+      await setFeeFirstMonth(tx, c.id, values.first, { ...ctx, reason: fee.reason });
+    }
+    if (has(c, 'fday') && values.fday !== undefined) {
+      await updateWithHistory(tx, {
+        table: contractors,
+        entity: 'contractor',
+        id: c.id,
+        version: await versionOf(tx, c.id),
+        patch: { feeDay: values.fday },
+        contractorId: c.id,
+        changes: BULK,
+      });
+    }
+    if (has(c, 'off') && values.off) {
+      await markFeeOff(
+        tx,
+        c.id,
+        { months: [values.off], reason: fee.reason },
+        { ...ctx, texts: fee.offTexts },
+      );
+    }
+    if (has(c, 'own') && values.own) {
+      await markFeeOwn(
+        tx,
+        c.id,
+        { month: values.own.month, amount: values.own.amount, reason: fee.reason },
+        ctx,
+      );
+    }
+  }
+  // Начало было в будущем, а стало в прошлом — «Обслуживается» сразу (как «Изменить контрагента»).
+  if (started.length) {
+    await syncServiceStatuses(tx, { today: input.today, texts: input.serviceTexts, ids: started });
+  }
+
+  // Ответственный — последним: с областью «Свои» после передачи другому контрагент уже не «свой», и правки
+  // оплаты по нему не нашлись бы.
   const resp = list.filter((x) => has(x, 'resp')).map((c) => c.id);
   if (resp.length && values.resp) {
     await assignContractors(tx, resp, values.resp, input.scope, { bulk: true });

@@ -1,4 +1,7 @@
 import { defaultUiTexts } from '@buhuchet/domain';
+import type { ContractorRow } from '@buhuchet/shared';
+import { createElement, Fragment } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../l10n/translate';
 import {
@@ -7,6 +10,8 @@ import {
   contractorColumns,
   DEBTORS_DEFAULT_SORT,
   DEBTORS_DEFAULT_VISIBLE,
+  feeSetOk,
+  withColumnShown,
 } from './contractor-columns';
 
 // Вкладка «Должники» (прототип v139 modules/contractors.js, `SHOW['cps-debtors']` и `sort` в `renderCps`).
@@ -71,5 +76,99 @@ describe('«Долг за обслуживание» с досчитанным �
     const over = cell({ feeDebt: 100_000, feeSoon: 500_000 });
     expect(String(over.props.className)).toContain('text-danger');
     expect(over.props['data-fee-soon']).toBeUndefined();
+  });
+});
+
+describe('«Стоимость обслуживания» в списке (доработки 10.12.2026, блок 1, пункты 1–2; прототип v202 `cpCols`, `feeSetOk`)', () => {
+  const row = (patch: Partial<ContractorRow>) =>
+    ({
+      id: 'cp-1',
+      kind: 'regular',
+      serviceStatus: 'active',
+      tariff: null,
+      ...patch,
+    }) as ContractorRow;
+  const cellHtml = (o: { setRate?: (id: string) => void }, r: ContractorRow) => {
+    const fee = contractorColumns(t, { fee: true, kpi: false, ...o }).find((c) => c.key === 'fee')!;
+    return renderToStaticMarkup(createElement(Fragment, null, fee.cell!(r)));
+  };
+  const setRate = () => undefined;
+
+  it('без ставки — ссылка «Указать», со ставкой — сама сумма; на телефоне ссылка и при пустом значении', () => {
+    const fee = contractorColumns(t, { fee: true, kpi: false, setRate }).find(
+      (c) => c.key === 'fee',
+    )!;
+    expect(fee.emptyCell).toBe(true);
+    const none = cellHtml({ setRate }, row({}));
+    expect(none).toContain('data-fee-set="cp-1"');
+    expect(none).toContain('>Указать</button>');
+    expect(none).toContain('title="Указать стоимость обслуживания"');
+    const rate = cellHtml(
+      { setRate },
+      row({ tariff: { amount: 500_000, period: 'M', from: '2000-01' } }),
+    );
+    expect(rate).toContain('title="Изменить стоимость обслуживания"');
+    expect(rate.replace(/\u00a0/g, ' ')).toMatch(/5 000,00 .*\/ мес/);
+    expect(rate).not.toContain(' с ');
+  });
+
+  it('будущая ставка — с месяцем: «/ год с января 2999»', () => {
+    const html = cellHtml(
+      { setRate },
+      row({ tariff: { amount: 6_000_000, period: 'Y', from: '2999-01' } }),
+    ).replace(/\u00a0/g, ' ');
+    expect(html).toContain('/ год с января 2999');
+  });
+
+  it('у разового, у архивного и без права «Менять журнал тарифов» — без ссылки', () => {
+    expect(cellHtml({ setRate }, row({ kind: 'oneoff' }))).not.toContain('data-fee-set');
+    expect(cellHtml({ setRate }, row({ serviceStatus: 'archived' }))).not.toContain('data-fee-set');
+    const plain = cellHtml({}, row({ tariff: { amount: 500_000, period: 'M', from: '2000-01' } }));
+    expect(plain).not.toContain('<button');
+    expect(plain.replace(/\u00a0/g, ' ')).toContain('5 000,00');
+    expect(cellHtml({}, row({}))).toContain('—');
+  });
+
+  it('«Ставка указана» — скрытый столбец для фильтра плашки; без права «Видеть плату» его нет', () => {
+    const keys = contractorColumns(t, { fee: true, kpi: false }).map((c) => c.key);
+    expect(keys).toContain('feeSet');
+    expect(CONTRACTOR_DEFAULT_VISIBLE).not.toContain('feeSet');
+    expect(CONTRACTOR_DEFAULT_VISIBLE).not.toContain('fee');
+    expect(contractorColumns(t, { fee: false, kpi: false }).map((c) => c.key)).not.toContain(
+      'feeSet',
+    );
+    const feeSet = contractorColumns(t, { fee: true, kpi: false }).find((c) => c.key === 'feeSet')!;
+    expect(feeSet.text(row({}))).toBe('Нет');
+    expect(feeSet.text(row({ kind: 'oneoff' }))).toBe('Разовый');
+    expect(feeSet.text(row({ tariff: { amount: 0, period: 'M', from: '2000-01' } }))).toBe('Да');
+  });
+
+  it('плашка показывает скрытый столбец: в виде списка он становится видимым, видимый — без сохранения', () => {
+    expect(withColumnShown({}, CONTRACTOR_DEFAULT_VISIBLE, 'fee')).toEqual({
+      shown: ['fee'],
+      hidden: [],
+    });
+    expect(
+      withColumnShown(
+        { hidden: ['fee', 'inn'], shown: ['name'] },
+        CONTRACTOR_DEFAULT_VISIBLE,
+        'fee',
+      ),
+    ).toEqual({ hidden: ['inn'], shown: ['name', 'fee'] });
+    expect(withColumnShown({ shown: ['fee'] }, CONTRACTOR_DEFAULT_VISIBLE, 'fee')).toBeNull();
+  });
+});
+
+describe('ссылка на окно ставки в списке (доработки 10.12.2026, блок 1, пункт 1; прототип `feeSetOk`)', () => {
+  it('нужны функция «Плата за обслуживание», «Видеть плату» и «Менять журнал тарифов»; без журнала — текст', () => {
+    const can =
+      (...ps: string[]) =>
+      (p: string) =>
+        ps.includes(p);
+    expect(feeSetOk(true, can('fee', 'tariff'))).toBe(true);
+    // «Видеть плату» без «Менять журнал тарифов» — сумма видна обычным текстом, ссылки нет.
+    expect(feeSetOk(true, can('fee'))).toBe(false);
+    expect(feeSetOk(true, can('tariff'))).toBe(false);
+    expect(feeSetOk(false, can('fee', 'tariff'))).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ import {
   ContractorList,
   ContractorSummary,
   ContractorTabCounts,
+  FEE_IMPACT_CHANGES_MAX,
   FeePaymentForm,
   FeePaymentSaved,
   FeeImpactResult,
@@ -363,7 +364,14 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     await expectStatus(await impact(acc), 403);
     await expectStatus(await impact(ownerB), 404);
     await expectStatus(await impact(owner, { changes: [] }), 400);
-    await expectStatus(await impact(owner, { changes: Array(5).fill(body.changes[0]) }), 400);
+    await expectStatus(
+      await impact(owner, { changes: Array(FEE_IMPACT_CHANGES_MAX + 1).fill(body.changes[0]) }),
+      400,
+    );
+    expect(
+      (await impact(owner, { changes: Array(FEE_IMPACT_CHANGES_MAX).fill(body.changes[0]) }))
+        .status,
+    ).toBe(200);
     // Правка ставки: где она действует, считается по журналу без неё самой — до следующей ставки нет.
     const moved = FeeImpactResult.parse(
       await (
@@ -385,6 +393,46 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     );
     expect(moved.span).toEqual({ from: '2026-09', to: null, next: null });
     await expectStatus(await impact(owner, { changes: [{ type: 'drop', month: '2026-09' }] }), 400);
+    // Дата начала позже (блок 2, пункт 7): июль и август без начислений, ставка не трогается.
+    const later = FeeImpactResult.parse(
+      await (
+        await expectStatus(
+          await impact(owner, { changes: [{ type: 'start', date: '2026-09-01' }] }),
+          200,
+        )
+      ).json(),
+    );
+    expect(later.rows.map((r) => [r.month, r.before, r.after])).toEqual([
+      ['2026-07', som(30_000), 0],
+      ['2026-08', som(30_000), 0],
+    ]);
+    expect(later.span).toBeNull();
+    await expectStatus(
+      await impact(owner, { changes: [{ type: 'start', date: '2026-13-01' }] }),
+      400,
+    );
+    // Дату, которую «Сохранить» не примет, сервер не считает: позже сегодня, раньше 2000 года, позже
+    // окончания первого периода или оплаты — 400 без расчёта (прототип прячет блок при `cpStartWhy`).
+    for (const [date, code] of [
+      ['2026-10-19', 'start_future'],
+      ['1999-12-31', 'start_year'],
+    ] as const) {
+      const refused = await expectStatus(
+        await impact(owner, { changes: [{ type: 'start', date }] }),
+        400,
+      );
+      expect((await failure(refused)).code).toBe(code);
+    }
+    // Две даты начала в одном запросе — 400: проверяется одна.
+    await expectStatus(
+      await impact(owner, {
+        changes: [
+          { type: 'start', date: '2026-05-01' },
+          { type: 'start', date: '1999-01-01' },
+        ],
+      }),
+      400,
+    );
     await features({ ...ALL_ON, fee: false });
     try {
       await expectStatus(await impact(owner), 403);
@@ -452,6 +500,102 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       await (await expectStatus(await call('GET', '/api/contractors/tab-counts', acc), 200)).json(),
     );
     expect(cAcc.debtors).toBeNull();
+  });
+
+  it('(доработки 10.12.2026, блок 1, пункты 1–2) список: «Без стоимости обслуживания», «Ставка указана», будущая ставка', async () => {
+    const list = async (cookie: string, query = '') =>
+      ContractorList.parse(
+        await (
+          await expectStatus(await call('GET', `/api/contractors?size=all${query}`, cookie), 200)
+        ).json(),
+      );
+    const summary = async (cookie: string) =>
+      ContractorSummary.parse(
+        await (
+          await expectStatus(await call('GET', '/api/contractors/summary', cookie), 200)
+        ).json(),
+      );
+    const before = (await summary(owner)).noFee!;
+    const bare = async (
+      name: string,
+      inn: string,
+      patch: Partial<typeof schema.contractors.$inferInsert> = {},
+    ) => {
+      const id = await contractor(f.a.orgId, name, inn, patch);
+      await f.t.admin.db
+        .delete(schema.contractorTariffs)
+        .where(eq(schema.contractorTariffs.contractorId, id));
+      return id;
+    };
+    const cpNoFee = await bare('ИП Без ставки', '21503198700911');
+    const cpArch = await bare('ИП Архивный без ставки', '21503198700920', {
+      serviceStatus: 'archived',
+    });
+    const cpLater = await bare('ИП С будущей ставкой', '21503198700938');
+    await f.t.admin.db.insert(schema.contractorTariffs).values({
+      orgId: f.a.orgId,
+      contractorId: cpLater,
+      amount: som(5_000),
+      period: 'M',
+      validFrom: '2027-01-01',
+    });
+    // Действующая ставка и будущая — в строке действующая (будущая её не заменяет).
+    const cpBoth = await contractor(f.a.orgId, 'ИП Ставка и будущая', '21503198700946');
+    await f.t.admin.db.insert(schema.contractorTariffs).values({
+      orgId: f.a.orgId,
+      contractorId: cpBoth,
+      amount: som(45_000),
+      period: 'M',
+      validFrom: '2027-02-01',
+    });
+    // Плашка — постоянные не в архиве без единой ставки: архивный, разовый и с будущей ставкой не считаются.
+    expect((await summary(owner)).noFee).toBe(before + 1);
+    const rows = (await list(owner)).items;
+    // Строка: действующая ставка, а без неё — ближайшая будущая с месяцем.
+    expect(rows.find((r) => r.id === cpPay)!.tariff).toEqual({
+      amount: som(30_000),
+      period: 'M',
+      from: '2026-07',
+    });
+    expect(rows.find((r) => r.id === cpLater)!.tariff).toEqual({
+      amount: som(5_000),
+      period: 'M',
+      from: '2027-01',
+    });
+    expect(rows.find((r) => r.id === cpNoFee)!.tariff).toBeNull();
+    expect(rows.find((r) => r.id === cpBoth)!.tariff).toEqual({
+      amount: som(30_000),
+      period: 'M',
+      from: '2026-07',
+    });
+    const filter = (vals: string[]) =>
+      `&filters=${encodeURIComponent(JSON.stringify({ feeSet: { type: 'enum', vals } }))}`;
+    const ids = (await list(owner, filter(['no']))).items.map((r) => r.id);
+    expect(ids).toContain(cpNoFee);
+    expect(ids).not.toContain(cpLater);
+    expect(ids).not.toContain(cpPay);
+    expect((await list(owner, filter(['oneoff']))).items.map((r) => r.id)).toContain(cpOne);
+    expect(
+      (
+        await list(
+          owner,
+          `&filters=${encodeURIComponent(
+            JSON.stringify({
+              feeSet: { type: 'enum', vals: ['no'] },
+              service: { type: 'enum', vals: ['archived'] },
+            }),
+          )}`,
+        )
+      ).items.map((r) => r.id),
+    ).toEqual([cpArch]);
+    // Без права «Видеть плату» — ни плашки, ни ставок в строках.
+    expect((await summary(acc)).noFee).toBeNull();
+    expect((await list(acc)).items.every((r) => r.tariff === null)).toBe(true);
+    // Карточка контрагента — только действующая ставка: будущей там нет.
+    const card = await (
+      await expectStatus(await call('GET', `/api/contractors/${cpLater}`, owner), 200)
+    ).json();
+    expect((card as { tariff: unknown }).tariff).toBeNull();
   });
 
   it('поступление: часть за обслуживание — только тому, кто видит плату', async () => {
@@ -663,6 +807,14 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       });
     // «Что изменится» — только с «Менять журнал тарифов» (доработки 10.12.2026, блок 2, пункт 2).
     await expectStatus(await impact(mine), 403);
+    // У новой даты начала — по «Видеть плату» и «Создавать и изменять контрагентов» (блок 2, пункт 7;
+    // прототип v202 `sImp`), без журнала тарифов; чужой контрагент — 404.
+    const startImpact = (cp: string) =>
+      call('POST', `/api/contractors/${cp}/fee-impact`, hrCookie, {
+        changes: [{ type: 'start', date: '2026-05-01' }],
+      });
+    await expectStatus(await startImpact(mine), 200);
+    await expectStatus(await startImpact(cpDebt), 404);
     const receiptForm = async () =>
       ReceiptForm.parse(
         await (

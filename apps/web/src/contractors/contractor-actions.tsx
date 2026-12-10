@@ -1,6 +1,6 @@
 'use client';
 
-import { scopeOf, type ContractorKind } from '@buhuchet/domain';
+import { bishkekDate, scopeOf, type ContractorKind } from '@buhuchet/domain';
 import type { Contractor, ContractorFees, ContractorRow } from '@buhuchet/shared';
 import {
   ConfirmDialog,
@@ -96,6 +96,8 @@ export function useContractorActions(): {
   drop: (r: ContractorRow, key: string, to: BoardValue) => void;
   newContractor: (kind?: ContractorKind) => void;
   regdocs: () => void;
+  /** «Стоимость обслуживания: <контрагент>» из столбца списка (доработки 10.12.2026, блок 1, пункт 1). */
+  setRate: (contractorId: string) => void;
   card: CardActions;
   dialogs: ReactNode;
 } {
@@ -199,11 +201,18 @@ export function useContractorActions(): {
       },
     });
 
+  /**
+   * «Возобновить обслуживание» говорит о текущей ставке (прототип `curTariff`): у строки списка без действующей
+   * ставки — ближайшая будущая, её окно не называет.
+   */
+  const currentTariff = (r: ContractorRow) =>
+    r.tariff && r.tariff.from <= bishkekDate(new Date()).slice(0, 7) ? r.tariff : null;
+
   const actions = (r: ContractorRow) => {
     const entries = menu(
       { ...menuContractorOf(r), name: r.name, responsibleId: r.responsible?.id ?? null },
       service.actions(
-        { id: r.id, name: r.name, regimeCode: r.regimeCode, tariff: r.tariff },
+        { id: r.id, name: r.name, regimeCode: r.regimeCode, tariff: currentTariff(r) },
         rowService(r),
       ),
       false,
@@ -483,6 +492,7 @@ export function useContractorActions(): {
     newContractor: (kind: ContractorKind = 'regular') =>
       void seat.ask().then((ok) => ok && setCreate(openSlot<NewContractorSlot>({ kind }))),
     regdocs: () => void seat.ask().then((ok) => ok && setRegdocs(openSlot(null))),
+    setRate: fee.rate,
     card,
     dialogs,
   };

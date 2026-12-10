@@ -131,6 +131,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
       status: 'active',
       periods: [{ from: '2026-01', to: null }],
       periodsText: '01.2026–…',
+      offMonths: [],
       month: '2026-10',
       plannedPause: null,
       plannedResume: null,

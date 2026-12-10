@@ -284,7 +284,7 @@ export const PageFee = z.object({
    */
   overdue: Tyiyn,
   paidTill: YearMonth.nullable(),
-  /** Месяцы с начислением или оплатой, сначала поздние. */
+  /** Месяцы с начислением, оплатой или без обслуживания, сначала поздние. */
   months: z.array(
     z.object({
       month: YearMonth,
@@ -297,6 +297,11 @@ export const PageFee = z.object({
        * «Оплатить» показывает его вместо обычного срока месяца; null — досчитанного до срока нет.
        */
       soonDue: IsoDate.nullable(),
+      /**
+       * Месяц «Без обслуживания» (доработки 10.12.2026, блок 3; прототип v202 cp-page.js `mrow`): строка
+       * «без обслуживания» без суммы и статуса оплаты.
+       */
+      off: z.boolean(),
       /** «Ожидает подтверждения» — клиент сообщил об оплате месяца (прототип v116 `pgClaimWait`). */
       status: z.enum(['unpaid', 'partial', 'paid', 'wait']),
     }),
