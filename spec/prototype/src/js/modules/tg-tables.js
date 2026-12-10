@@ -46,7 +46,7 @@ function tgWeekRows(){const[,w1]=weekRange(),E={},at=id=>E[id||'']||(E[id||'']={
   const rows=Object.values(E).filter(x=>x.sub||x.over||x.wait).sort((a,b)=>b.over-a.over||b.sub-a.sub||name(a).localeCompare(name(b),'ru'));
   return {rows,name,n1,n2,n3}}
 // Идея 10. Долги за обслуживание — свёрнутый раздел сводки: видит тот, у кого есть право «Оплата за обслуживание»; контрагенты — в его области, самые большие долги первыми
-const tgDebtMonths=c=>feeMonths(c).filter(m=>feeDue(c,m)<=TODAY&&(feeCharge(c,m)-feeGot(c,m))>0);
+const tgDebtMonths=c=>feeMonths(c).filter(m=>feeLeftAt(c,m).over>0);
 function tgDebtors(){return feat('fee')&&can('fee')?visCps().filter(c=>c.feeDebt>0).sort((a,b)=>b.feeDebt-a.feeDebt||a.name.localeCompare(b.name,'ru')):[]}
 // Текст напоминания о долге — тот же, что открывает «Напомнить в WhatsApp» (шаблон «WhatsApp: долг за обслуживание»). Кнопка Telegram копирует не больше 256 знаков:
 // не помещается с реквизитами — без реквизитов; всё равно длинно — месяцы числом («за 4 мес.»); и так не помещается — кнопки у этого контрагента нет

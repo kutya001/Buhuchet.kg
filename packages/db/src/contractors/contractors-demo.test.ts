@@ -33,7 +33,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты демо-орга�
       .select()
       .from(contractors)
       .where(eq(contractors.orgId, DEMO_ORG_ID));
-    expect(all).toHaveLength(30);
+    expect(all).toHaveLength(33);
 
     const first = await inDemo((tx) =>
       getContractor(tx, demoId('contractor', '1'), { scope: undefined, today: '2026-10-27' }),
@@ -80,7 +80,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты демо-орга�
         employeeId: demoId('employee', 'e1'),
       }),
     );
-    expect(page.total).toBe(29);
+    expect(page.total).toBe(32);
   });
 
   it('подтверждение права на режим у демо-ИП на патенте — как в прототипе (п. 58)', async () => {
@@ -188,7 +188,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты демо-орга�
     expect(
       (await db.admin.db.select().from(contractors).where(eq(contractors.orgId, DEMO_ORG_ID)))
         .length,
-    ).toBe(30);
+    ).toBe(33);
     expect(await confirmations()).toHaveLength(1);
   });
 

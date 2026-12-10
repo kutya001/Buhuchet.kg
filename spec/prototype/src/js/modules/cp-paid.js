@@ -40,7 +40,7 @@ const pgSendOn=c=>feat('taxpay')&&pgSecs(c).includes('pay')&&!!pgTaxAcc(c);
 // k='tax' без месяца — «Перевести на налоги» из «Что нужно сделать» и «Оплаты»: сумма «Не хватает» (pubTaxDue); с месяцем — «Оплатить» месяца в «Отчёты» → «По месяцам»: остаток месяца;
 // k='fee' — долг за услуги бухгалтера. Та же сумма уходит в «Я оплатил»
 function pubPayPlan(c,k,m){if(k==='fee'){const ms=pgFeeOpen(c);return {sum:c.feeDebt>0?c.feeDebt:0,title:'Оплатить услуги бухгалтера',m:ms[0]||null,
-    rows:ms.map(x=>({l:cphCap(ymLabel(x)),s:Math.round((feeCharge(c,x)-feeGot(c,x))*100)/100,d:`до ${pubDW(pubFeeDue(c,x))}`}))}}
+    rows:ms.map(x=>({l:cphCap(ymLabel(x)),s:Math.round((feeCharge(c,x)-feeGot(c,x))*100)/100,d:`до ${pubDW(feeLeftAt(c,x).due||pubFeeDue(c,x))}`}))}}
   if(m){const p=pgMonthPay(c,m);return {sum:p.left>0?p.left:0,title:`Оплатить налоги за ${MONTHS[+m.slice(5,7)-1]}${m.slice(0,4)!==TODAY.slice(0,4)?' '+m.slice(0,4):''}`,m,rows:p.rows.map(x=>({l:`${T[x.r.t].name} · ${x.r.plabel}`,s:x.left,d:x.r.payDue?`до ${pubDW(x.r.payDue)}`:''}))}}
   const M=pubMoney(c);return {sum:pubTaxDue(c),title:'Оплатить налоги',m:null,rows:M.need.map(r=>({l:`${T[r.t].name} · ${r.plabel}`,s:Math.round((r.sum-r.paid)*100)/100,d:`до ${pubDW(r.payDue)}`})),
     calc:`Налоги до ${pubDW(lastDay(M.pm))} — ${som(M.needSum)}, ваши деньги у нас — ${som(Math.round((M.needSum+M.diff)*100)/100)}`}}

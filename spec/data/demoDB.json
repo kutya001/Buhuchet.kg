@@ -4851,6 +4851,173 @@
    "feeDebt": 0,
    "size": "small",
    "bases": []
+  },
+  {
+   "id": 31,
+   "name": "ОсОО «Ак-Жол Трейд»",
+   "form": "ОсОО",
+   "regime": "ОНР",
+   "resp": "e2",
+   "inn": "01211202610045",
+   "phone": {
+    "cc": "KG",
+    "digits": "996555418207"
+   },
+   "head": "Токтосунов Б. А.",
+   "contact": "Айгерим (бухгалтер)",
+   "start": "2026-11-12",
+   "contract": "№ 131/26 от 12.11.2026",
+   "note": "Ставку не указали при заведении",
+   "paysTo": "emp",
+   "archived": false,
+   "assign": [],
+   "tariffs": [],
+   "feeDay": 1,
+   "feePaid": {},
+   "first": "prorate",
+   "files": [],
+   "kind": "regular",
+   "regime2": "",
+   "ben": [],
+   "ugns": "002",
+   "oneSum": false,
+   "needInFile": false,
+   "periods": [
+    {
+     "from": "2026-11",
+     "to": null
+    }
+   ],
+   "_cb": "e1",
+   "_ca": "2026-11-12 10:20",
+   "_ub": "e1",
+   "_ua": "2026-11-12 10:20",
+   "feeDebt": 0,
+   "gked": "46.90.0",
+   "gked2": [],
+   "size": "small",
+   "bases": [
+    "employees",
+    "statSample"
+   ],
+   "sf": {
+    "pay": "card",
+    "registry": true,
+    "confirmed": true,
+    "gov": false
+   },
+   "sfT": "general"
+  },
+  {
+   "id": 32,
+   "name": "ОсОО «Нурдан Сервис»",
+   "form": "ОсОО",
+   "regime": "ОНР",
+   "resp": "e3",
+   "inn": "01509201910218",
+   "phone": {
+    "cc": "KG",
+    "digits": "996700316594"
+   },
+   "head": "Сулайманова А. К.",
+   "contact": "",
+   "start": "2026-09-01",
+   "contract": "№ 98/26 от 28.08.2026",
+   "note": "Обслуживаем с сентября, в программу завели в ноябре",
+   "paysTo": "emp",
+   "archived": false,
+   "assign": [],
+   "tariffs": [],
+   "feeDay": 10,
+   "feePaid": {},
+   "first": "full",
+   "files": [],
+   "kind": "regular",
+   "regime2": "",
+   "ben": [],
+   "ugns": "002",
+   "oneSum": false,
+   "needInFile": false,
+   "periods": [
+    {
+     "from": "2026-09",
+     "to": null
+    }
+   ],
+   "_cb": "e1",
+   "_ca": "2026-11-12 16:05",
+   "_ub": "e1",
+   "_ua": "2026-11-12 16:05",
+   "feeDebt": 0,
+   "gked": "56.10.0",
+   "gked2": [],
+   "size": "small",
+   "bases": [
+    "employees",
+    "statSample"
+   ],
+   "sf": {
+    "pay": "card",
+    "registry": true,
+    "confirmed": true,
+    "gov": false
+   },
+   "sfT": "general"
+  },
+  {
+   "id": 33,
+   "name": "ОсОО «Тоо-Суу Логистик»",
+   "form": "ОсОО",
+   "regime": "ОНР",
+   "resp": "e4",
+   "inn": "01202202612033",
+   "phone": {
+    "cc": "KG",
+    "digits": "996772904415"
+   },
+   "head": "Осмонов Т. Ж.",
+   "contact": "Нурлан",
+   "start": "2026-12-01",
+   "contract": "№ 140/26 от 01.12.2026",
+   "note": "",
+   "paysTo": "emp",
+   "archived": false,
+   "assign": [],
+   "tariffs": [],
+   "feeDay": 5,
+   "feePaid": {},
+   "first": "full",
+   "files": [],
+   "kind": "regular",
+   "regime2": "",
+   "ben": [],
+   "ugns": "002",
+   "oneSum": false,
+   "needInFile": false,
+   "periods": [
+    {
+     "from": "2026-12",
+     "to": null
+    }
+   ],
+   "_cb": "e2",
+   "_ca": "2026-12-02 09:40",
+   "_ub": "e2",
+   "_ua": "2026-12-02 09:40",
+   "feeDebt": 0,
+   "gked": "52.29.0",
+   "gked2": [],
+   "size": "small",
+   "bases": [
+    "employees"
+   ],
+   "sf": {
+    "pay": "card",
+    "registry": true,
+    "confirmed": true,
+    "gov": false
+   },
+   "sfT": "general"
   }
  ],
  "reports": [
@@ -37420,6 +37587,30 @@
    "id": "t24",
    "cp": 8,
    "what": "Повтор остановлен"
+  },
+  {
+   "at": "2026-11-12 10:20",
+   "who": "e1",
+   "ent": "cp",
+   "id": 31,
+   "cp": 31,
+   "what": "Контрагент создан"
+  },
+  {
+   "at": "2026-11-12 16:05",
+   "who": "e1",
+   "ent": "cp",
+   "id": 32,
+   "cp": 32,
+   "what": "Контрагент создан"
+  },
+  {
+   "at": "2026-12-02 09:40",
+   "who": "e2",
+   "ent": "cp",
+   "id": 33,
+   "cp": 33,
+   "what": "Контрагент создан"
   }
  ],
  "tasks": [

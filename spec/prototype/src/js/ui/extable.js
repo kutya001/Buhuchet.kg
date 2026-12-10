@@ -12,6 +12,7 @@
    o: rows, cols — размеры; get(r,c) → {t: текст для правки и копирования, n: число или null, ed: можно править, why: почему нельзя};
    put([{r,c,t}]) → {bad:[тексты не числом]} записывает (пустой текст — стереть); draw(r,c) перерисовывает ячейку; after(изменённые) — после записи;
    stat — элемент строки состояния (как внизу Excel: количество, сумма, среднее выделенного); hint — её текст без выделения; label(r,c) — имя ячейки для экранного диктора;
+   im(r,c) → inputmode поля ввода ячейки (по умолчанию «decimal»; «Заполнить по списку» — «text» у текстовых столбцов);
    menu(r,c) → дополнительные пункты меню правой кнопки для текущей ячейки;
    ro — только просмотр (вывод «Витрины данных»): выделение, строка состояния и Ctrl+C, без ввода, вставки и очистки, в меню — только «Копировать» */
 const exCoarse=()=>matchMedia('(pointer:coarse)').matches;
@@ -52,7 +53,7 @@ function exTable(wrap,o){
     paint();return ch.length}
   // Правка ячейки: mode 'enter' — начали печатать (стрелки сохраняют и переходят), 'edit' — F2 или двойной щелчок (стрелки двигают курсор)
   function edit(mode,init,quiet){if(!st.a||o.ro)return false;const{r,c}=st.a;const g=o.get(r,c);if(!g.ed){if(!quiet)toast(g.why||'Эту ячейку изменить нельзя','lock',true);return false}
-    const t=C[r][c];const inp=document.createElement('input');inp.className='ex-in';inp.setAttribute('inputmode','decimal');inp.setAttribute('enterkeyhint','next');inp.autocomplete='off';inp.size=1;
+    const t=C[r][c];const inp=document.createElement('input');inp.className='ex-in';inp.setAttribute('inputmode',o.im?o.im(r,c):'decimal');inp.setAttribute('enterkeyhint','next');inp.autocomplete='off';inp.size=1;
     t.style.minWidth=t.offsetWidth+'px';inp.value=init!=null?init:g.t;inp.setAttribute('aria-label',o.label?o.label(r,c):'Значение');t.classList.add('ex-e');t.textContent='';t.appendChild(inp);st.ed={r,c,inp,mode,t0:g.t};
     inp.focus({preventScroll:true});const L=inp.value.length;try{if(mode==='edit'&&exCoarse())inp.select();else inp.setSelectionRange(L,L)}catch(e){}
     inp.addEventListener('keydown',ek);inp.addEventListener('blur',()=>{if(st.ed&&st.ed.inp===inp)done(null)});
