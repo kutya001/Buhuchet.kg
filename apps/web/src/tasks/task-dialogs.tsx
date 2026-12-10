@@ -18,6 +18,7 @@ import { api, callApi, type ApiResult } from '../api-client';
 import { filesQuery, pickedFilesProblem, uploadFile } from '../files/files-data';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
+import { AttachFilesInput } from '../files/gdrive';
 
 /** Окно действия над задачей: задача, открыто ли, закрыть, что сделать после успеха. */
 interface TaskDialogProps {
@@ -199,13 +200,12 @@ export function TaskDoneDialog({
             </select>
           ) : null}
           {choice === NEW_FILE && canUpload ? (
-            <input
-              {...(attached.length > 0 ? {} : control)}
-              type="file"
-              data-task-file=""
-              className={inputClass({ file: true })}
-              onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null);
+            <AttachFilesInput
+              control={attached.length > 0 ? {} : control}
+              attr="data-task-file"
+              multiple={false}
+              onPick={(files) => {
+                setFile(files.at(-1) ?? null);
                 setError(undefined);
               }}
             />

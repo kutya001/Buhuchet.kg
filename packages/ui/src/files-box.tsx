@@ -1,6 +1,6 @@
-import { useRef, type ChangeEvent } from 'react';
+import { useRef, type ChangeEvent, type ReactNode } from 'react';
 import { buttonClass, iconButtonClass, TOUCH_AREA } from './button';
-import { Box } from './form';
+import { Box, Tag } from './form';
 import { Icon } from './icon';
 
 /** Файл в блоке «Файлы»: имя и строка «PDF · 1,2 МБ» (её считает приложение). */
@@ -26,6 +26,11 @@ export interface FilesBoxItem {
    */
   linked?: boolean;
   canUnlink?: boolean;
+  /**
+   * Отметка у названия (доработки 08.12.2026, П4; прототип v203 `gdMark`): «С Google Диска» с
+   * подсказкой. Нет — отметки нет.
+   */
+  mark?: { label: string; title: string };
 }
 
 export interface FilesBoxLabels {
@@ -83,6 +88,11 @@ export interface FilesBoxProps {
   onOpen?: (item: FilesBoxItem) => void;
   /** Подсказка кнопки файла («Открыть просмотр»). */
   openTitle?: string;
+  /**
+   * Своя кнопка рядом с «Прикрепить» (доработки 08.12.2026, П1: «С Google Диска»); стоит, только
+   * когда есть «Прикрепить».
+   */
+  extra?: ReactNode;
 }
 
 /**
@@ -107,6 +117,7 @@ export function FilesBox({
   onOpen,
   openTitle,
   count = true,
+  extra,
 }: FilesBoxProps) {
   const input = useRef<HTMLInputElement>(null);
   const picked = (e: ChangeEvent<HTMLInputElement>) => {
@@ -133,6 +144,7 @@ export function FilesBox({
                 {labels.pick}
               </button>
             ) : null}
+            {canUpload ? extra : null}
             {canUpload ? (
               <>
                 {/* Обычный регистр, как прототип v195 `filesBox` (`.btn sm`; аудит 06.12, Н-103). */}
@@ -250,7 +262,14 @@ function FileRowText({
     <>
       <Icon name={item.linked ? 'link' : 'file'} className="flex-none text-muted" />
       <span className="block min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-semibold text-ink">{item.name}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="block min-w-0 truncate text-[13px] font-semibold text-ink">{item.name}</span>
+          {item.mark ? (
+            <Tag icon="cloud" title={item.mark.title}>
+              {item.mark.label}
+            </Tag>
+          ) : null}
+        </span>
         <span className="block truncate text-xs text-faint">{item.meta}</span>
         {item.note ? (
           <span

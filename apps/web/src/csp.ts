@@ -52,7 +52,9 @@ export function reportOnlyPolicy(nonce: string, hashes: readonly string[]): stri
     "font-src 'self' data:",
     "connect-src 'self' https:",
     "media-src 'self' blob: https:",
-    "frame-src 'self' blob:",
+    // Окно выбора Google Диска (доработки 08.12.2026, П5): рамка выбора файлов и рамка входа Google —
+    // только эти адреса.
+    "frame-src 'self' blob: https://docs.google.com https://accounts.google.com",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

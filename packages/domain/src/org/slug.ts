@@ -89,6 +89,9 @@ export const RESERVED_SLUGS: readonly string[] = [
   // Страница «Задать пароль» buhuchet.kg/setpass/<ключ> (доработки 14.11.2026, блок 1, пункт 3).
   // ОТКЛОНЕНИЕ: docs/deviations.md#Т-18
   'setpass',
+  // Страница конфиденциальности про Google Диск buhuchet.kg/privacy (доработки 08.12.2026, П6).
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-172
+  'privacy',
 ];
 
 /**

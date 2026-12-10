@@ -62,6 +62,7 @@ import {
   useFeesRefresh,
 } from './fees-data';
 import { useRequestKey } from '../money/request-key';
+import { AttachFilesInput } from '../files/gdrive';
 
 /*
  * Окна платы за обслуживание (задача 2.21; прототип modules/contractor-card.js — `tariffDlg`,
@@ -635,14 +636,11 @@ function FeePaymentModal({
                     record={edit ? { kind: 'fee_payment', id: edit.id } : null}
                     onChange={setLinks}
                   />
-                  <input
-                    {...control}
-                    type="file"
-                    multiple
-                    data-fee-pay-files=""
-                    className={inputClass({ file: true })}
-                    onChange={(e) => {
-                      setPicked([...(e.target.files ?? [])]);
+                  <AttachFilesInput
+                    control={control}
+                    attr="data-fee-pay-files"
+                    onPick={(files) => {
+                      setPicked(files);
                       setErrors((x) => ({ ...x, files: undefined }));
                     }}
                   />

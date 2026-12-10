@@ -80,6 +80,7 @@ describe('slugProblem — адрес страницы организации (п
     expect(slugProblem('admin')).toBe('slug_reserved');
     expect(slugProblem('buhuchet')).toBe('slug_reserved');
     expect(slugProblem('setpass')).toBe('slug_reserved');
+    expect(slugProblem('privacy')).toBe('slug_reserved');
     expect(RESERVED_SLUGS).toHaveLength(26);
     for (const word of RESERVED_SLUGS) expect(slugProblem(word), word).toBe('slug_reserved');
   });

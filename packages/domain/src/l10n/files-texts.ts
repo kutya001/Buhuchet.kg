@@ -64,6 +64,21 @@ export const FILES_TEXTS = {
   },
   'files.attach.cancel': { ru: 'Отмена', section: S },
   'files.attach.ok': { ru: 'Прикрепить', section: S },
+  // «С Google Диска» (доработки 08.12.2026, П1–П4; прототип v203 `modules/gdrive.js`).
+  'files.gd.btn': { ru: 'С Google Диска', section: S },
+  'files.gd.btn_hint': { ru: 'Взять файл со своего Google Диска', section: S },
+  'files.gd.mark': { ru: 'С Google Диска', section: S },
+  'files.gd.mark_hint': {
+    ru: 'Файл взят с Google Диска: на платформе хранится его копия',
+    section: S,
+  },
+  'files.gd.drop': { ru: 'Не прикреплять {name}', section: S },
+  'files.gd.fail': {
+    ru: 'Не удалось получить файл с Google Диска. Попробуйте ещё раз',
+    section: S,
+  },
+  'files.gd.not_file': { ru: 'Этот файл Google нельзя прикрепить: {name}', section: S },
+  'files.gd.problem': { ru: '{name}: {problem}', section: S },
   'files.editdlg.title': { ru: 'Изменить файл', section: S },
   'files.editdlg.name': { ru: 'Название', section: S },
   'files.editdlg.replace': { ru: 'Заменить файл', section: S },

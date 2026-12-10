@@ -18,6 +18,7 @@ import { queryOptions, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
+import { isGdriveFile } from './gdrive-mark';
 
 /**
  * Данные блока «Файлы» записи: список файлов записи (TanStack Query), загрузка файла мимо API
@@ -166,7 +167,14 @@ export async function uploadFile(
 ): Promise<{ ok: true; item: FileItem } | { ok: false; error: ApiErrorLike }> {
   const started = await callApi(() =>
     api.api.files.uploads.$post({
-      json: { source, name: file.name, size: file.size, ...extra },
+      json: {
+        source,
+        name: file.name,
+        size: file.size,
+        ...extra,
+        // Взят кнопкой «С Google Диска» — отметка у файла (доработки 08.12.2026, П4).
+        ...(isGdriveFile(file) ? { origin: 'gdrive' as const } : {}),
+      },
     }),
   );
   if (!started.ok) return started;

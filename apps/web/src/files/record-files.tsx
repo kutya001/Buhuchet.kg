@@ -22,6 +22,7 @@ import { FilePickDialog } from './file-pick-dialog';
 import { FileViewer } from './file-viewer';
 import { fileBytesUrl, fileDownloadUrl } from './file-window';
 import { fileMeta, filesQuery, uploadFile, useFilePageToggle, useFilesRefresh } from './files-data';
+import { GdriveButton, gdriveMarkOf } from './gdrive';
 
 /**
  * Блок «Файлы» карточки записи (задача 2.04; прототип modules/services.js `filesBox`, `bindFiles`):
@@ -129,6 +130,7 @@ export function RecordFiles({ source }: { source: FileSource }) {
     canEdit: f.canEdit,
     linked: f.linked,
     canUnlink: f.canUnlink,
+    mark: gdriveMarkOf(t, f.origin),
     // «Глаз» (прототип v74 `pgFileBtn`): только с правом «Управлять страницей контрагента».
     ...(f.page?.canChange
       ? {
@@ -208,6 +210,7 @@ export function RecordFiles({ source }: { source: FileSource }) {
         busy={busy}
         labels={labels}
         onPick={setPicked}
+        extra={<GdriveButton onPick={setPicked} />}
         onDownload={(item) => void download(item)}
         onDelete={(item) => {
           const file = files.data.items.find((f) => f.id === item.id);

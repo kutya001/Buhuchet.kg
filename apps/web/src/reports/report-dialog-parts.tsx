@@ -22,6 +22,7 @@ import { useFailText, useT } from '../l10n/provider';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
 import { type readAmount, withRevenue, withTax, type AmountForm } from './report-amount';
 import { reportQuery } from './reports-data';
+import { AttachFilesInput } from '../files/gdrive';
 
 /* Общие части окон сдачи и подтверждения отчёта (разделено из report-status-dialogs.tsx, аудит 06.12, Н-34). */
 /** Поле, к которому относится отказ сервера (`details.field`). */
@@ -154,16 +155,8 @@ export function FilesInput({
   control: object;
   onPick: (files: File[]) => void;
 }) {
-  return (
-    <input
-      {...control}
-      type="file"
-      multiple
-      data-report-files=""
-      className={inputClass({ file: true })}
-      onChange={(e) => onPick([...(e.target.files ?? [])])}
-    />
-  );
+  // С кнопкой «С Google Диска» (доработки 08.12.2026, П1).
+  return <AttachFilesInput control={control} attr="data-report-files" onPick={onPick} />;
 }
 
 /* ───────────── Сумма: строки по ставкам, по платежам, итог, «Повторять» ───────────── */

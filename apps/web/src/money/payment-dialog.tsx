@@ -21,7 +21,6 @@ import {
   RecordChangedNotice,
   useToast,
   FormFooter,
-  FilesPickInput,
 } from '@buhuchet/ui';
 import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
@@ -31,6 +30,7 @@ import { useErrorText, useT } from '../l10n/provider';
 import { reportSub } from '../reports/report-menu';
 import { useShell } from '../shell/context';
 import { pickedMoneyFilesProblem, uploadMoneyFiles } from './tax-data';
+import { AttachFilesInput } from '../files/gdrive';
 
 /* «Оплата налога в бюджет» (разделено из tax-dialogs.tsx, аудит 06.12, Н-34). */
 export const todayBishkek = () => bishkekDate(new Date());
@@ -333,7 +333,7 @@ export function PaymentDialog({
                       setErrors((x) => ({ ...x, files: undefined }));
                     }}
                   />
-                  <FilesPickInput
+                  <AttachFilesInput
                     attr="data-money-files"
                     control={control}
                     onPick={(f) => {
