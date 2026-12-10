@@ -3,11 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../l10n/translate';
 import {
   EMPTY_PARAMS_DRAFT,
+  emptyFeeDraft,
+  feeDraftErrors,
+  moneyTexts,
   paramNeed,
   paramsDoneText,
   paramShort,
   paramsValues,
   paramValueText,
+  reasonShown,
+  rowDebt,
+  rowLines,
   shownParams,
   skippedLines,
 } from './bulk-params-model';
@@ -20,6 +26,8 @@ const only =
   (p: PermissionId) =>
     ps.includes(p);
 const E1 = '00000000-0000-4000-8000-000000000001';
+/** Суммы и даты пишутся с неразрывными пробелами — в ожиданиях обычные. */
+const sp = (s: string | null) => s?.replace(/[\u00a0\u202f]/g, ' ') ?? null;
 
 describe('«Изменить параметры»: поля окна', () => {
   it('параметра выключенной функции нет; порядок — как в окне', () => {
@@ -40,6 +48,23 @@ describe('«Изменить параметры»: поля окна', () => {
       'page',
       'svc',
       'resp',
+      'start',
+      'fee',
+      'first',
+      'fday',
+      'off',
+      'own',
+    ]);
+    // Параметры оплаты — только при функции «Плата за обслуживание».
+    expect(shownParams((f) => f === 'fee')).toEqual([
+      'svc',
+      'resp',
+      'start',
+      'fee',
+      'first',
+      'fday',
+      'off',
+      'own',
     ]);
   });
 
@@ -127,8 +152,187 @@ describe('«Изменить параметры»: шаг «Проверьте, 
   });
 
   it('итог: «Изменено: N контрагентов; пропущено: M» — пропущены выбранные без изменений', () => {
-    const r = { selected: 5, changed: 2, counts: [], skipped: [], applied: true };
+    const r = {
+      selected: 5,
+      changed: 2,
+      counts: [],
+      skipped: [],
+      applied: true,
+      rows: [],
+      rowsTotal: 0,
+      money: null,
+    };
     expect(paramsDoneText(t, r)).toBe('Изменено: 2 контрагента; пропущено: 3');
     expect(paramsDoneText(t, { ...r, changed: 5 })).toBe('Изменено: 5 контрагентов; пропущено: 0');
+  });
+});
+
+describe('«Изменить параметры»: параметры оплаты (ТЗ 10.12, блок 1 п. 4)', () => {
+  const today = '2026-12-10';
+  const fee = { ...emptyFeeDraft('2026-12'), amount: '5 000', from: '2027-01' };
+  const all = ['start', 'fee', 'first', 'fday', 'off', 'own'] as const;
+
+  it('в запрос — значения полей под выбором; неверное поле не уходит', () => {
+    const draft = {
+      ...EMPTY_PARAMS_DRAFT,
+      start: 'set',
+      fee: 'set',
+      first: 'prorate',
+      fday: '15',
+      off: 'on',
+      own: 'set',
+    };
+    const f = { ...fee, start: '2026-05-01', offMonth: '2026-11', ownAmount: '3 500,50' };
+    expect(paramsValues(draft, all, f)).toEqual({
+      start: '2026-05-01',
+      fee: { amount: 500_000, period: 'M', from: '2027-01', only: true, fromStart: false },
+      first: 'prorate',
+      fday: 15,
+      off: { month: '2026-11', on: true },
+      own: { month: '2026-12', amount: 350_050 },
+    });
+    expect(paramsValues({ ...draft, own: 'rate', off: 'off' }, ['off', 'own'], f)).toEqual({
+      off: { month: '2026-11', on: false },
+      own: { month: '2026-12', amount: null },
+    });
+    // Без полей оплаты (старый вызов) и с пустой суммой параметр не уходит.
+    expect(paramsValues(draft, ['fee'])).toEqual({});
+    expect(paramsValues(draft, ['fee'], { ...f, amount: '' })).toEqual({});
+    expect(paramsValues(draft, ['start'], { ...f, start: '' })).toEqual({});
+  });
+
+  it('ошибки полей при «Далее»: дата, сумма, месяц, причина', () => {
+    const err = (d: Partial<typeof EMPTY_PARAMS_DRAFT>, f = fee, reason = '') =>
+      feeDraftErrors(t, { ...EMPTY_PARAMS_DRAFT, ...d }, all, f, reason, today);
+    expect(err({ start: 'set' })).toMatchObject({ start: 'Укажите дату' });
+    expect(err({ start: 'set' }, { ...fee, start: '2026-12-11' }).start).toBe(
+      t('err.start_future'),
+    );
+    expect(err({ start: 'set' }, { ...fee, start: '1999-12-31' }).start).toBe(t('err.start_year'));
+    expect(err({ fee: 'set' }, { ...fee, amount: '-1' })).toEqual({
+      fee: 'Введите сумму: 0 или больше',
+    });
+    expect(err({ fee: 'set' }, { ...fee, from: '' })).toMatchObject({ fee: 'Укажите месяц' });
+    expect(err({ off: 'on' }, { ...fee, offMonth: '' })).toMatchObject({ off: 'Укажите месяц' });
+    expect(err({ own: 'set' }, { ...fee, ownAmount: '' })).toMatchObject({
+      own: 'Введите сумму: 0 или больше',
+    });
+    // Ставка с будущего месяца «только тем, у кого ставки нет» — без причины.
+    expect(err({ fee: 'set' })).toEqual({});
+    // С прошлого или текущего месяца, дата начала, месяц без обслуживания — причина обязательна.
+    expect(err({ fee: 'set' }, { ...fee, from: '2026-12' })).toEqual({ reason: 'Укажите причину' });
+    expect(err({ fee: 'set' }, { ...fee, only: false })).toEqual({ reason: 'Укажите причину' });
+    expect(err({ off: 'on' })).toEqual({ reason: 'Укажите причину' });
+    expect(err({ off: 'on' }, fee, '  ')).toEqual({ reason: 'Укажите причину' });
+    expect(err({ off: 'on' }, fee, 'Каникулы')).toEqual({});
+    // Закрытое поле (нет права) не проверяется.
+    expect(
+      feeDraftErrors(t, { ...EMPTY_PARAMS_DRAFT, start: 'set' }, ['fee'], fee, '', today),
+    ).toEqual({});
+  });
+
+  it('поле «Причина» — когда выбран параметр оплаты', () => {
+    expect(reasonShown({ ...EMPTY_PARAMS_DRAFT, svc: 'pause' }, ['svc', 'fday'])).toBe(false);
+    expect(reasonShown({ ...EMPTY_PARAMS_DRAFT, fday: '5' }, ['svc', 'fday'])).toBe(true);
+    expect(reasonShown({ ...EMPTY_PARAMS_DRAFT, fday: '5' }, ['svc'])).toBe(false);
+  });
+
+  it('значение словами: ставка (задним числом), день оплаты, месяцы', () => {
+    const draft = { ...EMPTY_PARAMS_DRAFT, fee: 'set', fday: '15', off: 'on', own: 'rate' };
+    const v = {
+      fee: { amount: 500_000, period: 'M' as const, from: '2026-11', only: true, fromStart: false },
+      off: { month: '2026-11', on: true },
+      own: { month: '2026-12', amount: null },
+      start: '2026-05-01',
+    };
+    expect(sp(paramValueText(t, 'fee', draft, '2027-01', [], v, today))).toBe(
+      '5 000 сом в месяц с ноября 2026 (задним числом)',
+    );
+    expect(
+      sp(
+        paramValueText(
+          t,
+          'fee',
+          draft,
+          '2027-01',
+          [],
+          { fee: { ...v.fee, from: '2027-01' } },
+          today,
+        ),
+      ),
+    ).toBe('5 000 сом в месяц с января 2027');
+    expect(paramValueText(t, 'fday', draft, '2027-01', [])).toBe('15-е число');
+    expect(paramValueText(t, 'start', draft, '2027-01', [], v)).toBe('01.05.2026');
+    expect(paramValueText(t, 'off', draft, '2027-01', [], v)).toBe('Поставить: ноябрь 2026');
+    expect(paramValueText(t, 'own', draft, '2027-01', [], v)).toBe(
+      'Вернуть сумму по ставке: декабрь 2026 — по ставке',
+    );
+  });
+
+  it('строки «было → станет» и долг контрагента', () => {
+    const values = {
+      start: '2026-05-01',
+      fee: { amount: 500_000, period: 'M' as const, from: '2026-11', only: true, fromStart: false },
+      off: { month: '2026-11', on: false },
+      own: { month: '2026-12', amount: 300_000 },
+    };
+    const row = {
+      id: E1,
+      name: 'ОсОО «Ала-Тоо»',
+      params: ['start', 'fee', 'off', 'own'] as ('start' | 'fee' | 'off' | 'own')[],
+      start: '2026-07-10',
+      tariff: null,
+      own: 500_000,
+      debt: { before: 12_000_000, after: 9_000_000 },
+    };
+    expect(rowLines(t, row, values).map(sp)).toEqual([
+      'Дата начала обслуживания: 10.07.2026 → 01.05.2026',
+      'Стоимость обслуживания: — → 5 000 сом в месяц с ноября 2026',
+      'Месяц без обслуживания: ноябрь 2026: обслуживание возвращено',
+      'Своя сумма за месяц: декабрь 2026: 5 000 сом → 3 000 сом',
+    ]);
+    // Параметр пропущен у контрагента — строки нет.
+    expect(rowLines(t, { ...row, params: ['fee'], tariff: 400_000 }, values).map(sp)).toEqual([
+      'Стоимость обслуживания: 4 000 сом → 5 000 сом в месяц с ноября 2026',
+    ]);
+    const debt = rowDebt(row);
+    expect([sp(debt!.from), sp(debt!.to)]).toEqual(['120 000,00', '90 000,00']);
+    expect(rowDebt({ ...row, debt: undefined })).toBeNull();
+  });
+
+  it('«Деньги»: рост, уменьшение, аванс, новый долг, срок досчитанного', () => {
+    const m = moneyTexts(t, { grow: 500_000, fall: 0, advance: 0, newDebt: 2, late: true });
+    expect({ ...m, grow: sp(m.grow) }).toEqual({
+      grow: 'долг вырастет на 5 000 сом',
+      fall: null,
+      advance: null,
+      none: null,
+      newDebt: 'Долг появится у 2 контрагентов',
+      late: t('cp.params.money.late'),
+    });
+    const none = moneyTexts(t, { grow: 0, fall: 0, advance: 0, newDebt: 1, late: false });
+    expect(none.none).toBe('Долг и аванс не меняются');
+    expect(none.newDebt).toBe('Долг появится у 1 контрагента');
+    expect(none.late).toBeNull();
+  });
+
+  it('«Пропускаются» у параметров оплаты: месяц, отчёт и дата в причине', () => {
+    const s = { id: E1, name: 'ИП Асанов' };
+    const lines = skippedLines(t, [
+      { ...s, param: 'fee', reason: 'has_rate' },
+      { ...s, param: 'fee', reason: 'month_early', month: '2026-07' },
+      { ...s, param: 'start', reason: 'start_paid', month: '2026-03' },
+      { ...s, param: 'start', reason: 'start_report', report: 'ЕН', date: '2026-04-15' },
+      { ...s, param: 'start', reason: 'start_limit', month: '2026-03' },
+      { ...s, param: 'start', reason: 'start_limit', date: '2026-04-15' },
+    ]).lines;
+    expect(lines.map(sp)).toEqual([
+      'ИП Асанов — Стоимость обслуживания: ставка уже есть',
+      'ИП Асанов — Стоимость обслуживания: месяц раньше допустимого: начисления с июля 2026',
+      'ИП Асанов — Дата начала обслуживания: Есть оплата обслуживания за март 2026: дата начала должна быть не позже этого месяца',
+      'ИП Асанов — Дата начала обслуживания: Отчёт «ЕН» сдан 15.04.2026: дата начала должна быть не позже',
+      'ИП Асанов — Дата начала обслуживания: Дата начала должна быть не позже месяца: март 2026',
+      'ИП Асанов — Дата начала обслуживания: Дата начала должна быть не позже 15.04.2026',
+    ]);
   });
 });

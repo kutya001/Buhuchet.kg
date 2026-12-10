@@ -632,6 +632,8 @@ export const CpBulkParamsResult = z.object({
     z.object({
       id: Uuid,
       name: z.string(),
+      /** Параметры со строкой «Было → станет», которые у него меняются. */
+      params: z.array(z.enum(CP_PARAMS)),
       start: IsoDate.optional(),
       tariff: Tyiyn.nullable().optional(),
       own: Tyiyn.optional(),

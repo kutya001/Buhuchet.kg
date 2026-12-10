@@ -356,7 +356,9 @@ describe.skipIf(!databaseAvailable())(
           apply: false,
         }),
       );
-      expect(plan.rows).toEqual([{ id: a, name: expect.any(String), start: '2026-07-10' }]);
+      expect(plan.rows).toEqual([
+        { id: a, name: expect.any(String), params: ['start'], start: '2026-07-10' },
+      ]);
       expect(plan.money).toBeNull();
       await ok(
         await post(acc, {

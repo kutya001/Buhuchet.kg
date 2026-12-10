@@ -41,7 +41,6 @@ import {
   type CpParamsPlan,
   type CpParamValues,
   type IsoDate,
-  type Translate,
 } from '@buhuchet/domain';
 import { CpBulkParamsRequest, CpBulkParamsResult } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
@@ -340,6 +339,7 @@ function feeSummary(
     return {
       id: x.id,
       name: x.name,
+      params: params.filter((p) => ROW_PARAMS.includes(p)),
       ...(params.includes('start') ? { start: f.start } : {}),
       ...(feeSeen && params.includes('fee')
         ? { tariff: f.tariffs.find((r) => r.from === values.fee!.from)?.amount ?? null }
