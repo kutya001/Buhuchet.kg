@@ -8,6 +8,7 @@ import {
   RecordChangedError,
   RecordNotFoundError,
   sentUploadKey,
+  type FileOrigin,
   type FileSourceKind,
   type ListQuery,
 } from '@buhuchet/domain';
@@ -55,6 +56,8 @@ export interface FileRecord {
   state: FileState;
   /** Скрыт со страницы контрагента (решение заказчика 06.11.2026). */
   pageHidden: boolean;
+  /** Откуда файл: `gdrive` — «С Google Диска» (доработки 08.12.2026, П4); пусто — обычная загрузка. */
+  origin: FileOrigin | null;
   /** Пользователь, который загрузил. */
   createdBy: string;
   /** Кто загрузил: краткое ФИО сотрудника. */
@@ -77,6 +80,7 @@ export const fileRecordColumns = {
   replacesId: files.replacesId,
   state: files.state,
   pageHidden: files.pageHidden,
+  origin: files.origin,
   createdBy: files.createdBy,
   createdByName: employees.shortName,
   createdAt: files.createdAt,
@@ -103,6 +107,8 @@ export interface NewFile {
   note?: string | null;
   /** Не показывать на странице контрагента (галочка окна «Загрузить файл» снята). */
   pageHidden?: boolean;
+  /** Взят кнопкой «С Google Диска» (доработки 08.12.2026, П4). */
+  origin?: FileOrigin | null;
   /** Загрузка-замена: файл, который она заменит. */
   replacesId?: string | null;
 }
@@ -244,6 +250,8 @@ export async function changeFile(
       contentType: upload.contentType,
       replacedAt: sql`now()`,
       replacedBy: sql`app.current_user_id()`,
+      // Новый файл — с компьютера («Заменить файл» без кнопки «С Google Диска»): отметки больше нет.
+      origin: null,
     };
   }
   await tx
@@ -680,6 +688,7 @@ function rowFields(parts: FileListParts) {
     contractorResponsible: contractors.responsibleEmployeeId,
     note: files.note,
     pageHidden: files.pageHidden,
+    origin: files.origin,
     createdBy: files.createdBy,
     createdByName: uploader.shortName,
     createdAt: files.createdAt,
@@ -724,6 +733,7 @@ export interface FileManagerRow {
   contractor: { id: string; name: string; responsibleEmployeeId: string | null } | null;
   note: string | null;
   pageHidden: boolean;
+  origin: FileOrigin | null;
   createdBy: string;
   uploadedBy: string | null;
   createdAt: Date;
@@ -755,6 +765,7 @@ function toRow(r: RowData): FileManagerRow {
       : null,
     note: (r.note as string | null) ?? null,
     pageHidden: r.pageHidden === true,
+    origin: (r.origin as FileOrigin | null) ?? null,
     createdBy: r.createdBy as string,
     uploadedBy: auditActorName(r.createdBy as string, r.createdByName as string | null),
     createdAt: r.createdAt as Date,

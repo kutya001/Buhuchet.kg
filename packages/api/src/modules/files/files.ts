@@ -249,6 +249,7 @@ function itemBody(
     page: filePageOf(file, record.contractor, subject, cppage),
     linked: false,
     canUnlink: false,
+    origin: file.origin,
     version: file.version,
   };
 }
@@ -281,6 +282,7 @@ function linkedItemBody(
     page: filePageOf(file, own?.contractor ?? null, subject, cppage),
     linked: true,
     canUnlink: canLinkTo(subject, kind, record),
+    origin: file.origin,
     version: file.version,
   };
 }
@@ -408,7 +410,15 @@ export const startUploadRoute = createRoute({
  */
 export function startUploadHandler(deps: ApiDeps): RouteHandler<typeof startUploadRoute, AppEnv> {
   return async (c) => {
-    const { source, name: rawName, size, contractorId = null, note, page } = c.req.valid('json');
+    const {
+      source,
+      name: rawName,
+      size,
+      contractorId = null,
+      note,
+      page,
+      origin,
+    } = c.req.valid('json');
     const problem = fileUploadProblem({ name: rawName, size });
     if (problem) apiFail(400, problem, FILE_MESSAGES[problem]);
     const name = rawName.trim();
@@ -445,6 +455,8 @@ export function startUploadHandler(deps: ApiDeps): RouteHandler<typeof startUplo
         note: cleanFileNote(note ?? '') || null,
         // Галочка «Показывать контрагенту на его странице» снята (только при «Странице контрагента»).
         pageHidden: page === false && features.cppage && record.contractor !== null,
+        // «С Google Диска» (доработки 08.12.2026, П4): только отметка; файл проверяется как любой другой.
+        origin: origin ?? null,
       });
     });
     // Срок — по настоящим часам: подпись хранилища ставит их же, а не часы демо-стенда (FIXED_NOW).
