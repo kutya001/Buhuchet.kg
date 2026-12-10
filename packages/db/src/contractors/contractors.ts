@@ -1534,6 +1534,8 @@ export async function updateContractor(
   redue?: { today: IsoDate; texts: RedueTexts },
   /** Сегодня — для срока сумм, досчитанных сдвигом даты начала раньше (доработки 10.12.2026, блок 2, п. 7). */
   feeToday?: IsoDate,
+  /** `bulk` — из окна «Изменить параметры» у выбранных: в истории — «массовое изменение». */
+  options: { bulk?: boolean } = {},
 ): Promise<{ redued: number }> {
   const current = await lockContractor(tx, id, scope);
   if (!current) throw new RecordNotFoundError('contractor', id);
@@ -1586,6 +1588,7 @@ export async function updateContractor(
       // У разового это «Дата первого обращения»: история называет дату так, как она звалась при правке.
       if (current.kind === 'oneoff') changes.push({ field: 'startKind', to: 'oneoff' });
     }
+    if (options.bulk) changes.push({ field: 'bulk', to: true });
   }
   await updateWithHistory(tx, {
     table: contractors,

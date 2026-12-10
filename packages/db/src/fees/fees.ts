@@ -51,6 +51,7 @@ import {
   type FeePaymentForm,
   type FeeToKind,
   type FirstMonthMode,
+  type HistoryChange,
   type IsoDate,
   type PaysTo,
   type Tariff,
@@ -65,7 +66,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
 import { createdByMe, replayed, requestBody } from '../request-key';
-import { writeHistory } from '../history';
+import { updateWithHistory, writeHistory } from '../history';
 import { somUnitText, type ListTexts } from '../list';
 import {
   banks,
@@ -454,6 +455,24 @@ export function feeSubjectsOf(tx: Tx, ids: readonly string[]): Promise<Map<strin
   return ids.length ? feeSubjects(tx, ids) : Promise.resolve(new Map());
 }
 
+/**
+ * Контрагенты с оплатами по id — «Деньги» окна «Изменить параметры» у выбранных (доработки 10.12.2026, блок 1,
+ * пункт 4). Область проверяет вызывающий.
+ */
+export async function feeSubjectsWithPayments(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<Map<string, { subject: FeeSubject; payments: FeePaymentRow[] }>> {
+  if (ids.length === 0) return new Map();
+  const [subjects, payments] = await Promise.all([feeSubjects(tx, ids), feePaymentsOf(tx, ids)]);
+  return new Map(
+    [...subjects].map(([id, subject]) => [id, { subject, payments: payments.get(id) ?? [] }]),
+  );
+}
+
+/** Пометка записи истории «массовое изменение» (окно «Изменить параметры» у выбранных). */
+const bulkMark = (bulk?: boolean): HistoryChange[] => (bulk ? [{ field: 'bulk', to: true }] : []);
+
 /** Поле таблицы долгов `fd` — для столбца, фильтра и плашки списка контрагентов. */
 export const FEE_DEBT = {
   id: sql.raw('"fd"."id"'),
@@ -738,7 +757,7 @@ export async function addTariff(
   tx: Tx,
   contractorId: string,
   input: TariffInput,
-  ctx: { today: IsoDate; scope: SQL | undefined },
+  ctx: { today: IsoDate; scope: SQL | undefined; bulk?: boolean },
 ): Promise<TariffSavedResult> {
   const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
   // У архивного ставку внести можно, как в прототипе (`tariffDlg` — по одному праву); начислений по ней
@@ -867,6 +886,7 @@ export async function addTariff(
         ? [{ field: 'feeFromStart', from: false, to: dateOfMonth(monthOf(subject.start)) }]
         : []),
       { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
+      ...bulkMark(ctx.bulk),
     ],
     ...(reason ? { reason } : {}),
     contractorId,
@@ -1024,7 +1044,13 @@ export async function markFeeOff(
   tx: Tx,
   contractorId: string,
   input: { months: readonly { month: YearMonth; on: boolean }[]; reason: string },
-  ctx: { today: IsoDate; scope: SQL | undefined; texts: FeeOffTexts; preview?: boolean },
+  ctx: {
+    today: IsoDate;
+    scope: SQL | undefined;
+    texts: FeeOffTexts;
+    preview?: boolean;
+    bulk?: boolean;
+  },
 ): Promise<FeeOffResult> {
   const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
   // Расчёт до «Сохранить» откатывается: причина ему не нужна, а база без неё строку не примет.
@@ -1104,6 +1130,7 @@ export async function markFeeOff(
         },
       },
       { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
+      ...bulkMark(ctx.bulk),
     ],
     reason,
     contractorId,
@@ -1123,13 +1150,14 @@ export async function markFeeOff(
  * `feeOwnDlg`): начисление месяца равно своей сумме (0 — за месяц не платит, а отчёты сдаём), смена ставки
  * месяц не пересчитывает; записанные оплаты не меняются — излишек становится авансом, недостающее — долгом.
  * `amount` null — сумма снова по ставке. `version` — версия своей суммы месяца, которую видело окно (null —
- * её не было): не совпала — 409 «запись изменена».
+ * её не было): не совпала — 409 «запись изменена»; не передана — без проверки («Изменить параметры» у
+ * выбранных считает по данным под блокировкой).
  */
 export async function markFeeOwn(
   tx: Tx,
   contractorId: string,
-  input: { month: YearMonth; amount: Tyiyn | null; reason: string; version: number | null },
-  ctx: { today: IsoDate; scope: SQL | undefined },
+  input: { month: YearMonth; amount: Tyiyn | null; reason: string; version?: number | null },
+  ctx: { today: IsoDate; scope: SQL | undefined; bulk?: boolean },
 ): Promise<{ changed: boolean; debtDelta: Tyiyn }> {
   const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
   const reason = feeMarkReason(input.reason);
@@ -1149,7 +1177,7 @@ export async function markFeeOwn(
       ),
     );
   const own = existing?.kind === 'own' ? existing : null;
-  if ((own?.version ?? null) !== input.version)
+  if (input.version !== undefined && (own?.version ?? null) !== input.version)
     throw new RecordChangedError(
       'contractor_fee_month',
       own?.id ?? contractorId,
@@ -1213,11 +1241,45 @@ export async function markFeeOwn(
         to: { month: input.month, amount: input.amount, rate: byRate },
       },
       { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
+      ...bulkMark(ctx.bulk),
     ],
     reason,
     contractorId,
   });
   return { changed: true, debtDelta: impact.debtAfter - impact.debtBefore };
+}
+
+/**
+ * «Первый неполный месяц» из окна «Изменить параметры» у выбранных (доработки 10.12.2026, блок 1, пункт 4;
+ * прототип v202 `cpFeeDefs` `first`): правило контрагента; досчитанное за месяц, чей срок оплаты прошёл, получает
+ * срок «ближайший день оплаты», в истории — «было → стало» и долг. Кому правило можно менять, решает
+ * `cpFeeParamSkip`. То же правило — без изменений.
+ */
+export async function setFeeFirstMonth(
+  tx: Tx,
+  contractorId: string,
+  mode: FirstMonthMode,
+  ctx: { today: IsoDate; scope: SQL | undefined; bulk?: boolean },
+): Promise<boolean> {
+  const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
+  if (subject.firstMonth === mode) return false;
+  const impact = feeImpact(subject, [{ type: 'firstMonth', mode }], payments, ctx.today);
+  await updateWithHistory(tx, {
+    table: contractors,
+    entity: 'contractor',
+    id: contractorId,
+    version: subject.version,
+    patch: { firstMonthMode: mode },
+    contractorId,
+    changes: [
+      ...(impact.debtAfter !== impact.debtBefore
+        ? [{ field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter }]
+        : []),
+      ...bulkMark(ctx.bulk),
+    ],
+  });
+  await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
+  return true;
 }
 
 /* ───────────── «Изменить ставку обслуживания» (прототип v86 `tariffEditDlg`) ───────────── */

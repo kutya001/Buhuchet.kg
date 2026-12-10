@@ -365,6 +365,58 @@ describe('история контрагента', () => {
     );
   });
 
+  it('«Изменить параметры» у выбранных, параметры оплаты (доработки 10.12.2026, блок 1, пункт 4; прототип v202 `cpFeeDefs` `run`): пометка «массовое изменение» у ставки, первый месяц и день оплаты «было → стало»', () => {
+    const text = (e: Partial<Entry>) => plain(contractorHistoryText(t, entry(e), names));
+    const bulk = { field: 'bulk', to: true };
+    expect(
+      text({
+        reason: 'Ставку забыли',
+        changes: [
+          {
+            field: 'tariffAdded',
+            to: { amount: 500_000, period: 'M', validFrom: '2026-08-01', note: '', back: true },
+          },
+          { field: 'feeDebt', from: 0, to: 1_500_000 },
+          bulk,
+        ],
+      }),
+    ).toBe(
+      'Новая ставка 5 000 сом в месяц с августа 2026 (задним числом). Причина: Ставку забыли. ' +
+        'Долг за обслуживание: 0 сом → 15 000 сом · массовое изменение',
+    );
+    expect(
+      text({
+        changes: [
+          { field: 'firstMonthMode', from: 'full', to: 'next' },
+          { field: 'feeDebt', from: 12_000_000, to: 9_000_000 },
+          bulk,
+        ],
+      }),
+    ).toBe(
+      'Первый неполный месяц: Полный месяц → Со следующего месяца. Долг за обслуживание: ' +
+        '120 000 сом → 90 000 сом · массовое изменение',
+    );
+    expect(text({ changes: [{ field: 'feeDay', from: 15, to: 20 }, bulk] })).toBe(
+      'День оплаты обслуживания: 15 → 20 · массовое изменение',
+    );
+    expect(
+      text({
+        reason: 'Каникулы',
+        changes: [
+          {
+            field: 'feeOff',
+            to: { on: ['2026-09'], off: [], notRequired: 0, cancelled: 0, restored: 0 },
+          },
+          { field: 'feeDebt', from: 12_000_000, to: 9_000_000 },
+          bulk,
+        ],
+      }),
+    ).toBe(
+      'сентябрь 2026 — без обслуживания. Причина: Каникулы. Долг за обслуживание: 120 000 сом → ' +
+        '90 000 сом · массовое изменение',
+    );
+  });
+
   it('ставка с прошлых месяцев (доработки 10.12.2026, блок 2, пункт 8; прототип v202 `feeRateDlg`, `tariffEditDlg`): «(задним числом)», галочка, причина и долг «было → стало»', () => {
     const text = (e: Partial<Entry>) => plain(contractorHistoryText(t, entry(e), names));
     const debt = { field: 'feeDebt', from: 0, to: 1_000_000 };

@@ -228,6 +228,8 @@ function rateChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): str
   if (!debt || typeof debt.from !== 'number' || typeof debt.to !== 'number') return null;
   const added = e.changes.find((c) => c.field === 'tariffAdded');
   const edited = e.changes.find((c) => c.field === 'tariffEdited');
+  // Долг без ставки (первый неполный месяц из «Изменить параметры») — строкой своего поля.
+  if (!added && !edited) return null;
   const rate = edited ? rateEditedText(t, edited.from, edited.to) : '';
   const pre = e.changes.find((c) => c.field === 'feeFromStart');
   const preText =
@@ -337,6 +339,7 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
   // Исправление даты начала (прототип cpSetStart): одной строкой с причиной; у разового — «первого обращения».
   const startReason = e.changes.find((c) => c.field === 'startReason')?.to;
   const oneoff = e.changes.find((c) => c.field === 'startKind')?.to === 'oneoff';
+  const first = e.changes.some((c) => c.field === 'firstMonthMode');
   for (const c of e.changes) {
     switch (c.field) {
       case 'startDate':
@@ -367,8 +370,35 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
       case 'startKind':
         break;
       case 'feeDebt':
-        // Долг — частью строки ставки, отметки месяца или даты начала; одна запись без них — не строка.
-        if (typeof startReason !== 'string') rest.push(c);
+        // Долг — частью строки ставки, отметки месяца, даты начала или первого месяца; одна запись без них —
+        // не строка.
+        if (typeof startReason !== 'string' && !first) rest.push(c);
+        break;
+      // «Изменить параметры» у выбранных (доработки 10.12.2026, блок 1, пункт 4; прототип v202 `cpFeeDefs`
+      // `run`): «Первый неполный месяц: Полный месяц → Пропорционально дням», «День оплаты обслуживания: 1 → 15».
+      case 'firstMonthMode': {
+        const mode = (v: unknown) =>
+          v === 'full' || v === 'prorate' || v === 'next' ? t(`cp.form.first.${v}`) : '—';
+        const text = t('cp.hist.first_month', { from: mode(c.from), to: mode(c.to) });
+        const debt = e.changes.find((x) => x.field === 'feeDebt');
+        lines.push(
+          debt && typeof debt.from === 'number' && typeof debt.to === 'number'
+            ? t('fee.hist.debt', {
+                text,
+                from: formatSomWithUnit(debt.from),
+                to: formatSomWithUnit(debt.to),
+              })
+            : text,
+        );
+        break;
+      }
+      case 'feeDay':
+        lines.push(
+          t('cp.hist.fee_day', {
+            from: typeof c.from === 'number' ? c.from : '—',
+            to: typeof c.to === 'number' ? c.to : '—',
+          }),
+        );
         break;
       case 'responsibleEmployeeId':
         lines.push(
@@ -626,9 +656,10 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
   let lines: string[];
   switch (e.entity) {
     case 'contractor': {
-      // Правка и удаление ставки — с причиной в тексте, как в прототипе (`log('cp', …)`).
+      // Правка и удаление ставки — с причиной в тексте, как в прототипе (`log('cp', …)`); из «Изменить
+      // параметры» у выбранных — с пометкой «массовое изменение».
       const tariff = tariffChangeText(t, e);
-      if (tariff) return tariff;
+      if (tariff) return bulkOf(e) ? t('cp.hist.bulk', { text: tariff }) : tariff;
       lines = e.changes.length || e.action !== 'update' ? contractorLines(t, e, names) : [];
       break;
     }
@@ -704,14 +735,15 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
       lines = [];
   }
   const joined = lines.filter(Boolean).join('; ');
-  // «Изменить параметры» у выбранных (прототип v189: `log(…, ' · массовое изменение')`): поле `bulk`.
-  const bulk =
-    (e.entity === 'contractor' || e.entity === 'contractor_page') &&
-    e.changes.some((c) => c.field === 'bulk' && c.to === true);
+  const bulk = (e.entity === 'contractor' || e.entity === 'contractor_page') && bulkOf(e);
   const text = joined && bulk ? t('cp.hist.bulk', { text: joined }) : joined;
   if (!e.reason) return text || t('cp.hist.update');
   return text ? `${text} (${e.reason})` : e.reason;
 }
+
+/** «Изменить параметры» у выбранных (прототип v189: `log(…, ' · массовое изменение')`): поле `bulk`. */
+const bulkOf = (e: Pick<Entry, 'changes'>) =>
+  e.changes.some((c) => c.field === 'bulk' && c.to === true);
 
 /** Запись ленты «История»: дата и время по Бишкеку, что произошло, кто. */
 export function contractorHistoryItem(t: Translate, e: Entry, names: Names): TimelineItem {

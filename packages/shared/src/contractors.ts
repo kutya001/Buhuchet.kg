@@ -6,8 +6,12 @@ import {
   CP_PARAMS_MAX,
   CONTRACTOR_TEXT_MAX,
   FEE_DAY_MAX,
+  FEE_MARK_REASON_MAX,
   FEE_DAY_MIN,
   FIRST_MONTH_MODES,
+  MONEY_AMOUNT_MAX,
+  MONEY_NOTE_MAX,
+  OP_REASON_MAX,
   PAYS_TO,
   SERVICE_STATUSES,
   SOCFUND_PAYS,
@@ -537,6 +541,22 @@ export type AssignContractorsResult = z.infer<typeof AssignContractorsResult>;
  * `cpParamsDlg`): значения окна (нет параметра — «Не менять»), «Приостановить с месяца» и `apply` —
  * записать (без него — только «Что изменится»).
  */
+/** Месяц параметров оплаты: `ГГГГ-ММ` не раньше 2000 года. */
+const ParamMonth = YearMonth.refine((m) => m >= '2000-01', 'Месяц — ГГГГ-ММ');
+/** Сумма параметров оплаты: 0 или больше, не больше предела денег. */
+const ParamAmount = Tyiyn.refine((v) => v >= 0 && v <= MONEY_AMOUNT_MAX, 'Неверная сумма');
+
+/**
+ * Причина окна «Изменить параметры» — одна на всех выбранных (доработки 10.12.2026, блок 1, пункт 4): не
+ * длиннее причины даты начала, ставки и отметки месяца.
+ */
+export const CP_PARAMS_REASON_MAX = Math.min(
+  START_REASON_MAX,
+  FEE_MARK_REASON_MAX,
+  OP_REASON_MAX,
+  MONEY_NOTE_MAX,
+);
+
 export const CpBulkParamsRequest = z
   .strictObject({
     ids: z
@@ -553,17 +573,34 @@ export const CpBulkParamsRequest = z
         page: z.enum(['on', 'off']).optional(),
         svc: z.enum(['pause', 'resume']).optional(),
         resp: Uuid.optional(),
+        // Параметры оплаты (доработки 10.12.2026, блок 1, пункт 4; прототип v202 `cpFeeDefs`).
+        start: IsoDate.optional(),
+        fee: z
+          .strictObject({
+            amount: ParamAmount,
+            period: z.enum(TARIFF_PERIODS),
+            from: ParamMonth,
+            only: z.boolean(),
+            fromStart: z.boolean(),
+          })
+          .optional(),
+        first: z.enum(FIRST_MONTH_MODES).optional(),
+        fday: z.number().int().min(FEE_DAY_MIN).max(FEE_DAY_MAX).optional(),
+        off: z.strictObject({ month: ParamMonth, on: z.boolean() }).optional(),
+        own: z.strictObject({ month: ParamMonth, amount: ParamAmount.nullable() }).optional(),
       })
       .refine((v) => Object.values(v).some((x) => x !== undefined), 'Выберите, что изменить'),
     /** «Приостановить с месяца» — только у «Обслуживание: приостановить». */
     month: YearMonth.optional(),
+    /** «Причина» — одна на всех выбранных; обязательна, когда меняются деньги за прошлое или дата начала. */
+    reason: z.string().trim().max(CP_PARAMS_REASON_MAX).default(''),
     apply: z.boolean(),
   })
   .refine((b) => b.values.svc !== 'pause' || b.month !== undefined, {
     path: ['month'],
     message: 'Месяц приостановки',
   });
-export type CpBulkParamsRequest = z.infer<typeof CpBulkParamsRequest>;
+export type CpBulkParamsRequest = z.input<typeof CpBulkParamsRequest>;
 
 /**
  * «Что изменится» и итог: сколько выбрано, скольким контрагентам что-то изменится (изменилось — у
@@ -579,8 +616,43 @@ export const CpBulkParamsResult = z.object({
       name: z.string(),
       param: z.enum(CP_PARAMS),
       reason: z.enum(CP_PARAM_SKIPS),
+      /** Подстановки текста пропуска параметров оплаты: месяц, отчёт и дата его сдачи. */
+      month: YearMonth.optional(),
+      report: z.string().optional(),
+      date: IsoDate.optional(),
     }),
   ),
+  /**
+   * «По контрагентам» (доработки 10.12.2026, блок 1, пункт 4; прототип v202 `rowsM`): первые 200 контрагентов,
+   * у которых меняются дата начала, ставка, месяц без обслуживания или своя сумма, — что было: дата начала,
+   * ставка с выбранного месяца (null — её не было), начисление месяца своей суммы; долг за обслуживание до и
+   * после. Суммы — только тому, кто видит плату за обслуживание.
+   */
+  rows: z.array(
+    z.object({
+      id: Uuid,
+      name: z.string(),
+      start: IsoDate.optional(),
+      tariff: Tyiyn.nullable().optional(),
+      own: Tyiyn.optional(),
+      debt: z.object({ before: Tyiyn, after: Tyiyn }).optional(),
+    }),
+  ),
+  /** Сколько всего контрагентов в «По контрагентам». */
+  rowsTotal: z.number().int().nonnegative(),
+  /**
+   * «Деньги» (прототип `grow`, `fall`, `adv`, `nd`): у «Далее» с параметрами, которые меняют начисления, — тому,
+   * кто видит плату за обслуживание; иначе null.
+   */
+  money: z
+    .object({
+      grow: Tyiyn,
+      fall: Tyiyn,
+      advance: Tyiyn,
+      newDebt: z.number().int().nonnegative(),
+      late: z.boolean(),
+    })
+    .nullable(),
   applied: z.boolean(),
 });
 export type CpBulkParamsResult = z.infer<typeof CpBulkParamsResult>;
