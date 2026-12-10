@@ -41,7 +41,6 @@ import {
   type KeyValueItem,
   type TimelineItem,
   FormFooter,
-  FilesPickInput,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useId, useState } from 'react';
@@ -69,6 +68,7 @@ import {
   usePaymentsRefresh,
 } from './projects-data';
 import { useRequestKey } from '../money/request-key';
+import { AttachFilesInput } from '../files/gdrive';
 
 /*
  * Оплаты по проекту — транши (задача 2.26, часть 2; ТЗ «Оплата по проекту траншами», «Окно оплаты»;
@@ -576,7 +576,7 @@ export function ProjectPayDialog({
                     picked={links}
                     onChange={setLinks}
                   />
-                  <FilesPickInput
+                  <AttachFilesInput
                     attr="data-pt-files"
                     control={control}
                     onPick={(files) => {
@@ -1159,7 +1159,7 @@ export function ProjectPaymentEditDialog({
               error={errors.files}
             >
               {(control) => (
-                <FilesPickInput
+                <AttachFilesInput
                   attr="data-pt-files"
                   control={control}
                   onPick={(files) => {

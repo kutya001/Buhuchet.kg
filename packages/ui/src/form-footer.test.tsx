@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { buttonClass } from './button';
-import { FilesPickInput, FormFooter, runOnce } from './form-footer';
+import { FormFooter, runOnce } from './form-footer';
 
 // Общие части денежных окон (аудит 06.12, Н-5): одна защита от двойного нажатия на все окна.
 
@@ -74,15 +74,5 @@ describe('нижняя строка денежного окна', () => {
     expect(runOnce(running, false, onOk)).toBe(true);
     expect(runOnce(running, false, onOk)).toBe(true);
     expect(calls).toBe(2);
-  });
-
-  it('выбор файлов: несколько файлов и атрибут для тестов', () => {
-    const html = renderToStaticMarkup(
-      <FilesPickInput control={{ id: 'f1' }} attr="data-money-files" onPick={noop} />,
-    );
-    expect(html).toContain('type="file"');
-    expect(html).toContain('multiple=""');
-    expect(html).toContain('id="f1"');
-    expect(html).toContain('data-money-files=""');
   });
 });

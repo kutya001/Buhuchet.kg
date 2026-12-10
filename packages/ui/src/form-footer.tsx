@@ -2,7 +2,6 @@
 
 import { useRef } from 'react';
 import { buttonClass } from './button';
-import { inputClass } from './form';
 import { Icon } from './icon';
 import type { IconName } from './icons';
 
@@ -77,28 +76,5 @@ export function FormFooter({
         {label}
       </button>
     </>
-  );
-}
-
-/** Выбор нескольких файлов в поле формы (`control` — от `Field`). */
-export function FilesPickInput({
-  control,
-  onPick,
-  attr,
-}: {
-  control: object;
-  onPick: (files: File[]) => void;
-  /** Атрибут поля для тестов, например `data-money-files`. */
-  attr?: `data-${string}`;
-}) {
-  return (
-    <input
-      {...control}
-      {...(attr ? { [attr]: '' } : {})}
-      type="file"
-      multiple
-      className={inputClass({ file: true })}
-      onChange={(e) => onPick([...(e.target.files ?? [])])}
-    />
   );
 }

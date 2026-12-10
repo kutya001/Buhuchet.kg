@@ -36,7 +36,7 @@ export {
   type WindowLabels,
 } from './modal';
 export { EXIT_MS, motionOff, useFadeAway } from './fade-away';
-export { FilesPickInput, FormFooter } from './form-footer';
+export { FormFooter } from './form-footer';
 export { FloatingPanel } from './floating';
 export { Fold, FormMore } from './fold';
 export {

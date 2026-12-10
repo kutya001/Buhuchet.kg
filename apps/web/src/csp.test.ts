@@ -37,6 +37,10 @@ describe('CSP в режиме наблюдения', () => {
     expect(policy).toContain('report-uri /api/csp-report');
     expect(policy).toContain('report-to csp');
     expect(policy).not.toContain("'unsafe-eval'");
+    // Google Диск (доработки 08.12.2026, П5): из чужих рамок — только окно выбора и вход Google.
+    expect(policy).toContain(
+      "frame-src 'self' blob: https://docs.google.com https://accounts.google.com;",
+    );
   });
 
   it('Zod в браузере — без new Function: строка в <head> включает jitless до его скриптов', () => {
@@ -63,7 +67,14 @@ describe('CSP в режиме наблюдения', () => {
   });
 
   it('берёт страницы сайта; не трогает API, файлы, демо-версию и «Задать пароль»', () => {
-    for (const path of ['/', '/login', '/app', '/app/reports/week', '/buhgalter-plyus/inn/123'])
+    for (const path of [
+      '/',
+      '/login',
+      '/privacy',
+      '/app',
+      '/app/reports/week',
+      '/buhgalter-plyus/inn/123',
+    ])
       expect(matched(path), path).toBe(true);
     for (const path of [
       '/api/health',

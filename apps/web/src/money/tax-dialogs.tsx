@@ -28,7 +28,6 @@ import {
   RecordChangedNotice,
   useToast,
   FormFooter,
-  FilesPickInput,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
@@ -49,6 +48,7 @@ import {
 } from './tax-data';
 import { useRequestKey } from './request-key';
 import { fieldOf, todayBishkek } from './payment-dialog';
+import { AttachFilesInput } from '../files/gdrive';
 export { PaymentDialog } from './payment-dialog';
 
 /*
@@ -852,7 +852,7 @@ function ReceiptModal({
                       }}
                     />
                   ) : null}
-                  <FilesPickInput
+                  <AttachFilesInput
                     attr="data-money-files"
                     control={control}
                     onPick={(f) => {

@@ -63,6 +63,12 @@ export function fileColumns(t: Translate, cppage = false): GridColumn<FileManage
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <Icon name="file" size="sm" className="shrink-0 text-muted" />
           <span className="truncate font-semibold">{r.name}</span>
+          {/* Доработки 08.12.2026, П4: отметка «С Google Диска» (прототип v203 `gdMark`). */}
+          {r.origin === 'gdrive' ? (
+            <Tag icon="cloud" title={t('files.gd.mark_hint')}>
+              {t('files.gd.mark')}
+            </Tag>
+          ) : null}
         </span>
       ),
     },

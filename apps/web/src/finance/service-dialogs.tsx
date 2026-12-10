@@ -31,7 +31,6 @@ import {
   RecordChangedNotice,
   useToast,
   FormFooter,
-  FilesPickInput,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
@@ -60,6 +59,7 @@ import {
   serviceFormQuery,
 } from './service-data';
 import { useRequestKey } from '../money/request-key';
+import { AttachFilesInput } from '../files/gdrive';
 
 /*
  * Окна разовой услуги (задача 2.22; ТЗ «Финансовые операции по контрагентам» → «Ручная операция
@@ -458,7 +458,7 @@ function ServiceModal({
             {canUpload ? (
               <Field id={`${id}-files`} label={t('fin.svc.files')} full error={errors.files}>
                 {(control) => (
-                  <FilesPickInput
+                  <AttachFilesInput
                     attr="data-svc-files"
                     control={control}
                     onPick={(files) => {
@@ -634,7 +634,7 @@ export function ServicePayDialog({
                     picked={links}
                     onChange={setLinks}
                   />
-                  <FilesPickInput
+                  <AttachFilesInput
                     attr="data-svc-files"
                     control={control}
                     onPick={(files) => {
@@ -932,7 +932,7 @@ export function ServicePaymentEditDialog({
               error={errors.files}
             >
               {(control) => (
-                <FilesPickInput
+                <AttachFilesInput
                   attr="data-svc-files"
                   control={control}
                   onPick={(files) => {

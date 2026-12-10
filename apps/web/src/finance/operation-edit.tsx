@@ -27,6 +27,7 @@ import { pickedMoneyFilesProblem, uploadMoneyFiles } from '../money/tax-data';
 import { useShell } from '../shell/context';
 import { reasonNeeded, type ChangedPart } from './edit-reason';
 import { editOperation, operationEditFormQuery } from './journal-data';
+import { AttachFilesInput } from '../files/gdrive';
 
 /*
  * «Изменить: …» операции по счёту контрагента (задача 2.22; ТЗ «Финансовые операции по контрагентам»
@@ -356,14 +357,11 @@ function EditModal({
                 error={errors.files}
               >
                 {(control) => (
-                  <input
-                    {...control}
-                    type="file"
-                    multiple
-                    data-fin-files=""
-                    className={inputClass({ file: true })}
-                    onChange={(e) => {
-                      setPicked([...(e.target.files ?? [])]);
+                  <AttachFilesInput
+                    control={control}
+                    attr="data-fin-files"
+                    onPick={(files) => {
+                      setPicked(files);
                       setErrors((x) => ({ ...x, files: undefined }));
                     }}
                   />

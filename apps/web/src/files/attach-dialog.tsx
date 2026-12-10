@@ -5,6 +5,8 @@ import { buttonClass, Field, FormGrid, Icon, inputClass, Modal, Note } from '@bu
 import { useId, useState } from 'react';
 import { useErrorText, useT } from '../l10n/provider';
 import { fileMeta, pickedFilesProblem } from './files-data';
+import { GdriveMark } from './gdrive';
+import { isGdriveFile } from './gdrive-mark';
 
 /** Поле «Примечание» к файлу (прототип v95 `.f-note-i`): необязательное, в несколько строк. */
 export function FileNoteInput({
@@ -93,7 +95,12 @@ function AttachForm({
             >
               <Icon name="file" className="flex-none text-muted" />
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px] font-semibold text-ink">{f.name}</div>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="min-w-0 truncate text-[13px] font-semibold text-ink">
+                    {f.name}
+                  </span>
+                  {isGdriveFile(f) ? <GdriveMark /> : null}
+                </div>
                 <div className="truncate text-xs text-faint">{fileMeta(t, f.name, f.size)}</div>
               </div>
             </li>

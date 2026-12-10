@@ -1,5 +1,6 @@
 import {
   FILE_LINK_SOURCE_KINDS,
+  FILE_ORIGINS,
   FILE_MAX_BYTES,
   FILE_NAME_MAX_LENGTH,
   SENT_FILE_COMMENT_MAX,
@@ -93,6 +94,11 @@ export const files = pgTable(
      * у контрагента — `c.pgHide`; здесь — у самого файла, чтобы файл с тем же именем не прятался).
      */
     pageHidden: boolean('page_hidden').notNull().default(false),
+    /**
+     * Откуда файл (доработки 08.12.2026, П4): `gdrive` — копия файла, взятого кнопкой «С Google Диска»;
+     * пусто — с компьютера, принят от контрагента или из Telegram. После «Заменить файл» — пусто.
+     */
+    origin: text('origin', { enum: FILE_ORIGINS }),
     /** Кто загрузил — пользователь запроса (политика `files_insert_guard`). */
     createdBy: uuid('created_by')
       .notNull()
@@ -114,6 +120,10 @@ export const files = pgTable(
     }).onDelete('restrict'),
     check('files_source_kind_check', sql`${t.sourceKind} ~ '^[a-z_]{1,40}$'`),
     check('files_state_check', sql`${t.state} in ('pending', 'ready', 'deleted')`),
+    check(
+      'files_origin_check',
+      sql`${t.origin} is null or ${t.origin} in (${oneOf(FILE_ORIGINS)})`,
+    ),
     check('files_size_check', sql`${t.sizeBytes} between 0 and ${sql.raw(String(FILE_MAX_BYTES))}`),
     check(
       'files_name_check',

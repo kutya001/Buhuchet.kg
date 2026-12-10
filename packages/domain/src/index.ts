@@ -141,6 +141,7 @@ export * from './kpi/tax';
 export * from './files/admin-files';
 export * from './files/content';
 export * from './files/files';
+export * from './files/gdrive';
 export * from './files/manager';
 export * from './files/sent-files';
 export * from './files/sent';

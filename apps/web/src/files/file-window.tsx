@@ -10,10 +10,10 @@ import {
   FormGrid,
   Hint,
   Icon,
-  inputClass,
   KeyValues,
   linkButtonClass,
   Modal,
+  Tag,
   type KeyValueItem,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -27,6 +27,7 @@ import { fileKindIcon, fileKindText } from './file-columns';
 import { fileLinkText, fileSourceWithLinks } from './file-links';
 import { FileViewer } from './file-viewer';
 import { formContractorsQuery } from './files-data';
+import { AttachFilesInput } from './gdrive';
 
 /** Байты файла для окна просмотра: подписанная ссылка хранилища на 15 минут (право «Просматривать файлы»). */
 export async function fileBytesUrl(id: string): Promise<string> {
@@ -162,7 +163,24 @@ function fileInfoItems(
 ): KeyValueItem[] {
   const replacedAt = file.replaced ? new Date(file.replaced.at) : null;
   return [
-    { id: 'kind', label: t('files.window.kind'), value: fileKindText(t, file.kind) },
+    {
+      id: 'kind',
+      label: t('files.window.kind'),
+      // Отметка «С Google Диска» — в строке «Откуда» (доработки 08.12.2026, П4; прототип v203 `openFile`).
+      value: (
+        <span data-file-window-kind="">
+          {fileKindText(t, file.kind)}
+          {file.origin === 'gdrive' ? (
+            <>
+              {' '}
+              <Tag icon="cloud" title={t('files.gd.mark_hint')}>
+                {t('files.gd.mark')}
+              </Tag>
+            </>
+          ) : null}
+        </span>
+      ),
+    },
     {
       id: 'src',
       label: t('files.window.src'),
@@ -307,14 +325,11 @@ export function UploadDialog({
       <FormGrid>
         <Field id={`${id}-files`} label={t('files.upload.files')} required full error={error}>
           {(control) => (
-            <input
-              {...control}
-              type="file"
-              multiple
-              data-files-upload-input=""
-              className={inputClass()}
-              onChange={(e) => {
-                setFiles([...(e.target.files ?? [])]);
+            <AttachFilesInput
+              control={control}
+              attr="data-files-upload-input"
+              onPick={(picked) => {
+                setFiles(picked);
                 setError(undefined);
               }}
             />

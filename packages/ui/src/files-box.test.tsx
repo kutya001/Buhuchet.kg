@@ -158,4 +158,17 @@ describe('блок «Файлы» (прототип filesBox)', () => {
     // Без обработчика — прежняя строка без кнопки.
     expect(render()).not.toContain('data-file-open');
   });
+  it('отметка «С Google Диска» у названия и своя кнопка после «Прикрепить» — только с правом прикреплять (доработки 08.12.2026, П1, П4)', () => {
+    const mark = { label: 'С Google Диска', title: 'Файл взят с Google Диска' };
+    const html = render({
+      items: [{ ...items[0]!, mark }, items[1]!],
+      extra: <button data-gdrive="">С Google Диска</button>,
+    });
+    expect(html.match(/data-tag=""/g)).toHaveLength(1);
+    expect(html).toContain('title="Файл взят с Google Диска"');
+    expect(html.indexOf('data-gdrive')).toBeGreaterThan(html.indexOf('data-files-input'));
+    expect(
+      render({ canUpload: false, extra: <button data-gdrive="">С Google Диска</button> }),
+    ).not.toContain('data-gdrive');
+  });
 });

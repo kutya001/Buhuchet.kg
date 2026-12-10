@@ -20,6 +20,7 @@ import {
   startUploadHandler,
   startUploadRoute,
 } from './files';
+import { gdrivePickerHandler, gdrivePickerRoute } from './gdrive';
 import {
   exportManagerHandler,
   exportManagerRoute,
@@ -107,6 +108,8 @@ export function filesModule(deps: ApiDeps) {
       .openapi(linkableRoute, linkableHandler(deps))
       .openapi(linkAddRoute, linkAddHandler(deps))
       .openapi(unlinkRoute, unlinkHandler(deps))
+      // Google Диск (доработки 08.12.2026) — раньше `/files/{id}`: «gdrive» — не номер файла.
+      .openapi(gdrivePickerRoute, gdrivePickerHandler(deps))
       .openapi(listFilesRoute, listFilesHandler(deps))
       .openapi(startUploadRoute, startUploadHandler(deps))
       .openapi(completeUploadRoute, completeUploadHandler(deps))

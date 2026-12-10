@@ -19,6 +19,7 @@ import { AttachDialog } from '../files/attach-dialog';
 import { FileEditDialog } from '../files/file-edit-dialog';
 import { windowFiles } from '../files/file-viewer';
 import { FileWindow } from '../files/file-window';
+import { GdriveButton, GdriveMark } from '../files/gdrive';
 import { fileKindText, filePageText } from '../files/file-columns';
 import { useFileDelete, useFileLinkOpen } from '../files/file-link-open';
 import { fileAlsoText, fileSourceWithLinks } from '../files/file-links';
@@ -121,6 +122,8 @@ export function ContractorFilesTab({
         <Icon name="clip" size="sm" />
         {t('cp.files.attach')}
       </button>
+      {/* «С Google Диска» рядом (доработки 08.12.2026, П1): выбранные файлы — в то же окно «Прикрепить файл». */}
+      <GdriveButton onPick={setPicked} />
       <input
         ref={input}
         type="file"
@@ -175,6 +178,7 @@ export function ContractorFilesTab({
                       <span className="inline-flex items-center gap-1.5">
                         <Icon name="file" size="sm" />
                         {f.name}
+                        {f.origin === 'gdrive' ? <GdriveMark /> : null}
                       </span>
                       {f.note ? (
                         <div

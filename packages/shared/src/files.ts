@@ -1,3 +1,4 @@
+import { FILE_ORIGINS } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, RecordVersion, Uuid } from './common';
 import { listPageSchema } from './list';
@@ -16,6 +17,18 @@ export type FileSource = z.infer<typeof FileSource>;
 
 /** Запрос файлов записи: `?kind=…&id=…` (без `id` — запись без номера). */
 export const FileSourceQuery = z.strictObject({ kind: FileSourceKind, id: Uuid.optional() });
+
+/** Откуда файл (`FILE_ORIGINS`): `gdrive` — «С Google Диска» (доработки 08.12.2026, П4). */
+export const FileOrigin = z.enum(FILE_ORIGINS);
+
+/**
+ * Окно выбора Google (доработки 08.12.2026, П5; `GET /api/files/gdrive`): ключи браузерного окна из
+ * настроек сайта. `null` — ключи не заданы: кнопки «С Google Диска» нет.
+ */
+export const GdrivePicker = z.object({
+  picker: z.object({ clientId: z.string(), apiKey: z.string(), appId: z.string() }).nullable(),
+});
+export type GdrivePicker = z.infer<typeof GdrivePicker>;
 
 /** Примечание к файлу — не длиннее стольких знаков. */
 export const FILE_NOTE_MAX = 1000;
@@ -38,6 +51,11 @@ export const FileUploadStart = z
      * false — файл контрагента сразу скрыт со страницы; у общего файла не действует.
      */
     page: z.boolean().optional(),
+    /**
+     * Файл взят кнопкой «С Google Диска» (доработки 08.12.2026, П4): копию скачал браузер, проверки те же;
+     * сервер к Google не обращается и только запоминает отметку.
+     */
+    origin: FileOrigin.optional(),
   })
   .refine((b) => b.source.kind === 'manual' || (!b.contractorId && b.page === undefined), {
     message: 'Контрагент и показ на странице — только у ручной загрузки',
@@ -114,6 +132,8 @@ export const FileItem = z.object({
    */
   linked: z.boolean(),
   canUnlink: z.boolean(),
+  /** Откуда файл: `gdrive` — отметка «С Google Диска» у названия (П4); пусто — без отметки. */
+  origin: FileOrigin.nullable(),
   version: RecordVersion,
 });
 export type FileItem = z.infer<typeof FileItem>;
@@ -196,6 +216,8 @@ export const FileManagerRow = z.object({
   canReplace: z.boolean(),
   replaced: z.object({ by: z.string().nullable(), at: z.iso.datetime() }).nullable(),
   page: FilePage.nullable(),
+  /** Откуда файл: `gdrive` — отметка «С Google Диска» (П4). */
+  origin: FileOrigin.nullable(),
   /** Где ещё файл контрагента (ссылки, блок 2): «Источник», «Перейти к источнику», «Удалить отовсюду?». */
   ...FileLinks.shape,
   audit: z.object({
