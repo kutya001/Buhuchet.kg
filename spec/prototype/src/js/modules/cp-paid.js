@@ -39,7 +39,9 @@ const pgSendOn=c=>feat('taxpay')&&pgSecs(c).includes('pay')&&!!pgTaxAcc(c);
 // Одно окно оплаты (17.11.2026, «Меньше текста», п. 6; было «Перечислить» только у месяца): сумма с «Скопировать», куда переводить, «Из чего сумма» свёрнуто, «Я оплатил».
 // k='tax' без месяца — «Перевести на налоги» из «Что нужно сделать» и «Оплаты»: сумма «Не хватает» (pubTaxDue); с месяцем — «Оплатить» месяца в «Отчёты» → «По месяцам»: остаток месяца;
 // k='fee' — долг за услуги бухгалтера. Та же сумма уходит в «Я оплатил»
-function pubPayPlan(c,k,m){if(k==='fee'){const ms=pgFeeOpen(c);return {sum:c.feeDebt>0?c.feeDebt:0,title:'Оплатить услуги бухгалтера',m:ms[0]||null,
+// О-90 (v204): «Оплатить услуги бухгалтера» и «Я оплатил» подставляют весь долг «К оплате» — просроченное и досчитанное задним числом, как в строке «К оплате»
+const pgFeeAll=c=>Math.round(((c.feeDebt||0)+(c.feeSoon||0))*100)/100;
+function pubPayPlan(c,k,m){if(k==='fee'){const ms=pgFeeOpen(c);return {sum:pgFeeAll(c),title:'Оплатить услуги бухгалтера',m:ms[0]||null,
     rows:ms.map(x=>({l:cphCap(ymLabel(x)),s:Math.round((feeCharge(c,x)-feeGot(c,x))*100)/100,d:`до ${pubDW(feeLeftAt(c,x).due||pubFeeDue(c,x))}`}))}}
   if(m){const p=pgMonthPay(c,m);return {sum:p.left>0?p.left:0,title:`Оплатить налоги за ${MONTHS[+m.slice(5,7)-1]}${m.slice(0,4)!==TODAY.slice(0,4)?' '+m.slice(0,4):''}`,m,rows:p.rows.map(x=>({l:`${T[x.r.t].name} · ${x.r.plabel}`,s:x.left,d:x.r.payDue?`до ${pubDW(x.r.payDue)}`:''}))}}
   const M=pubMoney(c);return {sum:pubTaxDue(c),title:'Оплатить налоги',m:null,rows:M.need.map(r=>({l:`${T[r.t].name} · ${r.plabel}`,s:Math.round((r.sum-r.paid)*100)/100,d:`до ${pubDW(r.payDue)}`})),
@@ -63,7 +65,7 @@ function pubPaidDlg(c,k,m0,o={}){if(!pgPaidOn(c)){toast('Ваш бухгалте
   // o.pick — «Я оплатил» из «Помощи», когда есть и налоги, и услуги бухгалтера: сверху выбор; o.fixed — из окна «Оплатить» с его месяцем и суммой
   const st={k,m:m0||null,sum:''},tax=()=>st.k==='tax';
   const what=m=>tax()?(m?`Налоги ${rmTitle(m).toLowerCase()}`:'Налоги'):(m?`Услуги бухгалтера за ${ymLabel(m)}`:'Услуги бухгалтера');
-  const reset=first=>{if(!(first&&o.fixed)){st.m=tax()?(m0||null):(pgFeeOpen(c)[0]||null)}const s=first&&o.sum!=null?o.sum:tax()?(st.m?pgMonthPay(c,st.m).left:pubTaxDue(c)):(c.feeDebt>0?c.feeDebt:0);st.sum=s>0?s:''};reset(true);
+  const reset=first=>{if(!(first&&o.fixed)){st.m=tax()?(m0||null):(pgFeeOpen(c)[0]||null)}const s=first&&o.sum!=null?o.sum:tax()?(st.m?pgMonthPay(c,st.m).left:pubTaxDue(c)):pgFeeAll(c);st.sum=s>0?s:''};reset(true);
   openModal({form:true,noMax:true,render:()=>({title:'Я оплатил',
     body:`<div class="form"><div class="note full pub-paidnote" style="grid-column:1/-1">${ic('info')}<span>${esc(cphT('paidNote','Это не оплата. Сначала переведите деньги в своём банке, здесь вы только отправляете чек.'))}</span></div>
       ${o.pick?fld(esc(cphT('paidPick','Что вы оплатили?')),`<div class="chipsel" role="group" id="pp-k">${[['tax','Налоги'],['fee','Услуги бухгалтера']].map(([x,l])=>`<button type="button" data-pp-k="${x}" class="${st.k===x?'on':''}" aria-pressed="${st.k===x}">${l}</button>`).join('')}</div>`,{full:true}):''}
