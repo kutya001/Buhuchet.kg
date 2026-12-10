@@ -934,13 +934,18 @@ export async function previewFeeOff(
   throw new Error('previewFeeOff: точка сохранения не откатилась');
 }
 
-/** «ЕН 11.2026» — вид кратко и период отчётов по порядку `ids`. */
+/**
+ * «ЕН 11.2026» — вид кратко и период отчётов по порядку `ids`, только тех, что сотрудник видит: `scope` —
+ * область над отчётом и его контрагентом (`reportScope`), `false` — права «Просматривать отчёты» нет, названий
+ * нет (число отчётов окно берёт из `notRequired`; защита строже прототипа `feeOffDlg`, docs/decisions.md п. О-91).
+ */
 export async function feeOffReportLabels(
   tx: Tx,
   ids: readonly string[],
   t: Translate,
+  scope: SQL | undefined | false,
 ): Promise<string[]> {
-  if (ids.length === 0) return [];
+  if (ids.length === 0 || scope === false) return [];
   const rows = await tx
     .select({
       id: reportsTable.id,
@@ -951,7 +956,8 @@ export async function feeOffReportLabels(
     })
     .from(reportsTable)
     .innerJoin(reportTypes, eq(reportTypes.code, reportsTable.reportTypeCode))
-    .where(inArray(reportsTable.id, [...ids]));
+    .innerJoin(contractors, eq(contractors.id, reportsTable.contractorId))
+    .where(and(inArray(reportsTable.id, [...ids]), scope));
   const byId = new Map(rows.map((r) => [r.id, r]));
   return ids.flatMap((id) => {
     const r = byId.get(id);

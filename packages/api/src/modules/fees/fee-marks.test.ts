@@ -13,6 +13,7 @@ import {
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
+import { createDueReportsJob } from '../reports/job';
 import { taskSeriesJob } from '../tasks/series-job';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
@@ -98,6 +99,7 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
   async function contractor(
     patch: Partial<typeof schema.contractors.$inferInsert> = {},
     period: 'M' | 'Y' = 'M',
+    assignSoc = true,
   ) {
     const [row] = await f.t.admin.db
       .insert(schema.contractors)
@@ -125,7 +127,7 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
       period,
       validFrom: '2026-07-01',
     });
-    if ((patch.kind ?? 'regular') === 'regular' && !patch.serviceStatus) {
+    if (assignSoc && (patch.kind ?? 'regular') === 'regular' && !patch.serviceStatus) {
       const res = await call('POST', '/api/assignments', owner, {
         contractorId: id,
         reportTypeCode: 'soc',
@@ -321,12 +323,19 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
         await off(owner, cp, { months: [{ month: '2026-10', on: false }], reason: 'нет' }),
       ),
     ).toMatchObject({ changed: 0 });
-    // Месяцев в одном запросе — не больше 48.
-    const many = Array.from({ length: 49 }, (_, i) => ({
-      month: `2027-${String((i % 12) + 1).padStart(2, '0')}`,
-      on: true,
-    }));
-    await expectStatus(await off(owner, cp, { months: many, reason: 'нет' }), 400);
+    // Месяцев в одном запросе — не больше 48: месяц уже в нужном состоянии (без предела — 200 «ничего не
+    // изменилось»), отказ даёт только предел схемы.
+    const same = (n: number) => Array.from({ length: n }, () => ({ month: '2026-10', on: false }));
+    expect(
+      (
+        await failure(
+          await expectStatus(await off(owner, cp, { months: same(49), reason: 'нет' }), 400),
+        )
+      ).code,
+    ).toBe('validation_failed');
+    expect(await offSaved(await off(owner, cp, { months: same(48), reason: 'нет' }))).toMatchObject(
+      { changed: 0 },
+    );
     expect(await marks(cp)).toEqual(['2026-08 off', '2027-01 off']);
   });
 
@@ -470,7 +479,18 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
     expect((await failure(await expectStatus(await own(owner, cpYear, ownBody), 400))).code).toBe(
       'fee_mark_own_tariff',
     );
-    expect(month(await fees(owner, cpYear), '2026-07').ownOk).toBe(false);
+    const yearBefore = await fees(owner, cpYear);
+    expect(month(yearBefore, '2026-07').ownOk).toBe(false);
+    expect(
+      await offSaved(
+        await off(owner, cpYear, { ...body, months: [{ month: '2026-08', on: true }] }),
+      ),
+    ).toMatchObject({ changed: 1, debtDelta: 0 });
+    const yearAfter = await fees(owner, cpYear);
+    expect(yearAfter.months.map((m) => [m.month, m.charge])).toEqual(
+      yearBefore.months.map((m) => [m.month, m.charge]),
+    );
+    expect(month(yearAfter, '2026-08').mark).toBe('off');
 
     const cp = await contractor();
     await expectStatus(await off(ownerB, cp, body), 404);
@@ -505,6 +525,40 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
     await expectStatus(await own(hrCookie, cp, ownBody), 404);
     expect(await marks(cp)).toEqual([]);
 
+    // С «Приостанавливать контрагентов»: свой контрагент — можно, названия отчётов — свои (область «Свои»
+    // отчётов); без «Просматривать отчёты» названий нет, число — есть; чужой контрагент — 404, и для расчёта.
+    await f.t.admin.db
+      .insert(schema.rolePermissions)
+      .values({ orgId: f.a.orgId, roleId: role!.id, permissionId: 'cpPause' });
+    const dropPermission = (permissionId: string) =>
+      f.t.admin.db
+        .delete(schema.rolePermissions)
+        .where(
+          and(
+            eq(schema.rolePermissions.roleId, role!.id),
+            eq(schema.rolePermissions.permissionId, permissionId),
+          ),
+        );
+    const octoberPreview = { months: [{ month: '2026-10', on: true }], preview: true };
+    expect(await offSaved(await off(hrCookie, mine, octoberPreview))).toMatchObject({
+      changed: 1,
+      notRequired: 1,
+      reports: ['Соцфонд 10.2026'],
+    });
+    await dropPermission('repView');
+    expect(await offSaved(await off(hrCookie, mine, octoberPreview))).toMatchObject({
+      changed: 1,
+      notRequired: 1,
+      reports: [],
+    });
+    await expectStatus(await off(hrCookie, cp, body), 404);
+    await expectStatus(await off(hrCookie, cp, { months: body.months, preview: true }), 404);
+    expect(await marks(cp)).toEqual([]);
+    // Без «Менять журнал тарифов» — 403 у обоих методов.
+    await dropPermission('tariff');
+    await expectStatus(await off(hrCookie, mine, body), 403);
+    await expectStatus(await own(hrCookie, mine, { ...ownBody, month: '2026-10' }), 403);
+
     // Ответственный бухгалтер без права на плату не видит отметки и их причины в истории.
     await offSaved(await off(owner, mine, { ...body, months: [{ month: '2026-08', on: true }] }));
     await f.t.admin.db
@@ -524,21 +578,32 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
     expect(seen).not.toContain('feeDebt');
   });
 
-  it('регулярные задачи: задача месяца без обслуживания отменяется, следующая серия пропускает месяц', async () => {
+  it('регулярные задачи: задача месяца без обслуживания отменяется системой и после снятия отметки остаётся отменённой, разовая задача месяца не трогается, следующая серия пропускает месяц', async () => {
     const cp = await contractor();
-    const res = await call('POST', '/api/tasks', owner, {
-      title: 'Выписка банка',
-      description: '',
-      categoryCode: 'КАТ-001',
-      contractorId: cp,
-      executorEmployeeId: f.people['acc-a']!.employeeId,
-      term: 'day',
-      dueDate: '2026-10-25',
-      needFile: false,
-      confirm: false,
+    const newTask = async (body: Record<string, unknown>) =>
+      Task.parse(
+        await (
+          await expectStatus(
+            await call('POST', '/api/tasks', owner, {
+              title: 'Выписка банка',
+              description: '',
+              categoryCode: 'КАТ-001',
+              contractorId: cp,
+              executorEmployeeId: f.people['acc-a']!.employeeId,
+              term: 'day',
+              dueDate: '2026-10-25',
+              needFile: false,
+              confirm: false,
+              ...body,
+            }),
+            201,
+          )
+        ).json(),
+      );
+    const task = await newTask({
       repeat: { every: 1, unit: 'month', monthMode: 'date', end: { kind: 'never' } },
     });
-    const task = Task.parse(await (await expectStatus(res, 201)).json());
+    const manual = await newTask({ title: 'Сверка за ноябрь', dueDate: '2026-11-10' });
     const sid = task.series!.id;
     const preview = await offSaved(
       await off(owner, cp, {
@@ -583,6 +648,20 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
       .orderBy(desc(schema.statusHistory.id))
       .limit(1);
     expect(reason!.reason).toBe('октябрь 2026 без обслуживания');
+    const taskStatus = async (id: string) =>
+      (
+        await f.t.admin.db
+          .select({ status: schema.tasks.status })
+          .from(schema.tasks)
+          .where(eq(schema.tasks.id, id))
+      )[0]!.status;
+    // Разовая задача (не повтор) месяца без обслуживания остаётся как была.
+    expect(await taskStatus(manual.id)).toBe(manual.status);
+    // Снятая отметка отменённую задачу не возвращает (прототип: «отменённые задачи сами не восстанавливаются»).
+    await offSaved(
+      await off(owner, cp, { months: [{ month: '2026-10', on: false }], reason: 'передумали' }),
+    );
+    expect(await taskStatus(task.id)).toBe('cancelled');
     // Ночной запуск 26.10: следующая по правилу — 25.11 (ноябрь без обслуживания), ставится 25.12.
     const night = fixedClock('2026-10-26T00:10:00+06:00');
     await taskSeriesJob.run({ ...f.deps, clock: night }, night.now());
@@ -594,5 +673,44 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
         .orderBy(asc(schema.tasks.seriesDate))
     ).map((r) => r.date);
     expect(dates).toEqual(['2026-10-25', '2026-12-25']);
+  });
+
+  it('отчёты: за месяц без обслуживания новые не создаются (ночное создание, новое назначение); снятая отметка досоздаёт отчёт месяца', async () => {
+    // Ночное создание («текущий и один вперёд»): декабрь отмечен заранее — 05.11 и 05.12 его отчёта нет,
+    // январь создан.
+    const cp = await contractor();
+    await offSaved(
+      await off(owner, cp, { months: [{ month: '2026-12', on: true }], reason: 'каникулы' }),
+    );
+    for (const at of ['2026-11-05T00:05:00+06:00', '2026-12-05T00:05:00+06:00']) {
+      const clock = fixedClock(at);
+      await createDueReportsJob.run({ ...f.deps, clock }, clock.now());
+    }
+    const soc = await socOf(cp);
+    expect(soc).toEqual(expect.arrayContaining(['2026-11 todo', '2027-01 todo']));
+    expect(soc.filter((x) => x.startsWith('2026-12'))).toEqual([]);
+
+    // Новое назначение с текущего месяца: октябрь отмечен до назначения — создан только отчёт «на один
+    // вперёд» (ноябрь); снять отметку — отчёт за октябрь досоздан «К сдаче». Прошлые периоды, которые
+    // назначение создаёт по «с какого периода», — как в прототипе (`asgDlg`): по просьбе, без отбора.
+    const cp2 = await contractor({}, 'M', false);
+    await offSaved(
+      await off(owner, cp2, { months: [{ month: '2026-10', on: true }], reason: 'не работал' }),
+    );
+    await expectStatus(
+      await call('POST', '/api/assignments', owner, {
+        contractorId: cp2,
+        reportTypeCode: 'soc',
+        fromMonth: '2026-10-01',
+        markPast: false,
+      }),
+      201,
+    );
+    expect(await socOf(cp2)).toEqual(['2026-11 todo']);
+    const back = await offSaved(
+      await off(owner, cp2, { months: [{ month: '2026-10', on: false }], reason: 'по ошибке' }),
+    );
+    expect(back).toMatchObject({ changed: 1, restored: 1 });
+    expect(await socOf(cp2)).toEqual(['2026-10 todo', '2026-11 todo']);
   });
 });

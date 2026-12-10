@@ -62,7 +62,7 @@ import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
 import { requirePermission } from '../../middleware/access';
 import { scopeSqlOf, subjectOf, todayOf, translateOf } from '../contractors/common';
-import { error } from '../reports/common';
+import { error, reportScopeOf } from '../reports/common';
 import { feeFail, inFee } from './common';
 
 /*
@@ -348,7 +348,9 @@ export function feeOffHandler(deps: ApiDeps): RouteHandler<typeof feeOffRoute, A
           },
         },
       );
-      return { ...r, reports: await feeOffReportLabels(tx, reportIds, t) };
+      // Названия отчётов — только тем, кто их видит (право и область отчётов, как п. О-73); число — всем.
+      const reportsSeen = hasPermission(subject, 'repView') ? reportScopeOf(subject) : false;
+      return { ...r, reports: await feeOffReportLabels(tx, reportIds, t, reportsSeen) };
     });
     return c.json(saved, 200);
   };

@@ -106,6 +106,18 @@ describe('какие месяцы можно отметить (прототип 
       own(cp({ marks: [{ month: '2026-10', kind: 'own', amount: 0 }] }), '2026-10', null, true),
     ).toBeNull();
     expect(own(cp({ archived: true }), '2026-10', 0)).toBe('archived');
+    // Месяц вне окна: раньше начала обслуживания, дальше 12 месяцев вперёд, внутри приостановки.
+    expect(own(cp(), '2026-08', 0)).toBe('month_range');
+    expect(own(cp(), '2028-01', 0)).toBe('month_range');
+    expect(own(cp(), '2027-12', 0)).toBeNull();
+    const paused = cp({
+      periods: [
+        { from: '2026-09', to: '2026-10' },
+        { from: '2027-01', to: null },
+      ],
+    });
+    expect(own(paused, '2026-11', 0)).toBe('month_range');
+    expect(own(paused, '2027-01', 0)).toBeNull();
   });
 });
 

@@ -5,6 +5,7 @@ import {
   type HistoryValue,
   type IsoDate,
   type ListQuery,
+  type StatusCause,
   type TaskStatus,
   type TaskTerm,
   type YearMonth,
@@ -916,6 +917,8 @@ export interface TaskStatusChange {
   reason?: string | null;
   rollback?: boolean;
   fileId?: string | null;
+  /** Сменила система (месяц контрагента без обслуживания); пусто — человек. */
+  cause?: StatusCause | null;
 }
 
 /**
@@ -989,9 +992,9 @@ const OFF_MONTH_KEPT: readonly TaskStatus[] = ['done', 'confirmed', 'cancelled']
 
 /**
  * Месяц контрагента «Без обслуживания» (доработки 10.12.2026, блок 3, пункт 1; прототип v202 `feeOffTasks`,
- * `feeOffApply`): открытые задачи регулярных повторов этого контрагента за отмеченные месяцы (по дате серии)
- * — «Отменена» с причиной системы `reason(<месяц>)`; при снятии отметки они не восстанавливаются. Сколько
- * отменено.
+ * `feeOffApply`): открытые задачи регулярных повторов этого контрагента со сроком в отмеченных месяцах
+ * (прототип `ym(t.date)`) — «Отменена» системой (`cause` `service`, как «Не требуется» отчётов) с причиной
+ * `reason(<месяц>)`; при снятии отметки они не восстанавливаются. Сколько отменено.
  */
 export async function cancelOffMonthTasks(
   tx: Tx,
@@ -1001,23 +1004,24 @@ export async function cancelOffMonthTasks(
 ): Promise<number> {
   if (months.length === 0) return 0;
   const rows = await tx
-    .select({ id: tasks.id, status: tasks.status, seriesDate: tasks.seriesDate })
+    .select({ id: tasks.id, status: tasks.status, dueDate: tasks.dueDate })
     .from(tasks)
     .where(
       and(
         eq(tasks.contractorId, contractorId),
         isNotNull(tasks.seriesId),
         notInArray(tasks.status, [...OFF_MONTH_KEPT]),
-        inArray(sql`to_char(${tasks.seriesDate}, 'YYYY-MM')`, [...months]),
+        inArray(sql`to_char(${tasks.dueDate}, 'YYYY-MM')`, [...months]),
       ),
     )
-    .orderBy(asc(tasks.seriesDate), asc(tasks.id))
+    .orderBy(asc(tasks.dueDate), asc(tasks.id))
     .for('update');
   for (const r of rows) {
     await changeTaskStatus(tx, r.id, {
       from: r.status as TaskStatus,
       to: 'cancelled',
-      reason: reason(r.seriesDate!.slice(0, 7)),
+      reason: reason(r.dueDate.slice(0, 7)),
+      cause: 'service',
     });
   }
   return rows.length;

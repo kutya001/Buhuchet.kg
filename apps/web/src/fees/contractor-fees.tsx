@@ -18,6 +18,7 @@ import {
   MiniTable,
   Note,
   Pill,
+  pillClass,
   Plate,
   Plates,
   StatusPill,
@@ -74,6 +75,8 @@ function tariffSub(t: Translate, f: ContractorFees): string {
  * первой ставки журнала видны только в «Оплатах». Кнопка «…» месяца — «Без обслуживания в этом месяце» и
  * «Своя сумма за этот месяц» (доработки 10.12.2026, блок 3; прототип `feeMonBtn`, `feeMonMenu`).
  */
+const OFF_PILL = `${pillClass('md')} bg-faint-pill-bg text-label shadow-[inset_0_0_0_1px_var(--bu-border)]`;
+
 function MonthsBox({
   t,
   f,
@@ -173,7 +176,11 @@ function MonthsBox({
                       data-fee-month-off={m.month}
                       title={m.markInfo ? t('fee.months.off_tip', by(m.markInfo)) : undefined}
                     >
-                      <Pill icon="pause">{t('fee.months.off')}</Pill>
+                      {/* Бледная плашка с рамкой — прототип `pill faint` (contractor-card.js). */}
+                      <span className={OFF_PILL}>
+                        <Icon name="pause" size="sm" />
+                        {t('fee.months.off')}
+                      </span>
                     </span>
                   ) : m.status !== 'paid' && m.over > 0 ? (
                     <Pill tone="bad" icon="alert">
