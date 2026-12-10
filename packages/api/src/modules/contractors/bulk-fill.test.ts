@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
+import { CP_FILL_MAX } from '@buhuchet/domain';
 import { ApiError, CpBulkFillCurrent, CpBulkFillResult } from '@buhuchet/shared';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
@@ -18,6 +20,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Заполни�
   let f: Fixture;
   let owner: string;
   let acc: string;
+  let chief: string;
   let ownerB: string;
   let innSeq = 100;
 
@@ -109,9 +112,10 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Заполни�
       roleId: f.templateRole(f.a, 'acc'),
       permissionId: 'cpBulk',
     });
-    [owner, acc, ownerB] = await Promise.all([
+    [owner, acc, chief, ownerB] = await Promise.all([
       signIn(f.app, 'owner-a', TEST_PASSWORD),
       signIn(f.app, 'acc-a', TEST_PASSWORD),
+      signIn(f.app, 'chief-a', TEST_PASSWORD),
       signIn(f.app, 'owner-b', TEST_PASSWORD),
     ]);
   });
@@ -373,6 +377,150 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Заполни�
         .where(eq(schema.orgSettings.orgId, f.a.orgId));
     }
     expect((await contractorOf(id)).feeDay).toBe(15);
+  });
+
+  it('без права «Массово изменять параметры контрагентов» — 403 у обоих методов; столбец без своего права — 403 с недостающим правом; «Свои» у текущих значений — 404', async () => {
+    const id = await contractor();
+    const cur = (cookie: string, ids: string[]) =>
+      apiRequest(f.app, 'POST', '/api/contractors/bulk-fill/current', cookie, { ids });
+    expect((await cur(chief, [id])).status).toBe(403);
+    const no = await post(chief, { ids: [id], rows: [{ id, note: 'x' }], apply: true });
+    expect(no.status).toBe(403);
+    expect((await contractorOf(id)).note).toBe('');
+    // Чужой контрагент в области «Свои» — 404 и у текущих значений.
+    const chiefs = await contractor({ responsibleEmployeeId: employee('chief-a') });
+    expect((await cur(acc, [id, chiefs])).status).toBe(404);
+    // «Видеть плату» без «Менять журнал тарифов»: ставка — 403 с недостающим правом, день оплаты — можно.
+    const role = f.templateRole(f.a, 'acc');
+    const grant = (permissionId: 'fee') =>
+      f.t.admin.db
+        .insert(schema.rolePermissions)
+        .values({ orgId: f.a.orgId, roleId: role, permissionId });
+    const revoke = (permissionId: 'fee' | 'createCp') =>
+      f.t.admin.db
+        .delete(schema.rolePermissions)
+        .where(
+          and(
+            eq(schema.rolePermissions.roleId, role),
+            eq(schema.rolePermissions.permissionId, permissionId),
+          ),
+        );
+    await grant('fee');
+    try {
+      const tariff = await post(acc, {
+        ids: [id],
+        rows: [{ id, ...rate(5_000, '2026-11') }],
+        apply: false,
+      });
+      expect(tariff.status).toBe(403);
+      expect(await failure(tariff)).toMatchObject({
+        code: 'forbidden',
+        details: { param: 'fee', missing: ['tariff'] },
+      });
+      await ok(await post(acc, { ids: [id], rows: [{ id, fday: 5 }], apply: false }));
+    } finally {
+      await revoke('fee');
+    }
+    // Без «Создавать и изменять контрагентов» — текст и дата начала 403.
+    await revoke('createCp');
+    try {
+      for (const row of [
+        { id, note: 'x' },
+        { id, start: '2026-07-01' },
+      ]) {
+        const res = await post(acc, { ids: [id], rows: [row], reason: 'Договор', apply: false });
+        expect(res.status, JSON.stringify(row)).toBe(403);
+        expect((await failure(res)).details).toMatchObject({ missing: ['createCp'] });
+      }
+    } finally {
+      await f.t.admin.db
+        .insert(schema.rolePermissions)
+        .values({ orgId: f.a.orgId, roleId: role, permissionId: 'createCp' });
+    }
+    expect((await contractorOf(id)).note).toBe('');
+  });
+
+  it('неверный запрос — 400: пустой и повторный выбор, больше 500, повтор строки, день оплаты 29, месяц и знак NUL в причине', async () => {
+    const id = await contractor();
+    const many = Array.from({ length: CP_FILL_MAX + 1 }, () => randomUUID());
+    for (const body of [
+      { ids: [], rows: [], apply: false },
+      { ids: [id, id], rows: [], apply: false },
+      { ids: many, rows: [], apply: false },
+      {
+        ids: [id],
+        rows: [
+          { id, note: 'a' },
+          { id, note: 'b' },
+        ],
+        apply: false,
+      },
+      { ids: [id], rows: [{ id, fday: 29 }], apply: false },
+      {
+        ids: [id],
+        rows: [{ id, fee: { amount: 100, period: 'M', from: '2026-13' } }],
+        apply: false,
+      },
+      { ids: [id], rows: [{ id, note: 'a' }], reason: 'до\u0000говор', apply: true },
+    ]) {
+      const res = await post(owner, body);
+      expect(res.status, JSON.stringify(body).slice(0, 120)).toBe(400);
+    }
+    for (const ids of [[], many]) {
+      const res = await apiRequest(f.app, 'POST', '/api/contractors/bulk-fill/current', owner, {
+        ids,
+      });
+      expect(res.status).toBe(400);
+    }
+    expect((await contractorOf(id)).note).toBe('');
+  });
+
+  it('дата начала раньше и галочка «до заведения»: запись с причиной и пометкой, досчитанное со сроком; без «Видеть плату» — без долга и «Денег»', async () => {
+    // Заведён 05.10.2026, начало 10.07.2026: июль — сентябрь начисляются только с галочкой.
+    const late = await contractor({ createdAt: new Date('2026-10-05T10:00:00+06:00') }, null);
+    const early = await post(owner, {
+      ids: [late],
+      rows: [{ id: late, ...rate(5_000, '2026-08') }],
+      reason: 'Договор',
+      apply: false,
+    });
+    expect((await ok(early)).errors).toMatchObject([
+      { id: late, col: 'from', code: 'month_early' },
+    ]);
+    const body = {
+      ids: [late],
+      rows: [{ id: late, ...rate(5_000, '2026-08') }],
+      fromStart: true,
+      reason: 'Договор',
+    };
+    const plan = await ok(await post(owner, { ...body, apply: false }));
+    expect(plan.rows[0]).toMatchObject({
+      lines: [{ k: 'tariff', from: '2026-08', was: null }],
+      debt: { before: 0, after: som(15_000) },
+    });
+    await ok(await post(owner, { ...body, apply: true, check: plan.check }));
+    expect((await contractorOf(late)).feeFromStart).toBe(true);
+    const h = (await historyOf(late)).at(-1)!;
+    expect(fields(h)).toEqual(['bulk', 'feeDebt', 'feeFromStart', 'tariffAdded']);
+    expect(h.reason).toBe('Договор');
+    const lateRows = await f.t.admin.db
+      .select()
+      .from(schema.contractorFeeLate)
+      .where(eq(schema.contractorFeeLate.contractorId, late));
+    expect(lateRows.length).toBeGreaterThan(0);
+
+    // Дата начала раньше: бухгалтер (без «Видеть плату») — строка без долга, «Деньги» нет.
+    const a = await contractor();
+    const start = { ids: [a], rows: [{ id: a, start: '2026-07-01' }], reason: 'По договору' };
+    const seen = await ok(await post(acc, { ...start, apply: false }));
+    expect(seen.rows[0]!.debt).toBeUndefined();
+    expect(seen.money).toBeNull();
+    const withFee = await ok(await post(owner, { ...start, apply: false }));
+    expect(withFee.rows[0]!.debt).toBeDefined();
+    await ok(await post(acc, { ...start, apply: true, check: seen.check }));
+    expect((await contractorOf(a)).startDate).toBe('2026-07-01');
+    const hs = (await historyOf(a)).at(-1)!;
+    expect(fields(hs)).toEqual(expect.arrayContaining(['bulk', 'startDate']));
   });
 
   it('«данные изменились»: у «Применить» другой отпечаток — ничего не пишет, шаг заново', async () => {

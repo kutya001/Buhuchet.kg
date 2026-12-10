@@ -144,6 +144,15 @@ describe('«Заполнить по списку»: разбор ячеек', ()
     expect(fillParseRow(t, row(1), { note: 'x'.repeat(2001) }, all, o).err).toEqual({
       note: 'Не длиннее 2000 знаков',
     });
+    // Пределы продукта (docs/deviations.md п. О-168): сумма больше предела, год даты начала раньше 2000.
+    expect(fillParseRow(t, row(1), { fee: '10 000 000 001' }, all, o).err).toEqual({
+      fee: 'Слишком большая сумма',
+    });
+    const y = fillState(t, [row(1)], { [row(1).id]: { start: '01.01.1999' } }, all, {
+      ...o,
+      server: new Map(),
+    });
+    expect(y.errors.get(row(1).id)).toEqual({ start: 'Проверьте год' });
     expect(fillParseRow(t, row(1), { head: 'Бекова Б.' }, new Set(['fee']), o)).toEqual({
       values: {},
       err: {},

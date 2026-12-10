@@ -1,5 +1,12 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, openSearch, phoneSelectMode, signIn } from './helpers';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Response,
+} from '@playwright/test';
+import { DEMO_PASSWORD, openSearch, phoneSelectMode, signIn, stillElement } from './helpers';
 import { asOwner, newContractor, staffIds } from './reports';
 
 // Доработки 03.12.2026, часть Б, П2 (ТЗ ред. 277; прототип v189 `cpParamsDlg`): «Изменить параметры» у
@@ -33,13 +40,17 @@ async function pressApply(
   button: Locator,
   path = '/api/contractors/bulk-params',
 ): Promise<void> {
+  let last: Response | null = null;
   await expect(async () => {
     const res = page.waitForResponse(
       (r) => new URL(r.url()).pathname === path && r.request().method() === 'POST',
     );
     await button.click();
-    expect((await res).status()).not.toBe(429);
+    last = await res;
+    expect(last.status()).not.toBe(429);
   }).toPass({ timeout: 20_000, intervals: [250, 500, 1_000] });
+  // Отказ (400, 409) — с причиной, а не «окно не закрылось».
+  expect(last!.status(), await last!.text()).toBe(200);
 }
 
 interface HistoryEntry {
@@ -388,23 +399,40 @@ test('(доработки 10.12.2026, блок 1, пункт 3, сценарий
   expect((await searched).status()).toBe(200);
   for (const cp of made) await expect(row(cp.id)).toBeVisible();
   await phoneSelectMode(page);
-  for (const cp of made) {
+  // Галочки — снизу вверх: окно всё равно покажет строки в порядке списка.
+  for (const cp of [...made].reverse()) {
     await row(cp.id)
       .getByRole('checkbox', { name: /Выбрать/ })
       .check();
   }
+  // Порядок строк окна — как в списке (блок 1, п. 3), а не порядок галочек.
+  const madeIds = new Set(made.map((cp) => cp.id));
+  const listOrder = (
+    await page
+      .locator('[data-grid] [data-id]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-id')!))
+  ).filter((id) => madeIds.has(id));
+  // Окно открывается, когда пришли текущие значения выбранных (№ 131).
+  const current = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === '/api/contractors/bulk-fill/current' &&
+      r.request().method() === 'POST',
+  );
   await page
     .locator('[data-grid-bulk]')
     .getByRole('button', { name: texts['cp.bulk.fill']! })
     .click();
+  const cur = await current;
+  expect(cur.status(), await cur.text()).toBe(200);
   const dialog = page.getByRole('dialog', { name: fill(texts['cp.fill.title.many']!, { n: 5 }) });
   const lines = dialog.locator('[data-cp-fill-line]');
   await expect(lines).toHaveCount(5);
-  // Порядок строк — как в списке; суммы вставляются сверху вниз: у i-й строки — 6 000 + 1 000 × i.
+  await stillElement(dialog);
+  // Суммы вставляются сверху вниз: у i-й строки — 6 000 + 1 000 × i.
   const ids = await lines.evaluateAll((els) =>
     els.map((el) => el.getAttribute('data-cp-fill-line')!),
   );
-  expect([...ids].sort()).toEqual(made.map((cp) => cp.id).sort());
+  expect(ids).toEqual([...new Set(listOrder)]);
   const amount = (id: string) => 6_000 + 1_000 * ids.indexOf(id);
   const cell = (id: string, col: string) => dialog.locator(`[data-cp-fill-cell="${id}|${col}"]`);
   const foot = dialog.locator('[data-cp-fill-foot]');
@@ -438,7 +466,15 @@ test('(доработки 10.12.2026, блок 1, пункт 3, сценарий
     await expect(next).toBeDisabled();
     await dialog.locator('[data-cp-fill-reason]').fill('договоры подписаны');
     await expect(next).toBeEnabled();
+    // Шаг 2 считает сервер (№ 131): ждать его ответ.
+    const plan = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/contractors/bulk-fill' &&
+        r.request().method() === 'POST',
+    );
     await next.click();
+    const res = await plan;
+    expect(res.status(), await res.text()).toBe(200);
   });
 
   await test.step('шаг 2: «Деньги» — долг вырастет на 40 000 сом у 5 контрагентов; у каждого своя строка и долг «было → станет»', async () => {
@@ -490,13 +526,16 @@ test('(доработки 10.12.2026, блок 1, пункт 3, сценарий
         items: { id: string; tariff: { amount: number; period: string; from: string } | null }[];
       }
     ).items;
-    for (const id of ids) {
+    const histories = await Promise.all(
+      ids.map((id) => request.get(`/api/contractors/${id}/history`, { maxRetries: 2 })),
+    );
+    for (const [i, id] of ids.entries()) {
       expect(items.find((r) => r.id === id)?.tariff).toEqual({
         amount: amount(id) * 100,
         period: 'M',
         from: month,
       });
-      const res = await request.get(`/api/contractors/${id}/history`, { maxRetries: 2 });
+      const res = histories[i]!;
       expect(res.status()).toBe(200);
       const added = (
         (await res.json()) as { items: (HistoryEntry & { reason?: string })[] }
