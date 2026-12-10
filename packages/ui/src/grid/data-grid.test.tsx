@@ -6,6 +6,7 @@ import { ActionList, menuPosition, type ActionEntry } from '../action-menu';
 import { Chip } from '../chip';
 import {
   DataGrid,
+  bulkRows,
   GridChips,
   GridFooter,
   pickRows,
@@ -487,7 +488,7 @@ describe('выбор строк галочками и массовые дейс�
     expect(pickRows(picked, [a!, b!, c!], false, key).size).toBe(0);
   });
 
-  it('массовое действие получает выбранные в порядке списка, выбранные на других страницах — после (прототип `cpFillDlg`, `ord`)', () => {
+  it('действие с listOrder получает выбранные в порядке списка, выбранные на других страницах — после (прототип `cpFillDlg`, `ord`); остальные — в порядке отметок (`grid.js`)', () => {
     const key = (p: Person) => p.id;
     const [a, b, c, d] = people(4);
     // Отмечали c, другую страницу (d), потом a; на экране — a, b, c.
@@ -499,6 +500,9 @@ describe('выбор строк галочками и массовые дейс�
     );
     expect(pickedInListOrder(picked, [a!, b!, c!], key)).toEqual([a, c, d]);
     expect(pickedInListOrder(picked, [], key)).toEqual([c, d, a]);
+    // Порядок списка — только у действия с `listOrder` («Заполнить по списку»); остальные — в порядке отметок.
+    expect(bulkRows({ listOrder: true }, picked, [a!, b!, c!], key)).toEqual([a, c, d]);
+    expect(bulkRows({}, picked, [a!, b!, c!], key)).toEqual([c, d, a]);
   });
 
   it('панель «Выбрано: N»: действие получает отмеченные строки, «Снять выбор»', () => {

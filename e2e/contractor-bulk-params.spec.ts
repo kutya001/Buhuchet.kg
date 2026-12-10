@@ -399,19 +399,23 @@ test('(доработки 10.12.2026, блок 1, пункт 3, сценарий
   expect((await searched).status()).toBe(200);
   for (const cp of made) await expect(row(cp.id)).toBeVisible();
   await phoneSelectMode(page);
-  // Галочки — снизу вверх: окно всё равно покажет строки в порядке списка.
-  for (const cp of [...made].reverse()) {
-    await row(cp.id)
+  // Порядок строк окна — как в списке (блок 1, п. 3), а не порядок галочек: галочки — снизу вверх.
+  const madeIds = new Set(made.map((cp) => cp.id));
+  const listOrder = [
+    ...new Set(
+      (
+        await page
+          .locator('[data-grid] [data-id]')
+          .evaluateAll((els) => els.map((el) => el.getAttribute('data-id')!))
+      ).filter((id) => madeIds.has(id)),
+    ),
+  ];
+  expect(listOrder).toHaveLength(5);
+  for (const id of [...listOrder].reverse()) {
+    await row(id)
       .getByRole('checkbox', { name: /Выбрать/ })
       .check();
   }
-  // Порядок строк окна — как в списке (блок 1, п. 3), а не порядок галочек.
-  const madeIds = new Set(made.map((cp) => cp.id));
-  const listOrder = (
-    await page
-      .locator('[data-grid] [data-id]')
-      .evaluateAll((els) => els.map((el) => el.getAttribute('data-id')!))
-  ).filter((id) => madeIds.has(id));
   // Окно открывается, когда пришли текущие значения выбранных (№ 131).
   const current = page.waitForResponse(
     (r) =>
@@ -432,7 +436,7 @@ test('(доработки 10.12.2026, блок 1, пункт 3, сценарий
   const ids = await lines.evaluateAll((els) =>
     els.map((el) => el.getAttribute('data-cp-fill-line')!),
   );
-  expect(ids).toEqual([...new Set(listOrder)]);
+  expect(ids).toEqual(listOrder);
   const amount = (id: string) => 6_000 + 1_000 * ids.indexOf(id);
   const cell = (id: string, col: string) => dialog.locator(`[data-cp-fill-cell="${id}|${col}"]`);
   const foot = dialog.locator('[data-cp-fill-foot]');

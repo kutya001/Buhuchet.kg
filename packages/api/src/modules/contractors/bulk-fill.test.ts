@@ -276,6 +276,33 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Заполни�
       }),
     );
     expect(seen.errors).toEqual([{ id: b, col: 'start', code: 'start_limit', month: '2026-07' }]);
+    // Функция «Плата за обслуживание» выключена: и у владельца с «Видеть плату» — только предел, а в текущих
+    // значениях платы нет.
+    await f.t.admin.db
+      .update(schema.orgSettings)
+      .set({ features: { fee: false } })
+      .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    try {
+      const off = await ok(
+        await post(owner, {
+          ids: [b],
+          rows: [{ id: b, start: '2026-09-01' }],
+          reason: 'x',
+          apply: false,
+        }),
+      );
+      expect(off.errors).toEqual([{ id: b, col: 'start', code: 'start_limit', month: '2026-07' }]);
+      const res = await apiRequest(f.app, 'POST', '/api/contractors/bulk-fill/current', owner, {
+        ids: [b],
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(CpBulkFillCurrent.parse(await res.json()).rows[0]!.fee).toBeNull();
+    } finally {
+      await f.t.admin.db
+        .update(schema.orgSettings)
+        .set({ features: { fee: true } })
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    }
   });
 
   it('текстовые поля и день оплаты: «было → станет», запись одной правкой с пометкой; причина не нужна', async () => {

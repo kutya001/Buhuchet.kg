@@ -345,6 +345,7 @@ export function useContractorActions(): {
             id: 'fill',
             label: t('cp.bulk.fill'),
             icon: 'table',
+            listOrder: true,
             run: (rows, done) =>
               // Больше, чем окно принимает, — окно с предупреждением, как «Изменить параметры».
               rows.length > CP_FILL_MAX
