@@ -97,6 +97,10 @@ const month = (m: string, due: string, charge: number, got: number): FeeMonth =>
   due,
   status: got >= charge ? 'paid' : got > 0 ? 'partial' : 'unpaid',
   overdue: due < '2026-11-14' && got < charge,
+  mark: null,
+  over: due <= '2026-11-14' ? Math.max(0, charge - got) : 0,
+  soon: 0,
+  soonDue: null,
 });
 
 describe('feeTelegramDue — месяцы долга и срок (pgFeeDue)', () => {
@@ -117,6 +121,13 @@ describe('feeTelegramDue — месяцы долга и срок (pgFeeDue)', ()
   it('срок не раньше завтрашнего дня: прошедший и сегодняшний — завтра', () => {
     expect(feeTelegramDue({ months }, 10, '2026-11-14').payBy).toBe('2026-11-15');
     expect(feeTelegramDue({ months }, 14, '2026-11-14').payBy).toBe('2026-11-15');
+  });
+
+  it('досчитанная задним числом часть до своего срока в напоминание не попадает (доработки 10.12.2026, блок 2, п. 6)', () => {
+    const late = { ...month('2026-10', '2026-10-10', 500_000, 0), over: 0, soon: 500_000 };
+    expect(feeTelegramDue({ months: [months[0]!, late] }, 20, '2026-11-14').months).toEqual([]);
+    const part = { ...late, over: 100_000, soon: 400_000 };
+    expect(feeTelegramDue({ months: [part] }, 20, '2026-11-14').months).toEqual(['2026-10']);
   });
 
   it('месяцев с наступившим сроком нет — срок завтра', () => {

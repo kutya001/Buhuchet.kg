@@ -19,6 +19,30 @@ import { tariffAt, type Tariff } from './tariffs';
  * ui/status-scale.js `waDlg` с `fee`). Все суммы — целые тыйыны.
  */
 
+/**
+ * Отметка месяца (доработки 10.12.2026, параметры оплаты, блок 3): «Без обслуживания» (`off`) — нет начисления,
+ * отчётов и задач месяца, статус «Обслуживается»; «Своя сумма за этот месяц» (`own`) — начисление равно сумме.
+ */
+export const FEE_MONTH_MARKS = ['off', 'own'] as const;
+export type FeeMonthMarkKind = (typeof FEE_MONTH_MARKS)[number];
+
+/** Длина причины отметки месяца «Без обслуживания» и «Своя сумма» (доработки 10.12.2026, блок 3). */
+export const FEE_MARK_REASON_MAX = 500;
+
+export type FeeMonthMark =
+  { month: YearMonth; kind: 'off' } | { month: YearMonth; kind: 'own'; amount: Tyiyn };
+
+/**
+ * Часть начисления месяца, досчитанная задним числом, и её срок оплаты — ближайший «День оплаты
+ * обслуживания» после дня изменения (блок 2, пункт 6; прототип v202 `c.feeLate`): до срока она видна в долге,
+ * но не красная, в «Должники» и в напоминания не попадает.
+ */
+export interface FeeLate {
+  month: YearMonth;
+  amount: Tyiyn;
+  due: IsoDate;
+}
+
 /** Контрагент глазами платы за обслуживание. */
 export interface FeeContractor {
   /** Разовый контрагент — без начислений. */
@@ -33,31 +57,68 @@ export interface FeeContractor {
   firstMonth: FirstMonthMode;
   periods: readonly ServicePeriod[];
   tariffs: readonly Tariff[];
+  /**
+   * Галочка «Начислить и за месяцы до заведения в программе» (доработки 10.12.2026, блок 2, пункт 3; прототип
+   * v202 `c.feeFromStart`): начисления — с месяца начала обслуживания. Нет — как раньше.
+   */
+  fromStart?: boolean;
+  /** Месяцы без обслуживания и со своей суммой (блок 3; прототип v202 `c.feeOff`, `c.feeOwn`). */
+  marks?: readonly FeeMonthMark[];
+  /** Досчитанные задним числом части начислений (блок 2, пункт 6). */
+  late?: readonly FeeLate[];
 }
+
+/** Отметка месяца или null (прототип v202 `feeOffM`, `feeOwnM`). */
+export const feeMarkAt = (c: Pick<FeeContractor, 'marks'>, month: YearMonth): FeeMonthMark | null =>
+  c.marks?.find((m) => m.month === month) ?? null;
+
+/**
+ * Первый месяц, за который могут идти начисления (прототип v202 `feeMin`): с галочкой «Начислить и за месяцы
+ * до заведения в программе» — месяц начала обслуживания, иначе более поздний из месяца начала и месяца, когда
+ * контрагента завели в программе (решение заказчика 27.10.2026).
+ */
+export function feeFirstMonth(
+  c: Pick<FeeContractor, 'start' | 'createdOn' | 'fromStart'>,
+  fromStart = c.fromStart ?? false,
+): YearMonth {
+  return fromStart ? monthOf(c.start) : [monthOf(c.start), monthOf(c.createdOn)].sort()[1]!;
+}
+
+/**
+ * Начало обслуживания раньше месяца, когда контрагента завели в программе: в окне ставки есть галочка
+ * «Начислить и за месяцы до заведения в программе» (блок 2, пункт 3; прототип v202 `feeEarly`).
+ */
+export const feeStartsEarly = (c: Pick<FeeContractor, 'oneOff' | 'start' | 'createdOn'>): boolean =>
+  !c.oneOff && monthOf(c.start) < monthOf(c.createdOn);
 
 /**
  * Месяцы, за которые к сегодняшнему дню есть начисление: месяцы обслуживания с месяца начала, но не
  * раньше месяца, когда контрагента завели в программе, по текущий (прототип `feeMonths`; решение
- * заказчика 27.10.2026, docs/deviations.md п. В-5). У разового контрагента начислений нет.
+ * заказчика 27.10.2026, docs/deviations.md п. В-5); с галочкой «Начислить и за месяцы до заведения в
+ * программе» — с месяца начала (доработки 10.12.2026, блок 2, пункт 3). У разового контрагента начислений
+ * нет. Месяц без обслуживания остаётся в списке с начислением 0 (прототип v202).
  */
 export function feeMonths(c: FeeContractor, today: IsoDate): YearMonth[] {
   if (c.oneOff) return [];
-  const first = [monthOf(c.start), monthOf(c.createdOn)].sort()[1]!;
-  return monthRange(first, monthOf(today)).filter((m) => inService(c.periods, m));
+  return monthRange(feeFirstMonth(c), monthOf(today)).filter((m) => inService(c.periods, m));
 }
 
 /**
  * Начисление за месяц по действующей в нём ставке (прототип `feeCharge`): годовая — только в месяце
  * «действует с» каждый год; первый неполный месяц — полный, пропорционально оставшимся дням с днём
- * начала (с округлением до сома) или ничего.
+ * начала (с округлением до сома) или ничего. Месяц без обслуживания — 0, своя сумма — она сама; при годовой
+ * ставке отметки начисление не меняют (доработки 10.12.2026, блок 3; прототип v202).
  */
 export function feeCharge(
-  c: Pick<FeeContractor, 'start' | 'firstMonth' | 'tariffs'>,
+  c: Pick<FeeContractor, 'start' | 'firstMonth' | 'tariffs' | 'marks'>,
   month: YearMonth,
 ): Tyiyn {
   const t = tariffAt(c.tariffs, month);
   if (!t) return 0;
   if (t.period === 'Y') return month.slice(5) === t.from.slice(5) ? t.amount : 0;
+  const mark = feeMarkAt(c, month);
+  if (mark?.kind === 'off') return 0;
+  if (mark?.kind === 'own') return mark.amount;
   const startDay = Number(c.start.slice(8));
   if (month === monthOf(c.start) && startDay !== 1) {
     if (c.firstMonth === 'next') return 0;
@@ -136,14 +197,30 @@ export interface FeeMonth {
   got: Tyiyn;
   due: IsoDate;
   status: FeeMonthStatus;
-  /** Срок оплаты прошёл, а оплачено не всё («просрочено»). */
+  /** Срок оплаты прошёл, а оплачено не всё («просрочено»); досчитанная часть со своим сроком не в счёт. */
   overdue: boolean;
+  /** Отметка месяца: без обслуживания, своя сумма; null — по ставке (доработки 10.12.2026, блок 3). */
+  mark: FeeMonthMarkKind | null;
+  /** Долг месяца, срок которого наступил, кроме досчитанной части со своим сроком (прототип v202 `over`). */
+  over: Tyiyn;
+  /** Досчитанная задним числом часть, срок оплаты которой ещё не наступил (прототип v202 `soon`). */
+  soon: Tyiyn;
+  /** Срок оплаты досчитанной части; null — её нет. */
+  soonDue: IsoDate | null;
 }
 
 export interface ContractorFees {
   months: FeeMonth[];
-  /** Долг: недоплата по начислениям, срок оплаты которых наступил (сегодня или раньше). */
+  /**
+   * Долг: недоплата по начислениям, срок оплаты которых наступил (сегодня или раньше), кроме досчитанных
+   * задним числом частей, чей срок ещё впереди (`soon`): красный, «Должники», напоминания.
+   */
   debt: Tyiyn;
+  /**
+   * Досчитано задним числом, срок оплаты ещё не наступил (доработки 10.12.2026, блок 2, пункт 6): видно в
+   * долге, но не красное, в «Должники» и в напоминания не попадает.
+   */
+  soon: Tyiyn;
   /** Аванс, ещё не засчитанный в начисления. */
   advance: Tyiyn;
 }
@@ -161,7 +238,13 @@ export function contractorFees(
   const months = feeMonths(c, today);
   const paid = paidByMonth(payments);
   const charges = new Map(months.map((m) => [m, feeCharge(c, m)]));
-  const chargeOf = (m: YearMonth) => charges.get(m) ?? feeCharge(c, m);
+  // Месяц до заведения в программе без галочки «Начислить и за месяцы до заведения» (сняли её) — без
+  // начисления: оплата за него целиком становится авансом (доработки 10.12.2026, блок 2, пункт 3; расчёт
+  // прототипа v202 `feeOver` её теряет — docs/deviations.md п. О-158). Раньше оплат за такие месяцы не было.
+  const firstCreated = monthOf(c.createdOn);
+  const early = (m: YearMonth) => !c.fromStart && m >= monthOf(c.start) && m < firstCreated;
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-158
+  const chargeOf = (m: YearMonth) => charges.get(m) ?? (early(m) ? 0 : feeCharge(c, m));
   // Аудит 06.12, Н-3 (прототип v196 `feePaidIn`, `feeOver`): оплачено за месяц больше начисленного
   // (ставку снизили задним числом, месяц в паузе) — в месяце засчитывается начисленное, излишек — в аванс.
   const paidOf = (m: YearMonth) => Math.min(paid.get(m) ?? 0, chargeOf(m));
@@ -173,12 +256,18 @@ export function contractorFees(
     payments.reduce((a, p) => a + paymentAdvance(p), 0) + over,
   );
   let debt = 0;
+  let soon = 0;
   const rows = months.map((month): FeeMonth => {
     const charge = charges.get(month)!;
     const fromAdvance = split.use.get(month) ?? 0;
     const got = paidOf(month) + fromAdvance;
     const due = feeDue(c, month);
-    if (due <= today) debt += Math.max(0, charge - got);
+    // Прототип v202 `feeLeftAt`: досчитанная часть со сроком впереди — `soon`, остальное — просрочено.
+    const left = due <= today ? Math.max(0, charge - got) : 0;
+    const late = c.late?.find((l) => l.month === month);
+    const monthSoon = left && late && late.due > today ? Math.min(left, late.amount) : 0;
+    debt += left - monthSoon;
+    soon += monthSoon;
     return {
       month,
       charge,
@@ -187,10 +276,14 @@ export function contractorFees(
       got,
       due,
       status: got >= charge ? 'paid' : got > 0 ? 'partial' : 'unpaid',
-      overdue: got < charge && due < today,
+      overdue: got < charge && due < today && left - monthSoon > 0,
+      mark: feeMarkAt(c, month)?.kind ?? null,
+      over: left - monthSoon,
+      soon: monthSoon,
+      soonDue: monthSoon ? late!.due : null,
     };
   });
-  return { months: rows, debt, advance: split.left };
+  return { months: rows, debt, soon, advance: split.left };
 }
 
 /**
@@ -213,7 +306,8 @@ export function feeReminder(
   feeDay: number,
   today: IsoDate,
 ): { months: YearMonth[]; amount: Tyiyn; payBy: IsoDate } {
-  const months = fees.months.filter((m) => m.charge > m.got && m.due <= today).map((m) => m.month);
+  // Досчитанное задним числом до своего срока в напоминание не попадает (доработки 10.12.2026, блок 2, п. 6).
+  const months = fees.months.filter((m) => m.over > 0 && m.due <= today).map((m) => m.month);
   const last = months.at(-1);
   const payBy = last ? monthDay(addMonths(last, 1), feeDay) : today;
   return { months, amount: fees.debt, payBy: payBy < today ? addDays(today, 1) : payBy };

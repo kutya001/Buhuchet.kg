@@ -129,7 +129,17 @@ export function contractorFeesHandler(
         version: cp.version,
       },
       current: view.current,
-      months: fees.months,
+      // Поля месяца — по схеме ответа: отметки и досчитанное (доработки 10.12.2026) экран получит в этапе 1.
+      months: fees.months.map((m) => ({
+        month: m.month,
+        charge: m.charge,
+        paid: m.paid,
+        fromAdvance: m.fromAdvance,
+        got: m.got,
+        due: m.due,
+        status: m.status,
+        overdue: m.overdue,
+      })),
       debt: fees.debt,
       advance: fees.advance,
       payments: payments.slice(0, PAYMENTS_SHOWN).map((p) => ({

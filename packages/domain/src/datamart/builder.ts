@@ -372,8 +372,19 @@ const TPL_MODULE: Readonly<Record<string, DmModule>> = {
   tasks: 'staff',
   fee_payments: 'cps',
   contractor_tariffs: 'cps',
+  // Отметки месяца и досчитанные части платы (доработки 10.12.2026, миграция 0196; docs/decisions.md п. О-89).
+  contractor_fee_months: 'cps',
+  contractor_fee_late: 'cps',
   contractors: 'cps',
 };
+
+/** Таблицы платы за обслуживание: шаблон по ним требует права «Видеть плату за обслуживание». */
+const FEE_TABLES: ReadonlySet<string> = new Set([
+  'fee_payments',
+  'contractor_tariffs',
+  'contractor_fee_months',
+  'contractor_fee_late',
+]);
 
 const isSig = (t: DmSqlToken) => t.kind !== 'space' && t.kind !== 'comment';
 const up = (t: DmSqlToken | undefined) => (t?.kind === 'word' ? t.text.toUpperCase() : '');
@@ -438,7 +449,7 @@ export function dmConsoleAutoCp(
   const top = topRefs(sql).filter((r) => schema.has(r.table));
   if (!top.length) return null;
   const module = top.map((r) => TPL_MODULE[r.table]).find(Boolean) ?? 'cps';
-  const fee = top.some((r) => r.table === 'fee_payments' || r.table === 'contractor_tariffs');
+  const fee = top.some((r) => FEE_TABLES.has(r.table));
   const same = { sql, added: null, module, fee };
   if (dmSqlOutputNames(sql).includes('contractor_id')) return same;
   const cp =

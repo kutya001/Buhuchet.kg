@@ -105,7 +105,8 @@ export function feeTelegramDue(
   feeDay: number,
   today: IsoDate,
 ): { months: YearMonth[]; payBy: IsoDate } {
-  const months = fees.months.filter((m) => m.due <= today && m.charge > m.got).map((m) => m.month);
+  // Досчитанное задним числом до своего срока — не долг для напоминания (доработки 10.12.2026, блок 2, п. 6).
+  const months = fees.months.filter((m) => m.due <= today && m.over > 0).map((m) => m.month);
   const last = months.at(-1);
   const due = last ? monthDay(addMonths(last, 1), feeDay) : today;
   return { months, payBy: due <= today ? addDays(today, 1) : due };

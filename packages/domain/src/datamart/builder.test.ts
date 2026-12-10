@@ -305,6 +305,19 @@ describe('автостолбец contractor_id при «Сохранить в ш
       fee: true,
     });
   });
+  it('отметки месяца и досчитанные части платы (миграция 0196) — тоже право на плату', () => {
+    const fee = map({
+      contractors: ['id:uuid', 'name'],
+      contractor_fee_months: ['id:uuid', 'contractor_id:uuid>contractors.id', 'amount:bigint'],
+      contractor_fee_late: ['id:uuid', 'contractor_id:uuid>contractors.id', 'amount:bigint'],
+    });
+    for (const t of ['contractor_fee_months', 'contractor_fee_late'])
+      expect(dmConsoleAutoCp(`SELECT x.amount FROM ${t} x`, fee)).toMatchObject({
+        added: 'x.contractor_id AS contractor_id',
+        module: 'cps',
+        fee: true,
+      });
+  });
 });
 
 /** Карта базы из описания схемы (`spec/prototype/db/schema.json`): «Есть в базе», внешние ключи. */

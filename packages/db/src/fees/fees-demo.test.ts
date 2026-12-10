@@ -3,8 +3,14 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from '../context';
 import { contractorSummary } from '../contractors/contractors';
-import { contractorFeeView } from './fees';
-import { contractors, feeAllocations, feePayments } from '../schema';
+import { contractorFeeView, feeLedgers, feeSubjectsOf } from './fees';
+import {
+  contractorFeeLate,
+  contractorFeeMonths,
+  contractors,
+  feeAllocations,
+  feePayments,
+} from '../schema';
 import { DEMO_ORG_ID, demoId, seedAll } from '../seed';
 import { createTestDatabase, databaseAvailable, type TestDatabase } from '../testing';
 
@@ -115,5 +121,50 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       contractorFeeView(tx, demoId('contractor', '5'), { today: DAY, scope: undefined }),
     );
     expect(view?.fees.debt).toBe(2_800_000);
+  });
+
+  it('доработки 10.12.2026, этап 0: миграция 0196 ничего не пересчитывает — долг каждого контрагента прежний', async () => {
+    // Галочки, отметок месяца и досчитанных частей после обновления нет ни у кого.
+    expect(
+      await db.admin.db.select().from(contractors).where(eq(contractors.feeFromStart, true)),
+    ).toEqual([]);
+    expect(await db.admin.db.select().from(contractorFeeMonths)).toEqual([]);
+    expect(await db.admin.db.select().from(contractorFeeLate)).toEqual([]);
+    // Долг, аванс и число должников — как у кода до пакета (main 35799beb): посчитаны им на тех же
+    // демо-данных 10.12.2026 и сверены по каждому контрагенту и месяцу, с напоминаниями — до тыйына.
+    const before: Record<
+      string,
+      { debt: number; advance: number; debtors: number; months: number }
+    > = {
+      [DAY]: { debt: 15_100_000, advance: 0, debtors: 4, months: 549 },
+      // Месяцы с 10.12.2026 — и без начисления у трёх контрагентов без ставки (прототип v202):
+      // 31 и 32 — с ноября, 33 — с декабря (+5, к марту +14); долг и аванс от них не меняются.
+      '2026-12-10': { debt: 87_700_000, advance: 0, debtors: 25, months: 606 },
+      '2027-03-01': { debt: 227_900_000, advance: 0, debtors: 26, months: 693 },
+    };
+    for (const [today, want] of Object.entries(before)) {
+      const ledgers = await inDemo((tx) => feeLedgers(tx, { scope: undefined, today }));
+      const subjects = await inDemo((tx) => feeSubjectsOf(tx, [...ledgers.keys()]));
+      const all = [...ledgers.entries()];
+      // 29 контрагентов со ставкой и трое без неё из прототипа v202 (31–33, долга и месяцев нет).
+      expect(all).toHaveLength(32);
+      expect({
+        debt: all.reduce((a, [, f]) => a + f.debt, 0),
+        advance: all.reduce((a, [, f]) => a + f.advance, 0),
+        debtors: all.filter(([id, f]) => f.debt > 0 && !subjects.get(id)!.archived).length,
+        months: all.reduce((a, [, f]) => a + f.months.length, 0),
+      }).toEqual(want);
+      for (const [id, f] of all) {
+        expect([
+          subjects.get(id)!.fromStart,
+          subjects.get(id)!.marks,
+          subjects.get(id)!.late,
+        ]).toEqual([false, [], []]);
+        expect(f.soon, id).toBe(0);
+        expect(f.months.every((m) => m.mark === null && m.soon === 0 && m.soonDue === null)).toBe(
+          true,
+        );
+      }
+    }
   });
 });
