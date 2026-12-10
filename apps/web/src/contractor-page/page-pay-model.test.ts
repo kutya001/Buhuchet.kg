@@ -1,6 +1,6 @@
 import type { PublicPageBody } from '@buhuchet/shared';
 import { describe, expect, it } from 'vitest';
-import { paidDefaults, payPlan, payView, waitingDay } from './page-pay-model';
+import { pageFeeMonthLate, paidDefaults, payPlan, payView, waitingDay } from './page-pay-model';
 
 // «Оплата» простыми словами (прототип v135 `pubBody`, `pubPayPlan`, `pubPaidDlg`).
 
@@ -26,12 +26,20 @@ const fee = {
   tariff: { amount: 500_000, period: 'M' },
   feeDay: 10,
   debt: 800_000,
+  overdue: 800_000,
   paidTill: '2026-08',
   // Как в ответе страницы — сначала новые.
   months: [
-    { month: '2026-11', charge: 500_000, got: 0, status: 'unpaid' },
-    { month: '2026-10', charge: 500_000, got: 200_000, status: 'partial' },
-    { month: '2026-09', charge: 500_000, got: 500_000, status: 'paid' },
+    { month: '2026-11', charge: 500_000, got: 0, over: 500_000, soonDue: null, status: 'unpaid' },
+    {
+      month: '2026-10',
+      charge: 500_000,
+      got: 200_000,
+      over: 300_000,
+      soonDue: null,
+      status: 'partial',
+    },
+    { month: '2026-09', charge: 500_000, got: 500_000, over: 0, soonDue: null, status: 'paid' },
   ],
 };
 const reports = {
@@ -88,8 +96,20 @@ describe('payView — строки «Что нужно сделать» и «О�
     expect(v.fee?.account).not.toBeNull();
     // «Как оплатить» скрыто — строка есть, реквизита нет.
     expect(payView(pageOf({ fee })).fee).toMatchObject({ due: 800_000, account: null });
+    // Досчитанное задним числом до своего срока (доработки 10.12.2026, блок 2, пункт 6): к оплате — вся сумма,
+    // «Что нужно сделать» и красный цвет — только по просроченному.
+    const soon = {
+      ...fee,
+      overdue: 0,
+      months: fee.months.map((m) => ({ ...m, over: 0 })),
+    };
+    expect(payView(pageOf({ fee: soon })).fee).toMatchObject({
+      due: 0,
+      total: 800_000,
+      late: false,
+    });
     // Переплата не показывается отрицательной суммой.
-    expect(payView(pageOf({ fee: { ...fee, debt: -100 } })).fee?.due).toBe(0);
+    expect(payView(pageOf({ fee: { ...fee, debt: -100, overdue: -100 } })).fee?.due).toBe(0);
   });
 });
 
@@ -119,12 +139,38 @@ describe('payPlan — окно «Оплатить» (pubPayPlan)', () => {
   });
 
   it('услуги бухгалтера без долга и без раздела — сумма 0, строк нет', () => {
-    expect(payPlan(pageOf({ fee: { ...fee, debt: 0, months: [] } }), 'fee', null)).toMatchObject({
+    const none = { ...fee, debt: 0, overdue: 0, months: [] };
+    expect(payPlan(pageOf({ fee: none }), 'fee', null)).toMatchObject({
       sum: 0,
       month: null,
       rows: [],
     });
     expect(payPlan(pageOf({}), 'fee', null)).toMatchObject({ sum: 0, month: null, rows: [] });
+  });
+
+  it('досчитанное задним числом до своего срока (доработки 10.12.2026, блок 2, пункт 6; прототип v202 `pubPayPlan`): сумма и «Я оплатил» — только просроченное, у месяца с досчитанным — его срок', () => {
+    // Ноябрь досчитан 18.11 новой ставкой с октября: срок — ближайший день оплаты, 10.12.
+    const late = {
+      ...fee,
+      debt: 800_000,
+      overdue: 300_000,
+      months: fee.months.map((m) =>
+        m.month === '2026-11' ? { ...m, over: 0, soonDue: '2026-12-10' } : m,
+      ),
+    };
+    const p = payPlan(pageOf({ fee: late }), 'fee', null);
+    expect(p).toMatchObject({ sum: 300_000, month: '2026-10' });
+    expect(p.rows.map((r) => [r.month, r.sum, r.due])).toEqual([
+      ['2026-10', 300_000, '2026-10-10'],
+      ['2026-11', 500_000, '2026-12-10'],
+    ]);
+    expect(paidDefaults(pageOf({ fee: late }), 'fee', null)).toEqual({
+      month: '2026-10',
+      sum: 300_000,
+    });
+    // Весь долг досчитан и срок впереди — подставлять нечего, как `c.feeDebt` прототипа.
+    const allSoon = { ...late, overdue: 0, months: late.months.map((m) => ({ ...m, over: 0 })) };
+    expect(payPlan(pageOf({ fee: allSoon }), 'fee', null).sum).toBe(0);
   });
 
   it('налоги за месяц: остаток месяца и его отчёты; вид — полным названием (прототип v135), не из каталога — кодом', () => {
@@ -176,5 +222,18 @@ describe('waitingDay — «Чек отправлен 17 ноября»', () => {
   it('день по Бишкеку: вечер по UTC — уже следующий день', () => {
     expect(waitingDay({ at: '2026-11-17T04:00:00.000Z', amount: 1 })).toBe('2026-11-17');
     expect(waitingDay({ at: '2026-11-17T19:30:00.000Z', amount: null })).toBe('2026-11-18');
+  });
+});
+
+describe('pageFeeMonthLate — красный месяц услуг бухгалтера (доработки 10.12.2026, блок 2, пункт 6)', () => {
+  type Month = Parameters<typeof pageFeeMonthLate>[0];
+  const m = fee.months[1] as Month; // октябрь: остаток 3 000 просрочен
+  it('красный — есть просроченная часть (прототип v202 `mrow`: `feeLeftAt(c, m).over > 0`, с самого дня срока)', () => {
+    expect(pageFeeMonthLate(m)).toBe(true);
+  });
+  it('досчитанное задним числом до своего срока, оплаченный и ждущий подтверждения месяц — не красные', () => {
+    expect(pageFeeMonthLate({ ...m, over: 0, soonDue: '2026-12-10' })).toBe(false);
+    expect(pageFeeMonthLate({ ...m, status: 'wait' })).toBe(false);
+    expect(pageFeeMonthLate(fee.months[2] as Month)).toBe(false);
   });
 });

@@ -370,18 +370,14 @@ export function pageFeeOpen<M extends { month: YearMonth; charge: Tyiyn; got: Ty
   return months.filter((m) => m.charge - m.got > 0).sort((a, b) => a.month.localeCompare(b.month));
 }
 
-/** Долг за услуги бухгалтера просрочен (прототип `pubFeeLate`): срок оплаты месяца с долгом прошёл. */
-export function pageFeeLate(
-  fee: {
-    debt: Tyiyn;
-    feeDay: number;
-    months: readonly { month: YearMonth; charge: Tyiyn; got: Tyiyn }[];
-  },
-  today: IsoDate,
-): boolean {
-  return (
-    fee.debt > 0 && pageFeeOpen(fee.months).some((m) => pageFeeDue(m.month, fee.feeDay) < today)
-  );
+/**
+ * Долг за услуги бухгалтера просрочен (прототип v202 `pubFeeLate`: `c.feeDebt > 0` и месяц с
+ * `feeLeftAt(c, m).over > 0`): есть просроченный долг и месяц с просроченной частью — с самого дня срока
+ * (`over` считает `contractorFees`); досчитанное задним числом до своего срока не в счёт (доработки
+ * 10.12.2026, блок 2, пункт 6).
+ */
+export function pageFeeLate(fee: { overdue: Tyiyn; months: readonly { over: Tyiyn }[] }): boolean {
+  return fee.overdue > 0 && fee.months.some((m) => m.over > 0);
 }
 
 /**

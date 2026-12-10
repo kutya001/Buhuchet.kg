@@ -5,7 +5,6 @@ import {
   formatSomWithUnit,
   monthLabel,
   pageDateWords,
-  pageFeeDue,
   pageFeeOpen,
   pageMonthName,
   pageMonthTitle,
@@ -38,6 +37,7 @@ import { useDoneDialog } from './page-done';
 import { usePageHint } from './page-help-context';
 import { PageDet, PageList, PageRow, PageTip, ROW1, ROW2, usePageText } from './page-parts';
 import {
+  pageFeeMonthLate,
   paidDefaults,
   payPlan,
   payView,
@@ -465,7 +465,7 @@ export function PaySection({
 
   if (view.fee && page.fee) {
     const F = page.fee;
-    const { due: debt, late, account } = view.fee;
+    const { total: debt, late, account } = view.fee;
     // Месяцы приходят от новых к старым (прототип `ms … .reverse()`).
     const open = F.months.filter((m) => m.got < m.charge);
     const done = F.months.filter((m) => m.got >= m.charge);
@@ -484,7 +484,7 @@ export function PaySection({
     const monthRow = (m: (typeof F.months)[number]) => {
       const paid = m.got >= m.charge;
       const wait = m.status === 'wait';
-      const bad = !paid && !wait && pageFeeDue(m.month, F.feeDay) < today;
+      const bad = pageFeeMonthLate(m);
       const st = paid ? 'paid' : wait ? 'wait' : m.got > 0 ? 'partial' : 'unpaid';
       return (
         <PageRow key={m.month}>

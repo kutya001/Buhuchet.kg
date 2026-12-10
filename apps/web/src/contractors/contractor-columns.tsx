@@ -414,10 +414,21 @@ export function contractorColumns(
             label: t('cp.col.debt'),
             type: 'money',
             width: 165,
-            text: (r) => formatSom(r.feeDebt ?? 0),
+            // Просроченный и досчитанный задним числом вместе; красный — только просроченный, досчитанное
+            // до своего срока — с меткой «срок не наступил» (доработки 10.12.2026, блок 2, пункт 6).
+            text: (r) => formatSom((r.feeDebt ?? 0) + (r.feeSoon ?? 0)),
             cell: (r) =>
               (r.feeDebt ?? 0) > 0 ? (
-                <span className="font-semibold text-danger">{formatSom(r.feeDebt ?? 0)}</span>
+                <span className="font-semibold text-danger">
+                  {formatSom((r.feeDebt ?? 0) + (r.feeSoon ?? 0))}
+                </span>
+              ) : (r.feeSoon ?? 0) > 0 ? (
+                <span title={t('cp.col.debt_soon_tip')} data-fee-soon="">
+                  {formatSom(r.feeSoon ?? 0)}{' '}
+                  <Pill tone="warn" size="sm">
+                    {t('cp.col.debt_soon')}
+                  </Pill>
+                </span>
               ) : (
                 <Faint>{formatSom(0)}</Faint>
               ),

@@ -198,7 +198,10 @@ export async function contractorPageBody(
       feeBody = {
         tariff: tariff ? { amount: tariff.amount, period: tariff.period } : null,
         feeDay: found.subject.feeDay,
-        debt: fees.debt,
+        // К оплате — вместе с досчитанным задним числом до его срока; просроченное — отдельно (прототип v202
+        // `cp-page.js`: `c.feeDebt + c.feeSoon` и `c.feeDebt`; доработки 10.12.2026, блок 2, пункты 6 и 9).
+        debt: fees.debt + fees.soon,
+        overdue: fees.debt,
         paidTill: pageFeePaidTill(fees.months),
         months: fees.months
           .filter((m) => m.charge > 0 || m.paid > 0)
@@ -207,6 +210,8 @@ export async function contractorPageBody(
             month: m.month,
             charge: m.charge,
             got: m.got,
+            over: m.over,
+            soonDue: m.soonDue,
             // Оплачено полностью — «Оплачено»; клиент сообщил об оплате месяца — «Ожидает
             // подтверждения» (прототип v116: `p>=ch?…:pgClaimWait(c,'fee',m)?…`).
             status:
@@ -286,7 +291,8 @@ export async function contractorPageBody(
     issues: {
       late,
       short: moneyBody?.verdict === 'short' ? moneyBody.amount : 0,
-      feeDebt: feeBody?.debt ?? 0,
+      // «Что нужно сделать» — только просроченное, как `c.feeDebt` прототипа.
+      feeDebt: feeBody?.overdue ?? 0,
     },
     main: {
       reports: has('reports')

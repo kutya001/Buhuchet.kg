@@ -46,6 +46,19 @@ export const FEE_TEXTS = {
   'fee.plate.debt_late': { ru: 'срок оплаты прошёл', section: S },
   'fee.plate.debt_none': { ru: 'долгов нет', section: S },
   'fee.plate.with_advance': { ru: '{text} · аванс {amount}', section: S },
+  // Досчитанное задним числом со сроком впереди (доработки 10.12.2026, блок 2, пункт 6; прототип v202).
+  'fee.plate.soon': { ru: '{amount} со сроком {date}', section: S },
+  'fee.plate.soon_more': { ru: '{text} · ещё {amount} со сроком {date}', section: S },
+  'fee.months.soon': { ru: '{status} · срок {date}', section: S },
+  'fee.months.soon_tip': {
+    ru: 'Сумма {amount} досчитана задним числом: до {date} долг не красный, в «Должниках» и напоминаниях его нет',
+    section: S,
+  },
+  'cp.col.debt_soon': { ru: 'срок не наступил', section: S },
+  'cp.col.debt_soon_tip': {
+    ru: 'Досчитано задним числом: срок оплаты ещё не наступил',
+    section: S,
+  },
   'fee.btn.tariff': { ru: 'Новая ставка', section: S },
   'fee.btn.remind': { ru: 'Напомнить в WhatsApp', section: S },
   'fee.btn.accept': { ru: 'Принять оплату за обслуживание', section: S },
@@ -79,7 +92,7 @@ export const FEE_TEXTS = {
   'fee.tariffs.per_month': { ru: 'в месяц', section: S },
   'fee.tariffs.per_year': { ru: 'в год', section: S },
   'fee.tariffs.hint': {
-    ru: 'Новая ставка добавляется новой записью и действует с 1-го числа. Ошибочно внесённую ставку можно изменить — с причиной; правка видна в журнале и в истории контрагента.',
+    ru: 'Ставка действует с 1-го числа и вносится с любого месяца, в том числе прошлого: начисления пересчитаются, окно до сохранения покажет «Что изменится». Внесённую ставку можно изменить — с причиной; правка видна в журнале и в истории контрагента.',
     section: S,
   },
   'fee.tariffs.edited': { ru: 'изменена', section: S },
@@ -97,16 +110,71 @@ export const FEE_TEXTS = {
     section: S,
   },
   'fee.tariff.from': { ru: 'Действует с месяца', section: S },
-  'fee.tariff.from_hint_next': {
-    ru: 'С 1-го числа следующего месяца или позже: текущий месяц уже начислен',
+  'fee.tariff.ok': { ru: 'Сохранить', section: S },
+  'fee.tariff.amount_err': { ru: 'Введите сумму: 0 или больше', section: S },
+  'fee.tariff.saved': { ru: 'Ставка добавлена в журнал', section: S },
+  // Ставка с любого месяца и окно из списка (доработки 10.12.2026, параметры оплаты, блок 1, пункт 1; блок 2;
+  // прототип v202 `feeRateDlg`).
+  'fee.tariff.title_list': { ru: 'Стоимость обслуживания: {name}', section: S },
+  'fee.tariff.sub_now': { ru: 'Сейчас: {amount} {per}', section: S },
+  'fee.tariff.sub_none': { ru: 'Ставка ещё не указана', section: S },
+  'fee.tariff.pre': {
+    ru: 'Начислить и за месяцы до заведения в программе: с {month}',
     section: S,
   },
-  'fee.tariff.from_hint_first': { ru: 'Ставка всегда начинается с 1-го числа', section: S },
-  'fee.tariff.note': { ru: 'Примечание', section: S },
-  'fee.tariff.note_default': { ru: 'Повышение с {month}', section: S },
-  'fee.tariff.info': { ru: 'Прошлые месяцы не пересчитываются', section: S },
-  'fee.tariff.ok': { ru: 'Сохранить ставку', section: S },
-  'fee.tariff.saved': { ru: 'Ставка добавлена в журнал', section: S },
+  'fee.tariff.pre_hint': {
+    ru: 'Контрагента завели в программе {created}, обслуживание начато {start}',
+    section: S,
+  },
+  'fee.tariff.reason': { ru: 'Причина', section: S },
+  'fee.tariff.reason_ph': { ru: 'Например: ставку не внесли при заведении', section: S },
+  'fee.tariff.reason_edit': { ru: 'Обязательна: меняется внесённая ставка', section: S },
+  'fee.tariff.reason_back': {
+    ru: 'Обязательна: ставка с прошлого или текущего месяца',
+    section: S,
+  },
+  'fee.tariff.reason_free': { ru: 'Необязательна для ставки с будущего месяца', section: S },
+  'fee.tariff.exists': {
+    ru: 'На {month} ставка уже есть: {amount} {per}. «Изменить ставку» изменит её — вторая ставка на один месяц не добавляется.',
+    section: S,
+  },
+  'fee.tariff.ok_edit': { ru: 'Изменить ставку', section: S },
+  'fee.tariff.span_to': {
+    ru: 'Действует с {from} по {to}; с {next} остаётся ставка {amount}',
+    section: S,
+  },
+  'fee.tariff.span_open': { ru: 'Действует с {from} и дальше', section: S },
+  'fee.tariff.saved_list': { ru: 'Стоимость обслуживания указана', section: S },
+  'fee.tariff.saved_delta_up': {
+    ru: '{text}: долг за обслуживание вырос на {amount}',
+    section: S,
+  },
+  'fee.tariff.saved_delta_down': {
+    ru: '{text}: долг за обслуживание уменьшился на {amount}',
+    section: S,
+  },
+  'fee.tariff.note_list': { ru: 'Указана в списке контрагентов', section: S },
+  // «Что изменится» (доработки 10.12.2026, блок 2, пункт 2; блок 3; прототип v202 `feeImpactHtml`).
+  'fee.imp.title': { ru: 'Что изменится', section: S },
+  'fee.imp.col_month': { ru: 'Месяц', section: S },
+  'fee.imp.col_before': { ru: 'Было начислено', section: S },
+  'fee.imp.col_after': { ru: 'Станет', section: S },
+  'fee.imp.col_paid': { ru: 'Оплачено', section: S },
+  'fee.imp.more': { ru: 'и ещё {n} мес.', section: S },
+  'fee.imp.none': { ru: 'Начисления за прошлые и текущий месяц не меняются', section: S },
+  'fee.imp.debt_up': { ru: 'долг вырастет на {amount}', section: S },
+  'fee.imp.debt_down': { ru: 'долг уменьшится на {amount}', section: S },
+  'fee.imp.adv_up': { ru: 'появится аванс {amount}', section: S },
+  'fee.imp.adv_down': { ru: 'аванс уменьшится на {amount}', section: S },
+  'fee.imp.debt': { ru: 'Долг за обслуживание: {from} → {to}', section: S },
+  'fee.imp.late': {
+    ru: 'Срок оплаты добавленных сумм — {date}: до него долг не красный, контрагента нет в «Должниках», напоминаний нет.',
+    section: S,
+  },
+  'fee.imp.kept': { ru: 'Не пересчитываются: {months}', section: S },
+  'fee.imp.kept_own': { ru: '{month} (своя сумма)', section: S },
+  'fee.imp.kept_off': { ru: '{month} (без обслуживания)', section: S },
+  'fee.imp.error': { ru: 'Не удалось посчитать, что изменится', section: S },
 
   // Окно «Изменить ставку обслуживания» (прототип v86 `tariffEditDlg`).
   'fee.tedit.title': { ru: 'Изменить ставку обслуживания', section: S },
@@ -120,8 +188,12 @@ export const FEE_TEXTS = {
   'fee.tedit.first_hint': { ru: 'Обслуживание начато {date}', section: S },
   'fee.tedit.reason': { ru: 'Причина изменения', section: S },
   'fee.tedit.reason_ph': { ru: 'Например: ставку внесли с ошибкой', section: S },
-  'fee.tedit.warn': {
-    ru: 'Начисления за месяцы этой ставки пересчитаются. Записанные оплаты не меняются: разница станет долгом или переплатой.',
+  'fee.tedit.pre': {
+    ru: 'Начислять и за месяцы до заведения в программе: с {month}',
+    section: S,
+  },
+  'fee.tedit.pre_hint': {
+    ru: 'Снимите галочку — начисления за месяцы до {month} исчезнут, оплаты за них станут авансом',
     section: S,
   },
   'fee.tedit.delete': { ru: 'Удалить ставку', section: S },
@@ -218,6 +290,20 @@ export const FEE_TEXTS = {
   'files.src.fee_payment': { ru: 'Оплата за обслуживание {amount} от {date}', section: S },
   'money.op.basis_fee': { ru: 'За обслуживание', section: S },
   'fee.hist.tariff': { ru: 'Новая ставка {amount} {per} с {month}', section: S },
+  // История ставки с прошлых месяцев (доработки 10.12.2026, блок 2, пункт 8; прототип v202 `feeRateDlg`).
+  'fee.hist.back': { ru: '{text} (задним числом)', section: S },
+  'fee.hist.from_start_on': {
+    ru: 'начисления и за месяцы до заведения в программе, с {month}',
+    section: S,
+  },
+  'fee.hist.from_start_off': {
+    ru: 'начисления за месяцы до заведения в программе убраны',
+    section: S,
+  },
+  'fee.hist.reason': { ru: '{text}. Причина: {reason}', section: S },
+  'fee.hist.tariff_edited_short': { ru: 'Изменена ставка обслуживания: {changes}', section: S },
+  'fee.hist.rate_edited': { ru: 'Изменена ставка с {month}: {from} → {to}', section: S },
+  'fee.hist.debt': { ru: '{text}. Долг за обслуживание: {from} → {to}', section: S },
   'fee.hist.tariff_edited': {
     ru: 'Изменена ставка обслуживания: {changes}. Причина: {reason}',
     section: S,

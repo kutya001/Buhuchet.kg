@@ -31,6 +31,7 @@ import {
   currentTariff,
   tariffDefaults,
   tariffErrorCode,
+  tariffNeedsReason,
   tariffProblem,
   type Tariff,
 } from './tariffs';
@@ -158,38 +159,10 @@ describe.each(fixture.datasets)('$name — как в прототипе', (d) =>
     expect(got).toEqual(d.expected.reminders);
   });
 
-  it('окно «Новая ставка»: что подставлено, запись истории, ошибки суммы и месяца', () => {
-    const got = [...contractors].map(([id, c]) => {
-      const def = tariffDefaults(c.tariffs, today, t);
-      const sumErr = (n: number | null) => {
-        const p = tariffProblem(c.tariffs, n, def.from, today);
-        return p === 'amount_required' ? tariffErr(p) : '';
-      };
-      const months = [
-        addMonth(today, -1),
-        today.slice(0, 7),
-        def.from,
-        ...c.tariffs.map((t) => t.from),
-        '',
-      ];
-      return [
-        row(
-          id,
-          def.amount,
-          def.period,
-          def.note,
-          tariffLog({ amount: 4000000, period: 'M', from: def.from }),
-          sumErr(null),
-          sumErr(-100),
-          sumErr(0),
-        ),
-        ...months.map((m) => {
-          const p = tariffProblem(c.tariffs, 0, m || null, today);
-          return row(m, p ? tariffErr(p) : '');
-        }),
-      ];
-    });
-    expect(got).toEqual(d.expected.tariffs);
+  it('запись истории новой ставки (прототип `tariffDlg`)', () => {
+    expect(plain(tariffLog({ amount: 4000000, period: 'M', from: '2026-11' }))).toBe(
+      'Новая ставка 40 000 сом в месяц с ноября 2026',
+    );
   });
 
   it.each(d.expected.dialogs)('окно «Принять оплату»: контрагент $id', (dlg) => {
@@ -252,12 +225,6 @@ describe.each(fixture.datasets)('$name — как в прототипе', (d) =>
     // Тексты изменений («сумма … → …», причина) — у окна оплаты в «Финансовых операциях» (задача 2.22).
   });
 });
-
-function addMonth(date: string, n: number) {
-  const [y, m] = date.split('-').map(Number) as [number, number];
-  const total = y * 12 + m - 1 + n;
-  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
-}
 
 function addDay(date: string, n: number) {
   const d = new Date(`${date}T00:00:00Z`);
@@ -411,21 +378,81 @@ describe('правила ТЗ на коротких примерах', () => {
     expect(fees.advance).toBe(400000);
   });
 
-  it('новая ставка: только со следующего месяца, не чаще раза в месяц, первая — с текущего', () => {
-    const today = '2026-10-18';
-    expect(tariffProblem([], 3000000, '2026-10', today)).toBeNull();
-    expect(tariffProblem(base.tariffs, 3000000, '2026-10', today)).toBe('month_taken');
-    expect(tariffProblem(base.tariffs, 3000000, '2026-11', today)).toBeNull();
-    expect(tariffDefaults(base.tariffs, today, t)).toMatchObject({
-      from: '2026-11',
-      minFrom: '2026-11',
-      note: 'Повышение с ноября',
-    });
-    expect(tariffDefaults([], today, t)).toMatchObject({
+  it('новая ставка с любого месяца начислений (доработки 10.12.2026, блок 2; прототип v202 `feeRateDlg`)', () => {
+    const today = '2026-12-10';
+    const fresh = { ...base, tariffs: [], start: '2026-11-12', createdOn: '2026-11-12' };
+    // Без ставки — первый месяц начислений; галочки нет: начало не раньше заведения.
+    expect(tariffDefaults(fresh, today)).toEqual({
       amount: null,
       period: 'M',
-      minFrom: '2026-10',
+      from: '2026-11',
+      minFrom: '2026-11',
+      early: false,
+      startMonth: '2026-11',
     });
+    // Начало раньше заведения: галочка в окне; с ней — с месяца начала.
+    const early = { ...fresh, start: '2026-09-01' };
+    expect(tariffDefaults(early, today)).toMatchObject({
+      from: '2026-11',
+      minFrom: '2026-11',
+      early: true,
+    });
+    expect(tariffDefaults({ ...early, fromStart: true }, today)).toMatchObject({
+      from: '2026-09',
+      minFrom: '2026-09',
+      early: false,
+      startMonth: '2026-09',
+    });
+    // Ставка есть: в карточке — следующий месяц, из списка — текущий; сумма — действующая.
+    const rated = {
+      ...fresh,
+      tariffs: [{ amount: 500000, period: 'M' as const, from: '2026-11' }],
+    };
+    expect(tariffDefaults(rated, today)).toMatchObject({ amount: 500000, from: '2027-01' });
+    expect(tariffDefaults(rated, today, { list: true })).toMatchObject({ from: '2026-12' });
+    // Действующей нет, есть будущая — подставлена последняя.
+    const later = {
+      ...fresh,
+      tariffs: [{ amount: 700000, period: 'Y' as const, from: '2027-02' }],
+    };
+    expect(tariffDefaults(later, today)).toMatchObject({ amount: 700000, period: 'Y' });
+
+    const draft = (x: Partial<Parameters<typeof tariffProblem>[1]>) => ({
+      amount: 500000,
+      from: '2027-01',
+      reason: '',
+      fromStart: false,
+      ...x,
+    });
+    expect(tariffProblem(fresh, draft({ amount: null }), today)).toBe('amount_required');
+    expect(tariffProblem(fresh, draft({ amount: -100 }), today)).toBe('amount_required');
+    expect(tariffProblem(fresh, draft({ amount: 0 }), today)).toBeNull();
+    expect(tariffProblem(fresh, draft({ from: null }), today)).toBe('month_required');
+    // Прошлый и текущий месяц — с причиной; будущий — без неё.
+    expect(tariffProblem(fresh, draft({ from: '2026-11' }), today)).toBe('reason_required');
+    expect(tariffProblem(fresh, draft({ from: '2026-12', reason: ' ' }), today)).toBe(
+      'reason_required',
+    );
+    expect(tariffProblem(fresh, draft({ from: '2026-11', reason: 'не внесли' }), today)).toBeNull();
+    // Раньше первого месяца начислений нельзя; с галочкой — с месяца начала обслуживания.
+    expect(tariffProblem(early, draft({ from: '2026-10', reason: 'x' }), today)).toBe(
+      'month_early',
+    );
+    expect(
+      tariffProblem(early, draft({ from: '2026-09', reason: 'x', fromStart: true }), today),
+    ).toBeNull();
+    expect(
+      tariffProblem(early, draft({ from: '2026-08', reason: 'x', fromStart: true }), today),
+    ).toBe('month_early');
+    // Месяц, на который ставка уже есть, — правка этой ставки: причина обязательна и у будущей.
+    expect(tariffProblem(later, draft({ from: '2027-02' }), today)).toBe('reason_required');
+    expect(tariffNeedsReason(later.tariffs, '2027-03', today)).toBe(false);
+    expect(tariffNeedsReason(later.tariffs, '2027-02', today)).toBe(true);
+    expect(tariffNeedsReason(later.tariffs, null, today)).toBe(false);
+    // Отказы — текстами окна прототипа (`feeRateDlg`).
+    expect(
+      (['amount_required', 'month_required', 'reason_required'] as const).map(tariffErr),
+    ).toEqual(['Введите сумму', 'Укажите месяц', 'Укажите причину']);
   });
 });
 

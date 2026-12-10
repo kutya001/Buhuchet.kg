@@ -432,6 +432,17 @@ export const RETIRED = {
     'cp.pick.ui.confirm_kept',
     'cp.pick.ui.confirm_past',
     'cp.pick.ui.done_deleted',
+    // Доработки 10.12.2026 (параметры оплаты, блок 2; прототип v202 `feeRateDlg`): ставка вносится с любого
+    // месяца, вместо «Примечания» — «Причина», вместо предупреждений — блок «Что изменится».
+    'fee.tariff.from_hint_next',
+    'fee.tariff.from_hint_first',
+    'fee.tariff.note',
+    'fee.tariff.note_default',
+    'fee.tariff.info',
+    'fee.tedit.warn',
+    'err.tariff_month_taken',
+    'err.tariff_month_past',
+    'err.tariff_month_current',
   ],
 } as const;
 

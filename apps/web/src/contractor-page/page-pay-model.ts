@@ -31,8 +31,11 @@ export interface PayLine {
 export interface PayView {
   /** «Налоги»: расчёт — при показанных «Деньгах на налоги»; строка есть и с одним реквизитом. */
   tax: (PayLine & { money: PageTaxView | null }) | null;
-  /** «Услуги бухгалтера» — при показанной «Оплате за обслуживание». */
-  fee: PayLine | null;
+  /**
+   * «Услуги бухгалтера» — при показанной «Оплате за обслуживание»: `due` — просроченное («Что нужно сделать»),
+   * `total` — всё к оплате вместе с досчитанным до его срока (строка раздела «Оплата»).
+   */
+  fee: (PayLine & { total: number }) | null;
 }
 
 export function payView(page: Page): PayView {
@@ -52,13 +55,25 @@ export function payView(page: Page): PayView {
   const aFee = page.fee ? (page.pay?.fee ?? null) : null;
   const fee = page.fee
     ? {
-        due: Math.max(0, page.fee.debt),
-        late: pageFeeLate(page.fee, today),
+        // «Что нужно сделать» — просроченное (прототип `c.feeDebt`), в разделе «Оплата» — всё к оплате
+        // вместе с досчитанным до его срока (`feeDebt + feeSoon`; доработки 10.12.2026, блок 2, пункт 6).
+        due: Math.max(0, page.fee.overdue),
+        total: Math.max(0, page.fee.debt),
+        late: pageFeeLate(page.fee),
         account: aFee,
         waiting: aFee?.waiting ?? null,
       }
     : null;
   return { tax, fee };
+}
+
+/**
+ * Месяц услуг бухгалтера красный (прототип v202 `cp-page.js` `mrow`: `!w && feeLeftAt(c, m).over > 0`): не
+ * ждёт подтверждения и у него есть просроченная часть — с самого дня срока; досчитанное задним числом до
+ * своего срока — не красное (доработки 10.12.2026, блок 2, пункт 6).
+ */
+export function pageFeeMonthLate(m: NonNullable<Page['fee']>['months'][number]): boolean {
+  return m.status !== 'wait' && m.over > 0;
 }
 
 /** Строка «Из чего сумма» окна «Оплатить». */
@@ -97,7 +112,9 @@ export function payPlan(page: Page, purpose: PayClaimPurpose, month: string | nu
     const open = fee ? pageFeeOpen(fee.months) : [];
     return {
       purpose,
-      sum: fee && fee.debt > 0 ? fee.debt : 0,
+      // Сумма — просроченное, как строка «Что нужно сделать» (прототип v202 `pubPayPlan`: `c.feeDebt`);
+      // досчитанное до своего срока — в строках «Из чего сумма» со своим сроком.
+      sum: fee && fee.overdue > 0 ? fee.overdue : 0,
       month: open[0]?.month ?? null,
       titleMonth: null,
       rows: open.map((m) => ({
@@ -106,7 +123,7 @@ export function payPlan(page: Page, purpose: PayClaimPurpose, month: string | nu
         period: null,
         month: m.month,
         sum: m.charge - m.got,
-        due: fee ? pageFeeDue(m.month, fee.feeDay) : null,
+        due: fee ? (m.soonDue ?? pageFeeDue(m.month, fee.feeDay)) : null,
       })),
       calc: null,
     };
