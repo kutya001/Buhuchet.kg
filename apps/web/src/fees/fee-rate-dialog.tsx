@@ -133,7 +133,10 @@ export function TariffDialog({
 
   const save = async () => {
     if (!form) return;
-    const problem = tariffProblem(
+    // Все ошибки сразу — сумма, месяц и причина, как в окне прототипа v202 (`feeRateDlg`: `[setErr…].every`).
+    const errs: Errors = {};
+    if (sum === null || sum < 0) errs.amount = t('fee.tariff.amount_err');
+    const fromProblem = tariffProblem(
       {
         tariffs: journal,
         start: cp.startDate,
@@ -141,27 +144,18 @@ export function TariffDialog({
         fromStart: cp.fromStart,
         oneOff: cp.oneOff,
       },
-      { amount: sum, from: from || null, reason, fromStart: pre },
+      { amount: 0, from: from || null, reason: '-', fromStart: pre },
       today,
     );
-    if (problem) {
-      // Сумма — «Введите сумму: 0 или больше», как в окне прототипа v202 (`feeRateDlg`).
-      const text =
-        problem === 'month_early'
+    if (fromProblem)
+      errs.from =
+        fromProblem === 'month_early'
           ? t(form.early && !pre ? 'err.tariff_month_early_pre' : 'err.tariff_month_early', {
               month: monthLabel(minFrom),
             })
-          : problem === 'amount_required'
-            ? t('fee.tariff.amount_err')
-            : t(`err.${tariffErrorCode(problem)}`);
-      const field =
-        problem === 'amount_required'
-          ? 'amount'
-          : problem === 'reason_required'
-            ? 'reason'
-            : 'from';
-      return setErrors({ [field]: text });
-    }
+          : t(`err.${tariffErrorCode(fromProblem)}`);
+    if (needReason && !reason.trim()) errs.reason = t(`err.${tariffErrorCode('reason_required')}`);
+    if (errs.amount || errs.from || errs.reason) return setErrors(errs);
     if (existing && existing.amount === sum && existing.period === period && !pre) {
       onClose();
       return void toast(t('fee.tedit.none'));

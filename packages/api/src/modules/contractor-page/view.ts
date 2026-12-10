@@ -211,6 +211,7 @@ export async function contractorPageBody(
             charge: m.charge,
             got: m.got,
             over: m.over,
+            soonDue: m.soonDue,
             // Оплачено полностью — «Оплачено»; клиент сообщил об оплате месяца — «Ожидает
             // подтверждения» (прототип v116: `p>=ch?…:pgClaimWait(c,'fee',m)?…`).
             status:

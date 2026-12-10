@@ -19,6 +19,9 @@ import { asOwner, newContractor, staffIds } from './reports';
 type Fees = {
   debt: number;
   soon: number;
+  advance: number;
+  contractor: { fromStart: boolean };
+  tariffs: { id: string; from: string; first: boolean }[];
   months: { month: string; charge: number; got: number; status: string }[];
   payments: { id: string; amount: number; allocation: { month: string; amount: number }[] }[];
 };
@@ -551,6 +554,56 @@ test.describe('Доработки 10.12.2026 (параметры оплаты), 
       }),
     ]);
     // Текущий месяц оплачен из аванса — ярлык «из аванса».
+    await expect(tab).toContainText('из аванса');
+  });
+
+  test('(доработки 10.12.2026, блок 2, пункт 3) галочку «Начислять и за месяцы до заведения» сняли в «Изменить ставку» первой ставки: «Что изменится» — три прошлых месяца с 5 000 до 0 и аванс, после сохранения начисления — с месяца заведения, оплата за прошлые месяцы стала авансом', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const { cp, tab, dialog, month, m3, m2, m1 } = await paidThreeMonths(
+      page,
+      request,
+      baseURL,
+      isMobile,
+      'Сняли',
+    );
+    await closeWindow(dialog);
+    const first = (await feesOf(request, cp.id)).tariffs.find((x) => x.first)!;
+    await tab.locator(`[data-fee-tariff-edit="${first.from}"]`).click();
+    const edit = page.getByRole('dialog', { name: 'Изменить ставку обслуживания' });
+    const pre = edit.locator('[data-fee-tedit-pre]').getByRole('checkbox');
+    await expect(pre).toBeChecked();
+    await pre.uncheck();
+    const impact = edit.locator('[data-fee-impact]');
+    await expect(impact).toContainText(/5\s000,00\s*0,00/);
+    await expect(impact).toContainText(/появится аванс 10\s000\sсом/);
+    await edit.locator('[data-fee-tedit-reason]').fill('завели позже, до этого не обслуживали');
+    const saved = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'PUT' &&
+        r.url().includes(`/api/contractors/${cp.id}/tariffs/${first.id}`),
+    );
+    await edit.locator('[data-fee-tedit-ok]').click();
+    expect((await saved).status()).toBe(200);
+    await expect(edit).toBeHidden();
+
+    const fees = await feesOf(request, cp.id);
+    expect(fees.contractor.fromStart).toBe(false);
+    expect(fees.months.filter((m) => m.charge > 0).map((m) => [m.month, m.charge, m.got])).toEqual([
+      [month, 500_000, 500_000],
+    ]);
+    expect(fees.months.some((m) => [m3, m2, m1].includes(m.month) && m.charge > 0)).toBe(false);
+    expect([fees.debt, fees.advance]).toEqual([0, 1_000_000]);
+    // Записанная оплата прежняя — изменилось только, куда она легла.
+    expect(fees.payments).toEqual([
+      expect.objectContaining({
+        amount: 1_500_000,
+        allocation: [m3, m2, m1].map((m) => ({ month: m, amount: 500_000 })),
+      }),
+    ]);
     await expect(tab).toContainText('из аванса');
   });
 });

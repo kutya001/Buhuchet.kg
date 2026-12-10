@@ -422,7 +422,11 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
       expect(after.fee!.debt).toBe(before.fee!.debt);
       expect(after.fee!.overdue).toBe(before.fee!.overdue - (month.charge - month.got));
       expect(after.issues.feeDebt).toBe(after.fee!.overdue);
-      expect(after.fee!.months.find((m) => m.month === month.month)!.over).toBe(0);
+      expect(after.fee!.months.find((m) => m.month === month.month)).toMatchObject({
+        over: 0,
+        soonDue: '2026-11-15',
+      });
+      expect(before.fee!.months.every((m) => m.soonDue === null)).toBe(true);
     } finally {
       await f.t.admin.db
         .delete(schema.contractorFeeLate)

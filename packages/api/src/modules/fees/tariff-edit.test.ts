@@ -281,6 +281,22 @@ describe.skipIf(!databaseAvailable())('Журнал тарифов: правка
       409,
     );
     expect((await failure(refused)).code).toBe('tariff_archived');
+    // «Новая ставка» на месяц, где у архивного ставка уже есть, — тот же отказ (доработки 10.12.2026, блок 2, п. 5).
+    const busy = await expectStatus(
+      await call('POST', `/api/contractors/${cpArchived}/tariffs`, owner, {
+        amount: som(1),
+        period: 'M',
+        from: archived.from,
+        reason: 'ошиблись',
+        version: archived.version,
+      }),
+      409,
+    );
+    expect((await failure(busy)).code).toBe('tariff_archived');
+    expect((await fees(owner, cpArchived)).tariffs[0]).toMatchObject({
+      amount: archived.amount,
+      version: archived.version,
+    });
     // Ничего из отказанного не записано.
     const after = await fees(owner, cp);
     expect(after.tariffs.map((x) => [x.from, x.amount, x.version])).toEqual(
@@ -416,6 +432,21 @@ describe.skipIf(!databaseAvailable())('Журнал тарифов: правка
     const after = await fees(owner, early);
     expect(after.contractor.fromStart).toBe(false);
     expect(after.months.filter((m) => m.charge > 0).map((m) => m.month)[0]).toBe('2026-09');
+    // Галочку в истории видит только тот, кто видит плату: бухгалтер — ответственный, но без права.
+    await f.t.admin.db
+      .update(schema.contractors)
+      .set({ responsibleEmployeeId: f.people['acc-a']!.employeeId })
+      .where(eq(schema.contractors.id, early));
+    const fieldsOf = async (cookie: string) =>
+      ContractorHistory.parse(
+        await (
+          await expectStatus(await call('GET', `/api/contractors/${early}/history`, cookie), 200)
+        ).json(),
+      ).items.flatMap((h) => h.changes.map((x) => x.field));
+    expect(await fieldsOf(owner)).toEqual(expect.arrayContaining(['feeFromStart', 'feeDebt']));
+    const seen = await fieldsOf(acc);
+    for (const field of ['feeFromStart', 'feeDebt', 'tariffAdded', 'tariffEdited'])
+      expect(seen).not.toContain(field);
   });
 
   it('область «Свои» и права: без «Менять журнал тарифов» — 403, чужой контрагент — 404; правку и удаление ставки не видит в истории тот, кто не видит плату', async () => {

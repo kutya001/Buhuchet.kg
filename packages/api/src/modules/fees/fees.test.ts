@@ -324,6 +324,24 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     };
     const impact = (cookie: string, payload: unknown = body, cp = cpDebt) =>
       call('POST', `/api/contractors/${cp}/fee-impact`, cookie, payload);
+    // Снимок того, что расчёт мог бы записать: досчитанное, история, версия контрагента, долг и досчитанное.
+    const snapshot = async () => {
+      const late = await f.t.admin.db
+        .select()
+        .from(schema.contractorFeeLate)
+        .where(eq(schema.contractorFeeLate.contractorId, cpDebt));
+      const history = await f.t.admin.db
+        .select({ id: schema.auditLog.id })
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.contractorId, cpDebt));
+      const [row] = await f.t.admin.db
+        .select({ version: schema.contractors.version, fromStart: schema.contractors.feeFromStart })
+        .from(schema.contractors)
+        .where(eq(schema.contractors.id, cpDebt));
+      const v = await fees(owner, cpDebt);
+      return { late, history: history.length, row, tariffs: v.tariffs, debt: v.debt, soon: v.soon };
+    };
+    const was = await snapshot();
     const r = FeeImpactResult.parse(await (await expectStatus(await impact(owner), 200)).json());
     expect(r.rows.map((x) => [x.month, x.before, x.after, x.late])).toEqual([
       ['2026-09', som(30_000), som(33_000), true],
@@ -339,8 +357,9 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       to: '2026-10',
       next: { amount: som(36_000), period: 'M', from: '2026-11' },
     });
-    // Ничего не записано.
-    expect((await fees(owner, cpDebt)).tariffs).toHaveLength(2);
+    // Ничего не записано: ни ставки, ни досчитанного, ни истории, ни версии контрагента.
+    expect(await snapshot()).toEqual(was);
+    expect(was.tariffs).toHaveLength(2);
     await expectStatus(await impact(acc), 403);
     await expectStatus(await impact(ownerB), 404);
     await expectStatus(await impact(owner, { changes: [] }), 400);

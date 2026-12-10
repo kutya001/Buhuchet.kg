@@ -5,7 +5,6 @@ import {
   formatSomWithUnit,
   monthLabel,
   pageDateWords,
-  pageFeeDue,
   pageFeeOpen,
   pageMonthName,
   pageMonthTitle,
@@ -38,6 +37,7 @@ import { useDoneDialog } from './page-done';
 import { usePageHint } from './page-help-context';
 import { PageDet, PageList, PageRow, PageTip, ROW1, ROW2, usePageText } from './page-parts';
 import {
+  pageFeeMonthLate,
   paidDefaults,
   payPlan,
   payView,
@@ -484,9 +484,7 @@ export function PaySection({
     const monthRow = (m: (typeof F.months)[number]) => {
       const paid = m.got >= m.charge;
       const wait = m.status === 'wait';
-      // Красный — только просроченная часть (прототип v202 `feeLeftAt(c, m).over`): досчитанное задним
-      // числом до своего срока не красное (доработки 10.12.2026, блок 2, пункт 6).
-      const bad = !paid && !wait && m.over > 0 && pageFeeDue(m.month, F.feeDay) < today;
+      const bad = pageFeeMonthLate(m, F.feeDay, today);
       const st = paid ? 'paid' : wait ? 'wait' : m.got > 0 ? 'partial' : 'unpaid';
       return (
         <PageRow key={m.month}>
