@@ -259,11 +259,22 @@ describe('блок 2, пункт 3 — галочка «Начислить и з
     const pays = paid({ '2026-09': 3000 });
     const off = feeImpact(on.after, [{ type: 'fromStart', on: false }], pays, '2026-12-10');
     expect(off.after.fromStart).toBe(false);
-    expect(off.advanceAfter + (off.debtBefore - off.debtAfter)).toBeGreaterThan(0);
-    expect(contractorFees(off.after, pays, '2026-12-10').months.map((m) => m.month)).toEqual([
-      '2026-11',
-      '2026-12',
+    // Сентябрь и октябрь ушли из начислений; 3 000 за сентябрь — аванс, он закрывает ноябрь
+    // (docs/deviations.md п. О-158: расчёт прототипа эту оплату терял).
+    expect(off.after.fromStart).toBe(false);
+    expect(off.after.late).toEqual([]);
+    const f = contractorFees(off.after, pays, '2026-12-10');
+    expect(f.months.map((m) => [m.month, m.got, m.fromAdvance])).toEqual([
+      ['2026-11', som(3000), som(3000)],
+      ['2026-12', 0, 0],
     ]);
+    expect([off.debtBefore, off.debtAfter, f.advance]).toEqual([som(9000), som(3000), 0]);
+    // Без снятия галочки оплата за сентябрь остаётся в сентябре.
+    expect(contractorFees(on.after, pays, '2026-12-10').months[0]).toMatchObject({
+      month: '2026-09',
+      paid: som(3000),
+      status: 'paid',
+    });
   });
 
   it('с окном ставки: галочка вместе со ставкой', () => {
@@ -355,6 +366,10 @@ describe('блок 3 — месяц без обслуживания и своя 
     );
     const back = applyFeeChanges(off, [{ type: 'off', month: '2027-04', on: false }]);
     expect(back.marks).toEqual([]);
+    // Снять «Без обслуживания» у месяца со своей суммой — своя сумма остаётся (прототип `feeOffApply`).
+    expect(applyFeeChanges(own, [{ type: 'off', month: '2027-04', on: false }]).marks).toEqual(
+      own.marks,
+    );
   });
 
   it('вернуть обслуживание: начисление по ставке со сроком «ближайший день оплаты»', () => {
@@ -398,6 +413,55 @@ describe('блок 3 — месяц без обслуживания и своя 
     });
     expect(feeCharge(yearly, '2027-01')).toBe(som(60000));
     expect(feeCharge(yearly, '2027-02')).toBe(0);
+  });
+
+  it('годовая ставка с прошлого месяца: начисление только в месяце «действует с», переплата других месяцев — аванс', () => {
+    const c = base({ tariffs: [{ amount: som(5000), period: 'M', from: '2026-09' }] });
+    const pays = paid({ '2026-09': 5000, '2026-10': 5000, '2026-11': 5000 });
+    const I = feeImpact(
+      c,
+      [{ type: 'tariff', amount: som(60000), period: 'Y', from: '2026-10' }],
+      pays,
+      '2026-12-10',
+    );
+    expect(I.rows).toEqual([
+      { month: '2026-10', before: som(5000), after: som(60000), paid: som(5000), late: true },
+      { month: '2026-11', before: som(5000), after: 0, paid: som(5000), late: false },
+      { month: '2026-12', before: som(5000), after: 0, paid: 0, late: false },
+    ]);
+    expect(I.lateDue).toBe('2027-01-05');
+    const f = contractorFees(I.after, pays, '2026-12-10');
+    // Ноябрь оплачен сверх нуля — 5 000 закрывают часть октября; остаток октября досчитан со сроком.
+    expect(f.months[1]).toMatchObject({
+      month: '2026-10',
+      got: som(10000),
+      over: 0,
+      soon: som(50000),
+    });
+    expect([f.debt, f.soon, f.advance]).toEqual([0, som(50000), 0]);
+    expect([I.debtBefore, I.debtAfter]).toEqual([som(5000), som(50000)]);
+    // Напоминание — только о просроченном: досчитанное до своего срока в нём нет.
+    expect(feeReminder(f, 5, '2026-12-10').months).toEqual([]);
+  });
+
+  it('напоминание: месяц с просроченной и досчитанной частью попадает, сумма — только просроченное', () => {
+    const c = base({ tariffs: [{ amount: som(5000), period: 'M', from: '2026-09' }] });
+    const I = feeImpact(
+      c,
+      [{ type: 'tariff', amount: som(6000), period: 'M', from: '2026-10' }],
+      paid({ '2026-09': 5000, '2026-10': 4000 }),
+      '2026-12-10',
+    );
+    const f = contractorFees(I.after, paid({ '2026-09': 5000, '2026-10': 4000 }), '2026-12-10');
+    expect(f.months.find((m) => m.month === '2026-10')).toMatchObject({
+      over: som(1000),
+      soon: som(1000),
+      overdue: true,
+    });
+    const r = feeReminder(f, 5, '2026-12-10');
+    expect(r.months).toEqual(['2026-10', '2026-11', '2026-12']);
+    expect(r.amount).toBe(f.debt);
+    expect(f.debt + f.soon).toBe(I.debtAfter);
   });
 
   it('первый неполный месяц: своя сумма и месяц без обслуживания важнее правила неполного месяца', () => {

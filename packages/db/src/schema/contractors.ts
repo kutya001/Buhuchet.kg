@@ -375,13 +375,27 @@ export const contractorFeeMonths = pgTable(
     check(
       'contractor_fee_months_amount_check',
       // `is not null` явно: `null between …` дало бы NULL, а CHECK с NULL проходит.
-      sql`(${t.kind} = 'off' and ${t.amount} is null and ${t.rateAmount} is null) or (${t.kind} = 'own' and ${t.amount} is not null and ${t.amount} between 0 and ${sql.raw(String(MONEY_AMOUNT_MAX))} and (${t.rateAmount} is null or ${t.rateAmount} >= 0))`,
+      sql`(${t.kind} = 'off' and ${t.amount} is null and ${t.rateAmount} is null) or (${t.kind} = 'own' and ${t.amount} is not null and ${t.amount} between 0 and ${sql.raw(String(MONEY_AMOUNT_MAX))} and (${t.rateAmount} is null or ${t.rateAmount} between 0 and ${sql.raw(String(MONEY_AMOUNT_MAX))}))`,
     ),
     check(
       'contractor_fee_months_reason_check',
       sql`btrim(${t.reason}) <> '' and char_length(${t.reason}) <= ${sql.raw(String(FEE_MARK_REASON_MAX))}`,
     ),
     orgIsolation('contractor_fee_months_isolation', t.orgId),
+    // Отметку ставят и меняют только от своего имени (столбцы правки — в миграции прав).
+    pgPolicy('contractor_fee_months_insert_guard', {
+      as: 'restrictive',
+      for: 'insert',
+      to: appRole,
+      withCheck: sql`${t.createdBy} = app.current_user_id()`,
+    }),
+    pgPolicy('contractor_fee_months_update_guard', {
+      as: 'restrictive',
+      for: 'update',
+      to: appRole,
+      using: sql`true`,
+      withCheck: sql`${t.updatedBy} = app.current_user_id()`,
+    }),
   ],
 ).enableRLS();
 

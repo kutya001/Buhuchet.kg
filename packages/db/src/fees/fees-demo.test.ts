@@ -1,4 +1,4 @@
-import { contractorFees, UI_TEXTS } from '@buhuchet/domain';
+import { UI_TEXTS } from '@buhuchet/domain';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from '../context';
@@ -130,29 +130,37 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     ).toEqual([]);
     expect(await db.admin.db.select().from(contractorFeeMonths)).toEqual([]);
     expect(await db.admin.db.select().from(contractorFeeLate)).toEqual([]);
-    // Расчёт по данным из базы совпадает до тыйына с расчётом без новых полей (как до пакета) — на день
-    // выгрузки и на сегодня стенда.
-    for (const today of [DAY, '2026-12-10']) {
+    // Долг, аванс и число должников — как у кода до пакета (main 35799beb): посчитаны им на тех же
+    // демо-данных 10.12.2026 и сверены по каждому контрагенту и месяцу, с напоминаниями — до тыйына.
+    const before: Record<
+      string,
+      { debt: number; advance: number; debtors: number; months: number }
+    > = {
+      [DAY]: { debt: 15_100_000, advance: 0, debtors: 4, months: 549 },
+      '2026-12-10': { debt: 87_700_000, advance: 0, debtors: 25, months: 601 },
+      '2027-03-01': { debt: 227_900_000, advance: 0, debtors: 26, months: 679 },
+    };
+    for (const [today, want] of Object.entries(before)) {
       const ledgers = await inDemo((tx) => feeLedgers(tx, { scope: undefined, today }));
       const subjects = await inDemo((tx) => feeSubjectsOf(tx, [...ledgers.keys()]));
-      expect(ledgers.size).toBeGreaterThan(20);
-      for (const [id, fees] of ledgers) {
-        const s = subjects.get(id)!;
-        expect([s.fromStart, s.marks, s.late]).toEqual([false, [], []]);
-        const { fromStart: _f, marks: _m, late: _l, ...old } = s;
-        const before = contractorFees(old, [], today);
-        expect(fees.soon, id).toBe(0);
-        // Те же месяцы и начисления, что без новых полей.
-        expect(fees.months.map((m) => [m.month, m.charge])).toEqual(
-          before.months.map((m) => [m.month, m.charge]),
+      const all = [...ledgers.entries()];
+      expect(all).toHaveLength(29);
+      expect({
+        debt: all.reduce((a, [, f]) => a + f.debt, 0),
+        advance: all.reduce((a, [, f]) => a + f.advance, 0),
+        debtors: all.filter(([id, f]) => f.debt > 0 && !subjects.get(id)!.archived).length,
+        months: all.reduce((a, [, f]) => a + f.months.length, 0),
+      }).toEqual(want);
+      for (const [id, f] of all) {
+        expect([
+          subjects.get(id)!.fromStart,
+          subjects.get(id)!.marks,
+          subjects.get(id)!.late,
+        ]).toEqual([false, [], []]);
+        expect(f.soon, id).toBe(0);
+        expect(f.months.every((m) => m.mark === null && m.soon === 0 && m.soonDue === null)).toBe(
+          true,
         );
-        // Долг — по прежней формуле: недоплата месяцев, срок которых наступил.
-        const oldDebt = fees.months.reduce(
-          (a, m) => a + (m.due <= today ? m.charge - m.got : 0),
-          0,
-        );
-        expect(fees.debt, id).toBe(oldDebt);
-        expect(fees.months.every((m) => m.mark === null && m.soon === 0)).toBe(true);
       }
     }
   });

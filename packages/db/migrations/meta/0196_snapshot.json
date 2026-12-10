@@ -1,5 +1,5 @@
 {
-  "id": "8410107a-bde2-4c04-aeb9-bafd7188b3b6",
+  "id": "8cfbacb9-59b4-4472-8537-8df4a606028d",
   "prevId": "6a43c50a-1675-466f-963e-7c1bdd2ff525",
   "version": "7",
   "dialect": "postgresql",
@@ -3024,6 +3024,25 @@
           ],
           "using": "\"contractor_fee_months\".\"org_id\" = app.current_org_id()",
           "withCheck": "\"contractor_fee_months\".\"org_id\" = app.current_org_id()"
+        },
+        "contractor_fee_months_insert_guard": {
+          "name": "contractor_fee_months_insert_guard",
+          "as": "RESTRICTIVE",
+          "for": "INSERT",
+          "to": [
+            "buhuchet_app"
+          ],
+          "withCheck": "\"contractor_fee_months\".\"created_by\" = app.current_user_id()"
+        },
+        "contractor_fee_months_update_guard": {
+          "name": "contractor_fee_months_update_guard",
+          "as": "RESTRICTIVE",
+          "for": "UPDATE",
+          "to": [
+            "buhuchet_app"
+          ],
+          "using": "true",
+          "withCheck": "\"contractor_fee_months\".\"updated_by\" = app.current_user_id()"
         }
       },
       "checkConstraints": {
@@ -3037,7 +3056,7 @@
         },
         "contractor_fee_months_amount_check": {
           "name": "contractor_fee_months_amount_check",
-          "value": "(\"contractor_fee_months\".\"kind\" = 'off' and \"contractor_fee_months\".\"amount\" is null and \"contractor_fee_months\".\"rate_amount\" is null) or (\"contractor_fee_months\".\"kind\" = 'own' and \"contractor_fee_months\".\"amount\" is not null and \"contractor_fee_months\".\"amount\" between 0 and 1000000000000 and (\"contractor_fee_months\".\"rate_amount\" is null or \"contractor_fee_months\".\"rate_amount\" >= 0))"
+          "value": "(\"contractor_fee_months\".\"kind\" = 'off' and \"contractor_fee_months\".\"amount\" is null and \"contractor_fee_months\".\"rate_amount\" is null) or (\"contractor_fee_months\".\"kind\" = 'own' and \"contractor_fee_months\".\"amount\" is not null and \"contractor_fee_months\".\"amount\" between 0 and 1000000000000 and (\"contractor_fee_months\".\"rate_amount\" is null or \"contractor_fee_months\".\"rate_amount\" between 0 and 1000000000000))"
         },
         "contractor_fee_months_reason_check": {
           "name": "contractor_fee_months_reason_check",

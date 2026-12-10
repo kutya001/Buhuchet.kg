@@ -73,8 +73,12 @@ export function applyFeeChanges<C extends FeeContractor>(c: C, changes: readonly
         fromStart = ch.on;
         break;
       case 'off':
-        unmark(ch.month);
-        if (ch.on) marks.push({ month: ch.month, kind: 'off' });
+        // Поставить — вместо своей суммы; снять — только «Без обслуживания», своя сумма остаётся
+        // (прототип v202 `feeOffApply`).
+        if (ch.on) {
+          unmark(ch.month);
+          marks.push({ month: ch.month, kind: 'off' });
+        } else marks = marks.filter((m) => !(m.month === ch.month && m.kind === 'off'));
         break;
       case 'own':
         if (marks.some((m) => m.month === ch.month && m.kind === 'off')) break;

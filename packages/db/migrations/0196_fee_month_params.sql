@@ -36,7 +36,7 @@ CREATE TABLE "contractor_fee_months" (
 	"version" integer DEFAULT 1 NOT NULL,
 	CONSTRAINT "contractor_fee_months_month_check" CHECK ("contractor_fee_months"."month" = date_trunc('month', "contractor_fee_months"."month")::date),
 	CONSTRAINT "contractor_fee_months_kind_check" CHECK ("contractor_fee_months"."kind" in ('off', 'own')),
-	CONSTRAINT "contractor_fee_months_amount_check" CHECK (("contractor_fee_months"."kind" = 'off' and "contractor_fee_months"."amount" is null and "contractor_fee_months"."rate_amount" is null) or ("contractor_fee_months"."kind" = 'own' and "contractor_fee_months"."amount" is not null and "contractor_fee_months"."amount" between 0 and 1000000000000 and ("contractor_fee_months"."rate_amount" is null or "contractor_fee_months"."rate_amount" >= 0))),
+	CONSTRAINT "contractor_fee_months_amount_check" CHECK (("contractor_fee_months"."kind" = 'off' and "contractor_fee_months"."amount" is null and "contractor_fee_months"."rate_amount" is null) or ("contractor_fee_months"."kind" = 'own' and "contractor_fee_months"."amount" is not null and "contractor_fee_months"."amount" between 0 and 1000000000000 and ("contractor_fee_months"."rate_amount" is null or "contractor_fee_months"."rate_amount" between 0 and 1000000000000))),
 	CONSTRAINT "contractor_fee_months_reason_check" CHECK (btrim("contractor_fee_months"."reason") <> '' and char_length("contractor_fee_months"."reason") <= 500)
 );
 --> statement-breakpoint
@@ -51,7 +51,19 @@ ALTER TABLE "contractor_fee_months" ADD CONSTRAINT "contractor_fee_months_contra
 CREATE UNIQUE INDEX "contractor_fee_late_month_key" ON "contractor_fee_late" USING btree ("org_id","contractor_id","month");--> statement-breakpoint
 CREATE UNIQUE INDEX "contractor_fee_months_month_key" ON "contractor_fee_months" USING btree ("org_id","contractor_id","month");--> statement-breakpoint
 CREATE POLICY "contractor_fee_late_isolation" ON "contractor_fee_late" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("contractor_fee_late"."org_id" = app.current_org_id()) WITH CHECK ("contractor_fee_late"."org_id" = app.current_org_id());--> statement-breakpoint
-CREATE POLICY "contractor_fee_months_isolation" ON "contractor_fee_months" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("contractor_fee_months"."org_id" = app.current_org_id()) WITH CHECK ("contractor_fee_months"."org_id" = app.current_org_id());
+CREATE POLICY "contractor_fee_months_isolation" ON "contractor_fee_months" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("contractor_fee_months"."org_id" = app.current_org_id()) WITH CHECK ("contractor_fee_months"."org_id" = app.current_org_id());--> statement-breakpoint
+CREATE POLICY "contractor_fee_months_insert_guard" ON "contractor_fee_months" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("contractor_fee_months"."created_by" = app.current_user_id());--> statement-breakpoint
+CREATE POLICY "contractor_fee_months_update_guard" ON "contractor_fee_months" AS RESTRICTIVE FOR UPDATE TO "buhuchet_app" USING (true) WITH CHECK ("contractor_fee_months"."updated_by" = app.current_user_id());
+--> statement-breakpoint
+-- Права роли приложения (по умолчанию — все): отметку месяца правят только сумма, вид, причина и отметка
+-- правки, контрагента, организацию и автора не переносят (как журнал тарифов, 0120); досчитанные части
+-- сервер пересчитывает набором — удаляет и вставляет, не меняет.
+REVOKE UPDATE ON TABLE public.contractor_fee_months FROM buhuchet_app;
+--> statement-breakpoint
+GRANT UPDATE (kind, amount, rate_amount, reason, updated_by, updated_at, version)
+  ON TABLE public.contractor_fee_months TO buhuchet_app;
+--> statement-breakpoint
+REVOKE UPDATE ON TABLE public.contractor_fee_late FROM buhuchet_app;
 --> statement-breakpoint
 -- «Витрина данных» (0166, `src/datamart-roles.ts`): таблицы организации — обеим ролям своими строками,
 -- новый столбец контрагента — обеим ролям, как остальные столбцы таблицы (шаблон «Должники», этап 2).
