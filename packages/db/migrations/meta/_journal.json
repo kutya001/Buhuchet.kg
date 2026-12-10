@@ -1373,6 +1373,13 @@
       "when": 1796605755454,
       "tag": "0195_request_access",
       "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1796892447945,
+      "tag": "0196_fee_month_params",
+      "breakpoints": true
     }
   ]
 }

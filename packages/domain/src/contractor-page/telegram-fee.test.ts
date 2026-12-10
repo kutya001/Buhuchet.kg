@@ -97,6 +97,10 @@ const month = (m: string, due: string, charge: number, got: number): FeeMonth =>
   due,
   status: got >= charge ? 'paid' : got > 0 ? 'partial' : 'unpaid',
   overdue: due < '2026-11-14' && got < charge,
+  mark: null,
+  over: due <= '2026-11-14' ? Math.max(0, charge - got) : 0,
+  soon: 0,
+  soonDue: null,
 });
 
 describe('feeTelegramDue — месяцы долга и срок (pgFeeDue)', () => {

@@ -28,6 +28,8 @@ import {
   type Allocation,
   type ContractorFees,
   type FeeContractor,
+  type FeeLate,
+  type FeeMonthMark,
   type FeeMessageKey,
   type FeePayment,
   type FeePaymentForm,
@@ -52,6 +54,8 @@ import { somUnitText, type ListTexts } from '../list';
 import {
   banks,
   contractors,
+  contractorFeeLate,
+  contractorFeeMonths,
   contractorTariffs,
   employees,
   feeAllocations,
@@ -133,6 +137,7 @@ const baseFields = {
   createdOn: sql<string>`to_char(${contractors.createdAt} at time zone 'Asia/Bishkek', 'YYYY-MM-DD')`,
   feeDay: contractors.feeDay,
   firstMonth: contractors.firstMonthMode,
+  fromStart: contractors.feeFromStart,
   archived: sql<boolean>`${contractors.serviceStatus} = 'archived'`,
   paysTo: contractors.paysTo,
   oneSum: contractors.oneSum,
@@ -153,7 +158,7 @@ async function feeSubjects(
     .from(contractors)
     .where(and(ids ? inArray(contractors.id, [...ids]) : ne(contractors.kind, 'oneoff'), scope));
   const list = rows.map((r) => r.id);
-  const [periods, tariffs] = await Promise.all([
+  const [periods, tariffs, marks, late] = await Promise.all([
     servicePeriodsOf(tx, list),
     list.length
       ? tx
@@ -167,12 +172,52 @@ async function feeSubjects(
           .where(ids ? inArray(contractorTariffs.contractorId, list) : undefined)
           .orderBy(asc(contractorTariffs.validFrom), asc(contractorTariffs.createdAt))
       : [],
+    // Отметки месяца и досчитанные задним числом части (доработки 10.12.2026, блоки 2 и 3).
+    list.length
+      ? tx
+          .select({
+            contractorId: contractorFeeMonths.contractorId,
+            month: contractorFeeMonths.month,
+            kind: contractorFeeMonths.kind,
+            amount: contractorFeeMonths.amount,
+          })
+          .from(contractorFeeMonths)
+          .where(ids ? inArray(contractorFeeMonths.contractorId, list) : undefined)
+          .orderBy(asc(contractorFeeMonths.month))
+      : [],
+    list.length
+      ? tx
+          .select({
+            contractorId: contractorFeeLate.contractorId,
+            month: contractorFeeLate.month,
+            amount: contractorFeeLate.amount,
+            due: contractorFeeLate.dueDate,
+          })
+          .from(contractorFeeLate)
+          .where(ids ? inArray(contractorFeeLate.contractorId, list) : undefined)
+          .orderBy(asc(contractorFeeLate.month))
+      : [],
   ]);
   const byId = new Map<string, Tariff[]>();
   for (const t of tariffs) {
     const l = byId.get(t.contractorId) ?? [];
     l.push({ amount: t.amount, period: t.period as TariffPeriod, from: monthOfDate(t.validFrom) });
     byId.set(t.contractorId, l);
+  }
+  const marksOf = new Map<string, FeeMonthMark[]>();
+  for (const m of marks) {
+    const month = monthOfDate(m.month);
+    const l = marksOf.get(m.contractorId) ?? [];
+    l.push(
+      m.kind === 'own' ? { month, kind: 'own', amount: m.amount ?? 0 } : { month, kind: 'off' },
+    );
+    marksOf.set(m.contractorId, l);
+  }
+  const lateOf = new Map<string, FeeLate[]>();
+  for (const x of late) {
+    const l = lateOf.get(x.contractorId) ?? [];
+    l.push({ month: monthOfDate(x.month), amount: x.amount, due: x.due });
+    lateOf.set(x.contractorId, l);
   }
   return new Map(
     rows.map((r) => [
@@ -188,6 +233,9 @@ async function feeSubjects(
         firstMonth: r.firstMonth as FirstMonthMode,
         periods: (periods.get(r.id) ?? []).map(({ from, to }) => ({ from, to })),
         tariffs: byId.get(r.id) ?? [],
+        fromStart: r.fromStart,
+        marks: marksOf.get(r.id) ?? [],
+        late: lateOf.get(r.id) ?? [],
         archived: r.archived,
         paysTo: r.paysTo as PaysTo,
         oneSum: r.oneSum,

@@ -3,6 +3,8 @@ import {
   CONTRACTOR_KINDS,
   FEE_DAY_MAX,
   FEE_DAY_MIN,
+  FEE_MARK_REASON_MAX,
+  FEE_MONTH_MARKS,
   FIRST_MONTH_MODES,
   PAUSE_REASON_MAX,
   PAYS_TO,
@@ -10,6 +12,7 @@ import {
   SOCFUND_FLAGS,
   SOCFUND_PAYS,
   SOCFUND_TARIFFS,
+  MONEY_AMOUNT_MAX,
   TARIFF_PERIODS,
   type ContractorGkedConfirmation,
   type ContractorRegistration,
@@ -95,6 +98,11 @@ export const contractors = pgTable(
      * доработки 14.11.2026, блок 3; у заведённых раньше остаётся свой день).
      */
     feeDay: smallint('fee_day').notNull().default(1),
+    /**
+     * «Начислить и за месяцы до заведения в программе» (доработки 10.12.2026, блок 2, пункт 3; прототип v202
+     * `c.feeFromStart`): начисления идут с месяца начала обслуживания, а не с месяца заведения.
+     */
+    feeFromStart: boolean('fee_from_start').notNull().default(false),
     /** Куда переводит деньги на налоги (поток В, задача 2.18). */
     paysTo: text('pays_to', { enum: PAYS_TO }).notNull().default('emp'),
     /** «Файл при поступлении: обязательно требовать» — поступление без файла не сохраняется (2.19). */
@@ -328,5 +336,84 @@ export const contractorTariffs = pgTable(
       using: sql`true`,
       withCheck: sql`${t.editedBy} = app.current_user_id() and ${t.editedAt} is not null and btrim(${t.editReason}) <> ''`,
     }),
+  ],
+).enableRLS();
+
+/**
+ * Отметки месяца платы за обслуживание (доработки 10.12.2026, блок 3; прототип v202 `c.feeOff`, `c.feeOwn`):
+ * «Без обслуживания» — начисления нет, отчёты и задачи месяца не создаются, как при приостановке;
+ * «Своя сумма» — начисление равно `amount` (0 — не платит, а отчёты сдаём), смена ставки месяц не
+ * пересчитывает. На месяц — одна отметка; снять отметку — удалить строку (с записью в историю).
+ */
+export const contractorFeeMonths = pgTable(
+  'contractor_fee_months',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: orgColumn(),
+    contractorId: uuid('contractor_id').notNull(),
+    /** Первый день месяца. */
+    month: date('month', { mode: 'string' }).notNull(),
+    kind: text('kind', { enum: FEE_MONTH_MARKS }).notNull(),
+    /** Своя сумма за месяц; у «Без обслуживания» пусто. */
+    amount: money('amount'),
+    /** Начисление по ставке, когда указали свою сумму (подсказка «По ставке: …» в карточке). */
+    rateAmount: money('rate_amount'),
+    reason: text('reason').notNull(),
+    createdBy: uuid('created_by').references(() => users.id),
+    updatedBy: uuid('updated_by').references(() => users.id),
+    ...timestamps(),
+    version: recordVersion(),
+  },
+  (t) => [
+    contractorRef('contractor_fee_months_contractor_fk', t),
+    uniqueIndex('contractor_fee_months_month_key').on(t.orgId, t.contractorId, t.month),
+    check(
+      'contractor_fee_months_month_check',
+      sql`${t.month} = date_trunc('month', ${t.month})::date`,
+    ),
+    check('contractor_fee_months_kind_check', oneOf(t.kind, FEE_MONTH_MARKS)),
+    check(
+      'contractor_fee_months_amount_check',
+      // `is not null` явно: `null between …` дало бы NULL, а CHECK с NULL проходит.
+      sql`(${t.kind} = 'off' and ${t.amount} is null and ${t.rateAmount} is null) or (${t.kind} = 'own' and ${t.amount} is not null and ${t.amount} between 0 and ${sql.raw(String(MONEY_AMOUNT_MAX))} and (${t.rateAmount} is null or ${t.rateAmount} >= 0))`,
+    ),
+    check(
+      'contractor_fee_months_reason_check',
+      sql`btrim(${t.reason}) <> '' and char_length(${t.reason}) <= ${sql.raw(String(FEE_MARK_REASON_MAX))}`,
+    ),
+    orgIsolation('contractor_fee_months_isolation', t.orgId),
+  ],
+).enableRLS();
+
+/**
+ * Досчитанная задним числом часть начисления месяца и её срок оплаты (доработки 10.12.2026, блок 2,
+ * пункт 6; прототип v202 `c.feeLate`, `feeMarkLate`): до срока она видна в долге, но не красная, в
+ * «Должники» и в напоминания не попадает. Строки пересчитывает сервер при каждой правке ставки или
+ * отметки месяца — набор контрагента целиком, в той же транзакции.
+ */
+export const contractorFeeLate = pgTable(
+  'contractor_fee_late',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: orgColumn(),
+    contractorId: uuid('contractor_id').notNull(),
+    /** Первый день месяца начисления. */
+    month: date('month', { mode: 'string' }).notNull(),
+    amount: money('amount').notNull(),
+    dueDate: date('due_date', { mode: 'string' }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    contractorRef('contractor_fee_late_contractor_fk', t),
+    uniqueIndex('contractor_fee_late_month_key').on(t.orgId, t.contractorId, t.month),
+    check(
+      'contractor_fee_late_month_check',
+      sql`${t.month} = date_trunc('month', ${t.month})::date`,
+    ),
+    check(
+      'contractor_fee_late_amount_check',
+      sql`${t.amount} > 0 and ${t.amount} <= ${sql.raw(String(MONEY_AMOUNT_MAX))}`,
+    ),
+    orgIsolation('contractor_fee_late_isolation', t.orgId),
   ],
 ).enableRLS();

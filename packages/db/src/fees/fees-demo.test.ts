@@ -1,10 +1,16 @@
-import { UI_TEXTS } from '@buhuchet/domain';
+import { contractorFees, UI_TEXTS } from '@buhuchet/domain';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from '../context';
 import { contractorSummary } from '../contractors/contractors';
-import { contractorFeeView } from './fees';
-import { contractors, feeAllocations, feePayments } from '../schema';
+import { contractorFeeView, feeLedgers, feeSubjectsOf } from './fees';
+import {
+  contractorFeeLate,
+  contractorFeeMonths,
+  contractors,
+  feeAllocations,
+  feePayments,
+} from '../schema';
 import { DEMO_ORG_ID, demoId, seedAll } from '../seed';
 import { createTestDatabase, databaseAvailable, type TestDatabase } from '../testing';
 
@@ -115,5 +121,39 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       contractorFeeView(tx, demoId('contractor', '5'), { today: DAY, scope: undefined }),
     );
     expect(view?.fees.debt).toBe(2_800_000);
+  });
+
+  it('доработки 10.12.2026, этап 0: миграция 0196 ничего не пересчитывает — долг каждого контрагента прежний', async () => {
+    // Галочки, отметок месяца и досчитанных частей после обновления нет ни у кого.
+    expect(
+      await db.admin.db.select().from(contractors).where(eq(contractors.feeFromStart, true)),
+    ).toEqual([]);
+    expect(await db.admin.db.select().from(contractorFeeMonths)).toEqual([]);
+    expect(await db.admin.db.select().from(contractorFeeLate)).toEqual([]);
+    // Расчёт по данным из базы совпадает до тыйына с расчётом без новых полей (как до пакета) — на день
+    // выгрузки и на сегодня стенда.
+    for (const today of [DAY, '2026-12-10']) {
+      const ledgers = await inDemo((tx) => feeLedgers(tx, { scope: undefined, today }));
+      const subjects = await inDemo((tx) => feeSubjectsOf(tx, [...ledgers.keys()]));
+      expect(ledgers.size).toBeGreaterThan(20);
+      for (const [id, fees] of ledgers) {
+        const s = subjects.get(id)!;
+        expect([s.fromStart, s.marks, s.late]).toEqual([false, [], []]);
+        const { fromStart: _f, marks: _m, late: _l, ...old } = s;
+        const before = contractorFees(old, [], today);
+        expect(fees.soon, id).toBe(0);
+        // Те же месяцы и начисления, что без новых полей.
+        expect(fees.months.map((m) => [m.month, m.charge])).toEqual(
+          before.months.map((m) => [m.month, m.charge]),
+        );
+        // Долг — по прежней формуле: недоплата месяцев, срок которых наступил.
+        const oldDebt = fees.months.reduce(
+          (a, m) => a + (m.due <= today ? m.charge - m.got : 0),
+          0,
+        );
+        expect(fees.debt, id).toBe(oldDebt);
+        expect(fees.months.every((m) => m.mark === null && m.soon === 0)).toBe(true);
+      }
+    }
   });
 });
