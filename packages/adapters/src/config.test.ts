@@ -238,6 +238,28 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...base, S3_FORCE_PATH_STYLE: ' True\n' }).S3_FORCE_PATH_STYLE).toBe(true);
     expect(() => loadConfig({ ...base, S3_FORCE_PATH_STYLE: 'да' })).toThrow(ConfigError);
   });
+
+  it('ключи Google Диска: верные читаются, неверные и пустые — как не заданы (сайт стартует)', () => {
+    const keys = {
+      GOOGLE_PICKER_CLIENT_ID: ' 123456789012-abc123.apps.googleusercontent.com ',
+      GOOGLE_PICKER_API_KEY: `AIza${'A1_-'.repeat(8)}xyz`,
+      GOOGLE_PICKER_APP_ID: '123456789012',
+    };
+    expect(loadConfig({ ...base, ...keys })).toMatchObject({
+      GOOGLE_PICKER_CLIENT_ID: '123456789012-abc123.apps.googleusercontent.com',
+      GOOGLE_PICKER_API_KEY: keys.GOOGLE_PICKER_API_KEY,
+      GOOGLE_PICKER_APP_ID: '123456789012',
+    });
+    const bad = loadConfig({
+      ...base,
+      GOOGLE_PICKER_CLIENT_ID: 'GOCSPX-secret',
+      GOOGLE_PICKER_API_KEY: '',
+      GOOGLE_PICKER_APP_ID: 'buhuchet-517114',
+    });
+    expect(bad.GOOGLE_PICKER_CLIENT_ID).toBeUndefined();
+    expect(bad.GOOGLE_PICKER_API_KEY).toBeUndefined();
+    expect(bad.GOOGLE_PICKER_APP_ID).toBeUndefined();
+  });
 });
 
 describe('пароль демо-сотрудников', () => {

@@ -186,6 +186,30 @@ const AppEnv = z
      * подменяют Telegram своим сервером-подделкой (e2e/fake-telegram.ts).
      */
     TELEGRAM_API_BASE: z.url().optional(),
+    /**
+     * «Прикрепить файл с Google Диска» (доработки 08.12.2026): OAuth-клиент, ключ API окна выбора
+     * (Google Picker) и номер проекта Google Cloud. Все три открыты браузеру (ограничены сайтами
+     * в Google Cloud), секретов здесь нет. Неверный или пустой — как не задан; кнопки нет, пока
+     * не заданы все три.
+     */
+    GOOGLE_PICKER_CLIENT_ID: z
+      .string()
+      .trim()
+      .regex(/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/)
+      .optional()
+      .catch(undefined),
+    GOOGLE_PICKER_API_KEY: z
+      .string()
+      .trim()
+      .regex(/^AIza[0-9A-Za-z_-]{35}$/)
+      .optional()
+      .catch(undefined),
+    GOOGLE_PICKER_APP_ID: z
+      .string()
+      .trim()
+      .regex(/^\d{6,20}$/)
+      .optional()
+      .catch(undefined),
     SENTRY_DSN: z.string().min(1).optional(),
     /** Зафиксировать «сейчас» (демо-стенд, сквозные тесты). На рабочем сайте запрещено. */
     FIXED_NOW: z.iso.datetime().optional(),

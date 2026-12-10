@@ -8,6 +8,7 @@ import {
   FileLink,
   FileList,
   FileUploadTicket,
+  GdrivePicker,
   OrgPolicy,
 } from '@buhuchet/shared';
 import { and, eq, sql } from 'drizzle-orm';
@@ -589,6 +590,99 @@ describe.skipIf(!databaseAvailable())('Файлы записей: API', () => {
       } finally {
         await cppage(true);
       }
+    });
+  });
+
+  describe('«С Google Диска» (доработки 08.12.2026)', () => {
+    /** Загрузить файл, взятый с Google Диска: тот же путь, в начале — `origin`. */
+    async function uploadGdrive(cookie: string, name: string, origin: unknown = 'gdrive') {
+      const body = new Uint8Array([7, 7, 7]);
+      const started = await call('POST', '/api/files/uploads', cookie, {
+        source: MANUAL,
+        name,
+        size: body.length,
+        origin,
+      });
+      return { started, body };
+    }
+
+    it('ключи окна выбора: без входа — 401, без «Загружать файлы» — 403, не заданы — null', async () => {
+      expect((await call('GET', '/api/files/gdrive')).status).toBe(401);
+      expect((await call('GET', '/api/files/gdrive', senior)).status).toBe(403);
+      const res = await call('GET', '/api/files/gdrive', acc);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(GdrivePicker.parse(await res.json())).toEqual({ picker: null });
+    });
+
+    it('ключи окна выбора: заданы все три — отдаются, нет хоть одного — null', async () => {
+      const keys = {
+        GOOGLE_PICKER_CLIENT_ID: '123456789012-abcdef.apps.googleusercontent.com',
+        GOOGLE_PICKER_API_KEY: `AIza${'x'.repeat(35)}`,
+        GOOGLE_PICKER_APP_ID: '123456789012',
+      };
+      const withKeys = createApp({ ...f.deps, config: { ...f.deps.config, ...keys } });
+      const cookie = await signIn(withKeys, 'acc-a', TEST_PASSWORD);
+      const res = await apiRequest(withKeys, 'GET', '/api/files/gdrive', cookie);
+      expect(await res.json()).toEqual({
+        picker: {
+          clientId: keys.GOOGLE_PICKER_CLIENT_ID,
+          apiKey: keys.GOOGLE_PICKER_API_KEY,
+          appId: keys.GOOGLE_PICKER_APP_ID,
+        },
+      });
+      const partial = createApp({
+        ...f.deps,
+        config: { ...f.deps.config, ...keys, GOOGLE_PICKER_APP_ID: undefined },
+      });
+      const cookie2 = await signIn(partial, 'acc-a', TEST_PASSWORD);
+      const res2 = await apiRequest(partial, 'GET', '/api/files/gdrive', cookie2);
+      expect(await res2.json()).toEqual({ picker: null });
+    });
+
+    it('файл с Google Диска: те же проверки, отметка «gdrive» в базе, записи и списке менеджера', async () => {
+      const { started, body } = await uploadGdrive(acc, 'Акт сверки с ГНС.pdf');
+      expect(started.status).toBe(201);
+      const ticket = FileUploadTicket.parse(await started.json());
+      const key = new URL(ticket.upload.url).host + new URL(ticket.upload.url).pathname;
+      await storage.put(key, body, { contentType: ticket.upload.headers['content-type']! });
+      const done = await call('POST', `/api/files/${ticket.id}/complete`, acc);
+      const item = FileItem.parse(await done.json());
+      expect(item.origin).toBe('gdrive');
+      expect((await list(acc)).items.find((i) => i.id === item.id)?.origin).toBe('gdrive');
+      const [row] = await f.t.admin.db.select().from(files).where(eq(files.id, item.id));
+      expect(row?.origin).toBe('gdrive');
+      // Свой файл — без отметки.
+      expect((await upload(acc, 'свой.pdf')).origin).toBeNull();
+      // Проверки те же: программа с Диска не загружается, чужая отметка — 400, без права — 403.
+      expect((await uploadGdrive(acc, 'setup.exe')).started.status).toBe(400);
+      expect((await uploadGdrive(acc, 'акт.pdf', 'yandex')).started.status).toBe(400);
+      expect((await uploadGdrive(senior, 'акт.pdf')).started.status).toBe(403);
+    });
+
+    it('замена файла с Google Диска своим — отметка снимается', async () => {
+      const { started, body } = await uploadGdrive(acc, 'с диска.pdf');
+      const ticket = FileUploadTicket.parse(await started.json());
+      const key = new URL(ticket.upload.url).host + new URL(ticket.upload.url).pathname;
+      await storage.put(key, body, { contentType: ticket.upload.headers['content-type']! });
+      const item = FileItem.parse(
+        await (await call('POST', `/api/files/${ticket.id}/complete`, acc)).json(),
+      );
+      const next = await call('POST', `/api/files/${item.id}/replacement`, acc, {
+        name: 'свой.pdf',
+        size: 4,
+      });
+      const t2 = FileUploadTicket.parse(await next.json());
+      const k2 = new URL(t2.upload.url).host + new URL(t2.upload.url).pathname;
+      await storage.put(k2, new Uint8Array(4), { contentType: t2.upload.headers['content-type']! });
+      const res = await call('PATCH', `/api/files/${item.id}`, acc, {
+        version: item.version,
+        name: 'свой.pdf',
+        note: '',
+        uploadId: t2.id,
+      });
+      expect(res.status).toBe(200);
+      expect(FileItem.parse(await res.json()).origin).toBeNull();
     });
   });
 

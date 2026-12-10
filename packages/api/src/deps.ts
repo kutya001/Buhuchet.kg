@@ -52,6 +52,9 @@ export interface ApiDeps extends JobContext {
     | 'CRON_SECRET'
     | 'TELEGRAM_WEBHOOK_SECRET'
     | 'TELEGRAM_BOT_USERNAME'
+    | 'GOOGLE_PICKER_CLIENT_ID'
+    | 'GOOGLE_PICKER_API_KEY'
+    | 'GOOGLE_PICKER_APP_ID'
   >;
   jobs: readonly Job[];
   /** Не быстрее скольких миллисекунд отвечает «Забыли пароль?» (по умолчанию 1,5 с; в тестах — 0). */
