@@ -137,14 +137,17 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       { debt: number; advance: number; debtors: number; months: number }
     > = {
       [DAY]: { debt: 15_100_000, advance: 0, debtors: 4, months: 549 },
-      '2026-12-10': { debt: 87_700_000, advance: 0, debtors: 25, months: 601 },
-      '2027-03-01': { debt: 227_900_000, advance: 0, debtors: 26, months: 679 },
+      // Месяцы с 10.12.2026 — и без начисления у трёх контрагентов без ставки (прототип v202):
+      // 31 и 32 — с ноября, 33 — с декабря (+5, к марту +14); долг и аванс от них не меняются.
+      '2026-12-10': { debt: 87_700_000, advance: 0, debtors: 25, months: 606 },
+      '2027-03-01': { debt: 227_900_000, advance: 0, debtors: 26, months: 693 },
     };
     for (const [today, want] of Object.entries(before)) {
       const ledgers = await inDemo((tx) => feeLedgers(tx, { scope: undefined, today }));
       const subjects = await inDemo((tx) => feeSubjectsOf(tx, [...ledgers.keys()]));
       const all = [...ledgers.entries()];
-      expect(all).toHaveLength(29);
+      // 29 контрагентов со ставкой и трое без неё из прототипа v202 (31–33, долга и месяцев нет).
+      expect(all).toHaveLength(32);
       expect({
         debt: all.reduce((a, [, f]) => a + f.debt, 0),
         advance: all.reduce((a, [, f]) => a + f.advance, 0),
