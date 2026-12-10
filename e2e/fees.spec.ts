@@ -221,7 +221,17 @@ test.describe('Этап 2: плата за обслуживание', () => {
     // «Готово» в подвале карточки — только у «Подбора отчётов» (прототип v137): окно закрывает крестик.
     await closeWindow(card);
 
-    // Бухгалтер alisher: ответы API — 403, в строке списка долга нет.
+    // Бухгалтер alisher: ответы API — 403, в строке списка долга нет. Перед сменой входа — уход со страницы:
+    // открытая страница владельца перезаписывает cookie нового сеанса (docs/typical-mistakes.md № 6); сначала
+    // закрытая карточка снимает свою запись истории (№ 28), иначе шаг «Назад» вернёт страницу после ухода.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+        ),
+      )
+      .toBe(false);
+    await page.goto('about:blank');
     await signIn(page.request, origin, 'alisher', DEMO_PASSWORD);
     const api = page.request;
     expect((await api.get(`/api/contractors/${cp.id}/fees`)).status()).toBe(403);
