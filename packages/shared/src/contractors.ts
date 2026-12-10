@@ -378,7 +378,11 @@ export const ContractorRow = z.object({
   head: z.string(),
   contact: z.string(),
   /** null — нет ставки или нет права «Видеть плату за обслуживание». */
-  tariff: z.object({ amount: Tyiyn, period: z.enum(TARIFF_PERIODS) }).nullable(),
+  /**
+   * Действующая ставка, а без неё — ближайшая будущая (`from` — её месяц, прототип `cpCols`: «/ мес с января
+   * 2027»); null — ставки нет или нет права «Видеть плату за обслуживание».
+   */
+  tariff: z.object({ amount: Tyiyn, period: z.enum(TARIFF_PERIODS), from: YearMonth }).nullable(),
   /** Долг за обслуживание (задача 2.21); null — нет права «Видеть плату за обслуживание». */
   feeDebt: Tyiyn.nullable(),
   /**
@@ -476,6 +480,11 @@ export const ContractorSummary = z.object({
    * плата не видна.
    */
   debtors: z.object({ count: z.number().int().nonnegative(), sum: Tyiyn }).nullable(),
+  /**
+   * «Без стоимости обслуживания» (доработки 10.12.2026, блок 1, пункт 2): постоянные не в архиве без ставок;
+   * null — плата не видна.
+   */
+  noFee: z.number().int().nonnegative().nullable(),
   /** Область «Все контрагенты» («вся организация» под «На обслуживании»). */
   scopeAll: z.boolean(),
   /**

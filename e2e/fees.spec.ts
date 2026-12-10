@@ -961,3 +961,98 @@ test.describe('Доработки 10.12.2026 (параметры оплаты), 
     await expect(tab.locator(`[data-fee-month-own="${m1}"]`)).toHaveCount(0);
   });
 });
+
+test.describe('Доработки 10.12.2026 (параметры оплаты), блок 1: стоимость обслуживания прямо в списке', () => {
+  test('(доработки 10.12.2026, блок 1, пункты 1–2, сценарии приёмки) владелец нажал плашку «Без стоимости обслуживания»: в списке только контрагенты без ставки, столбец «Стоимость обслуживания» виден; «Указать» → 5 000 с прошлого месяца → «Сохранить»: в строке 5 000 и долг; клик по сумме у контрагента со ставкой открывает окно с текущей суммой; бухгалтер без права «Видеть плату» ссылок не видит', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const staff = await staffIds(request);
+    const word = uniqueWord('Указать');
+    const rateName = `ОсОО «${word} со ставкой»`;
+    const withRate = await newContractor(request, origin, {
+      name: rateName,
+      responsible: staff.alisher!,
+    });
+    // Без ставки контрагента заводит бухгалтер: без права «Видеть плату» ставка при заведении не нужна.
+    await signIn(page.request, origin, 'alisher', DEMO_PASSWORD);
+    const bareName = `ОсОО «${word} без ставки»`;
+    const bare = await newContractor(page.request, origin, {
+      name: bareName,
+      tariff: false,
+      responsible: staff.alisher!,
+    });
+    await openList(page, isMobile, word);
+    await expect(row(page, bare.id)).toBeVisible();
+    await expect(row(page, withRate.id)).toBeVisible();
+    await expect(page.locator('[data-fee-set]')).toHaveCount(0);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    // Вид списка владельца — по умолчанию: «Стоимость обслуживания» скрыта, столбец включает плашка и
+    // сохраняет в виде списка. Вид общий у всех запусков владельца (ПК и телефон идут одновременно),
+    // поэтому «скрыт до нажатия» здесь не проверяется — это проверяет юнит-тест `withColumnShown`;
+    // в конце вид списка снова по умолчанию.
+    const reset = async () => {
+      const res = await page.request.delete('/api/view-settings/cps.all', { headers: { origin } });
+      expect(res.ok(), await res.text()).toBe(true);
+    };
+    await reset();
+    try {
+      await openList(page, isMobile, word);
+      await expect(row(page, withRate.id)).toBeVisible();
+      await showStats(page);
+      const plate = page.locator('[data-plate="nofee"]');
+      await expect(plate).toContainText('Без стоимости обслуживания');
+      await plate.click();
+      await expect(plate).toHaveAttribute('aria-pressed', 'true');
+      await expect(row(page, withRate.id)).toHaveCount(0);
+      const set = row(page, bare.id).locator(`[data-fee-set="${bare.id}"]`);
+      await expect(set).toHaveText('Указать');
+
+      await set.click();
+      const dialog = page.getByRole('dialog', { name: `Стоимость обслуживания: ${bareName}` });
+      await expect(dialog).toContainText('Ставка ещё не указана');
+      // Месяц заранее — первый месяц начислений (контрагента завели сегодня — текущий).
+      await expect(dialog.locator('[data-fee-tariff-from]')).toHaveValue(currentMonth());
+      await dialog.locator('[data-fee-tariff-amount]').fill('5000');
+      const prev = shiftMonth(currentMonth(), -1);
+      await dialog.locator('[data-fee-tariff-from]').fill(prev);
+      await dialog.locator('[data-fee-tariff-pre]').getByRole('checkbox').check();
+      await dialog.locator('[data-fee-tariff-reason]').fill('договор подписан в прошлом месяце');
+      await saveRate(page, dialog, bare.id);
+      await expect(
+        page.getByRole('status').filter({ hasText: /^Стоимость обслуживания указана/ }),
+      ).toBeVisible();
+      // Ставка указана — под фильтром «Без стоимости обслуживания» контрагента больше нет.
+      await expect(row(page, bare.id)).toHaveCount(0);
+
+      // Без фильтра: в строке 5 000 — ссылка на изменение, долг — досчитанное задним числом.
+      await openList(page, isMobile, word);
+      const amount = row(page, bare.id).locator(`[data-fee-set="${bare.id}"]`);
+      await expect(amount).toHaveText(/^5\s000,00\s\/\sмес$/);
+      const list = await request.get('/api/contractors?size=all');
+      expect(list.status(), await list.text()).toBe(200);
+      const items = (
+        (await list.json()) as {
+          items: { id: string; feeDebt: number; feeSoon: number; tariff: unknown }[];
+        }
+      ).items;
+      const got = items.find((r) => r.id === bare.id)!;
+      expect(got.tariff).toEqual({ amount: 500_000, period: 'M', from: prev });
+      expect(got.feeDebt + got.feeSoon).toBe(500_000);
+
+      // Клик по сумме у контрагента со ставкой — окно с текущей суммой и текущим месяцем.
+      await row(page, withRate.id).locator(`[data-fee-set="${withRate.id}"]`).click();
+      const edit = page.getByRole('dialog', { name: `Стоимость обслуживания: ${rateName}` });
+      await expect(edit).toContainText(/Сейчас: 10\s000\sсом/);
+      await expect(edit.locator('[data-fee-tariff-amount]')).toHaveValue(/^10\s?000$/);
+      await expect(edit.locator('[data-fee-tariff-from]')).toHaveValue(currentMonth());
+      await closeWindow(edit);
+    } finally {
+      await reset();
+    }
+  });
+});

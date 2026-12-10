@@ -96,6 +96,8 @@ export function useContractorActions(): {
   drop: (r: ContractorRow, key: string, to: BoardValue) => void;
   newContractor: (kind?: ContractorKind) => void;
   regdocs: () => void;
+  /** «Стоимость обслуживания: <контрагент>» из столбца списка (доработки 10.12.2026, блок 1, пункт 1). */
+  setRate: (contractorId: string) => void;
   card: CardActions;
   dialogs: ReactNode;
 } {
@@ -483,6 +485,7 @@ export function useContractorActions(): {
     newContractor: (kind: ContractorKind = 'regular') =>
       void seat.ask().then((ok) => ok && setCreate(openSlot<NewContractorSlot>({ kind }))),
     regdocs: () => void seat.ask().then((ok) => ok && setRegdocs(openSlot(null))),
+    setRate: fee.rate,
     card,
     dialogs,
   };

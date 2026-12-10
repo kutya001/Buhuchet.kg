@@ -10,7 +10,7 @@ import { ContractorList, ListValues, type ContractorRow } from '@buhuchet/shared
 import { DataGrid, EmptyState, Plate, Plates, type PlateProps } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useEffectEvent, useMemo } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { api, apiFailure } from '../api-client';
 import { missingSummaryQuery } from '../kpi/kpi-data';
 import { useT } from '../l10n/provider';
@@ -35,6 +35,7 @@ import {
   DEBTORS_DEFAULT_VISIBLE,
   contractorColumns,
   contractorTone,
+  withColumnShown,
 } from './contractor-columns';
 import { contractorKanban } from './contractor-board';
 import { boardResponsibleQuery, contractorSummaryQuery } from './contractor-data';
@@ -62,6 +63,7 @@ const PLATE_FILTERS: Record<string, Filters> = {
   pau: { service: { type: 'enum', vals: ['paused'] } },
   one: { kind: { type: 'enum', vals: ['oneoff'] } },
   arc: { service: { type: 'enum', vals: ['archived'] } },
+  nofee: { feeSet: { type: 'enum', vals: ['no'] } },
 };
 
 const plateOn = (f: Filters, id: string): boolean => {
@@ -94,7 +96,14 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
   const fee = access.feature('fee') && access.can('fee');
   const kpi = access.feature('indicators') && access.can('kpiView');
   const free = access.feature('taxpay') && access.can('money');
-  const columns = useMemo(() => contractorColumns(t, { fee, kpi, free }), [t, fee, kpi, free]);
+  const cps = useContractorActions();
+  // Сумма или «Указать» — ссылка на «Стоимость обслуживания: <контрагент>» (доработки 10.12.2026, блок 1,
+  // пункт 1; прототип `feeSetOk`): права «Видеть плату» и «Менять журнал тарифов».
+  const setRate = fee && access.can('tariff') ? cps.setRate : undefined;
+  const columns = useMemo(
+    () => contractorColumns(t, { fee, kpi, free, setRate }),
+    [t, fee, kpi, free, setRate],
+  );
   const view = useViewSettings(gridKey);
   const stats = useModuleStats('cps');
   const summary = useQuery(contractorSummaryQuery);
@@ -116,7 +125,6 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
     },
     [tab],
   );
-  const cps = useContractorActions();
   // Столбцы сотрудников, видные и пустыми, — те, за кем закреплены контрагенты этой вкладки (прототип
   // `cpKanban`, `show.resp`).
   const boardStaff = useQuery(boardResponsibleQuery(tab));
@@ -158,11 +166,28 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
     regdocs: cps.regdocs,
   });
 
+  // «Без стоимости обслуживания» (доработки 10.12.2026, блок 1, пункт 2; прототип `pl.onclick`, `nofee`):
+  // фильтр «Ставка указана: Нет», скрытый столбец «Стоимость обслуживания» становится видимым, а после
+  // загрузки страницы список прокручивается к первой ссылке «Указать».
+  const [feeScroll, setFeeScroll] = useState(0);
+  const feeScrolled = useRef(0);
   const goPlate = (id: string) => {
     const want = PLATE_FILTERS[id];
     if (!want) return;
-    setFilters(plateOn(filters, id) ? {} : want);
+    const off = plateOn(filters, id);
+    setFilters(off ? {} : want);
+    if (id !== 'nofee' || off) return;
+    const shown = withColumnShown(view.settings, defaultVisible, 'fee');
+    if (shown) void view.save(shown);
+    setFeeScroll((n) => n + 1);
   };
+  const pageRows = list.data?.items;
+  useEffect(() => {
+    if (!feeScroll || feeScrolled.current === feeScroll || !pageRows) return;
+    feeScrolled.current = feeScroll;
+    const first = document.querySelector(`[data-cps-list="${tab}"] [data-fee-set]`);
+    first?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [feeScroll, pageRows, tab]);
   const plate = (p: Omit<PlateProps, 'on' | 'onClick'>): PlateProps => ({
     ...p,
     on: plateOn(filters, p.id),
@@ -207,6 +232,18 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
                 on: tab === 'debtors',
                 onClick: () => router.push(tabHref('cps', 'debtors')),
               } satisfies PlateProps,
+            ]
+          : []),
+        ...(s.noFee
+          ? [
+              plate({
+                id: 'nofee',
+                icon: 'coins',
+                color: 'yellow',
+                label: t('cp.plate.no_fee'),
+                value: formatCount(s.noFee),
+                sub: t('cp.plate.no_fee_sub'),
+              }),
             ]
           : []),
         plate({

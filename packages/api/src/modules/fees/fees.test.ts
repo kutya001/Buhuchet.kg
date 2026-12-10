@@ -462,6 +462,88 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     expect(cAcc.debtors).toBeNull();
   });
 
+  it('(доработки 10.12.2026, блок 1, пункты 1–2) список: «Без стоимости обслуживания», «Ставка указана», будущая ставка', async () => {
+    const list = async (cookie: string, query = '') =>
+      ContractorList.parse(
+        await (
+          await expectStatus(await call('GET', `/api/contractors?size=all${query}`, cookie), 200)
+        ).json(),
+      );
+    const summary = async (cookie: string) =>
+      ContractorSummary.parse(
+        await (
+          await expectStatus(await call('GET', '/api/contractors/summary', cookie), 200)
+        ).json(),
+      );
+    const before = (await summary(owner)).noFee!;
+    const bare = async (
+      name: string,
+      inn: string,
+      patch: Partial<typeof schema.contractors.$inferInsert> = {},
+    ) => {
+      const id = await contractor(f.a.orgId, name, inn, patch);
+      await f.t.admin.db
+        .delete(schema.contractorTariffs)
+        .where(eq(schema.contractorTariffs.contractorId, id));
+      return id;
+    };
+    const cpNoFee = await bare('ИП Без ставки', '21503198700911');
+    const cpArch = await bare('ИП Архивный без ставки', '21503198700920', {
+      serviceStatus: 'archived',
+    });
+    const cpLater = await bare('ИП С будущей ставкой', '21503198700938');
+    await f.t.admin.db.insert(schema.contractorTariffs).values({
+      orgId: f.a.orgId,
+      contractorId: cpLater,
+      amount: som(5_000),
+      period: 'M',
+      validFrom: '2027-01-01',
+    });
+    // Плашка — постоянные не в архиве без единой ставки: архивный, разовый и с будущей ставкой не считаются.
+    expect((await summary(owner)).noFee).toBe(before + 1);
+    const rows = (await list(owner)).items;
+    // Строка: действующая ставка, а без неё — ближайшая будущая с месяцем.
+    expect(rows.find((r) => r.id === cpPay)!.tariff).toEqual({
+      amount: som(30_000),
+      period: 'M',
+      from: '2026-07',
+    });
+    expect(rows.find((r) => r.id === cpLater)!.tariff).toEqual({
+      amount: som(5_000),
+      period: 'M',
+      from: '2027-01',
+    });
+    expect(rows.find((r) => r.id === cpNoFee)!.tariff).toBeNull();
+    const filter = (vals: string[]) =>
+      `&filters=${encodeURIComponent(JSON.stringify({ feeSet: { type: 'enum', vals } }))}`;
+    const ids = (await list(owner, filter(['no']))).items.map((r) => r.id);
+    expect(ids).toContain(cpNoFee);
+    expect(ids).not.toContain(cpLater);
+    expect(ids).not.toContain(cpPay);
+    expect((await list(owner, filter(['oneoff']))).items.map((r) => r.id)).toContain(cpOne);
+    expect(
+      (
+        await list(
+          owner,
+          `&filters=${encodeURIComponent(
+            JSON.stringify({
+              feeSet: { type: 'enum', vals: ['no'] },
+              service: { type: 'enum', vals: ['archived'] },
+            }),
+          )}`,
+        )
+      ).items.map((r) => r.id),
+    ).toEqual([cpArch]);
+    // Без права «Видеть плату» — ни плашки, ни ставок в строках.
+    expect((await summary(acc)).noFee).toBeNull();
+    expect((await list(acc)).items.every((r) => r.tariff === null)).toBe(true);
+    // Карточка контрагента — только действующая ставка: будущей там нет.
+    const card = await (
+      await expectStatus(await call('GET', `/api/contractors/${cpLater}`, owner), 200)
+    ).json();
+    expect((card as { tariff: unknown }).tariff).toBeNull();
+  });
+
   it('поступление: часть за обслуживание — только тому, кто видит плату', async () => {
     const form = async (cookie: string) =>
       ReceiptForm.parse(

@@ -1,10 +1,19 @@
 'use client';
 
-import { formatDateRu, formatMomentRu, formatSom, type ListSort } from '@buhuchet/domain';
+import {
+  bishkekDate,
+  formatDateRu,
+  formatMomentRu,
+  formatSom,
+  monthLabelGen,
+  type GridViewSettings,
+  type ListSort,
+} from '@buhuchet/domain';
 import type { ContractorRow } from '@buhuchet/shared';
 import {
   Icon,
   iconButtonClass,
+  linkButtonClass,
   Pill,
   StatusMini,
   StatusMiniNone,
@@ -12,6 +21,7 @@ import {
   type GridAudit,
   type GridColumn,
   type GridRowTone,
+  isHidden,
 } from '@buhuchet/ui';
 import { KpiMissingBadge } from '../kpi/kpi-card-tab';
 import type { Translate } from '../l10n/translate';
@@ -64,6 +74,46 @@ export function contractorTone(
 const Faint = ({ children }: { children: string }) => (
   <span className="text-faint">{children}</span>
 );
+
+/**
+ * Ставка строки: «5 000,00 / мес», будущая — «… / мес с января 2027» (прототип `cpCols`, столбец «Стоимость
+ * обслуживания»).
+ */
+export function TariffText({
+  t,
+  tariff,
+}: {
+  t: Translate;
+  tariff: NonNullable<ContractorRow['tariff']>;
+}) {
+  const later = tariff.from > bishkekDate(new Date()).slice(0, 7);
+  return (
+    <span>
+      {formatSom(tariff.amount)}{' '}
+      <span className="text-faint">
+        {t(tariff.period === 'Y' ? 'cp.list.per_year' : 'cp.list.per_month')}
+        {later ? ` ${t('cp.fee.from', { month: monthLabelGen(tariff.from) })}` : ''}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Вид списка, где столбец `key` виден (плашка «Без стоимости обслуживания», прототип `pl.onclick`:
+ * `g.hidden.delete('fee')`); null — уже виден, сохранять нечего.
+ */
+export function withColumnShown(
+  settings: GridViewSettings,
+  defaultVisible: readonly string[],
+  key: string,
+): GridViewSettings | null {
+  if (!isHidden(key, settings, defaultVisible)) return null;
+  return {
+    ...settings,
+    shown: [...(settings.shown ?? []).filter((k) => k !== key), key],
+    hidden: (settings.hidden ?? []).filter((k) => k !== key),
+  };
+}
 
 /** Телефон: номер ссылкой «Позвонить» (tel:) и кнопка «Написать в WhatsApp» (прототип phoneHtml). */
 export function PhoneLinks({ t, phone, text }: { t: Translate; phone: string; text: string }) {
@@ -153,6 +203,11 @@ export interface ContractorColumnsOptions {
    * по умолчанию; значения считает сервер (`contractorMoney`).
    */
   free?: boolean;
+  /**
+   * Права «Видеть плату за обслуживание» и «Менять журнал тарифов» (доработки 10.12.2026, блок 1, пункт 1;
+   * прототип `feeSetOk`): сумма или «Указать» — ссылка, открывает «Стоимость обслуживания: <контрагент>».
+   */
+  setRate?: (contractorId: string) => void;
 }
 
 /**
@@ -397,17 +452,34 @@ export function contractorColumns(
             type: 'money',
             width: 185,
             text: (r) => (r.tariff ? formatSom(r.tariff.amount) : ''),
-            cell: (r) =>
-              r.tariff ? (
-                <span>
-                  {formatSom(r.tariff.amount)}{' '}
-                  <span className="text-faint">
-                    {t(r.tariff.period === 'Y' ? 'cp.list.per_year' : 'cp.list.per_month')}
-                  </span>
-                </span>
-              ) : (
-                <Faint>—</Faint>
-              ),
+            // Плитка телефона: и пустое значение — ссылка «Указать» (блок 1, пункт 1).
+            emptyCell: true,
+            cell: (r) => {
+              const text = r.tariff ? <TariffText t={t} tariff={r.tariff} /> : null;
+              const setRate = o.setRate;
+              if (!setRate || r.kind === 'oneoff' || !live(r)) return text ?? <Faint>—</Faint>;
+              return (
+                <button
+                  type="button"
+                  className={`${linkButtonClass()} tabular-nums`}
+                  data-fee-set={r.id}
+                  title={t(r.tariff ? 'cp.fee.edit_tip' : 'cp.fee.set_tip')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRate(r.id);
+                  }}
+                >
+                  {text ?? t('cp.fee.set')}
+                </button>
+              );
+            },
+          },
+          {
+            key: 'feeSet',
+            label: t('cp.col.fee_set'),
+            type: 'enum',
+            width: 120,
+            text: (r) => (r.kind === 'oneoff' ? t('cp.fee_set.oneoff') : yes(r.tariff != null)),
           },
           {
             key: 'debt',

@@ -24,6 +24,7 @@ import {
   type SocfundFlags,
   type SocfundTariffId,
   type TariffPeriod,
+  type YearMonth,
 } from '@buhuchet/domain';
 import { and, asc, count, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -219,7 +220,8 @@ export interface ContractorRow {
   contractDate: IsoDate | null;
   head: string;
   contact: string;
-  tariff: { amount: number; period: TariffPeriod } | null;
+  /** Ставка: действующая, а без неё — ближайшая будущая (`from` — её месяц); null — ставки нет. */
+  tariff: { amount: number; period: TariffPeriod; from: YearMonth } | null;
   /**
    * Долг за обслуживание (прототип derive: `c.feeDebt`); null — плата не видна (нет права или функция
    * выключена) — его в запросе нет.
@@ -273,11 +275,27 @@ export function contractorScope(ownEmployeeId: string | null): SQL | undefined {
   return ownEmployeeId ? eq(contractors.responsibleEmployeeId, ownEmployeeId) : undefined;
 }
 
-/** Действующая ставка: последняя запись журнала с месяцем не позже месяца `today`. */
-function tariffOf(today: IsoDate, field: 'amount' | 'period') {
-  const column = field === 'amount' ? contractorTariffs.amount : contractorTariffs.period;
-  return sql`(select ${column} from ${contractorTariffs} where ${contractorTariffs.contractorId} = ${contractors.id} and ${contractorTariffs.validFrom} <= date_trunc('month', ${today}::date)::date order by ${contractorTariffs.validFrom} desc, ${contractorTariffs.createdAt} desc limit 1)`;
+/**
+ * Ставка: действующая — последняя запись журнала с месяцем не позже месяца `today`. С `next` — для строки
+ * списка (прототип `cpCols`, столбец «Стоимость обслуживания»: `curTariff(c)` или первая будущая): без
+ * действующей — ближайшая будущая («5 000 / мес с января 2027»). Сортировка и фильтр столбца — по
+ * действующей (`val` прототипа).
+ */
+function tariffOf(today: IsoDate, field: 'amount' | 'period' | 'from', next = false) {
+  const column =
+    field === 'amount'
+      ? contractorTariffs.amount
+      : field === 'period'
+        ? contractorTariffs.period
+        : contractorTariffs.validFrom;
+  const month = sql`date_trunc('month', ${today}::date)::date`;
+  if (!next)
+    return sql`(select ${column} from ${contractorTariffs} where ${contractorTariffs.contractorId} = ${contractors.id} and ${contractorTariffs.validFrom} <= ${month} order by ${contractorTariffs.validFrom} desc, ${contractorTariffs.createdAt} desc limit 1)`;
+  return sql`(select ${column} from ${contractorTariffs} where ${contractorTariffs.contractorId} = ${contractors.id} order by (${contractorTariffs.validFrom} > ${month}), abs(${contractorTariffs.validFrom} - ${month}), ${contractorTariffs.createdAt} desc limit 1)`;
 }
+
+/** У контрагента в журнале тарифов нет ни одной ставки (плашка «Без стоимости обслуживания»). */
+const NO_TARIFF = sql`not exists (select 1 from ${contractorTariffs} where ${contractorTariffs.contractorId} = ${contractors.id})`;
 
 const BENEFIT_NAMES = sql<
   string | null
@@ -366,10 +384,11 @@ function rowFields(today: IsoDate) {
     oneSum: contractors.oneSum,
     needReceiptFile: contractors.needReceiptFile,
     needPayFile: contractors.needPayFile,
-    tariffAmount: sql<number | null>`${tariffOf(today, 'amount')}`.mapWith((v) =>
+    tariffAmount: sql<number | null>`${tariffOf(today, 'amount', true)}`.mapWith((v) =>
       v == null ? null : Number(v),
     ),
-    tariffPeriod: sql<TariffPeriod | null>`${tariffOf(today, 'period')}`,
+    tariffPeriod: sql<TariffPeriod | null>`${tariffOf(today, 'period', true)}`,
+    tariffFrom: sql<string | null>`${tariffOf(today, 'from', true)}`,
     overdue: overdueCount(today),
     openReports: OPEN_REPORTS,
     reportTypes: REPORT_TYPES,
@@ -515,7 +534,11 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     tariff:
       r.tariffAmount == null
         ? null
-        : { amount: Number(r.tariffAmount), period: r.tariffPeriod as TariffPeriod },
+        : {
+            amount: Number(r.tariffAmount),
+            period: r.tariffPeriod as TariffPeriod,
+            from: String(r.tariffFrom).slice(0, 7),
+          },
     overdue: Number(r.overdue ?? 0),
     openReports: Number(r.openReports ?? 0),
     reportTypes: Number(r.reportTypes ?? 0),
@@ -691,6 +714,13 @@ export function contractorListColumns(
       value: tariffOf(options.today, 'amount'),
     };
     columns.debt = { type: 'money', label: 'cp.col.debt', value: FEE_SHOWN_VALUE, total: true };
+    // «Ставка указана» (прототип `cpCols`, `nofee`): фильтр плашки «Без стоимости обслуживания».
+    columns.feeSet = {
+      type: 'enum',
+      label: 'cp.col.fee_set',
+      value: sql`case when ${contractors.kind} = 'oneoff' then 'oneoff' when ${NO_TARIFF} then 'no' else 'yes' end`,
+      display: sql`case when ${contractors.kind} = 'oneoff' then ${t('cp.fee_set.oneoff')} when ${NO_TARIFF} then ${t('cp.no')} else ${t('cp.yes')} end`,
+    };
   }
   if (options.free)
     columns.free = { type: 'money', label: 'cp.col.free', value: freeOf(options.free) };
@@ -895,6 +925,11 @@ export interface ContractorSummary {
    * сумма долгов; null — плата не видна.
    */
   debtors: { count: number; sum: number } | null;
+  /**
+   * «Без стоимости обслуживания» (доработки 10.12.2026, блок 1, пункт 2): постоянные не в архиве без ставок
+   * в журнале тарифов; null — плата не видна.
+   */
+  noFee: number | null;
   paused: number;
   oneoff: number;
   archived: number;
@@ -924,6 +959,7 @@ export async function contractorSummary(
       oneoff: n(sql`${live} and ${contractors.kind} = 'oneoff'`),
       archived: n(sql`${contractors.serviceStatus} = 'archived'`),
       debtors: n(sql`${live} and ${debt} > 0`),
+      noFee: n(sql`${live} and ${contractors.kind} = 'regular' and ${NO_TARIFF}`),
       debtSum:
         sql<number>`coalesce(sum(case when ${live} then ${debt} else 0 end), 0)::bigint`.mapWith(
           Number,
@@ -947,6 +983,7 @@ export async function contractorSummary(
     oneoff: r.oneoff,
     archived: r.archived,
     debtors: fd ? { count: r.debtors, sum: r.debtSum } : null,
+    noFee: o.fee ? r.noFee : null,
   };
 }
 
@@ -1070,7 +1107,15 @@ export async function getContractor(
     regdocs: r.regdocs as boolean,
     oneSum: base.oneSum,
     serviceStatus: base.serviceStatus,
-    tariff: base.tariff && { ...base.tariff, validFrom: r.tariffFrom as IsoDate },
+    // Карточка — только действующая ставка (у строки списка без неё — ближайшая будущая).
+    tariff:
+      base.tariff && r.tariffFrom
+        ? {
+            amount: base.tariff.amount,
+            period: base.tariff.period,
+            validFrom: r.tariffFrom as IsoDate,
+          }
+        : null,
     gkedConfirmation: confirmation && { ...confirmation, by },
     socfundFlags: r.socfundFlags as SocfundFlags,
     socfundTariff: r.socfundTariff as SocfundChoice | null,

@@ -54,6 +54,15 @@ export const FEE_TEXTS = {
     ru: 'Сумма {amount} досчитана задним числом: до {date} долг не красный, в «Должниках» и напоминаниях его нет',
     section: S,
   },
+  // Доработки 10.12.2026 (параметры оплаты), блок 1, пункты 1–2 (прототип v202 `cpCols`, плашка `nofee`).
+  'cp.fee.set': { ru: 'Указать', section: S },
+  'cp.fee.set_tip': { ru: 'Указать стоимость обслуживания', section: S },
+  'cp.fee.edit_tip': { ru: 'Изменить стоимость обслуживания', section: S },
+  'cp.fee.from': { ru: 'с {month}', section: S },
+  'cp.col.fee_set': { ru: 'Ставка указана', section: S },
+  'cp.fee_set.oneoff': { ru: 'Разовый', section: S },
+  'cp.plate.no_fee': { ru: 'Без стоимости обслуживания', section: S },
+  'cp.plate.no_fee_sub': { ru: 'ставка не указана', section: S },
   'cp.col.debt_soon': { ru: 'срок не наступил', section: S },
   'cp.col.debt_soon_tip': {
     ru: 'Досчитано задним числом: срок оплаты ещё не наступил',
