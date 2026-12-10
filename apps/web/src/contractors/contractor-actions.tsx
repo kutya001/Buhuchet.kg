@@ -1,6 +1,6 @@
 'use client';
 
-import { bishkekDate, scopeOf, type ContractorKind } from '@buhuchet/domain';
+import { bishkekDate, scopeOf, type ContractorKind, type PhoneCode } from '@buhuchet/domain';
 import type { Contractor, ContractorFees, ContractorRow } from '@buhuchet/shared';
 import {
   ConfirmDialog,
@@ -22,7 +22,10 @@ import { useErrorText, useT } from '../l10n/provider';
 import { useProjectActions } from '../projects/project-actions';
 import { responsibleOptionsQuery } from '../reports/reports-data';
 import { useShell } from '../shell/context';
+import { phoneCodesQuery } from '../staff/staff-data';
 import { BaseChangesDialog } from './base-changes';
+import { BulkFillDialog, fillCurrent } from './bulk-fill-dialog';
+import type { FillCurrentRow } from './bulk-fill-model';
 import { BulkParamsDialog } from './bulk-params-dialog';
 import { closeContractorCard, openContractorCard, useContractorCardRequest } from './card-store';
 import { ContractorCardWindow, type ContractorCardProps } from './contractor-card';
@@ -133,6 +136,11 @@ export function useContractorActions(): {
   const [resp, setResp] = useState<DialogSlot<RespTargets> | null>(null);
   const [params, setParams] = useState<DialogSlot<{
     rows: { id: string; name: string }[];
+    done: () => void;
+  }> | null>(null);
+  const [fillSlot, setFill] = useState<DialogSlot<{
+    rows: FillCurrentRow[];
+    codes: PhoneCode[];
     done: () => void;
   }> | null>(null);
   const [remove, setRemove] = useState<{ id: string; name: string } | null>(null);
@@ -320,6 +328,21 @@ export function useContractorActions(): {
                   ),
                 ),
           } satisfies GridBulkAction<ContractorRow>,
+          // «Заполнить по списку» (доработки 10.12.2026, блок 1, пункт 3; прототип v202): у каждого — своё
+          // значение. Окно открывается, когда текущие значения выбранных и коды телефонов загружены.
+          {
+            id: 'fill',
+            label: t('cp.bulk.fill'),
+            icon: 'table',
+            run: (rows, done) =>
+              void Promise.all([
+                fillCurrent(rows.map((r) => r.id)),
+                client.fetchQuery(phoneCodesQuery).catch((): PhoneCode[] => []),
+              ]).then(([cur, codes]) => {
+                if (!cur.ok) return toast(errorText(cur.error), { bad: true });
+                setFill(openSlot({ rows: cur.data.rows, codes: [...codes], done }));
+              }),
+          } satisfies GridBulkAction<ContractorRow>,
         ]
       : []),
     ...(people
@@ -409,6 +432,16 @@ export function useContractorActions(): {
           open={params.open}
           onClose={() => setParams(closeSlot)}
           onDone={params.data.done}
+        />
+      ) : null}
+      {fillSlot ? (
+        <BulkFillDialog
+          key={`fill-${fillSlot.n}`}
+          rows={fillSlot.data.rows}
+          codes={fillSlot.data.codes}
+          open={fillSlot.open}
+          onClose={() => setFill(closeSlot)}
+          onDone={fillSlot.data.done}
         />
       ) : null}
       {resp ? (

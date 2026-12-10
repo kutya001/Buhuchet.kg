@@ -562,7 +562,7 @@ function FeeExtra({
 }
 
 /** «Деньги» шага 2 (прототип `fee-imp`): долг вырастет / уменьшится, станет авансом, у скольких появится долг. */
-function MoneyBox({ money }: { money: NonNullable<CpBulkParamsResult['money']> }) {
+export function MoneyBox({ money }: { money: NonNullable<CpBulkParamsResult['money']> }) {
   const t = useT();
   const m = moneyTexts(t, money);
   return (

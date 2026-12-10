@@ -65,7 +65,7 @@ import { serviceFail, serviceTextsOf } from './service';
 const newPageCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
 
 /** Функция организации выключена — отказ с её кодом. */
-const FEATURE_OFF: Record<CpParamFeature, { code: string; text: string }> = {
+export const FEATURE_OFF: Record<CpParamFeature, { code: string; text: string }> = {
   taxpay: { code: 'taxpay_off', text: MONEY_MESSAGES.taxpay_off },
   fee: { code: 'fee_off', text: FEE_MESSAGES.fee_off },
   cppage: {
@@ -87,7 +87,7 @@ export const CP_PARAMS_RATE_LIMIT: RateLimit = {
   leaseSeconds: 300,
 };
 
-async function withApplySlot<T>(deps: ApiDeps, userId: string, run: () => Promise<T>) {
+export async function withApplySlot<T>(deps: ApiDeps, userId: string, run: () => Promise<T>) {
   const slot = await takeRateLimit(deps.db, CP_PARAMS_RATE_LIMIT, userId);
   if (!slot.ok) {
     if (slot.reason === 'busy') apiFail(429, 'cp_params_busy', 'Предыдущее изменение ещё идёт');
@@ -287,7 +287,7 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
  * Отпечаток шага «Проверьте, что изменится»: всё, что видит пользователь (кому что меняется, пропуски, строки,
  * долг и «Деньги»), — у «Применить» другой отпечаток значит «данные изменились».
  */
-function planCheck(preview: Omit<CpBulkParamsResult, 'applied' | 'check' | 'stale'>): string {
+export function planCheck(preview: object): string {
   return createHash('sha256').update(JSON.stringify(preview)).digest('base64url');
 }
 
@@ -308,7 +308,7 @@ function feeValuesCheck(values: CpParamValues, reason: string, today: IsoDate) {
 }
 
 /** Тексты отказа даты начала по умолчанию (в словаре — `err.start_future`, `err.start_year`). */
-const CONTRACTOR_TEXTS = {
+export const CONTRACTOR_TEXTS = {
   start_future: 'Дата не может быть позже сегодняшней',
   start_year: 'Проверьте год',
 } as const;

@@ -51,6 +51,7 @@ export { gkedNames, gkedSearch, type GkedFound } from './platform-dicts/gked';
 export * from './money/socfund';
 export * from './contractors/contractor-service';
 export * from './contractors/contractor-bulk-params';
+export * from './contractors/contractor-bulk-fill';
 export * from './contractors/contractor-start';
 export * from './contractors/service-periods';
 export * from './contractor-page/contractor-page';

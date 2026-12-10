@@ -95,7 +95,7 @@ export function exHint(t: Translate, phone: boolean): ExHintItem[] {
  * разметить ячейки самой обёртки после перерисовки (список: строки страницы по порядку) и вернуть
  * размер.
  */
-export type ExSetup = Pick<ExOptions, 'get' | 'put' | 'key' | 'label' | 'menu'> &
+export type ExSetup = Pick<ExOptions, 'get' | 'put' | 'key' | 'label' | 'menu' | 'im'> &
   ({ rows: number; cols: number } | { number: (wrap: HTMLElement) => ExSize });
 
 type ExSize = { rows: number; cols: number };
@@ -137,6 +137,7 @@ export function useExTable(
     key: setup.key,
     label: setup.label,
     menu: setup.menu,
+    im: setup.im,
     ...('number' in setup
       ? wrapRef.current
         ? setup.number(wrapRef.current)

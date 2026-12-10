@@ -167,7 +167,15 @@ export function paramNeed(
   p: CpParam,
   can: (perm: PermissionId) => boolean,
 ): string | null {
-  const missing = cpParamMissing(p, can);
+  return needText(t, cpParamMissing(p, can), CP_PARAM_RULES[p].any);
+}
+
+/** «Нужно право «…»» по правам, которых не хватает (`any` — хватит одного); null — всех хватает. */
+export function needText(
+  t: Translate,
+  missing: readonly PermissionId[],
+  any = false,
+): string | null {
   if (!missing.length) return null;
   const name = (perm: PermissionId) => {
     const key = PERM_NAME[perm];
@@ -175,10 +183,7 @@ export function paramNeed(
   };
   const [a, b] = missing;
   if (!b) return t('cp.params.need', { a: name(a!) });
-  return t(CP_PARAM_RULES[p].any ? 'cp.params.need_or' : 'cp.params.need_and', {
-    a: name(a!),
-    b: name(b),
-  });
+  return t(any ? 'cp.params.need_or' : 'cp.params.need_and', { a: name(a!), b: name(b) });
 }
 
 /** Значения запроса из выбора окна: только открытые поля; «Не менять» не уходит. */
@@ -271,7 +276,7 @@ export function feeDraftErrors(
   return out;
 }
 
-const perText = (t: Translate, period: 'M' | 'Y') =>
+export const perText = (t: Translate, period: 'M' | 'Y') =>
   t(period === 'Y' ? 'fee.tariffs.per_year' : 'fee.tariffs.per_month');
 
 /** Выбранное значение словами (прототип `vTxt`): «приостановить с января 2027», имя сотрудника. */
@@ -375,7 +380,7 @@ export function rowLines(
 }
 
 /** Долг строки: «120 000,00 → 90 000,00» (прототип `fmtM(x.d0) → fmtM(x.d1)`); null — не меняется. */
-export const rowDebt = (row: CpBulkParamsResult['rows'][number]) =>
+export const rowDebt = (row: Pick<CpBulkParamsResult['rows'][number], 'debt'>) =>
   row.debt ? { from: formatSom(row.debt.before), to: formatSom(row.debt.after) } : null;
 
 /** «Деньги» (прототип `grow`, `fall`, `adv`, `nd`): пилюли и строка «Долг появится у N контрагентов». */
@@ -432,5 +437,5 @@ function skipText(t: Translate, s: CpBulkParamsResult['skipped'][number]): strin
 }
 
 /** Итог «Применить»: «Изменено: 3 контрагента; пропущено: 1» (пропущены — выбранные без изменений). */
-export const paramsDoneText = (t: Translate, r: CpBulkParamsResult) =>
+export const paramsDoneText = (t: Translate, r: Pick<CpBulkParamsResult, 'changed' | 'selected'>) =>
   t('cp.params.done', { changed: contractorsText(t, r.changed), skipped: r.selected - r.changed });
