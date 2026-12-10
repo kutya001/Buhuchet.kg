@@ -36,6 +36,58 @@ async function uploadFromDrive(api: APIRequestContext, origin: string, name: str
   return ticket.id;
 }
 
+/** Ключи окна выбора по формату — подставляются ответом `GET /api/files/gdrive` (в CI их нет). */
+const FAKE_KEYS = {
+  clientId: '123456789012-e2e.apps.googleusercontent.com',
+  apiKey: `AIza${'e'.repeat(35)}`,
+  appId: '123456789012',
+};
+const FAKE_TOKEN = 'e2e-google-token';
+
+/**
+ * Окна Google без Google: ключи, скрипты входа (GIS) и окна выбора (gapi `picker`) и скачивание с
+ * Диска подменяются на странице. Вход сразу даёт ключ доступа, окно выбора сразу «выбирает» `docs`.
+ * Ответ — какие ключи доступа пришли при скачивании.
+ */
+async function fakeGoogle(
+  page: Page,
+  docs: { id: string; name: string; mimeType: string; sizeBytes?: number }[],
+) {
+  await page.route('**/api/files/gdrive', (route) =>
+    route.fulfill({ json: { picker: FAKE_KEYS }, headers: { 'cache-control': 'no-store' } }),
+  );
+  await page.route('https://accounts.google.com/gsi/client', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `window.google = window.google || {};
+window.google.accounts = { oauth2: { initTokenClient: (c) => ({
+  requestAccessToken: () => setTimeout(() => c.callback({ access_token: ${JSON.stringify(FAKE_TOKEN)}, expires_in: 3600 }), 0),
+}) } };`,
+    }),
+  );
+  await page.route('https://apis.google.com/js/api.js', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `window.gapi = { load: (name, o) => {
+  window.google = window.google || {};
+  function B() { this.cb = null; }
+  ['addView','setOAuthToken','setDeveloperKey','setAppId','setLocale','enableFeature'].forEach((m) => { B.prototype[m] = function () { return this; }; });
+  B.prototype.setCallback = function (cb) { this.cb = cb; return this; };
+  B.prototype.build = function () { const cb = this.cb; return { setVisible: () => setTimeout(() => cb({ action: 'picked', docs: ${JSON.stringify(docs)} }), 0) }; };
+  function V() {} V.prototype.setIncludeFolders = function () { return this; }; V.prototype.setSelectFolderEnabled = function () { return this; };
+  window.google.picker = { ViewId: { DOCS: 'all' }, Feature: { MULTISELECT_ENABLED: 'multi' }, Action: { PICKED: 'picked', CANCEL: 'cancel' }, DocsView: V, PickerBuilder: B };
+  o.callback();
+} };`,
+    }),
+  );
+  const auth: string[] = [];
+  await page.route('https://www.googleapis.com/drive/v3/files/**', (route) => {
+    auth.push(route.request().headers()['authorization'] ?? '');
+    return route.fulfill({ contentType: 'application/pdf', body: tinyPdf() });
+  });
+  return auth;
+}
+
 test.describe('Доработки 08.12.2026: файл с Google Диска', () => {
   test('(П1) кнопка «С Google Диска» в окне «Загрузить файл» — только когда ключи Google заданы', async ({
     page,
@@ -48,14 +100,68 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     const { picker } = (await keys.json()) as { picker: unknown };
 
     await page.goto('/app/files');
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/files/gdrive'));
     await addButton(page).click();
     const upload = page.getByRole('dialog', { name: 'Загрузить файл' });
     await expect(upload.locator('[data-files-upload-input]')).toBeVisible();
+    // Решение «есть кнопка или нет» — только после ответа о ключах.
+    await answered;
     const button = upload.locator('[data-gdrive]');
     if (picker) await expect(button).toHaveText('С Google Диска');
     else await expect(button).toHaveCount(0);
     await upload.getByRole('button', { name: 'Отмена' }).click();
     await expect(upload).toBeHidden();
+  });
+
+  test('(П1–П4) «С Google Диска» в окне «Загрузить файл»: документ Google — как PDF с отметкой, форма — отказ, «×» убирает, загрузка — с отметкой', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const tag = uniqueTag();
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    const auth = await fakeGoogle(page, [
+      {
+        id: `doc-${tag}`,
+        name: `Акт сверки ${tag}`,
+        mimeType: 'application/vnd.google-apps.document',
+      },
+      { id: `pdf-${tag}`, name: `Лишний ${tag}.pdf`, mimeType: 'application/pdf', sizeBytes: 300 },
+      { id: `form-${tag}`, name: `Анкета ${tag}`, mimeType: 'application/vnd.google-apps.form' },
+    ]);
+
+    await page.goto('/app/files');
+    await addButton(page).click();
+    const upload = page.getByRole('dialog', { name: 'Загрузить файл' });
+    await upload.locator('[data-gdrive]').click();
+    // Форма Google — не файл: отказ с названием; документ — PDF; файлы — строкой под полем.
+    await expect(
+      page.getByText(`Этот файл Google нельзя прикрепить: Анкета ${tag}`).first(),
+    ).toBeVisible();
+    const chips = upload.locator('[data-gd-chip]');
+    await expect(chips).toHaveCount(2);
+    await expect(chips.first()).toHaveText(`Акт сверки ${tag}.pdf`);
+    expect(auth).toEqual([`Bearer ${FAKE_TOKEN}`, `Bearer ${FAKE_TOKEN}`]);
+    await upload.getByRole('button', { name: `Не прикреплять Лишний ${tag}.pdf` }).click();
+    await expect(chips).toHaveCount(1);
+
+    const started = page.waitForRequest(
+      (r) => r.url().endsWith('/api/files/uploads') && r.method() === 'POST',
+    );
+    await upload.getByRole('button', { name: 'Загрузить' }).click();
+    expect((await started).postDataJSON()).toMatchObject({
+      name: `Акт сверки ${tag}.pdf`,
+      origin: 'gdrive',
+    });
+    await expect(upload).toBeHidden();
+
+    await search(page, isMobile, tag);
+    const row = page.locator('[data-grid] [data-id]', { hasText: `Акт сверки ${tag}.pdf` });
+    await expect(row.locator('[data-tag]', { hasText: 'С Google Диска' })).toBeVisible();
+    await expect(page.locator('[data-grid] [data-id]', { hasText: `Лишний ${tag}` })).toHaveCount(
+      0,
+    );
   });
 
   test('(П4) файл с Google Диска — с отметкой в «Файловом менеджере» и в окне файла', async ({

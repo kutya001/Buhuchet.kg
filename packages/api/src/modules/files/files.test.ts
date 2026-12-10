@@ -640,7 +640,7 @@ describe.skipIf(!databaseAvailable())('Файлы записей: API', () => {
       expect(await res2.json()).toEqual({ picker: null });
     });
 
-    it('файл с Google Диска: те же проверки, отметка «gdrive» в базе, записи и списке менеджера', async () => {
+    it('файл с Google Диска: те же проверки, отметка «gdrive» в базе, списке записи и «Файловом менеджере»', async () => {
       const { started, body } = await uploadGdrive(acc, 'Акт сверки с ГНС.pdf');
       expect(started.status).toBe(201);
       const ticket = FileUploadTicket.parse(await started.json());
@@ -652,6 +652,11 @@ describe.skipIf(!databaseAvailable())('Файлы записей: API', () => {
       expect((await list(acc)).items.find((i) => i.id === item.id)?.origin).toBe('gdrive');
       const [row] = await f.t.admin.db.select().from(files).where(eq(files.id, item.id));
       expect(row?.origin).toBe('gdrive');
+      const manager = await call('GET', `/api/files/manager?q=${encodeURIComponent('ГНС')}`, acc);
+      expect(manager.status).toBe(200);
+      const rows = ((await manager.json()) as { items: { id: string; origin: string | null }[] })
+        .items;
+      expect(rows.find((r) => r.id === item.id)?.origin).toBe('gdrive');
       // Свой файл — без отметки.
       expect((await upload(acc, 'свой.pdf')).origin).toBeNull();
       // Проверки те же: программа с Диска не загружается, чужая отметка — 400, без права — 403.
