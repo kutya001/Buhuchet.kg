@@ -200,7 +200,7 @@ const pubAcc=(c,k)=>pgSecs(c).includes('pay')?(k==='tax'?(feat('taxpay')?pgTaxAc
 // Срок прошёл: налог, на который не хватает денег, надо было оплатить раньше сегодня; месяц услуг бухгалтера не оплачен после своего числа оплаты
 const pubTaxLate=c=>pubTaxDue(c)>0&&pubMoney(c).need.some(r=>r.payDue<TODAY);
 const pubFeeDue=(c,m)=>{const l=lastDay(m),d=Math.min(c.feeDay||1,+l.slice(8,10));return `${m}-${String(d).padStart(2,'0')}`};
-const pubFeeLate=c=>c.feeDebt>0&&pgFeeOpen(c).some(m=>pubFeeDue(c,m)<TODAY);
+const pubFeeLate=c=>c.feeDebt>0&&pgFeeOpen(c).some(m=>feeLeftAt(c,m).over>0);
 // Что написать в комментарии к переводу: название компании, у услуг бухгалтера — и месяц
 const pubPayNote=(c,k)=>k==='fee'?`${c.name}, ${ymLabel(pgFeeOpen(c)[0]||ym(TODAY)).replace(' '+TODAY.slice(0,4),'')}`:c.name;
 // Сообщение «Я оплатил», которое бухгалтер ещё не проверил: «Чек отправлен 17 ноября · 5 920 сом · бухгалтер проверяет»
@@ -278,15 +278,15 @@ function pubBody(c){const secs=pgSecs(c),has=k=>secs.includes(k),e0=EM[c.resp],e
     const acc=aTax?pubPay('tax',aTax,c)+paidBtn('tax',due,wTax):'';
     P.push(poRow('tax','Налоги',st,`${!M&&due>0&&aTax?pubSumLine(due):''}${calc}${due>0||!M?acc:aTax?pubDet('acc-tax','Куда переводить',acc):''}
       ${M&&M.need.length?pubDet('need','Из чего сумма',`<div class="pub-list">${M.need.map(cs).join('')}${pubMore(M.need.length)}</div>`):''}${year?pubDet('year','За год',year):''}`))}
-  if(fee){const ct=curTariff(c),ms=feeMonths(c).filter(m=>feeCharge(c,m)>0||c.feePaid[m]).reverse(),till=pubFeeTill(c),lt=pubFeeLate(c);
-    const st=c.feeDebt>0?`<span class="${lt?'red ':''}strong">${som(c.feeDebt)}</span>`:`<span class="green">${till?`оплачены по ${MONTHS[+till.slice(5,7)-1]}`:'долга нет'}</span>`;
-    const mrow=m=>{const ch=feeCharge(c,m),p=feeGot(c,m),w=pgClaimWait(c,'fee',m),stx=p>=ch?'оплачено':w?'бухгалтер проверяет':p>0?'оплачено частично':'не оплачено',bad=p<ch&&!w&&pubFeeDue(c,m)<TODAY;
+  if(fee){const ct=curTariff(c),ms=feeMonths(c).filter(m=>feeCharge(c,m)>0||c.feePaid[m]||feeOffM(c,m)).reverse(),till=pubFeeTill(c),lt=pubFeeLate(c),fd=Math.round((c.feeDebt+(c.feeSoon||0))*100)/100;
+    const st=fd>0?`<span class="${lt?'red ':''}strong">${som(fd)}</span>`:`<span class="green">${till?`оплачены по ${MONTHS[+till.slice(5,7)-1]}`:'долга нет'}</span>`;
+    const mrow=m=>{const ch=feeCharge(c,m),p=feeGot(c,m),w=pgClaimWait(c,'fee',m),stx=p>=ch?'оплачено':w?'бухгалтер проверяет':p>0?'оплачено частично':'не оплачено',bad=!w&&feeLeftAt(c,m).over>0;if(feeOffM(c,m))return `<div class="pub-row"><div class="pub-r1"><span>${esc(pubMon(m))}</span><span class="grow"></span><span class="hint">без обслуживания</span></div></div>`;
       return `<div class="pub-row"><div class="pub-r1"><span>${esc(pubMon(m))}</span><span class="grow"></span><b class="tnum">${som(ch)}</b><span class="${p>=ch?'green':bad?'red':'hint'}">${stx}</span></div>${p>0&&p<ch?`<div class="pub-r2"><span>оплачено <b class="tnum">${som(p)}</b> из <b class="tnum">${som(ch)}</b></span></div>`:''}</div>`};
     const open=ms.filter(m=>feeGot(c,m)<feeCharge(c,m)),done=ms.filter(m=>feeGot(c,m)>=feeCharge(c,m));
-    const acc=aFee?pubPay('fee',aFee,c)+paidBtn('fee',c.feeDebt,wFee):'';
-    const fs=String(c.feeDebt).replace('.',','),feeKv=c.feeDebt>0?`<div class="kv pub-calc"><div><span class="k">К оплате</span><span class="v tnum strong pub-due">${som(c.feeDebt)}${aFee?`<button type="button" class="icon-btn sm" data-pub-copy="${esc(fs)}" data-pub-ok="Сумма скопирована" aria-label="Скопировать сумму" title="Скопировать сумму">${ic('copy','sm')}</button>`:''}</span></div></div>`:'';
+    const acc=aFee?pubPay('fee',aFee,c)+paidBtn('fee',fd,wFee):'';
+    const fs=String(fd).replace('.',','),feeKv=fd>0?`<div class="kv pub-calc"><div><span class="k">К оплате</span><span class="v tnum strong pub-due">${som(fd)}${aFee?`<button type="button" class="icon-btn sm" data-pub-copy="${esc(fs)}" data-pub-ok="Сумма скопирована" aria-label="Скопировать сумму" title="Скопировать сумму">${ic('copy','sm')}</button>`:''}</span></div></div>`:'';
     P.push(poRow('fee','Услуги бухгалтера',st,`${ct?`<div class="pub-r2 pub-fee1"><span>Стоимость <b class="tnum">${som(ct.amount)}</b> ${ct.per==='Y'?'в год':'в месяц'}</span><span>оплата до ${c.feeDay}-го числа</span></div>`:''}
-      ${open.length?`<div class="pub-list">${open.map(mrow).join('')}</div>`:''}${feeKv}${c.feeDebt>0?acc:aFee?pubDet('acc-fee','Куда переводить',acc):''}${done.length?pubDet('feehist','История оплат',`<div class="pub-list">${done.map(mrow).join('')}${pubMore(done.length)}</div>`):''}`))}
+      ${open.length?`<div class="pub-list">${open.map(mrow).join('')}</div>`:''}${feeKv}${fd>0?acc:aFee?pubDet('acc-fee','Куда переводить',acc):''}${done.length?pubDet('feehist','История оплат',`<div class="pub-list">${done.map(mrow).join('')}${pubMore(done.length)}</div>`):''}`))}
   if(P.length)H.pay=pubSec('pay','Оплата','',`<div class="pub-pos">${P.join('')}</div>`,{fold:false});
   // «Отчёты»: по умолчанию «По месяцам» (там деньги и «Оплатить»), «По видам» и «По срокам» — в меню «⋯»; плашки-фильтры — строкой; несданные в срок — спокойно, без красного
   if(has('reports')){const ys=[...new Set([cy,...all.map(r=>r.due.slice(0,4))])].sort().reverse(),y=ys.includes(PUB.y)?PUB.y:cy;

@@ -12,6 +12,10 @@ function feeAdvSplit(c,adv,paidOf){const use={};feeMonths(c).forEach(m=>{const n
 const feePaidIn=(c,m)=>Math.min(c.feePaid[m]||0,feeCharge(c,m));
 const feeOver=c=>Object.keys(c.feePaid||{}).reduce((a,m)=>a+Math.max(0,(c.feePaid[m]||0)-feeCharge(c,m)),0);
 const feeGot=(c,m)=>feePaidIn(c,m)+((c.feeAdvUse||{})[m]||0);
+const r2f=n=>Math.round(n*100)/100;
+// Долг месяца на дату: over — просрочен (красный, «Должники», напоминания); soon — досчитан задним числом, его срок ещё не наступил
+function feeLeftAt(c,m,d){d=d||TODAY;const left=Math.max(0,r2f(feeCharge(c,m)-feeGot(c,m)));if(!left||feeDue(c,m)>d)return {over:0,soon:0,left};
+  const l=c.feeLate&&c.feeLate[m],s=l&&l.due>d?Math.min(left,l.a):0;return {over:r2f(left-s),soon:s,left,due:s?l.due:null}}
 function derive(){
   // Повторы задач: следующая задача серии ставится после срока предыдущей (в продукте — ночной запуск, в прототипе — при открытии и смене дня)
   if(typeof reqNormAll==='function')reqNormAll();
@@ -47,7 +51,8 @@ function derive(){
     });
     c.free=left;
     const sp=feeAdvSplit(c,Math.round(((fadv[c.id]||0)+feeOver(c))*100)/100,m=>feePaidIn(c,m));c.feeAdvUse=sp.use;c.feeAdv=sp.left;
-    let debt=0;feeMonths(c).forEach(m=>{const due=feeDue(c,m);if(due<=TODAY)debt+=Math.max(0,feeCharge(c,m)-feeGot(c,m))});c.feeDebt=debt;
+    // feeDebt — просроченный долг (красный, «Должники», напоминания); feeSoon — досчитано задним числом, срок оплаты ещё не наступил (Доработки 10.12.2026, блок 2, пункт 6)
+    let debt=0,soon=0;feeMonths(c).forEach(m=>{const x=feeLeftAt(c,m);debt+=x.over;soon+=x.soon});c.feeDebt=Math.round(debt*100)/100;c.feeSoon=Math.round(soon*100)/100;
   });
 }
 

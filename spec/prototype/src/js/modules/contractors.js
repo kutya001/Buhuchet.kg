@@ -48,8 +48,13 @@ function cpCols(){const fee=feat('fee')&&can('fee');return [
  ...(kMissOk()?[{key:'kpin',label:'Не заполнены показатели',type:'enum',w:180,hide:true,val:c=>kMissCnt().by[c.id]?'Да':'Нет'}]:[]),
  {key:'over',label:'Просрочено',type:'int',w:110,num:true,val:c=>c.overdue,html:c=>c.overdue?`<span class="pill red sm">${ic('alert')}${c.overdue}</span>`:'<span class="faint">0</span>'},
  ...(feat('taxpay')&&can('money')?[{key:'free',label:'Свободный остаток',type:'money',w:140,num:true,val:c=>c.free,hide:true}]:[]),
- ...(fee?[{key:'fee',label:'Стоимость обслуживания',type:'money',w:185,num:true,hide:true,val:c=>curTariff(c)?curTariff(c).amount:null,html:c=>{const t=curTariff(c);return t?fmtM(t.amount)+` <span class="faint">/ ${t.per==='Y'?'год':'мес'}</span>`:'<span class="faint">—</span>'}},
-   {key:'debt',label:'Долг за обслуживание',type:'money',w:165,num:true,total:true,hide:true,val:c=>c.feeDebt,html:c=>c.feeDebt>0?`<span class="red strong">${fmtM(c.feeDebt)}</span>`:'<span class="faint">0,00</span>'}]:[])]}
+ ...(fee?[{key:'fee',label:'Стоимость обслуживания',type:'money',w:185,num:true,hide:true,val:c=>curTariff(c)?curTariff(c).amount:null,html:c=>{const t=curTariff(c)||c.tariffs.slice().sort((a,b)=>a.from<b.from?-1:1)[0],tx=t?fmtM(t.amount)+` <span class="faint">/ ${t.per==='Y'?'год':'мес'}${t.from>ym(TODAY)?' с '+esc(ymG(t.from)):''}</span>`:'';
+     // Доработки 10.12.2026, блок 1, пункт 1: без ставки — ссылка «Указать», со ставкой — сама сумма; нажатие открывает «Стоимость обслуживания: <контрагент>»
+     return feeSetOk(c)?`<button type="button" class="linkbtn tnum" data-feeset="${c.id}" title="${t?'Изменить стоимость обслуживания':'Указать стоимость обслуживания'}">${t?tx:'Указать'}</button>`:tx||'<span class="faint">—</span>'}},
+   {key:'nofee',label:'Ставка указана',type:'enum',w:120,hide:true,val:c=>c.kind==='oneoff'?'Разовый':c.tariffs.length?'Да':'Нет'},
+   {key:'debt',label:'Долг за обслуживание',type:'money',w:165,num:true,total:true,hide:true,val:c=>Math.round((c.feeDebt+(c.feeSoon||0))*100)/100,html:c=>c.feeDebt>0?`<span class="red strong">${fmtM(c.feeDebt+(c.feeSoon||0))}</span>`:c.feeSoon>0?`<span title="Досчитано задним числом: срок оплаты ещё не наступил">${fmtM(c.feeSoon)} <span class="pill yellow sm">срок не наступил</span></span>`:'<span class="faint">0,00</span>'}]:[])]}
+// Ссылка на стоимость обслуживания в списке: права «Видеть плату за обслуживание» и «Менять журнал тарифов», не разовый и не в архиве
+const feeSetOk=c=>feat('fee')&&can('fee')&&can('tariff')&&c.kind!=='oneoff'&&!c.archived;
 function cpActions(c){const it=[{label:'Открыть карточку',icon:'building',run:()=>openCp(c)}];
   if(!c.archived){
     if(can('createCp'))it.push({label:'Изменить',icon:'edit',run:()=>editCpDlg(c)});
@@ -79,12 +84,14 @@ function renderCps(body,tab,fresh){
   const noResp=all.filter(c=>!c.resp).length,withOver=all.filter(c=>c.overdue>0).length,deb=all.filter(c=>c.feeDebt>0);
   const gid='cps-'+tab;
   const kM=kMissOk()?kMissCnt():null,nKpi=kM?all.filter(c=>kM.by[c.id]).length:0;
+  const nNoFee=all.filter(c=>c.kind!=='oneoff'&&!c.tariffs.length).length,feeV=feat('fee')&&can('fee');
   const vAll=visCps(true),nPau=all.filter(c=>c.paused).length,nOne=all.filter(c=>c.kind==='oneoff').length,nArc=vAll.filter(c=>c.archived).length,nNoGk=all.filter(c=>!c.gked).length,nSfq=all.filter(c=>{const x=sfState(c);return x&&x.ask}).length;
   body.innerHTML=(tab==='archive'?'':`<div class="plates">
     ${plate({id:'all',icon:'building',color:'blue',label:'На обслуживании',value:all.length,sub:seeAll('cps')?'вся организация':'закреплены за вами'})}
     ${plate({id:'noresp',icon:'alert',color:noResp?'orange':'green',label:'Без ответственного',value:noResp,sub:noResp?'владелец получил уведомление':'все закреплены'})}
     ${plate({id:'over',icon:'clock',color:withOver?'red':'green',label:'С просроченными отчётами',value:withOver})}
     ${feat('fee')&&can('fee')?plate({id:'deb',icon:'coins',color:deb.length?'red':'green',label:'Должники',value:deb.length,sub:deb.length?som(deb.reduce((a,c)=>a+c.feeDebt,0)):'долгов нет',on:tab==='debtors'}):''}
+    ${feeV&&nNoFee?plate({id:'nofee',icon:'coins',color:'yellow',label:'Без стоимости обслуживания',value:nNoFee,sub:'ставка не указана',on:!!(GS[gid]&&GS[gid].filters&&GS[gid].filters.nofee)}):''}
     ${plate({id:'nogk',icon:'alert',color:nNoGk?'yellow':'green',label:'Без ГКЭД',value:nNoGk,sub:nNoGk?'укажите вид деятельности':'у всех указан',on:!!(GS[gid]&&GS[gid].filters&&GS[gid].filters.gkno)})}
     ${plate({id:'sfq',icon:'shield',color:nSfq?'yellow':'green',label:'Тариф под вопросом',value:nSfq,sub:nSfq?'Соцфонд: не определён или выбран вопреки условиям':'у всех определён',on:!!(GS[gid]&&GS[gid].filters&&GS[gid].filters.sfq)})}
     ${kM?plate({id:'kpin',icon:'gauge',color:nKpi?(all.some(c=>kM.by[c.id]&&kM.by[c.id].over)?'red':'yellow'):'green',label:'Не заполнены показатели',value:nKpi,sub:nKpi?'за текущий и прошлые месяцы':'всё внесено',on:!!(GS[gid]&&GS[gid].filters&&GS[gid].filters.kpin)}):''}
@@ -95,11 +102,12 @@ function renderCps(body,tab,fresh){
   const pl=body.querySelector('.plates');if(pl)pl.onclick=e=>{const b=e.target.closest('[data-plate]');if(!b)return;const id=b.dataset.plate;const g=GS[gid];
     if(id==='deb'){go('cps','debtors');return}
     // Повторное нажатие на включённую плашку снимает фильтр (как на стенде, п. 9 отчёта «Сделано не как в прототипе»)
-    if(!g)return;const was=b.classList.contains('on');g.filters={};if(was){g.page=0;renderPage();return}if(id==='noresp')g.filters.resp={type:'enum',vals:['']};if(id==='nogk')g.filters.gkno={type:'enum',vals:['Нет']};if(id==='sfq')g.filters.sfq={type:'enum',vals:['Да']};if(id==='kpin')g.filters.kpin={type:'enum',vals:['Да']};if(id==='pau')g.filters.svc={type:'enum',vals:['Приостановлен']};if(id==='one')g.filters.kind={type:'enum',vals:['Разовое']};if(id==='arc')g.filters.svc={type:'enum',vals:['В архиве']};if(id==='over')g.filters.over={type:'num',from:1,to:null};g.page=0;renderPage()};
+    if(!g)return;const was=b.classList.contains('on');g.filters={};if(was){g.page=0;renderPage();return}if(id==='noresp')g.filters.resp={type:'enum',vals:['']};if(id==='nogk')g.filters.gkno={type:'enum',vals:['Нет']};if(id==='nofee'){g.filters.nofee={type:'enum',vals:['Нет']};if(g.hidden&&g.hidden.has('fee')){g.hidden.delete('fee');gsave(gid)}}if(id==='sfq')g.filters.sfq={type:'enum',vals:['Да']};if(id==='kpin')g.filters.kpin={type:'enum',vals:['Да']};if(id==='pau')g.filters.svc={type:'enum',vals:['Приостановлен']};if(id==='one')g.filters.kind={type:'enum',vals:['Разовое']};if(id==='arc')g.filters.svc={type:'enum',vals:['В архиве']};if(id==='over')g.filters.over={type:'num',from:1,to:null};g.page=0;renderPage();if(id==='nofee')setTimeout(()=>{const x=document.querySelector('#cg [data-feeset]');if(x)x.scrollIntoView({block:'nearest',inline:'center'})},60)};
   const rows=()=>{const v=visCps(true);const g=GS[gid];const fs=g&&g.filters&&g.filters.svc;if(fs&&fs.vals&&fs.vals.includes('В архиве'))return v;const a=v.filter(c=>!c.archived);if(tab==='mine')return a.filter(c=>c.resp===S.me);if(tab==='debtors')return a.filter(c=>c.feeDebt>0);if(tab==='paused')return a.filter(c=>c.paused);if(tab==='oneoff')return a.filter(c=>c.kind==='oneoff');return a};
+  $('#cg',body).addEventListener('click',e=>{const b=e.target.closest('[data-feeset]');if(!b)return;e.preventDefault();e.stopPropagation();feeRateDlg(CPM[+b.dataset.feeset],{list:true})},true);
   grid($('#cg',body),{id:gid,cols:cpCols(),rows,title:'name',noun:['контрагент','контрагента','контрагентов'],rowClass:c=>!c.resp&&!c.archived?'warn':c.archived||c.paused?'muted':'',
     actions:cpActions,open:openCp,sort:tab==='debtors'?{key:'debt',dir:-1}:{key:'name',dir:1},ordered:tab==='debtors',preset:S.preset,simulateLoad:fresh,kanban:cpKanban(),
-    bulk:tab==='archive'||!(can('assign')||can('createCp')||can('cpArchive')||can('cpBulk')||(feat('cppage')&&can('cpPage')))?null:[...(can('cpBulk')?[{label:'Изменить параметры',icon:'sliders',run:(rs,done)=>cpParamsDlg(rs,done)}]:[]),...(can('assign')||can('createCp')?[{label:'Назначить ответственного',icon:'user',run:(rs,done)=>respDlg(rs,done)}]:[]),...(feat('cppage')&&can('cpPage')?[{label:'Включить страницу',icon:'link',run:(rs,done)=>pgEnable(rs,done)}]:[]),...(can('cpArchive')?[{label:'В архив',icon:'archive',danger:true,run:(rs,done)=>archiveDlg(rs,done)}]:[])],
+    bulk:tab==='archive'||!(can('assign')||can('createCp')||can('cpArchive')||can('cpBulk')||(feat('cppage')&&can('cpPage')))?null:[...(can('cpBulk')?[{label:'Изменить параметры',icon:'sliders',run:(rs,done)=>cpParamsDlg(rs,done)},{label:'Заполнить по списку',icon:'table',run:(rs,done)=>cpFillDlg(rs,done)}]:[]),...(can('assign')||can('createCp')?[{label:'Назначить ответственного',icon:'user',run:(rs,done)=>respDlg(rs,done)}]:[]),...(feat('cppage')&&can('cpPage')?[{label:'Включить страницу',icon:'link',run:(rs,done)=>pgEnable(rs,done)}]:[]),...(can('cpArchive')?[{label:'В архив',icon:'archive',danger:true,run:(rs,done)=>archiveDlg(rs,done)}]:[])],
     empty:{icon:'building',title:tab==='mine'?'За вами пока не закреплены контрагенты':tab==='archive'?'Архив пуст':'Контрагентов пока нет',text:'',add:tab==='all'&&can('createCp')?addCpDlg:null}});
 }
 /* Доска контрагентов: столбцы — ответственный (по умолчанию), статус обслуживания, режим, тип обслуживания, форма, налоговый орган, тариф Соцфонда.
@@ -335,23 +343,91 @@ function cpParamDefs(){const on=a=>!a.archived&&a.kind!=='oneoff',lp=c=>lastPeri
       const l=lp(c),f=maxIso(ym(TODAY),addMonths(l.to,2));if(addMonths(l.to,1)>=f)l.to=null;else c.periods.push({from:f,to:null});applyService(c);return `Обслуживание возобновлено с ${ymG(f)}`}},
   {k:'resp',l:'Ответственный бухгалтер',perm:['assign','createCp'],any:true,opts:EMP.filter(e=>e.active).map(e=>[String(e.id),e.short]),cur:c=>String(c.resp),skip:()=>'',
     run:(c,v)=>{const to=EMP.find(e=>String(e.id)===v).id;transferCp(c,to);return 'Ответственный: '+empName(to)}}].filter(Boolean)}
-function cpParamsDlg(cs0,done){const cs=cs0.filter(c=>seeAll('cps')||c.resp===S.me),defs=cpParamDefs(),st={v:{},month:addMonths(ym(TODAY),1),step:1};
+/* Доработки 10.12.2026 (параметры оплаты), блок 1, пункт 4: параметры оплаты одним значением всем выбранным.
+   ex — дополнительные поля под выбором, read — прочитать их в x, bad — ошибка ввода, same — «значение уже такое», why — нужна ли причина,
+   mut — то же изменение на копии контрагента для «Что изменится», run — применить и вернуть строку истории */
+function cpFeeDefs(cs){if(!feat('fee'))return [];const cur=ym(TODAY),no=c=>c.archived?'в архиве':c.kind==='oneoff'?'разовый контрагент':'';
+  const mon=(id,v,lab)=>inp(id,v,`type="month" aria-label="${lab}" style="margin-top:6px"`),early=cs.some(c=>feeEarly(c)&&!c.feeFromStart);
+  const ck=(id,on,txt)=>`<label class="check-row fee-mb"><input type="checkbox" id="${id}" ${on?'checked':''}><span class="grow">${txt}</span></label>`;
+  const FL={full:'Полный месяц',prorate:'Пропорционально дням',next:'Со следующего месяца'};
+  return [
+  {k:'start',l:'Дата начала обслуживания',perm:['createCp'],opts:[['set','Указать дату']],money:true,why:()=>true,
+    ex:x=>inp('cb-start',x.start||'',`type="date" max="${TODAY}" aria-label="Дата начала обслуживания" style="margin-top:6px"`),read:(el,x)=>{x.start=val(el,'cb-start')},
+    bad:x=>!x.start?['cb-start','Укажите дату']:x.start>TODAY?['cb-start','Дата не может быть позже сегодняшней']:null,
+    same:(c,v,x)=>c.start===x.start,skip:(c,v,x)=>no(c)||cpStartWhy(c,x.start),txt:(c,v,x)=>`${fmtD(c.start)} → ${fmtD(x.start)}`,vTxt:x=>fmtD(x.start),
+    mut:(y,v,x)=>feeStartMut(y,x.start),run:(c,v,x)=>{const was=c.start;feeStartMut(c,x.start);return `Дата начала обслуживания: ${fmtD(was)} → ${fmtD(x.start)}`}},
+  {k:'fee',l:'Стоимость обслуживания',perm:['fee','tariff'],opts:[['set','Указать ставку']],money:true,why:(v,x)=>!x.fonly||x.ffrom<=cur,
+    ex:x=>`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${inp('cb-fsum',x.fsum||'','inputmode="decimal" class="inp tnum" placeholder="Сумма, сом" aria-label="Сумма, сом" style="width:140px"')}${sel('cb-fper',[['M','В месяц'],['Y','В год (одна оплата)']],x.fper||'M','aria-label="Периодичность" style="width:auto"')}${inp('cb-ffrom',x.ffrom||'','type="month" aria-label="Действует с месяца" style="width:auto"')}</div><span class="hint">Действует с месяца — прошлого, текущего или будущего</span>
+      ${ck('cb-fonly',x.fonly!==false,'Только тем, у кого ставки нет')}${early?ck('cb-fpre',!!x.fpre,'Начислить и за месяцы до заведения в программе — всем, у кого начало обслуживания раньше'):''}`,
+    read:(el,x)=>{x.fsum=val(el,'cb-fsum');x.fper=val(el,'cb-fper')||'M';x.ffrom=val(el,'cb-ffrom');x.fonly=$('#cb-fonly',el).checked;x.fpre=!!($('#cb-fpre',el)&&$('#cb-fpre',el).checked)},
+    bad:x=>{const n=parseNum(x.fsum);return isNaN(n)||n<0?['cb-fsum','Введите сумму: 0 или больше']:!x.ffrom?['cb-ffrom','Укажите месяц']:null},
+    same:(c,v,x)=>{const e=c.tariffs.find(t=>t.from===x.ffrom);return !!e&&Math.abs(e.amount-parseNum(x.fsum))<0.001&&(e.per||'M')===x.fper},
+    skip:(c,v,x)=>no(c)||(x.fonly&&c.tariffs.length?'ставка уже есть':'')||(x.ffrom<feeMin(c,x.fpre)?`месяц раньше допустимого: начисления с ${ymG(feeMin(c,x.fpre))}`:''),
+    vTxt:x=>`${som(parseNum(x.fsum))} ${x.fper==='Y'?'в год':'в месяц'} с ${ymG(x.ffrom)}${x.ffrom<=cur?' (задним числом)':''}`,
+    txt:(c,v,x)=>{const e=c.tariffs.find(t=>t.from===x.ffrom);return `${e?som(e.amount):'—'} → ${som(parseNum(x.fsum))} ${x.fper==='Y'?'в год':'в месяц'} с ${ymG(x.ffrom)}`},
+    mut:(y,v,x)=>{if(x.fpre&&feeEarly(y))y.feeFromStart=true;const n=parseNum(x.fsum),e=y.tariffs.find(t=>t.from===x.ffrom);if(e){e.amount=n;e.per=x.fper}else y.tariffs.push({amount:n,per:x.fper,from:x.ffrom})},
+    run:(c,v,x)=>{const n=parseNum(x.fsum),e=c.tariffs.find(t=>t.from===x.ffrom),was=e?`${som(e.amount)} ${feePer(e)}`:'';if(x.fpre&&feeEarly(c))c.feeFromStart=true;
+      if(e)Object.assign(e,{amount:n,per:x.fper,edited:{by:S.me,at:nowStamp(),why:x.why||'массовое изменение'}});else c.tariffs.push({amount:n,per:x.fper,from:x.ffrom,by:S.me,at:TODAY,note:x.why||'Массовое изменение'});
+      return `${e?`Изменена ставка с ${ymG(x.ffrom)}: ${was} → ${som(n)} ${feePer({per:x.fper})}`:`Новая ставка ${som(n)} ${feePer({per:x.fper})} с ${ymG(x.ffrom)}`}${x.ffrom<=cur?' (задним числом)':''}`}},
+  {k:'first',l:'Первый неполный месяц',perm:['fee','tariff'],opts:Object.entries(FL),money:true,why:()=>false,cur:c=>c.first||'full',
+    skip:c=>no(c)||(!c.start||c.start.slice(8)==='01'?'обслуживание начато с 1-го числа':'')||((t=>t&&t.per==='Y')(tariffAt(c,c.start.slice(0,7)))?'ставка в год':''),
+    mut:(y,v)=>{y.first=v},run:(c,v)=>{const w=c.first||'full';c.first=v;return `Первый неполный месяц: ${FL[w]} → ${FL[v]}`}},
+  {k:'fday',l:'День оплаты обслуживания',perm:['createCp','fee'],opts:Array.from({length:28},(_,i)=>[String(i+1),`${i+1}-е число`]),why:()=>false,cur:c=>String(c.feeDay||1),
+    skip:c=>no(c),run:(c,v)=>{const w=c.feeDay;c.feeDay=+v;return `День оплаты обслуживания: ${w} → ${v}`}},
+  {k:'off',l:'Месяц без обслуживания',perm:['cpPause','tariff','fee'],opts:[['on','Поставить'],['off','Снять']],money:true,why:()=>true,
+    ex:x=>mon('cb-om',x.om||cur,'Месяц'),read:(el,x)=>{x.om=val(el,'cb-om')},bad:x=>!x.om?['cb-om','Укажите месяц']:null,
+    same:(c,v,x)=>v==='on'?feeOffM(c,x.om):!feeOffM(c,x.om),
+    skip:(c,v,x)=>no(c)||(v==='on'&&!inService(c,x.om)?(x.om<c.start.slice(0,7)?'месяц до начала обслуживания':'месяц вне обслуживания (приостановка)'):''),
+    vTxt:x=>ymLabel(x.om||cur),txt:(c,v,x)=>v==='on'?`${ymLabel(x.om)}: без обслуживания`:`${ymLabel(x.om)}: обслуживание возвращено`,
+    mut:(y,v,x)=>{y.feeOff=y.feeOff||{};y.feeOwn=y.feeOwn||{};if(v==='on'){y.feeOff[x.om]={};delete y.feeOwn[x.om]}else delete y.feeOff[x.om]},
+    run:(c,v,x)=>{const r=feeOffApply(c,x.om,v==='on',x.why,true);return `${v==='on'?`${ymLabel(x.om)} — без обслуживания`:`${ymLabel(x.om)} — обслуживание возвращено`}${r.na?`; отчётов «Не требуется»: ${r.na}`:''}${r.tasks?`; задач отменено: ${r.tasks}`:''}${r.back?`; отчётов снова к сдаче: ${r.back}`:''}`}},
+  {k:'own',l:'Своя сумма за месяц',perm:['tariff','fee'],opts:[['set','Указать сумму'],['rate','Вернуть сумму по ставке']],money:true,why:()=>true,
+    ex:(x,v)=>`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${inp('cb-wm',x.wm||cur,'type="month" aria-label="Месяц" style="width:auto"')}${v==='set'?inp('cb-wsum',x.wsum||'','inputmode="decimal" class="inp tnum" placeholder="Сумма, сом" aria-label="Сумма, сом" style="width:140px"'):''}</div>${v==='set'?'<span class="hint">0 — за месяц не платит, а отчёты сдаём</span>':''}`,
+    read:(el,x)=>{x.wm=val(el,'cb-wm');if($('#cb-wsum',el))x.wsum=val(el,'cb-wsum')},
+    bad:(x,v)=>!x.wm?['cb-wm','Укажите месяц']:v==='set'&&(isNaN(parseNum(x.wsum))||parseNum(x.wsum)<0)?['cb-wsum','Введите сумму: 0 или больше']:null,
+    same:(c,v,x)=>v==='set'?!!feeOwnM(c,x.wm)&&Math.abs(feeOwnM(c,x.wm).a-parseNum(x.wsum))<0.001:!feeOwnM(c,x.wm),
+    skip:(c,v,x)=>no(c)||(v==='set'?(feeOffM(c,x.wm)?'месяц без обслуживания':!inService(c,x.wm)?'месяц вне обслуживания':((t=>!t||(t.per||'M')!=='M')(tariffAt(c,x.wm))?'нет ставки «в месяц» на этот месяц':'')):''),
+    vTxt:(x,v)=>v==='set'?`${ymLabel(x.wm||cur)} — ${som(parseNum(x.wsum))}`:`${ymLabel(x.wm||cur)} — по ставке`,
+    txt:(c,v,x)=>v==='set'?`${ymLabel(x.wm)}: ${som(feeCharge(c,x.wm))} → ${som(parseNum(x.wsum))}`:`${ymLabel(x.wm)}: снова по ставке`,
+    mut:(y,v,x)=>{y.feeOwn=y.feeOwn||{};if(v==='set')y.feeOwn[x.wm]={a:parseNum(x.wsum)};else delete y.feeOwn[x.wm]},
+    run:(c,v,x)=>{const z=feeClone(c);delete z.feeOwn[x.wm];const byRate=feeCharge(z,x.wm);
+      if(v==='set'){(c.feeOwn=c.feeOwn||{})[x.wm]={a:parseNum(x.wsum),by:S.me,at:nowStamp(),why:x.why,rate:byRate};return `Своя сумма за ${ymLabel(x.wm)}: ${som(parseNum(x.wsum))} (по ставке ${som(byRate)})`}
+      if(c.feeOwn){delete c.feeOwn[x.wm];if(!Object.keys(c.feeOwn).length)delete c.feeOwn}return `${ymLabel(x.wm)}: сумма снова по ставке (${som(byRate)})`}}]}
+function cpParamsDlg(cs0,done){const cs=cs0.filter(c=>seeAll('cps')||c.resp===S.me),defs=[...cpParamDefs(),...cpFeeDefs(cs)],st={v:{},x:{fonly:true},month:addMonths(ym(TODAY),1),step:1,why:''};
   const miss=d=>d.any?(d.perm.some(can)?'':d.perm.map(permNm).join('» или «')):d.perm.filter(p=>!can(p)).map(permNm).join('», «');
-  const plan=()=>{const ch=new Map(),sk=[];defs.forEach(d=>{const v=st.v[d.k];if(!v)return;cs.forEach(c=>{const why=d.skip(c,v)||(d.cur(c)===v?'значение уже такое':'');if(why)sk.push([c,d,why]);else{if(!ch.has(c.id))ch.set(c.id,[]);ch.get(c.id).push(d)}})});return {ch,sk}};
-  const vTxt=d=>{const v=st.v[d.k],o=d.opts.find(x=>x[0]===v);return d.k==='svc'&&v==='pause'?'приостановить с '+ymG(st.month):(o?o[1]:v)};
+  const X=()=>Object.assign({},st.x,{month:st.month,why:st.why.trim()});
+  const same=(d,c,v)=>d.same?d.same(c,v,X()):d.cur(c)===v;
+  const plan=()=>{const ch=new Map(),sk=[];defs.forEach(d=>{const v=st.v[d.k];if(!v)return;cs.forEach(c=>{const why=d.skip(c,v,X())||(same(d,c,v)?'значение уже такое':'');if(why)sk.push([c,d,why]);else{if(!ch.has(c.id))ch.set(c.id,[]);ch.get(c.id).push(d)}})});return {ch,sk}};
+  const vTxt=d=>{const v=st.v[d.k],o=d.opts.find(x=>x[0]===v);return d.vTxt?(d.opts.length>1?(o?o[1]+': ':''):'')+d.vTxt(X(),v):d.k==='svc'&&v==='pause'?'приостановить с '+ymG(st.month):(o?o[1]:v)};
+  const needWhy=()=>defs.some(d=>st.v[d.k]&&d.why&&d.why(st.v[d.k],X()));
+  // Деньги: то же изменение на копии каждого контрагента — долг и аванс до и после
+  const imp=(c,ds)=>{const M=ds.filter(d=>d.money);if(!M.length)return null;return feeImpact(c,y=>{y.feeOff=y.feeOff||{};y.feeOwn=y.feeOwn||{};M.forEach(d=>d.mut(y,st.v[d.k],X()))})};
   openModal({form:true,size:'mid',render:m=>{const n=cs.length,act=defs.filter(d=>st.v[d.k]);
-    if(st.step===2){const P=plan(),sk=P.sk;
+    if(st.step===2){const P=plan(),sk=P.sk,I=new Map();P.ch.forEach((ds,id)=>{const x=imp(CPM[id],ds);if(x)I.set(id,x)});
+      const V=[...I.values()],grow=V.reduce((a,x)=>a+Math.max(0,x.d1-x.d0),0),fall=V.reduce((a,x)=>a+Math.max(0,x.d0-x.d1),0),adv=V.reduce((a,x)=>a+Math.max(0,x.a1-x.a0),0),nd=V.filter(x=>x.d0<0.005&&x.d1>0.004).length;
+      const rowsM=[...P.ch.entries()].filter(([id,ds])=>ds.some(d=>d.txt));
       return {title:`Изменить параметры: ${n} ${plural(n,'контрагент','контрагента','контрагентов')}`,sub:'Проверьте, что изменится',body:`<div class="note">${ic('info')}<span>Отменить разом будет нельзя: каждое изменение записывается в историю контрагента с пометкой «массовое изменение».</span></div>
         <div class="box"><h3>Что изменится</h3><ul>${act.map(d=>{const k=[...P.ch.values()].filter(x=>x.includes(d)).length;return `<li><b>${esc(d.l)}</b>: ${esc(vTxt(d))} — ${k} ${plural(k,'контрагент','контрагента','контрагентов')}</li>`}).join('')}</ul></div>
+        ${I.size?`<div class="box flat fee-imp"><h3>Деньги</h3><div class="row fee-imp-t">${grow?`<span class="pill red">${ic('alert')}долг вырастет на ${som(feeR2(grow))}</span>`:''}${fall?`<span class="pill green">${ic('ok')}долг уменьшится на ${som(feeR2(fall))}</span>`:''}${adv?`<span class="pill blue">${ic('info')}станет авансом ${som(feeR2(adv))}</span>`:''}${!grow&&!fall&&!adv?'<span class="faint">Долг и аванс не меняются</span>':''}<span class="muted">Долг появится у ${nd} ${plural(nd,'контрагента','контрагентов','контрагентов')}</span></div>${V.some(x=>x.due)?'<div class="hint">Срок оплаты сумм, досчитанных за прошлые месяцы, — ближайший день оплаты обслуживания: до него долг не красный, в «Должниках» и напоминаниях его нет.</div>':''}</div>`:''}
+        ${rowsM.length?`<div class="box"><h3>По контрагентам · ${rowsM.length}</h3><div class="tbl-wrap"><table class="mini m-cards"><thead><tr><th>Контрагент</th><th>Было → станет</th>${I.size?'<th class="num">Долг за обслуживание</th>':''}</tr></thead><tbody>${rowsM.slice(0,200).map(([id,ds])=>{const c=CPM[id],x=I.get(id);return `<tr><td>${esc(c.name)}</td><td class="wrap">${ds.filter(d=>d.txt).map(d=>esc(d.l+': '+d.txt(c,st.v[d.k],X()))).join('<br>')}</td>${I.size?`<td class="num">${x?`${fmtM(x.d0)} → <b>${fmtM(x.d1)}</b>`:'<span class="faint">не меняется</span>'}</td>`:''}</tr>`}).join('')}</tbody></table></div></div>`:''}
         ${sk.length?`<div class="box"><h3>Пропускаются · ${sk.length}</h3><ul>${sk.slice(0,40).map(([c,d,w])=>`<li>${esc(c.name)} — ${esc(d.l.split(':')[0])}: ${esc(w)}</li>`).join('')}${sk.length>40?`<li class="faint">и ещё ${sk.length-40}</li>`:''}</ul></div>`:''}`,
         foot:`<button class="btn ghost" id="cb-back">Назад</button><div class="grow"></div><button class="btn cta" id="cb-ok" ${P.ch.size?'':'disabled'}>Применить: ${P.ch.size}</button>`,
-        mount(el){$('#cb-back',el).onclick=()=>{st.step=1;m.draw()};$('#cb-ok',el).onclick=()=>{P.ch.forEach((ds,id)=>{const c=CPM[id];ds.forEach(d=>{const t=d.run(c,st.v[d.k],{month:st.month});if(t)log('cp',c.id,t+' · массовое изменение',c.id)});touch(c)});
+        mount(el){$('#cb-back',el).onclick=()=>{st.step=1;m.draw()};$('#cb-ok',el).onclick=e=>{if(e.currentTarget.disabled)return;e.currentTarget.disabled=true;const x=X();
+          P.ch.forEach((ds,id)=>{const c=CPM[id],b0=feeSnap(c),I0=I.get(id),M=[];ds.forEach(d=>{const t=d.run(c,st.v[d.k],x);if(!t)return;if(d.money)M.push(t);else log('cp',c.id,t+(d.why&&d.why(st.v[d.k],x)&&x.why?'. Причина: '+x.why:'')+' · массовое изменение',c.id)});
+            if(I0){feeMarkLate(c,b0);log('cp',c.id,`${M.join('; ')}${x.why?'. Причина: '+x.why:''}. Долг за обслуживание: ${som(I0.d0)} → ${som(I0.d1)} · массовое изменение`,c.id)}else if(M.length)log('cp',c.id,M.join('; ')+' · массовое изменение',c.id);touch(c)});
           const k=P.ch.size,s=cs.length-k;m.close();done&&done();derive();refreshAll();toast(`Изменено: ${k} ${plural(k,'контрагент','контрагента','контрагентов')}; пропущено: ${s}`)}}}}
+    const W=needWhy();
     return {title:`Изменить параметры: ${n} ${plural(n,'контрагент','контрагента','контрагентов')}`,sub:cs0.length>n?`Без ${cs0.length-n}: вне вашей области «Свои»`:'Выберите, что изменить; остальное не меняется',
-      body:`<div class="form">${defs.map(d=>{const w=miss(d);return fld(esc(d.l),`${sel('cb-'+d.k,[['','Не менять'],...d.opts],st.v[d.k]||'',w?'disabled':'')}${d.k==='svc'&&st.v.svc==='pause'?inp('cb-month',st.month,`type="month" min="${ym(TODAY)}" aria-label="Приостановить с месяца" style="margin-top:6px"`):''}`,{id:'cb-'+d.k,full:true,hint:w?`Нужно право «${w}»`:d.k==='svc'?'К разовым контрагентам и контрагентам в архиве не применяется; «В архив» — отдельное действие':d.k==='page'?'При включении у каждого контрагента свой код':''})}).join('')}</div>
-        <div class="hint">Реквизиты, форма, режим, ГКЭД, льготы и статусы меняются только в карточке: от них зависит подбор отчётов.</div>`,
+      body:`<div class="form">${defs.map(d=>{const w=miss(d),v=st.v[d.k];return fld(esc(d.l),`${sel('cb-'+d.k,[['','Не менять'],...d.opts],v||'',w?'disabled':'')}${d.k==='svc'&&v==='pause'?inp('cb-month',st.month,`type="month" min="${ym(TODAY)}" aria-label="Приостановить с месяца" style="margin-top:6px"`):''}${v&&d.ex?d.ex(st.x,v):''}`,{id:'cb-'+d.k,full:true,hint:w?`Нужно право «${w}»`:d.k==='svc'?'К разовым контрагентам и контрагентам в архиве не применяется; «В архив» — отдельное действие':d.k==='page'?'При включении у каждого контрагента свой код':d.money?'Разовым контрагентам и контрагентам в архиве не применяется':''})}).join('')}
+        ${act.some(d=>d.why)?fld('Причина',inp('cb-why',st.why,'placeholder="Одна на всех выбранных"'),{full:true,id:'cb-why',req:W,hint:W?'Обязательна: меняются деньги за прошлые месяцы или дата начала':'Необязательна'}):''}</div>
+        <div class="hint">Реквизиты, форма, режим, ГКЭД, льготы и статусы меняются только в карточке: от них зависит подбор отчётов. Своё значение каждому — «Заполнить по списку».</div>`,
       foot:`<button class="btn ghost" data-close>Отмена</button><div class="grow"></div><button class="btn cta" id="cb-next" ${act.length?'':'disabled'}>Далее</button>`,
-      mount(el){defs.forEach(d=>{const s=$('#cb-'+d.k,el);if(s)s.onchange=()=>{st.v[d.k]=s.value;m.draw()}});const mo=$('#cb-month',el);if(mo)mo.onchange=()=>{if(mo.value>=ym(TODAY))st.month=mo.value};$('#cb-next',el).onclick=()=>{st.step=2;m.draw()}}}}});
+      mount(el){const rd=()=>{defs.forEach(d=>{if(st.v[d.k]&&d.read)d.read(el,st.x)});if($('#cb-why',el))st.why=val(el,'cb-why')};
+        defs.forEach(d=>{const s=$('#cb-'+d.k,el);if(s)s.onchange=()=>{rd();st.v[d.k]=s.value;if(d.k==='fee'&&s.value&&!st.x.ffrom)st.x.ffrom=ym(TODAY);m.draw()}});
+        $$('#cb-fonly,#cb-fpre,#cb-wm,#cb-om',el).forEach(e=>e.addEventListener('change',()=>{rd();m.draw()}));
+        const mo=$('#cb-month',el);if(mo)mo.onchange=()=>{if(mo.value>=ym(TODAY))st.month=mo.value};
+        $('#cb-next',el).onclick=()=>{rd();let ok=true;defs.forEach(d=>{const v=st.v[d.k];if(!v||!d.bad)return;const b=d.bad(st.x,v);setErr(el,'cb-'+d.k,b?b[1]:'');if(b)ok=false});
+          if(needWhy()&&!st.why.trim()){ok=false;setErr(el,'cb-why','Укажите причину')}if(!ok)return;st.step=2;m.draw()}}}}});
 }
 function allocText(o){const p=(o.alloc||[]).map(x=>{const r=REPORTS.find(y=>y.id===x.r);return r?`${T[r.t].short} ${r.plabel} — ${fmtM(x.a,false)}`:''}).filter(Boolean);(o.feeAlloc||[]).forEach(x=>p.push(`обслуживание ${ymLabel(x.m)} — ${fmtM(x.a,false)}`));const adv=advOf(o);if(adv>0&&p.length)p.push(`аванс — ${fmtM(adv,false)}`);return p.join('; ')}
 const advOf=o=>Math.max(0,o.amount-(o.alloc||[]).reduce((a,x)=>a+x.a,0));
