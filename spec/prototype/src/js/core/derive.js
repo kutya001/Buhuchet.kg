@@ -9,8 +9,10 @@ const fpAdv=f=>Math.max(0,Math.round((f.amount-fpAlloc(f).reduce((s,x)=>s+x.a,0)
 // Аванс сам засчитывается в неоплаченные начисления от старых к новым (решение заказчика 24.10.2026)
 function feeAdvSplit(c,adv,paidOf){const use={};feeMonths(c).forEach(m=>{const need=feeCharge(c,m)-paidOf(m);if(adv>0.001&&need>0){const x=Math.min(need,adv);use[m]=x;adv-=x}});return {use,left:Math.round(adv*100)/100}}
 // П3 (аудит 06.12.2026): оплачено за месяц больше начисленного (ставку снизили задним числом, месяц в паузе) — излишек переходит в аванс
-const feePaidIn=(c,m)=>Math.min(c.feePaid[m]||0,feeCharge(c,m));
-const feeOver=c=>Object.keys(c.feePaid||{}).reduce((a,m)=>a+Math.max(0,(c.feePaid[m]||0)-feeCharge(c,m)),0);
+// О-158 (v204): оплата за месяц, за который начисления нет (до первого месяца начислений — сняли «Начислить и за месяцы до заведения», вне периода обслуживания), целиком уходит в аванс
+const feeChIn=(c,m)=>feeIn(c,m)?feeCharge(c,m):0;
+const feePaidIn=(c,m)=>Math.min(c.feePaid[m]||0,feeChIn(c,m));
+const feeOver=c=>Object.keys(c.feePaid||{}).reduce((a,m)=>a+Math.max(0,(c.feePaid[m]||0)-feeChIn(c,m)),0);
 const feeGot=(c,m)=>feePaidIn(c,m)+((c.feeAdvUse||{})[m]||0);
 const r2f=n=>Math.round(n*100)/100;
 // Долг месяца на дату: over — просрочен (красный, «Должники», напоминания); soon — досчитан задним числом, его срок ещё не наступил

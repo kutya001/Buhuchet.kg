@@ -176,3 +176,10 @@ input[type=checkbox]:not(.sw){accent-color:var(--accent);width:16px;height:16px;
 .btn:active:not(:disabled){transform:scale(.98)}
 .icon-btn,.mi,.bn,.chip{transition:background-color var(--t-fast),color var(--t-fast)}
 #page.pg-in{animation:fade var(--t-base) var(--ease-out)}
+/* «С Google Диска» у поля файлов и отметка у файла (доработки 08.12.2026, П1, П4) */
+.gd-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.gd-chips{display:contents}
+.gd-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.gd-chip .icon-btn{margin:-2px -4px -2px 0}
+.gd-tag .ic,.gd-chip .ic{width:12px;height:12px;vertical-align:-2px;margin-right:3px}
+.gd-tag{margin-left:4px}
