@@ -928,6 +928,10 @@ function LandingPage({ screens, numbers, codes, videos, today, stand, version }:
             <button type="button" className={linkButtonClass()} onClick={() => setConsent(true)}>
               {t('land.consent.title')}
             </button>
+            {/* Страница о Google Диске (доработки 08.12.2026, П6; прототип v203 `data-lp-privacy`). */}
+            <a href="/privacy" data-lp-privacy="" className={linkButtonClass()}>
+              {t('land.privacy.link')}
+            </a>
           </span>
         </div>
       </footer>

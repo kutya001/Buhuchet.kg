@@ -67,7 +67,7 @@ describe('CSP в режиме наблюдения', () => {
   });
 
   it('берёт страницы сайта; не трогает API, файлы, демо-версию и «Задать пароль»', () => {
-    for (const path of ['/', '/login', '/app', '/app/reports/week', '/buhgalter-plyus/inn/123'])
+    for (const path of ['/', '/login', '/privacy', '/app', '/app/reports/week', '/buhgalter-plyus/inn/123'])
       expect(matched(path), path).toBe(true);
     for (const path of [
       '/api/health',
