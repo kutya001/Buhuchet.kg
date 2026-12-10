@@ -495,7 +495,7 @@ export function BulkFillDialog({
                 <tbody>
                   {rows.map((row, r) => (
                     <tr key={row.id} data-cp-fill-line={row.id}>
-                      <td className={`${FIRST_CLASS} bg-pane-alt!`} data-exr={r}>
+                      <td className={`${FIRST_CLASS} bg-pane-alt! whitespace-normal!`} data-exr={r}>
                         <b>{row.name}</b>
                         <div className="text-[11.5px] text-faint">
                           {t('cp.fill.inn', { inn: row.inn || '—' })}
@@ -514,15 +514,17 @@ export function BulkFillDialog({
                             {...(no ? { 'data-kno': '' } : {})}
                             {...(bad ? { 'data-cp-fill-bad': '' } : {})}
                             title={no ? t('cp.fill.no', { why: fillNoText(t, no) }) : bad}
-                            className={`${fillNumeric(col) ? NUM : ''} ${no ? OFF_CELL : bad ? 'bg-danger-bg! text-danger' : ''}`}
+                            className={`max-w-[260px] overflow-hidden text-ellipsis whitespace-nowrap ${fillNumeric(col) ? NUM : ''} ${no ? OFF_CELL : bad ? 'bg-danger-bg! text-danger' : ''}`}
                           >
                             {no ? (
                               <span className="text-faint">—</span>
-                            ) : v ? (
+                            ) : v && bad ? (
                               <span className="inline-flex items-center gap-1">
                                 {v}
-                                {bad ? <Icon name="alert" size="sm" /> : null}
+                                <Icon name="alert" size="sm" />
                               </span>
+                            ) : v ? (
+                              v
                             ) : (
                               <span className="text-faint">{fillCurrentText(t, col, row, o)}</span>
                             )}

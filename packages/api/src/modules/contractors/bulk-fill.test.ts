@@ -159,6 +159,18 @@ describe.skipIf(!databaseAvailable())('Контрагенты: «Заполни�
     expect(alien.status).toBe(404);
   });
 
+  it('причина пропуска — по включённым в окне столбцам (cols): у разового с включённым «Телефон» — «без изменений», а не «разовый»', async () => {
+    const oneOff = await contractor({ kind: 'oneoff' }, null);
+    const body = { ids: [oneOff], rows: [{ id: oneOff, ...rate(5_000, '2026-10') }], apply: false };
+    const byFee = await ok(await post(owner, body));
+    expect(byFee.skipped.map((s) => s.reason)).toEqual(['one_off']);
+    const withPhone = await ok(
+      await post(owner, { ...body, cols: ['fee', 'per', 'from', 'phone'] }),
+    );
+    expect(withPhone.skipped.map((s) => s.reason)).toEqual(['same']);
+    expect(withPhone.changed).toBe(0);
+  });
+
   it('сценарий 7: у каждого своя сумма — «было → станет», рост долга, пропуски; «Применить» — с пометкой «массовое изменение», повтор ничего не меняет', async () => {
     const none = await contractor({}, null);
     const rated = await contractor();
