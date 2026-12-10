@@ -196,10 +196,17 @@ test.describe('Админка: организации', () => {
     expect(created.status(), await created.text()).toBe(201);
     const menu = page.getByRole('menu', { name: 'Действия' });
     const toast = page.getByRole('status');
+    // Строка — после ответа поиска с этим названием: новая организация видна и в списке без поиска, а
+    // ответ поиска, прочитанный до «Разблокировать», пришёл бы после него (docs/typical-mistakes.md № 27).
     const findRow = async () => {
       await page.goto('/app/orgs');
       await expect(page.locator('[data-grid] [data-id]').first()).toBeVisible();
+      const searched = page.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return url.pathname === '/api/admin/organizations' && url.searchParams.get('q') === name;
+      });
       await search(page, isMobile, name);
+      expect((await searched).status()).toBe(200);
       const row = page.locator('[data-grid] [data-id]').filter({ hasText: name });
       await expect(row).toHaveCount(1);
       return row;
