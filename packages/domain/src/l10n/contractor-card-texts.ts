@@ -332,8 +332,8 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.fill.line.head': { ru: 'руководитель', section: L },
   'cp.fill.line.contact': { ru: 'контактное лицо', section: L },
   'cp.fill.line.note': { ru: 'примечание', section: L },
-  'cp.fill.line.contractNo': { ru: 'номер договора', section: L },
-  'cp.fill.line.contractDate': { ru: 'дата договора', section: L },
+  'cp.fill.line.contract_no': { ru: 'номер договора', section: L },
+  'cp.fill.line.contract_date': { ru: 'дата договора', section: L },
   'cp.fill.fee_note': { ru: 'Заполнено по списку', section: L },
   'err.cp_params_busy': {
     ru: 'Предыдущее изменение параметров ещё идёт. Попробуйте чуть позже.',

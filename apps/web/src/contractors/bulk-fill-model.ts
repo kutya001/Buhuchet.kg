@@ -360,6 +360,12 @@ export function fillServerErrors(
   );
 }
 
+/** Ключ словаря подписи поля: в ключах словаря только строчные буквы. */
+const LINE_KEY: Partial<Record<string, string>> = {
+  contractNo: 'contract_no',
+  contractDate: 'contract_date',
+};
+
 /** Строки «было → станет» контрагента (прототип `txt`). */
 export function fillLines(
   t: Translate,
@@ -392,7 +398,7 @@ export function fillLines(
       case 'start':
       case 'contractDate':
         return t('cp.fill.line.field', {
-          label: t(`cp.fill.line.${l.k}`),
+          label: t(`cp.fill.line.${LINE_KEY[l.k] ?? l.k}`),
           from: l.from ? formatDateRu(l.from) : '—',
           to: formatDateRu(l.to),
         });
@@ -404,7 +410,7 @@ export function fillLines(
         });
       default:
         return t('cp.fill.line.field', {
-          label: t(`cp.fill.line.${l.k}`),
+          label: t(`cp.fill.line.${LINE_KEY[l.k] ?? l.k}`),
           from: dash(l.from),
           to: dash(l.to),
         });
