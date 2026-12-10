@@ -59,7 +59,7 @@ export function payView(page: Page): PayView {
         // вместе с досчитанным до его срока (`feeDebt + feeSoon`; доработки 10.12.2026, блок 2, пункт 6).
         due: Math.max(0, page.fee.overdue),
         total: Math.max(0, page.fee.debt),
-        late: pageFeeLate({ ...page.fee, debt: page.fee.overdue }, today),
+        late: pageFeeLate(page.fee),
         account: aFee,
         waiting: aFee?.waiting ?? null,
       }
@@ -68,18 +68,12 @@ export function payView(page: Page): PayView {
 }
 
 /**
- * Месяц услуг бухгалтера красный (прототип v202 `cp-page.js`): не оплачен и не ждёт подтверждения, у него есть
- * просроченная часть и обычный срок прошёл; досчитанное задним числом до своего срока — не красное
- * (доработки 10.12.2026, блок 2, пункт 6).
+ * Месяц услуг бухгалтера красный (прототип v202 `cp-page.js` `mrow`: `!w && feeLeftAt(c, m).over > 0`): не
+ * ждёт подтверждения и у него есть просроченная часть — с самого дня срока; досчитанное задним числом до
+ * своего срока — не красное (доработки 10.12.2026, блок 2, пункт 6).
  */
-export function pageFeeMonthLate(
-  m: NonNullable<Page['fee']>['months'][number],
-  feeDay: number,
-  today: string,
-): boolean {
-  return (
-    m.status !== 'paid' && m.status !== 'wait' && m.over > 0 && pageFeeDue(m.month, feeDay) < today
-  );
+export function pageFeeMonthLate(m: NonNullable<Page['fee']>['months'][number]): boolean {
+  return m.status !== 'wait' && m.over > 0;
 }
 
 /** Строка «Из чего сумма» окна «Оплатить». */

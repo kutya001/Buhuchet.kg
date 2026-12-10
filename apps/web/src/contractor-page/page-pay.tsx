@@ -484,7 +484,7 @@ export function PaySection({
     const monthRow = (m: (typeof F.months)[number]) => {
       const paid = m.got >= m.charge;
       const wait = m.status === 'wait';
-      const bad = pageFeeMonthLate(m, F.feeDay, today);
+      const bad = pageFeeMonthLate(m);
       const st = paid ? 'paid' : wait ? 'wait' : m.got > 0 ? 'partial' : 'unpaid';
       return (
         <PageRow key={m.month}>

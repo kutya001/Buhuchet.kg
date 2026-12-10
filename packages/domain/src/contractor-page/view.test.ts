@@ -301,13 +301,14 @@ describe('простыми словами (прототип v135)', () => {
     // День оплаты больше дней месяца — последний день; меньше 1 — первый.
     expect(pageFeeDue('2026-02', 31)).toBe('2026-02-28');
     expect(pageFeeDue('2026-10', 0)).toBe('2026-10-01');
-    expect(pageFeeLate({ debt: 800_000, feeDay: 15, months }, TODAY)).toBe(true);
-    // Долг только за текущий месяц, срок — сегодня: ещё не просрочено.
-    const now = [{ month: '2026-10', charge: 500_000, got: 0 }];
-    expect(pageFeeLate({ debt: 500_000, feeDay: 20, months: now }, TODAY)).toBe(false);
-    expect(pageFeeLate({ debt: 500_000, feeDay: 19, months: now }, TODAY)).toBe(true);
+    // Прототип v202 `pubFeeLate`: просрочено, когда есть просроченный долг и месяц с просроченной частью
+    // (`over` — с самого дня срока, считает `contractorFees`).
+    const over = (x: number[]) => x.map((v) => ({ over: v }));
+    expect(pageFeeLate({ overdue: 800_000, months: over([500_000, 0, 300_000]) })).toBe(true);
+    // Срок ещё не наступил или долг досчитан задним числом до своего срока: просроченной части нет.
+    expect(pageFeeLate({ overdue: 0, months: over([0, 0]) })).toBe(false);
     // Долга нет — не просрочено, какие бы месяцы ни пришли.
-    expect(pageFeeLate({ debt: 0, feeDay: 1, months }, TODAY)).toBe(false);
+    expect(pageFeeLate({ overdue: 0, months: over([500_000]) })).toBe(false);
   });
 
   it('«В комментарии к переводу»: налоги — название, услуги — название и месяц долга (pubPayNote)', () => {

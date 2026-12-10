@@ -227,15 +227,13 @@ describe('waitingDay — «Чек отправлен 17 ноября»', () => {
 
 describe('pageFeeMonthLate — красный месяц услуг бухгалтера (доработки 10.12.2026, блок 2, пункт 6)', () => {
   type Month = Parameters<typeof pageFeeMonthLate>[0];
-  const m = fee.months[1] as Month; // октябрь: срок 10.10, остаток 3 000 просрочен
-  it('красный — есть просроченная часть и обычный срок прошёл', () => {
-    expect(pageFeeMonthLate(m, 10, TODAY)).toBe(true);
-    // В сам день оплаты — ещё не красный.
-    expect(pageFeeMonthLate(m, 10, '2026-10-10')).toBe(false);
+  const m = fee.months[1] as Month; // октябрь: остаток 3 000 просрочен
+  it('красный — есть просроченная часть (прототип v202 `mrow`: `feeLeftAt(c, m).over > 0`, с самого дня срока)', () => {
+    expect(pageFeeMonthLate(m)).toBe(true);
   });
   it('досчитанное задним числом до своего срока, оплаченный и ждущий подтверждения месяц — не красные', () => {
-    expect(pageFeeMonthLate({ ...m, over: 0, soonDue: '2026-12-10' }, 10, TODAY)).toBe(false);
-    expect(pageFeeMonthLate({ ...m, status: 'wait' }, 10, TODAY)).toBe(false);
-    expect(pageFeeMonthLate(fee.months[2] as Month, 10, TODAY)).toBe(false);
+    expect(pageFeeMonthLate({ ...m, over: 0, soonDue: '2026-12-10' })).toBe(false);
+    expect(pageFeeMonthLate({ ...m, status: 'wait' })).toBe(false);
+    expect(pageFeeMonthLate(fee.months[2] as Month)).toBe(false);
   });
 });
