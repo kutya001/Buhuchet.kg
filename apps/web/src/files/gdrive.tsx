@@ -6,6 +6,7 @@ import {
   GDRIVE_SCOPE,
   gdriveFetchOf,
   gdriveFileName,
+  type FileProblem,
 } from '@buhuchet/domain';
 import { GdrivePicker } from '@buhuchet/shared';
 import { buttonClass, Icon, iconButtonClass, inputClass, Tag, useToast } from '@buhuchet/ui';
@@ -216,7 +217,10 @@ function pickDocs(
 const DRIVE_FILES = 'https://www.googleapis.com/drive/v3/files';
 
 /** Скачать выбранный файл; документ, таблицу и презентацию Google — выгрузкой в PDF или XLSX. */
-async function download(doc: PickedDoc, access: string): Promise<File | 'not_file' | null> {
+async function download(
+  doc: PickedDoc,
+  access: string,
+): Promise<File | 'not_file' | { problem: FileProblem } | null> {
   const how = gdriveFetchOf(doc.mimeType);
   if (!how) return 'not_file';
   const id = encodeURIComponent(doc.id);
@@ -232,6 +236,9 @@ async function download(doc: PickedDoc, access: string): Promise<File | 'not_fil
       return null;
     }
     const blob = await res.blob();
+    // Размера заранее не было (выгрузка документа Google) — проверить скачанное до загрузки.
+    const problem = fileUploadProblem({ name: gdriveFileName(doc.name, how), size: blob.size });
+    if (problem) return { problem };
     const type = how.kind === 'export' ? how.mimeType : blob.type || doc.mimeType;
     const file = new File([blob], gdriveFileName(doc.name, how), { type });
     return markGdriveFile(file);
@@ -276,8 +283,12 @@ export function useGdrivePick() {
         const got = await download(doc, access);
         if (got === 'not_file') {
           toast(t('files.gd.not_file', { name: doc.name }), { bad: true });
-        } else if (got) {
+        } else if (got instanceof File) {
           files.push(got);
+        } else if (got) {
+          toast(t('files.gd.problem', { name: doc.name, problem: FILE_MESSAGES[got.problem] }), {
+            bad: true,
+          });
         } else {
           failed = true;
         }
