@@ -89,8 +89,8 @@ export interface FilesBoxProps {
   /** Подсказка кнопки файла («Открыть просмотр»). */
   openTitle?: string;
   /**
-   * Своя кнопка рядом с «Прикрепить» (доработки 08.12.2026, П1: «С Google Диска»); стоит, только
-   * когда есть «Прикрепить».
+   * Своя кнопка после «Прикрепить» (доработки 08.12.2026, П1: «С Google Диска», прототип v203
+   * `gdBind` — `lab.after(btn)`); стоит, только когда есть «Прикрепить».
    */
   extra?: ReactNode;
 }
@@ -144,7 +144,6 @@ export function FilesBox({
                 {labels.pick}
               </button>
             ) : null}
-            {canUpload ? extra : null}
             {canUpload ? (
               <>
                 {/* Обычный регистр, как прототип v195 `filesBox` (`.btn sm`; аудит 06.12, Н-103). */}
@@ -159,6 +158,7 @@ export function FilesBox({
                   {busy ? labels.uploading : labels.attach}
                 </button>
                 <input ref={input} type="file" multiple hidden onChange={picked} data-files-input />
+                {extra}
               </>
             ) : null}
           </span>

@@ -163,15 +163,13 @@ function fileInfoItems(
 ): KeyValueItem[] {
   const replacedAt = file.replaced ? new Date(file.replaced.at) : null;
   return [
-    { id: 'kind', label: t('files.window.kind'), value: fileKindText(t, file.kind) },
     {
-      id: 'src',
-      label: t('files.window.src'),
-      // Прототип v124 `openFile`: «От контрагента · <запись> · <запись>», запись — ссылка на её окно.
+      id: 'kind',
+      label: t('files.window.kind'),
+      // Отметка «С Google Диска» — в строке «Откуда» (доработки 08.12.2026, П4; прототип v203 `openFile`).
       value: (
-        <span data-file-window-src="">
-          {file.source}
-          {/* Отметка «С Google Диска» (доработки 08.12.2026, П4; прототип v203 `openFile`). */}
+        <span data-file-window-kind="">
+          {fileKindText(t, file.kind)}
           {file.origin === 'gdrive' ? (
             <>
               {' '}
@@ -180,6 +178,16 @@ function fileInfoItems(
               </Tag>
             </>
           ) : null}
+        </span>
+      ),
+    },
+    {
+      id: 'src',
+      label: t('files.window.src'),
+      // Прототип v124 `openFile`: «От контрагента · <запись> · <запись>», запись — ссылка на её окно.
+      value: (
+        <span data-file-window-src="">
+          {file.source}
           {file.links.map((link) => {
             const text = fileLinkText(t, link, 'src');
             return (

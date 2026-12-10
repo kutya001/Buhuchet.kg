@@ -14,7 +14,15 @@ import { queryOptions, useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { api, callApi } from '../api-client';
 import { useT } from '../l10n/provider';
-import { markGdriveFile } from './gdrive-mark';
+import {
+  addDriveFiles,
+  attachFilesOf,
+  dropDriveFile,
+  markGdriveFile,
+  NO_ATTACH_FILES,
+  pickOwnFiles,
+  type AttachFiles,
+} from './gdrive-mark';
 import type { Translate } from '../l10n/translate';
 
 /**
@@ -359,9 +367,13 @@ export function AttachFilesInput({
 }) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
-  const [own, setOwn] = useState<File[]>([]);
-  const [drive, setDrive] = useState<File[]>([]);
-  const emit = (o: File[], d: File[]) => onPick([...o, ...d]);
+  const [state, setState] = useState<AttachFiles>(NO_ATTACH_FILES);
+  const change = (next: AttachFiles) => {
+    setState(next);
+    // У поля на один файл выбор с Google Диска убирает файл с компьютера и из самого поля.
+    if (!next.own.length && input.current) input.current.value = '';
+    onPick(attachFilesOf(next));
+  };
 
   return (
     <div className="grid min-w-0 gap-1.5">
@@ -372,34 +384,13 @@ export function AttachFilesInput({
         type="file"
         multiple={multiple}
         className={inputClass({ file: true })}
-        onChange={(e) => {
-          const o = [...(e.target.files ?? [])];
-          setOwn(o);
-          // У поля на один файл выбор с компьютера заменяет файл с Google Диска.
-          const d = multiple || !o.length ? drive : [];
-          if (!multiple && o.length) setDrive([]);
-          emit(o, d);
-        }}
+        onChange={(e) => change(pickOwnFiles(state, [...(e.target.files ?? [])], multiple))}
       />
       <GdriveRow
-        files={drive}
+        files={state.drive}
         multiple={multiple}
-        onAdd={(files) => {
-          const d = multiple ? [...drive, ...files] : files.slice(-1);
-          let o = own;
-          if (!multiple) {
-            o = [];
-            setOwn([]);
-            if (input.current) input.current.value = '';
-          }
-          setDrive(d);
-          emit(o, d);
-        }}
-        onDrop={(file) => {
-          const d = drive.filter((f) => f !== file);
-          setDrive(d);
-          emit(own, d);
-        }}
+        onAdd={(files) => change(addDriveFiles(state, files, multiple))}
+        onDrop={(file) => change(dropDriveFile(state, file))}
         dropLabel={(name) => t('files.gd.drop', { name })}
       />
     </div>
@@ -423,7 +414,6 @@ function GdriveRow({
   if (!shown && !files.length) return null;
   return (
     <div data-gd-row="" className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <GdriveButton onPick={onAdd} multiple={multiple} />
       {files.map((f, i) => (
         <span
           key={`${f.name}-${i}`}
@@ -444,6 +434,8 @@ function GdriveRow({
           </button>
         </span>
       ))}
+      {/* Как прототип v203 `gdBind`: сначала выбранные файлы, затем кнопка. */}
+      <GdriveButton onPick={onAdd} multiple={multiple} />
     </div>
   );
 }
