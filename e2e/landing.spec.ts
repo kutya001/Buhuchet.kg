@@ -322,6 +322,9 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await page.unroute('**/api/leads');
   });
 
+  /** Имя первой строки списка «Контрагенты» демо: самый новый не из архива (сортировка по умолчанию). */
+  const NEWEST_CP = `[...CPS].filter((c) => !c.archived).sort((a, b) => (a._ca < b._ca ? 1 : a._ca > b._ca ? -1 : 0))[0].name`;
+
   test('(лендинг, демо) «Посмотреть на демо-организацию»: программа с полосой «Демо-версия…»; изменения — без единого запроса к серверу, только в этой странице и до её обновления (Н-26); «Оставить заявку» в полосе — форма на лендинге', async ({
     page,
     browser,
@@ -344,12 +347,14 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     // Новый контрагент и отчёт «Сдан» — данными самой демо-версии (те же записи, что сохраняют её формы):
     // формы прототипа проверяет его репозиторий, здесь — что всё остаётся в браузере гостя.
     // Данные демо-версии — переменные её скрипта (`const CPS`, `let TODAY`), а не свойства `window`:
-    // их видит только выражение, выполненное в странице. `dbSave()` — запись, как при уходе со страницы:
+    // их видит только выражение, выполненное в странице. `born()` — отметка заведения «сейчас», как у формы:
+    // список по умолчанию — новые сверху, 25 на странице, и копия со старой датой уезжала на 2-ю страницу,
+    // когда в демо прибавлялись контрагенты (docs/typical-mistakes.md № 132). `dbSave()` — запись, как при уходе со страницы:
     // в песочнице хранилища нет, она не удаётся молча, без сообщения гостю.
     const made = await page
       .evaluate(
         `(() => {
-          CPS.push({ ...structuredClone(CPS[0]), id: 990001, name: 'ОсОО «Сквозная демо»' });
+          CPS.push(born({ ...structuredClone(CPS[0]), id: 990001, name: 'ОсОО «Сквозная демо»' }));
           const report = REPORTS.find((r) => r.status === 'К сдаче' && !r.superseded);
           report.status = 'Сдан';
           report.subDate = TODAY;
@@ -381,7 +386,8 @@ test.describe('Этап 3: лендинг для гостей (задача #165
       window.location.hash = '#cps';
     });
     // Сначала — что список нарисован (первый контрагент демо виден), потом — что нашего нет.
-    const firstCp = String(await page.evaluate('CPS[0].name'));
+    // Первая строка списка — самый новый контрагент не из архива (по умолчанию новые сверху).
+    const firstCp = String(await page.evaluate(NEWEST_CP));
     await expect(page.getByText(firstCp).first()).toBeVisible();
     await expect(page.getByText('ОсОО «Сквозная демо»')).toHaveCount(0);
     // Формы демо работают и в песочнице (`allow-forms`): обработчик отправки формы вызывается — так
@@ -410,7 +416,7 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await fresh.evaluate(() => {
       window.location.hash = '#cps';
     });
-    const freshFirst = String(await fresh.evaluate('CPS[0].name'));
+    const freshFirst = String(await fresh.evaluate(NEWEST_CP));
     await expect(fresh.getByText(freshFirst).first()).toBeVisible();
     await expect(fresh.getByText('ОсОО «Сквозная демо»')).toHaveCount(0);
     await other.close();

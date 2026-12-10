@@ -643,6 +643,9 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
   // Демо-версия для сайта работает в песочнице: без хранилища браузера, правки гостя пропадают при обновлении (Н-26, решение заказчика 07.12.2026); тексты, которые меняли, не трогаем
   if(!db.meta.demoSbx){db.meta.demoSbx=1;const l=(db.ref&&db.ref.localization)||[],rl=r.localization||[],old={"land.faq.7.a": "Да. «Посмотреть на демо-организацию» открывает программу с выдуманными данными прямо в браузере. Всё, что вы введёте, остаётся только у вас.", "land.demo.strip": "Демо-версия: данные выдуманные, всё работает только в вашем браузере", "land.demo.box.sub": "Данные выдуманные и хранятся только в этом браузере. «Войти как» показывает программу глазами другой роли."};
     Object.keys(old).forEach(k=>{const o=l.find(x=>x.key===k),n=rl.find(x=>x.key===k);if(o&&n&&o.ru===old[k])Object.assign(o,{ru:n.ru,_ua:n._ua,_ub:n._ub})})}
+  // Доработки 10.12.2026 (параметры оплаты), блок 4: в демо — контрагенты без ставки (для «Указать» и плашки «Без стоимости обслуживания») и с началом обслуживания раньше заведения в программе
+  if(!db.meta.fee1012){db.meta.fee1012=1;const dd=DBSRC.demo&&DBSRC.demo.db;if(db.meta.mode!=='empty'&&dd&&db.contractors&&db.contractors.some(c=>c.id===28&&c.inn==='00087705918135'))
+    [31,32,33].forEach(id=>{const n=(dd.contractors||[]).find(x=>x.id===id);if(n&&!db.contractors.some(x=>x.id===id||x.inn===n.inn)){db.contractors.push(structuredClone(n));(db.history=db.history||[]).push(...(dd.history||[]).filter(h=>h.ent==='cp'&&h.id===id).map(h=>structuredClone(h)))}})}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);
