@@ -200,7 +200,7 @@ const previousMonth = () => {
 const spaced = (text: string) =>
   new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s'));
 
-test('(доработки 10.12.2026, блок 1, пункт 4, сценарий приёмки) «Изменить параметры», «Стоимость обслуживания» 5 000 с галочкой «Только тем, у кого ставки нет»: контрагент со ставкой — в «Пропускаются» с причиной «ставка уже есть»; ставка с прошлого месяца (с галочкой «Начислить и за месяцы до заведения в программе») требует причину; на шаге 2 — «Деньги» и строка изменения с долгом «было — станет»; после «Применить» ставка только у контрагента без ставки, в истории — «массовое изменение»', async ({
+test('(доработки 10.12.2026, блок 1, пункт 4, сценарий приёмки) «Изменить параметры», «Стоимость обслуживания» 5 000 с галочкой «Только тем, у кого ставки нет»: контрагент со ставкой — в «Пропускаются» с причиной «ставка уже есть»; ставка с прошлого месяца (с галочкой «Начислить и за месяцы до заведения в программе») требует причину; на шаге 2 — «Деньги» и строка изменения с долгом «было — станет»; данные изменились до «Применить» — шаг заново с пометкой; после «Применить» ставка только у контрагента без ставки, в истории — «массовое изменение»', async ({
   page,
   request,
   baseURL,
@@ -285,6 +285,21 @@ test('(доработки 10.12.2026, блок 1, пункт 4, сценарий
     await expect(dialog.locator('[data-cp-params-apply]')).toHaveText(
       fill(texts['cp.params.apply']!, { n: 1 }),
     );
+  });
+
+  await test.step('пока окно открыто, контрагента переименовали: «Применить» — «данные изменились», шаг заново', async () => {
+    // Блок 4, п. 3: сервер считает шаг заново и, если он другой, ничего не пишет.
+    const renamed = `${rateName} новое`;
+    const edit = await request.patch(`/api/contractors/${withRate.id}`, {
+      headers: { origin },
+      data: { version: withRate.version, name: renamed },
+    });
+    expect(edit.status(), await edit.text()).toBe(200);
+    await pressApply(page, dialog.locator('[data-cp-params-apply]'));
+    await expect(dialog.locator('[data-cp-params-stale]')).toHaveText(texts['cp.params.stale']!);
+    await expect(dialog.locator('[data-cp-params-skipped] li')).toHaveText([
+      `${renamed} — ${texts['cp.params.label.fee']}: ${texts['cp.params.skip.has_rate']}`,
+    ]);
     await pressApply(page, dialog.locator('[data-cp-params-apply]'));
     await expect(dialog).toBeHidden();
     await expect(

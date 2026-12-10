@@ -337,9 +337,15 @@ const FeeChangeItem = z.discriminatedUnion('type', [
 ]);
 
 /** «Что изменится» окна контрагента: что меняется. */
-export const FeeImpactRequest = z.strictObject({
-  changes: z.array(FeeChangeItem).min(1).max(FEE_IMPACT_CHANGES_MAX),
-});
+export const FeeImpactRequest = z
+  .strictObject({
+    changes: z.array(FeeChangeItem).min(1).max(FEE_IMPACT_CHANGES_MAX),
+  })
+  // Дата начала — одна: сервер проверяет её до расчёта, вторая обошла бы проверку.
+  .refine((r) => r.changes.filter((c) => c.type === 'start').length <= 1, {
+    path: ['changes'],
+    message: 'Дата начала — одна',
+  });
 export type FeeImpactRequest = z.input<typeof FeeImpactRequest>;
 
 /**

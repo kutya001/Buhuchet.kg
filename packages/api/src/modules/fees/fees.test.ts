@@ -423,6 +423,16 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
       );
       expect((await failure(refused)).code).toBe(code);
     }
+    // Две даты начала в одном запросе — 400: проверяется одна.
+    await expectStatus(
+      await impact(owner, {
+        changes: [
+          { type: 'start', date: '2026-05-01' },
+          { type: 'start', date: '1999-01-01' },
+        ],
+      }),
+      400,
+    );
     await features({ ...ALL_ON, fee: false });
     try {
       await expectStatus(await impact(owner), 403);
