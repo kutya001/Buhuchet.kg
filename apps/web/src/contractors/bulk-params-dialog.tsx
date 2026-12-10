@@ -513,6 +513,7 @@ function FeeExtra({
             data-cp-params-fee-only=""
             label={t('cp.params.fee.only')}
           />
+          {/* ОТКЛОНЕНИЕ: docs/deviations.md#О-163 — у прототипа галочка только при раннем начале. */}
           <CheckRow
             kind="check"
             compact

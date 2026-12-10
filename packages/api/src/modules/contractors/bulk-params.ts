@@ -250,8 +250,9 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
           skipped: plan.skipped.map((s) => {
             const x = byId.get(s.id)!;
             const out = { ...s, name: x.name };
-            // Месяц оплаты и сданный отчёт называем только тому, кто их видит (как «Изменить контрагента»,
-            // docs/deviations.md п. О-73); остальным — только до какой даты можно.
+            // Месяц оплаты и сданный отчёт называем только тому, кто их видит (как «Изменить контрагента»);
+            // остальным — только до какой даты можно.
+            // ОТКЛОНЕНИЕ: docs/deviations.md#О-73 — прототип называет месяц оплаты и отчёт любому.
             if (s.reason === 'start_paid' && !feeSeen)
               return { ...out, reason: 'start_limit' as const };
             if (
