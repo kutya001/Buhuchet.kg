@@ -64,7 +64,10 @@ function tsRun(){if(typeof TSER==='undefined'||!TSER.length||!feat('tasks'))retu
     const c=s.tpl.cp&&CPM[s.tpl.cp];if(c&&cpStatus(c)==='Приостановлен')return;
     const l=tsTasks(s),last=l.length?l[l.length-1].date:null;if(last&&last>=TODAY)return;
     const e=s.rule.end||{};if(e.k==='count'&&l.length>=e.count)return tsFin(s);
-    const d=tsNext(s,last?maxIso(addDays(last,1),TODAY):maxIso(s.start,TODAY));if(!d)return tsFin(s);
+    let d=tsNext(s,last?maxIso(addDays(last,1),TODAY):maxIso(s.start,TODAY));
+    // Месяц без обслуживания (Доработки 10.12.2026, блок 3, пункт 1): задача серии за этот месяц не создаётся, следующая — после него
+    for(let k=0;c&&d&&k<36&&feeOffM(c,ym(d));k++)d=tsNext(s,addDays(d,1));
+    if(!d)return tsFin(s);
     tsMake(s,d);made++;if(!tsUpcoming(s))tsFin(s)});
   return made}
 

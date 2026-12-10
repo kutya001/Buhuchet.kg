@@ -61,3 +61,21 @@
 .ktx-ip{display:flex;flex-direction:column;gap:6px}
 .ktx>*+.ktx-ip{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border)}
 .ktx-ip .check-row{margin:0;padding:2px 0;border-bottom:0}
+/* Доработки 10.12.2026 (параметры оплаты): «Заполнить по списку», «Что изменится», месяц без обслуживания */
+.fill-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0 18px;margin-bottom:8px}
+.fill-cols .check-row{padding:6px 0;border-bottom:0}.fill-cols .check-row.dis{color:var(--faint)}
+.fill-wrap{max-height:56vh;overflow:auto}
+.fill-wrap .ex-fix{position:sticky;left:0;z-index:2;background:var(--pane-alt);min-width:190px;max-width:240px;text-align:left;white-space:normal}
+.fill-wrap thead th{position:sticky;top:0;z-index:1;background:var(--pane-alt)}.fill-wrap thead .ex-fix{z-index:3}
+.fill-wrap td[data-sr]{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.fill-wrap .ex-in{text-align:left}.fill-wrap td.num .ex-in{text-align:right}
+.ex td[data-sr].ex-ro{cursor:not-allowed;background:var(--pane-alt)}
+.ex td[data-sr].ex-bad{background:var(--red-bg);box-shadow:inset 0 0 0 1px var(--red);color:var(--red)}
+.ex td[data-sr].ex-bad.ex-a{box-shadow:inset 0 0 0 2px var(--red)}
+.fill-err .ic{width:13px;height:13px;vertical-align:-2px}
+.fee-imp{margin-top:10px}.fee-imp h3{margin-bottom:6px}
+.fee-imp-t{flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:8px}
+.fee-offs{max-height:300px;overflow:auto;margin:8px 0;padding:0 4px;border:1px solid var(--border);border-radius:var(--r-m)}
+tr.fee-off td{color:var(--muted)}
+.fee-mb{margin-top:6px}
+@media (max-width:767px){.fill-wrap{max-height:none}.fill-wrap .ex-fix{min-width:140px}.fill-cols{grid-template-columns:1fr}}

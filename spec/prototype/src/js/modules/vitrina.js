@@ -47,8 +47,8 @@ const DM_RUN={
  'tax-due':(D,p)=>{const by={};D.reps.filter(r=>r.sum>0&&(r.payDue||r.due).slice(0,7)===p.month).forEach(r=>{const x=by[r.cp]=by[r.cp]||{_cp:r.cp,cp:dmCpN(D,r.cp),sum:0,paid:0,rest:0};
    x.sum+=r.sum;x.paid+=r.paid||0;x.rest+=Math.max(0,r.sum-(r.paid||0))});return Object.values(by).sort((a,b)=>b.rest-a.rest||COLL.compare(a.cp,b.cp))},
  'service-fee':(D,p)=>D.self?revenueData(+p.year).filter(r=>r.c.kind!=='oneoff'&&(r.feeCh||r.fee)).map(r=>({_cp:r.c.id,cp:r.c.name,charged:r.feeCh,paid:r.fee,debt:Math.max(0,r.feeCh-r.fee)})).sort((a,b)=>b.debt-a.debt||COLL.compare(a.cp,b.cp)):[],
- debtors:(D,p)=>D.self?CPS.filter(c=>c.kind!=='oneoff'&&c.feePaid).map(c=>{const ms=feeMonths(c).filter(m=>feeDue(c,m)<=p.date&&feeCharge(c,m)-feeGot(c,m)>0);
-   return {_cp:c.id,cp:c.name,debt:ms.reduce((a,m)=>a+feeCharge(c,m)-feeGot(c,m),0),months:ms.length,resp:empName(c.resp)}}).filter(x=>x.debt>0).sort((a,b)=>b.debt-a.debt):[],
+ debtors:(D,p)=>D.self?CPS.filter(c=>c.kind!=='oneoff'&&c.feePaid).map(c=>{const ms=feeMonths(c).filter(m=>feeLeftAt(c,m,p.date).over>0);
+   return {_cp:c.id,cp:c.name,debt:ms.reduce((a,m)=>a+feeLeftAt(c,m,p.date).over,0),months:ms.length,resp:empName(c.resp)}}).filter(x=>x.debt>0).sort((a,b)=>b.debt-a.debt):[],
  'money-operations':(D,p)=>D.self?OPS.filter(o=>!o.del&&dmIn(o.date,p.date_from,p.date_to)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)
    .map(o=>({_cp:o.cp,date:o.date,cp:dmCpN(D,o.cp),kind:(OPK[o.kind]||[o.kind])[0],amount:o.amount,note:o.note||''})):[],
  revenue:(D,p)=>D.self?revenueData(+p.year).filter(r=>r.total>0).map(r=>({_cp:r.c.id,cp:r.c.name,fee:r.fee,proj:r.proj,svc:r.svc,total:r.total})).sort((a,b)=>b.total-a.total):[],

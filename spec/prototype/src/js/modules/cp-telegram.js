@@ -290,7 +290,7 @@ const pgFeeTgWhy=c=>c.archived?'Контрагент в архиве':c.tgFeeAt&
 const pgFeeTgBtn=c=>{if(!pgFeeTgShow(c))return '';const w=pgFeeTgWhy(c);
   return `<button class="btn sm ${w?'dis':''}" id="cp-feetg" title="${esc(w||'Напомнить в Telegram')}" aria-label="Напомнить в Telegram" ${w?`aria-disabled="true" data-why="${esc(w)}"`:''}>${ic('tg','sm')}<span class="bl">Напомнить в Telegram</span></button>`};
 // Месяцы долга и срок — как в «Напомнить в WhatsApp»: месяцы с прошедшим сроком, срок — день оплаты следующего месяца, не раньше завтрашнего дня
-function pgFeeDue(c){const ms=feeMonths(c).filter(m=>feeDue(c,m)<=TODAY&&(feeCharge(c,m)-feeGot(c,m))>0),m=ms[ms.length-1],d=m?mkDate(+m.slice(0,4),+m.slice(5,7)+1,c.feeDay):TODAY;
+function pgFeeDue(c){const ms=feeMonths(c).filter(m=>feeLeftAt(c,m).over>0),m=ms[ms.length-1],d=m?mkDate(+m.slice(0,4),+m.slice(5,7)+1,c.feeDay):TODAY;
   return {ms,due:d<=TODAY?addDays(TODAY,1):d}}
 // Кнопки под «Оплата за обслуживание до …»: копирование реквизита, «Оплатил» и «Прислать чек» (этап 2 — когда контрагент может отправлять файлы через бота)
 function pgFeeBtns(c,x,fa,m,sum){const a={cp:c.id,tg:x.id,m,sum};

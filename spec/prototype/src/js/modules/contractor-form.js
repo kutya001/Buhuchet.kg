@@ -209,7 +209,7 @@ function editCpDlg(c){
     </div>`;
     const s3=`<div class="form">
     ${fld('Номер договора',inp('ec-cno',d.cno,'placeholder="Например: 45/26"'),{id:'ec-cno'})}${fld('Дата договора',inp('ec-cdate',d.cdate,'type="date"'),{id:'ec-cdate'})}
-    ${fld(reg?`Дата начала обслуживания ${tipI('С этой даты ведётся учёт контрагента: первый период обслуживания, начисления за обслуживание и месяцы показателей')}`:'Дата первого обращения',inp('ec-start',d.start,'type="date"'),{id:'ec-start'})}<div class="ec-sw" ${d.start!==(c.start||'')?'':'hidden'}>${fld('Причина изменения даты',inp('ec-swhy',d.swhy,'placeholder="Например: внесли с ошибкой"'),{id:'ec-swhy',req:true})}</div>
+    ${fld(reg?`Дата начала обслуживания ${tipI('С этой даты ведётся учёт контрагента: первый период обслуживания, начисления за обслуживание и месяцы показателей')}`:'Дата первого обращения',inp('ec-start',d.start,'type="date"'),{id:'ec-start'})}<div class="ec-sw" ${d.start!==(c.start||'')?'':'hidden'}>${fld('Причина изменения даты',inp('ec-swhy',d.swhy,'placeholder="Например: внесли с ошибкой"'),{id:'ec-swhy',req:true})}<div id="ec-simp"></div></div>
     ${feeOn?fld('День оплаты обслуживания',inp('ec-fday',d.feeDay,'type="number" min="1" max="28" class="inp tnum" placeholder="1–28"'),{id:'ec-fday'}):''}
     ${fld('Примечание',`<textarea class="inp" id="ec-note" style="min-height:60px">${esc(d.note)}</textarea>`,{full:true,id:'ec-note'})}
     </div><div class="hint">Тип, тариф, ответственный и периоды обслуживания меняются в карточке</div>`;
@@ -219,7 +219,9 @@ function editCpDlg(c){
       $$('.cf-tc',el).forEach(b=>b.onclick=()=>{const n=+b.dataset.step;if(mob)cfShow(el,m,n);else{const x=el.querySelector(`.cf-sec[data-sec="${n}"]`);x&&x.scrollIntoView({block:'start',behavior:'smooth'})}});
       if($('#cf-next',el))$('#cf-next',el).onclick=()=>cfShow(el,m,Math.min(3,m.state.step+1));if($('#cf-back',el))$('#cf-back',el).onclick=()=>cfShow(el,m,Math.max(1,m.state.step-1));
       $('#ec-regd',el).ontoggle=e=>{st.regOpen=e.target.open};if($('#ec-sfd',el))$('#ec-sfd',el).ontoggle=e=>{st.sfOpen=e.target.open};
-      $('#ec-start',el).addEventListener('change',e=>{const w=el.querySelector('.ec-sw');if(w)w.hidden=e.target.value===(c.start||'')});gkBind(el,'ec',st,()=>{snap();m.draw()});
+      // Доработки 10.12.2026 (параметры оплаты), блок 2, пункт 7: при сдвиге даты начала — «Что изменится» по начислениям до сохранения
+      const sImp=()=>{const v=$('#ec-start',el).value,b=$('#ec-simp',el);if(!b)return;b.innerHTML=feeOn&&v&&v!==(c.start||'')&&!cpStartWhy(c,v)?feeImpactHtml(feeImpact(c,x=>feeStartMut(x,v))):''};
+      $('#ec-start',el).addEventListener('change',e=>{const w=el.querySelector('.ec-sw');if(w)w.hidden=e.target.value===(c.start||'');sImp()});sImp();gkBind(el,'ec',st,()=>{snap();m.draw()});
       const snap=()=>{st.d={name:val(el,'ec-name'),inn:val(el,'ec-inn'),ph:readPhone(el,'ec-ph').ph||st.d.ph,head:val(el,'ec-head'),contact:val(el,'ec-contact'),note:val(el,'ec-note'),cno:val(el,'ec-cno'),cdate:val(el,'ec-cdate'),feeDay:$('#ec-fday',el)?val(el,'ec-fday'):st.d.feeDay,start:val(el,'ec-start'),swhy:val(el,'ec-swhy')};st.reg=regRead(el,'ec')};
       $('#ec-reg',el).onchange=e=>{snap();st.regime=e.target.value;if(st.regime2===st.regime||!st.regime)st.regime2='';m.draw();gkEnOk(Object.assign({},c,st),st,()=>m.draw())};if($('#ec-reg2',el))$('#ec-reg2',el).onchange=e=>{snap();st.regime2=e.target.value;m.draw()};
       $('#ec-form',el).onchange=e=>{snap();st.form=e.target.value;m.draw()};
@@ -250,7 +252,7 @@ function editCpDlg(c){
         // новое подтверждение права на режим (вопрос по ГКЭД) сохраняется и без других правок — например, после загрузки из Excel
         const ns=val(el,'ec-start'),sCh=ns!==(c.start||'');
         const gkNew=st.gkEnOk&&!(c.gkOk&&c.gkOk.sig===st.gkEnOk);if(!ch.length&&!sfCh&&!gkNew&&!sCh){m.close();return toast('Изменений нет')}
-        const was=bad.length,ov=cpOvMap(c),ben0=c.ben||[],bases0=[...(c.bases||[])];Object.assign(c,nv);if(!c.benDates)delete c.benDates;if(!c.ugns)delete c.ugns;if(reg)sfApply(c,st);touch(c);if(ch.length)log('cp',c.id,'Изменено: '+ch.map(k=>L[k]).join(', '),c.id);if(sCh)cpSetStart(c,ns,val(el,'ec-swhy'));
+        const was=bad.length,ov=cpOvMap(c),ben0=c.ben||[],bases0=[...(c.bases||[])],fb0=feeOn&&sCh?feeSnap(c):null;Object.assign(c,nv);if(!c.benDates)delete c.benDates;if(!c.ugns)delete c.ugns;if(reg)sfApply(c,st);touch(c);if(ch.length)log('cp',c.id,'Изменено: '+ch.map(k=>L[k]).join(', '),c.id);if(sCh){cpSetStart(c,ns,val(el,'ec-swhy'));if(fb0)feeMarkLate(c,fb0)}
         gkEnSave(c,st);st.ugAdd.filter(n=>c.ben.includes(n)&&!ben0.includes(n)).forEach(n=>log('cp',c.id,`Отмечен статус «${n}» по УГНС`,c.id));(st.ugDrop||[]).filter(n=>!c.ben.includes(n)&&ben0.includes(n)).forEach(n=>log('cp',c.id,`Снят статус «${n}» по УГНС`,c.id));const nd=cpRedue(c,ov);m.close();refreshAll();const pb=reg?pkBaseDiff(c,bases0):null;const miss=reg?pkAuto(c).filter(id=>!before.has(id)&&!pb.add.includes(id)):[];
         const ndT=nd?`. Сроки по статусу изменены у ${nd} ${plural(nd,'отчёта','отчётов','отчётов')}`:'';
         toast(miss.length?`Контрагент сохранён${ndT}. Обязательны, но не назначены: ${miss.map(id=>T[id].short).join(', ')} — добавьте на вкладке «Подбор отчётов»`:'Контрагент сохранён'+ndT,miss.length?'alert':undefined,!!miss.length);if(pb&&(pb.add.length||pb.rem.length))pkBaseDlg(c,pb);if(ch.includes('gked')||ch.includes('gked2')){const k=gkCheck(c);const n=k.regime.length+k.ben.length+k.types.length;if(n)setTimeout(()=>toast(`Виды деятельности изменились: проверьте режим, льготы и отчёты в карточке (замечаний: ${n})`,'alert',true),1400)}
