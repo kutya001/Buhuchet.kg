@@ -7,8 +7,21 @@ import {
   type ListQuery,
   type TaskStatus,
   type TaskTerm,
+  type YearMonth,
 } from '@buhuchet/domain';
-import { and, asc, count, desc, eq, inArray, isNotNull, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { moveSourceFiles } from '../files/files';
@@ -969,6 +982,45 @@ export async function changeTaskStatus(
     })
     .where(and(eq(tasks.id, id), eq(tasks.status, change.from)));
   await writeStatusChange(tx, { scale: 'task', entityId: id, ...change });
+}
+
+/** Статусы, которые месяц без обслуживания не трогает (прототип v202 `FEE_CLOSED`). */
+const OFF_MONTH_KEPT: readonly TaskStatus[] = ['done', 'confirmed', 'cancelled'];
+
+/**
+ * Месяц контрагента «Без обслуживания» (доработки 10.12.2026, блок 3, пункт 1; прототип v202 `feeOffTasks`,
+ * `feeOffApply`): открытые задачи регулярных повторов этого контрагента за отмеченные месяцы (по дате серии)
+ * — «Отменена» с причиной системы `reason(<месяц>)`; при снятии отметки они не восстанавливаются. Сколько
+ * отменено.
+ */
+export async function cancelOffMonthTasks(
+  tx: Tx,
+  contractorId: string,
+  months: readonly YearMonth[],
+  reason: (month: YearMonth) => string,
+): Promise<number> {
+  if (months.length === 0) return 0;
+  const rows = await tx
+    .select({ id: tasks.id, status: tasks.status, seriesDate: tasks.seriesDate })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.contractorId, contractorId),
+        isNotNull(tasks.seriesId),
+        notInArray(tasks.status, [...OFF_MONTH_KEPT]),
+        inArray(sql`to_char(${tasks.seriesDate}, 'YYYY-MM')`, [...months]),
+      ),
+    )
+    .orderBy(asc(tasks.seriesDate), asc(tasks.id))
+    .for('update');
+  for (const r of rows) {
+    await changeTaskStatus(tx, r.id, {
+      from: r.status as TaskStatus,
+      to: 'cancelled',
+      reason: reason(r.seriesDate!.slice(0, 7)),
+    });
+  }
+  return rows.length;
 }
 
 export interface TaskComment {

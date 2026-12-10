@@ -32,6 +32,13 @@ import { FeeTelegramButton, feeTelegramQuery } from '../contractor-page/fee-tele
 import { FeePaymentWindowDialog } from '../finance/fee-payment-window';
 import { useReportActions } from '../reports/report-actions';
 import { statusPillView } from '../status/status-view';
+import {
+  FeeMonthMenu,
+  FeeOffDialog,
+  FeeOffListDialog,
+  FeeOwnDialog,
+  type FeeMonthAction,
+} from './fee-month-dialogs';
 import { TariffDialog } from './fee-rate-dialog';
 import { contractorFeesQuery, useFeesRefresh } from './fees-data';
 import { TariffEditDialog, type TariffRow } from './tariff-edit-dialog';
@@ -62,14 +69,30 @@ function tariffSub(t: Translate, f: ContractorFees): string {
 }
 
 /**
- * «Начисления и оплаты»: от новых месяцев к старым, только месяцы с начислением (прототип: начисление
- * или `feePaid` месяца, а `feePaid` бывает только у месяца с начислением — распределить оплату можно
- * лишь на недоплату). Оплаты демо-данных за месяцы до первой ставки журнала видны только в «Оплатах».
+ * «Начисления и оплаты»: от новых месяцев к старым — месяцы с начислением, оплатой, без обслуживания или со
+ * своей суммой (прототип v202: `feeCharge>0||feePaid||feeOffM||feeOwnM`). Оплаты демо-данных за месяцы до
+ * первой ставки журнала видны только в «Оплатах». Кнопка «…» месяца — «Без обслуживания в этом месяце» и
+ * «Своя сумма за этот месяц» (доработки 10.12.2026, блок 3; прототип `feeMonBtn`, `feeMonMenu`).
  */
-function MonthsBox({ t, f }: { t: Translate; f: ContractorFees }) {
+function MonthsBox({
+  t,
+  f,
+  onMonth,
+}: {
+  t: Translate;
+  f: ContractorFees;
+  onMonth: (a: FeeMonthAction) => void;
+}) {
   const start = f.contractor.startDate;
   const firstPartial = start.slice(8) !== '01' ? start.slice(0, 7) : null;
-  const months = [...f.months].reverse().filter((m) => m.charge > 0);
+  const months = [...f.months]
+    .reverse()
+    .filter((m) => m.charge > 0 || m.paid > 0 || m.mark !== null);
+  const by = (x: { by: string | null; at: string; reason: string }) => ({
+    who: x.by ?? '—',
+    at: formatMomentRu(new Date(x.at)),
+    reason: x.reason || '—',
+  });
   return (
     <Box title={t('fee.months.title')}>
       <MiniTable
@@ -80,14 +103,21 @@ function MonthsBox({ t, f }: { t: Translate; f: ContractorFees }) {
           { key: 'charge', label: t('fee.col.charged'), numeric: true },
           { key: 'paid', label: t('fee.col.paid'), numeric: true },
           { key: 'status', label: t('fee.col.status') },
+          ...(f.monthMenu ? [{ key: 'act', label: '', actions: true }] : []),
         ]}
         rows={months.map((m) => {
           const pill = statusPillView(t, 'payment', m.status);
+          const off = m.mark === 'off';
+          // Месяц без обслуживания — серым (прототип `tr.fee-off td{color:var(--muted)}`).
+          const dim = off ? 'text-muted' : '';
           return {
             key: m.month,
             cells: {
+              ...(f.monthMenu
+                ? { act: <FeeMonthMenu f={f} m={m} onPick={onMonth} /> }
+                : {}),
               month: (
-                <span className="inline-flex flex-wrap items-center gap-1.5">
+                <span className={`inline-flex flex-wrap items-center gap-1.5 ${dim}`} data-fee-month={m.month}>
                   {monthLabel(m.month)}
                   {m.month === firstPartial ? (
                     <Tag title={t('fee.months.first_tip')}>
@@ -96,9 +126,26 @@ function MonthsBox({ t, f }: { t: Translate; f: ContractorFees }) {
                   ) : null}
                 </span>
               ),
-              charge: formatSom(m.charge),
+              charge: (
+                <span className={`inline-flex flex-wrap items-center gap-1.5 md:justify-end ${dim}`}>
+                  {formatSom(m.charge)}
+                  {m.mark === 'own' && m.markInfo ? (
+                    <span data-fee-month-own={m.month}>
+                      <Tag
+                        tone="info"
+                        title={t('fee.months.own_tip', {
+                          ...by(m.markInfo),
+                          rate: formatSomWithUnit(m.markInfo.rate ?? 0),
+                        })}
+                      >
+                        {t('fee.months.own')}
+                      </Tag>
+                    </span>
+                  ) : null}
+                </span>
+              ),
               paid: (
-                <span className="inline-flex flex-wrap items-center gap-1.5 md:justify-end">
+                <span className={`inline-flex flex-wrap items-center gap-1.5 md:justify-end ${dim}`}>
                   {formatSom(m.got)}
                   {m.fromAdvance ? (
                     <Tag
@@ -116,7 +163,14 @@ function MonthsBox({ t, f }: { t: Translate; f: ContractorFees }) {
               // 10.12.2026, блок 2, пункт 6; прототип v202 `L.soon`).
               status: (
                 <span className="flex">
-                  {m.status !== 'paid' && m.over > 0 ? (
+                  {off ? (
+                    <span
+                      data-fee-month-off={m.month}
+                      title={m.markInfo ? t('fee.months.off_tip', by(m.markInfo)) : undefined}
+                    >
+                      <Pill icon="pause">{t('fee.months.off')}</Pill>
+                    </span>
+                  ) : m.status !== 'paid' && m.over > 0 ? (
                     <Pill tone="bad" icon="alert">
                       {pill.label}
                     </Pill>
@@ -289,6 +343,9 @@ export function ContractorFeesTab({
   const [tariff, setTariff] = useState<DialogSlot<null> | null>(null);
   const [tariffEdit, setTariffEdit] = useState<DialogSlot<TariffRow> | null>(null);
   const [payment, setPayment] = useState<DialogSlot<string> | null>(null);
+  // Окна месяца (доработки 10.12.2026, блок 3): из меню «…» месяца и «Месяцы без обслуживания».
+  const [monthAct, setMonthAct] = useState<DialogSlot<FeeMonthAction> | null>(null);
+  const [offList, setOffList] = useState<DialogSlot<null> | null>(null);
   const reports = useReportActions();
   const f = query.data;
   if (query.isError && !f) return <Note tone="bad">{t('cp.card.load_error')}</Note>;
@@ -307,7 +364,7 @@ export function ContractorFeesTab({
       : t('fee.plate.soon', soonText)
     : t(f.debt ? 'fee.plate.debt_late' : 'fee.plate.debt_none');
   const iconsOnPhone =
-    f.canAccept || [f.canTariff, f.canRemind, telegram].filter(Boolean).length > 1;
+    f.canAccept || [f.canTariff, f.canOff, f.canRemind, telegram].filter(Boolean).length > 1;
   const label = iconsOnPhone ? 'max-md:hidden' : undefined;
   return (
     <div data-fee-tab="" className="flex min-w-0 flex-col gap-3.5">
@@ -339,7 +396,7 @@ export function ContractorFeesTab({
         Прототип `.row.acts` (`mActsFit`): на телефоне одна строка; если кнопки с подписями не помещаются
         (есть главная «Принять оплату…» или обе другие), у кнопок кроме главной — только значок.
       */}
-      {f.canTariff || f.canRemind || f.canAccept || telegram ? (
+      {f.canTariff || f.canOff || f.canRemind || f.canAccept || telegram ? (
         <div className="flex flex-wrap items-center justify-end gap-2 max-md:flex-nowrap max-md:[&>button]:min-h-10">
           {f.canTariff ? (
             <button
@@ -352,6 +409,19 @@ export function ContractorFeesTab({
             >
               <Icon name="plus" size="sm" />
               <span className={label}>{t('fee.btn.tariff')}</span>
+            </button>
+          ) : null}
+          {f.canOff ? (
+            <button
+              type="button"
+              data-fee-off-list=""
+              className={`${buttonClass('default', 'sm')} ${iconsOnPhone ? 'max-md:px-2.5' : ''}`}
+              title={t('fee.btn.off_list')}
+              aria-label={t('fee.btn.off_list')}
+              onClick={() => setOffList(openSlot(null))}
+            >
+              <Icon name="pause" size="sm" />
+              <span className={label}>{t('fee.btn.off_list')}</span>
             </button>
           ) : null}
           {f.canRemind ? (
@@ -382,7 +452,7 @@ export function ContractorFeesTab({
         </div>
       ) : null}
       <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-3.5 max-[900px]:grid-cols-1">
-        <MonthsBox t={t} f={f} />
+        <MonthsBox t={t} f={f} onMonth={(a) => setMonthAct(openSlot(a))} />
         <PaymentsBox t={t} f={f} onOpen={(id) => setPayment(openSlot(id))} />
         <TariffsBox t={t} f={f} onEdit={(x) => setTariffEdit(openSlot(x))} />
       </div>
@@ -403,6 +473,34 @@ export function ContractorFeesTab({
           open={tariffEdit.open}
           onClose={() => setTariffEdit(closeSlot)}
           onDone={refresh}
+        />
+      ) : null}
+      {monthAct?.data.kind === 'off' ? (
+        <FeeOffDialog
+          key={`off-${monthAct.n}`}
+          fees={f}
+          month={monthAct.data.month}
+          on={monthAct.data.on}
+          open={monthAct.open}
+          onClose={() => setMonthAct(closeSlot)}
+        />
+      ) : null}
+      {monthAct?.data.kind === 'own' ? (
+        <FeeOwnDialog
+          key={`own-${monthAct.n}`}
+          fees={f}
+          month={monthAct.data.month}
+          rate={monthAct.data.rate}
+          open={monthAct.open}
+          onClose={() => setMonthAct(closeSlot)}
+        />
+      ) : null}
+      {offList ? (
+        <FeeOffListDialog
+          key={`offs-${offList.n}`}
+          fees={f}
+          open={offList.open}
+          onClose={() => setOffList(closeSlot)}
         />
       ) : null}
       {payment ? (

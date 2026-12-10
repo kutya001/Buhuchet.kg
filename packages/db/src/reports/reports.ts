@@ -59,7 +59,7 @@ import { alias, type PgInsertValue } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
 import { productionCalendarEntries } from '../platform-dicts/platform-dicts';
-import { servicePeriodsOf } from '../contractors/service-periods';
+import { reportPeriodsOf } from '../contractors/service-periods';
 import {
   assignments,
   authorities,
@@ -455,7 +455,7 @@ export async function createDueReports(
     reportTypeInfos(tx, [...new Set(rows.map((r) => r.a.reportTypeCode))]),
     options.calendar ?? calendarOf(tx),
     statusDueRules(tx, contractorIds, today),
-    servicePeriodsOf(tx, contractorIds),
+    reportPeriodsOf(tx, contractorIds),
   ]);
   const values = rows.flatMap(({ a, contractorResponsible }) => {
     const rule = assignmentRule(
@@ -536,7 +536,7 @@ export async function calendarForecast(
     reportTypeInfos(tx, [...new Set(rows.map((r) => r.a.reportTypeCode))]),
     calendarOf(tx),
     statusDueRules(tx, contractorIds, o.today),
-    servicePeriodsOf(tx, contractorIds),
+    reportPeriodsOf(tx, contractorIds),
     tx
       .select({
         contractorId: reports.contractorId,
@@ -846,7 +846,7 @@ async function matrixPastStarts(
     ]),
   ].filter((s) => s < current);
   if (starts.length === 0) return [];
-  const served = (await servicePeriodsOf(tx, [a.contractorId])).get(a.contractorId) ?? [];
+  const served = (await reportPeriodsOf(tx, [a.contractorId])).get(a.contractorId) ?? [];
   return starts
     .filter((s) => servedWithin(served, s.slice(0, 7), lastMonth(rule.period, s)))
     .sort();
@@ -1125,7 +1125,7 @@ export async function assignmentPeriods(
   const due = (start: IsoDate) => reportDue(rule, { period, start }, calendar).due;
   const fromMonth = input.from ?? defaultFrom;
   const window = { fromMonth, untilMonth: null };
-  const served = (await servicePeriodsOf(tx, [cp.id])).get(cp.id) ?? [];
+  const served = (await reportPeriodsOf(tx, [cp.id])).get(cp.id) ?? [];
   const starts = [
     ...new Set([
       ...pastStarts(rule, window, context.today, calendar),
@@ -1225,7 +1225,7 @@ export async function massAssignPlans(
     reportTypeInfos(tx, [code]),
     calendarOf(tx),
     statusDueRules(tx, ids, today),
-    servicePeriodsOf(tx, ids),
+    reportPeriodsOf(tx, ids),
     ids.length
       ? tx
           .select()

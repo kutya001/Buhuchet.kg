@@ -3,9 +3,12 @@
 import {
   ContractorFees,
   FeeImpactResult,
+  FeeOffSaved,
   FeePaymentForm,
   FeeReminder,
   type FeeImpactRequest,
+  type FeeOffRequest,
+  type FeeOwnRequest,
   type FeePaymentRequest,
   type TariffDeleteRequest,
   type TariffEditRequest,
@@ -74,6 +77,25 @@ export const feeImpactQuery = (id: string, json: FeeImpactRequest) =>
     retry: false,
   });
 
+/**
+ * Окно «Без обслуживания в этом месяце» до «Сохранить» (доработки 10.12.2026, блок 3, пункт 1): сколько
+ * отчётов получат «Не требуется» и задач отменится — сервер считает, ничего не записывая.
+ */
+export const feeOffPreviewQuery = (id: string, months: FeeOffRequest['months']) =>
+  queryOptions({
+    queryKey: ['fees', 'off-preview', id, JSON.stringify(months)],
+    queryFn: async () => {
+      const res = await api.api.contractors[':id']['fee-off'].$post({
+        param: { id },
+        json: { months, preview: true },
+      });
+      if (!res.ok) throw await apiFailure(res);
+      return FeeOffSaved.parse(await res.json());
+    },
+    staleTime: 0,
+    retry: false,
+  });
+
 /** Перечитать всё, что меняет плата за обслуживание. */
 export function useFeesRefresh() {
   const client = useQueryClient();
@@ -104,6 +126,16 @@ export function deleteTariff(id: string, tariffId: string, json: TariffDeleteReq
   return callApi(() =>
     api.api.contractors[':id'].tariffs[':tariffId'].delete.$post({ param: { id, tariffId }, json }),
   );
+}
+
+/** «Сохранить» в окнах «Без обслуживания…» и «Месяцы без обслуживания» (блок 3, пункт 1). */
+export function markFeeOff(id: string, json: FeeOffRequest) {
+  return callApi(() => api.api.contractors[':id']['fee-off'].$post({ param: { id }, json }));
+}
+
+/** «Сохранить» в окнах «Своя сумма за этот месяц» и «Вернуть сумму по ставке» (блок 3, пункт 2). */
+export function markFeeOwn(id: string, json: FeeOwnRequest) {
+  return callApi(() => api.api.contractors[':id']['fee-own'].$post({ param: { id }, json }));
 }
 
 /** «Принять оплату»: файлы окно загружает к оплате после ответа. */

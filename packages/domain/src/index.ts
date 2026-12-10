@@ -124,6 +124,7 @@ export * from './fees/messages';
 export * from './fees/tariffs';
 export * from './fees/charges';
 export * from './fees/impact';
+export * from './fees/marks';
 export * from './fees/payment';
 export * from './fees/reminder';
 export * from './finance/services';

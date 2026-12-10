@@ -626,6 +626,8 @@ export const CONTRACTOR_PAGE_TEXTS = {
   'pub.fee.m.partial': { ru: 'оплачено частично', section: S },
   'pub.fee.m.unpaid': { ru: 'не оплачено', section: S },
   'pub.fee.m.part': { ru: 'оплачено {got} из {charge}', section: S },
+  // Месяц без обслуживания (доработки 10.12.2026, блок 3; прототип v202 cp-page.js `mrow`).
+  'pub.fee.m.off': { ru: 'без обслуживания', section: S },
   'pub.fee.cost.m': { ru: 'Стоимость {amount} в месяц', section: S },
   'pub.fee.cost.y': { ru: 'Стоимость {amount} в год', section: S },
   'pub.payw.title.fee': { ru: 'Оплатить услуги бухгалтера', section: S },

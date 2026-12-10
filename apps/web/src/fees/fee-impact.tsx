@@ -48,9 +48,12 @@ function keptText(t: Translate, kept: FeeImpactResult['kept']): string {
 export function FeeImpactBox({
   impact,
   failed = false,
+  note,
 }: {
   impact: FeeImpactResult | undefined;
   failed?: boolean;
+  /** Строка под итогом (прототип `feeImpactHtml(I, note)`: «Меняется месяцев: N…»). */
+  note?: string;
 }) {
   const t = useT();
   if (failed && !impact)
@@ -122,6 +125,7 @@ export function FeeImpactBox({
           </span>
         ) : null}
         {kept ? <span className="text-[12px] leading-[1.4] text-muted">{kept}</span> : null}
+        {note ? <span className="text-[12px] leading-[1.4] text-muted">{note}</span> : null}
       </Box>
     </div>
   );

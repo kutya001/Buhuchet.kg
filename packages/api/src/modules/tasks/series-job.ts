@@ -114,7 +114,7 @@ export async function stepSeries(
   const stop = seriesStopOf(row, s);
   const paused = Boolean(o.paused) || row.contractorStatus === 'paused';
   const facts = { ...seriesPlanOf(s), state: s.state, lastDate: row.lastDate, made: row.made };
-  const step = seriesRunStep(facts, { stop, paused }, today);
+  const step = seriesRunStep(facts, { stop, paused, offMonths: new Set(row.offMonths) }, today);
   if (step.kind === 'stop') {
     await setSeriesFacts(tx, s.id, { state: 'stopped', stopReason: step.reason, nextDate: null });
     await logOnCurrent(tx, s, today, 'series_stop', SERIES_STOP_TEXTS[step.reason]);

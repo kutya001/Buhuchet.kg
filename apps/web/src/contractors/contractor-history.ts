@@ -167,6 +167,8 @@ function tariffValue(v: unknown) {
 function tariffChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): string | null {
   const per = (p: 'M' | 'Y') => t(p === 'Y' ? 'fee.tariffs.per_year' : 'fee.tariffs.per_month');
   const reason = e.reason ?? '';
+  const mark = feeMarkText(t, e);
+  if (mark) return mark;
   const rate = rateChangeText(t, e);
   if (rate) return rate;
   const deleted = tariffValue(e.changes.find((c) => c.field === 'tariffDeleted')?.from);
@@ -245,6 +247,66 @@ function rateChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): str
     from: formatSomWithUnit(debt.from),
     to: formatSomWithUnit(debt.to),
   });
+}
+
+const monthList = (v: unknown): string[] =>
+  (Array.isArray(v) ? v : []).filter((m): m is string => typeof m === 'string' && isYearMonth(m));
+
+/**
+ * Месяц без обслуживания и своя сумма (доработки 10.12.2026, блок 3; прототип v202 `feeOffDlg`, `feeOffListDlg`,
+ * `feeOwnDlg`): «Ноябрь 2026 — без обслуживания. Причина: …. Долг за обслуживание: 5 000 → 0; отчётов
+ * «Не требуется»: 2; задач отменено: 1», «Своя сумма за ноябрь 2026: 2 000 сом (по ставке 5 000 сом). Причина:
+ * …»; null — запись не об отметке месяца.
+ */
+function feeMarkText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): string | null {
+  const off = e.changes.find((c) => c.field === 'feeOff');
+  const own = e.changes.find((c) => c.field === 'feeOwn');
+  if (!off && !own) return null;
+  const num = (v: unknown) => (typeof v === 'number' ? v : 0);
+  let text = '';
+  const tail: string[] = [];
+  if (off) {
+    const to = (off.to ?? {}) as Record<string, unknown>;
+    const on = monthList(to.on);
+    const back = monthList(to.off);
+    const names = (ms: string[]) => ms.map((m) => monthLabel(m)).join(', ');
+    text =
+      on.length === 1 && !back.length
+        ? t('fee.hist.off_one', { month: monthLabel(on[0]!) })
+        : back.length === 1 && !on.length
+          ? t('fee.hist.back_one', { month: monthLabel(back[0]!) })
+          : [
+              on.length ? t('fee.hist.off_list', { months: names(on) }) : '',
+              back.length ? t('fee.hist.back_list', { months: names(back) }) : '',
+            ]
+              .filter(Boolean)
+              .join('; ');
+    if (num(to.notRequired)) tail.push(t('fee.hist.off_na', { n: num(to.notRequired) }));
+    if (num(to.cancelled)) tail.push(t('fee.hist.off_tasks', { n: num(to.cancelled) }));
+    if (num(to.restored)) tail.push(t('fee.hist.off_back', { n: num(to.restored) }));
+  } else {
+    const to = (own!.to ?? {}) as Record<string, unknown>;
+    const month = typeof to.month === 'string' && isYearMonth(to.month) ? to.month : null;
+    if (!month) return null;
+    const rate = formatSomWithUnit(num(to.rate));
+    text =
+      typeof to.amount === 'number'
+        ? t('fee.hist.own_set', {
+            month: monthLabel(month),
+            amount: formatSomWithUnit(to.amount),
+            rate,
+          })
+        : t('fee.hist.own_rate', { month: monthLabel(month), rate });
+  }
+  if (e.reason) text = t('fee.hist.reason', { text, reason: e.reason });
+  const debt = e.changes.find((c) => c.field === 'feeDebt');
+  if (debt && typeof debt.from === 'number' && typeof debt.to === 'number')
+    text = t('fee.hist.debt', {
+      text,
+      from: formatSomWithUnit(debt.from),
+      to: formatSomWithUnit(debt.to),
+    });
+  return tail.length ? `${text}; ${tail.join('; ')}` : text;
 }
 
 /** Распределение по месяцам из истории: `[{ month, amount }]`, лишнее отброшено. */

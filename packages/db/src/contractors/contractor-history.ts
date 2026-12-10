@@ -265,6 +265,9 @@ const FEE_FIELDS: ReadonlySet<string> = new Set([
   // и долг за обслуживание «было → стало».
   'feeFromStart',
   'feeDebt',
+  // Месяц без обслуживания и своя сумма за месяц (блок 3): отметка, отчёты и задачи месяца, суммы.
+  'feeOff',
+  'feeOwn',
   'feeReminder',
   'feeTotal',
   'feeAllocations',

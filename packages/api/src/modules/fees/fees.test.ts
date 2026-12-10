@@ -8,6 +8,7 @@ import {
   ContractorList,
   ContractorSummary,
   ContractorTabCounts,
+  FEE_IMPACT_CHANGES_MAX,
   FeePaymentForm,
   FeePaymentSaved,
   FeeImpactResult,
@@ -363,7 +364,13 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     await expectStatus(await impact(acc), 403);
     await expectStatus(await impact(ownerB), 404);
     await expectStatus(await impact(owner, { changes: [] }), 400);
-    await expectStatus(await impact(owner, { changes: Array(5).fill(body.changes[0]) }), 400);
+    await expectStatus(
+      await impact(owner, { changes: Array(FEE_IMPACT_CHANGES_MAX + 1).fill(body.changes[0]) }),
+      400,
+    );
+    expect(
+      (await impact(owner, { changes: Array(FEE_IMPACT_CHANGES_MAX).fill(body.changes[0]) })).status,
+    ).toBe(200);
     // Правка ставки: где она действует, считается по журналу без неё самой — до следующей ставки нет.
     const moved = FeeImpactResult.parse(
       await (

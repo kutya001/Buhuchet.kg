@@ -435,6 +435,34 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
     }
   });
 
+  it('доработки 10.12.2026, блок 3: месяц без обслуживания — строкой «без обслуживания», без начисления и долга', async () => {
+    await hide(uks, ['money']);
+    const before = await view(uks, uksCookie);
+    const month = before.fee!.months.find((m) => m.over > 0)!;
+    expect(before.fee!.months.every((m) => !m.off)).toBe(true);
+    await f.t.admin.db.insert(schema.contractorFeeMonths).values({
+      orgId: f.a.orgId,
+      contractorId: uks.id,
+      month: `${month.month}-01`,
+      kind: 'off',
+      reason: 'не работал',
+    });
+    try {
+      const after = await view(uks, uksCookie);
+      expect(after.fee!.months.find((m) => m.month === month.month)).toMatchObject({
+        charge: 0,
+        over: 0,
+        off: true,
+      });
+      expect(after.fee!.overdue).toBe(before.fee!.overdue - month.over);
+    } finally {
+      await f.t.admin.db
+        .delete(schema.contractorFeeMonths)
+        .where(eq(schema.contractorFeeMonths.contractorId, uks.id));
+      await hide(uks, []);
+    }
+  });
+
   it('скрытые разделы сервер не передаёт вовсе; «Ваш бухгалтер» — всегда', async () => {
     await hide(uks, ['pay', 'reports', 'files', 'money', 'fee', 'kpi', 'contacts', 'tg']);
     const page = await view(uks, uksCookie);

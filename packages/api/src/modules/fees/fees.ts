@@ -10,6 +10,10 @@ import {
   feeSubject,
   feeToOptions,
   logFeeReminder,
+  feeOffReportLabels,
+  markFeeOff,
+  markFeeOwn,
+  previewFeeOff,
   mainFeeRequisite,
   messageTemplates,
   phoneCodes,
@@ -18,6 +22,10 @@ import {
   canAcceptFeePayment,
   contractorFees,
   FEE_WHATSAPP_TEMPLATE,
+  feeCharge,
+  feeMarkAt,
+  feeMarkMonths,
+  feeOwnTariffOk,
   feeReminder,
   feeWhatsAppText,
   firstMonthEditable,
@@ -33,6 +41,10 @@ import {
   FeeContractorParam,
   FeeImpactRequest,
   FeeImpactResult,
+  FeeOffRequest,
+  FeeOffSaved,
+  FeeOwnRequest,
+  FeeOwnSaved,
   FeePaymentForm,
   FeePaymentRequest,
   FeePaymentSaved,
@@ -120,6 +132,11 @@ export function contractorFeesHandler(
     const defaults = canTariff ? tariffDefaults(cp, today) : null;
     // «Изменить ставку» у архивного в прототипе нет (`can('tariff')&&!c.archived`).
     const canEditTariff = canTariff && !cp.archived;
+    // Отметки месяца (доработки 10.12.2026, блок 3; прототип `feeOffOk`, `feeOwnOk`): не разовый, не в архиве.
+    const markable = !cp.oneOff && !cp.archived;
+    const canOff = markable && tariffRight && hasPermission(subject, 'cpPause');
+    const canOwn = markable && tariffRight;
+    const markOf = new Map(view.marks.map((m) => [m.month, m]));
     const out: ContractorFees = {
       contractor: {
         id: cp.id,
@@ -148,6 +165,24 @@ export function contractorFeesHandler(
         over: m.over,
         soon: m.soon,
         soonDue: m.soonDue,
+        markInfo: ((x) =>
+          x
+            ? {
+                by: x.by,
+                at: x.at.toISOString(),
+                reason: x.reason,
+                rate: x.rate,
+                version: x.version,
+              }
+            : null)(markOf.get(m.month)),
+        ownOk: canOwn && m.mark !== 'off' && feeOwnTariffOk(cp, m.month),
+        byRate:
+          m.mark === 'own'
+            ? feeCharge(
+                { ...cp, marks: (cp.marks ?? []).filter((x) => x.month !== m.month) },
+                m.month,
+              )
+            : m.charge,
       })),
       debt: fees.debt,
       soon: fees.soon,
@@ -186,6 +221,17 @@ export function contractorFeesHandler(
       canEditTariff,
       canRemind: fees.debt > 0,
       tariffForm: defaults && { ...defaults, hasTariff: cp.tariffs.length > 0 },
+      canOff,
+      canOwn,
+      monthMenu: markable && (tariffRight || hasPermission(subject, 'cpPause')),
+      offList: canOff
+        ? feeMarkMonths(cp, today)
+            .reverse()
+            .map((month) => {
+              const mark = feeMarkAt(cp, month)?.kind;
+              return { month, off: mark === 'off', own: mark === 'own' };
+            })
+        : null,
     };
     return c.json(out, 200);
   };
@@ -246,6 +292,112 @@ export function addTariffHandler(deps: ApiDeps): RouteHandler<typeof addTariffRo
       ),
     );
     return c.json(saved, 201);
+  };
+}
+
+export const feeOffRoute = createRoute({
+  method: 'post',
+  path: '/contractors/{id}/fee-off',
+  tags: ['fees'],
+  summary: '«Без обслуживания в этом месяце», «Вернуть обслуживание», «Месяцы без обслуживания»',
+  middleware: [
+    requirePermission('fee'),
+    requirePermission('cpPause'),
+    requirePermission('tariff'),
+  ] as const,
+  request: { params: FeeContractorParam, body: body(FeeOffRequest) },
+  responses: {
+    200: {
+      description: 'Отметки записаны: сколько месяцев, отчётов, задач; как изменился долг',
+      content: json(FeeOffSaved),
+    },
+    400: { description: 'Месяц нельзя отметить; нет причины', content: error },
+    401: unauthorized,
+    403: {
+      description: `${off}; нет права «Приостанавливать контрагентов» или «Менять журнал тарифов»`,
+      content: error,
+    },
+    404: notFound,
+    409: { description: 'Контрагент разовый или в архиве', content: error },
+  },
+});
+
+/**
+ * Месяц без обслуживания (доработки 10.12.2026, блок 3, пункт 1; прототип v202 `feeOffDlg`, `feeOffListDlg`):
+ * нет начисления, отчётов и задач месяца, статус контрагента прежний. Тексты отчётов и задач — из словаря до
+ * транзакции.
+ */
+export function feeOffHandler(deps: ApiDeps): RouteHandler<typeof feeOffRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const input = c.req.valid('json');
+    const subject = subjectOf(c);
+    const t = await translateOf(deps);
+    const saved = await inFee(deps, c, async (tx) => {
+      const { reportIds, ...r } = await (input.preview ? previewFeeOff : markFeeOff)(
+        tx,
+        id,
+        { months: input.months, reason: input.reason ?? '' },
+        {
+          today: todayOf(deps),
+          scope: scopeSqlOf(subject),
+          texts: {
+            reportOff: t('fee.off.report_off'),
+            reportBack: t('fee.off.report_back'),
+            taskOff: t('fee.off.task_off'),
+          },
+        },
+      );
+      return { ...r, reports: await feeOffReportLabels(tx, reportIds, t) };
+    });
+    return c.json(saved, 200);
+  };
+}
+
+export const feeOwnRoute = createRoute({
+  method: 'post',
+  path: '/contractors/{id}/fee-own',
+  tags: ['fees'],
+  summary: '«Своя сумма за этот месяц» и «Вернуть сумму по ставке»',
+  middleware: [requirePermission('fee'), requirePermission('tariff')] as const,
+  request: { params: FeeContractorParam, body: body(FeeOwnRequest) },
+  responses: {
+    200: { description: 'Сумма месяца записана; как изменился долг', content: json(FeeOwnSaved) },
+    400: {
+      description: 'Месяц без ставки «в месяц» или без обслуживания; нет суммы или причины',
+      content: error,
+    },
+    401: unauthorized,
+    403: { description: `${off}; нет права «Менять журнал тарифов»`, content: error },
+    404: notFound,
+    409: {
+      description:
+        'Контрагент разовый или в архиве; свою сумму месяца изменили после открытия окна (`record_changed`)',
+      content: error,
+    },
+  },
+});
+
+/** Своя сумма за месяц (доработки 10.12.2026, блок 3, пункт 2; прототип v202 `feeOwnDlg`). */
+export function feeOwnHandler(deps: ApiDeps): RouteHandler<typeof feeOwnRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const input = c.req.valid('json');
+    const subject = subjectOf(c);
+    const saved = await inFee(deps, c, (tx) =>
+      markFeeOwn(
+        tx,
+        id,
+        {
+          month: input.month,
+          amount: input.amount,
+          reason: input.reason ?? '',
+          version: input.version ?? null,
+        },
+        { today: todayOf(deps), scope: scopeSqlOf(subject) },
+      ),
+    );
+    return c.json(saved, 200);
   };
 }
 

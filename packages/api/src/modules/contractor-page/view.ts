@@ -204,7 +204,8 @@ export async function contractorPageBody(
         overdue: fees.debt,
         paidTill: pageFeePaidTill(fees.months),
         months: fees.months
-          .filter((m) => m.charge > 0 || m.paid > 0)
+          // Месяц без обслуживания — строкой «без обслуживания» (прототип v202 `feeOffM(c, m)` в списке месяцев).
+          .filter((m) => m.charge > 0 || m.paid > 0 || m.mark === 'off')
           .reverse()
           .map((m) => ({
             month: m.month,
@@ -212,6 +213,7 @@ export async function contractorPageBody(
             got: m.got,
             over: m.over,
             soonDue: m.soonDue,
+            off: m.mark === 'off',
             // Оплачено полностью — «Оплачено»; клиент сообщил об оплате месяца — «Ожидает
             // подтверждения» (прототип v116: `p>=ch?…:pgClaimWait(c,'fee',m)?…`).
             status:
