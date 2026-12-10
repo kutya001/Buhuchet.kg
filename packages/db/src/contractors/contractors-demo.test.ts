@@ -69,6 +69,21 @@ describe.skipIf(!databaseAvailable())('Контрагенты демо-орга�
     expect(all.find((c) => c.id === demoId('contractor', '29'))?.gked).toBeNull();
     expect(all.find((c) => c.id === demoId('contractor', '30'))?.kind).toBe('oneoff');
 
+    // Прототип v202 (доработки 10.12.2026, параметры оплаты, блок 4, п. 1): 31–33 — без ставки (для «Указать»
+    // и плашки «Без стоимости обслуживания»), у 32 обслуживание начато раньше заведения в программе (галочка
+    // «Начислить и за месяцы до заведения в программе»).
+    for (const no of ['31', '32', '33']) {
+      const c = await inDemo((tx) =>
+        getContractor(tx, demoId('contractor', no), { scope: undefined, today: '2026-12-10' }),
+      );
+      expect([no, c!.tariff]).toEqual([no, null]);
+    }
+    const early = await inDemo((tx) =>
+      getContractor(tx, demoId('contractor', '32'), { scope: undefined, today: '2026-12-10' }),
+    );
+    expect(early!.startDate).toBe('2026-09-01');
+    expect(early!.audit.createdAt.toISOString().slice(0, 10)).toBe('2026-11-12');
+
     // Архивный — только с фильтром «Статус обслуживания».
     const page = await inDemo((tx) =>
       listContractorsPage(tx, { page: 1, size: 'all', filters: {} } as unknown as ListQuery, {
