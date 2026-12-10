@@ -238,13 +238,12 @@ export function contractorFees(
   const months = feeMonths(c, today);
   const paid = paidByMonth(payments);
   const charges = new Map(months.map((m) => [m, feeCharge(c, m)]));
-  // Месяц до заведения в программе без галочки «Начислить и за месяцы до заведения» (сняли её) — без
-  // начисления: оплата за него целиком становится авансом (доработки 10.12.2026, блок 2, пункт 3; расчёт
-  // прототипа v202 `feeOver` её теряет — docs/deviations.md п. О-158). Раньше оплат за такие месяцы не было.
-  const firstCreated = monthOf(c.createdOn);
-  const early = (m: YearMonth) => !c.fromStart && m >= monthOf(c.start) && m < firstCreated;
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-158
-  const chargeOf = (m: YearMonth) => charges.get(m) ?? (early(m) ? 0 : feeCharge(c, m));
+  // Месяц, за который начисления нет вообще (прототип v204 `feeIn`, `feeChIn`): раньше первого месяца
+  // начислений (сняли галочку «Начислить и за месяцы до заведения») или вне периода обслуживания — оплата за
+  // него целиком становится авансом (доработки 10.12.2026, блок 2, пункт 3; docs/deviations.md п. О-158).
+  const first = feeFirstMonth(c);
+  const feeIn = (m: YearMonth) => !c.oneOff && m >= first && inService(c.periods, m);
+  const chargeOf = (m: YearMonth) => charges.get(m) ?? (feeIn(m) ? feeCharge(c, m) : 0);
   // Аудит 06.12, Н-3 (прототип v196 `feePaidIn`, `feeOver`): оплачено за месяц больше начисленного
   // (ставку снизили задним числом, месяц в паузе) — в месяце засчитывается начисленное, излишек — в аванс.
   const paidOf = (m: YearMonth) => Math.min(paid.get(m) ?? 0, chargeOf(m));

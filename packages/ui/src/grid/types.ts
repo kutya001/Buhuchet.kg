@@ -124,6 +124,11 @@ export interface GridBulkAction<Row> {
   label: string;
   icon?: IconName;
   danger?: boolean;
+  /**
+   * Строки — в порядке списка на экране (прототип `cpFillDlg`, `ord`), а не в порядке отметок (`grid.js`,
+   * `[...s.sel]`): нужно окну, где строки идут таблицей («Заполнить по списку»).
+   */
+  listOrder?: boolean;
   run: (rows: readonly Row[], done: () => void) => void;
 }
 

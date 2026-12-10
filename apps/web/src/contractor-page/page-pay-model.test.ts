@@ -148,7 +148,7 @@ describe('payPlan — окно «Оплатить» (pubPayPlan)', () => {
     expect(payPlan(pageOf({}), 'fee', null)).toMatchObject({ sum: 0, month: null, rows: [] });
   });
 
-  it('досчитанное задним числом до своего срока (доработки 10.12.2026, блок 2, пункт 6; прототип v202 `pubPayPlan`): сумма и «Я оплатил» — только просроченное, у месяца с досчитанным — его срок', () => {
+  it('досчитанное задним числом до своего срока (доработки 10.12.2026, блок 2, пункт 6; прототип v204 `pubPayPlan`, `pgFeeAll`): сумма и «Я оплатил» — всё к оплате вместе с досчитанным, у месяца с досчитанным — его срок', () => {
     // Ноябрь досчитан 18.11 новой ставкой с октября: срок — ближайший день оплаты, 10.12.
     const late = {
       ...fee,
@@ -159,18 +159,18 @@ describe('payPlan — окно «Оплатить» (pubPayPlan)', () => {
       ),
     };
     const p = payPlan(pageOf({ fee: late }), 'fee', null);
-    expect(p).toMatchObject({ sum: 300_000, month: '2026-10' });
+    expect(p).toMatchObject({ sum: 800_000, month: '2026-10' });
     expect(p.rows.map((r) => [r.month, r.sum, r.due])).toEqual([
       ['2026-10', 300_000, '2026-10-10'],
       ['2026-11', 500_000, '2026-12-10'],
     ]);
     expect(paidDefaults(pageOf({ fee: late }), 'fee', null)).toEqual({
       month: '2026-10',
-      sum: 300_000,
+      sum: 800_000,
     });
-    // Весь долг досчитан и срок впереди — подставлять нечего, как `c.feeDebt` прототипа.
+    // Весь долг досчитан и срок впереди — сумма та же: досчитанное тоже к оплате (до v204 — пусто).
     const allSoon = { ...late, overdue: 0, months: late.months.map((m) => ({ ...m, over: 0 })) };
-    expect(payPlan(pageOf({ fee: allSoon }), 'fee', null).sum).toBe(0);
+    expect(payPlan(pageOf({ fee: allSoon }), 'fee', null).sum).toBe(800_000);
   });
 
   it('налоги за месяц: остаток месяца и его отчёты; вид — полным названием (прототип v135), не из каталога — кодом', () => {

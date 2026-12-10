@@ -1,6 +1,8 @@
 import {
   BIZ_SIZES,
   CONTRACTOR_KINDS,
+  CP_FILL_COLS,
+  CP_FILL_MAX,
   CP_PARAM_SKIPS,
   CP_PARAMS,
   CP_PARAMS_MAX,
@@ -593,7 +595,7 @@ export const CpBulkParamsRequest = z
     /** «Приостановить с месяца» — только у «Обслуживание: приостановить». */
     month: YearMonth.optional(),
     /** «Причина» — одна на всех выбранных; обязательна, когда меняются деньги за прошлое или дата начала. */
-    reason: z.string().trim().max(CP_PARAMS_REASON_MAX).default(''),
+    reason: z.string().trim().max(CP_PARAMS_REASON_MAX).refine(noNul).default(''),
     apply: z.boolean(),
     /**
      * Отпечаток шага «Проверьте, что изменится», который видел пользователь (`check` ответа «Далее»): у
@@ -668,6 +670,163 @@ export const CpBulkParamsResult = z.object({
   stale: z.boolean().optional(),
 });
 export type CpBulkParamsResult = z.infer<typeof CpBulkParamsResult>;
+
+/** Номера выбранных без повторов — в порядке списка «Контрагенты» на момент открытия окна. */
+const FillIds = z
+  .array(Uuid)
+  .min(1)
+  .max(CP_FILL_MAX)
+  .refine((ids) => new Set(ids).size === ids.length, 'Контрагенты без повторов');
+
+/**
+ * «Заполнить по списку» (доработки 10.12.2026, параметры оплаты, блок 1, пункт 3; прототип v202 `cpFillDlg`):
+ * текущие значения выбранных для серого текста ячеек и проверки ввода.
+ */
+export const CpBulkFillCurrentRequest = z.strictObject({ ids: FillIds });
+export type CpBulkFillCurrentRequest = z.infer<typeof CpBulkFillCurrentRequest>;
+
+const FillRate = z.object({ amount: Tyiyn, period: z.enum(TARIFF_PERIODS), from: YearMonth });
+
+/**
+ * Текущие значения: плата (журнал тарифов, день оплаты, когда завели, галочка «до заведения») — только тому,
+ * кто видит плату за обслуживание при включённой «Плате за обслуживание», иначе null.
+ */
+export const CpBulkFillCurrent = z.object({
+  rows: z.array(
+    z.object({
+      id: Uuid,
+      name: z.string(),
+      inn: z.string(),
+      archived: z.boolean(),
+      oneOff: z.boolean(),
+      start: IsoDate,
+      phone: z.string(),
+      head: z.string(),
+      contact: z.string(),
+      note: z.string(),
+      contractNo: z.string(),
+      contractDate: IsoDate.nullable(),
+      fee: z
+        .object({
+          tariffs: z.array(FillRate),
+          feeDay: z.number().int(),
+          createdOn: IsoDate,
+          fromStart: z.boolean(),
+        })
+        .nullable(),
+    }),
+  ),
+});
+export type CpBulkFillCurrent = z.infer<typeof CpBulkFillCurrent>;
+
+/** Значения строки окна, уже разобранные: нет поля — «не менять» (пустая ячейка). */
+export const CpBulkFillRow = z.strictObject({
+  id: Uuid,
+  fee: z
+    .strictObject({ amount: ParamAmount, period: z.enum(TARIFF_PERIODS), from: ParamMonth })
+    .optional(),
+  fday: z.number().int().min(FEE_DAY_MIN).max(FEE_DAY_MAX).optional(),
+  start: IsoDate.optional(),
+  phone: z
+    .string()
+    .regex(/^\+\d{6,15}$/)
+    .optional(),
+  head: Text(CONTRACTOR_TEXT_MAX.person).optional(),
+  contact: Text(CONTRACTOR_TEXT_MAX.person).optional(),
+  note: Text(CONTRACTOR_TEXT_MAX.note).optional(),
+  contractNo: Text(CONTRACTOR_TEXT_MAX.contractNo).optional(),
+  contractDate: IsoDate.optional(),
+});
+export type CpBulkFillRow = z.infer<typeof CpBulkFillRow>;
+
+export const CpBulkFillRequest = z
+  .strictObject({
+    ids: FillIds,
+    rows: z.array(CpBulkFillRow).max(CP_FILL_MAX),
+    /** «Начислить и за месяцы до заведения в программе» — всем выбранным, у кого начало раньше. */
+    fromStart: z.boolean().default(false),
+    /** «Причина» — одна на всё окно; обязательна, когда меняется дата начала или ставка за прошлое. */
+    reason: z.string().trim().max(CP_PARAMS_REASON_MAX).refine(noNul).default(''),
+    /** Столбцы, включённые в окне: по ним — причина пропуска архивного и разового (прототип `cols()`). */
+    cols: z.array(z.enum(CP_FILL_COLS)).max(CP_FILL_COLS.length).optional(),
+    apply: z.boolean(),
+    /** Отпечаток шага «Проверьте, что изменится» (как у «Изменить параметры»). */
+    check: z.string().max(128).optional(),
+  })
+  .refine(
+    (b) => {
+      const ids = new Set(b.ids);
+      const seen = new Set<string>();
+      return b.rows.every((r) => ids.has(r.id) && !seen.has(r.id) && seen.add(r.id));
+    },
+    { path: ['rows'], message: 'Строки — только выбранных контрагентов, без повторов' },
+  );
+export type CpBulkFillRequest = z.input<typeof CpBulkFillRequest>;
+
+/** Строка «было → станет» одного поля. */
+export const CpBulkFillLine = z.discriminatedUnion('k', [
+  z.object({
+    k: z.literal('tariff'),
+    amount: Tyiyn,
+    period: z.enum(TARIFF_PERIODS),
+    from: YearMonth,
+    /** Ставка, которая уже была на этот месяц: изменяется она. */
+    was: z.object({ amount: Tyiyn, period: z.enum(TARIFF_PERIODS) }).nullable(),
+  }),
+  z.object({ k: z.literal('fday'), from: z.number().int(), to: z.number().int() }),
+  z.object({ k: z.enum(['start', 'contractDate']), from: IsoDate.nullable(), to: IsoDate }),
+  z.object({
+    k: z.enum(['phone', 'head', 'contact', 'note', 'contractNo']),
+    from: z.string(),
+    to: z.string(),
+  }),
+]);
+export type CpBulkFillLine = z.infer<typeof CpBulkFillLine>;
+
+/**
+ * Шаг «Проверьте, что изменится» и итог (прототип v202 `cpFillDlg`, шаг 2): по каждому контрагенту «было →
+ * станет» (первые 200) и долг до и после, «Деньги», «Пропускаются · N» с причиной, неверные ячейки (с ними
+ * ничего не записывается и окно возвращается к таблице).
+ */
+export const CpBulkFillResult = z.object({
+  selected: z.number().int().nonnegative(),
+  changed: z.number().int().nonnegative(),
+  rows: z.array(
+    z.object({
+      id: Uuid,
+      name: z.string(),
+      lines: z.array(CpBulkFillLine),
+      debt: z.object({ before: Tyiyn, after: Tyiyn }).optional(),
+    }),
+  ),
+  rowsTotal: z.number().int().nonnegative(),
+  skipped: z.array(
+    z.object({ id: Uuid, name: z.string(), reason: z.enum(['archived', 'one_off', 'same']) }),
+  ),
+  errors: z.array(
+    z.object({
+      id: Uuid,
+      col: z.enum(CP_FILL_COLS),
+      code: z.enum([
+        'month_early',
+        'future',
+        'year',
+        'start_period',
+        'start_paid',
+        'start_report',
+        'start_limit',
+      ]),
+      month: YearMonth.optional(),
+      report: z.string().optional(),
+      date: IsoDate.optional(),
+    }),
+  ),
+  money: CpBulkParamsResult.shape.money,
+  applied: z.boolean(),
+  check: z.string(),
+  stale: z.boolean().optional(),
+});
+export type CpBulkFillResult = z.infer<typeof CpBulkFillResult>;
 
 /** Передача дел от сотрудника (прототип transferDlg). */
 export const TransferContractorsQuery = z.object({ from: Uuid });

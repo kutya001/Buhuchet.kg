@@ -8,6 +8,12 @@ import {
   transferPreviewHandler,
   transferPreviewRoute,
 } from './assign';
+import {
+  bulkFillCurrentHandler,
+  bulkFillCurrentRoute,
+  bulkFillHandler,
+  bulkFillRoute,
+} from './bulk-fill';
 import { bulkParamsHandler, bulkParamsRoute } from './bulk-params';
 import {
   getContractorHandler,
@@ -115,6 +121,8 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(transferContractorsRoute, transferContractorsHandler(deps))
       .openapi(assignContractorsRoute, assignContractorsHandler(deps))
       .openapi(bulkParamsRoute, bulkParamsHandler(deps))
+      .openapi(bulkFillCurrentRoute, bulkFillCurrentHandler(deps))
+      .openapi(bulkFillRoute, bulkFillHandler(deps))
       .openapi(gkedCheckRoute, gkedCheckHandler(deps))
       .openapi(gkedSearchRoute, gkedSearchHandler(deps))
       .openapi(formOptionsRoute, formOptionsHandler(deps))
