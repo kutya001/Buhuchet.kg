@@ -225,6 +225,8 @@ export interface ContractorRow {
    * выключена) — его в запросе нет.
    */
   feeDebt: number | null;
+  /** Досчитано задним числом, срок впереди: в столбце долга, не красное; null — плата не видна. */
+  feeSoon: number | null;
   /** Есть начисление больше 0 (прототип `feeAccOk`); null — плата не видна. */
   feeCharged: boolean | null;
   /** «Свободный остаток» (Н-98); null — столбца нет или контрагент вне области денег. */
@@ -408,6 +410,13 @@ function fromContractors(tx: Tx, fields: object, sf?: SQL, fd?: SQL | null) {
 
 /** Долг за обслуживание строки: 0, если долга нет (контрагента нет в таблице `fd`). */
 const FEE_DEBT_VALUE = sql<number>`coalesce(${FEE_DEBT.debt}, 0)`;
+/** Досчитано задним числом со сроком впереди (доработки 10.12.2026, блок 2, пункт 6). */
+const FEE_SOON_VALUE = sql<number>`coalesce(${FEE_DEBT.soon}, 0)`;
+/**
+ * Столбец «Долг за обслуживание» — просроченный и досчитанный вместе (прототип v202: `feeDebt + feeSoon`);
+ * красным — только просроченный, «Должники» — по нему же.
+ */
+const FEE_SHOWN_VALUE = sql<number>`(${FEE_DEBT_VALUE} + ${FEE_SOON_VALUE})`;
 /** Есть начисления за обслуживание: строка в таблице `fd` с `charged`. */
 const FEE_CHARGED_VALUE = sql<boolean>`coalesce(${FEE_DEBT.charged}, false)`;
 
@@ -453,6 +462,7 @@ function socfundOfRow(r: Record<string, unknown>): ContractorRow['socfund'] {
 
 type RowData = Record<keyof ReturnType<typeof rowFields>, unknown> & {
   feeDebt?: unknown;
+  feeSoon?: unknown;
   feeCharged?: unknown;
   free?: unknown;
 };
@@ -496,6 +506,7 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     head: r.head as string,
     contact: r.contact as string,
     feeDebt: r.feeDebt == null ? null : Number(r.feeDebt),
+    feeSoon: r.feeSoon == null ? null : Number(r.feeSoon),
     feeCharged: r.feeCharged == null ? null : Boolean(r.feeCharged),
     free: r.free == null ? null : Number(r.free),
     oneSum: Boolean(r.oneSum),
@@ -679,7 +690,7 @@ export function contractorListColumns(
       label: 'cp.col.fee',
       value: tariffOf(options.today, 'amount'),
     };
-    columns.debt = { type: 'money', label: 'cp.col.debt', value: FEE_DEBT_VALUE, total: true };
+    columns.debt = { type: 'money', label: 'cp.col.debt', value: FEE_SHOWN_VALUE, total: true };
   }
   if (options.free)
     columns.free = { type: 'money', label: 'cp.col.free', value: freeOf(options.free) };
@@ -759,7 +770,9 @@ export async function listContractorsPage(
   const fields = {
     ...rowFields(o.today),
     ...SOCFUND_ROW,
-    ...(tables.fd ? { feeDebt: FEE_DEBT_VALUE, feeCharged: FEE_CHARGED_VALUE } : {}),
+    ...(tables.fd
+      ? { feeDebt: FEE_DEBT_VALUE, feeSoon: FEE_SOON_VALUE, feeCharged: FEE_CHARGED_VALUE }
+      : {}),
     ...(o.free ? { free: freeOf(o.free) } : {}),
   };
   const page = await selectListPage({

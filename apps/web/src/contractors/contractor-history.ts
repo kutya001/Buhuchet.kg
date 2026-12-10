@@ -108,16 +108,20 @@ function tariffText(t: Translate, v: unknown): string {
   });
 }
 
-/** Новая ставка журнала тарифов (прототип tariffDlg): «Новая ставка 14 000,00 сом в месяц с ноября 2026». */
+/**
+ * Новая ставка журнала тарифов (прототип tariffDlg): «Новая ставка 14 000,00 сом в месяц с ноября 2026»; с
+ * прошлого или текущего месяца — «(задним числом)» (доработки 10.12.2026, блок 2, пункт 8).
+ */
 function tariffAddedText(t: Translate, v: unknown): string {
   if (typeof v !== 'object' || v === null) return '';
-  const x = v as { amount?: unknown; period?: unknown; validFrom?: unknown };
+  const x = v as { amount?: unknown; period?: unknown; validFrom?: unknown; back?: unknown };
   if (typeof x.amount !== 'number' || typeof x.validFrom !== 'string') return '';
-  return t('fee.hist.tariff', {
+  const text = t('fee.hist.tariff', {
     amount: formatSomWithUnit(x.amount),
     per: t(x.period === 'Y' ? 'fee.tariffs.per_year' : 'fee.tariffs.per_month'),
     month: monthLabelGen(x.validFrom.slice(0, 7)),
   });
+  return x.back === true ? t('fee.hist.back', { text }) : text;
 }
 
 /** Значение ставки в истории: сумма, периодичность, месяц и — у первой ставки — правило первого месяца. */
@@ -145,6 +149,8 @@ function tariffValue(v: unknown) {
 function tariffChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): string | null {
   const per = (p: 'M' | 'Y') => t(p === 'Y' ? 'fee.tariffs.per_year' : 'fee.tariffs.per_month');
   const reason = e.reason ?? '';
+  const rate = rateChangeText(t, e);
+  if (rate) return rate;
   const deleted = tariffValue(e.changes.find((c) => c.field === 'tariffDeleted')?.from);
   if (deleted) {
     return t('fee.hist.tariff_deleted', {
@@ -154,11 +160,19 @@ function tariffChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): s
       reason,
     });
   }
+  const parts = tariffEditParts(t, e);
+  if (!parts) return null;
+  return t('fee.hist.tariff_edited', { changes: parts.join('; '), reason });
+}
+
+/** Что изменено в ставке: «сумма … → …», «периодичность: …», «действует с … → с …», первый месяц. */
+function tariffEditParts(t: Translate, e: Pick<Entry, 'changes'>): string[] | null {
+  const per = (p: 'M' | 'Y') => t(p === 'Y' ? 'fee.tariffs.per_year' : 'fee.tariffs.per_month');
   const edited = e.changes.find((c) => c.field === 'tariffEdited');
   const from = tariffValue(edited?.from);
   const to = tariffValue(edited?.to);
   if (!from || !to) return null;
-  const parts = [
+  return [
     from.amount !== to.amount
       ? t('fee.hist.tedit.amount', {
           from: formatSomWithUnit(from.amount),
@@ -179,7 +193,37 @@ function tariffChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): s
         })
       : '',
   ].filter(Boolean);
-  return t('fee.hist.tariff_edited', { changes: parts.join('; '), reason });
+}
+
+/**
+ * Ставка из окна с «Что изменится» (доработки 10.12.2026, блок 2, пункт 8; прототип v202 `feeRateDlg`,
+ * `tariffEditDlg`): «Новая ставка 5 000 сом в месяц с ноября 2026 (задним числом). Причина: …. Долг за
+ * обслуживание: 0 → 10 000 сом», с галочкой «Начислить и за месяцы до заведения» — её строкой; null — запись
+ * без долга «было → стало» (сделана до 10.12.2026).
+ */
+function rateChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): string | null {
+  const debt = e.changes.find((c) => c.field === 'feeDebt');
+  if (!debt || typeof debt.from !== 'number' || typeof debt.to !== 'number') return null;
+  const added = e.changes.find((c) => c.field === 'tariffAdded');
+  const pre = e.changes.find((c) => c.field === 'feeFromStart');
+  const preText =
+    pre?.to === false
+      ? t('fee.hist.from_start_off')
+      : typeof pre?.to === 'string'
+        ? t('fee.hist.from_start_on', { month: monthLabelGen(pre.to.slice(0, 7)) })
+        : '';
+  let text: string;
+  if (added) text = [tariffAddedText(t, added.to), preText].filter(Boolean).join('; ');
+  else {
+    const parts = [...(tariffEditParts(t, e) ?? []), preText].filter(Boolean);
+    text = t('fee.hist.tariff_edited_short', { changes: parts.join('; ') });
+  }
+  if (e.reason) text = t('fee.hist.reason', { text, reason: e.reason });
+  return t('fee.hist.debt', {
+    text,
+    from: formatSomWithUnit(debt.from),
+    to: formatSomWithUnit(debt.to),
+  });
 }
 
 /** Распределение по месяцам из истории: `[{ month, amount }]`, лишнее отброшено. */

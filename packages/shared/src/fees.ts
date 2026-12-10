@@ -1,4 +1,5 @@
 import {
+  FEE_MONTH_MARKS,
   FIRST_MONTH_MODES,
   MONEY_AMOUNT_MAX,
   MONEY_NOTE_MAX,
@@ -40,21 +41,37 @@ const FeeMonthItem = z.object({
   got: Tyiyn,
   due: IsoDate,
   status: z.enum(['unpaid', 'partial', 'paid']),
-  /** Срок оплаты прошёл, а оплачено не всё. */
+  /** Срок оплаты прошёл, а оплачено не всё (досчитанная часть со своим сроком не в счёт). */
   overdue: z.boolean(),
+  /** Отметка месяца: «Без обслуживания», «своя сумма»; null — по ставке (доработки 10.12.2026, блок 3). */
+  mark: z.enum(FEE_MONTH_MARKS).nullable(),
+  /** Долг месяца, срок которого наступил: красный. */
+  over: Tyiyn,
+  /** Досчитано задним числом, срок впереди: в долге, но не красное (доработки 10.12.2026, блок 2, п. 6). */
+  soon: Tyiyn,
+  /** Срок оплаты досчитанной части; null — её нет. */
+  soonDue: IsoDate.nullable(),
 });
 
 const AllocationItem = z.object({ month: Month, amount: Tyiyn });
 
-/** Окно «Новая ставка обслуживания»: что подставить и с какого месяца можно. */
+/**
+ * Окно «Новая ставка обслуживания» и «Стоимость обслуживания: <контрагент>» (доработки 10.12.2026, блок 1,
+ * пункт 1; блок 2): что подставить, с какого месяца можно, есть ли галочка «Начислить и за месяцы до
+ * заведения в программе».
+ */
 export const TariffForm = z.object({
-  /** Действующая ставка; null — ставки нет, поле пустое. */
+  /** Действующая (иначе последняя) ставка; null — ставки нет, поле пустое. */
   amount: Tyiyn.nullable(),
   period: z.enum(TARIFF_PERIODS),
   from: Month,
+  /** Первый месяц начислений без галочки (с галочкой — `startMonth`). */
   minFrom: Month,
-  note: z.string(),
-  /** Ставка уже есть: новая — только со следующего месяца. */
+  /** Начало обслуживания раньше месяца заведения, галочки ещё нет: она есть в окне. */
+  early: z.boolean(),
+  /** Месяц начала обслуживания. */
+  startMonth: Month,
+  /** В журнале уже есть ставки. */
   hasTariff: z.boolean(),
 });
 export type TariffForm = z.infer<typeof TariffForm>;
@@ -72,13 +89,20 @@ export const ContractorFees = z.object({
     startDate: IsoDate,
     /** Правило первого неполного месяца — для окна «Изменить ставку». */
     firstMonth: z.enum(FIRST_MONTH_MODES),
+    /** День, когда контрагента завели в программе (по Бишкеку). */
+    createdOn: IsoDate,
+    /** Галочка «Начислять и за месяцы до заведения в программе» (доработки 10.12.2026, блок 2, п. 3). */
+    fromStart: z.boolean(),
     version: RecordVersion,
   }),
   /** Действующая ставка; null — ставки нет. */
   current: z.object({ amount: Tyiyn, period: z.enum(TARIFF_PERIODS), from: Month }).nullable(),
   /** Начисления по месяцам от старых к новым. */
   months: z.array(FeeMonthItem),
+  /** Просроченный долг: красный, «Должники», напоминания. */
   debt: Tyiyn,
+  /** Досчитано задним числом, срок впереди: в долге, но не красное. */
+  soon: Tyiyn,
   advance: Tyiyn,
   /** Оплаты — последние 24, от новых к старым. */
   payments: z.array(
@@ -117,6 +141,8 @@ export const ContractorFees = z.object({
       firstMonthEditable: z.boolean(),
       /** Есть кнопка «Удалить ставку»: ставка ещё не начала действовать и в журнале не одна. */
       deletable: z.boolean(),
+      /** В окне есть галочка «Начислять и за месяцы до заведения» (первая ставка, галочка стоит). */
+      fromStartEditable: z.boolean(),
     }),
   ),
   /** «Принять оплату за обслуживание»: права «Видеть плату» и «Менять журнал тарифов», есть начисления. */
@@ -132,16 +158,35 @@ export const ContractorFees = z.object({
 });
 export type ContractorFees = z.infer<typeof ContractorFees>;
 
-/** «Новая ставка обслуживания»: сумма, «в месяц» или «в год», с какого месяца, примечание. */
+/** Месяц не раньше 2000 года: месяц всегда дата базы (года 0000 в ней нет). */
+const DbMonth = Month.refine((m) => m >= '2000-01', 'Месяц — ГГГГ-ММ');
+
+/**
+ * «Новая ставка обслуживания» и «Стоимость обслуживания» из списка (доработки 10.12.2026, блок 1, пункт 1;
+ * блок 2): сумма, «в месяц» или «в год», с какого месяца (любого месяца начислений), причина — обязательна для
+ * прошлого и текущего месяца и при правке ставки этого месяца, галочка «Начислить и за месяцы до заведения».
+ * `list` — окно открыто из списка контрагентов (примечание записи по умолчанию).
+ */
 export const TariffRequest = z.strictObject({
   amount: Amount,
   period: z.enum(TARIFF_PERIODS),
-  from: Month,
-  note: z.string().max(MONEY_NOTE_MAX).default(''),
+  from: DbMonth,
+  reason: z.string().trim().max(Math.min(OP_REASON_MAX, MONEY_NOTE_MAX)).default(''),
+  fromStart: z.boolean().default(false),
+  list: z.boolean().default(false),
 });
 export type TariffRequest = z.input<typeof TariffRequest>;
 
-export const TariffSaved = z.object({ id: Uuid });
+/**
+ * Ставка записана: id записи журнала; `edited` — на этот месяц ставка уже была, она изменена; `changed` —
+ * что-то изменилось (иначе «Изменений нет»); на сколько изменился долг (просроченный и досчитанный вместе).
+ */
+export const TariffSaved = z.object({
+  id: Uuid,
+  edited: z.boolean(),
+  changed: z.boolean(),
+  debtDelta: Tyiyn,
+});
 export type TariffSaved = z.infer<typeof TariffSaved>;
 
 /**
@@ -152,8 +197,10 @@ export const TariffEditRequest = z.strictObject({
   amount: Amount,
   period: z.enum(TARIFF_PERIODS),
   // Нижняя граница — чтобы месяц всегда был датой базы (года 0000 в ней нет).
-  from: Month.refine((m) => m >= '2000-01', 'Месяц — ГГГГ-ММ'),
+  from: DbMonth,
   firstMonth: z.enum(FIRST_MONTH_MODES).optional(),
+  /** false — снять галочку «Начислять и за месяцы до заведения» (только у первой ставки, блок 2, п. 3). */
+  fromStart: z.boolean().optional(),
   reason: z.string().trim().min(1, 'Укажите причину').max(OP_REASON_MAX),
   version: RecordVersion,
 });
@@ -169,6 +216,64 @@ export const TariffDeleteRequest = z.strictObject({
   version: RecordVersion,
 });
 export type TariffDeleteRequest = z.input<typeof TariffDeleteRequest>;
+
+/** Правка для «Что изменится» (`FeeChange` домена; доработки 10.12.2026, блок 2, пункт 2; блок 3). */
+const FeeChangeItem = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('tariff'),
+    amount: Amount,
+    period: z.enum(TARIFF_PERIODS),
+    from: DbMonth,
+    fromStart: z.boolean().optional(),
+  }),
+  z.strictObject({
+    type: z.literal('tariffEdit'),
+    was: DbMonth,
+    amount: Amount,
+    period: z.enum(TARIFF_PERIODS),
+    from: DbMonth,
+  }),
+  z.strictObject({ type: z.literal('fromStart'), on: z.boolean() }),
+  z.strictObject({ type: z.literal('off'), month: DbMonth, on: z.boolean() }),
+  z.strictObject({ type: z.literal('own'), month: DbMonth, amount: Amount.nullable() }),
+  z.strictObject({ type: z.literal('firstMonth'), mode: z.enum(FIRST_MONTH_MODES) }),
+]);
+
+/** Правок в одном расчёте — не больше (окно ставки — до двух). */
+export const FEE_IMPACT_CHANGES_MAX = 4;
+
+/** «Что изменится» окна контрагента: что меняется. */
+export const FeeImpactRequest = z.strictObject({
+  changes: z.array(FeeChangeItem).min(1).max(FEE_IMPACT_CHANGES_MAX),
+});
+export type FeeImpactRequest = z.input<typeof FeeImpactRequest>;
+
+/**
+ * «Что изменится» (прототип v202 `feeImpactHtml`): по каждому месяцу, где начисление меняется, — было,
+ * станет, оплачено; долг (просроченный и досчитанный) и аванс до и после; срок добавленных сумм; у ставки —
+ * до какого месяца она действует и какие месяцы (своя сумма, без обслуживания) не пересчитываются.
+ */
+export const FeeImpactResult = z.object({
+  rows: z.array(
+    z.object({ month: Month, before: Tyiyn, after: Tyiyn, paid: Tyiyn, late: z.boolean() }),
+  ),
+  debtBefore: Tyiyn,
+  debtAfter: Tyiyn,
+  advanceBefore: Tyiyn,
+  advanceAfter: Tyiyn,
+  lateDue: IsoDate.nullable(),
+  /** Ставка с месяца `from` действует по `to`; дальше — ставка `next`. null — правка не ставки. */
+  span: z
+    .object({
+      from: Month,
+      to: Month.nullable(),
+      next: z.object({ amount: Tyiyn, period: z.enum(TARIFF_PERIODS), from: Month }).nullable(),
+    })
+    .nullable(),
+  /** Месяцы со своей суммой и без обслуживания в диапазоне ставки — не пересчитываются. */
+  kept: z.array(z.object({ month: Month, kind: z.enum(FEE_MONTH_MARKS) })),
+});
+export type FeeImpactResult = z.infer<typeof FeeImpactResult>;
 
 /** Окно «Принять оплату за обслуживание». */
 export const FeePaymentForm = z.object({

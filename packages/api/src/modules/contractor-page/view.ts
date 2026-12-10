@@ -198,7 +198,9 @@ export async function contractorPageBody(
       feeBody = {
         tariff: tariff ? { amount: tariff.amount, period: tariff.period } : null,
         feeDay: found.subject.feeDay,
-        debt: fees.debt,
+        // К оплате — вместе с досчитанным задним числом до его срока (прототип v202 `cp-page.js`:
+        // `c.feeDebt + c.feeSoon`; доработки 10.12.2026, блок 2, пункты 6 и 9).
+        debt: fees.debt + fees.soon,
         paidTill: pageFeePaidTill(fees.months),
         months: fees.months
           .filter((m) => m.charge > 0 || m.paid > 0)

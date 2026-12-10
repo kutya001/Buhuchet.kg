@@ -146,6 +146,7 @@ function rowBody(r: ContractorRow, fee: boolean, service: RowService): Contracto
     ...r,
     tariff: fee ? r.tariff : null,
     feeDebt: fee ? r.feeDebt : null,
+    feeSoon: fee ? r.feeSoon : null,
     feeCharged: fee ? r.feeCharged : null,
     free: r.free,
     service,

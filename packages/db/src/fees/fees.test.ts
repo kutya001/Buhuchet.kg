@@ -287,36 +287,90 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание:
     await expect(pay(cpB, { amount: som(1_000) })).rejects.toThrow();
   });
 
-  it('новая ставка: с будущего месяца, не дважды в месяц, история', async () => {
-    const add = (from: string, amount = som(35_000)) =>
+  it('новая ставка с любого месяца (доработки 10.12.2026, блок 2): правка ставки месяца, пересчёт, срок досчитанного, история', async () => {
+    const add = (from: string, amount = som(35_000), reason = '') =>
       inA((tx) =>
         addTariff(
           tx,
           cpDebt,
-          { amount, period: 'M', from, note: '' },
+          { amount, period: 'M', from, reason, note: reason, fromStart: false },
           { today: TODAY, scope: undefined },
         ),
       );
-    await add('2026-11');
-    await expect(add('2026-11')).rejects.toEqual(refused('tariff_month_taken'));
-    await expect(add('2026-09')).rejects.toEqual(refused('tariff_month_past'));
-    const v = (await view(cpDebt))!;
-    expect(v.tariffs.map((x) => [x.from, x.amount / 100])).toEqual([
-      ['2026-07', 30_000],
-      ['2026-11', 35_000],
-    ]);
-    // Прошлые начисления не пересчитываются.
-    expect(v.fees.debt).toBe(som(120_000));
-    const hist = await inA((tx) => readHistory(tx, 'contractor', cpDebt));
-    expect(hist.at(-1)!.changes).toEqual([
+    const last = async () => (await inA((tx) => readHistory(tx, 'contractor', cpDebt))).at(-1)!;
+    // Будущий месяц — без причины; прошлые начисления не меняются.
+    const first = await add('2026-11');
+    expect(first).toMatchObject({ edited: false, changed: true, debtDelta: 0 });
+    expect((await last()).changes).toEqual([
       {
         field: 'tariffAdded',
         to: { amount: som(35_000), period: 'M', validFrom: '2026-11-01', note: '' },
       },
+      { field: 'feeDebt', from: som(120_000), to: som(120_000) },
+    ]);
+    // Тот же месяц и сумма — «Изменений нет»; другая сумма — правка этой ставки, с причиной.
+    expect(await add('2026-11', som(35_000), 'та же')).toEqual({
+      id: first.id,
+      edited: true,
+      changed: false,
+      debtDelta: 0,
+    });
+    await expect(add('2026-11', som(36_000))).rejects.toEqual(
+      refused('tariff_reason_required', 400),
+    );
+    expect(await add('2026-11', som(36_000), 'договорились')).toMatchObject({
+      id: first.id,
+      edited: true,
+      changed: true,
+    });
+    // Раньше первого месяца начислений — нельзя.
+    await expect(add('2026-06', som(30_000), 'x')).rejects.toEqual(
+      refused('tariff_month_early', 400),
+    );
+    // С прошлого месяца — с причиной: сентябрь и октябрь 30 000 → 33 000, разница 6 000 — досчитана задним
+    // числом со сроком ближайшего дня оплаты (15.11.2026): в долге, но не просрочена.
+    await expect(add('2026-09', som(33_000))).rejects.toEqual(
+      refused('tariff_reason_required', 400),
+    );
+    expect(await add('2026-09', som(33_000), 'ставку подняли с сентября')).toMatchObject({
+      edited: false,
+      changed: true,
+      debtDelta: som(6_000),
+    });
+    const v = (await view(cpDebt))!;
+    expect(v.tariffs.map((x) => [x.from, x.amount / 100, !!x.edited])).toEqual([
+      ['2026-07', 30_000, false],
+      ['2026-09', 33_000, false],
+      ['2026-11', 36_000, true],
+    ]);
+    expect([v.fees.debt, v.fees.soon]).toEqual([som(120_000), som(6_000)]);
+    expect(v.subject.late).toEqual([
+      { month: '2026-09', amount: som(3_000), due: '2026-11-15' },
+      { month: '2026-10', amount: som(3_000), due: '2026-11-15' },
+    ]);
+    const hist = await last();
+    expect(hist.reason).toBe('ставку подняли с сентября');
+    expect(hist.changes).toEqual([
+      {
+        field: 'tariffAdded',
+        to: {
+          amount: som(33_000),
+          period: 'M',
+          validFrom: '2026-09-01',
+          note: 'ставку подняли с сентября',
+          back: true,
+        },
+      },
+      { field: 'feeDebt', from: som(120_000), to: som(126_000) },
     ]);
     await expect(
       inA((tx) =>
-        addTariff(tx, cpOne, { amount: som(1), period: 'M', from: '2026-11', note: '' }, ctx),
+        addTariff(
+          tx,
+          cpOne,
+          { amount: som(1), period: 'M', from: '2026-11', reason: '', note: '', fromStart: false },
+          ctx,
+        ),
       ),
     ).rejects.toEqual(refused('tariff_oneoff', 409));
   });
@@ -400,8 +454,10 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание:
     const debtOf = (id: string) => page.rows.find((r) => r.id === id)!.feeDebt;
     expect(debtOf(cpPay)).toBe(0);
     expect(debtOf(cpDebt)).toBe(som(120_000));
+    // Досчитанное задним числом (ставка с сентября выше) — отдельно; в столбце и итоге — вместе с долгом.
+    expect(page.rows.find((r) => r.id === cpDebt)!.feeSoon).toBe(som(6_000));
     expect(debtOf(cpOne)).toBe(0);
-    expect(page.totals.debt).toBe(som(120_000) + som(30_000) * 4);
+    expect(page.totals.debt).toBe(som(126_000) + som(30_000) * 4);
     const debtors = await inA((tx) =>
       listContractorsPage(tx, query(), listOptions({ tab: 'debtors' })),
     );

@@ -2,8 +2,10 @@
 
 import {
   ContractorFees,
+  FeeImpactResult,
   FeePaymentForm,
   FeeReminder,
+  type FeeImpactRequest,
   type FeePaymentRequest,
   type TariffDeleteRequest,
   type TariffEditRequest,
@@ -56,6 +58,22 @@ export const feeReminderQuery = (id: string) =>
     staleTime: 0,
   });
 
+/**
+ * «Что изменится» (доработки 10.12.2026, блок 2, пункт 2; блок 3): расчёт сервера по правке окна. Ключ —
+ * сама правка; данные контрагента меняются — после сохранения перечитывается весь ключ `fees`.
+ */
+export const feeImpactQuery = (id: string, json: FeeImpactRequest) =>
+  queryOptions({
+    queryKey: ['fees', 'impact', id, JSON.stringify(json)],
+    queryFn: async () => {
+      const res = await api.api.contractors[':id']['fee-impact'].$post({ param: { id }, json });
+      if (!res.ok) throw await apiFailure(res);
+      return FeeImpactResult.parse(await res.json());
+    },
+    staleTime: 0,
+    retry: false,
+  });
+
 /** Перечитать всё, что меняет плата за обслуживание. */
 export function useFeesRefresh() {
   const client = useQueryClient();
@@ -66,7 +84,10 @@ export function useFeesRefresh() {
   }, [client, money]);
 }
 
-/** «Добавить в журнал»: новая ставка обслуживания. */
+/**
+ * «Сохранить» в окне ставки: новая ставка или правка ставки этого месяца; ответ — изменилось ли что-то и
+ * на сколько изменился долг.
+ */
 export function addTariff(id: string, json: TariffRequest) {
   return callApi(() => api.api.contractors[':id'].tariffs.$post({ param: { id }, json }));
 }

@@ -10,11 +10,13 @@ import {
   ContractorTabCounts,
   FeePaymentForm,
   FeePaymentSaved,
+  FeeImpactResult,
   FeeReminder,
   FileManagerList,
   FileUploadTicket,
   ReceiptForm,
   ReceiptSaved,
+  TariffSaved,
 } from '@buhuchet/shared';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -256,28 +258,87 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     expect((await failure(res)).code).toBe('fee_not_accepted');
   });
 
-  it('новая ставка: со следующего месяца, право «Менять журнал тарифов»', async () => {
-    const post = (cookie: string, from: string) =>
+  it('новая ставка с любого месяца (доработки 10.12.2026, блок 2): причина, правка ставки этого месяца, право «Менять журнал тарифов»', async () => {
+    const post = (cookie: string, from: string, patch: Record<string, unknown> = {}) =>
       call('POST', `/api/contractors/${cpDebt}/tariffs`, cookie, {
         amount: som(35_000),
         period: 'M',
         from,
-        note: 'Повышение с ноября',
+        ...patch,
       });
+    const saved = async (res: Response) =>
+      TariffSaved.parse(await (await expectStatus(res, 201)).json());
+    // Текущий месяц — только с причиной; поле прежнего окна «Примечание» не принимается.
     expect((await failure(await expectStatus(await post(owner, '2026-10'), 400))).code).toBe(
-      'tariff_month_current',
+      'tariff_reason_required',
     );
+    await expectStatus(await post(owner, '2026-11', { note: 'x' }), 400);
     await expectStatus(await post(acc, '2026-11'), 403);
-    await expectStatus(await post(chief, '2026-11'), 201);
-    expect((await failure(await expectStatus(await post(owner, '2026-11'), 400))).code).toBe(
-      'tariff_month_taken',
-    );
+    const first = await saved(await post(chief, '2026-11'));
+    expect(first).toMatchObject({ edited: false, changed: true, debtDelta: 0 });
+    // Тот же месяц — правка этой ставки, с причиной; вторая на месяц не добавляется.
+    expect(
+      (
+        await failure(
+          await expectStatus(await post(owner, '2026-11', { amount: som(36_000) }), 400),
+        )
+      ).code,
+    ).toBe('tariff_reason_required');
+    expect(
+      await saved(await post(owner, '2026-11', { amount: som(36_000), reason: 'договорились' })),
+    ).toMatchObject({ id: first.id, edited: true, changed: true });
+    // Из списка контрагентов без причины — примечание по умолчанию.
+    await saved(await post(owner, '2026-12', { amount: som(36_000), list: true }));
     const v = await fees(owner, cpDebt);
-    expect(v.tariffs.map((x) => [x.from, x.amount, x.note])).toEqual([
-      ['2026-11', som(35_000), 'Повышение с ноября'],
-      ['2026-07', som(30_000), ''],
+    expect(v.tariffs.map((x) => [x.from, x.amount, x.note, !!x.edited])).toEqual([
+      ['2026-12', som(36_000), 'Указана в списке контрагентов', false],
+      ['2026-11', som(36_000), '', true],
+      ['2026-07', som(30_000), '', false],
     ]);
-    expect(v.debt).toBe(som(120_000));
+    expect([v.debt, v.soon]).toEqual([som(120_000), 0]);
+    expect(v.tariffForm).toMatchObject({ minFrom: '2026-07', early: false, hasTariff: true });
+    await expectStatus(
+      await call('POST', `/api/contractors/${cpDebt}/tariffs/${v.tariffs[0]!.id}/delete`, owner, {
+        reason: 'лишняя',
+        version: v.tariffs[0]!.version,
+      }),
+      200,
+    );
+  });
+
+  it('«Что изменится» (доработки 10.12.2026, блок 2, пункт 2): расчёт без записи, права, область и организация', async () => {
+    const body = {
+      changes: [{ type: 'tariff', amount: som(33_000), period: 'M', from: '2026-09' }],
+    };
+    const impact = (cookie: string, payload: unknown = body, cp = cpDebt) =>
+      call('POST', `/api/contractors/${cp}/fee-impact`, cookie, payload);
+    const r = FeeImpactResult.parse(await (await expectStatus(await impact(owner), 200)).json());
+    expect(r.rows.map((x) => [x.month, x.before, x.after, x.late])).toEqual([
+      ['2026-09', som(30_000), som(33_000), true],
+      ['2026-10', som(30_000), som(33_000), true],
+    ]);
+    expect([r.debtBefore, r.debtAfter, r.lateDue]).toEqual([
+      som(120_000),
+      som(126_000),
+      '2026-11-15',
+    ]);
+    expect(r.span).toEqual({
+      from: '2026-09',
+      to: '2026-10',
+      next: { amount: som(36_000), period: 'M', from: '2026-11' },
+    });
+    // Ничего не записано.
+    expect((await fees(owner, cpDebt)).tariffs).toHaveLength(2);
+    await expectStatus(await impact(acc), 403);
+    await expectStatus(await impact(ownerB), 404);
+    await expectStatus(await impact(owner, { changes: [] }), 400);
+    await expectStatus(await impact(owner, { changes: [{ type: 'drop', month: '2026-09' }] }), 400);
+    await features({ ...ALL_ON, fee: false });
+    try {
+      await expectStatus(await impact(owner), 403);
+    } finally {
+      await features(ALL_ON);
+    }
   });
 
   it('напоминание в WhatsApp: текст по шаблону, нажатие — в историю', async () => {

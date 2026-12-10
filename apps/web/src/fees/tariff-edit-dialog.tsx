@@ -15,17 +15,19 @@ import {
 import { TariffEdited, type ContractorFees } from '@buhuchet/shared';
 import {
   buttonClass,
+  CheckRow,
   Field,
   FormGrid,
+  Hint,
   Icon,
   inputClass,
   Modal,
   MonthInput,
-  Note,
   useToast,
 } from '@buhuchet/ui';
 import { useId, useState } from 'react';
 import { useErrorText, useT } from '../l10n/provider';
+import { FeeImpactBox, useFeeImpact } from './fee-impact';
 import { deleteTariff, editTariff } from './fees-data';
 import { tariffGone, tariffSavedText } from './tariff-edit';
 
@@ -33,8 +35,10 @@ import { tariffGone, tariffSavedText } from './tariff-edit';
  * «Изменить ставку обслуживания» (прототип v86 modules/contractor-card.js `tariffEditDlg`;
  * docs/deviations.md п. О-78): сумма, периодичность, месяц «действует с» и — у первой ставки неполного
  * месяца — правило первого месяца; причина обязательна. Ставку, которая ещё не начала действовать,
- * можно удалить. Правила — домен (`tariffEditProblems`, `tariffEditChanges`), сервер проверяет их ещё
- * раз вместе с правом, областью и версией записи.
+ * можно удалить. У первой ставки контрагента с галочкой «Начислять и за месяцы до заведения в программе» её
+ * можно снять; под полями — «Что изменится» (доработки 10.12.2026, блок 2, пункты 2, 3; прототип v202).
+ * Правила — домен (`tariffEditProblems`, `tariffEditChanges`), сервер проверяет их ещё раз вместе с правом,
+ * областью и версией записи.
  */
 
 export type TariffRow = ContractorFees['tariffs'][number];
@@ -65,9 +69,29 @@ export function TariffEditDialog({
   const [period, setPeriod] = useState<TariffPeriod>(tariff.period);
   const [from, setFrom] = useState<string>(tariff.from);
   const [first, setFirst] = useState<FirstMonthMode>(cp.firstMonth);
+  const [pre, setPre] = useState(true);
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
+
+  const sumNow = parseSom(amount);
+  const impact = useFeeImpact(
+    cp.id,
+    sumNow !== null &&
+      sumNow >= 0 &&
+      from &&
+      !fees.tariffs.some((x) => x.id !== tariff.id && x.from === from)
+      ? {
+          changes: [
+            { type: 'tariffEdit', was: tariff.from, amount: sumNow, period, from },
+            ...(tariff.firstMonthEditable ? [{ type: 'firstMonth' as const, mode: first }] : []),
+            ...(tariff.fromStartEditable && !pre
+              ? [{ type: 'fromStart' as const, on: false }]
+              : []),
+          ],
+        }
+      : null,
+  );
 
   const problemText = (problem: TariffEditProblem | undefined) =>
     problem
@@ -97,6 +121,7 @@ export function TariffEditDialog({
       period,
       from: from || null,
       firstMonth: tariff.firstMonthEditable ? first : undefined,
+      fromStart: tariff.fromStartEditable ? pre : undefined,
       reason,
     };
     const problems = tariffEditProblems(fees.tariffs, tariff, edit, cp.startDate);
@@ -107,7 +132,7 @@ export function TariffEditDialog({
         reason: problemText(problems.reason),
       });
     }
-    if (!tariffEditChanges(tariff, edit, cp.firstMonth).length) {
+    if (!tariffEditChanges(tariff, edit, cp.firstMonth, cp.fromStart).length) {
       onClose();
       return void toast(t('fee.tedit.none'));
     }
@@ -117,6 +142,7 @@ export function TariffEditDialog({
       period,
       from,
       ...(tariff.firstMonthEditable ? { firstMonth: first } : {}),
+      ...(tariff.fromStartEditable ? { fromStart: pre } : {}),
       reason,
       version: tariff.version,
     });
@@ -254,6 +280,21 @@ export function TariffEditDialog({
           ) : (
             <div />
           )}
+          {tariff.fromStartEditable ? (
+            <div className="col-span-full">
+              <CheckRow
+                kind="check"
+                checked={pre}
+                onChange={setPre}
+                data-fee-tedit-pre=""
+                label={t('fee.tedit.pre', { month: monthLabelGen(cp.startDate.slice(0, 7)) })}
+              >
+                <Hint>
+                  {t('fee.tedit.pre_hint', { month: monthLabelGen(cp.createdOn.slice(0, 7)) })}
+                </Hint>
+              </CheckRow>
+            </div>
+          ) : null}
           <Field
             id={`${id}-reason`}
             label={t('fee.tedit.reason')}
@@ -278,7 +319,7 @@ export function TariffEditDialog({
             )}
           </Field>
         </FormGrid>
-        <Note tone="warn">{t('fee.tedit.warn')}</Note>
+        <FeeImpactBox impact={impact.data} failed={impact.isError} />
       </div>
     </Modal>
   );

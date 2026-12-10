@@ -5,6 +5,7 @@ import {
   createFeePayment,
   deleteTariff,
   editTariff,
+  feeImpactOf,
   feePaymentFormOf,
   feeSubject,
   feeToOptions,
@@ -21,6 +22,7 @@ import {
   feeWhatsAppText,
   firstMonthEditable,
   formatPhone,
+  fromStartEditable,
   hasPermission,
   isFirstTariff,
   tariffDefaults,
@@ -29,6 +31,8 @@ import {
 import {
   ContractorFees,
   FeeContractorParam,
+  FeeImpactRequest,
+  FeeImpactResult,
   FeePaymentForm,
   FeePaymentRequest,
   FeePaymentSaved,
@@ -102,7 +106,6 @@ export function contractorFeesHandler(
     const { id } = c.req.valid('param');
     const subject = subjectOf(c);
     const today = todayOf(deps);
-    const t = await translateOf(deps);
     const view = await inFee(deps, c, (tx) =>
       contractorFeeView(tx, id, { today, scope: scopeSqlOf(subject) }),
     );
@@ -114,7 +117,7 @@ export function contractorFeesHandler(
     const payments = [...view.payments].sort((a, b) =>
       a.date === b.date ? b.createdAt.getTime() - a.createdAt.getTime() : a.date < b.date ? 1 : -1,
     );
-    const defaults = canTariff ? tariffDefaults(cp.tariffs, today, t) : null;
+    const defaults = canTariff ? tariffDefaults(cp, today) : null;
     // «Изменить ставку» у архивного в прототипе нет (`can('tariff')&&!c.archived`).
     const canEditTariff = canTariff && !cp.archived;
     const out: ContractorFees = {
@@ -126,10 +129,12 @@ export function contractorFeesHandler(
         feeDay: cp.feeDay,
         startDate: cp.start,
         firstMonth: cp.firstMonth,
+        createdOn: cp.createdOn,
+        fromStart: cp.fromStart ?? false,
         version: cp.version,
       },
       current: view.current,
-      // Поля месяца — по схеме ответа: отметки и досчитанное (доработки 10.12.2026) экран получит в этапе 1.
+      // Поля месяца — по схеме ответа, с отметкой и досчитанным задним числом (доработки 10.12.2026).
       months: fees.months.map((m) => ({
         month: m.month,
         charge: m.charge,
@@ -139,8 +144,13 @@ export function contractorFeesHandler(
         due: m.due,
         status: m.status,
         overdue: m.overdue,
+        mark: m.mark,
+        over: m.over,
+        soon: m.soon,
+        soonDue: m.soonDue,
       })),
       debt: fees.debt,
+      soon: fees.soon,
       advance: fees.advance,
       payments: payments.slice(0, PAYMENTS_SHOWN).map((p) => ({
         id: p.id,
@@ -169,6 +179,7 @@ export function contractorFeesHandler(
         first: isFirstTariff(view.tariffs, x.id),
         firstMonthEditable: firstMonthEditable(view.tariffs, x, cp.start),
         deletable: tariffDeletable(view.tariffs, x, today),
+        fromStartEditable: fromStartEditable(view.tariffs, x, cp.fromStart),
       })),
       canAccept: view.canAccept && tariffRight,
       canTariff,
@@ -190,7 +201,8 @@ export const addTariffRoute = createRoute({
   responses: {
     201: { description: 'Ставка добавлена в журнал', content: json(TariffSaved) },
     400: {
-      description: 'Нет суммы или месяца; месяц прошлый, текущий при уже заданной ставке или занят',
+      description:
+        'Нет суммы или месяца; месяц раньше первого месяца начислений; нет причины для прошлого или текущего месяца либо правки ставки этого месяца',
       content: error,
     },
     401: unauthorized,
@@ -201,23 +213,95 @@ export const addTariffRoute = createRoute({
 });
 
 /**
- * «Добавить в журнал» (прототип `tariffDlg`): запись журнала не меняется и не удаляется; прошлые
- * начисления не пересчитываются.
+ * «Сохранить» в окне ставки (доработки 10.12.2026, блок 1, пункт 1; блок 2; прототип v202 `feeRateDlg`): с
+ * любого месяца начислений, на занятый месяц — правка той ставки; прошлые начисления пересчитываются,
+ * записанные оплаты не меняются. Примечание новой записи — причина, иначе из списка контрагентов —
+ * «Указана в списке контрагентов».
  */
 export function addTariffHandler(deps: ApiDeps): RouteHandler<typeof addTariffRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
     const input = c.req.valid('json');
     const subject = subjectOf(c);
+    const t = await translateOf(deps);
+    const reason = input.reason ?? '';
     const saved = await inFee(deps, c, (tx) =>
       addTariff(
         tx,
         id,
-        { amount: input.amount, period: input.period, from: input.from, note: input.note ?? '' },
+        {
+          amount: input.amount,
+          period: input.period,
+          from: input.from,
+          reason,
+          note: reason || (input.list ? t('fee.tariff.note_list') : ''),
+          fromStart: input.fromStart ?? false,
+        },
         { today: todayOf(deps), scope: scopeSqlOf(subject) },
       ),
     );
     return c.json(saved, 201);
+  };
+}
+
+export const feeImpactRoute = createRoute({
+  method: 'post',
+  path: '/contractors/{id}/fee-impact',
+  tags: ['fees'],
+  summary: '«Что изменится»: начисления, долг и аванс до и после правки платы за обслуживание',
+  middleware: [requirePermission('fee'), requirePermission('tariff')] as const,
+  request: { params: FeeContractorParam, body: body(FeeImpactRequest) },
+  responses: {
+    200: {
+      description: 'По месяцам «было → станет», долг и аванс до и после, срок добавленных сумм',
+      content: json(FeeImpactResult),
+    },
+    400: { description: 'Неверная правка', content: error },
+    401: unauthorized,
+    403: { description: `${off}; нет права «Менять журнал тарифов»`, content: error },
+    404: notFound,
+  },
+});
+
+/**
+ * «Что изменится» (доработки 10.12.2026, блок 2, пункт 2; блок 3; прототип v202 `feeImpactHtml`): расчёт
+ * домена `feeImpact` по сохранённым данным контрагента в области; ничего не записывает. Суммы — только тому,
+ * у кого есть права «Видеть плату» и «Менять журнал тарифов» (блок 4, пункт 3).
+ */
+export function feeImpactHandler(deps: ApiDeps): RouteHandler<typeof feeImpactRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const { changes } = c.req.valid('json');
+    const subject = subjectOf(c);
+    const impact = await inFee(deps, c, (tx) =>
+      feeImpactOf(tx, id, changes, { today: todayOf(deps), scope: scopeSqlOf(subject) }),
+    );
+    if (!impact) contractorNotFound();
+    const out: FeeImpactResult = {
+      rows: impact.rows.map((r) => ({
+        month: r.month,
+        before: r.before,
+        after: r.after,
+        paid: r.paid,
+        late: r.late,
+      })),
+      debtBefore: impact.debtBefore,
+      debtAfter: impact.debtAfter,
+      advanceBefore: impact.advanceBefore,
+      advanceAfter: impact.advanceAfter,
+      lateDue: impact.lateDue,
+      span: impact.span && {
+        from: impact.span.from,
+        to: impact.span.to,
+        next: impact.span.next && {
+          amount: impact.span.next.amount,
+          period: impact.span.next.period,
+          from: impact.span.next.from,
+        },
+      },
+      kept: impact.kept.map((k) => ({ month: k.month, kind: k.kind })),
+    };
+    return c.json(out, 200);
   };
 }
 

@@ -261,6 +261,10 @@ const FEE_FIELDS: ReadonlySet<string> = new Set([
   'tariffAdded',
   'tariffEdited',
   'tariffDeleted',
+  // Ставка с прошлых месяцев (доработки 10.12.2026, блок 2): галочка «Начислить и за месяцы до заведения»
+  // и долг за обслуживание «было → стало».
+  'feeFromStart',
+  'feeDebt',
   'feeReminder',
   'feeTotal',
   'feeAllocations',

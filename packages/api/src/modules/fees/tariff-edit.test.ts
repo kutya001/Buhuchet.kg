@@ -171,8 +171,10 @@ describe.skipIf(!databaseAvailable())('Журнал тарифов: правка
       changed: true,
       debtDelta: som(129_839 - 120_000),
     });
+    // Доработки 10.12.2026 (блок 2, п. 4): прибавка к уже начисленным месяцам — с новым сроком, до него
+    // не просрочена (август — октябрь по 5 000); июль уменьшился и остаётся просроченным.
     const v = await fees(owner, cp);
-    expect(v.debt).toBe(som(129_839));
+    expect([v.debt, v.soon]).toEqual([som(114_839), som(15_000)]);
     expect(v.contractor.firstMonth).toBe('prorate');
     expect(v.contractor.version).toBe(before.contractor.version + 1);
     expect(v.months.map((m) => m.charge)).toEqual([
@@ -203,6 +205,8 @@ describe.skipIf(!databaseAvailable())('Журнал тарифов: правка
             firstMonth: 'prorate',
           },
         },
+        // Как в прототипе (`tariffEditDlg`): «Долг за обслуживание: было → стало» — в каждой записи.
+        { field: 'feeDebt', from: som(120_000), to: som(129_839) },
       ],
     });
   });
@@ -313,6 +317,7 @@ describe.skipIf(!databaseAvailable())('Журнал тарифов: правка
         from: { amount: som(40_000), period: 'M', validFrom: '2026-11-01' },
         to: { amount: som(400_000), period: 'Y', validFrom: '2026-12-01' },
       },
+      { field: 'feeDebt', from: som(129_839), to: som(129_839) },
     ]);
   });
 

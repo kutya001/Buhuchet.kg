@@ -11,15 +11,11 @@ import {
   formatSomWithUnit,
   monthLabel,
   parseSom,
-  tariffErrorCode,
-  tariffProblem,
   whatsAppLink,
-  type TariffPeriod,
 } from '@buhuchet/domain';
 import {
   FeePaymentSaved,
   isRecordChanged,
-  type ContractorFees,
   type FeePaymentEditForm,
   type FeePaymentForm,
   type FeeReminder,
@@ -33,7 +29,6 @@ import {
   MiniTable,
   Modal,
   MONO_CLASS,
-  MonthInput,
   Note,
   Pill,
   RecordChangedNotice,
@@ -60,7 +55,6 @@ import {
 } from './fee-pay-preset';
 import { useShell } from '../shell/context';
 import {
-  addTariff,
   createFeePayment,
   feePaymentFormQuery,
   feeReminderQuery,
@@ -92,154 +86,6 @@ function SectionTitle({ title, actions }: { title: string; actions?: ReactNode }
       <span className="flex-1">{title}</span>
       {actions}
     </h3>
-  );
-}
-
-/* ───────────── «Новая ставка обслуживания» ───────────── */
-
-/**
- * «Новая ставка обслуживания» (прототип `tariffDlg`): сумма (подставлена действующая), «в месяц» или
- * «в год», с какого месяца (если ставка уже есть — не раньше следующего), примечание «Повышение с …».
- * Внесённую запись журнала правит и удаляет окно «Изменить ставку обслуживания» (`tariff-edit-dialog.tsx`).
- */
-export function TariffDialog({
-  fees,
-  open,
-  onClose,
-  onDone,
-}: {
-  fees: ContractorFees;
-  open: boolean;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const t = useT();
-  const toast = useToast();
-  const errorText = useErrorText();
-  const id = useId();
-  const form = fees.tariffForm;
-  const [amount, setAmount] = useState(() =>
-    form?.amount != null ? formatSom(form.amount, 'auto') : '',
-  );
-  const [period, setPeriod] = useState<TariffPeriod>(form?.period ?? 'M');
-  const [from, setFrom] = useState(form?.from ?? '');
-  const [note, setNote] = useState(form?.note ?? '');
-  const [errors, setErrors] = useState<{ amount?: string; from?: string }>({});
-  const [busy, setBusy] = useState(false);
-
-  const save = async () => {
-    if (!form) return;
-    const sum = parseSom(amount);
-    const problem = tariffProblem(fees.tariffs, sum, from || null, todayBishkek());
-    if (problem) {
-      const text = t(`err.${tariffErrorCode(problem)}`);
-      return setErrors(problem === 'amount_required' ? { amount: text } : { from: text });
-    }
-    setBusy(true);
-    const res = await addTariff(fees.contractor.id, { amount: sum ?? 0, period, from, note });
-    setBusy(false);
-    if (res.ok) {
-      onDone();
-      onClose();
-      return void toast(t('fee.tariff.saved'));
-    }
-    const message = errorText(res.error);
-    const field = fieldOf(res.error.details);
-    if (field === 'amount' || field === 'from') return setErrors({ [field]: message });
-    toast(message, { bad: true });
-  };
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      kind="form"
-      title={t('fee.tariff.title')}
-      sub={fees.contractor.name}
-      footer={
-        <FormFooter
-          cancel={t('btn.cancel')}
-          okAttr="data-fee-ok"
-          label={t('fee.tariff.ok')}
-          busy={busy || !form}
-          onClose={onClose}
-          onOk={save}
-        />
-      }
-    >
-      <div className="flex flex-col gap-3.5" data-fee-tariff-dialog={fees.contractor.id}>
-        <FormGrid>
-          <Field id={`${id}-amount`} label={t('fee.tariff.amount')} required error={errors.amount}>
-            {(control) => (
-              <input
-                {...control}
-                type="text"
-                inputMode="decimal"
-                data-fee-tariff-amount=""
-                className={`${inputClass()} tabular-nums`}
-                value={amount}
-                onChange={(e) => {
-                  setAmount(e.target.value);
-                  setErrors((x) => ({ ...x, amount: undefined }));
-                }}
-              />
-            )}
-          </Field>
-          <Field
-            id={`${id}-period`}
-            label={t('fee.tariff.period')}
-            hint={t('fee.tariff.period_hint')}
-          >
-            {(control) => (
-              <select
-                {...control}
-                data-fee-tariff-period=""
-                className={`${inputClass()} cursor-pointer`}
-                value={period}
-                onChange={(e) => setPeriod(e.target.value as TariffPeriod)}
-              >
-                <option value="M">{t('fee.tariff.period_month')}</option>
-                <option value="Y">{t('fee.tariff.period_year')}</option>
-              </select>
-            )}
-          </Field>
-          <Field
-            id={`${id}-from`}
-            label={t('fee.tariff.from')}
-            required
-            hint={t(form?.hasTariff ? 'fee.tariff.from_hint_next' : 'fee.tariff.from_hint_first')}
-            error={errors.from}
-          >
-            {(control) => (
-              <MonthInput
-                {...control}
-                data-fee-tariff-from=""
-                min={form?.minFrom}
-                className={inputClass()}
-                value={from}
-                onChange={(ym) => {
-                  setFrom(ym);
-                  setErrors((x) => ({ ...x, from: undefined }));
-                }}
-              />
-            )}
-          </Field>
-          <Field id={`${id}-note`} label={t('fee.tariff.note')} full>
-            {(control) => (
-              <input
-                {...control}
-                type="text"
-                data-fee-tariff-note=""
-                className={inputClass()}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            )}
-          </Field>
-        </FormGrid>
-        <Note>{t('fee.tariff.info')}</Note>
-      </div>
-    </Modal>
   );
 }
 

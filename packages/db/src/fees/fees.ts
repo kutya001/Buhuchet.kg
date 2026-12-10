@@ -5,8 +5,14 @@ import {
   currentTariff,
   feePaymentErrorCode,
   feePaymentForm,
+  feeFirstMonth,
+  feeImpact,
   feePaymentProblem,
+  keptMonths,
+  tariffSpan,
+  feeStartsEarly,
   firstMonthEditable,
+  fromStartEditable,
   formatSomWithUnit,
   localPhoneText,
   MONEY_NOTE_MAX,
@@ -25,9 +31,12 @@ import {
   tariffEditProblems,
   tariffErrorCode,
   tariffProblem,
+  type TariffProblem,
   type Allocation,
   type ContractorFees,
+  type FeeChange,
   type FeeContractor,
+  type FeeImpact,
   type FeeLate,
   type FeeMonthMark,
   type FeeMessageKey,
@@ -435,24 +444,57 @@ export function feeSubjectsOf(tx: Tx, ids: readonly string[]): Promise<Map<strin
 export const FEE_DEBT = {
   id: sql.raw('"fd"."id"'),
   debt: sql.raw('"fd"."debt"'),
+  /** Досчитано задним числом, срок впереди (доработки 10.12.2026, блок 2, пункт 6). */
+  soon: sql.raw('"fd"."soon"'),
   charged: sql.raw('"fd"."charged"'),
 };
 
 /**
  * Долг за обслуживание контрагентов организации (прототип derive: `c.feeDebt`): считается доменом по
  * журналу тарифов, периодам и оплатам и подставляется в запрос списка таблицей `fd` (id, debt,
- * charged — есть начисление больше 0, прототип `feeAccOk`). Разовых и контрагентов без начислений и
- * долга в таблице нет; должник — `debt > 0`.
+ * soon — досчитано задним числом со сроком впереди, charged — есть начисление больше 0, прототип
+ * `feeAccOk`). Разовых и контрагентов без начислений и долга в таблице нет; должник — `debt > 0`.
  */
 export async function feeDebtTable(tx: Tx, today: IsoDate): Promise<SQL> {
   const [subjects, payments] = await Promise.all([feeSubjects(tx, null), feePaymentsOf(tx, null)]);
-  const out: { id: string; debt: number; charged: boolean }[] = [];
+  const out: { id: string; debt: number; soon: number; charged: boolean }[] = [];
   for (const s of subjects.values()) {
-    const { debt, months } = contractorFees(s, payments.get(s.id) ?? [], today);
+    const { debt, soon, months } = contractorFees(s, payments.get(s.id) ?? [], today);
     const charged = months.some((m) => m.charge > 0);
-    if (debt > 0 || charged) out.push({ id: s.id, debt, charged });
+    if (debt > 0 || soon > 0 || charged) out.push({ id: s.id, debt, soon, charged });
   }
-  return sql`jsonb_to_recordset(${JSON.stringify(out)}::jsonb) as fd(id uuid, debt bigint, charged boolean)`;
+  return sql`jsonb_to_recordset(${JSON.stringify(out)}::jsonb) as fd(id uuid, debt bigint, soon bigint, charged boolean)`;
+}
+
+/** «Что изменится» с тем, где действует ставка и какие месяцы она не пересчитывает (без контрагента «после»). */
+export interface FeeImpactView extends Omit<FeeImpact, 'after'> {
+  span: { from: YearMonth; to: YearMonth | null; next: Tariff | null } | null;
+  kept: FeeMonthMark[];
+}
+
+/**
+ * «Что изменится» в окне контрагента (доработки 10.12.2026, блок 2, пункт 2; блок 3; прототип v202
+ * `feeImpact`, `span`, `feeKeepNote`): расчёт домена по сохранённым журналу, отметкам, досчитанному и оплатам;
+ * ничего не пишет. У ставки — до какого месяца она действует и какие месяцы не пересчитываются. null — нет
+ * такого контрагента в области.
+ */
+export async function feeImpactOf(
+  tx: Tx,
+  contractorId: string,
+  changes: readonly FeeChange[],
+  o: { today: IsoDate; scope: SQL | undefined },
+): Promise<FeeImpactView | null> {
+  const found = await feeSubject(tx, contractorId, o.scope);
+  if (!found) return null;
+  const { subject, payments } = found;
+  const { after: _after, ...impact } = feeImpact(subject, changes, payments, o.today);
+  const rate = changes.find((c) => c.type === 'tariff' || c.type === 'tariffEdit');
+  const journal =
+    rate?.type === 'tariffEdit'
+      ? subject.tariffs.filter((t) => t.from !== rate.was)
+      : subject.tariffs;
+  const span = rate ? tariffSpan(journal, rate.from) : null;
+  return { ...impact, span, kept: span ? keptMonths(subject, span.from, span.to) : [] };
 }
 
 /** Куда поступили деньги (прототип `fpTo`): счета организации для обслуживания, иначе «Счёт организации»; «Владельцу». */
@@ -575,10 +617,39 @@ export async function mainFeeRequisite(
 }
 
 /**
+ * Досчитанные задним числом части контрагента — целым набором, если набор изменился (доработки 10.12.2026,
+ * блок 2, пункт 6): строки не правятся (права UPDATE у приложения нет, миграция 0196), а удаляются и
+ * записываются заново. Вызывать под блокировкой контрагента (`lockFeeSubject`).
+ */
+export async function saveFeeLate(
+  tx: Tx,
+  contractorId: string,
+  before: readonly FeeLate[],
+  after: readonly FeeLate[],
+): Promise<void> {
+  const key = (l: readonly FeeLate[]) =>
+    JSON.stringify(
+      [...l].sort((a, b) => (a.month < b.month ? -1 : 1)).map((x) => [x.month, x.amount, x.due]),
+    );
+  if (key(before) === key(after)) return;
+  await tx.delete(contractorFeeLate).where(eq(contractorFeeLate.contractorId, contractorId));
+  if (!after.length) return;
+  await tx.insert(contractorFeeLate).values(
+    after.map((l) => ({
+      orgId: sql`app.current_org_id()`,
+      contractorId,
+      month: dateOfMonth(l.month),
+      amount: l.amount,
+      dueDate: l.due,
+    })),
+  );
+}
+
+/**
  * Контрагент заблокирован до конца транзакции (как у денег по отчётам, `no key update`): оплаты и
  * ставки по нему пишет одно действие, долг считается под блокировкой.
  */
-async function lockFeeSubject(
+export async function lockFeeSubject(
   tx: Tx,
   contractorId: string,
   scope: SQL | undefined,
@@ -594,69 +665,181 @@ async function lockFeeSubject(
   return found;
 }
 
-/** Ввод окна «Новая ставка обслуживания». */
+/**
+ * Ввод окна «Новая ставка обслуживания» и «Стоимость обслуживания: <контрагент>» (доработки 10.12.2026,
+ * блок 1, пункт 1; блок 2): `note` — примечание новой записи журнала (причина, иначе текст по умолчанию).
+ */
 export interface TariffInput {
   amount: Tyiyn;
   period: TariffPeriod;
   from: YearMonth;
+  reason: string;
   note: string;
+  /** Галочка «Начислить и за месяцы до заведения в программе» (блок 2, пункт 3). */
+  fromStart: boolean;
 }
 
+/** Ставка записана: id записи; на месяц ставка уже была и изменена; изменилось ли что-то; долг. */
+export interface TariffSavedResult {
+  id: string;
+  edited: boolean;
+  changed: boolean;
+  debtDelta: Tyiyn;
+}
+
+const tariffRefusal = (
+  problem: TariffProblem,
+  subject: FeeSubject,
+  fromStart: boolean,
+): FeeRefusedError => {
+  if (problem === 'month_early') {
+    const pre = feeStartsEarly(subject) && !subject.fromStart && !fromStart;
+    return new FeeRefusedError(pre ? 'tariff_month_early_pre' : 'tariff_month_early', 400, 'from', {
+      month: monthLabel(feeFirstMonth(subject, fromStart || subject.fromStart)),
+    });
+  }
+  return new FeeRefusedError(
+    tariffErrorCode(problem),
+    400,
+    problem === 'amount_required' ? 'amount' : problem === 'reason_required' ? 'reason' : 'from',
+  );
+};
+
 /**
- * «Добавить в журнал» (прототип `tariffDlg`): ставка не меньше 0, месяц не прошлый, если ставка уже есть —
- * со следующего месяца, не чаще раза в месяц; у разового ставок не вносят (у архивного — можно, как в
- * прототипе). В истории контрагента — «Новая ставка …». Внесённую запись правят и удаляют
- * `editTariff` и `deleteTariff` (прототип v86).
+ * «Сохранить» в окне ставки (доработки 10.12.2026, блок 2; прототип v202 `feeRateDlg`): ставка с любого месяца
+ * начислений — прошлого, текущего или будущего; на месяц, где ставка уже есть, она изменяется (с ярлыком
+ * «изменена»), вторая не добавляется (блок 2, пункт 5). Галочка «Начислить и за месяцы до заведения»
+ * запоминается у контрагента. Начисления считаются из журнала и пересчитываются сами; записанные оплаты не
+ * меняются; досчитанное задним числом получает срок «ближайший день оплаты» (блок 2, пункт 6). У разового
+ * ставок не вносят (у архивного — можно, как в прототипе `tariffDlg`). В истории — ставка, причина и долг
+ * «было → стало» (блок 2, пункт 8).
  */
 export async function addTariff(
   tx: Tx,
   contractorId: string,
   input: TariffInput,
   ctx: { today: IsoDate; scope: SQL | undefined },
-): Promise<{ id: string }> {
-  const { subject } = await lockFeeSubject(tx, contractorId, ctx.scope);
+): Promise<TariffSavedResult> {
+  const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
   // У архивного ставку внести можно, как в прототипе (`tariffDlg` — по одному праву); начислений по ней
   // нет, пока контрагент в архиве.
   if (subject.oneOff) throw new FeeRefusedError('tariff_oneoff');
-  const problem = tariffProblem(subject.tariffs, input.amount, input.from, ctx.today);
-  if (problem) {
-    throw new FeeRefusedError(
-      tariffErrorCode(problem),
-      400,
-      problem === 'amount_required' ? 'amount' : 'from',
-    );
-  }
-  const note = input.note.trim().slice(0, MONEY_NOTE_MAX);
-  const [row] = await tx
-    .insert(contractorTariffs)
-    .values({
-      orgId: sql`app.current_org_id()`,
-      contractorId,
-      amount: input.amount,
-      period: input.period,
-      validFrom: dateOfMonth(input.from),
-      note,
-      createdBy: sql`app.current_user_id()`,
+  const reason = input.reason.trim().slice(0, OP_REASON_MAX);
+  // Галочка ставится, только когда она есть в окне: начало раньше заведения и её ещё нет.
+  const setFromStart = input.fromStart && feeStartsEarly(subject) && !subject.fromStart;
+  const problem = tariffProblem(
+    subject,
+    { amount: input.amount, from: input.from, reason, fromStart: setFromStart },
+    ctx.today,
+  );
+  if (problem) throw tariffRefusal(problem, subject, setFromStart);
+  const [existing] = await tx
+    .select({
+      id: contractorTariffs.id,
+      amount: contractorTariffs.amount,
+      period: contractorTariffs.period,
     })
-    .returning({ id: contractorTariffs.id });
+    .from(contractorTariffs)
+    .where(
+      and(
+        eq(contractorTariffs.contractorId, contractorId),
+        eq(contractorTariffs.validFrom, dateOfMonth(input.from)),
+      ),
+    );
+  if (
+    existing &&
+    existing.amount === input.amount &&
+    existing.period === input.period &&
+    !setFromStart
+  )
+    return { id: existing.id, edited: true, changed: false, debtDelta: 0 };
+  const impact = feeImpact(
+    subject,
+    [
+      {
+        type: 'tariff',
+        amount: input.amount,
+        period: input.period,
+        from: input.from,
+        ...(setFromStart ? { fromStart: true } : {}),
+      },
+    ],
+    payments,
+    ctx.today,
+  );
+  let id: string;
+  if (existing) {
+    id = existing.id;
+    await tx
+      .update(contractorTariffs)
+      .set({
+        amount: input.amount,
+        period: input.period,
+        editedBy: sql`app.current_user_id()`,
+        editedAt: sql`now()`,
+        editReason: reason,
+        version: sql`${contractorTariffs.version} + 1`,
+      })
+      .where(eq(contractorTariffs.id, existing.id));
+  } else {
+    const [row] = await tx
+      .insert(contractorTariffs)
+      .values({
+        orgId: sql`app.current_org_id()`,
+        contractorId,
+        amount: input.amount,
+        period: input.period,
+        validFrom: dateOfMonth(input.from),
+        note: input.note.trim().slice(0, MONEY_NOTE_MAX),
+        createdBy: sql`app.current_user_id()`,
+      })
+      .returning({ id: contractorTariffs.id });
+    id = row!.id;
+  }
+  // Ставка — правка контрагента: «изменён» и «кем»; галочка — поле контрагента, с ней растёт и версия.
+  await tx
+    .update(contractors)
+    .set({
+      ...(setFromStart ? { feeFromStart: true, version: sql`${contractors.version} + 1` } : {}),
+      updatedAt: sql`now()`,
+      updatedBy: sql`app.current_user_id()`,
+    })
+    .where(eq(contractors.id, contractorId));
+  await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
+  const value = { amount: input.amount, period: input.period, from: input.from };
   await writeHistory(tx, {
     entity: 'contractor',
     entityId: contractorId,
     action: 'update',
     changes: [
-      {
-        field: 'tariffAdded',
-        to: {
-          amount: input.amount,
-          period: input.period,
-          validFrom: dateOfMonth(input.from),
-          note,
-        },
-      },
+      existing
+        ? {
+            field: 'tariffEdited',
+            from: tariffHistoryValue({
+              amount: existing.amount,
+              period: existing.period as TariffPeriod,
+              from: input.from,
+            }),
+            to: tariffHistoryValue(value),
+          }
+        : {
+            field: 'tariffAdded',
+            to: {
+              ...tariffHistoryValue(value),
+              note: input.note.trim().slice(0, MONEY_NOTE_MAX),
+              // «(задним числом)»: ставка с прошлого или текущего месяца (блок 2, пункт 8).
+              ...(input.from <= monthOf(ctx.today) ? { back: true } : {}),
+            },
+          },
+      ...(setFromStart
+        ? [{ field: 'feeFromStart', from: false, to: dateOfMonth(monthOf(subject.start)) }]
+        : []),
+      { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
     ],
+    ...(reason ? { reason } : {}),
     contractorId,
   });
-  return { id: row!.id };
+  return { id, edited: !!existing, changed: true, debtDelta: impact.debtAfter - impact.debtBefore };
 }
 
 /* ───────────── «Изменить ставку обслуживания» (прототип v86 `tariffEditDlg`) ───────────── */
@@ -667,6 +850,8 @@ export interface TariffEditInput {
   from: YearMonth;
   /** Правило первого неполного месяца — только у первой ставки, у которой это поле есть в окне. */
   firstMonth?: FirstMonthMode;
+  /** false — снять галочку «Начислять и за месяцы до заведения» (первая ставка, блок 2, пункт 3). */
+  fromStart?: boolean;
   reason: string;
   version: number;
 }
@@ -745,12 +930,17 @@ export async function editTariff(
   const withFirst = firstMonthEditable(journal, tariff, subject.start);
   if (input.firstMonth !== undefined && !withFirst && input.firstMonth !== subject.firstMonth)
     throw new FeeRefusedError('tariff_edit_first_month', 400, 'firstMonth');
+  // Галочку «Начислять и за месяцы до заведения» снимают только у первой ставки (блок 2, пункт 3).
+  const withFromStart = fromStartEditable(journal, tariff, subject.fromStart);
+  if (input.fromStart === false && subject.fromStart && !withFromStart)
+    throw new FeeRefusedError('tariff_from_start_first', 400, 'fromStart');
   const reason = input.reason.trim().slice(0, OP_REASON_MAX);
   const edit = {
     amount: input.amount,
     period: input.period,
     from: input.from,
     firstMonth: withFirst ? input.firstMonth : undefined,
+    fromStart: withFromStart ? input.fromStart : undefined,
     reason,
   };
   const problems = tariffEditProblems(journal, tariff, edit, subject.start);
@@ -764,34 +954,55 @@ export async function editTariff(
       problem === 'edit_before_start' ? { month: monthLabel(monthOf(subject.start)) } : undefined,
     );
   }
-  const changes = tariffEditChanges(tariff, edit, subject.firstMonth);
+  const changes = tariffEditChanges(tariff, edit, subject.firstMonth, subject.fromStart);
   if (!changes.length) return { changed: false, debtDelta: 0 };
   const firstMonth = changes.includes('firstMonth') ? edit.firstMonth! : subject.firstMonth;
-  await tx
-    .update(contractorTariffs)
-    .set({
-      amount: edit.amount,
-      period: edit.period,
-      validFrom: dateOfMonth(edit.from),
-      editedBy: sql`app.current_user_id()`,
-      editedAt: sql`now()`,
-      editReason: reason,
-      version: sql`${contractorTariffs.version} + 1`,
-    })
-    .where(eq(contractorTariffs.id, tariffId));
+  const dropFromStart = changes.includes('fromStart');
+  const tariffChanged = changes.some((c) => c === 'amount' || c === 'period' || c === 'from');
+  if (tariffChanged)
+    await tx
+      .update(contractorTariffs)
+      .set({
+        amount: edit.amount,
+        period: edit.period,
+        validFrom: dateOfMonth(edit.from),
+        editedBy: sql`app.current_user_id()`,
+        editedAt: sql`now()`,
+        editReason: reason,
+        version: sql`${contractorTariffs.version} + 1`,
+      })
+      .where(eq(contractorTariffs.id, tariffId));
   // Правка ставки — правка контрагента: «изменён» и «кем» обновляются (прототип `cp.upd`, `cp.updBy`).
-  // Правило первого месяца — поле контрагента: с ним растёт и версия, чтобы открытое «Изменить» не
-  // сохранило устаревшую карточку поверх.
+  // Правило первого месяца и галочка — поля контрагента: с ними растёт и версия, чтобы открытое «Изменить»
+  // не сохранило устаревшую карточку поверх.
+  const ownField = firstMonth !== subject.firstMonth || dropFromStart;
   await tx
     .update(contractors)
     .set({
-      ...(firstMonth !== subject.firstMonth
-        ? { firstMonthMode: firstMonth, version: sql`${contractors.version} + 1` }
-        : {}),
+      ...(firstMonth !== subject.firstMonth ? { firstMonthMode: firstMonth } : {}),
+      ...(dropFromStart ? { feeFromStart: false } : {}),
+      ...(ownField ? { version: sql`${contractors.version} + 1` } : {}),
       updatedAt: sql`now()`,
       updatedBy: sql`app.current_user_id()`,
     })
     .where(eq(contractors.id, contractorId));
+  const impact = feeImpact(
+    subject,
+    [
+      {
+        type: 'tariffEdit',
+        was: tariff.from,
+        amount: edit.amount,
+        period: edit.period,
+        from: edit.from,
+      },
+      { type: 'firstMonth', mode: firstMonth },
+      ...(dropFromStart ? [{ type: 'fromStart' as const, on: false }] : []),
+    ],
+    payments,
+    ctx.today,
+  );
+  await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
   await writeHistory(tx, {
     entity: 'contractor',
     entityId: contractorId,
@@ -805,23 +1016,15 @@ export async function editTariff(
           withFirst ? firstMonth : undefined,
         ),
       },
+      ...(dropFromStart
+        ? [{ field: 'feeFromStart', from: dateOfMonth(monthOf(subject.start)), to: false }]
+        : []),
+      { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
     ],
     reason,
     contractorId,
   });
-  const after: FeeSubject = {
-    ...subject,
-    firstMonth,
-    tariffs: journal.map((t) =>
-      t.id === tariffId ? { amount: edit.amount, period: edit.period, from: edit.from } : t,
-    ),
-  };
-  return {
-    changed: true,
-    debtDelta:
-      contractorFees(after, payments, ctx.today).debt -
-      contractorFees(subject, payments, ctx.today).debt,
-  };
+  return { changed: true, debtDelta: impact.debtAfter - impact.debtBefore };
 }
 
 /**

@@ -159,6 +159,34 @@ describe('блок 2, пункт 10 — примеры ставки с прош�
     expect(tariffFrom(after.tariffs, '2026-09')?.amount).toBe(som(5500));
     expect(tariffFrom(after.tariffs, '2026-10')).toBeNull();
   });
+
+  it('«Изменить ставку»: запись переносится на другой месяц с новой суммой; прежний месяц освобождается', () => {
+    const c2 = base({
+      tariffs: [
+        { amount: som(5000), period: 'M', from: '2026-09' },
+        { amount: som(7000), period: 'M', from: '2026-11' },
+      ],
+    });
+    const edit = {
+      type: 'tariffEdit',
+      was: '2026-11',
+      amount: som(6000),
+      period: 'M',
+      from: '2026-10',
+    } as const;
+    expect(applyFeeChanges(c2, [edit]).tariffs).toEqual([
+      { amount: som(5000), period: 'M', from: '2026-09' },
+      { amount: som(6000), period: 'M', from: '2026-10' },
+    ]);
+    // Октябрь 5 000 → 6 000, ноябрь 7 000 → 6 000; оплат нет: долг 19 000 → 19 000 на 2026-12-10.
+    const I = feeImpact(c2, [edit], [], '2026-12-10');
+    expect(I.rows.map((r) => [r.month, r.before, r.after])).toEqual([
+      ['2026-10', som(5000), som(6000)],
+      ['2026-11', som(7000), som(6000)],
+      ['2026-12', som(7000), som(6000)],
+    ]);
+    expect([I.debtBefore, I.debtAfter]).toEqual([som(24000), som(23000)]);
+  });
 });
 
 describe('блок 2, пункт 6 — срок досчитанных сумм', () => {

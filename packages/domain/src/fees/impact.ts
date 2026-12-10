@@ -34,6 +34,11 @@ export type FeeChange =
       /** Галочка «Начислить и за месяцы до заведения в программе» (блок 2, пункт 3). */
       fromStart?: boolean;
     }
+  /**
+   * «Изменить ставку»: запись журнала, действующая с месяца `was`, получает сумму, периодичность и месяц
+   * (прототип v86 и v202 `tariffEditDlg`).
+   */
+  | { type: 'tariffEdit'; was: YearMonth; amount: Tyiyn; period: TariffPeriod; from: YearMonth }
   /** Поставить или снять галочку «Начислить и за месяцы до заведения в программе». */
   | { type: 'fromStart'; on: boolean }
   /** «Без обслуживания в этом месяце» и «Вернуть обслуживание за этот месяц» (блок 3, пункт 1). */
@@ -67,6 +72,11 @@ export function applyFeeChanges<C extends FeeContractor>(c: C, changes: readonly
         const t: Tariff = { amount: ch.amount, period: ch.period, from: ch.from };
         tariffs = [...tariffs.filter((x) => x.from !== ch.from), t];
         if (ch.fromStart !== undefined) fromStart = ch.fromStart;
+        break;
+      }
+      case 'tariffEdit': {
+        const t: Tariff = { amount: ch.amount, period: ch.period, from: ch.from };
+        tariffs = [...tariffs.filter((x) => x.from !== ch.was && x.from !== ch.from), t];
         break;
       }
       case 'fromStart':

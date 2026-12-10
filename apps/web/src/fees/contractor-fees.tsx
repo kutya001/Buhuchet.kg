@@ -33,7 +33,7 @@ import { FeeTelegramButton, feeTelegramQuery } from '../contractor-page/fee-tele
 import { FeePaymentWindowDialog } from '../finance/fee-payment-window';
 import { useReportActions } from '../reports/report-actions';
 import { statusPillView } from '../status/status-view';
-import { TariffDialog } from './fee-dialogs';
+import { TariffDialog } from './fee-rate-dialog';
 import { contractorFeesQuery, useFeesRefresh } from './fees-data';
 import { TariffEditDialog, type TariffRow } from './tariff-edit-dialog';
 
@@ -114,12 +114,29 @@ function MonthsBox({ t, f }: { t: Translate; f: ContractorFees }) {
                 </span>
               ),
               // На телефоне ячейка — столбец во всю ширину: обёртка держит плашку по размеру текста.
+              // Досчитанное задним числом до своего срока — жёлтым со сроком, не красным (доработки
+              // 10.12.2026, блок 2, пункт 6; прототип v202 `L.soon`).
               status: (
                 <span className="flex">
-                  {m.status !== 'paid' && m.due < today ? (
+                  {m.status !== 'paid' && m.due < today && m.over > 0 ? (
                     <Pill tone="bad" icon="alert">
                       {pill.label}
                     </Pill>
+                  ) : m.soon > 0 && m.soonDue ? (
+                    <span
+                      data-fee-month-soon={m.month}
+                      title={t('fee.months.soon_tip', {
+                        amount: formatSomWithUnit(m.soon),
+                        date: formatDateRu(m.soonDue),
+                      })}
+                    >
+                      <Pill tone="warn" icon="clock">
+                        {t('fee.months.soon', {
+                          status: pill.label,
+                          date: formatDateRu(m.soonDue),
+                        })}
+                      </Pill>
+                    </span>
                   ) : (
                     <StatusPill {...pill} />
                   )}
@@ -279,7 +296,18 @@ export function ContractorFeesTab({
   if (query.isError && !f) return <Note tone="bad">{t('cp.card.load_error')}</Note>;
   if (!f) return null;
   const ct = f.current;
-  const debtSub = t(f.debt ? 'fee.plate.debt_late' : 'fee.plate.debt_none');
+  // Долг на плашке — просроченный и досчитанный вместе; красный — только просроченный (прототип v202).
+  const soonDue = f.months
+    .map((m) => m.soonDue)
+    .filter((d): d is string => !!d)
+    .sort()[0];
+  const soonText =
+    f.soon && soonDue ? { amount: whole(f.soon), date: formatDateRu(soonDue) } : null;
+  const debtSub = soonText
+    ? f.debt
+      ? t('fee.plate.soon_more', { text: t('fee.plate.debt_late'), ...soonText })
+      : t('fee.plate.soon', soonText)
+    : t(f.debt ? 'fee.plate.debt_late' : 'fee.plate.debt_none');
   const iconsOnPhone =
     f.canAccept || [f.canTariff, f.canRemind, telegram].filter(Boolean).length > 1;
   const label = iconsOnPhone ? 'max-md:hidden' : undefined;
@@ -297,10 +325,10 @@ export function ContractorFeesTab({
         />
         <Plate
           id="debt"
-          icon="alert"
-          color={f.debt ? 'red' : 'green'}
+          icon={f.soon && !f.debt ? 'clock' : 'alert'}
+          color={f.debt ? 'red' : f.soon ? 'yellow' : 'green'}
           label={t('fee.plate.debt')}
-          value={whole(f.debt)}
+          value={whole(f.debt + f.soon)}
           unit={t('fee.plate.unit')}
           sub={
             f.advance
