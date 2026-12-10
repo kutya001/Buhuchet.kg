@@ -25,12 +25,13 @@ import {
   type SocfundTariffId,
   type TariffPeriod,
   type YearMonth,
+  feeImpact,
 } from '@buhuchet/domain';
 import { and, asc, count, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { gkedIndexOf } from '../platform-dicts/gked';
-import { FEE_DEBT, feeDebtTable } from '../fees/fees';
+import { FEE_DEBT, feeDebtTable, feeSubject, saveFeeLate } from '../fees/fees';
 import { shiftFirstPeriod } from './contractor-start';
 import { contractorHasMoney, syncMoneyHolders } from '../money/money-tax';
 import { SOCFUND_LIST, socfundListTable } from '../money/socfund';
@@ -1531,6 +1532,8 @@ export async function updateContractor(
   patch: Partial<ContractorFields> & { startReason?: string },
   scope: SQL | undefined,
   redue?: { today: IsoDate; texts: RedueTexts },
+  /** Сегодня — для срока сумм, досчитанных сдвигом даты начала раньше (доработки 10.12.2026, блок 2, п. 7). */
+  feeToday?: IsoDate,
 ): Promise<{ redued: number }> {
   const current = await lockContractor(tx, id, scope);
   if (!current) throw new RecordNotFoundError('contractor', id);
@@ -1563,8 +1566,23 @@ export async function updateContractor(
     await insertChildren(tx, orgId, id, replace);
     // Дата начала: первый период обслуживания идёт за ней (прототип cpSetStart), причина — в историю.
     if (patch.startDate !== undefined && patch.startDate !== current.startDate) {
+      // Дата сдвинута раньше — за добавленные месяцы начисления по ставке этих месяцев; досчитанное за
+      // месяцы, чей срок оплаты прошёл, получает срок «ближайший день оплаты», в истории — долг «было →
+      // стало» (доработки 10.12.2026, блок 2, пункты 6–8; прототип v202 `cpSetStart` + `feeMarkLate`).
+      const fee = feeToday && current.kind === 'regular' ? await feeSubject(tx, id, scope) : null;
       await shiftFirstPeriod(tx, id, current.startDate, patch.startDate);
       changes.push({ field: 'startReason', to: patch.startReason ?? '' });
+      if (fee && feeToday) {
+        const impact = feeImpact(
+          fee.subject,
+          [{ type: 'start', date: patch.startDate }],
+          fee.payments,
+          feeToday,
+        );
+        await saveFeeLate(tx, id, fee.subject.late ?? [], impact.after.late ?? []);
+        if (impact.debtAfter !== impact.debtBefore)
+          changes.push({ field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter });
+      }
       // У разового это «Дата первого обращения»: история называет дату так, как она звалась при правке.
       if (current.kind === 'oneoff') changes.push({ field: 'startKind', to: 'oneoff' });
     }

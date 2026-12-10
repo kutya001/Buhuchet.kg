@@ -332,6 +332,8 @@ const FeeChangeItem = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('off'), month: DbMonth, on: z.boolean() }),
   z.strictObject({ type: z.literal('own'), month: DbMonth, amount: Amount.nullable() }),
   z.strictObject({ type: z.literal('firstMonth'), mode: z.enum(FIRST_MONTH_MODES) }),
+  // Дата начала обслуживания (блок 2, пункт 7): «Что изменится» в «Изменить контрагента».
+  z.strictObject({ type: z.literal('start'), date: IsoDate }),
 ]);
 
 /** «Что изменится» окна контрагента: что меняется. */

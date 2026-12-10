@@ -3,6 +3,7 @@ import {
   cardTab,
   closeWindow,
   DEMO_PASSWORD,
+  editSection,
   showStats,
   signIn,
   stillElement,
@@ -21,7 +22,7 @@ type Fees = {
   soon: number;
   advance: number;
   contractor: { fromStart: boolean };
-  tariffs: { id: string; from: string; first: boolean }[];
+  tariffs: { id: string; from: string; first: boolean; version: number }[];
   months: { month: string; charge: number; got: number; status: string }[];
   payments: { id: string; amount: number; allocation: { month: string; amount: number }[] }[];
 };
@@ -1054,5 +1055,68 @@ test.describe('Доработки 10.12.2026 (параметры оплаты), 
     } finally {
       await reset();
     }
+  });
+});
+
+test.describe('Доработки 10.12.2026 (параметры оплаты), блок 2, пункт 7: дата начала обслуживания', () => {
+  test('(доработки 10.12.2026, блок 2, пункт 7) «Изменить контрагента»: новая дата начала — блок «Что изменится» с начислениями за месяцы, которые ушли или добавились, и долгом; после сохранения в истории дата, причина и долг «было → стало»', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Начало');
+    const name = `ОсОО «${word}»`;
+    // Обслуживание с 01.01.2026, ставка 10 000 с января и галочка «Начислить и за месяцы до заведения».
+    const cp = await newContractor(request, origin, { name });
+    const [first] = (await feesOf(request, cp.id)).tariffs;
+    const pre = await request.post(`/api/contractors/${cp.id}/tariffs`, {
+      headers: { origin },
+      data: {
+        amount: 1_000_000,
+        period: 'M',
+        from: '2026-01',
+        reason: 'договор с января',
+        fromStart: true,
+        list: false,
+        version: first!.version,
+      },
+    });
+    expect(pre.status(), await pre.text()).toBe(201);
+    const before = await feesOf(request, cp.id);
+    expect(before.months.find((m) => m.month === '2026-01')?.charge).toBe(1_000_000);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    await openList(page, isMobile, word);
+    const card = await openCard(page, cp.id, name);
+    await card.locator('[data-cp-more]').click();
+    await page
+      .getByRole('menu', { name: 'Действия' })
+      .getByRole('menuitem', { name: 'Изменить' })
+      .click();
+    const edit = page.getByRole('dialog', { name: 'Изменить контрагента' });
+    await expect(edit.locator('[data-cf-toc]')).toBeVisible({ timeout: 15_000 });
+    await editSection(edit, isMobile, 3);
+    const date = edit.locator('[data-cp-field="start-date"]');
+    await expect(date).toHaveValue('2026-01-01');
+    await expect(edit.locator('[data-cp-start-impact]')).toHaveCount(0);
+
+    await date.fill('2026-03-01');
+    const impact = edit.locator('[data-cp-start-impact] [data-fee-impact]');
+    await expect(impact).toContainText(/январь 2026\s*10\s000,00\s*0,00/i);
+    await expect(impact).toContainText(/февраль 2026\s*10\s000,00\s*0,00/i);
+    await expect(impact).toContainText(/долг уменьшится на 20\s000\sсом/);
+    await edit.locator('[data-cp-field="start-reason"]').fill('договор с марта');
+    await edit.locator('[data-cp-save]').click();
+    await expect(edit).toBeHidden();
+
+    const after = await feesOf(request, cp.id);
+    expect(after.months.some((m) => m.month < '2026-03' && m.charge > 0)).toBe(false);
+    expect(before.debt + before.soon - (after.debt + after.soon)).toBe(2_000_000);
+    await cardTab(page, card, isMobile, /История/);
+    await expect(card).toContainText(
+      /Дата начала обслуживания: 01\.01\.2026 → 01\.03\.2026\. Причина: договор с марта\. Долг за обслуживание: [\d\s]+сом → [\d\s]+сом/,
+    );
   });
 });

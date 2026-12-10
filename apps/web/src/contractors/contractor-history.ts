@@ -222,6 +222,8 @@ function tariffEditParts(t: Translate, e: Pick<Entry, 'changes'>): string[] | nu
  * без долга «было → стало» (сделана до 10.12.2026).
  */
 function rateChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): string | null {
+  // Долг при сдвиге даты начала — строкой самой даты (`contractorLines`).
+  if (e.changes.some((c) => c.field === 'startDate')) return null;
   const debt = e.changes.find((c) => c.field === 'feeDebt');
   if (!debt || typeof debt.from !== 'number' || typeof debt.to !== 'number') return null;
   const added = e.changes.find((c) => c.field === 'tariffAdded');
@@ -342,16 +344,31 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
           rest.push(c);
           break;
         }
-        lines.push(
-          t(oneoff ? 'cp.hist.start_oneoff' : 'cp.hist.start', {
+        {
+          const text = t(oneoff ? 'cp.hist.start_oneoff' : 'cp.hist.start', {
             from: typeof c.from === 'string' ? formatDateRu(c.from) : '—',
             to: typeof c.to === 'string' ? formatDateRu(c.to) : '—',
             reason: startReason,
-          }),
-        );
+          });
+          // Сдвиг даты изменил начисления (доработки 10.12.2026, блок 2, пункт 7) — долг «было → стало».
+          const debt = e.changes.find((x) => x.field === 'feeDebt');
+          lines.push(
+            debt && typeof debt.from === 'number' && typeof debt.to === 'number'
+              ? t('fee.hist.debt', {
+                  text,
+                  from: formatSomWithUnit(debt.from),
+                  to: formatSomWithUnit(debt.to),
+                })
+              : text,
+          );
+        }
         break;
       case 'startReason':
       case 'startKind':
+        break;
+      case 'feeDebt':
+        // Долг — частью строки ставки, отметки месяца или даты начала; одна запись без них — не строка.
+        if (typeof startReason !== 'string') rest.push(c);
         break;
       case 'responsibleEmployeeId':
         lines.push(

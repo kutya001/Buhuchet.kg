@@ -622,6 +622,7 @@ export function updateContractorHandler(
           },
           scope,
           { today, texts: redueTexts(t) },
+          today,
         );
         // Начало было в будущем, а стало в прошлом — «Обслуживается» сразу, а не со следующей сверкой.
         if (start && row.kind === 'regular') {

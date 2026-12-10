@@ -35,7 +35,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, callApi } from '../api-client';
 import { catalogQuery, valueDictsQuery, type Catalog, type ValueDicts } from '../dicts/dicts-data';
+import { FeeImpactBox, useFeeImpact } from '../fees/fee-impact';
 import { InfoTip } from '../kpi/kpi-table';
+import { useShell } from '../shell/context';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { phoneCodesQuery } from '../staff/staff-data';
@@ -221,6 +223,7 @@ function EditContractorForm({
   const id = useId();
   const client = useQueryClient();
   const refresh = useContractorsRefresh();
+  const { access } = useShell();
   const [initial] = useState(() => editDraftOf(c, codes));
   const [d, setD] = useState<EditDraft>(initial);
   const [errors, setErrors] = useState<Partial<Record<ErrorKey, string>>>({});
@@ -242,6 +245,25 @@ function EditContractorForm({
 
   const regular = c.kind === 'regular';
   const feeDay = regular && options.feeOn && options.fee && c.feeDay !== null;
+  // «Что изменится» у новой даты начала: дата похожа на возможную (не позже сегодня, не раньше 2000 года),
+  // остальные правила проверит «Сохранить»; расчёт — тому, кто видит плату и меняет журнал тарифов.
+  const today = bishkekDate(new Date());
+  const startShown =
+    regular &&
+    options.feeOn &&
+    options.fee &&
+    access.can('tariff') &&
+    d.startDate !== initial.startDate &&
+    /^\d{4}-\d{2}-\d{2}$/.test(d.startDate) &&
+    d.startDate >= '2000-01-01' &&
+    d.startDate <= today
+      ? d.startDate
+      : null;
+  const startQuery = useFeeImpact(
+    c.id,
+    startShown ? { changes: [{ type: 'start', date: startShown }] } : null,
+  );
+  const startImpact = startShown ? startQuery : null;
   const benefitCodes = d.benefits.map((b) => b.code);
   const gkedCodes = d.gkedExtra.map((g) => g.code);
   const socfundChoice = {
@@ -851,6 +873,13 @@ function EditContractorForm({
                   />
                 )}
               </Field>
+            ) : null}
+            {/* Дата сдвинута — «Что изменится» в деньгах (доработки 10.12.2026, блок 2, пункт 7; прототип
+                v202 `sImp`): начисления за добавленные месяцы и срок досчитанного. */}
+            {startImpact ? (
+              <div className="col-span-full" data-cp-start-impact="">
+                <FeeImpactBox impact={startImpact.data} failed={startImpact.isError} />
+              </div>
             ) : null}
             {feeDay ? (
               <Field id={fieldId('feeDay')} label={t('cp.form.edit.fee_day')} error={errors.feeDay}>

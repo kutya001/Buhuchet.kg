@@ -393,6 +393,24 @@ describe.skipIf(!databaseAvailable())('Плата за обслуживание 
     );
     expect(moved.span).toEqual({ from: '2026-09', to: null, next: null });
     await expectStatus(await impact(owner, { changes: [{ type: 'drop', month: '2026-09' }] }), 400);
+    // Дата начала позже (блок 2, пункт 7): июль и август без начислений, ставка не трогается.
+    const later = FeeImpactResult.parse(
+      await (
+        await expectStatus(
+          await impact(owner, { changes: [{ type: 'start', date: '2026-09-01' }] }),
+          200,
+        )
+      ).json(),
+    );
+    expect(later.rows.map((r) => [r.month, r.before, r.after])).toEqual([
+      ['2026-07', som(30_000), 0],
+      ['2026-08', som(30_000), 0],
+    ]);
+    expect(later.span).toBeNull();
+    await expectStatus(
+      await impact(owner, { changes: [{ type: 'start', date: '2026-13-01' }] }),
+      400,
+    );
     await features({ ...ALL_ON, fee: false });
     try {
       await expectStatus(await impact(owner), 403);

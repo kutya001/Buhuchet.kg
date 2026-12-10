@@ -2,7 +2,13 @@ import { hashPassword } from '@buhuchet/adapters/password';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { formatText, UI_TEXTS, type UiTextKey } from '@buhuchet/domain';
-import { ApiError, ContractorHistory, ContractorSaved, ContractorService } from '@buhuchet/shared';
+import {
+  ApiError,
+  ContractorFees,
+  ContractorHistory,
+  ContractorSaved,
+  ContractorService,
+} from '@buhuchet/shared';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
@@ -384,5 +390,52 @@ describe.skipIf(!databaseAvailable())('Контрагенты: дата нача
     expect((await patch(owner, id, body)).status).toBe(409);
     expect((await row(id)).startDate).toBe('2026-05-15');
     expect(await periods(id)).toEqual(['2026-05…']);
+  });
+  it('(доработки 10.12.2026, блок 2, пункт 7) дата начала раньше: начисления за добавленные месяцы — со сроком «ближайший день оплаты», в истории долг «было → стало»; без права на плату — без долга', async () => {
+    const id = await contractor({
+      startDate: '2026-09-01',
+      feeDay: 15,
+      createdAt: new Date('2026-06-20T10:00:00+06:00'),
+    });
+    await f.t.admin.db.insert(schema.contractorTariffs).values({
+      orgId: f.a.orgId,
+      contractorId: id,
+      amount: 500_000,
+      period: 'M',
+      validFrom: '2026-07-01',
+    });
+    const fees = async () => {
+      const res = await apiRequest(f.app, 'GET', `/api/contractors/${id}/fees`, owner);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return ContractorFees.parse(await res.json());
+    };
+    // До правки: сентябрь и октябрь просрочены (срок — 15-е своего месяца).
+    expect([(await fees()).debt, (await fees()).soon]).toEqual([1_000_000, 0]);
+
+    const res = await patch(owner, id, { startDate: '2026-07-01', startReason: 'договор с июля' });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const after = await fees();
+    // Июль и август досчитаны: их обычный срок прошёл — срок добавленных сумм 15.11.2026, не красный.
+    expect([after.debt, after.soon]).toEqual([1_000_000, 1_000_000]);
+    expect(after.months.filter((m) => m.soon > 0).map((m) => [m.month, m.soon, m.soonDue])).toEqual(
+      [
+        ['2026-07', 500_000, '2026-11-15'],
+        ['2026-08', 500_000, '2026-11-15'],
+      ],
+    );
+    const [entry] = await history(owner, id);
+    expect(entry!.changes).toEqual([
+      { field: 'startDate', from: '2026-09-01', to: '2026-07-01' },
+      { field: 'startReason', to: 'договор с июля' },
+      { field: 'feeDebt', from: 1_000_000, to: 2_000_000 },
+    ]);
+    // Без права «Видеть плату» — та же запись без долга.
+    const [seen] = await history(plain, id);
+    expect(seen!.changes.map((c) => c.field)).toEqual(['startDate', 'startReason']);
+
+    // Дата снова позже: досчитанное за июль и август исчезает вместе с начислениями.
+    const back = await patch(owner, id, { startDate: '2026-09-01', startReason: 'ошиблись' });
+    expect(back.status, await back.clone().text()).toBe(200);
+    expect([(await fees()).debt, (await fees()).soon]).toEqual([1_000_000, 0]);
   });
 });
