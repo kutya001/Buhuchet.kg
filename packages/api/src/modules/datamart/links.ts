@@ -4,11 +4,14 @@ import {
   dmLinkSlugHash,
   newDmLinkSlug,
   secretBox,
+  type SecretBox,
 } from '@buhuchet/adapters/secret-box';
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
+  dmLinkCardFacts,
   dmLinkContractors,
   dmLinkList,
+  dmLinkLogRows,
   dmLiveLinkCount,
   dmLinkOrgFacts,
   dmOutputTemplates,
@@ -21,10 +24,14 @@ import {
   lockDmLinks,
   orgIsDemo,
   orgMenuSettings,
+  recodeDmLink,
   revokeDmLink,
+  setDmLinkNotify,
   takeRateLimit,
   withOrgContext,
+  withUserContext,
   writeHistory,
+  writePlatformHistory,
   type DmLinkGridRow,
   type DmLinkListRow,
   type DmOutputTemplate,
@@ -42,11 +49,13 @@ import {
   dmBind,
   dmHasContractorColumn,
   dmLinkCleanText,
+  dmLinkCode,
   dmLinkIssueRefusal,
   dmLinkNameProblem,
   dmLinkPath,
   dmLinkState,
   dmLinkTill,
+  dmLinkUrl,
   dmParamDefault,
   dmTemplateTokenable,
   formatText,
@@ -59,10 +68,14 @@ import {
 } from '@buhuchet/domain';
 import {
   ApiError,
+  DmAdminLinkList,
+  DmAdminLinkRow,
+  DmLinkCard,
   DmLinkCreate,
   DmLinkForm,
   DmLinkIdParam,
   DmLinkList,
+  DmLinkNotifyInput,
   DmLinkReady,
   DmLinkRow,
   ListExportParams,
@@ -71,11 +84,12 @@ import {
   ListValuesQuery,
 } from '@buhuchet/shared';
 import type { Context } from 'hono';
+import { randomInt } from 'node:crypto';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail, listQueryOf, listQueryResponses } from '../../errors';
 import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '../../lists/export';
-import { orgContextOf, requirePermission } from '../../middleware/access';
+import { orgContextOf, requirePermission, requirePlatformAdmin } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
 
 /*
@@ -89,8 +103,13 @@ import { serverTexts } from '../l10n/texts';
  *   организации). Адрес — 22 случайных знака, код — 2 цифры и 2 латинские буквы (свой или из окна); в
  *   базе — хеши для проверки и зашифрованные адрес и код (ключ — HKDF от CRON_SECRET, п. О-97), чтобы
  *   показать их снова в окне ссылки (этап 2) и на странице закреплённого контрагента.
- *   «Отозвать» — любую действующую или закрытую ссылку организации. Окно ссылки с журналом, «Сменить код»,
- *   сообщения и вкладка Админки — этап 2.
+ *   «Отозвать» — любую действующую или закрытую ссылку организации.
+ *   Этап 2 (прототип `dlDlg`, `dlRecode`, `renderDmLinks` у Админки): окно ссылки — адрес и код (их видят
+ *   сотрудники организации с правом, администратор платформы — нет), параметры, кто выдал и отозвал,
+ *   журнал открытий (последние `DM_LINK_CARD_LOG` записей); «Сменить код» — новый код из стойкого
+ *   генератора, старый и запомненные браузеры больше не открывают, закрытая неверными кодами ссылка
+ *   открывается; «Сообщать мне об открытиях» — только выдавший. Админка: ссылки всех организаций со
+ *   столбцом «Организация», окно без адреса и кода, «Отозвать» при утечке.
  * История — `audit_log` организации (`dm_link`).
  */
 
@@ -106,6 +125,9 @@ const notFound = { 404: { description: 'Ссылка не найдена', conte
 const guard = [requirePermission('dmLinks')];
 
 const DAY_MS = 86_400_000;
+
+/** Записей журнала открытий в окне ссылки — последние; всего — числом над журналом. */
+export const DM_LINK_CARD_LOG = 500;
 
 /** Порядок состояний в списке (сортировка столбца «Состояние»). */
 const STATE_RANK: Record<DmLinkState, number> = { active: 0, closed: 1, expired: 2, revoked: 3 };
@@ -179,6 +201,7 @@ function rowOf(r: DmLinkListRow, now: Date, tr: Tr): { row: DmLinkRow; grid: DmL
       n30: r.opens30,
       byName,
       createdAt: row.createdAt,
+      orgName: r.orgName ?? '',
     },
   };
 }
@@ -186,7 +209,7 @@ function rowOf(r: DmLinkListRow, now: Date, tr: Tr): { row: DmLinkRow; grid: DmL
 /** Строки организации: «за 30 дней» — от «сейчас» приложения, состояние — по нему же. */
 async function linkRows(tx: Tx, now: Date, tr: Tr, id?: string) {
   const rows = await dmLinkList(tx, new Date(now.getTime() - 30 * DAY_MS), id);
-  return rows.map((r) => rowOf(r, now, tr));
+  return rows.map((r) => ({ ...rowOf(r, now, tr), list: r }));
 }
 
 /** Сотрудник, который выдаёт: права, функции и номер организации. */
@@ -352,9 +375,129 @@ export const LINK_ORG_ROUTES = {
       409: { description: 'Уже отозвана или истекла', content: error },
     },
   }),
+  card: createRoute({
+    method: 'get',
+    path: `${base}/{id}`,
+    tags: ['datamart'],
+    summary: 'Окно ссылки на дашборд: адрес и код, параметры, кто выдал и отозвал, журнал открытий',
+    middleware: guard,
+    request: { params: DmLinkIdParam },
+    responses: {
+      200: { description: 'Ссылка и журнал открытий', content: json(DmLinkCard) },
+      ...denied,
+      ...notFound,
+    },
+  }),
+  recode: createRoute({
+    method: 'post',
+    path: `${base}/{id}/code`,
+    tags: ['datamart'],
+    summary: '«Сменить код»: новый код действует сразу, старый и запомненные браузеры — больше нет',
+    middleware: guard,
+    request: { params: DmLinkIdParam },
+    responses: {
+      200: { description: 'Новый код и адрес — окно «Новый код»', content: json(DmLinkReady) },
+      ...denied,
+      ...notFound,
+      409: { description: 'Отозвана или истекла', content: error },
+      429: { description: 'Смен кода и выдач слишком много', content: error },
+    },
+  }),
+  notify: createRoute({
+    method: 'post',
+    path: `${base}/{id}/notify`,
+    tags: ['datamart'],
+    summary: '«Сообщать мне об открытиях» — только выдавшему',
+    middleware: guard,
+    request: {
+      params: DmLinkIdParam,
+      body: { content: json(DmLinkNotifyInput), required: true },
+    },
+    responses: {
+      200: { description: 'Сохранено', content: json(DmLinkNotifyInput) },
+      ...denied,
+      ...notFound,
+      409: {
+        description: 'Ссылку выдал другой сотрудник, или она отозвана или истекла',
+        content: error,
+      },
+    },
+  }),
 } as const;
 
 type R = typeof LINK_ORG_ROUTES;
+
+/** Журнал открытий: «Город, страна» и «Устройство · браузер · система». */
+function logOf(r: Awaited<ReturnType<typeof dmLinkLogRows>>['rows'][number]) {
+  const join = (sep: string, ...parts: (string | null)[]) =>
+    parts.filter((x): x is string => !!x).join(sep) || null;
+  return {
+    id: r.id,
+    at: r.at.toISOString(),
+    result: r.result,
+    name: r.name,
+    fromPage: r.fromPage,
+    ip: r.ip,
+    place: join(', ', r.city, r.country),
+    device: join(' · ', r.device, r.browser, r.os),
+    note: r.note,
+  };
+}
+
+/**
+ * Окно ссылки из строки списка: адрес и код расшифровываются только для организации (`box`; у Админки —
+ * null), закреплённые параметры — подписями параметров шаблона.
+ */
+async function cardOf(
+  tx: Tx,
+  o: {
+    id: string;
+    row: { row: DmLinkRow; list: DmLinkListRow };
+    box: SecretBox | null;
+    baseUrl: string;
+    me: string;
+    off: boolean;
+    tr: Tr;
+  },
+): Promise<DmLinkCard> {
+  const [facts, log] = await Promise.all([
+    dmLinkCardFacts(tx, o.id),
+    dmLinkLogRows(tx, o.id, DM_LINK_CARD_LOG),
+  ]);
+  const { row, list } = o.row;
+  const slug = o.box && facts ? o.box.open(facts.slugEnc) : null;
+  const code = o.box && facts ? o.box.open(facts.codeEnc) : null;
+  const path = slug ? dmLinkPath(slug) : null;
+  const params =
+    facts?.params && Object.keys(facts.params).length
+      ? Object.entries(facts.params).map(([k, v]) => ({
+          name: facts.templateParams.find((p) => p.code === k)?.name ?? k,
+          value: v === null || v === '' ? '—' : v,
+        }))
+      : null;
+  const live = row.state === 'active' || row.state === 'closed';
+  return DmLinkCard.parse({
+    ...row,
+    orgName: list.orgName,
+    url: slug ? dmLinkUrl(o.baseUrl, slug) : null,
+    path,
+    code: path ? code : null,
+    codeAt: path && facts ? facts.codeAt.toISOString() : null,
+    pinned: !!list.contractorId,
+    params,
+    revokedAt: list.revokedAt?.toISOString() ?? null,
+    revokedBy: list.revokedAt
+      ? list.revokedByAdmin
+        ? o.tr('dm.lnk.by_admin')
+        : (list.revokedByName ?? '—')
+      : null,
+    mine: list.createdBy === o.me,
+    canRecode: !!o.box && live,
+    off: o.off,
+    log: log.rows.map(logOf),
+    logTotal: log.total,
+  });
+}
 
 export function linkOrgHandlers(deps: ApiDeps) {
   const texts = async () => trOf(await serverTexts(deps));
@@ -525,7 +668,9 @@ export function linkOrgHandlers(deps: ApiDeps) {
       // Закреплённые параметры: только параметры шаблона, проверенные так же, как при запуске.
       let params: Record<string, string | null> | null = null;
       if (body.params && tpl.params.length) {
-        const own = Object.fromEntries(tpl.params.map((p) => [p.code, body.params?.[p.code] ?? null]));
+        const own = Object.fromEntries(
+          tpl.params.map((p) => [p.code, body.params?.[p.code] ?? null]),
+        );
         const query = await dmTemplateQuery(tx, tpl.id);
         if (query === null) apiFail(409, 'dm_template_broken', tr('err.dm_template_broken'));
         const bound = dmBind(query, dmParamDefsOf(tpl.params), own, today);
@@ -558,6 +703,8 @@ export function linkOrgHandlers(deps: ApiDeps) {
         entity: 'dm_link',
         entityId: row.id,
         action: 'create',
+        // Ссылка на одного контрагента — и в историю его карточки (блок 5, пункт 2; прототип `log('cp', …)`).
+        contractorId: body.contractorId ?? null,
         changes: [
           { field: 'name', to: name },
           { field: 'template', to: tpl.name },
@@ -575,7 +722,7 @@ export function linkOrgHandlers(deps: ApiDeps) {
         name,
         tplName: made.tplName,
         till: made.till,
-        url: `${deps.config.APP_BASE_URL.replace(/\/+$/, '')}${path}`,
+        url: dmLinkUrl(deps.config.APP_BASE_URL, slug),
         path,
         code,
         pinned: !!body.contractorId,
@@ -600,6 +747,7 @@ export function linkOrgHandlers(deps: ApiDeps) {
         entity: 'dm_link',
         entityId: id,
         action: 'dm_revoke',
+        contractorId: before.list.contractorId,
         changes: [{ field: 'name', to: before.row.name }],
       });
       const [after] = await linkRows(tx, now, tr, id);
@@ -608,5 +756,271 @@ export function linkOrgHandlers(deps: ApiDeps) {
     return c.json(item, 200);
   };
 
-  return { list, values, exportList, form, create, revoke };
+  const card: RouteHandler<R['card'], AppEnv> = async (c) => {
+    const { id } = c.req.valid('param');
+    const { now } = momentOf(deps);
+    const tr = await texts();
+    const box = secretBox(deps.config.CRON_SECRET, DM_LINK_BOX);
+    const me = c.get('session')!.userId;
+    const out = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
+      const [found] = await linkRows(tx, now, tr, id);
+      if (!found) return null;
+      const org = await dmLinkOrgFacts(tx, null);
+      return cardOf(tx, {
+        id,
+        row: found,
+        box,
+        baseUrl: deps.config.APP_BASE_URL,
+        me,
+        off: !(org?.dashLinks ?? false),
+        tr,
+      });
+    });
+    if (!out) apiFail(404, 'dm_link_not_found', tr('err.dm_link_not_found'));
+    return c.json(out, 200);
+  };
+
+  const recode: RouteHandler<R['recode'], AppEnv> = async (c) => {
+    const { id } = c.req.valid('param');
+    const { now, today } = momentOf(deps);
+    const tr = await texts();
+    const sight = sightOf(c);
+    // Смена кода — та же частота, что у выдачи: подбор «меняй и пробуй» по кругу не идёт.
+    const slot = await takeRateLimit(deps.db, DM_LINK_ISSUE_RATE_LIMIT, c.get('session')!.userId);
+    if (!slot.ok) apiFail(429, 'dm_link_issue_rate', tr('err.dm_link_issue_rate'));
+    const box = secretBox(deps.config.CRON_SECRET, DM_LINK_BOX);
+    // Код — из стойкого генератора (`crypto.randomInt`), 2 цифры и 2 латинские буквы (прототип `dlCode`).
+    const code = dmLinkCode(randomInt);
+    const made = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
+      await lockDmLinks(tx, sight.orgId);
+      const [before] = await linkRows(tx, now, tr, id);
+      if (!before) return apiFail(404, 'dm_link_not_found', tr('err.dm_link_not_found'));
+      const facts = await dmLinkCardFacts(tx, id);
+      const slug = facts ? box.open(facts.slugEnc) : null;
+      if (!slug) apiFail(409, 'dm_link_dead', tr('err.dm_link_dead'));
+      const done = await recodeDmLink(
+        tx,
+        id,
+        { hash: dmLinkCodeHash(slug, code), enc: box.seal(code) },
+        today,
+      );
+      if (!done) apiFail(409, 'dm_link_dead', tr('err.dm_link_dead'));
+      await writeHistory(tx, {
+        entity: 'dm_link',
+        entityId: id,
+        action: 'dm_code',
+        changes: [{ field: 'name', to: done.name }],
+      });
+      return { slug, row: before.row };
+    });
+    const path = dmLinkPath(made.slug);
+    return c.json(
+      DmLinkReady.parse({
+        id,
+        name: made.row.name,
+        tplName: made.row.tplName,
+        till: made.row.till,
+        url: dmLinkUrl(deps.config.APP_BASE_URL, made.slug),
+        path,
+        code,
+        pinned: made.row.cpName !== null,
+      }),
+      200,
+    );
+  };
+
+  const notify: RouteHandler<R['notify'], AppEnv> = async (c) => {
+    const { id } = c.req.valid('param');
+    const { notify: on } = c.req.valid('json');
+    const { now, today } = momentOf(deps);
+    const tr = await texts();
+    await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
+      const [before] = await linkRows(tx, now, tr, id);
+      if (!before) return apiFail(404, 'dm_link_not_found', tr('err.dm_link_not_found'));
+      const name = await setDmLinkNotify(tx, id, on, today);
+      if (name === null) apiFail(409, 'dm_link_not_mine', tr('err.dm_link_not_mine'));
+      if (before.row.notify !== on) {
+        await writeHistory(tx, {
+          entity: 'dm_link',
+          entityId: id,
+          action: 'update',
+          changes: [{ field: 'notify', from: before.row.notify, to: on }],
+        });
+      }
+    });
+    return c.json({ notify: on }, 200);
+  };
+
+  return { list, values, exportList, form, create, revoke, card, recode, notify };
+}
+
+// ───── Админка: ссылки всех организаций (блок 6, пункт 3; прототип `renderDmLinks` у администратора) ─────
+
+const adminBase = '/admin/dm/links' as const;
+const adminDenied = {
+  401: { description: 'Нет входа', content: error },
+  403: { description: 'Не администратор платформы', content: error },
+} as const;
+
+export const LINK_ADMIN_ROUTES = {
+  list: createRoute({
+    method: 'get',
+    path: adminBase,
+    tags: ['admin'],
+    summary: 'Ссылки на дашборды всех организаций: страница списка',
+    middleware: [requirePlatformAdmin] as const,
+    request: { query: ListQueryParams },
+    responses: {
+      200: { description: 'Ссылки с организацией', content: json(DmAdminLinkList) },
+      ...listQueryResponses,
+      ...adminDenied,
+    },
+  }),
+  values: createRoute({
+    method: 'get',
+    path: `${adminBase}/values`,
+    tags: ['admin'],
+    summary: 'Ссылки на дашборды всех организаций: значения столбца для фильтра',
+    middleware: [requirePlatformAdmin] as const,
+    request: { query: ListValuesQuery },
+    responses: {
+      200: { description: 'Значения столбца', content: json(ListValues) },
+      ...listQueryResponses,
+      ...adminDenied,
+    },
+  }),
+  card: createRoute({
+    method: 'get',
+    path: `${adminBase}/{id}`,
+    tags: ['admin'],
+    summary: 'Окно ссылки у Админки: без адреса и кода, журнал открытий',
+    middleware: [requirePlatformAdmin] as const,
+    request: { params: DmLinkIdParam },
+    responses: {
+      200: { description: 'Ссылка и журнал открытий', content: json(DmLinkCard) },
+      ...adminDenied,
+      ...notFound,
+    },
+  }),
+  revoke: createRoute({
+    method: 'post',
+    path: `${adminBase}/{id}/revoke`,
+    tags: ['admin'],
+    summary:
+      '«Отозвать» ссылку организации при утечке: организация видит «администратор платформы»',
+    middleware: [requirePlatformAdmin] as const,
+    request: { params: DmLinkIdParam },
+    responses: {
+      200: { description: 'Ссылка отозвана', content: json(DmAdminLinkRow) },
+      ...adminDenied,
+      ...notFound,
+      409: { description: 'Уже отозвана или истекла', content: error },
+    },
+  }),
+} as const;
+
+type RA = typeof LINK_ADMIN_ROUTES;
+
+export function linkAdminHandlers(deps: ApiDeps) {
+  const texts = async () => trOf(await serverTexts(deps));
+  const asAdmin = <T>(c: Context<AppEnv>, fn: (tx: Tx) => Promise<T>) =>
+    withUserContext(deps.db, c.get('session')!.userId, fn);
+  const adminRow = (r: { row: DmLinkRow; list: DmLinkListRow }): DmAdminLinkRow => ({
+    ...r.row,
+    orgName: r.list.orgName ?? '',
+  });
+
+  const list: RouteHandler<RA['list'], AppEnv> = async (c) => {
+    const { now } = momentOf(deps);
+    const query = listQueryOf(c.req.valid('query'));
+    const tr = await texts();
+    const { page, rows } = await asAdmin(c, async (tx) => {
+      const rows = await linkRows(tx, now, tr);
+      return {
+        rows,
+        page: await listDmLinksPage(
+          tx,
+          rows.map((r) => r.grid),
+          query,
+          true,
+        ),
+      };
+    });
+    const byId = new Map(rows.map((r) => [r.row.id, adminRow(r)]));
+    return c.json(
+      {
+        items: page.rows.map((r) => byId.get(r.id)!),
+        total: page.total,
+        page: page.page,
+        size: page.size,
+        totals: page.totals,
+        ...(page.groups ? { groups: page.groups, rowGroups: page.rowGroups } : {}),
+      },
+      200,
+    );
+  };
+
+  const values: RouteHandler<RA['values'], AppEnv> = async (c) => {
+    const { now } = momentOf(deps);
+    const { col, q } = c.req.valid('query');
+    const tr = await texts();
+    const res = await asAdmin(c, async (tx) =>
+      listDmLinkValues(
+        tx,
+        (await linkRows(tx, now, tr)).map((r) => r.grid),
+        col,
+        q,
+        true,
+      ),
+    );
+    return c.json(res, 200);
+  };
+
+  const card: RouteHandler<RA['card'], AppEnv> = async (c) => {
+    const { id } = c.req.valid('param');
+    const { now } = momentOf(deps);
+    const tr = await texts();
+    const me = c.get('session')!.userId;
+    const out = await asAdmin(c, async (tx) => {
+      const [found] = await linkRows(tx, now, tr, id);
+      if (!found) return null;
+      // Адрес и код администратору платформы не расшифровываются (блок 5, пункт 4).
+      return cardOf(tx, { id, row: found, box: null, baseUrl: '', me, off: false, tr });
+    });
+    if (!out) apiFail(404, 'dm_link_not_found', tr('err.dm_link_not_found'));
+    return c.json(out, 200);
+  };
+
+  const revoke: RouteHandler<RA['revoke'], AppEnv> = async (c) => {
+    const { id } = c.req.valid('param');
+    const { now } = momentOf(deps);
+    const tr = await texts();
+    const adminId = c.get('session')!.userId;
+    const found = await asAdmin(c, async (tx) => (await linkRows(tx, now, tr, id))[0] ?? null);
+    if (!found) return apiFail(404, 'dm_link_not_found', tr('err.dm_link_not_found'));
+    if (!found.row.canRevoke) apiFail(409, 'dm_link_dead', tr('err.dm_link_dead'));
+    const orgId = found.list.orgId;
+    // Отзыв — в контексте организации ссылки от имени администратора (её строки и замок выдачи); запись —
+    // в историю платформы, как в прототипе `dlRevoke` (`pdLog`): организация видит в окне ссылки «Отозвал:
+    // администратор платформы».
+    const item = await withOrgContext(deps.db, { orgId, userId: adminId }, async (tx) => {
+      await lockDmLinks(tx, orgId);
+      const done = await revokeDmLink(tx, id);
+      if (!done) apiFail(409, 'dm_link_dead', tr('err.dm_link_dead'));
+      await writePlatformHistory(tx, {
+        entity: 'dm_link',
+        entityId: id,
+        action: 'dm_revoke',
+        changes: [
+          { field: 'name', to: found.row.name },
+          { field: 'org', to: found.list.orgName },
+        ],
+      });
+      const [after] = await linkRows(tx, now, tr, id);
+      return { ...after!, list: { ...after!.list, orgName: found.list.orgName } };
+    });
+    return c.json(adminRow(item), 200);
+  };
+
+  return { list, values, card, revoke };
 }

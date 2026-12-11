@@ -50,9 +50,12 @@ export const DATAMART_LINKS_TEXTS = {
   'dm.lnk.cp_pinned': { ru: 'закреплён', section: S },
   'dm.lnk.tpl_gone': { ru: 'Шаблон удалён', section: S },
   'dm.lnk.by_fired': { ru: '{name} (уволен)', section: S },
+  'dm.lnk.by_admin': { ru: 'администратор платформы', section: S },
+  'dm.lnk.col.org': { ru: 'Организация', section: S },
   'dm.lnk.never': { ru: 'не открывали', section: S },
   'dm.lnk.notify_on': { ru: 'Сообщать об открытиях', section: S },
   'dm.lnk.from_page': { ru: 'Со страницы контрагента', section: S },
+  'dm.lnk.notice_page': { ru: '{name} (страница контрагента)', section: S },
   'dm.lnk.act.revoke': { ru: 'Отозвать', section: S },
   // Окно «+ Ссылка» (прототип `dlNewDlg`).
   'dm.lnk.new.title': { ru: 'Новая ссылка на дашборд', section: S },

@@ -69,6 +69,7 @@ import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
 import { serverTexts } from '../l10n/texts';
+import { DM_LINK_NOTICE_KEYS, tellDmLink } from '../telegram/dm-links';
 import { dashData, type DashFail } from './dash-data';
 import { ORG_AS_OWNER } from './ext';
 import { outputFail, todayOf } from './output';
@@ -451,6 +452,7 @@ export function linkHandlers(deps: ApiDeps) {
     const visitor = dmLinkVisitorName(input.name);
     if (!visitor) apiFail(400, 'dm_link_name_required', t('err.dm_link_name_required'));
     const token = newSessionToken();
+    const meta = visitorMeta(c);
     const result = await dmLinkTryCode(deps.db, {
       slugHash: dmLinkSlugHash(slug),
       codeHash: dmLinkCodeHash(slug, value),
@@ -458,7 +460,7 @@ export function linkHandlers(deps: ApiDeps) {
       tokenHash: hashSessionToken(token),
       today: todayOf(deps),
       visitor,
-      meta: visitorMeta(c),
+      meta,
       limits: LIMITS,
     });
     if (result.outcome === 'ok' && wellFormed(slug)) {
@@ -471,7 +473,27 @@ export function linkHandlers(deps: ApiDeps) {
         maxAge: LIMITS.rememberDays * 24 * 60 * 60,
       });
     }
-    // Сообщение выдавшему и владельцам «Ссылка закрыта» (`tgDlClosed`, `closedNow`) — этап 2.
+    // Блок 5, пункт 12: неверный код закрыл ссылку — выдавшему и владельцам; верный — выдавшему, если он
+    // просил сообщать об открытии (прототип `dlSubmit`). После ответа базы, своей транзакцией.
+    if (result.linkId && result.orgId) {
+      const at = deps.clock.now();
+      if (result.closedNow)
+        await tellDmLink(
+          deps,
+          result.orgId,
+          result.linkId,
+          { event: 'closed' },
+          DM_LINK_NOTICE_KEYS.closed(result.linkId, at),
+        );
+      else if (result.outcome === 'ok')
+        await tellDmLink(
+          deps,
+          result.orgId,
+          result.linkId,
+          { event: 'opened', name: visitor, at, meta },
+          DM_LINK_NOTICE_KEYS.opened(result.linkId, at),
+        );
+    }
     return c.json(
       DmLinkCodeResult.parse({
         outcome: result.outcome,

@@ -408,6 +408,9 @@ export async function cleanupDmLinks(db: Db, logDays: number): Promise<number> {
 /** Строка вкладки «Ссылки» (блок 5, пункт 1; блок 6, пункт 3; прототип `renderDmLinks`). */
 export interface DmLinkListRow {
   id: string;
+  /** Организация ссылки (у Админки — столбец «Организация»). */
+  orgId: string;
+  orgName: string | null;
   name: string;
   notify: boolean;
   templateId: string;
@@ -435,11 +438,15 @@ export interface DmLinkListRow {
 
 /**
  * Ссылки организации контекста от новых к старым: выдавший и отозвавший — по сотрудникам организации,
- * «Последнее открытие» и «Открытий за 30 дней» — по журналу открытий (итог «Открыто», с `since`).
+ * «Последнее открытие» и «Открытий за 30 дней» — по журналу открытий (итог «Открыто», с `since`). Вне
+ * организации (администратор платформы, блок 6, пункт 3) — ссылки всех организаций, имена выдавшего и
+ * отозвавшего — через `app.dm_link_people` (сотрудники других организаций ему не видны).
  */
 export async function dmLinkList(tx: Tx, since: Date, id?: string): Promise<DmLinkListRow[]> {
   const rows = await tx.execute<{
     id: string;
+    org_id: string;
+    org_name: string | null;
     name: string;
     notify: boolean;
     template_id: string;
@@ -450,6 +457,7 @@ export async function dmLinkList(tx: Tx, since: Date, id?: string): Promise<DmLi
     till: unknown;
     closed_at: unknown;
     revoked_at: unknown;
+    revoked_by_id: string | null;
     revoked_by_staff: boolean;
     revoked_by_name: string | null;
     created_by: string;
@@ -461,9 +469,10 @@ export async function dmLinkList(tx: Tx, since: Date, id?: string): Promise<DmLi
     opens30: number;
     version: number;
   }>(sql`
-    select l.id, l.name, l.notify, l.template_id, t.name as tpl_name, l.contractor_id, c.name as cp_name,
+    select l.id, l.org_id, o.name as org_name, l.name, l.notify, l.template_id, t.name as tpl_name,
+      l.contractor_id, c.name as cp_name,
       l.term, l.till,
-      l.closed_at, l.revoked_at,
+      l.closed_at, l.revoked_at, l.revoked_by as revoked_by_id,
       exists (select 1 from public.employees e where e.user_id = l.revoked_by) as revoked_by_staff,
       (select e.short_name from public.employees e where e.user_id = l.revoked_by) as revoked_by_name,
       l.created_by, w.short_name as created_by_name, w.active as created_by_active, l.created_at,
@@ -473,6 +482,7 @@ export async function dmLinkList(tx: Tx, since: Date, id?: string): Promise<DmLi
         as opens30,
       l.version
     from public.dm_links l
+    left join public.organizations o on o.id = l.org_id
     left join public.dm_templates t on t.id = l.template_id
     left join public.contractors c on c.id = l.contractor_id
     left join public.employees w on w.user_id = l.created_by
@@ -482,29 +492,54 @@ export async function dmLinkList(tx: Tx, since: Date, id?: string): Promise<DmLi
     ) last on true
     where (${id ?? null}::uuid is null or l.id = ${id ?? null}::uuid)
     order by l.created_at desc, l.id`);
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    notify: r.notify,
-    templateId: r.template_id,
-    templateName: r.tpl_name,
-    contractorId: r.contractor_id,
-    contractorName: r.cp_name,
-    term: r.term,
-    till: isoDate(r.till),
-    closedAt: asDate(r.closed_at),
-    revokedAt: asDate(r.revoked_at),
-    revokedByAdmin: r.revoked_at !== null && !r.revoked_by_staff,
-    revokedByName: r.revoked_by_name,
-    createdBy: r.created_by,
-    createdByName: r.created_by_name,
-    createdByFired: r.created_by_active === false,
-    createdAt: mustDate(r.created_at),
-    lastAt: asDate(r.last_at),
-    lastName: r.last_name,
-    opens30: Number(r.opens30),
-    version: r.version,
-  }));
+  const people = await linkPeople(
+    tx,
+    rows.flatMap((r) => (r.revoked_by_id ? [r.created_by, r.revoked_by_id] : [r.created_by])),
+  );
+  return rows.map((r) => {
+    const by = people.get(r.created_by);
+    const rev = r.revoked_by_id ? people.get(r.revoked_by_id) : undefined;
+    return {
+      id: r.id,
+      orgId: r.org_id,
+      orgName: r.org_name,
+      name: r.name,
+      notify: r.notify,
+      templateId: r.template_id,
+      templateName: r.tpl_name,
+      contractorId: r.contractor_id,
+      contractorName: r.cp_name,
+      term: r.term,
+      till: isoDate(r.till),
+      closedAt: asDate(r.closed_at),
+      revokedAt: asDate(r.revoked_at),
+      revokedByAdmin: r.revoked_at !== null && !r.revoked_by_staff && !rev,
+      revokedByName: r.revoked_by_name ?? rev?.name ?? null,
+      createdBy: r.created_by,
+      createdByName: r.created_by_name ?? by?.name ?? null,
+      createdByFired: (r.created_by_active ?? by?.active) === false,
+      createdAt: mustDate(r.created_at),
+      lastAt: asDate(r.last_at),
+      lastName: r.last_name,
+      opens30: Number(r.opens30),
+      version: r.version,
+    };
+  });
+}
+
+/**
+ * Имена выдавших и отозвавших для Админки (`app.dm_link_people`, миграция 0201): в контексте организации
+ * функция никого не называет — там имена уже пришли из сотрудников организации.
+ */
+async function linkPeople(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<Map<string, { name: string; active: boolean }>> {
+  const uniq = [...new Set(ids)];
+  if (!uniq.length) return new Map();
+  const rows = await tx.execute<{ user_id: string; short_name: string; active: boolean }>(sql`
+    select user_id, short_name, active from app.dm_link_people(${`{${uniq.join(',')}}`}::uuid[])`);
+  return new Map(rows.map((r) => [r.user_id, { name: r.short_name, active: r.active }]));
 }
 
 /** Контрагенты для «Контрагент» окна «+ Ссылка»: кроме архивных, по названию. */
@@ -580,4 +615,223 @@ export async function dmCpLinks(
     slugEnc: r.slug_enc,
     codeEnc: r.code_enc,
   }));
+}
+
+// ───── Этап 2: окно ссылки, «Сменить код», «Сообщать мне», сообщения ─────
+
+/** Что ещё нужно окну ссылки (блок 5, пункт 6; прототип `dlDlg`): адрес и код — зашифрованными. */
+export interface DmLinkCardFacts {
+  slugEnc: string;
+  codeEnc: string;
+  codeAt: Date;
+  params: Record<string, string | null> | null;
+  /** Параметры шаблона: подписи закреплённых значений. */
+  templateParams: { code: string; name: string }[];
+}
+
+export async function dmLinkCardFacts(tx: Tx, id: string): Promise<DmLinkCardFacts | null> {
+  const [r] = await tx.execute<{
+    slug_enc: string;
+    code_enc: string;
+    code_at: unknown;
+    params: Record<string, string | null> | null;
+    tpl_params: { code?: unknown; name?: unknown }[] | null;
+  }>(sql`
+    select l.slug_enc, l.code_enc, l.code_at, l.params, t.params as tpl_params
+    from public.dm_links l left join public.dm_templates t on t.id = l.template_id
+    where l.id = ${id}::uuid`);
+  if (!r) return null;
+  return {
+    slugEnc: r.slug_enc,
+    codeEnc: r.code_enc,
+    codeAt: mustDate(r.code_at),
+    params: r.params,
+    templateParams: (r.tpl_params ?? []).flatMap((p) =>
+      typeof p.code === 'string' && typeof p.name === 'string'
+        ? [{ code: p.code, name: p.name }]
+        : [],
+    ),
+  };
+}
+
+/** Запись журнала открытий ссылки (блок 6, пункт 1; прототип `dlLogGrid`). */
+export interface DmLinkLogRow {
+  id: number;
+  at: Date;
+  result: DmLinkLogResult;
+  name: string | null;
+  fromPage: boolean;
+  ip: string | null;
+  country: string | null;
+  city: string | null;
+  device: string | null;
+  browser: string | null;
+  os: string | null;
+  note: string | null;
+}
+
+/** Журнал одной ссылки от новых к старым: первые `limit` записей и сколько их всего. */
+export async function dmLinkLogRows(
+  tx: Tx,
+  linkId: string,
+  limit: number,
+): Promise<{ rows: DmLinkLogRow[]; total: number }> {
+  const rows = await tx.execute<{
+    id: string | number;
+    at: unknown;
+    result: DmLinkLogResult;
+    name: string | null;
+    from_page: boolean;
+    ip: string | null;
+    country: string | null;
+    city: string | null;
+    device: string | null;
+    browser: string | null;
+    os: string | null;
+    note: string | null;
+    total: string | number;
+  }>(sql`
+    select id, at, result, name, from_page, ip, country, city, device, browser, os, note,
+      count(*) over () as total
+    from public.dm_link_log where link_id = ${linkId}::uuid
+    order by at desc, id desc limit ${limit}`);
+  const total = rows.length ? Number(rows[0]!.total) : 0;
+  return {
+    total,
+    rows: rows.map((r) => ({
+      id: Number(r.id),
+      at: mustDate(r.at),
+      result: r.result,
+      name: r.name,
+      fromPage: r.from_page,
+      ip: r.ip,
+      country: r.country,
+      city: r.city,
+      device: r.device,
+      browser: r.browser,
+      os: r.os,
+      note: r.note,
+    })),
+  };
+}
+
+/**
+ * «Сменить код» (блок 5, пункт 7; прототип `dlRecode`): новый код сейчас, номер кода растёт — браузеры с
+ * запомненным старым кодом снова его просят (`app.dm_link_*` сверяют номер); счёт неверных кодов и
+ * закрытие снимаются. Только у не отозванной ссылки со сроком (`today` по Бишкеку); иначе — null.
+ */
+export async function recodeDmLink(
+  tx: Tx,
+  id: string,
+  code: { hash: string; enc: string },
+  today: IsoDate,
+): Promise<{ name: string; contractorId: string | null; codeAt: Date } | null> {
+  const [row] = await tx.execute<{
+    name: string;
+    contractor_id: string | null;
+    code_at: unknown;
+  }>(sql`
+    update public.dm_links set code_hash = ${code.hash}, code_enc = ${code.enc},
+      code_version = code_version + 1, code_at = now(), fails = 0, locked_until = null,
+      closed_at = null, updated_at = now(), version = version + 1
+    where id = ${id}::uuid and revoked_at is null and till >= ${today}::date
+    returning name, contractor_id, code_at`);
+  return row
+    ? { name: row.name, contractorId: row.contractor_id, codeAt: mustDate(row.code_at) }
+    : null;
+}
+
+/**
+ * «Сообщать мне об открытиях» (блок 5, пункт 6): меняет только выдавший, у не отозванной ссылки со
+ * сроком; не его или уже не действует — null, иначе — название ссылки.
+ */
+export async function setDmLinkNotify(
+  tx: Tx,
+  id: string,
+  notify: boolean,
+  today: IsoDate,
+): Promise<string | null> {
+  const [row] = await tx.execute<{ name: string }>(sql`
+    update public.dm_links set notify = ${notify}, updated_at = now(), version = version + 1
+    where id = ${id}::uuid and created_by = app.current_user_id() and revoked_at is null
+      and till >= ${today}::date
+    returning name`);
+  return row?.name ?? null;
+}
+
+/** Ссылка для сообщения выдавшему и владельцам (блок 5, пункт 12; прототип `dlTell`). */
+export interface DmLinkNoticeFacts {
+  id: string;
+  name: string;
+  templateName: string;
+  till: IsoDate;
+  createdBy: string;
+  notify: boolean;
+}
+
+const noticeOf = (r: {
+  id: string;
+  name: string;
+  tpl_name: string | null;
+  till: unknown;
+  created_by: string;
+  notify: boolean;
+}): DmLinkNoticeFacts => ({
+  id: r.id,
+  name: r.name,
+  templateName: r.tpl_name ?? '',
+  till: isoDate(r.till),
+  createdBy: r.created_by,
+  notify: r.notify,
+});
+
+/** Одна ссылка организации контекста для сообщения. */
+export async function dmLinkNoticeFacts(tx: Tx, id: string): Promise<DmLinkNoticeFacts | null> {
+  const [r] = await tx.execute<{
+    id: string;
+    name: string;
+    tpl_name: string | null;
+    till: unknown;
+    created_by: string;
+    notify: boolean;
+  }>(sql`
+    select l.id, l.name, t.name as tpl_name, l.till, l.created_by, l.notify
+    from public.dm_links l left join public.dm_templates t on t.id = l.template_id
+    where l.id = ${id}::uuid`);
+  return r ? noticeOf(r) : null;
+}
+
+/**
+ * Ссылки организации контекста, которым пора напомнить «срок истекает» (блок 5, пункт 12; прототип
+ * `dlDaily`): действуют (не отозваны, не закрыты), выданы больше чем на 7 дней, до конца срока от 1 до 7
+ * дней (`today` по Бишкеку) и напоминания ещё не было.
+ */
+export async function dmLinksExpiring(
+  tx: Tx,
+  today: IsoDate,
+  soonDays: number,
+): Promise<DmLinkNoticeFacts[]> {
+  const rows = await tx.execute<{
+    id: string;
+    name: string;
+    tpl_name: string | null;
+    till: unknown;
+    created_by: string;
+    notify: boolean;
+  }>(sql`
+    select l.id, l.name, t.name as tpl_name, l.till, l.created_by, l.notify
+    from public.dm_links l left join public.dm_templates t on t.id = l.template_id
+    where l.revoked_at is null and l.closed_at is null and l.soon_sent_at is null
+      and l.term > ${soonDays}
+      and l.till between ${today}::date + 1 and ${today}::date + ${soonDays}
+    order by l.till, l.id`);
+  return rows.map(noticeOf);
+}
+
+/** Напоминание «срок истекает» отправлено: второй раз не уходит. */
+export async function markDmLinkSoonSent(tx: Tx, id: string): Promise<boolean> {
+  const rows = await tx.execute(sql`
+    update public.dm_links set soon_sent_at = now()
+    where id = ${id}::uuid and soon_sent_at is null returning id`);
+  return rows.length > 0;
 }

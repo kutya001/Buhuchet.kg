@@ -4,7 +4,7 @@ import { CONSOLE_ROUTES, consoleHandlers } from './console';
 import { CONSOLE_QUERY_ROUTES, consoleQueryHandlers } from './console-queries';
 import { DASH_DATA_ROUTE, dashDataHandler } from './dash-data';
 import { EXT_ROUTE, extHandler } from './ext';
-import { LINK_ORG_ROUTES, linkOrgHandlers } from './links';
+import { LINK_ADMIN_ROUTES, LINK_ORG_ROUTES, linkAdminHandlers, linkOrgHandlers } from './links';
 import { LINK_ROUTES, linkHandlers } from './links-public';
 import { OUTPUT_ROUTES, outputHandlers } from './output';
 import { REQUEST_ROUTES, requestHandlers } from './requests';
@@ -37,6 +37,7 @@ export function datamartModule(deps: ApiDeps) {
   const Q = CONSOLE_QUERY_ROUTES;
   const dl = linkHandlers(deps);
   const lnk = linkOrgHandlers(deps);
+  const lnkAdm = linkAdminHandlers(deps);
   const L = LINK_ORG_ROUTES;
   return (
     createModuleApp()
@@ -106,5 +107,13 @@ export function datamartModule(deps: ApiDeps) {
       .openapi(L.form, lnk.form)
       .openapi(L.create, lnk.create)
       .openapi(L.revoke, lnk.revoke)
+      // Этап 2: окно ссылки, «Сменить код», «Сообщать мне об открытиях»; вкладка «Ссылки» Админки.
+      .openapi(L.card, lnk.card)
+      .openapi(L.recode, lnk.recode)
+      .openapi(L.notify, lnk.notify)
+      .openapi(LINK_ADMIN_ROUTES.list, lnkAdm.list)
+      .openapi(LINK_ADMIN_ROUTES.values, lnkAdm.values)
+      .openapi(LINK_ADMIN_ROUTES.card, lnkAdm.card)
+      .openapi(LINK_ADMIN_ROUTES.revoke, lnkAdm.revoke)
   );
 }
