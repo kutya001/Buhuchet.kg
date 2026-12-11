@@ -34,6 +34,9 @@ import { refreshContractorHistory } from '../contractors/contractor-data';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { SentUploadRow } from '../files/sent-files';
+import { useLinkActions } from '../dm/link-dialogs';
+import { policyQuery } from '../org/org-data';
+import { useShell } from '../shell/context';
 import { contractorPageQuery } from './page-data';
 import {
   ContractorTelegramBox,
@@ -97,6 +100,12 @@ export function ContractorPageBox({
   const query = useQuery(contractorPageQuery(contractorId));
   const [confirm, setConfirm] = useState<'disable' | 'code' | null>(null);
   const [whatsApp, setWhatsApp] = useState(false);
+  // «Выдать дашборд» (доработки 11.12.2026: дашборды, блок 7, пункт 1; прототип v207 `cpPageBox`):
+  // по праву «Выдавать ссылки на дашборды» при включённых «Дашбордах по ссылке».
+  const { access } = useShell();
+  const canLinks = !access.admin && access.can('dmLinks');
+  const policy = useQuery({ ...policyQuery, enabled: canLinks });
+  const links = useLinkActions();
   const page = query.data;
   if (!page) return null;
 
@@ -308,6 +317,15 @@ export function ContractorPageBox({
                 onClick={() => setWhatsApp(true)}
               />
               <div className="grow" />
+              {canLinks && policy.data?.dashLinks && !page.archived ? (
+                <PageButton
+                  data="dash"
+                  icon="chart"
+                  label={t('dm.lnk.cp_issue')}
+                  why={null}
+                  onClick={() => void links.issue(contractorId)}
+                />
+              ) : null}
               <PageButton
                 data="code"
                 icon="refresh"
@@ -379,6 +397,7 @@ export function ContractorPageBox({
           }
         />
       ) : null}
+      {links.node}
     </Box>
   );
 }

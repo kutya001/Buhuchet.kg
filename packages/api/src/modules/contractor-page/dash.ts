@@ -37,7 +37,7 @@ import {
   LINK_REFRESH_AFTER_SECONDS,
   openLinkTemplate,
   visitorMeta,
-  withLinkSlot,
+  withLinkRun,
 } from '../datamart/links-public';
 import { outputFail } from '../datamart/output';
 import { pageAccess } from './org-closed';
@@ -109,7 +109,10 @@ export const publicPageDashRoute = createRoute({
       content: error,
     },
     409: { description: 'Шаблон не выполнился; часть устарела (`dm_dash_stale`)', content: error },
-    429: { description: 'Открытий слишком много или заняты места запуска по ссылкам', content: error },
+    429: {
+      description: 'Открытий слишком много или заняты места запуска по ссылкам',
+      content: error,
+    },
     503: { description: 'Запрос выполнялся слишком долго (`dm_timeout`)', content: error },
   },
 });
@@ -176,7 +179,7 @@ export function publicPageDashHandler(
         at: input.at,
         refreshAfter: LINK_REFRESH_AFTER_SECONDS,
       },
-      (run) => withLinkSlot(deps, t, run),
+      (run) => withLinkRun(deps, t, link.id, run),
       fail,
       false,
     );

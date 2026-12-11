@@ -4,6 +4,8 @@ import { useEffect, useEffectEvent } from 'react';
 import { useShell } from '../shell/context';
 import { useDmAsk } from './ask-dialog';
 import { CatalogTab } from './catalog-tab';
+import { useLinkActions } from './link-dialogs';
+import { LinksTab } from './links-tab';
 import { ConsoleTab } from './console-tab';
 import { OutTab } from './out-tab';
 import { RequestsTab } from './requests-tab';
@@ -19,7 +21,8 @@ import { TemplatesAdminTab } from './tpl-admin-tab';
  * «Журнал запросов» (поток Т, этап 2, П11), у Админки «Консоль» (доработки 27.11.2026: консоль
  * запросов, этап 1, П4). «+ Добавить»:
  * у Админки «Шаблон» и «Токен», у организации «Токен» и «Попросить шаблон»; на вкладке «API Токены»
- * «Токен» открывает сама вкладка.
+ * «Токен» открывает сама вкладка. «Ссылки» (доработки 11.12.2026: дашборды, блок 5) — у организации по
+ * праву «Выдавать ссылки на дашборды»; «+ Добавить» → «Ссылка» на вкладке «Ссылки» открывает она сама.
  */
 export function DmScreen({ tab }: { tab: string }) {
   const { access, addRequest, clearAddRequest } = useShell();
@@ -27,13 +30,15 @@ export function DmScreen({ tab }: { tab: string }) {
   const tokens = useTokenActions(side);
   const ask = useDmAsk();
   const templates = useTemplateActions();
+  const links = useLinkActions();
+  const ownAdd =
+    (tab === 'tok' && addRequest?.actionId === 'tok') ||
+    (tab === 'lnk' && addRequest?.actionId === 'lnk');
 
-  const request =
-    addRequest?.moduleId === 'dm' && !(tab === 'tok' && addRequest.actionId === 'tok')
-      ? addRequest
-      : null;
+  const request = addRequest?.moduleId === 'dm' && !ownAdd ? addRequest : null;
   const start = useEffectEvent((actionId: string) => {
     if (actionId === 'tok') void tokens.issue();
+    if (actionId === 'lnk' && !access.admin) void links.issue();
     if (actionId === 'ask') ask.open();
     if (actionId === 'tpl' && access.admin) void templates.create();
   });
@@ -45,6 +50,7 @@ export function DmScreen({ tab }: { tab: string }) {
 
   let body;
   if (tab === 'tok') body = <TokensTab side={side} />;
+  else if (tab === 'lnk' && !access.admin && access.can('dmLinks')) body = <LinksTab />;
   else if (tab === 'log' && access.admin) body = <RequestsTab />;
   else if (tab === 'con' && access.admin)
     body = (
@@ -64,6 +70,7 @@ export function DmScreen({ tab }: { tab: string }) {
     <>
       {body}
       {tab === 'tok' ? null : tokens.node}
+      {tab === 'lnk' ? null : links.node}
       {ask.dialog}
       {templates.node}
     </>

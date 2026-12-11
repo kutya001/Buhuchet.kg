@@ -37,6 +37,7 @@ import {
   DM_LINK_IP_WINDOW_MINUTES,
   DM_LINK_LOCK_MINUTES,
   DM_LINK_PER_MINUTE,
+  DM_LINK_RUNS_PER_MINUTE,
   DM_LINK_REMEMBER_DAYS,
   DM_LINK_RUN_SLOTS,
   DM_LINK_SLUG_RE,
@@ -310,7 +311,7 @@ export const LINK_ROUTES = {
       },
       429: {
         description:
-          'Больше 30 открытий ссылки в минуту (`dm_link_rate`) или заняты места запуска по ссылкам (`dm_link_busy`)',
+          'Больше 30 открытий или 6 свежих запусков ссылки в минуту (`dm_link_rate`) или заняты места запуска по ссылкам (`dm_link_busy`)',
         content: error,
       },
       503: { description: 'Запрос выполнялся слишком долго (`dm_timeout`)', content: error },
@@ -332,6 +333,30 @@ export const LINK_ROUTES = {
 } as const;
 
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/**
+ * Свежие запуски одной ссылки за минуту (п. О-98): берётся до места запуска, ответ из памяти не считается.
+ */
+export const DM_LINK_RUN_RATE: RateLimit = {
+  kind: 'dm_link_run',
+  max: DM_LINK_RUNS_PER_MINUTE,
+  windowSeconds: 60,
+};
+
+/**
+ * Свежий запуск шаблона ссылки: сначала предел одной ссылки (больше `DM_LINK_RUNS_PER_MINUTE` в минуту —
+ * 429 `dm_link_rate`, как у открытий), потом общее место ссылок (`withLinkSlot`).
+ */
+export async function withLinkRun<T>(
+  deps: ApiDeps,
+  t: (key: string) => string,
+  linkId: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const take = await takeRateLimit(deps.db, DM_LINK_RUN_RATE, linkId);
+  if (!take.ok) return apiFail(429, 'dm_link_rate', t('err.dm_link_rate'));
+  return withLinkSlot(deps, t, run);
+}
 
 /**
  * Выполнить на свободном месте запуска ссылок (вне транзакций); все заняты — ждать до 2 секунд (запуск
@@ -496,7 +521,7 @@ export function linkHandlers(deps: ApiDeps) {
         at: input.at,
         refreshAfter: LINK_REFRESH_AFTER_SECONDS,
       },
-      (run) => withLinkSlot(deps, t, run),
+      (run) => withLinkRun(deps, t, link.linkId, run),
       fail,
       false,
     );

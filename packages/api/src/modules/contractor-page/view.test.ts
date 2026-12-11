@@ -464,7 +464,7 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
   });
 
   it('скрытые разделы сервер не передаёт вовсе; «Ваш бухгалтер» — всегда', async () => {
-    await hide(uks, ['pay', 'reports', 'files', 'money', 'fee', 'kpi', 'contacts', 'tg']);
+    await hide(uks, ['pay', 'reports', 'files', 'money', 'fee', 'kpi', 'contacts', 'tg', 'dash']);
     const page = await view(uks, uksCookie);
     expect(page.sections).toEqual([]);
     expect(page).toMatchObject({
@@ -476,6 +476,7 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
       kpi: null,
       contacts: null,
       telegram: null,
+      dash: null,
       main: { reports: null, taxes: null, fee: null },
       issues: { late: 0, short: 0, feeDebt: 0 },
     });

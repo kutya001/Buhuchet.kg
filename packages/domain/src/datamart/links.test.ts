@@ -4,8 +4,10 @@ import {
   DM_LINK_NAME_MAX,
   DM_LINK_SLUG_RE,
   DM_LINK_VISITOR_MAX,
+  DM_LINKS_LIVE_MAX,
   dmLinkCode,
   dmLinkDevice,
+  dmLinkIssueRefusal,
   dmLinkNameProblem,
   dmLinkPath,
   dmLinkSlug,
@@ -111,5 +113,31 @@ describe('страница по ссылке: устройство и путь',
 
   it('путь страницы — /d/<адрес>, отдельно от адресов организаций (не короче 3 знаков, без /d/)', () => {
     expect(dmLinkPath('a'.repeat(22))).toBe(`/d/${'a'.repeat(22)}`);
+  });
+});
+
+describe('«Выдать дашборд»: почему нельзя (прототип `dlIssue`)', () => {
+  const ok = { demo: false, dashLinks: true, canLinks: true, templates: 3, liveCount: 0 };
+
+  it('всё есть — можно', () => {
+    expect(dmLinkIssueRefusal(ok)).toBeNull();
+    expect(dmLinkIssueRefusal({ ...ok, liveCount: DM_LINKS_LIVE_MAX - 1 })).toBeNull();
+  });
+
+  it('по порядку: демо, выключено, нет права, нет шаблонов, предел действующих ссылок', () => {
+    const none = {
+      demo: true,
+      dashLinks: false,
+      canLinks: false,
+      templates: 0,
+      liveCount: DM_LINKS_LIVE_MAX,
+    };
+    expect(dmLinkIssueRefusal(none)).toBe('dm_link_demo');
+    expect(dmLinkIssueRefusal({ ...none, demo: false })).toBe('dm_link_off');
+    expect(dmLinkIssueRefusal({ ...none, demo: false, dashLinks: true })).toBe('dm_link_no_right');
+    expect(dmLinkIssueRefusal({ ...ok, templates: 0, liveCount: DM_LINKS_LIVE_MAX })).toBe(
+      'dm_link_no_template',
+    );
+    expect(dmLinkIssueRefusal({ ...ok, liveCount: DM_LINKS_LIVE_MAX })).toBe('dm_link_limit');
   });
 });

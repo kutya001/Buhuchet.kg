@@ -508,11 +508,13 @@ export async function dmLinkList(tx: Tx, since: Date, id?: string): Promise<DmLi
 }
 
 /** Контрагенты для «Контрагент» окна «+ Ссылка»: кроме архивных, по названию. */
-export async function dmLinkContractors(tx: Tx): Promise<{ id: string; name: string }[]> {
-  const rows = await tx.execute<{ id: string; name: string }>(sql`
-    select id, name from public.contractors where service_status <> 'archived'
+export async function dmLinkContractors(
+  tx: Tx,
+): Promise<{ id: string; name: string; inn: string }[]> {
+  const rows = await tx.execute<{ id: string; name: string; inn: string }>(sql`
+    select id, name, inn from public.contractors where service_status <> 'archived'
     order by name collate app.ru_natural, id`);
-  return rows.map((r) => ({ id: r.id, name: r.name }));
+  return rows.map((r) => ({ id: r.id, name: r.name, inn: r.inn }));
 }
 
 /** «Отозвать»: сейчас и от имени вошедшего; уже отозванная — null. */

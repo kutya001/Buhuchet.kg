@@ -69,7 +69,8 @@ export const DmLinkForm = z.object({
   live: z.number().int().nonnegative(),
   max: z.number().int().positive(),
   templates: z.array(DmLinkTemplateOption),
-  contractors: z.array(z.object({ id: Uuid, name: z.string() })),
+  /** Контрагенты организации не в архиве: поле «Контрагент» с поиском по названию и ИНН. */
+  contractors: z.array(z.object({ id: Uuid, name: z.string(), inn: z.string() })),
   terms: z.array(z.number().int().positive()),
   defaultTerm: z.number().int().positive(),
 });

@@ -1,7 +1,7 @@
 import { dmLinkCodeHash, dmLinkSlugHash, newDmLinkSlug } from '@buhuchet/adapters/secret-box';
 import { releaseRateLimit, schema, takeRateLimit } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { DM_LINK_PER_MINUTE } from '@buhuchet/domain';
+import { DM_LINK_PER_MINUTE, DM_LINK_RUNS_PER_MINUTE } from '@buhuchet/domain';
 import { DmDashData, DmLinkCodeResult, DmLinkPage } from '@buhuchet/shared';
 import { and, count, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -641,6 +641,36 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
         );
       // Три открытия выше и вставленные 30; отказанное открытие не считается.
       expect(rows[0]!.n).toBe(DM_LINK_PER_MINUTE + 3);
+    });
+
+    it('одна ссылка — не больше 6 свежих запусков в минуту; ответ из памяти не считается', async () => {
+      const link = await newLink();
+      const cookie = await open(link);
+      const first = await linkRows(link.slug, cookie, { params: { month: '2026-05' } });
+      expect(first.cached).toBe(false);
+      const runs = () =>
+        f.t.admin.db
+          .select({ n: count() })
+          .from(schema.rateLimits)
+          .where(
+            and(eq(schema.rateLimits.kind, 'dm_link_run'), eq(schema.rateLimits.subject, link.id)),
+          );
+      expect((await runs())[0]!.n).toBe(1);
+      await f.t.admin.db.execute(
+        sql`insert into rate_limits (kind, subject) select 'dm_link_run', ${link.id} from generate_series(2, ${DM_LINK_RUNS_PER_MINUTE})`,
+      );
+      // Тот же набор параметров — из памяти, предел не мешает.
+      const cached = await linkRows(link.slug, cookie, { params: { month: '2026-05' } });
+      expect(cached.cached).toBe(true);
+      // Новый набор — нужен запуск, а предел ссылки исчерпан.
+      const over = await linkData(link.slug, cookie, { params: { month: '2026-04' } });
+      expect(await fail(over, 429)).toBe('dm_link_rate');
+      expect((await runs())[0]!.n).toBe(DM_LINK_RUNS_PER_MINUTE);
+      // Другие ссылки этим пределом не задеты.
+      const other = await newLink();
+      const otherCookie = await open(other);
+      const fresh = await linkRows(other.slug, otherCookie, { params: { month: '2026-04' } });
+      expect(fresh.cached).toBe(false);
     });
   });
 });
