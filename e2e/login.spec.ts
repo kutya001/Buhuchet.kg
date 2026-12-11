@@ -557,7 +557,16 @@ test.describe('Этап 1: экраны входа и «Мой профиль»'
       await profile.getByLabel('Текущий пароль').fill('неверный');
       await profile.getByLabel('Новый пароль').fill('Новый-пароль-e2e-3');
       await profile.getByLabel('Повторите').fill('Новый-пароль-e2e-3');
-      await profile.getByRole('button', { name: 'Сменить пароль' }).click();
+      // Итог — по ответу метода, а не 5 с ожидания текста (№ 131): медленный ответ под нагрузкой
+      // не роняет тест, а настоящий отказ показывает код и текст ответа.
+      const [res] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.url().endsWith('/api/auth/password') && r.request().method() === 'POST',
+        ),
+        profile.getByRole('button', { name: 'Сменить пароль' }).click(),
+      ]);
+      expect(res.status(), await res.text()).toBe(400);
+      expect(await res.json()).toMatchObject({ error: { code: 'current_password_invalid' } });
       await expect(profile.getByText('Текущий пароль неверный')).toBeVisible();
     });
 
