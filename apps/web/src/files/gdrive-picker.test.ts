@@ -6,7 +6,6 @@ import {
   pickerSize,
   pickerView,
   pickerWhat,
-  pickerWhatOf,
   type PickerDocsView,
   type PickerViewApi,
 } from './gdrive-picker';
@@ -61,7 +60,7 @@ describe('окно выбора Google (доработки 11.12.2026)', () => {
     expect(PICKER_TABS).toEqual(['all', 'mine', 'shared', 'starred', 'drives']);
   });
 
-  it('каждая вкладка — список, папку выбрать нельзя; папки и переход по ним — кроме «всех файлов»', () => {
+  it('каждая вкладка — список, папку выбрать нельзя; папки и переход по ним — кроме «всех файлов» и «Доступных мне»', () => {
     const { api, views } = fakeApi();
     for (const tab of PICKER_TABS) pickerView(api, tab);
     expect(views).toHaveLength(5);
@@ -72,7 +71,9 @@ describe('окно выбора Google (доработки 11.12.2026)', () => {
     }
     const [all, mine, shared, starred, drives] = views;
     expect(all).toContainEqual(['setIncludeFolders', false]);
-    for (const v of [mine, shared, starred, drives]) {
+    // «Доступные мне» — без папок: с папками Google не учитывает `setOwnedByMe`.
+    expect(shared).toContainEqual(['setIncludeFolders', false]);
+    for (const v of [mine, starred, drives]) {
       expect(v).toContainEqual(['setIncludeFolders', true]);
     }
     expect(mine).toContainEqual(['setParent', 'root']);
@@ -90,23 +91,5 @@ describe('окно выбора Google (доработки 11.12.2026)', () => {
     const long = pickerWhat('а'.repeat(200))!;
     expect(long).toHaveLength(80);
     expect(long.endsWith('…')).toBe(true);
-  });
-
-  it('«для чего» — по окну платформы: строка под заголовком; без неё и вне окна — нет', () => {
-    const inDialog = (sub: string | null) =>
-      ({
-        closest: (sel: string) =>
-          sel === '[role="dialog"]'
-            ? {
-                querySelector: (q: string) =>
-                  q === '[data-window-sub]' && sub !== null ? { textContent: sub } : null,
-              }
-            : null,
-      }) as unknown as Element;
-    expect(pickerWhatOf(inDialog('ОсОО «Ромашка» · ЕН ноябрь'))).toBe('ОсОО «Ромашка» · ЕН ноябрь');
-    expect(pickerWhatOf(inDialog(null))).toBeNull();
-    expect(pickerWhatOf(inDialog(' '))).toBeNull();
-    expect(pickerWhatOf({ closest: () => null } as unknown as Element)).toBeNull();
-    expect(pickerWhatOf(null)).toBeNull();
   });
 });

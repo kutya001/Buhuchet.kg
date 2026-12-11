@@ -67,7 +67,9 @@ export function pickerView(google: PickerViewApi, tab: PickerTab): PickerDocsVie
       // «Мой диск» с папками: открывается корень диска, по папкам можно ходить.
       return view.setIncludeFolders(true).setParent('root');
     case 'shared':
-      return view.setIncludeFolders(true).setOwnedByMe(false);
+      // С папками Google не учитывает «не мои» (справочник DocsView: `setIncludeFolders` и
+      // `setOwnedByMe` не сочетать) — вкладка «Доступные мне» без папок, только файлы.
+      return view.setIncludeFolders(false).setOwnedByMe(false);
     case 'starred':
       return view.setIncludeFolders(true).setStarred(true);
     case 'drives':
@@ -79,19 +81,12 @@ export function pickerView(google: PickerViewApi, tab: PickerTab): PickerDocsVie
 /** Самое большее символов «для чего» в заголовке окна Google. */
 const WHAT_MAX = 80;
 
-/** Обрезать «для чего» заголовка до `WHAT_MAX` знаков с многоточием. */
+/**
+ * «Для чего» в заголовке окна Google: его передаёт поле (контрагент, отчёт, период, проект — без сумм и
+ * ФИО: текст заголовка уходит Google); пробелы сжаты, длинное обрезано до `WHAT_MAX` с многоточием.
+ */
 export function pickerWhat(text: string | null | undefined): string | null {
   const s = (text ?? '').replace(/\s+/g, ' ').trim();
   if (!s) return null;
   return s.length > WHAT_MAX ? `${s.slice(0, WHAT_MAX - 1).trimEnd()}…` : s;
-}
-
-/**
- * «Для чего» выбирают файл — по окну платформы, где нажата кнопка: строка под заголовком окна
- * (запись: контрагент, отчёт, период). Её нет или кнопка не в окне — `null`: заголовок окна
- * («Загрузить файл», «Отметить оплату») в «Выберите файл для: …» не годится, будет «Выберите файл».
- */
-export function pickerWhatOf(el: Element | null): string | null {
-  const dialog = el?.closest('[role="dialog"]');
-  return pickerWhat(dialog?.querySelector('[data-window-sub]')?.textContent);
 }

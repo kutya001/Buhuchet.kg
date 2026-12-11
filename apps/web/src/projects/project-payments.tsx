@@ -577,6 +577,7 @@ export function ProjectPayDialog({
                     onChange={setLinks}
                   />
                   <AttachFilesInput
+                    what={t('proj.pay.sub', { name: project.name, cp: project.contractor })}
                     attr="data-pt-files"
                     control={control}
                     onPick={(files) => {
@@ -1160,6 +1161,7 @@ export function ProjectPaymentEditDialog({
             >
               {(control) => (
                 <AttachFilesInput
+                  what={p.contractor.name}
                   attr="data-pt-files"
                   control={control}
                   onPick={(files) => {

@@ -638,6 +638,7 @@ function FeePaymentModal({
                     onChange={setLinks}
                   />
                   <AttachFilesInput
+                    what={form?.contractor.name}
                     control={control}
                     attr="data-fee-pay-files"
                     onPick={(files) => {

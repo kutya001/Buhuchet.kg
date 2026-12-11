@@ -635,6 +635,7 @@ export function ServicePayDialog({
                     onChange={setLinks}
                   />
                   <AttachFilesInput
+                    what={t('fin.svc.pay_sub', { name: service.name, cp: service.contractor })}
                     attr="data-svc-files"
                     control={control}
                     onPick={(files) => {
@@ -933,6 +934,7 @@ export function ServicePaymentEditDialog({
             >
               {(control) => (
                 <AttachFilesInput
+                  what={p.contractor.name}
                   attr="data-svc-files"
                   control={control}
                   onPick={(files) => {

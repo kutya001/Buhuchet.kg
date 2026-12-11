@@ -712,11 +712,7 @@ export function WindowFrame({
             >
               {title}
             </h2>
-            {sub && (
-              <div data-window-sub="" className="mt-[3px] text-[13px] text-muted">
-                {sub}
-              </div>
-            )}
+            {sub && <div className="mt-[3px] text-[13px] text-muted">{sub}</div>}
           </div>
           {head}
           <div className="flex flex-none gap-0.5">

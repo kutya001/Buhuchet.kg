@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { search } from './admin';
-import { DEMO_PASSWORD, signIn } from './helpers';
+import { cardTab, DEMO_PASSWORD, signIn } from './helpers';
+import { newContractor } from './reports';
 import { tinyPdf } from './view-files';
 
 // «Прикрепить файл с Google Диска» (доработки 08.12.2026, П1, П4, П6). Сами окна Google в тестах не
@@ -129,7 +130,7 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     await expect(upload).toBeHidden();
   });
 
-  test('(П1–П4) «С Google Диска» в окне «Загрузить файл»: документ Google — как PDF с отметкой, форма — отказ, «×» убирает, загрузка — с отметкой', async ({
+  test('(П1–П4, П9) «С Google Диска» в окне «Загрузить файл»: окно Google по-русски, вкладки списком, заголовок «Выберите файл»; документ Google — как PDF с отметкой, форма — отказ, «×» убирает, загрузка — с отметкой', async ({
     page,
     baseURL,
     isMobile,
@@ -192,6 +193,45 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     await expect(page.locator('[data-grid] [data-id]', { hasText: `Лишний ${tag}` })).toHaveCount(
       0,
     );
+  });
+
+  test('(П9) окно Google с вкладки «Файлы» контрагента: заголовок «Выберите файл для: <контрагент>», выбранный файл — в окно «Прикрепить файл»', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const tag = uniqueTag();
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    const cpName = `Google заголовок ${tag}`;
+    const cp = await newContractor(page.request, origin, { name: cpName });
+    await fakeGoogle(page, [
+      { id: `pdf-${tag}`, name: `Договор ${tag}.pdf`, mimeType: 'application/pdf', sizeBytes: 300 },
+    ]);
+
+    await page.goto('/app/cps/all');
+    await expect(page.locator('[data-grid]')).toBeVisible();
+    await search(page, isMobile, tag);
+    await page
+      .locator(`[data-grid] [data-id="${cp.id}"]`)
+      .getByText(cpName, { exact: true })
+      .click();
+    const card = page.getByRole('dialog', { name: cpName });
+    await expect(card.locator('[data-cp-card]')).toBeVisible();
+    await cardTab(page, card, isMobile, /^Файлы/);
+    await card.locator('[data-cp-files] [data-gdrive]').click();
+
+    const attach = page.getByRole('dialog', { name: 'Прикрепить файл' });
+    await expect(
+      attach.getByRole('listitem').filter({ hasText: `Договор ${tag}.pdf` }),
+    ).toBeVisible();
+    const seen = await page.evaluate(
+      () => (window as unknown as { __gdPicker: GdPickerSeen }).__gdPicker,
+    );
+    expect(seen.title).toBe(`Выберите файл для: ${cpName}`);
+    expect(seen.features).toContain('multi');
+    await attach.getByRole('button', { name: 'Отмена' }).click();
+    await expect(attach).toBeHidden();
   });
 
   test('(П4) файл с Google Диска — с отметкой в «Файловом менеджере» и в окне файла', async ({
