@@ -1,3 +1,4 @@
+import { googlePickerEnvIssues } from '@buhuchet/adapters/config';
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import { GdrivePicker } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
@@ -35,6 +36,14 @@ export function gdrivePickerHandler(deps: ApiDeps): RouteHandler<typeof gdrivePi
       GOOGLE_PICKER_APP_ID: appId,
     } = deps.config;
     const picker = clientId && apiKey && appId ? { clientId, apiKey, appId } : null;
+    // Ключи вписаны, а кнопки нет — в журнал, какие не заданы или не того вида (только имена, без
+    // значений): иначе на стенде не понять, почему кнопка не появилась.
+    if (!picker) {
+      const issues = googlePickerEnvIssues();
+      if (issues.some((i) => i.problem === 'format') || issues.length < 3) {
+        deps.logger.warn({ gdrive: issues }, 'gdrive keys not usable');
+      }
+    }
     c.header('Cache-Control', 'no-store');
     return c.json({ picker }, 200);
   };

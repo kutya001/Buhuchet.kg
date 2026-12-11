@@ -19,6 +19,47 @@ const bool = z
   .pipe(z.enum(['true', 'false', '1', '0']))
   .transform((v) => v === 'true' || v === '1');
 
+/**
+ * Ключи окна выбора Google Диска (доработки 08.12.2026): вид каждого значения. Кавычки вокруг
+ * значения, вставленного из инструкции, и пробелы по краям снимаются.
+ */
+const GOOGLE_PICKER_FORMS = {
+  GOOGLE_PICKER_CLIENT_ID: /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/,
+  GOOGLE_PICKER_API_KEY: /^AIza[0-9A-Za-z_-]{35}$/,
+  GOOGLE_PICKER_APP_ID: /^\d{6,20}$/,
+} as const;
+type GooglePickerKey = keyof typeof GOOGLE_PICKER_FORMS;
+
+const unquote = (v: string) =>
+  v
+    .trim()
+    .replace(/^(["'])(.*)\1$/, '$2')
+    .trim();
+
+const googlePickerField = (key: GooglePickerKey) =>
+  z
+    .string()
+    .transform(unquote)
+    .pipe(z.string().regex(GOOGLE_PICKER_FORMS[key]))
+    .optional()
+    .catch(undefined);
+
+/**
+ * Что не так с ключами Google Диска — только имена переменных и вид ошибки, без значений: для
+ * журнала, когда кнопки «С Google Диска» нет (значение не того вида считается не заданным).
+ */
+export type GooglePickerIssue = { name: GooglePickerKey; problem: 'missing' | 'format' };
+
+export function googlePickerEnvIssues(env: Env = process.env): GooglePickerIssue[] {
+  return (Object.keys(GOOGLE_PICKER_FORMS) as GooglePickerKey[]).flatMap(
+    (name): GooglePickerIssue[] => {
+      const raw = env[name];
+      if (!raw?.trim()) return [{ name, problem: 'missing' }];
+      return GOOGLE_PICKER_FORMS[name].test(unquote(raw)) ? [] : [{ name, problem: 'format' }];
+    },
+  );
+}
+
 export const AppEnvironment = z.enum(['local', 'test', 'staging', 'production']);
 export type AppEnvironment = z.infer<typeof AppEnvironment>;
 
@@ -192,24 +233,9 @@ const AppEnv = z
      * в Google Cloud), секретов здесь нет. Неверный или пустой — как не задан; кнопки нет, пока
      * не заданы все три.
      */
-    GOOGLE_PICKER_CLIENT_ID: z
-      .string()
-      .trim()
-      .regex(/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/)
-      .optional()
-      .catch(undefined),
-    GOOGLE_PICKER_API_KEY: z
-      .string()
-      .trim()
-      .regex(/^AIza[0-9A-Za-z_-]{35}$/)
-      .optional()
-      .catch(undefined),
-    GOOGLE_PICKER_APP_ID: z
-      .string()
-      .trim()
-      .regex(/^\d{6,20}$/)
-      .optional()
-      .catch(undefined),
+    GOOGLE_PICKER_CLIENT_ID: googlePickerField('GOOGLE_PICKER_CLIENT_ID'),
+    GOOGLE_PICKER_API_KEY: googlePickerField('GOOGLE_PICKER_API_KEY'),
+    GOOGLE_PICKER_APP_ID: googlePickerField('GOOGLE_PICKER_APP_ID'),
     SENTRY_DSN: z.string().min(1).optional(),
     /** Зафиксировать «сейчас» (демо-стенд, сквозные тесты). На рабочем сайте запрещено. */
     FIXED_NOW: z.iso.datetime().optional(),

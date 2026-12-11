@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ConfigError,
+  googlePickerEnvIssues,
   hasDatabaseEnv,
   hasStorageEnv,
   integrationTestsRequired,
@@ -259,6 +260,26 @@ describe('loadConfig', () => {
     expect(bad.GOOGLE_PICKER_CLIENT_ID).toBeUndefined();
     expect(bad.GOOGLE_PICKER_API_KEY).toBeUndefined();
     expect(bad.GOOGLE_PICKER_APP_ID).toBeUndefined();
+  });
+
+  it('ключи Google Диска: кавычки вокруг снимаются; что не так — только имена, без значений', () => {
+    const quoted = loadConfig({
+      ...base,
+      GOOGLE_PICKER_CLIENT_ID: '"123456789012-abc123.apps.googleusercontent.com"',
+      GOOGLE_PICKER_APP_ID: " '123456789012' ",
+    });
+    expect(quoted.GOOGLE_PICKER_CLIENT_ID).toBe('123456789012-abc123.apps.googleusercontent.com');
+    expect(quoted.GOOGLE_PICKER_APP_ID).toBe('123456789012');
+    const issues = googlePickerEnvIssues({
+      GOOGLE_PICKER_CLIENT_ID: '"123456789012-abc123.apps.googleusercontent.com"',
+      GOOGLE_PICKER_API_KEY: ' ',
+      GOOGLE_PICKER_APP_ID: 'buhuchet-517114',
+    });
+    expect(issues).toEqual([
+      { name: 'GOOGLE_PICKER_API_KEY', problem: 'missing' },
+      { name: 'GOOGLE_PICKER_APP_ID', problem: 'format' },
+    ]);
+    expect(JSON.stringify(issues)).not.toContain('buhuchet-517114');
   });
 });
 
