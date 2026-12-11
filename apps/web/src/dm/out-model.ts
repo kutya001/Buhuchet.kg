@@ -6,7 +6,6 @@ import {
   dmOutPage,
   dmOutRows,
   dmOutValues,
-  dmParamValue,
   dmShownColumns,
   dmStatNumber,
   dmText,
@@ -15,19 +14,28 @@ import {
   type DmOutColumn,
   type DmOutRow,
   type DmOutTexts,
-  type IsoDate,
   type ListQuery,
 } from '@buhuchet/domain';
 import {
   DmBadParam,
   ListQueryParams,
   parseListQuery,
-  type DmParam,
   type DmRunResult,
   type DmTemplateCard,
 } from '@buhuchet/shared';
 import type { GridColumn, GridPage, GridValues } from '@buhuchet/ui';
 import type { ExCell } from '../kpi/ex-table';
+import { outParamProblems, type DmParamProblem, type DmParamValues } from './param-model';
+
+export {
+  outParamProblems,
+  outParamsOf,
+  outParamsToSend,
+  outYearOptions,
+  outYears,
+  type DmParamProblem,
+  type DmParamValues,
+} from './param-model';
 
 /*
  * «Витрина данных» → «Вывод» и «Шаблоны» (доработки 20.11.2026: Витрина данных, блоки 3–4; прототип
@@ -118,26 +126,6 @@ export function catalogGroups(
   })).filter((g) => g.items.length > 0);
 }
 
-/** Значения параметров: код → значение строкой; пусто — не задан. */
-export type DmParamValues = Record<string, string>;
-
-/**
- * Параметры шаблона для формы (прототип `dmPar`): запомненное значение пользователя, иначе значение по
- * умолчанию на «сегодня» по Бишкеку (его считает сервер — `value` параметра). Пустое запомненное — тоже
- * значение по умолчанию: прототип запоминает пустое поле как `null` (`dmParRead`).
- */
-export function outParamsOf(
-  params: readonly DmParam[],
-  saved: Readonly<Record<string, unknown>> | null,
-): DmParamValues {
-  const out: DmParamValues = {};
-  for (const p of params) {
-    const v = saved?.[p.code];
-    out[p.code] = typeof v === 'string' && v !== '' ? v : (p.value ?? '');
-  }
-  return out;
-}
-
 /** Ошибка «Показать» для экрана: неверный параметр — у поля, сломанный шаблон — состояние, иначе — текстом. */
 export type DmRunFailure =
   | { kind: 'param'; param: string; problem: DmParamProblem }
@@ -179,61 +167,6 @@ export function outAutoRun(
   return Object.keys(outParamProblems(tpl.params, values)).length === 0;
 }
 
-/** Выбор «Год»: текущий и четыре прошлых, запомненный год вне них — тоже в списке, первым. */
-export function outYearOptions(today: IsoDate, value: string): string[] {
-  const years = outYears(today);
-  return value && !years.includes(value) ? [value, ...years] : years;
-}
-
-/** Почему параметр не принят (ключи словаря `dm.par.err.*`). */
-export type DmParamProblem = 'required' | 'type' | 'date_order' | 'month_order';
-
-/**
- * Проверка параметров перед «Показать» (прототип `dmParRead`): обязательный — «Укажите значение»,
- * значение не того типа — «Неверное значение»; «По дату» раньше «С даты» и «Месяц раньше начального» —
- * у второго поля. Ответ — ошибки по кодам параметров; пусто — можно запускать.
- */
-export function outParamProblems(
-  params: readonly DmParam[],
-  values: Readonly<DmParamValues>,
-): Record<string, DmParamProblem> {
-  const out: Record<string, DmParamProblem> = {};
-  for (const p of params) {
-    const v = (values[p.code] ?? '').trim();
-    if (!v) {
-      if (p.required) out[p.code] = 'required';
-      continue;
-    }
-    if (dmParamValue(p.type, values[p.code] ?? '') === null) out[p.code] = 'type';
-  }
-  if (Object.keys(out).length) return out;
-  const v = (code: string) => (values[code] ?? '').trim();
-  const has = (code: string) => params.some((p) => p.code === code);
-  if (has('date_from') && has('date_to') && v('date_from') && v('date_to')) {
-    if (v('date_from') > v('date_to')) out.date_to = 'date_order';
-  }
-  if (has('month_from') && has('month_to') && v('month_from') && v('month_to')) {
-    if (v('month_from') > v('month_to')) out.month_to = 'month_order';
-  }
-  return out;
-}
-
-/**
- * Параметры для «Показать» (прототип `dmParRead`: `v || null`): пустое поле уходит пустым — у
- * необязательного параметра это «все», а не значение по умолчанию.
- */
-export function outParamsToSend(
-  params: readonly DmParam[],
-  values: Readonly<DmParamValues>,
-): Record<string, string | null> {
-  return Object.fromEntries(
-    params.map((p) => {
-      const v = (values[p.code] ?? '').trim();
-      return [p.code, v === '' ? null : v];
-    }),
-  );
-}
-
 /** Отказ сервера по параметру (`dm_bad_param`: `type`, `required`, `range`) — ошибка поля формы. */
 export function outServerProblem(
   param: string,
@@ -241,12 +174,6 @@ export function outServerProblem(
 ): DmParamProblem {
   if (why !== 'range') return why;
   return param.startsWith('month') ? 'month_order' : 'date_order';
-}
-
-/** Годы выбора параметра «Год» (прототип `dmParHtml`): текущий и четыре прошлых. */
-export function outYears(today: IsoDate): string[] {
-  const y = Number(today.slice(0, 4));
-  return [0, 1, 2, 3, 4].map((i) => String(y - i));
 }
 
 /** Ширина столбца по умолчанию (прототип `dmCol`): первый текстовый — 230, текст — 170, деньги — 140. */

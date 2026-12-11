@@ -18,6 +18,7 @@ import {
   pageSectionsRoute,
   pageSentRoute,
 } from './card';
+import { publicPageDashHandler, publicPageDashRoute } from './dash';
 import {
   adminCpHelpEditHandler,
   adminCpHelpEditRoute,
@@ -79,6 +80,8 @@ export function contractorPageModule(deps: ApiDeps) {
       .openapi(publicPageRoute, publicPageHandler(deps))
       .openapi(publicPageCodeRoute, publicPageCodeHandler(deps))
       .openapi(publicPageFileRoute, publicPageFileHandler(deps))
+      // Блок «Дашборды» (доработки 11.12.2026: дашборды в Витрине данных и просмотр по ссылке, блок 7).
+      .openapi(publicPageDashRoute, publicPageDashHandler(deps))
       // «Я оплатил» и «Забыли код? Прислать в Telegram» (доработки 14.11.2026, блок 6).
       .openapi(pagePaidStartRoute, pagePaidStartHandler(deps))
       .openapi(pagePaidCompleteRoute, pagePaidCompleteHandler(deps))

@@ -198,7 +198,7 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
       whatsApp: null,
     });
     // «Деньги на налоги» и «Показатели» — только при своих функциях.
-    expect(before.sections).toEqual(['pay', 'reports', 'fee', 'contacts']);
+    expect(before.sections).toEqual(['pay', 'reports', 'fee', 'contacts', 'dash']);
   });
 
   it('«Включить» — право «Управлять страницей»: ссылка, код из 6 цифр, сообщение WhatsApp, история', async () => {
@@ -341,7 +341,7 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
     expect(open.page.contractor).toMatchObject({ name: 'ОсОО «Ала-Тоо Трейд»', inn: cpAcc.inn });
     expect(open.page.org).toEqual({ name: 'Организация А', logo: null, phone: null });
     // «Оплата за обслуживание» скрыта у этого контрагента.
-    expect(open.page.sections).toEqual(['pay', 'reports', 'contacts']);
+    expect(open.page.sections).toEqual(['pay', 'reports', 'contacts', 'dash']);
     const opened = (await history(cpAcc.id)).filter((h) => h.action === 'page_open');
     expect(opened).toHaveLength(1);
     expect(opened[0]!.changes).toEqual([{ field: 'device', to: 'Телефон · Safari' }]);

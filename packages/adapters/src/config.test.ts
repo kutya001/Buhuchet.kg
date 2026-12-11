@@ -29,7 +29,7 @@ describe('loadConfig', () => {
     const cfg = loadConfig(base);
     expect(cfg.APP_ENV).toBe('local');
     expect(cfg.S3_FORCE_PATH_STYLE).toBe(true);
-    expect(cfg.DATABASE_POOL_MAX).toBe(5);
+    expect(cfg.DATABASE_POOL_MAX).toBe(6);
     expect(cfg.LOG_LEVEL).toBe('info');
   });
 
@@ -422,7 +422,7 @@ describe('частичные конфигурации', () => {
   it('база и хранилище читаются по отдельности', () => {
     expect(
       loadDatabaseConfig({ APP_ENV: 'test', DATABASE_URL: 'postgres://x' }).DATABASE_POOL_MAX,
-    ).toBe(5);
+    ).toBe(6);
     expect(loadStorageConfig(base).S3_REGION).toBe('us-east-1');
     expect(() => loadStorageConfig({})).toThrow(ConfigError);
   });

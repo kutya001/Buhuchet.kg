@@ -43,6 +43,11 @@ export interface DmOutputTemplate {
   state: 'published' | 'broken';
   params: DmTemplateParam[];
   columns: DmTemplateColumn[];
+  /**
+   * Есть опубликованный дашборд (доработки 11.12.2026: дашборды в Витрине данных, блок 1, пункт 2):
+   * переключатель «Таблица / Дашборд» и «Открыть дашборд» в каталоге.
+   */
+  dash: boolean;
 }
 
 type TemplateRow = {
@@ -56,6 +61,7 @@ type TemplateRow = {
   state: 'published' | 'broken';
   params: DmTemplateParam[];
   columns: DmTemplateColumn[];
+  dash: boolean;
 };
 
 const asTemplate = (r: TemplateRow): DmOutputTemplate => ({
@@ -69,6 +75,7 @@ const asTemplate = (r: TemplateRow): DmOutputTemplate => ({
   state: r.state,
   params: r.params,
   columns: r.columns,
+  dash: r.dash === true,
 });
 
 /**
@@ -82,7 +89,8 @@ export async function dmOutputTemplates(
 ): Promise<DmOutputTemplate[]> {
   const rows = await tx.execute<TemplateRow>(sql`
     select d.id, d.code, d.name, d.description, d.audience, d.module, d.need_permission, d.state,
-      d.params, d.columns
+      d.params, d.columns,
+      exists (select 1 from public.dm_dashboards x where x.template_id = d.id) as dash
     from public.dm_templates d
     where d.state in ('published', 'broken')
       and (${audience ?? null}::text is null or d.audience = ${audience ?? null}::text)
@@ -98,7 +106,8 @@ export async function dmOutputTemplate(
 ): Promise<DmOutputTemplate | null> {
   const [row] = await tx.execute<TemplateRow>(sql`
     select d.id, d.code, d.name, d.description, d.audience, d.module, d.need_permission, d.state,
-      d.params, d.columns
+      d.params, d.columns,
+      exists (select 1 from public.dm_dashboards x where x.template_id = d.id) as dash
     from public.dm_templates d
     where d.code = ${code} and d.state in ('published', 'broken')
       and (${audience ?? null}::text is null or d.audience = ${audience ?? null}::text)`);
@@ -116,7 +125,8 @@ export async function dmOutputTemplateById(
 ): Promise<DmOutputTemplate | null> {
   const [row] = await tx.execute<TemplateRow>(sql`
     select d.id, d.code, d.name, d.description, d.audience, d.module, d.need_permission, d.state,
-      d.params, d.columns
+      d.params, d.columns,
+      exists (select 1 from public.dm_dashboards x where x.template_id = d.id) as dash
     from public.dm_templates d
     where d.id = ${id}::uuid and d.state in ('published', 'broken')
       and (${audience ?? null}::text is null or d.audience = ${audience ?? null}::text)`);
