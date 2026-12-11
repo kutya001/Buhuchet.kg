@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test';
 import { giveSubscription, ownerPassword, platformAdmin, search, uniqueInn } from './admin';
 import { botMessages, sendToBot, signIn, uniqueChat, uniqueLogin } from './helpers';
 import { IP_CERT, leadDocsDraft, leadDocsFields } from './lead-docs';
@@ -172,14 +172,32 @@ test('(доработки 14.11.2026, блок 1, пункты 1–3) заявк
     await form.getByLabel('Телефон').fill(uniquePhone());
     await form.getByLabel('Сколько клиентов ведёте').selectOption('21–50');
     await form.getByLabel(/Согласен на/).check();
-    // Итог на экране — после ответа сервера (№ 131): «Заявка отправлена» дважды не появилась за 5 с
-    // (03.12 и 07.12, причина не доказана); теперь сбой покажет код и тело ответа или «ответа не было».
-    const answered = landing.waitForResponse(
-      (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/leads',
-      { timeout: 30_000 },
-    );
-    await form.getByRole('button', { name: 'Отправить заявку' }).click();
-    const res = await answered;
+    // Итог на экране — после ответа сервера (№ 131): 03.12 и 07.12 «Заявка отправлена» не появилась за
+    // 5 с, 11.12 ответа на POST /api/leads не было и за 30 с, а сервер такого запроса не видел. Шаги
+    // разведены, чтобы сбой сам назвал причину без трассы: форма готова (поля со своими значениями),
+    // нажатие — со своим пределом, запрос ушёл (нет — текст формы с ошибками под полями или
+    // «подождите»), ответ пришёл (нет — причина обрыва), код и тело ответа.
+    await expect(form.getByLabel(/^ИНН/)).toHaveValue(inn);
+    await expect(form.getByLabel(/^Название фирмы/)).toHaveValue(firm);
+    await expect(form.getByLabel('Имя и фамилия')).toHaveValue(name);
+    await expect(form.getByLabel(/Согласен на/)).toBeChecked();
+    const isLead = (r: Request) =>
+      r.method() === 'POST' && new URL(r.url()).pathname === '/api/leads';
+    const sentReq = landing
+      .waitForRequest(isLead, { timeout: 20_000 })
+      .catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+    await form.getByRole('button', { name: 'Отправить заявку' }).click({ timeout: 15_000 });
+    const req = await sentReq;
+    if (req instanceof Error) {
+      throw new Error(
+        `Запрос заявки не ушёл (${req.message}); на форме: ${await form.innerText()}`,
+      );
+    }
+    // `response()` ждёт без предела: зависший запрос — своя ошибка за 60 с, а не общий предел теста.
+    const res = await test.step('ответ на POST /api/leads', () => req.response(), {
+      timeout: 60_000,
+    });
+    if (!res) throw new Error(`Ответа на заявку нет: ${req.failure()?.errorText ?? 'без причины'}`);
     expect(res.status(), await res.text()).toBe(200);
     const sent = landing.locator('#lp-lead').getByRole('status');
     await expect(sent).toContainText(
