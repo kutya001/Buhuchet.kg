@@ -4,6 +4,7 @@ import { CONSOLE_ROUTES, consoleHandlers } from './console';
 import { CONSOLE_QUERY_ROUTES, consoleQueryHandlers } from './console-queries';
 import { DASH_DATA_ROUTE, dashDataHandler } from './dash-data';
 import { EXT_ROUTE, extHandler } from './ext';
+import { LINK_ORG_ROUTES, linkOrgHandlers } from './links';
 import { LINK_ROUTES, linkHandlers } from './links-public';
 import { OUTPUT_ROUTES, outputHandlers } from './output';
 import { REQUEST_ROUTES, requestHandlers } from './requests';
@@ -35,6 +36,8 @@ export function datamartModule(deps: ApiDeps) {
   const conq = consoleQueryHandlers(deps);
   const Q = CONSOLE_QUERY_ROUTES;
   const dl = linkHandlers(deps);
+  const lnk = linkOrgHandlers(deps);
+  const L = LINK_ORG_ROUTES;
   return (
     createModuleApp()
       .openapi(OUTPUT_ROUTES.catalog, out.catalog)
@@ -95,5 +98,13 @@ export function datamartModule(deps: ApiDeps) {
       .openapi(LINK_ROUTES.code, dl.code)
       .openapi(LINK_ROUTES.data, dl.data)
       .openapi(LINK_ROUTES.leave, dl.leave)
+      // Этап 1: вкладка «Ссылки» организации — список, окно «+ Ссылка», выдача, «Отозвать». Пути без
+      // номера — раньше `{id}`.
+      .openapi(L.list, lnk.list)
+      .openapi(L.values, lnk.values)
+      .openapi(L.export, lnk.exportList)
+      .openapi(L.form, lnk.form)
+      .openapi(L.create, lnk.create)
+      .openapi(L.revoke, lnk.revoke)
   );
 }

@@ -1,17 +1,7 @@
 'use client';
 
-import { bishkekDate, REPORT_STATUSES } from '@buhuchet/domain';
-import type { DmParam, DmTemplateCard } from '@buhuchet/shared';
-import {
-  buttonClass,
-  EmptyState,
-  Field,
-  Icon,
-  inputClass,
-  MonthInput,
-  Note,
-  type FieldControl,
-} from '@buhuchet/ui';
+import type { DmTemplateCard } from '@buhuchet/shared';
+import { buttonClass, EmptyState, Field, Icon, inputClass, Note } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { ApiFailure } from '../api-client';
@@ -29,7 +19,6 @@ import {
   outResultKey,
   outRunFailure,
   outTemplateGroups,
-  outYearOptions,
   type DmParamProblem,
   type DmParamValues,
   type DmTemplateGroup,
@@ -37,6 +26,8 @@ import {
 import { OutTable, type OutExport } from './out-table';
 import { saveParams, savedParams, setOutChoice, useOutChoice } from './out-state';
 import type { DmSide } from './tokens-data';
+import { ParamInput } from './param-input';
+import { DashOut, DashSwitch, useDmView } from './dash-out';
 
 /** Поле параметра над таблицей (прототип `.dm-pars .fld`; первое — шире, на телефоне — во всю строку). */
 const PAR_CLASS = 'min-w-[150px] flex-[0_1_auto] max-md:min-w-0 max-md:flex-[1_1_100%]';
@@ -120,11 +111,15 @@ function OutBody({
         n: shown.n,
       }
     : auto;
+  // «Таблица / Дашборд» (доработки 11.12.2026: дашборды, блок 1, пункт 1): у организации — шаблон с
+  // опубликованным дашбордом; Админка смотрит дашборд в окне шаблона (этап 2, docs/deviations.md п. О-178).
+  const view = useDmView(tpl);
+  const dashOn = !admin && view === 'dash';
   // Сломанный шаблон организация не запускает; Админка — по «Показать», чтобы увидеть ошибку базы.
   const live = run !== null && (tpl.state === 'published' || (admin && shown !== null));
   const res = useQuery({
     ...runOutQuery(side, run ?? NO_RUN),
-    enabled: live,
+    enabled: live && !dashOn,
     placeholderData: (prev) => prev,
   });
   const result = useMemo(() => (res.data ? outResult(res.data) : null), [res.data]);
@@ -154,7 +149,16 @@ function OutBody({
   // Сломанный шаблон: «Шаблон временно не работает»; Админка после «Показать» видит и ошибку базы.
   const brokenView = failure?.kind === 'broken' || (tpl.state === 'broken' && !res.data);
   let below: ReactNode = null;
-  if (brokenView) {
+  if (dashOn) {
+    below =
+      tpl.state === 'broken' ? (
+        <div data-dm-out-broken="">
+          <EmptyState icon="alert" title={t('err.dm_template_broken')} />
+        </div>
+      ) : run ? (
+        <DashOut tpl={tpl} params={run.params} n={run.n} />
+      ) : null;
+  } else if (brokenView) {
     below = (
       <div data-dm-out-broken="">
         <EmptyState icon="alert" title={t('err.dm_template_broken')}>
@@ -272,6 +276,7 @@ function OutBody({
             <Icon name="play" size="sm" />
             {t('dm.out.show')}
           </button>
+          {admin ? null : <DashSwitch tpl={tpl} />}
         </div>
         {tpl.description ? (
           <span className="text-[12px] leading-[1.4] text-muted" data-dm-out-desc="">
@@ -290,72 +295,4 @@ function groupLabel(t: Translate, g: DmTemplateGroup): string {
   if ('admin' in g.label) return t('dm.group.admin');
   const mod = t(`dm.mod.${g.label.module ?? 'other'}`);
   return g.label.prefix ? t('dm.out.group_org', { mod }) : mod;
-}
-
-/** Поле параметра по типу (прототип `dmParHtml`): дата, месяц, год, статус, «Да / Нет», иначе текст. */
-function ParamInput({
-  t,
-  param,
-  control,
-  value,
-  onChange,
-}: {
-  t: Translate;
-  param: DmParam;
-  control: FieldControl;
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  const props = {
-    ...control,
-    className: inputClass(),
-    value,
-    'data-dm-par': param.code,
-    onChange: (e: { target: { value: string } }) => onChange(e.target.value),
-  };
-  switch (param.type) {
-    case 'date':
-      return <input type="date" {...props} />;
-    case 'month':
-      return (
-        <MonthInput
-          {...control}
-          className={inputClass()}
-          value={value}
-          data-dm-par={param.code}
-          onChange={onChange}
-        />
-      );
-    case 'year':
-      return (
-        <select {...props}>
-          {outYearOptions(bishkekDate(new Date()), value).map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-        </select>
-      );
-    case 'list:status':
-      return (
-        <select {...props}>
-          <option value="">{t('dm.par.all_status')}</option>
-          {REPORT_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {t(`status.report.${s}`)}
-            </option>
-          ))}
-        </select>
-      );
-    case 'bool':
-      return (
-        <select {...props}>
-          <option value="">{t('dm.par.any')}</option>
-          <option value="1">{t('dm.out.yes')}</option>
-          <option value="0">{t('dm.out.no')}</option>
-        </select>
-      );
-    default:
-      return <input type="text" {...props} />;
-  }
 }

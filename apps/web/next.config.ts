@@ -5,6 +5,8 @@ import type { NextConfig } from 'next';
 import {
   DEMO_HEADERS,
   DEMO_PATHS,
+  DLINK_HEADERS,
+  DLINK_PATH,
   SECURITY_HEADERS,
   SETPASS_HEADERS,
   SETPASS_PATH,
@@ -41,6 +43,7 @@ const config: NextConfig = {
       { source: SITE_PAGES, headers: SECURITY_HEADERS },
       ...DEMO_PATHS.map((source) => ({ source, headers: DEMO_HEADERS })),
       { source: SETPASS_PATH, headers: SETPASS_HEADERS },
+      { source: DLINK_PATH, headers: DLINK_HEADERS },
     ];
   },
   async rewrites() {

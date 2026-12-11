@@ -1,5 +1,5 @@
 {
-  "id": "e6bb8c55-b1ef-49a7-bb18-03be995ac5b2",
+  "id": "22010a7c-30c8-444f-8515-f1a823b1de20",
   "prevId": "999248e4-53c7-414f-b6f3-bbc2e2faf24f",
   "version": "7",
   "dialect": "postgresql",
@@ -2887,13 +2887,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "with_reports": {
-          "name": "with_reports",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "reason": {
           "name": "reason",
           "type": "text",
@@ -3065,10 +3058,6 @@
           "name": "contractor_fee_months_amount_check",
           "value": "(\"contractor_fee_months\".\"kind\" = 'off' and \"contractor_fee_months\".\"amount\" is null and \"contractor_fee_months\".\"rate_amount\" is null) or (\"contractor_fee_months\".\"kind\" = 'own' and \"contractor_fee_months\".\"amount\" is not null and \"contractor_fee_months\".\"amount\" between 0 and 1000000000000 and (\"contractor_fee_months\".\"rate_amount\" is null or \"contractor_fee_months\".\"rate_amount\" between 0 and 1000000000000))"
         },
-        "contractor_fee_months_with_reports_check": {
-          "name": "contractor_fee_months_with_reports_check",
-          "value": "\"contractor_fee_months\".\"kind\" = 'off' or not \"contractor_fee_months\".\"with_reports\""
-        },
         "contractor_fee_months_reason_check": {
           "name": "contractor_fee_months_reason_check",
           "value": "btrim(\"contractor_fee_months\".\"reason\") <> '' and char_length(\"contractor_fee_months\".\"reason\") <= 500"
@@ -3194,254 +3183,6 @@
         }
       },
       "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.contractor_places": {
-      "name": "contractor_places",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contractor_id": {
-          "name": "contractor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_office_code": {
-          "name": "tax_office_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "from_month": {
-          "name": "from_month",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "to_month": {
-          "name": "to_month",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "report_types": {
-          "name": "report_types",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        }
-      },
-      "indexes": {
-        "contractor_places_contractor_idx": {
-          "name": "contractor_places_contractor_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "contractor_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "contractor_places_org_id_organizations_id_fk": {
-          "name": "contractor_places_org_id_organizations_id_fk",
-          "tableFrom": "contractor_places",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "contractor_places_tax_office_code_tax_offices_code_fk": {
-          "name": "contractor_places_tax_office_code_tax_offices_code_fk",
-          "tableFrom": "contractor_places",
-          "tableTo": "tax_offices",
-          "columnsFrom": [
-            "tax_office_code"
-          ],
-          "columnsTo": [
-            "code"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "contractor_places_created_by_users_id_fk": {
-          "name": "contractor_places_created_by_users_id_fk",
-          "tableFrom": "contractor_places",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "contractor_places_updated_by_users_id_fk": {
-          "name": "contractor_places_updated_by_users_id_fk",
-          "tableFrom": "contractor_places",
-          "tableTo": "users",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "contractor_places_contractor_fk": {
-          "name": "contractor_places_contractor_fk",
-          "tableFrom": "contractor_places",
-          "tableTo": "contractors",
-          "columnsFrom": [
-            "contractor_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "contractor_places_id_org_unique": {
-          "name": "contractor_places_id_org_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "org_id"
-          ]
-        },
-        "contractor_places_id_cp_org_unique": {
-          "name": "contractor_places_id_cp_org_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "contractor_id",
-            "org_id"
-          ]
-        }
-      },
-      "policies": {
-        "contractor_places_isolation": {
-          "name": "contractor_places_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "buhuchet_app"
-          ],
-          "using": "\"contractor_places\".\"org_id\" = app.current_org_id()",
-          "withCheck": "\"contractor_places\".\"org_id\" = app.current_org_id()"
-        },
-        "contractor_places_insert_guard": {
-          "name": "contractor_places_insert_guard",
-          "as": "RESTRICTIVE",
-          "for": "INSERT",
-          "to": [
-            "buhuchet_app"
-          ],
-          "withCheck": "\"contractor_places\".\"created_by\" = app.current_user_id()"
-        },
-        "contractor_places_update_guard": {
-          "name": "contractor_places_update_guard",
-          "as": "RESTRICTIVE",
-          "for": "UPDATE",
-          "to": [
-            "buhuchet_app"
-          ],
-          "using": "true",
-          "withCheck": "\"contractor_places\".\"updated_by\" = app.current_user_id()"
-        }
-      },
-      "checkConstraints": {
-        "contractor_places_from_check": {
-          "name": "contractor_places_from_check",
-          "value": "\"contractor_places\".\"from_month\" = date_trunc('month', \"contractor_places\".\"from_month\")::date"
-        },
-        "contractor_places_to_check": {
-          "name": "contractor_places_to_check",
-          "value": "\"contractor_places\".\"to_month\" is null or (\"contractor_places\".\"to_month\" = date_trunc('month', \"contractor_places\".\"to_month\")::date and \"contractor_places\".\"to_month\" >= \"contractor_places\".\"from_month\")"
-        },
-        "contractor_places_name_check": {
-          "name": "contractor_places_name_check",
-          "value": "char_length(\"contractor_places\".\"name\") <= 80"
-        }
-      },
       "isRLSEnabled": true
     },
     "public.contractor_service_periods": {
@@ -4635,7 +4376,7 @@
         },
         "contractor_pages_hidden_check": {
           "name": "contractor_pages_hidden_check",
-          "value": "\"contractor_pages\".\"hidden_sections\" <@ array['pay', 'reports', 'files', 'money', 'fee', 'kpi', 'contacts', 'tg']::text[]"
+          "value": "\"contractor_pages\".\"hidden_sections\" <@ array['pay', 'reports', 'files', 'money', 'fee', 'kpi', 'contacts', 'tg', 'dash']::text[]"
         },
         "contractor_pages_failures_check": {
           "name": "contractor_pages_failures_check",
@@ -6539,12 +6280,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "place_id": {
-          "name": "place_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -6759,23 +6494,6 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "reports_place_fk": {
-          "name": "reports_place_fk",
-          "tableFrom": "reports",
-          "tableTo": "contractor_places",
-          "columnsFrom": [
-            "place_id",
-            "contractor_id",
-            "org_id"
-          ],
-          "columnsTo": [
-            "id",
-            "contractor_id",
-            "org_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "reports_responsible_fk": {
           "name": "reports_responsible_fk",
           "tableFrom": "reports",
@@ -6811,8 +6529,7 @@
             "report_type_code",
             "period_start",
             "event_date",
-            "revision",
-            "place_id"
+            "revision"
           ]
         }
       },
@@ -8148,7 +7865,7 @@
           "type": "text[]",
           "primaryKey": false,
           "notNull": true,
-          "default": "'{pay,reports,files,money,fee,kpi,contacts,tg}'"
+          "default": "'{pay,reports,files,money,fee,kpi,contacts,tg,dash}'"
         },
         "ext_api": {
           "name": "ext_api",
@@ -17286,13 +17003,6 @@
           "notNull": true,
           "default": false
         },
-        "by_place": {
-          "name": "by_place",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
         "act": {
           "name": "act",
           "type": "text",
@@ -17582,10 +17292,6 @@
         "report_types_pick_group_check": {
           "name": "report_types_pick_group_check",
           "value": "\"report_types\".\"pick_group\" in ('regime', 'status', 'basis', 'all', 'optional', 'disabled')"
-        },
-        "report_types_by_place_check": {
-          "name": "report_types_by_place_check",
-          "value": "\"report_types\".\"by_place\" in ('', 'yes', 'opt')"
         },
         "report_types_biz_sizes_check": {
           "name": "report_types_biz_sizes_check",

@@ -49,6 +49,14 @@ export const DmDashData = z.object({
   ms: z.number().int().nonnegative(),
   at: z.string(),
   cached: z.boolean(),
+  /**
+   * Опубликованный дашборд (страницы, элементы, фильтры) и «Версия N» — только у части 0 сотрудника и
+   * блока страницы контрагента; по ссылке он приходит со страницей (`DmLinkPage`).
+   */
+  dash: z
+    .object({ body: z.unknown(), number: z.number().int().positive() })
+    .nullable()
+    .default(null),
 });
 export type DmDashData = z.infer<typeof DmDashData>;
 
