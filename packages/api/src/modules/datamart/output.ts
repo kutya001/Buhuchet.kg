@@ -170,6 +170,7 @@ function cardOf(tpl: DmOutputTemplate, today: IsoDate): DmTemplateCard {
     columns: tpl.columns
       .filter((c) => !c.contractor && c.type !== 'cp')
       .map((c) => ({ code: c.code, name: c.name, type: c.type, total: c.total })),
+    dash: tpl.dash,
   };
 }
 

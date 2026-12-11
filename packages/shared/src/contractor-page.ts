@@ -19,6 +19,7 @@ import {
 import { z } from 'zod';
 import { IsoDate, RecordVersion, Tyiyn, Uuid } from './common';
 import { CpCodeHelp, CpHelpSchema } from './contractor-page-help';
+import { PageDashLink } from './datamart-links';
 import { PageSent, PageSentStartFile } from './files-sent';
 import { OrgLogoLink, PageSectionSchema } from './org';
 
@@ -510,6 +511,11 @@ export const PublicPageBody = z.object({
   contacts: PageContacts.nullable(),
   /** Раздел «Telegram»; только при показанном разделе и подключённом боте. */
   telegram: PageTelegram.nullable(),
+  /**
+   * Блок «Дашборды» (доработки 11.12.2026: дашборды в Витрине данных и просмотр по ссылке, блок 7): действующие
+   * ссылки с этим контрагентом при показанном разделе и включённых «Дашбордах по ссылке»; null — блока нет.
+   */
+  dash: z.array(PageDashLink).nullable(),
   /** Пояснения страницы из «Текстов элементов экрана» (группа → подпись → текст). */
   /** Пояснения «ⓘ» по обозначениям страницы (PAGE_TIPS). */
   texts: z.partialRecord(PageTipIdSchema, z.string()),

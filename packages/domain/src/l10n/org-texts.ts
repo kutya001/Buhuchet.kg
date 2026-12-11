@@ -194,6 +194,7 @@ export const ORG_TEXTS = {
   'org.page.section.kpi': { ru: 'Цифры компании', section: S },
   'org.page.section.contacts': { ru: 'Контакты', section: S },
   'org.page.section.tg': { ru: 'Telegram', section: S },
+  'org.page.section.dash': { ru: 'Дашборды', section: S },
   'org.page.needs': {
     ru: 'Появится на странице, когда включена функция «{name}»',
     section: S,

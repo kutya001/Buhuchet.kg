@@ -11,6 +11,7 @@ import { tabHref } from '../shell/modules';
 import { outCatalogQuery } from './out-data';
 import { catalogGroups } from './out-model';
 import { setOutChoice } from './out-state';
+import { setDmView, type DmViewChoice } from './dash-out';
 
 /**
  * «Витрина данных» → «Шаблоны» организации (доработки 20.11.2026: Витрина данных, блок 3; прототип v155
@@ -41,7 +42,9 @@ export function CatalogTab({
   if (!catalog.data) return <div className="min-h-[200px]" aria-busy="true" data-dm-loading="" />;
   const { items, canTokens } = catalog.data;
   const groups = catalogGroups(items);
-  const show = (code: string) => {
+  // «Показать» — таблицей, «Открыть дашборд» — дашбордом (доработки 11.12.2026: дашборды, блок 1, пункт 1).
+  const show = (code: string, view: DmViewChoice) => {
+    setDmView(code, view);
     setOutChoice({ tpl: code, shown: null });
     router.push(tabHref('dm', 'out'));
   };
@@ -83,7 +86,8 @@ export function CatalogTab({
                   t={t}
                   tpl={x}
                   canTokens={canTokens}
-                  onShow={() => show(x.code)}
+                  onShow={() => show(x.code, 'table')}
+                  onDash={() => show(x.code, 'dash')}
                   onToken={() => onToken(x.id)}
                 />
               ))}
@@ -105,12 +109,14 @@ function TemplateCard({
   tpl,
   canTokens,
   onShow,
+  onDash,
   onToken,
 }: {
   t: Translate;
   tpl: DmTemplateCard;
   canTokens: boolean;
   onShow: () => void;
+  onDash: () => void;
   onToken: () => void;
 }) {
   const params = tpl.params.length
@@ -123,6 +129,11 @@ function TemplateCard({
     >
       <div className="flex items-start gap-2">
         <b className="min-w-0 grow font-semibold text-ink">{tpl.name}</b>
+        {tpl.dash ? (
+          <span data-dm-dash-tag="">
+            <Pill icon="chart">{t('dm.dd.cat.tag')}</Pill>
+          </span>
+        ) : null}
         {tpl.state === 'broken' ? (
           <Pill tone="bad" icon="alert">
             {t('dm.cat.broken')}
@@ -160,6 +171,17 @@ function TemplateCard({
           <Icon name="table" size="sm" />
           {t('dm.cat.show')}
         </button>
+        {tpl.dash ? (
+          <button
+            type="button"
+            className={buttonClass('default', 'sm')}
+            data-dm-dash={tpl.code}
+            onClick={onDash}
+          >
+            <Icon name="chart" size="sm" />
+            {t('dm.dd.cat.open')}
+          </button>
+        ) : null}
         {canTokens ? (
           <button
             type="button"

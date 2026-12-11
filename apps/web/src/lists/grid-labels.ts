@@ -66,6 +66,7 @@ export type CountKey =
   | 'runs.count'
   | 'tgadm.count'
   | 'dm.tok.count'
+  | 'dm.lnk.count'
   | 'dm.log.count'
   | 'dm.tpl.count'
   | 'dm.out.count'

@@ -404,3 +404,180 @@ export async function cleanupDmLinks(db: Db, logDays: number): Promise<number> {
   );
   return row?.removed ?? 0;
 }
+
+/** Строка вкладки «Ссылки» (блок 5, пункт 1; блок 6, пункт 3; прототип `renderDmLinks`). */
+export interface DmLinkListRow {
+  id: string;
+  name: string;
+  notify: boolean;
+  templateId: string;
+  /** Название шаблона; шаблон больше не виден организации — null. */
+  templateName: string | null;
+  contractorId: string | null;
+  contractorName: string | null;
+  term: number;
+  till: IsoDate;
+  closedAt: Date | null;
+  revokedAt: Date | null;
+  /** Отозвал администратор платформы (не сотрудник организации) — «администратор платформы». */
+  revokedByAdmin: boolean;
+  revokedByName: string | null;
+  createdBy: string;
+  createdByName: string | null;
+  /** Выдавший уволен — «(уволен)» после имени. */
+  createdByFired: boolean;
+  createdAt: Date;
+  lastAt: Date | null;
+  lastName: string | null;
+  opens30: number;
+  version: number;
+}
+
+/**
+ * Ссылки организации контекста от новых к старым: выдавший и отозвавший — по сотрудникам организации,
+ * «Последнее открытие» и «Открытий за 30 дней» — по журналу открытий (итог «Открыто», с `since`).
+ */
+export async function dmLinkList(tx: Tx, since: Date, id?: string): Promise<DmLinkListRow[]> {
+  const rows = await tx.execute<{
+    id: string;
+    name: string;
+    notify: boolean;
+    template_id: string;
+    tpl_name: string | null;
+    contractor_id: string | null;
+    cp_name: string | null;
+    term: number;
+    till: unknown;
+    closed_at: unknown;
+    revoked_at: unknown;
+    revoked_by_staff: boolean;
+    revoked_by_name: string | null;
+    created_by: string;
+    created_by_name: string | null;
+    created_by_active: boolean | null;
+    created_at: unknown;
+    last_at: unknown;
+    last_name: string | null;
+    opens30: number;
+    version: number;
+  }>(sql`
+    select l.id, l.name, l.notify, l.template_id, t.name as tpl_name, l.contractor_id, c.name as cp_name,
+      l.term, l.till,
+      l.closed_at, l.revoked_at,
+      exists (select 1 from public.employees e where e.user_id = l.revoked_by) as revoked_by_staff,
+      (select e.short_name from public.employees e where e.user_id = l.revoked_by) as revoked_by_name,
+      l.created_by, w.short_name as created_by_name, w.active as created_by_active, l.created_at,
+      last.at as last_at, last.name as last_name,
+      (select count(*)::integer from public.dm_link_log g
+        where g.link_id = l.id and g.result = 'open' and g.at >= ${since.toISOString()}::timestamptz)
+        as opens30,
+      l.version
+    from public.dm_links l
+    left join public.dm_templates t on t.id = l.template_id
+    left join public.contractors c on c.id = l.contractor_id
+    left join public.employees w on w.user_id = l.created_by
+    left join lateral (
+      select g.at, g.name from public.dm_link_log g
+      where g.link_id = l.id and g.result = 'open' order by g.at desc, g.id desc limit 1
+    ) last on true
+    where (${id ?? null}::uuid is null or l.id = ${id ?? null}::uuid)
+    order by l.created_at desc, l.id`);
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    notify: r.notify,
+    templateId: r.template_id,
+    templateName: r.tpl_name,
+    contractorId: r.contractor_id,
+    contractorName: r.cp_name,
+    term: r.term,
+    till: isoDate(r.till),
+    closedAt: asDate(r.closed_at),
+    revokedAt: asDate(r.revoked_at),
+    revokedByAdmin: r.revoked_at !== null && !r.revoked_by_staff,
+    revokedByName: r.revoked_by_name,
+    createdBy: r.created_by,
+    createdByName: r.created_by_name,
+    createdByFired: r.created_by_active === false,
+    createdAt: mustDate(r.created_at),
+    lastAt: asDate(r.last_at),
+    lastName: r.last_name,
+    opens30: Number(r.opens30),
+    version: r.version,
+  }));
+}
+
+/** Контрагенты для «Контрагент» окна «+ Ссылка»: кроме архивных, по названию. */
+export async function dmLinkContractors(
+  tx: Tx,
+): Promise<{ id: string; name: string; inn: string }[]> {
+  const rows = await tx.execute<{ id: string; name: string; inn: string }>(sql`
+    select id, name, inn from public.contractors where service_status <> 'archived'
+    order by name collate app.ru_natural, id`);
+  return rows.map((r) => ({ id: r.id, name: r.name, inn: r.inn }));
+}
+
+/** «Отозвать»: сейчас и от имени вошедшего; уже отозванная — null. */
+export async function revokeDmLink(
+  tx: Tx,
+  id: string,
+): Promise<{ name: string; contractorId: string | null } | null> {
+  const [row] = await tx.execute<{ name: string; contractor_id: string | null }>(sql`
+    update public.dm_links set revoked_at = now(), revoked_by = app.current_user_id(),
+      updated_at = now(), version = version + 1
+    where id = ${id}::uuid and revoked_at is null
+    returning name, contractor_id`);
+  return row ? { name: row.name, contractorId: row.contractor_id } : null;
+}
+
+/** Ссылка блока «Дашборды» страницы контрагента: адрес и код — зашифрованными (их показывает страница). */
+export interface DmCpLink {
+  id: string;
+  name: string;
+  till: IsoDate;
+  templateId: string;
+  params: Record<string, string | null> | null;
+  notify: boolean;
+  createdBy: string;
+  slugEnc: string;
+  codeEnc: string;
+}
+
+/**
+ * Действующие ссылки с закреплённым контрагентом (блок 7, пункт 2): не отозвана, не закрыта, срок не вышел
+ * (`today` по Бишкеку); от новых к старым. `id` — одна ссылка этого контрагента.
+ */
+export async function dmCpLinks(
+  tx: Tx,
+  contractorId: string,
+  today: IsoDate,
+  id?: string,
+): Promise<DmCpLink[]> {
+  const rows = await tx.execute<{
+    id: string;
+    name: string;
+    till: unknown;
+    template_id: string;
+    params: Record<string, string | null> | null;
+    notify: boolean;
+    created_by: string;
+    slug_enc: string;
+    code_enc: string;
+  }>(sql`
+    select id, name, till, template_id, params, notify, created_by, slug_enc, code_enc
+    from public.dm_links
+    where contractor_id = ${contractorId}::uuid and revoked_at is null and closed_at is null
+      and till >= ${today}::date and (${id ?? null}::uuid is null or id = ${id ?? null}::uuid)
+    order by created_at desc, id`);
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    till: isoDate(r.till),
+    templateId: r.template_id,
+    params: r.params,
+    notify: r.notify,
+    createdBy: r.created_by,
+    slugEnc: r.slug_enc,
+    codeEnc: r.code_enc,
+  }));
+}
