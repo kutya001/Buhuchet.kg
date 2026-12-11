@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from '../context';
 import { createContractor, type ContractorFields } from './contractors';
 import { createOrganization, type CreatedOrganization } from '../organizations';
-import { createDueReports } from '../reports/reports';
+import { createDueReports, createMonthReports } from '../reports/reports';
 import {
   assignments,
   contractorFeeMonths,
@@ -119,6 +119,7 @@ describe.skipIf(!databaseAvailable())(
             name: 'Склад',
             fromMonth: '2026-11-01',
             reportTypes: ['soc'],
+            createdBy: a.ownerUserId,
           })
           .returning({ id: contractorPlaces.id });
         return row!.id;
@@ -130,6 +131,7 @@ describe.skipIf(!databaseAvailable())(
           taxOfficeCode: 'ugns-bishkek-sverd',
           fromMonth: '2026-11-01',
           reportTypes: ['soc'],
+          createdBy: b.ownerUserId,
         }),
       );
     }, 120_000);
@@ -161,7 +163,7 @@ describe.skipIf(!databaseAvailable())(
       ).rejects.toThrow(pgError('23514', 'report_types_by_place_check'));
     });
 
-    it('чужая организация не видит места и не может записать место своему контрагенту в чужую организацию', async () => {
+    it('чужая организация не видит, не меняет и не удаляет места; отчёт — только с местом своего контрагента', async () => {
       expect(await inA((tx) => tx.select().from(contractorPlaces))).toHaveLength(1);
       expect(await inB((tx) => tx.select().from(contractorPlaces))).toHaveLength(1);
       expect(
@@ -176,15 +178,78 @@ describe.skipIf(!databaseAvailable())(
             contractorId: cpA,
             taxOfficeCode: 'ugns-osh',
             fromMonth: '2026-11-01',
+            createdBy: b.ownerUserId,
           }),
         ),
       ).rejects.toThrow(pgError('42501'));
-      // Отчёт организации Б с местом организации А не пройдёт: ключ места — вместе с организацией.
+      // Место своей организации, но контрагента чужой — составной ключ на контрагента.
       await expect(
         inB((tx) =>
-          tx.update(reports).set({ placeId: placeA }).where(eq(reports.contractorId, cpB)),
+          tx.insert(contractorPlaces).values({
+            orgId: b.orgId,
+            contractorId: cpA,
+            taxOfficeCode: 'ugns-osh',
+            fromMonth: '2026-11-01',
+            createdBy: b.ownerUserId,
+          }),
         ),
-      ).resolves.toBeDefined();
+      ).rejects.toThrow(pgError('23503', 'contractor_places_contractor_fk'));
+      expect(
+        await inB((tx) =>
+          tx
+            .update(contractorPlaces)
+            .set({ name: 'Чужое', updatedBy: b.ownerUserId })
+            .where(eq(contractorPlaces.id, placeA))
+            .returning({ id: contractorPlaces.id }),
+        ),
+      ).toEqual([]);
+      const [kept] = await db.admin.db
+        .select({ name: contractorPlaces.name })
+        .from(contractorPlaces)
+        .where(eq(contractorPlaces.id, placeA));
+      expect(kept?.name).toBe('Склад');
+      // Удалять места нельзя никому (закрывают месяцем «по»).
+      await expect(
+        inA((tx) => tx.delete(contractorPlaces).where(eq(contractorPlaces.id, placeA))),
+      ).rejects.toThrow(pgError('42501'));
+      // Автор места — только тот, кто вошёл.
+      await expect(
+        inA((tx) =>
+          tx.insert(contractorPlaces).values({
+            orgId: a.orgId,
+            contractorId: cpA,
+            taxOfficeCode: 'ugns-osh',
+            fromMonth: '2026-11-01',
+            createdBy: b.ownerUserId,
+          }),
+        ),
+      ).rejects.toThrow(pgError('42501'));
+      // Отчёт организации Б не получит место организации А, а отчёт другого контрагента А — место cpA.
+      await inB((tx) =>
+        tx
+          .insert(assignments)
+          .values({ contractorId: cpB, reportTypeCode: 'soc', fromMonth: '2026-09-01' }),
+      );
+      expect(
+        await inB((tx) => createDueReports(tx, { today: TODAY, contractorIds: [cpB] })),
+      ).toBeGreaterThan(0);
+      const oneMain = (cp: string) =>
+        sql`${reports.id} = (select r0.id from reports r0 where r0.contractor_id = ${cp} and r0.place_id is null order by r0.period_start limit 1)`;
+      await expect(
+        inB((tx) => tx.update(reports).set({ placeId: placeA }).where(oneMain(cpB))),
+      ).rejects.toThrow(pgError('23503', 'reports_place_fk'));
+      const cpA2 = await inA((tx) =>
+        createContractor(tx, a.orgId, fields({ inn: '01204201610151' }), TARIFF),
+      );
+      await inA((tx) =>
+        tx
+          .insert(assignments)
+          .values({ contractorId: cpA2, reportTypeCode: 'soc', fromMonth: '2026-09-01' }),
+      );
+      await inA((tx) => createDueReports(tx, { today: TODAY, contractorIds: [cpA2] }));
+      await expect(
+        inA((tx) => tx.update(reports).set({ placeId: placeA }).where(oneMain(cpA2))),
+      ).rejects.toThrow(pgError('23503', 'reports_place_fk'));
       expect(await db.admin.db.select().from(reports).where(eq(reports.placeId, placeA))).toEqual(
         [],
       );
@@ -201,6 +266,7 @@ describe.skipIf(!databaseAvailable())(
             contractorId: cpA,
             taxOfficeCode: 'ugns-osh',
             fromMonth: '2026-11-01',
+            createdBy: a.ownerUserId,
             ...patch,
           }),
         );
@@ -260,6 +326,22 @@ describe.skipIf(!databaseAvailable())(
       await expect(
         inA((tx) => tx.insert(reports).values({ ...copy, placeId: placeA })),
       ).rejects.toThrow(pgError('23505', 'reports_period_key'));
+    });
+
+    it('отчёты за месяцы (возврат обслуживания): основного места и места учёта, повтор без дублей', async () => {
+      await inA((tx) => tx.delete(reports).where(eq(reports.contractorId, cpA)));
+      const months = ['2026-11'] as const;
+      const made = await inA((tx) =>
+        createMonthReports(tx, { contractorId: cpA, months, today: TODAY }),
+      );
+      expect(made).toBeGreaterThan(0);
+      expect((await reportsOf(cpA, 'soc')).map((r) => [r.start, r.place])).toEqual([
+        ['2026-11-01', null],
+        ['2026-11-01', placeA],
+      ]);
+      expect(
+        await inA((tx) => createMonthReports(tx, { contractorId: cpA, months, today: TODAY })),
+      ).toBe(0);
     });
 
     it('закрытое место: отчёты за периоды после «по» не создаются', async () => {

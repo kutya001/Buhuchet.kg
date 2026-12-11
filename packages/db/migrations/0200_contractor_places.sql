@@ -22,6 +22,7 @@ CREATE TABLE "contractor_places" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"version" integer DEFAULT 1 NOT NULL,
 	CONSTRAINT "contractor_places_id_org_unique" UNIQUE("id","org_id"),
+	CONSTRAINT "contractor_places_id_cp_org_unique" UNIQUE("id","contractor_id","org_id"),
 	CONSTRAINT "contractor_places_from_check" CHECK ("contractor_places"."from_month" = date_trunc('month', "contractor_places"."from_month")::date),
 	CONSTRAINT "contractor_places_to_check" CHECK ("contractor_places"."to_month" is null or ("contractor_places"."to_month" = date_trunc('month', "contractor_places"."to_month")::date and "contractor_places"."to_month" >= "contractor_places"."from_month")),
 	CONSTRAINT "contractor_places_name_check" CHECK (char_length("contractor_places"."name") <= 80)
@@ -38,17 +39,24 @@ ALTER TABLE "contractor_places" ADD CONSTRAINT "contractor_places_created_by_use
 ALTER TABLE "contractor_places" ADD CONSTRAINT "contractor_places_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "contractor_places" ADD CONSTRAINT "contractor_places_contractor_fk" FOREIGN KEY ("contractor_id","org_id") REFERENCES "public"."contractors"("id","org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "contractor_places_contractor_idx" ON "contractor_places" USING btree ("org_id","contractor_id");--> statement-breakpoint
-ALTER TABLE "reports" ADD CONSTRAINT "reports_place_fk" FOREIGN KEY ("place_id","org_id") REFERENCES "public"."contractor_places"("id","org_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reports" ADD CONSTRAINT "reports_place_fk" FOREIGN KEY ("place_id","contractor_id","org_id") REFERENCES "public"."contractor_places"("id","contractor_id","org_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reports" ADD CONSTRAINT "reports_period_key" UNIQUE NULLS NOT DISTINCT("org_id","contractor_id","report_type_code","period_start","event_date","revision","place_id");--> statement-breakpoint
 ALTER TABLE "contractor_fee_months" ADD CONSTRAINT "contractor_fee_months_with_reports_check" CHECK ("contractor_fee_months"."kind" = 'off' or not "contractor_fee_months"."with_reports");--> statement-breakpoint
 ALTER TABLE "report_types" ADD CONSTRAINT "report_types_by_place_check" CHECK ("report_types"."by_place" in ('', 'yes', 'opt'));--> statement-breakpoint
-CREATE POLICY "contractor_places_isolation" ON "contractor_places" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("contractor_places"."org_id" = app.current_org_id()) WITH CHECK ("contractor_places"."org_id" = app.current_org_id());
---> statement-breakpoint
+CREATE POLICY "contractor_places_isolation" ON "contractor_places" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("contractor_places"."org_id" = app.current_org_id()) WITH CHECK ("contractor_places"."org_id" = app.current_org_id());--> statement-breakpoint
+CREATE POLICY "contractor_places_insert_guard" ON "contractor_places" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("contractor_places"."created_by" = app.current_user_id());--> statement-breakpoint
+CREATE POLICY "contractor_places_update_guard" ON "contractor_places" AS RESTRICTIVE FOR UPDATE TO "buhuchet_app" USING (true) WITH CHECK ("contractor_places"."updated_by" = app.current_user_id());--> statement-breakpoint
 -- Место правят только УГНС, название, месяцы и виды; контрагента, организацию и автора не переносят (как 0196).
 REVOKE UPDATE ON TABLE public.contractor_places FROM buhuchet_app;
 --> statement-breakpoint
 GRANT UPDATE (tax_office_code, name, from_month, to_month, report_types, updated_by, updated_at, version)
   ON TABLE public.contractor_places TO buhuchet_app;
+--> statement-breakpoint
+-- Место не удаляют: закрывают месяцем «по» (удаление контрагента уносит места каскадом правами владельца).
+REVOKE DELETE, TRUNCATE ON TABLE public.contractor_places FROM buhuchet_app;
+--> statement-breakpoint
+-- Галочку «Не создавать отчёты» у уже стоящей отметки «Без обслуживания» меняют правкой (0196 дала UPDATE по столбцам).
+GRANT UPDATE (with_reports) ON TABLE public.contractor_fee_months TO buhuchet_app;
 --> statement-breakpoint
 -- Начальные значения «Сдаётся по месту учёта» (решение заказчика 11.12.2026, вопрос 1 плана; refDB v208): дальше их
 -- ведёт Админка, наполнение `--update` пишет то же.

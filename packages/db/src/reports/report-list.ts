@@ -1862,6 +1862,8 @@ export async function getReportCard(
           base.eventDate
             ? eq(reports.eventDate, base.eventDate)
             : sql`${reports.eventDate} is null`,
+          // Версии одного места учёта (прототип `samePl`, доработки 11.12.2026, места учёта, П3).
+          sql`${reports.placeId} is not distinct from (select r0.place_id from reports r0 where r0.id = ${id})`,
         ),
       )
       .orderBy(desc(reports.revision)),

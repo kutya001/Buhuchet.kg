@@ -224,8 +224,9 @@ export const reports = pgTable(
     }),
     foreignKey({
       name: 'reports_place_fk',
-      columns: [t.placeId, t.orgId],
-      foreignColumns: [contractorPlaces.id, contractorPlaces.orgId],
+      // Место учёта — того же контрагента той же организации; пустое место (основное) проверку не проходит.
+      columns: [t.placeId, t.contractorId, t.orgId],
+      foreignColumns: [contractorPlaces.id, contractorPlaces.contractorId, contractorPlaces.orgId],
     }),
     foreignKey({
       name: 'reports_responsible_fk',

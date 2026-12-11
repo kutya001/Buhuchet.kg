@@ -90,7 +90,7 @@ import {
  * Модуль «Отчеты для сдачи»: назначения отчётов контрагентам и отчёты к сдаче организации из контекста
  * `withOrgContext` (RLS). Сроки считает `@buhuchet/domain` (`effectiveRule`, `reportDue`,
  * `periodsDue`); здесь — что прочитать и что записать. Отчёты создаются только недостающие (ключ
- * «контрагент + вид + период + дата события + версия», `reports_period_key`), поэтому задача по
+ * «контрагент + вид + период + дата события + версия + место учёта», `reports_period_key`), поэтому задача по
  * расписанию и повтор действия безопасны. История назначений — в `audit_log` (entity `assignment`,
  * с `contractor_id`), смены статуса — в «Истории статусов».
  */
@@ -578,6 +578,8 @@ export async function calendarForecast(
         and(
           eq(reports.superseded, false),
           inArray(reports.contractorId, contractorIds),
+          // Прогноз — по основному месту (п. О-101): отчёты мест учёта его не закрывают.
+          isNull(reports.placeId),
           gte(reports.periodStart, sql`(${o.from}::date - interval '24 months')::date`),
         ),
       ),
@@ -1179,6 +1181,8 @@ export async function assignmentPeriods(
                 eq(reports.reportTypeCode, input.reportTypeCode),
                 inArray(reports.periodStart, starts),
                 isNull(reports.eventDate),
+                // Прошлые периоды — по основному месту (п. О-101).
+                isNull(reports.placeId),
               ),
             )
         ).map((r) => r.start),
@@ -2748,6 +2752,8 @@ export async function createRevision(
       periodStart: r.periodStart,
       eventDate: r.eventDate,
       act: r.act,
+      // Уточнённый — в пределах своего места учёта (доработки 11.12.2026, места учёта, П3).
+      placeId: r.placeId,
       revision: r.revision + 1,
       dueBase: base,
       dueDate: due,

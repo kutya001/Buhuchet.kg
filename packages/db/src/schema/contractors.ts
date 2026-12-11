@@ -474,6 +474,8 @@ export const contractorPlaces = pgTable(
   },
   (t) => [
     unique('contractor_places_id_org_unique').on(t.id, t.orgId),
+    // Для ссылки отчёта: место — того же контрагента той же организации (reports_place_fk).
+    unique('contractor_places_id_cp_org_unique').on(t.id, t.contractorId, t.orgId),
     contractorRef('contractor_places_contractor_fk', t),
     index('contractor_places_contractor_idx').on(t.orgId, t.contractorId),
     check(
@@ -489,5 +491,19 @@ export const contractorPlaces = pgTable(
       sql`char_length(${t.name}) <= ${sql.raw(String(PLACE_NAME_MAX))}`,
     ),
     orgIsolation('contractor_places_isolation', t.orgId),
+    // Место заводят и меняют только от своего имени (как отметки месяца, 0196).
+    pgPolicy('contractor_places_insert_guard', {
+      as: 'restrictive',
+      for: 'insert',
+      to: appRole,
+      withCheck: sql`${t.createdBy} = app.current_user_id()`,
+    }),
+    pgPolicy('contractor_places_update_guard', {
+      as: 'restrictive',
+      for: 'update',
+      to: appRole,
+      using: sql`true`,
+      withCheck: sql`${t.updatedBy} = app.current_user_id()`,
+    }),
   ],
 ).enableRLS();

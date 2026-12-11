@@ -1,5 +1,5 @@
 {
-  "id": "d8451a8e-7ff8-4bc1-ab78-4bfaabc5ee79",
+  "id": "e6bb8c55-b1ef-49a7-bb18-03be995ac5b2",
   "prevId": "999248e4-53c7-414f-b6f3-bbc2e2faf24f",
   "version": "7",
   "dialect": "postgresql",
@@ -3386,6 +3386,15 @@
             "id",
             "org_id"
           ]
+        },
+        "contractor_places_id_cp_org_unique": {
+          "name": "contractor_places_id_cp_org_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "contractor_id",
+            "org_id"
+          ]
         }
       },
       "policies": {
@@ -3398,6 +3407,25 @@
           ],
           "using": "\"contractor_places\".\"org_id\" = app.current_org_id()",
           "withCheck": "\"contractor_places\".\"org_id\" = app.current_org_id()"
+        },
+        "contractor_places_insert_guard": {
+          "name": "contractor_places_insert_guard",
+          "as": "RESTRICTIVE",
+          "for": "INSERT",
+          "to": [
+            "buhuchet_app"
+          ],
+          "withCheck": "\"contractor_places\".\"created_by\" = app.current_user_id()"
+        },
+        "contractor_places_update_guard": {
+          "name": "contractor_places_update_guard",
+          "as": "RESTRICTIVE",
+          "for": "UPDATE",
+          "to": [
+            "buhuchet_app"
+          ],
+          "using": "true",
+          "withCheck": "\"contractor_places\".\"updated_by\" = app.current_user_id()"
         }
       },
       "checkConstraints": {
@@ -6737,10 +6765,12 @@
           "tableTo": "contractor_places",
           "columnsFrom": [
             "place_id",
+            "contractor_id",
             "org_id"
           ],
           "columnsTo": [
             "id",
+            "contractor_id",
             "org_id"
           ],
           "onDelete": "no action",
