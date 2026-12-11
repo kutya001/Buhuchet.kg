@@ -456,25 +456,6 @@ export function linkHandlers(deps: ApiDeps) {
     if (input.part === 0) {
       const take = await takeRateLimit(deps.db, DM_LINK_OPEN_LIMIT, link.linkId);
       if (!take.ok) apiFail(429, 'dm_link_rate', t('err.dm_link_rate'));
-      // Что этот браузер смотрел в прошлый раз — журнал сам узнаёт смену параметра (блок 6, пункт 2).
-      const tokenHash = linkTokenHash(c, deps);
-      const seen = tokenHash
-        ? await dmLinkSeen(deps.db, dmLinkSlugHash(slug), tokenHash, values)
-        : { known: false, before: null };
-      if (!seen.known) apiFail(403, 'dm_link_code', t('err.dm_link_code_required'));
-      const changed = seen.before ? paramChanges(tpl, seen.before, values) : null;
-      const entries = [
-        ...(changed ? [{ result: 'param' as const, note: changed }] : []),
-        ...(input.refresh ? [{ result: 'refresh' as const, note: null }] : []),
-      ];
-      if (entries.length > 0) {
-        const meta = visitorMeta(c);
-        await withOrgContext(deps.db, { orgId: link.orgId, userId: null }, async (tx) => {
-          for (const e of entries) {
-            await writeDmLinkLog(tx, { linkId: link.linkId, name: link.visitor, meta, ...e });
-          }
-        });
-      }
     }
     // Шаблон не выполнился — та же «Ссылка временно не работает»: текст базы наружу не уходит.
     const fail: DashFail = (out) => {
@@ -504,8 +485,44 @@ export function linkHandlers(deps: ApiDeps) {
       fail,
       false,
     );
+    if (input.part === 0) await logLinkData(c, slug, link, tpl, values, input.refresh, t);
     return c.json(DmDashData.parse(result), 200);
   };
+
+  /**
+   * Журнал открытий после выданных данных (блок 6, пункт 2): «Смена параметра» — только изменённые
+   * параметры против того, что этот браузер получал в прошлый раз (`app.dm_link_seen`, слово браузера не
+   * читается); «Обновить данные». Отказ (неверный параметр, шаблон не выполнился, занято) в журнал не идёт
+   * и прежние параметры браузера не меняет. Запоминаются только параметры шаблона.
+   */
+  async function logLinkData(
+    c: Context<AppEnv>,
+    slug: string,
+    link: Extract<DmLinkTarget, { state: 'open' }>,
+    tpl: DmOutputTemplate,
+    values: Readonly<Record<string, string | null>>,
+    refresh: boolean,
+    t: (key: string) => string,
+  ): Promise<void> {
+    const own = Object.fromEntries(tpl.params.map((p) => [p.code, values[p.code] ?? null]));
+    const tokenHash = linkTokenHash(c, deps);
+    const seen = tokenHash
+      ? await dmLinkSeen(deps.db, dmLinkSlugHash(slug), tokenHash, own)
+      : { known: false, before: null };
+    if (!seen.known) apiFail(403, 'dm_link_code', t('err.dm_link_code_required'));
+    const changed = seen.before ? paramChanges(tpl, seen.before, values) : null;
+    const entries = [
+      ...(changed ? [{ result: 'param' as const, note: changed }] : []),
+      ...(refresh ? [{ result: 'refresh' as const, note: null }] : []),
+    ];
+    if (entries.length === 0) return;
+    const meta = visitorMeta(c);
+    await withOrgContext(deps.db, { orgId: link.orgId, userId: null }, async (tx) => {
+      for (const e of entries) {
+        await writeDmLinkLog(tx, { linkId: link.linkId, name: link.visitor, meta, ...e });
+      }
+    });
+  }
 
   const leave: RouteHandler<typeof LINK_ROUTES.leave, AppEnv> = async (c) => {
     const { slug } = c.req.valid('param');

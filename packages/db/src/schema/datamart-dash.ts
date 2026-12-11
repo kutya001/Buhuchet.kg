@@ -211,10 +211,8 @@ export const dmLinks = pgTable(
     revokedBy: uuid('revoked_by').references(() => users.id),
     /** Напоминание «ссылка истекает» отправлено (этап 2). */
     soonSentAt: timestamp('soon_sent_at', { withTimezone: true }),
-    createdBy: uuid('created_by')
-      .notNull()
-      .default(currentUserId)
-      .references(() => users.id),
+    /** Кто выдал — сотрудник этой организации (составной ключ `dm_links_created_by_fk` ниже). */
+    createdBy: uuid('created_by').notNull().default(currentUserId),
     ...timestamps(),
     version: recordVersion(),
   },
@@ -313,7 +311,7 @@ export const dmLinkGrants = pgTable(
     }).onDelete('cascade'),
     check(
       'dm_link_grants_fields_check',
-      sql`${hex64(t.tokenHash)} and char_length(${t.name}) between 1 and ${sql.raw(String(DM_LINK_VISITOR_MAX))} and (${t.params} is null or (jsonb_typeof(${t.params}) = 'object' and octet_length(${t.params}::text) <= 20000))`,
+      sql`${hex64(t.tokenHash)} and char_length(${t.name}) between 1 and ${sql.raw(String(DM_LINK_VISITOR_MAX))} and (${t.params} is null or (jsonb_typeof(${t.params}) = 'object' and octet_length(${t.params}::text) <= 64000))`,
     ),
     index('dm_link_grants_link_idx').on(t.linkId, t.createdAt),
     orgIsolation('dm_link_grants_isolation', t.orgId),

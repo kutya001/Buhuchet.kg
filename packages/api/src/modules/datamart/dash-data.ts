@@ -178,8 +178,9 @@ export async function dashData(
   type Ran =
     { hit: DashHit } | { failed: Exclude<DmRunOutcome, { ok: true }> } | { data: DmDashData };
   const ran = await slot<Ran>(async () => {
-    const hit = ask.refresh ? null : await read(0);
-    if (hit) return { hit };
+    // Тот же запрос мог выполниться, пока ждали места («Обновить данные» — с тем же правилом возраста).
+    const hit = await read(0);
+    if (hit && (!ask.refresh || hit.head.ageSeconds < ask.refreshAfter)) return { hit };
     const out = await runDmTemplate(deps, {
       template: spec.tpl,
       query: spec.query,

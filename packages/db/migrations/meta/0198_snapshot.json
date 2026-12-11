@@ -1,5 +1,5 @@
 {
-  "id": "eb75ae53-95a0-4c57-942f-e0c8a81010c6",
+  "id": "be6eece3-1259-4d92-90f6-b433a86996f7",
   "prevId": "2fbbf6fa-af60-4700-9d87-91f196eecd2d",
   "version": "7",
   "dialect": "postgresql",
@@ -28501,7 +28501,7 @@
       "checkConstraints": {
         "dm_link_grants_fields_check": {
           "name": "dm_link_grants_fields_check",
-          "value": "\"dm_link_grants\".\"token_hash\" ~ '^[0-9a-f]{64}$' and char_length(\"dm_link_grants\".\"name\") between 1 and 60 and (\"dm_link_grants\".\"params\" is null or (jsonb_typeof(\"dm_link_grants\".\"params\") = 'object' and octet_length(\"dm_link_grants\".\"params\"::text) <= 20000))"
+          "value": "\"dm_link_grants\".\"token_hash\" ~ '^[0-9a-f]{64}$' and char_length(\"dm_link_grants\".\"name\") between 1 and 60 and (\"dm_link_grants\".\"params\" is null or (jsonb_typeof(\"dm_link_grants\".\"params\") = 'object' and octet_length(\"dm_link_grants\".\"params\"::text) <= 64000))"
         }
       },
       "isRLSEnabled": true
@@ -28987,19 +28987,6 @@
           "tableTo": "users",
           "columnsFrom": [
             "revoked_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "dm_links_created_by_users_id_fk": {
-          "name": "dm_links_created_by_users_id_fk",
-          "tableFrom": "dm_links",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
           ],
           "columnsTo": [
             "id"

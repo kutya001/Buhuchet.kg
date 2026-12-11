@@ -27,8 +27,8 @@ describe('зашифрованное хранение адреса и кода �
     const sealed = secretBox(SECRET, 'dm-link').seal('aB12');
     expect(secretBox(`${SECRET}x`, 'dm-link').open(sealed)).toBeNull();
     expect(secretBox(SECRET, 'other').open(sealed)).toBeNull();
-    // Испорчен один бит последнего байта (метка подлинности) — не по знаку base64, где хвост бывает
-    // незначащим.
+    // Испорчен один бит последнего байта шифра (вид `iv | метка | шифр`) — в байтах, а не знаком base64,
+    // где хвост бывает незначащим; GCM отвергает любую порчу.
     const raw = Buffer.from(sealed.slice(3), 'base64url');
     raw[raw.length - 1]! ^= 1;
     const broken = `v1.${raw.toString('base64url')}`;

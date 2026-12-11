@@ -1,6 +1,6 @@
 {
-  "id": "4605e874-e6e4-44a8-8dab-953478ea4d7a",
-  "prevId": "eb75ae53-95a0-4c57-942f-e0c8a81010c6",
+  "id": "999248e4-53c7-414f-b6f3-bbc2e2faf24f",
+  "prevId": "be6eece3-1259-4d92-90f6-b433a86996f7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -28501,7 +28501,7 @@
       "checkConstraints": {
         "dm_link_grants_fields_check": {
           "name": "dm_link_grants_fields_check",
-          "value": "\"dm_link_grants\".\"token_hash\" ~ '^[0-9a-f]{64}$' and char_length(\"dm_link_grants\".\"name\") between 1 and 60 and (\"dm_link_grants\".\"params\" is null or (jsonb_typeof(\"dm_link_grants\".\"params\") = 'object' and octet_length(\"dm_link_grants\".\"params\"::text) <= 20000))"
+          "value": "\"dm_link_grants\".\"token_hash\" ~ '^[0-9a-f]{64}$' and char_length(\"dm_link_grants\".\"name\") between 1 and 60 and (\"dm_link_grants\".\"params\" is null or (jsonb_typeof(\"dm_link_grants\".\"params\") = 'object' and octet_length(\"dm_link_grants\".\"params\"::text) <= 64000))"
         }
       },
       "isRLSEnabled": true
@@ -28986,19 +28986,6 @@
           "tableFrom": "dm_links",
           "columnsFrom": [
             "revoked_by"
-          ],
-          "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "dm_links_created_by_users_id_fk": {
-          "name": "dm_links_created_by_users_id_fk",
-          "tableFrom": "dm_links",
-          "columnsFrom": [
-            "created_by"
           ],
           "tableTo": "users",
           "columnsTo": [

@@ -299,7 +299,7 @@ CREATE FUNCTION app.dm_link_seen(p_slug_hash text, p_token_hash text, p_params j
     v_before jsonb;
   BEGIN
     -- Без входа: организацию сверять не с чем — браузер пускает только токен из cookie (SHA-256).
-    IF p_params IS NULL OR jsonb_typeof(p_params) <> 'object' OR octet_length(p_params::text) > 20000 THEN
+    IF p_params IS NULL OR jsonb_typeof(p_params) <> 'object' OR octet_length(p_params::text) > 64000 THEN
       RAISE EXCEPTION 'dm_link_seen: неверные параметры' USING ERRCODE = '22023';
     END IF;
     SELECT g.token_hash, g.params INTO v_token, v_before
@@ -307,6 +307,7 @@ CREATE FUNCTION app.dm_link_seen(p_slug_hash text, p_token_hash text, p_params j
       JOIN public.dm_links l ON l.id = g.link_id
       WHERE l.slug_hash = p_slug_hash AND g.token_hash = p_token_hash
         AND g.code_version = l.code_version AND g.expires_at > now()
+        AND l.revoked_at IS NULL AND l.closed_at IS NULL
       FOR UPDATE OF g;
     IF v_token IS NULL THEN
       RETURN QUERY SELECT false, NULL::jsonb;

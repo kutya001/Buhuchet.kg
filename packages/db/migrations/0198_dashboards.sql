@@ -79,7 +79,7 @@ CREATE TABLE "dm_link_grants" (
 	"params" jsonb,
 	"expires_at" timestamp with time zone NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "dm_link_grants_fields_check" CHECK ("dm_link_grants"."token_hash" ~ '^[0-9a-f]{64}$' and char_length("dm_link_grants"."name") between 1 and 60 and ("dm_link_grants"."params" is null or (jsonb_typeof("dm_link_grants"."params") = 'object' and octet_length("dm_link_grants"."params"::text) <= 20000)))
+	CONSTRAINT "dm_link_grants_fields_check" CHECK ("dm_link_grants"."token_hash" ~ '^[0-9a-f]{64}$' and char_length("dm_link_grants"."name") between 1 and 60 and ("dm_link_grants"."params" is null or (jsonb_typeof("dm_link_grants"."params") = 'object' and octet_length("dm_link_grants"."params"::text) <= 64000)))
 );
 --> statement-breakpoint
 ALTER TABLE "dm_link_grants" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -151,7 +151,6 @@ ALTER TABLE "dm_link_log" ADD CONSTRAINT "dm_link_log_link_fk" FOREIGN KEY ("lin
 ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_template_id_dm_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."dm_templates"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_revoked_by_users_id_fk" FOREIGN KEY ("revoked_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_created_by_fk" FOREIGN KEY ("created_by","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_contractor_fk" FOREIGN KEY ("contractor_id","org_id") REFERENCES "public"."contractors"("id","org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "dm_dash_cache_expires_idx" ON "dm_dash_cache" USING btree ("expires_at");--> statement-breakpoint
@@ -180,6 +179,7 @@ CREATE POLICY "dm_links_admin_revoke" ON "dm_links" AS PERMISSIVE FOR UPDATE TO 
 CREATE POLICY "dm_links_insert_guard" ON "dm_links" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("dm_links"."created_by" = app.current_user_id() and app.current_org_id() is not null and "dm_links"."revoked_at" is null and "dm_links"."closed_at" is null and "dm_links"."locked_until" is null and "dm_links"."fails" = 0 and "dm_links"."code_version" = 1);--> statement-breakpoint
 CREATE POLICY "dm_links_update_guard" ON "dm_links" AS RESTRICTIVE FOR UPDATE TO "buhuchet_app" USING ("dm_links"."revoked_at" is null) WITH CHECK ("dm_links"."revoked_at" is null or "dm_links"."revoked_by" = app.current_user_id());--> statement-breakpoint
 CREATE POLICY "dm_links_no_delete" ON "dm_links" AS RESTRICTIVE FOR DELETE TO "buhuchet_app" USING (false);--> statement-breakpoint
--- В самом конце (см. выше): ACCESS EXCLUSIVE на настройки организаций держится миллисекунды.
+-- В самом конце (см. выше): ACCESS EXCLUSIVE на настройки организаций закрывает и чтение до COMMIT пачки
+-- выпуска, поэтому берётся последним — само добавление столбца без перезаписи таблицы мгновенно.
 ALTER TABLE "org_settings" ADD COLUMN "dash_links" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 SET LOCAL lock_timeout TO DEFAULT;

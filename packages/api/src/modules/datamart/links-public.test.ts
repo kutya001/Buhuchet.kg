@@ -429,10 +429,22 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
         { result: 'param', name: 'Айбек Токтогулов', note: 'Месяц: 2026-08' },
         { result: 'refresh', name: 'Айбек Токтогулов', note: null },
       ]);
-      // Неверный параметр по ссылке — 400; часть меньше нуля — 400 схемы.
+      // Неверный параметр по ссылке — 400, в журнал не идёт и прежний параметр браузера не меняет;
+      // часть меньше нуля — 400 схемы.
       const bad = await linkData(link.slug, cookie, { params: { month: 'не месяц' } });
       expect(await fail(bad, 400)).toBe('dm_bad_param');
       expect((await linkData(link.slug, cookie, { params: {}, part: -1 })).status).toBe(400);
+      await linkRows(link.slug, cookie, { params: { month: '2026-08' } });
+      // Лишние параметры не шаблона не запоминаются и не ломают ответ.
+      const extra = Object.fromEntries(
+        Array.from({ length: 60 }, (_, i) => [`x${i}`, 'ж'.repeat(500)]),
+      );
+      await linkRows(link.slug, cookie, { params: { month: '2026-08', ...extra } });
+      const after = await f.t.admin.db
+        .select({ result: dmLinkLog.result })
+        .from(dmLinkLog)
+        .where(eq(dmLinkLog.linkId, link.id));
+      expect(after.map((r) => r.result)).toEqual(['open', 'param', 'refresh']);
     });
 
     it('«Обновить данные» по ссылке чаще раза в 30 секунд — из памяти; позже — свежий запуск', async () => {
@@ -476,28 +488,35 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
         expect(await fail(await linkData(link.slug, cookie), 409)).toBe('dm_link_paused');
       };
       const db = f.t.admin.db;
-      await dashLinks(f.a.orgId, false);
-      await paused();
-      await dashLinks(f.a.orgId, true);
-
-      await db
-        .update(schema.organizations)
-        .set({ status: 'blocked' })
-        .where(eq(schema.organizations.id, f.a.orgId));
-      await paused();
-      await db
-        .update(schema.organizations)
-        .set({ status: 'active' })
-        .where(eq(schema.organizations.id, f.a.orgId));
-
-      await db.delete(schema.orgSubscriptions).where(eq(schema.orgSubscriptions.orgId, f.a.orgId));
-      await paused();
-      await db.insert(schema.orgSubscriptions).values({
-        orgId: f.a.orgId,
-        planId: 'm1',
-        seats: TEST_SUBSCRIPTION.seats,
-        paidUntil: TEST_SUBSCRIPTION.paidUntil,
-      });
+      try {
+        await dashLinks(f.a.orgId, false);
+        await paused();
+      } finally {
+        await dashLinks(f.a.orgId, true);
+      }
+      const org = eq(schema.organizations.id, f.a.orgId);
+      try {
+        await db.update(schema.organizations).set({ status: 'blocked' }).where(org);
+        await paused();
+      } finally {
+        await db.update(schema.organizations).set({ status: 'active' }).where(org);
+      }
+      try {
+        await db
+          .delete(schema.orgSubscriptions)
+          .where(eq(schema.orgSubscriptions.orgId, f.a.orgId));
+        await paused();
+      } finally {
+        await db
+          .insert(schema.orgSubscriptions)
+          .values({
+            orgId: f.a.orgId,
+            planId: 'm1',
+            seats: TEST_SUBSCRIPTION.seats,
+            paidUntil: TEST_SUBSCRIPTION.paidUntil,
+          })
+          .onConflictDoNothing();
+      }
 
       const id = tpl['dash-cps']!;
       const where = eq(dmTemplates.id, id);

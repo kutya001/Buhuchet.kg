@@ -52,6 +52,13 @@ test('сайт держит простаивающее соединение до
   assert.ok(keepAlive <= 300_000, `KEEP_ALIVE_TIMEOUT = ${keepAlive}`);
 });
 
+test('Caddy убирает от клиента страну и город Vercel: их пишет журнал открытий ссылок (п. О-97)', () => {
+  const caddyfile = read('docker/Caddyfile');
+  for (const header of ['X-Vercel-Ip-Country', 'X-Vercel-Ip-City']) {
+    assert.match(caddyfile, new RegExp(`^\\s*header_up\\s+-${header}\\s*$`, 'm'), header);
+  }
+});
+
 test('переменную читает сервер образа: standalone server.js Next.js, а не `next start`', () => {
   assert.ok(
     web.some((l) => /^CMD\s+\[\s*"node"\s*,\s*"apps\/web\/server\.js"\s*\]\s*$/.test(l.trim())),
