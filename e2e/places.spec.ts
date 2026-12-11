@@ -66,7 +66,10 @@ test.describe('Доработки 11.12.2026: места учёта у конт�
     await card.locator('[data-cp-place-add]').click();
     const dialog = page.getByRole('dialog', { name: 'Добавить место учёта' });
     await expect(dialog.locator('[data-cp-place-dialog]')).toBeVisible();
-    // Основное УГНС контрагента в выборе не предлагается.
+    // Основное УГНС контрагента в выборе не предлагается (сначала ждём, что справочник УГНС загрузился).
+    await expect(
+      dialog.locator('[data-cp-place-office] option[value="ugns-bishkek-perv"]'),
+    ).toHaveCount(1);
     await expect(
       dialog.locator('[data-cp-place-office] option[value="ugns-bishkek-lenin"]'),
     ).toHaveCount(0);
@@ -101,7 +104,13 @@ test.describe('Доработки 11.12.2026: места учёта у конт�
       await expect(page.locator('[data-grid]')).toBeVisible();
       await openSearch(page);
       await page.getByRole('searchbox').first().fill(word);
-      await expect(page.locator('[data-report-place]').first()).toContainText('Первомайский');
+      await expect(
+        page
+          .locator('[data-grid] [data-id]')
+          .filter({ hasText: word })
+          .locator('[data-report-place]')
+          .first(),
+      ).toContainText('Первомайский');
     }
 
     // Закрыть место текущим месяцем: отчёт следующего месяца места — «Не требуется», текущего — как был.
