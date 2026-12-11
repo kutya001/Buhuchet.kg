@@ -2,6 +2,7 @@ import type { AppConfig } from '@buhuchet/adapters';
 import {
   cleanupContractorPageGrants,
   cleanupDmConsoleLog,
+  cleanupDmLinks,
   cleanupDmRequests,
   cleanupContractorTelegramLinks,
   cleanupLoginAttempts,
@@ -11,6 +12,7 @@ import {
   schema,
 } from '@buhuchet/db';
 import {
+  DM_LINK_LOG_KEEP_DAYS,
   DM_REQUEST_KEEP_DAYS,
   formatMomentRu,
   JOURNAL_DAYS,
@@ -50,7 +52,8 @@ const DAY_MS = 86_400_000;
  * «Телеграм» → «Журнал»; docs/decisions.md п. Т-15, Т-16), отправленные ботом (кроме ждущих отправки) —
  * 90 (аудит 06.12.2026, Н-49), журнал запросов «Витрины данных» — 90
  * (доработки 20.11.2026: Витрина данных, блок 6, пункт 7; п. Т-20), журнал консоли «Витрины данных» — год
- * (миграция 0177). Отвечает, сколько строк удалено.
+ * (миграция 0177), журнал открытий ссылок на дашборды — год (миграция 0199). Отвечает, сколько строк
+ * удалено.
  */
 export const cleanupSchedulerRuns: Job = {
   name: 'system.cleanup-scheduler-runs',
@@ -69,7 +72,10 @@ export const cleanupSchedulerRuns: Job = {
     const requests = await cleanupDmRequests(ctx.db, DM_REQUEST_KEEP_DAYS);
     // Журнал консоли «Витрины данных» — год (доработки 27.11.2026: консоль запросов, блок 2, пункт 9).
     const consoleLog = await cleanupDmConsoleLog(ctx.db);
-    return runs.length + inbox + outbox + requests + consoleLog;
+    // Ссылки на дашборды (доработки 11.12.2026, блок 6, пункт 5): журнал открытий — год, запомненные
+    // браузеры с истёкшим или прежним кодом, просроченная общая память дашбордов.
+    const links = await cleanupDmLinks(ctx.db, DM_LINK_LOG_KEEP_DAYS);
+    return runs.length + inbox + outbox + requests + consoleLog + links;
   },
 };
 

@@ -123,6 +123,15 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
   beforeAll(async () => {
     db = await createTestDatabaseAt('0187_policy_in_work_partial_pay');
     await seedAccessReference(db.admin.db);
+    // Организации создаёт нынешний код: он пишет все столбцы настроек организации, а на 0187 столбцов из
+    // миграций после неё ещё нет — на время создания они добавляются и убираются до migrateRest, который
+    // добавит их сам (`dash_links` — 0198; docs/typical-mistakes.md № 127).
+    const laterSettings = ['dash_links'];
+    for (const column of laterSettings) {
+      await raw().unsafe(
+        `alter table org_settings add column ${column} boolean not null default false`,
+      );
+    }
     await raw()`
       insert into ownership_forms (code, name, sort_order) values ('ФС-01', 'ОсОО', 1)
       on conflict (code) do nothing`;
@@ -138,6 +147,9 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
       slug: 'p0612-b',
       owner: { fullName: 'Бекова Бермет', login: 'p0612-owner-b', passwordHash: 'x' },
     });
+    for (const column of laterSettings) {
+      await raw().unsafe(`alter table org_settings drop column ${column}`);
+    }
     const [admin] = await db.admin.db
       .insert(users)
       .values({ login: 'p0612-admin', passwordHash: 'x', isPlatformAdmin: true })

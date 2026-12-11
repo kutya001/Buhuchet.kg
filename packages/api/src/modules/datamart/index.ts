@@ -2,7 +2,9 @@ import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
 import { CONSOLE_ROUTES, consoleHandlers } from './console';
 import { CONSOLE_QUERY_ROUTES, consoleQueryHandlers } from './console-queries';
+import { DASH_DATA_ROUTE, dashDataHandler } from './dash-data';
 import { EXT_ROUTE, extHandler } from './ext';
+import { LINK_ROUTES, linkHandlers } from './links-public';
 import { OUTPUT_ROUTES, outputHandlers } from './output';
 import { REQUEST_ROUTES, requestHandlers } from './requests';
 import { OUTPUT_EXPORT_ROUTES, outputExportHandlers } from './output-export';
@@ -32,6 +34,7 @@ export function datamartModule(deps: ApiDeps) {
   const con = consoleHandlers(deps);
   const conq = consoleQueryHandlers(deps);
   const Q = CONSOLE_QUERY_ROUTES;
+  const dl = linkHandlers(deps);
   return (
     createModuleApp()
       .openapi(OUTPUT_ROUTES.catalog, out.catalog)
@@ -85,5 +88,12 @@ export function datamartModule(deps: ApiDeps) {
       .openapi(Q.remove, conq.remove)
       .openapi(Q.history, conq.history)
       .openapi(Q.check, conq.check)
+      // Дашборды (доработки 11.12.2026: дашборды в Витрине данных и просмотр по ссылке, этап 0): данные
+      // для дашборда сотруднику и страница по ссылке с кодом без входа.
+      .openapi(DASH_DATA_ROUTE, dashDataHandler(deps))
+      .openapi(LINK_ROUTES.page, dl.page)
+      .openapi(LINK_ROUTES.code, dl.code)
+      .openapi(LINK_ROUTES.data, dl.data)
+      .openapi(LINK_ROUTES.leave, dl.leave)
   );
 }

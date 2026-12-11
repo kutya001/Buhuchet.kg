@@ -1,5 +1,10 @@
 # Обратный прокси на VPS: HTTPS-сертификат Caddy получает сам.
 {$DOMAIN}, www.{$DOMAIN} {
 	encode zstd gzip
-	reverse_proxy web:3000
+	reverse_proxy web:3000 {
+		# Страну и город открывшего дашборд по ссылке ставит только Vercel; от клиента — убрать
+		# (журнал открытий, docs/decisions.md п. О-97).
+		header_up -X-Vercel-Ip-Country
+		header_up -X-Vercel-Ip-City
+	}
 }

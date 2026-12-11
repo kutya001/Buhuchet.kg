@@ -113,7 +113,7 @@ type Outcome = DmRequestEntry['outcome'];
 type Tr = (key: string, params?: Record<string, string | number>) => string;
 
 /** Организация смотрит «глазами владельца»: функции модулей, а не права сотрудника (у токена их нет). */
-const ORG_AS_OWNER: AccessSubject = {
+export const ORG_AS_OWNER: AccessSubject = {
   employeeId: '',
   isOwner: true,
   permissions: new Set(),

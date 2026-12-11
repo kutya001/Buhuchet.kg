@@ -4,6 +4,7 @@ import { readSpecJson, specCommit } from '../spec-data';
 import { seedPermissions, seedRoleTemplates } from './access';
 import { seedPlatformAdmin, type PlatformAdminReport, type PlatformAdminSeed } from './admin';
 import { seedDmTemplates } from './datamart';
+import { seedDmDashboards } from './datamart-dashboards';
 import { seedDemoOrganization, type DemoSeedReport } from './demo';
 import { seedAvgWages, type AvgWagesReport } from './avg-wages';
 import { seedUiTexts } from './l10n';
@@ -27,6 +28,7 @@ export {
   type DmTemplateParam,
 } from './datamart';
 export { DM_BUILTIN_SQL } from './datamart-templates';
+export { dmBuiltinDashboards, seedDmDashboards } from './datamart-dashboards';
 export { seedPlatformAdmin, type PlatformAdminReport, type PlatformAdminSeed } from './admin';
 export {
   DEMO_ORG_ID,
@@ -70,6 +72,8 @@ export interface SeedAllResult {
   messageTemplates: SeedReport;
   /** Готовые шаблоны «Витрины данных» (блок 7). */
   dmTemplates: SeedReport;
+  /** Готовые дашборды шаблонов «Витрины данных» (доработки 11.12.2026, блок 2, пункт 6). */
+  dmDashboards: SeedReport;
   uiTexts: SeedReport;
   news: SeedReport;
   /** Убранное прототипом, что завело прежнее наполнение (только с `update`). */
@@ -115,6 +119,7 @@ export async function seedAll(
       options,
     );
     const dmTemplates = await seedDmTemplates(t, refDB.dmTemplates, options);
+    const dmDashboards = await seedDmDashboards(t, refDB.dmTemplates, options);
     const uiTexts = await seedUiTexts(t, refDB.localization, options);
     const newsReport = await seedNews(t, refDB.news, options);
     const retired = await seedRemoveRetired(t, options);
@@ -139,6 +144,7 @@ export async function seedAll(
       statusTones,
       messageTemplates,
       dmTemplates,
+      dmDashboards,
       uiTexts,
       news: newsReport,
       retired,

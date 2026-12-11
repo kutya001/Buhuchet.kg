@@ -192,7 +192,7 @@ const seen = (
     features,
   );
 
-const todayOf = (deps: ApiDeps): IsoDate => bishkekDate(deps.clock.now());
+export const todayOf = (deps: ApiDeps): IsoDate => bishkekDate(deps.clock.now());
 
 /** «Показать» по очереди (блок 8, пункт 5): идёт прежний запрос человека — 429 `dm_busy`, за час 600 — `dm_rate`. */
 export async function withRunSlot<T>(
@@ -280,7 +280,7 @@ function respond(
 }
 
 /** Сломанный шаблон не выполняется: строка журнала и «Шаблон временно не работает». */
-async function brokenFail(
+export async function brokenFail(
   deps: ApiDeps,
   who: DmRunWho,
   tpl: DmOutputTemplate,
@@ -302,13 +302,13 @@ async function brokenFail(
 }
 
 /** Что нужно организации для «Показать»: шаблон, текст и область — одной транзакцией. */
-interface OrgRunFacts {
+export interface OrgRunFacts {
   tpl: DmOutputTemplate;
   query: string | null;
   own: string[] | null;
 }
 
-async function orgRunFacts(
+export async function orgRunFacts(
   tx: Tx,
   orgId: string,
   code: string,

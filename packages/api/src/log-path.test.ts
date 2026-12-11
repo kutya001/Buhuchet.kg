@@ -10,4 +10,12 @@ describe('путь запроса в журнале сервера', () => {
       '/api/admin/organizations/1/owner-setup',
     );
   });
+  it('адрес ссылки на дашборд не попадает в журнал — ни в одном из её путей', () => {
+    const slug = 'Ab3dEf7hIj9kLm1nOp3qRs';
+    expect(logPath(`/api/d/${slug}`)).toBe('/api/d/:slug');
+    expect(logPath(`/api/d/${slug}/code`)).toBe('/api/d/:slug/code');
+    expect(logPath(`/api/d/${slug}/data`)).toBe('/api/d/:slug/data');
+    expect(logPath(`/api/d/${slug}/leave`)).toBe('/api/d/:slug/leave');
+    expect(logPath('/api/dm/dash/data')).toBe('/api/dm/dash/data');
+  });
 });
