@@ -1,7 +1,8 @@
 -- Ссылки на дашборды, этап 2 (доработки 11.12.2026: дашборды в Витрине данных и просмотр по ссылке,
 -- блок 5, пункт 12; блок 6, пункт 3; прототип v207 `dlTell`, `renderDmLinks`): новый вид отправки Telegram
 -- `dm_link` (ссылку закрыли неверные коды, срок через 7 дней, дашборд открыли по ссылке) и имена выдавшего и
--- отозвавшего для вкладки «Ссылки» Админки. Блокировки ждём не дольше 10 с (как 0198, 0200):
+-- отозвавшего для вкладки «Ссылки» Админки; число своих представлений шаблона для подтверждения «Опубликовать
+-- версию N?» (блок 2, пункт 4; прототип `ddDesign`). Блокировки ждём не дольше 10 с (как 0198, 0200):
 -- telegram_outbox — смена проверки вида (ACCESS EXCLUSIVE на время проверки строк очереди).
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_kind_check";--> statement-breakpoint
@@ -27,5 +28,22 @@ CREATE FUNCTION app.dm_link_people(p_users uuid[])
 REVOKE ALL ON FUNCTION app.dm_link_people(uuid[]) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.dm_link_people(uuid[]) TO buhuchet_app;
+--> statement-breakpoint
+-- Сколько сотрудников всех организаций держат своё представление дашборда шаблона (блок 2, пункт 4: «Сотрудники
+-- со своим представлением (N) увидят плашку…»). Представления видит только сам сотрудник (RLS
+-- `dm_dash_views_own`); функция отдаёт администратору платформы вне организации только число.
+CREATE FUNCTION app.dm_dash_view_count(p_template uuid)
+  RETURNS integer
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT count(*)::integer FROM public.dm_dash_views v
+    WHERE app.is_platform_admin() AND app.current_org_id() IS NULL
+      AND v.template_id = p_template AND v.body IS NOT NULL
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.dm_dash_view_count(uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.dm_dash_view_count(uuid) TO buhuchet_app;
 --> statement-breakpoint
 SET LOCAL lock_timeout TO DEFAULT;

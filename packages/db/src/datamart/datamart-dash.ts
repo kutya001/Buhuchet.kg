@@ -835,3 +835,167 @@ export async function markDmLinkSoonSent(tx: Tx, id: string): Promise<boolean> {
     where id = ${id}::uuid and soon_sent_at is null returning id`);
   return rows.length > 0;
 }
+
+/*
+ * Этап 2 (блоки 2 и 3): вид по умолчанию — черновик и публикация в Админке, своё представление сотрудника.
+ */
+
+/** Своё представление сотрудника (в контексте организации и сотрудника: RLS `dm_dash_views_own`). */
+export interface DmDashViewRow {
+  body: unknown;
+  baseNumber: number;
+  changedAt: Date;
+}
+
+export async function dmDashView(tx: Tx, templateId: string): Promise<DmDashViewRow | null> {
+  const [row] = await tx.execute<{ body: unknown; base_number: number; changed_at: unknown }>(sql`
+    select body, base_number, changed_at from public.dm_dash_views
+    where template_id = ${templateId}::uuid and user_id = app.current_user_id() and body is not null`);
+  return row
+    ? { body: row.body, baseNumber: row.base_number, changedAt: mustDate(row.changed_at) }
+    : null;
+}
+
+/** «Готово»: своё представление на виде по умолчанию «Версия N» (значения срезов не трогаются). */
+export async function saveDmDashView(
+  tx: Tx,
+  templateId: string,
+  body: unknown,
+  baseNumber: number,
+): Promise<DmDashViewRow> {
+  const [row] = await tx.execute<{ body: unknown; base_number: number; changed_at: unknown }>(sql`
+    insert into public.dm_dash_views (template_id, body, base_number, changed_at)
+    values (${templateId}::uuid, ${JSON.stringify(body)}::jsonb, ${baseNumber}::integer, now())
+    on conflict (org_id, user_id, template_id) do update set body = excluded.body,
+      base_number = excluded.base_number, changed_at = excluded.changed_at, updated_at = now(),
+      version = public.dm_dash_views.version + 1
+    returning body, base_number, changed_at`);
+  return { body: row!.body, baseNumber: row!.base_number, changedAt: mustDate(row!.changed_at) };
+}
+
+/** «Сбросить к виду по умолчанию» (и «совпадает с видом по умолчанию»): своего вида больше нет. */
+export async function dropDmDashView(tx: Tx, templateId: string): Promise<boolean> {
+  const rows = await tx.execute(sql`
+    update public.dm_dash_views set body = null, base_number = null, changed_at = null,
+      updated_at = now(), version = version + 1
+    where template_id = ${templateId}::uuid and user_id = app.current_user_id() and body is not null
+    returning id`);
+  return rows.length > 0;
+}
+
+/** Админка: опубликованный дашборд, черновик и число своих представлений шаблона. */
+export interface DmAdminDashFacts {
+  published: { body: unknown; number: number; at: Date; by: string | null } | null;
+  draft: { body: unknown; at: Date; version: number } | null;
+  views: number;
+}
+
+export async function dmAdminDashFacts(tx: Tx, templateId: string): Promise<DmAdminDashFacts> {
+  const [pub] = await tx.execute<{
+    body: unknown;
+    number: number;
+    published_at: unknown;
+    by: string | null;
+  }>(sql`
+    select d.body, d.number, d.published_at, u.login as by
+    from public.dm_dashboards d left join public.users u on u.id = d.published_by
+    where d.template_id = ${templateId}::uuid`);
+  const [draft] = await tx.execute<{ body: unknown; updated_at: unknown; version: number }>(sql`
+    select body, updated_at, version from public.dm_dashboard_drafts
+    where template_id = ${templateId}::uuid`);
+  const [count] = await tx.execute<{ n: number }>(
+    sql`select app.dm_dash_view_count(${templateId}::uuid) as n`,
+  );
+  return {
+    published: pub
+      ? { body: pub.body, number: pub.number, at: mustDate(pub.published_at), by: pub.by }
+      : null,
+    draft: draft
+      ? { body: draft.body, at: mustDate(draft.updated_at), version: draft.version }
+      : null,
+    views: Number(count?.n ?? 0),
+  };
+}
+
+/**
+ * «Сохранить черновик»: новый черновик или правка того, что на экране (`version`); черновик успел
+ * поменять другой администратор — null (409 «запись изменена»).
+ */
+export async function saveDmDashDraft(
+  tx: Tx,
+  templateId: string,
+  body: unknown,
+  version: number | null,
+): Promise<{ at: Date; version: number } | null> {
+  const json = JSON.stringify(body);
+  const rows =
+    version === null
+      ? await tx.execute<{ updated_at: unknown; version: number }>(sql`
+          insert into public.dm_dashboard_drafts (template_id, body, updated_by)
+          values (${templateId}::uuid, ${json}::jsonb, app.current_user_id())
+          on conflict (template_id) do nothing
+          returning updated_at, version`)
+      : await tx.execute<{ updated_at: unknown; version: number }>(sql`
+          update public.dm_dashboard_drafts set body = ${json}::jsonb, updated_by = app.current_user_id(),
+            updated_at = now(), version = version + 1
+          where template_id = ${templateId}::uuid and version = ${version}::integer
+          returning updated_at, version`);
+  const [row] = rows;
+  return row ? { at: mustDate(row.updated_at), version: row.version } : null;
+}
+
+/** «Отменить черновик»: был — true. */
+export async function dropDmDashDraft(tx: Tx, templateId: string): Promise<boolean> {
+  const rows = await tx.execute(sql`
+    delete from public.dm_dashboard_drafts where template_id = ${templateId}::uuid returning template_id`);
+  return rows.length > 0;
+}
+
+/**
+ * «Опубликовать»: новая версия (номер на экране `number` + 1; 0 — первая публикация), черновик удаляется.
+ * Другой администратор успел опубликовать раньше — null (409).
+ */
+export async function publishDmDash(
+  tx: Tx,
+  templateId: string,
+  body: unknown,
+  number: number,
+): Promise<number | null> {
+  const json = JSON.stringify(body);
+  const rows =
+    number === 0
+      ? await tx.execute<{ number: number }>(sql`
+          insert into public.dm_dashboards (template_id, body, number, published_by)
+          values (${templateId}::uuid, ${json}::jsonb, 1, app.current_user_id())
+          on conflict (template_id) do nothing
+          returning number`)
+      : await tx.execute<{ number: number }>(sql`
+          update public.dm_dashboards set body = ${json}::jsonb, number = number + 1,
+            published_at = now(), published_by = app.current_user_id(), updated_at = now(),
+            version = version + 1
+          where template_id = ${templateId}::uuid and number = ${number}::integer
+          returning number`);
+  const [row] = rows;
+  if (!row) return null;
+  await dropDmDashDraft(tx, templateId);
+  return row.number;
+}
+
+/** Столбец «Дашборд» списка шаблонов Админки: номер опубликованной версии и есть ли черновик. */
+export async function dmDashStates(
+  tx: Tx,
+): Promise<Map<string, { number: number | null; draft: boolean }>> {
+  const [pub, drafts] = await Promise.all([
+    tx.execute<{ template_id: string; number: number }>(
+      sql`select template_id, number from public.dm_dashboards`,
+    ),
+    tx.execute<{ template_id: string }>(sql`select template_id from public.dm_dashboard_drafts`),
+  ]);
+  const out = new Map<string, { number: number | null; draft: boolean }>();
+  for (const r of pub) out.set(r.template_id, { number: r.number, draft: false });
+  for (const r of drafts) {
+    const cur = out.get(r.template_id);
+    out.set(r.template_id, { number: cur?.number ?? null, draft: true });
+  }
+  return out;
+}

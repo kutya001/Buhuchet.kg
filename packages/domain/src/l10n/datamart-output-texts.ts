@@ -36,4 +36,9 @@ export const DATAMART_OUTPUT_TEXTS = {
     ru: 'Открыт шаблон витрины данных «{name}» глазами организации',
     section: 'Витрина данных',
   },
+  // Предпросмотр дашборда глазами организации (доработки 11.12.2026, блок 2, пункт 5; прототип `ddDesign`).
+  'dm.out.history_porg_dash': {
+    ru: 'Предпросмотр дашборда шаблона витрины данных «{name}» глазами организации',
+    section: 'Витрина данных',
+  },
 } as const satisfies Record<string, UiTextDefault>;

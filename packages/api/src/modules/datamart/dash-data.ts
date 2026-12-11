@@ -4,9 +4,12 @@ import {
   dashCacheRead,
   dashCacheWrite,
   dmDashboardOf,
+  dmDashView,
   dmParamDefsOf,
   withOrgContext,
+  withUserContext,
   type DmOutputTemplate,
+  type Tx,
 } from '@buhuchet/db';
 import { DASH_CACHE_SECONDS, dashParts, dmBind, type IsoDate } from '@buhuchet/domain';
 import { ApiError, DmDashData, DmDashDataInput } from '@buhuchet/shared';
@@ -60,9 +63,12 @@ export const DASH_DATA_ROUTE = createRoute({
   },
 });
 
-/** Что запустить для дашборда: организация и кто просит, шаблон, текст, параметры, область. */
+/**
+ * Что запустить для дашборда: организация и кто просит, шаблон, текст, параметры, область. Без организации —
+ * шаблон Админки по всем организациям (`userId` — администратор платформы; этап 2, блок 2).
+ */
 export interface DashSpec {
-  orgId: string;
+  orgId: string | null;
   userId: string | null;
   tpl: DmOutputTemplate;
   query: string;
@@ -149,10 +155,14 @@ export async function dashData(
         cols.map((c) => c.code),
       )
     : null;
-  const ctx = { orgId: spec.orgId, userId: spec.userId };
+  // Общая память — в контексте того, кто запускает: организации или администратора вне организации.
+  const orgId = spec.orgId;
+  const inCtx = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> =>
+    orgId !== null
+      ? withOrgContext(deps.db, { orgId, userId: spec.userId }, fn)
+      : withUserContext(deps.db, spec.userId!, fn);
   const stale = () => apiFail(409, 'dm_dash_stale', t('err.dm_dash_stale'));
-  const read = (part: number) =>
-    key ? withOrgContext(deps.db, ctx, (tx) => dashCacheRead(tx, key, part)) : null;
+  const read = (part: number) => (key ? inCtx((tx) => dashCacheRead(tx, key, part)) : null);
   const answer = (hit: DashHit, part: number): DmDashData => ({
     columns,
     rows: JSON.parse(hit.data) as unknown[][],
@@ -186,7 +196,10 @@ export async function dashData(
       template: spec.tpl,
       query: spec.query,
       input: spec.input,
-      who: { kind: 'org', orgId: spec.orgId, userId: spec.userId },
+      who:
+        orgId !== null
+          ? { kind: 'org', orgId, userId: spec.userId }
+          : { kind: 'admin', adminId: spec.userId! },
       ownContractorIds: spec.own,
       via: 'screen',
       tokenId: null,
@@ -202,7 +215,7 @@ export async function dashData(
     const rows = spec.only ? out.rows.map((row) => pick.map((i) => row[i])) : out.rows;
     const parts = dashParts(rows);
     const when = key
-      ? await withOrgContext(deps.db, ctx, (tx) =>
+      ? await inCtx((tx) =>
           dashCacheWrite(tx, {
             key,
             orgId: spec.orgId,
@@ -253,7 +266,11 @@ export function dashDataHandler(deps: ApiDeps): RouteHandler<typeof DASH_DATA_RO
     const found = await withOrgContext(deps.db, ctx, async (tx) => {
       const facts = await orgRunFacts(tx, ctx.orgId, input.code, subject);
       if (!facts) return null;
-      return { facts, dash: await dmDashboardOf(tx, facts.tpl.id) };
+      const [dash, own] = await Promise.all([
+        dmDashboardOf(tx, facts.tpl.id),
+        input.part === 0 ? dmDashView(tx, facts.tpl.id) : null,
+      ]);
+      return { facts, dash, own };
     });
     if (!found) apiFail(404, 'dm_template_not_found', t('err.dm_template_not_found'));
     const { facts } = found;
@@ -280,8 +297,19 @@ export function dashDataHandler(deps: ApiDeps): RouteHandler<typeof DASH_DATA_RO
       (out) => outputFail(facts.tpl, out, t, { admin: false, orgName: null }),
       true,
     );
-    // Дашборд — с первой частью: браузер рисует его по этим столбцам (своё представление — этап 2).
-    const dash = input.part === 0 ? { body: found.dash.body, number: found.dash.number } : null;
+    // Дашборд — с первой частью: браузер рисует его по этим столбцам; своё представление сотрудника — рядом
+    // (блок 3): «Версия N», на которой оно сделано, говорит браузеру, показать ли «Администратор обновил».
+    const own = found.own
+      ? {
+          body: found.own.body,
+          number: Math.min(found.own.baseNumber, found.dash.number),
+          changedAt: found.own.changedAt.toISOString(),
+        }
+      : null;
+    const dash =
+      input.part === 0
+        ? { body: found.dash.body, number: found.dash.number, own, draft: false }
+        : null;
     return c.json(DmDashData.parse({ ...data, dash }), 200);
   };
 }
