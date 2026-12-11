@@ -23,7 +23,8 @@ export const DATAMART_DASH_TEXTS = {
   },
   'err.dm_link_code_required': { ru: 'Введите код', section: E },
   'err.dm_link_name_required': { ru: 'Введите имя: оно попадёт в журнал', section: E },
-  'err.dm_link_closed_now': {
+  // Итог `gone` ввода кода (отозвана или истекла) — показывает страница этапа 1.
+  'err.dm_link_gone': {
     ru: 'Ссылка больше не действует: попросите новую у того, кто её дал',
     section: E,
   },

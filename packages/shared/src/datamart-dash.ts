@@ -96,15 +96,15 @@ export const DmLinkCodeResult = z.object({
 export type DmLinkCodeResult = z.infer<typeof DmLinkCodeResult>;
 
 /**
- * Данные по ссылке: параметры (у ссылки с закреплёнными — не принимаются), «Обновить данные», часть, и что
- * сделал человек — для журнала открытий: `param` — сменил параметр, `refresh` — «Обновить данные» (блок 6,
- * пункт 2); первая загрузка после кода в журнал не пишется (открытие уже записано).
+ * Данные по ссылке: параметры (у ссылки с закреплёнными — не принимаются), «Обновить данные», часть и `at`
+ * первой части. Журнал открытий («Смена параметра», «Обновить данные», блок 6, пункт 2) сервер ведёт сам:
+ * смену параметра узнаёт по тому, что этот браузер смотрел в прошлый раз; первая загрузка после кода в
+ * журнал не пишется (открытие уже записано).
  */
 export const DmLinkDataInput = z.object({
   params: Params,
   refresh: z.boolean().default(false),
   part: z.number().int().min(0).max(999).default(0),
   at: z.string().max(40).nullable().default(null),
-  reason: z.enum(['open', 'param', 'refresh']).default('open'),
 });
 export type DmLinkDataInput = z.infer<typeof DmLinkDataInput>;

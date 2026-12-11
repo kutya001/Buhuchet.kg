@@ -79,13 +79,21 @@ export interface DashAsk {
   refresh: boolean;
   part: number;
   at: string | null;
+  /**
+   * «Обновить данные» не запускает шаблон, если результат в памяти моложе стольких секунд (у ссылок —
+   * защита единственного места запуска от частых нажатий); 0 — запускает всегда.
+   */
+  refreshAfter: number;
 }
 
 /** Отказ запуска (неверный параметр, долго, не выполнился) — ответ метода (бросает). */
 export type DashFail = (out: Exclude<DmRunOutcome, { ok: true }>) => never;
 
 /** Запустить шаблон на своём месте (у сотрудника — пул сайта и очередь человека, у ссылок — своё). */
-export type DashSlot = (run: () => Promise<DmRunOutcome>) => Promise<DmRunOutcome>;
+export type DashSlot = <T>(run: () => Promise<T>) => Promise<T>;
+
+/** Часть результата из общей памяти. */
+type DashHit = NonNullable<Awaited<ReturnType<typeof dashCacheRead>>>;
 
 const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 
@@ -118,7 +126,9 @@ export function dashCacheKey(
 
 /**
  * Часть результата для дашборда: из общей памяти или свежим запуском (часть 0). Часть после первой без
- * того же результата в памяти — 409 `dm_dash_stale` (браузер начинает с части 0).
+ * того же результата в памяти — 409 `dm_dash_stale` (браузер начинает с части 0). Получив место запуска,
+ * память читается ещё раз: кто ждал места, пока тот же шаблон с теми же параметрами выполнял другой,
+ * берёт его результат, а не запускает второй раз.
  */
 export async function dashData(
   deps: ApiDeps,
@@ -143,10 +153,7 @@ export async function dashData(
   const stale = () => apiFail(409, 'dm_dash_stale', t('err.dm_dash_stale'));
   const read = (part: number) =>
     key ? withOrgContext(deps.db, ctx, (tx) => dashCacheRead(tx, key, part)) : null;
-  const answer = (
-    hit: NonNullable<Awaited<ReturnType<typeof dashCacheRead>>>,
-    part: number,
-  ): DmDashData => ({
+  const answer = (hit: DashHit, part: number): DmDashData => ({
     columns,
     rows: JSON.parse(hit.data) as unknown[][],
     part,
@@ -164,13 +171,16 @@ export async function dashData(
     if (!hit || (ask.at !== null && hit.head.at.toISOString() !== ask.at)) return stale();
     return answer(hit, ask.part);
   }
-  if (!ask.refresh) {
-    const hit = await read(0);
-    if (hit) return answer(hit, 0);
-  }
+  const first = await read(0);
+  if (first && (!ask.refresh || first.head.ageSeconds < ask.refreshAfter)) return answer(first, 0);
 
-  const out = await slot(() =>
-    runDmTemplate(deps, {
+  // Результат кладётся в память, пока место ещё занято: ждущий того же получит его, а не второй запуск.
+  type Ran =
+    { hit: DashHit } | { failed: Exclude<DmRunOutcome, { ok: true }> } | { data: DmDashData };
+  const ran = await slot<Ran>(async () => {
+    const hit = ask.refresh ? null : await read(0);
+    if (hit) return { hit };
+    const out = await runDmTemplate(deps, {
       template: spec.tpl,
       query: spec.query,
       input: spec.input,
@@ -183,40 +193,45 @@ export async function dashData(
       poolHeld: true,
       journal,
       today: spec.today,
-    }),
-  );
-  if (!out.ok) return fail(out);
-  const at = out.columns.map((c) => c.code);
-  const pick = cols.map((c) => at.indexOf(c.code));
-  const rows = spec.only ? out.rows.map((row) => pick.map((i) => row[i])) : out.rows;
-  const parts = dashParts(rows);
-  const when = key
-    ? await withOrgContext(deps.db, ctx, (tx) =>
-        dashCacheWrite(tx, {
-          key,
-          orgId: spec.orgId,
-          templateId: spec.tpl.id,
-          columns,
-          rowCount: rows.length,
-          more: out.more,
-          ms: out.ms,
-          parts,
-          seconds: DASH_CACHE_SECONDS,
-        }),
-      )
-    : deps.clock.now();
-  return {
-    columns,
-    rows: JSON.parse(parts[0]!) as unknown[][],
-    part: 0,
-    parts: parts.length,
-    rowCount: rows.length,
-    more: out.more,
-    max: DM_ROWS_MAX,
-    ms: out.ms,
-    at: when.toISOString(),
-    cached: false,
-  };
+    });
+    if (!out.ok) return { failed: out };
+    const at = out.columns.map((c) => c.code);
+    const pick = cols.map((c) => at.indexOf(c.code));
+    const rows = spec.only ? out.rows.map((row) => pick.map((i) => row[i])) : out.rows;
+    const parts = dashParts(rows);
+    const when = key
+      ? await withOrgContext(deps.db, ctx, (tx) =>
+          dashCacheWrite(tx, {
+            key,
+            orgId: spec.orgId,
+            templateId: spec.tpl.id,
+            columns,
+            rowCount: rows.length,
+            more: out.more,
+            ms: out.ms,
+            parts,
+            seconds: DASH_CACHE_SECONDS,
+          }),
+        )
+      : deps.clock.now();
+    return {
+      data: {
+        columns,
+        rows: JSON.parse(parts[0]!) as unknown[][],
+        part: 0,
+        parts: parts.length,
+        rowCount: rows.length,
+        more: out.more,
+        max: DM_ROWS_MAX,
+        ms: out.ms,
+        at: when.toISOString(),
+        cached: false,
+      },
+    };
+  });
+  if ('hit' in ran) return answer(ran.hit, 0);
+  if ('failed' in ran) return fail(ran.failed);
+  return ran.data;
 }
 
 /**
@@ -256,7 +271,7 @@ export function dashDataHandler(deps: ApiDeps): RouteHandler<typeof DASH_DATA_RO
         only: null,
         today: todayOf(deps),
       },
-      { refresh: input.refresh, part: input.part, at: input.at },
+      { refresh: input.refresh, part: input.part, at: input.at, refreshAfter: 0 },
       // Сначала место пула сайта: занятый пул не тратит запуски человека (п. О-96).
       (run) => withDmPoolSlot(deps, t, () => withRunSlot(deps, userId, t, run)),
       (out) => outputFail(facts.tpl, out, t, { admin: false, orgName: null }),

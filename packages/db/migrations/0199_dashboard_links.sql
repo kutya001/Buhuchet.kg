@@ -3,7 +3,7 @@
 -- выключатель «Дашборды по ссылке» для ролей Витрины и функции страницы по ссылке без входа — по образцу
 -- страницы контрагента (0059): ссылку находит и код сверяет база, роль приложения без контекста организации
 -- ссылок не видит. Пределы — из @buhuchet/domain (`DM_LINK_*`), передаёт API.
--- Откат: сначала API перестаёт звать функции, потом новой миграцией DROP FUNCTION всех четырёх; строки
+-- Откат: сначала API перестаёт звать функции, потом новой миграцией DROP FUNCTION всех пяти; строки
 -- rate_limits видов «dm_link_ip», «dm_link_ip_lock» уберёт задача system.cleanup-rate-limits за сутки.
 --
 -- Ссылки: роль приложения выдаёт (политика вставки 0198) и меняет только название, «Сообщать мне», код
@@ -56,6 +56,8 @@ CREATE FUNCTION app.dm_link_state(p_slug_hash text, p_token_hash text, p_ip_hash
     v_visitor text;
     v_until timestamptz;
   BEGIN
+    -- Без входа: организацию сверять не с чем — браузер пускает только токен из cookie (SHA-256) с текущим
+    -- номером кода; данные организации API читает уже в её контексте (RLS).
     IF p_slug_hash ~ '^[0-9a-f]{64}$' THEN
       SELECT l.id, l.org_id, l.template_id, l.contractor_id, l.params, l.till, l.name, l.code_version,
           l.locked_until, l.closed_at, l.revoked_at, l.created_by
@@ -83,6 +85,10 @@ CREATE FUNCTION app.dm_link_state(p_slug_hash text, p_token_hash text, p_ip_hash
         RETURN;
       END IF;
     END IF;
+    -- Отозванная и истёкшая ссылка снаружи — как неизвестная: ни перерыва, ни «закрыта».
+    IF v_found AND (v.revoked_at IS NOT NULL OR v.till < p_today) THEN
+      v_found := false;
+    END IF;
     IF v_found AND v.locked_until > now() THEN
       RETURN QUERY SELECT 'locked'::text, v.locked_until, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid,
         NULL::jsonb, NULL::date, NULL::text, NULL::text, NULL::uuid;
@@ -107,15 +113,15 @@ CREATE FUNCTION app.dm_link_state(p_slug_hash text, p_token_hash text, p_ip_hash
 -- журнал: ip, country, city, device, browser, os. Порядок:
 --   1) с адреса за p_ip_window_minutes было p_ip_max неверных кодов по любым ссылкам всех организаций —
 --      «ip_locked» до until, счёт не ведётся;
---   2) ввод по ссылке закрыт — «locked» до until;
+--   2) ввод по действующей ссылке закрыт — «locked» до until;
 --   3) верный код у отозванной, истёкшей или закрытой ссылки — строка журнала «Ссылка отозвана или истекла»
---      и «gone»;
+--      и «gone»; неверный код у отозванной и истёкшей — как у неизвестной (только счёт по адресу);
 --   4) верный код — счёт подряд снимается, браузер запоминается до p_remember_days (не больше p_max_grants
 --      браузеров у ссылки, старшие забываются), строка журнала «Открыто» с именем: «ok»;
 --   5) неверный код или неизвестная ссылка — +1 по адресу; у известной ссылки ещё строка журнала «Неверный
 --      код» (в note — номер попытки подряд) и +1 подряд; p_day_max неверных за сутки (после последнего
 --      «Сменить код») — ссылка закрыта до «Сменить код», строка журнала «Закрыто после неверных кодов» и
---      история организации и контрагента («dm_close»), closed_now — сообщить выдавшему и владельцам;
+--      история организации («dm_close», с контрагентом ссылки), closed_now — сообщить выдавшему и владельцам;
 --      иначе p_tries подряд — ввод закрыт на p_lock_minutes, счёт заново. Ответ: «ip_locked», если адрес
 --      набрал предел, иначе «locked», иначе «closed» (ссылка закрыта), иначе «wrong» и сколько попыток
 --      осталось с адреса.
@@ -146,7 +152,9 @@ CREATE FUNCTION app.dm_link_try_code(
     v_closed boolean := false;
     v_closed_now boolean := false;
     v_meta jsonb := coalesce(p_meta, '{}'::jsonb);
+    v_gone boolean := false;
   BEGIN
+    -- Без входа: организацию сверять не с чем — ссылку находит хеш адреса, организация берётся из её строки.
     IF p_ip_hash IS NULL OR p_ip_hash !~ '^[0-9a-f]{64}$' OR p_code_hash IS NULL
       OR p_code_hash !~ '^[0-9a-f]{64}$' OR p_token_hash IS NULL OR p_token_hash !~ '^[0-9a-f]{64}$'
       OR p_today IS NULL OR p_visitor IS NULL OR char_length(p_visitor) NOT BETWEEN 1 AND 60
@@ -173,12 +181,13 @@ CREATE FUNCTION app.dm_link_try_code(
       RETURN QUERY SELECT 'ip_locked'::text, NULL::integer, v_ip_until, NULL::uuid, NULL::uuid, false;
       RETURN;
     END IF;
-    IF v_found AND v.locked_until > now() THEN
+    v_gone := v_found AND (v.revoked_at IS NOT NULL OR v.till < p_today);
+    IF v_found AND NOT v_gone AND v.locked_until > now() THEN
       RETURN QUERY SELECT 'locked'::text, NULL::integer, v.locked_until, NULL::uuid, NULL::uuid, false;
       RETURN;
     END IF;
     IF v_found AND v.code_hash = p_code_hash THEN
-      IF v.revoked_at IS NOT NULL OR v.closed_at IS NOT NULL OR v.till < p_today THEN
+      IF v_gone OR v.closed_at IS NOT NULL THEN
         INSERT INTO public.dm_link_log (org_id, link_id, result, name, ip, country, city, device, browser,
             os)
           VALUES (v.org_id, v.id, 'gone', p_visitor, left(v_meta ->> 'ip', 64),
@@ -193,7 +202,7 @@ CREATE FUNCTION app.dm_link_try_code(
           now() + make_interval(days => p_remember_days))
         ON CONFLICT (token_hash) DO UPDATE
           SET org_id = EXCLUDED.org_id, link_id = EXCLUDED.link_id, code_version = EXCLUDED.code_version,
-            name = EXCLUDED.name, expires_at = EXCLUDED.expires_at, created_at = now();
+            name = EXCLUDED.name, params = NULL, expires_at = EXCLUDED.expires_at, created_at = now();
       DELETE FROM public.dm_link_grants g
         WHERE g.link_id = v.id
           AND g.token_hash IN (
@@ -208,6 +217,9 @@ CREATE FUNCTION app.dm_link_try_code(
           left(v_meta ->> 'browser', 60), left(v_meta ->> 'os', 60));
       RETURN QUERY SELECT 'ok'::text, NULL::integer, NULL::timestamptz, v.id, v.org_id, false;
       RETURN;
+    END IF;
+    IF v_gone THEN
+      v_found := false;
     END IF;
     IF v_found THEN
       v_fails := v.fails + 1;
@@ -268,14 +280,46 @@ CREATE FUNCTION app.dm_link_forget(p_slug_hash text, p_token_hash text)
   LANGUAGE sql VOLATILE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
+    -- Без входа: забывается только браузер с этим токеном у этой ссылки.
     DELETE FROM public.dm_link_grants g
     USING public.dm_links l
     WHERE l.slug_hash = p_slug_hash AND g.link_id = l.id AND g.token_hash = p_token_hash
   $$;
 --> statement-breakpoint
+-- Данные по ссылке: какие параметры этот браузер получал в прошлый раз (журнал «Смена параметра» узнаёт
+-- смену сам, а не со слов браузера; ТЗ блок 6, пункт 2). Браузер без действующего запомненного кода текущего
+-- номера — known = false; иначе запоминаются новые параметры, ответ — прежние (пусто — данных ещё не было).
+CREATE FUNCTION app.dm_link_seen(p_slug_hash text, p_token_hash text, p_params jsonb)
+  RETURNS TABLE (known boolean, before jsonb)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  DECLARE
+    v_token text;
+    v_before jsonb;
+  BEGIN
+    -- Без входа: организацию сверять не с чем — браузер пускает только токен из cookie (SHA-256).
+    IF p_params IS NULL OR jsonb_typeof(p_params) <> 'object' OR octet_length(p_params::text) > 20000 THEN
+      RAISE EXCEPTION 'dm_link_seen: неверные параметры' USING ERRCODE = '22023';
+    END IF;
+    SELECT g.token_hash, g.params INTO v_token, v_before
+      FROM public.dm_link_grants g
+      JOIN public.dm_links l ON l.id = g.link_id
+      WHERE l.slug_hash = p_slug_hash AND g.token_hash = p_token_hash
+        AND g.code_version = l.code_version AND g.expires_at > now()
+      FOR UPDATE OF g;
+    IF v_token IS NULL THEN
+      RETURN QUERY SELECT false, NULL::jsonb;
+      RETURN;
+    END IF;
+    UPDATE public.dm_link_grants g SET params = p_params WHERE g.token_hash = v_token;
+    RETURN QUERY SELECT true, v_before;
+  END
+  $$;
+--> statement-breakpoint
 -- Очистка по расписанию («Очистка журналов»): запомненные браузеры с истёкшим сроком, прежнего номера кода
--- и у отозванных и закрытых ссылок; журнал открытий старше p_log_days дней (год, ТЗ блок 6, пункт 5);
--- общая память дашбордов с истёкшим сроком. Отвечает, сколько строк удалено.
+-- и у отозванных и закрытых ссылок; журнал открытий старше p_log_days дней (не меньше года, ТЗ блок 6,
+-- пункт 5); общая память дашбордов с истёкшим сроком. Отвечает, сколько строк удалено.
 CREATE FUNCTION app.dm_links_cleanup(p_log_days integer)
   RETURNS integer
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
@@ -286,8 +330,13 @@ CREATE FUNCTION app.dm_links_cleanup(p_log_days integer)
     v_log integer;
     v_cache integer;
   BEGIN
-    IF p_log_days IS NULL OR p_log_days < 1 THEN
+    -- Журнал открытий хранится год (ТЗ блок 6, пункт 5): срок короче — ошибка, а не стёртый журнал всех
+    -- организаций. Зовёт только задача по расписанию: в контексте организации или пользователя — ничего.
+    IF p_log_days IS NULL OR p_log_days < 365 THEN
       RAISE EXCEPTION 'dm_links_cleanup: неверный срок' USING ERRCODE = '22023';
+    END IF;
+    IF app.current_org_id() IS NOT NULL OR app.current_user_id() IS NOT NULL THEN
+      RETURN 0;
     END IF;
     DELETE FROM public.dm_link_grants g
       USING public.dm_links l
@@ -307,9 +356,11 @@ REVOKE ALL ON FUNCTION app.dm_link_state(text, text, text, date),
   app.dm_link_try_code(text, text, text, text, date, text, jsonb, integer, integer, integer, integer,
     integer, integer, integer, integer),
   app.dm_link_forget(text, text),
+  app.dm_link_seen(text, text, jsonb),
   app.dm_links_cleanup(integer) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.dm_link_state(text, text, text, date),
   app.dm_link_try_code(text, text, text, text, date, text, jsonb, integer, integer, integer, integer,
     integer, integer, integer, integer),
   app.dm_link_forget(text, text),
+  app.dm_link_seen(text, text, jsonb),
   app.dm_links_cleanup(integer) TO buhuchet_app;

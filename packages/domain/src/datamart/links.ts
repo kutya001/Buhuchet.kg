@@ -118,9 +118,22 @@ export function dmLinkNameProblem(name: string): DmLinkNameProblem | null {
   return null;
 }
 
-/** Имя посетителя: пробелы схлопываются (прототип `replace(/\s+/g,' ')`), пустое — нельзя. */
+/**
+ * Текст из браузера для журнала открытий (имя, город): невидимые знаки и знаки направления письма убираются,
+ * управляющие (перевод строки, табуляция, NUL) становятся пробелом, пробелы схлопываются (прототип
+ * `replace(/\s+/g,' ')`) — в журнале не подделать строку и не сломать запись базы.
+ */
+export function dmLinkCleanText(text: string): string {
+  return text
+    .replace(/\p{Cf}/gu, '')
+    .replace(/\p{Cc}/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Имя посетителя (очищенное `dmLinkCleanText`): пустое и длиннее 60 знаков — нельзя. */
 export function dmLinkVisitorName(name: string): string | null {
-  const s = name.trim().replace(/\s+/g, ' ');
+  const s = dmLinkCleanText(name);
   return s && s.length <= DM_LINK_VISITOR_MAX ? s : null;
 }
 
@@ -167,7 +180,10 @@ export type DmLinkPageState = (typeof DM_LINK_PAGE_STATES)[number];
  */
 export const DM_LINK_RUN_SLOTS = 1;
 
-/** Cookie страницы по ссылке: своя у каждой ссылки (путь `/d/<адрес>`), запомненный код — на сутки. */
+/**
+ * Cookie страницы по ссылке: своя у каждой ссылки (путь `/api/d/<адрес>` — её запросы к API, а не сама
+ * страница), запомненный код — на сутки.
+ */
 export const DM_LINK_COOKIE = 'bh_dl';
 export const DM_LINK_COOKIE_SECURE = '__Secure-bh_dl';
 

@@ -1,5 +1,5 @@
 {
-  "id": "f50d7074-fb0f-4f31-8ba6-9260e412d406",
+  "id": "eb75ae53-95a0-4c57-942f-e0c8a81010c6",
   "prevId": "2fbbf6fa-af60-4700-9d87-91f196eecd2d",
   "version": "7",
   "dialect": "postgresql",
@@ -28107,19 +28107,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "dm_dash_views_user_id_users_id_fk": {
-          "name": "dm_dash_views_user_id_users_id_fk",
-          "tableFrom": "dm_dash_views",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "dm_dash_views_template_id_dm_templates_id_fk": {
           "name": "dm_dash_views_template_id_dm_templates_id_fk",
           "tableFrom": "dm_dash_views",
@@ -28129,6 +28116,21 @@
           ],
           "columnsTo": [
             "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "dm_dash_views_user_fk": {
+          "name": "dm_dash_views_user_fk",
+          "tableFrom": "dm_dash_views",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id",
+            "org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
@@ -28409,6 +28411,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "params": {
+          "name": "params",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "expires_at": {
           "name": "expires_at",
           "type": "timestamp with time zone",
@@ -28460,15 +28468,17 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "dm_link_grants_link_id_dm_links_id_fk": {
-          "name": "dm_link_grants_link_id_dm_links_id_fk",
+        "dm_link_grants_link_fk": {
+          "name": "dm_link_grants_link_fk",
           "tableFrom": "dm_link_grants",
           "tableTo": "dm_links",
           "columnsFrom": [
-            "link_id"
+            "link_id",
+            "org_id"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "org_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
@@ -28491,7 +28501,7 @@
       "checkConstraints": {
         "dm_link_grants_fields_check": {
           "name": "dm_link_grants_fields_check",
-          "value": "\"dm_link_grants\".\"token_hash\" ~ '^[0-9a-f]{64}$' and char_length(\"dm_link_grants\".\"name\") between 1 and 60"
+          "value": "\"dm_link_grants\".\"token_hash\" ~ '^[0-9a-f]{64}$' and char_length(\"dm_link_grants\".\"name\") between 1 and 60 and (\"dm_link_grants\".\"params\" is null or (jsonb_typeof(\"dm_link_grants\".\"params\") = 'object' and octet_length(\"dm_link_grants\".\"params\"::text) <= 20000))"
         }
       },
       "isRLSEnabled": true
@@ -28630,6 +28640,21 @@
               "asc": true,
               "nulls": "last"
             },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "dm_link_log_at_idx": {
+          "name": "dm_link_log_at_idx",
+          "columns": [
             {
               "expression": "at",
               "isExpression": false,
@@ -28982,6 +29007,21 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
+        "dm_links_created_by_fk": {
+          "name": "dm_links_created_by_fk",
+          "tableFrom": "dm_links",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by",
+            "org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "dm_links_contractor_fk": {
           "name": "dm_links_contractor_fk",
           "tableFrom": "dm_links",
@@ -29027,15 +29067,24 @@
           "using": "\"dm_links\".\"org_id\" = app.current_org_id()",
           "withCheck": "\"dm_links\".\"org_id\" = app.current_org_id()"
         },
-        "dm_links_admin": {
-          "name": "dm_links_admin",
+        "dm_links_admin_read": {
+          "name": "dm_links_admin_read",
           "as": "PERMISSIVE",
-          "for": "ALL",
+          "for": "SELECT",
+          "to": [
+            "buhuchet_app"
+          ],
+          "using": "app.current_org_id() is null and app.is_platform_admin()"
+        },
+        "dm_links_admin_revoke": {
+          "name": "dm_links_admin_revoke",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
           "to": [
             "buhuchet_app"
           ],
           "using": "app.current_org_id() is null and app.is_platform_admin()",
-          "withCheck": "app.current_org_id() is null and app.is_platform_admin()"
+          "withCheck": "app.current_org_id() is null and app.is_platform_admin() and \"dm_links\".\"revoked_at\" is not null"
         },
         "dm_links_insert_guard": {
           "name": "dm_links_insert_guard",

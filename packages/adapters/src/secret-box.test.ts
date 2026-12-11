@@ -17,7 +17,8 @@ describe('зашифрованное хранение адреса и кода �
     const b = box.seal('34df');
     expect(a).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
     expect(a).not.toBe(b);
-    expect(a).not.toContain('34df');
+    // В зашифрованных байтах открытого кода нет.
+    expect(Buffer.from(a.slice(3), 'base64url').includes(Buffer.from('34df'))).toBe(false);
     expect(box.open(a)).toBe('34df');
     expect(box.open(b)).toBe('34df');
   });
@@ -26,8 +27,11 @@ describe('зашифрованное хранение адреса и кода �
     const sealed = secretBox(SECRET, 'dm-link').seal('aB12');
     expect(secretBox(`${SECRET}x`, 'dm-link').open(sealed)).toBeNull();
     expect(secretBox(SECRET, 'other').open(sealed)).toBeNull();
-    const raw = sealed.slice(3);
-    const broken = `v1.${raw.slice(0, -2)}${raw.endsWith('A') ? 'B' : 'A'}${raw.slice(-1)}`;
+    // Испорчен один бит последнего байта (метка подлинности) — не по знаку base64, где хвост бывает
+    // незначащим.
+    const raw = Buffer.from(sealed.slice(3), 'base64url');
+    raw[raw.length - 1]! ^= 1;
+    const broken = `v1.${raw.toString('base64url')}`;
     expect(secretBox(SECRET, 'dm-link').open(broken)).toBeNull();
     expect(secretBox(SECRET, 'dm-link').open('aB12')).toBeNull();
     expect(secretBox(SECRET, 'dm-link').open('v1.AAAA')).toBeNull();

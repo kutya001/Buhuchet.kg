@@ -1,3 +1,18 @@
+-- Дашборды «Витрины данных» и просмотр по ссылке с кодом (доработки 11.12.2026: дашборды в Витрине данных и
+-- просмотр по ссылке, этап 0; docs/decisions.md п. О-97): все новые таблицы пакета одной миграцией —
+-- опубликованный дашборд шаблона и черновик конструктора (данные платформы), своё представление сотрудника,
+-- ссылки с кодом, запомненные браузеры, журнал открытий, общая память результатов, выключатель «Дашборды по
+-- ссылке» организации. Права роли приложения и функции страницы без входа — миграция 0199.
+-- Блокировки таблиц ждём не дольше 10 с: если выпуск совпал с долгой транзакцией, миграция падает и задание
+-- выпуска перезапускают, а не держит таблицы, пока ждёт. Что держится до COMMIT (пачка выпуска — одна
+-- транзакция), у пилота:
+--   organizations, users, contractors, dm_templates — внешние ключи новых (пустых) таблиц, SHARE ROW
+--     EXCLUSIVE: правки этих строк ждут до COMMIT, чтение не ждёт; проверка ключей пустых таблиц мгновенна;
+--   org_settings — столбец dash_links добавляется без перезаписи таблицы (строка на организацию,
+--     миллисекунды), но ACCESS EXCLUSIVE закрывает и чтение — поэтому он в самом конце.
+-- Откат — новой миграцией: после того как код перестанет их читать, DROP TABLE семи таблиц и DROP COLUMN
+-- org_settings.dash_links (данных до выпуска пакета в них нет).
+SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 CREATE TABLE "dm_dash_cache" (
 	"key" text NOT NULL,
 	"part" integer NOT NULL,
@@ -61,9 +76,10 @@ CREATE TABLE "dm_link_grants" (
 	"link_id" uuid NOT NULL,
 	"code_version" integer NOT NULL,
 	"name" text NOT NULL,
+	"params" jsonb,
 	"expires_at" timestamp with time zone NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "dm_link_grants_fields_check" CHECK ("dm_link_grants"."token_hash" ~ '^[0-9a-f]{64}$' and char_length("dm_link_grants"."name") between 1 and 60)
+	CONSTRAINT "dm_link_grants_fields_check" CHECK ("dm_link_grants"."token_hash" ~ '^[0-9a-f]{64}$' and char_length("dm_link_grants"."name") between 1 and 60 and ("dm_link_grants"."params" is null or (jsonb_typeof("dm_link_grants"."params") = 'object' and octet_length("dm_link_grants"."params"::text) <= 20000)))
 );
 --> statement-breakpoint
 ALTER TABLE "dm_link_grants" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -119,24 +135,24 @@ CREATE TABLE "dm_links" (
 );
 --> statement-breakpoint
 ALTER TABLE "dm_links" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
-ALTER TABLE "org_settings" ADD COLUMN "dash_links" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "dm_dash_cache" ADD CONSTRAINT "dm_dash_cache_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_dash_cache" ADD CONSTRAINT "dm_dash_cache_template_id_dm_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."dm_templates"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_dash_views" ADD CONSTRAINT "dm_dash_views_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "dm_dash_views" ADD CONSTRAINT "dm_dash_views_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_dash_views" ADD CONSTRAINT "dm_dash_views_template_id_dm_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."dm_templates"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "dm_dash_views" ADD CONSTRAINT "dm_dash_views_user_fk" FOREIGN KEY ("user_id","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_dashboard_drafts" ADD CONSTRAINT "dm_dashboard_drafts_template_id_dm_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."dm_templates"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_dashboard_drafts" ADD CONSTRAINT "dm_dashboard_drafts_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_dashboards" ADD CONSTRAINT "dm_dashboards_template_id_dm_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."dm_templates"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_dashboards" ADD CONSTRAINT "dm_dashboards_published_by_users_id_fk" FOREIGN KEY ("published_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_link_grants" ADD CONSTRAINT "dm_link_grants_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "dm_link_grants" ADD CONSTRAINT "dm_link_grants_link_id_dm_links_id_fk" FOREIGN KEY ("link_id") REFERENCES "public"."dm_links"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "dm_link_grants" ADD CONSTRAINT "dm_link_grants_link_fk" FOREIGN KEY ("link_id","org_id") REFERENCES "public"."dm_links"("id","org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_link_log" ADD CONSTRAINT "dm_link_log_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_link_log" ADD CONSTRAINT "dm_link_log_link_fk" FOREIGN KEY ("link_id","org_id") REFERENCES "public"."dm_links"("id","org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_template_id_dm_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."dm_templates"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_revoked_by_users_id_fk" FOREIGN KEY ("revoked_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_created_by_fk" FOREIGN KEY ("created_by","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dm_links" ADD CONSTRAINT "dm_links_contractor_fk" FOREIGN KEY ("contractor_id","org_id") REFERENCES "public"."contractors"("id","org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "dm_dash_cache_expires_idx" ON "dm_dash_cache" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "dm_dash_cache_org_idx" ON "dm_dash_cache" USING btree ("org_id");--> statement-breakpoint
@@ -144,6 +160,7 @@ CREATE INDEX "dm_dash_views_template_idx" ON "dm_dash_views" USING btree ("templ
 CREATE INDEX "dm_link_grants_link_idx" ON "dm_link_grants" USING btree ("link_id","created_at");--> statement-breakpoint
 CREATE INDEX "dm_link_log_link_idx" ON "dm_link_log" USING btree ("link_id","at");--> statement-breakpoint
 CREATE INDEX "dm_link_log_org_idx" ON "dm_link_log" USING btree ("org_id","at");--> statement-breakpoint
+CREATE INDEX "dm_link_log_at_idx" ON "dm_link_log" USING btree ("at");--> statement-breakpoint
 CREATE INDEX "dm_links_org_idx" ON "dm_links" USING btree ("org_id","created_at");--> statement-breakpoint
 CREATE INDEX "dm_links_contractor_idx" ON "dm_links" USING btree ("org_id","contractor_id") WHERE "dm_links"."contractor_id" is not null;--> statement-breakpoint
 CREATE INDEX "dm_links_template_idx" ON "dm_links" USING btree ("template_id");--> statement-breakpoint
@@ -158,7 +175,11 @@ CREATE POLICY "dm_link_grants_isolation" ON "dm_link_grants" AS PERMISSIVE FOR A
 CREATE POLICY "dm_link_log_isolation" ON "dm_link_log" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("dm_link_log"."org_id" = app.current_org_id()) WITH CHECK ("dm_link_log"."org_id" = app.current_org_id());--> statement-breakpoint
 CREATE POLICY "dm_link_log_admin_read" ON "dm_link_log" AS PERMISSIVE FOR SELECT TO "buhuchet_app" USING (app.current_org_id() is null and app.is_platform_admin());--> statement-breakpoint
 CREATE POLICY "dm_links_isolation" ON "dm_links" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("dm_links"."org_id" = app.current_org_id()) WITH CHECK ("dm_links"."org_id" = app.current_org_id());--> statement-breakpoint
-CREATE POLICY "dm_links_admin" ON "dm_links" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING (app.current_org_id() is null and app.is_platform_admin()) WITH CHECK (app.current_org_id() is null and app.is_platform_admin());--> statement-breakpoint
+CREATE POLICY "dm_links_admin_read" ON "dm_links" AS PERMISSIVE FOR SELECT TO "buhuchet_app" USING (app.current_org_id() is null and app.is_platform_admin());--> statement-breakpoint
+CREATE POLICY "dm_links_admin_revoke" ON "dm_links" AS PERMISSIVE FOR UPDATE TO "buhuchet_app" USING (app.current_org_id() is null and app.is_platform_admin()) WITH CHECK (app.current_org_id() is null and app.is_platform_admin() and "dm_links"."revoked_at" is not null);--> statement-breakpoint
 CREATE POLICY "dm_links_insert_guard" ON "dm_links" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("dm_links"."created_by" = app.current_user_id() and app.current_org_id() is not null and "dm_links"."revoked_at" is null and "dm_links"."closed_at" is null and "dm_links"."locked_until" is null and "dm_links"."fails" = 0 and "dm_links"."code_version" = 1);--> statement-breakpoint
 CREATE POLICY "dm_links_update_guard" ON "dm_links" AS RESTRICTIVE FOR UPDATE TO "buhuchet_app" USING ("dm_links"."revoked_at" is null) WITH CHECK ("dm_links"."revoked_at" is null or "dm_links"."revoked_by" = app.current_user_id());--> statement-breakpoint
-CREATE POLICY "dm_links_no_delete" ON "dm_links" AS RESTRICTIVE FOR DELETE TO "buhuchet_app" USING (false);
+CREATE POLICY "dm_links_no_delete" ON "dm_links" AS RESTRICTIVE FOR DELETE TO "buhuchet_app" USING (false);--> statement-breakpoint
+-- В самом конце (см. выше): ACCESS EXCLUSIVE на настройки организаций держится миллисекунды.
+ALTER TABLE "org_settings" ADD COLUMN "dash_links" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

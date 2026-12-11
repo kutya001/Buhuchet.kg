@@ -24,8 +24,16 @@ import {
  */
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
-const { contractors, dmDashboards, dmLinkLog, dmLinks, dmRequests, dmTemplates, dmTemplateSql } =
-  schema;
+const {
+  contractors,
+  dmDashboards,
+  dmDashCache,
+  dmLinkLog,
+  dmLinks,
+  dmRequests,
+  dmTemplates,
+  dmTemplateSql,
+} = schema;
 
 const col = (code: string, type = 'text', extra: Record<string, unknown> = {}) => ({
   code,
@@ -277,6 +285,20 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
       expect(await fail(stale, 409)).toBe('dm_dash_stale');
     });
 
+    it('неверный параметр — 400 с параметром; часть меньше нуля — 400 схемы', async () => {
+      const bad = await call('owner-a', '/api/dm/dash/data', {
+        code: 'dash-cps',
+        params: { month: 'не месяц' },
+      });
+      expect(await fail(bad, 400)).toBe('dm_bad_param');
+      const part = await call('owner-a', '/api/dm/dash/data', {
+        code: 'dash-cps',
+        params: { month: '2026-11' },
+        part: -1,
+      });
+      expect(part.status).toBe(400);
+    });
+
     it('область «Свои» и другая организация — свои результаты, память не общая', async () => {
       const own = await data('senior-a', { code: 'dash-cps', params: { month: '2026-11' } });
       expect(own.cached).toBe(false);
@@ -371,6 +393,10 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
       expect(left.status).toBe(200);
       expect(left.headers.get('set-cookie') ?? '').toContain('Max-Age=0');
       expect((await page(link.slug, cookie)).state).toBe('code');
+      // Адрес не того вида (с «;») — «Выйти» отвечает 200 и не трогает cookie, а не падает.
+      const odd = await pub('POST', `/api/d/${encodeURIComponent('a;b=c')}/leave`, { cookie });
+      expect(odd.status).toBe(200);
+      expect(odd.headers.get('set-cookie')).toBeNull();
     });
 
     it('данные по ссылке: только поля дашборда, без «Контрагента»; без кода — 403; в «Журнал запросов» не пишутся', async () => {
@@ -387,13 +413,12 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
       expect(JSON.stringify(got)).not.toContain('секрет');
       expect(JSON.stringify(got)).not.toContain(cp.mine!);
       expect(await requestsOf(tpl['dash-cps']!)).toBe(before);
-      // Смена параметра и «Обновить данные» — в журнал открытий с именем.
-      await linkRows(link.slug, cookie, { params: { month: '2026-08' }, reason: 'param' });
-      await linkRows(link.slug, cookie, {
-        params: { month: '2026-08' },
-        reason: 'refresh',
-        refresh: true,
-      });
+      // Смену параметра сервер узнаёт сам (слово браузера `reason` не читается); тот же параметр и
+      // следующие части — не смена; «Обновить данные» — своя запись.
+      await linkRows(link.slug, cookie, { params: { month: '2026-09' }, reason: 'param' });
+      await linkRows(link.slug, cookie, { params: { month: '2026-08' } });
+      await linkRows(link.slug, cookie, { params: { month: '2026-08' } });
+      await linkRows(link.slug, cookie, { params: { month: '2026-08' }, refresh: true });
       const log = await f.t.admin.db
         .select({ result: dmLinkLog.result, name: dmLinkLog.name, note: dmLinkLog.note })
         .from(dmLinkLog)
@@ -404,6 +429,26 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
         { result: 'param', name: 'Айбек Токтогулов', note: 'Месяц: 2026-08' },
         { result: 'refresh', name: 'Айбек Токтогулов', note: null },
       ]);
+      // Неверный параметр по ссылке — 400; часть меньше нуля — 400 схемы.
+      const bad = await linkData(link.slug, cookie, { params: { month: 'не месяц' } });
+      expect(await fail(bad, 400)).toBe('dm_bad_param');
+      expect((await linkData(link.slug, cookie, { params: {}, part: -1 })).status).toBe(400);
+    });
+
+    it('«Обновить данные» по ссылке чаще раза в 30 секунд — из памяти; позже — свежий запуск', async () => {
+      const link = await newLink();
+      const cookie = await open(link);
+      const body = { params: { month: '2026-07' } };
+      const first = await linkRows(link.slug, cookie, body);
+      expect(first.cached).toBe(false);
+      const soon = await linkRows(link.slug, cookie, { ...body, refresh: true });
+      expect(soon).toMatchObject({ cached: true, at: first.at });
+      await f.t.admin.db
+        .update(dmDashCache)
+        .set({ at: sql`now() - interval '40 seconds'` })
+        .where(eq(dmDashCache.templateId, tpl['dash-cps']!));
+      const late = await linkRows(link.slug, cookie, { ...body, refresh: true });
+      expect(late.cached).toBe(false);
     });
 
     it('закреплённые параметры и контрагент ссылки браузер не меняет', async () => {
@@ -414,6 +459,13 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
       expect(opened.page!.params[0]!.value).toBe('2026-10');
       const got = await linkRows(link.slug, cookie, { params: { month: '2026-01' } });
       expect(got.rows).toEqual([['Альфа', 125050, '2026-10']]);
+      await linkRows(link.slug, cookie, { params: { month: '2026-02' } });
+      // Закреплённое не меняется — и «Смены параметра» в журнале нет.
+      const log = await f.t.admin.db
+        .select({ result: dmLinkLog.result })
+        .from(dmLinkLog)
+        .where(eq(dmLinkLog.linkId, link.id));
+      expect(log.map((r) => r.result)).toEqual(['open']);
     });
 
     it('«Ссылка временно не работает»: выключатель, блокировка, подписка, шаблон отключён или убран из доступа, нет дашборда', async () => {
@@ -448,28 +500,110 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
       });
 
       const id = tpl['dash-cps']!;
-      await db.update(dmTemplates).set({ state: 'off' }).where(eq(dmTemplates.id, id));
-      await paused();
-      await db.update(dmTemplates).set({ access: 'selected' }).where(eq(dmTemplates.id, id));
-      await db.update(dmTemplates).set({ state: 'published' }).where(eq(dmTemplates.id, id));
-      await paused();
-      await db.update(dmTemplates).set({ access: 'all' }).where(eq(dmTemplates.id, id));
-
-      await db.delete(dmDashboards).where(eq(dmDashboards.templateId, id));
-      await paused();
-      await db.insert(dmDashboards).values({ templateId: id, body: DASH, number: 3 });
+      const where = eq(dmTemplates.id, id);
+      try {
+        await db.update(dmTemplates).set({ state: 'off' }).where(where);
+        await paused();
+      } finally {
+        await db.update(dmTemplates).set({ state: 'published' }).where(where);
+      }
+      try {
+        await db.update(dmTemplates).set({ access: 'selected' }).where(where);
+        await paused();
+      } finally {
+        await db.update(dmTemplates).set({ access: 'all' }).where(where);
+      }
+      // Шаблон для Админки — не для организаций.
+      try {
+        await db.update(dmTemplates).set({ audience: 'admin', module: null }).where(where);
+        await paused();
+      } finally {
+        await db.update(dmTemplates).set({ audience: 'org', module: 'cps' }).where(where);
+      }
+      // Шаблон сломан (нет текста запроса).
+      const [query] = await db.select().from(dmTemplateSql).where(eq(dmTemplateSql.templateId, id));
+      try {
+        await db.delete(dmTemplateSql).where(eq(dmTemplateSql.templateId, id));
+        await paused();
+      } finally {
+        await db.insert(dmTemplateSql).values(query!).onConflictDoNothing();
+      }
+      try {
+        await db.delete(dmDashboards).where(eq(dmDashboards.templateId, id));
+        await paused();
+      } finally {
+        await db
+          .insert(dmDashboards)
+          .values({ templateId: id, body: DASH, number: 3 })
+          .onConflictDoNothing();
+      }
       expect((await page(link.slug, cookie)).state).toBe('open');
+    });
+
+    it('шаблон не выполнился — «Ссылка временно не работает», текст ошибки базы наружу не уходит', async () => {
+      const db = f.t.admin.db;
+      const [t] = await db
+        .insert(dmTemplates)
+        .values({
+          code: 'dash-bad',
+          name: 'Шаблон dash-bad',
+          module: 'cps',
+          state: 'published',
+          params: [],
+          columns: [col('name'), col('contractor_id', 'cp', { contractor: true })],
+        })
+        .returning({ id: dmTemplates.id });
+      await db.insert(dmTemplateSql).values({
+        templateId: t!.id,
+        query:
+          'select c.id as contractor_id, (1 / (count(*) over () - count(*) over ()))::text as name from contractors c',
+      });
+      await db.insert(dmDashboards).values({ templateId: t!.id, body: DASH, number: 1 });
+      const link = await newLink({ templateId: t!.id });
+      const cookie = await open(link);
+      const res = await linkData(link.slug, cookie, { params: {} });
+      const text = await res.clone().text();
+      expect(await fail(res, 409)).toBe('dm_link_paused');
+      expect(text).not.toMatch(/division|делени|22012/i);
+    });
+
+    it('два первых открытия одновременно — шаблон выполняется один раз, второй ждёт и берёт из памяти', async () => {
+      const link = await newLink();
+      const cookie = await open(link);
+      const before = await f.t.admin.db
+        .select({ n: count() })
+        .from(dmDashCache)
+        .where(eq(dmDashCache.templateId, tpl['dash-cps']!));
+      const body = { params: { month: '2027-03' } };
+      const [one, two] = await Promise.all([
+        linkRows(link.slug, cookie, body),
+        linkRows(link.slug, cookie, body),
+      ]);
+      expect([one.cached, two.cached].sort()).toEqual([false, true]);
+      expect(one.at).toBe(two.at);
+      const after = await f.t.admin.db
+        .select({ n: count() })
+        .from(dmDashCache)
+        .where(eq(dmDashCache.templateId, tpl['dash-cps']!));
+      expect(after[0]!.n).toBe(before[0]!.n + 1);
     });
 
     it('не больше 30 открытий ссылки в минуту; места запуска ссылок свои — занято, 429', async () => {
       const link = await newLink();
       const cookie = await open(link);
+      // Результат уже в памяти — место запуска не нужно.
+      await linkRows(link.slug, cookie, { params: { month: '2027-02' } });
       const limit = { kind: 'dm_run_link', max: 1_000_000, windowSeconds: 60, leaseSeconds: 30 };
       const slot = await takeRateLimit(f.t.app.db, limit, 'slot:0');
       expect(slot.ok).toBe(true);
       try {
+        const cached = await linkRows(link.slug, cookie, { params: { month: '2027-02' } });
+        expect(cached.cached).toBe(true);
+        // Нужен запуск, место занято — ждёт до 2 секунд и отказывает.
+        const started = Date.now();
         const busy = await linkData(link.slug, cookie, { params: { month: '2027-01' } });
         expect(await fail(busy, 429)).toBe('dm_link_busy');
+        expect(Date.now() - started).toBeGreaterThanOrEqual(1_900);
         // Сотрудники этим местом не заняты.
         const staff = await data('owner-a', { code: 'dash-cps', params: { month: '2027-01' } });
         expect(staff.cached).toBe(false);
@@ -486,7 +620,8 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
         .where(
           and(eq(schema.rateLimits.kind, 'dm_link_open'), eq(schema.rateLimits.subject, link.id)),
         );
-      expect(rows[0]!.n).toBe(DM_LINK_PER_MINUTE + 1);
+      // Три открытия выше и вставленные 30; отказанное открытие не считается.
+      expect(rows[0]!.n).toBe(DM_LINK_PER_MINUTE + 3);
     });
   });
 });

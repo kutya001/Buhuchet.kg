@@ -12,6 +12,7 @@ import {
   dmLinkSoonDays,
   dmLinkState,
   dmLinkTill,
+  dmLinkCleanText,
   dmLinkVisitorName,
 } from './links';
 
@@ -82,6 +83,13 @@ describe('название и имя посетителя', () => {
     expect(dmLinkVisitorName('  Бакыт   Осмонов ')).toBe('Бакыт Осмонов');
     expect(dmLinkVisitorName('   ')).toBeNull();
     expect(dmLinkVisitorName('я'.repeat(DM_LINK_VISITOR_MAX + 1))).toBeNull();
+  });
+  it('имя и город: невидимые и управляющие знаки не попадают в журнал', () => {
+    // Знаки направления письма и нулевой ширины — убираются; перевод строки, табуляция, NUL — пробел.
+    expect(dmLinkVisitorName('Бакыт\u202E\u200B Осмонов')).toBe('Бакыт Осмонов');
+    expect(dmLinkVisitorName('Бакыт\nОткрыто\u0000x')).toBe('Бакыт Открыто x');
+    expect(dmLinkVisitorName('\u0000\u200B\t')).toBeNull();
+    expect(dmLinkCleanText(' Бишкек\r\n ')).toBe('Бишкек');
   });
 });
 

@@ -49,6 +49,8 @@ export interface DashCacheHead {
   more: boolean;
   ms: number;
   at: Date;
+  /** Сколько секунд назад взят (по часам базы). */
+  ageSeconds: number;
 }
 
 /** Часть результата из общей памяти, если её срок не вышел; иначе null. */
@@ -64,9 +66,12 @@ export async function dashCacheRead(
     more: boolean;
     ms: number;
     at: unknown;
+    age: number;
     data: string;
   }>(sql`
-    select parts, columns, row_count, more, ms, at, data from public.dm_dash_cache
+    select parts, columns, row_count, more, ms, at,
+      extract(epoch from now() - at)::float8 as age, data
+    from public.dm_dash_cache
     where key = ${key} and part = ${part}::integer and expires_at > now()`);
   if (!row) return null;
   return {
@@ -77,6 +82,7 @@ export async function dashCacheRead(
       more: row.more,
       ms: row.ms,
       at: mustDate(row.at),
+      ageSeconds: Number(row.age),
     },
     data: row.data,
   };
@@ -85,7 +91,9 @@ export async function dashCacheRead(
 /**
  * Положить результат в общую память на `seconds` секунд (прежний с тем же ключом заменяется) и убрать
  * просроченные результаты этой же организации — чтобы таблица не росла до ночной очистки. Организация —
- * из контекста (у шаблона Админки — пусто). Отвечает, когда взят результат.
+ * из контекста (у шаблона Админки — пусто). Отвечает, когда взят результат. Два одновременных запуска
+ * одного ключа не падают на уникальности: вторая запись заменяет части первой, а смешать части разных
+ * запусков не даёт отметка `at` (часть с другим `at` — 409 у читающего).
  */
 export async function dashCacheWrite(
   tx: Tx,
@@ -113,6 +121,10 @@ export async function dashCacheWrite(
       values (${e.key}, ${part}::integer, ${e.orgId}::uuid, ${e.templateId}::uuid,
         ${e.parts.length}::integer, ${columns}::jsonb, ${e.rowCount}::integer, ${e.more}, ${e.ms}::integer,
         ${e.parts[part]!}, now() + make_interval(secs => ${e.seconds}::integer))
+      on conflict (key, part) do update set org_id = excluded.org_id, template_id = excluded.template_id,
+        parts = excluded.parts, columns = excluded.columns, row_count = excluded.row_count,
+        more = excluded.more, ms = excluded.ms, data = excluded.data, at = excluded.at,
+        expires_at = excluded.expires_at
       returning at`);
     at ??= mustDate(row?.at);
   }
@@ -359,6 +371,22 @@ export async function dmLinkTryCode(
     orgId: r.org_id,
     closedNow: r.closed_now,
   };
+}
+
+/**
+ * Браузер с кодом открыл данные ссылки (`app.dm_link_seen`, миграция 0199): запомнить значения параметров
+ * и ответить прежние — по ним сервер сам решает, писать ли «Смена параметра» (блок 6, пункт 2), не веря
+ * слову браузера. `known` false — браузер не запомнен (код сменён, срок вышел, «Выйти») — нужен код.
+ */
+export async function dmLinkSeen(
+  db: Db,
+  slugHash: string,
+  tokenHash: string,
+  params: Record<string, unknown>,
+): Promise<{ known: boolean; before: Record<string, unknown> | null }> {
+  const [r] = await db.execute<{ known: boolean; before: Record<string, unknown> | null }>(sql`
+    select * from app.dm_link_seen(${slugHash}, ${tokenHash}, ${JSON.stringify(params)}::jsonb)`);
+  return { known: r?.known ?? false, before: r?.before ?? null };
 }
 
 /** «Выйти»: браузер забывает код ссылки. */

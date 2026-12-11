@@ -35,6 +35,7 @@ import {
   dmDashboardOf,
   dmLinkForget,
   dmLinkOrgFacts,
+  dmLinkSeen,
   dmLinkTarget,
   dmLinkTryCode,
   insertDmLink,
@@ -258,10 +259,19 @@ describe.skipIf(!databaseAvailable())('витрина данных: дашбор
     expect(mine).toHaveLength(1);
     expect(await inA((tx) => tx.select().from(dmDashViews))).toEqual([]);
     expect(await inB((tx) => tx.select().from(dmDashViews))).toEqual([]);
-    // Чужое представление не записать и от имени владельца.
+    // Чужое представление не записать и не изменить и от имени владельца.
     await expect(
       inA((tx) => tx.insert(dmDashViews).values({ templateId: tplSelected, userId: clerkA })),
     ).rejects.toThrow();
+    const changed = await inA((tx) =>
+      tx
+        .update(dmDashViews)
+        .set({ slicers: { s1: ['y'] } })
+        .returning({ id: dmDashViews.id }),
+    );
+    expect(changed).toEqual([]);
+    const [still] = await db.admin.db.select().from(dmDashViews);
+    expect(still!.slicers).toEqual({ s1: ['x'] });
   });
 
   it('ссылки: выдаёт сотрудник своей организации от своего имени; чужая организация не видит; контрагент — только свой', async () => {
@@ -383,6 +393,70 @@ describe.skipIf(!databaseAvailable())('витрина данных: дашбор
     expect(await tryCode(slug, '12Ab', { token: 'holder-2' })).toMatchObject({ outcome: 'ok' });
     expect(await stateOf(slug, { token: 'holder' })).toEqual({ state: 'code' });
     expect(await stateOf(slug, { token: 'holder-2' })).toMatchObject({ state: 'open' });
+    // Счёт за сутки — с момента нового кода: один неверный после смены не закрывает ссылку.
+    expect(await tryCode(slug, '00aa', many)).toMatchObject({ outcome: 'wrong', closedNow: false });
+  });
+
+  it('верный код снимает счёт подряд; браузеров не больше предела — старый забывается; истёкший — снова код', async () => {
+    const { slug } = await newLink();
+    for (let i = 1; i <= 4; i += 1) {
+      expect(await tryCode(slug, '00aa')).toMatchObject({ outcome: 'wrong' });
+    }
+    expect(await tryCode(slug, '34df', { token: 'g1' })).toMatchObject({ outcome: 'ok' });
+    for (let i = 1; i <= 4; i += 1) {
+      expect(await tryCode(slug, '00aa')).toMatchObject({ outcome: 'wrong' });
+    }
+    const two = { limits: { maxGrants: 2 } };
+    expect(await tryCode(slug, '34df', { token: 'g2', ...two })).toMatchObject({ outcome: 'ok' });
+    expect(await tryCode(slug, '34df', { token: 'g3', ...two })).toMatchObject({ outcome: 'ok' });
+    expect(await stateOf(slug, { token: 'g1' })).toEqual({ state: 'code' });
+    expect(await stateOf(slug, { token: 'g2' })).toMatchObject({ state: 'open' });
+    expect(await stateOf(slug, { token: 'g3' })).toMatchObject({ state: 'open' });
+    await db.admin.db
+      .update(dmLinkGrants)
+      .set({ expiresAt: sql`now() - interval '1 second'` })
+      .where(eq(dmLinkGrants.tokenHash, hash('g2')));
+    expect(await stateOf(slug, { token: 'g2' })).toEqual({ state: 'code' });
+  });
+
+  it('что браузер смотрел в прошлый раз: только с действующим кодом этого браузера', async () => {
+    const { id, slug } = await newLink();
+    const slugHash = hash(`dm-link:${slug}`);
+    expect(await tryCode(slug, '34df', { token: 'seen-1' })).toMatchObject({ outcome: 'ok' });
+    expect(await dmLinkSeen(db.app.db, slugHash, hash('seen-1'), { month: '2026-11' })).toEqual({
+      known: true,
+      before: null,
+    });
+    expect(await dmLinkSeen(db.app.db, slugHash, hash('seen-1'), { month: '2026-10' })).toEqual({
+      known: true,
+      before: { month: '2026-11' },
+    });
+    // Чужой браузер, другой адрес — не знает.
+    expect(await dmLinkSeen(db.app.db, slugHash, hash('seen-2'), {})).toEqual({
+      known: false,
+      before: null,
+    });
+    expect(await dmLinkSeen(db.app.db, hash('dm-link:other'), hash('seen-1'), {})).toMatchObject({
+      known: false,
+    });
+    await expect(
+      dmLinkSeen(db.app.db, slugHash, hash('seen-1'), ['x'] as unknown as Record<string, unknown>),
+    ).rejects.toThrow();
+    // Новый верный ввод в том же браузере начинает с чистого листа; «Сменить код» — браузер не знает.
+    expect(await tryCode(slug, '34df', { token: 'seen-1' })).toMatchObject({ outcome: 'ok' });
+    expect(await dmLinkSeen(db.app.db, slugHash, hash('seen-1'), { month: '2026-09' })).toEqual({
+      known: true,
+      before: null,
+    });
+    await inA((tx) =>
+      tx
+        .update(dmLinks)
+        .set({ codeVersion: 2, codeAt: sql`now()`, codeHash: hash(`dm-link-code:${slug}:12Ab`) })
+        .where(eq(dmLinks.id, id)),
+    );
+    expect(await dmLinkSeen(db.app.db, slugHash, hash('seen-1'), {})).toMatchObject({
+      known: false,
+    });
   });
 
   it('3 неверных кода за час с одного адреса по любым ссылкам и неизвестным адресам — адрес закрыт на час', async () => {
@@ -444,6 +518,65 @@ describe.skipIf(!databaseAvailable())('витрина данных: дашбор
     expect(await logOf(expired.id)).toEqual(['gone']);
   });
 
+  it('отозванная и истёкшая ссылка неверными кодами не закрываются: счёт — только адресу, как у неизвестной', async () => {
+    const revoked = await newLink();
+    await inA((tx) =>
+      tx
+        .update(dmLinks)
+        .set({ revokedAt: sql`now()`, revokedBy: a.ownerUserId })
+        .where(eq(dmLinks.id, revoked.id)),
+    );
+    const expired = await newLink({ till: '2026-12-10' as IsoDate });
+    const many = { limits: { dayMax: 3 } };
+    for (const link of [revoked, expired]) {
+      for (let i = 1; i <= 6; i += 1) {
+        expect(await tryCode(link.slug, '00aa', many)).toMatchObject({
+          outcome: 'wrong',
+          linkId: null,
+          closedNow: false,
+        });
+      }
+      expect(await stateOf(link.slug)).toEqual({ state: 'code' });
+      const [row] = await db.admin.db.select().from(dmLinks).where(eq(dmLinks.id, link.id));
+      expect(row).toMatchObject({ fails: 0, lockedUntil: null, closedAt: null });
+      expect((await logOf(link.id)).filter((r) => r !== 'gone')).toEqual([]);
+    }
+  });
+
+  it('администратор платформы: видит ссылки и может только отозвать — не выдаёт и не меняет другое', async () => {
+    const { id } = await newLink();
+    await expect(
+      asAdmin((tx) => tx.update(dmLinks).set({ name: 'Чужое' }).where(eq(dmLinks.id, id))),
+    ).rejects.toThrow();
+    await expect(
+      asAdmin((tx) =>
+        tx
+          .update(dmLinks)
+          .set({ revokedAt: sql`now()`, revokedBy: adminId })
+          .where(eq(dmLinks.id, id)),
+      ),
+    ).resolves.toBeDefined();
+    const [row] = await db.admin.db.select().from(dmLinks).where(eq(dmLinks.id, id));
+    expect(row).toMatchObject({ name: 'Для банка', revokedBy: adminId });
+    expect(row!.revokedAt).not.toBeNull();
+    await expect(
+      asAdmin((tx) =>
+        tx.insert(dmLinks).values({
+          orgId: a.orgId,
+          templateId: tplAll,
+          name: 'x',
+          term: 30,
+          till: '2027-01-10',
+          slugHash: hash(uniq('s')),
+          slugEnc: 'e',
+          codeHash: hash(uniq('c')),
+          codeEnc: 'e',
+          createdBy: adminId,
+        }),
+      ),
+    ).rejects.toThrow();
+  });
+
   it('журнал открытий и общая память: только своя организация; записи журнала не меняются', async () => {
     const { id } = await newLink();
     const ctxAnon = { orgId: a.orgId, userId: null };
@@ -488,6 +621,41 @@ describe.skipIf(!databaseAvailable())('витрина данных: дашбор
     expect(part1).toMatchObject({ data: '[[3]]', head: { parts: 2, rowCount: 3, ms: 5 } });
     expect(part1!.head.at.toISOString()).toBe(at.toISOString());
     expect(await inB((tx) => dashCacheRead(tx, key, 0))).toBeNull();
+    // Чужую организацию в память не записать.
+    await expect(
+      inB((tx) =>
+        dashCacheWrite(tx, {
+          key: hash(uniq('cache')),
+          orgId: a.orgId,
+          templateId: tplAll,
+          columns: [],
+          rowCount: 0,
+          more: false,
+          ms: 1,
+          parts: ['[]'],
+          seconds: 300,
+        }),
+      ),
+    ).rejects.toThrow();
+    // Два запуска одного ключа одновременно не падают: остаётся один результат целиком.
+    const twin = hash(uniq('cache'));
+    const put = (n: number) =>
+      withOrgContext(db.app.db, ctxAnon, (tx) =>
+        dashCacheWrite(tx, {
+          key: twin,
+          orgId: a.orgId,
+          templateId: tplAll,
+          columns: [],
+          rowCount: n,
+          more: false,
+          ms: 1,
+          parts: [`[[${n}]]`],
+          seconds: 300,
+        }),
+      );
+    await Promise.all([put(1), put(2)]);
+    const both = await db.admin.db.select().from(dmDashCache).where(eq(dmDashCache.key, twin));
+    expect(both).toHaveLength(1);
     // Истёкшая память не читается и убирается очисткой.
     await db.admin.db
       .update(dmDashCache)
@@ -499,6 +667,11 @@ describe.skipIf(!databaseAvailable())('витрина данных: дашбор
       .update(dmLinkLog)
       .set({ at: sql`now() - interval '366 days'` })
       .where(eq(dmLinkLog.linkId, id));
+    // Срок короче года — ошибка; в контексте организации очистка ничего не трогает.
+    await expect(cleanupDmLinks(db.app.db, 30)).rejects.toThrow();
+    expect(await inA((tx) => tx.execute(sql`select app.dm_links_cleanup(365) as n`))).toEqual([
+      { n: 0 },
+    ]);
     expect(await cleanupDmLinks(db.app.db, 365)).toBeGreaterThanOrEqual(3);
     expect(await db.admin.db.select().from(dmDashCache).where(eq(dmDashCache.key, key))).toEqual(
       [],

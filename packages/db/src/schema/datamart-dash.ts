@@ -130,10 +130,7 @@ export const dmDashViews = pgTable(
       .notNull()
       .default(currentOrgId)
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
-      .notNull()
-      .default(currentUserId)
-      .references(() => users.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull().default(currentUserId),
     templateId: uuid('template_id')
       .notNull()
       .references(() => dmTemplates.id, { onDelete: 'cascade' }),
@@ -147,6 +144,12 @@ export const dmDashViews = pgTable(
   },
   (t) => [
     unique('dm_dash_views_user_template_key').on(t.orgId, t.userId, t.templateId),
+    // Сотрудник этой организации; удалён — уходит и его представление.
+    foreignKey({
+      name: 'dm_dash_views_user_fk',
+      columns: [t.userId, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+    }).onDelete('cascade'),
     check(
       'dm_dash_views_fields_check',
       sql`(${t.body} is null or (jsonb_typeof(${t.body}) = 'object' and octet_length(${t.body}::text) <= 400000)) and (${t.body} is null) = (${t.changedAt} is null) and (${t.body} is null or ${t.baseNumber} >= 1) and (${t.slicers} is null or (jsonb_typeof(${t.slicers}) = 'object' and octet_length(${t.slicers}::text) <= 100000))`,
@@ -217,6 +220,12 @@ export const dmLinks = pgTable(
   },
   (t) => [
     unique('dm_links_id_org_unique').on(t.id, t.orgId),
+    // Выдал сотрудник этой организации (администратор платформы без организации выдать не может).
+    foreignKey({
+      name: 'dm_links_created_by_fk',
+      columns: [t.createdBy, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+    }),
     foreignKey({
       name: 'dm_links_contractor_fk',
       columns: [t.contractorId, t.orgId],
@@ -234,13 +243,19 @@ export const dmLinks = pgTable(
     index('dm_links_template_idx').on(t.templateId),
     orgIsolation('dm_links_isolation', t.orgId),
     // Админка: ссылки всех организаций — список и «Отозвать» при утечке (блок 6, пункт 3). Адрес и код
-    // администратору не отдаёт API.
-    pgPolicy('dm_links_admin', {
+    // администратору не отдаёт API; правка вне организации — только отзыв.
+    pgPolicy('dm_links_admin_read', {
       as: 'permissive',
-      for: 'all',
+      for: 'select',
       to: appRole,
       using: adminOutsideOrg,
-      withCheck: adminOutsideOrg,
+    }),
+    pgPolicy('dm_links_admin_revoke', {
+      as: 'permissive',
+      for: 'update',
+      to: appRole,
+      using: adminOutsideOrg,
+      withCheck: sql`${adminOutsideOrg} and ${t.revokedAt} is not null`,
     }),
     // Выдаёт сотрудник организации от своего имени, ссылку с чистым счётом; администратор платформы не
     // выдаёт.
@@ -279,18 +294,26 @@ export const dmLinkGrants = pgTable(
     orgId: uuid('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'restrict' }),
-    linkId: uuid('link_id')
-      .notNull()
-      .references(() => dmLinks.id, { onDelete: 'cascade' }),
+    linkId: uuid('link_id').notNull(),
     codeVersion: integer('code_version').notNull(),
     name: text('name').notNull(),
+    /**
+     * Параметры, с которыми браузер последний раз получил данные: смену параметра журнал открытий узнаёт
+     * сам, а не со слов браузера (`app.dm_link_seen`); пусто — данных ещё не было.
+     */
+    params: jsonb('params'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({
+      name: 'dm_link_grants_link_fk',
+      columns: [t.linkId, t.orgId],
+      foreignColumns: [dmLinks.id, dmLinks.orgId],
+    }).onDelete('cascade'),
     check(
       'dm_link_grants_fields_check',
-      sql`${hex64(t.tokenHash)} and char_length(${t.name}) between 1 and ${sql.raw(String(DM_LINK_VISITOR_MAX))}`,
+      sql`${hex64(t.tokenHash)} and char_length(${t.name}) between 1 and ${sql.raw(String(DM_LINK_VISITOR_MAX))} and (${t.params} is null or (jsonb_typeof(${t.params}) = 'object' and octet_length(${t.params}::text) <= 20000))`,
     ),
     index('dm_link_grants_link_idx').on(t.linkId, t.createdAt),
     orgIsolation('dm_link_grants_isolation', t.orgId),
@@ -338,6 +361,8 @@ export const dmLinkLog = pgTable(
     ),
     index('dm_link_log_link_idx').on(t.linkId, t.at),
     index('dm_link_log_org_idx').on(t.orgId, t.at),
+    // Ночная очистка старше года.
+    index('dm_link_log_at_idx').on(t.at),
     orgIsolation('dm_link_log_isolation', t.orgId),
     pgPolicy('dm_link_log_admin_read', {
       as: 'permissive',
