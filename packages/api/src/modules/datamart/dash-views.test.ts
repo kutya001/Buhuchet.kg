@@ -273,11 +273,46 @@ describe.skipIf(!databaseAvailable())('Витрина данных: своё п�
     }
   });
 
-  it('Админка: данные шаблона организаций — только «глазами организации», открытие пишется в её историю', async () => {
+  it('Админка: данные шаблона организаций — только «глазами организации», открытие пишется в её историю (кроме демо-организации)', async () => {
     const body = { code: 'dash-cps', params: { month: '2026-09' } };
     expect(
       (await fail(await call('platform-admin', 'POST', '/api/admin/dm/dash/data', body), 400)).code,
     ).toBe('dm_org_required');
+    const views = async () =>
+      (
+        await f.t.admin.db
+          .select({ id: schema.auditLog.id })
+          .from(schema.auditLog)
+          .where(
+            and(
+              eq(schema.auditLog.orgId, f.a.orgId),
+              eq(schema.auditLog.entity, 'organization'),
+              eq(schema.auditLog.action, 'card_view'),
+            ),
+          )
+      ).length;
+    const before = await views();
+    // Предпросмотр на демо-организации в историю не пишется (прототип v207 `ddDesign`).
+    await f.t.admin.db
+      .update(schema.organizations)
+      .set({ isDemo: true })
+      .where(eq(schema.organizations.id, f.a.orgId));
+    try {
+      await ok(
+        await call('platform-admin', 'POST', '/api/admin/dm/dash/data', {
+          ...body,
+          orgId: f.a.orgId,
+        }),
+        200,
+        DmDashData,
+      );
+      expect(await views()).toBe(before);
+    } finally {
+      await f.t.admin.db
+        .update(schema.organizations)
+        .set({ isDemo: false })
+        .where(eq(schema.organizations.id, f.a.orgId));
+    }
     const got = await ok(
       await call('platform-admin', 'POST', '/api/admin/dm/dash/data', {
         ...body,
@@ -288,17 +323,7 @@ describe.skipIf(!databaseAvailable())('Витрина данных: своё п�
     );
     expect(got.rowCount).toBe(1);
     expect(got.dash).toMatchObject({ number: 2, own: null, draft: false });
-    const seen = await f.t.admin.db
-      .select({ action: schema.auditLog.action })
-      .from(schema.auditLog)
-      .where(
-        and(
-          eq(schema.auditLog.orgId, f.a.orgId),
-          eq(schema.auditLog.entity, 'organization'),
-          eq(schema.auditLog.action, 'card_view'),
-        ),
-      );
-    expect(seen.length).toBeGreaterThan(0);
+    expect(await views()).toBe(before + 1);
     expect(
       (await call('owner-a', 'POST', '/api/admin/dm/dash/data', { ...body, orgId: f.a.orgId }))
         .status,

@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 228; с повышенными правами (SECURITY DEFINER): 202, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 102 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 146 (их проверяют тесты методов API, которые функцию используют).
+Функций: 229; с повышенными правами (SECURITY DEFINER): 203, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 102 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 145 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -126,11 +126,12 @@
 | `app.dm_check_mark` | datamart | 0173_datamart_check_functions | definer | да | `packages/api/src/modules/datamart/check-job.test.ts` |
 | `app.dm_console_cancel` | datamart | 0177_dm_console | invoker | — | `packages/db/src/datamart/datamart-console.test.ts` |
 | `app.dm_console_log_cleanup` | datamart | 0177_dm_console | definer | нет | нет |
+| `app.dm_dash_view_count` | datamart | 0201_dashboard_link_notices | definer | да | `packages/db/src/datamart/datamart-dash.test.ts` |
 | `app.dm_ext_release` | datamart | 0174_dm_ext_api | definer | нет | нет |
 | `app.dm_ext_take` | datamart | 0174_dm_ext_api | definer | нет | `packages/api/src/modules/datamart/ext.test.ts` |
 | `app.dm_ext_target` | datamart | 0174_dm_ext_api | definer | нет | нет |
 | `app.dm_link_forget` | datamart | 0199_dashboard_links | definer | нет | нет |
-| `app.dm_link_people` | datamart | 0201_dashboard_link_notices | definer | да | нет |
+| `app.dm_link_people` | datamart | 0201_dashboard_link_notices | definer | да | `packages/db/src/datamart/datamart-dash.test.ts` |
 | `app.dm_link_seen` | datamart | 0199_dashboard_links | definer | нет | нет |
 | `app.dm_link_state` | datamart | 0199_dashboard_links | definer | нет | нет |
 | `app.dm_link_try_code` | datamart | 0199_dashboard_links | definer | нет | нет |

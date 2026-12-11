@@ -402,6 +402,7 @@ export function dashAdminHandlers(deps: ApiDeps) {
         dash,
         draft: facts.draft !== null,
         orgName: org?.name ?? null,
+        orgDemo: org?.isDemo ?? false,
       };
     });
     if (!found) apiFail(404, 'dm_template_not_found', t('err.dm_template_not_found'));
@@ -411,7 +412,8 @@ export function dashAdminHandlers(deps: ApiDeps) {
       if (!input.orgId) apiFail(400, 'dm_org_required', t('err.dm_org_required'));
       if (found.orgName === null) throw new RecordNotFoundError('organization', input.orgId);
       orgId = input.orgId;
-      if (input.part === 0) {
+      // Предпросмотр на демо-организации в историю не пишется (блок 2, пункт 5; прототип v207 `ddDesign`).
+      if (input.part === 0 && !found.orgDemo) {
         await guardCardRead(deps, c, false);
         const forOrg = orgId;
         await withOrgContext(deps.db, { orgId: forOrg, userId: adminId }, (tx) =>
