@@ -535,6 +535,8 @@ describe.skipIf(!databaseAvailable())('вход, сеансы и проверк�
       .where(eq(employees.shortName, 'blocked-a'));
     const now = await get(app, '/api/auth/me', cookie);
     expect(now.status).toBe(403);
+    // Закрытый блокировкой сеанс стирает cookie (в отличие от 401 без сеанса, № 140).
+    expect(now.headers.get('set-cookie')).toMatch(/^bh_session=;.*Max-Age=0/);
     expect(ApiError.parse(await now.json()).error).toMatchObject({
       code: 'employee_blocked',
       message: 'Учётная запись заблокирована. Обратитесь к владельцу организации.',
@@ -576,6 +578,7 @@ describe.skipIf(!databaseAvailable())('вход, сеансы и проверк�
     };
     const open = await get(app, '/api/auth/me', cookie);
     expect(open.status).toBe(403);
+    expect(open.headers.get('set-cookie')).toMatch(/^bh_session=;.*Max-Age=0/);
     expect(ApiError.parse(await open.json()).error).toMatchObject(expected);
     const res = await login(app, 'owner-c');
     expect(res.status).toBe(403);
