@@ -86,6 +86,7 @@ export * from './contractors/service';
 export * from './contractors/start-date';
 export * from './contractors/seats';
 export * from './contractors/bulk-params';
+export * from './contractors/places';
 export * from './contractors/bulk-fee-params';
 export * from './contractors/bulk-fill';
 export * from './contractor-page/page';

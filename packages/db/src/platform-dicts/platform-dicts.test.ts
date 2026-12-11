@@ -405,6 +405,7 @@ describe.skipIf(!databaseAvailable())('справочники платформы
         ...(r.oneOff && { oneOff: true }),
         ...(r.eventLabel && { evLabel: r.eventLabel }),
         ...(r.periodPerAssignment && { perAssign: true }),
+        ...(r.byPlace && { byPlace: r.byPlace }),
         act: r.act,
         pays: r.payments.map((p) => ({ n: p.name, to: organs.get(p.authority), kbk: p.kbk })),
         kind: r.kind,
@@ -438,8 +439,7 @@ describe.skipIf(!databaseAvailable())('справочники платформы
         ...(r.gked && { gked: r.gked }),
         active: r.active,
       };
-      // «Сдаётся по месту учёта» наполнение пишет с этапа 0 пакета мест учёта (docs/deviations.md п. О-190).
-      const want = without(src, [...AUDIT, LAW, 'sum', 'payOnly', 'range', 'rate', 'byPlace']);
+      const want = without(src, [...AUDIT, LAW, 'sum', 'payOnly', 'range', 'rate']);
       want.regimes = [...(want.regimes as string[])].sort();
       // Пустые «Не для режимов» и «Не для ставок ЕН» (у socip с прототипа v181) — то же, что их нет.
       for (const k of ['regimesNot', 'enRatesNot'])

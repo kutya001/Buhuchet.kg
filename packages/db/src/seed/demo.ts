@@ -50,6 +50,7 @@ export type DemoKind =
   | 'contractor_telegram'
   | 'tariff'
   | 'assignment'
+  | 'place'
   | 'report'
   | 'task'
   | 'task_series'

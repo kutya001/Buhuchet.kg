@@ -25,7 +25,7 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { money, recordVersion, timestamps } from './columns';
-import { contractors } from './contractors';
+import { contractorPlaces, contractors } from './contractors';
 import { organizations } from './organizations';
 import { dueChangeReasons, reportTypes } from './platform-dicts';
 import { currentOrgId, orgIsolation } from './rls';
@@ -188,6 +188,11 @@ export const reports = pgTable(
      */
     paid: money('paid').notNull().default(0),
     responsibleEmployeeId: uuid('responsible_employee_id'),
+    /**
+     * Место учёта (доработки 11.12.2026, места учёта, П3): отчёт дополнительного места; пусто — основное место
+     * (УГНС контрагента). Входит в «контрагент + вид + период + версия + место = один отчёт».
+     */
+    placeId: uuid('place_id'),
     /** Пусто — создан задачей по расписанию. */
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
@@ -197,7 +202,15 @@ export const reports = pgTable(
   (t) => [
     unique('reports_id_org_unique').on(t.id, t.orgId),
     unique('reports_period_key')
-      .on(t.orgId, t.contractorId, t.reportTypeCode, t.periodStart, t.eventDate, t.revision)
+      .on(
+        t.orgId,
+        t.contractorId,
+        t.reportTypeCode,
+        t.periodStart,
+        t.eventDate,
+        t.revision,
+        t.placeId,
+      )
       .nullsNotDistinct(),
     foreignKey({
       name: 'reports_contractor_fk',
@@ -208,6 +221,11 @@ export const reports = pgTable(
       name: 'reports_assignment_fk',
       columns: [t.assignmentId, t.orgId],
       foreignColumns: [assignments.id, assignments.orgId],
+    }),
+    foreignKey({
+      name: 'reports_place_fk',
+      columns: [t.placeId, t.orgId],
+      foreignColumns: [contractorPlaces.id, contractorPlaces.orgId],
     }),
     foreignKey({
       name: 'reports_responsible_fk',

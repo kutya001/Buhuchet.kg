@@ -7,6 +7,7 @@ import {
   FEE_MONTH_MARKS,
   FIRST_MONTH_MODES,
   PAUSE_REASON_MAX,
+  PLACE_NAME_MAX,
   PAYS_TO,
   SERVICE_STATUSES,
   SOCFUND_FLAGS,
@@ -358,6 +359,12 @@ export const contractorFeeMonths = pgTable(
     amount: money('amount'),
     /** Начисление по ставке, когда указали свою сумму (подсказка «По ставке: …» в карточке). */
     rateAmount: money('rate_amount'),
+    /**
+     * «Без обслуживания»: отчёты месяца всё же создаются — снята галочка «Не создавать отчёты за этот месяц»
+     * (доработки 11.12.2026, отчёты месяца без обслуживания, П2, П5; прототип v209 `feeOff[m].rep === false`).
+     * У отметок до доработки и у «Своей суммы» — false: отчёты месяца не создаются, как было.
+     */
+    withReports: boolean('with_reports').notNull().default(false),
     reason: text('reason').notNull(),
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
@@ -376,6 +383,10 @@ export const contractorFeeMonths = pgTable(
       'contractor_fee_months_amount_check',
       // `is not null` явно: `null between …` дало бы NULL, а CHECK с NULL проходит.
       sql`(${t.kind} = 'off' and ${t.amount} is null and ${t.rateAmount} is null) or (${t.kind} = 'own' and ${t.amount} is not null and ${t.amount} between 0 and ${sql.raw(String(MONEY_AMOUNT_MAX))} and (${t.rateAmount} is null or ${t.rateAmount} between 0 and ${sql.raw(String(MONEY_AMOUNT_MAX))}))`,
+    ),
+    check(
+      'contractor_fee_months_with_reports_check',
+      sql`${t.kind} = 'off' or not ${t.withReports}`,
     ),
     check(
       'contractor_fee_months_reason_check',
@@ -429,5 +440,54 @@ export const contractorFeeLate = pgTable(
       sql`${t.amount} > 0 and ${t.amount} <= ${sql.raw(String(MONEY_AMOUNT_MAX))}`,
     ),
     orgIsolation('contractor_fee_late_isolation', t.orgId),
+  ],
+).enableRLS();
+
+/**
+ * Места учёта контрагента (доработки 11.12.2026, места учёта, П1, П3; прототип v208 `c.places`): обособленное
+ * подразделение в другом районе стоит на учётной регистрации в УГНС своего района с тем же ИНН (НК КР ст. 29,
+ * 114), отчёты отмеченных видов (`report_types`, только виды с признаком «Сдаётся по месту учёта») создаются по
+ * месту отдельно. Основное место — УГНС контрагента (`contractors.tax_office_code`), строки у него нет. Место не
+ * удаляется: закрывают месяцем `to_month`; у отчётов места — ссылка `reports.place_id`.
+ */
+export const contractorPlaces = pgTable(
+  'contractor_places',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: orgColumn(),
+    contractorId: uuid('contractor_id').notNull(),
+    taxOfficeCode: text('tax_office_code')
+      .notNull()
+      .references(() => taxOffices.code),
+    /** «Название», необязательно: «магазин, Жибек Жолу 100». */
+    name: text('name').notNull().default(''),
+    /** «С месяца»: первое число месяца. */
+    fromMonth: date('from_month', { mode: 'string' }).notNull(),
+    /** «По месяц» (закрыто): первое число месяца; пусто — действует. */
+    toMonth: date('to_month', { mode: 'string' }),
+    /** «Какие отчёты сдаются здесь»: коды видов. */
+    reportTypes: text('report_types').array().notNull().default([]),
+    createdBy: uuid('created_by').references(() => users.id),
+    updatedBy: uuid('updated_by').references(() => users.id),
+    ...timestamps(),
+    version: recordVersion(),
+  },
+  (t) => [
+    unique('contractor_places_id_org_unique').on(t.id, t.orgId),
+    contractorRef('contractor_places_contractor_fk', t),
+    index('contractor_places_contractor_idx').on(t.orgId, t.contractorId),
+    check(
+      'contractor_places_from_check',
+      sql`${t.fromMonth} = date_trunc('month', ${t.fromMonth})::date`,
+    ),
+    check(
+      'contractor_places_to_check',
+      sql`${t.toMonth} is null or (${t.toMonth} = date_trunc('month', ${t.toMonth})::date and ${t.toMonth} >= ${t.fromMonth})`,
+    ),
+    check(
+      'contractor_places_name_check',
+      sql`char_length(${t.name}) <= ${sql.raw(String(PLACE_NAME_MAX))}`,
+    ),
+    orgIsolation('contractor_places_isolation', t.orgId),
   ],
 ).enableRLS();

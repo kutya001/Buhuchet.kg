@@ -566,7 +566,8 @@ export async function changeService(
           // Месяцы «Без обслуживания» остаются без отчётов и после возобновления (доработки 10.12.2026, блок 3).
           periods: periodsWithoutOff(
             next.periods,
-            (await feeOffMonthsOf(tx, [contractorId])).get(contractorId) ?? [],
+            (await feeOffMonthsOf(tx, [contractorId], { forReports: true })).get(contractorId) ??
+              [],
           ),
         },
         { action, today, texts },
