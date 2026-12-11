@@ -47,6 +47,7 @@ import {
   dmLinkPath,
   dmLinkState,
   dmLinkTill,
+  dmLinkUrl,
   dmParamDefault,
   dmTemplateTokenable,
   formatText,
@@ -525,7 +526,9 @@ export function linkOrgHandlers(deps: ApiDeps) {
       // Закреплённые параметры: только параметры шаблона, проверенные так же, как при запуске.
       let params: Record<string, string | null> | null = null;
       if (body.params && tpl.params.length) {
-        const own = Object.fromEntries(tpl.params.map((p) => [p.code, body.params?.[p.code] ?? null]));
+        const own = Object.fromEntries(
+          tpl.params.map((p) => [p.code, body.params?.[p.code] ?? null]),
+        );
         const query = await dmTemplateQuery(tx, tpl.id);
         if (query === null) apiFail(409, 'dm_template_broken', tr('err.dm_template_broken'));
         const bound = dmBind(query, dmParamDefsOf(tpl.params), own, today);
@@ -575,7 +578,7 @@ export function linkOrgHandlers(deps: ApiDeps) {
         name,
         tplName: made.tplName,
         till: made.till,
-        url: `${deps.config.APP_BASE_URL.replace(/\/+$/, '')}${path}`,
+        url: dmLinkUrl(deps.config.APP_BASE_URL, slug),
         path,
         code,
         pinned: !!body.contractorId,

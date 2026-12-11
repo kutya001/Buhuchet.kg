@@ -10,6 +10,7 @@ import {
   dmLinkIssueRefusal,
   dmLinkNameProblem,
   dmLinkPath,
+  dmLinkUrl,
   dmLinkSlug,
   dmLinkSoonDays,
   dmLinkState,
@@ -113,6 +114,9 @@ describe('страница по ссылке: устройство и путь',
 
   it('путь страницы — /d/<адрес>, отдельно от адресов организаций (не короче 3 знаков, без /d/)', () => {
     expect(dmLinkPath('a'.repeat(22))).toBe(`/d/${'a'.repeat(22)}`);
+    expect(dmLinkUrl('https://test.buhuchet.kg', 'abc')).toBe('https://test.buhuchet.kg/d/abc');
+    expect(dmLinkUrl('https://test.buhuchet.kg///', 'abc')).toBe('https://test.buhuchet.kg/d/abc');
+    expect(dmLinkUrl('', 'abc')).toBe('/d/abc');
   });
 });
 

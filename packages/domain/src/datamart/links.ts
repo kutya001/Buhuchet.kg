@@ -225,6 +225,16 @@ export const DM_LINK_COOKIE_SECURE = '__Secure-bh_dl';
 /** Путь страницы по ссылке на сайте (прототип `#/d/<адрес>`, продукт — `buhuchet.kg/d/<адрес>`). */
 export const dmLinkPath = (slug: string) => `/d/${slug}`;
 
+/**
+ * Полный адрес ссылки: адрес сайта без «/» в конце и путь. Без регулярного выражения: адрес сайта
+ * приходит из окружения, а `/\/+$/` на строке из многих «/» перебирает за квадратичное время (CodeQL).
+ */
+export function dmLinkUrl(baseUrl: string, slug: string): string {
+  let end = baseUrl.length;
+  while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) end -= 1;
+  return `${baseUrl.slice(0, end)}${dmLinkPath(slug)}`;
+}
+
 /** Устройство открывшего для журнала (блок 6, пункт 1): «ПК» или «Телефон» по заголовку браузера. */
 export function dmLinkDevice(userAgent: string): 'ПК' | 'Телефон' {
   return /Mobi|Android|iPhone|iPad/.test(userAgent) ? 'Телефон' : 'ПК';

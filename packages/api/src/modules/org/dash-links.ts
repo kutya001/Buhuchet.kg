@@ -30,9 +30,7 @@ export const orgDashLinksRoute = createRoute({
  * состоянии «Действует». Сам выключатель — поле `dashLinks` учётной политики (`PATCH /api/org/policy`).
  * Только число: ни названий, ни адресов ссылок — их видит право «Выдавать ссылки на дашборды».
  */
-export function orgDashLinksHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof orgDashLinksRoute, AppEnv> {
+export function orgDashLinksHandler(deps: ApiDeps): RouteHandler<typeof orgDashLinksRoute, AppEnv> {
   return async (c) => {
     const ctx = orgContextOf(c);
     const today = bishkekDate(deps.clock.now());

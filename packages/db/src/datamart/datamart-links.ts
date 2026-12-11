@@ -165,12 +165,7 @@ export function listDmLinksPage(tx: Tx, rows: readonly DmLinkGridRow[], query: L
   });
 }
 
-export function listDmLinkValues(
-  tx: Tx,
-  rows: readonly DmLinkGridRow[],
-  key: string,
-  q?: string,
-) {
+export function listDmLinkValues(tx: Tx, rows: readonly DmLinkGridRow[], key: string, q?: string) {
   return selectListValues({
     columns: DM_LINK_COLUMNS,
     key,
