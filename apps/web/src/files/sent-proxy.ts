@@ -3,7 +3,10 @@ import { isPageAddress, PAGE_COOKIE, PAGE_COOKIE_SECURE } from '@buhuchet/domain
 import { siteInfo } from '@buhuchet/api/web';
 import { NextResponse, type NextRequest } from 'next/server';
 
-/** Тело «Отправить файл» — список имён и размеров, не больше 64 КБ (сами файлы идут мимо сайта). */
+/**
+ * Тело запроса со страницы — не больше 64 КБ: у «Отправить файл» это список имён и размеров (сами файлы
+ * идут мимо сайта), у дашборда блока «Дашборды» — номер части и «Обновить данные».
+ */
 const BODY_MAX = 64 * 1024;
 
 const hostOf = (url: string | null): string | null => {
@@ -55,7 +58,8 @@ const json = (status: number, code: string) =>
  * /<адрес организации>/inn/<ИНН>), как у «Подключить Telegram». Можно ли отправлять, решает API в том же
  * процессе по этой cookie; его ответ уходит браузеру как есть. Запрос с другого сайта не принимается:
  * Origin обязателен и должен быть адресом нашего сайта. Адрес клиента (X-Forwarded-For) уходит в API для
- * предела отправок с одного адреса.
+ * предела отправок с одного адреса. Тем же путём идут «Я оплатил» и данные дашборда блока «Дашборды»
+ * (`forward` — ещё заголовки браузера для журнала открытий ссылки, № 144).
  */
 export async function proxySent(
   req: NextRequest,
@@ -66,6 +70,8 @@ export async function proxySent(
     body: unknown;
     headers: Record<string, string>;
   }) => Promise<Response>,
+  /** Ещё заголовки браузера для API (дашборд блока «Дашборды» — для журнала открытий ссылки). */
+  forward: readonly string[] = [],
 ): Promise<NextResponse> {
   const { slug, inn } = await params;
   if (!isPageAddress(slug, inn)) return json(404, 'page_unavailable');
@@ -87,13 +93,12 @@ export async function proxySent(
       return value ? [`${name}=${value}`] : [];
     })
     .join('; ');
-  const forwarded = req.headers.get('x-forwarded-for');
-  const res = await send({
-    slug,
-    inn,
-    body,
-    headers: { cookie, origin, ...(forwarded ? { 'x-forwarded-for': forwarded } : {}) },
-  });
+  const headers: Record<string, string> = { cookie, origin };
+  for (const name of ['x-forwarded-for', ...forward]) {
+    const value = req.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  const res = await send({ slug, inn, body, headers });
   return new NextResponse(await res.text(), {
     status: res.status,
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },

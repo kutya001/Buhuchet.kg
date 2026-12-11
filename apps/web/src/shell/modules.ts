@@ -489,6 +489,9 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'out', icon: 'table', label: 'tab.dm.out' },
       { id: 'tpl', icon: 'layers', label: 'tab.dm.tpl' },
       { id: 'tok', icon: 'key', label: 'tab.dm.tok', when: (a) => a.admin || a.can('dmTokens') },
+      // «Ссылки» на дашборды (доработки 11.12.2026: дашборды, блоки 5 и 6) — право «Выдавать ссылки на
+      // дашборды»; у Админки — ссылки всех организаций (прототип `dmTabs`).
+      { id: 'lnk', icon: 'link', label: 'tab.dm.lnk', when: (a) => a.admin || a.can('dmLinks') },
       { id: 'log', icon: 'history', label: 'tab.dm.log', when: (a) => a.admin },
       // Консоль запросов (доработки 27.11.2026: консоль запросов, этап 1, П4) — только Админка.
       { id: 'con', icon: 'code', label: 'tab.dm.con', when: (a) => a.admin },
@@ -503,6 +506,12 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
         icon: 'key',
         label: 'add.dm.tok',
         when: (a) => a.admin || (a.can('dmTokens') && a.subscription?.status !== 'demo'),
+      },
+      {
+        id: 'lnk',
+        icon: 'link',
+        label: 'add.dm.lnk',
+        when: (a) => !a.admin && a.can('dmLinks') && a.subscription?.status !== 'demo',
       },
       { id: 'ask', icon: 'send', label: 'add.dm.ask', when: (a) => !a.admin },
     ],

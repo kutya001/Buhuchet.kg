@@ -46,6 +46,7 @@ const card = (over: Partial<DmTemplateCard> & Pick<DmTemplateCard, 'code'>): DmT
   state: 'published',
   params: [],
   columns: [],
+  dash: false,
   ...over,
 });
 

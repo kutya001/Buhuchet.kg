@@ -75,7 +75,8 @@ describe('/api/cron/tick без базы', () => {
     const names = (list: readonly Job[]) => list.map((j) => j.name);
     // Напоминания и очередь отправки в Telegram (задача 2.25) — всегда: без бота они ничего не делают.
     // Подписки, память и сверка хранилища (пакет 20.11.2026, поток Т, этап 1, П13) — тоже всегда.
-    // Срок API-токенов «Витрины данных» (общий план 20.11, этап 3, П5) — тоже.
+    // Срок API-токенов «Витрины данных» (общий план 20.11, этап 3, П5) и ссылок на дашборды (доработки
+    // 11.12.2026: дашборды, блок 5, пункт 12) — тоже.
     const telegramJobs = [
       'telegram.reminders',
       'telegram.send',
@@ -83,6 +84,7 @@ describe('/api/cron/tick без базы', () => {
       'subs.memory-checks',
       'files.storage-reconcile',
       'dm.token-expiry',
+      'dm.link-expiry',
       'tasks.series-notify',
     ];
     expect(names(jobsFor({ APP_BASE_URL: 'https://test.buhuchet.kg' }))).toEqual([

@@ -1,5 +1,6 @@
 import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
+import { orgDashLinksHandler, orgDashLinksRoute } from './dash-links';
 import { orgExtApiHandler, orgExtApiRoute } from './ext-api';
 import {
   deleteLogoHandler,
@@ -63,6 +64,7 @@ export function orgModule(deps: ApiDeps) {
     .openapi(orgRoleOptionsRoute, orgRoleOptionsHandler(deps))
     .openapi(orgWaitingReportsRoute, orgWaitingReportsHandler(deps))
     .openapi(orgExtApiRoute, orgExtApiHandler(deps))
+    .openapi(orgDashLinksRoute, orgDashLinksHandler(deps))
     .openapi(orgSubscriptionRoute, orgSubscriptionHandler(deps))
     .openapi(subPayStartRoute, subPayStartHandler(deps))
     .openapi(subPayCompleteRoute, subPayCompleteHandler(deps))

@@ -109,6 +109,33 @@ export function dmLinkSoonDays(l: { term: number; till: IsoDate }, now: Date): n
   return days >= 1 && days <= DM_LINK_SOON_DAYS ? days : null;
 }
 
+/**
+ * Почему окно «+ Ссылка» не открывается (блок 5, пункт 2; прототип `dlNewDlg`), по порядку прототипа:
+ * демо-организация, «Дашборды по ссылке» выключены, нет права, нет подходящего шаблона, предел 20.
+ */
+export const DM_LINK_REFUSALS = [
+  'dm_link_demo',
+  'dm_link_off',
+  'dm_link_no_right',
+  'dm_link_no_template',
+  'dm_link_limit',
+] as const;
+export type DmLinkRefusal = (typeof DM_LINK_REFUSALS)[number];
+
+export function dmLinkIssueRefusal(o: {
+  demo: boolean;
+  dashLinks: boolean;
+  canLinks: boolean;
+  templates: number;
+  liveCount: number;
+}): DmLinkRefusal | null {
+  if (o.demo) return 'dm_link_demo';
+  if (!o.dashLinks) return 'dm_link_off';
+  if (!o.canLinks) return 'dm_link_no_right';
+  if (o.templates === 0) return 'dm_link_no_template';
+  return o.liveCount >= DM_LINKS_LIVE_MAX ? 'dm_link_limit' : null;
+}
+
 export type DmLinkNameProblem = 'required' | 'too_long';
 
 export function dmLinkNameProblem(name: string): DmLinkNameProblem | null {
@@ -181,6 +208,14 @@ export type DmLinkPageState = (typeof DM_LINK_PAGE_STATES)[number];
 export const DM_LINK_RUN_SLOTS = 1;
 
 /**
+ * Свежих запусков шаблона одной ссылки в минуту (ответ из общей памяти не считается): 3 запуска по
+ * пределу времени 15 с — 45 с из 60, так одна ссылка с тяжёлым шаблоном не держит общее место ссылок
+ * всё время; человеку хватает на смену параметров (docs/decisions.md п. О-98).
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-179 — предела свежих запусков одной ссылки нет в ТЗ и прототипе.
+export const DM_LINK_RUNS_PER_MINUTE = 3;
+
+/**
  * Cookie страницы по ссылке: своя у каждой ссылки (путь `/api/d/<адрес>` — её запросы к API, а не сама
  * страница), запомненный код — на сутки.
  */
@@ -189,6 +224,16 @@ export const DM_LINK_COOKIE_SECURE = '__Secure-bh_dl';
 
 /** Путь страницы по ссылке на сайте (прототип `#/d/<адрес>`, продукт — `buhuchet.kg/d/<адрес>`). */
 export const dmLinkPath = (slug: string) => `/d/${slug}`;
+
+/**
+ * Полный адрес ссылки: адрес сайта без «/» в конце и путь. Без регулярного выражения: адрес сайта
+ * приходит из окружения, а `/\/+$/` на строке из многих «/» перебирает за квадратичное время (CodeQL).
+ */
+export function dmLinkUrl(baseUrl: string, slug: string): string {
+  let end = baseUrl.length;
+  while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) end -= 1;
+  return `${baseUrl.slice(0, end)}${dmLinkPath(slug)}`;
+}
 
 /** Устройство открывшего для журнала (блок 6, пункт 1): «ПК» или «Телефон» по заголовку браузера. */
 export function dmLinkDevice(userAgent: string): 'ПК' | 'Телефон' {

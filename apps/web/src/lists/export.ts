@@ -7,6 +7,9 @@ import { useCallback, useState } from 'react';
 import { useErrorText, useT } from '../l10n/provider';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
 import { limitFailureText } from './limit-text';
+import { saveFile } from './save-file';
+
+export { saveFile };
 
 /**
  * Ответ метода выгрузки: файл и заголовки (`content-disposition`, `x-export-rows`, `x-export-more`,
@@ -57,18 +60,6 @@ export function exportDoneText(headers: Pick<Headers, 'get'>, t: Translate): str
   }
   const total = Number(headers.get('x-export-total') ?? 0);
   return t('grid.export_more', { n: formatCount(rows), total: formatCount(Math.max(total, rows)) });
-}
-
-/** Отдать файл браузеру на скачивание. */
-export function saveFile(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /**

@@ -42,6 +42,7 @@ import {
 import { usePageHelp, type PageHelpActions } from './page-help';
 import { PageHelpContext, usePageHint } from './page-help-context';
 import { pageHelpView } from './page-help-model';
+import { PageDashSection, pageDashSum } from './page-dash';
 import { PaySection, usePagePaid, useWaitText } from './page-pay';
 import type { PayLine } from './page-pay-model';
 import { REPORTS_VIEW, useReportsSection, type ReportsView } from './page-reports';
@@ -57,7 +58,7 @@ import { PageTelegramBody, usePageTelegramConnect, type PageAddress } from './pa
  */
 
 type Page = PublicPageBody;
-type SecId = 'pay' | 'reports' | 'files' | 'acc' | 'kpi';
+type SecId = 'pay' | 'reports' | 'files' | 'dash' | 'acc' | 'kpi';
 type NavId = 'top' | 'pay' | 'reports' | 'files' | 'help';
 type Phone = { text: string; digits: string };
 
@@ -216,7 +217,7 @@ function OpenPageBody({ page, address, fileHref }: OpenPageProps) {
       key={id}
       id={id}
       title={title}
-      what={tx(`secs.${id}`)}
+      what={id === 'dash' ? t('pub.dash.help') : tx(`secs.${id}`)}
       sum={o.sum}
       extra={o.extra}
       act={o.act}
@@ -538,6 +539,17 @@ function OpenPageBody({ page, address, fileHref }: OpenPageProps) {
     );
   }
 
+  // «Дашборды» (доработки 11.12.2026: дашборды, блок 7, пункт 2; прототип v207 `dlCpSec`): ссылки на
+  // дашборды, выданные этому контрагенту.
+  if (page.dash?.length) {
+    H.dash = sec(
+      'dash',
+      t('pub.sec.dash'),
+      <PageDashSection links={page.dash} address={address} cpName={contractor.name} />,
+      { sum: pageDashSum(t, page.dash.length) },
+    );
+  }
+
   const col = (ks: SecId[]) => ks.map((k) => H[k] ?? null);
 
   // Подсказки и обучение (доработки 15.11.2026): что видно на странице и какие окна можно открыть.
@@ -712,7 +724,7 @@ function OpenPageBody({ page, address, fileHref }: OpenPageProps) {
         <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-start gap-3.5 max-md:flex max-md:flex-col max-md:items-stretch max-md:gap-2.5">
           <div className="flex min-w-0 flex-col gap-3.5 max-md:contents">{col(['pay', 'kpi'])}</div>
           <div className="flex min-w-0 flex-col gap-3.5 max-md:contents">
-            {col(['reports', 'files', 'acc'])}
+            {col(['reports', 'files', 'dash', 'acc'])}
           </div>
         </div>
         {/* Нижнее меню — под окнами (z-50), всплывающими окошками (z-[70]) и уведомлениями: в прототипе

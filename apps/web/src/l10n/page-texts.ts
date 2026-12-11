@@ -69,6 +69,33 @@ export const PAGE_TEXTS = {
     'land.',
     'report.month.',
     'telegram.via',
+    // Блок «Дашборды» (доработки 11.12.2026: дашборды, блок 7): просмотр дашборда.
+    'dm.dd.',
+    'dm.pub.retry',
+    // Режим «Изменить» лежит в том же коде дашборда (этап 2), на странице не включается.
+    'dm.de.',
+  ],
+  // Дашборд по ссылке с кодом (`/d/<адрес>`, доработки 11.12.2026: дашборды, блок 5, пункт 5).
+  dashLink: [
+    'dm.pub.',
+    'dm.dd.',
+    // Режим «Изменить» лежит в том же коде дашборда (этап 2), на странице по ссылке не включается.
+    'dm.de.',
+    'dm.par.',
+    'dm.out.',
+    'status.',
+    'err.',
+    'toast.',
+    'form.',
+    'btn.',
+    'window.',
+    'monthsel.',
+    'report.month.',
+    'plates.',
+    'auth.',
+    'health.',
+    'locale.',
+    'land.',
   ],
   health: ['health.', 'err.', 'auth.', 'form.', 'locale.'],
   program: ['err.network', 'err.unknown', 'grid.retry'],

@@ -694,6 +694,13 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
     case 'contractor_page':
       lines = [pageHistoryText(t, e)];
       break;
+    // Ссылка на дашборд на этого контрагента: выдана и отозвана (прототип v207 `log('cp', …)`).
+    case 'dm_link': {
+      const name = e.changes.find((c) => c.field === 'name')?.to;
+      return t(e.action === 'dm_revoke' ? 'cp.hist.dm_link.revoke' : 'cp.hist.dm_link.create', {
+        name: typeof name === 'string' ? name : '',
+      });
+    }
     // Файлы от контрагентов (доработки 14.11.2026, блок 2): отправка, «Принять», «Отклонить» с
     // причиной в тексте, удаление через 30 дней.
     case 'sent_file':

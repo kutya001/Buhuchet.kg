@@ -23,6 +23,7 @@ import {
   type DmLinkVisitorMeta,
   type DmOutputTemplate,
   type RateLimit,
+  type Tx,
 } from '@buhuchet/db';
 import {
   browserOf,
@@ -36,6 +37,7 @@ import {
   DM_LINK_IP_WINDOW_MINUTES,
   DM_LINK_LOCK_MINUTES,
   DM_LINK_PER_MINUTE,
+  DM_LINK_RUNS_PER_MINUTE,
   DM_LINK_REMEMBER_DAYS,
   DM_LINK_RUN_SLOTS,
   DM_LINK_SLUG_RE,
@@ -67,6 +69,7 @@ import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
 import { serverTexts } from '../l10n/texts';
+import { DM_LINK_NOTICE_KEYS, tellDmLink } from '../telegram/dm-links';
 import { dashData, type DashFail } from './dash-data';
 import { ORG_AS_OWNER } from './ext';
 import { outputFail, todayOf } from './output';
@@ -108,7 +111,7 @@ const LIMITS: DmLinkLimits = {
 };
 
 /** Открытий одной ссылки в минуту (блок 8, пункт 5): каждая первая часть данных. */
-const DM_LINK_OPEN_LIMIT: RateLimit = {
+export const DM_LINK_OPEN_LIMIT: RateLimit = {
   kind: 'dm_link_open',
   max: DM_LINK_PER_MINUTE,
   windowSeconds: 60,
@@ -135,7 +138,7 @@ const LINK_SLOT_STEP_MS = 200;
  * частые нажатия не держат единственное место запуска (защита, docs/deviations.md п. О-177).
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#О-177
-const LINK_REFRESH_AFTER_SECONDS = 30;
+export const LINK_REFRESH_AFTER_SECONDS = 30;
 
 /** Адрес ссылки правильного вида (22 знака); другой не попадает ни в путь cookie, ни в заголовки. */
 const wellFormed = (slug: string) => DM_LINK_SLUG_RE.test(slug);
@@ -170,7 +173,7 @@ const isModule = (m: string | null): m is DmModule =>
  * и город ставит Vercel (на VPS Caddy такие заголовки от клиента убирает, docker/Caddyfile); текст
  * очищается от управляющих и невидимых знаков и обрезается по длине столбца журнала.
  */
-function visitorMeta(c: Context<AppEnv>): DmLinkVisitorMeta {
+export function visitorMeta(c: Context<AppEnv>): DmLinkVisitorMeta {
   const ua = c.req.header('user-agent') ?? '';
   const header = (name: string, max: number) => {
     const raw = c.req.header(name)?.trim();
@@ -206,6 +209,38 @@ type LinkView =
       dash: DmDashboard;
     };
 
+/**
+ * Шаблон ссылки, который можно показать (в контексте организации ссылки): опубликованный, с доступом
+ * организации (RLS шаблонов), функция его модуля включена, есть опубликованный дашборд и текст запроса;
+ * иначе null — «Ссылка временно не работает». Общий для страницы по ссылке и блока «Дашборды» страницы
+ * контрагента.
+ */
+export async function openLinkTemplate(
+  tx: Tx,
+  orgId: string,
+  templateId: string,
+): Promise<{ tpl: DmOutputTemplate; dash: DmDashboard; query: string } | null> {
+  const tpl = await dmOutputTemplateById(tx, templateId, 'org');
+  if (!tpl || tpl.state !== 'published') return null;
+  const { features } = await orgMenuSettings(tx, orgId);
+  const visible = dmTemplateSeen(
+    {
+      audience: tpl.audience,
+      state: tpl.state,
+      module: isModule(tpl.module) ? tpl.module : null,
+      needPermission: tpl.needPermission,
+      columns: tpl.columns,
+      code: tpl.code,
+    },
+    ORG_AS_OWNER,
+    features as Partial<Record<Feature, boolean>>,
+  );
+  if (!visible) return null;
+  const dash = await dmDashboardOf(tx, tpl.id);
+  const query = dash ? await dmTemplateQuery(tx, tpl.id) : null;
+  return dash && query !== null ? { tpl, dash, query } : null;
+}
+
 async function linkView(deps: ApiDeps, c: Context<AppEnv>, slug: string): Promise<LinkView> {
   const today = todayOf(deps);
   const target = await dmLinkTarget(deps.db, {
@@ -219,26 +254,8 @@ async function linkView(deps: ApiDeps, c: Context<AppEnv>, slug: string): Promis
     const org = await dmLinkOrgFacts(tx, target.contractorId);
     if (!org || !org.active || !org.dashLinks) return null;
     if (await orgSubscriptionClosed(tx, today)) return null;
-    // Шаблон — только опубликованный и с доступом организации (RLS шаблонов), функция модуля включена.
-    const tpl = await dmOutputTemplateById(tx, target.templateId, 'org');
-    if (!tpl || tpl.state !== 'published') return null;
-    const { features } = await orgMenuSettings(tx, target.orgId);
-    const visible = dmTemplateSeen(
-      {
-        audience: tpl.audience,
-        state: tpl.state,
-        module: isModule(tpl.module) ? tpl.module : null,
-        needPermission: tpl.needPermission,
-        columns: tpl.columns,
-        code: tpl.code,
-      },
-      ORG_AS_OWNER,
-      features as Partial<Record<Feature, boolean>>,
-    );
-    if (!visible) return null;
-    const dash = await dmDashboardOf(tx, tpl.id);
-    const query = dash ? await dmTemplateQuery(tx, tpl.id) : null;
-    return dash && query !== null ? { org, tpl, dash, query } : null;
+    const open = await openLinkTemplate(tx, target.orgId, target.templateId);
+    return open ? { org, ...open } : null;
   });
   return found ? { state: 'open', link: target, ...found } : { state: 'paused' };
 }
@@ -295,7 +312,7 @@ export const LINK_ROUTES = {
       },
       429: {
         description:
-          'Больше 30 открытий ссылки в минуту (`dm_link_rate`) или заняты места запуска по ссылкам (`dm_link_busy`)',
+          'Больше 30 открытий или 3 свежих запусков ссылки в минуту (`dm_link_rate`) или заняты места запуска по ссылкам (`dm_link_busy`)',
         content: error,
       },
       503: { description: 'Запрос выполнялся слишком долго (`dm_timeout`)', content: error },
@@ -319,10 +336,34 @@ export const LINK_ROUTES = {
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /**
+ * Свежие запуски одной ссылки за минуту (п. О-98): берётся до места запуска, ответ из памяти не считается.
+ */
+export const DM_LINK_RUN_RATE: RateLimit = {
+  kind: 'dm_link_run',
+  max: DM_LINK_RUNS_PER_MINUTE,
+  windowSeconds: 60,
+};
+
+/**
+ * Свежий запуск шаблона ссылки: сначала предел одной ссылки (больше `DM_LINK_RUNS_PER_MINUTE` в минуту —
+ * 429 `dm_link_rate`, как у открытий), потом общее место ссылок (`withLinkSlot`).
+ */
+export async function withLinkRun<T>(
+  deps: ApiDeps,
+  t: (key: string) => string,
+  linkId: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const take = await takeRateLimit(deps.db, DM_LINK_RUN_RATE, linkId);
+  if (!take.ok) return apiFail(429, 'dm_link_rate', t('err.dm_link_rate'));
+  return withLinkSlot(deps, t, run);
+}
+
+/**
  * Выполнить на свободном месте запуска ссылок (вне транзакций); все заняты — ждать до 2 секунд (запуск
  * другой ссылки обычно короче), потом 429 `dm_link_busy`.
  */
-async function withLinkSlot<T>(
+export async function withLinkSlot<T>(
   deps: ApiDeps,
   t: (key: string) => string,
   run: () => Promise<T>,
@@ -411,6 +452,7 @@ export function linkHandlers(deps: ApiDeps) {
     const visitor = dmLinkVisitorName(input.name);
     if (!visitor) apiFail(400, 'dm_link_name_required', t('err.dm_link_name_required'));
     const token = newSessionToken();
+    const meta = visitorMeta(c);
     const result = await dmLinkTryCode(deps.db, {
       slugHash: dmLinkSlugHash(slug),
       codeHash: dmLinkCodeHash(slug, value),
@@ -418,7 +460,7 @@ export function linkHandlers(deps: ApiDeps) {
       tokenHash: hashSessionToken(token),
       today: todayOf(deps),
       visitor,
-      meta: visitorMeta(c),
+      meta,
       limits: LIMITS,
     });
     if (result.outcome === 'ok' && wellFormed(slug)) {
@@ -431,7 +473,27 @@ export function linkHandlers(deps: ApiDeps) {
         maxAge: LIMITS.rememberDays * 24 * 60 * 60,
       });
     }
-    // Сообщение выдавшему и владельцам «Ссылка закрыта» (`tgDlClosed`, `closedNow`) — этап 2.
+    // Блок 5, пункт 12: неверный код закрыл ссылку — выдавшему и владельцам; верный — выдавшему, если он
+    // просил сообщать об открытии (прототип `dlSubmit`). После ответа базы, своей транзакцией.
+    if (result.linkId && result.orgId) {
+      const at = deps.clock.now();
+      if (result.closedNow)
+        await tellDmLink(
+          deps,
+          result.orgId,
+          result.linkId,
+          { event: 'closed' },
+          DM_LINK_NOTICE_KEYS.closed(result.linkId, at),
+        );
+      else if (result.outcome === 'ok')
+        await tellDmLink(
+          deps,
+          result.orgId,
+          result.linkId,
+          { event: 'opened', name: visitor, at, meta },
+          DM_LINK_NOTICE_KEYS.opened(result.linkId, at),
+        );
+    }
     return c.json(
       DmLinkCodeResult.parse({
         outcome: result.outcome,
@@ -481,7 +543,7 @@ export function linkHandlers(deps: ApiDeps) {
         at: input.at,
         refreshAfter: LINK_REFRESH_AFTER_SECONDS,
       },
-      (run) => withLinkSlot(deps, t, run),
+      (run) => withLinkRun(deps, t, link.linkId, run),
       fail,
       false,
     );

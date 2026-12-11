@@ -194,6 +194,11 @@ export const HISTORY_ACTIONS = [
   // сутки» (выдача — `create`, отзыв — `dm_revoke`).
   'dm_code',
   'dm_close',
+  // Дашборд шаблона в Админке (доработки 11.12.2026, блок 2, пункт 4): черновик сохранён, черновик
+  // отменён, «Дашборд опубликован: версия N».
+  'dm_dash_draft',
+  'dm_dash_drop',
+  'dm_dash_publish',
 ] as const;
 export type HistoryAction = (typeof HISTORY_ACTIONS)[number];
 

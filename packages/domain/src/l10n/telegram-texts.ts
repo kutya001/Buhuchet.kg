@@ -122,6 +122,7 @@ export const TELEGRAM_TEXTS = {
   'telegram.kind.sub_check': { ru: 'Чек подписки на проверку', section: S },
   'telegram.kind.storage_check': { ru: 'Сверка хранилища', section: S },
   'telegram.kind.dm_token': { ru: 'API-токен Витрины данных', section: S },
+  'telegram.kind.dm_link': { ru: 'Ссылка на дашборд', section: S },
   'telegram.kind.task_series_end': { ru: 'Повтор закончился', section: S },
   'telegram.kind.task_series_stop': { ru: 'Повтор остановлен', section: S },
   'telegram.kind.request': { ru: 'Ответ на запрос', section: S },

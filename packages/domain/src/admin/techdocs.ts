@@ -191,7 +191,8 @@ const BIZ_INFO: Readonly<
   kpi: ['nav.indicators', 'nav.desc.kpi', 5],
   tasks: ['nav.tasks', 'nav.desc.tasks', 6],
   files: ['nav.files', 'nav.desc.files', 2],
-  dm: ['nav.dm', 'nav.desc.dm_org', 3],
+  // «Вывод», «Шаблоны», «API Токены», «Ссылки» (доработки 11.12.2026, этап 1; прототип v207 `dmTabs`).
+  dm: ['nav.dm', 'nav.desc.dm_org', 4],
   staff: ['nav.staff', 'nav.desc.staff', 3],
   dicts: ['nav.dicts', 'nav.desc.dicts', 2],
   org: ['nav.org', 'nav.desc.org', 3],
@@ -205,7 +206,8 @@ const ADM_INFO: Readonly<
   orgs: ['nav.organizations', 'nav.desc.orgs', 4],
   reqs: ['nav.reqs', 'nav.desc.reqs', 5],
   afiles: ['nav.afiles', 'nav.desc.afiles', 3],
-  dm: ['nav.dm', 'nav.desc.dm', 5],
+  // «Вывод», «Шаблоны», «API Токены», «Ссылки» (дашборды, этап 2), «Журнал запросов», «Консоль».
+  dm: ['nav.dm', 'nav.desc.dm', 6],
   pdicts: ['nav.platform_dicts', 'nav.desc.pdicts', 22],
   l10n: ['nav.l10n', 'nav.desc.l10n', 0],
   kb: ['kb.title', 'nav.desc.kb', 5],

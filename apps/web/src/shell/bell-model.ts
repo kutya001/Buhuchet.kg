@@ -156,6 +156,10 @@ export function bellGoOf(
     // вкладка «API Токены» с окном токена.
     case 'dm_token':
       return record ? { kind: 'href', href: `${tabHref('dm', 'tok')}?tok=${id}` } : null;
+    // Ссылка на дашборд (доработки 11.12.2026: дашборды, блок 5, пункт 12; прототип v207 `dlBellGo`):
+    // вкладка «Ссылки» с окном ссылки.
+    case 'dm_link':
+      return record ? { kind: 'href', href: `${tabHref('dm', 'lnk')}?lnk=${id}` } : null;
     // Запрос администратору (доработки 28.11.2026, блок 6; прототип v169 `reqBellGo`): карточка
     // запроса поверх текущего экрана — организации и Админке.
     case 'request':

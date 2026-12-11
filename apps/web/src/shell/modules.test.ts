@@ -274,26 +274,42 @@ describe('вкладки и «+ Добавить» по правам и учёт
     expect(ids(addActions('dm', admin))).toEqual(['tpl', 'tok']);
     const owner = shellAccess(me());
     expect(ids(visibleTabs('dm', owner)).slice(0, 3)).toEqual(['out', 'tpl', 'tok']);
-    expect(ids(addActions('dm', owner))).toEqual(['tok', 'ask']);
+    expect(ids(addActions('dm', owner))).toEqual(['tok', 'lnk', 'ask']);
     const viewer = shellAccess(
-      me({ permissions: PERMISSION_IDS.filter((p) => p !== 'dmTokens') as PermissionId[] }),
+      me({
+        permissions: PERMISSION_IDS.filter(
+          (p) => p !== 'dmTokens' && p !== 'dmLinks',
+        ) as PermissionId[],
+      }),
     );
     expect(ids(visibleTabs('dm', viewer)).slice(0, 2)).toEqual(['out', 'tpl']);
     expect(ids(visibleTabs('dm', viewer))).not.toContain('tok');
     expect(ids(addActions('dm', viewer))).toEqual(['ask']);
+    // «Ссылки» и «+ Ссылка» — с правом «Выдавать ссылки на дашборды» (доработки 11.12.2026, этап 1).
+    const links = shellAccess(
+      me({ permissions: PERMISSION_IDS.filter((p) => p !== 'dmTokens') as PermissionId[] }),
+    );
+    expect(ids(visibleTabs('dm', links))).toEqual(['out', 'tpl', 'lnk']);
+    expect(ids(addActions('dm', links))).toEqual(['lnk', 'ask']);
   });
 
-  it('«Витрина данных» → «Журнал запросов» и «Консоль» — только у Админки: вкладки Админки ровно «Вывод», «Шаблоны», «API Токены», «Журнал запросов», «Консоль»', () => {
+  it('«Витрина данных» → «Журнал запросов» и «Консоль» — только у Админки: вкладки Админки ровно «Вывод», «Шаблоны», «API Токены», «Ссылки», «Журнал запросов», «Консоль»', () => {
+    // «Ссылки» Админки — ссылки всех организаций (доработки 11.12.2026: дашборды, этап 2; прототип v207 `dmTabs`).
     expect(ids(visibleTabs('dm', shellAccess(me({ admin: true }))))).toEqual([
       'out',
       'tpl',
       'tok',
+      'lnk',
       'log',
       'con',
     ]);
-    expect(ids(visibleTabs('dm', shellAccess(me())))).toEqual(['out', 'tpl', 'tok']);
+    expect(ids(visibleTabs('dm', shellAccess(me())))).toEqual(['out', 'tpl', 'tok', 'lnk']);
     const viewer = shellAccess(
-      me({ permissions: PERMISSION_IDS.filter((p) => p !== 'dmTokens') as PermissionId[] }),
+      me({
+        permissions: PERMISSION_IDS.filter(
+          (p) => p !== 'dmTokens' && p !== 'dmLinks',
+        ) as PermissionId[],
+      }),
     );
     expect(ids(visibleTabs('dm', viewer))).toEqual(['out', 'tpl']);
   });
@@ -544,11 +560,11 @@ describe('подписка в оболочке', () => {
 
   it('«+ Добавить» «Витрины данных»: в демо-организации «Токена» нет (прототип v155 `dmAdd`)', () => {
     const adds = (m: MeResponse) => ids(addActions('dm', shellAccess(m)));
-    expect(adds(withSub(true, sub('active')))).toEqual(['tok', 'ask']);
+    expect(adds(withSub(true, sub('active')))).toEqual(['tok', 'lnk', 'ask']);
     expect(adds(withSub(true, sub('demo')))).toEqual(['ask']);
-    // Без права «Управлять API-токенами» — только «Попросить шаблон»; Админка — «Шаблон» и «Токен».
+    // Без права «Управлять API-токенами» — «Ссылка» и «Попросить шаблон»; Админка — «Шаблон» и «Токен».
     const noTokens = PERMISSION_IDS.filter((p) => p !== 'dmTokens') as PermissionId[];
-    expect(adds(withSub(false, sub('active'), { permissions: noTokens }))).toEqual(['ask']);
+    expect(adds(withSub(false, sub('active'), { permissions: noTokens }))).toEqual(['lnk', 'ask']);
     expect(ids(addActions('dm', shellAccess(me({ admin: true }))))).toEqual(['tpl', 'tok']);
   });
 

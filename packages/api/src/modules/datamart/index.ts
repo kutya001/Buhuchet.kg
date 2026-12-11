@@ -3,7 +3,14 @@ import { createModuleApp } from '../../module';
 import { CONSOLE_ROUTES, consoleHandlers } from './console';
 import { CONSOLE_QUERY_ROUTES, consoleQueryHandlers } from './console-queries';
 import { DASH_DATA_ROUTE, dashDataHandler } from './dash-data';
+import {
+  DASH_ADMIN_ROUTES,
+  DASH_VIEW_ROUTES,
+  dashAdminHandlers,
+  dashViewHandlers,
+} from './dash-views';
 import { EXT_ROUTE, extHandler } from './ext';
+import { LINK_ADMIN_ROUTES, LINK_ORG_ROUTES, linkAdminHandlers, linkOrgHandlers } from './links';
 import { LINK_ROUTES, linkHandlers } from './links-public';
 import { OUTPUT_ROUTES, outputHandlers } from './output';
 import { REQUEST_ROUTES, requestHandlers } from './requests';
@@ -35,6 +42,11 @@ export function datamartModule(deps: ApiDeps) {
   const conq = consoleQueryHandlers(deps);
   const Q = CONSOLE_QUERY_ROUTES;
   const dl = linkHandlers(deps);
+  const lnk = linkOrgHandlers(deps);
+  const lnkAdm = linkAdminHandlers(deps);
+  const dv = dashViewHandlers(deps);
+  const da = dashAdminHandlers(deps);
+  const L = LINK_ORG_ROUTES;
   return (
     createModuleApp()
       .openapi(OUTPUT_ROUTES.catalog, out.catalog)
@@ -95,5 +107,29 @@ export function datamartModule(deps: ApiDeps) {
       .openapi(LINK_ROUTES.code, dl.code)
       .openapi(LINK_ROUTES.data, dl.data)
       .openapi(LINK_ROUTES.leave, dl.leave)
+      // Этап 1: вкладка «Ссылки» организации — список, окно «+ Ссылка», выдача, «Отозвать». Пути без
+      // номера — раньше `{id}`.
+      .openapi(L.list, lnk.list)
+      .openapi(L.values, lnk.values)
+      .openapi(L.export, lnk.exportList)
+      .openapi(L.form, lnk.form)
+      .openapi(L.create, lnk.create)
+      .openapi(L.revoke, lnk.revoke)
+      // Этап 2: окно ссылки, «Сменить код», «Сообщать мне об открытиях»; вкладка «Ссылки» Админки.
+      .openapi(L.card, lnk.card)
+      .openapi(L.recode, lnk.recode)
+      .openapi(L.notify, lnk.notify)
+      .openapi(LINK_ADMIN_ROUTES.list, lnkAdm.list)
+      .openapi(LINK_ADMIN_ROUTES.values, lnkAdm.values)
+      .openapi(LINK_ADMIN_ROUTES.card, lnkAdm.card)
+      .openapi(LINK_ADMIN_ROUTES.revoke, lnkAdm.revoke)
+      // Этап 2: своё представление сотрудника; дашборд шаблона в Админке — черновик, публикация, данные.
+      .openapi(DASH_VIEW_ROUTES.save, dv.save)
+      .openapi(DASH_VIEW_ROUTES.reset, dv.reset)
+      .openapi(DASH_ADMIN_ROUTES.get, da.get)
+      .openapi(DASH_ADMIN_ROUTES.draft, da.draft)
+      .openapi(DASH_ADMIN_ROUTES.drop, da.drop)
+      .openapi(DASH_ADMIN_ROUTES.publish, da.publish)
+      .openapi(DASH_ADMIN_ROUTES.data, da.data)
   );
 }

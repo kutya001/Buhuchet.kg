@@ -8,6 +8,8 @@ import {
   FormGrid,
   inputClass,
   Modal,
+  PHONE_QUERY,
+  useMediaQuery,
   useToast,
   type ActionEntry,
 } from '@buhuchet/ui';
@@ -23,6 +25,7 @@ import { consoleSchemaQuery } from './console-data';
 import { consoleCpColumns, consoleTemplatePrefill } from './console-model';
 import { consoleOpen, consoleStore } from './console-store';
 import type { ConsoleToTemplate } from './console-tab';
+import { DashDesign } from './dash-design';
 import { TemplateEditor } from './tpl-editor';
 import { tplOffText, type TplDraft } from './tpl-admin-model';
 import {
@@ -76,6 +79,9 @@ export function useTemplateActions(): {
     to: 'off' | 'published';
   }> | null>(null);
   const [busy, setBusy] = useState(false);
+  // Конструктор дашборда (доработки 11.12.2026: дашборды, блок 2; прототип `ddDesign`).
+  const [design, setDesign] = useState<DmAdminTemplateCard | null>(null);
+  const phone = useMediaQuery(PHONE_QUERY);
 
   const fail = useCallback(
     (err: unknown) =>
@@ -252,8 +258,25 @@ export function useTemplateActions(): {
     [client, fail],
   );
 
+  /** «Дашборд»: на телефоне — только смотреть (прототип `ddDesign`: `isMobile()` → уведомление). */
+  const openDash = useCallback(
+    async (id: string) => {
+      if (phone) {
+        toast(t('dm.de.ds.mobile'), { icon: 'alert' });
+        return;
+      }
+      try {
+        setDesign(await client.fetchQuery(templateCardQuery(id)));
+      } catch (err) {
+        fail(err);
+      }
+    },
+    [phone, toast, t, client, fail],
+  );
+
   const actions = (row: DmAdminTemplateRow): ActionEntry[] => [
     { id: 'open', label: t('dm.tpl.act.open'), icon: 'edit', run: () => void open(row.id) },
+    { id: 'dash', label: t('dm.de.ds.open'), icon: 'chart', run: () => void openDash(row.id) },
     {
       id: 'console',
       label: t('dm.tpl.act.console'),
@@ -300,8 +323,10 @@ export function useTemplateActions(): {
             setEditor((x) => closeSlot(x));
             void copy(id);
           }}
+          onDash={(card) => void openDash(card.id)}
         />
       ) : null}
+      {design ? <DashDesign card={design} onClose={() => setDesign(null)} /> : null}
       {state ? (
         <StateDialog
           key={`dm-tpl-state-${state.n}`}

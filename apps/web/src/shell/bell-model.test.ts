@@ -100,6 +100,13 @@ describe('куда ведёт строка — как bellGo прототипа'
       href: `/app/dm/tok?tok=${ID}`,
     });
     expect(bellGoOf({ kind: 'dm_token', id: 'x' }, ctx)).toBeNull();
+    // Ссылка на дашборд закрыта, истекает, открыта (доработки 11.12.2026: дашборды, блок 5, пункт 12) —
+    // окно ссылки на вкладке «Ссылки».
+    expect(bellGoOf({ kind: 'dm_link', id: ID }, ctx)).toEqual({
+      kind: 'href',
+      href: `/app/dm/lnk?lnk=${ID}`,
+    });
+    expect(bellGoOf({ kind: 'dm_link', id: 'x' }, ctx)).toBeNull();
     // Ответ на запрос и новый запрос у Админки (доработки 28.11.2026) — карточка поверх экрана.
     expect(bellGoOf({ kind: 'request', id: ID }, ctx)).toEqual({ kind: 'request', id: ID });
     expect(bellGoOf({ kind: 'request', id: 'x' }, ctx)).toBeNull();

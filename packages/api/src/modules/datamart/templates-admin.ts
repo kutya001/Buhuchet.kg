@@ -17,6 +17,7 @@ import {
   runDmAdmin,
   runDmOrg,
   setDmTemplateState,
+  dmDashStates,
   uniqueViolation,
   updateDmTemplate,
   withOrgContext,
@@ -308,6 +309,8 @@ interface Usage {
   toks: number;
   tokOrgs: number;
   orgs: number | null;
+  /** Столбец «Дашборд» (этап 2 пакета 11.12.2026). */
+  dash: { number: number | null; draft: boolean };
 }
 
 /** Внутри транзакции — только `tx`: момент «сейчас» приходит значением, не `deps` (п. О-46). */
@@ -318,9 +321,10 @@ async function usageOf(
 ): Promise<Map<string, Usage>> {
   const since = new Date(now.getTime() - 30 * DAY_MS);
   const today: IsoDate = bishkekDate(now);
-  const [{ now: dbNow, items }, requests] = await Promise.all([
+  const [{ now: dbNow, items }, requests, dashes] = await Promise.all([
     dmTokenFacts(tx, { since, today }),
     dmTemplateRequestOrgs(tx, since),
+    dmDashStates(tx),
   ]);
   const live = items.filter(
     (f) =>
@@ -348,12 +352,14 @@ async function usageOf(
       toks: toks.length,
       tokOrgs: new Set(toks.map((f) => f.orgId ?? 'admin')).size,
       orgs: t.audience === 'admin' ? null : orgs.size,
+      dash: dashes.get(t.id) ?? NO_DASH,
     });
   }
   return out;
 }
 
-const NO_USAGE: Usage = { toks: 0, tokOrgs: 0, orgs: null };
+const NO_DASH = { number: null, draft: false } as const;
+const NO_USAGE: Usage = { toks: 0, tokOrgs: 0, orgs: null, dash: NO_DASH };
 
 function rowOf(t: DmAdminTemplate, u: Usage): DmAdminTemplateRow {
   return {
@@ -369,7 +375,15 @@ function rowOf(t: DmAdminTemplate, u: Usage): DmAdminTemplateRow {
     module: isModule(t.module) ? t.module : null,
     canOff: dmStateChangeAllowed(t.state, 'off'),
     canOn: dmStateChangeAllowed(t.state, 'published'),
+    dashNumber: u.dash.number,
+    dashDraft: u.dash.draft,
   };
+}
+
+/** Столбец «Дашборд» (прототип v207): «Версия N», «Версия N + черновик», «Черновик», «Нет». */
+function dashText(d: Usage['dash'], tr: Tr): string {
+  if (d.number === null) return tr(d.draft ? 'dm.tpl.dash.draft' : 'dm.tpl.dash.none');
+  return formatText(tr(d.draft ? 'dm.tpl.dash.ver_draft' : 'dm.tpl.dash.ver'), { n: d.number });
 }
 
 function listRowOf(t: DmAdminTemplate, u: Usage, tr: Tr): DmTemplateListRow {
@@ -387,6 +401,8 @@ function listRowOf(t: DmAdminTemplate, u: Usage, tr: Tr): DmTemplateListRow {
     checked: t.checkedAt?.toISOString() ?? null,
     mod: t.module ?? '',
     modText: t.module ? tr(`dm.mod.${t.module}`) : tr('dm.tpl.mod.none'),
+    dash: dashText(u.dash, tr),
+    dashRank: u.dash.number ?? (u.dash.draft ? 0 : -1),
   };
 }
 
@@ -429,9 +445,16 @@ async function historyOf(tx: Tx, id: string, tr: Tr) {
                     from: stateText(tr, st?.from),
                     to: stateText(tr, st?.to),
                   })
-              : tr('dm.tpl.hist.update', {
-                  fields: h.changes.map((c) => tr(fieldKey(c.field))).join(', '),
-                });
+              : h.action === 'dm_dash_publish'
+                ? // Дашборд шаблона (доработки 11.12.2026, блок 2, пункт 4; прототип `dmHist`).
+                  tr('dm.tpl.hist.dash_publish', { n: String(by('dashNumber')?.to ?? '') })
+                : h.action === 'dm_dash_draft'
+                  ? tr('dm.tpl.hist.dash_draft')
+                  : h.action === 'dm_dash_drop'
+                    ? tr('dm.tpl.hist.dash_drop')
+                    : tr('dm.tpl.hist.update', {
+                        fields: h.changes.map((c) => tr(fieldKey(c.field))).join(', '),
+                      });
       return {
         at: h.at.toISOString(),
         who: h.actorUserId ? PLATFORM_ADMIN_NAME : tr('status.system'),

@@ -20,6 +20,7 @@ import { useKb } from '../kb/kb-provider';
 import { useErrorText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
 import { TelegramNoticesBox, type NoticeSave } from '../telegram/notices';
+import { DashLinksBox } from './dash-links-box';
 import { ExtApiBox } from './ext-api-box';
 import { policyQuery, roleOptionsQuery, useOrgRefresh } from './org-data';
 
@@ -131,7 +132,7 @@ function SettingsForm({
   const saveField = async (
     patch: Omit<UpdateOrgPolicyRequest, 'version'>,
     done: string,
-    icon: 'tg' | 'key',
+    icon: 'tg' | 'key' | 'link',
   ) => {
     if (readOnly || busy || changed) return;
     setBusy(true);
@@ -146,6 +147,11 @@ function SettingsForm({
       refresh(false);
       // «API Токены» «Витрины данных» показывают, включён ли доступ, — пусть перечитают.
       if (patch.extApi !== undefined) void client.invalidateQueries({ queryKey: ['dm'] });
+      // «Ссылки» и число действующих ссылок — тоже.
+      if (patch.dashLinks !== undefined) {
+        void client.invalidateQueries({ queryKey: ['dm'] });
+        void client.invalidateQueries({ queryKey: ['org', 'dash-links'] });
+      }
       return toast(done, { icon });
     }
     if (res.error.code === 'record_changed') return setChanged(true);
@@ -154,6 +160,8 @@ function SettingsForm({
   const saveNow: NoticeSave = (patch, done) => saveField(patch, done, 'tg');
   const saveExtApi = (on: boolean) =>
     saveField({ extApi: on }, t(on ? 'dm.api.on_done' : 'dm.api.off_done'), 'key');
+  const saveDashLinks = (on: boolean) =>
+    saveField({ dashLinks: on }, t(on ? 'dm.dl.on_toast' : 'dm.dl.off_toast'), 'link');
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -232,6 +240,7 @@ function SettingsForm({
           )}
         </Box>
         <ExtApiBox policy={policy} own={!readOnly} busy={off} save={saveExtApi} />
+        <DashLinksBox policy={policy} own={!readOnly} busy={off} save={saveDashLinks} />
         <TelegramNoticesBox policy={policy} own={!readOnly} busy={off} save={saveNow} />
       </div>
     </div>
