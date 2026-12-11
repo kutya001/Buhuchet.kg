@@ -84,6 +84,10 @@ export const DATAMART_DASH_TEXTS = {
   },
   'err.dm_link_not_found': { ru: 'Ссылка не найдена', section: E },
   'err.dm_link_dead': { ru: 'Ссылка уже отозвана или истекла', section: E },
+  'err.dm_link_scope': {
+    ru: 'Код этой ссылки меняет сотрудник, который видит её шаблон с областью «Все контрагенты»',
+    section: E,
+  },
   'err.dm_link_not_mine': {
     ru: '«Сообщать об открытиях» меняет только тот, кто выдал ссылку, пока она действует',
     section: E,

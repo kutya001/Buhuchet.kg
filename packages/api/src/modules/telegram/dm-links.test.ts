@@ -1,7 +1,7 @@
 import { fixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { DM_LINK_DAY_MAX, formatDateRu } from '@buhuchet/domain';
+import { bishkekDate, DM_LINK_DAY_MAX, formatDateRu } from '@buhuchet/domain';
 import { DmLinkCodeResult, DmLinkReady } from '@buhuchet/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -15,7 +15,7 @@ import {
   TEST_ORIGIN,
   TEST_PASSWORD,
 } from '../../testing';
-import { dmLinkExpiryJob, dmLinkSiteUrl } from './dm-links';
+import { DM_LINK_NOTICE_KEYS, dmLinkExpiryJob, dmLinkSiteUrl } from './dm-links';
 
 /*
  * Сообщения о ссылках на дашборды (доработки 11.12.2026: дашборды в Витрине данных и просмотр по ссылке,
@@ -194,12 +194,17 @@ describe.skipIf(!databaseAvailable())('Витрина данных: сообще
     expect(rows[0]!.text).toContain('Нурлан');
     expect(rows[0]!.text).toContain('С сообщениями');
     expect((await bell(loud.id)).map((b) => b.userId)).toEqual([userOf('senior-a')]);
+    // «Открыли» — не чаще одного на ссылку в минуту: ключ — ссылка и минута.
+    const key = (at: string) => DM_LINK_NOTICE_KEYS.opened(loud.id, new Date(at));
+    expect(key('2026-12-11T10:00:05Z')).toBe(key('2026-12-11T10:00:59Z'));
+    expect(key('2026-12-11T10:01:00Z')).not.toBe(key('2026-12-11T10:00:59Z'));
   });
 
   it('«до конца срока 7 дней» — один раз на ссылку; короткие, отозванные и истёкшие — нет', async () => {
     const now = new Date();
     const slot = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
-    const today = (n: number) => new Date(slot.getTime() + n * DAY_MS).toISOString().slice(0, 10);
+    // Дни — по Бишкеку, как у задачи: с 18:00 UTC там уже завтра.
+    const today = (n: number) => bishkekDate(new Date(slot.getTime() + n * DAY_MS));
     const soon = await issue('senior-a', 'Истекает');
     const short = await issue('senior-a', 'На 7 дней');
     const revoked = await issue('owner-a', 'Отозвана');

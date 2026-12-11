@@ -69,8 +69,11 @@ import {
   ddFilterCount,
   ddFormat,
   ddGroup,
+  ddHasExcel,
   ddHasLevel,
+  ddHasPrint,
   ddHasSortMenu,
+  ddItemMenu,
   ddLevels,
   ddPageItems,
   ddRowsTable,
@@ -653,38 +656,11 @@ export function DashView({
     matrixOpen: mx[it.id] ?? new Set(),
     onMatrix: (s) => setMx((old) => ({ ...old, [it.id]: s })),
     onSlicer: setSlicer,
-    xls: mode === 'org' || mode === 'admin',
+    xls: ddHasExcel(mode),
   });
 
   // «В Excel» — у сотрудника и Админки; по ссылке и на странице контрагента пункта нет (прототип `xl`).
-  const excel = mode === 'org' || mode === 'admin';
-  const menuItems = (it: DashItem): MenuItem[] => {
-    const out: MenuItem[] = [
-      { id: 'full', label: t('dm.dd.m.full'), icon: 'maximize' },
-      { id: 'table', label: t('dm.dd.m.table'), icon: 'table' },
-    ];
-    if (excel) {
-      out.push(
-        canExport
-          ? { id: 'xls', label: t('dm.de.xls'), icon: 'download' }
-          : {
-              id: 'xls',
-              label: t('dm.de.xls'),
-              icon: 'download',
-              disabled: true,
-              sub: t('dm.de.xls_no'),
-            },
-      );
-    }
-    if (ddHasSortMenu(it)) {
-      out.push(
-        { id: 'vd', label: t('dm.dd.m.vd'), icon: 'dn', sep: true },
-        { id: 'va', label: t('dm.dd.m.va'), icon: 'up' },
-        { id: 'n', label: t('dm.dd.m.n'), icon: 'list' },
-      );
-    }
-    return out;
-  };
+  const menuItems = (it: DashItem): MenuItem[] => ddItemMenu(t, it, { mode, canExport });
   const activeSort = (it: DashItem) => {
     const so = sorts[it.id] || it.sort || '';
     return so === '' ? 'vd' : so;
@@ -694,7 +670,8 @@ export function DashView({
     const table = ddDataTable(t, idx, view, it, data.rows);
     if (!table) return;
     const title = ddTitle(t, idx, it);
-    const bytes = dashXlsx(table, title);
+    // Лист — «Данные», как в прототипе (`ddXls`); имя файла — по элементу.
+    const bytes = dashXlsx(table, t('dm.de.xls_sheet'));
     saveFile(
       new Blob([bytes], { type: XLSX_MIME }),
       dashXlsxName(title, formatDateRu(bishkekDate(new Date()))),
@@ -814,7 +791,7 @@ export function DashView({
           >
             <Icon name={full ? 'minimize' : 'maximize'} />
           </button>
-          {mode !== 'cp' ? (
+          {ddHasPrint(mode) ? (
             <button
               type="button"
               className={iconButtonClass()}
@@ -1093,7 +1070,7 @@ export function DashView({
             <button type="button" className={buttonClass('ghost')} onClick={() => setDialog(null)}>
               {t('dm.dd.close')}
             </button>
-            {excel && canExport && dialogItem ? (
+            {ddHasExcel(mode) && canExport && dialogItem ? (
               <button
                 type="button"
                 className={buttonClass('default')}

@@ -13,7 +13,14 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { apiRequest, createStaffFixture, signIn, TEST_ORIGIN, TEST_PASSWORD } from '../../testing';
+import {
+  apiRequest,
+  createStaffFixture,
+  signIn,
+  TEST_ORIGIN,
+  TEST_PASSWORD,
+  withRoleScopes,
+} from '../../testing';
 
 /*
  * Окно ссылки, «Сменить код», «Сообщать мне об открытиях» и ссылки в Админке (доработки 11.12.2026:
@@ -215,8 +222,34 @@ describe.skipIf(!databaseAvailable())('Витрина данных: окно с�
     expect(k.log.map((x) => x.result)).toEqual(['open', 'wrong']);
     expect(k.log[0]).toMatchObject({ name: 'Айбек', fromPage: false });
     expect(k.log[0]!.ip).toMatch(/^198\.51\.100\.\d+$/);
-    // Коллега с правом видит окно, но ссылку выдал не он.
-    expect(await card(ready.id, 'senior-a')).toMatchObject({ mine: false, code: '7aB3' });
+    // Коллега с правом и областью «Свои контрагенты» видит окно, но не ссылку и код и сменить код не может:
+    // по ссылке видны строки всех контрагентов шаблона (docs/deviations.md п. О-189).
+    expect(await card(ready.id, 'senior-a')).toMatchObject({
+      mine: false,
+      url: null,
+      path: null,
+      code: null,
+      codeAt: null,
+      canRecode: false,
+      logTotal: 2,
+    });
+    const re = await call('senior-a', 'POST', `/api/dm/links/${ready.id}/code`);
+    expect((await fail(re, 403)).code).toBe('dm_link_scope');
+    expect((await enter(slug, '7aB3')).outcome).toBe('ok');
+    // С областью «Все контрагенты» — видит ссылку и код, хотя выдал её не он.
+    await withRoleScopes(
+      f.t.admin.db,
+      f.people['senior-a']!.employeeId,
+      { cps: 'all' },
+      async () => {
+        expect(await card(ready.id, 'senior-a')).toMatchObject({
+          mine: false,
+          url: ready.url,
+          code: '7aB3',
+          canRecode: true,
+        });
+      },
+    );
     expect((await fail(await call('owner-b', 'GET', `/api/dm/links/${ready.id}`), 404)).code).toBe(
       'dm_link_not_found',
     );
@@ -297,6 +330,11 @@ describe.skipIf(!databaseAvailable())('Витрина данных: окно с�
       .where(and(eq(schema.auditLog.entity, 'dm_link'), eq(schema.auditLog.entityId, ready.id)));
     expect(history.filter((h) => h.action === 'update')).toHaveLength(1);
     expect((await fail(await set('owner-b', false), 404)).code).toBe('dm_link_not_found');
+    // Без права «Выдавать ссылки на дашборды» — 403, неверное тело — 400.
+    expect((await set('acc-a', true)).status).toBe(403);
+    expect(
+      (await call('owner-a', 'POST', `/api/dm/links/${ready.id}/notify`, { notify: 'да' })).status,
+    ).toBe(400);
     await call('owner-a', 'POST', `/api/dm/links/${ready.id}/revoke`);
     expect((await fail(await set('owner-a', false), 409)).code).toBe('dm_link_not_mine');
   });

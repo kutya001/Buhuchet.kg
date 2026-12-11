@@ -30,6 +30,7 @@ import {
   type DashView,
   type Translate,
 } from '@buhuchet/domain';
+import type { MenuItem } from '@buhuchet/ui';
 
 /*
  * Подписи, числа и таблицы дашборда для экрана (доработки 11.12.2026: дашборды в Витрине данных и просмотр
@@ -583,6 +584,48 @@ export function ddHasLevel(idx: DashIndex, it: DashItem): boolean {
 /** Есть ли у элемента сортировка в меню «⋯» (прототип `ddItemMenu` `srt`). */
 export function ddHasSortMenu(it: DashItem): boolean {
   return !DD_NUMBER_KINDS.has(it.k) && it.k !== 'table' && it.k !== 'matrix' && it.k !== 'sl';
+}
+
+/** «В Excel» у элемента и «Печать / PDF» (прототип `xl`, `ddPrint`): Excel — у сотрудника и Админки,
+ * печать — везде, кроме блока страницы контрагента. */
+export const ddHasExcel = (mode: DdMode) => mode === 'org' || mode === 'admin';
+export const ddHasPrint = (mode: DdMode) => mode !== 'cp';
+
+/**
+ * Меню «⋯» элемента (прототип `ddItemMenu`): «На весь экран», «Показать как таблицу», «В Excel» (без права
+ * «Выгружать в Excel» — неактивен, с причиной; по ссылке и на странице контрагента пункта нет), у диаграмм —
+ * сортировка.
+ */
+export function ddItemMenu(
+  t: Translate,
+  it: DashItem,
+  o: { mode: DdMode; canExport: boolean },
+): MenuItem[] {
+  const out: MenuItem[] = [
+    { id: 'full', label: t('dm.dd.m.full'), icon: 'maximize' },
+    { id: 'table', label: t('dm.dd.m.table'), icon: 'table' },
+  ];
+  if (ddHasExcel(o.mode)) {
+    out.push(
+      o.canExport
+        ? { id: 'xls', label: t('dm.de.xls'), icon: 'download' }
+        : {
+            id: 'xls',
+            label: t('dm.de.xls'),
+            icon: 'download',
+            disabled: true,
+            sub: t('dm.de.xls_no'),
+          },
+    );
+  }
+  if (ddHasSortMenu(it)) {
+    out.push(
+      { id: 'vd', label: t('dm.dd.m.vd'), icon: 'dn', sep: true },
+      { id: 'va', label: t('dm.dd.m.va'), icon: 'up' },
+      { id: 'n', label: t('dm.dd.m.n'), icon: 'list' },
+    );
+  }
+  return out;
 }
 
 /** Число на всю ширину символа подписи оси (прототип `ddTw`). */

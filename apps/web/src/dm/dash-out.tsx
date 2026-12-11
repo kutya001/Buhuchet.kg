@@ -241,14 +241,16 @@ export function DashOut({
         </div>
       ) : null}
       <DashView
-        key={mount}
+        // Новая опубликованная версия («Обновить данные» после публикации) — дашборд рисуется заново.
+        key={`${mount}.${data.number}`}
         mode={admin ? 'admin' : 'org'}
         dash={own ? own.dash : published}
         data={data}
         label={tpl.name}
         refreshing={st.refreshing}
         onRefresh={st.refresh}
-        slicerKey={userId ? `bh_dm_ds.${userId}.${tpl.code}` : null}
+        // Срезы запоминаются у сотрудника (прототип `dm.ds.<сотрудник>.<шаблон>`); Админка только смотрит.
+        slicerKey={!admin && userId ? `bh_dm_ds.${userId}.${tpl.code}` : null}
         canEdit={!admin}
         canExport={admin || canExport}
         onChange={admin ? undefined : (d) => void save(d, false)}

@@ -116,7 +116,8 @@ export function dmLinkNoticeValues(
 export const DM_LINK_NOTICE_KEYS = {
   closed: (id: string, at: Date) => `dm_lnk_closed:${id}:${at.toISOString()}`,
   soon: (id: string) => `dm_lnk_soon:${id}`,
-  opened: (id: string, at: Date) => `dm_lnk_open:${id}:${at.toISOString()}`,
+  // «Открыли» — не чаще одного на ссылку в минуту: перезагрузки страницы контрагента не засыпают выдавшего.
+  opened: (id: string, at: Date) => `dm_lnk_open:${id}:${at.toISOString().slice(0, 16)}`,
 } as const;
 
 /**

@@ -133,9 +133,10 @@ export interface DashDataState {
 /**
  * Данные дашборда для экрана: грузятся при открытии и при смене `key` (шаблон, параметры); «Обновить
  * данные» — `refresh()`. Ответ старого запроса после нового не показывается; пока грузится новый `key`,
- * на экране — прежние данные (`loading`).
+ * на экране — прежние данные (`loading`). `enabled = false` — запроса нет (например, конструктор Админки
+ * ещё не знает организацию предпросмотра), экран ждёт (`loading`).
  */
-export function useDashData(key: string, fetchPart: DashFetch): DashDataState {
+export function useDashData(key: string, fetchPart: DashFetch, enabled = true): DashDataState {
   const [state, setState] = useState<{
     key: string | null;
     data: DashLoaded | null;
@@ -145,9 +146,11 @@ export function useDashData(key: string, fetchPart: DashFetch): DashDataState {
   const seq = useRef(0);
   const fetchRef = useRef(fetchPart);
   const keyRef = useRef(key);
+  const enabledRef = useRef(enabled);
   useLayoutEffect(() => {
     fetchRef.current = fetchPart;
     keyRef.current = key;
+    enabledRef.current = enabled;
   });
   const apply = useCallback((n: number, k: string, res: DashLoadResult) => {
     if (n !== seq.current) return;
@@ -159,10 +162,12 @@ export function useDashData(key: string, fetchPart: DashFetch): DashDataState {
     setRefreshing(false);
   }, []);
   useEffect(() => {
+    if (!enabled) return;
     const n = ++seq.current;
     void loadDash(fetchRef.current, false).then((res) => apply(n, key, res));
-  }, [key, apply]);
+  }, [key, apply, enabled]);
   const refresh = useCallback(() => {
+    if (!enabledRef.current) return;
     const n = ++seq.current;
     setRefreshing(true);
     void loadDash(fetchRef.current, true).then((res) => apply(n, keyRef.current, res));

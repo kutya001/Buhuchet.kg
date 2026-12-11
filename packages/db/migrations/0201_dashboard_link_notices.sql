@@ -3,7 +3,10 @@
 -- `dm_link` (ссылку закрыли неверные коды, срок через 7 дней, дашборд открыли по ссылке) и имена выдавшего и
 -- отозвавшего для вкладки «Ссылки» Админки; число своих представлений шаблона для подтверждения «Опубликовать
 -- версию N?» (блок 2, пункт 4; прототип `ddDesign`). Блокировки ждём не дольше 10 с (как 0198, 0200):
--- telegram_outbox — смена проверки вида (ACCESS EXCLUSIVE на время проверки строк очереди).
+-- telegram_outbox — смена проверки вида: ACCESS EXCLUSIVE до конца миграции, новая проверка читает все
+-- строки очереди (хранятся 90 дней; оценка — до ~100 тыс. строк, чтение — меньше секунды); отправка
+-- Telegram в это время ждёт. Откат — новой миграцией: удалить строки вида 'dm_link', вернуть проверку без
+-- него и удалить обе функции (DROP FUNCTION); данных других видов миграция не меняет.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_kind_check";--> statement-breakpoint
 ALTER TABLE "telegram_outbox" ADD CONSTRAINT "telegram_outbox_kind_check" CHECK ("telegram_outbox"."kind" in ('reminders', 'task_new', 'task_on_confirm', 'task_confirmed', 'task_rework', 'task_cancelled', 'report_fix', 'code', 'linked', 'relinked', 'unlinked', 'pass_changed', 'pass_reset', 'broadcast', 'lead', 'login_locked', 'alert', 'relink_code', 'page_closed', 'bot_test', 'cp_tg_request', 'task_started', 'task_done', 'bot_ask', 'nudge', 'not_me', 'bot_cmd', 'group', 'cp_file', 'setup_link', 'sub', 'sub_check', 'storage_check', 'dm_token', 'dm_link', 'task_series_end', 'task_series_stop', 'request', 'request_new', 'request_reply'));

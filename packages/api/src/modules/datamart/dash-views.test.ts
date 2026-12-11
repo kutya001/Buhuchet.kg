@@ -329,4 +329,59 @@ describe.skipIf(!databaseAvailable())('Витрина данных: своё п�
         .status,
     ).toBe(403);
   });
+
+  it('Админка: шаблон Админки — данные без организации, отметка черновика; неизвестный шаблон — 404', async () => {
+    const db = f.t.admin.db;
+    const [t] = await db
+      .insert(dmTemplates)
+      .values({
+        code: 'dash-adm',
+        name: 'Шаблон dash-adm',
+        audience: 'admin',
+        module: null,
+        state: 'published',
+        params: [],
+        columns: [col('name'), col('n', 'num', { total: true })],
+      })
+      .returning({ id: dmTemplates.id });
+    await db
+      .insert(dmTemplateSql)
+      .values({ templateId: t!.id, query: "select 'Все'::text as name, 1::int as n" });
+    await db
+      .insert(dmDashboards)
+      .values({ templateId: t!.id, body: dash('Организации', 'n'), number: 1 });
+    const read = async () =>
+      ok(
+        await call('platform-admin', 'POST', '/api/admin/dm/dash/data', {
+          code: 'dash-adm',
+          params: {},
+        }),
+        200,
+        DmDashData,
+      );
+    const first = await read();
+    expect(first.rowCount).toBe(1);
+    expect(first.dash).toMatchObject({ number: 1, own: null, draft: false });
+    // Черновик у Админки: на экране — плашка «Черновик не опубликован», данные — опубликованной версии.
+    await ok(
+      await call('platform-admin', 'PUT', `/api/admin/dm/templates/${t!.id}/dash/draft`, {
+        body: dash('Черновик', 'n'),
+        version: null,
+      }),
+      200,
+      DmAdminDash,
+    );
+    expect((await read()).dash).toMatchObject({ number: 1, draft: true });
+    expect(
+      (
+        await fail(
+          await call('platform-admin', 'POST', '/api/admin/dm/dash/data', {
+            code: 'no-such-template',
+            params: {},
+          }),
+          404,
+        )
+      ).code,
+    ).toBe('dm_template_not_found');
+  });
 });

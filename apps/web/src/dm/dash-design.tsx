@@ -122,8 +122,9 @@ export function DashDesign({ card, onClose }: { card: DmAdminTemplateCard; onClo
       ),
     [card.code, sent, orgId],
   );
+  // Шаблон «Для организаций» — только с организацией предпросмотра: без неё запрос не уходит.
   const live = card.audience !== 'org' || orgId !== null;
-  const st = useDashData(JSON.stringify([card.code, sent, orgId, n, live]), fetchPart);
+  const st = useDashData(JSON.stringify([card.code, sent, orgId, n]), fetchPart, live);
 
   const info = meta.data ?? null;
   const start: Dash = useMemo(() => {

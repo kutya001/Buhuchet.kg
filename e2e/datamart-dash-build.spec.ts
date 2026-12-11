@@ -4,6 +4,7 @@ import {
   expect,
   test,
   type APIRequestContext,
+  type APIResponse,
   type Browser,
   type Page,
 } from '@playwright/test';
@@ -66,29 +67,42 @@ async function orgOf(api: APIRequestContext): Promise<{ id: string; name: string
 async function ownTemplate(admin: APIRequestContext, origin: string, orgId: string) {
   const name = uniqueWord('Дашборд шаблона');
   const code = `e2e-dd-${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;
-  const res = await admin.post('/api/admin/dm/templates', {
-    headers: { origin },
-    data: {
-      name,
-      code,
-      description: null,
-      audience: 'org',
-      module: 'cps',
-      needPermission: null,
-      access: 'selected',
-      orgIds: [orgId],
-      query:
-        "SELECT c.id AS contractor_id, c.name AS cp, 1 AS n FROM contractors c WHERE c.service_status <> 'archived' ORDER BY c.name, c.id",
-      params: [],
-      columns: [
-        { code: 'contractor_id', name: 'Контрагент (для области)', type: 'cp', total: false },
-        { code: 'cp', name: 'Контрагент', type: 'text', total: false },
-        { code: 'n', name: 'Количество', type: 'num', total: true },
-      ],
-      publish: true,
-      checkOrgId: orgId,
-    },
-  });
+  // «Опубликовать» с проверкой выполняет шаблон на месте запуска «Витрины» (`withRunSlot`): места заняты
+  // другими тестами — 429 и ничего не сохранено, тогда спрашиваем снова; любой другой ответ — итог.
+  let res!: APIResponse;
+  const save = () =>
+    admin.post('/api/admin/dm/templates', {
+      headers: { origin },
+      data: {
+        name,
+        code,
+        description: null,
+        audience: 'org',
+        module: 'cps',
+        needPermission: null,
+        access: 'selected',
+        orgIds: [orgId],
+        query:
+          "SELECT c.id AS contractor_id, c.name AS cp, 1 AS n FROM contractors c WHERE c.service_status <> 'archived' ORDER BY c.name, c.id",
+        params: [],
+        columns: [
+          { code: 'contractor_id', name: 'Контрагент (для области)', type: 'cp', total: false },
+          { code: 'cp', name: 'Контрагент', type: 'text', total: false },
+          { code: 'n', name: 'Количество', type: 'num', total: true },
+        ],
+        publish: true,
+        checkOrgId: orgId,
+      },
+    });
+  await expect
+    .poll(
+      async () => {
+        res = await save();
+        return res.status();
+      },
+      { timeout: 30_000 },
+    )
+    .not.toBe(429);
   expect(res.status(), await res.text()).toBe(201);
   const card = (await res.json()) as { id: string; state: string };
   expect(card.state).toBe('published');
@@ -219,6 +233,7 @@ test.describe('Витрина данных: конструктор, своё п�
           name: tx['dm.de.ds.pub_title']!.replace('{n}', '1'),
         });
         const published = answered(adm, `/api/admin/dm/templates/${tpl.id}/dash/publish`, 'POST');
+        await stillElement(ask.getByRole('button', { name: tx['dm.de.ds.publish']! }));
         await ask.getByRole('button', { name: tx['dm.de.ds.publish']! }).click();
         expect((await published).status()).toBe(200);
         await expect(design.locator('[data-dd-design-ver]')).toHaveAttribute(
@@ -227,6 +242,17 @@ test.describe('Витрина данных: конструктор, своё п�
         );
         await design.locator('[data-dd-close]').click();
         await expect(design).toHaveCount(0);
+        // Окно шаблона тоже закрываем и ждём, пока оно снимет свою запись истории: иначе её шаг «Назад»
+        // вернёт страницу после перехода к списку (docs/typical-mistakes.md № 28).
+        await adm.keyboard.press('Escape');
+        await expect(card).toHaveCount(0);
+        await expect
+          .poll(() =>
+            adm.evaluate(
+              () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+            ),
+          )
+          .toBe(false);
       }
 
       // В списке шаблонов — столбец «Дашборд»: «Версия 1» (на телефоне в короткой карточке его нет).
@@ -248,6 +274,28 @@ test.describe('Витрина данных: конструктор, своё п�
       const dash = await showDash(page, tpl.code);
       await expect(dash.locator('[data-dd-kind="card"] .dd-big').first()).toHaveText('3');
       await expect(page.locator('[data-dd-own]')).toHaveCount(0);
+
+      // «В Excel» у элемента (блок 1, пункт 10): файл .xlsx из строк на экране.
+      await dash.locator('[data-ddm]').first().click();
+      const download = page.waitForEvent('download');
+      await page
+        .locator('[data-dd-menu]')
+        .getByRole('menuitem', { name: tx['dm.de.xls']! })
+        .click();
+      expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
+      await expect(page.getByText(tx['dm.de.xls_done']!)).toBeVisible();
+      // «Печать / PDF» — печать браузера (окно печати подменено: в тесте его не закрыть).
+      await page.evaluate(() => {
+        const w = window as unknown as { printed: number };
+        w.printed = 0;
+        window.print = () => {
+          w.printed += 1;
+        };
+      });
+      await dash.locator('[data-dda="print"]').click();
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed))
+        .toBe(1);
 
       if (isMobile) {
         // На телефоне «Изменить» нет (блок 3, пункт 6); своё представление, сохранённое на ПК, видно и
@@ -333,11 +381,13 @@ test.describe('Витрина данных: конструктор, своё п�
       const notify = card.locator('[data-dl-ntf]').getByRole('checkbox');
       await expect(notify).not.toBeChecked();
       const noted = answered(page, `/api/dm/links/${link.id}/notify`, 'POST');
+      await stillElement(notify);
       await notify.click();
       expect((await noted).status()).toBe(200);
       await expect(notify).toBeChecked();
 
       // «Сменить код» с подтверждением → «Новый код»: другой код того же вида.
+      await stillElement(card.locator('[data-dl-card-recode]'));
       await card.locator('[data-dl-card-recode]').click();
       const ask = page.getByRole('dialog', { name: tx['dm.lnk.recode.title']! });
       const recoded = answered(page, `/api/dm/links/${link.id}/code`, 'POST');
@@ -381,6 +431,7 @@ test.describe('Витрина данных: конструктор, своё п�
       await expect(admCard.locator('[data-dl-value]')).toHaveCount(0);
       await expect(admCard.locator('[data-dl-log]')).toContainText(visitorName);
       // «Отозвать» администратором → ссылка больше не действует.
+      await stillElement(admCard.locator('[data-dl-card-revoke]'));
       await admCard.locator('[data-dl-card-revoke]').click();
       const revoke = adm.getByRole('dialog', { name: tx['dm.lnk.revoke.title']! });
       const revoked = answered(adm, `/api/admin/dm/links/${link.id}/revoke`, 'POST');

@@ -728,7 +728,13 @@ function LinkCardDialog({
               {
                 id: 'hidden',
                 label: t('dm.lnk.card.hidden_k'),
-                value: <span className="text-faint">{t('dm.lnk.card.hidden')}</span>,
+                // Организации ссылку и код не отдают, если сотрудник не видит шаблон ссылки
+                // с областью «Все контрагенты» (docs/deviations.md п. О-189).
+                value: (
+                  <span className="text-faint">
+                    {t(side === 'admin' ? 'dm.lnk.card.hidden' : 'dm.lnk.card.hidden_scope')}
+                  </span>
+                ),
                 wide: true,
               },
             ]),

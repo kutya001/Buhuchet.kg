@@ -236,6 +236,43 @@ interface IssueFacts {
  * Шаблоны для ссылки (прототип `dlTpls`): опубликованный, с дашбордом, виден сотруднику с областью «Все
  * контрагенты» по группе прав модуля шаблона (`dmTemplateTokenable`).
  */
+function linkTemplateOpen(
+  t: DmOutputTemplate,
+  sight: Sight,
+  features: Partial<Record<Feature, boolean>>,
+): boolean {
+  return (
+    t.state === 'published' &&
+    dmTemplateTokenable(
+      {
+        audience: 'org',
+        state: t.state,
+        module: isModule(t.module) ? t.module : null,
+        needPermission: t.needPermission,
+        columns: t.columns,
+        code: t.code,
+      },
+      sight.subject,
+      features,
+    )
+  );
+}
+
+/**
+ * Адрес и код уже выданной ссылки (окно ссылки, «Сменить код») — только тому, кто сам мог бы выдать ссылку
+ * к её шаблону: шаблон опубликован и виден ему с областью «Все контрагенты» (как перевыпуск токена, п. Т-25).
+ * Иначе сотрудник с правом «Выдавать ссылки» и областью «Свои» получил бы по чужой ссылке строки всех
+ * контрагентов или модуля, которого ему не видно (docs/deviations.md п. О-189).
+ */
+async function linkSecretOpen(tx: Tx, sight: Sight, templateId: string): Promise<boolean> {
+  const [settings, all] = await Promise.all([
+    orgMenuSettings(tx, sight.orgId),
+    dmOutputTemplates(tx, 'org'),
+  ]);
+  const t = all.find((x) => x.id === templateId);
+  return !!t && linkTemplateOpen(t, sight, settings.features);
+}
+
 async function issueFacts(tx: Tx, sight: Sight, today: IsoDate): Promise<IssueFacts> {
   const [demo, org, settings, all, live] = await Promise.all([
     orgIsDemo(tx, sight.orgId),
@@ -246,23 +283,7 @@ async function issueFacts(tx: Tx, sight: Sight, today: IsoDate): Promise<IssueFa
     dmLiveLinkCount(tx, today),
   ]);
   const features: Partial<Record<Feature, boolean>> = settings.features;
-  const templates = all.filter(
-    (t) =>
-      t.state === 'published' &&
-      t.dash &&
-      dmTemplateTokenable(
-        {
-          audience: 'org',
-          state: t.state,
-          module: isModule(t.module) ? t.module : null,
-          needPermission: t.needPermission,
-          columns: t.columns,
-          code: t.code,
-        },
-        sight.subject,
-        features,
-      ),
-  );
+  const templates = all.filter((t) => t.dash && linkTemplateOpen(t, sight, features));
   const on = org?.dashLinks ?? false;
   return {
     refusal: dmLinkIssueRefusal({
@@ -762,14 +783,18 @@ export function linkOrgHandlers(deps: ApiDeps) {
     const tr = await texts();
     const box = secretBox(deps.config.CRON_SECRET, DM_LINK_BOX);
     const me = c.get('session')!.userId;
+    const sight = sightOf(c);
     const out = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
       const [found] = await linkRows(tx, now, tr, id);
       if (!found) return null;
-      const org = await dmLinkOrgFacts(tx, null);
+      const [org, open] = await Promise.all([
+        dmLinkOrgFacts(tx, null),
+        linkSecretOpen(tx, sight, found.list.templateId),
+      ]);
       return cardOf(tx, {
         id,
         row: found,
-        box,
+        box: open ? box : null,
         baseUrl: deps.config.APP_BASE_URL,
         me,
         off: !(org?.dashLinks ?? false),
@@ -793,6 +818,10 @@ export function linkOrgHandlers(deps: ApiDeps) {
       await lockDmLinks(tx, sight.orgId);
       const [before] = await linkRows(tx, now, tr, id);
       if (!before) return apiFail(404, 'dm_link_not_found', tr('err.dm_link_not_found'));
+      // Новый код получает в ответе тот, кто меняет: только тот, кто видит шаблон ссылки целиком (п. О-189).
+      if (!(await linkSecretOpen(tx, sight, before.list.templateId))) {
+        apiFail(403, 'dm_link_scope', tr('err.dm_link_scope'));
+      }
       const facts = await dmLinkCardFacts(tx, id);
       const slug = facts ? box.open(facts.slugEnc) : null;
       if (!slug) apiFail(409, 'dm_link_dead', tr('err.dm_link_dead'));

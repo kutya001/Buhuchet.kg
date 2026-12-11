@@ -167,6 +167,10 @@ export const DATAMART_LINKS_TEXTS = {
   'dm.lnk.card.code_at': { ru: 'с {at}', section: S },
   'dm.lnk.card.hidden_k': { ru: 'Ссылка и код', section: S },
   'dm.lnk.card.hidden': { ru: 'видны только организации', section: S },
+  'dm.lnk.card.hidden_scope': {
+    ru: 'видны тому, кто видит шаблон ссылки с областью «Все контрагенты»',
+    section: S,
+  },
   'dm.lnk.card.cp': { ru: 'Контрагент', section: S },
   'dm.lnk.card.cp_hint': { ru: 'только его строки, снять нельзя', section: S },
   'dm.lnk.card.params': { ru: 'Параметры', section: S },
