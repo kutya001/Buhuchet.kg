@@ -29,6 +29,9 @@ export const gdrivePickerRoute = createRoute({
 });
 
 export function gdrivePickerHandler(deps: ApiDeps): RouteHandler<typeof gdrivePickerRoute, AppEnv> {
+  // Ключи вписаны, а кнопки нет — один раз за жизнь процесса в журнал, какие не заданы или не того
+  // вида (только имена, без значений): иначе на стенде не понять, почему кнопка не появилась.
+  let logged = false;
   return (c) => {
     const {
       GOOGLE_PICKER_CLIENT_ID: clientId,
@@ -36,11 +39,10 @@ export function gdrivePickerHandler(deps: ApiDeps): RouteHandler<typeof gdrivePi
       GOOGLE_PICKER_APP_ID: appId,
     } = deps.config;
     const picker = clientId && apiKey && appId ? { clientId, apiKey, appId } : null;
-    // Ключи вписаны, а кнопки нет — в журнал, какие не заданы или не того вида (только имена, без
-    // значений): иначе на стенде не понять, почему кнопка не появилась.
-    if (!picker) {
+    if (!picker && !logged) {
+      logged = true;
       const issues = googlePickerEnvIssues();
-      if (issues.some((i) => i.problem === 'format') || issues.length < 3) {
+      if (issues.length < 3 || issues.some((i) => i.problem === 'format')) {
         deps.logger.warn({ gdrive: issues }, 'gdrive keys not usable');
       }
     }
