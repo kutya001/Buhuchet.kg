@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { uniqueInn } from './admin';
+import { stillElement } from './helpers';
 import { orgWithTypes } from './orgs';
 import { assign, reportsOf } from './reports';
 
@@ -32,16 +33,27 @@ async function openPick(page: Page): Promise<Locator> {
   await button.click();
   const dialog = page.getByRole('dialog', { name: 'Подбор отчётов' });
   await expect(dialog.locator('[data-pick-row]').first()).toBeVisible();
+  // На телефоне окно выезжает шторкой: нажатие во время переезда теряется (docs/typical-mistakes.md № 34).
+  await stillElement(dialog);
   return dialog;
+}
+
+/** Вкладка окна: окно стоит на месте, нажатие, вкладка выбрана (№ 34). */
+async function pickTab(dialog: Locator, name: string) {
+  await stillElement(dialog);
+  const tab = dialog.getByRole('button', { name, exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-pressed', 'true');
 }
 
 /** «Льготы и особые статусы»: отметить статусы по названию и применить. */
 async function pickBenefits(page: Page, names: string[], tab: 'Подходят по ГКЭД' | 'Все') {
   await page.getByRole('button', { name: 'Льготы и статусы' }).click();
   const dialog = page.getByRole('dialog', { name: 'Льготы и особые статусы' });
-  await dialog.getByRole('button', { name: tab, exact: true }).click();
+  await pickTab(dialog, tab);
   for (const name of names) {
     const row = dialog.locator('[data-benefit-row]').filter({ hasText: name });
+    await expect(row).toBeVisible();
     if (tab === 'Подходят по ГКЭД') await expect(row).toContainText('по ГКЭД');
     await row.getByRole('checkbox', { name, exact: true }).check();
   }
@@ -77,7 +89,7 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
     await expect(row(dialog, 'endo')).toHaveCount(0);
     await expect(dialog.locator('[data-pick-sum]')).toContainText('Выбрано: 3 · новых 3');
 
-    await dialog.getByRole('button', { name: 'Все', exact: true }).click();
+    await pickTab(dialog, 'Все');
     await expect(row(dialog, 'endo')).toContainText('Не нужен по статусу «Резидент ПКИ»');
     await expect(box(dialog, 'endo')).not.toBeChecked();
     await expect(row(dialog, 'nds')).toContainText('Не подходит к режиму «Единый налог»');
@@ -190,7 +202,7 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
     await page.locator('[data-draft="taxOfficeCode"]').selectOption('ugns-large');
     await page.getByRole('button', { name: 'Льготы и статусы' }).click();
     const dialog = page.getByRole('dialog', { name: 'Льготы и особые статусы' });
-    await dialog.getByRole('button', { name: 'Все', exact: true }).click();
+    await pickTab(dialog, 'Все');
     const big = dialog
       .locator('[data-benefit-row]')
       .filter({ hasText: 'Крупный налогоплательщик' });
@@ -226,7 +238,7 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
     await expect(dialog).toBeHidden();
 
     const pick = await openPick(page);
-    await pick.getByRole('button', { name: 'Все', exact: true }).click();
+    await pickTab(pick, 'Все');
     await expect(box(pick, 'utlq')).toBeChecked();
     await expect(box(pick, 'utli')).not.toBeChecked();
     await expect(box(pick, 'nds')).toBeChecked();
