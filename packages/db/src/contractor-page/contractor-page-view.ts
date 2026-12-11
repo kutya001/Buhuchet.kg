@@ -38,6 +38,7 @@ import {
   reports,
   roles,
 } from '../schema';
+import { placeAreaOf } from '../reports/place-title';
 import { phoneCodeList } from '../staff/staff';
 
 /*
@@ -183,6 +184,8 @@ export interface PageReportRecord {
   submittedOn: IsoDate | null;
   amount: Tyiyn | null;
   paid: Tyiyn;
+  /** Район места учёта у отчёта дополнительного места (доработки 11.12.2026, места учёта, П6); основное — null. */
+  area: string | null;
 }
 
 export interface PageReportTypeRecord {
@@ -224,6 +227,7 @@ export async function pageReports(
       submittedOn: reports.submittedOn,
       amount: reports.amount,
       paid: reports.paid,
+      area: placeAreaOf(),
     })
     .from(reports)
     .where(

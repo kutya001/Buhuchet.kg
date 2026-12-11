@@ -8,6 +8,7 @@ import {
 import { and, asc, eq, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Db, Tx } from '../client';
 import { contractors, employees, reports, reportTypes } from '../schema';
+import { titleWithPlace } from '../reports/place-title';
 
 /*
  * Меню команд бота (поток Т, задача Т5; миграции 0136–0137, прототип v102 modules/tg-menu.js): «Сегодня»,
@@ -90,7 +91,7 @@ const REPORT_COLUMNS = {
   id: reports.id,
   contractorId: reports.contractorId,
   contractorName: contractors.name,
-  typeShort: reportTypes.shortName,
+  typeShort: titleWithPlace(reportTypes.shortName),
   period: reports.period,
   periodStart: reports.periodStart,
   eventDate: reports.eventDate,

@@ -41,6 +41,8 @@ import {
   ContractorOneOffError,
   createDueReports,
   createMonthReports,
+  deleteDroppableReports,
+  droppableReportIds,
 } from '../reports/reports';
 import { assignments, contractors, contractorTariffs, reports } from '../schema';
 import {
@@ -301,7 +303,7 @@ async function lockServiceReports(tx: Tx, contractorId: string) {
 }
 
 /** Сменить статус отчётов системой с записью «Истории статусов». */
-async function setReportStatuses(
+export async function setReportStatuses(
   tx: Tx,
   rows: readonly { id: string; status: ReportStatus }[],
   to: ReportStatus,
@@ -393,6 +395,10 @@ export interface FeeOffReportsEffect {
   restored: number;
   /** Какие отчёты стали «Не требуется», по порядку периодов. */
   offIds: string[];
+  /** Удалённые отчёты «К сдаче» без движения (галочка «Удалить уже созданные отчёты»). */
+  deletedIds?: string[];
+  /** Сколько отчётов месяца можно было бы удалить (для окна до «Сохранить»). */
+  droppable?: number;
 }
 
 /**
@@ -407,9 +413,20 @@ export async function applyFeeOffToReports(
   tx: Tx,
   contractorId: string,
   changes: readonly { month: YearMonth; on: boolean }[],
-  context: { today: IsoDate; texts: { off: string; back: string } },
+  context: {
+    today: IsoDate;
+    texts: { off: string; back: string };
+    /**
+     * Галочки окна (доработки 11.12.2026, отчёты месяца без обслуживания, П1–П3): `reports: false` — отчёты
+     * отмеченных месяцев не трогаются; `drop` — без движения удаляются (правило `pkDropOk` в момент сохранения).
+     */
+    reports?: boolean;
+    drop?: boolean;
+  },
 ): Promise<FeeOffReportsEffect> {
-  if (changes.length === 0) return { notRequired: 0, restored: 0, offIds: [] };
+  // Снята «Не создавать отчёты за этот месяц» — отчёты новых отметок не трогаются, снятие отметки — как раньше.
+  const list = context.reports === false ? changes.filter((c) => !c.on) : changes;
+  if (list.length === 0) return { notRequired: 0, restored: 0, offIds: [], deletedIds: [] };
   const periods = (await reportPeriodsOf(tx, [contractorId])).get(contractorId) ?? [];
   const rows = await lockServiceReports(tx, contractorId);
   type Hit = { r: (typeof rows)[number]; month: YearMonth };
@@ -429,7 +446,7 @@ export async function applyFeeOffToReports(
       assigned: r.assigned,
     };
     // Первый месяц правки, который задевает отчёт: причина «<месяц> без обслуживания» — с ним.
-    for (const ch of changes) {
+    for (const ch of list) {
       const next = reportAfterFeeOff(report, ch.month, ch.on, periods);
       if (next === 'not_required') off.push({ r, month: ch.month });
       else if (next === 'to_submit') on.push({ r, month: ch.month });
@@ -437,6 +454,32 @@ export async function applyFeeOffToReports(
     }
   }
   const reason = (text: string, month: YearMonth) => formatText(text, { month: monthLabel(month) });
+  // Удаление проверяется в момент сохранения (строки уже взяты FOR UPDATE): с движением — «Не требуется».
+  const canDrop = await droppableReportIds(
+    tx,
+    off.map((x) => x.r.id),
+  );
+  const deletedIds = context.drop
+    ? await deleteDroppableReports(
+        tx,
+        off.filter((x) => canDrop.has(x.r.id)).map((x) => x.r.id),
+      )
+    : [];
+  // Удалённый отчёт — в историю контрагента с причиной «<месяц> без обслуживания», как снятие вида (v193).
+  const offMonth = new Map(off.map((x) => [x.r.id, x.month]));
+  if (deletedIds.length)
+    await writeHistory(
+      tx,
+      ...deletedIds.map((id) => ({
+        entity: 'report' as const,
+        entityId: id,
+        action: 'delete' as const,
+        reason: reason(context.texts.off, offMonth.get(id)!),
+        contractorId,
+      })),
+    );
+  const deleted = new Set(deletedIds);
+  off.splice(0, off.length, ...off.filter((x) => !deleted.has(x.r.id)));
   for (const x of off)
     await setReportStatuses(
       tx,
@@ -447,12 +490,18 @@ export async function applyFeeOffToReports(
     );
   for (const x of on)
     await setReportStatuses(tx, [x.r], 'todo', reason(context.texts.back, x.month), null);
-  const back = changes.filter((c) => !c.on).map((c) => c.month);
+  const back = list.filter((c) => !c.on).map((c) => c.month);
   const created = back.length
     ? (await createMonthReports(tx, { contractorId, months: back, today: context.today })) +
       (await createDueReports(tx, { today: context.today, contractorIds: [contractorId] }))
     : 0;
-  return { notRequired: off.length, restored: on.length + created, offIds: off.map((x) => x.r.id) };
+  return {
+    notRequired: off.length,
+    restored: on.length + created,
+    offIds: off.map((x) => x.r.id),
+    deletedIds,
+    droppable: canDrop.size,
+  };
 }
 
 /** Причина смены статуса контрагента в «Истории статусов». */

@@ -1786,6 +1786,30 @@ const noMovementSql = sql<boolean>`(${reports.submittedOn} is null and ${reports
  */
 const droppableSql = sql<boolean>`(${reports.status} = 'todo' and ${reports.revision} = 0 and ${noMovementSql})`;
 
+/** Какие из отчётов `ids` можно удалить по правилу `pkDropOk` сейчас (строки взяты FOR UPDATE вызывающим). */
+export async function droppableReportIds(tx: Tx, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await tx
+    .select({ id: reports.id })
+    .from(reports)
+    .where(and(inArray(reports.id, [...ids]), eq(reports.superseded, false), droppableSql));
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * Удалить отчёты `ids`, которые отвечают правилу `pkDropOk` в момент удаления (месяц без обслуживания с галочкой
+ * «Удалить уже созданные отчёты», доработки 11.12.2026, отчёты месяца без обслуживания, П3); журнал сроков
+ * уходит вместе с отчётом. Возвращает удалённые.
+ */
+export async function deleteDroppableReports(tx: Tx, ids: readonly string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const gone = await tx
+    .delete(reports)
+    .where(and(inArray(reports.id, [...ids]), eq(reports.superseded, false), droppableSql))
+    .returning({ id: reports.id });
+  return gone.map((r) => r.id);
+}
+
 /**
  * Несданные отчёты снимаемых видов (прототип `pkDropCalc`): не заменённые уточнённым, «К сдаче», «В работе»,
  * «Требует исправления». Граница «текущий и будущие / прошлые» — начало периода вида, в который попадает

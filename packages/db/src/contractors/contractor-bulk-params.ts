@@ -294,7 +294,12 @@ export async function applyBulkParams(
       await markFeeOff(
         tx,
         c.id,
-        { months: [values.off], reason: fee.reason },
+        {
+          months: [{ month: values.off.month, on: values.off.on }],
+          reason: fee.reason,
+          reports: values.off.reports,
+          drop: values.off.drop,
+        },
         { ...ctx, texts: fee.offTexts },
       );
     }

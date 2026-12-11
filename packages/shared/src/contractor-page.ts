@@ -184,6 +184,8 @@ export type PageFile = z.infer<typeof PageFile>;
 export const PageReport = z.object({
   id: Uuid,
   type: z.string(),
+  /** Район места учёта у отчёта дополнительного места (доработки 11.12.2026, места учёта, П6). */
+  place: z.string().nullable().optional(),
   period: z.string(),
   due: IsoDate,
   status: z.enum(PAGE_REPORT_STATUSES),

@@ -273,6 +273,52 @@ export const ContractorGkedNotes = z.object({
 });
 export type ContractorGkedNotes = z.infer<typeof ContractorGkedNotes>;
 
+/**
+ * Место учёта контрагента (доработки 11.12.2026, места учёта, П1; прототип v208 `plKv`): УГНС, район для метки
+ * отчёта, название, «с» и «по» месяц, виды и их короткие названия («Сдаёт здесь: …»), закрыто ли.
+ */
+export const ContractorPlace = z.object({
+  id: Uuid,
+  taxOffice: Named,
+  area: z.string(),
+  name: z.string(),
+  from: YearMonth,
+  to: YearMonth.nullable(),
+  types: z.array(z.string()),
+  typesText: z.string(),
+  closed: z.boolean(),
+  version: RecordVersion,
+});
+export type ContractorPlace = z.infer<typeof ContractorPlace>;
+
+/** Назначенный вид, который сдаётся по месту учёта: галочка окна места (`yes` — стоит сразу). */
+export const ContractorPlaceType = z.object({
+  code: z.string(),
+  name: z.string(),
+  short: z.string(),
+  byPlace: z.enum(['yes', 'opt']),
+});
+export type ContractorPlaceType = z.infer<typeof ContractorPlaceType>;
+
+/** «Сохранить» в окне места учёта; у правки — версия места. */
+export const SaveContractorPlaceRequest = z.object({
+  taxOffice: z.string().max(100),
+  name: z.string().max(200),
+  from: YearMonth,
+  to: YearMonth.nullable(),
+  types: z.array(z.string().max(40)).max(60),
+  version: RecordVersion.optional(),
+});
+export type SaveContractorPlaceRequest = z.infer<typeof SaveContractorPlaceRequest>;
+
+/** Ответ: сколько отчётов места создано и сколько получили «Не требуется». */
+export const ContractorPlaceSaved = z.object({
+  placeId: Uuid,
+  created: z.number().int().nonnegative(),
+  notRequired: z.number().int().nonnegative(),
+});
+export type ContractorPlaceSaved = z.infer<typeof ContractorPlaceSaved>;
+
 /** Карточка контрагента (прототип modules/contractor-card.js, вкладка «Основное»). */
 export const Contractor = z.object({
   id: Uuid,
@@ -339,6 +385,10 @@ export const Contractor = z.object({
   overdue: z.number().int().nonnegative(),
   /** Есть отчёты: «Удалить» недоступно, только «В архив». */
   hasReports: z.boolean(),
+  /** Дополнительные места учёта (основное — `taxOffice`); нет — пустой список. */
+  places: z.array(ContractorPlace).optional(),
+  /** Назначенные виды, которые сдаются по месту учёта (окно места). */
+  placeTypes: z.array(ContractorPlaceType).optional(),
   audit: RecordAudit,
   version: RecordVersion,
 });
@@ -588,7 +638,15 @@ export const CpBulkParamsRequest = z
           .optional(),
         first: z.enum(FIRST_MONTH_MODES).optional(),
         fday: z.number().int().min(FEE_DAY_MIN).max(FEE_DAY_MAX).optional(),
-        off: z.strictObject({ month: ParamMonth, on: z.boolean() }).optional(),
+        // Галочки «Отчёты этого месяца» (доработки 11.12.2026, П1–П3; прототип v209 `cpFeeDefs.off`).
+        off: z
+          .strictObject({
+            month: ParamMonth,
+            on: z.boolean(),
+            reports: z.boolean().optional(),
+            drop: z.boolean().optional(),
+          })
+          .optional(),
         own: z.strictObject({ month: ParamMonth, amount: ParamAmount.nullable() }).optional(),
       })
       .refine((v) => Object.values(v).some((x) => x !== undefined), 'Выберите, что изменить'),

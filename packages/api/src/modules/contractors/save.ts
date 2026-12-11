@@ -9,6 +9,7 @@ import {
   findContractorByInn,
   getContractor,
   lockContractor,
+  placesOf,
   orgMenuSettings,
   pendingRegdocs,
   readContractorFields,
@@ -32,6 +33,7 @@ import {
   monthLabel,
   RD_MAX_BYTES,
   startDateProblem,
+  placeClosed,
   type AccessSubject,
   type IsoDate,
   type Translate,
@@ -102,6 +104,7 @@ export async function savedOut(
     ...(await contractorOut(tx, r!, {
       fee: await feeVisible(tx, options.orgId, options.subject),
       t: options.t,
+      today: options.today,
     })),
     notices: options.notices,
     redued: options.redued ?? 0,
@@ -431,7 +434,7 @@ export const updateContractorRoute = createRoute({
     },
     400: {
       description:
-        'Неверные данные, отключённые значения справочников, запрет режима по ГКЭД или нужен ответ на вопрос о праве на режим',
+        'Неверные данные, отключённые значения справочников, запрет режима по ГКЭД, нужен ответ на вопрос о праве на режим или основное УГНС — район действующего места учёта',
       content: error,
     },
     401: { description: 'Нет входа', content: error },
@@ -556,6 +559,15 @@ export function updateContractorHandler(
           activeReportTypes(tx, id),
         ]);
         if (patch.gkedExtra) next.gkedExtra = [...new Set(patch.gkedExtra)];
+        // Основное УГНС — не район действующего места учёта (доработки 11.12.2026, места учёта, П1).
+        if (next.taxOfficeCode && next.taxOfficeCode !== before.taxOfficeCode) {
+          const open = (await placesOf(tx, [id])).get(id) ?? [];
+          if (open.some((p) => p.taxOffice === next.taxOfficeCode && !placeClosed(p, today))) {
+            apiFail(400, 'place_office_main', t('err.place_office_main'), {
+              field: 'taxOfficeCode',
+            });
+          }
+        }
         // Статус СПиНО ставит тариф, а не окно «Льготы и особые статусы»: до решения о тарифе — как был.
         if (patch.benefits) {
           next.benefits = withSocfundStatus(

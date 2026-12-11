@@ -707,6 +707,9 @@ function EditContractorForm({
               offices={dicts.offices}
               value={d.taxOfficeCode}
               current={initial.taxOfficeCode}
+              exclude={
+                new Set((c.places ?? []).filter((p) => !p.closed).map((p) => p.taxOffice.code))
+              }
               onChange={(code) => {
                 const r = changeOffice(catalog, d.benefits, d.taxOfficeCode, code, t);
                 set({ taxOfficeCode: code, benefits: r.benefits });

@@ -119,6 +119,9 @@ export interface FeeDraft {
   only: boolean;
   fromStart: boolean;
   offMonth: string;
+  /** Галочки «Не создавать отчёты за этот месяц» и «Удалить уже созданные отчёты без движения» (v209). */
+  offRep: boolean;
+  offDel: boolean;
   ownMonth: string;
   ownAmount: string;
 }
@@ -132,6 +135,8 @@ export const emptyFeeDraft = (current: YearMonth): FeeDraft => ({
   only: true,
   fromStart: false,
   offMonth: current,
+  offRep: true,
+  offDel: false,
   ownMonth: current,
   ownAmount: '',
 });
@@ -224,12 +229,26 @@ function feeValue(out: CpParamValues, p: CpParam, v: string, fee: FeeDraft) {
   } else if (p === 'first')
     out.first = v === 'prorate' ? 'prorate' : v === 'next' ? 'next' : 'full';
   else if (p === 'fday') out.fday = Number(v);
-  else if (p === 'off' && isMonth(fee.offMonth)) out.off = { month: fee.offMonth, on: v === 'on' };
+  else if (p === 'off' && isMonth(fee.offMonth))
+    out.off =
+      v === 'on'
+        ? { month: fee.offMonth, on: true, reports: fee.offRep, drop: fee.offRep && fee.offDel }
+        : { month: fee.offMonth, on: false };
   else if (p === 'own' && isMonth(fee.ownMonth)) {
     const amount = v === 'set' ? parseSom(fee.ownAmount) : null;
     if (v === 'rate') out.own = { month: fee.ownMonth, amount: null };
     else if (amount !== null && amount >= 0) out.own = { month: fee.ownMonth, amount };
   }
+}
+
+/**
+ * Подпись галочек «Отчёты этого месяца» у «Месяц без обслуживания» (прототип v209 `cpFeeDefs.off.vTxt`):
+ * «, отчёты создаются» или «, созданные отчёты без движения удаляются».
+ */
+function offRepSuffix(t: Translate, off: NonNullable<CpParamValues['off']>): string {
+  if (!off.on) return '';
+  if (off.reports === false) return t('cp.params.off.rep_txt');
+  return off.drop ? t('cp.params.off.del_txt') : '';
 }
 
 /** Есть ли в окне поле «Причина» (прототип: `act.some(d => d.why)`). */
@@ -309,7 +328,10 @@ export function paramValueText(
   const opt = PARAM_OPTIONS[p].find(([x]) => x === v);
   const optText = opt ? t(opt[1]) : v;
   if (p === 'off' && values.off)
-    return t('cp.params.opt_value', { opt: optText, text: monthLabel(values.off.month) });
+    return t('cp.params.opt_value', {
+      opt: optText,
+      text: monthLabel(values.off.month) + offRepSuffix(t, values.off),
+    });
   if (p === 'own' && values.own) {
     const month = monthLabel(values.own.month);
     return t('cp.params.opt_value', {
@@ -360,7 +382,7 @@ export function rowLines(
         'off',
         t(values.off.on ? 'cp.params.row.off_on' : 'cp.params.row.off_off', {
           month: monthLabel(values.off.month),
-        }),
+        }) + offRepSuffix(t, values.off),
       ),
     );
   if (has('own') && values.own)

@@ -71,17 +71,24 @@ export function OfficeSelect({
   offices,
   value,
   current = '',
+  exclude,
   onChange,
 }: {
   id: string;
   offices: readonly TaxOffice[];
   value: string;
   current?: string;
+  /**
+   * Районы действующих мест учёта (доработки 11.12.2026, места учёта, П1; прототип v209): в списке их нет, под
+   * полем — подсказка.
+   */
+  exclude?: ReadonlySet<string>;
   onChange: (code: string) => void;
 }) {
   const t = useT();
+  const hide = exclude?.size ? exclude : null;
   return (
-    <Field id={id} label={t('cp.form.office')}>
+    <Field id={id} label={t('cp.form.office')} hint={hide ? t('cp.pl.form_hint') : undefined}>
       {(control) => (
         <select
           {...control}
@@ -91,11 +98,13 @@ export function OfficeSelect({
           onChange={(e) => onChange(e.target.value)}
         >
           <option value="">{t('cp.form.not_set')}</option>
-          {shown(offices, current || value).map((o) => (
-            <option key={o.code} value={o.code}>
-              {o.gnsCode ? `${o.gnsCode} · ${o.name}` : o.name}
-            </option>
-          ))}
+          {shown(offices, current || value)
+            .filter((o) => !hide?.has(o.code) || o.code === value)
+            .map((o) => (
+              <option key={o.code} value={o.code}>
+                {o.gnsCode ? `${o.gnsCode} · ${o.name}` : o.name}
+              </option>
+            ))}
         </select>
       )}
     </Field>

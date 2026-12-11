@@ -24,6 +24,7 @@ import {
   taxOffices,
   taxRegimes,
 } from '../schema';
+import { titleWithPlace } from '../reports/place-title';
 
 /**
  * История контрагента для вкладки «История» карточки (ТЗ «История изменений»; прототип
@@ -154,7 +155,7 @@ async function subjectsOf(
       ? tx
           .select({
             id: reports.id,
-            short: reportTypes.shortName,
+            short: titleWithPlace(reportTypes.shortName),
             period: reports.period,
             start: reports.periodStart,
             event: reports.eventDate,

@@ -281,6 +281,8 @@ export const ReportRow = z.object({
     responsibleId: Uuid.nullable(),
   }),
   taxOffice: z.string().nullable(),
+  /** Место учёта дополнительного места: метка района у вида (доработки 11.12.2026, места учёта, П4). */
+  place: z.object({ id: Uuid, area: z.string(), name: z.string() }).nullable().optional(),
   type: z.object({ code: z.string(), name: z.string(), shortName: z.string() }),
   act: z.enum(REPORT_ACTS),
   rate: z.string().nullable(),

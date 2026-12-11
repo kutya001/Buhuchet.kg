@@ -389,6 +389,36 @@ export const FEE_TEXTS = {
   'fee.off.report_off': { ru: '{month} без обслуживания', section: S },
   'fee.off.report_back': { ru: '{month} снова с обслуживанием', section: S },
   'fee.off.task_off': { ru: '{month} без обслуживания', section: S },
+  // Галочки «Отчёты этого месяца» (доработки 11.12.2026, отчёты месяца без обслуживания, П1–П3; v209 `feeOffBox`).
+  'fee.off.rep.title': { ru: 'Отчёты этого месяца', section: S },
+  'fee.off.rep.skip': { ru: 'Не создавать отчёты за этот месяц', section: S },
+  'fee.off.rep.del': { ru: 'Удалить уже созданные отчёты: {n}', section: S },
+  'fee.off.rep.del_hint': {
+    ru: 'Удалённые отчёты вернуть нельзя. «Вернуть обслуживание за этот месяц» создаст отчёты месяца заново, пустыми.',
+    section: S,
+  },
+  'fee.off.rep.del_none': { ru: 'Созданных отчётов, которые можно удалить, нет', section: S },
+  'fee.off.rep.on_hint': {
+    ru: 'Отчёты месяца создаются и сдаются как обычно; нет только начисления за обслуживание.',
+    section: S,
+  },
+  'fee.off.note_deleted': { ru: 'Отчётов будет удалено:', section: S },
+  'fee.off.note_created': { ru: 'Отчёты месяца создаются как обычно;', section: S },
+  'fee.off.done_del': { ru: 'удалено отчётов «К сдаче»: {n}', section: S },
+  'fee.off.done_rep': { ru: 'отчёты создаются', section: S },
+  'fee.offs.changed_n': { ru: 'Меняется месяцев: {n}.', section: S },
+  'fee.offs.rep_del': {
+    ru: 'Отчёты: без движения удаляются, остальные — «Не требуется»; регулярные задачи отменяются.',
+    section: S,
+  },
+  'fee.offs.rep_na': {
+    ru: 'Отчёты: «Не требуется»; регулярные задачи отменяются.',
+    section: S,
+  },
+  'fee.offs.rep_on': {
+    ru: 'Отчёты: создаются как обычно; регулярные задачи отменяются.',
+    section: S,
+  },
   'fee.offs.note': {
     ru: 'Отмеченный месяц — без начисления, отчётов и задач этого месяца; статус контрагента остаётся «Обслуживается». Месяцы могут идти не подряд.',
     section: S,
@@ -417,7 +447,9 @@ export const FEE_TEXTS = {
   'fee.hist.back_one': { ru: '{month} — обслуживание возвращено', section: S },
   'fee.hist.off_list': { ru: 'Без обслуживания: {months}', section: S },
   'fee.hist.back_list': { ru: 'Обслуживание возвращено: {months}', section: S },
+  'fee.hist.off_del': { ru: 'удалено отчётов «К сдаче»: {n}', section: S },
   'fee.hist.off_na': { ru: 'отчётов «Не требуется»: {n}', section: S },
+  'fee.hist.off_rep': { ru: 'отчёты создаются', section: S },
   'fee.hist.off_tasks': { ru: 'задач отменено: {n}', section: S },
   'fee.hist.off_back': { ru: 'отчётов снова к сдаче: {n}', section: S },
   'fee.hist.own_set': { ru: 'Своя сумма за {month}: {amount} (по ставке {rate})', section: S },

@@ -90,6 +90,10 @@ function periodText(
  */
 const lowerFirst = (text: string) => text.replace(/^[А-ЯЁ]/, (x) => x.toLowerCase());
 
+/** Название вида с районом места учёта (доработки 11.12.2026, места учёта, П6; прототип `repTitle`). */
+const withArea = (name: string, area: string | null | undefined) =>
+  area ? `${name} · ${area}` : name;
+
 export async function contractorPageBody(
   tx: Tx,
   o: {
@@ -180,7 +184,7 @@ export async function contractorPageBody(
         return {
           id,
           // Полное название вида (прототип v135 `T[r.t].name`).
-          type: typeOf.get(r.typeCode)?.name ?? r.typeShort,
+          type: withArea(typeOf.get(r.typeCode)?.name ?? r.typeShort, r.area),
           period: periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate }, t),
           left: (r.sum ?? 0) - r.paid,
           payDue: r.payDue,
@@ -304,7 +308,7 @@ export async function contractorPageBody(
             next: next
               ? {
                   due: next.r.dueDate,
-                  type: next.type?.name ?? next.r.typeCode,
+                  type: withArea(next.type?.name ?? next.r.typeCode, next.r.area),
                   period: next.period,
                 }
               : null,
@@ -337,6 +341,7 @@ export async function contractorPageBody(
             items: rows.map((x) => ({
               id: x.r.id,
               type: x.r.typeCode,
+              place: x.r.area,
               period: x.period,
               due: x.r.dueDate,
               status: x.r.status,
@@ -406,6 +411,7 @@ type PageRow = {
     period: 'M' | 'Q' | 'H' | 'Y';
     periodStart: IsoDate;
     eventDate: IsoDate | null;
+    area: string | null;
   };
   type?: { name: string } | undefined;
   got: number;
@@ -449,7 +455,7 @@ function monthsPay(
           const x = byId.get(row.id)!;
           return {
             ...row,
-            type: x.type?.name ?? x.r.typeCode,
+            type: withArea(x.type?.name ?? x.r.typeCode, x.r.area),
             period: periodLabel(
               { period: x.r.period, start: x.r.periodStart, event: x.r.eventDate },
               t,

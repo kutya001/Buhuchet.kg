@@ -72,7 +72,11 @@ export function getContractorHandler(
     const body = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
       const r = await getContractor(tx, id, { scope: scopeSqlOf(subject), today: todayOf(deps) });
       if (!r) notFound();
-      return contractorOut(tx, r, { fee: await feeVisible(tx, orgContextOf(c).orgId, subject), t });
+      return contractorOut(tx, r, {
+        fee: await feeVisible(tx, orgContextOf(c).orgId, subject),
+        t,
+        today: todayOf(deps),
+      });
     });
     return c.json(body, 200);
   };

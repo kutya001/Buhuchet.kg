@@ -85,9 +85,11 @@ export const feeOffPreviewQuery = (id: string, months: FeeOffRequest['months']) 
   queryOptions({
     queryKey: ['fees', 'off-preview', id, JSON.stringify(months)],
     queryFn: async () => {
+      // С «удалить» (доработки 11.12.2026, П3): `deleted` — сколько отчётов без движения можно удалить
+      // галочкой, `notRequired` — остальные; без галочки «Не требуется» получат и те, и другие.
       const res = await api.api.contractors[':id']['fee-off'].$post({
         param: { id },
-        json: { months, preview: true },
+        json: { months, preview: true, reports: true, drop: true },
       });
       if (!res.ok) throw await apiFailure(res);
       return FeeOffSaved.parse(await res.json());

@@ -497,7 +497,11 @@ export function reportShortCard(
     const overdue = payOnly ? r.payOverdue : r.overdue;
     const parts: ReactNode[] = [];
     if (visible.has('type') && o.title !== 'type')
-      parts.push(<span key="type">{r.type.shortName}</span>);
+      parts.push(
+        <span key="type">
+          {r.place ? `${r.type.shortName} · ${r.place.area}` : r.type.shortName}
+        </span>,
+      );
     if (visible.has('period') && r.periodLabel)
       parts.push(<span key="period">{r.periodLabel}</span>);
     if (visible.has('due') && due)
@@ -694,7 +698,15 @@ export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn
       text: (r) => r.type.shortName,
       cell: (r) => (
         <span className="inline-flex flex-wrap items-center gap-1">
-          <span title={r.type.name}>{r.type.shortName}</span>
+          <span title={r.place ? `${r.type.name} · ${r.place.area}` : r.type.name}>
+            {r.type.shortName}
+          </span>
+          {/* Метка района у отчёта дополнительного места (доработки 11.12.2026, места учёта, П4). */}
+          {r.place ? (
+            <span data-report-place="">
+              <Tag title={t('rep.card.place')}>{r.place.area}</Tag>
+            </span>
+          ) : null}
           {r.revision ? <Tag tone="info">{t('report.revision.tag', { n: r.revision })}</Tag> : null}
           {o.phone ? <ActPill act={r.act} label={t(`report.act.${r.act}`)} /> : null}
         </span>

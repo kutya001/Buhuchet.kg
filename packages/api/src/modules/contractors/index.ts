@@ -27,6 +27,7 @@ import {
 } from './card';
 import { contractorHistoryHandler, contractorHistoryRoute } from './history';
 import { contractorSeatsHandler, contractorSeatsRoute } from './seats';
+import { addPlaceHandler, addPlaceRoute, savePlaceHandler, savePlaceRoute } from './places';
 import {
   importApplyHandler,
   importApplyRoute,
@@ -140,6 +141,9 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(updateContractorRoute, updateContractorHandler(deps))
       .openapi(deleteContractorRoute, deleteContractorHandler(deps))
       .openapi(saveSocfundRoute, saveSocfundHandler(deps))
+      // Места учёта (доработки 11.12.2026, места учёта, П1).
+      .openapi(addPlaceRoute, addPlaceHandler(deps))
+      .openapi(savePlaceRoute, savePlaceHandler(deps))
       .openapi(reportPickPreviewRoute, reportPickPreviewHandler(deps))
       .openapi(applyReportPickRoute, applyReportPickHandler(deps))
       // Обслуживание: приостановка, возобновление, архив, разовые (задача 2.12).

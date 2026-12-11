@@ -47,6 +47,7 @@ import {
   files,
   moneyAllocations,
   moneyOperations,
+  contractorPlaces,
   orgReportTypes,
   reportDueChanges,
   orgSettings,
@@ -195,7 +196,9 @@ function joinReports(tx: Tx, fields: object) {
     .innerJoin(authorities, eq(authorities.code, reportTypes.authorityCode))
     .innerJoin(ownershipForms, eq(ownershipForms.code, contractors.formCode))
     .leftJoin(regime, eq(regime.code, contractors.regimeCode))
-    .leftJoin(taxOffices, eq(taxOffices.code, contractors.taxOfficeCode))
+    // УГНС отчёта — его места учёта, у основного места — контрагента (доработки 11.12.2026, места учёта, П4).
+    .leftJoin(contractorPlaces, eq(contractorPlaces.id, reports.placeId))
+    .leftJoin(taxOffices, eq(taxOffices.code, REPORT_OFFICE_CODE))
     .leftJoin(assignments, eq(assignments.id, reports.assignmentId))
     .leftJoin(responsible, eq(responsible.id, reports.responsibleEmployeeId))
     .leftJoin(submitter, eq(submitter.userId, reports.submittedBy))
@@ -293,6 +296,16 @@ function quickOf(q: ReportQuick): SQL | undefined {
   return undefined;
 }
 
+/** УГНС отчёта: места учёта или основное контрагента (прототип `repUgns`). */
+const REPORT_OFFICE_CODE = sql<
+  string | null
+>`coalesce(${contractorPlaces.taxOfficeCode}, ${contractors.taxOfficeCode})`;
+
+/** Район места учёта для метки отчёта (прототип `plArea`): у отчёта основного места — null. */
+const PLACE_AREA = sql<
+  string | null
+>`case when ${reports.placeId} is null then null else regexp_replace(coalesce(nullif(${taxOffices.shortName}, ''), ${taxOffices.name}, ''), ',\s*[^,]*$', '') end`;
+
 /** «020 · Октябрьский» — код ГНС и краткое название (прототип ugnsLabel). */
 const TAX_OFFICE_LABEL = sql<
   string | null
@@ -381,7 +394,7 @@ export function reportListColumns(
     taxOffice: {
       type: 'enum',
       label: 'report.col.tax_office',
-      value: contractors.taxOfficeCode,
+      value: REPORT_OFFICE_CODE,
       display: TAX_OFFICE_LABEL,
       sort: { value: TAX_OFFICE_LABEL, text: true },
     },
@@ -931,6 +944,8 @@ export interface ReportRow {
     responsibleId: string | null;
   };
   taxOffice: string | null;
+  /** Место учёта отчёта дополнительного места (доработки 11.12.2026, места учёта, П4); основное — null. */
+  place: { id: string; area: string; name: string } | null;
   type: { code: string; name: string; shortName: string };
   act: ReportAct;
   rate: string | null;
@@ -1022,6 +1037,9 @@ function rowFields(today: IsoDate, taxpay: boolean) {
     contractorArchived: sql<boolean>`${contractors.serviceStatus} = 'archived'`,
     contractorResponsibleId: contractors.responsibleEmployeeId,
     taxOffice: TAX_OFFICE_LABEL,
+    placeId: reports.placeId,
+    placeArea: PLACE_AREA,
+    placeName: contractorPlaces.name,
     typeCode: reports.reportTypeCode,
     typeName: reportTypes.name,
     typeShort: reportTypes.shortName,
@@ -1122,6 +1140,13 @@ function toRow(r: RowData): ReportRow {
       responsibleId: (r.contractorResponsibleId as string | null) ?? null,
     },
     taxOffice: r.taxOffice as string | null,
+    place: r.placeId
+      ? {
+          id: r.placeId as string,
+          area: (r.placeArea as string | null) ?? '',
+          name: (r.placeName as string | null) ?? '',
+        }
+      : null,
     type: {
       code: r.typeCode as string,
       name: r.typeName as string,

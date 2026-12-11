@@ -52,6 +52,7 @@ import {
   reportTypes,
   roles,
 } from '../schema';
+import { titleWithPlace } from '../reports/place-title';
 
 /*
  * Остаток контрагента и окно финансовой операции (задача 2.20; ТЗ «Отчеты для сдачи» → «Виртуальные
@@ -409,7 +410,7 @@ export async function operationDeleteBlock(
         date: moneyOperations.opDate,
         amount: moneyOperations.amount,
         createdAt: moneyOperations.createdAt,
-        typeShort: reportTypes.shortName,
+        typeShort: titleWithPlace(reportTypes.shortName),
         period: reports.period,
         periodStart: reports.periodStart,
         eventDate: reports.eventDate,
@@ -771,7 +772,7 @@ async function reportOf(tx: Tx, id: string, t: Translate) {
     .select({
       id: reports.id,
       revision: reports.revision,
-      typeShort: reportTypes.shortName,
+      typeShort: titleWithPlace(reportTypes.shortName),
       period: reports.period,
       periodStart: reports.periodStart,
       eventDate: reports.eventDate,
@@ -787,7 +788,7 @@ async function allocationsOf(tx: Tx, operationId: string, t: Translate) {
     .select({
       reportId: moneyAllocations.reportId,
       amount: moneyAllocations.amount,
-      typeShort: reportTypes.shortName,
+      typeShort: titleWithPlace(reportTypes.shortName),
       period: reports.period,
       periodStart: reports.periodStart,
       eventDate: reports.eventDate,
@@ -1054,7 +1055,7 @@ export async function taxReminderSource(
         payDue: reports.payDue,
         amount: reports.amount,
         paid: reports.paid,
-        typeName: reportTypes.name,
+        typeName: titleWithPlace(reportTypes.name),
         eventDate: reports.eventDate,
         eventLabel: reportTypes.eventLabel,
       },
