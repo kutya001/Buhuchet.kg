@@ -75,6 +75,8 @@ export interface PlaceContext {
   officeArea: Map<string, string>;
   /** Полное название УГНС с кодом для истории («004 · Первомайский р-н, Бишкек»). */
   officeLabel: Map<string, string>;
+  /** УГНС правимого места (снятое с действия в справочнике остаётся допустимым). */
+  currentOffice?: string;
 }
 
 export async function placeContext(
@@ -109,8 +111,11 @@ export async function placeContext(
   const others = (places.get(contractor.id) ?? []).filter(
     (p) => p.id !== options.placeId && !placeClosed(p, options.today),
   );
+  const current = (places.get(contractor.id) ?? []).find((p) => p.id === options.placeId);
   return {
     activeOffices: new Set(offices.filter((o) => o.active).map((o) => o.code)),
+    // УГНС самого места: снятое с действия в справочнике остаётся допустимым при правке.
+    ...(current ? { currentOffice: current.taxOffice } : {}),
     busyOffices: new Set(
       [contractor.taxOfficeCode, ...others.map((p) => p.taxOffice)].filter((c): c is string => !!c),
     ),

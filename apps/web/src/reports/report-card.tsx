@@ -271,7 +271,13 @@ function detailItems(t: Translate, r: Card): KeyValueItem[] {
     items.push({
       id: 'place',
       label: t('rep.card.place'),
-      value: [r.taxOffice ?? r.place.area, r.place.name].filter(Boolean).join(' · '),
+      // Подсказка у строки, как прототип `tipI` (подпись строки — только текст, значок — после значения).
+      value: (
+        <>
+          {[r.taxOffice ?? r.place.area, r.place.name].filter(Boolean).join(' · ')}{' '}
+          <InfoTip label={t('rep.card.place')} text={t('rep.card.place_tip')} />
+        </>
+      ),
     });
   else if (r.taxOffice)
     items.push({ id: 'ugns', label: t('report.card.tax_office'), value: r.taxOffice });

@@ -25,6 +25,7 @@ import {
 import { and, asc, desc, eq, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
+import { titleWithPlace } from './place-title';
 import {
   auditActorValue,
   listWhere,
@@ -306,7 +307,7 @@ const REPORT_OFFICE_CODE = sql<
 /** Район места учёта для метки отчёта (прототип `plArea`): у отчёта основного места — null. */
 const PLACE_AREA = sql<
   string | null
->`case when ${reports.placeId} is null then null else regexp_replace(coalesce(nullif(${taxOffices.shortName}, ''), ${taxOffices.name}, ''), ',\s*[^,]*$', '') end`;
+>`case when ${reports.placeId} is null then null else regexp_replace(coalesce(nullif(${taxOffices.shortName}, ''), ${taxOffices.name}, ''), ',\\s*[^,]*$', '') end`;
 
 /** «020 · Октябрьский» — код ГНС и краткое название (прототип ugnsLabel). */
 const TAX_OFFICE_LABEL = sql<
@@ -661,7 +662,7 @@ export function reportScope(ownEmployeeId: string | null): SQL | undefined {
  * (`reportScope`, над отчётом и его контрагентом); источник — «НДС · 09.2026» (вид коротко и период).
  */
 export function reportFilesPart(scope: SQL | undefined, t: ListTexts): FileListPart {
-  const label = sql`${reportTypes.shortName} || ' · ' || ${periodLabel(
+  const label = sql`${titleWithPlace(reportTypes.shortName)} || ' · ' || ${periodLabel(
     sql`${dictLiteral(t('report.period.q_short'))}::text`,
     sql`${dictLiteral(t('report.period.h_short'))}::text`,
   )}`;
@@ -699,7 +700,7 @@ export function moneyFilesPart(
       source: sql`(select ${label} from ${moneyOperations} join ${contractors} on ${contractors.id} = ${moneyOperations.contractorId} where ${moneyOperations.id} = ${files.sourceId})`,
     };
   }
-  const report = sql`${reportTypes.shortName} || ' ' || ${periodLabel(
+  const report = sql`${titleWithPlace(reportTypes.shortName)} || ' ' || ${periodLabel(
     sql`${dictLiteral(t('report.period.q_short'))}::text`,
     sql`${dictLiteral(t('report.period.h_short'))}::text`,
   )}`;
@@ -1608,7 +1609,7 @@ export async function calendarReportRows(
       contractorId: reports.contractorId,
       contractorName: contractors.name,
       typeCode: reportTypes.code,
-      typeShort: reportTypes.shortName,
+      typeShort: titleWithPlace(reportTypes.shortName),
       act: reports.act,
       status: reports.status,
       confirmed: sql<boolean>`${reports.confirmedAt} is not null`,

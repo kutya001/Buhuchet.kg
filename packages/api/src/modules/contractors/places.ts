@@ -74,6 +74,10 @@ function placeHandler(deps: ApiDeps) {
   ) => {
     const today = todayOf(deps);
     const t = await translateOf(deps);
+    // Правка места — только по версии, которую видел пользователь: без неё чужое сохранение затёрлось бы молча.
+    if (placeId && req.version === undefined) {
+      apiFail(400, 'validation_failed', 'Не указана версия места учёта', { field: 'version' });
+    }
     const out = await withOrgContext(deps.db, ctx, async (tx) => {
       const row = await lockContractor(tx, id, scopeSqlOf(subject));
       if (!row) notFound();

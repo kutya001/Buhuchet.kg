@@ -292,7 +292,7 @@ export async function fileLinkLabels(
           date: moneyOperations.opDate,
           amount: moneyOperations.amount,
           total: moneyOperations.total,
-          short: reportTypes.shortName,
+          short: titleWithPlace(reportTypes.shortName),
           period: reports.period,
           start: reports.periodStart,
           event: reports.eventDate,

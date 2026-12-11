@@ -78,6 +78,10 @@ export const PLACES_TEXTS = {
   'cp.pl.off_dropped': { ru: 'место учёта {area}: вид снят', section: R },
   // Окно отчёта (прототип v208 report-card.js): строка «Место учёта».
   'rep.card.place': { ru: 'Место учёта', section: R },
+  'rep.card.place_tip': {
+    ru: 'Отчёт обособленного подразделения: сдаётся в УГНС этого района отдельно от основного места (НК КР ст. 100 ч. 6, ст. 114)',
+    section: R,
+  },
   'rep.card.place_main': { ru: 'Основное: {office}', section: R },
   'err.place_office_required': { ru: 'Выберите УГНС', section: E },
   'err.place_office_unknown': { ru: 'Выберите УГНС из списка', section: E },

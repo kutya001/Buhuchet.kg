@@ -142,7 +142,10 @@ export function PlaceDialog({
     name: place?.name ?? '',
     from: place?.from ?? bishkekDate(new Date()).slice(0, 7),
     to: place?.to ?? '',
-    types: place ? [...place.types] : types.filter((x) => x.byPlace === 'yes').map((x) => x.code),
+    // Только видимые галочки: вид, снятый с контрагента или с признака, при сохранении уходит (прототип `plDlg`).
+    types: place
+      ? place.types.filter((code) => types.some((x) => x.code === code))
+      : types.filter((x) => x.byPlace === 'yes').map((x) => x.code),
   };
   const [d, setD] = useState(initial);
   const [errors, setErrors] = useState<Errors>({});

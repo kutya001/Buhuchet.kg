@@ -1,4 +1,5 @@
 import { searchText } from '../common/list';
+import { BY_PLACE_VALUES } from '../contractors/places';
 import { KB_ARTICLE_AUDIENCES, KB_MODULE_TITLES } from '../kb/admin';
 import { KB_EVENTS } from '../kb/events';
 import { kbShowWhat, type KbShowWhatInput } from '../kb/shows';
@@ -348,6 +349,11 @@ export const IO_COLUMNS: Readonly<Record<IoDict, readonly IoColumn[]>> = {
       'pickGroup',
       'pdicts.io.col.group',
       enumOf(PICK_GROUPS, (v) => `pdicts.type.group.${v}`, 'optional'),
+    ),
+    col(
+      'byPlace',
+      'pdicts.io.col.by_place',
+      enumOf(BY_PLACE_VALUES, (v) => `pdicts.type.by_place.${v || 'none'}`, ''),
     ),
     col('bases', 'pdicts.io.col.bases', { type: 'refs', ref: 'bases' }),
     col('bizSizes', 'pdicts.io.col.biz', {

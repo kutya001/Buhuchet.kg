@@ -258,6 +258,39 @@ describe.skipIf(!databaseAvailable())('Места учёта контраген�
         .where(eq(schema.contractorPlaces.contractorId, chiefs)),
     ).toEqual([]);
   });
+  it('защита правки: без «Создавать и изменять контрагентов» — 403; без версии — 400; место другого контрагента — 404; «Свои» в «Разовом отчёте» — только свои места', async () => {
+    const senior = await signIn(f.app, 'senior-a', TEST_PASSWORD);
+    const id = await contractor();
+    const placeId = ContractorPlaceSaved.parse(await (await add(owner, id, {})).json()).placeId;
+    expect((await add(senior, id, {})).status).toBe(403);
+    const body = {
+      taxOffice: 'ugns-bishkek-perv',
+      name: 'Склад',
+      from: '2026-10',
+      to: null,
+      types: ['soc'],
+    };
+    expect((await edit(senior, id, placeId, { ...body, version: 1 })).status).toBe(403);
+    const noVersion = await edit(owner, id, placeId, body);
+    expect(noVersion.status).toBe(400);
+    expect(await failure(noVersion)).toMatchObject({ details: { field: 'version' } });
+    const other = await contractor();
+    const foreign = await edit(owner, other, placeId, { ...body, version: 1 });
+    expect(foreign.status).toBe(404);
+    // Чужой (другого ответственного) контрагент со своим местом: у «Своих» места в окне нет.
+    const chiefs = await contractor(employee('chief-a'));
+    const chiefsPlace = ContractorPlaceSaved.parse(
+      await (await add(owner, chiefs, { name: '' })).json(),
+    ).placeId;
+    const mine = ManualReportOptions.parse(
+      await (await apiRequest(f.app, 'GET', '/api/reports/manual-options', acc)).json(),
+    );
+    const seen = (mine.places ?? []).map((p) => p.id);
+    expect(seen).toContain(placeId);
+    expect(seen).not.toContain(chiefsPlace);
+    expect((await card(owner, id)).places?.[0]).toMatchObject({ version: 1 });
+  });
+
   it('П3: «Разовый отчёт» — место учёта у вида по месту учёта; основное и место — разные отчёты; чужое место и вид не по месту — 400', async () => {
     const id = await contractor();
     const placeId = ContractorPlaceSaved.parse(await (await add(owner, id, {})).json()).placeId;
