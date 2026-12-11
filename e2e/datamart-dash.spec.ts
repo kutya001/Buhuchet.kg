@@ -6,6 +6,7 @@ import {
   type APIRequestContext,
   type Browser,
   type Page,
+  type Request,
 } from '@playwright/test';
 import { stillElement } from './helpers';
 import { orgWithTypes } from './orgs';
@@ -248,6 +249,19 @@ test.describe('Витрина данных: дашборды и ссылки с 
     const origin = new URL(baseURL!).origin;
     await dashOrg(page.request, origin);
     const tx = await dictionary(page.request);
+
+    // Адрес ссылки неверного вида (№ 143): раскодированный обход пути не уводит запрос браузера вошедшего
+    // сотрудника на другой метод API — страница ведёт себя как с неизвестной ссылкой.
+    const dmCalls: string[] = [];
+    const onRequest = (r: Request) => {
+      const path = new URL(r.url()).pathname;
+      if (path.startsWith('/api/dm/')) dmCalls.push(path);
+    };
+    page.on('request', onRequest);
+    await page.goto('/d/..%2Fdm%2Flinks%2Fform');
+    await expect(page.locator('[data-dl-gate="code"]')).toBeVisible();
+    page.off('request', onRequest);
+    expect(dmCalls).toEqual([]);
 
     // Сначала выключены: на вкладке «Ссылки» — строка и «Открыть настройки».
     await page.goto('/app/dm/lnk');
