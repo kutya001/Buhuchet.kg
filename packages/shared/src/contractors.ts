@@ -301,7 +301,7 @@ export const ContractorPlaceType = z.object({
 export type ContractorPlaceType = z.infer<typeof ContractorPlaceType>;
 
 /** «Сохранить» в окне места учёта; у правки — версия места. */
-export const SaveContractorPlaceRequest = z.object({
+export const SaveContractorPlaceRequest = z.strictObject({
   taxOffice: z.string().max(100),
   name: z.string().max(200),
   from: YearMonth,
