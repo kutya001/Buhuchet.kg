@@ -566,7 +566,12 @@ export function ServiceCardDialog({
             )}
           </Box>
         ) : null}
-        {s?.files ? <RecordFiles source={{ kind: 'one_off_service', id: s.id }} /> : null}
+        {s?.files ? (
+          <RecordFiles
+            source={{ kind: 'one_off_service', id: s.id }}
+            what={`${s.name} · ${s.contractor.name}`}
+          />
+        ) : null}
         {s && s.history.length ? (
           <Box title={t('fin.svc.history')}>
             <Timeline items={historyItems(t, s.history)} label={t('fin.svc.history')} />
@@ -772,7 +777,10 @@ export function ServicePaymentWindowDialog({
           </Box>
         ) : null}
         {p && p.files !== null ? (
-          <RecordFiles source={{ kind: 'one_off_service_payment', id: p.id }} />
+          <RecordFiles
+            source={{ kind: 'one_off_service_payment', id: p.id }}
+            what={p.contractor.name}
+          />
         ) : null}
         {p ? (
           <OpHistoryFold

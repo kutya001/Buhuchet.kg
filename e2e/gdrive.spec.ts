@@ -89,11 +89,13 @@ window.google.accounts = { oauth2: { initTokenClient: (c) => ({
     }),
   );
   const auth: string[] = [];
+  const urls: string[] = [];
   await page.route('https://www.googleapis.com/drive/v3/files/**', (route) => {
     auth.push(route.request().headers()['authorization'] ?? '');
+    urls.push(route.request().url());
     return route.fulfill({ contentType: 'application/pdf', body: tinyPdf() });
   });
-  return auth;
+  return { auth, urls };
 }
 
 /** Что поддельное окно Google запомнило о настройках (`window.__gdPicker`). */
@@ -138,7 +140,7 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     const origin = new URL(baseURL!).origin;
     const tag = uniqueTag();
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
-    const auth = await fakeGoogle(page, [
+    const { auth, urls } = await fakeGoogle(page, [
       {
         id: `doc-${tag}`,
         name: `Акт сверки ${tag}`,
@@ -160,6 +162,11 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     await expect(chips).toHaveCount(2);
     await expect(chips.first()).toHaveText(`Акт сверки ${tag}.pdf`);
     expect(auth).toEqual([`Bearer ${FAKE_TOKEN}`, `Bearer ${FAKE_TOKEN}`]);
+    // Документ Google — выгрузкой в PDF, обычный файл — скачиванием и с общих дисков (П9).
+    expect(urls).toEqual([
+      expect.stringContaining(`/files/doc-${tag}/export?mimeType=application%2Fpdf`),
+      expect.stringContaining(`/files/pdf-${tag}?alt=media&supportsAllDrives=true`),
+    ]);
     // Окно Google (доработки 11.12.2026): по-русски, заголовок (у «Загрузить файл» нет записи — без
     // «для: …»), пять вкладок списком, общие диски, несколько файлов; размер — только на ПК.
     const seen = await page.evaluate(
@@ -173,7 +180,8 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     expect(seen.views[4]).toContain('setEnableDrives:true');
     expect(seen.features).toEqual(expect.arrayContaining(['drives', 'multi']));
     if (isMobile) expect(seen.size).toBeNull();
-    else expect(seen.size).toEqual([expect.any(Number), expect.any(Number)]);
+    // ПК 1280×800: наибольший размер Google 1051×650 влезает.
+    else expect(seen.size).toEqual([1051, 650]);
     await upload.getByRole('button', { name: `Не прикреплять Лишний ${tag}.pdf` }).click();
     await expect(chips).toHaveCount(1);
 

@@ -933,7 +933,7 @@ export function ProjectPaymentWindowDialog({
           </Box>
         ) : null}
         {p && p.files !== null ? (
-          <RecordFiles source={{ kind: 'project_payment', id: p.id }} />
+          <RecordFiles source={{ kind: 'project_payment', id: p.id }} what={p.contractor.name} />
         ) : null}
         {p ? (
           <OpHistoryFold

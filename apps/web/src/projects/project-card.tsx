@@ -662,7 +662,12 @@ function CardBody({
     ) : null;
 
   if (tab === 'files')
-    return p.files ? <RecordFiles source={{ kind: 'project', id: p.id }} /> : null;
+    return p.files ? (
+      <RecordFiles
+        source={{ kind: 'project', id: p.id }}
+        what={`${p.name} · ${p.contractor.name}`}
+      />
+    ) : null;
 
   if (tab === 'hist')
     return (

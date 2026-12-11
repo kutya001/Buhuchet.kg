@@ -940,7 +940,12 @@ function CardBody({
           />
         </Box>
       ) : null}
-      {r.filesOn ? <RecordFiles source={{ kind: 'report', id: r.id }} /> : null}
+      {r.filesOn ? (
+        <RecordFiles
+          source={{ kind: 'report', id: r.id }}
+          what={`${r.type.shortName} · ${r.contractor.name} · ${r.periodFull}`}
+        />
+      ) : null}
       <Fold
         box
         data-report-history=""

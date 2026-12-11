@@ -432,7 +432,9 @@ export function OperationWindowDialog({
             />
           </Box>
         ) : null}
-        {op?.files ? <RecordFiles source={{ kind: op.files.kind, id: op.id }} /> : null}
+        {op?.files ? (
+          <RecordFiles source={{ kind: op.files.kind, id: op.id }} what={op.contractor.name} />
+        ) : null}
         {op ? (
           <OpHistoryFold
             t={t}

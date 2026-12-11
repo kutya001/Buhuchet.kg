@@ -59,7 +59,14 @@ export function recordQueryKey(source: FileSource): readonly unknown[] | null {
   }
 }
 
-export function RecordFiles({ source }: { source: FileSource }) {
+export function RecordFiles({
+  source,
+  what,
+}: {
+  source: FileSource;
+  /** Для чего файл — в заголовок окна Google («С Google Диска»): запись без сумм и ФИО. */
+  what?: string | null;
+}) {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -210,7 +217,7 @@ export function RecordFiles({ source }: { source: FileSource }) {
         busy={busy}
         labels={labels}
         onPick={setPicked}
-        extra={<GdriveButton onPick={setPicked} />}
+        extra={<GdriveButton onPick={setPicked} what={what} />}
         onDownload={(item) => void download(item)}
         onDelete={(item) => {
           const file = files.data.items.find((f) => f.id === item.id);
