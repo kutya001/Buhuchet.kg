@@ -45,6 +45,7 @@ export function DashTable({
   rows,
   sort,
   onSort,
+  xls = false,
 }: {
   t: Translate;
   idx: DashIndex;
@@ -53,6 +54,8 @@ export function DashTable({
   rows: readonly DashRow[];
   sort: DdTableSort;
   onSort: (c: string) => void;
+  /** У элемента есть «В Excel» (Витрина, Админка): подпись называет и его (прототип). */
+  xls?: boolean;
 }) {
   const m = ddTableModel(idx, view, item, rows, sort);
   if (!m.dims.length && !m.vals.length) return <NoData text={t('dm.dd.no_table')} />;
@@ -112,7 +115,10 @@ export function DashTable({
                 {m.total > DD_TABLE_ROWS ? (
                   <span className="dd-hint">
                     {' '}
-                    {t('dm.dd.tbl_more', { shown: DD_TABLE_ROWS, total: m.total })}
+                    {t(xls ? 'dm.dd.tbl_more_xls' : 'dm.dd.tbl_more', {
+                      shown: DD_TABLE_ROWS,
+                      total: m.total,
+                    })}
                   </span>
                 ) : null}
               </td>

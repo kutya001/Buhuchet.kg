@@ -34,6 +34,7 @@ import { taskSeriesJob, taskSeriesNotifyJob } from '../modules/tasks/series-job'
 import { bellCleanupJob, bellDayJob } from '../modules/telegram/bell-day';
 import { contractorDebtJob } from '../modules/telegram/client/debt';
 import { contractorPayJob } from '../modules/telegram/client/pay';
+import { dmLinkExpiryJob } from '../modules/telegram/dm-links';
 import { dmTokenExpiryJob } from '../modules/telegram/dm-tokens';
 
 import { botMenuCommands } from '../modules/telegram/command-view';
@@ -232,6 +233,8 @@ export function jobsFor(
     storageReconcileJob(config.APP_BASE_URL),
     // Срок API-токенов «Витрины данных» (общий план 20.11, этап 3, П5): ссылка «Открыть» — окно токена.
     dmTokenExpiryJob(config.APP_BASE_URL),
+    // Срок ссылок на дашборды (доработки 11.12.2026: дашборды, блок 5, пункт 12): окно ссылки.
+    dmLinkExpiryJob(config.APP_BASE_URL),
     // Сообщения о задачах по повтору (доработки 28.11.2026, блок 5): кнопка «Открыть задачу».
     taskSeriesNotifyJob(config.APP_BASE_URL),
   ];

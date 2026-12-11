@@ -52,6 +52,9 @@ export const DmAdminTemplateRow = z.object({
   /** Меню строки «⋯»: «Отключить» (не черновик и не отключён), «Включить» (отключён). */
   canOff: z.boolean(),
   canOn: z.boolean(),
+  /** Столбец «Дашборд» (этап 2 пакета 11.12.2026): «Версия N», «Версия N + черновик», «Черновик», «Нет». */
+  dashNumber: z.number().int().positive().nullable().default(null),
+  dashDraft: z.boolean().default(false),
 });
 export type DmAdminTemplateRow = z.infer<typeof DmAdminTemplateRow>;
 

@@ -21,8 +21,9 @@ import { TemplatesAdminTab } from './tpl-admin-tab';
  * «Журнал запросов» (поток Т, этап 2, П11), у Админки «Консоль» (доработки 27.11.2026: консоль
  * запросов, этап 1, П4). «+ Добавить»:
  * у Админки «Шаблон» и «Токен», у организации «Токен» и «Попросить шаблон»; на вкладке «API Токены»
- * «Токен» открывает сама вкладка. «Ссылки» (доработки 11.12.2026: дашборды, блок 5) — у организации по
- * праву «Выдавать ссылки на дашборды»; «+ Добавить» → «Ссылка» на вкладке «Ссылки» открывает она сама.
+ * «Токен» открывает сама вкладка. «Ссылки» (доработки 11.12.2026: дашборды, блоки 5 и 6) — у организации
+ * по праву «Выдавать ссылки на дашборды», у Админки — ссылки всех организаций; «+ Добавить» → «Ссылка» на
+ * вкладке «Ссылки» открывает она сама.
  */
 export function DmScreen({ tab }: { tab: string }) {
   const { access, addRequest, clearAddRequest } = useShell();
@@ -50,7 +51,8 @@ export function DmScreen({ tab }: { tab: string }) {
 
   let body;
   if (tab === 'tok') body = <TokensTab side={side} />;
-  else if (tab === 'lnk' && !access.admin && access.can('dmLinks')) body = <LinksTab />;
+  else if (tab === 'lnk' && (access.admin || access.can('dmLinks')))
+    body = <LinksTab side={side} />;
   else if (tab === 'log' && access.admin) body = <RequestsTab />;
   else if (tab === 'con' && access.admin)
     body = (

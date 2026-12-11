@@ -15,6 +15,7 @@ import {
   bishkekDate,
   dashLinkColumns,
   dmLinkPath,
+  formatText,
   isPageAddress,
   pageVisibleSections,
   type Dash,
@@ -41,6 +42,7 @@ import {
 } from '../datamart/links-public';
 import { outputFail } from '../datamart/output';
 import { pageAccess } from './org-closed';
+import { DM_LINK_NOTICE_KEYS, tellDmLink } from '../telegram/dm-links';
 import { pageTokenHash } from './public';
 
 /*
@@ -208,6 +210,22 @@ export function publicPageDashHandler(
           note: input.refresh ? null : t('dm.lnk.from_page'),
         }),
       );
+      // Блок 5, пункт 12: выдавшему — «Открыт дашборд по ссылке», если просил (прототип `dlCpMount`).
+      if (!input.refresh) {
+        const at = deps.clock.now();
+        await tellDmLink(
+          deps,
+          orgId,
+          link.id,
+          {
+            event: 'opened',
+            name: formatText(t('dm.lnk.notice_page'), { name: cpName }),
+            at,
+            meta,
+          },
+          DM_LINK_NOTICE_KEYS.opened(link.id, at),
+        );
+      }
     }
     return c.json(
       DmDashData.parse({

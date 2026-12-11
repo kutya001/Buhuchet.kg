@@ -3,6 +3,8 @@
 import {
   bishkekDate,
   bishkekTime,
+  DASH_GRID_COLUMNS,
+  DASH_PAGES_MAX,
   DashIndex,
   dashItemRows,
   dashPage,
@@ -19,6 +21,7 @@ import {
 } from '@buhuchet/domain';
 import {
   buttonClass,
+  ConfirmDialog,
   Icon,
   iconButtonClass,
   MenuItems,
@@ -32,16 +35,31 @@ import {
 } from '@buhuchet/ui';
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../l10n/provider';
+import { saveFile } from '../../lists/save-file';
 import { CHARTS, Legend, NoData } from './dash-charts';
 import type { DashLoaded } from './dash-data';
+import { DesignSide } from './dash-design-side';
+import {
+  DD_GAP_PX,
+  DD_ROW_PX,
+  ddAddKind,
+  ddAddPage,
+  ddPlace,
+  ddRemoveItem,
+  ddRemovePage,
+  ddSetItem,
+  type DdPlace,
+} from './dash-edit';
 import {
   DD_DIALOG_ROWS,
   DD_LEGEND_KINDS,
@@ -51,8 +69,11 @@ import {
   ddFilterCount,
   ddFormat,
   ddGroup,
+  ddHasExcel,
   ddHasLevel,
+  ddHasPrint,
   ddHasSortMenu,
+  ddItemMenu,
   ddLevels,
   ddPageItems,
   ddRowsTable,
@@ -64,6 +85,7 @@ import {
 } from './dash-model';
 import { DashSide } from './dash-side';
 import { DashMatrix, DashSlicer, DashTable } from './dash-tables';
+import { dashXlsx, dashXlsxName } from './dash-xlsx';
 import './dash.css';
 
 /*
@@ -73,8 +95,18 @@ import './dash.css';
  * страницы, панель «Фильтры и срезы». Срезы, фильтры зрителя, нажатия на диаграммы (связь элементов),
  * уровень даты и порядок считаются в браузере по уже загруженным строкам — без нового запроса. На узком
  * месте (меньше 720 px, телефон, блок страницы контрагента) элементы идут в одну колонку, срезы — в
- * панели «Фильтры». Изменить дашборд, «В Excel» и «Печать / PDF» — этап 2.
+ * панели «Фильтры». Этап 2 (блоки 2 и 3; прототип `ddSide`, `ddWells`, `ddBind`, `ddXls`, `ddPrint`):
+ * режим «Изменить» (своё представление сотрудника — «Отмена» и «Готово»; конструктор Админки — всегда):
+ * «Элементы», «Поля», перетаскивание и размер элемента, страницы; «В Excel» у элемента, «Печать / PDF».
  */
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** Элемент на новое место сетки (перетаскивание и размер). */
+function ddMoveItem(dash: Dash, page: number, id: string, p: DdPlace): Dash {
+  const it = dash.pages[page]?.items.find((x) => x.id === id);
+  return it ? ddSetItem(dash, page, { ...it, ...p }) : dash;
+}
 
 const NARROW_PX = 720;
 
@@ -102,6 +134,16 @@ export interface DashViewProps {
    */
   fullReq?: number;
   onFullChange?: (full: boolean) => void;
+  /** Кнопка «Изменить» (своё представление сотрудника, только на компьютере). */
+  canEdit?: boolean;
+  /** Конструктор Админки: всегда в режиме «Изменить», без «Отмена» и «Готово». */
+  design?: boolean;
+  /** Право «Выгружать в Excel» (у Админки — всегда): пункт «В Excel» в меню элемента. */
+  canExport?: boolean;
+  /** Дашборд изменился: правка зрителя вне режима «Изменить» или правка конструктора. */
+  onChange?: (dash: Dash) => void;
+  /** «Готово» режима «Изменить». */
+  onDone?: (dash: Dash) => void;
 }
 
 function readSlicers(key: string | null | undefined): Record<string, DashSlicerValue> {
@@ -157,6 +199,8 @@ interface BodyProps {
   matrixOpen: ReadonlySet<string>;
   onMatrix: (keys: ReadonlySet<string>) => void;
   onSlicer: (id: string, v: DashSlicerValue) => void;
+  /** У элемента есть «В Excel»: подпись таблицы с первыми строками называет и его. */
+  xls: boolean;
 }
 
 /** Содержимое элемента в его рамке (прототип `ddPaint`). */
@@ -181,6 +225,7 @@ function ItemPaint({
   matrixOpen,
   onMatrix,
   onSlicer,
+  xls,
   W,
   H,
 }: BodyProps & { W: number; H: number }) {
@@ -207,6 +252,7 @@ function ItemPaint({
         rows={rs}
         sort={tableSort}
         onSort={onTableSort}
+        xls={xls}
       />
     );
   }
@@ -326,6 +372,11 @@ export function DashView({
   slicerKey = null,
   fullReq = 0,
   onFullChange,
+  canEdit = false,
+  design = false,
+  canExport = false,
+  onChange,
+  onDone,
 }: DashViewProps) {
   const t = useT();
   const toast = useToast();
@@ -350,6 +401,17 @@ export function DashView({
   }
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
+  // Режим «Изменить» (этап 2): у конструктора Админки — всегда; «Отмена» возвращает снимок до правки.
+  const [edit, setEdit] = useState(design);
+  const before = useRef<Dash | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [pageDrop, setPageDrop] = useState<number | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const dashRef = useRef(dash);
+  useLayoutEffect(() => {
+    dashRef.current = dash;
+  });
+  const cvRef = useRef<HTMLDivElement>(null);
   // «Обновить данные» нажато: когда обновление кончится — уведомление.
   const toastAfter = useRef(false);
   const wasRefreshing = useRef(refreshing);
@@ -359,10 +421,12 @@ export function DashView({
   const view: DashViewState = { dash, page, slicers, sel, sorts };
   const pg = dashPage(view);
   const items = ddPageItems(view);
-  const narrow = !full && (phone || (host.w > 0 && host.w < NARROW_PX));
+  const narrow = !full && !edit && (phone || (host.w > 0 && host.w < NARROW_PX));
   const pageSlicers = pg.items.filter((x) => x.k === 'sl');
   const curItem = pg.items.find((x) => x.id === cur) ?? null;
   const nF = ddFilterCount(view, cpName !== null);
+  // Строить дашборд — только на компьютере (прототип `ddCanEdit`: `!isMobile()`).
+  const editable = canEdit && !phone;
 
   // «Обновить данные»: уведомление — когда пришли новые данные.
   useEffect(() => {
@@ -378,7 +442,7 @@ export function DashView({
     if (!full) return;
     document.body.classList.add('dd-fs-on');
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !dialog) {
+      if (e.key === 'Escape' && !dialog && pageDrop === null) {
         setFull(false);
         onFullChange?.(false);
       }
@@ -388,7 +452,17 @@ export function DashView({
       document.body.classList.remove('dd-fs-on');
       window.removeEventListener('keydown', onKey);
     };
-  }, [full, dialog, onFullChange]);
+  }, [full, dialog, pageDrop, onFullChange]);
+
+  // Esc в режиме «Изменить» — снять выбор элемента (прототип: `V.edit && V.cur`).
+  useEffect(() => {
+    if (!edit || full || !cur) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !dialog && pageDrop === null) setCur(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [edit, full, cur, dialog, pageDrop]);
 
   useEffect(() => {
     const hide = () => setTip(null);
@@ -396,6 +470,32 @@ export function DashView({
     return () => window.removeEventListener('scroll', hide, true);
   }, []);
 
+  // «Печать / PDF»: печать браузера, на листе — только этот дашборд (прототип `ddPrint`).
+  useEffect(() => {
+    if (!printing) return;
+    document.body.classList.add('dd-print');
+    const off = () => setPrinting(false);
+    window.addEventListener('afterprint', off);
+    const timer = window.setTimeout(() => {
+      window.print();
+      window.setTimeout(off, 500);
+    }, 50);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('afterprint', off);
+      document.body.classList.remove('dd-print');
+    };
+  }, [printing]);
+
+  /**
+   * Дашборд изменился: на экране — сразу; наружу — правка зрителя (фильтры, уровень даты) вне режима
+   * «Изменить» и любая правка конструктора Админки (прототип `ch()`); своё представление в режиме
+   * «Изменить» уходит наружу только по «Готово».
+   */
+  const change = (d: Dash) => {
+    setDash(d);
+    if (!edit || design) onChange?.(d);
+  };
   const setSlicer = (id: string, v: DashSlicerValue) => {
     const next = { ...slicers, [id]: v };
     setSlicers(next);
@@ -403,7 +503,7 @@ export function DashView({
     setSel(null);
   };
   const setFilters = (d: Dash) => {
-    setDash(d);
+    change(d);
     setSel(null);
   };
   const toggleFull = () => {
@@ -412,11 +512,86 @@ export function DashView({
     onFullChange?.(v);
   };
   const itemById = (id: string | undefined) => pg.items.find((x) => x.id === id) ?? null;
+  const setItem = (it: DashItem) => change(ddSetItem(dash, page, it));
+
+  const startEdit = () => {
+    before.current = dash;
+    setEdit(true);
+    setSide(true);
+    setSel(null);
+  };
+  const cancelEdit = () => {
+    const back = before.current ?? dash;
+    before.current = null;
+    setDash(back);
+    setEdit(false);
+    setCur(null);
+    setPage((p) => Math.min(p, back.pages.length - 1));
+  };
+  const doneEdit = () => {
+    before.current = null;
+    setEdit(false);
+    setCur(null);
+    onDone?.(dash);
+  };
+
+  /**
+   * Перетаскивание элемента за заголовок и размер за угол (прототип `drag`): сдвиг указателя — в клетках
+   * сетки; наружу — одно изменение, когда кнопку отпустили.
+   */
+  const startDrag = (e: ReactPointerEvent<HTMLElement>, it: DashItem, resize: boolean) => {
+    if (!edit || e.button !== 0) return;
+    if (!resize && (e.target as Element).closest('button,select,input,a')) return;
+    const cv = cvRef.current;
+    if (!cv) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const cw = (cv.clientWidth + DD_GAP_PX) / DASH_GRID_COLUMNS;
+    const ch = DD_ROW_PX + DD_GAP_PX;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const start: DdPlace = { x: it.x, y: it.y, w: it.w, h: it.h };
+    let last = start;
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    setCur(it.id);
+    setDragging(it.id);
+    const move = (m: PointerEvent) => {
+      const p = ddPlace(
+        start,
+        Math.round((m.clientX - x0) / cw),
+        Math.round((m.clientY - y0) / ch),
+        resize,
+      );
+      if (p.x === last.x && p.y === last.y && p.w === last.w && p.h === last.h) return;
+      last = p;
+      setDash((d) => ddMoveItem(d, page, it.id, p));
+    };
+    const up = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+      setDragging(null);
+      if (last !== start) change(ddMoveItem(dashRef.current, page, it.id, last));
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  };
 
   // Нажатие: часть диаграммы — связь элементов (повторное — снимает), элемент — выбрать его для
-  // «Фильтров», пустое место холста — снять связь (прототип `root.onclick`).
+  // «Фильтров», пустое место холста — снять связь (прототип `root.onclick`). В режиме «Изменить» —
+  // только выбор элемента для «Поля».
   const onClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     const target = e.target as Element;
+    if (edit) {
+      if (target.closest('.dd-side,.dd-bar,.dd-pgs')) return;
+      const el = target.closest<HTMLElement>('.dd-it');
+      if (el) {
+        if (el.dataset.it !== cur) setCur(el.dataset.it ?? null);
+      } else if (target.closest('.dd-cv') && cur) setCur(null);
+      return;
+    }
     const mark = target.closest<HTMLElement | SVGElement>('[data-dk]');
     if (mark && !mark.closest('.dd-isl')) {
       const it = itemById(mark.dataset.di);
@@ -438,6 +613,7 @@ export function DashView({
 
   // Двойное нажатие — строки шаблона, из которых сложилась цифра (прототип `ondblclick`).
   const onDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (edit) return;
     const target = e.target as Element;
     const m = target.closest<HTMLElement | SVGElement>('[data-dk],[data-drow]');
     if (!m) return;
@@ -480,29 +656,32 @@ export function DashView({
     matrixOpen: mx[it.id] ?? new Set(),
     onMatrix: (s) => setMx((old) => ({ ...old, [it.id]: s })),
     onSlicer: setSlicer,
+    xls: ddHasExcel(mode),
   });
 
-  const menuItems = (it: DashItem): MenuItem[] => {
-    const out: MenuItem[] = [
-      { id: 'full', label: t('dm.dd.m.full'), icon: 'maximize' },
-      { id: 'table', label: t('dm.dd.m.table'), icon: 'table' },
-    ];
-    if (ddHasSortMenu(it)) {
-      out.push(
-        { id: 'vd', label: t('dm.dd.m.vd'), icon: 'dn', sep: true },
-        { id: 'va', label: t('dm.dd.m.va'), icon: 'up' },
-        { id: 'n', label: t('dm.dd.m.n'), icon: 'list' },
-      );
-    }
-    return out;
-  };
+  // «В Excel» — у сотрудника и Админки; по ссылке и на странице контрагента пункта нет (прототип `xl`).
+  const menuItems = (it: DashItem): MenuItem[] => ddItemMenu(t, it, { mode, canExport });
   const activeSort = (it: DashItem) => {
     const so = sorts[it.id] || it.sort || '';
     return so === '' ? 'vd' : so;
   };
+  const saveXls = (it: DashItem) => {
+    if (!canExport) return;
+    const table = ddDataTable(t, idx, view, it, data.rows);
+    if (!table) return;
+    const title = ddTitle(t, idx, it);
+    // Лист — «Данные», как в прототипе (`ddXls`); имя файла — по элементу.
+    const bytes = dashXlsx(table, t('dm.de.xls_sheet'));
+    saveFile(
+      new Blob([bytes], { type: XLSX_MIME }),
+      dashXlsxName(title, formatDateRu(bishkekDate(new Date()))),
+    );
+    toast(t('dm.de.xls_done'), { icon: 'download' });
+  };
   const onMenu = (it: DashItem, id: string) => {
     if (id === 'full') setDialog({ kind: 'full', id: it.id });
     else if (id === 'table') setDialog({ kind: 'table', id: it.id });
+    else if (id === 'xls') saveXls(it);
     else setSorts((old) => ({ ...old, [it.id]: id as DashSort }));
   };
 
@@ -511,12 +690,15 @@ export function DashView({
     dialog?.kind === 'table' && dialogItem
       ? ddDataTable(t, idx, view, dialogItem, data.rows)
       : null;
+  const dropPage = pageDrop === null ? null : (dash.pages[pageDrop] ?? null);
 
   const rootClass = [
     'dd-root',
     narrow ? 'dd-nar' : '',
-    side ? 'dd-side-on' : '',
+    side || edit ? 'dd-side-on' : '',
+    edit ? 'dd-edit' : '',
     full ? 'dd-fs' : '',
+    printing ? 'dd-printing' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -567,6 +749,38 @@ export function DashView({
               </span>
             ) : null}
           </button>
+          {edit && !design ? (
+            <>
+              <button
+                type="button"
+                className={buttonClass('ghost', 'sm')}
+                data-dda="cancel"
+                onClick={cancelEdit}
+              >
+                {t('dm.de.cancel')}
+              </button>
+              <button
+                type="button"
+                className={buttonClass('cta', 'sm')}
+                data-dda="done"
+                onClick={doneEdit}
+              >
+                <Icon name="check" size="sm" />
+                {t('dm.de.done')}
+              </button>
+            </>
+          ) : !edit && editable ? (
+            <button
+              type="button"
+              className={buttonClass('default', 'sm')}
+              data-dda="edit"
+              title={t('dm.de.edit_title')}
+              onClick={startEdit}
+            >
+              <Icon name="edit" size="sm" />
+              {t('dm.de.edit')}
+            </button>
+          ) : null}
           <button
             type="button"
             className={iconButtonClass()}
@@ -577,6 +791,18 @@ export function DashView({
           >
             <Icon name={full ? 'minimize' : 'maximize'} />
           </button>
+          {ddHasPrint(mode) ? (
+            <button
+              type="button"
+              className={iconButtonClass()}
+              data-dda="print"
+              title={t('dm.de.print')}
+              aria-label={t('dm.de.print_aria')}
+              onClick={() => setPrinting(true)}
+            >
+              <Icon name="download" />
+            </button>
+          ) : null}
         </div>
         {data.more ? (
           <Note tone="warn" icon="alert">
@@ -584,19 +810,28 @@ export function DashView({
           </Note>
         ) : null}
         <div className="dd-main">
-          <div className="dd-cv" style={{ '--rows': ddCanvasRows(items) } as CSSProperties}>
+          <div
+            ref={cvRef}
+            className="dd-cv"
+            style={{ '--rows': ddCanvasRows(items) } as CSSProperties}
+          >
             {items.map((it) => {
               const title = ddTitle(t, idx, it);
               const axis = idx.col(it.ax);
               return (
                 <div
                   key={it.id}
-                  className={`dd-it${it.k === 'sl' ? ' dd-isl' : ''}${cur === it.id ? ' cur' : ''}`}
+                  className={`dd-it${it.k === 'sl' ? ' dd-isl' : ''}${cur === it.id ? ' cur' : ''}${dragging === it.id ? ' drag' : ''}`}
                   data-it={it.id}
                   data-dd-kind={it.k}
                   style={{ '--x': it.x, '--y': it.y, '--w': it.w, '--h': it.h } as CSSProperties}
                 >
-                  <div className="dd-ih">
+                  <div
+                    className="dd-ih"
+                    title={edit ? t('dm.de.move') : undefined}
+                    data-ddmove={edit ? '' : undefined}
+                    onPointerDown={edit ? (e) => startDrag(e, it, false) : undefined}
+                  >
                     <b className="dd-it-t">{title}</b>
                     <span className="dd-grow" />
                     {axis && ddHasLevel(idx, it) ? (
@@ -607,13 +842,7 @@ export function DashView({
                         value={it.lv ?? 'm'}
                         onChange={(e) => {
                           const lv = e.target.value as DashLevel;
-                          setDash((d) => ({
-                            ...d,
-                            pages: d.pages.map((p) => ({
-                              ...p,
-                              items: p.items.map((x) => (x.id === it.id ? { ...x, lv } : x)),
-                            })),
-                          }));
+                          change(ddSetItem(dash, page, { ...it, lv }));
                           if (sel && sel.it === it.id) setSel(null);
                         }}
                       >
@@ -660,8 +889,32 @@ export function DashView({
                         )}
                       </Popover>
                     ) : null}
+                    {edit ? (
+                      <button
+                        type="button"
+                        className={iconButtonClass('sm')}
+                        aria-label={t('dm.de.remove')}
+                        title={t('dm.de.remove')}
+                        data-ddx={it.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (cur === it.id) setCur(null);
+                          change(ddRemoveItem(dash, page, it.id));
+                        }}
+                      >
+                        <Icon name="trash" size="sm" />
+                      </button>
+                    ) : null}
                   </div>
                   <ItemBody {...bodyProps(it)} />
+                  {edit ? (
+                    <span
+                      className="dd-rs"
+                      data-ddrs=""
+                      title={t('dm.de.resize')}
+                      onPointerDown={(e) => startDrag(e, it, true)}
+                    />
+                  ) : null}
                 </div>
               );
             })}
@@ -669,12 +922,26 @@ export function DashView({
               <div className="dd-empty">
                 <Icon name="chart" size="lg" />
                 <b>{t('dm.dd.empty_title')}</b>
-                <span>{t('dm.dd.empty_text')}</span>
+                <span>{t(edit ? 'dm.de.empty' : 'dm.dd.empty_text')}</span>
               </div>
             ) : null}
           </div>
-          <aside className="dd-side" aria-label={t('dm.dd.side.title')}>
-            {side ? (
+          <aside className="dd-side" aria-label={t(edit ? 'dm.de.side' : 'dm.dd.side.title')}>
+            {edit ? (
+              <DesignSide
+                t={t}
+                idx={idx}
+                cur={curItem}
+                onKind={(k) => {
+                  const r = ddAddKind(dash, page, cur, idx, k);
+                  setCur(r.cur);
+                  change(r.dash);
+                }}
+                onItem={setItem}
+                onWarn={(text) => toast(text, { icon: 'alert' })}
+              />
+            ) : null}
+            {side || edit ? (
               <DashSide
                 t={t}
                 idx={idx}
@@ -690,7 +957,7 @@ export function DashView({
             ) : null}
           </aside>
         </div>
-        {dash.pages.length > 1 ? (
+        {dash.pages.length > 1 || edit ? (
           <div className="dd-pgs" role="tablist" aria-label={t('dm.dd.pages')}>
             {dash.pages.map((p, i) => (
               <button
@@ -700,7 +967,8 @@ export function DashView({
                 className={`dd-pg${i === page ? ' on' : ''}`}
                 aria-selected={i === page}
                 data-ddp={i}
-                onClick={() => {
+                onClick={(e) => {
+                  if ((e.target as Element).closest('[data-ddpx]')) return;
                   if (i === page) return;
                   setPage(i);
                   setSel(null);
@@ -708,12 +976,65 @@ export function DashView({
                 }}
               >
                 {p.n}
+                {edit && dash.pages.length > 1 && i === page ? (
+                  <span
+                    className="dd-px"
+                    role="button"
+                    tabIndex={0}
+                    data-ddpx={i}
+                    title={t('dm.de.page_del')}
+                    aria-label={t('dm.de.page_del')}
+                    onClick={() => setPageDrop(i)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setPageDrop(i);
+                      }
+                    }}
+                  >
+                    <Icon name="x" size="sm" />
+                  </span>
+                ) : null}
               </button>
             ))}
+            {edit ? (
+              <button
+                type="button"
+                className="dd-pg dd-pga"
+                data-dda="page"
+                disabled={dash.pages.length >= DASH_PAGES_MAX}
+                onClick={() => {
+                  change(ddAddPage(dash, t('dm.de.page_name', { n: dash.pages.length + 1 })));
+                  setPage(dash.pages.length);
+                  setCur(null);
+                  setSel(null);
+                }}
+              >
+                <Icon name="plus" size="sm" />
+                {t('dm.de.page_add')}
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>
       <Tip tip={tip} />
+      <ConfirmDialog
+        open={dropPage !== null}
+        onClose={() => setPageDrop(null)}
+        title={t('dm.de.page_del_title')}
+        text={
+          dropPage ? t('dm.de.page_del_text', { name: dropPage.n, n: dropPage.items.length }) : ''
+        }
+        ok={t('dm.de.page_del_ok')}
+        danger
+        onConfirm={() => {
+          if (pageDrop === null) return;
+          change(ddRemovePage(dash, pageDrop));
+          setPage(0);
+          setCur(null);
+          setSel(null);
+        }}
+      />
       <Modal
         open={dialog?.kind === 'full' && !!dialogItem}
         onClose={() => setDialog(null)}
@@ -745,9 +1066,22 @@ export function DashView({
         }
         size="wide"
         footer={
-          <button type="button" className={buttonClass('ghost')} onClick={() => setDialog(null)}>
-            {t('dm.dd.close')}
-          </button>
+          <>
+            <button type="button" className={buttonClass('ghost')} onClick={() => setDialog(null)}>
+              {t('dm.dd.close')}
+            </button>
+            {ddHasExcel(mode) && canExport && dialogItem ? (
+              <button
+                type="button"
+                className={buttonClass('default')}
+                data-dd-tx=""
+                onClick={() => saveXls(dialogItem)}
+              >
+                <Icon name="download" size="sm" />
+                {t('dm.de.xls')}
+              </button>
+            ) : null}
+          </>
         }
       >
         {dialogTable ? <DataTableView t={t} table={dialogTable} /> : null}
