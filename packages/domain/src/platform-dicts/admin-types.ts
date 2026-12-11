@@ -14,6 +14,7 @@ export const REPORT_TYPE_FIELDS = [
   'shortName',
   'formCode',
   'authorityCode',
+  'byPlace',
   'period',
   'dueFrom',
   'dueDay',

@@ -43,6 +43,7 @@ const TYPE_VALUE_KEYS: Readonly<Record<string, (v: string) => string>> = {
   payer: (v) => `pdicts.type.payer.${v}`,
   pickGroup: (v) => `pdicts.type.group.${v}`,
   dueFrom: (v) => `pdicts.type.from.${v}`,
+  byPlace: (v) => `pdicts.type.hist.by_place.${v || 'none'}`,
 };
 
 /**

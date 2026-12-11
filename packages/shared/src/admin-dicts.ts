@@ -1,5 +1,6 @@
 import {
   ADMIN_TAX_LISTS,
+  BY_PLACE_VALUES,
   ADMIN_VALUE_DICTS,
   BANK_KINDS,
   BENEFIT_KINDS,
@@ -170,6 +171,8 @@ export const AdminDictData = z.object({
   notForEnRates: z.array(z.string()).optional(),
   bizSizes: z.array(z.enum(BIZ_SIZES)).optional(),
   pickGroup: z.enum(PICK_GROUPS).optional(),
+  /** «Сдаётся по месту учёта» (доработки 11.12.2026, места учёта, П9; прототип v208 `te-bypl`). */
+  byPlace: z.enum(BY_PLACE_VALUES).optional(),
   preselect: z.boolean().optional(),
   choiceNote: z.string().optional(),
   clientNote: z.string().optional(),
@@ -376,6 +379,8 @@ export const AdminDictValueForm = z.object({
   notForEnRates: z.array(z.string().trim().min(1).max(20)).max(100).optional(),
   bizSizes: z.array(z.enum(BIZ_SIZES)).max(BIZ_SIZES.length).optional(),
   pickGroup: z.enum(PICK_GROUPS).optional(),
+  /** «Сдаётся по месту учёта» (доработки 11.12.2026, места учёта, П9; прототип v208 `te-bypl`). */
+  byPlace: z.enum(BY_PLACE_VALUES).optional(),
   preselect: z.boolean().optional(),
   choiceNote: text(300).optional(),
   clientNote: text(DICT_NOTE_MAX).optional(),
