@@ -256,6 +256,7 @@ describe.skipIf(!databaseAvailable())('Роли: API', () => {
         'rollback',
         'archiveRest',
         'dmTokens',
+        'dmLinks',
         'org',
         'viewAll',
         'bonus',
