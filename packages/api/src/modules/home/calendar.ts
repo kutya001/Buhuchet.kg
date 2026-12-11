@@ -132,6 +132,7 @@ async function reportPart(
       contractorName: r.contractorName,
       typeCode: r.typeCode,
       typeShort: r.typeShort,
+      place: r.place,
       act: r.act,
       status: r.status,
       stat: calStatStatus(r.status, reportMarkOf(r, o.confirmOn)),

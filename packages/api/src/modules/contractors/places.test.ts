@@ -1,6 +1,12 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { ApiError, Contractor, ContractorPlaceSaved, ManualReportOptions } from '@buhuchet/shared';
+import {
+  ApiError,
+  CalendarData,
+  Contractor,
+  ContractorPlaceSaved,
+  ManualReportOptions,
+} from '@buhuchet/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
@@ -324,6 +330,24 @@ describe.skipIf(!databaseAvailable())('Места учёта контраген�
     expect((await placeReports(placeId)).map((r) => `${r.type} ${r.start}`)).toContain(
       'soc 2026-05-01',
     );
+    // Календарь: район — отдельным полем для строки дня; название вида — без района (метки месяца, фильтр).
+    const cal = CalendarData.parse(
+      await (
+        await apiRequest(
+          f.app,
+          'GET',
+          '/api/calendar?place=rep&from=2026-06-10&to=2026-06-30',
+          owner,
+        )
+      ).json(),
+    );
+    const mine = cal.reports.filter(
+      (r) => r.contractorId === id && r.typeCode === 'soc' && r.periodLabel === '05.2026',
+    );
+    expect(mine.map((r) => [r.typeShort, r.place ?? null]).sort()).toEqual([
+      ['Соцфонд', null],
+      ['Соцфонд', expect.stringMatching(/Первомайский/)],
+    ]);
     const again = await manual({ placeId });
     expect(again.status).toBe(409);
     expect(await failure(again)).toMatchObject({ code: 'report_exists' });

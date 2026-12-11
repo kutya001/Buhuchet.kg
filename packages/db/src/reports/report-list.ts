@@ -25,7 +25,7 @@ import {
 import { and, asc, desc, eq, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
-import { titleWithPlace } from './place-title';
+import { placeAreaOf, titleWithPlace } from './place-title';
 import {
   auditActorValue,
   listWhere,
@@ -1575,6 +1575,8 @@ export interface CalendarReportRow {
   contractorName: string;
   typeCode: string;
   typeShort: string;
+  /** Район дополнительного места учёта («Первомайский р-н»); у основного места — null. */
+  place: string | null;
   act: ReportAct;
   status: ReportStatus;
   confirmed: boolean;
@@ -1609,7 +1611,10 @@ export async function calendarReportRows(
       contractorId: reports.contractorId,
       contractorName: contractors.name,
       typeCode: reportTypes.code,
-      typeShort: titleWithPlace(reportTypes.shortName),
+      typeShort: reportTypes.shortName,
+      // Район места учёта — только для строки дня (прототип `repTitle` в `calSecRows`); метки месяца, группы
+      // и фильтр «Вид отчёта» берут название вида по коду — без района.
+      place: placeAreaOf(),
       act: reports.act,
       status: reports.status,
       confirmed: sql<boolean>`${reports.confirmedAt} is not null`,

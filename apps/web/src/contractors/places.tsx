@@ -274,6 +274,10 @@ export function PlaceDialog({
                     {officeText(o)}
                   </option>
                 ))}
+                {/* УГНС самого места, снятое с действия, в справочнике окна нет — показать его (прототип `ugK(x)===st.ugns`). */}
+                {place && !shown.some((o) => o.code === place.taxOffice.code) ? (
+                  <option value={place.taxOffice.code}>{place.taxOffice.name}</option>
+                ) : null}
               </select>
             )}
           </Field>
