@@ -1163,3 +1163,67 @@ test.describe('Доработки 10.12.2026 (параметры оплаты), 
     );
   });
 });
+
+test.describe('Доработки 11.12.2026: отчёты месяца без обслуживания', () => {
+  test('(доработки 11.12.2026, отчёты месяца без обслуживания, П1–П3) прошлый месяц с отчётом Соцфонда «К сдаче» без движения: в окне «Без обслуживания в этом месяце» блок «Отчёты этого месяца» — «Не создавать» отмечена, «Удалить уже созданные отчёты: 1» снята; с ней отчёт удалён; позапрошлый месяц со снятой «Не создавать» — отчёт остаётся «К сдаче», нет только начисления', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Отчмес');
+    const cp = await newContractor(request, origin, { name: `ОсОО «${word}»`, tariffAmount: 0 });
+    const month = currentMonth();
+    const [m2, m1] = [shiftMonth(month, -2), shiftMonth(month, -1)];
+    const tariff = await request.post(`/api/contractors/${cp.id}/tariffs`, {
+      headers: { origin },
+      data: { amount: 500_000, period: 'M', from: m2, reason: 'с начала', fromStart: true },
+    });
+    expect(tariff.status(), await tariff.text()).toBe(201);
+    // Соцфонд с позапрошлого месяца: отчёты прошлых месяцев создаёт назначение (как в API-тесте блока 3).
+    await assign(request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'soc',
+      fromMonth: `${m2}-01`,
+    });
+    const before = await reportsOf(request, cp.inn);
+    expect(find(before, 'soc', `${m1}-01`)?.status).toBe('todo');
+    expect(find(before, 'soc', `${m2}-01`)?.status).toBe('todo');
+
+    const { tab } = await feeTab(page, origin, isMobile, word, cp.id);
+    await monthAction(page, tab, m1, /Без обслуживания в этом месяце/);
+    const off = page.getByRole('dialog', { name: 'Без обслуживания в этом месяце' });
+    const box = off.locator('[data-fee-off-rep-box]');
+    await expect(box).toContainText('Отчёты этого месяца');
+    await expect(box.locator('[data-fee-off-rep]').getByRole('checkbox')).toBeChecked();
+    const del = box.locator('[data-fee-off-del]');
+    await expect(del).toContainText('Удалить уже созданные отчёты: 1');
+    await expect(del.getByRole('checkbox')).not.toBeChecked();
+    await del.getByRole('checkbox').check();
+    await expect(off.locator('[data-fee-off-deleted]')).toHaveText('1');
+    await off.locator('[data-fee-off-reason]').fill('не работал');
+    await saveMark(page, off, cp.id, 'fee-off', 'data-fee-off-ok');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'удалено отчётов «К сдаче»: 1' }),
+    ).toBeVisible();
+
+    await monthAction(page, tab, m2, /Без обслуживания в этом месяце/);
+    const off2 = page.getByRole('dialog', { name: 'Без обслуживания в этом месяце' });
+    await off2.locator('[data-fee-off-rep]').getByRole('checkbox').uncheck();
+    await expect(off2.locator('[data-fee-off-del]').getByRole('checkbox')).toBeDisabled();
+    await expect(off2.locator('[data-fee-off-rep-hint]')).toContainText(
+      'Отчёты месяца создаются и сдаются как обычно',
+    );
+    await off2.locator('[data-fee-off-reason]').fill('отчёты сдаём');
+    await saveMark(page, off2, cp.id, 'fee-off', 'data-fee-off-ok');
+
+    const rows = await reportsOf(request, cp.inn);
+    expect(find(rows, 'soc', `${m1}-01`)).toBeUndefined();
+    expect(find(rows, 'soc', `${m2}-01`)?.status).toBe('todo');
+    const fees = await feesOf(request, cp.id);
+    expect(fees.months.filter((m) => [m2, m1].includes(m.month)).map((m) => m.charge)).toEqual([
+      0, 0,
+    ]);
+  });
+});

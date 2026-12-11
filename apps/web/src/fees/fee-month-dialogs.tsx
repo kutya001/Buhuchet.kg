@@ -308,7 +308,9 @@ export function FeeOffDialog({
       refresh();
       tasks();
       onClose();
-      return void toast(feeOffDoneText(t, month, on, saved.success ? saved.data : null, on && !rep.rep));
+      return void toast(
+        feeOffDoneText(t, month, on, saved.success ? saved.data : null, on && !rep.rep),
+      );
     }
     const message = errorText(res.error);
     if (errorField(res.error) === 'reason') return setError(message);
@@ -318,7 +320,11 @@ export function FeeOffDialog({
   // Предпросмотр считает с «удалить»: без галочки удаляемые тоже получат «Не требуется».
   const p = preview.data;
   const del = rep.rep && rep.del ? (p?.deletedReports ?? []) : [];
-  const na = !rep.rep ? [] : rep.del ? (p?.reports ?? []) : [...(p?.deletedReports ?? []), ...(p?.reports ?? [])];
+  const na = !rep.rep
+    ? []
+    : rep.del
+      ? (p?.reports ?? [])
+      : [...(p?.deletedReports ?? []), ...(p?.reports ?? [])];
   const delN = rep.rep && rep.del ? (p?.deleted ?? 0) : 0;
   const naN = !p || !rep.rep ? 0 : p.notRequired + (rep.del ? 0 : (p.deleted ?? 0));
   return (
@@ -388,15 +394,13 @@ export function FeeOffDialog({
                       {reportNames(del)};{' '}
                     </>
                   ) : null}
-                  {t('fee.off.note_reports')}{' '}
-                  <b data-fee-off-reports="">{p ? naN : '…'}</b>
+                  {t('fee.off.note_reports')} <b data-fee-off-reports="">{p ? naN : '…'}</b>
                   {reportNames(na)};{' '}
                 </>
               ) : (
                 `${t('fee.off.note_created')} `
               )}
-              {t('fee.off.note_tasks')}{' '}
-              <b data-fee-off-tasks="">{p ? p.cancelled : '…'}</b>.
+              {t('fee.off.note_tasks')} <b data-fee-off-tasks="">{p ? p.cancelled : '…'}</b>.
               {rep.rep ? ` ${t('fee.off.note_kept')}` : ''}
             </span>
           ) : (

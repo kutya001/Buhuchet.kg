@@ -46,7 +46,7 @@ export function manualReportOptionsHandler(
   return async (c) => {
     const t = await translateOf(deps);
     const options = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
-      manualReportOptions(tx, assigneeScopeOf(subjectOf(c))),
+      manualReportOptions(tx, assigneeScopeOf(subjectOf(c)), todayOf(deps)),
     );
     return c.json(
       {
@@ -59,7 +59,9 @@ export function manualReportOptionsHandler(
           oneOff: x.oneOff,
           eventLabel: x.eventLabel,
           dueText: dueRuleText(x, t),
+          byPlace: x.byPlace,
         })),
+        places: options.places,
       },
       200,
     );

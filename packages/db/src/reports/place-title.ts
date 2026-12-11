@@ -15,9 +15,6 @@ export function placeAreaOf(placeId: AnyColumn | SQL = reports.placeId) {
  * Название вида у отчёта дополнительного места — с районом (прототип `repTitle`): «Соцфонд · Первомайский р-н»;
  * у отчёта основного места — как было.
  */
-export function titleWithPlace(
-  name: AnyColumn | SQL,
-  placeId: AnyColumn | SQL = reports.placeId,
-) {
+export function titleWithPlace(name: AnyColumn | SQL, placeId: AnyColumn | SQL = reports.placeId) {
   return sql<string>`(${name} || coalesce(' · ' || ${placeAreaOf(placeId)}, ''))`;
 }

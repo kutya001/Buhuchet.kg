@@ -419,6 +419,8 @@ async function applyRepeat(
   const later = and(
     eq(reports.contractorId, r.contractorId),
     eq(reports.reportTypeCode, r.reportTypeCode),
+    // Только своё место учёта (прототип v208 `applyRepeat`: `samePl(x, r.pl)`).
+    r.placeId ? eq(reports.placeId, r.placeId) : isNull(reports.placeId),
     gt(reports.periodStart, r.periodStart),
     eq(reports.superseded, false),
     inArray(reports.status, [...OPEN_REPORT_STATUSES]),

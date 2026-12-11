@@ -112,9 +112,7 @@ export async function placeContext(
   return {
     activeOffices: new Set(offices.filter((o) => o.active).map((o) => o.code)),
     busyOffices: new Set(
-      [contractor.taxOfficeCode, ...others.map((p) => p.taxOffice)].filter(
-        (c): c is string => !!c,
-      ),
+      [contractor.taxOfficeCode, ...others.map((p) => p.taxOffice)].filter((c): c is string => !!c),
     ),
     allowedTypes: new Set(types.map((t) => t.code)),
     typeShort: new Map(types.map((t) => [t.code, t.short])),

@@ -756,7 +756,9 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
     await f.t.admin.db
       .update(schema.reports)
       .set({ status: 'in_progress' })
-      .where(and(eq(schema.reports.contractorId, cp2), eq(schema.reports.periodStart, '2026-08-01')));
+      .where(
+        and(eq(schema.reports.contractorId, cp2), eq(schema.reports.periodStart, '2026-08-01')),
+      );
     const both = [
       { month: '2026-08', on: true },
       { month: '2026-09', on: true },
@@ -768,11 +770,15 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
     expect(preview.reports[0]).toMatch(/08\.2026$/);
     expect(preview.deletedReports).toHaveLength(1);
     expect(preview.deletedReports![0]).toMatch(/09\.2026$/);
-    expect(await socOf(cp2)).toEqual(expect.arrayContaining(['2026-08 in_progress', '2026-09 todo']));
+    expect(await socOf(cp2)).toEqual(
+      expect.arrayContaining(['2026-08 in_progress', '2026-09 todo']),
+    );
     const [sep] = await f.t.admin.db
       .select({ id: schema.reports.id })
       .from(schema.reports)
-      .where(and(eq(schema.reports.contractorId, cp2), eq(schema.reports.periodStart, '2026-09-01')));
+      .where(
+        and(eq(schema.reports.contractorId, cp2), eq(schema.reports.periodStart, '2026-09-01')),
+      );
 
     const dropped = await offSaved(
       await off(owner, cp2, { months: both, reason: 'не работал', reports: true, drop: true }),

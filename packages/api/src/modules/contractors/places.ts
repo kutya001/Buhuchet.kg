@@ -29,7 +29,10 @@ const responses = {
   401: { description: 'Нет входа', content: error },
   403: { description: 'Нет права «Создавать и изменять контрагентов»', content: error },
   ...versionedSaveResponses,
-  404: { description: 'Нет такого контрагента (места) или он вне области сотрудника', content: error },
+  404: {
+    description: 'Нет такого контрагента (места) или он вне области сотрудника',
+    content: error,
+  },
   409: {
     description: 'Место изменено другим пользователем или контрагент в архиве',
     content: error,

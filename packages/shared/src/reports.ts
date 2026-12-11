@@ -725,6 +725,8 @@ export const ManualReportCreate = z.strictObject({
   eventDate: ReportDate.nullable().default(null),
   due: ReportDate.nullable().default(null),
   reasonCode: Code,
+  /** Место учёта (доработки 11.12.2026, места учёта, П3); null — основное место. */
+  placeId: Uuid.nullable().default(null),
 });
 
 /**
@@ -732,7 +734,15 @@ export const ManualReportCreate = z.strictObject({
  * прототип v93) и подключённые действующие виды.
  */
 export const ManualReportOptions = z.object({
-  contractors: z.array(z.object({ id: Uuid, name: z.string(), inn: z.string() })),
+  contractors: z.array(
+    z.object({
+      id: Uuid,
+      name: z.string(),
+      inn: z.string(),
+      /** Основное УГНС словами — «Основное: …» у «Места учёта». */
+      office: z.string().nullable().optional(),
+    }),
+  ),
   types: z.array(
     z.object({
       code: z.string(),
@@ -744,8 +754,15 @@ export const ManualReportOptions = z.object({
       eventLabel: z.string(),
       /** Срок словами (прототип ruleText): «в течение 15 дней после события». */
       dueText: z.string(),
+      /** Вид сдаётся по месту учёта (`byPlace` «да» или «по выбору»): в окне есть «Место учёта». */
+      byPlace: z.boolean().optional(),
     }),
   ),
+  /**
+   * Действующие места учёта контрагентов списка (доработки 11.12.2026, места учёта, П3; прототип v209
+   * adhocDlg `plOpts`): «Первомайский р-н (004) · Склад».
+   */
+  places: z.array(z.object({ id: Uuid, contractorId: Uuid, label: z.string() })).optional(),
 });
 export type ManualReportOptions = z.infer<typeof ManualReportOptions>;
 

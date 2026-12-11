@@ -1435,16 +1435,18 @@ export interface ReportMoneyCard {
   overSelf: Tyiyn;
 }
 
-/** Отчёты той же цепочки версий (тот же контрагент, вид, период и дата события). */
+/** Отчёты той же цепочки версий (тот же контрагент, вид, период, дата события и место учёта). */
 export function revisionChainOf(r: {
   contractorId: string;
   reportTypeCode: string;
   periodStart: IsoDate;
   eventDate: IsoDate | null;
+  placeId: string | null;
 }): SQL {
   return sql`select ch.id from reports ch where ch.contractor_id = ${r.contractorId}
     and ch.report_type_code = ${r.reportTypeCode} and ch.period_start = ${r.periodStart}
-    and ch.event_date is not distinct from ${r.eventDate}`;
+    and ch.event_date is not distinct from ${r.eventDate}
+    and ch.place_id is not distinct from ${r.placeId}::uuid`;
 }
 
 /**
@@ -1459,6 +1461,7 @@ export async function overSelfOf(
     reportTypeCode: string;
     periodStart: IsoDate;
     eventDate: IsoDate | null;
+    placeId: string | null;
     paid: number;
   },
 ): Promise<Tyiyn> {
@@ -1484,6 +1487,7 @@ export async function reportMoneyCard(
     reportTypeCode: string;
     periodStart: IsoDate;
     eventDate: IsoDate | null;
+    placeId: string | null;
     payDue: IsoDate | null;
     dueDate: IsoDate;
     amount: number | null;

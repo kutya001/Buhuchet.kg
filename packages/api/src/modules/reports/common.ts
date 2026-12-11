@@ -6,6 +6,7 @@ import {
   ContractorOneOffError,
   contractorScope,
   ReportExistsError,
+  ReportPlaceError,
   ReportRefusedError,
   reportScope,
   ReportStateError,
@@ -89,6 +90,9 @@ export async function withReportErrors<T>(
     }
     if (e instanceof ContractorOneOffError) {
       apiFail(409, 'contractor_oneoff', REPORT_MESSAGES.contractor_oneoff);
+    }
+    if (e instanceof ReportPlaceError) {
+      apiFail(400, 'place_unknown', REPORT_MESSAGES.place_unknown, { field: 'placeId' });
     }
     if (e instanceof ReportExistsError) {
       const code = options.eventDate ? 'report_event_exists' : 'report_exists';

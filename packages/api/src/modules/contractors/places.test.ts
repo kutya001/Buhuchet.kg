@@ -1,6 +1,6 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { ApiError, Contractor, ContractorPlaceSaved } from '@buhuchet/shared';
+import { ApiError, Contractor, ContractorPlaceSaved, ManualReportOptions } from '@buhuchet/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
@@ -113,9 +113,7 @@ describe.skipIf(!databaseAvailable())('Места учёта контраген�
     const before = await card(owner, id);
     expect(before.places).toEqual([]);
     // Окно места: только назначенные виды «по месту учёта» (Соцфонд — да, НДС — нет).
-    expect(before.placeTypes).toEqual([
-      expect.objectContaining({ code: 'soc', byPlace: 'yes' }),
-    ]);
+    expect(before.placeTypes).toEqual([expect.objectContaining({ code: 'soc', byPlace: 'yes' })]);
     const res = await add(acc, id, {});
     expect(res.status, await res.clone().text()).toBe(200);
     const saved = ContractorPlaceSaved.parse(await res.json());
@@ -145,7 +143,9 @@ describe.skipIf(!databaseAvailable())('Места учёта контраген�
       {
         field: 'place',
         to: {
-          text: expect.stringMatching(/^Добавлено место учёта: .*Первомайский.* · Склад с .*; сдаёт: Соцфонд$/),
+          text: expect.stringMatching(
+            /^Добавлено место учёта: .*Первомайский.* · Склад с .*; сдаёт: Соцфонд$/,
+          ),
           notRequired: 0,
         },
       },
@@ -257,5 +257,50 @@ describe.skipIf(!databaseAvailable())('Места учёта контраген�
         .from(schema.contractorPlaces)
         .where(eq(schema.contractorPlaces.contractorId, chiefs)),
     ).toEqual([]);
+  });
+  it('П3: «Разовый отчёт» — место учёта у вида по месту учёта; основное и место — разные отчёты; чужое место и вид не по месту — 400', async () => {
+    const id = await contractor();
+    const placeId = ContractorPlaceSaved.parse(await (await add(owner, id, {})).json()).placeId;
+    const other = await contractor();
+    const otherPlace = ContractorPlaceSaved.parse(
+      await (await add(owner, other, { name: '' })).json(),
+    ).placeId;
+    const opts = ManualReportOptions.parse(
+      await (await apiRequest(f.app, 'GET', '/api/reports/manual-options', owner)).json(),
+    );
+    expect(opts.types.find((x) => x.code === 'soc')?.byPlace).toBe(true);
+    expect(opts.types.find((x) => x.code === 'nds')?.byPlace).toBe(false);
+    expect(opts.places).toEqual(
+      expect.arrayContaining([
+        { id: placeId, contractorId: id, label: expect.stringMatching(/Первомайский.* · Склад$/) },
+      ]),
+    );
+    expect(opts.contractors.find((x) => x.id === id)?.office).toMatch(/Ленинский/);
+    const manual = (body: Record<string, unknown>) =>
+      apiRequest(f.app, 'POST', '/api/reports', owner, {
+        contractorId: id,
+        reportTypeCode: 'soc',
+        month: '2026-05-01',
+        due: '2026-06-20',
+        reasonCode: 'ПРЧ-001',
+        ...body,
+      });
+    expect((await manual({})).status).toBe(201);
+    const atPlace = await manual({ placeId });
+    expect(atPlace.status, await atPlace.clone().text()).toBe(201);
+    expect((await placeReports(placeId)).map((r) => `${r.type} ${r.start}`)).toContain(
+      'soc 2026-05-01',
+    );
+    const again = await manual({ placeId });
+    expect(again.status).toBe(409);
+    expect(await failure(again)).toMatchObject({ code: 'report_exists' });
+    for (const body of [{ placeId: otherPlace }, { placeId, reportTypeCode: 'nds' }]) {
+      const res = await manual(body);
+      expect(res.status, await res.clone().text()).toBe(400);
+      expect(await failure(res)).toMatchObject({
+        code: 'place_unknown',
+        details: { field: 'placeId' },
+      });
+    }
   });
 });

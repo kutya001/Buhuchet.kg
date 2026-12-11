@@ -188,24 +188,26 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
 
 /** Отчёты со справочными названиями, назначением и ответственным — без денег и текстов. */
 function joinReports(tx: Tx, fields: object) {
-  return tx
-    .select(fields as Record<string, SQL>)
-    .from(reports)
-    .innerJoin(contractors, eq(contractors.id, reports.contractorId))
-    .innerJoin(reportTypes, eq(reportTypes.code, reports.reportTypeCode))
-    .innerJoin(authorities, eq(authorities.code, reportTypes.authorityCode))
-    .innerJoin(ownershipForms, eq(ownershipForms.code, contractors.formCode))
-    .leftJoin(regime, eq(regime.code, contractors.regimeCode))
-    // УГНС отчёта — его места учёта, у основного места — контрагента (доработки 11.12.2026, места учёта, П4).
-    .leftJoin(contractorPlaces, eq(contractorPlaces.id, reports.placeId))
-    .leftJoin(taxOffices, eq(taxOffices.code, REPORT_OFFICE_CODE))
-    .leftJoin(assignments, eq(assignments.id, reports.assignmentId))
-    .leftJoin(responsible, eq(responsible.id, reports.responsibleEmployeeId))
-    .leftJoin(submitter, eq(submitter.userId, reports.submittedBy))
-    .leftJoin(confirmer, eq(confirmer.userId, reports.confirmedBy))
-    .leftJoin(creator, eq(creator.userId, reports.createdBy))
-    .leftJoin(updater, eq(updater.userId, reports.updatedBy))
-    .$dynamic();
+  return (
+    tx
+      .select(fields as Record<string, SQL>)
+      .from(reports)
+      .innerJoin(contractors, eq(contractors.id, reports.contractorId))
+      .innerJoin(reportTypes, eq(reportTypes.code, reports.reportTypeCode))
+      .innerJoin(authorities, eq(authorities.code, reportTypes.authorityCode))
+      .innerJoin(ownershipForms, eq(ownershipForms.code, contractors.formCode))
+      .leftJoin(regime, eq(regime.code, contractors.regimeCode))
+      // УГНС отчёта — его места учёта, у основного места — контрагента (доработки 11.12.2026, места учёта, П4).
+      .leftJoin(contractorPlaces, eq(contractorPlaces.id, reports.placeId))
+      .leftJoin(taxOffices, eq(taxOffices.code, REPORT_OFFICE_CODE))
+      .leftJoin(assignments, eq(assignments.id, reports.assignmentId))
+      .leftJoin(responsible, eq(responsible.id, reports.responsibleEmployeeId))
+      .leftJoin(submitter, eq(submitter.userId, reports.submittedBy))
+      .leftJoin(confirmer, eq(confirmer.userId, reports.confirmedBy))
+      .leftJoin(creator, eq(creator.userId, reports.createdBy))
+      .leftJoin(updater, eq(updater.userId, reports.updatedBy))
+      .$dynamic()
+  );
 }
 
 /**

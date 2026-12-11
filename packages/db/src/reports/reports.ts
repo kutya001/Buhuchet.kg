@@ -66,6 +66,7 @@ import {
   assignments,
   authorities,
   contractorBenefits,
+  contractorPlaces,
   contractors,
   dueChangeReasons,
   employees,
@@ -83,6 +84,7 @@ import {
   statusHistory,
   taxBenefitDueRules,
   taxBenefits,
+  taxOffices,
   taxRegimes,
 } from '../schema';
 
@@ -2539,6 +2541,15 @@ export interface ManualReportInput {
   due: IsoDate | null;
   reasonCode: string;
   reasonName: string;
+  /** Место учёта (доработки 11.12.2026, места учёта, П3): действующее место контрагента; null — основное. */
+  placeId?: string | null;
+}
+
+/** Место учёта «Разового отчёта» не подходит: не этого контрагента, закрыто или вид не по месту учёта. */
+export class ReportPlaceError extends Error {
+  constructor(readonly contractorId: string) {
+    super('place_unknown');
+  }
 }
 
 /**
@@ -2560,6 +2571,22 @@ export async function createManualReport(
     statusDueRules(tx, [input.contractorId], context.today),
   ]);
   const type = types.get(input.reportTypeCode)!;
+  const placeId = input.placeId ?? null;
+  if (placeId) {
+    const [place] = await tx
+      .select({ to: contractorPlaces.toMonth })
+      .from(contractorPlaces)
+      .innerJoin(reportTypes, eq(reportTypes.code, input.reportTypeCode))
+      .where(
+        and(
+          eq(contractorPlaces.id, placeId),
+          eq(contractorPlaces.contractorId, input.contractorId),
+          ne(reportTypes.byPlace, ''),
+        ),
+      );
+    if (!place || (place.to !== null && place.to.slice(0, 7) < context.today.slice(0, 7)))
+      throw new ReportPlaceError(input.contractorId);
+  }
   const [active] = await tx
     .select()
     .from(assignments)
@@ -2592,6 +2619,7 @@ export async function createManualReport(
         eq(reports.reportTypeCode, input.reportTypeCode),
         eq(reports.periodStart, ref.start),
         event ? eq(reports.eventDate, event) : isNull(reports.eventDate),
+        placeId ? eq(reports.placeId, placeId) : isNull(reports.placeId),
         eq(reports.superseded, false),
       ),
     );
@@ -2605,6 +2633,7 @@ export async function createManualReport(
       contractorId: input.contractorId,
       reportTypeCode: input.reportTypeCode,
       assignmentId: null,
+      placeId,
       period: ref.period,
       periodStart: ref.start,
       eventDate: event,
@@ -2639,6 +2668,7 @@ export async function createManualReport(
     changes: [
       { field: 'reportTypeCode', to: created.reportTypeCode },
       { field: 'periodStart', to: created.periodStart },
+      ...(placeId ? [{ field: 'placeId', to: placeId }] : []),
       ...(event ? [{ field: 'eventDate', to: event }] : []),
       { field: 'dueDate', to: due },
       // Срок пришёлся на нерабочий день и перенесён (ТЗ: «в истории отчёта — на какой день срок перенесён»).
@@ -2653,25 +2683,42 @@ export async function createManualReport(
 /** Что можно выбрать в окне «Разовый отчёт». */
 export interface ManualReportOptions {
   /** Контрагенты в области «Свои» группы «Отчеты для сдачи», кроме архивных (прототип visCps). */
-  contractors: { id: string; name: string; inn: string }[];
+  contractors: { id: string; name: string; inn: string; office: string | null }[];
   /** Подключённые в организации и действующие виды по порядку каталога, с правилом срока. */
   types: (DueRule & {
     code: string;
     name: string;
     shortName: string;
     eventLabel: string;
+    byPlace: boolean;
   })[];
+  /** Действующие места учёта этих контрагентов: «Первомайский р-н (004) · Склад». */
+  places: { id: string; contractorId: string; label: string }[];
 }
+
+/** УГНС словами: «004 · Первомайский р-н» (как места учёта в карточке контрагента). */
+const OFFICE_LABEL = sql<string>`concat_ws(' · ', nullif(${taxOffices.gnsCode}, ''), coalesce(nullif(${taxOffices.shortName}, ''), ${taxOffices.name}))`;
 
 /** Списки окна «Разовый отчёт» (прототип adhocDlg). */
 export async function manualReportOptions(
   tx: Tx,
   scope: SQL | undefined,
+  today?: IsoDate,
 ): Promise<ManualReportOptions> {
-  const [cps, types] = await Promise.all([
+  const month = (today ?? '0000-01-01').slice(0, 7) + '-01';
+  const [cps, types, places] = await Promise.all([
     tx
-      .select({ id: contractors.id, name: contractors.name, inn: contractors.inn })
+      .select({
+        id: contractors.id,
+        name: contractors.name,
+        inn: contractors.inn,
+        // Основное УГНС — подпись «Основное: …» у «Места учёта» (прототип v209 adhocDlg).
+        office: sql<
+          string | null
+        >`case when ${taxOffices.code} is null then null else ${OFFICE_LABEL} end`,
+      })
       .from(contractors)
+      .leftJoin(taxOffices, eq(taxOffices.code, contractors.taxOfficeCode))
       .where(and(ne(contractors.serviceStatus, 'archived'), scope))
       .orderBy(asc(contractors.name), asc(contractors.id)),
     tx
@@ -2687,13 +2734,41 @@ export async function manualReportOptions(
         dueAfter: reportTypes.dueAfter,
         dueMonth: reportTypes.dueMonth,
         dueFrom: reportTypes.dueFrom,
+        byPlace: sql<boolean>`${reportTypes.byPlace} <> ''`,
       })
       .from(reportTypes)
       .innerJoin(orgReportTypes, eq(orgReportTypes.reportTypeCode, reportTypes.code))
       .where(and(eq(orgReportTypes.enabled, true), eq(reportTypes.active, true)))
       .orderBy(asc(reportTypes.sortOrder), asc(reportTypes.code)),
+    // Места — только контрагентов в области и не в архиве (прототип `plList(c).filter(p => !plClosed(p))`).
+    tx
+      .select({
+        id: contractorPlaces.id,
+        contractorId: contractorPlaces.contractorId,
+        office: OFFICE_LABEL,
+        name: contractorPlaces.name,
+      })
+      .from(contractorPlaces)
+      .innerJoin(contractors, eq(contractors.id, contractorPlaces.contractorId))
+      .innerJoin(taxOffices, eq(taxOffices.code, contractorPlaces.taxOfficeCode))
+      .where(
+        and(
+          ne(contractors.serviceStatus, 'archived'),
+          scope,
+          sql`(${contractorPlaces.toMonth} is null or ${contractorPlaces.toMonth} >= ${month}::date)`,
+        ),
+      )
+      .orderBy(asc(contractorPlaces.fromMonth), asc(contractorPlaces.createdAt)),
   ]);
-  return { contractors: cps, types };
+  return {
+    contractors: cps,
+    types,
+    places: places.map((p) => ({
+      id: p.id,
+      contractorId: p.contractorId,
+      label: p.name ? `${p.office} · ${p.name}` : p.office,
+    })),
+  };
 }
 
 /**
