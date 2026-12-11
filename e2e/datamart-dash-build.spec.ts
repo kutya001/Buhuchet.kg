@@ -268,6 +268,16 @@ test.describe('Витрина данных: конструктор, своё п�
         await search(adm, isMobile, tpl.name);
         const row = adm.locator(`[data-dm-tpl-admin] [data-grid] [data-id="${tpl.id}"]`);
         await expect(row).toContainText(tx['dm.tpl.dash.ver']!.replace('{n}', '1'));
+        // «Вывод» Админки: шаблон с дашбордом — сразу «Дашборд» глазами выбранной организации.
+        await adm.goto('/app/dm/out');
+        await adm.locator('[data-dm-out-tpl]').selectOption(tpl.code);
+        await adm.locator('[data-dm-out-org]').selectOption(org.id);
+        await expect(adm.locator('[data-dd-sw]')).toHaveAttribute('data-dd-sw', 'dash');
+        await adm.locator('[data-dm-out-show]').click();
+        await expect(adm.locator('[data-dd-out] [data-dd-kind="card"] .dd-big').first()).toHaveText(
+          '3',
+          { timeout: 30_000 },
+        );
       }
 
       // Организация: «Вывод» → шаблон — сразу «Дашборд», карточка — её три контрагента.
@@ -275,13 +285,13 @@ test.describe('Витрина данных: конструктор, своё п�
       await expect(dash.locator('[data-dd-kind="card"] .dd-big').first()).toHaveText('3');
       await expect(page.locator('[data-dd-own]')).toHaveCount(0);
 
-      // «В Excel» у элемента (блок 1, пункт 10): файл .xlsx из строк на экране.
+      // «В Excel» у элемента (блок 4, пункт 4): файл .xlsx из строк на экране.
       await dash.locator('[data-ddm]').first().click();
       const download = page.waitForEvent('download');
-      await page
-        .locator('[data-dd-menu]')
-        .getByRole('menuitem', { name: tx['dm.de.xls']! })
-        .click();
+      // На телефоне меню въезжает шторкой: нажимаем, когда пункт встал (№ 34).
+      const xls = page.locator('[data-dd-menu]').getByRole('menuitem', { name: tx['dm.de.xls']! });
+      await stillElement(xls);
+      await xls.click();
       expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
       await expect(page.getByText(tx['dm.de.xls_done']!)).toBeVisible();
       // «Печать / PDF» — печать браузера (окно печати подменено: в тесте его не закрыть).
@@ -414,7 +424,15 @@ test.describe('Витрина данных: конструктор, своё п�
       const adm = admin.page;
       await adm.goto('/app/dm/lnk');
       await expect(adm.locator('[data-dl-adm]')).toBeVisible();
+      // Строку нажимаем после ответа поиска: иначе он перерисует список во время нажатия (№ 27).
+      const found = adm.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return (
+          url.pathname === '/api/admin/dm/links' && url.searchParams.get('q') === name && r.ok()
+        );
+      });
       await search(adm, isMobile, name);
+      await found;
       const row = adm.locator(`[data-grid] [data-id="${link.id}"]`);
       const all = (await (
         await admin.context.request.get('/api/admin/dm/links?size=all', { maxRetries: 2 })

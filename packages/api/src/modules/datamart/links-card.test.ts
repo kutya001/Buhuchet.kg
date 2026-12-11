@@ -6,6 +6,7 @@ import {
   DmAdminLinkRow,
   DmLinkCard,
   DmLinkCodeResult,
+  DmLinkList,
   DmLinkNotifyInput,
   DmLinkPage,
   DmLinkReady,
@@ -235,6 +236,26 @@ describe.skipIf(!databaseAvailable())('Витрина данных: окно с�
     });
     const re = await call('senior-a', 'POST', `/api/dm/links/${ready.id}/code`);
     expect((await fail(re, 403)).code).toBe('dm_link_scope');
+    // В списке у него «Сменить код» тоже нет, у владельца — есть.
+    const rowOf = async (login: string) =>
+      (await ok(await call(login, 'GET', '/api/dm/links'), 200, DmLinkList)).items.find(
+        (r) => r.id === ready.id,
+      );
+    expect(await rowOf('senior-a')).toMatchObject({ canRevoke: true, canRecode: false });
+    expect(await rowOf('owner-a')).toMatchObject({ canRevoke: true, canRecode: true });
+    // Шаблон «Сломан»: ссылка действует, владелец видит код и может его сменить, пока шаблон чинят.
+    await f.t.admin.db
+      .update(dmTemplates)
+      .set({ state: 'broken' })
+      .where(eq(dmTemplates.id, tplId));
+    try {
+      expect(await card(ready.id)).toMatchObject({ code: '7aB3', canRecode: true });
+    } finally {
+      await f.t.admin.db
+        .update(dmTemplates)
+        .set({ state: 'published' })
+        .where(eq(dmTemplates.id, tplId));
+    }
     expect((await enter(slug, '7aB3')).outcome).toBe('ok');
     // С областью «Все контрагенты» — видит ссылку и код, хотя выдал её не он.
     await withRoleScopes(

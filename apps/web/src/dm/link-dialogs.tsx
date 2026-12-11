@@ -1028,7 +1028,7 @@ export function useLinkActions(side: DmSide = 'org') {
 
   const actions = (row: LinkRow): ActionEntry[] => [
     { id: 'open', label: t('dm.lnk.act.open'), icon: 'eye', run: () => open(row.id) },
-    ...(side === 'org' && row.canRevoke
+    ...(side === 'org' && row.canRecode
       ? [
           {
             id: 'recode',

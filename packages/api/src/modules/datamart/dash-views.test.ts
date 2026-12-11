@@ -1,7 +1,14 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { ApiError, DmAdminDash, DmDashData, DmDashViewResult } from '@buhuchet/shared';
-import { and, eq } from 'drizzle-orm';
+import {
+  ApiError,
+  DmAdminDash,
+  DmAdminTemplateCard,
+  DmAdminTemplateList,
+  DmDashData,
+  DmDashViewResult,
+} from '@buhuchet/shared';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
@@ -192,8 +199,15 @@ describe.skipIf(!databaseAvailable())('Витрина данных: своё п�
   });
 
   it('Админка: черновик, «Отменить черновик», «Опубликовать» с версией; сотрудник со своим видом видит новую версию', async () => {
+    // Свой вид владельца на версии 1 — тест не зависит от предыдущих; считаются виды с телом.
+    expect((await save('owner-a', MINE)).status).toBe(200);
+    const saved = await f.t.admin.db
+      .select({ id: dmDashViews.id })
+      .from(dmDashViews)
+      .where(and(eq(dmDashViews.templateId, tpl['dash-cps']!), isNotNull(dmDashViews.body)));
     const start = await ok(await admin('GET', ''), 200, DmAdminDash);
-    expect(start).toMatchObject({ code: 'dash-cps', draft: null, views: 2 });
+    expect(start).toMatchObject({ code: 'dash-cps', draft: null, views: saved.length });
+    expect(saved.length).toBeGreaterThan(0);
     expect(start.published).toMatchObject({ number: 1, body: DEFAULT });
     const next = dash('Новая сводка');
     const drafted = await ok(
@@ -254,6 +268,43 @@ describe.skipIf(!databaseAvailable())('Витрина данных: своё п�
     expect(history.map((h) => h.action)).toEqual(
       expect.arrayContaining(['dm_dash_draft', 'dm_dash_drop', 'dm_dash_publish']),
     );
+    // В окне шаблона — строки истории словами (прототип `dmHist`).
+    const card = await ok(
+      await call('platform-admin', 'GET', `/api/admin/dm/templates/${tpl['dash-cps']}`),
+      200,
+      DmAdminTemplateCard,
+    );
+    expect(card.history.map((h) => h.what)).toEqual(
+      expect.arrayContaining([
+        'Дашборд опубликован: версия 2',
+        'Дашборд: черновик сохранён',
+        'Дашборд: черновик отменён',
+      ]),
+    );
+    // Столбец «Дашборд» списка шаблонов: номер версии и черновик (экран пишет «Версия N», «Версия N +
+    // черновик», «Нет»); сортировка по столбцу — по версии.
+    const dashOf = async () => {
+      const page = await ok(
+        await call('platform-admin', 'GET', '/api/admin/dm/templates?size=all&sort=dash.desc'),
+        200,
+        DmAdminTemplateList,
+      );
+      const mine = page.items.filter((r) => r.code === 'dash-cps' || r.code === 'dash-none');
+      return mine.map((r) => [r.code, r.dashNumber, r.dashDraft]);
+    };
+    expect(await dashOf()).toEqual([
+      ['dash-cps', 2, false],
+      ['dash-none', null, false],
+    ]);
+    await ok(await admin('PUT', '/draft', { body: dash('Ещё'), version: null }), 200, DmAdminDash);
+    try {
+      expect(await dashOf()).toEqual([
+        ['dash-cps', 2, true],
+        ['dash-none', null, false],
+      ]);
+    } finally {
+      await ok(await admin('DELETE', '/draft'), 200, DmAdminDash);
+    }
     // Организациям конструктор закрыт.
     for (const [method, tail] of [
       ['GET', ''],
@@ -322,7 +373,8 @@ describe.skipIf(!databaseAvailable())('Витрина данных: своё п�
       DmDashData,
     );
     expect(got.rowCount).toBe(1);
-    expect(got.dash).toMatchObject({ number: 2, own: null, draft: false });
+    const live = (await ok(await admin('GET', ''), 200, DmAdminDash)).published!.number;
+    expect(got.dash).toMatchObject({ number: live, own: null, draft: false });
     expect(await views()).toBe(before + 1);
     expect(
       (await call('owner-a', 'POST', '/api/admin/dm/dash/data', { ...body, orgId: f.a.orgId }))

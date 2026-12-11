@@ -96,7 +96,7 @@ export function templateColumns(t: Translate): GridColumn<DmAdminTemplateRow>[] 
       text: (x) => String(x.toks),
     },
     {
-      // Доработки 11.12.2026: дашборды, блок 2, пункт 5 (прототип `{key:'dash'}`): версия и черновик.
+      // Доработки 11.12.2026: дашборды, блок 2, пункт 2 (прототип `{key:'dash'}`): версия и черновик.
       key: 'dash',
       label: t('dm.tpl.col.dash'),
       type: 'enum',

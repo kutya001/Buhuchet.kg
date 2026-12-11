@@ -182,6 +182,8 @@ function rowOf(r: DmLinkListRow, now: Date, tr: Tr): { row: DmLinkRow; grid: DmL
     byName,
     createdAt: r.createdAt.toISOString(),
     canRevoke: state === 'active' || state === 'closed',
+    // Список организации ставит сам по шаблону ссылки (`openTemplateIds`), у Админки — нет.
+    canRecode: false,
   };
   return {
     row,
@@ -240,9 +242,10 @@ function linkTemplateOpen(
   t: DmOutputTemplate,
   sight: Sight,
   features: Partial<Record<Feature, boolean>>,
+  broken = false,
 ): boolean {
   return (
-    t.state === 'published' &&
+    (t.state === 'published' || (broken && t.state === 'broken')) &&
     dmTemplateTokenable(
       {
         audience: 'org',
@@ -260,17 +263,23 @@ function linkTemplateOpen(
 
 /**
  * Адрес и код уже выданной ссылки (окно ссылки, «Сменить код») — только тому, кто сам мог бы выдать ссылку
- * к её шаблону: шаблон опубликован и виден ему с областью «Все контрагенты» (как перевыпуск токена, п. Т-25).
+ * к её шаблону: шаблон опубликован (или «Сломан»: ссылка действует, код можно сменить, пока шаблон чинят) и
+ * виден ему с областью «Все контрагенты» (как перевыпуск токена, п. Т-25).
  * Иначе сотрудник с правом «Выдавать ссылки» и областью «Свои» получил бы по чужой ссылке строки всех
  * контрагентов или модуля, которого ему не видно (docs/deviations.md п. О-189).
  */
-async function linkSecretOpen(tx: Tx, sight: Sight, templateId: string): Promise<boolean> {
+async function openTemplateIds(tx: Tx, sight: Sight): Promise<Set<string>> {
   const [settings, all] = await Promise.all([
     orgMenuSettings(tx, sight.orgId),
     dmOutputTemplates(tx, 'org'),
   ]);
-  const t = all.find((x) => x.id === templateId);
-  return !!t && linkTemplateOpen(t, sight, settings.features);
+  return new Set(
+    all.filter((t) => linkTemplateOpen(t, sight, settings.features, true)).map((t) => t.id),
+  );
+}
+
+async function linkSecretOpen(tx: Tx, sight: Sight, templateId: string): Promise<boolean> {
+  return (await openTemplateIds(tx, sight)).has(templateId);
 }
 
 async function issueFacts(tx: Tx, sight: Sight, today: IsoDate): Promise<IssueFacts> {
@@ -527,10 +536,12 @@ export function linkOrgHandlers(deps: ApiDeps) {
     const { now } = momentOf(deps);
     const query = listQueryOf(c.req.valid('query'));
     const tr = await texts();
-    const { page, rows } = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
-      const rows = await linkRows(tx, now, tr);
+    const sight = sightOf(c);
+    const { page, rows, open } = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
+      const [rows, open] = await Promise.all([linkRows(tx, now, tr), openTemplateIds(tx, sight)]);
       return {
         rows,
+        open,
         page: await listDmLinksPage(
           tx,
           rows.map((r) => r.grid),
@@ -538,7 +549,12 @@ export function linkOrgHandlers(deps: ApiDeps) {
         ),
       };
     });
-    const byId = new Map(rows.map((r) => [r.row.id, r.row]));
+    const byId = new Map(
+      rows.map((r) => [
+        r.row.id,
+        { ...r.row, canRecode: r.row.canRevoke && open.has(r.list.templateId) },
+      ]),
+    );
     return c.json(
       {
         items: page.rows.map((r) => byId.get(r.id)!),

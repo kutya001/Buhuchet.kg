@@ -40,6 +40,11 @@ export const DmLinkRow = z.object({
   createdAt: z.iso.datetime(),
   /** «Отозвать»: не отозвана и срок не вышел (прототип `!k.revoked && dlSt(k) !== 'Истекла'`). */
   canRevoke: z.boolean(),
+  /**
+   * «Сменить код» в меню строки: как «Отозвать» и шаблон ссылки виден сотруднику с областью «Все
+   * контрагенты» (docs/deviations.md п. О-189); у Админки — нет.
+   */
+  canRecode: z.boolean(),
 });
 export type DmLinkRow = z.infer<typeof DmLinkRow>;
 
