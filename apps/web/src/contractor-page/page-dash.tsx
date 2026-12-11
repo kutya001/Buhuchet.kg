@@ -4,7 +4,7 @@ import { formatDateRu, pluralForm } from '@buhuchet/domain';
 import type { PageDashLink } from '@buhuchet/shared';
 import { buttonClass, Icon, MONO_CLASS, Note } from '@buhuchet/ui';
 import { useCallback, useState } from 'react';
-import { api, callApi } from '../api-client';
+import { callApi } from '../api-client';
 import { useDashData, type DashPartInput } from '../dm/dash/dash-data';
 import { DashView } from '../dm/dash/dash-view';
 import { useErrorText, useT } from '../l10n/provider';
@@ -16,8 +16,9 @@ import type { PageAddress } from './page-telegram';
  * Блок «Дашборды» страницы контрагента (доработки 11.12.2026: дашборды, блок 7, пункт 2; идея 7;
  * прототип v207 `dlCpSec`, `dlCpMount`): действующие ссылки, выданные этому контрагенту. «Открыть» —
  * прямо в блоке без второго кода (страница уже открыта по своему коду), «На весь экран», «Открыть
- * отдельно» — адрес ссылки и её код для другого устройства. Данные — `/api/page/<адрес>/dash/<номер>/data`:
- * только строки этого контрагента, открытие пишется в журнал ссылки «Со страницы контрагента».
+ * отдельно» — адрес ссылки и её код для другого устройства. Данные — `/<адрес страницы>/dash/<номер>/data`
+ * (под адресом страницы: только туда браузер отправляет cookie страницы, маршрут сайта передаёт запрос в
+ * API): только строки этого контрагента, открытие пишется в журнал ссылки «Со страницы контрагента».
  */
 
 /** «2 дашборда» — итог свёрнутого раздела (прототип `plural(L.length,'дашборд','дашборда','дашбордов')`). */
@@ -99,13 +100,7 @@ export function PageDashSection({
               </span>
             </div>
             {on ? (
-              <PageDash
-                key={k.id}
-                address={address}
-                link={k}
-                cpName={cpName}
-                fullReq={open.n}
-              />
+              <PageDash key={k.id} address={address} link={k} cpName={cpName} fullReq={open.n} />
             ) : null}
           </div>
         );
@@ -130,9 +125,10 @@ function PageDash({
   const fetchPart = useCallback(
     (input: DashPartInput) =>
       callApi(() =>
-        api.api.page[':slug'][':inn'].dash[':id'].data.$post({
-          param: { slug: address.slug, inn: address.inn, id: link.id },
-          json: input,
+        fetch(`/${address.slug}/inn/${address.inn}/dash/${encodeURIComponent(link.id)}/data`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
         }),
       ),
     [address.slug, address.inn, link.id],

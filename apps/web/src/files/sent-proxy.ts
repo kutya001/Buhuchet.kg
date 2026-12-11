@@ -66,6 +66,8 @@ export async function proxySent(
     body: unknown;
     headers: Record<string, string>;
   }) => Promise<Response>,
+  /** Ещё заголовки браузера для API (дашборд блока «Дашборды» — для журнала открытий ссылки). */
+  forward: readonly string[] = [],
 ): Promise<NextResponse> {
   const { slug, inn } = await params;
   if (!isPageAddress(slug, inn)) return json(404, 'page_unavailable');
@@ -87,13 +89,12 @@ export async function proxySent(
       return value ? [`${name}=${value}`] : [];
     })
     .join('; ');
-  const forwarded = req.headers.get('x-forwarded-for');
-  const res = await send({
-    slug,
-    inn,
-    body,
-    headers: { cookie, origin, ...(forwarded ? { 'x-forwarded-for': forwarded } : {}) },
-  });
+  const headers: Record<string, string> = { cookie, origin };
+  for (const name of ['x-forwarded-for', ...forward]) {
+    const value = req.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  const res = await send({ slug, inn, body, headers });
   return new NextResponse(await res.text(), {
     status: res.status,
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
