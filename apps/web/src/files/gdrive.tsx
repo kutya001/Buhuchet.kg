@@ -24,6 +24,14 @@ import {
   type AttachFiles,
 } from './gdrive-mark';
 import type { Translate } from '../l10n/translate';
+import {
+  PICKER_TABS,
+  pickerSize,
+  pickerView,
+  pickerWhat,
+  pickerWhatOf,
+  type PickerViewApi,
+} from './gdrive-picker';
 
 /**
  * «Прикрепить файл с Google Диска» (доработки 08.12.2026, П1–П5; прототип v203 `modules/gdrive.js`).
@@ -94,14 +102,9 @@ interface GoogleApi {
       }): { requestAccessToken(o?: { prompt?: string }): void };
     };
   };
-  picker: {
-    ViewId: { DOCS: string };
-    Feature: { MULTISELECT_ENABLED: string };
+  picker: PickerViewApi & {
+    Feature: { MULTISELECT_ENABLED: string; SUPPORT_DRIVES: string };
     Action: { PICKED: string; CANCEL: string };
-    DocsView: new (viewId: string) => {
-      setIncludeFolders(on: boolean): unknown;
-      setSelectFolderEnabled(on: boolean): unknown;
-    };
     PickerBuilder: new () => PickerBuilder;
   };
 }
@@ -112,6 +115,8 @@ interface PickerBuilder {
   setDeveloperKey(key: string): PickerBuilder;
   setAppId(id: string): PickerBuilder;
   setLocale(locale: string): PickerBuilder;
+  setTitle(title: string): PickerBuilder;
+  setSize(width: number, height: number): PickerBuilder;
   enableFeature(feature: string): PickerBuilder;
   setCallback(cb: (data: { action: string; docs?: PickedDoc[] }) => void): PickerBuilder;
   build(): { setVisible(on: boolean): void };
@@ -196,28 +201,33 @@ function accessToken(google: GoogleApi, clientId: string): Promise<string | null
   });
 }
 
-/** Окно выбора Google; закрыл — пустой список. */
+/**
+ * Окно выбора Google; закрыл — пустой список. Настройки окна — доработки 11.12.2026 (`gdrive-picker.ts`):
+ * русский язык, свой заголовок, размер по экрану ПК, вкладки по порядку заказчика списком, папки.
+ */
 function pickDocs(
   google: GoogleApi,
   keys: PickerKeys,
   access: string,
-  multiple: boolean,
+  how: { multiple: boolean; title: string },
 ): Promise<PickedDoc[]> {
   return new Promise((resolve) => {
-    const view = new google.picker.DocsView(google.picker.ViewId.DOCS);
-    view.setIncludeFolders(true);
-    view.setSelectFolderEnabled(false);
-    let builder = new google.picker.PickerBuilder()
-      .addView(view)
+    let builder = new google.picker.PickerBuilder();
+    for (const tab of PICKER_TABS) builder = builder.addView(pickerView(google.picker, tab));
+    builder = builder
+      .enableFeature(google.picker.Feature.SUPPORT_DRIVES)
       .setOAuthToken(access)
       .setDeveloperKey(keys.apiKey)
       .setAppId(keys.appId)
       .setLocale('ru')
+      .setTitle(how.title)
       .setCallback((data) => {
         if (data.action === google.picker.Action.PICKED) resolve(data.docs ?? []);
         else if (data.action === google.picker.Action.CANCEL) resolve([]);
       });
-    if (multiple) builder = builder.enableFeature(google.picker.Feature.MULTISELECT_ENABLED);
+    const size = pickerSize(window.innerWidth, window.innerHeight);
+    if (size) builder = builder.setSize(size.w, size.h);
+    if (how.multiple) builder = builder.enableFeature(google.picker.Feature.MULTISELECT_ENABLED);
     builder.build().setVisible(true);
   });
 }
@@ -266,14 +276,16 @@ export function useGdrivePick() {
   const keys = useQuery(gdriveKeysQuery).data ?? null;
   const [busy, setBusy] = useState(false);
 
-  const pick = async (multiple: boolean): Promise<File[]> => {
+  /** `what` — для чего файл («Выберите файл для: …»); нет — заголовок без него. */
+  const pick = async (multiple: boolean, what?: string | null): Promise<File[]> => {
     if (!keys || busy) return [];
     setBusy(true);
     try {
       const google = await loadGoogle();
       const access = await accessToken(google, keys.clientId);
       if (!access) return [];
-      const docs = await pickDocs(google, keys, access, multiple);
+      const title = what ? t('files.gd.title_for', { what }) : t('files.gd.title');
+      const docs = await pickDocs(google, keys, access, { multiple, title });
       const files: File[] = [];
       let failed = false;
       for (const doc of docs) {
@@ -319,16 +331,21 @@ export function GdriveButton({
   onPick,
   multiple = true,
   size = 'sm',
+  what,
 }: {
   onPick: (files: File[]) => void;
   multiple?: boolean;
   size?: 'sm' | 'md';
+  /** Для чего файл — в заголовок окна Google; не задано — по окну платформы, где кнопка. */
+  what?: string;
 }) {
   const t = useT();
   const drive = useGdrivePick();
+  const self = useRef<HTMLButtonElement>(null);
   if (!drive.shown) return null;
   return (
     <button
+      ref={self}
       type="button"
       data-gdrive=""
       className={buttonClass('default', size)}
@@ -336,7 +353,8 @@ export function GdriveButton({
       disabled={drive.busy}
       aria-busy={drive.busy || undefined}
       onClick={() => {
-        void drive.pick(multiple).then((files) => {
+        const target = pickerWhat(what) ?? pickerWhatOf(self.current);
+        void drive.pick(multiple, target).then((files) => {
           if (files.length) onPick(files);
         });
       }}
