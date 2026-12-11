@@ -206,7 +206,8 @@ const ADM_INFO: Readonly<
   orgs: ['nav.organizations', 'nav.desc.orgs', 4],
   reqs: ['nav.reqs', 'nav.desc.reqs', 5],
   afiles: ['nav.afiles', 'nav.desc.afiles', 3],
-  dm: ['nav.dm', 'nav.desc.dm', 5],
+  // «Вывод», «Шаблоны», «API Токены», «Ссылки» (дашборды, этап 2), «Журнал запросов», «Консоль».
+  dm: ['nav.dm', 'nav.desc.dm', 6],
   pdicts: ['nav.platform_dicts', 'nav.desc.pdicts', 22],
   l10n: ['nav.l10n', 'nav.desc.l10n', 0],
   kb: ['kb.title', 'nav.desc.kb', 5],

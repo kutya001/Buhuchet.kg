@@ -469,7 +469,7 @@ export async function dmLinkList(tx: Tx, since: Date, id?: string): Promise<DmLi
     opens30: number;
     version: number;
   }>(sql`
-    select l.id, l.org_id, o.name as org_name, l.name, l.notify, l.template_id, t.name as tpl_name,
+    select l.id, l.org_id, coalesce(o.name, ao.name) as org_name, l.name, l.notify, l.template_id, t.name as tpl_name,
       l.contractor_id, c.name as cp_name,
       l.term, l.till,
       l.closed_at, l.revoked_at, l.revoked_by as revoked_by_id,
@@ -483,6 +483,8 @@ export async function dmLinkList(tx: Tx, since: Date, id?: string): Promise<DmLi
       l.version
     from public.dm_links l
     left join public.organizations o on o.id = l.org_id
+    -- Администратору платформы организации не видны через RLS: название — из представления Админки.
+    left join app.admin_organizations ao on ao.id = l.org_id
     left join public.dm_templates t on t.id = l.template_id
     left join public.contractors c on c.id = l.contractor_id
     left join public.employees w on w.user_id = l.created_by
@@ -822,8 +824,8 @@ export async function dmLinksExpiring(
     select l.id, l.name, t.name as tpl_name, l.till, l.created_by, l.notify
     from public.dm_links l left join public.dm_templates t on t.id = l.template_id
     where l.revoked_at is null and l.closed_at is null and l.soon_sent_at is null
-      and l.term > ${soonDays}
-      and l.till between ${today}::date + 1 and ${today}::date + ${soonDays}
+      and l.term > ${soonDays}::integer
+      and l.till between ${today}::date + 1 and ${today}::date + ${soonDays}::integer
     order by l.till, l.id`);
   return rows.map(noticeOf);
 }

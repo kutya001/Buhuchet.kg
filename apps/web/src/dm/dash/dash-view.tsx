@@ -45,7 +45,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../l10n/provider';
-import { saveFile } from '../../lists/export';
+import { saveFile } from '../../lists/save-file';
 import { CHARTS, Legend, NoData } from './dash-charts';
 import type { DashLoaded } from './dash-data';
 import { DesignSide } from './dash-design-side';
@@ -196,6 +196,8 @@ interface BodyProps {
   matrixOpen: ReadonlySet<string>;
   onMatrix: (keys: ReadonlySet<string>) => void;
   onSlicer: (id: string, v: DashSlicerValue) => void;
+  /** У элемента есть «В Excel»: подпись таблицы с первыми строками называет и его. */
+  xls: boolean;
 }
 
 /** Содержимое элемента в его рамке (прототип `ddPaint`). */
@@ -220,6 +222,7 @@ function ItemPaint({
   matrixOpen,
   onMatrix,
   onSlicer,
+  xls,
   W,
   H,
 }: BodyProps & { W: number; H: number }) {
@@ -246,6 +249,7 @@ function ItemPaint({
         rows={rs}
         sort={tableSort}
         onSort={onTableSort}
+        xls={xls}
       />
     );
   }
@@ -649,6 +653,7 @@ export function DashView({
     matrixOpen: mx[it.id] ?? new Set(),
     onMatrix: (s) => setMx((old) => ({ ...old, [it.id]: s })),
     onSlicer: setSlicer,
+    xls: mode === 'org' || mode === 'admin',
   });
 
   // «В Excel» — у сотрудника и Админки; по ссылке и на странице контрагента пункта нет (прототип `xl`).

@@ -789,8 +789,6 @@ export function linkOrgHandlers(deps: ApiDeps) {
     const slot = await takeRateLimit(deps.db, DM_LINK_ISSUE_RATE_LIMIT, c.get('session')!.userId);
     if (!slot.ok) apiFail(429, 'dm_link_issue_rate', tr('err.dm_link_issue_rate'));
     const box = secretBox(deps.config.CRON_SECRET, DM_LINK_BOX);
-    // Код — из стойкого генератора (`crypto.randomInt`), 2 цифры и 2 латинские буквы (прототип `dlCode`).
-    const code = dmLinkCode(randomInt);
     const made = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
       await lockDmLinks(tx, sight.orgId);
       const [before] = await linkRows(tx, now, tr, id);
@@ -798,6 +796,11 @@ export function linkOrgHandlers(deps: ApiDeps) {
       const facts = await dmLinkCardFacts(tx, id);
       const slug = facts ? box.open(facts.slugEnc) : null;
       if (!slug) apiFail(409, 'dm_link_dead', tr('err.dm_link_dead'));
+      // Код — из стойкого генератора (`crypto.randomInt`), 2 цифры и 2 латинские буквы (прототип `dlCode`);
+      // новый всегда отличается от старого: «Сменить код» после утечки не может вернуть тот же код.
+      const old = box.open(facts!.codeEnc);
+      let code = dmLinkCode(randomInt);
+      while (code === old) code = dmLinkCode(randomInt);
       const done = await recodeDmLink(
         tx,
         id,
@@ -811,7 +814,7 @@ export function linkOrgHandlers(deps: ApiDeps) {
         action: 'dm_code',
         changes: [{ field: 'name', to: done.name }],
       });
-      return { slug, row: before.row };
+      return { slug, code, row: before.row };
     });
     const path = dmLinkPath(made.slug);
     return c.json(
@@ -822,7 +825,7 @@ export function linkOrgHandlers(deps: ApiDeps) {
         till: made.row.till,
         url: dmLinkUrl(deps.config.APP_BASE_URL, made.slug),
         path,
-        code,
+        code: made.code,
         pinned: made.row.cpName !== null,
       }),
       200,

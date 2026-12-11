@@ -33,7 +33,9 @@ import {
   dashCacheRead,
   dashCacheWrite,
   dmDashboardOf,
+  dmAdminDashFacts,
   dmLinkForget,
+  dmLinkList,
   dmLinkOrgFacts,
   dmLinkSeen,
   dmLinkTarget,
@@ -694,5 +696,34 @@ describe.skipIf(!databaseAvailable())('витрина данных: дашбор
       dmLinkOrgFacts(tx, cpB),
     );
     expect(other?.contractorName).toBeNull();
+  });
+  it('Админке — названия организаций, имена выдавших и число своих представлений; в организации функции ничего не отдают', async () => {
+    const { id } = await newLink({ name: 'Для Админки' });
+    const people = (users: string[]) =>
+      sql`select user_id, short_name from app.dm_link_people(${`{${users.join(',')}}`}::uuid[])`;
+    // Владелец А выдавал ссылки — его имя есть; бухгалтер ссылок не выдавал — его нет.
+    const named = await asAdmin((tx) =>
+      tx.execute<{ user_id: string }>(people([a.ownerUserId, clerkA])),
+    );
+    expect(named.map((r) => r.user_id)).toEqual([a.ownerUserId]);
+    expect(await inA((tx) => tx.execute(people([a.ownerUserId])))).toHaveLength(0);
+    expect(await inB((tx) => tx.execute(people([a.ownerUserId])))).toHaveLength(0);
+    // Список ссылок Админки: название организации и имя выдавшего, хотя организации ему через RLS не видны.
+    const rows = await asAdmin((tx) => dmLinkList(tx, new Date(0), id));
+    expect(rows[0]).toMatchObject({ orgName: 'Организация А', name: 'Для Админки' });
+    expect(rows[0]!.createdByName).toBeTruthy();
+    // Своё представление с дашбордом у бухгалтера: Админка видит только число, организация — ничего.
+    await withOrgContext(db.app.db, { orgId: a.orgId, userId: clerkA }, (tx) =>
+      tx.insert(dmDashViews).values({
+        templateId: tplSelected,
+        body: { pages: [], flt: [] },
+        baseNumber: 2,
+        changedAt: new Date(),
+      }),
+    );
+    const count = sql`select app.dm_dash_view_count(${tplSelected}::uuid) as n`;
+    expect((await asAdmin((tx) => tx.execute<{ n: number }>(count)))[0]!.n).toBe(1);
+    expect((await inA((tx) => tx.execute<{ n: number }>(count)))[0]!.n).toBe(0);
+    expect((await asAdmin((tx) => dmAdminDashFacts(tx, tplSelected))).views).toBe(1);
   });
 });
