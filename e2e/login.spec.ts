@@ -128,6 +128,8 @@ test.describe('Этап 1: экраны входа и «Мой профиль»'
       await page.getByRole('button', { name: 'Войти' }).click();
       await expect(page.getByText('Введите пароль')).toBeVisible();
       await expect(loginAlert(page)).toHaveCount(0);
+      // Второй фокус формы таймером — до ввода логина следующего шага (docs/typical-mistakes.md № 141).
+      await page.evaluate(() => new Promise((done) => setTimeout(done, 0)));
     });
 
     await test.step('пятый неверный пароль закрывает вход на 15 минут — даже верным паролем', async () => {
@@ -551,12 +553,18 @@ test.describe('Этап 1: экраны входа и «Мой профиль»'
       await profile.getByLabel('Повторите').fill(OWN_PASSWORD);
       await profile.getByRole('button', { name: 'Сменить пароль' }).click();
       await expect(profile.getByText('Новый пароль совпадает с текущим')).toBeVisible();
+      // Ошибка проверки в браузере: форма ставит фокус в неверное поле сразу и ещё раз таймером
+      // (react-hook-form, `setTimeout(_focusError)`). Таймер ждём — иначе он уведёт фокус посреди
+      // ввода следующего шага, и «неверный» попадёт в «Новый пароль» (docs/typical-mistakes.md № 141).
+      await page.evaluate(() => new Promise((done) => setTimeout(done, 0)));
     });
 
     await test.step('неверный текущий пароль — ошибка под полем', async () => {
       await profile.getByLabel('Текущий пароль').fill('неверный');
       await profile.getByLabel('Новый пароль').fill('Новый-пароль-e2e-3');
       await profile.getByLabel('Повторите').fill('Новый-пароль-e2e-3');
+      await expect(profile.getByLabel('Текущий пароль')).toHaveValue('неверный');
+      await expect(profile.getByLabel('Новый пароль')).toHaveValue('Новый-пароль-e2e-3');
       // Итог — по ответу метода, а не 5 с ожидания текста (№ 131): медленный ответ под нагрузкой
       // не роняет тест, а настоящий отказ показывает код и текст ответа.
       const [res] = await Promise.all([
