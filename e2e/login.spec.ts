@@ -128,6 +128,8 @@ test.describe('Этап 1: экраны входа и «Мой профиль»'
       await page.getByRole('button', { name: 'Войти' }).click();
       await expect(page.getByText('Введите пароль')).toBeVisible();
       await expect(loginAlert(page)).toHaveCount(0);
+      // Второй фокус формы таймером — до ввода логина следующего шага (docs/typical-mistakes.md № 141).
+      await page.evaluate(() => new Promise((done) => setTimeout(done, 0)));
     });
 
     await test.step('пятый неверный пароль закрывает вход на 15 минут — даже верным паролем', async () => {
