@@ -17,8 +17,12 @@ const BROWSERS: readonly (readonly [RegExp, string])[] = [
   [/Version\/(\d+)[\d.]* (?:Mobile\/\w+ )?Safari\//, 'Safari'],
 ];
 
+/** Сколько знаков заголовка смотреть: он приходит от браузера и может быть любой длины. */
+const UA_MAX = 512;
+
 /** Браузер с главной версией по заголовку User-Agent («Chrome 130»); не узнали — null. */
-export function browserOf(ua: string): string | null {
+export function browserOf(userAgent: string): string | null {
+  const ua = userAgent.slice(0, UA_MAX);
   for (const [re, name] of BROWSERS) {
     const m = re.exec(ua);
     if (m) return `${name} ${m[1]}`;
@@ -27,10 +31,17 @@ export function browserOf(ua: string): string | null {
 }
 
 /** Система по заголовку User-Agent («Windows 10 или 11», «iOS 18 (iPhone)»); не узнали — null. */
-export function systemOf(ua: string): string | null {
-  let m = /\((iPhone|iPad|iPod)[^)]*? OS (\d+)/.exec(ua);
-  if (m) return `iOS ${m[2]} (${m[1]})`;
-  m = /Android (\d+)/.exec(ua);
+export function systemOf(userAgent: string): string | null {
+  const ua = userAgent.slice(0, UA_MAX);
+  // Устройство Apple и версия — внутри его скобок; без регулярного выражения с повтором до «)»: такое
+  // на заголовке из многих «(iPad» работает за квадратичное время (CodeQL).
+  const apple = /\((iPhone|iPad|iPod)/.exec(ua);
+  if (apple) {
+    const end = ua.indexOf(')', apple.index);
+    const version = / OS (\d+)/.exec(ua.slice(apple.index, end < 0 ? undefined : end));
+    if (version) return `iOS ${version[1]} (${apple[1]})`;
+  }
+  let m = /Android (\d+)/.exec(ua);
   if (m) return `Android ${m[1]}`;
   // Windows 11 в заголовке тоже «Windows NT 10.0»: отличить нельзя, поэтому «Windows 10 или 11».
   m = /Windows NT (\d+)\.(\d+)/.exec(ua);

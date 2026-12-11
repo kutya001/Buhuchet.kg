@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SESSION_DEVICE_MAX, sessionDevice } from './device';
+import { browserOf, SESSION_DEVICE_MAX, sessionDevice, systemOf } from './device';
 
 describe('устройство сеанса по заголовку браузера', () => {
   it('браузер и система, как в прототипе: «Chrome 130 · Windows…», «Safari 18 · iOS 18 (iPhone)»', () => {
@@ -54,5 +54,14 @@ describe('устройство сеанса по заголовку браузе
     );
     expect(label === null || label.length <= SESSION_DEVICE_MAX).toBe(true);
     expect(label ?? '').not.toContain('<');
+  });
+
+  it('заголовок из многих «(iPad» разбирается быстро (страница по ссылке зовёт разбор без входа)', () => {
+    const evil = '(iPad'.repeat(200_000);
+    const started = Date.now();
+    expect(systemOf(evil)).toBeNull();
+    expect(browserOf(`Version/${'1'.repeat(200_000)}`)).toBeNull();
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(systemOf('Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X)')).toBe('iOS 17 (iPad)');
   });
 });
