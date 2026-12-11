@@ -4,6 +4,7 @@ import {
   formatSom,
   type Dash,
   type DashCol,
+  type DashItem,
   type DashView,
   type Translate,
 } from '@buhuchet/domain';
@@ -13,6 +14,9 @@ import {
   ddAddFilter,
   ddFilterCount,
   ddFormat,
+  ddHasExcel,
+  ddHasPrint,
+  ddItemMenu,
   ddLabel,
   ddRemoveFilter,
   type DdGroup,
@@ -133,5 +137,49 @@ describe('круговая и древовидная карта', () => {
     expect(area).toBeCloseTo(300 * 200, 6);
     const total = cells.reduce((a, c) => a + c.v, 0);
     for (const c of cells) expect((c.w * c.h) / (300 * 200)).toBeCloseTo(c.v / total, 6);
+  });
+});
+
+describe('меню «⋯» элемента и «Печать / PDF» (этап 2; прототип `ddItemMenu`, `xl`, `ddPrint`)', () => {
+  const bar = { id: 'b', k: 'bar', x: 0, y: 0, w: 6, h: 4 } as DashItem;
+  const card = { id: 'c', k: 'card', x: 0, y: 0, w: 3, h: 3 } as DashItem;
+  const ids = (m: ReturnType<typeof ddItemMenu>) => m.map((x) => x.id);
+
+  it('«В Excel» — у сотрудника и Админки; без права — неактивен с причиной; по ссылке и на странице контрагента — нет', () => {
+    expect(ids(ddItemMenu(t, card, { mode: 'org', canExport: true }))).toEqual([
+      'full',
+      'table',
+      'xls',
+    ]);
+    expect(ddItemMenu(t, card, { mode: 'org', canExport: true })[2]).toMatchObject({
+      id: 'xls',
+      label: 'dm.de.xls',
+    });
+    expect(ddItemMenu(t, card, { mode: 'org', canExport: true })[2]!.disabled).toBeFalsy();
+    expect(ddItemMenu(t, card, { mode: 'org', canExport: false })[2]).toMatchObject({
+      id: 'xls',
+      disabled: true,
+      sub: 'dm.de.xls_no',
+    });
+    expect(ids(ddItemMenu(t, card, { mode: 'admin', canExport: true }))).toContain('xls');
+    for (const mode of ['link', 'cp'] as const) {
+      expect(ids(ddItemMenu(t, card, { mode, canExport: true }))).toEqual(['full', 'table']);
+      expect(ddHasExcel(mode)).toBe(false);
+    }
+  });
+
+  it('у диаграммы — сортировка после разделителя, у карточки — нет', () => {
+    const menu = ddItemMenu(t, bar, { mode: 'link', canExport: false });
+    expect(ids(menu)).toEqual(['full', 'table', 'vd', 'va', 'n']);
+    expect(menu[2]!.sep).toBe(true);
+  });
+
+  it('«Печать / PDF» — везде, кроме блока страницы контрагента', () => {
+    expect((['org', 'admin', 'link', 'cp'] as const).map(ddHasPrint)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
   });
 });

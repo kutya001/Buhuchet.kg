@@ -1,10 +1,9 @@
 'use client';
 
 import { formatDateRu, formatMomentRu, type ListSort } from '@buhuchet/domain';
-import type { DmLinkRow } from '@buhuchet/shared';
 import { buttonClass, DataGrid, EmptyState, Icon, Note, type GridColumn } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useEffectEvent, useMemo } from 'react';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
@@ -12,6 +11,7 @@ import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
 import { useListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
+import { dropAddressParam, linkedRecordId } from '../record-link';
 import { useShell } from '../shell/context';
 import { tabHref } from '../shell/modules';
 import { LinkStatePill, useLinkActions } from './link-dialogs';
@@ -21,15 +21,32 @@ import {
   fetchLinks,
   fetchLinkValues,
   linkFormQuery,
+  type LinkRow,
 } from './links-data';
+import type { DmSide } from './tokens-data';
 
 /** Сначала новые (прототип `sort: {key: 'at', dir: -1}`). */
 const DEFAULT_SORT: ListSort = { key: 'at', dir: 'desc' };
 const NUM = 'tabular-nums';
 const moment = (iso: string) => formatMomentRu(new Date(iso));
 
-/** Столбцы — как в прототипе (`renderDmLinks`, grid `dm-links`), ключи — как на сервере. */
-export function linkColumns(t: Translate): GridColumn<DmLinkRow>[] {
+/**
+ * Столбцы — как в прототипе (`renderDmLinks`, grid `dm-links`), ключи — как на сервере; у Админки после
+ * «Названия» — «Организация» (прототип `adm&&{key:'org'}`).
+ */
+export function linkColumns(t: Translate, side: DmSide = 'org'): GridColumn<LinkRow>[] {
+  const org: GridColumn<LinkRow>[] =
+    side === 'admin'
+      ? [
+          {
+            key: 'org',
+            label: t('dm.lnk.col.org'),
+            type: 'enum',
+            width: 200,
+            text: (k) => k.orgName ?? '',
+          },
+        ]
+      : [];
   return [
     {
       key: 'name',
@@ -52,6 +69,7 @@ export function linkColumns(t: Translate): GridColumn<DmLinkRow>[] {
         </>
       ),
     },
+    ...org,
     { key: 'tpl', label: t('dm.lnk.col.tpl'), type: 'enum', width: 220, text: (k) => k.tplName },
     {
       key: 'cp',
@@ -118,24 +136,38 @@ export function linkColumns(t: Translate): GridColumn<DmLinkRow>[] {
 const HIDDEN = new Set(['at']);
 
 /**
- * «Витрина данных» → «Ссылки» организации (доработки 11.12.2026: дашборды, блок 5, пункты 1–4;
- * прототип v207 `renderDmLinks`): пояснение с числом действующих ссылок, у выключенных «Дашбордов по
- * ссылке» — жёлтая строка (у владельца — «Открыть настройки»), список ссылок с «Отозвать». «+ Добавить»
- * → «Ссылка» — окно «Новая ссылка на дашборд». В демо — строка «В демо-версии ссылки не выдаются» и
- * пустой список (п. О-181).
+ * «Витрина данных» → «Ссылки» (доработки 11.12.2026: дашборды, блок 5, пункты 1–6; блок 6, пункт 3;
+ * прототип v207 `renderDmLinks`). У организации: пояснение с числом действующих ссылок, у выключенных
+ * «Дашбордов по ссылке» — жёлтая строка (у владельца — «Открыть настройки»), список ссылок с «Открыть»,
+ * «Сменить код», «Отозвать»; «+ Добавить» → «Ссылка» — окно «Новая ссылка на дашборд»; в демо — строка
+ * «В демо-версии ссылки не выдаются» и пустой список (п. О-181). В Админке: ссылки всех организаций со
+ * столбцом «Организация», «Открыть» и «Отозвать». Колокольчик и кнопка «Открыть» сообщения бота
+ * приходят с `?lnk=<номер>` — окно ссылки.
  */
-export function LinksTab() {
+export function LinksTab({ side = 'org' }: { side?: DmSide }) {
   const t = useT();
   const router = useRouter();
+  const admin = side === 'admin';
+  const gridKey = DM_LINK_GRID[side];
   const labels = useGridLabels('dm.lnk.count');
-  const columns = useMemo(() => linkColumns(t), [t]);
+  const columns = useMemo(() => linkColumns(t, side), [t, side]);
   const visible = useMemo(() => columns.map((c) => c.key).filter((k) => !HIDDEN.has(k)), [columns]);
-  const view = useViewSettings(DM_LINK_GRID);
+  const view = useViewSettings(gridKey);
   const { search, clearSearch, addRequest, clearAddRequest, access } = useShell();
-  const form = useQuery(linkFormQuery());
-  const links = useLinkActions();
+  const form = useQuery({ ...linkFormQuery(), enabled: !admin });
+  const links = useLinkActions(side);
+  const lnkParam = useSearchParams().get('lnk');
+  const openLinked = useEffectEvent((value: string) => {
+    dropAddressParam('lnk');
+    const id = linkedRecordId(value);
+    if (id) links.open(id);
+  });
+  useEffect(() => {
+    if (lnkParam) openLinked(lnkParam);
+  }, [lnkParam]);
+  const loadValues = useMemo(() => fetchLinkValues(side), [side]);
   const list = useListPage({
-    gridKey: DM_LINK_GRID,
+    gridKey,
     columns,
     audit: false,
     defaultVisible: visible,
@@ -143,7 +175,7 @@ export function LinksTab() {
     defaultSort: DEFAULT_SORT,
     search,
     enabled: view.ready,
-    fetchPage: fetchLinks,
+    fetchPage: useMemo(() => fetchLinks(side), [side]),
   });
   const { params } = list;
   const sendExport = useCallback(
@@ -155,7 +187,7 @@ export function LinksTab() {
   // «+ Добавить» → «Ссылка» (прототип `dmAdd`).
   const request = addRequest?.moduleId === 'dm' ? addRequest : null;
   const start = useEffectEvent((actionId: string) => {
-    if (actionId === 'lnk') void links.issue();
+    if (actionId === 'lnk' && !admin) void links.issue();
   });
   useEffect(() => {
     if (!request) return;
@@ -167,7 +199,11 @@ export function LinksTab() {
 
   return (
     <div data-dm-links="" className="flex flex-col gap-3.5">
-      {f?.demo ? (
+      {admin ? (
+        <div data-dl-adm="">
+          <Note>{t('dm.lnk.adm_note')}</Note>
+        </div>
+      ) : f?.demo ? (
         // ОТКЛОНЕНИЕ: docs/deviations.md#О-181 — в демо-организации ссылок нет, выключатель не включается.
         <div data-dl-demo="">
           <Note tone="warn" icon="lock">
@@ -213,20 +249,22 @@ export function LinksTab() {
         onRetry={list.retry}
         filters={list.filters}
         onFiltersChange={list.setFilters}
-        loadValues={fetchLinkValues}
+        loadValues={loadValues}
         search={search}
         onClearSearch={clearSearch}
-        onExport={access.admin || access.can('export') ? () => void exporter.run() : undefined}
+        // ОТКЛОНЕНИЕ: docs/deviations.md#О-183 — у списка ссылок Админки нет «В Excel».
+        onExport={!admin && access.can('export') ? () => void exporter.run() : undefined}
         exporting={exporter.exporting}
         empty={
           <EmptyState
             icon="link"
             title={t('dm.lnk.empty_title')}
             // В демо «+ Ссылка» отказывает — подсказки, как выдать, нет (п. О-181).
-            text={f?.demo ? undefined : t('dm.lnk.empty_text')}
+            text={admin || f?.demo ? undefined : t('dm.lnk.empty_text')}
           />
         }
         rowKey={(k) => k.id}
+        onOpen={(k) => links.open(k.id)}
         titleKey="name"
         label={t('tab.dm.lnk')}
         labels={labels}

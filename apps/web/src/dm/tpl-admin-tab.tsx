@@ -96,6 +96,17 @@ export function templateColumns(t: Translate): GridColumn<DmAdminTemplateRow>[] 
       text: (x) => String(x.toks),
     },
     {
+      // Доработки 11.12.2026: дашборды, блок 2, пункт 2 (прототип `{key:'dash'}`): версия и черновик.
+      key: 'dash',
+      label: t('dm.tpl.col.dash'),
+      type: 'enum',
+      width: 170,
+      text: (x) =>
+        x.dashNumber
+          ? t(x.dashDraft ? 'dm.tpl.dash.ver_draft' : 'dm.tpl.dash.ver', { n: x.dashNumber })
+          : t(x.dashDraft ? 'dm.tpl.dash.draft' : 'dm.tpl.dash.none'),
+    },
+    {
       key: 'checked',
       label: t('dm.tpl.col.checked'),
       type: 'datetime',

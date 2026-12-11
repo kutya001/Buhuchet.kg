@@ -368,6 +368,9 @@ export interface DmTemplateListRow {
   checked: string | null;
   mod: string;
   modText: string;
+  /** «Дашборд»: текст и порядок (номер версии; черновик — 0, нет — −1). */
+  dash: string;
+  dashRank: number;
 }
 
 const field = (key: string) => sql.raw(`"r"."${key}"`);
@@ -386,6 +389,8 @@ const TEMPLATE_DEFS = [
   'checked timestamptz',
   'mod text',
   'mod_text text',
+  'dash text',
+  'dash_rank integer',
 ].join(', ');
 
 function templateRecordset(rows: readonly DmTemplateListRow[]): SQL {
@@ -403,6 +408,8 @@ function templateRecordset(rows: readonly DmTemplateListRow[]): SQL {
     checked: r.checked,
     mod: r.mod,
     mod_text: r.modText,
+    dash: r.dash,
+    dash_rank: r.dashRank,
   }));
   return sql`jsonb_to_recordset(${JSON.stringify(json)}::jsonb) as r(${sql.raw(TEMPLATE_DEFS)})`;
 }
@@ -428,6 +435,12 @@ export const DM_TEMPLATE_COLUMNS: ListColumns = {
   toks: { type: 'int', label: 'dm.tpl.col.toks', value: field('toks') },
   checked: { type: 'datetime', label: 'dm.tpl.col.checked', value: field('checked') },
   mod: { type: 'enum', label: 'dm.tpl.col.mod', value: field('mod'), display: field('mod_text') },
+  dash: {
+    type: 'enum',
+    label: 'dm.tpl.col.dash',
+    value: field('dash'),
+    sort: { value: field('dash_rank'), text: false },
+  },
 };
 
 /** По названию (прототип `sort: {key: 'name', dir: 1}`). */

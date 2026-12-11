@@ -106,6 +106,10 @@ export const DATAMART_VIEW_TEXTS = {
     ru: '· показаны {shown} из {total}: остальные — «Показать как таблицу»',
     section: S,
   },
+  'dm.dd.tbl_more_xls': {
+    ru: '· показаны {shown} из {total}: остальные — «Показать как таблицу» или «В Excel»',
+    section: S,
+  },
   'dm.dd.mx_open_all': { ru: 'Раскрыть всё', section: S },
   'dm.dd.mx_close_all': { ru: 'Свернуть всё', section: S },
   'dm.dd.mx_open': { ru: 'Раскрыть', section: S },

@@ -4,6 +4,7 @@ import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/tes
 import { DM_LINKS_LIVE_MAX } from '@buhuchet/domain';
 import {
   ApiError,
+  ContractorHistory,
   ContractorPage,
   DmDashData,
   DmLinkCodeResult,
@@ -394,6 +395,28 @@ describe.skipIf(!databaseAvailable())(
       expect(revoked).toEqual(unknown);
     });
 
+    it('ссылка на одного контрагента: выдача и отзыв — в истории контрагента, смена кода — нет', async () => {
+      const ready = await issued({ name: 'В историю', contractorId: cp.beta!.id });
+      await ok(await call('owner-a', 'POST', `/api/dm/links/${ready.id}/code`), 200, DmLinkReady);
+      await ok(await call('owner-a', 'POST', `/api/dm/links/${ready.id}/revoke`), 200, DmLinkRow);
+      const history = await ok(
+        await call('owner-a', 'GET', `/api/contractors/${cp.beta!.id}/history`),
+        200,
+        ContractorHistory,
+      );
+      const mine = history.items.filter(
+        (e) => e.entity === 'dm_link' && JSON.stringify(e.changes).includes('В историю'),
+      );
+      expect(mine.map((e) => e.action).sort()).toEqual(['create', 'dm_revoke']);
+      // У другого контрагента этих записей нет.
+      const other = await ok(
+        await call('owner-a', 'GET', `/api/contractors/${cp.alpha!.id}/history`),
+        200,
+        ContractorHistory,
+      );
+      expect(JSON.stringify(other.items)).not.toContain('В историю');
+    });
+
     it('выключатель «Дашборды по ссылке»: в демо-организации не меняется — 400; число действующих видят сотрудники', async () => {
       const db = f.t.admin.db;
       const policy = async (login: string) =>
@@ -509,6 +532,43 @@ describe.skipIf(!databaseAvailable())(
         // Отказ (чужая ссылка, нет кода страницы) в журнал ссылки не пишется.
         await fail(await dashData(alpha.id, ''), 404);
         expect(await journal(alpha.id)).toHaveLength(before + 2);
+      });
+
+      it('«Сообщать мне об открытиях»: открытие со страницы — выдавшему колокольчик с названием контрагента; без галочки и «Обновить данные» — нет', async () => {
+        const bells = () =>
+          f.t.admin.db
+            .select({
+              userId: schema.bellNotifications.userId,
+              text: schema.bellNotifications.text,
+            })
+            .from(schema.bellNotifications)
+            .where(
+              and(
+                eq(schema.bellNotifications.targetKind, 'dm_link'),
+                eq(schema.bellNotifications.targetId, alpha.id),
+              ),
+            );
+        // Без галочки — ничего.
+        await ok(await dashData(alpha.id), 200, DmDashData);
+        expect(await bells()).toEqual([]);
+        expect(
+          (await call('owner-a', 'POST', `/api/dm/links/${alpha.id}/notify`, { notify: true }))
+            .status,
+        ).toBe(200);
+        try {
+          await ok(await dashData(alpha.id, pageCookie, { refresh: true }), 200, DmDashData);
+          expect(await bells()).toEqual([]);
+          await ok(await dashData(alpha.id), 200, DmDashData);
+          const got = await bells();
+          const [issuer] = await f.t.admin.db
+            .select({ by: schema.dmLinks.createdBy })
+            .from(schema.dmLinks)
+            .where(eq(schema.dmLinks.id, alpha.id));
+          expect(got.map((b) => b.userId)).toEqual([issuer!.by]);
+          expect(got[0]!.text).toContain('Альфа');
+        } finally {
+          await call('owner-a', 'POST', `/api/dm/links/${alpha.id}/notify`, { notify: false });
+        }
       });
 
       it('«Дашборды по ссылке» выключены или раздел скрыт — блока нет, данные — 404', async () => {

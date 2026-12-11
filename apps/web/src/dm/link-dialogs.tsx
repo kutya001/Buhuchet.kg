@@ -4,20 +4,27 @@ import {
   dmLinkCode,
   dmLinkTill,
   DM_LINK_CODE_RE,
+  DM_LINK_DAY_MAX,
   DM_LINK_NAME_MAX,
   formatDateRu,
+  formatMomentRu,
   pluralForm,
+  type DmLinkLogResult,
   type DmLinkState,
 } from '@buhuchet/domain';
-import type { DmLinkForm, DmLinkReady, DmLinkRow, DmLinkTemplateOption } from '@buhuchet/shared';
+import type { DmLinkCard, DmLinkForm, DmLinkReady, DmLinkTemplateOption } from '@buhuchet/shared';
 import {
+  Box,
   buttonClass,
   CHECKBOX_CLASS,
+  CheckRow,
   ConfirmDialog,
   Field,
+  Hint,
   Icon,
   inputClass,
   KeyValues,
+  MiniTable,
   Modal,
   MONO_CLASS,
   Note,
@@ -26,8 +33,10 @@ import {
   useToast,
   type ActionEntry,
   type IconName,
+  type KeyValueItem,
+  type MiniRow,
 } from '@buhuchet/ui';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useState, type ComponentProps } from 'react';
 import type { ApiErrorLike } from '../l10n/translate';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
@@ -35,7 +44,17 @@ import { useCopyText } from '../kb/video/video-copy';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { ContractorSelect } from '../shell/contractor-select';
-import { DM_LINK_GRID, issueLink, linkFormQuery, readyOf, revokeLink } from './links-data';
+import {
+  DM_LINK_GRID,
+  issueLink,
+  linkCardQuery,
+  linkFormQuery,
+  readyOf,
+  recodeLink,
+  revokeLink,
+  setLinkNotify,
+  type LinkRow,
+} from './links-data';
 import {
   outParamProblems,
   outParamsOf,
@@ -44,11 +63,13 @@ import {
   type DmParamValues,
 } from './out-model';
 import { ParamInput } from './param-input';
+import type { DmSide } from './tokens-data';
 
 /*
- * «Витрина данных» → «Ссылки»: окно «Новая ссылка на дашборд», «Ссылка готова», «Отозвать»
- * (доработки 11.12.2026: дашборды, блок 5, пункты 2–4; блок 7, пункт 9; прототип v207 `dlNewDlg`,
- * `dlReady`, `dlRevoke`). Окно ссылки с журналом и «Сменить код» — этап 2 (docs/deviations.md п. О-178).
+ * «Витрина данных» → «Ссылки»: окно «Новая ссылка на дашборд», «Ссылка готова», окно ссылки с журналом
+ * открытий, «Сменить код» и «Новый код», «Отозвать» (доработки 11.12.2026: дашборды, блок 5, пункты
+ * 2–6; блок 6, пункты 1 и 3; блок 7, пункт 9; прототип v207 `dlNewDlg`, `dlReady`, `dlDlg`,
+ * `dlLogGrid`, `dlRecode`, `dlRevoke`). В Админке — окно без адреса и кода и только «Отозвать».
  */
 
 type PillTone = NonNullable<ComponentProps<typeof Pill>['tone']>;
@@ -472,10 +493,13 @@ function NewLinkDialog({
 /** «Ссылка готова» (прототип `dlReady`): ссылка и код с копированием, совет отправить код отдельно. */
 function LinkReadyDialog({
   ready,
+  fresh,
   open,
   onClose,
 }: {
   ready: DmLinkReady;
+  /** false — после «Сменить код»: заголовок «Новый код» и строка о старом коде (прототип `dlReady(k, false)`). */
+  fresh: boolean;
   open: boolean;
   onClose: () => void;
 }) {
@@ -504,7 +528,7 @@ function LinkReadyDialog({
         size="wide"
         sticky
         noMax
-        title={t('dm.lnk.ready.title')}
+        title={t(fresh ? 'dm.lnk.ready.title' : 'dm.lnk.ready.title_code')}
         sub={t('dm.lnk.ready.sub', {
           name: ready.name,
           tpl: ready.tplName,
@@ -553,6 +577,7 @@ function LinkReadyDialog({
           />
           <Note icon="info">
             {t('dm.lnk.ready.note')}
+            {fresh ? '' : ` ${t('dm.lnk.ready.note_code')}`}
             {ready.pinned ? ` ${t('dm.lnk.ready.note_cp')}` : ''}
           </Note>
         </div>
@@ -562,15 +587,360 @@ function LinkReadyDialog({
   );
 }
 
+const NUM = 'tabular-nums';
+const moment = (iso: string) => formatMomentRu(new Date(iso));
+
+/** Итог записи журнала (прототип `DL_RES`). */
+const LOG_PILL: Readonly<Record<DmLinkLogResult, { tone: PillTone; icon: IconName }>> = {
+  open: { tone: 'ok', icon: 'check' },
+  wrong: { tone: 'warn', icon: 'alert' },
+  closed: { tone: 'bad', icon: 'lock' },
+  gone: { tone: 'plain', icon: 'ban' },
+  param: { tone: 'info', icon: 'sliders' },
+  refresh: { tone: 'info', icon: 'refresh' },
+};
+
+/** Строки журнала открытий (прототип `dlLogGrid`): новые сверху, как отдал сервер. */
+function logRows(t: Translate, card: DmLinkCard): MiniRow[] {
+  return card.log.map((x) => ({
+    key: String(x.id),
+    cells: {
+      at: <span className={NUM}>{moment(x.at)}</span>,
+      res: (
+        <Pill tone={LOG_PILL[x.result].tone} icon={LOG_PILL[x.result].icon}>
+          {t(`dm.lnk.res.${x.result}`)}
+        </Pill>
+      ),
+      name: (
+        <>
+          {x.name || '—'}
+          {x.fromPage ? <div className="text-faint">{t('dm.lnk.log.from_page')}</div> : null}
+        </>
+      ),
+      ip: <span className={MONO_CLASS}>{x.ip ?? ''}</span>,
+      city: x.place ?? '',
+      dev: x.device ?? '',
+      note: x.note ?? '',
+    },
+    wide: ['dev', 'note'],
+    blank: [
+      ...(x.ip ? [] : ['ip']),
+      ...(x.place ? [] : ['city']),
+      ...(x.device ? [] : ['dev']),
+      ...(x.note ? [] : ['note']),
+    ],
+  }));
+}
+
+/** Закреплённые параметры: «Месяц: Ноябрь 2026 · …» или «выбирает тот, кто открыл» (прототип `dlPars`). */
+function paramsText(t: Translate, card: DmLinkCard) {
+  if (!card.params) return <span className="text-faint">{t('dm.lnk.card.params_free')}</span>;
+  if (!card.params.length) return t('dm.lnk.card.params_none');
+  return card.params.map((p) => `${p.name}: ${p.value || '—'}`).join(' · ');
+}
+
+/**
+ * Окно ссылки (блок 5, пункт 6; блок 6, пункты 1 и 3; прототип `dlDlg`): «закрыта» и «выключены»,
+ * ссылка и код с копированием (только организации), контрагент, параметры, срок, кто выдал и отозвал,
+ * «Сообщать мне об открытиях» (только выдавшему), журнал открытий и кнопки — по ответу сервера.
+ */
+function LinkCardDialog({
+  side,
+  id,
+  open,
+  onClose,
+  onRecode,
+  onRevoke,
+}: {
+  side: DmSide;
+  id: string;
+  open: boolean;
+  onClose: () => void;
+  onRecode: (row: DmLinkCard) => void;
+  onRevoke: (row: DmLinkCard) => void;
+}) {
+  const t = useT();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const failText = useFailText();
+  const client = useQueryClient();
+  const copier = useCopyText();
+  const query = useQuery(linkCardQuery(side, id));
+  const [saving, setSaving] = useState(false);
+  const k = query.data;
+  const act = k ? k.state === 'active' || k.state === 'closed' : false;
+
+  const notify = async (on: boolean) => {
+    if (!k || saving) return;
+    setSaving(true);
+    const res = await setLinkNotify(k.id, on).finally(() => setSaving(false));
+    void client.invalidateQueries({ queryKey: ['dm', side, 'link-card', id] });
+    void client.invalidateQueries({ queryKey: ['list', DM_LINK_GRID[side]] });
+    if (!res.ok) return toast(errorText(res.error), { bad: true });
+    toast(t(on ? 'dm.lnk.card.notify_on' : 'dm.lnk.card.notify_off'), { icon: 'bell' });
+  };
+
+  const chip = (value: string, shown: string, ok: string, attr: string) => (
+    <button
+      type="button"
+      title={t('dm.lnk.copy')}
+      data-dl-copy={attr}
+      className={`${MONO_CLASS} inline-flex max-w-full cursor-copy items-center gap-1.5 rounded-md border border-line bg-pane-alt px-2 py-[3px] text-left align-middle text-[12.5px] leading-[1.4] break-all text-inherit transition-colors hover:border-line-strong active:bg-row-hover`}
+      onClick={() => void copier.copy(value, ok)}
+    >
+      <span data-dl-value={attr}>{shown}</span>
+      <Icon name="copy" size="sm" className="text-muted" />
+    </button>
+  );
+
+  const items: KeyValueItem[] = k
+    ? [
+        ...(k.url && k.code
+          ? [
+              {
+                id: 'link',
+                label: t('dm.lnk.card.link'),
+                value: chip(
+                  k.url,
+                  k.url.replace(/^https?:\/\//, ''),
+                  t('dm.lnk.copied_link'),
+                  'link',
+                ),
+                wide: true,
+              },
+              {
+                id: 'code',
+                label: t('dm.lnk.card.code'),
+                value: (
+                  <>
+                    {chip(k.code, k.code, t('dm.lnk.copied_code'), 'code')}
+                    {k.codeAt ? (
+                      <span className="ml-1.5 text-[12px] text-muted">
+                        {t('dm.lnk.card.code_at', { at: moment(k.codeAt) })}
+                      </span>
+                    ) : null}
+                  </>
+                ),
+                wide: true,
+              },
+            ]
+          : [
+              {
+                id: 'hidden',
+                label: t('dm.lnk.card.hidden_k'),
+                // Организации ссылку и код не отдают, если сотрудник не видит шаблон ссылки
+                // с областью «Все контрагенты» (docs/deviations.md п. О-189).
+                value: (
+                  <span className="text-faint">
+                    {t(side === 'admin' ? 'dm.lnk.card.hidden' : 'dm.lnk.card.hidden_scope')}
+                  </span>
+                ),
+                wide: true,
+              },
+            ]),
+        {
+          id: 'cp',
+          label: t('dm.lnk.card.cp'),
+          value: k.pinned ? (
+            <span className="inline-flex flex-wrap items-center gap-1">
+              <Icon name="lock" size="sm" />
+              {k.cpName ?? t('dm.lnk.cp_pinned')}
+              <span className="text-[12px] text-muted">{t('dm.lnk.card.cp_hint')}</span>
+            </span>
+          ) : (
+            t('dm.lnk.cp_all')
+          ),
+          wide: true,
+        },
+        { id: 'params', label: t('dm.lnk.card.params'), value: paramsText(t, k), wide: true },
+        {
+          id: 'till',
+          label: t('dm.lnk.card.till'),
+          value: (
+            <>
+              <span className={NUM}>{formatDateRu(k.till)}</span>{' '}
+              <span className="text-[12px] text-muted">
+                {t('dm.lnk.card.issued', { at: moment(k.createdAt), by: k.byName })}
+              </span>
+            </>
+          ),
+          wide: true,
+        },
+        ...(k.revokedAt
+          ? [
+              {
+                id: 'revoked',
+                label: t('dm.lnk.card.revoked'),
+                value: t('dm.lnk.card.revoked_v', {
+                  at: moment(k.revokedAt),
+                  by: k.revokedBy ?? '',
+                }),
+                wide: true,
+              },
+            ]
+          : []),
+        ...(k.mine && act
+          ? [
+              {
+                id: 'notify',
+                label: t('dm.lnk.card.msgs'),
+                value: (
+                  <span data-dl-ntf="">
+                    <CheckRow
+                      kind="check"
+                      compact
+                      plain
+                      checked={k.notify}
+                      disabled={saving}
+                      onChange={(on) => void notify(on)}
+                      label={t('dm.lnk.new.notify')}
+                    />
+                  </span>
+                ),
+                wide: true,
+              },
+            ]
+          : []),
+      ]
+    : [];
+
+  const sub = k ? (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <LinkStatePill t={t} state={k.state} />
+      <span>
+        {k.tplName}
+        {side === 'admin' && k.orgName ? ` · ${k.orgName}` : ''}
+      </span>
+    </span>
+  ) : undefined;
+  const logTitle = (
+    <>
+      {t('dm.lnk.log.title')} <span className="font-normal text-faint">{k?.logTotal ?? ''}</span>
+    </>
+  );
+
+  return (
+    <>
+      <Modal
+        open={open}
+        onClose={onClose}
+        kind="card"
+        size="wide"
+        title={k?.name ?? t('dm.lnk.act.open')}
+        sub={sub}
+        footer={
+          <>
+            <div className="flex-1" />
+            <button type="button" className={buttonClass('ghost')} onClick={onClose}>
+              {t('btn.close')}
+            </button>
+            {k && side === 'org' && act && k.path ? (
+              <a
+                className={buttonClass('default')}
+                href={k.path}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-dl-card-visit=""
+              >
+                <Icon name="eye" size="sm" />
+                {t('dm.lnk.ready.visit')}
+              </a>
+            ) : null}
+            {k?.canRecode ? (
+              <button
+                type="button"
+                className={buttonClass()}
+                data-dl-card-recode=""
+                onClick={() => onRecode(k)}
+              >
+                <Icon name="refresh" size="sm" />
+                {t('dm.lnk.act.recode')}
+              </button>
+            ) : null}
+            {k?.canRevoke ? (
+              <button
+                type="button"
+                className={buttonClass('danger')}
+                data-dl-card-revoke=""
+                onClick={() => onRevoke(k)}
+              >
+                <Icon name="ban" size="sm" />
+                {t('dm.lnk.act.revoke')}
+              </button>
+            ) : null}
+          </>
+        }
+      >
+        <div data-dl-card={id} className="flex min-w-0 flex-col gap-2.5">
+          {query.isError ? <Note tone="bad">{failText(query.error)}</Note> : null}
+          {k ? (
+            <>
+              {k.state === 'closed' ? (
+                <div data-dl-card-closed="">
+                  <Note tone="bad" icon="lock">
+                    {t('dm.lnk.card.closed', { n: DM_LINK_DAY_MAX })}
+                  </Note>
+                </div>
+              ) : null}
+              {side === 'org' && k.off ? (
+                <div data-dl-card-off="">
+                  <Note tone="warn" icon="lock">
+                    {t('dm.lnk.card.off')}
+                  </Note>
+                </div>
+              ) : null}
+              <Box>
+                <KeyValues items={items} />
+              </Box>
+              <Box title={logTitle}>
+                <div data-dl-log="">
+                  <MiniTable
+                    label={t('dm.lnk.log.title')}
+                    empty={t('dm.lnk.log.empty')}
+                    columns={[
+                      { key: 'at', label: t('dm.lnk.log.at'), width: 140 },
+                      { key: 'res', label: t('dm.lnk.log.res'), width: 200 },
+                      { key: 'name', label: t('dm.lnk.log.name'), width: 170 },
+                      { key: 'ip', label: t('dm.lnk.log.ip'), width: 130 },
+                      { key: 'city', label: t('dm.lnk.log.city'), width: 140 },
+                      { key: 'dev', label: t('dm.lnk.log.dev') },
+                      { key: 'note', label: t('dm.lnk.log.note') },
+                    ]}
+                    rows={logRows(t, k)}
+                  />
+                </div>
+                {k.logTotal > k.log.length ? (
+                  // ОТКЛОНЕНИЕ: docs/deviations.md#О-182 — в окне последние записи журнала, не все.
+                  <Hint>{t('dm.lnk.log.last', { n: k.log.length, total: k.logTotal })}</Hint>
+                ) : null}
+                <Hint>{t('dm.lnk.log.keep')}</Hint>
+              </Box>
+            </>
+          ) : null}
+        </div>
+      </Modal>
+      {copier.node}
+    </>
+  );
+}
+
+/** «Ссылка готова» после выдачи или «Новый код» после «Сменить код». */
+interface ReadySlot {
+  ready: DmLinkReady;
+  fresh: boolean;
+}
+
 /** Через столько после «Готово» ссылка с кодом забываются (окно к этому времени закрылось). */
 const READY_FORGET_MS = 1000;
 
 /**
- * Действия вкладки «Ссылки» (прототип `renderDmLinks` → `actions`, `dlNewDlg`, `dlRevoke`): «+ Ссылка»
- * (со страницы контрагента — с контрагентом), меню строки, окна. Что мешает выдаче, решает сервер
- * (`refusal` окна); отозвать — по `canRevoke` строки. `node` ставится в разметку экрана.
+ * Действия вкладки «Ссылки» (прототип `renderDmLinks` → `actions`, `dlNewDlg`, `dlDlg`, `dlRecode`,
+ * `dlRevoke`): «+ Ссылка» (со страницы контрагента — с контрагентом), меню строки «Открыть», «Сменить
+ * код», «Отозвать», окна. Что мешает выдаче, решает сервер (`refusal` окна); «Сменить код» и «Отозвать»
+ * — по `canRevoke` строки и `canRecode`/`canRevoke` окна. В Админке (`side = 'admin'`) — «Открыть» и
+ * «Отозвать» с названием организации. `node` ставится в разметку экрана.
  */
-export function useLinkActions() {
+export function useLinkActions(side: DmSide = 'org') {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -580,15 +950,22 @@ export function useLinkActions() {
     form: DmLinkForm;
     cp: string | undefined;
   }> | null>(null);
-  const [ready, setReady] = useState<DialogSlot<DmLinkReady> | null>(null);
-  const [askRevoke, setAskRevoke] = useState<DmLinkRow | null>(null);
+  const [ready, setReady] = useState<DialogSlot<ReadySlot> | null>(null);
+  const [card, setCard] = useState<DialogSlot<string> | null>(null);
+  const [askRevoke, setAskRevoke] = useState<LinkRow | null>(null);
+  const [askRecode, setAskRecode] = useState<LinkRow | null>(null);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(() => {
-    void client.invalidateQueries({ queryKey: ['list', DM_LINK_GRID] });
-    void client.invalidateQueries({ queryKey: ['dm', 'org', 'link-form'] });
-    void client.invalidateQueries({ queryKey: ['org', 'dash-links'] });
-  }, [client]);
+    void client.invalidateQueries({ queryKey: ['list', DM_LINK_GRID[side]] });
+    void client.invalidateQueries({ queryKey: ['dm', side, 'link-card'] });
+    if (side === 'org') {
+      void client.invalidateQueries({ queryKey: ['dm', 'org', 'link-form'] });
+      void client.invalidateQueries({ queryKey: ['org', 'dash-links'] });
+    }
+  }, [client, side]);
+
+  const open = useCallback((id: string) => setCard(openSlot(id)), []);
 
   /** «+ Ссылка»; `contractorId` — «Выдать дашборд» со страницы контрагента (прототип `dlNewDlg({cp})`). */
   const issue = useCallback(
@@ -623,24 +1000,65 @@ export function useLinkActions() {
     (x: DmLinkReady) => {
       setForm(closeSlot);
       refresh();
-      setReady(openSlot(x));
+      setReady(openSlot<ReadySlot>({ ready: x, fresh: true }));
     },
     [refresh],
   );
 
-  const revoke = async (row: DmLinkRow) => {
+  const revoke = async (row: LinkRow) => {
     if (busy) return;
     setBusy(true);
-    const res = await revokeLink(row.id).finally(() => setBusy(false));
+    const res = await revokeLink(side, row.id).finally(() => setBusy(false));
     refresh();
     if (!res.ok) return toast(errorText(res.error), { bad: true });
     toast(t('dm.lnk.revoked'), { icon: 'ban' });
   };
 
-  const actions = (row: DmLinkRow): ActionEntry[] =>
-    row.canRevoke
-      ? [{ id: 'revoke', label: t('dm.lnk.act.revoke'), icon: 'ban', run: () => setAskRevoke(row) }]
-      : [];
+  // «Сменить код» (прототип `dlRecode`): окно ссылки остаётся, поверх — «Новый код».
+  const recode = async (row: LinkRow) => {
+    if (busy) return;
+    setBusy(true);
+    const res = await recodeLink(row.id).finally(() => setBusy(false));
+    refresh();
+    if (!res.ok) return toast(errorText(res.error), { bad: true });
+    const x = readyOf(res.data);
+    if (!x.success) return toast(t('err.unknown'), { bad: true });
+    setReady(openSlot<ReadySlot>({ ready: x.data, fresh: false }));
+  };
+
+  const actions = (row: LinkRow): ActionEntry[] => [
+    { id: 'open', label: t('dm.lnk.act.open'), icon: 'eye', run: () => open(row.id) },
+    ...(side === 'org' && row.canRecode
+      ? [
+          {
+            id: 'recode',
+            label: t('dm.lnk.act.recode'),
+            icon: 'refresh' as const,
+            run: () => setAskRecode(row),
+          },
+        ]
+      : []),
+    ...(row.canRevoke
+      ? [
+          {
+            id: 'revoke',
+            label: t('dm.lnk.act.revoke'),
+            icon: 'ban' as const,
+            danger: true,
+            run: () => setAskRevoke(row),
+          },
+        ]
+      : []),
+  ];
+
+  const revokeKey =
+    side === 'admin'
+      ? askRevoke?.cpName
+        ? 'dm.lnk.revoke.text_cp_adm'
+        : 'dm.lnk.revoke.text_adm'
+      : askRevoke?.cpName
+        ? 'dm.lnk.revoke.text_cp'
+        : 'dm.lnk.revoke.text';
 
   const node = (
     <>
@@ -654,10 +1072,22 @@ export function useLinkActions() {
           onIssued={issued}
         />
       ) : null}
+      {card ? (
+        <LinkCardDialog
+          key={`dl-card-${card.n}`}
+          side={side}
+          id={card.data}
+          open={card.open}
+          onClose={() => setCard(closeSlot)}
+          onRecode={(row) => setAskRecode(row)}
+          onRevoke={(row) => setAskRevoke(row)}
+        />
+      ) : null}
       {ready ? (
         <LinkReadyDialog
           key={`dl-ready-${ready.n}`}
-          ready={ready.data}
+          ready={ready.data.ready}
+          fresh={ready.data.fresh}
           open={ready.open}
           onClose={() => {
             setReady(closeSlot);
@@ -671,12 +1101,18 @@ export function useLinkActions() {
         />
       ) : null}
       <ConfirmDialog
+        open={askRecode !== null}
+        onClose={() => setAskRecode(null)}
+        title={t('dm.lnk.recode.title')}
+        text={t('dm.lnk.recode.text')}
+        ok={t('dm.lnk.recode.ok')}
+        onConfirm={() => askRecode && void recode(askRecode)}
+      />
+      <ConfirmDialog
         open={askRevoke !== null}
         onClose={() => setAskRevoke(null)}
         title={t('dm.lnk.revoke.title')}
-        text={t(askRevoke?.cpName ? 'dm.lnk.revoke.text_cp' : 'dm.lnk.revoke.text', {
-          name: askRevoke?.name ?? '',
-        })}
+        text={t(revokeKey, { name: askRevoke?.name ?? '', org: askRevoke?.orgName ?? '' })}
         ok={t('dm.lnk.revoke.ok')}
         danger
         onConfirm={() => askRevoke && void revoke(askRevoke)}
@@ -684,5 +1120,5 @@ export function useLinkActions() {
     </>
   );
 
-  return { issue, actions, node };
+  return { issue, open, actions, node };
 }

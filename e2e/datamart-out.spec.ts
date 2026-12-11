@@ -225,6 +225,11 @@ test.describe('Витрина данных: «Шаблоны» и «Вывод»
     // Готовый шаблон Админки «Организации» (refDB.dmTemplates, код `orgs`): строки — все организации.
     await page.goto('/app/dm/out');
     await page.locator('[data-dm-out-tpl]').selectOption('orgs');
+    // У шаблона есть дашборд (доработки 11.12.2026: дашборды, блок 1, пункт 1): сначала «Дашборд» —
+    // здесь проверяем таблицу.
+    const sw = page.locator('[data-dd-sw]');
+    await sw.getByRole('button', { name: texts['dm.dd.sw.table']! }).click();
+    await expect(sw).toHaveAttribute('data-dd-sw', 'table');
     await page.locator('[data-dm-out-show]').click();
     const result = page.locator('[data-dm-out-result]');
     await expect(result.locator('[data-dm-out-meta]')).toBeVisible({ timeout: SHOW_WAIT });
@@ -297,6 +302,11 @@ test.describe('Витрина данных: «Шаблоны» и «Вывод»
     await tpl.selectOption('contractors');
     const tplName = (await tpl.locator('option[value="contractors"]').textContent())!.trim();
     await page.locator('[data-dm-out-org]').selectOption(org.id);
+    // У шаблона есть дашборд (доработки 11.12.2026: дашборды, блок 1, пункт 1): сначала «Дашборд» —
+    // здесь проверяем таблицу.
+    const sw = page.locator('[data-dd-sw]');
+    await sw.getByRole('button', { name: texts['dm.dd.sw.table']! }).click();
+    await expect(sw).toHaveAttribute('data-dd-sw', 'table');
     // Свой запуск — с выбранной организацией (автозапуск шаблона по умолчанию может ещё идти).
     const run = page.waitForResponse(
       (r) =>
