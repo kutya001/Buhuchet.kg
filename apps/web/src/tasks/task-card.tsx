@@ -473,7 +473,9 @@ function CardBody({
       <Box>
         <KeyValues items={cardItems(t, task, closed)} />
       </Box>
-      {task.filesOn ? <RecordFiles source={{ kind: 'task', id: task.id }} /> : null}
+      {task.filesOn ? (
+        <RecordFiles source={{ kind: 'task', id: task.id }} what={task.contractor?.name} />
+      ) : null}
       <Comments t={t} task={task} onTask={onTask} />
       <Fold
         box

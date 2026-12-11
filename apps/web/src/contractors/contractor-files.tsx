@@ -123,7 +123,7 @@ export function ContractorFilesTab({
         {t('cp.files.attach')}
       </button>
       {/* «С Google Диска» рядом (доработки 08.12.2026, П1): выбранные файлы — в то же окно «Прикрепить файл». */}
-      <GdriveButton onPick={setPicked} />
+      <GdriveButton onPick={setPicked} what={name} />
       <input
         ref={input}
         type="file"

@@ -24,6 +24,13 @@ import {
   type AttachFiles,
 } from './gdrive-mark';
 import type { Translate } from '../l10n/translate';
+import {
+  PICKER_TABS,
+  pickerSize,
+  pickerView,
+  pickerWhat,
+  type PickerViewApi,
+} from './gdrive-picker';
 
 /**
  * «Прикрепить файл с Google Диска» (доработки 08.12.2026, П1–П5; прототип v203 `modules/gdrive.js`).
@@ -94,14 +101,9 @@ interface GoogleApi {
       }): { requestAccessToken(o?: { prompt?: string }): void };
     };
   };
-  picker: {
-    ViewId: { DOCS: string };
-    Feature: { MULTISELECT_ENABLED: string };
+  picker: PickerViewApi & {
+    Feature: { MULTISELECT_ENABLED: string; SUPPORT_DRIVES: string };
     Action: { PICKED: string; CANCEL: string };
-    DocsView: new (viewId: string) => {
-      setIncludeFolders(on: boolean): unknown;
-      setSelectFolderEnabled(on: boolean): unknown;
-    };
     PickerBuilder: new () => PickerBuilder;
   };
 }
@@ -112,6 +114,8 @@ interface PickerBuilder {
   setDeveloperKey(key: string): PickerBuilder;
   setAppId(id: string): PickerBuilder;
   setLocale(locale: string): PickerBuilder;
+  setTitle(title: string): PickerBuilder;
+  setSize(width: number, height: number): PickerBuilder;
   enableFeature(feature: string): PickerBuilder;
   setCallback(cb: (data: { action: string; docs?: PickedDoc[] }) => void): PickerBuilder;
   build(): { setVisible(on: boolean): void };
@@ -196,28 +200,33 @@ function accessToken(google: GoogleApi, clientId: string): Promise<string | null
   });
 }
 
-/** Окно выбора Google; закрыл — пустой список. */
+/**
+ * Окно выбора Google; закрыл — пустой список. Настройки окна — доработки 11.12.2026 (`gdrive-picker.ts`):
+ * русский язык, свой заголовок, размер по экрану ПК, вкладки по порядку заказчика списком, папки.
+ */
 function pickDocs(
   google: GoogleApi,
   keys: PickerKeys,
   access: string,
-  multiple: boolean,
+  how: { multiple: boolean; title: string },
 ): Promise<PickedDoc[]> {
   return new Promise((resolve) => {
-    const view = new google.picker.DocsView(google.picker.ViewId.DOCS);
-    view.setIncludeFolders(true);
-    view.setSelectFolderEnabled(false);
-    let builder = new google.picker.PickerBuilder()
-      .addView(view)
+    let builder = new google.picker.PickerBuilder();
+    for (const tab of PICKER_TABS) builder = builder.addView(pickerView(google.picker, tab));
+    builder = builder
+      .enableFeature(google.picker.Feature.SUPPORT_DRIVES)
       .setOAuthToken(access)
       .setDeveloperKey(keys.apiKey)
       .setAppId(keys.appId)
       .setLocale('ru')
+      .setTitle(how.title)
       .setCallback((data) => {
         if (data.action === google.picker.Action.PICKED) resolve(data.docs ?? []);
         else if (data.action === google.picker.Action.CANCEL) resolve([]);
       });
-    if (multiple) builder = builder.enableFeature(google.picker.Feature.MULTISELECT_ENABLED);
+    const size = pickerSize(window.innerWidth, window.innerHeight);
+    if (size) builder = builder.setSize(size.w, size.h);
+    if (how.multiple) builder = builder.enableFeature(google.picker.Feature.MULTISELECT_ENABLED);
     builder.build().setVisible(true);
   });
 }
@@ -235,7 +244,8 @@ async function download(
   const url =
     how.kind === 'export'
       ? `${DRIVE_FILES}/${id}/export?mimeType=${encodeURIComponent(how.mimeType)}`
-      : `${DRIVE_FILES}/${id}?alt=media`;
+      : // Файл с общего диска Google отдаёт только с `supportsAllDrives` (вкладка «Общие диски», 11.12.2026).
+        `${DRIVE_FILES}/${id}?alt=media&supportsAllDrives=true`;
   try {
     const res = await fetch(url, { headers: { Authorization: `Bearer ${access}` } });
     if (!res.ok) {
@@ -266,14 +276,16 @@ export function useGdrivePick() {
   const keys = useQuery(gdriveKeysQuery).data ?? null;
   const [busy, setBusy] = useState(false);
 
-  const pick = async (multiple: boolean): Promise<File[]> => {
+  /** `what` — для чего файл («Выберите файл для: …»); нет — заголовок без него. */
+  const pick = async (multiple: boolean, what?: string | null): Promise<File[]> => {
     if (!keys || busy) return [];
     setBusy(true);
     try {
       const google = await loadGoogle();
       const access = await accessToken(google, keys.clientId);
       if (!access) return [];
-      const docs = await pickDocs(google, keys, access, multiple);
+      const title = what ? t('files.gd.title_for', { what }) : t('files.gd.title');
+      const docs = await pickDocs(google, keys, access, { multiple, title });
       const files: File[] = [];
       let failed = false;
       for (const doc of docs) {
@@ -319,10 +331,16 @@ export function GdriveButton({
   onPick,
   multiple = true,
   size = 'sm',
+  what,
 }: {
   onPick: (files: File[]) => void;
   multiple?: boolean;
   size?: 'sm' | 'md';
+  /**
+   * Для чего файл — в заголовок окна Google: только название записи (контрагент, отчёт, период,
+   * проект) — без сумм и ФИО: заголовок уходит Google. Не задано — «Выберите файл».
+   */
+  what?: string | null;
 }) {
   const t = useT();
   const drive = useGdrivePick();
@@ -336,7 +354,7 @@ export function GdriveButton({
       disabled={drive.busy}
       aria-busy={drive.busy || undefined}
       onClick={() => {
-        void drive.pick(multiple).then((files) => {
+        void drive.pick(multiple, pickerWhat(what)).then((files) => {
           if (files.length) onPick(files);
         });
       }}
@@ -358,12 +376,15 @@ export function AttachFilesInput({
   onPick,
   attr,
   multiple = true,
+  what,
 }: {
   control: object;
   onPick: (files: File[]) => void;
   /** Атрибут поля для тестов, например `data-money-files`. */
   attr?: `data-${string}`;
   multiple?: boolean;
+  /** Для чего файл — в заголовок окна Google (`GdriveButton`). */
+  what?: string | null;
 }) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
@@ -389,6 +410,7 @@ export function AttachFilesInput({
       <GdriveRow
         files={state.drive}
         multiple={multiple}
+        what={what}
         onAdd={(files) => change(addDriveFiles(state, files, multiple))}
         onDrop={(file) => change(dropDriveFile(state, file))}
         dropLabel={(name) => t('files.gd.drop', { name })}
@@ -400,12 +422,14 @@ export function AttachFilesInput({
 function GdriveRow({
   files,
   multiple,
+  what,
   onAdd,
   onDrop,
   dropLabel,
 }: {
   files: readonly File[];
   multiple: boolean;
+  what?: string | null;
   onAdd: (files: File[]) => void;
   onDrop: (file: File) => void;
   dropLabel: (name: string) => string;
@@ -435,7 +459,7 @@ function GdriveRow({
         </span>
       ))}
       {/* Как прототип v203 `gdBind`: сначала выбранные файлы, затем кнопка. */}
-      <GdriveButton onPick={onAdd} multiple={multiple} />
+      <GdriveButton onPick={onAdd} multiple={multiple} what={what} />
     </div>
   );
 }

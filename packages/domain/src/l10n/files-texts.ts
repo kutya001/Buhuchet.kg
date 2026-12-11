@@ -79,6 +79,9 @@ export const FILES_TEXTS = {
   },
   'files.gd.not_file': { ru: 'Этот файл Google нельзя прикрепить: {name}', section: S },
   'files.gd.problem': { ru: '{name}: {problem}', section: S },
+  // Заголовок окна Google (доработки 11.12.2026): для чего выбирают файл.
+  'files.gd.title': { ru: 'Выберите файл', section: S },
+  'files.gd.title_for': { ru: 'Выберите файл для: {what}', section: S },
   'files.editdlg.title': { ru: 'Изменить файл', section: S },
   'files.editdlg.name': { ru: 'Название', section: S },
   'files.editdlg.replace': { ru: 'Заменить файл', section: S },

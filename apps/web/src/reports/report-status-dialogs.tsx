@@ -173,6 +173,7 @@ export function ReportConfirmDialog({ card: initial, open, onClose, onDone }: Ca
             >
               {(control) => (
                 <FilesInput
+                  what={reportSub(card)}
                   control={control}
                   onPick={(f) => {
                     setPicked(f);
@@ -456,6 +457,7 @@ export function ReportFileDialog({
         <Field id={`${id}-files`} label={t('report.file.field')} error={error}>
           {(control) => (
             <FilesInput
+              what={reportSub(report)}
               control={control}
               onPick={(f) => {
                 setPicked(f);

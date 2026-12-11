@@ -334,6 +334,7 @@ export function PaymentDialog({
                     }}
                   />
                   <AttachFilesInput
+                    what={reportSub(card)}
                     attr="data-money-files"
                     control={control}
                     onPick={(f) => {

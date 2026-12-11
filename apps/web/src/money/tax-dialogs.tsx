@@ -853,6 +853,7 @@ function ReceiptModal({
                     />
                   ) : null}
                   <AttachFilesInput
+                    what={c?.name}
                     attr="data-money-files"
                     control={control}
                     onPick={(f) => {

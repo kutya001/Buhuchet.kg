@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { search } from './admin';
-import { DEMO_PASSWORD, signIn } from './helpers';
+import { cardTab, DEMO_PASSWORD, signIn } from './helpers';
+import { newContractor } from './reports';
 import { tinyPdf } from './view-files';
 
 // «Прикрепить файл с Google Диска» (доработки 08.12.2026, П1, П4, П6). Сами окна Google в тестах не
@@ -70,22 +71,40 @@ window.google.accounts = { oauth2: { initTokenClient: (c) => ({
       contentType: 'text/javascript',
       body: `window.gapi = { load: (name, o) => {
   window.google = window.google || {};
-  function B() { this.cb = null; }
-  ['addView','setOAuthToken','setDeveloperKey','setAppId','setLocale','enableFeature'].forEach((m) => { B.prototype[m] = function () { return this; }; });
+  // Как было устроено окно (доработки 11.12.2026): заголовок, размер, вкладки, возможности — в window.__gdPicker.
+  function B() { this.cb = null; this.seen = { title: null, size: null, locale: null, views: [], features: [] }; }
+  ['setOAuthToken','setDeveloperKey','setAppId'].forEach((m) => { B.prototype[m] = function () { return this; }; });
+  B.prototype.addView = function (v) { this.seen.views.push(v.calls); return this; };
+  B.prototype.setLocale = function (l) { this.seen.locale = l; return this; };
+  B.prototype.setTitle = function (t) { this.seen.title = t; return this; };
+  B.prototype.setSize = function (w, h) { this.seen.size = [w, h]; return this; };
+  B.prototype.enableFeature = function (f) { this.seen.features.push(f); return this; };
   B.prototype.setCallback = function (cb) { this.cb = cb; return this; };
-  B.prototype.build = function () { const cb = this.cb; return { setVisible: () => setTimeout(() => cb({ action: 'picked', docs: ${JSON.stringify(docs)} }), 0) }; };
-  function V() {} V.prototype.setIncludeFolders = function () { return this; }; V.prototype.setSelectFolderEnabled = function () { return this; };
-  window.google.picker = { ViewId: { DOCS: 'all' }, Feature: { MULTISELECT_ENABLED: 'multi' }, Action: { PICKED: 'picked', CANCEL: 'cancel' }, DocsView: V, PickerBuilder: B };
+  B.prototype.build = function () { const cb = this.cb; window.__gdPicker = this.seen; return { setVisible: () => setTimeout(() => cb({ action: 'picked', docs: ${JSON.stringify(docs)} }), 0) }; };
+  function V() { this.calls = []; }
+  ['setMode','setIncludeFolders','setSelectFolderEnabled','setParent','setOwnedByMe','setStarred','setEnableDrives'].forEach((m) => { V.prototype[m] = function (v) { this.calls.push(m + ':' + v); return this; }; });
+  window.google.picker = { ViewId: { DOCS: 'all' }, DocsViewMode: { LIST: 'list' }, Feature: { MULTISELECT_ENABLED: 'multi', SUPPORT_DRIVES: 'drives' }, Action: { PICKED: 'picked', CANCEL: 'cancel' }, DocsView: V, PickerBuilder: B };
   o.callback();
 } };`,
     }),
   );
   const auth: string[] = [];
+  const urls: string[] = [];
   await page.route('https://www.googleapis.com/drive/v3/files/**', (route) => {
     auth.push(route.request().headers()['authorization'] ?? '');
+    urls.push(route.request().url());
     return route.fulfill({ contentType: 'application/pdf', body: tinyPdf() });
   });
-  return auth;
+  return { auth, urls };
+}
+
+/** Что поддельное окно Google запомнило о настройках (`window.__gdPicker`). */
+interface GdPickerSeen {
+  title: string | null;
+  size: [number, number] | null;
+  locale: string | null;
+  views: string[][];
+  features: string[];
 }
 
 test.describe('Доработки 08.12.2026: файл с Google Диска', () => {
@@ -113,7 +132,7 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     await expect(upload).toBeHidden();
   });
 
-  test('(П1–П4) «С Google Диска» в окне «Загрузить файл»: документ Google — как PDF с отметкой, форма — отказ, «×» убирает, загрузка — с отметкой', async ({
+  test('(П1–П4, П9) «С Google Диска» в окне «Загрузить файл»: окно Google по-русски, вкладки списком, заголовок «Выберите файл»; документ Google — как PDF с отметкой, форма — отказ, «×» убирает, загрузка — с отметкой', async ({
     page,
     baseURL,
     isMobile,
@@ -121,7 +140,7 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     const origin = new URL(baseURL!).origin;
     const tag = uniqueTag();
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
-    const auth = await fakeGoogle(page, [
+    const { auth, urls } = await fakeGoogle(page, [
       {
         id: `doc-${tag}`,
         name: `Акт сверки ${tag}`,
@@ -143,6 +162,26 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     await expect(chips).toHaveCount(2);
     await expect(chips.first()).toHaveText(`Акт сверки ${tag}.pdf`);
     expect(auth).toEqual([`Bearer ${FAKE_TOKEN}`, `Bearer ${FAKE_TOKEN}`]);
+    // Документ Google — выгрузкой в PDF, обычный файл — скачиванием и с общих дисков (П9).
+    expect(urls).toEqual([
+      expect.stringContaining(`/files/doc-${tag}/export?mimeType=application%2Fpdf`),
+      expect.stringContaining(`/files/pdf-${tag}?alt=media&supportsAllDrives=true`),
+    ]);
+    // Окно Google (доработки 11.12.2026): по-русски, заголовок (у «Загрузить файл» нет записи — без
+    // «для: …»), пять вкладок списком, общие диски, несколько файлов; размер — только на ПК.
+    const seen = await page.evaluate(
+      () => (window as unknown as { __gdPicker: GdPickerSeen }).__gdPicker,
+    );
+    expect(seen.locale).toBe('ru');
+    expect(seen.title).toBe('Выберите файл');
+    expect(seen.views).toHaveLength(5);
+    for (const v of seen.views) expect(v).toContain('setMode:list');
+    expect(seen.views[1]).toContain('setParent:root');
+    expect(seen.views[4]).toContain('setEnableDrives:true');
+    expect(seen.features).toEqual(expect.arrayContaining(['drives', 'multi']));
+    if (isMobile) expect(seen.size).toBeNull();
+    // ПК 1280×800: наибольший размер Google 1051×650 влезает.
+    else expect(seen.size).toEqual([1051, 650]);
     await upload.getByRole('button', { name: `Не прикреплять Лишний ${tag}.pdf` }).click();
     await expect(chips).toHaveCount(1);
 
@@ -162,6 +201,45 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     await expect(page.locator('[data-grid] [data-id]', { hasText: `Лишний ${tag}` })).toHaveCount(
       0,
     );
+  });
+
+  test('(П9) окно Google с вкладки «Файлы» контрагента: заголовок «Выберите файл для: <контрагент>», выбранный файл — в окно «Прикрепить файл»', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const tag = uniqueTag();
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    const cpName = `Google заголовок ${tag}`;
+    const cp = await newContractor(page.request, origin, { name: cpName });
+    await fakeGoogle(page, [
+      { id: `pdf-${tag}`, name: `Договор ${tag}.pdf`, mimeType: 'application/pdf', sizeBytes: 300 },
+    ]);
+
+    await page.goto('/app/cps/all');
+    await expect(page.locator('[data-grid]')).toBeVisible();
+    await search(page, isMobile, tag);
+    await page
+      .locator(`[data-grid] [data-id="${cp.id}"]`)
+      .getByText(cpName, { exact: true })
+      .click();
+    const card = page.getByRole('dialog', { name: cpName });
+    await expect(card.locator('[data-cp-card]')).toBeVisible();
+    await cardTab(page, card, isMobile, /^Файлы/);
+    await card.locator('[data-cp-files] [data-gdrive]').click();
+
+    const attach = page.getByRole('dialog', { name: 'Прикрепить файл' });
+    await expect(
+      attach.getByRole('listitem').filter({ hasText: `Договор ${tag}.pdf` }),
+    ).toBeVisible();
+    const seen = await page.evaluate(
+      () => (window as unknown as { __gdPicker: GdPickerSeen }).__gdPicker,
+    );
+    expect(seen.title).toBe(`Выберите файл для: ${cpName}`);
+    expect(seen.features).toContain('multi');
+    await attach.getByRole('button', { name: 'Отмена' }).click();
+    await expect(attach).toBeHidden();
   });
 
   test('(П4) файл с Google Диска — с отметкой в «Файловом менеджере» и в окне файла', async ({

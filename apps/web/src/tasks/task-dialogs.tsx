@@ -201,6 +201,7 @@ export function TaskDoneDialog({
           ) : null}
           {choice === NEW_FILE && canUpload ? (
             <AttachFilesInput
+              what={task.contractor?.name}
               control={attached.length > 0 ? {} : control}
               attr="data-task-file"
               multiple={false}

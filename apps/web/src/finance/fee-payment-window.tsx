@@ -245,7 +245,9 @@ export function FeePaymentWindowDialog({
             <KeyValues items={items} />
           </Box>
         ) : null}
-        {p?.files ? <RecordFiles source={{ kind: 'fee_payment', id: p.id }} /> : null}
+        {p?.files ? (
+          <RecordFiles source={{ kind: 'fee_payment', id: p.id }} what={p.contractor.name} />
+        ) : null}
         {p ? (
           <OpHistoryFold t={t} items={historyItems(t, p)} created={p.created} updated={p.updated} />
         ) : null}

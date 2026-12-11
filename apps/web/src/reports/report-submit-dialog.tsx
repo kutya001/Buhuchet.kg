@@ -200,6 +200,7 @@ export function ReportSubmitDialog({
             >
               {(control) => (
                 <FilesInput
+                  what={reportSub(card)}
                   control={control}
                   onPick={(f) => {
                     setPicked(f);

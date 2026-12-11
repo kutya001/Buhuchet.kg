@@ -151,12 +151,17 @@ export function useCanUpload(card: ReportCard) {
 export function FilesInput({
   control,
   onPick,
+  what,
 }: {
   control: object;
   onPick: (files: File[]) => void;
+  /** Для чего файл — в заголовок окна Google (отчёт, контрагент, период). */
+  what?: string;
 }) {
   // С кнопкой «С Google Диска» (доработки 08.12.2026, П1).
-  return <AttachFilesInput control={control} attr="data-report-files" onPick={onPick} />;
+  return (
+    <AttachFilesInput control={control} attr="data-report-files" onPick={onPick} what={what} />
+  );
 }
 
 /* ───────────── Сумма: строки по ставкам, по платежам, итог, «Повторять» ───────────── */

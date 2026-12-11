@@ -577,6 +577,7 @@ export function ProjectPayDialog({
                     onChange={setLinks}
                   />
                   <AttachFilesInput
+                    what={t('proj.pay.sub', { name: project.name, cp: project.contractor })}
                     attr="data-pt-files"
                     control={control}
                     onPick={(files) => {
@@ -932,7 +933,7 @@ export function ProjectPaymentWindowDialog({
           </Box>
         ) : null}
         {p && p.files !== null ? (
-          <RecordFiles source={{ kind: 'project_payment', id: p.id }} />
+          <RecordFiles source={{ kind: 'project_payment', id: p.id }} what={p.contractor.name} />
         ) : null}
         {p ? (
           <OpHistoryFold
@@ -1160,6 +1161,7 @@ export function ProjectPaymentEditDialog({
             >
               {(control) => (
                 <AttachFilesInput
+                  what={p.contractor.name}
                   attr="data-pt-files"
                   control={control}
                   onPick={(files) => {

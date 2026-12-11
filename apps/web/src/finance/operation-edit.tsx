@@ -358,6 +358,7 @@ function EditModal({
               >
                 {(control) => (
                   <AttachFilesInput
+                    what={form?.contractor.name}
                     control={control}
                     attr="data-fin-files"
                     onPick={(files) => {
