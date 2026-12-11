@@ -1,5 +1,6 @@
 import { DATAMART_ADMIN_TEXTS } from './datamart-admin-texts';
 import { DATAMART_CONSOLE_TEXTS } from './datamart-console-texts';
+import { DATAMART_DASH_TEXTS } from './datamart-dash-texts';
 import { DATAMART_OUT_TEXTS } from './datamart-out-texts';
 import { DATAMART_OUTPUT_TEXTS } from './datamart-output-texts';
 import type { UiTextDefault } from './texts';
@@ -233,6 +234,8 @@ export const DATAMART_TEXTS = {
   },
   // «Вывод» и каталог «Шаблоны» (этап 2, П3–П4).
   ...DATAMART_OUTPUT_TEXTS,
+  // Данные для дашборда и страница по ссылке (доработки 11.12.2026, этап 0).
+  ...DATAMART_DASH_TEXTS,
   // Ответы внешнего адреса по токену (блок 6, пункты 1, 4, 5; поток Т, этап 2, П11; прототип `dmHow`).
   'err.dm_ext_token': { ru: 'Токен не подходит или истёк', section: E },
   'err.dm_ext_token_in_url': {

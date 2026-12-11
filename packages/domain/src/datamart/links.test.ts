@@ -5,7 +5,9 @@ import {
   DM_LINK_SLUG_RE,
   DM_LINK_VISITOR_MAX,
   dmLinkCode,
+  dmLinkDevice,
   dmLinkNameProblem,
+  dmLinkPath,
   dmLinkSlug,
   dmLinkSoonDays,
   dmLinkState,
@@ -80,5 +82,24 @@ describe('название и имя посетителя', () => {
     expect(dmLinkVisitorName('  Бакыт   Осмонов ')).toBe('Бакыт Осмонов');
     expect(dmLinkVisitorName('   ')).toBeNull();
     expect(dmLinkVisitorName('я'.repeat(DM_LINK_VISITOR_MAX + 1))).toBeNull();
+  });
+});
+
+describe('страница по ссылке: устройство и путь', () => {
+  it('устройство — «ПК» или «Телефон» по заголовку браузера', () => {
+    expect(
+      dmLinkDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1'),
+    ).toBe('Телефон');
+    expect(dmLinkDevice('Mozilla/5.0 (Linux; Android 14) Chrome/130.0 Mobile Safari/537.36')).toBe(
+      'Телефон',
+    );
+    expect(dmLinkDevice('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36')).toBe(
+      'ПК',
+    );
+    expect(dmLinkDevice('')).toBe('ПК');
+  });
+
+  it('путь страницы — /d/<адрес>, отдельно от адресов организаций (не короче 3 знаков, без /d/)', () => {
+    expect(dmLinkPath('a'.repeat(22))).toBe(`/d/${'a'.repeat(22)}`);
   });
 });

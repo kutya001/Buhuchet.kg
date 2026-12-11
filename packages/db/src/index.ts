@@ -28,6 +28,7 @@ export * from './datamart/datamart-requests';
 export * from './datamart/datamart-admin';
 export * from './datamart/datamart-check';
 export * from './datamart/datamart-console';
+export * from './datamart/datamart-dash';
 export * from './auth/auth';
 export * from './telegram/telegram';
 export * from './telegram/telegram-bot';

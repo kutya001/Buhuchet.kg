@@ -78,6 +78,12 @@ export const orgSettings = pgTable(
      * отвечают и не выпускаются.
      */
     extApi: boolean('ext_api').notNull().default(false),
+    /**
+     * «Дашборды по ссылке» в «Моя организация» → «Настройки» (доработки 11.12.2026: дашборды в Витрине
+     * данных и просмотр по ссылке, блок 5, пункт 10; миграция 0198): сначала выключен у всех, включает
+     * владелец; выключен — ссылки не выдаются и не открываются, блока «Дашборды» на странице контрагента нет.
+     */
+    dashLinks: boolean('dash_links').notNull().default(false),
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
     ...timestamps(),

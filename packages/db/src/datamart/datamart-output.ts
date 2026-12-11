@@ -106,6 +106,24 @@ export async function dmOutputTemplate(
 }
 
 /**
+ * Шаблон «Вывода» по номеру (ссылка на дашборд помнит номер шаблона): те же правила видимости, что у
+ * `dmOutputTemplate`; нет или не виден — null.
+ */
+export async function dmOutputTemplateById(
+  tx: Tx,
+  id: string,
+  audience?: 'org' | 'admin',
+): Promise<DmOutputTemplate | null> {
+  const [row] = await tx.execute<TemplateRow>(sql`
+    select d.id, d.code, d.name, d.description, d.audience, d.module, d.need_permission, d.state,
+      d.params, d.columns
+    from public.dm_templates d
+    where d.id = ${id}::uuid and d.state in ('published', 'broken')
+      and (${audience ?? null}::text is null or d.audience = ${audience ?? null}::text)`);
+  return row ? asTemplate(row) : null;
+}
+
+/**
  * Текст запроса шаблона для исполнителя (`app.dm_template_query`, миграция 0171): организации — только
  * опубликованного шаблона с её доступом, администратору платформы — любого; иначе null. Наружу текст не
  * отдаётся.

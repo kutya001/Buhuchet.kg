@@ -17,7 +17,8 @@ const BROWSERS: readonly (readonly [RegExp, string])[] = [
   [/Version\/(\d+)[\d.]* (?:Mobile\/\w+ )?Safari\//, 'Safari'],
 ];
 
-function browserOf(ua: string): string | null {
+/** Браузер с главной версией по заголовку User-Agent («Chrome 130»); не узнали — null. */
+export function browserOf(ua: string): string | null {
   for (const [re, name] of BROWSERS) {
     const m = re.exec(ua);
     if (m) return `${name} ${m[1]}`;
@@ -25,7 +26,8 @@ function browserOf(ua: string): string | null {
   return null;
 }
 
-function systemOf(ua: string): string | null {
+/** Система по заголовку User-Agent («Windows 10 или 11», «iOS 18 (iPhone)»); не узнали — null. */
+export function systemOf(ua: string): string | null {
   let m = /\((iPhone|iPad|iPod)[^)]*? OS (\d+)/.exec(ua);
   if (m) return `iOS ${m[2]} (${m[1]})`;
   m = /Android (\d+)/.exec(ua);

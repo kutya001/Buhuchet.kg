@@ -80,6 +80,11 @@ export interface DmRunRequest {
   /** Предел времени запроса, мс (не больше 15 с; тесты — меньше). */
   timeoutMs?: number;
   /**
+   * Писать ли запрос в «Журнал запросов» (по умолчанию — да). Запуск по ссылке на дашборд не пишется:
+   * открытия ссылки — в её журнале открытий (доработки 11.12.2026, блок 6; прототип v207).
+   */
+  journal?: boolean;
+  /**
    * Строк оказалось больше `maxRows` — узнать, сколько их всего, но не больше `upTo` (`dmCountQuery`):
    * внешний адрес выполняет шаблон только до конца страницы (аудит 06.12.2026, Н-43). `known` — число,
    * подсчитанное недавно для тех же токена и параметров: если оно не меньше `maxRows`, второй раз не
@@ -224,6 +229,8 @@ export async function runDmTemplate(deps: ApiDeps, r: DmRunRequest): Promise<DmR
   const tr: DmTr = (key, values) => formatText(t(key), values ?? {});
   const admin = r.who.kind === 'admin';
   const params = loggedParams(r.template, r.input);
+  const journal = (e: DmRequestEntry): Promise<number> =>
+    r.journal === false ? Promise.resolve(0) : logDmRun(deps, r.who, e);
   const entry = (e: Pick<DmRequestEntry, 'outcome' | 'rows' | 'ms' | 'error'>): DmRequestEntry => ({
     via: r.via,
     templateId: r.template.id,
@@ -237,11 +244,7 @@ export async function runDmTemplate(deps: ApiDeps, r: DmRunRequest): Promise<DmR
   const brokenText = (detail: string) =>
     admin ? `${t('err.dm_template_broken')}: ${detail}` : t('err.dm_template_broken');
   const failed = async (detail: string): Promise<DmRunOutcome> => {
-    await logDmRun(
-      deps,
-      r.who,
-      entry({ outcome: 'error', rows: null, ms: null, error: brokenText(detail) }),
-    );
+    await journal(entry({ outcome: 'error', rows: null, ms: null, error: brokenText(detail) }));
     return { ok: false, outcome: 'error', adminDetail: detail };
   };
 
@@ -249,9 +252,7 @@ export async function runDmTemplate(deps: ApiDeps, r: DmRunRequest): Promise<DmR
   if (!bound.ok) {
     if (bound.error === 'sql') return failed(dmSqlProblemText(tr, bound));
     const name = r.template.params.find((p) => p.code === bound.param)?.name ?? bound.param;
-    await logDmRun(
-      deps,
-      r.who,
+    await journal(
       entry({
         outcome: 'bad_param',
         rows: null,
@@ -308,9 +309,7 @@ export async function runDmTemplate(deps: ApiDeps, r: DmRunRequest): Promise<DmR
     const pg = dmErrorOf(err);
     if (!pg) throw err;
     if (pg.code === QUERY_CANCELED) {
-      await logDmRun(
-        deps,
-        r.who,
+      await journal(
         entry({ outcome: 'timeout', rows: null, ms: null, error: t('err.dm_timeout') }),
       );
       return { ok: false, outcome: 'timeout' };
@@ -326,9 +325,7 @@ export async function runDmTemplate(deps: ApiDeps, r: DmRunRequest): Promise<DmR
   }
   const rows = res.rows.map((row) => at.map((i) => row[i]));
   // «Строк» в журнале — сколько строк у результата: у внешнего адреса — всего, а не до конца страницы.
-  await logDmRun(
-    deps,
-    r.who,
+  await journal(
     entry({ outcome: 'ok', rows: counted?.total ?? rows.length, ms: res.ms, error: null }),
   );
   return { ok: true, columns, rows, more: res.more, ms: res.ms, ...(counted ? { counted } : {}) };

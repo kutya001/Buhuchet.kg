@@ -33,3 +33,4 @@ export * from './projects';
 export * from './kpi';
 export * from './files';
 export * from './datamart';
+export * from './datamart-dash';

@@ -142,3 +142,32 @@ export const DM_LINK_TRY_OUTCOMES = [
   'gone',
 ] as const;
 export type DmLinkTryOutcome = (typeof DM_LINK_TRY_OUTCOMES)[number];
+
+/**
+ * Что показать на странице по ссылке до дашборда (функция базы `app.dm_link_state` и проверка в контексте
+ * организации): ввод кода — `code` (и для неизвестной, отозванной, истёкшей, закрытой ссылки — снаружи
+ * одинаково, блок 8, пункт 8), `ip_locked` — «Слишком много неверных кодов», `locked` — «Ввод кода временно
+ * закрыт», `closed` — «Ссылка закрыта», `paused` — «Ссылка временно не работает» (переключатель выключен,
+ * доступ закрыт по подписке, организация заблокирована, шаблон отключён, сломан или закрыт организации,
+ * дашборда нет), `open` — дашборд.
+ */
+export const DM_LINK_PAGE_STATES = ['code', 'ip_locked', 'locked', 'closed', 'paused', 'open'] as const;
+export type DmLinkPageState = (typeof DM_LINK_PAGE_STATES)[number];
+
+/**
+ * Запусков шаблонов по ссылкам одновременно на весь сайт — своё место (блок 8, пункт 5): места
+ * сотрудников (`DM_RUN_SLOTS`) ссылки не занимают.
+ */
+export const DM_LINK_RUN_SLOTS = 1;
+
+/** Cookie страницы по ссылке: своя у каждой ссылки (путь `/d/<адрес>`), запомненный код — на сутки. */
+export const DM_LINK_COOKIE = 'bh_dl';
+export const DM_LINK_COOKIE_SECURE = '__Secure-bh_dl';
+
+/** Путь страницы по ссылке на сайте (прототип `#/d/<адрес>`, продукт — `buhuchet.kg/d/<адрес>`). */
+export const dmLinkPath = (slug: string) => `/d/${slug}`;
+
+/** Устройство открывшего для журнала (блок 6, пункт 1): «ПК» или «Телефон» по заголовку браузера. */
+export function dmLinkDevice(userAgent: string): 'ПК' | 'Телефон' {
+  return /Mobi|Android|iPhone|iPad/.test(userAgent) ? 'Телефон' : 'ПК';
+}
