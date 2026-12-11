@@ -60,7 +60,7 @@ export const SCOPE_GROUPS = PERMISSION_GROUPS.filter((g) => g.scope).map(
 export const SCOPES = ['own', 'all'] as const;
 export type Scope = (typeof SCOPES)[number];
 
-/** 43 права: [код, группа]. */
+/** 44 права: [код, группа]. */
 export const PERMISSIONS = [
   ['cpView', 'cps'],
   ['createCp', 'cps'],
@@ -99,6 +99,10 @@ export const PERMISSIONS = [
   ['filesDelete', 'files'],
   ['dmView', 'dm'],
   ['dmTokens', 'dm'],
+  // «Выдавать ссылки на дашборды» (доработки 11.12.2026, блок 6; прототип v207): в каталоге раньше
+  // вкладки «Ссылки» — наполнение сверяет каталог прав с refDB.
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-174
+  ['dmLinks', 'dm'],
   ['staffView', 'staff'],
   ['staffStats', 'staff'],
   ['staff', 'staff'],
@@ -141,4 +145,5 @@ export const OWNER_GRANTED_PERMISSIONS: readonly PermissionId[] = [
   'archiveRest',
   'staff',
   'dmTokens',
+  'dmLinks',
 ];

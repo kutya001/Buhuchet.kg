@@ -87,7 +87,7 @@ describe('rolesForNewOrganization', () => {
     ]);
   });
 
-  it('владелец имеет все 43 права', () => {
+  it('владелец имеет все 44 права', () => {
     const owner = roles[0]!;
     const all = effectivePermissions({
       employeeId: 'e1',
@@ -95,7 +95,7 @@ describe('rolesForNewOrganization', () => {
       permissions: new Set(owner.permissions),
       scopes: owner.scopes,
     });
-    expect(all).toHaveLength(43);
+    expect(all).toHaveLength(44);
   });
 
   it('главный бухгалтер — всё, кроме прав владельца, «Сотрудников и ролей», отката, архива, массовых изменений и «Витрины данных»; «Все»', () => {
@@ -108,6 +108,7 @@ describe('rolesForNewOrganization', () => {
       'archiveRest',
       'dmView',
       'dmTokens',
+      'dmLinks',
       'staff',
       'org',
       'rollback',

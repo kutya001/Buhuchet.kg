@@ -116,24 +116,26 @@ function dmOptHtml(L,cur){const gs=[];L.forEach(t=>{const g=t.kind==='adm'?'Дл
 function renderDmOut(body){const L=dmOutList();
   if(!L.length){body.innerHTML=`<div class="state">${ic('table','lg')}<b>Шаблонов пока нет</b><span>${isAdmin()?'Опубликуйте шаблон во вкладке «Шаблоны».':'Для ваших прав нет ни одного шаблона. Не хватает отчёта — попросите шаблон во вкладке «Шаблоны».'}</span></div>`;return}
   const t=L.find(x=>x.code===DMV.tpl)||L[0];DMV.tpl=t.code;const p=DMV.p&&DMV.p.code===t.code?DMV.p.v:dmPar(t),orgSel=isAdmin()&&t.kind==='org';
-  body.innerHTML=`<div class="box dm-q"><div class="dm-pars">${fld('Шаблон',`<select class="inp" id="dm-t">${dmOptHtml(L,t.code)}</select>`,{id:'dm-t'})}${orgSel?fld('Глазами организации',sel('dm-org',ORGS.map(o=>[o.id,o.name]),DMV.org),{id:'dm-org'}):''}${dmParHtml(t,p)}<button class="btn cta" id="dm-go">${ic('play','sm')}Показать</button></div>${t.desc?`<span class="hint" style="margin:0">${esc(t.desc)}</span>`:''}</div><div id="dm-res"></div>`;
-  $('#dm-t',body).onchange=e=>{DMV.tpl=e.target.value;DMV.p=null;renderPage()};
+  body.innerHTML=`<div class="box dm-q"><div class="dm-pars">${fld('Шаблон',`<select class="inp" id="dm-t">${dmOptHtml(L,t.code)}</select>`,{id:'dm-t'})}${orgSel?fld('Глазами организации',sel('dm-org',ORGS.map(o=>[o.id,o.name]),DMV.org),{id:'dm-org'}):''}${dmParHtml(t,p)}<button class="btn cta" id="dm-go">${ic('play','sm')}Показать</button>${ddSwitch(t)}</div>${t.desc?`<span class="hint" style="margin:0">${esc(t.desc)}</span>`:''}</div><div id="dm-res"></div>`;
+  $('#dm-t',body).onchange=e=>{DMV.tpl=e.target.value;DMV.p=null;renderPage()};ddSwitchBind(body,t);
+  // «Дашборд» (доработки 11.12.2026, идея 1): тот же запуск шаблона, данные — диаграммами; «Таблица» — как раньше
+  const draw=(v,o)=>ddMode(t)?ddOut($('#dm-res',body),t,v,o):dmDraw($('#dm-res',body),t,v,o);
   $('#dm-go',body).onclick=()=>{const v=dmParRead(body,t);if(!v)return;store.set('dm.p.'+S.me+'.'+t.code,v);DMV.p={code:t.code,v};
     if(orgSel){DMV.org=val(body,'dm-org');if(DMV.org!==ORG.id)log('porg',DMV.org,`Открыт шаблон витрины данных «${t.name}» глазами организации`)}
-    dmDraw($('#dm-res',body),t,v,orgSel?DMV.org:ORG.id);if(t.state!=='Сломан')ckHit('dm.run')};
-  dmDraw($('#dm-res',body),t,p,orgSel?DMV.org:ORG.id)}
+    draw(v,orgSel?DMV.org:ORG.id);if(t.state!=='Сломан')ckHit('dm.run')};
+  draw(p,orgSel?DMV.org:ORG.id)}
 
 /* Вкладка «Шаблоны»: у организации — каталог, в Админке — список и окно шаблона (блок 3) */
 function renderDmTpl(body){if(isAdmin())return renderDmTplAdm(body);const L=DM_TPL.filter(dmSee),tk=can('dmTokens')&&!dmDemo();
   const gs=Object.keys(DM_MODS).map(m=>[m,L.filter(t=>t.mod===m)]).filter(x=>x[1].length);
   body.innerHTML=`<div class="note dm-ask-note">${ic('info')}<span>Готовые отчёты платформы. «Показать» открывает отчёт во вкладке «Вывод»${tk?'; «Выпустить токен» даёт внешней программе (Excel, Power BI, 1С) ключ к этому отчёту':''}. Не хватает отчёта — попросите шаблон: его добавит администратор платформы.</span><button type="button" class="btn sm" id="dm-ask">${ic('send','sm')}Попросить шаблон</button></div>
-    ${gs.length?gs.map(([m,ts])=>`<h3 class="dm-h">${esc(DM_MODS[m])} <span class="faint">${ts.length}</span></h3><div class="dm-cards">${ts.map(t=>`<div class="box dm-card"><div class="row" style="align-items:flex-start"><b class="grow">${esc(t.name)}</b>${t.state==='Сломан'?pill('Сломан',DMST):''}</div>
+    ${gs.length?gs.map(([m,ts])=>`<h3 class="dm-h">${esc(DM_MODS[m])} <span class="faint">${ts.length}</span></h3><div class="dm-cards">${ts.map(t=>`<div class="box dm-card"><div class="row" style="align-items:flex-start"><b class="grow">${esc(t.name)}</b>${ddHas(t)?`<span class="tag">${ic('chart','sm')}Дашборд</span>`:''}${t.state==='Сломан'?pill('Сломан',DMST):''}</div>
       <span class="muted">${esc(t.desc||'')}</span><span class="hint" style="margin:0">Параметры: ${t.params.length?t.params.map(x=>esc(x.label)).join(', '):'нет'}${t.perm==='fee'?' · нужно право «Видеть плату за обслуживание»':''}</span>
       <details><summary>Столбцы · ${t.cols.filter(c=>c.type!=='cp').length}</summary><ul class="dm-cols">${t.cols.filter(c=>c.type!=='cp').map(c=>`<li>${esc(c.label)} <span class="faint">${esc(DM_CT[c.type]||c.type)}${c.total?', итог':''}</span></li>`).join('')}</ul></details>
-      <div class="row" style="margin-top:auto"><button type="button" class="btn sm cta" data-dm-show="${esc(t.code)}">${ic('table','sm')}Показать</button>${tk?`<button type="button" class="btn sm" data-dm-tok="${esc(t.code)}">${ic('key','sm')}Выпустить токен</button>`:''}</div></div>`).join('')}</div>`).join('')
+      <div class="row" style="margin-top:auto"><button type="button" class="btn sm cta" data-dm-show="${esc(t.code)}">${ic('table','sm')}Показать</button>${ddHas(t)?`<button type="button" class="btn sm" data-dm-dash="${esc(t.code)}">${ic('chart','sm')}Открыть дашборд</button>`:''}${tk?`<button type="button" class="btn sm" data-dm-tok="${esc(t.code)}">${ic('key','sm')}Выпустить токен</button>`:''}</div></div>`).join('')}</div>`).join('')
     :`<div class="state">${ic('table','lg')}<b>Шаблонов для ваших прав нет</b><span>Шаблон виден, если у роли есть просмотр его модуля. Не хватает отчёта — попросите шаблон.</span></div>`}`;
   $('#dm-ask',body).onclick=dmAskDlg;
-  body.onclick=e=>{let b;if(b=e.target.closest('[data-dm-show]')){DMV.tpl=b.dataset.dmShow;DMV.p=null;go('dm','out')}else if(b=e.target.closest('[data-dm-tok]'))dmNewDlg(b.dataset.dmTok)}}
+  body.onclick=e=>{let b;if(b=e.target.closest('[data-dm-show]')){DMV.tpl=b.dataset.dmShow;DMV.p=null;DDV[DMV.tpl]='table';store.set('dm.vw',DDV);go('dm','out')}else if(b=e.target.closest('[data-dm-dash]')){DMV.tpl=b.dataset.dmDash;DMV.p=null;DDV[DMV.tpl]='dash';store.set('dm.vw',DDV);go('dm','out')}else if(b=e.target.closest('[data-dm-tok]'))dmNewDlg(b.dataset.dmTok)}}
 // «Попросить шаблон» — запрос администратору «Добавить в справочник» с формой «Шаблон «Витрины данных»» (доработки 28.11.2026, блок 1, пункт 1; блок 3)
 function dmAskDlg(){reqForm('dict',{fid:'dm'})}
 const dmLive=k=>dmTokSt(k)[0]==='Действует';
@@ -148,10 +150,11 @@ function renderDmTplAdm(body){
     {key:'state',label:'Состояние',type:'enum',w:150,val:t=>t.state,html:t=>pill(t.state,DMST)},
     {key:'orgs',label:'Организаций пользуется',type:'int',w:130,num:true,val:t=>t.kind==='adm'?null:dmUse(t).orgs},
     {key:'toks',label:'Токенов',type:'int',w:90,num:true,val:t=>dmUse(t).toks},
+    {key:'dash',label:'Дашборд',type:'enum',w:170,val:t=>ddHas(t)?`Версия ${t.dashVer||1}`+(t.dashDraft?' + черновик':''):t.dashDraft?'Черновик':'Нет'},
     {key:'checked',label:'Проверен',type:'datetime',w:150,val:t=>t.checked||''},
     {key:'mod',label:'Модуль',type:'enum',w:220,hide:true,val:t=>DM_MODS[t.mod]||'—'}],
     rows:()=>DM_TPL,open:t=>dmEdit(t),
-    actions:t=>[{label:'Открыть',icon:'edit',run:()=>dmEdit(t)},{label:'Открыть в консоли',icon:'code',run:()=>dmTplToCon(t)},{label:'Копировать',icon:'copy',run:()=>dmCopy(t)},
+    actions:t=>[{label:'Открыть',icon:'edit',run:()=>dmEdit(t)},{label:'Дашборд',icon:'chart',run:()=>ddDesign(t)},{label:'Открыть в консоли',icon:'code',run:()=>dmTplToCon(t)},{label:'Копировать',icon:'copy',run:()=>dmCopy(t)},
       t.state==='Отключён'?{label:'Включить',icon:'check',run:()=>dmStateDlg(t,'Опубликован')}:t.state!=='Черновик'&&{label:'Отключить',icon:'ban',run:()=>dmStateDlg(t,'Отключён')}].filter(Boolean)})}
 // «Открыть в консоли» (доработки 27.11.2026: консоль запросов, блок 4, пункт 3): запрос и параметры — в своей вкладке консоли с именем шаблона
 function dmTplToCon(t){const p={};t.params.forEach(x=>{p[x.k]=dmDef(x.def)??''});dmConOpen(t.sql,p,t.name,{tpl:t.code,cols:t.cols.filter(c=>c.type!=='cp')})}
@@ -221,11 +224,11 @@ function dmEdit(t0,pre){const sys=!!t0&&t0.src==='system'&&!pre,pub=!!t0&&t0.sta
         <div class="box"><h3>Столбцы · ${st.cols.length}</h3><div class="tbl-wrap"><table class="mini dm-pt"><thead><tr><th>Код</th><th>Название</th><th>Тип</th><th>Итог</th></tr></thead><tbody>${st.cols.map((x,i)=>`<tr><td class="mono">${esc(x.k)}</td><td>${inp('dcl-'+i,x.label,dis)}</td><td>${sel('dct-'+i,Object.entries(DM_CT),x.type,dis)}</td><td><input type="checkbox" id="dcs-${i}" ${x.total?'checked':''} ${dis} aria-label="Итог по столбцу"></td></tr>`).join('')}</tbody></table></div><span class="hint">Столбцы читаются после «Проверить». Тип «Контрагент (для области)» — код контрагента: сотруднику с «Свои контрагенты» остаются строки его контрагентов; шаблон без такого столбца видят владелец и «Все контрагенты».${pub?' Код столбца после публикации не меняется, столбцы можно только добавлять.':''}</span></div>
         <details class="box dm-tables"><summary>Таблицы и поля базы</summary><ul class="dm-ul">${hint.map(([n,f])=>`<li><b class="mono">${n}</b> <span class="faint mono">${esc(f)}</span></li>`).join('')}</ul><button type="button" class="linkbtn" id="de-td">${ic('db','sm')}Все таблицы — «Документация» → «Таблицы»</button></details>
         ${t0&&t0.hist&&t0.hist.length?`<div class="box"><h3>История · ${t0.hist.length}</h3><ul class="tl">${t0.hist.slice().reverse().slice(0,12).map(h=>`<li><span class="t">${fmtD(h.at.slice(0,10))}<br>${h.at.slice(11)}</span><span>${esc(h.what)}<br><span class="w">${esc(whoName(h.who))}</span></span></li>`).join('')}</ul></div>`:''}</div></div>`,
-    foot:sys?`<button class="btn ghost" data-close>Закрыть</button>${t0?`<button class="btn" id="de-con">${ic('code','sm')}Открыть в консоли</button>`:''}<button class="btn" id="de-copy">${ic('copy','sm')}Копировать</button>`
-      :`<button class="btn ghost" data-close>Отмена</button>${t0?`<button class="btn" id="de-con">${ic('code','sm')}Открыть в консоли</button>`:''}<button class="btn" id="de-save">${pub?'Сохранить':'Сохранить черновик'}</button>${t0&&t0.state==='Опубликован'?'':`<button class="btn cta" id="de-pub" ${ok()?'':'disabled title="Сначала нажмите «Проверить»"'}>${ic('check','sm')}Опубликовать</button>`}`,
+    foot:sys?`<button class="btn ghost" data-close>Закрыть</button>${t0?`<button class="btn" id="de-dash">${ic('chart','sm')}Дашборд</button><button class="btn" id="de-con">${ic('code','sm')}Открыть в консоли</button>`:''}<button class="btn" id="de-copy">${ic('copy','sm')}Копировать</button>`
+      :`<button class="btn ghost" data-close>Отмена</button>${t0?`<button class="btn" id="de-dash">${ic('chart','sm')}Дашборд</button><button class="btn" id="de-con">${ic('code','sm')}Открыть в консоли</button>`:''}<button class="btn" id="de-save">${pub?'Сохранить':'Сохранить черновик'}</button>${t0&&t0.state==='Опубликован'?'':`<button class="btn cta" id="de-pub" ${ok()?'':'disabled title="Сначала нажмите «Проверить»"'}>${ic('check','sm')}Опубликовать</button>`}`,
     mount(el){const q=s=>$(s,el);
       ['#de-k','#de-a'].forEach(s=>{const x=q(s);if(x)x.onchange=()=>{rd(el);m.draw()}});
-      const sq=q('#de-s');dmHlBind(sq);if(!sys)dmcAssist(sq,{org:()=>st.kind==='org',errBox:q('#de-errs')});if(q('#de-con'))q('#de-con').onclick=()=>{rd(el);dmTplToCon(Object.assign({},t0,{sql:st.sql,params:st.params}))};if(sq&&!sys){sq.oninput=()=>{st.sql=sq.value;const b=q('#de-pub');if(b)b.disabled=!ok()};sq.onchange=()=>{st.sql=sq.value}}
+      const sq=q('#de-s');dmHlBind(sq);if(!sys)dmcAssist(sq,{org:()=>st.kind==='org',errBox:q('#de-errs')});if(q('#de-dash'))q('#de-dash').onclick=()=>{m.close(true);ddDesign(t0)};if(q('#de-con'))q('#de-con').onclick=()=>{rd(el);dmTplToCon(Object.assign({},t0,{sql:st.sql,params:st.params}))};if(sq&&!sys){sq.oninput=()=>{st.sql=sq.value;const b=q('#de-pub');if(b)b.disabled=!ok()};sq.onchange=()=>{st.sql=sq.value}}
       q('#de-o').onchange=e=>st.org=e.target.value;q('#de-td').onclick=()=>{m.close(true);go('tdocs','tables')};
       if(q('#de-copy'))q('#de-copy').onclick=()=>{m.close();dmCopy(t0)};
       q('#de-chk').onclick=()=>{rd(el);const cl=st.kind==='org'?(dmcIssues(st.sql,{org:true}).find(x=>/организациям закрыта/.test(x[2]))||[])[2]:'';const e=dmSqlErr(st.sql)||cl||'';if(!setErr(el,'de-s',e))return;syncPars();
@@ -533,7 +536,7 @@ function dmApiMount(body){const x=$('#st-api',body);if(!x)return;x.onchange=()=>
   set(x.checked)}}
 
 /* Вкладки и «+» модуля */
-function dmTabs(){const a=isAdmin();return [{id:'out',label:'Вывод',icon:'table'},{id:'tpl',label:'Шаблоны',icon:'layers'},(a||can('dmTokens'))&&{id:'tok',label:'API Токены',icon:'key'},a&&{id:'log',label:'Журнал запросов',icon:'history'},a&&{id:'con',label:'Консоль',icon:'code'}]}
+function dmTabs(){const a=isAdmin();return [{id:'out',label:'Вывод',icon:'table'},{id:'tpl',label:'Шаблоны',icon:'layers'},(a||can('dmTokens'))&&{id:'tok',label:'API Токены',icon:'key'},(a||can('dmLinks'))&&{id:'lnk',label:'Ссылки',icon:'link'},a&&{id:'log',label:'Журнал запросов',icon:'history'},a&&{id:'con',label:'Консоль',icon:'code'}]}
 function dmAdd(){if(isAdmin())return [{label:'Шаблон',icon:'layers',run:()=>dmEdit(null)},{label:'Токен',icon:'key',run:()=>dmNewDlg()}];
-  return [can('dmTokens')&&!dmDemo()&&{label:'Токен',icon:'key',run:()=>dmNewDlg()},{label:'Попросить шаблон',icon:'send',run:dmAskDlg}]}
-function renderDm(body,tab){if(tab==='tpl')return renderDmTpl(body);if(tab==='tok')return renderDmTok(body);if(tab==='log')return renderDmLog(body);if(tab==='con'&&isAdmin())return renderDmCon(body);return renderDmOut(body)}
+  return [can('dmTokens')&&!dmDemo()&&{label:'Токен',icon:'key',run:()=>dmNewDlg()},can('dmLinks')&&!dmDemo()&&{label:'Ссылка',icon:'link',run:()=>dlNewDlg()},{label:'Попросить шаблон',icon:'send',run:dmAskDlg}]}
+function renderDm(body,tab){if(tab==='tpl')return renderDmTpl(body);if(tab==='tok')return renderDmTok(body);if(tab==='lnk')return renderDmLinks(body);if(tab==='log')return renderDmLog(body);if(tab==='con'&&isAdmin())return renderDmCon(body);return renderDmOut(body)}
