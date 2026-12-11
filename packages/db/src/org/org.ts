@@ -62,6 +62,11 @@ export interface OrgPolicyRecord extends OrgPolicy {
   cpDebtWeekDay: WeekDay;
   /** «Внешний доступ по API» (`org_settings.ext_api`, «Витрина данных», блок 5, пункт 9). */
   extApi: boolean;
+  /**
+   * «Дашборды по ссылке» (`org_settings.dash_links`; доработки 11.12.2026: дашборды в Витрине данных и
+   * просмотр по ссылке, блок 5, пункт 11): сначала выключены, меняет только владелец.
+   */
+  dashLinks: boolean;
   /** Роль по умолчанию для новых сотрудников; null — не выбрана. */
   defaultRoleId: string | null;
   defaultRoleName: string | null;
@@ -178,6 +183,7 @@ export async function getOrgPolicy(tx: Tx, orgId: string): Promise<OrgPolicyReco
     cpTgDebt: s.cpTgDebt,
     cpFilesUpload: s.cpFilesUpload,
     extApi: s.extApi,
+    dashLinks: s.dashLinks,
     // В базе — time «09:00:00», в интерфейсе — «09:00».
     digestTime: s.digestTime.slice(0, 5),
     weekDay: weekDayOf(r.weekDay),

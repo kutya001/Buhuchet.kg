@@ -32,4 +32,48 @@ export const DATAMART_DASH_TEXTS = {
     ru: 'Ссылка временно не работает. Обратитесь к тому, кто дал вам ссылку.',
     section: E,
   },
+  // Этап 1: выдача и отзыв ссылки (блок 5, пункты 2–4; прототип v207 `dlNewDlg`, `dlRevoke`).
+  'err.dm_link_demo': {
+    ru: 'В демо-версии ссылки не выдаются: демо-организация открыта всем',
+    section: E,
+  },
+  'err.dm_link_off': {
+    ru: 'Сначала владелец включает «Дашборды по ссылке»: «Моя организация» → «Настройки»',
+    section: E,
+  },
+  'err.dm_link_no_right': { ru: 'Нужно право «Выдавать ссылки на дашборды»', section: E },
+  'err.dm_link_no_template': {
+    ru: 'Нет шаблона с дашбордом, который вы видите с областью «Все контрагенты»',
+    section: E,
+  },
+  'err.dm_link_no_template_cp': {
+    ru: 'Нет шаблона с дашбордом и столбцом «Контрагент», который вы видите с областью «Все контрагенты»',
+    section: E,
+  },
+  'err.dm_link_limit': {
+    ru: 'Действующих ссылок уже {max}: отзовите ненужную во вкладке «Ссылки»',
+    section: E,
+  },
+  'err.dm_link_title_required': { ru: 'Введите название', section: E },
+  'err.dm_link_title_too_long': { ru: 'Название — не длиннее {max} знаков', section: E },
+  'err.dm_link_term': { ru: 'Выберите срок: 7, 30, 90 или 180 дней', section: E },
+  'err.dm_link_code_format': {
+    ru: 'Ровно 4 знака: 2 цифры и 2 латинские буквы',
+    section: E,
+  },
+  'err.dm_link_template': {
+    ru: 'Шаблон недоступен: выберите другой',
+    section: E,
+  },
+  'err.dm_link_cp_column': {
+    ru: 'У шаблона нет столбца «Контрагент»: закрепить контрагента нельзя',
+    section: E,
+  },
+  'err.dm_link_cp': { ru: 'Контрагент не найден или в архиве', section: E },
+  'err.dm_link_issue_rate': {
+    ru: 'Слишком много новых ссылок за час. Попробуйте позже',
+    section: E,
+  },
+  'err.dm_link_not_found': { ru: 'Ссылка не найдена', section: E },
+  'err.dm_link_dead': { ru: 'Ссылка уже отозвана или истекла', section: E },
 } as const satisfies Record<string, UiTextDefault>;

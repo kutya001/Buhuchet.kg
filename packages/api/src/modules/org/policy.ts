@@ -69,6 +69,7 @@ function orgPolicyBody(p: OrgPolicyRecord): OrgPolicy {
     cpTgDebt: p.cpTgDebt,
     cpFilesUpload: p.cpFilesUpload,
     extApi: p.extApi,
+    dashLinks: p.dashLinks,
     digestTime: p.digestTime,
     weekDay: p.weekDay,
     cpPayDays: p.cpPayDays,
@@ -268,6 +269,15 @@ export function updateOrgPolicyHandler(
       ) {
         apiFail(400, 'ext_api_demo', 'В демо-версии токены не выпускаются');
       }
+      // «Дашборды по ссылке» (доработки 11.12.2026, блок 5, пункт 11; прототип v207 `dlMount`): так же —
+      // только владелец, в демо-организации никто (там ссылки не выдаются).
+      if (
+        body.dashLinks !== undefined &&
+        body.dashLinks !== current.dashLinks &&
+        (await orgIsDemo(tx, ctx.orgId))
+      ) {
+        apiFail(400, 'dash_links_demo', 'В демо-версии ссылки не выдаются');
+      }
       if (body.defaultRoleId !== undefined && body.defaultRoleId !== current.defaultRoleId) {
         const role = await getRole(tx, body.defaultRoleId);
         if (!role) apiFail(400, 'role_not_found', 'Роль не найдена');
@@ -340,6 +350,7 @@ export function updateOrgPolicyHandler(
           cpTgDebt: body.cpTgDebt,
           cpFilesUpload: body.cpFilesUpload,
           extApi: body.extApi,
+          dashLinks: body.dashLinks,
           digestTime: changed(body.digestTime, current.digestTime),
           defaultRoleId: body.defaultRoleId,
         },

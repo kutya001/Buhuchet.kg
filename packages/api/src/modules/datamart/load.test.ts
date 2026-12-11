@@ -81,6 +81,7 @@ describe.skipIf(!databaseAvailable())('Витрина данных: нагруз
     module: 'cps',
     needPermission: null,
     state: 'published',
+    dash: false,
     params: [],
     columns: [col('n', 'num')],
   });

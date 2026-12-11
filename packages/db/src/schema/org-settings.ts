@@ -71,7 +71,7 @@ export const orgSettings = pgTable(
     pageSections: text('page_sections')
       .array()
       .notNull()
-      .default(sql`'{pay,reports,files,money,fee,kpi,contacts,tg}'`),
+      .default(sql`'{pay,reports,files,money,fee,kpi,contacts,tg,dash}'`),
     /**
      * «Внешний доступ по API» в «Моя организация» (доработки 20.11.2026: Витрина данных, блок 5,
      * пункт 9; миграция 0165): сначала выключен у всех, включает владелец; выключен — токены Витрины не

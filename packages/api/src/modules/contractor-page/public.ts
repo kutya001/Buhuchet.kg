@@ -54,6 +54,7 @@ import { apiFail } from '../../errors';
 import { translateOf } from '../contractors/common';
 import { logoLink } from '../org/logo-link';
 import { notifyPageClosed } from './closed';
+import { pageDashLinks } from './dash';
 import { PAGE_INN_LIMITED_TEXT, pageInnLimited } from './inn-limit';
 import { pageAccess } from './org-closed';
 import { contractorPageBody } from './view';
@@ -200,6 +201,10 @@ export function publicPageHandler(deps: ApiDeps): RouteHandler<typeof publicPage
       if (!body) return null;
       await writeContractorPageOpen(tx, contractorId, device);
       const tg = sections.includes('tg') ? await contractorTelegramCounts(tx, contractorId) : null;
+      // Блок «Дашборды» (доработки 11.12.2026, блок 7): действующие ссылки с этим контрагентом.
+      const dash = sections.includes('dash')
+        ? await pageDashLinks(deps, tx, orgId, contractorId, today)
+        : null;
       // «Удалится через N дней» — по настоящим часам: время отправки ставит база (как `files/sent.ts`).
       const sent = sections.includes('files')
         ? await pageSent(tx, contractorId, bishkekDate(new Date()))
@@ -216,6 +221,7 @@ export function publicPageHandler(deps: ApiDeps): RouteHandler<typeof publicPage
         },
         sections,
         telegram: tg && { ...tg, full: tg.on + tg.wait >= CP_TG_MAX },
+        dash,
         sent,
         // Подсказки и обучение (доработки 15.11.2026): включённые облачка, вопросы и слова.
         help: cpHelpForPage(help),

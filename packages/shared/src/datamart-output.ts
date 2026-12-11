@@ -59,6 +59,11 @@ export const DmTemplateCard = z.object({
   state: z.enum(['published', 'broken']),
   params: z.array(DmParam),
   columns: z.array(DmColumn),
+  /**
+   * Есть опубликованный дашборд (доработки 11.12.2026: дашборды в Витрине данных, блок 1, пункт 2):
+   * значок «Дашборд» и «Открыть дашборд» в каталоге, переключатель «Таблица / Дашборд» во «Выводе».
+   */
+  dash: z.boolean(),
 });
 export type DmTemplateCard = z.infer<typeof DmTemplateCard>;
 

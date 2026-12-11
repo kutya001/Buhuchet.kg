@@ -109,6 +109,33 @@ export function dmLinkSoonDays(l: { term: number; till: IsoDate }, now: Date): n
   return days >= 1 && days <= DM_LINK_SOON_DAYS ? days : null;
 }
 
+/**
+ * Почему окно «+ Ссылка» не открывается (блок 5, пункт 2; прототип `dlNewDlg`), по порядку прототипа:
+ * демо-организация, «Дашборды по ссылке» выключены, нет права, нет подходящего шаблона, предел 20.
+ */
+export const DM_LINK_REFUSALS = [
+  'dm_link_demo',
+  'dm_link_off',
+  'dm_link_no_right',
+  'dm_link_no_template',
+  'dm_link_limit',
+] as const;
+export type DmLinkRefusal = (typeof DM_LINK_REFUSALS)[number];
+
+export function dmLinkIssueRefusal(o: {
+  demo: boolean;
+  dashLinks: boolean;
+  canLinks: boolean;
+  templates: number;
+  liveCount: number;
+}): DmLinkRefusal | null {
+  if (o.demo) return 'dm_link_demo';
+  if (!o.dashLinks) return 'dm_link_off';
+  if (!o.canLinks) return 'dm_link_no_right';
+  if (o.templates === 0) return 'dm_link_no_template';
+  return o.liveCount >= DM_LINKS_LIVE_MAX ? 'dm_link_limit' : null;
+}
+
 export type DmLinkNameProblem = 'required' | 'too_long';
 
 export function dmLinkNameProblem(name: string): DmLinkNameProblem | null {

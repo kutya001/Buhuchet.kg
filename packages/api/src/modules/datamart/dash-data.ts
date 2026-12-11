@@ -164,6 +164,7 @@ export async function dashData(
     ms: hit.head.ms,
     at: hit.head.at.toISOString(),
     cached: true,
+    dash: null,
   });
 
   if (ask.part > 0) {
@@ -227,6 +228,7 @@ export async function dashData(
         ms: out.ms,
         at: when.toISOString(),
         cached: false,
+        dash: null,
       },
     };
   });
@@ -278,6 +280,8 @@ export function dashDataHandler(deps: ApiDeps): RouteHandler<typeof DASH_DATA_RO
       (out) => outputFail(facts.tpl, out, t, { admin: false, orgName: null }),
       true,
     );
-    return c.json(DmDashData.parse(data), 200);
+    // Дашборд — с первой частью: браузер рисует его по этим столбцам (своё представление — этап 2).
+    const dash = input.part === 0 ? { body: found.dash.body, number: found.dash.number } : null;
+    return c.json(DmDashData.parse({ ...data, dash }), 200);
   };
 }
