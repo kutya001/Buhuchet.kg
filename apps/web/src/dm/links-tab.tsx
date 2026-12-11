@@ -219,7 +219,12 @@ export function LinksTab() {
         onExport={access.admin || access.can('export') ? () => void exporter.run() : undefined}
         exporting={exporter.exporting}
         empty={
-          <EmptyState icon="link" title={t('dm.lnk.empty_title')} text={t('dm.lnk.empty_text')} />
+          <EmptyState
+            icon="link"
+            title={t('dm.lnk.empty_title')}
+            // В демо «+ Ссылка» отказывает — подсказки, как выдать, нет (п. О-181).
+            text={f?.demo ? undefined : t('dm.lnk.empty_text')}
+          />
         }
         rowKey={(k) => k.id}
         titleKey="name"

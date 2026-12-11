@@ -410,6 +410,9 @@ describe.skipIf(!databaseAvailable())(
         expect((await fail(res, 400)).code).toBe('dash_links_demo');
         expect((await policy('owner-b')).dashLinks).toBe(true);
         expect((await fail(await issue({}, 'owner-b'), 403)).code).toBe('dm_link_demo');
+        // Вкладка «Ссылки» в демо открывается (п. О-181): окно говорит «демо», список отвечает.
+        expect((await ok(await form('owner-b'), 200, DmLinkForm)).demo).toBe(true);
+        expect((await list('owner-b')).total).toBe(0);
       } finally {
         await db
           .update(organizations)

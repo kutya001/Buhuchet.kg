@@ -266,7 +266,10 @@ test.describe('Витрина данных: дашборды и ссылки с 
 
     // «+ Добавить» → «Ссылка»: шаблон, название, срок 30 дней, без контрагента — предупреждение.
     await page.goto('/app/dm/lnk');
-    await expect(page.locator('[data-dl-note]')).toBeVisible();
+    // Пояснение загруженной формы — с пределом действующих ссылок (до загрузки предела в нём нет).
+    await expect(page.locator('[data-dl-note]')).toContainText(
+      tx['dm.lnk.note']!.replace('{live}', '0').replace('{max}', '20'),
+    );
     await expect(page.locator('[data-dl-off]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Добавить', exact: true }).click();
     await page
@@ -426,12 +429,20 @@ test.describe('Витрина данных: дашборды и ссылки с 
       await expect(item.locator('[data-it="d8"]')).toContainText(names[0]!);
       await expect(item.locator('[data-it="d8"]')).not.toContainText(names[2]!);
 
-      // «На весь экран» у открытого дашборда — тот же дашборд во весь экран, Esc — обратно.
+      // «На весь экран» у открытого дашборда — тот же дашборд во весь экран без новой загрузки: в журнале
+      // ссылки одно «Открыто» (прототип `was`), Esc — обратно.
+      const opens = async () => {
+        const res = await page.request.get('/api/dm/links', { maxRetries: 2 });
+        const list = (await res.json()) as { items: { id: string; n30: number }[] };
+        return list.items.find((x) => x.id === link.id)!.n30;
+      };
+      const before = await opens();
       await item.locator(`[data-pub-dash-full="${link.id}"]`).click();
       await expect(item.locator('[data-dd].dd-fs')).toBeVisible();
       await guest.page.keyboard.press('Escape');
       await expect(item.locator('[data-dd].dd-fs')).toHaveCount(0);
       await expect(inBlock).toBeVisible();
+      expect(await opens()).toBe(before);
 
       // «Отозвать» из меню строки «Ссылок»: вопрос → «Отозвана»; в блоке страницы контрагента ссылки
       // больше нет, а по самой ссылке верный код отвечает «Ссылка больше не действует».
