@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Dash } from './dash';
-import { dashLinkColumns, dashParts, dashSomToTyiyn, DASH_PART_BYTES, utf8Bytes } from './dash-data';
+import {
+  dashLinkColumns,
+  dashParts,
+  dashSomToTyiyn,
+  DASH_PART_BYTES,
+  utf8Bytes,
+} from './dash-data';
 
 describe('данные для дашборда (блок 1, пункты 3 и 7; блок 8, пункт 6)', () => {
   it('длина в UTF-8: латиница — 1 байт, кириллица — 2, знак вне BMP — 4', () => {
@@ -58,7 +64,12 @@ describe('данные для дашборда (блок 1, пункты 3 и 7;
       flt: [{ lv: 'd', f: 'resp', op: 'in', v: ['А'] }],
     };
     const cols = ['cp', 'rep', 'status', 'sum', 'paid', 'resp'].map((code) => ({ code }));
-    expect(dashLinkColumns(dash, cols).map((c) => c.code)).toEqual(['rep', 'status', 'sum', 'resp']);
+    expect(dashLinkColumns(dash, cols).map((c) => c.code)).toEqual([
+      'rep',
+      'status',
+      'sum',
+      'resp',
+    ]);
   });
 
   it('пороги денег готовых дашбордов — из сомов в тыйыны, остальное как есть', () => {
@@ -92,7 +103,16 @@ describe('данные для дашборда (блок 1, пункты 3 и 7;
               v: [{ f: 'days', a: 'max' }],
               rule: { v: 0, gt: 30 },
             },
-            { id: 'k', k: 'kpi', x: 0, y: 12, w: 3, h: 3, v: [{ f: 'sum', a: 'sum' }], goal: 1000.5 },
+            {
+              id: 'k',
+              k: 'kpi',
+              x: 0,
+              y: 12,
+              w: 3,
+              h: 3,
+              v: [{ f: 'sum', a: 'sum' }],
+              goal: 1000.5,
+            },
             { id: 'c', k: 'kpi', x: 3, y: 12, w: 3, h: 3, v: [{ f: 'sum', a: 'count' }], goal: 7 },
           ],
         },

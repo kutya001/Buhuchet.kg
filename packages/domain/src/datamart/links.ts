@@ -151,7 +151,14 @@ export type DmLinkTryOutcome = (typeof DM_LINK_TRY_OUTCOMES)[number];
  * доступ закрыт по подписке, организация заблокирована, шаблон отключён, сломан или закрыт организации,
  * дашборда нет), `open` — дашборд.
  */
-export const DM_LINK_PAGE_STATES = ['code', 'ip_locked', 'locked', 'closed', 'paused', 'open'] as const;
+export const DM_LINK_PAGE_STATES = [
+  'code',
+  'ip_locked',
+  'locked',
+  'closed',
+  'paused',
+  'open',
+] as const;
 export type DmLinkPageState = (typeof DM_LINK_PAGE_STATES)[number];
 
 /**

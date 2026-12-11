@@ -88,14 +88,16 @@ describe('название и имя посетителя', () => {
 describe('страница по ссылке: устройство и путь', () => {
   it('устройство — «ПК» или «Телефон» по заголовку браузера', () => {
     expect(
-      dmLinkDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1'),
+      dmLinkDevice(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1',
+      ),
     ).toBe('Телефон');
     expect(dmLinkDevice('Mozilla/5.0 (Linux; Android 14) Chrome/130.0 Mobile Safari/537.36')).toBe(
       'Телефон',
     );
-    expect(dmLinkDevice('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36')).toBe(
-      'ПК',
-    );
+    expect(
+      dmLinkDevice('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36'),
+    ).toBe('ПК');
     expect(dmLinkDevice('')).toBe('ПК');
   });
 
