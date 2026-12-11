@@ -311,7 +311,7 @@ export const LINK_ROUTES = {
       },
       429: {
         description:
-          'Больше 30 открытий или 6 свежих запусков ссылки в минуту (`dm_link_rate`) или заняты места запуска по ссылкам (`dm_link_busy`)',
+          'Больше 30 открытий или 3 свежих запусков ссылки в минуту (`dm_link_rate`) или заняты места запуска по ссылкам (`dm_link_busy`)',
         content: error,
       },
       503: { description: 'Запрос выполнялся слишком долго (`dm_timeout`)', content: error },

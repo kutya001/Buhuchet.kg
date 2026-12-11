@@ -9,6 +9,7 @@ import {
 } from '@playwright/test';
 import { stillElement } from './helpers';
 import { orgWithTypes } from './orgs';
+import { welcomeSeenState } from './page-help';
 
 // Дашборды «Витрины данных» и просмотр по ссылке с кодом (доработки 11.12.2026: дашборды в Витрине данных
 // и просмотр по ссылке, блоки 1–2, 5, 7, 8; этап 1 — «смотреть»; прототип v207 `vitrina-dash.js`,
@@ -29,8 +30,11 @@ async function dictionary(api: APIRequestContext): Promise<Texts> {
 const uniqueWord = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;
 
-/** Свой адрес IP посетителя: пределы неверных кодов считаются по адресу (блок 8). */
-const visitorIp = () => `198.19.${randomBytes(1)[0]}.${randomBytes(1)[0]}`;
+/**
+ * Свой адрес IP посетителя: пределы неверных кодов считаются по адресу (блок 8). Диапазон 198.21.x.x —
+ * только этого файла: 198.18 и 198.19 берут страница контрагента и лендинг (№ 128).
+ */
+const visitorIp = () => `198.21.${randomBytes(1)[0]}.${randomBytes(1)[0]}`;
 
 const TEMPLATE = 'contractors';
 
@@ -40,7 +44,10 @@ const freshInn = () =>
     .toString()
     .padStart(4, '0')}`;
 
-/** Контрагент своей организации: ответственный — владелец, начало обслуживания — `start`. */
+/**
+ * Контрагент своей организации: ответственный — владелец, начало обслуживания — `start`. Без ставки:
+ * у новой организации «Плата за обслуживание» выключена, и ставка дала бы 403 (№ 38).
+ */
 async function contractor(
   api: APIRequestContext,
   origin: string,
@@ -60,7 +67,6 @@ async function contractor(
       gked: '46.34.0',
       startDate: start,
       responsibleEmployeeId: owner,
-      tariff: { amount: 0, period: 'M' },
     },
   });
   expect(res.status(), await res.text()).toBe(201);
@@ -86,7 +92,9 @@ async function dashOrg(api: APIRequestContext, origin: string) {
 
 /** Учётная политика: поля `dashLinks`, `features` — с версией. */
 async function setPolicy(api: APIRequestContext, origin: string, data: Record<string, unknown>) {
-  const { version } = (await (await api.get('/api/org/policy')).json()) as { version: number };
+  const { version } = (await (await api.get('/api/org/policy', { maxRetries: 2 })).json()) as {
+    version: number;
+  };
   const res = await api.patch('/api/org/policy', {
     headers: { origin },
     data: { version, ...data },
@@ -95,7 +103,7 @@ async function setPolicy(api: APIRequestContext, origin: string, data: Record<st
 }
 
 async function linkTemplateId(api: APIRequestContext): Promise<string> {
-  const form = (await (await api.get('/api/dm/links/form')).json()) as {
+  const form = (await (await api.get('/api/dm/links/form', { maxRetries: 2 })).json()) as {
     refusal: string | null;
     templates: { id: string; code: string }[];
   };
@@ -127,27 +135,40 @@ async function issueLink(
   return (await res.json()) as { id: string; path: string; code: string };
 }
 
-/** Посетитель без входа: свой браузер и свой адрес IP. */
-async function visitor(browser: Browser, baseURL: string | undefined, isMobile: boolean) {
-  // Как у проекта теста (`e2e/playwright.config.ts`): ПК или телефон.
+/**
+ * Посетитель без входа: свой браузер и свой адрес IP. Новый контекст не берёт настройки проекта —
+ * язык, пояс Бишкека и отметку «приветствие уже видели» (иначе полоса «Добро пожаловать» страницы
+ * контрагента закрыла бы кнопки раздела) задаём сами, как в `e2e/playwright.config.ts`.
+ */
+async function visitor(browser: Browser, baseURL: string, isMobile: boolean) {
   const device = isMobile
     ? { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } }
     : { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } };
   const context = await browser.newContext({
     ...device,
     baseURL,
+    locale: 'ru-RU',
+    timezoneId: 'Asia/Bishkek',
+    storageState: welcomeSeenState(baseURL),
     extraHTTPHeaders: { 'x-forwarded-for': visitorIp() },
   });
   return { context, page: await context.newPage() };
 }
 
-/** Ввести код и имя на странице по ссылке. */
-async function enterCode(page: Page, code: string, name: string) {
+/** Ввести код и имя на странице по ссылке; ответ проверки кода — дождаться (№ 131). */
+async function enterCode(page: Page, code: string, name: string, outcome: 'ok' | 'wrong' | 'gone') {
   const gate = page.locator('[data-dl-gate="code"]');
   await expect(gate).toBeVisible();
   await gate.locator('[data-dl-code]').fill(code);
   await gate.locator('[data-dl-visitor]').fill(name);
+  const checked = page.waitForResponse(
+    (r) =>
+      /^\/api\/d\/[^/]+\/code$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST',
+  );
   await gate.locator('[data-dl-open]').click();
+  const res = await checked;
+  expect(res.status(), await res.text()).toBe(200);
+  expect(((await res.json()) as { outcome: string }).outcome).toBe(outcome);
 }
 
 /** Число в карточке дашборда (элемент `d1` «Контрагентов»). */
@@ -159,6 +180,7 @@ test.describe('Витрина данных: дашборды и ссылки с 
     baseURL,
     isMobile,
   }) => {
+    // Своя организация с контрагентами и первый запуск шаблона на холодной базе — дольше обычного.
     test.slow();
     const origin = new URL(baseURL!).origin;
     const { names } = await dashOrg(page.request, origin);
@@ -185,11 +207,15 @@ test.describe('Витрина данных: дашборды и ссылки с 
       expect(Math.abs(a!.x - b!.x)).toBeLessThan(2);
       expect(b!.y).toBeGreaterThan(a!.y);
       await expect(page.locator('[data-it="d3"]')).toBeHidden();
+      // Строить вид — только на ПК (блок 2): на телефоне «Изменить» (прототип `data-dda="edit"`) нет.
+      await expect(dash.locator('[data-dda="edit"]')).toHaveCount(0);
       await dash.locator('[data-dda="side"]').click();
-      await expect(
-        page.getByRole('complementary', { name: tx['dm.dd.side.title']! }),
-      ).toContainText('Ответственный');
-      await dash.locator('[data-dda="side"]').click();
+      const sheet = page.getByRole('complementary', { name: tx['dm.dd.side.title']! });
+      // Срез виден в самом листе «Фильтры» (на ПК тот же текст есть в скрытой части панели).
+      await expect(sheet.locator('.dd-slm').getByText('Ответственный')).toBeVisible();
+      // Лист закрывает его «Готово»: второе нажатие «Фильтров» пришлось бы под лист.
+      await sheet.getByRole('button', { name: tx['dm.dd.side.done']! }).click();
+      await expect(sheet).toBeHidden();
     } else {
       // Связь элементов: столбец «2026» — карточка считает только его, повторное нажатие снимает отбор.
       const col2026 = page.locator('[data-it="d6"] [data-dk="2026"]').first();
@@ -199,11 +225,15 @@ test.describe('Витрина данных: дашборды и ссылки с 
       await expect(cardValue(page)).toHaveText('3');
     }
 
-    // «Таблица» — прежний результат таблицей; выбор запоминается.
+    // «Таблица» — прежний результат таблицей; выбор запоминается: после перезагрузки — снова «Таблица».
     await sw.getByRole('button', { name: tx['dm.dd.sw.table']! }).click();
     await expect(page.locator('[data-dm-out-result]')).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-dd-out]')).toHaveCount(0);
-    await sw.getByRole('button', { name: tx['dm.dd.sw.dash']! }).click();
+    await page.reload();
+    await page.locator('[data-dm-out-tpl]').selectOption(TEMPLATE);
+    await expect(page.locator('[data-dd-sw]')).toHaveAttribute('data-dd-sw', 'table');
+    await page.locator('[data-dd-sw]').getByRole('button', { name: tx['dm.dd.sw.dash']! }).click();
+    await page.locator('[data-dm-out-show]').click();
     await expect(page.locator('[data-dd-out] [data-dd]')).toBeVisible({ timeout: 30_000 });
   });
 
@@ -213,6 +243,7 @@ test.describe('Витрина данных: дашборды и ссылки с 
     browser,
     isMobile,
   }) => {
+    // Два браузера (сотрудник и посетитель), запуск шаблона по ссылке — дольше обычного.
     test.slow();
     const origin = new URL(baseURL!).origin;
     await dashOrg(page.request, origin);
@@ -235,6 +266,7 @@ test.describe('Витрина данных: дашборды и ссылки с 
 
     // «+ Добавить» → «Ссылка»: шаблон, название, срок 30 дней, без контрагента — предупреждение.
     await page.goto('/app/dm/lnk');
+    await expect(page.locator('[data-dl-note]')).toBeVisible();
     await expect(page.locator('[data-dl-off]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Добавить', exact: true }).click();
     await page
@@ -265,20 +297,23 @@ test.describe('Витрина данных: дашборды и ссылки с 
     expect(ready.code).toBe(code);
 
     const shown = page.getByRole('dialog', { name: tx['dm.lnk.ready.title']! });
-    await expect(shown.locator('[data-dl-value="link"]')).toHaveText(ready.url);
+    // Ссылка показана без «https://» (прототип `dmCp`), копируется целиком нажатием на неё.
+    await expect(shown.locator('[data-dl-value="link"]')).toHaveText(
+      ready.url.replace(/^https?:\/\//, ''),
+    );
     await expect(shown.locator('[data-dl-value="code"]')).toHaveText(code);
     await page.keyboard.press('Escape');
     await expect(shown).toBeHidden();
     await expect(page.locator('[data-dm-links]')).toContainText(linkName);
 
     // Человек без входа: «34DF» вместо «34df» — неверный код, ничего не открыто.
-    const guest = await visitor(browser, baseURL, isMobile);
+    const guest = await visitor(browser, baseURL!, isMobile);
     try {
       await guest.page.goto(ready.path);
       const swapped = code.replace(/[a-z]/gi, (c) =>
         c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase(),
       );
-      await enterCode(guest.page, swapped, 'Айбек');
+      await enterCode(guest.page, swapped, 'Айбек', 'wrong');
       await expect(guest.page.locator('[data-dl-gate="code"]')).toContainText(
         tx['dm.pub.wrong']!.split('{n}')[0]!.trim(),
       );
@@ -286,16 +321,19 @@ test.describe('Витрина данных: дашборды и ссылки с 
 
       // Верный код и имя — дашборд «только смотреть».
       const visitorName = uniqueWord('Айбек');
-      await enterCode(guest.page, code, visitorName);
+      await enterCode(guest.page, code, visitorName, 'ok');
       const body = guest.page.locator('[data-dl-body]');
       await expect(body.locator('[data-dl-who]')).toContainText(visitorName);
       await expect(body.locator('[data-dd-mode="link"] [data-dd]')).toBeVisible({
         timeout: 30_000,
       });
       await expect(guest.page.locator('[data-it="d1"] .dd-big').first()).toHaveText('3');
+      // Посетитель только смотрит: «Изменить» (прототип `data-dda="edit"`, этап 2 — у сотрудников) нет.
+      await expect(body.locator('[data-dda="refresh"]')).toBeVisible();
+      await expect(body.locator('[data-dda="edit"]')).toHaveCount(0);
 
       // В списке ссылок — последнее открытие с именем посетителя.
-      const list = (await (await page.request.get('/api/dm/links')).json()) as {
+      const list = (await (await page.request.get('/api/dm/links', { maxRetries: 2 })).json()) as {
         items: { id: string; lastName: string | null; n30: number }[];
       };
       const row = list.items.find((x) => x.id === ready.id)!;
@@ -308,7 +346,9 @@ test.describe('Витрина данных: дашборды и ссылки с 
       await expect(guest.page.locator('[data-dl-gate="paused"]')).toContainText(
         tx['dm.pub.paused_title']!,
       );
-      const form = (await (await page.request.get('/api/dm/links/form')).json()) as {
+      const form = (await (
+        await page.request.get('/api/dm/links/form', { maxRetries: 2 })
+      ).json()) as {
         refusal: string | null;
       };
       expect(form.refusal).toBe('dm_link_off');
@@ -323,9 +363,11 @@ test.describe('Витрина данных: дашборды и ссылки с 
     browser,
     isMobile,
   }) => {
+    // Посетитель открывает и ссылку, и страницу контрагента: два запуска шаблона — дольше обычного.
     test.slow();
     const origin = new URL(baseURL!).origin;
     const { names, cps } = await dashOrg(page.request, origin);
+    const tx = await dictionary(page.request);
     await setPolicy(page.request, origin, { dashLinks: true, features: { cppage: true } });
     const [mine] = cps;
     const on = await page.request.post(`/api/contractors/${mine!.id}/page/enable`, {
@@ -340,11 +382,11 @@ test.describe('Витрина данных: дашборды и ссылки с 
       code: '7aB3',
     });
 
-    const guest = await visitor(browser, baseURL, isMobile);
+    const guest = await visitor(browser, baseURL!, isMobile);
     try {
       // По самой ссылке: только строки закреплённого контрагента, его имя над дашбордом.
       await guest.page.goto(link.path);
-      await enterCode(guest.page, link.code, 'Бухгалтер клиента');
+      await enterCode(guest.page, link.code, 'Бухгалтер клиента', 'ok');
       const body = guest.page.locator('[data-dl-body]');
       await expect(body.locator('[data-dl-cp]')).toContainText(names[0]!);
       const table = guest.page.locator('[data-it="d8"]');
@@ -360,8 +402,14 @@ test.describe('Витрина данных: дашборды и ссылки с 
       await open.click();
       await expect(guest.page.getByRole('heading', { name: names[0]!, level: 1 })).toBeVisible();
       const sec = guest.page.locator('[data-sec="dash"]');
-      if (isMobile && (await sec.getAttribute('data-folded')) !== null) {
-        await sec.locator('[data-pub-toggle]').click();
+      if (isMobile) {
+        // На телефоне раздел свёрнут; нажатие работает, когда React узнал телефон (№ 41), а тело
+        // раздела въезжает — кнопки нажимаем, когда они встали (№ 34).
+        await expect(sec).toHaveAttribute('data-folded', '');
+        const toggle = sec.locator('[data-pub-toggle]');
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await toggle.click();
+        await expect(sec).not.toHaveAttribute('data-folded', '');
       }
       const item = sec.locator(`[data-pub-dash-item="${link.id}"]`);
       await expect(item).toBeVisible();
@@ -370,20 +418,49 @@ test.describe('Витрина данных: дашборды и ссылки с 
         link.path,
       );
       await expect(item.locator(`[data-pub-dash-code="${link.id}"]`)).toHaveText(link.code);
-      await item.locator(`[data-pub-dash-open="${link.id}"]`).click();
+      const openBtn = item.locator(`[data-pub-dash-open="${link.id}"]`);
+      await stillElement(openBtn);
+      await openBtn.click();
       const inBlock = item.locator('[data-dd-mode="cp"] [data-dd]');
       await expect(inBlock).toBeVisible({ timeout: 30_000 });
       await expect(item.locator('[data-it="d8"]')).toContainText(names[0]!);
       await expect(item.locator('[data-it="d8"]')).not.toContainText(names[2]!);
 
-      // «Отозвать» — ссылки в блоке больше нет.
-      const revoked = await page.request.post(`/api/dm/links/${link.id}/revoke`, {
-        headers: { origin },
-      });
-      expect(revoked.status(), await revoked.text()).toBe(200);
+      // «На весь экран» у открытого дашборда — тот же дашборд во весь экран, Esc — обратно.
+      await item.locator(`[data-pub-dash-full="${link.id}"]`).click();
+      await expect(item.locator('[data-dd].dd-fs')).toBeVisible();
+      await guest.page.keyboard.press('Escape');
+      await expect(item.locator('[data-dd].dd-fs')).toHaveCount(0);
+      await expect(inBlock).toBeVisible();
+
+      // «Отозвать» из меню строки «Ссылок»: вопрос → «Отозвана»; в блоке страницы контрагента ссылки
+      // больше нет, а по самой ссылке верный код отвечает «Ссылка больше не действует».
+      await page.goto('/app/dm/lnk');
+      const row = page.locator(`[data-grid] [data-id="${link.id}"]`);
+      await expect(row).toContainText(tx['dm.lnk.state.active']!);
+      await row.locator('[data-row-menu]').click();
+      await page
+        .getByRole('menu', { name: 'Действия' })
+        .getByRole('menuitem', { name: tx['dm.lnk.act.revoke']! })
+        .click();
+      const confirm = page.getByRole('dialog', { name: tx['dm.lnk.revoke.title']! });
+      const revoked = page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === `/api/dm/links/${link.id}/revoke` &&
+          r.request().method() === 'POST',
+      );
+      await confirm.getByRole('button', { name: tx['dm.lnk.revoke.ok']! }).click();
+      expect((await revoked).status()).toBe(200);
+      await expect(page.getByText(tx['dm.lnk.revoked']!)).toBeVisible();
+      await expect(row).toContainText(tx['dm.lnk.state.revoked']!);
       await guest.page.reload();
       await expect(guest.page.getByRole('heading', { name: names[0]!, level: 1 })).toBeVisible();
       await expect(guest.page.locator(`[data-pub-dash-item="${link.id}"]`)).toHaveCount(0);
+      await guest.page.goto(link.path);
+      await enterCode(guest.page, link.code, 'Бухгалтер клиента', 'gone');
+      await expect(guest.page.locator('[data-dl-gate="code"]')).toContainText(
+        tx['err.dm_link_gone']!,
+      );
     } finally {
       await guest.context.close();
     }

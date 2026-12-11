@@ -15,7 +15,6 @@ import {
   CHECKBOX_CLASS,
   ConfirmDialog,
   Field,
-  Hint,
   Icon,
   inputClass,
   KeyValues,
@@ -48,7 +47,7 @@ import { ParamInput } from './param-input';
 
 /*
  * «Витрина данных» → «Ссылки»: окно «Новая ссылка на дашборд», «Ссылка готова», «Отозвать»
- * (доработки 11.12.2026: дашборды, блок 5, пункты 2–4; блок 7, пункт 1; прототип v207 `dlNewDlg`,
+ * (доработки 11.12.2026: дашборды, блок 5, пункты 2–4; блок 7, пункт 9; прототип v207 `dlNewDlg`,
  * `dlReady`, `dlRevoke`). Окно ссылки с журналом и «Сменить код» — этап 2 (docs/deviations.md п. О-178).
  */
 
@@ -482,21 +481,19 @@ function LinkReadyDialog({
 }) {
   const t = useT();
   const copier = useCopyText();
-  const copyRow = (value: string, ok: string, attr: string) => (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-2">
-      <span className={`${MONO_CLASS} min-w-0 [overflow-wrap:anywhere]`} data-dl-value={attr}>
-        {value}
-      </span>
-      <button
-        type="button"
-        className={buttonClass('default', 'sm')}
-        data-dl-copy={attr}
-        onClick={() => void copier.copy(value, ok)}
-      >
-        <Icon name="copy" size="sm" />
-        {t('dm.lnk.copy')}
-      </button>
-    </span>
+  // Значение копируется нажатием на него (прототип `dmCp`): ссылка показана без «https://», а
+  // копируется целиком.
+  const chip = (value: string, shown: string, ok: string, attr: string) => (
+    <button
+      type="button"
+      title={t('dm.lnk.copy')}
+      data-dl-copy={attr}
+      className={`${MONO_CLASS} inline-flex max-w-full cursor-copy items-center gap-1.5 rounded-md border border-line bg-pane-alt px-2 py-[3px] text-left align-middle text-[12.5px] leading-[1.4] break-all text-inherit transition-colors hover:border-line-strong active:bg-row-hover`}
+      onClick={() => void copier.copy(value, ok)}
+    >
+      <span data-dl-value={attr}>{shown}</span>
+      <Icon name="copy" size="sm" className="text-muted" />
+    </button>
   );
   return (
     <>
@@ -538,21 +535,26 @@ function LinkReadyDialog({
               {
                 id: 'link',
                 label: t('dm.lnk.ready.link'),
-                value: copyRow(ready.url, t('dm.lnk.copied_link'), 'link'),
+                value: chip(
+                  ready.url,
+                  ready.url.replace(/^https?:\/\//, ''),
+                  t('dm.lnk.copied_link'),
+                  'link',
+                ),
                 wide: true,
               },
               {
                 id: 'code',
                 label: t('dm.lnk.ready.code'),
-                value: copyRow(ready.code, t('dm.lnk.copied_code'), 'code'),
+                value: chip(ready.code, ready.code, t('dm.lnk.copied_code'), 'code'),
                 wide: true,
               },
             ]}
           />
-          <Hint>
+          <Note icon="info">
             {t('dm.lnk.ready.note')}
             {ready.pinned ? ` ${t('dm.lnk.ready.note_cp')}` : ''}
-          </Hint>
+          </Note>
         </div>
       </Modal>
       {copier.node}

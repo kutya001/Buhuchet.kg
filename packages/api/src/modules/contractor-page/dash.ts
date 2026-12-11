@@ -1,4 +1,4 @@
-import { DM_LINK_BOX, secretBox } from '@buhuchet/adapters/secret-box';
+import { DM_LINK_BOX, secretBox, type SecretBox } from '@buhuchet/adapters/secret-box';
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   contractorPageHeader,
@@ -57,11 +57,18 @@ import { pageTokenHash } from './public';
 const error = { 'application/json': { schema: ApiError } };
 
 /**
+ * Ключ, которым зашифрованы адрес и код ссылки: собирается до транзакции страницы, чтобы внутрь неё
+ * уходил не весь `deps` (внутри транзакции к базе — только `tx`, п. О-46, О-48).
+ */
+export const pageDashBox = (deps: ApiDeps): SecretBox =>
+  secretBox(deps.config.CRON_SECRET, DM_LINK_BOX);
+
+/**
  * Ссылки блока «Дашборды» (в контексте организации страницы, вызывает обработчик страницы): адрес и код
  * расшифровываются ключом сайта; не расшифровалось или шаблон не открыт — ссылки в блоке нет.
  */
 export async function pageDashLinks(
-  deps: ApiDeps,
+  box: SecretBox,
   tx: Tx,
   orgId: string,
   contractorId: string,
@@ -69,7 +76,6 @@ export async function pageDashLinks(
 ): Promise<PageDashLink[]> {
   const org = await dmLinkOrgFacts(tx, null);
   if (!org?.dashLinks) return [];
-  const box = secretBox(deps.config.CRON_SECRET, DM_LINK_BOX);
   const out: PageDashLink[] = [];
   for (const link of await dmCpLinks(tx, contractorId, today)) {
     const open = await openLinkTemplate(tx, orgId, link.templateId);
@@ -102,6 +108,11 @@ export const publicPageDashRoute = createRoute({
     200: {
       description: 'Дашборд (у части 0), столбцы и строки части',
       content: { 'application/json': { schema: DmDashData } },
+    },
+    400: {
+      description:
+        'Запрос не по схеме; у обязательного параметра шаблона нет значения по умолчанию (`dm_bad_param`)',
+      content: error,
     },
     404: {
       description:

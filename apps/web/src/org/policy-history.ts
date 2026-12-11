@@ -70,6 +70,10 @@ function changeLines(change: HistoryChange, t: Translate): string[] {
     // `dmApiMount`: «Внешний доступ по API: включён»).
     case 'extApi':
       return [t(change.to ? 'dm.api.hist_on' : 'dm.api.hist_off')];
+    // «Дашборды по ссылке» (доработки 11.12.2026: дашборды, блок 5, пункт 10; прототип v207
+    // `dlMount`: «Дашборды по ссылке: включены»).
+    case 'dashLinks':
+      return [t(change.to ? 'dm.dl.hist_on' : 'dm.dl.hist_off')];
     // Было → стало (ТЗ «История изменений учётной политики»; прототип пишет только новое значение).
     case 'confirmWaitDays':
       return [

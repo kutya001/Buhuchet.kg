@@ -24,10 +24,6 @@ export const DATAMART_LINKS_TEXTS = {
   },
   'dm.lnk.off_open': { ru: 'Открыть настройки', section: S },
   'dm.lnk.demo_title': { ru: 'В демо-версии ссылки не выдаются', section: S },
-  'dm.lnk.demo_text': {
-    ru: 'Демо-организация открыта всем: ссылки на дашборды выдаёт рабочая организация.',
-    section: S,
-  },
   'dm.lnk.empty_title': { ru: 'Ссылок пока нет', section: S },
   'dm.lnk.empty_text': {
     ru: 'Выдайте ссылку на дашборд: «+ Добавить» → «Ссылка». Человек откроет его без входа, по коду.',
@@ -165,7 +161,7 @@ export const DATAMART_LINKS_TEXTS = {
   },
   'dm.pub.ip_title': { ru: 'Слишком много неверных кодов', section: S },
   'dm.pub.ip_text': {
-    ru: 'С вашего адреса было много неверных кодов. Попробуйте снова после {time}.',
+    ru: 'С вашего адреса было {n} неверных кода за час. Попробуйте снова через час.',
     section: S,
   },
   'dm.pub.lock_title': { ru: 'Ввод кода временно закрыт', section: S },
@@ -210,6 +206,9 @@ export const DATAMART_LINKS_TEXTS = {
   },
   'dm.dl.off_ok': { ru: 'Выключить', section: S },
   'dm.dl.on_toast': { ru: 'Дашборды по ссылке включены', section: S },
+  // История учётной политики (прототип `log('org','dash', …)`).
+  'dm.dl.hist_on': { ru: 'Дашборды по ссылке: включены', section: S },
+  'dm.dl.hist_off': { ru: 'Дашборды по ссылке: выключены', section: S },
   'dm.dl.off_toast': {
     ru: 'Дашборды по ссылке выключены: ссылки не открываются',
     section: S,

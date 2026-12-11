@@ -110,6 +110,13 @@ describe('история учётной политики словами', () => 
     expect(text([{ field: 'extApi', from: true, to: false }])).toBe(
       'Внешний доступ по API: выключен',
     );
+    // «Дашборды по ссылке» (доработки 11.12.2026: дашборды, блок 5, пункт 10; прототип v207).
+    expect(text([{ field: 'dashLinks', from: false, to: true }])).toBe(
+      'Дашборды по ссылке: включены',
+    );
+    expect(text([{ field: 'dashLinks', from: true, to: false }])).toBe(
+      'Дашборды по ссылке: выключены',
+    );
     // Выключили подтверждение сдачи — сколько ждущих отчётов подтверждено (прототип repConfSet).
     expect(
       text([

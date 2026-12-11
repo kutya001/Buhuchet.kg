@@ -121,7 +121,8 @@ const HIDDEN = new Set(['at']);
  * «Витрина данных» → «Ссылки» организации (доработки 11.12.2026: дашборды, блок 5, пункты 1–4;
  * прототип v207 `renderDmLinks`): пояснение с числом действующих ссылок, у выключенных «Дашбордов по
  * ссылке» — жёлтая строка (у владельца — «Открыть настройки»), список ссылок с «Отозвать». «+ Добавить»
- * → «Ссылка» — окно «Новая ссылка на дашборд». В демо — «В демо-версии ссылки не выдаются».
+ * → «Ссылка» — окно «Новая ссылка на дашборд». В демо — строка «В демо-версии ссылки не выдаются» и
+ * пустой список (п. О-181).
  */
 export function LinksTab() {
   const t = useT();
@@ -163,13 +164,17 @@ export function LinksTab() {
   }, [request, clearAddRequest]);
 
   const f = form.data;
-  if (f?.demo) {
-    return <EmptyState icon="link" title={t('dm.lnk.demo_title')} text={t('dm.lnk.demo_text')} />;
-  }
 
   return (
     <div data-dm-links="" className="flex flex-col gap-3.5">
-      {f && !f.on ? (
+      {f?.demo ? (
+        // ОТКЛОНЕНИЕ: docs/deviations.md#О-181 — в демо-организации ссылок нет, выключатель не включается.
+        <div data-dl-demo="">
+          <Note tone="warn" icon="lock">
+            {t('dm.lnk.demo_title')}
+          </Note>
+        </div>
+      ) : f && !f.on ? (
         <div data-dl-off="">
           <Note tone="warn" icon="lock">
             <div className="flex flex-wrap items-center gap-2">

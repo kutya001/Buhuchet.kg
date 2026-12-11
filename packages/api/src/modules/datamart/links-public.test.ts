@@ -643,7 +643,7 @@ describe.skipIf(!databaseAvailable())('Витрина данных: дашбор
       expect(rows[0]!.n).toBe(DM_LINK_PER_MINUTE + 3);
     });
 
-    it('одна ссылка — не больше 6 свежих запусков в минуту; ответ из памяти не считается', async () => {
+    it('одна ссылка — не больше 3 свежих запусков в минуту; ответ из памяти не считается', async () => {
       const link = await newLink();
       const cookie = await open(link);
       const first = await linkRows(link.slug, cookie, { params: { month: '2026-05' } });

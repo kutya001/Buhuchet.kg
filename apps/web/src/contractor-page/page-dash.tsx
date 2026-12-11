@@ -36,8 +36,9 @@ export function PageDashSection({
 }) {
   const t = useT();
   const copy = useCopy();
-  // `n` — номер нажатия «На весь экран»: открыть уже открытый блок сразу на весь экран.
-  const [open, setOpen] = useState<{ id: string; full: boolean; n: number } | null>(null);
+  // `n` — номер нажатия «На весь экран»: уже открытый дашборд разворачивается без новой загрузки, и
+  // в журнале ссылки остаётся одна запись «Открыто» (прототип: запись только при первом раскрытии).
+  const [open, setOpen] = useState<{ id: string; n: number } | null>(null);
   return (
     <div className="flex flex-col gap-2.5" data-pub-dash="">
       {links.map((k) => {
@@ -60,7 +61,7 @@ export function PageDashSection({
                 className={buttonClass(on ? 'cta' : 'default', 'sm')}
                 aria-expanded={on}
                 data-pub-dash-open={k.id}
-                onClick={() => setOpen(on ? null : { id: k.id, full: false, n: 0 })}
+                onClick={() => setOpen(on ? null : { id: k.id, n: 0 })}
               >
                 <Icon name={on ? 'up' : 'eye'} size="sm" />
                 {t(on ? 'pub.dash.close' : 'pub.dash.open')}
@@ -69,7 +70,7 @@ export function PageDashSection({
                 type="button"
                 className={buttonClass('default', 'sm')}
                 data-pub-dash-full={k.id}
-                onClick={() => setOpen({ id: k.id, full: true, n: (open?.n ?? 0) + 1 })}
+                onClick={() => setOpen({ id: k.id, n: (open?.n ?? 0) + 1 })}
               >
                 <Icon name="maximize" size="sm" />
                 {t('pub.dash.full')}
@@ -99,12 +100,11 @@ export function PageDashSection({
             </div>
             {on ? (
               <PageDash
-                key={`${k.id}-${open.n}`}
+                key={k.id}
                 address={address}
                 link={k}
                 cpName={cpName}
-                full={open.full}
-                onFull={(full) => setOpen((o) => (o ? { ...o, full } : o))}
+                fullReq={open.n}
               />
             ) : null}
           </div>
@@ -118,14 +118,12 @@ function PageDash({
   address,
   link,
   cpName,
-  full,
-  onFull,
+  fullReq,
 }: {
   address: PageAddress;
   link: PageDashLink;
   cpName: string;
-  full: boolean;
-  onFull: (full: boolean) => void;
+  fullReq: number;
 }) {
   const t = useT();
   const errorText = useErrorText();
@@ -180,8 +178,7 @@ function PageDash({
         cpName={cpName}
         refreshing={st.refreshing}
         onRefresh={st.refresh}
-        initialFull={full}
-        onFullChange={onFull}
+        fullReq={fullReq}
       />
     </div>
   );

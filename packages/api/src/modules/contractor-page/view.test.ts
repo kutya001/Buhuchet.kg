@@ -259,6 +259,8 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
         'asOf',
         'contacts',
         'contractor',
+        // Блок «Дашборды» (доработки 11.12.2026, блок 7): выключены «Дашборды по ссылке» — null.
+        'dash',
         'fee',
         'files',
         // Подсказки и обучение (доработки 15.11.2026): тексты справочника, не данные контрагента.
@@ -287,6 +289,7 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
       'kpi',
       'contacts',
       'tg',
+      'dash',
     ]);
     expect(page.telegram).toEqual({ on: 0, wait: 0, full: false });
     expect(page.today).toBe('2026-10-18');

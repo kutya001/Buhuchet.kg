@@ -16,10 +16,18 @@ import {
   OrgPolicy,
   PublicPage,
 } from '@buhuchet/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { apiRequest, createStaffFixture, signIn, TEST_ORIGIN, TEST_PASSWORD } from '../../testing';
+import {
+  apiRequest,
+  createStaffFixture,
+  signIn,
+  TEST_ORIGIN,
+  TEST_PASSWORD,
+  unzipTexts,
+} from '../../testing';
+import { DM_LINK_ISSUE_RATE_LIMIT } from './links';
 
 /*
  * «Витрина данных» → «Ссылки» и блок «Дашборды» страницы контрагента (доработки 11.12.2026: дашборды в
@@ -31,7 +39,17 @@ import { apiRequest, createStaffFixture, signIn, TEST_ORIGIN, TEST_PASSWORD } fr
  */
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
-const { contractors, dmDashboards, dmLinks, dmTemplates, dmTemplateSql, organizations } = schema;
+const {
+  contractors,
+  dmDashboards,
+  dmLinks,
+  dmTemplateOrgs,
+  dmTemplates,
+  dmTemplateSql,
+  organizations,
+  rolePermissions,
+  roleScopes,
+} = schema;
 
 const col = (code: string, type = 'text', extra: Record<string, unknown> = {}) => ({
   code,
@@ -171,7 +189,7 @@ describe.skipIf(!databaseAvailable())(
       await addCp('beta', f.a.orgId, 'Бета');
       await addCp('old', f.a.orgId, 'Архивный', true);
       await addCp('gamma', f.b.orgId, 'Гамма');
-      const add = async (code: string, o: { dash: boolean; cp: boolean }) => {
+      const add = async (code: string, o: { dash: boolean; cp: boolean; only?: string }) => {
         const [t] = await db
           .insert(dmTemplates)
           .values({
@@ -179,6 +197,7 @@ describe.skipIf(!databaseAvailable())(
             name: `Шаблон ${code}`,
             module: 'cps',
             state: 'published',
+            ...(o.only ? { access: 'selected' as const } : {}),
             params: [MONTH],
             columns: [
               col('name'),
@@ -198,10 +217,13 @@ describe.skipIf(!databaseAvailable())(
         });
         if (o.dash)
           await db.insert(dmDashboards).values({ templateId: t!.id, body: DASH, number: 1 });
+        if (o.only) await db.insert(dmTemplateOrgs).values({ templateId: t!.id, orgId: o.only });
       };
       await add('dash-cps', { dash: true, cp: true });
       await add('dash-plain', { dash: true, cp: false });
       await add('dash-none', { dash: false, cp: true });
+      // Доступ «Выбранные»: только организация Б.
+      await add('dash-closed', { dash: true, cp: true, only: f.b.orgId });
       await dashLinks(f.a.orgId, true);
       await dashLinks(f.b.orgId, true);
     });
@@ -218,6 +240,7 @@ describe.skipIf(!databaseAvailable())(
           ['GET', '/api/dm/links'],
           ['GET', '/api/dm/links/form'],
           ['GET', '/api/dm/links/values?col=name'],
+          ['GET', '/api/dm/links/export?cols=name'],
           ['POST', '/api/dm/links'],
           ['POST', `/api/dm/links/${id}/revoke`],
         ] as const) {
@@ -239,6 +262,10 @@ describe.skipIf(!databaseAvailable())(
       const codes = view.templates.map((t) => t.code);
       expect(codes).toEqual(expect.arrayContaining(['dash-cps', 'dash-plain']));
       expect(codes).not.toContain('dash-none');
+      // Шаблон, закрытый для организации (доступ «Выбранные» — другая), не виден; организации Б — виден.
+      expect(codes).not.toContain('dash-closed');
+      const viewB = await ok(await form('owner-b'), 200, DmLinkForm);
+      expect(viewB.templates.map((t) => t.code)).toContain('dash-closed');
       expect(view.templates.find((t) => t.code === 'dash-cps')).toMatchObject({ cp: true });
       expect(view.templates.find((t) => t.code === 'dash-plain')).toMatchObject({ cp: false });
       expect(view.contractors).toEqual([
@@ -260,10 +287,13 @@ describe.skipIf(!databaseAvailable())(
       const cases: [Record<string, unknown>, string, string][] = [
         [{ name: '   ' }, 'dm_link_title_required', 'name'],
         [{ name: 'я'.repeat(81) }, 'dm_link_title_too_long', 'name'],
+        // Только невидимые и управляющие знаки — после очистки названия нет.
+        [{ name: '\u200b\u202e\u0007' }, 'dm_link_title_required', 'name'],
         [{ term: 5 }, 'dm_link_term', 'term'],
         [{ code: 'abcd' }, 'dm_link_code_format', 'code'],
         [{ code: '1234' }, 'dm_link_code_format', 'code'],
         [{ templateId: tpl['dash-none'] }, 'dm_link_template', 'templateId'],
+        [{ templateId: tpl['dash-closed'] }, 'dm_link_template', 'templateId'],
         [
           { templateId: tpl['dash-plain'], contractorId: cp.alpha!.id },
           'dm_link_cp_column',
@@ -400,7 +430,7 @@ describe.skipIf(!databaseAvailable())(
         expect(res.status).toBe(200);
         return PublicPage.parse(await res.json());
       };
-      const dashData = (id: string, cookie = pageCookie) =>
+      const dashData = (id: string, cookie = pageCookie, body: Record<string, unknown> = {}) =>
         f.app.request(`/api/page/${path()}/dash/${id}/data`, {
           method: 'POST',
           headers: {
@@ -408,8 +438,19 @@ describe.skipIf(!databaseAvailable())(
             'content-type': 'application/json',
             ...(cookie ? { cookie } : {}),
           },
-          body: JSON.stringify({}),
+          body: JSON.stringify(body),
         });
+      const journal = (linkId: string) =>
+        f.t.admin.db
+          .select({
+            result: schema.dmLinkLog.result,
+            name: schema.dmLinkLog.name,
+            fromPage: schema.dmLinkLog.fromPage,
+            note: schema.dmLinkLog.note,
+          })
+          .from(schema.dmLinkLog)
+          .where(eq(schema.dmLinkLog.linkId, linkId))
+          .orderBy(schema.dmLinkLog.id);
 
       beforeAll(async () => {
         const enabled = await ok(
@@ -451,6 +492,20 @@ describe.skipIf(!databaseAvailable())(
         expect(out.dash).not.toBeNull();
         expect((await fail(await dashData(beta.id), 404)).code).toBe('page_unavailable');
         expect((await fail(await dashData(alpha.id, ''), 404)).code).toBe('page_unavailable');
+      });
+
+      it('журнал ссылки: открытие и «Обновить данные» со страницы — с названием контрагента и «Со страницы контрагента»', async () => {
+        const before = (await journal(alpha.id)).length;
+        await ok(await dashData(alpha.id), 200, DmDashData);
+        await ok(await dashData(alpha.id, pageCookie, { refresh: true }), 200, DmDashData);
+        const rows = (await journal(alpha.id)).slice(before);
+        expect(rows).toEqual([
+          { result: 'open', name: 'Альфа', fromPage: true, note: 'Со страницы контрагента' },
+          { result: 'refresh', name: 'Альфа', fromPage: true, note: null },
+        ]);
+        // Отказ (чужая ссылка, нет кода страницы) в журнал ссылки не пишется.
+        await fail(await dashData(alpha.id, ''), 404);
+        expect(await journal(alpha.id)).toHaveLength(before + 2);
       });
 
       it('«Дашборды по ссылке» выключены или раздел скрыт — блока нет, данные — 404', async () => {
@@ -519,6 +574,81 @@ describe.skipIf(!databaseAvailable())(
         );
       await ok(await call('owner-a', 'POST', `/api/dm/links/${first!.id}/revoke`), 200, DmLinkRow);
       await issued({ name: 'После отзыва' });
+    });
+
+    it('право есть, но область «Свои» в группе модуля шаблона — шаблонов нет: окно и выдача отказывают; «Все» — шаблон виден', async () => {
+      const db = f.t.admin.db;
+      const role = f.roleIds.senior;
+      await db
+        .insert(rolePermissions)
+        .values({ orgId: f.a.orgId, roleId: role, permissionId: 'dmLinks' });
+      try {
+        const own = await ok(await form('senior-a'), 200, DmLinkForm);
+        expect(own).toMatchObject({ refusal: 'dm_link_no_template', templates: [] });
+        expect((await fail(await issue({}, 'senior-a'), 409)).code).toBe('dm_link_no_template');
+        await db
+          .update(roleScopes)
+          .set({ scope: 'all' })
+          .where(and(eq(roleScopes.roleId, role), eq(roleScopes.permGroup, 'cps')));
+        const all = await ok(await form('senior-a'), 200, DmLinkForm);
+        expect(all.templates.map((t) => t.code)).toContain('dash-cps');
+      } finally {
+        await db
+          .update(roleScopes)
+          .set({ scope: 'own' })
+          .where(and(eq(roleScopes.roleId, role), eq(roleScopes.permGroup, 'cps')));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, role), eq(rolePermissions.permissionId, 'dmLinks')),
+          );
+      }
+    });
+
+    it('список: значения фильтра «Состояние» и выгрузка в Excel без адреса и кода; другая организация чужих ссылок не выгружает', async () => {
+      const values = await call('owner-a', 'GET', '/api/dm/links/values?col=st');
+      expect(values.status, await values.clone().text()).toBe(200);
+      const labels = ((await values.json()) as { items: { label: string }[] }).items.map(
+        (v) => v.label,
+      );
+      expect(labels).toEqual(expect.arrayContaining(['Действует', 'Отозвана']));
+      const sheet = async (login: string) => {
+        const res = await call(login, 'GET', '/api/dm/links/export?cols=name,tpl,cp,st,till');
+        expect(res.status, await res.clone().text()).toBe(200);
+        expect(res.headers.get('content-type')).toContain('spreadsheetml');
+        return Object.values(unzipTexts(new Uint8Array(await res.arrayBuffer()))).join('\n');
+      };
+      const mine = await sheet('owner-a');
+      expect(mine).toContain('Для банка');
+      expect(mine).toContain('Альфа');
+      // Код ссылки «7aB3» и её адрес в выгрузку не попадают.
+      expect(mine).not.toContain('7aB3');
+      expect(mine).not.toMatch(/\/d\/[A-Za-z0-9]{22}/);
+      expect(await sheet('owner-b')).not.toContain('Для банка');
+    });
+
+    it('частота: выдач одним человеком — не больше 60 за час, дальше 429', async () => {
+      const db = f.t.admin.db;
+      const userId = f.a.ownerUserId;
+      const mine = and(
+        eq(schema.rateLimits.kind, DM_LINK_ISSUE_RATE_LIMIT.kind),
+        eq(schema.rateLimits.subject, userId),
+      );
+      const [taken = { n: 0 }] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(schema.rateLimits)
+        .where(mine);
+      await db.insert(schema.rateLimits).values(
+        Array.from({ length: Math.max(DM_LINK_ISSUE_RATE_LIMIT.max - taken.n, 0) }, () => ({
+          kind: DM_LINK_ISSUE_RATE_LIMIT.kind,
+          subject: userId,
+        })),
+      );
+      const before = (await list()).total;
+      expect((await fail(await issue({ name: 'Сверх предела' }), 429)).code).toBe(
+        'dm_link_issue_rate',
+      );
+      expect((await list()).total).toBe(before);
     });
   },
 );

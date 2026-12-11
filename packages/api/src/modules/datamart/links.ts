@@ -41,6 +41,7 @@ import {
   DM_MODULES,
   dmBind,
   dmHasContractorColumn,
+  dmLinkCleanText,
   dmLinkIssueRefusal,
   dmLinkNameProblem,
   dmLinkPath,
@@ -478,7 +479,9 @@ export function linkOrgHandlers(deps: ApiDeps) {
     const { now, today } = momentOf(deps);
     const tr = await texts();
     const sight = sightOf(c);
-    const name = body.name.trim().replace(/\s+/g, ' ');
+    // Название видно на открытой странице контрагента: невидимые и управляющие знаки убираются, как у
+    // имени посетителя (подделать строку рядом с ним нельзя).
+    const name = dmLinkCleanText(body.name);
     const nameProblem = dmLinkNameProblem(name);
     if (nameProblem) {
       apiFail(400, `dm_link_title_${nameProblem}`, tr(`err.dm_link_title_${nameProblem}`), {

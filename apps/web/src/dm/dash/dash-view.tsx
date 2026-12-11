@@ -96,8 +96,11 @@ export interface DashViewProps {
   cpName?: string | null;
   /** Где помнить значения срезов (у сотрудника — по шаблону, прототип `dm.ds.<сотрудник>.<шаблон>`). */
   slicerKey?: string | null;
-  /** Открыть сразу на весь экран («На весь экран» блока страницы контрагента). */
-  initialFull?: boolean;
+  /**
+   * Номер нажатия «На весь экран» снаружи (блок страницы контрагента): новый номер — дашборд на весь
+   * экран без новой загрузки и без второй записи «Открыто» в журнале ссылки (прототип `was`); 0 — нет.
+   */
+  fullReq?: number;
   onFullChange?: (full: boolean) => void;
 }
 
@@ -321,7 +324,7 @@ export function DashView({
   onRefresh,
   cpName = null,
   slicerKey = null,
-  initialFull = false,
+  fullReq = 0,
   onFullChange,
 }: DashViewProps) {
   const t = useT();
@@ -338,7 +341,13 @@ export function DashView({
   const [mx, setMx] = useState<Record<string, ReadonlySet<string>>>({});
   const [side, setSide] = useState(false);
   const [cur, setCur] = useState<string | null>(null);
-  const [full, setFull] = useState(initialFull);
+  const [full, setFull] = useState(fullReq > 0);
+  // Новое нажатие «На весь экран» снаружи — во весь экран (состояние меняется прямо при отрисовке).
+  const [seenFullReq, setSeenFullReq] = useState(fullReq);
+  if (fullReq !== seenFullReq) {
+    setSeenFullReq(fullReq);
+    if (fullReq > 0) setFull(true);
+  }
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
   // «Обновить данные» нажато: когда обновление кончится — уведомление.

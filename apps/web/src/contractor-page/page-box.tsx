@@ -100,7 +100,7 @@ export function ContractorPageBox({
   const query = useQuery(contractorPageQuery(contractorId));
   const [confirm, setConfirm] = useState<'disable' | 'code' | null>(null);
   const [whatsApp, setWhatsApp] = useState(false);
-  // «Выдать дашборд» (доработки 11.12.2026: дашборды, блок 7, пункт 1; прототип v207 `cpPageBox`):
+  // «Выдать дашборд» (доработки 11.12.2026: дашборды, блок 7, пункт 9; прототип v207 `cpPageBox`):
   // по праву «Выдавать ссылки на дашборды» при включённых «Дашбордах по ссылке».
   const { access } = useShell();
   const canLinks = !access.admin && access.can('dmLinks');

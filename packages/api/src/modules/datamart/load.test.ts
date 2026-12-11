@@ -174,7 +174,7 @@ describe.skipIf(!databaseAvailable())('Витрина данных: нагруз
     'тяжёлые запросы держат не больше своих мест, а обычные запросы сотрудников отвечают, пока они идут',
     { timeout: 60_000 },
     async () => {
-      expect(SITE_POOL).toBe(5);
+      expect(SITE_POOL).toBe(6);
       expect(DM_RUN_SLOTS).toBe(2);
       const finished: DmRunOutcome[] = [];
       const track = (p: Promise<DmRunOutcome>) =>

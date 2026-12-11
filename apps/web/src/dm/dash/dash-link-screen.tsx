@@ -3,6 +3,7 @@
 import {
   bishkekTime,
   dashHas,
+  DM_LINK_IP_MAX,
   DM_LINK_TRIES,
   DM_LINK_VISITOR_MAX,
   formatDateRu,
@@ -84,7 +85,7 @@ export function DashLinkScreen({ slug }: { slug: string }) {
         main = (
           <Gate
             title={t('dm.pub.ip_title')}
-            text={t('dm.pub.ip_text', { time: timeOf(p.until) })}
+            text={t('dm.pub.ip_text', { n: DM_LINK_IP_MAX })}
             state="ip_locked"
           />
         );
