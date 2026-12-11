@@ -154,6 +154,8 @@ export * from './datamart/query';
 export * from './datamart/ext';
 export * from './datamart/how';
 export * from './datamart/output';
+export * from './datamart/dash';
+export * from './datamart/links';
 export * from './datamart/scope';
 export * from './datamart/editor';
 export * from './datamart/sql-rules';
