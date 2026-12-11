@@ -314,17 +314,21 @@ describe.skipIf(!databaseAvailable())('вход, сеансы и проверк�
     expect(race!.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
   });
 
-  it('без входа — 401; испорченная или чужая cookie — 401, cookie стирается', async () => {
+  it('без входа — 401; испорченная cookie — 401 и стирается; чужая cookie правильного вида — 401, не стирается', async () => {
     const none = await get(app, '/api/auth/me');
     expect(none.status).toBe(401);
     expect(await errorCode(none)).toBe('unauthorized');
+    expect(none.headers.get('set-cookie')).toBeNull();
     expect((await get(app, '/api/probe/staff')).status).toBe(401);
 
     const garbage = await get(app, '/api/auth/me', 'bh_session=garbage!');
     expect(garbage.status).toBe(401);
+    expect(garbage.headers.get('set-cookie')).toMatch(/^bh_session=;.*Max-Age=0/);
+    // Токен без сеанса ничего не открывает; cookie не стирается (docs/typical-mistakes.md № 140).
     const forged = await get(app, '/api/auth/me', `bh_session=${'A'.repeat(43)}`);
     expect(forged.status).toBe(401);
-    expect(forged.headers.get('set-cookie')).toMatch(/^bh_session=;.*Max-Age=0/);
+    expect(await errorCode(forged)).toBe('unauthorized');
+    expect(forged.headers.get('set-cookie')).toBeNull();
   });
 
   it('метод без нужного права — 403, с правом — 200', async () => {
@@ -391,7 +395,11 @@ describe.skipIf(!databaseAvailable())('вход, сеансы и проверк�
     expect(changed.status).toBe(200);
     const rotated = cookieOf(changed);
     expect(rotated).not.toBe(c1);
-    expect((await get(app, '/api/auth/me', c1)).status).toBe(401);
+    // Запрос этого окна, ушедший со старой cookie до ответа смены пароля, — 401 без стирания cookie:
+    // иначе его ответ, пришедший позже, стёр бы в браузере новую (docs/typical-mistakes.md № 140).
+    const stale = await get(app, '/api/auth/me', c1);
+    expect(stale.status).toBe(401);
+    expect(stale.headers.get('set-cookie')).toBeNull();
     expect((await get(app, '/api/auth/me', c2)).status).toBe(401);
     expect((await get(app, '/api/auth/me', rotated)).status).toBe(200);
 

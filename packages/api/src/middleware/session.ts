@@ -87,7 +87,11 @@ export function sessionGuard(deps: ApiDeps) {
       : null;
     const session = loaded?.session ?? null;
     if (!token || !tokenHash || !session) {
-      clearSessionCookie(c, deps);
+      // Мусор вместо токена стирается; cookie правильного вида без сеанса — нет: смена пароля меняет
+      // токен этого окна, и ответ на запрос, ушедший со старой cookie (опрос привязки Telegram), пришёл
+      // бы позже ответа смены пароля и стёр новую cookie (docs/typical-mistakes.md № 140). Токен без
+      // сеанса ничего не открывает, новый вход cookie перезаписывает.
+      if (!token) clearSessionCookie(c, deps);
       return c.json(apiError('unauthorized', 'Войдите в систему'), 401);
     }
     const denial = loginDenial(session);
