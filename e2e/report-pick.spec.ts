@@ -38,8 +38,12 @@ async function openPick(page: Page): Promise<Locator> {
   return dialog;
 }
 
-/** Вкладка окна: окно стоит на месте, нажатие, вкладка выбрана (№ 34). */
+/**
+ * Вкладка окна: данные окна пришли (строка о контрагенте над вкладками сдвигает их), окно стоит на месте,
+ * нажатие, вкладка выбрана (№ 34).
+ */
 async function pickTab(dialog: Locator, name: string) {
+  await expect(dialog.locator('[data-benefit-list] [aria-busy]')).toHaveCount(0);
   await stillElement(dialog);
   const tab = dialog.getByRole('button', { name, exact: true });
   await tab.click();
