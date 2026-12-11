@@ -99,7 +99,8 @@ const Name = z.string().max(120);
 const Cell = z.number().int().min(0).max(1000);
 
 export const DashValueBody = z.object({
-  f: Field,
+  /** Пусто — «Количество строк» (прототип `ddNew`: `{ f: '', a: 'count' }`). */
+  f: z.string().max(60),
   a: z.enum(DASH_AGGS),
   n: Name.optional(),
 });

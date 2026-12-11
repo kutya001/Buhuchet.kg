@@ -44,7 +44,7 @@ import {
 export type DdType = 'pct' | 'n' | 'money';
 
 /** Где открыт дашборд: «Вывод» сотрудника, страница по ссылке, блок страницы контрагента. */
-export type DdMode = 'org' | 'link' | 'cp';
+export type DdMode = 'org' | 'admin' | 'link' | 'cp';
 
 /** Строк таблицы и матрицы на холсте (прототип `DD_TBL`). */
 export const DD_TABLE_ROWS = 200;

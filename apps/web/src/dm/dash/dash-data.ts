@@ -34,6 +34,19 @@ export interface DashLoaded {
   max: number;
   /** Дашборд из первой части (у «Вывода» и блока страницы контрагента); по ссылке — со страницей. */
   dash: Dash | null;
+  /** «Версия N» опубликованного дашборда; 0 — дашборд пришёл не с данными (ссылка). */
+  number: number;
+  /** Своё представление сотрудника (этап 2, блок 3): его дашборд и версия, от которой оно сделано. */
+  own: DashOwn | null;
+  /** Админка: у дашборда есть неопубликованный черновик. */
+  draft: boolean;
+}
+
+/** Своё представление: дашборд, версия вида по умолчанию, от которой оно сделано, когда изменено. */
+export interface DashOwn {
+  dash: Dash;
+  number: number;
+  changedAt: string;
 }
 
 export type DashLoadResult = { ok: true; data: DashLoaded } | { ok: false; error: ApiErrorLike };
@@ -88,7 +101,9 @@ export async function loadDash(fetchPart: DashFetch, refresh: boolean): Promise<
       }
       return { ok: false, error: broken };
     }
-    const body = head.data.dash?.body;
+    const meta = head.data.dash;
+    const body = meta?.body;
+    const own = meta?.own && dashHas(meta.own.body as Dash | null) ? meta.own : null;
     return {
       ok: true,
       data: {
@@ -99,6 +114,9 @@ export async function loadDash(fetchPart: DashFetch, refresh: boolean): Promise<
         more: head.data.more,
         max: head.data.max,
         dash: dashHas(body as Dash | null) ? (body as Dash) : null,
+        number: meta?.number ?? 0,
+        own: own ? { dash: own.body as Dash, number: own.number, changedAt: own.changedAt } : null,
+        draft: meta?.draft ?? false,
       },
     };
   }

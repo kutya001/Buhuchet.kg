@@ -757,3 +757,200 @@ body.dd-fs-on {
     padding: 18px;
   }
 }
+/* Режим «Изменить» и конструктор Админки (этап 2, прототип v207 `.dd-edit`, `.dd-kb`, `.dd-well`,
+   `.dd-rs`, `.dd-ov`): сетка холста видна, заголовок элемента — ручка перетаскивания, угол — размер. */
+.dd-edit .dd-cv {
+  background-image: linear-gradient(to right, var(--bu-border) 1px, transparent 1px);
+  background-size: calc((100% + 10px) / 12) 50px;
+  background-position: -6px 0;
+  border-radius: 8px;
+  outline: 1px dashed var(--bu-border-strong);
+  outline-offset: 4px;
+}
+.dd-edit .dd-it.cur {
+  border-color: var(--bu-link);
+}
+.dd-it.drag {
+  opacity: 0.85;
+  z-index: 3;
+}
+.dd-edit .dd-ih {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.dd-rs {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+  border-right: 2px solid var(--bu-border-strong);
+  border-bottom: 2px solid var(--bu-border-strong);
+  border-radius: 0 0 6px 0;
+}
+.dd-edit .dd-side {
+  display: flex;
+}
+.dd-kinds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.dd-kb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 2px;
+  font-size: 11px;
+  line-height: 1.15;
+  text-align: center;
+  border: 1px solid var(--bu-border);
+  border-radius: 8px;
+  background: var(--bu-btn);
+  color: var(--bu-text);
+  cursor: pointer;
+  min-height: 52px;
+}
+.dd-kb:hover {
+  background: var(--bu-btn-hover);
+}
+.dd-kb.on {
+  border-color: var(--bu-link);
+  background: var(--bu-sel);
+}
+.dd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.dd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 3px 8px;
+  border: 1px solid var(--bu-border);
+  border-radius: 999px;
+  background: var(--bu-pane-alt);
+  color: var(--bu-text);
+}
+.dd-fc {
+  cursor: grab;
+}
+.dd-well {
+  border: 1px dashed var(--bu-border-strong);
+  border-radius: 8px;
+  padding: 6px;
+}
+.dd-well.over {
+  background: var(--bu-sel);
+}
+.dd-vr {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.dd-vr > select,
+.dd-vr > input {
+  min-width: 0;
+  flex: 1;
+  font-size: 12.5px;
+  padding-left: 6px;
+  padding-right: 4px;
+}
+.dd-px {
+  display: inline-flex;
+  opacity: 0.6;
+}
+.dd-px:hover {
+  opacity: 1;
+}
+.dd-plq {
+  margin-bottom: 8px;
+}
+.dd-plq-r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dd-plq-r > span {
+  flex: 1;
+  min-width: 200px;
+}
+.dd-ov {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: var(--bu-frame);
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+body.dd-ov-on {
+  overflow: hidden;
+}
+.dd-ovh {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--bu-border);
+  background: var(--bu-pane);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.dd-ovh h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.dd-ovh .dd-fld {
+  min-width: 220px;
+}
+.dd-ovb {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dd-ovp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  background: var(--bu-pane);
+  border: 1px solid var(--bu-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+/* Печать / PDF: только дашборд, лист A4 альбомом (прототип `ddPrint`). */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  body.dd-print * {
+    visibility: hidden;
+  }
+  body.dd-print .dd-printing,
+  body.dd-print .dd-printing * {
+    visibility: visible;
+  }
+  body.dd-print .dd-printing {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+  body.dd-print .dd-printing .dd-bar button,
+  body.dd-print .dd-printing .dd-side,
+  body.dd-print .dd-mn {
+    display: none;
+  }
+}

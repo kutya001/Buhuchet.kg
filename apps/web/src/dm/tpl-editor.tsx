@@ -98,6 +98,7 @@ export function TemplateEditor({
   onCopy,
   prefill,
   onConsole,
+  onDash,
 }: {
   card: DmAdminTemplateCard | null;
   open: boolean;
@@ -108,6 +109,8 @@ export function TemplateEditor({
   prefill?: Partial<TplDraft>;
   /** «Открыть в консоли» (блок 4, пункт 3): запрос и параметры окна — во вкладку консоли. */
   onConsole?: (card: DmAdminTemplateCard, draft: TplDraft) => void;
+  /** «Дашборд» (доработки 11.12.2026: дашборды, блок 2, пункт 1; прототип `#de-dash`): конструктор. */
+  onDash?: (card: DmAdminTemplateCard) => void;
 }) {
   const t = useT();
   const toast = useToast();
@@ -283,6 +286,7 @@ export function TemplateEditor({
       <button type="button" className={buttonClass('ghost')} onClick={onClose}>
         {t('btn.close')}
       </button>
+      {card && onDash ? <DashButton label={t('dm.de.ds.open')} onGo={() => onDash(card)} /> : null}
       {card && onConsole ? (
         <ConsoleButton label={t('dm.tpl.act.console')} onGo={() => onConsole(card, draft)} />
       ) : null}
@@ -301,6 +305,7 @@ export function TemplateEditor({
       <button type="button" className={buttonClass('ghost')} onClick={onClose}>
         {t('btn.cancel')}
       </button>
+      {card && onDash ? <DashButton label={t('dm.de.ds.open')} onGo={() => onDash(card)} /> : null}
       {card && onConsole ? (
         <ConsoleButton label={t('dm.tpl.act.console')} onGo={() => onConsole(card, draft)} />
       ) : null}
@@ -839,6 +844,25 @@ function ConsoleButton({ label, onGo }: { label: string; onGo: () => void }) {
       }}
     >
       <Icon name="code" size="sm" />
+      {label}
+    </button>
+  );
+}
+
+/** «Дашборд» окна шаблона: окно закрывается, поверх программы — конструктор (прототип `m.close(true)`). */
+function DashButton({ label, onGo }: { label: string; onGo: () => void }) {
+  const { close } = useWindow();
+  return (
+    <button
+      type="button"
+      className={buttonClass('default')}
+      data-dm-ed-dash=""
+      onClick={() => {
+        close();
+        onGo();
+      }}
+    >
+      <Icon name="chart" size="sm" />
       {label}
     </button>
   );
