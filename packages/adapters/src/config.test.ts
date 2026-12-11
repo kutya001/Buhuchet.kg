@@ -280,6 +280,17 @@ describe('loadConfig', () => {
       { name: 'GOOGLE_PICKER_APP_ID', problem: 'format' },
     ]);
     expect(JSON.stringify(issues)).not.toContain('buhuchet-517114');
+    expect(
+      googlePickerEnvIssues({
+        GOOGLE_PICKER_CLIENT_ID: "'123456789012-abc123.apps.googleusercontent.com'",
+        GOOGLE_PICKER_API_KEY: `AIza${'A1_-'.repeat(8)}xyz`,
+        GOOGLE_PICKER_APP_ID: '123456789012',
+      }),
+    ).toEqual([]);
+    expect(googlePickerEnvIssues({ GOOGLE_PICKER_APP_ID: '""' })).toContainEqual({
+      name: 'GOOGLE_PICKER_APP_ID',
+      problem: 'format',
+    });
   });
 });
 

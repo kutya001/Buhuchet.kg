@@ -42,7 +42,8 @@ export function gdrivePickerHandler(deps: ApiDeps): RouteHandler<typeof gdrivePi
     if (!picker && !logged) {
       logged = true;
       const issues = googlePickerEnvIssues();
-      if (issues.length < 3 || issues.some((i) => i.problem === 'format')) {
+      const filled = issues.length < 3 || issues.some((i) => i.problem === 'format');
+      if (issues.length > 0 && filled) {
         deps.logger.warn({ gdrive: issues }, 'gdrive keys not usable');
       }
     }
