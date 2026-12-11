@@ -84,4 +84,9 @@ CREATE POLICY dm_org_read ON public.contractor_places AS PERMISSIVE FOR SELECT T
   USING (org_id = (SELECT r.org_id FROM dm.runs r WHERE r.pid = pg_catalog.pg_backend_pid()
     AND r.xid = pg_catalog.pg_current_xact_id_if_assigned()));
 --> statement-breakpoint
+-- «Сдаётся по месту учёта» правит окно вида отчёта в Админке (прототип v208 `te-bypl`): столбец — в перечень
+-- полей справочника «Виды отчётов» для app.admin_dict_insert / app.admin_dict_update.
+UPDATE app.platform_dict_specs SET columns = array_append(columns, 'by_place')
+  WHERE dict = 'types' AND NOT ('by_place' = ANY (columns));
+--> statement-breakpoint
 SET LOCAL lock_timeout TO DEFAULT;
