@@ -166,6 +166,12 @@ describe('roleChangeProblem — сохранение роли на сервер�
       permission: 'dmTokens',
     });
     expect(change(owner, accRole, set(), set('dmView', 'dmTokens'))).toBeNull();
+    // «Выдавать ссылки на дашборды» — тоже (прототип v207, OWNER_GRANTS; п. О-174).
+    expect(change(hr, accRole, set(), set('dmView', 'dmLinks'))).toEqual({
+      lock: 'owner_granted',
+      permission: 'dmLinks',
+    });
+    expect(change(owner, accRole, set(), set('dmView', 'dmLinks'))).toBeNull();
   });
 
   it('роль с правами, которые выдаёт только владелец, меняет только владелец — целиком', () => {
@@ -357,6 +363,7 @@ describe('roleReadOnly — какие роли не владелец видит 
   it('свою, с правами «выдаёт только владелец» и шире своей; владельцу — все роли', () => {
     expect(roleReadOnly(hr, role('hr', ['cpView']))).toBe('own_role');
     expect(roleReadOnly(hr, role('chief', ['cpView', 'rollback']))).toBe('owner_granted_role');
+    expect(roleReadOnly(hr, role('x', ['dmView', 'dmLinks']))).toBe('owner_granted_role');
     expect(roleReadOnly(hr, role('fin', ['finView']))).toBe('beyond_own_role');
     expect(roleReadOnly(hr, role('rep', ['repView'], { reports: 'all' }))).toBe('beyond_own_role');
     expect(roleReadOnly(hr, role('acc', ['cpView', 'createCp'], { cps: 'all' }))).toBeNull();
@@ -422,8 +429,8 @@ describe('счётчики роли', () => {
     );
   });
 
-  it('число прав: у владельца все 43', () => {
-    expect(rolePermissionCount({ isOwner: true, permissions: [] })).toBe(43);
+  it('число прав: у владельца все 44', () => {
+    expect(rolePermissionCount({ isOwner: true, permissions: [] })).toBe(44);
     expect(
       rolePermissionCount({ isOwner: false, permissions: ['cpView', 'export', 'cpView'] }),
     ).toBe(2);

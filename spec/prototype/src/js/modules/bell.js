@@ -66,7 +66,7 @@ function bellNews(uid){const rd=newsRead(uid),from=bellFrom();
 function bellLeads(){const from=bellFrom();LEADS.filter(l=>l.status==='Новая'&&(l.at||'').slice(0,10)>=from).forEach(l=>bellPut('admin',{kind:'other',ev:'lead',open:{k:'lead',id:l.id},
   text:`Новая заявка с сайта: ${l.firm||l.name||''}`,key:'lead:'+l.id,at:l.at},true))}
 function bellClean(){const lim=addDays(TODAY,-BELL_DAYS);for(let i=BELL.length-1;i>=0;i--)if(String(BELL[i].at).slice(0,10)<lim)BELL.splice(i,1)}
-function bellSync(){bellClean();if(isAdmin())bellLeads();else bellStaffDay(me());if(typeof subDaily==='function')subDaily();if(typeof dmDaily==='function')dmDaily();bellNews(S.me)}
+function bellSync(){bellClean();if(isAdmin())bellLeads();else bellStaffDay(me());if(typeof subDaily==='function')subDaily();if(typeof dmDaily==='function')dmDaily();if(typeof dlDaily==='function')dlDaily();bellNews(S.me)}
 
 // Видна ли строка тому, кто сейчас вошёл: право, контрагент не скрыт и в его области, запись видна
 function bellSees(x){const o=x.open||{},adm=isAdmin();if(adm!==(x.uid==='admin'))return false;
@@ -85,6 +85,8 @@ function bellSees(x){const o=x.open||{},adm=isAdmin();if(adm!==(x.uid==='admin')
   if(o.k==='sub_check')return adm;
   // API-токен «Витрины данных» (блок 5, пункт 10): создан, отозван, истекает — владельцам организации
   if(o.k==='dm_token')return !adm&&me()&&me().role==='owner';
+  // Ссылка на дашборд (доработки 11.12.2026, идея 6): закрыта неверными кодами, истекает, открыта — выдавшему и владельцам
+  if(o.k==='dm_link')return !adm&&(can('dmLinks')||me()&&me().role==='owner');
   return true}
 
 // Для панели (поток И). uid — кто вошёл: права проверяются у него

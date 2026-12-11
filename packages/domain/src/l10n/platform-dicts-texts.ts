@@ -344,6 +344,12 @@ const SYSTEM_TEXTS = {
   'pdicts.tpl.label.tg_dm_tok_new': { ru: 'Telegram: API-токен создан', section: S },
   'pdicts.tpl.label.tg_dm_tok_revoked': { ru: 'Telegram: API-токен отозван', section: S },
   'pdicts.tpl.label.tg_dm_tok_soon': { ru: 'Telegram: API-токен истекает', section: S },
+  'pdicts.tpl.label.tg_dl_closed': {
+    ru: 'Telegram: ссылку на дашборд закрыли неверные коды',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_dl_soon': { ru: 'Telegram: ссылка на дашборд истекает', section: S },
+  'pdicts.tpl.label.tg_dl_opened': { ru: 'Telegram: дашборд открыли по ссылке', section: S },
   'pdicts.tpl.label.tg_req_ans': { ru: 'Telegram: ответ администратора на запрос', section: S },
   'pdicts.tpl.label.tg_req_ask': {
     ru: 'Telegram: администратор спрашивает автора запроса',

@@ -106,7 +106,7 @@ describe('Админка → «Шаблоны ролей»: права и обл
   });
 
   it('«N из M прав» — без прав только владельца', () => {
-    expect(TEMPLATE_PERMISSION_COUNT).toBe(42);
+    expect(TEMPLATE_PERMISSION_COUNT).toBe(43);
   });
 });
 

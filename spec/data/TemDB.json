@@ -368,7 +368,8 @@
    "firstPaid": false,
    "free": true
   },
-  "apiOn": false
+  "apiOn": false,
+  "dashOn": false
  },
  "roles": [
   {
@@ -1228,5 +1229,8 @@
   }
  },
  "dmTokens": [],
- "dmLog": []
+ "dmLog": [],
+ "dmViews": [],
+ "dmLinks": [],
+ "dmLinkLog": []
 }

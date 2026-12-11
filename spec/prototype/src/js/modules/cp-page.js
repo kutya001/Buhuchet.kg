@@ -5,7 +5,7 @@
 // Разделы страницы: [ключ, название, функция учётной политики, без которой раздела нет]; «Главное» и «Ваш бухгалтер» показываются всегда
 // Названия — как части страницы видит контрагент (17.11.2026): «Куда переводить» и «Деньги на налоги» — строка «Налоги» в «Оплате», «Услуги бухгалтера» — вторая строка «Оплаты»,
 // «Контакты» и «Telegram» — в «Связи», «Цифры компании» — бывшие «Показатели»
-const PG_SECS=[['pay','Куда переводить'],['reports','Отчёты'],['files','Файлы'],['money','Деньги на налоги','taxpay'],['fee','Услуги бухгалтера','fee'],['kpi','Цифры компании','indicators'],['contacts','Контакты'],['tg','Telegram']];
+const PG_SECS=[['pay','Куда переводить'],['reports','Отчёты'],['files','Файлы'],['money','Деньги на налоги','taxpay'],['fee','Услуги бухгалтера','fee'],['kpi','Цифры компании','indicators'],['contacts','Контакты'],['tg','Telegram'],['dash','Дашборды']];
 // Верный код запоминается в браузере на 1 день с момента ввода (решение заказчика 14.11.2026; было 30 дней) — только у страницы контрагента, вход сотрудников не меняется
 const PG_TRY=5,PG_LOCK=15*60e3,PG_KEEP=864e5;
 // Кроме 5 неверных подряд — не больше 5 неверных кодов за сутки по одной ссылке с любых адресов: пятый закрывает страницу до «Сменить код» или «Выключить» и «Включить» (решение заказчика 07.11.2026). Счёт идёт по коду (p.day — время неверных вводов), верный код между неверными его не сбрасывает; закрытая страница не открывается никому, в том числе в браузерах с запомненным кодом
@@ -37,12 +37,12 @@ function pgBox(c){if(!feat('cppage'))return '';const p=c.page||{},on=pgOn(c),why
     :`<span class="hint">${c.archived?'Контрагент в архиве — страница выключена.':'Контрагент откроет по ссылке и коду из 6 цифр свои отчёты, показатели и оплату за обслуживание — только для просмотра, без входа в программу.'}</span>`}
     ${pgTgBox(c)}
     ${on&&p.closed?`<div class="note bad">${ic('lock','sm')}<span>Страница закрыта: за сутки было 5 неверных кодов. Нажмите «Сменить код» (нет права — попросите владельца или главного бухгалтера) и отправьте контрагенту новый код.</span></div>`:''}
-    <div class="row acts">${on?`${btn('copy','copy','Скопировать ссылку',sw)}${btn('wa','chat','Отправить в WhatsApp',sw)}<div class="grow"></div>${btn('code','refresh','Сменить код',why)}${btn('off','ban','Выключить',why)}`:c.archived?'':`<div class="grow"></div>${btn('on','link','Включить',why,'cta')}`}</div></div>`}
+    <div class="row acts">${on?`${btn('copy','copy','Скопировать ссылку',sw)}${btn('wa','chat','Отправить в WhatsApp',sw)}<div class="grow"></div>${typeof dlBox==='function'&&ORG.dashOn&&can('dmLinks')?btn('dash','chart','Выдать дашборд',''):''}${btn('code','refresh','Сменить код',why)}${btn('off','ban','Выключить',why)}`:c.archived?'':`<div class="grow"></div>${btn('on','link','Включить',why,'cta')}`}</div></div>`}
 function pgMount(el,c,redraw){const b=$('#cp-page',el);if(!b)return;
   b.onclick=e=>{const t=e.target.closest('[data-pg-tg]');if(t)return pgTgBoxClick(c,t,redraw);const x=e.target.closest('[data-pg]');if(!x)return;if(x.dataset.why){toast(x.dataset.why,'lock',true);return}const k=x.dataset.pg;
     if(k==='on')pgEnable([c],redraw);else if(k==='off')pgOffDlg(c,redraw);else if(k==='code')pgCodeDlg(c,redraw);
     else if(k==='codecopy'){copyText(c.page.code,`Код ${pgCodeTxt(c.page.code)} скопирован`,true);log('cp',c.id,'Скопирован код доступа страницы контрагента',c.id)}
-    else if(k==='copy'){copyText('https://'+pgUrl(c),'Ссылка скопирована',true);log('cp',c.id,'Скопирована ссылка на страницу контрагента',c.id)}else if(k==='wa')waDlg({cp:c,page:true})};
+    else if(k==='copy'){copyText('https://'+pgUrl(c),'Ссылка скопирована',true);log('cp',c.id,'Скопирована ссылка на страницу контрагента',c.id)}else if(k==='wa')waDlg({cp:c,page:true});else if(k==='dash')dlNewDlg({cp:c.id})};
   b.onchange=e=>{const u=e.target.closest('[data-pg-up]');if(u){c.page.noUp=!u.checked;log('cp',c.id,`Контрагент может отправлять файлы: ${u.checked?'включено':'выключено'}`,c.id);toast(u.checked?'Контрагент может отправлять файлы':'Контрагент не может отправлять файлы');return}
     const x=e.target.closest('[data-pg-sec]');if(!x)return;const k=x.dataset.pgSec,p=c.page,h=new Set(p.hide||[]);x.checked?h.delete(k):h.add(k);p.hide=[...h];
     log('cp',c.id,`Страница контрагента: раздел «${PG_SECS.find(s=>s[0]===k)[1]}» ${x.checked?'показывается':'скрыт'}`,c.id);toast(x.checked?'Раздел показывается на странице':'Раздел скрыт на странице')}}
@@ -348,6 +348,8 @@ function pubBody(c){const secs=pgSecs(c),has=k=>secs.includes(k),e0=EM[c.resp],e
         return `<div class="pub-k${o?' open':''}"><button type="button" class="pub-gh" data-pub-ki="${esc(i.id)}" aria-expanded="${o}"><span class="pub-rt1"><b>${esc(i.name)}</b>${i.unit?`<span class="hint">${esc(i.unit)}</span>`:''}<span class="grow"></span>${ic('down','sm')}</span><span class="pub-kv">${a.n?kNum(i,Math.round(a[k]*100)/100):'—'}</span><span class="hint">${PUB_KAGG[k]||'за'} ${y} год</span>${pubSpark(i,m12,m12.map(m=>m<=ym(TODAY)?v(i,m):undefined))}</button>
           <div class="pub-gb"><div class="pub-gi pub-list">${ms.slice().reverse().map(m=>{const x=v(i,m);return `<div class="pub-row"><div class="pub-r1"><span>${esc(cphCap(ymLabel(m)))}</span><span class="grow"></span><b class="tnum">${x==null?'<span class="faint">—</span>':kNum(i,x)}</b></div></div>`}).join('')}${pubMore(ms.length)}</div></div></div>`}).join('')}</div>`:`<span class="faint">${esc(cphT('emptyKpi','За этот год данных пока нет'))}</span>`,
       {extra:sel('pub-ky',ys.map(x=>[x,x+' год']),y,'aria-label="Год"')})}
+  // «Дашборды» (доработки 11.12.2026, идея 7): ссылки на дашборды, выданные этому контрагенту, — vitrina-links.js
+  if(has('dash')&&typeof dlCpSec==='function')H.dash=dlCpSec(c);
   const logo=ORG.logo?`<img src="${ORG.logo}" alt="" class="pub-logo">`:`<span class="pub-logo">${esc(initials(ORG.name.replace(/^(ОсОО|ИП|ОАО|ЗАО)\s+/,'').replace(/[«»"]/g,'')))}</span>`;
   // На ПК две колонки: слева «Оплата» и «Цифры компании», справа «Отчёты», «Файлы», «Связь»; на телефоне — один под другим: «Оплата», «Отчёты», «Файлы», «Связь», «Цифры компании»
   const col=ks=>ks.map(k=>H[k]||'').join('');
@@ -355,5 +357,5 @@ function pubBody(c){const secs=pgSecs(c),has=k=>secs.includes(k),e0=EM[c.resp],e
   return `<div class="pub-body"><header class="pub-h" id="pub-top"><div class="pub-org">${logo}<b>${esc(ORG.name)}</b></div><span class="grow"></span>${ph?`<a class="icon-btn" href="tel:+${ph.digits}" aria-label="Позвонить бухгалтеру" title="Позвонить бухгалтеру">${ic('phone')}</a>`:''}${cphHelpBtn()}</header>
     <div class="pub-title"><h1>${esc(c.name)}</h1></div>
     ${state}
-    <div class="pub-grid"><div class="pub-col">${col(['pay','kpi'])}</div><div class="pub-col">${col(['reports','files','acc'])}</div></div>
+    <div class="pub-grid"><div class="pub-col">${col(['pay','kpi'])}</div><div class="pub-col">${col(['reports','files','dash','acc'])}</div></div>
     <nav class="pub-nav" aria-label="Разделы страницы">${nav.map(([k,l,i])=>`<button type="button" data-pub-nav="${k}"${k==='top'?' class="on" aria-current="true"':''}>${ic(i)}<span>${l}</span></button>`).join('')}</nav></div>`}
