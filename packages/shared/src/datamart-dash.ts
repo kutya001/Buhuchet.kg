@@ -27,6 +27,8 @@ export const DmDashDataInput = z.object({
   params: Params,
   refresh: z.boolean().default(false),
   part: z.number().int().min(0).max(999).default(0),
+  /** У частей после первой — `at` первой: результат в памяти заменился — 409 `dm_dash_stale`. */
+  at: z.string().max(40).nullable().default(null),
 });
 export type DmDashDataInput = z.infer<typeof DmDashDataInput>;
 
@@ -56,8 +58,8 @@ export const DmLinkParams = z.object({ slug: z.string().max(64) });
 /**
  * Страница по ссылке (`GET /api/d/{адрес}`): что показать (`state`), до какого времени ждать (`until` у
  * `locked` и `ip_locked`) и, у открытой ссылки, — дашборд: организация, шаблон, имя открывшего, «до <дата>»,
- * закреплённый контрагент, параметры (закреплённые — уже со значениями, менять нельзя), страницы и элементы
- * (`dash`), «Версия N».
+ * закреплённый контрагент, параметры (закреплённые — уже со значениями, менять нельзя), страницы и
+ * элементы (`dash`), «Версия N». Название ссылки — внутреннее для организации, наружу не отдаётся.
  */
 export const DmLinkPage = z.object({
   state: z.enum(DM_LINK_PAGE_STATES),
@@ -66,7 +68,6 @@ export const DmLinkPage = z.object({
     .object({
       orgName: z.string(),
       templateName: z.string(),
-      linkName: z.string(),
       visitor: z.string(),
       till: z.string(),
       contractorName: z.string().nullable(),
@@ -103,6 +104,7 @@ export const DmLinkDataInput = z.object({
   params: Params,
   refresh: z.boolean().default(false),
   part: z.number().int().min(0).max(999).default(0),
+  at: z.string().max(40).nullable().default(null),
   reason: z.enum(['open', 'param', 'refresh']).default('open'),
 });
 export type DmLinkDataInput = z.infer<typeof DmLinkDataInput>;

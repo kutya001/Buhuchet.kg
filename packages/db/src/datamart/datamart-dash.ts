@@ -199,6 +199,46 @@ export async function writeDmLinkLog(
       ${cut(e.note ?? null, 300)})`);
 }
 
+/** Организация ссылки для страницы без входа: название, не заблокирована ли, «Дашборды по ссылке». */
+export interface DmLinkOrgFacts {
+  orgName: string;
+  active: boolean;
+  dashLinks: boolean;
+  /** Название закреплённого контрагента (нет закреплённого — null). */
+  contractorName: string | null;
+}
+
+/**
+ * Факты организации контекста для страницы по ссылке (доработки 11.12.2026, блок 5, пункт 11): ссылка не
+ * работает у заблокированной организации и при выключенных «Дашбордах по ссылке». Подписку проверяет
+ * вызывающий (`orgSubscriptionClosed`).
+ */
+export async function dmLinkOrgFacts(
+  tx: Tx,
+  contractorId: string | null,
+): Promise<DmLinkOrgFacts | null> {
+  const [row] = await tx.execute<{
+    name: string;
+    active: boolean;
+    dash_links: boolean;
+    cp_name: string | null;
+  }>(sql`
+    select o.name, o.status = 'active' as active,
+      coalesce(s.dash_links, false) as dash_links,
+      (select c.name from public.contractors c where c.id = ${contractorId}::uuid) as cp_name
+    from public.organizations o
+    left join public.org_settings s on s.org_id = o.id
+    where o.id = app.current_org_id()`);
+  return row
+    ? {
+        orgName: row.name,
+        active: row.active,
+        dashLinks: row.dash_links,
+        contractorName: row.cp_name,
+      }
+    : null;
+}
+
 /** Что база сказала о ссылке для браузера (`app.dm_link_state`). */
 export type DmLinkTarget =
   | { state: 'code' | 'closed' }
@@ -220,6 +260,7 @@ export type DmLinkTarget =
  * Страница по ссылке без входа (миграция 0199): хеши адреса, токена из cookie и адреса IP, «сегодня» по
  * Бишкеку. Неизвестная, отозванная, истёкшая и закрытая ссылка — `code`, как обычная.
  */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-176
 export async function dmLinkTarget(
   db: Db | Tx,
   q: { slugHash: string; tokenHash: string | null; ipHash: string; today: IsoDate },
