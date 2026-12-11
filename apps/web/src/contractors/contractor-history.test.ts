@@ -129,6 +129,17 @@ describe('история контрагента', () => {
     expect(file('file_delete', { field: 'file', from: 'vyp.pdf' })).not.toBe(t('cp.hist.update'));
   });
 
+  it("ссылка на дашборд на этого контрагента (доработки 11.12.2026: дашборды, блок 5, пункт 2; прототип v207 `log('cp', …)`): выдана и отозвана — с названием ссылки", () => {
+    const link = (action: Entry['action']) =>
+      contractorHistoryText(
+        t,
+        entry({ entity: 'dm_link', action, changes: [{ field: 'name', to: 'Для банка' }] }),
+        names,
+      );
+    expect(link('create')).toBe('Выдана ссылка на дашборд «Для банка»');
+    expect(link('dm_revoke')).toBe('Отозвана ссылка на дашборд «Для банка»');
+  });
+
   it('файл вернул администратор платформы (пакет 2 от 20.11.2026, блок 5, пункт 4): у файла, отчёта и задачи — «Файл «…» возвращён администратором платформы»', () => {
     const restored = (over: Partial<Entry>) =>
       contractorHistoryText(

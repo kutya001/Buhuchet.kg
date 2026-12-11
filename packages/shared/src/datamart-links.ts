@@ -1,4 +1,5 @@
 import {
+  DM_LINK_LOG_RESULTS,
   DM_LINK_NAME_MAX,
   DM_LINK_REFUSALS,
   DM_LINK_STATES,
@@ -39,11 +40,76 @@ export const DmLinkRow = z.object({
   createdAt: z.iso.datetime(),
   /** «Отозвать»: не отозвана и срок не вышел (прототип `!k.revoked && dlSt(k) !== 'Истекла'`). */
   canRevoke: z.boolean(),
+  /**
+   * «Сменить код» в меню строки: как «Отозвать» и шаблон ссылки виден сотруднику с областью «Все
+   * контрагенты» (docs/deviations.md п. О-189); у Админки — нет.
+   */
+  canRecode: z.boolean(),
 });
 export type DmLinkRow = z.infer<typeof DmLinkRow>;
 
 export const DmLinkList = listPageSchema(DmLinkRow);
 export type DmLinkList = z.infer<typeof DmLinkList>;
+
+/** Строка вкладки «Ссылки» Админки: ссылки всех организаций и столбец «Организация» (блок 6, пункт 3). */
+export const DmAdminLinkRow = DmLinkRow.extend({ orgName: z.string() });
+export type DmAdminLinkRow = z.infer<typeof DmAdminLinkRow>;
+
+export const DmAdminLinkList = listPageSchema(DmAdminLinkRow);
+export type DmAdminLinkList = z.infer<typeof DmAdminLinkList>;
+
+/** Запись журнала открытий в окне ссылки (блок 6, пункт 1; прототип v207 `dlLogGrid`). */
+export const DmLinkLogEntry = z.object({
+  id: z.number().int(),
+  at: z.iso.datetime(),
+  result: z.enum(DM_LINK_LOG_RESULTS),
+  /** Имя, которое ввёл человек; со страницы контрагента — название контрагента. */
+  name: z.string().nullable(),
+  fromPage: z.boolean(),
+  ip: z.string().nullable(),
+  /** «Город, страна» — если их дал хостинг. */
+  place: z.string().nullable(),
+  /** «Устройство · браузер · система». */
+  device: z.string().nullable(),
+  note: z.string().nullable(),
+});
+export type DmLinkLogEntry = z.infer<typeof DmLinkLogEntry>;
+
+/** Закреплённый параметр в окне ссылки: подпись и значение. */
+export const DmLinkParamText = z.object({ name: z.string(), value: z.string() });
+
+/**
+ * Окно ссылки (блок 5, пункт 6; прототип v207 `dlDlg`): состояние, шаблон, адрес и код (только сотрудникам
+ * организации — у Админки null), контрагент, параметры, срок, кто выдал и отозвал, «Сообщать мне об
+ * открытиях» (только выдавшему) и журнал открытий — последние записи, их всего `logTotal`.
+ */
+export const DmLinkCard = DmLinkRow.extend({
+  /** Организация ссылки — в окне Админки. */
+  orgName: z.string().nullable(),
+  url: z.string().nullable(),
+  path: z.string().nullable(),
+  code: z.string().nullable(),
+  codeAt: z.iso.datetime().nullable(),
+  pinned: z.boolean(),
+  /** Закреплённые параметры; null — «выбирает тот, кто открыл». */
+  params: z.array(DmLinkParamText).nullable(),
+  revokedAt: z.iso.datetime().nullable(),
+  /** Кто отозвал: имя сотрудника или «администратор платформы». */
+  revokedBy: z.string().nullable(),
+  /** Выдал вошедший: строка «Сообщать мне об открытиях». */
+  mine: z.boolean(),
+  /** «Сменить код»: не отозвана и срок не вышел (у сотрудников с правом «Выдавать ссылки»). */
+  canRecode: z.boolean(),
+  /** «Дашборды по ссылке» выключены у организации: ссылка сейчас не открывается. */
+  off: z.boolean(),
+  log: z.array(DmLinkLogEntry),
+  logTotal: z.number().int().nonnegative(),
+});
+export type DmLinkCard = z.infer<typeof DmLinkCard>;
+
+/** «Сообщать мне об открытиях». */
+export const DmLinkNotifyInput = z.object({ notify: z.boolean() });
+export type DmLinkNotifyInput = z.infer<typeof DmLinkNotifyInput>;
 
 /** Шаблон в окне «+ Ссылка»: есть ли столбец «Контрагент» и параметры со значениями на сегодня. */
 export const DmLinkTemplateOption = z.object({

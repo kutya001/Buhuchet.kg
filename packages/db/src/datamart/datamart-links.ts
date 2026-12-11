@@ -34,6 +34,8 @@ export interface DmLinkGridRow {
   n30: number;
   byName: string;
   createdAt: string;
+  /** Организация — столбец «Организация» вкладки Админки (блок 6, пункт 3). */
+  orgName: string;
 }
 
 const field = (key: string) => sql.raw(`"r"."${key}"`);
@@ -54,6 +56,7 @@ const LINK_DEFS = [
   'n30 integer',
   'by_name text',
   'created_at timestamptz',
+  'org_name text',
 ].join(', ');
 
 function linkRecordset(rows: readonly DmLinkGridRow[]): SQL {
@@ -73,6 +76,7 @@ function linkRecordset(rows: readonly DmLinkGridRow[]): SQL {
     n30: r.n30,
     by_name: r.byName,
     created_at: r.createdAt,
+    org_name: r.orgName,
   }));
   return sql`jsonb_to_recordset(${JSON.stringify(json)}::jsonb) as r(${sql.raw(LINK_DEFS)})`;
 }
@@ -100,6 +104,14 @@ export const DM_LINK_COLUMNS: ListColumns = {
   by: { type: 'text', label: 'dm.lnk.col.by', value: field('by_name') },
   at: { type: 'datetime', label: 'dm.lnk.col.at', value: field('created_at') },
 };
+
+/** Вкладка «Ссылки» Админки: тот же список и «Организация» (прототип `adm&&{key:'org'}`). */
+export const DM_ADMIN_LINK_COLUMNS: ListColumns = {
+  ...DM_LINK_COLUMNS,
+  org: { type: 'enum', label: 'dm.lnk.col.org', value: field('org_name') },
+};
+
+const columnsOf = (admin: boolean) => (admin ? DM_ADMIN_LINK_COLUMNS : DM_LINK_COLUMNS);
 
 /** Сначала новые (прототип `sort: {key: 'at', dir: -1}`). */
 const LINK_SORT: ListSort = { key: 'at', dir: 'desc' };
@@ -129,12 +141,17 @@ export interface DmLinkPageRow {
   createdAt: Date;
 }
 
-/** Страница списка ссылок. */
-export function listDmLinksPage(tx: Tx, rows: readonly DmLinkGridRow[], query: ListQuery) {
+/** Страница списка ссылок (`admin` — со столбцом «Организация»). */
+export function listDmLinksPage(
+  tx: Tx,
+  rows: readonly DmLinkGridRow[],
+  query: ListQuery,
+  admin = false,
+) {
   const source = linkRecordset(rows);
   return selectListPage({
     query,
-    columns: DM_LINK_COLUMNS,
+    columns: columnsOf(admin),
     natural: LINK_NATURAL,
     defaultSort: LINK_SORT,
     scope: undefined,
@@ -165,9 +182,15 @@ export function listDmLinksPage(tx: Tx, rows: readonly DmLinkGridRow[], query: L
   });
 }
 
-export function listDmLinkValues(tx: Tx, rows: readonly DmLinkGridRow[], key: string, q?: string) {
+export function listDmLinkValues(
+  tx: Tx,
+  rows: readonly DmLinkGridRow[],
+  key: string,
+  q?: string,
+  admin = false,
+) {
   return selectListValues({
-    columns: DM_LINK_COLUMNS,
+    columns: columnsOf(admin),
     key,
     scope: undefined,
     from: fromOf(tx, linkRecordset(rows)),

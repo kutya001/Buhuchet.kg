@@ -713,6 +713,9 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.hist.asg.field.fixed': { ru: 'повторяющаяся сумма', section: H },
   'cp.hist.asg.field.note': { ru: 'примечание', section: H },
   'cp.hist.task.create': { ru: 'Поставлена задача «{title}»', section: H },
+  // Ссылка на дашборд на одного контрагента (доработки 11.12.2026, блок 5, пункт 2; прототип v207).
+  'cp.hist.dm_link.create': { ru: 'Выдана ссылка на дашборд «{name}»', section: H },
+  'cp.hist.dm_link.revoke': { ru: 'Отозвана ссылка на дашборд «{name}»', section: H },
   'cp.hist.task.update': { ru: 'Изменена задача «{title}»', section: H },
   'cp.hist.task.delete': { ru: 'Удалена задача «{title}»', section: H },
 } as const satisfies Record<string, UiTextDefault>;

@@ -68,6 +68,8 @@ const QUIET = [
   'telegram.register-webhook',
   // Помечает сломанные шаблоны «Витрины данных»; администраторам — строка колокольчика при чтении.
   'dm.check-templates',
+  // Ссылок на дашборды в наборе нет: напоминать о сроке некому (свой тест — dm-links.test.ts).
+  'dm.link-expiry',
 ] as const;
 
 const BASE = 'https://test.buhuchet.kg';

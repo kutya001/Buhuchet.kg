@@ -9,6 +9,12 @@ const E = 'Ошибки';
  */
 export const DATAMART_DASH_TEXTS = {
   'err.dm_dash_none': { ru: 'У шаблона нет дашборда', section: E },
+  // Этап 2 (блоки 2 и 3): дашборд с полями не из столбцов шаблона, пустой при публикации (прототип `ddDesign`).
+  'err.dm_dash_bad': {
+    ru: 'Дашборд не сохранён: в нём есть поля, которых нет в шаблоне. Обновите страницу',
+    section: E,
+  },
+  'err.dm_dash_empty': { ru: 'Добавьте хотя бы один элемент', section: E },
   'err.dm_dash_stale': {
     ru: 'Данные дашборда устарели. Нажмите «Обновить данные»',
     section: E,
@@ -78,4 +84,12 @@ export const DATAMART_DASH_TEXTS = {
   },
   'err.dm_link_not_found': { ru: 'Ссылка не найдена', section: E },
   'err.dm_link_dead': { ru: 'Ссылка уже отозвана или истекла', section: E },
+  'err.dm_link_scope': {
+    ru: 'Код этой ссылки меняет сотрудник, который видит её шаблон с областью «Все контрагенты»',
+    section: E,
+  },
+  'err.dm_link_not_mine': {
+    ru: '«Сообщать об открытиях» меняет только тот, кто выдал ссылку, пока она действует',
+    section: E,
+  },
 } as const satisfies Record<string, UiTextDefault>;

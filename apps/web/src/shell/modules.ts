@@ -489,9 +489,9 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'out', icon: 'table', label: 'tab.dm.out' },
       { id: 'tpl', icon: 'layers', label: 'tab.dm.tpl' },
       { id: 'tok', icon: 'key', label: 'tab.dm.tok', when: (a) => a.admin || a.can('dmTokens') },
-      // «Ссылки» на дашборды (доработки 11.12.2026: дашборды, блок 5) — право «Выдавать ссылки на
-      // дашборды»; ссылки всех организаций в Админке — этап 2 (docs/deviations.md п. О-178).
-      { id: 'lnk', icon: 'link', label: 'tab.dm.lnk', when: (a) => !a.admin && a.can('dmLinks') },
+      // «Ссылки» на дашборды (доработки 11.12.2026: дашборды, блоки 5 и 6) — право «Выдавать ссылки на
+      // дашборды»; у Админки — ссылки всех организаций (прототип `dmTabs`).
+      { id: 'lnk', icon: 'link', label: 'tab.dm.lnk', when: (a) => a.admin || a.can('dmLinks') },
       { id: 'log', icon: 'history', label: 'tab.dm.log', when: (a) => a.admin },
       // Консоль запросов (доработки 27.11.2026: консоль запросов, этап 1, П4) — только Админка.
       { id: 'con', icon: 'code', label: 'tab.dm.con', when: (a) => a.admin },

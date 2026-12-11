@@ -111,10 +111,10 @@ function OutBody({
         n: shown.n,
       }
     : auto;
-  // «Таблица / Дашборд» (доработки 11.12.2026: дашборды, блок 1, пункт 1): у организации — шаблон с
-  // опубликованным дашбордом; Админка смотрит дашборд в окне шаблона (этап 2, docs/deviations.md п. О-178).
+  // «Таблица / Дашборд» (доработки 11.12.2026: дашборды, блок 1, пункт 1): шаблон с опубликованным
+  // дашбордом; Админка видит опубликованную версию (этап 2, прототип `ddOut` с `adm`).
   const view = useDmView(tpl);
-  const dashOn = !admin && view === 'dash';
+  const dashOn = view === 'dash';
   // Сломанный шаблон организация не запускает; Админка — по «Показать», чтобы увидеть ошибку базы.
   const live = run !== null && (tpl.state === 'published' || (admin && shown !== null));
   const res = useQuery({
@@ -156,7 +156,14 @@ function OutBody({
           <EmptyState icon="alert" title={t('err.dm_template_broken')} />
         </div>
       ) : run ? (
-        <DashOut tpl={tpl} params={run.params} n={run.n} />
+        <DashOut
+          tpl={tpl}
+          params={run.params}
+          n={run.n}
+          side={side}
+          orgId={run.orgId}
+          canExport={canExport}
+        />
       ) : null;
   } else if (brokenView) {
     below = (
@@ -276,7 +283,7 @@ function OutBody({
             <Icon name="play" size="sm" />
             {t('dm.out.show')}
           </button>
-          {admin ? null : <DashSwitch tpl={tpl} />}
+          <DashSwitch tpl={tpl} />
         </div>
         {tpl.description ? (
           <span className="text-[12px] leading-[1.4] text-muted" data-dm-out-desc="">

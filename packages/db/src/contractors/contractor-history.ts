@@ -313,6 +313,9 @@ async function visibleEntries(
     inScope(access.services),
   ]);
   const own: SQL[] = [inArray(auditLog.entity, ['contractor', 'contractor_page'])];
+  // Ссылка на дашборд на одного этого контрагента: выдана и отозвана (доработки 11.12.2026, блок 5,
+  // пункт 2; прототип `log('cp', …)`) — без смены кода и галочки «Сообщать…».
+  own.push(and(eq(auditLog.entity, 'dm_link'), inArray(auditLog.action, ['create', 'dm_revoke']))!);
   if (access.reports !== false) {
     own.push(eq(auditLog.entity, 'assignment'));
     // Отчёт — в области отчётов: «Свои» — отчёты своего контрагента или где ответственный он сам.

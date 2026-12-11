@@ -11,6 +11,8 @@ export interface MenuItem {
   badge?: string;
   /** Черта перед пунктом (прототип `{sep: true}`, `.msep`): «Выгрузить в Excel» после способов добавления. */
   sep?: boolean;
+  /** Пункт недоступен: серый, не нажимается; причина — в `sub` (прототип `{disabled, reason}`). */
+  disabled?: boolean;
 }
 
 /** Метка «Бета» у способа добавления (прототип `.beta-p`). */
@@ -45,9 +47,10 @@ export function MenuItems({
       type="button"
       role="menuitem"
       aria-current={item.id === active ? 'true' : undefined}
+      disabled={item.disabled}
       onClick={() => onSelect(item.id)}
       // На телефоне пункт меню — не ниже 48 px и крупнее (прототип v131 css/mobile.css `.pop .mi`).
-      className={`flex w-full cursor-pointer items-start gap-2.5 rounded-[5px] border-0 px-2.5 py-[7px] text-left text-[13px] leading-[1.35] text-ink max-md:min-h-12 max-md:items-center max-md:px-3 max-md:py-2 max-md:text-[14px] ${item.id === active ? 'bg-sel font-semibold' : 'bg-transparent hover:bg-row-hover'}`}
+      className={`flex w-full cursor-pointer items-start gap-2.5 rounded-[5px] border-0 px-2.5 py-[7px] text-left text-[13px] leading-[1.35] text-ink max-md:min-h-12 max-md:items-center max-md:px-3 max-md:py-2 max-md:text-[14px] ${item.id === active ? 'bg-sel font-semibold' : 'bg-transparent hover:bg-row-hover'} disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-transparent`}
     >
       <Icon name={item.icon} className="mt-px text-muted max-md:mt-0" />
       <span>
