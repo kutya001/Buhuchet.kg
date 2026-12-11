@@ -283,9 +283,9 @@ describe.skipIf(!databaseAvailable())('Витрина данных: своё п�
     );
     // Столбец «Дашборд» списка шаблонов: номер версии и черновик (экран пишет «Версия N», «Версия N +
     // черновик», «Нет»); сортировка по столбцу — по версии.
-    const dashOf = async () => {
+    const dashOf = async (dir = 'desc') => {
       const page = await ok(
-        await call('platform-admin', 'GET', '/api/admin/dm/templates?size=all&sort=dash.desc'),
+        await call('platform-admin', 'GET', `/api/admin/dm/templates?size=all&sort=dash.${dir}`),
         200,
         DmAdminTemplateList,
       );
@@ -295,6 +295,11 @@ describe.skipIf(!databaseAvailable())('Витрина данных: своё п�
     expect(await dashOf()).toEqual([
       ['dash-cps', 2, false],
       ['dash-none', null, false],
+    ]);
+    // По возрастанию — наоборот: не по названию и не по тексту «Версия 2» / «Нет».
+    expect(await dashOf('asc')).toEqual([
+      ['dash-none', null, false],
+      ['dash-cps', 2, false],
     ]);
     await ok(await admin('PUT', '/draft', { body: dash('Ещё'), version: null }), 200, DmAdminDash);
     try {

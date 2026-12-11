@@ -204,6 +204,16 @@ test.describe('Витрина данных: конструктор, своё п�
         await expect(adm.getByText(tx['dm.de.ds.mobile']!)).toBeVisible();
         await expect(adm.locator('[data-dd-design]')).toHaveCount(0);
         await publishDash(admin.context.request, origin, tpl.id, cardDash(), 0);
+        // Окно шаблона закрываем и ждём снятия его записи истории до перехода (№ 28).
+        await adm.keyboard.press('Escape');
+        await expect(card).toHaveCount(0);
+        await expect
+          .poll(() =>
+            adm.evaluate(
+              () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+            ),
+          )
+          .toBe(false);
       } else {
         const design = adm.locator(`[data-dd-design="${tpl.code}"]`);
         await expect(design).toBeVisible();
@@ -268,17 +278,17 @@ test.describe('Витрина данных: конструктор, своё п�
         await search(adm, isMobile, tpl.name);
         const row = adm.locator(`[data-dm-tpl-admin] [data-grid] [data-id="${tpl.id}"]`);
         await expect(row).toContainText(tx['dm.tpl.dash.ver']!.replace('{n}', '1'));
-        // «Вывод» Админки: шаблон с дашбордом — сразу «Дашборд» глазами выбранной организации.
-        await adm.goto('/app/dm/out');
-        await adm.locator('[data-dm-out-tpl]').selectOption(tpl.code);
-        await adm.locator('[data-dm-out-org]').selectOption(org.id);
-        await expect(adm.locator('[data-dd-sw]')).toHaveAttribute('data-dd-sw', 'dash');
-        await adm.locator('[data-dm-out-show]').click();
-        await expect(adm.locator('[data-dd-out] [data-dd-kind="card"] .dd-big').first()).toHaveText(
-          '3',
-          { timeout: 30_000 },
-        );
       }
+      // «Вывод» Админки: шаблон с дашбордом — сразу «Дашборд» глазами выбранной организации.
+      await adm.goto('/app/dm/out');
+      await adm.locator('[data-dm-out-tpl]').selectOption(tpl.code);
+      await adm.locator('[data-dm-out-org]').selectOption(org.id);
+      await expect(adm.locator('[data-dd-sw]')).toHaveAttribute('data-dd-sw', 'dash');
+      await adm.locator('[data-dm-out-show]').click();
+      await expect(adm.locator('[data-dd-out] [data-dd-kind="card"] .dd-big').first()).toHaveText(
+        '3',
+        { timeout: 30_000 },
+      );
 
       // Организация: «Вывод» → шаблон — сразу «Дашборд», карточка — её три контрагента.
       const dash = await showDash(page, tpl.code);
