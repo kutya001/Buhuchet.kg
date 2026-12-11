@@ -80,47 +80,60 @@ function feeRateDlg(c,o={}){if(!c)return;const cur=ym(TODAY),has=c.tariffs.lengt
 const FEE_CLOSED=new Set(['Выполнена','Подтверждена','Отменена']);
 // Отчёты, которые получат «Не требуется»: несданные, их период целиком без обслуживания после отметки
 function feeOffReps(c,m){const x=feeClone(c);x.feeOff[m]={};return REPORTS.filter(r=>r.cp===c.id&&!r.superseded&&OPEN.has(r.status)&&!r.subDate&&(()=>{const t=tFor(r);return ym(pstart(t,r.p))<=m&&m<=ym(pend(t,r.p))&&!pInService(x,t,r.p)})())}
+// Галочки «Отчёты этого месяца» (доработки 11.12.2026, отчёты месяца без обслуживания, П1–П3): o.rep — не создавать отчёты, o.del — удалить уже созданные без движения (правило 05.12, pkDropOk);
+// отчёты с движением получают «Не требуется поставила система»; o.rep снята — отчёты месяца не трогаются
+const feeOffSplit=(c,m,o)=>{if(o&&o.rep===false)return {del:[],na:[]};const rs=feeOffReps(c,m);return o&&o.del?{del:rs.filter(pkDropOk),na:rs.filter(r=>!pkDropOk(r))}:{del:[],na:rs}};
+const feeOffBox=(st,del)=>`<div class="box flat pk-drop"><p style="margin:0 0 4px"><b>Отчёты этого месяца</b></p><label class="check-row"><input type="checkbox" data-fo-rep ${st.rep?'checked':''}><span class="grow">Не создавать отчёты за этот месяц</span></label>
+  ${del?`<label class="check-row"><input type="checkbox" data-fo-del ${st.rep&&st.del?'checked':''} ${st.rep?'':'disabled'}><span class="grow">Удалить уже созданные отчёты: ${del}<div class="hint">Удалённые отчёты вернуть нельзя. «Вернуть обслуживание за этот месяц» создаст отчёты месяца заново, пустыми.</div></span></label>`:`<div class="hint" style="margin:0">Созданных отчётов, которые можно удалить, нет</div>`}
+  ${st.rep?'':'<div class="hint" style="margin:4px 0 0">Отчёты месяца создаются и сдаются как обычно; нет только начисления за обслуживание.</div>'}</div>`;
+const feeOffBind=(el,st,draw)=>{const a=$('[data-fo-rep]',el),b=$('[data-fo-del]',el);if(a)a.onchange=()=>{st.rep=a.checked;if(!st.rep)st.del=false;draw()};if(b)b.onchange=()=>{st.del=b.checked;draw()}};
+// Названия отчётов видит тот, у кого есть «Просматривать отчёты» (П8), остальным — только число
+const feeRepNames=rs=>can('repView')?`${rs.slice(0,6).map(r=>esc(repTitle(r)+' '+r.plabel)).join(', ')}${rs.length>6?'…':''}`:'названия скрыты';
+const feeOffRTxt=r=>`${r.del?`; удалено отчётов «К сдаче»: ${r.del}`:''}${r.na?`; отчётов «Не требуется»: ${r.na}`:''}${r.rep===false?'; отчёты создаются':''}`;
 const feeOffTasks=(c,m)=>TASKS.filter(t=>t.cp===c.id&&t.ser&&t.date&&ym(t.date)===m&&!FEE_CLOSED.has(t.status));
 // Поставить или снять отметку; возвращает {na, tasks, back}. В историю пишет вызывающий; bulk — срок досчитанных сумм ставит вызывающий (массовое окно)
-function feeOffApply(c,m,on,why,bulk){const b0=feeSnap(c);let na=0,tk=0,back=0;
-  if(on){const reps=feeOffReps(c,m),tasks=feeOffTasks(c,m);(c.feeOff=c.feeOff||{})[m]={by:S.me,at:nowStamp(),why};if(c.feeOwn)delete c.feeOwn[m];
+function feeOffApply(c,m,on,why,bulk,o){const b0=feeSnap(c);let na=0,tk=0,back=0,del=0;const rep=!(o&&o.rep===false);
+  if(on){const sp=feeOffSplit(c,m,o),reps=sp.na,tasks=feeOffTasks(c,m);(c.feeOff=c.feeOff||{})[m]=Object.assign({by:S.me,at:nowStamp(),why},rep?{}:{rep:false});if(c.feeOwn)delete c.feeOwn[m];
+    // Удаление проверяется в момент сохранения: отчёт, который успели сдать или оплатить, не удаляется, а получает «Не требуется» (П3)
+    sp.del.forEach(r=>{if(!pkDropOk(r)){reps.push(r);return}const i=REPORTS.indexOf(r);if(i>=0){REPORTS.splice(i,1);del++}});
     reps.forEach(r=>{r.status='Не требуется';r._paused=true;log('r',r.id,`Статус: Не требуется поставила система (${ymLabel(m)} без обслуживания)`,c.id,{who:'system'});na++});
     tasks.forEach(t=>{t.status='Отменена';log('t',t.id,`Задача отменена: ${ymLabel(m)} без обслуживания`,c.id,{who:'system'});tk++})}
   else{if(c.feeOff)delete c.feeOff[m];if(c.feeOff&&!Object.keys(c.feeOff).length)delete c.feeOff;
     // «Не требуется поставила система» возвращаются в «К сдаче», в том числе с прошедшим сроком; недостающие отчёты месяца досоздаются
     REPORTS.filter(r=>r.cp===c.id&&!r.superseded&&r.status==='Не требуется'&&r._paused&&!r.subDate).forEach(r=>{const t=tFor(r);if(ym(pstart(t,r.p))<=m&&m<=ym(pend(t,r.p))&&pInService(c,t,r.p)&&c.assign.some(a=>a.t===r.t&&!a.to)){r.status='К сдаче';delete r._paused;log('r',r.id,`Статус: Не требуется → К сдаче (${ymLabel(m)} снова с обслуживанием)`,c.id,{who:'system'});back++}});
     if(typeof fillServiceMonths==='function')back+=fillServiceMonths(c,[m])||0}
-  if(!bulk)feeMarkLate(c,b0);touch(c);return {na,tasks:tk,back}}
+  if(!bulk)feeMarkLate(c,b0);touch(c);return {na,del,tasks:tk,back,rep:on?rep:undefined}}
 const feeOffOk=c=>feat('fee')&&can('fee')&&can('cpPause')&&can('tariff')&&c.kind!=='oneoff'&&!c.archived;
 const feeOwnOk=(c,m)=>feat('fee')&&can('fee')&&can('tariff')&&c.kind!=='oneoff'&&!c.archived&&!feeOffM(c,m)&&(()=>{const t=tariffAt(c,m);return !!t&&(t.per||'M')==='M'})();
 // Окно одного месяца: on — «Без обслуживания в этом месяце», иначе «Вернуть обслуживание за этот месяц»
-function feeOffDlg(c,m,on){const st={why:''};const reps=on?feeOffReps(c,m):[],tasks=on?feeOffTasks(c,m):[];
+function feeOffDlg(c,m,on){const st={why:'',rep:true,del:false};const tasks=on?feeOffTasks(c,m):[],nDel=on?feeOffSplit(c,m,{del:true}).del.length:0;
   const I=feeImpact(c,x=>{if(on){x.feeOff[m]={};delete x.feeOwn[m]}else delete x.feeOff[m]});const paid=(c.feePaid||{})[m]||0;
   openModal({form:true,size:'mid',render:mm=>({title:on?'Без обслуживания в этом месяце':'Вернуть обслуживание за этот месяц',sub:`${esc(c.name)} · ${esc(ymLabel(m))}`,
-    body:`<div class="form">${fld('Месяц',inp('fo-m',ymLabel(m),'disabled'),{id:'fo-m'})}${fld('Причина',inp('fo-why','',on?'placeholder="Например: клиент не работал в этом месяце"':'placeholder="Например: отметку поставили по ошибке"'),{req:true,full:true,id:'fo-why'})}</div>
-      ${feeImpactHtml(I)}<div class="note">${ic('info')}<span>${on?`Статус контрагента остаётся «Обслуживается». ${paid?`За месяц уже оплачено ${som(paid)}: оплата не удаляется, а становится авансом и закроет другие неоплаченные месяцы от старых к новым. `:''}Отчётов получат «Не требуется»: <b>${reps.length}</b>${reps.length?` (${reps.slice(0,6).map(r=>esc(T[r.t].short+' '+r.plabel)).join(', ')}${reps.length>6?'…':''})`:''}; регулярных задач отменится: <b>${tasks.length}</b>. Квартальные и годовые отчёты остаются, если в периоде есть месяц с обслуживанием.`
+    body:`<div class="form">${fld('Месяц',inp('fo-m',ymLabel(m),'disabled'),{id:'fo-m'})}${fld('Причина',inp('fo-why',st.why,on?'placeholder="Например: клиент не работал в этом месяце"':'placeholder="Например: отметку поставили по ошибке"'),{req:true,full:true,id:'fo-why'})}</div>
+      ${on?feeOffBox(st,nDel):''}${feeImpactHtml(I)}<div class="note">${ic('info')}<span>${on?(sp=>`Статус контрагента остаётся «Обслуживается». ${paid?`За месяц уже оплачено ${som(paid)}: оплата не удаляется, а становится авансом и закроет другие неоплаченные месяцы от старых к новым. `:''}${st.rep?`${sp.del.length?`Отчётов будет удалено: <b>${sp.del.length}</b> (${feeRepNames(sp.del)}); `:''}Отчётов получат «Не требуется»: <b>${sp.na.length}</b>${sp.na.length?` (${feeRepNames(sp.na)})`:''}; `:'Отчёты месяца создаются как обычно; '}регулярных задач отменится: <b>${tasks.length}</b>.${st.rep?' Квартальные и годовые отчёты остаются, если в периоде есть месяц с обслуживанием.':''}`)(feeOffSplit(c,m,st))
         :'Начисление вернётся по ставке. Отчёты с отметкой «Не требуется поставила система» вернутся в «К сдаче», в том числе с прошедшим сроком; отменённые задачи сами не восстанавливаются.'}</span></div>`,
     foot:`<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="fo-ok">Сохранить</button>`,
-    mount(el){$('#fo-why',el).oninput=e=>{st.why=e.target.value};
-      $('#fo-ok',el).onclick=()=>{const why=st.why.trim();if(!setErr(el,'fo-why',why?'':'Укажите причину'))return;const r=feeOffApply(c,m,on,why);
-        log('cp',c.id,`${on?`${ymLabel(m)} — без обслуживания`:`${ymLabel(m)} — обслуживание возвращено`}. Причина: ${why}. Долг за обслуживание: ${som(I.d0)} → ${som(I.d1)}${r.na?`; отчётов «Не требуется»: ${r.na}`:''}${r.tasks?`; задач отменено: ${r.tasks}`:''}${r.back?`; отчётов снова к сдаче: ${r.back}`:''}`,c.id);
-        mm.close();refreshAll();toast(on?`${ymLabel(m)} — без обслуживания${r.na?`, отчётов «Не требуется»: ${r.na}`:''}`:`Обслуживание за ${ymLabel(m)} возвращено${r.back?`, отчётов к сдаче: ${r.back}`:''}`)}}})});
+    mount(el){$('#fo-why',el).oninput=e=>{st.why=e.target.value};feeOffBind(el,st,()=>mm.draw());
+      $('#fo-ok',el).onclick=()=>{const why=st.why.trim();if(!setErr(el,'fo-why',why?'':'Укажите причину'))return;const r=feeOffApply(c,m,on,why,false,st);
+        log('cp',c.id,`${on?`${ymLabel(m)} — без обслуживания`:`${ymLabel(m)} — обслуживание возвращено`}. Причина: ${why}. Долг за обслуживание: ${som(I.d0)} → ${som(I.d1)}${feeOffRTxt(r)}${r.tasks?`; задач отменено: ${r.tasks}`:''}${r.back?`; отчётов снова к сдаче: ${r.back}`:''}`,c.id);
+        mm.close();refreshAll();toast(on?`${ymLabel(m)} — без обслуживания${feeOffRTxt(r).replace(/; /g,', ')}`:`Обслуживание за ${ymLabel(m)} возвращено${r.back?`, отчётов к сдаче: ${r.back}`:''}`)}}})});
 }
 // «Месяцы без обслуживания»: галочки от начала обслуживания до 12 месяцев вперёд, так отмечается будущий месяц или несколько сразу
 function feeOffListDlg(c){const end=addMonths(ym(TODAY),12),ms=[];for(let m=c.start.slice(0,7);m<=end;m=addMonths(m,1))if(inService(c,m))ms.push(m);
-  const st={sel:new Set(ms.filter(m=>feeOffM(c,m))),why:''};const ch=()=>ms.filter(m=>st.sel.has(m)!==feeOffM(c,m));
+  const st={sel:new Set(ms.filter(m=>feeOffM(c,m))),why:'',rep:true,del:false};const onL=()=>ms.filter(m=>st.sel.has(m)&&!feeOffM(c,m));const ch=()=>ms.filter(m=>st.sel.has(m)!==feeOffM(c,m));
   const mut=x=>ch().forEach(m=>{if(st.sel.has(m)){x.feeOff[m]={};delete x.feeOwn[m]}else delete x.feeOff[m]});
   openModal({form:true,size:'mid',render:mm=>({title:'Месяцы без обслуживания',sub:esc(c.name),
     body:`<div class="note">${ic('info')}<span>Отмеченный месяц — без начисления, отчётов и задач этого месяца; статус контрагента остаётся «Обслуживается». Месяцы могут идти не подряд.</span></div>
       <div class="fee-offs">${ms.slice().reverse().map(m=>`<label class="check-row"><input type="checkbox" data-fom="${m}" ${st.sel.has(m)?'checked':''}><span class="grow">${esc(ymLabel(m))}${feeOffM(c,m)?' <span class="tag">сейчас без обслуживания</span>':''}${feeOwnM(c,m)?' <span class="tag">своя сумма</span>':''}</span></label>`).join('')}</div>
-      <div class="form">${fld('Причина',inp('fl-why',st.why),{req:true,full:true,id:'fl-why'})}</div><div id="fl-imp"></div>`,
+      <div class="form">${fld('Причина',inp('fl-why',st.why),{req:true,full:true,id:'fl-why'})}</div><div id="fl-rep"></div><div id="fl-imp"></div>`,
     foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="fl-ok">Сохранить</button>',
-    mount(el){const upd=()=>{const n=ch().length;$('#fl-imp',el).innerHTML=n?feeImpactHtml(feeImpact(c,mut),`Меняется месяцев: ${n}. Отчёты и задачи — как при приостановке на эти месяцы.`):'';$('#fl-ok',el).disabled=!n};
+    mount(el){const upd=()=>{const n=ch().length,L=onL();$('#fl-rep',el).innerHTML=L.length?feeOffBox(st,L.reduce((a,m)=>a+feeOffSplit(c,m,{del:true}).del.length,0)):'';feeOffBind(el,st,upd);
+        $('#fl-imp',el).innerHTML=n?feeImpactHtml(feeImpact(c,mut),`Меняется месяцев: ${n}.${L.length?` Отчёты: ${st.rep?(st.del?'без движения удаляются, остальные — «Не требуется»':'«Не требуется»'):'создаются как обычно'}; регулярные задачи отменяются.`:''}`):'';$('#fl-ok',el).disabled=!n};
       $$('[data-fom]',el).forEach(b=>b.onchange=()=>{if(b.checked)st.sel.add(b.dataset.fom);else st.sel.delete(b.dataset.fom);upd()});$('#fl-why',el).oninput=e=>{st.why=e.target.value};upd();
-      $('#fl-ok',el).onclick=()=>{const why=st.why.trim(),L=ch();if(!L.length)return mm.close();if(!setErr(el,'fl-why',why?'':'Укажите причину'))return;const I=feeImpact(c,mut);let na=0,tk=0,bk=0;
-        L.forEach(m=>{const r=feeOffApply(c,m,st.sel.has(m),why);na+=r.na;tk+=r.tasks;bk+=r.back});
+      $('#fl-ok',el).onclick=()=>{const why=st.why.trim(),L=ch();if(!L.length)return mm.close();if(!setErr(el,'fl-why',why?'':'Укажите причину'))return;const I=feeImpact(c,mut);let na=0,tk=0,bk=0,dl=0;
+        L.forEach(m=>{const r=feeOffApply(c,m,st.sel.has(m),why,false,st);na+=r.na;tk+=r.tasks;bk+=r.back;dl+=r.del});
         const on=L.filter(m=>st.sel.has(m)),off=L.filter(m=>!st.sel.has(m));
-        log('cp',c.id,`${on.length?'Без обслуживания: '+on.map(ymLabel).join(', '):''}${on.length&&off.length?'; ':''}${off.length?'Обслуживание возвращено: '+off.map(ymLabel).join(', '):''}. Причина: ${why}. Долг за обслуживание: ${som(I.d0)} → ${som(I.d1)}${na?`; отчётов «Не требуется»: ${na}`:''}${tk?`; задач отменено: ${tk}`:''}${bk?`; отчётов снова к сдаче: ${bk}`:''}`,c.id);
+        log('cp',c.id,`${on.length?'Без обслуживания: '+on.map(ymLabel).join(', '):''}${on.length&&off.length?'; ':''}${off.length?'Обслуживание возвращено: '+off.map(ymLabel).join(', '):''}. Причина: ${why}. Долг за обслуживание: ${som(I.d0)} → ${som(I.d1)}${feeOffRTxt({na,del:dl,rep:L.some(m=>st.sel.has(m))?st.rep:undefined})}${tk?`; задач отменено: ${tk}`:''}${bk?`; отчётов снова к сдаче: ${bk}`:''}`,c.id);
         mm.close();refreshAll();toast(`Месяцы без обслуживания сохранены: изменено ${L.length}`)}}})});
 }
 // «Своя сумма за этот месяц» (rate — «Вернуть сумму по ставке»)

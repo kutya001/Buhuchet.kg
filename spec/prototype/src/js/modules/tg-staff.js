@@ -8,7 +8,7 @@
 // Решение заказчика 13.11.2026: если для «Сдан» нужен файл, бот просит прислать файл ответом на сообщение; пока файла нет, отчёт не сдан. Так же закрывается задача с «Требуется файл при выполнении».
 const TG_BTN_MAX=10,TG_SITE='https://buhuchet.kg/app';
 const tgRepOf=id=>REPORTS.find(x=>x.id===+id);
-const tgRepName=r=>`${T[r.t].short} за ${r.phuman}`;
+const tgRepName=r=>`${repTitle(r)} за ${r.phuman}`;
 const tgRepFull=r=>`${tgRepName(r)}, ${CPM[r.cp].name}`;
 const tgDM=s=>fmtD(s).slice(0,5);
 // Отчёт в области сотрудника: свой или все — как в списке отчётов; контрагент не в архиве

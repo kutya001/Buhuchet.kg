@@ -58,11 +58,11 @@ function renderHome(body,tab){
 
 /* «Ждут моих действий» (доработки 29.11.2026): что вернули мне, что ждёт моего подтверждения, остановленные повторы моих задач. Пусто — блока нет */
 function homeActList(){const out=[];
-  visReports().filter(r=>r.resp===S.me&&r.status==='Требует исправления'&&!r.superseded).forEach(r=>out.push({k:'r'+r.id,icon:'refresh',color:'red',t1:`${T[r.t].short} · ${CPM[r.cp].name}`,t2:'Отчёт вернули на исправление',d:r.due}));
+  visReports().filter(r=>r.resp===S.me&&r.status==='Требует исправления'&&!r.superseded).forEach(r=>out.push({k:'r'+r.id,icon:'refresh',color:'red',t1:`${repTitle(r)} · ${CPM[r.cp].name}`,t2:'Отчёт вернули на исправление',d:r.due}));
   if(feat('tasks')){allTasks().filter(t=>t.exec===S.me&&t.status==='На доработке').forEach(t=>out.push({k:'t'+t.id,icon:'refresh',color:'red',t1:t.title,t2:'Задачу вернули на доработку'+(t.rework?': '+t.rework:''),d:t.date}));
     allTasks().filter(t=>taskPend(t)&&!taskConfWhy(t)).forEach(t=>out.push({k:'t'+t.id,icon:'hourglass',color:'purple',t1:t.title,t2:`Ждёт вашего подтверждения · выполнил ${empName(t.exec)||'—'}`,d:t.doneAt||t.date}));
     if(typeof TSER!=='undefined')TSER.filter(s=>s.state==='Остановлена'&&(s.by===S.me||s.tpl.exec===S.me)).forEach(s=>out.push({k:'s'+s.id,icon:'repeat',color:'orange',t1:s.tpl.title,t2:'Повтор остановлен'+(s.why?': '+s.why:''),d:s._ua||''}))}
-  if(repConfOn()&&can('repConfirm'))repWaitList().filter(r=>!(typeof tgConfOwn==='function'&&tgConfOwn(r))&&!CPM[r.cp].archived).forEach(r=>out.push({k:'r'+r.id,icon:'hourglass',color:'blue',t1:`${T[r.t].short} · ${CPM[r.cp].name}`,t2:`Сдан, ждёт вашего подтверждения · ${empName(r.resp)||'—'}`,d:r.subAt||r.due}));
+  if(repConfOn()&&can('repConfirm'))repWaitList().filter(r=>!(typeof tgConfOwn==='function'&&tgConfOwn(r))&&!CPM[r.cp].archived).forEach(r=>out.push({k:'r'+r.id,icon:'hourglass',color:'blue',t1:`${repTitle(r)} · ${CPM[r.cp].name}`,t2:`Сдан, ждёт вашего подтверждения · ${empName(r.resp)||'—'}`,d:r.subAt||r.due}));
   return out}
 function homeActHtml(){const l=homeActList();if(!l.length)return '';const all=!!S.homeActAll,show=all?l:l.slice(0,5);
   return `<div class="box home-act"><h3>Ждут моих действий<span class="pill sm">${l.length}</span><span class="grow"></span>${l.length>5?`<button class="linkbtn" data-hmore style="text-transform:none;letter-spacing:0;font-size:12.5px">${all?'Свернуть':'Показать все'}</button>`:''}</h3><div class="list">${show.map(x=>`<div class="li" data-hact="${x.k}" tabindex="0"><span class="pl-dot ${x.color}">${ic(x.icon)}</span><div class="grow"><div class="t1">${esc(x.t1)}</div><div class="t2">${esc(x.t2)}</div></div></div>`).join('')}</div></div>`}
