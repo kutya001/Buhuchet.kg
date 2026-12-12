@@ -7,8 +7,19 @@ import {
   type AssignmentPeriods,
   type ReportDrop,
   type ReportMatrix,
+  type ReportMatrixPlace,
 } from '@buhuchet/shared';
-import { EmptyState, FloatingPanel, Note, NothingFound, useToast } from '@buhuchet/ui';
+import { formatDateRu, placeWorstReport, type StatusTone } from '@buhuchet/domain';
+import {
+  EmptyState,
+  FloatingPanel,
+  Note,
+  NothingFound,
+  STATUS_TONE,
+  StatusPill,
+  Tag,
+  useToast,
+} from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { api, callApi } from '../api-client';
@@ -17,6 +28,7 @@ import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { SEARCH_DELAY_MS, useDebounced } from '../lists/use-list-page';
 import { useShell } from '../shell/context';
+import { statusPillView } from '../status/status-view';
 import { useMassAssign } from './mass-assign';
 import { DropConfirmDialog, droppedText } from './report-drop';
 import {
@@ -314,7 +326,12 @@ export function ReportMatrixTab() {
                     </div>
                   </th>
                   {data.types.map((type, i) => {
-                    const cell = row.cells[i] ?? { assignment: null, why: null, help: null };
+                    const cell = row.cells[i] ?? {
+                      assignment: null,
+                      why: null,
+                      help: null,
+                      places: null,
+                    };
                     const na = !!cell.why && !cell.assignment;
                     const key = `${row.contractor.id}|${type.code}`;
                     const help = na ? cell.help : null;
@@ -345,6 +362,14 @@ export function ReportMatrixTab() {
                           })}
                           onChange={(e) => onCell(row, type, cell, e.target.checked)}
                         />
+                        {cell.places ? (
+                          <PlacesChip
+                            rows={cell.places}
+                            type={type}
+                            cp={row.contractor}
+                            onOpen={(id) => reports.openCard({ id })}
+                          />
+                        ) : null}
                         {tip?.key === key ? (
                           <FloatingPanel
                             anchor={tip.anchor}
@@ -417,5 +442,123 @@ export function ReportMatrixTab() {
       {mass.dialog}
       {reports.dialogs}
     </div>
+  );
+}
+
+/**
+ * Число отчётов по районам в клетке (доработки 11.12.2026, места учёта, П4; прототип v210 `mxPlChip`, `mxPlPop`):
+ * цвет — худший статус (просрочен — красный), нажатие — список по районам; строка открывает отчёт.
+ */
+function PlacesChip({
+  rows,
+  type,
+  cp,
+  onOpen,
+}: {
+  rows: ReportMatrixPlace[];
+  type: Type;
+  cp: Row['contractor'];
+  onOpen: (id: string) => void;
+}) {
+  const t = useT();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const worst = placeWorstReport(rows);
+  const tone: StatusTone = !worst
+    ? 'faint'
+    : worst.overdue
+      ? 'red'
+      : statusPillView(t, 'report', worst.status).tone;
+  return (
+    <>
+      <button
+        type="button"
+        data-matrix-places={type.code}
+        title={t(worst?.overdue ? 'report.matrix.pl_tip_over' : 'report.matrix.pl_tip', {
+          n: rows.length,
+        })}
+        onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
+        className={`ml-1.5 inline-flex min-h-5 cursor-pointer items-center rounded-full px-[7px] align-middle text-[11.5px] font-bold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${STATUS_TONE[tone].pill}`}
+      >
+        {rows.length}
+      </button>
+      {anchor ? (
+        <FloatingPanel
+          anchor={anchor}
+          label={t('report.matrix.pl_count', { n: rows.length })}
+          onClose={() => setAnchor(null)}
+        >
+          <div
+            data-matrix-places-list={type.code}
+            className="min-w-[260px] max-w-[340px] text-left text-[13px] leading-[1.45] whitespace-normal"
+          >
+            <b>{t('report.matrix.pl_head', { type: type.shortName, cp: cp.name })}</b>
+            <div className="mt-0.5 mb-1.5 text-faint">
+              {t('report.matrix.pl_count', { n: rows.length })}
+            </div>
+            {rows.map((x) => {
+              const r = x.report;
+              const body = (
+                <>
+                  <span className="min-w-0 grow">
+                    <span className="block">
+                      {x.area}
+                      {x.name ? ` · ${x.name}` : ''}
+                      {x.placeId ? null : (
+                        <>
+                          {' '}
+                          <Tag>{t('cp.pl.main')}</Tag>
+                        </>
+                      )}
+                    </span>
+                    <span className="block text-faint">
+                      {r ? (
+                        <>
+                          {t('report.matrix.pl_due', {
+                            period: r.period,
+                            due: formatDateRu(r.due),
+                          })}
+                          {r.overdue ? (
+                            <>
+                              {' · '}
+                              <span className="text-danger">{t('report.matrix.pl_overdue')}</span>
+                            </>
+                          ) : null}
+                        </>
+                      ) : (
+                        t('report.matrix.pl_none')
+                      )}
+                    </span>
+                  </span>
+                  {r ? <StatusPill {...statusPillView(t, 'report', r.status)} size="sm" /> : null}
+                </>
+              );
+              const cls = 'flex w-full items-center gap-2.5 border-t border-line py-1.5 text-left';
+              return r ? (
+                <button
+                  key={x.placeId ?? 'main'}
+                  type="button"
+                  data-matrix-place-row={x.placeId ?? 'main'}
+                  className={`${cls} cursor-pointer hover:bg-row-hover`}
+                  onClick={() => {
+                    setAnchor(null);
+                    onOpen(r.id);
+                  }}
+                >
+                  {body}
+                </button>
+              ) : (
+                <div
+                  key={x.placeId ?? 'main'}
+                  data-matrix-place-row={x.placeId ?? 'main'}
+                  className={cls}
+                >
+                  {body}
+                </div>
+              );
+            })}
+          </div>
+        </FloatingPanel>
+      ) : null}
+    </>
   );
 }

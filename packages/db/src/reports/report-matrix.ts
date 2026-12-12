@@ -26,6 +26,7 @@ import { and, asc, eq, inArray, isNull, ne, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { contractorGkedDicts } from '../contractors/contractors';
+import { matrixPlaces, type MatrixPlaceRow } from './matrix-places';
 import { searchCondition, type ListColumns } from '../list';
 import {
   AssignmentFromError,
@@ -329,13 +330,15 @@ export interface ReportMatrixResult {
       assignment: { id: string; version: number } | null;
       why: string | null;
       help: IncompatibilityHelp | null;
+      places: MatrixPlaceRow[] | null;
     }[];
   }[];
 }
 
 /**
  * Сетка «Кто что сдаёт» (прототип renderMatrix): строки — контрагенты, столбцы — подключённые виды, в
- * клетке — действующее назначение и почему вид не подходит (заштрихованная клетка).
+ * клетке — действующее назначение, почему вид не подходит (заштрихованная клетка) и отчёты по районам
+ * у вида, который сдаётся и по дополнительному месту учёта (доработки 11.12.2026, места учёта, П4).
  */
 export async function reportMatrix(
   tx: Tx,
@@ -346,6 +349,12 @@ export async function reportMatrix(
     assignees(tx, options.scope, options.q),
     singleTaxRateRows(tx),
   ]);
+  const places = await matrixPlaces(tx, {
+    contractorIds: cps.map((c) => c.id),
+    typeCodes: types.map((x) => x.code),
+    today: options.today,
+    t: options.t,
+  });
   return {
     types: types.map((x) => ({
       code: x.code,
@@ -366,6 +375,8 @@ export async function reportMatrix(
           assignment: a ? { id: a.id, version: a.version } : null,
           why: no?.why ?? null,
           help: no?.help ?? null,
+          // П4 (места учёта): число отчётов по районам — только у назначенного вида (прототип v210 `mxPlChip`).
+          places: a ? (places.get(`${c.id}|${type.code}`) ?? null) : null,
         };
       }),
     })),

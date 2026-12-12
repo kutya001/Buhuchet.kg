@@ -4,8 +4,10 @@ import {
   ApiError,
   CalendarData,
   Contractor,
+  ContractorPlacePast,
   ContractorPlaceSaved,
   ManualReportOptions,
+  ReportMatrix,
 } from '@buhuchet/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -243,6 +245,113 @@ describe.skipIf(!databaseAvailable())('Места учёта контраген�
     const oneoff = await contractor(employee('acc-a'), { kind: 'oneoff' });
     expect((await failure(await add(owner, oneoff, {}))).code).toBe('place_oneoff');
     expect((await card(owner, id)).places).toEqual([]);
+  });
+
+  it('П3: «Прошлые периоды» — что создаст галочка; «Сохранить» с галочкой создаёт их у места; повтор — пусто; право и область', async () => {
+    const id = await contractor();
+    const past = (cookie: string, cp: string, query: string) =>
+      apiRequest(f.app, 'GET', `/api/contractors/${cp}/places/past?${query}`, cookie);
+    const res = await past(acc, id, 'from=2026-07&types=soc');
+    expect(res.status, await res.clone().text()).toBe(200);
+    const { items } = ContractorPlacePast.parse(await res.json());
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((x) => x.typeCode === 'soc' && x.typeShort === 'Соцфонд')).toBe(true);
+    expect(items[0]).toMatchObject({ period: 'июль 2026', overdue: true });
+    // «По месяц» июль — только июль; без видов — пусто.
+    const july = ContractorPlacePast.parse(
+      await (await past(acc, id, 'from=2026-07&to=2026-07&types=soc')).json(),
+    ).items;
+    expect(july.map((x) => x.period)).toEqual(['июль 2026']);
+    expect(
+      ContractorPlacePast.parse(await (await past(acc, id, 'from=2026-07')).json()).items,
+    ).toEqual([]);
+    // «Сохранить» с галочкой: отчёты места и за прошлые периоды.
+    const saved = ContractorPlaceSaved.parse(
+      await (await add(acc, id, { from: '2026-07', past: true })).json(),
+    );
+    const made = await placeReports(saved.placeId);
+    expect(made.map((r) => r.start)).toContain('2026-07-01');
+    expect(made.length).toBe(saved.created);
+    const again = await past(acc, id, `from=2026-07&types=soc&placeId=${saved.placeId}`);
+    expect(ContractorPlacePast.parse(await again.json()).items).toEqual([]);
+    // Право и область: без «Создавать и изменять контрагентов» — 403; «Свои» — чужой 404; другая организация — 404;
+    // место другого контрагента — 404; неверный месяц — 400.
+    const senior = await signIn(f.app, 'senior-a', TEST_PASSWORD);
+    expect((await past(senior, id, 'from=2026-07&types=soc')).status).toBe(403);
+    const chiefs = await contractor(employee('chief-a'));
+    expect((await past(acc, chiefs, 'from=2026-07&types=soc')).status).toBe(404);
+    expect((await past(ownerB, id, 'from=2026-07&types=soc')).status).toBe(404);
+    expect(
+      (await past(owner, chiefs, `from=2026-07&types=soc&placeId=${saved.placeId}`)).status,
+    ).toBe(404);
+    expect((await past(owner, id, 'from=2026-13&types=soc')).status).toBe(400);
+    // П4: «Кто что сдаёт» — у Соцфонда строки основного места и места учёта, у НДС — нет.
+    const mx = ReportMatrix.parse(
+      await (await apiRequest(f.app, 'GET', '/api/reports/matrix', acc)).json(),
+    );
+    const row = mx.rows.find((r) => r.contractor.id === id)!;
+    const cell = (code: string) => row.cells[mx.types.findIndex((x) => x.code === code)]!;
+    expect(cell('soc').places?.map((x) => x.placeId)).toEqual([null, saved.placeId]);
+    expect(cell('soc').places?.[1]).toMatchObject({
+      area: expect.stringContaining('Первомайский'),
+      name: 'Склад',
+    });
+    expect(cell('nds').places).toBeNull();
+  });
+
+  it('П3: «Прошлые периоды» — «по» раньше «с» 400; разовый и архивный — пусто; «Сохранить» правки места с галочкой создаёт прошлые отчёты; П4 — в сетке «Своих» и другой организации чужого контрагента с местом нет', async () => {
+    const past = (cookie: string, cp: string, query: string) =>
+      apiRequest(f.app, 'GET', `/api/contractors/${cp}/places/past?${query}`, cookie);
+    const id = await contractor();
+    const bad = await past(owner, id, 'from=2026-08&to=2026-07&types=soc');
+    expect(bad.status).toBe(400);
+    expect(await failure(bad)).toMatchObject({
+      code: 'validation_failed',
+      details: { field: 'to' },
+    });
+    const oneoff = await contractor(employee('acc-a'), { kind: 'oneoff' });
+    const archived = await contractor();
+    await f.t.admin.db
+      .update(schema.contractors)
+      .set({ serviceStatus: 'archived' })
+      .where(eq(schema.contractors.id, archived));
+    for (const cp of [oneoff, archived]) {
+      const res = await past(owner, cp, 'from=2026-07&types=soc');
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(ContractorPlacePast.parse(await res.json()).items).toEqual([]);
+    }
+    // Правка места: «С месяца» назад и галочка — отчёты места и за прошлые месяцы.
+    const placeId = ContractorPlaceSaved.parse(await (await add(acc, id, {})).json()).placeId;
+    expect((await placeReports(placeId)).some((r) => r.start < '2026-10-01')).toBe(false);
+    const body = { taxOffice: 'ugns-bishkek-perv', name: 'Склад', to: null, types: ['soc'] };
+    const res = await edit(acc, id, placeId, { ...body, from: '2026-07', version: 1, past: true });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await placeReports(placeId)).map((r) => r.start)).toEqual(
+      expect.arrayContaining(['2026-07-01', '2026-08-01', '2026-09-01']),
+    );
+    // Без галочки прошлые периоды не создаются.
+    const other = await contractor();
+    const otherPlace = ContractorPlaceSaved.parse(await (await add(acc, other, {})).json()).placeId;
+    const plain = await edit(acc, other, otherPlace, { ...body, from: '2026-07', version: 1 });
+    expect(plain.status, await plain.clone().text()).toBe(200);
+    expect((await placeReports(otherPlace)).some((r) => r.start === '2026-07-01')).toBe(false);
+    // П4: контрагент другого ответственного со своим местом — в сетке «Своих» и другой организации его нет.
+    const chiefs = await contractor(employee('chief-a'));
+    const chiefsAdded = await add(owner, chiefs, {});
+    expect(chiefsAdded.status, await chiefsAdded.clone().text()).toBe(200);
+    const ownerMx = ReportMatrix.parse(
+      await (await apiRequest(f.app, 'GET', '/api/reports/matrix', owner)).json(),
+    );
+    const chiefsRow = ownerMx.rows.find((r) => r.contractor.id === chiefs)!;
+    expect(chiefsRow.cells[ownerMx.types.findIndex((x) => x.code === 'soc')]!.places?.length).toBe(
+      2,
+    );
+    for (const cookie of [acc, ownerB]) {
+      const mx = ReportMatrix.parse(
+        await (await apiRequest(f.app, 'GET', '/api/reports/matrix', cookie)).json(),
+      );
+      expect(mx.rows.some((r) => r.contractor.id === chiefs)).toBe(false);
+    }
   });
 
   it('право и область: «Свои» — чужой контрагент 404; другая организация — 404; архив — 409', async () => {

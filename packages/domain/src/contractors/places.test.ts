@@ -5,6 +5,8 @@ import {
   placeOpenIn,
   placeProblem,
   placeReportOff,
+  placeReportRank,
+  placeWorstReport,
   placesForPeriod,
   reportTitleWithPlace,
 } from './places';
@@ -97,5 +99,29 @@ describe('места учёта контрагента', () => {
     expect(
       placeReportOff(r('2026-10', '2026-10', { due: '2026-11-20' }), place, drop, '2026-12-11'),
     ).toBeNull();
+  });
+});
+
+describe('«Кто что сдаёт» по районам: худший отчёт (П4, прототип v210 `MX_PL_RANK`)', () => {
+  const r = (status: 'todo' | 'in_progress' | 'submitted' | 'needs_fix', overdue = false) => ({
+    status,
+    overdue,
+  });
+  it('порядок: просрочен, «Требует исправления», «К сдаче», «В работе», сдан, нет отчёта', () => {
+    expect(
+      [r('submitted'), r('in_progress'), r('todo'), r('needs_fix'), r('todo', true), null].map(
+        placeReportRank,
+      ),
+    ).toEqual([1, 2, 3, 4, 5, 0]);
+  });
+  it('худший из строк; при равных — первый; без отчётов — null', () => {
+    const a = r('in_progress');
+    const b = r('needs_fix');
+    const c = r('needs_fix');
+    expect(placeWorstReport([{ report: a }, { report: b }, { report: c }])).toBe(b);
+    expect(placeWorstReport([{ report: r('submitted') }, { report: r('todo', true) }])).toEqual(
+      r('todo', true),
+    );
+    expect(placeWorstReport([{ report: null }, { report: null }])).toBeNull();
   });
 });

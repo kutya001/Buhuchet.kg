@@ -266,7 +266,12 @@ describe.skipIf(!databaseAvailable())(
         new Set([cpA, cpChief, cpHr, cpPatent]),
       );
       expect(cellOf(m, cpA, 'nds').assignment).not.toBeNull();
-      expect(cellOf(m, cpA, 'soc')).toEqual({ assignment: null, why: null, help: null });
+      expect(cellOf(m, cpA, 'soc')).toEqual({
+        assignment: null,
+        why: null,
+        help: null,
+        places: null,
+      });
       expect(cellOf(m, cpPatent, 'nds')).toMatchObject({
         assignment: null,
         why: expect.stringMatching(/Патент/),
@@ -292,6 +297,7 @@ describe.skipIf(!databaseAvailable())(
           assignment: null,
           why: 'Разовому контрагенту регулярные отчёты не назначаются — создайте разовый отчёт',
           help: onceHelp,
+          places: null,
         });
         // То же — в строке окна «Назначить отчёт нескольким контрагентам».
         const mass = AssignmentMassOptions.parse(

@@ -1,15 +1,19 @@
+import { formatText, placeWorstReport, UI_TEXTS, type Translate } from '@buhuchet/domain';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from '../context';
 import { createContractor, type ContractorFields } from './contractors';
 import { createOrganization, type CreatedOrganization } from '../organizations';
-import { createDueReports, createMonthReports } from '../reports/reports';
+import { matrixPlaces } from '../reports/matrix-places';
+import { createDueReports, createMonthReports, placePastReports } from '../reports/reports';
 import {
   assignments,
   contractorFeeMonths,
+  contractors,
   contractorPlaces,
   reports,
   reportTypes,
+  statusHistory,
 } from '../schema';
 import { readSpecJson } from '../spec-data';
 import { seedPermissions, seedRoleTemplates } from '../seed';
@@ -26,6 +30,7 @@ import {
  * (повтор без дублей), признак видов «Сдаётся по месту учёта» и отметка месяца «отчёты создаются».
  */
 const TODAY = '2026-12-11';
+const t: Translate = (key, params) => formatText(UI_TEXTS[key].ru, params);
 
 const fields = (patch: Partial<ContractorFields> = {}): ContractorFields => ({
   name: 'ОсОО «Бишкек Стройсервис»',
@@ -405,6 +410,297 @@ describe.skipIf(!databaseAvailable())(
           }),
         ),
       ).rejects.toThrow(pgError('23514', 'contractor_fee_months_with_reports_check'));
+    });
+
+    it('«Прошлые периоды» места (П3, прототип v210 `plPast`): периоды до текущего, где место действует; создаёт с причиной, повтор — пусто', async () => {
+      const cp = await inA((tx) =>
+        createContractor(
+          tx,
+          a.orgId,
+          fields({
+            inn: '01204201610978',
+            name: 'ОсОО «Прошлые периоды»',
+            startDate: '2026-06-01',
+          }),
+          { ...TARIFF, validFrom: '2026-06-01' },
+        ),
+      );
+      await inA((tx) =>
+        tx
+          .insert(assignments)
+          .values({ contractorId: cp, reportTypeCode: 'soc', fromMonth: '2026-06-01' }),
+      );
+      await inA((tx) => createDueReports(tx, { today: TODAY, contractorIds: [cp] }));
+      const place = { from: '2026-08' as const, to: null, types: ['soc'] };
+      const starts = (list: { start: string }[]) => list.map((x) => x.start);
+      // Новое место с августа: август–ноябрь; декабрь и январь создаёт задача, июнь–июль — до места.
+      const preview = await inA((tx) =>
+        placePastReports(tx, { contractorId: cp, placeId: null, place, today: TODAY }),
+      );
+      expect(starts(preview)).toEqual(['2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01']);
+      expect(preview[0]).toMatchObject({ typeCode: 'soc', period: 'M' });
+      // «По месяц» сентябрь — только август и сентябрь.
+      expect(
+        starts(
+          await inA((tx) =>
+            placePastReports(tx, {
+              contractorId: cp,
+              placeId: null,
+              place: { ...place, to: '2026-09' },
+              today: TODAY,
+            }),
+          ),
+        ),
+      ).toEqual(['2026-08-01', '2026-09-01']);
+      const pl = await inA(async (tx) => {
+        const [row] = await tx
+          .insert(contractorPlaces)
+          .values({
+            orgId: a.orgId,
+            contractorId: cp,
+            taxOfficeCode: 'ugns-bishkek-perv',
+            fromMonth: '2026-08-01',
+            reportTypes: ['soc'],
+            createdBy: a.ownerUserId,
+          })
+          .returning({ id: contractorPlaces.id });
+        return row!.id;
+      });
+      await inA((tx) =>
+        placePastReports(tx, {
+          contractorId: cp,
+          placeId: pl,
+          place,
+          today: TODAY,
+          create: {
+            placeId: pl,
+            reason: 'Создан за прошлый период по месту учёта Первомайский р-н',
+          },
+        }),
+      );
+      const made = await inA((tx) =>
+        tx
+          .select({ id: reports.id, start: reports.periodStart, status: reports.status })
+          .from(reports)
+          .where(and(eq(reports.contractorId, cp), eq(reports.placeId, pl)))
+          .orderBy(asc(reports.periodStart)),
+      );
+      expect(made.map((r) => [r.start, r.status])).toEqual([
+        ['2026-08-01', 'todo'],
+        ['2026-09-01', 'todo'],
+        ['2026-10-01', 'todo'],
+        ['2026-11-01', 'todo'],
+      ]);
+      const reasons = await inA((tx) =>
+        tx
+          .select({ reason: statusHistory.reason })
+          .from(statusHistory)
+          .where(eq(statusHistory.entityId, made[0]!.id)),
+      );
+      expect(reasons.map((r) => r.reason)).toEqual([
+        'Создан за прошлый период по месту учёта Первомайский р-н',
+      ]);
+      // Основное место прошлые не получило; повтор для места — пусто.
+      expect(
+        (await reportsOf(cp, 'soc')).filter((r) => r.place === null && r.start < '2026-12-01'),
+      ).toEqual([]);
+      expect(
+        await inA((tx) =>
+          placePastReports(tx, { contractorId: cp, placeId: pl, place, today: TODAY }),
+        ),
+      ).toEqual([]);
+      // Чужая организация не видит контрагента: в её контексте прошлых периодов нет.
+      expect(
+        await inB((tx) =>
+          placePastReports(tx, { contractorId: cp, placeId: null, place, today: TODAY }),
+        ),
+      ).toEqual([]);
+    });
+
+    it('«Прошлые периоды» места: окно назад — 12 месяцев и 4 квартала; месяц «Без обслуживания» не предлагается', async () => {
+      const cp = await inA((tx) =>
+        createContractor(
+          tx,
+          a.orgId,
+          fields({ inn: '01204201610994', name: 'ОсОО «Окно назад»', startDate: '2025-01-01' }),
+          { ...TARIFF, validFrom: '2025-01-01' },
+        ),
+      );
+      await inA((tx) =>
+        tx.insert(assignments).values([
+          { contractorId: cp, reportTypeCode: 'soc', fromMonth: '2025-01-01' },
+          { contractorId: cp, reportTypeCode: 'nspq', fromMonth: '2025-01-01' },
+        ]),
+      );
+      await inA((tx) =>
+        tx.insert(contractorFeeMonths).values({
+          orgId: a.orgId,
+          contractorId: cp,
+          month: '2026-03-01',
+          kind: 'off',
+          reason: 'Каникулы',
+          createdBy: a.ownerUserId,
+        }),
+      );
+      const items = await inA((tx) =>
+        placePastReports(tx, {
+          contractorId: cp,
+          placeId: null,
+          place: { from: '2025-01', to: null, types: ['soc', 'nspq'] },
+          today: TODAY,
+        }),
+      );
+      const soc = items.filter((x) => x.typeCode === 'soc').map((x) => x.start);
+      // 12 месяцев до декабря 2026: с декабря 2025 по ноябрь 2026, без марта «Без обслуживания».
+      expect([...soc].sort()).toEqual([
+        '2025-12-01',
+        '2026-01-01',
+        '2026-02-01',
+        '2026-04-01',
+        '2026-05-01',
+        '2026-06-01',
+        '2026-07-01',
+        '2026-08-01',
+        '2026-09-01',
+        '2026-10-01',
+        '2026-11-01',
+      ]);
+      // Кварталы: четыре до текущего (IV квартал 2026), старше — нет.
+      const quarters = items.filter((x) => x.typeCode === 'nspq').map((x) => x.start);
+      expect([...quarters].sort()).toEqual([
+        '2025-10-01',
+        '2026-01-01',
+        '2026-04-01',
+        '2026-07-01',
+      ]);
+    });
+
+    it('«Кто что сдаёт» по районам (П4, прототип v210 `mxPlRows`): основное и действующее место, ближайший несданный отчёт, худший статус', async () => {
+      const cp = await inA((tx) =>
+        createContractor(
+          tx,
+          a.orgId,
+          fields({ inn: '01204201610986', name: 'ОсОО «Сетка»' }),
+          TARIFF,
+        ),
+      );
+      await inA((tx) =>
+        tx.insert(assignments).values([
+          { contractorId: cp, reportTypeCode: 'soc', fromMonth: '2026-09-01' },
+          { contractorId: cp, reportTypeCode: 'nds', fromMonth: '2026-09-01' },
+        ]),
+      );
+      const pl = await inA(async (tx) => {
+        const [row] = await tx
+          .insert(contractorPlaces)
+          .values({
+            orgId: a.orgId,
+            contractorId: cp,
+            taxOfficeCode: 'ugns-bishkek-perv',
+            name: 'Магазин',
+            fromMonth: '2026-09-01',
+            reportTypes: ['soc'],
+            createdBy: a.ownerUserId,
+          })
+          .returning({ id: contractorPlaces.id });
+        return row!.id;
+      });
+      await inA((tx) =>
+        createMonthReports(tx, { contractorId: cp, months: ['2026-10'], today: TODAY }),
+      );
+      await inA((tx) => createDueReports(tx, { today: TODAY, contractorIds: [cp] }));
+      const cells = await inA((tx) =>
+        matrixPlaces(tx, { contractorIds: [cp], typeCodes: ['soc', 'nds'], today: TODAY, t }),
+      );
+      // НДС по месту не сдаётся — клетки нет.
+      expect([...cells.keys()]).toEqual([`${cp}|soc`]);
+      const rows = cells.get(`${cp}|soc`)!;
+      expect(rows.map((x) => [x.placeId, x.name])).toEqual([
+        [null, ''],
+        [pl, 'Магазин'],
+      ]);
+      expect(rows[1]!.area).toBe('Первомайский р-н');
+      // Ближайший несданный — октябрь (срок прошёл): просрочен, он и худший.
+      expect(rows.map((x) => x.report?.due.slice(0, 7))).toEqual(['2026-11', '2026-11']);
+      expect(rows.every((x) => x.report?.overdue === true)).toBe(true);
+      expect(placeWorstReport(rows)?.overdue).toBe(true);
+      // Все несданные основного места сданы — в строке последний сданный; «Не требуется» не в счёт.
+      await inA((tx) =>
+        tx
+          .update(reports)
+          .set({ status: 'submitted' })
+          .where(
+            and(
+              eq(reports.contractorId, cp),
+              eq(reports.reportTypeCode, 'soc'),
+              isNull(reports.placeId),
+            ),
+          ),
+      );
+      await inA((tx) =>
+        tx
+          .update(reports)
+          .set({ status: 'not_required' })
+          .where(
+            and(
+              eq(reports.contractorId, cp),
+              eq(reports.reportTypeCode, 'soc'),
+              isNull(reports.placeId),
+              sql`${reports.periodStart} = (select max(r.period_start) from reports r where r.contractor_id = ${cp} and r.report_type_code = 'soc' and r.place_id is null)`,
+            ),
+          ),
+      );
+      const mainRows = await inA((tx) =>
+        tx
+          .select({ id: reports.id, start: reports.periodStart, status: reports.status })
+          .from(reports)
+          .where(
+            and(
+              eq(reports.contractorId, cp),
+              eq(reports.reportTypeCode, 'soc'),
+              isNull(reports.placeId),
+            ),
+          )
+          .orderBy(asc(reports.periodStart)),
+      );
+      const lastSubmitted = mainRows.filter((r) => r.status === 'submitted').at(-1)!;
+      const afterSubmit = (
+        await inA((tx) =>
+          matrixPlaces(tx, { contractorIds: [cp], typeCodes: ['soc'], today: TODAY, t }),
+        )
+      ).get(`${cp}|soc`)!;
+      expect(afterSubmit[0]!.report).toMatchObject({ status: 'submitted', overdue: false });
+      expect(mainRows.at(-1)!.status).toBe('not_required');
+      expect(afterSubmit[0]!.report!.id).toBe(lastSubmitted.id);
+      // Худший — у места (просрочен), а не у основного (сдан).
+      expect(placeWorstReport(afterSubmit)).toBe(afterSubmit[1]!.report);
+      // Приостановленный контрагент: срок прошёл, но «просрочен» нет.
+      await inA((tx) =>
+        tx.update(contractors).set({ serviceStatus: 'paused' }).where(eq(contractors.id, cp)),
+      );
+      const paused = (
+        await inA((tx) =>
+          matrixPlaces(tx, { contractorIds: [cp], typeCodes: ['soc'], today: TODAY, t }),
+        )
+      ).get(`${cp}|soc`)!;
+      expect(paused[1]!.report?.overdue).toBe(false);
+      await inA((tx) =>
+        tx.update(contractors).set({ serviceStatus: 'active' }).where(eq(contractors.id, cp)),
+      );
+      // Закрытое в прошлом месяце место клетку не даёт.
+      await inA((tx) =>
+        tx
+          .update(contractorPlaces)
+          .set({ toMonth: '2026-11-01', updatedBy: a.ownerUserId })
+          .where(eq(contractorPlaces.id, pl)),
+      );
+      expect(
+        (
+          await inA((tx) =>
+            matrixPlaces(tx, { contractorIds: [cp], typeCodes: ['soc'], today: TODAY, t }),
+          )
+        ).size,
+      ).toBe(0);
     });
   },
 );
