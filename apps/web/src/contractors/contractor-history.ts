@@ -285,7 +285,9 @@ function feeMarkText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): string
             ]
               .filter(Boolean)
               .join('; ');
+    if (num(to.deleted)) tail.push(t('fee.hist.off_del', { n: num(to.deleted) }));
     if (num(to.notRequired)) tail.push(t('fee.hist.off_na', { n: num(to.notRequired) }));
+    if (to.withReports === true) tail.push(t('fee.hist.off_rep'));
     if (num(to.cancelled)) tail.push(t('fee.hist.off_tasks', { n: num(to.cancelled) }));
     if (num(to.restored)) tail.push(t('fee.hist.off_back', { n: num(to.restored) }));
   } else {
@@ -484,6 +486,18 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
           }),
         );
         break;
+      // Место учёта (доработки 11.12.2026, места учёта, П2; прототип v208 `plDlg`): строка собрана сервером
+      // словами словаря в момент записи; «Не требуется» — отчётам вне срока места или снятого вида.
+      case 'place': {
+        const p = (c.to ?? {}) as { text?: unknown; notRequired?: unknown };
+        if (typeof p.text !== 'string' || !p.text) break;
+        lines.push(
+          typeof p.notRequired === 'number' && p.notRequired > 0
+            ? `${p.text}; ${t('cp.pl.hist.off', { n: p.notRequired })}`
+            : p.text,
+        );
+        break;
+      }
       case 'gkedConfirmation': {
         const ask = (c.to as { ask?: unknown } | null)?.ask;
         lines.push(

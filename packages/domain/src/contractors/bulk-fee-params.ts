@@ -38,7 +38,8 @@ export interface CpFeeValues {
   /** «День оплаты обслуживания», 1–28. */
   fday?: number;
   /** «Месяц без обслуживания»: поставить (`on`) или снять. */
-  off?: { month: YearMonth; on: boolean };
+  /** `reports`, `drop` — галочки «Отчёты этого месяца» (доработки 11.12.2026, П1–П3). */
+  off?: { month: YearMonth; on: boolean; reports?: boolean; drop?: boolean };
   /** «Своя сумма за месяц»; null — «Вернуть сумму по ставке». */
   own?: { month: YearMonth; amount: Tyiyn | null };
 }

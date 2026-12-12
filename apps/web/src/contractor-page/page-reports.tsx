@@ -141,6 +141,8 @@ export function useReportsSection(
             </>
           ) : null}
           <span>{r.period}</span>
+          {/* Район места учёта (доработки 11.12.2026, места учёта, П6). */}
+          {r.place ? <span data-pub-place="">· {r.place}</span> : null}
           <span className="grow" />
           <StatusPill {...pill} size="sm" />
         </div>

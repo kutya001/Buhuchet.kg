@@ -12,6 +12,7 @@ import {
   CheckRow,
   Field,
   FormFooter,
+  Hint,
   FormGrid,
   Icon,
   iconButtonClass,
@@ -169,13 +170,21 @@ export function feeOffDoneText(
   month: string,
   on: boolean,
   saved: FeeOffSaved | null,
+  withReports = false,
 ) {
   const label = monthLabel(month);
   if (saved && !saved.changed) return t('fee.off.none');
-  if (on)
-    return saved?.notRequired
+  if (on) {
+    // Прототип v209 `feeOffRTxt`: «…, удалено отчётов «К сдаче»: N, отчётов «Не требуется»: N, отчёты создаются».
+    const base = saved?.notRequired
       ? t('fee.off.done_on_n', { month: label, n: saved.notRequired })
       : t('fee.off.done_on', { month: label });
+    const extra = [
+      saved?.deleted ? t('fee.off.done_del', { n: saved.deleted }) : '',
+      withReports ? t('fee.off.done_rep') : '',
+    ].filter(Boolean);
+    return extra.length ? `${base}, ${extra.join(', ')}` : base;
+  }
   return saved?.restored
     ? t('fee.off.done_off_n', { month: label, n: saved.restored })
     : t('fee.off.done_off', { month: label });
@@ -183,6 +192,77 @@ export function feeOffDoneText(
 
 /** Отчётов в подсказке окна — не больше (прототип `reps.slice(0,6)` и «…»). */
 const REPORTS_SHOWN = 6;
+
+const reportNames = (names: readonly string[]) =>
+  names.length
+    ? ` (${names.slice(0, REPORTS_SHOWN).join(', ')}${names.length > REPORTS_SHOWN ? '…' : ''})`
+    : '';
+
+/** Галочки «Отчёты этого месяца» новых отметок: `rep` — «Не создавать отчёты», `del` — «Удалить уже созданные». */
+interface FeeOffRep {
+  rep: boolean;
+  del: boolean;
+}
+
+/**
+ * Блок «Отчёты этого месяца» (доработки 11.12.2026, отчёты месяца без обслуживания, П1–П3; прототип v209
+ * `feeOffBox`): «Не создавать отчёты за этот месяц» (отмечена) и «Удалить уже созданные отчёты: N» (снята, только
+ * при первой; N — отчёты «К сдаче» без движения, `droppable` null — ещё считается).
+ */
+function FeeOffReportsBox({
+  value,
+  droppable,
+  onChange,
+}: {
+  value: FeeOffRep;
+  droppable: number | null;
+  onChange: (v: FeeOffRep) => void;
+}) {
+  const t = useT();
+  return (
+    <div
+      className="flex flex-col gap-1 rounded-[8px] border border-line px-3 py-2"
+      data-fee-off-rep-box=""
+    >
+      <b className="text-[13px]">{t('fee.off.rep.title')}</b>
+      <CheckRow
+        kind="check"
+        compact
+        plain
+        checked={value.rep}
+        data-fee-off-rep=""
+        onChange={(rep) => onChange({ rep, del: rep && value.del })}
+        label={t('fee.off.rep.skip')}
+      />
+      {droppable ? (
+        <CheckRow
+          kind="check"
+          compact
+          plain
+          checked={value.rep && value.del}
+          disabled={!value.rep}
+          data-fee-off-del=""
+          onChange={(del) => onChange({ ...value, del })}
+          label={t('fee.off.rep.del', { n: droppable })}
+        >
+          <Hint>{t('fee.off.rep.del_hint')}</Hint>
+        </CheckRow>
+      ) : droppable === 0 ? (
+        <span className="text-[12px] text-muted" data-fee-off-del-none="">
+          {t('fee.off.rep.del_none')}
+        </span>
+      ) : null}
+      {value.rep ? null : (
+        <span className="text-[12px] text-muted" data-fee-off-rep-hint="">
+          {t('fee.off.rep.on_hint')}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Поля запроса по галочкам: снятая «Не создавать» — `reports: false`. */
+const repRequest = (v: FeeOffRep) => ({ reports: v.rep, drop: v.rep && v.del });
 
 /** «Без обслуживания в этом месяце» (`on`) и «Вернуть обслуживание за этот месяц». */
 export function FeeOffDialog({
@@ -211,26 +291,42 @@ export function FeeOffDialog({
   const impact = useFeeImpact(cp.id, { changes: [{ type: 'off', month, on }] });
   const preview = useQuery({ ...feeOffPreviewQuery(cp.id, [{ month, on: true }]), enabled: on });
   const paid = fees.months.find((m) => m.month === month)?.paid ?? 0;
+  const [rep, setRep] = useState<FeeOffRep>({ rep: true, del: false });
 
   const save = async () => {
     const why = reason.trim();
     if (!why) return setError(t('err.fee_mark_reason_required'));
     setBusy(true);
-    const res = await markFeeOff(cp.id, { months: [{ month, on }], reason: why });
+    const res = await markFeeOff(cp.id, {
+      months: [{ month, on }],
+      reason: why,
+      ...(on ? repRequest(rep) : {}),
+    });
     setBusy(false);
     if (res.ok) {
       const saved = FeeOffSaved.safeParse(res.data);
       refresh();
       tasks();
       onClose();
-      return void toast(feeOffDoneText(t, month, on, saved.success ? saved.data : null));
+      return void toast(
+        feeOffDoneText(t, month, on, saved.success ? saved.data : null, on && !rep.rep),
+      );
     }
     const message = errorText(res.error);
     if (errorField(res.error) === 'reason') return setError(message);
     toast(message, { bad: true });
   };
 
-  const reports = preview.data?.reports ?? [];
+  // Предпросмотр считает с «удалить»: без галочки удаляемые тоже получат «Не требуется».
+  const p = preview.data;
+  const del = rep.rep && rep.del ? (p?.deletedReports ?? []) : [];
+  const na = !rep.rep
+    ? []
+    : rep.del
+      ? (p?.reports ?? [])
+      : [...(p?.deletedReports ?? []), ...(p?.reports ?? [])];
+  const delN = rep.rep && rep.del ? (p?.deleted ?? 0) : 0;
+  const naN = !p || !rep.rep ? 0 : p.notRequired + (rep.del ? 0 : (p.deleted ?? 0));
   return (
     <Modal
       open={open}
@@ -281,20 +377,31 @@ export function FeeOffDialog({
             )}
           </Field>
         </FormGrid>
+        {on ? (
+          <FeeOffReportsBox value={rep} droppable={p ? (p.deleted ?? 0) : null} onChange={setRep} />
+        ) : null}
         <FeeImpactBox impact={impact.data} failed={impact.isError} />
         <Note>
           {on ? (
             <span data-fee-off-note="">
               {t('fee.off.note_status')}{' '}
               {paid ? `${t('fee.off.note_paid', { amount: formatSomWithUnit(paid) })} ` : ''}
-              {t('fee.off.note_reports')}{' '}
-              <b data-fee-off-reports="">{preview.data ? preview.data.notRequired : '…'}</b>
-              {reports.length
-                ? ` (${reports.slice(0, REPORTS_SHOWN).join(', ')}${reports.length > REPORTS_SHOWN ? '…' : ''})`
-                : ''}
-              ; {t('fee.off.note_tasks')}{' '}
-              <b data-fee-off-tasks="">{preview.data ? preview.data.cancelled : '…'}</b>.{' '}
-              {t('fee.off.note_kept')}
+              {rep.rep ? (
+                <>
+                  {delN ? (
+                    <>
+                      {t('fee.off.note_deleted')} <b data-fee-off-deleted="">{delN}</b>
+                      {reportNames(del)};{' '}
+                    </>
+                  ) : null}
+                  {t('fee.off.note_reports')} <b data-fee-off-reports="">{p ? naN : '…'}</b>
+                  {reportNames(na)};{' '}
+                </>
+              ) : (
+                `${t('fee.off.note_created')} `
+              )}
+              {t('fee.off.note_tasks')} <b data-fee-off-tasks="">{p ? p.cancelled : '…'}</b>.
+              {rep.rep ? ` ${t('fee.off.note_kept')}` : ''}
             </span>
           ) : (
             t('fee.off.note_back')
@@ -336,13 +443,24 @@ export function FeeOffListDialog({
     ? { changes: changes.map((x) => ({ type: 'off' as const, ...x })) }
     : null;
   const impact = useFeeImpact(cp.id, request);
+  // Новые отметки — с галочками «Отчёты этого месяца» (доработки 11.12.2026, П1–П3; прототип `feeOffListDlg`).
+  const added = changes.filter((x) => x.on);
+  const [rep, setRep] = useState<FeeOffRep>({ rep: true, del: false });
+  const preview = useQuery({
+    ...feeOffPreviewQuery(cp.id, added.length ? added : [{ month: '', on: true }]),
+    enabled: added.length > 0,
+  });
 
   const save = async () => {
     if (!changes.length) return onClose();
     const why = reason.trim();
     if (!why) return setError(t('err.fee_mark_reason_required'));
     setBusy(true);
-    const res = await markFeeOff(cp.id, { months: changes, reason: why });
+    const res = await markFeeOff(cp.id, {
+      months: changes,
+      reason: why,
+      ...(added.length ? repRequest(rep) : {}),
+    });
     setBusy(false);
     if (res.ok) {
       const saved = FeeOffSaved.safeParse(res.data);
@@ -427,11 +545,24 @@ export function FeeOffListDialog({
             )}
           </Field>
         </FormGrid>
+        {added.length ? (
+          <FeeOffReportsBox
+            value={rep}
+            droppable={preview.data ? (preview.data.deleted ?? 0) : null}
+            onChange={setRep}
+          />
+        ) : null}
         {changes.length ? (
           <FeeImpactBox
             impact={impact.data}
             failed={impact.isError}
-            note={t('fee.offs.changed', { n: changes.length })}
+            note={
+              added.length
+                ? `${t('fee.offs.changed_n', { n: changes.length })} ${t(
+                    !rep.rep ? 'fee.offs.rep_on' : rep.del ? 'fee.offs.rep_del' : 'fee.offs.rep_na',
+                  )}`
+                : t('fee.offs.changed', { n: changes.length })
+            }
           />
         ) : null}
       </div>

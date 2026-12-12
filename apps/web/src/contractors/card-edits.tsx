@@ -1,7 +1,12 @@
 'use client';
 
 import { benefitsEndingSoon, bishkekDate, formatDateRu, pluralForm } from '@buhuchet/domain';
-import { ContractorSaved, type Contractor, type UpdateContractorRequest } from '@buhuchet/shared';
+import {
+  ContractorSaved,
+  type Contractor,
+  type ContractorPlace,
+  type UpdateContractorRequest,
+} from '@buhuchet/shared';
 import {
   buttonClass,
   ConfirmDialog,
@@ -22,6 +27,7 @@ import type { Translate } from '../l10n/translate';
 import { useShell } from '../shell/context';
 import { BenefitPickDialog, type BenefitChoice } from './benefit-pick';
 import { socfundCheckQuery, useContractorsRefresh } from './contractor-data';
+import { PlaceDialog, usePlacesRow } from './places';
 import {
   SocfundFields,
   socfundDraftOf,
@@ -42,6 +48,8 @@ export interface CardEdits {
   benefits: ReactNode;
   /** null — тариф Соцфонда контрагенту не нужен (разовый или без наёмных, docs/deviations.md п. А-5). */
   socfund: ReactNode | null;
+  /** «Налоговый орган (УГНС)» / «Места учёта (УГНС)» (доработки 11.12.2026, места учёта, П1). */
+  places: { label: string; value: ReactNode };
   dialogs: ReactNode;
 }
 
@@ -72,6 +80,16 @@ export function useCardEdits(c: Contractor, catalog: Catalog | undefined): CardE
   const edit = access.can('createCp') && c.serviceStatus !== 'archived';
   const [ben, setBen] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
   const [sf, setSf] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
+  const [pl, setPl] = useState<{ n: number; open: boolean; place: ContractorPlace | null }>({
+    n: 0,
+    open: false,
+    place: null,
+  });
+  const places = usePlacesRow({
+    c,
+    edit,
+    onOpen: (place) => setPl((x) => ({ n: x.n + 1, open: true, place })),
+  });
   const [busy, setBusy] = useState(false);
 
   const patch = async (
@@ -216,10 +234,19 @@ export function useCardEdits(c: Contractor, catalog: Catalog | undefined): CardE
           onClose={() => setSf((x) => ({ ...x, open: false }))}
         />
       ) : null}
+      {pl.n ? (
+        <PlaceDialog
+          key={`pl-${pl.n}`}
+          c={c}
+          place={pl.place}
+          open={pl.open}
+          onClose={() => setPl((x) => ({ ...x, open: false }))}
+        />
+      ) : null}
     </>
   );
 
-  return { benefits, socfund, dialogs };
+  return { benefits, socfund, places, dialogs };
 }
 
 /** Строка «Тариф Соцфонда» карточки (прототип sfCardKv). */

@@ -545,7 +545,36 @@ function FeeExtra({
         </>
       );
     case 'off':
-      return month('offMonth', 'off-month');
+      return (
+        <>
+          {month('offMonth', 'off-month')}
+          {value === 'on' ? (
+            <>
+              <CheckRow
+                kind="check"
+                compact
+                plain
+                checked={fee.offRep}
+                onChange={(on) => onChange({ offRep: on, offDel: on && fee.offDel })}
+                data-cp-params-off-rep=""
+                label={t('cp.params.off.rep')}
+              />
+              <CheckRow
+                kind="check"
+                compact
+                plain
+                checked={fee.offRep && fee.offDel}
+                disabled={!fee.offRep}
+                onChange={(on) => onChange({ offDel: on })}
+                data-cp-params-off-del=""
+                label={t('cp.params.off.del')}
+              >
+                <Hint>{t('cp.params.off.del_hint')}</Hint>
+              </CheckRow>
+            </>
+          ) : null}
+        </>
+      );
     case 'own':
       return (
         <>

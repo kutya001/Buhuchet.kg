@@ -189,7 +189,7 @@ describe('«Изменить параметры»: параметры оплат
       fee: { amount: 500_000, period: 'M', from: '2027-01', only: true, fromStart: false },
       first: 'prorate',
       fday: 15,
-      off: { month: '2026-11', on: true },
+      off: { month: '2026-11', on: true, reports: true, drop: false },
       own: { month: '2026-12', amount: 350_050 },
     });
     expect(paramsValues({ ...draft, own: 'rate', off: 'off' }, ['off', 'own'], f)).toEqual({
@@ -265,6 +265,21 @@ describe('«Изменить параметры»: параметры оплат
     expect(paramValueText(t, 'fday', draft, '2027-01', [])).toBe('15-е число');
     expect(paramValueText(t, 'start', draft, '2027-01', [], v)).toBe('01.05.2026');
     expect(paramValueText(t, 'off', draft, '2027-01', [], v)).toBe('Поставить: ноябрь 2026');
+    // Галочки «Отчёты этого месяца» (доработки 11.12.2026, П1–П3; прототип v209 `cpFeeDefs.off.vTxt`).
+    const offWith = (o: object) => ({ ...v, off: { ...v.off, ...o } });
+    expect(paramValueText(t, 'off', draft, '2027-01', [], offWith({ reports: false }))).toBe(
+      'Поставить: ноябрь 2026, отчёты создаются',
+    );
+    expect(
+      paramValueText(t, 'off', draft, '2027-01', [], offWith({ reports: true, drop: true })),
+    ).toBe('Поставить: ноябрь 2026, созданные отчёты без движения удаляются');
+    expect(
+      paramsValues({ ...EMPTY_PARAMS_DRAFT, off: 'on' }, ['off'], {
+        ...emptyFeeDraft('2026-11'),
+        offRep: false,
+        offDel: true,
+      }).off,
+    ).toEqual({ month: '2026-11', on: true, reports: false, drop: false });
     expect(paramValueText(t, 'own', draft, '2027-01', [], v)).toBe(
       'Вернуть сумму по ставке: декабрь 2026 — по ставке',
     );

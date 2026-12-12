@@ -43,6 +43,8 @@ export const CalendarReport = z.object({
   contractorName: z.string(),
   typeCode: z.string(),
   typeShort: z.string(),
+  /** Район дополнительного места учёта (доработки 11.12.2026, места учёта, П4) — только в строке дня. */
+  place: z.string().nullable().optional(),
   act: z.enum(REPORT_ACTS),
   status: z.enum(REPORT_STATUSES),
   /** Статус «Статистики»: «Сдан» делится на «Ждёт подтверждения» и «Подтверждено». */

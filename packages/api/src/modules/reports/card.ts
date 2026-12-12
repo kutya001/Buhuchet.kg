@@ -473,6 +473,7 @@ export function createManualReportHandler(
               due: body.due,
               reasonCode: body.reasonCode,
               reasonName: name,
+              placeId: body.placeId,
             },
             { today: todayOf(deps), scope: assigneeScopeOf(subjectOf(c)) },
           ),

@@ -19,6 +19,7 @@ import {
 import { ALERTS_TEXTS } from './alerts-texts';
 import { AUTH_TEXTS } from './auth-texts';
 import { CONTRACTOR_CARD_TEXTS } from './contractor-card-texts';
+import { PLACES_TEXTS } from './places-texts';
 import { CONTRACTOR_IMPORT_TEXTS } from './contractor-import-texts';
 import { CONTRACTOR_REGDOCS_TEXTS } from './contractor-regdocs-texts';
 import { CONTRACTOR_SERVICE_TEXTS } from './contractor-service-texts';
@@ -129,6 +130,7 @@ export const UI_TEXTS = {
   ...CALENDAR_TEXTS,
   ...CONTRACTORS_TEXTS,
   ...CONTRACTOR_CARD_TEXTS,
+  ...PLACES_TEXTS,
   ...CONTRACTOR_IMPORT_TEXTS,
   ...CONTRACTOR_REGDOCS_TEXTS,
   ...CONTRACTOR_SERVICE_TEXTS,

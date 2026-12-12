@@ -145,7 +145,8 @@ export function placeReportOff(
   today: IsoDate,
 ): 'out_of_range' | 'type_dropped' | null {
   if (!r.open) return null;
-  if (dropped.has(r.typeCode) && r.due >= today) return 'type_dropped';
-  if ((place.to !== null && r.first > place.to) || r.last < place.from) return 'out_of_range';
-  return null;
+  const outside = (place.to !== null && r.first > place.to) || r.last < place.from;
+  if (!outside && !(dropped.has(r.typeCode) && r.due >= today)) return null;
+  // Причина — как в прототипе: снятый вид называется первым, даже если отчёт и вне срока действия.
+  return dropped.has(r.typeCode) ? 'type_dropped' : 'out_of_range';
 }

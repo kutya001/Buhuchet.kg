@@ -485,11 +485,8 @@ function mainItems(
     );
   }
   items.push(
-    {
-      id: 'office',
-      label: t('cp.card.office'),
-      value: c.taxOffice ? c.taxOffice.name : t('cp.card.office_none'),
-    },
+    // Основное УГНС и места учёта (доработки 11.12.2026, места учёта, П1; прототип v208 `plKv`).
+    { id: 'office', label: edits.places.label, value: edits.places.value },
     { id: 'form', label: t('cp.card.form'), value: c.form.name },
   );
   if (c.head) items.push({ id: 'head', label: t('cp.card.head'), value: c.head });

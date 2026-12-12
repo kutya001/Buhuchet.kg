@@ -41,6 +41,7 @@ import {
   reportTypes,
 } from '../schema';
 import { dictLiteral } from '../sql-text';
+import { titleWithPlace } from '../reports/place-title';
 
 /*
  * Журнал модуля «Финансовые операции по контрагентам» (задача 2.22; ТЗ «Финансовые операции по
@@ -153,7 +154,7 @@ function periodOf(t: ListTexts, r: string): SQL {
 
 /** «НДС 09.2026» отчёта `r` с видом `rt`. */
 const reportLabelOf = (t: ListTexts, r: string, rt: string) =>
-  sql`${sql.raw(`${rt}.short_name`)} || ' ' || ${periodOf(t, r)}`;
+  sql`${titleWithPlace(sql.raw(`${rt}.short_name`), sql.raw(`${r}.place_id`))} || ' ' || ${periodOf(t, r)}`;
 
 /** Отчёт операции оплаты и возврата по уточнённому: «НДС 09.2026». */
 const opReportLabel = (t: ListTexts) =>

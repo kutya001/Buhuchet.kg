@@ -621,6 +621,7 @@ export function unarchiveContractorHandler(
           ...(await contractorOut(tx, card!, {
             fee: await feeVisible(tx, ctx.orgId, subject),
             t,
+            today,
           })),
           notices: [],
           // Статусы контрагента не меняются — сроки отчётов не пересчитываются.

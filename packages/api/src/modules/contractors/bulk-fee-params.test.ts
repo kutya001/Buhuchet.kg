@@ -254,6 +254,54 @@ describe.skipIf(!databaseAvailable())(
       expect(await tariffsOf(late)).toEqual([]);
     });
 
+    it('месяц без обслуживания с галочками (доработки 11.12.2026, П1–П3): «Удалить уже созданные» — отчёт без движения удаляется, «Не создавать» снята — отчёт остаётся', async () => {
+      const connect = await apiRequest(f.app, 'POST', '/api/org-report-types/connect', owner, {
+        connect: ['soc'],
+        disconnect: [],
+      });
+      expect(connect.status, await connect.clone().text()).toBe(200);
+      const withSoc = async () => {
+        const id = await contractor();
+        const res = await apiRequest(f.app, 'POST', '/api/assignments', owner, {
+          contractorId: id,
+          reportTypeCode: 'soc',
+          fromMonth: '2026-07-01',
+          markPast: false,
+        });
+        expect(res.status, await res.clone().text()).toBe(201);
+        return id;
+      };
+      const socSep = (id: string) =>
+        f.t.admin.db
+          .select({ status: schema.reports.status })
+          .from(schema.reports)
+          .where(
+            and(eq(schema.reports.contractorId, id), eq(schema.reports.periodStart, '2026-09-01')),
+          );
+      const dropped = await withSoc();
+      const kept = await withSoc();
+      expect(await socSep(dropped)).toEqual([{ status: 'todo' }]);
+      await ok(
+        await post(owner, {
+          ids: [dropped],
+          values: { off: { month: '2026-09', on: true, reports: true, drop: true } },
+          reason: 'Не работал',
+          apply: true,
+        }),
+      );
+      expect(await socSep(dropped)).toEqual([]);
+      expect(await marksOf(dropped)).toEqual([{ month: '2026-09-01', kind: 'off', amount: null }]);
+      await ok(
+        await post(owner, {
+          ids: [kept],
+          values: { off: { month: '2026-09', on: true, reports: false, drop: true } },
+          reason: 'Без начисления',
+          apply: true,
+        }),
+      );
+      expect(await socSep(kept)).toEqual([{ status: 'todo' }]);
+    });
+
     it('месяц без обслуживания и своя сумма: пропуски, «Деньги», запись с причиной', async () => {
       const a = await contractor();
       const b = await contractor({ startDate: '2026-10-05' });

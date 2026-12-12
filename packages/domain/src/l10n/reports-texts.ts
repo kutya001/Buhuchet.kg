@@ -140,6 +140,9 @@ export const REPORTS_TEXTS = {
   'report.manual.sub_one_off': { ru: '{type} — разовый вид: отчёт на каждое событие', section: S },
   'report.manual.cp': { ru: 'Контрагент', section: S },
   'report.manual.type': { ru: 'Вид отчёта', section: S },
+  'report.manual.place': { ru: 'Место учёта', section: S },
+  'report.manual.place_main': { ru: 'Основное: {office}', section: S },
+  'report.manual.place_no_office': { ru: 'УГНС не указан', section: S },
   'report.manual.type_one_off': { ru: '{name} (разовый)', section: S },
   'report.manual.event_hint': {
     ru: 'Срок — {rule}; период отчёта — месяц этой даты',

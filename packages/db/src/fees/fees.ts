@@ -88,6 +88,7 @@ import { applyFeeOffToReports } from '../contractors/contractor-service';
 import { dateOfMonth, servicePeriodsOf } from '../contractors/service-periods';
 import { cancelOffMonthTasks } from '../tasks/tasks';
 import { phoneCodeList } from '../staff/staff';
+import { titleWithPlace } from '../reports/place-title';
 
 /*
  * Плата за обслуживание (задача 2.21; ТЗ «Контрагенты» → «Плата за обслуживание»; прототип
@@ -922,6 +923,9 @@ export interface FeeOffResult {
   debtDelta: Tyiyn;
   /** Отчёты, которые стали «Не требуется», по порядку периодов. */
   reportIds: string[];
+  /** Удалённые отчёты «К сдаче» без движения и сколько можно было удалить. */
+  deletedIds: string[];
+  droppable: number;
 }
 
 /** Отказ «только посчитать»: откатывает точку сохранения `previewFeeOff`. */
@@ -939,7 +943,7 @@ class FeeOffPreview extends Error {
 export async function previewFeeOff(
   tx: Tx,
   contractorId: string,
-  input: { months: readonly { month: YearMonth; on: boolean }[]; reason: string },
+  input: Parameters<typeof markFeeOff>[2],
   ctx: { today: IsoDate; scope: SQL | undefined; texts: FeeOffTexts },
 ): Promise<FeeOffResult> {
   try {
@@ -969,7 +973,7 @@ export async function feeOffReportLabels(
   const rows = await tx
     .select({
       id: reportsTable.id,
-      short: reportTypes.shortName,
+      short: titleWithPlace(reportTypes.shortName, reportsTable.placeId),
       period: reportsTable.period,
       periodStart: reportsTable.periodStart,
       eventDate: reportsTable.eventDate,
@@ -1043,7 +1047,13 @@ export async function feeMarksOf(tx: Tx, contractorId: string): Promise<FeeMarkI
 export async function markFeeOff(
   tx: Tx,
   contractorId: string,
-  input: { months: readonly { month: YearMonth; on: boolean }[]; reason: string },
+  input: {
+    months: readonly { month: YearMonth; on: boolean }[];
+    reason: string;
+    /** Галочки «Отчёты этого месяца» новых отметок (доработки 11.12.2026, отчёты месяца без обслуживания). */
+    reports?: boolean;
+    drop?: boolean;
+  },
   ctx: {
     today: IsoDate;
     scope: SQL | undefined;
@@ -1052,6 +1062,8 @@ export async function markFeeOff(
     bulk?: boolean;
   },
 ): Promise<FeeOffResult> {
+  const withReports = input.reports === false;
+  const drop = !withReports && input.drop === true;
   const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
   // Расчёт до «Сохранить» откатывается: причина ему не нужна, а база без неё строку не примет.
   const reason = feeMarkReason(input.reason) || (ctx.preview ? '-' : '');
@@ -1069,7 +1081,16 @@ export async function markFeeOff(
       (feeMarkAt(subject, m.month)?.kind === 'off') !== m.on,
   );
   if (changes.length === 0)
-    return { changed: 0, notRequired: 0, cancelled: 0, restored: 0, debtDelta: 0, reportIds: [] };
+    return {
+      changed: 0,
+      notRequired: 0,
+      cancelled: 0,
+      restored: 0,
+      debtDelta: 0,
+      reportIds: [],
+      deletedIds: [],
+      droppable: 0,
+    };
   const impact = feeImpact(
     subject,
     changes.map((m) => ({ type: 'off', month: m.month, on: m.on })),
@@ -1094,6 +1115,7 @@ export async function markFeeOff(
       month,
       kind: 'off',
       reason,
+      withReports,
       createdBy: sql`app.current_user_id()`,
     });
   }
@@ -1103,11 +1125,14 @@ export async function markFeeOff(
     .where(eq(contractors.id, contractorId));
   await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
   const reports = subject.oneOff
-    ? { notRequired: 0, restored: 0, offIds: [] }
+    ? { notRequired: 0, restored: 0, offIds: [], deletedIds: [], droppable: 0 }
     : await applyFeeOffToReports(tx, contractorId, changes, {
         today: ctx.today,
         texts: { off: ctx.texts.reportOff, back: ctx.texts.reportBack },
+        reports: !withReports,
+        drop,
       });
+  const deletedIds = reports.deletedIds ?? [];
   const cancelled = await cancelOffMonthTasks(
     tx,
     contractorId,
@@ -1127,6 +1152,8 @@ export async function markFeeOff(
           notRequired: reports.notRequired,
           cancelled,
           restored: reports.restored,
+          ...(deletedIds.length ? { deleted: deletedIds.length } : {}),
+          ...(withReports && changes.some((m) => m.on) ? { withReports: true } : {}),
         },
       },
       { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
@@ -1142,6 +1169,8 @@ export async function markFeeOff(
     restored: reports.restored,
     debtDelta: impact.debtAfter - impact.debtBefore,
     reportIds: reports.offIds,
+    deletedIds,
+    droppable: reports.droppable ?? 0,
   };
 }
 

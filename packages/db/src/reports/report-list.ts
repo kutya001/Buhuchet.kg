@@ -25,6 +25,7 @@ import {
 import { and, asc, desc, eq, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
+import { placeAreaOf, titleWithPlace } from './place-title';
 import {
   auditActorValue,
   listWhere,
@@ -47,6 +48,7 @@ import {
   files,
   moneyAllocations,
   moneyOperations,
+  contractorPlaces,
   orgReportTypes,
   reportDueChanges,
   orgSettings,
@@ -187,22 +189,26 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
 
 /** Отчёты со справочными названиями, назначением и ответственным — без денег и текстов. */
 function joinReports(tx: Tx, fields: object) {
-  return tx
-    .select(fields as Record<string, SQL>)
-    .from(reports)
-    .innerJoin(contractors, eq(contractors.id, reports.contractorId))
-    .innerJoin(reportTypes, eq(reportTypes.code, reports.reportTypeCode))
-    .innerJoin(authorities, eq(authorities.code, reportTypes.authorityCode))
-    .innerJoin(ownershipForms, eq(ownershipForms.code, contractors.formCode))
-    .leftJoin(regime, eq(regime.code, contractors.regimeCode))
-    .leftJoin(taxOffices, eq(taxOffices.code, contractors.taxOfficeCode))
-    .leftJoin(assignments, eq(assignments.id, reports.assignmentId))
-    .leftJoin(responsible, eq(responsible.id, reports.responsibleEmployeeId))
-    .leftJoin(submitter, eq(submitter.userId, reports.submittedBy))
-    .leftJoin(confirmer, eq(confirmer.userId, reports.confirmedBy))
-    .leftJoin(creator, eq(creator.userId, reports.createdBy))
-    .leftJoin(updater, eq(updater.userId, reports.updatedBy))
-    .$dynamic();
+  return (
+    tx
+      .select(fields as Record<string, SQL>)
+      .from(reports)
+      .innerJoin(contractors, eq(contractors.id, reports.contractorId))
+      .innerJoin(reportTypes, eq(reportTypes.code, reports.reportTypeCode))
+      .innerJoin(authorities, eq(authorities.code, reportTypes.authorityCode))
+      .innerJoin(ownershipForms, eq(ownershipForms.code, contractors.formCode))
+      .leftJoin(regime, eq(regime.code, contractors.regimeCode))
+      // УГНС отчёта — его места учёта, у основного места — контрагента (доработки 11.12.2026, места учёта, П4).
+      .leftJoin(contractorPlaces, eq(contractorPlaces.id, reports.placeId))
+      .leftJoin(taxOffices, eq(taxOffices.code, REPORT_OFFICE_CODE))
+      .leftJoin(assignments, eq(assignments.id, reports.assignmentId))
+      .leftJoin(responsible, eq(responsible.id, reports.responsibleEmployeeId))
+      .leftJoin(submitter, eq(submitter.userId, reports.submittedBy))
+      .leftJoin(confirmer, eq(confirmer.userId, reports.confirmedBy))
+      .leftJoin(creator, eq(creator.userId, reports.createdBy))
+      .leftJoin(updater, eq(updater.userId, reports.updatedBy))
+      .$dynamic()
+  );
 }
 
 /**
@@ -293,6 +299,16 @@ function quickOf(q: ReportQuick): SQL | undefined {
   return undefined;
 }
 
+/** УГНС отчёта: места учёта или основное контрагента (прототип `repUgns`). */
+const REPORT_OFFICE_CODE = sql<
+  string | null
+>`coalesce(${contractorPlaces.taxOfficeCode}, ${contractors.taxOfficeCode})`;
+
+/** Район места учёта для метки отчёта (прототип `plArea`): у отчёта основного места — null. */
+const PLACE_AREA = sql<
+  string | null
+>`case when ${reports.placeId} is null then null else regexp_replace(coalesce(nullif(${taxOffices.shortName}, ''), ${taxOffices.name}, ''), ',\\s*[^,]*$', '') end`;
+
 /** «020 · Октябрьский» — код ГНС и краткое название (прототип ugnsLabel). */
 const TAX_OFFICE_LABEL = sql<
   string | null
@@ -381,7 +397,7 @@ export function reportListColumns(
     taxOffice: {
       type: 'enum',
       label: 'report.col.tax_office',
-      value: contractors.taxOfficeCode,
+      value: REPORT_OFFICE_CODE,
       display: TAX_OFFICE_LABEL,
       sort: { value: TAX_OFFICE_LABEL, text: true },
     },
@@ -646,7 +662,7 @@ export function reportScope(ownEmployeeId: string | null): SQL | undefined {
  * (`reportScope`, над отчётом и его контрагентом); источник — «НДС · 09.2026» (вид коротко и период).
  */
 export function reportFilesPart(scope: SQL | undefined, t: ListTexts): FileListPart {
-  const label = sql`${reportTypes.shortName} || ' · ' || ${periodLabel(
+  const label = sql`${titleWithPlace(reportTypes.shortName)} || ' · ' || ${periodLabel(
     sql`${dictLiteral(t('report.period.q_short'))}::text`,
     sql`${dictLiteral(t('report.period.h_short'))}::text`,
   )}`;
@@ -684,7 +700,7 @@ export function moneyFilesPart(
       source: sql`(select ${label} from ${moneyOperations} join ${contractors} on ${contractors.id} = ${moneyOperations.contractorId} where ${moneyOperations.id} = ${files.sourceId})`,
     };
   }
-  const report = sql`${reportTypes.shortName} || ' ' || ${periodLabel(
+  const report = sql`${titleWithPlace(reportTypes.shortName)} || ' ' || ${periodLabel(
     sql`${dictLiteral(t('report.period.q_short'))}::text`,
     sql`${dictLiteral(t('report.period.h_short'))}::text`,
   )}`;
@@ -931,6 +947,8 @@ export interface ReportRow {
     responsibleId: string | null;
   };
   taxOffice: string | null;
+  /** Место учёта отчёта дополнительного места (доработки 11.12.2026, места учёта, П4); основное — null. */
+  place: { id: string; area: string; name: string } | null;
   type: { code: string; name: string; shortName: string };
   act: ReportAct;
   rate: string | null;
@@ -1022,6 +1040,9 @@ function rowFields(today: IsoDate, taxpay: boolean) {
     contractorArchived: sql<boolean>`${contractors.serviceStatus} = 'archived'`,
     contractorResponsibleId: contractors.responsibleEmployeeId,
     taxOffice: TAX_OFFICE_LABEL,
+    placeId: reports.placeId,
+    placeArea: PLACE_AREA,
+    placeName: contractorPlaces.name,
     typeCode: reports.reportTypeCode,
     typeName: reportTypes.name,
     typeShort: reportTypes.shortName,
@@ -1122,6 +1143,13 @@ function toRow(r: RowData): ReportRow {
       responsibleId: (r.contractorResponsibleId as string | null) ?? null,
     },
     taxOffice: r.taxOffice as string | null,
+    place: r.placeId
+      ? {
+          id: r.placeId as string,
+          area: (r.placeArea as string | null) ?? '',
+          name: (r.placeName as string | null) ?? '',
+        }
+      : null,
     type: {
       code: r.typeCode as string,
       name: r.typeName as string,
@@ -1547,6 +1575,8 @@ export interface CalendarReportRow {
   contractorName: string;
   typeCode: string;
   typeShort: string;
+  /** Район дополнительного места учёта («Первомайский р-н»); у основного места — null. */
+  place: string | null;
   act: ReportAct;
   status: ReportStatus;
   confirmed: boolean;
@@ -1582,6 +1612,9 @@ export async function calendarReportRows(
       contractorName: contractors.name,
       typeCode: reportTypes.code,
       typeShort: reportTypes.shortName,
+      // Район места учёта — только для строки дня (прототип `repTitle` в `calSecRows`); метки месяца, группы
+      // и фильтр «Вид отчёта» берут название вида по коду — без района.
+      place: placeAreaOf(),
       act: reports.act,
       status: reports.status,
       confirmed: sql<boolean>`${reports.confirmedAt} is not null`,

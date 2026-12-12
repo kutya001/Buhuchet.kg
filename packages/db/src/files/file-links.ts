@@ -22,6 +22,7 @@ import {
   reports,
   reportTypes,
 } from '../schema';
+import { titleWithPlace } from '../reports/place-title';
 
 /*
  * Ссылки файла контрагента на его записи (доработки 16.11.2026, блок 2, этап 1; прототип v124
@@ -291,7 +292,7 @@ export async function fileLinkLabels(
           date: moneyOperations.opDate,
           amount: moneyOperations.amount,
           total: moneyOperations.total,
-          short: reportTypes.shortName,
+          short: titleWithPlace(reportTypes.shortName),
           period: reports.period,
           start: reports.periodStart,
           event: reports.eventDate,
@@ -326,7 +327,7 @@ export async function fileLinkLabels(
       const rows = await tx
         .select({
           id: reports.id,
-          short: reportTypes.shortName,
+          short: titleWithPlace(reportTypes.shortName),
           period: reports.period,
           start: reports.periodStart,
           event: reports.eventDate,

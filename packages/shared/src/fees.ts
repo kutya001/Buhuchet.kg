@@ -221,6 +221,13 @@ export const FeeOffRequest = z.strictObject({
    * получат «Не требуется» и задач отменится). Причина при этом не обязательна.
    */
   preview: z.boolean().default(false),
+  /**
+   * Галочки «Отчёты этого месяца» у новых отметок (доработки 11.12.2026, отчёты месяца без обслуживания, П1–П3;
+   * прототип v209 `feeOffBox`): `reports: false` — снята «Не создавать отчёты за этот месяц» (отчёты создаются,
+   * нет только начисления); `drop` — «Удалить уже созданные отчёты» без движения, остальные — «Не требуется».
+   */
+  reports: z.boolean().default(true),
+  drop: z.boolean().default(false),
 });
 export type FeeOffRequest = z.input<typeof FeeOffRequest>;
 
@@ -233,6 +240,11 @@ export const FeeOffSaved = z.object({
   debtDelta: Tyiyn,
   /** Отчёты, которые получили (у `preview` — получат) «Не требуется»: «ЕН 11.2026», по порядку периодов. */
   reports: z.array(z.string()),
+  /** Удалено отчётов «К сдаче» без движения (у `preview` — будет удалено), и их названия. */
+  deleted: z.number().int().nonnegative().optional(),
+  deletedReports: z.array(z.string()).optional(),
+  /** Сколько отчётов месяца можно удалить галочкой «Удалить уже созданные отчёты» (у `preview`). */
+  droppable: z.number().int().nonnegative().optional(),
 });
 export type FeeOffSaved = z.infer<typeof FeeOffSaved>;
 

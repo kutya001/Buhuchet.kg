@@ -29,6 +29,41 @@ const entry = (over: Partial<Entry>): Entry => ({
 });
 
 describe('история контрагента', () => {
+  it('доработки 11.12.2026: место учёта — строкой сервера; месяц без обслуживания с галочками отчётов', () => {
+    expect(
+      contractorHistoryText(
+        t,
+        entry({
+          changes: [
+            {
+              field: 'place',
+              to: { text: 'Место учёта Первомайский р-н: по октябрь 2026', notRequired: 2 },
+            },
+          ],
+        }),
+        names,
+      ),
+    ).toBe('Место учёта Первомайский р-н: по октябрь 2026; отчётов «Не требуется»: 2');
+    const feeOff = (to: object) =>
+      plain(
+        contractorHistoryText(
+          t,
+          entry({
+            reason: 'каникулы',
+            changes: [
+              { field: 'feeOff', to: { on: ['2026-09'], off: [], cancelled: 0, ...to } },
+              { field: 'feeDebt', from: 0, to: 0 },
+            ],
+          }),
+          names,
+        ),
+      );
+    expect(feeOff({ deleted: 1, notRequired: 1 })).toContain(
+      'удалено отчётов «К сдаче»: 1; отчётов «Не требуется»: 1',
+    );
+    expect(feeOff({ withReports: true, notRequired: 0 })).toContain('отчёты создаются');
+  });
+
   it('доработки 05.12.2026, П9: «Сменить ответственного» у отчётов — именами, а не номерами, и « · массовое изменение»', () => {
     expect(
       contractorHistoryText(

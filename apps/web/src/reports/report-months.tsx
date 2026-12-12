@@ -395,6 +395,7 @@ function MonthBlock({
         type: (
           <span className="inline-flex flex-wrap items-center gap-1">
             <b title={r.type.name}>{r.type.shortName}</b>
+            {r.place ? <Tag title={t('rep.card.place')}>{r.place.area}</Tag> : null}
             {r.period !== 'M' || r.eventDate ? (
               <span className="text-faint">{r.periodLabel}</span>
             ) : null}

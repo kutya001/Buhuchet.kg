@@ -70,6 +70,7 @@ import {
   reports,
 } from '../schema';
 import { dictLiteral, textLiteral } from '../sql-text';
+import { titleWithPlace } from '../reports/place-title';
 
 /*
  * «Изменить» операции и окно оплаты за обслуживание (задача 2.22; ТЗ «Финансовые операции по
@@ -597,7 +598,9 @@ async function reportLabels(
   const rows = await tx
     .select({
       id: reports.id,
-      typeShort: sql<string>`(select rt.short_name from report_types rt where rt.code = ${reports.reportTypeCode})`,
+      typeShort: titleWithPlace(
+        sql`(select rt.short_name from report_types rt where rt.code = ${reports.reportTypeCode})`,
+      ),
       period: reports.period,
       periodStart: reports.periodStart,
       eventDate: reports.eventDate,

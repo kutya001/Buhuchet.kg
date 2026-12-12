@@ -250,7 +250,7 @@ function previousMonth(today: string): string {
 }
 
 /** Поля окна «Разовый отчёт» с ошибками сервера. */
-type ManualField = 'contractorId' | 'reportTypeCode' | 'month' | 'eventDate' | 'due';
+type ManualField = 'contractorId' | 'reportTypeCode' | 'month' | 'eventDate' | 'due' | 'placeId';
 
 /**
  * «+ Добавить» → «Разовый отчёт» (ТЗ: пропущенный период или отчёт по запросу органа; прототип
@@ -307,6 +307,13 @@ export function ManualReportDialog({
   const [busy, setBusy] = useState(false);
   const type: ManualType | undefined = options.types.find((x) => x.code === typeCode);
   const oneOff = !!type?.oneOff;
+  // Место учёта (доработки 11.12.2026, места учёта, П3; прототип v209 adhocDlg `plOpts`): только у вида по
+  // месту учёта и контрагента с действующими местами; смена контрагента — снова основное.
+  const [place, setPlace] = useState('');
+  const placeOptions = type?.byPlace
+    ? (options.places ?? []).filter((p) => p.contractorId === cp)
+    : [];
+  const placeId = placeOptions.some((p) => p.id === place) ? place : null;
 
   /** Срок разового вида от даты события — с сервера, пока срок не меняли руками (прототип evDue). */
   const computeDue = async (code: string, date: string, contractorId: string) => {
@@ -369,6 +376,7 @@ export function ManualReportDialog({
           eventDate: oneOff ? event : null,
           due,
           reasonCode: reason,
+          placeId,
         },
       }),
     );
@@ -396,7 +404,8 @@ export function ManualReportDialog({
       field === 'reportTypeCode' ||
       field === 'month' ||
       field === 'eventDate' ||
-      field === 'due'
+      field === 'due' ||
+      field === 'placeId'
     ) {
       return setErrors({ [field]: message });
     }
@@ -428,7 +437,8 @@ export function ManualReportDialog({
     month !== initial.month ||
     event !== initial.event ||
     due !== initial.due ||
-    reason !== initial.reason;
+    reason !== initial.reason ||
+    place !== '';
 
   return (
     <Modal
@@ -457,7 +467,8 @@ export function ManualReportDialog({
               value={cp}
               onChange={(v) => {
                 setCp(v);
-                clear('contractorId');
+                setPlace('');
+                clear('contractorId', 'placeId');
                 if (oneOff && !dueTouched) void computeDue(typeCode, event, v);
               }}
             />
@@ -480,6 +491,34 @@ export function ManualReportDialog({
           ),
           { required: true, full: true },
         )}
+        {placeOptions.length
+          ? field(
+              'placeId',
+              t('report.manual.place'),
+              (control) => (
+                <Select
+                  control={control}
+                  value={placeId ?? ''}
+                  options={[
+                    {
+                      value: '',
+                      label: t('report.manual.place_main', {
+                        office:
+                          options.contractors.find((x) => x.id === cp)?.office ??
+                          t('report.manual.place_no_office'),
+                      }),
+                    },
+                    ...placeOptions.map((p) => ({ value: p.id, label: p.label })),
+                  ]}
+                  onChange={(v) => {
+                    setPlace(v);
+                    clear('placeId', 'month', 'eventDate');
+                  }}
+                />
+              ),
+              { full: true },
+            )
+          : null}
         {oneOff && type
           ? field(
               'eventDate',

@@ -266,7 +266,20 @@ function detailItems(t: Translate, r: Card): KeyValueItem[] {
       label: t('cp.socfund.title'),
       value: <SocfundTariff t={t} s={r.socfund} />,
     });
-  if (r.taxOffice)
+  // Отчёт дополнительного места — строка «Место учёта» (доработки 11.12.2026, места учёта, П4; прототип v208).
+  if (r.place)
+    items.push({
+      id: 'place',
+      label: t('rep.card.place'),
+      // Подсказка у строки, как прототип `tipI` (подпись строки — только текст, значок — после значения).
+      value: (
+        <>
+          {[r.taxOffice ?? r.place.area, r.place.name].filter(Boolean).join(' · ')}{' '}
+          <InfoTip label={t('rep.card.place')} text={t('rep.card.place_tip')} />
+        </>
+      ),
+    });
+  else if (r.taxOffice)
     items.push({ id: 'ugns', label: t('report.card.tax_office'), value: r.taxOffice });
   items.push(
     {
@@ -615,6 +628,7 @@ export function ReportCardWindow({
   const title = shown ? (
     <span className="inline-flex flex-wrap items-center gap-2">
       {shown.type.name}
+      {shown.place ? <Tag title={t('rep.card.place')}>{shown.place.area}</Tag> : null}
       <ActPill act={shown.act} label={t(`report.act.${shown.act}`)} />
       {shown.revision ? (
         <Tag tone="info">{t('report.card.revision', { n: shown.revision })}</Tag>

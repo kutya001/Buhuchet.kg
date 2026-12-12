@@ -1,6 +1,7 @@
 import {
   activeReportTypes,
   contractorDictValues,
+  contractorPlacesView,
   contractorGkedDicts,
   contractorScope,
   employeeActive,
@@ -140,15 +141,16 @@ export function checkSubject(
 export async function contractorOut(
   tx: Tx,
   r: ContractorRecord,
-  options: { fee: boolean; t: Translate },
+  options: { fee: boolean; t: Translate; today: IsoDate },
 ): Promise<Contractor> {
-  const [dicts, sf, types] = await Promise.all([
+  const [dicts, sf, types, places] = await Promise.all([
     contractorGkedDicts(
       tx,
       [r.gked?.code, ...r.gkedExtra.map((x) => x.code)].filter((c): c is string => !!c),
     ),
     socfundContext(tx, r.gked?.code ?? null, r.form.code),
     activeReportTypes(tx, r.id),
+    contractorPlacesView(tx, r.id, options.today),
   ]);
   const subject = subjectFor(
     {
@@ -177,6 +179,8 @@ export async function contractorOut(
       ask: r.gkedConfirmation.ask,
     },
     gkedNotes: notesOf(check, ok, options.t),
+    places: places.places,
+    placeTypes: places.placeTypes,
     socfund: socfundOut(
       socfundSubjectOf(
         {

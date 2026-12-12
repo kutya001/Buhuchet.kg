@@ -62,6 +62,7 @@ import {
   reportTypes,
   statusHistory,
 } from '../schema';
+import { placeAreaOf, titleWithPlace } from '../reports/place-title';
 
 /*
  * Деньги по отчётам (задача 2.19; ТЗ «Отчеты для сдачи» → «Оплата налога», «Сдача после оплаты»,
@@ -255,6 +256,8 @@ export interface MoneyReport extends TaxReport {
   contractorId: string;
   typeCode: string;
   typeShort: string;
+  /** Район места учёта у отчёта дополнительного места (доработки 11.12.2026, места учёта, П5); основное — null. */
+  area: string | null;
   period: ReportPeriod;
   periodStart: IsoDate;
   eventDate: IsoDate | null;
@@ -282,8 +285,10 @@ export async function moneyReportsOf(tx: Tx, contractorId: string): Promise<Mone
     period: ReportPeriod;
     period_start: IsoDate;
     event_date: IsoDate | null;
+    area: string | null;
   }>(sql`select r.id, r.contractor_id, r.act, r.status, r.amount, r.paid, r.pay_due, r.due_date,
       r.report_type_code, t.short_name, r.period, r.period_start, r.event_date,
+      ${placeAreaOf(sql`r.place_id`)} as area,
       coalesce((select sum(o.amount) from ${moneyOperations} o where o.report_id = r.id and o.kind = 'pay' and o.self and o.cancelled_at is null), 0) as self_paid,
       coalesce((select sum(a.amount) from ${moneyAllocations} a join ${moneyOperations} o on o.id = a.operation_id where a.report_id = r.id and o.kind = 'in' and o.cancelled_at is null), 0) as recv
     from ${reports} r join ${reportTypes} t on t.code = r.report_type_code
@@ -302,7 +307,8 @@ export async function moneyReportsOf(tx: Tx, contractorId: string): Promise<Mone
     payDue: r.pay_due ?? r.due_date,
     dueDate: r.due_date,
     typeCode: r.report_type_code,
-    typeShort: r.short_name,
+    typeShort: r.area ? `${r.short_name} · ${r.area}` : r.short_name,
+    area: r.area,
     period: r.period,
     periodStart: r.period_start,
     eventDate: r.event_date,
@@ -1311,7 +1317,7 @@ export async function contractorOperations(
     ? await tx
         .select({
           operationId: moneyAllocations.operationId,
-          typeShort: reportTypes.shortName,
+          typeShort: titleWithPlace(reportTypes.shortName),
           period: reports.period,
           periodStart: reports.periodStart,
           eventDate: reports.eventDate,
@@ -1429,16 +1435,18 @@ export interface ReportMoneyCard {
   overSelf: Tyiyn;
 }
 
-/** Отчёты той же цепочки версий (тот же контрагент, вид, период и дата события). */
+/** Отчёты той же цепочки версий (тот же контрагент, вид, период, дата события и место учёта). */
 export function revisionChainOf(r: {
   contractorId: string;
   reportTypeCode: string;
   periodStart: IsoDate;
   eventDate: IsoDate | null;
+  placeId: string | null;
 }): SQL {
   return sql`select ch.id from reports ch where ch.contractor_id = ${r.contractorId}
     and ch.report_type_code = ${r.reportTypeCode} and ch.period_start = ${r.periodStart}
-    and ch.event_date is not distinct from ${r.eventDate}`;
+    and ch.event_date is not distinct from ${r.eventDate}
+    and ch.place_id is not distinct from ${r.placeId}::uuid`;
 }
 
 /**
@@ -1453,6 +1461,7 @@ export async function overSelfOf(
     reportTypeCode: string;
     periodStart: IsoDate;
     eventDate: IsoDate | null;
+    placeId: string | null;
     paid: number;
   },
 ): Promise<Tyiyn> {
@@ -1478,6 +1487,7 @@ export async function reportMoneyCard(
     reportTypeCode: string;
     periodStart: IsoDate;
     eventDate: IsoDate | null;
+    placeId: string | null;
     payDue: IsoDate | null;
     dueDate: IsoDate;
     amount: number | null;

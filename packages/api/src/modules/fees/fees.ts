@@ -337,10 +337,15 @@ export function feeOffHandler(deps: ApiDeps): RouteHandler<typeof feeOffRoute, A
     const subject = subjectOf(c);
     const t = await translateOf(deps);
     const saved = await inFee(deps, c, async (tx) => {
-      const { reportIds, ...r } = await (input.preview ? previewFeeOff : markFeeOff)(
+      const { reportIds, deletedIds, ...r } = await (input.preview ? previewFeeOff : markFeeOff)(
         tx,
         id,
-        { months: input.months, reason: input.reason ?? '' },
+        {
+          months: input.months,
+          reason: input.reason ?? '',
+          reports: input.reports,
+          drop: input.drop,
+        },
         {
           today: todayOf(deps),
           scope: scopeSqlOf(subject),
@@ -353,7 +358,15 @@ export function feeOffHandler(deps: ApiDeps): RouteHandler<typeof feeOffRoute, A
       );
       // Названия отчётов — только тем, кто их видит (право и область отчётов, как п. О-73); число — всем.
       const reportsSeen = hasPermission(subject, 'repView') ? reportScopeOf(subject) : false;
-      return { ...r, reports: await feeOffReportLabels(tx, reportIds, t, reportsSeen) };
+      return {
+        ...r,
+        reports: await feeOffReportLabels(tx, reportIds, t, reportsSeen),
+        deleted: deletedIds.length,
+        // Названия удаляемых — только до «Сохранить»: точка сохранения откатилась, строки снова есть.
+        deletedReports: input.preview
+          ? await feeOffReportLabels(tx, deletedIds, t, reportsSeen)
+          : [],
+      };
     });
     return c.json(saved, 200);
   };

@@ -113,7 +113,7 @@ function EventRow({ t, e, open }: { t: Translate; e: CalEvent; open: CalendarOpe
           <div className={T1}>{r.contractorName}</div>
           <div className={T2}>
             {t('cal.row.rep', {
-              type: r.typeShort,
+              type: r.place ? `${r.typeShort} · ${r.place}` : r.typeShort,
               period: r.periodLabel,
               who: whoText(t, r.responsibleName),
             })}

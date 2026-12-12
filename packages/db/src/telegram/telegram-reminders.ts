@@ -34,6 +34,7 @@ import {
 } from '../schema';
 import { staffWeekDay } from './telegram-notices';
 import { getNotifySettings, notifySettingsOf } from './telegram-outbox';
+import { titleWithPlace } from '../reports/place-title';
 
 /*
  * Данные для напоминаний за день одной организации (задача 2.25, docs/decisions.md, п. Б-5) — в
@@ -203,7 +204,7 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
         id: reports.id,
         contractorName: contractors.name,
         contractorResponsibleId: contractors.responsibleEmployeeId,
-        typeShort: reportTypes.shortName,
+        typeShort: titleWithPlace(reportTypes.shortName),
         period: reports.period,
         periodStart: reports.periodStart,
         eventDate: reports.eventDate,
@@ -379,7 +380,7 @@ export async function reportMessageFacts(
 } | null> {
   const [row] = await tx
     .select({
-      typeShort: reportTypes.shortName,
+      typeShort: titleWithPlace(reportTypes.shortName),
       period: reports.period,
       periodStart: reports.periodStart,
       contractorId: reports.contractorId,

@@ -213,6 +213,9 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
       restored: 0,
       debtDelta: -som(30_000),
       reports: preview.reports,
+      deleted: 0,
+      deletedReports: [],
+      droppable: 1,
     });
     expect(await marks(cp)).toEqual(['2026-09 off']);
     expect(await socOf(cp)).toContain('2026-09 not_required');
@@ -712,5 +715,110 @@ describe.skipIf(!databaseAvailable())('Плата: месяц без обслу�
     );
     expect(back).toMatchObject({ changed: 1, restored: 1 });
     expect(await socOf(cp2)).toEqual(['2026-10 todo', '2026-11 todo']);
+  });
+  it('галочки «Отчёты этого месяца» (доработки 11.12.2026, П1–П3): снятая «Не создавать» — отчёты месяца остаются и создаются; «Удалить уже созданные» — без движения удаляются, с движением «Не требуется»; снять отметку — отчёт создаётся заново', async () => {
+    // Снята «Не создавать отчёты за этот месяц»: отчёт сентября остаётся «К сдаче», отметка — «с отчётами»,
+    // ночное создание делает отчёт декабря с такой же отметкой.
+    const cp = await contractor();
+    const kept = await offSaved(
+      await off(owner, cp, {
+        months: [
+          { month: '2026-09', on: true },
+          { month: '2026-12', on: true },
+        ],
+        reason: 'нет начисления, отчёты сдаём',
+        reports: false,
+        drop: true,
+      }),
+    );
+    expect(kept).toMatchObject({ changed: 2, notRequired: 0, deleted: 0 });
+    expect(await marks(cp)).toEqual(['2026-09 off', '2026-12 off']);
+    const flags = await f.t.admin.db
+      .select({ w: schema.contractorFeeMonths.withReports })
+      .from(schema.contractorFeeMonths)
+      .where(eq(schema.contractorFeeMonths.contractorId, cp));
+    expect(flags.map((x) => x.w)).toEqual([true, true]);
+    expect(await socOf(cp)).toContain('2026-09 todo');
+    expect((await lastHistory(cp)).changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'feeOff',
+          to: expect.objectContaining({ withReports: true, notRequired: 0 }),
+        }),
+      ]),
+    );
+    const clock = fixedClock('2026-11-05T00:05:00+06:00');
+    await createDueReportsJob.run({ ...f.deps, clock }, clock.now());
+    expect(await socOf(cp)).toContain('2026-12 todo');
+
+    // «Удалить уже созданные»: август «В работе» (не «К сдаче») — «Не требуется», сентябрь «К сдаче» — удаляется.
+    const cp2 = await contractor();
+    await f.t.admin.db
+      .update(schema.reports)
+      .set({ status: 'in_progress' })
+      .where(
+        and(eq(schema.reports.contractorId, cp2), eq(schema.reports.periodStart, '2026-08-01')),
+      );
+    const both = [
+      { month: '2026-08', on: true },
+      { month: '2026-09', on: true },
+    ];
+    const preview = await offSaved(
+      await off(owner, cp2, { months: both, preview: true, reports: true, drop: true }),
+    );
+    expect(preview).toMatchObject({ notRequired: 1, deleted: 1, droppable: 1 });
+    expect(preview.reports[0]).toMatch(/08\.2026$/);
+    expect(preview.deletedReports).toHaveLength(1);
+    expect(preview.deletedReports![0]).toMatch(/09\.2026$/);
+    expect(await socOf(cp2)).toEqual(
+      expect.arrayContaining(['2026-08 in_progress', '2026-09 todo']),
+    );
+    const [sep] = await f.t.admin.db
+      .select({ id: schema.reports.id })
+      .from(schema.reports)
+      .where(
+        and(eq(schema.reports.contractorId, cp2), eq(schema.reports.periodStart, '2026-09-01')),
+      );
+
+    const dropped = await offSaved(
+      await off(owner, cp2, { months: both, reason: 'не работал', reports: true, drop: true }),
+    );
+    expect(dropped).toMatchObject({ changed: 2, notRequired: 1, deleted: 1, deletedReports: [] });
+    const soc = await socOf(cp2);
+    expect(soc).toContain('2026-08 not_required');
+    expect(soc.filter((x) => x.startsWith('2026-09'))).toEqual([]);
+    const [gone] = await f.t.admin.db
+      .select({ action: schema.auditLog.action, reason: schema.auditLog.reason })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.entity, 'report'), eq(schema.auditLog.entityId, sep!.id)));
+    expect(gone).toEqual({ action: 'delete', reason: 'сентябрь 2026 без обслуживания' });
+    expect((await lastHistory(cp2)).changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'feeOff',
+          to: expect.objectContaining({ deleted: 1, notRequired: 1 }),
+        }),
+      ]),
+    );
+
+    // Снять отметку сентября — отчёт создаётся заново «К сдаче», пустым.
+    const back = await offSaved(
+      await off(owner, cp2, { months: [{ month: '2026-09', on: false }], reason: 'по ошибке' }),
+    );
+    expect(back.restored).toBeGreaterThanOrEqual(1);
+    expect(await socOf(cp2)).toContain('2026-09 todo');
+
+    // Без «Не создавать» галочка «Удалить» не действует: отчёт остаётся.
+    const cp3 = await contractor();
+    const none = await offSaved(
+      await off(owner, cp3, {
+        months: [{ month: '2026-09', on: true }],
+        reason: 'отчёты сдаём',
+        reports: false,
+        drop: true,
+      }),
+    );
+    expect(none).toMatchObject({ deleted: 0, notRequired: 0 });
+    expect(await socOf(cp3)).toContain('2026-09 todo');
   });
 });

@@ -25,6 +25,7 @@ import {
   tasks,
 } from '../schema';
 import { dateLiteral } from '../sql-text';
+import { titleWithPlace } from '../reports/place-title';
 
 /*
  * Календарь событий (доработки 29.11.2026: календарь на «Главной», в «Отчетах для сдачи» и в «Задачах»;
@@ -337,7 +338,7 @@ export async function homeWaitingReports(
     .select({
       id: reports.id,
       fix: sql<boolean>`${fix ?? sql`false`}`,
-      typeShort: reportTypes.shortName,
+      typeShort: titleWithPlace(reportTypes.shortName),
       contractorName: contractors.name,
       responsibleName: respName.shortName,
       due: reports.dueDate,
