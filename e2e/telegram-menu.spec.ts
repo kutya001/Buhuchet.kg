@@ -88,13 +88,17 @@ async function ask(
   return (await found())!;
 }
 
-/** Какой ответ бота ждём: по заголовку ответа, а не по проверяемому содержимому. */
+/**
+ * Какой ответ бота ждём — по началу ответа, а не по вхождению: в таблице сообщения дня
+ * «Отчёты на …» есть раздел «🔴 Просрочено · N», а сводка недели (в день сводки) начинается тем же
+ * «🗓 Неделя …», что и ответ на «Неделю», но с таблицей по сотрудникам (№ 147).
+ */
 const QUESTION = 'Напишите название или ИНН контрагента ответом на это сообщение.';
 const HINT = 'Команды бота — в меню и на кнопках под полем ввода.';
 const isToday = (m: BotSent) => m.text.startsWith('Сегодня, ') || m.text.startsWith('На сегодня, ');
 const isOverdue = (m: BotSent) =>
-  m.text.includes('Просрочено · ') || m.text.startsWith('Просроченного нет');
-const isWeek = (m: BotSent) => m.text.includes('🗓 Неделя ');
+  m.text.startsWith('🔴 Просрочено · ') || m.text.startsWith('Просроченного нет');
+const isWeek = (m: BotSent) => m.text.startsWith('🗓 Неделя ') && !m.text.includes('Сотрудник');
 const isQuestion = (m: BotSent) => m.text === QUESTION;
 const isFound = (m: BotSent) =>
   m.text.includes('Слишком коротко.') ||
@@ -284,7 +288,7 @@ test.describe('Доработки 13.11. Т5: меню команд бота', (
     await expect
       .poll(async () => (await botAnswers(staff)).find((a) => a.id === foreign)?.text ?? '')
       .toContain('Кнопка устарела');
-    expect((await botSent(staff, staffChat)).at(-1)!.text).not.toContain(first);
+    expect((await botSent(staff, staffChat)).some((m) => m.text.includes(first))).toBe(false);
     await staff.dispose();
 
     // Чат без привязки: команда не выполняется, бот просит привязать Telegram и убирает кнопки меню.
