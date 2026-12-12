@@ -61,7 +61,10 @@ export function placeArea(
   code: string,
 ): string {
   if (!office) return code;
-  return (office.shortName || office.name).replace(/,\s*[^,]*$/, '');
+  // Всё до последней запятой — без регулярного выражения (CodeQL: медленный разбор длинной строки).
+  const full = office.shortName || office.name;
+  const cut = full.lastIndexOf(',');
+  return cut < 0 ? full : full.slice(0, cut);
 }
 
 /** Название вида с районом у отчёта дополнительного места (прототип `repTitle`): «Соцфонд · Первомайский р-н». */
