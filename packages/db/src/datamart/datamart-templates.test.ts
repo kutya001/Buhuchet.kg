@@ -522,7 +522,12 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
       (x) =>
         x.contractor_id === demo('contractor', 2) && x.period === '09.2026' && x.rep === 'Соцфонд',
     );
-    expect(soc.map((x) => String(x.place).slice(0, 6)).sort()).toEqual(['002 · ', '004 · ']);
+    const offices = await db.admin.db.execute<{ gns: string; label: string }>(
+      sql`select gns_code as gns, gns_code || ' · ' || short_name as label from tax_offices where gns_code in ('002', '004')`,
+    );
+    const label = (gns: string) => offices.find((o) => o.gns === gns)?.label;
+    expect(label('002')).toBeTruthy();
+    expect(soc.map((x) => x.place).sort()).toEqual([label('002'), label('004')].sort());
     const over = await run('reports-overdue', { date: '2026-12-31' });
     expect(
       over.objs

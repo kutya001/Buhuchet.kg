@@ -27,11 +27,12 @@ const REPORT_NAME = `coalesce(nullif(t.short_name, ''), r.report_type_code)`;
 
 /**
  * «Место учёта (УГНС)» отчёта (доработки 11.12.2026, места учёта, П8; прототип v210 `dmPlUg`): УГНС места у отчёта
- * дополнительного места, иначе основное УГНС контрагента — «002 · Ленинский р-н, Бишкек». Нужны `r` и `c`.
+ * дополнительного места, иначе основное УГНС контрагента — «002 · Ленинский р-н, Бишкек»; без УГНС — пусто, как
+ * в прототипе. Нужны `r` и `c`.
  */
-const PLACE = `(SELECT coalesce(o.gns_code || ' · ', '') || o.short_name
+const PLACE = `coalesce((SELECT coalesce(o.gns_code || ' · ', '') || o.short_name
           FROM tax_offices o
-          WHERE o.code = coalesce((SELECT p.tax_office_code FROM contractor_places p WHERE p.id = r.place_id), c.tax_office_code))`;
+          WHERE o.code = coalesce((SELECT p.tax_office_code FROM contractor_places p WHERE p.id = r.place_id), c.tax_office_code)), '')`;
 
 /** Отчёт не сдан (прототип `dmOpen`: не «Сдан» и не «Не требуется»). */
 const OPEN = `r.status NOT IN ('submitted', 'not_required')`;
