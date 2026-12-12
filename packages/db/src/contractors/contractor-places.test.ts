@@ -567,9 +567,12 @@ describe.skipIf(!databaseAvailable())(
       ]);
       // Кварталы: четыре до текущего (IV квартал 2026), старше — нет.
       const quarters = items.filter((x) => x.typeCode === 'nspq').map((x) => x.start);
-      expect(quarters.every((x) => x >= '2025-10-01' && x < '2026-10-01')).toBe(true);
-      expect(quarters.length).toBeGreaterThan(0);
-      expect(quarters.length).toBeLessThanOrEqual(4);
+      expect([...quarters].sort()).toEqual([
+        '2025-10-01',
+        '2026-01-01',
+        '2026-04-01',
+        '2026-07-01',
+      ]);
     });
 
     it('«Кто что сдаёт» по районам (П4, прототип v210 `mxPlRows`): основное и действующее место, ближайший несданный отчёт, худший статус', async () => {

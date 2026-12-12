@@ -332,11 +332,20 @@ describe.skipIf(!databaseAvailable())('Места учёта контраген�
     // Без галочки прошлые периоды не создаются.
     const other = await contractor();
     const otherPlace = ContractorPlaceSaved.parse(await (await add(acc, other, {})).json()).placeId;
-    await edit(acc, other, otherPlace, { ...body, from: '2026-07', version: 1 });
+    const plain = await edit(acc, other, otherPlace, { ...body, from: '2026-07', version: 1 });
+    expect(plain.status, await plain.clone().text()).toBe(200);
     expect((await placeReports(otherPlace)).some((r) => r.start === '2026-07-01')).toBe(false);
     // П4: контрагент другого ответственного со своим местом — в сетке «Своих» и другой организации его нет.
     const chiefs = await contractor(employee('chief-a'));
-    await add(owner, chiefs, {});
+    const chiefsAdded = await add(owner, chiefs, {});
+    expect(chiefsAdded.status, await chiefsAdded.clone().text()).toBe(200);
+    const ownerMx = ReportMatrix.parse(
+      await (await apiRequest(f.app, 'GET', '/api/reports/matrix', owner)).json(),
+    );
+    const chiefsRow = ownerMx.rows.find((r) => r.contractor.id === chiefs)!;
+    expect(chiefsRow.cells[ownerMx.types.findIndex((x) => x.code === 'soc')]!.places?.length).toBe(
+      2,
+    );
     for (const cookie of [acc, ownerB]) {
       const mx = ReportMatrix.parse(
         await (await apiRequest(f.app, 'GET', '/api/reports/matrix', cookie)).json(),
