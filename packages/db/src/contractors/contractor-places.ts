@@ -13,11 +13,18 @@ import {
   type IsoDate,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
-import { createDueReports } from '../reports/reports';
-import { assignments, contractorPlaces, reports, reportTypes, taxOffices } from '../schema';
+import { createDueReports, placePastReports, type PlacePastItem } from '../reports/reports';
+import {
+  assignments,
+  contractorPlaces,
+  contractors,
+  reports,
+  reportTypes,
+  taxOffices,
+} from '../schema';
 import { setReportStatuses } from './contractor-service';
 
 /** Место учёта из базы: с версией и номером (доработки 11.12.2026, места учёта). */
@@ -141,6 +148,8 @@ export interface PlaceTexts {
   /** Причина «Не требуется» отчёта места: «место учёта {area}: вне срока действия» / «вид снят». */
   offRange: string;
   offDropped: string;
+  /** Причина в «Истории статусов» отчёта за прошлый период: «Создан за прошлый период по месту учёта {area}». */
+  pastReason: string;
 }
 
 export interface PlaceInput {
@@ -169,6 +178,8 @@ export async function savePlace(
     today: IsoDate;
     texts: PlaceTexts;
     names: Pick<PlaceContext, 'typeShort' | 'officeArea' | 'officeLabel'>;
+    /** «Создать отчёты и за прошлые периоды» (П3; прототип v210 `plPastMake`). */
+    past?: boolean;
   },
 ): Promise<{ placeId: string; created: number; notRequired: number }> {
   const { input, texts, names } = ctx;
@@ -319,7 +330,56 @@ export async function savePlace(
   const before = await placeReports();
   if (!ctx.archived && input.types.length)
     await createDueReports(tx, { today: ctx.today, contractorIds: [ctx.contractorId] });
+  if (!ctx.archived && ctx.past && input.types.length)
+    await placePastReports(tx, {
+      contractorId: ctx.contractorId,
+      placeId,
+      place: { from: input.from, to: input.to, types: input.types },
+      today: ctx.today,
+      create: { placeId, reason: formatText(texts.pastReason, { area: area(input.taxOffice) }) },
+    });
   return { placeId, created: (await placeReports()) - before, notRequired };
+}
+
+/**
+ * Блок «Прошлые периоды» окна места учёта (П3; прототип v210 `plPastBox`): что создаст галочка при этих «с»,
+ * «по» и видах. Только читает; контрагент — в области `scope`, не разовый и не архивный, место — его.
+ * null — контрагента (места) нет или он вне области.
+ */
+export async function placePastPreview(
+  tx: Tx,
+  options: {
+    contractorId: string;
+    scope: SQL | undefined;
+    placeId: string | null;
+    place: { from: YearMonth; to: YearMonth | null; types: readonly string[] };
+    today: IsoDate;
+  },
+): Promise<PlacePastItem[] | null> {
+  const [cp] = await tx
+    .select({ id: contractors.id, status: contractors.serviceStatus, kind: contractors.kind })
+    .from(contractors)
+    .where(and(eq(contractors.id, options.contractorId), options.scope));
+  if (!cp) return null;
+  if (options.placeId) {
+    const [own] = await tx
+      .select({ id: contractorPlaces.id })
+      .from(contractorPlaces)
+      .where(
+        and(
+          eq(contractorPlaces.id, options.placeId),
+          eq(contractorPlaces.contractorId, options.contractorId),
+        ),
+      );
+    if (!own) return null;
+  }
+  if (cp.status === 'archived' || cp.kind === 'oneoff') return [];
+  return placePastReports(tx, {
+    contractorId: options.contractorId,
+    placeId: options.placeId,
+    place: options.place,
+    today: options.today,
+  });
 }
 
 /** Место учёта для карточки контрагента (прототип `plKv`). */

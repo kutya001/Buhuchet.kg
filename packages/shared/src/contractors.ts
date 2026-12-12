@@ -308,8 +308,32 @@ export const SaveContractorPlaceRequest = z.strictObject({
   to: YearMonth.nullable(),
   types: z.array(z.string().max(40)).max(60),
   version: RecordVersion.optional(),
+  /** «Создать отчёты и за прошлые периоды» (доработки 11.12.2026, места учёта, П3; прототип v210 `#pl-past`). */
+  past: z.boolean().optional(),
 });
 export type SaveContractorPlaceRequest = z.infer<typeof SaveContractorPlaceRequest>;
+
+/** Блок «Прошлые периоды» окна места учёта: что создаст галочка при этих «с», «по» и видах (П3). */
+export const ContractorPlacePastQuery = z.object({
+  from: YearMonth,
+  to: YearMonth.optional(),
+  /** Виды через запятую. */
+  types: z.string().max(2000).optional(),
+  /** Место, которое правят; пусто — новое. */
+  placeId: Uuid.optional(),
+});
+export const ContractorPlacePast = z.object({
+  items: z.array(
+    z.object({
+      typeCode: z.string(),
+      typeShort: z.string(),
+      period: z.string(),
+      due: IsoDate,
+      overdue: z.boolean(),
+    }),
+  ),
+});
+export type ContractorPlacePast = z.infer<typeof ContractorPlacePast>;
 
 /** Ответ: сколько отчётов места создано и сколько получили «Не требуется». */
 export const ContractorPlaceSaved = z.object({

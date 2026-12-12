@@ -130,4 +130,90 @@ test.describe('Доработки 11.12.2026: места учёта у конт�
       expect.arrayContaining([`soc ${month}-01 todo`, `soc ${next}-01 not_required`]),
     );
   });
+
+  test('(доработки 11.12.2026, места учёта, П3–П4) место с «С месяца» три месяца назад: в окне места «Прошлые периоды» — «Создать отчёты и за прошлые периоды: N», с галочкой «Сохранить» создаёт отчёты места за прошлые месяцы; «Кто что сдаёт» — у Соцфонда число «2», по нажатию — основное УГНС и Первомайский, строка открывает отчёт', async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const origin = await asOwner(request, baseURL);
+    const word = uniqueWord('Магазин');
+    const name = `ОсОО «${word}»`;
+    const cp = await newContractor(request, origin, {
+      name,
+      taxOfficeCode: 'ugns-bishkek-lenin',
+    });
+    const month = currentMonth();
+    const m3 = shiftMonth(month, -3);
+    await assign(request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'soc',
+      fromMonth: `${m3}-01`,
+    });
+    // Место с текущего месяца — через API; «С месяца» сдвигаем назад в окне.
+    const added = await request.post(`/api/contractors/${cp.id}/places`, {
+      headers: { origin },
+      data: {
+        taxOffice: 'ugns-bishkek-perv',
+        name: 'Магазин',
+        from: month,
+        to: null,
+        types: ['soc'],
+      },
+    });
+    expect(added.status(), await added.text()).toBe(200);
+    const { placeId } = (await added.json()) as { placeId: string };
+    expect((await placeRows(page, cp.inn)).some((x) => x.startsWith(`soc ${m3}`))).toBe(false);
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    const card = await openCard(page, word, cp.id, name);
+    await card.locator(`[data-cp-place-edit="${placeId}"]`).click();
+    const dialog = page.getByRole('dialog', { name: 'Место учёта', exact: true });
+    await expect(dialog.locator('[data-cp-place-dialog]')).toBeVisible();
+    await expect(dialog.locator('[data-cp-place-past]')).toHaveCount(0);
+    const past = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === `/api/contractors/${cp.id}/places/past` && r.ok(),
+    );
+    await dialog.locator('[data-cp-place-from]').fill(m3);
+    await dialog.locator('[data-cp-place-from]').blur();
+    await past;
+    const box = dialog.locator('[data-cp-place-past]');
+    await expect(box).toContainText('Прошлые периоды');
+    await expect(box).toContainText(/Создать отчёты и за прошлые периоды: \d+/);
+    await expect(box.locator('[data-cp-place-past-list]')).toContainText('Соцфонд');
+    await box.locator('[data-cp-place-past-check]').getByRole('checkbox').check();
+    const saved = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'PUT' &&
+        new URL(r.url()).pathname === `/api/contractors/${cp.id}/places/${placeId}`,
+    );
+    await dialog.locator('[data-cp-place-ok]').click();
+    const res = await saved;
+    expect(res.status(), await res.text()).toBe(200);
+    await expect(dialog).toBeHidden();
+    await expect(
+      page.getByRole('status').filter({ hasText: /Место учёта сохранено\. Создано отчётов: \d+/ }),
+    ).toBeVisible();
+    expect(await placeRows(page, cp.inn)).toEqual(
+      expect.arrayContaining([`soc ${m3}-01 todo`, `soc ${month}-01 todo`]),
+    );
+
+    // «Кто что сдаёт»: у Соцфонда — «2» (основное и место), список по районам, строка открывает отчёт.
+    await page.goto('/app/reports/matrix');
+    await expect(page.locator('[data-matrix]')).toBeVisible();
+    await openSearch(page);
+    await page.getByRole('searchbox').first().fill(word);
+    const row = page.locator(`[data-matrix-cp="${cp.id}"]`);
+    const chip = row.locator('[data-matrix-places="soc"]');
+    await expect(chip).toHaveText('2');
+    await chip.click();
+    const list = page.locator('[data-matrix-places-list="soc"]');
+    await expect(list).toContainText('Отчёты по районам: 2');
+    await expect(list.locator('[data-matrix-place-row="main"]')).toContainText('основное');
+    const placeRow = list.locator(`[data-matrix-place-row="${placeId}"]`);
+    await expect(placeRow).toContainText('Первомайский');
+    await expect(placeRow).toContainText('Магазин');
+    await placeRow.click();
+    await expect(page.locator('[data-report-card]')).toBeVisible();
+  });
 });

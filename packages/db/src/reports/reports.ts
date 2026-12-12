@@ -384,6 +384,7 @@ function placeIdsFor(
 async function insertMissing(
   tx: Tx,
   values: PgInsertValue<typeof reports>[],
+  reason?: string,
 ): Promise<{ id: string; status: ReportStatus }[]> {
   const out: { id: string; status: ReportStatus }[] = [];
   // Пачками: у postgres.js не больше 65 535 параметров в запросе.
@@ -398,11 +399,14 @@ async function insertMissing(
   for (let i = 0; i < out.length; i += 5000) {
     const part = out.slice(i, i + 5000);
     if (part.length) {
-      await tx
-        .insert(statusHistory)
-        .values(
-          part.map((r) => ({ scale: 'report' as const, entityId: r.id, toStatus: r.status })),
-        );
+      await tx.insert(statusHistory).values(
+        part.map((r) => ({
+          scale: 'report' as const,
+          entityId: r.id,
+          toStatus: r.status,
+          ...(reason ? { reason } : {}),
+        })),
+      );
     }
   }
   return out;
@@ -679,6 +683,130 @@ export async function createMonthReports(
       );
   });
   return (await insertMissing(tx, values)).length;
+}
+
+/** Сколько периодов назад смотрит окно «С какого периода» (прототип `MX_BACK`): 12 месяцев, 4 квартала, 2 полугодия, 2 года. */
+const PLACE_PAST_BACK: Record<ReportPeriod, number> = { M: 12, Q: 4, H: 2, Y: 2 };
+
+/** Прошлый период места учёта: вид, период, срок. */
+export interface PlacePastItem {
+  typeCode: string;
+  typeShort: string;
+  period: ReportPeriod;
+  start: IsoDate;
+  due: IsoDate;
+}
+
+/**
+ * «Прошлые периоды» в окне места учёта (доработки 11.12.2026, места учёта, П3; прототип v210 `plPast`, `plPastMake`):
+ * периоды до текущего (не глубже окна «С какого периода», `PLACE_PAST_BACK`) по действующим назначениям видов
+ * места, в которых место действует хоть месяц и контрагент обслуживался; без тех, что создаёт ночная задача
+ * (`periodsDue`), и без отчётов этого места, которые уже есть. С `create` — создаёт их «К сдаче» с причиной
+ * в «Истории статусов». Контрагент уже взят FOR UPDATE.
+ */
+export async function placePastReports(
+  tx: Tx,
+  options: {
+    contractorId: string;
+    placeId: string | null;
+    place: { from: YearMonth; to: YearMonth | null; types: readonly string[] };
+    today: IsoDate;
+    create?: { placeId: string; reason: string };
+  },
+): Promise<PlacePastItem[]> {
+  const { contractorId, place, today } = options;
+  if (place.types.length === 0) return [];
+  const rows = await tx
+    .select({ a: assignments, contractorResponsible: contractors.responsibleEmployeeId })
+    .from(assignments)
+    .innerJoin(contractors, eq(contractors.id, assignments.contractorId))
+    .innerJoin(reportTypes, eq(reportTypes.code, assignments.reportTypeCode))
+    .where(
+      and(
+        eq(assignments.contractorId, contractorId),
+        isNull(assignments.endedOn),
+        ne(contractors.serviceStatus, 'archived'),
+        eq(contractors.kind, 'regular'),
+        eq(reportTypes.active, true),
+        eq(reportTypes.oneOff, false),
+        inArray(assignments.reportTypeCode, [...place.types]),
+      ),
+    )
+    .orderBy(asc(assignments.reportTypeCode));
+  if (rows.length === 0) return [];
+  const placeId = options.create?.placeId ?? options.placeId;
+  const [types, calendar, statuses, periods, existing] = await Promise.all([
+    reportTypeInfos(
+      tx,
+      rows.map((r) => r.a.reportTypeCode),
+    ),
+    calendarOf(tx),
+    statusDueRules(tx, [contractorId], today),
+    reportPeriodsOf(tx, [contractorId]),
+    placeId
+      ? tx
+          .select({ code: reports.reportTypeCode, start: reports.periodStart })
+          .from(reports)
+          .where(and(eq(reports.placeId, placeId), eq(reports.superseded, false)))
+      : Promise.resolve([]),
+  ]);
+  const has = new Set(existing.map((r) => `${r.code}|${r.start}`));
+  const served = periods.get(contractorId) ?? [];
+  const items: (PlacePastItem & { value: PgInsertValue<typeof reports> })[] = [];
+  for (const { a, contractorResponsible } of rows) {
+    const info = types.get(a.reportTypeCode);
+    if (!info) continue;
+    const rule = assignmentRule(
+      info,
+      a,
+      statuses.get(ruleKey(contractorId, a.reportTypeCode)) ?? null,
+    );
+    if (rule.oneOff) continue;
+    const due = new Set(
+      periodsDue(rule, { today, from: a.fromMonth, until: a.untilMonth }, calendar),
+    );
+    const current = periodStartOf(rule.period, today);
+    for (let k = 1; k <= PLACE_PAST_BACK[rule.period]; k++) {
+      const start = shiftPeriod(rule.period, current, -k);
+      const first = start.slice(0, 7);
+      const last = lastMonth(rule.period, start);
+      if (
+        rule.period === 'Q' &&
+        rule.skipQuarters.includes(Math.floor((+start.slice(5, 7) - 1) / 3) + 1)
+      )
+        continue;
+      if (last < place.from || (place.to && first > place.to)) continue;
+      if (due.has(start) || has.has(`${a.reportTypeCode}|${start}`)) continue;
+      if (!servedWithin(served, first, last)) continue;
+      const value = reportValues(rule, start, calendar, {
+        contractorId,
+        assignmentId: a.id,
+        responsibleEmployeeId: a.responsibleEmployeeId ?? contractorResponsible,
+        fixedAmount: a.fixedAmount,
+        placeId,
+      });
+      items.push({
+        typeCode: a.reportTypeCode,
+        typeShort: info.shortName || a.reportTypeCode,
+        period: rule.period,
+        start,
+        due: value.dueDate as IsoDate,
+        value,
+      });
+    }
+  }
+  items.sort((x, y) =>
+    x.start < y.start ? -1 : x.start > y.start ? 1 : x.typeCode < y.typeCode ? -1 : 1,
+  );
+  if (options.create && items.length) {
+    // Первая запись «Истории статусов» — с причиной «Создан за прошлый период по месту учёта …» (прототип `plPastMake`).
+    await insertMissing(
+      tx,
+      items.map((x) => x.value),
+      options.create.reason,
+    );
+  }
+  return items.map(({ value: _v, ...x }) => x);
 }
 
 /** Смена статуса отчётов системой (назначение снято или возвращено) с записью «Истории статусов». */

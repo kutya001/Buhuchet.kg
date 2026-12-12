@@ -69,6 +69,7 @@ export * from './reports/report-pick';
 export * from './reports/month-pay';
 export * from './reports/report-list';
 export * from './reports/report-matrix';
+export * from './reports/matrix-places';
 export * from './reports/report-submit';
 export * from './money/ip-self';
 export * from './tasks/tasks';

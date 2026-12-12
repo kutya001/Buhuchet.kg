@@ -1,7 +1,19 @@
 import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
-import { lockContractor, placeContext, savePlace, withOrgContext } from '@buhuchet/db';
-import { placeProblem } from '@buhuchet/domain';
-import { ContractorPlaceSaved, SaveContractorPlaceRequest, Uuid } from '@buhuchet/shared';
+import {
+  lockContractor,
+  placeContext,
+  placePastPreview,
+  savePlace,
+  withOrgContext,
+} from '@buhuchet/db';
+import { periodFull, placeProblem, type ReportPeriod } from '@buhuchet/domain';
+import {
+  ContractorPlacePast,
+  ContractorPlacePastQuery,
+  ContractorPlaceSaved,
+  SaveContractorPlaceRequest,
+  Uuid,
+} from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail, versionedSaveResponses } from '../../errors';
@@ -118,7 +130,9 @@ function placeHandler(deps: ApiDeps) {
           none: t('cp.pl.types_none'),
           offRange: t('cp.pl.off_range'),
           offDropped: t('cp.pl.off_dropped'),
+          pastReason: t('cp.pl.past.reason'),
         },
+        past: req.past === true,
       });
     });
     return out;
@@ -142,5 +156,74 @@ export function savePlaceHandler(deps: ApiDeps): RouteHandler<typeof savePlaceRo
     const { id, placeId } = c.req.valid('param');
     const out = await run(subjectOf(c), orgContextOf(c), id, placeId, c.req.valid('json'));
     return c.json(out, 200);
+  };
+}
+
+/** Период строчными, как `phuman` прототипа: «июль 2026», «III квартал 2026». */
+const periodLower = (p: string) => (/^[А-ЯЁ]/.test(p) ? p[0]!.toLowerCase() + p.slice(1) : p);
+
+export const placePastRoute = createRoute({
+  method: 'get',
+  path: '/contractors/{id}/places/past',
+  tags: ['contractors'],
+  summary: 'Окно места учёта: блок «Прошлые периоды»',
+  middleware: [requirePermission('cpView'), requirePermission('createCp')] as const,
+  request: { params: z.object({ id: Uuid }), query: ContractorPlacePastQuery },
+  responses: {
+    200: {
+      description:
+        'Прошлые периоды видов места, отчётов этого места за которые нет: вид, период словами, срок, просрочен ли',
+      content: { 'application/json': { schema: ContractorPlacePast } },
+    },
+    400: { description: 'Неверный месяц, место или виды', content: error },
+    401: { description: 'Нет входа', content: error },
+    403: { description: 'Нет права «Создавать и изменять контрагентов»', content: error },
+    404: {
+      description: 'Нет такого контрагента (места) или он вне области сотрудника',
+      content: error,
+    },
+  },
+});
+
+/**
+ * Блок «Прошлые периоды» окна места учёта (доработки 11.12.2026, места учёта, П3; прототип v210 `plPastBox`):
+ * что создаст галочка «Создать отчёты и за прошлые периоды» при этих «с», «по» и видах. Только читает.
+ */
+export function placePastHandler(deps: ApiDeps): RouteHandler<typeof placePastRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const q = c.req.valid('query');
+    const today = todayOf(deps);
+    const t = await translateOf(deps);
+    const types = [
+      ...new Set(
+        (q.types ?? '')
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean),
+      ),
+    ].slice(0, 60);
+    const items = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
+      placePastPreview(tx, {
+        contractorId: id,
+        scope: scopeSqlOf(subjectOf(c)),
+        placeId: q.placeId ?? null,
+        place: { from: q.from, to: q.to ?? null, types },
+        today,
+      }),
+    );
+    if (!items) notFound();
+    return c.json(
+      {
+        items: items.map((x) => ({
+          typeCode: x.typeCode,
+          typeShort: x.typeShort,
+          period: periodLower(periodFull({ period: x.period as ReportPeriod, start: x.start }, t)),
+          due: x.due,
+          overdue: x.due < today,
+        })),
+      },
+      200,
+    );
   };
 }

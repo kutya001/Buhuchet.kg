@@ -953,10 +953,33 @@ export const ReportMatrixType = z.object({
 export const CompatHelp = z.object({ why: z.string(), todo: z.string() });
 
 /** Клетка сетки: действующее назначение и почему вид не подходит контрагенту (пусто — подходит). */
+/**
+ * Строка района клетки «Кто что сдаёт» (доработки 11.12.2026, места учёта, П4; прототип v210 `mxPlRows`):
+ * основное УГНС (`placeId` пусто) и каждое дополнительное место, действующее в текущем месяце; отчёт —
+ * ближайший несданный, иначе последний.
+ */
+export const ReportMatrixPlace = z.object({
+  placeId: Uuid.nullable(),
+  area: z.string(),
+  name: z.string(),
+  report: z
+    .object({
+      id: Uuid,
+      status: z.enum(REPORT_STATUSES),
+      period: z.string(),
+      due: IsoDate,
+      overdue: z.boolean(),
+    })
+    .nullable(),
+});
+export type ReportMatrixPlace = z.infer<typeof ReportMatrixPlace>;
+
 export const ReportMatrixCell = z.object({
   assignment: z.object({ id: Uuid, version: RecordVersion }).nullable(),
   why: z.string().nullable(),
   help: CompatHelp.nullable(),
+  /** Отчёты по районам (П4): только у вида, который сдаётся и по действующему дополнительному месту. */
+  places: z.array(ReportMatrixPlace).nullable(),
 });
 
 /**

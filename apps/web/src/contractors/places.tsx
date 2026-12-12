@@ -1,7 +1,8 @@
 'use client';
 
-import { bishkekDate, monthLabel, monthLabelGen } from '@buhuchet/domain';
+import { bishkekDate, formatDateRu, monthLabel, monthLabelGen } from '@buhuchet/domain';
 import {
+  ContractorPlacePast,
   ContractorPlaceSaved,
   isRecordChanged,
   type Contractor,
@@ -22,9 +23,9 @@ import {
   Tag,
   useToast,
 } from '@buhuchet/ui';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
-import { api, callApi } from '../api-client';
+import { api, apiFailure, callApi } from '../api-client';
 import { valueDictsQuery } from '../dicts/dicts-data';
 import { InfoTip } from '../kpi/kpi-table';
 import { useErrorText, useT } from '../l10n/provider';
@@ -148,7 +149,30 @@ export function PlaceDialog({
       : types.filter((x) => x.byPlace === 'yes').map((x) => x.code),
   };
   const [d, setD] = useState(initial);
+  const [past, setPast] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
+  // «Прошлые периоды» (П3; прототип v210 `plPastBox`): что создаст галочка при этих «с», «по» и видах.
+  const pastKey = { from: d.from, to: d.to, types: [...d.types].sort().join(',') };
+  const pastItems =
+    useQuery({
+      queryKey: ['contractors', 'place-past', c.id, place?.id ?? null, pastKey],
+      enabled: open && !!d.from && !(d.to && d.to < d.from) && d.types.length > 0,
+      placeholderData: keepPreviousData,
+      queryFn: async () => {
+        const res = await api.api.contractors[':id'].places.past.$get({
+          param: { id: c.id },
+          query: {
+            from: pastKey.from,
+            ...(pastKey.to ? { to: pastKey.to } : {}),
+            types: pastKey.types,
+            ...(place ? { placeId: place.id } : {}),
+          },
+        });
+        if (!res.ok) throw await apiFailure(res);
+        return ContractorPlacePast.parse(await res.json()).items;
+      },
+    }).data ?? [];
+  const pastShown = d.types.length > 0 && pastItems.length > 0;
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const today = bishkekDate(new Date()).slice(0, 7);
@@ -189,6 +213,7 @@ export function PlaceDialog({
       to: d.to || null,
       types: d.types,
       ...(place ? { version: place.version } : {}),
+      ...(past && pastShown ? { past: true } : {}),
     };
     const res = await callApi(() =>
       place
@@ -367,6 +392,31 @@ export function PlaceDialog({
             }
           </Field>
         </FormGrid>
+        {pastShown ? (
+          <div
+            className="mt-3 rounded-lg border border-line bg-raised px-3 py-2.5"
+            data-cp-place-past=""
+          >
+            <p className="m-0 mb-1 font-semibold">{t('cp.pl.past.title')}</p>
+            <CheckRow
+              kind="check"
+              plain
+              compact
+              data-cp-place-past-check=""
+              checked={past}
+              onChange={setPast}
+              label={t('cp.pl.past.check', { n: pastItems.length })}
+            />
+            <div className="mt-1 text-[12px] text-faint" data-cp-place-past-list="">
+              {pastItems
+                .map(
+                  (x) =>
+                    `${t('cp.pl.past.item', { type: x.typeShort, period: x.period, due: formatDateRu(x.due) })}${x.overdue ? ` ${t('cp.pl.past.overdue')}` : ''}`,
+                )
+                .join(', ')}
+            </div>
+          </div>
+        ) : null}
         <Note>{t('cp.pl.note')}</Note>
       </div>
     </Modal>
