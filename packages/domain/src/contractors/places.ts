@@ -1,5 +1,6 @@
 import type { IsoDate } from '../common/dates';
 import type { YearMonth } from '../common/months';
+import type { ReportStatus } from '../reports/rules';
 
 /**
  * Места учёта контрагента (доработки 11.12.2026, места учёта, П1–П4; прототип v208 `cp-places.js`, `plsFor`,
@@ -149,4 +150,27 @@ export function placeReportOff(
   if (!outside && !(dropped.has(r.typeCode) && r.due >= today)) return null;
   // Причина — как в прототипе: снятый вид называется первым, даже если отчёт и вне срока действия.
   return dropped.has(r.typeCode) ? 'type_dropped' : 'out_of_range';
+}
+
+/** Отчёт строки района в клетке «Кто что сдаёт»: статус и просрочен ли (П4). */
+export interface PlaceRankReport {
+  status: ReportStatus;
+  overdue: boolean;
+}
+
+/**
+ * Порядок «худшего» отчёта строк района (П4; прототип v210 `MX_PL_RANK`): просрочен 5, «Требует исправления» 4,
+ * «К сдаче» 3, «В работе» 2, остальные 1, отчёта нет — 0.
+ */
+const PLACE_RANK: Partial<Record<ReportStatus, number>> = { needs_fix: 4, todo: 3, in_progress: 2 };
+export const placeReportRank = (r: PlaceRankReport | null): number =>
+  !r ? 0 : r.overdue ? 5 : (PLACE_RANK[r.status] ?? 1);
+
+/** Худший отчёт строк клетки (прототип `mxPlChip`): по нему цвет числа; при равных — первый. */
+export function placeWorstReport<R extends PlaceRankReport>(
+  rows: readonly { report: R | null }[],
+): R | null {
+  let worst: R | null = null;
+  for (const x of rows) if (placeReportRank(x.report) > placeReportRank(worst)) worst = x.report;
+  return worst;
 }

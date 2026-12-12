@@ -38,22 +38,6 @@ export interface MatrixPlaceRow {
   report: MatrixPlaceReport | null;
 }
 
-/** Порядок «худшего»: просрочен, «Требует исправления», «К сдаче», «В работе», «Сдан» (прототип `MX_PL_RANK`). */
-const RANK: Partial<Record<ReportStatus, number>> = {
-  needs_fix: 4,
-  todo: 3,
-  in_progress: 2,
-};
-export const matrixPlaceRank = (r: MatrixPlaceReport | null): number =>
-  !r ? 0 : r.overdue ? 5 : (RANK[r.status] ?? 1);
-
-/** Худший отчёт строк клетки (прототип `mxPlChip`): по нему цвет числа. */
-export function matrixPlaceWorst(rows: readonly MatrixPlaceRow[]): MatrixPlaceReport | null {
-  let worst: MatrixPlaceReport | null = null;
-  for (const x of rows) if (matrixPlaceRank(x.report) > matrixPlaceRank(worst)) worst = x.report;
-  return worst;
-}
-
 const OPEN = new Set<string>(OPEN_REPORT_STATUSES);
 const lower = (p: string) => (/^[А-ЯЁ]/.test(p) ? p[0]!.toLowerCase() + p.slice(1) : p);
 

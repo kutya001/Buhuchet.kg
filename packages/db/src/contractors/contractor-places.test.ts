@@ -1,14 +1,15 @@
-import { formatText, UI_TEXTS, type Translate } from '@buhuchet/domain';
+import { formatText, placeWorstReport, UI_TEXTS, type Translate } from '@buhuchet/domain';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from '../context';
 import { createContractor, type ContractorFields } from './contractors';
 import { createOrganization, type CreatedOrganization } from '../organizations';
-import { matrixPlaces, matrixPlaceWorst } from '../reports/matrix-places';
+import { matrixPlaces } from '../reports/matrix-places';
 import { createDueReports, createMonthReports, placePastReports } from '../reports/reports';
 import {
   assignments,
   contractorFeeMonths,
+  contractors,
   contractorPlaces,
   reports,
   reportTypes,
@@ -516,6 +517,61 @@ describe.skipIf(!databaseAvailable())(
       ).toEqual([]);
     });
 
+    it('«Прошлые периоды» места: окно назад — 12 месяцев и 4 квартала; месяц «Без обслуживания» не предлагается', async () => {
+      const cp = await inA((tx) =>
+        createContractor(
+          tx,
+          a.orgId,
+          fields({ inn: '01204201610994', name: 'ОсОО «Окно назад»', startDate: '2025-01-01' }),
+          { ...TARIFF, validFrom: '2025-01-01' },
+        ),
+      );
+      await inA((tx) =>
+        tx.insert(assignments).values([
+          { contractorId: cp, reportTypeCode: 'soc', fromMonth: '2025-01-01' },
+          { contractorId: cp, reportTypeCode: 'nspq', fromMonth: '2025-01-01' },
+        ]),
+      );
+      await inA((tx) =>
+        tx.insert(contractorFeeMonths).values({
+          orgId: a.orgId,
+          contractorId: cp,
+          month: '2026-03-01',
+          kind: 'off',
+          reason: 'Каникулы',
+          createdBy: a.ownerUserId,
+        }),
+      );
+      const items = await inA((tx) =>
+        placePastReports(tx, {
+          contractorId: cp,
+          placeId: null,
+          place: { from: '2025-01', to: null, types: ['soc', 'nspq'] },
+          today: TODAY,
+        }),
+      );
+      const soc = items.filter((x) => x.typeCode === 'soc').map((x) => x.start);
+      // 12 месяцев до декабря 2026: с декабря 2025 по ноябрь 2026, без марта «Без обслуживания».
+      expect([...soc].sort()).toEqual([
+        '2025-12-01',
+        '2026-01-01',
+        '2026-02-01',
+        '2026-04-01',
+        '2026-05-01',
+        '2026-06-01',
+        '2026-07-01',
+        '2026-08-01',
+        '2026-09-01',
+        '2026-10-01',
+        '2026-11-01',
+      ]);
+      // Кварталы: четыре до текущего (IV квартал 2026), старше — нет.
+      const quarters = items.filter((x) => x.typeCode === 'nspq').map((x) => x.start);
+      expect(quarters.every((x) => x >= '2025-10-01' && x < '2026-10-01')).toBe(true);
+      expect(quarters.length).toBeGreaterThan(0);
+      expect(quarters.length).toBeLessThanOrEqual(4);
+    });
+
     it('«Кто что сдаёт» по районам (П4, прототип v210 `mxPlRows`): основное и действующее место, ближайший несданный отчёт, худший статус', async () => {
       const cp = await inA((tx) =>
         createContractor(
@@ -564,7 +620,70 @@ describe.skipIf(!databaseAvailable())(
       // Ближайший несданный — октябрь (срок прошёл): просрочен, он и худший.
       expect(rows.map((x) => x.report?.due.slice(0, 7))).toEqual(['2026-11', '2026-11']);
       expect(rows.every((x) => x.report?.overdue === true)).toBe(true);
-      expect(matrixPlaceWorst(rows)?.overdue).toBe(true);
+      expect(placeWorstReport(rows)?.overdue).toBe(true);
+      // Все несданные основного места сданы — в строке последний сданный; «Не требуется» не в счёт.
+      await inA((tx) =>
+        tx
+          .update(reports)
+          .set({ status: 'submitted' })
+          .where(
+            and(
+              eq(reports.contractorId, cp),
+              eq(reports.reportTypeCode, 'soc'),
+              isNull(reports.placeId),
+            ),
+          ),
+      );
+      await inA((tx) =>
+        tx
+          .update(reports)
+          .set({ status: 'not_required' })
+          .where(
+            and(
+              eq(reports.contractorId, cp),
+              eq(reports.reportTypeCode, 'soc'),
+              isNull(reports.placeId),
+              sql`${reports.periodStart} = (select max(r.period_start) from reports r where r.contractor_id = ${cp} and r.report_type_code = 'soc' and r.place_id is null)`,
+            ),
+          ),
+      );
+      const mainRows = await inA((tx) =>
+        tx
+          .select({ id: reports.id, start: reports.periodStart, status: reports.status })
+          .from(reports)
+          .where(
+            and(
+              eq(reports.contractorId, cp),
+              eq(reports.reportTypeCode, 'soc'),
+              isNull(reports.placeId),
+            ),
+          )
+          .orderBy(asc(reports.periodStart)),
+      );
+      const lastSubmitted = mainRows.filter((r) => r.status === 'submitted').at(-1)!;
+      const afterSubmit = (
+        await inA((tx) =>
+          matrixPlaces(tx, { contractorIds: [cp], typeCodes: ['soc'], today: TODAY, t }),
+        )
+      ).get(`${cp}|soc`)!;
+      expect(afterSubmit[0]!.report).toMatchObject({ status: 'submitted', overdue: false });
+      expect(mainRows.at(-1)!.status).toBe('not_required');
+      expect(afterSubmit[0]!.report!.id).toBe(lastSubmitted.id);
+      // Худший — у места (просрочен), а не у основного (сдан).
+      expect(placeWorstReport(afterSubmit)).toBe(afterSubmit[1]!.report);
+      // Приостановленный контрагент: срок прошёл, но «просрочен» нет.
+      await inA((tx) =>
+        tx.update(contractors).set({ serviceStatus: 'paused' }).where(eq(contractors.id, cp)),
+      );
+      const paused = (
+        await inA((tx) =>
+          matrixPlaces(tx, { contractorIds: [cp], typeCodes: ['soc'], today: TODAY, t }),
+        )
+      ).get(`${cp}|soc`)!;
+      expect(paused[1]!.report?.overdue).toBe(false);
+      await inA((tx) =>
+        tx.update(contractors).set({ serviceStatus: 'active' }).where(eq(contractors.id, cp)),
+      );
       // Закрытое в прошлом месяце место клетку не даёт.
       await inA((tx) =>
         tx

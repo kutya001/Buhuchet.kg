@@ -9,7 +9,7 @@ import {
   type ReportMatrix,
   type ReportMatrixPlace,
 } from '@buhuchet/shared';
-import { formatDateRu, type StatusTone } from '@buhuchet/domain';
+import { formatDateRu, placeWorstReport, type StatusTone } from '@buhuchet/domain';
 import {
   EmptyState,
   FloatingPanel,
@@ -462,9 +462,9 @@ function PlacesChip({
 }) {
   const t = useT();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const worst = matrixWorst(rows);
+  const worst = placeWorstReport(rows);
   const tone: StatusTone = !worst
-    ? 'gray'
+    ? 'faint'
     : worst.overdue
       ? 'red'
       : statusPillView(t, 'report', worst.status).tone;
@@ -561,23 +561,4 @@ function PlacesChip({
       ) : null}
     </>
   );
-}
-
-/** Худший отчёт строк (прототип `MX_PL_RANK`): просрочен, «Требует исправления», «К сдаче», «В работе», «Сдан». */
-function matrixWorst(rows: readonly ReportMatrixPlace[]) {
-  const rank = (r: ReportMatrixPlace['report']) =>
-    !r
-      ? 0
-      : r.overdue
-        ? 5
-        : r.status === 'needs_fix'
-          ? 4
-          : r.status === 'todo'
-            ? 3
-            : r.status === 'in_progress'
-              ? 2
-              : 1;
-  let worst: ReportMatrixPlace['report'] = null;
-  for (const x of rows) if (rank(x.report) > rank(worst)) worst = x.report;
-  return worst;
 }

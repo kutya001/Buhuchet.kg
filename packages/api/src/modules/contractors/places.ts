@@ -193,6 +193,8 @@ export function placePastHandler(deps: ApiDeps): RouteHandler<typeof placePastRo
   return async (c) => {
     const { id } = c.req.valid('param');
     const q = c.req.valid('query');
+    if (q.to && q.to < q.from)
+      apiFail(400, 'validation_failed', 'Месяц «по» раньше месяца «с»', { field: 'to' });
     const today = todayOf(deps);
     const t = await translateOf(deps);
     const types = [

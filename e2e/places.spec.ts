@@ -163,16 +163,19 @@ test.describe('Доработки 11.12.2026: места учёта у конт�
     });
     expect(added.status(), await added.text()).toBe(200);
     const { placeId } = (await added.json()) as { placeId: string };
-    expect((await placeRows(page, cp.inn)).some((x) => x.startsWith(`soc ${m3}`))).toBe(false);
 
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    expect((await placeRows(page, cp.inn)).some((x) => x.startsWith(`soc ${m3}`))).toBe(false);
     const card = await openCard(page, word, cp.id, name);
     await card.locator(`[data-cp-place-edit="${placeId}"]`).click();
     const dialog = page.getByRole('dialog', { name: 'Место учёта', exact: true });
     await expect(dialog.locator('[data-cp-place-dialog]')).toBeVisible();
     await expect(dialog.locator('[data-cp-place-past]')).toHaveCount(0);
     const past = page.waitForResponse(
-      (r) => new URL(r.url()).pathname === `/api/contractors/${cp.id}/places/past` && r.ok(),
+      (r) =>
+        new URL(r.url()).pathname === `/api/contractors/${cp.id}/places/past` &&
+        new URL(r.url()).searchParams.get('from') === m3 &&
+        r.ok(),
     );
     await dialog.locator('[data-cp-place-from]').fill(m3);
     await dialog.locator('[data-cp-place-from]').blur();

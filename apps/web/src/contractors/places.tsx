@@ -153,10 +153,12 @@ export function PlaceDialog({
   const [errors, setErrors] = useState<Errors>({});
   // «Прошлые периоды» (П3; прототип v210 `plPastBox`): что создаст галочка при этих «с», «по» и видах.
   const pastKey = { from: d.from, to: d.to, types: [...d.types].sort().join(',') };
+  // Неверные «с» и «по» — блока нет (прототип пересчитывает `plPastBox` и прячет его), а не прежний список.
+  const pastOn = open && !!d.from && !(d.to && d.to < d.from) && d.types.length > 0;
   const pastItems =
     useQuery({
       queryKey: ['contractors', 'place-past', c.id, place?.id ?? null, pastKey],
-      enabled: open && !!d.from && !(d.to && d.to < d.from) && d.types.length > 0,
+      enabled: pastOn,
       placeholderData: keepPreviousData,
       queryFn: async () => {
         const res = await api.api.contractors[':id'].places.past.$get({
@@ -172,7 +174,7 @@ export function PlaceDialog({
         return ContractorPlacePast.parse(await res.json()).items;
       },
     }).data ?? [];
-  const pastShown = d.types.length > 0 && pastItems.length > 0;
+  const pastShown = pastOn && pastItems.length > 0;
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const today = bishkekDate(new Date()).slice(0, 7);
