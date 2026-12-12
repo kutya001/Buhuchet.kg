@@ -2,7 +2,15 @@ import { REPORT_PERIODS, type ReportStatus } from '@buhuchet/domain';
 import { inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../client';
-import { assignments, reports, reportTaxLines, reportTypes, statusHistory } from '../schema';
+import {
+  assignments,
+  contractorPlaces,
+  reports,
+  reportTaxLines,
+  reportTypes,
+  statusHistory,
+  taxOffices,
+} from '../schema';
 import type { DemoIdOf } from './demo';
 
 const Stamp = z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
@@ -68,7 +76,7 @@ const DemoReport = z.object({
   fixWhy: z.string().optional(),
   fixBy: z.string().optional(),
   fixAt: Stamp.optional(),
-  /** Место учёта (прототип v208 `r.pl`): отчёт дополнительного места; наполнение читает его с этапа 0 пакета мест (п. О-190). */
+  /** Место учёта (прототип v208 `r.pl`): отчёт дополнительного места. */
   pl: z.string().optional(),
   /** Строки суммы по ставкам (прототип r.lines): выручка и налог в сомах. */
   lines: z
@@ -88,9 +96,30 @@ const DemoReport = z.object({
   _ua: Stamp,
 });
 
+/** Место учёта контрагента в demoDB.json (`contractors[].places`, прототип v208). */
+const DemoPlace = z.object({
+  id: z.string().min(1),
+  /** Код ГНС («004») или ключ УГНС. */
+  ugns: z.string().min(1),
+  name: z.string().default(''),
+  from: z.string().regex(/^\d{4}-\d{2}$/),
+  to: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/)
+    .nullable()
+    .default(null),
+  types: z.array(z.string()).default([]),
+  _ca: Stamp,
+  _ua: Stamp,
+});
+
 const DemoFile = z.object({
   contractors: z.array(
-    z.object({ id: z.number().int(), assign: z.array(DemoAssignment).default([]) }),
+    z.object({
+      id: z.number().int(),
+      assign: z.array(DemoAssignment).default([]),
+      places: z.array(DemoPlace).default([]),
+    }),
   ),
   reports: z.array(DemoReport).default([]),
 });
@@ -107,9 +136,7 @@ export async function seedDemoReports(
   file: unknown,
   ids: { orgId: string; demoId: DemoIdOf; employees: readonly string[] },
 ): Promise<number> {
-  const parsed = DemoFile.parse(file);
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-190 — отчёты дополнительных мест учёта наполнение пишет с этапа 0 пакета мест.
-  const demo = { ...parsed, reports: parsed.reports.filter((r) => r.pl === undefined) };
+  const demo = DemoFile.parse(file);
   const { orgId, demoId } = ids;
   const user = (protoId: string | null | undefined) =>
     protoId && ids.employees.includes(protoId) ? demoId('user', protoId) : null;
@@ -141,6 +168,35 @@ export async function seedDemoReports(
   if (assignmentRows.length) {
     await db.insert(assignments).values(assignmentRows).onConflictDoNothing();
   }
+  // Места учёта (доработки 11.12.2026, места учёта): УГНС — кодом ГНС или ключом, как у контрагента.
+  const offices = await db
+    .select({ code: taxOffices.code, gnsCode: taxOffices.gnsCode })
+    .from(taxOffices);
+  const officeOf = (ugns: string) =>
+    offices.find((o) => o.gnsCode === ugns || o.code === ugns)?.code ?? null;
+  const placeId = (cp: number, pl: string) => demoId('place', `${cp}:${pl}`);
+  const placeRows = demo.contractors.flatMap((c) =>
+    c.places.flatMap((p) => {
+      const office = officeOf(p.ugns);
+      if (!office) throw new Error(`demoDB.json: нет УГНС «${p.ugns}» у места ${c.id}:${p.id}`);
+      return [
+        {
+          id: placeId(c.id, p.id),
+          orgId,
+          contractorId: demoId('contractor', String(c.id)),
+          taxOfficeCode: office,
+          name: p.name,
+          fromMonth: `${p.from}-01`,
+          toMonth: p.to ? `${p.to}-01` : null,
+          reportTypes: p.types,
+          createdAt: stampOf(p._ca),
+          updatedAt: stampOf(p._ua),
+        },
+      ];
+    }),
+  );
+  if (placeRows.length) await db.insert(contractorPlaces).values(placeRows).onConflictDoNothing();
+
   if (demo.reports.length === 0) return 0;
 
   const codes = [...new Set(demo.reports.map((r) => r.t))];
@@ -184,6 +240,7 @@ export async function seedDemoReports(
       amount: r.sum === null ? null : Math.round(r.sum * 100),
       amountAuto: r.auto,
       responsibleEmployeeId: employee(r.resp),
+      placeId: r.pl ? placeId(r.cp, r.pl) : null,
       createdBy: null,
       updatedBy: user(r._ub),
       createdAt: stampOf(r._ca),

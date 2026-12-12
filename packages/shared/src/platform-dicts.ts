@@ -8,6 +8,7 @@ import {
   PICK_GROUPS,
   REGIME_KINDS,
   REPORT_ACTS,
+  BY_PLACE_VALUES,
   REPORT_KINDS,
   REPORT_PERIODS,
 } from '@buhuchet/domain';
@@ -128,6 +129,7 @@ export const ReportType = z.object({
   oneOff: z.boolean(),
   eventLabel: z.string(),
   periodPerAssignment: z.boolean(),
+  byPlace: z.enum(BY_PLACE_VALUES),
   act: z.enum(REPORT_ACTS),
   payments: z.array(z.object({ name: z.string(), authority: z.string(), kbk: z.string() })),
   kind: z.enum(REPORT_KINDS),

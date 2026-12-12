@@ -1,4 +1,5 @@
 import type {
+  ByPlace,
   BikEntry,
   AuthorityContact,
   BankKind,
@@ -248,6 +249,8 @@ export interface ReportTypeRecord {
   oneOff: boolean;
   eventLabel: string;
   periodPerAssignment: boolean;
+  /** «Сдаётся по месту учёта» (доработки 11.12.2026, места учёта, П2). */
+  byPlace: ByPlace;
   act: ReportAct;
   payments: ReportPayment[];
   kind: ReportKind;
@@ -313,6 +316,7 @@ export async function listReportTypes(
       oneOff: reportTypes.oneOff,
       eventLabel: reportTypes.eventLabel,
       periodPerAssignment: reportTypes.periodPerAssignment,
+      byPlace: sql<ByPlace>`${reportTypes.byPlace}`,
       act: reportTypes.act,
       payments: reportTypes.payments,
       kind: reportTypes.kind,

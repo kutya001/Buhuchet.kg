@@ -5,6 +5,7 @@ import {
   BENEFIT_EFFECTS,
   BENEFIT_KINDS,
   BIZ_SIZES,
+  BY_PLACE_VALUES,
   CALENDAR_DAY_KINDS,
   DECLARATION_FOR,
   DUE_FROM,
@@ -212,6 +213,11 @@ export const reportTypes = pgTable(
     eventLabel: text('event_label').notNull().default(''),
     /** Периодичность и срок задаются в назначении контрагенту (как у внутренней отчётности). */
     periodPerAssignment: boolean('period_per_assignment').notNull().default(false),
+    /**
+     * «Сдаётся по месту учёта» (доработки 11.12.2026, места учёта, П2; прототип v208 `byPlace`): '' — только по
+     * основному УГНС, 'yes' — по каждому месту учёта, 'opt' — по выбору в окне места.
+     */
+    byPlace: text('by_place').notNull().default(''),
     act: text('act', { enum: REPORT_ACTS }).notNull(),
     payments: jsonb('payments').$type<ReportPayment[]>().notNull().default([]),
     kind: text('kind', { enum: REPORT_KINDS }).notNull(),
@@ -252,6 +258,7 @@ export const reportTypes = pgTable(
     check('report_types_kind_check', oneOf(t.kind, REPORT_KINDS)),
     check('report_types_payer_check', oneOf(t.payer, PAYER_KINDS)),
     check('report_types_pick_group_check', oneOf(t.pickGroup, PICK_GROUPS)),
+    check('report_types_by_place_check', oneOf(t.byPlace, BY_PLACE_VALUES)),
     check('report_types_biz_sizes_check', allOf(t.bizSizes, BIZ_SIZES)),
     check(
       'report_types_rule_check',

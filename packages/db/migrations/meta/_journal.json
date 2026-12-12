@@ -1415,6 +1415,13 @@
       "when": 1797011463567,
       "tag": "0201_dashboard_link_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1797026660144,
+      "tag": "0202_contractor_places",
+      "breakpoints": true
     }
   ]
 }

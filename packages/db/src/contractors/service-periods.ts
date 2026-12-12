@@ -55,10 +55,15 @@ export async function servicePeriodsOf(
   return out;
 }
 
-/** Месяцы «Без обслуживания» контрагентов по порядку (доработки 10.12.2026, блок 3). */
+/**
+ * Месяцы «Без обслуживания» контрагентов по порядку (доработки 10.12.2026, блок 3). `forReports` — только те, за
+ * которые отчёты не создаются: у отметки снята галочка «Не создавать отчёты за этот месяц» — месяц для отчётов
+ * обычный (доработки 11.12.2026, отчёты месяца без обслуживания, П2, П5; прототип v209 `feeOffNoRep`).
+ */
 export async function feeOffMonthsOf(
   tx: Tx,
   contractorIds: readonly string[],
+  options: { forReports?: boolean } = {},
 ): Promise<Map<string, YearMonth[]>> {
   const out = new Map<string, YearMonth[]>(contractorIds.map((id) => [id, []]));
   const ids = [...new Set(contractorIds)];
@@ -70,6 +75,7 @@ export async function feeOffMonthsOf(
         and(
           inArray(contractorFeeMonths.contractorId, ids.slice(i, i + 10_000)),
           eq(contractorFeeMonths.kind, 'off'),
+          options.forReports ? eq(contractorFeeMonths.withReports, false) : undefined,
         ),
       )
       .orderBy(asc(contractorFeeMonths.contractorId), asc(contractorFeeMonths.month));
@@ -89,7 +95,7 @@ export async function reportPeriodsOf(
 ): Promise<Map<string, ServicePeriodRow[]>> {
   const [periods, off] = await Promise.all([
     servicePeriodsOf(tx, contractorIds),
-    feeOffMonthsOf(tx, contractorIds),
+    feeOffMonthsOf(tx, contractorIds, { forReports: true }),
   ]);
   return new Map(
     [...periods].map(([id, list]) => [id, periodsWithoutOff(list, off.get(id) ?? [])]),

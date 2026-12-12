@@ -36,6 +36,7 @@ export const PLATFORM_DICTS_IO_TEXTS = {
   'pdicts.io.col.payer': { ru: 'Для кого', section: S },
   'pdicts.io.col.shift': { ru: 'Переносить срок', section: S },
   'pdicts.io.col.group': { ru: 'Группа подбора', section: S },
+  'pdicts.io.col.by_place': { ru: 'По каждому месту учёта', section: S },
   'pdicts.io.col.bases': { ru: 'Основания', section: S },
   'pdicts.io.col.biz': { ru: 'Размер бизнеса', section: S },
   'pdicts.io.col.not_en': { ru: 'Не для ставок ЕН', section: S },

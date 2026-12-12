@@ -3,6 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
 import {
+  BY_PLACE_VALUES,
   BIZ_SIZES,
   formatDateRu,
   NEW_REPORT_TYPE,
@@ -89,6 +90,7 @@ function formOf(x: AdminDictValue | null): Form {
     shortName: d.shortName ?? '',
     formCode: d.formCode ?? '',
     authorityCode: d.authorityCode ?? '',
+    byPlace: d.byPlace ?? '',
     period: d.period ?? n.period,
     dueFrom: d.dueFrom ?? n.dueFrom,
     dueDay: num(dueDay),
@@ -537,6 +539,28 @@ export function TypeDialog({
                 {organOptions.map((x) => (
                   <option key={x.code} value={x.code}>
                     {x.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          {/* Доработки 11.12.2026, места учёта, П9 (прототип v208 `te-bypl`): на всю ширину, после органа. */}
+          <Field
+            id={`${id}-byPlace`}
+            label={t('pdicts.type.by_place')}
+            hint={t('pdicts.type.by_place_hint')}
+            full
+          >
+            {(c) => (
+              <select
+                {...c}
+                {...register('byPlace')}
+                data-type-by-place=""
+                className={`${inputClass()} cursor-pointer`}
+              >
+                {BY_PLACE_VALUES.map((v) => (
+                  <option key={v} value={v}>
+                    {t(`pdicts.type.by_place.${v || 'none'}`)}
                   </option>
                 ))}
               </select>

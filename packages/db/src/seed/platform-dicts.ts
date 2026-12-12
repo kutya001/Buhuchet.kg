@@ -302,7 +302,7 @@ const ReportTypeSchema = z
     oneOff: z.boolean().default(false),
     /**
      * «Сдаётся по месту учёта» (доработки 11.12.2026, места учёта, П2; прототип v208 `byPlace`): 'yes' — по каждому
-     * месту, 'opt' — по выбору в окне места. До этапа 0 пакета столбца нет — значение не пишется (п. О-190).
+     * месту, 'opt' — по выбору в окне места.
      */
     byPlace: z.enum(['yes', 'opt']).optional(),
     evLabel: z.string().default(''),
@@ -668,6 +668,7 @@ export function platformDictRows(refDB: unknown) {
     oneOff: t.oneOff,
     eventLabel: t.evLabel,
     periodPerAssignment: t.perAssign,
+    byPlace: t.byPlace ?? '',
     act: t.act,
     payments: t.pays.map((p) => ({
       name: p.n,

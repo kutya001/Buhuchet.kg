@@ -496,9 +496,15 @@ describe.skipIf(!databaseAvailable())('Админка → «Справочник
       payAfter: 1,
       bases: ['emissions'],
       source: 'stat.gov.kg/forms',
+      byPlace: 'opt',
     });
     expect(res.status, await res.clone().text()).toBe(201);
     const created = AdminDictValue.parse(await res.json());
+    // «Сдаётся по месту учёта» (доработки 11.12.2026, места учёта, П2) сохраняется; чужое значение — 400.
+    expect(created.data).toMatchObject({ byPlace: 'opt' });
+    expect(
+      (await send('POST', `${P}/types`, { ...base, shortName: 'Ещё', byPlace: 'all' })).status,
+    ).toBe(400);
     // Не переданные поля — как у нового вида; «Источник» — адрес с протоколом.
     expect(created).toMatchObject({
       code: expect.stringMatching(/^type-[0-9a-f]{8}$/),

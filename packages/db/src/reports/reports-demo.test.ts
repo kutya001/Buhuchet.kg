@@ -33,7 +33,23 @@ describe.skipIf(!databaseAvailable())('Назначения и отчёты де
   });
 
   it('все назначения и отчёты со сроками, сдачей, подтверждением и суммой', async () => {
-    expect(await count()).toMatchObject({ assignments: 172, reports: 542 });
+    expect(await count()).toMatchObject({ assignments: 172, reports: 548 });
+    // Место учёта ОсОО «Бишкек Стройсервис» (прототип v208, место pl1, 004): 6 отчётов рядом с отчётами основного
+    // места тех же видов и периодов (доработки 11.12.2026, места учёта, П3).
+    const placed = await db.admin.db
+      .select({ id: reports.id, place: reports.placeId, type: reports.reportTypeCode })
+      .from(reports)
+      .where(eq(reports.contractorId, demoId('contractor', '2')));
+    const pl1 = demoId('place', '2:pl1');
+    expect(placed.filter((r) => r.place === pl1)).toHaveLength(6);
+    expect(placed.find((r) => r.id === demoId('report', '544'))).toMatchObject({
+      place: pl1,
+      type: 'soc',
+    });
+    expect(placed.find((r) => r.id === demoId('report', '38'))).toMatchObject({
+      place: null,
+      type: 'soc',
+    });
 
     const [first] = await db.admin.db
       .select()

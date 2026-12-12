@@ -17,6 +17,7 @@ import {
   shiftPeriod,
   periodInAssignment,
   periodsDue,
+  placesForPeriod,
   periodStartOf,
   productionCalendar,
   RecordChangedError,
@@ -59,6 +60,7 @@ import { alias, type PgInsertValue } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
 import { productionCalendarEntries } from '../platform-dicts/platform-dicts';
+import { placesOf, type ContractorPlaceRow } from '../contractors/contractor-places';
 import { reportPeriodsOf } from '../contractors/service-periods';
 import {
   assignments,
@@ -88,7 +90,7 @@ import {
  * Модуль «Отчеты для сдачи»: назначения отчётов контрагентам и отчёты к сдаче организации из контекста
  * `withOrgContext` (RLS). Сроки считает `@buhuchet/domain` (`effectiveRule`, `reportDue`,
  * `periodsDue`); здесь — что прочитать и что записать. Отчёты создаются только недостающие (ключ
- * «контрагент + вид + период + дата события + версия», `reports_period_key`), поэтому задача по
+ * «контрагент + вид + период + дата события + версия + место учёта», `reports_period_key`), поэтому задача по
  * расписанию и повтор действия безопасны. История назначений — в `audit_log` (entity `assignment`,
  * с `contractor_id`), смены статуса — в «Истории статусов».
  */
@@ -332,6 +334,8 @@ function reportValues(
     assignmentId: string | null;
     responsibleEmployeeId: string | null;
     fixedAmount: number | null;
+    /** Место учёта (доработки 11.12.2026): пусто — основное. */
+    placeId?: string | null;
   },
 ): PgInsertValue<typeof reports> {
   const ref = { period: rule.period, start };
@@ -350,9 +354,28 @@ function reportValues(
     amount: auto ? base.fixedAmount : null,
     amountAuto: auto,
     responsibleEmployeeId: base.responsibleEmployeeId,
+    placeId: base.placeId ?? null,
     createdBy: sql`app.current_user_id()`,
     updatedBy: sql`app.current_user_id()`,
   };
+}
+
+/**
+ * Основное место и места учёта, где вид сдаётся за период (доработки 11.12.2026, места учёта, П3; прототип v208
+ * `assignTypes`: `[null, ...plsFor(c, t, p)]`): контрагент + вид + период + место = один отчёт.
+ */
+function placeIdsFor(
+  places: readonly ContractorPlaceRow[],
+  rule: EffectiveRule,
+  start: IsoDate,
+): (string | null)[] {
+  if (places.length === 0) return [null];
+  return [
+    null,
+    ...placesForPeriod(places, rule.code, start.slice(0, 7), lastMonth(rule.period, start)).map(
+      (p) => p.id,
+    ),
+  ];
 }
 
 /** Вставить отчёты, которых ещё нет; у новых — первая запись «Истории статусов». */
@@ -451,11 +474,12 @@ export async function createDueReports(
     .orderBy(asc(assignments.contractorId), asc(assignments.reportTypeCode));
   if (rows.length === 0) return 0;
   const contractorIds = [...new Set(rows.map((r) => r.a.contractorId))];
-  const [types, calendar, statuses, periods] = await Promise.all([
+  const [types, calendar, statuses, periods, places] = await Promise.all([
     reportTypeInfos(tx, [...new Set(rows.map((r) => r.a.reportTypeCode))]),
     options.calendar ?? calendarOf(tx),
     statusDueRules(tx, contractorIds, today),
     reportPeriodsOf(tx, contractorIds),
+    placesOf(tx, contractorIds),
   ]);
   const values = rows.flatMap(({ a, contractorResponsible }) => {
     const rule = assignmentRule(
@@ -464,16 +488,20 @@ export async function createDueReports(
       statuses.get(ruleKey(a.contractorId, a.reportTypeCode)) ?? null,
     );
     const served = periods.get(a.contractorId)!;
+    const own = places.get(a.contractorId) ?? [];
     // ОТКЛОНЕНИЕ: docs/deviations.md#В-12 — прототип создаёт отчёты и за месяцы паузы, сразу «Не требуется».
     return periodsDue(rule, { today, from: a.fromMonth, until: a.untilMonth }, calendar)
       .filter((start) => servedWithin(served, start.slice(0, 7), lastMonth(rule.period, start)))
-      .map((start) =>
-        reportValues(rule, start, calendar, {
-          contractorId: a.contractorId,
-          assignmentId: a.id,
-          responsibleEmployeeId: a.responsibleEmployeeId ?? contractorResponsible,
-          fixedAmount: a.fixedAmount,
-        }),
+      .flatMap((start) =>
+        placeIdsFor(own, rule, start).map((placeId) =>
+          reportValues(rule, start, calendar, {
+            contractorId: a.contractorId,
+            assignmentId: a.id,
+            responsibleEmployeeId: a.responsibleEmployeeId ?? contractorResponsible,
+            fixedAmount: a.fixedAmount,
+            placeId,
+          }),
+        ),
       );
   });
   return (await insertMissing(tx, values)).length;
@@ -550,6 +578,8 @@ export async function calendarForecast(
         and(
           eq(reports.superseded, false),
           inArray(reports.contractorId, contractorIds),
+          // Прогноз — по основному месту (п. О-101): отчёты мест учёта его не закрывают.
+          isNull(reports.placeId),
           gte(reports.periodStart, sql`(${o.from}::date - interval '24 months')::date`),
         ),
       ),
@@ -615,11 +645,13 @@ export async function createMonthReports(
       ),
     );
   if (rows.length === 0) return 0;
-  const [types, calendar, statuses] = await Promise.all([
+  const [types, calendar, statuses, places] = await Promise.all([
     reportTypeInfos(tx, [...new Set(rows.map((r) => r.a.reportTypeCode))]),
     calendarOf(tx),
     statusDueRules(tx, [contractorId], today),
+    placesOf(tx, [contractorId]),
   ]);
+  const own = places.get(contractorId) ?? [];
   const values = rows.flatMap(({ a, contractorResponsible }) => {
     const rule = assignmentRule(
       types.get(a.reportTypeCode)!,
@@ -632,13 +664,16 @@ export async function createMonthReports(
         const picked = months.some((m) => start.slice(0, 7) <= m && m <= last);
         return picked && (!a.untilMonth || start <= a.untilMonth);
       })
-      .map((start) =>
-        reportValues(rule, start, calendar, {
-          contractorId,
-          assignmentId: a.id,
-          responsibleEmployeeId: a.responsibleEmployeeId ?? contractorResponsible,
-          fixedAmount: a.fixedAmount,
-        }),
+      .flatMap((start) =>
+        placeIdsFor(own, rule, start).map((placeId) =>
+          reportValues(rule, start, calendar, {
+            contractorId,
+            assignmentId: a.id,
+            responsibleEmployeeId: a.responsibleEmployeeId ?? contractorResponsible,
+            fixedAmount: a.fixedAmount,
+            placeId,
+          }),
+        ),
       );
   });
   return (await insertMissing(tx, values)).length;
@@ -1146,6 +1181,8 @@ export async function assignmentPeriods(
                 eq(reports.reportTypeCode, input.reportTypeCode),
                 inArray(reports.periodStart, starts),
                 isNull(reports.eventDate),
+                // Прошлые периоды — по основному месту (п. О-101).
+                isNull(reports.placeId),
               ),
             )
         ).map((r) => r.start),
@@ -2715,6 +2752,8 @@ export async function createRevision(
       periodStart: r.periodStart,
       eventDate: r.eventDate,
       act: r.act,
+      // Уточнённый — в пределах своего места учёта (доработки 11.12.2026, места учёта, П3).
+      placeId: r.placeId,
       revision: r.revision + 1,
       dueBase: base,
       dueDate: due,
