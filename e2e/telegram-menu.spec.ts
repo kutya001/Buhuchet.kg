@@ -190,8 +190,13 @@ test.describe('Доработки 13.11. Т5: меню команд бота', (
     await expect
       .poll(async () => (await botAnswers(request)).some((a) => a.id === pressId))
       .toBe(true);
-    await expect.poll(async () => (await botSent(request, chat)).length).toBeGreaterThan(before);
-    const card = (await botSent(request, chat)).at(-1)!;
+    // Карточка — среди новых сообщений чата, а не последнее: рядом может прийти и виджет «Отчёты на …» (№ 147).
+    const cardOf = async () =>
+      (await botSent(request, chat))
+        .slice(before)
+        .find((m) => m.text.includes(first) && m.text.includes('Ответственный: '));
+    await expect.poll(async () => !!(await cardOf())).toBe(true);
+    const card = (await cardOf())!;
     expect(card.text).toContain(first);
     expect(card.text).toContain('Ответственный: ');
     expect(card.text).toContain('обслуживается с 01.01.2026');
