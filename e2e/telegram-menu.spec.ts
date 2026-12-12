@@ -68,17 +68,39 @@ async function reportDue(
   return (await res.json()) as { id: string; dueDate: string };
 }
 
-/** Человек написал боту; ответ — новое сообщение чата (текст вместе с таблицами). */
+/**
+ * Человек написал боту; ответ — новое сообщение чата (текст вместе с таблицами), которое подходит
+ * под `reply`. Не последнее сообщение: в чат владельца в любой момент может прийти сообщение дня
+ * «Отчёты на …» — `/api/cron/tick` параллельных тестов (№ 147).
+ */
 async function ask(
   api: APIRequestContext,
   chat: number,
   message: { text: string; replyTo?: number },
+  reply: (m: BotSent) => boolean,
 ): Promise<BotSent> {
   const before = (await botSent(api, chat)).length;
   await sendToBot(api, chat, message);
-  await expect.poll(async () => (await botSent(api, chat)).length).toBeGreaterThan(before);
-  return (await botSent(api, chat)).at(-1)!;
+  const found = async () => (await botSent(api, chat)).slice(before).find(reply);
+  await expect
+    .poll(async () => !!(await found()), { message: `ответ бота на «${message.text}»` })
+    .toBe(true);
+  return (await found())!;
 }
+
+/** Какой ответ бота ждём: по заголовку ответа, а не по проверяемому содержимому. */
+const QUESTION = 'Напишите название или ИНН контрагента ответом на это сообщение.';
+const HINT = 'Команды бота — в меню и на кнопках под полем ввода.';
+const isToday = (m: BotSent) => m.text.startsWith('Сегодня, ') || m.text.startsWith('На сегодня, ');
+const isOverdue = (m: BotSent) =>
+  m.text.includes('Просрочено · ') || m.text.startsWith('Просроченного нет');
+const isWeek = (m: BotSent) => m.text.includes('🗓 Неделя ');
+const isQuestion = (m: BotSent) => m.text === QUESTION;
+const isFound = (m: BotSent) =>
+  m.text.includes('Слишком коротко.') ||
+  m.text.startsWith('Найдено контрагентов') ||
+  m.text.includes('Такого контрагента') ||
+  m.text.includes('Ответственный: ');
 
 /** Кнопки действий сообщения (без ссылки «Открыть»: она есть только у сайта по https). */
 const actions = (m: BotSent) =>
@@ -100,10 +122,10 @@ test.describe('Доработки 13.11. Т5: меню команд бота', (
       .poll(async () => (await botSent(request, chat)).find((m) => m.menu)?.menu)
       .toEqual(MENU);
     // Пока отчётов нет — ответы одной строкой; ответ на команду кнопки меню не убирает.
-    const empty = await ask(request, chat, { text: '/today' });
+    const empty = await ask(request, chat, { text: '/today' }, isToday);
     expect(empty.text).toContain('ничего нет');
     expect(empty.menu).toEqual(MENU);
-    expect((await ask(request, chat, { text: 'Просрочено' })).text).toContain(
+    expect((await ask(request, chat, { text: 'Просрочено' }, isOverdue)).text).toContain(
       'Просроченного нет: отчёты сданы и налоги оплачены в срок.',
     );
 
@@ -118,14 +140,14 @@ test.describe('Доработки 13.11. Т5: меню команд бота', (
 
     // «Просрочено»: команда и кнопка меню — одно и то же.
     for (const text of ['/overdue', 'Просрочено']) {
-      const overdue = await ask(request, chat, { text });
+      const overdue = await ask(request, chat, { text }, isOverdue);
       expect(overdue.text).toContain('Просрочено · 1');
       expect(overdue.text).toContain('Опоздавший');
       expect(overdue.text).toContain('1-Т');
       expect(overdue.text).not.toContain('Сегодняшний');
     }
 
-    const todayAnswer = await ask(request, chat, { text: 'Сегодня' });
+    const todayAnswer = await ask(request, chat, { text: 'Сегодня' }, isToday);
     if (dueToday) {
       expect(todayAnswer.text).toContain('Сегодня, ');
       expect(todayAnswer.text).toContain('Сдать 1 · оплатить 0');
@@ -136,14 +158,14 @@ test.describe('Доработки 13.11. Т5: меню команд бота', (
     }
 
     // «Неделя»: дни без названий контрагентов; просроченное — числом в подзаголовке.
-    const week = await ask(request, chat, { text: '/week' });
+    const week = await ask(request, chat, { text: '/week' }, isWeek);
     expect(week.text).toContain('🗓 Неделя ');
     expect(week.text).toContain('просрочено 1');
     if (dueToday) expect(week.text).toContain('Сдать 1 · оплатить 0 · просрочено 1');
 
     // Другой текст в привязанном чате — подсказка про меню, а не просьба привязать Telegram.
-    const hint = await ask(request, chat, { text: 'Привет' });
-    expect(hint.text).toBe('Команды бота — в меню и на кнопках под полем ввода.');
+    const hint = await ask(request, chat, { text: 'Привет' }, (m) => m.text === HINT);
+    expect(hint.text).toBe(HINT);
     expect(hint.menu).toEqual(MENU);
   });
 
@@ -167,19 +189,21 @@ test.describe('Доработки 13.11. Т5: меню команд бота', (
     await reportDue(request, origin, firstCp.id, addDays(bishkekToday(), -20));
 
     // Бот спрашивает название; под вопросом — «Отмена».
-    const question = await ask(request, chat, { text: 'Найти контрагента' });
-    expect(question.text).toBe('Напишите название или ИНН контрагента ответом на это сообщение.');
+    const question = await ask(request, chat, { text: 'Найти контрагента' }, isQuestion);
+    expect(question.text).toBe(QUESTION);
     expect((question.keyboard ?? []).flat().map((b) => b.text)).toEqual(['Отмена']);
 
     // Слишком короткий запрос — вопрос остаётся открытым.
-    const short = await ask(request, chat, { text: 'О', replyTo: question.messageId });
+    const short = await ask(request, chat, { text: 'О', replyTo: question.messageId }, isFound);
     expect(short.text).toContain('Слишком коротко.');
 
     // Часть названия без учёта регистра: два контрагента — кнопки с названиями.
-    const many = await ask(request, chat, {
-      text: mark.toUpperCase(),
-      replyTo: question.messageId,
-    });
+    const many = await ask(
+      request,
+      chat,
+      { text: mark.toUpperCase(), replyTo: question.messageId },
+      isFound,
+    );
     expect(many.text).toBe('Найдено контрагентов: 2. Выберите нужного.');
     expect((many.keyboard ?? []).flat().map((b) => b.text)).toEqual([first, second]);
     expect(actions(many)).toEqual([`cpCard:${firstCp.id}`, `cpCard:${secondCp.id}`]);
@@ -190,7 +214,7 @@ test.describe('Доработки 13.11. Т5: меню команд бота', (
     await expect
       .poll(async () => (await botAnswers(request)).some((a) => a.id === pressId))
       .toBe(true);
-    // Карточка — среди новых сообщений чата, а не последнее: рядом может прийти и виджет «Отчёты на …» (№ 147).
+    // Карточка — среди новых сообщений чата, а не последнее: рядом может прийти сообщение дня «Отчёты на …» (№ 147).
     const cardOf = async () =>
       (await botSent(request, chat))
         .slice(before)
@@ -208,8 +232,8 @@ test.describe('Доработки 13.11. Т5: меню команд бота', (
     ).toEqual([`cpCard:${firstCp.id}`, `cpCard:${secondCp.id}`]);
 
     // Полное название — сразу карточка, без выбора.
-    const again = await ask(request, chat, { text: '/find' });
-    const exact = await ask(request, chat, { text: second, replyTo: again.messageId });
+    const again = await ask(request, chat, { text: '/find' }, isQuestion);
+    const exact = await ask(request, chat, { text: second, replyTo: again.messageId }, isFound);
     expect(exact.text).toContain(second);
     expect(exact.text).toContain('Просроченных отчётов и отчётов со сроком в этом месяце нет.');
 
@@ -244,9 +268,16 @@ test.describe('Доработки 13.11. Т5: меню команд бота', (
     expect(changed.status(), await changed.text()).toBe(200);
     const staffChat = uniqueChat();
     await linkTelegram(staff, origin, staffChat);
-    expect((await ask(staff, staffChat, { text: '/overdue' })).text).toContain('Просроченного нет');
-    const staffQuestion = await ask(staff, staffChat, { text: '/find' });
-    const none = await ask(staff, staffChat, { text: mark, replyTo: staffQuestion.messageId });
+    expect((await ask(staff, staffChat, { text: '/overdue' }, isOverdue)).text).toContain(
+      'Просроченного нет',
+    );
+    const staffQuestion = await ask(staff, staffChat, { text: '/find' }, isQuestion);
+    const none = await ask(
+      staff,
+      staffChat,
+      { text: mark, replyTo: staffQuestion.messageId },
+      isFound,
+    );
     expect(none.text).toContain('Такого контрагента среди ваших нет.');
     // Кнопка чужой карточки из чата владельца в чате бухгалтера не работает: сообщение не его.
     const foreign = await pressBotButton(staff, staffChat, many.messageId, `cpCard:${firstCp.id}`);
@@ -258,7 +289,9 @@ test.describe('Доработки 13.11. Т5: меню команд бота', (
 
     // Чат без привязки: команда не выполняется, бот просит привязать Telegram и убирает кнопки меню.
     const stranger = uniqueChat();
-    const refused = await ask(request, stranger, { text: '/today' });
+    const refused = await ask(request, stranger, { text: '/today' }, (m) =>
+      m.text.includes('Это бот Buhuchet.kg.'),
+    );
     expect(refused.text).toContain('Это бот Buhuchet.kg. Чтобы получать напоминания');
     expect(refused.menu).toEqual([]);
   });
