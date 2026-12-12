@@ -206,6 +206,9 @@ test.describe('Доработки 11.12.2026: места учёта у конт�
     await expect(page.locator('[data-matrix]')).toBeVisible();
     await openSearch(page);
     await page.getByRole('searchbox').first().fill(word);
+    // Поиск применяется после ввода и перерисовывает сетку: окно по районам открываем уже в отфильтрованной
+    // (иначе перерисовка закрывает его, docs/typical-mistakes.md № 148).
+    await expect(page.locator('[data-matrix-cp]')).toHaveCount(1);
     const row = page.locator(`[data-matrix-cp="${cp.id}"]`);
     const chip = row.locator('[data-matrix-places="soc"]');
     await expect(chip).toHaveText('2');
