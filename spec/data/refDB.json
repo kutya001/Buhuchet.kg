@@ -31183,10 +31183,44 @@
   },
   {
    "id": "v210",
-   "t": "Версия 210: план",
+   "t": "Версия 210: места учёта — «Кто что сдаёт» по районам, прошлые периоды места, район в Витрине",
    "type": "Обновление",
    "ver": "210",
-   "date": "2026-12-11",
+   "date": "2026-12-12",
+   "short": "В «Кто что сдаёт» рядом с галочкой — число отчётов по районам и их худший статус. В окне места учёта — «Создать отчёты и за прошлые периоды». В Витрине — столбец «Место учёта (УГНС)».",
+   "md": "## Что нового\n- **«Кто что сдаёт» по районам:** если вид сдаётся и по дополнительному месту учёта, рядом с галочкой — число отчётов по районам. Цвет — по худшему статусу: красный, если хоть один просрочен. Нажмите на число — список по районам: основное УГНС и каждое место, период, срок и статус; строка открывает отчёт.\n- **Прошлые периоды места учёта:** в окне места — блок «Прошлые периоды». Если подразделение работает раньше, чем его завели в программе, укажите «С месяца» — появится «Создать отчёты и за прошлые периоды: N» со списком. Отметьте — при сохранении отчёты этого места создадутся и за прошлые периоды (не глубже, чем в окне «С какого периода»: 12 месяцев, 4 квартала).\n- **Витрина:** в шаблонах «Отчёты к сдаче» и «Просроченные отчёты» — столбец «Место учёта (УГНС)»: УГНС места у отчётов дополнительного места, основное — у остальных.",
+   "status": "Опубликовано",
+   "aud": "all",
+   "off": false,
+   "pin": false,
+   "login": true,
+   "link": {
+    "k": "mod",
+    "id": "reports"
+   },
+   "hist": [
+    {
+     "at": "2026-12-11 18:30",
+     "to": "Черновик",
+     "who": "admin"
+    },
+    {
+     "at": "2026-12-12 11:30",
+     "to": "Опубликовано",
+     "who": "admin"
+    }
+   ],
+   "_ub": "admin",
+   "_cb": "admin",
+   "_ua": "2026-12-12 11:30",
+   "_ca": "2026-12-11 18:30"
+  },
+  {
+   "id": "v211",
+   "t": "Версия 211: план",
+   "type": "Обновление",
+   "ver": "211",
+   "date": "2026-12-12",
    "short": "Черновик: текст готовится.",
    "md": "## Что нового\n- Черновик: текст готовится",
    "status": "Черновик",
@@ -31197,15 +31231,15 @@
    "link": null,
    "hist": [
     {
-     "at": "2026-12-11 18:30",
+     "at": "2026-12-12 11:30",
      "to": "Черновик",
      "who": "admin"
     }
    ],
    "_ub": "admin",
    "_cb": "admin",
-   "_ua": "2026-12-11 18:30",
-   "_ca": "2026-12-11 18:30"
+   "_ua": "2026-12-12 11:30",
+   "_ca": "2026-12-12 11:30"
   }
  ],
  "videos": [
@@ -41734,6 +41768,12 @@
      "total": false
     },
     {
+     "k": "place",
+     "label": "Место учёта (УГНС)",
+     "type": "text",
+     "total": false
+    },
+    {
      "k": "period",
      "label": "Период",
      "type": "text",
@@ -41770,7 +41810,7 @@
      "total": false
     }
    ],
-   "sql": "SELECT c.id AS contractor_id, c.name AS cp, t.short_name AS rep, r.period,\n       r.due_date AS due,\n       CASE r.status WHEN 'todo' THEN 'К сдаче' WHEN 'in_progress' THEN 'В работе' WHEN 'submitted' THEN 'Сдан'\n                     WHEN 'needs_fix' THEN 'Требует исправления' ELSE 'Не требуется' END AS status,\n       r.amount AS sum, r.paid, e.short_name AS resp\nFROM reports r\nJOIN contractors c ON c.id = r.contractor_id\nJOIN report_types t ON t.code = r.report_type_code\nLEFT JOIN employees e ON e.id = r.responsible_employee_id\nWHERE NOT r.superseded\n  AND r.due_date BETWEEN :date_from AND :date_to\n  AND (:status IS NULL OR r.status = :status)\nORDER BY r.due_date, c.name",
+   "sql": "SELECT c.id AS contractor_id, c.name AS cp, t.short_name AS rep,\n       COALESCE(pl.tax_office_code, c.tax_office_code) AS place, r.period,\n       r.due_date AS due,\n       CASE r.status WHEN 'todo' THEN 'К сдаче' WHEN 'in_progress' THEN 'В работе' WHEN 'submitted' THEN 'Сдан'\n                     WHEN 'needs_fix' THEN 'Требует исправления' ELSE 'Не требуется' END AS status,\n       r.amount AS sum, r.paid, e.short_name AS resp\nFROM reports r\nJOIN contractors c ON c.id = r.contractor_id\nJOIN report_types t ON t.code = r.report_type_code\nLEFT JOIN contractor_places pl ON pl.id = r.place_id\nLEFT JOIN employees e ON e.id = r.responsible_employee_id\nWHERE NOT r.superseded\n  AND r.due_date BETWEEN :date_from AND :date_to\n  AND (:status IS NULL OR r.status = :status)\nORDER BY r.due_date, c.name",
    "id": "dt02",
    "state": "Опубликован",
    "access": "all",
@@ -41787,6 +41827,11 @@
      "at": "2026-12-11 12:00",
      "who": "admin",
      "what": "Дашборд опубликован: версия 1"
+    },
+    {
+     "at": "2026-12-12 10:30",
+     "who": "system",
+     "what": "Столбец «Место учёта (УГНС)» (доработки 11.12.2026, места учёта, П8)"
     }
    ],
    "_cb": "system",
@@ -42079,6 +42124,12 @@
      "total": false
     },
     {
+     "k": "place",
+     "label": "Место учёта (УГНС)",
+     "type": "text",
+     "total": false
+    },
+    {
      "k": "period",
      "label": "Период",
      "type": "text",
@@ -42109,7 +42160,7 @@
      "total": false
     }
    ],
-   "sql": "SELECT c.id AS contractor_id, c.name AS cp, t.short_name AS rep, r.period,\n       r.due_date AS due, :date - r.due_date AS days,\n       CASE r.status WHEN 'todo' THEN 'К сдаче' WHEN 'in_progress' THEN 'В работе' WHEN 'submitted' THEN 'Сдан'\n                     WHEN 'needs_fix' THEN 'Требует исправления' ELSE 'Не требуется' END AS status,\n       e.short_name AS resp\nFROM reports r\nJOIN contractors c ON c.id = r.contractor_id\nJOIN report_types t ON t.code = r.report_type_code\nLEFT JOIN employees e ON e.id = r.responsible_employee_id\nWHERE NOT r.superseded\n  AND r.status IN ('todo', 'in_progress', 'needs_fix')\n  AND r.due_date < :date\nORDER BY r.due_date, c.name",
+   "sql": "SELECT c.id AS contractor_id, c.name AS cp, t.short_name AS rep,\n       COALESCE(pl.tax_office_code, c.tax_office_code) AS place, r.period,\n       r.due_date AS due, :date - r.due_date AS days,\n       CASE r.status WHEN 'todo' THEN 'К сдаче' WHEN 'in_progress' THEN 'В работе' WHEN 'submitted' THEN 'Сдан'\n                     WHEN 'needs_fix' THEN 'Требует исправления' ELSE 'Не требуется' END AS status,\n       e.short_name AS resp\nFROM reports r\nJOIN contractors c ON c.id = r.contractor_id\nJOIN report_types t ON t.code = r.report_type_code\nLEFT JOIN contractor_places pl ON pl.id = r.place_id\nLEFT JOIN employees e ON e.id = r.responsible_employee_id\nWHERE NOT r.superseded\n  AND r.status IN ('todo', 'in_progress', 'needs_fix')\n  AND r.due_date < :date\nORDER BY r.due_date, c.name",
    "id": "dt03",
    "state": "Опубликован",
    "access": "all",
@@ -42126,6 +42177,11 @@
      "at": "2026-12-11 12:00",
      "who": "admin",
      "what": "Дашборд опубликован: версия 1"
+    },
+    {
+     "at": "2026-12-12 10:30",
+     "who": "system",
+     "what": "Столбец «Место учёта (УГНС)» (доработки 11.12.2026, места учёта, П8)"
     }
    ],
    "_cb": "system",

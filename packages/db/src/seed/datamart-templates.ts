@@ -25,6 +25,15 @@ const PERIOD = `CASE
 /** Вид отчёта коротко (прототип `dmRepN`: короткое название, иначе код). */
 const REPORT_NAME = `coalesce(nullif(t.short_name, ''), r.report_type_code)`;
 
+/**
+ * «Место учёта (УГНС)» отчёта (доработки 11.12.2026, места учёта, П8; прототип v210 `dmPlUg`): УГНС места у отчёта
+ * дополнительного места, иначе основное УГНС контрагента — «002 · Ленинский р-н, Бишкек»; без УГНС — пусто, как
+ * в прототипе. Нужны `r` и `c`.
+ */
+const PLACE = `coalesce((SELECT coalesce(o.gns_code || ' · ', '') || o.short_name
+          FROM tax_offices o
+          WHERE o.code = coalesce((SELECT p.tax_office_code FROM contractor_places p WHERE p.id = r.place_id), c.tax_office_code)), '')`;
+
 /** Отчёт не сдан (прототип `dmOpen`: не «Сдан» и не «Не требуется»). */
 const OPEN = `r.status NOT IN ('submitted', 'not_required')`;
 
@@ -115,8 +124,9 @@ LEFT JOIN ui_texts s ON s.lang = 'ru' AND s.key = 'status.service.' || c.service
 WHERE c.service_status <> 'archived'
 ORDER BY c.name, c.id`,
 
-  // Прототип: `DM_RUN['reports-due']` — срок в периоде, статус по выбору; сумма и оплачено — пусто как 0.
+  // Прототип: `DM_RUN['reports-due']` — срок в периоде, статус по выбору; сумма и оплачено — пусто как 0; место учёта — v210.
   'reports-due': `SELECT c.id AS contractor_id, c.name AS cp, ${REPORT_NAME} AS rep,
+       ${PLACE} AS place,
        ${PERIOD} AS period,
        r.due_date AS due, coalesce(s.text, r.status) AS status,
        coalesce(r.amount, 0) AS sum, coalesce(r.paid, 0) AS paid, e.short_name AS resp
@@ -130,8 +140,9 @@ WHERE NOT r.superseded
   AND (:status IS NULL OR r.status = :status)
 ORDER BY r.due_date, c.name, r.id`,
 
-  // Прототип: `DM_RUN['reports-overdue']` — не сданные со сроком раньше даты.
+  // Прототип: `DM_RUN['reports-overdue']` — не сданные со сроком раньше даты; место учёта — v210.
   'reports-overdue': `SELECT c.id AS contractor_id, c.name AS cp, ${REPORT_NAME} AS rep,
+       ${PLACE} AS place,
        ${PERIOD} AS period,
        r.due_date AS due, :date - r.due_date AS days,
        coalesce(s.text, r.status) AS status, e.short_name AS resp

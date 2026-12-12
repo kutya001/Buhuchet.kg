@@ -514,6 +514,28 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(new Set(done.objs.map((x) => x.status))).toEqual(new Set(['Сдан']));
   });
 
+  it('«Отчёты к сдаче» и «Просроченные отчёты»: «Место учёта (УГНС)» — место у отчёта дополнительного места, иначе основное УГНС (места учёта, П8)', async () => {
+    // ОсОО «Бишкек Стройсервис» (demoDB.json, контрагент 2): основное УГНС 002, место учёта в 004 с 09.2026 — Соцфонд и НсП.
+    const due = await run('reports-due', { date_from: '2026-10-01', date_to: '2026-10-31' });
+    expect(due.objs.every((x) => typeof x.place === 'string' && x.place !== '')).toBe(true);
+    const soc = due.objs.filter(
+      (x) =>
+        x.contractor_id === demo('contractor', 2) && x.period === '09.2026' && x.rep === 'Соцфонд',
+    );
+    const offices = await db.admin.db.execute<{ gns: string; label: string }>(
+      sql`select gns_code as gns, gns_code || ' · ' || short_name as label from tax_offices where gns_code in ('002', '004')`,
+    );
+    const label = (gns: string) => offices.find((o) => o.gns === gns)?.label;
+    expect(label('002')).toBeTruthy();
+    expect(soc.map((x) => x.place).sort()).toEqual([label('002'), label('004')].sort());
+    const over = await run('reports-overdue', { date: '2026-12-31' });
+    expect(
+      over.objs
+        .filter((x) => x.contractor_id === demo('contractor', 2) && x.rep === 'Соцфонд')
+        .some((x) => String(x.place).startsWith('004 · ')),
+    ).toBe(true);
+  });
+
   it('«Просроченные отчёты»: не сданные со сроком раньше даты и на сколько дней', async () => {
     const date = '2026-10-18';
     const r = await run('reports-overdue', { date });

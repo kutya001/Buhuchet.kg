@@ -20,6 +20,8 @@ const dmTpl=code=>DM_TPL.find(t=>t.code===code)||null;
 const dmIn=(d,a,b)=>!!d&&d>=a&&d<=b;
 const dmOpen=r=>!['Сдан','Не требуется'].includes(r.status);
 const dmRepN=r=>(T[r.t]||{}).short||r.t;
+// «Место учёта (УГНС)» (доработки 11.12.2026, места учёта, П8): у отчёта дополнительного места — УГНС места, у основного — УГНС контрагента
+const dmPlUg=(D,r)=>{const c=D.cpm[r.cp]||{};const p=r.pl&&(c.places||[]).find(x=>x.id===r.pl);return ugnsLabel(p?p.ugns:c.ugns)||''};
 const dmCpN=(D,id)=>D.cpm[id]?D.cpm[id].name:'';
 const dmOrgN=id=>id==='adm'?'Администратор платформы':id===ORG.id?ORG.name:subOrgName(id)||id;
 const dmApiOn=id=>id==='adm'||(id===ORG.id?!!ORG.apiOn:!!(ORGS.find(o=>o.id===id)||{}).apiOn);
@@ -39,9 +41,9 @@ function dmCtx(orgId){if(!orgId||orgId===ORG.id)return {self:true,cps:CPS,cpm:CP
 const DM_RUN={
  contractors:D=>D.cps.filter(c=>!c.archived).map(c=>({_cp:c.id,cp:c.name,inn:c.inn||'',form:c.form||'',regime:c.regime||'',resp:D.who(c.resp),svc:c.status&&!c.periods?c.status:cpStatus(c),start:c.start||''})),
  'reports-due':(D,p)=>D.reps.filter(r=>dmIn(r.due,p.date_from,p.date_to)&&(!p.status||r.status===p.status)).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:COLL.compare(dmCpN(D,a.cp),dmCpN(D,b.cp)))
-   .map(r=>({_cp:r.cp,cp:dmCpN(D,r.cp),rep:dmRepN(r),period:r.plabel,due:r.due,status:r.status,sum:r.sum||0,paid:r.paid||0,resp:D.who(r.resp)})),
+   .map(r=>({_cp:r.cp,cp:dmCpN(D,r.cp),rep:dmRepN(r),place:dmPlUg(D,r),period:r.plabel,due:r.due,status:r.status,sum:r.sum||0,paid:r.paid||0,resp:D.who(r.resp)})),
  'reports-overdue':(D,p)=>D.reps.filter(r=>dmOpen(r)&&r.due<p.date).sort((a,b)=>a.due<b.due?-1:1)
-   .map(r=>({_cp:r.cp,cp:dmCpN(D,r.cp),rep:dmRepN(r),period:r.plabel,due:r.due,days:diffDays(p.date,r.due),status:r.status,resp:D.who(r.resp)})),
+   .map(r=>({_cp:r.cp,cp:dmCpN(D,r.cp),rep:dmRepN(r),place:dmPlUg(D,r),period:r.plabel,due:r.due,days:diffDays(p.date,r.due),status:r.status,resp:D.who(r.resp)})),
  'reports-by-staff':(D,p)=>{const by={};D.reps.filter(r=>r.due.slice(0,7)===p.month).forEach(r=>{const k=D.who(r.resp)||'Без ответственного',x=by[k]=by[k]||{emp:k,total:0,done:0,overdue:0,remaining:0};
    x.total++;if(!dmOpen(r))x.done++;else if(r.due<TODAY)x.overdue++;else x.remaining++});return Object.values(by).sort((a,b)=>COLL.compare(a.emp,b.emp))},
  'tax-due':(D,p)=>{const by={};D.reps.filter(r=>r.sum>0&&(r.payDue||r.due).slice(0,7)===p.month).forEach(r=>{const x=by[r.cp]=by[r.cp]||{_cp:r.cp,cp:dmCpN(D,r.cp),sum:0,paid:0,rest:0};
