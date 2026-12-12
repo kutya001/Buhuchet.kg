@@ -49,7 +49,9 @@ textarea.f-note-i{min-height:58px}
 .mx td.na:hover{background:repeating-linear-gradient(135deg,var(--row-hover) 0 5px,var(--sel) 5px 6px);cursor:help}
 .mx .mx-cp{all:unset;box-sizing:border-box;display:block;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;color:var(--text);font-weight:600}
 .mx .mx-cp:hover{text-decoration:underline}.mx .mx-cp:focus-visible{outline:2px solid var(--b-blue);outline-offset:1px;border-radius:4px}
-.mx-tip{max-width:340px;white-space:normal;line-height:1.45}.mx td.na input{pointer-events:none}
+.mx-tip{max-width:340px;white-space:normal;line-height:1.45}
+.mx .mx-pl{margin-left:6px;padding:0 7px;min-height:20px;font-size:11.5px;font-weight:700;cursor:pointer;vertical-align:middle;border:0}.mx .mx-pl:focus-visible{outline:2px solid var(--b-blue);outline-offset:1px}
+.mx-plp{min-width:260px}.mx-plr{display:flex;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--border)}.mx-plr[data-mxrep]{cursor:pointer}.mx-plr[data-mxrep]:hover{background:var(--row-hover)}.mx td.na input{pointer-events:none}
 .mx td.na{background:repeating-linear-gradient(135deg,transparent 0 5px,var(--sel) 5px 6px)}
 .mx tfoot td,.mx tfoot th{position:sticky;bottom:0;background:var(--pane-alt);font-weight:700;font-size:12px}
 .mx tfoot th{left:0;z-index:3}

@@ -653,6 +653,9 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
   // Витрина «Выручка» (dt09) и «Проекты и разовые услуги» (dt10): возврат по проекту уменьшает полученное (П9, v200); шаблон, который меняли, не трогаем
   if(!db.meta.dm0712b){db.meta.dm0712b=1;['dt09','dt10'].forEach(id=>{const n=(r.dmTemplates||[]).find(x=>x.id===id),o=((db.ref&&db.ref.dmTemplates)||[]).find(x=>x.id===id&&x.src==='system');
     if(n&&o&&!/back THEN/.test(o.sql)&&(o.hist||[]).every(h=>h.who==='system')){o.sql=n.sql;(o.hist=o.hist||[]).push(structuredClone(n.hist[n.hist.length-1]))}})}
+  // Места учёта (доработки 11.12.2026, П4; просьба заказчика 12.12.2026): столбец «Место учёта (УГНС)» в системных шаблонах dt02/dt03, если их не меняли
+  if(!db.meta.dmPl1212){db.meta.dmPl1212=1;['dt02','dt03'].forEach(id=>{const n=(r.dmTemplates||[]).find(x=>x.id===id),o=((db.ref&&db.ref.dmTemplates)||[]).find(x=>x.id===id&&x.src==='system');
+    if(n&&o&&!(o.cols||[]).some(c=>c.k==='place')&&(o.hist||[]).every(h=>h.who==='system')){o.sql=n.sql;o.cols=structuredClone(n.cols);(o.hist=o.hist||[]).push(structuredClone(n.hist[n.hist.length-1]))}})}
   // Демо-версия для сайта работает в песочнице: без хранилища браузера, правки гостя пропадают при обновлении (Н-26, решение заказчика 07.12.2026); тексты, которые меняли, не трогаем
   if(!db.meta.demoSbx){db.meta.demoSbx=1;const l=(db.ref&&db.ref.localization)||[],rl=r.localization||[],old={"land.faq.7.a": "Да. «Посмотреть на демо-организацию» открывает программу с выдуманными данными прямо в браузере. Всё, что вы введёте, остаётся только у вас.", "land.demo.strip": "Демо-версия: данные выдуманные, всё работает только в вашем браузере", "land.demo.box.sub": "Данные выдуманные и хранятся только в этом браузере. «Войти как» показывает программу глазами другой роли."};
     Object.keys(old).forEach(k=>{const o=l.find(x=>x.key===k),n=rl.find(x=>x.key===k);if(o&&n&&o.ru===old[k])Object.assign(o,{ru:n.ru,_ua:n._ua,_ub:n._ub})})}
