@@ -300,6 +300,11 @@ const ReportTypeSchema = z
     shift: z.boolean(),
     skipQ: z.array(z.number().int().min(1).max(4)).default([]),
     oneOff: z.boolean().default(false),
+    /**
+     * «Сдаётся по месту учёта» (доработки 11.12.2026, места учёта, П2; прототип v208 `byPlace`): 'yes' — по каждому
+     * месту, 'opt' — по выбору в окне места. До этапа 0 пакета столбца нет — значение не пишется (п. О-190).
+     */
+    byPlace: z.enum(['yes', 'opt']).optional(),
     evLabel: z.string().default(''),
     perAssign: z.boolean().default(false),
     act: z.enum(REPORT_ACTS),

@@ -12,7 +12,7 @@ const tgClip=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
 // Период коротко, чтобы столбец «Отчёт» помещался на телефоне: «окт.», «III кв.»; год — только если он не текущий
 function tgPerShort(r){let s=String(r.phuman||'');MONTHS.forEach(m=>{s=s.replace(new RegExp('^'+m+'(?= |$)','i'),m.length>3?m.slice(0,3)+'.':m)});
   return s.replace(' квартал',' кв.').replace(' '+TODAY.slice(0,4),'').replace(/ год$/,'')}
-const tgRepCell=r=>`${T[r.t].short}, ${tgPerShort(r)}`;
+const tgRepCell=r=>`${repTitle(r)}, ${tgPerShort(r)}`;
 // Строки таблицы: первые max, остальное — строкой «ещё N — на сайте»; n — сколько записей всего
 function tgRows(list,cells,max=TG_ROWS_MAX){const o={n:list.length,rows:list.slice(0,max).map(cells)};if(list.length>max)o.foot=[`ещё ${list.length-max} — на сайте`,...o.rows[0].slice(1).map(()=>'')];return o}
 // Налог к оплате: срок оплаты впереди, сумма не закрыта — как строка «Через N дн. срок оплаты налога»

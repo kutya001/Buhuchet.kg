@@ -250,7 +250,9 @@ function dbFill(db){const miss=[],e=DBSRC.empty.db,r=DBSRC.ref.db;db.meta=db.met
       if(o.pageSec&&!o.pageSec.includes('pay'))o.pageSec.unshift('pay')}
     (db.employees||[]).forEach(e=>(e.wallets||[]).forEach(w=>{if(!w.kind)w.kind='acc';if(w.kind==='phone')w.banks=(w.banks||[]).map(rn);else w.prov=rn(w.prov)}));
     const u=db.ref.kbUi,ru=r.kbUi;if(u&&ru&&ru.page&&!u.page)u.page=structuredClone(ru.page);
-    const rk=Object.fromEntries((r.reportTypes||[]).map(x=>[x.id,x]));(db.ref.reportTypes||[]).forEach((x,i,a)=>{const f=rk[x.id];if(!f)return;if(['enq','enm'].includes(x.id)&&(x._ua||'')==='2026-10-23 15:45'){a[i]=structuredClone(f);return}if(x.clientNote==null&&f.clientNote)x.clientNote=f.clientNote});
+    const rk=Object.fromEntries((r.reportTypes||[]).map(x=>[x.id,x]));(db.ref.reportTypes||[]).forEach((x,i,a)=>{const f=rk[x.id];if(!f)return;if(['enq','enm'].includes(x.id)&&(x._ua||'')==='2026-10-23 15:45'){a[i]=structuredClone(f);return}if(x.clientNote==null&&f.clientNote)x.clientNote=f.clientNote;if(!db.meta.v208&&x.byPlace==null&&f.byPlace)x.byPlace=f.byPlace});
+    // «Сдаётся по месту учёта» (v208): данным, сохранённым в браузере раньше, признак видов берётся из справочника один раз — снятый администратором потом не возвращается
+    db.meta.v208=1;
     (db.ref.taxes||[]).forEach((x,i,a)=>{if(['НАЛ-10','НАЛ-15'].includes(x.code)&&(x._ua||'')==='2026-10-24 21:10'){const f=(r.taxes||[]).find(y=>y.code===x.code);if(f)a[i]=structuredClone(f)}});
     (db.ref.dictGroups||[]).forEach(g=>{const fg=(r.dictGroups||[]).find(x=>x.group===g.group);(g.tabs||[]).forEach((t,i)=>{const ft=fg&&fg.tabs.find(x=>x.tab===t.tab);
       if(ft&&((t.tab==='Виды отчётов'&&!/clientNote/.test(t.recordNotes||''))||(t.tab==='Банки'&&t.about==='Банки и электронные кошельки КР.')))g.tabs[i]=structuredClone(ft)})});
@@ -643,7 +645,7 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     (db.contractors||[]).forEach(c=>{if(c.kind==='oneoff'||!c.tariffs||c.tariffs.some(t=>t.from<'2026-01'))return;const mine=F.filter(f=>f.cp===c.id);if(!mine.length)return;
       const by={};mine.forEach(f=>{by[f.month]=(by[f.month]||0)+f.amount});const ms=Object.keys(by).sort(),first=ms[0];const cnt={};ms.forEach(m=>{cnt[by[m]]=(cnt[by[m]]||0)+1});
       const amt=+Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];c.tariffs.unshift({amount:amt,from:first,by:'e1',at:first+'-01',note:'Ставка на 2025 год',per:'M'});
-      if(first===c.start.slice(0,7)&&c.start.slice(8)!=='01'&&c.first==='prorate'){const days=+lastDay(first).slice(8),left=days-(+c.start.slice(8))+1,pr=Math.round(amt*left/days);mine.filter(f=>f.month===first).forEach((f,i)=>{f.amount=i?0:pr});by[first]=pr}
+      if(first===c.start.slice(0,7)&&c.start.slice(8)!=='01'&&c.first==='prorate'){const days=new Date(+first.slice(0,4),+first.slice(5,7),0).getDate(),left=days-(+c.start.slice(8))+1,pr=Math.round(amt*left/days);mine.filter(f=>f.month===first).forEach((f,i)=>{f.amount=i?0:pr});by[first]=pr}
       c.feePaid=c.feePaid||{};ms.forEach(m=>{c.feePaid[m]=by[m]})})}
   // Витрина «Должники» (dt07): аванс за обслуживание закрывает долг месяцев по порядку, как в карточке (П3, v199); шаблон, который меняли, не трогаем
   if(!db.meta.dm0712){db.meta.dm0712=1;const n=(r.dmTemplates||[]).find(x=>x.id==='dt07'),o=((db.ref&&db.ref.dmTemplates)||[]).find(x=>x.id==='dt07'&&x.src==='system');

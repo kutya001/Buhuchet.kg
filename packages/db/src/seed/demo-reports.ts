@@ -68,6 +68,8 @@ const DemoReport = z.object({
   fixWhy: z.string().optional(),
   fixBy: z.string().optional(),
   fixAt: Stamp.optional(),
+  /** Место учёта (прототип v208 `r.pl`): отчёт дополнительного места; наполнение читает его с этапа 0 пакета мест (п. О-190). */
+  pl: z.string().optional(),
   /** Строки суммы по ставкам (прототип r.lines): выручка и налог в сомах. */
   lines: z
     .array(
@@ -105,7 +107,9 @@ export async function seedDemoReports(
   file: unknown,
   ids: { orgId: string; demoId: DemoIdOf; employees: readonly string[] },
 ): Promise<number> {
-  const demo = DemoFile.parse(file);
+  const parsed = DemoFile.parse(file);
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-190 — отчёты дополнительных мест учёта наполнение пишет с этапа 0 пакета мест.
+  const demo = { ...parsed, reports: parsed.reports.filter((r) => r.pl === undefined) };
   const { orgId, demoId } = ids;
   const user = (protoId: string | null | undefined) =>
     protoId && ids.employees.includes(protoId) ? demoId('user', protoId) : null;

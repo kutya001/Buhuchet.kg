@@ -274,3 +274,7 @@ details.no-anim[open]>*{animation:none!important}
 .rq-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--b-blue);margin-right:6px;vertical-align:middle}
 .rq-fl{margin-bottom:10px}
 @media (max-width:767px){.rq-kv{grid-template-columns:minmax(0,1fr)}.rq-msg{max-width:100%}.rq-feed{max-height:none}.rq-shot{width:96px}.rq-shot img{width:82px}}
+/* Места учёта контрагента (v208): основное и дополнительные УГНС строками, у дополнительного — что сдаётся там */
+.pl-row{padding:2px 0}.pl-row+.pl-row{border-top:1px dashed var(--border);margin-top:4px;padding-top:6px}
+.pl-row .linkbtn{font-size:12px}
+.pl-types{display:flex;flex-direction:column;gap:2px}

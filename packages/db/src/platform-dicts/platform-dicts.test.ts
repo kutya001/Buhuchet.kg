@@ -438,7 +438,8 @@ describe.skipIf(!databaseAvailable())('справочники платформы
         ...(r.gked && { gked: r.gked }),
         active: r.active,
       };
-      const want = without(src, [...AUDIT, LAW, 'sum', 'payOnly', 'range', 'rate']);
+      // «Сдаётся по месту учёта» наполнение пишет с этапа 0 пакета мест учёта (docs/deviations.md п. О-190).
+      const want = without(src, [...AUDIT, LAW, 'sum', 'payOnly', 'range', 'rate', 'byPlace']);
       want.regimes = [...(want.regimes as string[])].sort();
       // Пустые «Не для режимов» и «Не для ставок ЕН» (у socip с прототипа v181) — то же, что их нет.
       for (const k of ['regimesNot', 'enRatesNot'])

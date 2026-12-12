@@ -71,11 +71,32 @@ let CPID=nextNum(CPS),RID=nextNum(REPORTS),OPID=nextNum(OPS),TID=nextNum(TASKS,'
 const CPM={};CPS.forEach(c=>CPM[c.id]=c);
 
 
-function makeReport(cp,t,p,resp){
+function makeReport(cp,t,p,resp,pl){
   const {base,due}=dueOf(t,p);
   const a=cp.assign&&cp.assign.find(a=>a.t===t.id&&!a.to);const fx=a&&a.fixed!=null&&t.sum?a.fixed:null;
-  return {auto:fx!=null,id:RID++,cp:cp.id,t:t.id,p,pkey:pstart(t,p),plabel:plabel(t,p),phuman:phuman(t,p),ver:0,dueBase:base,due,status:'К сдаче',subDate:null,sum:fx,paid:0,resp,files:[],superseded:false,_cb:'system',_ca:nowStamp(),_ub:'system',_ua:nowStamp()};
+  return {auto:fx!=null,id:RID++,cp:cp.id,t:t.id,p,pkey:pstart(t,p),plabel:plabel(t,p),phuman:phuman(t,p),ver:0,dueBase:base,due,status:'К сдаче',subDate:null,sum:fx,paid:0,resp,files:[],superseded:false,...(pl?{pl}:{}),_cb:'system',_ca:nowStamp(),_ub:'system',_ua:nowStamp()};
 }
+
+/* Места учёта контрагента (доработки 11.12.2026): обособленное подразделение в другом районе встаёт на учётную регистрацию
+   в УГНС своего района с прежним ИНН (НК КР ст. 29, 114), отчёты видов с признаком byPlace сдаются там отдельно (ст. 100 ч. 6, 202–203, 371, 426; Инструкция № 729 п. 19).
+   c.places = [{id, ugns, name, from:'YYYY-MM', to:'YYYY-MM'|null, types:[id вида]}]; у отчёта места — r.pl (у основного места поля нет) */
+const plList=c=>(c&&c.places)||[];
+const plById=(c,id)=>plList(c).find(x=>x.id===id)||null;
+const plOf=r=>r&&r.pl?plById(CPM[r.cp],r.pl):null;
+const samePl=(r,pl)=>(r.pl||null)===(pl||null);
+const plUg=ug=>DICT.ugns.items.find(x=>ugK(x)===ug)||null;
+// Короткое имя района: «Первомайский р-н» (без города), иначе краткое название УГНС
+const plArea=ug=>{const u=plUg(ug);return u?String(u.short||u.name).replace(/,\s*[^,]*$/,''):(ug||'')};
+const plName=p=>p?(p.name?`${plArea(p.ugns)} · ${p.name}`:plArea(p.ugns)):'';
+// УГНС отчёта: места учёта или основное контрагента
+const repUgns=r=>{const p=plOf(r);return p?p.ugns:(CPM[r.cp]||{}).ugns};
+// Название вида с районом для отчётов дополнительного места: «Соцфонд · Первомайский р-н» (в списках, на странице клиента, в Telegram)
+const repTitle=(r,full)=>{const t=T[r.t];const n=full?t.name:t.short;return r.pl?`${n} · ${plArea(repUgns(r))}`:n};
+const plOpen=(p,m)=>p.from<=m&&(!p.to||m<=p.to);
+// Места, где в периоде p сдаётся вид t: место действует хотя бы один месяц периода и вид отмечен у места
+function plsFor(c,t,p){const a=ym(pstart(t,p)),b=ym(pend(t,p));return plList(c).filter(x=>(x.types||[]).includes(t.id)&&x.from<=b&&(!x.to||a<=x.to))}
+// Признак вида «Сдаётся по месту учёта»: 'yes' — галочка в окне места стоит сразу, 'opt' — по выбору, иначе нет
+const byPlace=t=>t&&(t.byPlace==='yes'||t.byPlace==='opt')?t.byPlace:'';
 
 function schedule(r){
   const t=tR(r);if(!t.sum)return [];
@@ -95,13 +116,15 @@ const inService=(c,m)=>(c.periods||[]).some(p=>p.from<=m&&(!p.to||m<=p.to));
 const lastPeriod=c=>c.periods[c.periods.length-1];
 // Доработки 10.12.2026 (параметры оплаты), блок 3: месяц без обслуживания (нет начисления, отчётов и задач месяца; статус «Обслуживается») и своя сумма за месяц
 function feeOffM(c,m){return !!(c.feeOff&&c.feeOff[m])}
+// Месяц без обслуживания, за который отчёты не создаются (доработки 11.12.2026, отчёты месяца без обслуживания, П2, П5): галочка «Не создавать отчёты за этот месяц»; у отметок до доработки — не создавать
+const feeOffNoRep=(c,m)=>feeOffM(c,m)&&c.feeOff[m].rep!==false;
 function feeOwnM(c,m){return (c.feeOwn&&c.feeOwn[m])||null}
 // Срок оплаты за месяц — «день оплаты» этого месяца; если он раньше начала обслуживания или дня, когда контрагента завели, — тот же день следующего месяца
 function feeDue(c,m){let d=mkDate(+m.slice(0,4),+m.slice(5,7),c.feeDay);const s=c.start||'',cr=(c._ca||'').slice(0,10);if(d<s||d<=cr){const n=addMonths(m,1);d=mkDate(+n.slice(0,4),+n.slice(5,7),c.feeDay)}return d}
 // Разовый контрагент вне архива — «Обслуживается»: его отчёты, назначенные вручную, видны в «Просрочено» и «В этом месяце» (ТЗ; решение заказчика 30.10.2026, продукт п. В-14)
 const cpStatus=c=>c.archived?'В архиве':c.kind==='oneoff'||inService(c,ym(TODAY))?'Обслуживается':'Приостановлен';
 // Отчёт за период нужен, если контрагент обслуживался хотя бы один месяц периода: квартальный и годовой — тоже (ТЗ; решение заказчика 30.10.2026, продукт п. В-11)
-function pInService(c,t,p){const e=ym(pend(t,p));for(let m=ym(pstart(t,p));m<=e;m=addMonths(m,1))if(inService(c,m)&&!feeOffM(c,m))return true;return false}
+function pInService(c,t,p){const e=ym(pend(t,p));for(let m=ym(pstart(t,p));m<=e;m=addMonths(m,1))if(inService(c,m)&&!feeOffNoRep(c,m))return true;return false}
 const repInService=(c,r)=>c.kind==='oneoff'||pInService(c,tFor(r),r.p);
 const pTxt=m=>m.slice(5)+'.'+m.slice(0,4);
 const periodsText=c=>(c.periods||[]).map(p=>`${pTxt(p.from)}–${p.to?pTxt(p.to):'…'}`).join(', ')+(c.feeOff&&Object.keys(c.feeOff).length?'; без обслуживания: '+Object.keys(c.feeOff).sort().map(pTxt).join(', '):'');

@@ -231,10 +231,10 @@ const PG_FCAT=[['rep','Отчёты'],['doc','Документы компани�
 const PG_FCATL=Object.fromEntries(PG_FCAT);
 // Примечание к файлу видно клиенту (ТЗ ed177, 20.11.2026): у загруженного вручную — в самой записи, у остальных — у контрагента по названию файла
 function pubFiles(c,has,fee){const out=[],hid=new Set(c.pgHide||[]),add=(cat,n,rel,date,note)=>{if(!n||hid.has(n))return;out.push({cat,name:n,rel:rel||'',date:String(date||TODAY).slice(0,10),size:fsize(n),note:note??fNoteOf(c.id,n)})},tp=has('money');
-  if(has('reports'))REPORTS.forEach(r=>{if(r.cp!==c.id)return;(r.files||[]).forEach(n=>add('rep',n,`${T[r.t].name} · ${r.plabel}`,r.subDate||r.due))});
+  if(has('reports'))REPORTS.forEach(r=>{if(r.cp!==c.id)return;(r.files||[]).forEach(n=>add('rep',n,`${repTitle(r,true)} · ${r.plabel}`,r.subDate||r.due))});
   (c.files||[]).forEach(n=>add('doc',n,(c.regFiles||[]).includes(n)?'Из свидетельства и выписки':(c.fromCp||[]).includes(n)?'Отправлен вами':'',c._ua||c.start));
   if(tp)OPS.forEach(o=>{if(o.cp!==c.id||o.del||!(o.files||[]).length)return;const r=o.kind==='pay'&&REPORTS.find(y=>y.id===o.report);
-    if(o.kind==='pay')o.files.forEach(n=>add('pay',n,`${r?T[r.t].name+' · '+r.plabel+', ':''}оплата ${som(o.amount)} от ${pubDW(o.date)}`,o.date));
+    if(o.kind==='pay')o.files.forEach(n=>add('pay',n,`${r?repTitle(r,true)+' · '+r.plabel+', ':''}оплата ${som(o.amount)} от ${pubDW(o.date)}`,o.date));
     else if(o.kind==='in')o.files.forEach(n=>add('in',n,`Перевод ${som(o.total??o.amount)} от ${pubDW(o.date)}`,o.date))});
   if(feat('projects')){SERVICES.forEach(x=>{if(x.cp!==c.id||x.del)return;[...(x.files||[]),...(x.pays||[]).filter(y=>!y.del).flatMap(y=>y.files||[])].forEach(n=>add('prj',n,`Услуга «${x.name}»`,x.date))});
     PROJECTS.forEach(x=>{if(x.cp!==c.id||x.del)return;[...(x.files||[]),...(x.pays||[]).filter(y=>!y.del).flatMap(y=>y.files||[])].forEach(n=>add('prj',n,`Проект «${x.name}»`,x.from))})}
@@ -271,7 +271,7 @@ function pubBody(c){const secs=pgSecs(c),has=k=>secs.includes(k),e0=EM[c.resp],e
   const poRow=(k,title,st,body)=>{const o=po.has(k);return `<div class="pub-po${o?' open':''}" data-po="${k}"><button type="button" class="pub-gh" data-pub-po="${k}" aria-expanded="${o}"><span class="pub-rt1"><b>${esc(title)}</b><span class="grow"></span>${st}${ic('down','sm')}</span></button><div class="pub-gb"><div class="pub-gi">${body}</div></div></div>`};
   const P=[];
   if(M||aTax){const st=!M?'<span class="hint">куда переводить</span>':due>0?`<span class="${pubTaxLate(c)?'red ':''}strong">не хватает ${som(due)}</span>`:M.diff>0?`<span class="green">${M.needSum?'денег хватает, запас':'запас'} ${som(M.diff)}</span>`:'<span class="green">денег хватает</span>';
-    const cs=r=>`<div class="pub-row"><div class="pub-r1"><span>${esc(T[r.t].name)} · ${esc(r.plabel)}</span><span class="grow"></span><b class="tnum">${som(r.sum-r.paid)}</b></div><div class="pub-r2"><span>до ${pubDW(r.payDue)}</span></div></div>`;
+    const cs=r=>`<div class="pub-row"><div class="pub-r1"><span>${esc(repTitle(r,true))} · ${esc(r.plabel)}</span><span class="grow"></span><b class="tnum">${som(r.sum-r.paid)}</b></div><div class="pub-r2"><span>до ${pubDW(r.payDue)}</span></div></div>`;
     const kv=(l,v,cls='')=>`<div><span class="k">${l}</span><span class="v tnum ${cls}">${v}</span></div>`;
     const calc=M?`<div class="kv pub-calc">${kv(`Налоги до ${pubDW(lastDay(M.pm))}`,som(M.needSum))}${kv('Ваши деньги у нас',som(Math.round((M.needSum+M.diff)*100)/100))}${kv(due>0?'Не хватает':'Запас',`${som(due>0?due:M.diff)}${due>0?`<button type="button" class="icon-btn sm" data-pub-copy="${esc(String(due).replace('.',','))}" data-pub-ok="Сумма скопирована" aria-label="Скопировать сумму" title="Скопировать сумму">${ic('copy','sm')}</button>`:''}`,due>0?'strong pub-due':'')}</div>`:'';
     const year=M?`<div class="kv">${kv(`Вы перевели нам за ${M.y0} год`,som(M.got))}${kv('Мы заплатили налогов за вас',som(M.paid))}</div>`:'';
