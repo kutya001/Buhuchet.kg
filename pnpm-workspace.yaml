@@ -5,7 +5,7 @@ packages:
 # Общие версии зависимостей: в package.json пакетов пишется "catalog:"
 catalog:
   zod: ^4.6.7
-  hono: ^4.13.23
+  hono: ^5.0.1
   '@hono/zod-openapi': ^1.6.4
   '@hono/node-server': ^2.1.11
   drizzle-orm: ^0.45.4
