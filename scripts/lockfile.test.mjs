@@ -53,6 +53,29 @@ test('замена esbuild для @esbuild-kit не осталась лишне�
   );
 });
 
+test('в lock-файле нет vite младше 8.3.7 (GHSA-p4f5-76q4-ffq7): vite в корне на месте', () => {
+  // vite приходит только как peer у vitest (auto-install-peers): `pnpm update` и Dependabot его не
+  // поднимают (security_update_not_possible, 19.12.2026). Поэтому vite записан в devDependencies корня —
+  // по нему pnpm решает peer у vitest во всех пакетах (docs/decisions.md п. О-104). Убрать строку из
+  // корня можно, когда Dependabot начнёт поднимать vite сам (vitest перестанет брать его как peer).
+  const patchOlder = (version) => {
+    const [a, b, c] = version.split('.').map((x) => Number.parseInt(x, 10));
+    return a < 8 || (a === 8 && (b < 3 || (b === 3 && c < 7)));
+  };
+  const versions = lockedVersions('vite');
+  assert.ok(versions.length > 0, 'в pnpm-lock.yaml не найден vite');
+  assert.deepEqual(
+    versions.filter(patchOlder),
+    [],
+    'вернулся уязвимый vite: проверь строку vite в devDependencies корня (docs/decisions.md п. О-104)',
+  );
+  const root = JSON.parse(read('package.json'));
+  assert.ok(
+    root.devDependencies?.vite,
+    'в devDependencies корня нет vite (docs/decisions.md п. О-104)',
+  );
+});
+
 test('разборщик SQL — libpg-query 17: старшая версия пакета — это версия PostgreSQL', () => {
   // 18.x — разборщик PostgreSQL 18, а не обновление (docs/decisions.md п. О-68, О-78): Dependabot его
   // предлагает как обычную старшую версию, и CI с ним зелёный.
