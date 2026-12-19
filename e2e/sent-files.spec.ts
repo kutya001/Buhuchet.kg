@@ -7,7 +7,6 @@ import {
   DEMO_PASSWORD,
   hire,
   linkTelegram,
-  showStats,
   signIn,
   uniqueChat,
   uniqueLogin,
@@ -346,11 +345,12 @@ test.describe('Доработки 14.11, блок 2: файлы от контр�
     expect(await done.json()).toEqual({ sent: 1 });
     await client.dispose();
 
-    // Бухгалтер: «Файловый менеджер» открывается на «Все файлы» — со «Статистикой», как раньше.
+    // Бухгалтер: «Файловый менеджер» открывается на «Все файлы» — с панелью папок (доработки
+    // 19.12.2026, П9: плашки и «Статистику» прототип v211 заменил папками).
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
     await page.goto('/app/files');
     await expect(page).toHaveURL(/\/app\/files\/all$/);
-    if (!isMobile) await showStats(page);
+    await expect(page.locator('[data-fold-panel]')).toBeVisible();
     // «Файлы от контрагентов», своя строка «Новый».
     await page.goto('/app/files/sent');
     const grid = page.locator('[data-files-sent] [data-grid]');

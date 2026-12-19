@@ -387,6 +387,7 @@ export async function contractorPageBody(
           date: f.date,
           size: f.size,
           preview: filePreviewKind(f.contentType),
+          folder: f.folder,
         }))
       : null,
     money: moneyBody,

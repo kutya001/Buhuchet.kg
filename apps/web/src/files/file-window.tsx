@@ -1,7 +1,12 @@
 'use client';
 
-import { bishkekDate, bishkekTime, formatDateRu } from '@buhuchet/domain';
-import { FileLink, type FileLinkInfo, type FileManagerRow } from '@buhuchet/shared';
+import { bishkekDate, bishkekTime, fileMainFolder, formatDateRu } from '@buhuchet/domain';
+import {
+  FileLink,
+  type FileFolder,
+  type FileLinkInfo,
+  type FileManagerRow,
+} from '@buhuchet/shared';
 import {
   Box,
   buttonClass,
@@ -10,6 +15,7 @@ import {
   FormGrid,
   Hint,
   Icon,
+  inputClass,
   KeyValues,
   linkButtonClass,
   Modal,
@@ -27,6 +33,7 @@ import { fileKindIcon, fileKindText } from './file-columns';
 import { fileLinkText, fileSourceWithLinks } from './file-links';
 import { FileViewer } from './file-viewer';
 import { formContractorsQuery } from './files-data';
+import { folderOfName, mainFolderName } from './folders';
 import { AttachFilesInput } from './gdrive';
 
 /** Байты файла для окна просмотра: подписанная ссылка хранилища на 15 минут (право «Просматривать файлы»). */
@@ -214,6 +221,17 @@ function fileInfoItems(
         </span>
       ),
     },
+    // «Папка» (доработки 19.12.2026, П9; прототип v211 `openFile`): своя папка или основная.
+    {
+      id: 'fold',
+      label: t('files.window.fold'),
+      value: (
+        <span data-file-window-fold="" className="inline-flex items-center gap-1.5">
+          <Icon name="folder" size="sm" className="text-muted" />
+          {folderOfName(t, file.folder)}
+        </span>
+      ),
+    },
     {
       id: 'cp',
       label: t('files.window.cp'),
@@ -258,12 +276,16 @@ export interface UploadChoice {
   note: string;
   /** «Показывать контрагенту на его странице» (решение заказчика 06.11.2026). */
   page: boolean;
+  /** Своя папка (доработки 19.12.2026, П9); null — основная папка по источнику. */
+  folderId: string | null;
 }
 
 /**
  * «Загрузить файл» (прототип modules/files.js, `uploadDlg`): несколько файлов сразу, контрагент
  * (необязательно — «общий файл организации»; только свои в области «Свои контрагенты», не в архиве) и
  * примечание. Файл больше 20 МБ и запрещённые типы — сообщением под полем, не загружается ни один.
+ * «Папка» — когда у организации есть свои папки (доработки 19.12.2026, П9; прототип v211 `uploadDlg`):
+ * основная по источнику или своя, открытая в «Файловом менеджере» — выбрана сразу.
  */
 export function UploadDialog({
   open,
@@ -272,10 +294,16 @@ export function UploadDialog({
   problemOf,
   onUpload,
   cppage = false,
+  own = [],
+  folder = null,
 }: {
   open: boolean;
   onClose: () => void;
   busy: boolean;
+  /** Свои папки организации; нет — поля «Папка» нет. */
+  own?: readonly FileFolder[];
+  /** Своя папка, открытая в «Файловом менеджере». */
+  folder?: string | null;
   /** Включена «Страница контрагента по ссылке» — галочка «Показывать контрагенту на его странице». */
   cppage?: boolean;
   /** Что не так с выбранными файлами (текст под полем) или null. */
@@ -289,13 +317,22 @@ export function UploadDialog({
   const [contractorId, setContractorId] = useState('');
   const [note, setNote] = useState('');
   const [page, setPage] = useState(true);
+  const [folderId, setFolderId] = useState(
+    folder && own.some((f) => f.id === folder) ? folder : '',
+  );
   const [error, setError] = useState<string | undefined>();
 
   const submit = () => {
     if (!files.length) return setError(t('files.upload.files_required'));
     const problem = problemOf(files);
     if (problem) return setError(problem);
-    onUpload({ files, contractorId: contractorId || null, note: note.trim(), page });
+    onUpload({
+      files,
+      contractorId: contractorId || null,
+      note: note.trim(),
+      page,
+      folderId: folderId || null,
+    });
   };
 
   return (
@@ -347,6 +384,35 @@ export function UploadDialog({
             />
           )}
         </Field>
+        {own.length ? (
+          <Field
+            id={`${id}-fold`}
+            label={t('files.upload.fold')}
+            hint={t('files.upload.fold_hint')}
+          >
+            {(control) => (
+              <select
+                {...control}
+                data-files-upload-fold=""
+                className={`${inputClass()} cursor-pointer`}
+                value={folderId}
+                onChange={(e) => setFolderId(e.target.value)}
+              >
+                {/* Основная папка загруженного вручную — по контрагенту (п. О-196). */}
+                <option value="">
+                  {t('files.upload.fold_main', {
+                    name: mainFolderName(t, fileMainFolder('manual', contractorId || null)),
+                  })}
+                </option>
+                {own.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        ) : null}
         <Field id={`${id}-note`} label={t('files.upload.note')} full hint={t('files.note_hint')}>
           {(control) => (
             <FileNoteInput

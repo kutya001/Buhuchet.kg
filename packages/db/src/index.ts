@@ -9,6 +9,7 @@ export * from './history';
 export * from './platform-history';
 export * from './status';
 export * from './files/files';
+export * from './files/file-folders';
 export * from './files/file-links';
 export * from './files/sent-files';
 export * from './files/storage-retries';

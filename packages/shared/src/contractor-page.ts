@@ -236,6 +236,11 @@ export const PageFilesItem = z.object({
   date: IsoDate,
   size: z.number().int().nonnegative(),
   preview: z.enum(['image', 'pdf']).nullable(),
+  /**
+   * Своя папка организации (доработки 19.12.2026, П9; прототип v211 `pubFiles`): файл в ней — под её
+   * плашкой после основных категорий; пусто — под своей категорией.
+   */
+  folder: z.object({ id: Uuid, name: z.string() }).nullable(),
 });
 export type PageFilesItem = z.infer<typeof PageFilesItem>;
 

@@ -15,15 +15,17 @@ import { Icon, Tag, type GridAudit, type GridColumn, type IconName } from '@buhu
 import type { Translate } from '../l10n/translate';
 import { fileSourceWithLinks } from './file-links';
 import { fileSizeText } from './files-data';
+import { folderOfName } from './folders';
 
 /** По умолчанию — новые сверху по дате загрузки (прототип: `sort: {key: 'date', dir: -1}`). */
 export const FILE_DEFAULT_SORT: ListSort = { key: 'date', dir: 'desc' };
 
 /**
  * Видимые по умолчанию — как в ТЗ «Столбцы, видимые по умолчанию»: название, контрагент, источник, кто
- * загрузил, дата и примечание (прототип v95); тип, размер и «Откуда» — в меню «Столбцы».
+ * загрузил, дата и примечание (прототип v95), с доработок 19.12.2026 (П9) — и «Папка» (прототип v211);
+ * тип, размер и «Откуда» — в меню «Столбцы».
  */
-export const FILE_DEFAULT_VISIBLE = ['name', 'src', 'cp', 'date', 'by', 'desc'];
+export const FILE_DEFAULT_VISIBLE = ['name', 'src', 'fold', 'cp', 'date', 'by', 'desc'];
 
 /** Вид источника словами: «Задача», «Загружен вручную». */
 export function fileKindText(t: Translate, kind: string): string {
@@ -94,6 +96,20 @@ export function fileColumns(t: Translate, cppage = false): GridColumn<FileManage
       type: 'text',
       width: 280,
       text: (r) => fileSourceWithLinks(t, r.source, r.links),
+    },
+    // «Папка» (доработки 19.12.2026, П9; прототип v211 столбец `fold`): своя папка или основная.
+    {
+      key: 'fold',
+      label: t('files.col.fold'),
+      type: 'enum',
+      width: 180,
+      text: (r) => folderOfName(t, r.folder),
+      cell: (r) => (
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <Icon name="folder" size="sm" className="shrink-0 text-muted" />
+          <span className="truncate">{folderOfName(t, r.folder)}</span>
+        </span>
+      ),
     },
     {
       key: 'cp',

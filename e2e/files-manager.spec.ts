@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { search } from './admin';
-import { DEMO_PASSWORD, newOrgOwner, showStats, signIn, stillElement } from './helpers';
+import { DEMO_PASSWORD, newOrgOwner, signIn, stillElement } from './helpers';
 import { newContractor } from './reports';
 import { tinyPdf, tinyPng } from './view-files';
 
@@ -104,7 +104,7 @@ test.describe('Этап 2: Файловый менеджер', () => {
 
     await openManager(page, isMobile, tag);
     // Столбцы по умолчанию — как в ТЗ: название, источник, контрагент, дата, кто загрузил — и
-    // «Примечание» (прототип v95).
+    // «Примечание» (прототип v95), с доработок 19.12.2026 (П9) — «Папка» (прототип v211).
     if (!isMobile) {
       await expect
         .poll(() =>
@@ -112,7 +112,7 @@ test.describe('Этап 2: Файловый менеджер', () => {
             .locator('[data-grid] th[data-column]')
             .evaluateAll((ths) => ths.map((th) => th.getAttribute('data-column'))),
         )
-        .toEqual(['name', 'src', 'cp', 'date', 'by', 'desc']);
+        .toEqual(['name', 'src', 'fold', 'cp', 'date', 'by', 'desc']);
     }
     await expect(fileRow(page, general)).toBeVisible();
     await expect(fileRow(page, ofMine)).toBeVisible();
@@ -212,7 +212,6 @@ test.describe('Этап 2: Файловый менеджер', () => {
   test('(п. 21) «Загрузить файл вручную» из урока: окно загрузки, файл с комментарием, шаг засчитан; выключенные «Файлы в карточках» скрывают уроки модуля, включённые — возвращают', async ({
     page,
     baseURL,
-    isMobile,
   }) => {
     const origin = new URL(baseURL!).origin;
     await newOrgOwner(page.request, origin);
@@ -242,13 +241,10 @@ test.describe('Этап 2: Файловый менеджер', () => {
       page.getByRole('dialog', { name: 'Готово: шаг «Загрузить файл вручную» выполнен' }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Остаться здесь' }).click();
-    // Строка файла; на ПК плашка «Загружено вручную» — 1 (плашки скрыты, пока не включена
-    // «Статистика»).
+    // Строка файла; в панели папок (доработки 19.12.2026, П9; плашки видов источника прототип v211
+    // убрал) — «Прочие»: 1.
     await expect(page.locator('[data-grid]')).toContainText('Устав.pdf');
-    if (!isMobile) {
-      await showStats(page);
-      await expect(page.locator('[data-plate="manual"]')).toContainText('1');
-    }
+    await expect(page.locator('[data-fold-panel] [data-fold="oth"]')).toContainText('1');
 
     await policy(false);
     await page.goto('/app/kb/lessons');
