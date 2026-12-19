@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { search } from './admin';
 import { freshInn } from './dash';
 import {
   botAnswers,
@@ -13,6 +14,7 @@ import {
   pressStart,
   sendToBot,
   signIn,
+  stillElement,
   uniqueChat,
   uniqueLogin,
 } from './helpers';
@@ -157,7 +159,10 @@ test.describe('Доработки 19.12.2026, этап 1', () => {
     const card = await openReport(page, { inn: cp.inn, name }, line.id, 'Патент');
     await expect(card).toContainText('Действует с');
     await expect(card).toContainText(ruDate(end));
-    await card.locator('[data-report-term]').click();
+    // Карточка ещё выезжает (№ 34): нажимать — когда она встала на место.
+    const change = card.locator('[data-report-term]');
+    await stillElement(change);
+    await change.click();
     const term = page.getByRole('dialog', { name: 'Срок строки' });
     await term.locator('[data-report-term-days]').fill('30');
     const end30 = addDays(start, 29);
@@ -187,7 +192,10 @@ test.describe('Доработки 19.12.2026, этап 1', () => {
     });
     const filters = encodeURIComponent(JSON.stringify({ inn: { type: 'text', q: cp.inn } }));
     const res = await page.request.get(`/api/reports?size=all&filters=${filters}`);
-    const rows = ((await res.json()) as { items: { id: string; status: string }[] }).items;
+    // Только отчёты по единому налогу (у ИП могут быть и другие виды по умолчанию).
+    const rows = (
+      (await res.json()) as { items: { id: string; status: string; type: { code: string } }[] }
+    ).items.filter((r) => r.type.code === 'enq');
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((r) => r.status === 'not_required')).toBe(true);
 
@@ -206,10 +214,12 @@ test.describe('Доработки 19.12.2026, этап 1', () => {
   test('П10: ИП на патенте с основанием «Импорт из третьих стран» — плашка в карточке и значок в списке', async ({
     page,
     baseURL,
+    isMobile,
   }) => {
     const origin = await asOwner(page.request, baseURL);
+    const name = `ИП ${uniqueWord('Импортёр')}`;
     const cp = await newIp(page.request, origin, {
-      name: `ИП ${uniqueWord('Импортёр')}`,
+      name,
       // ИП с 47.11.0 на патенте — без вопроса о праве на режим (e2e/contractor-form.spec.ts).
       regimeCode: 'РЕЖ-02',
       gked: '47.11.0',
@@ -219,6 +229,19 @@ test.describe('Доработки 19.12.2026, этап 1', () => {
       /^Режим «.+» не подходит импортёру \(ст\. 416 ч\. 4 п\. 2 НК\)\. Проверьте режим или основание$/;
 
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    // Список: у строки — значок с тем же текстом (на телефоне столбца «Режим» нет — только поле ответа).
+    const list = await page.request.get('/api/contractors?size=all', { maxRetries: 2 });
+    const item = (
+      (await list.json()) as { items: { id: string; regimeWarning?: string | null }[] }
+    ).items.find((x) => x.id === cp.id);
+    expect(item?.regimeWarning ?? '').toMatch(text);
+    if (!isMobile) {
+      await page.goto('/app/cps/all');
+      await search(page, isMobile, name);
+      const row = page.locator(`[data-grid] [data-id="${cp.id}"]`);
+      await expect(row.getByTestId('cp-regime-warn')).toHaveAttribute('title', text);
+    }
+
     await page.goto(`/app/cps/all?contractor=${cp.id}`);
     const card = page.getByRole('dialog').filter({ has: page.locator('[data-cp-card]') });
     await expect(card.getByTestId('cp-regime-warn')).toHaveText(text);
@@ -280,22 +303,21 @@ test.describe('Доработки 19.12.2026, этап 1, П8: один Telegram
     const chat = uniqueChat();
     // Сотрудник — новый главный бухгалтер; его Telegram — тот же, что подключит клиент.
     const staff = await playwright.request.newContext({ baseURL });
-    const login = uniqueLogin('e2e-p8');
-    const { employee, temporaryPassword } = await hire(
-      staff,
-      origin,
-      login,
-      null,
-      'Главный бухгалтер',
-    );
-    await signIn(staff, origin, login, temporaryPassword);
-    const passwordSet = await staff.post('/api/auth/password', {
-      headers: { origin },
-      data: { currentPassword: temporaryPassword, newPassword: 'Свой-пароль-e2e-1' },
-    });
-    expect(passwordSet.status()).toBe(200);
-    await linkTelegram(staff, origin, chat);
-    await staff.dispose();
+    let employee: { id: string };
+    try {
+      const login = uniqueLogin('e2e-p8');
+      const hired = await hire(staff, origin, login, null, 'Главный бухгалтер');
+      employee = hired.employee;
+      await signIn(staff, origin, login, hired.temporaryPassword);
+      const passwordSet = await staff.post('/api/auth/password', {
+        headers: { origin },
+        data: { currentPassword: hired.temporaryPassword, newPassword: 'Свой-пароль-e2e-1' },
+      });
+      expect(passwordSet.status()).toBe(200);
+      await linkTelegram(staff, origin, chat);
+    } finally {
+      await staff.dispose();
+    }
 
     // Контрагент с включённой страницей, ответственный — этот сотрудник.
     await signIn(request, origin, 'erkin', DEMO_PASSWORD);
@@ -328,16 +350,20 @@ test.describe('Доработки 19.12.2026, этап 1, П8: один Telegram
       baseURL,
       extraHTTPHeaders: { 'x-forwarded-for': `198.18.${part()}.${part()}` },
     });
-    const opened = await client.post(`/api/page/${SLUG}/${inn}/code`, {
-      headers: { origin },
-      data: { code },
-    });
-    expect(opened.status(), await opened.text()).toBe(200);
-    // Запомненный код страницы — в куке пути страницы: ссылку на бота просит её адрес.
-    const link = await client.post(`/${SLUG}/inn/${inn}/telegram`, { headers: { origin } });
-    expect(link.status(), await link.text()).toBe(200);
-    const { url } = (await link.json()) as { url: string };
-    await client.dispose();
+    let url: string;
+    try {
+      const opened = await client.post(`/api/page/${SLUG}/${inn}/code`, {
+        headers: { origin },
+        data: { code },
+      });
+      expect(opened.status(), await opened.text()).toBe(200);
+      // Запомненный код страницы — в куке пути страницы: ссылку на бота просит её адрес.
+      const link = await client.post(`/${SLUG}/inn/${inn}/telegram`, { headers: { origin } });
+      expect(link.status(), await link.text()).toBe(200);
+      url = ((await link.json()) as { url: string }).url;
+    } finally {
+      await client.dispose();
+    }
     expect((await pressStart(request, url, chat)).status()).toBe(200);
     // Пока у Telegram одна привязка (логин сотрудника), строки «кому» нет.
     await expect

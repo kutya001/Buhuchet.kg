@@ -41,6 +41,8 @@ test.describe('Доработки 19.12.2026, П11: документ заявк�
     baseURL,
     isMobile,
   }) => {
+    // Разбор PDF в браузере, загрузка двух файлов, отправка заявки и Админка — дольше обычного теста (№ 9).
+    test.slow();
     const origin = new URL(baseURL!).origin;
     const t = await dictionary(page.request);
     const name = `Фото ${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;
@@ -90,7 +92,12 @@ test.describe('Доработки 19.12.2026, П11: документ заявк�
     await form.getByLabel(new RegExp(`^${t['land.f.inn']}`)).fill(uniqueInn());
     await form.getByLabel(new RegExp(`^${t['land.f.head']}`)).fill('Сыдыкова Айгуль');
     await form.getByLabel(new RegExp(`^${t['land.f.addr']}`)).fill('г. Бишкек, ул. Сквозная, 11');
+    // Ответ на отправку ждём до нажатия (№ 131): по нему видно, что заявка сохранена, а не что форма ушла.
+    const sent = landing.waitForResponse(
+      (r) => r.url().endsWith('/api/leads') && r.request().method() === 'POST',
+    );
     await send.click();
+    expect((await sent).status()).toBe(200);
     await expect(landing.locator('#lp-lead').getByRole('status')).toContainText(
       'Заявка отправлена',
     );

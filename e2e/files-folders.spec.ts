@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { cardTab } from './helpers';
+import { cardTab, stillElement } from './helpers';
 import { orgWithTypes } from './orgs';
 import { newContractor } from './reports';
 import { tinyPdf } from './view-files';
@@ -96,6 +96,8 @@ test.describe('Доработки 19.12.2026, П9: папки в файлах', 
     baseURL,
     isMobile,
   }) => {
+    // Своя организация, задача с файлом, перенос, окно файла, карточка контрагента и удаление папки (№ 9).
+    test.slow();
     const origin = new URL(baseURL!).origin;
     await folderOrg(page.request, origin);
     const t = await dictionary(page.request);
@@ -177,7 +179,10 @@ test.describe('Доработки 19.12.2026, П9: папки в файлах', 
     const win = page.getByRole('dialog', { name: act });
     await expect(win.locator('[data-file-window-fold]')).toHaveText('Договоры');
     await expect(win.locator('[data-fv-state="loading"]')).toHaveCount(0);
-    await win.getByRole('button', { name: 'Перейти к источнику' }).click();
+    // Окно ещё выезжает (№ 34): нажимать — когда оно встало на место.
+    const go = win.getByRole('button', { name: 'Перейти к источнику' });
+    await stillElement(go);
+    await go.click();
     const taskCard = page.getByRole('dialog', { name: title });
     await expect(taskCard).toBeVisible();
     await page.keyboard.press('Escape');

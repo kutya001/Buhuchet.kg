@@ -591,6 +591,28 @@ describe.skipIf(!databaseAvailable())('документы заявки с лен
       await expect(start(photo.draft, 'gns_cert', 'image/gif', 2)).rejects.toThrow();
     });
 
+    it('функция прошлого выпуска (7 аргументов, окно выпуска и «Проверка отката»): первый файл PDF, заменённый — один номер', async () => {
+      const old = async (draft: string | null, id: string) => {
+        const rows = await db.app.db.execute<{ draft: string; replaced: string | null }>(
+          sql`select draft, replaced from app.lead_upload_start(${draft}::uuid, ${id}::uuid,
+            ${'gns_cert'}, ${'f.pdf'}, ${10}::bigint, ${base.toISOString()}::timestamptz, ${24}::integer)`,
+        );
+        return rows[0]!;
+      };
+      const firstId = randomUUID();
+      const first = await old(null, firstId);
+      expect(first.replaced).toBeNull();
+      const photo2 = await start(first.draft, 'gns_cert', 'image/jpeg', 2).catch((e: unknown) => e);
+      expect(photo2).toEqual(refused('mix'));
+      const secondId = randomUUID();
+      const second = await old(first.draft, secondId);
+      expect(second).toEqual({ draft: first.draft, replaced: firstId });
+      expect(await leadUploadOf(db.app.db, secondId, first.draft)).toMatchObject({
+        contentType: 'application/pdf',
+        part: 1,
+      });
+    });
+
     it('заявка с фото: в заявку — все проверенные фото с типом и номером; непроверенное фото — заявки нет', async () => {
       const now = at(61);
       const a = await start(null, 'gns_cert', 'image/jpeg', 1);

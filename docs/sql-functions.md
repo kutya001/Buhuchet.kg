@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 234; с повышенными правами (SECURITY DEFINER): 208, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 102 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 148 (их проверяют тесты методов API, которые функцию используют).
+Функций: 234; с повышенными правами (SECURITY DEFINER): 208, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 102 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 145 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -23,9 +23,9 @@
 | `app.revoke_api_roles` | общее: RLS и роли | 0188_audit_0612 | invoker | — | `packages/db/src/rls.test.ts` |
 | `app.admin_activity_by_day` | admin | 0116_admin_org_activity | definer | да | `packages/db/src/admin/admin-org-activity.test.ts` |
 | `app.admin_answer_dict_request` | admin | 0179_tasks_series_requests_guards | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts`, `packages/db/src/package-2811.test.ts` |
-| `app.admin_bik_delete` | admin | 0204_pkg_1912_stage1 | definer | да | нет |
+| `app.admin_bik_delete` | admin | 0204_pkg_1912_stage1 | definer | да | `packages/db/src/package-1912.test.ts` |
 | `app.admin_bik_save` | admin | 0203_pkg_1912_base | definer | да | `packages/db/src/package-1912.test.ts` |
-| `app.admin_bik_used_counts` | admin | 0204_pkg_1912_stage1 | definer | да | нет |
+| `app.admin_bik_used_counts` | admin | 0204_pkg_1912_stage1 | definer | да | `packages/db/src/package-1912.test.ts` |
 | `app.admin_code_attempt` | admin | 0098_admin_login_code | definer | нет | нет |
 | `app.admin_code_issue` | admin | 0098_admin_login_code | definer | нет | нет |
 | `app.admin_code_use` | admin | 0098_admin_login_code | definer | нет | нет |
@@ -76,7 +76,7 @@
 | `app.lead_upload_drop` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
 | `app.lead_upload_of` | admin: заявки | 0204_pkg_1912_stage1 | definer | нет | нет |
 | `app.lead_upload_read` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
-| `app.lead_upload_start` | admin: заявки | 0204_pkg_1912_stage1 | definer | нет | нет |
+| `app.lead_upload_start` | admin: заявки | 0204_pkg_1912_stage1 | definer | нет | `packages/db/src/leads/lead-docs.test.ts` |
 | `app.subscription_new_org` | admin: подписки | 0167_subscription_access | definer | да | `packages/db/src/subscriptions/subscription-new-org.test.ts` |
 | `app.subscription_payments_guard` | admin: подписки | 0165_package_2011 | invoker | — | `packages/db/src/subscriptions/subscriptions.test.ts` |
 | `app.subscriptions_launch` | admin: подписки | 0165_package_2011 | definer | нет | `packages/db/src/auth/request-access.test.ts`, `packages/db/src/subscriptions/subscription-new-org.test.ts`, `packages/db/src/subscriptions/subscriptions-launch-release.test.ts` |

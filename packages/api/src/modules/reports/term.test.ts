@@ -3,7 +3,13 @@ import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/tes
 import { ReportCard, ReportList } from '@buhuchet/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
+import {
+  apiRequest,
+  createStaffFixture,
+  signIn,
+  TEST_PASSWORD,
+  withRoleScopes,
+} from '../../testing';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
 
@@ -20,7 +26,7 @@ describe.skipIf(!databaseAvailable())(
     const call = (method: 'GET' | 'POST' | 'PATCH', path: string, cookie: string, body?: unknown) =>
       apiRequest(f.app, method, path, cookie, body);
 
-    async function contractor(name: string, inn: string) {
+    async function contractor(name: string, inn: string, regimeCode = 'РЕЖ-02') {
       const [row] = await f.t.admin.db
         .insert(schema.contractors)
         .values({
@@ -29,7 +35,7 @@ describe.skipIf(!databaseAvailable())(
           inn,
           phone: '+996505890076',
           formCode: 'ФС-02',
-          regimeCode: 'РЕЖ-02',
+          regimeCode,
           taxOfficeCode: 'ugns-bishkek-lenin',
           startDate: '2026-01-15',
           responsibleEmployeeId: f.people['acc-a']!.employeeId,
@@ -80,7 +86,7 @@ describe.skipIf(!databaseAvailable())(
         signIn(f.app, 'owner-b', TEST_PASSWORD),
       ]);
       const connect = await call('POST', '/api/org-report-types/connect', owner, {
-        connect: ['pat'],
+        connect: ['pat', 'nds'],
         disconnect: [],
       });
       expect(connect.status, await connect.clone().text()).toBe(200);
@@ -202,6 +208,80 @@ describe.skipIf(!databaseAvailable())(
       const res = await term(m.id, { start: '2026-10-25', days: 30, version: m.version });
       expect(res.status).toBe(409);
       expect(await res.json()).toMatchObject({ error: { code: 'term_not_line' } });
+    });
+
+    it('назначение «По сроку в днях»: срок вне 1–365 и вид без признака — 400 с кодом поля', async () => {
+      const cp = await contractor('ИП Без срока', '20101199000305');
+      const assign = (body: Record<string, unknown>) =>
+        call('POST', '/api/assignments', owner, {
+          contractorId: cp,
+          fromMonth: '2026-10-01',
+          ownPeriod: 'D',
+          termStart: '2026-10-20',
+          markPast: false,
+          ...body,
+        });
+      const code = async (res: Response) => [
+        res.status,
+        ((await res.json()) as { error: { code: string } }).error.code,
+      ];
+      // Вне 1–365 — отказ схемы; без срока — проверка назначения.
+      for (const days of [0, 366, 15.5]) {
+        expect(await code(await assign({ reportTypeCode: 'pat', ownDays: days }))).toEqual([
+          400,
+          'validation_failed',
+        ]);
+      }
+      expect(await code(await assign({ reportTypeCode: 'pat' }))).toEqual([400, 'term_invalid']);
+      expect(await code(await assign({ reportTypeCode: 'pat', ownDays: 30, ownDay: 5 }))).toEqual([
+        400,
+        'own_invalid',
+      ]);
+      // НДС — у общего режима; признака «По сроку в днях» у него нет.
+      const onr = await contractor('ОсОО Общий режим', '20101199000307', 'РЕЖ-01');
+      const nds = await call('POST', '/api/assignments', owner, {
+        contractorId: onr,
+        reportTypeCode: 'nds',
+        fromMonth: '2026-10-01',
+        ownPeriod: 'D',
+        ownDays: 30,
+        termStart: '2026-10-20',
+        markPast: false,
+      });
+      expect(await code(nds)).toEqual([400, 'term_not_allowed']);
+      expect(await lines(cp)).toEqual([]);
+    });
+
+    it('область «Свои»: строку контрагента другого ответственного не видно и срок не меняется — 404', async () => {
+      const cp = await patent('ИП Чужой ответственный', '20101199000306', '2026-10-22');
+      const [line] = await lines(cp);
+      const chief = await signIn(f.app, 'chief-a', TEST_PASSWORD);
+      await withRoleScopes(
+        f.t.admin.db,
+        f.people['chief-a']!.employeeId,
+        { reports: 'own' },
+        async () => {
+          const res = await term(
+            line!.id,
+            { start: '2026-10-25', days: 60, version: line!.version },
+            chief,
+          );
+          expect(res.status).toBe(404);
+        },
+      );
+      const [after] = await lines(cp);
+      expect(after).toMatchObject({
+        periodStart: '2026-10-22',
+        termDays: 30,
+        version: line!.version,
+      });
+      // С областью «Все» тот же сотрудник срок меняет.
+      const ok = await term(
+        line!.id,
+        { start: '2026-10-25', days: 60, version: line!.version },
+        chief,
+      );
+      expect(ok.status, await ok.clone().text()).toBe(200);
     });
   },
 );

@@ -61,6 +61,7 @@ test.describe('Админка: «БИК банков» (доработки 19.12
     baseURL,
     isMobile,
   }) => {
+    // Окно БИК, загрузка файла НБКР с откатом и справочник «Банки» — дольше обычного теста (№ 9).
     test.slow();
     const origin = new URL(baseURL!).origin;
     await platformAdmin(page.request, origin);
@@ -207,9 +208,10 @@ test.describe('Админка: «БИК банков» (доработки 19.12
       // Тест упал до отката — откатить свою загрузку (она последняя: shared-тесты идут по одному).
       const last = await lastLoad(page.request);
       if (loadId && last?.id === loadId && !last.rolledBackAt) {
-        await page.request.post(`/api/admin/platform-dict-loads/${loadId}/rollback`, {
+        const back = await page.request.post(`/api/admin/platform-dict-loads/${loadId}/rollback`, {
           headers: { origin },
         });
+        expect(back.ok(), await back.text()).toBe(true);
       }
       await restore(page.request, origin, code);
     }

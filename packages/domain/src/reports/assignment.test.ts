@@ -124,4 +124,35 @@ describe('Проверки назначения', () => {
     expect(problem({ fixedAmount: 250_000 }, { act: 'pay' })).toBeNull();
     expect(problem({ fixedAmount: 250_000 }, { act: 'sub' })).toBe('fixed_amount_sub');
   });
+
+  it('«По сроку в днях» (доработки 19.12.2026, П6): только у видов с признаком, срок 1–365 дней, без своего числа, месяца и варианта срока', () => {
+    const term = (ownDays: number | null, patch: Partial<AssignmentFields> = {}) => ({
+      ownPeriod: 'D' as const,
+      ownDays,
+      ...patch,
+    });
+    const pat = { code: 'pat', perDays: true } as const;
+    expect(problem(term(30), pat)).toBeNull();
+    expect(problem(term(1), pat)).toBeNull();
+    expect(problem(term(365), pat)).toBeNull();
+    expect(problem(term(30))).toBe('term_not_allowed');
+    expect(problem(term(30), { kind: 'internal' })).toBe('term_not_allowed');
+    for (const bad of [null, 0, 366, 15.5, -1]) {
+      expect(problem(term(bad), pat)).toBe('term_invalid');
+    }
+    expect(problem(term(30, { ownDay: 5 }), pat)).toBe('own_invalid');
+    expect(problem(term(30, { ownMonth: 1 }), pat)).toBe('own_invalid');
+    expect(problem(term(30, { dueDay: 20 }), pat)).toBe('due_day_not_allowed');
+    expect(problem(term(30, { fixedAmount: 100_000 }), pat)).toBeNull();
+    expect(problem(term(30, { fixedAmount: 100_000 }), { ...pat, act: 'sub' })).toBe(
+      'fixed_amount_sub',
+    );
+    // Срок в днях без периода «По сроку в днях» не задаётся.
+    expect(problem({ ownDays: 30 }, pat)).toBe('term_invalid');
+    expect(problem({ ownPeriod: 'Q', ownDays: 30 }, { kind: 'internal' })).toBe('term_invalid');
+    expect(assignmentProblem(fields(term(0)), type(pat), RATES)).toEqual({
+      problem: 'term_invalid',
+      field: expect.any(String),
+    });
+  });
 });

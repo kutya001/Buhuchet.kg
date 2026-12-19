@@ -66,7 +66,7 @@ import { addSentFiles, SentFilesRefused } from '../../files/sent-add';
 import { serverTexts } from '../../l10n/texts';
 import { memoryFullOf, subscriptionToday } from '../../../subscription-access';
 import { botSendOptions } from '../outbox';
-import type { BotPress } from '../press';
+import { BOT_PRESS_RATE_LIMIT, type BotPress } from '../press';
 import type { BotIncoming } from '../reply';
 import { botTemplateText } from './template';
 
@@ -998,6 +998,12 @@ export async function clientFileCancelPress(
     answer(await botTemplateText(deps.db, key), true);
   if (!deps.telegram || !arg || !ID_RE.test(arg)) {
     await refuse('tgActStale');
+    return;
+  }
+  // Действие меняет данные — не чаще предела нажатий с одного чата (как у основы бота, п. Т-1).
+  const slot = await takeRateLimit(deps.db, BOT_PRESS_RATE_LIMIT, String(press.chatId));
+  if (!slot.ok) {
+    await refuse('tgActFailed');
     return;
   }
   // Нажатия одного вопроса — по одному, как у выбора контрагента: файл не уйдёт после «Отмены».

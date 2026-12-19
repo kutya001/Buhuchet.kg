@@ -76,9 +76,20 @@ export function isFileMainFolder(value: string): value is FileMainFolder {
   return (FILE_MAIN_FOLDERS as readonly string[]).includes(value);
 }
 
-/** Название папки одной строкой: пробелы и переносы — одним пробелом (прототип `fdEditDlg`). */
+/** Управляющие и невидимые символы (нулевой ширины, смены направления, NUL) — как у отображаемого имени. */
+const HIDDEN_CHARS = /[\p{Cc}\p{Cf}]/gu;
+
+/**
+ * Название папки одной строкой: пробелы и переносы — одним пробелом (прототип `fdEditDlg`). Сверх прототипа
+ * (защита — по более строгому, как `displayName`): невидимые символы убраны, буквы — в одной записи (NFC),
+ * чтобы «Отчёты» с невидимым знаком или смены направления не выглядела как другая папка.
+ */
 export function cleanFolderName(raw: string): string {
-  return raw.replace(/\s+/g, ' ').trim();
+  return raw
+    .normalize('NFC')
+    .replace(HIDDEN_CHARS, (c) => (/\s/.test(c) ? ' ' : ''))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Тексты отказов окна «Новая папка» / «Переименовать папку» (прототип `fdNameErr`, `fdEditDlg`). */

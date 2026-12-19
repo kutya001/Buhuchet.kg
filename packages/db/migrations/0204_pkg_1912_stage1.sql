@@ -14,8 +14,12 @@
 --      сколько их у чата, `shared` у `app.telegram_chat` — «больше одной привязки любого вида» (прежде — «другие
 --      логины»): строка «кому» в сообщениях бота; `app.telegram_chat_bindings` — список для команды «Мои
 --      подключения» (только без организации в контексте — вебхук). Таблицы и данные не меняются.
--- Откат — новой миграцией: DROP FUNCTION после того как код перестанет их звать; П11 — вернуть ограничения
--- вида, когда в таблицах не останется фото; П8 — app.telegram_chat с телом из 0192.
+-- Откат — новой миграцией: DROP FUNCTION после того как код перестанет их звать; П11 — функции черновика
+-- (lead_upload_start, lead_upload_of, lead_upload_docs) с телами из 0150, lead_submit_docs — из 0155,
+-- представление app.admin_lead_docs — DROP VIEW и CREATE с текстом и правами из 0150, вернуть
+-- ограничения вида, когда в таблицах не останется фото; П8 — app.telegram_chat с телом из 0192. Прежняя
+-- lead_upload_start (7 аргументов) оставлена оболочкой для кода прошлого выпуска.
+-- Блокировки: обе таблицы заявок — на время добавления столбцов (строк единицы, ждём не дольше 10 с).
 
 -- Сколько счетов организаций с этим БИК (прототип `bikUsed`): не администратору платформы — пусто.
 CREATE FUNCTION app.admin_bik_used_counts(p_bik text DEFAULT NULL)
@@ -77,7 +81,6 @@ ALTER TABLE "platform_lead_uploads" ADD CONSTRAINT "platform_lead_uploads_part_c
 -- черновике (их номера возвращаются, чтобы API удалило файлы); следующий (2–5) — только фото к фото: первый
 -- файл этого вида в этом же живом черновике — фото, сам файл — не PDF, иначе отказ 'mix'; первого файла нет
 -- (черновик истёк или выбор начат заново) — отказ 'part'. Повтор того же номера заменяет прежний файл.
-DROP FUNCTION app.lead_upload_start(uuid, uuid, text, text, bigint, timestamptz, integer);--> statement-breakpoint
 CREATE FUNCTION app.lead_upload_start(
   p_draft uuid, p_id uuid, p_kind text, p_name text, p_size bigint, p_now timestamptz,
   p_draft_hours integer, p_type text, p_part integer
@@ -134,6 +137,21 @@ CREATE FUNCTION app.lead_upload_start(
     RETURN QUERY SELECT v_draft, v_old, NULL::text;
   END
   $$;--> statement-breakpoint
+-- Прежняя функция (7 аргументов) остаётся для кода прошлого выпуска (окно выпуска и ночная проверка отката): она
+-- зовёт новую как первый файл PDF и отдаёт первый заменённый номер. Убрать — миграцией после следующего выпуска.
+CREATE OR REPLACE FUNCTION app.lead_upload_start(
+  p_draft uuid, p_id uuid, p_kind text, p_name text, p_size bigint, p_now timestamptz,
+  p_draft_hours integer
+)
+  RETURNS TABLE (draft uuid, replaced uuid)
+  LANGUAGE sql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT s.draft, s.replaced[1]
+    FROM app.lead_upload_start(
+      p_draft, p_id, p_kind, p_name, p_size, p_now, p_draft_hours, 'application/pdf'::text, 1
+    ) s
+  $$;--> statement-breakpoint
 -- Загрузка черновика для чтения (по номеру загрузки и черновика вместе): с типом и номером файла.
 DROP FUNCTION app.lead_upload_of(uuid, uuid);--> statement-breakpoint
 CREATE FUNCTION app.lead_upload_of(p_id uuid, p_draft uuid)
@@ -164,6 +182,21 @@ CREATE FUNCTION app.lead_upload_docs(p_draft uuid, p_now timestamptz, p_draft_ho
       AND u.created_at > p_now - make_interval(hours => p_draft_hours)
     ORDER BY u.created_at, u.part, u.id
   $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION
+  app.lead_upload_start(uuid, uuid, text, text, bigint, timestamptz, integer, text, integer),
+  app.lead_upload_start(uuid, uuid, text, text, bigint, timestamptz, integer),
+  app.lead_upload_of(uuid, uuid),
+  app.lead_upload_docs(uuid, timestamptz, integer)
+  FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION
+  app.lead_upload_start(uuid, uuid, text, text, bigint, timestamptz, integer, text, integer),
+  app.lead_upload_start(uuid, uuid, text, text, bigint, timestamptz, integer),
+  app.lead_upload_of(uuid, uuid),
+  app.lead_upload_docs(uuid, timestamptz, integer)
+  TO buhuchet_app;--> statement-breakpoint
+-- Новые столбцы заявок — только роли Админки «Витрины данных», как сами таблицы (DM_ADMIN_ONLY_TABLES).
+GRANT SELECT (part) ON TABLE public.platform_lead_docs TO buhuchet_dm_admin;--> statement-breakpoint
+GRANT SELECT (content_type, part) ON TABLE public.platform_lead_uploads TO buhuchet_dm_admin;--> statement-breakpoint
 -- Новая заявка с документами — как в 0155, но у каждого документа формы может быть до 5 фото: у каждого вида
 -- p_need есть проверенный файл и ни один файл этих видов не ждёт проверки; в заявку переходят все проверенные
 -- файлы видов формы с их типом и номером.
@@ -312,4 +345,5 @@ CREATE FUNCTION app.telegram_chat_bindings(p_chat bigint)
 REVOKE ALL ON FUNCTION app.telegram_chat_binds(bigint) FROM PUBLIC;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.telegram_chat_bindings(bigint) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.telegram_chat_binds(bigint) TO buhuchet_app;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.telegram_chat_bindings(bigint) TO buhuchet_app;
+GRANT EXECUTE ON FUNCTION app.telegram_chat_bindings(bigint) TO buhuchet_app;--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;
