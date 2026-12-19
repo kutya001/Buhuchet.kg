@@ -43,6 +43,7 @@ import { RecordFiles } from '../files/record-files';
 import { InfoTip } from '../kpi/kpi-table';
 import { OperationWindowDialog } from '../finance/operation-window';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
+import { ReportTermDialog } from './report-term-dialog';
 import {
   FundsCell,
   PayFirstNote,
@@ -72,7 +73,7 @@ import {
   type ReportStep,
   type ReportStepAction,
 } from './report-steps';
-import { reportQuery, responsibleOptionsQuery } from './reports-data';
+import { reportQuery, responsibleOptionsQuery, useReportsRefresh } from './reports-data';
 
 /**
  * Значок «?» после органа в подзаголовке окна отчёта (доработки 03.12.2026, часть А, П3; прототип v188
@@ -190,8 +191,10 @@ function cardItems(
   t: Translate,
   r: Card,
   money: { sums: boolean; amount: ReactNode; sumStep: ReactNode },
+  onTerm: (() => void) | null,
 ): KeyValueItem[] {
   const items: KeyValueItem[] = [];
+  if (r.term) items.push(...termItems(t, r, r.term, onTerm));
   if (r.act !== 'pay' && !OPEN_REPORT_STATUSES.has(r.status))
     items.push({ id: 'due', label: t('report.card.due'), value: formatDateRu(r.dueDate) });
   if (!reportHasAmount(r.act)) return items;
@@ -243,6 +246,54 @@ function cardItems(
     );
   }
   return items;
+}
+
+/**
+ * Строка «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 dTermKv): «Действует с» с «изменить
+ * срок» у неоплаченной строки, «Срок, дней», «Действует по» и пометка «строка создана после оплаты прошлой».
+ */
+function termItems(
+  t: Translate,
+  r: Card,
+  term: NonNullable<Card['term']>,
+  onTerm: (() => void) | null,
+): KeyValueItem[] {
+  return [
+    {
+      id: 'termFrom',
+      label: t('report.term.from'),
+      value: (
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          {formatDateRu(r.periodStart)}
+          {term.canChange && onTerm ? (
+            <button
+              type="button"
+              data-report-term=""
+              className={`${linkButtonClass()} text-[12.5px]`}
+              onClick={onTerm}
+            >
+              {t('report.term.change')}
+            </button>
+          ) : null}
+        </span>
+      ),
+    },
+    { id: 'termDays', label: t('report.term.days'), value: String(r.termDays ?? '') },
+    {
+      id: 'termTo',
+      label: t('report.term.to'),
+      value: (
+        <span>
+          {formatDateRu(term.end)}
+          {term.afterPaid ? (
+            <span className="text-faint" data-report-term-after="">
+              {` · ${t('report.term.after_paid')}`}
+            </span>
+          ) : null}
+        </span>
+      ),
+    },
+  ];
 }
 
 /** «Подробности» (прототип v134 `details.rc-det`): ИНН, код формы, ставка, тариф, УГНС, кто и когда. */
@@ -387,7 +438,7 @@ function StepButtons({
   );
 }
 
-const periodKey = (p: Card['period']) => p.toLowerCase() as 'm' | 'q' | 'h' | 'y';
+const periodKey = (p: Card['period']) => p.toLowerCase() as 'm' | 'q' | 'h' | 'y' | 'd';
 
 /**
  * Причина возврата «На исправление» (прототип v134: `repConfBox` — только у «Требует исправления»; кто
@@ -585,6 +636,8 @@ export function ReportCardWindow({
     items: ActionEntry[];
   } | null>(null);
   const [op, setOp] = useState<DialogSlot<string> | null>(null);
+  const [term, setTerm] = useState<DialogSlot<Card> | null>(null);
+  const refresh = useReportsRefresh();
   // Меню действующих сотрудников (прототип `#rc-resp`): текущий ответственный отмечен.
   const openPeople = async (anchor: HTMLElement) => {
     if (!r) return;
@@ -704,6 +757,7 @@ export function ReportCardWindow({
             onResponsible={changeResponsible}
             onOps={openOps}
             onOpenOp={openOp}
+            onTerm={r.term?.canChange ? () => setTerm(openSlot(r)) : null}
           />
         ) : null}
       </div>
@@ -731,6 +785,16 @@ export function ReportCardWindow({
           onClose={() => setMenu(null)}
         />
       ) : null}
+      {term ? (
+        <ReportTermDialog
+          key={`term-${term.n}`}
+          report={term.data}
+          open={term.open}
+          onClose={() => setTerm(closeSlot)}
+          onDone={refresh}
+          onReload={() => void query.refetch()}
+        />
+      ) : null}
       {op ? (
         <OperationWindowDialog
           key={`op-${op.n}`}
@@ -755,6 +819,7 @@ function CardBody({
   onResponsible,
   onOps,
   onOpenOp,
+  onTerm,
 }: {
   t: Translate;
   r: Card;
@@ -764,6 +829,8 @@ function CardBody({
   onResponsible: ((anchor: HTMLElement) => void) | null;
   onOps: (kind: 'pay' | 'in', anchor: HTMLElement) => void;
   onOpenOp: (id: string) => void;
+  /** «изменить срок» строки «По сроку в днях»; null — нельзя. */
+  onTerm: (() => void) | null;
 }) {
   const now = new Date();
   const today = bishkekDate(now);
@@ -805,7 +872,7 @@ function CardBody({
     ) : (
       formatSomWithUnit(r.amount)
     );
-  const kv = cardItems(t, r, { sums, amount, sumStep: sums ? null : step('sum') });
+  const kv = cardItems(t, r, { sums, amount, sumStep: sums ? null : step('sum') }, onTerm);
   const sub = stepOf(steps, 'sub');
   const conf = stepOf(steps, 'conf');
   const waiting = reportWaiting(reportFacts(r), true);
@@ -900,6 +967,12 @@ function CardBody({
       ) : null}
       <OpsBox t={t} r={r} onOpen={onOpenOp} />
       {needPay ? <PayFirstNote t={t} r={r} /> : null}
+      {/* Почему «Не требуется» (доработки 19.12.2026, П6; прототип v211 naWhy): ИП на ставке ЕН 0 %. */}
+      {r.naWhy && r.status === 'not_required' ? (
+        <div data-report-na-why="">
+          <Note>{r.naWhy}</Note>
+        </div>
+      ) : null}
       <FixBox t={t} r={r} />
       <Box>
         {kv.length > 0 ? <KeyValues items={kv} /> : null}

@@ -105,7 +105,10 @@ const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1
  * «сентябрь 2026 · дата ликвидации 18.09.2026».
  */
 function periodInSentence(r: TaxReminderSource['report'], t: Translate): string {
-  const period = inSentence(r.period, periodFull({ period: r.period, start: r.periodStart }, t));
+  const period = inSentence(
+    r.period,
+    periodFull({ period: r.period, start: r.periodStart, days: r.termDays }, t),
+  );
   if (!r.eventDate) return period;
   return t('report.period.event_full', {
     period,

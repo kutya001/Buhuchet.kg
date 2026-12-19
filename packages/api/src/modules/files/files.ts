@@ -7,6 +7,7 @@ import {
   dropPendingFile,
   fileFeeLinked,
   getFile,
+  getFileFolder,
   insertFileTrash,
   linkedFiles,
   takeRateLimit,
@@ -39,6 +40,7 @@ import {
   fileNameParts,
   fileRenameProblem,
   fileUploadProblem,
+  FOLDER_MESSAGES,
   hasPermission,
   PAGE_MESSAGES,
   pageFileApplies,
@@ -397,7 +399,10 @@ export const startUploadRoute = createRoute({
       description: 'Нет права «Загружать файлы» или менять запись; «Файлы в карточках» выключены',
       content: error,
     },
-    404: { description: 'Записи нет или она вне области', content: error },
+    404: {
+      description: 'Записи нет или она вне области; своей папки нет (её удалили)',
+      content: error,
+    },
     409: { description: 'Память организации заполнена (`mem_full`)', content: error },
     429: { description: 'Больше 300 загрузок за час', content: error },
   },
@@ -418,6 +423,7 @@ export function startUploadHandler(deps: ApiDeps): RouteHandler<typeof startUplo
       note,
       page,
       origin,
+      folderId = null,
     } = c.req.valid('json');
     const problem = fileUploadProblem({ name: rawName, size });
     if (problem) apiFail(400, problem, FILE_MESSAGES[problem]);
@@ -442,6 +448,10 @@ export function startUploadHandler(deps: ApiDeps): RouteHandler<typeof startUplo
         contractorId,
       });
       if (!canUpload(subject, record)) apiFail(403, 'forbidden', 'Нет права на это действие');
+      // Своя папка окна «Загрузить файл» (доработки 19.12.2026, П9): только папка этой организации.
+      if (folderId && !(await getFileFolder(tx, folderId))) {
+        apiFail(404, 'folder_not_found', FOLDER_MESSAGES.folder_not_found);
+      }
       await requireFreeMemory(tx, today);
       await insertPendingFile(tx, {
         id,
@@ -457,6 +467,7 @@ export function startUploadHandler(deps: ApiDeps): RouteHandler<typeof startUplo
         pageHidden: page === false && features.cppage && record.contractor !== null,
         // «С Google Диска» (доработки 08.12.2026, П4): только отметка; файл проверяется как любой другой.
         origin: origin ?? null,
+        folderId,
       });
     });
     // Срок — по настоящим часам: подпись хранилища ставит их же, а не часы демо-стенда (FIXED_NOW).

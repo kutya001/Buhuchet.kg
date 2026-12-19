@@ -338,8 +338,9 @@ describe.skipIf(!databaseAvailable())('Telegram заявителя и парол
           form: 'ip',
           inn: '21811201810002',
           okpo: '',
-          address: '',
-          head: '',
+          // Скан без текста: руководитель и адрес вписываются вручную (П11).
+          address: 'г. Бишкек, ул. Токтогула, 1',
+          head: 'Асанов Нурлан',
           draft: (
             await leadDocDraft(app, deps.storage, [{ kind: 'gns_cert', content: '%PDF-scan' }])
           ).draft,
@@ -493,8 +494,9 @@ describe.skipIf(!databaseAvailable())('Telegram заявителя и парол
           form: 'ip',
           inn: '21811201810002',
           okpo: '',
-          address: '',
-          head: '',
+          // Скан без текста: руководитель и адрес вписываются вручную (П11).
+          address: 'г. Бишкек, ул. Токтогула, 1',
+          head: 'Асанов Нурлан',
           draft: (
             await leadDocDraft(app, deps.storage, [{ kind: 'gns_cert', content: '%PDF-scan' }])
           ).draft,
@@ -550,8 +552,9 @@ describe.skipIf(!databaseAvailable())('Telegram заявителя и парол
         form: 'ip',
         inn: `2181120181${String(1000 + n).slice(-4)}`,
         okpo: '',
-        address: '',
-        head: '',
+        // Скан без текста: руководитель и адрес вписываются вручную (П11).
+        address: 'г. Бишкек, ул. Токтогула, 1',
+        head: 'Асанов Нурлан',
         draft: (await leadDocDraft(app, deps.storage, [{ kind: 'gns_cert', content: '%PDF-scan' }]))
           .draft,
         name: 'Айгуль Садыкова',

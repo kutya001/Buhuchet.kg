@@ -110,7 +110,7 @@ export function reminderReports(
     id: r.id,
     label: tr('telegram.item.report', {
       type: r.typeShort,
-      period: periodFull({ period: r.period, start: r.periodStart }, tr),
+      period: periodFull({ period: r.period, start: r.periodStart, days: r.termDays }, tr),
       contractor: r.contractorName,
     }),
     typeShort: r.typeShort,

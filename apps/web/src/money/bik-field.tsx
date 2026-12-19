@@ -38,12 +38,13 @@ const BIK_STATUS_TONES: readonly [PillTone, IconName][] = [
   ['plain', 'circle'],
 ];
 
-export function BikStatusPill({ status }: { status: string }) {
+/** Метка статуса БИК; `empty` — подпись пустого статуса (в Админке «Не указан», прототип renderBik). */
+export function BikStatusPill({ status, empty = '—' }: { status: string; empty?: string }) {
   const at = (BIK_STATUSES as readonly string[]).indexOf(status);
   const [tone, icon] = BIK_STATUS_TONES[at < 0 ? BIK_STATUS_TONES.length - 1 : at]!;
   return (
     <Pill tone={tone} size="sm" icon={icon}>
-      {status || '—'}
+      {status || empty}
     </Pill>
   );
 }

@@ -922,6 +922,68 @@ test.describe('Этап 3: страница контрагента — разд�
       expect(refused.headers()['cache-control']).toContain('no-store');
     }
   });
+
+  test('(доработки 19.12.2026, П9) после основных категорий — плашка своей папки «Договоры»: скрытый от контрагента файл в ней не показан, пустая папка плашкой не показана', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+  }) => {
+    const o = await pageOrg(request, baseURL);
+    const tag = Date.now().toString(36);
+    const name = 'ОсОО «Папки»';
+    const cp = await pageOf(request, o, name, 'org');
+    const manual = (file: string) =>
+      apiUpload(request, o.origin, {
+        source: { kind: 'manual', id: null },
+        contractorId: cp.id,
+        name: `${file} ${tag}.pdf`,
+      });
+    const contract = await manual('Договор');
+    const addendum = await manual('Допсоглашение');
+    await manual('Устав');
+    const folder = async (folderName: string) => {
+      const res = await request.post('/api/files/folders', {
+        headers: { origin: o.origin },
+        data: { name: folderName },
+      });
+      expect(res.status(), await res.text()).toBe(200);
+      return (await res.json()) as { id: string };
+    };
+    const contracts = await folder('Договоры');
+    await folder('Пустая');
+    const moved = await request.post('/api/files/move', {
+      headers: { origin: o.origin },
+      data: { ids: [contract, addendum], folderId: contracts.id },
+    });
+    expect(moved.status(), await moved.text()).toBe(200);
+    // Допсоглашение скрыто от контрагента: в папке «Договоры» на странице его нет.
+    const hide = await request.post(`/api/files/${addendum}/page`, {
+      headers: { origin: o.origin },
+      data: { hidden: true },
+    });
+    expect(hide.status(), await hide.text()).toBe(200);
+
+    await openByCode(page, cp.path, cp.code, name);
+    const files = section(page, 'files');
+    if (isMobile) {
+      await expect(files).toHaveAttribute('data-folded', '');
+      await files.locator('[data-pub-toggle]').click();
+    }
+    const plates = files.locator('[data-pub-ff]');
+    await expect(plates).toHaveCount(3);
+    expect(
+      await plates.evaluateAll((els) => els.map((e) => e.getAttribute('data-pub-ff'))),
+    ).toEqual(['', 'doc', `f:${contracts.id}`]);
+    await expect(plates.nth(2)).toContainText('Договоры');
+    await expect(plates.nth(2)).toContainText('1');
+    await expect(files).not.toContainText('Пустая');
+    await plates.nth(2).click();
+    const rows = files.locator('[data-pub-fo]');
+    await expect(rows).toHaveCount(1);
+    await expect(files.locator(`[data-pub-fo="${contract}"]`)).toContainText(`Договор ${tag}.pdf`);
+    await expect(files).not.toContainText('Допсоглашение');
+  });
 });
 
 // Доработки 14.11.2026, блок 6, этап 3, поток К (прототип v116 modules/cp-paid.js; простыми словами —

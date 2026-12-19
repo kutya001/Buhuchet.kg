@@ -1,4 +1,5 @@
 import { missingTemplateVariables } from '../platform-dicts/admin-system';
+import { loginRecipient, recipientLine } from './bindings';
 
 /**
  * Сообщения бота (ТЗ «Телеграм бот для любых уведомлений», «Уведомления в Telegram»): тексты —
@@ -317,6 +318,8 @@ export const TELEGRAM_TEMPLATE_DEFAULTS = {
     'Ваш Telegram не привязан к учётной записи в организации этой группы. Привяжите его в «Мой профиль» на сайте.',
   // Виджет «Мои отчёты на неделю» (поток Т, задача Т9; прототип v106 modules/tg-widget.js).
   tgCmdWidget: 'Мои на неделю',
+  // «Мои подключения» (доработки 19.12.2026, П8; прототип v211 tg-menu.js `TG_CMDS`): все привязки Telegram.
+  tgCmdLinks: 'Мои подключения',
   tgWgCaption:
     'Мои отчёты на неделю {даты}: сдать {сдать}, просрочено {просрочено}. Не видно списка — обновите Telegram или отправьте боту «Неделя».',
   tgWgHead: 'Мои отчёты · {даты}',
@@ -400,15 +403,18 @@ export function fillTemplate(template: string, values: Readonly<Record<string, s
 }
 
 /**
- * Один Telegram привязан к нескольким логинам (например, бухгалтер в двух организациях) — тогда в
- * каждом сообщении указывается организация (ТЗ). Первой строкой, чтобы было видно в уведомлении.
+ * У Telegram больше одной привязки (логины, подключения контрагентов, администратор платформы) — первой
+ * строкой каждого сообщения строка «кому»: «👤 Вам как сотруднику · <организация>», без организации —
+ * «🛠 Вам как администратору платформы» (доработки 19.12.2026, П8; прототип v211 `tgToSet`). Заменяет
+ * прежнее название организации первой строкой при нескольких логинах (решение заказчика 01.11.2026).
+ * `shared` — `TelegramChat.shared`: больше одной привязки любого вида.
  */
 export function withOrganization(text: string, orgName: string | null, shared: boolean): string {
-  return shared && orgName ? `${orgName}\n${text}` : text;
+  return shared ? `${recipientLine(loginRecipient(orgName))}\n${text}` : text;
 }
 
 /**
- * То же для сообщения с кодом: организация — второй строкой, чтобы код остался первым в строке
+ * То же для сообщения с кодом: строка «кому» — второй строкой, чтобы код остался первым в строке
  * уведомления телефона (пакет заказчика 13.11.2026; docs/deviations.md п. Т-2).
  */
 export function codeWithOrganization(
@@ -416,7 +422,7 @@ export function codeWithOrganization(
   orgName: string | null,
   shared: boolean,
 ): string {
-  return shared && orgName ? `${text}\n${orgName}` : text;
+  return shared ? `${text}\n${recipientLine(loginRecipient(orgName))}` : text;
 }
 
 /** Как показать привязанный Telegram: «@имя» или, если имени пользователя нет, имя в Telegram. */

@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 230; с повышенными правами (SECURITY DEFINER): 204, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 102 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 145 (их проверяют тесты методов API, которые функцию используют).
+Функций: 234; с повышенными правами (SECURITY DEFINER): 208, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 102 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 145 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -23,7 +23,9 @@
 | `app.revoke_api_roles` | общее: RLS и роли | 0188_audit_0612 | invoker | — | `packages/db/src/rls.test.ts` |
 | `app.admin_activity_by_day` | admin | 0116_admin_org_activity | definer | да | `packages/db/src/admin/admin-org-activity.test.ts` |
 | `app.admin_answer_dict_request` | admin | 0179_tasks_series_requests_guards | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts`, `packages/db/src/package-2811.test.ts` |
+| `app.admin_bik_delete` | admin | 0204_pkg_1912_stage1 | definer | да | `packages/db/src/package-1912.test.ts` |
 | `app.admin_bik_save` | admin | 0203_pkg_1912_base | definer | да | `packages/db/src/package-1912.test.ts` |
+| `app.admin_bik_used_counts` | admin | 0204_pkg_1912_stage1 | definer | да | `packages/db/src/package-1912.test.ts` |
 | `app.admin_code_attempt` | admin | 0098_admin_login_code | definer | нет | нет |
 | `app.admin_code_issue` | admin | 0098_admin_login_code | definer | нет | нет |
 | `app.admin_code_use` | admin | 0098_admin_login_code | definer | нет | нет |
@@ -65,16 +67,16 @@
 | `app.lead_purge_done` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
 | `app.lead_purge_due` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
 | `app.lead_submit` | admin: заявки | 0139_telegram_lead_bot | definer | нет | нет |
-| `app.lead_submit_docs` | admin: заявки | 0155_storage_delete_retries | definer | нет | нет |
+| `app.lead_submit_docs` | admin: заявки | 0204_pkg_1912_stage1 | definer | нет | нет |
 | `app.lead_tg_issue` | admin: заявки | 0149_lead_telegram_functions | definer | нет | нет |
 | `app.lead_tg_refusal_take` | admin: заявки | 0149_lead_telegram_functions | definer | да | нет |
 | `app.lead_tg_start` | admin: заявки | 0149_lead_telegram_functions | definer | нет | нет |
 | `app.lead_upload_discard` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
-| `app.lead_upload_docs` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
+| `app.lead_upload_docs` | admin: заявки | 0204_pkg_1912_stage1 | definer | нет | нет |
 | `app.lead_upload_drop` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
-| `app.lead_upload_of` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
+| `app.lead_upload_of` | admin: заявки | 0204_pkg_1912_stage1 | definer | нет | нет |
 | `app.lead_upload_read` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
-| `app.lead_upload_start` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
+| `app.lead_upload_start` | admin: заявки | 0204_pkg_1912_stage1 | definer | нет | `packages/db/src/leads/lead-docs.test.ts` |
 | `app.subscription_new_org` | admin: подписки | 0167_subscription_access | definer | да | `packages/db/src/subscriptions/subscription-new-org.test.ts` |
 | `app.subscription_payments_guard` | admin: подписки | 0165_package_2011 | invoker | — | `packages/db/src/subscriptions/subscriptions.test.ts` |
 | `app.subscriptions_launch` | admin: подписки | 0165_package_2011 | definer | нет | `packages/db/src/auth/request-access.test.ts`, `packages/db/src/subscriptions/subscription-new-org.test.ts`, `packages/db/src/subscriptions/subscriptions-launch-release.test.ts` |
@@ -204,7 +206,9 @@
 | `app.task_series_job_guard` | tasks | 0179_tasks_series_requests_guards | invoker | — | нет |
 | `app.bell_cleanup` | telegram | 0157_package_1611 | definer | да | `packages/api/src/jobs/repeat-slots.test.ts`, `packages/db/src/package-1611.test.ts` |
 | `app.telegram_bot_state` | telegram | 0190_telegram_cleanup_job_orgs | definer | да | `packages/db/src/telegram/telegram-outbox.test.ts` |
-| `app.telegram_chat` | telegram | 0192_admin_platform_audit_s2 | definer | да | нет |
+| `app.telegram_chat` | telegram | 0204_pkg_1912_stage1 | definer | да | нет |
+| `app.telegram_chat_bindings` | telegram | 0204_pkg_1912_stage1 | definer | да | `packages/db/src/contractor-page/contractor-telegram.test.ts` |
+| `app.telegram_chat_binds` | telegram | 0204_pkg_1912_stage1 | definer | да | нет |
 | `app.telegram_chat_users` | telegram | 0137_telegram_commands | definer | нет | нет |
 | `app.telegram_confirm_chat` | telegram | 0102_telegram_relink_functions | invoker | — | `packages/db/src/telegram/telegram.test.ts` |
 | `app.telegram_digest_orgs` | telegram | 0144_telegram_groups_functions | definer | нет | нет |

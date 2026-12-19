@@ -2,10 +2,12 @@ import {
   BOT_CARD_ACTION,
   BOT_FIND_ACTION,
   CP_TG_CLIENT_ACTIONS,
+  CP_TG_FILE_CANCEL_ACTION,
   CP_TG_FILE_TO_ACTION,
   GROUP_MINE,
   NOT_ME_ACTION,
   STAFF_BOT_NUDGE,
+  TG_LINK_OFF_ACTION,
 } from '@buhuchet/domain';
 import { cpTelegramActions } from '../contractor-page/telegram-bot';
 import { testAction } from './bot-test';
@@ -46,5 +48,8 @@ export const HANDLED_PRESS_ACTIONS: ReadonlySet<string> = new Set([
   ...Object.keys(BOT_ACTIONS),
   ...CP_TG_CLIENT_ACTIONS,
   CP_TG_FILE_TO_ACTION,
+  // «Отмена» под «От чьего имени отправить?» и «Отключить» под «Мои подключения» (доработки 19.12.2026, П8).
+  CP_TG_FILE_CANCEL_ACTION,
+  TG_LINK_OFF_ACTION,
   GROUP_MINE,
 ]);

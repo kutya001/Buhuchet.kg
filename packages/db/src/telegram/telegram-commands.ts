@@ -2,7 +2,7 @@ import {
   OPEN_REPORT_STATUSES,
   type IsoDate,
   type ReportAct,
-  type ReportPeriod,
+  type ReportRowPeriod,
   type ReportStatus,
 } from '@buhuchet/domain';
 import { and, asc, eq, ne, or, sql, type SQL } from 'drizzle-orm';
@@ -75,8 +75,10 @@ export interface CommandReportRow {
   contractorId: string;
   contractorName: string;
   typeShort: string;
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
+  /** Срок строки «По сроку в днях» (доработки 19.12.2026, П6). */
+  termDays: number | null;
   eventDate: IsoDate | null;
   eventLabel: string;
   act: ReportAct;
@@ -94,6 +96,7 @@ const REPORT_COLUMNS = {
   typeShort: titleWithPlace(reportTypes.shortName),
   period: reports.period,
   periodStart: reports.periodStart,
+  termDays: reports.termDays,
   eventDate: reports.eventDate,
   eventLabel: reportTypes.eventLabel,
   act: reports.act,

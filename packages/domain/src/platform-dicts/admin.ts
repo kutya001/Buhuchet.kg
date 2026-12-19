@@ -242,7 +242,8 @@ export const ADMIN_DICT_META: Readonly<Record<AdminValueDict, AdminDictMeta>> = 
   banks: {
     code: { byKind: { bank: 'БНК', wallet: 'КШЛ' }, digits: 2 },
     ordered: true,
-    fields: ['name', 'kind', 'byPhone', 'note'],
+    // «Код банка в БИК» (доработки 19.12.2026, П5; прототип v107 valueDlg банков).
+    fields: ['name', 'kind', 'bikCode', 'byPhone', 'note'],
     kind: { values: BANK_KINDS, default: 'bank', text: 'pdicts.bank.kind' },
   },
   // «Категории задач» (задача 2.23): код КАТ-001 и т. д., как у значений из наполнения.
@@ -390,6 +391,8 @@ export function benefitDueRuleText(rule: BenefitDueOverride, type: DueRule, t: T
 
 /** Код ГНС управления: ровно три цифры, как в кабинете налогоплательщика; пусто — не сверен. */
 export const UGNS_CODE_PATTERN = /^\d{3}$/;
+/** «Код банка в БИК» провайдера: первые три цифры БИК (только у банков). */
+export const BANK_BIK_CODE_PATTERN = /^\d{3}$/;
 
 /** Самое длинное название и пояснение значения справочника. */
 export const DICT_NAME_MAX = 200;
@@ -412,9 +415,11 @@ export interface DictValueKey {
   code: string;
   name: string;
   gnsCode?: string | null;
+  /** «Код банка в БИК» провайдера. */
+  bikCode?: string | null;
 }
 
-export type DictValueProblem = { field: 'name' | 'gnsCode'; code: 'taken' };
+export type DictValueProblem = { field: 'name' | 'gnsCode' | 'bikCode'; code: 'taken' };
 
 /**
  * Повтор среди других значений справочника (прототип valueDlg «Такое значение уже есть», ugnsDlg
@@ -432,6 +437,10 @@ export function dictValueProblems(
   const gns = value.gnsCode?.trim();
   if (gns && rest.some((x) => x.gnsCode === gns))
     problems.push({ field: 'gnsCode', code: 'taken' });
+  // Код банка в БИК — у одного провайдера (прототип valueDlg: «Код … уже у банка …»).
+  const bik = value.bikCode?.trim();
+  if (bik && rest.some((x) => x.bikCode === bik))
+    problems.push({ field: 'bikCode', code: 'taken' });
   return problems;
 }
 
@@ -614,6 +623,7 @@ export const ADMIN_DICT_COLUMNS: Readonly<Record<AdminValueDict, readonly AdminD
     CODE,
     VALUE,
     c('kind', 'enum', 'pdicts.col.kind'),
+    c('bikCode', 'text', 'pdicts.col.bik_code'),
     c('byPhone', 'enum', 'pdicts.col.by_phone'),
     c('note', 'text', 'pdicts.col.note', true),
     USED,

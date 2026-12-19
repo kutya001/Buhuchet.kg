@@ -14,9 +14,11 @@ import {
   botTitleLine,
   fillTemplate,
   formatText,
+  loginRecipient,
   notifyOn,
   TELEGRAM_TEMPLATE_DEFAULTS,
   withOrganization,
+  withRecipientView,
   type BotMessage,
   type OutboxKind,
   type TelegramTemplateKey,
@@ -96,11 +98,9 @@ export interface TelegramEvent {
 
 const LINKS = { tasks: '/app/tasks/mine', reports: '/app/reports/all' } as const;
 
-/** Организация (один Telegram на несколько логинов) — первой строкой: в заголовке или в тексте. */
+/** Строка «кому» (у Telegram несколько привязок; доработки 19.12.2026, П8) — первой: в заголовке или в тексте. */
 const viewOf = (view: BotMessage, org: string | null, shared: boolean): BotMessage =>
-  view.heading
-    ? { ...view, heading: withOrganization(view.heading, org, shared) }
-    : { ...view, text: withOrganization(view.text ?? '', org, shared) };
+  shared ? withRecipientView(view, loginRecipient(org)) : view;
 
 /** Поставить сообщения о событиях в очередь в транзакции действия; номера строк — для `flushEvents`. */
 export async function queueTelegramEvents(

@@ -1,19 +1,33 @@
-import type { IsoDate } from '../common/dates';
+import { pluralForm } from '../common/list';
+import { addDays, formatDateRu, type IsoDate } from '../common/dates';
 import type { Translate, UiTextKey } from '../l10n/texts';
-import type { ReportPeriod } from '../platform-dicts/catalog';
+import { TERM_PERIOD, type ReportPeriod, type ReportRowPeriod } from '../platform-dicts/catalog';
 
 /*
  * Периоды отчётов (ТЗ «Отчеты для сдачи» → «Отчёты к сдаче создаются автоматически»; прототип
  * core/reference.js: pstart, pend, plabel, periodList, perOfYm). Период хранится как вид (месяц,
  * квартал, полугодие, год) и первое число; у разового отчёта — ещё дата события, а период — её месяц.
+ * Строка «По сроку в днях» (период 'D', доработки 19.12.2026, П6; прототип v211 `p = {d, n}`) — день
+ * «Действует с» и срок в днях: «Действует по» = начало + срок − 1.
  */
 
-/** Период отчёта: вид и первое число; у разового отчёта — дата события (период — её месяц). */
+/**
+ * Период отчёта: вид и первое число; у разового отчёта — дата события (период — её месяц); у строки
+ * «По сроку в днях» — «Действует с» и срок в днях `days`.
+ */
 export interface PeriodRef {
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   start: IsoDate;
   event?: IsoDate | null;
+  days?: number | null;
 }
+
+/** Период календарного вида: месяц, квартал, полугодие, год. */
+type CalendarRef = PeriodRef & { period: ReportPeriod };
+
+/** «Действует по» строки «По сроку в днях» (прототип dEnd): начало + срок − 1. */
+export const termEnd = (start: IsoDate, days: number | null | undefined): IsoDate =>
+  addDays(start, Math.max(days ?? 1, 1) - 1);
 
 const MONTHS_IN: Readonly<Record<ReportPeriod, number>> = { M: 1, Q: 3, H: 6, Y: 12 };
 
@@ -43,17 +57,22 @@ export function shiftPeriod(period: ReportPeriod, start: IsoDate, k: number): Is
   return dateOf(yearOf(start), monthOf(start) + k * MONTHS_IN[period], 1);
 }
 
-/** Последний день периода; у разового отчёта — дата события (прототип pend). */
+/**
+ * Последний день периода; у разового отчёта — дата события; у строки «По сроку в днях» — «Действует
+ * по» (прототип pend).
+ */
 export function periodEnd(ref: PeriodRef): IsoDate {
   if (ref.event) return ref.event;
+  if (ref.period === TERM_PERIOD) return termEnd(ref.start, ref.days);
   return dateOf(yearOf(ref.start), monthOf(ref.start) + MONTHS_IN[ref.period] - 1, 31);
 }
 
 /** Номер квартала (1–4) или полугодия (1–2) периода. */
-const partOf = (ref: PeriodRef) => Math.ceil(monthOf(ref.start) / MONTHS_IN[ref.period]);
+const partOf = (period: ReportPeriod, start: IsoDate) =>
+  Math.ceil(monthOf(start) / MONTHS_IN[period]);
 
 /** Первый и последний месяц периода по году (у годового — 1 и 12). */
-export function periodMonths(ref: PeriodRef): { first: number; last: number } {
+export function periodMonths(ref: CalendarRef): { first: number; last: number } {
   const first = monthOf(ref.start);
   return { first, last: first + MONTHS_IN[ref.period] - 1 };
 }
@@ -62,7 +81,7 @@ const ROMAN = ['I', 'II', 'III', 'IV'] as const;
 
 /**
  * Подпись периода в списках (прототип plabel): «10.2026», «III кв. 2026», «I пол. 2026», «2026»; у
- * разового отчёта — месяц и дата события: «11.2026 · 05.11».
+ * разового отчёта — месяц и дата события: «11.2026 · 05.11»; у строки «По сроку в днях» — «01.12–30.12.2026».
  */
 export function periodLabel(ref: PeriodRef, t: Translate): string {
   const y = yearOf(ref.start);
@@ -70,30 +89,47 @@ export function periodLabel(ref: PeriodRef, t: Translate): string {
     return `${two(monthOf(ref.event))}.${yearOf(ref.event)} · ${ref.event.slice(8, 10)}.${ref.event.slice(5, 7)}`;
   }
   switch (ref.period) {
+    case TERM_PERIOD:
+      return `${formatDateRu(ref.start).slice(0, 5)}–${formatDateRu(termEnd(ref.start, ref.days))}`;
     case 'M':
       return `${two(monthOf(ref.start))}.${y}`;
     case 'Q':
-      return t('report.period.q_short', { n: ROMAN[partOf(ref) - 1]!, y });
+      return t('report.period.q_short', { n: ROMAN[partOf(ref.period, ref.start) - 1]!, y });
     case 'H':
-      return t('report.period.h_short', { n: ROMAN[partOf(ref) - 1]!, y });
+      return t('report.period.h_short', { n: ROMAN[partOf(ref.period, ref.start) - 1]!, y });
     case 'Y':
       return String(y);
   }
 }
 
-/** Период полностью (прототип phuman): «Октябрь 2026», «III квартал 2026», «II полугодие 2026», «2026 год». */
-export function periodFull(ref: Pick<PeriodRef, 'period' | 'start'>, t: Translate): string {
+/**
+ * Период полностью (прототип phuman): «Октябрь 2026», «III квартал 2026», «II полугодие 2026», «2026 год»;
+ * у строки «По сроку в днях» — «с 01.12.2026 по 30.12.2026 (30 дней)».
+ */
+export function periodFull(
+  ref: Pick<PeriodRef, 'period' | 'start' | 'days'>,
+  t: Translate,
+): string {
   const y = yearOf(ref.start);
   switch (ref.period) {
+    case TERM_PERIOD: {
+      const n = Math.max(ref.days ?? 1, 1);
+      return t('report.period.d_full', {
+        from: formatDateRu(ref.start),
+        to: formatDateRu(termEnd(ref.start, n)),
+        n,
+        days: t(`report.period.days.${pluralForm(n)}`),
+      });
+    }
     case 'M':
       return t('report.period.m_full', {
         month: t(`report.month.${monthOf(ref.start)}` as UiTextKey),
         y,
       });
     case 'Q':
-      return t('report.period.q_full', { n: ROMAN[partOf(ref) - 1]!, y });
+      return t('report.period.q_full', { n: ROMAN[partOf(ref.period, ref.start) - 1]!, y });
     case 'H':
-      return t('report.period.h_full', { n: ROMAN[partOf(ref) - 1]!, y });
+      return t('report.period.h_full', { n: ROMAN[partOf(ref.period, ref.start) - 1]!, y });
     case 'Y':
       return t('report.period.y_full', { y });
   }
@@ -115,7 +151,7 @@ export function periodWindow(
   const out: IsoDate[] = [];
   for (let k = from; k <= to; k++) out.push(shiftPeriod(period, current, k));
   return period === 'Q'
-    ? out.filter((start) => !skipQuarters.includes(partOf({ period, start })))
+    ? out.filter((start) => !skipQuarters.includes(partOf(period, start)))
     : out;
 }
 
@@ -138,7 +174,7 @@ export function pastPeriods(
   ) {
     const ref = { period, start };
     if (periodEnd(ref) >= today) continue;
-    if (period === 'Q' && skipQuarters.includes(partOf(ref))) continue;
+    if (period === 'Q' && skipQuarters.includes(partOf(ref.period, ref.start))) continue;
     out.push(start);
   }
   return out;

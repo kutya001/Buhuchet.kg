@@ -30,6 +30,8 @@ export const HISTORY_ENTITIES = [
   // остановлен, возобновлён. Запросы администратору всех видов — прежний вид `dict_request`.
   'task_series',
   'file',
+  // Свои папки файлов организации (доработки 19.12.2026, П9): создана, переименована, удалена.
+  'file_folder',
   'org_report_type',
   'dict_request',
   'org_account',

@@ -24,8 +24,12 @@ import {
   contractors,
   contractorTelegramLinks,
   contractorTelegramTokens,
+  employees,
   orgSettings,
+  telegramLinks,
+  users,
 } from '../schema';
+import { telegramChat, telegramChatBindings, telegramChatMulti } from '../telegram/telegram';
 import {
   createTestDatabase,
   databaseAvailable,
@@ -434,6 +438,65 @@ describe.skipIf(!databaseAvailable())('Telegram контрагента: данн
     ).toBe(false);
     // Без контекста организации строк не видно.
     expect(await db.app.db.select().from(contractorTelegramLinks)).toEqual([]);
+  });
+
+  it('доработки 19.12.2026, П8: привязки одного Telegram — логин и подключение контрагента; чужая организация и контекст ничего не видят', async () => {
+    const id = await request(1001, 'Назгуль');
+    await decide(id, 'approve');
+    const client = {
+      kind: 'client',
+      contractor: 'ОсОО «Укс»',
+      linkId: id,
+      orgId: a.orgId,
+      contractorId: cpId,
+    };
+    // Одна привязка — строки «кому» нет.
+    expect(await telegramChatMulti(db.app.db, 1001)).toBe(false);
+    expect(await telegramChatBindings(db.app.db, 1001)).toEqual([client]);
+    const [owner] = await db.admin.db
+      .select({ shortName: employees.shortName })
+      .from(employees)
+      .where(eq(employees.userId, a.ownerUserId));
+    await db.admin.db
+      .insert(telegramLinks)
+      .values({ userId: a.ownerUserId, orgId: a.orgId, chatId: 1001, firstName: 'Назгуль' });
+    try {
+      // Логин владельца и подключение контрагента в одном Telegram: привязок две, у логина — «общий чат».
+      expect(await telegramChatMulti(db.app.db, 1001)).toBe(true);
+      expect(await telegramChat(db.app.db, a.ownerUserId)).toMatchObject({ shared: true });
+      expect(await telegramChatBindings(db.app.db, 1001)).toEqual([
+        { kind: 'staff', org: 'Организация А', person: owner!.shortName, orgId: a.orgId },
+        client,
+      ]);
+      // Из контекста своей организации — счёт есть; из чужой — ноль; список — только без контекста.
+      expect(await inA((tx) => telegramChatMulti(tx, 1001))).toBe(true);
+      expect(await inB((tx) => telegramChatMulti(tx, 1001))).toBe(false);
+      expect(
+        await inB((tx) => tx.execute(sql`select * from app.telegram_chat_bindings(1001::bigint)`)),
+      ).toHaveLength(0);
+      expect(
+        await inA((tx) => tx.execute(sql`select * from app.telegram_chat_bindings(1001::bigint)`)),
+      ).toHaveLength(0);
+      // Контрагент в архиве и заблокированный логин — не привязки.
+      await db.admin.db.update(contractors).set({ serviceStatus: 'archived' });
+      expect(await telegramChatMulti(db.app.db, 1001)).toBe(false);
+      expect(await telegramChat(db.app.db, a.ownerUserId)).toMatchObject({ shared: false });
+      await db.admin.db.update(users).set({ blocked: true }).where(eq(users.id, a.ownerUserId));
+      expect(await telegramChatBindings(db.app.db, 1001)).toEqual([]);
+      await db.admin.db.update(users).set({ blocked: false }).where(eq(users.id, a.ownerUserId));
+      await db.admin.db.update(contractors).set({ serviceStatus: 'active' });
+      // Клиент отключился сам — снова одна привязка.
+      expect(
+        await asBot(a.orgId, (tx) => leaveContractorTelegram(tx, { linkId: id, chatId: 1001 })),
+      ).toBe(true);
+      expect(await telegramChatMulti(db.app.db, 1001)).toBe(false);
+      expect(await telegramChatBindings(db.app.db, 1001)).toEqual([
+        { kind: 'staff', org: 'Организация А', person: owner!.shortName, orgId: a.orgId },
+      ]);
+    } finally {
+      await db.admin.db.update(users).set({ blocked: false }).where(eq(users.id, a.ownerUserId));
+      await db.admin.db.delete(telegramLinks).where(eq(telegramLinks.userId, a.ownerUserId));
+    }
   });
 
   it('роль приложения: строку не создать и не удалить, чат и имя не поменять, ссылки не видны', async () => {

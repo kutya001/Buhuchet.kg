@@ -4,6 +4,7 @@ import {
   autoPayLinkIds,
   contextOrgName,
   contractorTelegramAskTarget,
+  contractorTelegramChats,
   contractorTelegramPayOn,
   contractorTelegramPressTarget,
   contractorTelegramRecipients,
@@ -29,6 +30,7 @@ import {
   takeRateLimit,
   telegramBotRich,
   telegramChat,
+  telegramChatMulti,
   unsentAutoPayMessages,
   withOrgContext,
   type RateLimit,
@@ -47,6 +49,7 @@ import {
   CP_TG_ANSWER_ACTION,
   CP_TG_ASK_ACTION,
   CP_TG_CLIENT_ACTIONS,
+  CP_TG_FILE_CANCEL_ACTION,
   CP_TG_FILE_TO_ACTION,
   CP_TG_NODEBT_ACTION,
   CP_TG_PAID_ACTION,
@@ -65,6 +68,7 @@ import {
   formatText,
   canSeeContractor,
   hasPermission,
+  loginRecipient,
   monthLabel,
   monthPayAutoDue,
   monthPayBotMessage,
@@ -72,8 +76,10 @@ import {
   parseCpReqArg,
   pressBotButton,
   relinkCodeOf,
+  TG_LINK_OFF_ACTION,
   transferBotMessage,
-  withOrganization,
+  withRecipientView,
+  withSentAs,
   type BotAsk,
   type BotMessage,
   type IsoDate,
@@ -93,7 +99,14 @@ import { monthPayRows } from '../../reports/month-pay-rows';
 import { bellContractor } from '../bell';
 import { botSendOptions, flushEvents, queueEvents } from '../outbox';
 import type { BotPress } from '../press';
-import { clientFileToPress, receiptCancel, receiptOffer, receiptPress } from './receipt';
+import {
+  clientFileCancelPress,
+  clientFileToPress,
+  receiptCancel,
+  receiptOffer,
+  receiptPress,
+} from './receipt';
+import { linkOffPress } from '../links';
 import { feeRequisite, payRequisite } from './requisite';
 
 /*
@@ -160,6 +173,11 @@ export interface PreparedClientMessage {
   id: string;
   chatId: number;
   message: BotMessage;
+  /**
+   * Контрагент — для строки «кому» (доработки 19.12.2026, П8): у Telegram несколько привязок — сообщение
+   * начинается «🏢 Вам как клиенту · <контрагент>». В записи сообщения строки нет: её ставит отправка.
+   */
+  contractor?: string;
 }
 
 /**
@@ -173,15 +191,27 @@ export async function deliverClientMessages(
 ): Promise<number> {
   if (!prepared.length) return 0;
   const plain = ctx.telegram ? !(await telegramBotRich(ctx.db)) : true;
+  // Строка «кому» (П8): у Telegram больше одной привязки — один запрос на чат.
+  const multi = new Map<number, boolean>();
   let delivered = 0;
   for (const p of prepared) {
     let messageId: number | null = null;
     if (ctx.telegram) {
+      let message = p.message;
+      if (p.contractor) {
+        let many = multi.get(p.chatId);
+        if (many === undefined) {
+          many = await telegramChatMulti(ctx.db, p.chatId);
+          multi.set(p.chatId, many);
+        }
+        if (many)
+          message = withRecipientView(message, { kind: 'client', contractor: p.contractor });
+      }
       try {
         const res = await ctx.telegram.sendMessage(
           p.chatId,
-          botPlainText(p.message),
-          botSendOptions(p.message, { plain }),
+          botPlainText(message),
+          botSendOptions(message, { plain }),
         );
         if (res.ok) messageId = res.messageId;
         else {
@@ -306,7 +336,8 @@ export async function prepareMonthPay(
       total: o.pay.total,
       payload: message,
     });
-    if (fresh) prepared.push({ id: r.id, chatId: r.chatId, message });
+    if (fresh)
+      prepared.push({ id: r.id, chatId: r.chatId, message, contractor: o.contractor.name });
   }
   for (const r of o.recipients) {
     const id = await insertContractorTelegramMessage(tx, {
@@ -320,7 +351,7 @@ export async function prepareMonthPay(
       ...(o.day ? { day: o.day } : {}),
       payload: message,
     });
-    if (id) prepared.push({ id, chatId: r.chatId, message });
+    if (id) prepared.push({ id, chatId: r.chatId, message, contractor: o.contractor.name });
   }
   return prepared;
 }
@@ -392,11 +423,13 @@ export async function queueStaffNotice(
     if (!chat) continue;
     const orgName = await contextOrgName(tx);
     // Заголовок — как в прототипе («Контрагент сообщил об оплате», «Вопрос контрагента»).
-    const message: BotMessage = {
+    const plain: BotMessage = {
       heading,
-      text: withOrganization(await build(notice.contractor), orgName, chat.shared),
+      text: await build(notice.contractor),
       ...(ask ? { ask } : {}),
     };
+    // Строка «кому» — первой, над заголовком (доработки 19.12.2026, П8).
+    const message = chat.shared ? withRecipientView(plain, loginRecipient(orgName)) : plain;
     return queueEvents(
       tx,
       [
@@ -475,6 +508,16 @@ export async function clientPress(deps: ApiDeps, press: BotPress): Promise<boole
   const early = parseBotPress(press.data);
   if (early?.action === CP_TG_FILE_TO_ACTION) {
     await clientFileToPress(deps, press, early.arg);
+    return true;
+  }
+  // «Отмена» под «От чьего имени отправить?» и «Отключить» под «Мои подключения» (доработки 19.12.2026,
+  // П8): своих строк сообщения у них нет — номер в кнопке сверяется с подключениями этого чата.
+  if (early?.action === CP_TG_FILE_CANCEL_ACTION) {
+    await clientFileCancelPress(deps, press, early.arg);
+    return true;
+  }
+  if (early?.action === TG_LINK_OFF_ACTION) {
+    await linkOffPress(deps, press, early.arg);
     return true;
   }
   const target = await contractorTelegramPressTarget(deps.db, press.chatId, press.messageId);
@@ -773,7 +816,16 @@ export async function clientPress(deps: ApiDeps, press: BotPress): Promise<boole
     return true;
   }
 
-  await answer(outcome.reply);
+  // У Telegram несколько привязок (доработки 19.12.2026, П8; прототип `tgPress` → `chat.as`): к ответу на
+  // нажатие — «Отправлено как клиент <контрагент>», у новых сообщений — строка «кому».
+  const contractor = (await contractorTelegramChats(deps.db, press.chatId)).find(
+    (c) => c.orgId === target.orgId && c.linkId === target.linkId,
+  )?.contractor;
+  const sentAs = (CP_TG_SENT_AS_ACTIONS as readonly string[]).includes(parsed.action);
+  const many = contractor && sentAs ? await telegramChatMulti(deps.db, press.chatId) : false;
+  await answer(
+    contractor ? withSentAs(outcome.reply, { kind: 'client', contractor }, many) : outcome.reply,
+  );
   if (outcome.after) {
     try {
       await deps.telegram?.editKeyboard(press.chatId, press.messageId, botKeyboard(outcome.after));
@@ -782,12 +834,20 @@ export async function clientPress(deps: ApiDeps, press: BotPress): Promise<boole
     }
   }
   if (outcome.send) {
-    await deliverClientMessages(deps, { orgId: target.orgId, userId: null }, [outcome.send]);
+    await deliverClientMessages(deps, { orgId: target.orgId, userId: null }, [
+      { ...outcome.send, ...(contractor ? { contractor } : {}) },
+    ]);
   }
   if (outcome.direct) await sendDirect(deps, press.chatId, outcome.direct);
   await flushEvents(deps, target.orgId, outcome.staff);
   return true;
 }
+
+/**
+ * Нажатия клиента, после которых бот подтверждает «Отправлено как клиент …» (П8; прототип: действие
+ * выполнено и не просит ответа): «Оплатил», «Не напоминать», «Показать реквизиты».
+ */
+const CP_TG_SENT_AS_ACTIONS = [CP_TG_PAID_ACTION, CP_TG_NODEBT_ACTION, CP_TG_REQ_ACTION] as const;
 
 /** Текст в личном чате; ответ на сообщение бота — с номером этого сообщения. */
 const ClientTextMessage = z.object({

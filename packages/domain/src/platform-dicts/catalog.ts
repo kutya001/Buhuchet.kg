@@ -15,6 +15,7 @@ export type ReportPeriod = (typeof REPORT_PERIODS)[number];
 export const TERM_PERIOD = 'D' as const;
 /** Периоды назначения и отчёта в базе: календарные и «По сроку в днях». */
 export const REPORT_ROW_PERIODS = [...REPORT_PERIODS, TERM_PERIOD] as const;
+export type ReportRowPeriod = (typeof REPORT_ROW_PERIODS)[number];
 /** Срок строки «По сроку в днях»: от 1 до 365 дней (15, 30, 90, 180, 365 или своё число). */
 export const TERM_DAYS_MAX = 365;
 

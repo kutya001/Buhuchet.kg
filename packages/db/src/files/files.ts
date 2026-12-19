@@ -3,11 +3,14 @@ import {
   FILE_LINK_SOURCE_KINDS,
   FILE_LINKABLE_FILE_KINDS,
   FILE_LIST_KIND_OF,
+  FILE_MAIN_FOLDERS,
   FILE_SOURCE_KINDS,
+  fileMainFolder,
   pageFileCategory,
   RecordChangedError,
   RecordNotFoundError,
   sentUploadKey,
+  type FileMainFolder,
   type FileOrigin,
   type FileSourceKind,
   type ListQuery,
@@ -30,6 +33,7 @@ import {
   contractorSentFiles,
   employees,
   feePayments,
+  fileFolders,
   fileLinks,
   files,
   indicators,
@@ -58,6 +62,8 @@ export interface FileRecord {
   pageHidden: boolean;
   /** Откуда файл: `gdrive` — «С Google Диска» (доработки 08.12.2026, П4); пусто — обычная загрузка. */
   origin: FileOrigin | null;
+  /** Своя папка (доработки 19.12.2026, П9); пусто — файл в основной папке по источнику. */
+  folderId: string | null;
   /** Пользователь, который загрузил. */
   createdBy: string;
   /** Кто загрузил: краткое ФИО сотрудника. */
@@ -81,6 +87,7 @@ export const fileRecordColumns = {
   state: files.state,
   pageHidden: files.pageHidden,
   origin: files.origin,
+  folderId: files.folderId,
   createdBy: files.createdBy,
   createdByName: employees.shortName,
   createdAt: files.createdAt,
@@ -111,6 +118,8 @@ export interface NewFile {
   origin?: FileOrigin | null;
   /** Загрузка-замена: файл, который она заменит. */
   replacesId?: string | null;
+  /** Своя папка окна «Загрузить файл» (доработки 19.12.2026, П9). */
+  folderId?: string | null;
 }
 
 export async function insertPendingFile(tx: Tx, file: NewFile): Promise<void> {
@@ -587,6 +596,34 @@ const PAGE_STATE = sql.raw(
 );
 
 /**
+ * Основная папка файла (доработки 19.12.2026, П9; `fileMainFolder` из @buhuchet/domain): по виду
+ * источника, у загруженного вручную — по контрагенту. Виды и ключи — постоянные из кода.
+ */
+const MAIN_FOLDER_SQL = `(case "files"."source_kind" when 'manual' then (case when "files"."contractor_id" is null then '${fileMainFolder('manual', null)}' else '${fileMainFolder('manual', 'cp')}' end) ${FILE_SOURCE_KINDS.filter(
+  (k) => k !== 'manual',
+)
+  .map((k) => {
+    // Страховка: в текст запроса попадают только имена видов и папок из кода.
+    if (!/^[a-z_]+$/.test(k)) throw new Error(`Неверный вид источника файла: ${k}`);
+    return `when '${k}' then '${fileMainFolder(k, 'cp')}'`;
+  })
+  .join(' ')} else 'oth' end)`;
+const MAIN_FOLDER = sql.raw(MAIN_FOLDER_SQL);
+
+/** Ключ папки файла: своя — `f:<номер>`, иначе основная (`fileFolderKey`). */
+export const FILE_FOLDER_KEY = sql.raw(
+  `coalesce('f:' || "files"."folder_id"::text, ${MAIN_FOLDER_SQL})`,
+);
+
+/** Название своей папки файла; у файла в основной папке — null. */
+const OWN_FOLDER_NAME = sql`(select ${fileFolders.name} from ${fileFolders} where ${fileFolders.id} = ${files.folderId})`;
+
+/** Порядок папок в сортировке: основные по порядку, свои — после них, по названию. */
+const FOLDER_ORDER = sql.raw(
+  `(case when "files"."folder_id" is not null then ${FILE_MAIN_FOLDERS.length} else (case ${MAIN_FOLDER_SQL} ${FILE_MAIN_FOLDERS.map((k, i) => `when '${k}' then ${i}`).join(' ')} end) end)`,
+);
+
+/**
  * Столбцы списка (прототип `renderFiles` → `grid` `files`): ключи — как у столбцов экрана. У общего файла
  * «Контрагент» пуст («(Пусто)» в фильтре), на экране — «общий файл».
  */
@@ -641,6 +678,21 @@ export function fileListColumns(o: Pick<FileListOptions, 't' | 'parts'>): ListCo
       display: sizeText(t),
       total: true,
     },
+    // «Папка» (доработки 19.12.2026, П9; прототип v211 столбец `fold`): своя папка или основная по
+    // источнику; фильтр по ней — и панель папок слева.
+    fold: {
+      type: 'enum',
+      label: 'files.col.fold',
+      value: FILE_FOLDER_KEY,
+      display: sql`coalesce(${OWN_FOLDER_NAME}, (case ${MAIN_FOLDER} ${sql.join(
+        FILE_MAIN_FOLDERS.map((k) => sql`when ${k} then ${t(`files.fold.${k}`)}`),
+        sql` `,
+      )} end))`,
+      sort: {
+        value: sql`(lpad(${FOLDER_ORDER}::text, 2, '0') || coalesce(${OWN_FOLDER_NAME}, ''))`,
+        text: true,
+      },
+    },
     by: { type: 'enum', label: 'files.col.by', value: UPLOADED_BY },
     desc: { type: 'text', label: 'files.col.desc', value: files.note },
     // «На странице контрагента» (прототип v74 `pgFileTxt`): «Да», «Скрыт», «—».
@@ -689,6 +741,8 @@ function rowFields(parts: FileListParts) {
     note: files.note,
     pageHidden: files.pageHidden,
     origin: files.origin,
+    folderId: files.folderId,
+    folderName: OWN_FOLDER_NAME,
     createdBy: files.createdBy,
     createdByName: uploader.shortName,
     createdAt: files.createdAt,
@@ -734,6 +788,8 @@ export interface FileManagerRow {
   note: string | null;
   pageHidden: boolean;
   origin: FileOrigin | null;
+  /** Папка (доработки 19.12.2026, П9): основная по источнику и своя, если файл в ней. */
+  folder: { main: FileMainFolder; own: { id: string; name: string } | null };
   createdBy: string;
   uploadedBy: string | null;
   createdAt: Date;
@@ -766,6 +822,12 @@ function toRow(r: RowData): FileManagerRow {
     note: (r.note as string | null) ?? null,
     pageHidden: r.pageHidden === true,
     origin: (r.origin as FileOrigin | null) ?? null,
+    folder: {
+      main: fileMainFolder(r.sourceKind as string, contractorId),
+      own: r.folderId
+        ? { id: r.folderId as string, name: (r.folderName as string | null) ?? '' }
+        : null,
+    },
     createdBy: r.createdBy as string,
     uploadedBy: auditActorName(r.createdBy as string, r.createdByName as string | null),
     createdAt: r.createdAt as Date,
@@ -857,6 +919,25 @@ export async function fileKindCounts(
     bytes: rows.reduce((sum, r) => sum + Number(r.bytes), 0),
     count: rows.reduce((sum, r) => sum + r.count, 0),
   };
+}
+
+/**
+ * Панель папок (доработки 19.12.2026, П9; прототип v211 `fdSideHtml`, `fdChipsHtml`): число видимых
+ * сотруднику файлов в каждой папке по ключу (`FILE_FOLDER_KEY`); `contractorId` — только файлы этого
+ * контрагента (вкладка «Файлы» карточки).
+ */
+export async function fileFolderCounts(
+  tx: Tx,
+  o: Pick<FileListOptions, 'scope' | 'parts' | 'hidden'>,
+  contractorId?: string,
+): Promise<Record<string, number>> {
+  const rows = await tx
+    .select({ key: sql<string>`${FILE_FOLDER_KEY}`, count: sql<number>`count(*)::int` })
+    .from(files)
+    .leftJoin(contractors, eq(contractors.id, files.contractorId))
+    .where(and(listScope(o), contractorId ? eq(files.contractorId, contractorId) : undefined))
+    .groupBy(FILE_FOLDER_KEY);
+  return Object.fromEntries(rows.map((r) => [r.key, r.count]));
 }
 
 /** Контрагент файла: для области «Свои контрагенты» и запрета загрузки к архивному. */

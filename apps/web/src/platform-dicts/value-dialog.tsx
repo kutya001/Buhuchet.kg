@@ -106,7 +106,13 @@ function formOf(
         region: x ? (d.region ?? '') : region,
       };
     case 'banks':
-      return { name, kind: d.kind ?? 'bank', byPhone: d.byPhone ?? false, note: d.note ?? '' };
+      return {
+        name,
+        kind: d.kind ?? 'bank',
+        bikCode: d.bikCode ?? '',
+        byPhone: d.byPhone ?? false,
+        note: d.note ?? '',
+      };
     case 'cats':
     case 'reasons':
       return { name, note: d.note ?? '' };
@@ -127,6 +133,9 @@ const FIELD_OF: Readonly<Record<string, [Path<AdminDictValueFormInput>, UiTextKe
   invalid_link: ['types', 'pdicts.err.bad_types'],
   dial_code_required: ['dialCode', 'pdicts.err.dial_code'],
   mask_required: ['mask', 'pdicts.err.mask'],
+  // «Код банка в БИК» (доработки 19.12.2026, П5; прототип valueDlg банков).
+  bik_code_taken: ['bikCode', 'err.bik_code_taken'],
+  bik_code_wallet: ['bikCode', 'err.bik_code_wallet'],
 };
 
 /** Повтор названия словами справочника: у режима — «Такой режим уже есть» (прототип regimeDlg). */
@@ -141,7 +150,7 @@ const TAKEN_TEXT: Partial<Record<AdminValueDict, UiTextKey>> = {
  * обязательно и не повторяется; у форм — полное и краткое название и «Для ЕНД»; у органов — телефоны с
  * подписью, график, сайт и «Сверить» (решение заказчика 27.10.2026, docs/deviations.md п. Д-3); у
  * налогового органа — код ГНС (три цифры или пусто), регион, полное и краткое название; у банковского
- * провайдера — «Тип» и «Переводы по номеру телефона». Пояснение
+ * провайдера — «Тип», «Код банка в БИК» и «Переводы по номеру телефона». Пояснение
  * видят все организации. Новое название сразу видно у всех организаций, в том числе в старых записях:
  * записи ссылаются на код. Пока окно было открыто, значение изменил другой администратор — «Запись
  * изменена другим пользователем» и «Перечитать».
@@ -597,6 +606,23 @@ export function ValueDialog({
                     </option>
                   ))}
                 </select>
+              )}
+            </Field>
+            <Field
+              id={`${id}-bikCode`}
+              label={t('pdicts.col.bik_code')}
+              hint={t('pdicts.bank.bik_code_hint')}
+              error={fieldError(t, errors.bikCode)}
+            >
+              {(c) => (
+                <input
+                  {...c}
+                  {...register('bikCode')}
+                  inputMode="numeric"
+                  maxLength={3}
+                  placeholder="124"
+                  className={inputClass({ mono: true })}
+                />
               )}
             </Field>
             <Controller

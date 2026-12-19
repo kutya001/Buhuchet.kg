@@ -106,8 +106,11 @@ function listParts(
   return parts as FileListParts;
 }
 
-/** Условия списка того, кто смотрит, — в транзакции организации: функции учётной политики. */
-async function listOptions(
+/**
+ * Условия списка того, кто смотрит, — в транзакции организации: функции учётной политики. Те же — у
+ * панели папок (доработки 19.12.2026, П9: число у папки — только видимые файлы).
+ */
+export async function managerListOptions(
   deps: ApiDeps,
   tx: Tx,
   c: Context<AppEnv>,
@@ -172,6 +175,7 @@ function rowBody(
       cppage,
     ),
     origin: r.origin,
+    folder: r.folder,
     links: links.links,
     hiddenLinks: links.hiddenLinks,
     audit: {
@@ -213,7 +217,7 @@ export function listManagerHandler(deps: ApiDeps): RouteHandler<typeof listManag
     const now = realNow();
     const { page, cppage, links } = await withOrgContext(deps.db, ctx, async (tx) => {
       const features = await requireFilesFeature(tx, ctx.orgId);
-      const page = await listFilesPage(tx, query, await listOptions(deps, tx, c, t));
+      const page = await listFilesPage(tx, query, await managerListOptions(deps, tx, c, t));
       // Где ещё файл контрагента (блок 2): только у своих файлов контрагента на этой странице.
       const own = page.rows
         .filter((r) => r.contractor && LINKABLE.has(r.sourceKind))
@@ -265,7 +269,7 @@ export function managerValuesHandler(
     const t = await serverTexts(deps);
     const values = await withOrgContext(deps.db, ctx, async (tx) => {
       await requireFilesFeature(tx, ctx.orgId);
-      return listFileValues(tx, col, await listOptions(deps, tx, c, t), q);
+      return listFileValues(tx, col, await managerListOptions(deps, tx, c, t), q);
     });
     return c.json(values, 200);
   };
@@ -305,7 +309,7 @@ export function exportManagerHandler(
     return withExportSlot(deps, c.get('session')!.userId, async () => {
       const result = await withOrgContext(deps.db, { ...ctx, kind: 'export' }, async (tx) => {
         await requireFilesFeature(tx, ctx.orgId);
-        return exportFiles(tx, query, keys, await listOptions(deps, tx, c, t));
+        return exportFiles(tx, query, keys, await managerListOptions(deps, tx, c, t));
       });
       return xlsxResponse(c, {
         title: t('nav.files'),
@@ -345,7 +349,7 @@ export function managerSummaryHandler(
     const t = await serverTexts(deps);
     const counts = await withOrgContext(deps.db, ctx, async (tx) => {
       await requireFilesFeature(tx, ctx.orgId);
-      return fileKindCounts(tx, await listOptions(deps, tx, c, t));
+      return fileKindCounts(tx, await managerListOptions(deps, tx, c, t));
     });
     return c.json(
       {
@@ -419,7 +423,7 @@ export function fileUsageHandler(deps: ApiDeps): RouteHandler<typeof fileUsageRo
     const ctx = orgContextOf(c);
     const t = await serverTexts(deps);
     const usage = await withOrgContext(deps.db, ctx, async (tx) =>
-      fileKindCounts(tx, await listOptions(deps, tx, c, t)),
+      fileKindCounts(tx, await managerListOptions(deps, tx, c, t)),
     );
     return c.json({ bytes: usage.bytes, count: usage.count }, 200);
   };

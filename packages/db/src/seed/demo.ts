@@ -18,6 +18,7 @@ import { seedDemoContractorPages } from './demo-contractor-page';
 import { seedDemoContractors } from './demo-contractors';
 import { seedDemoDictRequests } from './demo-dicts';
 import { seedDemoFees } from './demo-fees';
+import { seedDemoFileFolders } from './demo-files';
 import { seedDemoMoney } from './demo-money';
 import { seedDemoMoneyTax } from './demo-money-tax';
 import { seedDemoKpi } from './demo-kpi';
@@ -69,7 +70,8 @@ export type DemoKind =
   | 'dict_request'
   | 'lead'
   | 'service_bonus'
-  | 'bonus_writeoff';
+  | 'bonus_writeoff'
+  | 'file_folder';
 export type DemoIdOf = (kind: DemoKind, protoId: string) => string;
 
 /**
@@ -387,6 +389,8 @@ export async function seedDemoOrganization(
   await seedDemoServices(db, file, { orgId, demoId, employees: employeeIds });
 
   await seedDemoKpi(db, file, orgId);
+  // Свои папки файлов (доработки 19.12.2026, П9).
+  await seedDemoFileFolders(db, file, { orgId, demoId });
   // Заявки с сайта в Админке (задача #165): данные платформы, как запросы в справочники.
   await seedDemoLeads(db, file, demoId);
 

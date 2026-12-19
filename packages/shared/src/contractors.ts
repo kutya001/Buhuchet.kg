@@ -355,6 +355,11 @@ export const Contractor = z.object({
   form: Named.extend({ declarationFor: z.enum(['org', 'ip']) }),
   regime: Named.nullable(),
   regime2: Named.nullable(),
+  /**
+   * «Режим «…» не подходит импортёру (ст. … НК). Проверьте режим или основание» (доработки 19.12.2026, П10;
+   * прототип v211 regWarn): жёлтая плашка рядом с режимом; нет — предупреждения нет.
+   */
+  regimeWarning: z.string().nullable().optional(),
   gked: Named.nullable(),
   gkedExtra: z.array(Named),
   taxOffice: Named.nullable(),
@@ -446,6 +451,11 @@ export const ContractorRow = z.object({
   regime: z.string().nullable(),
   regimeCode: z.string().nullable(),
   regime2: z.string().nullable(),
+  /**
+   * Режим не подходит импортёру или экспортёру — текст подсказки у значка ⚠ (доработки 19.12.2026, П10);
+   * нет — предупреждения нет.
+   */
+  regimeWarning: z.string().nullable().optional(),
   benefits: z.string().nullable(),
   gked: Named.nullable(),
   gkedExtra: z.string().nullable(),
@@ -551,6 +561,8 @@ export const ContractorSummary = z.object({
   withOverdue: z.number().int().nonnegative(),
   noGked: z.number().int().nonnegative(),
   socfundAsk: z.number().int().nonnegative(),
+  /** «Режим не подходит» импортёру или экспортёру (доработки 19.12.2026, П10): плашка видна, когда больше 0. */
+  regimeWarn: z.number().int().nonnegative(),
   kpiMissing: z.number().int().nonnegative().nullable(),
   paused: z.number().int().nonnegative(),
   oneoff: z.number().int().nonnegative(),

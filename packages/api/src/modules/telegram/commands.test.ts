@@ -40,7 +40,11 @@ const CHAT = {
   nobody: 7900,
   flood: 7901,
 } as const;
-const MENU = [['Сегодня', 'Неделя'], ['Просрочено', 'Найти контрагента'], ['Мои на неделю']];
+const MENU = [
+  ['Сегодня', 'Неделя'],
+  ['Просрочено', 'Найти контрагента'],
+  ['Мои на неделю', 'Мои подключения'],
+];
 const CP_ACC = 'ОсОО «Ала-Тоо Трейд»';
 const CP_CHIEF = 'ИП Садыков Трейд';
 const NO_RIGHT = TPL.tgActNoRight;
@@ -582,22 +586,37 @@ describe.skipIf(!databaseAvailable())(
       await linkTelegram(app, await signIn(app, 'acc-b', TEST_PASSWORD), CHAT.acc);
       const answers = await say(CHAT.acc, '/today');
       expect(answers).toHaveLength(2);
-      expect(answers[0]!.options.rich).toContain('<b>Организация А\nСегодня, 13 ноября</b>');
+      expect(answers[0]!.options.rich).toContain(
+        '<b>👤 Вам как сотруднику · Организация А\nСегодня, 13 ноября</b>',
+      );
       expect(answers[0]!.options.rich).toContain(CP_ACC);
       expect(answers[0]!.options.rich).not.toContain('Чужая');
-      expect(answers[1]!.options.rich).toContain('<b>Организация Б\nСегодня, 13 ноября</b>');
+      expect(answers[1]!.options.rich).toContain(
+        '<b>👤 Вам как сотруднику · Организация Б\nСегодня, 13 ноября</b>',
+      );
       expect(answers[1]!.options.rich).toContain('ОсОО «Чужая Трейд»');
       expect(answers[1]!.options.rich).not.toContain(CP_ACC);
       // Просьба поиска — от каждой учётной записи; ответ на сообщение — в свою организацию.
       const asks = await say(CHAT.acc, '/find');
       expect(asks.map((m) => m.text)).toEqual([
-        `Организация А\n${TPL.tgFindAsk}`,
-        `Организация Б\n${TPL.tgFindAsk}`,
+        `👤 Вам как сотруднику · Организация А\n${TPL.tgFindAsk}`,
+        `👤 Вам как сотруднику · Организация Б\n${TPL.tgFindAsk}`,
       ]);
-      const [inA] = await say(CHAT.acc, 'трейд', asks[0]!.id);
-      expect(inA!.options.rich).toContain(`<b>Организация А\n${CP_ACC}</b>`);
+      const [inA, asA] = await say(CHAT.acc, 'трейд', asks[0]!.id);
+      expect(inA!.options.rich).toContain(
+        `<b>👤 Вам как сотруднику · Организация А\n${CP_ACC}</b>`,
+      );
+      // После ответа — от кого он принят (доработки 19.12.2026, П8; прототип `tgReply` → `chat.as`).
+      expect(asA!.text).toBe('Ответ отправлен как сотрудник Организация А');
       const [inB] = await say(CHAT.acc, 'трейд', asks[1]!.id);
-      expect(inB!.options.rich).toContain('<b>Организация Б\nОсОО «Чужая Трейд»</b>');
+      expect(inB!.options.rich).toContain(
+        '<b>👤 Вам как сотруднику · Организация Б\nОсОО «Чужая Трейд»</b>',
+      );
+      // Нажатие кнопки — тоже от учётной записи, которой пришло сообщение (прототип `tgPress` → `chat.as`).
+      const [again] = await say(CHAT.acc, '/find');
+      expect((await press(CHAT.acc, again!.id, 'askCancel')).text).toBe(
+        `${TPL.tgActCancelled} · Ответ отправлен как сотрудник Организация А`,
+      );
     });
 
     it('подсказка и меню: кнопки под полем ввода приходят с привязкой и с подсказкой; команды — в меню бота', async () => {
@@ -619,6 +638,7 @@ describe.skipIf(!databaseAvailable())(
         { command: 'overdue', description: 'Просрочено' },
         { command: 'find', description: 'Найти контрагента' },
         { command: 'myweek', description: 'Мои на неделю' },
+        { command: 'links', description: 'Мои подключения' },
       ]);
     });
 

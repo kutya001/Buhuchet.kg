@@ -2,6 +2,7 @@ import { PLATFORM_DICTS_DUES_TEXTS } from './platform-dicts-dues-texts';
 import { PLATFORM_DICTS_GKED_TEXTS } from './platform-dicts-gked-texts';
 import { PLATFORM_DICTS_IO_TEXTS } from './platform-dicts-io-texts';
 import { PLATFORM_DICTS_LAW_TEXTS } from './platform-dicts-law-texts';
+import { PLATFORM_DICTS_BIK_TEXTS } from './platform-dicts-bik-texts';
 import { PLATFORM_DICTS_SMZ_TEXTS } from './platform-dicts-smz-texts';
 import type { UiTextDefault } from './texts';
 
@@ -1561,6 +1562,7 @@ export const PLATFORM_DICTS_TEXTS = {
   ...PLATFORM_DICTS_GKED_TEXTS,
   ...PLATFORM_DICTS_LAW_TEXTS,
   ...PLATFORM_DICTS_SMZ_TEXTS,
+  ...PLATFORM_DICTS_BIK_TEXTS,
   // Месяцы в окне вида отчёта (прототип MONTHS): срок годового отчёта и срок оплаты.
   ...(Object.fromEntries(
     MONTHS.map((ru, i) => [`pdicts.type.month.${i + 1}`, { ru, section: S }]),

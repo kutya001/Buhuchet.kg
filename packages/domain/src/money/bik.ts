@@ -206,3 +206,101 @@ export function bikMark(
   if (!entry) return 'unknown';
   return entry.status === BIK_CLOSED ? 'closed' : null;
 }
+
+/* ───────────── Админка: вкладка «БИК банков» ───────────── */
+
+/**
+ * Коды НБКР в выгрузке справочника (прототип v107 `BIK_T_N`, `BIK_ST_N`): тип участника 1, 2, 3, 4, 7 и
+ * статус 1, 2, 3, 0 — файл НБКР загружается как есть.
+ */
+export const BIK_KIND_CODES: Readonly<Record<string, BikKind>> = {
+  '1': 'НБКР',
+  '2': 'Банк',
+  '3': 'Филиал банка',
+  '4': 'ЦК КР',
+  '7': 'Нерезидент',
+};
+export const BIK_STATUS_CODES: Readonly<Record<string, BikStatus>> = {
+  '1': 'Активный',
+  '2': 'Введены ограничения',
+  '3': 'Приостановлен',
+  '0': 'Закрыт',
+};
+
+/** Пределы полей окна БИК (в прототипе пределов нет; БИК SWIFT — до 11 знаков, как `maxlength`). */
+export const BIK_NAME_MAX = 300;
+export const BIK_ADDRESS_MAX = 300;
+export const BIK_SWIFT_MAX = 11;
+export const BIK_NOTE_MAX = 500;
+export const BIK_FIELD_MAX = {
+  name: BIK_NAME_MAX,
+  address: BIK_ADDRESS_MAX,
+  swift: BIK_SWIFT_MAX,
+  note: BIK_NOTE_MAX,
+} as const;
+
+/** Тип участника нового БИК и статус новой строки (прототип bikDlg, `d_bikAdd`). */
+export const BIK_NEW_KIND: BikKind = 'Филиал банка';
+
+/** Запись окна БИК и строки загрузки: `successor` и `bankCode` — пусто, если их нет. */
+export interface BikValue {
+  bik: string;
+  swift: string;
+  kind: BikKind;
+  name: string;
+  address: string;
+  status: BikStatus;
+  successor: string;
+  bankCode: string;
+  note: string;
+}
+
+export type BikField = 'bik' | 'name' | 'address' | 'successor' | 'swift' | 'note' | 'bankCode';
+export type BikProblem = 'format' | 'taken' | 'required' | 'self' | 'unknown' | 'too_long' | 'bank';
+
+/**
+ * Проверка окна БИК (прототип bikDlg «Сохранить»): БИК нового — 6 цифр и его ещё нет («Такой БИК уже
+ * есть»), наименование обязательно, БИК преемника — 6 цифр, не сам БИК и есть в справочнике; банк — из
+ * «Банковских провайдеров» (`banks`, если передан). Тип и статус проверяет схема формы.
+ */
+export function bikProblems(
+  value: BikValue,
+  ctx: { all: readonly { bik: string }[]; isNew: boolean; banks?: ReadonlySet<string> },
+): Partial<Record<BikField, BikProblem>> {
+  const out: Partial<Record<BikField, BikProblem>> = {};
+  const known = new Set(ctx.all.map((x) => x.bik));
+  if (ctx.isNew) {
+    if (!/^\d{6}$/.test(value.bik)) out.bik = 'format';
+    else if (known.has(value.bik)) out.bik = 'taken';
+  }
+  if (!value.name.trim()) out.name = 'required';
+  else if (value.name.length > BIK_NAME_MAX) out.name = 'too_long';
+  if (value.address.length > BIK_ADDRESS_MAX) out.address = 'too_long';
+  const next = value.successor.trim();
+  if (next) {
+    if (!/^\d{6}$/.test(next)) out.successor = 'format';
+    else if (next === value.bik) out.successor = 'self';
+    else if (!known.has(next)) out.successor = 'unknown';
+  }
+  if (value.swift.length > BIK_SWIFT_MAX) out.swift = 'too_long';
+  if (value.note.length > BIK_NOTE_MAX) out.note = 'too_long';
+  if (value.bankCode && ctx.banks && !ctx.banks.has(value.bankCode)) out.bankCode = 'bank';
+  return out;
+}
+
+/** Тип участника из ячейки файла: словом в любом регистре или кодом НБКР; не узнан — null. */
+export function bikKindOf(text: string): BikKind | null {
+  const s = text.trim();
+  return BIK_KIND_CODES[s] ?? BIK_KINDS.find((k) => k.toLowerCase() === s.toLowerCase()) ?? null;
+}
+
+/** Статус из ячейки файла: словом или кодом НБКР, пусто — «не указан»; не узнан — null. */
+export function bikStatusOf(text: string): BikStatus | null {
+  const s = text.trim();
+  if (!s) return '';
+  return (
+    BIK_STATUS_CODES[s] ??
+    BIK_STATUSES.find((k) => k && k.toLowerCase() === s.toLowerCase()) ??
+    null
+  );
+}

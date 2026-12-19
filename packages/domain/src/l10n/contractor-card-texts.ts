@@ -33,6 +33,8 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.plate.no_gked': { ru: 'Без ГКЭД', section: L },
   'cp.plate.no_gked_sub': { ru: 'укажите вид деятельности', section: L },
   'cp.plate.no_gked_ok': { ru: 'у всех указан', section: L },
+  'cp.plate.regime_warn': { ru: 'Режим не подходит', section: L },
+  'cp.plate.regime_warn_sub': { ru: 'импортёру или экспортёру', section: L },
   'cp.plate.socfund': { ru: 'Тариф под вопросом', section: L },
   'cp.plate.socfund_sub': {
     ru: 'Соцфонд: не определён или выбран вопреки условиям',
@@ -587,7 +589,7 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.rates.bad_sum': { ru: '{name}: сумма — число, например 1 250,50', section: C },
   'cp.rates.box_period': { ru: 'Периодичность и срок в назначении', section: C },
   'cp.rates.period_hint': {
-    ru: 'Внутренняя финансовая отчётность — по требованию контрагента; патент — по сроку патента.',
+    ru: 'Внутренняя финансовая отчётность — по требованию контрагента; патент и полис ИП — по сроку в днях или по календарю.',
     section: C,
   },
   'cp.rates.period_after': {
@@ -598,6 +600,17 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.rates.col.day': { ru: 'Срок: число', section: C },
   'cp.rates.col.month': { ru: 'Месяц', section: C },
   'cp.rates.col.result': { ru: 'Получится', section: C },
+  'cp.rates.by_catalog': { ru: '{period} (по каталогу)', section: C },
+  'cp.rates.days_unit': { ru: 'дн.', section: C },
+  'cp.rates.term_from_hint': { ru: 'Действует с: первая строка', section: C },
+  'cp.rates.term_first': {
+    ru: 'Первая строка с {from} по {to}, оплата {from}; следующая — после оплаты, с {next}',
+    section: C,
+  },
+  'cp.rates.term_change': {
+    ru: '{days}. Новый срок — у неоплаченной строки и следующих',
+    section: C,
+  },
   'cp.rates.after.0': { ru: 'того же периода', section: C },
   'cp.rates.after.1': { ru: '1-го месяца после', section: C },
   'cp.rates.after.2': { ru: '2-го месяца после', section: C },

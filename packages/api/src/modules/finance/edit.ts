@@ -317,7 +317,10 @@ export function receiptEditFormHandler(
       rows: form.rows.rows.map((r) => ({
         reportId: r.reportId,
         typeShort: r.typeShort,
-        periodLabel: periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate }, t),
+        periodLabel: periodLabel(
+          { period: r.period, start: r.periodStart, event: r.eventDate, days: r.termDays },
+          t,
+        ),
         payDue: r.payDue,
         sum: r.sum,
         already: r.already,

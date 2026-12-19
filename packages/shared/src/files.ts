@@ -1,4 +1,4 @@
-import { FILE_ORIGINS } from '@buhuchet/domain';
+import { FILE_FOLDER_NAME_MAX, FILE_MAIN_FOLDERS, FILE_ORIGINS } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, RecordVersion, Uuid } from './common';
 import { listPageSchema } from './list';
@@ -56,10 +56,15 @@ export const FileUploadStart = z
      * сервер к Google не обращается и только запоминает отметку.
      */
     origin: FileOrigin.optional(),
+    /**
+     * Своя папка окна «Загрузить файл» (доработки 19.12.2026, П9): пусто — основная папка по источнику.
+     */
+    folderId: Uuid.nullable().optional(),
   })
-  .refine((b) => b.source.kind === 'manual' || (!b.contractorId && b.page === undefined), {
-    message: 'Контрагент и показ на странице — только у ручной загрузки',
-  });
+  .refine(
+    (b) => b.source.kind === 'manual' || (!b.contractorId && b.page === undefined && !b.folderId),
+    { message: 'Контрагент, показ на странице и папка — только у ручной загрузки' },
+  );
 export type FileUploadStart = z.infer<typeof FileUploadStart>;
 
 /**
@@ -191,6 +196,16 @@ export type FileLink = z.infer<typeof FileLink>;
 
 export const FileIdParam = z.object({ id: Uuid });
 
+/** Основная папка файла (доработки 19.12.2026, П9; прототип v211 `FMAIN`). */
+export const FileMainFolder = z.enum(FILE_MAIN_FOLDERS);
+
+/** Папка файла: основная по источнику и своя (null — файл в основной). */
+export const FileFolderOf = z.object({
+  main: FileMainFolder,
+  own: z.object({ id: Uuid, name: z.string() }).nullable(),
+});
+export type FileFolderOf = z.infer<typeof FileFolderOf>;
+
 /**
  * Строка «Файлового менеджера» (задача 2.29; прототип modules/files.js, `allFiles`): файл, откуда он
  * (вид и номер записи-источника, источник как на экране), контрагент (null — общий файл), кто и когда
@@ -218,6 +233,8 @@ export const FileManagerRow = z.object({
   page: FilePage.nullable(),
   /** Откуда файл: `gdrive` — отметка «С Google Диска» (П4). */
   origin: FileOrigin.nullable(),
+  /** Папка (доработки 19.12.2026, П9): основная по источнику и своя, если файл в ней. */
+  folder: FileFolderOf,
   /** Где ещё файл контрагента (ссылки, блок 2): «Источник», «Перейти к источнику», «Удалить отовсюду?». */
   ...FileLinks.shape,
   audit: z.object({
@@ -313,3 +330,57 @@ export type FileLinkable = z.infer<typeof FileLinkable>;
 
 /** Где ещё файл — перед удалением (`Удалить отовсюду?`). */
 export const FileLinksBody = FileLinks;
+
+/** Своя папка организации (доработки 19.12.2026, П9; прототип v211 `ORG.folders`). */
+export const FileFolder = z.object({ id: Uuid, name: z.string(), version: RecordVersion });
+export type FileFolder = z.infer<typeof FileFolder>;
+
+/**
+ * Панель папок (прототип v211 `fdSideHtml`, `fdChipsHtml`): свои папки по порядку создания, число
+ * видимых файлов по ключу папки (`rep`, `doc`…, своя — `f:<номер>`) и всего; `canManage` — право
+ * «Управлять папками» (создать, переименовать, удалить).
+ */
+export const FileFolders = z.object({
+  items: z.array(FileFolder),
+  counts: z.record(z.string(), z.number().int().nonnegative()),
+  total: z.number().int().nonnegative(),
+  canManage: z.boolean(),
+});
+export type FileFolders = z.infer<typeof FileFolders>;
+
+/** Число файлов — только этого контрагента (вкладка «Файлы» карточки). */
+export const FileFoldersQuery = z.object({ cp: Uuid.optional() });
+
+/**
+ * Название папки: длину и повторы проверяет правило (`folderNameProblem`) — «Название длиннее 60
+ * знаков», «Папка с таким названием уже есть»; здесь — только явно лишнее.
+ */
+const FolderName = z.string().max(FILE_FOLDER_NAME_MAX * 4);
+
+export const FileFolderCreate = z.strictObject({ name: FolderName });
+export type FileFolderCreate = z.infer<typeof FileFolderCreate>;
+
+export const FileFolderRename = z.strictObject({ name: FolderName, version: RecordVersion });
+export type FileFolderRename = z.infer<typeof FileFolderRename>;
+
+export const FileFolderParam = z.object({ id: Uuid });
+export const FileFolderDeleteQuery = z.object({ version: z.coerce.number().int().positive() });
+
+/** Удалённая папка: сколько файлов вернулось в основные папки. */
+export const FileFolderDeleted = z.object({ files: z.number().int().nonnegative() });
+
+/** Перенести за раз — не больше стольких файлов (отмеченные строки списка). */
+export const FILE_MOVE_MAX = 500;
+
+/**
+ * «Переместить в папку» и «В папку» (прототип v211 `fMoveDlg`): отмеченные файлы — в свою папку или
+ * назад в основные (`folderId` пусто).
+ */
+export const FileMoveInput = z.strictObject({
+  ids: z.array(Uuid).min(1).max(FILE_MOVE_MAX),
+  folderId: Uuid.nullable(),
+});
+export type FileMoveInput = z.infer<typeof FileMoveInput>;
+
+/** Сколько файлов правда перенесено (уже стоявшие в этой папке не считаются). */
+export const FileMoved = z.object({ moved: z.number().int().nonnegative() });

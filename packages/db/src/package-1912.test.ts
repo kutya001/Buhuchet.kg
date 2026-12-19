@@ -12,6 +12,7 @@ import {
   contractors,
   fileFolders,
   files,
+  orgAccounts,
   reports,
   reportTypes,
   users,
@@ -377,6 +378,51 @@ describe.skipIf(!databaseAvailable())('Миграция 0203: основа до�
           tx.update(bikCodes).set({ name: 'Взлом' }).where(eq(bikCodes.bik, '990001')),
         ),
       ).rejects.toThrow(pgError('42501'));
+    });
+
+    it('этап 1 (миграция 0204): счета с этим БИК и откат загрузки — только администратору платформы', async () => {
+      const [bank] = await db.admin.db.select({ code: banks.code }).from(banks).limit(1);
+      await db.admin.db
+        .insert(bikCodes)
+        .values({ bik: '990101', kind: 'Банк', name: 'ОАО «Откат»' });
+      // Счета двух организаций с одним БИК: администратор видит только число.
+      for (const org of [a.orgId, b.orgId]) {
+        await db.admin.db.insert(orgAccounts).values({
+          orgId: org,
+          kind: 'acc',
+          bankCode: bank!.code,
+          accountNo: `1240000000${org.slice(0, 4)}`,
+          bik: '990101',
+        });
+      }
+      const counts = (tx: Tx, bik: string | null) =>
+        tx.execute<{ bik: string; n: number }>(
+          sql`select bik, n from app.admin_bik_used_counts(${bik}::text)`,
+        );
+      expect([...(await asAdmin((tx) => counts(tx, '990101')))]).toEqual([{ bik: '990101', n: 2 }]);
+      expect(
+        [...(await asAdmin((tx) => counts(tx, null)))].find((r) => r.bik === '990101'),
+      ).toEqual({ bik: '990101', n: 2 });
+      // Не администратору — пусто, в том числе из контекста организации.
+      expect([...(await asPlain((tx) => counts(tx, '990101')))]).toEqual([]);
+      expect([...(await inA((tx) => counts(tx, null)))]).toEqual([]);
+      // Убрать БИК — только администратор и только по версии.
+      const del = (tx: Tx, version: number) =>
+        tx
+          .execute<{ v: boolean | null }>(
+            sql`select app.admin_bik_delete(${'990101'}, ${version}::integer) as v`,
+          )
+          .then((r) => r[0]?.v ?? null);
+      expect(await asPlain((tx) => del(tx, 1))).toBeNull();
+      expect(await inA((tx) => del(tx, 1))).toBeNull();
+      expect(await asAdmin((tx) => del(tx, 2))).toBe(false);
+      expect(
+        await db.admin.db.select().from(bikCodes).where(eq(bikCodes.bik, '990101')),
+      ).toHaveLength(1);
+      expect(await asAdmin((tx) => del(tx, 1))).toBe(true);
+      expect(await db.admin.db.select().from(bikCodes).where(eq(bikCodes.bik, '990101'))).toEqual(
+        [],
+      );
     });
   });
 

@@ -9,6 +9,7 @@ import {
   saveBotPress,
   takeRateLimit,
   telegramBotRich,
+  telegramChatMulti,
   telegramPlainText,
   withOrgContext,
   type BotChatUser,
@@ -300,7 +301,8 @@ export async function handleBotCommand(deps: ApiDeps, msg: BotCommandMessage): P
     t: commandTexts(templates, tr),
     tr,
     menu,
-    shared: users.length > 1,
+    // Строка «кому» — у Telegram больше одной привязки любого вида (доработки 19.12.2026, П8).
+    shared: users.length > 1 || (await telegramChatMulti(deps.db, msg.chatId)),
   };
   for (const user of users) {
     try {

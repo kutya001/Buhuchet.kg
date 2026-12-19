@@ -28,8 +28,9 @@ const form = (over: Record<string, unknown> = {}) => ({
   form: 'ip',
   inn: '21811201810001',
   okpo: '',
-  address: '',
-  head: '',
+  // Скан без текста: руководитель и адрес вписываются вручную (П11).
+  address: 'г. Бишкек, ул. Токтогула, 1',
+  head: 'Асанов Нурлан',
   draft: AUTO_DRAFT,
   ...over,
 });

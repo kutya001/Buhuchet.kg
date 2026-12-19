@@ -163,7 +163,13 @@ export async function putToStorage(
 export async function uploadFile(
   source: FileSource,
   file: File,
-  extra?: { contractorId?: string | null; note?: string; page?: boolean },
+  extra?: {
+    contractorId?: string | null;
+    note?: string;
+    page?: boolean;
+    /** Своя папка (доработки 19.12.2026, П9); только у ручной загрузки. */
+    folderId?: string | null;
+  },
 ): Promise<{ ok: true; item: FileItem } | { ok: false; error: ApiErrorLike }> {
   const started = await callApi(() =>
     api.api.files.uploads.$post({

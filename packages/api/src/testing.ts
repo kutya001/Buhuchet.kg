@@ -374,13 +374,22 @@ let leadDraftNo = 0;
 /**
  * Черновик документов формы «Оставить заявку» (доработки 14.11.2026, блок 1), как его готовит браузер:
  * начать загрузку, положить файл в хранилище по ссылке, прочитать. `content` — содержимое файла
- * (подделка чтения PDF в `deps.documents` отдаёт по нему текст; не с «%PDF-» — не PDF). Ответ
- * последнего чтения — итог по всему черновику.
+ * (подделка чтения PDF в `deps.documents` отдаёт по нему текст; не с «%PDF-» — не PDF), `bytes` —
+ * двоичное содержимое (фото, П11) вместо `content`; `format` и `part` — вид файла и номер фото, как их
+ * называет браузер (без них — PDF и 1). Ответ последнего чтения — итог по всему черновику.
  */
 export async function leadDocDraft(
   app: RequestApp,
   storage: ApiDeps['storage'],
-  docs: readonly { kind: string; content: string; name?: string; size?: number }[],
+  docs: readonly {
+    kind: string;
+    content?: string;
+    bytes?: Uint8Array;
+    name?: string;
+    size?: number;
+    format?: string;
+    part?: number;
+  }[],
   draft: string | null = null,
 ): Promise<{ draft: string; ids: string[]; read: Response }> {
   leadDraftNo += 1;
@@ -394,22 +403,26 @@ export async function leadDocDraft(
   let read: Response | null = null;
   let current = draft;
   for (const doc of docs) {
-    const bytes = new TextEncoder().encode(doc.content);
+    const bytes = doc.bytes ?? new TextEncoder().encode(doc.content ?? '');
     const started = await app.request('/api/leads/uploads', {
       method: 'POST',
       headers,
       body: JSON.stringify({
         draft: current,
         kind: doc.kind,
-        name: doc.name ?? `${doc.kind}.pdf`,
+        name: doc.name ?? `${doc.kind}.${doc.format ?? 'pdf'}`,
         size: doc.size ?? bytes.length,
+        ...(doc.format ? { format: doc.format } : {}),
+        ...(doc.part ? { part: doc.part } : {}),
       }),
     });
     if (started.status !== 201) throw new Error(`загрузка не началась: ${await started.text()}`);
     const ticket = (await started.json()) as { id: string; draft: string };
     current = ticket.draft;
     ids.push(ticket.id);
-    await storage.put(`leads/upload/${ticket.id}`, bytes, { contentType: 'application/pdf' });
+    await storage.put(`leads/upload/${ticket.id}`, bytes, {
+      contentType: doc.format && doc.format !== 'pdf' ? 'image/jpeg' : 'application/pdf',
+    });
     read = await app.request(`/api/leads/uploads/${ticket.id}/read`, {
       method: 'POST',
       headers,

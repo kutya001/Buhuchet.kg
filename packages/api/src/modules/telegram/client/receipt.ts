@@ -12,6 +12,7 @@ import {
   insertContractorTelegramMessage,
   lockContractorTelegramMessage,
   lockPendingClientFile,
+  openBotAsks,
   openReceiptAsks,
   releaseRateLimit,
   saveContractorTelegramMessage,
@@ -19,6 +20,7 @@ import {
   sentUploadState,
   takeRateLimit,
   telegramBotRich,
+  telegramChatMulti,
   withOrgContext,
   type ContractorTelegramTarget,
   type LockedContractorTelegramMessage,
@@ -32,6 +34,7 @@ import {
   botKeyboard,
   botPlainText,
   closeBotAsk,
+  CP_TG_FILE_CANCEL_ACTION,
   cpReceiptArg,
   cpReceiptFileOk,
   CP_TG_FILE_TO_ACTION,
@@ -46,6 +49,7 @@ import {
   receiptAskBotMessage,
   receiptOfferBotMessage,
   SENT_FILES_PER_DAY,
+  sentAsLine,
   sentUploadOn,
   type BotMessage,
   type IsoDate,
@@ -62,7 +66,7 @@ import { addSentFiles, SentFilesRefused } from '../../files/sent-add';
 import { serverTexts } from '../../l10n/texts';
 import { memoryFullOf, subscriptionToday } from '../../../subscription-access';
 import { botSendOptions } from '../outbox';
-import type { BotPress } from '../press';
+import { BOT_PRESS_RATE_LIMIT, type BotPress } from '../press';
 import type { BotIncoming } from '../reply';
 import { botTemplateText } from './template';
 
@@ -399,8 +403,10 @@ async function fileSlot(deps: ApiDeps, msg: BotIncoming): Promise<'ok' | 'repeat
  *
  * Ответ на просьбу «Пришлите чек» — чек (прототип `tgAct('cp-receipt').reply`). Без ответа на неё —
  * последняя открытая за сегодня, а нет её — файл без просьбы (`pgFileFromTg`): один подключённый
- * контрагент — файл ему, несколько — «От какой компании?». Чат привязан и к учётной записи сотрудника:
- * без ответа на просьбу «Пришлите чек» файл — для бота сотрудника (docs/deviations.md п. О-79).
+ * контрагент — файл ему, несколько — «От какой компании?». Чат привязан и к учётной записи сотрудника
+ * (доработки 19.12.2026, П8): ответ на сообщение бота и файл, пока бот ждёт ответа сотрудника, — как
+ * раньше, для бота сотрудника (docs/deviations.md п. О-79); файл без ответа — «От чьего имени отправить?»
+ * с кнопками «Клиент: <контрагент>» и «Отмена».
  */
 export async function clientFile(deps: ApiDeps, msg: BotIncoming): Promise<boolean> {
   if (!deps.telegram || msg.fromId !== msg.chatId) return false;
@@ -412,7 +418,12 @@ export async function clientFile(deps: ApiDeps, msg: BotIncoming): Promise<boole
   }
   if (!msg.file) return false;
   // ОТКЛОНЕНИЕ: docs/deviations.md#О-79
-  if ((await botChatUsers(deps.db, msg.chatId)).length > 0) return false;
+  if ((await botChatUsers(deps.db, msg.chatId)).length > 0) {
+    if (msg.replyTo !== null || (await openBotAsks(deps.db, msg.chatId, today)).length > 0) {
+      return false;
+    }
+    return freeFile(deps, msg, today, true);
+  }
   // Ответ на закрытую или вчерашнюю просьбу (или на предложение прислать чек) другой просьбе не
   // достаётся — это файл без просьбы.
   const replied =
@@ -599,7 +610,15 @@ async function receiptReply(
     deps.errors?.capture(err);
     attached = true;
   }
-  await say({ key: attached ? 'tgCpReceiptOk' : 'tgCpFileOk' });
+  // У Telegram несколько привязок (П8; прототип `tgReply`: `r.say` + `chat.as`) — «Отправлено как клиент …».
+  const contractor = async () =>
+    (await contractorTelegramChats(deps.db, msg.chatId)).find((c) => c.linkId === ask.linkId)
+      ?.contractor;
+  await sayTo(
+    deps,
+    msg.chatId,
+    await fileOkText(deps, msg.chatId, contractor, attached ? 'tgCpReceiptOk' : 'tgCpFileOk'),
+  );
   return true;
 }
 
@@ -612,8 +631,32 @@ interface ActiveLink {
   sender: string;
 }
 
-/** Файл без просьбы бота (прототип `pgFileFromTg`). */
-async function freeFile(deps: ApiDeps, msg: BotIncoming, today: IsoDate): Promise<boolean> {
+/**
+ * Подтверждение после файла или чека: у Telegram несколько привязок — второй строкой «Отправлено как клиент
+ * <контрагент>» (П8; прототип `tgAct('cp-file-to')`: `tgCpFileOk` + `chat.as`).
+ */
+async function fileOkText(
+  deps: ApiDeps,
+  chatId: number,
+  contractor: string | (() => Promise<string | undefined>),
+  key: 'tgCpFileOk' | 'tgCpReceiptOk' = 'tgCpFileOk',
+): Promise<string> {
+  const ok = await botTemplateText(deps.db, key);
+  if (!(await telegramChatMulti(deps.db, chatId))) return ok;
+  const name = typeof contractor === 'string' ? contractor : await contractor();
+  return name === undefined ? ok : `${ok}\n${sentAsLine({ kind: 'client', contractor: name })}`;
+}
+
+/**
+ * Файл без просьбы бота (прототип `pgFileFromTg`). `who` — у Telegram есть и логин сотрудника (П8): даже при
+ * одном контрагенте бот спрашивает «От чьего имени отправить?».
+ */
+async function freeFile(
+  deps: ApiDeps,
+  msg: BotIncoming,
+  today: IsoDate,
+  who = false,
+): Promise<boolean> {
   const file = msg.file!;
   const chats = await contractorTelegramChats(deps.db, msg.chatId);
   // Чат ни к одному контрагенту не подключён — файл не клиента: как раньше, без ответа.
@@ -649,14 +692,15 @@ async function freeFile(deps: ApiDeps, msg: BotIncoming, today: IsoDate): Promis
     else await say({ key: 'tgCpNotLinked' });
     return true;
   }
-  if (active.length > 1) {
-    await askWhich(deps, msg, active, today);
+  if (who || active.length > 1) {
+    await askWhich(deps, msg, active, today, who);
     return true;
   }
   const link = active[0]!;
   const out = await toContractor(deps, link, msg.chatId, file, name, msg.caption);
   if (out === 'closed') await sayOrgClosed(deps, msg.chatId);
-  else await say('key' in out ? out : { key: 'tgCpFileOk' });
+  else if ('key' in out) await say(out);
+  else await sayTo(deps, msg.chatId, await fileOkText(deps, msg.chatId, link.contractor));
   return true;
 }
 
@@ -699,9 +743,11 @@ async function toContractor(
   });
 }
 
-/** Что ждёт ответа «От какой компании?»: файл у Telegram и подпись к нему. */
+/** Что ждёт ответа «От какой компании?» («От чьего имени отправить?»): файл у Telegram и подпись к нему. */
 const PendingFile = z.object({
   fileTo: z.object({
+    /** Вопрос «От чьего имени отправить?» (П8): на кнопках «Клиент: …», под ними «Отмена». */
+    who: z.boolean().optional(),
     /** Номер вопроса: одинаковый у строк всех организаций одного «От какой компании?». */
     q: z.string().uuid(),
     fileId: z.string().min(1).max(256),
@@ -722,10 +768,13 @@ async function askWhich(
   msg: BotIncoming,
   active: readonly ActiveLink[],
   today: IsoDate,
+  who: boolean,
 ): Promise<void> {
   const file = msg.file!;
-  const text = await botTemplateText(deps.db, 'tgCpFileWhich');
+  const whoTexts = who ? await fileWhoTexts(deps) : null;
+  const text = whoTexts ? whoTexts.text : await botTemplateText(deps.db, 'tgCpFileWhich');
   const fileTo = {
+    ...(who ? { who: true } : {}),
     q: randomUUID(),
     fileId: file.fileId,
     name: file.name.trim(),
@@ -746,7 +795,7 @@ async function askWhich(
     );
     if (id) links.push({ arg: id, name: link.contractor });
   }
-  const message = fileToBotMessage({ text, links });
+  const message = fileToBotMessage({ text, links, ...(whoTexts ? { who: whoTexts } : {}) });
   const plain = !(await telegramBotRich(deps.db));
   try {
     const res = await deps.telegram!.sendMessage(
@@ -769,6 +818,18 @@ async function askWhich(
 }
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Тексты вопроса «От чьего имени отправить?» (П8; прототип v211 `PG_FILE_WHO`): словарь и шаблон «Отмена». */
+async function fileWhoTexts(
+  deps: ApiDeps,
+): Promise<{ text: string; label: (name: string) => string; cancel: string }> {
+  const t = await serverTexts(deps);
+  return {
+    text: t('cppage.tg.file_who'),
+    label: (name) => formatText(t('cppage.tg.file_who_btn'), { contractor: name }),
+    cancel: await botTemplateText(deps.db, 'tgBtnCancel'),
+  };
+}
 
 /**
  * Ответ на «От какой компании?» (прототип `tgAct('cp-file-to')`): кнопка — строка файла в организации
@@ -849,8 +910,10 @@ async function fileToChosen(
     });
     if (found) break;
   }
+  // Строки вопроса нет среди подключений этого чата (кнопку нажали в другом Telegram, подключение
+  // отключили) — привязка не этого Telegram (П8, красная зона).
   if (!found) {
-    await refuse({ key: 'tgActStale' });
+    await refuse({ key: 'tgCpNotLinked' });
     return;
   }
   if (found === 'org_closed') {
@@ -893,18 +956,111 @@ async function fileToChosen(
   }
   const t = await serverTexts(deps);
   rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  const who = file.who === true ? await fileWhoTexts(deps) : null;
   const asked = fileToBotMessage({
     text: '',
     links: rows.map((r) => ({ arg: r.id, name: r.contractor })),
+    ...(who ? { who } : {}),
   });
   await editButtons(
     deps,
     press.chatId,
     press.messageId,
     pressBotButton(asked, CP_TG_FILE_TO_ACTION, arg, {
-      done: formatText(t('cppage.tg.file_to_done'), { contractor: link.contractor }),
-      off: [CP_TG_FILE_TO_ACTION],
+      done: formatText(t(who ? 'cppage.tg.file_who_done' : 'cppage.tg.file_to_done'), {
+        contractor: link.contractor,
+      }),
+      off: [CP_TG_FILE_TO_ACTION, CP_TG_FILE_CANCEL_ACTION],
     }),
   );
-  await sayTo(deps, press.chatId, await botTemplateText(deps.db, 'tgCpFileOk'));
+  await sayTo(deps, press.chatId, await fileOkText(deps, press.chatId, link.contractor));
+}
+
+/**
+ * «Отмена» под «От чьего имени отправить?» (П8; прототип v211 `tgAct('cp-file-cancel')`): строки вопроса во
+ * всех организациях чата отвечены, файл из них стёрт — бот его никуда не отправил; кнопки гаснут, на
+ * «Отмене» — «Отменено». Строка ищется только среди подключений чата, из которого нажали: чужая —
+ * скрытый отказ `tgCpNotLinked`; вопрос уже отвечен — «устарела».
+ */
+export async function clientFileCancelPress(
+  deps: ApiDeps,
+  press: BotPress,
+  arg: string | null,
+): Promise<void> {
+  const answer = async (text?: string, alert = false) => {
+    try {
+      await deps.telegram?.answerCallback(press.callbackId, text, { alert });
+    } catch (err) {
+      deps.logger.warn({ err, purpose: 'cp_file' }, 'Telegram: ответ на нажатие не отправлен');
+    }
+  };
+  const refuse = async (key: TelegramTemplateKey) =>
+    answer(await botTemplateText(deps.db, key), true);
+  if (!deps.telegram || !arg || !ID_RE.test(arg)) {
+    await refuse('tgActStale');
+    return;
+  }
+  // Действие меняет данные — не чаще предела нажатий с одного чата (как у основы бота, п. Т-1).
+  const slot = await takeRateLimit(deps.db, BOT_PRESS_RATE_LIMIT, String(press.chatId));
+  if (!slot.ok) {
+    await refuse('tgActFailed');
+    return;
+  }
+  // Нажатия одного вопроса — по одному, как у выбора контрагента: файл не уйдёт после «Отмены».
+  const subject = `${press.chatId}:${press.messageId}`;
+  const lease = await takeRateLimit(deps.db, CP_TG_FILE_TO_ONCE, subject);
+  if (!lease.ok) {
+    await refuse('tgActStale');
+    return;
+  }
+  try {
+    const chats = await contractorTelegramChats(deps.db, press.chatId);
+    const orgs = [...new Set(chats.map((c) => c.orgId))];
+    let q: string | 'stale' | null = null;
+    for (const orgId of orgs) {
+      q = await withOrgContext(deps.db, { orgId, userId: null }, async (tx) => {
+        const row = await lockPendingClientFile(tx, arg, press.chatId);
+        if (!row) return null;
+        const parsed = PendingFile.safeParse(row.payload);
+        return row.answered || !parsed.success ? ('stale' as const) : parsed.data.fileTo.q;
+      });
+      if (q) break;
+    }
+    if (!q) {
+      await refuse('tgCpNotLinked');
+      return;
+    }
+    if (q === 'stale') {
+      await refuse('tgActStale');
+      return;
+    }
+    const rows: Awaited<ReturnType<typeof closePendingClientFiles>> = [];
+    for (const orgId of orgs) {
+      const question = q;
+      rows.push(
+        ...(await withOrgContext(deps.db, { orgId, userId: null }, (tx) =>
+          closePendingClientFiles(tx, press.chatId, question),
+        )),
+      );
+    }
+    const t = await serverTexts(deps);
+    await answer(t('cppage.tg.file_cancelled'));
+    rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+    const asked = fileToBotMessage({
+      text: '',
+      links: rows.map((r) => ({ arg: r.id, name: r.contractor })),
+      who: await fileWhoTexts(deps),
+    });
+    await editButtons(
+      deps,
+      press.chatId,
+      press.messageId,
+      pressBotButton(asked, CP_TG_FILE_CANCEL_ACTION, arg, {
+        done: t('cppage.tg.file_cancel_done'),
+        off: [CP_TG_FILE_TO_ACTION, CP_TG_FILE_CANCEL_ACTION],
+      }),
+    );
+  } finally {
+    await releaseRateLimit(deps.db, CP_TG_FILE_TO_ONCE, subject, lease.ticket);
+  }
 }

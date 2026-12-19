@@ -13,7 +13,11 @@ import {
   seedAccessReference,
   type TestDatabase,
 } from '@buhuchet/db/testing';
-import { TELEGRAM_TEMPLATE_DEFAULTS, TEMP_PASSWORD_PATTERN } from '@buhuchet/domain';
+import {
+  TELEGRAM_TEMPLATE_DEFAULTS,
+  TELEGRAM_TO_STAFF,
+  TEMP_PASSWORD_PATTERN,
+} from '@buhuchet/domain';
 import {
   ApiError,
   MeResponse,
@@ -240,9 +244,10 @@ describe.skipIf(!databaseAvailable())('«Забыли пароль?» и сбр�
     await linkTelegram(app, await signIn(app, 'acc-b', PASSWORD), 5001);
     await forgetCodes(people['acc-a']!.userId);
     await requestCode('acc-a');
-    // Один Telegram у двух логинов: организация — второй строкой, код остаётся первым (п. Т-2).
+    // Один Telegram у двух логинов: строка «кому» — второй, код остаётся первым (п. Т-2; доработки
+    // 19.12.2026, П8).
     expect(tg.sent.at(-1)!.text).toMatch(
-      /^\d{6} — код для восстановления пароля\. Действует 10 минут\.\nОрганизация А$/,
+      /^\d{6} — код для восстановления пароля\. Действует 10 минут\.\n👤 Вам как сотруднику · Организация А$/,
     );
     // Код копируется: в тексте он моноширинный, под сообщением — кнопка «Скопировать код».
     const code = /^(\d{6})/.exec(tg.sent.at(-1)!.text)![1]!;
@@ -396,7 +401,9 @@ describe.skipIf(!databaseAvailable())('«Забыли пароль?» и сбр�
       json({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD }, cookie),
     );
     expect(res.status).toBe(200);
-    expect(tg.sent.at(-1)!.text).toBe(`Организация А\n${passedChangeNotice('acc-a')}`);
+    expect(tg.sent.at(-1)!.text).toBe(
+      `${TELEGRAM_TO_STAFF}Организация А\n${passedChangeNotice('acc-a')}`,
+    );
     expect((await confirm('acc-a', code, 'Третий-пароль-3')).status).toBe(400);
     expect(await loginStatus('acc-a', NEW_PASSWORD)).toBe(200);
     await setPassword(people['acc-a']!.userId);
@@ -467,7 +474,7 @@ describe.skipIf(!databaseAvailable())('«Забыли пароль?» и сбр�
       expect(TemporaryPasswordResponse.parse(await res.json()).telegramNotified).toBe(true);
       expect(tg.sent.at(-1)).toMatchObject({
         chatId: 5001,
-        text: `Организация А\n${passwordResetNotice('acc-a', 'Владелец owner-a')}`,
+        text: `${TELEGRAM_TO_STAFF}Организация А\n${passwordResetNotice('acc-a', 'Владелец owner-a')}`,
       });
       expect((await confirm('acc-a', code)).status).toBe(400);
       await setPassword(people['acc-a']!.userId);

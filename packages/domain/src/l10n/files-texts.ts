@@ -1,4 +1,5 @@
 import { FILE_MESSAGES, type FileProblem } from '../files/files';
+import { FILES_FOLDERS_TEXTS } from './files-folders-texts';
 import { FILES_LINKS_TEXTS } from './files-links-texts';
 import { FILES_SENT_TEXTS } from './files-sent-texts';
 import { FILES_VIEW_TEXTS } from './files-view-texts';
@@ -226,6 +227,8 @@ export const FILES_TEXTS = {
   ...FILES_LINKS_TEXTS,
   // Окно просмотра файлов (доработки 16.11.2026, блок 5).
   ...FILES_VIEW_TEXTS,
+  // Папки файлов (доработки 19.12.2026, П9).
+  ...FILES_FOLDERS_TEXTS,
   ...(Object.fromEntries(
     Object.entries(FILE_MESSAGES).map(([code, ru]) => [`err.${code}`, { ru, section: 'Ошибки' }]),
   ) as Record<`err.${FileProblem}`, UiTextDefault>),

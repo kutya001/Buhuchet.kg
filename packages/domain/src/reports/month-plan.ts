@@ -1,6 +1,6 @@
 import type { IsoDate } from '../common/dates';
 import { addMonths, monthOf, type YearMonth } from '../common/months';
-import type { ReportAct, ReportPeriod } from '../platform-dicts/catalog';
+import type { ReportAct, ReportRowPeriod } from '../platform-dicts/catalog';
 import type { ReportStatus } from './rules';
 
 /**
@@ -10,15 +10,24 @@ import type { ReportStatus } from './rules';
  * Telegram. Копий правила в других модулях нет.
  */
 
-/** На сколько месяцев конец периода позже его начала (прототип `RM_ADD`). */
-export const REPORT_MONTH_SHIFT: Record<ReportPeriod, number> = { M: 0, Q: 2, H: 5, Y: 11 };
+/**
+ * На сколько месяцев конец периода позже его начала (прототип `RM_ADD`); у строки «По сроку в днях» — месяц
+ * «Действует с» (прототип rmYm: периодичность вида — месячная у патента и полиса).
+ */
+export const REPORT_MONTH_SHIFT: Record<ReportRowPeriod, number> = {
+  M: 0,
+  Q: 2,
+  H: 5,
+  Y: 11,
+  D: 0,
+};
 
 /**
  * Месяц отчёта (прототип `rmYm`) — месяц, которым заканчивается его период: НДС за 10.2026 — октябрь,
  * единый налог за III кв. — сентябрь, годовой отчёт — декабрь; у отчёта по событию — месяц события.
  */
 export function reportMonth(r: {
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
   eventDate?: IsoDate | null;
 }): YearMonth {
@@ -31,7 +40,7 @@ export type MonthPlanReport = {
   id: string;
   act: ReportAct;
   status: ReportStatus;
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
   eventDate?: IsoDate | null;
   dueDate: IsoDate;

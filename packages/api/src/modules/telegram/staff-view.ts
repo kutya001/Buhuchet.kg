@@ -6,7 +6,7 @@ import {
   type BotReportRow,
   type IsoDate,
   type ReminderItem,
-  type ReportPeriod,
+  type ReportRowPeriod,
   type Translate,
 } from '@buhuchet/domain';
 import type { Db, Tx } from '@buhuchet/db';
@@ -36,12 +36,18 @@ export const taskSiteUrl = (deps: ApiDeps, id: string) =>
 
 /** «НДС за октябрь 2026» и «НДС за октябрь 2026, ОсОО Ромашка» (прототип `tgRepName`, `tgRepFull`). */
 export function botReportNames(
-  facts: { typeShort: string; period: ReportPeriod; periodStart: IsoDate; contractorName: string },
+  facts: {
+    typeShort: string;
+    period: ReportRowPeriod;
+    periodStart: IsoDate;
+    termDays?: number | null;
+    contractorName: string;
+  },
   t: Translate,
 ): { name: string; full: string } {
   const name = t('telegram.item.report_name', {
     type: facts.typeShort,
-    period: periodFull({ period: facts.period, start: facts.periodStart }, t),
+    period: periodFull({ period: facts.period, start: facts.periodStart, days: facts.termDays }, t),
   });
   return { name, full: t('telegram.item.report_full', { name, contractor: facts.contractorName }) };
 }
@@ -106,8 +112,9 @@ export function botReportRow(
     id: string;
     contractorName: string;
     typeShort: string;
-    period: ReportPeriod;
+    period: ReportRowPeriod;
     periodStart: IsoDate;
+    termDays?: number | null;
     eventDate?: IsoDate | null;
     eventLabel?: string;
     dueDate: IsoDate;
@@ -125,6 +132,7 @@ export function botReportRow(
       {
         period: r.period,
         start: r.periodStart,
+        days: r.termDays ?? null,
         event: r.eventDate ?? null,
         ...(r.eventLabel ? { eventLabel: r.eventLabel } : {}),
       },

@@ -1,14 +1,15 @@
 'use client';
 
-import { formatCount, type ListFilterValue, type UiTextKey } from '@buhuchet/domain';
+import { isFileMainFolder, OWN_FOLDER_PREFIX, type ListFilterValue } from '@buhuchet/domain';
 import { FileLink, FileManagerList, ListValues, type FileManagerRow } from '@buhuchet/shared';
 import {
   DataGrid,
   EmptyState,
-  Plate,
-  Plates,
+  Hint,
+  Icon,
   useToast,
   type ActionEntry,
+  type GridBulkAction,
   type IconName,
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,7 +22,6 @@ import { useKpiEntry } from '../kpi/kpi-entry';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { useListExport } from '../lists/export';
 import { useGridLabels } from '../lists/grid-labels';
-import { useModuleStats } from '../lists/stats';
 import { useListPage, type FetchListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
 import { useShell } from '../shell/context';
@@ -50,19 +50,36 @@ import {
   useFilePageToggle,
   useFilesRefresh,
 } from './files-data';
+import {
+  fileFoldersQuery,
+  folderIcon,
+  folderKeyName,
+  FolderPanel,
+  ownFolderId,
+  useFolderActions,
+} from './folders';
 
 const GRID_KEY = 'files.list';
 const MANUAL = { kind: 'manual', id: null } as const;
 
-/** Фильтр плашки — вид источника (прототип: `g.filters = {kind: …}`). */
-const kindFilter = (kind: string): Record<string, ListFilterValue> => ({
-  kind: { type: 'enum', vals: [kind] },
-});
+/**
+ * Открытая папка (доработки 19.12.2026, П9; прототип v211 `FD_OPEN`) — фильтр «Папка» запроса списка с
+ * одним значением; '' — «Все файлы». Плашкой фильтра над списком она не показывается и «Сбросить всё»
+ * её не трогает (в прототипе папка живёт отдельно от фильтров), пустая папка — «В папке пока нет
+ * файлов», а не «Ничего не найдено».
+ */
+function folderOf(filters: Record<string, ListFilterValue>): string {
+  const f = filters.fold;
+  return f?.type === 'enum' && f.vals.length === 1 ? (f.vals[0] ?? '') : '';
+}
 
-const plateOn = (filters: Record<string, ListFilterValue>, kind: string) => {
-  const f = filters.kind;
-  return f?.type === 'enum' && f.vals.length === 1 && f.vals[0] === kind;
-};
+function withFolder(
+  filters: Record<string, ListFilterValue>,
+  key: string,
+): Record<string, ListFilterValue> {
+  const { fold: _, ...rest } = filters;
+  return key ? { ...rest, fold: { type: 'enum', vals: [key] } } : rest;
+}
 
 /** «+ Добавить» → «Загрузить файл» в модуле (прототип `filesAdd`). */
 function useUploadRequest(run: () => void) {
@@ -92,6 +109,10 @@ export function useManualUpload() {
   const cppage = access.feature('cppage');
   const [upload, setUpload] = useState<DialogSlot<null> | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Своя папка, открытая в «Файловом менеджере»: «Загрузить файл» кладёт в неё (прототип v211
+  // `uploadDlg(null, FD_OPEN)`); поле «Папка» — только когда свои папки есть.
+  const [folder, setFolder] = useState<string | null>(null);
+  const folders = useQuery({ ...fileFoldersQuery(), enabled: upload !== null });
   const start = useCallback(() => setUpload(openSlot(null)), []);
   useUploadRequest(start);
 
@@ -114,6 +135,7 @@ export function useManualUpload() {
         contractorId: choice.contractorId,
         note: choice.note,
         ...(cppage && choice.contractorId ? { page: choice.page } : {}),
+        ...(choice.folderId ? { folderId: choice.folderId } : {}),
       });
       if (res.ok) done++;
       else
@@ -130,18 +152,22 @@ export function useManualUpload() {
     }
   };
 
-  const dialog = upload ? (
-    <UploadDialog
-      key={`upload-${upload.n}`}
-      open={upload.open}
-      onClose={() => setUpload(closeSlot)}
-      busy={uploading}
-      problemOf={problemOf}
-      onUpload={(choice) => void send(choice)}
-      cppage={cppage}
-    />
-  ) : null;
-  return { start, dialog };
+  // Окно ждёт список своих папок: поле «Папка» и выбранная открытая папка — с первого кадра.
+  const dialog =
+    upload && (folders.data || folders.isError) ? (
+      <UploadDialog
+        key={`upload-${upload.n}`}
+        open={upload.open}
+        onClose={() => setUpload(closeSlot)}
+        busy={uploading}
+        problemOf={problemOf}
+        onUpload={(choice) => void send(choice)}
+        cppage={cppage}
+        own={folders.data?.items ?? []}
+        folder={folder}
+      />
+    ) : null;
+  return { start, dialog, setFolder };
 }
 
 /**
@@ -161,7 +187,11 @@ export function FilesScreen({ tab }: { tab: string | null }) {
  * (свой файл — в течение суток, чужой — с правом «Удалять файлы»). «Загрузить файл» — из «+ Добавить»
  * и пустого списка.
  */
-export function FilesManager({ upload }: { upload: { start: () => void; dialog: ReactNode } }) {
+export function FilesManager({
+  upload,
+}: {
+  upload: { start: () => void; dialog: ReactNode; setFolder: (id: string | null) => void };
+}) {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -173,8 +203,8 @@ export function FilesManager({ upload }: { upload: { start: () => void; dialog: 
   const cppage = access.feature('cppage');
   const columns = useMemo(() => fileColumns(t, cppage), [t, cppage]);
   const view = useViewSettings(GRID_KEY);
-  const stats = useModuleStats('files');
   const summary = useQuery(managerSummaryQuery);
+  const folders = useFolderActions();
   const tasks = useTaskActions();
   const reports = useReportActions();
   const kpi = useKpiEntry();
@@ -213,6 +243,12 @@ export function FilesManager({ upload }: { upload: { start: () => void; dialog: 
   const exporter = useListExport(sendExport);
   const canUpload = access.can('filesUpload');
   const startUpload = upload.start;
+  const current = folderOf(list.filters);
+  const ownOpen = ownFolderId(current);
+  const setUploadFolder = upload.setFolder;
+  useEffect(() => setUploadFolder(ownOpen), [ownOpen, setUploadFolder]);
+  const pickFolder = (key: string) => list.setFilters(withFolder(list.filters, key));
+  const gridFilters = current ? withFolder(list.filters, '') : list.filters;
 
   const download = async (file: FileManagerRow) => {
     const res = await callApi(() => api.api.files[':id'].link.$get({ param: { id: file.id } }));
@@ -327,6 +363,15 @@ export function FilesManager({ upload }: { upload: { start: () => void; dialog: 
         reason: file.canEdit ? undefined : t('files.act.edit_reason'),
         run: () => setEditId(file.id),
       },
+      // Прототип v211 `fMoveAct`: «Переместить в папку» — право «Загружать файлы», без него — с причиной.
+      {
+        id: 'move',
+        label: t('files.move.act'),
+        icon: 'folder' as IconName,
+        disabled: !canUpload,
+        reason: canUpload ? undefined : t('files.act.edit_reason'),
+        run: () => folders.move([file]),
+      },
       // Прототип v74 `pgFileAct`: у файла контрагента не задачи; без права — недоступно с причиной.
       ...(file.page
         ? [
@@ -353,7 +398,17 @@ export function FilesManager({ upload }: { upload: { start: () => void; dialog: 
     ];
   };
 
-  const plates = summary.data?.plates ?? [];
+  // «В папку» отмеченных (прототип v211 `bulk`): право «Загружать файлы».
+  const bulk: GridBulkAction<FileManagerRow>[] | undefined = canUpload
+    ? [
+        {
+          id: 'move',
+          label: t('files.move.bulk'),
+          icon: 'folder',
+          run: (rows, done) => folders.move(rows, done),
+        },
+      ]
+    : undefined;
   const addAction = canUpload
     ? [
         {
@@ -366,8 +421,14 @@ export function FilesManager({ upload }: { upload: { start: () => void; dialog: 
       ]
     : [];
   // Файлов нет совсем — пустой модуль с пояснением (ТЗ «Пустые состояния и первый вход»; прототип
-  // ui/empty.js, `files`).
-  const empty = summary.data?.empty ? (
+  // ui/empty.js, `files`); в открытой папке — «В папке пока нет файлов» (прототип v211).
+  const empty = current ? (
+    <EmptyState
+      icon="folder"
+      title={t('files.fold.empty')}
+      text={ownOpen ? t('files.fold.empty_own') : undefined}
+    />
+  ) : summary.data?.empty ? (
     <EmptyState
       icon="folder"
       title={t('files.empty.first')}
@@ -382,56 +443,58 @@ export function FilesManager({ upload }: { upload: { start: () => void; dialog: 
   // Файл окна «Изменить файл»: строка списка, а если её уже нет на странице — файл открытого окна.
   const editFile = editId ? (rowOf(editId) ?? (card?.data.id === editId ? card.data : null)) : null;
 
+  const currentName = current ? folderKeyName(t, current, folders.own) : '';
+
   return (
-    <div className="flex flex-col gap-3.5">
-      {plates.length ? (
-        <Plates shown={stats.shown}>
-          {plates.map((p) => {
-            const on = plateOn(list.filters, p.kind);
-            return (
-              <Plate
-                key={p.kind}
-                id={p.kind}
-                icon={fileKindIcon(p.kind)}
-                color={p.kind === 'manual' ? 'purple' : 'blue'}
-                label={t(`files.plate.${p.kind}` as UiTextKey)}
-                value={formatCount(p.count)}
-                on={on}
-                onClick={() => list.setFilters(on ? {} : kindFilter(p.kind))}
-              />
-            );
-          })}
-        </Plates>
-      ) : null}
-      <DataGrid
-        columns={columns}
-        audit={FILE_AUDIT}
-        defaultVisible={FILE_DEFAULT_VISIBLE}
-        defaultSort={FILE_DEFAULT_SORT}
-        settings={view.settings}
-        onSettingsChange={view.save}
-        onResetView={() => void view.reset()}
-        data={view.ready ? list.data : undefined}
-        onPageChange={list.setPage}
-        error={list.error}
-        errorText={list.errorText}
-        errorTextOf={list.errorTextOf}
-        onRetry={list.retry}
-        filters={list.filters}
-        onFiltersChange={list.setFilters}
-        loadValues={loadValues}
-        search={search}
-        onClearSearch={clearSearch}
-        onExport={access.can('export') ? () => void exporter.run() : undefined}
-        exporting={exporter.exporting}
-        empty={empty}
-        rowKey={(r) => r.id}
-        titleKey="name"
-        label={t('nav.files')}
-        labels={labels}
-        actions={actions}
-        onOpen={(r) => setCard(openSlot(r))}
-      />
+    // Прототип v211 `.fd-wrap`: панель папок слева (240 px), на телефоне — строкой над списком.
+    <div className="grid grid-cols-[240px_minmax(0,1fr)] items-start gap-3.5 max-md:flex max-md:flex-col max-md:gap-2.5">
+      <FolderPanel current={current} onPick={pickFolder} actions={folders} />
+      <div className="flex min-w-0 flex-col gap-2">
+        {current ? (
+          <div data-fold-current={current} className="flex flex-wrap items-center gap-2">
+            <Icon name={isFileMainFolder(current) ? folderIcon(current) : 'folder'} size="sm" />
+            <b className="font-semibold">{currentName}</b>
+            <Hint>
+              {t(
+                current.startsWith(OWN_FOLDER_PREFIX)
+                  ? 'files.fold.cur_own'
+                  : 'files.fold.cur_main',
+              )}
+            </Hint>
+          </div>
+        ) : null}
+        <DataGrid
+          columns={columns}
+          audit={FILE_AUDIT}
+          defaultVisible={FILE_DEFAULT_VISIBLE}
+          defaultSort={FILE_DEFAULT_SORT}
+          settings={view.settings}
+          onSettingsChange={view.save}
+          onResetView={() => void view.reset()}
+          data={view.ready ? list.data : undefined}
+          onPageChange={list.setPage}
+          error={list.error}
+          errorText={list.errorText}
+          errorTextOf={list.errorTextOf}
+          onRetry={list.retry}
+          filters={gridFilters}
+          // Свой фильтр столбца «Папка» заменяет открытую папку, остальные фильтры её сохраняют.
+          onFiltersChange={(next) => list.setFilters(next.fold ? next : withFolder(next, current))}
+          loadValues={loadValues}
+          search={search}
+          onClearSearch={clearSearch}
+          onExport={access.can('export') ? () => void exporter.run() : undefined}
+          exporting={exporter.exporting}
+          empty={empty}
+          rowKey={(r) => r.id}
+          titleKey="name"
+          label={t('nav.files')}
+          labels={labels}
+          actions={actions}
+          bulk={bulk}
+          onOpen={(r) => setCard(openSlot(r))}
+        />
+      </div>
       {card ? (
         <FileWindow
           key={`file-${card.n}`}
@@ -459,6 +522,9 @@ export function FilesManager({ upload }: { upload: { start: () => void; dialog: 
         onClose={() => setEditId(null)}
       />
       {upload.dialog}
+      {folders.dialogs((id) => {
+        if (current === `${OWN_FOLDER_PREFIX}${id}`) pickFolder('');
+      })}
       {del.dialog}
       {service ? (
         <ServiceActionDialog

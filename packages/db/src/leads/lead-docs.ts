@@ -1,4 +1,5 @@
 import {
+  LEAD_DOC_CONTENT_TYPE,
   LEAD_DOCS_BY_FORM,
   LEAD_DOCS_KEEP_DAYS,
   LEAD_DRAFT_HOURS,
@@ -6,7 +7,7 @@ import {
   type OrgLegalForm,
 } from '@buhuchet/domain';
 import { asc, eq, like, sql } from 'drizzle-orm';
-import { bigint, pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, pgSchema, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { adminOrganizations } from '../admin/admin-orgs';
 import { adminUsers } from '../admin/admin-users';
 import type { Db, Tx } from '../client';
@@ -35,8 +36,21 @@ export function leadDocKey(leadId: string, docId: string): string {
 }
 
 /**
- * Начать загрузку документа формы: строка черновика. Нет живого черновика — новый номер; прежний
- * файл того же вида заменяется (`replaced` — его номер: файл в хранилище удаляет вызывающий).
+ * Отказ начать загрузку (доработки 19.12.2026, П11): `mix` — PDF вместе с другими файлами одного документа,
+ * `part` — следующего фото без первого файла этого выбора (черновик истёк или выбор начат заново).
+ */
+export class LeadUploadRefused extends Error {
+  constructor(readonly reason: 'mix' | 'part') {
+    super(`app.lead_upload_start: ${reason}`);
+    this.name = 'LeadUploadRefused';
+  }
+}
+
+/**
+ * Начать загрузку файла документа формы: строка черновика. Нет живого черновика — новый номер. Первый
+ * файл выбора (`part` 1, по умолчанию) заменяет все прежние файлы того же вида, следующее фото (2–5) —
+ * только файл с тем же номером (`replaced` — их номера: файлы в хранилище удаляет вызывающий). Фото к PDF
+ * и следующее фото без первого — `LeadUploadRefused`. Тип по умолчанию — PDF.
  */
 export async function startLeadUpload(
   db: Exec,
@@ -47,14 +61,23 @@ export async function startLeadUpload(
     name: string;
     size: number;
     now: Date;
+    contentType?: string;
+    part?: number;
   },
-): Promise<{ draft: string; replaced: string | null }> {
-  const rows = await db.execute<{ draft: string; replaced: string | null }>(sql`
-    select draft, replaced from app.lead_upload_start(${p.draft}::uuid, ${p.id}::uuid, ${p.kind},
-      ${p.name}, ${p.size}::bigint, ${p.now.toISOString()}::timestamptz, ${LEAD_DRAFT_HOURS})`);
+): Promise<{ draft: string; replaced: string[] }> {
+  const rows = await db.execute<{
+    draft: string | null;
+    replaced: string[] | null;
+    refusal: 'mix' | 'part' | null;
+  }>(sql`
+    select draft, replaced, refusal from app.lead_upload_start(${p.draft}::uuid, ${p.id}::uuid,
+      ${p.kind}, ${p.name}, ${p.size}::bigint, ${p.now.toISOString()}::timestamptz, ${LEAD_DRAFT_HOURS},
+      ${p.contentType ?? LEAD_DOC_CONTENT_TYPE}, ${p.part ?? 1}::integer)`);
   const row = rows[0];
   if (!row) throw new Error('app.lead_upload_start: нет ответа');
-  return { draft: row.draft, replaced: row.replaced };
+  if (row.refusal) throw new LeadUploadRefused(row.refusal);
+  if (!row.draft) throw new Error('app.lead_upload_start: нет черновика');
+  return { draft: row.draft, replaced: row.replaced ?? [] };
 }
 
 export interface LeadUpload {
@@ -63,6 +86,10 @@ export interface LeadUpload {
   sizeBytes: number;
   state: 'pending' | 'ready';
   createdAt: Date;
+  /** Тип, который назвал браузер (PDF или фото): чтение сверяет с ним первые байты файла. */
+  contentType: string;
+  /** Номер файла документа: у PDF — 1, у фото — 1–5. */
+  part: number;
 }
 
 /** Загрузка черновика по номеру загрузки и черновика; нет такой — null. */
@@ -77,6 +104,8 @@ export async function leadUploadOf(
     size_bytes: string | number;
     state: 'pending' | 'ready';
     created_at: string | Date;
+    content_type: string;
+    part: number;
   }>(sql`select * from app.lead_upload_of(${id}::uuid, ${draft}::uuid)`);
   const row = rows[0];
   return row
@@ -86,6 +115,8 @@ export async function leadUploadOf(
         sizeBytes: Number(row.size_bytes),
         state: row.state,
         createdAt: new Date(row.created_at),
+        contentType: row.content_type,
+        part: Number(row.part),
       }
     : null;
 }
@@ -103,7 +134,7 @@ export async function markLeadUploadRead(
   return rows[0]?.ok === true;
 }
 
-/** Файл не PDF или не загрузился: строка черновика убирается. */
+/** Файл не того вида, что назван, или не загрузился: строка черновика убирается. */
 export async function dropLeadUpload(db: Exec, id: string, draft: string): Promise<boolean> {
   const rows = await db.execute<{ ok: boolean }>(
     sql`select app.lead_upload_drop(${id}::uuid, ${draft}::uuid) as ok`,
@@ -117,8 +148,12 @@ export interface LeadDraftDoc {
   name: string;
   sizeBytes: number;
   state: 'pending' | 'ready';
-  /** Что нашёл разбор; null — не распознан или ещё не разобран. */
+  /** Что нашёл разбор; null — не распознан, фото или ещё не разобран. */
   doc: unknown;
+  /** Тип файла: PDF или фото (П11). */
+  contentType: string;
+  /** Номер файла документа: у PDF — 1, у фото — 1–5. */
+  part: number;
 }
 
 /** Документы живого черновика по порядку выбора. */
@@ -130,6 +165,8 @@ export async function leadDraftDocs(db: Exec, draft: string, now: Date): Promise
     size_bytes: string | number;
     state: 'pending' | 'ready';
     doc: unknown;
+    content_type: string;
+    part: number;
   }>(sql`select * from app.lead_upload_docs(${draft}::uuid, ${now.toISOString()}::timestamptz,
     ${LEAD_DRAFT_HOURS})`);
   return rows.map((r) => ({
@@ -139,6 +176,8 @@ export async function leadDraftDocs(db: Exec, draft: string, now: Date): Promise
     sizeBytes: Number(r.size_bytes),
     state: r.state,
     doc: r.doc ?? null,
+    contentType: r.content_type,
+    part: Number(r.part),
   }));
 }
 
@@ -272,12 +311,16 @@ export const adminLeadDocsView = app
     state: text('state').$type<'pending' | 'ready'>().notNull(),
     storageKey: text('storage_key').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    /** PDF или фото (П11): с этим типом файл открывается в браузере. */
+    contentType: text('content_type').notNull(),
+    /** Номер файла документа: у PDF — 1, у фото — 1–5. */
+    part: smallint('part').notNull(),
   })
   .existing();
 
 export type AdminLeadDoc = typeof adminLeadDocsView.$inferSelect;
 
-/** Документы заявки по порядку видов формы; не администратору — пусто. */
+/** Документы заявки по порядку видов формы и номеру фото; не администратору — пусто. */
 export async function adminLeadDocs(tx: Tx, leadId: string): Promise<AdminLeadDoc[]> {
   const v = adminLeadDocsView;
   return tx
@@ -286,6 +329,7 @@ export async function adminLeadDocs(tx: Tx, leadId: string): Promise<AdminLeadDo
     .where(eq(v.leadId, leadId))
     .orderBy(
       sql`array_position(array['gns_cert', 'extract', 'minjust_cert']::text[], ${v.kind})`,
+      asc(v.part),
       asc(v.createdAt),
     );
 }

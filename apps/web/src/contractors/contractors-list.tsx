@@ -59,6 +59,7 @@ const PLATE_FILTERS: Record<string, Filters> = {
   noresp: { responsible: { type: 'enum', vals: [''] } },
   over: { overdue: { type: 'num', from: 1, to: null } },
   nogk: { gkedSet: { type: 'enum', vals: ['no'] } },
+  rwarn: { regimeWarn: { type: 'enum', vals: ['yes'] } },
   sfq: { socfundAsk: { type: 'enum', vals: ['yes'] } },
   kpin: { kpiMissing: { type: 'enum', vals: ['yes'] } },
   pau: { service: { type: 'enum', vals: ['paused'] } },
@@ -255,6 +256,19 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
           value: formatCount(s.noGked),
           sub: t(s.noGked ? 'cp.plate.no_gked_sub' : 'cp.plate.no_gked_ok'),
         }),
+        // «Режим не подходит» (доработки 19.12.2026, П10; прототип v211 renderCps `rwarn`): только когда такие есть.
+        ...(s.regimeWarn
+          ? [
+              plate({
+                id: 'rwarn',
+                icon: 'alert',
+                color: 'yellow',
+                label: t('cp.plate.regime_warn'),
+                value: formatCount(s.regimeWarn),
+                sub: t('cp.plate.regime_warn_sub'),
+              }),
+            ]
+          : []),
         plate({
           id: 'sfq',
           icon: 'shield',

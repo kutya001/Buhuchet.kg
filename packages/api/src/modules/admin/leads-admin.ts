@@ -21,6 +21,7 @@ import {
 import {
   formatText,
   LEAD_APPROVE_MESSAGES,
+  LEAD_DOC_CONTENT_TYPE,
   LEAD_MESSAGES,
   leadApproveRefusal,
   leadOwnerLogin,
@@ -212,6 +213,7 @@ async function leadCard(tx: Tx, id: string, t: Texts): Promise<AdminLeadCard> {
       kind: d.kind,
       name: d.name,
       size: d.sizeBytes,
+      photo: d.contentType !== LEAD_DOC_CONTENT_TYPE,
       pending: d.state !== 'ready',
     })),
     docsPurgeAt: lead.docsPurgeAt?.toISOString() ?? null,

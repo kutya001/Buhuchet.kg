@@ -1,17 +1,24 @@
 'use client';
 
 import {
+  addDays,
   dueRuleText,
+  formatDateRu,
   formatSom,
   isSingleTaxType,
   parseSom,
+  TERM_DAYS_MAX,
+  TERM_PERIOD,
+  termEnd,
+  type IsoDate,
   type ReportPeriod,
+  type ReportRowPeriod,
   type UiTextKey,
 } from '@buhuchet/domain';
 import type { Assignment, Contractor, ReportType } from '@buhuchet/shared';
 import { Box, buttonClass, Hint, inputClass, MiniTable, Modal, Note, useToast } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
 import { catalogQuery, valueDictsQuery } from '../dicts/dicts-data';
 import { useErrorText, useT } from '../l10n/provider';
@@ -19,30 +26,60 @@ import { useContractorsRefresh } from './contractor-data';
 import { RateRows, singleTaxDefaults, type RateState, type SingleTaxContext } from './rate-rows';
 import { reportPickQuery } from './report-pick-data';
 
-/** Своя периодичность и срок назначения (прототип intRows: per, day, mo). */
+/**
+ * Своя периодичность и срок назначения (прототип intRows: per, day, mo); «По сроку в днях» (доработки
+ * 19.12.2026, П6; прототип v211 intRows: per 'D', days, d0) — срок в днях и «Действует с» первой строки.
+ */
 interface OwnRule {
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   day: number;
   month: number;
+  days: number;
+  start: IsoDate;
 }
 
 const PERIODS: readonly ReportPeriod[] = ['M', 'Q', 'H', 'Y'];
+/** Срок в днях по умолчанию и подсказки поля (прототип D_TERMS). */
+const TERM_DEFAULT = 30;
+const TERM_HINTS = [15, 30, 90, 180, 365];
 const SMALL = 'min-h-[30px] w-auto cursor-pointer px-2 py-[3px]';
 
 /** Месяц срока по умолчанию при смене периодичности (прототип bindInt: год — апрель, иначе — 1-й после). */
-const monthFor = (period: ReportPeriod) => (period === 'Y' ? 4 : 1);
+const monthFor = (period: ReportRowPeriod) => (period === 'Y' ? 4 : 1);
 
-function ownOf(a: Assignment, type: ReportType): OwnRule {
+function ownOf(a: Assignment, type: ReportType, today: IsoDate): OwnRule {
   const period = a.ownPeriod ?? type.period;
   return {
     period,
     day: a.ownDay ?? type.dueDay,
     month: a.ownMonth ?? (period === 'Y' ? (type.dueMonth ?? 4) : (type.dueAfter ?? 1)),
+    days: a.ownDays ?? TERM_DEFAULT,
+    start: today,
   };
 }
 
+/** Без изменений: у «По сроку в днях» — тот же срок (дата первой строки важна только при переходе). */
 const ownSame = (a: OwnRule, b: OwnRule) =>
-  a.period === b.period && a.day === b.day && a.month === b.month;
+  a.period === b.period &&
+  (a.period === TERM_PERIOD ? a.days === b.days : a.day === b.day && a.month === b.month);
+
+/** Изменённые поля своей периодичности (прототип cfgApply). */
+function ownPatch(a: Assignment, o: OwnRule): Record<string, unknown> {
+  if (o.period === TERM_PERIOD) {
+    return {
+      ownPeriod: TERM_PERIOD,
+      ownDays: o.days,
+      ownDay: null,
+      ownMonth: null,
+      ...(a.dueDay === null ? {} : { dueDay: null }),
+      // «Действует с» — только при переходе: у строк, что уже идут, меняется лишь срок.
+      ...(a.ownPeriod === TERM_PERIOD ? {} : { termStart: o.start }),
+    };
+  }
+  // Вид без периодичности в назначении (полис ИП) — назад к каталогу.
+  if (!a.periodInAssignment) return { ownPeriod: null, ownDays: null };
+  return { ownPeriod: o.period, ownDay: o.day, ownMonth: o.month, ownDays: null };
+}
 
 /** Ставки назначений как в форме: обычные, строки ЕН и добавленные строки налога с продаж. */
 function ratesOf(list: readonly Assignment[]): RateState {
@@ -121,8 +158,16 @@ export function RatesDialog({
       : null;
   const withRates = codes.filter((code) => (type(code)?.rates.length ?? 0) > 0);
   const withSum = assignments.filter((a) => a.act !== 'sub');
-  const periodic = assignments.filter((a) => a.periodInAssignment && type(a.reportTypeCode));
-  const ownNow = (a: Assignment) => own[a.id] ?? ownOf(a, type(a.reportTypeCode)!);
+  const today = ctx?.today ?? '';
+  // Патент и полис ИП — ещё и «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 perCfg).
+  const periodic = assignments.filter(
+    (a) => (a.periodInAssignment || a.perDays) && type(a.reportTypeCode),
+  );
+  // «Действует с» по умолчанию — сегодня: пока сегодняшний день не пришёл с сервера, поле пустое.
+  const ownNow = (a: Assignment) => {
+    const o = own[a.id] ?? ownOf(a, type(a.reportTypeCode)!, today);
+    return o.start ? o : { ...o, start: today };
+  };
 
   /** Изменённые поля назначения; ошибка суммы — строкой. */
   const patchOf = (a: Assignment): Record<string, unknown> | string => {
@@ -144,9 +189,13 @@ export function RatesDialog({
       if (amount !== a.fixedAmount) out.fixedAmount = amount;
     }
     const tp = type(code);
-    if (a.periodInAssignment && tp && own[a.id] && !ownSame(own[a.id]!, ownOf(a, tp))) {
-      const o = own[a.id]!;
-      Object.assign(out, { ownPeriod: o.period, ownDay: o.day, ownMonth: o.month });
+    if (
+      (a.periodInAssignment || a.perDays) &&
+      tp &&
+      own[a.id] &&
+      !ownSame(own[a.id]!, ownOf(a, tp, today))
+    ) {
+      Object.assign(out, ownPatch(a, ownNow(a)));
     }
     return out;
   };
@@ -191,7 +240,7 @@ export function RatesDialog({
     });
   };
 
-  const monthOptions = (period: ReportPeriod) =>
+  const monthOptions = (period: ReportRowPeriod) =>
     period === 'Y'
       ? Array.from({ length: 12 }, (_, i) => ({
           value: i + 1,
@@ -297,6 +346,26 @@ export function RatesDialog({
               const set = (next: Partial<OwnRule>) =>
                 setOwn((x) => ({ ...x, [a.id]: { ...o, ...next } }));
               const year = o.period === 'Y';
+              const term = o.period === TERM_PERIOD;
+              const byAssign = a.periodInAssignment;
+              // Вид с периодом каталога (полис ИП) — каталог или «По сроку в днях» (прототип intRows: pers).
+              const periods: { value: ReportRowPeriod; label: string }[] = [
+                ...(byAssign
+                  ? PERIODS.map((p) => ({
+                      value: p as ReportRowPeriod,
+                      label: t(`report.period.${p.toLowerCase()}` as UiTextKey),
+                    }))
+                  : [
+                      {
+                        value: tp.period,
+                        label: t('cp.rates.by_catalog', {
+                          period: t(`report.period.${tp.period.toLowerCase()}` as UiTextKey),
+                        }),
+                      },
+                    ]),
+                ...(a.perDays ? [{ value: TERM_PERIOD, label: t('report.period.d') }] : []),
+              ];
+              const end = termEnd(o.start, o.days);
               return {
                 key: a.id,
                 cells: {
@@ -308,25 +377,51 @@ export function RatesDialog({
                       data-rates-period={a.reportTypeCode}
                       value={o.period}
                       onChange={(e) => {
-                        const period = e.target.value as ReportPeriod;
+                        const period = e.target.value as ReportRowPeriod;
                         set({ period, month: monthFor(period) });
                       }}
                     >
-                      {PERIODS.map((p) => (
-                        <option key={p} value={p}>
-                          {t(`report.period.${p.toLowerCase()}` as UiTextKey)}
+                      {periods.map((p) => (
+                        <option key={p.value} value={p.value}>
+                          {p.label}
                         </option>
                       ))}
                     </select>
                   ),
-                  day: (
+                  day: term ? (
+                    <TermDaysInput
+                      label={t('report.term.days')}
+                      title={t('report.term.days_hint')}
+                      unit={t('cp.rates.days_unit')}
+                      bad={t('err.term_invalid')}
+                      value={o.days}
+                      onChange={(days) => set({ days })}
+                      onBad={(text) => setError(text)}
+                    />
+                  ) : byAssign ? (
                     <DayInput
                       label={t('cp.rates.col.day')}
                       value={o.day}
                       onChange={(day) => set({ day })}
                     />
+                  ) : (
+                    <span className="text-faint">—</span>
                   ),
-                  month: (
+                  month: term ? (
+                    a.ownPeriod === TERM_PERIOD ? (
+                      <span className="text-faint">—</span>
+                    ) : (
+                      <input
+                        type="date"
+                        className={`${inputClass({ full: false })} ${SMALL}`}
+                        aria-label={t('report.term.from')}
+                        title={t('cp.rates.term_from_hint')}
+                        data-rates-term-start={a.reportTypeCode}
+                        value={o.start}
+                        onChange={(e) => e.target.value && set({ start: e.target.value })}
+                      />
+                    )
+                  ) : byAssign ? (
                     <select
                       className={`${inputClass({ full: false })} ${SMALL}`}
                       aria-label={t('cp.rates.col.month')}
@@ -339,19 +434,33 @@ export function RatesDialog({
                         </option>
                       ))}
                     </select>
+                  ) : (
+                    <span className="text-faint">—</span>
                   ),
                   result: (
-                    <span className="text-muted">
-                      {dueRuleText(
-                        {
-                          ...tp,
-                          period: o.period,
-                          dueDay: o.day,
-                          dueAfter: year ? 0 : o.month,
-                          dueMonth: year ? o.month : tp.dueMonth,
-                        },
-                        t,
-                      )}
+                    <span className="text-muted" data-rates-result={a.reportTypeCode}>
+                      {term
+                        ? a.ownPeriod === TERM_PERIOD
+                          ? t('cp.rates.term_change', {
+                              days: dueRuleText({ ...tp, termDays: o.days }, t),
+                            })
+                          : t('cp.rates.term_first', {
+                              from: formatDateRu(o.start),
+                              to: formatDateRu(end),
+                              next: formatDateRu(addDays(end, 1)),
+                            })
+                        : dueRuleText(
+                            byAssign
+                              ? {
+                                  ...tp,
+                                  period: o.period as ReportPeriod,
+                                  dueDay: o.day,
+                                  dueAfter: year ? 0 : o.month,
+                                  dueMonth: year ? o.month : tp.dueMonth,
+                                }
+                              : tp,
+                            t,
+                          )}
                     </span>
                   ),
                 },
@@ -396,5 +505,60 @@ function DayInput({
       }}
       onBlur={() => setDraft(null)}
     />
+  );
+}
+
+/**
+ * «Срок, дней» (прототип v211 intRows: `data-idays`, список 15, 30, 90, 180, 365 или своё число): число от 1
+ * до 365 сразу идёт в «Получится», неверное при уходе из поля — сообщение и прежнее значение.
+ */
+function TermDaysInput({
+  label,
+  title,
+  unit,
+  bad,
+  value,
+  onChange,
+  onBad,
+}: {
+  label: string;
+  title: string;
+  unit: string;
+  bad: string;
+  value: number;
+  onChange: (days: number) => void;
+  onBad: (text: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const listId = useId();
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      <input
+        className={`${inputClass({ full: false })} w-[76px] tabular-nums ${SMALL}`}
+        aria-label={label}
+        title={title}
+        inputMode="numeric"
+        list={listId}
+        data-rates-days=""
+        value={draft ?? String(value)}
+        onChange={(e) => {
+          const text = e.target.value.replace(/\D/g, '').slice(0, 3);
+          setDraft(text);
+          const n = Number(text);
+          if (text && n >= 1 && n <= TERM_DAYS_MAX) onChange(n);
+        }}
+        onBlur={() => {
+          const n = Number(draft);
+          if (draft !== null && !(n >= 1 && n <= TERM_DAYS_MAX)) onBad(bad);
+          setDraft(null);
+        }}
+      />
+      <datalist id={listId}>
+        {TERM_HINTS.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+      {unit}
+    </span>
   );
 }

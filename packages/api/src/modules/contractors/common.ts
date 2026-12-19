@@ -9,6 +9,8 @@ import {
   orgMenuSettings,
   orgUsage,
   phoneCodes,
+  regimeWarningSubjects,
+  singleTaxRateRows,
   type ContractorFields,
   type ContractorRecord,
   type Tx,
@@ -24,6 +26,7 @@ import {
   gkedSignature,
   hasPermission,
   phoneProblem,
+  regimeWarning,
   innDuplicateMessage,
   innProblem,
   scopeOf,
@@ -138,12 +141,26 @@ export function checkSubject(
  * Карточка для ответа API: моменты — строкой ISO, ставка — только тому, кто видит плату за
  * обслуживание, сверка с ГКЭД и тариф Соцфонда словами по сохранённым значениям.
  */
+/**
+ * «Режим «…» не подходит импортёру …» у карточки (доработки 19.12.2026, П10; прототип v211 regWarn); null —
+ * предупреждения нет.
+ */
+async function regimeWarningOf(
+  tx: Tx,
+  id: string,
+  o: { t: Translate; today: IsoDate },
+): Promise<string | null> {
+  const [row] = await regimeWarningSubjects(tx, { scope: undefined, today: o.today, ids: [id] });
+  if (!row) return null;
+  return regimeWarning(row, await singleTaxRateRows(tx), o.t)?.text ?? null;
+}
+
 export async function contractorOut(
   tx: Tx,
   r: ContractorRecord,
   options: { fee: boolean; t: Translate; today: IsoDate },
 ): Promise<Contractor> {
-  const [dicts, sf, types, places] = await Promise.all([
+  const [dicts, sf, types, places, regimeWarningText] = await Promise.all([
     contractorGkedDicts(
       tx,
       [r.gked?.code, ...r.gkedExtra.map((x) => x.code)].filter((c): c is string => !!c),
@@ -151,6 +168,7 @@ export async function contractorOut(
     socfundContext(tx, r.gked?.code ?? null, r.form.code),
     activeReportTypes(tx, r.id),
     contractorPlacesView(tx, r.id, options.today),
+    regimeWarningOf(tx, r.id, options),
   ]);
   const subject = subjectFor(
     {
@@ -179,6 +197,7 @@ export async function contractorOut(
       ask: r.gkedConfirmation.ask,
     },
     gkedNotes: notesOf(check, ok, options.t),
+    regimeWarning: regimeWarningText,
     places: places.places,
     placeTypes: places.placeTypes,
     socfund: socfundOut(

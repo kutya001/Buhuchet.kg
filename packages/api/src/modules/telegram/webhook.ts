@@ -9,6 +9,7 @@ import {
   peekTelegramLink,
   requestTelegramRelink,
   reserveTelegramRelinkAttempt,
+  telegramChatMulti,
   useTelegramLink,
   useTelegramRelink,
   withOrgContext,
@@ -55,6 +56,7 @@ import { clientPress, clientQuestion } from './client/pay';
 import { clientFile } from './client/receipt';
 import { botMenu, handleBotCommand, sendBotHint } from './commands';
 import { handleGroupPress, handleGroupUpdate } from './group';
+import { handleLinksCommand } from './links';
 import { handleBotPress } from './press';
 import { handleBotReply, type BotIncoming } from './reply';
 import { handleWidgetQuery } from './widget';
@@ -225,7 +227,7 @@ async function linked(
       {
         userId: account.userId,
         chatId: before.chatId,
-        shared: before.shared,
+        shared: before.shared || (await telegramChatMulti(deps.db, before.chatId)),
         orgName: account.orgName,
       },
       'relink',
@@ -240,7 +242,7 @@ async function linked(
     withOrganization(
       await botText(deps, 'tgLinked', { логин: account.login }),
       account.orgName,
-      result.shared,
+      result.shared || (await telegramChatMulti(deps.db, link.chatId)),
     ),
     'bot_reply',
     // С подтверждением привязки приходят кнопки меню команд под полем ввода (задача Т5).
@@ -312,7 +314,7 @@ async function askRelinkCode(
         минут: minutes,
       }),
       account.orgName,
-      request.shared,
+      request.shared || (await telegramChatMulti(deps.db, request.chatId)),
     ),
     code,
     'relink_code',
@@ -572,6 +574,23 @@ async function handleUpdate<R>(
   }
   if (!command) {
     if (text !== null) {
+      // «Мои подключения» (доработки 19.12.2026, П8): в меню и сотрудника, и клиента — раньше обоих.
+      try {
+        const links = await handleLinksCommand(deps, {
+          chatId: chat.id,
+          fromId: from?.id ?? 0,
+          messageId: data.message_id ?? null,
+          reply: data.reply_to_message != null,
+          text,
+        });
+        if (links) {
+          track.command = true;
+          return ok;
+        }
+      } catch (err) {
+        failed(deps, track, err, 'Telegram: команда «Мои подключения» не обработана');
+        return ok;
+      }
       // Telegram контрагента (поток К): «Отключить» от клиента, подключившего чат к контрагенту.
       if (await clientText(deps, chat.id, text)) return ok;
       // «Напоминать» — клиент снова включает напоминания о долге (поток К, задача К5).

@@ -293,6 +293,16 @@ export const CONTRACTOR_PAGE_TEXTS = {
     section: S,
   },
   'cppage.tg.file_to_done': { ru: '✓ {contractor}', section: S },
+  // «От чьего имени отправить?» (доработки 19.12.2026, П8; прототип v211 `PG_FILE_WHO`, `cp-file-cancel`):
+  // у Telegram кроме подключения контрагента есть логин сотрудника.
+  'cppage.tg.file_who': {
+    ru: 'От чьего имени отправить? Файл уже у бота — второй раз отправлять не нужно. От имени сотрудника файлы загружаются в программе.',
+    section: S,
+  },
+  'cppage.tg.file_who_btn': { ru: 'Клиент: {contractor}', section: S },
+  'cppage.tg.file_who_done': { ru: '✓ Клиент: {contractor}', section: S },
+  'cppage.tg.file_cancel_done': { ru: 'Отменено', section: S },
+  'cppage.tg.file_cancelled': { ru: 'Файл удалён: бот его никуда не отправил', section: S },
   'cppage.tg.file_limit': {
     ru: 'Файлов из этого чата слишком много за час. Попробуйте позже.',
     section: S,

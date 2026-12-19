@@ -34,6 +34,16 @@ import {
   updateIpSelfRateHandler,
   updateIpSelfRateRoute,
 } from './admin-avg-wage';
+import {
+  adminBikHandler,
+  adminBikRoute,
+  bikHistoryHandler,
+  bikHistoryRoute,
+  createBikHandler,
+  createBikRoute,
+  updateBikHandler,
+  updateBikRoute,
+} from './admin-bik';
 import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
 import {
@@ -302,6 +312,10 @@ export function platformDictsModule(deps: ApiDeps) {
       .openapi(createIpSelfRateRoute, createIpSelfRateHandler(deps))
       .openapi(updateIpSelfRateRoute, updateIpSelfRateHandler(deps))
       .openapi(deleteIpSelfRateRoute, deleteIpSelfRateHandler(deps))
+      .openapi(adminBikRoute, adminBikHandler(deps))
+      .openapi(bikHistoryRoute, bikHistoryHandler(deps))
+      .openapi(createBikRoute, createBikHandler(deps))
+      .openapi(updateBikRoute, updateBikHandler(deps))
       .openapi(saveEnRateGkedRoute, saveEnRateGkedHandler(deps))
       // «types/due» и «types/gns» — раньше «{dict}/active»: разные адреса, но порядок — от частного.
       .openapi(bulkDuePreviewRoute, bulkDuePreviewHandler(deps))

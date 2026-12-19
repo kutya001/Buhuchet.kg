@@ -797,7 +797,7 @@ describe.skipIf(!databaseAvailable())('Пакет 14.11: новые таблиц
     for (const kind of CP_TG_MESSAGE_KINDS) expect(messages).toContain(`'${kind}'`);
   });
 
-  it('заявка с документами: форма, ИНН, ОКПО, Telegram заявителя, только PDF, один файл вида, ключ хранилища', async () => {
+  it('заявка с документами: форма, ИНН, ОКПО, Telegram заявителя, PDF или фото (П11 19.12), один файл вида и номера, ключ хранилища', async () => {
     const lead = (over: Record<string, unknown> = {}) => ({
       name: 'Асель Токтогулова',
       firm: 'ОсОО «Заявитель»',
@@ -847,8 +847,18 @@ describe.skipIf(!databaseAvailable())('Пакет 14.11: новые таблиц
     };
     await admin.insert(platformLeadDocs).values(doc('extract'));
     await expect(admin.insert(platformLeadDocs).values(doc('extract'))).rejects.toThrow(duplicate);
+    // Доработки 19.12.2026, П11: документ — PDF или до 5 фото, один файл вида и номера.
+    await admin.insert(platformLeadDocs).values(doc('gns_cert', { contentType: 'image/jpeg' }));
+    await admin
+      .insert(platformLeadDocs)
+      .values(doc('gns_cert', { contentType: 'image/png', part: 2 }));
+    await expect(
+      admin.insert(platformLeadDocs).values(doc('gns_cert', { contentType: 'image/png', part: 2 })),
+    ).rejects.toThrow(duplicate);
     for (const bad of [
-      doc('minjust_cert', { contentType: 'image/png' }),
+      doc('minjust_cert', { contentType: 'image/gif' }),
+      doc('minjust_cert', { contentType: 'image/jpeg', part: 6 }),
+      doc('minjust_cert', { contentType: 'image/jpeg', part: 0 }),
       doc('minjust_cert', { storageKey: `leads/${ok!.id}/${randomUUID()}` }),
       doc('minjust_cert', { sizeBytes: 21 * 1048576 }),
       doc('minjust_cert', { state: 'deleted' }),

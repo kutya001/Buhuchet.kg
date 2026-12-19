@@ -231,6 +231,7 @@ describe.skipIf(!databaseAvailable())(
         withOverdue: 1,
         noGked: 1,
         socfundAsk: 0,
+        regimeWarn: 0,
         // Функция «Показатели контрагентов» выключена — плашки нет.
         kpiMissing: null,
         paused: 1,

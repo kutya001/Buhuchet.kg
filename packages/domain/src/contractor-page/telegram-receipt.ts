@@ -1,6 +1,11 @@
+import { bindingButtonText } from '../telegram/bindings';
 import { askBotMessage, BOT_BUTTON_TEXT_MAX, type BotMessage } from '../telegram/bot-message';
 import type { PayClaimPurpose } from './pay-claims';
-import { CP_TG_FILE_TO_ACTION, CP_TG_RECEIPT_ACTION } from './telegram-pay';
+import {
+  CP_TG_FILE_CANCEL_ACTION,
+  CP_TG_FILE_TO_ACTION,
+  CP_TG_RECEIPT_ACTION,
+} from './telegram-pay';
 
 /*
  * Чек к оплате и файлы клиента через бота (доработки 14.11.2026, блок 2, пункт 1 и блок 4, пункт 4,
@@ -90,11 +95,24 @@ const buttonText = (name: string): string => {
 export function fileToBotMessage(o: {
   text: string;
   links: readonly { arg: string; name: string }[];
+  /**
+   * Вопрос «От чьего имени отправить?» (доработки 19.12.2026, П8; прототип v211 `pgFileFromTg`): у
+   * Telegram есть и логин сотрудника — на кнопках «Клиент: <контрагент>» (не длиннее 40 знаков), последней
+   * — «Отмена» с номером первой строки вопроса.
+   */
+  who?: { label: (name: string) => string; cancel: string };
 }): BotMessage {
-  return {
-    text: o.text,
-    buttons: o.links
-      .slice(0, CP_TG_FILE_TO_MAX)
-      .map((l) => [{ text: buttonText(l.name), action: CP_TG_FILE_TO_ACTION, arg: l.arg }]),
-  };
+  const links = o.links.slice(0, CP_TG_FILE_TO_MAX);
+  const { who } = o;
+  const buttons = links.map((l) => [
+    {
+      text: who ? bindingButtonText(who.label(l.name)) : buttonText(l.name),
+      action: CP_TG_FILE_TO_ACTION,
+      arg: l.arg,
+    },
+  ]);
+  if (who && links[0]) {
+    buttons.push([{ text: who.cancel, action: CP_TG_FILE_CANCEL_ACTION, arg: links[0].arg }]);
+  }
+  return { text: o.text, buttons };
 }

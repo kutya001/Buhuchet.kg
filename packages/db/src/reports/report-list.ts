@@ -5,9 +5,12 @@ import {
   OPEN_REPORT_STATUSES,
   rateText,
   rateVariants,
+  enZeroIp,
   REPORT_MONTH_SHIFT,
   reportWeek,
   SINGLE_TAX_TYPES,
+  TERM_PERIOD,
+  termEnd,
   type AssignmentRate,
   type CalSliceList,
   type IsoDate,
@@ -15,7 +18,7 @@ import {
   type MonthOverviewReport,
   type MonthPlanReport,
   type ReportAct,
-  type ReportPeriod,
+  type ReportRowPeriod,
   type PaymentStatus,
   type ReportFunds,
   type ReportStatus,
@@ -109,6 +112,10 @@ const TEXT_FIELDS = [
   'y_full',
   'event_full',
   'event_default',
+  'd_full',
+  'days_one',
+  'days_few',
+  'days_many',
   'act_sub',
   'act_pay',
   'act_both',
@@ -165,6 +172,10 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
     y_full: t('report.period.y_full'),
     event_full: t('report.period.event_full'),
     event_default: t('report.event.default'),
+    d_full: t('report.period.d_full'),
+    days_one: t('report.period.days.one'),
+    days_few: t('report.period.days.few'),
+    days_many: t('report.period.days.many'),
     act_sub: t('report.act.sub'),
     act_pay: t('report.act.pay'),
     act_both: t('report.act.both'),
@@ -325,17 +336,26 @@ const sub2 = (template: SQL, a: [string, SQL], b: [string, SQL]) =>
  * Подпись периода (прототип plabel): «10.2026», «III кв. 2026», «I пол. 2026», «2026», «11.2026 · 05.11».
  * `q`, `h` — шаблоны «{n} кв. {y}» и «{n} пол. {y}» из словаря.
  */
+const TERM_END = sql`(${reports.periodStart} + ${reports.termDays} - 1)`;
 const periodLabel = (q: SQL, h: SQL) => sql<string>`case
   when ${reports.eventDate} is not null then to_char(${reports.eventDate}, 'MM.YYYY') || ' · ' || to_char(${reports.eventDate}, 'DD.MM')
+  when ${reports.period} = 'D' then to_char(${reports.periodStart}, 'DD.MM') || '–' || to_char(${TERM_END}, 'DD.MM.YYYY')
   when ${reports.period} = 'M' then to_char(${reports.periodStart}, 'MM.YYYY')
   when ${reports.period} = 'Q' then ${sub2(q, ['n', romanQ], ['y', year])}
   when ${reports.period} = 'H' then ${sub2(h, ['n', romanH], ['y', year])}
   else ${year} end`;
 const PERIOD_LABEL = periodLabel(lt('q_short'), lt('h_short'));
 
-/** Период полностью (прототип phuman): «Октябрь 2026», «III квартал 2026», «2026 год», «… · дата ввоза 05.11.2026». */
+/**
+ * Период полностью (прототип phuman): «Октябрь 2026», «III квартал 2026», «2026 год», «… · дата ввоза 05.11.2026»;
+ * у строки «По сроку в днях» — «с 01.12.2026 по 30.12.2026 (30 дней)» (доработки 19.12.2026, П6).
+ */
 const monthName = sql`${lt('months')}[${month}]`;
+// Форма слова «день» после числа — как `pluralForm` домена.
+const DAYS_WORD = sql`case when ${reports.termDays} % 100 between 11 and 14 then ${lt('days_many')} when ${reports.termDays} % 10 = 1 then ${lt('days_one')} when ${reports.termDays} % 10 between 2 and 4 then ${lt('days_few')} else ${lt('days_many')} end`;
+const TERM_FULL = sql`replace(replace(replace(replace(${lt('d_full')}, '{from}', to_char(${reports.periodStart}, 'DD.MM.YYYY')), '{to}', to_char(${TERM_END}, 'DD.MM.YYYY')), '{n}', ${reports.termDays}::text), '{days}', ${DAYS_WORD})`;
 const PERIOD_FULL = sql<string>`case
+  when ${reports.period} = 'D' then ${TERM_FULL}
   when ${reports.eventDate} is not null then replace(replace(replace(${lt('event_full')}, '{period}', ${sub2(lt('m_full'), ['month', monthName], ['y', year])}), '{event}', lower(left(coalesce(nullif(${reportTypes.eventLabel}, ''), ${lt('event_default')}), 1)) || substr(coalesce(nullif(${reportTypes.eventLabel}, ''), ${lt('event_default')}), 2)), '{date}', to_char(${reports.eventDate}, 'DD.MM.YYYY'))
   when ${reports.period} = 'M' then ${sub2(lt('m_full'), ['month', monthName], ['y', year])}
   when ${reports.period} = 'Q' then ${sub2(lt('q_full'), ['n', romanQ], ['y', year])}
@@ -953,8 +973,10 @@ export interface ReportRow {
   act: ReportAct;
   rate: string | null;
   organ: string;
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
+  /** Срок строки «По сроку в днях» (доработки 19.12.2026, П6); у календарных — пусто. */
+  termDays: number | null;
   eventDate: IsoDate | null;
   periodLabel: string;
   periodFull: string;
@@ -1051,6 +1073,7 @@ function rowFields(today: IsoDate, taxpay: boolean) {
     organ: authorities.name,
     period: reports.period,
     periodStart: reports.periodStart,
+    termDays: reports.termDays,
     eventDate: reports.eventDate,
     periodLabel: PERIOD_LABEL,
     periodFull: PERIOD_FULL,
@@ -1158,8 +1181,9 @@ function toRow(r: RowData): ReportRow {
     act: r.act as ReportAct,
     rate: (r.rate as string | null) || null,
     organ: r.organ as string,
-    period: r.period as ReportPeriod,
+    period: r.period as ReportRowPeriod,
     periodStart: r.periodStart as IsoDate,
+    termDays: r.termDays == null ? null : Number(r.termDays),
     eventDate: r.eventDate as IsoDate | null,
     periodLabel: r.periodLabel as string,
     periodFull: r.periodFull as string,
@@ -1580,8 +1604,10 @@ export interface CalendarReportRow {
   act: ReportAct;
   status: ReportStatus;
   confirmed: boolean;
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
+  /** Срок строки «По сроку в днях» (доработки 19.12.2026, П6). */
+  termDays: number | null;
   eventDate: IsoDate | null;
   due: IsoDate;
   payDue: IsoDate | null;
@@ -1620,6 +1646,7 @@ export async function calendarReportRows(
       confirmed: sql<boolean>`${reports.confirmedAt} is not null`,
       period: reports.period,
       periodStart: reports.periodStart,
+      termDays: reports.termDays,
       eventDate: reports.eventDate,
       due: reports.dueDate,
       payDue: reports.payDue,
@@ -1820,9 +1847,43 @@ export interface ReportCard extends ReportRow {
     amount: number | null;
   }[];
   superseded: boolean;
+  /**
+   * Строка «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 dTermKv): «Действует по» и создана ли
+   * она после оплаты прошлой (прошлая строка кончается накануне и оплачена полностью); null — календарный.
+   */
+  term: { end: IsoDate; afterPaid: boolean } | null;
+  /** Почему «Не требуется» (прототип v211 naWhy): ИП на ставке ЕН 0 % — «ЕН 0 %: …»; '' — пояснения нет. */
+  naWhy: string;
 }
 
 const dueActor = alias(employees, 'due_actor');
+
+/**
+ * «Действует по» строки «По сроку в днях» и создана ли она после оплаты прошлой (прототип v211 `prevLine`):
+ * прошлая строка того же вида и места кончается накануне «Действует с» и оплачена полностью.
+ */
+async function termOfLine(
+  tx: Tx,
+  base: Pick<ReportRow, 'contractor' | 'type' | 'periodStart' | 'termDays'>,
+  placeId: string | null,
+): Promise<{ end: IsoDate; afterPaid: boolean }> {
+  const [prev] = await tx
+    .select({ id: reports.id })
+    .from(reports)
+    .where(
+      and(
+        eq(reports.contractorId, base.contractor.id),
+        eq(reports.reportTypeCode, base.type.code),
+        eq(reports.period, TERM_PERIOD),
+        eq(reports.superseded, false),
+        sql`${reports.placeId} is not distinct from ${placeId}`,
+        sql`${reports.periodStart} + ${reports.termDays} = ${base.periodStart}::date`,
+        sql`${reports.amount} > 0 and ${reports.paid} >= ${reports.amount}`,
+      ),
+    )
+    .limit(1);
+  return { end: termEnd(base.periodStart, base.termDays), afterPaid: Boolean(prev) };
+}
 
 /**
  * Карточка отчёта (прототип modules/report-card.js): всё из строки списка, ставка назначения
@@ -1849,6 +1910,8 @@ export async function getReportCard(
       assignmentFixed: assignments.fixedAmount,
       assignmentNote: assignments.note,
       assignmentEnded: assignments.endedOn,
+      placeId: reports.placeId,
+      ip: sql<boolean>`exists (select 1 from ${ownershipForms} f where f.code = ${contractors.formCode} and f.declaration_for = 'ip')`,
     },
     texts,
     // Одна карточка — сверка по одному контрагенту, при любом «Учёте оплаты» (поля строки как раньше).
@@ -1915,9 +1978,22 @@ export async function getReportCard(
   ]);
   const r = row as Record<string, unknown>;
   const assignmentId = r.assignmentId as string | null;
+  const term =
+    base.period === TERM_PERIOD ? await termOfLine(tx, base, r.placeId as string | null) : null;
+  const naWhy =
+    base.status === 'not_required' &&
+    enZeroIp({
+      typeCode: base.type.code,
+      ip: Boolean(r.ip),
+      enRates: (r.assignmentEnRates as AssignmentRate['enRates']) ?? [],
+    })
+      ? translate(o.t)('report.na.en0')
+      : '';
   return {
     ...base,
     superseded: Boolean(r.superseded),
+    term,
+    naWhy,
     assignment: assignmentId
       ? {
           id: assignmentId,

@@ -413,6 +413,7 @@ export async function operationDeleteBlock(
         typeShort: titleWithPlace(reportTypes.shortName),
         period: reports.period,
         periodStart: reports.periodStart,
+        termDays: reports.termDays,
         eventDate: reports.eventDate,
       })
       .from(moneyOperations)
@@ -775,6 +776,7 @@ async function reportOf(tx: Tx, id: string, t: Translate) {
       typeShort: titleWithPlace(reportTypes.shortName),
       period: reports.period,
       periodStart: reports.periodStart,
+      termDays: reports.termDays,
       eventDate: reports.eventDate,
     })
     .from(reports)
@@ -791,6 +793,7 @@ async function allocationsOf(tx: Tx, operationId: string, t: Translate) {
       typeShort: titleWithPlace(reportTypes.shortName),
       period: reports.period,
       periodStart: reports.periodStart,
+      termDays: reports.termDays,
       eventDate: reports.eventDate,
     })
     .from(moneyAllocations)
@@ -1007,6 +1010,8 @@ export interface TaxReminderSource {
     superseded: boolean;
     period: (typeof reports.$inferSelect)['period'];
     periodStart: IsoDate;
+    /** Срок строки «По сроку в днях» (доработки 19.12.2026, П6); null — календарный отчёт. */
+    termDays: number | null;
     dueDate: IsoDate;
     payDue: IsoDate | null;
     amount: Tyiyn | null;
@@ -1051,6 +1056,7 @@ export async function taxReminderSource(
         superseded: reports.superseded,
         period: reports.period,
         periodStart: reports.periodStart,
+        termDays: reports.termDays,
         dueDate: reports.dueDate,
         payDue: reports.payDue,
         amount: reports.amount,

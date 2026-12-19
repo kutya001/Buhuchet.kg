@@ -8,7 +8,7 @@ import {
   TERM_DAYS_MAX,
   TERM_PERIOD,
   type AssignmentEnRate,
-  type ReportPeriod,
+  type ReportRowPeriod,
 } from '@buhuchet/domain';
 import { sql, type SQL } from 'drizzle-orm';
 import {
@@ -82,13 +82,13 @@ export const assignments = pgTable(
     /** «Вариант срока»: до N-го числа, 31 — до последнего дня; пусто — как в каталоге. */
     dueDay: smallint('due_day'),
     /** Периодичность и срок в назначении (внутренняя отчётность, патент); пусто — как в каталоге. */
-    ownPeriod: text('own_period', { enum: REPORT_PERIODS }).$type<ReportPeriod>(),
+    ownPeriod: text('own_period', { enum: REPORT_ROW_PERIODS }).$type<ReportRowPeriod>(),
     ownDay: smallint('own_day'),
     /** Месяц после конца периода, у годовых — месяц срока. */
     ownMonth: smallint('own_month'),
     /**
      * Срок в днях при периоде 'D' «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 `days`): 1–365;
-     * у календарных периодов — пусто. Тип периода расширяет этап 1 (`REPORT_ROW_PERIODS`).
+     * у календарных периодов — пусто.
      */
     ownDays: smallint('own_days'),
     /** Повторяющаяся сумма к уплате, тыйыны: подставляется в новые отчёты. */
@@ -155,7 +155,7 @@ export const reports = pgTable(
     /** Назначение, по которому создан; пусто — разовый отчёт, созданный вручную. */
     assignmentId: uuid('assignment_id'),
     /** Вид периода на момент создания (у видов с периодичностью в назначении — из назначения). */
-    period: text('period', { enum: REPORT_PERIODS }).$type<ReportPeriod>().notNull(),
+    period: text('period', { enum: REPORT_ROW_PERIODS }).$type<ReportRowPeriod>().notNull(),
     /**
      * Первое число периода; у разового — первое число месяца даты события; у периода 'D' «По сроку в днях» —
      * день «Действует с» (он же срок сдачи и оплаты).

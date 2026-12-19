@@ -27,8 +27,85 @@ export const LEAD_DOCS_BY_FORM: Readonly<Record<OrgLegalForm, readonly LeadDocKi
   osoo: ['extract', 'minjust_cert'],
 };
 
-/** Документ — только PDF, до 20 МБ (общий предел файлов платформы). */
+/** Тип PDF документа заявки (основной путь: только PDF заполняет поля формы сам). */
 export const LEAD_DOC_CONTENT_TYPE = 'application/pdf';
+
+/*
+ * Документ фотографией (доработки 19.12.2026, П11; прототип v211 ldKind, ldDocErr): каждый документ —
+ * один PDF или до 5 фото JPG, PNG, HEIC, WEBP, каждое до 20 МБ. Вид файла — по первым байтам, а не по
+ * имени: браузер называет его при загрузке, сервер сверяет первые байты файла в хранилище с названным.
+ * Из фото поля формы сами не заполняются.
+ */
+
+/** Виды файла документа заявки: PDF и фото. */
+export const LEAD_DOC_FORMATS = ['pdf', 'jpg', 'png', 'heic', 'webp'] as const;
+export type LeadDocFormat = (typeof LEAD_DOC_FORMATS)[number];
+
+/** Тип содержимого по виду файла: с ним файл хранится и открывается. */
+export const LEAD_DOC_FORMAT_TYPES: Readonly<Record<LeadDocFormat, string>> = {
+  pdf: LEAD_DOC_CONTENT_TYPE,
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  heic: 'image/heic',
+  webp: 'image/webp',
+};
+
+/** Все допустимые типы содержимого документов заявки (ограничения таблиц). */
+export const LEAD_DOC_CONTENT_TYPES = LEAD_DOC_FORMATS.map((f) => LEAD_DOC_FORMAT_TYPES[f]);
+
+/** Вид файла по типу содержимого; чужой тип — null. */
+export function leadDocFormatOfType(contentType: string): LeadDocFormat | null {
+  return LEAD_DOC_FORMATS.find((f) => LEAD_DOC_FORMAT_TYPES[f] === contentType) ?? null;
+}
+
+/** Фото на один документ — не больше 5 (выписка бывает на нескольких страницах). */
+export const LEAD_PHOTO_MAX = 5;
+
+/** Сколько первых байтов нужно, чтобы узнать вид файла. */
+export const LEAD_DOC_MAGIC_BYTES = 16;
+
+const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'heim', 'heis', 'mif1', 'msf1']);
+
+/**
+ * Вид файла по первым байтам (прототип v211 ldKind): «%PDF-» — PDF; FF D8 FF — JPG; 89 «PNG» — PNG;
+ * «RIFF» … «WEBP» — WEBP; «ftyp» с маркой HEIC или HEIF — HEIC. Иначе — null.
+ */
+export function leadDocFormat(head: Uint8Array): LeadDocFormat | null {
+  const s = (a: number, b: number) => String.fromCharCode(...head.slice(a, b));
+  if (head.length >= 5 && s(0, 5) === '%PDF-') return 'pdf';
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'jpg';
+  if (head.length >= 4 && head[0] === 0x89 && s(1, 4) === 'PNG') return 'png';
+  if (head.length >= 12 && s(0, 4) === 'RIFF' && s(8, 12) === 'WEBP') return 'webp';
+  if (head.length >= 12 && s(4, 8) === 'ftyp' && HEIC_BRANDS.has(s(8, 12))) return 'heic';
+  return null;
+}
+
+/** Ошибка выбранных файлов одного документа (прототип v211 ldDocErr): ключ словаря. */
+export type LeadDocsProblem = 'land.e.big' | 'land.e.pdf' | 'land.e.mix' | 'land.e.photo5';
+
+/**
+ * Проверка выбранных файлов одного документа по порядку прототипа v211 (ldDocErr): файл больше 20 МБ →
+ * «Файл больше 20 МБ»; не PDF и не фото → «Только PDF или фото…»; PDF вместе с другими файлами →
+ * «Приложите один PDF или до 5 фото»; больше 5 фото → «Не больше 5 фото».
+ */
+export function leadDocsProblem(
+  files: readonly { size: number; format: LeadDocFormat | null }[],
+): LeadDocsProblem | null {
+  if (files.some((f) => f.size > LEAD_DOC_MAX_BYTES)) return 'land.e.big';
+  if (files.some((f) => !f.format)) return 'land.e.pdf';
+  if (files.some((f) => f.format === 'pdf') && files.length > 1) return 'land.e.mix';
+  if (files.length > LEAD_PHOTO_MAX) return 'land.e.photo5';
+  return null;
+}
+
+/**
+ * Поля заявки вписываются вручную (прототип v211 ldManual): среди документов есть фото или разбор не
+ * распознал ни один документ. Тогда руководитель и юридический адрес обязательны (`land.e.head`,
+ * `land.e.addr`); название и ИНН обязательны всегда.
+ */
+export function leadDocsManual(docs: readonly { contentType: string; doc: unknown }[]): boolean {
+  return docs.some((d) => d.contentType !== LEAD_DOC_CONTENT_TYPE) || !docs.some((d) => d.doc);
+}
 
 /** Файлы отклонённой заявки удаляются через 7 дней после отказа, неразобранной — через 30 дней. */
 export const LEAD_DOCS_KEEP_REJECTED_DAYS = 7;
@@ -53,36 +130,56 @@ export const LEAD_DOC_OF_RD = {
   svid: 'minjust_cert',
 } as const satisfies Record<RdKind, LeadDocKind>;
 
-/** Предел PDF документа заявки — 20 МБ (решение заказчика 14.11.2026). */
+/** Предел файла документа заявки — 20 МБ (решение заказчика 14.11.2026; у фото — тот же, П11). */
 export const LEAD_DOC_MAX_BYTES = 20 * 1024 * 1024;
 
-const PDF_EXT = '.pdf';
+/** Окончания имени по виду файла: первое — то, что дописывается к имени без подходящего окончания. */
+const LEAD_DOC_EXTS: Readonly<Record<LeadDocFormat, readonly string[]>> = {
+  pdf: ['.pdf'],
+  jpg: ['.jpg', '.jpeg'],
+  png: ['.png'],
+  heic: ['.heic', '.heif'],
+  webp: ['.webp'],
+};
 
 /**
  * Имя, под которым документ заявки хранится и потом переходит в «Файловый менеджер» организации:
- * содержимое проверено как PDF, поэтому и имя оканчивается на «.pdf» — иначе «Выписка.bat» с «%PDF-» в
- * начале скачивалась бы как программа («Выписка.bat» → «Выписка.bat.pdf», «скан» → «скан.pdf»). Имя
- * со знаками смены направления письма, управляющими знаками, «/» и «\» или с точкой в конце — null
- * (так маскируют «…bat» под «…pdf»), как у файлов со страницы контрагента (`fileUploadProblem`).
+ * содержимое проверено по первым байтам, поэтому и имя оканчивается на окончание этого вида — иначе
+ * «Выписка.bat» с «%PDF-» в начале скачивалась бы как программа («Выписка.bat» → «Выписка.bat.pdf»,
+ * «скан» → «скан.pdf», фото «IMG_1» → «IMG_1.jpg»). Имя со знаками смены направления письма,
+ * управляющими знаками, «/» и «\» или с точкой в конце — null (так маскируют «…bat» под «…pdf»), как у
+ * файлов со страницы контрагента (`fileUploadProblem`).
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#И-10
-export function leadDocStoredName(raw: string): string | null {
+export function leadDocStoredName(raw: string, format: LeadDocFormat = 'pdf'): string | null {
   const name = raw.trim();
   if (fileUploadProblem({ name, size: 0 }) === 'file_name_invalid') return null;
-  if (name.toLowerCase().endsWith(PDF_EXT)) return name;
-  return name.slice(0, FILE_NAME_MAX_LENGTH - PDF_EXT.length) + PDF_EXT;
+  const exts = LEAD_DOC_EXTS[format];
+  if (exts.some((e) => name.toLowerCase().endsWith(e))) return name;
+  const ext = exts[0]!;
+  return name.slice(0, FILE_NAME_MAX_LENGTH - ext.length) + ext;
 }
 
-/** Документов в черновике — не больше видов документов (новый файл того же вида заменяет прежний). */
-export const LEAD_DRAFT_DOCS_MAX = LEAD_DOC_KINDS.length;
+/**
+ * Файлов в черновике — не больше, чем видов документов, по 5 фото на вид (новый выбор файлов
+ * документа заменяет прежние файлы этого документа).
+ */
+export const LEAD_DRAFT_DOCS_MAX = LEAD_DOC_KINDS.length * LEAD_PHOTO_MAX;
 
 /** Черновик, который не стал заявкой, удаляется вместе с файлами через сутки. */
 export const LEAD_DRAFT_HOURS = 24;
 
-/** Начать загрузку документа: не больше 10 за час с одного адреса (у человека — 1–2 файла и повторы). */
-export const LEAD_UPLOAD_LIMIT = 10;
-/** Разобрать документ: не больше 20 за час с одного адреса и по одному одновременно. */
-export const LEAD_READ_LIMIT = 20;
+/**
+ * Начать загрузку файла документа: не больше 30 за час с одного адреса (у ОсОО — до 10 фото на форму и
+ * повторы; было 10 — до фото в заявке, П11).
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-196
+export const LEAD_UPLOAD_LIMIT = 30;
+/**
+ * Прочитать файл документа (PDF — разобрать, фото — проверить первые байты): не больше 40 за час с одного
+ * адреса и по одному одновременно (было 20 — до фото в заявке, П11).
+ */
+export const LEAD_READ_LIMIT = 40;
 export const LEAD_READ_WINDOW_SECONDS = 3600;
 /**
  * Разборов документов со всех адресов за час: разбор идёт в процессе сайта, с многих адресов его не
@@ -202,6 +299,8 @@ export const LEAD_UPLOAD_MESSAGES = {
   lead_read_busy: 'Документ ещё читается',
   lead_read_limit: 'Слишком много документов за час. Попробуйте позже',
   lead_upload_missing: 'Файл не загрузился. Попробуйте ещё раз',
+  lead_doc_mix: 'Приложите один PDF или до 5 фото',
+  lead_doc_photo5: 'Не больше 5 фото',
 } as const;
 
 /** Длина логина, который подставляется в окне «Одобрить» (прототип ldLoginOf: 24 знака). */

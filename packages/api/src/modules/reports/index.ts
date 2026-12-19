@@ -29,6 +29,8 @@ import {
   changeReportDueRoute,
   changeReportResponsibleHandler,
   changeReportResponsibleRoute,
+  changeReportTermHandler,
+  changeReportTermRoute,
   createManualReportHandler,
   createManualReportRoute,
   createRevisionHandler,
@@ -141,6 +143,7 @@ export function reportsModule(deps: ApiDeps) {
       .openapi(createManualReportRoute, createManualReportHandler(deps))
       .openapi(changeReportDueRoute, changeReportDueHandler(deps))
       .openapi(changeReportResponsibleRoute, changeReportResponsibleHandler(deps))
+      .openapi(changeReportTermRoute, changeReportTermHandler(deps))
       .openapi(createRevisionRoute, createRevisionHandler(deps))
       .openapi(submitReportsRoute, submitReportsHandler(deps))
       .openapi(confirmReportsRoute, confirmReportsHandler(deps))

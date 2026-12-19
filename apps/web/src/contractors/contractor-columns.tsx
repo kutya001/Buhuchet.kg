@@ -273,6 +273,30 @@ export function contractorColumns(
       type: 'enum',
       width: 170,
       text: (r) => r.regime ?? '',
+      // Режим не подходит импортёру или экспортёру (доработки 19.12.2026, П10; прототип v211 cpCols `regime`).
+      cell: (r) =>
+        r.regimeWarning ? (
+          <span className="inline-flex items-center gap-1">
+            {r.regime ?? ''}
+            <span
+              className="inline-flex text-warn-label"
+              title={r.regimeWarning}
+              aria-label={r.regimeWarning}
+              data-testid="cp-regime-warn"
+            >
+              <Icon name="alert" size="sm" />
+            </span>
+          </span>
+        ) : (
+          (r.regime ?? '')
+        ),
+    },
+    {
+      key: 'regimeWarn',
+      label: t('cp.col.regime_warn'),
+      type: 'enum',
+      width: 170,
+      text: (r) => yes(!!r.regimeWarning),
     },
     {
       key: 'regime2',

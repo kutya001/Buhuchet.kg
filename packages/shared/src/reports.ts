@@ -7,7 +7,9 @@ import {
   REPORT_ACTS,
   REPORT_LINE_KINDS,
   REPORT_PERIODS,
+  REPORT_ROW_PERIODS,
   REPORT_STATUSES,
+  TERM_DAYS_MAX,
 } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
@@ -72,9 +74,12 @@ const assignmentFields = {
       'Нет такого варианта срока',
     )
     .nullable(),
-  ownPeriod: z.enum(REPORT_PERIODS).nullable(),
+  /** Своя периодичность; 'D' — «По сроку в днях» у видов с этим признаком (доработки 19.12.2026, П6). */
+  ownPeriod: z.enum(REPORT_ROW_PERIODS).nullable(),
   ownDay: z.number().int().min(1).max(31).nullable(),
   ownMonth: z.number().int().min(0).max(12).nullable(),
+  /** Срок в днях у периода 'D': 1–365. */
+  ownDays: z.number().int().min(1).max(TERM_DAYS_MAX).nullable(),
   /** Повторяющаяся сумма, тыйыны. */
   fixedAmount: Tyiyn.min(0).nullable(),
   note: Text(REPORT_NOTE_MAX),
@@ -98,9 +103,12 @@ export const AssignmentCreate = z.strictObject({
   ownPeriod: assignmentFields.ownPeriod.default(null),
   ownDay: assignmentFields.ownDay.default(null),
   ownMonth: assignmentFields.ownMonth.default(null),
+  ownDays: assignmentFields.ownDays.default(null),
   fixedAmount: assignmentFields.fixedAmount.default(null),
   note: assignmentFields.note.default(''),
   markPast: z.boolean().default(true),
+  /** «Действует с» первой строки «По сроку в днях»; пусто — сегодня (доработки 19.12.2026, П6). */
+  termStart: IsoDate.nullable().default(null),
   /**
    * «Назначить» окна «С какого периода создавать отчёты?» сетки «Кто что сдаёт» (доработки 03.12.2026,
    * прототип v184 `mxAsgDlg`): `fromMonth` — один из прошлых периодов окна; прошлыми считаются все
@@ -118,6 +126,8 @@ export const AssignmentUpdate = z.strictObject({
     [K in keyof typeof assignmentFields]: z.ZodOptional<(typeof assignmentFields)[K]>;
   }),
   markPast: z.boolean().default(true),
+  /** «Действует с» первой строки при переходе на «По сроку в днях»; пусто — сегодня (П6). */
+  termStart: IsoDate.nullable().optional(),
   version: RecordVersion,
 });
 export type AssignmentUpdate = z.infer<typeof AssignmentUpdate>;
@@ -163,6 +173,7 @@ export const AssignmentPreviewRequest = z.strictObject({
   ownPeriod: assignmentFields.ownPeriod.default(null),
   ownDay: assignmentFields.ownDay.default(null),
   ownMonth: assignmentFields.ownMonth.default(null),
+  ownDays: assignmentFields.ownDays.default(null),
 });
 
 /** Окно «С какого периода создавать отчёты?» сетки «Кто что сдаёт»: контрагент, вид и выбранный период. */
@@ -229,9 +240,13 @@ export const Assignment = z.object({
   /** false — вид отключён в каталоге платформы (метка «Вид отключён»). */
   typeActive: z.boolean(),
   dueDay: z.number().int().nullable(),
-  ownPeriod: z.enum(REPORT_PERIODS).nullable(),
+  ownPeriod: z.enum(REPORT_ROW_PERIODS).nullable(),
   ownDay: z.number().int().nullable(),
   ownMonth: z.number().int().nullable(),
+  /** Срок в днях у назначения «По сроку в днях» (доработки 19.12.2026, П6). */
+  ownDays: z.number().int().nullable(),
+  /** У вида можно выбрать «По сроку в днях» (патент, полис ИП). */
+  perDays: z.boolean(),
   fixedAmount: Tyiyn.nullable(),
   note: z.string(),
   version: RecordVersion,
@@ -287,8 +302,10 @@ export const ReportRow = z.object({
   act: z.enum(REPORT_ACTS),
   rate: z.string().nullable(),
   organ: z.string(),
-  period: z.enum(REPORT_PERIODS),
+  period: z.enum(REPORT_ROW_PERIODS),
   periodStart: IsoDate,
+  /** Срок строки «По сроку в днях» (доработки 19.12.2026, П6); у календарных — пусто. */
+  termDays: z.number().int().nullable().optional(),
   eventDate: IsoDate.nullable(),
   periodLabel: z.string(),
   periodFull: z.string(),
@@ -692,6 +709,16 @@ export const ReportCard = ReportRow.extend({
   penalty: z.string(),
   /** Правило начисления пени под «?» рядом с подсказкой; '' — подсказки нет. */
   penaltyTip: z.string(),
+  /**
+   * Строка «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 dTermKv): «Действует по», создана
+   * после оплаты прошлой, можно ли «изменить срок»; null — у календарного отчёта.
+   */
+  term: z
+    .object({ end: IsoDate, afterPaid: z.boolean(), canChange: z.boolean() })
+    .nullable()
+    .optional(),
+  /** Почему «Не требуется» (прототип v211 naWhy): ИП на ставке ЕН 0 %; '' — пояснения нет. */
+  naWhy: z.string().optional(),
   versions: z.array(
     z.object({
       id: Uuid,
@@ -705,6 +732,14 @@ export const ReportCard = ReportRow.extend({
   ),
 });
 export type ReportCard = z.infer<typeof ReportCard>;
+
+/** «изменить срок» строки «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 dTermDlg). */
+export const ReportTermChange = z.strictObject({
+  start: ReportDate,
+  days: z.number().int().min(1).max(TERM_DAYS_MAX),
+  version: RecordVersion,
+});
+export type ReportTermChange = z.infer<typeof ReportTermChange>;
 
 /** «Изменить срок»: новый срок, причина из справочника платформы, комментарий. */
 export const ReportDueChange = z.strictObject({

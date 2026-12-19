@@ -131,3 +131,23 @@ export function assignmentRateText(
     ),
   ].join('; ');
 }
+
+/** Ставка ЕН 0 % (прототип v211 `EN0_IP`). */
+export const EN_ZERO_IP_RATE = 'ЕНС-15';
+
+/**
+ * ИП на ставке ЕН 0 % отчёт по единому налогу не сдаёт (ст. 426 ч. 5 НК; доработки 19.12.2026, П6; прототип
+ * v211 makeReport): отчёт создаётся сразу «Не требуется»; сменили ставку — следующие обычные.
+ */
+export function enZeroIp(s: {
+  typeCode: string;
+  ip: boolean;
+  enRates: readonly { code: string }[];
+}): boolean {
+  return (
+    isSingleTaxType(s.typeCode) &&
+    s.ip &&
+    s.enRates.length > 0 &&
+    s.enRates.every((e) => e.code === EN_ZERO_IP_RATE)
+  );
+}

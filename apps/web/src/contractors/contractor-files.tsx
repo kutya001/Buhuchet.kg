@@ -24,6 +24,13 @@ import { fileKindText, filePageText } from '../files/file-columns';
 import { useFileDelete, useFileLinkOpen } from '../files/file-link-open';
 import { fileAlsoText, fileSourceWithLinks } from '../files/file-links';
 import { fileSizeText, uploadFile, useFilePageToggle, useFilesRefresh } from '../files/files-data';
+import {
+  FolderChips,
+  folderKeyOf,
+  folderOfName,
+  ownFolderId,
+  useFolderActions,
+} from '../files/folders';
 import { ContractorSentBox } from '../files/sent-files';
 import { useErrorText, useT } from '../l10n/provider';
 import { useShell } from '../shell/context';
@@ -62,7 +69,9 @@ export function useFilesTabOn(): boolean {
  * записей; строка открывает окно файла со «Скачать». «Прикрепить» (право «Загружать файлы») кладёт файлы
  * как загруженные вручную к этому контрагенту — их видно и в «Файловом менеджере». После выбора файлов —
  * окно с необязательным примечанием; примечание — под названием файла; карандаш — «Изменить файл»
- * (прототип v95 `attachDlg`, `fileEditDlg`).
+ * (прототип v95 `attachDlg`, `fileEditDlg`). Папки (доработки 19.12.2026, П9; прототип v211
+ * `fdChipsHtml`): плашки «Все» и папок, где есть файлы контрагента, столбец «Папка», кнопка
+ * «Переместить в папку»; «Прикрепить» при открытой своей папке кладёт файлы в неё.
  */
 export function ContractorFilesTab({
   contractorId,
@@ -92,12 +101,18 @@ export function ContractorFilesTab({
   // Окно файла: записи ссылок — в их окнах, «Удалить» / «Удалить отовсюду?» (прототип v124 `openFile`).
   const links = useFileLinkOpen();
   const del = useFileDelete();
+  const folders = useFolderActions();
+  const [fold, setFold] = useState('');
 
-  const attach = async (chosen: File[], note: string) => {
+  const attach = async (chosen: File[], note: string, folderId: string | null) => {
     setBusy(true);
     let done = 0;
     for (const file of chosen) {
-      const res = await uploadFile(MANUAL, file, { contractorId, note });
+      const res = await uploadFile(MANUAL, file, {
+        contractorId,
+        note,
+        ...(folderId ? { folderId } : {}),
+      });
       if (res.ok) done++;
       else
         toast(t('files.upload_failed', { name: file.name, error: errorText(res.error) }), {
@@ -142,6 +157,9 @@ export function ContractorFilesTab({
   const data = files.data;
   if (!data) return null;
   const editFile = data.items.find((f) => f.id === editId) ?? null;
+  // Открытая папка без файлов (файлы ушли в другую или папку удалили) — снова «Все».
+  const current = data.items.some((f) => folderKeyOf(f) === fold) ? fold : '';
+  const shown = current ? data.items.filter((f) => folderKeyOf(f) === current) : data.items;
   return (
     <div className="flex flex-col gap-3" data-cp-files="">
       {/* Прототип v112 `sntBox`: «Отправленные файлы» — над документами, только при «Странице контрагента». */}
@@ -157,6 +175,7 @@ export function ContractorFilesTab({
             <div className="flex-1" />
             {button}
           </div>
+          <FolderChips files={data.items} own={folders.own} current={current} onPick={setFold} />
           <Box>
             <MiniTable
               label={t('cp.card.tab.files')}
@@ -164,13 +183,14 @@ export function ContractorFilesTab({
               columns={[
                 { key: 'name', label: t('cp.files.col.name') },
                 { key: 'src', label: t('cp.files.col.src') },
+                { key: 'fold', label: t('files.col.fold') },
                 { key: 'size', label: t('cp.files.col.size'), numeric: true },
                 // Прототип v74: «На странице» — «глаз» и «Да» / «Скрыт» / «—».
                 ...(cppage ? [{ key: 'page', label: t('cp.files.col.page') }] : []),
                 // Прототип v95: карандаш «Изменить файл» — тем, у кого есть право «Загружать файлы».
                 ...(canEdit ? [{ key: 'edit', label: '', numeric: true, actions: true }] : []),
               ]}
-              rows={data.items.map((f) => ({
+              rows={shown.map((f) => ({
                 key: f.id,
                 cells: {
                   name: (
@@ -202,6 +222,12 @@ export function ContractorFilesTab({
                     </>
                   ),
                   src: <span className="text-muted">{f.source}</span>,
+                  fold: (
+                    <span className="inline-flex items-center gap-1 text-muted">
+                      <Icon name="folder" size="sm" />
+                      {folderOfName(t, f.folder)}
+                    </span>
+                  ),
                   size: <span className="text-muted">{fileSizeText(t, f.size)}</span>,
                   page: !f.page ? (
                     <span className="text-faint">—</span>
@@ -229,26 +255,43 @@ export function ContractorFilesTab({
                     </span>
                   ),
                   edit: (
-                    <button
-                      type="button"
-                      data-file-edit=""
-                      className={iconButtonClass('sm')}
-                      title={t('files.edit_title')}
-                      aria-label={t('files.edit', { name: f.name })}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditId(f.id);
-                      }}
-                      onKeyDown={(e) => e.stopPropagation()}
-                    >
-                      <Icon name="edit" size="sm" />
-                    </button>
+                    <span className="inline-flex whitespace-nowrap">
+                      {/* Прототип v211 `data-fmove`: «Переместить в папку» рядом с «Изменить файл». */}
+                      <button
+                        type="button"
+                        data-file-move=""
+                        className={iconButtonClass('sm')}
+                        title={t('files.move.act')}
+                        aria-label={t('files.move.aria', { name: f.name })}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          folders.move([f]);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <Icon name="folder" size="sm" />
+                      </button>
+                      <button
+                        type="button"
+                        data-file-edit=""
+                        className={iconButtonClass('sm')}
+                        title={t('files.edit_title')}
+                        aria-label={t('files.edit', { name: f.name })}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditId(f.id);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <Icon name="edit" size="sm" />
+                      </button>
+                    </span>
                   ),
                 },
                 wide: ['name'],
               }))}
               onOpen={(key) => {
-                const file = data.items.find((f) => f.id === key);
+                const file = shown.find((f) => f.id === key);
                 if (file) setOpen(openSlot(file));
               }}
             />
@@ -263,7 +306,7 @@ export function ContractorFilesTab({
         <FileWindow
           key={`file-${open.n}`}
           // «‹ ›» — файлы вкладки по порядку (прототип v126); после «Изменить файл» — перечитанная строка.
-          {...windowFiles(data.items, open.data)}
+          {...windowFiles(shown, open.data)}
           open={open.open}
           onClose={() => setOpen(closeSlot)}
           onSource={() => null}
@@ -274,6 +317,7 @@ export function ContractorFilesTab({
       ) : null}
       {links.dialogs}
       {del.dialog}
+      {folders.dialogs()}
       <AttachDialog
         files={picked}
         sub={name}
@@ -281,7 +325,8 @@ export function ContractorFilesTab({
         onAttach={(note) => {
           const chosen = picked ?? [];
           setPicked(null);
-          void attach(chosen, note);
+          // Прототип v211: открыта своя папка — прикреплённые файлы сразу в ней.
+          void attach(chosen, note, ownFolderId(current));
         }}
       />
       <FileEditDialog

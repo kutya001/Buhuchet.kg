@@ -582,6 +582,7 @@ export function contractorListColumns(
     fee: boolean;
     kpiMissing?: readonly string[] | null;
     free?: { scope: SQL | undefined } | null;
+    regimeWarn?: readonly string[];
   },
 ): ListColumns {
   const columns: Record<string, ListColumns[string]> = {
@@ -708,6 +709,15 @@ export function contractorListColumns(
       display: sql`case when ${missing} then ${t('cp.yes')} else ${t('cp.no')} end`,
     };
   }
+  // «Режим не подходит импортёру или экспортёру» (доработки 19.12.2026, П10; прототип v211 cpCols `rwarn`):
+  // контрагенты, которым правило `regimeWarning` дало предупреждение (`regimeWarningSubjects`).
+  const warned = idIn(options.regimeWarn ?? []);
+  columns.regimeWarn = {
+    type: 'enum',
+    label: 'cp.col.regime_warn',
+    value: sql`case when ${warned} then 'yes' else 'no' end`,
+    display: sql`case when ${warned} then ${t('cp.yes')} else ${t('cp.no')} end`,
+  };
   if (options.fee) {
     columns.fee = {
       type: 'money',
@@ -765,6 +775,11 @@ export interface ContractorListOptions {
    * «Деньги контрагентов»): `scope` — область «Финансовых операций»; null — столбца нет.
    */
   free?: { scope: SQL | undefined } | null;
+  /**
+   * Контрагенты, у которых режим не подходит импортёру или экспортёру (доработки 19.12.2026, П10): столбец
+   * и плашка «Режим не подходит»; не передан — ни у кого.
+   */
+  regimeWarn?: readonly string[];
   /**
    * Архивные видны и без фильтра «Статус обслуживания»: «Контрагенты» карточки организации в Админке
    * (прототип v150 ocGrids: все контрагенты, «В архиве» — в «Состоянии»).
@@ -919,6 +934,8 @@ export interface ContractorSummary {
   withOverdue: number;
   noGked: number;
   socfundAsk: number;
+  /** «Режим не подходит» импортёру или экспортёру (доработки 19.12.2026, П10). */
+  regimeWarn: number;
   /** С незаполненными показателями; null — плашки нет (функция выключена или нет права). */
   kpiMissing: number | null;
   /**
@@ -942,7 +959,7 @@ export interface ContractorSummary {
  */
 export async function contractorSummary(
   tx: Tx,
-  o: Pick<ContractorListOptions, 't' | 'today' | 'scope' | 'kpiMissing' | 'fee'>,
+  o: Pick<ContractorListOptions, 't' | 'today' | 'scope' | 'kpiMissing' | 'fee' | 'regimeWarn'>,
 ): Promise<ContractorSummary> {
   const { sf, fd } = await listTables(tx, o);
   const live = sql`${contractors.serviceStatus} <> 'archived'`;
@@ -956,6 +973,7 @@ export async function contractorSummary(
       noGked: n(sql`${live} and ${contractors.gked} is null`),
       socfundAsk: n(sql`${live} and ${SOCFUND_LIST.ask} = 'yes'`),
       kpiMissing: n(sql`${live} and ${idIn(o.kpiMissing ?? [])}`),
+      regimeWarn: n(sql`${live} and ${idIn(o.regimeWarn ?? [])}`),
       paused: n(sql`${contractors.serviceStatus} = 'paused'`),
       oneoff: n(sql`${live} and ${contractors.kind} = 'oneoff'`),
       archived: n(sql`${contractors.serviceStatus} = 'archived'`),
@@ -979,6 +997,7 @@ export async function contractorSummary(
     withOverdue: r.withOverdue,
     noGked: r.noGked,
     socfundAsk: r.socfundAsk,
+    regimeWarn: r.regimeWarn,
     kpiMissing: o.kpiMissing ? r.kpiMissing : null,
     paused: r.paused,
     oneoff: r.oneoff,

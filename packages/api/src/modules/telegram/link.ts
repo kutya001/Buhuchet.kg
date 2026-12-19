@@ -1,6 +1,11 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import { hashSessionToken, newLinkToken } from '@buhuchet/adapters/tokens';
-import { createTelegramLinkToken, unlinkTelegram, writeHistory } from '@buhuchet/db';
+import {
+  createTelegramLinkToken,
+  telegramChatMulti,
+  unlinkTelegram,
+  writeHistory,
+} from '@buhuchet/db';
 import { telegramName } from '@buhuchet/domain';
 import { ApiError, OkResponse, TelegramLinkResponse } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
@@ -91,7 +96,7 @@ export function unlinkHandler(deps: ApiDeps): RouteHandler<typeof unlinkRoute, A
         {
           userId: session.userId,
           chatId: removed.chatId,
-          shared: removed.shared,
+          shared: removed.shared || (await telegramChatMulti(deps.db, removed.chatId)),
           orgName: session.orgName,
         },
         'unlink',

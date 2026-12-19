@@ -414,6 +414,15 @@ export const LANDING_PRODUCT_TEXTS = {
   'land.e.form': { ru: 'Выберите форму организации', section: S },
   'land.e.pdf': { ru: 'Только PDF или фото (JPG, PNG, HEIC, WEBP)', section: S },
   'land.e.big': { ru: 'Файл больше 20 МБ', section: S },
+  // Доработки 19.12.2026, П11: документ фотографией (прототип v211 ldDocErr, ldCheck, ldFoundSync).
+  'land.e.photo5': { ru: 'Не больше 5 фото', section: S },
+  'land.e.mix': { ru: 'Приложите один PDF или до 5 фото', section: S },
+  'land.e.head': { ru: 'Впишите руководителя', section: S },
+  'land.e.addr': { ru: 'Впишите юридический адрес', section: S },
+  'land.f.photo.warn': {
+    ru: 'Данные из фото не заполняются сами. Впишите название, ИНН и адрес вручную. С PDF они заполнились бы автоматически',
+    section: S,
+  },
   'land.e.doc.gns': { ru: 'Приложите свидетельство ГНС', section: S },
   'land.e.doc.vyp': { ru: 'Приложите выписку', section: S },
   'land.e.doc.mj': { ru: 'Приложите свидетельство Минюста', section: S },

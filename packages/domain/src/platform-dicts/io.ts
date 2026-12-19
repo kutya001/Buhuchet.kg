@@ -18,6 +18,7 @@ import { MENU_MODULE_IDS, type MenuModuleId } from '../org/modules';
 import { FEATURES } from '../roles/permissions';
 import { formatDateRu, isIsoDate, type IsoDate } from '../common/dates';
 import { formatSom, parseSom } from '../common/money';
+import { BIK_CLOSED, BIK_NEW_KIND, bikKindOf, bikStatusOf } from '../money/bik';
 import { payScheduleText } from '../dicts/report-types';
 import type { BenefitDueOverride } from '../dicts/value-guide';
 import type { Translate, UiTextKey } from '../l10n/texts';
@@ -101,6 +102,8 @@ export const IO_SECTION_DICTS = [
   'lawlinks',
   // «Среднемесячная зарплата по районам и городам» (доработки 04.12.2026, прототип v192 DX.smz).
   'smz',
+  // «БИК банков» (доработки 19.12.2026, П5; прототип v107 DX.bik).
+  'bik',
   ...KB_IO_DICTS,
 ] as const;
 export type IoSectionDict = (typeof IO_SECTION_DICTS)[number];
@@ -129,7 +132,7 @@ export interface IoValue {
  * модули программы обучения, `perms` — права.
  */
 export type IoRefDict =
-  'organs' | 'regimes' | 'bases' | 'types' | 'ugns' | 'kbgroups' | 'perms' | 'lawacts';
+  'organs' | 'regimes' | 'bases' | 'types' | 'ugns' | 'kbgroups' | 'perms' | 'lawacts' | 'banks';
 
 /**
  * Значение, на которое ссылаются: код и подпись в файле (у вида отчёта — краткое название, у УГНС —
@@ -490,6 +493,7 @@ export const IO_COLUMNS: Readonly<Record<IoDict, readonly IoColumn[]>> = {
       enumOf(BANK_KINDS, (v) => `pdicts.bank.kind.${v}`),
       { required: true },
     ),
+    col('bikCode', 'pdicts.io.col.bik_code'),
     col('byPhone', 'pdicts.io.col.by_phone', { type: 'yesno' }),
     col('note', 'pdicts.io.col.note'),
     ACTIVE,
@@ -602,6 +606,24 @@ export const IO_COLUMNS: Readonly<Record<IoDict, readonly IoColumn[]>> = {
     col('note', 'pdicts.io.col.remark'),
     col('verify', 'pdicts.io.col.verify', { type: 'yesno' }),
     ACTIVE,
+  ],
+  // «БИК банков» (доработки 19.12.2026, П5; прототип v107 DX.bik): выгрузка НБКР загружается как есть
+  // (`IO_LOOSE`); тип участника и статус — словом или кодом НБКР (неизвестное отклоняет запись строки),
+  // «Банк» — названием или кодом провайдера. Удаления нет: закрытому БИК — статус «Закрыт».
+  bik: [
+    col('code', 'pdicts.bik.col.bik'),
+    col('swift', 'pdicts.bik.col.swift', { type: 'text' }, { normalize: upper }),
+    col('kind', 'pdicts.bik.col.kind', { type: 'text' }, { normalize: (s) => bikKindOf(s) ?? s }),
+    col('name', 'pdicts.bik.col.name', { type: 'text' }, { required: true }),
+    col('address', 'pdicts.bik.col.address'),
+    col(
+      'status',
+      'pdicts.bik.col.status',
+      { type: 'text' },
+      { normalize: (s) => bikStatusOf(s) ?? s },
+    ),
+    col('successor', 'pdicts.bik.col.successor'),
+    col('bankCode', 'pdicts.bik.col.bank', { type: 'ref', ref: 'banks', optional: true }),
   ],
   // «Группы кодов ГКЭД» (прототип DX.gkgroups).
   gkgroups: [
@@ -797,6 +819,7 @@ export function ioCodeValid(dict: IoDict, code: string): boolean {
   if (dict === 'lawacts') return LAW_ACT_KEY_RE.test(code) && code.length <= 40;
   if (dict === 'lawlinks') return lawLinkCode(code) !== null;
   if (dict === 'smz') return AVG_WAGE_KEY_RE.test(code);
+  if (dict === 'bik') return /^\d{6}$/.test(code);
   if (!isAdminValueDict(dict)) return /^[\p{L}\d][\p{L}\d_-]{0,39}$/u.test(code);
   if (dict === 'phones') return /^[A-Z]{2}$/.test(code);
   if ('key' in ADMIN_DICT_META[dict].code) return /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(code);
@@ -935,7 +958,16 @@ export function ioTsv(rows: readonly (readonly string[])[]): string {
  */
 export function parseIoText(text: string): string[][] {
   const t = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const first = t.split('\n').find((l) => l.trim()) ?? '';
+  // У чужой выгрузки (НБКР) над заголовками бывает строка-название: без табуляции и «;» в первой строке
+  // табуляция ищется в первых 10 строках (вставка из Excel), иначе — первая строка с разделителем.
+  const lines = t
+    .split('\n')
+    .filter((l) => l.trim())
+    .slice(0, 10);
+  const top = lines[0] ?? '';
+  const first = /[\t;]/.test(top)
+    ? top
+    : (lines.find((l) => l.includes('\t')) ?? lines.find((l) => /[;,]/.test(l)) ?? top);
   const dl = first.includes('\t') ? '\t' : first.includes(';') ? ';' : ',';
   const rows: string[][] = [];
   let row: string[] = [];
@@ -1276,7 +1308,31 @@ export interface IoParsedRow {
 }
 
 export type IoParseResult =
-  { fatal: 'no_rows' | 'no_code' } | { columns: readonly IoColumn[]; rows: IoParsedRow[] };
+  | { fatal: 'no_rows' | 'no_code' }
+  | { columns: readonly IoColumn[]; rows: IoParsedRow[]; skipped: number };
+
+/**
+ * Справочники, файл которых приходит «как есть» из чужой выгрузки (прототип `loose`: «БИК банков» — файл
+ * НБКР): строка заголовков ищется в первых 10 строках, строки без цифр в коде и повтор кода пропускаются
+ * (`skipped`, «Пропущено строк…»), закрытие — переход статуса в «Закрыт» (`ioTurnsOff`).
+ */
+export const IO_LOOSE: readonly IoDict[] = ['bik'];
+
+/** Строка отключает значение (плашка «Будет отключено» / «Будет закрыто»). */
+export function ioTurnsOff(dict: IoDict, before: IoValue, after: IoValue): boolean {
+  if (dict === 'bik') return before.data.status !== BIK_CLOSED && after.data.status === BIK_CLOSED;
+  return before.active && !after.active;
+}
+
+/** Строка без «*» в конце — без регулярного выражения: заголовок приходит из чужого файла (CodeQL). */
+function trimStars(h: string): string {
+  let end = h.length;
+  while (end > 0 && h[end - 1] === '*') end -= 1;
+  return h.slice(0, end);
+}
+
+/** Заголовок столбца для сравнения; у чужой выгрузки — без «*» в конце (прототип `hn`). */
+const headKey = (h: string, loose: boolean) => searchText((loose ? trimStars(h.trim()) : h).trim());
 
 /**
  * Разбор таблицы файла (прототип importDictDlg `compare`): первая строка — заголовки; столбцы узнаются по
@@ -1290,13 +1346,29 @@ export function parseIoRows(
   ctx: IoContext,
 ): IoParseResult {
   if (table.length < 2) return { fatal: 'no_rows' };
-  const head = table[0]!.map((h) => searchText(h.trim()));
   const all = IO_COLUMNS[dict];
+  const loose = IO_LOOSE.includes(dict);
+  // Чужая выгрузка: заголовки — первая из 10 строк, где есть столбец кода (прототип importDictDlg).
+  const codeTitle = searchText(ctx.t(all[0]!.title));
+  const found = loose
+    ? table.slice(0, 10).findIndex((row) => row.some((h) => headKey(h, true) === codeTitle))
+    : 0;
+  const hi = Math.max(found, 0);
+  const head = table[hi]!.map((h) => headKey(h, loose));
   const at = all.map((c) => head.indexOf(searchText(ctx.t(c.title))));
   if (at[0]! < 0) return { fatal: 'no_code' };
+  if (table.length < hi + 2) return { fatal: 'no_rows' };
   const columns = all.filter((_, i) => at[i]! >= 0);
   const seen = new Set<string>();
-  const rows = table.slice(1).map((cells, i): IoParsedRow => {
+  let skipped = 0;
+  const rows: IoParsedRow[] = [];
+  table.slice(hi + 1).forEach((cells, i) => {
+    const raw = cells[at[0]!] ?? '';
+    // Строка без цифр в коде (подзаголовок, итог) — пропускается молча.
+    if (loose && !/\d/.test(raw)) {
+      skipped++;
+      return;
+    }
     const values: Record<string, unknown> = {};
     const errors: string[] = [];
     all.forEach((c, ci) => {
@@ -1306,14 +1378,18 @@ export function parseIoRows(
         errors.push(ctx.t('pdicts.io.err.cell', { col: ctx.t(c.title), text: parsed.error }));
       else if (parsed.value !== undefined) values[c.key] = parsed.value;
     });
-    const raw = cells[at[0]!] ?? '';
     const code = (all[0]!.normalize ? all[0]!.normalize(raw) : raw).trim();
+    // Повтор кода в чужой выгрузке (101001 у НБКР и его управлений) — пропускается, если строка без ошибок.
+    if (loose && !errors.length && (!code || seen.has(code))) {
+      skipped++;
+      return;
+    }
     if (!code) errors.unshift(ctx.t('pdicts.io.err.no_code'));
     else if (seen.has(code)) errors.unshift(ctx.t('pdicts.io.err.code_twice'));
     seen.add(code);
-    return { line: i + 2, code, values, errors };
+    rows.push({ line: i + hi + 2, code, values, errors });
   });
-  return { columns, rows };
+  return { columns, rows, skipped };
 }
 
 /* ───────────── Сравнение со справочником ───────────── */
@@ -1346,6 +1422,8 @@ export function ioNewValue(dict: IoDict, code: string): IoValue {
   if (dict === 'kbnews') data.showOnLogin = null;
   if (!isAdminValueDict(dict)) {
     if (dict === 'calendar') data.rule = 'once';
+    // Тип нового БИК без столбца в файле — «Филиал банка» (прототип `d_bikAdd`).
+    if (dict === 'bik') data.kind = BIK_NEW_KIND;
     return { code, name: '', active: true, data };
   }
   const meta = ADMIN_DICT_META[dict];

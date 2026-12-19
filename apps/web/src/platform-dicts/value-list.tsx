@@ -85,6 +85,7 @@ const WIDTHS: Readonly<Record<string, number>> = {
   gnsCode: 90,
   region: 170,
   kind: 170,
+  bikCode: 130,
   byPhone: 150,
   frees: 260,
   who: 300,
@@ -133,7 +134,16 @@ const DICT_WIDTHS: Partial<Record<AdminValueDict, Readonly<Record<string, number
 };
 
 /** Столбцы моноширинным шрифтом: коды, маски и номера. */
-const MONO = new Set(['code', 'gnsCode', 'dialCode', 'mask', 'example', 'formCode', 'parentCode']);
+const MONO = new Set([
+  'code',
+  'gnsCode',
+  'dialCode',
+  'mask',
+  'example',
+  'formCode',
+  'parentCode',
+  'bikCode',
+]);
 
 /** Столбцы вида отчёта словами — их считает сервер (`texts`): срок, «Что уплачивается», орган. */
 const TYPE_TEXTS = new Set([
@@ -206,6 +216,8 @@ function cellText(
       return (x.data.contacts ?? []).map((c) => `${c.label}: ${c.value}`).join('; ');
     case 'gnsCode':
       return x.data.gnsCode || '—';
+    case 'bikCode':
+      return x.data.bikCode ?? '';
     case 'dialCode':
       return `+${x.data.dialCode ?? ''}`;
     case 'digits':

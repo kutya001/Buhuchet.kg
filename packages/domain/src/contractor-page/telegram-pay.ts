@@ -46,6 +46,11 @@ export const CP_TG_RECEIPT_ACTION = 'cpReceipt';
  * этап 2; прототип v115 `tgAct('cp-file-to')`): данные — номер подключения.
  */
 export const CP_TG_FILE_TO_ACTION = 'cpFileTo';
+/**
+ * «Отмена» под вопросом «От чьего имени отправить?» (доработки 19.12.2026, П8; прототип v211
+ * `tgAct('cp-file-cancel')`): файл удаляется, бот его никуда не отправляет; данные — номер строки вопроса.
+ */
+export const CP_TG_FILE_CANCEL_ACTION = 'cpFileCancel';
 export const CP_TG_CLIENT_ACTIONS = [
   CP_TG_PAID_ACTION,
   CP_TG_ASK_ACTION,

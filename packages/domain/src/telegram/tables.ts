@@ -60,10 +60,12 @@ export function botTableRows<T>(
  * «окт. · дата события 15.10.2026».
  */
 export function botPeriodBrief(
-  ref: Pick<PeriodRef, 'period' | 'start' | 'event'> & { eventLabel?: string },
+  ref: Pick<PeriodRef, 'period' | 'start' | 'event' | 'days'> & { eventLabel?: string },
   today: IsoDate,
   t: Translate,
 ): string {
+  // Строка «По сроку в днях» — целиком: «с 20.12.2026 по 18.01.2027 (30 дней)» (прототип v211 tgPerShort от phuman).
+  if (ref.period === 'D') return periodFull({ period: 'D', start: ref.start, days: ref.days }, t);
   const year = ref.start.slice(0, 4);
   const tail = year === today.slice(0, 4) ? '' : ` ${year}`;
   if (ref.period === 'Y') return year;

@@ -13,6 +13,7 @@ import {
   reportsNotNeeded,
   searchText,
   STAT_BASE,
+  regimeWarning,
   statBaseAuto,
   type PickResult,
   type PickSection,
@@ -722,10 +723,23 @@ function PickView({ ctx, catalog, st, set, before, edit, editBases, single }: Pi
     </select>
   );
 
+  // Режим не подходит импортёру или экспортёру (доработки 19.12.2026, П10; прототип v211 `regWarnHtml`):
+  // основания — как сейчас отмечены в окне.
+  const regimeWarn = regimeWarning(
+    { bases: st.bases, regimes: ctx.subject.regimes, enCodes: ctx.subject.enCodes },
+    ctx.rates,
+    t,
+  );
+
   return (
     <div className="flex min-w-0 flex-col gap-2.5" data-report-pick="">
       {ctx.connected.length ? null : <NoTypesNote connect={ctx.edit.connect} />}
       <ContextLine ctx={ctx} catalog={catalog} />
+      {regimeWarn ? (
+        <Note tone="warn" icon="alert">
+          <span data-testid="pick-regime-warn">{regimeWarn.text}</span>
+        </Note>
+      ) : null}
       {st.autoBase && st.bases.includes(STAT_BASE) ? (
         <Note>{t('cp.pick.ui.auto_base', { name: statName })}</Note>
       ) : null}

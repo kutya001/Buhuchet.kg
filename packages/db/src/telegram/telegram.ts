@@ -31,7 +31,10 @@ export interface TelegramChat {
   username: string | null;
   firstName: string | null;
   linkedAt: Date;
-  /** Этот же Telegram привязан к другим логинам — в сообщениях указывается организация. */
+  /**
+   * У этого Telegram больше одной привязки любого вида (другие логины, подключения контрагентов; доработки
+   * 19.12.2026, П8) — в сообщениях строка «кому» (`withOrganization`).
+   */
   shared: boolean;
   /**
    * Бот остановлен: человек заблокировал бота (ТЗ «Доработки 06.12.2026», П15; аудит Н-46) — сообщения
@@ -61,6 +64,57 @@ const chatOf = (row: TelegramChatRow): TelegramChat => ({
 export async function telegramChat(db: Db | Tx, userId: string): Promise<TelegramChat | null> {
   const [row] = await db.execute<TelegramChatRow>(sql`select * from app.telegram_chat(${userId})`);
   return row ? chatOf(row) : null;
+}
+
+/**
+ * У Telegram больше одной привязки любого вида — логины (сотрудники, администратор платформы) и действующие
+ * подключения контрагентов (доработки 19.12.2026, П8): тогда в сообщениях бота строка «кому», а в ответах на
+ * нажатия — «от кого отправлено». Из контекста организации — только для чата этой организации (иначе
+ * false, `app.telegram_chat_binds`).
+ */
+export async function telegramChatMulti(db: Db | Tx, chatId: number): Promise<boolean> {
+  const [row] = await db.execute<{ n: number | string }>(
+    sql`select app.telegram_chat_binds(${chatId}::bigint) as n`,
+  );
+  return Number(row?.n ?? 0) > 1;
+}
+
+/** Привязка чата для «Мои подключения» (П8). */
+export type TelegramChatBinding =
+  | { kind: 'staff'; org: string; person: string | null; orgId: string }
+  | { kind: 'admin' }
+  | { kind: 'client'; contractor: string; linkId: string; orgId: string; contractorId: string };
+
+/**
+ * Все привязки чата (прототип v211 `tgBinds`): логины по порядку привязки, потом подключения контрагентов по
+ * названию. Только без контекста организации и пользователя (вебхук отвечает самому чату).
+ */
+export async function telegramChatBindings(db: Db, chatId: number): Promise<TelegramChatBinding[]> {
+  const rows = await db.execute<{
+    kind: string;
+    org_name: string | null;
+    person: string | null;
+    link_id: string | null;
+    org_id: string | null;
+    contractor_id: string | null;
+    contractor_name: string | null;
+  }>(sql`select * from app.telegram_chat_bindings(${chatId}::bigint)`);
+  const out: TelegramChatBinding[] = [];
+  for (const r of rows) {
+    if (r.kind === 'admin') out.push({ kind: 'admin' });
+    else if (r.kind === 'staff' && r.org_id) {
+      out.push({ kind: 'staff', org: r.org_name ?? '', person: r.person, orgId: r.org_id });
+    } else if (r.kind === 'client' && r.link_id && r.org_id && r.contractor_id) {
+      out.push({
+        kind: 'client',
+        contractor: r.contractor_name ?? '',
+        linkId: r.link_id,
+        orgId: r.org_id,
+        contractorId: r.contractor_id,
+      });
+    }
+  }
+  return out;
 }
 
 /**

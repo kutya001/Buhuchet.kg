@@ -35,19 +35,21 @@ export function fileIcon(name: string): IconName {
   return 'file';
 }
 
-/** Чип-фильтр категории (прототип v135 `.pub-chip`): подпись и число. */
+/** Чип-фильтр категории (прототип v135 `.pub-chip`): подпись и число; у своей папки — значок папки. */
 function CategoryChip({
   id,
   label,
   value,
   on,
   onClick,
+  folder,
 }: {
   id: string;
   label: string;
   value: number;
   on: boolean;
   onClick: () => void;
+  folder?: boolean;
 }) {
   return (
     <button
@@ -57,6 +59,7 @@ function CategoryChip({
       onClick={onClick}
       className={`inline-flex min-h-8 cursor-pointer items-center gap-[5px] rounded-full border px-3 py-1 font-[inherit] text-[13px] text-ink transition-colors max-md:min-h-10 ${on ? 'border-accent bg-sel' : 'border-line bg-raised hover:border-line-strong'}`}
     >
+      {folder ? <Icon name="folder" size="sm" className="text-muted" /> : null}
       {label} <b className="font-[650] text-muted">{value}</b>
     </button>
   );
@@ -137,7 +140,7 @@ export function usePageFilesSection(
 ): { sum: string; body: ReactNode } | null {
   const t = useT();
   const hint = usePageHint();
-  const [filter, setFilter] = useState<PageFileCategory | ''>('');
+  const [filter, setFilter] = useState<string>('');
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(false);
   if (!files) return null;
@@ -147,13 +150,24 @@ export function usePageFilesSection(
   const current: FilesTab = tab === 'you' || (!n && sentN) ? 'you' : 'acc';
   const total = n + sentN;
 
-  const cats = PAGE_FILE_CATEGORIES.filter((k) => files.some((f) => f.category === k));
-  const ff = cats.includes(filter as PageFileCategory) ? filter : '';
-  const shown = files.filter((f) => !ff || f.category === ff);
+  // Свои папки организации (доработки 19.12.2026, П9; прототип v211 `pubFiles`): файл в своей папке —
+  // под её плашкой после основных категорий, а не под категорией; пустых папок нет.
+  const keyOf = (f: PageFilesItem) => (f.folder ? `f:${f.folder.id}` : f.category);
+  const folders = [
+    ...new Map(files.flatMap((f) => (f.folder ? [[f.folder.id, f.folder.name] as const] : []))),
+  ];
+  const cats: { key: string; label: string; folder: boolean }[] = [
+    ...PAGE_FILE_CATEGORIES.filter((k: PageFileCategory) => files.some((f) => keyOf(f) === k)).map(
+      (k) => ({ key: k as string, label: t(`pub.files.cat.${k}`), folder: false }),
+    ),
+    ...folders.map(([id, name]) => ({ key: `f:${id}`, label: name, folder: true })),
+  ];
+  const ff = cats.some((c) => c.key === filter) ? filter : '';
+  const shown = files.filter((f) => !ff || keyOf(f) === ff);
   const q = n > 10 ? searchText(query.trim()) : '';
   const found = q ? shown.filter((f) => searchText(f.name).includes(q)) : shown;
   const subOf = (f: PageFilesItem) =>
-    `${t(`pub.files.cat.${f.category}`)}${f.rel ? ` · ${f.rel}` : ''}`;
+    `${f.folder ? f.folder.name : t(`pub.files.cat.${f.category}`)}${f.rel ? ` · ${f.rel}` : ''}`;
 
   const tabs =
     sentN || upload ? (
@@ -195,14 +209,15 @@ export function usePageFilesSection(
             on={ff === ''}
             onClick={() => setFilter('')}
           />
-          {cats.map((k) => (
+          {cats.map((c) => (
             <CategoryChip
-              key={k}
-              id={k}
-              label={t(`pub.files.cat.${k}`)}
-              value={files.filter((f) => f.category === k).length}
-              on={ff === k}
-              onClick={() => setFilter(ff === k ? '' : k)}
+              key={c.key}
+              id={c.key}
+              label={c.label}
+              folder={c.folder}
+              value={files.filter((f) => keyOf(f) === c.key).length}
+              on={ff === c.key}
+              onClick={() => setFilter(ff === c.key ? '' : c.key)}
             />
           ))}
         </div>

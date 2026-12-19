@@ -208,7 +208,7 @@ const ADM_INFO: Readonly<
   afiles: ['nav.afiles', 'nav.desc.afiles', 3],
   // «Вывод», «Шаблоны», «API Токены», «Ссылки» (дашборды, этап 2), «Журнал запросов», «Консоль».
   dm: ['nav.dm', 'nav.desc.dm', 6],
-  pdicts: ['nav.platform_dicts', 'nav.desc.pdicts', 22],
+  pdicts: ['nav.platform_dicts', 'nav.desc.pdicts', 23],
   l10n: ['nav.l10n', 'nav.desc.l10n', 0],
   kb: ['kb.title', 'nav.desc.kb', 5],
   kbadm: ['nav.kb_content', 'nav.desc.kbadm', 6],
@@ -285,7 +285,7 @@ const MODULE_API: Readonly<
     afiles: (x) => /^\/admin\/files\b/.test(x.p),
     dm: (x) => /^\/admin\/dm\b/.test(x.p),
     pdicts: (x) =>
-      /^\/admin\/(platform-|tax-ref|dict-requests|law-acts|law-links|avg-wages|ip-self-rates)/.test(
+      /^\/admin\/(platform-|tax-ref|dict-requests|law-acts|law-links|avg-wages|ip-self-rates|bik\b)/.test(
         x.p,
       ),
     l10n: (x) => /^\/admin\/ui-/.test(x.p) || /^\/l10n\//.test(x.p),

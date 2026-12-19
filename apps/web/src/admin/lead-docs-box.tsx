@@ -19,10 +19,11 @@ import { leadDocLink } from './leads-data';
 const faint = <span className="text-faint">—</span>;
 const mono = (v: string | null) => (v ? <span className="font-mono">{v}</span> : faint);
 
-/** «Свидетельство ГНС · 1,2 МБ». */
+/** «Свидетельство ГНС · 1,2 МБ»; у фото — «Свидетельство ГНС · фото · 1,2 МБ» (П11, прототип v211). */
 function docMeta(t: Translate, d: AdminLeadDoc): string {
   const { value, unit } = fileSizeParts(d.size);
-  return `${t(LEAD_DOC_TEXT_KEYS[d.kind] as UiTextKey)} · ${t(`files.size.${unit}`, { n: value })}`;
+  const photo = d.photo ? ` · ${t('leads.docs.photo')}` : '';
+  return `${t(LEAD_DOC_TEXT_KEYS[d.kind] as UiTextKey)}${photo} · ${t(`files.size.${unit}`, { n: value })}`;
 }
 
 /**
@@ -59,7 +60,8 @@ export function LeadDocsBox({ t, l }: { t: Translate; l: AdminLeadCard }) {
   ];
 
   /**
-   * «Открыть»: просмотр PDF в новой вкладке по ссылке на 15 минут. Вкладка открывается сразу по нажатию
+   * «Открыть»: просмотр PDF или фото в новой вкладке по ссылке на 15 минут (HEIC браузер не показывает —
+   * скачивается). Вкладка открывается сразу по нажатию
    * (иначе её закроет блокировщик всплывающих окон), адрес ей ставится, когда придёт ссылка.
    */
   const open = async (d: AdminLeadDoc) => {
@@ -91,9 +93,10 @@ export function LeadDocsBox({ t, l }: { t: Translate; l: AdminLeadCard }) {
             <li
               key={d.id}
               data-lead-doc={d.kind}
+              data-lead-doc-photo={d.photo ? '' : undefined}
               className="flex min-w-0 items-center gap-2.5 border-b border-line px-0.5 py-[9px] last:border-b-0"
             >
-              <Icon name="file" className="flex-none text-muted" />
+              <Icon name={d.photo ? 'image' : 'file'} className="flex-none text-muted" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] font-semibold text-ink">{d.name}</div>
                 <div className="truncate text-xs text-faint">{docMeta(t, d)}</div>

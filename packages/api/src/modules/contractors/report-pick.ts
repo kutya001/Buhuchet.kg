@@ -9,6 +9,7 @@ import {
   lockAssignee,
   lockContractor,
   orgMenuSettings,
+  pickFieldsOf,
   readContractorFields,
   removePickedTypes,
   reportPickDetails,
@@ -86,24 +87,6 @@ const canPick = (s: AccessSubject) => hasPermission(s, 'createCp') || hasPermiss
 function pickScopeOf(s: AccessSubject): SQL | undefined {
   const card = scopeSqlOf(s);
   return hasPermission(s, 'createCp') ? card : and(card, assigneeScopeOf(s));
-}
-
-/** Поля сохранённого контрагента для подбора. */
-function fieldsOf(r: ContractorRecord, singleTax: PickFields['singleTax']): PickFields {
-  return {
-    formCode: r.form.code,
-    regimeCode: r.regime?.code ?? null,
-    regime2Code: r.regime2?.code ?? null,
-    gked: r.gked?.code ?? null,
-    gkedExtra: r.gkedExtra.map((x) => x.code),
-    taxOfficeCode: r.taxOffice?.code ?? null,
-    address: r.registration.address ?? '',
-    bizSize: r.bizSize,
-    benefits: r.benefits.map((b) => ({ code: b.code, validFrom: b.validFrom, validTo: b.validTo })),
-    bases: r.bases.map((b) => b.code),
-    enRates: singleTax,
-    singleTax,
-  };
 }
 
 const EMPTY_FIELDS: PickFields = {
@@ -189,7 +172,7 @@ export function reportPickContextHandler(
         : null;
       if (body.contractorId && !r) notFound();
       const active = r ? await activeAssignments(tx, r.id) : { codes: [], singleTax: [] };
-      const fields = withRequest(r ? fieldsOf(r, active.singleTax) : EMPTY_FIELDS, body);
+      const fields = withRequest(r ? pickFieldsOf(r, active.singleTax) : EMPTY_FIELDS, body);
       const connected = await connectedReportTypes(tx);
       const pickSubject = await reportPickSubject(tx, fields, connected);
       const [index, rates, sf, { details, enRates }, editable, socfund] = await Promise.all([

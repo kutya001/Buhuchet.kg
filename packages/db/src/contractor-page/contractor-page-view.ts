@@ -12,6 +12,7 @@ import {
   type PaysTo,
   type ReportAct,
   type ReportPeriod,
+  type ReportRowPeriod,
   type PageReportStatus,
   type Tyiyn,
 } from '@buhuchet/domain';
@@ -26,6 +27,7 @@ import {
   contractors,
   employees,
   feePayments,
+  fileFolders,
   files,
   moneyOperations,
   oneOffServicePayments,
@@ -176,8 +178,10 @@ export interface PageReportRecord {
   typeCode: string;
   status: PageReportStatus;
   act: ReportAct;
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
+  /** Срок строки «По сроку в днях» (доработки 19.12.2026, П6); у календарных — пусто. */
+  termDays: number | null;
   eventDate: IsoDate | null;
   dueDate: IsoDate;
   payDue: IsoDate | null;
@@ -221,6 +225,7 @@ export async function pageReports(
       act: reports.act,
       period: reports.period,
       periodStart: reports.periodStart,
+      termDays: reports.termDays,
       eventDate: reports.eventDate,
       dueDate: reports.dueDate,
       payDue: reports.payDue,
@@ -347,6 +352,8 @@ export interface PageFileRecord {
   category: PageFileCategory;
   source: PageFileSource;
   storageKey: string;
+  /** Своя папка организации (доработки 19.12.2026, П9); пусто — файл в основной папке. */
+  folder: { id: string; name: string } | null;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -403,8 +410,11 @@ export async function pageFiles(
       feeDate: feePayments.paidOn,
       serviceName: oneOffServices.name,
       projectName: projects.name,
+      folderId: files.folderId,
+      folderName: fileFolders.name,
     })
     .from(files)
+    .leftJoin(fileFolders, eq(fileFolders.id, files.folderId))
     .leftJoin(
       reports,
       and(
@@ -510,6 +520,8 @@ export async function pageFiles(
             category,
             source,
             storageKey: r.storageKey,
+            folder:
+              r.folderId && r.folderName !== null ? { id: r.folderId, name: r.folderName } : null,
           },
         ]
       : [];

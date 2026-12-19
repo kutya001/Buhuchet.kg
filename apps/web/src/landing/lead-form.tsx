@@ -43,9 +43,11 @@ import { Stamp } from './landing-art';
 import {
   docMissingKey,
   foundNote,
+  LEAD_DOC_ACCEPT,
   LEAD_REG_FIELDS,
   leadDocErrorKey,
-  leadDocProblem,
+  leadDocFilesCheck,
+  leadDocsManual,
   uploadLeadDoc,
   valuesAfterFormSwitch,
   valuesAfterRead,
@@ -177,7 +179,8 @@ export function LeadForm({
   const sizes = leadSizeOptions(t('land.f.size.opts'));
   // Документы (прототип `LD`): форма, загруженные и прочитанные документы, что подставил разбор.
   const [legalForm, setLegalForm] = useState<OrgLegalForm | ''>('');
-  const [docs, setDocs] = useState<Partial<Record<LeadDocKind, string>>>({});
+  // Документы черновика по виду: у фото — `photo` (из фото поля сами не заполняются, П11).
+  const [docs, setDocs] = useState<Partial<Record<LeadDocKind, { photo: boolean }>>>({});
   const [found, setFound] = useState<LeadDocsFound | ''>('');
   const [auto, setAuto] = useState<Partial<Record<LeadRegField, string>>>({});
   const [busy, setBusy] = useState(false);
@@ -228,7 +231,10 @@ export function LeadForm({
 
   /** Итог разбора: найденное — в пустые поля и в поля, которые подставил прежний разбор. */
   const applyRead = (read: Extract<LeadDocResult, { ok: true }>) => {
-    setDocs(Object.fromEntries(read.read.docs.map((d) => [d.kind, d.name])));
+    const byKind: Partial<Record<LeadDocKind, { photo: boolean }>> = {};
+    for (const d of read.read.docs)
+      byKind[d.kind] = { photo: (byKind[d.kind]?.photo ?? false) || d.photo };
+    setDocs(byKind);
     setFound(read.read.found);
     const got = read.read.values;
     const next = valuesAfterRead(valuesRef.current, autoRef.current, got);
@@ -243,27 +249,34 @@ export function LeadForm({
     });
   };
 
+  /**
+   * Выбор файлов документа (прототип v211 ldDocsBind, ldDocErr): один PDF или до 5 фото. Файлы идут по
+   * одному: первый заменяет прежние файлы этого документа в черновике, следующие фото — к нему. Отказ
+   * одного файла — ошибка под полем, документ считается не приложенным (выбрать файлы заново).
+   */
   const pickDoc = useCallback(
     async (kind: LeadDocKind, event: ChangeEvent<HTMLInputElement>) => {
       const input = event.target;
-      const file = input.files?.[0] ?? null;
+      const files = [...(input.files ?? [])];
       const field = docField(kind);
+      const unpick = () =>
+        setDocs((d) => {
+          const next = { ...d };
+          delete next[kind];
+          return next;
+        });
       setErrors((e) => ({ ...e, [field]: undefined }));
-      setDocs((d) => {
-        const next = { ...d };
-        delete next[kind];
-        return next;
-      });
+      unpick();
       // Поле очищено: прежний итог разбора больше не про эти документы (docs/deviations.md п. И-9).
       // ОТКЛОНЕНИЕ: docs/deviations.md#И-9
-      if (!file) {
+      if (!files.length) {
         setFound('');
         return;
       }
-      const problem = await leadDocProblem(file);
-      if (problem) {
+      const check = await leadDocFilesCheck(files);
+      if (check.problem !== null) {
         input.value = '';
-        setErrors((e) => ({ ...e, [field]: t(problem) }));
+        setErrors((e) => ({ ...e, [field]: t(check.problem) }));
         return;
       }
       const gen = generation.current;
@@ -271,14 +284,24 @@ export function LeadForm({
       setBusy(true);
       chain.current = chain.current
         .then(async () => {
-          if (gen !== generation.current) return;
-          const res = await uploadLeadDoc(draft.current, kind, file);
-          if (gen !== generation.current) return;
-          if (res.draft) draft.current = res.draft;
-          if (res.ok) return applyRead(res);
-          input.value = '';
-          const key = leadDocErrorKey(res.error);
-          setErrors((e) => ({ ...e, [field]: key ? t(key) : errorText(res.error) }));
+          let last: Extract<LeadDocResult, { ok: true }> | null = null;
+          for (const [i, file] of files.entries()) {
+            if (gen !== generation.current) return;
+            const res = await uploadLeadDoc(draft.current, kind, file, check.formats[i], i + 1);
+            if (gen !== generation.current) return;
+            if (res.draft) draft.current = res.draft;
+            if (res.ok) {
+              last = res;
+              continue;
+            }
+            if (last) applyRead(last);
+            unpick();
+            input.value = '';
+            const key = leadDocErrorKey(res.error);
+            setErrors((e) => ({ ...e, [field]: key ? t(key) : errorText(res.error) }));
+            return;
+          }
+          if (last) applyRead(last);
         })
         .finally(() => {
           pending.current -= 1;
@@ -301,6 +324,8 @@ export function LeadForm({
     };
   };
   const note = foundNote(busy, found);
+  // Фото или PDF без текста (П11; прототип v211 ldFoundSync): предупреждение, руководитель и адрес — обязательны.
+  const manual = !busy && leadDocsManual(docs, found);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -329,6 +354,8 @@ export function LeadForm({
       ),
       inn: /^[0-9]{14}$/.test(v.inn) ? undefined : t('land.e.inn'),
       okpo: !v.okpo || /^[0-9]{8}$/.test(v.okpo) ? undefined : t('land.e.okpo'),
+      head: manual && !v.head ? t('land.e.head') : undefined,
+      address: manual && !v.address ? t('land.e.addr') : undefined,
       name: v.name ? undefined : t('land.e.name'),
       firm: v.firm ? undefined : t('land.e.firm'),
       phone: joined.phone && joined.missing === 0 ? undefined : phoneError,
@@ -410,7 +437,8 @@ export function LeadForm({
                       {...c}
                       type="file"
                       className={inputClass({ file: true })}
-                      accept="application/pdf,.pdf"
+                      accept={LEAD_DOC_ACCEPT}
+                      multiple
                       onChange={(e) => void pickDoc(k, e)}
                     />
                   )}
@@ -421,6 +449,13 @@ export function LeadForm({
               <Note tone={note.tone} icon={note.icon}>
                 {t(note.key)}
               </Note>
+            ) : null}
+            {manual ? (
+              <div data-lf-photo="">
+                <Note tone="warn" icon="alert">
+                  {t('land.f.photo.warn')}
+                </Note>
+              </div>
             ) : null}
           </div>
         ) : null}
@@ -463,7 +498,7 @@ export function LeadForm({
             />
           )}
         </Field>
-        <Field id={ID.head} label={t('land.f.head')} error={errors.head}>
+        <Field id={ID.head} label={t('land.f.head')} required={manual} error={errors.head}>
           {(c) => (
             <input
               {...c}
@@ -475,7 +510,13 @@ export function LeadForm({
             />
           )}
         </Field>
-        <Field id={ID.address} label={t('land.f.addr')} full error={errors.address}>
+        <Field
+          id={ID.address}
+          label={t('land.f.addr')}
+          required={manual}
+          full
+          error={errors.address}
+        >
           {(c) => (
             <input
               {...c}

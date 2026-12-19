@@ -20,6 +20,18 @@ import {
   startUploadHandler,
   startUploadRoute,
 } from './files';
+import {
+  createFolderHandler,
+  createFolderRoute,
+  deleteFolderHandler,
+  deleteFolderRoute,
+  listFoldersHandler,
+  listFoldersRoute,
+  moveFilesHandler,
+  moveFilesRoute,
+  renameFolderHandler,
+  renameFolderRoute,
+} from './folders';
 import { gdrivePickerHandler, gdrivePickerRoute } from './gdrive';
 import {
   exportManagerHandler,
@@ -110,6 +122,12 @@ export function filesModule(deps: ApiDeps) {
       .openapi(unlinkRoute, unlinkHandler(deps))
       // Google Диск (доработки 08.12.2026) — раньше `/files/{id}`: «gdrive» — не номер файла.
       .openapi(gdrivePickerRoute, gdrivePickerHandler(deps))
+      // Папки файлов (доработки 19.12.2026, П9) — раньше `/files/{id}`: «folders» и «move» — не номер файла.
+      .openapi(listFoldersRoute, listFoldersHandler(deps))
+      .openapi(createFolderRoute, createFolderHandler(deps))
+      .openapi(renameFolderRoute, renameFolderHandler(deps))
+      .openapi(deleteFolderRoute, deleteFolderHandler(deps))
+      .openapi(moveFilesRoute, moveFilesHandler(deps))
       .openapi(listFilesRoute, listFilesHandler(deps))
       .openapi(startUploadRoute, startUploadHandler(deps))
       .openapi(completeUploadRoute, completeUploadHandler(deps))
