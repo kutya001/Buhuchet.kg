@@ -326,7 +326,7 @@ export function createAssignmentHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof createAssignmentRoute, AppEnv> {
   return async (c) => {
-    const { markPast, matrix, ...input } = c.req.valid('json');
+    const { markPast, matrix, termStart, ...input } = c.req.valid('json');
     const ctx = orgContextOf(c);
     const t = await serverTexts(deps);
     const tt = await translateOf(deps);
@@ -389,6 +389,7 @@ export function createAssignmentHandler(
             confirm: reportConfirm,
             texts: assignmentTexts(t),
             matrix,
+            termStart,
           },
         ),
       );
@@ -436,7 +437,7 @@ export function updateAssignmentHandler(
 ): RouteHandler<typeof updateAssignmentRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
-    const { markPast, version, ...patch } = c.req.valid('json');
+    const { markPast, version, termStart, ...patch } = c.req.valid('json');
     const ctx = orgContextOf(c);
     const t = await serverTexts(deps);
     const today = todayOf(deps);
@@ -462,6 +463,7 @@ export function updateAssignmentHandler(
           markPast,
           confirm: reportConfirm,
           texts: assignmentTexts(t),
+          termStart: termStart ?? null,
         }),
       );
     });

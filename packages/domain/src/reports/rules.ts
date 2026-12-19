@@ -119,5 +119,10 @@ export const REPORT_MESSAGES = {
   report_rollback_superseded: 'Сначала откатите уточнённую версию отчёта',
   report_rollback_none: 'Откатывать некуда: это первый шаг',
   report_not_required_invalid: 'Сданный и подтверждённый отчёт «Не требуется» не отмечается',
+  // «изменить срок» строки «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 dTermDlg, dTermOk).
+  term_not_line: 'Срок в днях меняется только у строки «По сроку в днях»',
+  term_locked: 'Срок можно изменить только у неоплаченной строки, которая ещё не «Не требуется»',
+  term_date_required: 'Укажите дату',
+  term_exists: 'Строка с этой датой уже есть',
 } as const;
 export type ReportMessageCode = keyof typeof REPORT_MESSAGES;

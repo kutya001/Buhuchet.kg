@@ -1,7 +1,7 @@
 import { addMonths, monthRange, type YearMonth } from '../common/months';
 import type { Tyiyn } from '../common/money';
 import type { SocfundTariff } from '../contractors/socfund';
-import type { ReportAct, ReportPeriod } from '../platform-dicts/catalog';
+import type { ReportAct, ReportRowPeriod } from '../platform-dicts/catalog';
 import { lineTax, reportHasAmount } from '../reports/submit';
 import type { IndicatorTaxRole, IndicatorValue } from './indicators';
 
@@ -47,10 +47,10 @@ export function reportTaxRoles(typeCode: string, act: ReportAct): IndicatorTaxRo
   return TAX_REVENUE_REPORT_TYPES.includes(typeCode) ? ['rev'] : null;
 }
 
-const PERIOD_MONTHS: Readonly<Record<ReportPeriod, number>> = { M: 1, Q: 3, H: 6, Y: 12 };
+const PERIOD_MONTHS: Readonly<Record<ReportRowPeriod, number>> = { M: 1, Q: 3, H: 6, Y: 12, D: 1 };
 
 /** Месяцы периода отчёта (прототип kRepMs): период начинается не с первого числа — месяцев нет. */
-export function reportTaxMonths(period: ReportPeriod, periodStart: string): YearMonth[] {
+export function reportTaxMonths(period: ReportRowPeriod, periodStart: string): YearMonth[] {
   if (!/^\d{4}-\d{2}-01$/.test(periodStart)) return [];
   const first = periodStart.slice(0, 7);
   return monthRange(first, addMonths(first, PERIOD_MONTHS[period] - 1));

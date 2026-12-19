@@ -34,19 +34,20 @@ import {
   type PaymentStatus,
   type ReportAct,
   type ReportFunds,
-  type ReportPeriod,
+  type ReportRowPeriod,
   type SchedulePart,
   type TaxReport,
   type Translate,
   type Tyiyn,
   type YearMonth,
+  TERM_PERIOD,
 } from '@buhuchet/domain';
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { updateWithHistory, writeHistory } from '../history';
 import { insertReceiptFeePayments, receiptFeeLeft } from '../fees/fees';
-import { calendarOf, lockReport, ReportChangedError } from '../reports/reports';
+import { calendarOf, createNextTermLine, lockReport, ReportChangedError } from '../reports/reports';
 import { createdByMe, replayed, requestBody } from '../request-key';
 import {
   closedMonths,
@@ -258,8 +259,10 @@ export interface MoneyReport extends TaxReport {
   typeShort: string;
   /** Район места учёта у отчёта дополнительного места (доработки 11.12.2026, места учёта, П5); основное — null. */
   area: string | null;
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
+  /** Срок строки «По сроку в днях» (доработки 19.12.2026, П6); у календарных — пусто. */
+  termDays?: number | null;
   eventDate: IsoDate | null;
   dueDate: IsoDate;
 }
@@ -282,12 +285,13 @@ export async function moneyReportsOf(tx: Tx, contractorId: string): Promise<Mone
     due_date: IsoDate;
     report_type_code: string;
     short_name: string;
-    period: ReportPeriod;
+    period: ReportRowPeriod;
     period_start: IsoDate;
+    term_days: number | null;
     event_date: IsoDate | null;
     area: string | null;
   }>(sql`select r.id, r.contractor_id, r.act, r.status, r.amount, r.paid, r.pay_due, r.due_date,
-      r.report_type_code, t.short_name, r.period, r.period_start, r.event_date,
+      r.report_type_code, t.short_name, r.period, r.period_start, r.term_days, r.event_date,
       ${placeAreaOf(sql`r.place_id`)} as area,
       coalesce((select sum(o.amount) from ${moneyOperations} o where o.report_id = r.id and o.kind = 'pay' and o.self and o.cancelled_at is null), 0) as self_paid,
       coalesce((select sum(a.amount) from ${moneyAllocations} a join ${moneyOperations} o on o.id = a.operation_id where a.report_id = r.id and o.kind = 'in' and o.cancelled_at is null), 0) as recv
@@ -311,6 +315,7 @@ export async function moneyReportsOf(tx: Tx, contractorId: string): Promise<Mone
     area: r.area,
     period: r.period,
     periodStart: r.period_start,
+    termDays: r.term_days,
     eventDate: r.event_date,
   }));
 }
@@ -394,8 +399,9 @@ export function holderOf(
 export interface ReceiptFormRow {
   reportId: string;
   typeShort: string;
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
+  termDays?: number | null;
   eventDate: IsoDate | null;
   payDue: IsoDate;
   sum: Tyiyn;
@@ -449,6 +455,7 @@ export async function receiptFormRows(
         typeShort: r.typeShort,
         period: r.period,
         periodStart: r.periodStart,
+        termDays: r.termDays ?? null,
         eventDate: r.eventDate,
         payDue: r.payDue,
         sum: r.sum!,
@@ -669,10 +676,10 @@ async function receiptReplay(
 
 /** «НДС 09.2026» — вид кратко и период (прототип: `T[r.t].short + ' ' + r.plabel`). */
 export function reportLabel(
-  r: Pick<MoneyReport, 'typeShort' | 'period' | 'periodStart' | 'eventDate'>,
+  r: Pick<MoneyReport, 'typeShort' | 'period' | 'periodStart' | 'eventDate' | 'termDays'>,
   t: Translate,
 ): string {
-  return `${r.typeShort} ${periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate }, t)}`;
+  return `${r.typeShort} ${periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate, days: r.termDays }, t)}`;
 }
 
 /**
@@ -814,6 +821,8 @@ export async function syncPaymentState(tx: Tx, reportId: string): Promise<void> 
     }
   }
   if (Object.keys(set).length) await tx.update(reports).set(set).where(eq(reports.id, r.id));
+  // Строка «По сроку в днях» оплачена полностью — следующая сразу (доработки 19.12.2026, П6).
+  if (r.period === TERM_PERIOD) await createNextTermLine(tx, r.id);
 }
 
 /** Ввод окна «Оплата налога в бюджет». */
@@ -1294,6 +1303,7 @@ export async function contractorOperations(
       typeShort: opType.shortName,
       period: opReport.period,
       periodStart: opReport.periodStart,
+      termDays: opReport.termDays,
       eventDate: opReport.eventDate,
     })
     .from(moneyOperations)
@@ -1320,6 +1330,7 @@ export async function contractorOperations(
           typeShort: titleWithPlace(reportTypes.shortName),
           period: reports.period,
           periodStart: reports.periodStart,
+          termDays: reports.termDays,
           eventDate: reports.eventDate,
         })
         .from(moneyAllocations)
@@ -1345,6 +1356,7 @@ export async function contractorOperations(
                   typeShort: o.typeShort,
                   period: o.period,
                   periodStart: o.periodStart,
+                  termDays: o.termDays,
                   eventDate: o.eventDate,
                 },
                 t,

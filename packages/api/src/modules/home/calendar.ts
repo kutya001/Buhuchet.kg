@@ -136,7 +136,10 @@ async function reportPart(
       act: r.act,
       status: r.status,
       stat: calStatStatus(r.status, reportMarkOf(r, o.confirmOn)),
-      periodLabel: periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate }, t),
+      periodLabel: periodLabel(
+        { period: r.period, start: r.periodStart, event: r.eventDate, days: r.termDays },
+        t,
+      ),
       due: r.due,
       payDue: r.payDue,
       amount: r.amount,

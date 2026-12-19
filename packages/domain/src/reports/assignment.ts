@@ -1,6 +1,14 @@
 import type { IsoDate } from '../common/dates';
 import { rateVariants, type SingleTaxRateText } from '../dicts/value-guide';
-import type { RateAddition, ReportAct, ReportKind, ReportPeriod } from '../platform-dicts/catalog';
+import {
+  TERM_DAYS_MAX,
+  TERM_PERIOD,
+  type RateAddition,
+  type ReportAct,
+  type ReportKind,
+  type ReportPeriod,
+  type ReportRowPeriod,
+} from '../platform-dicts/catalog';
 import { periodInAssignment } from './due';
 import { isSingleTaxType } from './rates';
 import type { AssignmentEnRate } from './rules';
@@ -21,9 +29,11 @@ export interface AssignmentFields {
   enRates: readonly AssignmentEnRate[];
   rateAdditions: readonly string[];
   dueDay: number | null;
-  ownPeriod: ReportPeriod | null;
+  ownPeriod: ReportRowPeriod | null;
   ownDay: number | null;
   ownMonth: number | null;
+  /** Срок в днях у периода 'D' «По сроку в днях» (доработки 19.12.2026, П6). */
+  ownDays?: number | null;
   fixedAmount: number | null;
 }
 
@@ -34,6 +44,8 @@ export interface AssignmentTypeRule {
   period: ReportPeriod;
   oneOff: boolean;
   periodPerAssignment: boolean;
+  /** «По сроку в днях»: в назначении можно выбрать срок в днях (патент, полис ИП). */
+  perDays?: boolean;
   act: ReportAct;
   rates: readonly string[];
   rateAdditions: readonly Pick<RateAddition, 'k'>[];
@@ -47,6 +59,8 @@ export const ASSIGNMENT_PROBLEMS = [
   'due_day_not_allowed',
   'own_not_allowed',
   'own_invalid',
+  'term_not_allowed',
+  'term_invalid',
   'fixed_amount_sub',
 ] as const;
 export type AssignmentProblem = (typeof ASSIGNMENT_PROBLEMS)[number];
@@ -61,6 +75,8 @@ export const ASSIGNMENT_MESSAGES: Record<AssignmentProblem, string> = {
   own_not_allowed:
     'Периодичность и срок в назначении задаются только у внутренней отчётности и видов с периодичностью в назначении',
   own_invalid: 'Неверная периодичность или срок в назначении',
+  term_not_allowed: 'Срок в днях задаётся только у видов с признаком «По сроку в днях»',
+  term_invalid: `Срок — от 1 до ${TERM_DAYS_MAX} дней`,
   fixed_amount_sub: 'Повторяющаяся сумма — только у видов с уплатой',
 };
 
@@ -73,6 +89,8 @@ const PROBLEM_FIELD: Record<AssignmentProblem, keyof AssignmentFields> = {
   due_day_not_allowed: 'dueDay',
   own_not_allowed: 'ownPeriod',
   own_invalid: 'ownPeriod',
+  term_not_allowed: 'ownPeriod',
+  term_invalid: 'ownDays',
   fixed_amount_sub: 'fixedAmount',
 };
 
@@ -132,6 +150,20 @@ export function assignmentProblem(
     return fail('rate_additions_invalid');
   }
 
+  // По сроку в днях (доработки 19.12.2026, П6; прототип v211 cfgApply): только у видов с признаком, без
+  // своего числа и месяца и без «Варианта срока»; срок — 1–365 дней.
+  if (fields.ownPeriod === TERM_PERIOD) {
+    if (!type.perDays) return fail('term_not_allowed');
+    if (fields.ownDay !== null || fields.ownMonth !== null) return fail('own_invalid');
+    if (fields.dueDay !== null) return fail('due_day_not_allowed');
+    const days = fields.ownDays ?? null;
+    if (days === null || !Number.isInteger(days) || days < 1 || days > TERM_DAYS_MAX) {
+      return fail('term_invalid');
+    }
+    if (fields.fixedAmount !== null && type.act === 'sub') return fail('fixed_amount_sub');
+    return null;
+  }
+  if ((fields.ownDays ?? null) !== null) return fail('term_invalid');
   if (fields.dueDay !== null && !dueDayAllowed(type)) return fail('due_day_not_allowed');
   const own = fields.ownPeriod !== null || fields.ownDay !== null || fields.ownMonth !== null;
   if (own && !periodInAssignment(type)) return fail('own_not_allowed');

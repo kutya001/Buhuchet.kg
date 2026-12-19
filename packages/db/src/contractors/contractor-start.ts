@@ -55,6 +55,7 @@ export async function startDateFacts(
       period: reports.period,
       periodStart: reports.periodStart,
       eventDate: reports.eventDate,
+      termDays: reports.termDays,
       submittedOn: reports.submittedOn,
       responsibleEmployeeId: reports.responsibleEmployeeId,
     })
@@ -70,7 +71,12 @@ export async function startDateFacts(
     report: report
       ? {
           name: `${report.short} ${periodLabel(
-            { period: report.period, start: report.periodStart, event: report.eventDate },
+            {
+              period: report.period,
+              start: report.periodStart,
+              event: report.eventDate,
+              days: report.termDays,
+            },
             t,
           )}`,
           submittedOn: report.submittedOn!,

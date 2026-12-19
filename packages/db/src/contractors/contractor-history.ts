@@ -1,10 +1,4 @@
-import {
-  auditActorName,
-  periodLabel,
-  type HistoryChange,
-  type ReportPeriod,
-  type Translate,
-} from '@buhuchet/domain';
+import { auditActorName, periodLabel, type HistoryChange, type Translate } from '@buhuchet/domain';
 import { and, desc, eq, inArray, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
@@ -159,6 +153,7 @@ async function subjectsOf(
             period: reports.period,
             start: reports.periodStart,
             event: reports.eventDate,
+            days: reports.termDays,
           })
           .from(reports)
           .innerJoin(reportTypes, eq(reportTypes.code, reports.reportTypeCode))
@@ -196,7 +191,7 @@ async function subjectsOf(
   ]);
   for (const r of reportRows) {
     const label = periodLabel(
-      { period: r.period as ReportPeriod, start: r.start, event: r.event },
+      { period: r.period, start: r.start, event: r.event, days: r.days },
       t,
     );
     out.set(`report:${r.id}`, `${r.short} ${label}`);

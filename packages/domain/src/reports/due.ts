@@ -1,6 +1,11 @@
 import { addDays, type IsoDate } from '../common/dates';
 import type { PayRule } from '../dicts/report-types';
-import type { ReportKind, ReportPeriod } from '../platform-dicts/catalog';
+import {
+  TERM_PERIOD,
+  type ReportKind,
+  type ReportPeriod,
+  type ReportRowPeriod,
+} from '../platform-dicts/catalog';
 import { nextWorkingDay, type ProductionCalendar } from '../platform-dicts/calendar';
 import {
   dateOf,
@@ -25,6 +30,8 @@ export interface ReportTypeRule extends PayRule {
   shiftToWorkday: boolean;
   skipQuarters: readonly number[];
   periodPerAssignment: boolean;
+  /** «По сроку в днях» (доработки 19.12.2026, П6): в назначении можно выбрать срок в днях. */
+  perDays?: boolean;
 }
 
 /** «Меняет сроки» у статуса контрагента (`tax_benefit_due_rules`): пусто — как у вида. */
@@ -40,19 +47,28 @@ export interface StatusDueRule {
 /**
  * Срок в назначении: «Вариант срока» (`dueDay`: «до N-го числа», 31 — последний день; пусто — как в
  * каталоге) или, у видов с периодичностью в назначении, своя периодичность и срок: `ownPeriod`,
- * `ownDay`, `ownMonth` — месяц после конца периода, у годовых — месяц срока следующего года.
+ * `ownDay`, `ownMonth` — месяц после конца периода, у годовых — месяц срока следующего года; у видов «По
+ * сроку в днях» — период 'D' и срок `ownDays` (доработки 19.12.2026, П6).
  */
 export interface AssignmentDue {
   dueDay: number | null;
-  ownPeriod: ReportPeriod | null;
+  ownPeriod: ReportRowPeriod | null;
   ownDay: number | null;
   ownMonth: number | null;
+  ownDays?: number | null;
 }
 
-/** Правило, по которому считаются сроки отчёта; `benefitCode` — статус, давший срок. */
+/**
+ * Правило, по которому считаются сроки отчёта; `benefitCode` — статус, давший срок; `termDays` — срок
+ * строки «По сроку в днях» (прототип tEff: `per: 'D'`, `days`), у календарных — пусто.
+ */
 export interface EffectiveRule extends ReportTypeRule {
   benefitCode: string | null;
+  termDays: number | null;
 }
+
+/** Срок строки по умолчанию, если в назначении его нет (прототип tEff: `a.days || 30`). */
+export const TERM_DAYS_DEFAULT = 30;
 
 /** Периодичность и срок задаются в назначении: внутренняя отчётность и виды с этой отметкой. */
 export const periodInAssignment = (rule: Pick<ReportTypeRule, 'kind' | 'periodPerAssignment'>) =>
@@ -72,7 +88,7 @@ export function effectiveRule(
   assignment: AssignmentDue | null,
   benefit: StatusDueRule | null,
 ): EffectiveRule {
-  let rule: EffectiveRule = { ...type, benefitCode: null };
+  let rule: EffectiveRule = { ...type, benefitCode: null, termDays: null };
   if (benefit) {
     rule = {
       ...rule,
@@ -86,6 +102,17 @@ export function effectiveRule(
     };
   }
   if (!assignment) return rule;
+  // По сроку в днях: оплата в первый день срока, без переноса с нерабочего дня и без срока статуса.
+  if (assignment.ownPeriod === TERM_PERIOD) {
+    return type.perDays
+      ? {
+          ...type,
+          benefitCode: null,
+          shiftToWorkday: false,
+          termDays: assignment.ownDays ?? TERM_DAYS_DEFAULT,
+        }
+      : rule;
+  }
   if (!periodInAssignment(type)) {
     return assignment.dueDay !== null
       ? { ...rule, dueDay: assignment.dueDay, benefitCode: null }
@@ -109,7 +136,7 @@ export function effectiveRule(
  */
 function ruleDate(
   rule: Pick<PayRule, 'dueDay' | 'dueAfter' | 'dueMonth' | 'dueFrom'>,
-  ref: PeriodRef,
+  ref: PeriodRef & { period: ReportPeriod },
 ): IsoDate {
   const fromStart = rule.dueFrom === 'start';
   const year = Number(ref.start.slice(0, 4));
@@ -130,15 +157,20 @@ export interface ReportDue {
 /**
  * Сроки отчёта за период (прототип dueOf, payDueOf): у разового — дней от даты события; срок на
  * нерабочем дне переносится на следующий рабочий по календарю, если так у вида. Срок оплаты — своё
- * правило вида или статуса, иначе как срок сдачи.
+ * правило вида или статуса, иначе как срок сдачи. У строки «По сроку в днях» срок сдачи и оплаты —
+ * «Действует с», без переноса (прототип dueOf, payDueOf: `p.d`).
  */
 export function reportDue(
   rule: EffectiveRule,
   ref: PeriodRef,
   calendar: ProductionCalendar,
 ): ReportDue {
+  if (ref.period === TERM_PERIOD) {
+    return { base: ref.start, due: ref.start, payDue: rule.act === 'sub' ? null : ref.start };
+  }
+  const calendarRef = { ...ref, period: ref.period };
   const shift = (date: IsoDate) => (rule.shiftToWorkday ? nextWorkingDay(calendar, date) : date);
-  const base = ref.event ? addDays(ref.event, rule.dueDay) : ruleDate(rule, ref);
+  const base = ref.event ? addDays(ref.event, rule.dueDay) : ruleDate(rule, calendarRef);
   const due = shift(base);
   if (rule.act === 'sub') return { base, due, payDue: null };
   if (rule.payDay === null || ref.event) return { base, due, payDue: due };
@@ -150,7 +182,7 @@ export function reportDue(
         dueMonth: rule.payMonth ?? rule.dueMonth,
         dueFrom: rule.dueFrom,
       },
-      ref,
+      calendarRef,
     ),
   );
   return { base, due, payDue };
@@ -160,14 +192,15 @@ export function reportDue(
 /**
  * Периоды, за которые по назначению должен быть отчёт сегодня (прототип assignTypes): у месячных —
  * текущий месяц и следующий, у остальных — периоды окна, срок которых ещё не прошёл. Отчёты за периоды
- * раньше «с какого периода» и позже «до какого» не создаются. Разовые виды по периодам не создаются.
+ * раньше «с какого периода» и позже «до какого» не создаются. Разовые виды по периодам не создаются,
+ * строки «По сроку в днях» — тоже: первая — при назначении, следующая — после оплаты прошлой.
  */
 export function periodsDue(
   rule: EffectiveRule,
   window: { today: IsoDate; from: IsoDate | null; until: IsoDate | null },
   calendar: ProductionCalendar,
 ): IsoDate[] {
-  if (rule.oneOff) return [];
+  if (rule.oneOff || rule.termDays !== null) return [];
   const { today, from, until } = window;
   const month = periodStartOf('M', today);
   return periodWindow(rule.period, today, rule.skipQuarters).filter((start) => {

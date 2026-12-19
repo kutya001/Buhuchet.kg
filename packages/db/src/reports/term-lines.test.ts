@@ -1,0 +1,369 @@
+import { and, asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { withOrgContext, type OrgContext } from '../context';
+import { createContractor, type ContractorFields } from '../contractors/contractors';
+import { readHistory } from '../history';
+import { payReport } from '../money/money-tax';
+import { createOrganization, type CreatedOrganization } from '../organizations';
+import { reports } from '../schema';
+import { getReportCard } from './report-list';
+import { readSpecJson } from '../spec-data';
+import { seedPermissions, seedRoleTemplates } from '../seed';
+import {
+  createTestDatabase,
+  databaseAvailable,
+  seedAllPlatformDictionaries,
+  type TestDatabase,
+} from '../testing';
+import {
+  changeReportTerm,
+  createAssignment,
+  createDueReports,
+  ReportStateError,
+  TermLineExistsError,
+  updateAssignment,
+  type AssignmentInput,
+  type AssignmentTexts,
+} from './reports';
+
+/*
+ * Доработки 19.12.2026, П6 (прототип v211): строки «По сроку в днях» у патента — первая при назначении с
+ * «Действует с», следующая сразу после полной оплаты и задачей по расписанию, «изменить срок», смена
+ * способа; ИП на ставке ЕН 0 % — отчёт по единому налогу сразу «Не требуется».
+ */
+
+const TODAY = '2026-12-19';
+const TEXTS: AssignmentTexts = {
+  ended: 'Назначение снято',
+  restored: 'Назначено снова',
+  until: 'Позже «до какого периода»',
+  past: 'Создан за прошлый период при назначении',
+  pastMarked: 'Создан за прошлый период и отмечен сданным при назначении',
+  pastConfirmed: 'Создан за прошлый период и отмечен сданным и подтверждённым при назначении',
+  pastConfirmNote: 'Прошлый период отмечен при назначении',
+  ownRuleChanged: 'В назначении изменены периодичность или срок — отчёт создан заново',
+};
+const ctx = { today: TODAY, scope: undefined, markPast: false, confirm: false, texts: TEXTS };
+
+const input = (patch: Partial<AssignmentInput> = {}): AssignmentInput => ({
+  fromMonth: '2026-12-01',
+  untilMonth: null,
+  responsibleEmployeeId: null,
+  rate: null,
+  enRates: [],
+  rateAdditions: [],
+  dueDay: null,
+  ownPeriod: null,
+  ownDay: null,
+  ownMonth: null,
+  fixedAmount: null,
+  note: '',
+  ...patch,
+});
+
+const fields = (patch: Partial<ContractorFields> = {}): ContractorFields => ({
+  name: 'ИП Асанов',
+  inn: '20304199000111',
+  phone: '+996505890076',
+  kind: 'regular',
+  formCode: 'ФС-02',
+  regimeCode: 'РЕЖ-02',
+  regime2Code: null,
+  gked: '46.34.0',
+  gkedExtra: [],
+  taxOfficeCode: null,
+  bizSize: 'small',
+  benefits: [],
+  bases: [],
+  responsibleEmployeeId: null,
+  head: '',
+  contact: '',
+  contractNo: '',
+  contractDate: null,
+  note: '',
+  registration: {},
+  startDate: '2024-07-16',
+  firstMonthMode: 'full',
+  feeDay: 15,
+  paysTo: 'emp',
+  gkedConfirmation: null,
+  socfundFlags: {},
+  socfundTariff: null,
+  ...patch,
+});
+
+describe.skipIf(!databaseAvailable())('Строки «По сроку в днях» и ЕН 0 % (П6)', () => {
+  let db: TestDatabase;
+  let a: CreatedOrganization;
+  let b: CreatedOrganization;
+  const ctxA = (): OrgContext => ({ orgId: a.orgId, userId: a.ownerUserId });
+  const inA = <T>(fn: Parameters<typeof withOrgContext<T>>[2]) =>
+    withOrgContext(db.app.db, ctxA(), fn);
+  const inB = <T>(fn: Parameters<typeof withOrgContext<T>>[2]) =>
+    withOrgContext(db.app.db, { orgId: b.orgId, userId: b.ownerUserId }, fn);
+  const linesOf = (contractorId: string, typeCode: string) =>
+    inA((tx) =>
+      tx
+        .select()
+        .from(reports)
+        .where(and(eq(reports.contractorId, contractorId), eq(reports.reportTypeCode, typeCode)))
+        .orderBy(asc(reports.periodStart)),
+    );
+  const pay = (id: string, version: number, amount: number) =>
+    inA((tx) =>
+      payReport(
+        tx,
+        id,
+        { version, amount, date: TODAY, self: true, files: 0 },
+        { today: TODAY, scope: undefined, finScope: undefined, filesOn: false, partPay: true },
+      ),
+    );
+
+  beforeAll(async () => {
+    db = await createTestDatabase();
+    const refDB = await readSpecJson<Record<string, unknown>>('data/refDB.json');
+    await seedPermissions(db.admin.db, refDB.permissions, { update: false });
+    await seedRoleTemplates(db.admin.db, refDB.roleTemplates, { update: false });
+    await seedAllPlatformDictionaries(db.admin.db);
+    const owner = (login: string) => ({ fullName: 'Владелец', login, passwordHash: 'x' });
+    a = await createOrganization(db.app.db, {
+      name: 'Организация А',
+      inn: '01811201810466',
+      slug: 'term-a',
+      owner: owner('term-owner-a'),
+    });
+    b = await createOrganization(db.app.db, {
+      name: 'Организация Б',
+      inn: '02811201810467',
+      slug: 'term-b',
+      owner: owner('term-owner-b'),
+    });
+  });
+
+  afterAll(async () => {
+    await db?.drop();
+  });
+
+  it('первая строка — с «Действует с», следующая — сразу после полной оплаты, с тем же сроком', async () => {
+    const cp = await inA((tx) => createContractor(tx, a.orgId, fields(), null));
+    await inA((tx) =>
+      createAssignment(
+        tx,
+        {
+          ...input({ ownPeriod: 'D', ownDays: 30, fixedAmount: 150_000 }),
+          contractorId: cp,
+          reportTypeCode: 'pat',
+        },
+        { ...ctx, termStart: '2026-12-20' },
+      ),
+    );
+    let lines = await linesOf(cp, 'pat');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      period: 'D',
+      periodStart: '2026-12-20',
+      termDays: 30,
+      dueDate: '2026-12-20',
+      payDue: '2026-12-20',
+      amount: 150_000,
+      status: 'todo',
+    });
+    // Задача по расписанию календарных строк не добавляет и, пока строка не оплачена, новой не создаёт.
+    await inA((tx) => createDueReports(tx, { today: TODAY }));
+    expect(await linesOf(cp, 'pat')).toHaveLength(1);
+
+    // Частичная оплата — следующей строки ещё нет.
+    await pay(lines[0]!.id, lines[0]!.version, 50_000);
+    expect(await linesOf(cp, 'pat')).toHaveLength(1);
+    lines = await linesOf(cp, 'pat');
+    await pay(lines[0]!.id, lines[0]!.version, 100_000);
+    lines = await linesOf(cp, 'pat');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatchObject({
+      period: 'D',
+      periodStart: '2027-01-19',
+      termDays: 30,
+      dueDate: '2027-01-19',
+      amount: 150_000,
+    });
+    // Повтор задачи дублей не даёт.
+    await inA((tx) => createDueReports(tx, { today: TODAY }));
+    expect(await linesOf(cp, 'pat')).toHaveLength(2);
+  });
+
+  it('«изменить срок»: только у неоплаченной строки, без второй строки с той же датой; в истории — было и стало', async () => {
+    const cp = await inA((tx) =>
+      createContractor(tx, a.orgId, fields({ name: 'ИП Бекова', inn: '20304199000112' }), null),
+    );
+    await inA((tx) =>
+      createAssignment(
+        tx,
+        {
+          ...input({ ownPeriod: 'D', ownDays: 15, fixedAmount: 10_000 }),
+          contractorId: cp,
+          reportTypeCode: 'pat',
+        },
+        { ...ctx, termStart: '2026-12-01' },
+      ),
+    );
+    let [line] = await linesOf(cp, 'pat');
+    const changed = await inA((tx) =>
+      changeReportTerm(
+        tx,
+        line!.id,
+        { start: '2026-12-05', days: 90 },
+        { version: line!.version, scope: undefined },
+      ),
+    );
+    expect(changed).toMatchObject({
+      periodStart: '2026-12-05',
+      termDays: 90,
+      dueDate: '2026-12-05',
+      payDue: '2026-12-05',
+    });
+    const history = await inA((tx) => readHistory(tx, 'report', line!.id));
+    expect(history[0]!.changes).toEqual([
+      {
+        field: 'term',
+        from: { start: '2026-12-01', days: 15 },
+        to: { start: '2026-12-05', days: 90, end: '2027-03-04' },
+      },
+    ]);
+    // Оплаченная строка срок не меняет; следующая строка с той же датой — отказ.
+    [line] = await linesOf(cp, 'pat');
+    await pay(line!.id, line!.version, 10_000);
+    const lines = await linesOf(cp, 'pat');
+    expect(lines).toHaveLength(2);
+    await expect(
+      inA((tx) =>
+        changeReportTerm(
+          tx,
+          lines[0]!.id,
+          { start: '2026-12-06', days: 90 },
+          { version: lines[0]!.version, scope: undefined },
+        ),
+      ),
+    ).rejects.toThrow(ReportStateError);
+    await expect(
+      inA((tx) =>
+        changeReportTerm(
+          tx,
+          lines[1]!.id,
+          { start: '2026-12-05', days: 30 },
+          { version: lines[1]!.version, scope: undefined },
+        ),
+      ),
+    ).rejects.toThrow(TermLineExistsError);
+  });
+
+  it('смена срока в назначении меняет срок неоплаченных строк; смена способа убирает неоплаченную строку', async () => {
+    const cp = await inA((tx) =>
+      createContractor(tx, a.orgId, fields({ name: 'ИП Жумаев', inn: '20304199000113' }), null),
+    );
+    const { assignment } = await inA((tx) =>
+      createAssignment(
+        tx,
+        { ...input({ ownPeriod: 'D', ownDays: 30 }), contractorId: cp, reportTypeCode: 'pat' },
+        { ...ctx, termStart: '2026-12-10' },
+      ),
+    );
+    const { assignment: next } = await inA((tx) =>
+      updateAssignment(
+        tx,
+        assignment.id,
+        { ownDays: 180 },
+        { ...ctx, version: assignment.version },
+      ),
+    );
+    let lines = await linesOf(cp, 'pat');
+    expect(lines.map((l) => [l.periodStart, l.termDays])).toEqual([['2026-12-10', 180]]);
+    // По сроку в днях → месяц: неоплаченная строка удаляется, создаются месячные отчёты.
+    await inA((tx) =>
+      updateAssignment(
+        tx,
+        next.id,
+        { ownPeriod: 'M', ownDays: null, ownDay: 1, ownMonth: 0 },
+        { ...ctx, version: next.version },
+      ),
+    );
+    lines = await linesOf(cp, 'pat');
+    expect(lines.every((l) => l.period === 'M')).toBe(true);
+    expect(lines.length).toBeGreaterThan(0);
+  });
+
+  it('ИП на ставке ЕН 0 % — отчёт по единому налогу сразу «Не требуется», у другой ставки — «К сдаче»', async () => {
+    const [zero, other] = await inA(async (tx) => [
+      await createContractor(
+        tx,
+        a.orgId,
+        fields({ name: 'ИП Ноль', inn: '20304199000114', regimeCode: 'РЕЖ-03' }),
+        null,
+      ),
+      await createContractor(
+        tx,
+        a.orgId,
+        fields({ name: 'ИП Четыре', inn: '20304199000115', regimeCode: 'РЕЖ-03' }),
+        null,
+      ),
+    ]);
+    await inA(async (tx) => {
+      await createAssignment(
+        tx,
+        {
+          ...input({ enRates: [{ code: 'ЕНС-15', variant: null }] }),
+          contractorId: zero,
+          reportTypeCode: 'enq',
+        },
+        ctx,
+      );
+      await createAssignment(
+        tx,
+        {
+          ...input({ enRates: [{ code: 'ЕНС-04', variant: null }] }),
+          contractorId: other,
+          reportTypeCode: 'enq',
+        },
+        ctx,
+      );
+    });
+    const zeroLines = await linesOf(zero, 'enq');
+    expect(zeroLines.length).toBeGreaterThan(0);
+    expect(zeroLines.every((l) => l.status === 'not_required')).toBe(true);
+    const otherLines = await linesOf(other, 'enq');
+    expect(otherLines.length).toBeGreaterThan(0);
+    expect(otherLines.every((l) => l.status === 'todo')).toBe(true);
+    // Карточка поясняет «Не требуется» (прототип v211 naWhy); у другой ставки пояснения нет.
+    const t = (key: string) => (key === 'report.na.en0' ? 'ЕН 0 %' : key);
+    const cardOf = (id: string) =>
+      inA((tx) => getReportCard(tx, id, { t, today: TODAY, scope: undefined }));
+    expect((await cardOf(zeroLines[0]!.id))?.naWhy).toBe('ЕН 0 %');
+    expect((await cardOf(otherLines[0]!.id))?.naWhy).toBe('');
+  });
+
+  it('чужая организация строку не видит и срок не меняет', async () => {
+    const cp = await inA((tx) =>
+      createContractor(tx, a.orgId, fields({ name: 'ИП Чужой', inn: '20304199000116' }), null),
+    );
+    await inA((tx) =>
+      createAssignment(
+        tx,
+        { ...input({ ownPeriod: 'D', ownDays: 30 }), contractorId: cp, reportTypeCode: 'pat' },
+        { ...ctx, termStart: '2026-12-15' },
+      ),
+    );
+    const [line] = await linesOf(cp, 'pat');
+    expect(await inB((tx) => tx.select().from(reports).where(eq(reports.id, line!.id)))).toEqual(
+      [],
+    );
+    await expect(
+      inB((tx) =>
+        changeReportTerm(
+          tx,
+          line!.id,
+          { start: '2026-12-16', days: 30 },
+          { version: line!.version, scope: undefined },
+        ),
+      ),
+    ).rejects.toThrow();
+  });
+});

@@ -8,7 +8,7 @@ import {
   type NotifySettings,
   type PermissionId,
   type ReportAct,
-  type ReportPeriod,
+  type ReportRowPeriod,
   type ReportStatus,
   type Scope,
   type ScopeGroupId,
@@ -63,8 +63,10 @@ export interface ReminderReportRow {
   contractorName: string;
   contractorResponsibleId: string | null;
   typeShort: string;
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
+  /** Срок строки «По сроку в днях» (доработки 19.12.2026, П6). */
+  termDays: number | null;
   /** Дата события отчёта по событию и её название у вида («Дата увольнения»; пусто — «Дата события»). */
   eventDate: IsoDate | null;
   eventLabel: string;
@@ -207,6 +209,7 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
         typeShort: titleWithPlace(reportTypes.shortName),
         period: reports.period,
         periodStart: reports.periodStart,
+        termDays: reports.termDays,
         eventDate: reports.eventDate,
         eventLabel: reportTypes.eventLabel,
         act: reports.act,
@@ -280,6 +283,7 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
       typeShort: r.typeShort,
       period: r.period,
       periodStart: r.periodStart,
+      termDays: r.termDays,
       eventDate: r.eventDate,
       eventLabel: r.eventLabel,
       act: r.act,
@@ -370,8 +374,9 @@ export async function reportMessageFacts(
   reportId: string,
 ): Promise<{
   typeShort: string;
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
+  termDays: number | null;
   contractorId: string;
   contractorName: string;
   /** Контрагент в архиве: его записи из чата не меняются. */
@@ -383,6 +388,7 @@ export async function reportMessageFacts(
       typeShort: titleWithPlace(reportTypes.shortName),
       period: reports.period,
       periodStart: reports.periodStart,
+      termDays: reports.termDays,
       contractorId: reports.contractorId,
       contractorName: contractors.name,
       serviceStatus: contractors.serviceStatus,

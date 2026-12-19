@@ -50,7 +50,11 @@ function dayText(day: number, t: Translate): string {
  * марта следующего года», «в течение 10 дней после события». У вида «Уплата» с оплатой в том же месяце —
  * «оплата до …».
  */
-export function dueRuleText(rule: DueRule, t: Translate): string {
+export function dueRuleText(rule: DueRule & { termDays?: number | null }, t: Translate): string {
+  // По сроку в днях (доработки 19.12.2026, П6; прототип v211 ruleText: `per === 'D'`).
+  if (rule.termDays) {
+    return t('rule.term', { n: rule.termDays, days: t(`report.period.days.${pluralForm(rule.termDays)}`) });
+  }
   const { dueDay: day } = rule;
   if (rule.oneOff) return t(`rule.after_event.${pluralForm(day)}`, { n: day });
   const dd = dayText(day, t);

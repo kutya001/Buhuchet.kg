@@ -449,7 +449,7 @@ async function reportItemValues(tx: Tx, id: string, t: Translate) {
   const facts = (await reportMessageFacts(tx, id))!;
   return {
     type: facts.typeShort,
-    period: periodFull({ period: facts.period, start: facts.periodStart }, t),
+    period: periodFull({ period: facts.period, start: facts.periodStart, days: facts.termDays }, t),
     contractor: facts.contractorName,
     contractorId: facts.contractorId,
   };

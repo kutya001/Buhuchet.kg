@@ -10,6 +10,7 @@ import {
   ReportRefusedError,
   reportScope,
   ReportStateError,
+  TermLineExistsError,
   type AssignmentTexts,
   type ListTexts,
 } from '@buhuchet/db';
@@ -58,6 +59,8 @@ const STATE_CODE = {
   not_submitted: 'report_not_submitted',
   superseded: 'report_superseded',
   pay_only: 'report_pay_only',
+  term_not_line: 'term_not_line',
+  term_locked: 'term_locked',
 } as const;
 
 /**
@@ -99,6 +102,9 @@ export async function withReportErrors<T>(
       apiFail(409, code, REPORT_MESSAGES[code], {
         field: options.eventDate ? 'eventDate' : 'month',
       });
+    }
+    if (e instanceof TermLineExistsError) {
+      apiFail(409, 'term_exists', REPORT_MESSAGES.term_exists, { field: 'start' });
     }
     if (e instanceof ReportStateError) {
       const code = STATE_CODE[e.reason];

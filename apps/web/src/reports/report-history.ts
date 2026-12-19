@@ -94,6 +94,13 @@ function paymentText(t: Translate, p: PaymentValue): string {
   );
 }
 
+/** Срок строки «По сроку в днях» в истории: «Действует с», срок в днях и (у нового) «Действует по». */
+const isTerm = (v: unknown): v is { start: string; days: number; end?: unknown } =>
+  typeof v === 'object' &&
+  v !== null &&
+  typeof (v as { start?: unknown }).start === 'string' &&
+  typeof (v as { days?: unknown }).days === 'number';
+
 /**
  * Строки одного изменения (прототип report-card.js, «История изменений»; ТЗ «История изменений» —
  * было → стало): сумма и даты — «Поле: было → стало»; строки суммы — «строки: …» или «строки по ставкам
@@ -131,6 +138,17 @@ function changeLines(t: Translate, c: Change, revision: number): string[] {
     ];
     return parts.length ? [parts.join('; ')] : [];
   }
+  // «изменить срок» строки «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 dTermDlg).
+  if (c.field === 'term' && isTerm(c.from) && isTerm(c.to))
+    return [
+      t('report.term.history', {
+        wasFrom: formatDateRu(c.from.start),
+        wasDays: c.from.days,
+        from: formatDateRu(c.to.start),
+        days: c.to.days,
+        to: formatDateRu(typeof c.to.end === 'string' ? c.to.end : c.to.start),
+      }),
+    ];
   // «Напомнить в WhatsApp» по отчёту (прототип `waDlg({r})`).
   if (c.field === 'taxReminder') return [t('fin.hist.tax_reminder')];
   // Сумма без «было» — сохранена окном «Сдан» без оплаты (прототип: «Сумма к уплате: 5 000 сом»).

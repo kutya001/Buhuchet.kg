@@ -4,6 +4,7 @@ import {
   assignableType,
   changeReportDue,
   changeReportResponsible,
+  changeReportTerm,
   createManualReport,
   createRevision,
   dueChangeReason,
@@ -45,6 +46,7 @@ import {
   ReportIdParam,
   ReportResponsibleChange,
   ReportRevisionCreate,
+  ReportTermChange,
   ManualReportSaved,
   ReportSaved,
 } from '@buhuchet/shared';
@@ -263,6 +265,18 @@ export function getReportHandler(deps: ApiDeps): RouteHandler<typeof getReportRo
       socfund,
       penalty: penalty.text,
       penaltyTip: penalty.tip,
+      term: card.term && {
+        ...card.term,
+        // «изменить срок» (прототип v211 dTermOk): неоплаченная строка, не «Не требуется», право
+        // «Назначать отчёты», контрагент не в архиве.
+        canChange:
+          !card.superseded &&
+          card.paid === 0 &&
+          card.status !== 'not_required' &&
+          !card.contractor.archived &&
+          hasPermission(subject, 'assign'),
+      },
+      naWhy: card.naWhy,
       mark: reportMarkOf(
         { status: card.status, act: card.act, confirmed: card.confirmedAt !== null },
         confirmOn,
@@ -385,6 +399,57 @@ export function changeReportResponsibleHandler(
           scope: reportScopeOf(subjectOf(c)),
         }),
       );
+    });
+    return c.json({ id: saved.id, version: saved.version }, 200);
+  };
+}
+
+export const changeReportTermRoute = createRoute({
+  method: 'patch',
+  path: '/reports/{id}/term',
+  tags: ['reports'],
+  summary: '«изменить срок» строки «По сроку в днях»',
+  middleware: [requirePermission('assign')] as const,
+  request: {
+    params: ReportIdParam,
+    body: { required: true, content: { 'application/json': { schema: ReportTermChange } } },
+  },
+  responses: {
+    200: {
+      description: 'Срок строки изменён (или совпал с прежним)',
+      content: { 'application/json': { schema: ReportSaved } },
+    },
+    400: { description: 'Неверная дата или срок', content: error },
+    401: { description: 'Нет входа', content: error },
+    403: { description: 'Нет права «Назначать отчёты контрагентам»', content: error },
+    ...versionedSaveResponses,
+    409: {
+      description:
+        'Отчёт изменён другим пользователем, это не строка «По сроку в днях», она оплачена, «Не требуется», контрагент в архиве или строка с этой датой уже есть',
+      content: error,
+    },
+  },
+});
+
+/**
+ * «изменить срок» строки «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 dTermDlg): «Действует
+ * с» (это и срок оплаты) и срок в днях; только неоплаченная строка, не «Не требуется», у контрагента не в
+ * архиве; запись «Срок строки: было → стало» в историю; область — как у карточки.
+ */
+export function changeReportTermHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof changeReportTermRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const { version, start, days } = c.req.valid('json');
+    const scope = reportScopeOf(subjectOf(c));
+    const saved = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
+      const target = await reportFileTarget(tx, id, scope);
+      if (!target) notFound();
+      if (target.contractor.archived) {
+        apiFail(409, 'contractor_archived', REPORT_MESSAGES.contractor_archived);
+      }
+      return withReportErrors(() => changeReportTerm(tx, id, { start, days }, { version, scope }));
     });
     return c.json({ id: saved.id, version: saved.version }, 200);
   };

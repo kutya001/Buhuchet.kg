@@ -49,6 +49,7 @@ export const DICTS_TEXTS = {
   'report.period.q': { ru: 'Квартал', section: S },
   'report.period.h': { ru: 'Полугодие', section: S },
   'report.period.y': { ru: 'Год', section: S },
+  'report.period.d': { ru: 'По сроку в днях', section: S },
   'report.period.oneoff': { ru: 'Разовый', section: S },
   'report.kind.regime': { ru: 'Режимный', section: S },
   'report.kind.cross': { ru: 'Сквозной', section: S },
@@ -485,6 +486,10 @@ export const DICTS_TEXTS = {
   'rule.after_event.few': { ru: 'в течение {n} дней после события', section: R },
   'rule.after_event.many': { ru: 'в течение {n} дней после события', section: R },
   'rule.pay_same_month': { ru: 'оплата до {dd} месяца, за который платится', section: R },
+  'rule.term': {
+    ru: 'по сроку в днях ({n} {days}): оплата в первый день срока, следующая строка — после оплаты',
+    section: R,
+  },
   'rule.year': { ru: 'до {day} {month} {which} года', section: R },
   'rule.year.same': { ru: 'того же', section: R },
   'rule.year.next': { ru: 'следующего', section: R },

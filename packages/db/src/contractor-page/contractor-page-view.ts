@@ -12,6 +12,7 @@ import {
   type PaysTo,
   type ReportAct,
   type ReportPeriod,
+  type ReportRowPeriod,
   type PageReportStatus,
   type Tyiyn,
 } from '@buhuchet/domain';
@@ -176,8 +177,10 @@ export interface PageReportRecord {
   typeCode: string;
   status: PageReportStatus;
   act: ReportAct;
-  period: ReportPeriod;
+  period: ReportRowPeriod;
   periodStart: IsoDate;
+  /** Срок строки «По сроку в днях» (доработки 19.12.2026, П6); у календарных — пусто. */
+  termDays: number | null;
   eventDate: IsoDate | null;
   dueDate: IsoDate;
   payDue: IsoDate | null;
@@ -221,6 +224,7 @@ export async function pageReports(
       act: reports.act,
       period: reports.period,
       periodStart: reports.periodStart,
+      termDays: reports.termDays,
       eventDate: reports.eventDate,
       dueDate: reports.dueDate,
       payDue: reports.payDue,

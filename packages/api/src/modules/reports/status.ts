@@ -381,7 +381,10 @@ async function fixEvent(
   if (!facts?.responsibleId || facts.responsibleId === by) return [];
   const item = {
     type: facts.typeShort,
-    period: periodFull({ period: facts.period, start: facts.periodStart }, ctx.t),
+    period: periodFull(
+      { period: facts.period, start: facts.periodStart, days: facts.termDays },
+      ctx.t,
+    ),
     contractor: facts.contractorName,
   };
   return [

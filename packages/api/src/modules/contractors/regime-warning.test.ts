@@ -86,7 +86,7 @@ describe.skipIf(!databaseAvailable())(
         contractorId: cpZero,
         reportTypeCode: 'enq',
         fromMonth: '2026-07-01',
-        enRates: [{ code: 'ЕНС-15' }],
+        enRates: [{ code: 'ЕНС-15', variant: null }],
       });
       cpOnr = await contractor(f.a.orgId, 'ОсОО «Импорт»', '03744097401861', ['importEAEU'], {
         responsibleEmployeeId: employee('acc-a'),

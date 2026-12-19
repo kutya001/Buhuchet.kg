@@ -977,6 +977,7 @@ export async function feeOffReportLabels(
       period: reportsTable.period,
       periodStart: reportsTable.periodStart,
       eventDate: reportsTable.eventDate,
+      termDays: reportsTable.termDays,
     })
     .from(reportsTable)
     .innerJoin(reportTypes, eq(reportTypes.code, reportsTable.reportTypeCode))
@@ -987,7 +988,7 @@ export async function feeOffReportLabels(
     const r = byId.get(id);
     return r
       ? [
-          `${r.short} ${periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate }, t)}`,
+          `${r.short} ${periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate, days: r.termDays }, t)}`,
         ]
       : [];
   });

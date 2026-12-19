@@ -42,6 +42,7 @@ import {
   paymentStatus,
   periodFull,
   periodLabel,
+  type ReportRowPeriod,
   reportMonth,
   type Feature,
   type IsoDate,
@@ -72,11 +73,16 @@ export type ContractorPageBody = Body & { orgPhone: PublicPageBody['org']['phone
 
 /** Период отчёта полностью (прототип `phuman`): «Сентябрь 2026», у разового — с датой события. */
 function periodText(
-  r: { period: 'M' | 'Q' | 'H' | 'Y'; periodStart: IsoDate; eventDate: IsoDate | null },
+  r: {
+    period: ReportRowPeriod;
+    periodStart: IsoDate;
+    termDays?: number | null;
+    eventDate: IsoDate | null;
+  },
   eventLabel: string,
   t: Translate,
 ): string {
-  const period = periodFull({ period: r.period, start: r.periodStart }, t);
+  const period = periodFull({ period: r.period, start: r.periodStart, days: r.termDays }, t);
   if (!r.eventDate) return period;
   return t('report.period.event_full', {
     period,
@@ -186,7 +192,10 @@ export async function contractorPageBody(
           id,
           // Полное название вида (прототип v135 `T[r.t].name`).
           type: withArea(typeOf.get(r.typeCode)?.name ?? r.typeShort, r.area),
-          period: periodLabel({ period: r.period, start: r.periodStart, event: r.eventDate }, t),
+          period: periodLabel(
+            { period: r.period, start: r.periodStart, event: r.eventDate, days: r.termDays },
+            t,
+          ),
           left: (r.sum ?? 0) - r.paid,
           payDue: r.payDue,
         };
@@ -409,8 +418,9 @@ type PageRow = {
     paid: number;
     payDue: IsoDate | null;
     typeCode: string;
-    period: 'M' | 'Q' | 'H' | 'Y';
+    period: ReportRowPeriod;
     periodStart: IsoDate;
+    termDays: number | null;
     eventDate: IsoDate | null;
     area: string | null;
   };
@@ -458,7 +468,12 @@ function monthsPay(
             ...row,
             type: withArea(x.type?.name ?? x.r.typeCode, x.r.area),
             period: periodLabel(
-              { period: x.r.period, start: x.r.periodStart, event: x.r.eventDate },
+              {
+                period: x.r.period,
+                start: x.r.periodStart,
+                event: x.r.eventDate,
+                days: x.r.termDays,
+              },
               t,
             ),
           };

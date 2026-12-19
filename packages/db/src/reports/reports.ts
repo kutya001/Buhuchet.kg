@@ -33,13 +33,18 @@ import {
   type ReportDue,
   type ReportAct,
   type ReportPeriod,
+  type ReportRowPeriod,
   type ReportStatus,
   type ReportTypeRule,
   type RateAddition,
   type StatusDueRule,
   type Translate,
   type YearMonth,
+  addDays,
+  enZeroIp,
   nextWorkingDay,
+  TERM_PERIOD,
+  termEnd,
 } from '@buhuchet/domain';
 import {
   and,
@@ -135,6 +140,7 @@ export async function reportTypeInfos(
       oneOff: reportTypes.oneOff,
       eventLabel: reportTypes.eventLabel,
       periodPerAssignment: reportTypes.periodPerAssignment,
+      perDays: reportTypes.perDays,
       act: reportTypes.act,
       rates: reportTypes.rates,
     })
@@ -316,12 +322,20 @@ type AssignmentRow = typeof assignments.$inferSelect;
 /** Правило сроков отчётов назначения: вид, статус контрагента и срок в назначении. */
 export function assignmentRule(
   type: ReportTypeRule,
-  a: Pick<AssignmentRow, 'dueDay' | 'ownPeriod' | 'ownDay' | 'ownMonth'>,
+  a: Pick<AssignmentRow, 'dueDay' | 'ownPeriod' | 'ownDay' | 'ownMonth'> & {
+    ownDays?: number | null;
+  },
   status: StatusDueRule | null,
 ): EffectiveRule {
   return effectiveRule(
     type,
-    { dueDay: a.dueDay, ownPeriod: a.ownPeriod, ownDay: a.ownDay, ownMonth: a.ownMonth },
+    {
+      dueDay: a.dueDay,
+      ownPeriod: a.ownPeriod,
+      ownDay: a.ownDay,
+      ownMonth: a.ownMonth,
+      ownDays: a.ownDays ?? null,
+    },
     status,
   );
 }
@@ -338,17 +352,24 @@ function reportValues(
     fixedAmount: number | null;
     /** Место учёта (доработки 11.12.2026): пусто — основное. */
     placeId?: string | null;
+    /** ИП на ставке ЕН 0 %: отчёт сразу «Не требуется» (доработки 19.12.2026, П6). */
+    enZero?: boolean;
+    /** Срок строки «По сроку в днях»; задан — строка с периодом 'D' (доработки 19.12.2026, П6). */
+    termDays?: number | null;
   },
 ): PgInsertValue<typeof reports> {
-  const ref = { period: rule.period, start };
+  const termDays = base.termDays ?? null;
+  const ref = termDays === null ? { period: rule.period, start } : { period: TERM_PERIOD, start, days: termDays };
   const due = reportDue(rule, ref, calendar);
   const auto = base.fixedAmount !== null && rule.act !== 'sub';
   return {
     contractorId: base.contractorId,
     reportTypeCode: rule.code,
     assignmentId: base.assignmentId,
-    period: rule.period,
+    period: ref.period,
     periodStart: start,
+    termDays,
+    ...(base.enZero ? { status: 'not_required' as const } : {}),
     act: rule.act,
     dueBase: due.base,
     dueDate: due.due,
@@ -431,6 +452,11 @@ export async function createDueReports(
     contractorIds?: readonly string[];
     assignmentIds?: readonly string[];
     calendar?: ProductionCalendar;
+    /**
+     * «Действует с» первой строки «По сроку в днях» по назначению (окно «Ставки и сроки отчётов»; доработки
+     * 19.12.2026, П6); нет — сегодня.
+     */
+    termStarts?: ReadonlyMap<string, IsoDate>;
   },
 ): Promise<number> {
   const { today } = options;
@@ -459,9 +485,14 @@ export async function createDueReports(
     .orderBy(asc(contractors.id))
     .for('share');
   const rows = await tx
-    .select({ a: assignments, contractorResponsible: contractors.responsibleEmployeeId })
+    .select({
+      a: assignments,
+      contractorResponsible: contractors.responsibleEmployeeId,
+      ip: sql<boolean>`${ownershipForms.declarationFor} = 'ip'`,
+    })
     .from(assignments)
     .innerJoin(contractors, eq(contractors.id, assignments.contractorId))
+    .innerJoin(ownershipForms, eq(ownershipForms.code, contractors.formCode))
     .innerJoin(reportTypes, eq(reportTypes.code, assignments.reportTypeCode))
     .where(
       and(
@@ -487,14 +518,18 @@ export async function createDueReports(
     reportPeriodsOf(tx, contractorIds),
     placesOf(tx, contractorIds),
   ]);
-  const values = rows.flatMap(({ a, contractorResponsible }) => {
-    const rule = assignmentRule(
-      types.get(a.reportTypeCode)!,
-      a,
-      statuses.get(ruleKey(a.contractorId, a.reportTypeCode)) ?? null,
-    );
+  const ruled = rows.map((row) => ({
+    ...row,
+    rule: assignmentRule(
+      types.get(row.a.reportTypeCode)!,
+      row.a,
+      statuses.get(ruleKey(row.a.contractorId, row.a.reportTypeCode)) ?? null,
+    ),
+  }));
+  const values = ruled.flatMap(({ a, contractorResponsible, ip, rule }) => {
     const served = periods.get(a.contractorId)!;
     const own = places.get(a.contractorId) ?? [];
+    const enZero = enZeroIp({ typeCode: a.reportTypeCode, ip, enRates: a.enRates });
     // ОТКЛОНЕНИЕ: docs/deviations.md#В-12 — прототип создаёт отчёты и за месяцы паузы, сразу «Не требуется».
     return periodsDue(rule, { today, from: a.fromMonth, until: a.untilMonth }, calendar)
       .filter((start) => servedWithin(served, start.slice(0, 7), lastMonth(rule.period, start)))
@@ -506,11 +541,96 @@ export async function createDueReports(
             responsibleEmployeeId: a.responsibleEmployeeId ?? contractorResponsible,
             fixedAmount: a.fixedAmount,
             placeId,
+            enZero,
           }),
         ),
       );
   });
+  const terms = ruled.filter((r) => r.rule.termDays !== null);
+  if (terms.length) {
+    values.push(
+      ...(await termLineValues(tx, terms, {
+        today,
+        calendar,
+        // Первая строка — только при сохранении назначения или обслуживания, не задачей по расписанию.
+        first: Boolean(options.contractorIds || options.assignmentIds),
+        termStarts: options.termStarts,
+      })),
+    );
+  }
   return (await insertMissing(tx, values)).length;
+}
+
+/**
+ * Строки «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 assignTypes, dLinesTick): следующая —
+ * когда последняя строка оплачена полностью, с дня после её «Действует по» и с тем же сроком; первая — при
+ * сохранении назначения, если открытой строки нет, с «Действует с» из окна или с сегодняшнего дня. Строки
+ * — только основного места; после «до какого периода» следующие не создаются.
+ */
+async function termLineValues(
+  tx: Tx,
+  terms: readonly {
+    a: AssignmentRow;
+    contractorResponsible: string | null;
+    rule: EffectiveRule;
+  }[],
+  o: {
+    today: IsoDate;
+    calendar: ProductionCalendar;
+    first: boolean;
+    termStarts?: ReadonlyMap<string, IsoDate>;
+  },
+): Promise<PgInsertValue<typeof reports>[]> {
+  const lines = await tx
+    .select({
+      contractorId: reports.contractorId,
+      typeCode: reports.reportTypeCode,
+      start: reports.periodStart,
+      days: reports.termDays,
+      status: reports.status,
+      amount: reports.amount,
+      paid: reports.paid,
+    })
+    .from(reports)
+    .where(
+      and(
+        eq(reports.period, TERM_PERIOD),
+        eq(reports.superseded, false),
+        isNull(reports.placeId),
+        inArray(reports.contractorId, [...new Set(terms.map((x) => x.a.contractorId))]),
+        inArray(reports.reportTypeCode, [...new Set(terms.map((x) => x.a.reportTypeCode))]),
+      ),
+    )
+    .orderBy(asc(reports.periodStart));
+  const out: PgInsertValue<typeof reports>[] = [];
+  for (const { a, contractorResponsible, rule } of terms) {
+    const own = lines.filter(
+      (l) => l.contractorId === a.contractorId && l.typeCode === a.reportTypeCode,
+    );
+    const last = own.at(-1);
+    const base = {
+      contractorId: a.contractorId,
+      assignmentId: a.id,
+      responsibleEmployeeId: a.responsibleEmployeeId ?? contractorResponsible,
+      fixedAmount: a.fixedAmount,
+    };
+    const paidUp = last && last.amount !== null && last.amount > 0 && last.paid >= last.amount;
+    if (last && paidUp) {
+      const start = addDays(termEnd(last.start, last.days), 1);
+      const afterUntil = a.untilMonth !== null && start.slice(0, 7) > a.untilMonth.slice(0, 7);
+      if (!afterUntil && !own.some((l) => l.start === start)) {
+        out.push(
+          reportValues(rule, start, o.calendar, { ...base, termDays: last.days ?? rule.termDays }),
+        );
+      }
+      continue;
+    }
+    if (!o.first || own.some((l) => OPEN_REPORT_STATUSES.has(l.status))) continue;
+    const start = o.termStarts?.get(a.id) ?? o.today;
+    if (own.some((l) => l.start === start)) continue;
+    out.push(reportValues(rule, start, o.calendar, { ...base, termDays: rule.termDays }));
+  }
+  return out;
 }
 
 /** Отчёт, которого ещё нет, — прогноз календаря (прототип v172 `calForecast`). */
@@ -664,6 +784,8 @@ export async function createMonthReports(
       a,
       statuses.get(ruleKey(a.contractorId, a.reportTypeCode)) ?? null,
     );
+    // Строки «По сроку в днях» за прошлые месяцы не досоздаются (доработки 19.12.2026, П6).
+    if (rule.termDays !== null) return [];
     return pastPeriods(rule.period, a.fromMonth, today, rule.skipQuarters)
       .filter((start) => {
         const last = lastMonth(rule.period, start);
@@ -761,6 +883,8 @@ export async function placePastReports(
       a,
       statuses.get(ruleKey(contractorId, a.reportTypeCode)) ?? null,
     );
+    // Строки «По сроку в днях» — только основного места и без прошлых периодов (доработки 19.12.2026, П6).
+    if (rule.termDays !== null) continue;
     if (rule.oneOff) continue;
     const due = new Set(
       periodsDue(rule, { today, from: a.fromMonth, until: a.untilMonth }, calendar),
@@ -901,9 +1025,11 @@ export interface AssignmentInput {
   enRates: readonly AssignmentEnRate[];
   rateAdditions: readonly string[];
   dueDay: number | null;
-  ownPeriod: ReportPeriod | null;
+  ownPeriod: ReportRowPeriod | null;
   ownDay: number | null;
   ownMonth: number | null;
+  /** Срок в днях у периода 'D' «По сроку в днях» (доработки 19.12.2026, П6). */
+  ownDays?: number | null;
   fixedAmount: number | null;
   note: string;
 }
@@ -1046,6 +1172,8 @@ async function createPastReports(
     pastBefore?: IsoDate;
   },
 ): Promise<number> {
+  // Строки «По сроку в днях» за прошлые периоды не создаются (доработки 19.12.2026, П6).
+  if (rule.termDays !== null) return 0;
   const starts = (
     context.matrix
       ? await matrixPastStarts(tx, a, rule, context.today, context.calendar)
@@ -1118,6 +1246,7 @@ const assignmentChanges = (a: AssignmentRow): HistoryChange[] =>
       ['ownPeriod', a.ownPeriod],
       ['ownDay', a.ownDay],
       ['ownMonth', a.ownMonth],
+      ['ownDays', a.ownDays],
       ['fixedAmount', a.fixedAmount],
       ['note', a.note || null],
     ] as const
@@ -1514,6 +1643,8 @@ export async function createAssignment(
     matrix?: boolean;
     /** Окно «Назначить отчёт нескольким контрагентам»: в истории — «массовое назначение» (поле `bulk`). */
     bulk?: boolean;
+    /** «Действует с» первой строки «По сроку в днях» (доработки 19.12.2026, П6); пусто — сегодня. */
+    termStart?: IsoDate | null;
   },
 ): Promise<{ assignment: AssignmentRow; effect: AssignmentEffect }> {
   const cp = await lockAssignee(tx, input.contractorId, context.scope);
@@ -1546,6 +1677,7 @@ export async function createAssignment(
       ownPeriod: input.ownPeriod,
       ownDay: input.ownDay,
       ownMonth: input.ownMonth,
+      ownDays: input.ownDays ?? null,
       fixedAmount: input.fixedAmount,
       note: input.note,
       createdBy: sql`app.current_user_id()`,
@@ -1600,6 +1732,7 @@ async function applyAssignment(
     amountChanged?: boolean;
     matrix?: boolean;
     pastBefore?: IsoDate;
+    termStart?: IsoDate | null;
   },
 ): Promise<AssignmentEffect> {
   const { today } = context;
@@ -1694,7 +1827,12 @@ async function applyAssignment(
   // Окно «Кто что сдаёт»: прошлые — раньше отчётов на сегодня, чтобы и прошлый период, срок которого
   // ещё не прошёл, был прошлым (с отметкой — сданным), как в прототипе v184.
   if (context.matrix) effect.past = await past();
-  effect.created = await createDueReports(tx, { today, assignmentIds: [a.id], calendar });
+  effect.created = await createDueReports(tx, {
+    today,
+    assignmentIds: [a.id],
+    calendar,
+    termStarts: context.termStart ? new Map([[a.id, context.termStart]]) : undefined,
+  });
   if (!context.matrix) effect.past = await past();
   return effect;
 }
@@ -1734,7 +1872,7 @@ export class AssignmentEndedError extends Error {
 }
 
 /** Поля назначения со своей периодичностью и сроком: их смена пересоздаёт несданные отчёты. */
-const OWN_RULE_FIELDS = new Set(['ownPeriod', 'ownDay', 'ownMonth']);
+const OWN_RULE_FIELDS = new Set(['ownPeriod', 'ownDay', 'ownMonth', 'ownDays']);
 
 /**
  * «Изменить» назначение (ТЗ: с какого периода, до какого, ответственный, вариант срока, ставка,
@@ -1766,6 +1904,8 @@ export async function updateAssignment(
      * массового назначения меняет только начало и создаёт прошлые (прототип v189 `maMake`).
      */
     redue?: boolean;
+    /** «Действует с» первой строки «По сроку в днях» (доработки 19.12.2026, П6); пусто — сегодня. */
+    termStart?: IsoDate | null;
   },
 ): Promise<{ assignment: AssignmentRow; effect: AssignmentEffect }> {
   const {
@@ -1788,6 +1928,7 @@ export async function updateAssignment(
     'ownPeriod',
     'ownDay',
     'ownMonth',
+    'ownDays',
     'fixedAmount',
     'note',
   ] as const;
@@ -1827,11 +1968,37 @@ export async function updateAssignment(
   // Новые периодичность или срок в назначении: несданные первичные отчёты этого назначения со сроком с
   // сегодняшнего дня удаляются и создаются заново по новому правилу (прототип asgDlg, «Настроить»).
   // Разовые и с изменённым вручную сроком остаются со своим журналом (docs/decisions.md п. А-2).
-  if (changes.some((c) => OWN_RULE_FIELDS.has(c.field))) {
+  // По сроку в днях → по сроку в днях с другим сроком: у неоплаченных открытых строк меняется только срок
+  // (прототип v211: `dd`), новые строки не создаются (доработки 19.12.2026, П6).
+  const termToTerm = before.ownPeriod === TERM_PERIOD && next.ownPeriod === TERM_PERIOD;
+  if (termToTerm && before.ownDays !== next.ownDays && next.ownDays !== null) {
+    await tx
+      .update(reports)
+      .set({
+        termDays: next.ownDays,
+        version: sql`${reports.version} + 1`,
+        updatedAt: sql`now()`,
+        updatedBy: sql`app.current_user_id()`,
+      })
+      .where(
+        and(
+          eq(reports.contractorId, before.contractorId),
+          eq(reports.reportTypeCode, before.reportTypeCode),
+          eq(reports.period, TERM_PERIOD),
+          eq(reports.superseded, false),
+          eq(reports.paid, 0),
+          inArray(reports.status, [...OPEN_REPORT_STATUSES]),
+        ),
+      );
+  } else if (changes.some((c) => OWN_RULE_FIELDS.has(c.field))) {
+    // Смена способа: неоплаченные открытые строки «По сроку в днях» тоже удаляются (прототип v211).
     const redone = and(
       eq(reports.assignmentId, id),
       inArray(reports.status, ['todo', 'in_progress']),
-      gte(reports.dueDate, context.today),
+      or(
+        gte(reports.dueDate, context.today),
+        and(eq(reports.period, TERM_PERIOD), eq(reports.paid, 0)),
+      ),
       eq(reports.revision, 0),
       eq(reports.dueManual, false),
     );
@@ -2143,9 +2310,13 @@ export interface AssignmentRecord {
   /** Вид действует в каталоге платформы; false — метка «Вид отключён». */
   typeActive: boolean;
   dueDay: number | null;
-  ownPeriod: ReportPeriod | null;
+  ownPeriod: ReportRowPeriod | null;
   ownDay: number | null;
   ownMonth: number | null;
+  /** Срок в днях у назначения «По сроку в днях» (доработки 19.12.2026, П6). */
+  ownDays: number | null;
+  /** У вида можно выбрать «По сроку в днях» (патент, полис ИП). */
+  perDays: boolean;
   fixedAmount: number | null;
   note: string;
   version: number;
@@ -2262,6 +2433,8 @@ export async function listAssignments(
         ownPeriod: a.ownPeriod,
         ownDay: a.ownDay,
         ownMonth: a.ownMonth,
+        ownDays: a.ownDays,
+        perDays: type.perDays ?? false,
         fixedAmount: a.fixedAmount,
         note: a.note,
         version: a.version,
@@ -2522,7 +2695,13 @@ export class ReportExistsError extends Error {
 export class ReportStateError extends Error {
   constructor(
     readonly id: string,
-    readonly reason: 'not_open' | 'not_submitted' | 'superseded' | 'pay_only',
+    readonly reason:
+      | 'not_open'
+      | 'not_submitted'
+      | 'superseded'
+      | 'pay_only'
+      | 'term_not_line'
+      | 'term_locked',
   ) {
     super(`reports: ${id} — ${reason}`);
     this.name = 'ReportStateError';
@@ -2621,6 +2800,128 @@ export async function changeReportDue(
     contractorId: r.contractorId,
   });
   return updated!;
+}
+
+/** Строка «По сроку в днях» с такой датой «Действует с» уже есть (доработки 19.12.2026, П6). */
+export class TermLineExistsError extends Error {
+  constructor(readonly id: string) {
+    super(`reports: ${id} — строка с этой датой уже есть`);
+    this.name = 'TermLineExistsError';
+  }
+}
+
+/**
+ * «изменить срок» строки «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 dTermOk, dTermDlg):
+ * только у последней версии, неоплаченной, не «Не требуется»; «Действует с» — и срок сдачи и оплаты;
+ * дата не совпадает с другой строкой того же вида у контрагента. В историю отчёта — «Срок строки: было →
+ * стало». Архив контрагента и право проверяет API.
+ */
+export async function changeReportTerm(
+  tx: Tx,
+  id: string,
+  input: { start: IsoDate; days: number },
+  context: { version: number; scope: SQL | undefined },
+): Promise<typeof reports.$inferSelect> {
+  const r = await lockReport(tx, id, context.scope);
+  if (r.version !== context.version) throw new ReportChangedError(id, r.version);
+  if (r.period !== TERM_PERIOD || r.termDays === null) throw new ReportStateError(id, 'term_not_line');
+  if (r.superseded) throw new ReportStateError(id, 'superseded');
+  if (r.paid > 0 || r.status === 'not_required') throw new ReportStateError(id, 'term_locked');
+  if (input.start === r.periodStart && input.days === r.termDays) return r;
+  if (input.start !== r.periodStart) {
+    const [twin] = await tx
+      .select({ id: reports.id })
+      .from(reports)
+      .where(
+        and(
+          eq(reports.contractorId, r.contractorId),
+          eq(reports.reportTypeCode, r.reportTypeCode),
+          eq(reports.superseded, false),
+          eq(reports.periodStart, input.start),
+          ne(reports.id, id),
+        ),
+      )
+      .limit(1);
+    if (twin) throw new TermLineExistsError(id);
+  }
+  const due = reportDue(
+    { act: r.act } as EffectiveRule,
+    { period: TERM_PERIOD, start: input.start, days: input.days },
+    productionCalendar([]),
+  );
+  const [updated] = await tx
+    .update(reports)
+    .set({
+      periodStart: input.start,
+      termDays: input.days,
+      dueBase: due.base,
+      dueDate: due.due,
+      payDue: due.payDue,
+      version: sql`${reports.version} + 1`,
+      updatedAt: sql`now()`,
+      updatedBy: sql`app.current_user_id()`,
+    })
+    .where(eq(reports.id, id))
+    .returning();
+  await writeHistory(tx, {
+    entity: 'report',
+    entityId: id,
+    action: 'update',
+    changes: [
+      {
+        field: 'term',
+        from: { start: r.periodStart, days: r.termDays },
+        to: { start: input.start, days: input.days, end: termEnd(input.start, input.days) },
+      },
+    ],
+    contractorId: r.contractorId,
+  });
+  return updated!;
+}
+
+/**
+ * Следующая строка «По сроку в днях» сразу после полной оплаты прошлой (доработки 19.12.2026, П6; прототип
+ * v211 dLinesTick; в продукте — ещё и задачей по расписанию `createDueReports`): по действующему назначению
+ * контрагента не в архиве.
+ */
+export async function createNextTermLine(tx: Tx, reportId: string): Promise<number> {
+  const [r] = await tx
+    .select({
+      assignmentId: reports.assignmentId,
+      period: reports.period,
+      superseded: reports.superseded,
+      amount: reports.amount,
+      paid: reports.paid,
+    })
+    .from(reports)
+    .where(eq(reports.id, reportId));
+  if (!r || r.period !== TERM_PERIOD || r.superseded || r.assignmentId === null) return 0;
+  if (r.amount === null || r.amount <= 0 || r.paid < r.amount) return 0;
+  const [row] = await tx
+    .select({ a: assignments, contractorResponsible: contractors.responsibleEmployeeId })
+    .from(assignments)
+    .innerJoin(contractors, eq(contractors.id, assignments.contractorId))
+    .innerJoin(reportTypes, eq(reportTypes.code, assignments.reportTypeCode))
+    .where(
+      and(
+        eq(assignments.id, r.assignmentId),
+        isNull(assignments.endedOn),
+        ne(contractors.serviceStatus, 'archived'),
+        eq(contractors.kind, 'regular'),
+        eq(reportTypes.active, true),
+      ),
+    );
+  if (!row) return 0;
+  const type = (await reportTypeInfos(tx, [row.a.reportTypeCode])).get(row.a.reportTypeCode);
+  if (!type) return 0;
+  const rule = assignmentRule(type, row.a, null);
+  if (rule.termDays === null) return 0;
+  const values = await termLineValues(tx, [{ ...row, rule }], {
+    today: '',
+    calendar: productionCalendar([]),
+    first: false,
+  });
+  return (await insertMissing(tx, values)).length;
 }
 
 /**

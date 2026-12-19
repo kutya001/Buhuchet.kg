@@ -19,11 +19,13 @@ import {
   dateOf,
   pastPeriods,
   periodEnd,
+  periodFull,
   periodLabel,
   periodStartOf,
   periodWindow,
   type PeriodRef,
 } from './periods';
+import { enZeroIp, EN_ZERO_IP_RATE } from './rates';
 
 // Эталон — прототип (scripts/oracle-due.mjs): окно периодов, подписи, сроки сдачи и оплаты всех видов
 // каталога refDB.json на шести датах, «Вариант срока» и статус «Крупный налогоплательщик», периодичность
@@ -302,5 +304,69 @@ describe('периоды и сроки отчётов — как в протот
     expect(dateOf(2026, 2, 31)).toBe('2026-02-28');
     expect(dateOf(2028, 2, 30)).toBe('2028-02-29');
     expect(dateOf(2026, 0, 31)).toBe('2025-12-31');
+  });
+});
+
+describe('по сроку в днях и ЕН 0 % (доработки 19.12.2026, П6)', () => {
+  const pat: ReportTypeRule = { ...type('pat'), perDays: true };
+  const term = (ownDays: number | null) =>
+    effectiveRule(
+      pat,
+      { dueDay: null, ownPeriod: 'D', ownDay: null, ownMonth: null, ownDays },
+      null,
+    );
+
+  it('назначение «По сроку в днях»: срок из назначения, без переноса; без срока — 30 дней', () => {
+    expect(term(90)).toMatchObject({ termDays: 90, shiftToWorkday: false, benefitCode: null });
+    expect(term(null).termDays).toBe(30);
+    // У вида без признака «По сроку в днях» период 'D' не действует: сроки — как в каталоге.
+    const plain = effectiveRule(
+      { ...pat, perDays: false },
+      { dueDay: null, ownPeriod: 'D', ownDay: null, ownMonth: null, ownDays: 90 },
+      null,
+    );
+    expect(plain.termDays).toBeNull();
+    expect(effectiveRule(pat, null, null).termDays).toBeNull();
+  });
+
+  it('строка: срок сдачи и оплаты — «Действует с», «Действует по» = начало + срок − 1', () => {
+    const rule = term(30);
+    const ref: PeriodRef = { period: 'D', start: '2026-12-20', days: 30 };
+    expect(reportDue(rule, ref, calendar)).toEqual({
+      base: '2026-12-20',
+      due: '2026-12-20',
+      payDue: '2026-12-20',
+    });
+    expect(periodEnd(ref)).toBe('2027-01-18');
+    expect(periodLabel(ref, t)).toBe('20.12–18.01.2027');
+    expect(periodFull(ref, t)).toBe('с 20.12.2026 по 18.01.2027 (30 дней)');
+    expect(periodFull({ period: 'D', start: '2026-12-20', days: 1 }, t)).toBe(
+      'с 20.12.2026 по 20.12.2026 (1 день)',
+    );
+    expect(periodFull({ period: 'D', start: '2026-12-20', days: 2 }, t)).toBe(
+      'с 20.12.2026 по 21.12.2026 (2 дня)',
+    );
+    // Срок в выходной не переносится (прототип dueOf: у `p.d` переноса нет).
+    expect(reportDue(rule, { period: 'D', start: '2026-12-26', days: 30 }, calendar).due).toBe(
+      '2026-12-26',
+    );
+  });
+
+  it('строки по сроку в днях не создаются по периодам: первая — при назначении, дальше — после оплаты', () => {
+    expect(periodsDue(term(30), { today: '2026-12-19', from: null, until: null }, calendar)).toEqual(
+      [],
+    );
+  });
+
+  it('ИП на ставке ЕН 0 %: отчёт по единому налогу «Не требуется», у ОсОО и на другой ставке — обычный', () => {
+    const zero = [{ code: EN_ZERO_IP_RATE }];
+    expect(enZeroIp({ typeCode: 'enq', ip: true, enRates: zero })).toBe(true);
+    expect(enZeroIp({ typeCode: 'enm', ip: true, enRates: zero })).toBe(true);
+    expect(enZeroIp({ typeCode: 'enq', ip: false, enRates: zero })).toBe(false);
+    expect(enZeroIp({ typeCode: 'enq', ip: true, enRates: [...zero, { code: 'ЕНС-01' }] })).toBe(
+      false,
+    );
+    expect(enZeroIp({ typeCode: 'enq', ip: true, enRates: [] })).toBe(false);
+    expect(enZeroIp({ typeCode: 'pat', ip: true, enRates: zero })).toBe(false);
   });
 });

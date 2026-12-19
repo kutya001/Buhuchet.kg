@@ -565,6 +565,7 @@ describe('прогноз: периоды назначения со сроком 
     skipQuarters: [],
     periodPerAssignment: false,
     benefitCode: null,
+    termDays: null,
     ...o,
   });
 

@@ -3,7 +3,7 @@ import { formatSomWithUnit, type Tyiyn } from '../common/money';
 import type { FileSourceKind } from '../files/files';
 import type { Translate } from '../l10n/texts';
 import type { PageSection } from '../org/policy';
-import type { ReportPeriod } from '../platform-dicts/catalog';
+import type { ReportRowPeriod } from '../platform-dicts/catalog';
 import { periodLabel } from '../reports/periods';
 
 /*
@@ -85,13 +85,26 @@ export const PAGE_FILE_LINK_SECONDS = 5 * 60;
 
 /** К чему относится файл: что нужно для подписи «НДС · 09.2026», «Проект «…»» и т. п. */
 export type PageFileSource =
-  | { kind: 'report'; type: string; period: ReportPeriod; start: IsoDate; event: IsoDate | null }
+  | {
+      kind: 'report';
+      type: string;
+      period: ReportRowPeriod;
+      start: IsoDate;
+      event: IsoDate | null;
+      days?: number | null;
+    }
   | { kind: 'regdocs' }
   | { kind: 'sent' }
   | { kind: 'manual' }
   | {
       kind: 'tax_payment';
-      report: { type: string; period: ReportPeriod; start: IsoDate; event: IsoDate | null } | null;
+      report: {
+        type: string;
+        period: ReportRowPeriod;
+        start: IsoDate;
+        event: IsoDate | null;
+        days?: number | null;
+      } | null;
       amount: Tyiyn;
       date: IsoDate;
     }
@@ -108,10 +121,12 @@ export type PageFileSource =
 export function pageFileRel(src: PageFileSource, t: Translate): string {
   const report = (r: {
     type: string;
-    period: ReportPeriod;
+    period: ReportRowPeriod;
     start: IsoDate;
     event: IsoDate | null;
-  }) => `${r.type} · ${periodLabel({ period: r.period, start: r.start, event: r.event }, t)}`;
+    days?: number | null;
+  }) =>
+    `${r.type} · ${periodLabel({ period: r.period, start: r.start, event: r.event, days: r.days }, t)}`;
   switch (src.kind) {
     case 'report':
       return report(src);
