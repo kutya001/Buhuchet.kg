@@ -648,8 +648,42 @@ body.dd-fs-on {
   flex-direction: column;
   min-height: 0;
 }
+/* Доработки 19.12.2026, П7 (прототип v211): на телефоне высота элемента ограничена и не растёт от перерисовки —
+   диаграмма около 260 px, таблица и матрица до 8 строк с прокруткой внутри, карточки с числом — по содержимому.
+   Без своей высоты рамка тянулась вниз: диаграмма рисуется по высоте рамки, а рамка растёт по диаграмме.
+   Элемент окна «На весь экран» (без data-dd-kind) этим правилам не подчиняется. */
 .dd-nar .dd-it {
-  min-height: calc(var(--h) * 44px);
+  min-height: 0;
+  height: auto;
+}
+.dd-nar .dd-it[data-dd-kind] > .dd-b {
+  flex: none;
+  height: 260px;
+}
+.dd-nar .dd-it[data-dd-kind='table'] > .dd-b,
+.dd-nar .dd-it[data-dd-kind='matrix'] > .dd-b {
+  height: auto;
+  max-height: 300px;
+  overflow: auto;
+}
+.dd-nar .dd-it[data-dd-kind='table'] .dd-tw,
+.dd-nar .dd-it[data-dd-kind='matrix'] .dd-tw {
+  height: auto;
+  overflow: visible;
+}
+.dd-nar .dd-it[data-dd-kind='card'] > .dd-b,
+.dd-nar .dd-it[data-dd-kind='multi'] > .dd-b,
+.dd-nar .dd-it[data-dd-kind='kpi'] > .dd-b,
+.dd-nar .dd-it[data-dd-kind='card'] .dd-cards,
+.dd-nar .dd-it[data-dd-kind='multi'] .dd-cards,
+.dd-nar .dd-it[data-dd-kind='kpi'] .dd-kpi {
+  height: auto;
+}
+.dd-nar .dd-it[data-dd-kind='multi'] .dd-cards {
+  flex-wrap: wrap;
+}
+.dd-nar .dd-it[data-dd-kind='multi'] .dd-card {
+  flex: 1 1 40%;
 }
 .dd-nar .dd-it.dd-isl {
   display: none;

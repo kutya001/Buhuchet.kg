@@ -21,7 +21,7 @@ import { stillElement } from './helpers';
 // таблица контрагентов. Общее с этапом 2 — `e2e/dash.ts`.
 
 test.describe('Витрина данных: дашборды и ссылки с кодом (этап 1)', () => {
-  test('(доработки 11.12.2026, дашборды) «Вывод» шаблона с дашбордом: «Таблица / Дашборд», строка «Данные на…», нажатие на столбец отбирает остальные элементы, повторное — снимает; на телефоне — одна колонка, срезы в «Фильтрах»', async ({
+  test('(доработки 11.12.2026, дашборды) «Вывод» шаблона с дашбордом: «Таблица / Дашборд», строка «Данные на…», нажатие на столбец отбирает остальные элементы, повторное — снимает; на телефоне — одна колонка, срезы в «Фильтрах», высота элемента ограничена', async ({
     page,
     baseURL,
     isMobile,
@@ -52,6 +52,16 @@ test.describe('Витрина данных: дашборды и ссылки с 
       ]);
       expect(Math.abs(a!.x - b!.x)).toBeLessThan(2);
       expect(b!.y).toBeGreaterThan(a!.y);
+      // Доработки 19.12.2026, П7: высота элемента ограничена и не растёт от перерисовки — диаграмма около
+      // 260 px (рамка успокаивается, а не тянется вниз), таблица — до 8 строк с прокруткой внутри,
+      // карточка с числом — по содержимому.
+      const chart = page.locator('[data-it="d6"] > .dd-b');
+      await stillElement(chart, 500);
+      expect(Math.round((await chart.boundingBox())!.height)).toBe(260);
+      const table = await page.locator('[data-it="d8"] > .dd-b').boundingBox();
+      expect(table!.height).toBeLessThanOrEqual(300);
+      const card = await page.locator('[data-it="d1"] > .dd-b').boundingBox();
+      expect(card!.height).toBeLessThan(150);
       await expect(page.locator('[data-it="d3"]')).toBeHidden();
       // Строить вид — только на ПК (блок 2): на телефоне «Изменить» (прототип `data-dda="edit"`) нет.
       await expect(dash.locator('[data-dda="edit"]')).toHaveCount(0);
