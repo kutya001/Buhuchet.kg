@@ -38,7 +38,7 @@ const DICTS = [
   ],
   ['/api/tax-regimes', TaxRegimes, TaxRegime, 12, 1],
   ['/api/tax-benefits', TaxBenefits, TaxBenefit, 31, 0],
-  ['/api/report-bases', ReportBases, ReportBase, 14, 1],
+  ['/api/report-bases', ReportBases, ReportBase, 15, 1],
   ['/api/tax-offices', TaxOffices, TaxOffice, 65, 7],
   ['/api/authorities', Authorities, Authority, 15, 0],
   ['/api/ownership-forms', OwnershipForms, OwnershipForm, 24, 0],

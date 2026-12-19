@@ -197,6 +197,9 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.params.row.fee': { ru: '{was} → {amount} {per} с {month}', section: L },
   'cp.params.row.off_on': { ru: '{month}: без обслуживания', section: L },
   'cp.params.row.off_off': { ru: '{month}: обслуживание возвращено', section: L },
+  // Число отчётов у строки контрагента (доработки 19.12.2026, П1; прототип v209 `cpFeeDefs.off.txt`).
+  'cp.params.row.off_del': { ru: ', удалится отчётов: {n}', section: L },
+  'cp.params.row.off_na': { ru: ', «Не требуется»: {n}', section: L },
   'cp.params.row.own_set': { ru: '{month}: {was} → {amount}', section: L },
   'cp.params.row.own_rate': { ru: '{month}: снова по ставке', section: L },
   'cp.params.row.same': { ru: 'не меняется', section: L },

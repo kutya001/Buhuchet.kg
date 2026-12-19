@@ -39,7 +39,12 @@ function tR(r){return Object.assign(Object.create(T[r.t]),ACTF[r.act||T[r.t].act
 const actOf=r=>r.act||T[r.t].act;
 const actPill=(a,sm)=>`<span class="pill actp act-${a}${sm?' sm':''}">${a!=='pay'?ic('file','sm'):''}${a!=='sub'?ic('coins','sm'):''}${ACT_L[a]}</span>`;
 const paysTxt=t=>{const ps=t.pays||[];return ps.map(p=>p.n+(p.to&&(ps.length>1||p.to!==t.organ)?` (${p.to})`:'')).join('; ')};
-const PER_LABEL={M:'Месяц',Q:'Квартал',H:'Полугодие',Y:'Год'};
+const PER_LABEL={M:'Месяц',Q:'Квартал',H:'Полугодие',Y:'Год',D:'По сроку в днях'};
+/* Срок в днях (доработки 19.12.2026, П6): у видов с признаком perDays (патент, полис ИП) назначение может быть «По сроку в днях» — per 'D', срок в днях a.days.
+   Строка оплаты — отчёт с периодом p = {d — «Действует с», n — срок, дней}; «Действует по» не хранится: d + n − 1; срок оплаты — «Действует с» */
+const D_TERMS=[15,30,90,180,365],D_MAX=365;
+const dEnd=p=>addDays(p.d,(p.n||1)-1);
+const perCfg=t=>!!t&&(t.kind==='internal'||!!t.perAssign||!!t.perDays);
 const ROM2=['I','II'];
 const ROM=['I','II','III','IV'];
 const instTxt=t=>Array.isArray(t.inst)&&t.inst.length?t.inst.map(([m,d])=>`${String(d).padStart(2,'0')}.${String(m).padStart(2,'0')}`).join('; '):'';
@@ -47,6 +52,7 @@ const instIn=v=>{if(!v||!v.trim())return [];const a=v.split(/[;,]/).map(x=>x.tri
 function payRuleText(t){if(Array.isArray(t.inst)&&t.inst.length)return `${t.inst.length} ${plural(t.inst.length,'платёж','платежа','платежей')}: до ${instTxt(t)}`;if(!t.pay)return 'как срок сдачи';return ruleText(Object.assign({},t,t.pay,{payOnly:false}))}
 function typeNorm(x){if(x.from==='end')delete x.from;if('payday' in x){x.pay=x.payday?{day:x.payday,after:x.after,ym:x.ym}:null;delete x.payday}if(Array.isArray(x.inst)&&!x.inst.length)delete x.inst;return x}
 function ruleText(t){
+  if(t.per==='D') return `по сроку в днях${t.days?` (${t.days} ${plural(t.days,'день','дня','дней')})`:''}: оплата в первый день срока, следующая строка — после оплаты`;
   if(t.oneOff) return `в течение ${t.day} ${plural(t.day,'дня','дней','дней')} после события`;
   const dd=t.day>=31?'последнего дня':`${t.day}-го числа`;
   if(t.payOnly&&t.after===0) return `оплата до ${dd} месяца, за который платится`;
@@ -58,17 +64,19 @@ function ruleText(t){
 }
 /* Отчёт разового вида: p = {y, m, ev} — период — месяц даты события ev, срок — t.day дней от неё; отчётов за месяц может быть несколько, ключ — дата события */
 const evName=t=>((t&&t.evLabel)||'Дата события').replace(/^./,s=>s.toLowerCase());
-function plabel(t,p){if(p&&p.ev)return `${String(p.m).padStart(2,'0')}.${p.y} · ${p.ev.slice(8,10)}.${p.ev.slice(5,7)}`;return t.per==='M'?`${String(p.m).padStart(2,'0')}.${p.y}`:t.per==='Q'?`${ROM[p.q-1]} кв. ${p.y}`:t.per==='H'?`${ROM[p.h-1]} пол. ${p.y}`:`${p.y}`}
-function phuman(t,p){if(p&&p.ev)return `${MONTHS[p.m-1]} ${p.y} · ${evName(t)} ${fmtD(p.ev)}`;return t.per==='M'?`${MONTHS[p.m-1]} ${p.y}`:t.per==='Q'?`${ROM[p.q-1]} квартал ${p.y}`:t.per==='H'?`${ROM[p.h-1]} полугодие ${p.y}`:`${p.y} год`}
-function pstart(t,p){if(p&&p.ev)return p.ev;return t.per==='M'?mkDate(p.y,p.m,1):t.per==='Q'?mkDate(p.y,(p.q-1)*3+1,1):t.per==='H'?mkDate(p.y,(p.h-1)*6+1,1):mkDate(p.y,1,1)}
-function pend(t,p){if(p&&p.ev)return p.ev;return t.per==='M'?mkDate(p.y,p.m+1,0):t.per==='Q'?mkDate(p.y,p.q*3+1,0):t.per==='H'?mkDate(p.y,p.h*6+1,0):mkDate(p.y,12,31)}
+function plabel(t,p){if(p&&p.d)return `${fmtD(p.d).slice(0,5)}–${fmtD(dEnd(p))}`;if(p&&p.ev)return `${String(p.m).padStart(2,'0')}.${p.y} · ${p.ev.slice(8,10)}.${p.ev.slice(5,7)}`;return t.per==='M'?`${String(p.m).padStart(2,'0')}.${p.y}`:t.per==='Q'?`${ROM[p.q-1]} кв. ${p.y}`:t.per==='H'?`${ROM[p.h-1]} пол. ${p.y}`:`${p.y}`}
+function phuman(t,p){if(p&&p.d)return `с ${fmtD(p.d)} по ${fmtD(dEnd(p))} (${p.n} ${plural(p.n,'день','дня','дней')})`;if(p&&p.ev)return `${MONTHS[p.m-1]} ${p.y} · ${evName(t)} ${fmtD(p.ev)}`;return t.per==='M'?`${MONTHS[p.m-1]} ${p.y}`:t.per==='Q'?`${ROM[p.q-1]} квартал ${p.y}`:t.per==='H'?`${ROM[p.h-1]} полугодие ${p.y}`:`${p.y} год`}
+function pstart(t,p){if(p&&p.d)return p.d;if(p&&p.ev)return p.ev;return t.per==='M'?mkDate(p.y,p.m,1):t.per==='Q'?mkDate(p.y,(p.q-1)*3+1,1):t.per==='H'?mkDate(p.y,(p.h-1)*6+1,1):mkDate(p.y,1,1)}
+function pend(t,p){if(p&&p.d)return dEnd(p);if(p&&p.ev)return p.ev;return t.per==='M'?mkDate(p.y,p.m+1,0):t.per==='Q'?mkDate(p.y,p.q*3+1,0):t.per==='H'?mkDate(p.y,p.h*6+1,0):mkDate(p.y,12,31)}
 function ruleDate(r,p,per){const md=(y,m,d)=>d>=31?mkDate(y,m+1,0):mkDate(y,m,d);const st=r.from==='start';const last=per==='M'?p.m:per==='Q'?p.q*3:per==='H'?p.h*6:12;const first=per==='M'?p.m:per==='Q'?p.q*3-2:per==='H'?p.h*6-5:1;
   if(per==='Y')return md(p.y+(st?0:1),r.ym,r.day);return md(p.y,(st?first:last)+r.after,r.day)}
-function dueOf(t,p){const base=p&&p.ev?addDays(p.ev,t.day):ruleDate(t,p,t.per);return {base,due:t.shift?shiftWork(base):base}}
+function dueOf(t,p){if(p&&p.d)return {base:p.d,due:p.d};const base=p&&p.ev?addDays(p.ev,t.day):ruleDate(t,p,t.per);return {base,due:t.shift?shiftWork(base):base}}
 /* Срок оплаты: своё правило вида (t.pay) или как срок сдачи */
-function payDueOf(t,p,due){if(!t.pay||(p&&p.ev))return due;const b=ruleDate(Object.assign({from:t.from,ym:t.ym,after:t.after},t.pay),p,t.per);return t.shift?shiftWork(b):b}
+function payDueOf(t,p,due){if(!t.pay||(p&&(p.ev||p.d)))return due;const b=ruleDate(Object.assign({from:t.from,ym:t.ym,after:t.after},t.pay),p,t.per);return t.shift?shiftWork(b):b}
 function periodList(t,ahead=1){
   const[y,m]=TODAY.split('-').map(Number);const out=[];
+  // Срок в днях: строки создаются по одной — первая при назначении, следующая после оплаты прошлой (dLinesTick)
+  if(t.per==='D')return out;
   if(t.per==='M')for(let k=-3;k<=ahead;k++){const d=new Date(Date.UTC(y,m-1+k,1));out.push({y:d.getUTCFullYear(),m:d.getUTCMonth()+1})}
   if(t.per==='Q'){const q=Math.ceil(m/3);for(let k=-2;k<=0;k++){let qq=q+k,yy=y;while(qq<1){qq+=4;yy--}out.push({y:yy,q:qq})}}
   if(t.per==='H'){const h=Math.ceil(m/6);out.push(h===1?{y:y-1,h:2}:{y,h:1},{y,h})}
@@ -86,7 +94,7 @@ const benLive=(cp,b)=>{const d=(cp.benDates||{})[b.name]||{};return (!d.from||d.
 const dueBen=(t,cp)=>!t||!cp?null:benOf(cp).find(b=>b.active!==false&&b.dueOverride&&b.dueOverride[t.id]&&benLive(cp,b))||null;
 function tOv(t,cp){const b=dueBen(t,cp);if(!b)return t;const o=b.dueOverride[t.id];
   return Object.assign({},t,{day:ovDay(o.day!=null?o.day:t.day),after:o.after!=null?o.after:t.after,ovBen:b.name},o.ym?{ym:o.ym}:{},o.pay?{pay:{day:ovDay(o.pay.day),after:o.pay.after!=null?o.pay.after:t.after}}:{})}
-function tEff(t,a,cp){if(!t)return t;t=tOv(t,cp);if(!a)return t;if(!perOwn(t))return a.dueDay?Object.assign({},t,{day:a.dueDay,ovBen:null}):t;if(!a.per)return t;return Object.assign({},t,{per:a.per,day:a.day,after:a.per==='Y'?0:a.mo,ym:a.per==='Y'?a.mo:t.ym})}
+function tEff(t,a,cp){if(!t)return t;t=tOv(t,cp);if(!a)return t;if(a.per==='D'&&t.perDays)return Object.assign({},t,{per:'D',days:a.days||30,shift:false,ovBen:null});if(!perOwn(t))return a.dueDay?Object.assign({},t,{day:a.dueDay,ovBen:null}):t;if(!a.per)return t;return Object.assign({},t,{per:a.per,day:a.day,after:a.per==='Y'?0:a.mo,ym:a.per==='Y'?a.mo:t.ym})}
 const assignOfT=(cp,id)=>cp.assign.find(a=>a.t===id&&!a.to)||cp.assign.filter(a=>a.t===id).slice(-1)[0];
 const tFor=r=>tEff(T[r.t],assignOfT(CPM[r.cp],r.t),CPM[r.cp]);
 // Срок не по правилу каталога: уточнённый отчёт, «Разовый отчёт», отчёт разового вида или срок, изменённый вручную, — правка правила срока его не трогает (ТЗ; решение заказчика 30.10.2026, продукт п. Д-18)

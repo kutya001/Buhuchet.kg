@@ -60,7 +60,7 @@ export const SCOPE_GROUPS = PERMISSION_GROUPS.filter((g) => g.scope).map(
 export const SCOPES = ['own', 'all'] as const;
 export type Scope = (typeof SCOPES)[number];
 
-/** 44 права: [код, группа]. */
+/** 45 прав: [код, группа]. */
 export const PERMISSIONS = [
   ['cpView', 'cps'],
   ['createCp', 'cps'],
@@ -97,6 +97,10 @@ export const PERMISSIONS = [
   ['filesView', 'files'],
   ['filesUpload', 'files'],
   ['filesDelete', 'files'],
+  // «Управлять папками» (доработки 19.12.2026, П9; прототип v211): в каталоге раньше «Файлового менеджера»
+  // с папками — наполнение сверяет каталог прав с refDB.
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-195
+  ['filesFolders', 'files'],
   ['dmView', 'dm'],
   ['dmTokens', 'dm'],
   // «Выдавать ссылки на дашборды» (доработки 11.12.2026, блок 6; прототип v207): в каталоге раньше

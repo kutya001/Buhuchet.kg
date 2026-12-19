@@ -74,8 +74,18 @@ const CPM={};CPS.forEach(c=>CPM[c.id]=c);
 function makeReport(cp,t,p,resp,pl){
   const {base,due}=dueOf(t,p);
   const a=cp.assign&&cp.assign.find(a=>a.t===t.id&&!a.to);const fx=a&&a.fixed!=null&&t.sum?a.fixed:null;
-  return {auto:fx!=null,id:RID++,cp:cp.id,t:t.id,p,pkey:pstart(t,p),plabel:plabel(t,p),phuman:phuman(t,p),ver:0,dueBase:base,due,status:'К сдаче',subDate:null,sum:fx,paid:0,resp,files:[],superseded:false,...(pl?{pl}:{}),_cb:'system',_ca:nowStamp(),_ub:'system',_ua:nowStamp()};
+  const o={auto:fx!=null,id:RID++,cp:cp.id,t:t.id,p,pkey:pstart(t,p),plabel:plabel(t,p),phuman:phuman(t,p),ver:0,dueBase:base,due,status:'К сдаче',subDate:null,sum:fx,paid:0,resp,files:[],superseded:false,...(pl?{pl}:{}),_cb:'system',_ca:nowStamp(),_ub:'system',_ua:nowStamp()};
+  // Доработки 19.12.2026, П6: ИП на ставке ЕНС-15 (0 %) отчёт по единому налогу не сдаёт (ст. 426 ч. 5 НК) — отчёт создаётся сразу «Не требуется»; ставку сменили — следующие обычные
+  if(isEnT(t)&&formEnd(cp)==='ip'&&a&&(a.en||[]).length&&a.en.every(e=>e.code===EN0_IP)){o.status='Не требуется';o.naWhy=EN0_WHY}
+  return o;
 }
+const EN0_IP='ЕНС-15',EN0_WHY='ЕН 0 %: отчёт не сдаётся (ст. 426 ч. 5 НК)';
+// Срок в днях (доработки 19.12.2026, П6): следующая строка появляется, когда прошлая оплачена; «Действует с» — следующий день после «Действует по», срок тот же.
+// В продукте — ночной запуск и сразу после оплаты; в прототипе — при каждом пересчёте (derive)
+function dLinesTick(){CPS.forEach(c=>{if(c.archived||c.kind==='oneoff')return;(c.assign||[]).forEach(a=>{if(a.to||a.per!=='D'||!T[a.t]||!T[a.t].perDays)return;const t=tEff(T[a.t],a,c);
+  const rs=REPORTS.filter(r=>r.cp===c.id&&r.t===a.t&&!r.superseded&&r.p&&r.p.d).sort((x,y)=>x.pkey<y.pkey?-1:1),l=rs[rs.length-1];if(!l||!(l.sum>0&&l.paid>=l.sum))return;
+  const d=addDays(dEnd(l.p),1);if(rs.some(r=>r.pkey===d))return;const n=makeReport(c,t,{d,n:l.p.n},a.resp||c.resp);n.prevLine=l.id;REPORTS.push(n)})})}
+function dLineAdd(c,a,d,n){const t=tEff(T[a.t],a,c),r=makeReport(c,t,{d,n},a.resp||c.resp);REPORTS.push(r);return r}
 
 /* Места учёта контрагента (доработки 11.12.2026): обособленное подразделение в другом районе встаёт на учётную регистрацию
    в УГНС своего района с прежним ИНН (НК КР ст. 29, 114), отчёты видов с признаком byPlace сдаются там отдельно (ст. 100 ч. 6, 202–203, 371, 426; Инструкция № 729 п. 19).

@@ -388,7 +388,10 @@ export const LANDING_PRODUCT_TEXTS = {
   'land.f.doc.gns': { ru: 'Свидетельство ГНС', section: S },
   'land.f.doc.vyp': { ru: 'Выписка', section: S },
   'land.f.doc.mj': { ru: 'Свидетельство Минюста', section: S },
-  'land.f.doc.hint': { ru: 'PDF до 20 МБ', section: S },
+  'land.f.doc.hint': {
+    ru: 'PDF или фото (JPG, PNG, HEIC, WEBP) до 20 МБ; фото — до 5 на документ',
+    section: S,
+  },
   'land.f.docs.reading': { ru: 'Читаем документы…', section: S },
   'land.f.docs.found': {
     ru: 'Данные из документов подставлены в поля — проверьте и поправьте, если нужно',
@@ -409,7 +412,7 @@ export const LANDING_PRODUCT_TEXTS = {
     section: S,
   },
   'land.e.form': { ru: 'Выберите форму организации', section: S },
-  'land.e.pdf': { ru: 'Только PDF', section: S },
+  'land.e.pdf': { ru: 'Только PDF или фото (JPG, PNG, HEIC, WEBP)', section: S },
   'land.e.big': { ru: 'Файл больше 20 МБ', section: S },
   'land.e.doc.gns': { ru: 'Приложите свидетельство ГНС', section: S },
   'land.e.doc.vyp': { ru: 'Приложите выписку', section: S },

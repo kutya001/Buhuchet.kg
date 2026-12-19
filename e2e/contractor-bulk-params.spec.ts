@@ -7,7 +7,7 @@ import {
   type Response,
 } from '@playwright/test';
 import { DEMO_PASSWORD, openSearch, phoneSelectMode, signIn, stillElement } from './helpers';
-import { asOwner, newContractor, staffIds } from './reports';
+import { asOwner, assign, newContractor, staffIds } from './reports';
 
 // Доработки 03.12.2026, часть Б, П2 (ТЗ ред. 277; прототип v189 `cpParamsDlg`): «Изменить параметры» у
 // выбранных контрагентов — что изменить, «Что изменится» и «Пропускаются» с причиной, «Применить», в
@@ -349,6 +349,95 @@ test('(доработки 10.12.2026, блок 1, пункт 4, сценарий
       expect.arrayContaining(['bulk', 'feeFromStart', 'feeDebt']),
     );
     expect(added[0]!.reason).toBe('договор подписан');
+  });
+});
+
+test('(доработки 19.12.2026, П1, сценарий приёмки) массовое «Месяц без обслуживания»: на шаге проверки у строки контрагента — «удалится отчётов: 1» с галочкой «Удалить уже созданные отчёты без движения» и «Не требуется»: 1 без неё; после «Применить» в истории каждого те же числа', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const origin = await asOwner(request, baseURL);
+  const word = uniqueWord('Безобсл');
+  const month = previousMonth();
+  // Соцфонд с прошлого месяца: его отчёт прошлого месяца — «К сдаче» без движения, удалить можно.
+  const cps: { id: string; name: string }[] = [];
+  for (const name of [`ОсОО «${word} один»`, `ОсОО «${word} два»`]) {
+    const { id } = await newContractor(request, origin, { name });
+    await assign(request, origin, {
+      contractorId: id,
+      reportTypeCode: 'soc',
+      fromMonth: `${month}-01`,
+    });
+    cps.push({ id, name });
+  }
+
+  await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+  const texts = await dictionary(page.request);
+  await page.goto('/app/cps/all');
+  const row = (id: string) => page.locator(`[data-grid] [data-id="${id}"]`);
+  const searched = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === '/api/contractors' && url.searchParams.get('q') === word;
+  });
+  await (await openSearch(page)).fill(word);
+  expect((await searched).status()).toBe(200);
+  for (const cp of cps) await expect(row(cp.id)).toBeVisible();
+  await phoneSelectMode(page);
+  for (const cp of cps) {
+    await row(cp.id)
+      .getByRole('checkbox', { name: /Выбрать/ })
+      .check();
+  }
+  await page
+    .locator('[data-grid-bulk]')
+    .getByRole('button', { name: texts['cp.bulk.params']! })
+    .click();
+  const dialog = page.getByRole('dialog', { name: fill(texts['cp.params.title.few']!, { n: 2 }) });
+  const rows = dialog.locator('[data-cp-params-rows]');
+  const del = dialog.locator('[data-cp-params-off-del]').getByRole('checkbox');
+  // Сколько раз текст виден в строках шага проверки (innerText — без скрытого).
+  const seen = (text: string) =>
+    expect.poll(async () => (await rows.innerText()).split(text).length - 1);
+  const dropText = fill(texts['cp.params.row.off_del']!, { n: 1 });
+  const naText = fill(texts['cp.params.row.off_na']!, { n: 1 });
+
+  await test.step('с «Удалить уже созданные отчёты без движения» — у каждой строки «удалится отчётов: 1»', async () => {
+    await dialog.locator('[data-cp-params="off"]').selectOption('on');
+    await dialog.locator('[data-cp-params-off-month]').fill(month);
+    await expect(dialog.locator('[data-cp-params-off-rep]').getByRole('checkbox')).toBeChecked();
+    await del.check();
+    await dialog.locator('[data-cp-params-reason]').fill('не работали');
+    await dialog.locator('[data-cp-params-next]').click();
+    await expect(dialog.locator('[data-cp-params-plan]')).toBeVisible();
+    for (const cp of cps) await expect(rows).toContainText(cp.name);
+    await seen(dropText).toBe(2);
+    await expect(rows).not.toContainText(naText);
+  });
+
+  await test.step('без неё — «Не требуется»: 1; снова с ней — «Применить»', async () => {
+    await dialog.locator('[data-cp-params-back]').click();
+    await del.uncheck();
+    await dialog.locator('[data-cp-params-next]').click();
+    await seen(naText).toBe(2);
+    await expect(rows).not.toContainText(dropText);
+    await dialog.locator('[data-cp-params-back]').click();
+    await del.check();
+    await dialog.locator('[data-cp-params-next]').click();
+    await seen(dropText).toBe(2);
+    await pressApply(page, dialog.locator('[data-cp-params-apply]'));
+    await expect(dialog).toBeHidden();
+  });
+
+  await test.step('в истории каждого — «Месяц без обслуживания»: удалён 1 отчёт, «Не требуется» — 0', async () => {
+    for (const cp of cps) {
+      const res = await request.get(`/api/contractors/${cp.id}/history`, { maxRetries: 2 });
+      expect(res.status()).toBe(200);
+      const feeOff = ((await res.json()) as { items: HistoryEntry[] }).items
+        .flatMap((e) => e.changes)
+        .find((c) => c.field === 'feeOff');
+      expect(feeOff?.to).toMatchObject({ deleted: 1, notRequired: 0 });
+    }
   });
 });
 

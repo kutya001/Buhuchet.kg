@@ -10,11 +10,13 @@ import {
   maintenanceUntil,
   recordJobOutcome,
   setJobAlert,
+  type JobState,
 } from '@buhuchet/db';
 import { formatMomentRu } from '@buhuchet/domain';
 import type { CronTickResponse } from '@buhuchet/shared';
 import type { JobContext, Job } from '../deps';
 import { alertTexts, jobTitle, sendPlatformAlert } from './alerts';
+import { DB_OUTAGE_JOB, dbOutageAfterTick, dbOutageOpen, isDbUnavailable } from './db-outage';
 
 /*
  * Запуск задач по расписанию (ревью безопасности Р-9 А и Р-8 А, docs/decisions.md п. О-30).
@@ -28,6 +30,10 @@ import { alertTexts, jobTitle, sendPlatformAlert } from './alerts';
  *   «снова выполняется». Задача, у которой прошёл слот с окном догоняния и запасом 15 минут, а запуска не
  *   было, — оповещение «не запускались дольше положенного» (одно на все такие задачи).
  * - Ошибка задачи — ещё и в Sentry, если задан `SENTRY_DSN`.
+ * - База не ответила (доработки 19.12.2026, П3; db-outage.ts): ошибка занятия слота или записи итога одной
+ *   задачи — в журнал сайта, остальные задачи запуска идут дальше; несделанное слот доделает повтором или
+ *   следующим запуском. Сообщение о сбое — одно на весь сбой и одно «снова отвечает»; сообщений задач
+ *   («не выполняется», «не запускались») о том же сбое нет, неудачи подряд задачи от ошибок базы не растут.
  */
 
 /** Текст ошибки попытки в журнале запусков — не длиннее стольких знаков. */
@@ -60,25 +66,39 @@ export async function runDueJobs(ctx: JobContext, jobs: readonly Job[]): Promise
     return result;
   }
   const names = new Set(jobs.map((j) => j.name));
+  // Сбой базы в начале запуска (П3): пока сообщение о нём открыто, сообщений задач о том же сбое нет.
+  const tick: Tick = { before: undefined, open: false, down: false, up: false };
+  await watch(ctx, 'outage', async () => {
+    tick.before = (await jobStates(ctx.db)).get(DB_OUTAGE_JOB);
+    tick.open = dbOutageOpen(tick.before);
+  });
   // До занятия слотов: зависшие попытки становятся неудачными (их слот можно повторить), а пропуск
   // виден по прошлым запускам — после занятия слота этого запуска он бы уже не был виден.
-  await watch(ctx, 'hung', () => settleHungRuns(ctx, names, now));
-  await watch(ctx, 'missed', () => alertMissedJobs(ctx, jobs, now));
+  await watch(ctx, 'hung', () => settleHungRuns(ctx, names, now, tick));
+  if (!tick.open) await watch(ctx, 'missed', () => alertMissedJobs(ctx, jobs, now));
   for (const { job, slot } of dueJobs(jobs, now)) {
-    const attempt = await claimJobSlot(ctx.db, {
-      job: job.name,
-      slot,
-      // Момент занятия, а не начала вызова: задачи вызова идут друг за другом, зависание считается
-      // от начала своей попытки.
-      now: ctx.clock.now(),
-      maxAttempts: JOB_MAX_ATTEMPTS,
-      retryDelaysMinutes: JOB_RETRY_DELAYS_MINUTES,
-    });
+    let attempt: number | null;
+    try {
+      attempt = await claimJobSlot(ctx.db, {
+        job: job.name,
+        slot,
+        // Момент занятия, а не начала вызова: задачи вызова идут друг за другом, зависание считается
+        // от начала своей попытки.
+        now: ctx.clock.now(),
+        maxAttempts: JOB_MAX_ATTEMPTS,
+        retryDelaysMinutes: JOB_RETRY_DELAYS_MINUTES,
+      });
+    } catch (e) {
+      // Слот не занят — задача не запускалась: его доделает следующий запуск в окне догоняния.
+      noteDbError(ctx, tick, e, { job: job.name, slot: slot.toISOString(), step: 'claim' });
+      continue;
+    }
     if (attempt === null) {
       result.skipped.push(job.name);
       continue;
     }
     let error: string | null = null;
+    let dbError = false;
     let done: number | null = null;
     const started = Date.now();
     try {
@@ -93,24 +113,60 @@ export async function runDueJobs(ctx: JobContext, jobs: readonly Job[]): Promise
       // Журнал задач виден из любой организации и показан в Админке → «Запуски»: без значений
       // параметров запроса к базе, без токена бота и не длиннее предела.
       error = shownErrorMessage(e, RUN_ERROR_MAX);
+      dbError = isDbUnavailable(e);
       ctx.logger.error(
         { job: job.name, slot: slot.toISOString(), attempt, err: e },
         'задача по расписанию упала',
       );
       await ctx.errors?.capture(e, { job: job.name, slot: slot.toISOString(), attempt });
     }
-    const recorded = await finishJobRun(ctx.db, {
-      job: job.name,
-      slot,
-      attempt,
-      now: ctx.clock.now(),
-      error,
-      done,
-    });
-    if (recorded) await watch(ctx, job.name, () => afterAttempt(ctx, job.name, error));
+    if (dbError) tick.down = true;
+    else if (error === null) tick.up = true;
+    let recorded = false;
+    try {
+      recorded = await finishJobRun(ctx.db, {
+        job: job.name,
+        slot,
+        attempt,
+        now: ctx.clock.now(),
+        error,
+        done,
+      });
+    } catch (e) {
+      // Итог не записан: попытка остаётся начатой и через `JOB_HANG_MINUTES` станет неудачной — слот повторится
+      // (задачи безопасны при повторе).
+      noteDbError(ctx, tick, e, { job: job.name, slot: slot.toISOString(), step: 'finish' });
+    }
+    if (recorded) {
+      await watch(ctx, job.name, () => afterAttempt(ctx, job.name, error, dbError || tick.open));
+    }
     result.ran.push({ job: job.name, slot: slot.toISOString(), ok: error === null });
   }
+  await watch(ctx, 'outage', () => dbOutageAfterTick(ctx, tick));
   return result;
+}
+
+/** Сбой базы в этом запуске расписания (П3): что было в начале и что увидели задачи. */
+interface Tick {
+  before: JobState | undefined;
+  /** Сообщение о сбое базы открыто с прошлых запусков. */
+  open: boolean;
+  /** База не ответила хоть одной задаче, занятию слота или записи итога. */
+  down: boolean;
+  /** Хоть одна задача выполнилась без ошибки. */
+  up: boolean;
+}
+
+/** Ошибка занятия слота или записи итога: в журнал и Sentry; ошибка базы — в сбой запуска. */
+function noteDbError(
+  ctx: JobContext,
+  tick: Tick,
+  err: unknown,
+  where: { job: string; slot: string; step: 'claim' | 'finish' },
+) {
+  if (isDbUnavailable(err)) tick.down = true;
+  ctx.logger.error({ ...where, err }, 'задача по расписанию: база не ответила на служебную запись');
+  void ctx.errors?.capture(err, where);
 }
 
 /** Слежение не должно мешать задачам: его ошибка — только в журнал (и в Sentry). */
@@ -124,7 +180,12 @@ async function watch(ctx: JobContext, what: string, fn: () => Promise<void>): Pr
 }
 
 /** Зависшие попытки — неудачные: засчитываются в неудачи подряд своей задачи. */
-async function settleHungRuns(ctx: JobContext, names: ReadonlySet<string>, now: Date) {
+async function settleHungRuns(
+  ctx: JobContext,
+  names: ReadonlySet<string>,
+  now: Date,
+  tick: Pick<Tick, 'open'>,
+) {
   const startedBefore = new Date(now.getTime() - JOB_HANG_MINUTES * MINUTE);
   if (!(await hasHungJobRuns(ctx.db, startedBefore))) return;
   // Текст ошибки — словарь (журнал запусков и «Последняя ошибка» в оповещении).
@@ -140,13 +201,18 @@ async function settleHungRuns(ctx: JobContext, names: ReadonlySet<string>, now: 
       'задача по расписанию зависла',
     );
     if (names.has(run.job) && run.startedAt.getTime() > recent) {
-      await afterAttempt(ctx, run.job, error);
+      await afterAttempt(ctx, run.job, error, tick.open);
     }
   }
 }
 
-/** Итог попытки — в состояние задачи; при нужде — оповещение. */
-async function afterAttempt(ctx: JobContext, name: string, error: string | null) {
+/**
+ * Итог попытки — в состояние задачи; при нужде — оповещение. `outage` — неудача из-за сбоя базы или во время
+ * открытого сообщения о нём (П3): в неудачи подряд задачи она не идёт и сообщения задачи не даёт — о сбое
+ * сообщает одно сообщение `dbOutageAfterTick`; ошибка попытки уже в журнале запусков.
+ */
+async function afterAttempt(ctx: JobContext, name: string, error: string | null, outage = false) {
+  if (error !== null && outage) return;
   const state = await recordJobOutcome(ctx.db, { job: name, now: ctx.clock.now(), error });
   if (error === null) {
     if (state.alert !== 'failing') return;

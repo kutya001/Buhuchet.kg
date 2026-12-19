@@ -377,6 +377,8 @@ describe.skipIf(!databaseAvailable())('справочники платформы
             code: reportTypes.code,
             at: reportTypes.gnsCheckedAt,
             by: reportTypes.gnsCheckedBy,
+            // «По сроку в днях» (П6 пакета 19.12): наполнение пишет, списки читают с этапа 1 (п. О-195).
+            perDays: reportTypes.perDays,
           })
           .from(reportTypes)
       ).map((x) => [x.code, x]),
@@ -406,6 +408,7 @@ describe.skipIf(!databaseAvailable())('справочники платформы
         ...(r.eventLabel && { evLabel: r.eventLabel }),
         ...(r.periodPerAssignment && { perAssign: true }),
         ...(r.byPlace && { byPlace: r.byPlace }),
+        ...(checked.get(r.code)?.perDays && { perDays: true }),
         act: r.act,
         pays: r.payments.map((p) => ({ n: p.name, to: organs.get(p.authority), kbk: p.kbk })),
         kind: r.kind,

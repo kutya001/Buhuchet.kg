@@ -19,7 +19,9 @@ const TG_FIND_MAX=5,TG_FIND_MIN=2,TG_FIND_Q_MAX=60;
 // Команда: код, шаблон подписи, подпись по умолчанию, команда меню Telegram, право
 const TG_CMDS=[['today','tgCmdToday','Сегодня','/today','repView'],['week','tgCmdWeek','Неделя','/week','repView'],['over','tgCmdOver','Просрочено','/overdue','repView'],['find','tgCmdFind','Найти контрагента','/find','cpView'],
   // Виджет «Мои отчёты на неделю» (задача Т9, tg-widget.js)
-  ['widget','tgCmdWidget','Мои на неделю','/myweek','repView']];
+  ['widget','tgCmdWidget','Мои на неделю','/myweek','repView'],
+  // «Мои подключения» (доработки 19.12.2026, П8): все привязки этого Telegram, права не нужны
+  ['links','tgCmdLinks','Мои подключения','/links',null]];
 const tgCmdLabel=c=>tgBtnT(c[1],c[2]);
 // Строка кнопок меню под перепиской (в Telegram — кнопки под полем ввода)
 const tgcMenuHtml=()=>`<div class="tgc-menu" role="group" aria-label="Меню команд бота">${TG_CMDS.map(c=>`<button type="button" class="tgc-k" data-tgc-cmd="${c[0]}" title="${c[3]}">${esc(tgCmdLabel(c))}</button>`).join('')}</div>`;
@@ -77,6 +79,7 @@ tgAct('cpCard',{perm:'cpView',scope:(u,id)=>visCps().some(c=>c.id===+id),run:(u,
 function tgCmd(u,chat,id){const c=TG_CMDS.find(x=>x[0]===id);if(!c)return;const at=bishkekNow().hm,say=t=>chat.list.push({t,at});
   chat.list.push({me:true,t:tgCmdLabel(c),at});
   if(!u||!u.tg)return say(tplFill('tgStart',{}));
+  if(id==='links')return chat.list.push(tgLinksMsg(tgKeyOf(u),at));
   if(u.active===false||u.id==='admin'||!feat('telegram')||!can(c[4]))return say(tplFill('tgActNoRight',{}));
   if(id==='widget')return tgWidgetCmd(u,chat,at);
   if(id!=='find')return chat.list.push({today:tgTodayMsg,week:tgWeekDaysMsg,over:tgOverMsg}[id](at));
