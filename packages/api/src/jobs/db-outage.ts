@@ -17,6 +17,7 @@ import { alertTexts, sendPlatformAlert, type AlertTexts } from './alerts';
 
 /** Имя строки состояния сбоя базы в `scheduler_jobs`. */
 export const DB_OUTAGE_JOB = 'system.db';
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-194 — сообщение о сбое не сразу, а после 3 запусков подряд.
 /** Запусков расписания подряд с ошибкой базы, после которых уходит сообщение о сбое (каждую минуту — ~3 минуты). */
 export const DB_OUTAGE_TICKS = 3;
 

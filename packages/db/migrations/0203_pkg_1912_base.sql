@@ -83,6 +83,7 @@ UPDATE app.platform_dict_specs SET columns = array_append(columns, 'bik_code')
 -- столбца по умолчанию — код прежнего выпуска не знает нового столбца и не обнуляет его. Остальное — как в 0043:
 -- код от сервера, действующее, в конце порядка, «Создал» и «Изменил» — администратор из контекста. Отвечает
 -- версией; пусто — справочника нет в перечне или в контексте не администратор платформы.
+-- ОТКЛОНЕНИЕ: docs/deviations.md#О-194 — непереданное поле не затирается (при добавлении — значение по умолчанию).
 CREATE OR REPLACE FUNCTION app.admin_dict_insert(p_dict text, p_code text, p_row jsonb)
   RETURNS integer
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
