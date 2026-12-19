@@ -122,4 +122,34 @@ test.describe('Доработки 19.12.2026, П11: документ заявк�
     expect(((await link.json()) as { url: string }).url).toMatch(/^https?:\/\//);
     await tab.close();
   });
+
+  test('(доработки 19.12.2026, П11) файл .jpg, внутри которого не изображение, — «Только PDF или фото»; шестое фото к одному документу — «Не больше 5 фото»', async ({
+    page,
+    browser,
+  }) => {
+    const t = await dictionary(page.request);
+    const guest = await browser.newContext();
+    const landing = await guest.newPage();
+    await landing.setExtraHTTPHeaders({ 'x-forwarded-for': guestIp() });
+    await landing.goto('/#lead');
+    const form = landing.locator('#lp-lead form');
+    await form
+      .getByRole('group', { name: t['land.f.form']! })
+      .getByRole('button', { name: t['land.f.form.ip']! })
+      .click();
+    const doc = form.getByLabel(t['land.f.doc.gns']!);
+
+    // Вид файла узнаётся по первым байтам, а не по расширению.
+    await doc.setInputFiles({
+      name: 'svidetelstvo.jpg',
+      mimeType: 'image/jpeg',
+      buffer: Buffer.from('не изображение, а текст'),
+    });
+    await expect(form.getByText(t['land.e.pdf']!)).toBeVisible();
+
+    await doc.setInputFiles([1, 2, 3, 4, 5, 6].map((n) => jpg(`страница-${n}.jpg`)));
+    await expect(form.getByText(t['land.e.photo5']!)).toBeVisible();
+    await expect(form.getByText(t['land.e.pdf']!)).toHaveCount(0);
+    await guest.close();
+  });
 });

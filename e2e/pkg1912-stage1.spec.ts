@@ -223,6 +223,41 @@ test.describe('Доработки 19.12.2026, этап 1', () => {
     const card = page.getByRole('dialog').filter({ has: page.locator('[data-cp-card]') });
     await expect(card.getByTestId('cp-regime-warn')).toHaveText(text);
   });
+
+  test('П10: ИП на едином налоге 0 % с основанием «Экспорт в ЕАЭС» — предупреждение есть; на ставке 0,5 % с тем же основанием — нет', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = await asOwner(page.request, baseURL);
+    const exporter = async (rate: string) => {
+      const name = `ИП ${uniqueWord('Экспорт')}`;
+      // 62.01.0 — без вопроса о праве на единый налог (как e2e/law-links.spec.ts).
+      const cp = await newIp(page.request, origin, {
+        name,
+        regimeCode: 'РЕЖ-03',
+        gked: '62.01.0',
+        bases: ['exportEAEU'],
+      });
+      await assign(page.request, origin, {
+        contractorId: cp.id,
+        reportTypeCode: 'enq',
+        enRates: [{ code: rate, variant: null }],
+      });
+      return cp;
+    };
+    const zero = await exporter('ЕНС-15');
+    const half = await exporter('ЕНС-01');
+
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    const card = page.getByRole('dialog').filter({ has: page.locator('[data-cp-card]') });
+    await page.goto(`/app/cps/all?contractor=${zero.id}`);
+    await expect(card.getByTestId('cp-regime-warn')).toHaveText(
+      /^Режим «.+ 0 %» не подходит экспортёру \(ст\. 423 ч\. 1 п\. 1 «а» и ч\. 8 НК\)\. Проверьте режим или основание$/,
+    );
+    await page.goto(`/app/cps/all?contractor=${half.id}`);
+    await expect(card.locator('[data-cp-card]')).toBeVisible();
+    await expect(card.getByTestId('cp-regime-warn')).toHaveCount(0);
+  });
 });
 
 // П8. Telegram с несколькими привязками (ТЗ, блок П8 и пункты приемки 8–10 раздела). Свой сотрудник, свой
