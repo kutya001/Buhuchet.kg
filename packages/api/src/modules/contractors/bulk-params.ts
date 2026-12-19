@@ -5,12 +5,14 @@ import {
   bulkParamContractors,
   employeeActive,
   FeeRefusedError,
+  feeOffReportSplit,
   orgMenuSettings,
   releaseRateLimit,
   takeRateLimit,
   withOrgContext,
   type BulkParamContractor,
   type RateLimit,
+  type Tx,
 } from '@buhuchet/db';
 import {
   CONTRACTOR_MESSAGES,
@@ -234,7 +236,7 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
             }
             return out;
           }),
-          ...feeSummary(cs, ids, plan, values, today, feeSeen),
+          ...(await withOffSplit(tx, feeSummary(cs, ids, plan, values, today, feeSeen), cs, values)),
         };
         const seen = planCheck(preview);
         // Данные изменились после шага проверки — ничего не пишем, шаг заново (ТЗ 10.12.2026, блок 4, п. 3).
@@ -312,6 +314,35 @@ export const CONTRACTOR_TEXTS = {
   start_future: 'Дата не может быть позже сегодняшней',
   start_year: 'Проверьте год',
 } as const;
+
+/**
+ * У строк «Месяц без обслуживания» — сколько отчётов месяца удалится и сколько получат «Не требуется» (доработки
+ * 19.12.2026, П1, долг docs/deviations.md п. О-191; прототип v209 `cpFeeDefs.off.txt`): только при отметке месяца с
+ * галочкой «Не создавать отчёты за этот месяц»; у разового контрагента отчёты месяца не трогаются — нули. Число — без
+ * названий отчётов: его видит каждый, кому доступен параметр (как «Не требуется: N» в окне одного контрагента).
+ */
+async function withOffSplit<T extends { rows: CpBulkParamsResult['rows'] }>(
+  tx: Tx,
+  summary: T,
+  cs: readonly BulkParamContractor[],
+  values: CpParamValues,
+): Promise<T> {
+  const off = values.off;
+  if (!off?.on || off.reports === false) return summary;
+  const byId = new Map(cs.map((x) => [x.id, x]));
+  const rows: CpBulkParamsResult['rows'] = [];
+  for (const row of summary.rows) {
+    if (!row.params.includes('off')) {
+      rows.push(row);
+      continue;
+    }
+    const split = byId.get(row.id)?.fee?.oneOff
+      ? { drop: 0, na: 0 }
+      : await feeOffReportSplit(tx, row.id, off.month, off.drop === true);
+    rows.push({ ...row, off: split });
+  }
+  return { ...summary, rows };
+}
 
 /** Строк «По контрагентам» в ответе — не больше (прототип `rowsM.slice(0, 200)`). */
 export const CP_PARAMS_ROWS_MAX = 200;

@@ -281,6 +281,23 @@ describe.skipIf(!databaseAvailable())(
       const dropped = await withSoc();
       const kept = await withSoc();
       expect(await socSep(dropped)).toEqual([{ status: 'todo' }]);
+      // «Что изменится»: у строки контрагента — сколько отчётов удалится и сколько получат «Не требуется»
+      // (доработки 19.12.2026, П1, долг О-191; прототип v209 `feeOffSplit`); «Не создавать» снята — числа нет.
+      const split = async (off: Record<string, unknown>) =>
+        (
+          await ok(
+            await post(owner, {
+              ids: [dropped],
+              values: { off: { month: '2026-09', on: true, ...off } },
+              reason: 'Не работал',
+              apply: false,
+            }),
+          )
+        ).rows[0]?.off;
+      expect(await split({ reports: true, drop: true })).toEqual({ drop: 1, na: 0 });
+      expect(await split({ reports: true, drop: false })).toEqual({ drop: 0, na: 1 });
+      expect(await split({ reports: false })).toBeUndefined();
+      expect(await socSep(dropped)).toEqual([{ status: 'todo' }]);
       await ok(
         await post(owner, {
           ids: [dropped],
