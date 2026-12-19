@@ -4,7 +4,13 @@ import {
   LEAD_DOCS_BY_FORM,
   LEAD_DOCS_KEEP_DAYS,
   LEAD_DOCS_KEEP_REJECTED_DAYS,
+  LEAD_DOC_FORMAT_TYPES,
+  LEAD_DOC_MAX_BYTES,
   leadApproveRefusal,
+  leadDocFormat,
+  leadDocFormatOfType,
+  leadDocsManual,
+  leadDocsProblem,
   leadDocStoredName,
   leadDocsMissing,
   leadDocValues,
@@ -155,5 +161,75 @@ describe('leadDocStoredName — имя документа заявки, под �
     ]) {
       expect(leadDocStoredName(name), JSON.stringify(name)).toBeNull();
     }
+  });
+});
+
+describe('фото в заявке (доработки 19.12.2026, П11; прототип v211 ldKind, ldDocErr)', () => {
+  const bytes = (...xs: (number | string)[]) =>
+    new Uint8Array(
+      xs.flatMap((x) => (typeof x === 'string' ? [...x].map((c) => c.charCodeAt(0)) : [x])),
+    );
+
+  it('вид файла — по первым байтам, а не по имени', () => {
+    expect(leadDocFormat(bytes('%PDF-1.7\n'))).toBe('pdf');
+    expect(leadDocFormat(bytes(0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 'JFIF'))).toBe('jpg');
+    expect(leadDocFormat(bytes(0x89, 'PNG', 0x0d, 0x0a, 0x1a, 0x0a))).toBe('png');
+    expect(leadDocFormat(bytes('RIFF', 0, 0, 0, 0, 'WEBPVP8 '))).toBe('webp');
+    for (const brand of ['heic', 'heix', 'hevc', 'heim', 'heis', 'mif1', 'msf1']) {
+      expect(leadDocFormat(bytes(0, 0, 0, 0x18, 'ftyp', brand, 0, 0, 0, 0)), brand).toBe('heic');
+    }
+    expect(leadDocFormat(bytes(0, 0, 0, 0x18, 'ftyp', 'isom'))).toBeNull();
+    expect(leadDocFormat(bytes('RIFF', 0, 0, 0, 0, 'WAVE'))).toBeNull();
+    expect(leadDocFormat(bytes('GIF89a'))).toBeNull();
+    expect(leadDocFormat(bytes('MZ', 0x90, 0))).toBeNull();
+    expect(leadDocFormat(bytes('%PD'))).toBeNull();
+    expect(leadDocFormat(new Uint8Array())).toBeNull();
+  });
+
+  it('тип содержимого по виду и обратно', () => {
+    expect(LEAD_DOC_FORMAT_TYPES.jpg).toBe('image/jpeg');
+    expect(leadDocFormatOfType('image/heic')).toBe('heic');
+    expect(leadDocFormatOfType('application/pdf')).toBe('pdf');
+    expect(leadDocFormatOfType('image/gif')).toBeNull();
+  });
+
+  it('ошибки выбора по порядку прототипа: размер, вид, PDF с другими, больше 5 фото', () => {
+    const jpg = { size: 1000, format: 'jpg' as const };
+    const pdf = { size: 1000, format: 'pdf' as const };
+    expect(leadDocsProblem([pdf])).toBeNull();
+    expect(leadDocsProblem([jpg, jpg, jpg, jpg, jpg])).toBeNull();
+    expect(leadDocsProblem([jpg, { size: LEAD_DOC_MAX_BYTES + 1, format: 'jpg' }])).toBe(
+      'land.e.big',
+    );
+    expect(leadDocsProblem([{ size: LEAD_DOC_MAX_BYTES + 1, format: null }])).toBe('land.e.big');
+    expect(leadDocsProblem([jpg, { size: 10, format: null }])).toBe('land.e.pdf');
+    expect(leadDocsProblem([pdf, jpg])).toBe('land.e.mix');
+    expect(leadDocsProblem([pdf, pdf])).toBe('land.e.mix');
+    expect(leadDocsProblem([jpg, jpg, jpg, jpg, jpg, jpg])).toBe('land.e.photo5');
+    expect(leadDocsProblem([pdf, jpg, jpg, jpg, jpg, jpg])).toBe('land.e.mix');
+  });
+
+  it('поля вручную: есть фото или ни один документ не распознан', () => {
+    const pdf = (doc: unknown) => ({ contentType: 'application/pdf', doc });
+    expect(leadDocsManual([pdf({ kind: 'ipsv' })])).toBe(false);
+    expect(leadDocsManual([pdf({ kind: 'vyp' }), pdf(null)])).toBe(false);
+    expect(leadDocsManual([pdf(null)])).toBe(true);
+    expect(leadDocsManual([pdf({ kind: 'vyp' }), { contentType: 'image/jpeg', doc: null }])).toBe(
+      true,
+    );
+    expect(leadDocsManual([])).toBe(true);
+  });
+
+  it('имя фото — с окончанием своего вида', () => {
+    expect(leadDocStoredName('IMG_0001.JPG', 'jpg')).toBe('IMG_0001.JPG');
+    expect(leadDocStoredName('выписка.jpeg', 'jpg')).toBe('выписка.jpeg');
+    expect(leadDocStoredName('IMG_0001', 'jpg')).toBe('IMG_0001.jpg');
+    expect(leadDocStoredName('скан.pdf', 'png')).toBe('скан.pdf.png');
+    expect(leadDocStoredName('фото.heif', 'heic')).toBe('фото.heif');
+    expect(leadDocStoredName('фото.bat', 'webp')).toBe('фото.bat.webp');
+    expect(leadDocStoredName('фото\u202Egpj.bat', 'jpg')).toBeNull();
+    const long = leadDocStoredName('я'.repeat(255), 'webp');
+    expect(long).toHaveLength(255);
+    expect(long!.endsWith('я.webp')).toBe(true);
   });
 });

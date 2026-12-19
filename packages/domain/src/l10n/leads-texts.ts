@@ -161,6 +161,8 @@ export const LEADS_TEXTS = {
   'leads.docs.tg': { ru: 'Telegram заявителя', section: S },
   'leads.docs.files': { ru: 'Документы', section: S },
   'leads.docs.open': { ru: 'Открыть', section: S },
+  // Доработки 19.12.2026, П11: документ фотографией («Свидетельство ГНС · фото · 1,2 МБ», прототип v211).
+  'leads.docs.photo': { ru: 'фото', section: S },
   'leads.docs.gone_at': { ru: 'Файлы заявки удалены {date}: срок хранения истёк.', section: S },
   'leads.docs.to_org': {
     ru: 'Файлы переданы в «Файловый менеджер» организации «{name}» с источником «Заявка на подключение».',

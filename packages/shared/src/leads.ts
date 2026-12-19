@@ -2,6 +2,7 @@ import {
   LEAD_ADDRESS_MAX,
   LEAD_ADMIN_NOTE_MAX,
   LEAD_APPROVE_REFUSALS,
+  LEAD_DOC_FORMATS,
   LEAD_DOC_KINDS,
   LEAD_DOC_MAX_BYTES,
   LEAD_DOCS_FOUND,
@@ -10,6 +11,7 @@ import {
   LEAD_FIRM_MAX,
   LEAD_NAME_MAX,
   LEAD_NOTE_MAX,
+  LEAD_PHOTO_MAX,
   LEAD_REASON_MAX,
   LEAD_SIZE_MAX,
   LEAD_STATUSES,
@@ -105,14 +107,19 @@ export const LeadStatusCode = z.enum(LEAD_STATUSES);
 export const LeadDocKindCode = z.enum(LEAD_DOC_KINDS);
 
 /**
- * Документ формы с лендинга (прототип v114 ldDocsBind): вид, имя и размер — PDF до 20 МБ. `draft` —
- * черновик документов этой формы (null — первый документ): номер знает только браузер заявителя.
+ * Файл документа формы с лендинга (прототип v114 ldDocsBind; v211 — фото, П11): вид документа, имя и
+ * размер — до 20 МБ. `draft` — черновик документов этой формы (null — первый документ): номер знает только
+ * браузер заявителя. `format` — вид файла, который узнал браузер по первым байтам (PDF или фото; сервер
+ * сверяет его с файлом в хранилище), `part` — номер файла в выборе: 1 — первый (заменяет прежние файлы
+ * документа), 2–5 — следующие фото того же выбора. Без них — PDF и 1 (прежняя форма).
  */
 export const LeadUploadStart = z.strictObject({
   draft: Uuid.nullable(),
   kind: LeadDocKindCode,
   name: z.string().trim().min(1).max(255).refine(oneLine),
   size: z.number().int().min(1).max(LEAD_DOC_MAX_BYTES, message('land.e.big')),
+  format: z.enum(LEAD_DOC_FORMATS, message('land.e.pdf')).default('pdf'),
+  part: z.number().int().min(1).max(LEAD_PHOTO_MAX, message('land.e.photo5')).default(1),
 });
 export type LeadUploadStart = z.infer<typeof LeadUploadStart>;
 
@@ -145,7 +152,10 @@ export const LeadDocsRead = z.object({
     head: z.string(),
     address: z.string(),
   }),
-  docs: z.array(z.object({ id: Uuid, kind: LeadDocKindCode, name: z.string() })),
+  /** Файлы черновика: у фото — `photo` (из фото поля сами не заполняются, П11). */
+  docs: z.array(
+    z.object({ id: Uuid, kind: LeadDocKindCode, name: z.string(), photo: z.boolean() }),
+  ),
 });
 export type LeadDocsRead = z.infer<typeof LeadDocsRead>;
 
@@ -208,12 +218,14 @@ export const AdminLeadEvent = z.object({
 });
 export type AdminLeadEvent = z.infer<typeof AdminLeadEvent>;
 
-/** Документ заявки в окне заявки (прототип v114 ldCardBox): вид, имя, размер. */
+/** Документ заявки в окне заявки (прототип v114 ldCardBox; v211 — фото): вид, имя, размер. */
 export const AdminLeadDoc = z.object({
   id: Uuid,
   kind: LeadDocKindCode,
   name: z.string(),
   size: z.number().int().nonnegative(),
+  /** Фото, а не PDF (П11): значок картинки и «· фото». */
+  photo: z.boolean(),
   /** Файл ещё переносится в хранилище (не открыть). */
   pending: z.boolean(),
 });

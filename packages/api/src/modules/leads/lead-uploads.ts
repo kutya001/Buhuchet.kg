@@ -7,6 +7,7 @@ import {
   leadRdForms,
   leadUploadKey,
   leadUploadOf,
+  LeadUploadRefused,
   markLeadUploadRead,
   releaseRateLimit,
   startLeadUpload,
@@ -15,7 +16,8 @@ import {
 } from '@buhuchet/db';
 import {
   FILE_UPLOAD_LINK_SECONDS,
-  LEAD_DOC_CONTENT_TYPE,
+  LEAD_DOC_FORMAT_TYPES,
+  LEAD_DOC_MAGIC_BYTES,
   LEAD_DOC_MAX_BYTES,
   LEAD_READ_ALL_LIMIT,
   LEAD_READ_LIMIT,
@@ -24,10 +26,13 @@ import {
   LEAD_UPLOAD_ALL_LIMIT,
   LEAD_UPLOAD_LIMIT,
   LEAD_UPLOAD_MESSAGES,
+  leadDocFormat,
+  leadDocFormatOfType,
   leadDocStoredName,
   leadDocValues,
   rdExtract,
   rdToCp,
+  type LeadDocFormat,
   type RdDoc,
 } from '@buhuchet/domain';
 import {
@@ -55,6 +60,11 @@ import { leadIpSubject } from './leads';
  * текстового слоя — поля пустые и заполняются вручную»). Черновик связывает документы одной формы до
  * отправки; номер черновика знает только браузер заявителя, через сутки черновик с файлами удаляет
  * задача по расписанию. Пределы — по адресу и на всю платформу.
+ *
+ * С 19.12.2026 (П11; прототип v211 ldKind, ldDocErr) документ можно приложить и фотографией: до 5 фото
+ * JPG, PNG, HEIC, WEBP на документ, каждое до 20 МБ. Браузер называет вид файла (по первым байтам),
+ * ссылка подписывается с этим типом, «прочитать» сверяет первые байты файла в хранилище с названным видом;
+ * фото не разбирается (поля заявитель вписывает сам) и общий предел разборов не тратит.
  */
 
 const error = { 'application/json': { schema: ApiError } };
@@ -88,7 +98,8 @@ export const LEAD_READ_ALL_RATE_LIMIT: RateLimit = {
 /** Оповещение администратору платформы о сработавшем общем пределе — не чаще раза в час. */
 const LEAD_LIMIT_ALERT_EVERY_SECONDS = 3600;
 
-const PDF_MAGIC = '%PDF-';
+/** Отказ по виду файла: не PDF и не фото или не тот вид, что назван (текст `land.e.pdf`). */
+const LEAD_DOC_TYPE_MESSAGE = 'Только PDF или фото (JPG, PNG, HEIC, WEBP)';
 
 let defaultReader: Promise<DocumentReader> | null = null;
 
@@ -133,10 +144,10 @@ async function leadLimitAlert(deps: ApiDeps): Promise<void> {
   }
 }
 
-/** Начало файла в хранилище — «%PDF-»: тип документа по содержимому. */
-export async function isStoredPdf(deps: ApiDeps, key: string): Promise<boolean> {
-  const head = await deps.storage.getRange(key, 0, PDF_MAGIC.length);
-  return !!head && Buffer.from(head).toString('latin1') === PDF_MAGIC;
+/** Вид файла в хранилище по первым байтам (PDF или фото, П11); не узнан или файла нет — null. */
+export async function storedDocFormat(deps: ApiDeps, key: string): Promise<LeadDocFormat | null> {
+  const head = await deps.storage.getRange(key, 0, LEAD_DOC_MAGIC_BYTES);
+  return head ? leadDocFormat(new Uint8Array(head)) : null;
 }
 
 export const leadUploadStartRoute = createRoute({
@@ -149,12 +160,18 @@ export const leadUploadStartRoute = createRoute({
   },
   responses: {
     201: {
-      description: 'Загрузка начата: куда и с какими заголовками положить PDF, черновик документов',
+      description:
+        'Загрузка начата: куда и с какими заголовками положить PDF или фото, черновик документов',
       content: { 'application/json': { schema: LeadUploadTicket } },
     },
     400: {
       description:
-        'Неверные данные: вид документа, имя, размер больше 20 МБ; имя со знаками смены направления письма, управляющими знаками или точкой в конце — «Только PDF»',
+        'Неверные данные: вид документа или файла, имя, размер больше 20 МБ, номер фото больше 5; имя со знаками смены направления письма, управляющими знаками или точкой в конце — «Только PDF или фото»; PDF вместе с фото одного документа — «Приложите один PDF или до 5 фото»',
+      content: error,
+    },
+    409: {
+      description:
+        'Следующее фото без первого файла этого выбора (черновик истёк): выбрать файлы заново',
       content: error,
     },
     429: { description: 'Слишком много загрузок с этого адреса за час', content: error },
@@ -162,10 +179,10 @@ export const leadUploadStartRoute = createRoute({
 });
 
 /**
- * Начать загрузку документа (прототип v114 ldDocsBind): строка черновика с видом, именем и размером
- * (новый файл того же вида заменяет прежний — прежний удаляется из хранилища) и подписанная ссылка с
- * этим размером и типом PDF. Имя хранится с «.pdf» на конце (`leadDocStoredName`): с ним документ
- * потом переходит в файлы организации.
+ * Начать загрузку файла документа (прототип v114 ldDocsBind; v211 — фото, П11): строка черновика с видом,
+ * именем, размером, типом и номером файла (первый файл выбора заменяет прежние файлы этого документа —
+ * они удаляются из хранилища) и подписанная ссылка с этим размером и типом. Имя хранится с окончанием
+ * своего вида на конце (`leadDocStoredName`): с ним документ потом переходит в файлы организации.
  */
 export function leadUploadStartHandler(
   deps: ApiDeps,
@@ -173,8 +190,9 @@ export function leadUploadStartHandler(
   return async (c) => {
     c.header('Cache-Control', 'no-store');
     const body = c.req.valid('json');
-    const name = leadDocStoredName(body.name);
-    if (!name) return apiFail(400, 'lead_doc_pdf', 'Только PDF');
+    const name = leadDocStoredName(body.name, body.format);
+    if (!name) return apiFail(400, 'lead_doc_pdf', LEAD_DOC_TYPE_MESSAGE);
+    const contentType = LEAD_DOC_FORMAT_TYPES[body.format];
     const slot = await takeRateLimit(deps.db, LEAD_UPLOAD_RATE_LIMIT, leadIpSubject(c, deps));
     if (!slot.ok) apiFail(429, 'lead_upload_limit', LEAD_UPLOAD_MESSAGES.lead_upload_limit);
     const all = await takeRateLimit(deps.db, LEAD_UPLOAD_ALL_RATE_LIMIT, 'all');
@@ -190,13 +208,22 @@ export function leadUploadStartHandler(
       name,
       size: body.size,
       now: deps.clock.now(),
+      contentType,
+      part: body.part,
+    }).catch((err: unknown) => {
+      if (!(err instanceof LeadUploadRefused)) throw err;
+      return err.reason === 'mix'
+        ? apiFail(400, 'lead_doc_mix', LEAD_UPLOAD_MESSAGES.lead_doc_mix)
+        : apiFail(409, 'lead_upload_missing', LEAD_UPLOAD_MESSAGES.lead_upload_missing);
     });
-    if (started.replaced) await removeLeadObjects(deps, [leadUploadKey(started.replaced)]);
+    if (started.replaced.length) {
+      await removeLeadObjects(deps, started.replaced.map(leadUploadKey));
+    }
     // Срок — по настоящим часам: подпись хранилища ставит их же, а не часы демо-стенда (FIXED_NOW).
     const expiresAt = new Date(Date.now() + FILE_UPLOAD_LINK_SECONDS * 1000).toISOString();
     const upload = await deps.storage.signedUploadUrl(leadUploadKey(id), {
       expiresInSeconds: FILE_UPLOAD_LINK_SECONDS,
-      contentType: LEAD_DOC_CONTENT_TYPE,
+      contentType,
       size: body.size,
     });
     return c.json(
@@ -226,7 +253,8 @@ export const leadUploadReadRoute = createRoute({
       content: { 'application/json': { schema: LeadDocsRead } },
     },
     400: {
-      description: 'Не PDF или файл больше 20 МБ («Только PDF», «Файл больше 20 МБ»)',
+      description:
+        'Не PDF и не фото или не того вида, что назван при загрузке, файл больше 20 МБ («Только PDF или фото…», «Файл больше 20 МБ»)',
       content: error,
     },
     404: { description: 'Нет такой загрузки в этом черновике', content: error },
@@ -243,9 +271,10 @@ export const leadUploadReadRoute = createRoute({
 const docOf = (doc: RdDoc): RdDoc => ({ ...doc, text: '' });
 
 /**
- * Прочитать документ (прототип v114 ldDocErr, ldParse): файл в хранилище — заявленного размера и PDF по
- * содержимому, иначе строка и файл убираются («Только PDF», «Файл больше 20 МБ»); текст разбирается, а
- * итог считается по всем проверенным документам черновика — как у прототипа после каждого выбора файла.
+ * Прочитать файл документа (прототип v114 ldDocErr, ldParse; v211 — фото): файл в хранилище —
+ * заявленного размера и того вида, что назван при загрузке (PDF или фото), иначе строка и файл убираются
+ * («Только PDF или фото…», «Файл больше 20 МБ»); текст PDF разбирается, а итог считается по всем
+ * проверенным документам черновика — как у прототипа после каждого выбора файла.
  */
 export function leadUploadReadHandler(
   deps: ApiDeps,
@@ -265,7 +294,7 @@ export function leadUploadReadHandler(
       const upload = await leadUploadOf(deps.db, id, draft);
       if (!upload) return apiFail(404, 'not_found', 'Нет такой загрузки');
       // Уже прочитан (повтор запроса) — итог по сохранённому разбору, без нового скачивания и разбора.
-      if (upload.state !== 'ready') await readLeadUpload(deps, id, draft, upload.sizeBytes);
+      if (upload.state !== 'ready') await readLeadUpload(deps, id, draft, upload);
       const docs = await leadDraftDocs(deps.db, draft, deps.clock.now());
       const parsed = docs.flatMap((d) => (d.state === 'ready' && d.doc ? [d.doc as RdDoc] : []));
       const forms = parsed.length ? await leadRdForms(deps.db) : [];
@@ -275,7 +304,12 @@ export function leadUploadReadHandler(
         {
           found,
           values,
-          docs: docs.map((d) => ({ id: d.id, kind: d.kind, name: d.name })),
+          docs: docs.map((d) => ({
+            id: d.id,
+            kind: d.kind,
+            name: d.name,
+            photo: d.contentType !== LEAD_DOC_FORMAT_TYPES.pdf,
+          })),
         },
         200,
       );
@@ -288,16 +322,18 @@ export function leadUploadReadHandler(
 }
 
 /**
- * Проверить и разобрать загруженный документ: файл в хранилище — заявленного размера и PDF по
- * содержимому, иначе строка и файл убираются («Только PDF», «Файл больше 20 МБ»); разбор сохраняется в
- * строке черновика. Разборов со всех адресов — не больше `LEAD_READ_ALL_LIMIT` за час.
+ * Проверить и разобрать загруженный файл: в хранилище — заявленного размера и того вида, что назван при
+ * загрузке (по первым байтам), иначе строка и файл убираются («Только PDF или фото…», «Файл больше 20
+ * МБ»); разбор PDF сохраняется в строке черновика, фото не разбирается (П11). Разборов PDF со всех адресов
+ * — не больше `LEAD_READ_ALL_LIMIT` за час.
  */
 async function readLeadUpload(
   deps: ApiDeps,
   id: string,
   draft: string,
-  sizeBytes: number,
+  upload: { sizeBytes: number; contentType: string },
 ): Promise<void> {
+  const { sizeBytes } = upload;
   const key = leadUploadKey(id);
   const stored = await deps.storage.stat(key);
   if (!stored) return apiFail(409, 'lead_upload_missing', LEAD_UPLOAD_MESSAGES.lead_upload_missing);
@@ -308,13 +344,23 @@ async function readLeadUpload(
     await removeLeadObjects(deps, [key]);
     return code === 'lead_doc_big'
       ? apiFail(400, code, 'Файл больше 20 МБ')
-      : apiFail(400, code, 'Только PDF');
+      : apiFail(400, code, LEAD_DOC_TYPE_MESSAGE);
   };
   if (stored.size > LEAD_DOC_MAX_BYTES) return await refuse('lead_doc_big');
   if (stored.size !== sizeBytes) {
     return apiFail(409, 'lead_upload_missing', LEAD_UPLOAD_MESSAGES.lead_upload_missing);
   }
-  if (!(await isStoredPdf(deps, key))) return await refuse('lead_doc_pdf');
+  const format = await storedDocFormat(deps, key);
+  if (!format || format !== leadDocFormatOfType(upload.contentType)) {
+    return await refuse('lead_doc_pdf');
+  }
+  // Фото не разбирается: поля заявитель вписывает сам (П11), общий предел разборов фото не тратит.
+  if (format !== 'pdf') {
+    if (!(await markLeadUploadRead(deps.db, id, draft, null))) {
+      return apiFail(404, 'not_found', 'Нет такой загрузки');
+    }
+    return;
+  }
   // Общий предел — только перед разбором настоящего PDF: чтения без файла и не PDF его не тратят, а
   // число PDF ограничивает предел загрузок.
   const all = await takeRateLimit(deps.db, LEAD_READ_ALL_RATE_LIMIT, 'all');

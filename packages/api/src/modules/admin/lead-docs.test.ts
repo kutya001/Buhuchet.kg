@@ -8,6 +8,7 @@ import {
   LEAD_DOC_MAX_BYTES,
   LEAD_DRAFT_HOURS,
   LEAD_READ_LIMIT,
+  LEAD_UPLOAD_LIMIT,
   LEAD_UPLOAD_MESSAGES,
   pageIpSubject,
   UI_TEXTS,
@@ -43,6 +44,23 @@ import {
 } from '../leads/lead-uploads';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
+
+/** Отказ по виду файла (текст `land.e.pdf`, П11). */
+const TYPE_TEXT = 'Только PDF или фото (JPG, PNG, HEIC, WEBP)';
+/** Начала фото по виду (прототип v211 ldKind): остальное содержимое — не важно. */
+const PHOTO = {
+  jpg: [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46],
+  png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  webp: [...'RIFF']
+    .map((c) => c.charCodeAt(0))
+    .concat(
+      [0, 0, 0, 0],
+      [...'WEBPVP8 '].map((c) => c.charCodeAt(0)),
+    ),
+  heic: [0, 0, 0, 0x18, ...[...'ftypheic'].map((c) => c.charCodeAt(0)), 0, 0, 0, 0],
+} as const;
+const photo = (format: keyof typeof PHOTO, tail = 'страница') =>
+  new Uint8Array([...PHOTO[format], ...new TextEncoder().encode(tail)]);
 
 // Регистрация организации по выписке и свидетельству (доработки 14.11.2026, блок 1; прототип v114
 // modules/lead-docs.js). Документы — синтетические свидетельство ИП, выписка и свидетельство Минюста
@@ -183,7 +201,9 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
       expect(body.values.inn).toBe('21503199000123');
       expect(body.values.okpo).toBe('31415926');
       expect(body.values.head).toContain('Токтогулов Азамат');
-      expect(body.docs).toEqual([{ id: ids[0], kind: 'gns_cert', name: 'svidetelstvo.pdf' }]);
+      expect(body.docs).toEqual([
+        { id: ids[0], kind: 'gns_cert', name: 'svidetelstvo.pdf', photo: false },
+      ]);
       const [row] = await f.t.admin.db
         .select()
         .from(schema.platformLeadUploads)
@@ -222,7 +242,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
         { kind: 'gns_cert', content: 'MZ это не PDF', name: 'scan.pdf' },
       ]);
       expect(read.status).toBe(400);
-      expect(await failure(read)).toMatchObject({ code: 'lead_doc_pdf', message: 'Только PDF' });
+      expect(await failure(read)).toMatchObject({ code: 'lead_doc_pdf', message: TYPE_TEXT });
       expect(storage.files.has(`leads/upload/${ids[0]}`)).toBe(false);
       // Строка остаётся отметкой `gone` — задача по сроку удалит и файл, положенный по старой ссылке.
       expect(
@@ -268,9 +288,9 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
       expect(r3.status).toBe(404);
     });
 
-    it('пределы: одиннадцатая загрузка с адреса за час — 429', async () => {
+    it('пределы: загрузка сверх 30 с адреса за час — 429', async () => {
       const ip = '198.18.1.3';
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < LEAD_UPLOAD_LIMIT; i++) {
         const res = await guest(
           '/api/leads/uploads',
           { draft: null, kind: 'gns_cert', name: `${i}.pdf`, size: 10 },
@@ -312,7 +332,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
       expect(storage.files.has(key)).toBe(false);
     });
 
-    it('чтения: пока читается прежнее — «Документ ещё читается»; больше 20 за час с адреса — 429', async () => {
+    it('чтения: пока читается прежнее — «Документ ещё читается»; больше 40 за час с адреса — 429', async () => {
       const ip = '198.18.1.5';
       const started = await guest(
         '/api/leads/uploads',
@@ -360,7 +380,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
           ip,
         );
         expect([name, res.status]).toEqual([name, 400]);
-        expect(await failure(res)).toMatchObject({ code: 'lead_doc_pdf', message: 'Только PDF' });
+        expect(await failure(res)).toMatchObject({ code: 'lead_doc_pdf', message: TYPE_TEXT });
       }
       const names = async (name: string) => {
         const { read } = await leadDocDraft(app, storage, [
@@ -525,6 +545,235 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
       expect(res.status).toBe(200);
       expect(await leadDocs(lead.id)).toHaveLength(1);
       expect(storage.files.has(`leads/upload/${ids[0]}`)).toBe(false);
+    });
+  });
+
+  // ТЗ «Доработки 19.12.2026», П11; прототип v211 modules/lead-docs.js ldKind, ldDocErr, ldManual.
+  describe('документ фотографией (П11)', () => {
+    const start = (body: Record<string, unknown>, ip: string) =>
+      guest('/api/leads/uploads', { draft: null, kind: 'gns_cert', size: 20, ...body }, ip);
+    const ticketOf = async (res: Response) => {
+      expect(res.status, await res.clone().text()).toBe(201);
+      return LeadUploadTicket.parse(await res.json());
+    };
+    const ipForm = (draft: string, over: Record<string, unknown> = {}) => {
+      n += 1;
+      return {
+        name: 'Айгуль Сыдыкова',
+        firm: `ИП Сыдыкова ${n}`,
+        phone: `+996700${String(300000 + n)}`,
+        size: '21–50',
+        telegram: '',
+        note: '',
+        consent: true,
+        website: '',
+        form: 'ip',
+        inn: `215031990${String(10000 + n)}`,
+        okpo: '',
+        address: 'Бишкек г., улица Ахунбаева, дом 7',
+        head: 'Сыдыкова Айгуль',
+        draft,
+        ...over,
+      };
+    };
+
+    it('до 5 фото на документ: проверяются по первым байтам, не разбираются, ссылка — с типом фото', async () => {
+      const calls = reader.calls;
+      const { draft, ids, read } = await leadDocDraft(app, storage, [
+        { kind: 'gns_cert', bytes: photo('jpg'), format: 'jpg', part: 1, name: 'IMG_0001' },
+        { kind: 'gns_cert', bytes: photo('png'), format: 'png', part: 2 },
+        { kind: 'gns_cert', bytes: photo('heic'), format: 'heic', part: 3 },
+        { kind: 'gns_cert', bytes: photo('webp'), format: 'webp', part: 4 },
+      ]);
+      expect(read.status, await read.clone().text()).toBe(200);
+      const body = LeadDocsRead.parse(await read.json());
+      // Из фото поля не заполняются: разбор не нашёл ничего, у документов — «фото».
+      expect(body.found).toBe('none');
+      expect(body.docs.map((d) => [d.name, d.photo])).toEqual([
+        ['IMG_0001.jpg', true],
+        ['gns_cert.png', true],
+        ['gns_cert.heic', true],
+        ['gns_cert.webp', true],
+      ]);
+      expect(reader.calls).toBe(calls);
+      const rows = await f.t.admin.db
+        .select({
+          id: schema.platformLeadUploads.id,
+          state: schema.platformLeadUploads.state,
+          contentType: schema.platformLeadUploads.contentType,
+          part: schema.platformLeadUploads.part,
+        })
+        .from(schema.platformLeadUploads)
+        .where(eq(schema.platformLeadUploads.draftId, draft));
+      expect(rows.sort((a, b) => a.part - b.part)).toEqual([
+        { id: ids[0], state: 'ready', contentType: 'image/jpeg', part: 1 },
+        { id: ids[1], state: 'ready', contentType: 'image/png', part: 2 },
+        { id: ids[2], state: 'ready', contentType: 'image/heic', part: 3 },
+        { id: ids[3], state: 'ready', contentType: 'image/webp', part: 4 },
+      ]);
+      // Подписанная ссылка — с типом фото, который назвал браузер.
+      const t = await ticketOf(await start({ format: 'webp', name: 'a.webp' }, '198.18.5.1'));
+      expect(t.upload.headers['content-type']).toBe('image/webp');
+    });
+
+    it('вид файла — по содержимому: названо фото, а в хранилище PDF или другое фото — «Только PDF или фото», файл убран', async () => {
+      for (const [format, bytes] of [
+        ['jpg', new TextEncoder().encode('%PDF-ipsv')],
+        ['png', photo('jpg')],
+        ['pdf', photo('jpg')],
+        ['heic', new TextEncoder().encode('MZ это программа')],
+      ] as const) {
+        const { draft, ids, read } = await leadDocDraft(app, storage, [
+          { kind: 'gns_cert', bytes, format },
+        ]);
+        expect([format, read.status]).toEqual([format, 400]);
+        expect(await failure(read)).toMatchObject({ code: 'lead_doc_pdf', message: TYPE_TEXT });
+        expect(storage.files.has(`leads/upload/${ids[0]}`)).toBe(false);
+        const [row] = await f.t.admin.db
+          .select({ state: schema.platformLeadUploads.state })
+          .from(schema.platformLeadUploads)
+          .where(eq(schema.platformLeadUploads.draftId, draft));
+        expect(row).toEqual({ state: 'gone' });
+      }
+      // Неизвестный вид — отказ до ссылки.
+      const bad = await start({ format: 'gif', name: 'a.gif' }, '198.18.5.2');
+      expect(bad.status).toBe(400);
+      expect(JSON.stringify(await bad.json())).toContain('land.e.pdf');
+    });
+
+    it('PDF вместе с фото, больше 5 фото и следующее фото без первого — отказ; новый выбор заменяет прежние фото', async () => {
+      const ip = '198.18.5.3';
+      const pdf = await ticketOf(await start({ name: 'a.pdf' }, ip));
+      const mix = await start({ draft: pdf.draft, format: 'jpg', part: 2, name: 'b.jpg' }, ip);
+      expect(mix.status).toBe(400);
+      expect(await failure(mix)).toMatchObject({
+        code: 'lead_doc_mix',
+        message: LEAD_UPLOAD_MESSAGES.lead_doc_mix,
+      });
+      const first = await ticketOf(await start({ format: 'jpg', name: 'a.jpg' }, ip));
+      const pdf2 = await start({ draft: first.draft, part: 2, name: 'b.pdf' }, ip);
+      expect((await failure(pdf2)).code).toBe('lead_doc_mix');
+      const sixth = await start({ draft: first.draft, format: 'jpg', part: 6, name: 'f.jpg' }, ip);
+      expect(sixth.status).toBe(400);
+      expect(JSON.stringify(await sixth.json())).toContain('land.e.photo5');
+      const orphan = await start({ draft: null, format: 'jpg', part: 2, name: 'c.jpg' }, ip);
+      expect(orphan.status).toBe(409);
+      expect((await failure(orphan)).code).toBe('lead_upload_missing');
+
+      // Три фото, потом новый выбор: прежние файлы документа удаляются из хранилища.
+      const { draft, ids } = await leadDocDraft(app, storage, [
+        { kind: 'gns_cert', bytes: photo('jpg'), format: 'jpg', part: 1 },
+        { kind: 'gns_cert', bytes: photo('jpg'), format: 'jpg', part: 2 },
+        { kind: 'gns_cert', bytes: photo('jpg'), format: 'jpg', part: 3 },
+      ]);
+      expect(ids.every((id) => storage.files.has(`leads/upload/${id}`))).toBe(true);
+      const again = await leadDocDraft(
+        app,
+        storage,
+        [{ kind: 'gns_cert', content: '%PDF-ipsv' }],
+        draft,
+      );
+      expect(again.draft).toBe(draft);
+      expect(ids.some((id) => storage.files.has(`leads/upload/${id}`))).toBe(false);
+      expect(LeadDocsRead.parse(await again.read.json())).toMatchObject({
+        found: 'found',
+        docs: [{ kind: 'gns_cert', photo: false }],
+      });
+    });
+
+    it('заявка с фото: без руководителя и адреса — ошибки под полями; с ними — фото в заявке и в окне заявки Админки', async () => {
+      const { draft } = await leadDocDraft(app, storage, [
+        { kind: 'gns_cert', bytes: photo('jpg', 'стр. 1'), format: 'jpg', part: 1 },
+        { kind: 'gns_cert', bytes: photo('heic', 'стр. 2'), format: 'heic', part: 2 },
+      ]);
+      const before = (await f.t.admin.db.select().from(schema.platformLeads)).length;
+      const empty = await guest(
+        '/api/leads',
+        ipForm(draft, { head: '', address: '' }),
+        '198.18.5.4',
+      );
+      expect(empty.status).toBe(400);
+      const err = await failure(empty);
+      expect(err.code).toBe('validation_failed');
+      expect(err.details).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ path: ['head'], message: 'land.e.head' }),
+          expect.objectContaining({ path: ['address'], message: 'land.e.addr' }),
+        ]),
+      );
+      expect((await f.t.admin.db.select().from(schema.platformLeads)).length).toBe(before);
+
+      const form = ipForm(draft);
+      const res = await guest('/api/leads', form, '198.18.5.5');
+      expect(res.status, await res.clone().text()).toBe(200);
+      const [lead] = await f.t.admin.db
+        .select()
+        .from(schema.platformLeads)
+        .where(eq(schema.platformLeads.phone, form.phone));
+      expect(lead).toMatchObject({
+        docsState: 'ready',
+        head: 'Сыдыкова Айгуль',
+        address: 'Бишкек г., улица Ахунбаева, дом 7',
+      });
+      const docs = (await leadDocs(lead!.id)).sort((a, b) => a.part - b.part);
+      expect(docs.map((d) => [d.kind, d.part, d.contentType, d.state])).toEqual([
+        ['gns_cert', 1, 'image/jpeg', 'ready'],
+        ['gns_cert', 2, 'image/heic', 'ready'],
+      ]);
+      expect(docs.every((d) => storage.files.has(d.storageKey))).toBe(true);
+      const c = await card(lead!.id);
+      expect(c.docFiles.map((d) => [d.kind, d.photo, d.pending])).toEqual([
+        ['gns_cert', true, false],
+        ['gns_cert', true, false],
+      ]);
+      // JPG открывается в браузере, HEIC браузер не показывает — скачивается.
+      const link = async (id: string) => {
+        const r = await get(`/api/admin/leads/${lead!.id}/docs/${id}/link`);
+        expect(r.status, await r.clone().text()).toBe(200);
+        return FileLink.parse(await r.json()).url;
+      };
+      expect(await link(docs[0]!.id)).toContain('inline=image%2Fjpeg');
+      expect(await link(docs[1]!.id)).not.toContain('inline=');
+    });
+
+    it('фото подменили на PDF после проверки — копия под ключом заявки не годится, документ «переносится»', async () => {
+      const { draft, ids } = await leadDocDraft(app, storage, [
+        { kind: 'gns_cert', bytes: photo('jpg', '1234'), format: 'jpg' },
+      ]);
+      // По ещё живой ссылке положили PDF того же размера.
+      await storage.put(`leads/upload/${ids[0]}`, new TextEncoder().encode('%PDF-ipsvsvsvs'), {
+        contentType: 'application/pdf',
+      });
+      expect(photo('jpg', '1234').length).toBe('%PDF-ipsvsvsvs'.length);
+      const form = ipForm(draft);
+      const res = await guest('/api/leads', form, '198.18.5.6');
+      expect(res.status).toBe(200);
+      const [lead] = await f.t.admin.db
+        .select()
+        .from(schema.platformLeads)
+        .where(eq(schema.platformLeads.phone, form.phone));
+      expect(lead).toMatchObject({ docsState: 'pending' });
+      const [doc] = await leadDocs(lead!.id);
+      expect(doc).toMatchObject({ state: 'pending', contentType: 'image/jpeg' });
+      expect(storage.files.has(doc!.storageKey)).toBe(false);
+    });
+
+    it('PDF без текста — руководитель и адрес тоже обязательны; распознанный PDF — нет', async () => {
+      const scan = await leadDocDraft(app, storage, [{ kind: 'gns_cert', content: '%PDF-scan' }]);
+      const res = await guest(
+        '/api/leads',
+        ipForm(scan.draft, { head: '', address: '' }),
+        '198.18.5.7',
+      );
+      expect(res.status).toBe(400);
+      expect(JSON.stringify((await failure(res)).details)).toContain('land.e.addr');
+      const ok = await leadDocDraft(app, storage, [{ kind: 'gns_cert', content: '%PDF-ipsv' }]);
+      const sent = await guest(
+        '/api/leads',
+        ipForm(ok.draft, { head: '', address: '' }),
+        '198.18.5.8',
+      );
+      expect(sent.status, await sent.clone().text()).toBe(200);
     });
   });
 

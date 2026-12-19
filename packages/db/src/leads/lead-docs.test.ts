@@ -24,6 +24,7 @@ import {
   leadPurgeDue,
   leadUploadOf,
   markLeadUploadRead,
+  LeadUploadRefused,
   startLeadUpload,
   submitLeadDocs,
 } from './lead-docs';
@@ -168,7 +169,7 @@ describe.skipIf(!databaseAvailable())('документы заявки с лен
       size: 2048,
       now: NOW,
     });
-    expect(first.replaced).toBeNull();
+    expect(first.replaced).toEqual([]);
     // Номер черновика, которого нет, ничего не даёт: выдаётся новый.
     const foreign = randomUUID();
     const other = await startLeadUpload(db.app.db, {
@@ -190,7 +191,7 @@ describe.skipIf(!databaseAvailable())('документы заявки с лен
       size: 4096,
       now: at(1),
     });
-    expect(second).toEqual({ draft: first.draft, replaced: a });
+    expect(second).toEqual({ draft: first.draft, replaced: [a] });
     expect(await leadUploadOf(db.app.db, a, first.draft)).toBeNull();
     expect(await leadUploadOf(db.app.db, b, other.draft)).toBeNull();
     expect(await leadUploadOf(db.app.db, b, first.draft)).toMatchObject({
@@ -198,6 +199,8 @@ describe.skipIf(!databaseAvailable())('документы заявки с лен
       name: 'Выписка-2.pdf',
       sizeBytes: 4096,
       state: 'pending',
+      contentType: 'application/pdf',
+      part: 1,
     });
     // Через сутки черновик не живой: номер новый.
     const late = await startLeadUpload(db.app.db, {
@@ -464,7 +467,7 @@ describe.skipIf(!databaseAvailable())('документы заявки с лен
     };
     // Замена: прежняя загрузка того же вида — `gone`, её больше не видно и не прочитать.
     const { draft, id: a } = await start(null, 'gns_cert');
-    expect(await start(draft, 'gns_cert')).toMatchObject({ draft, replaced: a });
+    expect(await start(draft, 'gns_cert')).toMatchObject({ draft, replaced: [a] });
     expect(await leadUploadOf(db.app.db, a, draft)).toBeNull();
     expect(await markLeadUploadRead(db.app.db, a, draft, null)).toBe(false);
     expect(await dropLeadUpload(db.app.db, a, draft)).toBe(false);
@@ -473,7 +476,7 @@ describe.skipIf(!databaseAvailable())('документы заявки с лен
     expect(same).toBe(draft);
     expect(await dropLeadUpload(db.app.db, cId, draft)).toBe(true);
     expect(await dropLeadUpload(db.app.db, cId, draft)).toBe(false);
-    expect((await start(draft, 'extract')).replaced).toBeNull();
+    expect((await start(draft, 'extract')).replaced).toEqual([]);
     expect((await leadDraftDocs(db.app.db, draft, base)).map((d) => d.id)).not.toContain(a);
     // Черновик только из убранных загрузок — не живой: номер новый.
     const { id: loneId, ...lone } = await start(null, 'gns_cert');
@@ -503,6 +506,190 @@ describe.skipIf(!databaseAvailable())('документы заявки с лен
       [],
     );
     expect(keys(await leadPurgeDue(db.app.db, later, 1000))).toEqual([]);
+  });
+
+  describe('документ фотографией (доработки 19.12.2026, П11; миграция 0204)', () => {
+    const base = at(60);
+    const start = (
+      draft: string | null,
+      kind: 'gns_cert' | 'extract' | 'minjust_cert',
+      contentType: string,
+      part: number,
+      id = randomUUID(),
+    ) =>
+      startLeadUpload(db.app.db, {
+        draft,
+        id,
+        kind,
+        name: contentType === 'application/pdf' ? 'f.pdf' : `стр-${part}.jpg`,
+        size: 10,
+        now: base,
+        contentType,
+        part,
+      }).then((r) => ({ ...r, id }));
+    const refused = (reason: 'mix' | 'part') =>
+      expect.objectContaining({ name: 'LeadUploadRefused', reason });
+
+    it('до 5 фото на документ; первый файл нового выбора заменяет все прежние файлы вида', async () => {
+      const p1 = await start(null, 'extract', 'image/jpeg', 1);
+      const p2 = await start(p1.draft, 'extract', 'image/png', 2);
+      const p3 = await start(p1.draft, 'extract', 'image/heic', 3);
+      expect([p2.draft, p3.draft]).toEqual([p1.draft, p1.draft]);
+      expect(p2.replaced).toEqual([]);
+      expect(await leadUploadOf(db.app.db, p2.id, p1.draft)).toMatchObject({
+        contentType: 'image/png',
+        part: 2,
+        name: 'стр-2.jpg',
+      });
+      // Повтор того же номера заменяет только его.
+      const p3b = await start(p1.draft, 'extract', 'image/webp', 3);
+      expect(p3b.replaced).toEqual([p3.id]);
+      // Другой вид документа не трогается.
+      const mj = await start(p1.draft, 'minjust_cert', 'application/pdf', 1);
+      expect(mj.replaced).toEqual([]);
+      // Время у всех загрузок одно: порядок — по виду и номеру.
+      const sorted = async () =>
+        (await leadDraftDocs(db.app.db, p1.draft, base))
+          .map((d) => [d.kind, d.part, d.contentType] as const)
+          .sort((x, y) => x[0].localeCompare(y[0]) || x[1] - y[1]);
+      expect(await sorted()).toEqual([
+        ['extract', 1, 'image/jpeg'],
+        ['extract', 2, 'image/png'],
+        ['extract', 3, 'image/webp'],
+        ['minjust_cert', 1, 'application/pdf'],
+      ]);
+      // Новый выбор (PDF) заменяет все три фото.
+      const pdf = await start(p1.draft, 'extract', 'application/pdf', 1);
+      expect([...pdf.replaced].sort()).toEqual([p1.id, p2.id, p3b.id].sort());
+      expect(await sorted()).toEqual([
+        ['extract', 1, 'application/pdf'],
+        ['minjust_cert', 1, 'application/pdf'],
+      ]);
+    });
+
+    it('PDF вместе с фото и следующее фото без первого — отказ; номер больше 5 не принимается', async () => {
+      const pdf = await start(null, 'gns_cert', 'application/pdf', 1);
+      await expect(start(pdf.draft, 'gns_cert', 'image/jpeg', 2)).rejects.toEqual(refused('mix'));
+      const photo = await start(null, 'gns_cert', 'image/jpeg', 1);
+      await expect(start(photo.draft, 'gns_cert', 'application/pdf', 2)).rejects.toEqual(
+        refused('mix'),
+      );
+      // Следующее фото другого вида без его первого файла, без черновика и в чужом черновике.
+      await expect(start(photo.draft, 'extract', 'image/jpeg', 2)).rejects.toEqual(refused('part'));
+      await expect(start(null, 'gns_cert', 'image/jpeg', 2)).rejects.toEqual(refused('part'));
+      await expect(start(randomUUID(), 'gns_cert', 'image/jpeg', 2)).rejects.toEqual(
+        refused('part'),
+      );
+      expect(new LeadUploadRefused('mix')).toBeInstanceOf(Error);
+      // Отказы ничего не добавили к черновикам.
+      expect((await leadDraftDocs(db.app.db, pdf.draft, base)).map((d) => d.id)).toEqual([pdf.id]);
+      expect((await leadDraftDocs(db.app.db, photo.draft, base)).map((d) => d.id)).toEqual([
+        photo.id,
+      ]);
+      // Номер 6 и чужой тип запрещены ограничениями таблицы.
+      await expect(start(photo.draft, 'gns_cert', 'image/jpeg', 6)).rejects.toThrow();
+      await expect(start(photo.draft, 'gns_cert', 'image/gif', 2)).rejects.toThrow();
+    });
+
+    it('заявка с фото: в заявку — все проверенные фото с типом и номером; непроверенное фото — заявки нет', async () => {
+      const now = at(61);
+      const a = await start(null, 'gns_cert', 'image/jpeg', 1);
+      const b = await start(a.draft, 'gns_cert', 'image/png', 2);
+      expect(await markLeadUploadRead(db.app.db, a.id, a.draft, null)).toBe(true);
+      const submit = (inn: string) =>
+        submitLead(db.app.db, lead(now), (tx, r) =>
+          submitLeadDocs(tx, {
+            leadId: r.leadId!,
+            now,
+            form: 'ip',
+            inn,
+            okpo: '',
+            address: 'г. Бишкек',
+            head: 'Касымов Нурлан',
+            draft: a.draft,
+          }).then((out) => {
+            if (out.missing) throw new Error('missing');
+            return out;
+          }),
+        );
+      // Второе фото ещё не проверено — документы не переносятся, заявка не сохраняется.
+      await expect(submit('21503198700981')).rejects.toThrow('missing');
+      expect(await markLeadUploadRead(db.app.db, b.id, a.draft, null)).toBe(true);
+      const saved = await submit('21503198700982');
+      expect(saved.extra).toEqual({
+        missing: false,
+        docs: expect.arrayContaining([a.id, b.id]),
+        dropped: [],
+      });
+      const docs = await asAdmin((tx) => adminLeadDocs(tx, saved.leadId!));
+      expect(docs.map((d) => [d.kind, d.part, d.contentType, d.name])).toEqual([
+        ['gns_cert', 1, 'image/jpeg', 'стр-1.jpg'],
+        ['gns_cert', 2, 'image/png', 'стр-2.jpg'],
+      ]);
+      const row = await asAdmin((tx) => adminLeadById(tx, saved.leadId!));
+      expect(row).toMatchObject({ docsCount: 2, docsState: 'pending' });
+      // «Одобрить»: фото — файлы организации со своим типом.
+      expect(await leadDocsReady(db.app.db, saved.leadId!, [a.id, b.id])).toBe('ready');
+      const fileA = randomUUID();
+      const fileB = randomUUID();
+      await createOrganization(db.app.db, {
+        id: randomUUID(),
+        name: 'ИП Фото',
+        inn: '21503198700982',
+        slug: 'photo-docs',
+        owner: { fullName: 'Фото Ф.', login: 'photo.docs', passwordHash: 'h', passwordless: true },
+        profile: { legalForm: 'ip', okpo: null, address: 'г. Бишкек', head: 'Касымов Нурлан' },
+        createdBy: adminId,
+        lead: { id: saved.leadId!, now: at(62) },
+        within: (tx, made) =>
+          leadDocsToOrganization(tx, {
+            leadId: saved.leadId!,
+            orgId: made.orgId,
+            ownerUserId: made.ownerUserId,
+            files: [
+              { doc: a.id, file: fileA },
+              { doc: b.id, file: fileB },
+            ],
+          }).then(() => undefined),
+      });
+      const made = await db.admin.db
+        .select({ id: files.id, contentType: files.contentType, name: files.name })
+        .from(files)
+        .where(sql`${files.id} in (${fileA}, ${fileB})`);
+      expect(made.sort((x, y) => x.name.localeCompare(y.name))).toEqual([
+        { id: fileA, contentType: 'image/jpeg', name: 'стр-1.jpg' },
+        { id: fileB, contentType: 'image/png', name: 'стр-2.jpg' },
+      ]);
+    });
+
+    it('ограничения документов заявки: чужой тип и второй файл с тем же номером не принимаются', async () => {
+      const { leadId, docs } = await docsLead(at(63), '21503198700983');
+      const row = (over: Partial<typeof platformLeadDocs.$inferInsert>) => {
+        const id = randomUUID();
+        return {
+          id,
+          leadId,
+          kind: 'gns_cert' as const,
+          name: 'x.jpg',
+          contentType: 'image/jpeg',
+          sizeBytes: 1,
+          storageKey: `leads/${leadId}/${id}`,
+          part: 2,
+          ...over,
+        };
+      };
+      await db.admin.db.insert(platformLeadDocs).values(row({}));
+      await expect(
+        db.admin.db.insert(platformLeadDocs).values(row({ contentType: 'image/gif', part: 3 })),
+      ).rejects.toThrow();
+      await expect(db.admin.db.insert(platformLeadDocs).values(row({}))).rejects.toThrow();
+      await expect(db.admin.db.insert(platformLeadDocs).values(row({ part: 6 }))).rejects.toThrow();
+      const [first] = await db.admin.db
+        .select({ part: platformLeadDocs.part, contentType: platformLeadDocs.contentType })
+        .from(platformLeadDocs)
+        .where(eq(platformLeadDocs.id, docs[0]!));
+      expect(first).toEqual({ part: 1, contentType: 'application/pdf' });
+    });
   });
 
   it('«Одобрить»: организация из заявки, владелец без пароля, документы — файлы организации', async () => {

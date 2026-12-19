@@ -19,8 +19,11 @@ import {
   LEAD_ALL_LIMIT,
   LEAD_DOC_MAX_BYTES,
   LEAD_DOC_TEXT_KEYS,
+  LEAD_DOCS_BY_FORM,
   LEAD_TG_TTL_HOURS,
   leadBotMessage,
+  leadDocFormatOfType,
+  leadDocsManual,
   leadDocsMissing,
   leadSizeOptions,
   pageIpSubject,
@@ -38,7 +41,7 @@ import { alertTexts, sendPlatformAlert } from '../../jobs/alerts';
 import { serverTexts } from '../l10n/texts';
 import { issueLeadTgLink, type LeadTgLink } from '../telegram/lead-link';
 import { botSiteUrl } from '../telegram/staff-view';
-import { isStoredPdf, removeLeadObjects } from './lead-uploads';
+import { removeLeadObjects, storedDocFormat } from './lead-uploads';
 
 /*
  * «Оставить заявку» с лендинга (ТЗ «Лендинг» → «Форма «Оставить заявку»», «Основные технические
@@ -120,14 +123,14 @@ function tgOut(tg: LeadTgLink) {
 
 /**
  * Документы новой заявки — под ключи заявки (после транзакции заявки): копия загрузки, у копии — тот же
- * размер и начало PDF (загрузку по ссылке могли подменить после чтения, копию — нет). Годные — `ready`;
- * негодный остаётся «переносится», «Одобрить» его не возьмёт. Загрузки черновика удаляются. Ошибки —
- * в журнал: заявка уже сохранена.
+ * размер и начало файла того же вида, что проверило чтение, — PDF или фото (загрузку по ссылке могли
+ * подменить после чтения, копию — нет). Годные — `ready`; негодный остаётся «переносится», «Одобрить» его
+ * не возьмёт. Загрузки черновика удаляются. Ошибки — в журнал: заявка уже сохранена.
  */
 async function moveLeadDocs(
   deps: ApiDeps,
   leadId: string,
-  docs: readonly { id: string; size: number }[],
+  docs: readonly { id: string; size: number; contentType: string }[],
 ): Promise<void> {
   const ok: string[] = [];
   for (const doc of docs) {
@@ -139,7 +142,7 @@ async function moveLeadDocs(
         stored &&
         stored.size === doc.size &&
         stored.size <= LEAD_DOC_MAX_BYTES &&
-        (await isStoredPdf(deps, key))
+        (await storedDocFormat(deps, key)) === leadDocFormatOfType(doc.contentType)
       ) {
         ok.push(doc.id);
       } else {
@@ -337,7 +340,17 @@ export function submitLeadHandler(deps: ApiDeps): RouteHandler<typeof submitLead
             })),
           );
         }
-        let docs: { id: string; size: number }[] = [];
+        // Фото или документ, который разбор не распознал (П11; прототип v211 ldManual, ldCheck): руководитель
+        // и юридический адрес вписываются вручную и обязательны.
+        const need = LEAD_DOCS_BY_FORM[form.form];
+        if (leadDocsManual(ready.filter((d) => need.includes(d.kind)))) {
+          const empty = [
+            ...(form.head ? [] : [{ path: ['head'], message: 'land.e.head' }]),
+            ...(form.address ? [] : [{ path: ['address'], message: 'land.e.addr' }]),
+          ];
+          if (empty.length) apiFail(400, 'validation_failed', 'Неверные данные запроса', empty);
+        }
+        let docs: { id: string; size: number; contentType: string }[] = [];
         let drop: string[];
         if (r.outcome === 'created') {
           const out = await submitLeadDocs(tx, {
@@ -351,8 +364,12 @@ export function submitLeadHandler(deps: ApiDeps): RouteHandler<typeof submitLead
             draft: form.draft,
           });
           if (out.missing) apiFail(409, 'lead_docs_missing', 'Документы заявки не загрузились');
-          const sizes = new Map(draft.map((d) => [d.id, d.sizeBytes]));
-          docs = out.docs.map((id) => ({ id, size: sizes.get(id) ?? -1 }));
+          const byId = new Map(draft.map((d) => [d.id, d]));
+          docs = out.docs.map((id) => ({
+            id,
+            size: byId.get(id)?.sizeBytes ?? -1,
+            contentType: byId.get(id)?.contentType ?? '',
+          }));
           drop = out.dropped;
         } else {
           // Повтор с того же телефона документов не получает (docs/deviations.md п. И-9), ловушка — тоже.

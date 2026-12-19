@@ -3,9 +3,11 @@ import {
   FILE_NAME_MAX_LENGTH,
   LEAD_ADDRESS_MAX,
   LEAD_DOC_CONTENT_TYPE,
+  LEAD_DOC_CONTENT_TYPES,
   LEAD_DOC_KINDS,
   LEAD_EVENT_KINDS,
   LEAD_HEAD_MAX,
+  LEAD_PHOTO_MAX,
   LEAD_STATUSES,
   ORG_LEGAL_FORMS,
 } from '@buhuchet/domain';
@@ -17,6 +19,7 @@ import {
   index,
   jsonb,
   pgTable,
+  smallint,
   text,
   timestamp,
   unique,
@@ -137,7 +140,8 @@ export const platformLeads = pgTable(
 
 /**
  * Документы заявки (доработки 14.11.2026, блок 1, пункт 1): ИП — «Свидетельство ГНС», ОсОО — «Выписка» и
- * «Свидетельство Минюста»; только PDF до 20 МБ. Файл лежит в хранилище под ключом
+ * «Свидетельство Минюста»; PDF до 20 МБ или до 5 фото JPG, PNG, HEIC, WEBP на документ (доработки
+ * 19.12.2026, П11: `part` — номер фото, у PDF — 1). Файл лежит в хранилище под ключом
  * `leads/<заявка>/<номер файла>` — вне папок организаций, его видит только администратор платформы.
  * Загрузка идёт мимо API по подписанной ссылке: строка `pending`, после проверки размера и первых байтов
  * — `ready`. Роль приложения таблицу не видит и не меняет (RLS без политик): пишут и читают только
@@ -158,18 +162,24 @@ export const platformLeadDocs = pgTable(
     storageKey: text('storage_key').notNull().unique(),
     state: text('state').notNull().default('pending'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Номер файла документа: у PDF — 1, у фото — 1–5 по порядку выбора (П11). */
+    part: smallint('part').notNull().default(1),
   },
   (t) => [
-    // Один файл каждого вида у заявки.
-    unique('platform_lead_docs_kind_key').on(t.leadId, t.kind),
+    // Один файл каждого вида и номера у заявки (у PDF — один файл вида).
+    unique('platform_lead_docs_part_key').on(t.leadId, t.kind, t.part),
     check('platform_lead_docs_kind_check', sql`${t.kind} in (${inList(LEAD_DOC_KINDS)})`),
+    check(
+      'platform_lead_docs_part_check',
+      sql`${t.part} between 1 and ${sql.raw(String(LEAD_PHOTO_MAX))}`,
+    ),
     check(
       'platform_lead_docs_name_check',
       sql`char_length(${t.name}) between 1 and ${sql.raw(String(FILE_NAME_MAX_LENGTH))}`,
     ),
     check(
       'platform_lead_docs_type_check',
-      sql`${t.contentType} = '${sql.raw(LEAD_DOC_CONTENT_TYPE)}'`,
+      sql`${t.contentType} in (${inList(LEAD_DOC_CONTENT_TYPES)})`,
     ),
     check(
       'platform_lead_docs_size_check',
@@ -208,14 +218,22 @@ export const platformLeadUploads = pgTable(
      * отброшена или ушла в заявку (файл удалён, строка ждёт задачи по расписанию).
      */
     state: text('state').notNull().default('pending'),
-    /** Что нашёл разбор (документ без текста): пусто — не распознан или скан. */
+    /** Что нашёл разбор (документ без текста): пусто — не распознан, скан или фото. */
     doc: jsonb('doc'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Тип, который назвал браузер (PDF или фото, П11): с ним подписана ссылка, чтение сверяет с ним
+     * первые байты файла.
+     */
+    contentType: text('content_type').notNull().default(LEAD_DOC_CONTENT_TYPE),
+    /** Номер файла документа: у PDF — 1, у фото — 1–5 по порядку выбора (П11). */
+    part: smallint('part').notNull().default(1),
   },
   (t) => [
-    // Один файл каждого вида в черновике: новый того же вида заменяет прежний (прежний — `gone`).
-    uniqueIndex('platform_lead_uploads_kind_key')
-      .on(t.draftId, t.kind)
+    // Один файл каждого вида и номера в черновике: новый выбор файлов документа (первый файл) заменяет
+    // все прежние файлы этого вида (прежние — `gone`).
+    uniqueIndex('platform_lead_uploads_part_key')
+      .on(t.draftId, t.kind, t.part)
       .where(sql`${t.state} <> 'gone'`),
     index('platform_lead_uploads_created_idx').on(t.createdAt),
     check('platform_lead_uploads_kind_check', sql`${t.kind} in (${inList(LEAD_DOC_KINDS)})`),
@@ -228,6 +246,14 @@ export const platformLeadUploads = pgTable(
       sql`${t.sizeBytes} between 1 and ${sql.raw(String(FILE_MAX_BYTES))}`,
     ),
     check('platform_lead_uploads_state_check', sql`${t.state} in ('pending', 'ready', 'gone')`),
+    check(
+      'platform_lead_uploads_type_check',
+      sql`${t.contentType} in (${inList(LEAD_DOC_CONTENT_TYPES)})`,
+    ),
+    check(
+      'platform_lead_uploads_part_check',
+      sql`${t.part} between 1 and ${sql.raw(String(LEAD_PHOTO_MAX))}`,
+    ),
     // Разбор хранится только у проверенного файла и не больше 64 КБ.
     check(
       'platform_lead_uploads_doc_check',

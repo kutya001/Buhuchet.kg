@@ -18,9 +18,9 @@ import { createOrganization, OrganizationInputError } from '@buhuchet/db/organiz
 import {
   bishkekDate,
   FILE_LINK_SECONDS,
+  filePreviewKind,
   isValidLogin,
   LEAD_APPROVE_MESSAGES,
-  LEAD_DOC_CONTENT_TYPE,
   LEAD_MESSAGES,
   normalizeLogin,
   ORG_PROFILE_MESSAGES,
@@ -242,8 +242,9 @@ export const leadDocLinkRoute = createRoute({
 
 /**
  * «Открыть» документ в окне заявки (прототип v114 ldCardMount, `data-ld-view`): ссылка на просмотр PDF
- * на 15 минут, пока заявку не одобрили (после — файл в «Файловом менеджере» организации) и файл не
- * удалён по сроку. Тип — проверенный при загрузке PDF, файл открывается в браузере, а не скачивается.
+ * или фото на 15 минут, пока заявку не одобрили (после — файл в «Файловом менеджере» организации) и файл
+ * не удалён по сроку. Тип — проверенный при загрузке по первым байтам (PDF или фото, П11), файл
+ * открывается в браузере, а не скачивается; фото HEIC браузер не показывает — оно скачивается.
  */
 export function leadDocLinkHandler(deps: ApiDeps): RouteHandler<typeof leadDocLinkRoute, AppEnv> {
   return async (c) => {
@@ -260,7 +261,8 @@ export function leadDocLinkHandler(deps: ApiDeps): RouteHandler<typeof leadDocLi
     const url = await deps.storage.signedDownloadUrl(doc.storageKey, {
       expiresInSeconds: FILE_LINK_SECONDS,
       fileName: doc.name,
-      inline: { contentType: LEAD_DOC_CONTENT_TYPE },
+      // HEIC браузер не показывает (`filePreviewKind`): такое фото скачивается.
+      inline: filePreviewKind(doc.contentType) ? { contentType: doc.contentType } : undefined,
     });
     return c.json({ url, expiresAt: expiresAt.toISOString() }, 200);
   };
