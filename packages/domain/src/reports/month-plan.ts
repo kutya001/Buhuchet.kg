@@ -14,7 +14,13 @@ import type { ReportStatus } from './rules';
  * На сколько месяцев конец периода позже его начала (прототип `RM_ADD`); у строки «По сроку в днях» — месяц
  * «Действует с» (прототип rmYm: периодичность вида — месячная у патента и полиса).
  */
-export const REPORT_MONTH_SHIFT: Record<ReportRowPeriod, number> = { M: 0, Q: 2, H: 5, Y: 11, D: 0 };
+export const REPORT_MONTH_SHIFT: Record<ReportRowPeriod, number> = {
+  M: 0,
+  Q: 2,
+  H: 5,
+  Y: 11,
+  D: 0,
+};
 
 /**
  * Месяц отчёта (прототип `rmYm`) — месяц, которым заканчивается его период: НДС за 10.2026 — октябрь,

@@ -47,10 +47,7 @@ export function botReportNames(
 ): { name: string; full: string } {
   const name = t('telegram.item.report_name', {
     type: facts.typeShort,
-    period: periodFull(
-      { period: facts.period, start: facts.periodStart, days: facts.termDays },
-      t,
-    ),
+    period: periodFull({ period: facts.period, start: facts.periodStart, days: facts.termDays }, t),
   });
   return { name, full: t('telegram.item.report_full', { name, contractor: facts.contractorName }) };
 }

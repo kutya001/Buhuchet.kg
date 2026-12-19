@@ -53,7 +53,10 @@ function dayText(day: number, t: Translate): string {
 export function dueRuleText(rule: DueRule & { termDays?: number | null }, t: Translate): string {
   // По сроку в днях (доработки 19.12.2026, П6; прототип v211 ruleText: `per === 'D'`).
   if (rule.termDays) {
-    return t('rule.term', { n: rule.termDays, days: t(`report.period.days.${pluralForm(rule.termDays)}`) });
+    return t('rule.term', {
+      n: rule.termDays,
+      days: t(`report.period.days.${pluralForm(rule.termDays)}`),
+    });
   }
   const { dueDay: day } = rule;
   if (rule.oneOff) return t(`rule.after_event.${pluralForm(day)}`, { n: day });

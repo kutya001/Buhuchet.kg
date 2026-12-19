@@ -359,7 +359,10 @@ function reportValues(
   },
 ): PgInsertValue<typeof reports> {
   const termDays = base.termDays ?? null;
-  const ref = termDays === null ? { period: rule.period, start } : { period: TERM_PERIOD, start, days: termDays };
+  const ref =
+    termDays === null
+      ? { period: rule.period, start }
+      : { period: TERM_PERIOD, start, days: termDays };
   const due = reportDue(rule, ref, calendar);
   const auto = base.fixedAmount !== null && rule.act !== 'sub';
   return {
@@ -2696,12 +2699,7 @@ export class ReportStateError extends Error {
   constructor(
     readonly id: string,
     readonly reason:
-      | 'not_open'
-      | 'not_submitted'
-      | 'superseded'
-      | 'pay_only'
-      | 'term_not_line'
-      | 'term_locked',
+      'not_open' | 'not_submitted' | 'superseded' | 'pay_only' | 'term_not_line' | 'term_locked',
   ) {
     super(`reports: ${id} — ${reason}`);
     this.name = 'ReportStateError';
@@ -2824,7 +2822,8 @@ export async function changeReportTerm(
 ): Promise<typeof reports.$inferSelect> {
   const r = await lockReport(tx, id, context.scope);
   if (r.version !== context.version) throw new ReportChangedError(id, r.version);
-  if (r.period !== TERM_PERIOD || r.termDays === null) throw new ReportStateError(id, 'term_not_line');
+  if (r.period !== TERM_PERIOD || r.termDays === null)
+    throw new ReportStateError(id, 'term_not_line');
   if (r.superseded) throw new ReportStateError(id, 'superseded');
   if (r.paid > 0 || r.status === 'not_required') throw new ReportStateError(id, 'term_locked');
   if (input.start === r.periodStart && input.days === r.termDays) return r;
