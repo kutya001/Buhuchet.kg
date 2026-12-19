@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 229; с повышенными правами (SECURITY DEFINER): 203, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 102 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 145 (их проверяют тесты методов API, которые функцию используют).
+Функций: 230; с повышенными правами (SECURITY DEFINER): 204, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 102 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 146 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -23,6 +23,7 @@
 | `app.revoke_api_roles` | общее: RLS и роли | 0188_audit_0612 | invoker | — | `packages/db/src/rls.test.ts` |
 | `app.admin_activity_by_day` | admin | 0116_admin_org_activity | definer | да | `packages/db/src/admin/admin-org-activity.test.ts` |
 | `app.admin_answer_dict_request` | admin | 0179_tasks_series_requests_guards | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts`, `packages/db/src/package-2811.test.ts` |
+| `app.admin_bik_save` | admin | 0203_pkg_1912_base | definer | да | нет |
 | `app.admin_code_attempt` | admin | 0098_admin_login_code | definer | нет | нет |
 | `app.admin_code_issue` | admin | 0098_admin_login_code | definer | нет | нет |
 | `app.admin_code_use` | admin | 0098_admin_login_code | definer | нет | нет |
@@ -176,12 +177,12 @@
 | `app.admin_calendar_insert` | platform-dicts | 0051_admin_platform_dicts_more | definer | да | `packages/db/src/admin/admin-calendar.test.ts` |
 | `app.admin_calendar_update` | platform-dicts | 0068_admin_gked | definer | да | `packages/db/src/admin/admin-gked.test.ts` |
 | `app.admin_dict_delete` | platform-dicts | 0043_admin_platform_dicts | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts`, `packages/db/src/tasks/tasks.test.ts` |
-| `app.admin_dict_insert` | platform-dicts | 0043_admin_platform_dicts | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts` |
+| `app.admin_dict_insert` | platform-dicts | 0203_pkg_1912_base | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts` |
 | `app.admin_dict_move` | platform-dicts | 0043_admin_platform_dicts | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts` |
 | `app.admin_dict_requests` | platform-dicts | 0179_tasks_series_requests_guards | definer | да | `packages/db/src/package-2811.test.ts` |
 | `app.admin_dict_set_active` | platform-dicts | 0043_admin_platform_dicts | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts` |
 | `app.admin_dict_set_links` | platform-dicts | 0051_admin_platform_dicts_more | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts` |
-| `app.admin_dict_update` | platform-dicts | 0043_admin_platform_dicts | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts` |
+| `app.admin_dict_update` | platform-dicts | 0203_pkg_1912_base | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts` |
 | `app.admin_dict_usage` | platform-dicts | 0194_bik_codes | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts`, `packages/domain/src/datamart/console.test.ts` |
 | `app.admin_ip_self_rate_delete` | platform-dicts | 0185_avg_wages | definer | да | нет |
 | `app.admin_ip_self_rate_save` | platform-dicts | 0185_avg_wages | definer | да | нет |
