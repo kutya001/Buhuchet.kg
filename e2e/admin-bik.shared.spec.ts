@@ -27,6 +27,14 @@ async function bikOf(api: APIRequestContext, code: string): Promise<Bik> {
   return found!;
 }
 
+type Load = { id: string; rolledBackAt: string | null };
+
+async function lastLoad(api: APIRequestContext): Promise<Load | undefined> {
+  const res = await api.get('/api/admin/platform-dict-loads?sort=at.desc&size=all');
+  expect(res.status(), await res.text()).toBe(200);
+  return ((await res.json()) as { items: Load[] }).items[0];
+}
+
 /** Вернуть БИК «Активный» (тест мог упасть после «Закрыть БИК»). */
 async function restore(api: APIRequestContext, origin: string, code: string) {
   const x = await bikOf(api, code);
@@ -48,7 +56,7 @@ async function restore(api: APIRequestContext, origin: string, code: string) {
 }
 
 test.describe('Админка: «БИК банков» (доработки 19.12.2026, П5)', () => {
-  test('плашки и список; у нового БИК — «6 цифр» и «Такой БИК уже есть»; «Закрыть БИК» ставит «Закрыт» и пишет историю, «Сделать активным» возвращает; без правок — «Изменений нет»; у банка — «Код банка в БИК»', async ({
+  test('плашки и список; у нового БИК — «6 цифр» и «Такой БИК уже есть»; «Закрыть БИК» ставит «Закрыт» и пишет историю, «Сделать активным» возвращает; без правок — «Изменений нет»; загрузка выгрузки НБКР показывает «Будет добавлено» и «Будет закрыто», новый БИК — в справочнике поля БИК счёта, откат убирает его; у банка — «Код банка в БИК»', async ({
     page,
     baseURL,
     isMobile,
@@ -58,6 +66,9 @@ test.describe('Админка: «БИК банков» (доработки 19.12
     await platformAdmin(page.request, origin);
     // Действующие филиалы ОАО «Мбанк» из наполнения, которых не касаются другие тесты.
     const code = isMobile ? '103009' : '103011';
+    // Новый БИК загрузки — свой у запуска (кода «199…» у банков нет); откат загрузки его убирает.
+    const fresh = `199${String(Date.now()).slice(-3)}`;
+    let loadId: string | undefined;
     await restore(page.request, origin, code);
     try {
       await page.goto('/app/pdicts/bik');
@@ -84,7 +95,7 @@ test.describe('Админка: «БИК банков» (доработки 19.12
         await dialog.getByRole('button', { name: 'Отмена' }).click();
         await page
           .getByRole('dialog', { name: 'Закрыть без сохранения?' })
-          .getByRole('button', { name: 'Закрыть' })
+          .getByText('Закрыть', { exact: true })
           .click();
         await expect(dialog).toBeHidden();
       });
@@ -137,6 +148,54 @@ test.describe('Админка: «БИК банков» (доработки 19.12
         await expect(page.getByText('Изменений нет')).toBeVisible();
       });
 
+      await test.step('загрузка выгрузки НБКР как есть: добавится и закроется, откат', async () => {
+        const name = (await bikOf(page.request, code)).name;
+        await page.locator('[data-io-bar]').getByRole('button', { name: 'Загрузить' }).click();
+        const load = page.getByRole('dialog', { name: 'Загрузка: БИК банков' });
+        await expect(load).toContainText('строка заголовков ищется сама');
+        await load
+          .getByLabel('Данные')
+          .fill(
+            [
+              'Справочник БИК участников платёжной системы',
+              'БИК*\tТип участника\tНаименование\tСтатус',
+              'Бишкек',
+              `${fresh}\t3\tТестовый филиал ${fresh}\t1`,
+              `${code}\t3\t${name}\t0`,
+            ].join('\n'),
+          );
+        await load.getByRole('button', { name: 'Сравнить' }).click();
+        const plates = load.locator('[data-plates]');
+        await expect(plates.locator('[data-plate="add"]')).toContainText('1');
+        await expect(plates.locator('[data-plate="off"]')).toContainText('Будет закрыто');
+        await expect(plates.locator('[data-plate="off"]')).toContainText('1');
+        await expect(plates.locator('[data-plate="errors"]')).toContainText('ошибок нет');
+        await expect(load).toContainText('Пропущено строк без БИК или с повтором БИК: 1');
+        await load.getByRole('button', { name: 'ОК, применить 2' }).click();
+        await expect(load).toBeHidden();
+        loadId = (await lastLoad(page.request))?.id;
+        expect((await bikOf(page.request, fresh)).kind).toBe('Филиал банка');
+        expect((await bikOf(page.request, code)).status).toBe('Закрыт');
+        // Новый БИК — в справочнике, который читает поле «БИК» счёта организации.
+        const list = await page.request.get('/api/bik');
+        expect(list.status()).toBe(200);
+        const items = ((await list.json()) as { items: { bik: string }[] }).items;
+        expect(items.map((x) => x.bik)).toContain(fresh);
+
+        const rolled = await page.request.post(
+          `/api/admin/platform-dict-loads/${loadId}/rollback`,
+          {
+            headers: { origin },
+          },
+        );
+        expect(rolled.status(), await rolled.text()).toBe(200);
+        loadId = undefined;
+        const after = await page.request.get('/api/admin/bik');
+        const bikItems = ((await after.json()) as { items: Bik[] }).items;
+        expect(bikItems.map((x) => x.bik)).not.toContain(fresh);
+        expect(bikItems.find((x) => x.bik === code)!.status).toBe('Активный');
+      });
+
       await test.step('«Банки»: «Код банка в БИК» у M-Bank (ОАО «Мбанк») — 103', async () => {
         await page.goto('/app/pdicts/banks');
         await search(page, isMobile, 'M-Bank');
@@ -145,6 +204,13 @@ test.describe('Админка: «БИК банков» (доработки 19.12
         await expect(bank).toContainText('103');
       });
     } finally {
+      // Тест упал до отката — откатить свою загрузку (она последняя: shared-тесты идут по одному).
+      const last = await lastLoad(page.request);
+      if (loadId && last?.id === loadId && !last.rolledBackAt) {
+        await page.request.post(`/api/admin/platform-dict-loads/${loadId}/rollback`, {
+          headers: { origin },
+        });
+      }
       await restore(page.request, origin, code);
     }
   });
