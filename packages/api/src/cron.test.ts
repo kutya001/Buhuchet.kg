@@ -108,6 +108,8 @@ describe('/api/cron/tick без базы', () => {
       'overdue',
       'find',
       'myweek',
+      // «Мои подключения» (доработки 19.12.2026, П8).
+      'links',
     ]);
     expect(telegram.webhook).toEqual({
       url: 'https://test.buhuchet.kg/api/telegram/webhook',
