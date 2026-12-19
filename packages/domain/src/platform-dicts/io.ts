@@ -1324,9 +1324,15 @@ export function ioTurnsOff(dict: IoDict, before: IoValue, after: IoValue): boole
   return before.active && !after.active;
 }
 
+/** Строка без «*» в конце — без регулярного выражения: заголовок приходит из чужого файла (CodeQL). */
+function trimStars(h: string): string {
+  let end = h.length;
+  while (end > 0 && h[end - 1] === '*') end -= 1;
+  return h.slice(0, end);
+}
+
 /** Заголовок столбца для сравнения; у чужой выгрузки — без «*» в конце (прототип `hn`). */
-const headKey = (h: string, loose: boolean) =>
-  searchText((loose ? h.trim().replace(/\*+$/, '') : h).trim());
+const headKey = (h: string, loose: boolean) => searchText((loose ? trimStars(h.trim()) : h).trim());
 
 /**
  * Разбор таблицы файла (прототип importDictDlg `compare`): первая строка — заголовки; столбцы узнаются по
