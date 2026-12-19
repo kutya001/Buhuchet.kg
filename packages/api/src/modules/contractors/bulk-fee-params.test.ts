@@ -281,6 +281,38 @@ describe.skipIf(!databaseAvailable())(
       const dropped = await withSoc();
       const kept = await withSoc();
       expect(await socSep(dropped)).toEqual([{ status: 'todo' }]);
+      // «Что изменится»: у строки контрагента — сколько отчётов удалится и сколько получат «Не требуется»
+      // (доработки 19.12.2026, П1, долг О-191; прототип v209 `feeOffSplit`); «Не создавать» снята — числа нет.
+      const split = async (off: Record<string, unknown>) =>
+        (
+          await ok(
+            await post(owner, {
+              ids: [dropped],
+              values: { off: { month: '2026-09', on: true, ...off } },
+              reason: 'Не работал',
+              apply: false,
+            }),
+          )
+        ).rows[0]?.off;
+      expect(await split({ reports: true, drop: true })).toEqual({ drop: 1, na: 0 });
+      expect(await split({ reports: true, drop: false })).toEqual({ drop: 0, na: 1 });
+      expect(await split({ reports: false })).toBeUndefined();
+      // Счёт — сразу по всем строкам шага проверки, у каждой свои числа.
+      const both = await ok(
+        await post(owner, {
+          ids: [dropped, kept],
+          values: { off: { month: '2026-09', on: true, reports: true, drop: true } },
+          reason: 'Не работал',
+          apply: false,
+        }),
+      );
+      expect(both.rows.map((r) => [r.id, r.off])).toEqual(
+        expect.arrayContaining([
+          [dropped, { drop: 1, na: 0 }],
+          [kept, { drop: 1, na: 0 }],
+        ]),
+      );
+      expect(await socSep(dropped)).toEqual([{ status: 'todo' }]);
       await ok(
         await post(owner, {
           ids: [dropped],
@@ -291,6 +323,11 @@ describe.skipIf(!databaseAvailable())(
       );
       expect(await socSep(dropped)).toEqual([]);
       expect(await marksOf(dropped)).toEqual([{ month: '2026-09-01', kind: 'off', amount: null }]);
+      // В «Истории» контрагента — те же числа, что на шаге проверки (П1): удалён 1, «Не требуется» — 0.
+      const feeOff = (await historyOf(dropped))
+        .flatMap((h) => h.changes)
+        .find((c) => c.field === 'feeOff');
+      expect(feeOff?.to).toMatchObject({ deleted: 1, notRequired: 0 });
       await ok(
         await post(owner, {
           ids: [kept],

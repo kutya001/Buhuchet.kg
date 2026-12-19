@@ -46,16 +46,20 @@ async function eachOrg(
   fn: (orgId: string) => Promise<number>,
 ): Promise<number> {
   const failed: string[] = [];
+  // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+  let firstError: unknown;
   let done = 0;
   for (const orgId of await orgIds(ctx.db)) {
     try {
       done += await fn(orgId);
     } catch (err) {
       failed.push(orgId);
+      firstError ??= err;
       ctx.logger.error({ job, orgId, err }, 'организация не обработана');
     }
   }
-  if (failed.length) throw new Error(`${job}: не обработаны организации: ${failed.length}`);
+  if (failed.length)
+    throw new Error(`${job}: не обработаны организации: ${failed.length}`, { cause: firstError });
   return done;
 }
 

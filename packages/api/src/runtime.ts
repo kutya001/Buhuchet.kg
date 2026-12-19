@@ -82,6 +82,7 @@ export function createRuntime(
         }
       : {}),
   };
+  guardRejections(deps);
   return {
     config,
     deps,
@@ -89,6 +90,24 @@ export function createRuntime(
       await Promise.all([database.close(), texts.close()]);
     },
   };
+}
+
+const REJECTION_GUARD = Symbol.for('buhuchet.rejection-guard');
+
+/**
+ * Необработанный отказ промиса — в журнал и Sentry, а не завершение процесса (доработки 19.12.2026, П3): так
+ * Node.js по умолчанию обрывал функцию сайта или worker, когда во время сбоя базы postgres.js отказывал
+ * промису, которого никто не ждал (пул, соединение словаря), — и вместе с ней весь запуск задач этой минуты.
+ * Ставится один раз на процесс: Next.js может собрать несколько копий модуля.
+ */
+export function guardRejections(deps: Pick<ApiDeps, 'logger' | 'errors'>): void {
+  const g = globalThis as { [REJECTION_GUARD]?: boolean };
+  if (g[REJECTION_GUARD]) return;
+  g[REJECTION_GUARD] = true;
+  process.on('unhandledRejection', (reason) => {
+    deps.logger.error({ err: reason }, 'необработанный отказ промиса: процесс работает дальше');
+    void deps.errors?.capture(reason, { unhandled: 'rejection' })?.catch(() => {});
+  });
 }
 
 /**

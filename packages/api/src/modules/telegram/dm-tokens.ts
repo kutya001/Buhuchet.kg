@@ -141,6 +141,8 @@ export function dmTokenExpiryJob(baseUrl: string): Job {
       const nc = await dmTokenNoticeContext(ctx, baseUrl);
       const until = new Date(slot.getTime() + (DM_TOKEN_SOON_DAYS + 1) * DAY_MS);
       const failed: string[] = [];
+      // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+      let firstError: unknown;
       let done = 0;
       for (const orgId of await orgIds(ctx.db)) {
         try {
@@ -174,11 +176,14 @@ export function dmTokenExpiryJob(baseUrl: string): Job {
           });
         } catch (err) {
           failed.push(orgId);
+          firstError ??= err;
           ctx.logger.error({ job: 'dm.token-expiry', orgId, err }, 'организация не обработана');
         }
       }
       if (failed.length) {
-        throw new Error(`dm.token-expiry: не обработаны организации: ${failed.length}`);
+        throw new Error(`dm.token-expiry: не обработаны организации: ${failed.length}`, {
+          cause: firstError,
+        });
       }
       return done;
     },

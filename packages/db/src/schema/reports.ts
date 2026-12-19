@@ -3,7 +3,10 @@ import {
   REPORT_ACTS,
   REPORT_LINE_KINDS,
   REPORT_PERIODS,
+  REPORT_ROW_PERIODS,
   REPORT_STATUSES,
+  TERM_DAYS_MAX,
+  TERM_PERIOD,
   type AssignmentEnRate,
   type ReportPeriod,
 } from '@buhuchet/domain';
@@ -83,6 +86,11 @@ export const assignments = pgTable(
     ownDay: smallint('own_day'),
     /** Месяц после конца периода, у годовых — месяц срока. */
     ownMonth: smallint('own_month'),
+    /**
+     * Срок в днях при периоде 'D' «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 `days`): 1–365;
+     * у календарных периодов — пусто. Тип периода расширяет этап 1 (`REPORT_ROW_PERIODS`).
+     */
+    ownDays: smallint('own_days'),
     /** Повторяющаяся сумма к уплате, тыйыны: подставляется в новые отчёты. */
     fixedAmount: money('fixed_amount'),
     note: text('note').notNull().default(''),
@@ -118,7 +126,7 @@ export const assignments = pgTable(
     ),
     check(
       'assignments_own_check',
-      sql`(${t.ownPeriod} is null and ${t.ownDay} is null and ${t.ownMonth} is null) or (${oneOf(t.ownPeriod, REPORT_PERIODS)} and ${t.ownDay} between 1 and 31 and ${t.ownMonth} between case when ${t.ownPeriod} = 'Y' then 1 else 0 end and 12)`,
+      sql`(${t.ownPeriod} is null and ${t.ownDay} is null and ${t.ownMonth} is null and ${t.ownDays} is null) or (${oneOf(t.ownPeriod, REPORT_PERIODS)} and ${t.ownDay} between 1 and 31 and ${t.ownMonth} between case when ${t.ownPeriod} = 'Y' then 1 else 0 end and 12 and ${t.ownDays} is null) or (${t.ownPeriod} = '${sql.raw(TERM_PERIOD)}' and ${t.ownDay} is null and ${t.ownMonth} is null and ${t.ownDays} is not null and ${t.ownDays} between 1 and ${sql.raw(String(TERM_DAYS_MAX))})`,
     ),
     check('assignments_en_rates_check', sql`jsonb_typeof(${t.enRates}) = 'array'`),
     check('assignments_fixed_check', sql`${t.fixedAmount} is null or ${t.fixedAmount} >= 0`),
@@ -148,8 +156,16 @@ export const reports = pgTable(
     assignmentId: uuid('assignment_id'),
     /** Вид периода на момент создания (у видов с периодичностью в назначении — из назначения). */
     period: text('period', { enum: REPORT_PERIODS }).$type<ReportPeriod>().notNull(),
-    /** Первое число периода; у разового — первое число месяца даты события. */
+    /**
+     * Первое число периода; у разового — первое число месяца даты события; у периода 'D' «По сроку в днях» —
+     * день «Действует с» (он же срок сдачи и оплаты).
+     */
     periodStart: date('period_start', { mode: 'string' }).notNull(),
+    /**
+     * Срок действия в днях у периода 'D' (доработки 19.12.2026, П6; прототип v211 `p.n`): «Действует по» =
+     * period_start + term_days − 1, не хранится; у календарных периодов — пусто.
+     */
+    termDays: smallint('term_days'),
     /** Дата события у разового вида («Дата ввоза»). */
     eventDate: date('event_date', { mode: 'string' }),
     /**
@@ -236,8 +252,15 @@ export const reports = pgTable(
     index('reports_due_idx').on(t.orgId, t.dueDate),
     index('reports_contractor_idx').on(t.orgId, t.contractorId, t.reportTypeCode),
     index('reports_responsible_idx').on(t.orgId, t.responsibleEmployeeId),
-    check('reports_period_check', oneOf(t.period, REPORT_PERIODS)),
-    check('reports_period_start_check', monthStart(t.periodStart)),
+    check('reports_period_check', oneOf(t.period, REPORT_ROW_PERIODS)),
+    check(
+      'reports_period_start_check',
+      sql`${monthStart(t.periodStart)} or ${t.period} = '${sql.raw(TERM_PERIOD)}'`,
+    ),
+    check(
+      'reports_term_check',
+      sql`(${t.period} = '${sql.raw(TERM_PERIOD)}') = (${t.termDays} is not null) and (${t.termDays} is null or ${t.termDays} between 1 and ${sql.raw(String(TERM_DAYS_MAX))})`,
+    ),
     check(
       'reports_event_check',
       sql`${t.eventDate} is null or date_trunc('month', ${t.eventDate})::date = ${t.periodStart}`,

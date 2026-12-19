@@ -340,6 +340,8 @@ export const contractorDebtJob: Job = {
     const texts = await serverTexts(ctx);
     const t: Translate = (key, params) => formatText(texts(key), params);
     const failed: string[] = [];
+    // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+    let firstError: unknown;
     let sent = 0;
     let orgs = 0;
     // Только тем, чьё время «Оплаты за обслуживание» пришлось на этот запуск (аудит 06.12.2026, Н-51).
@@ -353,6 +355,7 @@ export const contractorDebtJob: Job = {
         sent += await deliverClientMessages(ctx, { orgId, userId: null }, prepared);
       } catch (err) {
         failed.push(orgId);
+        firstError ??= err;
         ctx.logger.error(
           { job: 'contractor-page.telegram-debt', orgId, err },
           'Напоминания о долге контрагентам организации не отправлены',
@@ -366,7 +369,10 @@ export const contractorDebtJob: Job = {
       );
     }
     if (failed.length) {
-      throw new Error(`contractor-page.telegram-debt: не отправлено организаций: ${failed.length}`);
+      throw new Error(
+        `contractor-page.telegram-debt: не отправлено организаций: ${failed.length}`,
+        { cause: firstError },
+      );
     }
   },
 };

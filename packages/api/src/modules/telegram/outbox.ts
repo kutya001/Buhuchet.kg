@@ -473,8 +473,9 @@ const SEND_STOP_MS = OUTBOX_SEND_LEASE.leaseSeconds * 1000 - 15_000;
 export async function sendQueue(
   ctx: JobContext,
   o: { pause?: Pause } = {},
-): Promise<{ sent: number; failed: string[] }> {
-  const out = { sent: 0, failed: [] as string[] };
+): Promise<{ sent: number; failed: string[]; error?: unknown }> {
+  // `error` — первая ошибка разбора: причина сводной ошибки задачи (по ней запуск видит сбой базы, П3).
+  const out: { sent: number; failed: string[]; error?: unknown } = { sent: 0, failed: [] };
   const lease = await takeRateLimit(ctx.db, OUTBOX_SEND_LEASE, 'all');
   if (!lease.ok) return out;
   try {
@@ -495,6 +496,7 @@ export async function sendQueue(
     const failed = new Set<string>();
     const fail = (source: OutboxSource, err: unknown) => {
       failed.add(source.orgId ?? 'platform');
+      out.error ??= err;
       ctx.logger.error(
         { job: 'telegram.send', orgId: source.orgId, err },
         source.orgId ? 'очередь организации не разобрана' : 'очередь платформы не разобрана',
@@ -579,9 +581,11 @@ export function telegramSendJob(pause?: Pause): Job {
     async run(ctx) {
       if (!ctx.telegram) return;
       // Сколько сообщений ушло — в Админку → «Запуски», столбец «Что сделано».
-      const { sent, failed } = await sendQueue(ctx, pause ? { pause } : {});
+      const { sent, failed, error } = await sendQueue(ctx, pause ? { pause } : {});
       if (failed.length)
-        throw new Error(`telegram.send: не разобрана очередь организаций: ${failed.length}`);
+        throw new Error(`telegram.send: не разобрана очередь организаций: ${failed.length}`, {
+          cause: error,
+        });
       return sent;
     },
   };

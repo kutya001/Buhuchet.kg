@@ -596,6 +596,8 @@ export function telegramRemindersJob(baseUrl: string, pause?: Pause): Job {
     async run(ctx) {
       if (!ctx.telegram) return;
       const failed: string[] = [];
+      // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+      let firstError: unknown;
       let queued = 0;
       for (const { orgId, day } of await telegramDigestOrgs(ctx.db, ctx.clock.now())) {
         try {
@@ -619,6 +621,7 @@ export function telegramRemindersJob(baseUrl: string, pause?: Pause): Job {
           }
         } catch (err) {
           failed.push(orgId);
+          firstError ??= err;
           ctx.logger.error(
             { job: 'telegram.reminders', orgId, err },
             'напоминания организации не собраны',
@@ -640,7 +643,10 @@ export function telegramRemindersJob(baseUrl: string, pause?: Pause): Job {
         }
       }
       if (failed.length) {
-        throw new Error(`telegram.reminders: не собраны напоминания организаций: ${failed.length}`);
+        throw new Error(
+          `telegram.reminders: не собраны напоминания организаций: ${failed.length}`,
+          { cause: firstError },
+        );
       }
       return queued;
     },

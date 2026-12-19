@@ -6,7 +6,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../app';
 import { createTestDeps } from '../../testing';
-import { serverTexts } from './texts';
+import { serverTexts, textsCheckSilent } from './texts';
 import { renewableTexts, type RenewableTexts } from './texts-connection';
 
 const { uiTexts } = schema;
@@ -251,13 +251,20 @@ describe('словарь текстов: база не отвечает на с�
   const failedQuery = (cause: object) =>
     Object.assign(new Error('Failed query'), { cause: Object.assign(new Error('сбой'), cause) });
 
+  // Последнее значение — «база не ответила» для запуска задач (доработки 19.12.2026, П3): простая сверка
+  // отметки не уложилась в предел или соединение оборвалось; ошибка в коде — нет.
   it.each([
-    ['база прислала ошибку (предел запроса)', failedQuery({ severity: 'ERROR', code: '57014' }), 0],
-    ['ошибка в коде, не от базы', new TypeError('сбой разбора'), 0],
-    ['соединение оборвалось', failedQuery({ code: 'CONNECTION_CLOSED' }), 1],
-    ['ошибка сети', failedQuery({ code: 'ECONNRESET' }), 1],
-    ['база закрыла соединение', failedQuery({ severity: 'FATAL', code: '08006' }), 1],
-  ])('%s — соединение открывается заново: %i раз', async (_name, err, times) => {
+    [
+      'база прислала ошибку (предел запроса)',
+      failedQuery({ severity: 'ERROR', code: '57014' }),
+      0,
+      true,
+    ],
+    ['ошибка в коде, не от базы', new TypeError('сбой разбора'), 0, false],
+    ['соединение оборвалось', failedQuery({ code: 'CONNECTION_CLOSED' }), 1, true],
+    ['ошибка сети', failedQuery({ code: 'ECONNRESET' }), 1, true],
+    ['база закрыла соединение', failedQuery({ severity: 'FATAL', code: '08006' }), 1, true],
+  ])('%s — соединение открывается заново: %i раз', async (_name, err, times, silent) => {
     const chain: object = new Proxy(() => chain, {
       get: (_target, prop) => {
         if (prop === 'transaction') return (work: (tx: unknown) => unknown) => work(chain);
@@ -271,6 +278,7 @@ describe('словарь текстов: база не отвечает на с�
     const deps = createTestDeps({ db: countingDb().db, textsConnection: connection });
     await expect(serverTexts(deps)).rejects.toBe(err);
     expect(renewed()).toBe(times);
+    expect(textsCheckSilent(new Error('организаций с ошибкой: 1', { cause: err }))).toBe(silent);
   });
 });
 

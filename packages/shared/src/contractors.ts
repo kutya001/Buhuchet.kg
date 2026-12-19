@@ -728,6 +728,13 @@ export const CpBulkParamsResult = z.object({
       tariff: Tyiyn.nullable().optional(),
       own: Tyiyn.optional(),
       debt: z.object({ before: Tyiyn, after: Tyiyn }).optional(),
+      /**
+       * «Месяц без обслуживания» с «Не создавать отчёты за этот месяц» (доработки 19.12.2026, П1; прототип v209
+       * `feeOffSplit`): сколько отчётов месяца удалится и сколько получат «Не требуется».
+       */
+      off: z
+        .object({ drop: z.number().int().nonnegative(), na: z.number().int().nonnegative() })
+        .optional(),
     }),
   ),
   /** Сколько всего контрагентов в «По контрагентам». */

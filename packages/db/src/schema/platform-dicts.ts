@@ -218,6 +218,11 @@ export const reportTypes = pgTable(
      * основному УГНС, 'yes' — по каждому месту учёта, 'opt' — по выбору в окне места.
      */
     byPlace: text('by_place').notNull().default(''),
+    /**
+     * «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 `perDays`): в назначении можно выбрать
+     * период 'D' — срок действия в днях (патент, страховой полис ИП); следующая строка создаётся после оплаты.
+     */
+    perDays: boolean('per_days').notNull().default(false),
     act: text('act', { enum: REPORT_ACTS }).notNull(),
     payments: jsonb('payments').$type<ReportPayment[]>().notNull().default([]),
     kind: text('kind', { enum: REPORT_KINDS }).notNull(),
