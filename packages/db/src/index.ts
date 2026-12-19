@@ -108,6 +108,8 @@ export * from './admin/admin-gked';
 export * from './admin/admin-io-sections';
 export * from './admin/admin-law-links';
 export * from './admin/admin-avg-wages';
+export * from './admin/admin-bik';
+export { bikProblemKey } from './admin/admin-bik-io';
 export * from './platform-dicts/law-catalog';
 export * from './admin/admin-kb';
 export * from './admin/admin-system-dicts';

@@ -910,7 +910,7 @@ function dbRow(dict: AdminValueDict, input: AdminDictInput): Record<string, unkn
     }
     if (f === 'byPhone' || f === 'verify') return v === true;
     const text = typeof v === 'string' ? v.trim() : '';
-    if (f === 'gnsCode' || f === 'validUntil') return text || null;
+    if (f === 'gnsCode' || f === 'validUntil' || f === 'bikCode') return text || null;
     if (f === 'kind') return text || ADMIN_DICT_META[dict].kind?.default;
     if (f === 'payer') return text || 'all';
     if (f === 'accountantNote') return regimeAccountantNote(text);
@@ -1285,9 +1285,14 @@ function problemsOf(
   if (dict === 'gked') return [];
   const gns = (x: AdminDictInput) =>
     dict === 'ugns' ? ((x.data.gnsCode as string) ?? null) : null;
+  const bik = (x: AdminDictInput) =>
+    dict === 'banks' ? ((x.data.bikCode as string) ?? null) : null;
   return dictValueProblems(
-    { code, name: input.name, gnsCode: gns(input) },
-    records.map((x) => ({ code: x.code, name: x.name, gnsCode: gns(recordInput(x)) })),
+    { code, name: input.name, gnsCode: gns(input), bikCode: bik(input) },
+    records.map((x) => {
+      const r = recordInput(x);
+      return { code: x.code, name: x.name, gnsCode: gns(r), bikCode: bik(r) };
+    }),
   );
 }
 
@@ -1585,11 +1590,12 @@ const LAW_DICT_OF: Partial<Record<AdminValueDict, LawLinkDict>> = {
  * Значение уже есть (уникальный индекс названия или кода ГНС): другой администратор успел сохранить
  * такое же между проверкой и записью. Поле формы — по имени индекса; иначе null.
  */
-export function dictValueTakenField(err: unknown): 'name' | 'gnsCode' | null {
+export function dictValueTakenField(err: unknown): 'name' | 'gnsCode' | 'bikCode' | null {
   const cause = (err as { cause?: { code?: string; constraint?: string } })?.cause ?? err;
   const db = cause as { code?: string; constraint?: string };
   if (db?.code !== '23505') return null;
   if (db.constraint === 'tax_offices_gns_code_key') return 'gnsCode';
+  if (db.constraint === 'banks_bik_code_key') return 'bikCode';
   return db.constraint?.endsWith('_name_key') ? 'name' : null;
 }
 

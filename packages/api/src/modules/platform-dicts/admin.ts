@@ -464,6 +464,16 @@ export function valueInputOf(
       };
     }
   }
+  // «Код банка в БИК» — только у банка (прототип valueDlg; база — `banks_bik_code_check`).
+  if (dict === 'banks' && data.bikCode && data.kind !== 'bank') {
+    return {
+      problem: {
+        code: 'bik_code_wallet',
+        message: 'Код банка в БИК — только у банков',
+        field: 'bikCode',
+      },
+    };
+  }
   return { input: { name: form.name, data } };
 }
 
@@ -546,6 +556,7 @@ const GKED_PROBLEM = {
 const TAKEN = {
   name: ['dict_value_taken', 'Такое значение уже есть'],
   gnsCode: ['ugns_code_taken', 'Такой код уже есть'],
+  bikCode: ['bik_code_taken', 'Этот код банка в БИК уже у другого банка'],
 } as const;
 
 /** Отказ сохранения под полем: повтор названия или кода ГНС, связь или «Меняет сроки» не подходят. */

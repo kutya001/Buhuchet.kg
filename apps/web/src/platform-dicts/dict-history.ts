@@ -378,6 +378,37 @@ export function smzHistoryText(item: Item, t: Translate): string {
 }
 
 /**
+ * «БИК банков» (доработки 19.12.2026, П5; прототип v107 bikDlg, pdLog('bik')): «БИК банков: добавлен 124001
+ * «…»», «БИК банков: 124001 — изменены поля: адрес, статус (статус «Активный» → «Закрыт»)»; одна смена
+ * статуса («Закрыть БИК», «Сделать активным») — «БИК банков: 124001 — статус «Закрыт» → «Активный»»;
+ * убран откатом загрузки — «БИК банков: убран 124001 «…»».
+ */
+export function bikHistoryText(item: Item, t: Translate): string {
+  const bik = item.code;
+  if (item.action === 'create') return t('pdicts.hist.bik_create', { bik, name: item.label });
+  if (item.action === 'delete') return t('pdicts.hist.bik_delete', { bik, name: item.label });
+  const statusOf = (v: unknown) =>
+    v === null || v === undefined || v === '' ? t('pdicts.hist.bik_status_none') : String(v);
+  const status = item.changes.find((c) => c.field === 'status');
+  if (status && item.changes.length === 1) {
+    return t('pdicts.hist.bik_status_only', {
+      bik,
+      from: statusOf(status.from),
+      to: statusOf(status.to),
+    });
+  }
+  return t('pdicts.hist.bik_update', {
+    bik,
+    fields: item.changes
+      .map((c) => t(`pdicts.bik.fl.${snakeCase(c.field)}` as UiTextKey))
+      .join(', '),
+    status: status
+      ? t('pdicts.hist.bik_status', { from: statusOf(status.from), to: statusOf(status.to) })
+      : '',
+  });
+}
+
+/**
  * Запись вкладки из нескольких разделов (задача 2.38; прототип pdLog 'gked' и 'taxes'): коды ГКЭД —
  * «ГКЭД: добавлен код 69.20.0 «…»», «ГКЭД: 69.20.0 — «Действует»: нет», «ГКЭД: 69.20.0 изменён»;
  * группы кодов — «ГКЭД: группа кодов «…» изменена — коды …; единый налог: …; СПиНО: …» (изменённое);
@@ -390,6 +421,7 @@ export function sectionHistoryText(item: Item, t: Translate): string {
   if (load !== null) return load;
   if (section === 'lawacts') return lawActHistoryText(item, t);
   if (section === 'smz') return smzHistoryText(item, t);
+  if (section === 'bik') return bikHistoryText(item, t);
   const law = lawHistoryText(section, item, t);
   if (law !== null) return law;
   const change = (field: string) => item.changes.find((c) => c.field === field);
@@ -528,7 +560,7 @@ export function systemHistoryText(
 
 /** Запись «Истории изменений» для ленты: дата и время по Бишкеку, что изменено, кто. */
 export function dictHistoryItem(
-  dict: AdminValueDict | AdminSystemDict | 'calendar' | 'taxes' | 'lawacts' | 'smz',
+  dict: AdminValueDict | AdminSystemDict | 'calendar' | 'taxes' | 'lawacts' | 'smz' | 'bik',
   item: Item,
   t: Translate,
   names: HistoryNames = new Map(),
@@ -541,7 +573,7 @@ export function dictHistoryItem(
     text:
       dict === 'calendar'
         ? calendarHistoryText(item, t)
-        : dict === 'taxes' || dict === 'lawacts' || dict === 'smz'
+        : dict === 'taxes' || dict === 'lawacts' || dict === 'smz' || dict === 'bik'
           ? sectionHistoryText({ ...item, section: item.section ?? dict }, t)
           : isAdminSystemDict(dict)
             ? systemHistoryText(dict, item, t, names)

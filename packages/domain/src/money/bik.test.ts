@@ -5,11 +5,15 @@ import {
   bikCheck,
   bikFind,
   bikLine,
+  bikKindOf,
   bikMark,
+  bikProblems,
   bikSearch,
+  bikStatusOf,
   type BikEntry,
   type BikKind,
   type BikStatus,
+  type BikValue,
 } from './bik';
 import { requisiteProblems } from './requisites';
 
@@ -213,5 +217,58 @@ describe('реквизит организации со справочником 
     expect(
       requisiteProblems({ ...base, bankCode: 'БНК-02', bik: '103003' }, 'org', BANKS, CODES),
     ).toEqual([]);
+  });
+});
+
+describe('Админка «БИК банков»: окно БИК (доработки 19.12.2026, П5; прототип v107 bikDlg)', () => {
+  const all = [{ bik: '124001' }, { bik: '124002' }];
+  const value: BikValue = {
+    bik: '124003',
+    swift: '',
+    kind: 'Филиал банка',
+    name: 'Филиал',
+    address: '',
+    status: 'Активный',
+    successor: '',
+    bankCode: '',
+    note: '',
+  };
+
+  it('новый БИК — 6 цифр и ещё нет; наименование обязательно', () => {
+    expect(bikProblems(value, { all, isNew: true })).toEqual({});
+    expect(bikProblems({ ...value, bik: '12a' }, { all, isNew: true })).toEqual({ bik: 'format' });
+    expect(bikProblems({ ...value, bik: '124001' }, { all, isNew: true })).toEqual({
+      bik: 'taken',
+    });
+    // У правки БИК не меняется — не проверяется.
+    expect(bikProblems({ ...value, bik: '124001' }, { all, isNew: false })).toEqual({});
+    expect(bikProblems({ ...value, name: '  ' }, { all, isNew: true })).toEqual({
+      name: 'required',
+    });
+  });
+
+  it('БИК преемника — 6 цифр, не сам БИК, есть в справочнике; банк — из провайдеров', () => {
+    const at = (successor: string) => bikProblems({ ...value, successor }, { all, isNew: true });
+    expect(at('124001')).toEqual({});
+    expect(at('1240')).toEqual({ successor: 'format' });
+    expect(at('124003')).toEqual({ successor: 'self' });
+    expect(at('124009')).toEqual({ successor: 'unknown' });
+    const banks = new Set(['БНК-01']);
+    expect(bikProblems({ ...value, bankCode: 'БНК-02' }, { all, isNew: true, banks })).toEqual({
+      bankCode: 'bank',
+    });
+    expect(bikProblems({ ...value, swift: 'X'.repeat(12) }, { all, isNew: true })).toEqual({
+      swift: 'too_long',
+    });
+  });
+
+  it('тип и статус из файла — словом или кодом НБКР', () => {
+    expect(bikKindOf('3')).toBe('Филиал банка');
+    expect(bikKindOf('цк кр')).toBe('ЦК КР');
+    expect(bikKindOf('5')).toBeNull();
+    expect(bikStatusOf('0')).toBe('Закрыт');
+    expect(bikStatusOf('')).toBe('');
+    expect(bikStatusOf('введены ограничения')).toBe('Введены ограничения');
+    expect(bikStatusOf('?')).toBeNull();
   });
 });

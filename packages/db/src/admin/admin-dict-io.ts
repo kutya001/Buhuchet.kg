@@ -40,6 +40,7 @@ import { writePlatformHistory } from '../platform-history';
 import { mergeRedueScopes, type RedueScope } from '../reports/reports-redue';
 import {
   authorities,
+  banks,
   dictLoads,
   lawActs,
   permissions,
@@ -98,42 +99,48 @@ async function kbGroupRefs(tx: Tx): Promise<IoRef[]> {
  * «Базы знаний (содержимое)» (задача 2.39).
  */
 export async function ioRefs(tx: Tx): Promise<IoRefs> {
-  const [organs, regimes, bases, types, ugns, kbgroups, perms, acts] = await Promise.all([
-    tx
-      .select({ code: authorities.code, label: authorities.name })
-      .from(authorities)
-      .orderBy(asc(authorities.sortOrder), asc(authorities.code)),
-    tx
-      .select({ code: taxRegimes.code, label: taxRegimes.name, full: taxRegimes.fullName })
-      .from(taxRegimes)
-      .orderBy(asc(taxRegimes.sortOrder), asc(taxRegimes.code)),
-    tx
-      .select({ code: reportBases.code, label: reportBases.name })
-      .from(reportBases)
-      .orderBy(asc(reportBases.sortOrder), asc(reportBases.code)),
-    tx
-      .select({ code: reportTypes.code, label: reportTypes.shortName, name: reportTypes.name })
-      .from(reportTypes)
-      .orderBy(asc(reportTypes.sortOrder), asc(reportTypes.code)),
-    tx
-      .select({
-        code: taxOffices.code,
-        label: taxOffices.shortName,
-        name: taxOffices.name,
-        gns: taxOffices.gnsCode,
-      })
-      .from(taxOffices)
-      .orderBy(asc(taxOffices.sortOrder), asc(taxOffices.code)),
-    kbGroupRefs(tx),
-    tx
-      .select({ code: permissions.id, label: permissions.name })
-      .from(permissions)
-      .orderBy(asc(permissions.sortOrder), asc(permissions.id)),
-    tx
-      .select({ code: lawActs.key, label: lawActs.shortName })
-      .from(lawActs)
-      .orderBy(asc(lawActs.sortOrder), asc(lawActs.key)),
-  ]);
+  const [organs, regimes, bases, types, ugns, kbgroups, perms, acts, providers] = await Promise.all(
+    [
+      tx
+        .select({ code: authorities.code, label: authorities.name })
+        .from(authorities)
+        .orderBy(asc(authorities.sortOrder), asc(authorities.code)),
+      tx
+        .select({ code: taxRegimes.code, label: taxRegimes.name, full: taxRegimes.fullName })
+        .from(taxRegimes)
+        .orderBy(asc(taxRegimes.sortOrder), asc(taxRegimes.code)),
+      tx
+        .select({ code: reportBases.code, label: reportBases.name })
+        .from(reportBases)
+        .orderBy(asc(reportBases.sortOrder), asc(reportBases.code)),
+      tx
+        .select({ code: reportTypes.code, label: reportTypes.shortName, name: reportTypes.name })
+        .from(reportTypes)
+        .orderBy(asc(reportTypes.sortOrder), asc(reportTypes.code)),
+      tx
+        .select({
+          code: taxOffices.code,
+          label: taxOffices.shortName,
+          name: taxOffices.name,
+          gns: taxOffices.gnsCode,
+        })
+        .from(taxOffices)
+        .orderBy(asc(taxOffices.sortOrder), asc(taxOffices.code)),
+      kbGroupRefs(tx),
+      tx
+        .select({ code: permissions.id, label: permissions.name })
+        .from(permissions)
+        .orderBy(asc(permissions.sortOrder), asc(permissions.id)),
+      tx
+        .select({ code: lawActs.key, label: lawActs.shortName })
+        .from(lawActs)
+        .orderBy(asc(lawActs.sortOrder), asc(lawActs.key)),
+      tx
+        .select({ code: banks.code, label: banks.name })
+        .from(banks)
+        .orderBy(asc(banks.sortOrder), asc(banks.code)),
+    ],
+  );
   return {
     organs: uniqueLabels(organs.map((x) => ({ code: x.code, label: x.label }))),
     regimes: uniqueLabels(regimes.map((x) => ({ code: x.code, label: x.label, alt: [x.full] }))),
@@ -146,6 +153,8 @@ export async function ioRefs(tx: Tx): Promise<IoRefs> {
     perms: uniqueLabels(perms),
     // Акт в файле «Ссылки на закон» — коротким названием или ключом (прототип DX.lawlinks).
     lawacts: uniqueLabels(acts.map((x) => ({ code: x.code, label: x.label, alt: [x.code] }))),
+    // «Банк» в файле «БИК банков» — названием провайдера или кодом (прототип DX.bik).
+    banks: uniqueLabels(providers),
   };
 }
 

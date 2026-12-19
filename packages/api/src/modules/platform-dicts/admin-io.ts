@@ -52,6 +52,7 @@ import {
   lawIoExact,
   ioNewValue,
   ioRow,
+  ioTurnsOff,
   parseIoRows,
   parseIoText,
   UI_TEXTS,
@@ -414,6 +415,7 @@ async function runImport(
   const byCode = new Map(records.map((x) => [x.code, x]));
   const preview: AdminDictImportPreview = {
     rows: parsed.rows.length,
+    skipped: parsed.skipped,
     add: [],
     change: [],
     off: [],
@@ -482,7 +484,7 @@ async function runImport(
       }
       const shown = changes.map(({ title, from, to }) => ({ title, from, to }));
       if (dict === 'types' && changes.some((x) => x.key === 'act')) actTypes.push(base.code);
-      const off = base.active && !after.active;
+      const off = ioTurnsOff(dict, base, after);
       (off ? preview.off : preview.change).push({
         line: row.line,
         code: row.code,
@@ -592,6 +594,7 @@ async function runSectionImport(
   const byCode = new Map(records.map((x) => [x.code, x]));
   const preview: AdminDictImportPreview = {
     rows: parsed.rows.length,
+    skipped: parsed.skipped,
     add: [],
     change: [],
     off: [],
@@ -658,7 +661,7 @@ async function runSectionImport(
       added.push({ code: record.code, version: record.version, after: loaded });
       continue;
     }
-    const off = base.active && !after.active;
+    const off = ioTurnsOff(dict, base, after);
     (off ? preview.off : preview.change).push({
       line: row.line,
       code: row.code,

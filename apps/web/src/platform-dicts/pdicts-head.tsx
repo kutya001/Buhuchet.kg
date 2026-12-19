@@ -24,6 +24,7 @@ const HEAD_KEY: Readonly<Record<string, string>> = {
   organs: 'organs',
   ugns: 'ugns',
   banks: 'banks',
+  bik: 'bik',
   calendar: 'calendar',
   statuses: 'statuses',
   cats: 'cats',

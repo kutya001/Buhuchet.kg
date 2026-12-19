@@ -50,6 +50,11 @@ export const AdminDictImportPreview = z.object({
   off: z.array(ChangedRow),
   errors: z.array(z.object({ line: Line, code: z.string(), errors: z.array(z.string()) })),
   same: z.number().int().nonnegative(),
+  /**
+   * Пропущено строк чужой выгрузки — без кода или с повтором кода (прототип v107 DX.bik `skip`: «Пропущено
+   * строк без БИК или с повтором БИК»); у остальных справочников — 0.
+   */
+  skipped: z.number().int().nonnegative().optional(),
   stamp: z.string(),
   /**
    * У скольких несданных отчётов в скольких организациях изменятся сроки; `null` — посчитать за минуту

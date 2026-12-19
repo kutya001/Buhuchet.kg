@@ -619,6 +619,8 @@ export const GRID_KEYS = [
   'pdicts.organs',
   'pdicts.ugns',
   'pdicts.banks',
+  // «БИК банков» (доработки 19.12.2026, П5; прототип v107 `'adm-bik'`).
+  'pdicts.bik',
   'pdicts.calendar',
   'pdicts.cats',
   'pdicts.reasons',

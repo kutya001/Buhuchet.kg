@@ -157,7 +157,7 @@ const taxVis: When = (a) => a.feature('taxpay') && a.can('money');
 const feeVis: When = (a) => a.feature('fee') && a.can('fee');
 
 /** Вкладки «Справочников платформы» с «Выгрузить в Excel» и «Загрузить из Excel». */
-const IO_TABS: readonly string[] = [...ADMIN_VALUE_DICTS, 'calendar', 'acts', 'smz'];
+const IO_TABS: readonly string[] = [...ADMIN_VALUE_DICTS, 'bik', 'calendar', 'acts', 'smz'];
 const KBADM_IO_TABS: readonly string[] = ['steps', 'shows', 'cppage', 'arts', 'news'];
 
 /** Группы вкладок «Справочников платформы» (ТЗ «Группы справочников»). */
@@ -538,6 +538,8 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'organs', icon: 'landmark', label: 'tab.pdicts.organs', group: G.organs },
       { id: 'ugns', icon: 'landmark', label: 'tab.pdicts.ugns', group: G.organs },
       { id: 'banks', icon: 'wallet', label: 'tab.pdicts.banks', group: G.organs },
+      // «БИК банков» (доработки 19.12.2026, П5; прототип v107 pdTabs).
+      { id: 'bik', icon: 'list', label: 'tab.pdicts.bik', group: G.organs },
       { id: 'calendar', icon: 'calendar', label: 'tab.pdicts.calendar', group: G.system },
       { id: 'statuses', icon: 'ok', label: 'tab.pdicts.statuses', group: G.system },
       { id: 'cats', icon: 'tag', label: 'tab.pdicts.cats', group: G.system },
@@ -567,6 +569,7 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       },
       { id: 'phone', icon: 'globe', label: 'pdicts.add.phone', tabs: ['phones'] },
       { id: 'ugns', icon: 'landmark', label: 'pdicts.add.ugns', tabs: ['ugns'] },
+      { id: 'bik', icon: 'plus', label: 'pdicts.add.bik', tabs: ['bik'] },
       { id: 'holiday', icon: 'calendar', label: 'pdicts.add.holiday', tabs: ['calendar'] },
       {
         id: 'calendar_copy',

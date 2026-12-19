@@ -43,10 +43,20 @@ import { dictIoFileQuery, usePdictsRefresh } from './pdicts-data';
 
 const io = api.api.admin['platform-dicts-io'];
 
-/** Своя подсказка загрузки (прототип `DX.<справочник>.hint`): акты и ссылки на закон. */
+/** Своя подсказка загрузки (прототип `DX.<справочник>.hint`): акты, ссылки на закон, выгрузка НБКР. */
 const OWN_IMPORT_HINT: Partial<
-  Record<IoDict, 'pdicts.law.io.hint_acts' | 'pdicts.law.io.hint_links'>
-> = { lawacts: 'pdicts.law.io.hint_acts', lawlinks: 'pdicts.law.io.hint_links' };
+  Record<IoDict, 'pdicts.law.io.hint_acts' | 'pdicts.law.io.hint_links' | 'pdicts.bik.io.hint'>
+> = {
+  lawacts: 'pdicts.law.io.hint_acts',
+  lawlinks: 'pdicts.law.io.hint_links',
+  bik: 'pdicts.bik.io.hint',
+};
+
+/** «БИК банков» не отключается, а закрывается (доработки 19.12.2026, П5): «Будет закрыто», «закроется». */
+const offLabels = (dict: IoDict) =>
+  dict === 'bik'
+    ? ({ plate: 'pdicts.bik.io.plate_off', what: 'pdicts.bik.io.what_off' } as const)
+    : ({ plate: 'pdicts.io.import.plate.off', what: 'pdicts.io.import.what.off' } as const);
 
 const rowsText = (t: Translate, n: number) => t(`pdicts.io.rows.${pluralForm(n)}`, { n });
 
@@ -215,10 +225,11 @@ const WHAT = {
  * Строки сравнения (прототип: ошибки, «добавится», «изменится», «отключится»); у отключаемого —
  * название и другие изменённые поля, без «Активно».
  */
-function previewRows(t: Translate, p: Preview, activeTitle: string): MiniRow[] {
+function previewRows(t: Translate, p: Preview, activeTitle: string, dict: IoDict): MiniRow[] {
   const what = (key: keyof typeof WHAT) => {
     const w = WHAT[key];
-    return <StatusPill tone={w.tone} icon={w.icon} label={t(w.label)} size="sm" />;
+    const label = key === 'off' ? offLabels(dict).what : w.label;
+    return <StatusPill tone={w.tone} icon={w.icon} label={t(label)} size="sm" />;
   };
   // На телефоне «Подробно» — на всю ширину карточки: там «было → стало» и тексты ошибок.
   const row = (key: string, pill: ReactNode, code: string, details: ReactNode): MiniRow => ({
@@ -417,7 +428,7 @@ export function ImportDialog({
       footer={footer}
     >
       {preview ? (
-        <PreviewBody preview={preview} activeTitle={activeTitle} />
+        <PreviewBody preview={preview} activeTitle={activeTitle} dict={dict} />
       ) : (
         <div className="flex flex-col gap-3">
           <Field
@@ -479,11 +490,19 @@ export function ImportDialog({
 }
 
 /** Сравнение: плашки, строки «Что будет» и «Без изменений». */
-function PreviewBody({ preview, activeTitle }: { preview: Preview; activeTitle: string }) {
+function PreviewBody({
+  preview,
+  activeTitle,
+  dict,
+}: {
+  preview: Preview;
+  activeTitle: string;
+  dict: IoDict;
+}) {
   const t = useT();
   const n = preview.add.length + preview.change.length + preview.off.length;
   const errors = preview.errors.length;
-  const rows = previewRows(t, preview, activeTitle);
+  const rows = previewRows(t, preview, activeTitle, dict);
   return (
     <div className="flex flex-col gap-3">
       <Plates>
@@ -505,7 +524,7 @@ function PreviewBody({ preview, activeTitle }: { preview: Preview; activeTitle: 
           id="off"
           icon="ban"
           color="orange"
-          label={t('pdicts.io.import.plate.off')}
+          label={t(offLabels(dict).plate)}
           value={String(preview.off.length)}
         />
         <Plate
@@ -556,6 +575,7 @@ function PreviewBody({ preview, activeTitle }: { preview: Preview; activeTitle: 
       </div>
       <p className="text-[12px] text-faint">
         {t('pdicts.io.import.unchanged', { n: preview.same })}
+        {preview.skipped ? ` ${t('pdicts.bik.io.skipped', { n: preview.skipped })}` : null}
       </p>
     </div>
   );

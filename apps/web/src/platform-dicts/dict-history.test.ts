@@ -419,3 +419,31 @@ describe('«История изменений»: «Среднемесячная 
     ).toBe('Ставка взноса ИП за себя с 01.01.2026 (6 %) удалена');
   });
 });
+
+describe('«История изменений»: «БИК банков» (доработки 19.12.2026, П5; прототип v107 pdLog bik)', () => {
+  const bik = (patch: Partial<Parameters<typeof dictHistoryText>[1]>) =>
+    item({ section: 'bik', code: '124001', label: 'ОАО «Бакай Банк»', ...patch });
+
+  it('добавлен, изменены поля со статусом, одна смена статуса, убран откатом', () => {
+    expect(sectionHistoryText(bik({ action: 'create' }), t)).toBe(
+      'БИК банков: добавлен 124001 «ОАО «Бакай Банк»»',
+    );
+    const fields = bik({
+      changes: [
+        { field: 'address', from: 'г. Бишкек', to: 'г. Ош' },
+        { field: 'status', from: 'Активный', to: 'Закрыт' },
+        { field: 'bankCode', from: null, to: 'БНК-01' },
+      ],
+    });
+    expect(sectionHistoryText(fields, t)).toBe(
+      'БИК банков: 124001 — изменены поля: адрес, статус, банк (статус «Активный» → «Закрыт»)',
+    );
+    const only = bik({ changes: [{ field: 'status', from: '', to: 'Активный' }] });
+    expect(sectionHistoryText(only, t)).toBe(
+      'БИК банков: 124001 — статус «не указан» → «Активный»',
+    );
+    expect(dictHistoryItem('bik', bik({ action: 'delete' }), t).text).toBe(
+      'БИК банков: убран 124001 «ОАО «Бакай Банк»»',
+    );
+  });
+});

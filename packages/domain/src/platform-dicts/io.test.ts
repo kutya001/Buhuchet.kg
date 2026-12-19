@@ -12,6 +12,7 @@ import {
   ioNewValue,
   ioRow,
   ioTsv,
+  ioTurnsOff,
   parseIoCell,
   parseIoRows,
   parseIoText,
@@ -43,6 +44,7 @@ const ctx: IoContext = {
     ],
     perms: [{ code: 'cp.create', label: 'Создавать контрагентов' }],
     lawacts: [{ code: 'nk', label: 'Налоговый кодекс', alt: ['nk'] }],
+    banks: [{ code: 'БНК-01', label: 'ОАО «Бакай Банк»' }],
   },
 };
 
@@ -713,5 +715,117 @@ describe('Выгрузка и загрузка «Базы знаний (соде
     expect(ioCodeValid('kbshows', 'sh-profile#4')).toBe(true);
     expect(ioCodeValid('kbshows', 'sh-profile')).toBe(false);
     expect(ioCodeValid('kbshows', 'sh-profile#x')).toBe(false);
+  });
+});
+
+describe('«БИК банков»: выгрузка НБКР как есть (доработки 19.12.2026, П5; прототип v107 DX.bik, loose)', () => {
+  const head = [
+    'БИК',
+    'БИК SWIFT',
+    'Тип участника',
+    'Наименование',
+    'Адрес',
+    'Статус',
+    'БИК преемника',
+    'Банк',
+  ];
+
+  it('файл с названием над заголовками: разделитель — по строкам с табуляцией, не по названию', () => {
+    const text = [
+      'Справочник БИК (на 01.12.2026)',
+      'БИК\tНаименование',
+      '124001\tБанк, филиал',
+    ].join('\n');
+    expect(parseIoText(text)).toEqual([
+      ['Справочник БИК (на 01.12.2026)'],
+      ['БИК', 'Наименование'],
+      ['124001', 'Банк, филиал'],
+    ]);
+    expect(parseIoText('Код,Название\n1,Один')).toEqual([
+      ['Код', 'Название'],
+      ['1', 'Один'],
+    ]);
+  });
+
+  it('строка заголовков ищется сама, коды НБКР типа и статуса узнаются, строки без БИК и повтор — пропуск', () => {
+    const table = [
+      ['Справочник банковских идентификационных кодов (на 01 сентября 2026 г.)'],
+      [],
+      head.map((h, i) => (i === 0 ? `${h}*` : h)),
+      ['Бишкек'],
+      ['124001', 'bakakg22', '2', 'ОАО «Бакай Банк»', 'г. Бишкек', '1', '', 'ОАО «Бакай Банк»'],
+      ['101001', '', '1', 'НБКР', '', '1', '', ''],
+      ['101001', '', '1', 'НБКР Ош', '', '1', '', 'БНК-01'],
+      ['124002', '', 'филиал банка', 'Филиал', '', 'закрыт', '124001', ''],
+      ['124003', '', '9', 'Чужой тип', '', 'не тот', '12345', 'Неизвестный'],
+    ];
+    const parsed = parseIoRows('bik', table, ctx);
+    expect('fatal' in parsed).toBe(false);
+    if ('fatal' in parsed) return;
+    expect(parsed.skipped).toBe(2);
+    const [bakai, nbkr, branch, bad] = parsed.rows;
+    expect(bakai).toMatchObject({
+      line: 5,
+      code: '124001',
+      values: { swift: 'BAKAKG22', kind: 'Банк', status: 'Активный', bankCode: 'БНК-01' },
+      errors: [],
+    });
+    expect(nbkr).toMatchObject({ code: '101001', values: { kind: 'НБКР', bankCode: '' } });
+    expect(branch!.values).toMatchObject({
+      kind: 'Филиал банка',
+      status: 'Закрыт',
+      successor: '124001',
+    });
+    // Тип и статус не узнаны — остаются как есть (их отклонит запись строки); неизвестный банк — ошибка ячейки.
+    expect(bad!.values).toMatchObject({ kind: '9', status: 'не тот' });
+    expect(bad!.errors.join(' ')).toContain('банка «Неизвестный» нет в «Банковских провайдерах»');
+  });
+
+  it('без столбца «БИК» — ошибка файла; код — 6 цифр; новый БИК без типа — «Филиал банка»', () => {
+    expect(parseIoRows('bik', [['Наименование'], ['x']], ctx)).toEqual({ fatal: 'no_code' });
+    expect(ioCodeValid('bik', '124001')).toBe(true);
+    expect(ioCodeValid('bik', '12400')).toBe(false);
+    expect(ioNewValue('bik', '124009').data).toMatchObject({ kind: 'Филиал банка', status: '' });
+  });
+
+  it('«закроется» — только переход статуса в «Закрыт»; у справочников значений — «Активно»: нет', () => {
+    const open: IoValue = {
+      code: '124001',
+      name: 'Банк',
+      active: true,
+      data: { status: 'Активный' },
+    };
+    const closed = { ...open, data: { status: 'Закрыт' } };
+    expect(ioTurnsOff('bik', open, closed)).toBe(true);
+    expect(ioTurnsOff('bik', closed, closed)).toBe(false);
+    expect(ioTurnsOff('bik', open, { ...open, data: { status: 'Приостановлен' } })).toBe(false);
+    expect(ioTurnsOff('cats', open, { ...open, active: false })).toBe(true);
+  });
+
+  it('выгрузка: банк — названием провайдера', () => {
+    const x: IoValue = {
+      code: '124001',
+      name: 'ОАО «Бакай Банк»',
+      active: true,
+      data: {
+        swift: 'BAKAKG22',
+        kind: 'Банк',
+        address: '',
+        status: 'Активный',
+        successor: '',
+        bankCode: 'БНК-01',
+      },
+    };
+    expect(ioRow('bik', x, ctx)).toEqual([
+      '124001',
+      'BAKAKG22',
+      'Банк',
+      'ОАО «Бакай Банк»',
+      '',
+      'Активный',
+      '',
+      'ОАО «Бакай Банк»',
+    ]);
+    expect(ioHeader('bik', t)).toEqual(head);
   });
 });

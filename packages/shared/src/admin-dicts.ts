@@ -39,6 +39,7 @@ import {
   REPORT_PAYMENTS_MAX,
   reportTypeProblems,
   UGNS_CODE_PATTERN,
+  BANK_BIK_CODE_PATTERN,
   type UiTextKey,
 } from '@buhuchet/domain';
 import { z } from 'zod';
@@ -102,6 +103,8 @@ export const AdminDictData = z.object({
   region: z.string().optional(),
   /** У банковского провайдера и режима — «Тип»; у провайдера — «Переводы по номеру телефона». */
   kind: Kind.optional(),
+  /** У банка — «Код банка в БИК» (3 цифры); null — нет. */
+  bikCode: z.string().nullable().optional(),
   byPhone: z.boolean().optional(),
   /** У режима: «Освобождает от», «Кто применяет», «Как переходят», «Совмещается с». */
   frees: z.string().optional(),
@@ -306,6 +309,13 @@ export const AdminDictValueForm = z.object({
     .optional(),
   region: text(DICT_NAME_MAX).optional(),
   kind: Kind.optional(),
+  bikCode: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || BANK_BIK_CODE_PATTERN.test(v), message('pdicts.err.bik_code'))
+    // Строка выгрузки без кода приходит с null (загрузка проверяет значение схемой окна).
+    .nullable()
+    .optional(),
   byPhone: z.boolean().optional(),
   frees: text(DICT_NOTE_MAX).optional(),
   who: text(DICT_NOTE_MAX).optional(),
@@ -635,6 +645,7 @@ export const AdminDictHistory = z.object({
           'lawacts',
           'lawlinks',
           'smz',
+          'bik',
         ])
         .optional(),
     }),
