@@ -62,8 +62,7 @@ export const FileUploadStart = z
     folderId: Uuid.nullable().optional(),
   })
   .refine(
-    (b) =>
-      b.source.kind === 'manual' || (!b.contractorId && b.page === undefined && !b.folderId),
+    (b) => b.source.kind === 'manual' || (!b.contractorId && b.page === undefined && !b.folderId),
     { message: 'Контрагент, показ на странице и папка — только у ручной загрузки' },
   );
 export type FileUploadStart = z.infer<typeof FileUploadStart>;

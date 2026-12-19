@@ -935,9 +935,7 @@ export async function fileFolderCounts(
     .select({ key: sql<string>`${FILE_FOLDER_KEY}`, count: sql<number>`count(*)::int` })
     .from(files)
     .leftJoin(contractors, eq(contractors.id, files.contractorId))
-    .where(
-      and(listScope(o), contractorId ? eq(files.contractorId, contractorId) : undefined),
-    )
+    .where(and(listScope(o), contractorId ? eq(files.contractorId, contractorId) : undefined))
     .groupBy(FILE_FOLDER_KEY);
   return Object.fromEntries(rows.map((r) => [r.key, r.count]));
 }

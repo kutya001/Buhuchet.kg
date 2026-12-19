@@ -83,11 +83,7 @@ describe.skipIf(!databaseAvailable())('Админка → «БИК банков�
       expect(res.status, await res.clone().text()).toBe(400);
       const err = await errorOf(res);
       const details = (err.details ?? {}) as { field?: string; problem?: string };
-      expect([err.code, details.field, details.problem]).toEqual([
-        'bik_invalid',
-        field,
-        problem,
-      ]);
+      expect([err.code, details.field, details.problem]).toEqual(['bik_invalid', field, problem]);
     };
     await bad({ bik: '12490' }, 'bik', 'format');
     await bad({ bik: '124001' }, 'bik', 'taken');
