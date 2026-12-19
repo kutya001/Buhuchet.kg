@@ -1,5 +1,21 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { defaultResponsible, DEMO_PASSWORD, openCardFold, signIn } from './helpers';
+import { freshInn } from './dash';
+import {
+  botAnswers,
+  botFile,
+  botSent,
+  defaultResponsible,
+  DEMO_PASSWORD,
+  hire,
+  linkTelegram,
+  openCardFold,
+  pressBotButton,
+  pressStart,
+  sendToBot,
+  signIn,
+  uniqueChat,
+  uniqueLogin,
+} from './helpers';
 import { asOwner, assign } from './reports';
 
 // Доработки 19.12.2026, этап 1 (ТЗ «Доработки 19.12.2026: папки файлов, привязки Telegram, импортёр, фото в
@@ -206,5 +222,168 @@ test.describe('Доработки 19.12.2026, этап 1', () => {
     await page.goto(`/app/cps/all?contractor=${cp.id}`);
     const card = page.getByRole('dialog').filter({ has: page.locator('[data-cp-card]') });
     await expect(card.getByTestId('cp-regime-warn')).toHaveText(text);
+  });
+});
+
+// П8. Telegram с несколькими привязками (ТЗ, блок П8 и пункты приемки 8–10 раздела). Свой сотрудник, свой
+// контрагент и свой чат на каждый запуск и проект; бот — подделка Telegram (fake-telegram.ts).
+test.describe('Доработки 19.12.2026, этап 1, П8: один Telegram — сотрудник и клиент', () => {
+  /** Адрес демо-организации «Бухгалтер Плюс». */
+  const SLUG = 'buhgalter-plyus';
+  const TO_STAFF = '👤 Вам как сотруднику · ';
+  const WHO =
+    'От чьего имени отправить? Файл уже у бота — второй раз отправлять не нужно. От имени сотрудника файлы загружаются в программе.';
+  const NOT_LINKED =
+    'Этот Telegram не подключён к контрагенту. Подключиться можно на странице контрагента, в разделе «Telegram».';
+
+  test('строка «кому» у сообщений клиенту и сотруднику; файл — «От чьего имени отправить?»: «Клиент: …» отправляет, «Отмена» удаляет; кнопку из другого Telegram — скрытый отказ', async ({
+    request,
+    playwright,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const chat = uniqueChat();
+    // Сотрудник — новый главный бухгалтер; его Telegram — тот же, что подключит клиент.
+    const staff = await playwright.request.newContext({ baseURL });
+    const login = uniqueLogin('e2e-p8');
+    const { employee, temporaryPassword } = await hire(
+      staff,
+      origin,
+      login,
+      null,
+      'Главный бухгалтер',
+    );
+    await signIn(staff, origin, login, temporaryPassword);
+    const passwordSet = await staff.post('/api/auth/password', {
+      headers: { origin },
+      data: { currentPassword: temporaryPassword, newPassword: 'Свой-пароль-e2e-1' },
+    });
+    expect(passwordSet.status()).toBe(200);
+    await linkTelegram(staff, origin, chat);
+    await staff.dispose();
+
+    // Контрагент с включённой страницей, ответственный — этот сотрудник.
+    await signIn(request, origin, 'erkin', DEMO_PASSWORD);
+    const name = `ОсОО «${uniqueWord('Привязки')}»`;
+    const inn = freshInn();
+    const created = await request.post('/api/contractors', {
+      headers: { origin },
+      data: {
+        name,
+        inn,
+        phone: '+996505890076',
+        kind: 'regular',
+        formCode: 'ФС-01',
+        regimeCode: 'РЕЖ-01',
+        gked: '46.34.0',
+        startDate: '2026-10-01',
+        responsibleEmployeeId: employee.id,
+        tariff: { amount: 0, period: 'M' },
+      },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const on = await request.post(`/api/contractors/${id}/page/enable`, { headers: { origin } });
+    expect(on.status(), await on.text()).toBe(200);
+    const { code } = (await on.json()) as { code: string };
+
+    // Клиент с кодом страницы подключает тот же Telegram; бухгалтер подтверждает в карточке.
+    const part = () => Math.floor(Math.random() * 256);
+    const client = await playwright.request.newContext({
+      baseURL,
+      extraHTTPHeaders: { 'x-forwarded-for': `198.18.${part()}.${part()}` },
+    });
+    const opened = await client.post(`/api/page/${SLUG}/${inn}/code`, {
+      headers: { origin },
+      data: { code },
+    });
+    expect(opened.status(), await opened.text()).toBe(200);
+    // Запомненный код страницы — в куке пути страницы: ссылку на бота просит её адрес.
+    const link = await client.post(`/${SLUG}/inn/${inn}/telegram`, { headers: { origin } });
+    expect(link.status(), await link.text()).toBe(200);
+    const { url } = (await link.json()) as { url: string };
+    await client.dispose();
+    expect((await pressStart(request, url, chat)).status()).toBe(200);
+    // Пока у Telegram одна привязка (логин сотрудника), строки «кому» нет.
+    await expect
+      .poll(async () => (await botSent(request, chat)).at(-1)?.text ?? '')
+      .toContain(`${name}: запрос на подключение Telegram`);
+    expect((await botSent(request, chat)).at(-1)!.text.startsWith('Telegram контрагента\n')).toBe(
+      true,
+    );
+    const list = (await (await request.get(`/api/contractors/${id}/page/telegram`)).json()) as {
+      items: { id: string; status: string; version: number }[];
+    };
+    const row = list.items.find((x) => x.status === 'wait')!;
+    const approved = await request.post(`/api/contractors/${id}/page/telegram/${row.id}`, {
+      headers: { origin },
+      data: { action: 'approve', version: row.version },
+    });
+    expect(approved.status(), await approved.text()).toBe(200);
+    // Теперь привязок две: сообщение клиенту начинается строкой «🏢 Вам как клиенту · <контрагент>».
+    await expect
+      .poll(async () => (await botSent(request, chat)).at(-1)?.text ?? '')
+      .toBe(
+        `🏢 Вам как клиенту · ${name}\nTelegram подключён: ${name}. Сюда будут приходить суммы налогов к оплате и напоминания. Чтобы отключиться, отправьте боту «Отключить».`,
+      );
+
+    const sentFiles = async () => {
+      const res = await request.get(`/api/contractors/${id}/sent-files`);
+      expect(res.status()).toBe(200);
+      return ((await res.json()) as { items: { name: string }[] }).items.map((x) => x.name);
+    };
+    /** Файл боту без ответа: бот спрашивает, от чьего имени отправить. */
+    const askWho = async (file: string) => {
+      const before = (await botSent(request, chat)).length;
+      const fileId = await botFile(request, { name: file, content: '%PDF-1.7\nакт' });
+      await sendToBot(request, chat, { document: { fileId, name: file, size: 12 } });
+      await expect.poll(async () => (await botSent(request, chat)).length).toBeGreaterThan(before);
+      const ask = (await botSent(request, chat)).at(-1)!;
+      expect(ask.text).toBe(WHO);
+      // Название короче 40 знаков кнопки — целиком.
+      expect(ask.keyboard?.map((r) => r.map((b) => b.text))).toEqual([
+        [`Клиент: ${name}`],
+        ['Отмена'],
+      ]);
+      return {
+        messageId: ask.messageId,
+        choose: ask.keyboard![0]![0]!.callback_data!,
+        cancel: ask.keyboard![1]![0]!.callback_data!,
+      };
+    };
+    const answerOf = async (pressId: string) => {
+      await expect
+        .poll(async () => (await botAnswers(request)).some((a) => a.id === pressId))
+        .toBe(true);
+      return (await botAnswers(request)).find((a) => a.id === pressId)!;
+    };
+
+    // Кнопку выбора нажал другой Telegram (вопрос переслали): скрытый отказ, файл не отправлен.
+    const first = await askWho('Акт сверки.pdf');
+    const other = await pressBotButton(request, uniqueChat(), first.messageId, first.choose);
+    expect(await answerOf(other)).toMatchObject({ text: NOT_LINKED, alert: true });
+    expect(await sentFiles()).toEqual([]);
+    // «Клиент: …» — файл в «Отправленных файлах» контрагента, бот пишет, от кого отправлено.
+    await pressBotButton(request, chat, first.messageId, first.choose);
+    await expect.poll(sentFiles).toEqual(['Акт сверки.pdf']);
+    await expect
+      .poll(async () => (await botSent(request, chat)).map((m) => m.text))
+      .toContain(`Файл передан вашему бухгалтеру.\nОтправлено как клиент ${name}`);
+    // Сообщение сотруднику о файле — со строкой «👤 Вам как сотруднику · <организация>».
+    await expect
+      .poll(async () =>
+        (await botSent(request, chat)).some(
+          (m) => m.text.startsWith(TO_STAFF) && m.text.includes('Акт сверки.pdf'),
+        ),
+      )
+      .toBe(true);
+
+    // «Отмена» — файл удалён, никуда не отправлен.
+    const second = await askWho('Черновик.pdf');
+    const cancel = await pressBotButton(request, chat, second.messageId, second.cancel);
+    expect(await answerOf(cancel)).toMatchObject({
+      text: 'Файл удалён: бот его никуда не отправил',
+    });
+    expect(await sentFiles()).toEqual(['Акт сверки.pdf']);
   });
 });

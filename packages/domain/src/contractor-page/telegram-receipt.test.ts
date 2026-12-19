@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { botMessageProblem, botPressData, BOT_ASK_CANCEL } from '../telegram/bot-message';
-import { CP_TG_CLIENT_ACTIONS, CP_TG_FILE_TO_ACTION, CP_TG_RECEIPT_ACTION } from './telegram-pay';
+import {
+  CP_TG_CLIENT_ACTIONS,
+  CP_TG_FILE_CANCEL_ACTION,
+  CP_TG_FILE_TO_ACTION,
+  CP_TG_RECEIPT_ACTION,
+} from './telegram-pay';
 import {
   CP_RECEIPT_EXTENSIONS,
   CP_TG_FILE_TO_MAX,
@@ -114,5 +119,22 @@ describe('чек через бота (прототип v115 cp-telegram.js)', ()
       links: Array.from({ length: 25 }, (_, i) => ({ arg: `l${i}`, name: `К${i}` })),
     });
     expect(many.buttons).toHaveLength(CP_TG_FILE_TO_MAX);
+  });
+
+  it('«От чьего имени отправить?» (П8): «Клиент: …» не длиннее 40 знаков и «Отмена» с номером первой строки', () => {
+    const m = fileToBotMessage({
+      text: 'От чьего имени отправить?',
+      links: [
+        { arg: 'l1', name: 'ОсОО «Ала-Тоо»' },
+        { arg: 'l2', name: 'ОсОО «Очень длинное название строительной компании»' },
+      ],
+      who: { label: (name) => `Клиент: ${name}`, cancel: 'Отмена' },
+    });
+    expect(m.buttons?.map((r) => r.map((b) => [b.text, b.action, b.arg]))).toEqual([
+      [['Клиент: ОсОО «Ала-Тоо»', CP_TG_FILE_TO_ACTION, 'l1']],
+      [['Клиент: ОсОО «Очень длинное название ст…', CP_TG_FILE_TO_ACTION, 'l2']],
+      [['Отмена', CP_TG_FILE_CANCEL_ACTION, 'l1']],
+    ]);
+    expect(botMessageProblem(m)).toBeNull();
   });
 });

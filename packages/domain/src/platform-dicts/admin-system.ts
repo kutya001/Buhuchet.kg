@@ -452,8 +452,7 @@ export const MESSAGE_TEMPLATE_VARIABLES: Readonly<Record<string, readonly string
   tgGrpMineToast: [],
   tgGrpNoLink: [],
   tgCmdWidget: [],
-  // Подпись команды «Мои подключения» (доработки 19.12.2026, П8; прототип v211 `tgCmdLinks`): сама команда — с этапом 1.
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-195
+  // Подпись команды «Мои подключения» (доработки 19.12.2026, П8; прототип v211 `tgCmdLinks`).
   tgCmdLinks: [],
   tgWgCaption: ['даты', 'сдать', 'просрочено'],
   tgWgHead: ['даты'],

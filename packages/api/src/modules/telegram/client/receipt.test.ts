@@ -4,11 +4,14 @@ import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/tes
 import {
   BOT_ASK_CANCEL,
   botPressData,
+  CP_TG_FILE_CANCEL_ACTION,
   CP_TG_FILE_TO_ACTION,
   CP_TG_PAID_ACTION,
   CP_TG_RECEIPT_ACTION,
   fillTemplate,
+  formatText,
   TELEGRAM_TEMPLATE_DEFAULTS,
+  TG_LINK_OFF_ACTION,
   UI_TEXTS,
 } from '@buhuchet/domain';
 import {
@@ -401,10 +404,13 @@ describe.skipIf(!databaseAvailable())(
     it('«Оплатил», потом чек — чек того же сообщения об оплате, второго не появляется', async () => {
       await feeMessage();
       const feeId = lastMessageId(CLIENT_1);
-      expect(await press(paidData, CLIENT_1, feeId)).toMatchObject({ text: text('tgCpPaidOk') });
+      // У Telegram несколько привязок (П8): к ответу на нажатие и на чек — «Отправлено как клиент …».
+      expect(await press(paidData, CLIENT_1, feeId)).toMatchObject({
+        text: `${text('tgCpPaidOk')} · Отправлено как клиент ${CP_A}`,
+      });
       expect(await press(receiptData, CLIENT_1, feeId)).toMatchObject({ text: undefined });
       await sendFile(CLIENT_1, { name: 'чек.PDF', replyTo: lastMessageId(CLIENT_1) });
-      expect(lastText(CLIENT_1)).toBe(text('tgCpReceiptOk'));
+      expect(lastText(CLIENT_1)).toBe(`${text('tgCpReceiptOk')}\nОтправлено как клиент ${CP_A}`);
       const [file] = await sentFiles(cpA);
       expect(await claims(cpA)).toEqual([
         {
@@ -425,7 +431,9 @@ describe.skipIf(!databaseAvailable())(
       for (const chat of [CLIENT_1, CLIENT_2]) {
         await press(receiptData, chat, lastMessageId(chat));
         await sendFile(chat, { name: `Чек ${chat}.pdf`, replyTo: lastMessageId(chat) });
-        expect(lastText(chat)).toBe(text('tgCpReceiptOk'));
+        expect(lastText(chat)).toBe(
+          `${text('tgCpReceiptOk')}${chat === CLIENT_1 ? `\nОтправлено как клиент ${CP_A}` : ''}`,
+        );
       }
       const [first, second] = await sentFiles(cpA);
       // Вкладка контрагента и общий список «Файлы от контрагентов» (у него свой путь: строки и признак
@@ -697,9 +705,9 @@ describe.skipIf(!databaseAvailable())(
       });
       expect(await sentFiles(cpA)).toEqual([]);
 
-      // Чужой чат строку не найдёт.
+      // Чужой чат строку не найдёт: привязка не этого Telegram (П8, красная зона).
       expect(await press(choose(cpA), CLIENT_B, askId)).toMatchObject({
-        text: text('tgActStale'),
+        text: text('tgCpNotLinked'),
         alert: true,
       });
       expect(await press(choose(cpB), CLIENT_1, askId)).toMatchObject({ text: undefined });
@@ -713,7 +721,7 @@ describe.skipIf(!databaseAvailable())(
           [{ text: CP_A2, data: 'off', disabled: true }],
         ],
       });
-      expect(lastText(CLIENT_1)).toBe(text('tgCpFileOk'));
+      expect(lastText(CLIENT_1)).toBe(`${text('tgCpFileOk')}\nОтправлено как клиент ${CP_B}`);
       // Строки вопроса во всех организациях отвечены, файла у Telegram, имени и подписи в них нет.
       const left = await f.t.admin.db
         .select({
@@ -790,7 +798,7 @@ describe.skipIf(!databaseAvailable())(
       // Telegram снова отдаёт файл — тот же выбор проходит, второй — «устарела».
       tg.files.set(fileId, body);
       expect(await press(choose(cpA), CLIENT_1, askId)).toMatchObject({ text: undefined });
-      expect(lastText(CLIENT_1)).toBe(text('tgCpFileOk'));
+      expect(lastText(CLIENT_1)).toBe(`${text('tgCpFileOk')}\nОтправлено как клиент ${CP_A}`);
       expect((await sentFiles(cpA)).map((x) => x.name)).toEqual(['Акт.pdf']);
       expect(await press(choose(cpA2), CLIENT_1, askId)).toMatchObject({
         text: text('tgActStale'),
@@ -805,28 +813,116 @@ describe.skipIf(!databaseAvailable())(
       expect(
         await press(botPressData(CP_TG_FILE_TO_ACTION, 'not-a-row'), CLIENT_1, 1),
       ).toMatchObject({ text: text('tgActStale'), alert: true });
+      // Строки с таким номером у подключений чата нет — привязка не этого Telegram (П8).
       expect(
         await press(
           botPressData(CP_TG_FILE_TO_ACTION, '00000000-0000-4000-8000-000000000000'),
           CLIENT_1,
           1,
         ),
-      ).toMatchObject({ text: text('tgActStale'), alert: true });
+      ).toMatchObject({ text: text('tgCpNotLinked'), alert: true });
     });
 
-    it('чат, привязанный и к сотруднику: файл без ответа на «Пришлите чек» — для бота сотрудника; чек ответом — принимается (п. О-79)', async () => {
+    it('чат, привязанный и к сотруднику (доработки 19.12.2026, П8): файл без ответа — «От чьего имени отправить?»; «Отмена» — файла нигде нет; «Клиент: …» — файл контрагенту; кнопку из другого Telegram — отказ; чек ответом — без вопроса', async () => {
       await linkTelegram(f.app, hr, CLIENT_2, 'client_two');
       try {
         tg.sent.length = 0;
         tg.messageIds.length = 0;
-        await sendFile(CLIENT_2, { name: 'Табель.pdf' });
+        const fileRows = async () =>
+          f.t.admin.db
+            .select({
+              id: schema.contractorTelegramMessages.id,
+              answeredAt: schema.contractorTelegramMessages.answeredAt,
+              payload: schema.contractorTelegramMessages.payload,
+            })
+            .from(schema.contractorTelegramMessages)
+            .where(
+              and(
+                eq(schema.contractorTelegramMessages.chatId, CLIENT_2),
+                eq(schema.contractorTelegramMessages.kind, 'file'),
+              ),
+            )
+            .orderBy(asc(schema.contractorTelegramMessages.createdAt));
+        const WHO =
+          'От чьего имени отправить? Файл уже у бота — второй раз отправлять не нужно. От имени сотрудника файлы загружаются в программе.';
+        const ask = async (name: string) => {
+          await sendFile(CLIENT_2, { name });
+          const row = (await fileRows()).at(-1)!;
+          return {
+            askId: lastMessageId(CLIENT_2),
+            choose: botPressData(CP_TG_FILE_TO_ACTION, row.id),
+            cancel: botPressData(CP_TG_FILE_CANCEL_ACTION, row.id),
+          };
+        };
+
+        // Один контрагент, но в чате ещё логин сотрудника — бот спрашивает и при одном.
+        const first = await ask('Табель.pdf');
         expect(await sentFiles(cpA)).toEqual([]);
-        expect(sentTo(CLIENT_2)).toEqual([]);
+        expect(sentTo(CLIENT_2).at(-1)).toMatchObject({
+          text: WHO,
+          options: {
+            keyboard: [
+              [{ text: `Клиент: ${CP_A}`, data: first.choose }],
+              [{ text: 'Отмена', data: first.cancel }],
+            ],
+          },
+        });
+        // «Отмена»: файл стёрт, кнопки гаснут, на «Отмене» — «Отменено»; потом выбор — «устарела».
+        expect(await press(first.cancel, CLIENT_2, first.askId)).toMatchObject({
+          text: 'Файл удалён: бот его никуда не отправил',
+        });
+        expect(tg.edits.at(-1)).toEqual({
+          chatId: CLIENT_2,
+          messageId: first.askId,
+          keyboard: [
+            [{ text: `Клиент: ${CP_A}`, data: 'off', disabled: true }],
+            [{ text: 'Отменено', data: 'off', disabled: true }],
+          ],
+        });
+        const cancelled = (await fileRows()).at(-1)!;
+        expect(cancelled.answeredAt).not.toBeNull();
+        expect(JSON.stringify(cancelled.payload)).not.toContain('Табель');
+        expect(await press(first.choose, CLIENT_2, first.askId)).toMatchObject({
+          text: text('tgActStale'),
+          alert: true,
+        });
+        expect(await sentFiles(cpA)).toEqual([]);
+
+        // Второй файл: кнопку из пересланного вопроса нажал другой Telegram — отказ, файл не ушёл.
+        const second = await ask('Акт сверки.pdf');
+        expect(await press(second.choose, CLIENT_B, second.askId)).toMatchObject({
+          text: text('tgCpNotLinked'),
+          alert: true,
+        });
+        expect(await press(second.cancel, CLIENT_B, second.askId)).toMatchObject({
+          text: text('tgCpNotLinked'),
+          alert: true,
+        });
+        expect(await sentFiles(cpA)).toEqual([]);
+        // «Клиент: …» — файл в «Отправленных файлах» контрагента, бот пишет, от кого отправлено.
+        expect(await press(second.choose, CLIENT_2, second.askId)).toMatchObject({
+          text: undefined,
+        });
+        expect((await sentFiles(cpA)).map((x) => x.name)).toEqual(['Акт сверки.pdf']);
+        expect(tg.edits.at(-1)).toEqual({
+          chatId: CLIENT_2,
+          messageId: second.askId,
+          keyboard: [
+            [{ text: `✓ Клиент: ${CP_A}`, data: 'off', disabled: true }],
+            [{ text: 'Отмена', data: 'off', disabled: true }],
+          ],
+        });
+        expect(lastText(CLIENT_2)).toBe(`${text('tgCpFileOk')}\nОтправлено как клиент ${CP_A}`);
+
+        // Чек ответом на «Пришлите чек» — по-прежнему без вопроса (чек относится к своему сообщению), в
+        // подтверждении — от кого отправлено.
         await feeMessage();
         await press(receiptData, CLIENT_2, lastMessageId(CLIENT_2));
         await sendFile(CLIENT_2, { name: 'Чек.pdf', replyTo: lastMessageId(CLIENT_2) });
-        expect(lastText(CLIENT_2)).toBe(text('tgCpReceiptOk'));
-        expect((await sentFiles(cpA)).map((x) => x.name)).toEqual(['Чек.pdf']);
+        expect(lastText(CLIENT_2)).toBe(`${text('tgCpReceiptOk')}\nОтправлено как клиент ${CP_A}`);
+        expect((await sentFiles(cpA)).map((x) => x.name).sort()).toEqual(
+          ['Акт сверки.pdf', 'Чек.pdf'].sort(),
+        );
       } finally {
         const unlink = await call(hr, 'DELETE', '/api/telegram/link');
         expect(unlink.status, await unlink.clone().text()).toBeLessThan(300);
@@ -843,7 +939,7 @@ describe.skipIf(!databaseAvailable())(
       expect(await sentFiles(cpA)).toEqual([]);
       expect(await claims(cpA)).toEqual([]);
       await sendFile(CLIENT_1, { name: 'Чек.pdf', replyTo: askId });
-      expect(lastText(CLIENT_1)).toBe(text('tgCpReceiptOk'));
+      expect(lastText(CLIENT_1)).toBe(`${text('tgCpReceiptOk')}\nОтправлено как клиент ${CP_A}`);
       expect((await sentFiles(cpA)).map((x) => x.name)).toEqual(['Чек.pdf']);
       expect(await claims(cpA)).toHaveLength(1);
       expect(await sentFiles(cpB)).toEqual([]);
@@ -927,7 +1023,8 @@ describe.skipIf(!databaseAvailable())(
         expect(await claims(cpA)).toEqual([]);
         // Чат двух фирм: у открытой фирмы Б одно подключение — файл уходит ей без вопроса.
         await sendFile(CLIENT_1, { name: 'Справка.pdf' });
-        expect(lastText(CLIENT_1)).toBe(text('tgCpFileOk'));
+        // У Telegram три подключения (П8) — «Отправлено как клиент …» второй строкой.
+        expect(lastText(CLIENT_1)).toBe(`${text('tgCpFileOk')}\nОтправлено как клиент ${CP_B}`);
         expect((await sentFiles(cpB)).map((x) => x.name)).toEqual(['Справка.pdf']);
         expect(await sentFiles(cpA)).toEqual([]);
         expect(await sentFiles(cpA2)).toEqual([]);
@@ -984,6 +1081,94 @@ describe.skipIf(!databaseAvailable())(
         'Файлов из этого чата слишком много за час. Попробуйте позже.',
       );
       expect(await sentFiles(cpA)).toHaveLength(20);
+    });
+
+    // Последний в файле: отключает подключение CLIENT_2 (в конце возвращает).
+    it('«Мои подключения» (доработки 19.12.2026, П8): все привязки этого Telegram — «Кто вы / Где»; «Отключить» — только своё действующее подключение', async () => {
+      const ui = (key: keyof typeof UI_TEXTS, values: Record<string, string | number> = {}) =>
+        formatText(UI_TEXTS[key].ru, values);
+      const linkOf = async (chatId: number, cp: string) =>
+        (
+          await f.t.admin.db
+            .select({
+              id: schema.contractorTelegramLinks.id,
+              status: schema.contractorTelegramLinks.status,
+            })
+            .from(schema.contractorTelegramLinks)
+            .where(
+              and(
+                eq(schema.contractorTelegramLinks.chatId, chatId),
+                eq(schema.contractorTelegramLinks.contractorId, cp),
+              ),
+            )
+        )[0]!;
+      const [hrRow] = await f.t.admin.db
+        .select({ shortName: schema.employees.shortName })
+        .from(schema.employees)
+        .where(eq(schema.employees.id, employee('hr-a')));
+      await linkTelegram(f.app, hr, CLIENT_2, 'client_two');
+      const own = await linkOf(CLIENT_2, cpA);
+      try {
+        // Логин сотрудника и подключение контрагента: кнопка меню — таблица из двух строк, «Отключить» — у
+        // контрагента.
+        await sendText(CLIENT_2, 'Мои подключения');
+        const list = sentTo(CLIENT_2).at(-1)!;
+        expect(list.text).toBe(
+          [
+            ui('telegram.links.title'),
+            ui('telegram.links.count', { n: 2 }),
+            `• ${ui('telegram.links.staff')} — Организация А · ${hrRow!.shortName}`,
+            `• ${ui('telegram.links.client')} — ${CP_A}`,
+          ].join('\n'),
+        );
+        const off = botPressData(TG_LINK_OFF_ACTION, own.id);
+        expect(list.options.keyboard).toEqual([[{ text: `Отключить: ${CP_A}`, data: off }]]);
+        const listId = lastMessageId(CLIENT_2);
+        // Кнопку нажал другой Telegram (сообщение переслали) или номер подделан — отказ, подключение действует.
+        expect(await press(off, CLIENT_B, listId)).toMatchObject({
+          text: text('tgCpNotLinked'),
+          alert: true,
+        });
+        expect(await press(botPressData(TG_LINK_OFF_ACTION, 'x'), CLIENT_2, listId)).toMatchObject({
+          text: text('tgCpNotLinked'),
+          alert: true,
+        });
+        expect((await linkOf(CLIENT_2, cpA)).status).toBe('on');
+        // Своё подключение отключается; кнопка — «✓ Отключено»; второе нажатие — отказ.
+        expect(await press(off, CLIENT_2, listId)).toMatchObject({
+          text: text('tgCpOff', { контрагент: CP_A }),
+        });
+        expect((await linkOf(CLIENT_2, cpA)).status).toBe('off');
+        expect(tg.edits.at(-1)).toEqual({
+          chatId: CLIENT_2,
+          messageId: listId,
+          keyboard: [[{ text: ui('telegram.links.off_done'), data: 'off', disabled: true }]],
+        });
+        expect(await press(off, CLIENT_2, listId)).toMatchObject({
+          text: text('tgCpNotLinked'),
+          alert: true,
+        });
+        // «/links» в чате трёх подключений двух организаций: «Отключить» у каждого, по названию.
+        await sendText(CLIENT_1, '/links');
+        expect(
+          sentTo(CLIENT_1)
+            .at(-1)!
+            .options.keyboard!.map((row) => row[0]!.text),
+        ).toEqual([`Отключить: ${CP_A}`, `Отключить: ${CP_B}`, `Отключить: ${CP_A2}`]);
+        // Чат одного сотрудника — одна строка без кнопок; чат без привязок — «пока ничего не подключено».
+        await sendText(CHAT_ACC, 'Мои подключения');
+        expect(lastText(CHAT_ACC)).toContain(ui('telegram.links.count', { n: 1 }));
+        expect(sentTo(CHAT_ACC).at(-1)!.options.keyboard ?? []).toEqual([]);
+        await sendText(STRANGER, '/links');
+        expect(lastText(STRANGER)).toBe(ui('telegram.links.none'));
+      } finally {
+        await f.t.admin.db
+          .update(schema.contractorTelegramLinks)
+          .set({ status: 'on' })
+          .where(eq(schema.contractorTelegramLinks.id, own.id));
+        const unlink = await call(hr, 'DELETE', '/api/telegram/link');
+        expect(unlink.status, await unlink.clone().text()).toBeLessThan(300);
+      }
     });
   },
 );

@@ -28,6 +28,7 @@ import {
   formatDateRu,
   formatSom,
   hasPermission,
+  loginRecipient,
   monthLabelGen,
   monthOf,
   OPEN_REPORT_STATUSES,
@@ -35,7 +36,7 @@ import {
   paymentStatus,
   todayBotMessage,
   weekDaysBotMessage,
-  withOrganization,
+  withRecipientView,
   type AccessSubject,
   type BotCommand,
   type BotCommandCode,
@@ -99,8 +100,12 @@ export const commandLabel = (templates: Readonly<Record<string, string>>, c: Bot
 
 /** Кнопки меню под полем ввода: подписи команд, по две в ряд. */
 export function botMenuRows(templates: Readonly<Record<string, string>>): string[][] {
-  const labels = BOT_COMMANDS.map((c) => commandLabel(templates, c));
-  // По две кнопки в ряд; пятая команда («Мои на неделю», задача Т9) — отдельным рядом.
+  // «Мои подключения» (доработки 19.12.2026, П8) — последней, в паре с «Мои на неделю».
+  const labels = [
+    ...BOT_COMMANDS.map((c) => commandLabel(templates, c)),
+    botTemplate('tgCmdLinks', templates.tgCmdLinks),
+  ];
+  // По две кнопки в ряд.
   const rows: string[][] = [];
   for (let i = 0; i < labels.length; i += 2) rows.push(labels.slice(i, i + 2));
   return rows;
@@ -111,25 +116,32 @@ export async function botMenuCommands(db: Db): Promise<{ command: string; descri
   const templates = await messageTemplates(db);
   // Описание команды в меню Telegram — не длиннее предела: одна длинная подпись шаблона иначе ломала бы
   // всё меню.
-  return BOT_COMMANDS.map((c) => ({
-    command: c.slash,
-    description: botClip(commandLabel(templates, c), BOT_COMMAND_DESCRIPTION_MAX),
-  }));
+  return [
+    ...BOT_COMMANDS.map((c) => ({
+      command: c.slash,
+      description: botClip(commandLabel(templates, c), BOT_COMMAND_DESCRIPTION_MAX),
+    })),
+    // «Мои подключения» (П8): права не нужны — привязки своего чата.
+    {
+      command: 'links',
+      description: botClip(
+        botTemplate('tgCmdLinks', templates.tgCmdLinks),
+        BOT_COMMAND_DESCRIPTION_MAX,
+      ),
+    },
+  ];
 }
 
 /**
- * Чат привязан к нескольким учётным записям — организация первой строкой сообщения (как в остальных
- * сообщениях бота): у сообщения с заголовком — в заголовке, иначе — в тексте.
+ * У Telegram несколько привязок — строка «кому» первой строкой сообщения (как в остальных сообщениях бота;
+ * доработки 19.12.2026, П8): у сообщения с заголовком — в заголовке, иначе — в тексте.
  */
 export function commandMessageFor(
   message: BotMessage,
   orgName: string | null,
   shared: boolean,
 ): BotMessage {
-  if (!shared || !orgName) return message;
-  return message.heading !== undefined
-    ? { ...message, heading: withOrganization(message.heading, orgName, true) }
-    : { ...message, text: withOrganization(message.text ?? '', orgName, true) };
+  return shared ? withRecipientView(message, loginRecipient(orgName)) : message;
 }
 
 /** Ячейка «Отчёт»: «НДС, окт.» (как в таблицах напоминаний). */

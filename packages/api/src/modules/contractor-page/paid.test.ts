@@ -1160,7 +1160,10 @@ describe.skipIf(!databaseAvailable())(
     });
 
     it('кнопка «Код от страницы» под полем ввода — клиенту после подключения; в чате сотрудника меню не заменяется', async () => {
-      const menu = JSON.stringify([[TELEGRAM_TEMPLATE_DEFAULTS.tgCmdCpCode]]);
+      // Рядом — «Мои подключения» (доработки 19.12.2026, П8; прототип v211 `pc-links`).
+      const menu = JSON.stringify([
+        [TELEGRAM_TEMPLATE_DEFAULTS.tgCmdCpCode, TELEGRAM_TEMPLATE_DEFAULTS.tgCmdLinks],
+      ]);
       const withCodeMenu = (chat: number) =>
         sentTo(chat).filter((m) => JSON.stringify(m.options?.menu) === menu);
       const client = 9302;

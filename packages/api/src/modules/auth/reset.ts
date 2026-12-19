@@ -12,6 +12,7 @@ import {
   passwordResetStatus,
   requestPasswordReset,
   reservePasswordResetAttempt,
+  telegramChatMulti,
   withOrgContext,
   withUserContext,
   writeHistory,
@@ -144,7 +145,7 @@ async function sendResetCode(deps: ApiDeps, account: LoginRecord): Promise<void>
   const text = codeWithOrganization(
     await botText(deps, 'tgCode', { код: code }),
     account.orgName,
-    request.chat.shared,
+    request.chat.shared || (await telegramChatMulti(deps.db, request.chat.chatId)),
   );
   // Дольше секунды не ждём: иначе медленный Telegram выдал бы по времени ответа, что логин есть.
   // В журнал отправок — без текста кода (docs/deviations.md, п. 12).

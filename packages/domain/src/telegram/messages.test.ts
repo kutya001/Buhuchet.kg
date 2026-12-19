@@ -7,6 +7,7 @@ import {
 } from '../platform-dicts/admin-system';
 import {
   botTemplate,
+  codeWithOrganization,
   fillTemplate,
   parseStartCommand,
   TELEGRAM_TEMPLATE_DEFAULTS,
@@ -72,12 +73,19 @@ describe('шаблоны сообщений бота', () => {
     expect(fillTemplate('{constructor}', {})).toBe('{constructor}');
   });
 
-  it('организация указывается, только если Telegram привязан к нескольким логинам', () => {
+  it('строка «кому» — только у Telegram с несколькими привязками (доработки 19.12.2026, П8)', () => {
     expect(withOrganization('Код', 'ОсОО «Бухгалтер Плюс»', true)).toBe(
-      'ОсОО «Бухгалтер Плюс»\nКод',
+      '👤 Вам как сотруднику · ОсОО «Бухгалтер Плюс»\nКод',
     );
     expect(withOrganization('Код', 'ОсОО «Бухгалтер Плюс»', false)).toBe('Код');
-    expect(withOrganization('Код', null, true)).toBe('Код');
+    // Без организации — администратор платформы.
+    expect(withOrganization('Текст', null, true)).toBe('🛠 Вам как администратору платформы\nТекст');
+    expect(withOrganization('Текст', null, false)).toBe('Текст');
+    // У сообщения с кодом строка «кому» — второй: код остаётся первым в уведомлении.
+    expect(codeWithOrganization('482913', 'ОсОО «Бухгалтер Плюс»', true)).toBe(
+      '482913\n👤 Вам как сотруднику · ОсОО «Бухгалтер Плюс»',
+    );
+    expect(codeWithOrganization('482913', null, false)).toBe('482913');
   });
 
   it('имя Telegram: @имя или имя в Telegram', () => {

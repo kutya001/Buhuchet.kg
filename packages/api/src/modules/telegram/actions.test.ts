@@ -43,6 +43,9 @@ const SHIPPED_PRESS_ACTIONS = [
   'cpReq',
   'cpReceipt',
   'cpFileTo',
+  // «Отмена» под «От чьего имени отправить?» и «Отключить» под «Мои подключения» (доработки 19.12.2026, П8)
+  'cpFileCancel',
+  'tgLinkOff',
   // «Мои» под сводкой в общем чате фирмы (Т8)
   'grpMine',
 ] as const;

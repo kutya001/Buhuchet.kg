@@ -7,6 +7,7 @@ import {
   openBotAsks,
   saveBotPress,
   takeRateLimit,
+  telegramChatMulti,
   withOrgContext,
   withUserContext,
   type BotPressTarget,
@@ -25,10 +26,12 @@ import {
   formatText,
   hasPermission,
   loginDenial,
+  loginRecipient,
   parseBotPress,
   pressBotButton,
   RecordChangedError,
   RecordNotFoundError,
+  withSentAs,
   type BotButton,
   type BotMessage,
   type OutboxKind,
@@ -396,7 +399,12 @@ export async function handleBotPress(deps: ApiDeps, press: BotPress): Promise<vo
   if ('refusal' in outcome) return refuse(outcome.refusal);
 
   const { result, after, ask, queued } = outcome;
-  await answer(result.reply, result.alert);
+  // У Telegram несколько привязок (доработки 19.12.2026, П8; прототип `tgPress` → `chat.as`): к ответу на
+  // выполненное действие — «Ответ отправлен как сотрудник <организация>». Просьбе ответа и «Это не я» — без.
+  const sentAs =
+    !ask && !action.security && (result.done !== undefined || result.send !== undefined);
+  const many = sentAs ? await telegramChatMulti(deps.db, press.chatId) : false;
+  await answer(withSentAs(result.reply, loginRecipient(target.orgName), many), result.alert);
   if (after) {
     try {
       await deps.telegram?.editKeyboard(press.chatId, press.messageId, botKeyboard(after));

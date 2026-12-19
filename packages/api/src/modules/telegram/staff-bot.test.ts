@@ -671,9 +671,10 @@ describe.skipIf(!databaseAvailable())(
       expect(code).toMatch(/^\d{6}$/);
       const wrong = code === '000000' ? '111111' : '000000';
       expect((await say(CHAT.chief, wrong)).text).toBe(fill(TPL.tgRelinkWrong, { попыток: 4 }));
-      // Чат теперь общий для двух логинов — первой строкой организация.
+      // Чат теперь общий для двух логинов — первой строкой «кому» с организацией (доработки
+      // 19.12.2026, П8).
       expect((await say(CHAT.chief, code)).text).toBe(
-        `Организация А\n${fill(TPL.tgLinked, { логин: 'senior-a' })}`,
+        `👤 Вам как сотруднику · Организация А\n${fill(TPL.tgLinked, { логин: 'senior-a' })}`,
       );
       expect((await report(t1)).status).toBe('submitted');
       // Обратно в свой чат — тем же порядком, кодом из прежнего чата.

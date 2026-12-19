@@ -377,7 +377,7 @@ describe.skipIf(!databaseAvailable())('справочники платформы
             code: reportTypes.code,
             at: reportTypes.gnsCheckedAt,
             by: reportTypes.gnsCheckedBy,
-            // «По сроку в днях» (П6 пакета 19.12): наполнение пишет, списки читают с этапа 1 (п. О-195).
+            // «По сроку в днях» (П6 пакета 19.12): признак вида видит Админка (сверка с наполнением).
             perDays: reportTypes.perDays,
           })
           .from(reportTypes)

@@ -10,6 +10,7 @@ import {
   peekContractorTelegramLink,
   startContractorTelegram,
   telegramChat,
+  telegramChatMulti,
   withOrgContext,
   type Db,
   type Tx,
@@ -23,7 +24,9 @@ import {
   cpTgName,
   fillTemplate,
   formatText,
-  withOrganization,
+  loginRecipient,
+  recipientLine,
+  withRecipientView,
   type BotMessage,
   type TelegramTemplateKey,
 } from '@buhuchet/domain';
@@ -71,7 +74,11 @@ export async function notifyContractorTelegramClient(
   /** Решение из кнопки бота пишется в транзакции нажатия — шаблон читается ею же. */
   db: Db | Tx = deps.db,
 ): Promise<void> {
-  const text = await botText(deps, key, { контрагент: contractor }, db);
+  const body = await botText(deps, key, { контрагент: contractor }, db);
+  // Сообщение бота от себя: у Telegram несколько привязок — первой строкой «кому» (доработки 19.12.2026, П8).
+  const text = (await telegramChatMulti(db, chatId))
+    ? `${recipientLine({ kind: 'client', contractor })}\n${body}`
+    : body;
   // Подключённому — кнопка меню «Код от страницы» под полем ввода (доработки 14.11.2026, блок 6;
   // прототип v116 `tgc-menu`). Чат привязан и к учётной записи сотрудника — его кнопки меню остаются
   // (команду «/code» там разбирает бот клиента, п. О-79); отказ и отключение кнопок не меняют.
@@ -83,10 +90,18 @@ export async function notifyContractorTelegramClient(
   await sendNow(deps, chatId, text, 'cp_telegram', menu ? { menu } : {});
 }
 
-/** Кнопка меню чата клиента: «Код от страницы» (шаблон `tgCmdCpCode`). */
+/**
+ * Кнопки меню чата клиента: «Код от страницы» (шаблон `tgCmdCpCode`) и «Мои подключения» (`tgCmdLinks`,
+ * доработки 19.12.2026, П8; прототип v211 `pc-links`).
+ */
 export async function clientMenuRows(db: Db | Tx): Promise<string[][]> {
   const templates = await messageTemplates(db);
-  return [[botTemplate('tgCmdCpCode', templates.tgCmdCpCode)]];
+  return [
+    [
+      botTemplate('tgCmdCpCode', templates.tgCmdCpCode),
+      botTemplate('tgCmdLinks', templates.tgCmdLinks),
+    ],
+  ];
 }
 
 /**
@@ -121,9 +136,9 @@ async function notifyStaff(
         });
         // Кнопки «Подтвердить» и «Отклонить» (задача К5; прототип pgTgStaffMsg): решение — тем же
         // правилом, что в карточке (право, область, версия записи) — `cpTelegramActions`.
-        const message: BotMessage = {
+        const plain: BotMessage = {
           heading: t('cppage.tg.title'),
-          text: withOrganization(`${body}\n\n${link}`, orgName, chat.shared),
+          text: `${body}\n\n${link}`,
           buttons: [
             [
               {
@@ -139,6 +154,8 @@ async function notifyStaff(
             ],
           ],
         };
+        // Строка «кому» — первой, над заголовком (доработки 19.12.2026, П8).
+        const message = chat.shared ? withRecipientView(plain, loginRecipient(orgName)) : plain;
         return queueEvents(
           tx,
           [

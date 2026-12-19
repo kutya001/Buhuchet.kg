@@ -9,8 +9,13 @@
 --      у фото — 1–5); один файл вида и номера вместо одного файла вида; функции черновика и отправки заявки — с
 --      типом и номером; представление документов заявок для Админки — с ними же. Данные не теряются: у прежних
 --      строк — PDF и номер 1.
+-- П8 — Telegram с несколькими привязками (прототип v211 tg-chat.js tgBinds, tgToSet, tgLinksMsg): привязка — логин
+--      сотрудника или администратора платформы и действующее подключение контрагента; `app.telegram_chat_binds` —
+--      сколько их у чата, `shared` у `app.telegram_chat` — «больше одной привязки любого вида» (прежде — «другие
+--      логины»): строка «кому» в сообщениях бота; `app.telegram_chat_bindings` — список для команды «Мои
+--      подключения» (только без организации в контексте — вебхук). Таблицы и данные не меняются.
 -- Откат — новой миграцией: DROP FUNCTION после того как код перестанет их звать; П11 — вернуть ограничения
--- вида, когда в таблицах не останется фото.
+-- вида, когда в таблицах не останется фото; П8 — app.telegram_chat с телом из 0192.
 
 -- Сколько счетов организаций с этим БИК (прототип `bikUsed`): не администратору платформы — пусто.
 CREATE FUNCTION app.admin_bik_used_counts(p_bik text DEFAULT NULL)
@@ -229,4 +234,82 @@ CREATE OR REPLACE VIEW app.admin_lead_docs WITH (security_barrier = true) AS
   SELECT d.id, d.lead_id, d.kind, d.name, d.size_bytes, d.state, d.storage_key, d.created_at,
     d.content_type, d.part
   FROM public.platform_lead_docs d
-  WHERE (SELECT app.is_platform_admin());
+  WHERE (SELECT app.is_platform_admin());--> statement-breakpoint
+-- П8. Сколько привязок у Telegram: логины (кроме заблокированных и уволенных сотрудников) и действующие подключения
+-- контрагентов (кроме архивных). Без организации в контексте — любой чат (вебхук, задачи, вход); из контекста
+-- организации — только чат, привязанный к этой организации (логин её пользователя или подключение её
+-- контрагента), иначе 0: чужой чат организация не прощупает.
+CREATE FUNCTION app.telegram_chat_binds(p_chat bigint)
+  RETURNS integer
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT CASE
+      WHEN app.current_org_id() IS NOT NULL AND NOT (
+        EXISTS (SELECT 1 FROM public.telegram_links o
+                WHERE o.chat_id = p_chat AND o.org_id = app.current_org_id())
+        OR EXISTS (SELECT 1 FROM public.contractor_telegram_links o
+                   WHERE o.chat_id = p_chat AND o.org_id = app.current_org_id() AND o.status = 'on')
+      ) THEN 0
+      ELSE
+        (SELECT count(*) FROM public.telegram_links l
+           JOIN public.users u ON u.id = l.user_id
+           LEFT JOIN public.employees e ON e.user_id = u.id
+           WHERE l.chat_id = p_chat AND NOT u.blocked AND e.active IS DISTINCT FROM false)::integer
+        + (SELECT count(*) FROM public.contractor_telegram_links c
+             JOIN public.contractors k ON k.id = c.contractor_id AND k.org_id = c.org_id
+             WHERE c.chat_id = p_chat AND c.status = 'on' AND k.service_status <> 'archived')::integer
+    END
+  $$;
+--> statement-breakpoint
+-- П8. Привязанный Telegram пользователя: как в 0192, но `shared` — у чата больше одной привязки любого вида (логин,
+-- подключение контрагента, администратор платформы); тогда в сообщениях — строка «кому».
+CREATE OR REPLACE FUNCTION app.telegram_chat(p_user uuid)
+  RETURNS TABLE (chat_id bigint, username text, first_name text, linked_at timestamptz,
+                 shared boolean, stopped boolean)
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT l.chat_id, l.username, l.first_name, l.linked_at,
+           app.telegram_chat_binds(l.chat_id) > 1,
+           l.bot_stopped_at IS NOT NULL
+    FROM public.telegram_links l
+    WHERE l.user_id = p_user
+      AND (app.current_org_id() IS NULL OR l.org_id = app.current_org_id())
+  $$;
+--> statement-breakpoint
+-- П8. «Мои подключения» (прототип v211 tgLinksMsg): все привязки чата — логины по порядку привязки, потом подключения
+-- контрагентов по названию. Только без организации и пользователя в контексте (вебхук: отвечает самому чату);
+-- из контекста — пусто.
+CREATE FUNCTION app.telegram_chat_bindings(p_chat bigint)
+  RETURNS TABLE (kind text, org_name text, person text, link_id uuid, org_id uuid, contractor_id uuid,
+                 contractor_name text)
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT b.kind, b.org_name, b.person, b.link_id, b.org_id, b.contractor_id, b.contractor_name
+    FROM (
+      SELECT CASE WHEN u.is_platform_admin THEN 'admin' ELSE 'staff' END AS kind,
+             o.name AS org_name, e.short_name AS person, NULL::uuid AS link_id, u.org_id AS org_id,
+             NULL::uuid AS contractor_id, NULL::text AS contractor_name, 0 AS grp, l.linked_at AS at,
+             ''::text AS sort_name, u.id AS sort_id
+        FROM public.telegram_links l
+        JOIN public.users u ON u.id = l.user_id
+        LEFT JOIN public.employees e ON e.user_id = u.id
+        LEFT JOIN public.organizations o ON o.id = u.org_id
+        WHERE l.chat_id = p_chat AND NOT u.blocked AND e.active IS DISTINCT FROM false
+      UNION ALL
+      SELECT 'client', NULL, NULL, c.id, c.org_id, c.contractor_id, k.name, 1, NULL, k.name, c.id
+        FROM public.contractor_telegram_links c
+        JOIN public.contractors k ON k.id = c.contractor_id AND k.org_id = c.org_id
+        WHERE c.chat_id = p_chat AND c.status = 'on' AND k.service_status <> 'archived'
+    ) b
+    WHERE app.current_org_id() IS NULL AND app.current_user_id() IS NULL
+    ORDER BY b.grp, b.at, b.sort_name, b.sort_id
+    LIMIT 40
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.telegram_chat_binds(bigint) FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.telegram_chat_bindings(bigint) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.telegram_chat_binds(bigint) TO buhuchet_app;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.telegram_chat_bindings(bigint) TO buhuchet_app;

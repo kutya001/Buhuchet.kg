@@ -6,7 +6,7 @@ import {
   writeHistory,
   type RateLimit,
 } from '@buhuchet/db';
-import { botTestMessage } from '@buhuchet/domain';
+import { botTestMessage, loginRecipient, withRecipientView } from '@buhuchet/domain';
 import { ApiError, OkResponse, TelegramPlainRequest } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
@@ -74,11 +74,11 @@ export function botTestHandler(deps: ApiDeps): RouteHandler<typeof botTestRoute,
       );
     }
     const message = botTestMessage(await botText(deps, 'tgTest'), await botText(deps, 'tgBtnTest'));
-    // Один Telegram привязан к нескольким логинам — в сообщении указывается организация (ТЗ).
+    // У Telegram несколько привязок — строка «кому» первой (доработки 19.12.2026, П8).
     const sent = await sendBotMessage(
       deps,
       { userId: session.userId, chatId: chat.chatId },
-      chat.shared && session.orgName ? { ...message, sub: session.orgName } : message,
+      chat.shared ? withRecipientView(message, loginRecipient(session.orgName)) : message,
       'bot_test',
       'bot_test',
     );

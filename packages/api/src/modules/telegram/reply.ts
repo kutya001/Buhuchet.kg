@@ -7,6 +7,7 @@ import {
   openBotAsks,
   saveBotPress,
   takeRateLimit,
+  telegramChatMulti,
   type BotPressTarget,
   type RateLimit,
 } from '@buhuchet/db';
@@ -19,10 +20,12 @@ import {
   fileContentType,
   fileUploadProblem,
   hasPermission,
+  loginRecipient,
   memoryFullParams,
   pressBotButton,
   RecordChangedError,
   RecordNotFoundError,
+  sentAsLine,
   type BotMessage,
   type TelegramTemplateKey,
 } from '@buhuchet/domain';
@@ -352,7 +355,12 @@ export async function handleBotReply(deps: ApiDeps, msg: BotIncoming): Promise<b
   };
   if (closed) await edit(messageId, closed);
   if (pressed && ask.src) await edit(ask.src.messageId, pressed);
-  if (result.say) await say(result.say);
+  // У Telegram несколько привязок (доработки 19.12.2026, П8; прототип `tgReply` → `chat.as`): бот
+  // подтверждает, от кого принят ответ, — «Ответ отправлен как сотрудник <организация>».
+  const as = (await telegramChatMulti(deps.db, msg.chatId))
+    ? sentAsLine(loginRecipient(target.orgName))
+    : null;
+  if (result.say) await say(as ? `${result.say}\n${as}` : result.say);
   if (result.send) {
     await sendBotMessage(
       deps,
@@ -362,6 +370,8 @@ export async function handleBotReply(deps: ApiDeps, msg: BotIncoming): Promise<b
       'bot_reply',
     );
   }
+  // Без своего ответа — отдельной строкой после сообщения, как в прототипе (`r.msg`, потом `chat.as`).
+  if (!result.say && as && (result.done !== undefined || result.send !== undefined)) await say(as);
   if (target.orgId) await flushEvents(deps, target.orgId, queued);
   if (result.afterCommit) {
     try {

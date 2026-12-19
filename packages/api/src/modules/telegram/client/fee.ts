@@ -299,7 +299,7 @@ export function contractorFeeTelegramSendHandler(
           day: today,
           payload: message,
         });
-        if (rowId) messages.push({ id: rowId, chatId: r.chatId, message });
+        if (rowId) messages.push({ id: rowId, chatId: r.chatId, message, contractor: s.cp.name });
       }
       return { messages, total: s.fees.debt };
     });

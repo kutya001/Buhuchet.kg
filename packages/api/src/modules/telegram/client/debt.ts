@@ -231,7 +231,7 @@ async function prepareFeeSoon(
       day: today,
       payload: message,
     });
-    if (id) out.push({ id, chatId: r.chatId, message });
+    if (id) out.push({ id, chatId: r.chatId, message, contractor: cp.name });
   }
   return out;
 }
@@ -302,7 +302,7 @@ async function prepareDebt(
         total: debt.sum,
         payload: message,
       });
-      if (ok) out.push({ id: r.id, chatId: r.chatId, message });
+      if (ok) out.push({ id: r.id, chatId: r.chatId, message, contractor: cp.name });
     }
     for (const r of fresh) {
       const id = await insertContractorTelegramMessage(tx, {
@@ -314,7 +314,7 @@ async function prepareDebt(
         week,
         payload: message,
       });
-      if (id) out.push({ id, chatId: r.chatId, message });
+      if (id) out.push({ id, chatId: r.chatId, message, contractor: cp.name });
     }
   }
   return out;

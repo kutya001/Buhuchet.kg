@@ -47,7 +47,11 @@ const {
 } = schema;
 const TPL = TELEGRAM_TEMPLATE_DEFAULTS;
 /** Кнопки меню команд бота под полем ввода (поток Т, задача Т5). */
-const MENU = [['Сегодня', 'Неделя'], ['Просрочено', 'Найти контрагента'], ['Мои на неделю']];
+const MENU = [
+  ['Сегодня', 'Неделя'],
+  ['Просрочено', 'Найти контрагента'],
+  ['Мои на неделю', 'Мои подключения'],
+];
 /** Кнопка «Это не я» под сообщением о замене и отвязке Telegram: в записи — момент отправки (часы тестов). */
 const notMe = (notice: 'relink' | 'unlink', inert = false) => ({
   keyboard: [
@@ -458,7 +462,7 @@ describe.skipIf(!databaseAvailable())('Telegram: привязка по ссыл�
     const cookie = await signIn(app, 'owner-b', PASSWORD);
     await linkTelegram(app, cookie, 5001, 'erkin_s');
     expect(lastText()).toBe(
-      `Организация Б\n${TELEGRAM_TEMPLATE_DEFAULTS.tgLinked.replace('{логин}', 'owner-b')}`,
+      `👤 Вам как сотруднику · Организация Б\n${TELEGRAM_TEMPLATE_DEFAULTS.tgLinked.replace('{логин}', 'owner-b')}`,
     );
   });
 
@@ -489,7 +493,7 @@ describe.skipIf(!databaseAvailable())('Telegram: привязка по ссыл�
     expect(tg.sent).toEqual([
       {
         chatId: 5001,
-        text: `Организация Б\n${TELEGRAM_TEMPLATE_DEFAULTS.tgUnlinked.replace('{логин}', 'owner-b')}`,
+        text: `👤 Вам как сотруднику · Организация Б\n${TELEGRAM_TEMPLATE_DEFAULTS.tgUnlinked.replace('{логин}', 'owner-b')}`,
         options: notMe('unlink'),
       },
     ]);

@@ -14,8 +14,12 @@ import {
   formatText,
   PAGE_CODE_TG_MAX,
   pageCodeText,
+  recipientLine,
+  sentAsLine,
   TELEGRAM_TEMPLATE_DEFAULTS,
+  TELEGRAM_TO_CLIENT,
   UI_TEXTS,
+  withSentAs,
 } from '@buhuchet/domain';
 import {
   ApiError,
@@ -85,6 +89,18 @@ const tpl = (
   key: keyof typeof TELEGRAM_TEMPLATE_DEFAULTS,
   v: Record<string, string | number> = {},
 ) => fillTemplate(TELEGRAM_TEMPLATE_DEFAULTS[key], v);
+/** CLIENT_1 подключён к двум контрагентам: подтверждения — с «Отправлено как клиент», сообщения бота —
+ * со строкой «кому» (доработки 19.12.2026, П8). */
+const asClient = (text: string) => withSentAs(text, { kind: 'client', contractor: CP_A }, true);
+const toClient = (text: string) =>
+  `${recipientLine({ kind: 'client', contractor: CP_A })}\n${text}`;
+/** CLIENT_2 подключён к двум контрагентам: текст сообщения без первой строки «кому» (её контрагент зависит
+ * от того, чья кнопка нажата). */
+const withoutTo = (text: string) => {
+  const [to, ...rest] = text.split('\n');
+  expect(to!.startsWith(TELEGRAM_TO_CLIENT)).toBe(true);
+  return rest.join('\n');
+};
 const closedCode = (contractor: string) =>
   formatText(UI_TEXTS['cppage.tg.org_closed_code'].ru, { contractor });
 
@@ -417,7 +433,8 @@ describe.skipIf(!databaseAvailable())(
         (b) => b.chatId === CLIENT_2 && b.data.startsWith('cpReceipt'),
       )!;
       await press(receipt.data, CLIENT_2, receipt.messageId);
-      expect(sentTo(CLIENT_2).at(-1)!.text).toBe(tpl('tgCpReceiptAsk'));
+      // Чат подключён к двум контрагентам: просьба начинается строкой «кому» (доработки 19.12.2026, П8).
+      expect(withoutTo(sentTo(CLIENT_2).at(-1)!.text)).toBe(tpl('tgCpReceiptAsk'));
       const cancel = buttonsOf('«Пришлите чек»', CLIENT_2);
       const buttons = [...pay, ...feeButtons, ...debt, fileTo, ...cancel];
       // Все кнопки, которые проверяет задача, — на месте (имена — из шаблонов сообщений).
@@ -641,24 +658,26 @@ describe.skipIf(!databaseAvailable())(
         const [fileTo] = by('«От какой компании?»');
         const [cancel] = by('«Пришлите чек»');
         expect((await press(payPaid!.data, CLIENT_1, payPaid!.messageId))?.text).toBe(
-          tpl('tgCpPaidOk'),
+          asClient(tpl('tgCpPaidOk')),
         );
         expect((await press(feePaid1!.data, CLIENT_1, feePaid1!.messageId))?.text).toBe(
-          tpl('tgCpPaidOk'),
+          asClient(tpl('tgCpPaidOk')),
         );
         await press(payAsk!.data, CLIENT_1, payAsk!.messageId);
-        expect(sentTo(CLIENT_1).at(-1)!.text).toBe(tpl('tgCpAskHow'));
+        expect(sentTo(CLIENT_1).at(-1)!.text).toBe(toClient(tpl('tgCpAskHow')));
         expect((await press(noDebt!.data, CLIENT_1, noDebt!.messageId))?.text).toBe(
-          tpl('tgCpNoDebtOk'),
+          asClient(tpl('tgCpNoDebtOk')),
         );
         // «Отмена» просьбы, присланной до закрытия, закрывает её; «Прислать чек» — новая просьба.
         expect((await press(cancel!.data, CLIENT_2, cancel!.messageId))?.text).toBe(
           tpl('tgActCancelled'),
         );
         await press(feeReceipt2!.data, CLIENT_2, feeReceipt2!.messageId);
-        expect(sentTo(CLIENT_2).at(-1)!.text).toBe(tpl('tgCpReceiptAsk'));
+        expect(withoutTo(sentTo(CLIENT_2).at(-1)!.text)).toBe(tpl('tgCpReceiptAsk'));
         await press(fileTo!.data, CLIENT_2, fileTo!.messageId);
-        expect(sentTo(CLIENT_2).at(-1)!.text).toBe(tpl('tgCpFileOk'));
+        expect(sentTo(CLIENT_2).at(-1)!.text).toBe(
+          `${tpl('tgCpFileOk')}\n${sentAsLine({ kind: 'client', contractor: CP_A })}`,
+        );
         const after = await snapshot();
         expect(after.claims).toEqual([
           { source: 'page', purpose: 'tax', status: 'wait' },
@@ -691,7 +710,7 @@ describe.skipIf(!databaseAvailable())(
       // «Отправить файл» и файл положен по ссылке — осталось «закончить».
       const ask = old.buttons.find((b) => b.data.startsWith(CP_TG_ASK_ACTION))!;
       await press(ask.data, ask.chatId, ask.messageId);
-      expect(sentTo(CLIENT_1).at(-1)!.text).toBe(tpl('tgCpAskHow'));
+      expect(sentTo(CLIENT_1).at(-1)!.text).toBe(toClient(tpl('tgCpAskHow')));
       const started = await pagePost(`/api/page/org-a/${INN_A}/sent`, grantA, {
         files: [{ name: 'Выписка.pdf', size: PDF.length }],
       });
