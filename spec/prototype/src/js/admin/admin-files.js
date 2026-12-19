@@ -22,7 +22,7 @@ const afN1=v=>(Math.round(v*10)/10).toLocaleString('ru-RU',{maximumFractionDigit
 // Все файлы одной организации (у демо — живые данные, у остальных — набор ocData); без удалённых — их строки дают afTrashRows
 function afOrgRows(o){const out=[],on=o.name;const base={org:o.id,orgName:on};
   if(o.self){const fs=asOrg(()=>allFiles());
-    fs.forEach(f=>{const c=f.cp?CPM[f.cp]:null;let src;
+    fs.forEach(f=>{if(f.kind==='Оплата за обслуживание')return;const c=f.cp?CPM[f.cp]:null;let src;
       if(f.kind==='Контрагент'){const fc=c&&(c.fromCp||[]).includes(f.name);src=[fc?'От контрагента':'Карточка контрагента',...(f.links||[]).map(afLinkSrc)]}
       else src=[AF_KIND[f.kind]||f.kind,...(f.links||[]).map(afLinkSrc)];
       const sx=f.kind==='Контрагент'&&c&&(c.fromCp||[]).includes(f.name)?SENT.find(x=>x.cp===c.id&&(x.fname||x.name)===f.name):null;

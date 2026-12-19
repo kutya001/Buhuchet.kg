@@ -394,12 +394,14 @@ describe.skipIf(!databaseAvailable())('Миграция 0203: основа до�
         ...patch,
       });
 
-    it('у вида признак «По сроку в днях» по умолчанию выключен', async () => {
+    it('признак «По сроку в днях» наполнение пишет только видам с perDays в refDB.json (патент, полис ИП)', async () => {
+      // Прототип v211: perDays у «Патента» и «Полиса ИП»; у остальных видов — выключен (по умолчанию).
       const on = await db.admin.db
         .select({ code: reportTypes.code })
         .from(reportTypes)
-        .where(and(eq(reportTypes.perDays, true), sql`${reportTypes.code} <> 'soc'`));
-      expect(on).toEqual([]);
+        .where(and(eq(reportTypes.perDays, true), sql`${reportTypes.code} <> 'soc'`))
+        .orderBy(reportTypes.code);
+      expect(on.map((r) => r.code)).toEqual(['pat', 'socip']);
     });
 
     it('назначение: срок в днях 1–365 только при периоде D, без числа и месяца срока', async () => {

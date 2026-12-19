@@ -305,6 +305,8 @@ const ReportTypeSchema = z
      * месту, 'opt' — по выбору в окне места.
      */
     byPlace: z.enum(['yes', 'opt']).optional(),
+    /** «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 `perDays`): патент и полис ИП. */
+    perDays: z.boolean().default(false),
     evLabel: z.string().default(''),
     perAssign: z.boolean().default(false),
     act: z.enum(REPORT_ACTS),
@@ -669,6 +671,7 @@ export function platformDictRows(refDB: unknown) {
     eventLabel: t.evLabel,
     periodPerAssignment: t.perAssign,
     byPlace: t.byPlace ?? '',
+    perDays: t.perDays,
     act: t.act,
     payments: t.pays.map((p) => ({
       name: p.n,

@@ -22,6 +22,7 @@ function derive(){
   // Повторы задач: следующая задача серии ставится после срока предыдущей (в продукте — ночной запуск, в прототипе — при открытии и смене дня)
   if(typeof reqNormAll==='function')reqNormAll();
   if(typeof tsRun==='function')tsRun();
+  if(typeof dLinesTick==='function')dLinesTick();
   kpiIndex();enNorm();
   CPS.forEach(c=>{c.overdue=0;c.avail=0;c.free=0;c.status=cpStatus(c);c.paused=c.status==='Приостановлен'});
   const recv={},selfP={};OPS.forEach(o=>{if(o.kind==='in')(o.alloc||[]).forEach(x=>{recv[x.r]=(recv[x.r]||0)+x.a});if(o.kind==='pay'&&o.self&&o.report)selfP[o.report]=(selfP[o.report]||0)+o.amount});

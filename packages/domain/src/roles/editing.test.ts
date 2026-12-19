@@ -429,8 +429,8 @@ describe('счётчики роли', () => {
     );
   });
 
-  it('число прав: у владельца все 44', () => {
-    expect(rolePermissionCount({ isOwner: true, permissions: [] })).toBe(44);
+  it('число прав: у владельца все 45', () => {
+    expect(rolePermissionCount({ isOwner: true, permissions: [] })).toBe(45);
     expect(
       rolePermissionCount({ isOwner: false, permissions: ['cpView', 'export', 'cpView'] }),
     ).toBe(2);

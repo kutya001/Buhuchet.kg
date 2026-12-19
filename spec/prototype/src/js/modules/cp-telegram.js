@@ -184,11 +184,19 @@ function pgFileIn(c,x,fs,note,pay){if(!pgFileOn(c))return tplFill('tgCpFileOff',
   pgTgClientLog(c,`Контрагент отправил через Telegram («${x.name}») ${pay?'чек':fs.length>1?'файлы':'файл'}: ${fs.map(f=>f.name).join(', ')}${n?'. Комментарий: '+n:''}`);sntNotify(c,fs.length);return ''}
 // Файл, присланный боту без просьбы: подпись к нему — комментарий. Telegram подключён к нескольким контрагентам — бот спрашивает «От какой компании?» кнопками с названиями
 const pgTgAllLinks=name=>CPS.filter(c=>!c.archived).flatMap(c=>(c.tgs||[]).filter(x=>x.st==='on'&&x.name===name).map(x=>({c,x})));
-function pgFileFromTg(c,x,f,cap){const at=bishkekNow().hm,bad=pgFileBad(f);if(bad)return {t:bad,at};if(pubOrgClosed())return {t:PG_ORG_CLOSED,at};const ls=pgTgAllLinks(x.name);
+// С 19.12.2026 (П8): у Telegram есть и логин сотрудника — бот спрашивает «От чьего имени отправить?»: кнопки «Клиент: <контрагент>» и «Отмена»; файл уже принят и ждёт выбора.
+// От имени сотрудника файлы боту не отправляются: сотрудник загружает их в программе
+const PG_FILE_WHO='От чьего имени отправить? Файл уже у бота — второй раз отправлять не нужно. От имени сотрудника файлы загружаются в программе.';
+function pgFileFromTg(c,x,f,cap){const at=bishkekNow().hm,bad=pgFileBad(f);if(bad)return {t:bad,at};if(pubOrgClosed())return {t:PG_ORG_CLOSED,at};
+  const all=tgBinds(x.tg||x.name),ls=all.filter(l=>l.k==='cp'),staff=all.some(l=>l.k!=='cp');
+  if(staff)return {t:PG_FILE_WHO,at,btns:[...ls.map(l=>[{t:`Клиент: ${l.c.name}`.slice(0,40),act:'cp-file-to',arg:{cp:l.c.id,tg:l.x.id,f,cap,who:1},icon:'building'}]),[{t:tgBtnT('tgBtnCancel','Отмена'),act:'cp-file-cancel',arg:{},icon:'x'}]]};
   if(ls.length>1)return {t:tplFill('tgCpFileWhich',{}),at,btns:ls.map(l=>[{t:l.c.name,act:'cp-file-to',arg:{cp:l.c.id,tg:l.x.id,f,cap},icon:'building'}])};
   return {t:pgFileIn(c,x,[f],cap)||tplFill('tgCpFileOk',{}),at}}
-tgAct('cp-file-to',{run:(u,a)=>{const l=pgTgLinked(a);if(!l)return {eph:tplFill('tgCpNotLinked',{})};if(pubOrgClosed())return {eph:PG_ORG_CLOSED};const no=pgFileIn(l.c,l.x,[a.f],a.cap);
-  return no?{eph:no}:{done:'✓ '+l.c.name,off:['cp-file-to'],msg:{t:tplFill('tgCpFileOk',{}),at:bishkekNow().hm}}}});
+// Красная зона (П8): кнопка выбора проверяет, что подключение принадлежит этому Telegram и ещё действует
+tgAct('cp-file-to',{run:(u,a)=>{const l=pgTgLinked(a);if(!l||!tgBinds(tgKeyOf(u)).some(z=>z.x===l.x))return {eph:tplFill('tgCpNotLinked',{}),noAs:true};if(pubOrgClosed())return {eph:PG_ORG_CLOSED,noAs:true};const no=pgFileIn(l.c,l.x,[a.f],a.cap);
+  const multi=tgMulti(tgKeyOf(u));
+  return no?{eph:no,noAs:true}:{done:'✓ '+(a.who?'Клиент: ':'')+l.c.name,off:['cp-file-to','cp-file-cancel'],noAs:true,msg:{t:tplFill('tgCpFileOk',{})+(multi?`\nОтправлено как клиент ${l.c.name}`:''),at:bishkekNow().hm}}}});
+tgAct('cp-file-cancel',{noAs:true,run:()=>({done:'Отменено',off:['cp-file-to'],noAs:true,eph:'Файл удалён: бот его никуда не отправил'})});
 // «Прислать чек» — после «Оплатил» под «К оплате» и прямо под «Оплата за обслуживание до …»; необязателен: «Оплатил» работает и без него.
 // Чек — фото или PDF; он относится к контрагенту оплаченного сообщения, без вопроса «От какой компании?», комментарий — «Чек к «К оплате» за <месяц>»
 const PG_RCPT_EXT=new Set(['pdf','jpg','jpeg','png','heic','heif','webp']);
@@ -229,11 +237,11 @@ function pgTgAsk(c,x,q){const to=pgTgStaff(c);pgTgClientLog(c,`Вопрос бу
   return {staff:to?{h:'Вопрос контрагента',t:tplFill('tgCpAskStaff',{контрагент:c.name,телеграм:x.name,вопрос:q}),at:bishkekNow().hm}:null,bot:tplFill('tgCpAskSent',{})}}
 function pgTgAnswer(c,x,t,by){const e=by||me();log('cp',c.id,`Ответ контрагенту в Telegram («${x.name}»): ${t.slice(0,200)}`,c.id);tgSvc({short:c.name},PG_TG_MSG,{chat:x.name});return {h:'Ответ бухгалтера',t:tplFill('tgCpAnswer',{бухгалтер:e.short||e.fio||'',ответ:t}),at:bishkekNow().hm}}
 // Прототип: переписка клиента и бухгалтера вокруг сообщения — «К оплате» или напоминания о долге
-function pgChatDlg(c,x,first,o){const A=[{day:'Сегодня'},first],B=[{day:'Сегодня'}],to=pgTgStaff(c),u={tg:x.name,id:'client'};let ask=false,asked=false;
-  const CA={who:`Чат клиента · ${x.name}`,list:A},CB={who:to?`Чат бухгалтера · ${to.short||to.fio}`:'Чат бухгалтера',list:B};
+function pgChatDlg(c,x,first,o){const A=[{day:'Сегодня'},first],B=[{day:'Сегодня'}],to=pgTgStaff(c),u={tg:x.name,tgKey:x.tg||x.name,id:'client'};let ask=false,asked=false;
+  const CA=tgToSet({who:`Чат клиента · ${x.name}`,list:A},u,c),CB=tgToSet({who:to?`Чат бухгалтера · ${to.short||to.fio}`:'Чат бухгалтера',list:B},to);
   openModal({size:'mid',live:true,onClose(){pgTgStaffOut=pgTgAskOn=null},render:m=>{pgTgStaffOut=msg=>B.push(msg);pgTgAskOn=()=>{ask=true};return {title:o.title,sub:o.sub,
     body:`<div class="tgc-wrap two"><div id="pc-a">${tgcHtml(CA)}</div><div id="pc-b">${tgcHtml(CB)}</div></div>
-      <div class="tgc-menu" role="group" aria-label="Меню бота в чате клиента"><button type="button" class="tgc-k" id="pc-code" title="/code">${esc(tgBtnT('tgCmdCpCode','Код от страницы'))}</button></div>
+      <div class="tgc-menu" role="group" aria-label="Меню бота в чате клиента"><button type="button" class="tgc-k" id="pc-code" title="/code">${esc(tgBtnT('tgCmdCpCode','Код от страницы'))}</button><button type="button" class="tgc-k" id="pc-links" title="/links">${esc(tgBtnT('tgCmdLinks','Мои подключения'))}</button></div>
       ${ask?`<div class="row" style="flex-wrap:wrap">${inp('pc-q','','maxlength="500" placeholder="Вопрос бухгалтеру" aria-label="Вопрос бухгалтеру" style="flex:1;min-width:200px"')}<button class="btn cta" id="pc-qs">${ic('send','sm')}Ответить боту от клиента</button></div>`:''}
       ${asked&&to?`<div class="row" style="flex-wrap:wrap">${inp('pc-r','','maxlength="500" placeholder="Ответ клиенту" aria-label="Ответ клиенту" style="flex:1;min-width:200px"')}<button class="btn" id="pc-rs">${ic('send','sm')}Ответить боту от бухгалтера</button></div>`:''}
       ${tgAskOpen(CA)?'':`<div class="row" style="flex-wrap:wrap"><input type="file" class="inp" id="pc-f" aria-label="Файл боту от клиента" style="flex:1;min-width:180px">${inp('pc-cap','',`maxlength="${SNT_NOTE}" placeholder="Подпись к файлу — станет комментарием" aria-label="Подпись к файлу" style="flex:1;min-width:180px"`)}<button class="btn" id="pc-fs">${ic('clip','sm')}Прислать боту файл от клиента</button><button type="button" class="linkbtn" id="pc-fd">В макете: пример «Выписка за октябрь.pdf»</button></div>`}
@@ -241,6 +249,7 @@ function pgChatDlg(c,x,first,o){const A=[{day:'Сегодня'},first],B=[{day:'
     foot:'<button class="btn cta" data-close>Готово</button>',
     mount(el){tgcBind($('#pc-a',el),CA,()=>{m.draw();refreshAll()},u);
       // Команда меню бота «Код от страницы» (блок 6, пункт 6, cp-paid.js)
+      $('#pc-links',el).onclick=()=>{A.push({me:true,t:tgBtnT('tgCmdLinks','Мои подключения'),at:bishkekNow().hm});A.push(tgLinksMsg(u.tgKey,bishkekNow().hm));CA.jump=true;m.draw();refreshAll()};
       $('#pc-code',el).onclick=()=>{A.push({me:true,t:tgBtnT('tgCmdCpCode','Код от страницы'),at:bishkekNow().hm});pgCodeCmd(x.name).forEach(mm=>A.push(mm));CA.jump=true;m.draw();refreshAll()};
       const q=$('#pc-q',el),qs=$('#pc-qs',el),r=$('#pc-r',el),rs=$('#pc-rs',el);
       if(qs){const go=()=>{const t=q.value.replace(/\s+/g,' ').trim();if(!t){q.focus();return}A.push({t,me:true});const l=pgTgLinked({cp:c.id,tg:x.id});

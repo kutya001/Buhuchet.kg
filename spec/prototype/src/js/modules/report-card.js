@@ -22,9 +22,10 @@ function openReport(r){
     body:`${stLine('r'+r.id,'',[
         t.payOnly?(feat('taxpay')&&r.payDue&&r.payStatus!=='Оплачено'&&r.status!=='Не требуется'&&r.payStatus!=='Не требуется'?dueBit(r.payDue,r.payOverdue,'','оплата до'):''):OPEN.has(r.status)&&sS?`<b class="rc-st ${sS.cls||''}">${esc(stl(r.status))}</b>${dueBit(r.due,r.overdue,r.dueManual?(r.due!==dueLaw(r)?`вручную, по закону ${fmtD(dueLaw(r)).slice(0,5)}`:''):r.due!==r.dueBase?`перенос с ${fmtD(r.dueBase).slice(0,5)}`:'')}${rb(sS)}`:r.subDate&&!OPEN.has(r.status)?`${ic(r.status==='Сдан'?'check':'send','sm')}<span>${r.status==='Сдан'?'Сдан':'сдан'} ${fmtD(r.subDate)}</span>`:dueBit(r.due,r.overdue,r.dueManual?(r.due!==dueLaw(r)?`вручную, по закону ${fmtD(dueLaw(r)).slice(0,5)}`:''):r.due!==r.dueBase?`перенос с ${fmtD(r.dueBase).slice(0,5)}`:''),
         sC&&r.status==='Сдан'?`${ic(sC.done?'check':'hourglass','sm')}<span class="${sC.done?'green':''}">${sC.st}</span>${rb(sC)}`:'',
-        `${ic('user','sm')}<span>${esc(empName(r.resp)||'—')}</span>${can('assign')&&!r.superseded?`<button type="button" class="linkbtn" id="rc-resp">сменить</button>`:''}`])}${sums}${repOpsBox(r)}${subPayNote(r,false)}${r.status==='Требует исправления'?repConfBox(r):''}
+        `${ic('user','sm')}<span>${esc(empName(r.resp)||'—')}</span>${can('assign')&&!r.superseded?`<button type="button" class="linkbtn" id="rc-resp">сменить</button>`:''}`])}${sums}${repOpsBox(r)}${subPayNote(r,false)}${r.naWhy&&r.status==='Не требуется'?`<div class="note">${ic('info')}<span>${esc(r.naWhy)}</span></div>`:''}${r.status==='Требует исправления'?repConfBox(r):''}
     <div class="box"><div class="kv">
       ${r.pl?(p=>`<div><span class="k">Место учёта${tipI('Отчёт обособленного подразделения: сдаётся в УГНС этого района отдельно от основного места (НК КР ст. 100 ч. 6, ст. 114)')}</span><span class="v">${esc(ugnsLabel(repUgns(r)))}${p&&p.name?` · ${esc(p.name)}`:''}</span></div>`)(plOf(r)):''}
+      ${r.p&&r.p.d?dTermKv(r):''}
       ${t.payOnly||OPEN.has(r.status)?'':`<div><span class="k">Срок сдачи</span><span class="v">${fmtD(r.due)}</span></div>`}
       ${t.sum?`${sums?'':`<div><span class="k">Сумма к уплате</span><span class="v strong tnum">${r.sum==null?'<span class="faint">не указана</span>':g('sum')?g('sum').st:som(r.sum)}${r.auto?` <span class="tag">${ic('repeat','sm')} повторяющаяся</span>`:''}${rb(g('sum'))}</span></div>`}${linesKv(r)}
       ${feat('taxpay')&&!(t.payOnly&&r.payStatus!=='Оплачено')?`<div><span class="k">Срок оплаты</span><span class="v ${r.payOverdue?'red strong':''}">${fmtD(r.payDue)}</span></div>
@@ -139,3 +140,18 @@ function adhocDlg(){
         REPORTS.push(r);log('r',r.id,`Создан вручную (${st.rs})${one?`; ${evName(t)} ${fmtD(st.ev)}`:''}${mv}`,c.id);m.close();refreshAll();toast('Отчёт создан'+mv);openReport(r)}}}}});
 }
 
+
+/* Строка оплаты по сроку в днях (доработки 19.12.2026, П6): «Действует с», «Срок, дней», «Действует по»; у неоплаченной строки — «Изменить срок» */
+const dTermOk=r=>!r.superseded&&!(r.paid>0)&&r.status!=='Не требуется'&&can('assign')&&!(CPM[r.cp]||{}).archived;
+function dTermKv(r){const e=dEnd(r.p);return `<div><span class="k">Действует с</span><span class="v">${fmtD(r.p.d)}${dTermOk(r)?` <button type="button" class="linkbtn" data-dterm="${r.id}">изменить срок</button>`:''}</span></div><div><span class="k">Срок, дней</span><span class="v">${r.p.n}</span></div><div><span class="k">Действует по</span><span class="v">${fmtD(e)}${r.prevLine?' <span class="hint">· строка создана после оплаты прошлой</span>':''}</span></div>`}
+function dTermDlg(r){const t=tR(r),st={d:r.p.d,n:r.p.n};
+  openModal({form:true,render:m=>({title:'Срок строки',sub:`${esc(T[r.t].name)} · ${esc((CPM[r.cp]||{}).name||'')}`,
+    body:`<div class="form">${fld('Действует с',inp('dt-d',st.d,'type="date"'),{req:true,id:'dt-d',hint:'Это и срок оплаты строки'})}${fld('Срок, дней',`<input class="inp tnum" id="dt-n" value="${st.n}" inputmode="numeric" list="dt-terms"><datalist id="dt-terms">${D_TERMS.map(x=>`<option value="${x}">`).join('')}</datalist>`,{req:true,id:'dt-n',hint:'15, 30, 90, 180, 365 или своё число'})}</div><div class="note">${ic('info')}<span id="dt-end">Действует по ${fmtD(dEnd(st))}. Следующая строка появится после оплаты этой — с ${fmtD(addDays(dEnd(st),1))}, с тем же сроком.</span></div>`,
+    foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="dt-ok">Сохранить</button>',
+    mount(el){const upd=()=>{const d=val(el,'dt-d'),n=parseInt(val(el,'dt-n'),10);if(d&&n>=1&&n<=D_MAX)$('#dt-end',el).textContent=`Действует по ${fmtD(dEnd({d,n}))}. Следующая строка появится после оплаты этой — с ${fmtD(addDays(dEnd({d,n}),1))}, с тем же сроком.`};
+      $('#dt-d',el).oninput=upd;$('#dt-n',el).oninput=upd;
+      $('#dt-ok',el).onclick=()=>{const d=val(el,'dt-d'),n=parseInt(val(el,'dt-n'),10);if(!setErr(el,'dt-d',d?'':'Укажите дату'))return;if(!setErr(el,'dt-n',n>=1&&n<=D_MAX?'':`Срок — от 1 до ${D_MAX} дней`))return;
+        if(!setErr(el,'dt-d',REPORTS.some(x=>x!==r&&x.cp===r.cp&&x.t===r.t&&!x.superseded&&x.pkey===d)?'Строка с этой датой уже есть':''))return;
+        if(d===r.p.d&&n===r.p.n){m.close();return}const was=`с ${fmtD(r.p.d)}, ${r.p.n} дн.`;r.p={d,n};r.pkey=d;r.plabel=plabel(t,r.p);r.phuman=phuman(t,r.p);const q=dueOf(t,r.p);r.dueBase=q.base;r.due=q.due;touch(r);
+        log('r',r.id,`Срок строки: ${was} → с ${fmtD(d)}, ${n} дн. (по ${fmtD(dEnd(r.p))})`,r.cp);m.close();refreshAll();toast('Срок строки изменён')}}})})}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-dterm]');if(!b)return;e.preventDefault();const r=REPORTS.find(x=>x.id===+b.dataset.dterm);if(r&&dTermOk(r))dTermDlg(r)});

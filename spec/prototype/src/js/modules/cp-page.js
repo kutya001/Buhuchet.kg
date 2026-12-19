@@ -230,7 +230,7 @@ const pubMore=n=>n>5?`<button type="button" class="linkbtn pub-more" data-pub-mo
 const PG_FCAT=[['rep','Отчёты'],['doc','Документы компании'],['pay','Оплаты налогов'],['in','Ваши переводы'],['prj','Проекты и услуги'],['fee','Услуги бухгалтера'],['oth','Прочие']];
 const PG_FCATL=Object.fromEntries(PG_FCAT);
 // Примечание к файлу видно клиенту (ТЗ ed177, 20.11.2026): у загруженного вручную — в самой записи, у остальных — у контрагента по названию файла
-function pubFiles(c,has,fee){const out=[],hid=new Set(c.pgHide||[]),add=(cat,n,rel,date,note)=>{if(!n||hid.has(n))return;out.push({cat,name:n,rel:rel||'',date:String(date||TODAY).slice(0,10),size:fsize(n),note:note??fNoteOf(c.id,n)})},tp=has('money');
+function pubFiles(c,has,fee){const out=[],hid=new Set(c.pgHide||[]),add=(cat,n,rel,date,note,fold)=>{if(!n||hid.has(n))return;const fd=fold!==undefined?fold:fmGet(c.id,n).fold;out.push({cat,name:n,rel:rel||'',date:String(date||TODAY).slice(0,10),size:fsize(n),note:note??fNoteOf(c.id,n),fold:fd&&fdById(fd)?fd:''})},tp=has('money');
   if(has('reports'))REPORTS.forEach(r=>{if(r.cp!==c.id)return;(r.files||[]).forEach(n=>add('rep',n,`${repTitle(r,true)} · ${r.plabel}`,r.subDate||r.due))});
   (c.files||[]).forEach(n=>add('doc',n,(c.regFiles||[]).includes(n)?'Из свидетельства и выписки':(c.fromCp||[]).includes(n)?'Отправлен вами':'',c._ua||c.start));
   if(tp)OPS.forEach(o=>{if(o.cp!==c.id||o.del||!(o.files||[]).length)return;const r=o.kind==='pay'&&REPORTS.find(y=>y.id===o.report);
@@ -239,7 +239,7 @@ function pubFiles(c,has,fee){const out=[],hid=new Set(c.pgHide||[]),add=(cat,n,r
   if(feat('projects')){SERVICES.forEach(x=>{if(x.cp!==c.id||x.del)return;[...(x.files||[]),...(x.pays||[]).filter(y=>!y.del).flatMap(y=>y.files||[])].forEach(n=>add('prj',n,`Услуга «${x.name}»`,x.date))});
     PROJECTS.forEach(x=>{if(x.cp!==c.id||x.del)return;[...(x.files||[]),...(x.pays||[]).filter(y=>!y.del).flatMap(y=>y.files||[])].forEach(n=>add('prj',n,`Проект «${x.name}»`,x.from))})}
   if(fee)FEEPAYS.forEach(x=>{if(x.cp===c.id&&!x.del)(x.files||[]).forEach(n=>add('fee',n,`Оплата ${som(x.amount)} от ${pubDW(x.date)}`,x.date))});
-  FILES.forEach(f=>{if(f.cp===c.id)add('oth',f.name,'',f.at,f.note||'')});
+  FILES.forEach(f=>{if(f.cp===c.id)add('oth',f.name,'',f.at,f.note||'',f.fold||'')});
   return out.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0)}
 const pubFIc=n=>/^(JPE?G|PNG|WEBP|GIF|HEIC|BMP)$/.test(fext(n))?'image':/^(XLSX?|CSV)$/.test(fext(n))?'table':/^(ZIP|RAR|7Z)$/.test(fext(n))?'folder':'file';
 // Любой файл открывается в окне просмотра (доработки 16.11.2026, блок 5): «‹ ›» — по файлам того же списка (вкладка «От бухгалтера» с плашкой и поиском,
@@ -320,12 +320,14 @@ function pubBody(c){const secs=pgSecs(c),has=k=>secs.includes(k),e0=EM[c.resp],e
       {extra:sel('pub-y',ys.map(x=>[x,x+' год']),y,'aria-label="Год срока сдачи"')})}
   // «Файлы»: вкладки «От бухгалтера» и «От вас», «Отправить файл» видна и в свёрнутом разделе; поиск — когда файлов больше 10
   if(has('files')){const fs=pubFiles(c,has,fee),sent=SENT.filter(x=>x.cp===c.id),up=sntUpOn(c),tab=PUB.ft==='you'||!fs.length&&sent.length?'you':'acc';
-    const cats=PG_FCAT.filter(([k])=>fs.some(f=>f.cat===k)),ff=cats.some(([k])=>k===PUB.ff)?PUB.ff:'',vis=fs.filter(f=>!ff||f.cat===ff);PUB.fl=vis;
-    const chip=(k,l,n)=>`<button type="button" class="pub-chip${ff===k?' on':''}" data-pub-ff="${k}" aria-pressed="${ff===k}">${esc(l)} <b>${n}</b></button>`;
+    // Свои папки организации (доработки 19.12.2026, П9): файл в своей папке — под её плашкой, а не под категорией
+    const fk=f=>f.fold?'f:'+f.fold:f.cat;
+    const cats=[...PG_FCAT.filter(([k])=>fs.some(f=>fk(f)===k)),...fdList().filter(x=>fs.some(f=>f.fold===x.id)).map(x=>['f:'+x.id,x.name])],ff=cats.some(([k])=>k===PUB.ff)?PUB.ff:'',vis=fs.filter(f=>!ff||fk(f)===ff);PUB.fl=vis;
+    const chip=(k,l,n)=>`<button type="button" class="pub-chip${ff===k?' on':''}" data-pub-ff="${esc(k)}" aria-pressed="${ff===k}">${k.startsWith('f:')?ic('folder','sm'):''}${esc(l)} <b>${n}</b></button>`;
     const tabs=sent.length||up?`<div class="chipsel pub-ftabs" role="tablist">${[['acc','От бухгалтера',fs.length],['you','От вас',sent.length]].map(([k,l,n])=>`<button type="button" role="tab" data-pub-ft="${k}" class="${tab===k?'on':''}" aria-selected="${tab===k}">${l}${n?` · ${n}`:''}</button>`).join('')}</div>`:'';
-    const accL=fs.length?`${cats.length>1?`<div class="pub-chips">${chip('','Все',fs.length)}${cats.map(([k,l])=>chip(k,l,fs.filter(f=>f.cat===k).length)).join('')}</div>`:''}
+    const accL=fs.length?`${cats.length>1?`<div class="pub-chips">${chip('','Все',fs.length)}${cats.map(([k,l])=>chip(k,l,fs.filter(f=>fk(f)===k).length)).join('')}</div>`:''}
       ${fs.length>10?`<div class="pub-tools"><input class="inp pub-fq" id="pub-fq" type="search" placeholder="Поиск по названию и примечанию" value="${esc(PUB.fq||'')}" aria-label="Поиск файла по названию и примечанию" autocomplete="off"></div>`:''}
-      <div class="pub-list pub-fl">${vis.map((f,i)=>`<button type="button" class="pub-frow" data-pub-fo="${i}" data-n="${esc(norm(f.name+' '+(f.note||'')))}" title="Открыть для просмотра">${ic(pubFIc(f.name))}<span class="pub-fm"><b>${esc(f.name)}</b><span class="hint">${esc(PG_FCATL[f.cat])}${f.rel?' · '+esc(f.rel):''}</span>${f.note?`<span class="f-note">${esc(f.note)}</span>`:''}</span><span class="pub-fs hint">${pubDW(f.date)}</span></button>`).join('')}${pubMore(vis.length)}</div><span class="faint pub-fnone" hidden>Файлов с таким названием или примечанием нет</span>`
+      <div class="pub-list pub-fl">${vis.map((f,i)=>`<button type="button" class="pub-frow" data-pub-fo="${i}" data-n="${esc(norm(f.name+' '+(f.note||'')))}" title="Открыть для просмотра">${ic(pubFIc(f.name))}<span class="pub-fm"><b>${esc(f.name)}</b><span class="hint">${esc(f.fold?(fdById(f.fold)||{}).name||'':PG_FCATL[f.cat])}${f.rel?' · '+esc(f.rel):''}</span>${f.note?`<span class="f-note">${esc(f.note)}</span>`:''}</span><span class="pub-fs hint">${pubDW(f.date)}</span></button>`).join('')}${pubMore(vis.length)}</div><span class="faint pub-fnone" hidden>Файлов с таким названием или примечанием нет</span>`
       :`<span class="faint">${esc(cphT('emptyFiles','Файлов пока нет'))}</span>`;
     H.files=pubSec('files','Файлы',fs.length+sent.length?`${fs.length+sent.length} ${plural(fs.length+sent.length,'файл','файла','файлов')}`:'',`${tabs}<div class="pub-fade">${tab==='you'?pubSentHtml(c):accL}</div>`,
       {act:up?`<button type="button" class="btn sm" data-pub-up>${ic('upload','sm')}Отправить файл</button>`:''})}

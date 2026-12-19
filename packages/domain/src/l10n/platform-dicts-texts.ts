@@ -615,6 +615,7 @@ const SYSTEM_TEXTS = {
     section: S,
   },
   'pdicts.tpl.label.tg_cmd_widget': { ru: 'Telegram: команда «Мои на неделю»', section: S },
+  'pdicts.tpl.label.tg_cmd_links': { ru: 'Telegram: команда «Мои подключения»', section: S },
   'pdicts.tpl.label.tg_wg_caption': {
     ru: 'Telegram: виджет — подпись для старого Telegram',
     section: S,
