@@ -20,7 +20,7 @@ const tgcText=(s,code)=>{const h=esc(s);return code?h.split(esc(code)).join(`<bu
 function tgcTable(t){const nm=new Set(t.num||[]),c=i=>nm.has(i)?' class="num"':'';
   const tb=`<table class="tgc-t">${t.head?`<thead><tr>${t.head.map((x,i)=>`<th${c(i)}>${esc(x)}</th>`).join('')}</tr></thead>`:''}<tbody>${t.rows.map(r=>`<tr>${r.map((x,i)=>`<td${c(i)}>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody>${t.foot?`<tfoot><tr>${t.foot.map((x,i)=>`<td${c(i)}>${esc(x)}</td>`).join('')}</tr></tfoot>`:''}</table>`;
   return t.title?`<details${t.open?' open':''}><summary>${esc(t.title)} <span class="tgc-n">${t.n??t.rows.length}</span></summary>${tb}</details>`:tb}
-function tgcMsg(m,i,plain){
+function tgcMsg(m,i,plain,to){
   // Скрытое сообщение с таблицей (задача Т8, «Мои» в общем чате фирмы): m.eph — описание {h, tables}
   if(m.eph)return `<div class="tgc-eph" role="status"><b>${ic('eyeoff','sm')}Видно только вам</b>${typeof m.eph==='string'?esc(m.eph):plain?`<p>${esc(tgPlain(m.eph))}</p>`:`${m.eph.h?`<p class="tgc-h">${esc(m.eph.h)}</p>`:''}${(m.eph.tables||[]).map(tgcTable).join('')}`}</div>`;
   // Виджет «Мои отчёты на неделю» (задача Т9, tg-widget.js)
@@ -30,10 +30,10 @@ function tgcMsg(m,i,plain){
   if(m.me)return `<div class="tgc-m me${m.re||m.file?' say':''}"><div class="tgc-b">${m.re?`<p class="tgc-re">${ic('chat','sm')}${esc(m.re)}</p>`:''}${m.file?`<p class="tgc-file">${ic('file','sm')}<span>${esc(m.file.name)}</span><span class="tgc-fs">${fmtSize(m.file.size)}</span></p>`:''}${m.t?`<p>${esc(m.t)}</p>`:''}${at}</div></div>`;
   const body=plain?`<p>${tgcText(tgPlain(m),m.code)}</p>`:`${m.h?`<p class="tgc-h">${esc(m.h)}</p>`:''}${m.sub?`<p class="tgc-sub">${esc(m.sub)}</p>`:''}${m.t?`<p>${tgcText(m.t,m.code)}</p>`:''}${(m.tables||[]).map(tgcTable).join('')}`;
   const kb=(m.btns||[]).length?`<div class="tgc-kb">${m.btns.map((r,ri)=>`<div class="tgc-row">${r.map((b,ci)=>`<button type="button" class="tgc-k" data-tgc="${i}:${ri}:${ci}" ${b.off?'disabled':''}>${b.icon?ic(b.icon,'sm'):b.copy?ic('copy','sm'):b.url?ic('link','sm'):''}<span>${esc(b.t)}</span></button>`).join('')}</div>`).join('')}</div>`:'';
-  return `<div class="tgc-m"><div class="tgc-b">${m.img?`<img class="tgc-img" src="${esc(m.img.src)}" alt="${esc(m.img.name||'Картинка')}">`:''}${body}${tgAskLive(m)?`<p class="tgc-wait">${ic('hourglass','sm')}Бот ждёт ответ на это сообщение</p>`:''}${at}</div>${kb}</div>`}
+  return `<div class="tgc-m"><div class="tgc-b">${to?`<p class="tgc-to">${esc(to)}</p>`:''}${m.img?`<img class="tgc-img" src="${esc(m.img.src)}" alt="${esc(m.img.name||'Картинка')}">`:''}${body}${tgAskLive(m)?`<p class="tgc-wait">${ic('hourglass','sm')}Бот ждёт ответ на это сообщение</p>`:''}${at}</div>${kb}</div>`}
 // chat: {who, list, plain, group — общий чат фирмы (задача Т8, tg-group.js), menu — строка команд под перепиской (задача Т5, tg-menu.js)}
 function tgcHtml(chat){
-  return `<div class="tgc" data-tgchat><div class="tgc-head"><span class="tgc-ava">${chat.group?ic('users','sm'):'B'}</span><b>${esc(chat.who||'Buhuchet.kg')}</b><span>${chat.group?'группа · бот Buhuchet.kg':'бот'}</span></div>${chat.list.map((m,i)=>tgcMsg(m,i,chat.plain)).join('')||'<span class="tgc-empty">Сообщений нет</span>'}${tgcAskHtml(chat)}${chat.menu?tgcMenuHtml():''}</div>`}
+  return `<div class="tgc" data-tgchat><div class="tgc-head"><span class="tgc-ava">${chat.group?ic('users','sm'):'B'}</span><b>${esc(chat.who||'Buhuchet.kg')}</b><span>${chat.group?'группа · бот Buhuchet.kg':'бот'}</span></div>${chat.list.map((m,i)=>tgcMsg(m,i,chat.plain,chat.to)).join('')||'<span class="tgc-empty">Сообщений нет</span>'}${tgcAskHtml(chat)}${chat.menu?tgcMenuHtml():''}</div>`}
 
 // Ответ боту (поток Т, задача Т2; решение заказчика 13.11.2026: «если нужно прикрепить файл — отправить файл боту, нет файла — не сдано»).
 // Действию нужен файл или текст — бот просит ответить на своё сообщение и ждёт до конца дня; под просьбой кнопка «Отмена». Пока ответа нет, запись не меняется.
@@ -56,7 +56,7 @@ function tgReply(u,chat,m,p){const k=m.ask,a=TG_ACTS[k.act],at=bishkekNow().hm,s
   if(r.again)return say(r.again);
   tgAskClose(m);
   if(r.done&&k.src){k.src.b.t=r.done;k.src.b.off=true;(k.src.m.btns||[]).forEach(row=>row.forEach(x=>{if((r.off||[]).includes(x.act))x.off=true}))}
-  if(r.msg)chat.list.push(r.msg);if(r.say)say(r.say)}
+  if(r.msg)chat.list.push(r.msg);if(r.say)say(r.say+(chat.as?'\n'+chat.as:''));else if(chat.as&&(r.done||r.msg))say(chat.as)}
 function tgAskClose(m){m.ask.off=true;(m.btns||[]).forEach(row=>row.forEach(x=>{if(x.act==='askCancel')x.off=true}))}
 
 // Нажатие кнопки под сообщением. Общие проверки — до действия, одни для всех кнопок:
@@ -92,6 +92,7 @@ function tgPress(u,chat,m,b){const a=TG_ACTS[b.act],no=tgRefusal(u,a,b.arg);
   // Действию нужен ответ: бот просит его отдельным сообщением с кнопкой «Отмена»; нажатая кнопка пока не меняется — она погаснет, когда ответ будет принят
   if(r.ask){if(chat.list.some(x=>tgAskLive(x)&&x.ask.act===r.ask.act&&x.ask.arg===r.ask.arg))r.eph=tplFill('tgActAskWait',{});
     else chat.list.push({t:r.ask.t,at:bishkekNow().hm,ask:Object.assign({day:TODAY,src:{m,b}},r.ask),btns:[[{t:tgBtnT('tgBtnCancel','Отмена'),act:'askCancel',icon:'x'}]]})}
+  if(chat.as&&!r.noAs&&!r.ask&&(r.done||r.msg||r.msgs)&&(r.eph==null||typeof r.eph==='string'))r.eph=r.eph?r.eph+' · '+chat.as:chat.as;
   if(r.eph)chat.list.push({eph:r.eph})}
 function tgcBind(root,chat,redraw,u){const box=root.querySelector('[data-tgchat]');if(!box)return;
   // После нажатия и ответа переписка прокручивается к последнему сообщению — как в Telegram
@@ -120,7 +121,7 @@ tgAct('test',{run:()=>({eph:tplFill('tgTestOk',{})})});
 function tgTestMsg(){return {h:'Проверка бота',t:tplFill('tgTest',{}),tables:[{head:['Что проверяем','Как должно быть'],rows:[['Таблица','столбцами, как здесь'],['Кнопки','под сообщением'],['Скрытый ответ','после нажатия кнопки']]}],at:bishkekNow().hm,btns:[[{t:tgBtnT('tgBtnTest','Проверить кнопки'),act:'test',icon:'check'}]]}}
 
 // Окно «Чат с ботом»: макет переписки. o: {title, sub, note, who}
-function tgBotDlg(u,list,o={}){const chat={who:o.who||'Buhuchet.kg',list,plain:tgIsPlain(u),menu:!!o.menu,group:!!o.group};
+function tgBotDlg(u,list,o={}){const chat={who:o.who||'Buhuchet.kg',list,plain:tgIsPlain(u),menu:!!o.menu,group:!!o.group};if(!o.group)tgToSet(chat,u);
   // После «Это не я» сеанс нажавшего завершён: когда окно переписки закроют, макет покажет страницу входа (tgSecLeave, tg-security.js)
   openModal({size:'mid',live:true,onClose:()=>{tgSecLeave();if(o.onClose)o.onClose()},render:m=>({title:o.title||'Прототип: чат с ботом',sub:o.sub||'Так сообщения бота выглядят в Telegram',
     body:`<label class="check-row"><input type="checkbox" class="sw" id="tgc-plain" ${chat.plain?'checked':''}><span class="grow">Показать простым текстом<div class="hint">Запасной вид: без таблиц и разделов. Его получает тот, кто включил «Сообщения простым текстом» в «Мой профиль»${TG_BOT.rich?'':'; сейчас так получают все — таблицы выключены в Админке'}. Кнопки остаются.</div></span></label>${tgcHtml(chat)}<div class="note">${ic('info')}<span>${o.note||'Это макет: шрифты и форма кнопок в приложении Telegram немного другие. Тексты, подписи кнопок и скрытые ответы — Справочники платформы → «Шаблоны».'}</span></div>`,
@@ -128,3 +129,29 @@ function tgBotDlg(u,list,o={}){const chat={who:o.who||'Buhuchet.kg',list,plain:t
     mount(el){$('#tgc-plain',el).onchange=e=>{chat.plain=e.target.checked;m.draw()};tgcBind(el,chat,()=>o.live?refreshAll():m.draw(),u)}})})}
 // Примеры для Админки → «Телеграм» → «Бот платформы»
 function tgSamplesDlg(){const u=me();tgBotDlg(u,[{day:'Сегодня'},tgCodeMsg('tgCode',{код:'482913'},'09:12'),tgTestMsg()],{title:'Прототип: вид сообщений бота',sub:'Код подтверждения с копированием и сообщение с таблицей и кнопкой'})}
+/* ── Telegram с несколькими привязками (доработки 19.12.2026, П8) ──
+   Привязка — логин сотрудника (этой или другой организации), подключение контрагента, администратор платформы. У Telegram, к которому привязано больше одного,
+   каждое сообщение бота начинается строкой «кому», а ответ и нажатие кнопки бот подтверждает строкой «от кого отправлено». У остальных ничего не меняется.
+   В прототипе сотрудник узнаётся по имени пользователя Telegram (e.tg), подключение контрагента — по имени (x.name) или по имени пользователя (x.tg) */
+const tgKeyOf=u=>u&&(u.tgKey||u.tg)||'';
+function tgBinds(h){if(!h)return [];const L=[];
+  EMP.forEach(e=>{if(e.active!==false&&e.tg===h)L.push({k:'emp',e,org:ORG.name})});
+  if(typeof OTHER_USERS!=='undefined')OTHER_USERS.forEach(e=>{if(e.active!==false&&e.tg===h&&e.org!==ORG.id)L.push({k:'emp',e,org:typeof orgName==='function'?orgName(e.org):''})});
+  if(PLATFORM_ADMIN.tg===h)L.push({k:'adm'});
+  CPS.forEach(c=>{if(!c.archived)(c.tgs||[]).forEach(x=>{if(x.st==='on'&&(x.name===h||!!x.tg&&x.tg===h))L.push({k:'cp',c,x})})});
+  return L}
+const tgMulti=h=>tgBinds(h).length>1;
+// Строка «кому» и подтверждение «от кого» для чата: сотрудник (u — учётная запись), администратор платформы, клиент (c — контрагент)
+function tgToSet(chat,u,c){const h=tgKeyOf(u);chat.to='';chat.as='';if(!h||!tgMulti(h))return chat;
+  if(c){chat.to=`🏢 Вам как клиенту · ${c.name}`;chat.as=`Отправлено как клиент ${c.name}`}
+  else if(u.id==='admin'){chat.to='🛠 Вам как администратору платформы';chat.as='Отправлено как администратор платформы'}
+  else{chat.to=`👤 Вам как сотруднику · ${ORG.name}`;chat.as=`Ответ отправлен как сотрудник ${ORG.name}`}
+  return chat}
+// Команда «Мои подключения»: все привязки этого Telegram; у подключений контрагента — «Отключить»
+function tgLinksMsg(h,at){const L=tgBinds(h);if(!L.length)return {t:'К этому Telegram пока ничего не подключено.',at};
+  return {h:'Мои подключения',sub:`К этому Telegram подключено: ${L.length}`,at,
+    tables:[{head:['Кто вы','Где'],rows:L.map(l=>l.k==='emp'?['Сотрудник',`${l.org}${l.e.short||l.e.fio?' · '+(l.e.short||l.e.fio):''}`]:l.k==='adm'?['Администратор','платформа Buhuchet.kg']:['Клиент',l.c.name])}],
+    btns:L.filter(l=>l.k==='cp').map(l=>[{t:`Отключить: ${l.c.name}`.slice(0,40),act:'tg-link-off',arg:{cp:l.c.id,tg:l.x.id},icon:'ban'}])}}
+// «Отключить» из «Моих подключений»: только своё действующее подключение контрагента (красная зона: привязка принадлежит этому Telegram)
+tgAct('tg-link-off',{noAs:true,run:(u,a)=>{const l=pgTgLinked(a);if(!l||!tgBinds(tgKeyOf(u)).some(z=>z.x===l.x))return {eph:tplFill('tgCpNotLinked',{}),noAs:true};
+  const t=pgTgLeave(l.c,l.x);refreshAll();return {done:'✓ Отключено',noAs:true,eph:t}}});

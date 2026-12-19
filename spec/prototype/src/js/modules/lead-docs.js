@@ -1,6 +1,8 @@
 'use strict';
 // Регистрация организации по выписке и свидетельству (Доработки 14.11.2026, блок 1; этап 2, поток И)
-// Форма «Оставить заявку»: «ОсОО» или «ИП» — первым полем, обязательные документы только в PDF до 20 МБ (ИП — «Свидетельство ГНС»;
+// Форма «Оставить заявку»: «ОсОО» или «ИП» — первым полем, обязательные документы в PDF до 20 МБ (ИП — «Свидетельство ГНС»;
+// с 19.12.2026 (доработки 19.12.2026, П11) документ можно приложить и фотографией: JPG, PNG, HEIC, WEBP, до 5 фото на документ; поля из фото сами не заполняются —
+// под полем предупреждение, а название, ИНН, адрес и руководитель становятся обязательными для ручного ввода; то же — у PDF без текста;
 // ОсОО — «Выписка» и «Свидетельство Минюста»); при смене формы выбранные файлы сбрасываются. Документы разбираются тем же разбором,
 // что «Из свидетельства и выписки» у контрагента (core/regdocs.js), найденное — сразу в полях: название, ИНН, ОКПО, адрес, руководитель;
 // заявитель проверяет и правит до отправки, ничего не нашлось (скан без текста) — заполняет сам.
@@ -10,7 +12,7 @@
 // пока их нет — «Telegram не подключён», а кнопка «Подключить Telegram» только сообщает об этом.
 const LEAD_FORMS={osoo:'ОсОО',ip:'ИП'};
 const LEAD_DOCS={ip:['gns'],osoo:['vyp','mj']};
-const LEAD_DOC_MAX=20*1048576,LEAD_KEEP=30,LEAD_KEEP_REJ=7,LEAD_SRC='Заявка на подключение',LEAD_ADM_HINT='Изменить может администратор платформы';
+const LEAD_DOC_MAX=20*1048576,LEAD_PHOTO_MAX=5,LEAD_KEEP=30,LEAD_KEEP_REJ=7,LEAD_SRC='Заявка на подключение',LEAD_ADM_HINT='Изменить может администратор платформы';
 const leadHasDocs=o=>!!(o&&o.form);
 const leadTgIs=o=>typeof leadTgOn==='function'&&!!leadTgOn(o);
 const ldDocT=k=>LT('land.f.doc.'+k);
@@ -19,16 +21,23 @@ const ldFormT=f=>LEAD_FORMS[f]||'—';
 /* ═════════════ Форма на лендинге ═════════════ */
 // Состояние формы: выбранная форма, файлы по видам документов, значения, которые подставил разбор (их можно перезаписать новым разбором)
 const LD={form:'',files:{},auto:{},busy:0,run:0,found:''};
+// LD.files[вид] — выбранные файлы документа: один PDF или до 5 фото
+const ldIsPdf=x=>/\.pdf$/i.test(x.name)||x.type==='application/pdf';
+const ldPhoto=()=>Object.values(LD.files).some(fs=>fs.length&&!ldIsPdf(fs[0]));
+// Поля вписываются вручную: выбрано фото или разбор PDF ничего не нашёл
+const ldManual=()=>ldPhoto()||LD.found==='none';
 const LD_REG=[['firm'],['inn','land.f.inn','class="inp mono" inputmode="numeric" maxlength="14" autocomplete="off"'],['okpo','land.f.okpo','class="inp mono" inputmode="numeric" maxlength="8" autocomplete="off"'],['head','land.f.head','maxlength="200" autocomplete="off"'],['addr','land.f.addr','maxlength="300" autocomplete="off"']];
 function ldReset(){LD.form='';LD.files={};LD.auto={};LD.busy=0;LD.run++;LD.found=''}
 const ldMark=k=>`<span class="pill sm blue lf-mark" data-lf-mark="${k}" hidden>${LE('land.f.fromdocs')}</span>`;
 // Верх формы: выбор формы и поля документов; поля данных из документов — после «Названия фирмы»
 const ldTopHtml=()=>`${fld(LE('land.f.form'),`<div class="seg lf-form-seg" role="radiogroup" aria-label="${LE('land.f.form')}" id="lf-form">${Object.entries(LEAD_FORMS).map(([k])=>`<button type="button" role="radio" aria-checked="${LD.form===k}" class="${LD.form===k?'on':''}" data-lf-form="${k}">${LE('land.f.form.'+k)}</button>`).join('')}</div>`,{req:true,full:true,id:'lf-form'})}<div class="lf-docs full" id="lf-docs">${ldDocsHtml()}</div>`;
-const ldDocsHtml=()=>LD.form?`<div class="lf-docs-in">${LEAD_DOCS[LD.form].map(k=>fld(LE('land.f.doc.'+k),`<input class="inp" type="file" id="lf-doc-${k}" accept="application/pdf,.pdf" data-lf-doc="${k}">`,{req:true,id:'lf-doc-'+k,hint:LE('land.f.doc.hint')})).join('')}</div><div class="note lf-found" id="lf-found" hidden></div>`:'';
+const ldDocsHtml=()=>LD.form?`<div class="lf-docs-in">${LEAD_DOCS[LD.form].map(k=>fld(LE('land.f.doc.'+k),`<input class="inp" type="file" id="lf-doc-${k}" accept="application/pdf,.pdf,image/jpeg,image/png,image/heic,image/heif,image/webp,.jpg,.jpeg,.png,.heic,.heif,.webp" multiple data-lf-doc="${k}">`,{req:true,id:'lf-doc-'+k,hint:LE('land.f.doc.hint')})).join('')}</div><div class="note lf-found" id="lf-found" hidden></div><div class="note warn lf-photo" id="lf-photo" hidden>${ic('alert')}<span>${LE('land.f.photo.warn')}</span></div>`:'';
 const ldRegHtml=()=>LD_REG.slice(1).map(([k,l,a])=>fld(`${LE(l)} ${ldMark(k)}`,inp('lf-'+k,'',a),{req:k==='inn',full:k==='addr',id:'lf-'+k})).join('');
 const ldFirmMark=()=>ldMark('firm');
-function ldFoundSync(f){const n=$('#lf-found',f);if(!n)return;const t=LD.busy?'reading':LD.found;n.hidden=!t;
-  n.className='note lf-found'+(t==='none'||t==='diff'?' warn':'');n.innerHTML=!t?'':`${ic(t==='reading'?'hourglass':t==='found'?'check':'alert')}<span>${LE('land.f.docs.'+t)}</span>`}
+function ldFoundSync(f){const n=$('#lf-found',f);if(!n)return;const t=LD.busy?'reading':LD.found;n.hidden=!t||t==='none';
+  n.className='note lf-found'+(t==='none'||t==='diff'?' warn':'');n.innerHTML=!t?'':`${ic(t==='reading'?'hourglass':t==='found'?'check':'alert')}<span>${LE('land.f.docs.'+t)}</span>`;
+  // Фото или PDF без текста (П11): предупреждение под полем, поля данных — обязательные
+  const man=!LD.busy&&ldManual(),w=$('#lf-photo',f);if(w)w.hidden=!man;['firm','head','addr'].forEach(k=>{const l=f.querySelector(`[data-f="lf-${k}"]>label`);if(l)l.classList.toggle('req',k==='firm'||man)})}
 function ldMarkSync(f,k){const m=f.querySelector(`[data-lf-mark="${k}"]`),i=$('#lf-'+k,f);if(m&&i)m.hidden=!(LD.auto[k]&&i.value.trim()===LD.auto[k])}
 function ldBind(f){
   $('#lf-form',f).onclick=e=>{const b=e.target.closest('[data-lf-form]');if(!b)return;const k=b.dataset.lfForm;if(k===LD.form)return;
@@ -37,16 +46,21 @@ function ldBind(f){
     LD.form=k;LD.files={};LD.auto={};LD.found='';LD.run++;LD.busy=0;LD_REG.forEach(([x])=>ldMarkSync(f,x));$$('[data-lf-form]',f).forEach(x=>{const on=x.dataset.lfForm===k;x.classList.toggle('on',on);x.setAttribute('aria-checked',on)});setErr(f,'lf-form','');
     $('#lf-docs',f).innerHTML=ldDocsHtml();ldDocsBind(f)};
   LD_REG.forEach(([k])=>{const i=$('#lf-'+k,f);if(i)i.addEventListener('input',()=>{setErr(f,'lf-'+k,'');ldMarkSync(f,k)})})}
-function ldDocsBind(f){$$('[data-lf-doc]',f).forEach(i=>i.onchange=async()=>{const k=i.dataset.lfDoc,x=i.files[0];delete LD.files[k];setErr(f,'lf-doc-'+k,'');
-  if(x){const e=await ldDocErr(x);if(e){setErr(f,'lf-doc-'+k,LT(e));i.value=''}else LD.files[k]=x}
+function ldDocsBind(f){$$('[data-lf-doc]',f).forEach(i=>i.onchange=async()=>{const k=i.dataset.lfDoc,xs=[...i.files];delete LD.files[k];setErr(f,'lf-doc-'+k,'');
+  if(xs.length){const e=await ldDocErr(xs);if(e){setErr(f,'lf-doc-'+k,LT(e));i.value=''}else LD.files[k]=xs}
   ldParse(f)})}
-// Только PDF, до 20 МБ; PDF — по содержимому (начало файла «%PDF-»), а не по расширению
-async function ldDocErr(x){if(!/\.pdf$/i.test(x.name)&&x.type!=='application/pdf')return 'land.e.pdf';if(x.size>LEAD_DOC_MAX)return 'land.e.big';
-  try{const h=new Uint8Array(await x.slice(0,5).arrayBuffer());if(String.fromCharCode(...h)!=='%PDF-')return 'land.e.pdf'}catch(e){return 'land.e.pdf'}return ''}
+// Один PDF или до 5 фото (JPG, PNG, HEIC, WEBP), каждый до 20 МБ; тип — по содержимому файла, а не по расширению
+async function ldKind(x){try{const h=new Uint8Array(await x.slice(0,16).arrayBuffer()),s=(a,b)=>String.fromCharCode(...h.slice(a,b));
+  if(s(0,5)==='%PDF-')return 'pdf';if(h[0]===0xFF&&h[1]===0xD8&&h[2]===0xFF)return 'jpg';if(h[0]===0x89&&s(1,4)==='PNG')return 'png';if(s(0,4)==='RIFF'&&s(8,12)==='WEBP')return 'webp';
+  if(s(4,8)==='ftyp'&&/^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(s(8,12)))return 'heic'}catch(e){}return ''}
+async function ldDocErr(xs){if(xs.some(x=>x.size>LEAD_DOC_MAX))return 'land.e.big';const ks=await Promise.all(xs.map(ldKind));if(ks.some(k=>!k))return 'land.e.pdf';
+  if(ks.includes('pdf')&&xs.length>1)return 'land.e.mix';if(xs.length>LEAD_PHOTO_MAX)return 'land.e.photo5';return ''}
 // Разбор всех выбранных документов формы; более поздний разбор отменяет прежний (смена формы или файла)
 async function ldParse(f){const run=++LD.run,ks=Object.keys(LD.files);if(!ks.length){LD.busy=0;LD.found='';ldFoundSync(f);return}
   LD.busy=1;ldFoundSync(f);const docs=[];
-  for(const k of ks){const r=await pdfRead(LD.files[k]);if(run!==LD.run)return;if(r.err||!r.pages)continue;
+  // Разбирается только PDF: из фото поля не заполняются (П11)
+  const pk=ks.filter(k=>LD.files[k].length===1&&ldIsPdf(LD.files[k][0]));if(!pk.length){LD.busy=0;LD.found='';ldFoundSync(f);return}
+  for(const k of pk){const r=await pdfRead(LD.files[k][0]);if(run!==LD.run)return;if(r.err||!r.pages)continue;
     const chars=r.pages.reduce((a,p)=>a+p.items.reduce((b,i)=>b+i.str.trim().length,0),0);if(chars<40)continue;const d=rdExtract(r);if(d.kind)docs.push(d)}
   LD.busy=0;const res=docs.length?rdToCp(docs):{err:'none'};const v=res.err?{}:res.v;
   const got={firm:v.name||'',inn:v.inn||'',okpo:v.okpo||'',head:v.head||'',addr:v.addr||''};let any=false;
@@ -58,7 +72,8 @@ function ldCheck(f){const v={form:LD.form,inn:val(f,'lf-inn').replace(/\s+/g,'')
   if(LD.form)LEAD_DOCS[LD.form].forEach(k=>ok.push(LD.files[k]||f.querySelector(`[data-f="lf-doc-${k}"].bad`)?true:setErr(f,'lf-doc-'+k,LT('land.e.doc.'+k))));
   ok.push(!!LD.form&&LEAD_DOCS[LD.form].every(k=>LD.files[k]));
   ok.push(setErr(f,'lf-inn',/^\d{14}$/.test(v.inn)?'':LT('land.e.inn')),setErr(f,'lf-okpo',!v.okpo||/^\d{8}$/.test(v.okpo)?'':LT('land.e.okpo')));
-  v.docs=LD.form?LEAD_DOCS[LD.form].filter(k=>LD.files[k]).map(k=>({kind:k,name:LD.files[k].name,size:LD.files[k].size})):[];
+  if(ldManual())ok.push(setErr(f,'lf-head',v.head.trim()?'':LT('land.e.head')),setErr(f,'lf-addr',v.addr.trim()?'':LT('land.e.addr')));
+  v.docs=LD.form?LEAD_DOCS[LD.form].filter(k=>LD.files[k]).flatMap(k=>LD.files[k].map(x=>Object.assign({kind:k,name:x.name,size:x.size},ldIsPdf(x)?{}:{photo:true}))):[];
   return {ok:ok.every(Boolean),v}}
 // Экран после отправки: вместо «Спасибо!» — «Заявка отправлена. Подключите Telegram…» и кнопка «Подключить Telegram» (ссылка на бота на 24 часа — поток Т)
 function ldOkHtml(o){const lk=typeof leadTgLink==='function'?leadTgLink(o):undefined,on=leadTgIs(o);
@@ -80,12 +95,12 @@ const ldDocsN=o=>!leadHasDocs(o)?'':o.docsGone?'удалены':String((o.docs||
 const ldTgPill=(o,full)=>leadTgIs(o)?`<span class="pill green sm">${ic('tg','sm')}подключён${full&&o.tgName?' · '+esc(o.tgName):''}</span>`:`<span class="pill yellow sm">${ic('tg','sm')}не подключён</span>`;
 // Блок заявки с документами: данные из документов (их проверил заявитель) и файлы — видит только администратор платформы
 function ldCardBox(o){if(!leadHasDocs(o))return '';const t=ldTill(o),kv=(k,v)=>`<div><span class="k">${k}</span><span class="v">${v||'<span class="faint">—</span>'}</span></div>`;
-  const files=(o.docs||[]).map((d,i)=>`<div class="li" data-ld-doc="${i}">${ic('file')}<div class="grow"><div class="t1">${esc(d.name)}</div><div class="t2">${esc(ldDocT(d.kind))} · ${fmtSize(d.size)}</div></div><button type="button" class="btn sm" data-ld-view="${i}">${ic('eye','sm')}<span class="bl">Открыть</span></button></div>`).join('');
+  const files=(o.docs||[]).map((d,i)=>`<div class="li" data-ld-doc="${i}">${ic(d.photo?'image':'file')}<div class="grow"><div class="t1">${esc(d.name)}</div><div class="t2">${esc(ldDocT(d.kind))}${d.photo?' · фото':''} · ${fmtSize(d.size)}</div></div><button type="button" class="btn sm" data-ld-view="${i}">${ic('eye','sm')}<span class="bl">Открыть</span></button></div>`).join('');
   const org=o.docsTo&&ORGS.find(x=>x.id===o.docsTo);
   return `<div class="box"><h3>Данные из документов</h3><div class="kv">${kv('Форма',esc(ldFormT(o.form)))}${kv('Название',esc(o.firm))}${kv('ИНН',o.inn?`<span class="mono">${esc(o.inn)}</span>`:'')}${kv('ОКПО',o.okpo?`<span class="mono">${esc(o.okpo)}</span>`:'')}${kv('Юридический адрес',esc(o.addr||''))}${kv('Руководитель',esc(o.head||''))}${kv('Telegram заявителя',ldTgPill(o,true))}</div>
     <h4 style="margin:12px 0 4px">Документы</h4>${files?`<div class="list">${files}</div>`:''}
     <div class="hint">${o.docsGone?`Файлы заявки удалены ${fmtD(o.docsGone)}: срок хранения истёк.`:org?`Файлы переданы в «Файловый менеджер» организации «${esc(org.name)}» с источником «${LEAD_SRC}».`:t?`Файлы видит только администратор платформы. Удалятся ${fmtD(t)}${o.status==='Отказ'?` — через ${LEAD_KEEP_REJ} дней после отказа`:`, если заявку не одобрить`}.`:''}</div></div>`}
-function ldCardMount(el,o){$$('[data-ld-view]',el).forEach(b=>b.onclick=e=>{e.stopPropagation();const d=(o.docs||[])[+b.dataset.ldView];if(d)toast(`Прототип: «${d.name}» — в макете файлы заявки не хранятся, в продукте открывается просмотр PDF`,'eye')})}
+function ldCardMount(el,o){$$('[data-ld-view]',el).forEach(b=>b.onclick=e=>{e.stopPropagation();const d=(o.docs||[])[+b.dataset.ldView];if(d)toast(`Прототип: «${d.name}» — в макете файлы заявки не хранятся, в продукте открывается окно просмотра файла`,'eye')})}
 
 /* ═════════════ «Одобрить»: организация и владелец из заявки ═════════════ */
 // Неактивна с причиной: нет Telegram заявителя, файлы удалены, уже есть организация с этим ИНН

@@ -163,7 +163,15 @@ body.dd-ov-on .cover,body.dd-fs-on .cover{z-index:92}body.dd-ov-on .pop,body.dd-
 }
 /* Узкое место (телефон, блок страницы контрагента): элементы в одну колонку по порядку, срезы — в «Фильтры»; строить нельзя, только смотреть */
 .dd-nar .dd-cv{display:flex;flex-direction:column;min-height:0}
-.dd-nar .dd-it{min-height:calc(var(--h)*44px)}
+/* Доработки 19.12.2026, П7: на телефоне высота каждого элемента ограничена и не растёт от перерисовки — диаграмма около 260 px,
+   таблица и матрица до 8 строк с прокруткой внутри, карточки с числом — по содержимому */
+.dd-nar .dd-it{min-height:0;height:auto}
+.dd-nar .dd-it>.dd-b{flex:none;height:260px}
+.dd-nar .dd-k-table>.dd-b,.dd-nar .dd-k-matrix>.dd-b{height:auto;max-height:300px;overflow:auto}
+.dd-nar .dd-k-table .dd-tw,.dd-nar .dd-k-matrix .dd-tw{height:auto;overflow:visible}
+.dd-nar .dd-k-card>.dd-b,.dd-nar .dd-k-multi>.dd-b,.dd-nar .dd-k-kpi>.dd-b{height:auto}
+.dd-nar .dd-k-card .dd-cards,.dd-nar .dd-k-multi .dd-cards,.dd-nar .dd-k-kpi .dd-kpi{height:auto}
+.dd-nar .dd-k-multi .dd-cards{flex-wrap:wrap}.dd-nar .dd-k-multi .dd-card{flex:1 1 40%}
 .dd-nar .dd-it.dd-isl{display:none}
 .dd-nar .dd-main{display:block}
 .dd-nar .dd-side{width:auto;position:static;max-height:none;margin-top:10px}

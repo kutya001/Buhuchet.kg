@@ -4,7 +4,7 @@
 function fsize(n){let h=7;for(const ch of n)h=(h*31+ch.charCodeAt(0))>>>0;return 38000+h%2400000}
 function fmtSize(b){return b<1048576?Math.round(b/1024)+' КБ':(b/1048576).toFixed(1).replace('.',',')+' МБ'}
 const fext=n=>{const i=n.lastIndexOf('.');return i>0?n.slice(i+1).toUpperCase():'ФАЙЛ'};
-const FKIND={'Контрагент':'building','Отчёт':'file','Задача':'task','Поступление':'wallet','Оплата налога':'send','Разовая услуга':'coins','Проект':'briefcase','Загружен вручную':'upload'};
+const FKIND={'Контрагент':'building','Отчёт':'file','Задача':'task','Поступление':'wallet','Оплата налога':'send','Разовая услуга':'coins','Проект':'briefcase','Оплата за обслуживание':'coins','Загружен вручную':'upload'};
 // Показ файла на странице контрагента (решение заказчика 06.11.2026): все файлы контрагента, кроме файлов задач, видны ему в разделе «Файлы»;
 // скрытые хранятся у контрагента по названию файла (c.pgHide); скрыть и показать — право «Управлять страницей контрагента», запись в историю записи файла
 const PGF_WHY='Нужно право «Управлять страницей контрагента»';
@@ -146,7 +146,7 @@ function fPickSave(rec,lk,ent,id,cp,sub){if(!lk.length)return;fLinkAdd({lk:rec.l
 function allFiles(){const out=[];const vc=new Set(visCps(true,'files').map(c=>c.id));
   // Ссылки файлов контрагента на записи (блок 2): одна выборка на весь список
   const LM=new Map();fLinkRecs().forEach(l=>l.lk.forEach(n=>{const k=l.cp+'\u0000'+n;if(!LM.has(k))LM.set(k,[]);LM.get(k).push(l)}));const feeOk=feeSee();
-  const add=(o)=>{const fm=o.manual||fmGet(o.cp,o.name);o.size=fm.size!=null?fm.size:fsize(o.name);o.note=fm.note||'';o.rep=fm.rep||null;o.base=o.src;o.links=[];
+  const add=(o)=>{const fm=o.manual||fmGet(o.cp,o.name);o.size=fm.size!=null?fm.size:fsize(o.name);o.note=fm.note||'';o.rep=fm.rep||null;o.base=o.src;o.links=[];o.main=fMainOf(o);o.fold=fm.fold&&fdById(fm.fold)?fm.fold:'';o.folder=o.fold?'f:'+o.fold:o.main;
     if(o.cp&&fOwnKinds.includes(o.kind)){const ls=LM.get(o.cp+'\u0000'+o.name)||[];if(!feeOk&&ls.some(l=>l.fee))return;o.links=ls.filter(l=>l.vis);
       if(o.links.length){o.src=[o.base,...o.links.map(l=>l.src)].join(' · ');o.also='также у '+o.links.map(l=>l.gen).join(', ')}}
     out.push(o)};
@@ -157,39 +157,113 @@ function allFiles(){const out=[];const vc=new Set(visCps(true,'files').map(c=>c.
   if(taxVis())OPS.forEach(o=>{if(o.kind!=='in'||!vc.has(o.cp))return;(o.files||[]).forEach((n,i)=>add({id:`o${o.id}:${i}`,name:n,cp:o.cp,kind:'Поступление',src:`Поступление ${som(o.total??o.amount)} от ${fmtD(o.date)}`,date:o.date,by:o.by,h:['cp',o.cp],open:()=>inCard(o),rm:()=>fRm(o.files,n,'cp',o.cp,o.cp),ren:n2=>fRenIn(o.files,n,n2)}))});
   SERVICES.forEach(s=>{if(!vc.has(s.cp))return;[...s.files,...s.pays.flatMap(p=>p.files||[])].forEach((n,i)=>add({id:`s${s.id}:${i}`,name:n,cp:s.cp,kind:'Разовая услуга',src:s.name,date:s.date,by:s.resp,h:['s',s.id],open:()=>serviceCard(s),rm:()=>fRm(s.files.includes(n)?s.files:(s.pays.find(x=>(x.files||[]).includes(n))||{}).files,n,'s',s.id,s.cp),ren:n2=>fRenIn(s.files.includes(n)?s.files:(s.pays.find(x=>(x.files||[]).includes(n))||{}).files,n,n2)}))});
   PROJECTS.forEach(p=>{if(!vc.has(p.cp)||!projVisible(p))return;[...p.files,...p.pays.flatMap(x=>x.files||[])].forEach((n,i)=>add({id:`p${p.id}:${i}`,name:n,cp:p.cp,kind:'Проект',src:p.name,date:p.from,by:p.lead||p.resps[0],h:['p',p.id],open:()=>openProject(p),rm:()=>fRm(p.files.includes(n)?p.files:(p.pays.find(x=>(x.files||[]).includes(n))||{}).files,n,'p',p.id,p.cp),ren:n2=>fRenIn(p.files.includes(n)?p.files:(p.pays.find(x=>(x.files||[]).includes(n))||{}).files,n,n2)}))});
+  if(feeOk)FEEPAYS.forEach(x=>{if(x.del||!vc.has(x.cp))return;(x.files||[]).forEach((n,i)=>add({id:`fp${x.id}:${i}`,name:n,cp:x.cp,kind:'Оплата за обслуживание',src:`Оплата за обслуживание ${som(x.amount)} от ${fmtD(x.date)}`,date:x.date,by:x.by||x._cb,h:['fp',x.id],open:()=>opWin({src:'fee',ref:x}),rm:()=>fRm(x.files,n,'fp',x.id,x.cp),ren:n2=>fRenIn(x.files,n,n2)}))});
   FILES.forEach(f=>{if(f.cp&&!vc.has(f.cp))return;add({id:f.id,name:f.name,cp:f.cp,kind:'Загружен вручную',src:'Загружен вручную',date:f.at,by:f.by,manual:f,h:['cp',f.cp],open:null,ren:n2=>{f.name=n2}})});
   return out}
 // Удаление прикреплённого файла из списка модуля: файл пропадает из записи, удаление пишется в её историю
 function fRm(arr,n,ent,id,cp){if(!arr)return;const i=arr.indexOf(n);if(i>=0){ftPush({arr,name:n,cp,links:FT_LK});arr.splice(i,1)}FT_LK=[];log(ent,id,'Удалён файл: '+n,cp)}
-const FKIND_L={'Загружен вручную':'Загружено вручную','Контрагент':'Карточки контрагентов','Отчёт':'К отчётам','Задача':'К задачам','Поступление':'К поступлениям','Оплата налога':'К оплатам налогов','Разовая услуга':'К разовым услугам','Проект':'К проектам'};
-function filesAdd(){return can('filesUpload')?[{label:'Загрузить файл',icon:'upload',run:()=>uploadDlg()}]:[]}
+const FKIND_L={'Загружен вручную':'Загружено вручную','Контрагент':'Карточки контрагентов','Отчёт':'К отчётам','Задача':'К задачам','Поступление':'К поступлениям','Оплата налога':'К оплатам налогов','Разовая услуга':'К разовым услугам','Проект':'К проектам','Оплата за обслуживание':'К оплатам за обслуживание'};
+function filesAdd(){return can('filesUpload')?[{label:'Загрузить файл',icon:'upload',run:()=>uploadDlg(null,FD_OPEN)}]:[]}
 function renderFiles(body,tab,fresh){if(tab==='sent')return renderSent(body,fresh);const all=allFiles();
-  body.innerHTML=`<div class="plates">${Object.keys(FKIND).filter(k=>k==='Загружен вручную'||all.some(f=>f.kind===k)).map(k=>plate({id:k,icon:FKIND[k],color:k==='Загружен вручную'?'purple':'blue',label:FKIND_L[k]||k,value:all.filter(f=>f.kind===k).length})).join('')}</div><div id="flg"></div>`;
-  body.querySelector('.plates').onclick=e=>{const b=e.target.closest('[data-plate]');if(!b)return;const g=GS.files;if(!g)return;g.filters={kind:{type:'enum',vals:[b.dataset.plate]}};g.page=0;renderPage()};
+  if(FD_OPEN&&!(FD_OPEN.startsWith('f:')?fdById(FD_OPEN.slice(2)):all.some(f=>f.folder===FD_OPEN)))FD_OPEN='';
+  body.innerHTML=`<div class="fd-wrap"><nav class="fd-side" aria-label="Папки">${fdSideHtml(all)}</nav><div class="fd-main">${FD_OPEN?`<div class="fd-cur">${ic('folder')}<b>${esc(fdKeyName(FD_OPEN))}</b><span class="hint">${FD_OPEN.startsWith('f:')?'Своя папка организации':'Основная папка: файлы попадают сюда сами, по тому, откуда прикреплены'}</span></div>`:''}<div id="flg"></div></div></div>`;
+  fdSideBind(body.querySelector('.fd-side'));
   grid($('#flg',body),{id:'files',audit:x=>x.manual||{_ca:x.date+' 09:00',_cb:x.by},cols:[
     {key:'name',label:'Файл',type:'text',w:320,val:f=>f.name,html:f=>`${ic('file','sm')} <span class="strong">${esc(f.name)}</span>${gdMark(f.name)}`},
     {key:'ext',label:'Тип',type:'enum',w:80,val:f=>fext(f.name),hide:true},
     {key:'kind',label:'Откуда',type:'enum',w:170,hide:true,val:f=>f.kind,html:f=>`<span class="tag">${ic(FKIND[f.kind],'sm')} ${esc(f.kind)}</span>`},
     {key:'src',label:'Источник',type:'text',w:280,val:f=>f.src},
+    {key:'fold',label:'Папка',type:'enum',w:180,val:f=>fdKeyName(f.folder),html:f=>`${ic('folder','sm')} ${esc(fdKeyName(f.folder))}`},
     {key:'cp',label:'Контрагент',type:'enum',inn:true,w:210,val:f=>f.cp?CPM[f.cp].name:'',html:f=>f.cp?esc(CPM[f.cp].name):'<span class="faint">общий файл</span>'},
     {key:'date',label:'Дата',type:'date',w:110,val:f=>f.date},
     {key:'size',label:'Размер',type:'int',w:100,num:true,val:f=>f.size,html:f=>fmtSize(f.size),hide:true},
     {key:'by',label:'Загрузил',type:'enum',w:130,val:f=>whoName(f.by)},
     {key:'desc',label:'Примечание',type:'text',w:220,val:f=>f.note||''},
     ...(feat('cppage')?[{key:'pg',label:'На странице контрагента',type:'enum',w:190,hide:true,val:pgFileTxt,html:f=>{const t=pgFileTxt(f);return t==='—'?'<span class="faint">—</span>':t==='Скрыт'?`<span class="muted">${ic('eyeoff','sm')} Скрыт</span>`:`${ic('eye','sm')} Да`}}]:[])],
-    rows:allFiles,title:'name',noun:['файл','файла','файлов'],sort:{key:'date',dir:-1},preset:S.preset,simulateLoad:fresh,open:f=>openFile(f,fvGridRows('files')),
-    actions:f=>[{label:'Открыть',icon:'eye',run:()=>openFile(f,fvGridRows('files'))},{label:'Скачать',icon:'download',run:()=>toast('Скачивание: '+f.name,'download')},...fGoActs(f),...fEditAct(f),...pgFileAct(f),...(f.manual||f.rm?[{sep:true},{label:f.links.length?'Удалить отовсюду':'Удалить',icon:'trash',danger:true,disabled:!fDelOk(f),reason:'Нужно право «Удалять файлы»: свой файл можно удалить без права в течение суток',run:()=>fDelDlg(f)}]:[])],
-    empty:{icon:'folder',title:'Файлов пока нет',add:()=>uploadDlg()}});
+    rows:()=>allFiles().filter(f=>!FD_OPEN||f.folder===FD_OPEN),title:'name',noun:['файл','файла','файлов'],bulk:feat('files')&&can('filesUpload')?[{label:'В папку',icon:'folder',run:(rs,done)=>fMoveDlg(rs,done)}]:null,sort:{key:'date',dir:-1},preset:S.preset,simulateLoad:fresh,open:f=>openFile(f,fvGridRows('files')),
+    actions:f=>[{label:'Открыть',icon:'eye',run:()=>openFile(f,fvGridRows('files'))},{label:'Скачать',icon:'download',run:()=>toast('Скачивание: '+f.name,'download')},...fGoActs(f),...fEditAct(f),...fMoveAct(f),...pgFileAct(f),...(f.manual||f.rm?[{sep:true},{label:f.links.length?'Удалить отовсюду':'Удалить',icon:'trash',danger:true,disabled:!fDelOk(f),reason:'Нужно право «Удалять файлы»: свой файл можно удалить без права в течение суток',run:()=>fDelDlg(f)}]:[])],
+    empty:FD_OPEN?{icon:'folder',title:'В папке пока нет файлов',text:FD_OPEN.startsWith('f:')?'Переместите сюда файлы: «…» у файла → «Переместить в папку» или отметьте несколько → «В папку»':''}:{icon:'folder',title:'Файлов пока нет',add:()=>uploadDlg()}});
 }
 // Окно файла — просмотр (ui/file-view.js, доработки 16.11.2026, блок 5) и сведения о файле; list — файлы того же списка для «‹ ›»
-function openFile(f,list){if(!f)return;list=list&&list.length?list:[f];const i=Math.max(0,list.findIndex(x=>x.id===f.id));fileView(list,i,{sub:f=>`${esc(f.kind)} · ${esc(f.src)}`,dl:f=>toast('Скачивание: '+f.name,'download'),info:f=>`<div class="box"><div class="kv"><div><span class="k">Откуда</span><span class="v">${esc(f.kind)}${gdMark(f.name)}</span></div><div><span class="k">Источник</span><span class="v">${f.links&&f.links.length?`${esc(f.base)}${f.links.map((l,i)=>` · <button class="linkbtn" data-fol="${i}">${esc(l.src)}</button>`).join('')}`:esc(f.src)}</span></div><div><span class="k">Контрагент</span><span class="v">${f.cp?esc(CPM[f.cp].name):'общий файл организации'}</span></div><div><span class="k">Загрузил</span><span class="v">${esc(whoName(f.by)||'—')}, ${fmtD(f.date)}</span></div>${f.rep?`<div><span class="k">Заменён</span><span class="v">${esc(whoName(f.rep.by)||'—')}, ${fmtDT(f.rep.at)}</span></div>`:''}<div style="grid-column:1/-1"><span class="k">Примечание</span><span class="v">${f.note?esc(f.note):'<span class="faint">нет</span>'}</span></div></div></div>`,
+function openFile(f,list){if(!f)return;list=list&&list.length?list:[f];const i=Math.max(0,list.findIndex(x=>x.id===f.id));fileView(list,i,{sub:f=>`${esc(f.kind)} · ${esc(f.src)}`,dl:f=>toast('Скачивание: '+f.name,'download'),info:f=>`<div class="box"><div class="kv"><div><span class="k">Откуда</span><span class="v">${esc(f.kind)}${gdMark(f.name)}</span></div><div><span class="k">Источник</span><span class="v">${f.links&&f.links.length?`${esc(f.base)}${f.links.map((l,i)=>` · <button class="linkbtn" data-fol="${i}">${esc(l.src)}</button>`).join('')}`:esc(f.src)}</span></div>${f.folder?`<div><span class="k">Папка</span><span class="v">${ic('folder','sm')} ${esc(fdKeyName(f.folder))}</span></div>`:''}<div><span class="k">Контрагент</span><span class="v">${f.cp?esc(CPM[f.cp].name):'общий файл организации'}</span></div><div><span class="k">Загрузил</span><span class="v">${esc(whoName(f.by)||'—')}, ${fmtD(f.date)}</span></div>${f.rep?`<div><span class="k">Заменён</span><span class="v">${esc(whoName(f.rep.by)||'—')}, ${fmtDT(f.rep.at)}</span></div>`:''}<div style="grid-column:1/-1"><span class="k">Примечание</span><span class="v">${f.note?esc(f.note):'<span class="faint">нет</span>'}</span></div></div></div>`,
   foot:f=>`${f.ren?`<button class="btn" id="fo-ed" ${fEditOk(f)?'':`disabled title="${FEDIT_WHY}"`}>${ic('edit','sm')}Изменить</button>`:''}${f.manual||f.rm?`<button class="btn danger" id="fo-del" ${fDelOk(f)?'':'disabled title="Нужно право «Удалять файлы»: свой файл можно удалить без права в течение суток"'}>${ic('trash','sm')}${f.links&&f.links.length?'Удалить отовсюду':'Удалить'}</button>`:''}<div class="grow"></div>${f.open?`<button class="btn cta" id="fo-src">${ic(FKIND[f.kind],'sm')}${f.links&&f.links.length?'Файлы контрагента':'Перейти к источнику'}</button>`:'<button class="btn cta" data-close>Готово</button>'}`,
   mount(el,m,f){if($('#fo-ed',el))$('#fo-ed',el).onclick=()=>fileEditDlg(f,()=>{m.close();const nf=allFiles().find(x=>x.id===f.id);if(nf)openFile(nf,list.map(x=>x.id===nf.id?nf:x))});if($('#fo-src',el))$('#fo-src',el).onclick=()=>{m.close();f.open()};
     $$('[data-fol]',el).forEach(b=>b.onclick=()=>{const l=f.links[+b.dataset.fol];if(!l)return;m.close();l.open()});if($('#fo-del',el))$('#fo-del',el).onclick=()=>fDelDlg(f,()=>m.close())}})}
-function uploadDlg(c0){if(typeof subMemFullDlg==='function'&&subMemFullDlg())return;openModal({form:true,render:()=>({title:'Загрузить файл',body:`<div class="form">${fld('Файлы',`<input class="inp" type="file" id="up-f" multiple>`,{req:true,full:true,id:'up-f'})}${fld('Контрагент',cpSel('up-cp',visCps(false,'files'),c0?c0.id:'',{empty:'— общий файл организации —'}),{id:'up-cp',hint:'Файл контрагента виден и в его карточке'})}${fld('Примечание',`<textarea class="inp f-note-i" id="up-note" maxlength="${FNOTE_MAX}" placeholder="Необязательно: что это за документ"></textarea>`,{full:true,id:'up-note',hint:fNoteHint(c0&&c0.id)})}${feat('cppage')?`<label class="check-row" id="up-pgr" style="grid-column:1/-1;border-bottom:0"><input type="checkbox" id="up-pg" checked><span class="grow">Показывать контрагенту на его странице<div class="hint">В разделе «Файлы» страницы контрагента по ссылке. Для общего файла организации не действует</div></span></label>`:''}</div>`,
+function uploadDlg(c0,fd0){const fds=fdList(),fdv=fd0&&String(fd0).startsWith('f:')&&fdById(fd0.slice(2))?fd0.slice(2):'';if(typeof subMemFullDlg==='function'&&subMemFullDlg())return;openModal({form:true,render:()=>({title:'Загрузить файл',body:`<div class="form">${fld('Файлы',`<input class="inp" type="file" id="up-f" multiple>`,{req:true,full:true,id:'up-f'})}${fld('Контрагент',cpSel('up-cp',visCps(false,'files'),c0?c0.id:'',{empty:'— общий файл организации —'}),{id:'up-cp',hint:'Файл контрагента виден и в его карточке'})}${fds.length?fld('Папка',sel('up-fd',[['','Прочие — основная папка'],...fds.map(x=>[x.id,x.name])],fdv),{id:'up-fd',hint:'Файл можно переместить и потом: «…» → «Переместить в папку»'}):''}${fld('Примечание',`<textarea class="inp f-note-i" id="up-note" maxlength="${FNOTE_MAX}" placeholder="Необязательно: что это за документ"></textarea>`,{full:true,id:'up-note',hint:fNoteHint(c0&&c0.id)})}${feat('cppage')?`<label class="check-row" id="up-pgr" style="grid-column:1/-1;border-bottom:0"><input type="checkbox" id="up-pg" checked><span class="grow">Показывать контрагенту на его странице<div class="hint">В разделе «Файлы» страницы контрагента по ссылке. Для общего файла организации не действует</div></span></label>`:''}</div>`,
   foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="up-ok">Загрузить</button>',
   mount(el,m){const nh=()=>{const h=$('[data-f="up-note"] .hint',el),cp=+val(el,'up-cp')||null,pg=$('#up-pg',el);if(h)h.textContent=fNotePg(cp)&&(!pg||pg.checked)?FNOTE_PG:FNOTE_STAFF};
     $('#up-cp',el).addEventListener('change',nh);if($('#up-pg',el))$('#up-pg',el).addEventListener('change',nh);nh();
-    $('#up-ok',el).onclick=()=>{const fs=[...$('#up-f',el).files];if(!setErr(el,'up-f',fs.length?'':'Выберите хотя бы один файл'))return;const big=fs.filter(x=>x.size>20*1048576);if(!setErr(el,'up-f',big.length?`Файл больше 20 МБ: ${big.map(x=>x.name).join(', ')}`:''))return;const cp=+val(el,'up-cp')||null;fs.forEach(x=>FILES.push(born({id:'m'+(FILES.length+1)+'u'+Date.now()%10000,name:x.name,size:x.size,cp,by:S.me,at:TODAY,note:fNoteClean(val(el,'up-note'))})));if(cp)log('cp',cp,'Загружены файлы: '+fs.map(x=>x.name).join(', '),cp);
+    $('#up-ok',el).onclick=()=>{const fs=[...$('#up-f',el).files];if(!setErr(el,'up-f',fs.length?'':'Выберите хотя бы один файл'))return;const big=fs.filter(x=>x.size>20*1048576);if(!setErr(el,'up-f',big.length?`Файл больше 20 МБ: ${big.map(x=>x.name).join(', ')}`:''))return;const cp=+val(el,'up-cp')||null,fd=fdById($('#up-fd',el)?val(el,'up-fd'):'');fs.forEach(x=>FILES.push(born(Object.assign({id:'m'+(FILES.length+1)+'u'+Date.now()%10000,name:x.name,size:x.size,cp,by:S.me,at:TODAY,note:fNoteClean(val(el,'up-note'))},fd?{fold:fd.id}:{}))));if(cp)log('cp',cp,'Загружены файлы: '+fs.map(x=>x.name).join(', ')+(fd?` (папка «${fd.name}»)`:''),cp);
     const pg=$('#up-pg',el);if(cp&&pg&&!pg.checked)fs.forEach(x=>pgFileSet(cp,x.name,true,'cp',cp));m.close();refreshAll();toast(`Загружено: ${fs.length}`,'upload')}}})})}
-
+/* ── Папки файлов (доработки 19.12.2026, П9) ──
+   Основные папки — по источнику файла (как категории страницы контрагента), их нельзя переименовать и удалить; файл попадает в основную папку сам.
+   Свои папки — один набор на организацию (ORG.folders: {id, name}), до 50, название до 60 знаков без повторов, без вложенных.
+   Файл стоит в одной папке: своя папка помнится у файла (как примечание: fmeta[название].fold, у загруженного вручную — в его записи .fold);
+   без неё файл в основной папке. Удаление своей папки возвращает её файлы в основные; сами файлы не удаляются.
+   Создать, переименовать, удалить папку — право «Управлять папками»; переносить файл — «Загружать файлы». Папка не открывает чужого: в ней только видимые файлы */
+const FD_MAX=50,FD_NAME=60;
+const FMAIN=[['rep','Отчёты','file'],['doc','Документы компании','building'],['pay','Оплаты налогов','send'],['in','Переводы контрагента','wallet'],['prj','Проекты и услуги','briefcase'],['fee','Оплата за обслуживание','coins'],['task','Задачи','task'],['from','Файлы от контрагентов','download'],['oth','Прочие','upload']];
+const FMAINL=Object.fromEntries(FMAIN.map(x=>[x[0],x[1]]));
+const FMAIN_K={'Отчёт':'rep','Оплата налога':'pay','Поступление':'in','Разовая услуга':'prj','Проект':'prj','Оплата за обслуживание':'fee','Задача':'task','Загружен вручную':'oth'};
+const fMainOf=o=>o.kind==='Контрагент'?(o.cp&&CPM[o.cp]&&(CPM[o.cp].fromCp||[]).includes(o.name)?'from':'doc'):FMAIN_K[o.kind]||'oth';
+const fdList=()=>ORG.folders||[];
+const fdById=id=>id?fdList().find(x=>x.id===id)||null:null;
+// Ключ папки: 'rep', 'doc'… — основная, 'f:<id>' — своя
+const fdKeyName=k=>k&&k.startsWith('f:')?((fdById(k.slice(2))||{}).name||''):FMAINL[k]||'';
+const fdOk=()=>feat('files')&&can('filesFolders');
+const FMV_WHY='Нужно право «Загружать файлы»';
+const fMoveAct=f=>feat('files')?[{label:'Переместить в папку',icon:'folder',disabled:!can('filesUpload'),reason:FMV_WHY,run:()=>fMoveDlg([f])}]:[];
+let FD_OPEN='';
+function fdNameErr(n,id){if(!n)return 'Впишите название папки';if(n.length>FD_NAME)return `Название длиннее ${FD_NAME} знаков`;const l=n.toLowerCase();
+  if(fdList().some(x=>x.id!==id&&x.name.toLowerCase()===l)||FMAIN.some(x=>x[1].toLowerCase()===l))return 'Папка с таким названием уже есть';
+  if(!id&&fdList().length>=FD_MAX)return `Не больше ${FD_MAX} своих папок`;return ''}
+// Окно «Новая папка» / «Переименовать папку»; done(папка) — после сохранения
+function fdEditDlg(fd,done){if(!fd&&fdList().length>=FD_MAX){toast(`Не больше ${FD_MAX} своих папок: удалите ненужную`,'alert',true);return}
+  openModal({form:true,noMax:true,render:()=>({title:fd?'Переименовать папку':'Новая папка',sub:'Свои папки общие для всей организации: у каждого контрагента те же папки',
+    body:`<div class="form">${fld('Название',inp('fd-n',fd?fd.name:'',`maxlength="${FD_NAME}" autocomplete="off"`),{req:true,full:true,id:'fd-n',hint:`До ${FD_NAME} знаков, без повторов`})}</div>`,
+    foot:`<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="fd-ok">${fd?'Сохранить':'Создать'}</button>`,
+    mount(el,m){const i=$('#fd-n',el);setTimeout(()=>i&&i.focus(),30);
+      const ok=()=>{const n=val(el,'fd-n').replace(/\s+/g,' ').trim();if(!setErr(el,'fd-n',fdNameErr(n,fd&&fd.id)))return;
+        if(fd){if(n!==fd.name){const old=fd.name;fd.name=n;touch(fd);log('org','folders',`Папка «${old}» переименована в «${n}»`);toast('Папка переименована','folder')}m.close();refreshAll();done&&done(fd);return}
+        const k=fdList().reduce((a,x)=>Math.max(a,+String(x.id).replace(/\D/g,'')||0),0)+1;const f=born({id:'fd'+k,name:n});(ORG.folders||(ORG.folders=[])).push(f);
+        log('org','folders',`Создана папка «${n}»`);m.close();refreshAll();toast('Папка создана','folder');done&&done(f)};
+      $('#fd-ok',el).onclick=ok;i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok()}}}})})}
+// Убрать свою папку у всех файлов (метаданные у организации и контрагентов, записи ручной загрузки); вернуть — сколько файлов вернулось в основные папки
+function fdClear(id){let n=0;[ORG,...CPS].forEach(o=>{const s=o.fmeta;if(!s)return;Object.keys(s).forEach(k=>{if(s[k].fold!==id)return;delete s[k].fold;n++;if(!Object.keys(s[k]).length)delete s[k]})});
+  FILES.forEach(f=>{if(f.fold===id){delete f.fold;n++}});return n}
+function fdDel(fd,done){const n=allFiles().filter(f=>f.fold===fd.id).length;
+  confirmDlg({title:`Удалить папку «${esc(fd.name)}»?`,text:n?`Файлов в папке: ${n}. Они вернутся в основные папки по тому, откуда прикреплены; сами файлы не удаляются.`:'В папке нет файлов. Удалится только сама папка.',ok:'Удалить папку',danger:true,
+    run:()=>{const k=fdClear(fd.id);ORG.folders=fdList().filter(x=>x.id!==fd.id);log('org','folders',`Удалена папка «${fd.name}»${k?`; файлов вернулось в основные папки: ${k}`:''}`);
+      if(FD_OPEN==='f:'+fd.id)FD_OPEN='';refreshAll();toast('Папка удалена','trash');done&&done()}})}
+// Перенос одного файла (строка allFiles); id — своя папка или '' (основная по источнику). Запись — в историю записи файла
+function fMoveSet(f,id){if((f.fold||'')===(id||''))return false;const fd=fdById(id);
+  if(f.manual){if(id)f.manual.fold=id;else delete f.manual.fold;touch(f.manual)}else fmSet(f.cp,f.name,{fold:id||null});
+  const t=`Файл «${f.name}» перемещён в папку «${fd?fd.name:FMAINL[f.main]}»`,h=f.h&&f.h[1]!=null?f.h:null;if(h)log(h[0],h[1],t,f.cp||null);else log('org','folders',t);return true}
+// Окно «Переместить в папку»: основная папка по источнику, свои папки, «+ Новая папка»; fs — строки allFiles
+function fMoveDlg(fs,done){if(!fs.length)return;if(!can('filesUpload')){toast(FMV_WHY,'lock',true);return}
+  const mains=[...new Set(fs.map(f=>f.main))],f0=fs[0].fold||'',st={sel:fs.every(f=>(f.fold||'')===f0)?f0:null};
+  openModal({form:true,noMax:true,render:m=>{const opt=(v,l,sub,icon)=>`<label class="li" style="cursor:pointer"><input type="radio" name="fmv" value="${esc(v)}" ${st.sel===v?'checked':''}>${ic(icon,'sm')}<div class="grow"><div class="t1">${esc(l)}</div>${sub?`<div class="t2">${esc(sub)}</div>`:''}</div></label>`;
+    return {title:fs.length>1?`Переместить в папку: ${fs.length} ${plural(fs.length,'файл','файла','файлов')}`:'Переместить в папку',sub:fs.length>1?'':esc(fs[0].name),
+      body:`<div class="list fmv-l">${opt('',mains.length===1?FMAINL[mains[0]]:'Основные папки',mains.length===1?'Основная папка: сюда файл попадает сам по тому, откуда прикреплён':'Каждый файл вернётся в основную папку по тому, откуда прикреплён',(FMAIN.find(x=>x[0]===mains[0])||[])[2]||'folder')}
+        ${fdList().map(x=>opt(x.id,x.name,'Своя папка','folder')).join('')}</div>
+        ${fdOk()?`<button type="button" class="btn sm ghost" id="fmv-new" style="margin-top:8px">${ic('plus','sm')}Новая папка</button>`:fdList().length?'':'<span class="hint">Своих папок пока нет: создать их может сотрудник с правом «Управлять папками»</span>'}
+        <span class="hint">Файл останется прикреплён к своей записи: «Перейти к источнику» работает как раньше</span>`,
+      foot:`<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="fmv-ok" ${st.sel==null?'disabled':''}>${ic('folder','sm')}Переместить</button>`,
+      mount(el){$$('[name="fmv"]',el).forEach(r=>r.onchange=()=>{st.sel=r.value;$('#fmv-ok',el).disabled=false});
+        const nb=$('#fmv-new',el);if(nb)nb.onclick=()=>fdEditDlg(null,f=>{st.sel=f.id;m.draw()});
+        $('#fmv-ok',el).onclick=()=>{if(st.sel==null)return;let k=0;fs.forEach(f=>{if(fMoveSet(f,st.sel))k++});m.close();refreshAll();const top=MODALS[MODALS.length-1];if(top&&top.draw)top.draw();
+          const nm=st.sel?(fdById(st.sel)||{}).name:mains.length===1?FMAINL[mains[0]]:'основные папки';toast(k?(fs.length>1?`Перемещено в «${nm}»: ${k}`:`Файл перемещён в «${nm}»`):'Файлы уже в этой папке','folder');done&&done()}}}}})}
+// Панель папок «Файлового менеджера»: «Все файлы», основные папки с файлами, свои папки (с «…» при праве), «+ Папка»; число — только видимые файлы
+function fdSideHtml(all){const cnt=k=>all.filter(f=>f.folder===k).length;
+  const it=(k,l,icon,n,mn)=>`<div class="fd-it${FD_OPEN===k?' on':''}"><button type="button" class="fd-b" data-fd="${esc(k)}" aria-pressed="${FD_OPEN===k}" title="${esc(l)}">${ic(icon,'sm')}<span class="grow">${esc(l)}</span><b>${n}</b></button>${mn?`<button type="button" class="icon-btn sm fd-mn" data-fdm="${esc(k.slice(2))}" aria-label="Действия с папкой ${esc(l)}" title="Переименовать или удалить">${ic('more','sm')}</button>`:''}</div>`;
+  return `<div class="fd-h">Папки</div>${it('','Все файлы','folder',all.length)}${FMAIN.filter(([k])=>cnt(k)).map(([k,l,i])=>it(k,l,i,cnt(k))).join('')}
+    <div class="fd-h">Свои папки</div>${fdList().map(x=>it('f:'+x.id,x.name,'folder',cnt('f:'+x.id),fdOk())).join('')||'<span class="faint fd-none">Пока нет</span>'}
+    ${fdOk()?`<button type="button" class="btn sm ghost fd-add" data-fdadd>${ic('plus','sm')}Папка</button>`:''}`}
+function fdSideBind(sd){sd.onclick=e=>{const a=e.target.closest('[data-fd]'),mn=e.target.closest('[data-fdm]'),ad=e.target.closest('[data-fdadd]');
+  if(a){FD_OPEN=a.dataset.fd;const g=GS.files;if(g)g.page=0;renderPage();return}
+  if(ad){fdEditDlg(null,f=>{FD_OPEN='f:'+f.id;renderPage()});return}
+  if(mn){const fd=fdById(mn.dataset.fdm);if(!fd)return;menu(mn,[{label:'Переименовать',icon:'edit',run:()=>fdEditDlg(fd)},{sep:true},{label:'Удалить папку',icon:'trash',danger:true,run:()=>fdDel(fd)}])}}}
+// Плашки папок над файлами одного контрагента (карточка, вкладка «Файлы»): «Все», основные и свои папки, где есть его файлы
+function fdChipsHtml(fs,cur){const ks=[...FMAIN.map(x=>x[0]),...fdList().map(x=>'f:'+x.id)].filter(k=>fs.some(f=>f.folder===k));if(ks.length<2&&!cur)return '';
+  const ch=(k,l,n)=>`<button type="button" class="${cur===k?'on':''}" data-cfd="${esc(k)}" aria-pressed="${cur===k}">${k.startsWith('f:')?ic('folder','sm'):''}${esc(l)} · ${n}</button>`;
+  return `<div class="chipsel fd-chips" role="group" aria-label="Папки">${ch('','Все',fs.length)}${ks.map(k=>ch(k,fdKeyName(k),fs.filter(f=>f.folder===k).length)).join('')}</div>`}

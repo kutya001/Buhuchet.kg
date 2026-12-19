@@ -662,6 +662,23 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
   // Доработки 10.12.2026 (параметры оплаты), блок 4: в демо — контрагенты без ставки (для «Указать» и плашки «Без стоимости обслуживания») и с началом обслуживания раньше заведения в программе
   if(!db.meta.fee1012){db.meta.fee1012=1;const dd=DBSRC.demo&&DBSRC.demo.db;if(db.meta.mode!=='empty'&&dd&&db.contractors&&db.contractors.some(c=>c.id===28&&c.inn==='00087705918135'))
     [31,32,33].forEach(id=>{const n=(dd.contractors||[]).find(x=>x.id===id);if(n&&!db.contractors.some(x=>x.id===id||x.inn===n.inn)){db.contractors.push(structuredClone(n));(db.history=db.history||[]).push(...(dd.history||[]).filter(h=>h.ent==='cp'&&h.id===id).map(h=>structuredClone(h)))}})}
+  // Доработки 19.12.2026 (ТЗ ed355): срок в днях у патента и полиса (П6), основание «Импорт из третьих стран» (П10), право «Управлять папками» (П9),
+  // подпись команды «Мои подключения» (П8), тексты заявки с фото (П11) — тексты, которые меняли, не трогаем; в демо — подключение контрагента к Telegram владельца и две свои папки
+  if(!db.meta.p1912){db.meta.p1912=1;const R=db.ref;
+    (R.reportTypes||[]).forEach(t=>{if((t.id==='pat'||t.id==='socip')&&t.perDays==null)t.perDays=true});
+    const bs=R.dictionaries&&R.dictionaries.bases&&R.dictionaries.bases.items,nb=(((r.dictionaries||{}).bases||{}).items||[]).find(x=>x.code==='importOther');
+    if(Array.isArray(bs)&&nb&&!bs.some(x=>x.code==='importOther')){const i=bs.findIndex(x=>x.code==='importEAEU');bs.splice(i<0?bs.length:i+1,0,structuredClone(nb))}
+    const ps=R.permissions,np=(r.permissions||[]).find(x=>x.id==='filesFolders');
+    if(Array.isArray(ps)&&np&&!ps.some(x=>x.id==='filesFolders')){const i=ps.findIndex(x=>x.id==='filesDelete');ps.splice(i<0?ps.length:i+1,0,structuredClone(np))}
+    const ow=(db.roles||[]).find(x=>x.id==='owner');if(ow&&Array.isArray(ow.perms)&&!ow.perms.includes('filesFolders'))ow.perms.push('filesFolders');
+    ['messageTemplates','templateNotes'].forEach(k=>{const a=R[k];if(a&&r[k]&&a.tgCmdLinks==null&&r[k].tgCmdLinks!=null)a.tgCmdLinks=r[k].tgCmdLinks});
+    const l=R.localization;if(Array.isArray(l)){const rl=r.localization||[];rl.forEach((x,i)=>{if(l.some(y=>y.key===x.key))return;let j=-1;for(let k=i-1;k>=0&&j<0;k--)j=l.findIndex(y=>y.key===rl[k].key);l.splice(j<0?l.length:j+1,0,structuredClone(x))});
+      const old={'land.f.doc.hint':'PDF до 20 МБ','land.e.pdf':'Только PDF'};l.forEach(x=>{if(old[x.key]!=null&&x.ru===old[x.key]){const n=rl.find(y=>y.key===x.key);if(n)Object.assign(x,{ru:n.ru,_ua:n._ua,_ub:n._ub})}})}
+    const dd=DBSRC.demo&&DBSRC.demo.db;if(db.meta.mode!=='empty'&&dd&&db.organization){const c=(db.contractors||[]).find(x=>x.id===2),n=((dd.contractors||[]).find(x=>x.id===2)||{}).tgs||[],t=n.find(x=>x.tg==='@erkin_s');
+      if(c&&t&&!(c.tgs||[]).some(x=>x.tg==='@erkin_s'||x.id===t.id))(c.tgs=c.tgs||[]).push(structuredClone(t));
+      if(!db.organization.folders&&dd.organization&&dd.organization.folders)db.organization.folders=structuredClone(dd.organization.folders);
+      // прежнее текстовое поле folder у загруженных вручную (не использовалось) — в свою папку с тем же названием
+      (db.files||[]).forEach(f=>{if(typeof f.folder!=='string')return;const x=(db.organization.folders||[]).find(y=>y.name===f.folder);if(x&&!f.fold)f.fold=x.id;delete f.folder})}}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);

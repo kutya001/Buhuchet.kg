@@ -112,7 +112,7 @@ function pkView(o,st){const cx=st.cx;const before=o.before||new Set();const canE
     const cur=st.cur&&T[st.cur];
     return {add,rem,
       body:`${txNote()}${pkCtxLine(cx)}
-      ${st.autoBase&&cx.bases.includes(PK_STAT)?`<div class="note">${ic('info')}<span>Основание «${esc((baseOf(PK_STAT)||{}).name||PK_STAT)}» включено само: отмечена форма Нацстаткома. Остальные формы — в группе «Формы Нацстаткома».</span></div>`:''}
+      ${regWarnHtml(cx)}${st.autoBase&&cx.bases.includes(PK_STAT)?`<div class="note">${ic('info')}<span>Основание «${esc((baseOf(PK_STAT)||{}).name||PK_STAT)}» включено само: отмечена форма Нацстаткома. Остальные формы — в группе «Формы Нацстаткома».</span></div>`:''}
       ${!o.single&&bases.length?`<div class="pk-bases"><span class="muted">Основания:</span><div class="chipsel" id="pk-bases">${bases.map(b=>`<button type="button" data-base="${b.code}" class="${cx.bases.includes(b.code)?'on':''}" title="${esc(b.desc||'')}" ${canEdit?'':'disabled'}>${cx.bases.includes(b.code)?ic('check','sm'):''}${esc(b.name)}</button>`).join('')}</div></div>`:''}
       <div class="pk-bar"><span class="kb-search pk-q">${ic('search','sm')}<input class="inp" id="pk-q" value="${esc(st.q)}" placeholder="Название или код формы, например STI-091" aria-label="Поиск отчёта"></span>
         ${o.single?'':`<div class="seg" role="tablist" id="pk-tab">${[['rec','Рекомендуемые'],['all','Все']].map(([k,l])=>`<button type="button" data-tab="${k}" class="${st.tab===k?'on':''}">${l}</button>`).join('')}</div>`}</div>
@@ -271,3 +271,15 @@ function pkNotNeededNote(cx,ids,btnAttr){const nn=pkNotNeeded(cx,ids);if(!nn.len
 // Строка выбранных льгот с датами
 function benLine(cx){const bs=pkBens(cx);if(!bs.length)return '<span class="faint">нет</span>';const dd=cx.benDates||{};
   const ugb=ugBens(cx.ugns);return bs.map(b=>{const d=dd[b.name]||{};const to=d.to||b.until;return `<span class="tag" title="${esc(b.gives)}">${esc(b.name)}${ugb.includes(b)?' · отмечен по УГНС':''}${d.from?' · с '+fmtD(d.from):''}${to?' · до '+fmtD(to):''}</span>`}).join(' ')}
+
+/* Доработки 19.12.2026, П10: режим не подходит импортёру или экспортёру — предупреждение в карточке, списке и «Подборе отчётов»; сохранить оно не мешает.
+   Импорт (из ЕАЭС или третьих стран): патент (ст. 416 ч. 4 п. 2), единый налог 0,5 % или 0 % (ст. 423 ч. 1 п. 1 «а» и ч. 8), зона торговли (ст. 457 ч. 2);
+   экспорт в ЕАЭС: патент или единый налог 0 %. Проверяются основной и дополнительный режим; ставка единого налога — та же, что берёт «Подбор отчётов» (pkEn) */
+const RW_IMP=['importEAEU','importOther'],RW_EXP=['exportEAEU'];
+function regWarn(cx){if(!cx||cx.kind==='oneoff')return null;const b=cx.bases||[],imp=RW_IMP.some(k=>b.includes(k)),exp=RW_EXP.some(k=>b.includes(k));if(!imp&&!exp)return null;
+  const rs=regsOf(cx),en=rs.includes('Единый налог')?pkEn(cx).map(enRow).filter(Boolean):[],enR=k=>en.find(x=>new RegExp('^'+k+' %').test(String(x.rate||'')));
+  const hit=who=>{if(rs.includes('Патент'))return {reg:'Патент',art:'ст. 416 ч. 4 п. 2'};const e5=who==='imp'&&enR('0,5'),e0=enR('0');
+    if(e5||e0)return {reg:`Единый налог ${e5?'0,5':'0'} %`,art:'ст. 423 ч. 1 п. 1 «а» и ч. 8'};if(who==='imp'&&rs.includes('Зона торговли'))return {reg:'Зона торговли',art:'ст. 457 ч. 2'};return null};
+  const w=imp&&hit('imp'),x=!w&&exp&&hit('exp');const r=w||x;if(!r)return null;const who=w?'импортёру':'экспортёру';
+  return Object.assign(r,{who,txt:`Режим «${r.reg}» не подходит ${who} (${r.art} НК). Проверьте режим или основание`})}
+const regWarnHtml=cx=>{const w=regWarn(cx);return w?`<div class="note warn rw-note">${ic('alert')}<span>${esc(w.txt)}</span></div>`:''};
