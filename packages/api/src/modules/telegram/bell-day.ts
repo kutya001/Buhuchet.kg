@@ -77,6 +77,8 @@ export const bellDayJob: Job = {
     const t = await serverTexts(ctx);
     const tr: Translate = (key, params) => formatText(t(key), params);
     const failed: string[] = [];
+    // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+    let firstError: unknown;
     let put = 0;
     // Только тем, чей час напоминаний пришёлся на этот запуск (аудит 06.12.2026, Н-51).
     const due = await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.digestAt ?? DIGEST_AT_DEFAULT, slot));
@@ -92,6 +94,7 @@ export const bellDayJob: Job = {
         });
       } catch (err) {
         failed.push(orgId);
+        firstError ??= err;
         ctx.logger.error(
           { job: 'telegram.bell-day', orgId, err },
           'строки дня колокольчика не собраны',
@@ -100,7 +103,9 @@ export const bellDayJob: Job = {
     }
     if (put) ctx.logger.info({ job: 'telegram.bell-day', put }, 'строки дня колокольчика');
     if (failed.length) {
-      throw new Error(`telegram.bell-day: не собраны строки организаций: ${failed.length}`);
+      throw new Error(`telegram.bell-day: не собраны строки организаций: ${failed.length}`, {
+        cause: firstError,
+      });
     }
     return put;
   },
@@ -117,17 +122,22 @@ export const bellCleanupJob: Job = {
   async run(ctx) {
     let removed = await bellCleanup(ctx.db);
     const failed: string[] = [];
+    // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+    let firstError: unknown;
     for (const orgId of await orgIds(ctx.db)) {
       try {
         removed += await withOrgContext(ctx.db, { orgId, kind: 'job' }, (tx) => bellCleanup(tx));
       } catch (err) {
         failed.push(orgId);
+        firstError ??= err;
         ctx.logger.error({ job: 'telegram.bell-cleanup', orgId, err }, 'колокольчик не убран');
       }
     }
     if (removed) ctx.logger.info({ job: 'telegram.bell-cleanup', removed }, 'колокольчик убран');
     if (failed.length) {
-      throw new Error(`telegram.bell-cleanup: не убраны организации: ${failed.length}`);
+      throw new Error(`telegram.bell-cleanup: не убраны организации: ${failed.length}`, {
+        cause: firstError,
+      });
     }
     return removed;
   },

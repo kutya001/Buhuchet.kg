@@ -74,7 +74,7 @@ const NETWORK_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE
  * Ошибка, которую прислала база на исправном соединении (ERROR: предел запроса или блокировки, нет
  * таблицы), и ошибка в коде — нет. Drizzle оборачивает ошибку postgres.js: она в `cause`.
  */
-function needsNewConnection(err: unknown): boolean {
+export function needsNewConnection(err: unknown): boolean {
   let e = err;
   for (let depth = 0; depth < 5 && e && typeof e === 'object'; depth += 1) {
     if (e instanceof CheckTimeoutError) return true;
@@ -83,6 +83,37 @@ function needsNewConnection(err: unknown): boolean {
       return true;
     }
     if (severity === 'FATAL' || severity === 'PANIC') return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** Пределы сверки на стороне базы (`SERVER_LIMIT_MS`): запрос, ожидание блокировки, простой транзакции. */
+const SERVER_LIMIT_CODES = new Set(['57014', '55P03', '25P03']);
+
+/**
+ * Ошибки сверки словаря без словаря в памяти, по которым видно, что база не отвечает (доработки 19.12.2026, П3):
+ * простой запрос отметки не уложился в предел сайта или базы, соединение оборвалось. Запуск задач по ним
+ * отличает сбой базы от ошибки самой задачи (`isDbUnavailable` в jobs/db-outage.ts).
+ */
+const silentChecks = new WeakSet<object>();
+
+function dbSilent(err: unknown): boolean {
+  if (needsNewConnection(err)) return true;
+  let e = err;
+  for (let depth = 0; depth < 5 && e && typeof e === 'object'; depth += 1) {
+    const { code } = e as { code?: unknown };
+    if (typeof code === 'string' && SERVER_LIMIT_CODES.has(code)) return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** Ошибка (или её причина) — сверка словаря, на которую база не ответила. */
+export function textsCheckSilent(err: unknown): boolean {
+  let e = err;
+  for (let depth = 0; depth < 6 && e && typeof e === 'object'; depth += 1) {
+    if (silentChecks.has(e)) return true;
     e = (e as { cause?: unknown }).cause;
   }
   return false;
@@ -181,7 +212,10 @@ export function uiDictionary(deps: TextDeps): LoadDictionary {
       .catch((err: unknown) => {
         if (needsNewConnection(err)) deps.textsConnection?.renew(db);
         const last = cache.get(lang);
-        if (!last) throw err;
+        if (!last) {
+          if (err && typeof err === 'object' && dbSilent(err)) silentChecks.add(err);
+          throw err;
+        }
         pausedUntil.set(lang, Date.now() + FAILED_CHECK_PAUSE_MS);
         deps.logger?.warn(
           { err },

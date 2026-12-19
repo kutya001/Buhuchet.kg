@@ -1,12 +1,14 @@
 import { createFakeTelegram, fixedClock, type ErrorReporter } from '@buhuchet/adapters';
 import { finishJobRun, schema } from '@buhuchet/db';
 import { createTestDatabase, databaseAvailable, type TestDatabase } from '@buhuchet/db/testing';
+import { UI_TEXTS } from '@buhuchet/domain';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiDeps, Job } from '../deps';
 import { STAND_MARK } from '../modules/leads/leads';
 import { createTestDeps } from '../testing';
 import { ALERT_STAND_MARK } from './alerts';
+import { DB_OUTAGE_JOB } from './db-outage';
 import { telegramWebhookJob } from './registry';
 import { overdueSlot, RUN_ERROR_MAX, runDueJobs } from './runner';
 
@@ -330,6 +332,130 @@ describe.skipIf(!databaseAvailable())('задачи по расписанию: �
     expect(run).toHaveBeenCalledTimes(1);
     expect(capture).toHaveBeenCalledWith(expect.any(Error), { watch: 'hung' });
     expect(capture).toHaveBeenCalledWith(expect.any(Error), { watch: 'missed' });
+  });
+
+  /** Ошибка задачи при сбое базы: сводка задачи, причина — ошибка postgres.js под drizzle. */
+  const dbDown = () =>
+    new Error('организаций с ошибкой: 1', {
+      cause: Object.assign(new Error('Failed query'), {
+        cause: Object.assign(new Error('write CONNECTION_CLOSED'), { code: 'CONNECTION_CLOSED' }),
+      }),
+    });
+
+  it('сбой базы (П3): сообщений задач нет, одно «база не отвечает» и одно «снова отвечает»', async () => {
+    let down = true;
+    const jobs: Job[] = ['telegram.reminders', 'test.minute'].map((name) => ({
+      name,
+      cron: '* * * * *',
+      lookbackMinutes: 1,
+      run: async () => {
+        if (down) throw dbDown();
+      },
+    }));
+    const { tick } = setup(jobs, '2026-10-18T03:00:00Z');
+    for (const m of ['00', '01']) await tick(`2026-10-18T03:${m}:00Z`);
+    expect(await alerts()).toEqual([]);
+    for (const m of ['02', '03', '04', '05']) await tick(`2026-10-18T03:${m}:00Z`);
+    expect((await alerts()).map((a) => a.text)).toEqual([UI_TEXTS['alert.db_down'].ru]);
+    // Ошибка попытки — в журнале запусков; неудачи подряд задач от сбоя базы не растут.
+    expect((await runs('test.minute')).every((r) => r.ok === false)).toBe(true);
+    const states = await t.admin.db.select().from(schema.schedulerJobs);
+    expect(Object.fromEntries(states.map((s) => [s.job, [s.fails, s.alert]]))).toEqual({
+      'telegram.reminders': [0, null],
+      'test.minute': [0, null],
+      [DB_OUTAGE_JOB]: [6, 'failing'],
+    });
+
+    down = false;
+    await tick('2026-10-18T03:06:00Z');
+    await tick('2026-10-18T03:07:00Z');
+    expect((await alerts()).map((a) => a.text)).toEqual([
+      UI_TEXTS['alert.db_down'].ru,
+      UI_TEXTS['alert.db_up'].ru,
+    ]);
+    const [outage] = await t.admin.db
+      .select()
+      .from(schema.schedulerJobs)
+      .where(eq(schema.schedulerJobs.job, DB_OUTAGE_JOB));
+    expect(outage).toMatchObject({ fails: 0, alert: null });
+
+    // Новый сбой — новое сообщение (ключ — конец прошлого сбоя).
+    down = true;
+    for (const m of ['08', '09', '10']) await tick(`2026-10-18T03:${m}:00Z`);
+    expect(await alerts()).toHaveLength(3);
+  });
+
+  it('сбой базы короче трёх запусков — без сообщений; ошибка не базы — сообщение задачи, как раньше', async () => {
+    let fail: (() => Error) | null = dbDown;
+    const job: Job = {
+      name: 'telegram.reminders',
+      cron: '* * * * *',
+      lookbackMinutes: 1,
+      run: async () => {
+        if (fail) throw fail();
+      },
+    };
+    const { tick } = setup([job], '2026-10-18T03:00:00Z');
+    for (const m of ['00', '01']) await tick(`2026-10-18T03:${m}:00Z`);
+    fail = null;
+    await tick('2026-10-18T03:02:00Z');
+    expect(await alerts()).toEqual([]);
+    const outage = async () =>
+      (await t.admin.db.select().from(schema.schedulerJobs)).find((s) => s.job === DB_OUTAGE_JOB);
+    expect(await outage()).toMatchObject({ fails: 0, alert: null });
+
+    // Предел долгого запроса самой задачи — ошибка задачи, а не сбой базы.
+    fail = () =>
+      new Error('Failed query', {
+        cause: Object.assign(new Error('canceling statement due to statement timeout'), {
+          severity: 'ERROR',
+          code: '57014',
+        }),
+      });
+    for (const m of ['03', '04', '05']) await tick(`2026-10-18T03:${m}:00Z`);
+    expect((await alerts()).map((a) => a.text)).toEqual([
+      expect.stringContaining(
+        '«Напоминания в Telegram» не выполняется, неудачных попыток подряд: 3',
+      ),
+    ]);
+    expect(await outage()).toMatchObject({ fails: 0 });
+  });
+
+  it('база не дала занять слот одной задаче — остальные задачи запуска выполняются', async () => {
+    const first = vi.fn(async () => {});
+    const second = vi.fn(async () => {});
+    const jobs: Job[] = [
+      { name: 'test.a', cron: '* * * * *', lookbackMinutes: 1, run: first },
+      { name: 'test.b', cron: '* * * * *', lookbackMinutes: 1, run: second },
+    ];
+    const { tick, deps } = setup(jobs, '2026-10-18T03:00:00Z');
+    const base = deps.db;
+    let failInsert = true;
+    deps.db = new Proxy(base, {
+      get(target, prop, receiver) {
+        // Первая запись запуска — занятие слота первой задачи.
+        if (prop === 'insert' && failInsert) {
+          return () => {
+            failInsert = false;
+            throw Object.assign(new Error('write CONNECTION_CLOSED'), {
+              code: 'CONNECTION_CLOSED',
+            });
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    const result = await tick('2026-10-18T03:00:00Z');
+    expect(result.ran).toEqual([{ job: 'test.b', slot: '2026-10-18T03:00:00.000Z', ok: true }]);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(await runs('test.a')).toEqual([]);
+    // Следующий запуск — своим слотом, обе задачи.
+    expect((await tick('2026-10-18T03:01:00Z')).ran.map((r) => r.job)).toEqual([
+      'test.a',
+      'test.b',
+    ]);
+    expect(await alerts()).toEqual([]);
   });
 
   describe('вебхук бота', () => {

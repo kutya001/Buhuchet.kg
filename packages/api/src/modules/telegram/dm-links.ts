@@ -218,6 +218,8 @@ export function dmLinkExpiryJob(baseUrl: string): Job {
       const nc = await dmLinkNoticeContext(ctx, baseUrl);
       const today = bishkekDate(slot);
       const failed: string[] = [];
+      // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+      let firstError: unknown;
       let done = 0;
       for (const orgId of await orgIds(ctx.db)) {
         try {
@@ -243,11 +245,14 @@ export function dmLinkExpiryJob(baseUrl: string): Job {
           });
         } catch (err) {
           failed.push(orgId);
+          firstError ??= err;
           ctx.logger.error({ job: 'dm.link-expiry', orgId, err }, 'организация не обработана');
         }
       }
       if (failed.length) {
-        throw new Error(`dm.link-expiry: не обработаны организации: ${failed.length}`);
+        throw new Error(`dm.link-expiry: не обработаны организации: ${failed.length}`, {
+          cause: firstError,
+        });
       }
       return done;
     },
