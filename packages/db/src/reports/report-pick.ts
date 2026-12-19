@@ -19,7 +19,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '../client';
-import { contractorGkedDicts } from '../contractors/contractors';
+import { contractorGkedDicts, type ContractorRecord } from '../contractors/contractors';
 import { gkedIndexOf } from '../platform-dicts/gked';
 import { writeHistory } from '../history';
 import {
@@ -108,6 +108,24 @@ export interface PickFields {
   enRates: readonly AssignmentEnRate[];
   /** Строки ЕНС действующего назначения единого налога (для ЕНД при нулевой ставке). */
   singleTax: readonly AssignmentEnRate[];
+}
+
+/** Поля сохранённого контрагента для подбора; `singleTax` — строки ЕНС действующего назначения. */
+export function pickFieldsOf(r: ContractorRecord, singleTax: PickFields['singleTax']): PickFields {
+  return {
+    formCode: r.form.code,
+    regimeCode: r.regime?.code ?? null,
+    regime2Code: r.regime2?.code ?? null,
+    gked: r.gked?.code ?? null,
+    gkedExtra: r.gkedExtra.map((x) => x.code),
+    taxOfficeCode: r.taxOffice?.code ?? null,
+    address: r.registration.address ?? '',
+    bizSize: r.bizSize,
+    benefits: r.benefits.map((b) => ({ code: b.code, validFrom: b.validFrom, validTo: b.validTo })),
+    bases: r.bases.map((b) => b.code),
+    enRates: singleTax,
+    singleTax,
+  };
 }
 
 /**

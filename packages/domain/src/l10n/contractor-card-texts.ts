@@ -33,6 +33,8 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.plate.no_gked': { ru: 'Без ГКЭД', section: L },
   'cp.plate.no_gked_sub': { ru: 'укажите вид деятельности', section: L },
   'cp.plate.no_gked_ok': { ru: 'у всех указан', section: L },
+  'cp.plate.regime_warn': { ru: 'Режим не подходит', section: L },
+  'cp.plate.regime_warn_sub': { ru: 'импортёру или экспортёру', section: L },
   'cp.plate.socfund': { ru: 'Тариф под вопросом', section: L },
   'cp.plate.socfund_sub': {
     ru: 'Соцфонд: не определён или выбран вопреки условиям',

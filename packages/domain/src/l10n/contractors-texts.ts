@@ -21,6 +21,18 @@ export const CONTRACTORS_TEXTS = {
   'cp.col.gked_extra': { ru: 'Дополнительные ГКЭД', section: S },
   'cp.col.gked_set': { ru: 'ГКЭД указан', section: S },
   'cp.col.socfund': { ru: 'Тариф Соцфонда', section: S },
+  // Доработки 19.12.2026, П10 (прототип v211 regWarn): режим не подходит импортёру или экспортёру.
+  'cp.col.regime_warn': { ru: 'Режим не подходит импортёру или экспортёру', section: S },
+  'cp.rwarn.text': {
+    ru: 'Режим «{regime}» не подходит {who} ({art} НК). Проверьте режим или основание',
+    section: S,
+  },
+  'cp.rwarn.who.import': { ru: 'импортёру', section: S },
+  'cp.rwarn.who.export': { ru: 'экспортёру', section: S },
+  'cp.rwarn.en': { ru: '{regime} {pct} %', section: S },
+  'cp.rwarn.art.patent': { ru: 'ст. 416 ч. 4 п. 2', section: S },
+  'cp.rwarn.art.en': { ru: 'ст. 423 ч. 1 п. 1 «а» и ч. 8', section: S },
+  'cp.rwarn.art.zone': { ru: 'ст. 457 ч. 2', section: S },
   'cp.col.socfund_ask': { ru: 'Тариф под вопросом', section: S },
   'cp.col.tax_office': { ru: 'Налоговый орган', section: S },
   'cp.col.kind': { ru: 'Тип обслуживания', section: S },

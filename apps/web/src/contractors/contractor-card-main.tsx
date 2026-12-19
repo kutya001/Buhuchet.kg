@@ -455,6 +455,17 @@ function mainItems(
               <Faint>{t('cp.card.regime2')}</Faint> {regimeName(c.regime2)}
             </>
           ) : null}
+          {/* Режим не подходит импортёру или экспортёру (доработки 19.12.2026, П10; прототип v211 `rw-pill`). */}
+          {c.regimeWarning ? (
+            <span
+              data-testid="cp-regime-warn"
+              title={c.regimeWarning}
+              className="ml-1.5 inline-flex items-start gap-[5px] rounded-full bg-warn-bg py-0 pr-[7px] pl-[6px] text-left align-middle text-[11px] leading-[1.35] font-semibold text-warn-label"
+            >
+              <Icon name="alert" size="sm" className="mt-px" />
+              {c.regimeWarning}
+            </span>
+          ) : null}
         </>
       ) : (
         <span className="inline-flex flex-wrap items-center gap-1">

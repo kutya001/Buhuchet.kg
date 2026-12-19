@@ -8,7 +8,9 @@ import {
   listContractorsPage,
   listContractorValues,
   orgMenuSettings,
+  regimeWarningSubjects,
   servicePeriodsOf,
+  singleTaxRateRows,
   withOrgContext,
   type ContractorListOptions,
   type ContractorRow,
@@ -18,6 +20,7 @@ import {
   hasPermission,
   plannedPause,
   plannedResume,
+  regimeWarning,
   scopeOf,
   type ListQuery,
 } from '@buhuchet/domain';
@@ -41,7 +44,7 @@ import { orgContextOf, requirePermission } from '../../middleware/access';
 import { kpiScopeOf } from '../kpi/common';
 import { finScopeOf } from '../money/common';
 import { serverTexts } from '../l10n/texts';
-import { error, feeVisible, scopeSqlOf, subjectOf, todayOf } from './common';
+import { error, feeVisible, scopeSqlOf, subjectOf, todayOf, translateOf } from './common';
 
 const noView = { description: 'Нет права «Просматривать контрагентов»', content: error };
 
@@ -73,6 +76,25 @@ async function kpiMissingIds(deps: ApiDeps, c: Context<AppEnv>, tx: Tx): Promise
   return [...new Set(rows.map((r) => r.contractorId))];
 }
 
+/**
+ * «Режим не подходит импортёру или экспортёру» (доработки 19.12.2026, П10; прототип v211 regWarn): текст
+ * предупреждения по контрагентам в области сотрудника — для столбца, плашки и подсказки у режима.
+ */
+async function regimeWarnings(deps: ApiDeps, c: Context<AppEnv>, tx: Tx) {
+  const rows = await regimeWarningSubjects(tx, {
+    scope: scopeSqlOf(subjectOf(c)),
+    today: todayOf(deps),
+  });
+  if (rows.length === 0) return new Map<string, string>();
+  const [rates, t] = await Promise.all([singleTaxRateRows(tx), translateOf(deps)]);
+  return new Map(
+    rows.flatMap((r) => {
+      const w = regimeWarning(r, rates, t);
+      return w ? [[r.id, w.text] as const] : [];
+    }),
+  );
+}
+
 /** Условия списка того, кто смотрит: область, вкладка, плата за обслуживание. */
 async function listOptions(
   deps: ApiDeps,
@@ -80,8 +102,10 @@ async function listOptions(
   tx: Tx,
   tab: ContractorListOptions['tab'],
   kpi = false,
+  warnings?: ReadonlyMap<string, string>,
 ): Promise<ContractorListOptions> {
   const subject = subjectOf(c);
+  const warned = warnings ?? (await regimeWarnings(deps, c, tx));
   return {
     t: await serverTexts(deps),
     today: todayOf(deps),
@@ -91,6 +115,7 @@ async function listOptions(
     employeeId: subject.employeeId,
     kpiMissing: kpi ? await kpiMissingIds(deps, c, tx) : null,
     free: await freeVisible(c, tx, subject),
+    regimeWarn: [...warned.keys()],
   };
 }
 
@@ -141,9 +166,15 @@ async function rowServices(
 }
 
 /** Строка списка для ответа API: моменты — строкой ISO, ставка и долг — только тому, кто видит плату. */
-function rowBody(r: ContractorRow, fee: boolean, service: RowService): ContractorRowBody {
+function rowBody(
+  r: ContractorRow,
+  fee: boolean,
+  service: RowService,
+  warning: string | undefined,
+): ContractorRowBody {
   return {
     ...r,
+    regimeWarning: warning ?? null,
     tariff: fee ? r.tariff : null,
     feeDebt: fee ? r.feeDebt : null,
     feeSoon: fee ? r.feeSoon : null,
@@ -189,14 +220,19 @@ export function listContractorsHandler(
   return async (c) => {
     const params = c.req.valid('query');
     const query = listQueryOf(params);
-    const { page, fee, services } = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
-      const o = await listOptions(deps, c, tx, params.tab, needsKpi(query));
-      const page = await listContractorsPage(tx, query, o);
-      return { page, fee: o.fee, services: await rowServices(tx, page.rows, o.today) };
-    });
+    const { page, fee, services, warnings } = await withOrgContext(
+      deps.db,
+      orgContextOf(c),
+      async (tx) => {
+        const warnings = await regimeWarnings(deps, c, tx);
+        const o = await listOptions(deps, c, tx, params.tab, needsKpi(query), warnings);
+        const page = await listContractorsPage(tx, query, o);
+        return { page, fee: o.fee, services: await rowServices(tx, page.rows, o.today), warnings };
+      },
+    );
     return c.json(
       {
-        items: page.rows.map((r) => rowBody(r, fee, services.get(r.id)!)),
+        items: page.rows.map((r) => rowBody(r, fee, services.get(r.id)!, warnings.get(r.id))),
         total: page.total,
         page: page.page,
         size: page.size,
