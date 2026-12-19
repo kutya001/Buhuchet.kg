@@ -251,6 +251,17 @@ function offRepSuffix(t: Translate, off: NonNullable<CpParamValues['off']>): str
   return off.drop ? t('cp.params.off.del_txt') : '';
 }
 
+/**
+ * Число отчётов у строки контрагента (доработки 19.12.2026, П1; прототип v209 `cpFeeDefs.off.txt` и `feeOffSplit`):
+ * «, удалится отчётов: 2, «Не требуется»: 1»; нулевые части не пишутся.
+ */
+function offSplitSuffix(t: Translate, split: { drop: number; na: number }): string {
+  return (
+    (split.drop ? t('cp.params.row.off_del', { n: split.drop }) : '') +
+    (split.na ? t('cp.params.row.off_na', { n: split.na }) : '')
+  );
+}
+
 /** Есть ли в окне поле «Причина» (прототип: `act.some(d => d.why)`). */
 export const reasonShown = (draft: ParamsDraft, open: readonly CpParam[]) =>
   open.some((p) => WHY_PARAMS.includes(p) && draft[p]);
@@ -382,7 +393,7 @@ export function rowLines(
         'off',
         t(values.off.on ? 'cp.params.row.off_on' : 'cp.params.row.off_off', {
           month: monthLabel(values.off.month),
-        }) + offRepSuffix(t, values.off),
+        }) + (row.off ? offSplitSuffix(t, row.off) : offRepSuffix(t, values.off)),
       ),
     );
   if (has('own') && values.own)

@@ -1084,6 +1084,8 @@ export const contractorPayJob: Job = {
   lookbackMinutes: 60,
   async run(ctx, slot) {
     const failed: string[] = [];
+    // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+    let firstError: unknown;
     let sent = 0;
     let orgs = 0;
     const t = await translateOf(ctx);
@@ -1110,6 +1112,7 @@ export const contractorPayJob: Job = {
         }
       } catch (err) {
         failed.push(orgId);
+        firstError ??= err;
         ctx.logger.error(
           { job: 'contractor-page.telegram-pay', orgId, err },
           '«К оплате» контрагентам организации не отправлено',
@@ -1120,7 +1123,9 @@ export const contractorPayJob: Job = {
       ctx.logger.info({ job: 'contractor-page.telegram-pay', orgs, sent }, '«К оплате» отправлено');
     }
     if (failed.length) {
-      throw new Error(`contractor-page.telegram-pay: не отправлено организаций: ${failed.length}`);
+      throw new Error(`contractor-page.telegram-pay: не отправлено организаций: ${failed.length}`, {
+        cause: firstError,
+      });
     }
   },
 };

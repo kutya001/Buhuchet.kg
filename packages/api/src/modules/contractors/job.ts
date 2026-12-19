@@ -23,6 +23,8 @@ export const syncServiceStatusesJob: Job = {
     };
     const texts = serviceTextsOf((key) => dict[key] ?? key);
     const failed: string[] = [];
+    // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+    let firstError: unknown;
     let changed = 0;
     for (const orgId of await orgIds(ctx.db)) {
       try {
@@ -32,6 +34,7 @@ export const syncServiceStatusesJob: Job = {
         changed += r.paused + r.resumed;
       } catch (err) {
         failed.push(orgId);
+        firstError ??= err;
         ctx.logger.error(
           { job: 'contractors.sync-service-status', orgId, err },
           'статусы обслуживания организации не сверены',
@@ -43,7 +46,9 @@ export const syncServiceStatusesJob: Job = {
       'статусы обслуживания сверены',
     );
     if (failed.length) {
-      throw new Error(`contractors.sync-service-status: не сверены организации: ${failed.length}`);
+      throw new Error(`contractors.sync-service-status: не сверены организации: ${failed.length}`, {
+        cause: firstError,
+      });
     }
     // Сколько статусов сменилось — в Админку → «Запуски», столбец «Что сделано».
     return changed;

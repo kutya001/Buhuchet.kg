@@ -194,6 +194,8 @@ export const taskSeriesJob: Job = {
   async run(ctx) {
     const today = bishkekDate(ctx.clock.now());
     const failed: string[] = [];
+    // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+    let firstError: unknown;
     let made = 0;
     for (const orgId of await orgIds(ctx.db)) {
       try {
@@ -202,12 +204,15 @@ export const taskSeriesJob: Job = {
         );
       } catch (err) {
         failed.push(orgId);
+        firstError ??= err;
         ctx.logger.error({ job: 'tasks.series', orgId, err }, 'повторы организации не обработаны');
       }
     }
     if (made) ctx.logger.info({ job: 'tasks.series', today, made }, 'задачи по повтору');
     if (failed.length) {
-      throw new Error(`tasks.series: не обработаны повторы организаций: ${failed.length}`);
+      throw new Error(`tasks.series: не обработаны повторы организаций: ${failed.length}`, {
+        cause: firstError,
+      });
     }
     // Сколько задач поставлено — в Админку → «Запуски», столбец «Что сделано».
     return made;
@@ -305,6 +310,8 @@ export function taskSeriesNotifyJob(baseUrl: string): Job {
       const deps = jobDeps(ctx, baseUrl);
       const now = ctx.clock.now();
       const failed: string[] = [];
+      // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
+      let firstError: unknown;
       let sent = 0;
       // Только тем, у кого были события повторов и час напоминаний уже наступил (аудит 06.12.2026, Н-51).
       const due = await dueOrgIds(
@@ -323,6 +330,7 @@ export function taskSeriesNotifyJob(baseUrl: string): Job {
           if (queued?.length) await flushEvents(ctx, orgId, queued);
         } catch (err) {
           failed.push(orgId);
+          firstError ??= err;
           ctx.logger.error(
             { job: 'tasks.series-notify', orgId, err },
             'сообщения о повторах не собраны',
@@ -330,7 +338,9 @@ export function taskSeriesNotifyJob(baseUrl: string): Job {
         }
       }
       if (failed.length) {
-        throw new Error(`tasks.series-notify: не собраны сообщения организаций: ${failed.length}`);
+        throw new Error(`tasks.series-notify: не собраны сообщения организаций: ${failed.length}`, {
+          cause: firstError,
+        });
       }
       return sent;
     },

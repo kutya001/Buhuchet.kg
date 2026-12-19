@@ -275,10 +275,11 @@ function plan(
 }
 
 /** Отчёт контрагента глазами правил обслуживания (последние версии, не сданные и «Не требуется»). */
-async function lockServiceReports(tx: Tx, contractorId: string) {
-  return tx
+async function lockServiceReports(tx: Tx, contractorId: string | readonly string[], lock = true) {
+  const query = tx
     .select({
       id: reports.id,
+      contractorId: reports.contractorId,
       status: reports.status,
       period: reports.period,
       periodStart: reports.periodStart,
@@ -293,13 +294,94 @@ async function lockServiceReports(tx: Tx, contractorId: string) {
     .from(reports)
     .where(
       and(
-        eq(reports.contractorId, contractorId),
+        typeof contractorId === 'string'
+          ? eq(reports.contractorId, contractorId)
+          : inArray(reports.contractorId, [...contractorId]),
         eq(reports.superseded, false),
         inArray(reports.status, ['todo', 'in_progress', 'needs_fix', 'not_required']),
       ),
     )
-    .orderBy(reports.periodStart, reports.id)
-    .for('update', { of: [reports] });
+    .orderBy(reports.periodStart, reports.id);
+  return lock ? query.for('update', { of: [reports] }) : query;
+}
+
+type ServiceReportRow = Awaited<ReturnType<typeof lockServiceReports>>[number];
+
+/**
+ * Какие отчёты задевает правка месяцев без обслуживания: `off` — станут «Не требуется» (или удалятся), `on` —
+ * вернутся к сдаче; у каждого — первый месяц правки, который его задевает.
+ */
+function feeOffHits(
+  rows: readonly ServiceReportRow[],
+  list: readonly { month: YearMonth; on: boolean }[],
+  periods: Parameters<typeof reportAfterFeeOff>[3],
+) {
+  type Hit = { r: ServiceReportRow; month: YearMonth };
+  const off: Hit[] = [];
+  const on: Hit[] = [];
+  for (const r of rows) {
+    const report = {
+      month: r.periodStart.slice(0, 7),
+      last: periodEnd({ period: r.period, start: r.periodStart, event: r.eventDate }).slice(0, 7),
+      status: OPEN_REPORT_STATUSES.has(r.status)
+        ? ('open' as const)
+        : r.status === 'not_required'
+          ? ('not_required' as const)
+          : ('other' as const),
+      submitted: r.submittedOn !== null,
+      byService: r.byService,
+      assigned: r.assigned,
+    };
+    // Первый месяц правки, который задевает отчёт: причина «<месяц> без обслуживания» — с ним.
+    for (const ch of list) {
+      const next = reportAfterFeeOff(report, ch.month, ch.on, periods);
+      if (next === 'not_required') off.push({ r, month: ch.month });
+      else if (next === 'to_submit') on.push({ r, month: ch.month });
+      if (next) break;
+    }
+  }
+  return { off, on };
+}
+
+/**
+ * Строки контрагентов массового «Месяц без обслуживания» (доработки 19.12.2026, П1, долг docs/deviations.md п. О-191;
+ * прототип v209 `cpFeeDefs.off.txt` и `feeOffSplit`): сколько отчётов месяца у каждого удалится и сколько получат
+ * «Не требуется». Те же отчёты и то же правило удаления, что у `applyFeeOffToReports` при «Применить», но без
+ * блокировки и записи — только счёт; в момент «Применить» удаление проверяется заново. Запросы — на всех
+ * контрагентов шага проверки сразу, а не по строке.
+ */
+export async function feeOffReportSplits(
+  tx: Tx,
+  contractorIds: readonly string[],
+  month: YearMonth,
+  drop: boolean,
+): Promise<Map<string, { drop: number; na: number }>> {
+  const out = new Map<string, { drop: number; na: number }>();
+  if (!contractorIds.length) return out;
+  const periodsOf = await reportPeriodsOf(tx, contractorIds);
+  const byContractor = new Map<string, ServiceReportRow[]>();
+  for (const row of await lockServiceReports(tx, contractorIds, false)) {
+    const list = byContractor.get(row.contractorId) ?? [];
+    list.push(row);
+    byContractor.set(row.contractorId, list);
+  }
+  const hits = new Map<string, string[]>();
+  for (const id of contractorIds) {
+    // Отметки месяца ещё нет: периоды обслуживания — уже без него, как после записи отметки при «Применить».
+    const periods = periodsWithoutOff(periodsOf.get(id) ?? [], [month]);
+    hits.set(
+      id,
+      feeOffHits(byContractor.get(id) ?? [], [{ month, on: true }], periods).off.map((x) => x.r.id),
+    );
+  }
+  const canDrop = drop
+    ? await droppableReportIds(tx, [...hits.values()].flat())
+    : new Set<string>();
+  for (const [id, ids] of hits) {
+    const dropped = ids.filter((x) => canDrop.has(x)).length;
+    out.set(id, { drop: dropped, na: ids.length - dropped });
+  }
+  return out;
 }
 
 /** Сменить статус отчётов системой с записью «Истории статусов». */
@@ -429,30 +511,7 @@ export async function applyFeeOffToReports(
   if (list.length === 0) return { notRequired: 0, restored: 0, offIds: [], deletedIds: [] };
   const periods = (await reportPeriodsOf(tx, [contractorId])).get(contractorId) ?? [];
   const rows = await lockServiceReports(tx, contractorId);
-  type Hit = { r: (typeof rows)[number]; month: YearMonth };
-  const off: Hit[] = [];
-  const on: Hit[] = [];
-  for (const r of rows) {
-    const report = {
-      month: r.periodStart.slice(0, 7),
-      last: periodEnd({ period: r.period, start: r.periodStart, event: r.eventDate }).slice(0, 7),
-      status: OPEN_REPORT_STATUSES.has(r.status)
-        ? ('open' as const)
-        : r.status === 'not_required'
-          ? ('not_required' as const)
-          : ('other' as const),
-      submitted: r.submittedOn !== null,
-      byService: r.byService,
-      assigned: r.assigned,
-    };
-    // Первый месяц правки, который задевает отчёт: причина «<месяц> без обслуживания» — с ним.
-    for (const ch of list) {
-      const next = reportAfterFeeOff(report, ch.month, ch.on, periods);
-      if (next === 'not_required') off.push({ r, month: ch.month });
-      else if (next === 'to_submit') on.push({ r, month: ch.month });
-      if (next) break;
-    }
-  }
+  const { off, on } = feeOffHits(rows, list, periods);
   const reason = (text: string, month: YearMonth) => formatText(text, { month: monthLabel(month) });
   // Удаление проверяется в момент сохранения (строки уже взяты FOR UPDATE): с движением — «Не требуется».
   const canDrop = await droppableReportIds(

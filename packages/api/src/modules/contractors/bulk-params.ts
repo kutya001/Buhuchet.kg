@@ -5,12 +5,14 @@ import {
   bulkParamContractors,
   employeeActive,
   FeeRefusedError,
+  feeOffReportSplits,
   orgMenuSettings,
   releaseRateLimit,
   takeRateLimit,
   withOrgContext,
   type BulkParamContractor,
   type RateLimit,
+  type Tx,
 } from '@buhuchet/db';
 import {
   CONTRACTOR_MESSAGES,
@@ -234,7 +236,12 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
             }
             return out;
           }),
-          ...feeSummary(cs, ids, plan, values, today, feeSeen),
+          ...(await withOffSplit(
+            tx,
+            feeSummary(cs, ids, plan, values, today, feeSeen),
+            cs,
+            values,
+          )),
         };
         const seen = planCheck(preview);
         // Данные изменились после шага проверки — ничего не пишем, шаг заново (ТЗ 10.12.2026, блок 4, п. 3).
@@ -312,6 +319,34 @@ export const CONTRACTOR_TEXTS = {
   start_future: 'Дата не может быть позже сегодняшней',
   start_year: 'Проверьте год',
 } as const;
+
+/**
+ * У строк «Месяц без обслуживания» — сколько отчётов месяца удалится и сколько получат «Не требуется» (доработки
+ * 19.12.2026, П1, долг docs/deviations.md п. О-191; прототип v209 `cpFeeDefs.off.txt`): только при отметке месяца с
+ * галочкой «Не создавать отчёты за этот месяц»; у разового контрагента отчёты месяца не трогаются — нули. Число — без
+ * названий отчётов: его видит каждый, кому доступен параметр (как «Не требуется: N» в окне одного контрагента).
+ */
+async function withOffSplit<T extends { rows: CpBulkParamsResult['rows'] }>(
+  tx: Tx,
+  summary: T,
+  cs: readonly BulkParamContractor[],
+  values: CpParamValues,
+): Promise<T> {
+  const off = values.off;
+  if (!off?.on || off.reports === false) return summary;
+  const oneOff = new Set(cs.filter((x) => x.fee?.oneOff).map((x) => x.id));
+  // Разовому контрагенту отметка месяца отчётов не трогает: у него 0 и 0.
+  const counted = summary.rows
+    .filter((row) => row.params.includes('off') && !oneOff.has(row.id))
+    .map((row) => row.id);
+  const splits = await feeOffReportSplits(tx, counted, off.month, off.drop === true);
+  return {
+    ...summary,
+    rows: summary.rows.map((row) =>
+      row.params.includes('off') ? { ...row, off: splits.get(row.id) ?? { drop: 0, na: 0 } } : row,
+    ),
+  };
+}
 
 /** Строк «По контрагентам» в ответе — не больше (прототип `rowsM.slice(0, 200)`). */
 export const CP_PARAMS_ROWS_MAX = 200;

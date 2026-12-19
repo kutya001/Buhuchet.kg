@@ -1,4 +1,5 @@
 import {
+  FILE_FOLDER_NAME_MAX,
   FILE_LINK_SOURCE_KINDS,
   FILE_ORIGINS,
   FILE_MAX_BYTES,
@@ -37,6 +38,61 @@ import { users } from './users';
 /** Состояние файла: загрузка начата, файл в хранилище и виден, удалён. */
 export const FILE_STATES = ['pending', 'ready', 'deleted'] as const;
 export type FileState = (typeof FILE_STATES)[number];
+
+/**
+ * Свои папки файлов организации (доработки 19.12.2026, П9; прототип v211 `organization.folders`): набор один
+ * на организацию — те же папки у каждого контрагента, в «Файловом менеджере» и на вкладке «Файлы» карточки.
+ * Основные папки («Отчёты», «Документы компании», … «Прочие») не хранятся: файл попадает в них сам, по
+ * источнику. Имя — до 60 знаков, без повторов внутри организации без учёта регистра; не больше 50 папок
+ * (предел проверяет API); порядок — по времени создания, вложенных папок нет. Удаление папки возвращает её
+ * файлы в основную папку: ключ `files.folder_id` — ON DELETE SET NULL (folder_id), в миграции 0203.
+ */
+export const fileFolders = pgTable(
+  'file_folders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .default(currentOrgId)
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .default(sql`app.current_user_id()`),
+    updatedBy: uuid('updated_by').references(() => users.id),
+    ...timestamps(),
+    version: recordVersion(),
+  },
+  (t) => [
+    unique('file_folders_id_org_unique').on(t.id, t.orgId),
+    uniqueIndex('file_folders_name_key').on(t.orgId, sql`lower(${t.name})`),
+    foreignKey({
+      name: 'file_folders_created_by_fk',
+      columns: [t.createdBy, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+    }).onDelete('restrict'),
+    // Имя без пробелов по краям: «Акты» и « Акты » — одна папка.
+    check(
+      'file_folders_name_check',
+      sql`${t.name} = btrim(${t.name}) and char_length(${t.name}) between 1 and ${sql.raw(String(FILE_FOLDER_NAME_MAX))}`,
+    ),
+    orgIsolation('file_folders_isolation', t.orgId),
+    // Папку заводят и меняют только от своего имени (как места учёта, 0202); правка — только названия (0203).
+    pgPolicy('file_folders_insert_guard', {
+      as: 'restrictive',
+      for: 'insert',
+      to: appRole,
+      withCheck: sql`${t.createdBy} = app.current_user_id()`,
+    }),
+    pgPolicy('file_folders_update_guard', {
+      as: 'restrictive',
+      for: 'update',
+      to: appRole,
+      using: sql`true`,
+      withCheck: sql`${t.updatedBy} = app.current_user_id()`,
+    }),
+  ],
+).enableRLS();
 
 /**
  * Файлы организации (ТЗ «Файловый менеджер»): договоры, отчёты, квитанции, платёжки — до 20 МБ. Сам файл
@@ -99,6 +155,12 @@ export const files = pgTable(
      * пусто — с компьютера, принят от контрагента или из Telegram. После «Заменить файл» — пусто.
      */
     origin: text('origin', { enum: FILE_ORIGINS }),
+    /**
+     * Своя папка файла (доработки 19.12.2026, П9); пусто — файл в основной папке по источнику. Ключ на пару
+     * (folder_id, org_id) с ON DELETE SET NULL (folder_id) — в миграции 0203: Drizzle не умеет SET NULL части
+     * ключа. Перенос в папку не меняет источник файла.
+     */
+    folderId: uuid('folder_id'),
     /** Кто загрузил — пользователь запроса (политика `files_insert_guard`). */
     createdBy: uuid('created_by')
       .notNull()
@@ -151,6 +213,9 @@ export const files = pgTable(
     index('files_contractor_idx')
       .on(t.orgId, t.contractorId)
       .where(sql`${t.contractorId} is not null`),
+    index('files_folder_idx')
+      .on(t.orgId, t.folderId)
+      .where(sql`${t.folderId} is not null`),
     index('files_pending_idx')
       .on(t.orgId, t.createdAt)
       .where(sql`${t.state} = 'pending'`),

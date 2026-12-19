@@ -7,6 +7,17 @@
 export const REPORT_PERIODS = ['M', 'Q', 'H', 'Y'] as const;
 export type ReportPeriod = (typeof REPORT_PERIODS)[number];
 
+/**
+ * Период «По сроку в днях» (доработки 19.12.2026, П6; прототип v211 `per: 'D'`): у видов с признаком «По
+ * сроку в днях» (патент, полис ИП) в назначении и у строк оплаты. Строка начинается в «Действует с» и
+ * длится `term_days` дней; периодичность самого вида остаётся календарной.
+ */
+export const TERM_PERIOD = 'D' as const;
+/** Периоды назначения и отчёта в базе: календарные и «По сроку в днях». */
+export const REPORT_ROW_PERIODS = [...REPORT_PERIODS, TERM_PERIOD] as const;
+/** Срок строки «По сроку в днях»: от 1 до 365 дней (15, 30, 90, 180, 365 или своё число). */
+export const TERM_DAYS_MAX = 365;
+
 /** «Что нужно сделать»: «Сдача», «Уплата», «Сдача + уплата». */
 export const REPORT_ACTS = ['sub', 'pay', 'both'] as const;
 export type ReportAct = (typeof REPORT_ACTS)[number];
