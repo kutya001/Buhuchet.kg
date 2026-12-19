@@ -77,6 +77,20 @@ export const fileFolders = pgTable(
       sql`${t.name} = btrim(${t.name}) and char_length(${t.name}) between 1 and ${sql.raw(String(FILE_FOLDER_NAME_MAX))}`,
     ),
     orgIsolation('file_folders_isolation', t.orgId),
+    // Папку заводят и меняют только от своего имени (как места учёта, 0202); правка — только названия (0203).
+    pgPolicy('file_folders_insert_guard', {
+      as: 'restrictive',
+      for: 'insert',
+      to: appRole,
+      withCheck: sql`${t.createdBy} = app.current_user_id()`,
+    }),
+    pgPolicy('file_folders_update_guard', {
+      as: 'restrictive',
+      for: 'update',
+      to: appRole,
+      using: sql`true`,
+      withCheck: sql`${t.updatedBy} = app.current_user_id()`,
+    }),
   ],
 ).enableRLS();
 

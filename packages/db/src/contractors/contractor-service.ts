@@ -275,10 +275,11 @@ function plan(
 }
 
 /** Отчёт контрагента глазами правил обслуживания (последние версии, не сданные и «Не требуется»). */
-async function lockServiceReports(tx: Tx, contractorId: string, lock = true) {
+async function lockServiceReports(tx: Tx, contractorId: string | readonly string[], lock = true) {
   const query = tx
     .select({
       id: reports.id,
+      contractorId: reports.contractorId,
       status: reports.status,
       period: reports.period,
       periodStart: reports.periodStart,
@@ -293,7 +294,9 @@ async function lockServiceReports(tx: Tx, contractorId: string, lock = true) {
     .from(reports)
     .where(
       and(
-        eq(reports.contractorId, contractorId),
+        typeof contractorId === 'string'
+          ? eq(reports.contractorId, contractorId)
+          : inArray(reports.contractorId, [...contractorId]),
         eq(reports.superseded, false),
         inArray(reports.status, ['todo', 'in_progress', 'needs_fix', 'not_required']),
       ),
@@ -341,27 +344,44 @@ function feeOffHits(
 }
 
 /**
- * Строка контрагента массового «Месяц без обслуживания» (доработки 19.12.2026, П1, долг docs/deviations.md п. О-191;
- * прототип v209 `cpFeeDefs.off.txt` и `feeOffSplit`): сколько отчётов месяца удалится и сколько получат «Не
- * требуется». Те же отчёты и то же правило удаления, что у `applyFeeOffToReports` при «Применить», но без
- * блокировки и записи — только счёт; в момент «Применить» удаление проверяется заново.
+ * Строки контрагентов массового «Месяц без обслуживания» (доработки 19.12.2026, П1, долг docs/deviations.md п. О-191;
+ * прототип v209 `cpFeeDefs.off.txt` и `feeOffSplit`): сколько отчётов месяца у каждого удалится и сколько получат
+ * «Не требуется». Те же отчёты и то же правило удаления, что у `applyFeeOffToReports` при «Применить», но без
+ * блокировки и записи — только счёт; в момент «Применить» удаление проверяется заново. Запросы — на всех
+ * контрагентов шага проверки сразу, а не по строке.
  */
-export async function feeOffReportSplit(
+export async function feeOffReportSplits(
   tx: Tx,
-  contractorId: string,
+  contractorIds: readonly string[],
   month: YearMonth,
   drop: boolean,
-): Promise<{ drop: number; na: number }> {
-  // Отметки месяца ещё нет: периоды обслуживания — уже без него, как после записи отметки при «Применить».
-  const periods = periodsWithoutOff(
-    (await reportPeriodsOf(tx, [contractorId])).get(contractorId) ?? [],
-    [month],
-  );
-  const rows = await lockServiceReports(tx, contractorId, false);
-  const ids = feeOffHits(rows, [{ month, on: true }], periods).off.map((x) => x.r.id);
-  if (!drop) return { drop: 0, na: ids.length };
-  const canDrop = await droppableReportIds(tx, ids);
-  return { drop: canDrop.size, na: ids.length - canDrop.size };
+): Promise<Map<string, { drop: number; na: number }>> {
+  const out = new Map<string, { drop: number; na: number }>();
+  if (!contractorIds.length) return out;
+  const periodsOf = await reportPeriodsOf(tx, contractorIds);
+  const byContractor = new Map<string, ServiceReportRow[]>();
+  for (const row of await lockServiceReports(tx, contractorIds, false)) {
+    const list = byContractor.get(row.contractorId) ?? [];
+    list.push(row);
+    byContractor.set(row.contractorId, list);
+  }
+  const hits = new Map<string, string[]>();
+  for (const id of contractorIds) {
+    // Отметки месяца ещё нет: периоды обслуживания — уже без него, как после записи отметки при «Применить».
+    const periods = periodsWithoutOff(periodsOf.get(id) ?? [], [month]);
+    hits.set(
+      id,
+      feeOffHits(byContractor.get(id) ?? [], [{ month, on: true }], periods).off.map((x) => x.r.id),
+    );
+  }
+  const canDrop = drop
+    ? await droppableReportIds(tx, [...hits.values()].flat())
+    : new Set<string>();
+  for (const [id, ids] of hits) {
+    const dropped = ids.filter((x) => canDrop.has(x)).length;
+    out.set(id, { drop: dropped, na: ids.length - dropped });
+  }
+  return out;
 }
 
 /** Сменить статус отчётов системой с записью «Истории статусов». */

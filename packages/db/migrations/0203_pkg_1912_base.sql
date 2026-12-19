@@ -10,10 +10,10 @@
 --      назначения `assignments.own_days` при периоде 'D', срок строки `reports.term_days`; у строки 'D'
 --      `period_start` — день «Действует с», не первое число месяца.
 -- Данные не меняются: новые столбцы пустые или с постоянным значением по умолчанию (только каталог). Проверки
--- assignments и reports пересоздаются и читают таблицы один раз (на рабочей базе пилота — тысячи строк, доли
--- секунды); lock_timeout — чужой долгой транзакции не ждём. Откат — новой миграцией: DROP TABLE file_folders,
--- DROP COLUMN folder_id, own_days, term_days, per_days, прежние проверки из 0202 и функции из 0043 — после того
--- как код перестанет их использовать.
+-- assignments и reports пересоздаются, каждая таблица читается один раз (на рабочей базе пилота — тысячи и
+-- десятки тысяч строк, доли секунды); lock_timeout — чужой долгой транзакции не ждём. Откат — новой миграцией:
+-- DROP TABLE file_folders, DROP COLUMN folder_id, own_days, term_days, per_days, прежние проверки из 0202 и
+-- функции из 0043 — после того как код перестанет их использовать.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 CREATE TABLE "file_folders" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
@@ -42,11 +42,18 @@ ALTER TABLE "file_folders" ADD CONSTRAINT "file_folders_created_by_fk" FOREIGN K
 CREATE UNIQUE INDEX "file_folders_name_key" ON "file_folders" USING btree ("org_id",lower("name"));--> statement-breakpoint
 CREATE INDEX "files_folder_idx" ON "files" USING btree ("org_id","folder_id") WHERE "files"."folder_id" is not null;--> statement-breakpoint
 ALTER TABLE "assignments" ADD CONSTRAINT "assignments_own_check" CHECK (("assignments"."own_period" is null and "assignments"."own_day" is null and "assignments"."own_month" is null and "assignments"."own_days" is null) or ("assignments"."own_period" in ('M', 'Q', 'H', 'Y') and "assignments"."own_day" between 1 and 31 and "assignments"."own_month" between case when "assignments"."own_period" = 'Y' then 1 else 0 end and 12 and "assignments"."own_days" is null) or ("assignments"."own_period" = 'D' and "assignments"."own_day" is null and "assignments"."own_month" is null and "assignments"."own_days" is not null and "assignments"."own_days" between 1 and 365));--> statement-breakpoint
-ALTER TABLE "reports" ADD CONSTRAINT "reports_term_check" CHECK (("reports"."period" = 'D') = ("reports"."term_days" is not null) and ("reports"."term_days" is null or "reports"."term_days" between 1 and 365));--> statement-breakpoint
-ALTER TABLE "reports" ADD CONSTRAINT "reports_period_check" CHECK ("reports"."period" in ('M', 'Q', 'H', 'Y', 'D'));--> statement-breakpoint
-ALTER TABLE "reports" ADD CONSTRAINT "reports_period_start_check" CHECK ("reports"."period_start" = date_trunc('month', "reports"."period_start")::date or "reports"."period" = 'D');--> statement-breakpoint
+-- Три проверки reports — одной командой: таблица читается один раз.
+ALTER TABLE "reports"
+  ADD CONSTRAINT "reports_term_check" CHECK (("reports"."period" = 'D') = ("reports"."term_days" is not null) and ("reports"."term_days" is null or "reports"."term_days" between 1 and 365)),
+  ADD CONSTRAINT "reports_period_check" CHECK ("reports"."period" in ('M', 'Q', 'H', 'Y', 'D')),
+  ADD CONSTRAINT "reports_period_start_check" CHECK ("reports"."period_start" = date_trunc('month', "reports"."period_start")::date or "reports"."period" = 'D');--> statement-breakpoint
 CREATE POLICY "file_folders_isolation" ON "file_folders" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("file_folders"."org_id" = app.current_org_id()) WITH CHECK ("file_folders"."org_id" = app.current_org_id());
 --> statement-breakpoint
+CREATE POLICY "file_folders_insert_guard" ON "file_folders" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("file_folders"."created_by" = app.current_user_id());--> statement-breakpoint
+CREATE POLICY "file_folders_update_guard" ON "file_folders" AS RESTRICTIVE FOR UPDATE TO "buhuchet_app" USING (true) WITH CHECK ("file_folders"."updated_by" = app.current_user_id());--> statement-breakpoint
+-- Папку правят только названием; организацию, автора и момент создания не переносят (как места учёта, 0202).
+REVOKE UPDATE ON TABLE public.file_folders FROM buhuchet_app;--> statement-breakpoint
+GRANT UPDATE (name, updated_by, updated_at, version) ON TABLE public.file_folders TO buhuchet_app;--> statement-breakpoint
 -- П9: своя папка — той же организации (Drizzle не умеет SET NULL части ключа, как `files_contractor_fk` в 0040).
 ALTER TABLE "files" ADD CONSTRAINT "files_folder_fk" FOREIGN KEY ("folder_id", "org_id")
   REFERENCES "public"."file_folders"("id", "org_id") ON DELETE SET NULL ("folder_id");--> statement-breakpoint

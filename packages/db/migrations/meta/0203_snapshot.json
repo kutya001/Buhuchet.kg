@@ -25863,6 +25863,25 @@
           ],
           "using": "\"file_folders\".\"org_id\" = app.current_org_id()",
           "withCheck": "\"file_folders\".\"org_id\" = app.current_org_id()"
+        },
+        "file_folders_insert_guard": {
+          "name": "file_folders_insert_guard",
+          "as": "RESTRICTIVE",
+          "for": "INSERT",
+          "to": [
+            "buhuchet_app"
+          ],
+          "withCheck": "\"file_folders\".\"created_by\" = app.current_user_id()"
+        },
+        "file_folders_update_guard": {
+          "name": "file_folders_update_guard",
+          "as": "RESTRICTIVE",
+          "for": "UPDATE",
+          "to": [
+            "buhuchet_app"
+          ],
+          "using": "true",
+          "withCheck": "\"file_folders\".\"updated_by\" = app.current_user_id()"
         }
       },
       "checkConstraints": {

@@ -5,7 +5,7 @@ import {
   bulkParamContractors,
   employeeActive,
   FeeRefusedError,
-  feeOffReportSplit,
+  feeOffReportSplits,
   orgMenuSettings,
   releaseRateLimit,
   takeRateLimit,
@@ -236,7 +236,12 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
             }
             return out;
           }),
-          ...(await withOffSplit(tx, feeSummary(cs, ids, plan, values, today, feeSeen), cs, values)),
+          ...(await withOffSplit(
+            tx,
+            feeSummary(cs, ids, plan, values, today, feeSeen),
+            cs,
+            values,
+          )),
         };
         const seen = planCheck(preview);
         // Данные изменились после шага проверки — ничего не пишем, шаг заново (ТЗ 10.12.2026, блок 4, п. 3).
@@ -329,19 +334,18 @@ async function withOffSplit<T extends { rows: CpBulkParamsResult['rows'] }>(
 ): Promise<T> {
   const off = values.off;
   if (!off?.on || off.reports === false) return summary;
-  const byId = new Map(cs.map((x) => [x.id, x]));
-  const rows: CpBulkParamsResult['rows'] = [];
-  for (const row of summary.rows) {
-    if (!row.params.includes('off')) {
-      rows.push(row);
-      continue;
-    }
-    const split = byId.get(row.id)?.fee?.oneOff
-      ? { drop: 0, na: 0 }
-      : await feeOffReportSplit(tx, row.id, off.month, off.drop === true);
-    rows.push({ ...row, off: split });
-  }
-  return { ...summary, rows };
+  const oneOff = new Set(cs.filter((x) => x.fee?.oneOff).map((x) => x.id));
+  // Разовому контрагенту отметка месяца отчётов не трогает: у него 0 и 0.
+  const counted = summary.rows
+    .filter((row) => row.params.includes('off') && !oneOff.has(row.id))
+    .map((row) => row.id);
+  const splits = await feeOffReportSplits(tx, counted, off.month, off.drop === true);
+  return {
+    ...summary,
+    rows: summary.rows.map((row) =>
+      row.params.includes('off') ? { ...row, off: splits.get(row.id) ?? { drop: 0, na: 0 } } : row,
+    ),
+  };
 }
 
 /** Строк «По контрагентам» в ответе — не больше (прототип `rowsM.slice(0, 200)`). */

@@ -48,8 +48,7 @@ describe.skipIf(!databaseAvailable())('Миграция 0203: основа до�
   const inB = <T>(fn: (tx: Tx) => Promise<T>) =>
     withOrgContext(db.app.db, { orgId: b.orgId, userId: b.ownerUserId }, fn);
   const asAdmin = <T>(fn: (tx: Tx) => Promise<T>) => withUserContext(db.app.db, adminId, fn);
-  const asPlain = <T>(fn: (tx: Tx) => Promise<T>) =>
-    withUserContext(db.app.db, a.ownerUserId, fn);
+  const asPlain = <T>(fn: (tx: Tx) => Promise<T>) => withUserContext(db.app.db, a.ownerUserId, fn);
   const call = async (tx: Tx, query: ReturnType<typeof sql>) => {
     const [row] = await tx.execute<{ v: number | null }>(query);
     return row?.v ?? null;
@@ -129,7 +128,9 @@ describe.skipIf(!databaseAvailable())('Миграция 0203: основа до�
       );
       expect(mine).toMatchObject({ orgId: a.orgId, createdBy: a.ownerUserId, version: 1 });
       await inB((tx) => tx.insert(fileFolders).values({ name: 'Акты сверки' }));
-      expect(await inA((tx) => tx.select().from(fileFolders))).toHaveLength(1);
+      expect(
+        await inA((tx) => tx.select().from(fileFolders).where(eq(fileFolders.name, 'Акты сверки'))),
+      ).toEqual([expect.objectContaining({ id: mine!.id })]);
       expect(
         await inB((tx) => tx.select().from(fileFolders).where(eq(fileFolders.id, mine!.id))),
       ).toEqual([]);
@@ -169,6 +170,45 @@ describe.skipIf(!databaseAvailable())('Миграция 0203: основа до�
       await inA((tx) => tx.insert(fileFolders).values({ name: 'я'.repeat(60) }));
     });
 
+    it('папку заводят и правят только от своего имени; правится только название', async () => {
+      // Второй пользователь той же организации: автор папки — только тот, кто её заводит.
+      const [other] = await db.admin.db
+        .insert(users)
+        .values({ login: 'pkg1912-other-a', passwordHash: 'x', orgId: a.orgId })
+        .returning({ id: users.id });
+      await expect(
+        inA((tx) => tx.insert(fileFolders).values({ name: 'Не моя', createdBy: other!.id })),
+      ).rejects.toThrow(pgError('42501'));
+      const [folder] = await inA((tx) =>
+        tx.insert(fileFolders).values({ name: 'Своя папка' }).returning(),
+      );
+      await expect(
+        inA((tx) =>
+          tx
+            .update(fileFolders)
+            .set({ name: 'Чужое имя', updatedBy: other!.id })
+            .where(eq(fileFolders.id, folder!.id)),
+        ),
+      ).rejects.toThrow(pgError('42501'));
+      // Автора, организацию и момент создания не переносят: правка этих столбцов роли приложения не дана.
+      await expect(
+        inA((tx) =>
+          tx
+            .update(fileFolders)
+            .set({ createdBy: other!.id, updatedBy: a.ownerUserId })
+            .where(eq(fileFolders.id, folder!.id)),
+        ),
+      ).rejects.toThrow(pgError('42501'));
+      const [renamed] = await inA((tx) =>
+        tx
+          .update(fileFolders)
+          .set({ name: 'Своя папка 2', updatedBy: a.ownerUserId, version: 2 })
+          .where(eq(fileFolders.id, folder!.id))
+          .returning(),
+      );
+      expect(renamed).toMatchObject({ name: 'Своя папка 2', createdBy: a.ownerUserId, version: 2 });
+    });
+
     it('файл кладётся только в папку своей организации; удаление папки возвращает файл в основную', async () => {
       const [folder] = await inA((tx) =>
         tx.insert(fileFolders).values({ name: 'Переместить' }).returning({ id: fileFolders.id }),
@@ -178,9 +218,7 @@ describe.skipIf(!databaseAvailable())('Миграция 0203: основа до�
       );
       const fileId = await fileOfA();
       expect(await folderOf(fileId)).toBeNull();
-      await inA((tx) =>
-        tx.update(files).set({ folderId: folder!.id }).where(eq(files.id, fileId)),
-      );
+      await inA((tx) => tx.update(files).set({ folderId: folder!.id }).where(eq(files.id, fileId)));
       expect(await folderOf(fileId)).toBe(folder!.id);
       // Папка другой организации: составной ключ (folder_id, org_id).
       await expect(
@@ -228,6 +266,21 @@ describe.skipIf(!databaseAvailable())('Миграция 0203: основа до�
         act: before!.act,
         updatedBy: adminId,
       });
+    });
+
+    it('новый вид без «По месту учёта» и «По сроку в днях» (код прошлого выпуска, ночная «Проверка отката») сохраняется', async () => {
+      const v = await asAdmin((tx) =>
+        call(
+          tx,
+          sql`select app.admin_dict_insert('types', 'soc-0203', (select to_jsonb(r) - 'by_place' - 'per_days' from report_types r where r.code = 'soc')) as v`,
+        ),
+      );
+      expect(v).toBe(1);
+      const [row] = await db.admin.db
+        .select()
+        .from(reportTypes)
+        .where(eq(reportTypes.code, 'soc-0203'));
+      expect(row).toMatchObject({ byPlace: '', perDays: false, createdBy: adminId });
     });
 
     it('новое значение без новых столбцов берёт значения по умолчанию; присланный null пишется', async () => {
@@ -305,13 +358,9 @@ describe.skipIf(!databaseAvailable())('Миграция 0203: основа до�
       ).rejects.toThrow(pgError('23514', 'bik_codes_kind_check'));
       // «Закрыть БИК»: только статус и преемник — остальные поля не меняются.
       expect(
-        await asAdmin((tx) =>
-          save(tx, '990001', { status: 'Закрыт', successor: '109001' }, 1),
-        ),
+        await asAdmin((tx) => save(tx, '990001', { status: 'Закрыт', successor: '109001' }, 1)),
       ).toBe(2);
-      expect(
-        await asAdmin((tx) => save(tx, '990001', { status: 'Активный' }, 1)),
-      ).toBeNull();
+      expect(await asAdmin((tx) => save(tx, '990001', { status: 'Активный' }, 1))).toBeNull();
       const [row] = await db.admin.db.select().from(bikCodes).where(eq(bikCodes.bik, '990001'));
       expect(row).toMatchObject({
         name: 'ОАО «Тест»',
@@ -324,7 +373,9 @@ describe.skipIf(!databaseAvailable())('Миграция 0203: основа до�
       });
       // Роль приложения справочник только читает.
       await expect(
-        asAdmin((tx) => tx.update(bikCodes).set({ name: 'Взлом' }).where(eq(bikCodes.bik, '990001'))),
+        asAdmin((tx) =>
+          tx.update(bikCodes).set({ name: 'Взлом' }).where(eq(bikCodes.bik, '990001')),
+        ),
       ).rejects.toThrow(pgError('42501'));
     });
   });
@@ -366,12 +417,12 @@ describe.skipIf(!databaseAvailable())('Миграция 0203: основа до�
       await expect(
         assign({ ownPeriod: 'M', ownDay: 20, ownMonth: 1, ownDays: 30 }),
       ).rejects.toThrow(pgError('23514', 'assignments_own_check'));
-      await expect(
-        assign({ ownPeriod: 'D' as never, ownDays: 366 }),
-      ).rejects.toThrow(pgError('23514', 'assignments_own_check'));
-      await expect(
-        assign({ ownPeriod: 'D' as never, ownDays: 30, ownDay: 5 }),
-      ).rejects.toThrow(pgError('23514', 'assignments_own_check'));
+      await expect(assign({ ownPeriod: 'D' as never, ownDays: 366 })).rejects.toThrow(
+        pgError('23514', 'assignments_own_check'),
+      );
+      await expect(assign({ ownPeriod: 'D' as never, ownDays: 30, ownDay: 5 })).rejects.toThrow(
+        pgError('23514', 'assignments_own_check'),
+      );
       await assign({ ownPeriod: 'D' as never, ownDays: 30 });
     });
 

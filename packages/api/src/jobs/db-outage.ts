@@ -1,7 +1,7 @@
 import { recordJobOutcome, setJobAlert, type JobState } from '@buhuchet/db';
 import { formatText, UI_TEXTS } from '@buhuchet/domain';
 import type { JobContext } from '../deps';
-import { needsNewConnection, textsCheckSilent } from '../modules/l10n/texts';
+import { textsCheckSilent } from '../modules/l10n/texts';
 import { alertTexts, sendPlatformAlert, type AlertTexts } from './alerts';
 
 /*
@@ -24,27 +24,52 @@ export const DB_OUTAGE_TICKS = 3;
 const SQLSTATE_DOWN = new Set(['57P01', '57P02', '57P03', '53300']);
 /** Класс SQLSTATE 08 — ошибка соединения. */
 const SQLSTATE_CONNECTION = /^08[0-9A-Z]{3}$/;
-/** Коды postgres.js и сети, которых нет в `needsNewConnection`. */
-const OTHER_CODES = new Set(['CONNECT_TIMEOUT', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+/**
+ * Коды сети Node.js: сбой базы, только если они — причина ошибки запроса к базе. Те же коды бывают у хранилища
+ * (S3) и других сервисов — их ошибка остаётся ошибкой задачи.
+ */
+const NETWORK_CODES = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
 /** Пул соединений Supabase (Supavisor) не выдал соединение с базой. */
 const POOLER_DOWN = /ECHECKOUTTIMEOUT|EDBHANDLEREXITED|Max client connections reached/;
 
 /**
- * Ошибка (или её причина) — база не отвечает: соединение оборвалось или не открылось, пул не выдал соединение,
- * база останавливается, простая сверка словаря не уложилась в предел. Ошибка, которую исправная база прислала
- * на запрос задачи (нет строки, нарушено ограничение, предел долгого запроса), и ошибка в коде — нет.
+ * Ошибка (или её причина) — база не отвечает: соединение postgres.js оборвалось или не открылось, пул не выдал
+ * соединение, база останавливается или закрыла соединение, простая сверка словаря не уложилась в предел; ошибка
+ * сети — только под ошибкой запроса к базе (Drizzle: `query` и `params`). Ошибка, которую исправная база
+ * прислала на запрос задачи (нет строки, нарушено ограничение, предел долгого запроса), ошибка хранилища,
+ * Telegram и ошибка в коде — нет.
  */
 export function isDbUnavailable(err: unknown): boolean {
-  if (textsCheckSilent(err) || needsNewConnection(err)) return true;
+  if (textsCheckSilent(err)) return true;
+  let underQuery = false;
   let e = err;
-  for (let depth = 0; depth < 6 && e && typeof e === 'object'; depth += 1) {
-    const { code, message } = e as { code?: unknown; message?: unknown };
+  for (let depth = 0; depth < 8 && e && typeof e === 'object'; depth += 1) {
+    if ('query' in e && 'params' in e) underQuery = true;
+    const { code, message, severity } = e as {
+      code?: unknown;
+      message?: unknown;
+      severity?: unknown;
+    };
     if (
       typeof code === 'string' &&
-      (SQLSTATE_CONNECTION.test(code) || SQLSTATE_DOWN.has(code) || OTHER_CODES.has(code))
+      (code.startsWith('CONNECTION_') ||
+        code === 'CONNECT_TIMEOUT' ||
+        SQLSTATE_CONNECTION.test(code) ||
+        SQLSTATE_DOWN.has(code) ||
+        (underQuery && NETWORK_CODES.has(code)))
     ) {
       return true;
     }
+    if (severity === 'FATAL' || severity === 'PANIC') return true;
     if (typeof message === 'string' && POOLER_DOWN.test(message)) return true;
     e = (e as { cause?: unknown }).cause;
   }

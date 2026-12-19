@@ -74,7 +74,7 @@ const NETWORK_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE
  * Ошибка, которую прислала база на исправном соединении (ERROR: предел запроса или блокировки, нет
  * таблицы), и ошибка в коде — нет. Drizzle оборачивает ошибку postgres.js: она в `cause`.
  */
-export function needsNewConnection(err: unknown): boolean {
+function needsNewConnection(err: unknown): boolean {
   let e = err;
   for (let depth = 0; depth < 5 && e && typeof e === 'object'; depth += 1) {
     if (e instanceof CheckTimeoutError) return true;

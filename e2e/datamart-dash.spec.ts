@@ -58,8 +58,9 @@ test.describe('Витрина данных: дашборды и ссылки с 
       const chart = page.locator('[data-it="d6"] > .dd-b');
       await stillElement(chart, 500);
       expect(Math.round((await chart.boundingBox())!.height)).toBe(260);
-      const table = await page.locator('[data-it="d8"] > .dd-b').boundingBox();
-      expect(table!.height).toBeLessThanOrEqual(300);
+      const frame = page.locator('[data-it="d8"] > .dd-b');
+      expect((await frame.boundingBox())!.height).toBeLessThanOrEqual(300);
+      await expect(frame).toHaveCSS('overflow-y', 'auto');
       const card = await page.locator('[data-it="d1"] > .dd-b').boundingBox();
       expect(card!.height).toBeLessThan(150);
       await expect(page.locator('[data-it="d3"]')).toBeHidden();
@@ -229,7 +230,7 @@ test.describe('Витрина данных: дашборды и ссылки с 
     }
   });
 
-  test('(доработки 11.12.2026, дашборды) ссылка с закреплённым контрагентом: по ссылке — только его строки; на странице контрагента блок «Дашборды» — «Открыть» без второго кода, «Открыть отдельно» и код; после «Отозвать» блок пуст', async ({
+  test('(доработки 11.12.2026, дашборды) ссылка с закреплённым контрагентом: по ссылке — только его строки, на телефоне высота элемента ограничена; на странице контрагента блок «Дашборды» — «Открыть» без второго кода, «Открыть отдельно» и код; после «Отозвать» блок пуст', async ({
     page,
     baseURL,
     browser,
@@ -265,6 +266,16 @@ test.describe('Витрина данных: дашборды и ссылки с 
       await expect(table).toContainText(names[0]!, { timeout: 30_000 });
       await expect(table).not.toContainText(names[1]!);
       await expect(guest.page.locator('[data-it="d1"] .dd-big').first()).toHaveText('1');
+      if (isMobile) {
+        // Доработки 19.12.2026, П7: и на странице по ссылке диаграмма не тянется вниз, а таблица
+        // прокручивается внутри себя (до 8 строк — предел высоты рамки).
+        const chart = guest.page.locator('[data-it="d6"] > .dd-b');
+        await stillElement(chart, 500);
+        expect(Math.round((await chart.boundingBox())!.height)).toBe(260);
+        const frame = guest.page.locator('[data-it="d8"] > .dd-b');
+        await expect(frame).toHaveCSS('overflow-y', 'auto');
+        await expect(frame).toHaveCSS('max-height', '300px');
+      }
 
       // Страница контрагента по коду из 6 цифр: блок «Дашборды».
       await guest.page.goto(pagePath);

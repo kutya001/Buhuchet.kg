@@ -404,12 +404,17 @@ describe.skipIf(!databaseAvailable())('задачи по расписанию: �
       (await t.admin.db.select().from(schema.schedulerJobs)).find((s) => s.job === DB_OUTAGE_JOB);
     expect(await outage()).toMatchObject({ fails: 0, alert: null });
 
-    // Предел долгого запроса самой задачи — ошибка задачи, а не сбой базы.
+    // Предел долгого запроса самой задачи — ошибка задачи, а не сбой базы. Ошибка настоящего вида: сводка задачи,
+    // под ней ошибка запроса Drizzle со значениями параметров — в журнале запусков только код (п. О-103).
     fail = () =>
-      new Error('Failed query', {
-        cause: Object.assign(new Error('canceling statement due to statement timeout'), {
-          severity: 'ERROR',
-          code: '57014',
+      new Error('telegram.reminders: не собраны напоминания организаций: 1', {
+        cause: Object.assign(new Error('Failed query: select … params: секрет'), {
+          query: 'select …',
+          params: ['секрет'],
+          cause: Object.assign(new Error('canceling statement due to statement timeout'), {
+            severity: 'ERROR',
+            code: '57014',
+          }),
         }),
       });
     for (const m of ['03', '04', '05']) await tick(`2026-10-18T03:${m}:00Z`);
@@ -419,6 +424,63 @@ describe.skipIf(!databaseAvailable())('задачи по расписанию: �
       ),
     ]);
     expect(await outage()).toMatchObject({ fails: 0 });
+    const shown = (await runs('telegram.reminders')).filter((r) => r.ok === false).at(-1);
+    expect(shown!.error).toBe('Ошибка запроса к базе (57014)');
+    expect((await alerts())[0]!.text).toContain('Последняя ошибка: Ошибка запроса к базе (57014)');
+  });
+
+  it('база не дала записать итог задачи — попытка остаётся начатой, остальное как при сбое базы', async () => {
+    const run = vi.fn(async () => {});
+    const job: Job = { name: 'test.a', cron: '* * * * *', lookbackMinutes: 1, run };
+    const { tick, deps } = setup([job], '2026-10-18T03:00:00Z');
+    const base = deps.db;
+    let failUpdate = true;
+    deps.db = new Proxy(base, {
+      get(target, prop, receiver) {
+        // Первая правка запуска без зависших попыток — запись итога задачи.
+        if (prop === 'update' && failUpdate) {
+          return () => {
+            failUpdate = false;
+            throw Object.assign(new Error('write CONNECTION_CLOSED'), {
+              code: 'CONNECTION_CLOSED',
+            });
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    expect((await tick('2026-10-18T03:00:00Z')).ran).toEqual([
+      { job: 'test.a', slot: '2026-10-18T03:00:00.000Z', ok: true },
+    ]);
+    expect(await runs('test.a')).toEqual([expect.objectContaining({ finishedAt: null, ok: null })]);
+    const states = await t.admin.db.select().from(schema.schedulerJobs);
+    expect(states.find((s) => s.job === DB_OUTAGE_JOB)).toMatchObject({ fails: 1, alert: null });
+    expect(await alerts()).toEqual([]);
+  });
+
+  it('пока сообщение о сбое базы открыто, «не запускались дольше положенного» не приходит', async () => {
+    const daily: Job = {
+      name: 'test.a',
+      cron: '0 9 * * *',
+      lookbackMinutes: 60,
+      run: async () => {},
+    };
+    const { tick, deps } = setup([daily], '2026-10-18T03:00:00Z');
+    await tick('2026-10-18T03:00:00Z');
+    // Сбой базы открыт с прошлых запусков; вызовов не было больше суток.
+    await t.admin.db.insert(schema.schedulerJobs).values({
+      job: DB_OUTAGE_JOB,
+      fails: 5,
+      alert: 'failing',
+      alertedAt: new Date('2026-10-19T04:00:00Z'),
+    });
+    deps.clock = fixedClock('2026-10-19T05:00:00Z');
+    await runDueJobs(deps, [daily]);
+    // Пропуск не сообщается; задач в этом запуске нет — сбой не закрыт и «снова отвечает» нет.
+    expect(await alerts()).toEqual([]);
+    expect(
+      (await t.admin.db.select().from(schema.schedulerJobs)).find((s) => s.job === 'test.a'),
+    ).toMatchObject({ alert: null });
   });
 
   it('база не дала занять слот одной задаче — остальные задачи запуска выполняются', async () => {
