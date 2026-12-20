@@ -814,6 +814,9 @@ export const KPI_TEXTS = {
   'kpi.tax.contrib': { ru: 'Страховые взносы ≈ {sum}', section: S },
   'kpi.tax.contrib_hint': { ru: 'тариф {tariff} · {total} от ФОТ', section: S },
   'kpi.tax.contrib_cap': { ru: '; база ограничена {cap} сом на работника', section: S },
+  'kpi.tax.contrib_caps': { ru: '; база ограничена {caps} на работника', section: S },
+  'kpi.tax.contrib_caps_part': { ru: '{cap} сом за {months}', section: S },
+  'kpi.tax.contrib_caps_and': { ru: 'и', section: S },
   // П12 аудита 06.12 (прототип v196 kTaxHtml: `noEmp`).
   'kpi.tax.no_headcount': {
     ru: 'Предел базы не применён: нет численности за {months}',

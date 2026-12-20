@@ -1,5 +1,6 @@
 import {
   activeSingleTax,
+  assignmentRateOther,
   assignmentRateText,
   calForecastStarts,
   defaultAssignmentFrom,
@@ -203,6 +204,7 @@ export async function singleTaxRateRows(tx: Tx): Promise<CompatibilityRate[]> {
       rate: singleTaxRates.rate,
       rateCashless: singleTaxRates.rateCashless,
       rateCash: singleTaxRates.rateCash,
+      periods: singleTaxRates.periods,
       addsTo: singleTaxRates.addsTo,
     })
     .from(singleTaxRates);
@@ -2299,6 +2301,11 @@ export interface AssignmentRecord {
   rateAdditions: string[];
   /** Ставка словами на сегодня (прототип aRateTxt); пусто — без ставки. */
   rateText: string;
+  /**
+   * Подсказка с другим периодом «Ставок по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213
+   * `aRateOther`): «ЕНС-12: с 01.01.2027 — 5 % (Бишкек и Ош)»; '' — у ставок назначения их нет.
+   */
+  rateOther: string;
   /** Орган, куда сдаётся вид. */
   authority: string;
   /** Срок сдачи словами по действующему правилу (прототип ruleText ∘ tEff). */
@@ -2372,6 +2379,7 @@ export async function listAssignments(
         rate: singleTaxRates.rate,
         rateCashless: singleTaxRates.rateCashless,
         rateCash: singleTaxRates.rateCash,
+        periods: singleTaxRates.periods,
       })
       .from(singleTaxRates),
     statusDueRules(tx, [contractorId], context.today),
@@ -2422,6 +2430,7 @@ export async function listAssignments(
           },
           context.t,
         ),
+        rateOther: assignmentRateOther(a, rates, context.today, context.t),
         authority,
         dueText: dueRuleText(rule, context.t),
         dueStatus: rule.benefitCode

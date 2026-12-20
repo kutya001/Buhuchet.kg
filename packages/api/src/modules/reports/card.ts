@@ -136,8 +136,8 @@ export const getReportRoute = createRoute({
   },
 });
 
-/** Тариф кратко: название, итоговая ставка, ставки одной строкой и предельная база. */
-function socfundBrief(dict: SocfundDict, id: SocfundTariffId | null, t: Translate) {
+/** Тариф кратко: название, итоговая ставка, ставки одной строкой и предельная база на дату `date` (период отчёта). */
+function socfundBrief(dict: SocfundDict, id: SocfundTariffId | null, t: Translate, date: string) {
   const x = id ? dict.tariffs.find((y) => y.id === id) : undefined;
   return x
     ? {
@@ -145,7 +145,7 @@ function socfundBrief(dict: SocfundDict, id: SocfundTariffId | null, t: Translat
         short: socfundShort(x),
         total: x.total,
         rates: socfundRatesText(x, t),
-        cap: socfundCapText(x, t),
+        cap: socfundCapText(x, t, { date }),
       }
     : null;
 }
@@ -198,9 +198,14 @@ async function socfundOfReport(tx: Tx, card: ReportCardData, today: IsoDate, t: 
   );
   return {
     socfund: st && {
-      tariff: socfundBrief(dict, st.choice?.id ?? null, t),
-      auto: socfundBrief(dict, st.auto.tariff, t),
-      capHint: socfundCapHint(dict.tariffs.find((x) => x.id === st.choice?.id) ?? null, t),
+      // Предел — по периоду отчёта (Д1 п. 2; прототип v213 report-card.js: sfCapTxt(cur, r.pkey)).
+      tariff: socfundBrief(dict, st.choice?.id ?? null, t, card.periodStart),
+      auto: socfundBrief(dict, st.auto.tariff, t, card.periodStart),
+      capHint: socfundCapHint(
+        dict.tariffs.find((x) => x.id === st.choice?.id) ?? null,
+        t,
+        card.periodStart,
+      ),
     },
     penalty: penaltyNote,
   };

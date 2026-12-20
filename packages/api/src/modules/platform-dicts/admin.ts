@@ -532,6 +532,9 @@ const BAD_LINK = {
   ],
   regimes_required: ['regimes_required', 'Выберите хотя бы один режим'],
   payments_required: ['payments_required', 'Укажите название каждого платежа'],
+  // Месяц −1 — только у «от начала периода» (доработки 20.12.2026, налоги, Д2; прототип v213 typeNumErrs).
+  after: ['invalid_due_after', 'Месяц −1 — только у срока «от начала периода»'],
+  after_start: ['invalid_due_after', 'От −1 до 6 месяцев'],
   regimes: ['invalid_link', 'Можно выбрать только действующие режимы'],
   regimes_both: ['regimes_both', 'Режим не может быть и применимым, и в «Не для режимов»'],
   bases: ['invalid_link', 'Можно выбрать только действующие основания'],

@@ -475,6 +475,19 @@ describe.skipIf(!databaseAvailable())('Админка → «Справочник
       [{ authorityCode: 'ОРГ-99' }, 'invalid_link', 'authorityCode'],
       [{ notForEnRates: ['ЕНС-99'] }, 'invalid_en_rates', 'notForEnRates'],
       [{ kind: 'special' }, 'invalid_kind', 'kind'],
+      // Месяц −1 — только у срока «от начала периода» (доработки 20.12.2026, налоги, Д2).
+      [{ period: 'M', dueFrom: 'end', dueAfter: -1 }, 'invalid_due_after', 'dueAfter'],
+      [
+        {
+          period: 'Q',
+          act: 'both',
+          payments: [{ name: 'Плата', authority: 'ОРГ-01', kbk: '' }],
+          payDay: 25,
+          payAfter: -1,
+        },
+        'invalid_due_after',
+        'payAfter',
+      ],
     ];
     for (const [patch, code, field] of bad) {
       const res = await send('POST', `${P}/types`, { ...base, ...patch });
@@ -484,7 +497,12 @@ describe.skipIf(!databaseAvailable())('Админка → «Справочник
       ]);
     }
     // День срока вне 1–31, «M-го месяца» больше 6, график с днём 32 — схема.
-    for (const patch of [{ dueDay: 32 }, { dueAfter: 7 }, { paySchedule: [[3, 32]] }]) {
+    for (const patch of [
+      { dueDay: 32 },
+      { dueAfter: 7 },
+      { dueFrom: 'start', dueAfter: -2 },
+      { paySchedule: [[3, 32]] },
+    ]) {
       expect((await send('POST', `${P}/types`, { ...base, ...patch })).status).toBe(400);
     }
 

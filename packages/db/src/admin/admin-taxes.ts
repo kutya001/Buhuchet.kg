@@ -4,6 +4,7 @@ import {
   formatText,
   gkedRuleText,
   propertyRateTyiyn,
+  singleTaxRateOn,
   type AdminTaxList,
   type ListQuery,
 } from '@buhuchet/domain';
@@ -77,7 +78,12 @@ const itemsOf = <T>(payload: unknown, schema: z.ZodType<T>): T[] =>
 const PROPERTY_MONEY = ['homeA', 'homeB', 'homeLand', 'bizA', 'bizB', 'bizLand'] as const;
 
 /** Строки таблицы по порядку справочника. */
-async function taxRows(tx: Tx, list: AdminTaxList, t: ListTexts): Promise<AdminTaxRow[]> {
+async function taxRows(
+  tx: Tx,
+  list: AdminTaxList,
+  t: ListTexts,
+  today: string,
+): Promise<AdminTaxRow[]> {
   if (list === 'taxes') {
     const taxes = await listTaxes(tx, { all: true });
     const codes = [...new Set(taxes.flatMap((x) => x.reportTypes))];
@@ -113,13 +119,18 @@ async function taxRows(tx: Tx, list: AdminTaxList, t: ListTexts): Promise<AdminT
   }
   if (list === 'en_rates') {
     const rates = await listSingleTaxRates(tx, { all: true });
+    const tr = (key: string, params?: Record<string, string | number>) =>
+      formatText(t(key), params);
     return rates.map((x) => ({
       id: x.code,
       values: {
         code: x.code,
         activity: x.activity,
         explain: x.explanation,
-        rate: x.rate,
+        // Ставка, действующая сегодня (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213 rtRateTxt(x, TODAY)),
+        // под ней — «есть ставки по датам» (`dated`, не столбец).
+        rate: singleTaxRateOn(x, today, tr),
+        dated: x.periods.length ? 'yes' : '',
         cond: x.conditions,
         art: x.article,
         gked: gkedRuleText(x.gked, (key, params) => formatText(t(key), params)),
@@ -176,8 +187,8 @@ const NATURAL = [field('ord')];
 const sorted = (list: AdminTaxList, query: ListQuery): ListQuery =>
   query.sort === undefined ? { ...query, sort: ADMIN_TAX_SORT[list] } : query;
 
-async function listSource(tx: Tx, list: AdminTaxList, t: ListTexts) {
-  const rows = await taxRows(tx, list, t);
+async function listSource(tx: Tx, list: AdminTaxList, t: ListTexts, today: string) {
+  const rows = await taxRows(tx, list, t, today);
   return { rows, source: recordset(list, rows) };
 }
 
@@ -187,8 +198,14 @@ const fromOf =
     tx.select(fields).from(source).$dynamic();
 
 /** Страница таблицы «Налогов и ставок»: поиск, фильтры, сортировка и группы — общим механизмом. */
-export async function listAdminTaxPage(tx: Tx, list: AdminTaxList, query: ListQuery, t: ListTexts) {
-  const { rows, source } = await listSource(tx, list, t);
+export async function listAdminTaxPage(
+  tx: Tx,
+  list: AdminTaxList,
+  query: ListQuery,
+  t: ListTexts,
+  today: string,
+) {
+  const { rows, source } = await listSource(tx, list, t, today);
   const byId = new Map(rows.map((x) => [x.id, x]));
   const page = await selectListPage({
     query: sorted(list, query),
@@ -215,9 +232,10 @@ export async function listAdminTaxValues(
   list: AdminTaxList,
   key: string,
   t: ListTexts,
+  today: string,
   q?: string,
 ) {
-  const { source } = await listSource(tx, list, t);
+  const { source } = await listSource(tx, list, t, today);
   return selectListValues({
     columns: adminTaxListColumns(list),
     key,
@@ -234,8 +252,9 @@ export async function exportAdminTaxes(
   query: ListQuery,
   keys: readonly string[],
   t: ListTexts,
+  today: string,
 ) {
-  const { source } = await listSource(tx, list, t);
+  const { source } = await listSource(tx, list, t, today);
   return selectListExport({
     query: sorted(list, query),
     columns: adminTaxListColumns(list),

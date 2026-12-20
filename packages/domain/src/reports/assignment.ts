@@ -1,5 +1,5 @@
 import type { IsoDate } from '../common/dates';
-import { rateVariants, type SingleTaxRateText } from '../dicts/value-guide';
+import { rateVariants, singleTaxPeriods, type SingleTaxRateText } from '../dicts/value-guide';
 import {
   TERM_DAYS_MAX,
   TERM_PERIOD,
@@ -106,6 +106,9 @@ export function singleTaxVariantCount(code: string, rates: readonly SingleTaxRat
   const seen = new Set<string>();
   let x = rates.find((r) => r.code === code);
   while (x) {
+    // «Ставки по датам»: варианты одни во всех периодах (проверяет Админка) — их число у первого периода.
+    const periods = singleTaxPeriods(x);
+    if (periods) return periods[0]!.vars?.length ?? 0;
     if (x.rateCashless && x.rateCash) return 0;
     const ref = /по ставкам (ЕНС-\d+)/.exec(x.rate)?.[1];
     if (!ref || ref === x.code || seen.has(ref)) return rateVariants(x.rate).length;

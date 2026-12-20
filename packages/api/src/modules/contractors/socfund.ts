@@ -81,13 +81,14 @@ export function socfundCheckHandler(deps: ApiDeps): RouteHandler<typeof socfundC
     const body = c.req.valid('json');
     const subject = subjectOf(c);
     const t = await translateOf(deps);
+    const today = todayOf(deps);
     const out = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
       let stored: SocfundChoice | null = null;
       let types: string[] = [];
       if (body.contractorId) {
         const r = await getContractor(tx, body.contractorId, {
           scope: scopeSqlOf(subject),
-          today: todayOf(deps),
+          today,
         });
         if (!r) notFound();
         stored = r.socfundTariff;
@@ -119,7 +120,8 @@ export function socfundCheckHandler(deps: ApiDeps): RouteHandler<typeof socfundC
             short: socfundShort(d),
             total: x.total,
             rates: socfundRatesText(d, t),
-            cap: socfundCapText(d, t),
+            // Предел на сегодня и следующая строка, пока её дата не наступила (Д1 п. 2, прототип sfCapTxt(x, TODAY, true)).
+            cap: socfundCapText(d, t, { date: today, next: true }),
             tariff: {
               name: x.name,
               total: x.total,
@@ -129,7 +131,12 @@ export function socfundCheckHandler(deps: ApiDeps): RouteHandler<typeof socfundC
               verify: x.verify,
               verifyNote: x.verifyNote,
               parts: x.parts,
-              cap: x.cap && { amount: x.cap.amount, since: x.cap.since, note: x.cap.note },
+              caps: x.caps.map((r) => ({
+                base: r.base,
+                amount: r.amount,
+                since: r.since,
+                note: r.note,
+              })),
             },
           };
         }),

@@ -40,6 +40,14 @@ const PERIOD_GENITIVE = {
 
 const monthGenitive = (month: number): UiTextKey => `rule.month_gen.${month}` as UiTextKey;
 
+/** Что начинается после срока «до начала …» (Д2): у месячного — «месяца, за который платится». */
+const BEFORE_PERIOD = {
+  M: 'rule.before_period.m',
+  Q: 'rule.before_period.q',
+  H: 'rule.before_period.h',
+  Y: 'rule.before_period.y',
+} as const satisfies Record<ReportPeriod, UiTextKey>;
+
 /** «20-го числа» или «последнего дня» (день 31 и больше — последний день месяца). */
 function dayText(day: number, t: Translate): string {
   return day >= LAST_DAY_OF_MONTH ? t('rule.last_day') : t('rule.day_n', { day });
@@ -61,6 +69,15 @@ export function dueRuleText(rule: DueRule & { termDays?: number | null }, t: Tra
   const { dueDay: day } = rule;
   if (rule.oneOff) return t(`rule.after_event.${pluralForm(day)}`, { n: day });
   const dd = dayText(day, t);
+  // Срок до начала периода (доработки 20.12.2026, налоги, Д2; прототип v213 ruleText): месяц −1 от начала
+  // периода — месяц перед периодом; число 31 — его последний день. У вида «Уплата» — «оплата до …».
+  if (rule.dueFrom === 'start' && rule.dueAfter === -1) {
+    const text =
+      day < LAST_DAY_OF_MONTH
+        ? t('rule.before_period_day', { day })
+        : t('rule.before_period', { of: t(BEFORE_PERIOD[rule.period]) });
+    return rule.act === 'pay' ? t('rule.pay_prefix', { rule: text }) : text;
+  }
   // У годовых «месяца после» нет (срок — месяц и число), поэтому «оплата до …» — только при нуле.
   if (rule.act === 'pay' && rule.dueAfter === 0) return t('rule.pay_same_month', { dd });
   if (rule.period === 'Y') {

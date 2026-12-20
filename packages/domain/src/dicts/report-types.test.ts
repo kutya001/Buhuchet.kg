@@ -42,3 +42,51 @@ describe('«Что уплачивается»', () => {
     expect(paysText([], 'ГНС')).toBe('');
   });
 });
+
+describe('срок до начала периода словами, месяц −1 (доработки 20.12.2026, налоги, Д2)', () => {
+  const rule = (x: Partial<PayRule>): PayRule => ({
+    period: 'M',
+    dueDay: 31,
+    dueAfter: -1,
+    dueMonth: null,
+    dueFrom: 'start',
+    oneOff: false,
+    act: 'sub',
+    payDay: null,
+    payAfter: null,
+    payMonth: null,
+    paySchedule: null,
+    ...x,
+  });
+
+  it('31 — «до начала …» с периодом; другое число — «до N-го числа месяца перед периодом» (прототип v213)', () => {
+    expect(dueRuleText(rule({}), t)).toBe(
+      'до начала месяца, за который платится (последний день предыдущего месяца)',
+    );
+    expect(dueRuleText(rule({ period: 'Q' }), t)).toBe(
+      'до начала квартала (последний день предыдущего месяца)',
+    );
+    expect(dueRuleText(rule({ period: 'H' }), t)).toBe(
+      'до начала полугодия (последний день предыдущего месяца)',
+    );
+    expect(dueRuleText(rule({ period: 'Y' }), t)).toBe(
+      'до начала года (последний день предыдущего месяца)',
+    );
+    expect(dueRuleText(rule({ dueDay: 25 }), t)).toBe('до 25-го числа месяца перед периодом');
+  });
+
+  it('у вида «Уплата» — «оплата до …»; срок оплаты своим правилом — без «оплата»', () => {
+    expect(dueRuleText(rule({ act: 'pay' }), t)).toBe(
+      'оплата до начала месяца, за который платится (последний день предыдущего месяца)',
+    );
+    expect(payRuleText(rule({ act: 'both', dueAfter: 0, payDay: 20, payAfter: -1 }), t)).toBe(
+      'до 20-го числа месяца перед периодом',
+    );
+  });
+
+  it('месяц −1 у «от конца периода» не бывает: текст — обычный (запись такого правила не пропускает)', () => {
+    expect(dueRuleText(rule({ dueFrom: 'end', dueAfter: 0, dueDay: 20 }), t)).not.toContain(
+      'перед периодом',
+    );
+  });
+});

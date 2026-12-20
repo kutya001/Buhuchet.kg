@@ -1,6 +1,6 @@
 import { hashPassword } from '@buhuchet/adapters/password';
 import { UI_TEXTS, type ListQuery } from '@buhuchet/domain';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext, type OrgContext } from '../context';
 import {
@@ -15,6 +15,7 @@ import {
 import { createOrganization, type CreatedOrganization } from '../organizations';
 import { seedPermissions, seedRoleTemplates } from '../seed';
 import { activeReportTypes, penaltyOf, socfundDict, socfundStatusCode } from './socfund';
+import { platformReference } from '../schema';
 import { readSpecJson } from '../spec-data';
 import {
   createTestDatabase,
@@ -136,7 +137,38 @@ describe.skipIf(!databaseAvailable())('Тариф Соцфонда: данные
     );
     expect(guide.tariffs.map((x) => x.id)).toEqual(['spino', 'general', 'pvtpki']);
     expect(guide.tariffs[0]!.parts.length).toBeGreaterThan(0);
-    expect(guide.tariffs[0]!.cap?.amount).toBeTruthy();
+    expect(guide.tariffs[0]!.caps[0]?.amount).toBeTruthy();
+    // Словарь правил: прежнее одиночное `cap` справочника — одна строка списка.
+    expect(dict.tariffs[0]!.caps.length).toBeGreaterThan(0);
+    expect(dict.tariffs.find((x) => x.id === 'pvtpki')!.caps).toEqual([]);
+  });
+
+  it('предел взносов по датам (`caps`, прототип v213): все строки по порядку дат, `caps` важнее прежнего `cap` (Д1, 20.12.2026)', async () => {
+    const key = eq(platformReference.key, 'taxes');
+    const [row] = await db.admin.db.select().from(platformReference).where(key);
+    const items = structuredClone(row!.payload) as {
+      guide?: { tariffs?: Record<string, unknown>[] };
+    }[];
+    const spino = items.flatMap((x) => x.guide?.tariffs ?? []).find((x) => x.id === 'spino')!;
+    const cap = spino.cap as { amount: string; base: string };
+    // Прежнее `cap` остаётся в записи: список `caps` важнее него.
+    spino.caps = [
+      { since: '01.01.2027', base: '849 860 сом', amount: '104 107,85 сом', note: 'с 2027 года' },
+      { ...cap, since: '01.01.2026' },
+    ];
+    await db.admin.db.update(platformReference).set({ payload: items }).where(key);
+    try {
+      const { guide, dict } = await inA((tx) => socfundDict(tx, ['47.11.0']));
+      expect(guide.tariffs[0]!.caps.map((c) => c.since)).toEqual(['01.01.2027', '01.01.2026']);
+      const caps = dict.tariffs.find((x) => x.id === 'spino')!.caps;
+      expect(caps.map((c) => [c.since, c.base])).toEqual([
+        ['01.01.2027', '849 860 сом'],
+        ['01.01.2026', cap.base],
+      ]);
+      expect(caps[0]!.note).toBe('с 2027 года');
+    } finally {
+      await db.admin.db.update(platformReference).set({ payload: row!.payload }).where(key);
+    }
   });
 
   it('пеня — по виду отчёта налога с пеней; у вида без пени — нет', async () => {

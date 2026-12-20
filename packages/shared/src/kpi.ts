@@ -539,6 +539,11 @@ export const KpiTaxResult = z.discriminatedUnion('kind', [
     workerRate: z.number(),
     capped: z.boolean(),
     cap: Money,
+    /**
+     * Ограниченные месяцы и предел каждого (доработки 20.12.2026, налоги, Д1 п. 2): два разных предела в периоде —
+     * пометка называет оба с месяцами.
+     */
+    capMonths: z.array(z.object({ month: YearMonth, cap: Money })),
     /** Месяцы, где предел базы не применён: нет численности (П12 аудита 06.12). */
     noHeadcount: z.array(YearMonth),
     /** Ключи строк «Подоходный налог» и «Страховые взносы» окна; нет обеих — сумма идёт в итог. */

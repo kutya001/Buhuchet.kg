@@ -36,6 +36,7 @@ import {
   bikCodes,
   countryPhoneCodes,
   dueChangeReasons,
+  duesRecalcs,
   ownershipForms,
   platformAuditLog,
   productionCalendar,
@@ -288,11 +289,12 @@ const ReportTypeSchema = z
     organ: z.string().min(1),
     per: z.enum(REPORT_PERIODS),
     day: z.number().int().min(1),
-    after: z.number().int().min(0).max(12).optional(),
+    // −1 — месяц перед периодом, только «от начала периода» (доработки 20.12.2026, налоги, Д2; проверка — ниже).
+    after: z.number().int().min(-1).max(12).optional(),
     ym: Month.optional(),
     from: z.literal('start').optional(),
     pay: z
-      .object({ day: z.number().int().min(1).max(31), after: z.number().int().min(0).max(12) })
+      .object({ day: z.number().int().min(1).max(31), after: z.number().int().min(-1).max(12) })
       .extend({ ym: Month.optional() })
       .strict()
       .optional(),
@@ -375,6 +377,25 @@ const FormSchema = z
   })
   .strict();
 
+/** Ставка периода или варианта «Ставок по датам». */
+const EnRateValueFields = {
+  rate: z.string().optional(),
+  rateCashless: z.string().optional(),
+  rateCash: z.string().optional(),
+};
+
+/** Период «Ставок по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213 `periods`). */
+const EnRatePeriodSchema = z
+  .object({
+    from: z.iso.date().optional(),
+    to: z.iso.date().optional(),
+    ...EnRateValueFields,
+    vars: z.array(z.object({ n: z.string().min(1), ...EnRateValueFields }).strict()).optional(),
+    art: z.string().optional(),
+  })
+  .strict()
+  .refine((p) => !!(p.from || p.to), 'у периода нет ни «Действует с», ни «Действует по»');
+
 const EnRateSchema = z
   .object({
     code: z.string().min(1),
@@ -388,6 +409,7 @@ const EnRateSchema = z
     explain: z.string().default(''),
     gked: GkedRuleSchema.optional(),
     addTo: Codes.default([]),
+    periods: z.array(EnRatePeriodSchema).default([]),
     active: z.boolean(),
     ...audit,
   })
@@ -648,6 +670,13 @@ export function platformDictRows(refDB: unknown) {
     sortOrder: i + 1,
   }));
 
+  for (const t of ref.reportTypes) {
+    // Месяц −1 — срок до начала периода: только у правила «от начала периода» (проверка `report_types_rule_check`).
+    if ((t.after === -1 || t.pay?.after === -1) && t.from !== 'start')
+      throw new Error(
+        `refDB.json: reportTypes.${t.id} — месяц −1 только у срока «от начала периода»`,
+      );
+  }
   const typeRows = ref.reportTypes.map((t, i) => ({
     code: t.id,
     name: t.name,
@@ -819,6 +848,7 @@ export function platformDictRows(refDB: unknown) {
       explanation: r.explain,
       gked: r.gked ?? null,
       addsTo: r.addTo,
+      periods: r.periods,
       active: r.active,
       sortOrder: i + 1,
     };
@@ -937,8 +967,9 @@ async function upsertDict(
   key: PgColumn,
   rows: readonly object[],
   update: boolean,
-): Promise<{ report: SeedReport; seeded: string[] }> {
-  if (!rows.length) return { report: { inserted: 0, updated: 0, unchanged: 0 }, seeded: [] };
+): Promise<{ report: SeedReport; seeded: string[]; changed: string[] }> {
+  if (!rows.length)
+    return { report: { inserted: 0, updated: 0, unchanged: 0 }, seeded: [], changed: [] };
   const all = Object.values(getTableColumns(table));
   const columns = all.filter((c) => c.name !== key.name && !SERVICE_COLUMNS.has(c.name));
   const own = (name: string) => sql.raw(`"${getTableName(table)}"."${name}"`);
@@ -966,12 +997,14 @@ async function upsertDict(
         .returning({ key, inserted: sql<boolean>`(xmax = 0)` })
     : await insert.onConflictDoNothing().returning({ key, inserted: sql<boolean>`true` });
   const inserted = result.filter((r) => r.inserted).map((r) => String(r.key));
+  // Записи, которые были и изменились (не новые): по ним наполнение ставит пересчёт сроков.
+  const changed = result.filter((r) => !r.inserted).map((r) => String(r.key));
   const report = {
     inserted: inserted.length,
     updated: result.length - inserted.length,
     unchanged: rows.length - result.length,
   };
-  if (!update) return { report, seeded: inserted };
+  if (!update) return { report, seeded: inserted, changed };
   const edited = new Set(
     (
       await db
@@ -984,7 +1017,7 @@ async function upsertDict(
   const seeded = (rows as Record<string, unknown>[])
     .map((r) => String(r[keyName]))
     .filter((k) => !edited.has(k));
-  return { report, seeded };
+  return { report, seeded, changed };
 }
 
 /**
@@ -1201,6 +1234,10 @@ export async function seedPlatformDicts(
     rows.taskCategories,
     update,
   );
+  // Был ли календарь до загрузки: первая загрузка в пустую базу пересчёт сроков не ставит — отчётов ещё нет.
+  const [calendarBefore] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(productionCalendar);
   const calendar = await upsertDict(
     db,
     productionCalendar,
@@ -1226,6 +1263,21 @@ export async function seedPlatformDicts(
       )
       .returning({ day: productionCalendar.day });
     calendar.report.removed = removed.length;
+    // Загрузка поменяла календарь или правило срока вида — сроки несданных отчётов пересчитываются, как после
+    // такой же правки в Админке (очередь `dues_recalcs`, задача `platform-dicts.dues-recalc`; ручные сроки и
+    // сданные отчёты не меняются). Прототип v213 — `dueFix` после переноса данных (доработки 20.12.2026,
+    // налоги, Д0 п. 1 и Д2 п. 5). Повтор без изменений ничего не ставит. Пересчёт по календарю только переносит
+    // хранимый срок по закону, поэтому изменившиеся виды ставятся и тогда, когда изменился календарь.
+    const calendarChanged =
+      (calendarBefore?.n ?? 0) > 0 &&
+      calendar.report.inserted + calendar.report.updated + (calendar.report.removed ?? 0) > 0;
+    const recalcs = [
+      ...(type.changed.length
+        ? [{ kind: 'types' as const, codes: type.changed.sort(), createdBy: null }]
+        : []),
+      ...(calendarChanged ? [{ kind: 'calendar' as const, createdBy: null }] : []),
+    ];
+    if (recalcs.length) await db.insert(duesRecalcs).values(recalcs);
   }
   return {
     authorities: authority.report,

@@ -116,6 +116,25 @@ export interface RateAddition {
   art?: string;
 }
 
+/** Ставка периода или варианта: одна (`rate`) или пара «безнал + нал». */
+export interface EnRateValue {
+  rate?: string;
+  rateCashless?: string;
+  rateCash?: string;
+}
+
+/**
+ * Период «Ставок по датам» строки «Ставок единого налога» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213
+ * `periods`): «Действует с» и (или) «Действует по» (ГГГГ-ММ-ДД), ставка периода или варианты по месту
+ * (`vars`, у варианта — своя ставка), статья закона.
+ */
+export interface EnRatePeriod extends EnRateValue {
+  from?: string;
+  to?: string;
+  vars?: (EnRateValue & { n: string })[];
+  art?: string;
+}
+
 /** Контакт органа: подпись и телефон. */
 export interface AuthorityContact {
   label: string;

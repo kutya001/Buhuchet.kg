@@ -329,18 +329,26 @@ export function TypeDialog({
   );
 
   /** Число срока: «N-е число», «M-го месяца». */
+  // `before` — поле месяца у «от начала периода»: принимает −1, месяц перед периодом (доработки 20.12.2026,
+  // налоги, Д2; прототип v213 typeEditDlg: подсказка AFTER_PRE_HINT); знак минуса есть только у текстовой клавиатуры.
   const number = (
     name: 'dueDay' | 'dueAfter' | 'payDay' | 'payAfter',
     label: string,
     max: number,
+    before = false,
   ) => (
-    <Field id={`${id}-${name}`} label={label} error={fieldError(t, errors[name])}>
+    <Field
+      id={`${id}-${name}`}
+      label={label}
+      error={fieldError(t, errors[name])}
+      {...(before ? { hint: t('pdicts.type.after_start_hint') } : {})}
+    >
       {(c) => (
         <input
           {...c}
           {...register(name)}
-          inputMode="numeric"
-          maxLength={String(max).length}
+          inputMode={before ? 'text' : 'numeric'}
+          maxLength={String(max).length + (before ? 1 : 0)}
           className={inputClass()}
         />
       )}
@@ -619,6 +627,7 @@ export function TypeDialog({
                 'dueAfter',
                 t(fromStart ? 'pdicts.type.due_after.start' : 'pdicts.type.due_after.end'),
                 6,
+                fromStart,
               )}
             </>
           )}
@@ -658,7 +667,7 @@ export function TypeDialog({
               ) : (
                 <>
                   {number('payDay', t('pdicts.type.pay_day'), 31)}
-                  {number('payAfter', t('pdicts.type.pay_after'), 6)}
+                  {number('payAfter', t('pdicts.type.pay_after'), 6, fromStart)}
                 </>
               )}
               {input('paySchedule', t('pdicts.type.schedule'), {

@@ -1,10 +1,10 @@
 'use client';
 
 import {
-  formatSom,
   formatSomWithUnit,
   reportTaxMonths,
   reportTaxRoles,
+  socfundCapNote,
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
@@ -330,7 +330,7 @@ export function ReportTaxBox({
               <>
                 {`${t('kpi.tax.contrib_hint', { tariff: result.tariff, total: result.total })}${
                   staff ? t('kpi.tax.contrib_staff') : ''
-                }${result.capped ? t('kpi.tax.contrib_cap', { cap: formatSom(result.cap, 'auto') }) : ''}`}
+                }${result.capped ? socfundCapNote(t, result) : ''}`}
                 {/* П12 аудита 06.12 (прототип v196 `noEmp`): все месяцы без численности. */}
                 {result.noHeadcount.length ? (
                   <>

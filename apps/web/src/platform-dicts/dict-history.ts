@@ -13,8 +13,10 @@ import {
   payScheduleText,
   pluralForm,
   SCOPE_GROUPS,
+  singleTaxPeriodsText,
   type AdminSystemDict,
   type AdminValueDict,
+  type EnRatePeriod,
   type GkedGroupActs,
   type GkedRule,
   type IoDict,
@@ -465,6 +467,16 @@ export function sectionHistoryText(item: Item, t: Translate): string {
       to: ruleText(gked.to, t),
     });
   }
+  // «Ставки по датам» ставки единого налога (Д1 п. 3; прототип v213 pdLog): «… — ставки по датам: «…» → «…»».
+  const periods = change('periods');
+  if (periods && item.changes.length === 1 && item.action === 'update') {
+    return t('pdicts.hist.rule_periods', {
+      dict,
+      code,
+      from: periodsText(periods.from, t),
+      to: periodsText(periods.to, t),
+    });
+  }
   if (item.action === 'create') return t('pdicts.hist.create', { dict, name });
   if (item.action === 'delete') return t('pdicts.hist.delete', { dict, name });
   const active = change('active');
@@ -477,6 +489,10 @@ export function sectionHistoryText(item: Item, t: Translate): string {
 }
 
 const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+/** «Ставки по датам» записи истории одной строкой (прототип `erPerTxt`); нет — «нет». */
+const periodsText = (v: unknown, t: Translate) =>
+  (Array.isArray(v) && singleTaxPeriodsText({ periods: v as EnRatePeriod[] }, t, { art: false })) ||
+  t('pdicts.hist.periods_none');
 const scopesOf = (v: unknown) =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 

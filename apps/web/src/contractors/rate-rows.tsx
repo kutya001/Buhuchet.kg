@@ -6,7 +6,7 @@ import {
   gkedRates,
   isSingleTaxType,
   rateText,
-  rateVariants,
+  singleTaxVariants,
   SINGLE_TAX_ONE_RATES,
   SINGLE_TAX_OTHER_RATE,
   type GkedIndex,
@@ -162,7 +162,8 @@ export function RateRows({
         {rows.map((e, i) => {
           const list = [...new Set([...(e.all ? all : sug), e.code])];
           const x = byCode(e.code);
-          const variants = x ? rateVariants(x.rate) : [];
+          // Варианты по месту на сегодня: у «Ставок по датам» — варианты периода (Д1 п. 3; прототип v213 rtVars).
+          const variants = x ? singleTaxVariants(x, cx.today, t) : [];
           return (
             <div key={`${e.code}-${i}`} className="flex flex-wrap items-center gap-1.5">
               <select

@@ -185,7 +185,7 @@ export function reportPickContextHandler(
           t,
         }),
         r ? inPickScope(tx, r.id, subject) : Promise.resolve(true),
-        socfundNote(tx, r, fields, active.codes, body.socfund, t),
+        socfundNote(tx, r, fields, active.codes, body.socfund, t, today),
       ]);
       const open = !r || (r.serviceStatus !== 'archived' && r.kind === 'regular');
       return {
@@ -247,6 +247,7 @@ async function socfundNote(
   types: readonly string[],
   input: z.infer<typeof ReportPickRequest>['socfund'],
   t: Translate,
+  today: string,
 ) {
   if (!r && !input) return null;
   const { dict, form } = await socfundContext(tx, f.gked, f.formCode);
@@ -279,7 +280,7 @@ async function socfundNote(
   const tariff = (id: string | null | undefined) => dict.tariffs.find((x) => x.id === id) ?? null;
   return {
     types: [...dict.reportTypes],
-    ...socfundTypeNote(tariff(st.choice?.id), tariff(st.auto.tariff), t),
+    ...socfundTypeNote(tariff(st.choice?.id), tariff(st.auto.tariff), t, today),
   };
 }
 

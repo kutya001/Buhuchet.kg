@@ -68,6 +68,7 @@ export const PLATFORM_DICTS_GKED_TEXTS = {
   'pdicts.io.col.cond': { ru: 'Условие', section: S },
   'pdicts.io.col.explain': { ru: 'Когда применяется', section: S },
   'pdicts.io.col.adds_to': { ru: 'Добавляется к ставкам', section: S },
+  'pdicts.io.col.en_periods': { ru: 'Ставки по датам', section: S },
   'pdicts.io.col.place': { ru: 'Населённый пункт', section: S },
   'pdicts.io.col.oblast': { ru: 'Область', section: S },
   'pdicts.io.col.codes': { ru: 'Коды', section: S },
@@ -299,6 +300,48 @@ export const PLATFORM_DICTS_GKED_TEXTS = {
     section: S,
   },
   'pdicts.enrate.gked': { ru: 'Виды деятельности (ГКЭД)', section: S },
+  // «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213 erPerHtml, erPerCheck).
+  'pdicts.enrate.per.label': { ru: 'Ставки по датам', section: S },
+  'pdicts.enrate.per.hint': {
+    ru: 'Период: «Действует с» и (или) «Действует по»; у варианта — одна ставка или пара «безнал + нал». Название варианта пусто — ставка для всех. Варианты по месту одни и те же во всех периодах',
+    section: S,
+  },
+  'pdicts.enrate.per.title': { ru: 'Период {n}', section: S },
+  'pdicts.enrate.per.del': { ru: 'Удалить период {n}', section: S },
+  'pdicts.enrate.per.from': { ru: 'Действует с', section: S },
+  'pdicts.enrate.per.to': { ru: 'Действует по', section: S },
+  'pdicts.enrate.per.art': { ru: 'Статья закона', section: S },
+  'pdicts.enrate.per.var': { ru: 'Вариант, например «Бишкек и Ош»', section: S },
+  'pdicts.enrate.per.var_label': { ru: 'Вариант', section: S },
+  'pdicts.enrate.per.rate': { ru: 'Ставка', section: S },
+  'pdicts.enrate.per.cl': { ru: 'Безнал', section: S },
+  'pdicts.enrate.per.cl_label': { ru: 'Безналичная выручка', section: S },
+  'pdicts.enrate.per.ca': { ru: 'Нал', section: S },
+  'pdicts.enrate.per.ca_label': { ru: 'Наличная выручка', section: S },
+  'pdicts.enrate.per.var_del': { ru: 'Убрать вариант', section: S },
+  'pdicts.enrate.per.var_add': { ru: 'Добавить вариант', section: S },
+  'pdicts.enrate.per.add': { ru: 'Добавить период', section: S },
+  'pdicts.enrate.per.err_date': { ru: 'У периода {n} укажите хотя бы одну дату', section: S },
+  'pdicts.enrate.per.err_order': {
+    ru: 'Период {n}: «Действует с» позже «Действует по»',
+    section: S,
+  },
+  'pdicts.enrate.per.err_format': { ru: 'Период {n}: дата в формате ДД.ММ.ГГГГ', section: S },
+  'pdicts.enrate.per.err_rate': {
+    ru: 'Период {n}: у варианта укажите ставку или пару «безнал + нал»',
+    section: S,
+  },
+  'pdicts.enrate.per.err_rate_named': {
+    ru: 'Период {n}: у варианта «{name}» укажите ставку или пару «безнал + нал»',
+    section: S,
+  },
+  'pdicts.enrate.per.err_names': {
+    ru: 'Период {n}: у каждого варианта нужно название',
+    section: S,
+  },
+  'pdicts.enrate.per.err_cross': { ru: 'Периоды пересекаются: {a} и {b}', section: S },
+  'pdicts.enrate.per.err_vars': { ru: 'Варианты должны совпадать во всех периодах', section: S },
+  'pdicts.enrate.per.dated': { ru: 'есть ставки по датам', section: S },
 
   // Массовые действия (прототип bulkActive, bulkDueDlg, markGns).
   'pdicts.bulk.on': { ru: 'Включить', section: S },
@@ -338,6 +381,12 @@ export const PLATFORM_DICTS_GKED_TEXTS = {
   'pdicts.bulk_due.after': { ru: 'Месяцев после периода', section: S },
   'pdicts.bulk_due.after_err': { ru: 'От 0 до 6 месяцев', section: S },
   'pdicts.bulk_due.after_hint': { ru: 'Для месячных, квартальных и полугодовых', section: S },
+  // Месяц −1 у видов «от начала периода» (доработки 20.12.2026, налоги, Д2; прототип v213 bulkDueDlg).
+  'pdicts.bulk_due.after_err_start': { ru: 'От −1 до 6 месяцев', section: S },
+  'pdicts.bulk_due.after_hint_start': {
+    ru: 'Для месячных, квартальных и полугодовых; −1 — месяц перед периодом: срок до начала периода (только у видов со сроком от начала периода)',
+    section: S,
+  },
   'pdicts.bulk_due.month': { ru: 'Месяц следующего года', section: S },
   'pdicts.bulk_due.month_hint': { ru: 'Для годовых', section: S },
   'pdicts.bulk_due.apply': { ru: 'Применить', section: S },
@@ -374,6 +423,11 @@ export const PLATFORM_DICTS_GKED_TEXTS = {
     ru: '{dict}: {code} — виды деятельности (ГКЭД): «{from}» → «{to}»',
     section: S,
   },
+  'pdicts.hist.rule_periods': {
+    ru: '{dict}: {code} — ставки по датам: «{from}» → «{to}»',
+    section: S,
+  },
+  'pdicts.hist.periods_none': { ru: 'нет', section: S },
   'pdicts.hist.gns': { ru: 'Виды отчётов: сверено с ГНС — {names}', section: S },
   'pdicts.cal.hist.update': { ru: 'Календарь: «{date} {from}» → «{to}»', section: S },
 } as const satisfies Record<string, UiTextDefault>;

@@ -288,6 +288,17 @@ describe('Выгрузка и загрузка справочников: раз�
     expect(parseIoCell(dueDay, '5,5', ctx)).toHaveProperty('error');
   });
 
+  it('«Месяцев после периода» вида: от −1 до 6, минус — и знаком «−» (Д2, 20.12.2026; −1 у «после периода» не пропускает запись строки)', () => {
+    for (const key of ['dueAfter', 'payAfter']) {
+      const column = IO_COLUMNS.types.find((c) => c.key === key)!;
+      expect(parseIoCell(column, '−1', ctx), key).toEqual({ value: -1 });
+      expect(parseIoCell(column, '-1', ctx), key).toEqual({ value: -1 });
+      expect(parseIoCell(column, '6', ctx), key).toEqual({ value: 6 });
+      expect(parseIoCell(column, '−2', ctx), key).toHaveProperty('error');
+      expect(parseIoCell(column, '7', ctx), key).toHaveProperty('error');
+    }
+  });
+
   it('пустые ячейки: число срока и «да/нет» — как было, свой срок оплаты — «как срок сдачи», текст и список — пусто; перечисления — как в прототипе', () => {
     const cell = (key: string, text: string) =>
       parseIoCell(

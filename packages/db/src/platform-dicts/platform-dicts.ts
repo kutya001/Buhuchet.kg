@@ -10,6 +10,7 @@ import type {
   CalendarEntry,
   DeclarationFor,
   DueFrom,
+  EnRatePeriod,
   GkedRule,
   PayerKind,
   PickGroup,
@@ -496,6 +497,8 @@ export interface SingleTaxRateRecord {
   gked: GkedRule | null;
   /** «Добавляется к ставкам». */
   addsTo: string[];
+  /** «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3); пусто — ставка одна на все периоды. */
+  periods: EnRatePeriod[];
   active: boolean;
 }
 
@@ -511,6 +514,7 @@ export async function listSingleTaxRates(
       rate: singleTaxRates.rate,
       rateCashless: singleTaxRates.rateCashless,
       rateCash: singleTaxRates.rateCash,
+      periods: singleTaxRates.periods,
       conditions: singleTaxRates.conditions,
       article: singleTaxRates.article,
       explanation: singleTaxRates.explanation,
