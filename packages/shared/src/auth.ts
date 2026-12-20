@@ -78,6 +78,8 @@ export const MeResponse = z.object({
       roleId: Uuid,
       roleName: z.string(),
       isOwner: z.boolean(),
+      /** Метка версии фото профиля (доработки 20.12.2026, П6): null — фото нет, инициалы. */
+      photo: z.string().nullable(),
     })
     .nullable(),
   /** Организация пользователя; ИНН — под названием в левой панели (у созданных без ИНН — null). */

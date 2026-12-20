@@ -46,6 +46,7 @@ export * from './telegram/lead-telegram';
 export * from './contractor-page/contractor-telegram-notices';
 export * from './contractor-page/contractor-pay-claims';
 export * from './staff/staff';
+export * from './staff/photo';
 export * from './contractors/contractors';
 export * from './contractors/contractor-history';
 export * from './contractors/contractor-import';

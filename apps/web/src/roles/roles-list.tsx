@@ -25,6 +25,7 @@ import { useViewSettings } from '../lists/view-settings';
 import { policyQuery } from '../org/org-data';
 import { useShell } from '../shell/context';
 import { tabHref } from '../shell/modules';
+import { usePhotoAsk } from '../profile/profile-photo';
 import { useStaffAddRequest } from '../staff/staff-add';
 import { useStaffActions } from '../staff/staff-actions';
 import { useStaffRefresh } from '../staff/staff-data';
@@ -192,7 +193,13 @@ export function RolesList() {
   };
 
   const newRole = useNewRole((role) => void openForm(role.id));
-  useStaffAddRequest({ employee: staff.newEmployee, role: newRole.open });
+  // «Попросить дополнить профиль» из «+ Добавить» на любой вкладке модуля (доработки 20.12.2026, П6).
+  const photoAsk = usePhotoAsk(false);
+  useStaffAddRequest({
+    employee: staff.newEmployee,
+    role: newRole.open,
+    photoAsk: photoAsk.start,
+  });
 
   // Новая роль создана на любой вкладке модуля — сюда с `?edit=<id>`: адрес — снова вкладка (сразу,
   // до заглушки окна в истории; Next.js узнаёт о замене адреса сам), форма роли открывается, как
@@ -286,6 +293,7 @@ export function RolesList() {
       />
       {staff.dialogs}
       {newRole.dialog}
+      {photoAsk.dialog}
     </div>
   );
 }

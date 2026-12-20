@@ -289,4 +289,15 @@ CREATE POLICY dm_admin_read ON public.site_templates AS PERMISSIVE FOR SELECT TO
 CREATE POLICY dm_org_read ON public.site_templates AS PERMISSIVE FOR SELECT TO buhuchet_dm_org
   USING ((SELECT r.org_id FROM dm.runs r WHERE r.pid = pg_catalog.pg_backend_pid()
     AND r.xid = pg_catalog.pg_current_xact_id_if_assigned()) IS NOT NULL);--> statement-breakpoint
+-- мини П6: «Дополните профиль: добавьте фото» — при выходе правки каждому действующему сотруднику без фото
+-- одна строка колокольчика (прототип v214 `pfBellSeed`, ключ события profile_fill_v214, открывает «Мой
+-- профиль»; сотрудникам, добавленным позже, строки нет — docs/deviations.md п. О-202). Текст — как в
+-- прототипе; RLS таблицы владельца миграции не ограничивает, организация — из сотрудника.
+INSERT INTO "bell_notifications" ("org_id", "user_id", "kind", "event", "target_kind", "target_id", "text",
+  "created_at", "event_key")
+SELECT e."org_id", e."user_id", 'other', 'profile_fill', 'profile', e."id"::text,
+  'Дополните профиль: добавьте фото', now(), 'profile_fill_v214'
+FROM "employees" e
+WHERE e."active" AND e."photo_key" IS NULL
+ON CONFLICT DO NOTHING;--> statement-breakpoint
 SET LOCAL lock_timeout TO DEFAULT;

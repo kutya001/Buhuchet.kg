@@ -160,6 +160,25 @@ export type DisplayNameRequest = z.infer<typeof DisplayNameRequest>;
 export const DisplayNameSaved = z.object({ shortName: z.string() });
 export type DisplayNameSaved = z.infer<typeof DisplayNameSaved>;
 
+/**
+ * Фото профиля сохранено или убрано (доработки 20.12.2026, П6): метка версии фото (как `Employee.photo`,
+ * null — фото нет, инициалы) и новая версия сотрудника.
+ */
+export const PhotoSaved = z.object({ photo: z.string().nullable(), version: RecordVersion });
+export type PhotoSaved = z.infer<typeof PhotoSaved>;
+
+/** «Фото профиля есть у N из M сотрудников» и кому придёт «Дополните профиль» (владелец не в списке). */
+export const PhotoAskInfo = z.object({
+  active: z.number().int().nonnegative(),
+  withPhoto: z.number().int().nonnegative(),
+  missing: z.array(z.object({ id: Uuid, shortName: z.string() })),
+});
+export type PhotoAskInfo = z.infer<typeof PhotoAskInfo>;
+
+/** Скольким сотрудникам строка пришла сейчас: 0 — сегодня уже просили. */
+export const PhotoAskSent = z.object({ sent: z.number().int().nonnegative() });
+export type PhotoAskSent = z.infer<typeof PhotoAskSent>;
+
 /** Заблокировать или разблокировать: версия, которую видел пользователь. */
 export const EmployeeVersionRequest = z.object({ version: RecordVersion });
 export type EmployeeVersionRequest = z.infer<typeof EmployeeVersionRequest>;

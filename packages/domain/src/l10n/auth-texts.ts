@@ -230,6 +230,32 @@ export const AUTH_TEXTS = {
   'profile.display_name': { ru: 'Отображаемое имя', section: 'Профиль' },
   'profile.display_name.change': { ru: 'Изменить', section: 'Профиль' },
   'profile.display_name.done': { ru: 'Отображаемое имя сохранено', section: 'Профиль' },
+  // Фото профиля (доработки 20.12.2026, П6; прототип v214 modules/profile.js pfPhotoPick, pfPhotoDel).
+  'profile.photo': { ru: 'Фото профиля', section: 'Профиль' },
+  'profile.photo.hint': {
+    ru: 'Фото видят коллеги. Если вас добавят в блок «Команда», оно будет на сайте организации',
+    section: 'Профиль',
+  },
+  'profile.photo.upload': { ru: 'Загрузить фото', section: 'Профиль' },
+  'profile.photo.replace': { ru: 'Заменить фото', section: 'Профиль' },
+  'profile.photo.remove': { ru: 'Убрать фото', section: 'Профиль' },
+  'profile.photo.saved': { ru: 'Фото профиля сохранено', section: 'Профиль' },
+  'profile.photo.removed': { ru: 'Фото убрано', section: 'Профиль' },
+  'profile.photo.del.title': { ru: 'Убрать фото профиля?', section: 'Профиль' },
+  'profile.photo.del.text': {
+    ru: 'Вместо фото снова будут инициалы, в том числе на сайте организации в блоке «Команда».',
+    section: 'Профиль',
+  },
+  'profile.photo.err.type': { ru: 'Только фото (JPG, PNG, WEBP, HEIC)', section: 'Профиль' },
+  'profile.photo.err.heic': {
+    ru: 'Этот браузер не читает фото HEIC: сохраните его как JPG',
+    section: 'Профиль',
+  },
+  'profile.photo.err.size': { ru: 'Файл больше 10 МБ', section: 'Профиль' },
+  'profile.photo.err.read': {
+    ru: 'Не удалось прочитать фото: файл повреждён или это не картинка',
+    section: 'Профиль',
+  },
   'profile.login': { ru: 'Логин', section: 'Профиль' },
   'profile.phone': { ru: 'Телефон', section: 'Профиль' },
   'profile.role': { ru: 'Роль', section: 'Профиль' },

@@ -7,7 +7,7 @@ export {
   type ButtonVariant,
 } from './button';
 export { ActPill } from './act-pill';
-export { Avatar } from './avatar';
+export { Avatar, type AvatarSize } from './avatar';
 export { Card, StatusDot } from './card';
 export { CardTabs, type CardTab } from './card-tabs';
 export { CHECKBOX_CLASS, CheckRow, Hint, SWITCH_CLASS } from './check-row';

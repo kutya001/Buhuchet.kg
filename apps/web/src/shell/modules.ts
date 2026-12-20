@@ -376,6 +376,14 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
     add: [
       { id: 'employee', icon: 'user', label: 'add.staff.employee', when: (a) => a.can('staff') },
       { id: 'role', icon: 'shield', label: 'add.staff.role', when: (a) => a.can('staff') },
+      // Доработки 20.12.2026, П6 (прототип v214 staffAdd, `pfAskOk`): только владелец организации.
+      {
+        id: 'photoAsk',
+        icon: 'bell',
+        label: 'add.staff.photo_ask',
+        sub: 'add.staff.photo_ask.sub',
+        when: (a) => a.can('staff') && !!a.owner && !a.admin,
+      },
     ],
   },
   dicts: {

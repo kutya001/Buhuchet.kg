@@ -1,3 +1,4 @@
+import { PHOTO_MESSAGES } from '../staff/photo';
 import type { UiTextDefault } from './texts';
 
 /**
@@ -34,6 +35,33 @@ export const STAFF_TEXTS = {
   'staff.col.photo': { ru: 'Фото профиля', section: 'Сотрудники' },
   'staff.photo.yes': { ru: 'Есть', section: 'Сотрудники' },
   'staff.photo.no': { ru: 'Нет', section: 'Сотрудники' },
+  // Фото профиля в карточке сотрудника и «Попросить дополнить профиль» (доработки 20.12.2026, П6;
+  // прототип v214 modules/staff.js empCard, renderStaff `pf-ask`; modules/profile.js pfPhotoDel, pfAskDlg).
+  'staff.photo.hint': { ru: 'Фото из профиля сотрудника', section: 'Сотрудники' },
+  'staff.photo.remove': { ru: 'Убрать фото', section: 'Сотрудники' },
+  'staff.photo.del.title': { ru: 'Убрать фото: {name}?', section: 'Сотрудники' },
+  'staff.photo.del.text': {
+    ru: 'Сотрудник увидит инициалы вместо фото; загрузить фото за него нельзя. Запись попадёт в историю сотрудника.',
+    section: 'Сотрудники',
+  },
+  'staff.photo.removed': { ru: 'Фото убрано', section: 'Сотрудники' },
+  'staff.photo_ask.note': {
+    ru: 'Фото профиля есть у {n} из {m} сотрудников. Фото нужно и для блока «Команда» на сайте организации.',
+    section: 'Сотрудники',
+  },
+  'staff.photo_ask.button': { ru: 'Попросить дополнить профиль', section: 'Сотрудники' },
+  'staff.photo_ask.title': { ru: 'Попросить дополнить профиль?', section: 'Сотрудники' },
+  'staff.photo_ask.text': {
+    ru: 'Сообщение получат сотрудники без фото: {n} ({names}). Строка «Дополните профиль: добавьте фото» придёт в колокольчик и откроет «Мой профиль».',
+    section: 'Сотрудники',
+  },
+  'staff.photo_ask.ok': { ru: 'Отправить', section: 'Сотрудники' },
+  'staff.photo_ask.sent': { ru: 'Уведомление отправлено: {n}', section: 'Сотрудники' },
+  'staff.photo_ask.again': {
+    ru: 'Сегодня уже просили: второй раз за день не отправляется',
+    section: 'Сотрудники',
+  },
+  'staff.photo_ask.all': { ru: 'Фото профиля уже есть у всех сотрудников', section: 'Сотрудники' },
   'staff.col.active': { ru: 'Статус', section: 'Сотрудники' },
   'staff.active': { ru: 'Активен', section: 'Сотрудники' },
   'staff.blocked': { ru: 'Заблокирован', section: 'Сотрудники' },
@@ -309,4 +337,7 @@ export const STAFF_TEXTS = {
   'err.role_not_found': { ru: 'Нет такой роли', section: 'Ошибки' },
   'err.role_name_taken': { ru: 'Такая роль уже есть', section: 'Ошибки' },
   'err.record_changed': { ru: 'Запись изменена другим пользователем', section: 'Ошибки' },
+  'err.photo_too_large': { ru: PHOTO_MESSAGES.photo_too_large, section: 'Ошибки' },
+  'err.photo_type': { ru: PHOTO_MESSAGES.photo_type, section: 'Ошибки' },
+  'err.photo_none': { ru: PHOTO_MESSAGES.photo_none, section: 'Ошибки' },
 } as const satisfies Record<string, UiTextDefault>;

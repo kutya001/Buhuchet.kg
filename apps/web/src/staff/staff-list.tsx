@@ -27,6 +27,7 @@ import { usePresetFilters } from '../lists/preset';
 import { useListPage, type FetchListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
 import { dropAddressParam, linkedRecordId } from '../record-link';
+import { employeePhotoSrc, usePhotoAsk } from '../profile/profile-photo';
 import { useNewRole } from '../roles/new-role';
 import { useShell } from '../shell/context';
 import { useStaffActions } from './staff-actions';
@@ -62,7 +63,7 @@ export function staffColumns(t: Translate, kb = false, balance = false): GridCol
       text: (e) => e.fullName,
       cell: (e) => (
         <span className="flex items-center gap-[9px]">
-          <Avatar initials={initials(e.fullName)} />
+          <Avatar initials={initials(e.fullName)} src={employeePhotoSrc(e.id, e.photo)} />
           <span className="truncate font-semibold">{e.fullName}</span>
         </span>
       ),
@@ -314,7 +315,13 @@ export function StaffList() {
   );
   const exporter = useListExport(sendExport);
   const newRole = useNewRole();
-  useStaffAddRequest({ employee: staff.newEmployee, role: newRole.open });
+  // «Попросить дополнить профиль» — владелец (доработки 20.12.2026, П6; прототип v214 `pfAskOk`).
+  const photoAsk = usePhotoAsk(access.can('staff') && !!access.owner && !access.admin);
+  useStaffAddRequest({
+    employee: staff.newEmployee,
+    role: newRole.open,
+    photoAsk: photoAsk.start,
+  });
   // Подсказка — пока в организации только владелец (прототип `EMP.length===1`): без поиска и фильтров
   // в списке одна запись.
   const alone =
@@ -336,6 +343,7 @@ export function StaffList() {
           </span>
         </Note>
       ) : null}
+      {photoAsk.note}
       <DataGrid
         columns={columns}
         audit={STAFF_AUDIT}
@@ -369,6 +377,7 @@ export function StaffList() {
       />
       {staff.dialogs}
       {newRole.dialog}
+      {photoAsk.dialog}
     </div>
   );
 }

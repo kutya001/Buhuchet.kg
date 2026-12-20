@@ -340,6 +340,7 @@ describe('вошедший для правил формы роли', () => {
         roleId: '00000000-0000-4000-8000-000000000003',
         roleName: 'Кадры',
         isOwner: false,
+        photo: null,
       },
       scopes: { cps: 'all', reports: 'own' },
     });
@@ -543,6 +544,7 @@ describe('подписка в оболочке', () => {
     roleId: '00000000-0000-4000-8000-000000000003',
     roleName: isOwner ? 'Владелец' : 'Бухгалтер',
     isOwner,
+    photo: null,
   });
   const sub = (status: 'active' | 'expiring' | 'overdue' | 'none' | 'demo', closed = false) => ({
     status,

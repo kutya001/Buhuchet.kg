@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Avatar } from '../avatar';
 import { Icon } from '../icon';
 import { CountBadge } from './badge';
 import type { ShellLink, ShellModule } from './types';
@@ -266,12 +267,18 @@ export function SideFootRow({ children }: { children: ReactNode }) {
  */
 export function SideFootButton({
   icon,
+  photo,
   label,
   title,
   onClick,
   disabled = false,
 }: {
   icon: 'user' | 'logout';
+  /**
+   * Фото профиля 18 px вместо значка (доработки 20.12.2026, П6; прототип v214 `me-ava`): у «Профиля»,
+   * когда фото есть; `initials` — подпись кружка, пока фото не загрузилось.
+   */
+  photo?: { src: string; initials: string } | null;
   /** Короткая подпись («Профиль», «Выйти»); `title` — полная в подсказке («Мой профиль»). */
   label: string;
   title?: string;
@@ -287,11 +294,15 @@ export function SideFootButton({
       aria-label={title ?? label}
       className="inline-flex min-h-[29px] min-w-0 flex-[1_1_auto] cursor-pointer items-center justify-center gap-1 rounded-lg border-0 bg-transparent px-1 py-1 text-[11.5px] font-[550] whitespace-nowrap text-muted hover:bg-row-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 md:group-data-[nav=hidden]/app:relative md:group-data-[nav=hidden]/app:w-full md:group-data-[nav=hidden]/app:gap-0 md:group-data-[nav=hidden]/app:px-0 md:group-data-[nav=hidden]/app:py-[7px]"
     >
-      <Icon
-        name={icon}
-        size="sm"
-        className="md:group-data-[nav=hidden]/app:h-4 md:group-data-[nav=hidden]/app:w-4"
-      />
+      {photo ? (
+        <Avatar initials={photo.initials} size={18} src={photo.src} />
+      ) : (
+        <Icon
+          name={icon}
+          size="sm"
+          className="md:group-data-[nav=hidden]/app:h-4 md:group-data-[nav=hidden]/app:w-4"
+        />
+      )}
       <span className={MINI_TEXT}>{label}</span>
     </button>
   );

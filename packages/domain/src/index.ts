@@ -29,6 +29,7 @@ export * from './auth/login';
 export * from './auth/return-path';
 export * from './staff/names';
 export * from './staff/rules';
+export * from './staff/photo';
 export * from './admin/accounts';
 export * from './admin/ui-texts';
 export * from './admin/telegram';
