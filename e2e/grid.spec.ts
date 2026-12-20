@@ -291,9 +291,11 @@ test.describe('Списки: UnifiedDataGrid', () => {
     await panel.getByRole('button', { name: 'Применить' }).click();
     const all = (await (await grouped).json()) as StaffPage;
     expect(all.groups!.length).toBeGreaterThan(0);
-    expect(all.groups!.reduce((n, g) => n + g.count, 0)).toBe(all.total);
+    // Суммы по группам здесь не сверяем: это сотрудники всей демо-организации, уровни группировки
+    // база считает отдельными запросами, а соседние тесты в это время нанимают бухгалтеров — числа
+    // расходятся на одного (docs/typical-mistakes.md № 153). Сверка — ниже, на своей паре.
     const accountants = all.groups!.find((g) => g.label === 'Бухгалтер')!;
-    expect(accountants.sub!.reduce((n, g) => n + g.count, 0)).toBe(accountants.count);
+    expect(accountants.sub!.length).toBeGreaterThan(0);
 
     await expect(grid.locator('[data-chip="group"]')).toContainText('Группировка: Роль → Статус');
     await expect(grid.locator('[data-group-level="0"]')).toHaveCount(all.groups!.length);
@@ -372,7 +374,13 @@ test.describe('Списки: UnifiedDataGrid', () => {
       .locator('[data-chip="active"]')
       .getByRole('button', { name: 'Убрать фильтр' })
       .click();
-    expect(((await (await both).json()) as StaffPage).total).toBe(2);
+    const pair = (await (await both).json()) as StaffPage;
+    expect(pair.total).toBe(2);
+    // Числа групп сходятся с числом записей на обоих уровнях — на своей паре: один активен, второй
+    // заблокирован.
+    expect(pair.groups).toHaveLength(1);
+    expect(pair.groups![0]).toEqual(expect.objectContaining({ label: 'Бухгалтер', count: 2 }));
+    expect(pair.groups![0]!.sub!.map((g) => g.count)).toEqual([1, 1]);
     await expect(grid.locator('[data-id]')).toHaveCount(2);
 
     // «Сбросить фильтры» в «Ничего не найдено» снимает поиск и фильтры, а группировку оставляет: её
