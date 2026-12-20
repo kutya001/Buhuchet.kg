@@ -226,6 +226,8 @@ export const Assignment = z.object({
   enRates: z.array(z.object({ code: z.string(), variant: z.number().int().nullable() })),
   rateAdditions: z.array(z.string()),
   rateText: z.string(),
+  /** Подсказка с другим периодом «Ставок по датам» (Д1 п. 3): «ЕНС-12: с 01.01.2027 — 5 % (Бишкек и Ош)». */
+  rateOther: z.string(),
   /** Орган, куда сдаётся вид. */
   authority: z.string(),
   /** Срок сдачи словами по действующему правилу: вид, статус контрагента, «Вариант срока». */

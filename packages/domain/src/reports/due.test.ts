@@ -407,6 +407,34 @@ describe('срок до начала периода, месяц −1 (дораб
     );
   });
 
+  it('31 — последний день любого месяца перед периодом: 31.03, 30.04, 31.05', () => {
+    const due = (start: string) =>
+      reportDue(before('M', 31), { period: 'M', start }, calendar).base;
+    expect(['2027-04-01', '2027-05-01', '2027-06-01'].map(due)).toEqual([
+      '2027-03-31',
+      '2027-04-30',
+      '2027-05-31',
+    ]);
+  });
+
+  it('годовые за 2026 год (ЕНД организаций и ИП, финотчётность; ТЗ «Качество»): 31.03, 30.04, 31.05.2027', () => {
+    const yearly = (dueMonth: number) =>
+      reportDue(
+        before('Y', 31, { dueFrom: 'end', dueAfter: null, dueMonth }),
+        { period: 'Y', start: '2026-01-01' },
+        calendar,
+      ).base;
+    expect([3, 4, 5].map(yearly)).toEqual(['2027-03-31', '2027-04-30', '2027-05-31']);
+  });
+
+  it('перенос с выходного: 28.02.2027 — воскресенье, срок за март — 01.03.2027', () => {
+    const rule = before('M', 31, { shiftToWorkday: true });
+    expect(reportDue(rule, { period: 'M', start: '2027-03-01' }, calendar)).toMatchObject({
+      base: '2027-02-28',
+      due: '2027-03-01',
+    });
+  });
+
   it('квартальный и полугодовой — месяц перед первым месяцем периода; годовой — декабрь прошлого года', () => {
     expect(reportDue(before('Q', 25), { period: 'Q', start: '2027-04-01' }, calendar).base).toBe(
       '2027-03-25',

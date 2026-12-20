@@ -236,6 +236,13 @@ export const REPORTS_TEXTS = {
   'report.rate.variant': { ru: '{pct} ({variant})', section: S },
   'report.rate.en_line': { ru: '{code} · {rate}', section: S },
   'report.rate.add_line': { ru: '{rate} — {name}', section: S },
+  'report.rate.other_from': { ru: 'с {date} — {rate}', section: S },
+  'report.rate.other_to': { ru: 'до {date} — {rate}', section: S },
+  'report.rate.other_line': { ru: '{code}: {text}', section: S },
+  'report.lines.rates_changed': {
+    ru: 'Ставки за этот период в справочнике изменены — проверьте сумму',
+    section: S,
+  },
   'report.incompatible.for_ip': { ru: 'Для ИП назначается «ЕНД для ИП»', section: S },
   'report.incompatible.for_org': {
     ru: 'Для организаций назначается «ЕНД для организаций»',

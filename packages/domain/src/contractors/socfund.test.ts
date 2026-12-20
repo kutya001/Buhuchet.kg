@@ -7,7 +7,11 @@ import {
   socfundAuto,
   socfundAutoTexts,
   socfundBadWhy,
+  socfundCapAt,
   socfundCapHint,
+  socfundCapNext,
+  socfundCaps,
+  socfundCapSom,
   socfundCapText,
   socfundCashHint,
   socfundConfirmText,
@@ -34,9 +38,16 @@ import {
 // Эталон — прототип (scripts/oracle-socfund.mjs): пункты приёмки ТЗ 38 и 39, все демо-контрагенты
 // и придуманные на каждую ветку правила, сохранение формы и подсказка о пене.
 const t: Translate = (key, params) => formatText(UI_TEXTS[key].ru, params);
+// «Сегодня» эталона: у тарифов эталона одна строка предела с 01.01.2026 — следующей нет.
+const TODAY = '2026-12-20';
 
 const dict: SocfundDict = {
-  tariffs: fixture.dict.tariffs.map((x) => ({ ...x, id: x.id as SocfundTariffId })),
+  // Эталон снят до v213 (одиночный `cap`): прежняя запись — одна строка списка `caps` (прототип sfCaps).
+  tariffs: fixture.dict.tariffs.map(({ cap, ...x }) => ({
+    ...x,
+    id: x.id as SocfundTariffId,
+    caps: cap ? [cap] : [],
+  })),
   status: fixture.dict.status,
   statusNames: new Map(fixture.dict.statusNames as [string, string][]),
   exceptions: fixture.dict.exceptions,
@@ -84,7 +95,7 @@ describe('Тариф Соцфонда по условиям — как в про
     // Пояснение к STI-161 в «Подборе отчётов» (прототип sfTypeNote).
     const tariff = (id: SocfundTariffId | null | undefined) =>
       dict.tariffs.find((x) => x.id === id) ?? null;
-    const note = socfundTypeNote(tariff(st!.choice?.id), tariff(st!.auto.tariff), t);
+    const note = socfundTypeNote(tariff(st!.choice?.id), tariff(st!.auto.tariff), t, TODAY);
     expect(note.title + note.text).toBe(expected.typeNote);
     // Прототип v82 sfCashWarn: юрлицу с наличной зарплатой — подсказка про ТК КР, на тариф не влияет.
     expect(socfundCashHint(s, dict, t)).toBe(expected.cashHint);
@@ -170,11 +181,65 @@ describe('Названия, ставки и предельная база тар
     expect(socfundTitle(x, dict)).toBe(title);
     expect(socfundShort(x)).toBe(short);
     expect(socfundRatesText(x, t)).toBe(rates);
-    expect(socfundCapText(x, t)).toBe(cap);
-    // Подсказка карточки отчёта (прототип report-card.js): только у тарифа с предельной базой.
-    expect(socfundCapHint(x, t)).toBe(
-      cap ? `Взносы не начисляются на часть зарплаты выше предельной базы (${cap})` : '',
+    expect(socfundCapText(x, t, { date: TODAY })).toBe(cap);
+    // Подсказка карточки отчёта (прототип v213 report-card.js): только у тарифа с предельной базой.
+    expect(socfundCapHint(x, t, TODAY)).toBe(
+      cap
+        ? `Взносы не начисляются на часть зарплаты выше предельной базы (${cap}) — предел периода отчёта`
+        : '',
     );
+  });
+});
+
+describe('Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 sfCapAt, sfCapTxt)', () => {
+  const spino = dict.tariffs.find((x) => x.id === 'spino')!;
+  // Строки нарочно не по порядку: прототип сортирует по дате начала (sfCaps).
+  const x = {
+    ...spino,
+    caps: [
+      { since: '01.01.2027', base: '849 860 сом', amount: '104 107,85 сом', note: 'с 2027 года' },
+      { since: '01.01.2026', base: '720 940 сом', amount: '88 315,15 сом' },
+    ],
+  };
+
+  it('предел — последняя строка, чья дата наступила; месяц «ГГГГ-ММ» — его первое число', () => {
+    expect(socfundCapAt(x, '2026-12')?.base).toBe('720 940 сом');
+    expect(socfundCapAt(x, '2026-12-31')?.base).toBe('720 940 сом');
+    expect(socfundCapAt(x, '2027-01')?.base).toBe('849 860 сом');
+    expect(socfundCapAt(x, '2027-01-01')?.base).toBe('849 860 сом');
+    expect(socfundCapSom(socfundCapAt(x, '2027-03'))).toBe(849860);
+  });
+
+  it('раньше первой строки предела нет — его ввели с 01.01.2026', () => {
+    expect(socfundCapAt(x, '2025-12')).toBeNull();
+    expect(socfundCapText(x, t, { date: '2025-12-01' })).toBe('');
+    expect(socfundCapHint(x, t, '2025-12-01')).toBe('');
+    expect(socfundCapSom(null)).toBe(0);
+  });
+
+  it('«Подбор отчётов»: сегодня и следующая строка, пока её дата не наступила', () => {
+    expect(socfundCapText(x, t, { date: '2026-12-20', next: true })).toBe(
+      'база не выше 720 940 сом в месяц на работника, взносы не больше 88 315,15 сом в месяц на работника, с 01.01.2026; с 01.01.2027 — 849 860 сом',
+    );
+    expect(socfundCapText(x, t, { date: '2027-01-05', next: true })).toBe(
+      'база не выше 849 860 сом в месяц на работника, взносы не больше 104 107,85 сом в месяц на работника, с 01.01.2027',
+    );
+    expect(socfundCapNext(x, '2026-12-20')?.since).toBe('01.01.2027');
+    expect(socfundCapNext(x, '2027-01-01')).toBeNull();
+    expect(socfundTypeNote(x, null, t, '2026-12-20').text).toContain(
+      '; с 01.01.2027 — 849 860 сом',
+    );
+  });
+
+  it('карточка отчёта — предел периода отчёта, без следующей строки', () => {
+    expect(socfundCapHint(x, t, '2027-01-01')).toBe(
+      'Взносы не начисляются на часть зарплаты выше предельной базы (база не выше 849 860 сом в месяц на работника, взносы не больше 104 107,85 сом в месяц на работника, с 01.01.2027) — предел периода отчёта',
+    );
+  });
+
+  it('тариф без предела и без тарифа — пусто', () => {
+    expect(socfundCaps(null)).toEqual([]);
+    expect(socfundCapAt({ caps: [] }, '2026-12')).toBeNull();
   });
 });
 

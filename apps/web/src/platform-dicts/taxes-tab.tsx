@@ -161,6 +161,19 @@ function taxColumns(list: AdminTaxList, t: Translate): GridColumn<AdminTaxRow>[]
           <span className="font-sans text-faint">{t('pdicts.gked.rule.any')}</span>
         );
     }
+    // Ставка единого налога на сегодня; у строки со «Ставками по датам» — подсказка под ней (Д1 п. 3; прототип v213).
+    if (list === 'en_rates' && c.key === 'rate') {
+      column.cell = (x) => (
+        <span className="flex flex-col">
+          <span>{value(x, 'rate')}</span>
+          {value(x, 'dated') === 'yes' ? (
+            <span className="text-[12px] leading-[1.4] text-muted" data-en-dated="">
+              {t('pdicts.enrate.per.dated')}
+            </span>
+          ) : null}
+        </span>
+      );
+    }
     // «Сверка»: «Сверить» — оранжевой меткой, иначе пусто (прототип vf).
     if (c.key === 'verify') {
       column.text = (x) => String(value(x, 'verify_text'));

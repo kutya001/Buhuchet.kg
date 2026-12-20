@@ -1,10 +1,11 @@
 import {
+  addDays,
   assignmentRateText,
   auditActorName,
   formatText,
   OPEN_REPORT_STATUSES,
   rateText,
-  rateVariants,
+  singleTaxVariantCount,
   enZeroIp,
   REPORT_MONTH_SHIFT,
   reportWeek,
@@ -140,6 +141,7 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
         rate: singleTaxRates.rate,
         rateCashless: singleTaxRates.rateCashless,
         rateCash: singleTaxRates.rateCash,
+        periods: singleTaxRates.periods,
       })
       .from(singleTaxRates),
     tx
@@ -148,13 +150,29 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
       .where(sql`jsonb_array_length(${reportTypes.rateAdditions}) > 0`),
   ]);
   const en: Record<string, string> = {};
+  // «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213 rateOf: ставка — по периоду отчёта):
+  // даты, где у какой-то строки меняется период, и тексты строки с каждой из них (`enp`); отчёт берёт последний
+  // кусок, начавшийся не позже первого дня его периода. Без «Ставок по датам» — ставка на сегодня (`en`).
+  const breaks = [
+    ...new Set(
+      rates.flatMap((x) => x.periods.flatMap((p) => [p.from, p.to ? addDays(p.to, 1) : undefined])),
+    ),
+  ]
+    .filter((d): d is string => !!d)
+    .sort();
+  const enp: Record<string, { s: string; t: string }[]> = {};
   for (const x of rates) {
-    const count = Math.max(1, rateVariants(x.rate).length);
+    const count = Math.max(1, singleTaxVariantCount(x.code, rates));
     for (let v = 0; v < count; v++) {
-      en[`${x.code}:${v}`] = tr('report.rate.en_line', {
-        code: x.code,
-        rate: rateText(x, rates, { date: today, variant: v, short: true }, tr),
-      });
+      const line = (date: string) =>
+        tr('report.rate.en_line', {
+          code: x.code,
+          rate: rateText(x, rates, { date, variant: v, short: true }, tr),
+        });
+      en[`${x.code}:${v}`] = line(today);
+      if (!breaks.length) continue;
+      const parts = ['0000-01-01', ...breaks].map((s) => ({ s, t: line(s) }));
+      if (parts.some((p) => p.t !== parts[0]!.t)) enp[`${x.code}:${v}`] = parts;
     }
   }
   const adds: Record<string, string> = {};
@@ -187,12 +205,14 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
     mark_confirmed_by: t('status.mark_confirmed_by'),
     months: Array.from({ length: 12 }, (_, i) => t(`report.month.${i + 1}`)),
     en,
+    enp,
     adds,
   };
   const fields = [
     ...TEXT_FIELDS.map((f) => `${f} text`),
     'months text[]',
     'en jsonb',
+    'enp jsonb',
     'adds jsonb',
   ];
   return sql`jsonb_to_record(${JSON.stringify(record)}::jsonb) as lt(${sql.raw(fields.join(', '))})`;
@@ -368,9 +388,11 @@ const PERIOD_KEY = sql<string>`${reports.periodStart}::text || coalesce(' ' || $
 /** Ставка назначения коротко (прототип aRateTxt, short): «ЕНС-04 · 4 / 6 %», «12 %; 1 / 2 %». */
 // В скобках: `->>` связывает сильнее `||`, без них искался бы ключ «ЕНС-04», а не «ЕНС-04:0».
 const enKey = sql`((e.x ->> 'code') || ':' || coalesce(e.x ->> 'variant', '0'))`;
+/** Строка ЕНС по периоду отчёта: кусок «Ставок по датам» (`enp`), иначе — на сегодня (`en`). */
+const enLine = sql`coalesce((select p.x ->> 't' from jsonb_array_elements(${lt('enp')} -> ${enKey}) p(x) where p.x ->> 's' <= ${reports.periodStart}::text order by p.x ->> 's' desc limit 1), ${lt('en')} ->> ${enKey})`;
 const RATE = sql<string | null>`case
   when ${assignments.reportTypeCode} in (${sql.join(SINGLE_TAX_TYPES.map(textLiteral), sql`, `)})
-    then (select string_agg(${lt('en')} ->> ${enKey}, '; ' order by e.ord) from jsonb_array_elements(${assignments.enRates}) with ordinality e(x, ord) where ${lt('en')} ->> ${enKey} is not null)
+    then (select string_agg(${enLine}, '; ' order by e.ord) from jsonb_array_elements(${assignments.enRates}) with ordinality e(x, ord) where ${lt('en')} ->> ${enKey} is not null)
   else concat_ws('; ', ${assignments.rate}, (select string_agg(${lt('adds')} ->> (${assignments.reportTypeCode} || ':' || u.k), '; ' order by u.o) from unnest(${assignments.rateAdditions}) with ordinality u(k, o) where ${lt('adds')} ->> (${assignments.reportTypeCode} || ':' || u.k) is not null)) end`;
 
 /** Что уплачивается (прототип paysTxt): платежи вида, орган — если платежей несколько или он другой. */
@@ -1969,6 +1991,7 @@ export async function getReportCard(
         rate: singleTaxRates.rate,
         rateCashless: singleTaxRates.rateCashless,
         rateCash: singleTaxRates.rateCash,
+        periods: singleTaxRates.periods,
       })
       .from(singleTaxRates),
     tx

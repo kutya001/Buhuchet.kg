@@ -1,6 +1,6 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { socfundTax } from '@buhuchet/domain';
+import { socfundTax, type SocfundCap } from '@buhuchet/domain';
 import { ApiError, IndicatorCard, Indicators, KpiTaxBox, ReportList } from '@buhuchet/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -362,12 +362,21 @@ describe.skipIf(!databaseAvailable())(
       const tariff = refDB.taxes
         .find((x) => x.code === 'ПЛТ-01')!
         .guide!.tariffs!.find((x) => x.id === 'spino')!;
+      // Справочник до v213 — одиночное `cap`, с v213 — список `caps` (Д1 п. 2): прежнее — одна строка списка.
+      const caps = tariff as { caps?: SocfundCap[]; cap?: SocfundCap | null };
       const expected = socfundTax({
-        tariff: { id: 'spino', total: tariff.total, parts: tariff.parts, cap: tariff.cap ?? null },
+        tariff: {
+          id: 'spino',
+          total: tariff.total,
+          parts: tariff.parts,
+          caps: caps.caps ?? (caps.cap ? [caps.cap] : []),
+        },
         rateText: '10 %',
         fot: [som(3_000_000)],
         emp: [som(2)],
+        months: ['2026-09'],
       });
+      expect(expected.capMonths).toEqual([{ month: '2026-09', cap: expected.cap }]);
       expect(expected.capped).toBe(true);
       expect((await box(acc, sep.id))!.result).toEqual({
         kind: 'socfund',

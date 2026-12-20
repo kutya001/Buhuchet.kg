@@ -1,4 +1,9 @@
-import { rateVariants, singleTaxRateParts, type SingleTaxRateText } from '../dicts/value-guide';
+import {
+  singleTaxPeriods,
+  singleTaxRateParts,
+  singleTaxVariants,
+  type SingleTaxRateText,
+} from '../dicts/value-guide';
 import type { Translate } from '../l10n/texts';
 import type { RateAddition } from '../platform-dicts/catalog';
 import type { AssignmentEnRate } from './rules';
@@ -31,13 +36,15 @@ export function defaultTypeRate(type: { code: string; rates: readonly string[] }
 }
 
 /** Ставка, из которой получается текст: строка ЕНС или добавляемая строка вида. */
-type RateSource = Pick<RateAddition, 'rate' | 'rateCashless' | 'rateCash'> & { code?: string };
+type RateSource = Pick<RateAddition, 'rate' | 'rateCashless' | 'rateCash'> &
+  Pick<SingleTaxRateText, 'periods'> & { code?: string };
 
 const asSingleTax = (x: RateSource): SingleTaxRateText => ({
   code: x.code ?? '',
   rate: x.rate,
   rateCashless: x.rateCashless ?? '',
   rateCash: x.rateCash ?? '',
+  ...(x.periods ? { periods: x.periods } : {}),
 });
 
 /** Строка, на которую ссылается «по ставкам ЕНС-04» (без петель). */
@@ -68,18 +75,23 @@ export function rateText(
   const variant = options.variant ?? 0;
   const parts = singleTaxRateParts(x, rates, options.date, t, variant);
   if (!parts.length) return x.rate;
-  if (parts.length === 2) {
-    const [cashless, cash] = [parts[0]!, parts[1]!];
-    return options.short
-      ? t('report.rate.split_short', { cashless: cashless.pct.replace(' %', ''), cash: cash.pct })
-      : t('report.rate.split', { cashless: cashless.pct, cash: cash.pct });
-  }
-  const pct = parts[0]!.pct;
-  if (options.short) return pct;
-  const variants = rateVariants(resolved(x, rates).rate);
+  // Вариант по месту — и у ставки из текста, и у «Ставок по датам» (у них вариант бывает парой «безнал + нал»).
+  const variants = singleTaxVariants(resolved(x, rates), options.date, t);
   const name = variants.length
     ? variants[Math.min(Math.max(0, variant), variants.length - 1)]!.name
     : '';
+  if (parts.length === 2) {
+    const [cashless, cash] = [parts[0]!, parts[1]!];
+    if (options.short)
+      return t('report.rate.split_short', {
+        cashless: cashless.pct.replace(' %', ''),
+        cash: cash.pct,
+      });
+    const pair = t('report.rate.split', { cashless: cashless.pct, cash: cash.pct });
+    return name ? t('report.rate.variant', { pct: pair, variant: name }) : pair;
+  }
+  const pct = parts[0]!.pct;
+  if (options.short) return pct;
   return name ? t('report.rate.variant', { pct, variant: name }) : pct;
 }
 
@@ -130,6 +142,55 @@ export function assignmentRateText(
           }),
     ),
   ].join('; ');
+}
+
+/**
+ * Подсказка у ставки, действующей сегодня (прототип v213 `rtOtherTxt`; ТЗ Д1 п. 3): другой период «Ставок по
+ * датам» — следующий, если его дата не наступила («с 01.01.2027 — 5 % (Бишкек и Ош)»), иначе прошлый («до
+ * 31.12.2026 — 4 % безнал + 6 % нал (Бишкек и Ош)»); у строки без них — ''.
+ */
+export function rateOtherText(
+  x: SingleTaxRateText,
+  rates: readonly SingleTaxRateText[],
+  options: { today: string; variant?: number | null },
+  t: Translate,
+): string {
+  const ps = singleTaxPeriods(x);
+  if (!ps) return '';
+  const ddmm = (d: string) => d.split('-').reverse().join('.');
+  const next = ps.find((p) => p.from && p.from > options.today);
+  if (next?.from)
+    return t('report.rate.other_from', {
+      date: ddmm(next.from),
+      rate: rateText(x, rates, { date: next.from, variant: options.variant }, t),
+    });
+  const prev = ps.filter((p) => p.to && p.to < options.today).pop();
+  return prev?.to
+    ? t('report.rate.other_to', {
+        date: ddmm(prev.to),
+        rate: rateText(x, rates, { date: prev.to, variant: options.variant }, t),
+      })
+    : '';
+}
+
+/**
+ * Подсказка под ставкой назначения единого налога (прототип v213 `aRateOther`): «ЕНС-12: с 01.01.2027 — 5 %
+ * (Бишкек и Ош)»; у других видов и строк без «Ставок по датам» — ''.
+ */
+export function assignmentRateOther(
+  a: Pick<AssignmentRate, 'reportTypeCode' | 'enRates'>,
+  rates: readonly SingleTaxRateText[],
+  today: string,
+  t: Translate,
+): string {
+  if (!isSingleTaxType(a.reportTypeCode)) return '';
+  return a.enRates
+    .flatMap((e) => {
+      const x = rates.find((r) => r.code === e.code);
+      const other = x ? rateOtherText(x, rates, { today, variant: e.variant }, t) : '';
+      return other ? [t('report.rate.other_line', { code: e.code, text: other })] : [];
+    })
+    .join('; ');
 }
 
 /** Ставка ЕН 0 % (прототип v211 `EN0_IP`). */

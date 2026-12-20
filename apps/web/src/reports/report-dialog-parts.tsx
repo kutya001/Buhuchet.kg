@@ -1,6 +1,11 @@
 'use client';
 
-import { bishkekDate, formatSomWithUnit, submitNeedsSum } from '@buhuchet/domain';
+import {
+  bishkekDate,
+  formatSomWithUnit,
+  reportRatesChanged,
+  submitNeedsSum,
+} from '@buhuchet/domain';
 import { type ReportCard } from '@buhuchet/shared';
 import {
   buttonClass,
@@ -10,6 +15,7 @@ import {
   Icon,
   inputClass,
   MiniTable,
+  Note,
   RecordChangedNotice,
   useToast,
   type IconName,
@@ -209,6 +215,9 @@ export function AmountFields({
     ? t('report.amount.field_total')
     : t(mode === 'submit' ? 'report.amount.field_due' : 'report.amount.field');
   const fixed = card.repeat?.fixedAmount ?? null;
+  // Ставки периода в справочнике изменены («Ставки по датам», Д1 п. 3; прототип v213 linesFld): у несданного
+  // отчёта прежние строки с суммой остаются, новые пустые, сумма к уплате прежняя — пометка над строками.
+  const ratesChanged = reportRatesChanged(card.status, defs, card.lines);
   return (
     <>
       {part !== 'main' && rate.length > 0 ? (
@@ -220,6 +229,13 @@ export function AmountFields({
           <span className="text-[12px] font-semibold tracking-[.01em] text-muted">
             {t('report.lines.title')}
           </span>
+          {ratesChanged ? (
+            <div data-rates-changed="">
+              <Note tone="warn" icon="alert">
+                {t('report.lines.rates_changed')}
+              </Note>
+            </div>
+          ) : null}
           <MiniTable
             label={t('report.lines.title')}
             empty=""

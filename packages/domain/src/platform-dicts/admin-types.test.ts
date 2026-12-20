@@ -79,7 +79,7 @@ describe('Админка → «Виды отчётов»: окно вида от
     expect(reportTypeProblems({ ...ok, act: 'both', payments: [{ name: 'НДС' }] })).toEqual([]);
   });
 
-  it('месяц −1 — только у срока «от начала периода»; у годовых месяца после периода нет (Д2, 20.12.2026)', () => {
+  it('месяц −1 — только у срока «от начала периода», и у годовых тоже (Д2, 20.12.2026)', () => {
     const ok = { kind: 'cross', regimes: [], act: 'sub', payments: [] } as const;
     expect(reportDueAfterMin('start')).toBe(-1);
     expect(reportDueAfterMin('end')).toBe(0);
@@ -93,7 +93,12 @@ describe('Админка → «Виды отчётов»: окно вида от
     expect(reportTypeProblems({ ...ok, ...rule, dueAfter: -2, payAfter: null })).toEqual([
       { field: 'dueAfter', problem: 'after_start' },
     ]);
-    expect(reportTypeProblems({ ...ok, ...rule, period: 'Y', dueFrom: 'end' })).toEqual([]);
+    // У годового вида тоже: −1 от конца года ушёл бы в следующий год (ревью этапа Н, 20.12.2026).
+    expect(reportTypeProblems({ ...ok, ...rule, period: 'Y', dueFrom: 'end' })).toEqual([
+      { field: 'dueAfter', problem: 'after' },
+      { field: 'payAfter', problem: 'after' },
+    ]);
+    expect(reportTypeProblems({ ...ok, ...rule, period: 'Y' })).toEqual([]);
     // Без правила срока (проверки окна по видимым полям) — только режимы и платежи.
     expect(reportTypeProblems({ ...ok, dueAfter: -1 })).toEqual([]);
   });

@@ -37,6 +37,9 @@ import {
 const text = z.string().catch('');
 const texts = z.array(z.string()).catch([]);
 
+/** Строка предельной базы справочника: с какой даты, база и наибольшие взносы на работника в месяц, пояснение. */
+const SocfundCapRow = z.object({ base: text, amount: text, since: text, note: text });
+
 const Tariff = z
   .object({
     id: text,
@@ -58,16 +61,14 @@ const Tariff = z
         }),
       )
       .catch([]),
-    cap: z.object({ base: text, amount: text, since: text, note: text }).nullable().catch(null),
-    // ОТКЛОНЕНИЕ: docs/deviations.md#О-197
+    cap: SocfundCapRow.nullable().catch(null),
     /**
-     * Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 `caps`): прежнее одиночное
-     * `cap` в справочнике заменил список. Пока расчёт по месяцу не сделан (этап 1), берётся первая строка —
-     * та же база, что была одиночным значением.
+     * Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 `caps`, `sfCaps`): список
+     * строк «с даты»; прежнее одиночное `cap` (справочник до v213) — одна строка списка.
      */
-    caps: z.array(z.object({ base: text, amount: text, since: text, note: text })).catch([]),
+    caps: z.array(SocfundCapRow).catch([]),
   })
-  .transform(({ caps, ...t }) => ({ ...t, cap: t.cap ?? caps[0] ?? null }));
+  .transform(({ cap, caps, ...t }) => ({ ...t, caps: caps.length ? caps : cap ? [cap] : [] }));
 
 const Guide = z.object({
   tariffs: z.array(Tariff).catch([]),
@@ -166,7 +167,7 @@ export async function socfundDict(
         total: t.total,
         statuses: codesOf(t.status),
         parts: t.parts.map((p) => ({ payer: p.payer, rate: p.rate })),
-        cap: t.cap && { base: t.cap.base, amount: t.cap.amount, since: t.cap.since },
+        caps: t.caps.map((c) => ({ base: c.base, amount: c.amount, since: c.since, note: c.note })),
         verify: t.verify,
       })),
       status: status && {

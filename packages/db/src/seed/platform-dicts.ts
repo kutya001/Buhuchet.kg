@@ -1234,6 +1234,10 @@ export async function seedPlatformDicts(
     rows.taskCategories,
     update,
   );
+  // Был ли календарь до загрузки: первая загрузка в пустую базу пересчёт сроков не ставит — отчётов ещё нет.
+  const [calendarBefore] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(productionCalendar);
   const calendar = await upsertDict(
     db,
     productionCalendar,
@@ -1265,6 +1269,7 @@ export async function seedPlatformDicts(
     // налоги, Д0 п. 1 и Д2 п. 5). Повтор без изменений ничего не ставит. Пересчёт по календарю только переносит
     // хранимый срок по закону, поэтому изменившиеся виды ставятся и тогда, когда изменился календарь.
     const calendarChanged =
+      (calendarBefore?.n ?? 0) > 0 &&
       calendar.report.inserted + calendar.report.updated + (calendar.report.removed ?? 0) > 0;
     const recalcs = [
       ...(type.changed.length

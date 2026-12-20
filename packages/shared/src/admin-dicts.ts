@@ -46,7 +46,7 @@ import {
 import { z } from 'zod';
 import { IsoDate, RecordAudit, RecordVersion, Uuid } from './common';
 import { listPageSchema } from './list';
-import { GkedRule } from './platform-dicts';
+import { EnRatePeriod, GkedRule } from './platform-dicts';
 
 /*
  * Админка → «Справочники платформы» (задача 2.36; прототип admin/platform-dicts*.js): значения
@@ -939,13 +939,23 @@ export const AdminEnRate = z.object({
   explanation: z.string(),
   article: z.string(),
   gked: GkedRule.nullable(),
+  /** «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3); пусто — их нет. */
+  periods: z.array(EnRatePeriod),
   version: RecordVersion,
 });
 export type AdminEnRate = z.infer<typeof AdminEnRate>;
 
 export const AdminEnRateCodeParam = z.object({ code: z.string().min(1).max(40) });
 
-export const AdminEnRateGkedForm = z.object({ gked: GkedRuleLists, version: RecordVersion });
+/**
+ * «Сохранить» в окне ставки: перечень ГКЭД и «Ставки по датам» (Д1 п. 3; без `periods` — не меняются, как у
+ * загрузки из Excel). Проверки периодов — `enRatePeriodsProblem` домена, у окна и у сервера одни.
+ */
+export const AdminEnRateGkedForm = z.object({
+  gked: GkedRuleLists,
+  periods: z.array(EnRatePeriod).max(20).optional(),
+  version: RecordVersion,
+});
 
 /** Справочники с «Включить» / «Отключить» у отмеченных. */
 export const AdminBulkActiveParam = AdminValueDictParam;

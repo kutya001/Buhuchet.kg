@@ -14,6 +14,9 @@ import { gkedItems, platformReference } from '../schema';
 const text = z.string().catch('');
 const texts = z.array(z.string()).catch([]);
 
+/** Строка предельной базы тарифа: с какой даты, база и наибольшие взносы на работника в месяц, пояснение. */
+const CapRow = z.object({ base: text, amount: text, since: text, note: text });
+
 const Tariff = z
   .object({
     name: text,
@@ -32,12 +35,12 @@ const Tariff = z
         }),
       )
       .catch([]),
-    cap: z.object({ amount: text, since: text, note: text }).nullable().catch(null),
-    // ОТКЛОНЕНИЕ: docs/deviations.md#О-197
-    // Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 `caps`): до этапа 1 — первая строка.
-    caps: z.array(z.object({ amount: text, since: text, note: text })).catch([]),
+    cap: CapRow.nullable().catch(null),
+    // Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 `caps`, `sfCaps`): прежнее
+    // одиночное `cap` (справочник до v213) — одна строка списка.
+    caps: z.array(CapRow).catch([]),
   })
-  .transform(({ caps, ...t }) => ({ ...t, cap: t.cap ?? caps[0] ?? null }));
+  .transform(({ cap, caps, ...t }) => ({ ...t, caps: caps.length ? caps : cap ? [cap] : [] }));
 
 const Guide = z.object({
   about: text,

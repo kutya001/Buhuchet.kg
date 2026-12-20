@@ -136,14 +136,15 @@ export function reportTypeProblems(x: {
   regimes: readonly string[];
   act: ReportAct;
   payments: readonly { name: string }[];
-  /** Правило срока: месяц −1 — только у «от начала периода» (у годовых месяца после периода нет). */
+  /** Правило срока: месяц −1 — только у «от начала периода». */
   period?: string;
   dueFrom?: string | null;
   dueAfter?: number | null;
   payAfter?: number | null;
 }): ReportTypeProblem[] {
   const problems: ReportTypeProblem[] = [];
-  if (x.period !== undefined && x.period !== 'Y') {
+  // У годового вида −1 — тоже только «от начала периода» (31 декабря прошлого года), иначе месяца после нет.
+  if (x.period !== undefined) {
     const min = reportDueAfterMin(x.dueFrom);
     const problem = min < 0 ? 'after_start' : 'after';
     if ((x.dueAfter ?? 0) < min) problems.push({ field: 'dueAfter', problem });
