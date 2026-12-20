@@ -566,7 +566,7 @@ describe.skipIf(!databaseAvailable())(
       await f.t.admin.db.insert(schema.contractorTelegramLinks).values({
         orgId: f.a.orgId,
         contractorId: cp,
-        chatId: '700100200',
+        chatId: 700100200,
         name: 'Айнура',
         status: 'on',
         decidedAt: new Date('2026-10-18T03:00:00Z'),

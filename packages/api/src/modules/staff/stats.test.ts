@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { EmployeeList, listQueryParams, type ListQuery } from '@buhuchet/shared';
@@ -89,7 +90,35 @@ describe.skipIf(!databaseAvailable())('Сотрудники: нагрузка в
       report({ status: 'submitted' }),
       report({ status: 'not_required' }),
       report({ superseded: true }),
+      // Доработки 20.12.2026, П5, «Сдано в этом месяце»: без отметки сотрудника — ответственному,
+      // с отметкой — тому, кто отметил; прошлый месяц не считается.
+      report({ status: 'submitted', submittedOn: '2026-10-05' }),
+      report({
+        status: 'submitted',
+        submittedOn: '2026-10-06',
+        submittedBy: f.people['chief-a']!.userId,
+      }),
+      report({ status: 'submitted', submittedOn: '2026-09-30' }),
     ]);
+    // «Задач открыто»: открытые задачи, где сотрудник исполнитель.
+    const task = (status: 'todo' | 'in_progress' | 'done') => ({
+      orgId: f.a.orgId,
+      title: `Задача ${status}`,
+      categoryCode: 'КАТ-001',
+      executorEmployeeId: acc,
+      authorEmployeeId: acc,
+      dueDate: later,
+      confirm: false,
+      status,
+    });
+    await f.t.admin.db
+      .insert(schema.tasks)
+      .values([task('todo'), task('in_progress'), task('done')]);
+    // «Фото профиля»: есть у бухгалтера.
+    await f.t.admin.db
+      .update(schema.employees)
+      .set({ photoKey: `org/${f.a.orgId}/employees/${acc}/photo/1.webp` })
+      .where(eq(schema.employees.id, acc));
     // Чужая организация: контрагент и просроченный отчёт на сотрудника Б не влияют на А.
     const foreign = await contractor(f.b.orgId, {
       responsibleEmployeeId: f.people['acc-b']!.employeeId,
@@ -110,9 +139,14 @@ describe.skipIf(!databaseAvailable())('Сотрудники: нагрузка в
   it('у каждого сотрудника — контрагенты без архивных, просроченные и несданные отчёты', async () => {
     const page = await list({});
     const acc = page.items.find((e) => e.id === f.people['acc-a']!.employeeId)!;
-    expect(acc.stats).toEqual({ cps: 2, overdue: 2, open: 5 });
+    expect(acc.stats).toEqual({ cps: 2, overdue: 2, open: 5, tasks: 2, done: 1 });
+    expect(acc.photo).toMatch(/^[0-9a-f]{12}$/);
     const own = page.items.find((e) => e.fullName === 'Владелец owner-a')!;
-    expect(own.stats).toEqual({ cps: 0, overdue: 0, open: 0 });
+    expect(own.stats).toEqual({ cps: 0, overdue: 0, open: 0, tasks: 0, done: 0 });
+    expect(own.photo).toBeNull();
+    // Отметил «Сдан» главный бухгалтер — отчёт в его «Сдано в этом месяце», а не у ответственного.
+    const chief = page.items.find((e) => e.id === f.people['chief-a']!.employeeId)!;
+    expect(chief.stats).toMatchObject({ done: 1 });
   });
 
   it('по столбцам сортирует и фильтрует сервер', async () => {
@@ -120,5 +154,9 @@ describe.skipIf(!databaseAvailable())('Сотрудники: нагрузка в
     expect(top.items[0]!.id).toBe(f.people['acc-a']!.employeeId);
     const filtered = await list({ filters: { cps: { type: 'num', from: 1 } } });
     expect(filtered.items.map((e) => e.id)).toEqual([f.people['acc-a']!.employeeId]);
+    const withPhoto = await list({ filters: { photo: { type: 'enum', vals: ['yes'] } } });
+    expect(withPhoto.items.map((e) => e.id)).toEqual([f.people['acc-a']!.employeeId]);
+    const busy = await list({ filters: { tasks: { type: 'num', from: 1 } } });
+    expect(busy.items.map((e) => e.id)).toEqual([f.people['acc-a']!.employeeId]);
   });
 });

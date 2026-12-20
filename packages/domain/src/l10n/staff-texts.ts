@@ -28,6 +28,12 @@ export const STAFF_TEXTS = {
   'staff.col.cps': { ru: 'Контрагентов', section: 'Сотрудники' },
   'staff.col.overdue': { ru: 'Просрочено', section: 'Сотрудники' },
   'staff.col.open': { ru: 'Несданных', section: 'Сотрудники' },
+  // Доработки 20.12.2026, П5 (прототип v214 staff `photo`, `tasks`, `done`).
+  'staff.col.tasks': { ru: 'Задач открыто', section: 'Сотрудники' },
+  'staff.col.done': { ru: 'Сдано в этом месяце', section: 'Сотрудники' },
+  'staff.col.photo': { ru: 'Фото профиля', section: 'Сотрудники' },
+  'staff.photo.yes': { ru: 'Есть', section: 'Сотрудники' },
+  'staff.photo.no': { ru: 'Нет', section: 'Сотрудники' },
   'staff.col.active': { ru: 'Статус', section: 'Сотрудники' },
   'staff.active': { ru: 'Активен', section: 'Сотрудники' },
   'staff.blocked': { ru: 'Заблокирован', section: 'Сотрудники' },

@@ -82,8 +82,16 @@ export const Employee = z.object({
       cps: z.number().int().nonnegative(),
       overdue: z.number().int().nonnegative(),
       open: z.number().int().nonnegative(),
+      /** Доработки 20.12.2026, П5: открытых задач, где он исполнитель; отчётов, отмеченных «Сдан» в этом месяце. */
+      tasks: z.number().int().nonnegative(),
+      done: z.number().int().nonnegative(),
     })
     .optional(),
+  /**
+   * Фото профиля (доработки 20.12.2026, П6): метка версии для адреса картинки — меняется с новым фото;
+   * null — фото нет (кружок с инициалами).
+   */
+  photo: z.string().nullable(),
 });
 export type Employee = z.infer<typeof Employee>;
 

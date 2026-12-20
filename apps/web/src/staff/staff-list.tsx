@@ -145,6 +145,30 @@ export function staffColumns(t: Translate, kb = false, balance = false): GridCol
           </Pill>
         ),
     },
+    // Доработки 20.12.2026, П5 (прототип v214 staff `photo`, `tasks`, `done`): скрыты по умолчанию.
+    {
+      key: 'photo',
+      label: t('staff.col.photo'),
+      type: 'enum',
+      width: 130,
+      text: (e) => t(e.photo ? 'staff.photo.yes' : 'staff.photo.no'),
+    },
+    {
+      key: 'tasks',
+      label: t('staff.col.tasks'),
+      type: 'int',
+      width: 120,
+      text: (e) => String(e.stats?.tasks ?? 0),
+      className: 'tabular-nums',
+    },
+    {
+      key: 'done',
+      label: t('staff.col.done'),
+      type: 'int',
+      width: 150,
+      text: (e) => String(e.stats?.done ?? 0),
+      className: 'tabular-nums',
+    },
     // «Баланс счёта» (задача 2.22; прототип renderStaff, `bal`): скрыт по умолчанию, с итогом.
     ...(balance
       ? [

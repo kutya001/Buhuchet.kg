@@ -16,7 +16,15 @@ import {
 import { changeReportsResponsible, markReportsNotRequired } from './report-submit';
 import { createAssignment, ReportChangedError, type AssignmentTexts } from './reports';
 import { loadReminderData } from '../telegram/telegram-reminders';
-import { files, moneyAllocations, moneyOperations, reports, statusHistory } from '../schema';
+import {
+  contractors,
+  employees,
+  files,
+  moneyAllocations,
+  moneyOperations,
+  reports,
+  statusHistory,
+} from '../schema';
 import { seedPermissions, seedRoleTemplates } from '../seed';
 import { readSpecJson } from '../spec-data';
 import {
@@ -463,6 +471,89 @@ describe.skipIf(!databaseAvailable())(
           markReportsNotRequired(tx, again, { scope: undefined, confirmOn: true }),
         ),
       ).toEqual({ done: 0, skipped: N });
+    });
+
+    it('аудит полей (доработки 20.12.2026, П5): ответственный и обслуживание контрагента, как создан, причина исправления, отмечен сданным', async () => {
+      const [oct] = await db.admin.db
+        .select()
+        .from(reports)
+        .where(and(eq(reports.contractorId, cp), eq(reports.periodStart, '2026-10-01')));
+      const { id: _id, ...base } = oct!;
+      const at = new Date('2026-10-20T05:30:00Z');
+      const [fix, manual] = await db.admin.db
+        .insert(reports)
+        .values([
+          { ...base, periodStart: '2023-01-01', status: 'needs_fix' },
+          {
+            ...base,
+            periodStart: '2023-02-01',
+            assignmentId: null,
+            status: 'submitted',
+            submittedOn: '2026-10-20',
+            submittedAt: at,
+          },
+        ])
+        .returning({ id: reports.id });
+      // Причина — последнего возврата на исправление.
+      const back = (reason: string, when: string) => ({
+        orgId: org.orgId,
+        scale: 'report' as const,
+        entityId: fix!.id,
+        fromStatus: 'submitted',
+        toStatus: 'needs_fix',
+        reason,
+        at: new Date(when),
+      });
+      await db.admin.db
+        .insert(statusHistory)
+        .values([
+          back('Старая причина', '2026-10-01T03:00:00Z'),
+          back('Неверная сумма НДС', '2026-10-21T03:00:00Z'),
+        ]);
+      await db.admin.db
+        .update(contractors)
+        .set({ responsibleEmployeeId: ownerEmployee, serviceStatus: 'paused' })
+        .where(eq(contractors.id, cp));
+      const page = (query: Parameters<typeof listReportsPage>[1]) =>
+        inOrg((tx) =>
+          listReportsPage(tx, query, {
+            t: (key) => key,
+            today: TODAY,
+            scope: undefined,
+            tab: 'all',
+            quick: 'all',
+            waiting: { confirm: true, own: null },
+            taxpay: true,
+          }),
+        );
+      const [owner] = await db.admin.db
+        .select({ name: employees.shortName })
+        .from(employees)
+        .where(eq(employees.id, ownerEmployee));
+      const fixed = await page({
+        sort: undefined,
+        page: 1,
+        size: 100,
+        filters: { fixReason: { type: 'text', q: 'НДС' } },
+      });
+      expect(fixed.rows).toHaveLength(1);
+      expect(fixed.rows[0]).toMatchObject({
+        id: fix!.id,
+        fixReason: 'Неверная сумма НДС',
+        createdHow: 'auto',
+        cpResponsible: owner!.name,
+        cpService: 'paused',
+      });
+      const byHand = await page({
+        sort: { key: 'submittedAt', dir: 'desc' },
+        page: 1,
+        size: 100,
+        filters: { createdHow: { type: 'enum', vals: ['manual'] } },
+      });
+      expect(byHand.rows.map((r) => [r.id, r.createdHow, r.fixReason])).toEqual([
+        [manual!.id, 'manual', null],
+      ]);
+      expect(byHand.rows[0]!.submittedAt).toEqual(at);
     });
   },
 );
