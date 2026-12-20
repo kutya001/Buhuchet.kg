@@ -1,3 +1,5 @@
+import { imageType } from '../common/image';
+
 /**
  * «Моя организация» → «Основное» (ТЗ: название, ИНН, адрес, телефон, руководитель, логотип до 2 МБ).
  * Пределы длины — чтобы строкой без предела нельзя было забить базу; в прототипе их нет.
@@ -40,19 +42,13 @@ export function isValidOrgEmail(email: string): boolean {
 /** Типы картинок логотипа: подсказка прототипа «PNG или JPG до 2 МБ». */
 export type LogoImageType = 'image/png' | 'image/jpeg';
 
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
-
 /**
  * Тип картинки по первым байтам файла, а не по имени и заголовку запроса: так под видом логотипа не
- * сохранить HTML или SVG со сценарием. null — не PNG и не JPG.
+ * сохранить HTML или SVG со сценарием (общая служба картинок `common/image.ts`). null — не PNG и не JPG.
  */
 export function logoImageType(bytes: Uint8Array): LogoImageType | null {
-  const starts = (sig: number[]) =>
-    bytes.length > sig.length && sig.every((b, i) => bytes[i] === b);
-  if (starts(PNG_SIGNATURE)) return 'image/png';
-  if (starts(JPEG_SIGNATURE)) return 'image/jpeg';
-  return null;
+  const type = imageType(bytes);
+  return type === 'image/png' || type === 'image/jpeg' ? type : null;
 }
 
 /** Что не так с файлом логотипа: размер, затем тип. */

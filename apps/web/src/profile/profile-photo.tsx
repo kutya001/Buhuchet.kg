@@ -9,7 +9,16 @@ import {
   type UiTextKey,
 } from '@buhuchet/domain';
 import { PhotoAskInfo, PhotoAskSent, PhotoSaved, type Employee } from '@buhuchet/shared';
-import { Avatar, buttonClass, ConfirmDialog, Hint, Icon, Note, useToast } from '@buhuchet/ui';
+import {
+  Avatar,
+  buttonClass,
+  ConfirmDialog,
+  cropSquareJpeg,
+  Hint,
+  Icon,
+  Note,
+  useToast,
+} from '@buhuchet/ui';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
@@ -50,37 +59,6 @@ export function photoPickProblem(file: {
 /** Текст отказа чтения: HEIC, который браузер не читает, — свой совет «сохраните как JPG». */
 export function photoReadErrorKey(file: { type: string; name: string }): UiTextKey {
   return HEIC.test(file.type + file.name) ? 'profile.photo.err.heic' : 'profile.photo.err.read';
-}
-
-/** Квадрат по центру со стороной `side` из картинки `w × h` (прототип: `Math.min` сторон, по центру). */
-export function centerSquare(w: number, h: number): { x: number; y: number; k: number } {
-  const k = Math.min(w, h);
-  return { x: (w - k) / 2, y: (h - k) / 2, k };
-}
-
-/** Вырезать квадрат по центру и сжать до 512 × 512 JPEG; не прочиталось — null. */
-function cropPhoto(file: File): Promise<Blob | null> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      const { x, y, k } = centerSquare(img.naturalWidth, img.naturalHeight);
-      if (!k) return resolve(null);
-      const canvas = document.createElement('canvas');
-      canvas.width = PHOTO_SIDE;
-      canvas.height = PHOTO_SIDE;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return resolve(null);
-      ctx.drawImage(img, x, y, k, k, 0, 0, PHOTO_SIDE, PHOTO_SIDE);
-      canvas.toBlob(resolve, 'image/jpeg', PHOTO_JPEG_QUALITY);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
-    img.src = url;
-  });
 }
 
 /**
@@ -131,7 +109,7 @@ export function ProfilePhotoRow({
     }
     setBusy(true);
     try {
-      const blob = await cropPhoto(file);
+      const blob = await cropSquareJpeg(file, PHOTO_SIDE, PHOTO_JPEG_QUALITY);
       if (!blob) {
         toast(t(photoReadErrorKey(file)), { bad: true });
         return;

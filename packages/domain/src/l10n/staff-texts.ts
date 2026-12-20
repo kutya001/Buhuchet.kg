@@ -339,5 +339,6 @@ export const STAFF_TEXTS = {
   'err.record_changed': { ru: 'Запись изменена другим пользователем', section: 'Ошибки' },
   'err.photo_too_large': { ru: PHOTO_MESSAGES.photo_too_large, section: 'Ошибки' },
   'err.photo_type': { ru: PHOTO_MESSAGES.photo_type, section: 'Ошибки' },
+  'err.photo_side': { ru: PHOTO_MESSAGES.photo_side, section: 'Ошибки' },
   'err.photo_none': { ru: PHOTO_MESSAGES.photo_none, section: 'Ошибки' },
 } as const satisfies Record<string, UiTextDefault>;

@@ -82,6 +82,7 @@ export * from './dicts/value-guide';
 export * from './requests/rules';
 export * from './requests/shots';
 export * from './common/months';
+export * from './common/image';
 export * from './contractors/rules';
 export * from './contractors/import';
 export * from './contractors/regdocs';

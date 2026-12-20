@@ -1,4 +1,5 @@
 import type { IsoDate } from '../common/dates';
+import { imageProblem } from '../common/image';
 
 /*
  * Фото профиля сотрудника (доработки 20.12.2026, П6; прототип v214 modules/profile.js `pfPhotoPick`,
@@ -28,20 +29,29 @@ export const PHOTO_PICK_ACCEPT =
 /** Ссылка на фото живёт 15 минут, как все ссылки на файлы. */
 export const PHOTO_LINK_SECONDS = 15 * 60;
 
-const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
-
-/** Что не так с готовым фото: размер, затем тип по первым байтам (только JPEG). */
-export function photoProblem(bytes: Uint8Array): 'photo_too_large' | 'photo_type' | null {
-  if (bytes.length > PHOTO_MAX_BYTES) return 'photo_too_large';
-  const jpeg =
-    bytes.length > JPEG_SIGNATURE.length && JPEG_SIGNATURE.every((b, i) => bytes[i] === b);
-  return jpeg ? null : 'photo_type';
+/**
+ * Что не так с готовым фото (общая служба картинок `common/image.ts`): вес, затем тип по первым байтам
+ * (только JPEG), затем размер из заголовка — не больше 512 × 512 точек, как его готовит браузер.
+ */
+export function photoProblem(
+  bytes: Uint8Array,
+): 'photo_too_large' | 'photo_type' | 'photo_side' | null {
+  const problem = imageProblem(bytes, {
+    types: ['image/jpeg'],
+    maxBytes: PHOTO_MAX_BYTES,
+    maxSide: PHOTO_SIDE,
+  });
+  if (problem === 'too_large') return 'photo_too_large';
+  if (problem === 'type') return 'photo_type';
+  if (problem === 'side') return 'photo_side';
+  return null;
 }
 
 /** Тексты ответов сервера о фото. */
 export const PHOTO_MESSAGES = {
   photo_too_large: 'Фото больше 512 КБ: сожмите его',
   photo_type: 'Фото профиля — картинка JPG',
+  photo_side: 'Фото больше 512 × 512 точек: выберите его заново',
   photo_none: 'Фото профиля нет',
 } as const;
 

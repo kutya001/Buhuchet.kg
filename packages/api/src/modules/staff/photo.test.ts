@@ -17,8 +17,53 @@ import { apiRequest, createStaffFixture, signIn, TEST_ORIGIN, TEST_PASSWORD } fr
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
 
-const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
-const JPEG2 = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 5, 6, 7, 8]);
+/** Готовое фото, как его отправляет браузер: заголовок JPEG с кадром `w` × `h` (размер — из заголовка). */
+const jpeg = (w: number, h: number, tag = 0) =>
+  new Uint8Array([
+    0xff,
+    0xd8,
+    0xff,
+    0xe0,
+    0x00,
+    0x10,
+    0x4a,
+    0x46,
+    0x49,
+    0x46,
+    0x00,
+    0x01,
+    0x01,
+    0x00,
+    0x00,
+    0x01,
+    0x00,
+    0x01,
+    0x00,
+    tag,
+    0xff,
+    0xc0,
+    0x00,
+    0x11,
+    0x08,
+    h >> 8,
+    h & 0xff,
+    w >> 8,
+    w & 0xff,
+    0x03,
+    0x01,
+    0x22,
+    0x00,
+    0x02,
+    0x11,
+    0x01,
+    0x03,
+    0x11,
+    0x01,
+    0xff,
+    0xd9,
+  ]);
+const JPEG = jpeg(512, 512);
+const JPEG2 = jpeg(512, 512, 1);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 
 async function apiErr(res: Response) {
@@ -146,6 +191,14 @@ describe.skipIf(!databaseAvailable())('Сотрудники: фото профи
       code: 'photo_type',
       message: 'Фото профиля — картинка JPG',
     });
+
+    // Огромная картинка в маленьком файле: размер из заголовка больше 512 × 512 — отказ.
+    const wide = await putPhoto(jpeg(4000, 4000), chief);
+    expect(wide.status).toBe(400);
+    expect(await apiErr(wide)).toMatchObject({ code: 'photo_side' });
+    // Заголовок JPEG без кадра — не картинка.
+    const bare = await putPhoto(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]), chief);
+    expect(await apiErr(bare)).toMatchObject({ code: 'photo_type' });
 
     const big = new Uint8Array(PHOTO_MAX_BYTES + 1);
     big.set(JPEG);

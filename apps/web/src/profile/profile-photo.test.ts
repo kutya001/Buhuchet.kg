@@ -1,11 +1,6 @@
 import { PHOTO_SOURCE_MAX_BYTES } from '@buhuchet/domain';
 import { describe, expect, it } from 'vitest';
-import {
-  centerSquare,
-  employeePhotoSrc,
-  photoPickProblem,
-  photoReadErrorKey,
-} from './profile-photo';
+import { employeePhotoSrc, photoPickProblem, photoReadErrorKey } from './profile-photo';
 
 /** Фото профиля в браузере (доработки 20.12.2026, П6; прототип v214 `pfPhotoPick`, `empAva`). */
 describe('фото профиля: выбор файла и обрезка', () => {
@@ -30,12 +25,6 @@ describe('фото профиля: выбор файла и обрезка', () 
     expect(photoReadErrorKey(file('image/heic', 'a.heic'))).toBe('profile.photo.err.heic');
     expect(photoReadErrorKey(file('', 'a.HEIF'))).toBe('profile.photo.err.heic');
     expect(photoReadErrorKey(file('image/png', 'a.png'))).toBe('profile.photo.err.read');
-  });
-
-  it('квадрат по центру — по меньшей стороне', () => {
-    expect(centerSquare(4000, 3000)).toEqual({ x: 500, y: 0, k: 3000 });
-    expect(centerSquare(1080, 1920)).toEqual({ x: 0, y: 420, k: 1080 });
-    expect(centerSquare(512, 512)).toEqual({ x: 0, y: 0, k: 512 });
   });
 
   it('адрес фото — с меткой версии; нет фото — инициалы', () => {
