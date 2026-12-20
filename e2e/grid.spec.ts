@@ -264,6 +264,65 @@ test.describe('Списки: UnifiedDataGrid', () => {
     await expect(page.locator('[data-grid]')).toHaveAttribute('data-view', 'table');
   });
 
+  test('(доработки 20.12.2026, П3–П4) «Убрать все», «Выделить все», «По умолчанию» в «Столбцах»; карточки «В ряд: 2» запоминаются, на телефоне — всегда одна', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await signInAsNewChief(page, origin);
+    await page.goto('/app/staff/list');
+    await expect(page.locator('[data-grid] [data-id]').first()).toBeVisible();
+    if (isMobile) await phoneTableView(page);
+    const initial = await headers(page);
+    expect(initial.length).toBeGreaterThan(2);
+
+    const panel = await openColumns(page);
+    await panel.getByRole('button', { name: 'Убрать все' }).click();
+    // Остаётся первый столбец по порядку — «ФИО».
+    await expect.poll(() => headers(page)).toEqual(['fullName']);
+    await panel.getByRole('button', { name: 'Выделить все' }).click();
+    const boxes = panel.getByRole('checkbox');
+    await expect(boxes.first()).toBeChecked();
+    expect(
+      await boxes.evaluateAll((all) => all.every((b) => (b as HTMLInputElement).checked)),
+    ).toBe(true);
+    await expect.poll(async () => (await headers(page)).length).toBeGreaterThan(initial.length);
+    await panel.getByRole('button', { name: 'По умолчанию' }).click();
+    await expect.poll(() => headers(page)).toEqual(initial);
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+
+    if (isMobile) {
+      // На телефоне карточки всегда по одной в ряд: кнопки «В ряд» нет.
+      await phoneListMenu(page, /^Карточки/);
+      await expect(page.locator('[data-grid]')).toHaveAttribute('data-view', 'cards');
+      await expect(page.locator('[data-grid-per-row]')).toHaveCount(0);
+      await expect(page.locator('[data-grid-cards]').first()).not.toHaveAttribute('data-per-row');
+      return;
+    }
+    await page.locator('[data-grid-view] [data-view="cards"]').click();
+    await expect(page.locator('[data-grid]')).toHaveAttribute('data-view', 'cards');
+    const saved = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'PUT' &&
+        new URL(r.url()).pathname === '/api/view-settings/staff.list' &&
+        (JSON.parse(r.request().postData() ?? '{}') as { ccols?: number }).ccols === 2,
+    );
+    await page.getByRole('button', { name: 'В ряд: авто' }).click();
+    await page.getByRole('menuitem', { name: '2 карточки в ряд' }).click();
+    expect((await saved).status()).toBe(200);
+    await expect(page.locator('[data-grid-cards]').first()).toHaveAttribute('data-per-row', '2');
+    await page.reload();
+    await expect(page.locator('[data-grid-cards]').first()).toHaveAttribute('data-per-row', '2');
+    await expect(page.getByRole('button', { name: 'В ряд: 2' })).toBeVisible();
+    const columns = await page
+      .locator('[data-grid-cards]')
+      .first()
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+    expect(columns).toBe(2);
+  });
+
   test('группировка по двум полям показывает вложенные группы с числом записей; фильтр-плашка и поиск сочетаются', async ({
     page,
     playwright,

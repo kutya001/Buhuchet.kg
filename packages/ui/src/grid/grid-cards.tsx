@@ -41,7 +41,10 @@ export function GridCards<Row>({
   labels,
   render,
   short,
+  perRow = 0,
 }: {
+  /** Карточек в ряд: 0 — авто, по ширине экрана; на телефоне всегда 0 (`cardsPerRow`). */
+  perRow?: number;
   /** Своя карточка (прототип `cardHtml`): обёртка, «⋯» и нажатие — общие. */
   render?: (row: Row) => ReactNode;
   /** Короткая карточка телефона: что показать под заголовком и справа; второй аргумент — видимые столбцы. */
@@ -218,9 +221,12 @@ export function GridCards<Row>({
   const nums = columns.filter((c) => groups?.aggs[c.key]);
   const grid = (list: readonly Row[]) => (
     // Карточки шире — около трёх в ряд на широком экране (замечание заказчика 05.12.2026, прототип v195).
+    // «Карточек в ряд» 1–5 (доработки 20.12.2026, П3; прототип v214 `ccols`): ровно столько колонок; авто — по ширине.
     <div
       className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,440px),1fr))] gap-2.5"
+      style={perRow ? { gridTemplateColumns: `repeat(${perRow},minmax(0,1fr))` } : undefined}
       data-grid-cards
+      data-per-row={perRow || undefined}
     >
       {list.map(card)}
     </div>

@@ -297,6 +297,8 @@ export const ViewSettings = z.object({
   phoneView: z.enum(GRID_VIEWS).optional(),
   kb: ColumnKey.optional(),
   density: z.enum(['normal', 'compact']).optional(),
+  /** Карточек в ряд в виде «Карточки»: 0 — авто, 1–5 (доработки 20.12.2026, П3). */
+  ccols: z.number().int().min(0).max(5).optional(),
   width: z.enum(['full', 'center']).optional(),
   shown: z.array(ColumnKey).max(COLUMN_LIST_MAX).optional(),
   hidden: z.array(ColumnKey).max(COLUMN_LIST_MAX).optional(),

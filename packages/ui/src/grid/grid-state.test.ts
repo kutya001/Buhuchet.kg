@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cardsPerRow,
   clampWidth,
+  columnsQuick,
   columnWidth,
   dropColumn,
   effectiveSort,
@@ -208,5 +210,42 @@ describe('вид и страница', () => {
   it('записей на странице — 25 по умолчанию', () => {
     expect(pageSizeOf({})).toBe(25);
     expect(pageSizeOf({ size: 'all' })).toBe('all');
+  });
+});
+
+describe('доработки 20.12.2026, П3–П4: «Выделить все / Убрать все / По умолчанию» и карточек в ряд', () => {
+  it('«Выделить все» — видны все; «Убрать все» — остаётся первый по порядку; «По умолчанию» — как изначально', () => {
+    const moved = moveColumn(
+      KEYS,
+      setColumnVisible(KEYS, {}, DEFAULT_VISIBLE, 'phone', false),
+      'role',
+      0,
+    );
+    const all = columnsQuick(KEYS, { ...moved, width: 'center' }, 'all');
+    expect(visibleKeys(KEYS, all, DEFAULT_VISIBLE)).toEqual([
+      'role',
+      'fullName',
+      'login',
+      'phone',
+      'active',
+      'createdAt',
+    ]);
+    expect(all.width).toBe('center');
+    const none = columnsQuick(KEYS, moved, 'none');
+    expect(visibleKeys(KEYS, none, DEFAULT_VISIBLE)).toEqual(['role']);
+    const def = columnsQuick(
+      KEYS,
+      { ...none, widths: { phone: 200 }, sort: BY_CREATED },
+      'default',
+    );
+    expect(def).toEqual({ widths: { phone: 200 }, sort: BY_CREATED });
+    expect(visibleKeys(KEYS, def, DEFAULT_VISIBLE)).toEqual(DEFAULT_VISIBLE);
+  });
+
+  it('карточек в ряд: выбор 1–5 на ПК, на телефоне и без выбора — авто (0)', () => {
+    expect(cardsPerRow({ ccols: 3 }, false)).toBe(3);
+    expect(cardsPerRow({ ccols: 3 }, true)).toBe(0);
+    expect(cardsPerRow({}, false)).toBe(0);
+    expect(cardsPerRow({ ccols: 9 }, false)).toBe(0);
   });
 });
