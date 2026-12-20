@@ -514,6 +514,19 @@ export const ContractorRow = z.object({
   openReports: z.number().int().nonnegative(),
   /** Видов отчётов: действующие назначения. */
   reportTypes: z.number().int().nonnegative(),
+  /**
+   * Аудит полей (доработки 20.12.2026, П5; прототип v214 cpCols): размер бизнеса, отчётов всего (без «Не
+   * требуется»), сдано в этом месяце, ближайший срок несданного; null — модуль выключен или нет права.
+   */
+  bizSize: z.enum(BIZ_SIZES),
+  reportsAll: z.number().int().nonnegative(),
+  reportsDone: z.number().int().nonnegative(),
+  nextDue: IsoDate.nullable(),
+  tasksOpen: z.number().int().nonnegative().nullable(),
+  projectsCount: z.number().int().nonnegative().nullable(),
+  filesCount: z.number().int().nonnegative().nullable(),
+  pageOn: z.boolean().nullable(),
+  telegramOn: z.boolean().nullable(),
   /** Есть отчёты: «Удалить» недоступно, только «В архив». */
   hasReports: z.boolean(),
   /**

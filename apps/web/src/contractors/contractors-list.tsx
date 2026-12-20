@@ -102,9 +102,21 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
   // Сумма или «Указать» — ссылка на «Стоимость обслуживания: <контрагент>» (доработки 10.12.2026, блок 1,
   // пункт 1; прототип `feeSetOk`): права «Видеть плату» и «Менять журнал тарифов».
   const setRate = feeSetOk(access.feature('fee'), (p) => access.can(p)) ? cps.setRate : undefined;
+  // Аудит полей (доработки 20.12.2026, П5): какие столбцы-счётчики есть — по функциям и правам, как на сервере.
+  const auditTasks = access.feature('tasks');
+  const auditProjects = access.feature('projects') && access.can('projView');
+  const auditFiles = access.feature('files') && access.can('filesView');
+  const auditPage = access.feature('cppage');
   const columns = useMemo(
-    () => contractorColumns(t, { fee, kpi, free, setRate }),
-    [t, fee, kpi, free, setRate],
+    () =>
+      contractorColumns(t, {
+        fee,
+        kpi,
+        free,
+        setRate,
+        audit: { tasks: auditTasks, projects: auditProjects, files: auditFiles, page: auditPage },
+      }),
+    [t, fee, kpi, free, setRate, auditTasks, auditProjects, auditFiles, auditPage],
   );
   const view = useViewSettings(gridKey);
   const stats = useModuleStats('cps');

@@ -209,6 +209,13 @@ export interface ContractorColumnsOptions {
    * прототип `feeSetOk`): сумма или «Указать» — ссылка, открывает «Стоимость обслуживания: <контрагент>».
    */
   setRate?: (contractorId: string) => void;
+  /**
+   * Аудит полей (доработки 20.12.2026, П5; прототип v214 cpCols): столбцы-счётчики, все скрыты по
+   * умолчанию. «Задач открыто» — модуль «Задачи»; «Проектов» — «Проекты контрагентов» и право
+   * «Просматривать проекты»; «Файлов» — «Файлы» и право «Просматривать файлы»; «Страница контрагента» и
+   * «Telegram» — «Страница контрагента по ссылке». Не передано — только всегда доступные.
+   */
+  audit?: { tasks: boolean; projects: boolean; files: boolean; page: boolean };
 }
 
 /**
@@ -218,6 +225,112 @@ export interface ContractorColumnsOptions {
  */
 export const feeSetOk = (feeOn: boolean, can: (p: PermissionId) => boolean) =>
   feeOn && can('fee') && can('tariff');
+
+const count = (n: number | null) => String(n ?? 0);
+
+/** Столбцы аудита полей (доработки 20.12.2026, П5; прототип v214 cpCols `size` … `tgcp`). */
+function auditColumns(
+  t: Translate,
+  a: ContractorColumnsOptions['audit'],
+): GridColumn<ContractorRow>[] {
+  return [
+    {
+      key: 'bizSize',
+      label: t('cp.col.biz_size'),
+      type: 'enum',
+      width: 140,
+      text: (r) => t(`cp.biz.${r.bizSize}`),
+    },
+    {
+      key: 'reportsAll',
+      label: t('cp.col.reports_all'),
+      type: 'int',
+      width: 120,
+      text: (r) => String(r.reportsAll),
+    },
+    {
+      key: 'openReports',
+      label: t('cp.col.reports_open'),
+      type: 'int',
+      width: 140,
+      text: (r) => String(r.openReports),
+    },
+    {
+      key: 'reportsDone',
+      label: t('cp.col.reports_done'),
+      type: 'int',
+      width: 150,
+      text: (r) => String(r.reportsDone),
+    },
+    {
+      key: 'nextDue',
+      label: t('cp.col.next_due'),
+      type: 'date',
+      width: 160,
+      text: (r) => (r.nextDue ? formatDateRu(r.nextDue) : ''),
+    },
+    ...(a?.tasks
+      ? ([
+          {
+            key: 'tasksOpen',
+            label: t('cp.col.tasks_open'),
+            type: 'int',
+            width: 120,
+            text: (r) => count(r.tasksOpen),
+          },
+        ] satisfies GridColumn<ContractorRow>[])
+      : []),
+    ...(a?.projects
+      ? ([
+          {
+            key: 'projectsCount',
+            label: t('cp.col.projects'),
+            type: 'int',
+            width: 100,
+            text: (r) => count(r.projectsCount),
+          },
+        ] satisfies GridColumn<ContractorRow>[])
+      : []),
+    ...(a?.files
+      ? ([
+          {
+            key: 'filesCount',
+            label: t('cp.col.files'),
+            type: 'int',
+            width: 90,
+            text: (r) => count(r.filesCount),
+          },
+        ] satisfies GridColumn<ContractorRow>[])
+      : []),
+    ...(a?.page
+      ? ([
+          {
+            key: 'pageOn',
+            label: t('cp.col.page_on'),
+            type: 'enum',
+            width: 170,
+            text: (r) => t(r.pageOn ? 'cp.page_on.yes' : 'cp.page_on.no'),
+            cell: (r) =>
+              r.pageOn ? (
+                <span className="inline-flex items-center gap-1 text-ok">
+                  <Icon name="eye" size="sm" />
+                  {t('cp.page_on.yes')}
+                </span>
+              ) : (
+                <Faint>{t('cp.page_on.no')}</Faint>
+              ),
+          },
+          {
+            key: 'telegramOn',
+            label: t('cp.col.telegram'),
+            type: 'enum',
+            width: 120,
+            text: (r) => t(r.telegramOn ? 'cp.tg_on.yes' : 'cp.no'),
+          },
+        ] satisfies GridColumn<ContractorRow>[])
+      : []),
+  ];
+}
 
 /**
  * Столбцы списка контрагентов — как в прототипе (modules/contractors.js, `cpCols`), ключи — как на
@@ -438,6 +551,7 @@ export function contractorColumns(
       width: 112,
       text: (r) => String(r.reportTypes),
     },
+    ...auditColumns(t, o.audit),
     ...(o.kpi
       ? ([
           {

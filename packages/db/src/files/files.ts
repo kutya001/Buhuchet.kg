@@ -725,6 +725,15 @@ function listScope(o: Pick<FileListOptions, 'scope' | 'parts' | 'hidden'>): SQL 
   )!;
 }
 
+/**
+ * Условие «файл виден сотруднику» над `files` и контрагентом файла (`contractors`) — для счётчика «Файлов»
+ * в списке контрагентов (доработки 20.12.2026, П5; прототип v214 `cfile` по `allFiles`): там `contractors`
+ * — строка списка, а файл — её.
+ */
+export function visibleFilesWhere(o: Pick<FileListOptions, 'scope' | 'parts' | 'hidden'>): SQL {
+  return listScope(o);
+}
+
 function rowFields(parts: FileListParts) {
   return {
     id: files.id,
