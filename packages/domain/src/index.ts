@@ -8,6 +8,7 @@ export * from './org/inn';
 export * from './org/profile';
 export * from './org/legal-form';
 export * from './org/modules';
+export * from './site/limits';
 export * from './subscriptions/subscriptions';
 export * from './subscriptions/calc';
 export * from './subscriptions/receipt';

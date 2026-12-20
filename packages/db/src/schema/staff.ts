@@ -25,6 +25,12 @@ export const employees = pgTable(
     /** В формате +996…; пусто — не указан. */
     phone: text('phone'),
     roleId: uuid('role_id').notNull(),
+    /**
+     * Фото профиля (доработки 20.12.2026, мини П6; прототип v214 `e.photo`): ключ квадрата 512 × 512 в хранилище
+     * `org/<org_id>/photo/<id>`; пусто — инициалы. Загружает только сам сотрудник, убирает он же или сотрудник с
+     * правом «Сотрудники и роли»; память организации не занимает.
+     */
+    photoKey: text('photo_key'),
     /** Нет — сотрудник заблокирован владельцем: не входит, его контрагентов передают другому. */
     active: boolean('active').notNull().default(true),
     createdBy: uuid('created_by').references(() => users.id),

@@ -1,4 +1,9 @@
-import { FILE_FOLDER_NAME_MAX, FILE_MAIN_FOLDERS, FILE_ORIGINS } from '@buhuchet/domain';
+import {
+  FILE_FOLDER_ICONS,
+  FILE_FOLDER_NAME_MAX,
+  FILE_MAIN_FOLDERS,
+  FILE_ORIGINS,
+} from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, RecordVersion, Uuid } from './common';
 import { listPageSchema } from './list';
@@ -331,8 +336,21 @@ export type FileLinkable = z.infer<typeof FileLinkable>;
 /** Где ещё файл — перед удалением (`Удалить отовсюду?`). */
 export const FileLinksBody = FileLinks;
 
-/** Своя папка организации (доработки 19.12.2026, П9; прототип v211 `ORG.folders`). */
-export const FileFolder = z.object({ id: Uuid, name: z.string(), version: RecordVersion });
+/** Значок своей папки (доработки 20.12.2026, мини П2; прототип v214 `FD_ICONS`): `folder` — обычная. */
+export const FileFolderIcon = z.enum(FILE_FOLDER_ICONS);
+
+/**
+ * Своя папка организации (доработки 19.12.2026, П9; прототип v211 `ORG.folders`). С доработок 20.12.2026
+ * (мини П1–П2, прототип v214): `parentId` — папка, внутри которой она лежит (null — верхний уровень),
+ * `icon` — значок.
+ */
+export const FileFolder = z.object({
+  id: Uuid,
+  name: z.string(),
+  parentId: Uuid.nullable(),
+  icon: FileFolderIcon,
+  version: RecordVersion,
+});
 export type FileFolder = z.infer<typeof FileFolder>;
 
 /**
@@ -357,17 +375,37 @@ export const FileFoldersQuery = z.object({ cp: Uuid.optional() });
  */
 const FolderName = z.string().max(FILE_FOLDER_NAME_MAX * 4);
 
-export const FileFolderCreate = z.strictObject({ name: FolderName });
+/** Окно «Новая папка» / «Новая подпапка» (прототип v214 `fdEditDlg`): где создать и значок. */
+export const FileFolderCreate = z.strictObject({
+  name: FolderName,
+  parentId: Uuid.nullable().optional(),
+  icon: FileFolderIcon.optional(),
+});
 export type FileFolderCreate = z.infer<typeof FileFolderCreate>;
 
-export const FileFolderRename = z.strictObject({ name: FolderName, version: RecordVersion });
+/**
+ * Окно «Изменить папку» и «Переместить папку» (прототип v214 `fdEditDlg`, `fdMoveDlg`): название, место
+ * (`parentId`, null — верхний уровень) и значок; не переданное место и значок остаются как были.
+ */
+export const FileFolderRename = z.strictObject({
+  name: FolderName,
+  parentId: Uuid.nullable().optional(),
+  icon: FileFolderIcon.optional(),
+  version: RecordVersion,
+});
 export type FileFolderRename = z.infer<typeof FileFolderRename>;
 
 export const FileFolderParam = z.object({ id: Uuid });
 export const FileFolderDeleteQuery = z.object({ version: z.coerce.number().int().positive() });
 
-/** Удалённая папка: сколько файлов вернулось в основные папки. */
-export const FileFolderDeleted = z.object({ files: z.number().int().nonnegative() });
+/**
+ * Удалённая папка: сколько файлов перешло в папку уровнем выше (у верхнего уровня — вернулось в основные
+ * папки) и сколько подпапок поднято (прототип v214 `fdDel`).
+ */
+export const FileFolderDeleted = z.object({
+  files: z.number().int().nonnegative(),
+  folders: z.number().int().nonnegative(),
+});
 
 /** Перенести за раз — не больше стольких файлов (отмеченные строки списка). */
 export const FILE_MOVE_MAX = 500;

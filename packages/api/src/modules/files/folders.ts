@@ -6,9 +6,10 @@ import {
   getFile,
   getFileFolder,
   listFileFolders,
+  lockFileFolders,
   moveFilesToFolder,
-  renameFileFolder,
   uniqueViolation,
+  updateFileFolder,
   withOrgContext,
   writeHistory,
   type FileFolderRow,
@@ -18,7 +19,13 @@ import {
   cleanFolderName,
   FILE_MAIN_FOLDERS,
   fileMainFolder,
+  folderFreeName,
+  folderIcon,
   folderNameProblem,
+  folderParentOf,
+  folderPath,
+  folderSiblingNames,
+  folderWhereProblem,
   hasPermission,
   type FolderProblem,
 } from '@buhuchet/domain';
@@ -50,6 +57,11 @@ import { managerListOptions } from './manager';
  * «Управлять папками»; перенести файл — «Загружать файлы» и тот же доступ к файлу, что у его открытия
  * (область группы «Файловый менеджер» по контрагенту файла, видимость записи-источника): файл чужого
  * контрагента не переносится. Перенос пишется в историю записи файла, как «Изменить файл».
+ *
+ * Дерево папок (доработки 20.12.2026, мини П1–П2; прототип v214 `fdEditDlg`, `fdMoveDlg`, `fdDel`): папка
+ * лежит в другой своей папке до 5 уровней и носит значок; название не повторяется внутри одной папки, на
+ * верхнем уровне — и с основными. Правки дерева идут под блокировкой всех папок организации
+ * (`lockFileFolders`): две одновременные правки не обходят проверки друг друга.
  */
 
 type Texts = Awaited<ReturnType<typeof serverTexts>>;
@@ -57,7 +69,7 @@ type Texts = Awaited<ReturnType<typeof serverTexts>>;
 const noAuth = { description: 'Нет входа', content: error };
 const nameProblems = {
   description:
-    'Название пустое, длиннее 60 знаков, совпадает со своей или основной папкой; своих папок уже 50',
+    'Название пустое, длиннее 60 знаков, совпадает с папкой в той же папке (на верхнем уровне — и с основной); своих папок уже 50; папки-родителя нет, папку кладут в неё саму или в её подпапку, глубже 5 уровней',
   content: error,
 };
 
@@ -66,6 +78,11 @@ const mainNames = (t: Texts) => FILE_MAIN_FOLDERS.map((k) => t(`files.fold.${k}`
 
 function failName(t: Texts, problem: FolderProblem): never {
   return apiFail(400, problem, t(`err.${problem}`), { field: 'name' });
+}
+
+/** Место папки не подходит: родителя нет, своя подпапка, глубже 5 уровней — поле «Внутри папки». */
+function failWhere(t: Texts, problem: FolderProblem): never {
+  return apiFail(400, problem, t(`err.${problem}`), { field: 'parentId' });
 }
 
 /** Повтор названия, который успел сохранить другой пользователь, — тем же отказом, а не 500. */
@@ -78,6 +95,37 @@ async function guardTaken<T>(t: Texts, run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Папка в ответе: без своего значка — `folder`. */
+function folderOut(row: FileFolderRow) {
+  return { ...row, icon: folderIcon(row.icon) };
+}
+
+/** Значок для записи: обычная папка хранится пустым. */
+function iconIn(icon: string | undefined): string | null {
+  return !icon || icon === 'folder' ? null : icon;
+}
+
+/**
+ * Название и место папки (`folderId` null — новая) под блокировкой дерева: место по `folderWhereProblem`,
+ * название — среди папок той же родительской папки, на верхнем уровне — и среди основных.
+ */
+function checkFolder(
+  t: Texts,
+  tree: readonly FileFolderRow[],
+  o: { name: string; folderId: string | null; parentId: string | null },
+): void {
+  const where = folderWhereProblem(tree, o.folderId, o.parentId);
+  if (where) failWhere(t, where);
+  const problem = folderNameProblem(o.name, {
+    others: folderSiblingNames(tree, o.parentId, o.folderId ?? undefined),
+    mains: mainNames(t),
+    creating: !o.folderId,
+    top: !o.parentId,
+    total: tree.length,
+  });
+  if (problem) failName(t, problem);
+}
+
 export const listFoldersRoute = createRoute({
   method: 'get',
   path: '/files/folders',
@@ -88,7 +136,7 @@ export const listFoldersRoute = createRoute({
   responses: {
     200: {
       description:
-        'Свои папки по порядку создания, число видимых сотруднику файлов по ключу папки и всего; с `cp` — только файлы этого контрагента',
+        'Свои папки по порядку создания (с родителем и значком), число видимых сотруднику файлов по ключу папки и всего; с `cp` — только файлы этого контрагента',
       content: { 'application/json': { schema: FileFolders } },
     },
     401: noAuth,
@@ -111,7 +159,7 @@ export function listFoldersHandler(deps: ApiDeps): RouteHandler<typeof listFolde
     });
     return c.json(
       {
-        items: out.items,
+        items: out.items.map(folderOut),
         counts: out.counts,
         total: Object.values(out.counts).reduce((a, n) => a + n, 0),
         canManage: hasPermission(subjectOf(c), 'filesFolders'),
@@ -130,7 +178,7 @@ export const createFolderRoute = createRoute({
   method: 'post',
   path: '/files/folders',
   tags: ['files'],
-  summary: 'Окно «Новая папка»',
+  summary: 'Окно «Новая папка» и «Новая подпапка»',
   middleware: [requirePermission('filesView'), requirePermission('filesFolders')] as const,
   request: {
     body: { required: true, content: { 'application/json': { schema: FileFolderCreate } } },
@@ -146,29 +194,28 @@ export const createFolderRoute = createRoute({
   },
 });
 
-/** Названия других своих папок организации (кроме `except`). */
-async function otherNames(tx: Tx, except?: string): Promise<string[]> {
-  return (await listFileFolders(tx)).filter((f) => f.id !== except).map((f) => f.name);
-}
-
 export function createFolderHandler(deps: ApiDeps): RouteHandler<typeof createFolderRoute, AppEnv> {
   return async (c) => {
-    const name = cleanFolderName(c.req.valid('json').name);
+    const body = c.req.valid('json');
+    const name = cleanFolderName(body.name);
+    const parentId = body.parentId ?? null;
     const ctx = orgContextOf(c);
     const t = await serverTexts(deps);
     const row = await guardTaken(t, () =>
-      withOrgContext(deps.db, ctx, async (tx) => {
+      withOrgContext(deps.db, ctx, async (tx: Tx) => {
         await requireFilesFeature(tx, ctx.orgId);
-        const problem = folderNameProblem(name, {
-          others: await otherNames(tx),
-          mains: mainNames(t),
-          creating: true,
+        const tree = await lockFileFolders(tx);
+        checkFolder(t, tree, { name, folderId: null, parentId });
+        return createFileFolder(tx, {
+          orgId: ctx.orgId,
+          name,
+          parentId,
+          icon: iconIn(body.icon),
+          parentPath: parentId ? folderPath(tree, parentId) : undefined,
         });
-        if (problem) failName(t, problem);
-        return createFileFolder(tx, { orgId: ctx.orgId, name });
       }),
     );
-    return c.json(row, 200);
+    return c.json(folderOut(row), 200);
   };
 }
 
@@ -176,7 +223,7 @@ export const renameFolderRoute = createRoute({
   method: 'put',
   path: '/files/folders/{id}',
   tags: ['files'],
-  summary: 'Окно «Переименовать папку»',
+  summary: 'Окно «Изменить папку» (название, место, значок) и «Переместить папку»',
   middleware: [requirePermission('filesView'), requirePermission('filesFolders')] as const,
   request: {
     params: FileFolderParam,
@@ -185,7 +232,7 @@ export const renameFolderRoute = createRoute({
   responses: {
     200: {
       description:
-        'Папка переименована (в истории папки — «было → стало»; то же название — без записи)',
+        'Папка изменена (в истории папки — «было → стало», место — путями; ничего не изменилось — без записи); переезжает вместе с подпапками и файлами',
       content: { 'application/json': { schema: FileFolder } },
     },
     400: nameProblems,
@@ -203,18 +250,30 @@ export function renameFolderHandler(deps: ApiDeps): RouteHandler<typeof renameFo
     const ctx = orgContextOf(c);
     const t = await serverTexts(deps);
     const row = await guardTaken(t, () =>
-      withOrgContext(deps.db, ctx, async (tx) => {
+      withOrgContext(deps.db, ctx, async (tx: Tx) => {
         await requireFilesFeature(tx, ctx.orgId);
-        const problem = folderNameProblem(name, {
-          others: await otherNames(tx, id),
-          mains: mainNames(t),
-          creating: false,
+        const tree = await lockFileFolders(tx);
+        const old = tree.find((f) => f.id === id);
+        // Чужой и удалённый номер — отказом «записи нет» (404) из самой правки.
+        if (!old) {
+          return updateFileFolder(tx, { id, name, parentId: null, icon: null, version: body.version });
+        }
+        const parentId = body.parentId === undefined ? old.parentId : body.parentId;
+        const icon = body.icon === undefined ? old.icon : iconIn(body.icon);
+        checkFolder(t, tree, { name, folderId: id, parentId });
+        const fromParent = folderParentOf(tree, id);
+        return updateFileFolder(tx, {
+          id,
+          name,
+          parentId,
+          icon,
+          version: body.version,
+          fromPath: fromParent ? folderPath(tree, fromParent) : '',
+          toPath: parentId ? folderPath(tree, parentId) : '',
         });
-        if (problem) failName(t, problem);
-        return renameFileFolder(tx, { id, name, version: body.version });
       }),
     );
-    return c.json(row, 200);
+    return c.json(folderOut(row), 200);
   };
 }
 
@@ -222,13 +281,13 @@ export const deleteFolderRoute = createRoute({
   method: 'delete',
   path: '/files/folders/{id}',
   tags: ['files'],
-  summary: 'Удалить свою папку: её файлы вернутся в основные папки',
+  summary: 'Удалить свою папку: подпапки и файлы перейдут на уровень выше',
   middleware: [requirePermission('filesView'), requirePermission('filesFolders')] as const,
   request: { params: FileFolderParam, query: FileFolderDeleteQuery },
   responses: {
     200: {
       description:
-        'Папка удалена, её файлы — в основных папках по источнику; сами файлы не удаляются',
+        'Папка удалена: подпапки — в папке уровнем выше (повтор названия — « (2)»), файлы — туда же, у папки верхнего уровня — в основных папках по источнику; сами файлы не удаляются',
       content: { 'application/json': { schema: FileFolderDeleted } },
     },
     401: noAuth,
@@ -242,11 +301,29 @@ export function deleteFolderHandler(deps: ApiDeps): RouteHandler<typeof deleteFo
     const { id } = c.req.valid('param');
     const { version } = c.req.valid('query');
     const ctx = orgContextOf(c);
-    const out = await withOrgContext(deps.db, ctx, async (tx) => {
+    const t = await serverTexts(deps);
+    const out = await withOrgContext(deps.db, ctx, async (tx: Tx) => {
       await requireFilesFeature(tx, ctx.orgId);
-      return deleteFileFolder(tx, { id, version });
+      const tree = await lockFileFolders(tx);
+      const old = tree.find((f) => f.id === id);
+      const renames = new Map<string, string>();
+      const paths = { fromPath: '', toPath: '' };
+      if (old) {
+        // Подпапки поднимаются по одной (прототип `fdFree`): занятые там названия — соседи удаляемой папки
+        // (и она сама, пока не удалена), на верхнем уровне — ещё основные папки, и уже поднятые подпапки.
+        const parentId = folderParentOf(tree, id);
+        const taken = [...folderSiblingNames(tree, parentId), ...(parentId ? [] : mainNames(t))];
+        paths.fromPath = folderPath(tree, id);
+        paths.toPath = parentId ? folderPath(tree, parentId) : '';
+        for (const kid of tree.filter((f) => folderParentOf(tree, f.id) === id)) {
+          const name = folderFreeName(kid.name, taken);
+          if (name !== kid.name) renames.set(kid.id, name);
+          taken.push(name);
+        }
+      }
+      return deleteFileFolder(tx, { id, version, renames, ...paths });
     });
-    return c.json({ files: out.files }, 200);
+    return c.json({ files: out.files, folders: out.folders }, 200);
   };
 }
 
@@ -279,14 +356,16 @@ export const moveFilesRoute = createRoute({
   },
 });
 
-/** Название папки файла для истории: своя — её название, основная — из словаря. */
+/** Название папки файла для истории: своя — её путь («Договоры / 2026»), основная — из словаря. */
 function folderLabel(
   t: Texts,
-  folders: ReadonlyMap<string, FileFolderRow>,
+  folders: readonly FileFolderRow[],
   file: { sourceKind: string; contractorId: string | null; folderId: string | null },
 ): string {
-  const own = file.folderId ? folders.get(file.folderId) : undefined;
-  return own ? own.name : t(`files.fold.${fileMainFolder(file.sourceKind, file.contractorId)}`);
+  const own = file.folderId ? folders.find((f) => f.id === file.folderId) : undefined;
+  return own
+    ? folderPath(folders, own.id)
+    : t(`files.fold.${fileMainFolder(file.sourceKind, file.contractorId)}`);
 }
 
 export function moveFilesHandler(deps: ApiDeps): RouteHandler<typeof moveFilesRoute, AppEnv> {
@@ -300,7 +379,7 @@ export function moveFilesHandler(deps: ApiDeps): RouteHandler<typeof moveFilesRo
       if (folderId && !(await getFileFolder(tx, folderId))) {
         apiFail(404, 'folder_not_found', t('err.folder_not_found'));
       }
-      const folders = new Map((await listFileFolders(tx)).map((f) => [f.id, f]));
+      const folders = await listFileFolders(tx);
       const unique = [...new Set(ids)];
       // Каждый файл — так же, как при открытии: загружен, виден сотруднику, его запись видна.
       const checked = [];

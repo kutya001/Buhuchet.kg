@@ -415,9 +415,118 @@ describe.skipIf(!databaseAvailable())('Папки файлов: методы API
       owner,
     );
     expect(del.status, JSON.stringify(await del.clone().json())).toBe(200);
-    expect(await del.json()).toEqual({ files: 3 });
+    expect(await del.json()).toEqual({ files: 3, folders: 0 });
     expect((await folders(owner)).items).toEqual([]);
     expect((await rowOf(owner, ids.cpAcc!))!.folder).toEqual({ main: 'doc', own: null });
     expect((await rowOf(owner, ids.cpOther!))!.folder).toEqual({ main: 'doc', own: null });
+  });
+
+  /*
+   * Дерево папок (доработки 20.12.2026, мини П1–П2; прототип v214 `fdEditDlg`, `fdMoveDlg`, `fdDel`,
+   * `fdWhereErr`, `fdFree`): подпапки до 5 уровней, значок, повтор названия — только в одной папке,
+   * перенос не в свою подпапку, удаление поднимает подпапки и файлы на уровень выше.
+   */
+  it('Дерево папок: подпапки, значок, повторы в одной папке, глубина 5, перенос и удаление с подпапками', async () => {
+    const add = async (name: string, parentId: string | null = null, icon?: string) => {
+      const res = await call('POST', '/api/files/folders', owner, { name, parentId, icon });
+      expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+      return FileFolder.parse(await res.json());
+    };
+    const put = (id: string, body: Record<string, unknown>) =>
+      call('PUT', `/api/files/folders/${id}`, owner, body);
+    const a = await add('Клиенты', null, 'star');
+    expect(a).toMatchObject({ parentId: null, icon: 'star' });
+    const b = await add('Архив', a.id);
+    expect(b).toMatchObject({ parentId: a.id, icon: 'folder' });
+    // Имя основной папки внутри своей — можно (повтор с основными только на верхнем уровне).
+    await add('Задачи', a.id);
+    const here = await call('POST', '/api/files/folders', owner, { name: 'архив', parentId: a.id });
+    expect(await failure(here)).toMatchObject({ code: 'folder_name_taken_here' });
+    const top = await add('Архив');
+    // Значок не из набора — 400 схемы.
+    expect(
+      (await call('POST', '/api/files/folders', owner, { name: 'Значок', icon: 'skull' })).status,
+    ).toBe(400);
+    // Папка-родитель чужой организации — «папки нет», поле «Внутри папки».
+    const [folderB] = (await folders(ownerB)).items;
+    const foreign = await call('POST', '/api/files/folders', owner, {
+      name: 'Чужая',
+      parentId: folderB!.id,
+    });
+    expect(await failure(foreign)).toMatchObject({
+      code: 'folder_not_found',
+      details: { field: 'parentId' },
+    });
+    // Глубина: Клиенты / Архив / 3 / 4 / 5 — шестой уровень нельзя.
+    const l3 = await add('Уровень 3', b.id);
+    const l4 = await add('Уровень 4', l3.id);
+    const l5 = await add('Уровень 5', l4.id);
+    const deep = await call('POST', '/api/files/folders', owner, {
+      name: 'Уровень 6',
+      parentId: l5.id,
+    });
+    expect(await failure(deep)).toMatchObject({
+      code: 'folder_depth',
+      details: { field: 'parentId' },
+    });
+    // Перенос в саму себя и в свою подпапку — нельзя; глубже 5 вместе с поддеревом — нельзя.
+    const self = await put(a.id, { name: a.name, parentId: l3.id, version: a.version });
+    expect(await failure(self)).toMatchObject({ code: 'folder_move_self' });
+    const tooDeep = await put(top.id, { name: 'Архив 2', parentId: l5.id, version: top.version });
+    expect(await failure(tooDeep)).toMatchObject({ code: 'folder_depth' });
+    // Верхний «Архив» в «Клиенты» — там уже есть «Архив».
+    const dup = await put(top.id, { name: top.name, parentId: a.id, version: top.version });
+    expect(await failure(dup)).toMatchObject({ code: 'folder_name_taken_here' });
+    // Значок сменить, место не передано — осталось прежним.
+    const iconed = await put(l3.id, { name: l3.name, icon: 'archive', version: l3.version });
+    expect(iconed.status, JSON.stringify(await iconed.clone().json())).toBe(200);
+    expect(FileFolder.parse(await iconed.json())).toMatchObject({
+      parentId: b.id,
+      icon: 'archive',
+      version: l3.version + 1,
+    });
+    // Файл в «Клиенты» и в «Уровень 3»; в истории переноса — путь папки.
+    const inA = await upload(acc, {
+      source: MANUAL,
+      name: 'Список клиентов.pdf',
+      contractorId: cpAcc.id,
+      folderId: a.id,
+    });
+    const inL3 = await upload(acc, {
+      source: MANUAL,
+      name: 'Старый договор.pdf',
+      contractorId: cpAcc.id,
+      folderId: a.id,
+    });
+    expect((await move(acc, [inL3], l3.id)).status).toBe(200);
+    const [moved] = await f.t.admin.db
+      .select({ changes: schema.auditLog.changes })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.action, 'file_edit'), like(schema.auditLog.entityId, inL3)));
+    expect(moved!.changes).toContainEqual({
+      field: 'folder',
+      from: 'Клиенты',
+      to: 'Клиенты / Архив / Уровень 3',
+    });
+    // Удалить «Уровень 3»: «Уровень 4» и файл — в «Архив».
+    const l3now = (await folders(owner)).items.find((x) => x.id === l3.id)!;
+    const delL3 = await call(
+      'DELETE',
+      `/api/files/folders/${l3.id}?version=${l3now.version}`,
+      owner,
+    );
+    expect(await delL3.json()).toEqual({ files: 1, folders: 1 });
+    expect((await folders(owner)).items.find((x) => x.id === l4.id)!.parentId).toBe(b.id);
+    expect((await rowOf(owner, inL3))!.folder.own).toEqual({ id: b.id, name: 'Архив' });
+    // Удалить «Клиенты» (верхний уровень): «Архив» поднимается и становится «Архив (2)» — верхний
+    // «Архив» уже есть; «Задачи» — «Задачи (2)» (основная папка); файл — в основную папку.
+    const delA = await call('DELETE', `/api/files/folders/${a.id}?version=${a.version}`, owner);
+    expect(delA.status, JSON.stringify(await delA.clone().json())).toBe(200);
+    expect(await delA.json()).toEqual({ files: 1, folders: 2 });
+    const after = (await folders(owner)).items;
+    expect(after.find((x) => x.id === b.id)).toMatchObject({ name: 'Архив (2)', parentId: null });
+    expect(after.find((x) => x.name === 'Задачи (2)')).toMatchObject({ parentId: null });
+    expect((await rowOf(owner, inA))!.folder).toEqual({ main: 'doc', own: null });
+    expect((await rowOf(owner, inL3))!.folder.own).toEqual({ id: b.id, name: 'Архив (2)' });
   });
 });

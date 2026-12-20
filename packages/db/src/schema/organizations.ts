@@ -1,4 +1,4 @@
-import { ORG_LEGAL_FORMS } from '@buhuchet/domain';
+import { ORG_EMAIL_MAX, ORG_LEGAL_FORMS } from '@buhuchet/domain';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -40,6 +40,11 @@ export const organizations = pgTable(
     legalForm: text('legal_form', { enum: ORG_LEGAL_FORMS }),
     /** «ОКПО» — 8 цифр (доработки 14.11.2026, блок 1, пункт 4); меняет владелец в «Основное». */
     okpo: text('okpo'),
+    /**
+     * «Электронная почта» организации в «Основное» (доработки 20.12.2026, сайт организации, П3; по прототипу
+     * v212): до 80 знаков, из неё берётся кнопка «Почта» на сайте; сама платформа писем не отправляет.
+     */
+    email: text('email'),
     /** Ключ логотипа в хранилище: org/<org_id>/logo/<id>; картинка — по подписанной ссылке. */
     logoKey: text('logo_key'),
     isDemo: boolean('is_demo').notNull().default(false),
@@ -64,6 +69,10 @@ export const organizations = pgTable(
       sql`${t.legalForm} is null or ${t.legalForm} in (${sql.raw(ORG_LEGAL_FORMS.map((v) => `'${v}'`).join(', '))})`,
     ),
     check('organizations_okpo_check', sql`${t.okpo} is null or ${t.okpo} ~ '^[0-9]{8}$'`),
+    check(
+      'organizations_email_check',
+      sql`${t.email} is null or char_length(${t.email}) between 3 and ${sql.raw(String(ORG_EMAIL_MAX))}`,
+    ),
     orgIsolation('organizations_isolation', t.id),
     // Новую организацию роль приложения создаёт только активной, без причины блокировки и не демо:
     // статус и блокировку ведёт администратор платформы (app.admin_set_org_status), демо — наполнение.

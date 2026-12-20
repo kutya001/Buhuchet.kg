@@ -44,6 +44,31 @@ export const FILE_REPLACE_TTL_MS = DAY_MS / 24;
  */
 export const FILE_FOLDER_NAME_MAX = 60;
 export const FILE_FOLDERS_MAX = 50;
+/** Глубина своих папок — до 5 уровней (доработки 20.12.2026, мини П1; прототип v214 `FD_DEPTH`). */
+export const FILE_FOLDER_DEPTH_MAX = 5;
+/**
+ * Значки своей папки (доработки 20.12.2026, мини П2; прототип v214 `FD_ICONS`): 16 значков из набора программы,
+ * первый — обычная папка (по умолчанию; в базе — пусто).
+ */
+export const FILE_FOLDER_ICONS = [
+  'folder',
+  'star',
+  'briefcase',
+  'building',
+  'landmark',
+  'wallet',
+  'coins',
+  'users',
+  'calendar',
+  'archive',
+  'shield',
+  'chart',
+  'image',
+  'book',
+  'file',
+  'key',
+] as const;
+export type FileFolderIcon = (typeof FILE_FOLDER_ICONS)[number];
 
 /**
  * Источник файла — к какой записи он прикреплён (столбец «Источник» Файлового менеджера). Модуль, у
