@@ -14,7 +14,7 @@ const SUB_CLOSED_MOD={id:'closed',title:'Доступ закрыт',short:'До�
 function subLockMods(){if(!subLock())return null;return me().role==='owner'?BIZ.filter(m=>m.id==='org'):[SUB_CLOSED_MOD]}
 // Вкладки «Моей организации»: «Подписка» — только владельцам (блок 5, пункт 1); при закрытом доступе — только она
 function orgTabs(){const sub={id:'sub',label:'Подписка',icon:'wallet'};if(subLock()&&me().role==='owner')return [sub];
-  return [{id:'main',label:'Основное',icon:'landmark'},{id:'policy',label:'Учётная политика',icon:'sliders'},{id:'settings',label:'Настройки',icon:'gauge'},subMine()?sub:null]}
+  return [{id:'main',label:'Основное',icon:'landmark'},{id:'policy',label:'Учётная политика',icon:'sliders'},{id:'settings',label:'Настройки',icon:'gauge'},feat('site')&&can('siteEdit')?{id:'site',label:'Сайт',icon:'globe'}:null,subMine()?sub:null]}
 
 /* ── Экран «Подписка» (блок 5, пункт 2). «Подписка оплачена до …» у владельца — только полоса над экраном (subBanHtml),
    в окне «Подписка организации» Админки полосы нет — пометка стоит в окне (ТЗ, блок 4, пункт 3, правка ed192) ── */

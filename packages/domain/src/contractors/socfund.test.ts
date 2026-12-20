@@ -38,16 +38,11 @@ import {
 // Эталон — прототип (scripts/oracle-socfund.mjs): пункты приёмки ТЗ 38 и 39, все демо-контрагенты
 // и придуманные на каждую ветку правила, сохранение формы и подсказка о пене.
 const t: Translate = (key, params) => formatText(UI_TEXTS[key].ru, params);
-// «Сегодня» эталона: у тарифов эталона одна строка предела с 01.01.2026 — следующей нет.
-const TODAY = '2026-12-20';
+// «Сегодня» эталона: у тарифов два предела — с 01.01.2026 и следующий с 01.01.2027.
+const TODAY = fixture.today;
 
 const dict: SocfundDict = {
-  // Эталон снят до v213 (одиночный `cap`): прежняя запись — одна строка списка `caps` (прототип sfCaps).
-  tariffs: fixture.dict.tariffs.map(({ cap, ...x }) => ({
-    ...x,
-    id: x.id as SocfundTariffId,
-    caps: cap ? [cap] : [],
-  })),
+  tariffs: fixture.dict.tariffs.map((x) => ({ ...x, id: x.id as SocfundTariffId })),
   status: fixture.dict.status,
   statusNames: new Map(fixture.dict.statusNames as [string, string][]),
   exceptions: fixture.dict.exceptions,

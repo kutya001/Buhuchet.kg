@@ -72,6 +72,9 @@ function bellGo(x){const o=x.open;bellRead(x.id);closePop();bellPaint();if(!o)re
     case 'dm_link':return dlBellGo(o);
     case 'news':{const n=NEWS.find(y=>y.id===id);return n?newsOpen(n):gone()}
     case 'request':{const r=reqById(id);return r?reqCard(r):gone()}
+    case 'appeal':{const a=sapById(id);return a&&sapVis(a)?siteApOpen(a):gone()}
+    case 'site':return feat('site')&&can('siteEdit')?go('org','site'):gone();
+    case 'site_adm':SITE_ADM.sub=id==='cmp'?'cmp':'sites';return go('orgs','sites');
     case 'lead':{const l=LEADS.find(y=>String(y.id)===String(id));return l?openLead(l):gone()}
   }}
 

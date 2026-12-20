@@ -18,7 +18,7 @@ const BIZ=[
 ];
 const ADM=[
  {id:'accounts',title:'Учётные записи',short:'Учётки',icon:'user',desc:'Все пользователи платформы: сброс пароля, блокировка и разблокировка.',render:renderAccounts},
- {id:'orgs',title:'Организации',short:'Организации',icon:'building',desc:'Организации-клиенты платформы: создание вместе с владельцем, блокировка; заявки с лендинга buhuchet.kg.',tabs:()=>[{id:'list',label:'Организации',icon:'building'},{id:'act',label:'Активность',icon:'chart'},{id:'leads',label:'Заявки',icon:'send',count:leadNew()},{id:'subs',label:'Подписки',icon:'wallet',count:subWaitN()}],add:()=>[{label:'Организация',icon:'building',run:addOrgDlg}],render:renderOrgs},
+ {id:'orgs',title:'Организации',short:'Организации',icon:'building',desc:'Организации-клиенты платформы: создание вместе с владельцем, блокировка; заявки с лендинга buhuchet.kg.',tabs:()=>[{id:'list',label:'Организации',icon:'building'},{id:'act',label:'Активность',icon:'chart'},{id:'leads',label:'Заявки',icon:'send',count:leadNew()},{id:'sites',label:'Сайты организаций',icon:'globe',count:sadmCmpNew()},{id:'subs',label:'Подписки',icon:'wallet',count:subWaitN()}],add:()=>[{label:'Организация',icon:'building',run:addOrgDlg}],render:renderOrgs},
  {id:'reqs',title:'Запросы',short:'Запросы',icon:'msg',desc:'Запросы пользователей организаций: вопросы, ошибки, опечатки и запросы в справочники — с перепиской, статусами и уведомлениями.',tabs:reqAdmTabs,render:renderReqAdm},
  {id:'afiles',title:'Файлы',short:'Файлы',icon:'folder',desc:'Хранилище платформы: сколько занято, чьи файлы и откуда, просмотр любого файла; удалённые файлы ждут стирания сутки, раз в сутки база сверяется с хранилищем.',tabs:afTabs,render:renderAFiles},
  {id:'dm',title:'Витрина данных',short:'Витрина',icon:'table',desc:'Шаблоны отчётов на SQL для организаций и платформы, их вывод, API-токены и журнал запросов.',tabs:dmTabs,add:dmAdd,render:renderDm},
@@ -47,6 +47,8 @@ function route(){
   // #/<адрес организации>/inn/<ИНН> — страница контрагента по ссылке, открывается поверх программы
   if(pubRoute())return;if(PUB.open)pubHide();
   // #landing — лендинг buhuchet.kg для гостей, открывается поверх программы и страницы входа
+  // #/<адрес организации> — сайт организации (доработки 20.12.2026, П1, П2): открыт всем, поверх программы
+  if(siteRoute())return;if(SITE_V.open)siteHide();
   if(landRoute())return;if(LAND.open)landHide();
   const {mod,tab}=parseHash();const l=mods();const m=l.find(x=>x.id===mod)||l[0];
   const tabs=modTabs(m);

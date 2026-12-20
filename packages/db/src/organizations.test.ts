@@ -78,7 +78,7 @@ describe.skipIf(!databaseAvailable())('создание организации �
       (typeof org.roles)[0],
     ];
 
-    // Владелец имеет все 45 прав — по признаку роли, без перечня прав.
+    // Владелец имеет все 47 прав — по признаку роли, без перечня прав.
     expect(permsOf(owner.id).size).toBe(0);
     expect(
       effectivePermissions({
@@ -87,7 +87,7 @@ describe.skipIf(!databaseAvailable())('создание организации �
         permissions: permsOf(owner.id),
         scopes: {},
       }),
-    ).toHaveLength(45);
+    ).toHaveLength(47);
 
     const [template] = await t.admin.db
       .select()
@@ -97,6 +97,7 @@ describe.skipIf(!databaseAvailable())('создание организации �
     expect(PERMISSION_IDS.filter((p) => !permsOf(chief.id).has(p))).toEqual([
       'cpArchive',
       'cpBulk',
+      'siteAppeals',
       'archiveRest',
       'filesFolders',
       'dmView',
@@ -104,6 +105,7 @@ describe.skipIf(!databaseAvailable())('создание организации �
       'dmLinks',
       'staff',
       'org',
+      'siteEdit',
       'rollback',
     ]);
     expect(new Set(Object.values(scopesOf(chief.id)))).toEqual(new Set(['all']));

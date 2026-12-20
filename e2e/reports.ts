@@ -127,6 +127,31 @@ export async function staffIds(api: APIRequestContext): Promise<Record<string, s
   return Object.fromEntries(items.map((e) => [e.login, e.id]));
 }
 
+/**
+ * Последний рабочий день до сегодня (по Бишкеку) по производственному календарю платформы: срок, выпавший
+ * на праздник, сервер переносит вперёд, и отчёт с таким сроком не просрочен. По одним выходным праздники
+ * не видны: 1–7 января и 1–9 мая — нерабочие (Трудовой кодекс, прототип v213).
+ */
+export async function lastWorkingDay(api: APIRequestContext): Promise<string> {
+  const today = new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10);
+  const year = Number(today.slice(0, 4));
+  const kinds = new Map<string, string>();
+  for (const y of [year - 1, year]) {
+    const res = await api.get(`/api/production-calendar?year=${y}`);
+    expect(res.status(), await res.text()).toBe(200);
+    const { days } = (await res.json()) as { days: { date: string; kind: string }[] };
+    // Рабочая суббота идёт в списке дня последней: она главнее.
+    for (const day of days) kinds.set(day.date, day.kind);
+  }
+  const d = new Date(`${today}T00:00:00Z`);
+  for (;;) {
+    d.setUTCDate(d.getUTCDate() - 1);
+    const kind = kinds.get(d.toISOString().slice(0, 10));
+    const off = kind ? kind !== 'workday' : [0, 6].includes(d.getUTCDay());
+    if (!off) return d.toISOString().slice(0, 10);
+  }
+}
+
 /** «+ Добавить» → «Разовый отчёт» через API: вид, месяц периода и срок; ответ — id отчёта. */
 export async function manualReport(
   api: APIRequestContext,

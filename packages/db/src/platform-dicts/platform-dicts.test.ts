@@ -385,6 +385,8 @@ describe.skipIf(!databaseAvailable())('справочники платформы
         ...(r.gked && { gked: r.gked }),
         explain: r.explanation,
         ...(r.addsTo.length && { addTo: r.addsTo }),
+        // «Ставки по датам» (прототип v213, Д1 п. 3): у ЕНС-12 — два периода.
+        ...(r.periods.length && { periods: r.periods }),
       })),
     ).toEqual(ref.enRates.map((x) => without(x, [...AUDIT, LAW])));
     // Безналичная и наличная ставки строки хранятся вместе; ЕНС-16 добавляется к другим строкам.

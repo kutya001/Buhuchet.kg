@@ -144,7 +144,9 @@ vm.runInContext(
   let ORG = { types: {} };
   ${pick(REF, /^(const DICT=|const TAXES=|const RT=|const T=|const benOf=|const formEnd=|const regsOf=|const END_IDS=|const ugK=)/)}
   ${read('spec/prototype/src/js/core/gked.js')}
-  ${pick(LINES, /^(const EN_IDS|const isEnT|const EN_NO_EXTRA|const enRow|const RT_PCT|const rtSegs|const rtIso|const enPlace|const enItem)\b/)}
+  ${pick(LINES, /^(const EN_IDS|const isEnT|const EN_NO_EXTRA|const enRow|const RT_PCT|const rtSegs|const rtIso|const rtPers|const rtPairTxt|const enPlace|const enItem)\b/)}
+  ${block(LINES, 'rtPerOf')}
+  ${block(LINES, 'rtEff')}
   ${block(LINES, 'rtVars')}
   ${block(LINES, 'rtByDate')}
   ${block(LINES, 'rtParts')}
@@ -267,6 +269,8 @@ const fixture = {
       rate: x.rate,
       rateCashless: x.rateCashless ?? '',
       rateCash: x.rateCash ?? '',
+      // «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213).
+      periods: x.periods ?? [],
       addsTo: x.addTo ?? [],
     })),
     index: [...indexCodes].map((code) => {

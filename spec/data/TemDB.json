@@ -27,7 +27,8 @@
    "finops": false,
    "projects": false,
    "indicators": false,
-   "cppage": false
+   "cppage": false,
+   "site": false
   },
   "remind": [
    7,
@@ -1232,5 +1233,7 @@
  "dmLog": [],
  "dmViews": [],
  "dmLinks": [],
- "dmLinkLog": []
+ "dmLinkLog": [],
+ "siteAppeals": [],
+ "siteComplaints": []
 }

@@ -249,7 +249,8 @@ const BenefitSchema = z
     confirm: z.string().default(''),
     combines: z.string().default(''),
     term: z.string().default(''),
-    until: z.union([z.literal(''), z.iso.date()]),
+    // Без поля — срока нет, как пустое (прототип v213: у ЛЬГ-04 «до 01.01.2027» снято вместе с полем).
+    until: z.union([z.literal(''), z.iso.date()]).default(''),
     verify: z.boolean().default(false),
     verifyNote: z.string().default(''),
     /** Подсказка юрлицу с наличной зарплатой (ЛЬГ-29, прототип v82). */

@@ -39,15 +39,15 @@ function subject(
 }
 
 describe('каталог прав', () => {
-  it('45 прав без повторов, у каждой группы с областью есть право просмотра', () => {
-    expect(PERMISSIONS).toHaveLength(45);
-    expect(new Set(PERMISSION_IDS).size).toBe(45);
+  it('47 прав без повторов, у каждой группы с областью есть право просмотра', () => {
+    expect(PERMISSIONS).toHaveLength(47);
+    expect(new Set(PERMISSION_IDS).size).toBe(47);
     expect(SCOPE_GROUPS).toEqual(['cps', 'reports', 'fin', 'projects', 'kpi', 'files']);
   });
 });
 
 describe('hasPermission — как can() прототипа', () => {
-  it('владелец имеет все 45 прав, даже без прав в роли', () => {
+  it('владелец имеет все 47 прав, даже без прав в роли', () => {
     const owner = subject({ isOwner: true });
     expect(effectivePermissions(owner)).toEqual([...PERMISSION_IDS]);
     expect(hasPermission(owner, 'org')).toBe(true);

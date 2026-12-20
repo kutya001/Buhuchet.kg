@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { cardTab, closeWindow, DEMO_PASSWORD, openCardFold, signIn, openSearch } from './helpers';
-import { asOwner, manualReport, newContractor } from './reports';
+import { asOwner, lastWorkingDay, manualReport, newContractor } from './reports';
 
 // Карточка контрагента: главная кнопка вкладки в подвале, настройки оплаты «сразу» с «Отменить» и
 // маленькая карточка «Просрочено отчётов» (решения заказчика 17.11 и 18.11.2026, прототипы v137, v142)
@@ -15,14 +15,6 @@ const uniqueWord = (prefix: string) =>
 /** День по Бишкеку (UTC+6) со сдвигом в днях. */
 const bishkek = (shift = 0) =>
   new Date(Date.now() + 6 * 3_600_000 + shift * 86_400_000).toISOString().slice(0, 10);
-
-/** Ближайший прошедший будний день: срок на выходном сервер сразу переносит на рабочий. */
-function lastWorkday(): string {
-  for (let i = 1; ; i++) {
-    const day = new Date(`${bishkek(-i)}T00:00:00Z`).getUTCDay();
-    if (day !== 0 && day !== 6) return bishkek(-i);
-  }
-}
 
 /** Первый день прошлого квартала: единый налог — квартальный отчёт. */
 function previousQuarter(): string {
@@ -190,7 +182,7 @@ test.describe('Доработки 17.11 и 18.11: карточка контра�
       contractorId: cp.id,
       reportTypeCode: 'enq',
       month: previousQuarter(),
-      due: lastWorkday(),
+      due: await lastWorkingDay(request),
     });
 
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);

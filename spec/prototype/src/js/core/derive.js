@@ -23,6 +23,8 @@ function derive(){
   if(typeof reqNormAll==='function')reqNormAll();
   if(typeof tsRun==='function')tsRun();
   if(typeof dLinesTick==='function')dLinesTick();
+  // Обращение с сайта «Новое» дольше рабочего дня — одно повторное сообщение (доработки 20.12.2026, П8; в продукте — ночной запуск)
+  if(typeof sapRepeatTick==='function')sapRepeatTick();
   kpiIndex();enNorm();
   CPS.forEach(c=>{c.overdue=0;c.avail=0;c.free=0;c.status=cpStatus(c);c.paused=c.status==='Приостановлен'});
   const recv={},selfP={};OPS.forEach(o=>{if(o.kind==='in')(o.alloc||[]).forEach(x=>{recv[x.r]=(recv[x.r]||0)+x.a});if(o.kind==='pay'&&o.self&&o.report)selfP[o.report]=(selfP[o.report]||0)+o.amount});

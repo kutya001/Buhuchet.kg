@@ -32,6 +32,7 @@ function accResetPass(u){const p=tmpPass(),o=u.ref||OTHER_USERS.find(x=>x.login=
 // Демо-организацию стенда заблокировать нельзя (решение заказчика 30.10.2026, п. 40); временный пароль владельца новой организации — как у нового сотрудника: предлагается сразу, при первом входе его нужно сменить
 function renderOrgs(body,tab,fresh){
   if(tab==='leads')return renderLeads(body,fresh);
+  if(tab==='sites')return renderSitesAdm(body,fresh);
   if(tab==='act')return renderOrgAct(body);
   // Подписки организаций (доработки 20.11.2026, блок 6; поток Т) — subs-admin.js
   if(tab==='subs')return renderSubs(body,fresh);

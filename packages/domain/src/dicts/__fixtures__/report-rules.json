@@ -318,8 +318,8 @@
       "code": "gam",
       "rule": {
         "period": "M",
-        "dueDay": 1,
-        "dueAfter": 0,
+        "dueDay": 31,
+        "dueAfter": -1,
         "dueMonth": null,
         "dueFrom": "start",
         "oneOff": false,
@@ -332,7 +332,7 @@
       "authority": "ГНС",
       "payments": [{ "name": "Налог на игорную деятельность", "authority": "ГНС" }],
       "expected": {
-        "due": "до 1-го числа месяца, за который платится",
+        "due": "до начала месяца, за который платится (последний день предыдущего месяца)",
         "pay": "как срок сдачи",
         "pays": "Налог на игорную деятельность"
       }
@@ -387,8 +387,8 @@
       "code": "pat",
       "rule": {
         "period": "M",
-        "dueDay": 1,
-        "dueAfter": 0,
+        "dueDay": 31,
+        "dueAfter": -1,
         "dueMonth": 1,
         "dueFrom": "start",
         "oneOff": false,
@@ -401,7 +401,7 @@
       "authority": "ГНС",
       "payments": [{ "name": "Стоимость патента", "authority": "ГНС" }],
       "expected": {
-        "due": "оплата до 1-го числа месяца, за который платится",
+        "due": "оплата до начала месяца, за который платится (последний день предыдущего месяца)",
         "pay": "как срок сдачи",
         "pays": "Стоимость патента"
       }
@@ -410,8 +410,8 @@
       "code": "patw",
       "rule": {
         "period": "M",
-        "dueDay": 1,
-        "dueAfter": 0,
+        "dueDay": 31,
+        "dueAfter": -1,
         "dueMonth": 1,
         "dueFrom": "start",
         "oneOff": false,
@@ -424,7 +424,7 @@
       "authority": "ГНС",
       "payments": [{ "name": "Патент на наёмного работника", "authority": "ГНС" }],
       "expected": {
-        "due": "оплата до 1-го числа месяца, за который платится",
+        "due": "оплата до начала месяца, за который платится (последний день предыдущего месяца)",
         "pay": "как срок сдачи",
         "pays": "Патент на наёмного работника"
       }
@@ -770,9 +770,9 @@
       "code": "endo",
       "rule": {
         "period": "Y",
-        "dueDay": 1,
+        "dueDay": 31,
         "dueAfter": null,
-        "dueMonth": 4,
+        "dueMonth": 3,
         "dueFrom": "end",
         "oneOff": false,
         "act": "both",
@@ -784,7 +784,7 @@
       "authority": "ГНС",
       "payments": [{ "name": "Налог на прибыль, доплата по году", "authority": "ГНС" }],
       "expected": {
-        "due": "до 1 апреля следующего года",
+        "due": "до 31 марта следующего года",
         "pay": "как срок сдачи",
         "pays": "Налог на прибыль, доплата по году"
       }
@@ -793,9 +793,9 @@
       "code": "endi",
       "rule": {
         "period": "Y",
-        "dueDay": 1,
+        "dueDay": 30,
         "dueAfter": null,
-        "dueMonth": 5,
+        "dueMonth": 4,
         "dueFrom": "end",
         "oneOff": false,
         "act": "both",
@@ -807,7 +807,7 @@
       "authority": "ГНС",
       "payments": [{ "name": "Доплата по году", "authority": "ГНС" }],
       "expected": {
-        "due": "до 1 мая следующего года",
+        "due": "до 30 апреля следующего года",
         "pay": "как срок сдачи",
         "pays": "Доплата по году"
       }
@@ -2025,7 +2025,7 @@
     {
       "code": "tf1q",
       "rule": {
-        "period": "Q",
+        "period": "M",
         "dueDay": 10,
         "dueAfter": 1,
         "dueMonth": null,
@@ -2040,7 +2040,7 @@
       "authority": "Нацстатком",
       "payments": [],
       "expected": {
-        "due": "до 10-го числа месяца после квартала",
+        "due": "до 10-го числа месяца после отчётного",
         "pay": "как срок сдачи",
         "pays": ""
       }
@@ -2048,7 +2048,7 @@
     {
       "code": "tur1q",
       "rule": {
-        "period": "Q",
+        "period": "M",
         "dueDay": 10,
         "dueAfter": 1,
         "dueMonth": null,
@@ -2063,7 +2063,7 @@
       "authority": "Нацстатком",
       "payments": [],
       "expected": {
-        "due": "до 10-го числа месяца после квартала",
+        "due": "до 10-го числа месяца после отчётного",
         "pay": "как срок сдачи",
         "pays": ""
       }
@@ -2941,9 +2941,9 @@
       "code": "fin",
       "rule": {
         "period": "Y",
-        "dueDay": 1,
+        "dueDay": 31,
         "dueAfter": null,
-        "dueMonth": 6,
+        "dueMonth": 5,
         "dueFrom": "end",
         "oneOff": false,
         "act": "sub",
@@ -2954,7 +2954,7 @@
       },
       "authority": "Госфиннадзор",
       "payments": [],
-      "expected": { "due": "до 1 июня следующего года", "pay": "как срок сдачи", "pays": "" }
+      "expected": { "due": "до 31 мая следующего года", "pay": "как срок сдачи", "pays": "" }
     },
     {
       "code": "eco",
@@ -3105,7 +3105,7 @@
       "code": "pkid",
       "rule": {
         "period": "Q",
-        "dueDay": 20,
+        "dueDay": 10,
         "dueAfter": 1,
         "dueMonth": null,
         "dueFrom": "end",
@@ -3119,7 +3119,7 @@
       "authority": "Дирекция ПКИ",
       "payments": [{ "name": "Отчисления в дирекцию ПКИ", "authority": "Дирекция ПКИ" }],
       "expected": {
-        "due": "до 20-го числа месяца после квартала",
+        "due": "до 10-го числа месяца после квартала",
         "pay": "как срок сдачи",
         "pays": "Отчисления в дирекцию ПКИ"
       }

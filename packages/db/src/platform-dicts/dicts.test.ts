@@ -211,10 +211,10 @@ describe.skipIf(!databaseAvailable())('Справочники: виды отчё
     expect(vat).toMatchObject({ name: 'НДС на облагаемые поставки', verify: true });
     expect(vat?.guide.rates[0]).toEqual({ rate: '12 %', when: 'обычные продажи в КР' });
     expect(vat?.guide.about).toMatch(/^Налог на добавленную стоимость/);
-    // Предельная база Соцфонда: справочник до v213 с одиночным `cap` — одна строка списка `caps` (Д1 п. 2).
+    // Предельная база Соцфонда по датам (прототип v213, Д1 п. 2): у СПиНО — 2026 и 2027 годы, порядок справочника.
     const tariffs = taxes.flatMap((x) => x.guide.tariffs);
     const spino = tariffs.find((r) => r.name.includes('СПиНО'));
-    expect(spino?.caps).toHaveLength(1);
+    expect(spino?.caps.map((c) => c.since)).toEqual(['01.01.2026', '01.01.2027']);
     expect(spino?.caps[0]).toMatchObject({
       since: '01.01.2026',
       amount: expect.stringMatching(/сом$/),
