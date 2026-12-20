@@ -508,6 +508,15 @@ describe.skipIf(!databaseAvailable())('Папки файлов: методы API
       from: 'Клиенты',
       to: 'Клиенты / Архив / Уровень 3',
     });
+    // Открытая папка «Клиенты» без поиска — только её файлы; с поиском — и во вложенных (прототип v214).
+    const fold = (key: string, q = '') =>
+      rows(
+        owner,
+        `filters=${encodeURIComponent(JSON.stringify({ fold: { type: 'enum', vals: [key] } }))}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
+      );
+    expect((await fold(`f:${a.id}`)).map((r) => r.id)).toEqual([inA]);
+    expect((await fold(`f:${a.id}`, 'договор')).map((r) => r.id)).toEqual([inL3]);
+    expect((await fold(`f:${l4.id}`, 'договор')).map((r) => r.id)).toEqual([]);
     // Удалить «Уровень 3»: «Уровень 4» и файл — в «Архив».
     const l3now = (await folders(owner)).items.find((x) => x.id === l3.id)!;
     const delL3 = await call(
@@ -517,7 +526,8 @@ describe.skipIf(!databaseAvailable())('Папки файлов: методы API
     );
     expect(await delL3.json()).toEqual({ files: 1, folders: 1 });
     expect((await folders(owner)).items.find((x) => x.id === l4.id)!.parentId).toBe(b.id);
-    expect((await rowOf(owner, inL3))!.folder.own).toEqual({ id: b.id, name: 'Архив' });
+    // Своя папка файла — путём (столбец «Папка», прототип v214 `fdKeyName`).
+    expect((await rowOf(owner, inL3))!.folder.own).toEqual({ id: b.id, name: 'Клиенты / Архив' });
     // Удалить «Клиенты» (верхний уровень): «Архив» поднимается и становится «Архив (2)» — верхний
     // «Архив» уже есть; «Задачи» — «Задачи (2)» (основная папка); файл — в основную папку.
     const delA = await call('DELETE', `/api/files/folders/${a.id}?version=${a.version}`, owner);

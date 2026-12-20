@@ -256,7 +256,13 @@ export function renameFolderHandler(deps: ApiDeps): RouteHandler<typeof renameFo
         const old = tree.find((f) => f.id === id);
         // Чужой и удалённый номер — отказом «записи нет» (404) из самой правки.
         if (!old) {
-          return updateFileFolder(tx, { id, name, parentId: null, icon: null, version: body.version });
+          return updateFileFolder(tx, {
+            id,
+            name,
+            parentId: null,
+            icon: null,
+            version: body.version,
+          });
         }
         const parentId = body.parentId === undefined ? old.parentId : body.parentId;
         const icon = body.icon === undefined ? old.icon : iconIn(body.icon);

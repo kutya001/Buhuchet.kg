@@ -17,6 +17,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
+import { fileFolderPathSql } from './file-folders';
 import {
   auditActorValue,
   selectListExport,
@@ -33,7 +34,6 @@ import {
   contractorSentFiles,
   employees,
   feePayments,
-  fileFolders,
   fileLinks,
   files,
   indicators,
@@ -615,8 +615,8 @@ export const FILE_FOLDER_KEY = sql.raw(
   `coalesce('f:' || "files"."folder_id"::text, ${MAIN_FOLDER_SQL})`,
 );
 
-/** Название своей папки файла; у файла в основной папке — null. */
-const OWN_FOLDER_NAME = sql`(select ${fileFolders.name} from ${fileFolders} where ${fileFolders.id} = ${files.folderId})`;
+/** Путь своей папки файла «Договоры / 2026» (мини П1, прототип v214 `fdKeyName`); у файла в основной — null. */
+const OWN_FOLDER_NAME = fileFolderPathSql(files.folderId);
 
 /** Порядок папок в сортировке: основные по порядку, свои — после них, по названию. */
 const FOLDER_ORDER = sql.raw(

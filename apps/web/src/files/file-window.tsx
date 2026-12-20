@@ -1,6 +1,6 @@
 'use client';
 
-import { bishkekDate, bishkekTime, fileMainFolder, formatDateRu } from '@buhuchet/domain';
+import { bishkekDate, bishkekTime, fileMainFolder, folderFlat, formatDateRu } from '@buhuchet/domain';
 import {
   FileLink,
   type FileFolder,
@@ -404,9 +404,10 @@ export function UploadDialog({
                     name: mainFolderName(t, fileMainFolder('manual', contractorId || null)),
                   })}
                 </option>
-                {own.map((f) => (
+                {/* Свои папки деревом с отступом (мини П1, прототип v214 `uploadDlg` → `fdFlat`). */}
+                {folderFlat(own).map(({ folder: f, level }) => (
                   <option key={f.id} value={f.id}>
-                    {f.name}
+                    {`${'\u00a0'.repeat(level * 3)}${f.name}`}
                   </option>
                 ))}
               </select>

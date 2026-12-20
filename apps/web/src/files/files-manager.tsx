@@ -1,12 +1,10 @@
 'use client';
 
-import { isFileMainFolder, OWN_FOLDER_PREFIX, type ListFilterValue } from '@buhuchet/domain';
+import { OWN_FOLDER_PREFIX, type ListFilterValue } from '@buhuchet/domain';
 import { FileLink, FileManagerList, ListValues, type FileManagerRow } from '@buhuchet/shared';
 import {
   DataGrid,
   EmptyState,
-  Hint,
-  Icon,
   useToast,
   type ActionEntry,
   type GridBulkAction,
@@ -52,8 +50,7 @@ import {
 } from './files-data';
 import {
   fileFoldersQuery,
-  folderIcon,
-  folderKeyName,
+  FolderCurrent,
   FolderPanel,
   ownFolderId,
   useFolderActions,
@@ -199,7 +196,7 @@ export function FilesManager({
   const togglePage = useFilePageToggle(t, toast, errorText);
   const client = useQueryClient();
   const labels = useGridLabels('files.count');
-  const { search, clearSearch, access } = useShell();
+  const { search, clearSearch, access, userId } = useShell();
   const cppage = access.feature('cppage');
   const columns = useMemo(() => fileColumns(t, cppage), [t, cppage]);
   const view = useViewSettings(GRID_KEY);
@@ -443,26 +440,13 @@ export function FilesManager({
   // Файл окна «Изменить файл»: строка списка, а если её уже нет на странице — файл открытого окна.
   const editFile = editId ? (rowOf(editId) ?? (card?.data.id === editId ? card.data : null)) : null;
 
-  const currentName = current ? folderKeyName(t, current, folders.own) : '';
-
   return (
     // Прототип v211 `.fd-wrap`: панель папок слева (240 px), на телефоне — строкой над списком.
     <div className="grid grid-cols-[240px_minmax(0,1fr)] items-start gap-3.5 max-md:flex max-md:flex-col max-md:gap-2.5">
-      <FolderPanel current={current} onPick={pickFolder} actions={folders} />
+      <FolderPanel current={current} onPick={pickFolder} actions={folders} userId={userId} />
       <div className="flex min-w-0 flex-col gap-2">
-        {current ? (
-          <div data-fold-current={current} className="flex flex-wrap items-center gap-2">
-            <Icon name={isFileMainFolder(current) ? folderIcon(current) : 'folder'} size="sm" />
-            <b className="font-semibold">{currentName}</b>
-            <Hint>
-              {t(
-                current.startsWith(OWN_FOLDER_PREFIX)
-                  ? 'files.fold.cur_own'
-                  : 'files.fold.cur_main',
-              )}
-            </Hint>
-          </div>
-        ) : null}
+        {/* Путь и плитки подпапок открытой своей папки, у основной — её название (мини П1). */}
+        <FolderCurrent current={current} onPick={pickFolder} actions={folders} />
         <DataGrid
           columns={columns}
           audit={FILE_AUDIT}
@@ -522,8 +506,10 @@ export function FilesManager({
         onClose={() => setEditId(null)}
       />
       {upload.dialog}
-      {folders.dialogs((id) => {
-        if (current === `${OWN_FOLDER_PREFIX}${id}`) pickFolder('');
+      {folders.dialogs((id, parent) => {
+        // Удалили открытую папку — открыта папка уровнем выше (прототип v214 `fdDel`).
+        if (current === `${OWN_FOLDER_PREFIX}${id}`)
+          pickFolder(parent ? `${OWN_FOLDER_PREFIX}${parent}` : '');
       })}
       {del.dialog}
       {service ? (

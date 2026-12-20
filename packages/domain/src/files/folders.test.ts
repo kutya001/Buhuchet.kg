@@ -8,6 +8,7 @@ import {
   fileMainFolder,
   folderChain,
   folderDescendants,
+  folderFlat,
   folderFreeName,
   folderHeight,
   folderIcon,
@@ -15,6 +16,7 @@ import {
   folderNameProblem,
   folderPath,
   folderSiblingNames,
+  folderTotal,
   folderWhereProblem,
   isFileMainFolder,
   type FolderNode,
@@ -184,5 +186,25 @@ describe('дерево своих папок (доработки 20.12.2026, м�
     expect(folderIcon('star')).toBe('star');
     expect(folderIcon(null)).toBe('folder');
     expect(folderIcon('rocket')).toBe('folder');
+  });
+
+  it('дерево одним списком с уровнем и число файлов вместе с вложенными', () => {
+    expect(folderFlat(tree).map((x) => `${x.level}:${x.folder.id}`)).toEqual([
+      '0:d',
+      '1:d26',
+      '2:jan',
+      '3:act',
+      '4:sv',
+      '0:arch',
+      '0:s',
+      '1:s26',
+      // Родителя нет — папка на верхнем уровне, как в прототипе.
+      '0:lost',
+    ]);
+    const counts = { 'f:d': 1, 'f:jan': 2, 'f:sv': 4, 'f:s26': 8, rep: 16 };
+    expect(folderTotal(tree, counts, 'd')).toBe(7);
+    expect(folderTotal(tree, counts, 'act')).toBe(4);
+    expect(folderTotal(tree, counts, 'arch')).toBe(0);
+    expect(folderTotal(tree, counts, 's')).toBe(8);
   });
 });

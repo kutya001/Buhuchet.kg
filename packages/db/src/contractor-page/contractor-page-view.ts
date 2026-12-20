@@ -20,6 +20,7 @@ import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { bankNamesOf } from '../fees/fees';
+import { fileFolderPathSql } from '../files/file-folders';
 import { listEmployeeWallets, listOrgAccounts, type RequisiteFields } from '../money/money';
 import {
   assignments,
@@ -27,7 +28,6 @@ import {
   contractors,
   employees,
   feePayments,
-  fileFolders,
   files,
   moneyOperations,
   oneOffServicePayments,
@@ -411,10 +411,10 @@ export async function pageFiles(
       serviceName: oneOffServices.name,
       projectName: projects.name,
       folderId: files.folderId,
-      folderName: fileFolders.name,
+      // Вложенная своя папка — путём «Договоры / 2026» (мини П1, прототип v214 `fdKeyName`).
+      folderName: fileFolderPathSql(files.folderId),
     })
     .from(files)
-    .leftJoin(fileFolders, eq(fileFolders.id, files.folderId))
     .leftJoin(
       reports,
       and(

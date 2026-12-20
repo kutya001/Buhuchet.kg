@@ -172,9 +172,9 @@ export function folderParentOf(folders: readonly FolderNode[], id: string): stri
 }
 
 /** Цепочка от верхнего уровня до папки (прототип `fdChain`); защищена от петли. */
-export function folderChain(folders: readonly FolderNode[], id: string): FolderNode[] {
-  const map = byId(folders);
-  const out: FolderNode[] = [];
+export function folderChain<T extends FolderNode>(folders: readonly T[], id: string): T[] {
+  const map = new Map(folders.map((f) => [f.id, f]));
+  const out: T[] = [];
   const seen = new Set<string>();
   let cur = map.get(id);
   while (cur && !seen.has(cur.id) && out.length <= FILE_FOLDER_DEPTH_MAX + 1) {
@@ -263,4 +263,41 @@ export function folderFreeName(name: string, taken: readonly string[]): string {
     if (!low.has(next.toLowerCase())) return next;
   }
   return name;
+}
+
+/**
+ * Дерево своих папок одним списком сверху вниз с уровнем (прототип `fdFlat`): у каждой папки сразу её
+ * подпапки, по порядку списка; уровень 0 — верхний. Для окон «Внутри папки», «Переместить в папку» и
+ * поля «Папка» загрузки.
+ */
+export function folderFlat<T extends FolderNode>(
+  folders: readonly T[],
+): { folder: T; level: number }[] {
+  const out: { folder: T; level: number }[] = [];
+  const seen = new Set<string>();
+  const walk = (parentId: string | null, level: number) => {
+    for (const f of folders) {
+      if (seen.has(f.id) || folderParentOf(folders, f.id) !== parentId) continue;
+      seen.add(f.id);
+      out.push({ folder: f, level });
+      walk(f.id, level + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
+
+/**
+ * Число файлов папки вместе со всеми вложенными (мини П1, прототип `cntT`): `counts` — по ключу папки
+ * (`f:<номер>`), как отдаёт сервер, только видимые сотруднику файлы.
+ */
+export function folderTotal(
+  folders: readonly FolderNode[],
+  counts: Readonly<Record<string, number>>,
+  id: string,
+): number {
+  return [id, ...folderDescendants(folders, id)].reduce(
+    (sum, x) => sum + (counts[`${OWN_FOLDER_PREFIX}${x}`] ?? 0),
+    0,
+  );
 }

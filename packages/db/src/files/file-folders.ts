@@ -1,5 +1,5 @@
-import { RecordChangedError, RecordNotFoundError } from '@buhuchet/domain';
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { FILE_FOLDER_DEPTH_MAX, RecordChangedError, RecordNotFoundError } from '@buhuchet/domain';
+import { and, asc, eq, inArray, isNotNull, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
 import { fileFolders, files } from '../schema';
@@ -11,6 +11,22 @@ import { fileFolders, files } from '../schema';
  * поднимает её подпапки и файлы на уровень выше. Создание, правка и удаление пишутся в историю папки (вид
  * записи `file_folder`).
  */
+
+/**
+ * Путь своей папки «Договоры / 2026» по номеру папки (`folderId` — столбец или значение запроса); папки
+ * нет — null (мини П1: столбец «Папка», плашки страницы контрагента, история). Видны только папки
+ * организации контекста (RLS); глубина ограничена 5 уровнями и защищена от петли.
+ */
+export function fileFolderPathSql(folderId: SQL | AnyColumn): SQL<string | null> {
+  return sql<string | null>`(with recursive up (id, parent_id, name, lv) as (
+    select ${fileFolders.id}, ${fileFolders.parentId}, ${fileFolders.name}, 1
+      from ${fileFolders} where ${fileFolders.id} = ${folderId}
+    union all
+    select p.id, p.parent_id, p.name, up.lv + 1
+      from ${fileFolders} p join up on p.id = up.parent_id
+     where up.lv < ${FILE_FOLDER_DEPTH_MAX}
+  ) select string_agg(up.name, ' / ' order by up.lv desc) from up)`;
+}
 
 export interface FileFolderRow {
   id: string;
