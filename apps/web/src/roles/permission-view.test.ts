@@ -58,7 +58,7 @@ describe('группы прав роли', () => {
     const cps = groups.find((g) => g.id === 'cps')!;
     expect({ count: cps.count, total: cps.total, view: cps.view }).toEqual({
       count: 2,
-      total: 10,
+      total: 11,
       view: 'cpView',
     });
     expect(groups.find((g) => g.id === 'tasks')).toMatchObject({ count: 1, total: 3 });
@@ -101,8 +101,9 @@ describe('группы прав роли', () => {
     expect(tasks(['tasksCreate'])).toBe('select');
     expect(tasks(['tasksCreate', 'tasksAll', 'tasksConfirm'])).toBe('clear');
     expect(view({ readOnly: true }).every((g) => g.toggle === null)).toBe(true);
-    // «Моя организация» — только у владельца: открытых прав нет, кнопки нет.
-    expect(view().find((g) => g.id === 'org')!.toggle).toBeNull();
+    // «Моя организация»: право группы — только у владельца, но «Управлять сайтом организации» (прототип v212)
+    // выдаётся — у группы есть кнопка.
+    expect(view().find((g) => g.id === 'org')!.toggle).toBe('select');
   });
 
   it('у своей роли все галочки закрыты — кнопок «Выбрать все» нет', () => {
@@ -138,12 +139,15 @@ describe('«Выбрать все» и «Снять все» в группе', (
     );
   });
 
-  it('не владельцу — без прав, которые выдаёт только владелец, и без «Моей организации»', () => {
+  it('не владельцу — без прав, которые выдаёт только владелец, и без права «Моя организация»', () => {
     const next = toggleGroup(catalog, 'cps', new Set(), lockWith(MANAGER), 'select');
     expect(next.has('cpView')).toBe(true);
     expect(next.has('archiveRest')).toBe(false);
-    expect(next.size).toBe(9);
-    expect(toggleGroup(catalog, 'org', new Set(), lockWith(OWNER), 'select').size).toBe(0);
+    expect(next.size).toBe(10);
+    // Из «Моей организации» выдаётся только «Управлять сайтом организации» (прототип v212).
+    expect([...toggleGroup(catalog, 'org', new Set(), lockWith(OWNER), 'select')]).toEqual([
+      'siteEdit',
+    ]);
   });
 
   it('«Снять все» снимает и просмотр, и права группы; закрытые для вас остаются', () => {

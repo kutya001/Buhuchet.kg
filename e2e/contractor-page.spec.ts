@@ -14,6 +14,7 @@ import {
   uniqueLogin,
 } from './helpers';
 import { orgWithTypes } from './orgs';
+import { lastWorkingDay } from './reports';
 import {
   clearCookiesButWelcome,
   closeDone,
@@ -300,14 +301,6 @@ const BAKAI = 'БНК-02';
 /** Дата по Бишкеку со сдвигом в днях. */
 const bishkek = (shift = 0) =>
   new Date(Date.now() + 6 * 3600_000 + shift * 86_400_000).toISOString().slice(0, 10);
-
-/** Ближайший прошедший будний день: срок на выходном сервер сразу переносит на рабочий. */
-function lastWorkday(): string {
-  for (let i = 1; ; i++) {
-    const day = new Date(`${bishkek(-i)}T00:00:00Z`).getUTCDay();
-    if (day !== 0 && day !== 6) return bishkek(-i);
-  }
-}
 
 /** Своя организация теста: функции страницы, счёт организации и кошелёк владельца. */
 async function pageOrg(api: APIRequestContext, baseURL: string | undefined) {
@@ -670,7 +663,7 @@ test.describe('Этап 2: страница контрагента по ссыл
       contractorId: cp.id,
       reportTypeCode: 't1m',
       month: prev.toISOString().slice(0, 10),
-      due: lastWorkday(),
+      due: await lastWorkingDay(request),
     });
     await page.reload();
     await pageReady(page);

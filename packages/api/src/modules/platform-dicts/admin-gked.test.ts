@@ -591,9 +591,10 @@ describe.skipIf(!databaseAvailable())(
       const yearly = data.rows.findIndex((r) => r[rule] === title('pdicts.io.cal.rule.yearly'));
       expect(yearly).toBeGreaterThanOrEqual(0);
       const year = Number(/\d{4}/.exec(data.rows[0]![0]!)![0]);
-      // Будний день текущего года: 5 января или следующий будний.
-      const weekday = [5, 6, 7]
-        .map((d) => `${year}-01-0${d}`)
+      // Будний день текущего года: 12 января или следующий будний (1–7 января — праздники по Трудовому кодексу,
+      // прототип v213).
+      const weekday = [12, 13, 14]
+        .map((d) => `${year}-01-${d}`)
         .find((d) => {
           const w = new Date(`${d}T00:00:00Z`).getUTCDay();
           return w !== 0 && w !== 6;

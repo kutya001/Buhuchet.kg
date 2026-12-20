@@ -502,9 +502,12 @@ describe.skipIf(!databaseAvailable())(
         .where(eq(schema.reports.id, aOct!.id));
       const counted = ReportCalendar.parse(await json(await cal(owner, '2026-11')));
       expect(day(counted, '2026-11-25')).toMatchObject({ todo: 0, done: 2, pay: 0 });
-      expect(day(counted, '2026-11-07')).toMatchObject({
+      // 07.11 по Трудовому кодексу больше не праздник (прототип v213): суббота — выходной без названия.
+      expect(day(counted, '2026-11-07')).toMatchObject({ working: false, holiday: '' });
+      const may = ReportCalendar.parse(await json(await cal(owner, '2026-05')));
+      expect(day(may, '2026-05-04')).toMatchObject({
         working: false,
-        holiday: 'Дни истории и памяти предков',
+        holiday: 'Майские праздничные дни',
       });
       const before = OrgPolicy.parse(await json(await call('GET', '/api/org/policy', owner)));
       await json(
