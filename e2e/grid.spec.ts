@@ -32,7 +32,7 @@ interface StaffPage {
   items: { id: string; fullName: string }[];
   total: number;
   page: number;
-  groups?: { key: string; label: string | null; count: number; sub?: { count: number }[] }[];
+  groups?: { key: string; label: string | null; count: number; sub?: { label: string | null; count: number }[] }[];
 }
 
 /** Ответ списка, у которого параметр `name` равен `value`. */
@@ -292,8 +292,9 @@ test.describe('Списки: UnifiedDataGrid', () => {
     const all = (await (await grouped).json()) as StaffPage;
     expect(all.groups!.length).toBeGreaterThan(0);
     // Суммы по группам здесь не сверяем: это сотрудники всей демо-организации, уровни группировки
-    // база считает отдельными запросами, а соседние тесты в это время нанимают бухгалтеров — числа
-    // расходятся на одного (docs/typical-mistakes.md № 153). Сверка — ниже, на своей паре.
+    // база считает отдельными запросами, а соседние тесты в это время нанимают бухгалтеров и меняют
+    // им роли — числа расходятся на одного (docs/typical-mistakes.md № 153). Сверка — ниже, на своей
+    // паре.
     const accountants = all.groups!.find((g) => g.label === 'Бухгалтер')!;
     expect(accountants.sub!.length).toBeGreaterThan(0);
 
@@ -380,7 +381,10 @@ test.describe('Списки: UnifiedDataGrid', () => {
     // заблокирован.
     expect(pair.groups).toHaveLength(1);
     expect(pair.groups![0]).toEqual(expect.objectContaining({ label: 'Бухгалтер', count: 2 }));
-    expect(pair.groups![0]!.sub!.map((g) => g.count)).toEqual([1, 1]);
+    expect(pair.groups![0]!.sub!.map((g) => [g.label, g.count])).toEqual([
+      ['Активен', 1],
+      ['Заблокирован', 1],
+    ]);
     await expect(grid.locator('[data-id]')).toHaveCount(2);
 
     // «Сбросить фильтры» в «Ничего не найдено» снимает поиск и фильтры, а группировку оставляет: её
