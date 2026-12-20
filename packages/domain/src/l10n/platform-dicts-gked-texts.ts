@@ -338,6 +338,12 @@ export const PLATFORM_DICTS_GKED_TEXTS = {
   'pdicts.bulk_due.after': { ru: 'Месяцев после периода', section: S },
   'pdicts.bulk_due.after_err': { ru: 'От 0 до 6 месяцев', section: S },
   'pdicts.bulk_due.after_hint': { ru: 'Для месячных, квартальных и полугодовых', section: S },
+  // Месяц −1 у видов «от начала периода» (доработки 20.12.2026, налоги, Д2; прототип v213 bulkDueDlg).
+  'pdicts.bulk_due.after_err_start': { ru: 'От −1 до 6 месяцев', section: S },
+  'pdicts.bulk_due.after_hint_start': {
+    ru: 'Для месячных, квартальных и полугодовых; −1 — месяц перед периодом: срок до начала периода (только у видов со сроком от начала периода)',
+    section: S,
+  },
   'pdicts.bulk_due.month': { ru: 'Месяц следующего года', section: S },
   'pdicts.bulk_due.month_hint': { ru: 'Для годовых', section: S },
   'pdicts.bulk_due.apply': { ru: 'Применить', section: S },

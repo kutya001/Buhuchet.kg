@@ -131,8 +131,8 @@ export function effectiveRule(
 
 /**
  * Дата по правилу (прототип ruleDate): `dueDay`-е число (31 и больше дней месяца — последний день)
- * `dueAfter`-го месяца после конца периода (`dueFrom` = start — от его начала); у годовых — месяца
- * `dueMonth` следующего года (от начала — того же).
+ * `dueAfter`-го месяца после конца периода (`dueFrom` = start — от его начала, −1 — месяц перед периодом); у
+ * годовых — месяца `dueMonth` следующего года (от начала — того же; −1 — декабря прошлого).
  */
 function ruleDate(
   rule: Pick<PayRule, 'dueDay' | 'dueAfter' | 'dueMonth' | 'dueFrom'>,
@@ -140,6 +140,9 @@ function ruleDate(
 ): IsoDate {
   const fromStart = rule.dueFrom === 'start';
   const year = Number(ref.start.slice(0, 4));
+  // Месяц −1 от начала периода — месяц перед периодом (доработки 20.12.2026, налоги, Д2): у годового — декабрь
+  // прошлого года (прототип v213 ruleDate: `md(p.y, 0, day)`), у остальных `dateOf` сам уходит на месяц назад.
+  if (ref.period === 'Y' && fromStart && rule.dueAfter === -1) return dateOf(year, 0, rule.dueDay);
   if (ref.period === 'Y')
     return dateOf(year + (fromStart ? 0 : 1), rule.dueMonth ?? 1, rule.dueDay);
   const { first, last } = periodMonths(ref);

@@ -115,9 +115,16 @@ export function parsePaySchedule(text: string): [number, number][] | null {
 
 /** Что не так с окном вида отчёта: поле и причина. */
 export interface ReportTypeProblem {
-  field: 'regimes' | 'payments';
-  problem: 'regimes_required' | 'payments_required';
+  field: 'regimes' | 'payments' | 'dueAfter' | 'payAfter';
+  problem: 'regimes_required' | 'payments_required' | 'after' | 'after_start';
 }
+
+/**
+ * Наименьший «M-й месяц» правила срока: у «от начала периода» — −1, месяц перед периодом (доработки 20.12.2026,
+ * налоги, Д2; прототип v213 typeNumErrs), у «после периода» — 0.
+ */
+export const reportDueAfterMin = (dueFrom: string | null | undefined): number =>
+  dueFrom === 'start' ? -1 : 0;
 
 /**
  * Проверки окна вида отчёта (прототип typeEditDlg `te-ok`): у режимного — «Выберите хотя бы один
@@ -129,8 +136,19 @@ export function reportTypeProblems(x: {
   regimes: readonly string[];
   act: ReportAct;
   payments: readonly { name: string }[];
+  /** Правило срока: месяц −1 — только у «от начала периода» (у годовых месяца после периода нет). */
+  period?: string;
+  dueFrom?: string | null;
+  dueAfter?: number | null;
+  payAfter?: number | null;
 }): ReportTypeProblem[] {
   const problems: ReportTypeProblem[] = [];
+  if (x.period !== undefined && x.period !== 'Y') {
+    const min = reportDueAfterMin(x.dueFrom);
+    const problem = min < 0 ? 'after_start' : 'after';
+    if ((x.dueAfter ?? 0) < min) problems.push({ field: 'dueAfter', problem });
+    if ((x.payAfter ?? 0) < min) problems.push({ field: 'payAfter', problem });
+  }
   if (x.kind === 'regime' && !x.regimes.length) {
     problems.push({ field: 'regimes', problem: 'regimes_required' });
   }

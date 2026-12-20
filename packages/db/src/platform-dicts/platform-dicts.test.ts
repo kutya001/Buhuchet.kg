@@ -18,6 +18,7 @@ import {
   bikCodes,
   countryPhoneCodes,
   dueChangeReasons,
+  duesRecalcs,
   ownershipForms,
   platformAuditLog,
   productionCalendar,
@@ -549,6 +550,65 @@ describe.skipIf(!databaseAvailable())('справочники платформы
     expect(await t.app.db.$count(reportTypes, eq(reportTypes.code, 'nds2'))).toBe(1);
     const [restored] = await t.app.db.select().from(reportTypes).where(eq(reportTypes.code, 'nds'));
     expect(restored).toMatchObject({ name: 'НДС', version: 3 });
+  });
+
+  it('--update ставит пересчёт сроков: изменился вид — по его коду, календарь — весь; без изменений — ничего (доработки 20.12.2026, налоги, Д0, Д2)', async () => {
+    const queue = () =>
+      t.admin.db
+        .select({ kind: duesRecalcs.kind, codes: duesRecalcs.codes })
+        .from(duesRecalcs)
+        .orderBy(duesRecalcs.kind);
+    await t.admin.db.delete(duesRecalcs);
+    await seedPlatformDicts(t.admin.db, ref, { update: true });
+    expect(await queue()).toEqual([]);
+
+    // Срок до начала месяца: месяц −1 у вида «от начала периода» (патент, налог на игорный бизнес).
+    const early = clone(ref);
+    const zon = early.reportTypes.find((x) => x.id === 'zon')!;
+    expect(zon.from).toBe('start');
+    Object.assign(zon, { day: 31, after: -1 });
+    early.holidays['2027-01-03'] = 'Пример';
+    await seedPlatformDicts(t.admin.db, early, { update: true });
+    expect(await queue()).toEqual([
+      { kind: 'calendar', codes: [] },
+      { kind: 'types', codes: ['zon'] },
+    ]);
+    const [row] = await t.app.db.select().from(reportTypes).where(eq(reportTypes.code, 'zon'));
+    expect(row).toMatchObject({ dueDay: 31, dueAfter: -1, dueFrom: 'start' });
+
+    await t.admin.db.delete(duesRecalcs);
+    await seedPlatformDicts(t.admin.db, ref, { update: true });
+    expect(await queue()).toEqual([
+      { kind: 'calendar', codes: [] },
+      { kind: 'types', codes: ['zon'] },
+    ]);
+    await t.admin.db.delete(duesRecalcs);
+  });
+
+  it('месяц −1 — только у срока «от начала периода»: наполнение и база не пропускают другое (Д2, 20.12.2026)', async () => {
+    const bad = clone(ref);
+    bad.reportTypes.find((x) => x.id === 'nds')!.after = -1;
+    expect(() => platformDictRows(bad)).toThrow(/reportTypes\.nds — месяц −1/);
+    const pay = clone(ref);
+    const nds = pay.reportTypes.find((x) => x.id === 'nds')!;
+    nds.pay = { ...(nds.pay as object), day: 25, after: -1 };
+    expect(() => platformDictRows(pay)).toThrow(/месяц −1 только у срока «от начала периода»/);
+
+    const set = (patch: Partial<typeof reportTypes.$inferInsert>) =>
+      t.admin.db.update(reportTypes).set(patch).where(eq(reportTypes.code, 'zon'));
+    await expect(set({ dueFrom: 'end', dueAfter: -1 })).rejects.toThrow(
+      violates('report_types_rule_check'),
+    );
+    await expect(set({ dueAfter: -2 })).rejects.toThrow(violates('report_types_rule_check'));
+    await expect(set({ payDay: 25, payAfter: -1, dueFrom: 'end' })).rejects.toThrow(
+      violates('report_types_rule_check'),
+    );
+    await set({ dueAfter: -1, payDay: 25, payAfter: -1 });
+    const [row] = await t.app.db.select().from(reportTypes).where(eq(reportTypes.code, 'zon'));
+    expect(row).toMatchObject({ dueAfter: -1, payAfter: -1 });
+    // Вернуть, как в refDB.json, чтобы следующие проверки шли по исходным данным.
+    await seedPlatformDicts(t.admin.db, ref, { update: true });
+    await t.admin.db.delete(duesRecalcs);
   });
 
   it('--update не затирает значение, поправленное в Админке, и его связи', async () => {

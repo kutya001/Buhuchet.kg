@@ -370,3 +370,67 @@ describe('по сроку в днях и ЕН 0 % (доработки 19.12.2026
     expect(enZeroIp({ typeCode: 'pat', ip: true, enRates: zero })).toBe(false);
   });
 });
+
+describe('срок до начала периода, месяц −1 (доработки 20.12.2026, налоги, Д2)', () => {
+  const before = (period: ReportPeriod, dueDay: number, extra: Partial<ReportTypeRule> = {}) =>
+    effectiveRule(
+      {
+        ...type('pat'),
+        code: 'pre',
+        period,
+        dueDay,
+        dueAfter: -1,
+        dueMonth: null,
+        dueFrom: 'start',
+        payDay: null,
+        payAfter: null,
+        payMonth: null,
+        shiftToWorkday: false,
+        perDays: false,
+        act: 'pay',
+        ...extra,
+      },
+      null,
+      null,
+    );
+
+  it('месячный: 31 — последний день месяца перед периодом, число — это число того месяца', () => {
+    // Патент и налог на игорный бизнес за январь 2027 — до 31.12.2026 (прототип v213 ruleDate).
+    expect(reportDue(before('M', 31), { period: 'M', start: '2027-01-01' }, calendar).base).toBe(
+      '2026-12-31',
+    );
+    expect(reportDue(before('M', 31), { period: 'M', start: '2027-03-01' }, calendar).base).toBe(
+      '2027-02-28',
+    );
+    expect(reportDue(before('M', 25), { period: 'M', start: '2027-03-01' }, calendar).base).toBe(
+      '2027-02-25',
+    );
+  });
+
+  it('квартальный и полугодовой — месяц перед первым месяцем периода; годовой — декабрь прошлого года', () => {
+    expect(reportDue(before('Q', 25), { period: 'Q', start: '2027-04-01' }, calendar).base).toBe(
+      '2027-03-25',
+    );
+    expect(reportDue(before('H', 31), { period: 'H', start: '2027-07-01' }, calendar).base).toBe(
+      '2027-06-30',
+    );
+    expect(reportDue(before('Y', 31), { period: 'Y', start: '2027-01-01' }, calendar).base).toBe(
+      '2026-12-31',
+    );
+  });
+
+  it('срок оплаты своим правилом: месяц −1 тоже от начала периода', () => {
+    const rule = before('M', 20, { act: 'both', payDay: 31, payAfter: -1 });
+    expect(reportDue(rule, { period: 'M', start: '2027-01-01' }, calendar)).toMatchObject({
+      base: '2026-12-20',
+      payDue: '2026-12-31',
+    });
+  });
+
+  it('месячный с месяцем −1: отчёт следующего месяца создаётся заранее, срок которого уже идёт', () => {
+    // 20.12.2026: отчёты за декабрь и январь — январский со сроком 31.12.2026 виден в декабре.
+    expect(
+      periodsDue(before('M', 31), { today: '2026-12-20', from: null, until: null }, calendar),
+    ).toEqual(['2026-12-01', '2027-01-01']);
+  });
+});

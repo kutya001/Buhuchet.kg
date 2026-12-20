@@ -37,28 +37,37 @@ import {
 const text = z.string().catch('');
 const texts = z.array(z.string()).catch([]);
 
-const Tariff = z.object({
-  id: text,
-  name: text,
-  short: text,
-  total: text,
-  status: text,
-  who: text,
-  since: text,
-  law: text,
-  verify: z.boolean().catch(false),
-  verifyNote: text,
-  parts: z
-    .array(
-      z.object({
-        payer: text,
-        rate: text,
-        funds: z.array(z.object({ fund: text, rate: text })).catch([]),
-      }),
-    )
-    .catch([]),
-  cap: z.object({ base: text, amount: text, since: text, note: text }).nullable().catch(null),
-});
+const Tariff = z
+  .object({
+    id: text,
+    name: text,
+    short: text,
+    total: text,
+    status: text,
+    who: text,
+    since: text,
+    law: text,
+    verify: z.boolean().catch(false),
+    verifyNote: text,
+    parts: z
+      .array(
+        z.object({
+          payer: text,
+          rate: text,
+          funds: z.array(z.object({ fund: text, rate: text })).catch([]),
+        }),
+      )
+      .catch([]),
+    cap: z.object({ base: text, amount: text, since: text, note: text }).nullable().catch(null),
+    // ОТКЛОНЕНИЕ: docs/deviations.md#О-197
+    /**
+     * Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 `caps`): прежнее одиночное
+     * `cap` в справочнике заменил список. Пока расчёт по месяцу не сделан (этап 1), берётся первая строка —
+     * та же база, что была одиночным значением.
+     */
+    caps: z.array(z.object({ base: text, amount: text, since: text, note: text })).catch([]),
+  })
+  .transform(({ caps, ...t }) => ({ ...t, cap: t.cap ?? caps[0] ?? null }));
 
 const Guide = z.object({
   tariffs: z.array(Tariff).catch([]),

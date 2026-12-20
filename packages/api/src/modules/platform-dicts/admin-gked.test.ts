@@ -426,6 +426,33 @@ describe.skipIf(!databaseAvailable())(
       expect(back.status).toBe(200);
     });
 
+    it('«Изменить срок у N видов», месяц −1: только видам «от начала периода»; ни одного такого — 400 (Д2, 20.12.2026)', async () => {
+      const zon = await value('types', 'zon');
+      const nds = await value('types', 'nds');
+      expect(zon.data).toMatchObject({ dueFrom: 'start', period: 'M' });
+
+      const none = await send('POST', `${BULK}/types/due`, { codes: ['nds'], after: -1 });
+      expect(none.status).toBe(400);
+      expect(await errorOf(none)).toMatchObject({
+        code: 'invalid_due_after',
+        details: { field: 'after', code: 'nds' },
+      });
+      expect((await value('types', 'nds')).version).toBe(nds.version);
+      const low = await send('POST', `${BULK}/types/due`, { codes: ['zon'], after: -2 });
+      expect(low.status).toBe(400);
+
+      const res = await send('POST', `${BULK}/types/due`, { codes: ['nds', 'zon'], after: -1 });
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect((await value('types', 'zon')).data).toMatchObject({ dueAfter: -1 });
+      expect((await value('types', 'nds')).data.dueAfter).toBe(nds.data.dueAfter);
+
+      const back = await send('POST', `${BULK}/types/due`, {
+        codes: ['zon'],
+        after: zon.data.dueAfter as number,
+      });
+      expect(back.status).toBe(200);
+    });
+
     it('«Отметить сверку с ГНС»: сегодняшняя дата и кто сверял; в истории — одной строкой', async () => {
       const res = await send('POST', `${BULK}/types/gns`, { codes: ['nds', 'akc', 'nds'] });
       expect(res.status, await res.clone().text()).toBe(200);

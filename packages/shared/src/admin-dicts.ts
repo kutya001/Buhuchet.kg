@@ -37,6 +37,7 @@ import {
   REGIME_KINDS,
   REPORT_DUE_AFTER_MAX,
   REPORT_PAYMENTS_MAX,
+  reportDueAfterMin,
   reportTypeProblems,
   UGNS_CODE_PATTERN,
   BANK_BIK_CODE_PATTERN,
@@ -265,11 +266,14 @@ const typeDay = z
   .int(message('pdicts.err.day'))
   .min(1, message('pdicts.err.day'))
   .max(LAST_DAY_OF_MONTH, message('pdicts.err.day'));
-/** «M-го месяца после периода» (или от его начала): от 0 до 6. */
+/**
+ * «M-го месяца после периода» (или от его начала): от 0 до 6; у «от начала периода» и −1 — месяц перед периодом
+ * (доработки 20.12.2026, налоги, Д2): −1 при «после периода» не пропускает `reportTypeProblems`.
+ */
 const typeAfter = z
   .number(message('pdicts.err.after'))
   .int(message('pdicts.err.after'))
-  .min(0, message('pdicts.err.after'))
+  .min(-1, message('pdicts.err.after_start'))
   .max(REPORT_DUE_AFTER_MAX, message('pdicts.err.after'));
 const typeMonth = z.number().int().min(1).max(12);
 
@@ -481,8 +485,9 @@ export const BenefitValueForm = AdminDictValueForm.extend({
 export type BenefitValueFormInput = z.input<typeof BenefitValueForm>;
 export type BenefitValueForm = z.output<typeof BenefitValueForm>;
 
-/** Число из поля окна: пусто — null. */
-const numberOf = (v: string): number | null => (v.trim() === '' ? null : Number(v.trim()));
+/** Число из поля окна: пусто — null; минус можно ввести и знаком «−». */
+const numberOf = (v: string): number | null =>
+  v.trim() === '' ? null : Number(v.trim().replace('−', '-'));
 
 /** Поле числа окна вида отчёта прошло схему поля (`typeDay`, `typeAfter`, месяц). */
 const fits = (schema: z.ZodType, v: string) => schema.safeParse(numberOf(v)).success;
@@ -541,15 +546,24 @@ export const ReportTypeValueForm = AdminDictValueForm.omit({
     const bad = (path: string, key: UiTextKey) =>
       ctx.addIssue({ code: 'custom', path: [path], message: key });
     const yearly = x.period === 'Y';
+    // Месяц: у «от начала периода» от −1 до 6, у «после периода» — от 0 до 6 (прототип v213 typeNumErrs).
+    const start = x.dueFrom === 'start';
+    const afterOk = (v: string) =>
+      fits(typeAfter, v) && numberOf(v)! >= reportDueAfterMin(x.dueFrom);
+    const afterErr = start ? 'pdicts.err.after_start' : 'pdicts.err.after';
     if (!fits(typeDay, x.dueDay)) bad('dueDay', 'pdicts.err.day');
-    if (!x.oneOff && !yearly && !fits(typeAfter, x.dueAfter)) bad('dueAfter', 'pdicts.err.after');
+    if (!x.oneOff && !yearly && !afterOk(x.dueAfter)) bad('dueAfter', afterErr);
     if (!x.oneOff && yearly && !fits(typeMonth, x.dueMonth)) bad('dueMonth', 'pdicts.err.day');
     if (x.act !== 'sub' && !x.paySame) {
       if (!fits(typeDay, x.payDay)) bad('payDay', 'pdicts.err.day');
-      if (!yearly && !fits(typeAfter, x.payAfter)) bad('payAfter', 'pdicts.err.after');
+      if (!yearly && !afterOk(x.payAfter)) bad('payAfter', afterErr);
       if (yearly && !fits(typeMonth, x.payMonth)) bad('payMonth', 'pdicts.err.day');
     }
-    for (const p of reportTypeProblems(x)) bad(p.field, `pdicts.err.${p.problem}`);
+    // Месяц срока проверен выше по видимым полям; здесь — режимы и платежи.
+    const { kind, regimes, act, payments } = x;
+    for (const p of reportTypeProblems({ kind, regimes, act, payments })) {
+      bad(p.field, `pdicts.err.${p.problem}`);
+    }
   });
 export type ReportTypeValueFormInput = z.input<typeof ReportTypeValueForm>;
 export type ReportTypeValueForm = z.output<typeof ReportTypeValueForm>;

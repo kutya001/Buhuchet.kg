@@ -526,7 +526,10 @@ export async function adminDictBulkActive(
 export interface BulkDueChange {
   /** «Срок: число» — от 1 до 31. */
   day?: number;
-  /** «Месяцев после периода» — у месячных, квартальных и полугодовых, от 0 до 6. */
+  /**
+   * «Месяцев после периода» — у месячных, квартальных и полугодовых, от 0 до 6; −1 (месяц перед
+   * периодом) — только видам со сроком «от начала периода», остальным не меняется.
+   */
   after?: number;
   /** «Месяц следующего года» — у годовых. */
   month?: number;
@@ -544,14 +547,33 @@ export async function adminTypesBulkDue(
 ): Promise<BulkResult> {
   const records: AdminDictValueRecord[] = [];
   const redue: (RedueScope | null | undefined)[] = [];
-  for (const code of new Set(codes)) {
+  const unique = [...new Set(codes)];
+  const befores: AdminDictValueRecord[] = [];
+  for (const code of unique) {
     const before = await getAdminDictValue(tx, 'types', code);
     if (!before) return { ok: false, code, result: { ok: false, reason: 'not_found' } };
+    befores.push(before);
+  }
+  // Месяц −1 — только видам «от начала периода»; нет ни одного такого — «От 0 до 6 месяцев»
+  // (доработки 20.12.2026, налоги, Д2; прототип v213 bulkDueDlg).
+  const after = change.after;
+  const fromStart = (x: AdminDictValueRecord) => x.data.dueFrom === 'start';
+  if (
+    after !== undefined &&
+    after < 0 &&
+    !befores.some((x) => x.data.period !== 'Y' && fromStart(x))
+  ) {
+    const result = { ok: false, reason: 'bad_link', field: 'after', problem: 'after' } as const;
+    return { ok: false, code: unique[0]!, result };
+  }
+  for (const before of befores) {
+    const code = before.code;
     const yearly = before.data.period === 'Y';
+    const setAfter = !yearly && after !== undefined && (after >= 0 || fromStart(before));
     const data = {
       ...before.data,
       ...(change.day !== undefined ? { dueDay: change.day } : {}),
-      ...(!yearly && change.after !== undefined ? { dueAfter: change.after } : {}),
+      ...(setAfter ? { dueAfter: after } : {}),
       ...(yearly && change.month !== undefined ? { dueMonth: change.month } : {}),
     };
     const saved = await adminDictUpdate(

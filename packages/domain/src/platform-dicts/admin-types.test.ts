@@ -8,6 +8,7 @@ import {
   parsePaySchedule,
   REPORT_TYPE_FIELDS,
   REPORT_TYPE_RULE_FIELDS,
+  reportDueAfterMin,
   reportTypeProblems,
 } from './admin-types';
 
@@ -76,6 +77,25 @@ describe('Админка → «Виды отчётов»: окно вида от
       { field: 'payments', problem: 'payments_required' },
     ]);
     expect(reportTypeProblems({ ...ok, act: 'both', payments: [{ name: 'НДС' }] })).toEqual([]);
+  });
+
+  it('месяц −1 — только у срока «от начала периода»; у годовых месяца после периода нет (Д2, 20.12.2026)', () => {
+    const ok = { kind: 'cross', regimes: [], act: 'sub', payments: [] } as const;
+    expect(reportDueAfterMin('start')).toBe(-1);
+    expect(reportDueAfterMin('end')).toBe(0);
+    expect(reportDueAfterMin(null)).toBe(0);
+    const rule = { period: 'M', dueFrom: 'start', dueAfter: -1, payAfter: -1 } as const;
+    expect(reportTypeProblems({ ...ok, ...rule })).toEqual([]);
+    expect(reportTypeProblems({ ...ok, ...rule, dueFrom: 'end' })).toEqual([
+      { field: 'dueAfter', problem: 'after' },
+      { field: 'payAfter', problem: 'after' },
+    ]);
+    expect(reportTypeProblems({ ...ok, ...rule, dueAfter: -2, payAfter: null })).toEqual([
+      { field: 'dueAfter', problem: 'after_start' },
+    ]);
+    expect(reportTypeProblems({ ...ok, ...rule, period: 'Y', dueFrom: 'end' })).toEqual([]);
+    // Без правила срока (проверки окна по видимым полям) — только режимы и платежи.
+    expect(reportTypeProblems({ ...ok, dueAfter: -1 })).toEqual([]);
   });
 
   it('выбранные значения — действующие; уже выбранное остаётся, неизвестное — нельзя', () => {

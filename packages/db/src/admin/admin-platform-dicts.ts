@@ -1004,6 +1004,8 @@ export type AdminDictLinkProblem =
   | 'due_type'
   | 'regimes_required'
   | 'payments_required'
+  | 'after'
+  | 'after_start'
   | 'regimes'
   | 'regimes_both'
   | 'bases'
@@ -1164,11 +1166,19 @@ async function prepareType(
     input,
     bad: { field, problem },
   });
+  const kept = (f: string) => (data[f] !== undefined ? data[f] : before?.data[f]);
+  const numberOrNull = (v: unknown) => (typeof v === 'number' ? v : null);
   const [problem] = reportTypeProblems({
     kind: data.kind as ReportKind,
     regimes: links.regimes!,
     act: data.act as ReportAct,
     payments,
+    // Месяц −1 — только у «от начала периода» (доработки 20.12.2026, налоги, Д2). Поля, которых нет в запросе,
+    // запись оставляет прежними (`app.admin_dict_update`) — проверяется то, что окажется в базе.
+    period: String(kept('period') ?? ''),
+    dueFrom: String(kept('dueFrom') ?? 'end'),
+    dueAfter: numberOrNull(kept('dueAfter')),
+    payAfter: numberOrNull(kept('payAfter')),
   });
   if (problem) return fail(problem.field, problem.problem);
   const was = (f: string) => (before?.data[f] as string[] | undefined) ?? [];

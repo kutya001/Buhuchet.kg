@@ -352,6 +352,19 @@ describe.skipIf(!databaseAvailable())(
       ]);
     });
 
+    it('вид отчёта: месяц −1 — только у срока «от начала периода», у «после периода» — ошибка строки (Д2, 20.12.2026)', async () => {
+      const data = await file('types');
+      const text = edited(data, [
+        ['nds', 'Месяцев после периода', '−1'],
+        ['zon', 'Месяцев после периода', '−1'],
+      ]);
+      const p = await preview('types', text);
+      expect(p.errors.map((x) => [x.code, x.errors])).toEqual([
+        ['nds', ['Месяцев после периода: Месяц −1 — только у срока «от начала периода»']],
+      ]);
+      expect(p.change.map((x) => x.code)).toEqual(['zon']);
+    });
+
     it('«Загрузки»: последнюю загрузку можно откатить — изменённые возвращаются, добавленные удаляются', async () => {
       const data = await file('cats');
       const code = data.rows[0]![0]!;

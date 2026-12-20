@@ -258,9 +258,13 @@ const day = (empty: 'keep' | 'null'): IoField => ({
   max: LAST_DAY_OF_MONTH,
   empty,
 });
+/**
+ * «Месяцев после периода» вида отчёта: −1 (месяц перед периодом) — только у срока «от начала периода»,
+ * это проверяет запись строки, как окно вида (доработки 20.12.2026, налоги, Д2; прототип v213 DX.types).
+ */
 const after = (empty: 'keep' | 'null'): IoField => ({
   type: 'int',
-  min: 0,
+  min: -1,
   max: REPORT_DUE_AFTER_MAX,
   empty,
 });
@@ -1204,7 +1208,9 @@ export function parseIoCell(column: IoColumn, text: string, ctx: IoContext): Par
       return { value: s };
     case 'int': {
       if (!s) return { value: f.empty === 'keep' ? undefined : null };
-      const n = Number(f.frac ? s.replace(',', '.') : s);
+      // «−1» с типографским минусом — как «-1» (прототип v213: replace('−','-')).
+      const v = s.replace('−', '-');
+      const n = Number(f.frac ? v.replace(',', '.') : v);
       return (f.frac ? Number.isFinite(n) : Number.isInteger(n)) && n >= f.min && n <= f.max
         ? { value: n }
         : bad(ctx, 'pdicts.io.err.int', { min: f.min, max: f.max });
