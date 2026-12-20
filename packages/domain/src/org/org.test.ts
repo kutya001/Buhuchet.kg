@@ -81,8 +81,16 @@ describe('slugProblem — адрес страницы организации (п
     expect(slugProblem('buhuchet')).toBe('slug_reserved');
     expect(slugProblem('setpass')).toBe('slug_reserved');
     expect(slugProblem('privacy')).toBe('slug_reserved');
-    expect(RESERVED_SLUGS).toHaveLength(27);
-    for (const word of RESERVED_SLUGS) expect(slugProblem(word), word).toBe('slug_reserved');
+    // 27 адресов программы и 38 названий органов и банков (доработки 20.12.2026, сайт П1; прототип v212).
+    expect(RESERVED_SLUGS).toHaveLength(65);
+    for (const word of RESERVED_SLUGS) {
+      if (word.length >= 3) expect(slugProblem(word), word).toBe('slug_reserved');
+    }
+    expect(slugProblem('gns')).toBe('slug_reserved');
+    expect(slugProblem('dos-kredobank')).toBe('slug_reserved');
+    // Адрес, который уже стоит у организации, не отказывает: работающие организации его не меняют.
+    expect(slugProblem('optima', 'optima')).toBeNull();
+    expect(slugProblem('optima', 'ahti')).toBe('slug_reserved');
   });
 });
 

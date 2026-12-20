@@ -14,7 +14,7 @@ import {
 import {
   OrgMainForm,
   OrgProfile,
-  OrgSlugField,
+  orgSlugField,
   type OrgMainFormInput,
   type PhoneCodes,
   type UpdateOrgProfileRequest,
@@ -143,7 +143,7 @@ export function OrgMainView({
 /** Сведения карточки «Основное» (телефон — уже по маске): то же показывает карточка организации в Админке. */
 export type OrgCardInfo = Pick<
   OrgProfile,
-  'name' | 'inn' | 'legalForm' | 'okpo' | 'address' | 'phone' | 'head' | 'slug'
+  'name' | 'inn' | 'legalForm' | 'okpo' | 'address' | 'phone' | 'head' | 'email' | 'slug'
 > & { createdAt: string; logoUrl: string | null };
 
 export const orgCardInfo = (p: OrgProfile, codes: PhoneCodes['items']): OrgCardInfo => ({
@@ -154,6 +154,7 @@ export const orgCardInfo = (p: OrgProfile, codes: PhoneCodes['items']): OrgCardI
   address: p.address,
   phone: p.phone ? formatPhone(p.phone, codes) : null,
   head: p.head,
+  email: p.email,
   slug: p.slug,
   createdAt: p.audit.createdAt,
   logoUrl: p.logo?.url ?? null,
@@ -205,6 +206,8 @@ export function OrgCardBox({
   const items: KeyValueItem[] = [
     { id: 'head', label: t('org.field.head'), value: dash(info.head) },
     { id: 'phone', label: t('org.field.phone'), value: dash(info.phone) },
+    // Доработки 20.12.2026, сайт П1 (прототип v212 `orgMainCard`): «Электронная почта» после телефона.
+    { id: 'email', label: t('org.field.email'), value: dash(info.email) },
     { id: 'address', label: t('org.field.address'), value: dash(info.address) },
   ];
   if (cppage) {
@@ -321,6 +324,7 @@ const formValues = (p: OrgProfile): OrgMainFormInput => ({
   okpo: p.okpo ?? '',
   address: p.address ?? '',
   head: p.head ?? '',
+  email: p.email ?? '',
   slug: p.slug,
 });
 
@@ -337,6 +341,7 @@ function changedFields(
   if (values.okpo !== before.okpo) patch.okpo = values.okpo;
   if (values.address !== before.address) patch.address = values.address;
   if (values.head !== before.head) patch.head = values.head;
+  if (values.email !== before.email) patch.email = values.email;
   if (phone !== saved.phone) patch.phone = phone;
   if (cppage && values.slug !== before.slug) patch.slug = values.slug;
   return patch;
@@ -392,7 +397,9 @@ function OrgMainEdit({
     setFocus,
     formState: { errors },
   } = useForm<OrgMainFormInput, unknown, OrgMainForm>({
-    resolver: zodResolver(cppage ? OrgMainForm.extend({ slug: OrgSlugField }) : OrgMainForm),
+    resolver: zodResolver(
+      cppage ? OrgMainForm.extend({ slug: orgSlugField(profile.slug) }) : OrgMainForm,
+    ),
     defaultValues: formValues(profile),
   });
   // Поля регистрируются по порядку на экране: при ошибках фокус встаёт на первое неверное.
@@ -400,12 +407,14 @@ function OrgMainEdit({
     name: register('name'),
     okpo: register('okpo'),
     head: register('head'),
+    email: register('email'),
     address: register('address'),
     slug: register('slug'),
   };
   const slug = useWatch({ control, name: 'slug' });
   // Занятое слово видно сразу при вводе (прототип: og-slug oninput).
-  const reserved = OrgSlugField.safeParse(slug).error?.issues[0]?.message === 'err.slug_reserved';
+  const reserved =
+    orgSlugField(profile.slug).safeParse(slug).error?.issues[0]?.message === 'err.slug_reserved';
   const ids = { phone: `${id}-phone`, slug: `${id}-slug`, logo: `${id}-logo` };
   const focus = (target: string) => document.getElementById(target)?.focus();
 
@@ -662,6 +671,30 @@ function OrgMainEdit({
                     }}
                     control={c}
                     codeLabel={t('staff.phone.code')}
+                  />
+                )}
+              </Field>
+            </div>
+            <div
+              className="min-w-0 flex-[0_1_270px] max-md:basis-[calc(50%-7px)] max-md:grow"
+              data-f="email"
+            >
+              <Field
+                id={`${id}-email`}
+                label={t('org.field.email')}
+                hint={t('org.field.email_hint')}
+                error={fieldError(t, errors.email)}
+              >
+                {(c) => (
+                  <input
+                    {...c}
+                    {...fields.email}
+                    type="email"
+                    inputMode="email"
+                    maxLength={80}
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    className={inputClass()}
                   />
                 )}
               </Field>

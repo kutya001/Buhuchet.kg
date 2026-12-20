@@ -22,7 +22,20 @@ export const ORG_PROFILE_MESSAGES = {
   form_required: 'Выберите форму',
   logo_too_large: 'Файл больше 2 МБ',
   logo_type: 'Логотип — картинка PNG или JPG',
+  // Доработки 20.12.2026, сайт П1 (прототип v212 modules/org.js, `og-mail`): почта для кнопки «Почта» сайта.
+  email_invalid: 'Проверьте адрес почты',
 } as const;
+
+/**
+ * «Электронная почта» организации (доработки 20.12.2026, сайт П1; прототип v212 `SITE_MAIL_RE`): до 80
+ * знаков, вида имя@домен.зона; пусто — почты нет.
+ */
+export const ORG_EMAIL_PATTERN =
+  /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+
+export function isValidOrgEmail(email: string): boolean {
+  return email.length <= 80 && ORG_EMAIL_PATTERN.test(email);
+}
 
 /** Типы картинок логотипа: подсказка прототипа «PNG или JPG до 2 МБ». */
 export type LogoImageType = 'image/png' | 'image/jpeg';

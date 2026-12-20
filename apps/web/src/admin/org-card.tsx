@@ -421,6 +421,7 @@ function MainTab({
     okpo: p.okpo,
     address: p.address,
     phone: p.phone,
+    email: p.email,
     head: p.head,
     slug: o.slug,
     createdAt: o.audit.createdAt,
