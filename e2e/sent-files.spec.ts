@@ -4,7 +4,9 @@ import { search } from './admin';
 import {
   botMessages,
   cardTab,
+  closeFileViewer,
   DEMO_PASSWORD,
+  fileInfo,
   hire,
   linkTelegram,
   signIn,
@@ -375,6 +377,7 @@ test.describe('Доработки 14.11, блок 2: файлы от контр�
         text(texts, 'files.sent.view.sub', { src: text(texts, 'files.sent.src.page') }),
       ),
     ).toBeVisible();
+    await fileInfo(window);
     await window.locator('[data-sent-window-accept]').click();
     await expect(
       page.getByRole('status').filter({ hasText: text(texts, 'files.sent.accepted') }),
@@ -522,6 +525,8 @@ test.describe('Доработки 14.11, блок 2: файлы от контр�
       'data-file-viewer',
       secondId,
     );
+    // На телефоне сведения и кнопки — в панели «Сведения»; «‹ ›» сворачивает её (доработки 20.12.2026, П8).
+    await fileInfo(viewer);
     await expect(viewer.locator(`[data-sent-window="${secondId}"]`)).toBeVisible();
     await expect(viewer.locator('[data-fv-next]')).toBeDisabled();
     await expect(viewer.locator('[data-fv-prev]')).toBeEnabled();
@@ -548,6 +553,7 @@ test.describe('Доработки 14.11, блок 2: файлы от контр�
     // «Принять» в окне — у показанного (первого) файла.
     await rowOf(firstId).getByText(first, { exact: true }).click();
     await expect(viewer).toHaveAccessibleName(first);
+    await fileInfo(viewer);
     await viewer.locator('[data-sent-window-accept]').click();
     await expect(viewer).toBeHidden();
     await expect(
@@ -561,8 +567,8 @@ test.describe('Доработки 14.11, блок 2: файлы от контр�
     await expect(viewer).toHaveAccessibleName(second);
     await expect(viewer.locator('[data-sent-window-accept]')).toHaveCount(0);
     await expect(viewer.locator('[data-sent-window-reject]')).toHaveCount(0);
-    await viewer.locator('[data-sent-window-close]').click();
-    await expect(viewer).toBeHidden();
+    // «Закрыть» нижней строки: на ПК — своя кнопка окна, на телефоне — общая (П8).
+    await closeFileViewer(viewer);
     await expect(rows).toHaveCount(2);
 
     // Страница контрагента: принятый текстовый файл в «Файлах» открывается в окне просмотра.

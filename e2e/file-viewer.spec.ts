@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { search } from './admin';
-import { DEMO_PASSWORD, signIn } from './helpers';
+import { closeFileViewer, DEMO_PASSWORD, finger, signIn } from './helpers';
 import {
   oldDoc,
+  solidPng,
+  wideCsv,
   win1251,
   XLSX_SHEETS,
   XML_EXTERNAL,
@@ -107,11 +109,7 @@ test.describe('Доработки 16.11. Окно просмотра файло�
       await page.keyboard.press(forward ? 'ArrowLeft' : 'ArrowRight');
       await expect(viewer).toHaveAttribute('data-file-viewer', ids.xlsx);
     }
-    await page
-      .getByRole('dialog')
-      .filter({ has: viewer })
-      .getByRole('button', { name: 'Готово' })
-      .click();
+    await closeFileViewer(page.getByRole('dialog').filter({ has: viewer }));
     await expect(viewer).toHaveCount(0);
   });
 
@@ -153,13 +151,13 @@ test.describe('Доработки 16.11. Окно просмотра файло�
     await expect(card.locator('[data-fv="text"]')).toContainText('Отчёт за октябрь');
     await expect(card.locator('[data-fv="text"]')).toContainText('Итого: 1 250,50 сом');
     await expect(card.locator('[data-fv-enc]')).toHaveAttribute('data-fv-enc', 'windows-1251');
-    await card.getByRole('button', { name: 'Готово' }).click();
+    await closeFileViewer(card);
 
     // XML с внешней сущностью: открыт с отступами, DOCTYPE пропущен с пометкой, внешнее не загружалось.
     card = await openFile(page, ids.xml, names.xml);
     await expect(card.locator('[data-fv="xml"]')).toContainText('ОсОО «Тест»');
     await expect(card.locator('[data-fv-doctype]')).toBeVisible();
-    await card.getByRole('button', { name: 'Готово' }).click();
+    await closeFileViewer(card);
     expect(external).toEqual([]);
 
     // DOC — старый формат: просмотра нет, только «Скачать».
@@ -172,7 +170,7 @@ test.describe('Доработки 16.11. Окно просмотра файло�
     await expect(card.locator('[data-fv="sheet"], [data-fv="doc"], [data-fv="text"]')).toHaveCount(
       0,
     );
-    await card.getByRole('button', { name: 'Готово' }).click();
+    await closeFileViewer(card);
 
     // «.pdf» с чужим содержимым: тип проверен по байтам — «Предпросмотр недоступен», фрейма нет.
     card = await openFile(page, ids.pdf, names.pdf);
@@ -182,7 +180,116 @@ test.describe('Доработки 16.11. Окно просмотра файло�
       `/api/files/${ids.pdf}/download`,
     );
     await expect(card.locator('iframe')).toHaveCount(0);
-    await card.getByRole('button', { name: 'Готово' }).click();
+    await closeFileViewer(card);
     await expect(page.locator('[data-file-viewer]')).toHaveCount(0);
+  });
+  test('(доработки 20.12, П8) на телефоне просмотр — на всё место окна, сведения и кнопки — по «Сведения»; фото вписано целиком и увеличивается само, до любого края; у листа — «По ширине»', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const tag = uniqueTag();
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    const names = { png: `фото-${tag}.png`, csv: `таблица-${tag}.csv` };
+    const ids = {
+      png: await apiUpload(page.request, origin, names.png, solidPng(1600, 1200)),
+      csv: await apiUpload(page.request, origin, names.csv, wideCsv(40)),
+    };
+    await managerWithTag(page, isMobile, tag, 2);
+
+    // Широкая таблица: «По ширине» уменьшает лист до ширины области, «+» — снова крупнее на 25 %.
+    let card = await openFile(page, ids.csv, names.csv);
+    const sheet = card.locator('[data-fv="sheet"]');
+    await expect(sheet.locator('[data-cell="0:0"]')).toHaveText('Столбец 1');
+    const area = sheet.locator('[data-fv-scroll]');
+    const overflowX = () => area.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(await overflowX()).toBeGreaterThan(100);
+    const zoom = sheet.locator('[data-fv-zoom]');
+    await expect(sheet.locator('[data-fxfit]')).toHaveAttribute(
+      'title',
+      'Уменьшить лист до ширины окна',
+    );
+    await sheet.locator('[data-fxfit]').click();
+    await expect(zoom).not.toHaveText('100 %');
+    await expect.poll(overflowX).toBeLessThanOrEqual(1);
+    const fitted = Number.parseInt((await zoom.textContent())!, 10);
+    await sheet.locator('[data-fz="1"]').click();
+    await expect(zoom).toHaveText(`${fitted + 25} %`);
+
+    if (isMobile) {
+      // Окно не прокручивается: таблица занимает всё место между шапкой окна и нижней строкой кнопок.
+      const body = card.locator('[data-window-body]');
+      expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      const frame = (await sheet.boundingBox())!;
+      const foot = (await card.locator('[data-window-foot]').boundingBox())!;
+      expect(frame.height).toBeGreaterThan(page.viewportSize()!.height * 0.55);
+      expect(foot.y - (frame.y + frame.height)).toBeLessThan(40);
+      // Сведения о файле и его кнопки — в панели по «Сведения»; «Готово» в панели нет: окно закрывает
+      // «Закрыть» нижней строки.
+      const toggle = card.locator('[data-fv-info-toggle]');
+      const panel = card.locator('[data-fv-info]');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(panel).toBeHidden();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(panel).toBeVisible();
+      await expect(panel).toHaveAccessibleName('Сведения о файле');
+      await expect(panel.locator(`[data-file-window="${ids.csv}"]`)).toBeVisible();
+      await expect(panel.locator('[data-file-window-delete]')).toBeVisible();
+      await expect(panel.locator('[data-fv-close]')).toBeHidden();
+      await panel.locator('[data-fv-info-hide]').click();
+      await expect(panel).toBeHidden();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    } else {
+      // На компьютере окно не меняется: сведения под просмотром, кнопки — в нижней строке.
+      await expect(card.locator('[data-fv-info-toggle]')).toHaveCount(0);
+      await expect(card.locator(`[data-file-window="${ids.csv}"]`)).toBeVisible();
+      await expect(card.locator('[data-window-foot] [data-file-window-delete]')).toBeVisible();
+    }
+    await closeFileViewer(card);
+
+    // Фото 1600×1200 при 100 % вписано в область целиком (на телефоне — и по высоте).
+    card = await openFile(page, ids.png, names.png);
+    const pic = card.locator('[data-fv="image"]');
+    const img = pic.locator('[data-fv-img]');
+    const box = pic.locator('[data-fv-scroll]');
+    await expect(img).toHaveAttribute('style', /width/);
+    const sizes = async () => ({ i: (await img.boundingBox())!, b: (await box.boundingBox())! });
+    let { i, b } = await sizes();
+    expect(i.width).toBeLessThanOrEqual(b.width);
+    if (isMobile) expect(i.height).toBeLessThanOrEqual(b.height);
+    const fitW = i.width;
+    // При увеличении растёт сама картинка: 300 % — втрое шире, прокрутка достаёт до любого края.
+    for (let n = 0; n < 8; n++) await pic.locator('[data-fz="1"]').click();
+    await expect(pic.locator('[data-fv-zoom]')).toHaveText('300 %');
+    await expect
+      .poll(async () => Math.round(((await img.boundingBox())!.width / fitW) * 100))
+      .toBeGreaterThanOrEqual(290);
+    await box.evaluate((el) => {
+      el.scrollLeft = 0;
+      el.scrollTop = 0;
+    });
+    ({ i, b } = await sizes());
+    expect(i.x).toBeGreaterThanOrEqual(b.x - 1);
+    expect(i.y).toBeGreaterThanOrEqual(b.y - 1);
+    await box.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    ({ i, b } = await sizes());
+    expect(i.x + i.width).toBeLessThanOrEqual(b.x + b.width + 1);
+    // «Вписать» — снова целиком.
+    await pic.locator('[data-ffit]').click();
+    await expect(pic.locator('[data-fv-zoom]')).toHaveText('100 %');
+    await expect
+      .poll(async () => Math.round((await img.boundingBox())!.width))
+      .toBe(Math.round(fitW));
+    if (isMobile) {
+      // Двумя пальцами: развели вдвое — 200 %.
+      ({ b } = await sizes());
+      await (await finger(page)).pinch({ x: b.x + b.width / 2, y: b.y + b.height / 2 }, 80, 160);
+      await expect(pic.locator('[data-fv-zoom]')).toHaveText('200 %');
+    }
+    await closeFileViewer(card);
   });
 });

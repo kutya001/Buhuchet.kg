@@ -35,6 +35,7 @@ import {
 import { buttonClass, iconButtonClass } from '../button';
 import { Icon } from '../icon';
 import type { IconName } from '../icons';
+import { PHONE_QUERY, useMediaQuery } from '../use-media';
 import {
   cellKey,
   chunkOfLongWord,
@@ -46,6 +47,8 @@ import {
   hitsByRow,
   LAZY_MAX_LINES,
   mergeMap,
+  pictureFitWidth,
+  pinchZoom,
   rotateNext,
   segmentStarts,
   shareLineChars,
@@ -55,6 +58,7 @@ import {
   sheetRowPlan,
   sheetWrapMinPx,
   sheetWrapPx,
+  sheetFitZoom,
   sheetHits,
   sheetStepEnd,
   SHEET_WRAP_MAX_PX,
@@ -78,6 +82,9 @@ export interface FileViewLabels {
   zoomOut: string;
   rotate: string;
   fit: string;
+  /** «По ширине» у листа и её подсказка «Уменьшить лист до ширины окна» (доработки 20.12.2026, П8). */
+  fitWidth: string;
+  fitWidthTitle: string;
   sheetSearch: string;
   xmlSearch: string;
   found: (n: number) => string;
@@ -109,12 +116,15 @@ const ZV = 'min-w-[46px] text-center text-[12.5px] text-muted tabular-nums';
 const SEARCH =
   'min-h-[31px] max-w-[260px] rounded-lg border border-line bg-field px-2.5 py-[5px] text-[13px] text-ink outline-none focus:border-accent max-md:max-w-none max-md:flex-[1_1_160px]';
 
-/** Рамка просмотра (`.fv`): тип файла — в `data-fv`. */
+/**
+ * Рамка просмотра (`.fv`): тип файла — в `data-fv`. На телефоне (доработки 20.12.2026, П8) рамка
+ * занимает ровно оставшееся место окна, а содержимое прокручивается внутри неё.
+ */
 export function FileViewFrame({ kind, children }: { kind: string; children: ReactNode }) {
   return (
     <div
       data-fv={kind}
-      className="flex flex-[1_0_auto] flex-col overflow-hidden rounded-xl border border-line bg-pane-alt"
+      className="flex flex-[1_0_auto] flex-col overflow-hidden rounded-xl border border-line bg-pane-alt max-md:min-h-0 max-md:flex-[1_1_0]"
     >
       {children}
     </div>
@@ -180,6 +190,76 @@ export function useImageUrls(
 
 // ── Картинка и PDF ──
 
+/** Кнопки масштаба «− 100 % +» строки над просмотром. */
+function ZoomButtons({
+  z,
+  onZoom,
+  labels,
+}: {
+  z: number;
+  onZoom: (dir: 1 | -1) => void;
+  labels: FileViewLabels;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        className={iconButtonClass('sm')}
+        aria-label={labels.zoomOut}
+        data-fz="-1"
+        onClick={() => onZoom(-1)}
+      >
+        −
+      </button>
+      <span className={ZV} data-fv-zoom="">
+        {Math.round(z * 100)} %
+      </span>
+      <button
+        type="button"
+        className={iconButtonClass('sm')}
+        aria-label={labels.zoomIn}
+        data-fz="1"
+        onClick={() => onZoom(1)}
+      >
+        +
+      </button>
+    </>
+  );
+}
+
+/** Размер области просмотра без полей: следит за изменением размера окна и поворотом телефона. */
+function useBoxSize(ref: { current: HTMLElement | null }, pad: number) {
+  const [box, setBox] = useState<{ w: number; h: number; vh: number } | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () =>
+      setBox({
+        w: el.clientWidth - pad * 2,
+        h: el.clientHeight - pad * 2,
+        vh: globalThis.innerHeight,
+      });
+    measure();
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    globalThis.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      globalThis.removeEventListener('resize', measure);
+    };
+  }, [ref, pad]);
+  return box;
+}
+
+const touchGap = (t: { length: number; [i: number]: { clientX: number; clientY: number } }) =>
+  t.length < 2 ? 0 : Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
+
+/**
+ * Картинка (прототип v214 `.fv-img`, доработки 20.12.2026, П8): при 100 % вписана в область целиком —
+ * на ПК не выше 62 % высоты окна, на телефоне по ширине и высоте области; при увеличении растёт сама
+ * картинка, а не её отображение, поэтому её можно прокрутить до любого края. На телефоне масштаб —
+ * ещё двумя пальцами.
+ */
 export function PictureView({
   url,
   name,
@@ -194,30 +274,29 @@ export function PictureView({
 }) {
   const [z, setZ] = useState(1);
   const [r, setR] = useState(0);
+  const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
+  const phone = useMediaQuery(PHONE_QUERY);
+  const scroll = useRef<HTMLDivElement | null>(null);
+  const pad = phone ? 8 : 16;
+  const box = useBoxSize(scroll, pad);
+  const pinch = useRef<{ gap: number; z: number } | null>(null);
+  const turned = r % 180 !== 0;
+  const fit =
+    nat && box
+      ? pictureFitWidth({
+          natW: nat.w,
+          natH: nat.h,
+          boxW: box.w,
+          maxH: phone ? box.h : box.vh * 0.62,
+          turned,
+        })
+      : 0;
+  const w = Math.round(fit * z);
+  const h = nat ? Math.round((w * nat.h) / nat.w) : 0;
   return (
     <FileViewFrame kind="image">
       <div className={BAR}>
-        <button
-          type="button"
-          className={iconButtonClass('sm')}
-          aria-label={labels.zoomOut}
-          data-fz="-1"
-          onClick={() => setZ((v) => zoomNext(v, -1))}
-        >
-          −
-        </button>
-        <span className={ZV} data-fv-zoom="">
-          {Math.round(z * 100)} %
-        </span>
-        <button
-          type="button"
-          className={iconButtonClass('sm')}
-          aria-label={labels.zoomIn}
-          data-fz="1"
-          onClick={() => setZ((v) => zoomNext(v, 1))}
-        >
-          +
-        </button>
+        <ZoomButtons z={z} onZoom={(d) => setZ((v) => zoomNext(v, d))} labels={labels} />
         <button
           type="button"
           className={buttonClass('ghost', 'sm')}
@@ -239,17 +318,50 @@ export function PictureView({
           {labels.fit}
         </button>
       </div>
-      <div className={`${SCROLL} grid place-items-center p-4`}>
+      <div
+        ref={scroll}
+        data-fv-scroll=""
+        // `safe center`: увеличенная картинка шире области прижимается к началу, а не уходит за край —
+        // прокрутка достаёт до любого края (прототип v214 `.fv-img.fv-zoomed`).
+        className={`${SCROLL} grid touch-pan-x touch-pan-y place-items-center-safe p-4 max-md:p-2`}
+        onTouchStart={(e) => {
+          if (e.touches.length === 2) pinch.current = { gap: touchGap(e.touches), z };
+        }}
+        onTouchMove={(e) => {
+          const p = pinch.current;
+          if (p && e.touches.length === 2) setZ(pinchZoom(p.z, p.gap, touchGap(e.touches)));
+        }}
+        onTouchEnd={(e) => {
+          if (e.touches.length < 2) pinch.current = null;
+        }}
+      >
+        {/* Место под картинку — по её размеру после поворота: прокрутка знает настоящие края. Пока
+            размер картинки неизвестен (ещё грузится), она просто вписана классами, как раньше. */}
         <div
-          className="transition-transform duration-200"
-          style={{ transform: `scale(${z}) rotate(${r}deg)` }}
+          className={w > 0 ? 'relative' : undefined}
+          data-fv-imgw=""
+          style={w > 0 ? { width: turned ? h : w, height: turned ? w : h } : undefined}
         >
           <img
             src={url}
             alt={name}
             data-fv-img=""
             onError={onFail}
-            className="block max-h-[62vh] max-w-full rounded-md object-contain shadow-pane"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0)
+                setNat({ w: img.naturalWidth, h: img.naturalHeight });
+            }}
+            className={
+              w > 0
+                ? 'absolute top-1/2 left-1/2 block max-w-none rounded-md shadow-pane transition-transform duration-200 motion-reduce:transition-none'
+                : 'block max-h-[62vh] max-w-full rounded-md object-contain shadow-pane'
+            }
+            style={
+              w > 0
+                ? { width: w, height: h, transform: `translate(-50%, -50%) rotate(${r}deg)` }
+                : undefined
+            }
           />
         </div>
       </div>
@@ -273,7 +385,7 @@ export function PdfView({
         data-file-preview="pdf"
         src={url}
         title={name}
-        className="h-[66vh] w-full border-0 bg-raised max-md:h-[calc(100dvh-230px)]"
+        className="h-[66vh] w-full border-0 bg-raised max-md:h-auto max-md:min-h-0 max-md:flex-[1_1_0]"
       />
       <div className="flex flex-none justify-end border-t border-line bg-pane px-2.5 py-1.5 md:hidden">
         <a
@@ -457,6 +569,11 @@ function wrapLazy(chars: number, width: number): CSSProperties {
 /** Ширина столбца номеров строк, px. */
 const SHEET_HEAD_PX = 46;
 
+/** Ширина листа в пикселях: столбец номеров строк и видимые столбцы (по ширинам из файла). */
+function sheetTableWidth(sheet: SheetView): number {
+  return sheet.cols.reduce((a, w) => a + (w > 0 ? w : 0), SHEET_HEAD_PX);
+}
+
 interface SheetCol {
   w: number;
   c: number;
@@ -559,7 +676,7 @@ export function SheetTable({
     () => sheet.cols.map((w, c) => ({ w, c })).filter((x) => x.w > 0),
     [sheet],
   );
-  const tableWidth = useMemo(() => SHEET_HEAD_PX + cols.reduce((a, x) => a + x.w, 0), [cols]);
+  const tableWidth = useMemo(() => sheetTableWidth(sheet), [sheet]);
   // Объединения — один раз на лист.
   const merges = useMemo(() => mergeMap(sheet), [sheet]);
   const byRow = useMemo(() => hitsByRow(hits), [hits]);
@@ -672,6 +789,8 @@ export function SheetBookView({
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [at, setAt] = useState(0);
+  const [z, setZ] = useState(1);
+  const scroll = useRef<HTMLDivElement | null>(null);
   const sheet = model.sheets[tab];
   const found = useMemo(() => (sheet ? sheetHits(sheet, query) : []), [sheet, query]);
   const current = found[at] ?? null;
@@ -706,9 +825,28 @@ export function SheetBookView({
             {found.length ? labels.found(found.length) : labels.notFound}
           </span>
         ) : null}
+        {/* Масштаб листа и «По ширине» (прототип v214 `.fv-xz`, доработки 20.12.2026, П8). */}
+        <span className="ml-auto inline-flex items-center gap-1" data-fv-xz="">
+          <ZoomButtons z={z} onZoom={(d) => setZ((v) => zoomNext(v, d))} labels={labels} />
+          <button
+            type="button"
+            className={buttonClass('ghost', 'sm')}
+            data-fxfit=""
+            title={labels.fitWidthTitle}
+            onClick={() => {
+              const box = scroll.current;
+              if (box) setZ(sheetFitZoom(box.clientWidth, sheetTableWidth(sheet)));
+            }}
+          >
+            {labels.fitWidth}
+          </button>
+        </span>
       </div>
-      <div className={`${SCROLL} bg-pane`}>
-        <SheetTable key={tab} sheet={sheet} hits={found} current={current} />
+      <div ref={scroll} data-fv-scroll="" className={`${SCROLL} bg-pane`}>
+        {/* `zoom`, а не `transform`: уменьшенный лист и прокрутка вокруг него — настоящего размера. */}
+        <div data-fv-xlw="" style={z === 1 ? undefined : { zoom: z }}>
+          <SheetTable key={tab} sheet={sheet} hits={found} current={current} />
+        </div>
       </div>
       {sheet.totalRows > sheet.rows.length ? (
         <div

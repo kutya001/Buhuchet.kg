@@ -273,7 +273,12 @@ export function useStorageFileActions({
                 </button>
               ) : null}
               <div className="flex-1" />
-              <button type="button" className={buttonClass('cta')} onClick={closeViewer}>
+              <button
+                type="button"
+                data-fv-close=""
+                className={buttonClass('cta')}
+                onClick={closeViewer}
+              >
                 {t('files.view.close')}
               </button>
             </>

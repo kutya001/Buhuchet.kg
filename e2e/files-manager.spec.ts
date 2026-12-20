@@ -1,7 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { search } from './admin';
-import { DEMO_PASSWORD, newOrgOwner, signIn, stillElement } from './helpers';
+import {
+  closeFileViewer,
+  DEMO_PASSWORD,
+  fileInfo,
+  newOrgOwner,
+  signIn,
+  stillElement,
+} from './helpers';
 import { newContractor } from './reports';
 import { tinyPdf, tinyPng } from './view-files';
 
@@ -125,6 +132,7 @@ test.describe('Этап 2: Файловый менеджер', () => {
     await fileRow(page, ofMine).getByText(`свой-${tag}.pdf`, { exact: true }).click();
     const card = page.getByRole('dialog', { name: `свой-${tag}.pdf` });
     await expect(card.locator('[data-file-preview="pdf"]')).toHaveAttribute('src', /^blob:/);
+    await fileInfo(card);
     await expect(card.getByText('Загружен вручную').first()).toBeVisible();
     await expect(card.getByText(mine.name)).toBeVisible();
     await expect(card.getByText('Подписанный договор')).toBeVisible();
@@ -132,8 +140,7 @@ test.describe('Этап 2: Файловый менеджер', () => {
       'href',
       `/api/files/${ofMine}/download`,
     );
-    await card.getByRole('button', { name: 'Готово' }).click();
-    await expect(card).toBeHidden();
+    await closeFileViewer(card);
   });
 
   test('файл задачи — с источником «название задачи»; «Перейти к источнику» открывает карточку задачи', async ({
@@ -183,6 +190,7 @@ test.describe('Этап 2: Файловый менеджер', () => {
     await row.getByText(`акт-${tag}.png`, { exact: true }).click();
     const card = page.getByRole('dialog', { name: `акт-${tag}.png` });
     await expect(card.locator('[data-fv="image"] [data-fv-img]')).toBeVisible();
+    await fileInfo(card);
     await card.getByRole('button', { name: 'Перейти к источнику' }).click();
     const taskCard = page.getByRole('dialog', { name: title });
     await expect(taskCard).toBeVisible();
@@ -342,6 +350,7 @@ test.describe('Доработки 20.11, блок 5: файлы оплат в «
     await expect(card).toBeVisible();
     // Кнопка стоит под просмотром: пока файл грузится, она уезжает вниз (docs/typical-mistakes.md № 34).
     await expect(card.locator('[data-fv-state="loading"]')).toHaveCount(0);
+    await fileInfo(card);
     const go = card.getByRole('button', { name: 'Перейти к источнику' });
     await stillElement(go);
     await go.click();

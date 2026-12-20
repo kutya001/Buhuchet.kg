@@ -17,6 +17,13 @@ export const FILES_VIEW_TEXTS = {
   'files.view.zoom_out': { ru: 'Уменьшить', section: V },
   'files.view.rotate': { ru: 'Повернуть', section: V },
   'files.view.fit': { ru: 'Вписать', section: V },
+  // Доработки 20.12.2026, П8 (прототип v214 `data-fxfit`, `data-fvinf`): «По ширине» у листа и «Сведения»
+  // на телефоне.
+  'files.view.fit_width': { ru: 'По ширине', section: V },
+  'files.view.fit_width_title': { ru: 'Уменьшить лист до ширины окна', section: V },
+  'files.view.info': { ru: 'Сведения', section: V },
+  'files.view.info_title': { ru: 'Сведения о файле', section: V },
+  'files.view.info_hide': { ru: 'Скрыть сведения', section: V },
   'files.view.sheet_search': { ru: 'Найти на листе', section: V },
   'files.view.xml_search': { ru: 'Найти в XML', section: V },
   'files.view.found': { ru: 'Найдено: {n}', section: V },

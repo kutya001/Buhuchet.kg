@@ -274,6 +274,7 @@ function SentFileViewer({
           <button
             type="button"
             data-sent-window-close=""
+            data-fv-close=""
             className={buttonClass('cta')}
             onClick={onClose}
           >

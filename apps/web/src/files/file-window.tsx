@@ -1,6 +1,12 @@
 'use client';
 
-import { bishkekDate, bishkekTime, fileMainFolder, folderFlat, formatDateRu } from '@buhuchet/domain';
+import {
+  bishkekDate,
+  bishkekTime,
+  fileMainFolder,
+  folderFlat,
+  formatDateRu,
+} from '@buhuchet/domain';
 import {
   FileLink,
   type FileFolder,
@@ -150,7 +156,12 @@ export function FileWindow({
                 {file.links.length ? t('files.window.cp_files') : t('files.act.source')}
               </button>
             ) : (
-              <button type="button" className={buttonClass('cta')} onClick={onClose}>
+              <button
+                type="button"
+                data-fv-close=""
+                className={buttonClass('cta')}
+                onClick={onClose}
+              >
                 {t('files.window.done')}
               </button>
             )}

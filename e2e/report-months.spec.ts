@@ -3,9 +3,11 @@ import {
   botFile,
   botMessages,
   cardTab,
+  fileInfo,
   finger,
   hire,
   linkTelegram,
+  openSearch,
   pressStart,
   sendToBot,
   settledBox,
@@ -13,7 +15,6 @@ import {
   uniqueChat,
   uniqueLogin,
   WEBHOOK_SECRET,
-  openSearch,
 } from './helpers';
 import { asOwner, manualReport, newContractor, prepay } from './reports';
 
@@ -772,6 +773,7 @@ test.describe('Доработки 13.11.2026, К4: «К оплате клиен�
       const line = grid.locator('[data-id]').filter({ hasText: receiptName });
       await expect(line).toContainText('Новый');
       await line.getByText(receiptName, { exact: true }).click();
+      await fileInfo(page.getByRole('dialog', { name: receiptName }));
       await page
         .getByRole('dialog', { name: receiptName })
         .locator('[data-sent-window-accept]')

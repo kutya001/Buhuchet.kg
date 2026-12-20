@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { search } from './admin';
-import { cardTab, DEMO_PASSWORD, discardChanges, signIn } from './helpers';
+import { cardTab, DEMO_PASSWORD, discardChanges, fileInfo, signIn } from './helpers';
 import { newContractor } from './reports';
 
 // Доработки 13.11, задача И4 (прототип v95, modules/files.js `attachDlg`, `fileEditDlg`): необязательное
@@ -276,6 +276,7 @@ test.describe('Доработки 13.11: примечание к файлам и
     const card = page.getByRole('dialog', { name: `устав новый-${tag}.pdf` });
     await expect(card.locator('[data-file-window-note]')).toHaveText('Редакция 2024 года');
     await expect(card).not.toContainText('Заменён');
+    await fileInfo(card);
     await card.getByRole('button', { name: 'Изменить' }).click();
     await dlg.locator('[data-file-edit-input]').setInputFiles(pdf(`скан-${tag}.pdf`, 9 * 1024));
     await dlg.getByLabel('Примечание').fill('');
@@ -358,6 +359,7 @@ test.describe('Доработки 13.11: примечание к файлам и
     await changed.getByText(renamed, { exact: true }).click();
     const win = page.getByRole('dialog', { name: renamed });
     await expect(win).toContainText('Примечание');
+    await fileInfo(win);
     await win.locator('[data-file-window-edit]').click();
     await dlg.locator('[data-file-edit-input]').setInputFiles(pdf(`скан-${tag}.pdf`, 9 * 1024));
     await dlg.getByLabel('Примечание').fill('Скан с печатью');
