@@ -196,7 +196,7 @@ describe.skipIf(!databaseAvailable())('Роли: API', () => {
       expect(Object.values(accRole.scopes)).toEqual(SCOPE_GROUPS.map(() => 'own'));
     });
 
-    it('справочник прав: 45 прав в порядке формы, группы — как в каталоге системы', async () => {
+    it('справочник прав: 47 прав в порядке формы, группы — как в каталоге системы', async () => {
       const res = await call('GET', '/api/permissions', hr);
       expect(res.status).toBe(200);
       const { items } = PermissionCatalog.parse(await res.json());

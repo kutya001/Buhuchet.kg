@@ -92,7 +92,9 @@ vm.runInContext(
   const benOf = (cp) => cp.ben.map((n) => BENS.find((b) => b.name === n)).filter(Boolean);
   const T = Object.fromEntries(TYPES.map((t) => [t.id, Object.assign({}, t, ACTF[t.act])]));
   ${pick('spec/prototype/src/js/modules/report-pick.js', /^const benOvTxt=/)}
-  ${pick(LINES, /^(const enRow|const RT_PCT|const rtSegs|const rtIso)\b/)}
+  ${pick(LINES, /^(const enRow|const RT_PCT|const rtSegs|const rtIso|const rtPers|const rtPairTxt)\b/)}
+  ${block(LINES, 'rtPerOf')}
+  ${block(LINES, 'rtEff')}
   ${block(LINES, 'rtVars')}
   ${block(LINES, 'rtByDate')}
   ${block(LINES, 'rtParts')}
@@ -139,6 +141,8 @@ const fixture = {
     rate: x.rate,
     rateCashless: x.rateCashless ?? '',
     rateCash: x.rateCash ?? '',
+    // «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213).
+    periods: x.periods ?? [],
   })),
   rateCases: cases.map((c, i) => ({ ...c, expected: context.oracle.rates[i] })),
 };

@@ -5,6 +5,8 @@ function cpsTabs(){const v=visCps(true);const a=v.filter(c=>!c.archived);return 
  {id:'all',label:'Все',icon:'list',count:a.length},
  {id:'mine',label:'Мои контрагенты',icon:'user',count:CPS.filter(c=>!c.archived&&c.resp===S.me).length},
  feat('fee')&&can('fee')?{id:'debtors',label:'Должники',icon:'coins',count:a.filter(c=>c.feeDebt>0).length,red:true}:null,
+ // «Обращения с сайта» (доработки 20.12.2026, П8, П9): заявки и вопросы с сайта, сообщения контрагентов со страницы по ссылке; счётчик — новые
+ sapTabOn()?{id:'appeals',label:'Обращения с сайта',icon:'msg',count:sapNew()}:null,
 ]}
 /* Места в пакете подписки (ТЗ «Доработки 20.11.2026», блок 3, пункт 1; пакет 2, этап 0, поток К): новый активный контрагент — только на свободное место.
    Где: «+ Добавить», «Из свидетельства и выписки», загрузка из Excel, «Вернуть из архива» (и откат «В архиве» в «Истории статусов»).
@@ -80,6 +82,7 @@ function cpActions(c){const it=[{label:'Открыть карточку',icon:'b
   return it}
 function unarchiveCp(c){if(!seatOk())return false;{c.archived=false;const l=lastPeriod(c);if(c.kind!=='oneoff'){if(l&&l.to&&l.to>=ym(TODAY))l.to=null;else c.periods.push({from:ym(TODAY),to:null})}const r=c.kind==='oneoff'?{on:0}:applyService(c);const nw=REPORTS.filter(x=>x.cp===c.id&&OPEN.has(x.status)&&!x.superseded).length;log('cp',c.id,'Возвращён из архива',c.id);refreshAll();toast(c.kind==='oneoff'?'Контрагент возвращён из архива':`Контрагент возвращён из архива, открытых отчётов: ${nw}`)}}
 function renderCps(body,tab,fresh){
+  if(tab==='appeals')return renderAppeals(body,fresh);
   const all=visCps(true).filter(c=>!c.archived);
   const noResp=all.filter(c=>!c.resp).length,withOver=all.filter(c=>c.overdue>0).length,deb=all.filter(c=>c.feeDebt>0);
   const gid='cps-'+tab;

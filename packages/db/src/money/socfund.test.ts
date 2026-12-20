@@ -150,8 +150,11 @@ describe.skipIf(!databaseAvailable())('Тариф Соцфонда: данные
       guide?: { tariffs?: Record<string, unknown>[] };
     }[];
     const spino = items.flatMap((x) => x.guide?.tariffs ?? []).find((x) => x.id === 'spino')!;
-    const cap = spino.cap as { amount: string; base: string };
-    // Прежнее `cap` остаётся в записи: список `caps` важнее него.
+    // С прототипа v213 в справочнике уже список `caps`; до него — одиночное `cap`.
+    const cap = ((spino.caps as { amount: string; base: string }[] | undefined)?.[0] ??
+      spino.cap) as { amount: string; base: string };
+    // Прежнее `cap` в записи (другое значение): список `caps` важнее него.
+    spino.cap = { ...cap, base: '1 сом', since: '01.01.2020' };
     spino.caps = [
       { since: '01.01.2027', base: '849 860 сом', amount: '104 107,85 сом', note: 'с 2027 года' },
       { ...cap, since: '01.01.2026' },

@@ -24,8 +24,8 @@ const tariffOf = (id: string) => {
     id: x.id as 'spino' | 'general' | 'pvtpki',
     total: x.total,
     parts: x.parts,
-    // До `spec:sync` v213 — одиночное `cap`, после — список `caps` (доработки 20.12.2026, налоги, Д1 п. 2).
-    caps: ((x as { caps?: unknown[] }).caps ?? (x.cap ? [x.cap] : [])) as {
+    // Пределы по датам — список `caps` (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213).
+    caps: ((x as { caps?: unknown[] }).caps ?? []) as {
       base: string;
       amount: string;
       since: string;

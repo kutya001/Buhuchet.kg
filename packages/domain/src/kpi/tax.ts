@@ -104,8 +104,8 @@ export interface SocfundTax {
   /** База хотя бы одного месяца ограничена пределом на работника. */
   capped: boolean;
   /**
-   * Предел на работника в месяц, тыйыны: последнего ограниченного месяца, без ограничения — последнего месяца с
-   * ФОТ; 0 — предела нет.
+   * Предел на работника в месяц, тыйыны: последнего ограниченного месяца; без ограничения — 0 (прототип v213
+   * kTaxSoc: `cap` задаётся только у ограниченного месяца).
    */
   cap: Tyiyn;
   /**
@@ -155,7 +155,6 @@ export function socfundTax(input: {
   let incomeTax = 0;
   let capped = false;
   let capHit = 0;
-  let capAny = 0;
   const capMonths: { month: YearMonth; cap: Tyiyn }[] = [];
   const noHeadcount: YearMonth[] = [];
   input.fot.forEach((value, j) => {
@@ -164,7 +163,6 @@ export function socfundTax(input: {
     const people = input.emp ? (input.emp[j] ?? null) : null;
     const month = input.months?.[j];
     const capSom = capOf(month);
-    capAny = capSom;
     if (capSom && fot > 0 && !(people !== null && people > 0) && month) noHeadcount.push(month);
     let base = fot;
     if (capSom && people !== null && people > 0 && fot > (capSom * people) / 100) {
@@ -182,8 +180,8 @@ export function socfundTax(input: {
     incomeRate,
     workerRate,
     capped,
-    // Предел ограниченного месяца; без ограничения — предел последнего месяца с ФОТ (как прежде — предел тарифа).
-    cap: Math.round((capped ? capHit : capAny || firstCap) * 100),
+    // Предел ограниченного месяца; без ограничения — 0, как `cap` в kTaxSoc прототипа v213.
+    cap: Math.round(capHit * 100),
     capMonths,
     noHeadcount,
   };

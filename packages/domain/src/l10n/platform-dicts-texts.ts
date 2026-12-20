@@ -351,6 +351,19 @@ const SYSTEM_TEXTS = {
   },
   'pdicts.tpl.label.tg_dl_soon': { ru: 'Telegram: ссылка на дашборд истекает', section: S },
   'pdicts.tpl.label.tg_dl_opened': { ru: 'Telegram: дашборд открыли по ссылке', section: S },
+  // Сайт организации (доработки 20.12.2026; прототип v212, подписи — по `templateNotes`).
+  'pdicts.tpl.label.tg_site_new': { ru: 'Telegram: новое обращение с сайта', section: S },
+  'pdicts.tpl.label.tg_site_repeat': { ru: 'Telegram: обращение с сайта ждёт ответа', section: S },
+  'pdicts.tpl.label.tg_cp_msg': { ru: 'Telegram: сообщение контрагента со страницы', section: S },
+  'pdicts.tpl.label.tg_cp_msg_answer': {
+    ru: 'Telegram: ответ контрагенту на его сообщение',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_site_off': { ru: 'Telegram: сайт снят с публикации', section: S },
+  'pdicts.tpl.label.tg_site_on': { ru: 'Telegram: публикация сайта разрешена', section: S },
+  'pdicts.tpl.label.tg_site_complaint': { ru: 'Telegram: жалоба на сайт организации', section: S },
+  'pdicts.tpl.label.wa_site_hello': { ru: 'WhatsApp: ответ на обращение с сайта', section: S },
+  'pdicts.tpl.label.wa_site_btn': { ru: 'WhatsApp: сообщение с сайта организации', section: S },
   'pdicts.tpl.label.tg_req_ans': { ru: 'Telegram: ответ администратора на запрос', section: S },
   'pdicts.tpl.label.tg_req_ask': {
     ru: 'Telegram: администратор спрашивает автора запроса',

@@ -27,7 +27,7 @@ function renderSide(){
   h+=demoBox()+`</div>`;
   $('#side').innerHTML=h;
 }
-const PROTO_VER='v211 · 19.12.2026';
+const PROTO_VER='v213 · 20.12.2026';
 // В демо-режиме — только «Войти как» (без администратора платформы) и «Очистить рабочие данные»
 function demoBox(){if(DEMO.on)return `<div class="demo"><div class="row" style="gap:6px"><b>${LE('land.demo.box')}</b></div><label for="demo-user">Войти как:</label>${sel('demo-user',EMP.filter(e=>e.active).map(e=>[e.id,`${e.short} — ${ROLES.find(r=>r.id===e.role).name}`]),S.me)}<div class="demo-db"><button type="button" class="linkbtn" data-db="clear">Очистить рабочие данные</button></div><span>${LE('land.demo.box.sub')}</span></div>`;
   return `<div class="demo"><div class="row" style="gap:6px"><b>Прототип ${PROTO_VER}</b></div><label>Данные:</label>${sel('demo-data-x',[['demo','Демо-данные'],['empty','Пустая организация']],DATA_MODE,'data-demo-data aria-label="Данные макета"')}<label for="demo-user">Войти как:</label>${sel('demo-user',[...EMP.filter(e=>e.active).map(e=>[e.id,`${e.short} — ${ROLES.find(r=>r.id===e.role).name}`]),['admin','Администратор платформы']],S.me)}<button type="button" class="linkbtn" data-demo-fail style="align-self:flex-start">Показать ошибку загрузки списка</button><label>Данные прототипа:</label><div class="demo-db"><button type="button" class="linkbtn" data-db="export">Экспорт TemDB.json</button><button type="button" class="linkbtn" data-db="load">Загрузить TemDB.json</button><button type="button" class="linkbtn" data-db="clear">Очистить рабочие данные</button><button type="button" class="linkbtn" data-db="ref">Экспорт refDB.json</button><button type="button" class="linkbtn" data-db="gked">Экспорт gkedDB.json</button></div><span>${DATA_MODE==='empty'?'Организация как сразу после регистрации.':'Демо-данные из demoDB.json.'} Все изменения сохраняются в этом браузере (TemDB). Файлы данных: ${DBSRC.demo.from}.</span></div>`}
@@ -76,7 +76,7 @@ function renderPage(fresh){
   // п. 2: пустая строка над содержимым (вкладки ушли наверх, нет «Сегодня …», статистики и «+ Добавить») не занимает место
   {const tr=$('.tabrow',page);if(tr)tr.classList.toggle('tr-empty',!isMobile()&&!$('.tr-l',tr).childElementCount&&![...$('.tr-r',tr).children].some(x=>!x.hidden))}
   tbSearchSync();
-  fitTabs();
+  fitTabs();requestAnimationFrame(()=>fitTabs()); // v212: второй замер после раскладки страницы — вкладки не наезжают на часы
   gridFill();
   pane.scrollTop=keep;ckVisit();
   /* Верхняя панель (17.11.2026, «Меньше текста», ТЗ п. 9): короткое название модуля; вкладка подсвечена в строке вкладок и в панели не повторяется.

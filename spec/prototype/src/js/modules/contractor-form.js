@@ -51,6 +51,8 @@ function addCpDlg(kind,pre){
   // Места в пакете (ТЗ «Доработки 20.11.2026», блок 3, пункт 1): без свободного места форма не открывается; проверка повторяется при сохранении
   if(!seatOk())return;
   const st={regime:'Единый налог',regime2:'',ben:[],benD:{},bases:[],size:'small',form:'ОсОО',kind:typeof kind==='string'?kind:'regular',per:'M',sel:new Set(),picked:false,forced:{},rates:{},rateMan:{},gked:'',gked2:[],reg:{},regOpen:!!pre,ugAdd:[],...sfInit(null)};
+  // «Создать контрагента» из обращения с сайта (доработки 20.12.2026, П8): имя, телефон, Telegram и фирма переносятся в окно
+  if(pre&&pre.site){st.d={name:pre.site.name||'',ph:pre.site.ph||null,contact:pre.site.contact||'',note:pre.site.note||''};st.regOpen=false}
   if(pre&&pre.res){rdPrefill(st,pre);st.ugAdd=ugAuto(st,st.d.ugns);if(st.ugAdd.length)setTimeout(()=>toast(ugMsg(st.ugAdd)),600)}
   openModal({form:true,size:'mid',state:{step:1},render:m=>{const reg=st.kind==='regular';
     const fake={regime:st.regime,regime2:st.regime2,ben:st.ben,benDates:st.benD,bases:st.bases,size:st.size,form:st.form,gked:st.gked,gked2:st.gked2,sf:st.sf,kind:st.kind,ugns:(st.d||{}).ugns||'',reg:st.reg,assign:[]};
@@ -159,7 +161,7 @@ function addCpDlg(kind,pre){
         if(!st.regime)setTimeout(()=>toast('Режим налогообложения не указан: проверьте, что назначены правильные отчёты','alert',true),1600);
         const nR=REPORTS.length,nH=HIST.length;
         try{if(!c.reg)delete c.reg;if(pre&&(pre.files||[]).length){c.files.push(...pre.files);c.regFiles=[...pre.files]}
-          born(c);CPS.push(c);CPM[c.id]=c;log('cp',c.id,pre&&pre.res?(rdIpDocs(pre)?'Создан из свидетельства ИП (бета)':'Создан из свидетельства и выписки (бета)'):reg?'Контрагент создан':'Создан разовый контрагент',c.id);st.ugAdd.filter(n=>c.ben.includes(n)).forEach(n=>log('cp',c.id,`Отмечен статус «${n}» по УГНС`,c.id));gkEnSave(c,st);if(reg)sfApply(c,st);if(reg){assignTypes(c,[...st.sel],start,st.rates);Object.keys(st.forced).filter(id=>!st.sel.has(id)).forEach(id=>log('cp',c.id,`Не назначен отчёт ${T[id].name}, хотя он ${st.forced[id]}`,c.id))}}
+          born(c);CPS.push(c);CPM[c.id]=c;log('cp',c.id,pre&&pre.res?(rdIpDocs(pre)?'Создан из свидетельства ИП (бета)':'Создан из свидетельства и выписки (бета)'):reg?'Контрагент создан':'Создан разовый контрагент',c.id);if(pre&&pre.site&&typeof siteApCpMade==='function')siteApCpMade(pre.site.ap,c);st.ugAdd.filter(n=>c.ben.includes(n)).forEach(n=>log('cp',c.id,`Отмечен статус «${n}» по УГНС`,c.id));gkEnSave(c,st);if(reg)sfApply(c,st);if(reg){assignTypes(c,[...st.sel],start,st.rates);Object.keys(st.forced).filter(id=>!st.sel.has(id)).forEach(id=>log('cp',c.id,`Не назначен отчёт ${T[id].name}, хотя он ${st.forced[id]}`,c.id))}}
         catch(err){m.saving=false;const i=CPS.indexOf(c);if(i>=0)CPS.splice(i,1);delete CPM[c.id];REPORTS.length=nR;HIST.length=nH;console.error(err);toast('Не удалось сохранить контрагента, ничего не создано. Попробуйте ещё раз','alert',true);return}
         m.close();refreshAll();toast(reg?`Контрагент добавлен, отчётов создано: ${REPORTS.filter(r=>r.cp===c.id).length}`:'Разовый контрагент добавлен','building');openCp(c)}}};
   }});

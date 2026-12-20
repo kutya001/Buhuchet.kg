@@ -576,7 +576,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
         .filter({ hasText: 'Владелец организации' });
       await expect(owner).toHaveCount(1);
       await expect(owner).toContainText('все права');
-      await expect(owner).toContainText('45 из 45');
+      await expect(owner).toContainText('47 из 47');
       await owner.locator('[data-row-menu]').click();
       const menu = page.getByRole('menu', { name: 'Действия' });
       const edit = menu.getByRole('menuitem', { name: 'Изменить' });
@@ -676,7 +676,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
     const manage = projects.locator('[data-permission="projects"]');
     await expect(manage.getByRole('checkbox')).toBeDisabled();
     await expect(manage).toContainText('Сначала дайте просмотр');
-    await expect(form.locator('[data-role-count]')).toHaveText('Выбрано прав: 16 из 45');
+    await expect(form.locator('[data-role-count]')).toHaveText('Выбрано прав: 16 из 47');
 
     // Область группы: «Все контрагенты» для отчётов.
     const reports = form.locator('[data-permission-group="reports"]');
