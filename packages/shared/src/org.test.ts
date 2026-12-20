@@ -7,6 +7,7 @@ describe('форма «Основное» в «Моей организации»
     okpo: ' 12345678 ',
     address: ' г. Бишкек ',
     head: '',
+    email: ' info@buhgalter-plyus.kg ',
     slug: 'buhgalter-plyus',
   };
   const messages = (input: unknown) => {
@@ -20,6 +21,7 @@ describe('форма «Основное» в «Моей организации»
       okpo: '12345678',
       address: 'г. Бишкек',
       head: '',
+      email: 'info@buhgalter-plyus.kg',
       slug: 'buhgalter-plyus',
     });
   });
@@ -33,6 +35,9 @@ describe('форма «Основное» в «Моей организации»
     // ОКПО необязателен (прототип v114 og-save); ИНН формы больше не проверяет — его не меняет владелец.
     expect(messages({ ...ok, okpo: '' })).toEqual([]);
     expect(messages({ ...ok, address: 'а'.repeat(501) })).toEqual(['address: form.too_long']);
+    // «Электронная почта» (доработки 20.12, сайт П1): необязательна, но если есть — адрес почты.
+    expect(messages({ ...ok, email: '' })).toEqual([]);
+    expect(messages({ ...ok, email: 'почта@' })).toEqual(['email: err.email_invalid']);
   });
 });
 

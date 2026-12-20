@@ -48,6 +48,7 @@ describe('схемы входа', () => {
         roleId: '0b2d4e6f-0000-4000-8000-00000000000c',
         roleName: 'Владелец',
         isOwner: true,
+        photo: null,
       },
       organization: null,
       telegram: { name: '@erkin_s', linkedAt: '2026-10-18T03:00:00.000Z' },
