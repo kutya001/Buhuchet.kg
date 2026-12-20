@@ -337,6 +337,11 @@ export const contractorDebtJob: Job = {
   cron: '*/5 * * * *',
   lookbackMinutes: 60,
   async run(ctx, slot) {
+    // Только тем, чьё время «Оплаты за обслуживание» пришлось на этот запуск (аудит 06.12.2026, Н-51).
+    const due = await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.feeAt ?? '', slot));
+    if (!due.length) return;
+    // Словарь — только когда есть кому отправлять: новый экземпляр функции читает его из базы целиком
+    // (около 1,2 МБ), а запуск идёт каждые 5 минут (трафик базы стенда, 20.12.2026, № 154).
     const texts = await serverTexts(ctx);
     const t: Translate = (key, params) => formatText(texts(key), params);
     const failed: string[] = [];
@@ -344,8 +349,7 @@ export const contractorDebtJob: Job = {
     let firstError: unknown;
     let sent = 0;
     let orgs = 0;
-    // Только тем, чьё время «Оплаты за обслуживание» пришлось на этот запуск (аудит 06.12.2026, Н-51).
-    for (const orgId of await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.feeAt ?? '', slot))) {
+    for (const orgId of due) {
       try {
         const prepared = await withOrgContext(ctx.db, { orgId, kind: 'job' }, (tx) =>
           prepareDebt(tx, t, orgId, slot),
