@@ -191,14 +191,17 @@ export interface SingleTaxRatePart {
   pct: string;
 }
 
-const PCT = /\d+(?:,\d+)? %/;
+// Числа — с пределом длины: без него поиск по длинной строке цифр квадратичный (CodeQL js/polynomial-redos).
+const PCT = /\d{1,9}(?:,\d{1,9})? %/;
+const PCT_ONLY = /^\d{1,9}(?:,\d{1,9})? %$/;
 const SINCE = /с \d\d\.\d\d\.\d{4}/;
 
 /** Части текста ставки: «Бишкек и Ош — 5 %, остальная территория — 3 %», «0 % с 01.08.2026 по …». */
 const segments = (rate: string) =>
   rate
     .replace(/[()]/g, ', ')
-    .split(/\s*,\s+/)
+    // Запятая с пробелом после — граница части; «4,5 %» не делится. Пробелы по краям убирает trim.
+    .split(/,(?=\s)/)
     .map((s) => s.trim())
     .filter((s) => PCT.test(s));
 
@@ -227,9 +230,14 @@ export function singleTaxVariants(
 export function rateVariants(rate: string): { name: string; pct: string }[] {
   const parts = segments(rate);
   if (parts.length < 2 || parts.some((s) => SINCE.test(s))) return [];
+  // «Бишкек и Ош — 5 %»: название, тире в пробелах и только ставка после него (без регулярного выражения
+  // с `(.+?)\s+` — оно квадратичное на длинных пробелах, CodeQL js/polynomial-redos).
   const variants = parts.map((s) => {
-    const m = /^(.+?)\s+—\s+(\d+(?:,\d+)? %)$/.exec(s);
-    return m ? { name: m[1]!, pct: m[2]! } : null;
+    const i = s.lastIndexOf('—');
+    if (i < 1 || !/\s/.test(s[i - 1]!) || !/\s/.test(s[i + 1] ?? '')) return null;
+    const name = s.slice(0, i).trim();
+    const pct = s.slice(i + 1).trim();
+    return name && PCT_ONLY.test(pct) ? { name, pct } : null;
   });
   return variants.every(Boolean) ? (variants as { name: string; pct: string }[]) : [];
 }
@@ -298,6 +306,8 @@ export function singleTaxRateParts(
   const onDate = rateOnDate(x.rate, date);
   if (onDate) return [{ name: revenue, pct: onDate }];
   const pct = PCT.exec(x.rate)?.[0];
-  const base = / % от (.+)$/.exec(x.rate)?.[1];
+  // «8 % от разницы цены…»: всё после первого « % от » (indexOf вместо `/ % от (.+)$/` — CodeQL js/polynomial-redos).
+  const at = x.rate.indexOf(' % от ');
+  const base = at >= 0 ? x.rate.slice(at + ' % от '.length).split('\n')[0] || undefined : undefined;
   return pct ? [{ name: base ? t('dicts.value.en_base', { base }) : revenue, pct }] : [];
 }
