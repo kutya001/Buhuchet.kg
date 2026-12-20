@@ -1148,9 +1148,13 @@ export const contractorPayJob: Job = {
     let firstError: unknown;
     let sent = 0;
     let orgs = 0;
-    const t = await translateOf(ctx);
     // Только тем, чьё время «К оплате» пришлось на этот запуск (аудит 06.12.2026, Н-51).
-    for (const orgId of await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.payAt ?? '', slot))) {
+    const due = await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.payAt ?? '', slot));
+    if (!due.length) return;
+    // Словарь — только когда есть кому отправлять: новый экземпляр функции читает его из базы целиком
+    // (около 1,2 МБ), а запуск идёт каждые 5 минут (трафик базы стенда, 20.12.2026, № 154).
+    const t = await translateOf(ctx);
+    for (const orgId of due) {
       try {
         const plan = await withOrgContext(ctx.db, { orgId, kind: 'job' }, (tx) =>
           prepareAutoPay(tx, ctx, t, orgId, slot),

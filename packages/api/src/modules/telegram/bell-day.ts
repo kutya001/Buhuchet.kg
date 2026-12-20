@@ -74,14 +74,17 @@ export const bellDayJob: Job = {
   cron: '*/5 * * * *',
   lookbackMinutes: 60,
   async run(ctx, slot) {
+    // Только тем, чей час напоминаний пришёлся на этот запуск (аудит 06.12.2026, Н-51).
+    const due = await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.digestAt ?? DIGEST_AT_DEFAULT, slot));
+    if (!due.length) return 0;
+    // Словарь — только когда есть чьи строки собирать: новый экземпляр функции читает его из базы
+    // целиком (около 1,2 МБ), а запуск идёт каждые 5 минут (трафик базы стенда, 20.12.2026, № 154).
     const t = await serverTexts(ctx);
     const tr: Translate = (key, params) => formatText(t(key), params);
     const failed: string[] = [];
     // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
     let firstError: unknown;
     let put = 0;
-    // Только тем, чей час напоминаний пришёлся на этот запуск (аудит 06.12.2026, Н-51).
-    const due = await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.digestAt ?? DIGEST_AT_DEFAULT, slot));
     for (const orgId of due) {
       try {
         put += await withOrgContext(ctx.db, { orgId, kind: 'job' }, async (tx) => {
