@@ -32,7 +32,12 @@ interface StaffPage {
   items: { id: string; fullName: string }[];
   total: number;
   page: number;
-  groups?: { key: string; label: string | null; count: number; sub?: { label: string | null; count: number }[] }[];
+  groups?: {
+    key: string;
+    label: string | null;
+    count: number;
+    sub?: { label: string | null; count: number }[];
+  }[];
 }
 
 /** Ответ списка, у которого параметр `name` равен `value`. */
