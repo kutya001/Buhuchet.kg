@@ -176,6 +176,54 @@ test.describe('Этап 1: Моя организация — правки вла
     }
   });
 
+  test('(доработки 20.12.2026, сайт П1) «Электронная почта» организации: неверный адрес — «Проверьте адрес почты», верный сохраняется и виден в карточке; название органа «gns» в адресе страницы занято', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    const before = ((await (await page.request.get('/api/org')).json()) as { email: string | null })
+      .email;
+    await page.goto('/app/org/main');
+    const main = page.locator('main');
+    await main.locator('[data-org-edit]').click();
+    // Названия органов и банков заняты для адреса страницы (сайт П1, прототип v212 `SLUG_BUSY`).
+    const slug = main.getByLabel('Адрес страницы организации');
+    await expect(slug).toHaveValue('buhgalter-plyus');
+    await slug.fill('gns');
+    await expect(main.getByText('Этот адрес занят, выберите другой')).toBeVisible();
+    await expect(slug).toHaveAttribute('aria-invalid', 'true');
+    await slug.fill('buhgalter-plyus');
+    await expect(slug).not.toHaveAttribute('aria-invalid');
+    const email = main.getByLabel('Электронная почта');
+    const save = main.getByRole('button', { name: 'Сохранить' });
+    const typed = `office-${Date.now().toString(36)}@buhgalter-plyus.kg`;
+    try {
+      await email.fill('почта@');
+      await save.click();
+      await expect(main.getByText('Проверьте адрес почты')).toBeVisible();
+      await email.fill(typed);
+      await save.click();
+      await expect(page.getByRole('status').filter({ hasText: 'Сохранено' })).toBeVisible();
+      await expect(main.locator('[data-org-head]')).toBeVisible();
+      await expect(main.getByRole('definition').filter({ hasText: typed })).toBeVisible();
+      const saved = (await (await page.request.get('/api/org')).json()) as { email: string | null };
+      expect(saved.email).toBe(typed);
+    } finally {
+      const now = (await (await page.request.get('/api/org')).json()) as {
+        version: number;
+        email: string | null;
+      };
+      if (now.email !== before) {
+        const res = await page.request.patch('/api/org', {
+          headers: { origin },
+          data: { version: now.version, email: before },
+        });
+        expect(res.status(), await res.text()).toBe(200);
+      }
+    }
+  });
+
   test('дни напоминаний добавляются вводом и убираются крестиком, неверный день — ошибка под полем; «Повторять при просрочке» в блоке «Telegram-уведомления» сохраняется сразу', async ({
     page,
     baseURL,
