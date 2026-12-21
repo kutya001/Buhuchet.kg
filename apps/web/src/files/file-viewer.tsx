@@ -27,16 +27,18 @@ import {
   iconButtonClass,
   Modal,
   PdfView,
+  PHONE_QUERY,
   PictureView,
   scrollsToward,
   SheetBookView,
   SlidesView,
   swipeDirection,
   TextFileView,
+  useMediaQuery,
   XmlFileView,
   type FileViewLabels,
 } from '@buhuchet/ui';
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { fileTypeText } from './file-columns';
@@ -63,9 +65,15 @@ export interface FileViewerProps<F extends ViewerFile = ViewerFile> {
   open?: boolean;
   /** Строка под названием; по умолчанию — «XLSX · 1,2 МБ». */
   sub?: (file: F) => ReactNode;
-  /** Сведения под просмотром (окно файла «Файлового менеджера»). */
+  /**
+   * Сведения под просмотром (окно файла «Файлового менеджера»). На телефоне — вместе с кнопками `footer`
+   * в панели «Сведения о файле» по кнопке «Сведения» (доработки 20.12.2026, П8).
+   */
   info?: (file: F) => ReactNode;
-  /** Свои кнопки после «Скачать»; по умолчанию — «Закрыть». */
+  /**
+   * Свои кнопки после «Скачать»; по умолчанию — «Закрыть». Кнопка, которая только закрывает окно, — с
+   * `data-fv-close`: на телефоне в панели «Сведения» её нет, окно закрывает «Закрыть» нижней строки.
+   */
   footer?: (file: F) => ReactNode;
   /**
    * Перед «Скачать» (Админка: непринятый файл от контрагента — сначала предупреждение): true — переход
@@ -227,6 +235,8 @@ function viewLabels(t: Translate): FileViewLabels {
     zoomOut: t('files.view.zoom_out'),
     rotate: t('files.view.rotate'),
     fit: t('files.view.fit'),
+    fitWidth: t('files.view.fit_width'),
+    fitWidthTitle: t('files.view.fit_width_title'),
     sheetSearch: t('files.view.sheet_search'),
     xmlSearch: t('files.view.xml_search'),
     found: (n) => t('files.view.found', { n }),
@@ -289,11 +299,17 @@ export function FileViewer<F extends ViewerFile>({
   const file = files[k];
   const [content, fail] = useFileContent(file, src);
   const body = useRef<HTMLDivElement | null>(null);
+  // Телефон (доработки 20.12.2026, П8; прототип v214): просмотр — на всё место между шапкой окна и
+  // нижней строкой, сведения о файле и его кнопки — в панели по «Сведения» (свёрнута при открытии).
+  const phone = useMediaQuery(PHONE_QUERY);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const panelId = useId();
   const go = (d: 1 | -1) => {
     const next = files[k + d];
     if (!next) return;
     setShownId(next.id);
     setSlide(0);
+    setInfoOpen(false);
   };
   const goKey = useEffectEvent((d: 1 | -1) => go(d));
   // ← и → на ПК — соседний файл, пока это окно сверху и курсор не в поле (прототип `key`).
@@ -316,6 +332,7 @@ export function FileViewer<F extends ViewerFile>({
   const slides =
     content.s === 'model' && content.model.kind === 'slides' ? content.model.slides.length : 0;
   if (!file) return null;
+  const panel = phone && Boolean(info || footer);
   const dl = download(file.id);
   const ext = fileExt(file.name).toUpperCase();
   const kind = fileViewKind(file.name);
@@ -464,12 +481,30 @@ export function FileViewer<F extends ViewerFile>({
             <Icon name="download" size="sm" />
             {t('files.act.download')}
           </a>
-          {footer ? (
+          {footer && !phone ? (
             footer(file)
           ) : (
             <>
               <div className="flex-1" />
-              <button type="button" className={buttonClass('cta')} onClick={onClose}>
+              {panel ? (
+                <button
+                  type="button"
+                  data-fv-info-toggle=""
+                  className={buttonClass('default')}
+                  aria-expanded={infoOpen}
+                  aria-controls={panelId}
+                  onClick={() => setInfoOpen((v) => !v)}
+                >
+                  <Icon name="info" size="sm" />
+                  {t('files.view.info')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                data-fv-close=""
+                className={buttonClass('cta')}
+                onClick={onClose}
+              >
                 {t('files.view.close')}
               </button>
             </>
@@ -481,7 +516,8 @@ export function FileViewer<F extends ViewerFile>({
         ref={body}
         key={file.id}
         data-file-viewer={file.id}
-        className="flex min-h-full flex-col gap-3"
+        // На телефоне — ровно на высоту окна: окно не прокручивается, прокручивается просмотр (П8).
+        className="flex min-h-full flex-col gap-3 max-md:relative max-md:h-full max-md:min-h-0"
         onTouchStart={(e) => {
           const p = e.touches[0];
           touch.current =
@@ -507,7 +543,44 @@ export function FileViewer<F extends ViewerFile>({
         }}
       >
         {view()}
-        {info ? info(file) : null}
+        {panel ? (
+          <div
+            id={panelId}
+            data-fv-info=""
+            // Жест вбок по панели — не листание файлов.
+            data-no-swipe=""
+            role="region"
+            aria-label={t('files.view.info_title')}
+            hidden={!infoOpen}
+            // Панель снизу поверх просмотра на всю ширину окна (прототип v214 `.fv-infp`); кнопка, которая
+            // только закрывает окно, и распорка нижней строки здесь не нужны.
+            className="absolute -inset-x-4 -bottom-4 z-[5] max-h-[78%] overflow-auto rounded-t-2xl border-t border-line bg-pane px-3.5 pt-2.5 pb-3.5 shadow-[0_-10px_30px_rgba(0,0,0,.18)]"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <b>{t('files.view.info_title')}</b>
+              <button
+                type="button"
+                data-fv-info-hide=""
+                className={iconButtonClass('sm')}
+                aria-label={t('files.view.info_hide')}
+                onClick={() => setInfoOpen(false)}
+              >
+                <Icon name="x" size="sm" />
+              </button>
+            </div>
+            {info ? info(file) : null}
+            {footer ? (
+              <div
+                data-fv-info-actions=""
+                className="mt-2.5 flex flex-wrap gap-2 [&>.flex-1]:hidden [&>[data-fv-close]]:hidden"
+              >
+                {footer(file)}
+              </div>
+            ) : null}
+          </div>
+        ) : info ? (
+          info(file)
+        ) : null}
       </div>
     </Modal>
   );

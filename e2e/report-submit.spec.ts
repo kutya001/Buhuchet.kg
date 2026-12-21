@@ -5,12 +5,21 @@ import {
   DEMO_PASSWORD,
   discardChanges,
   expandCard,
+  fileInfo,
   newOrgOwner,
   phoneSelectMode,
   signIn,
 } from './helpers';
 import { connectAllTypes } from './orgs';
-import { asOwner, manualReport, newContractor, prepay, reportsOf, staffIds } from './reports';
+import {
+  asOwner,
+  lastWorkingDay,
+  manualReport,
+  newContractor,
+  prepay,
+  reportsOf,
+  staffIds,
+} from './reports';
 
 // «Отчеты для сдачи»: сдача, подтверждение и карточка отчёта (задача 2.14, #70) через настоящий сайт.
 // Отчёты — «Разовым отчётом» через API у своего на каждый запуск и проект (ПК и телефон) контрагента
@@ -37,14 +46,6 @@ const bishkek = (shift = 0) =>
 
 /** ДД.ММ.ГГГГ, как на экране. */
 const ru = (iso: string) => iso.split('-').reverse().join('.');
-
-/** Ближайший прошедший будний день: срок на выходном сервер сразу переносит на рабочий. */
-function lastWorkday(): string {
-  for (let i = 1; ; i++) {
-    const day = new Date(`${bishkek(-i)}T00:00:00Z`).getUTCDay();
-    if (day !== 0 && day !== 6) return bishkek(-i);
-  }
-}
 
 async function cardOf(api: APIRequestContext, id: string): Promise<Card> {
   const res = await api.get(`/api/reports/${id}`);
@@ -319,7 +320,7 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     const word = uniqueWord('Подтверждение');
     const name = `ОсОО «${word}»`;
     const cp = await newContractor(request, origin, { name, responsible: ids.alisher });
-    const due = lastWorkday();
+    const due = await lastWorkingDay(request);
     const report = (month: string, d = due) =>
       manualReport(request, origin, {
         contractorId: cp.id,
@@ -596,6 +597,7 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     await files.getByText(file, { exact: true }).click();
     const window = page.getByRole('dialog', { name: file });
     await expect(window).toContainText('Отчёт · НДС · 09.2026');
+    await fileInfo(window);
     await window.getByRole('button', { name: 'Перейти к источнику' }).click();
     await expect(
       page.getByRole('dialog', { name: 'НДС' }).locator(`[data-report-card="${nds}"]`),

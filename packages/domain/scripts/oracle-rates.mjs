@@ -72,7 +72,9 @@ vm.runInContext(
   `'use strict';
   const TODAY = '2026-10-27';
   const T = Object.fromEntries(TYPES.map((t) => [t.id, t]));
-  ${pick(LINES, /^(const EN_IDS|const isEnT|const enRow|const RT_PCT|const rtSegs|const rtIso)\b/)}
+  ${pick(LINES, /^(const EN_IDS|const isEnT|const enRow|const RT_PCT|const rtSegs|const rtIso|const rtPers|const rtPairTxt)\b/)}
+  ${block(LINES, 'rtPerOf')}
+  ${block(LINES, 'rtEff')}
   ${block(LINES, 'rtVars')}
   ${block(LINES, 'rtByDate')}
   ${block(LINES, 'rtParts')}
@@ -90,6 +92,8 @@ const fixture = {
     rate: x.rate,
     rateCashless: x.rateCashless ?? '',
     rateCash: x.rateCash ?? '',
+    // «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213).
+    periods: x.periods ?? [],
   })),
   types: Object.fromEntries(types.map((t) => [t.id, { rateAdditions: t.rateAdd ?? [] }])),
   cases: cases.map((c, i) => ({

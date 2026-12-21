@@ -383,6 +383,8 @@ const enratesWriter: SectionWriter = {
         explanation: x.explanation,
         addsTo: x.addsTo,
         gked: x.gked,
+        // Только для выгрузки текстом (столбец «Ставки по датам» загрузкой не читается, Д1 п. 3).
+        periods: x.periods,
       },
       version: x.version,
     }));

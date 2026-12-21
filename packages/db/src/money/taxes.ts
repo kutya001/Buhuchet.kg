@@ -14,25 +14,33 @@ import { gkedItems, platformReference } from '../schema';
 const text = z.string().catch('');
 const texts = z.array(z.string()).catch([]);
 
-const Tariff = z.object({
-  name: text,
-  total: text,
-  who: text,
-  since: text,
-  law: text,
-  verify: z.boolean().catch(false),
-  verifyNote: text,
-  parts: z
-    .array(
-      z.object({
-        payer: text,
-        rate: text,
-        funds: z.array(z.object({ fund: text, rate: text })).catch([]),
-      }),
-    )
-    .catch([]),
-  cap: z.object({ amount: text, since: text, note: text }).nullable().catch(null),
-});
+/** Строка предельной базы тарифа: с какой даты, база и наибольшие взносы на работника в месяц, пояснение. */
+const CapRow = z.object({ base: text, amount: text, since: text, note: text });
+
+const Tariff = z
+  .object({
+    name: text,
+    total: text,
+    who: text,
+    since: text,
+    law: text,
+    verify: z.boolean().catch(false),
+    verifyNote: text,
+    parts: z
+      .array(
+        z.object({
+          payer: text,
+          rate: text,
+          funds: z.array(z.object({ fund: text, rate: text })).catch([]),
+        }),
+      )
+      .catch([]),
+    cap: CapRow.nullable().catch(null),
+    // Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 `caps`, `sfCaps`): прежнее
+    // одиночное `cap` (справочник до v213) — одна строка списка.
+    caps: z.array(CapRow).catch([]),
+  })
+  .transform(({ cap, caps, ...t }) => ({ ...t, caps: caps.length ? caps : cap ? [cap] : [] }));
 
 const Guide = z.object({
   about: text,

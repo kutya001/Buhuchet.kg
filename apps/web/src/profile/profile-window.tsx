@@ -34,6 +34,7 @@ import { BOX_LINK_CLASS, KbBox } from '../kb/kb-parts';
 import { useKb } from '../kb/kb-provider';
 import { useErrorText, useT } from '../l10n/provider';
 import { DisplayNameDialog } from './display-name-dialog';
+import { ProfilePhotoRow } from './profile-photo';
 import { MyWalletsBox } from '../money/wallets';
 import { currentTheme, setTheme } from '../shell/browser';
 import { NotifyBox } from '../telegram/notify-box';
@@ -42,7 +43,7 @@ import type { Theme } from '../shell/prefs';
 
 /**
  * «Мой профиль» (ТЗ «Профиль пользователя», прототип modules/profile.js profileDlg): основное
- * (ФИО, отображаемое имя с «Изменить» — у сотрудника организации, прототип v74; логин, телефон, роль), Telegram для уведомлений (привязка по ссылке, «Отвязать»), «Мои реквизиты
+ * (фото профиля — доработки 20.12.2026, П6; ФИО, отображаемое имя с «Изменить» — у сотрудника организации, прототип v74; логин, телефон, роль), Telegram для уведомлений (привязка по ссылке, «Отвязать»), «Мои реквизиты
  * для переводов» (задача 2.18), тема и смена пароля, вверху — уровень знаний («Открыть Базу знаний»). Окно —
  * карточка; пока в «Смене пароля» что-то введено, протяжка вниз, «Назад» и выход из аккаунта спрашивают.
  * «Уведомления в Telegram» — режим и переключатели (задача 2.25), у сотрудника организации.
@@ -76,6 +77,13 @@ export function ProfileWindow({
     >
       <ProfileKbBox />
       <Box title={t('profile.main')}>
+        {me.employee ? (
+          <ProfilePhotoRow
+            employeeId={me.employee.id}
+            fullName={fullName}
+            initial={me.employee.photo}
+          />
+        ) : null}
         <KeyValues
           items={[
             { id: 'fio', label: t('profile.fio'), value: fullName },

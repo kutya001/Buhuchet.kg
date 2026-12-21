@@ -18,6 +18,7 @@ import {
   bikCodes,
   countryPhoneCodes,
   dueChangeReasons,
+  duesRecalcs,
   ownershipForms,
   platformAuditLog,
   productionCalendar,
@@ -148,6 +149,41 @@ describe('справочники платформы из refDB.json: прове�
     const self = clone(ref);
     self.enRates.find((r) => r.code === 'ЕНС-16')!.addTo = ['ЕНС-16'];
     expect(() => platformDictRows(self)).toThrow(/ЕНС-16\.addTo — ставка у самой себя/);
+  });
+
+  it('«Ставки по датам» ставки ЕН (`periods`, прототип v213): попадают в строку; период без дат и лишнее поле — ошибка (Д1 п. 3)', () => {
+    const periods = [
+      {
+        to: '2026-12-31',
+        vars: [
+          { n: 'Бишкек и Ош', rateCashless: '4 %', rateCash: '6 %' },
+          { n: 'остальная территория', rateCashless: '2 %', rateCash: '4 %' },
+        ],
+      },
+      {
+        from: '2027-01-01',
+        vars: [
+          { n: 'Бишкек и Ош', rate: '5 %' },
+          { n: 'остальная территория', rate: '3 %' },
+        ],
+        art: 'ст. 423 ч. 1 п. 4 НК КР',
+      },
+    ];
+    const dated = clone(ref);
+    (dated.enRates.find((r) => r.code === 'ЕНС-12') as Record<string, unknown>).periods = periods;
+    const rows = platformDictRows(dated);
+    expect(rows.singleTaxRates.find((r) => r.code === 'ЕНС-12')?.periods).toEqual(periods);
+    expect(rows.singleTaxRates.find((r) => r.code === 'ЕНС-01')?.periods).toEqual([]);
+    const noDates = clone(dated);
+    (noDates.enRates.find((r) => r.code === 'ЕНС-12') as Record<string, unknown>).periods = [
+      { rate: '5 %' },
+    ];
+    expect(() => platformDictRows(noDates)).toThrow(/ни «Действует с», ни «Действует по»/);
+    const extra = clone(dated);
+    (extra.enRates.find((r) => r.code === 'ЕНС-12') as Record<string, unknown>).periods = [
+      { from: '2027-01-01', rate: '5 %', note: 'x' },
+    ];
+    expect(() => platformDictRows(extra)).toThrow(/enRates/);
   });
 
   it('повторный код и неизвестное поле тоже останавливают: данные не теряются молча', () => {
@@ -349,6 +385,8 @@ describe.skipIf(!databaseAvailable())('справочники платформы
         ...(r.gked && { gked: r.gked }),
         explain: r.explanation,
         ...(r.addsTo.length && { addTo: r.addsTo }),
+        // «Ставки по датам» (прототип v213, Д1 п. 3): у ЕНС-12 — два периода.
+        ...(r.periods.length && { periods: r.periods }),
       })),
     ).toEqual(ref.enRates.map((x) => without(x, [...AUDIT, LAW])));
     // Безналичная и наличная ставки строки хранятся вместе; ЕНС-16 добавляется к другим строкам.
@@ -549,6 +587,75 @@ describe.skipIf(!databaseAvailable())('справочники платформы
     expect(await t.app.db.$count(reportTypes, eq(reportTypes.code, 'nds2'))).toBe(1);
     const [restored] = await t.app.db.select().from(reportTypes).where(eq(reportTypes.code, 'nds'));
     expect(restored).toMatchObject({ name: 'НДС', version: 3 });
+  });
+
+  it('--update ставит пересчёт сроков: изменился вид — по его коду, календарь — весь; без изменений — ничего (доработки 20.12.2026, налоги, Д0, Д2)', async () => {
+    const queue = () =>
+      t.admin.db
+        .select({ kind: duesRecalcs.kind, codes: duesRecalcs.codes })
+        .from(duesRecalcs)
+        .orderBy(duesRecalcs.kind);
+    await t.admin.db.delete(duesRecalcs);
+    await seedPlatformDicts(t.admin.db, ref, { update: true });
+    expect(await queue()).toEqual([]);
+
+    // Срок до начала месяца: месяц −1 у вида «от начала периода» (патент, налог на игорный бизнес).
+    const early = clone(ref);
+    const zon = early.reportTypes.find((x) => x.id === 'zon')!;
+    expect(zon.from).toBe('start');
+    Object.assign(zon, { day: 31, after: -1 });
+    early.holidays['2027-01-03'] = 'Пример';
+    let back = false;
+    try {
+      await seedPlatformDicts(t.admin.db, early, { update: true });
+      expect(await queue()).toEqual([
+        { kind: 'calendar', codes: [] },
+        { kind: 'types', codes: ['zon'] },
+      ]);
+      const [row] = await t.app.db.select().from(reportTypes).where(eq(reportTypes.code, 'zon'));
+      expect(row).toMatchObject({ dueDay: 31, dueAfter: -1, dueFrom: 'start' });
+
+      await t.admin.db.delete(duesRecalcs);
+      back = true;
+      await seedPlatformDicts(t.admin.db, ref, { update: true });
+      expect(await queue()).toEqual([
+        { kind: 'calendar', codes: [] },
+        { kind: 'types', codes: ['zon'] },
+      ]);
+    } finally {
+      // Упало до возврата — вернуть «zon» и календарь, как в refDB.json, для следующих проверок файла.
+      if (!back) await seedPlatformDicts(t.admin.db, ref, { update: true });
+      await t.admin.db.delete(duesRecalcs);
+    }
+  });
+
+  it('месяц −1 — только у срока «от начала периода»: наполнение и база не пропускают другое (Д2, 20.12.2026)', async () => {
+    const bad = clone(ref);
+    bad.reportTypes.find((x) => x.id === 'nds')!.after = -1;
+    expect(() => platformDictRows(bad)).toThrow(/reportTypes\.nds — месяц −1/);
+    const pay = clone(ref);
+    const nds = pay.reportTypes.find((x) => x.id === 'nds')!;
+    nds.pay = { ...(nds.pay as object), day: 25, after: -1 };
+    expect(() => platformDictRows(pay)).toThrow(/месяц −1 только у срока «от начала периода»/);
+
+    const set = (patch: Partial<typeof reportTypes.$inferInsert>) =>
+      t.admin.db.update(reportTypes).set(patch).where(eq(reportTypes.code, 'zon'));
+    await expect(set({ dueFrom: 'end', dueAfter: -1 })).rejects.toThrow(
+      violates('report_types_rule_check'),
+    );
+    await expect(set({ dueAfter: -2 })).rejects.toThrow(violates('report_types_rule_check'));
+    await expect(set({ payDay: 25, payAfter: -1, dueFrom: 'end' })).rejects.toThrow(
+      violates('report_types_rule_check'),
+    );
+    try {
+      await set({ dueAfter: -1, payDay: 25, payAfter: -1 });
+      const [row] = await t.app.db.select().from(reportTypes).where(eq(reportTypes.code, 'zon'));
+      expect(row).toMatchObject({ dueAfter: -1, payAfter: -1 });
+    } finally {
+      // Вернуть, как в refDB.json, и при падении: следующие проверки идут по исходным данным.
+      await seedPlatformDicts(t.admin.db, ref, { update: true });
+      await t.admin.db.delete(duesRecalcs);
+    }
   });
 
   it('--update не затирает значение, поправленное в Админке, и его связи', async () => {

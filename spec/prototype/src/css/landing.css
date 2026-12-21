@@ -654,3 +654,11 @@ body.demo-on .app{height:calc(100% - var(--demo-h,46px));margin-top:var(--demo-h
 @media (hover:hover){.lp-fcd{transition:transform .3s cubic-bezier(.2,.7,.2,1),box-shadow .3s,border-color .3s}.lp-fcd:hover{transform:translateY(-4px);box-shadow:var(--shadow-l);border-color:var(--border-strong)}}
 @media (max-width:1023px){.lp-fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:767px){.lp-fgrid{grid-template-columns:minmax(0,1fr);gap:12px}.lp-frest{padding-top:12px}.lp-fsc.lp-ico{height:92px}.lp-fbig{width:56px;height:56px}.lp-fbig .lp-fi{width:32px;height:32px}.lp-fcd h3{font-size:16px}}
+
+/* Доработки 20.12.2026, П9: значки новых возможностей (сайт, обращения, дашборды, вложенные папки) */
+.lp-fi .f15-a,.lp-fi .f15-b{transform-origin:50% 50%}.lp-fi .f16-d{transform-origin:50% 50%}.lp-fi .f18-s{transform-origin:50% 100%}
+.lp-anim .fx .f15-a{animation:lp-f8 .45s cubic-bezier(.3,1.5,.5,1) .15s backwards}.lp-anim .fx .f15-b{animation:lp-f8 .45s cubic-bezier(.3,1.5,.5,1) .4s backwards}
+.lp-anim .fx .f16-d{animation:lp-f8 .45s cubic-bezier(.3,1.5,.5,1) .5s backwards}
+.lp-anim .fx .f18-s{animation:lp-f10 1s cubic-bezier(.3,.6,.3,1)}
+.lp-fi .f19-d{transform-origin:50% 50%}.lp-fi .f19-k{stroke-dasharray:1;stroke-dashoffset:0}
+.lp-anim .fx .f19-d{animation:lp-f8 .45s cubic-bezier(.3,1.5,.5,1) calc(.15s + var(--i)*.18s) backwards}

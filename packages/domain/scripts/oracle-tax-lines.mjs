@@ -92,7 +92,9 @@ vm.runInContext(
   const CPM = { 1: {} };
   let CUR = null;
   const assignOfT = () => CUR;
-  ${pick(LINES, /^(const EN_IDS|const isEnT|const enRow|const RT_PCT|const pctNum|const rtSegs|const rtIso|const lineTax)\b/)}
+  ${pick(LINES, /^(const EN_IDS|const isEnT|const enRow|const RT_PCT|const pctNum|const rtSegs|const rtIso|const rtPers|const rtPairTxt|const lineTax)\b/)}
+  ${block(LINES, 'rtPerOf')}
+  ${block(LINES, 'rtEff')}
   ${block(LINES, 'rtVars')}
   ${block(LINES, 'rtByDate')}
   ${block(LINES, 'rtParts')}
@@ -113,6 +115,8 @@ const fixture = {
     rate: x.rate,
     rateCashless: x.rateCashless ?? '',
     rateCash: x.rateCash ?? '',
+    // «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213).
+    periods: x.periods ?? [],
   })),
   types: Object.fromEntries(types.map((t) => [t.id, { rateAdditions: t.rateAdd ?? [] }])),
   cases: cases.map((c, i) => ({

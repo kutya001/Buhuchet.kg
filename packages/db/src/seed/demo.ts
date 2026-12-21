@@ -114,6 +114,8 @@ const DemoFile = z.object({
     address: z.string().optional(),
     phone: Phone,
     head: z.string().optional(),
+    /** «Электронная почта» (доработки 20.12.2026, сайт П1; прототип v212 `ORG.email`). */
+    email: z.string().optional(),
     /** «На платформе с» — дата подключения организации. */
     created: z.iso.date().optional(),
     slug: z.string(),
@@ -196,6 +198,7 @@ export async function seedDemoOrganization(
     address: org.address ?? null,
     phone: org.phone ? `+${org.phone.digits}` : null,
     head: org.head ?? null,
+    email: org.email ?? null,
   };
   const created = await db
     .insert(organizations)
@@ -222,6 +225,7 @@ export async function seedDemoOrganization(
         address: sql`coalesce(${organizations.address}, ${profile.address})`,
         phone: sql`coalesce(${organizations.phone}, ${profile.phone})`,
         head: sql`coalesce(${organizations.head}, ${profile.head})`,
+        email: sql`coalesce(${organizations.email}, ${profile.email})`,
       })
       .where(eq(organizations.id, orgId));
   }

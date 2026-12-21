@@ -1,7 +1,7 @@
-import { loadUiTexts, orgIds, syncServiceStatuses, withOrgContext } from '@buhuchet/db';
-import { bishkekDate, DEFAULT_UI_LANGUAGE } from '@buhuchet/domain';
+import { orgIds, syncServiceStatuses, withOrgContext } from '@buhuchet/db';
+import { bishkekDate } from '@buhuchet/domain';
 import type { Job } from '../../deps';
-import { DEFAULT_TEXTS } from '../l10n/texts';
+import { serverTexts } from '../l10n/texts';
 import { serviceTextsOf } from './service';
 
 /**
@@ -16,12 +16,10 @@ export const syncServiceStatusesJob: Job = {
   lookbackMinutes: 6 * 60,
   async run(ctx) {
     const today = bishkekDate(ctx.clock.now());
-    // Причины — словами словаря, как у методов API (с правками «Локализации»).
-    const dict: Record<string, string> = {
-      ...DEFAULT_TEXTS,
-      ...(await loadUiTexts(ctx.db, DEFAULT_UI_LANGUAGE)),
-    };
-    const texts = serviceTextsOf((key) => dict[key] ?? key);
+    // Причины — словами словаря, как у методов API (с правками «Локализации»): общий словарь в памяти,
+    // а не новое чтение всех текстов из базы (около 1,2 МБ) на каждый запуск (трафик базы стенда,
+    // 20.12.2026, № 154).
+    const texts = serviceTextsOf(await serverTexts(ctx));
     const failed: string[] = [];
     // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
     let firstError: unknown;

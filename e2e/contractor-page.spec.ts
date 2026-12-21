@@ -2,8 +2,9 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { search } from './admin';
 import {
   botMessages,
-  DEMO_PASSWORD,
   defaultResponsible,
+  DEMO_PASSWORD,
+  fileInfo,
   hire,
   linkTelegram,
   openCardFold,
@@ -14,6 +15,7 @@ import {
   uniqueLogin,
 } from './helpers';
 import { orgWithTypes } from './orgs';
+import { lastWorkingDay } from './reports';
 import {
   clearCookiesButWelcome,
   closeDone,
@@ -300,14 +302,6 @@ const BAKAI = 'БНК-02';
 /** Дата по Бишкеку со сдвигом в днях. */
 const bishkek = (shift = 0) =>
   new Date(Date.now() + 6 * 3600_000 + shift * 86_400_000).toISOString().slice(0, 10);
-
-/** Ближайший прошедший будний день: срок на выходном сервер сразу переносит на рабочий. */
-function lastWorkday(): string {
-  for (let i = 1; ; i++) {
-    const day = new Date(`${bishkek(-i)}T00:00:00Z`).getUTCDay();
-    if (day !== 0 && day !== 6) return bishkek(-i);
-  }
-}
 
 /** Своя организация теста: функции страницы, счёт организации и кошелёк владельца. */
 async function pageOrg(api: APIRequestContext, baseURL: string | undefined) {
@@ -670,7 +664,7 @@ test.describe('Этап 2: страница контрагента по ссыл
       contractorId: cp.id,
       reportTypeCode: 't1m',
       month: prev.toISOString().slice(0, 10),
-      due: lastWorkday(),
+      due: await lastWorkingDay(request),
     });
     await page.reload();
     await pageReady(page);
@@ -1170,6 +1164,7 @@ test.describe('Доработки 14.11, блок 6: страница контр
     await expect(sentWin.locator('[data-sent-window-accept-file]')).toHaveText(
       text(texts, 'files.sent.accept_only'),
     );
+    await fileInfo(sentWin);
     await sentWin.locator('[data-sent-window-accept]').click();
     const money = page.getByRole('dialog', { name: text(texts, 'money.in.title') });
     await expect(money.locator('[data-receipt-total]')).toHaveValue(som('4 670,50'));
@@ -1217,6 +1212,7 @@ test.describe('Доработки 14.11, блок 6: страница контр
     expect((await refound).status()).toBe(200);
     // Снова «Принять» — то же окно с чеком.
     await line.getByText(fileName, { exact: true }).click();
+    await fileInfo(page.getByRole('dialog', { name: fileName }));
     await page.getByRole('dialog', { name: fileName }).locator('[data-sent-window-accept]').click();
     await expect(money.locator('[data-sent-receipt]')).toContainText(fileName);
     const saved = page.waitForResponse(
@@ -1378,6 +1374,7 @@ test.describe('Доработки 14.11, блок 6: страница контр
     const onlyLine = grid.locator('[data-id]').filter({ hasText: onlyName });
     await expect(onlyLine).toContainText(text(texts, 'files.sent.st.new'));
     await onlyLine.getByText(onlyName, { exact: true }).click();
+    await fileInfo(page.getByRole('dialog', { name: onlyName }));
     const onlyTaken = acceptCall();
     await page
       .getByRole('dialog', { name: onlyName })
@@ -1395,6 +1392,7 @@ test.describe('Доработки 14.11, блок 6: страница контр
     const line = grid.locator('[data-id]').filter({ hasText: fileName });
     await expect(line).toContainText(text(texts, 'files.sent.st.new'));
     await line.getByText(fileName, { exact: true }).click();
+    await fileInfo(page.getByRole('dialog', { name: fileName }));
     await page.getByRole('dialog', { name: fileName }).locator('[data-sent-window-accept]').click();
     const chip = money.locator('[data-sent-receipt]');
     await expect(chip).toContainText(fileName);

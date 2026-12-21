@@ -103,7 +103,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Справочник
       ['PUT', `${P}/types/nds`, { name: 'Взлом', shortName: 'Взлом', act: 'sub', version: 1 }],
       ['POST', `${P}/types/nds/active`, { active: false, version: 1 }],
       ['DELETE', `${P}/types/nds?version=1`, undefined],
-      ['POST', `${P}/calendar`, { date: '2027-01-04', type: 'off', name: 'Взлом' }],
+      ['POST', `${P}/calendar`, { date: '2027-01-11', type: 'off', name: 'Взлом' }],
       ['DELETE', `${P}/calendar/2026-03-20?version=1`, undefined],
       ['POST', `${P}/calendar/copy`, undefined],
       [
@@ -475,6 +475,19 @@ describe.skipIf(!databaseAvailable())('Админка → «Справочник
       [{ authorityCode: 'ОРГ-99' }, 'invalid_link', 'authorityCode'],
       [{ notForEnRates: ['ЕНС-99'] }, 'invalid_en_rates', 'notForEnRates'],
       [{ kind: 'special' }, 'invalid_kind', 'kind'],
+      // Месяц −1 — только у срока «от начала периода» (доработки 20.12.2026, налоги, Д2).
+      [{ period: 'M', dueFrom: 'end', dueAfter: -1 }, 'invalid_due_after', 'dueAfter'],
+      [
+        {
+          period: 'Q',
+          act: 'both',
+          payments: [{ name: 'Плата', authority: 'ОРГ-01', kbk: '' }],
+          payDay: 25,
+          payAfter: -1,
+        },
+        'invalid_due_after',
+        'payAfter',
+      ],
     ];
     for (const [patch, code, field] of bad) {
       const res = await send('POST', `${P}/types`, { ...base, ...patch });
@@ -484,7 +497,12 @@ describe.skipIf(!databaseAvailable())('Админка → «Справочник
       ]);
     }
     // День срока вне 1–31, «M-го месяца» больше 6, график с днём 32 — схема.
-    for (const patch of [{ dueDay: 32 }, { dueAfter: 7 }, { paySchedule: [[3, 32]] }]) {
+    for (const patch of [
+      { dueDay: 32 },
+      { dueAfter: 7 },
+      { dueFrom: 'start', dueAfter: -2 },
+      { paySchedule: [[3, 32]] },
+    ]) {
       expect((await send('POST', `${P}/types`, { ...base, ...patch })).status).toBe(400);
     }
 
@@ -580,27 +598,27 @@ describe.skipIf(!databaseAvailable())('Админка → «Справочник
       code: 'calendar_date_year',
       details: { field: 'date', y: 2026, next: 2027 },
     });
-    const noName = await add({ date: '2027-01-04', type: 'off', name: ' ' });
+    const noName = await add({ date: '2027-01-11', type: 'off', name: ' ' });
     expect([noName.status, (await errorOf(noName)).code]).toEqual([400, 'validation_failed']);
-    const res = await add({ date: '2027-01-04', type: 'off', name: 'Перенос: Новый год' });
+    const res = await add({ date: '2027-01-11', type: 'off', name: 'Перенос: Новый год' });
     expect(res.status, await res.clone().text()).toBe(201);
     expect(AdminCalendarChanged.parse(await res.json())).toEqual({
       recalculated: 0,
       pending: false,
     });
-    const taken = await add({ date: '2027-01-04', type: 'off', name: 'Ещё раз' });
+    const taken = await add({ date: '2027-01-11', type: 'off', name: 'Ещё раз' });
     expect((await errorOf(taken)).code).toBe('calendar_date_taken');
 
     const after = AdminCalendarList.parse(await (await get(`${P}/calendar?size=all`)).json());
-    const day = after.items.find((x) => x.key === '2027-01-04')!;
+    const day = after.items.find((x) => x.key === '2027-01-11')!;
     expect(day).toMatchObject({ kind: 'transfer', everyYear: false });
     const fixed = await send('DELETE', `${P}/calendar/01-01?version=1`);
     expect([fixed.status, (await errorOf(fixed)).code]).toEqual([409, 'calendar_day_fixed']);
-    const stale = await send('DELETE', `${P}/calendar/2027-01-04?version=${day.version + 1}`);
+    const stale = await send('DELETE', `${P}/calendar/2027-01-11?version=${day.version + 1}`);
     expect(stale.status).toBe(409);
-    const del = await send('DELETE', `${P}/calendar/2027-01-04?version=${day.version}`);
+    const del = await send('DELETE', `${P}/calendar/2027-01-11?version=${day.version}`);
     expect(del.status).toBe(204);
-    expect((await send('DELETE', `${P}/calendar/2027-01-04?version=${day.version}`)).status).toBe(
+    expect((await send('DELETE', `${P}/calendar/2027-01-11?version=${day.version}`)).status).toBe(
       404,
     );
     expect((await send('DELETE', `${P}/calendar/not-a-day?version=1`)).status).toBe(400);
@@ -625,7 +643,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Справочник
       'delete',
       'create',
     ]);
-    expect(history.items[3]).toMatchObject({ code: '2027-01-04', label: 'Перенос: Новый год' });
+    expect(history.items[3]).toMatchObject({ code: '2027-01-11', label: 'Перенос: Новый год' });
   });
 
   it('«Налоги и ставки»: три таблицы только для просмотра, значения фильтра, Excel и пояснения', async () => {

@@ -1,9 +1,12 @@
 'use client';
 
 import {
+  bishkekDate,
   dueRuleText,
   payRuleText,
   paysText,
+  socfundCapAt,
+  socfundCaps,
   type GkedRule,
   type ReportPeriod,
 } from '@buhuchet/domain';
@@ -181,6 +184,8 @@ export const taxesOfType = (taxes: readonly Tax[], code: string) =>
 /** Строки ставок с тарифами по фондам (прототип tgTariffs). */
 function Tariffs({ tax }: { tax: Tax }) {
   const t = useT();
+  const today = bishkekDate(new Date());
+  const now = (r: Tax['guide']['tariffs'][number]) => socfundCapAt(r, today);
   return (
     <div className="flex flex-col gap-2">
       {tax.guide.tariffs.map((r, i) => (
@@ -215,14 +220,40 @@ function Tariffs({ tax }: { tax: Tax }) {
               ) : null}
             </div>
           ))}
-          {r.cap ? (
-            <div className="flex items-start gap-1.5 border-t border-dashed border-line pt-1.5 text-[13px]">
+          {/* Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 tgTariffs): все строки,
+              действующая сегодня отмечена «сейчас». */}
+          {r.caps.length ? (
+            <div
+              className="flex items-start gap-1.5 border-t border-dashed border-line pt-1.5 text-[13px]"
+              data-tg-cap=""
+            >
               <Icon name="alert" size="sm" className="mt-px" />
-              <span>
-                {t('dicts.tax.cap')} <b>{r.cap.amount}</b>
-                {r.cap.since ? ` ${t('dicts.tax.since', { date: r.cap.since })}` : ''}
-                {r.cap.note ? ` (${r.cap.note})` : ''}
-              </span>
+              <div className="flex grow flex-col gap-0.5">
+                <b>{t('dicts.tax.cap')}</b>
+                {socfundCaps(r).map((c, k) => {
+                  const on = c === now(r);
+                  return (
+                    <div
+                      key={k}
+                      data-tg-cap-row={on ? 'now' : ''}
+                      className={on ? 'font-semibold' : ''}
+                    >
+                      {c.since ? `${t('dicts.tax.cap_since', { date: c.since })} ` : ''}
+                      <b>{c.base}</b>
+                      {c.amount ? t('dicts.tax.cap_amount', { amount: c.amount }) : ''}
+                      {on ? (
+                        <>
+                          {' '}
+                          <Pill tone="ok" size="sm">
+                            {t('dicts.tax.cap_now')}
+                          </Pill>
+                        </>
+                      ) : null}
+                      {c.note ? <div className="text-faint">{c.note}</div> : null}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           ) : null}
           {r.law || r.verifyNote ? (

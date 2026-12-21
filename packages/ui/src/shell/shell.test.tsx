@@ -159,6 +159,18 @@ describe('SideNav — панель модулей на ПК', () => {
     );
     expect(foot).toContain('title="Выйти из аккаунта"');
     expect(foot).toContain(`<span class="${MINI}sr-only">Выйти из аккаунта</span>`);
+    // «Профиль» с фото профиля (доработки 20.12.2026, П6; прототип v214 `me-ava`) — фото 18 px вместо значка.
+    const me = renderToStaticMarkup(
+      <SideFootButton
+        icon="user"
+        photo={{ src: '/api/staff/1/photo?v=a', initials: 'СЭ' }}
+        label="Профиль"
+        onClick={() => {}}
+      />,
+    );
+    expect(me).toContain('<img src="/api/staff/1/photo?v=a"');
+    expect(me).toContain('h-[18px]');
+    expect(me).not.toContain('<svg');
   });
 
   it('(прототип v85) точка «Начните с Базы знаний» в свёрнутой панели — в углу значка', () => {
@@ -804,9 +816,21 @@ describe('телефон: нижняя панель и панель «Меню»
         onClick={() => {}}
       />,
     );
-    expect(html).toMatch(/<span aria-hidden="true" class="[^"]*rounded-full[^"]*">СЭ<\/span>/);
+    expect(html).toMatch(/<span aria-hidden="true"[^>]*class="[^"]*rounded-full[^"]*">СЭ<\/span>/);
     expect(html).not.toContain('<svg');
     expect(html).toContain('>Сыдыков Эркин</span>');
+    // Есть фото профиля (доработки 20.12.2026, П6) — фото вместо инициалов.
+    const withPhoto = renderToStaticMarkup(
+      <SheetAction
+        icon="user"
+        avatar="СЭ"
+        photo="/api/staff/1/photo?v=a"
+        label="Мой профиль"
+        onClick={() => {}}
+      />,
+    );
+    expect(withPhoto).toContain('<img src="/api/staff/1/photo?v=a"');
+    expect(withPhoto).not.toContain('>СЭ<');
   });
 
   it('выдвижная панель: закрытая — за краем экрана и невидима, открытая — окно с ручкой', () => {

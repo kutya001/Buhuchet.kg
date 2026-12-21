@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { search } from './admin';
-import { cardTab, DEMO_PASSWORD, signIn } from './helpers';
+import { cardTab, closeFileViewer, DEMO_PASSWORD, signIn } from './helpers';
 import { newContractor } from './reports';
 import { tinyPdf } from './view-files';
 
@@ -267,8 +267,8 @@ test.describe('Доработки 08.12.2026: файл с Google Диска', ()
     await row.getByText(name, { exact: true }).click();
     const card = page.getByRole('dialog', { name });
     await expect(card.locator('[data-file-window-kind]')).toContainText('С Google Диска');
-    await card.getByRole('button', { name: 'Готово' }).click();
-    await expect(card).toBeHidden();
+    // На телефоне «Готово» — в панели «Сведения», окно закрывает «Закрыть» (доработки 20.12.2026, П8).
+    await closeFileViewer(card);
   });
 
   test('(П6) страница конфиденциальности открыта без входа, ссылка — в подвале лендинга', async ({

@@ -1,10 +1,12 @@
 'use client';
 
 import {
+  bishkekDate,
   formatDateRu,
   ORG_DICT_COLUMNS,
   ORG_DICT_NATURAL_ORDER,
   requestFormOf,
+  singleTaxRateOn,
   type ListSort,
   type OrgDictWindowId,
   type UiTextKey,
@@ -261,7 +263,11 @@ function useValueView(tile: DictTile) {
           const x = rates.find((r) => r.code === code);
           return x
             ? {
-                title: t('dicts.value.en_title', { code: x.code, rate: x.rate }),
+                // Ставка, действующая сегодня (Д1 п. 3; прототип v213 enRateViewDlg: rtRateTxt(x, TODAY)).
+                title: t('dicts.value.en_title', {
+                  code: x.code,
+                  rate: singleTaxRateOn(x, bishkekDate(new Date()), t),
+                }),
                 sub: x.activity,
                 body: <SingleTaxRateGuide x={x} rates={rates} />,
               }

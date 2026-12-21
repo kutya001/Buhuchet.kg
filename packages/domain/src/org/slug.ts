@@ -92,6 +92,47 @@ export const RESERVED_SLUGS: readonly string[] = [
   // Страница конфиденциальности про Google Диск buhuchet.kg/privacy (доработки 08.12.2026, П6).
   // ОТКЛОНЕНИЕ: docs/deviations.md#О-172
   'privacy',
+  // Названия государственных органов и банков (доработки 20.12.2026, сайт П1; прототип v212 `SLUG_BUSY`):
+  // организация не выдаст свой сайт за чужой. Адрес, который уже стоит у организации, не меняется
+  // (`slugProblem` с `current`).
+  'gns',
+  'sti',
+  'salyk',
+  'nalog',
+  'socfond',
+  'sf',
+  'nbkr',
+  'nbr',
+  'minjust',
+  'minfin',
+  'mvd',
+  'gkns',
+  'gov',
+  'tunduk',
+  'kazna',
+  'customs',
+  'bazhy',
+  'stat',
+  'nsk',
+  'cbd',
+  'bank',
+  'mbank',
+  'optima',
+  'kicb',
+  'rsk',
+  'demir',
+  'demirbank',
+  'bakai',
+  'aiyl',
+  'aiylbank',
+  'kompanion',
+  'elcart',
+  'finca',
+  'dos-kredobank',
+  'keremet',
+  'halyk',
+  'eldik',
+  'kyrgyzpost',
 ];
 
 /**
@@ -123,8 +164,12 @@ export const SLUG_MESSAGES: Record<SlugProblem | 'slug_taken', string> = {
   slug_taken: 'Такой адрес уже занят другой организацией',
 };
 
-/** Проверка адреса страницы в том же порядке, что в прототипе: формат, затем занятые слова. */
-export function slugProblem(slug: string): SlugProblem | null {
+/**
+ * Проверка адреса страницы в том же порядке, что в прототипе: формат, затем занятые слова. `current` —
+ * адрес, который уже стоит у организации: его сохранение не отказывает, даже если слово стало занятым
+ * позже (доработки 20.12.2026, сайт П1: «адреса уже работающих организаций не меняются»).
+ */
+export function slugProblem(slug: string, current?: string | null): SlugProblem | null {
   if (!isValidSlug(slug)) return 'slug_invalid';
-  return RESERVED_SLUGS.includes(slug) ? 'slug_reserved' : null;
+  return RESERVED_SLUGS.includes(slug) && slug !== current ? 'slug_reserved' : null;
 }

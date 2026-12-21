@@ -23,6 +23,7 @@ import {
   subscriptionReminder,
 } from '@buhuchet/domain';
 import type { Job, JobContext } from '../deps';
+import { DIGEST_AT_DEFAULT, dueOrgIds } from './due-orgs';
 import {
   notifyStorageCheck,
   notifySubOwners,
@@ -39,17 +40,21 @@ import {
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#Т-24
 
-/** Одна организация упала — остальные идут дальше, запуск в конце отмечается сбоем. */
+/**
+ * Одна организация упала — остальные идут дальше, запуск в конце отмечается сбоем. `ids` — уже
+ * отобранные организации (`dueOrgIds`); без них — все.
+ */
 async function eachOrg(
   ctx: JobContext,
   job: string,
   fn: (orgId: string) => Promise<number>,
+  ids?: string[],
 ): Promise<number> {
   const failed: string[] = [];
   // Первая причина — в `cause` итоговой ошибки: по ней запуск отличает сбой базы (П3, 19.12.2026).
   let firstError: unknown;
   let done = 0;
-  for (const orgId of await orgIds(ctx.db)) {
+  for (const orgId of ids ?? (await orgIds(ctx.db))) {
     try {
       done += await fn(orgId);
     } catch (err) {
@@ -76,45 +81,55 @@ export function subsRemindersJob(baseUrl: string): Job {
     cron: '*/5 * * * *',
     lookbackMinutes: 60,
     async run(ctx, slot) {
+      // Только тем, чей час напоминаний пришёлся на этот запуск, — как строки дня колокольчика (аудит
+      // 06.12.2026, Н-51); внутри транзакции час проверяется ещё раз. Шаблоны и словарь — только когда
+      // есть кому напоминать: новый экземпляр функции читает словарь из базы целиком (около 1,2 МБ), а
+      // запуск идёт каждые 5 минут (трафик базы стенда, 20.12.2026, № 154).
+      const due = await dueOrgIds(ctx, (o) => !!cpNoticeDay(o.digestAt ?? DIGEST_AT_DEFAULT, slot));
+      if (!due.length) return 0;
       const nc = await subNoticeContext(ctx, baseUrl);
       const settings = await subscriptionNoticeSettings(ctx.db);
-      return eachOrg(ctx, 'subs.reminders', (orgId) =>
-        withOrgContext(ctx.db, { orgId, kind: 'job' }, async (tx) => {
-          const day = cpNoticeDay(await bellDigestTime(tx), slot);
-          if (!day) return 0;
-          const usage = await orgUsage(tx, day, { bytes: false });
-          if (!usage || usage.demo || !usage.paidUntil) return 0;
-          const reminder = subscriptionReminder({
-            paidUntil: usage.paidUntil,
-            pending: usage.status === 'pending',
-            today: day,
-            remindDays: settings.remindDays,
-          });
-          const terms = reminder && (await orgSubscriptionTerms(tx));
-          if (!reminder || !terms) return 0;
-          const renew = subscriptionCalc({
-            kind: 'renew',
-            prices: settings.prices,
-            plan: terms.plan,
-            sub: terms.sub,
-            seats: terms.sub.seats,
-            extraGb: terms.sub.extraGb,
-            startMode: 'now',
-            today: day,
-          }).total;
-          const org = (await contextOrgName(tx)) ?? '';
-          const paidUntil = usage.paidUntil;
-          const { added } = await notifySubOwners(
-            tx,
-            nc,
-            orgId,
-            reminder.event === 'soon'
-              ? { event: 'soon', org, paidUntil, days: reminder.days, renew }
-              : { event: 'over', org, paidUntil, renew },
-            `sub_remind:${day}`,
-          );
-          return added ? 1 : 0;
-        }),
+      return eachOrg(
+        ctx,
+        'subs.reminders',
+        (orgId) =>
+          withOrgContext(ctx.db, { orgId, kind: 'job' }, async (tx) => {
+            const day = cpNoticeDay(await bellDigestTime(tx), slot);
+            if (!day) return 0;
+            const usage = await orgUsage(tx, day, { bytes: false });
+            if (!usage || usage.demo || !usage.paidUntil) return 0;
+            const reminder = subscriptionReminder({
+              paidUntil: usage.paidUntil,
+              pending: usage.status === 'pending',
+              today: day,
+              remindDays: settings.remindDays,
+            });
+            const terms = reminder && (await orgSubscriptionTerms(tx));
+            if (!reminder || !terms) return 0;
+            const renew = subscriptionCalc({
+              kind: 'renew',
+              prices: settings.prices,
+              plan: terms.plan,
+              sub: terms.sub,
+              seats: terms.sub.seats,
+              extraGb: terms.sub.extraGb,
+              startMode: 'now',
+              today: day,
+            }).total;
+            const org = (await contextOrgName(tx)) ?? '';
+            const paidUntil = usage.paidUntil;
+            const { added } = await notifySubOwners(
+              tx,
+              nc,
+              orgId,
+              reminder.event === 'soon'
+                ? { event: 'soon', org, paidUntil, days: reminder.days, renew }
+                : { event: 'over', org, paidUntil, renew },
+              `sub_remind:${day}`,
+            );
+            return added ? 1 : 0;
+          }),
+        due,
       );
     },
   };

@@ -6,8 +6,20 @@ import {
   FILE_MAIN_FOLDERS,
   fileFolderKey,
   fileMainFolder,
+  folderChain,
+  folderDescendants,
+  folderFlat,
+  folderFreeName,
+  folderHeight,
+  folderIcon,
+  folderLevel,
   folderNameProblem,
+  folderPath,
+  folderSiblingNames,
+  folderTotal,
+  folderWhereProblem,
   isFileMainFolder,
+  type FolderNode,
 } from './folders';
 
 const MAINS = [
@@ -92,5 +104,107 @@ describe('название своей папки (прототип `fdNameErr`)'
       'folders_max',
     );
     expect(folderNameProblem('Ещё', { others: many, mains: MAINS, creating: false })).toBeNull();
+  });
+});
+
+describe('дерево своих папок (доработки 20.12.2026, мини П1–П2; прототип v214)', () => {
+  // Договоры › 2026 › Январь › Акты › Сверки (5 уровней), Архив, Счета › 2026
+  const tree: FolderNode[] = [
+    { id: 'd', name: 'Договоры', parentId: null },
+    { id: 'd26', name: '2026', parentId: 'd' },
+    { id: 'jan', name: 'Январь', parentId: 'd26' },
+    { id: 'act', name: 'Акты', parentId: 'jan' },
+    { id: 'sv', name: 'Сверки', parentId: 'act' },
+    { id: 'arch', name: 'Архив', parentId: null },
+    { id: 's', name: 'Счета', parentId: null },
+    { id: 's26', name: '2026', parentId: 's' },
+    { id: 'lost', name: 'Потерянная', parentId: 'нет-такой' },
+  ];
+
+  it('путь, уровень, вложенные и высота', () => {
+    expect(folderPath(tree, 'act')).toBe('Договоры / 2026 / Январь / Акты');
+    expect(folderPath(tree, 'act', ' › ')).toBe('Договоры › 2026 › Январь › Акты');
+    expect(folderLevel(tree, 'd')).toBe(1);
+    expect(folderLevel(tree, 'sv')).toBe(5);
+    expect(folderDescendants(tree, 'd26').sort()).toEqual(['act', 'jan', 'sv']);
+    expect(folderHeight(tree, 'd')).toBe(5);
+    expect(folderHeight(tree, 'arch')).toBe(1);
+    // Родителя нет — верхний уровень.
+    expect(folderLevel(tree, 'lost')).toBe(1);
+    expect(folderChain(tree, 'lost').map((f) => f.id)).toEqual(['lost']);
+    expect(folderSiblingNames(tree, null).sort()).toEqual([
+      'Архив',
+      'Договоры',
+      'Потерянная',
+      'Счета',
+    ]);
+    expect(folderSiblingNames(tree, 'd', 'd26')).toEqual([]);
+  });
+
+  it('куда можно положить: не в себя и не в свою подпапку, не глубже 5 уровней', () => {
+    expect(folderWhereProblem(tree, 'd', null)).toBeNull();
+    expect(folderWhereProblem(tree, 'd', 'd')).toBe('folder_move_self');
+    expect(folderWhereProblem(tree, 'd', 'jan')).toBe('folder_move_self');
+    // Новая папка в «Сверки» (5-й уровень) — шестой уровень.
+    expect(folderWhereProblem(tree, null, 'sv')).toBe('folder_depth');
+    expect(folderWhereProblem(tree, null, 'act')).toBeNull();
+    // «Счета» (высота 2) в «Январь» (уровень 3) — 5 уровней, можно; в «Акты» (4) — шесть, нельзя.
+    expect(folderWhereProblem(tree, 's', 'jan')).toBeNull();
+    expect(folderWhereProblem(tree, 's', 'act')).toBe('folder_depth');
+    expect(folderWhereProblem(tree, 's', 'нет')).toBe('folder_not_found');
+  });
+
+  it('название — без повторов внутри папки; основные папки — только на верхнем уровне', () => {
+    const here = {
+      others: folderSiblingNames(tree, 'd'),
+      mains: MAINS,
+      creating: true,
+      top: false,
+      total: 9,
+    };
+    expect(folderNameProblem('2026', here)).toBe('folder_name_taken_here');
+    expect(folderNameProblem('Отчёты', here)).toBeNull();
+    expect(folderNameProblem('Архив', here)).toBeNull();
+    const top = {
+      others: folderSiblingNames(tree, null),
+      mains: MAINS,
+      creating: true,
+      top: true,
+      total: 9,
+    };
+    expect(folderNameProblem('архив', top)).toBe('folder_name_taken');
+    expect(folderNameProblem('Отчёты', top)).toBe('folder_name_taken');
+    // Предел 50 — по всем папкам организации, а не по папкам в этой.
+    expect(folderNameProblem('Новая', { ...here, total: 50 })).toBe('folders_max');
+  });
+
+  it('свободное название при подъёме на уровень выше и значок', () => {
+    expect(folderFreeName('Архив', ['Договоры'])).toBe('Архив');
+    expect(folderFreeName('Архив', ['архив'])).toBe('Архив (2)');
+    expect(folderFreeName('Архив', ['Архив', 'Архив (2)'])).toBe('Архив (3)');
+    expect(folderFreeName('я'.repeat(60), ['я'.repeat(60)])).toBe(`${'я'.repeat(55)} (2)`);
+    expect(folderIcon('star')).toBe('star');
+    expect(folderIcon(null)).toBe('folder');
+    expect(folderIcon('rocket')).toBe('folder');
+  });
+
+  it('дерево одним списком с уровнем и число файлов вместе с вложенными', () => {
+    expect(folderFlat(tree).map((x) => `${x.level}:${x.folder.id}`)).toEqual([
+      '0:d',
+      '1:d26',
+      '2:jan',
+      '3:act',
+      '4:sv',
+      '0:arch',
+      '0:s',
+      '1:s26',
+      // Родителя нет — папка на верхнем уровне, как в прототипе.
+      '0:lost',
+    ]);
+    const counts = { 'f:d': 1, 'f:jan': 2, 'f:sv': 4, 'f:s26': 8, rep: 16 };
+    expect(folderTotal(tree, counts, 'd')).toBe(7);
+    expect(folderTotal(tree, counts, 'act')).toBe(4);
+    expect(folderTotal(tree, counts, 'arch')).toBe(0);
+    expect(folderTotal(tree, counts, 's')).toBe(8);
   });
 });

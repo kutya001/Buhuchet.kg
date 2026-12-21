@@ -127,11 +127,11 @@ describe.skipIf(!databaseAvailable())(
       expect(await add('2027-01-01', 'off', 'Перенос')).toMatchObject({
         problems: [{ field: 'date', code: 'date_taken' }],
       });
-      expect(await add('2027-01-04', 'off', ' ')).toMatchObject({
+      expect(await add('2027-01-11', 'off', ' ')).toMatchObject({
         problems: [{ field: 'name', code: 'name_required' }],
       });
 
-      expect(await add('2027-01-04', 'off', 'Перенос: Новый год')).toEqual({ ok: true });
+      expect(await add('2027-01-11', 'off', 'Перенос: Новый год')).toEqual({ ok: true });
       expect(await add('2027-02-27', 'workday', 'не нужно')).toEqual({ ok: true });
       const rows = await db.admin.db
         .select({
@@ -140,13 +140,13 @@ describe.skipIf(!databaseAvailable())(
           name: productionCalendar.name,
         })
         .from(productionCalendar)
-        .where(sql`${productionCalendar.day} in ('2027-01-04', '2027-02-27')`)
+        .where(sql`${productionCalendar.day} in ('2027-01-11', '2027-02-27')`)
         .orderBy(productionCalendar.day);
       expect(rows).toEqual([
-        { day: '2027-01-04', kind: 'transfer', name: 'Перенос: Новый год' },
+        { day: '2027-01-11', kind: 'transfer', name: 'Перенос: Новый год' },
         { day: '2027-02-27', kind: 'workday', name: '' },
       ]);
-      expect(await add('2027-01-04', 'off', 'Ещё раз')).toMatchObject({
+      expect(await add('2027-01-11', 'off', 'Ещё раз')).toMatchObject({
         problems: [{ field: 'date', code: 'date_taken' }],
       });
       const history = await asAdmin((tx) => adminDictHistory(tx, 'forms', 12));
@@ -154,7 +154,7 @@ describe.skipIf(!databaseAvailable())(
       expect(history.items.some((h) => h.code.startsWith('2027'))).toBe(false);
       const [created] = await asAdmin((tx) =>
         tx.execute<{ action: string; changes: unknown }>(
-          sql`select action, changes from platform_audit_log where entity_id = 'calendar:2027-01-04'`,
+          sql`select action, changes from platform_audit_log where entity_id = 'calendar:2027-01-11'`,
         ),
       );
       expect(created).toEqual({
@@ -181,19 +181,19 @@ describe.skipIf(!databaseAvailable())(
       );
       expect(kept?.deleted).toBe(false);
 
-      const transfer = page.rows.find((x) => x.key === '2027-01-04')!;
+      const transfer = page.rows.find((x) => x.key === '2027-01-11')!;
       expect(
-        await asAdmin((tx) => adminCalendarDelete(tx, '2027-01-04', transfer.version + 1)),
+        await asAdmin((tx) => adminCalendarDelete(tx, '2027-01-11', transfer.version + 1)),
       ).toEqual({ ok: false, reason: 'changed', version: transfer.version });
       expect(
-        await asAdmin((tx) => adminCalendarDelete(tx, '2027-01-04', transfer.version)),
+        await asAdmin((tx) => adminCalendarDelete(tx, '2027-01-11', transfer.version)),
       ).toEqual({ ok: true });
       expect(
-        await asAdmin((tx) => adminCalendarDelete(tx, '2027-01-04', transfer.version)),
+        await asAdmin((tx) => adminCalendarDelete(tx, '2027-01-11', transfer.version)),
       ).toEqual({ ok: false, reason: 'not_found' });
       const [deleted] = await asAdmin((tx) =>
         tx.execute<{ action: string }>(
-          sql`select action from platform_audit_log where entity_id = 'calendar:2027-01-04' order by at desc, id desc limit 1`,
+          sql`select action from platform_audit_log where entity_id = 'calendar:2027-01-11' order by at desc, id desc limit 1`,
         ),
       );
       expect(deleted?.action).toBe('delete');
@@ -201,9 +201,9 @@ describe.skipIf(!databaseAvailable())(
       const history = await asAdmin((tx) => adminCalendarHistory(tx, 12));
       expect(history.total).toBe(3);
       expect(history.items.map((h) => [h.action, h.code, h.label])).toEqual([
-        ['delete', '2027-01-04', 'Перенос: Новый год'],
+        ['delete', '2027-01-11', 'Перенос: Новый год'],
         ['create', '2027-02-27', ''],
-        ['create', '2027-01-04', 'Перенос: Новый год'],
+        ['create', '2027-01-11', 'Перенос: Новый год'],
       ]);
       // Не администратору записи истории не видны (политика platform_audit_log).
       expect((await asOwner((tx) => adminCalendarHistory(tx, 12))).total).toBe(0);

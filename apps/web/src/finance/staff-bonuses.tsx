@@ -45,6 +45,7 @@ import { useGridLabels } from '../lists/grid-labels';
 import { useModuleStats } from '../lists/stats';
 import { useListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
+import { usePhotoAsk } from '../profile/profile-photo';
 import { useNewRole } from '../roles/new-role';
 import { useShell } from '../shell/context';
 import { useStaffActions } from '../staff/staff-actions';
@@ -90,11 +91,18 @@ const Faint = ({ children, title }: { children: ReactNode; title?: string }) => 
 function StaffTabAdd() {
   const staff = useStaffActions();
   const newRole = useNewRole();
-  useStaffAddRequest({ employee: staff.newEmployee, role: newRole.open });
+  // «Попросить дополнить профиль» из «+ Добавить» на любой вкладке модуля (доработки 20.12.2026, П6).
+  const photoAsk = usePhotoAsk(false);
+  useStaffAddRequest({
+    employee: staff.newEmployee,
+    role: newRole.open,
+    photoAsk: photoAsk.start,
+  });
   return (
     <>
       {staff.dialogs}
       {newRole.dialog}
+      {photoAsk.dialog}
     </>
   );
 }

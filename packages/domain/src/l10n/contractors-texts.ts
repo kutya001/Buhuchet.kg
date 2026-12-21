@@ -217,8 +217,13 @@ export const CONTRACTORS_TEXTS = {
   'cp.socfund.cap.base': { ru: 'база не выше {base} в месяц на работника', section: S },
   'cp.socfund.cap.amount': { ru: 'взносы не больше {amount} в месяц на работника', section: S },
   'cp.socfund.cap.since': { ru: 'с {since}', section: S },
+  'cp.socfund.cap.next': { ru: '; с {since} — {base}', section: S },
   'cp.socfund.cap_hint': {
     ru: 'Взносы не начисляются на часть зарплаты выше предельной базы ({cap})',
+    section: S,
+  },
+  'cp.socfund.cap_hint_period': {
+    ru: 'Взносы не начисляются на часть зарплаты выше предельной базы ({cap}) — предел периода отчёта',
     section: S,
   },
   'cp.socfund.type_note.none': {

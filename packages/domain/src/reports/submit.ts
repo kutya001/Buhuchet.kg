@@ -135,6 +135,22 @@ export function reportRateLines(
 }
 
 /**
+ * Ставки периода в справочнике изменены («Ставки по датам», доработки 20.12.2026, налоги, Д1 п. 3; прототип v213
+ * linesFld `chg`): у несданного отчёта осталась прежняя строка по ставке со значениями — пометка «проверьте сумму»
+ * над строками. Новые строки пустые, сумма к уплате прежняя.
+ */
+export function reportRatesChanged(
+  status: ReportStatus,
+  defs: readonly Pick<ReportLineDef, 'kind' | 'key' | 'old'>[],
+  lines: readonly Pick<ReportLine, 'key'>[],
+): boolean {
+  return (
+    OPEN_REPORT_STATUSES.has(status) &&
+    defs.some((d) => d.kind === 'rate' && d.old && lines.some((l) => l.key === d.key))
+  );
+}
+
+/**
  * Строки по платежам «Что уплачивается» (прототип partsFld): у вида с уплатой и несколькими платежами
  * (Соцфонд — «Подоходный налог» и «Страховые взносы») — сумма по каждому, итог — их сумма.
  */

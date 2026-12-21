@@ -14,7 +14,15 @@ import {
   type BulkResult,
   type Tx,
 } from '@buhuchet/db';
-import { RecordChangedError, RecordNotFoundError } from '@buhuchet/domain';
+import {
+  enRatePeriodDraft,
+  enRatePeriodsOut,
+  enRatePeriodsProblem,
+  formatText,
+  RecordChangedError,
+  RecordNotFoundError,
+  type Translate,
+} from '@buhuchet/domain';
 import {
   AdminBulkActive,
   AdminBulkDue,
@@ -30,12 +38,14 @@ import {
   AdminMarkGns,
   AdminValueDictParam,
   ApiError,
+  type EnRatePeriod,
 } from '@buhuchet/shared';
 import type { Context } from 'hono';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail, versionedSaveResponses } from '../../errors';
 import { requirePlatformAdmin } from '../../middleware/access';
+import { serverTexts } from '../l10n/texts';
 import { saveProblem } from './admin';
 import { duesPreviewResponses, previewEdit, queued, recalcQueued } from './admin-dues';
 
@@ -177,6 +187,7 @@ const enRateBody = (x: AdminEnRateRecord): AdminEnRate => ({
   explanation: x.explanation,
   article: x.article,
   gked: x.gked,
+  periods: x.periods,
   version: x.version,
 });
 
@@ -215,21 +226,39 @@ export const saveEnRateGkedRoute = createRoute({
   },
   responses: {
     200: { description: 'Сохранено', content: json(AdminEnRate) },
-    400: { description: 'Кодов нет в справочнике ГКЭД', content: error },
+    400: {
+      description:
+        'Кодов нет в справочнике ГКЭД (`gked_unknown`) или «Ставки по датам» не прошли проверку (`en_periods`)',
+      content: error,
+    },
     ...denied,
     ...versionedSaveResponses,
   },
 });
 
-/** «Сохранить» в окне ставки (прототип enRateDlg): ставка подбирается по основному ГКЭД. */
+/**
+ * «Сохранить» в окне ставки (прототип v213 enRateDlg): ставка подбирается по основному ГКЭД; «Ставки по датам»
+ * (Д1 п. 3) — те же проверки, что у окна (`enRatePeriodsProblem`): ошибка — 400 под блоком.
+ */
 export function saveEnRateGkedHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof saveEnRateGkedRoute, AppEnv> {
   return async (c) => {
     const { code } = c.req.valid('param');
-    const { gked, version } = c.req.valid('json');
+    const { gked, periods: sent, version } = c.req.valid('json');
+    // Хранится то, что проверено: черновики окна и обратно (`enRatePeriodsOut`) — у варианта ставка или пара,
+    // у одной ставки на весь период вариантов нет, к числу дописан « %».
+    let periods: EnRatePeriod[] | undefined;
+    if (sent) {
+      const drafts = sent.map(enRatePeriodDraft);
+      const texts = await serverTexts(deps);
+      const t: Translate = (key, params) => formatText(texts(key), params);
+      const problem = enRatePeriodsProblem(drafts, t);
+      if (problem) return apiFail(400, 'en_periods', problem, { field: 'periods' });
+      periods = enRatePeriodsOut(drafts);
+    }
     const record = await adminTx(deps, c, async (tx) => {
-      const saved = await adminEnRateGked(tx, code, gked, version);
+      const saved = await adminEnRateGked(tx, code, gked, version, periods);
       if (saved.ok) return saved.record;
       if (saved.reason === 'codes') {
         const codes = saved.unknown.join(', ');

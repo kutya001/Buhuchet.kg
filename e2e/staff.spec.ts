@@ -114,7 +114,12 @@ async function add(page: Page, name: string) {
   // выше со столбцами «Контрагентов» и «Просрочено» (аудит 06.12, Н-97) — вернуть её прокруткой вверх.
   await page.locator('main').evaluate((el) => el.scrollTo(0, 0));
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
-  await page.getByRole('menu', { name: 'Добавить' }).getByRole('menuitem', { name }).click();
+  // Точное имя: у владельца в меню ещё «Попросить дополнить профиль · Уведомление сотрудникам без фото»
+  // (доработки 20.12.2026, П6) — подстрока «сотрудник» есть и в нём.
+  await page
+    .getByRole('menu', { name: 'Добавить' })
+    .getByRole('menuitem', { name, exact: true })
+    .click();
 }
 
 /** Слово для ФИО, своё на каждый запуск: по нему запись находится общим поиском. */
@@ -576,7 +581,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
         .filter({ hasText: 'Владелец организации' });
       await expect(owner).toHaveCount(1);
       await expect(owner).toContainText('все права');
-      await expect(owner).toContainText('45 из 45');
+      await expect(owner).toContainText(`${catalog.items.length} из ${catalog.items.length}`);
       await owner.locator('[data-row-menu]').click();
       const menu = page.getByRole('menu', { name: 'Действия' });
       const edit = menu.getByRole('menuitem', { name: 'Изменить' });
@@ -586,7 +591,10 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       const card = page.getByRole('dialog', { name: 'Владелец организации' });
       await expect(card).toContainText('У владельца организации все права, они не меняются.');
       await expect(card.getByRole('button', { name: 'Изменить' })).toHaveCount(0);
-      await expect(card.locator('[data-permission]')).toHaveCount(isMobile ? 0 : 45);
+      // Число прав — из справочника: синхронизация прототипа добавляет права (v212 — права сайта).
+      await expect(card.locator('[data-permission]')).toHaveCount(
+        isMobile ? 0 : catalog.items.length,
+      );
       await card.getByRole('button', { name: 'Готово' }).click();
       await expect(card).toBeHidden();
     });
@@ -635,7 +643,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       await expect(form.locator('[data-permission-group][data-open]')).toHaveCount(0);
       await expect(form.locator('[data-permission]')).toHaveCount(0);
       await expect(form.locator('[data-permission-group="cps"] [data-group-count]')).toHaveText(
-        'Выбрано 2 из 10',
+        `Выбрано 2 из ${catalog.items.filter((i) => i.group === 'cps').length}`,
       );
       await expect(tasks.locator('[data-group-count]')).toHaveText('Выбрано 0 из 3');
       await tasks.getByRole('button', { name: 'Задачи' }).click();
@@ -653,7 +661,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
           }),
         )
         .toEqual({ sameRow: true, side: true });
-      await expect(form.locator('[data-permission]')).toHaveCount(45);
+      await expect(form.locator('[data-permission]')).toHaveCount(catalog.items.length);
     }
     // Под каждым правом — что оно разрешает (справочник «Права ролей»).
     for (const p of catalog.items.filter((i) => i.group === 'tasks')) {
@@ -676,7 +684,9 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
     const manage = projects.locator('[data-permission="projects"]');
     await expect(manage.getByRole('checkbox')).toBeDisabled();
     await expect(manage).toContainText('Сначала дайте просмотр');
-    await expect(form.locator('[data-role-count]')).toHaveText('Выбрано прав: 16 из 45');
+    await expect(form.locator('[data-role-count]')).toHaveText(
+      `Выбрано прав: 16 из ${catalog.items.length}`,
+    );
 
     // Область группы: «Все контрагенты» для отчётов.
     const reports = form.locator('[data-permission-group="reports"]');

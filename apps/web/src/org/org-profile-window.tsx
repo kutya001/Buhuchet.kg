@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useT } from '../l10n/provider';
 import { phoneCodesQuery } from '../staff/staff-data';
-import { orgProfileQuery, policyQuery } from './org-data';
+import { orgProfileQuery } from './org-data';
 import { OrgMainView } from './org-main';
 
 /** Адрес вкладки «Основное» «Моей организации». */
@@ -31,9 +31,8 @@ export function OrgProfileWindow({
 }) {
   const t = useT();
   const profile = useQuery({ ...orgProfileQuery, enabled: open });
-  const policy = useQuery({ ...policyQuery, enabled: open });
   const codes = useQuery({ ...phoneCodesQuery, enabled: open });
-  const failed = profile.isError || policy.isError || codes.isError;
+  const failed = profile.isError || codes.isError;
   return (
     <Modal
       open={open}
@@ -45,12 +44,8 @@ export function OrgProfileWindow({
       footer={<ProfileFooter canEdit={canEdit} />}
     >
       {failed ? <Note tone="bad">{t('org.load_error')}</Note> : null}
-      {profile.data && policy.data && codes.data ? (
-        <OrgMainView
-          profile={profile.data}
-          cppage={policy.data.features.cppage}
-          codes={codes.data}
-        />
+      {profile.data && codes.data ? (
+        <OrgMainView profile={profile.data} codes={codes.data} />
       ) : null}
     </Modal>
   );

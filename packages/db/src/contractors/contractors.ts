@@ -52,7 +52,9 @@ import {
   contractorBases,
   contractorBenefits,
   contractorGkedExtra,
+  contractorPages,
   contractors,
+  contractorTelegramLinks,
   contractorTariffs,
   employees,
   files,
@@ -74,6 +76,7 @@ import {
   taxBenefits,
   taxOffices,
   taxRegimes,
+  tasks,
 } from '../schema';
 import {
   contractorReportCount,
@@ -221,6 +224,8 @@ export interface ContractorRow {
   contractDate: IsoDate | null;
   head: string;
   contact: string;
+  /** «Примечание» — скрытый столбец (доработки 20.12.2026, П5; прототип v214 cpCols `note`). */
+  note: string;
   /** Ставка: действующая, а без неё — ближайшая будущая (`from` — её месяц); null — ставки нет. */
   tariff: { amount: number; period: TariffPeriod; from: YearMonth } | null;
   /**
@@ -251,6 +256,16 @@ export interface ContractorRow {
   openReports: number;
   /** Видов отчётов: действующие назначения (прототип nrep). */
   reportTypes: number;
+  /** Аудит полей (доработки 20.12.2026, П5): размер бизнеса и счётчики; null — столбца нет у сотрудника. */
+  bizSize: BizSize;
+  reportsAll: number;
+  reportsDone: number;
+  nextDue: IsoDate | null;
+  tasksOpen: number | null;
+  projectsCount: number | null;
+  filesCount: number | null;
+  pageOn: boolean | null;
+  telegramOn: boolean | null;
   /** Есть отчёты: контрагента можно только отправить в архив, не удалить. */
   hasReports: boolean;
   /**
@@ -339,6 +354,70 @@ const OPEN_REPORTS = sql<number>`(select count(*)::int from ${reports} where ${r
 /** Видов отчётов: действующие (не снятые) назначения. */
 const REPORT_TYPES = sql<number>`(select count(*)::int from ${assignments} where ${assignments.contractorId} = ${contractors.id} and ${assignments.endedOn} is null)`;
 
+/*
+ * Аудит полей списка (доработки 20.12.2026, П5; прототип v214 cpCols `rall`, `rwork`, `rdone`, `rnext`,
+ * `ctask`, `cproj`, `cfile`, `pgon`, `tgcp`, `size`): счётчики считает сервер подзапросом в той же странице.
+ */
+/** «Отчётов всего»: созданные отчёты контрагента, кроме «Не требуется» и прежних версий. */
+const REPORTS_ALL = sql<number>`(select count(*)::int from ${reports} where ${reports.contractorId} = ${contractors.id} and not ${reports.superseded} and ${reports.status} <> 'not_required')`;
+
+/** «Сдано в этом месяце»: дата «Сдан» в текущем месяце по Бишкеку (литералом — столбец входит в группировку). */
+function reportsDoneMonth(today: IsoDate): SQL<number> {
+  const from = dateLiteral(`${today.slice(0, 7)}-01`);
+  return sql<number>`(select count(*)::int from ${reports} where ${reports.contractorId} = ${contractors.id} and not ${reports.superseded} and ${reports.submittedOn} >= ${from} and ${reports.submittedOn} < (${from} + interval '1 month')::date)`;
+}
+
+/** «Ближайший срок сдачи»: самый ранний срок несданного отчёта (прототип `next` — среди «К сдаче» и «В работе»). */
+const NEXT_DUE = sql<
+  string | null
+>`(select min(${reports.dueDate}) from ${reports} where ${reports.contractorId} = ${contractors.id} and not ${reports.superseded} and ${reports.status} in (${OPEN_STATUSES}))`;
+
+/** «Задач открыто»: «К выполнению», «В работе», «На доработке» (`taskOpen`); кто видит контрагента, видит и его задачи. */
+const TASKS_OPEN = sql<number>`(select count(*)::int from ${tasks} where ${tasks.contractorId} = ${contractors.id} and ${tasks.status} in ('todo', 'in_progress', 'rework'))`;
+
+/** «Проектов» у контрагента, которые видит сотрудник (`visible` — условие модуля «Проекты»). */
+const projectsCount = (visible: SQL | undefined) =>
+  sql<number>`(select count(*)::int from ${projects} where ${projects.contractorId} = ${contractors.id}${visible ? sql` and ${visible}` : sql``})`;
+
+/** «Страница контрагента»: страница по ссылке включена. */
+const PAGE_ON = sql<boolean>`exists (select 1 from ${contractorPages} where ${contractorPages.contractorId} = ${contractors.id} and ${contractorPages.enabled})`;
+
+/** «Telegram»: хотя бы один клиент контрагента привязал Telegram. */
+const TELEGRAM_ON = sql<boolean>`exists (select 1 from ${contractorTelegramLinks} where ${contractorTelegramLinks.contractorId} = ${contractors.id} and ${contractorTelegramLinks.status} = 'on')`;
+
+/** «Файлов»: файлы контрагента, которые видит сотрудник (`visible` — условие файлового менеджера). */
+const filesCount = (visible: SQL) =>
+  sql<number>`(select count(*)::int from ${files} where ${files.contractorId} = ${contractors.id} and ${visible})`;
+
+/** Какие счётчики аудита полей есть в списке: по функциям организации и правам сотрудника. */
+export interface ContractorAuditOptions {
+  /** Условие видимых файлов (файловый менеджер); null — функция «Файлы» выключена или нет права. */
+  files: SQL | null;
+  /** Модуль «Задачи» включён. */
+  tasks: boolean;
+  /**
+   * «Проекты контрагентов» включены и есть право «Просматривать проекты»: условие видимых проектов (над
+   * `projects` и контрагентом; undefined — все); null — столбца нет.
+   */
+  projects: { visible: SQL | undefined } | null;
+  /** «Страница контрагента по ссылке» включена: столбцы «Страница контрагента» и «Telegram». */
+  page: boolean;
+}
+
+/** Поля строки для счётчиков аудита полей (П5): без опции — только всегда доступные. */
+function auditRowFields(today: IsoDate, audit: ContractorAuditOptions | null | undefined) {
+  return {
+    bizSize: contractors.bizSize,
+    reportsAll: REPORTS_ALL,
+    reportsDone: reportsDoneMonth(today),
+    nextDue: NEXT_DUE,
+    ...(audit?.tasks ? { tasksOpen: TASKS_OPEN } : {}),
+    ...(audit?.projects ? { projectsCount: projectsCount(audit.projects.visible) } : {}),
+    ...(audit?.files ? { filesCount: filesCount(audit.files) } : {}),
+    ...(audit?.page ? { pageOn: PAGE_ON, telegramOn: TELEGRAM_ON } : {}),
+  };
+}
+
 /** Контрагент среди `ids` (литералами — столбец входит в группировку); пусто — ни один. */
 function idIn(ids: readonly string[]): SQL {
   return ids.length
@@ -382,6 +461,7 @@ function rowFields(today: IsoDate) {
     contractDate: contractors.contractDate,
     head: contractors.head,
     contact: contractors.contact,
+    note: contractors.note,
     oneSum: contractors.oneSum,
     needReceiptFile: contractors.needReceiptFile,
     needPayFile: contractors.needPayFile,
@@ -485,7 +565,7 @@ type RowData = Record<keyof ReturnType<typeof rowFields>, unknown> & {
   feeSoon?: unknown;
   feeCharged?: unknown;
   free?: unknown;
-};
+} & Partial<Record<keyof ReturnType<typeof auditRowFields>, unknown>>;
 
 type PhoneCodes = Awaited<ReturnType<typeof phoneCodes>>;
 
@@ -525,6 +605,7 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     contractDate: r.contractDate as IsoDate | null,
     head: r.head as string,
     contact: r.contact as string,
+    note: r.note as string,
     feeDebt: r.feeDebt == null ? null : Number(r.feeDebt),
     feeSoon: r.feeSoon == null ? null : Number(r.feeSoon),
     feeCharged: r.feeCharged == null ? null : Boolean(r.feeCharged),
@@ -543,6 +624,15 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     overdue: Number(r.overdue ?? 0),
     openReports: Number(r.openReports ?? 0),
     reportTypes: Number(r.reportTypes ?? 0),
+    bizSize: (r.bizSize as BizSize | undefined) ?? 'small',
+    reportsAll: Number(r.reportsAll ?? 0),
+    reportsDone: Number(r.reportsDone ?? 0),
+    nextDue: (r.nextDue as IsoDate | null | undefined) ?? null,
+    tasksOpen: r.tasksOpen == null ? null : Number(r.tasksOpen),
+    projectsCount: r.projectsCount == null ? null : Number(r.projectsCount),
+    filesCount: r.filesCount == null ? null : Number(r.filesCount),
+    pageOn: r.pageOn == null ? null : Boolean(r.pageOn),
+    telegramOn: r.telegramOn == null ? null : Boolean(r.telegramOn),
     hasReports: Boolean(r.hasReports),
     serviceSince: r.serviceAt
       ? {
@@ -583,6 +673,7 @@ export function contractorListColumns(
     kpiMissing?: readonly string[] | null;
     free?: { scope: SQL | undefined } | null;
     regimeWarn?: readonly string[];
+    audit?: ContractorAuditOptions | null;
   },
 ): ListColumns {
   const columns: Record<string, ListColumns[string]> = {
@@ -689,7 +780,27 @@ export function contractorListColumns(
     },
     head: { type: 'text', label: 'cp.col.head', value: contractors.head },
     contact: { type: 'text', label: 'cp.col.contact', value: contractors.contact },
+    note: { type: 'text', label: 'cp.col.note', value: contractors.note },
     reportTypes: { type: 'int', label: 'cp.col.report_types', value: REPORT_TYPES },
+    // Аудит полей (доработки 20.12.2026, П5; прототип v214 cpCols).
+    bizSize: {
+      type: 'enum',
+      label: 'cp.col.biz_size',
+      value: contractors.bizSize,
+      display: sql`case ${contractors.bizSize} when 'medium' then ${t('cp.biz.medium')} when 'large' then ${t('cp.biz.large')} else ${t('cp.biz.small')} end`,
+      sort: {
+        value: sql`case ${contractors.bizSize} when 'small' then 0 when 'medium' then 1 else 2 end`,
+        text: false,
+      },
+    },
+    reportsAll: { type: 'int', label: 'cp.col.reports_all', value: REPORTS_ALL },
+    openReports: { type: 'int', label: 'cp.col.reports_open', value: OPEN_REPORTS },
+    reportsDone: {
+      type: 'int',
+      label: 'cp.col.reports_done',
+      value: reportsDoneMonth(options.today),
+    },
+    nextDue: { type: 'date', label: 'cp.col.next_due', value: NEXT_DUE },
     overdue: { type: 'int', label: 'cp.col.overdue', value: overdueCount(options.today) },
     createdAt: { type: 'datetime', label: 'grid.col.created_at', value: contractors.createdAt },
     updatedAt: { type: 'datetime', label: 'grid.col.updated_at', value: contractors.updatedAt },
@@ -718,6 +829,31 @@ export function contractorListColumns(
     value: sql`case when ${warned} then 'yes' else 'no' end`,
     display: sql`case when ${warned} then ${t('cp.yes')} else ${t('cp.no')} end`,
   };
+  const audit = options.audit;
+  if (audit?.tasks)
+    columns.tasksOpen = { type: 'int', label: 'cp.col.tasks_open', value: TASKS_OPEN };
+  if (audit?.projects)
+    columns.projectsCount = {
+      type: 'int',
+      label: 'cp.col.projects',
+      value: projectsCount(audit.projects.visible),
+    };
+  if (audit?.files)
+    columns.filesCount = { type: 'int', label: 'cp.col.files', value: filesCount(audit.files) };
+  if (audit?.page) {
+    columns.pageOn = {
+      type: 'enum',
+      label: 'cp.col.page_on',
+      value: sql`case when ${PAGE_ON} then 'yes' else 'no' end`,
+      display: sql`case when ${PAGE_ON} then ${t('cp.page_on.yes')} else ${t('cp.page_on.no')} end`,
+    };
+    columns.telegramOn = {
+      type: 'enum',
+      label: 'cp.col.telegram',
+      value: sql`case when ${TELEGRAM_ON} then 'yes' else 'no' end`,
+      display: sql`case when ${TELEGRAM_ON} then ${t('cp.tg_on.yes')} else ${t('cp.no')} end`,
+    };
+  }
   if (options.fee) {
     columns.fee = {
       type: 'money',
@@ -780,6 +916,8 @@ export interface ContractorListOptions {
    * и плашка «Режим не подходит»; не передан — ни у кого.
    */
   regimeWarn?: readonly string[];
+  /** Счётчики аудита полей (доработки 20.12.2026, П5); не передан — только всегда доступные. */
+  audit?: ContractorAuditOptions | null;
   /**
    * Архивные видны и без фильтра «Статус обслуживания»: «Контрагенты» карточки организации в Админке
    * (прототип v150 ocGrids: все контрагенты, «В архиве» — в «Состоянии»).
@@ -815,6 +953,7 @@ export async function listContractorsPage(
   const tables = await listTables(tx, o);
   const fields = {
     ...rowFields(o.today),
+    ...auditRowFields(o.today, o.audit),
     ...SOCFUND_ROW,
     ...(tables.fd
       ? { feeDebt: FEE_DEBT_VALUE, feeSoon: FEE_SOON_VALUE, feeCharged: FEE_CHARGED_VALUE }

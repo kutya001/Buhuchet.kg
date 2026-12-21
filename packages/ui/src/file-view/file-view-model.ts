@@ -16,6 +16,51 @@ export const zoomNext = (z: number, dir: 1 | -1) =>
 /** Поворот на 90° по часовой стрелке. */
 export const rotateNext = (deg: number) => (deg + 90) % 360;
 
+/** Масштаб в пределах 25–400 % с точностью до процента. */
+const zoomClamp = (z: number, max = ZOOM_MAX) =>
+  Math.min(max, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
+
+/**
+ * Масштаб двумя пальцами (доработки 20.12.2026, П8): масштаб в начале жеста, умноженный на то, во
+ * сколько раз изменилось расстояние между пальцами.
+ */
+export function pinchZoom(start: number, fromPx: number, toPx: number): number {
+  if (!(fromPx > 0) || !(toPx > 0)) return start;
+  return zoomClamp((start * toPx) / fromPx);
+}
+
+/**
+ * Ширина картинки при масштабе 100 % (прототип v214 `.fv-imgw .fv-svg`): картинка целиком вписана в
+ * область — не шире её и не выше `maxH`, и не больше своего размера. Повёрнутая на 90° или 270°
+ * картинка занимает область боком: её ширина ограничена высотой области, а высота — шириной.
+ */
+export function pictureFitWidth(o: {
+  natW: number;
+  natH: number;
+  boxW: number;
+  maxH: number;
+  turned: boolean;
+}): number {
+  const { natW, natH } = o;
+  if (!(natW > 0) || !(natH > 0)) return 0;
+  const boxW = Math.max(1, o.boxW);
+  const maxH = Math.max(1, o.maxH);
+  const ratio = natW / natH;
+  return Math.max(
+    1,
+    Math.floor(o.turned ? Math.min(natW, maxH, boxW * ratio) : Math.min(natW, boxW, maxH * ratio)),
+  );
+}
+
+/**
+ * «По ширине» у листа (прототип v214 `data-fxfit`): масштаб, при котором лист целиком помещается по
+ * ширине области (с запасом 4 px), не больше 100 % и не меньше 25 %.
+ */
+export function sheetFitZoom(boxW: number, tableW: number): number {
+  if (!(tableW > 0) || !(boxW > 0)) return 1;
+  return Math.max(ZOOM_MIN, Math.min(1, Math.floor(((boxW - 4) / tableW) * 100) / 100));
+}
+
 /** Жест вбок не короче 70 px и заметно больше, чем по вертикали (прототип: |dy| ≤ 0,6·|dx|). */
 export const SWIPE_MIN_PX = 70;
 

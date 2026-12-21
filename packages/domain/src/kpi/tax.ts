@@ -1,6 +1,12 @@
 import { addMonths, monthRange, type YearMonth } from '../common/months';
-import type { Tyiyn } from '../common/money';
-import type { SocfundTariff } from '../contractors/socfund';
+import { formatSom, type Tyiyn } from '../common/money';
+import {
+  socfundCapAt,
+  socfundCapSom,
+  socfundCaps,
+  type SocfundTariff,
+} from '../contractors/socfund';
+import type { Translate, UiTextKey } from '../l10n/texts';
 import type { ReportAct, ReportRowPeriod } from '../platform-dicts/catalog';
 import { lineTax, reportHasAmount } from '../reports/submit';
 import type { IndicatorTaxRole, IndicatorValue } from './indicators';
@@ -97,8 +103,16 @@ export interface SocfundTax {
   workerRate: number;
   /** База хотя бы одного месяца ограничена пределом на работника. */
   capped: boolean;
-  /** Предельная база на работника в месяц, тыйыны; 0 — предела у тарифа нет. */
+  /**
+   * Предел на работника в месяц, тыйыны: последнего ограниченного месяца; без ограничения — 0 (прототип v213
+   * kTaxSoc: `cap` задаётся только у ограниченного месяца).
+   */
   cap: Tyiyn;
+  /**
+   * Ограниченные месяцы и предел каждого (доработки 20.12.2026, налоги, Д1 п. 2): у отчёта, где в периоде два
+   * предела, пометка называет оба с месяцами; без `months` — пусто.
+   */
+  capMonths: { month: YearMonth; cap: Tyiyn }[];
   /**
    * Месяцы с ФОТ, где предел базы не применён: численность не внесена (П12 аудита 06.12; прототип v196
    * `noEmp`); у тарифа без предела — пусто.
@@ -114,7 +128,7 @@ export interface SocfundTax {
  * пропускается. Считается в сомах, как в прототипе, и округляется до сома.
  */
 export function socfundTax(input: {
-  tariff: Pick<SocfundTariff, 'id' | 'total' | 'parts' | 'cap'>;
+  tariff: Pick<SocfundTariff, 'id' | 'total' | 'parts' | 'caps'>;
   /** Ставка подоходного налога из «Налогов и ставок» («10 %»); пусто — 10 %. */
   rateText: string;
   fot: readonly (IndicatorValue | null)[];
@@ -131,23 +145,31 @@ export function socfundTax(input: {
   const total = pctNumber(tariff.total);
   const worker = tariff.parts.find((p) => /^работник/i.test(p.payer));
   const workerRate = worker ? pctNumber(worker.rate) : 0;
-  const capSom = tariff.cap?.base
-    ? Number(tariff.cap.base.replace(/[^\d,.]/g, '').replace(',', '.')) || 0
-    : 0;
+  // Предел — по месяцу, за который начислена зарплата (Д1 п. 2; прототип v213 kTaxSoc): декабрь 2026 года — по
+  // пределу 2026 года, хотя отчёт сдаётся в январе. Месяц без известного месяца — предел на сегодня не берётся:
+  // считается по самой ранней строке, как было одиночным значением.
+  const firstCap = socfundCapSom(socfundCaps(tariff)[0] ?? null);
+  const capOf = (month: YearMonth | undefined) =>
+    month ? socfundCapSom(socfundCapAt(tariff, month)) : firstCap;
   let contributions = 0;
   let incomeTax = 0;
   let capped = false;
+  let capHit = 0;
+  const capMonths: { month: YearMonth; cap: Tyiyn }[] = [];
   const noHeadcount: YearMonth[] = [];
   input.fot.forEach((value, j) => {
     if (value === null) return;
     const fot = value / 100;
     const people = input.emp ? (input.emp[j] ?? null) : null;
     const month = input.months?.[j];
+    const capSom = capOf(month);
     if (capSom && fot > 0 && !(people !== null && people > 0) && month) noHeadcount.push(month);
     let base = fot;
     if (capSom && people !== null && people > 0 && fot > (capSom * people) / 100) {
       base = (capSom * people) / 100;
       capped = true;
+      capHit = capSom;
+      if (month) capMonths.push({ month, cap: Math.round(capSom * 100) });
     }
     contributions += (base * total) / 100;
     incomeTax += (Math.max(0, fot - (base * workerRate) / 100) * incomeRate) / 100;
@@ -158,9 +180,36 @@ export function socfundTax(input: {
     incomeRate,
     workerRate,
     capped,
-    cap: Math.round(capSom * 100),
+    // Предел ограниченного месяца; без ограничения — 0, как `cap` в kTaxSoc прототипа v213.
+    cap: Math.round(capHit * 100),
+    capMonths,
     noHeadcount,
   };
+}
+
+/**
+ * Пометка «база ограничена …» расчёта взносов (прототип v213 kTaxSoc `capTxt`): один предел — «; база ограничена
+ * 720 940 сом на работника»; в периоде два предела (доработки 20.12.2026, налоги, Д1 п. 2) — каждый со своими
+ * месяцами: «720 940 сом за декабрь 2026 и 849 860 сом за январь 2027».
+ */
+export function socfundCapNote(t: Translate, x: Pick<SocfundTax, 'cap' | 'capMonths'>): string {
+  const caps = [...new Set(x.capMonths.map((m) => m.cap))];
+  if (caps.length < 2) return t('kpi.tax.contrib_cap', { cap: formatSom(x.cap, 'auto') });
+  const month = (m: YearMonth) =>
+    `${t(`month.${Number(m.slice(5, 7))}` as UiTextKey).toLowerCase()} ${m.slice(0, 4)}`;
+  return t('kpi.tax.contrib_caps', {
+    caps: caps
+      .map((cap) =>
+        t('kpi.tax.contrib_caps_part', {
+          cap: formatSom(cap, 'auto'),
+          months: x.capMonths
+            .filter((m) => m.cap === cap)
+            .map((m) => month(m.month))
+            .join(', '),
+        }),
+      )
+      .join(` ${t('kpi.tax.contrib_caps_and')} `),
+  });
 }
 
 /**
@@ -203,7 +252,7 @@ export function taxResult(input: {
   typeCode: string;
   main: { name: string; base: TaxBase } | null;
   socfund?: {
-    tariff: (Pick<SocfundTariff, 'id' | 'total' | 'parts' | 'cap'> & { short: string }) | null;
+    tariff: (Pick<SocfundTariff, 'id' | 'total' | 'parts' | 'caps'> & { short: string }) | null;
     rateText: string;
     emp: TaxBase | null;
   };

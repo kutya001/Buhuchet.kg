@@ -1,6 +1,7 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   currentOrganization,
+  employeePhotoToken,
   loadEmployeeAccess,
   orgMenuSettings,
   orgUsage,
@@ -50,6 +51,7 @@ function meBody(
   } | null,
   phone: string | null = null,
   subscription: MeResponse['subscription'] = null,
+  photo: string | null = null,
 ): MeResponse {
   const features = settings?.features ?? null;
   return {
@@ -67,6 +69,7 @@ function meBody(
       roleId: access.roleId,
       roleName: access.roleName,
       isOwner: access.subject.isOwner,
+      photo,
     },
     organization,
     telegram: telegram && {
@@ -121,7 +124,7 @@ export async function loadMe(
   if (!user.orgId) return meBody(user, null, null, telegram, previous, null);
   const orgId = user.orgId;
   const today = subscriptionToday(deps);
-  const { access, organization, settings, phone, usage } = await withOrgContext(
+  const { access, organization, settings, phone, photo, usage } = await withOrgContext(
     deps.db,
     { orgId, userId: user.userId },
     async (tx) => {
@@ -133,6 +136,8 @@ export async function loadMe(
         settings: await orgMenuSettings(tx, orgId),
         // Телефон в «Мой профиль» — по маске страны из справочника «Коды телефонов».
         phone: access?.phone ? formatPhone(access.phone, await phoneCodes(tx)) : null,
+        // Фото профиля: аватар в левой панели и «Мой профиль» (доработки 20.12.2026, П6).
+        photo: access ? await employeePhotoToken(tx, access.subject.employeeId) : null,
         // Подписка: полоса «Продлите подписку» и «Доступ закрыт» (блок 4); память не считается.
         usage: await orgUsage(tx, today, { bytes: false }),
       };
@@ -143,7 +148,17 @@ export async function loadMe(
     paidUntil: usage.paidUntil,
     closed: usage.closed,
   };
-  return meBody(user, access, organization, telegram, previous, settings, phone, subscription);
+  return meBody(
+    user,
+    access,
+    organization,
+    telegram,
+    previous,
+    settings,
+    phone,
+    subscription,
+    photo,
+  );
 }
 
 export const meRoute = createRoute({

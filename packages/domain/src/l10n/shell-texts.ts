@@ -228,6 +228,8 @@ export const SHELL_TEXTS = {
   'add.files.upload': { ru: 'Загрузить файл', section: 'Добавление' },
   'add.staff.employee': { ru: 'Сотрудник', section: 'Добавление' },
   'add.staff.role': { ru: 'Роль', section: 'Добавление' },
+  'add.staff.photo_ask': { ru: 'Попросить дополнить профиль', section: 'Добавление' },
+  'add.staff.photo_ask.sub': { ru: 'Уведомление сотрудникам без фото', section: 'Добавление' },
   'add.dicts.catalog': { ru: 'Подключить из каталога', section: 'Добавление' },
   'add.dicts.request': { ru: 'Попросить добавить', section: 'Добавление' },
   'add.dicts.mine': { ru: 'Мои запросы', section: 'Добавление' },

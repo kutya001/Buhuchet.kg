@@ -140,7 +140,7 @@ test.describe('Этап 1: Моя организация — правки вла
     const main = page.locator('main');
     // Прототип v176: поля — после «Изменить».
     await main.locator('[data-org-edit]').click();
-    const slug = main.getByLabel('Адрес страницы организации');
+    const slug = main.getByLabel('Адрес сайта и страниц контрагентов');
     const save = main.getByRole('button', { name: 'Сохранить' });
     await expect(slug).toHaveValue('buhgalter-plyus');
     try {
@@ -149,9 +149,7 @@ test.describe('Этап 1: Моя организация — правки вла
       await expect(slug).toHaveAttribute('aria-invalid', 'true');
       await save.click();
       await expect(slug).toBeFocused();
-      await expect(
-        page.getByRole('dialog', { name: 'Сменить адрес страницы организации?' }),
-      ).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: 'Сменить адрес?' })).toHaveCount(0);
       expect(((await (await page.request.get('/api/org')).json()) as { slug: string }).slug).toBe(
         'buhgalter-plyus',
       );
@@ -160,7 +158,7 @@ test.describe('Этап 1: Моя организация — правки вла
       await expect(slug).not.toHaveAttribute('aria-invalid');
       await save.click();
       // Смена адреса ломает ссылки, уже отправленные контрагентам, — сначала вопрос.
-      const confirm = page.getByRole('dialog', { name: 'Сменить адрес страницы организации?' });
+      const confirm = page.getByRole('dialog', { name: 'Сменить адрес?' });
       await expect(confirm).toContainText('www.buhuchet.kg/ahti/inn/');
       await confirm.getByRole('button', { name: 'Сменить адрес' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Сохранено' })).toBeVisible();
@@ -173,6 +171,54 @@ test.describe('Этап 1: Моя организация — правки вла
       expect(me.organization.slug).toBe('ahti');
     } finally {
       await setSlug(page.request, origin, 'buhgalter-plyus');
+    }
+  });
+
+  test('(доработки 20.12.2026, сайт П1) «Электронная почта» организации: неверный адрес — «Проверьте адрес почты», верный сохраняется и виден в карточке; название органа «gns» в адресе страницы занято', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    const before = ((await (await page.request.get('/api/org')).json()) as { email: string | null })
+      .email;
+    await page.goto('/app/org/main');
+    const main = page.locator('main');
+    await main.locator('[data-org-edit]').click();
+    // Названия органов и банков заняты для адреса страницы (сайт П1, прототип v212 `SLUG_BUSY`).
+    const slug = main.getByLabel('Адрес сайта и страниц контрагентов');
+    await expect(slug).toHaveValue('buhgalter-plyus');
+    await slug.fill('gns');
+    await expect(main.getByText('Этот адрес занят, выберите другой')).toBeVisible();
+    await expect(slug).toHaveAttribute('aria-invalid', 'true');
+    await slug.fill('buhgalter-plyus');
+    await expect(slug).not.toHaveAttribute('aria-invalid');
+    const email = main.getByLabel('Электронная почта');
+    const save = main.getByRole('button', { name: 'Сохранить' });
+    const typed = `office-${Date.now().toString(36)}@buhgalter-plyus.kg`;
+    try {
+      await email.fill('почта@');
+      await save.click();
+      await expect(main.getByText('Проверьте адрес почты')).toBeVisible();
+      await email.fill(typed);
+      await save.click();
+      await expect(page.getByRole('status').filter({ hasText: 'Сохранено' })).toBeVisible();
+      await expect(main.locator('[data-org-head]')).toBeVisible();
+      await expect(main.getByRole('definition').filter({ hasText: typed })).toBeVisible();
+      const saved = (await (await page.request.get('/api/org')).json()) as { email: string | null };
+      expect(saved.email).toBe(typed);
+    } finally {
+      const now = (await (await page.request.get('/api/org')).json()) as {
+        version: number;
+        email: string | null;
+      };
+      if (now.email !== before) {
+        const res = await page.request.patch('/api/org', {
+          headers: { origin },
+          data: { version: now.version, email: before },
+        });
+        expect(res.status(), await res.text()).toBe(200);
+      }
     }
   });
 

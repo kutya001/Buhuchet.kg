@@ -273,6 +273,9 @@ export function BulkDueDialog({
   const [busy, setBusy] = useState(false);
   const years = rows.filter((x) => x.data.period === 'Y').length;
   const others = rows.length - years;
+  // Месяц −1 — только видам «от начала периода» (доработки 20.12.2026, налоги, Д2; прототип v213).
+  const fromStart = rows.some((x) => x.data.period !== 'Y' && x.data.dueFrom === 'start');
+  const afterMin = fromStart ? -1 : 0;
   const codes = rows.map((x) => x.code);
   const body: AdminBulkDueInput = {
     codes,
@@ -282,7 +285,7 @@ export function BulkDueDialog({
   };
   const valid =
     (body.day === undefined || (body.day >= 1 && body.day <= 31)) &&
-    (body.after === undefined || (body.after >= 0 && body.after <= 6));
+    (body.after === undefined || (body.after >= afterMin && body.after <= 6));
   const filled = body.day !== undefined || body.after !== undefined || body.month !== undefined;
   const dues = useDuesPreview('bulk-due', valid && filled ? body : null, (json, signal) =>
     bulk.types.due['dues-preview'].$post({ json }, { init: { signal } }),
@@ -295,9 +298,13 @@ export function BulkDueDialog({
       day:
         body.day !== undefined && (body.day < 1 || body.day > 31) ? t('pdicts.err.day') : undefined,
       after:
-        body.after !== undefined && (body.after < 0 || body.after > 6)
-          ? t('pdicts.bulk_due.after_err')
-          : undefined,
+        body.after === undefined
+          ? undefined
+          : body.after < -1 || body.after > 6
+            ? t(fromStart ? 'pdicts.bulk_due.after_err_start' : 'pdicts.bulk_due.after_err')
+            : body.after < afterMin
+              ? t('pdicts.bulk_due.after_err')
+              : undefined,
     };
     setError(next);
     if (next.day || next.after) return;
@@ -357,14 +364,16 @@ export function BulkDueDialog({
             <Field
               id={`${id}-after`}
               label={t('pdicts.bulk_due.after')}
-              hint={t('pdicts.bulk_due.after_hint')}
+              hint={t(
+                fromStart ? 'pdicts.bulk_due.after_hint_start' : 'pdicts.bulk_due.after_hint',
+              )}
               error={error.after}
             >
               {(c) => (
                 <input
                   {...c}
                   type="number"
-                  min={0}
+                  min={afterMin}
                   max={6}
                   value={after}
                   onChange={(e) => setAfter(e.target.value)}

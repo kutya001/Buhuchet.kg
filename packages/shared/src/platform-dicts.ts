@@ -230,6 +230,31 @@ export const OwnershipForm = z.object({
 export const OwnershipForms = z.object({ items: z.array(OwnershipForm) });
 export type OwnershipForm = z.infer<typeof OwnershipForm>;
 
+/** Ставка периода или варианта «Ставок по датам»: одна или пара «безнал + нал». */
+const EnRateValueFields = {
+  rate: z.string().max(40).optional(),
+  rateCashless: z.string().max(40).optional(),
+  rateCash: z.string().max(40).optional(),
+};
+
+/**
+ * Период «Ставок по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213 `periods`): «Действует с» и (или)
+ * «Действует по», ставка периода или варианты по месту, статья закона.
+ */
+export const EnRatePeriod = z
+  .object({
+    from: IsoDate.optional(),
+    to: IsoDate.optional(),
+    ...EnRateValueFields,
+    vars: z
+      .array(z.object({ n: z.string().max(120), ...EnRateValueFields }).strict())
+      .max(10)
+      .optional(),
+    art: z.string().max(200).optional(),
+  })
+  .strict();
+export type EnRatePeriod = z.infer<typeof EnRatePeriod>;
+
 /** «Ставки единого налога»: строку целиком (код ЕНС) хранит назначение ЕН контрагента. */
 export const SingleTaxRate = z.object({
   code: z.string(),
@@ -244,6 +269,8 @@ export const SingleTaxRate = z.object({
   gked: GkedRule.nullable(),
   /** «Добавляется к ставкам»: коды строк ЕНС; пусто — самостоятельная ставка. */
   addsTo: Codes,
+  /** «Ставки по датам» (Д1 п. 3); пусто — ставка одна на все периоды. */
+  periods: z.array(EnRatePeriod),
   active: z.boolean(),
 });
 export const SingleTaxRates = z.object({ items: z.array(SingleTaxRate) });
@@ -296,7 +323,10 @@ export const TaxTariff = z.object({
       funds: z.array(z.object({ fund: z.string(), rate: z.string() })),
     }),
   ),
-  cap: z.object({ amount: z.string(), since: z.string(), note: z.string() }).nullable(),
+  /** Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2): строки «с даты», у тарифа без предела — пусто. */
+  caps: z.array(
+    z.object({ base: z.string(), amount: z.string(), since: z.string(), note: z.string() }),
+  ),
 });
 
 /**

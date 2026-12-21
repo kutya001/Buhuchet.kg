@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import refDB from '../../../../spec/data/refDB.json';
+import { formatText, UI_TEXTS, type Translate } from '../l10n/texts';
 import type { ReportAct, ReportPeriod } from '../platform-dicts/catalog';
 import oracle from './__fixtures__/kpi-tax.json';
 import {
@@ -7,6 +8,7 @@ import {
   reportTaxRoles,
   revenuePct,
   revenueTax,
+  socfundCapNote,
   socfundTax,
   taxBase,
   taxBaseTotal,
@@ -22,7 +24,12 @@ const tariffOf = (id: string) => {
     id: x.id as 'spino' | 'general' | 'pvtpki',
     total: x.total,
     parts: x.parts,
-    cap: x.cap ?? null,
+    // Пределы по датам — список `caps` (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213).
+    caps: ((x as { caps?: unknown[] }).caps ?? []) as {
+      base: string;
+      amount: string;
+      since: string;
+    }[],
     short: x.short ?? x.name,
   };
 };
@@ -76,7 +83,7 @@ describe('подоходный налог и взносы по ФОТ (прот�
     expect(cases.length).toBeGreaterThan(20);
     for (const c of cases) {
       // Месяцы без численности (П12) эталон не содержит: без `months` их нет.
-      const { noHeadcount, ...rest } = socfundTax({
+      const { noHeadcount, capMonths, ...rest } = socfundTax({
         tariff: tariffOf(c.tariff!),
         rateText,
         fot: c.fot,
@@ -86,6 +93,7 @@ describe('подоходный налог и взносы по ФОТ (прот�
         c.expected,
       );
       expect(noHeadcount).toEqual([]);
+      expect(capMonths).toEqual([]);
     }
   });
 
@@ -103,6 +111,55 @@ describe('подоходный налог и взносы по ФОТ (прот�
     expect(socfundTax({ tariff, rateText, fot, emp: [3, 1, 2], months: ms }).noHeadcount).toEqual(
       [],
     );
+  });
+
+  it('Д1 п. 2 (доработки 20.12.2026): предел — по месяцу, за который начислена зарплата; раньше первой строки предела нет', () => {
+    const tariff = {
+      id: 'spino' as const,
+      total: '12,25 %',
+      parts: [{ payer: 'Работник', rate: '10 %' }],
+      caps: [
+        { since: '01.01.2027', base: '849 860 сом', amount: '104 107,85 сом' },
+        { since: '01.01.2026', base: '720 940 сом', amount: '88 315,15 сом' },
+      ],
+    };
+    // 1 000 000 сом ФОТ за декабрь 2026 и январь 2027, один работник (численность — в сотых).
+    const r = socfundTax({
+      tariff,
+      rateText: '10 %',
+      fot: [100_000_000, 100_000_000],
+      emp: [100, 100],
+      months: ['2026-12', '2027-01'],
+    });
+    expect(r.capped).toBe(true);
+    expect(r.capMonths).toEqual([
+      { month: '2026-12', cap: 72_094_000 },
+      { month: '2027-01', cap: 84_986_000 },
+    ]);
+    expect(r.cap).toBe(84_986_000);
+    expect(r.contributions).toBe(Math.round(((720_940 + 849_860) * 12.25) / 100) * 100);
+    // Пометка: два предела — каждый со своими месяцами; один — как раньше.
+    const t: Translate = (key, params) => formatText(UI_TEXTS[key].ru, params);
+    const plain = (x: string) => x.replace(/\s/gu, ' ');
+    expect(plain(socfundCapNote(t, r))).toBe(
+      '; база ограничена 720 940 сом за декабрь 2026 и 849 860 сом за январь 2027 на работника',
+    );
+    expect(
+      plain(
+        socfundCapNote(t, { cap: 72_094_000, capMonths: [{ month: '2026-11', cap: 72_094_000 }] }),
+      ),
+    ).toBe('; база ограничена 720 940 сом на работника');
+    // Декабрь 2025 года — раньше первой строки: база не ограничена.
+    const old = socfundTax({
+      tariff,
+      rateText: '10 %',
+      fot: [100_000_000],
+      emp: [100],
+      months: ['2025-12'],
+    });
+    expect(old.capped).toBe(false);
+    expect(old.capMonths).toEqual([]);
+    expect(old.contributions).toBe(Math.round((1_000_000 * 12.25) / 100) * 100);
   });
 
   it('ставка подоходного налога: из «Налогов и ставок», пусто — 10 %, у тарифа ПВТ / ПКИ — 5 %', () => {

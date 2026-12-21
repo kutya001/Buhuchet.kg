@@ -79,6 +79,14 @@ export const REPORTS_TEXTS = {
   'report.col.files': { ru: 'Файлов', section: S },
   'report.col.ownership': { ru: 'Форма собственности', section: S },
   'report.col.regime': { ru: 'Режим', section: S },
+  // Аудит полей списка (доработки 20.12.2026, П5; прототип v214 reportCols).
+  'report.col.cp_responsible': { ru: 'Ответственный за контрагента', section: S },
+  'report.col.cp_service': { ru: 'Статус обслуживания контрагента', section: S },
+  'report.col.created_how': { ru: 'Как создан', section: S },
+  'report.how.auto': { ru: 'Автоматически', section: S },
+  'report.how.manual': { ru: 'Вручную', section: S },
+  'report.col.fix_reason': { ru: 'Причина исправления', section: S },
+  'report.col.submitted_at': { ru: 'Отмечен сданным', section: S },
   'report.col.wait': { ru: 'Ждёт, дней', section: S },
   'report.col.submitted_by': { ru: 'Сдал', section: S },
   'report.col.confirm': { ru: 'Подтверждение', section: S },
@@ -236,6 +244,13 @@ export const REPORTS_TEXTS = {
   'report.rate.variant': { ru: '{pct} ({variant})', section: S },
   'report.rate.en_line': { ru: '{code} · {rate}', section: S },
   'report.rate.add_line': { ru: '{rate} — {name}', section: S },
+  'report.rate.other_from': { ru: 'с {date} — {rate}', section: S },
+  'report.rate.other_to': { ru: 'до {date} — {rate}', section: S },
+  'report.rate.other_line': { ru: '{code}: {text}', section: S },
+  'report.lines.rates_changed': {
+    ru: 'Ставки за этот период в справочнике изменены — проверьте сумму',
+    section: S,
+  },
   'report.incompatible.for_ip': { ru: 'Для ИП назначается «ЕНД для ИП»', section: S },
   'report.incompatible.for_org': {
     ru: 'Для организаций назначается «ЕНД для организаций»',

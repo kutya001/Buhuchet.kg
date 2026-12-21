@@ -139,7 +139,9 @@ export function listAdminTaxesHandler(
     const { list } = c.req.valid('param');
     const query = listQueryOf(c.req.valid('query'));
     const t = await serverTexts(deps);
-    const page = await adminTx(deps, c, (tx) => listAdminTaxPage(tx, list, query, t));
+    const page = await adminTx(deps, c, (tx) =>
+      listAdminTaxPage(tx, list, query, t, bishkekDate(deps.clock.now())),
+    );
     return c.json(
       {
         items: page.rows,
@@ -175,7 +177,9 @@ export function adminTaxValuesHandler(
     const { list } = c.req.valid('param');
     const { col, q } = c.req.valid('query');
     const t = await serverTexts(deps);
-    const values = await adminTx(deps, c, (tx) => listAdminTaxValues(tx, list, col, t, q));
+    const values = await adminTx(deps, c, (tx) =>
+      listAdminTaxValues(tx, list, col, t, bishkekDate(deps.clock.now()), q),
+    );
     return c.json(values, 200);
   };
 }
@@ -209,7 +213,7 @@ export function exportAdminTaxesHandler(
       const result = await withUserContext(
         deps.db,
         userId,
-        (tx) => exportAdminTaxes(tx, list, query, keys, t),
+        (tx) => exportAdminTaxes(tx, list, query, keys, t, bishkekDate(deps.clock.now())),
         'export',
       );
       return xlsxResponse(c, {

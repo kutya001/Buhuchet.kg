@@ -1,5 +1,13 @@
 'use client';
 
+import {
+  enRatePeriodDraft,
+  enRatePeriodsOut,
+  enRatePeriodsProblem,
+  singleTaxRateOn,
+  bishkekDate,
+  type EnRatePeriodDraft,
+} from '@buhuchet/domain';
 import type { AdminEnRate } from '@buhuchet/shared';
 import {
   buttonClass,
@@ -20,13 +28,15 @@ import {
   useGkedRuleDraft,
   type GkedFieldError,
 } from './gked-rule-fields';
+import { EnPeriodsFields } from './en-periods-fields';
 import { LawBox } from './law-ui';
 import { fetchAdminEnRate, usePdictsRefresh } from './pdicts-data';
 
 /**
  * Ставка единого налога → «Виды деятельности (ГКЭД)» (задача 2.38; прототип admin/gked-admin.js
  * enRateDlg): перечень и «Кроме» для подбора ставки по основному ГКЭД контрагента; «Когда
- * применяется» — пояснением сверху. Признак «только основной» сервер ставит сам.
+ * применяется» — пояснением сверху. Признак «только основной» сервер ставит сам. Ниже — «Ставки по
+ * датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213): проверка до отправки и та же на сервере.
  */
 export function EnRateDialog({
   open,
@@ -52,12 +62,19 @@ export function EnRateDialog({
   const [current, setCurrent] = useState<AdminEnRate | null>(null);
   const gked = useGkedRuleDraft(null);
   const [error, setError] = useState<GkedFieldError>();
+  const [periods, setPeriods] = useState<EnRatePeriodDraft[]>([]);
+  const [periodsError, setPeriodsError] = useState('');
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
+  const draftsOf = (x: AdminEnRate) => x.periods.map(enRatePeriodDraft);
+  const periodsOut = enRatePeriodsOut(periods);
+  const periodsDirty =
+    !!current && JSON.stringify(periodsOut) !== JSON.stringify(enRatePeriodsOut(draftsOf(current)));
   // Окно открывается сразу, перечень приходит следом: черновик — из первого ответа.
   if (rate.data && !current) {
     setCurrent(rate.data);
     gked.reset(rate.data.gked);
+    setPeriods(draftsOf(rate.data));
   }
 
   const reload = async () => {
@@ -66,19 +83,28 @@ export function EnRateDialog({
     if (!fresh) return toast(failText(res.error), { bad: true });
     setCurrent(fresh);
     gked.reset(fresh.gked);
+    setPeriods(draftsOf(fresh));
+    setPeriodsError('');
     setChanged(false);
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!current) return;
-    if (!gked.dirty) return onClose();
+    if (!gked.dirty && !periodsDirty) return onClose();
+    const problem = enRatePeriodsProblem(periods, t);
+    setPeriodsError(problem);
+    if (problem) return;
     setError(undefined);
     setBusy(true);
     const res = await callApi(() =>
       api.api.admin['platform-enrates'][':code'].gked.$put({
         param: { code },
-        json: { gked: gked.value(), version: current.version },
+        json: {
+          gked: gked.value(),
+          ...(periodsDirty ? { periods: periodsOut } : {}),
+          version: current.version,
+        },
       }),
     ).finally(() => setBusy(false));
     if (res.ok) {
@@ -90,6 +116,7 @@ export function EnRateDialog({
     if (res.error.code === 'gked_unknown') {
       return setError(gkedFieldError(res.error, errorText(res.error)));
     }
+    if (res.error.code === 'en_periods') return setPeriodsError(res.error.message);
     toast(errorText(res.error), { bad: true });
   };
   const formId = `${id}-form`;
@@ -103,9 +130,15 @@ export function EnRateDialog({
       size="mid"
       title={x ? t('pdicts.enrate.title', { code: x.code, name: x.activity }) : code}
       sub={
-        x ? t('pdicts.enrate.sub', { rate: x.rate, art: x.article || t('pdicts.enrate.art') }) : ''
+        x
+          ? t('pdicts.enrate.sub', {
+              // Ставка, действующая сегодня (прототип v213 rtRateTxt(x, TODAY)).
+              rate: singleTaxRateOn(x, bishkekDate(new Date()), t),
+              art: x.article || t('pdicts.enrate.art'),
+            })
+          : ''
       }
-      dirty={gked.dirty}
+      dirty={gked.dirty || periodsDirty}
       footer={
         <>
           <button type="button" className={buttonClass('ghost')} onClick={onClose}>
@@ -152,6 +185,15 @@ export function EnRateDialog({
             <div className="col-span-full">
               <Hint>{t('pdicts.enrate.hint')}</Hint>
             </div>
+            <EnPeriodsFields
+              id={id}
+              periods={periods}
+              error={periodsError}
+              onChange={(next) => {
+                setPeriods(next);
+                setPeriodsError('');
+              }}
+            />
           </FormGrid>
         ) : null}
       </form>

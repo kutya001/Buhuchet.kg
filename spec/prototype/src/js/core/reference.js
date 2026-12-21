@@ -55,6 +55,9 @@ function ruleText(t){
   if(t.per==='D') return `по сроку в днях${t.days?` (${t.days} ${plural(t.days,'день','дня','дней')})`:''}: оплата в первый день срока, следующая строка — после оплаты`;
   if(t.oneOff) return `в течение ${t.day} ${plural(t.day,'дня','дней','дней')} после события`;
   const dd=t.day>=31?'последнего дня':`${t.day}-го числа`;
+  // Срок до начала периода (доработки 20.12.2026, Д2): месяц −1 от начала периода — месяц перед периодом; число 31 — его последний день
+  if(t.from==='start'&&t.after===-1){const pre=t.payOnly?'оплата ':'';if(t.day<31)return `${pre}до ${t.day}-го числа месяца перед периодом`;
+    return `${pre}до начала ${t.per==='M'?'месяца, за который платится':t.per==='Q'?'квартала':t.per==='H'?'полугодия':'года'} (последний день предыдущего месяца)`}
   if(t.payOnly&&t.after===0) return `оплата до ${dd} месяца, за который платится`;
   if(t.per==='Y') return `до ${t.day} ${MONTHS_G[t.ym-1]} ${t.from==='start'?'того же':'следующего'} года`;
   if(t.from==='start'&&t.per!=='M'){const w=t.per==='Q'?'квартала':'полугодия';return t.after===0?`до ${dd} первого месяца ${w}`:`до ${dd} ${t.after+1}-го месяца ${w}`}
@@ -69,7 +72,7 @@ function phuman(t,p){if(p&&p.d)return `с ${fmtD(p.d)} по ${fmtD(dEnd(p))} (${
 function pstart(t,p){if(p&&p.d)return p.d;if(p&&p.ev)return p.ev;return t.per==='M'?mkDate(p.y,p.m,1):t.per==='Q'?mkDate(p.y,(p.q-1)*3+1,1):t.per==='H'?mkDate(p.y,(p.h-1)*6+1,1):mkDate(p.y,1,1)}
 function pend(t,p){if(p&&p.d)return dEnd(p);if(p&&p.ev)return p.ev;return t.per==='M'?mkDate(p.y,p.m+1,0):t.per==='Q'?mkDate(p.y,p.q*3+1,0):t.per==='H'?mkDate(p.y,p.h*6+1,0):mkDate(p.y,12,31)}
 function ruleDate(r,p,per){const md=(y,m,d)=>d>=31?mkDate(y,m+1,0):mkDate(y,m,d);const st=r.from==='start';const last=per==='M'?p.m:per==='Q'?p.q*3:per==='H'?p.h*6:12;const first=per==='M'?p.m:per==='Q'?p.q*3-2:per==='H'?p.h*6-5:1;
-  if(per==='Y')return md(p.y+(st?0:1),r.ym,r.day);return md(p.y,(st?first:last)+r.after,r.day)}
+  if(per==='Y')return st&&r.after===-1?md(p.y,0,r.day):md(p.y+(st?0:1),r.ym,r.day);return md(p.y,(st?first:last)+r.after,r.day)}
 function dueOf(t,p){if(p&&p.d)return {base:p.d,due:p.d};const base=p&&p.ev?addDays(p.ev,t.day):ruleDate(t,p,t.per);return {base,due:t.shift?shiftWork(base):base}}
 /* Срок оплаты: своё правило вида (t.pay) или как срок сдачи */
 function payDueOf(t,p,due){if(!t.pay||(p&&(p.ev||p.d)))return due;const b=ruleDate(Object.assign({from:t.from,ym:t.ym,after:t.after},t.pay),p,t.per);return t.shift?shiftWork(b):b}

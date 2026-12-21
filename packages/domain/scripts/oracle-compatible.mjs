@@ -100,7 +100,9 @@ vm.runInContext(
   const DB = { ref: REFDB };
   const TODAY = '${TODAY}';
   ${pick(REF, /^(const DICT=|const TAXES=|const RT=|const T=|const regsOf=|const END_IDS=|const formEnd=)/)}
-  ${pick(LINES, /^(const EN_IDS|const isEnT|const enRow|const RT_PCT|const rtSegs|const rtIso)\b/)}
+  ${pick(LINES, /^(const EN_IDS|const isEnT|const enRow|const RT_PCT|const rtSegs|const rtIso|const rtPers|const rtPairTxt)\b/)}
+  ${block(LINES, 'rtPerOf')}
+  ${block(LINES, 'rtEff')}
   ${block(LINES, 'rtVars')}
   ${block(LINES, 'rtByDate')}
   ${block(LINES, 'rtParts')}
@@ -138,6 +140,8 @@ const fixture = {
     rate: x.rate,
     rateCashless: x.rateCashless ?? '',
     rateCash: x.rateCash ?? '',
+    // «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213).
+    periods: x.periods ?? [],
     addsTo: x.addTo ?? [],
   })),
   types: types.map((t) => ({

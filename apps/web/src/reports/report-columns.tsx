@@ -909,5 +909,41 @@ export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn
       width: 150,
       text: (r) => r.regime ?? '',
     },
+    // Аудит полей (доработки 20.12.2026, П5; прототип v214 reportCols), скрыты по умолчанию.
+    {
+      key: 'cpResponsible',
+      label: t('report.col.cp_responsible'),
+      type: 'enum',
+      width: 200,
+      text: (r) => r.cpResponsible ?? '',
+    },
+    {
+      key: 'cpService',
+      label: t('report.col.cp_service'),
+      type: 'enum',
+      width: 210,
+      text: (r) => t(`status.service.${r.cpService}`),
+    },
+    {
+      key: 'createdHow',
+      label: t('report.col.created_how'),
+      type: 'enum',
+      width: 130,
+      text: (r) => t(`report.how.${r.createdHow}`),
+    },
+    {
+      key: 'fixReason',
+      label: t('report.col.fix_reason'),
+      type: 'text',
+      width: 220,
+      text: (r) => r.fixReason ?? '',
+    },
+    {
+      key: 'submittedAt',
+      label: t('report.col.submitted_at'),
+      type: 'datetime',
+      width: 150,
+      text: (r) => (r.submittedAt ? formatMomentRu(new Date(r.submittedAt)) : ''),
+    },
   ];
 }

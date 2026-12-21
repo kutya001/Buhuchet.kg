@@ -26,9 +26,13 @@ export const ORG_TEXTS = {
   'org.field.phone': { ru: 'Телефон', section: S },
   'org.field.address': { ru: 'Адрес', section: S },
   'org.field.head': { ru: 'Руководитель', section: S },
-  'org.field.slug': { ru: 'Адрес страницы организации', section: S },
+  // Доработки 20.12.2026, сайт П1 (прототип v212 modules/org.js, `og-mail`).
+  'org.field.email': { ru: 'Электронная почта', section: S },
+  'org.field.email_hint': { ru: 'Для кнопки «Почта» на сайте организации', section: S },
+  // Доработки 20.12.2026, сайт П1 (прототип v212 `og-slug`): одно поле — и сайт, и страницы контрагентов.
+  'org.field.slug': { ru: 'Адрес сайта и страниц контрагентов', section: S },
   'org.field.slug_hint': {
-    ru: 'Для ссылок на страницы контрагентов: www.buhuchet.kg/{slug}/inn/<ИНН>. 3–30 символов: строчные латинские буквы, цифры и дефис',
+    ru: 'Сайт организации: www.buhuchet.kg/{slug}; страницы контрагентов: www.buhuchet.kg/{slug}/inn/<ИНН>. 3–30 символов: строчные латинские буквы, цифры и дефис',
     section: S,
   },
   'org.field.logo': { ru: 'Логотип', section: S },
@@ -42,9 +46,11 @@ export const ORG_TEXTS = {
     section: S,
   },
   'org.load_error': { ru: 'Не удалось загрузить данные организации', section: S },
-  'org.slug.confirm_title': { ru: 'Сменить адрес страницы организации?', section: S },
+  // Сайт П1 (прототип v212 `og-save`): «Сменить адрес?»; фраза про 90 дней старого адреса — с перенаправлением
+  // в этапе 2 (docs/deviations.md п. О-199).
+  'org.slug.confirm_title': { ru: 'Сменить адрес?', section: S },
   'org.slug.confirm_text': {
-    ru: 'Ссылки, отправленные контрагентам, перестанут открываться. Новые ссылки будут вида www.buhuchet.kg/{slug}/inn/<ИНН> — их нужно отправить заново.',
+    ru: 'Ссылки, отправленные контрагентам, перестанут открываться. Новые ссылки контрагентов будут вида www.buhuchet.kg/{slug}/inn/<ИНН> — их нужно отправить заново.',
     section: S,
   },
   'org.slug.confirm_ok': { ru: 'Сменить адрес', section: S },
@@ -320,6 +326,7 @@ export const ORG_TEXTS = {
   'err.inn_invalid': { ru: ORG_PROFILE_MESSAGES.inn_invalid, section: 'Ошибки' },
   'err.inn_taken': { ru: ORG_PROFILE_MESSAGES.inn_taken, section: 'Ошибки' },
   'err.okpo_invalid': { ru: ORG_PROFILE_MESSAGES.okpo_invalid, section: 'Ошибки' },
+  'err.email_invalid': { ru: ORG_PROFILE_MESSAGES.email_invalid, section: 'Ошибки' },
   'err.org_form_required': { ru: ORG_PROFILE_MESSAGES.form_required, section: 'Ошибки' },
   'err.logo_too_large': { ru: ORG_PROFILE_MESSAGES.logo_too_large, section: 'Ошибки' },
   'err.logo_type': { ru: ORG_PROFILE_MESSAGES.logo_type, section: 'Ошибки' },

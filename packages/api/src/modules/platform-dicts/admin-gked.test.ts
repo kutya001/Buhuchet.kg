@@ -331,6 +331,86 @@ describe.skipIf(!databaseAvailable())(
       expect(stale.status).toBe(409);
     });
 
+    it('ставка единого налога: «Ставки по датам» — проверка как у окна (400 en_periods), сохранение с историей, без поля — не трогаются (Д1 п. 3)', async () => {
+      const path = '/api/admin/platform-enrates/ЕНС-02/gked';
+      const rate = AdminEnRate.parse(
+        await (await get('/api/admin/platform-enrates/ЕНС-02')).json(),
+      );
+      const gked = rate.gked ? { in: rate.gked.in, ex: rate.gked.ex } : null;
+      const periods = [
+        {
+          to: '2026-12-31',
+          vars: [
+            { n: 'Бишкек и Ош', rateCashless: '4 %', rateCash: '6 %' },
+            { n: 'остальная территория', rateCashless: '2 %', rateCash: '4 %' },
+          ],
+        },
+        {
+          from: '2027-01-01',
+          vars: [
+            { n: 'Бишкек и Ош', rate: '5 %' },
+            { n: 'остальная территория', rate: '3 %' },
+          ],
+          art: 'ст. 340 НК КР',
+        },
+      ];
+
+      // Пересекаются: второй период начинается раньше конца первого — та же ошибка, что под блоком окна.
+      const crossed = await send('PUT', path, {
+        gked,
+        periods: [periods[0], { ...periods[1], from: '2026-12-01' }],
+        version: rate.version,
+      });
+      expect(crossed.status).toBe(400);
+      expect(await errorOf(crossed)).toMatchObject({
+        code: 'en_periods',
+        details: expect.objectContaining({ field: 'periods' }),
+      });
+      // Лишнее поле в периоде — отказ схемы, ничего не сохранено.
+      const extra = await send('PUT', path, {
+        gked,
+        periods: [{ ...periods[1], note: 'x' }],
+        version: rate.version,
+      });
+      expect(extra.status).toBe(400);
+      expect(
+        AdminEnRate.parse(await (await get('/api/admin/platform-enrates/ЕНС-02')).json()).version,
+      ).toBe(rate.version);
+
+      const saved = await send('PUT', path, { gked, periods, version: rate.version });
+      expect(saved.status, await saved.clone().text()).toBe(200);
+      const after = AdminEnRate.parse(await saved.json());
+      expect(after.periods).toEqual(periods);
+      expect(after.version).toBe(rate.version + 1);
+      const h = await history('/api/admin/tax-ref/history');
+      expect(h.items[0]).toMatchObject({ section: 'enrates', code: 'ЕНС-02', action: 'update' });
+      expect(h.items[0]!.changes.map((c) => c.field)).toEqual(['periods']);
+
+      // Окно без правки периодов поле не шлёт — периоды остаются.
+      const kept = await send('PUT', path, { gked, version: after.version });
+      expect(kept.status, await kept.clone().text()).toBe(200);
+      const same = AdminEnRate.parse(await kept.json());
+      expect(same.periods).toEqual(periods);
+
+      // Пустой список — ставка снова одна на все периоды.
+      const cleared = await send('PUT', path, { gked, periods: [], version: same.version });
+      expect(cleared.status, await cleared.clone().text()).toBe(200);
+      const none = AdminEnRate.parse(await cleared.json());
+      expect(none.periods).toEqual([]);
+
+      // Хранится проверенное: один вариант без названия — ставка периода, к числу дописан « %».
+      const raw = await send('PUT', path, {
+        gked,
+        periods: [{ from: '2027-01-01', vars: [{ n: '', rate: '5' }] }],
+        version: none.version,
+      });
+      expect(raw.status, await raw.clone().text()).toBe(200);
+      const stored = AdminEnRate.parse(await raw.json());
+      expect(stored.periods).toEqual([{ from: '2027-01-01', rate: '5 %' }]);
+      const back = await send('PUT', path, { gked, periods: [], version: stored.version });
+      expect(back.status).toBe(200);
+    });
+
     it('массовые: «Отключить» / «Включить» у отмеченных — у каждого строка истории; нет значения — 404 и ничего не меняется', async () => {
       const codes = ['nds', 'akc'];
       const off = await send('POST', `${BULK}/types/active`, { codes, active: false });
@@ -426,6 +506,36 @@ describe.skipIf(!databaseAvailable())(
       expect(back.status).toBe(200);
     });
 
+    it('«Изменить срок у N видов», месяц −1: только видам «от начала периода»; ни одного такого — 400 (Д2, 20.12.2026)', async () => {
+      const zon = await value('types', 'zon');
+      const nds = await value('types', 'nds');
+      expect(zon.data).toMatchObject({ dueFrom: 'start', period: 'M' });
+
+      const none = await send('POST', `${BULK}/types/due`, { codes: ['nds'], after: -1 });
+      expect(none.status).toBe(400);
+      expect(await errorOf(none)).toMatchObject({
+        code: 'invalid_due_after',
+        details: { field: 'after', code: 'nds' },
+      });
+      expect((await value('types', 'nds')).version).toBe(nds.version);
+      const low = await send('POST', `${BULK}/types/due`, { codes: ['zon'], after: -2 });
+      expect(low.status).toBe(400);
+
+      try {
+        const res = await send('POST', `${BULK}/types/due`, { codes: ['nds', 'zon'], after: -1 });
+        expect(res.status, await res.clone().text()).toBe(200);
+        expect((await value('types', 'zon')).data).toMatchObject({ dueAfter: -1 });
+        expect((await value('types', 'nds')).data.dueAfter).toBe(nds.data.dueAfter);
+      } finally {
+        // Вернуть срок «zon» и при упавшей проверке: следующие тесты файла читают его срок.
+        const back = await send('POST', `${BULK}/types/due`, {
+          codes: ['zon'],
+          after: zon.data.dueAfter as number,
+        });
+        expect(back.status).toBe(200);
+      }
+    });
+
     it('«Отметить сверку с ГНС»: сегодняшняя дата и кто сверял; в истории — одной строкой', async () => {
       const res = await send('POST', `${BULK}/types/gns`, { codes: ['nds', 'akc', 'nds'] });
       expect(res.status, await res.clone().text()).toBe(200);
@@ -481,9 +591,10 @@ describe.skipIf(!databaseAvailable())(
       const yearly = data.rows.findIndex((r) => r[rule] === title('pdicts.io.cal.rule.yearly'));
       expect(yearly).toBeGreaterThanOrEqual(0);
       const year = Number(/\d{4}/.exec(data.rows[0]![0]!)![0]);
-      // Будний день текущего года: 5 января или следующий будний.
-      const weekday = [5, 6, 7]
-        .map((d) => `${year}-01-0${d}`)
+      // Будний день текущего года: 12 января или следующий будний (1–7 января — праздники по Трудовому кодексу,
+      // прототип v213).
+      const weekday = [12, 13, 14]
+        .map((d) => `${year}-01-${d}`)
         .find((d) => {
           const w = new Date(`${d}T00:00:00Z`).getUTCDay();
           return w !== 0 && w !== 6;

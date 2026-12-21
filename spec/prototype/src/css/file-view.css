@@ -11,6 +11,11 @@
 .modal.fv-m .mh h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fv-img{display:grid;place-items:center;padding:16px}
 .fv-img>div{transition:transform .18s;transform-origin:center}
+/* Картинка вписана в окно; при увеличении растёт сама картинка, а не её отображение — её можно прокрутить до любого края (доработки 20.12.2026, П8) */
+.fv-imgw .fv-svg{width:calc(var(--z,1) * 300px);max-width:calc(var(--z,1) * 100%)}
+.fv-img.fv-zoomed{display:block;text-align:center}.fv-img.fv-zoomed>div{display:inline-block}.fv-img.fv-zoomed .fv-svg{max-width:none}
+.fv-xz{display:inline-flex;align-items:center;gap:4px;margin-left:auto}
+
 .fv-svg{width:300px;max-width:100%;height:auto;display:block;box-shadow:var(--shadow-s)}
 .fv-pdf{padding:16px}
 .fv-pg{position:relative;width:min(560px,100%);aspect-ratio:1/1.414;margin:0 auto 14px;background:#fff;box-shadow:var(--shadow-s);padding:7% 8%;display:flex;flex-direction:column;gap:9px}
@@ -63,6 +68,20 @@
   .fv-nav{margin:0 2px;gap:0}.fv-n{min-width:40px}
   .fv-paper{padding:20px 16px}
   .fv-q{max-width:none;flex:1 1 160px}
+  /* Телефон (П8): просмотр занимает всё место между шапкой окна и строкой кнопок, окно само не прокручивается; «Сведения» — панель снизу поверх просмотра */
+  .modal.fv-m .mb{overflow:hidden;position:relative;padding-bottom:8px}
+  .modal.fv-m .fv{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
+  .modal.fv-m .fv>.fv-scroll{flex:1 1 auto;min-height:0}
+  .modal.fv-m .fv>.state{flex:1}
+  .fv-img{padding:8px}.fv-imgw .fv-svg,.fv-img.fv-zoomed .fv-svg{--fw:min(calc(100vw - 52px),calc((100dvh - 330px) * .75));width:calc(var(--z,1) * var(--fw));height:auto;max-width:none}
+  .fv-infp{position:absolute;left:0;right:0;bottom:0;max-height:78%;overflow:auto;background:var(--pane);border-top:1px solid var(--border);border-radius:var(--r-l) var(--r-l) 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.18);padding:10px 14px 14px;z-index:5}
+  .fv-infp[hidden]{display:none}
+  .fv-infh{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+  .fv-infb{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.fv-infb .grow{display:none}.fv-infb [data-close]{display:none}
+  .fv-pdf,.fv-doc{padding:8px}
+  .fv-xz .fv-zv{min-width:38px}
+  .modal.fv-m .mf{flex-wrap:nowrap;overflow-x:auto;gap:6px;scrollbar-width:none}
+  .modal.fv-m .mf .btn{flex:none;padding:6px 10px}.modal.fv-m .mf .grow{flex:1 0 0;min-width:0}
 }
 /* Строка файла в блоке «Файлы» записи открывает окно просмотра */
 [data-fview]{cursor:pointer}

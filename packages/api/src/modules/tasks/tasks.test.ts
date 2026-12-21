@@ -507,6 +507,31 @@ describe.skipIf(!databaseAvailable())('Задачи: методы API', () => {
     expect(`${sheet}${strings}`).toContain('Общая');
   });
 
+  it('аудит полей (доработки 20.12.2026, П5): дней просрочки, комментариев, «Поставлена», описание — с фильтром на сервере', async () => {
+    const task = await create(chief, {
+      title: 'Сверка аудита полей',
+      description: 'Сверить акт за сентябрь',
+      dueDate: '2026-10-15',
+    });
+    await acted(acc, task.id, 'comments', { text: 'Позвонил клиенту' });
+    await acted(chief, task.id, 'comments', { text: 'Жду акт' });
+    const late = await list(
+      chief,
+      `tab=all&size=all&filters=${encodeURIComponent(JSON.stringify({ late: { type: 'num', from: 3, to: 3 }, desc: { type: 'text', q: 'акт за сентябрь' } }))}`,
+    );
+    expect(late.items.map((r) => r.id)).toEqual([task.id]);
+    const row = late.items[0]!;
+    // Сегодня в тестах — 18.10.2026: срок 15.10 прошёл три дня назад.
+    expect(row).toMatchObject({ lateDays: 3, comments: 2, description: 'Сверить акт за сентябрь' });
+    const bishkek = new Date(Date.parse(row.audit.createdAt) + 6 * 3600_000).toISOString();
+    expect(row.createdOn).toBe(bishkek.slice(0, 10));
+    // Закрытая задача — без просрочки.
+    const done = await acted(acc, task.id, 'fail', { reason: 'Клиент не передал документы' });
+    expect(done.status).toBe('failed');
+    const after = (await list(chief, 'tab=all&size=all')).items.find((r) => r.id === task.id)!;
+    expect(after.lateDays).toBeNull();
+  });
+
   it('модуль выключен в учётной политике — 403 tasks_off', async () => {
     await features({ files: true });
     const res = await call('GET', '/api/tasks?tab=mine', acc);

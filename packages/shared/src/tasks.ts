@@ -132,8 +132,17 @@ export type TaskRow = z.infer<typeof TaskRow>;
 export const ManualTaskRow = TaskRow.extend({ kind: z.literal('manual'), open: z.boolean() });
 export type ManualTaskRow = z.infer<typeof ManualTaskRow>;
 
-/** Строка списка задач: только ручные задачи (решение заказчика 17.11.2026 — отчётов в «Задачах» нет). */
-export const TaskListRow = ManualTaskRow;
+/**
+ * Строка списка задач: только ручные задачи (решение заказчика 17.11.2026 — отчётов в «Задачах» нет).
+ * Аудит полей (доработки 20.12.2026, П5; прототип v214 taskCols): дней просрочки (у открытой с прошедшим
+ * сроком), комментариев, когда поставлена (дата по Бишкеку), описание.
+ */
+export const TaskListRow = ManualTaskRow.extend({
+  lateDays: z.number().int().positive().nullable(),
+  comments: z.number().int().nonnegative(),
+  createdOn: IsoDate,
+  description: z.string(),
+});
 export type TaskListRow = z.infer<typeof TaskListRow>;
 
 export const TaskList = listPageSchema(TaskListRow);

@@ -187,6 +187,50 @@ describe.skipIf(!databaseAvailable())('Моя организация: API', () =
       expect((await me(acc)).organization?.slug).toBe('ahti');
     });
 
+    it('адрес страницы: названия органов и банков заняты, но адрес, который уже стоит у организации, сохраняется (сайт П1)', async () => {
+      for (const slug of ['gns', 'salyk', 'nbkr', 'minjust', 'mbank']) {
+        const res = await patchProfile({ slug });
+        expect(res.status, slug).toBe(400);
+        expect(await apiErr(res)).toMatchObject({ code: 'slug_reserved' });
+      }
+      // Организация с таким адресом уже работала до 20.12.2026: её сохранение формы не ломается.
+      await f.t.admin.db
+        .update(organizations)
+        .set({ slug: 'optima' })
+        .where(eq(organizations.id, f.a.orgId));
+      try {
+        const same = await patchProfile({ slug: 'optima', head: 'Директор' });
+        expect(same.status, await same.clone().text()).toBe(200);
+        expect(OrgProfile.parse(await same.json()).slug).toBe('optima');
+      } finally {
+        await f.t.admin.db
+          .update(organizations)
+          .set({ slug: 'ahti' })
+          .where(eq(organizations.id, f.a.orgId));
+      }
+    });
+
+    it('электронная почта: неверный адрес — 400, верный сохраняется и виден в истории, пустой — убирает (сайт, кнопка «Почта»)', async () => {
+      const bad = await patchProfile({ email: 'почта@' });
+      expect(bad.status).toBe(400);
+      expect(await apiErr(bad)).toMatchObject({ code: 'email_invalid' });
+      const ok = await patchProfile({ email: 'info@ahti.kg' });
+      expect(ok.status, await ok.clone().text()).toBe(200);
+      expect(OrgProfile.parse(await ok.json()).email).toBe('info@ahti.kg');
+      const [entry] = await f.t.admin.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entity, 'organization'), eq(auditLog.entityId, f.a.orgId)))
+        .orderBy(desc(auditLog.id))
+        .limit(1);
+      expect(entry?.changes).toEqual([
+        expect.objectContaining({ field: 'email', to: 'info@ahti.kg' }),
+      ]);
+      const cleared = await patchProfile({ email: '' });
+      expect(cleared.status).toBe(200);
+      expect(OrgProfile.parse(await cleared.json()).email).toBeNull();
+    });
+
     it('устаревшая версия — 409, статус организации правкой не меняется', async () => {
       const stale = await call('PATCH', '/api/org', owner, { version: 1, name: 'Старое' });
       expect(stale.status).toBe(409);

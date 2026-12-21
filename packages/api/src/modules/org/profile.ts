@@ -5,9 +5,11 @@ import {
   uniqueViolation,
   updateWithHistory,
   withOrgContext,
+  type OrgContext,
   type OrgProfileRecord,
 } from '@buhuchet/db';
 import {
+  isValidOrgEmail,
   ORG_PROFILE_MESSAGES,
   RecordNotFoundError,
   SLUG_MESSAGES,
@@ -36,6 +38,7 @@ export async function orgProfileBody(deps: ApiDeps, p: OrgProfileRecord): Promis
     address: p.address,
     phone: p.phone,
     head: p.head,
+    email: p.email,
     slug: p.slug,
     logo: await logoLink(deps, p.id, p.logoKey),
     audit: {
@@ -109,6 +112,12 @@ const optional = (value: string | null | undefined) =>
 /** ОКПО — 8 цифр (прототип v114 og-save: «Код ОКПО — 8 цифр»). */
 const OKPO_PATTERN = /^[0-9]{8}$/;
 
+/** Адрес страницы, который сейчас стоит у организации. */
+async function currentSlug(deps: ApiDeps, ctx: OrgContext): Promise<string | null> {
+  const profile = await withOrgContext(deps.db, ctx, (tx) => getOrgProfile(tx, ctx.orgId));
+  return profile?.slug ?? null;
+}
+
 /**
  * «Основное» (прототип modules/org.js, og-save): проверки и тексты прототипа — «Введите название»,
  * «Код ОКПО — 8 цифр», адрес страницы (формат, занятые слова программы — v58, занят другой
@@ -129,9 +138,15 @@ export function updateOrgProfileHandler(
     if (okpo && !OKPO_PATTERN.test(okpo)) {
       return c.json(apiError('okpo_invalid', ORG_PROFILE_MESSAGES.okpo_invalid), 400);
     }
-    const slug = body.slug === undefined ? null : slugProblem(body.slug);
-    if (slug) return c.json(apiError(slug, SLUG_MESSAGES[slug]), 400);
+    const email = optional(body.email);
+    if (email && !isValidOrgEmail(email)) {
+      return c.json(apiError('email_invalid', ORG_PROFILE_MESSAGES.email_invalid), 400);
+    }
     const ctx = orgContextOf(c);
+    let slug = body.slug === undefined ? null : slugProblem(body.slug);
+    // Занятое слово, которое уже стоит у организации, сохраняется как было (сайт П1).
+    if (slug === 'slug_reserved' && body.slug === (await currentSlug(deps, ctx))) slug = null;
+    if (slug) return c.json(apiError(slug, SLUG_MESSAGES[slug]), 400);
     try {
       const profile = await withOrgContext(deps.db, ctx, async (tx) => {
         const phone = body.phone === undefined ? undefined : await checkPhone(tx, body.phone);
@@ -146,6 +161,7 @@ export function updateOrgProfileHandler(
             address: optional(body.address),
             phone,
             head: optional(body.head),
+            email,
             slug: body.slug,
           },
         });

@@ -23,7 +23,16 @@ const sfSpBen=()=>{const t=sfById('spino');return t?DICT.benefits.items.find(b=>
 const sfTitle=t=>!t?'':t.id==='spino'&&sfSpBen()?sfSpBen().name:t.short||t.name;
 const sfShort=t=>!t?'':t.short||t.name;
 // Предельная база и наибольшие взносы на работника
-function sfCapTxt(t){const c=t&&t.cap;if(!c)return '';return [c.base?`база не выше ${c.base} в месяц на работника`:'',c.amount?`взносы не больше ${c.amount} в месяц на работника`:'',c.since?`с ${c.since}`:''].filter(Boolean).join(', ')}
+/* Предельная база по датам (доработки 20.12.2026, Д1 п. 2): у тарифа список caps = [{since ДД.ММ.ГГГГ, base, amount, note}]; прежнее одиночное cap — первая строка.
+   Предел берётся по месяцу, за который начислена зарплата; месяц раньше первой строки считается по первой строке */
+const sfCapIso=c=>rtIso(c&&c.since)||'0000-01-01';
+const sfCaps=t=>{if(!t)return [];const a=Array.isArray(t.caps)&&t.caps.length?t.caps:t.cap?[t.cap]:[];return a.slice().sort((x,y)=>sfCapIso(x)<sfCapIso(y)?-1:1)};
+const sfCapAt=(t,d)=>{const a=sfCaps(t);if(!a.length)return null;d=String(d||TODAY).slice(0,10);if(d.length===7)d+='-01';return a.filter(c=>sfCapIso(c)<=d).pop()||null};// раньше первой строки предела нет (введён с 01.01.2026)
+const sfCapNext=(t,d)=>sfCaps(t).find(c=>sfCapIso(c)>String(d||TODAY).slice(0,10))||null;
+const sfCapNum=c=>c&&c.base?parseNum(String(c.base).replace(/[^\d,.]/g,''))||0:0;
+// Текст предела: на дату d (по умолчанию сегодня); next — добавить следующую строку, если её дата ещё не наступила: «с 01.01.2027 — 849 860 сом»
+function sfCapTxt(t,d,next){const c=sfCapAt(t,d);if(!c)return '';const n=next?sfCapNext(t,d):null;
+  return [c.base?`база не выше ${c.base} в месяц на работника`:'',c.amount?`взносы не больше ${c.amount} в месяц на работника`:'',c.since?`с ${c.since}`:''].filter(Boolean).join(', ')+(n?`; с ${n.since} — ${n.base}`:'')}
 // Признаки показываются, если у контрагента есть наёмные сотрудники
 const sfNeed=c=>!!c&&c.kind!=='oneoff'&&((c.bases||[]).includes('employees')||(c.assign||[]).some(a=>!a.to&&a.t==='soc'));
 const sfFlag=(c,k)=>c&&c.sf&&typeof c.sf[k]==='boolean'?c.sf[k]:null;

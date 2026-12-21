@@ -351,6 +351,19 @@ const SYSTEM_TEXTS = {
   },
   'pdicts.tpl.label.tg_dl_soon': { ru: 'Telegram: ссылка на дашборд истекает', section: S },
   'pdicts.tpl.label.tg_dl_opened': { ru: 'Telegram: дашборд открыли по ссылке', section: S },
+  // Сайт организации (доработки 20.12.2026; прототип v212, подписи — по `templateNotes`).
+  'pdicts.tpl.label.tg_site_new': { ru: 'Telegram: новое обращение с сайта', section: S },
+  'pdicts.tpl.label.tg_site_repeat': { ru: 'Telegram: обращение с сайта ждёт ответа', section: S },
+  'pdicts.tpl.label.tg_cp_msg': { ru: 'Telegram: сообщение контрагента со страницы', section: S },
+  'pdicts.tpl.label.tg_cp_msg_answer': {
+    ru: 'Telegram: ответ контрагенту на его сообщение',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_site_off': { ru: 'Telegram: сайт снят с публикации', section: S },
+  'pdicts.tpl.label.tg_site_on': { ru: 'Telegram: публикация сайта разрешена', section: S },
+  'pdicts.tpl.label.tg_site_complaint': { ru: 'Telegram: жалоба на сайт организации', section: S },
+  'pdicts.tpl.label.wa_site_hello': { ru: 'WhatsApp: ответ на обращение с сайта', section: S },
+  'pdicts.tpl.label.wa_site_btn': { ru: 'WhatsApp: сообщение с сайта организации', section: S },
   'pdicts.tpl.label.tg_req_ans': { ru: 'Telegram: ответ администратора на запрос', section: S },
   'pdicts.tpl.label.tg_req_ask': {
     ru: 'Telegram: администратор спрашивает автора запроса',
@@ -1158,6 +1171,11 @@ export const PLATFORM_DICTS_TEXTS = {
   'pdicts.type.due_day': { ru: 'Срок сдачи: N-е число', section: S },
   'pdicts.type.due_after.end': { ru: 'M-го месяца после периода', section: S },
   'pdicts.type.due_after.start': { ru: 'M-го месяца от начала периода', section: S },
+  // Подсказка под полем месяца у «от начала периода» (доработки 20.12.2026, налоги, Д2; прототип v213 AFTER_PRE_HINT).
+  'pdicts.type.after_start_hint': {
+    ru: '−1 — месяц перед периодом: срок до начала периода',
+    section: S,
+  },
   'pdicts.type.pay_same': { ru: 'Срок оплаты совпадает со сроком сдачи', section: S },
   'pdicts.type.pay_day_y': { ru: 'Срок оплаты: день', section: S },
   'pdicts.type.pay_month': { ru: 'месяц', section: S },
@@ -1427,6 +1445,8 @@ export const PLATFORM_DICTS_TEXTS = {
   },
   'pdicts.err.day': { ru: 'Число от 1 до 31', section: E },
   'pdicts.err.after': { ru: 'Число от 0 до 6', section: E },
+  // Месяц −1 у срока «от начала периода» (доработки 20.12.2026, налоги, Д2; прототип v213 typeNumErrs).
+  'pdicts.err.after_start': { ru: 'От −1 до 6 месяцев', section: E },
   'pdicts.err.bad_regimes': { ru: 'Можно выбрать только действующие режимы', section: E },
   'pdicts.err.regimes_both': {
     ru: 'Режим не может быть и применимым, и в «Не для режимов»',

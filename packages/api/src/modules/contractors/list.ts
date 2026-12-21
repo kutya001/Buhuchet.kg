@@ -11,7 +11,9 @@ import {
   regimeWarningSubjects,
   servicePeriodsOf,
   singleTaxRateRows,
+  visibleFilesWhere,
   withOrgContext,
+  type ContractorAuditOptions,
   type ContractorListOptions,
   type ContractorRow,
   type Tx,
@@ -41,8 +43,10 @@ import type { AppEnv } from '../../env';
 import { listQueryOf, listQueryResponses } from '../../errors';
 import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '../../lists/export';
 import { orgContextOf, requirePermission } from '../../middleware/access';
+import { managerListOptions } from '../files/manager';
 import { kpiScopeOf } from '../kpi/common';
 import { finScopeOf } from '../money/common';
+import { projectWhere, taskProjectsOn } from '../projects/common';
 import { serverTexts } from '../l10n/texts';
 import { error, feeVisible, scopeSqlOf, subjectOf, todayOf, translateOf } from './common';
 
@@ -106,8 +110,9 @@ async function listOptions(
 ): Promise<ContractorListOptions> {
   const subject = subjectOf(c);
   const warned = warnings ?? (await regimeWarnings(deps, c, tx));
+  const t = await serverTexts(deps);
   return {
-    t: await serverTexts(deps),
+    t,
     today: todayOf(deps),
     fee: await feeVisible(tx, orgContextOf(c).orgId, subject),
     scope: scopeSqlOf(subject),
@@ -116,6 +121,33 @@ async function listOptions(
     kpiMissing: kpi ? await kpiMissingIds(deps, c, tx) : null,
     free: await freeVisible(c, tx, subject),
     regimeWarn: [...warned.keys()],
+    audit: await auditOptions(deps, c, tx, t),
+  };
+}
+
+/**
+ * Счётчики аудита полей (доработки 20.12.2026, П5; прототип v214 cpCols): «Задач открыто» — при модуле
+ * «Задачи» (кто видит контрагента, видит его задачи); «Проектов» — при «Проектах контрагентов» и праве
+ * «Просматривать проекты», только видимые проекты; «Файлов» — при «Файлах» и праве «Просматривать файлы»,
+ * только видимые в Файловом менеджере; «Страница контрагента» и «Telegram» — при странице по ссылке.
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-200 — «Проектов» и «Файлов» по правам сотрудника, в прототипе по функции.
+async function auditOptions(
+  deps: ApiDeps,
+  c: Context<AppEnv>,
+  tx: Tx,
+  t: Awaited<ReturnType<typeof serverTexts>>,
+): Promise<ContractorAuditOptions> {
+  const subject = subjectOf(c);
+  const { features } = await orgMenuSettings(tx, orgContextOf(c).orgId);
+  return {
+    tasks: features.tasks,
+    projects: taskProjectsOn(subject, features) ? { visible: projectWhere(subject) } : null,
+    files:
+      features.files && hasPermission(subject, 'filesView')
+        ? visibleFilesWhere(await managerListOptions(deps, tx, c, t))
+        : null,
+    page: features.cppage,
   };
 }
 

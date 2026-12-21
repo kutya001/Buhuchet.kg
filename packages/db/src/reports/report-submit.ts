@@ -243,6 +243,7 @@ export async function reportLineDefs(
         rate: singleTaxRates.rate,
         rateCashless: singleTaxRates.rateCashless,
         rateCash: singleTaxRates.rateCash,
+        periods: singleTaxRates.periods,
       })
       .from(singleTaxRates),
     stored ?? storedLines(tx, r.id),

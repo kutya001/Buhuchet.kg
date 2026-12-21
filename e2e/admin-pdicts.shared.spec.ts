@@ -150,6 +150,67 @@ test.describe('Админка: справочники платформы', () =>
     await expect(view).toBeVisible();
   });
 
+  test('(доработки 20.12.2026, налоги, Д1 п. 3) ставка единого налога: «Ставки по датам» — период без дат не сохраняется; в таблице ставка на сегодня и «есть ставки по датам»; без периодов — снова одна ставка', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    // ЕНС-10 (сауны и бани) другие тесты не берут; файл общий — периоды убираются и при падении.
+    const RATE = '/api/admin/platform-enrates/ЕНС-10';
+    try {
+      await page.goto('/app/pdicts/taxes');
+      const found = page.locator('[data-grid] [data-id="ЕНС-10"]');
+      await expect(found).toContainText('5 %');
+      await expect(found.locator('[data-en-dated]')).toHaveCount(0);
+      const open = async () => {
+        await (await rowAction(page, found, 'Виды деятельности (ГКЭД)')).click();
+        const dialog = page.getByRole('dialog', { name: /^ЕНС-10 · / });
+        await expect(dialog.locator('[data-en-periods]')).toBeVisible();
+        return dialog;
+      };
+
+      let dialog = await open();
+      await dialog.getByRole('button', { name: 'Добавить период' }).click();
+      await dialog.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(dialog.getByText('У периода 1 укажите хотя бы одну дату')).toBeVisible();
+      const period = dialog.locator('[data-en-period="0"]');
+      await period.getByLabel('Действует с').fill('2020-01-01');
+      await period.getByLabel('Ставка', { exact: true }).fill('9,5');
+      await dialog.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(found).toContainText('9,5 %');
+      await expect(found.locator('[data-en-dated]')).toHaveText('есть ставки по датам');
+
+      dialog = await open();
+      await dialog.getByRole('button', { name: 'Удалить период 1' }).click();
+      await dialog.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(found.locator('[data-en-dated]')).toHaveCount(0);
+      await expect(found).not.toContainText('9,5 %');
+      await expect(found).toContainText('5 %');
+    } finally {
+      const res = await page.request.get(RATE, { maxRetries: 2 });
+      expect(res.status(), await res.text()).toBe(200);
+      const rate = (await res.json()) as {
+        gked: { in: string[]; ex: string[] } | null;
+        periods: unknown[];
+        version: number;
+      };
+      if (rate.periods.length) {
+        const back = await page.request.put(`${RATE}/gked`, {
+          headers: { origin },
+          data: {
+            gked: { in: rate.gked?.in ?? [], ex: rate.gked?.ex ?? [] },
+            periods: [],
+            version: rate.version,
+          },
+        });
+        expect(back.status(), await back.text()).toBe(200);
+      }
+    }
+  });
+
   test('(проверка задачи #92) органы: добавить с телефоном, повтор названия — ошибка, «Выше», переименовать, отключить, удалить только неиспользуемое; история', async ({
     page,
     baseURL,
@@ -556,6 +617,51 @@ test.describe('Админка: справочники платформы', () =>
       await expect(
         page.getByText(`Виды отчётов: ${short} — срок: число: «20» → «15»`),
       ).toBeVisible();
+    } finally {
+      await cleanup(page.request, origin, 'types', name);
+    }
+  });
+
+  test('(доработки 20.12.2026, налоги, Д2) виды отчётов: месяц −1 — только у срока «от начала периода», под полем подсказка; сохраняется срок до начала периода', async ({
+    page,
+    baseURL,
+  }, testInfo) => {
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    const name = `Вид до начала ${testInfo.project.name} ${Date.now()}`;
+
+    try {
+      await page.goto('/app/pdicts/types');
+      await expect(page.getByText('Единый каталог для всех организаций.')).toBeVisible();
+      await addMenu(page, 'Вид отчёта');
+      const dialog = page.getByRole('dialog', { name: 'Новый вид отчёта' });
+      await dialog.getByRole('textbox', { name: 'Название', exact: true }).fill(name);
+      await dialog.getByLabel('Краткое название').fill(`ДН-${Date.now() % 100000}`);
+      await dialog
+        .getByRole('group', { name: 'Что нужно сделать' })
+        .getByRole('button', { name: 'Сдача', exact: true })
+        .click();
+      // «от начала периода»: −1 — месяц перед периодом, подсказка под полем (знак минуса вводится только здесь:
+      // у «от конца периода» поле на одну цифру).
+      const from = dialog.getByLabel('Срок считается');
+      await from.selectOption({ label: 'от начала периода' });
+      await expect(
+        dialog.getByText('−1 — месяц перед периодом: срок до начала периода'),
+      ).toBeVisible();
+      await dialog.getByLabel('M-го месяца от начала периода').fill('−1');
+      await expect(dialog.getByLabel('M-го месяца от начала периода')).toHaveValue('−1');
+      // «от конца периода»: месяца −1 нет — введённое значение остаётся и не сохраняется.
+      await from.selectOption({ label: 'от конца периода' });
+      await expect(dialog.getByLabel('M-го месяца после периода')).toHaveValue('−1');
+      await dialog.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(dialog.getByText('Число от 0 до 6')).toBeVisible();
+      await from.selectOption({ label: 'от начала периода' });
+      await expect(dialog.getByLabel('M-го месяца от начала периода')).toHaveValue('−1');
+      await dialog.getByLabel('Срок сдачи: N-е число').fill('31');
+      await dialog.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(dialog).toBeHidden();
+      const created = (await values(page.request, 'types')).find((x) => x.name === name);
+      expect(created?.data).toMatchObject({ dueFrom: 'start', dueDay: 31, dueAfter: -1 });
     } finally {
       await cleanup(page.request, origin, 'types', name);
     }

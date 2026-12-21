@@ -83,7 +83,39 @@ function gkGrpDlg(g){const st={codes:(g.codes||[]).join(', '),act:{en:{},spino:{
           const old=structuredClone(g);const pack=k=>{const a=p.v.map(c=>st.act[k][c]||'');return a.every(x=>x===a[0])?(a[0]||null):Object.fromEntries(p.v.filter((c,i)=>a[i]).map((c,i)=>[c,st.act[k][c]]))};
           Object.assign(g,{name,codes:p.v,en:pack('en'),spino:pack('spino'),ask:val(el,'gg-ask').trim(),why:val(el,'gg-why').trim()});if(!g.ask)delete g.ask;touch(g);gkGrpApply(old,g);
           pdLog(`ГКЭД: группа кодов «${g.name}» изменена — коды ${g.codes.join(', ')}; единый налог: ${gkActTxt(g,'en')}; СПиНО: ${gkActTxt(g,'spino')}`,'gked');m.close();refreshAll();toast('Сохранено: перечни единого налога и СПиНО обновлены')}}}}})}
-// Ставка единого налога: виды деятельности (ГКЭД) для подбора ставки по основному ГКЭД контрагента
-function enRateDlg(x){openModal({form:true,size:'mid',render:()=>({title:`${esc(x.code)} · ${esc(x.activity)}`,sub:`Ставка ${esc(x.rate)} · ${esc(x.art||'ст. 423 НК КР')}`,body:`${x.explain?`<div class="note">${ic('info')}<span><b>Когда применяется.</b> ${esc(x.explain)}</span></div>`:''}<div class="form">${lawBoxHtml('enrates',x.code)}${gkRuleFields('er',x.gked)}<div class="hint full" style="grid-column:1/-1">Ставка подбирается по основному ГКЭД контрагента: из подходящих ставок берётся та, где код указан точнее. Пустой перечень — ставка не подбирается по виду деятельности.</div></div>`,
+/* Ставки по датам (доработки 20.12.2026, Д1 п. 3): периоды с «Действует с» и (или) «Действует по», у периода ставка, пара «безнал + нал» или варианты по месту;
+   проверки — у периода есть дата, периоды не пересекаются, варианты одни и те же во всех периодах */
+const erPct=v=>{v=String(v||'').trim().replace('.',',');return /^\d+(,\d+)?$/.test(v)?v+' %':/^\d+(,\d+)?\s*%$/.test(v)?v.replace(/\s*%$/,' %'):v};
+const erPerUi=p=>({from:p.from||'',to:p.to||'',art:p.art||'',vars:(p.vars||[]).length?p.vars.map(o=>({n:o.n||'',rate:o.rate||'',cl:o.rateCashless||'',ca:o.rateCash||''})):[{n:'',rate:p.rate||'',cl:p.rateCashless||'',ca:p.rateCash||''}]});
+function erPerHtml(ps){return `<div class="fld full er-pers" data-f="er-per"><label>Ставки по датам</label><div class="hint">Период: «Действует с» и (или) «Действует по»; у варианта — одна ставка или пара «безнал + нал». Название варианта пусто — ставка для всех. Варианты по месту одни и те же во всех периодах</div>
+  ${ps.map((p,i)=>`<div class="er-per"><div class="row er-per-h"><b>Период ${i+1}</b><span class="grow"></span><button type="button" class="icon-btn sm" data-erdel="${i}" aria-label="Удалить период ${i+1}">${ic('trash','sm')}</button></div>
+    <div class="er-g3"><label>Действует с<input class="inp" type="date" data-erp="${i}.from" value="${esc(p.from)}"></label><label>Действует по<input class="inp" type="date" data-erp="${i}.to" value="${esc(p.to)}"></label><label>Статья закона<input class="inp" data-erp="${i}.art" value="${esc(p.art)}" maxlength="200"></label></div>
+    <div class="er-vars">${p.vars.map((o,j)=>`<div class="er-var"><input class="inp" data-erv="${i}.${j}.n" value="${esc(o.n)}" placeholder="Вариант, например «Бишкек и Ош»" aria-label="Вариант"><input class="inp" data-erv="${i}.${j}.rate" value="${esc(o.rate)}" placeholder="Ставка" aria-label="Ставка"><input class="inp" data-erv="${i}.${j}.cl" value="${esc(o.cl)}" placeholder="Безнал" aria-label="Безналичная выручка"><input class="inp" data-erv="${i}.${j}.ca" value="${esc(o.ca)}" placeholder="Нал" aria-label="Наличная выручка">${p.vars.length>1?`<button type="button" class="icon-btn sm" data-ervdel="${i}.${j}" aria-label="Убрать вариант">${ic('x','sm')}</button>`:'<span></span>'}</div>`).join('')}
+    <button type="button" class="linkbtn" data-ervadd="${i}">${ic('plus','sm')}Добавить вариант</button></div></div>`).join('')}
+  <button type="button" class="btn sm" data-eradd>${ic('plus','sm')}Добавить период</button><div class="err" hidden></div></div>`}
+function erPerRead(el,ps){el.querySelectorAll('[data-erp]').forEach(f=>{const [i,k]=f.dataset.erp.split('.');ps[+i][k]=f.value.trim()});el.querySelectorAll('[data-erv]').forEach(f=>{const [i,j,k]=f.dataset.erv.split('.');ps[+i].vars[+j][k]=f.value.trim()})}
+function erPerCheck(ps){const iso=/^\d{4}-\d\d-\d\d$/;for(const [i,p] of ps.entries()){if(!p.from&&!p.to)return `У периода ${i+1} укажите хотя бы одну дату`;if(p.from&&p.to&&p.from>p.to)return `Период ${i+1}: «Действует с» позже «Действует по»`;
+    if([p.from,p.to].some(d=>d&&!iso.test(d)))return `Период ${i+1}: дата в формате ДД.ММ.ГГГГ`;
+    for(const o of p.vars){if(!(o.rate||(o.cl&&o.ca)))return `Период ${i+1}: у варианта${o.n?` «${o.n}»`:''} укажите ставку или пару «безнал + нал»`}
+    if(p.vars.length>1&&p.vars.some(o=>!o.n))return `Период ${i+1}: у каждого варианта нужно название`}
+  const s=ps.map(p=>({a:p.from||'0000-01-01',b:p.to||'9999-12-31',p})).sort((x,y)=>x.a<y.a?-1:1);
+  for(let k=1;k<s.length;k++)if(s[k].a<=s[k-1].b)return `Периоды пересекаются: ${rtPerLbl(s[k-1].p)} и ${rtPerLbl(s[k].p)}`;
+  const nm=p=>p.vars.map(o=>o.n).join('|');if(ps.some(p=>nm(p)!==nm(ps[0])))return 'Варианты должны совпадать во всех периодах';return ''}
+const erPerOut=ps=>ps.map(p=>{const o=Object.assign({},p.from?{from:p.from}:{},p.to?{to:p.to}:{});const r=v=>v.rate?{rate:erPct(v.rate)}:{rateCashless:erPct(v.cl),rateCash:erPct(v.ca)};
+  if(p.vars.length===1&&!p.vars[0].n)Object.assign(o,r(p.vars[0]));else o.vars=p.vars.map(v=>Object.assign({n:v.n},r(v)));if(p.art)o.art=p.art;return o});
+const erPerTxt=x=>(rtPers(x)||[]).map(p=>`${rtPerLbl(p)}: ${p.vars&&p.vars.length?p.vars.map(o=>`${o.n} — ${rtPairTxt(o)}`).join(', '):rtPairTxt(p)}`).join('; ');
+// Ставка единого налога: виды деятельности (ГКЭД) для подбора ставки по основному ГКЭД контрагента; ставки по датам
+function enRateDlg(x){const ps=(rtPers(x)||[]).map(erPerUi);
+  openModal({form:true,size:'mid',render:()=>({title:`${esc(x.code)} · ${esc(x.activity)}`,sub:`Ставка ${esc(rtRateTxt(x,TODAY))} · ${esc(x.art||'ст. 423 НК КР')}`,body:`${x.explain?`<div class="note">${ic('info')}<span><b>Когда применяется.</b> ${esc(x.explain)}</span></div>`:''}<div class="form">${lawBoxHtml('enrates',x.code)}${gkRuleFields('er',x.gked)}<div class="hint full" style="grid-column:1/-1">Ставка подбирается по основному ГКЭД контрагента: из подходящих ставок берётся та, где код указан точнее. Пустой перечень — ставка не подбирается по виду деятельности.</div>${erPerHtml(ps)}</div>`,
   foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="er-ok">Сохранить</button>',
-  mount(el,m){$('#er-ok',el).onclick=()=>{const g=gkRuleRead(el,'er',x.gked);if(g===undefined)return;const was=gkRuleTxt(x.gked);if(g)x.gked=Object.assign(g,{main:true});else delete x.gked;touch(x);if(was!==gkRuleTxt(x.gked))pdLog(`Ставки единого налога: ${x.code} — виды деятельности (ГКЭД): «${was||'все'}» → «${gkRuleTxt(x.gked)||'все'}»`,'taxes');m.close();refreshAll();toast('Сохранено')}}})})}
+  mount(el,m){const nv=()=>({n:'',rate:'',cl:'',ca:''});
+    $('.er-pers',el).onclick=ev=>{const b=ev.target.closest('[data-eradd],[data-erdel],[data-ervadd],[data-ervdel]');if(!b)return;erPerRead(el,ps);
+      if(b.dataset.eradd!=null){const l=ps[ps.length-1];ps.push({from:'',to:'',art:'',vars:l?l.vars.map(o=>Object.assign(nv(),{n:o.n})):[nv()]})}
+      else if(b.dataset.erdel!=null)ps.splice(+b.dataset.erdel,1);else if(b.dataset.ervadd!=null)ps[+b.dataset.ervadd].vars.push(nv());else{const [i,j]=b.dataset.ervdel.split('.');ps[+i].vars.splice(+j,1)}
+      m.draw()};
+    $('#er-ok',el).onclick=()=>{erPerRead(el,ps);const g=gkRuleRead(el,'er',x.gked);if(g===undefined)return;if(!setErr(el,'er-per',erPerCheck(ps)))return;
+      const was=gkRuleTxt(x.gked);if(g)x.gked=Object.assign(g,{main:true});else delete x.gked;
+      const wasP=erPerTxt(x),np=erPerOut(ps);if(np.length)x.periods=np;else delete x.periods;touch(x);
+      if(was!==gkRuleTxt(x.gked))pdLog(`Ставки единого налога: ${x.code} — виды деятельности (ГКЭД): «${was||'все'}» → «${gkRuleTxt(x.gked)||'все'}»`,'taxes');
+      if(wasP!==erPerTxt(x))pdLog(`Ставки единого налога: ${x.code} — ставки по датам: «${wasP||'нет'}» → «${erPerTxt(x)||'нет'}»`,'taxes');
+      m.close();refreshAll();toast('Сохранено')}}})})}

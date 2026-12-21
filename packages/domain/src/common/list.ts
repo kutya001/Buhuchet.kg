@@ -455,6 +455,8 @@ export interface GridViewSettings {
   kb?: string;
   density?: 'normal' | 'compact';
   width?: 'full' | 'center';
+  /** Вид «Карточки»: карточек в ряд, 0 — авто (доработки 20.12.2026, П3; прототип v214 `ccols`). */
+  ccols?: number;
   shown?: string[];
   hidden?: string[];
   order?: string[];

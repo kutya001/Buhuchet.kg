@@ -184,9 +184,21 @@ describe.skipIf(!databaseAvailable())('Справочники: виды отчё
   });
 
   it('«Налоги и ставки»: форма просмотра налога из refDB.json, только действующие', async () => {
-    const ref = await readSpecJson<{ taxes: { code: string; active: boolean }[] }>(
-      'data/refDB.json',
-    );
+    const ref = await readSpecJson<{
+      taxes: {
+        code: string;
+        active: boolean;
+        guide?: { tariffs?: { name: string; caps?: unknown[] }[] };
+      }[];
+    }>('data/refDB.json');
+    // У «Общего тарифа» — список пределов по датам, как в прототипе v213 (`caps`); у СПиНО — прежний `cap`.
+    const general = ref.taxes
+      .flatMap((x) => x.guide?.tariffs ?? [])
+      .find((r) => r.name.startsWith('Общий тариф'))!;
+    general.caps = [
+      { since: '01.01.2027', base: '849 860 сом', amount: '104 107,85 сом', note: 'с 2027 года' },
+      { since: '01.01.2026', base: '720 940 сом', amount: '88 315,15 сом', note: '' },
+    ];
     await db.admin.db.insert(platformReference).values({
       key: 'taxes',
       payload: [...ref.taxes, { name: 'без кода' }],
@@ -199,6 +211,21 @@ describe.skipIf(!databaseAvailable())('Справочники: виды отчё
     expect(vat).toMatchObject({ name: 'НДС на облагаемые поставки', verify: true });
     expect(vat?.guide.rates[0]).toEqual({ rate: '12 %', when: 'обычные продажи в КР' });
     expect(vat?.guide.about).toMatch(/^Налог на добавленную стоимость/);
+    // Предельная база Соцфонда по датам (прототип v213, Д1 п. 2): у СПиНО — 2026 и 2027 годы, порядок справочника.
+    const tariffs = taxes.flatMap((x) => x.guide.tariffs);
+    const spino = tariffs.find((r) => r.name.includes('СПиНО'));
+    expect(spino?.caps.map((c) => c.since)).toEqual(['01.01.2026', '01.01.2027']);
+    expect(spino?.caps[0]).toMatchObject({
+      since: '01.01.2026',
+      amount: expect.stringMatching(/сом$/),
+    });
+    expect(tariffs.find((r) => r.name.includes('ПВТ'))?.caps).toEqual([]);
+    expect(
+      tariffs.find((r) => r.name.startsWith('Общий тариф'))?.caps.map((c) => [c.since, c.base]),
+    ).toEqual([
+      ['01.01.2027', '849 860 сом'],
+      ['01.01.2026', '720 940 сом'],
+    ]);
     // Названия кодов ГКЭД из связей — только тех, что есть в ГКЭД.
     await db.admin.db.insert(gkedItems).values({
       code: '63.11',

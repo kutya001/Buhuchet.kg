@@ -96,7 +96,7 @@ export function ShellBell() {
   const errorText = useErrorText();
   const client = useQueryClient();
   const router = useRouter();
-  const { access, editor, employeeId } = useShell();
+  const { access, editor, employeeId, openProfile } = useShell();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<BellPanelTab>('all');
   const count = useQuery(bellCountQuery);
@@ -182,6 +182,10 @@ export function ShellBell() {
     }
     if (to.kind === 'request') {
       openRequestCard(to.id);
+      return;
+    }
+    if (to.kind === 'profile') {
+      openProfile();
       return;
     }
     openContractorCard({ id: to.id }, to.tab);

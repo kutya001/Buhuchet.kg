@@ -2,8 +2,8 @@
 // Запуск: сохранение рабочих данных (TemDB), кнопки демо-панели, первая отрисовка
 /* ═════════════ Start ═════════════ */
 // Живые данные ↔ TemDB: снимок для сохранения и выгрузки, замена на месте при загрузке и очистке
-const dbOrg=()=>({organization:ORG,roles:ROLES,employees:EMP,contractors:CPS,reports:REPORTS,moneyOps:OPS,history:HIST,tasks:TASKS,taskSeries:TSER,feePayments:FEEPAYS,services:SERVICES,projects:PROJECTS,files:FILES,indicators:IND,indicatorValues:IVALS,indicatorMonths:KMS,indicatorHistory:IHIST,indicatorImports:KIMP,kbProgress:CKS,newsRead:NEWS_READ,platformOrgs:ORGS,platformUsers:OTHER_USERS,dictRequests:REQUESTS,telegramLog:TG_LOG,leads:LEADS,videoViews:VVIEWS,videoGuest:VGUEST,sessions:DB.sessions,bonusOps:BONUSOPS,sentFiles:SENT,bell:BELL,subPays:SUB_PAYS,storage:STORE,dmTokens:DM_TOK,dmLog:DM_LOG});
-const dbRef=()=>({dictionaries:DICT,taxes:TAXES,enRates:EN_TABLE,propertyRates:PROP_RATES,bizSize:BIZ_SIZE,notes:REF_NOTES,reportTypes:RT,singleTaxRates:EN_RATES,taxRates:RATES,defaultRates:DEF_RATE,phoneCodes:PHONES,holidays:HOLIDAYS,workingSaturdays:WORK_SAT,statuses:{report:ST,payment:PST,task:TST,service:SVST,project:PRS,indicator:KST,lead:LDST,dmTemplate:DMST},statusNames:STL,roleTemplates:ROLE_TPL,messageTemplates:TPL,localization:L10N,kbGroups:KBG,kbSteps:KBS,kbLevels:{business:KB_LVB,admin:KB_LVA},kbArticles:KB_ARTS,news:NEWS,dictHistory:PD_HIST,dictLoads:PD_LOADS,calendarAudit:HOL_AUD,permissions:PERM_REF,gked:GK,kbUi:KBUI,kbShows:KBSH,onboarding:OB,videos:VIDEOS,subKinds:DB.ref.subKinds,subPrices:DB.ref.subPrices,dmTemplates:DM_TPL,lawActs:LAW_ACTS,avgWages:AW_ITEMS,ipSelfRates:AW_RATES});
+const dbOrg=()=>({organization:ORG,roles:ROLES,employees:EMP,contractors:CPS,reports:REPORTS,moneyOps:OPS,history:HIST,tasks:TASKS,taskSeries:TSER,feePayments:FEEPAYS,services:SERVICES,projects:PROJECTS,files:FILES,indicators:IND,indicatorValues:IVALS,indicatorMonths:KMS,indicatorHistory:IHIST,indicatorImports:KIMP,kbProgress:CKS,newsRead:NEWS_READ,platformOrgs:ORGS,platformUsers:OTHER_USERS,dictRequests:REQUESTS,telegramLog:TG_LOG,leads:LEADS,videoViews:VVIEWS,videoGuest:VGUEST,sessions:DB.sessions,bonusOps:BONUSOPS,sentFiles:SENT,bell:BELL,subPays:SUB_PAYS,storage:STORE,dmTokens:DM_TOK,dmLog:DM_LOG,dmViews:DM_VIEWS,dmLinks:DM_LNK,dmLinkLog:DM_LLOG,siteAppeals:SITE_AP,siteComplaints:SITE_CMP});
+const dbRef=()=>({dictionaries:DICT,taxes:TAXES,enRates:EN_TABLE,propertyRates:PROP_RATES,bizSize:BIZ_SIZE,notes:REF_NOTES,reportTypes:RT,singleTaxRates:EN_RATES,taxRates:RATES,defaultRates:DEF_RATE,phoneCodes:PHONES,holidays:HOLIDAYS,workingSaturdays:WORK_SAT,statuses:{report:ST,payment:PST,task:TST,service:SVST,project:PRS,indicator:KST,lead:LDST,dmTemplate:DMST},statusNames:STL,roleTemplates:ROLE_TPL,messageTemplates:TPL,localization:L10N,kbGroups:KBG,kbSteps:KBS,kbLevels:{business:KB_LVB,admin:KB_LVA},kbArticles:KB_ARTS,news:NEWS,dictHistory:PD_HIST,dictLoads:PD_LOADS,calendarAudit:HOL_AUD,permissions:PERM_REF,gked:GK,kbUi:KBUI,kbShows:KBSH,onboarding:OB,videos:VIDEOS,subKinds:DB.ref.subKinds,subPrices:DB.ref.subPrices,dmTemplates:DM_TPL,lawActs:LAW_ACTS,avgWages:AW_ITEMS,ipSelfRates:AW_RATES,siteTemplates:SITE_TPLS});
 const CP_DERIVED=['overdue','avail','free','status','paused'],KB_FN=['done','go','ev','feat'];
 const dbClean=v=>JSON.parse(JSON.stringify(v,(k,x)=>x instanceof Set?[...x]:typeof x==='function'?undefined:x));
 function dbSnap(){const o=dbClean(dbOrg()),r=dbClean({...dbRef(),kbSteps:KBS.map(i=>Object.fromEntries(Object.entries(i).filter(([k,v])=>typeof v!=='function'&&!KB_FN.includes(k))))});
@@ -16,7 +16,9 @@ function dbApply(db){const o=dbOrg(),r=dbRef();
   permsBuild();kbBuild(db.ref.kbSteps);ORGS.forEach(orgBind);DB.meta=db.meta;ftInit();if(typeof OCD!=='undefined')Object.keys(OCD).forEach(k=>delete OCD[k]);
   dbPut(T,Object.fromEntries(RT.map(t=>[t.id,t])));dbPut(PH,Object.fromEntries(PHONES.map(p=>[p.cc,p])));
   dbPut(CPM,Object.fromEntries(CPS.map(c=>[c.id,c])));dbPut(EM,Object.fromEntries(EMP.map(e=>[e.id,e])));
-  CPID=nextNum(CPS);RID=nextNum(REPORTS);OPID=nextNum(OPS);TID=nextNum(TASKS,'t');HIXn=-1;newsSync();derive()}
+  CPID=nextNum(CPS);RID=nextNum(REPORTS);OPID=nextNum(OPS);TID=nextNum(TASKS,'t');HIXn=-1;newsSync();pfBellSeed();dueFixRun();derive()}
+// Пересчёт сроков несданных отчётов после правки справочника в новой версии (миграция ставит DB.meta.dueFix — причину для истории): как при сохранении вида в Админке
+function dueFixRun(){const why=DB.meta&&DB.meta.dueFix;if(!why)return;delete DB.meta.dueFix;if(typeof dueApply==='function')dueApply(true,why)}
 let dbT=null,dbWarned=false;
 function dbSave(){clearTimeout(dbT);dbT=null;try{localStorage.setItem(DB_KEY,JSON.stringify(dbSnap()))}catch(e){if(!dbWarned&&e&&e.name==='QuotaExceededError'){dbWarned=true;toast('Не удалось сохранить рабочие данные: в браузере не хватает места. Выгрузите TemDB.json','alert')}}}
 const dbSoon=()=>{clearTimeout(dbT);dbT=setTimeout(dbSave,700)};
@@ -50,7 +52,7 @@ function dbAct(k){
 // Каждое действие пользователя сохраняется в TemDB (localStorage) через 0,7 с; при закрытии страницы — сразу
 ['click','change','input','keydown','drop','paste'].forEach(ev=>document.addEventListener(ev,dbSoon,true));
 addEventListener('pagehide',()=>{if(dbT)dbSave()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&dbT)dbSave()});
-derive();initTop();dbSave();
+pfBellSeed();dueFixRun();derive();initTop();dbSave();
 if(DBMISS.length)setTimeout(()=>toast('В сохранённых рабочих данных не хватало разделов: '+DBMISS.join(', ')+'. Они взяты из шаблона','alert'),600);
 if(!location.hash||location.hash==='#')history.replaceState(null,'','#home');
 ckBase();route();ckBar();renderSide();renderSheetDot();firstLogin('open');

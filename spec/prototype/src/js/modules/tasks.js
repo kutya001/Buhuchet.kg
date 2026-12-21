@@ -38,7 +38,12 @@ function taskCols(){return [
  {key:'scope',label:'Вид задачи',type:'enum',w:140,val:t=>t.cp?'По контрагенту':'Общая',hide:true,xls:true},
  {key:'term',label:'Вид срока',type:'enum',w:120,val:t=>t.kind==='month'?'На месяц':'На день',hide:true},
  {key:'rep',label:'Повтор',type:'enum',w:230,val:t=>t.ser?'Повторяющиеся':'Разовые',text:t=>{const s=tsOf(t);return s?tsTextS(s):''},html:t=>{const s=tsOf(t);return s?esc(tsTextS(s)):'<span class="faint">—</span>'},hide:true,xls:true},
- {key:'open',label:'Открыта',type:'enum',w:100,val:t=>taskOpen(t)?'Да':'Нет',hide:true}]}
+ {key:'open',label:'Открыта',type:'enum',w:100,val:t=>taskOpen(t)?'Да':'Нет',hide:true},
+ // Аудит полей (доработки 20.12.2026, П5)
+ {key:'late',label:'Просрочена, дней',type:'int',w:130,num:true,val:t=>taskOpen(t)&&t.date&&t.date<TODAY?diffDays(TODAY,t.date):null,hide:true},
+ {key:'ncom',label:'Комментариев',type:'int',w:120,num:true,val:t=>(t.comments||[]).length,hide:true},
+ {key:'created',label:'Поставлена',type:'date',w:120,val:t=>String(t.created||t._ca||'').slice(0,10),hide:true},
+ {key:'desc',label:'Описание',type:'text',w:260,val:t=>t.desc||'',hide:true}]}
 function taskActions(t){
   const mine=t.exec===S.me,boss=taskBoss(t),why=taskBossWhy(t),edit={label:'Изменить',icon:'edit',disabled:!boss,reason:why,run:()=>taskDlg(t)};const it=[{label:'Открыть',icon:'task',run:()=>openTask(t)}];
   if(taskPend(t)){const why=taskConfWhy(t);it.push({label:'Подтвердить',icon:'check',disabled:!!why,reason:why,run:()=>taskConfDlg(t)},{label:'На доработку',icon:'refresh',danger:true,disabled:!!why,reason:why,run:()=>taskReworkDlg(t)});if(boss||why)it.push(edit)}

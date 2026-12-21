@@ -13,6 +13,7 @@ import {
   type GkedLevel,
   type GkedRule,
   type AdminValueDict,
+  type EnRatePeriod,
   type HistoryChange,
 } from '@buhuchet/domain';
 import { asc, eq, inArray, sql } from 'drizzle-orm';
@@ -355,6 +356,8 @@ export interface AdminEnRateRecord {
   explanation: string;
   gked: GkedRule | null;
   addsTo: string[];
+  /** «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3); пусто — их нет. */
+  periods: EnRatePeriod[];
   active: boolean;
   version: number;
 }
@@ -374,6 +377,7 @@ export async function adminEnRates(tx: Tx, code?: string): Promise<AdminEnRateRe
       explanation: s.explanation,
       gked: s.gked,
       addsTo: s.addsTo,
+      periods: s.periods,
       active: s.active,
       version: s.version,
     })
@@ -382,8 +386,13 @@ export async function adminEnRates(tx: Tx, code?: string): Promise<AdminEnRateRe
     .orderBy(asc(s.sortOrder), asc(s.code));
 }
 
-/** Поля ставки для `app.admin_dict_insert` / `admin_dict_update` (столбцы `platform_dict_specs`). */
-export const enRateRow = (x: Omit<AdminEnRateRecord, 'code' | 'active' | 'version'>) => ({
+/**
+ * Поля ставки для `app.admin_dict_insert` / `admin_dict_update` (столбцы `platform_dict_specs`). «Ставок по датам»
+ * здесь нет: их меняет только окно ставки (`adminEnRateGked`), загрузка из Excel их не трогает (ТЗ Д1 п. 3).
+ */
+export const enRateRow = (
+  x: Omit<AdminEnRateRecord, 'code' | 'active' | 'version' | 'periods'>,
+) => ({
   activity: x.activity.trim(),
   rate: x.rate.trim(),
   rate_cashless: x.rateCashless.trim(),
@@ -417,14 +426,17 @@ export async function unknownGkedCodes(
 }
 
 /**
- * «Виды деятельности (ГКЭД)» ставки единого налога (прототип enRateDlg): ставка подбирается по
- * основному ГКЭД контрагента (`main`); пустой перечень — без правила. В историю — «было → стало».
+ * Окно ставки единого налога (прототип v213 enRateDlg): «Виды деятельности (ГКЭД)» — ставка подбирается по
+ * основному ГКЭД контрагента (`main`), пустой перечень — без правила; «Ставки по датам» (Д1 п. 3; `periods` не
+ * передан — не меняются; проверены `enRatePeriodsProblem` до вызова). В историю — отдельной записью на каждое
+ * изменённое поле «было → стало», как две строки прототипа.
  */
 export async function adminEnRateGked(
   tx: Tx,
   code: string,
   lists: GkedRuleLists,
   version: number,
+  periods?: EnRatePeriod[],
 ): Promise<EnRateSaveResult> {
   const [before] = await adminEnRates(tx, code);
   if (!before) return { ok: false, reason: 'not_found' };
@@ -433,31 +445,61 @@ export async function adminEnRateGked(
   const rule = kept && (kept.in.length || kept.ex.length) ? { ...kept, main: true } : null;
   const unknown = await unknownGkedCodes(tx, rule, before.gked);
   if (unknown.length) return { ok: false, reason: 'codes', unknown };
-  if (sameHistoryValue(toHistoryValue(before.gked), toHistoryValue(rule))) {
-    return { ok: true, record: before };
-  }
-  const saved = await updateEnRate(tx, { ...before, gked: rule }, version);
-  if (!saved) return { ok: false, reason: 'changed' };
-  await writePlatformHistory(tx, {
-    entity: 'platform_dict',
-    entityId: `enrates:${code}`,
-    action: 'update',
-    changes: [{ field: 'gked', from: toHistoryValue(before.gked), to: toHistoryValue(rule) }],
+  const gkedChanged = !sameHistoryValue(toHistoryValue(before.gked), toHistoryValue(rule));
+  const nextPeriods = periods ?? before.periods;
+  const periodsChanged = !sameHistoryValue(
+    toHistoryValue(before.periods),
+    toHistoryValue(nextPeriods),
+  );
+  if (!gkedChanged && !periodsChanged) return { ok: true, record: before };
+  const saved = await updateEnRate(tx, { ...before, gked: rule }, version, {
+    periods: periodsChanged ? nextPeriods : undefined,
   });
+  if (!saved) return { ok: false, reason: 'changed' };
+  const changes: HistoryChange[] = [
+    ...(gkedChanged
+      ? [{ field: 'gked', from: toHistoryValue(before.gked), to: toHistoryValue(rule) }]
+      : []),
+    ...(periodsChanged
+      ? [
+          {
+            field: 'periods',
+            from: toHistoryValue(before.periods),
+            to: toHistoryValue(nextPeriods),
+          },
+        ]
+      : []),
+  ];
+  for (const change of changes) {
+    await writePlatformHistory(tx, {
+      entity: 'platform_dict',
+      entityId: `enrates:${code}`,
+      action: 'update',
+      changes: [change],
+    });
+  }
   const [after] = await adminEnRates(tx, code);
   return after ? { ok: true, record: after } : { ok: false, reason: 'not_found' };
 }
 
-/** Запись ставки функцией базы: новая версия; null — версия устарела. */
+/**
+ * Запись ставки функцией базы: новая версия; null — версия устарела. `periods` — только из окна ставки: без него
+ * столбец не меняется (функция пишет лишь переданные поля).
+ */
 export async function updateEnRate(
   tx: Tx,
-  x: Omit<AdminEnRateRecord, 'active' | 'version'>,
+  x: Omit<AdminEnRateRecord, 'active' | 'version' | 'periods'>,
   version: number,
+  extra: { periods?: EnRatePeriod[] } = {},
 ): Promise<number | null> {
-  const [row] = await tx.execute<{ version: number | null }>(
-    sql`select app.admin_dict_update('enrates', ${x.code}, ${JSON.stringify(enRateRow(x))}::jsonb, ${version}) as version`,
+  const row = {
+    ...enRateRow(x),
+    ...(extra.periods !== undefined ? { periods: extra.periods } : {}),
+  };
+  const [saved] = await tx.execute<{ version: number | null }>(
+    sql`select app.admin_dict_update('enrates', ${x.code}, ${JSON.stringify(row)}::jsonb, ${version}) as version`,
   );
-  return row?.version ?? null;
+  return saved?.version ?? null;
 }
 
 /* ───────────── Виды отчётов: сверка с ГНС ───────────── */
@@ -526,7 +568,10 @@ export async function adminDictBulkActive(
 export interface BulkDueChange {
   /** «Срок: число» — от 1 до 31. */
   day?: number;
-  /** «Месяцев после периода» — у месячных, квартальных и полугодовых, от 0 до 6. */
+  /**
+   * «Месяцев после периода» — у месячных, квартальных и полугодовых, от 0 до 6; −1 (месяц перед
+   * периодом) — только видам со сроком «от начала периода», остальным не меняется.
+   */
   after?: number;
   /** «Месяц следующего года» — у годовых. */
   month?: number;
@@ -544,14 +589,33 @@ export async function adminTypesBulkDue(
 ): Promise<BulkResult> {
   const records: AdminDictValueRecord[] = [];
   const redue: (RedueScope | null | undefined)[] = [];
-  for (const code of new Set(codes)) {
+  const unique = [...new Set(codes)];
+  const befores: AdminDictValueRecord[] = [];
+  for (const code of unique) {
     const before = await getAdminDictValue(tx, 'types', code);
     if (!before) return { ok: false, code, result: { ok: false, reason: 'not_found' } };
+    befores.push(before);
+  }
+  // Месяц −1 — только видам «от начала периода»; нет ни одного такого — «От 0 до 6 месяцев»
+  // (доработки 20.12.2026, налоги, Д2; прототип v213 bulkDueDlg).
+  const after = change.after;
+  const fromStart = (x: AdminDictValueRecord) => x.data.dueFrom === 'start';
+  if (
+    after !== undefined &&
+    after < 0 &&
+    !befores.some((x) => x.data.period !== 'Y' && fromStart(x))
+  ) {
+    const result = { ok: false, reason: 'bad_link', field: 'after', problem: 'after' } as const;
+    return { ok: false, code: unique[0]!, result };
+  }
+  for (const before of befores) {
+    const code = before.code;
     const yearly = before.data.period === 'Y';
+    const setAfter = !yearly && after !== undefined && (after >= 0 || fromStart(before));
     const data = {
       ...before.data,
       ...(change.day !== undefined ? { dueDay: change.day } : {}),
-      ...(!yearly && change.after !== undefined ? { dueAfter: change.after } : {}),
+      ...(setAfter ? { dueAfter: after } : {}),
       ...(yearly && change.month !== undefined ? { dueMonth: change.month } : {}),
     };
     const saved = await adminDictUpdate(

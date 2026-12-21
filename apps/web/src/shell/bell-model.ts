@@ -36,6 +36,8 @@ const EVENT_ICON: Readonly<Record<string, IconName>> = {
   nudge: 'clock',
   day_dues: 'calendar',
   week: 'calendar',
+  profile_fill: 'image',
+  profile_ask: 'image',
 };
 
 export function bellAgoText(t: Translate, ago: BellAgo): string {
@@ -72,6 +74,7 @@ export type BellGo =
   | { kind: 'href'; href: string }
   | { kind: 'contractor'; id: string; tab: 'main' | 'money' | 'fee' | 'files'; sent?: boolean }
   | { kind: 'request'; id: string }
+  | { kind: 'profile' }
   | { kind: 'gone' }
   | null;
 
@@ -164,6 +167,10 @@ export function bellGoOf(
     // запроса поверх текущего экрана — организации и Админке.
     case 'request':
       return record ? { kind: 'request', id } : null;
+    // «Дополните профиль: добавьте фото» (доработки 20.12.2026, П6; прототип v214 `open: {k: 'profile'}`):
+    // окно «Мой профиль».
+    case 'profile':
+      return { kind: 'profile' };
     default:
       return null;
   }

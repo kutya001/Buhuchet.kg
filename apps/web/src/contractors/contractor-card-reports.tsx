@@ -189,7 +189,17 @@ export function AssignmentsBox({
                     {!a.typeActive ? <Tag>{t('cp.card.asg.tag.off')}</Tag> : null}
                   </span>
                 ),
-                rate: a.rateText || '—',
+                // Подсказка с другим периодом «Ставок по датам» (Д1 п. 3; прототип v213 `aRateOther`).
+                rate: a.rateOther ? (
+                  <span className="flex flex-col">
+                    {a.rateText || '—'}
+                    <span className="text-[12px] leading-[1.4] text-muted" data-rate-other="">
+                      {a.rateOther}
+                    </span>
+                  </span>
+                ) : (
+                  a.rateText || '—'
+                ),
                 fixed:
                   a.fixedAmount !== null ? (
                     <span className="inline-flex items-center gap-1">

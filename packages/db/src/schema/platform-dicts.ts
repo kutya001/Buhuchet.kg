@@ -20,6 +20,7 @@ import {
   STATUS_TONES,
   type AuthorityContact,
   type BenefitSuggest,
+  type EnRatePeriod,
   type GkedRule,
   type RateAddition,
   type ReportPayment,
@@ -267,10 +268,13 @@ export const reportTypes = pgTable(
     check('report_types_biz_sizes_check', allOf(t.bizSizes, BIZ_SIZES)),
     check(
       'report_types_rule_check',
-      sql`${t.dueDay} >= 1 and (${t.dueAfter} is null or ${t.dueAfter} between 0 and 12)
+      // Месяц −1 — только «от начала периода»: срок до начала периода (доработки 20.12.2026, налоги, Д2).
+      sql`${t.dueDay} >= 1 and (${t.dueAfter} is null or ${t.dueAfter} between 0 and 12
+          or (${t.dueAfter} = -1 and ${t.dueFrom} = 'start'))
         and (${t.dueMonth} is null or ${t.dueMonth} between 1 and 12)
         and (${t.payDay} is null or ${t.payDay} between 1 and 31)
-        and (${t.payAfter} is null or ${t.payAfter} between 0 and 12)
+        and (${t.payAfter} is null or ${t.payAfter} between 0 and 12
+          or (${t.payAfter} = -1 and ${t.dueFrom} = 'start'))
         and (${t.payMonth} is null or ${t.payMonth} between 1 and 12)
         and ${t.skipQuarters} <@ array[1, 2, 3, 4]::smallint[]`,
     ),
@@ -514,6 +518,11 @@ export const singleTaxRates = pgTable(
      * пусто — самостоятельная ставка. Коды проверяет наполнение (и Админка — поток Д).
      */
     addsTo: text('adds_to').array().notNull().default([]),
+    /**
+     * «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213 `periods`): периоды с «Действует
+     * с» и (или) «Действует по» и своими ставками; пусто — ставка одна на все периоды (`rate`, `rateCash…`).
+     */
+    periods: jsonb('periods').$type<EnRatePeriod[]>().notNull().default([]),
     ...dictColumns(),
   },
   (t) => [

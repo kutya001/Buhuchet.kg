@@ -5,7 +5,7 @@
 // Разделы страницы: [ключ, название, функция учётной политики, без которой раздела нет]; «Главное» и «Ваш бухгалтер» показываются всегда
 // Названия — как части страницы видит контрагент (17.11.2026): «Куда переводить» и «Деньги на налоги» — строка «Налоги» в «Оплате», «Услуги бухгалтера» — вторая строка «Оплаты»,
 // «Контакты» и «Telegram» — в «Связи», «Цифры компании» — бывшие «Показатели»
-const PG_SECS=[['pay','Куда переводить'],['reports','Отчёты'],['files','Файлы'],['money','Деньги на налоги','taxpay'],['fee','Услуги бухгалтера','fee'],['kpi','Цифры компании','indicators'],['contacts','Контакты'],['tg','Telegram'],['dash','Дашборды']];
+const PG_SECS=[['pay','Куда переводить'],['reports','Отчёты'],['files','Файлы'],['money','Деньги на налоги','taxpay'],['fee','Услуги бухгалтера','fee'],['kpi','Цифры компании','indicators'],['contacts','Контакты'],['tg','Telegram'],['dash','Дашборды'],['msg','Сообщения']];
 // Верный код запоминается в браузере на 1 день с момента ввода (решение заказчика 14.11.2026; было 30 дней) — только у страницы контрагента, вход сотрудников не меняется
 const PG_TRY=5,PG_LOCK=15*60e3,PG_KEEP=864e5;
 // Кроме 5 неверных подряд — не больше 5 неверных кодов за сутки по одной ссылке с любых адресов: пятый закрывает страницу до «Сменить код» или «Выключить» и «Включить» (решение заказчика 07.11.2026). Счёт идёт по коду (p.day — время неверных вводов), верный код между неверными его не сбрасывает; закрытая страница не открывается никому, в том числе в браузерах с запомненным кодом
@@ -128,7 +128,9 @@ function pubFq(el){const q=norm(PUB.fq||'').trim(),l=$('.pub-fl',el);if(!l)retur
 // Обновление страницы в том же браузере в течение минуты новым открытием не считается (решение заказчика 30.10.2026, Е-3)
 function pubSeen(c){const k=PUB.open.slug+'|'+PUB.open.inn,sn=store.get('pgseen',{})||{},now=Date.now();if(sn[k]&&now-sn[k]<60e3)return;sn[k]=now;store.set('pgseen',sn);const d=pgDev();Object.assign(c.page,{last:nowStamp(),lastDev:d});HIST.push({at:nowStamp(),who:'client',ent:'cp',id:c.id,cp:c.id,what:`Страница контрагента открыта: ${d}`});dbSoon()}
 // Нажатия на странице: «Оплатить» — окно оплаты; строки «Оплаты», «Из чего сумма», виды, месяцы и цифры раскрываются; чипы — фильтр «Отчётов» и «Файлов»; нижнее меню — к разделу
-function pubClick(e){const x=e.target.closest('[data-pub-gl],[data-pub-tgon],[data-pub-go],[data-pub-tg],[data-pub-f],[data-pub-rt],[data-pub-rm],[data-pub-ki],[data-pub-more],[data-pub-copy],[data-pub-ff],[data-pub-fo],[data-pub-up],[data-pub-paid],[data-pub-send],[data-pub-pay],[data-pub-po],[data-pub-det],[data-pub-ft],[data-pub-vm],[data-pub-nav],[data-pub-file]');if(!x)return;const d=x.dataset,c=pubCp(PUB.open);
+function pubClick(e){const x=e.target.closest('[data-pub-msg],[data-pub-gl],[data-pub-tgon],[data-pub-go],[data-pub-tg],[data-pub-f],[data-pub-rt],[data-pub-rm],[data-pub-ki],[data-pub-more],[data-pub-copy],[data-pub-ff],[data-pub-fo],[data-pub-up],[data-pub-paid],[data-pub-send],[data-pub-pay],[data-pub-po],[data-pub-det],[data-pub-ft],[data-pub-vm],[data-pub-nav],[data-pub-file]');if(!x)return;const d=x.dataset,c=pubCp(PUB.open);
+  // «Написать бухгалтеру» (доработки 20.12.2026, П9) — site-appeals.js
+  if(d.pubMsg!=null){if(c)siteCpMsgDlg(c);return}
   if(d.pubGl!=null){cphGlossPop(x);return}
   if(d.pubUp!=null){if(c)pubUpDlg(c);return}
   if(d.pubPaid){if(c)pubPaidDlg(c,d.pubPaid);return}
@@ -322,12 +324,12 @@ function pubBody(c){const secs=pgSecs(c),has=k=>secs.includes(k),e0=EM[c.resp],e
   if(has('files')){const fs=pubFiles(c,has,fee),sent=SENT.filter(x=>x.cp===c.id),up=sntUpOn(c),tab=PUB.ft==='you'||!fs.length&&sent.length?'you':'acc';
     // Свои папки организации (доработки 19.12.2026, П9): файл в своей папке — под её плашкой, а не под категорией
     const fk=f=>f.fold?'f:'+f.fold:f.cat;
-    const cats=[...PG_FCAT.filter(([k])=>fs.some(f=>fk(f)===k)),...fdList().filter(x=>fs.some(f=>f.fold===x.id)).map(x=>['f:'+x.id,x.name])],ff=cats.some(([k])=>k===PUB.ff)?PUB.ff:'',vis=fs.filter(f=>!ff||fk(f)===ff);PUB.fl=vis;
+    const cats=[...PG_FCAT.filter(([k])=>fs.some(f=>fk(f)===k)),...fdFlat().map(({x})=>x).filter(x=>fs.some(f=>f.fold===x.id)).map(x=>['f:'+x.id,fdPathName(x.id)])],ff=cats.some(([k])=>k===PUB.ff)?PUB.ff:'',vis=fs.filter(f=>!ff||fk(f)===ff);PUB.fl=vis;
     const chip=(k,l,n)=>`<button type="button" class="pub-chip${ff===k?' on':''}" data-pub-ff="${esc(k)}" aria-pressed="${ff===k}">${k.startsWith('f:')?ic('folder','sm'):''}${esc(l)} <b>${n}</b></button>`;
     const tabs=sent.length||up?`<div class="chipsel pub-ftabs" role="tablist">${[['acc','От бухгалтера',fs.length],['you','От вас',sent.length]].map(([k,l,n])=>`<button type="button" role="tab" data-pub-ft="${k}" class="${tab===k?'on':''}" aria-selected="${tab===k}">${l}${n?` · ${n}`:''}</button>`).join('')}</div>`:'';
     const accL=fs.length?`${cats.length>1?`<div class="pub-chips">${chip('','Все',fs.length)}${cats.map(([k,l])=>chip(k,l,fs.filter(f=>fk(f)===k).length)).join('')}</div>`:''}
       ${fs.length>10?`<div class="pub-tools"><input class="inp pub-fq" id="pub-fq" type="search" placeholder="Поиск по названию и примечанию" value="${esc(PUB.fq||'')}" aria-label="Поиск файла по названию и примечанию" autocomplete="off"></div>`:''}
-      <div class="pub-list pub-fl">${vis.map((f,i)=>`<button type="button" class="pub-frow" data-pub-fo="${i}" data-n="${esc(norm(f.name+' '+(f.note||'')))}" title="Открыть для просмотра">${ic(pubFIc(f.name))}<span class="pub-fm"><b>${esc(f.name)}</b><span class="hint">${esc(f.fold?(fdById(f.fold)||{}).name||'':PG_FCATL[f.cat])}${f.rel?' · '+esc(f.rel):''}</span>${f.note?`<span class="f-note">${esc(f.note)}</span>`:''}</span><span class="pub-fs hint">${pubDW(f.date)}</span></button>`).join('')}${pubMore(vis.length)}</div><span class="faint pub-fnone" hidden>Файлов с таким названием или примечанием нет</span>`
+      <div class="pub-list pub-fl">${vis.map((f,i)=>`<button type="button" class="pub-frow" data-pub-fo="${i}" data-n="${esc(norm(f.name+' '+(f.note||'')))}" title="Открыть для просмотра">${ic(pubFIc(f.name))}<span class="pub-fm"><b>${esc(f.name)}</b><span class="hint">${esc(f.fold?fdPathName(f.fold):PG_FCATL[f.cat])}${f.rel?' · '+esc(f.rel):''}</span>${f.note?`<span class="f-note">${esc(f.note)}</span>`:''}</span><span class="pub-fs hint">${pubDW(f.date)}</span></button>`).join('')}${pubMore(vis.length)}</div><span class="faint pub-fnone" hidden>Файлов с таким названием или примечанием нет</span>`
       :`<span class="faint">${esc(cphT('emptyFiles','Файлов пока нет'))}</span>`;
     H.files=pubSec('files','Файлы',fs.length+sent.length?`${fs.length+sent.length} ${plural(fs.length+sent.length,'файл','файла','файлов')}`:'',`${tabs}<div class="pub-fade">${tab==='you'?pubSentHtml(c):accL}</div>`,
       {act:up?`<button type="button" class="btn sm" data-pub-up>${ic('upload','sm')}Отправить файл</button>`:''})}
@@ -341,6 +343,7 @@ function pubBody(c){const secs=pgSecs(c),has=k=>secs.includes(k),e0=EM[c.resp],e
       ${ph?`<a class="linkbtn" href="${waLink(ph)}" target="_blank" rel="noopener">${ic('chat','sm')}${esc(PGT('contacts','Ваши данные у нас')||'Что-то изменилось? Сообщите бухгалтеру')}</a>`:`<span class="hint">${esc(PGT('contacts','Ваши данные у нас')||'Что-то изменилось? Сообщите бухгалтеру')}</span>`}`
       :`<div class="kv"><div><span class="k">ИНН</span><span class="v mono">${esc(c.inn)}</span></div><div><span class="k">Налоговый режим</span><span class="v">${esc(c.regime?REGIME_FULL[c.regime]||c.regime:'не указан')}</span></div></div>`;
     H.acc=pubSec('acc','Связь',e?esc(e.fio.split(' ').slice(0,2).join(' ')):esc(ORG.name),`<div class="pub-people">${me}${ids.map(id=>person(EM[id],`${role(EM[id])} · помогает с отчётами: ${what(id)}`)).join('')}${has('contacts')&&ORG.phone&&ORG.phone.digits?`<div class="pub-person"><span class="hint">Офис</span><a class="mono" href="tel:+${ORG.phone.digits}">${esc(fmtPhone(ORG.phone))}</a></div>`:''}</div>
+      <div class="pub-wr"><button type="button" class="btn sm" data-pub-msg>${ic('chat','sm')}Написать бухгалтеру</button><span class="hint">Ответ придёт ${has('msg')?'в «Сообщения» на этой странице':'сюда'}${has('tg')?' и в Telegram':''}</span></div>
       ${has('tg')?pgTgPub(c):''}${ours}`,{act:tel(ph)})}
   // «Цифры компании» (были «Показатели») — последним: плитка на показатель, итог за год крупно и мини-график, значения по месяцам раскрываются по нажатию
   if(has('kpi')){const inds=IND.filter(i=>!i.archived&&kOn(i,c)).sort((a,b)=>(a.order||0)-(b.order||0));const ys=[...new Set([cy,...IVALS.filter(v=>v.cp===c.id).map(v=>v.m.slice(0,4))])].sort().reverse(),y=ys.includes(PUB.ky)?PUB.ky:cy;
@@ -352,6 +355,8 @@ function pubBody(c){const secs=pgSecs(c),has=k=>secs.includes(k),e0=EM[c.resp],e
       {extra:sel('pub-ky',ys.map(x=>[x,x+' год']),y,'aria-label="Год"')})}
   // «Дашборды» (доработки 11.12.2026, идея 7): ссылки на дашборды, выданные этому контрагенту, — vitrina-links.js
   if(has('dash')&&typeof dlCpSec==='function')H.dash=dlCpSec(c);
+  // «Сообщения» (доработки 20.12.2026, П9): переписка с бухгалтером; раздел включается галочкой среди разделов страницы, сначала включён
+  if(has('msg'))H.msg=pubMsgSec(c);
   const logo=ORG.logo?`<img src="${ORG.logo}" alt="" class="pub-logo">`:`<span class="pub-logo">${esc(initials(ORG.name.replace(/^(ОсОО|ИП|ОАО|ЗАО)\s+/,'').replace(/[«»"]/g,'')))}</span>`;
   // На ПК две колонки: слева «Оплата» и «Цифры компании», справа «Отчёты», «Файлы», «Связь»; на телефоне — один под другим: «Оплата», «Отчёты», «Файлы», «Связь», «Цифры компании»
   const col=ks=>ks.map(k=>H[k]||'').join('');
@@ -359,5 +364,5 @@ function pubBody(c){const secs=pgSecs(c),has=k=>secs.includes(k),e0=EM[c.resp],e
   return `<div class="pub-body"><header class="pub-h" id="pub-top"><div class="pub-org">${logo}<b>${esc(ORG.name)}</b></div><span class="grow"></span>${ph?`<a class="icon-btn" href="tel:+${ph.digits}" aria-label="Позвонить бухгалтеру" title="Позвонить бухгалтеру">${ic('phone')}</a>`:''}${cphHelpBtn()}</header>
     <div class="pub-title"><h1>${esc(c.name)}</h1></div>
     ${state}
-    <div class="pub-grid"><div class="pub-col">${col(['pay','kpi'])}</div><div class="pub-col">${col(['reports','files','dash','acc'])}</div></div>
+    <div class="pub-grid"><div class="pub-col">${col(['pay','kpi'])}</div><div class="pub-col">${col(['reports','files','msg','dash','acc'])}</div></div>
     <nav class="pub-nav" aria-label="Разделы страницы">${nav.map(([k,l,i])=>`<button type="button" data-pub-nav="${k}"${k==='top'?' class="on" aria-current="true"':''}>${ic(i)}<span>${l}</span></button>`).join('')}</nav></div>`}

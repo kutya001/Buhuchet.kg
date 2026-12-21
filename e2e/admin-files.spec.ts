@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAdmin, search } from './admin';
-import { cardTab, DEMO_PASSWORD, newOrgOwner, signIn } from './helpers';
+import { cardTab, DEMO_PASSWORD, fileInfo, newOrgOwner, signIn } from './helpers';
 
 // Админка → «Файлы», вкладка «Файлы» карточки организации и «Ждут удаления» (доработки 20.11.2026,
 // пакет 2, блоки 3–5; прототип v154 admin/admin-files.js, modules/file-trash.js; этап 1, П4–П6,
@@ -171,6 +171,7 @@ test.describe('Доработки 20.11, пакет 2. Админка → «Фа
     await expect(info).toContainText(org.name);
 
     // «Открыть организацию» → карточка этой организации сразу на вкладке «Файлы».
+    await fileInfo(win);
     await info.locator('[data-afiles-info-org]').click();
     const card = page.locator(`[data-org-card="${org.id}"]`);
     // Вкладки карточки — в шапке её окна, над `data-org-card`.
@@ -223,6 +224,7 @@ test.describe('Доработки 20.11, пакет 2. Админка → «Фа
     await row.getByText(name, { exact: true }).click();
     const win = page.getByRole('dialog', { name });
     await expect(win.locator('[data-fv="pdf"]')).toBeVisible();
+    await fileInfo(win);
     await win.locator('[data-afiles-sub]').click();
     // Окно подписки поверх окна файла, как `subOrgWin` прототипа (общая сборка этапа 1); закрыли —
     // окно файла на месте.
@@ -233,6 +235,7 @@ test.describe('Доработки 20.11, пакет 2. Админка → «Фа
     await expect(win.locator('[data-fv="pdf"]')).toBeVisible();
 
     // «Открыть организацию» в окне файла — вкладка «Файлы» карточки; полоса памяти ведёт на её «Подписку».
+    await fileInfo(win);
     await win.locator('[data-afiles-org]').click();
     await expect(win).toHaveCount(0);
     const card = page.locator(`[data-org-card="${org.id}"]`);

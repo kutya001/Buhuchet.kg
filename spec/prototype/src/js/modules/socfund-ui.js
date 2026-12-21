@@ -65,4 +65,4 @@ function sfDlg(c,refresh){const st=sfInit(c);const ed=can('createCp')&&!c.archiv
 const sfTypeIds=()=>sfGuide().reportTypes||[];
 function sfTypeNote(t,cx){if(!t||!sfTypeIds().includes(t.id)||!cx)return '';const s=sfState(cx);if(!s)return '';const x=s.cur||s.auto.t;
   if(!x)return `<div class="note warn">${ic('alert')}<span>Тариф Соцфонда не определён: ставки взносов зависят от него</span></div>`;
-  const cap=sfCapTxt(x);return `<div class="note">${ic('shield')}<span><b>Тариф: ${esc(sfShort(x))}</b>${s.cur?'':' (по условиям)'} — ${esc(sfRatesTxt(x))}.${cap?` Предельная база: ${esc(cap.replace(/^база /,''))}. Взносы не начисляются на часть зарплаты выше предельной базы.`:''}</span></div>`}
+  const cap=sfCapTxt(x,TODAY,true);return `<div class="note">${ic('shield')}<span><b>Тариф: ${esc(sfShort(x))}</b>${s.cur?'':' (по условиям)'} — ${esc(sfRatesTxt(x))}.${cap?` Предельная база: ${esc(cap.replace(/^база /,''))}. Взносы не начисляются на часть зарплаты выше предельной базы.`:''}</span></div>`}

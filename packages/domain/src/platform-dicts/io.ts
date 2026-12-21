@@ -20,7 +20,7 @@ import { formatDateRu, isIsoDate, type IsoDate } from '../common/dates';
 import { formatSom, parseSom } from '../common/money';
 import { BIK_CLOSED, BIK_NEW_KIND, bikKindOf, bikStatusOf } from '../money/bik';
 import { payScheduleText } from '../dicts/report-types';
-import type { BenefitDueOverride } from '../dicts/value-guide';
+import { singleTaxPeriodsText, type BenefitDueOverride } from '../dicts/value-guide';
 import type { Translate, UiTextKey } from '../l10n/texts';
 import { ADMIN_DICT_META, isAdminValueDict, type AdminValueDict } from './admin';
 import { NEW_REPORT_TYPE, parsePaySchedule, REPORT_DUE_AFTER_MAX } from './admin-types';
@@ -37,6 +37,7 @@ import {
   REPORT_ACTS,
   REPORT_KINDS,
   REPORT_PERIODS,
+  type EnRatePeriod,
   type GkedRule,
   type ReportPayment,
 } from './catalog';
@@ -199,7 +200,9 @@ type IoField =
    */
   | { type: 'money'; empty?: 'null'; whole?: boolean }
   /** Что подсвечивает облачко показа (`kbShowWhat`): только в выгрузке. */
-  | { type: 'showWhat' };
+  | { type: 'showWhat' }
+  /** «Ставки по датам» ставки единого налога текстом (Д1 п. 3, прототип v213 `_periods`): только в выгрузке. */
+  | { type: 'enPeriods' };
 
 /** Столбец файла: поле, заголовок (ключ словаря) и как его писать и читать. */
 export interface IoColumn {
@@ -258,9 +261,13 @@ const day = (empty: 'keep' | 'null'): IoField => ({
   max: LAST_DAY_OF_MONTH,
   empty,
 });
+/**
+ * «Месяцев после периода» вида отчёта: −1 (месяц перед периодом) — только у срока «от начала периода»,
+ * это проверяет запись строки, как окно вида (доработки 20.12.2026, налоги, Д2; прототип v213 DX.types).
+ */
 const after = (empty: 'keep' | 'null'): IoField => ({
   type: 'int',
-  min: 0,
+  min: -1,
   max: REPORT_DUE_AFTER_MAX,
   empty,
 });
@@ -564,6 +571,8 @@ export const IO_COLUMNS: Readonly<Record<IoDict, readonly IoColumn[]>> = {
     col('addsTo', 'pdicts.io.col.adds_to', { type: 'list' }),
     GKED,
     ACTIVE,
+    // «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3): только выгрузка, загрузка их не меняет.
+    col('periods', 'pdicts.io.col.en_periods', { type: 'enPeriods' }, { readonly: true }),
   ],
   // «Ставки налога на имущество» (прототип DX.proprates): сомы за 1 м² в год.
   proprates: [
@@ -924,6 +933,10 @@ export function ioCellText(column: IoColumn, x: IoValue, ctx: IoContext): string
       return typeof v === 'number' ? formatSom(v, 'auto') : '';
     case 'showWhat':
       return v && typeof v === 'object' ? kbShowWhat(v as KbShowWhatInput, ctx.t) : '';
+    case 'enPeriods':
+      return Array.isArray(v)
+        ? singleTaxPeriodsText({ periods: v as EnRatePeriod[] }, ctx.t, { art: false })
+        : '';
   }
 }
 
@@ -1204,10 +1217,13 @@ export function parseIoCell(column: IoColumn, text: string, ctx: IoContext): Par
       return { value: s };
     case 'int': {
       if (!s) return { value: f.empty === 'keep' ? undefined : null };
-      const n = Number(f.frac ? s.replace(',', '.') : s);
+      // «−1» с типографским минусом — как «-1» (прототип v213: replace('−','-')).
+      const v = s.replace('−', '-');
+      const n = Number(f.frac ? v.replace(',', '.') : v);
       return (f.frac ? Number.isFinite(n) : Number.isInteger(n)) && n >= f.min && n <= f.max
         ? { value: n }
-        : bad(ctx, 'pdicts.io.err.int', { min: f.min, max: f.max });
+        : // Отрицательная граница — с типографским минусом: «от −1 до 6».
+          bad(ctx, 'pdicts.io.err.int', { min: String(f.min).replace('-', '−'), max: f.max });
     }
     case 'yesno': {
       const b = parseYesNo(s, ctx.t);
@@ -1295,6 +1311,7 @@ export function parseIoCell(column: IoColumn, text: string, ctx: IoContext): Par
       return { value: f.whole ? Math.round(v / 100) * 100 : v };
     }
     case 'showWhat':
+    case 'enPeriods':
       return { value: undefined };
   }
 }

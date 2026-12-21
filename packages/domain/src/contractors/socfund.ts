@@ -48,10 +48,61 @@ export interface SocfundTariff {
   /** Коды статусов тарифа: у СПиНО — его статус (ЛЬГ-29), у ПВТ / ПКИ — статусы резидентов. */
   statuses: readonly string[];
   parts: readonly { payer: string; rate: string }[];
-  cap: { base: string; amount: string; since: string } | null;
+  /**
+   * Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 `caps`): строки «с <дата> —
+   * база на работника в месяц, наибольшие взносы»; у тарифа без предела — пусто.
+   */
+  caps: readonly SocfundCap[];
   /** «Сверить»: ставки ещё сверяет тема по налогам. */
   verify: boolean;
 }
+
+/** Строка предельной базы: с какой даты (ДД.ММ.ГГГГ), база и наибольшие взносы на работника в месяц. */
+export interface SocfundCap {
+  base: string;
+  amount: string;
+  since: string;
+  note?: string;
+}
+
+/** «01.01.2027» → «2027-01-01»; без даты — строка действует с самого начала. */
+const capIso = (c: SocfundCap) => {
+  const m = /(\d\d)\.(\d\d)\.(\d{4})/.exec(c.since);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : '0000-01-01';
+};
+
+/** Строки предела по дате начала (прототип `sfCaps`). */
+export function socfundCaps(x: Pick<SocfundTariff, 'caps'> | null): SocfundCap[] {
+  return [...(x?.caps ?? [])].sort((a, b) => (capIso(a) < capIso(b) ? -1 : 1));
+}
+
+/**
+ * Предел на дату или месяц («2026-12» — месяц, за который начислена зарплата; прототип `sfCapAt`): последняя
+ * строка, чья дата наступила; раньше первой строки предела нет (введён с 01.01.2026 — ТЗ Д1 п. 2).
+ */
+export function socfundCapAt(
+  x: Pick<SocfundTariff, 'caps'> | null,
+  date: string,
+): SocfundCap | null {
+  const d = date.length === 7 ? `${date}-01` : date.slice(0, 10);
+  return (
+    socfundCaps(x)
+      .filter((c) => capIso(c) <= d)
+      .pop() ?? null
+  );
+}
+
+/** Следующая строка предела, чья дата ещё не наступила (прототип `sfCapNext`). */
+export function socfundCapNext(
+  x: Pick<SocfundTariff, 'caps'> | null,
+  date: string,
+): SocfundCap | null {
+  return socfundCaps(x).find((c) => capIso(c) > date.slice(0, 10)) ?? null;
+}
+
+/** База строки предела в сомах числом: «849 860 сом» → 849860; нет — 0 (прототип `sfCapNum`). */
+export const socfundCapSom = (c: SocfundCap | null): number =>
+  c?.base ? Number(c.base.replace(/[^\d,.]/g, '').replace(',', '.')) || 0 : 0;
 
 /** Статус СПиНО в «Налоговых льготах и особых статусах»: запрещающие коды, коды с предупреждением, формы. */
 export interface SocfundStatus {
@@ -333,23 +384,37 @@ export function socfundRatesText(x: SocfundTariff | null, t: Translate): string 
     .join('; ');
 }
 
-/** Предельная база и наибольшие взносы на работника (прототип sfCapTxt); '' — нет. */
-export function socfundCapText(x: SocfundTariff | null, t: Translate): string {
-  const c = x?.cap;
+/**
+ * Предельная база и наибольшие взносы на работника на дату (прототип v213 `sfCapTxt`): у отчёта — его период, в
+ * «Подборе отчётов» — сегодня и следующая строка, если её дата ещё не наступила (`next`: «; с 01.01.2027 —
+ * 849 860 сом»); '' — предела на эту дату нет.
+ */
+export function socfundCapText(
+  x: SocfundTariff | null,
+  t: Translate,
+  options: { date: string; next?: boolean },
+): string {
+  const c = socfundCapAt(x, options.date);
   if (!c) return '';
-  return [
-    c.base ? t('cp.socfund.cap.base', { base: c.base }) : '',
-    c.amount ? t('cp.socfund.cap.amount', { amount: c.amount }) : '',
-    c.since ? t('cp.socfund.cap.since', { since: c.since }) : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const n = options.next ? socfundCapNext(x, options.date) : null;
+  return (
+    [
+      c.base ? t('cp.socfund.cap.base', { base: c.base }) : '',
+      c.amount ? t('cp.socfund.cap.amount', { amount: c.amount }) : '',
+      c.since ? t('cp.socfund.cap.since', { since: c.since }) : '',
+    ]
+      .filter(Boolean)
+      .join(', ') + (n ? t('cp.socfund.cap.next', { since: n.since, base: n.base }) : '')
+  );
 }
 
-/** Подсказка под тарифом в карточке отчёта (прототип report-card.js); '' — у тарифа нет предельной базы. */
-export function socfundCapHint(x: SocfundTariff | null, t: Translate): string {
-  const cap = socfundCapText(x, t);
-  return cap ? t('cp.socfund.cap_hint', { cap }) : '';
+/**
+ * Подсказка под тарифом в карточке отчёта (прототип v213 report-card.js): предел периода отчёта `date`; '' —
+ * у тарифа нет предела на эту дату.
+ */
+export function socfundCapHint(x: SocfundTariff | null, t: Translate, date: string): string {
+  const cap = socfundCapText(x, t, { date });
+  return cap ? t('cp.socfund.cap_hint_period', { cap }) : '';
 }
 
 /**
@@ -361,10 +426,12 @@ export function socfundTypeNote(
   cur: SocfundTariff | null,
   auto: SocfundTariff | null,
   t: Translate,
+  today: string,
 ): { warn: boolean; title: string; text: string } {
   const x = cur ?? auto;
   if (!x) return { warn: true, title: '', text: t('cp.socfund.type_note.none') };
-  const cap = socfundCapText(x, t);
+  // Предел на сегодня и следующая строка, если её дата ещё не наступила (ТЗ Д1 п. 2: «Подбор отчётов» у STI-161).
+  const cap = socfundCapText(x, t, { date: today, next: true });
   return {
     warn: false,
     title: t('cp.socfund.type_note.title', { tariff: socfundShort(x) }),

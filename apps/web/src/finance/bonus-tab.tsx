@@ -32,6 +32,7 @@ import { useGridLabels } from '../lists/grid-labels';
 import { useListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
 import { useReportActions } from '../reports/report-actions';
+import { usePhotoAsk } from '../profile/profile-photo';
 import { useNewRole } from '../roles/new-role';
 import { useShell } from '../shell/context';
 import { useStaffActions } from '../staff/staff-actions';
@@ -112,7 +113,13 @@ export function BonusTab({ lead }: { lead?: ReactNode }) {
   const { search, clearSearch, access } = useShell();
   const staff = useStaffActions();
   const newRole = useNewRole();
-  useStaffAddRequest({ employee: staff.newEmployee, role: newRole.open });
+  // «Попросить дополнить профиль» из «+ Добавить» на любой вкладке модуля (доработки 20.12.2026, П6).
+  const photoAsk = usePhotoAsk(false);
+  useStaffAddRequest({
+    employee: staff.newEmployee,
+    role: newRole.open,
+    photoAsk: photoAsk.start,
+  });
   const labels = useGridLabels('fin.b.count');
   const columns = useMemo(() => bonusColumns(t), [t]);
   const view = useViewSettings('staff.bonus');
@@ -273,6 +280,7 @@ export function BonusTab({ lead }: { lead?: ReactNode }) {
       {reports.dialogs}
       {staff.dialogs}
       {newRole.dialog}
+      {photoAsk.dialog}
     </div>
   );
 }

@@ -1,10 +1,11 @@
 import {
+  addDays,
   assignmentRateText,
   auditActorName,
   formatText,
   OPEN_REPORT_STATUSES,
   rateText,
-  rateVariants,
+  singleTaxVariantCount,
   enZeroIp,
   REPORT_MONTH_SHIFT,
   reportWeek,
@@ -22,6 +23,7 @@ import {
   type PaymentStatus,
   type ReportFunds,
   type ReportStatus,
+  type ServiceStatus,
   type Translate,
   type YearMonth,
 } from '@buhuchet/domain';
@@ -140,6 +142,7 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
         rate: singleTaxRates.rate,
         rateCashless: singleTaxRates.rateCashless,
         rateCash: singleTaxRates.rateCash,
+        periods: singleTaxRates.periods,
       })
       .from(singleTaxRates),
     tx
@@ -148,13 +151,29 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
       .where(sql`jsonb_array_length(${reportTypes.rateAdditions}) > 0`),
   ]);
   const en: Record<string, string> = {};
+  // «Ставки по датам» (доработки 20.12.2026, налоги, Д1 п. 3; прототип v213 rateOf: ставка — по периоду отчёта):
+  // даты, где у какой-то строки меняется период, и тексты строки с каждой из них (`enp`); отчёт берёт последний
+  // кусок, начавшийся не позже первого дня его периода. Без «Ставок по датам» — ставка на сегодня (`en`).
+  const breaks = [
+    ...new Set(
+      rates.flatMap((x) => x.periods.flatMap((p) => [p.from, p.to ? addDays(p.to, 1) : undefined])),
+    ),
+  ]
+    .filter((d): d is string => !!d)
+    .sort();
+  const enp: Record<string, { s: string; t: string }[]> = {};
   for (const x of rates) {
-    const count = Math.max(1, rateVariants(x.rate).length);
+    const count = Math.max(1, singleTaxVariantCount(x.code, rates));
     for (let v = 0; v < count; v++) {
-      en[`${x.code}:${v}`] = tr('report.rate.en_line', {
-        code: x.code,
-        rate: rateText(x, rates, { date: today, variant: v, short: true }, tr),
-      });
+      const line = (date: string) =>
+        tr('report.rate.en_line', {
+          code: x.code,
+          rate: rateText(x, rates, { date, variant: v, short: true }, tr),
+        });
+      en[`${x.code}:${v}`] = line(today);
+      if (!breaks.length) continue;
+      const parts = ['0000-01-01', ...breaks].map((s) => ({ s, t: line(s) }));
+      if (parts.some((p) => p.t !== parts[0]!.t)) enp[`${x.code}:${v}`] = parts;
     }
   }
   const adds: Record<string, string> = {};
@@ -187,12 +206,14 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
     mark_confirmed_by: t('status.mark_confirmed_by'),
     months: Array.from({ length: 12 }, (_, i) => t(`report.month.${i + 1}`)),
     en,
+    enp,
     adds,
   };
   const fields = [
     ...TEXT_FIELDS.map((f) => `${f} text`),
     'months text[]',
     'en jsonb',
+    'enp jsonb',
     'adds jsonb',
   ];
   return sql`jsonb_to_record(${JSON.stringify(record)}::jsonb) as lt(${sql.raw(fields.join(', '))})`;
@@ -368,13 +389,39 @@ const PERIOD_KEY = sql<string>`${reports.periodStart}::text || coalesce(' ' || $
 /** Ставка назначения коротко (прототип aRateTxt, short): «ЕНС-04 · 4 / 6 %», «12 %; 1 / 2 %». */
 // В скобках: `->>` связывает сильнее `||`, без них искался бы ключ «ЕНС-04», а не «ЕНС-04:0».
 const enKey = sql`((e.x ->> 'code') || ':' || coalesce(e.x ->> 'variant', '0'))`;
+/** Строка ЕНС по периоду отчёта: кусок «Ставок по датам» (`enp`), иначе — на сегодня (`en`). */
+const enLine = sql`coalesce((select p.x ->> 't' from jsonb_array_elements(${lt('enp')} -> ${enKey}) p(x) where p.x ->> 's' <= ${reports.periodStart}::text order by p.x ->> 's' desc limit 1), ${lt('en')} ->> ${enKey})`;
 const RATE = sql<string | null>`case
   when ${assignments.reportTypeCode} in (${sql.join(SINGLE_TAX_TYPES.map(textLiteral), sql`, `)})
-    then (select string_agg(${lt('en')} ->> ${enKey}, '; ' order by e.ord) from jsonb_array_elements(${assignments.enRates}) with ordinality e(x, ord) where ${lt('en')} ->> ${enKey} is not null)
+    then (select string_agg(${enLine}, '; ' order by e.ord) from jsonb_array_elements(${assignments.enRates}) with ordinality e(x, ord) where ${lt('en')} ->> ${enKey} is not null)
   else concat_ws('; ', ${assignments.rate}, (select string_agg(${lt('adds')} ->> (${assignments.reportTypeCode} || ':' || u.k), '; ' order by u.o) from unnest(${assignments.rateAdditions}) with ordinality u(k, o) where ${lt('adds')} ->> (${assignments.reportTypeCode} || ':' || u.k) is not null)) end`;
 
 /** Что уплачивается (прототип paysTxt): платежи вида, орган — если платежей несколько или он другой. */
 const PAYS = sql<string>`case when ${reports.act} = 'sub' then '' else coalesce((select string_agg(p.x ->> 'name' || case when coalesce(p.x ->> 'authority', '') <> '' and (jsonb_array_length(${reportTypes.payments}) > 1 or p.x ->> 'authority' <> ${reportTypes.authorityCode}) then ' (' || coalesce((select a.name from ${authorities} a where a.code = p.x ->> 'authority'), p.x ->> 'authority') || ')' else '' end, '; ' order by p.ord) from jsonb_array_elements(${reportTypes.payments}) with ordinality p(x, ord)), '') end`;
+
+/*
+ * Аудит полей списка (доработки 20.12.2026, П5; прототип v214 reportCols `cpresp`, `cpsvc`, `how`, `fixw`,
+ * `subat`): ответственный и статус обслуживания контрагента, как создан, причина исправления, когда отмечен «Сдан».
+ */
+/** Ответственный за контрагента отчёта — краткое имя. */
+const CP_RESPONSIBLE_NAME = sql<
+  string | null
+>`(select e.short_name from ${employees} e where e.id = ${contractors.responsibleEmployeeId})`;
+
+/**
+ * «Как создан»: по назначению вида (`auto`) или разовым отчётом «+ Добавить» → «Разовый отчёт» без назначения
+ * (`manual`, в истории — «Создан вручную»).
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-201 — в прототипе v214 `how` берёт признак повторяющейся суммы `r.auto`.
+const CREATED_HOW = sql<string>`case when ${reports.assignmentId} is null then 'manual' else 'auto' end`;
+
+/**
+ * «Причина исправления»: у отчёта в статусе «Требует исправления» — причина последнего возврата из «Истории
+ * статусов» (прототип `fixWhy` очищается сменой статуса).
+ */
+const FIX_REASON = sql<
+  string | null
+>`case when ${reports.status} = 'needs_fix' then (select ${statusHistory.reason} from ${statusHistory} where ${statusHistory.orgId} = ${reports.orgId} and ${statusHistory.scale} = 'report' and ${statusHistory.entityId} = ${reports.id} and ${statusHistory.toStatus} = 'needs_fix' order by ${statusHistory.at} desc, ${statusHistory.id} desc limit 1) end`;
 
 const STATUS_ORDER = sql`case ${reports.status} when 'todo' then 0 when 'in_progress' then 1 when 'needs_fix' then 2 when 'submitted' then 3 else 4 end`;
 const CREATED_BY = auditActorValue(reports.createdBy, creator.shortName);
@@ -604,6 +651,36 @@ export function reportListColumns(
       value: contractors.regimeCode,
       display: regime.name,
       sort: { value: regime.name, text: true },
+    },
+    // Аудит полей (доработки 20.12.2026, П5; прототип v214 reportCols).
+    cpResponsible: {
+      type: 'enum',
+      label: 'report.col.cp_responsible',
+      value: contractors.responsibleEmployeeId,
+      display: CP_RESPONSIBLE_NAME,
+      sort: { value: CP_RESPONSIBLE_NAME, text: true },
+    },
+    cpService: {
+      type: 'enum',
+      label: 'report.col.cp_service',
+      value: contractors.serviceStatus,
+      display: sql`case ${contractors.serviceStatus} when 'active' then ${t('status.service.active')} when 'paused' then ${t('status.service.paused')} else ${t('status.service.archived')} end`,
+      sort: {
+        value: sql`case ${contractors.serviceStatus} when 'active' then 0 when 'paused' then 1 else 2 end`,
+        text: false,
+      },
+    },
+    createdHow: {
+      type: 'enum',
+      label: 'report.col.created_how',
+      value: CREATED_HOW,
+      display: sql`case when ${reports.assignmentId} is null then ${t('report.how.manual')} else ${t('report.how.auto')} end`,
+    },
+    fixReason: { type: 'text', label: 'report.col.fix_reason', value: FIX_REASON },
+    submittedAt: {
+      type: 'datetime',
+      label: 'report.col.submitted_at',
+      value: reports.submittedAt,
     },
     createdAt: { type: 'datetime', label: 'grid.col.created_at', value: reports.createdAt },
     updatedAt: { type: 'datetime', label: 'grid.col.updated_at', value: reports.updatedAt },
@@ -1035,6 +1112,13 @@ export interface ReportRow {
   formCode: string;
   ownershipForm: string;
   regime: string | null;
+  /** Аудит полей (доработки 20.12.2026, П5): ответственный и статус обслуживания контрагента. */
+  cpResponsible: string | null;
+  cpService: ServiceStatus;
+  /** «Как создан»: по назначению вида или разовым отчётом без назначения. */
+  createdHow: 'auto' | 'manual';
+  /** Причина возврата на исправление — у отчёта в статусе «Требует исправления». */
+  fixReason: string | null;
   audit: AuditRecord;
   version: number;
 }
@@ -1124,6 +1208,10 @@ function rowFields(today: IsoDate, taxpay: boolean) {
     formCode: reportTypes.formCode,
     ownershipForm: ownershipForms.name,
     regime: regime.name,
+    cpResponsible: CP_RESPONSIBLE_NAME,
+    cpService: contractors.serviceStatus,
+    createdHow: CREATED_HOW,
+    fixReason: FIX_REASON,
     createdAt: reports.createdAt,
     createdBy: reports.createdBy,
     createdByName: creator.shortName,
@@ -1230,6 +1318,10 @@ function toRow(r: RowData): ReportRow {
     formCode: r.formCode as string,
     ownershipForm: r.ownershipForm as string,
     regime: r.regime as string | null,
+    cpResponsible: (r.cpResponsible as string | null) ?? null,
+    cpService: r.cpService as ServiceStatus,
+    createdHow: r.createdHow === 'auto' ? 'auto' : 'manual',
+    fixReason: (r.fixReason as string | null) || null,
     audit: {
       createdAt: r.createdAt as Date,
       createdBy: auditActorName(r.createdBy as string | null, r.createdByName as string | null),
@@ -1969,6 +2061,7 @@ export async function getReportCard(
         rate: singleTaxRates.rate,
         rateCashless: singleTaxRates.rateCashless,
         rateCash: singleTaxRates.rateCash,
+        periods: singleTaxRates.periods,
       })
       .from(singleTaxRates),
     tx

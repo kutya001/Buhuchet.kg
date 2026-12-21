@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
   DocumentView,
+  PictureView,
   SheetBookView,
   SheetTable,
   SlidesView as SlidesViewBox,
@@ -26,6 +27,8 @@ import {
   LAZY_MAX_LINES,
   MERGE_SKIP_MAX,
   mergeMap,
+  pictureFitWidth,
+  pinchZoom,
   rotateNext,
   scrollsToward,
   searchKey,
@@ -44,6 +47,7 @@ import {
   shareLineChars,
   shareMinLineChars,
   shareSegment,
+  sheetFitZoom,
   sheetHits,
   SHEET_WRAP_MAX_PX,
   sheetStepEnd,
@@ -68,6 +72,8 @@ const labels: FileViewLabels = {
   zoomOut: 'Уменьшить',
   rotate: 'Повернуть',
   fit: 'Вписать',
+  fitWidth: 'По ширине',
+  fitWidthTitle: 'Уменьшить лист до ширины окна',
   sheetSearch: 'Найти на листе',
   xmlSearch: 'Найти в XML',
   found: (n) => `Найдено: ${n}`,
@@ -121,6 +127,54 @@ describe('правила окна просмотра', () => {
     expect(zoomNext(ZOOM_MAX, 1)).toBe(ZOOM_MAX);
     expect(rotateNext(270)).toBe(0);
     expect(rotateNext(0)).toBe(90);
+  });
+
+  it('(доработки 20.12, П8) двумя пальцами: масштаб растёт с расстоянием между пальцами, в пределах 25–400 %', () => {
+    expect(pinchZoom(1, 100, 150)).toBe(1.5);
+    expect(pinchZoom(2, 200, 100)).toBe(1);
+    expect(pinchZoom(1, 100, 1000)).toBe(ZOOM_MAX);
+    expect(pinchZoom(1, 100, 5)).toBe(ZOOM_MIN);
+    expect(pinchZoom(1.25, 0, 100)).toBe(1.25);
+    expect(pinchZoom(1, 3, 4)).toBe(1.33);
+  });
+
+  it('(доработки 20.12, П8) картинка при 100 % вписана в область по ширине и высоте и не больше своего размера', () => {
+    // Широкая картинка в узкой области телефона — по ширине.
+    expect(pictureFitWidth({ natW: 4000, natH: 3000, boxW: 358, maxH: 600, turned: false })).toBe(
+      358,
+    );
+    // Высокая картинка (скан листа) — по высоте области.
+    expect(pictureFitWidth({ natW: 1000, natH: 2000, boxW: 358, maxH: 500, turned: false })).toBe(
+      250,
+    );
+    // Маленькая картинка не растягивается.
+    expect(pictureFitWidth({ natW: 120, natH: 80, boxW: 800, maxH: 600, turned: false })).toBe(120);
+    // Повёрнутая боком: ширина картинки ограничена высотой области, высота — шириной.
+    expect(pictureFitWidth({ natW: 4000, natH: 3000, boxW: 358, maxH: 600, turned: true })).toBe(
+      477,
+    );
+    expect(pictureFitWidth({ natW: 0, natH: 10, boxW: 100, maxH: 100, turned: false })).toBe(0);
+  });
+
+  it('(доработки 20.12, П8) «По ширине»: лист уменьшается до ширины области, не больше 100 % и не меньше 25 %', () => {
+    expect(sheetFitZoom(358, 1200)).toBe(0.29);
+    expect(sheetFitZoom(1000, 600)).toBe(1);
+    expect(sheetFitZoom(300, 5000)).toBe(ZOOM_MIN);
+    expect(sheetFitZoom(0, 600)).toBe(1);
+  });
+
+  it('(доработки 20.12, П8) картинка: кнопки масштаба, поворот и «Вписать»; область прокручивается до любого края', () => {
+    const html = renderToStaticMarkup(
+      <PictureView url="blob:x" name="акт.png" labels={labels} onFail={() => undefined} />,
+    );
+    expect(html).toContain('data-fv="image"');
+    expect(html).toMatch(/data-fz="-1"[^>]*>−</);
+    expect(html).toContain('data-fv-zoom="">100 %');
+    expect(html).toContain('data-frot');
+    expect(html).toContain('>Вписать<');
+    expect(html).toContain('place-items-center-safe');
+    // Пока размер картинки неизвестен — вписана классами, как раньше.
+    expect(html).toMatch(/<img[^>]*alt="акт.png"[^>]*class="[^"]*max-h-\[62vh\]/);
   });
 
   it('жест вбок: не короче 70 px и не наискосок; влево — следующий', () => {
@@ -721,6 +775,16 @@ describe('просмотр Excel', () => {
     // Рисуется только первая порция строк — большой лист открывается сразу.
     expect(html).toContain('Строка 0');
     expect(html).not.toContain(`Строка ${SHEET_RENDER_STEP + 10}`);
+  });
+
+  it('(доработки 20.12, П8) у листа — масштаб и «По ширине» с подсказкой', () => {
+    const html = renderToStaticMarkup(
+      <SheetBookView model={{ kind: 'sheet', sheets: [sheet] }} labels={labels} />,
+    );
+    expect(html).toMatch(/data-fv-xz=""[^>]*>.*data-fz="-1".*data-fv-zoom="">100 %.*data-fz="1"/);
+    expect(html).toMatch(/data-fxfit=""[^>]*title="Уменьшить лист до ширины окна"[^>]*>По ширине</);
+    // При 100 % лист без `zoom` — как раньше.
+    expect(html).toMatch(/<div data-fv-xlw="">/);
   });
 
   it('книга из двух листов — вкладки внизу, выбран первый', () => {

@@ -188,6 +188,7 @@
 .tg-part{display:flex;flex-direction:column;gap:2px}.tg-part-h{display:flex;justify-content:space-between;gap:10px;font-weight:600;font-size:13px}
 .tg-funds{list-style:none;margin:0;padding:0 0 0 12px;display:flex;flex-direction:column;gap:1px}.tg-funds li{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:13px}.tg-funds b,.tg-part-h b{font-variant-numeric:tabular-nums;white-space:nowrap}
 .tg-cap{display:flex;gap:6px;align-items:flex-start;font-size:13px;padding-top:6px;border-top:1px dashed var(--border)}
+.tg-capr{margin-top:3px}.tg-capr.on{font-weight:500}.tg-capr .faint{font-size:12px}
 .tg-law{font-size:12px}
 .tg-ways{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .tg-ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
@@ -297,6 +298,31 @@
 .fd-cur{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
 .fd-chips{margin:0 0 10px}
 .fmv-l{max-height:50vh;overflow:auto}
+/* Вложенные папки и значки (доработки 20.12.2026, П1–П2, v214): дерево с отступом, путь, плитки вложенных папок, выбор значка */
+.fd-it[data-fdrow]{padding-left:calc(var(--lv,0) * 14px)}
+.fd-tg,.fd-tg0{flex:none;width:20px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;color:var(--muted);cursor:pointer;border-radius:var(--r-s,6px);padding:0}
+.fd-tg:hover{background:var(--hover);color:var(--text)}
+.fd-it[data-fdrow] .fd-b{padding-left:4px}
+.fd-it.fd-drag{opacity:.5}
+.fd-it.fd-over,.fd-h.fd-over{outline:2px dashed var(--accent);outline-offset:-2px;background:var(--sel)}
+.fd-it[draggable="true"] .fd-b{cursor:grab}
+.fd-crumbs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:14px}
+.fd-crumbs .linkbtn{display:inline-flex;align-items:center;gap:4px}
+.fd-crumbs b{display:inline-flex;align-items:center;gap:6px}
+.fd-subs{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin:0 0 12px}
+.fd-tile{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;align-items:center;text-align:left;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-m);background:var(--raised);color:inherit;font:inherit;cursor:pointer}
+.fd-tile:hover{border-color:var(--accent);background:var(--hover)}
+.fd-tile>.ic{grid-row:1/3;width:22px;height:22px;color:var(--accent)}
+.fd-tn{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fd-tc{font-size:12px;color:var(--muted)}
+.fd-tadd{border-style:dashed;color:var(--muted)}.fd-tadd>.ic{color:var(--muted)}
+.fd-icp{display:grid;grid-template-columns:repeat(8,40px);gap:6px}
+.fd-icb{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:var(--r-m);cursor:pointer;color:var(--muted)}
+.fd-icb input{position:absolute;opacity:0;pointer-events:none}
+.fd-icb:hover{background:var(--hover)}
+.fd-icb.on{border-color:var(--accent);color:var(--accent);background:var(--sel)}
+.fd-icb:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.fmv-l .li.dis{opacity:.55}
 @media (max-width:767px){
   .fd-wrap{display:block}
   .fd-side{position:static;flex-direction:row;align-items:center;overflow-x:auto;scrollbar-width:none;gap:6px;padding:6px;margin-bottom:10px}
@@ -305,4 +331,7 @@
   .fd-b{padding:6px 10px}.fd-b span{max-width:170px}
   .fd-add{margin:0;flex:none}
   .fd-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.fd-chips button{flex:none}
+  .fd-it.fd-sub,.fd-tg,.fd-tg0{display:none}.fd-it[data-fdrow]{padding-left:0}
+  .fd-subs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fd-icp{grid-template-columns:repeat(auto-fill,40px)}
 }

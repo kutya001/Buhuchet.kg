@@ -1004,6 +1004,8 @@ export type AdminDictLinkProblem =
   | 'due_type'
   | 'regimes_required'
   | 'payments_required'
+  | 'after'
+  | 'after_start'
   | 'regimes'
   | 'regimes_both'
   | 'bases'
@@ -1151,12 +1153,23 @@ async function prepareType(
     tx.select({ code: singleTaxRates.code }).from(singleTaxRates),
   ]);
   const sub = input.data.act === 'sub';
+  // Поле, которого нет в правке, остаётся прежним (`app.admin_dict_update` пишет только переданные поля).
+  const cur = (f: string) => (input.data[f] !== undefined ? input.data[f] : before?.data[f]);
   const data: AdminDictData = {
     ...input.data,
     ...(sub
       ? { payments: [], payDay: null, payAfter: null, payMonth: null, paySchedule: null }
       : {}),
     ...(input.data.oneOff === true ? {} : { eventLabel: '' }),
+    // У годового вида «после периода» месяца после периода нет (поле в окне скрыто): оставшийся от правила
+    // «от начала периода» −1 становится 0, иначе проверка базы `report_types_rule_check` ответила бы 500
+    // (доработки 20.12.2026, налоги, Д2).
+    ...(cur('period') === 'Y' && cur('dueFrom') !== 'start'
+      ? {
+          ...(Number(cur('dueAfter')) < 0 ? { dueAfter: 0 } : {}),
+          ...(!sub && Number(cur('payAfter')) < 0 ? { payAfter: 0 } : {}),
+        }
+      : {}),
   };
   const links = linkRow('types', { ...input, data });
   const payments = typeValue('payments', data.payments) as ReportPayment[];
@@ -1164,11 +1177,19 @@ async function prepareType(
     input,
     bad: { field, problem },
   });
+  const kept = (f: string) => (data[f] !== undefined ? data[f] : before?.data[f]);
+  const numberOrNull = (v: unknown) => (typeof v === 'number' ? v : null);
   const [problem] = reportTypeProblems({
     kind: data.kind as ReportKind,
     regimes: links.regimes!,
     act: data.act as ReportAct,
     payments,
+    // Месяц −1 — только у «от начала периода» (доработки 20.12.2026, налоги, Д2): проверяется то, что окажется
+    // в базе, — переданное поле или прежнее.
+    period: String(kept('period') ?? ''),
+    dueFrom: String(kept('dueFrom') ?? 'end'),
+    dueAfter: numberOrNull(kept('dueAfter')),
+    payAfter: numberOrNull(kept('payAfter')),
   });
   if (problem) return fail(problem.field, problem.problem);
   const was = (f: string) => (before?.data[f] as string[] | undefined) ?? [];

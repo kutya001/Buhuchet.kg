@@ -123,6 +123,8 @@ table.sh{table-layout:fixed;width:100%}table.sh td{white-space:normal;vertical-a
 .stat-btn.on{color:var(--text);background:var(--btn);box-shadow:inset 0 0 0 1px var(--border-strong)}
 /* Вид «Карточки» (замечание заказчика 05.12.2026): шире карточки — около трёх в ряд на широком экране; значению поля не меньше 45 % ширины, длинная подпись переносится */
 .gcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr));gap:10px}
+/* Окно «Столбцы»: мини-кнопки «Выделить все / Убрать все / По умолчанию» (доработки 20.12.2026, П4) */
+.cl-quick{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}.cl-quick .btn{padding:3px 9px;font-size:12px;min-height:0}
 .gcard{background:var(--raised);border:1px solid var(--border);border-radius:var(--r-l);padding:11px 12px 12px 14px;display:flex;flex-direction:column;gap:9px;cursor:pointer;min-width:0;transition:box-shadow .15s}
 .gcard:hover{box-shadow:var(--shadow-s)}
 .gcard.overdue{border-color:color-mix(in srgb,var(--red) 40%,var(--border));background:linear-gradient(var(--red-bg),var(--red-bg)),var(--raised)}

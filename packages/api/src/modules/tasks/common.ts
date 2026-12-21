@@ -156,5 +156,13 @@ export function rowBody(r: TaskRow | TaskRecord, today: IsoDate): TaskRowBody {
 
 /** Строка списка для ответа API: только ручные задачи (решение заказчика 17.11.2026). */
 export function listRowBody(r: TaskListRow, today: IsoDate): TaskListRowBody {
-  return { ...rowBody(r, today), kind: 'manual', open: r.open };
+  return {
+    ...rowBody(r, today),
+    kind: 'manual',
+    open: r.open,
+    lateDays: r.lateDays,
+    comments: r.comments,
+    createdOn: r.createdOn,
+    description: r.description,
+  };
 }

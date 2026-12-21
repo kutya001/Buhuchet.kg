@@ -5,6 +5,8 @@ import {
   bishkekDate,
   formatDateRu,
   regimeAccountantNote,
+  singleTaxPeriodsText,
+  singleTaxRateOn,
   singleTaxRateParts,
 } from '@buhuchet/domain';
 import type {
@@ -265,7 +267,8 @@ export function SingleTaxRateGuide({
 }) {
   const t = useT();
   const law = useRecordLaw('en_rates', x.code);
-  const parts = singleTaxRateParts(x, rates, bishkekDate(new Date()), t);
+  const today = bishkekDate(new Date());
+  const parts = singleTaxRateParts(x, rates, today, t);
   return (
     <div className={SECTIONS_CLASS}>
       <Section title={t('dicts.value.en_when')} icon="info">
@@ -273,7 +276,9 @@ export function SingleTaxRateGuide({
       </Section>
       <Section title={t('dicts.value.en_terms')} icon="list">
         {kv([
-          [t('dicts.value.en_rate'), x.rate],
+          // Ставка на сегодня и все периоды «Ставок по датам» (Д1 п. 3; прототип v213 enRateViewDlg).
+          [t('dicts.value.en_rate'), singleTaxRateOn(x, today, t)],
+          [t('dicts.value.en_periods'), singleTaxPeriodsText(x, t)],
           [t('dicts.value.en_cashless'), x.rateCashless],
           [t('dicts.value.en_cash'), x.rateCash],
           [t('dicts.value.en_cond'), x.conditions],

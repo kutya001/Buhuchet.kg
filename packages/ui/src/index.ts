@@ -7,7 +7,7 @@ export {
   type ButtonVariant,
 } from './button';
 export { ActPill } from './act-pill';
-export { Avatar } from './avatar';
+export { Avatar, type AvatarSize } from './avatar';
 export { Card, StatusDot } from './card';
 export { CardTabs, type CardTab } from './card-tabs';
 export { CHECKBOX_CLASS, CheckRow, Hint, SWITCH_CLASS } from './check-row';
@@ -109,6 +109,7 @@ export {
 } from './toast';
 export { useSwipeDown, type SwipeDownOptions } from './use-swipe-down';
 export { PHONE_QUERY, useMediaQuery, useMounted } from './use-media';
+export { centerSquare, cropSquareJpeg } from './image-crop';
 export { canMaximize, type MaxPrefs, type WindowKind } from './window-stack';
 export type { ShellCount, ShellLink, ShellLinkProps, ShellModule, ShellTab } from './shell/types';
 export {

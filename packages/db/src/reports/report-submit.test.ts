@@ -36,12 +36,20 @@ import {
   createAssignment,
   createManualReport,
   createRevision,
+  listAssignments,
   ReportChangedError,
   ReportStateError,
   type AssignmentInput,
   type AssignmentTexts,
 } from './reports';
-import { assignments, employees, orgReportTypes, reports, reportTaxLines } from '../schema';
+import {
+  assignments,
+  employees,
+  orgReportTypes,
+  reports,
+  reportTaxLines,
+  singleTaxRates,
+} from '../schema';
 import { readSpecJson } from '../spec-data';
 import { seedPermissions, seedRoleTemplates } from '../seed';
 import { createEmployee } from '../staff/staff';
@@ -257,6 +265,42 @@ describe.skipIf(!databaseAvailable())('Отчёты: сдача, подтвер�
 
   afterAll(async () => {
     await db?.drop();
+  });
+
+  it('«Ставки по датам» (доработки 20.12.2026, Д1 п. 3): ставка в списке и строки суммы — по периоду отчёта, у назначения — на сегодня и другой период', async () => {
+    const code = eq(singleTaxRates.code, 'ЕНС-04');
+    await db.admin.db
+      .update(singleTaxRates)
+      .set({
+        periods: [
+          { to: '2026-09-30', rateCashless: '4 %', rateCash: '6 %' },
+          { from: '2026-10-01', rate: '5 %' },
+        ],
+      })
+      .where(code);
+    try {
+      const card = async (start: string) => {
+        const r = await reportOf(cpA, 'enq', start);
+        return inA((tx) =>
+          getReportCard(tx, r.id, { t: (k) => t(k as never), today: TODAY, scope: undefined }),
+        );
+      };
+      // III квартал — первый период (пара «безнал + нал»), IV — второй («5 %»).
+      expect((await card('2026-07-01'))?.rate).toBe('ЕНС-04 · 4 / 6 %');
+      expect((await card('2026-10-01'))?.rate).toBe('ЕНС-04 · 5 %');
+      const q4 = await reportOf(cpA, 'enq', '2026-10-01');
+      const view = await inA((tx) => reportSubmitView(tx, q4.id, t));
+      expect(view.lineDefs.map((d) => [d.key, d.label])).toEqual([['ЕНС-04:r', 'Выручка, 5 %']]);
+      // Назначение: ставка на сегодня (28.10.2026) и подсказка прошлого периода.
+      const list = await inA((tx) =>
+        listAssignments(tx, cpA, { scope: undefined, today: TODAY, t }),
+      );
+      const en = list.find((a) => a.reportTypeCode === 'enq')!;
+      expect(en.rateText).toBe('ЕНС-04 · 5 %');
+      expect(en.rateOther).toBe('ЕНС-04: до 30.09.2026 — 4 % безнал + 6 % нал');
+    } finally {
+      await db.admin.db.update(singleTaxRates).set({ periods: [] }).where(code);
+    }
   });
 
   it('п. 61: ЕН кв., ЕНС-04 безнал 300 000 и нал 200 000 → строки 12 000 + 12 000, итог 24 000', async () => {

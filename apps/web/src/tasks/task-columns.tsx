@@ -279,6 +279,35 @@ export function taskColumns(t: Translate): GridColumn<TaskListRow>[] {
       width: 100,
       text: (r) => yesNo(r.open),
     },
+    // Аудит полей (доработки 20.12.2026, П5; прототип v214 taskCols), скрыты по умолчанию.
+    {
+      key: 'late',
+      label: t('task.col.late'),
+      type: 'int',
+      width: 130,
+      text: (r) => (r.lateDays == null ? '' : String(r.lateDays)),
+    },
+    {
+      key: 'ncom',
+      label: t('task.col.comments'),
+      type: 'int',
+      width: 120,
+      text: (r) => String(r.comments),
+    },
+    {
+      key: 'created',
+      label: t('task.col.created'),
+      type: 'date',
+      width: 120,
+      text: (r) => formatDateRu(r.createdOn),
+    },
+    {
+      key: 'desc',
+      label: t('task.col.desc'),
+      type: 'text',
+      width: 260,
+      text: (r) => r.description,
+    },
   ];
 }
 

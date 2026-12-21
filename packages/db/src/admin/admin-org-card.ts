@@ -61,6 +61,8 @@ export interface AdminOrgCardRecord {
     address: string | null;
     phone: string | null;
     head: string | null;
+    /** Электронная почта организации (доработки 20.12.2026, сайт организации). */
+    email: string | null;
     hasLogo: boolean;
     /** Банки счетов организации — только названия, как в прототипе: номеров и получателей нет. */
     accounts: string[];
@@ -580,6 +582,7 @@ export async function adminOrgCard(
       address: profile?.address ?? null,
       phone: profile?.phone ? formatPhone(profile.phone, codes) : null,
       head: profile?.head ?? null,
+      email: profile?.email ?? null,
       hasLogo: Boolean(profile?.logoKey),
       accounts,
     },

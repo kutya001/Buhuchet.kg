@@ -273,12 +273,18 @@ const TL = {
   overdue: tl('is_overdue'),
   hasFile: tl('has_file'),
   seriesId: tl('series_id'),
+  lateDays: tl('late_days'),
+  comments: tl('comments'),
+  description: tl('description'),
   createdAt: tl('created_at'),
   createdBy: tl('created_by'),
   updatedAt: tl('updated_at'),
   updatedBy: tl('updated_by'),
   version: tl('version'),
 };
+
+/** «Поставлена»: дата создания задачи по Бишкеку (аудит полей, доработки 20.12.2026, П5). */
+const CREATED_ON = sql`(${TL.createdAt} at time zone 'Asia/Bishkek')::date`;
 /** Что нужно выборке: сегодня по Бишкеку, тексты словаря. */
 export interface TaskSourceOptions {
   t: ListTexts;
@@ -302,6 +308,9 @@ function taskListSource(o: TaskSourceOptions): SQL {
     ${tasks.status}::text as status, ${tasks.doneAt} as done_at, ${tasks.confirmedByEmployeeId} as confirmed_by_id,
     ${OPEN_SQL} as is_open, ${overdueSql(o.today)} as is_overdue, ${HAS_FILE} as has_file,
     ${tasks.seriesId} as series_id,
+    case when ${overdueSql(o.today)} then ${dateLiteral(o.today)} - ${tasks.dueDate} end as late_days,
+    (select count(*)::int from ${taskComments} c where c.org_id = ${tasks.orgId} and c.task_id = ${tasks.id}) as comments,
+    ${tasks.description} as description,
     ${tasks.createdAt} as created_at, ${tasks.createdBy} as created_by, ${tasks.updatedAt} as updated_at,
     ${tasks.updatedBy} as updated_by, ${tasks.version} as version
     from ${tasks}${
@@ -374,6 +383,10 @@ function listFields() {
     repeat: sql<string | null>`${SERIES_TEXT}`,
     open: sql<boolean>`${TL.open}`,
     overdue: sql<boolean>`${TL.overdue}`,
+    lateDays: sql<number | null>`${TL.lateDays}`,
+    comments: sql<number>`${TL.comments}`,
+    description: sql<string>`${TL.description}`,
+    createdOn: sql<string>`${CREATED_ON}::text`,
     statusAt: sql<Date | null>`${listLastStatus(sql`${statusHistory.at}`)}`.mapWith(moment),
     statusUser: sql<string | null>`${listLastStatus(sql`${statusHistory.actorUserId}`)}`,
     statusName: sql<string | null>`${listLastStatus(
@@ -391,8 +404,20 @@ function listFields() {
 
 type ListRowData = Record<keyof ReturnType<typeof listFields>, unknown>;
 
-/** Строка списка: ручная задача с отметками «открыта» и «просрочена». */
-export type TaskListRow = TaskRow & { kind: 'manual'; open: boolean; overdue: boolean };
+/**
+ * Строка списка: ручная задача с отметками «открыта» и «просрочена»; аудит полей (доработки 20.12.2026,
+ * П5; прототип v214 taskCols `late`, `ncom`, `created`, `desc`) — дней просрочки, комментариев, когда
+ * поставлена (дата по Бишкеку) и описание.
+ */
+export type TaskListRow = TaskRow & {
+  kind: 'manual';
+  open: boolean;
+  overdue: boolean;
+  lateDays: number | null;
+  comments: number;
+  createdOn: IsoDate;
+  description: string;
+};
 
 function toListRow(r: ListRowData): TaskListRow {
   return {
@@ -400,6 +425,10 @@ function toListRow(r: ListRowData): TaskListRow {
     kind: 'manual',
     open: Boolean(r.open),
     overdue: Boolean(r.overdue),
+    lateDays: r.lateDays == null ? null : Number(r.lateDays),
+    comments: Number(r.comments ?? 0),
+    createdOn: r.createdOn as IsoDate,
+    description: (r.description as string | null) ?? '',
   };
 }
 
@@ -552,6 +581,11 @@ export function taskListColumns(t: ListTexts): ListColumns {
       value: sql`case when ${TL.open} then 'yes' else 'no' end`,
       display: yesNo(t, TL.open),
     },
+    // Аудит полей (доработки 20.12.2026, П5; прототип v214 taskCols).
+    late: { type: 'int', label: 'task.col.late', value: TL.lateDays },
+    ncom: { type: 'int', label: 'task.col.comments', value: TL.comments },
+    created: { type: 'date', label: 'task.col.created', value: CREATED_ON },
+    desc: { type: 'text', label: 'task.col.desc', value: TL.description },
     createdAt: { type: 'datetime', label: 'grid.col.created_at', value: TL.createdAt },
     updatedAt: { type: 'datetime', label: 'grid.col.updated_at', value: TL.updatedAt },
     createdBy: { type: 'enum', label: 'grid.col.created_by', value: CREATED_BY },

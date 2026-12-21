@@ -102,6 +102,7 @@ export function employeeBody(e: EmployeeRecord, manageable: boolean): Employee {
     kb: e.kb,
     ...(e.balance !== null ? { balance: e.balance } : {}),
     ...(e.stats ? { stats: e.stats } : {}),
+    photo: e.photo,
   };
 }
 

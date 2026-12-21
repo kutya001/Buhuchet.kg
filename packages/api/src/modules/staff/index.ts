@@ -16,6 +16,20 @@ import {
 } from './employees';
 import { resetEmployeePasswordHandler, resetEmployeePasswordRoute } from './password-reset';
 import {
+  deleteEmployeePhotoHandler,
+  deleteEmployeePhotoRoute,
+  deleteOwnPhotoHandler,
+  deleteOwnPhotoRoute,
+  employeePhotoHandler,
+  employeePhotoRoute,
+  photoAskHandler,
+  photoAskInfoHandler,
+  photoAskInfoRoute,
+  photoAskRoute,
+  uploadOwnPhotoHandler,
+  uploadOwnPhotoRoute,
+} from './photo';
+import {
   blockEmployeeHandler,
   blockEmployeeRoute,
   unblockEmployeeHandler,
@@ -25,17 +39,19 @@ import {
 } from './update';
 
 /**
- * Модуль «Сотрудники»: список (значения для фильтра, выгрузка в Excel, счётчики вкладок), карточка, создание, правка и смена роли, блокировка, сброс пароля; своё отображаемое имя в «Мой профиль».
+ * Модуль «Сотрудники»: список (значения для фильтра, выгрузка в Excel, счётчики вкладок), карточка, создание, правка и смена роли, блокировка, сброс пароля; своё отображаемое имя и фото в «Мой профиль»; «Попросить дополнить профиль».
  * Роли — модуль `roles`; передача контрагентов, счёт и уровень знаний — их модули.
  */
 export function staffModule(deps: ApiDeps) {
   return (
     createModuleApp()
       .openapi(listEmployeesRoute, listEmployeesHandler(deps))
-      // Раньше `/staff/{id}`: иначе «values», «export» и «tab-counts» разбирались бы как номер сотрудника.
+      // Раньше `/staff/{id}`: иначе «values», «export», «tab-counts» и «photo-ask» разбирались бы как номер сотрудника.
       .openapi(employeeValuesRoute, employeeValuesHandler(deps))
       .openapi(staffTabCountsRoute, staffTabCountsHandler(deps))
       .openapi(exportEmployeesRoute, exportEmployeesHandler(deps))
+      .openapi(photoAskInfoRoute, photoAskInfoHandler(deps))
+      .openapi(photoAskRoute, photoAskHandler(deps))
       .openapi(getEmployeeRoute, getEmployeeHandler(deps))
       .openapi(createEmployeeRoute, createEmployeeHandler(deps))
       .openapi(updateEmployeeRoute, updateEmployeeHandler(deps))
@@ -43,5 +59,9 @@ export function staffModule(deps: ApiDeps) {
       .openapi(unblockEmployeeRoute, unblockEmployeeHandler(deps))
       .openapi(resetEmployeePasswordRoute, resetEmployeePasswordHandler(deps))
       .openapi(displayNameRoute, displayNameHandler(deps))
+      .openapi(uploadOwnPhotoRoute, uploadOwnPhotoHandler(deps))
+      .openapi(deleteOwnPhotoRoute, deleteOwnPhotoHandler(deps))
+      .openapi(employeePhotoRoute, employeePhotoHandler(deps))
+      .openapi(deleteEmployeePhotoRoute, deleteEmployeePhotoHandler(deps))
   );
 }

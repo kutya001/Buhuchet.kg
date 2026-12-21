@@ -9,6 +9,7 @@ import {
   REPORT_PERIODS,
   REPORT_ROW_PERIODS,
   REPORT_STATUSES,
+  SERVICE_STATUSES,
   TERM_DAYS_MAX,
 } from '@buhuchet/domain';
 import { z } from 'zod';
@@ -226,6 +227,8 @@ export const Assignment = z.object({
   enRates: z.array(z.object({ code: z.string(), variant: z.number().int().nullable() })),
   rateAdditions: z.array(z.string()),
   rateText: z.string(),
+  /** Подсказка с другим периодом «Ставок по датам» (Д1 п. 3): «ЕНС-12: с 01.01.2027 — 5 % (Бишкек и Ош)». */
+  rateOther: z.string(),
   /** Орган, куда сдаётся вид. */
   authority: z.string(),
   /** Срок сдачи словами по действующему правилу: вид, статус контрагента, «Вариант срока». */
@@ -364,6 +367,14 @@ export const ReportRow = z.object({
   formCode: z.string(),
   ownershipForm: z.string(),
   regime: z.string().nullable(),
+  /**
+   * Аудит полей (доработки 20.12.2026, П5; прототип v214 reportCols): ответственный и статус обслуживания
+   * контрагента, как создан (по назначению вида или разовым отчётом), причина исправления.
+   */
+  cpResponsible: z.string().nullable(),
+  cpService: z.enum(SERVICE_STATUSES),
+  createdHow: z.enum(['auto', 'manual']),
+  fixReason: z.string().nullable(),
   audit: RecordAudit,
   version: RecordVersion,
 });

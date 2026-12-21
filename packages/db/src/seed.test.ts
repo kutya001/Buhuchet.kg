@@ -9,6 +9,7 @@ import {
   dictChangeRequests,
   requestMessages,
   employees,
+  fileFolders,
   gkedItems,
   loginAttempts,
   messageTemplateTexts,
@@ -69,7 +70,7 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
     expect(result.platformDicts.reportTypes.inserted).toBe((refDB.reportTypes as unknown[]).length);
     expect(result.gked.inserted).toBe(gked.items.length);
     expect(result.demo).toEqual({ orgId: DEMO_ORG_ID, created: true, employees: 7 });
-    expect(result.permissions.inserted).toBe(45);
+    expect(result.permissions.inserted).toBe(47);
     expect(result.roleTemplates.inserted).toBe(2);
     expect(result.uiTexts.inserted).toBeGreaterThan(0);
 
@@ -122,7 +123,15 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
     expect(result.lawLinks.acts).toMatchObject({ inserted: 0, updated: 0 });
     expect(result.lawLinks.links).toMatchObject({ inserted: 0, updated: 0 });
     expect(result.royq).toBe(0);
-    expect(result.permissions).toEqual({ inserted: 0, updated: 0, unchanged: 45 });
+    // Готовые шаблоны сайта (доработки 20.12.2026, сайт П5): все 16 из refDB.json, повтор их не трогает.
+    expect(result.siteTemplates).toEqual({
+      inserted: 0,
+      updated: 0,
+      unchanged: (
+        (await readSpecJson<Record<string, unknown>>('data/refDB.json')).siteTemplates as unknown[]
+      ).length,
+    });
+    expect(result.permissions).toEqual({ inserted: 0, updated: 0, unchanged: 47 });
     expect(result.roleTemplates).toEqual({ inserted: 0, updated: 0, unchanged: 2 });
     expect(result.uiTexts).toMatchObject({ inserted: 0, updated: 0 });
     expect(result.demo).toMatchObject({ created: false, employees: 0 });
@@ -258,6 +267,60 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
       legalForm: 'osoo',
       okpo: '11112222',
     });
+  });
+
+  it('демо-папки файлов из demoDB.json (прототип v214): значки и подпапки «Договоров»; повтор созданную папку не трогает, а подпапки папки, чьё название занято своей, не создаёт', async () => {
+    const folders = () =>
+      withOrgContext(t.app.db, { orgId: DEMO_ORG_ID }, (tx) =>
+        tx
+          .select({
+            id: fileFolders.id,
+            name: fileFolders.name,
+            parentId: fileFolders.parentId,
+            icon: fileFolders.icon,
+          })
+          .from(fileFolders)
+          .orderBy(fileFolders.name),
+      );
+    const contracts = demoId('file_folder', 'fd1');
+    const signed = demoId('file_folder', 'fd4');
+    const archive = demoId('file_folder', 'fd5');
+    expect(await folders()).toEqual([
+      { id: archive, name: 'Архив 2025', parentId: contracts, icon: 'archive' },
+      { id: contracts, name: 'Договоры', parentId: null, icon: 'briefcase' },
+      { id: signed, name: 'Подписанные 2026', parentId: contracts, icon: 'star' },
+      {
+        id: demoId('file_folder', 'fd3'),
+        name: 'Учредительные документы',
+        parentId: null,
+        icon: 'landmark',
+      },
+      { id: demoId('file_folder', 'fd2'), name: 'Шаблоны', parentId: null, icon: 'file' },
+    ]);
+
+    // На стенде сняли значок «Шаблонам», удалили «Договоры» с подпапками и завели свою папку «Договоры»:
+    // повтор значок не возвращает, демо-«Договоры» не создаёт (название занято), их подпапки пропускает.
+    await t.admin.db
+      .update(fileFolders)
+      .set({ icon: null })
+      .where(eq(fileFolders.id, demoId('file_folder', 'fd2')));
+    await t.admin.db.delete(fileFolders).where(inArray(fileFolders.id, [signed, archive]));
+    await t.admin.db.delete(fileFolders).where(eq(fileFolders.id, contracts));
+    const [own] = await t.admin.db
+      .insert(fileFolders)
+      .values({ orgId: DEMO_ORG_ID, name: 'Договоры', createdBy: demoId('user', 'e1') })
+      .returning({ id: fileFolders.id });
+    await seedAll(t.admin.db, { update: true, demo: true });
+    expect(await folders()).toEqual([
+      { id: own!.id, name: 'Договоры', parentId: null, icon: null },
+      {
+        id: demoId('file_folder', 'fd3'),
+        name: 'Учредительные документы',
+        parentId: null,
+        icon: 'landmark',
+      },
+      { id: demoId('file_folder', 'fd2'), name: 'Шаблоны', parentId: null, icon: null },
+    ]);
   });
 
   it('запросы администратору демо-организации из demoDB.json: все виды и статусы, номер, ответ, переписка; повтор не дублирует', async () => {

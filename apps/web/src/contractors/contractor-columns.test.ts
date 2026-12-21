@@ -172,3 +172,56 @@ describe('ссылка на окно ставки в списке (дорабо�
     expect(feeSetOk(false, can('fee', 'tariff'))).toBe(false);
   });
 });
+
+describe('аудит полей (доработки 20.12.2026, П5; прототип v214 cpCols `size` … `tgcp`)', () => {
+  const AUDIT = ['bizSize', 'reportsAll', 'openReports', 'reportsDone', 'nextDue'];
+  const OPTIONAL = ['tasksOpen', 'projectsCount', 'filesCount', 'pageOn', 'telegramOn'];
+  const keys = (audit?: { tasks: boolean; projects: boolean; files: boolean; page: boolean }) =>
+    contractorColumns(t, { fee: false, kpi: false, audit }).map((c) => c.key);
+
+  it('счётчики отчётов и размер бизнеса — всегда, после «Видов отчётов»; все скрыты по умолчанию', () => {
+    const all = keys();
+    const at = all.indexOf('reportTypes');
+    expect(all.slice(at + 1, at + 1 + AUDIT.length)).toEqual(AUDIT);
+    for (const key of [...AUDIT, ...OPTIONAL])
+      expect(CONTRACTOR_DEFAULT_VISIBLE).not.toContain(key);
+  });
+
+  it('задачи, проекты, файлы, страница и Telegram — только при своих функциях и правах', () => {
+    for (const key of OPTIONAL) expect(keys()).not.toContain(key);
+    const on = keys({ tasks: true, projects: true, files: true, page: true });
+    for (const key of OPTIONAL) expect(on).toContain(key);
+    const onlyTasks = keys({ tasks: true, projects: false, files: false, page: false });
+    expect(onlyTasks).toContain('tasksOpen');
+    expect(onlyTasks).not.toContain('filesCount');
+    expect(onlyTasks).not.toContain('pageOn');
+  });
+
+  it('тексты ячеек: размер, дата срока, «Включена / Выключена», «Подключён / Нет»', () => {
+    const cols = contractorColumns(t, {
+      fee: false,
+      kpi: false,
+      audit: { tasks: true, projects: true, files: true, page: true },
+    });
+    const text = (key: string, r: Partial<ContractorRow>) =>
+      cols.find((c) => c.key === key)!.text(r as ContractorRow);
+    expect(text('bizSize', { bizSize: 'medium' })).toBe('Средний');
+    expect(text('nextDue', { nextDue: '2026-10-22' })).toBe('22.10.2026');
+    expect(text('nextDue', { nextDue: null })).toBe('');
+    expect(text('pageOn', { pageOn: true })).toBe('Включена');
+    expect(text('pageOn', { pageOn: false })).toBe('Выключена');
+    expect(text('telegramOn', { telegramOn: true })).toBe('Подключён');
+    expect(text('telegramOn', { telegramOn: false })).toBe('Нет');
+    expect(text('filesCount', { filesCount: null })).toBe('0');
+  });
+
+  it('«Примечание» — всегда, после «Telegram», скрыто по умолчанию; в ячейке — текст примечания', () => {
+    expect(keys()).toContain('note');
+    const on = keys({ tasks: true, projects: true, files: true, page: true });
+    expect(on.indexOf('note')).toBe(on.indexOf('telegramOn') + 1);
+    expect(CONTRACTOR_DEFAULT_VISIBLE).not.toContain('note');
+    const col = contractorColumns(t, { fee: false, kpi: false }).find((c) => c.key === 'note')!;
+    expect(col.label).toBe('Примечание');
+    expect(col.text({ note: 'Звонить после 14:00' } as ContractorRow)).toBe('Звонить после 14:00');
+  });
+});

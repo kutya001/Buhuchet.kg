@@ -101,6 +101,40 @@ export function setColumnVisible(
   };
 }
 
+/** Мини-кнопки меню «Столбцы» и «Поля карточки» (доработки 20.12.2026, П4; прототип v214 `data-cq`). */
+export type ColumnsQuick = 'all' | 'none' | 'default';
+
+/**
+ * «Выделить все» — видны все столбцы; «Убрать все» — остаётся первый по текущему порядку; «По умолчанию» —
+ * видимые и порядок, как задано изначально (ширины, сортировка и группировка не меняются).
+ */
+export function columnsQuick(
+  keys: readonly string[],
+  settings: GridViewSettings,
+  quick: ColumnsQuick,
+): GridViewSettings {
+  if (quick === 'default') {
+    const { shown: _shown, hidden: _hidden, order: _order, ...rest } = settings;
+    return rest;
+  }
+  const order = orderedKeys(keys, settings.order);
+  const on = quick === 'all' ? order : order.slice(0, 1);
+  return {
+    ...settings,
+    shown: keys.filter((k) => on.includes(k)),
+    hidden: keys.filter((k) => !on.includes(k)),
+  };
+}
+
+/** Карточек в ряд (доработки 20.12.2026, П3; прототип v214 `ccols`): 0 — авто, по ширине экрана. */
+export const CARDS_PER_ROW = [1, 2, 3, 4, 5] as const;
+
+/** Сколько карточек в ряд показать: на телефоне всегда авто (одна в ряд), иначе выбор или авто. */
+export function cardsPerRow(settings: GridViewSettings, phone: boolean): number {
+  const n = settings.ccols ?? 0;
+  return phone || !(CARDS_PER_ROW as readonly number[]).includes(n) ? 0 : n;
+}
+
 /**
  * Столбец на место `to` в полном порядке: стрелки «Выше» / «Ниже» и перетаскивание строки в меню
  * «Столбцы» (прототип colsPop, `move`).

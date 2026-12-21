@@ -122,3 +122,8 @@
 }
 @keyframes bellUp{from{transform:translateY(100%)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.pop.bell-pop{animation:none}}
+/* Фото профиля (доработки 20.12.2026, П6): круг с фото вместо инициалов */
+.av.av-ph{overflow:hidden;padding:0;flex:none}.av.av-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.av.round{flex:none}
+.pf-ph{gap:14px;margin:0 0 12px;flex-wrap:wrap}
+.note.pf-ask{margin-bottom:10px}

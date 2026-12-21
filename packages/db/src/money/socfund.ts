@@ -37,28 +37,38 @@ import {
 const text = z.string().catch('');
 const texts = z.array(z.string()).catch([]);
 
-const Tariff = z.object({
-  id: text,
-  name: text,
-  short: text,
-  total: text,
-  status: text,
-  who: text,
-  since: text,
-  law: text,
-  verify: z.boolean().catch(false),
-  verifyNote: text,
-  parts: z
-    .array(
-      z.object({
-        payer: text,
-        rate: text,
-        funds: z.array(z.object({ fund: text, rate: text })).catch([]),
-      }),
-    )
-    .catch([]),
-  cap: z.object({ base: text, amount: text, since: text, note: text }).nullable().catch(null),
-});
+/** Строка предельной базы справочника: с какой даты, база и наибольшие взносы на работника в месяц, пояснение. */
+const SocfundCapRow = z.object({ base: text, amount: text, since: text, note: text });
+
+const Tariff = z
+  .object({
+    id: text,
+    name: text,
+    short: text,
+    total: text,
+    status: text,
+    who: text,
+    since: text,
+    law: text,
+    verify: z.boolean().catch(false),
+    verifyNote: text,
+    parts: z
+      .array(
+        z.object({
+          payer: text,
+          rate: text,
+          funds: z.array(z.object({ fund: text, rate: text })).catch([]),
+        }),
+      )
+      .catch([]),
+    cap: SocfundCapRow.nullable().catch(null),
+    /**
+     * Предельная база по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 `caps`, `sfCaps`): список
+     * строк «с даты»; прежнее одиночное `cap` (справочник до v213) — одна строка списка.
+     */
+    caps: z.array(SocfundCapRow).catch([]),
+  })
+  .transform(({ cap, caps, ...t }) => ({ ...t, caps: caps.length ? caps : cap ? [cap] : [] }));
 
 const Guide = z.object({
   tariffs: z.array(Tariff).catch([]),
@@ -157,7 +167,7 @@ export async function socfundDict(
         total: t.total,
         statuses: codesOf(t.status),
         parts: t.parts.map((p) => ({ payer: p.payer, rate: p.rate })),
-        cap: t.cap && { base: t.cap.base, amount: t.cap.amount, since: t.cap.since },
+        caps: t.caps.map((c) => ({ base: c.base, amount: c.amount, since: c.since, note: c.note })),
         verify: t.verify,
       })),
       status: status && {

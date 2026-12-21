@@ -246,7 +246,7 @@ vm.runInContext(
   const DB = { ref: REFDB };
   const TODAY = '${TODAY}';
   ${pick(REF, /^(const DICT=|const TAXES=|const RT=|const T=|const benOf=|const formEnd=)/)}
-  ${pick('spec/prototype/src/js/core/data.js', /^(const (D|toIso|diffDays|addDays|som)=|function fmtM\()/)}
+  ${pick('spec/prototype/src/js/core/data.js', /^(const (D|toIso|diffDays|addDays|som|parseNum)=|function fmtM\()/)}
   const esc = (s) => String(s);
   const ic = () => '';
   // Пояснение под «?» (прототип v131, tipI): в эталон — отдельным полем tip.
@@ -254,6 +254,7 @@ vm.runInContext(
   const LOG = [];
   const log = (kind, id, text) => LOG.push(text);
   ${read('spec/prototype/src/js/core/gked.js')}
+  ${pick('spec/prototype/src/js/core/tax-lines.js', /^const rtIso=/)}
   ${read(SF)}
   ${block(SFUI, 'sfManBad')}
   ${pick(SFUI, /^const sfDraft=/)}
@@ -346,9 +347,12 @@ const tariffs = ['spino', 'general', 'pvtpki'].map((id) => {
     total: t.total ?? '',
     statuses: codesOf(t.status),
     parts: (t.parts ?? []).map((p) => ({ payer: p.payer, rate: p.rate })),
-    cap: t.cap
-      ? { base: t.cap.base ?? '', amount: t.cap.amount ?? '', since: t.cap.since ?? '' }
-      : null,
+    // Пределы базы по датам (доработки 20.12.2026, налоги, Д1 п. 2; прототип v213 sfCaps).
+    caps: (t.caps ?? (t.cap ? [t.cap] : [])).map((c) => ({
+      base: c.base ?? '',
+      amount: c.amount ?? '',
+      since: c.since ?? '',
+    })),
     verify: !!t.verify,
   };
 });
