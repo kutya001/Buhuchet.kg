@@ -91,8 +91,13 @@ async function openRates(page: Page, cp: { id: string }) {
   await page.goto(`/app/cps/all?contractor=${cp.id}`);
   const card = page.getByRole('dialog').filter({ has: page.locator('[data-cp-card]') });
   await openCardFold(card, 'asg');
-  await card.locator('[data-cp-rates]').click();
-  return page.getByRole('dialog', { name: 'Ставки и сроки отчётов' });
+  // Кнопка «Ставки» в заголовке блока ещё может ехать вместе с карточкой (№ 34): нажатие по ней теряется молча.
+  const rates = card.locator('[data-cp-rates]');
+  await stillElement(rates);
+  await rates.click();
+  const dialog = page.getByRole('dialog', { name: 'Ставки и сроки отчётов' });
+  await expect(dialog).toBeVisible();
+  return dialog;
 }
 
 /** Карточка отчёта из списка «Все» с фильтром по ИНН: нажатие на название контрагента в строке. */
@@ -132,7 +137,9 @@ test.describe('Доработки 19.12.2026, этап 1', () => {
 
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
     const dialog = await openRates(page, cp);
-    await dialog.locator('[data-rates-period="pat"]').selectOption('D');
+    const period = dialog.locator('[data-rates-period="pat"]');
+    await expect(period).toBeVisible();
+    await period.selectOption('D');
     const days = dialog.locator('[data-rates-days]');
     await expect(days).toHaveValue('30');
     await days.fill('90');
