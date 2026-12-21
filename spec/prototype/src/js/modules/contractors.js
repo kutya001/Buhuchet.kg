@@ -24,6 +24,12 @@ function seatDlg(s){const own=me()&&me().role==='owner';
 function cpsAdd(){return [can('createCp')&&{label:'Контрагент',icon:'building',run:addCpDlg},can('cpImport')&&{label:'Загрузка из Excel',icon:'paste',run:importDlg},can('createCp')&&{label:'Из свидетельства и выписки',icon:'upload',run:()=>{if(seatOk())regDocsDlg()},beta:true,sub:'PDF Минюста или свидетельство ИП: форма заполнится сама'}].filter(Boolean)}
 // Значок «Показатели не заполнены» у контрагента: в подсказке месяцы, красный — есть просроченные
 const cpKpiPill=c=>{const x=kMissOk()&&!c.archived&&kMissCnt().by[c.id];return x?` <span class="pill ${x.over?'red':'yellow'} sm" title="${esc(kMissTip(x))}" aria-label="${esc(kMissTip(x))}">${ic('gauge')}${x.ms.length}</span>`:''};
+// Счётчики для столбцов аудита полей (П5): отчёты по контрагенту и видимые файлы — считаются один раз за отрисовку списка
+let CP_AUD=null;
+function cpAud(){if(CP_AUD&&CP_AUD.at===REPORTS.length+':'+FILES.length&&CP_AUD.t>Date.now()-500)return CP_AUD;const by={},m=TODAY.slice(0,7),f={};
+  REPORTS.forEach(r=>{if(r.superseded)return;const x=by[r.cp]||(by[r.cp]={all:0,open:0,done:0,next:''});if(r.status!=='Не требуется')x.all++;if(OPEN.has(r.status)){x.open++;if(!x.next||r.due<x.next)x.next=r.due}if(r.subDate&&r.subDate.slice(0,7)===m)x.done++});
+  if(feat('files'))allFiles().forEach(x=>{if(x.cp)f[x.cp]=(f[x.cp]||0)+1});
+  return CP_AUD={at:REPORTS.length+':'+FILES.length,t:Date.now(),r:id=>by[id]||{all:0,open:0,done:0,next:''},f}}
 function cpCols(){const fee=feat('fee')&&can('fee');return [
  {key:'name',label:'Название',type:'text',w:250,val:c=>c.name,html:c=>`<span class="strong">${esc(c.name)}</span>${!c.resp&&!c.archived?` <span class="pill orange sm">${ic('alert')}нет ответственного</span>`:''}${cpKpiPill(c)}`},
  {key:'inn',label:'ИНН',type:'text',w:150,val:c=>c.inn,cls:'mono'},
@@ -47,6 +53,18 @@ function cpCols(){const fee=feat('fee')&&can('fee');return [
  {key:'head',label:'Руководитель',type:'text',w:190,val:c=>c.head||'',hide:true},
  {key:'contact',label:'Контактное лицо',type:'text',w:190,val:c=>c.contact||'',hide:true},
  {key:'nrep',label:'Видов отчётов',type:'int',w:112,num:true,val:c=>c.assign.filter(a=>!a.to).length,hide:true},
+ // Аудит полей (доработки 20.12.2026, П5): счётчики и признаки по контрагенту; все скрыты по умолчанию, включаются в «Столбцы»
+ {key:'size',label:'Размер бизнеса',type:'enum',w:140,val:c=>bizName(c.size||'small'),hide:true},
+ {key:'rall',label:'Отчётов всего',type:'int',w:120,num:true,val:c=>cpAud().r(c.id).all,hide:true},
+ {key:'rwork',label:'Несданных отчётов',type:'int',w:140,num:true,val:c=>cpAud().r(c.id).open,hide:true},
+ {key:'rdone',label:'Сдано в этом месяце',type:'int',w:150,num:true,val:c=>cpAud().r(c.id).done,hide:true},
+ {key:'rnext',label:'Ближайший срок сдачи',type:'date',w:160,val:c=>cpAud().r(c.id).next,hide:true},
+ ...(feat('tasks')?[{key:'ctask',label:'Задач открыто',type:'int',w:120,num:true,val:c=>TASKS.filter(t=>t.cp===c.id&&taskOpen(t)).length,hide:true}]:[]),
+ ...(feat('projects')?[{key:'cproj',label:'Проектов',type:'int',w:100,num:true,val:c=>PROJECTS.filter(p=>p.cp===c.id).length,hide:true}]:[]),
+ ...(feat('files')?[{key:'cfile',label:'Файлов',type:'int',w:90,num:true,val:c=>cpAud().f[c.id]||0,hide:true}]:[]),
+ ...(feat('cppage')?[{key:'pgon',label:'Страница контрагента',type:'enum',w:170,val:c=>pgOn(c)?'Включена':'Выключена',html:c=>pgOn(c)?`<span class="green">${ic('eye','sm')} Включена</span>`:'<span class="faint">Выключена</span>',hide:true},
+   {key:'tgcp',label:'Telegram',type:'enum',w:120,val:c=>(c.tgs||[]).some(x=>x.st==='on')?'Подключён':'Нет',hide:true}]:[]),
+ {key:'note',label:'Примечание',type:'text',w:220,val:c=>c.note||'',hide:true},
  ...(kMissOk()?[{key:'kpin',label:'Не заполнены показатели',type:'enum',w:180,hide:true,val:c=>kMissCnt().by[c.id]?'Да':'Нет'}]:[]),
  {key:'over',label:'Просрочено',type:'int',w:110,num:true,val:c=>c.overdue,html:c=>c.overdue?`<span class="pill red sm">${ic('alert')}${c.overdue}</span>`:'<span class="faint">0</span>'},
  ...(feat('taxpay')&&can('money')?[{key:'free',label:'Свободный остаток',type:'money',w:140,num:true,val:c=>c.free,hide:true}]:[]),

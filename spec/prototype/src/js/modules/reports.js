@@ -56,7 +56,13 @@ function reportCols(o={}){const tp=feat('taxpay');const cols=[
  {key:'ver',label:'Версия',type:'enum',w:110,val:r=>r.ver?'Уточнённый '+r.ver:'Первичный',hide:true},
  {key:'rfiles',label:'Файлов',type:'int',w:90,num:true,val:r=>r.files.length,hide:true},
  {key:'form',label:'Форма собственности',type:'enum',w:120,val:r=>CPM[r.cp].form,hide:true},
- {key:'regime',label:'Режим',type:'enum',w:150,val:r=>CPM[r.cp].regime||'',hide:true}];
+ {key:'regime',label:'Режим',type:'enum',w:150,val:r=>CPM[r.cp].regime||'',hide:true},
+ // Аудит полей (доработки 20.12.2026, П5)
+ {key:'cpresp',label:'Ответственный за контрагента',type:'enum',w:200,val:r=>CPM[r.cp].resp?empName(CPM[r.cp].resp):'',hide:true},
+ {key:'cpsvc',label:'Статус обслуживания контрагента',type:'enum',w:210,val:r=>CPM[r.cp].status||'',hide:true},
+ {key:'how',label:'Как создан',type:'enum',w:130,val:r=>r.auto?'Автоматически':'Вручную',hide:true},
+ {key:'fixw',label:'Причина исправления',type:'text',w:220,val:r=>r.fixWhy||'',hide:true},
+ {key:'subat',label:'Отмечен сданным',type:'text',w:150,val:r=>r.subAt||'',hide:true}];
  return cols}
 const repRowClass=r=>r.overdue||r.payOverdue?'overdue':r.status==='Не требуется'?'muted':'';
 /* Доска отчётов: столбцы — статус сдачи (по умолчанию), ответственный, контрагент, вид отчёта, период, что сделать, орган, статус оплаты.

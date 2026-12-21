@@ -270,3 +270,45 @@ body.site-on{overflow:hidden}body.site-on .cover{z-index:88}body.site-on .pop{z-
 .pub-wr{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 .sf-need{display:flex;flex-direction:column;gap:2px}.sf-err{color:var(--red)}
 .rp-why{display:flex;flex-direction:column;gap:2px}
+
+/* ══ Замечания 20.12.2026 13:54 (v214): гибкая шапка, повтор блока, меню правой кнопки ══ */
+.st-wrap .st-head.st-bg-accent{background:var(--sa);border-color:transparent}.st-wrap .st-head.st-bg-dark{background:#0f172a;border-color:transparent}
+.st-head.st-z .st-menu a{color:rgba(255,255,255,.86)}.st-head.st-z .st-cb{background:transparent;color:#fff;border-color:rgba(255,255,255,.4)}.st-head.st-z .st-cb.st-cta{background:#fff;color:var(--sa);border-color:#fff}
+.st-head.st-z .st-logo{background:#fff;color:var(--sa)}
+.st-head.st-nostick{position:relative}
+.st-hb{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}.st-hb .st-hcta{white-space:nowrap}
+@container (max-width:680px){.st-hb .st-cb.st-hcta{padding:8px 12px;border-radius:var(--sr,10px);font-size:13.5px}}
+.st-dupl{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:4;font-size:12px;display:inline-flex;gap:4px;align-items:center;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.st-dupl .ic{color:#b45309}
+/* Редактор v214: подсказка в три шага, перетаскивание в списке, палитра блоков, «Внешний вид», кнопки шапки */
+.se-tip{align-items:flex-start;margin-bottom:10px}.se-tip ol{margin:4px 0 0;padding-left:20px;font-size:13.5px}.se-tip ol li{margin:2px 0}
+.se-lh{margin:-4px 0 8px;font-size:12px}
+.se-blg,.se-blg0{display:inline-flex;align-items:center;color:var(--faint);flex:none}.se-blg{cursor:grab;touch-action:none;padding:2px;margin:-2px;border-radius:4px}.se-blg:hover{color:var(--text);background:var(--hover)}
+.se-bl.fx .se-blg0{margin-left:0}.se-bl.drag{opacity:.45}.se-bl.dup{color:#b45309}.se-dupn{display:block;font-size:11.5px;font-weight:400;color:#b45309}
+body.se-dragging,body.se-dragging *{cursor:grabbing!important;user-select:none}
+.se-pal{margin-bottom:12px}.se-addb{width:100%}.se-addb.on{background:var(--sel)}.se-pal>.hint{font-size:12px;margin:8px 0 6px}
+.se-tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.se-tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:8px;border:1px solid var(--border);border-radius:var(--r-m);background:var(--pane);color:var(--text);font:inherit;font-size:12.5px;text-align:left;cursor:grab;min-height:54px}
+.se-tile:hover{border-color:var(--accent);background:var(--hover)}.se-tile .ic{color:var(--accent)}.se-tile small{font-size:11px;color:var(--muted)}
+.se-tile.off{cursor:pointer;opacity:.55;border-style:dashed}.se-tile.off .ic{color:var(--faint)}
+details.se-lay{border-top:1px solid var(--border);margin-top:14px;padding-top:10px}details.se-lay>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;flex-wrap:wrap}
+details.se-lay>summary::-webkit-details-marker{display:none}details.se-lay>summary::after{content:'▸';margin-left:auto;color:var(--muted)}details.se-lay[open]>summary::after{content:'▾'}
+details.se-lay>summary .hint{font-size:12px;flex-basis:100%;padding-left:24px}details.se-lay[open]>.form{margin-top:10px}
+.se-hbs{margin:4px 0 8px}.se-hbs h4{margin:8px 0 6px}.se-hb{gap:4px;align-items:center}.se-hb .check-row{min-width:0}.se-hbs>.btn{margin-top:6px}
+.se-thtpl{gap:8px;align-items:center}
+details.se-lay>summary::after{order:2}details.se-lay>summary .hint{order:3}
+.se-bl>.grow{flex:1;min-width:0}
+/* Меню шапки на телефоне посетителя — «≡» (ТЗ ed370) */
+.st-burger{display:none}
+@container (max-width:680px){.st-burger{display:inline-flex;padding:8px;border-radius:999px;order:5}
+  .st-head.st-mopen .st-menu{display:flex;flex-direction:column;gap:2px;position:absolute;left:0;right:0;top:100%;background:var(--sbg);border-bottom:1px solid var(--sbd);padding:8px 16px 12px;z-index:5;white-space:normal}
+  .st-head.st-mopen .st-menu a{padding:8px 0;font-size:16px}.st-head.st-mopen.st-bg-dark .st-menu{background:#0f172a}.st-head.st-mopen.st-bg-accent .st-menu{background:var(--sa)}
+  .st-head{position:sticky}.st-head .st-in{position:static}}
+/* «Наши клиенты» (доработки 20.12.2026, П7): логотип слева, название и описание справа */
+.st-cli{flex-direction:row;align-items:center;gap:14px;text-align:left}
+.st-cli-logo{width:64px;height:64px;flex:none;border-radius:14px;overflow:hidden;margin:0}
+.st-cli-logo img{object-fit:contain;background:#fff}
+.st-cli0{display:grid;place-items:center;background:var(--scard);color:var(--sa);font-weight:700;font-size:20px;border:1px solid var(--sbd)}
+.st-cli-t{min-width:0;display:flex;flex-direction:column;gap:2px}
+.st-cli-t .st-p{margin:0}
+.st-sub{margin:-4px 0 14px}

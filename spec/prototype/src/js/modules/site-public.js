@@ -22,9 +22,10 @@ function siteDraw(keep){const el=$('#site');if(!el||!SITE_V.open)return;const sl
   const pg=$('.site-page',el);pg.onclick=e=>siteClick(e,pg);pg.onsubmit=e=>{const f=e.target.closest('[data-st-cab]');if(!f)return;e.preventDefault();siteCab(f)};
   // карта и анимации появления; при перерисовке (запуск ролика) блоки сразу на месте, без повторной анимации
   stMapMount(pg);if(keep)$$('.st-av',pg).forEach(x=>x.classList.add('st-vis'));stAnimMount(pg,pg)}
-function siteClick(e,pg){const x=e.target.closest('[data-st-go],[data-st-write],[data-st-form],[data-st-call],[data-st-play],[data-st-map],[data-st-copy],[data-st-report],a[href="#"]');if(!x)return;const d=x.dataset;
+function siteClick(e,pg){const bg=e.target.closest('[data-st-burger]');if(bg){const h=bg.closest('.st-head'),on=!h.classList.contains('st-mopen');h.classList.toggle('st-mopen',on);bg.setAttribute('aria-expanded',on);return}
+  const x=e.target.closest('[data-st-go],[data-st-write],[data-st-form],[data-st-call],[data-st-play],[data-st-map],[data-st-copy],[data-st-report],a[href="#"]');if(!x)return;const d=x.dataset;
   if(x.tagName==='A'&&x.getAttribute('href')==='#')e.preventDefault();
-  if(d.stGo){const t=$('#sb-'+d.stGo,pg);if(t)t.scrollIntoView({behavior:'smooth',block:'start'});return}
+  if(d.stGo){const hh=x.closest('.st-head');if(hh)hh.classList.remove('st-mopen');const t=$('#sb-'+d.stGo,pg);if(t)t.scrollIntoView({behavior:'smooth',block:'start'});return}
   if(d.stWrite!=null){const w=$('.st-k-write',pg);if(w)w.scrollIntoView({behavior:'smooth',block:'start'});else siteFormDlg('lead');return}
   if(d.stForm)return siteFormDlg(d.stForm);
   if(d.stCall)return siteCallDlg(d.stCall);
