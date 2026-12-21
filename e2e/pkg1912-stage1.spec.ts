@@ -88,7 +88,18 @@ async function patentLines(api: APIRequestContext, inn: string): Promise<TermLin
 
 /** Карточка контрагента → «Сдаёт отчёты» → «Ставки». */
 async function openRates(page: Page, cp: { id: string }) {
+  // Плитки «что горит» над «Сдаёт отчёты» появляются по ответам «Деньги» и «Плата» карточки и сдвигают блок
+  // вниз (№ 34, сдвиг по приходу данных): нажимать — после этих ответов (у владельца демо-организации обе вкладки).
+  const loaded = (part: 'money' | 'fees') =>
+    page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === `/api/contractors/${cp.id}/${part}` &&
+        r.request().method() === 'GET',
+    );
+  const money = loaded('money');
+  const fees = loaded('fees');
   await page.goto(`/app/cps/all?contractor=${cp.id}`);
+  await Promise.all([money, fees]);
   const card = page.getByRole('dialog').filter({ has: page.locator('[data-cp-card]') });
   await openCardFold(card, 'asg');
   // Кнопка «Ставки» в заголовке блока ещё может ехать вместе с карточкой (№ 34): нажатие по ней теряется молча.
