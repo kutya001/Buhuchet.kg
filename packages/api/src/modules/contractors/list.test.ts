@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { schema } from '@buhuchet/db';
 import type { HistoryChange } from '@buhuchet/domain';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
@@ -488,6 +489,143 @@ describe.skipIf(!databaseAvailable())(
       expect((await get(acc, `/api/contractors/${cpPaused}/history`)).status).toBe(404);
       expect((await get(acc, `/api/contractors/${cpA}/history`)).status).toBe(200);
       expect((await get(owner, `/api/contractors/${cpB}/history`)).status).toBe(404);
+    });
+
+    // Последним: новый контрагент меняет итоги плашек других проверок.
+    it('аудит полей (доработки 20.12.2026, П5): счётчики строки — с функциями и по правам; выключены — null', async () => {
+      const cp = await contractor(f.a.orgId, 'ОсОО «Счётчики»', '03744097401859', {
+        responsibleEmployeeId: employee('senior-a'),
+        bizSize: 'medium',
+        note: 'Звонить после 14:00',
+      });
+      const own = { contractorId: cp, responsibleEmployeeId: employee('senior-a') };
+      const rep = (code: string, month: string, values: Partial<Report> = {}) =>
+        report({
+          ...own,
+          reportTypeCode: code,
+          periodStart: `2026-${month}-01`,
+          dueBase: '2026-10-25',
+          dueDate: '2026-10-25',
+          ...values,
+        });
+      await rep('t1m', '09');
+      await rep('nds', '09', { act: 'both', status: 'needs_fix', dueDate: '2026-10-22' });
+      await rep('t1m', '08', { status: 'submitted', submittedOn: '2026-10-05' });
+      await rep('t1m', '07', { status: 'submitted', submittedOn: '2026-09-28' });
+      await rep('t1m', '06', { status: 'not_required' });
+      await rep('nds', '08', { act: 'both', superseded: true, dueDate: '2026-10-01' });
+      const chief = f.people['chief-a']!;
+      const task = (title: string, status: 'todo' | 'done') => ({
+        orgId: f.a.orgId,
+        title,
+        categoryCode: 'КАТ-001',
+        contractorId: cp,
+        executorEmployeeId: chief.employeeId,
+        authorEmployeeId: chief.employeeId,
+        dueDate: '2026-10-30',
+        confirm: false,
+        status,
+      });
+      await f.t.admin.db
+        .insert(schema.tasks)
+        .values([task('Открытая', 'todo'), task('Закрытая', 'done')]);
+      await f.t.admin.db.insert(schema.projects).values({
+        orgId: f.a.orgId,
+        contractorId: cp,
+        name: 'Восстановление учёта',
+        startsOn: '2026-01-01',
+        endsOn: '2026-12-31',
+        leadEmployeeId: chief.employeeId,
+      });
+      const file = (name: string, state: 'ready' | 'pending', sourceKind = 'contractor') => {
+        const id = randomUUID();
+        return {
+          id,
+          orgId: f.a.orgId,
+          sourceKind,
+          sourceId: cp,
+          contractorId: cp,
+          name,
+          contentType: 'application/pdf',
+          sizeBytes: 100,
+          storageKey: `org/${f.a.orgId}/files/${id}`,
+          state,
+          createdBy: chief.userId,
+        };
+      };
+      // Видимый файл, недогруженный и файл оплаты за обслуживание (без функции «Плата» не виден).
+      await f.t.admin.db
+        .insert(schema.files)
+        .values([
+          file('Устав.pdf', 'ready'),
+          file('Черновик.pdf', 'pending'),
+          file('Оплата.pdf', 'ready', 'fee_payment'),
+        ]);
+      await f.t.admin.db
+        .insert(schema.contractorPages)
+        .values({ contractorId: cp, orgId: f.a.orgId, code: '482913' });
+      await f.t.admin.db.insert(schema.contractorTelegramLinks).values({
+        orgId: f.a.orgId,
+        contractorId: cp,
+        chatId: 700100200,
+        name: 'Айнура',
+        status: 'on',
+        decidedAt: new Date('2026-10-18T03:00:00Z'),
+      });
+      const setFeatures = (features: Record<string, boolean>) =>
+        f.t.admin.db
+          .update(schema.orgSettings)
+          .set({ features })
+          .where(eq(schema.orgSettings.orgId, f.a.orgId));
+      const row = async (cookie: string) => (await list(cookie)).items.find((r) => r.id === cp)!;
+      await setFeatures({ tasks: true, projects: true, files: true, cppage: true });
+      try {
+        expect(await row(owner)).toMatchObject({
+          bizSize: 'medium',
+          reportsAll: 4,
+          openReports: 2,
+          reportsDone: 1,
+          nextDue: '2026-10-22',
+          tasksOpen: 1,
+          projectsCount: 1,
+          filesCount: 1,
+          pageOn: true,
+          telegramOn: true,
+          note: 'Звонить после 14:00',
+        });
+        // Столбцы — для фильтра и сортировки на сервере; «Примечание» (v214) — текстом.
+        const byNote = await get(
+          owner,
+          `/api/contractors?size=all${filter({ note: { type: 'text', q: 'после 14' } })}&sort=note.asc`,
+        );
+        expect(byNote.status, await byNote.clone().text()).toBe(200);
+        expect(ContractorList.parse(await byNote.json()).items.map((r) => r.id)).toEqual([cp]);
+        const res = await get(
+          owner,
+          `/api/contractors?size=all${filter({ filesCount: { type: 'num', from: 1, to: null } })}&sort=reportsAll.desc`,
+        );
+        expect(res.status, await res.clone().text()).toBe(200);
+        expect(ContractorList.parse(await res.json()).items.map((r) => r.id)).toEqual([cp]);
+        // Без прав «Просматривать проекты» и «Просматривать файлы» — без этих счётчиков.
+        const senior = await signIn(f.app, 'senior-a', TEST_PASSWORD);
+        expect(await row(senior)).toMatchObject({
+          tasksOpen: 1,
+          projectsCount: null,
+          filesCount: null,
+          pageOn: true,
+        });
+        await setFeatures({ tasks: false, projects: false, files: false, cppage: false });
+        expect(await row(owner)).toMatchObject({
+          reportsAll: 4,
+          tasksOpen: null,
+          projectsCount: null,
+          filesCount: null,
+          pageOn: null,
+          telegramOn: null,
+        });
+      } finally {
+        await setFeatures({});
+      }
     });
   },
 );

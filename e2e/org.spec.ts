@@ -144,7 +144,7 @@ test.describe('Этап 1: Моя организация', () => {
     const main = page.locator('main');
     // Прототип v176: поля — после «Изменить».
     await main.locator('[data-org-edit]').click();
-    const slug = main.getByLabel('Адрес страницы организации');
+    const slug = main.getByLabel('Адрес сайта и страниц контрагентов');
     await expect(slug).toHaveValue('buhgalter-plyus');
 
     // Причина видна сразу при вводе, сохранить нельзя: окна «Сменить адрес…» нет, запись та же.
@@ -153,9 +153,7 @@ test.describe('Этап 1: Моя организация', () => {
     await expect(slug).toHaveAttribute('aria-invalid', 'true');
     await main.getByRole('button', { name: 'Сохранить' }).click();
     await expect(slug).toBeFocused();
-    await expect(
-      page.getByRole('dialog', { name: 'Сменить адрес страницы организации?' }),
-    ).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Сменить адрес?' })).toHaveCount(0);
     await slug.fill('Не адрес');
     await expect(
       main.getByText('3–30 символов: строчные латинские буквы, цифры и дефис').last(),

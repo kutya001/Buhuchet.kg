@@ -114,7 +114,12 @@ async function add(page: Page, name: string) {
   // выше со столбцами «Контрагентов» и «Просрочено» (аудит 06.12, Н-97) — вернуть её прокруткой вверх.
   await page.locator('main').evaluate((el) => el.scrollTo(0, 0));
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
-  await page.getByRole('menu', { name: 'Добавить' }).getByRole('menuitem', { name }).click();
+  // Точное имя: у владельца в меню ещё «Попросить дополнить профиль · Уведомление сотрудникам без фото»
+  // (доработки 20.12.2026, П6) — подстрока «сотрудник» есть и в нём.
+  await page
+    .getByRole('menu', { name: 'Добавить' })
+    .getByRole('menuitem', { name, exact: true })
+    .click();
 }
 
 /** Слово для ФИО, своё на каждый запуск: по нему запись находится общим поиском. */

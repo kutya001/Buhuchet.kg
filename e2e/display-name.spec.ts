@@ -86,7 +86,7 @@ test.describe('Этап 3: отображаемое имя сотрудника 
     await page.getByRole('button', { name: 'Добавить', exact: true }).click();
     await page
       .getByRole('menu', { name: 'Добавить' })
-      .getByRole('menuitem', { name: 'Сотрудник' })
+      .getByRole('menuitem', { name: 'Сотрудник', exact: true })
       .click();
     const form = page.getByRole('dialog', { name: 'Новый сотрудник' });
     const short = form.getByLabel('Отображаемое имя');

@@ -122,6 +122,14 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
     expect(result.lawLinks.acts).toMatchObject({ inserted: 0, updated: 0 });
     expect(result.lawLinks.links).toMatchObject({ inserted: 0, updated: 0 });
     expect(result.royq).toBe(0);
+    // Готовые шаблоны сайта (доработки 20.12.2026, сайт П5): все 16 из refDB.json, повтор их не трогает.
+    expect(result.siteTemplates).toEqual({
+      inserted: 0,
+      updated: 0,
+      unchanged: (
+        (await readSpecJson<Record<string, unknown>>('data/refDB.json')).siteTemplates as unknown[]
+      ).length,
+    });
     expect(result.permissions).toEqual({ inserted: 0, updated: 0, unchanged: 47 });
     expect(result.roleTemplates).toEqual({ inserted: 0, updated: 0, unchanged: 2 });
     expect(result.uiTexts).toMatchObject({ inserted: 0, updated: 0 });

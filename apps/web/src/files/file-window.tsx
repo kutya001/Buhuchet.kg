@@ -1,6 +1,12 @@
 'use client';
 
-import { bishkekDate, bishkekTime, fileMainFolder, formatDateRu } from '@buhuchet/domain';
+import {
+  bishkekDate,
+  bishkekTime,
+  fileMainFolder,
+  folderFlat,
+  formatDateRu,
+} from '@buhuchet/domain';
 import {
   FileLink,
   type FileFolder,
@@ -150,7 +156,12 @@ export function FileWindow({
                 {file.links.length ? t('files.window.cp_files') : t('files.act.source')}
               </button>
             ) : (
-              <button type="button" className={buttonClass('cta')} onClick={onClose}>
+              <button
+                type="button"
+                data-fv-close=""
+                className={buttonClass('cta')}
+                onClick={onClose}
+              >
                 {t('files.window.done')}
               </button>
             )}
@@ -404,9 +415,10 @@ export function UploadDialog({
                     name: mainFolderName(t, fileMainFolder('manual', contractorId || null)),
                   })}
                 </option>
-                {own.map((f) => (
+                {/* Свои папки деревом с отступом (мини П1, прототип v214 `uploadDlg` → `fdFlat`). */}
+                {folderFlat(own).map(({ folder: f, level }) => (
                   <option key={f.id} value={f.id}>
-                    {f.name}
+                    {`${'\u00a0'.repeat(level * 3)}${f.name}`}
                   </option>
                 ))}
               </select>

@@ -443,6 +443,9 @@ export const RETIRED = {
     'err.tariff_month_taken',
     'err.tariff_month_past',
     'err.tariff_month_current',
+    // Доработки 20.12.2026 (мини П1; прототип v214 `fdCurHtml`): над своей папкой — путь и плитки
+    // подпапок вместо подписи «Своя папка организации».
+    'files.fold.cur_own',
   ],
 } as const;
 

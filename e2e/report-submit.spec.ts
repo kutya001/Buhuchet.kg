@@ -5,6 +5,7 @@ import {
   DEMO_PASSWORD,
   discardChanges,
   expandCard,
+  fileInfo,
   newOrgOwner,
   phoneSelectMode,
   signIn,
@@ -596,6 +597,7 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
     await files.getByText(file, { exact: true }).click();
     const window = page.getByRole('dialog', { name: file });
     await expect(window).toContainText('Отчёт · НДС · 09.2026');
+    await fileInfo(window);
     await window.getByRole('button', { name: 'Перейти к источнику' }).click();
     await expect(
       page.getByRole('dialog', { name: 'НДС' }).locator(`[data-report-card="${nds}"]`),

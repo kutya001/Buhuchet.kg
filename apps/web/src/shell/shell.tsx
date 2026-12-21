@@ -55,6 +55,7 @@ import {
 } from '../onboarding/welcome-provider';
 import { orgLogoQuery } from '../org/org-data';
 import { OrgProfileWindow } from '../org/org-profile-window';
+import { employeePhotoSrc } from '../profile/profile-photo';
 import { ProfileWindow } from '../profile/profile-window';
 import { QueryProvider } from '../query';
 import { useModuleStats } from '../lists/stats';
@@ -610,6 +611,8 @@ function ShellPage({
   const mode = access.admin ? t('shell.mode.admin') : '';
   const shortTitle = current?.short ?? title;
   const fullName = me.employee?.fullName ?? t('profile.platform_admin');
+  // Своё фото профиля в левой панели и меню телефона (доработки 20.12.2026, П6).
+  const myPhoto = me.employee ? employeePhotoSrc(me.employee.id, me.employee.photo) : null;
 
   return (
     <ShellContext.Provider value={state}>
@@ -659,6 +662,7 @@ function ShellPage({
                       <SideFootRow>
                         <SideFootButton
                           icon="user"
+                          photo={myPhoto ? { src: myPhoto, initials: initials(fullName) } : null}
                           label={t('shell.profile_short')}
                           title={t('profile.title')}
                           onClick={() => setProfileOpen(true)}
@@ -825,6 +829,7 @@ function ShellPage({
                           <SheetAction
                             icon="user"
                             avatar={initials(fullName)}
+                            photo={myPhoto}
                             label={t('profile.title')}
                             sub={fullName}
                             onClick={() => {

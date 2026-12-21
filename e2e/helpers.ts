@@ -292,6 +292,27 @@ export async function finger(page: Page) {
       await page.waitForTimeout(ms);
       await send('touchCancel');
     },
+    /**
+     * Два пальца (масштаб щипком, доработки 20.12.2026, П8): пальцы по обе стороны от `at`, расстояние
+     * между ними меняется с `from` до `to` px.
+     */
+    async pinch(at: Point, from: number, to: number) {
+      const points = (d: number) => [
+        { x: at.x - d / 2, y: at.y, id: 1 },
+        { x: at.x + d / 2, y: at.y, id: 2 },
+      ];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(from) });
+      for (let i = 1; i <= 6; i++) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: points(from + ((to - from) * i) / 6),
+        });
+        // Темп жеста (кадр между движениями пальцев), как у `drag`, а не ожидание состояния: итог тест ждёт
+        // по экрану (подпись масштаба).
+        await page.waitForTimeout(16);
+      }
+      await send('touchEnd');
+    },
     flick: (from: Point, to: Point) =>
       page.evaluate(
         async ([a, b]) => {
@@ -559,6 +580,28 @@ export async function editSection(edit: Locator, isMobile: boolean, sec: 1 | 2 |
 export async function closeWindow(dialog: Locator) {
   await dialog.locator('[data-window-close]').click();
   await expect(dialog).toBeHidden();
+}
+
+/**
+ * Сведения о файле и кнопки окна просмотра (доработки 20.12.2026, П8; прототип v214): на телефоне они в
+ * панели «Сведения о файле» по кнопке «Сведения» (свёрнута при открытии окна и при «‹ ›») — открыть её;
+ * на ПК они под просмотром и в нижней строке, ничего делать не нужно.
+ */
+export async function fileInfo(win: Locator) {
+  if (!onPhone(win.page())) return;
+  const toggle = win.locator('[data-fv-info-toggle]');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(win.locator('[data-fv-info]')).toBeVisible();
+}
+
+/**
+ * Закрыть окно просмотра файла кнопкой нижней строки (`data-fv-close`): на ПК — своя кнопка окна
+ * («Готово», «Закрыть»), на телефоне — «Закрыть» (такая же кнопка в панели «Сведения» скрыта, П8).
+ */
+export async function closeFileViewer(win: Locator) {
+  await win.locator('[data-fv-close]').filter({ visible: true }).click();
+  await expect(win).toBeHidden();
 }
 
 /**

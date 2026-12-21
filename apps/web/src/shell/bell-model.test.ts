@@ -110,6 +110,8 @@ describe('куда ведёт строка — как bellGo прототипа'
     // Ответ на запрос и новый запрос у Админки (доработки 28.11.2026) — карточка поверх экрана.
     expect(bellGoOf({ kind: 'request', id: ID }, ctx)).toEqual({ kind: 'request', id: ID });
     expect(bellGoOf({ kind: 'request', id: 'x' }, ctx)).toBeNull();
+    // «Дополните профиль: добавьте фото» (доработки 20.12.2026, П6) — окно «Мой профиль».
+    expect(bellGoOf({ kind: 'profile', id: ID }, ctx)).toEqual({ kind: 'profile' });
     expect(bellGoOf({ kind: 'news', id: 'v123' }, ctx)).toEqual({
       kind: 'href',
       href: '/app/kb/news?news=v123',

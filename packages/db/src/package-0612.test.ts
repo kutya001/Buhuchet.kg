@@ -123,14 +123,16 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
   beforeAll(async () => {
     db = await createTestDatabaseAt('0187_policy_in_work_partial_pay');
     await seedAccessReference(db.admin.db);
-    // Организации создаёт нынешний код: он пишет все столбцы настроек организации, а на 0187 столбцов из
-    // миграций после неё ещё нет — на время создания они добавляются и убираются до migrateRest, который
-    // добавит их сам (`dash_links` — 0198; docs/typical-mistakes.md № 127).
-    const laterSettings = ['dash_links'];
-    for (const column of laterSettings) {
-      await raw().unsafe(
-        `alter table org_settings add column ${column} boolean not null default false`,
-      );
+    // Организации создаёт нынешний код: он пишет все столбцы организации, её настроек и владельца, а на 0187
+    // столбцов из миграций после неё ещё нет — на время создания записей они добавляются и убираются перед migrateRest,
+    // который добавит их сам (`dash_links` — 0198; `email` и `photo_key` — 0206; docs/typical-mistakes.md № 127).
+    const laterColumns = [
+      ['org_settings', 'dash_links', 'boolean not null default false'],
+      ['organizations', 'email', 'text'],
+      ['employees', 'photo_key', 'text'],
+    ] as const;
+    for (const [table, column, type] of laterColumns) {
+      await raw().unsafe(`alter table ${table} add column ${column} ${type}`);
     }
     await raw()`
       insert into ownership_forms (code, name, sort_order) values ('ФС-01', 'ОсОО', 1)
@@ -147,9 +149,6 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
       slug: 'p0612-b',
       owner: { fullName: 'Бекова Бермет', login: 'p0612-owner-b', passwordHash: 'x' },
     });
-    for (const column of laterSettings) {
-      await raw().unsafe(`alter table org_settings drop column ${column}`);
-    }
     const [admin] = await db.admin.db
       .insert(users)
       .values({ login: 'p0612-admin', passwordHash: 'x', isPlatformAdmin: true })
@@ -200,6 +199,10 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
     bonusPreviewBefore = await bonusPreview();
     expect(await auditQuery('pay-due-preview-06-12.sql')).toEqual([]);
 
+    // Столбцы из поздних миграций — убрать: их добавит migrateRest.
+    for (const [table, column] of laterColumns) {
+      await raw().unsafe(`alter table ${table} drop column ${column}`);
+    }
     await db.migrateRest((line) => notices.push(line));
     // Справочники платформы — наполнением нынешнего кода, то есть после всех миграций: оно пишет и
     // столбцы, которых на 0187 ещё нет (`banks.bik_code`, миграция 0194; аудит 06.12, Н-73).

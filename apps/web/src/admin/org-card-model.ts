@@ -52,6 +52,7 @@ const FIELD_KEYS: Readonly<Record<string, UiTextKey>> = {
   address: 'orgs.card.hist.field.address',
   phone: 'orgs.card.hist.field.phone',
   head: 'orgs.card.hist.field.head',
+  email: 'orgs.card.hist.field.email',
   slug: 'orgs.card.hist.field.slug',
   logoKey: 'orgs.card.hist.field.logo',
 };

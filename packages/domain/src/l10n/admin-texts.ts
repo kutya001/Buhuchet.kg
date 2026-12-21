@@ -506,6 +506,7 @@ export const ADMIN_ORG_CARD_TEXTS = {
   'orgs.card.hist.field.address': { ru: 'Адрес', section: S },
   'orgs.card.hist.field.phone': { ru: 'Телефон', section: S },
   'orgs.card.hist.field.head': { ru: 'Руководитель', section: S },
+  'orgs.card.hist.field.email': { ru: 'Электронная почта', section: S },
   'orgs.card.hist.field.slug': { ru: 'Адрес страницы', section: S },
   'orgs.card.hist.field.logo': { ru: 'логотип', section: S },
 } as const satisfies Record<string, UiTextDefault>;

@@ -20,6 +20,8 @@ import { Popover } from '../popover';
 import { DockSlot } from '../shell/dock';
 import { withGroup } from './grid-groups';
 import {
+  CARDS_PER_ROW,
+  columnsQuick,
   gridViews,
   isHidden,
   moveColumn,
@@ -359,10 +361,61 @@ export function GridToolbar<Row>({
             defaultVisible={defaultVisible}
             settings={settings}
             onSettingsChange={onSettingsChange}
+            title={kanban || view === 'cards' ? labels.boardFieldsName : undefined}
             labels={labels}
           />
         )}
       </Popover>
+      <PcViewButtons
+        settings={settings}
+        onSettingsChange={onSettingsChange}
+        onResetView={onResetView}
+        kanban={kanban}
+        cards={view === 'cards'}
+        labels={labels}
+      />
+      {fold && <GridFoldButton fold={fold} phone={false} labels={labels} />}
+      {onExport && (
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={exporting}
+          aria-busy={exporting}
+          title={labels.excelHint}
+          data-grid-export
+          className={buttonClass('default', 'sm')}
+        >
+          <Icon name="download" size="sm" />
+          <span className="group-data-t1/gt:sr-only">{labels.excel}</span>
+        </button>
+      )}
+      {dock ? <DockSlot /> : null}
+    </PcToolbarRow>
+  );
+}
+
+/**
+ * «Настройки вида» и «В ряд» на ПК: пункт «Карточек в ряд: …» в настройках открывает меню кнопки «В ряд»
+ * (доработки 20.12.2026, П3; прототип v214 `runA('ccols')`).
+ */
+function PcViewButtons({
+  settings,
+  onSettingsChange,
+  onResetView,
+  kanban,
+  cards,
+  labels,
+}: {
+  settings: GridViewSettings;
+  onSettingsChange: (settings: GridViewSettings) => void;
+  onResetView: () => void;
+  kanban: boolean;
+  cards: boolean;
+  labels: GridLabels;
+}) {
+  const perRowButton = useRef<HTMLButtonElement>(null);
+  return (
+    <>
       {/* На доске плотности и ширины нет — как в прототипе: только «Столбцы: …», «Поля» и «В Excel». */}
       {!kanban && (
         <Popover
@@ -388,28 +441,48 @@ export function GridToolbar<Row>({
           {(close) => (
             <ActionList
               onPick={close}
-              items={viewOptionItems(settings, onSettingsChange, onResetView, labels)}
+              items={viewOptionItems(
+                settings,
+                onSettingsChange,
+                onResetView,
+                labels,
+                cards ? () => setTimeout(() => perRowButton.current?.click(), 0) : undefined,
+              )}
             />
           )}
         </Popover>
       )}
-      {fold && <GridFoldButton fold={fold} phone={false} labels={labels} />}
-      {onExport && (
-        <button
-          type="button"
-          onClick={onExport}
-          disabled={exporting}
-          aria-busy={exporting}
-          title={labels.excelHint}
-          data-grid-export
-          className={buttonClass('default', 'sm')}
+      {/* Вид «Карточки»: сколько карточек в ряд — Авто или 1–5 (доработки 20.12.2026, П3; прототип v214
+          `ccols`); на телефоне всегда одна в ряд, кнопки там нет. */}
+      {cards && (
+        <Popover
+          label={labels.perRowHint}
+          role="menu"
+          placement="bottom-end"
+          trigger={({ open, toggle, id }) => (
+            <button
+              ref={perRowButton}
+              type="button"
+              onClick={toggle}
+              aria-expanded={open}
+              aria-controls={id}
+              aria-haspopup="menu"
+              aria-pressed={!!settings.ccols}
+              data-grid-per-row={settings.ccols ?? 0}
+              title={labels.perRowHint}
+              className={`${buttonClass('default', 'sm')}${settings.ccols ? ' text-accent!' : ''}`}
+            >
+              <Icon name="cards" size="sm" />
+              <span className="group-data-t1/gt:sr-only">{labels.perRow(settings.ccols ?? 0)}</span>
+            </button>
+          )}
         >
-          <Icon name="download" size="sm" />
-          <span className="group-data-t1/gt:sr-only">{labels.excel}</span>
-        </button>
+          {(close) => (
+            <ActionList onPick={close} items={perRowItems(settings, onSettingsChange, labels)} />
+          )}
+        </Popover>
       )}
-      {dock ? <DockSlot /> : null}
-    </PcToolbarRow>
+    </>
   );
 }
 
@@ -463,13 +536,52 @@ function useToolbarFit(root: { current: HTMLDivElement | null }) {
   }, [root]);
 }
 
+/** Меню «В ряд»: «Авто» (по ширине экрана) и 1–5 карточек в ряд (доработки 20.12.2026, П3). */
+function perRowItems(
+  settings: GridViewSettings,
+  onSettingsChange: (settings: GridViewSettings) => void,
+  labels: GridLabels,
+): ActionEntry[] {
+  const now = settings.ccols ?? 0;
+  return [
+    {
+      id: 'per-row-0',
+      label: labels.perRowAny,
+      sub: labels.perRowAnySub,
+      icon: 'cards',
+      on: !now,
+      run: () => onSettingsChange({ ...settings, ccols: 0 }),
+    },
+    ...CARDS_PER_ROW.map((n) => ({
+      id: `per-row-${n}`,
+      label: labels.perRowN(n),
+      icon: 'cards' as const,
+      on: now === n,
+      run: () => onSettingsChange({ ...settings, ccols: n }),
+    })),
+  ];
+}
+
 /** Пункты «Настроек вида»: плотность, ширина и «Сбросить вид». */
 function viewOptionItems(
   settings: GridViewSettings,
   onSettingsChange: (settings: GridViewSettings) => void,
   onResetView: () => void,
   labels: GridLabels,
+  /** Вид «Карточки» на ПК: пункт «Карточек в ряд: …» открывает меню кнопки «В ряд» (прототип v214). */
+  perRow?: () => void,
 ): ActionEntry[] {
+  const cards: ActionEntry[] = perRow
+    ? [
+        { id: 'sep-cards', separator: true },
+        {
+          id: 'per-row',
+          label: labels.perRowMenu(settings.ccols ?? 0),
+          icon: 'cards',
+          run: perRow,
+        },
+      ]
+    : [];
   return [
     {
       id: 'normal',
@@ -500,6 +612,7 @@ function viewOptionItems(
       on: settings.width === 'center',
       run: () => onSettingsChange({ ...settings, width: 'center' }),
     },
+    ...cards,
     { id: 'sep2', separator: true },
     {
       id: 'reset',
@@ -908,6 +1021,7 @@ function PhoneTools<Row>({
             defaultVisible={defaultVisible}
             settings={settings}
             onSettingsChange={onSettingsChange}
+            title={board || view === 'cards' ? labels.boardFieldsName : undefined}
             labels={labels}
           />
         </FloatingPanel>
@@ -1102,12 +1216,15 @@ export function ColumnsPanel<Row>({
   defaultVisible,
   settings,
   onSettingsChange,
+  title,
   labels,
 }: {
   columns: readonly GridColumn<Row>[];
   defaultVisible: readonly string[];
   settings: GridViewSettings;
   onSettingsChange: (settings: GridViewSettings) => void;
+  /** Заголовок: «Столбцы»; у карточек и доски — «Поля карточки» (прототип colsPop). */
+  title?: string;
   labels: GridLabels;
 }) {
   const keys = columns.map((c) => c.key);
@@ -1133,7 +1250,33 @@ export function ColumnsPanel<Row>({
 
   return (
     <>
-      <h4 className="m-0 text-[13.5px] font-[650] text-ink">{labels.columns}</h4>
+      <h4 className="m-0 text-[13.5px] font-[650] text-ink">{title ?? labels.columns}</h4>
+      {/* Мини-кнопки (доработки 20.12.2026, П4; прототип v214 `cl-quick`): все, только первый, как изначально. */}
+      <div
+        role="group"
+        aria-label={labels.colsQuick}
+        className="flex flex-wrap gap-1.5"
+        data-columns-quick
+      >
+        {(
+          [
+            ['all', labels.colsAll, undefined],
+            ['none', labels.colsNone, labels.colsNoneHint],
+            ['default', labels.colsDefault, labels.colsDefaultHint],
+          ] as const
+        ).map(([quick, label, hint]) => (
+          <button
+            key={quick}
+            type="button"
+            data-columns-quick-btn={quick}
+            title={hint}
+            onClick={() => onSettingsChange(columnsQuick(keys, settings, quick))}
+            className={buttonClass('default', 'xs')}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <div
         className="flex max-h-[340px] flex-col overflow-auto rounded-lg border border-line p-1"
         data-columns-list

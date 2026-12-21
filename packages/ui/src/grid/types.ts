@@ -218,6 +218,20 @@ export interface GridLabels {
   widthCenter: string;
   resetView: string;
   resetViewSub: string;
+  /** «Карточек в ряд» (доработки 20.12.2026, П3): кнопка «В ряд: авто», меню «Авто» и «3 карточки в ряд». */
+  perRow: (n: number) => string;
+  perRowHint: string;
+  perRowMenu: (n: number) => string;
+  perRowAny: string;
+  perRowAnySub: string;
+  perRowN: (n: number) => string;
+  /** Мини-кнопки меню «Столбцы» (П4): «Выделить все», «Убрать все», «По умолчанию». */
+  colsQuick: string;
+  colsAll: string;
+  colsNone: string;
+  colsNoneHint: string;
+  colsDefault: string;
+  colsDefaultHint: string;
   /** Подсказка заголовка: «Сортировать: ФИО». */
   sortBy: (label: string) => string;
   columnWidth: string;

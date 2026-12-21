@@ -93,6 +93,9 @@ export const TABLE_SECTIONS = [
   // avg_wages и ip_self_rates (`seed/avg-wages.ts`).
   'avgWages',
   'ipSelfRates',
+  // Готовые шаблоны сайта организации (доработки 20.12.2026, сайт П5) — таблица site_templates
+  // (`seed/site-templates.ts`, миграция 0206).
+  'siteTemplates',
 ] as const;
 
 /** Справочники раздела `dictionaries`, которые лежат в своих таблицах. */

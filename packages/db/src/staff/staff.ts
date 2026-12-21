@@ -41,6 +41,7 @@ import {
   roleScopes,
   roles,
   sessions,
+  tasks,
   telegramLinks,
   users,
 } from '../schema';
@@ -83,8 +84,13 @@ export interface EmployeeRecord {
   version: number;
   /** Уровень знаний в списке — только у того, кто видит уровни сотрудников; иначе null. */
   kb: { level: number; name: string; pct: number; of: number } | null;
-  /** Нагрузка в списке (Н-97); null — не список. */
-  stats: { cps: number; overdue: number; open: number } | null;
+  /** Нагрузка в списке (Н-97; доработки 20.12.2026, П5 — задач открыто, сдано в этом месяце); null — не список. */
+  stats: { cps: number; overdue: number; open: number; tasks: number; done: number } | null;
+  /**
+   * Фото профиля (доработки 20.12.2026, П6): метка версии для адреса картинки (меняется с новым фото);
+   * null — фото нет.
+   */
+  photo: string | null;
 }
 
 /**
@@ -102,6 +108,10 @@ function employeeStatsSql(today: IsoDate) {
     cps: sql<number>`(select count(*)::int from ${contractors} where ${contractors.orgId} = ${employees.orgId} and ${contractors.responsibleEmployeeId} = ${employees.id} and ${contractors.serviceStatus} <> 'archived')`,
     overdue: sql<number>`(select count(*)::int from ${reports} inner join ${contractors} on ${contractors.id} = ${reports.contractorId} and ${contractors.orgId} = ${reports.orgId} where ${own} and ${overdue})`,
     open: sql<number>`(select count(*)::int from ${reports} where ${own} and ${open})`,
+    // Доработки 20.12.2026, П5 (прототип v214 `empStats().tasks`, столбец `done`): открытые задачи, где он
+    // исполнитель; отчёты, отмеченные «Сдан» в этом месяце им (без отметки сотрудника — ответственным).
+    tasks: sql<number>`(select count(*)::int from ${tasks} where ${tasks.orgId} = ${employees.orgId} and ${tasks.executorEmployeeId} = ${employees.id} and ${tasks.status} in ('todo', 'in_progress', 'rework'))`,
+    done: sql<number>`(select count(*)::int from ${reports} where ${reports.orgId} = ${employees.orgId} and not ${reports.superseded} and (${reports.submittedBy} = ${employees.userId} or (${reports.submittedBy} is null and ${reports.responsibleEmployeeId} = ${employees.id})) and ${reports.submittedOn} >= ${dateLiteral(`${today.slice(0, 7)}-01`)} and ${reports.submittedOn} < (${dateLiteral(`${today.slice(0, 7)}-01`)} + interval '1 month')::date)`,
   };
 }
 
@@ -162,6 +172,9 @@ const employeeFields = {
   updatedBy: employees.updatedBy,
   updatedByName: updater.shortName,
   version: employees.version,
+  photo: sql<
+    string | null
+  >`case when ${employees.photoKey} is null then null else left(md5(${employees.photoKey}), 12) end`,
 };
 
 /** Сотрудники с учётной записью, ролью, Telegram и именами «Создал» и «Изменил». */
@@ -195,6 +208,8 @@ function selectEmployeePage(
       statCps: stats ? stats.cps : sql<number | null>`null::int`,
       statOverdue: stats ? stats.overdue : sql<number | null>`null::int`,
       statOpen: stats ? stats.open : sql<number | null>`null::int`,
+      statTasks: stats ? stats.tasks : sql<number | null>`null::int`,
+      statDone: stats ? stats.done : sql<number | null>`null::int`,
       ...window,
     })
     .from(employees)
@@ -233,6 +248,8 @@ type KbFields = {
   statCps?: number | null;
   statOverdue?: number | null;
   statOpen?: number | null;
+  statTasks?: number | null;
+  statDone?: number | null;
 };
 
 function toEmployee(r: EmployeeRow & KbFields, codes: PhoneCodes, kbOf = 0): EmployeeRecord {
@@ -270,7 +287,14 @@ function toEmployee(r: EmployeeRow & KbFields, codes: PhoneCodes, kbOf = 0): Emp
     stats:
       r.statCps === null || r.statCps === undefined
         ? null
-        : { cps: r.statCps, overdue: r.statOverdue ?? 0, open: r.statOpen ?? 0 },
+        : {
+            cps: r.statCps,
+            overdue: r.statOverdue ?? 0,
+            open: r.statOpen ?? 0,
+            tasks: r.statTasks ?? 0,
+            done: r.statDone ?? 0,
+          },
+    photo: r.photo ?? null,
   };
 }
 
@@ -335,7 +359,17 @@ export function employeeListColumns(
       cps: { type: 'int', label: 'staff.col.cps', value: stats.cps },
       overdue: { type: 'int', label: 'staff.col.overdue', value: stats.overdue },
       open: { type: 'int', label: 'staff.col.open', value: stats.open },
+      // Доработки 20.12.2026, П5 (прототип v214 staff `tasks`, `done`).
+      tasks: { type: 'int', label: 'staff.col.tasks', value: stats.tasks },
+      done: { type: 'int', label: 'staff.col.done', value: stats.done },
     }),
+    // Доработки 20.12.2026, П5 (прототип v214 staff `photo`): «Есть» / «Нет».
+    photo: {
+      type: 'enum',
+      label: 'staff.col.photo',
+      value: sql`case when ${employees.photoKey} is null then 'no' else 'yes' end`,
+      display: sql`case when ${employees.photoKey} is null then ${t('staff.photo.no')} else ${t('staff.photo.yes')} end`,
+    },
     lastLoginAt: { type: 'datetime', label: 'staff.col.last_login', value: users.lastLoginAt },
     active: {
       type: 'enum',

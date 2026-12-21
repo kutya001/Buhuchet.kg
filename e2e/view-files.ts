@@ -1,4 +1,4 @@
-import { crc32 } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 
 // Маленькие настоящие файлы для окна просмотра (доработки 16.11.2026, блок 5): книга Excel из двух
 // листов, текст в Windows-1251, XML с внешней сущностью, старый DOC, PDF и картинка PNG.
@@ -133,4 +133,41 @@ export const tinyPng = () =>
   Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
     'base64',
+  );
+
+/** Картинка PNG `w`×`h` одного цвета (доработки 20.12.2026, П8: большое фото вписывается в окно). */
+export function solidPng(w: number, h: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, 'latin1');
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+    return Buffer.concat([head, data, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // 8 бит на канал
+  ihdr[9] = 2; // RGB
+  // Строка: байт фильтра 0 и пиксели одного цвета.
+  const row = Buffer.alloc(1 + w * 3);
+  for (let x = 0; x < w; x++) row.set([0x3b, 0x82, 0xf6], 1 + x * 3);
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** Широкая таблица CSV: `cols` столбцов — шире любого экрана (П8: «По ширине»). */
+export const wideCsv = (cols: number) =>
+  Buffer.from(
+    [
+      Array.from({ length: cols }, (_, i) => `Столбец ${i + 1}`).join(';'),
+      Array.from({ length: cols }, (_, i) => `${i + 1},50`).join(';'),
+    ].join('\n'),
+    'utf8',
   );

@@ -41,6 +41,8 @@ export interface OrgProfileRecord {
   address: string | null;
   phone: string | null;
   head: string | null;
+  /** «Электронная почта» (доработки 20.12.2026, сайт П1). */
+  email: string | null;
   slug: string;
   /** Ключ логотипа в хранилище; наружу отдельным полем не отдаётся — только внутри подписанной ссылки. */
   logoKey: string | null;
@@ -89,6 +91,7 @@ export async function getOrgProfile(tx: Tx, orgId: string): Promise<OrgProfileRe
       address: organizations.address,
       phone: organizations.phone,
       head: organizations.head,
+      email: organizations.email,
       slug: organizations.slug,
       logoKey: organizations.logoKey,
       createdAt: organizations.createdAt,
@@ -113,6 +116,7 @@ export async function getOrgProfile(tx: Tx, orgId: string): Promise<OrgProfileRe
     address: r.address,
     phone: r.phone,
     head: r.head,
+    email: r.email,
     slug: r.slug,
     logoKey: r.logoKey,
     audit: {

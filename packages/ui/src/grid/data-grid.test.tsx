@@ -117,6 +117,18 @@ const LABELS: GridLabels = {
   widthCenter: 'По центру',
   resetView: 'Сбросить вид',
   resetViewSub: 'Столбцы, порядок, ширины, сортировка, плотность',
+  perRow: (n: number) => `В ряд: ${n || 'авто'}`,
+  perRowHint: 'Сколько карточек в ряд',
+  perRowMenu: (n: number) => `Карточек в ряд: ${n || 'авто'}`,
+  perRowAny: 'Авто',
+  perRowAnySub: 'По ширине экрана',
+  perRowN: (n: number) => `${n} карточек в ряд`,
+  colsQuick: 'Быстрый выбор',
+  colsAll: 'Выделить все',
+  colsNone: 'Убрать все',
+  colsNoneHint: 'Останется первый столбец',
+  colsDefault: 'По умолчанию',
+  colsDefaultHint: 'Столбцы и порядок, как задано изначально',
   sortBy: (label) => `Сортировать: ${label}`,
   columnWidth: 'Ширина столбца',
   actions: 'Действия',
@@ -1124,6 +1136,68 @@ describe('меню «Столбцы» (прототип colsPop)', () => {
     expect(boxes.filter((b) => b.includes('checked=""'))).toHaveLength(1);
     expect(boxes.filter((b) => b.includes('disabled=""'))).toEqual(
       boxes.filter((b) => b.includes('checked=""')),
+    );
+  });
+});
+describe('доработки 20.12.2026, П3–П4: «В ряд» и мини-кнопки меню «Столбцы»', () => {
+  const panel = (settings: GridViewSettings, title?: string) =>
+    renderToStaticMarkup(
+      <ColumnsPanel
+        columns={COLUMNS}
+        defaultVisible={DEFAULT_VISIBLE}
+        settings={settings}
+        onSettingsChange={vi.fn()}
+        title={title}
+        labels={LABELS}
+      />,
+    );
+
+  it('мини-кнопки «Выделить все», «Убрать все», «По умолчанию» над списком; у карточек — «Поля карточки»', () => {
+    const html = panel({});
+    expect(
+      [...html.matchAll(/data-columns-quick-btn="(\w+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]),
+    ).toEqual([
+      ['all', 'Выделить все'],
+      ['none', 'Убрать все'],
+      ['default', 'По умолчанию'],
+    ]);
+    expect(html).toContain('title="Останется первый столбец"');
+    expect(html.indexOf('data-columns-quick')).toBeLessThan(html.indexOf('data-columns-list'));
+    expect(panel({}, 'Поля карточки')).toContain('>Поля карточки</h4>');
+  });
+
+  it('вид «Карточки» на ПК: кнопка «В ряд: авто», в настройках вида — «Карточек в ряд»; у таблицы и на телефоне — нет', () => {
+    const toolbar = (over: Partial<Parameters<typeof GridToolbar<Person>>[0]>) =>
+      renderToStaticMarkup(
+        <GridToolbar
+          columns={COLUMNS}
+          defaultVisible={DEFAULT_VISIBLE}
+          settings={{}}
+          onSettingsChange={() => {}}
+          onResetView={() => {}}
+          view="cards"
+          phone={false}
+          total={2}
+          group={[]}
+          onGroupChange={() => {}}
+          labels={LABELS}
+          {...over}
+        />,
+      );
+    expect(toolbar({})).toContain('В ряд: авто');
+    expect(toolbar({ settings: { ccols: 3 } })).toContain('В ряд: 3');
+    expect(toolbar({ settings: { ccols: 3 } })).toContain('data-grid-per-row="3"');
+    expect(toolbar({ view: 'table' })).not.toContain('data-grid-per-row');
+    expect(toolbar({ phone: true })).not.toContain('data-grid-per-row');
+  });
+
+  it('карточки по выбору: ровно N в ряд; без выбора — по ширине экрана', () => {
+    const data = { items: people(3), total: 3, page: 1, totals: {} };
+    expect(grid({ settings: { view: 'cards', ccols: 2 }, titleKey: 'name', data })).toContain(
+      'grid-template-columns:repeat(2,minmax(0,1fr))',
+    );
+    expect(grid({ settings: { view: 'cards' }, titleKey: 'name', data })).not.toContain(
+      'grid-template-columns:repeat(',
     );
   });
 });

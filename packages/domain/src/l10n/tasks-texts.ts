@@ -30,6 +30,11 @@ export const TASKS_TEXTS = {
   'task.col.scope': { ru: 'Вид задачи', section: S },
   'task.col.term': { ru: 'Вид срока', section: S },
   'task.col.open': { ru: 'Открыта', section: S },
+  // Аудит полей списка (доработки 20.12.2026, П5; прототип v214 taskCols).
+  'task.col.late': { ru: 'Просрочена, дней', section: S },
+  'task.col.comments': { ru: 'Комментариев', section: S },
+  'task.col.created': { ru: 'Поставлена', section: S },
+  'task.col.desc': { ru: 'Описание', section: S },
   'task.cp.general_filter': { ru: 'Общие задачи', section: S },
   'task.cp.general': { ru: 'Общая', section: S },
   'task.scope.general': { ru: 'Общая', section: S },

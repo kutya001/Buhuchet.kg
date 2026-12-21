@@ -4,6 +4,7 @@ import {
   exportFiles,
   fileFormContractors,
   fileKindCounts,
+  listFileFolders,
   listFilesPage,
   listFileValues,
   orgMenuSettings,
@@ -21,11 +22,14 @@ import {
   fileDeleteRefusal,
   fileManagerPlates,
   filePreviewKind,
+  folderDescendants,
   hasPermission,
+  OWN_FOLDER_PREFIX,
   scopeOf,
   type AccessSubject,
   type Feature,
   type FileSourceKind,
+  type ListQuery,
 } from '@buhuchet/domain';
 import {
   FileFormContractors,
@@ -208,6 +212,24 @@ export const listManagerRoute = createRoute({
   },
 });
 
+/**
+ * Поиск в открытой своей папке ищет и во вложенных (доработки 20.12.2026, мини П1; прототип v214
+ * `renderFiles`: `fdDesc` при непустом поиске): с поиском фильтр «Папка» из одной своей папки получает и
+ * её подпапки; без поиска в папке — только её файлы.
+ */
+async function withNestedFolders(tx: Tx, query: ListQuery): Promise<ListQuery> {
+  const fold = query.filters.fold;
+  if (!query.search?.q || fold?.type !== 'enum' || fold.steps?.length || fold.vals.length !== 1) {
+    return query;
+  }
+  const key = fold.vals[0]!;
+  if (!key.startsWith(OWN_FOLDER_PREFIX)) return query;
+  const nested = folderDescendants(await listFileFolders(tx), key.slice(OWN_FOLDER_PREFIX.length));
+  if (!nested.length) return query;
+  const vals = [key, ...nested.map((id) => `${OWN_FOLDER_PREFIX}${id}`)];
+  return { ...query, filters: { ...query.filters, fold: { type: 'enum', vals } } };
+}
+
 export function listManagerHandler(deps: ApiDeps): RouteHandler<typeof listManagerRoute, AppEnv> {
   return async (c) => {
     const query = listQueryOf(c.req.valid('query'));
@@ -217,7 +239,11 @@ export function listManagerHandler(deps: ApiDeps): RouteHandler<typeof listManag
     const now = realNow();
     const { page, cppage, links } = await withOrgContext(deps.db, ctx, async (tx) => {
       const features = await requireFilesFeature(tx, ctx.orgId);
-      const page = await listFilesPage(tx, query, await managerListOptions(deps, tx, c, t));
+      const page = await listFilesPage(
+        tx,
+        await withNestedFolders(tx, query),
+        await managerListOptions(deps, tx, c, t),
+      );
       // Где ещё файл контрагента (блок 2): только у своих файлов контрагента на этой странице.
       const own = page.rows
         .filter((r) => r.contractor && LINKABLE.has(r.sourceKind))
@@ -309,7 +335,12 @@ export function exportManagerHandler(
     return withExportSlot(deps, c.get('session')!.userId, async () => {
       const result = await withOrgContext(deps.db, { ...ctx, kind: 'export' }, async (tx) => {
         await requireFilesFeature(tx, ctx.orgId);
-        return exportFiles(tx, query, keys, await managerListOptions(deps, tx, c, t));
+        return exportFiles(
+          tx,
+          await withNestedFolders(tx, query),
+          keys,
+          await managerListOptions(deps, tx, c, t),
+        );
       });
       return xlsxResponse(c, {
         title: t('nav.files'),

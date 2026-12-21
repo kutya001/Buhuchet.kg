@@ -1,7 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { search } from './admin';
-import { DEMO_PASSWORD, hire, pickContractor, signIn, stillElement, uniqueLogin } from './helpers';
+import {
+  DEMO_PASSWORD,
+  fileInfo,
+  hire,
+  pickContractor,
+  signIn,
+  stillElement,
+  uniqueLogin,
+} from './helpers';
 
 // Один файл — несколько ссылок (доработки 16.11.2026, блок 2; прототип v124 modules/files.js
 // `fPickDlg`, `fPickRow`, `fUnlink`, `fGoActs`, `fDelDlg`): принятый файл контрагента прикрепляется к его
@@ -164,6 +172,8 @@ async function windowSource(page: Page, fileName: string) {
  */
 async function openLinkFromSource(window: Locator, link: string) {
   await expect(window.locator('[data-fv-state="loading"]')).toHaveCount(0);
+  // На телефоне «Источник» — в панели «Сведения» (доработки 20.12.2026, П8).
+  await fileInfo(window);
   const button = window.locator(`[data-file-link-open="${link}"]`);
   await stillElement(button);
   await button.click();
@@ -384,6 +394,7 @@ test.describe('Доработки 16.11, блок 2: один файл — не�
     );
     await cpRow.getByText(fileName, { exact: true }).click();
     const cpWindow = page.getByRole('dialog', { name: fileName });
+    await fileInfo(cpWindow);
     await expect(cpWindow.locator('[data-file-window-delete]')).toHaveText(
       text(texts, 'files.act.delete_all'),
     );

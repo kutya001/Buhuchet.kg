@@ -51,6 +51,7 @@ import {
   withGroup,
 } from './grid-groups';
 import {
+  cardsPerRow,
   effectiveSort,
   effectiveView,
   pageSizeOf,
@@ -540,6 +541,7 @@ export function DataGrid<Row>({
         labels={labels}
         render={cardRender}
         short={phone ? phoneCard : undefined}
+        perRow={cardsPerRow(settings, phone)}
       />
     );
   }

@@ -25,6 +25,8 @@ import { KbMemberBox } from '../kb/kb-team';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { EmployeeWalletsBox } from '../money/wallets';
+import { EmployeePhotoRow } from '../profile/profile-photo';
+import { useShell } from '../shell/context';
 import { useEmployee } from './staff-data';
 
 type CardTabId = 'main' | 'cps' | 'acc';
@@ -68,6 +70,9 @@ export function EmployeeCard({
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const items = employee ? actions(employee) : [];
   const edit = employee ? onEdit(employee) : null;
+  // «Убрать фото» — с правом «Сотрудники и роли», не своё (прототип v214 empCard `ec-phx`).
+  const shell = useShell();
+  const canRemovePhoto = (e: Employee) => shell.access.can('staff') && e.id !== shell.employeeId;
   const cpsOn = useContractorCardOn();
   const accOn = useEmployeeAccountOn();
   const tabs: CardTab[] = [
@@ -130,7 +135,7 @@ export function EmployeeCard({
         {query.isError && !employee ? <Note tone="bad">{t('staff.card.load_error')}</Note> : null}
         {employee && shownTab === 'main' ? (
           <>
-            <MainTab t={t} e={employee} />
+            <MainTab t={t} e={employee} canRemovePhoto={canRemovePhoto(employee)} />
             <KbMemberBox employeeId={employee.id} />
           </>
         ) : null}
@@ -184,7 +189,7 @@ function PhoneValue({ t, e }: { t: Translate; e: Employee }): ReactNode {
   );
 }
 
-function MainTab({ t, e }: { t: Translate; e: Employee }) {
+function MainTab({ t, e, canRemovePhoto }: { t: Translate; e: Employee; canRemovePhoto: boolean }) {
   const items: KeyValueItem[] = [
     {
       id: 'created',
@@ -231,6 +236,7 @@ function MainTab({ t, e }: { t: Translate; e: Employee }) {
   return (
     <>
       <Box>
+        <EmployeePhotoRow e={e} canRemove={canRemovePhoto} />
         <KeyValues items={items} />
       </Box>
       <EmployeeWalletsBox employeeId={e.id} />

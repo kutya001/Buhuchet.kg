@@ -1,4 +1,5 @@
 import {
+  FILE_FOLDER_ICONS,
   FILE_FOLDER_NAME_MAX,
   FILE_LINK_SOURCE_KINDS,
   FILE_ORIGINS,
@@ -43,9 +44,10 @@ export type FileState = (typeof FILE_STATES)[number];
  * Свои папки файлов организации (доработки 19.12.2026, П9; прототип v211 `organization.folders`): набор один
  * на организацию — те же папки у каждого контрагента, в «Файловом менеджере» и на вкладке «Файлы» карточки.
  * Основные папки («Отчёты», «Документы компании», … «Прочие») не хранятся: файл попадает в них сам, по
- * источнику. Имя — до 60 знаков, без повторов внутри организации без учёта регистра; не больше 50 папок
- * (предел проверяет API); порядок — по времени создания, вложенных папок нет. Удаление папки возвращает её
- * файлы в основную папку: ключ `files.folder_id` — ON DELETE SET NULL (folder_id), в миграции 0203.
+ * источнику. Имя — до 60 знаков без учёта регистра, не больше 50 папок (предел проверяет API). С доработок
+ * 20.12.2026 (мини П1–П2, миграция 0206) папки вкладываются до 5 уровней (`parent_id`), у папки есть значок,
+ * а название не повторяется внутри одной папки. Удаление папки API делает переносом: подпапки и файлы — на
+ * уровень выше; у верхнего уровня файлы возвращаются в основную папку (`files.folder_id` — ON DELETE SET NULL).
  */
 export const fileFolders = pgTable(
   'file_folders',
@@ -56,6 +58,13 @@ export const fileFolders = pgTable(
       .default(currentOrgId)
       .references(() => organizations.id, { onDelete: 'restrict' }),
     name: text('name').notNull(),
+    /**
+     * Папка, внутри которой лежит эта (доработки 20.12.2026, мини П1; прототип v214 `parent`): пусто — верхний
+     * уровень. Глубина до 5 уровней и перенос не в свою подпапку проверяет API под блокировкой папок организации.
+     */
+    parentId: uuid('parent_id'),
+    /** Значок своей папки (мини П2; прототип `ic`): один из `FILE_FOLDER_ICONS`, пусто — обычная папка. */
+    icon: text('icon'),
     createdBy: uuid('created_by')
       .notNull()
       .default(sql`app.current_user_id()`),
@@ -65,7 +74,30 @@ export const fileFolders = pgTable(
   },
   (t) => [
     unique('file_folders_id_org_unique').on(t.id, t.orgId),
-    uniqueIndex('file_folders_name_key').on(t.orgId, sql`lower(${t.name})`),
+    // Название не повторяется внутри одной папки (мини П1; было — во всей организации): верхний уровень — «нулевой»
+    // родитель. Имя ограничения прежнее — по нему API отвечает «папка с таким названием уже есть».
+    uniqueIndex('file_folders_name_key').on(
+      t.orgId,
+      sql`coalesce(${t.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+      sql`lower(${t.name})`,
+    ),
+    foreignKey({
+      name: 'file_folders_parent_fk',
+      columns: [t.parentId, t.orgId],
+      foreignColumns: [t.id, t.orgId],
+    }).onDelete('restrict'),
+    check(
+      'file_folders_icon_check',
+      sql`${t.icon} is null or ${t.icon} in (${sql.raw(
+        FILE_FOLDER_ICONS.filter((i) => i !== 'folder')
+          .map((v) => `'${v}'`)
+          .join(', '),
+      )})`,
+    ),
+    check('file_folders_parent_check', sql`${t.parentId} is null or ${t.parentId} <> ${t.id}`),
+    index('file_folders_parent_idx')
+      .on(t.orgId, t.parentId)
+      .where(sql`${t.parentId} is not null`),
     foreignKey({
       name: 'file_folders_created_by_fk',
       columns: [t.createdBy, t.orgId],
@@ -77,7 +109,7 @@ export const fileFolders = pgTable(
       sql`${t.name} = btrim(${t.name}) and char_length(${t.name}) between 1 and ${sql.raw(String(FILE_FOLDER_NAME_MAX))}`,
     ),
     orgIsolation('file_folders_isolation', t.orgId),
-    // Папку заводят и меняют только от своего имени (как места учёта, 0202); правка — только названия (0203).
+    // Папку заводят и меняют только от своего имени (как места учёта, 0202); правка — название, родитель и значок (0206).
     pgPolicy('file_folders_insert_guard', {
       as: 'restrictive',
       for: 'insert',

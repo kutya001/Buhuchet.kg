@@ -1,6 +1,7 @@
 import {
   CP_NOTICE_DAYS,
   FEATURES,
+  isValidOrgEmail,
   isValidOrgInn,
   MENU_MODULE_IDS,
   ORG_ADDRESS_MAX_LENGTH,
@@ -55,6 +56,8 @@ export const OrgProfile = z.object({
   address: z.string().nullable(),
   phone: z.string().nullable(),
   head: z.string().nullable(),
+  /** «Электронная почта» (доработки 20.12.2026, сайт П1): для кнопки «Почта» на сайте организации. */
+  email: z.string().nullable(),
   /** «Адрес страницы организации»: buhuchet.kg/<slug>/inn/<ИНН>. */
   slug: z.string(),
   /** Ссылка на картинку логотипа на 15 минут; null — логотипа нет. */
@@ -77,6 +80,8 @@ export const UpdateOrgProfileRequest = z.object({
   address: z.string().trim().max(ORG_ADDRESS_MAX_LENGTH).nullable().optional(),
   phone: Phone.nullable().optional(),
   head: z.string().trim().max(ORG_HEAD_MAX_LENGTH).nullable().optional(),
+  /** Почту проверяет метод (`isValidOrgEmail`): «Проверьте адрес почты». */
+  email: z.string().trim().max(200).nullable().optional(),
   /** Как в прототипе: пробелы по краям убираются, буквы — строчные. */
   slug: z.string().trim().toLowerCase().max(64).optional(),
 });
@@ -101,6 +106,10 @@ export const OrgMainForm = z.object({
     .regex(/^([0-9]{8})?$/, message('err.okpo_invalid')),
   address: z.string().trim().max(ORG_ADDRESS_MAX_LENGTH, message('form.too_long')),
   head: z.string().trim().max(ORG_HEAD_MAX_LENGTH, message('form.too_long')),
+  email: z
+    .string()
+    .trim()
+    .refine((v) => !v || isValidOrgEmail(v), message('err.email_invalid')),
   slug: z.string(),
 });
 export type OrgMainFormInput = z.input<typeof OrgMainForm>;
@@ -111,14 +120,20 @@ export type OrgMainForm = z.output<typeof OrgMainForm>;
  * формат и занятые слова программы — тексты прототипа (slugErr). Занят ли адрес другой
  * организацией, отвечает сервер.
  */
-export const OrgSlugField = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .superRefine((value, ctx) => {
-    const problem = slugProblem(value);
-    if (problem) ctx.addIssue({ code: 'custom', message: `err.${problem}` satisfies UiTextKey });
-  });
+export const orgSlugField = (current?: string | null) =>
+  z
+    .string()
+    .trim()
+    .toLowerCase()
+    .superRefine((value, ctx) => {
+      const problem = slugProblem(value, current);
+      if (problem) ctx.addIssue({ code: 'custom', message: `err.${problem}` satisfies UiTextKey });
+    });
+/**
+ * Адрес страницы; `orgSlugField(current)` — адрес, который уже стоит у организации, не отказывает, даже
+ * если слово занято позже (доработки 20.12.2026, сайт П1: названия органов и банков).
+ */
+export const OrgSlugField = orgSlugField();
 
 /** Версия «Основного», которую видел пользователь, — для загрузки и удаления логотипа. */
 export const OrgVersionQuery = z.object({ version: z.coerce.number().int().nonnegative() });

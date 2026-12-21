@@ -2,13 +2,13 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 234; с повышенными правами (SECURITY DEFINER): 208, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 102 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 145 (их проверяют тесты методов API, которые функцию используют).
+Функций: 234; с повышенными правами (SECURITY DEFINER): 208, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 102 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 144 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
 | Функция | Модуль | Последнее определение | Права | Обращается к контексту | Тесты |
 | --- | --- | --- | --- | --- | --- |
-| `app.job_org_times` | общее: выпуск и расписание | 0190_telegram_cleanup_job_orgs | definer | да | `packages/db/src/telegram/telegram-outbox.test.ts` |
+| `app.job_org_times` | общее: выпуск и расписание | 0190_telegram_cleanup_job_orgs | definer | да | `packages/api/src/jobs/texts-on-demand.test.ts`, `packages/db/src/telegram/telegram-outbox.test.ts` |
 | `app.maintenance_until` | общее: выпуск и расписание | 0190_telegram_cleanup_job_orgs | definer | нет | нет |
 | `app.rate_limit_cleanup` | общее: пределы попыток | 0192_admin_platform_audit_s2 | definer | нет | `packages/db/src/rate-limits.test.ts` |
 | `app.rate_limit_release` | общее: пределы попыток | 0190_telegram_cleanup_job_orgs | definer | нет | `packages/db/src/maintenance.test.ts` |
@@ -160,8 +160,8 @@
 | `app.file_trash_restore` | files | 0168_file_trash_erase | definer | да | нет |
 | `app.org_bytes_used` | files | 0192_admin_platform_audit_s2 | definer | да | `packages/db/src/subscriptions/subscriptions.test.ts` |
 | `app.org_usage` | files | 0165_package_2011 | definer | да | `packages/api/src/modules/admin/memory-number.test.ts`, `packages/api/src/modules/contractor-page/org-closed.test.ts` |
-| `app.storage_check_save` | files | 0170_stream_t_notice_functions | definer | да | `packages/db/src/subscriptions/subscription-notices.test.ts` |
-| `app.storage_key_in_use` | files | 0168_file_trash_erase | definer | нет | нет |
+| `app.storage_check_save` | files | 0206_site_mini_base | definer | да | `packages/db/src/subscriptions/subscription-notices.test.ts` |
+| `app.storage_key_in_use` | files | 0206_site_mini_base | definer | нет | `packages/db/src/package-2012.test.ts` |
 | `app.storage_retry_add` | files | 0155_storage_delete_retries | definer | нет | `packages/db/src/files/storage-retries.test.ts` |
 | `app.storage_retry_done` | files | 0155_storage_delete_retries | definer | нет | нет |
 | `app.storage_retry_due` | files | 0155_storage_delete_retries | definer | нет | нет |

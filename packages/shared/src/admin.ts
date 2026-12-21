@@ -384,6 +384,8 @@ export const AdminOrgCard = z.object({
     /** Телефон по маске страны. */
     phone: z.string().nullable(),
     head: z.string().nullable(),
+    /** Электронная почта организации (доработки 20.12.2026). */
+    email: z.string().nullable(),
     hasLogo: z.boolean(),
     /** Счета организации строкой. */
     accounts: z.array(z.string()),
