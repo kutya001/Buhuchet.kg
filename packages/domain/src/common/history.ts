@@ -201,6 +201,13 @@ export const HISTORY_ACTIONS = [
   'dm_dash_draft',
   'dm_dash_drop',
   'dm_dash_publish',
+  // Сайт организации (доработки 20.12.2026, сайт П3, П6, П7; прототип `log('org','site',…)`): опубликован
+  // (первый раз) и опубликованы изменения, снят с публикации и разрешён администратором платформы,
+  // отправлен на проверку.
+  'site_publish',
+  'site_off',
+  'site_on',
+  'site_review',
 ] as const;
 export type HistoryAction = (typeof HISTORY_ACTIONS)[number];
 

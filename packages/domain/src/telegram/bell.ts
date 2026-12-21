@@ -65,6 +65,10 @@ export const BELL_TARGETS = [
   'request',
   // Фото профиля (доработки 20.12.2026, П6): «Дополните профиль: добавьте фото» — окно «Мой профиль».
   'profile',
+  // Сайт организации (доработки 20.12.2026, сайт П7): владельцам — вкладка «Сайт» (сайт снят с публикации
+  // или снова разрешён; номер — организация), администратору — «Сайты организаций» (номер — жалоба).
+  'site',
+  'admin_site',
 ] as const;
 export type BellTarget = (typeof BELL_TARGETS)[number];
 export const BELL_REPORT_TABS = ['week', 'overdue', 'wait'] as const;

@@ -11,18 +11,22 @@
 --   30 дней формы скрыты), `app.site_map` (карта сайта для поисковиков), `app.site_complaint_add` (жалоба);
 -- функции Админки (только администратор платформы): `app.admin_sites`, `app.admin_site_set_off`,
 --   `app.admin_site_complaints`, `app.admin_site_complaint_done`, `app.admin_site_template_save`.
--- Прежние данные не меняются: столбцы новые и пустые. Блокировки: org_site_photos — ACCESS EXCLUSIVE на доли
+-- Прежние данные не меняются: столбцы новые и пустые; в проверку видов очереди Telegram добавлены `site` (владельцам:
+-- снят с публикации, разрешён) и `site_complaint` (администраторам: жалоба). Блокировки: telegram_outbox —
+-- ACCESS EXCLUSIVE на время проверки строк очереди (тысячи строк — доли секунды); org_site_photos — ACCESS EXCLUSIVE на доли
 -- секунды (на стенде строк единицы, на рабочем сайте таблица пустая); employees — SHARE на время построения
 -- частичного индекса (сотен строк — миллисекунды); ожидание блокировки ограничено 10 с, как в 0203–0206.
 -- Откат — новой миграцией (DROP FUNCTION новых функций, DROP POLICY org_site_photos_insert_guard, DROP INDEX
 -- новых индексов, DROP COLUMN yt, deleted_at — после того как код перестанет их использовать).
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
+ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_kind_check";--> statement-breakpoint
 ALTER TABLE "org_site_photos" ADD COLUMN "deleted_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "org_site_photos" ADD COLUMN "yt" text;--> statement-breakpoint
 CREATE INDEX "employees_photo_key_idx" ON "employees" USING btree ("photo_key") WHERE "employees"."photo_key" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "org_site_photos_storage_key" ON "org_site_photos" USING btree ("storage_key");--> statement-breakpoint
 CREATE UNIQUE INDEX "org_site_photos_yt_key" ON "org_site_photos" USING btree ("org_id","yt") WHERE "org_site_photos"."yt" is not null;--> statement-breakpoint
 ALTER TABLE "org_site_photos" ADD CONSTRAINT "org_site_photos_yt_check" CHECK ("org_site_photos"."yt" is null or "org_site_photos"."yt" ~ '^[A-Za-z0-9_-]{11}$');--> statement-breakpoint
+ALTER TABLE "telegram_outbox" ADD CONSTRAINT "telegram_outbox_kind_check" CHECK ("telegram_outbox"."kind" in ('reminders', 'task_new', 'task_on_confirm', 'task_confirmed', 'task_rework', 'task_cancelled', 'report_fix', 'code', 'linked', 'relinked', 'unlinked', 'pass_changed', 'pass_reset', 'broadcast', 'lead', 'login_locked', 'alert', 'relink_code', 'page_closed', 'bot_test', 'cp_tg_request', 'task_started', 'task_done', 'bot_ask', 'nudge', 'not_me', 'bot_cmd', 'group', 'cp_file', 'setup_link', 'sub', 'sub_check', 'storage_check', 'dm_token', 'dm_link', 'task_series_end', 'task_series_stop', 'request', 'request_new', 'request_reply', 'site', 'site_complaint'));--> statement-breakpoint
 CREATE POLICY "org_site_photos_insert_guard" ON "org_site_photos" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("org_site_photos"."created_by" = app.current_user_id() and "org_site_photos"."deleted_at" is null);--> statement-breakpoint
 -- Сайт глазами посетителя (П2, П7): что показать по адресу. Пусто — «Страница не найдена» (одинаково для
 -- неизвестного адреса, черновика, снятого, выключенной функции, заблокированной организации и подписки,
@@ -85,25 +89,58 @@ CREATE FUNCTION app.site_map(p_today date)
   $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.site_map(date) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.site_map(date) TO buhuchet_app;--> statement-breakpoint
--- «Пожаловаться» (П7): жалоба на видимый сайт. Пусто — сайт не виден. Предел «3 в час с адреса» и
--- поле-ловушку проверяет API до вызова (rate_limit_take). Отпечаток адреса — SHA-256, сам адрес не хранится.
+-- Жалоба посетителя на видимый сайт (П7): строка жалобы, сообщение Telegram и строка колокольчика каждому
+-- администратору платформы (у кого Telegram привязан — и сообщение; строка колокольчика — всем). Тексты
+-- готовит API по шаблону `tgSiteComplaint`. Сайт не виден — ничего не пишется, ответ пустой. Предел 3 в
+-- час с адреса и поле-ловушку проверяет API до вызова.
 CREATE FUNCTION app.site_complaint_add(
-  p_slug text, p_reason text, p_body text, p_ip_hash text, p_today date
+  p_slug text, p_reason text, p_body text, p_ip_hash text, p_today date, p_tg_text text,
+  p_bell_text text, p_now timestamptz
 )
   RETURNS TABLE (complaint_id uuid, org_id uuid, org_name text)
-  LANGUAGE sql VOLATILE SECURITY DEFINER
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
-    WITH t AS (SELECT p.org_id, p.name FROM app.site_public(p_slug, p_today) p),
-    ins AS (
-      INSERT INTO public.site_complaints (target_org_id, slug, reason, body, ip_hash)
-        SELECT t.org_id, p_slug, p_reason, p_body, p_ip_hash FROM t
-        RETURNING id, target_org_id
-    )
-    SELECT ins.id, ins.target_org_id, t.name FROM ins JOIN t ON t.org_id = ins.target_org_id
+  #variable_conflict use_column
+  DECLARE
+    v_org uuid;
+    v_name text;
+    v_id uuid;
+  BEGIN
+    SELECT p.org_id, p.name INTO v_org, v_name FROM app.site_public(p_slug, p_today) p;
+    IF NOT FOUND THEN
+      RETURN;
+    END IF;
+    INSERT INTO public.site_complaints (target_org_id, slug, reason, body, ip_hash)
+      VALUES (v_org, p_slug, p_reason, p_body, p_ip_hash)
+      RETURNING id INTO v_id;
+    IF nullif(btrim(coalesce(p_tg_text, '')), '') IS NOT NULL THEN
+      INSERT INTO public.telegram_outbox
+        (org_id, user_id, chat_id, kind, text, status, tries, next_at, dedupe_key)
+      SELECT NULL, u.id, l.chat_id, 'site_complaint', left(p_tg_text, 4000), 'pending', 0, p_now,
+        'site_complaint:' || v_id::text || ':' || u.id::text
+      FROM public.telegram_links l
+      JOIN public.users u ON u.id = l.user_id AND u.is_platform_admin AND NOT u.blocked
+      WHERE l.bot_stopped_at IS NULL
+      ON CONFLICT ON CONSTRAINT telegram_outbox_dedupe_key DO NOTHING;
+    END IF;
+    IF nullif(btrim(coalesce(p_bell_text, '')), '') IS NOT NULL THEN
+      INSERT INTO public.bell_notifications
+        (org_id, user_id, kind, event, target_kind, target_id, text, event_key, created_at)
+      SELECT NULL, u.id, 'other', 'site_complaint', 'admin_site', v_id::text, left(p_bell_text, 1000),
+        'site_complaint:' || v_id::text, p_now
+      FROM public.users u
+      WHERE u.is_platform_admin AND NOT u.blocked
+      ON CONFLICT (user_id, event_key) DO NOTHING;
+    END IF;
+    complaint_id := v_id;
+    org_id := v_org;
+    org_name := v_name;
+    RETURN NEXT;
+  END
   $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.site_complaint_add(text, text, text, text, date) FROM PUBLIC;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.site_complaint_add(text, text, text, text, date) TO buhuchet_app;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.site_complaint_add(text, text, text, text, date, text, text, timestamptz) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.site_complaint_add(text, text, text, text, date, text, text, timestamptz) TO buhuchet_app;--> statement-breakpoint
 -- Админка → «Сайты организаций» (П7): организации с сайтом (опубликован или снят), их состояние, жалобы и
 -- обращения за 30 дней — только числом, текста обращений администратор не видит (по прототипу v212).
 CREATE FUNCTION app.admin_sites(p_today date)

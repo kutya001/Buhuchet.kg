@@ -1,10 +1,12 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../client';
 import {
+  auditLog,
   employees,
   orgSitePhotos,
   orgSites,
   orgSiteVersions,
+  orgSubscriptions,
   roles,
   siteTemplates,
   users,
@@ -115,19 +117,50 @@ export async function updateOrgSite(
   return row!.version;
 }
 
-/** Опубликованные версии — последние сначала, с именем того, кто опубликовал (П6, «История»). */
+/** Опубликованные версии — последние сначала: кто опубликовал, шаблон и сколько видимых блоков (П6, «История»). */
 export async function siteVersionList(
   tx: Tx,
-): Promise<{ id: string; publishedAt: Date; by: string | null }[]> {
+): Promise<{ id: string; publishedAt: Date; by: string | null; tpl: string; blocks: number }[]> {
   return tx
     .select({
       id: orgSiteVersions.id,
       publishedAt: orgSiteVersions.publishedAt,
       by: employees.shortName,
+      tpl: sql<string>`coalesce(${orgSiteVersions.snapshot} ->> 'tpl', '')`,
+      blocks: sql<number>`(select count(*)::int from jsonb_array_elements(coalesce(${orgSiteVersions.snapshot} -> 'blocks', '[]'::jsonb)) b where coalesce((b ->> 'hide')::boolean, false) = false)`,
     })
     .from(orgSiteVersions)
     .leftJoin(employees, eq(employees.userId, orgSiteVersions.publishedBy))
     .orderBy(desc(orgSiteVersions.publishedAt), desc(orgSiteVersions.id));
+}
+
+/** События сайта в истории организации (П6, «История сайта»): последние 30, новые сначала. */
+export async function siteHistory(
+  tx: Tx,
+  orgId: string,
+): Promise<
+  { at: Date; action: string; reason: string | null; by: string | null; first: boolean }[]
+> {
+  return tx
+    .select({
+      at: auditLog.at,
+      action: auditLog.action,
+      reason: auditLog.reason,
+      by: employees.shortName,
+      // Первая публикация — «Сайт организации опубликован», дальше — «Опубликованы изменения».
+      first: sql<boolean>`coalesce(${auditLog.changes} @> '[{"field":"site","to":"first"}]'::jsonb, false)`,
+    })
+    .from(auditLog)
+    .leftJoin(employees, eq(employees.userId, auditLog.actorUserId))
+    .where(
+      and(
+        eq(auditLog.entity, 'organization'),
+        eq(auditLog.entityId, orgId),
+        inArray(auditLog.action, ['site_publish', 'site_off', 'site_on', 'site_review']),
+      ),
+    )
+    .orderBy(desc(auditLog.at), desc(auditLog.id))
+    .limit(30);
 }
 
 /** Снимок опубликованной версии; нет — null. */
@@ -154,6 +187,12 @@ export async function insertSiteVersion(
     .orderBy(desc(orgSiteVersions.publishedAt), desc(orgSiteVersions.id))
     .limit(o.keep);
   await tx.delete(orgSiteVersions).where(notInArray(orgSiteVersions.id, kept));
+}
+
+/** Снимки всех хранимых версий — какие фото ещё нужны «Истории» (П4, П6). */
+export async function siteVersionSnapshots(tx: Tx): Promise<Record<string, unknown>[]> {
+  const rows = await tx.select({ snapshot: orgSiteVersions.snapshot }).from(orgSiteVersions);
+  return rows.map((r) => r.snapshot);
 }
 
 /** Кто сейчас правит сайт: имя по пользователю (блокировка хранит пользователя). */
@@ -235,6 +274,15 @@ export async function markSitePhotoDeleted(tx: Tx, id: string): Promise<boolean>
     )
     .returning({ id: orgSitePhotos.id });
   return rows.length > 0;
+}
+
+/** Удалить фото с полки совсем (на него не ссылаются ни сайт, ни версии); ответ — ключ файла или null. */
+export async function deleteSitePhotoRow(tx: Tx, id: string): Promise<string | null> {
+  const [row] = await tx
+    .delete(orgSitePhotos)
+    .where(and(eq(orgSitePhotos.id, id), isNull(orgSitePhotos.yt)))
+    .returning({ key: orgSitePhotos.storageKey });
+  return row?.key ?? null;
 }
 
 /**
@@ -403,13 +451,24 @@ export async function siteMapRows(
   return rows.map((r) => ({ slug: r.slug, publishedAt: new Date(r.published_at) }));
 }
 
-/** Жалоба на видимый сайт; сайт не виден — null. */
+/** Жалоба на видимый сайт с сообщениями администраторам платформы; сайт не виден — null. */
 export async function siteComplaintAdd(
   db: Exec,
-  o: { slug: string; reason: string; body: string; ipHash: string; today: string },
+  o: {
+    slug: string;
+    reason: string;
+    body: string;
+    ipHash: string;
+    today: string;
+    /** Сообщение Telegram и строка колокольчика администраторам (шаблон `tgSiteComplaint`). */
+    tgText: string;
+    bellText: string;
+    now: Date;
+  },
 ): Promise<{ id: string; orgId: string; orgName: string } | null> {
   const rows = await db.execute<{ complaint_id: string; org_id: string; org_name: string }>(
-    sql`select * from app.site_complaint_add(${o.slug}, ${o.reason}, ${o.body}, ${o.ipHash}, ${o.today}::date)`,
+    sql`select * from app.site_complaint_add(${o.slug}, ${o.reason}, ${o.body}, ${o.ipHash},
+      ${o.today}::date, ${o.tgText}, ${o.bellText}, ${o.now.toISOString()}::timestamptz)`,
   );
   const r = rows[0];
   return r ? { id: r.complaint_id, orgId: r.org_id, orgName: r.org_name } : null;
@@ -552,6 +611,12 @@ export async function adminSiteTemplateSave(
       ${t.version}::integer) as v`,
   );
   return rows[0]?.v ?? null;
+}
+
+/** «Оплачено до» подписки организации контекста (плашка «сайт виден до …», П7); нет подписки — null. */
+export async function sitePaidUntil(tx: Tx): Promise<string | null> {
+  const [row] = await tx.select({ paidUntil: orgSubscriptions.paidUntil }).from(orgSubscriptions);
+  return row?.paidUntil ?? null;
 }
 
 /** Владельцы организации (для сообщений о снятии с публикации): пользователь и имя. */

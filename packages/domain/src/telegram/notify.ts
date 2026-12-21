@@ -86,6 +86,10 @@ export const OUTBOX_KINDS = [
   'request',
   'request_new',
   'request_reply',
+  // Сайт организации (доработки 20.12.2026, сайт П7): владельцам — «снят с публикации» и «публикация
+  // разрешена»; администраторам платформы — жалоба посетителя на сайт.
+  'site',
+  'site_complaint',
 ] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 
