@@ -46,7 +46,7 @@ test('(доработки 20.12.2026, мини П5) контрагенты: «О
   const t = await dictionary(page.request);
   // Своя организация без видов отчётов: у нового контрагента отчётов нет, файлов — два.
   await orgWithTypes(page.request, origin, false);
-  const cp = await newContractor(page.request, origin);
+  const cp = await newContractor(page.request, origin, { tariff: false });
   await cpFile(page.request, origin, cp.id, 'акт-1.pdf');
   await cpFile(page.request, origin, cp.id, 'акт-2.pdf');
 

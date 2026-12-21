@@ -194,7 +194,9 @@ test.describe('Доработки 16.11. Окно просмотра файло�
     const names = { png: `фото-${tag}.png`, csv: `таблица-${tag}.csv` };
     const ids = {
       png: await apiUpload(page.request, origin, names.png, solidPng(1600, 1200)),
-      csv: await apiUpload(page.request, origin, names.csv, wideCsv(40)),
+      // На телефоне столбцов меньше: «По ширине» не уменьшает лист мельче 25 % (прототип v214 `data-fxfit`),
+      // и 40 столбцов шире экрана и при 25 %.
+      csv: await apiUpload(page.request, origin, names.csv, wideCsv(isMobile ? 10 : 40)),
     };
     await managerWithTag(page, isMobile, tag, 2);
 

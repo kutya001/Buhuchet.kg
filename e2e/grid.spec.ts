@@ -318,14 +318,17 @@ test.describe('Списки: UnifiedDataGrid', () => {
         .first()
         .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
       expect(phoneColumns).toBe(1);
-      // «В ряд: 2» у сервера осталось — его не сбросили ни «По умолчанию», ни смена вида.
+      // Страница сохранила вид «Карточки» (из настроек после «По умолчанию»), а «В ряд: 2» не сбросилось.
       await expect
         .poll(async () => {
           const res = await page.request.get('/api/view-settings');
-          const body = (await res.json()) as { items: Record<string, { ccols?: number }> };
-          return body.items['staff.list']?.ccols;
+          const body = (await res.json()) as {
+            items: Record<string, { phoneView?: string; ccols?: number }>;
+          };
+          const view = body.items['staff.list'];
+          return { phoneView: view?.phoneView, ccols: view?.ccols };
         })
-        .toBe(2);
+        .toEqual({ phoneView: 'cards', ccols: 2 });
       return;
     }
     await page.locator('[data-grid-view] [data-view="cards"]').click();
