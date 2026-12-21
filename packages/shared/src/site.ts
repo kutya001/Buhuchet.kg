@@ -24,7 +24,8 @@ import {
   SITE_PHOTOS_MAX,
   SITE_RADII,
   SITE_STYLES,
-  SITE_WIDTHS,
+  SITE_WIDTH_MAX,
+  SITE_WIDTH_MIN,
   siteSnapshotProblems,
 } from '@buhuchet/domain';
 import { z } from 'zod';
@@ -57,7 +58,8 @@ export type SiteTheme = z.infer<typeof SiteTheme>;
 const layout = {
   id: SiteId,
   hide: z.boolean(),
-  w: z.union(SITE_WIDTHS.map((w) => z.literal(w))),
+  /** Ширина в колонках из 12: списком или ручкой — любая от 3 до 12 (ТЗ П3). */
+  w: z.number().int().min(SITE_WIDTH_MIN).max(SITE_WIDTH_MAX),
   h: z.union([z.literal(0), z.number().int().min(SITE_HEIGHT_MIN).max(SITE_HEIGHT_MAX)]),
   bg: z.enum(SITE_BACKGROUNDS),
   an: z.union([z.literal(''), z.enum(SITE_ANIMATIONS)]),

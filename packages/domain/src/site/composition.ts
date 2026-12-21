@@ -85,9 +85,14 @@ export const SITE_LIMITS = {
   blocks: 40,
 } as const;
 
-/** Сетка из 12 колонок: ширина блока и подпись (`SITE_W`); в одном ряду до 4 блоков (`SITE_ROW_MAX`). */
+/**
+ * Сетка из 12 колонок: ширины списка «Ширина» с подписями «Весь ряд», «3/4», «2/3», «1/2», «1/3», «1/4» (`SITE_W`);
+ * ручкой на странице — любая от 3 до 12 колонок (ТЗ П3: «ширина 7 и 5 колонок»). В одном ряду до 4 блоков.
+ */
 export const SITE_WIDTHS = [12, 9, 8, 6, 4, 3] as const;
-export type SiteWidth = (typeof SITE_WIDTHS)[number];
+export const SITE_WIDTH_MIN = 3;
+export const SITE_WIDTH_MAX = 12;
+export type SiteWidth = number;
 export const SITE_ROW_MAX = 4;
 /** Высота блока: 0 — по содержимому, иначе 120–900 px (`SITE_H_MIN`, `SITE_H_MAX`). */
 export const SITE_HEIGHT_MIN = 120;

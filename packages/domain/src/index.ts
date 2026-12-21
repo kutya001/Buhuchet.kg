@@ -11,6 +11,7 @@ export * from './org/modules';
 export * from './site/limits';
 export * from './site/composition';
 export * from './site/draft';
+export * from './site/page';
 export * from './subscriptions/subscriptions';
 export * from './subscriptions/calc';
 export * from './subscriptions/receipt';
