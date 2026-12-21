@@ -573,13 +573,20 @@ describe('подписка в оболочке', () => {
   });
 
   it('«Подписка» — только владельцу, не в демо-организации и не администратору', () => {
-    expect(orgTabs(withSub(true, sub('active')))).toEqual(['main', 'policy', 'settings', 'sub']);
-    expect(orgTabs(withSub(false, sub('active')))).toEqual(['main', 'policy', 'settings']);
-    expect(orgTabs(withSub(true, sub('demo')))).toEqual(['main', 'policy', 'settings']);
-    expect(orgTabs(withSub(true, null))).toEqual(['main', 'policy', 'settings']);
+    // «Сайт» — у всех со всеми правами и функцией «Сайт» (доработки 20.12.2026, сайт П3).
+    expect(orgTabs(withSub(true, sub('active')))).toEqual([
+      'main',
+      'policy',
+      'settings',
+      'site',
+      'sub',
+    ]);
+    expect(orgTabs(withSub(false, sub('active')))).toEqual(['main', 'policy', 'settings', 'site']);
+    expect(orgTabs(withSub(true, sub('demo')))).toEqual(['main', 'policy', 'settings', 'site']);
+    expect(orgTabs(withSub(true, null))).toEqual(['main', 'policy', 'settings', 'site']);
     expect(
       orgTabs({ ...withSub(true, sub('active')), user: { ...me().user, isPlatformAdmin: true } }),
-    ).toEqual(['main', 'policy', 'settings']);
+    ).toEqual(['main', 'policy', 'settings', 'site']);
   });
 
   it('доступ закрыт: владелец — только «Подписка», сотрудник — «Доступ закрыт»', () => {

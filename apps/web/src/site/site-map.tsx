@@ -1,7 +1,7 @@
 'use client';
 
 import type { SitePoint } from '@buhuchet/domain';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useT } from '../l10n/provider';
 import type { SiteMode } from './render';
 
@@ -46,7 +46,9 @@ export function SiteMap({ pt, mode, label, onPick, zoom = 16, center }: SiteMapP
   const still = mode === 'prev';
   const c = pt ?? center ?? { lat: 42.8746, lng: 74.6122 };
   const pickRef = useRef(onPick);
-  pickRef.current = onPick;
+  useLayoutEffect(() => {
+    pickRef.current = onPick;
+  });
 
   useEffect(() => {
     const el = ref.current;

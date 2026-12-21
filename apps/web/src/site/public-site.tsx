@@ -21,6 +21,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { api, callApi } from '../api-client';
 import { useT } from '../l10n/provider';
 import { siteButtonCaption, SiteView, type SiteRenderOrg, type TeamItem } from './render';
+import { mountSiteAnimations } from './site-anim';
 import { SiteMap } from './site-map';
 import './site.css';
 
@@ -45,6 +46,7 @@ export function PublicSite({ page }: { page: SitePublicPage }) {
   const [play, setPlay] = useState<ReadonlySet<string>>(() => new Set());
   const [call, setCall] = useState<{ cap: string; tel: string } | null>(null);
   const [report, setReport] = useState(false);
+  const [reportN, setReportN] = useState(0);
   const slug = page.org.slug;
   const snap = page.snap as unknown as SiteSnapshot;
   const base = `/api/site/${encodeURIComponent(slug)}`;
@@ -66,54 +68,7 @@ export function PublicSite({ page }: { page: SitePublicPage }) {
   };
 
   // Анимации появления и счётчики (`stAnimMount`): блок проявляется, когда доходит до экрана.
-  useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    const blocks = [...el.querySelectorAll<HTMLElement>('.st-anim .st-av')];
-    const nums = [...el.querySelectorAll<HTMLElement>('[data-st-cnt]')];
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const frames: number[] = [];
-    const count = (n: HTMLElement) => {
-      if (n.dataset.done) return;
-      n.dataset.done = '1';
-      const total = Number(n.dataset.stCnt);
-      const pre = n.dataset.pre ?? '';
-      const post = n.dataset.post ?? '';
-      const show = (v: number) => {
-        n.textContent = `${pre}${v.toLocaleString('ru-RU')}${post}`;
-      };
-      if (reduce || !total) return show(total);
-      const t0 = performance.now();
-      const step = (now: number) => {
-        const k = Math.min(1, (now - t0) / 1200);
-        show(Math.round(total * (1 - (1 - k) ** 3)));
-        if (k < 1) frames.push(requestAnimationFrame(step));
-      };
-      frames.push(requestAnimationFrame(step));
-    };
-    if (reduce || typeof IntersectionObserver !== 'function') {
-      for (const b of blocks) b.classList.add('st-vis');
-      nums.forEach(count);
-      return () => frames.forEach(cancelAnimationFrame);
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          e.target.classList.add('st-vis');
-          e.target.querySelectorAll<HTMLElement>('[data-st-cnt]').forEach(count);
-          io.unobserve(e.target);
-        }
-      },
-      { threshold: 0.12 },
-    );
-    for (const b of blocks) io.observe(b);
-    nums.filter((n) => !n.closest('.st-av')).forEach(count);
-    return () => {
-      io.disconnect();
-      frames.forEach(cancelAnimationFrame);
-    };
-  }, []);
+  useEffect(() => (root.current ? mountSiteAnimations(root.current) : undefined), []);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
@@ -162,7 +117,11 @@ export function PublicSite({ page }: { page: SitePublicPage }) {
       void copy(d.stCopy, t('site.pub.addr_copied'));
       return;
     }
-    if (d.stReport != null) setReport(true);
+    if (d.stReport != null) {
+      // Каждое открытие — новое окно: поля жалобы пустые.
+      setReportN((n) => n + 1);
+      setReport(true);
+    }
   };
 
   const shapes = page.shapes;
@@ -192,7 +151,7 @@ export function PublicSite({ page }: { page: SitePublicPage }) {
           setCall(null);
         }}
       />
-      <ComplaintDialog slug={slug} open={report} onClose={() => setReport(false)} />
+      <ComplaintDialog key={reportN} slug={slug} open={report} onClose={() => setReport(false)} />
     </div>
   );
 }
@@ -253,15 +212,6 @@ function ComplaintDialog({
   const [errors, setErrors] = useState<{ why?: string; text?: string; form?: string }>({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    setReason(null);
-    setText('');
-    setTrap('');
-    setErrors({});
-    setDone(false);
-  }, [open]);
 
   const send = async () => {
     const value = text.trim();

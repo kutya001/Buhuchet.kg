@@ -409,7 +409,9 @@ export type AdminSiteComplaint = z.infer<typeof AdminSiteComplaint>;
 export const AdminSites = z.object({
   sites: z.array(AdminSiteItem),
   complaints: z.array(AdminSiteComplaint),
-  templates: z.array(SiteTemplate.extend({ active: z.boolean(), sort: z.number().int(), version: z.number().int() })),
+  templates: z.array(
+    SiteTemplate.extend({ active: z.boolean(), sort: z.number().int(), version: z.number().int() }),
+  ),
 });
 export type AdminSites = z.infer<typeof AdminSites>;
 
@@ -447,3 +449,4 @@ export const AdminSiteTemplateBody = z.object({
   /** Версия правимого шаблона; новый — null. */
   version: z.number().int().nonnegative().nullable(),
 });
+export type AdminSiteTemplateBody = z.infer<typeof AdminSiteTemplateBody>;
