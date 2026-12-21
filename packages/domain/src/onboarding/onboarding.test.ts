@@ -55,7 +55,7 @@ const BASE: Partial<Record<Feature, boolean>> = {
   site: false,
 };
 
-const flags = (x: Record<string, boolean>) => x as Record<Feature, boolean>;
+const flags = (x: Partial<Record<string, boolean>>) => x as Record<Feature, boolean>;
 
 describe('опросник владельца — как в прототипе (onboard.js)', () => {
   it('список функций прототипа совпадает с продуктом', () => {
