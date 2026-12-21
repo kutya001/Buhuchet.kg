@@ -338,7 +338,11 @@ export const SiteSettingsBody = z.object({
   recipients: z.array(Uuid).max(200).nullable(),
 });
 /** Ответ сохранения: новая версия строки сайта. */
-export const SiteSaved = z.object({ version: z.number().int() });
+export const SiteSaved = z.object({
+  version: z.number().int(),
+  /** После сохранения черновика — ролики, у которых обложка уже взята. */
+  covers: z.array(z.string()).optional(),
+});
 export const SitePhotoQuery = z.object({
   shape: z.enum(SITE_PHOTO_SHAPES),
 });
@@ -354,6 +358,8 @@ export const SitePublicPage = z.object({
   searchOn: z.boolean(),
   publishedAt: Moment,
   covers: z.array(z.string()),
+  /** Форма каждого фото опубликованной копии: «О компании» показывает фото в его форме. */
+  shapes: z.record(z.string(), z.enum(SITE_PHOTO_SHAPES)),
 });
 export type SitePublicPage = z.infer<typeof SitePublicPage>;
 

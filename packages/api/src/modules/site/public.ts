@@ -5,6 +5,7 @@ import {
   siteEmployeePhotoKey,
   siteMapRows,
   sitePhotoKey,
+  sitePhotoShapes,
   sitePublic,
   siteVideoCoverKey,
   siteVideoCovers,
@@ -84,13 +85,22 @@ export function sitePageHandler(deps: ApiDeps): RouteHandler<typeof sitePageRout
       }
     }
     const videoIds = snapshotVideoIds(snap);
-    const { photos, covers } = await withOrgContext(deps.db, orgCtx(site.orgId), async (tx) => {
-      const photos = new Set<string>();
-      for (const id of new Set(empIds)) {
-        if (ownPhotoKey(await siteEmployeePhotoKey(tx, id), site.orgId)) photos.add(id);
-      }
-      return { photos, covers: await siteVideoCovers(tx, videoIds) };
-    });
+    const refs = [...sitePhotoRefs(snap as unknown as SiteSnapLike)];
+    const { photos, covers, shapes } = await withOrgContext(
+      deps.db,
+      orgCtx(site.orgId),
+      async (tx) => {
+        const photos = new Set<string>();
+        for (const id of new Set(empIds)) {
+          if (ownPhotoKey(await siteEmployeePhotoKey(tx, id), site.orgId)) photos.add(id);
+        }
+        return {
+          photos,
+          covers: await siteVideoCovers(tx, videoIds),
+          shapes: await sitePhotoShapes(tx, refs),
+        };
+      },
+    );
     for (const b of snap.blocks) {
       if (b.k !== 'team' || !Array.isArray(b.items)) continue;
       b.items = b.items.map(({ emp, profPh, ...rest }) => ({
@@ -120,6 +130,7 @@ export function sitePageHandler(deps: ApiDeps): RouteHandler<typeof sitePageRout
         searchOn: site.searchOn,
         publishedAt: site.publishedAt.toISOString(),
         covers: [...covers],
+        shapes,
       },
       200,
     );

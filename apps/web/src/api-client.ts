@@ -28,6 +28,8 @@ const NOT_SAVES = [
   '/api/view-settings/',
   '/api/auth/',
   '/api/page/',
+  // Сайт организации без входа: «Пожаловаться» ничего у организации не сохраняет.
+  '/api/site/',
   '/api/leads',
   '/api/landing/',
   '/api/bell/',

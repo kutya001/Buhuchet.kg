@@ -39,7 +39,7 @@ describe('CSP в режиме наблюдения', () => {
     expect(policy).not.toContain("'unsafe-eval'");
     // Google Диск (доработки 08.12.2026, П5): из чужих рамок — только окно выбора и вход Google.
     expect(policy).toContain(
-      "frame-src 'self' blob: https://docs.google.com https://accounts.google.com;",
+      "frame-src 'self' blob: https://docs.google.com https://accounts.google.com https://www.youtube-nocookie.com;",
     );
   });
 

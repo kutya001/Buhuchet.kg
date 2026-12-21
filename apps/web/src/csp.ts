@@ -52,9 +52,9 @@ export function reportOnlyPolicy(nonce: string, hashes: readonly string[]): stri
     "font-src 'self' data:",
     "connect-src 'self' https:",
     "media-src 'self' blob: https:",
-    // Окно выбора Google Диска (доработки 08.12.2026, П5): рамка выбора файлов и рамка входа Google —
-    // только эти адреса.
-    "frame-src 'self' blob: https://docs.google.com https://accounts.google.com",
+    // Окно выбора Google Диска (доработки 08.12.2026, П5): рамка выбора файлов и рамка входа Google;
+    // ролик на сайте организации (доработки 20.12.2026, сайт П2) — проигрыватель youtube-nocookie по нажатию.
+    "frame-src 'self' blob: https://docs.google.com https://accounts.google.com https://www.youtube-nocookie.com",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

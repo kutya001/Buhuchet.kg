@@ -225,6 +225,22 @@ export async function sitePhotoList(tx: Tx): Promise<SitePhotoRow[]> {
     .orderBy(asc(orgSitePhotos.createdAt), asc(orgSitePhotos.id));
 }
 
+/**
+ * Форма фото опубликованной копии (блок «О компании» показывает фото в его форме): только перечисленные
+ * номера, убранные с полки тоже — опубликованная копия держит их до следующей публикации.
+ */
+export async function sitePhotoShapes(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<Record<string, SitePhotoRow['shape']>> {
+  if (!ids.length) return {};
+  const rows = await tx
+    .select({ id: orgSitePhotos.id, shape: orgSitePhotos.shape })
+    .from(orgSitePhotos)
+    .where(and(inArray(orgSitePhotos.id, [...ids]), isNull(orgSitePhotos.yt)));
+  return Object.fromEntries(rows.map((r) => [r.id, r.shape]));
+}
+
 /** Сколько фото на полке — для предела 60 (обложки роликов не считаются). */
 export async function sitePhotoCount(tx: Tx): Promise<number> {
   const [row] = await tx

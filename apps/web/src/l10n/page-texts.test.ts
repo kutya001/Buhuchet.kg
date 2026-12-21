@@ -20,6 +20,7 @@ const ENTRIES: Record<Exclude<TextsPage, 'program'>, string[]> = {
   setpass: ['src/telegram/setpass-screen.tsx'],
   contractorPage: ['src/contractor-page/public-page.tsx'],
   dashLink: ['src/dm/dash/dash-link-screen.tsx'],
+  site: ['src/site/public-site.tsx'],
   health: ['app/health/page.tsx'],
 };
 
