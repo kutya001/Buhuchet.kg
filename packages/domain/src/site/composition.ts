@@ -140,6 +140,24 @@ export const SITE_ACCENTS = [
 ] as const;
 /** Свой акцентный цвет — только «#rrggbb»: в стиль страницы попадает лишь проверенное значение. */
 export const SITE_ACCENT_PATTERN = /^#[0-9a-f]{6}$/i;
+/**
+ * Тема по умолчанию — как у шаблона «Стандартный» и у окна нового шаблона Админки (`sadmTplDlg`); прототип
+ * рисует страницу с этими же значениями, если в теме чего-то нет. Новый черновик без шаблонов в базе
+ * получает её, чтобы его можно было сохранить.
+ */
+export const SITE_THEME_DEFAULT = {
+  accent: '#2563eb',
+  mode: 'white',
+  font: 'inter',
+  radius: 'm',
+  anim: 'up',
+} as const satisfies {
+  accent: string;
+  mode: (typeof SITE_MODES)[number];
+  font: (typeof SITE_FONTS)[number];
+  radius: (typeof SITE_RADII)[number];
+  anim: SiteAnimation;
+};
 
 /** Значки заголовков и пунктов блоков — векторные значки программы (`SITE_ICONS`). */
 export const SITE_ICONS = [

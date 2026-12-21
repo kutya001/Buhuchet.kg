@@ -996,6 +996,8 @@ function TemplateDialog({
             {TEMPLATE_KINDS.map((k) => (
               <CheckRow
                 key={k}
+                kind="check"
+                compact
                 checked={picked.includes(k)}
                 onChange={(on) => setPicked((p) => (on ? [...p, k] : p.filter((x) => x !== k)))}
                 label={blockName(t, k)}

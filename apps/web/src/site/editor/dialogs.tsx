@@ -20,6 +20,7 @@ import {
 } from '@buhuchet/domain';
 import { SiteState, type SiteSnapshot, type SiteTemplate, type SiteTheme } from '@buhuchet/shared';
 import {
+  Hint,
   buttonClass,
   CHECKBOX_CLASS,
   CheckRow,
@@ -389,7 +390,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             label={t('site.ed.set.search')}
             data-ss-search=""
           >
-            {t('site.ed.set.search_d')}
+            <Hint>{t('site.ed.set.search_d')}</Hint>
           </CheckRow>
           <Field
             id="ss-t"

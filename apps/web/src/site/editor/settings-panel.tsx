@@ -25,6 +25,7 @@ import {
 } from '@buhuchet/domain';
 import type { SiteBlock } from '@buhuchet/shared';
 import {
+  Hint,
   buttonClass,
   CHECKBOX_CLASS,
   CheckRow,
@@ -193,7 +194,7 @@ function Toggle({
       label={label}
       data-sfb={path}
     >
-      {hint}
+      {hint ? <Hint>{hint}</Hint> : null}
     </CheckRow>
   );
 }

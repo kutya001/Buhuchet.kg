@@ -18,8 +18,11 @@ import {
   fillTemplate,
   SITE_COMPLAINTS_PER_HOUR,
   siteButtonInput,
+  siteButtonProblem,
   sitePhotoRefs,
+  siteYoutubeId,
   type SiteButtonKind,
+  type SiteButtonLike,
   type SiteSnapLike,
 } from '@buhuchet/domain';
 import { SiteComplaintBody, SitePublicPage, Uuid } from '@buhuchet/shared';
@@ -108,7 +111,26 @@ export function sitePageHandler(deps: ApiDeps): RouteHandler<typeof sitePageRout
         empPh: typeof emp === 'string' && profPh !== false && !rest.photo && photos.has(emp),
       }));
     }
-    const btns = snap.btns.filter((b) => b.off !== true && b.org === true);
+    // Скрытые кнопки и кнопки с неверным своим значением (не https, «javascript:», чужая сеть) экран и так
+    // не показывает (`siteButtonHref`) — в ответ посетителю они не попадают вовсе.
+    const facts = {
+      name: site.name,
+      head: null,
+      phone: site.phone,
+      email: site.email,
+      address: null,
+      cppage: false,
+    };
+    snap.btns = snap.btns.filter(
+      (b) => b.off !== true && !siteButtonProblem(b as unknown as SiteButtonLike, facts),
+    );
+    // Так же ролик: экран встраивает только YouTube по номеру ролика, чужая ссылка посетителю не уходит.
+    for (const b of snap.blocks) {
+      if (b.k === 'video' && Array.isArray(b.items)) {
+        b.items = b.items.filter((x) => typeof x.url === 'string' && !!siteYoutubeId(x.url));
+      }
+    }
+    const btns = snap.btns.filter((b) => b.org === true);
     const usesPhone = btns.some((b) => siteButtonInput(b.k as SiteButtonKind) === 'phone');
     const usesMail = btns.some((b) => b.k === 'mail');
     const usesAddress = snap.blocks.some(

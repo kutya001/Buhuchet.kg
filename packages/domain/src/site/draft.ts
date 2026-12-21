@@ -9,6 +9,7 @@ import {
   SITE_BLOCK_KINDS,
   SITE_FIXED_BLOCKS,
   SITE_LIMITS,
+  SITE_THEME_DEFAULT,
   SITE_WIDTH_MAX,
   SITE_WIDTH_MIN,
   siteItemsMax,
@@ -235,7 +236,8 @@ export function siteSnapNew(tpl: SiteTemplateSeed, org: SiteOrgSeed, newId: () =
   }
   return {
     tpl: tpl.id,
-    theme: { ...tpl.theme },
+    // Чего нет в теме шаблона — по умолчанию (как рисует прототип): иначе черновик не сохранить.
+    theme: { ...SITE_THEME_DEFAULT, ...tpl.theme },
     blocks,
     btns: siteButtonsNew(newId),
     seo: { title: '', desc: '', img: null },
