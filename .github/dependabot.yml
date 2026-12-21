@@ -51,6 +51,11 @@ updates:
       # задачей с проверкой на стенде (docs/decisions.md п. О-78); после неё строку убрать.
       - dependency-name: postgres
         update-types: ['version-update:semver-major']
+      # hono 5: на hono построен весь API (вместе с @hono/zod-openapi и @hono/node-server, их поднимают
+      # согласованно) — переход только отдельной задачей с разбором ломающих изменений и проверкой на стенде
+      # (PR #467 и #477 закрыты, решение заказчика 19.12.2026; docs/decisions.md п. О-108); после неё строку убрать.
+      - dependency-name: hono
+        update-types: ['version-update:semver-major']
       # Ошибка в @codemirror/view 6.44.0–6.44.2: «выделить всё и набрать» оставляет в редакторе SQL лишнюю
       # пустую строку (ловит e2e/datamart-out.spec.ts). Версию с исправлением Dependabot предложит сам;
       # после неё строку убрать (docs/decisions.md п. О-78, docs/typical-mistakes.md № 100).

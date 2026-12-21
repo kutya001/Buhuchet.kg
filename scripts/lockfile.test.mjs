@@ -100,6 +100,18 @@ test('драйвер базы — postgres 3: переход на 4 — отде
   );
 });
 
+test('hono — 4: переход на 5 — отдельной задачей с проверкой на стенде', () => {
+  // На hono построен весь API; старшую версию берут вместе с @hono/zod-openapi и @hono/node-server
+  // (docs/decisions.md п. О-108). Тест убрать вместе со строкой ignore в .github/dependabot.yml.
+  const versions = lockedVersions('hono');
+  assert.ok(versions.length > 0, 'в pnpm-lock.yaml не найден hono');
+  assert.deepEqual(
+    versions.filter((v) => !v.startsWith('4.')),
+    [],
+    'hono не 4.x: старшую версию берём отдельной задачей (docs/decisions.md п. О-108)',
+  );
+});
+
 test('редактор SQL — по одной версии @codemirror/state и @codemirror/view', () => {
   // С двумя копиями части CodeMirror не узнают друг друга, и редактор «Витрины данных» не собирается:
   // сквозные тесты упадут, а этот тест назовёт причину одной строкой. Лечится `pnpm dedupe`
