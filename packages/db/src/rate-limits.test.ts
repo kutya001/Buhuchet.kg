@@ -5,6 +5,7 @@ import { createDb } from './client';
 import {
   IDLE_IN_TRANSACTION_TIMEOUT_MS,
   QUERY_TIMEOUT_MS,
+  timeoutSetting,
   withOrgContext,
   type QueryKind,
 } from './context';
@@ -98,6 +99,14 @@ describe.skipIf(!databaseAvailable())('защита тяжёлых запрос�
       }
       // Настройка — до конца транзакции: соединение пула возвращается с настройкой сервера.
       expect(await jit(t.app.db)).toBe(server);
+      // Не зависит от настройки сервера: включённый в транзакции JIT настройки обёрток выключают.
+      const forced = await t.app.db.transaction(async (tx) => {
+        await tx.execute(sql`set local jit = on`);
+        expect(await jit(tx)).toBe('on');
+        await tx.execute(sql`select ${timeoutSetting()}`);
+        return jit(tx);
+      });
+      expect(forced).toBe('off');
     });
 
     it('предел действует только до конца транзакции', async () => {
