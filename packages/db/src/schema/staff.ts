@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { boolean, foreignKey, index, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
 import { recordVersion, timestamps } from './columns';
 import { organizations } from './organizations';
@@ -52,6 +53,10 @@ export const employees = pgTable(
     }).onDelete('restrict'),
     index('employees_org_idx').on(t.orgId),
     index('employees_role_idx').on(t.roleId),
+    // Поиск сотрудника по ключу фото (`app.storage_key_in_use`, проверка хранилища): ключи есть у немногих.
+    index('employees_photo_key_idx')
+      .on(t.photoKey)
+      .where(sql`${t.photoKey} is not null`),
     orgIsolation('employees_isolation', t.orgId),
   ],
 ).enableRLS();

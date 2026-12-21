@@ -1450,6 +1450,13 @@
       "when": 1797799359208,
       "tag": "0206_site_mini_base",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1797823297544,
+      "tag": "0207_site_stage1",
+      "breakpoints": true
     }
   ]
 }

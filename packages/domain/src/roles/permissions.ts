@@ -17,6 +17,8 @@ export const FEATURES = [
   'projects',
   'indicators',
   'cppage',
+  // Сайт организации (доработки 20.12.2026, сайт П3): сначала выключен, включает владелец.
+  'site',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 
@@ -154,4 +156,7 @@ export const OWNER_GRANTED_PERMISSIONS: readonly PermissionId[] = [
   'staff',
   'dmTokens',
   'dmLinks',
+  // «Управлять сайтом организации» (доработки 20.12.2026, сайт П6: «остальным его даёт владелец»): строже
+  // прототипа, где выдаёт любой с правом «Сотрудники и роли». ОТКЛОНЕНИЕ: docs/deviations.md#О-207
+  'siteEdit',
 ];

@@ -171,9 +171,32 @@ export const orgSitePhotos = pgTable(
     bytes: integer('bytes').notNull(),
     createdBy: uuid('created_by').default(sql`app.current_user_id()`),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Убрано с полки (этап 1): из черновика ссылки сняты сразу, а файл и строка живут, пока на фото ссылается
+     * опубликованная копия — их убирает следующая публикация (ТЗ П4: «опубликованный сайт меняется только
+     * после «Опубликовать изменения»»).
+     */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    /**
+     * Обложка ролика YouTube (ТЗ П3, блок «Видео»): номер ролика; платформа берёт обложку один раз при
+     * сохранении и хранит у себя. Такие строки в предел 60 фото не входят и на полке не показываются.
+     */
+    yt: text('yt'),
   },
   (t) => [
     unique('org_site_photos_id_org_unique').on(t.id, t.orgId),
+    uniqueIndex('org_site_photos_storage_key').on(t.storageKey),
+    uniqueIndex('org_site_photos_yt_key')
+      .on(t.orgId, t.yt)
+      .where(sql`${t.yt} is not null`),
+    check('org_site_photos_yt_check', sql`${t.yt} is null or ${t.yt} ~ '^[A-Za-z0-9_-]{11}$'`),
+    // Кто загрузил — только сам вошедший (замечание ревьюера этапа 0): строку за другого не вставить.
+    pgPolicy('org_site_photos_insert_guard', {
+      as: 'restrictive',
+      for: 'insert',
+      to: appRole,
+      withCheck: sql`${t.createdBy} = app.current_user_id() and ${t.deletedAt} is null`,
+    }),
     check('org_site_photos_shape_check', sql`${t.shape} in (${inList(SITE_PHOTO_SHAPES)})`),
     check(
       'org_site_photos_size_check',

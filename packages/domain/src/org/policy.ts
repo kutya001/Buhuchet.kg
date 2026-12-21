@@ -80,6 +80,7 @@ export const FEATURE_TITLES: Record<Feature, string> = {
   projects: 'Проекты контрагентов',
   indicators: 'Показатели контрагентов',
   cppage: 'Страница контрагента по ссылке',
+  site: 'Сайт организации',
 };
 
 /** Функции, которые работают только вместе с другими (прототип core/org.js, FEATURES[3]). */
