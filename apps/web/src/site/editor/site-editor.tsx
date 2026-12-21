@@ -107,6 +107,12 @@ function Editor({
   const [stack, setStack] = useState<EditorDialog[]>(() =>
     state.first && !editor.ro ? [{ k: 'tpl', first: true }] : [],
   );
+  // «Первый вход» может прийти и после открытия редактора (ответ первого запроса позже второго).
+  const [tplAsked, setTplAsked] = useState(state.first);
+  if (state.first && !tplAsked) {
+    setTplAsked(true);
+    if (!editor.ro) setStack((s) => [{ k: 'tpl', first: true }, ...s]);
+  }
   const [palette, setPalette] = useState(false);
   const [menu, setMenu] = useState<{ id: string; place: MenuPlace } | null>(null);
   const [more, setMore] = useState<HTMLElement | null>(null);

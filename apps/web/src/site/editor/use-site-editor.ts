@@ -55,6 +55,7 @@ export function useSiteEditor(): SiteEditor {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const undoRef = useRef<UndoState>({ stack: [], lastKey: '', lastAt: 0 });
   const lastSave = useRef(0);
+  const firstSeen = useRef(false);
   const toastRef = useRef({ t, toast, errorText });
   useLayoutEffect(() => {
     toastRef.current = { t, toast, errorText };
@@ -186,12 +187,23 @@ export function useSiteEditor(): SiteEditor {
     let alive = true;
     const open = async (first: boolean) => {
       const res = await callApi(() => api.api.org.site.open.$post());
+      // «Первый вход» (черновик создал этот запрос) не теряется, даже если эффект уже перезапущен (React в
+      // разработке запускает его дважды) и ответ второго входа пришёл раньше: окно «Выберите шаблон» откроется.
+      if (res.ok && (res.data as { first?: boolean }).first && !firstSeen.current) {
+        firstSeen.current = true;
+        const cur = stateRef.current;
+        if (cur && !cur.first) {
+          stateRef.current = { ...cur, first: true };
+          setState(stateRef.current);
+        }
+      }
       if (!alive) return;
       if (!res.ok) {
         if (first) setFailed(toastRef.current.errorText(res.error));
         return;
       }
       const s = SiteState.parse(res.data);
+      if (first && firstSeen.current) s.first = true;
       const wasRo = !!stateRef.current?.lockedBy;
       lastSave.current = Date.now();
       apply(s, !first && !wasRo && !s.lockedBy);

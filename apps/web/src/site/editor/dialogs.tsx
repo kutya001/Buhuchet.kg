@@ -112,13 +112,20 @@ export function TemplateDialog({ first, onClose }: { first: boolean; onClose: ()
     >
       <div className="se-tpls">
         {tpls.map((x) => (
-          <button
+          // Карточка — не <button>: внутри просмотр сайта со своими кнопками (кнопка в кнопке — неверный HTML).
+          <div
             key={x.code}
-            type="button"
+            role="button"
+            tabIndex={0}
             className={`se-tc${pick === x.code ? ' on' : ''}`}
             aria-pressed={pick === x.code}
             data-tp={x.code}
             onClick={() => setPick(x.code)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              e.preventDefault();
+              setPick(x.code);
+            }}
           >
             <div className="se-tmini" aria-hidden="true" inert>
               {view(previews.get(x.code)!)}
@@ -130,7 +137,7 @@ export function TemplateDialog({ first, onClose }: { first: boolean; onClose: ()
                 {t('site.ed.tpl.now')}
               </Pill>
             ) : null}
-          </button>
+          </div>
         ))}
       </div>
       {chosen ? (
