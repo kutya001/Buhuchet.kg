@@ -148,7 +148,7 @@ test.describe('Этап 2: отчёты — список и вкладки', () 
     // «Уплатить» по всей организации: только виды с уплатой, без «Не требуется» и нулевой суммы.
     const list = async (quickFilter: string) => {
       const res = await request.get(`/api/reports?size=all&tab=all&quick=${quickFilter}`);
-      expect(res.status()).toBe(200);
+      expect(res.status(), await res.text()).toBe(200);
       return ((await res.json()) as { items: Item[] }).items;
     };
     const toPay = await list('pay');
@@ -190,6 +190,8 @@ test.describe('Этап 2: отчёты — список и вкладки', () 
     const otherReport = await make(other.id);
     // Владелец видит оба отчёта.
     const both = await request.get(`/api/reports?size=all&q=${encodeURIComponent(word)}`);
+    // Сначала статус с телом ответа: 503 «запрос дольше предела» иначе выглядит как «нет поля items».
+    expect(both.status(), await both.text()).toBe(200);
     expect(((await both.json()) as { items: Item[] }).items.map((r) => r.id).sort()).toEqual(
       [ownReport, otherReport].sort(),
     );
@@ -197,16 +199,13 @@ test.describe('Этап 2: отчёты — список и вкладки', () 
     await signIn(page.request, origin, 'alisher', DEMO_PASSWORD);
     const api = page.request;
     // Каждый отчёт в списке бухгалтера — его: он ответственный за контрагента или за сам отчёт.
-    const mine = (
-      (await (await api.get('/api/reports?size=all&tab=all')).json()) as {
-        items: Item[];
-      }
-    ).items;
-    const cps = (
-      (await (await api.get('/api/contractors?size=all')).json()) as {
-        items: { id: string }[];
-      }
-    ).items;
+    const ok = async (path: string) => {
+      const res = await api.get(path);
+      expect(res.status(), await res.text()).toBe(200);
+      return res.json();
+    };
+    const mine = ((await ok('/api/reports?size=all&tab=all')) as { items: Item[] }).items;
+    const cps = ((await ok('/api/contractors?size=all')) as { items: { id: string }[] }).items;
     const ownCps = new Set(cps.map((c) => c.id));
     expect(ownCps.has(own.id)).toBe(true);
     expect(ownCps.has(other.id)).toBe(false);
