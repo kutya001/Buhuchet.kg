@@ -496,6 +496,7 @@ describe.skipIf(!databaseAvailable())(
       const cp = await contractor(f.a.orgId, 'ОсОО «Счётчики»', '03744097401859', {
         responsibleEmployeeId: employee('senior-a'),
         bizSize: 'medium',
+        note: 'Звонить после 14:00',
       });
       const own = { contractorId: cp, responsibleEmployeeId: employee('senior-a') };
       const rep = (code: string, month: string, values: Partial<Report> = {}) =>
@@ -590,8 +591,15 @@ describe.skipIf(!databaseAvailable())(
           filesCount: 1,
           pageOn: true,
           telegramOn: true,
+          note: 'Звонить после 14:00',
         });
-        // Столбцы — для фильтра и сортировки на сервере.
+        // Столбцы — для фильтра и сортировки на сервере; «Примечание» (v214) — текстом.
+        const byNote = await get(
+          owner,
+          `/api/contractors?size=all${filter({ note: { type: 'text', q: 'после 14' } })}&sort=note.asc`,
+        );
+        expect(byNote.status, await byNote.clone().text()).toBe(200);
+        expect(ContractorList.parse(await byNote.json()).items.map((r) => r.id)).toEqual([cp]);
         const res = await get(
           owner,
           `/api/contractors?size=all${filter({ filesCount: { type: 'num', from: 1, to: null } })}&sort=reportsAll.desc`,

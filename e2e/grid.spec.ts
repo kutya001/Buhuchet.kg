@@ -274,6 +274,16 @@ test.describe('Списки: UnifiedDataGrid', () => {
     await signInAsNewChief(page, origin);
     const t = await dictionary(page.request);
     const word = (key: string, n?: string) => t[key]!.replace('{n}', n ?? '');
+    if (isMobile) {
+      // Телефон: «В ряд: 2», сохранённое на ПК, — до открытия списка: страница загрузит его вместе с видом
+      // и сама сохранит дальше (своя запись в обход страницы после её правок столкнулась бы с отложенным
+      // сохранением страницы, № 33).
+      const put = await page.request.put('/api/view-settings/staff.list', {
+        headers: { origin },
+        data: { ccols: 2 },
+      });
+      expect(put.status(), await put.text()).toBe(200);
+    }
     await page.goto('/app/staff/list');
     await expect(page.locator('[data-grid] [data-id]').first()).toBeVisible();
     if (isMobile) await phoneTableView(page);
@@ -298,12 +308,7 @@ test.describe('Списки: UnifiedDataGrid', () => {
 
     if (isMobile) {
       // На телефоне карточки всегда по одной в ряд, даже когда на ПК сохранено «В ряд: 2»: кнопки «В ряд» нет.
-      const put = await page.request.put('/api/view-settings/staff.list', {
-        headers: { origin },
-        data: { phoneView: 'cards', ccols: 2 },
-      });
-      expect(put.status(), await put.text()).toBe(200);
-      await page.reload();
+      await phoneListMenu(page, /^Карточки/);
       await expect(page.locator('[data-grid]')).toHaveAttribute('data-view', 'cards');
       await expect(page.locator('[data-grid] [data-id]').first()).toBeVisible();
       await expect(page.locator('[data-grid-per-row]')).toHaveCount(0);
@@ -313,6 +318,14 @@ test.describe('Списки: UnifiedDataGrid', () => {
         .first()
         .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
       expect(phoneColumns).toBe(1);
+      // «В ряд: 2» у сервера осталось — его не сбросили ни «По умолчанию», ни смена вида.
+      await expect
+        .poll(async () => {
+          const res = await page.request.get('/api/view-settings');
+          const body = (await res.json()) as { items: Record<string, { ccols?: number }> };
+          return body.items['staff.list']?.ccols;
+        })
+        .toBe(2);
       return;
     }
     await page.locator('[data-grid-view] [data-view="cards"]').click();

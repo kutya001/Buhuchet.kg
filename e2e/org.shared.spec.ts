@@ -149,9 +149,7 @@ test.describe('Этап 1: Моя организация — правки вла
       await expect(slug).toHaveAttribute('aria-invalid', 'true');
       await save.click();
       await expect(slug).toBeFocused();
-      await expect(
-        page.getByRole('dialog', { name: 'Сменить адрес страницы организации?' }),
-      ).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: 'Сменить адрес?' })).toHaveCount(0);
       expect(((await (await page.request.get('/api/org')).json()) as { slug: string }).slug).toBe(
         'buhgalter-plyus',
       );
@@ -160,7 +158,7 @@ test.describe('Этап 1: Моя организация — правки вла
       await expect(slug).not.toHaveAttribute('aria-invalid');
       await save.click();
       // Смена адреса ломает ссылки, уже отправленные контрагентам, — сначала вопрос.
-      const confirm = page.getByRole('dialog', { name: 'Сменить адрес страницы организации?' });
+      const confirm = page.getByRole('dialog', { name: 'Сменить адрес?' });
       await expect(confirm).toContainText('www.buhuchet.kg/ahti/inn/');
       await confirm.getByRole('button', { name: 'Сменить адрес' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Сохранено' })).toBeVisible();

@@ -214,4 +214,14 @@ describe('аудит полей (доработки 20.12.2026, П5; прото�
     expect(text('telegramOn', { telegramOn: false })).toBe('Нет');
     expect(text('filesCount', { filesCount: null })).toBe('0');
   });
+
+  it('«Примечание» — всегда, после «Telegram», скрыто по умолчанию; в ячейке — текст примечания', () => {
+    expect(keys()).toContain('note');
+    const on = keys({ tasks: true, projects: true, files: true, page: true });
+    expect(on.indexOf('note')).toBe(on.indexOf('telegramOn') + 1);
+    expect(CONTRACTOR_DEFAULT_VISIBLE).not.toContain('note');
+    const col = contractorColumns(t, { fee: false, kpi: false }).find((c) => c.key === 'note')!;
+    expect(col.label).toBe('Примечание');
+    expect(col.text({ note: 'Звонить после 14:00' } as ContractorRow)).toBe('Звонить после 14:00');
+  });
 });
