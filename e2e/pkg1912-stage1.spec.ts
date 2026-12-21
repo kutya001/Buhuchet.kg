@@ -88,11 +88,27 @@ async function patentLines(api: APIRequestContext, inn: string): Promise<TermLin
 
 /** Карточка контрагента → «Сдаёт отчёты» → «Ставки». */
 async function openRates(page: Page, cp: { id: string }) {
+  // Плитки «что горит» над «Сдаёт отчёты» появляются по ответам «Деньги» и «Плата» карточки и сдвигают блок
+  // вниз (№ 34, сдвиг по приходу данных): нажимать — после этих ответов (у владельца демо-организации обе вкладки).
+  const loaded = (part: 'money' | 'fees') =>
+    page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === `/api/contractors/${cp.id}/${part}` &&
+        r.request().method() === 'GET',
+    );
+  const money = loaded('money');
+  const fees = loaded('fees');
   await page.goto(`/app/cps/all?contractor=${cp.id}`);
+  await Promise.all([money, fees]);
   const card = page.getByRole('dialog').filter({ has: page.locator('[data-cp-card]') });
   await openCardFold(card, 'asg');
-  await card.locator('[data-cp-rates]').click();
-  return page.getByRole('dialog', { name: 'Ставки и сроки отчётов' });
+  // Кнопка «Ставки» в заголовке блока ещё может ехать вместе с карточкой (№ 34): нажатие по ней теряется молча.
+  const rates = card.locator('[data-cp-rates]');
+  await stillElement(rates);
+  await rates.click();
+  const dialog = page.getByRole('dialog', { name: 'Ставки и сроки отчётов' });
+  await expect(dialog).toBeVisible();
+  return dialog;
 }
 
 /** Карточка отчёта из списка «Все» с фильтром по ИНН: нажатие на название контрагента в строке. */
@@ -132,7 +148,9 @@ test.describe('Доработки 19.12.2026, этап 1', () => {
 
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
     const dialog = await openRates(page, cp);
-    await dialog.locator('[data-rates-period="pat"]').selectOption('D');
+    const period = dialog.locator('[data-rates-period="pat"]');
+    await expect(period).toBeVisible();
+    await period.selectOption('D');
     const days = dialog.locator('[data-rates-days]');
     await expect(days).toHaveValue('30');
     await days.fill('90');

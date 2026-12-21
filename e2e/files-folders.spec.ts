@@ -282,7 +282,11 @@ test.describe('Доработки 20.12.2026, мини П1–П2: папки д�
     // «Внутри папки» — сразу «Договоры»; значок — звезда.
     await expect(edit.locator('[data-folder-where]')).toHaveValue(ids['Договоры']!);
     await edit.getByLabel(t['files.fold.name']!).fill('2026');
-    await edit.locator('[data-folder-icon="star"]').check({ force: true });
+    // Лист окна на телефоне ещё выезжает снизу: нажатие с `force` по скрытому радио попало бы ниже экрана
+    // (№ 34) — дождаться, пока окно встанет, и нажать на сам значок.
+    await stillElement(edit);
+    await edit.locator('label', { has: page.locator('[data-folder-icon="star"]') }).click();
+    await expect(edit.locator('[data-folder-icon="star"]')).toBeChecked();
     await edit.locator('[data-folder-save]').click();
     await expect(edit).toBeHidden();
     await expect(page.getByText(t['files.fold.created']!)).toBeVisible();
