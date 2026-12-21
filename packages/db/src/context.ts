@@ -59,7 +59,18 @@ export async function withOrgContext<T>(
   });
 }
 
-/** `set_config` пределов времени до конца транзакции: запроса и простоя между запросами. */
+/**
+ * `set_config` до конца транзакции: пределы времени (запроса и простоя между запросами) и выключенная
+ * JIT-компиляция запросов PostgreSQL (`jit`).
+ *
+ * JIT выключен, потому что запрос списка с подзапросами в каждой строке (отчёты: ставка, оплата, история
+ * статусов) — это сотни выражений, и база компилирует их при каждом запросе: при оценке стоимости выше
+ * `jit_above_cost` (100 000) — около 0,5 с сверх 0,1 с работы, а выше `jit_optimize_above_cost` (500 000,
+ * поиск по всем столбцам в организации от ≈660 отчётов) — около 10 с, и запрос упирается в предел 15 с
+ * (503 `query_timeout`; ночной прогон 21.12.2026, docs/decisions.md п. О-107, docs/typical-mistakes.md
+ * № 158). Наши запросы короткие, выигрыша от компиляции у них нет. «Витрина данных» запросы
+ * пользователя выполняет в своей транзакции (`datamart-run.ts`) — там настройка базы не меняется.
+ */
 export function timeoutSetting(kind: QueryKind = 'request') {
-  return sql`set_config('statement_timeout', ${String(QUERY_TIMEOUT_MS[kind])}, true), set_config('idle_in_transaction_session_timeout', ${String(IDLE_IN_TRANSACTION_TIMEOUT_MS[kind])}, true)`;
+  return sql`set_config('statement_timeout', ${String(QUERY_TIMEOUT_MS[kind])}, true), set_config('idle_in_transaction_session_timeout', ${String(IDLE_IN_TRANSACTION_TIMEOUT_MS[kind])}, true), set_config('jit', 'off', true)`;
 }

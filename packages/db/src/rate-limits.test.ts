@@ -80,6 +80,26 @@ describe.skipIf(!databaseAvailable())('защита тяжёлых запрос�
       expect(await read('export')).toBe('1min');
     });
 
+    it('JIT-компиляция запросов выключена в транзакциях сайта и только до их конца (№ 158)', async () => {
+      const jit = async (db: { execute: typeof t.app.db.execute }) => {
+        const [row] = await db.execute<{ v: string }>(sql`select current_setting('jit') as v`);
+        return row!.v;
+      };
+      const server = await jit(t.app.db);
+      for (const kind of [undefined, 'request', 'export', 'job'] as const) {
+        expect(
+          await withOrgContext(
+            t.app.db,
+            { orgId: a.orgId, userId: a.ownerUserId, ...(kind ? { kind } : {}) },
+            (tx) => jit(tx),
+          ),
+        ).toBe('off');
+        expect(await withUserContext(t.app.db, a.ownerUserId, (tx) => jit(tx), kind)).toBe('off');
+      }
+      // Настройка — до конца транзакции: соединение пула возвращается с настройкой сервера.
+      expect(await jit(t.app.db)).toBe(server);
+    });
+
     it('предел действует только до конца транзакции', async () => {
       await withOrgContext(t.app.db, { orgId: a.orgId, kind: 'export' }, async () => undefined);
       const [row] = await t.app.db.execute<{ v: string }>(
