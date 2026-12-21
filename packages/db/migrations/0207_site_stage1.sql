@@ -9,15 +9,25 @@
 -- функции страницы без входа: `app.site_public` (какой сайт виден посетителю: опубликован, не снят, функция
 --   включена, организация не заблокирована, подписка оплачена или кончилась не больше 30 дней назад — в эти
 --   30 дней формы скрыты), `app.site_map` (карта сайта для поисковиков), `app.site_complaint_add` (жалоба);
+-- `app.site_review_notice` — «Отправить на проверку»: администраторам Telegram и колокольчик (транзакция организации);
 -- функции Админки (только администратор платформы): `app.admin_sites`, `app.admin_site_set_off`,
---   `app.admin_site_complaints`, `app.admin_site_complaint_done`, `app.admin_site_template_save`.
+--   `app.admin_site_complaints`, `app.admin_site_complaint_done`, `app.admin_site_template_save`;
+--   жалоба пишется в историю организации (действие `site_complaint`, без автора).
 -- Прежние данные не меняются: столбцы новые и пустые; в проверку видов очереди Telegram добавлены `site` (владельцам:
--- снят с публикации, разрешён) и `site_complaint` (администраторам: жалоба). Блокировки: telegram_outbox —
--- ACCESS EXCLUSIVE на время проверки строк очереди (тысячи строк — доли секунды); org_site_photos — ACCESS EXCLUSIVE на доли
--- секунды (на стенде строк единицы, на рабочем сайте таблица пустая); employees — SHARE на время построения
--- частичного индекса (сотен строк — миллисекунды); ожидание блокировки ограничено 10 с, как в 0203–0206.
--- Откат — новой миграцией (DROP FUNCTION новых функций, DROP POLICY org_site_photos_insert_guard, DROP INDEX
--- новых индексов, DROP COLUMN yt, deleted_at — после того как код перестанет их использовать).
+-- снят с публикации, разрешён; администраторам: отправлен на проверку) и `site_complaint` (администраторам: жалоба). Роль приложения правит у фото только
+-- `deleted_at` (убрать с полки; вернуть нельзя — `org_site_photos_update_guard`), роли «Витрины данных» читают новые
+-- столбцы (номер ролика YouTube — открытые данные).
+-- Блокировки: telegram_outbox — ACCESS EXCLUSIVE до конца всей пачки миграций (проверка видов читает очередь целиком:
+-- строки хранятся 90 дней, до ~100 тыс. строк — меньше секунды, как в 0201); всё это время ждут отправка Telegram
+-- и действия, которые ставят сообщения в очередь. org_site_photos — ACCESS EXCLUSIVE (новые столбцы без значения
+-- по умолчанию — только метаданные; индексы — на почти пустой таблице); employees — SHARE на время построения
+-- частичного индекса (сотни — тысячи строк, миллисекунды); ожидание блокировки ограничено 10 с, как в 0203–0206.
+-- Откат — новой миграцией, после того как код перестанет пользоваться новым: DROP FUNCTION новых функций;
+-- DROP POLICY org_site_photos_insert_guard, org_site_photos_update_guard; REVOKE UPDATE (deleted_at) и права ролей
+-- «Витрины данных» на deleted_at, yt; удалить строки очереди видов `site`, `site_complaint` и вернуть прежнюю проверку
+-- видов (как описано в 0201); перед DROP COLUMN yt — удалить строки обложек и их файлы (иначе обложки окажутся на
+-- полке как фото); перед DROP COLUMN deleted_at — удалить помеченные строки и их файлы (иначе убранные фото вернутся
+-- на полку); DROP INDEX employees_photo_key_idx, org_site_photos_storage_key, org_site_photos_yt_key.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_kind_check";--> statement-breakpoint
 ALTER TABLE "org_site_photos" ADD COLUMN "deleted_at" timestamp with time zone;--> statement-breakpoint
@@ -28,6 +38,11 @@ CREATE UNIQUE INDEX "org_site_photos_yt_key" ON "org_site_photos" USING btree ("
 ALTER TABLE "org_site_photos" ADD CONSTRAINT "org_site_photos_yt_check" CHECK ("org_site_photos"."yt" is null or "org_site_photos"."yt" ~ '^[A-Za-z0-9_-]{11}$');--> statement-breakpoint
 ALTER TABLE "telegram_outbox" ADD CONSTRAINT "telegram_outbox_kind_check" CHECK ("telegram_outbox"."kind" in ('reminders', 'task_new', 'task_on_confirm', 'task_confirmed', 'task_rework', 'task_cancelled', 'report_fix', 'code', 'linked', 'relinked', 'unlinked', 'pass_changed', 'pass_reset', 'broadcast', 'lead', 'login_locked', 'alert', 'relink_code', 'page_closed', 'bot_test', 'cp_tg_request', 'task_started', 'task_done', 'bot_ask', 'nudge', 'not_me', 'bot_cmd', 'group', 'cp_file', 'setup_link', 'sub', 'sub_check', 'storage_check', 'dm_token', 'dm_link', 'task_series_end', 'task_series_stop', 'request', 'request_new', 'request_reply', 'site', 'site_complaint'));--> statement-breakpoint
 CREATE POLICY "org_site_photos_insert_guard" ON "org_site_photos" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("org_site_photos"."created_by" = app.current_user_id() and "org_site_photos"."deleted_at" is null);--> statement-breakpoint
+CREATE POLICY "org_site_photos_update_guard" ON "org_site_photos" AS RESTRICTIVE FOR UPDATE TO "buhuchet_app" USING ("org_site_photos"."deleted_at" is null and "org_site_photos"."yt" is null) WITH CHECK ("org_site_photos"."deleted_at" is not null);--> statement-breakpoint
+-- «Удалить фото с полки» у фото опубликованной копии или версии: строка остаётся с отметкой, файл убирает следующая
+-- публикация (0206 закрыла роли приложения UPDATE таблицы целиком — открываем один столбец).
+GRANT UPDATE (deleted_at) ON TABLE public.org_site_photos TO buhuchet_app;--> statement-breakpoint
+GRANT SELECT (deleted_at, yt) ON TABLE public.org_site_photos TO buhuchet_dm_admin, buhuchet_dm_org;--> statement-breakpoint
 -- Сайт глазами посетителя (П2, П7): что показать по адресу. Пусто — «Страница не найдена» (одинаково для
 -- неизвестного адреса, черновика, снятого, выключенной функции, заблокированной организации и подписки,
 -- кончившейся больше 30 дней назад: по ответу не узнать, есть ли организация). `forms_off` — формы «Написать
@@ -114,6 +129,10 @@ CREATE FUNCTION app.site_complaint_add(
     INSERT INTO public.site_complaints (target_org_id, slug, reason, body, ip_hash)
       VALUES (v_org, p_slug, p_reason, p_body, p_ip_hash)
       RETURNING id INTO v_id;
+    -- История организации (ТЗ П7, прототип `log('org','site','Жалоба на сайт: …')`): без автора, причина — код,
+    -- текст жалобы в историю не идёт (его видит только Админка).
+    INSERT INTO public.audit_log (org_id, entity, entity_id, action, changes, reason, actor_user_id)
+      VALUES (v_org, 'organization', v_org::text, 'site_complaint', '[]'::jsonb, p_reason, NULL);
     IF nullif(btrim(coalesce(p_tg_text, '')), '') IS NOT NULL THEN
       INSERT INTO public.telegram_outbox
         (org_id, user_id, chat_id, kind, text, status, tries, next_at, dedupe_key)
@@ -141,6 +160,56 @@ CREATE FUNCTION app.site_complaint_add(
   $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.site_complaint_add(text, text, text, text, date, text, text, timestamptz) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.site_complaint_add(text, text, text, text, date, text, text, timestamptz) TO buhuchet_app;--> statement-breakpoint
+-- «Отправить на проверку» (П7, прототип `siteAdmNotify('review')`): администраторам платформы — Telegram и строка
+-- колокольчика «Сайт отправлен на проверку: …» (ведёт в Админку → «Сайты организаций»). Зовёт транзакция
+-- организации сразу после отметки `review_at`: функция сама сверяет вошедшего, организацию и что сайт снят и ждёт
+-- проверки; ключ повтора — организация и момент отметки (второй вызов ничего не добавляет).
+CREATE FUNCTION app.site_review_notice(p_tg_text text, p_bell_text text, p_now timestamptz)
+  RETURNS integer
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  DECLARE
+    v_user uuid := app.current_user_id();
+    v_org uuid := app.current_org_id();
+    v_at timestamptz;
+    v_key text;
+    v_count integer := 0;
+  BEGIN
+    IF v_user IS NULL OR v_org IS NULL THEN
+      RAISE EXCEPTION 'site_review_notice: нет пользователя или организации' USING ERRCODE = '42501';
+    END IF;
+    SELECT s.review_at INTO v_at
+      FROM public.org_sites s
+      WHERE s.org_id = v_org AND s.off_reason IS NOT NULL AND s.review_at IS NOT NULL;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'site_review_notice: сайт не ждёт проверки' USING ERRCODE = '42501';
+    END IF;
+    v_key := 'site_review:' || v_org::text || ':' || floor(extract(epoch FROM v_at) * 1000)::bigint::text;
+    IF nullif(btrim(coalesce(p_tg_text, '')), '') IS NOT NULL THEN
+      INSERT INTO public.telegram_outbox
+        (org_id, user_id, chat_id, kind, text, status, tries, next_at, dedupe_key)
+      SELECT NULL, u.id, l.chat_id, 'site', left(p_tg_text, 4000), 'pending', 0, p_now,
+        v_key || ':' || u.id::text
+      FROM public.telegram_links l
+      JOIN public.users u ON u.id = l.user_id AND u.is_platform_admin AND NOT u.blocked
+      WHERE l.bot_stopped_at IS NULL
+      ON CONFLICT ON CONSTRAINT telegram_outbox_dedupe_key DO NOTHING;
+      GET DIAGNOSTICS v_count = ROW_COUNT;
+    END IF;
+    IF nullif(btrim(coalesce(p_bell_text, '')), '') IS NOT NULL THEN
+      INSERT INTO public.bell_notifications
+        (org_id, user_id, kind, event, target_kind, target_id, text, event_key, created_at)
+      SELECT NULL, u.id, 'other', 'site_review', 'admin_site', 'sites', left(p_bell_text, 1000), v_key, p_now
+      FROM public.users u
+      WHERE u.is_platform_admin AND NOT u.blocked
+      ON CONFLICT (user_id, event_key) DO NOTHING;
+    END IF;
+    RETURN v_count;
+  END
+  $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.site_review_notice(text, text, timestamptz) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.site_review_notice(text, text, timestamptz) TO buhuchet_app;--> statement-breakpoint
 -- Админка → «Сайты организаций» (П7): организации с сайтом (опубликован или снят), их состояние, жалобы и
 -- обращения за 30 дней — только числом, текста обращений администратор не видит (по прототипу v212).
 CREATE FUNCTION app.admin_sites(p_today date)
@@ -283,4 +352,5 @@ CREATE FUNCTION app.admin_site_template_save(
   END
   $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.admin_site_template_save(text, text, text, text, jsonb, jsonb, boolean, integer, integer) FROM PUBLIC;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.admin_site_template_save(text, text, text, text, jsonb, jsonb, boolean, integer, integer) TO buhuchet_app;
+GRANT EXECUTE ON FUNCTION app.admin_site_template_save(text, text, text, text, jsonb, jsonb, boolean, integer, integer) TO buhuchet_app;--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

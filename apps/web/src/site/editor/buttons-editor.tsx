@@ -65,7 +65,8 @@ function ButtonPhone({ b, i }: { b: SiteButton; i: number }) {
       value={shown}
       codeLabel={ed.t('site.ed.b.code')}
       control={{ id: `se-bph-${i}` }}
-      disabled={ed.ro}
+      // Пока справочник кодов не пришёл, маски нет: набранное пропало бы, а поле осталось бы без страны.
+      disabled={ed.ro || codes.length === 0}
       onChange={(v) => {
         setVal(v);
         const phone = joinPhone(v.cc, v.local, codes).phone;

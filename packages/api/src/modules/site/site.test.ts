@@ -8,10 +8,17 @@ import {
   SiteState,
   type SiteSnapshot,
 } from '@buhuchet/shared';
-import { siteBlockNew } from '@buhuchet/domain';
-import { and, eq } from 'drizzle-orm';
+import { SITE_VERSIONS_KEPT, siteBlockNew } from '@buhuchet/domain';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { apiRequest, createStaffFixture, signIn, TEST_ORIGIN, TEST_PASSWORD } from '../../testing';
+import {
+  apiRequest,
+  createStaffFixture,
+  linkTelegram,
+  signIn,
+  TEST_ORIGIN,
+  TEST_PASSWORD,
+} from '../../testing';
 
 /*
  * Сайт организации (доработки 20.12.2026, сайт П1–П7; этап 1 плана стенда): конструктор, публикация, фото,
@@ -20,7 +27,16 @@ import { apiRequest, createStaffFixture, signIn, TEST_ORIGIN, TEST_PASSWORD } fr
  * номера сотрудников и их логины.
  */
 
-const { organizations, orgSubscriptions, rolePermissions } = schema;
+const {
+  auditLog,
+  bellNotifications,
+  organizations,
+  orgSubscriptions,
+  rateLimits,
+  rolePermissions,
+  telegramOutbox,
+  users,
+} = schema;
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
 type Snap = SiteSnapshot & { blocks: Array<Record<string, unknown> & { id: string; k: string }> };
@@ -95,6 +111,31 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     return AdminSites.parse(await res.json());
   };
 
+  const userIdOf = async (login: string) => {
+    const [row] = await f.t.admin.db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.login, login));
+    return row!.id;
+  };
+  /** События колокольчика и виды очереди Telegram человека с ключом события `site…`. */
+  const siteNotices = async (userId: string) => {
+    const bell = await f.t.admin.db
+      .select({ event: bellNotifications.event, target: bellNotifications.targetKind })
+      .from(bellNotifications)
+      .where(eq(bellNotifications.userId, userId));
+    const tg = await f.t.admin.db
+      .select({ kind: telegramOutbox.kind, key: telegramOutbox.dedupeKey, text: telegramOutbox.text })
+      .from(telegramOutbox)
+      .where(eq(telegramOutbox.userId, userId));
+    return {
+      bell: bell.filter((b) => b.event.startsWith('site')).map((b) => `${b.event}:${b.target}`),
+      tg: tg.filter((x) => x.kind.startsWith('site')).map((x) => x.kind),
+      keys: tg.map((x) => x.key ?? ''),
+      texts: tg.filter((x) => x.kind.startsWith('site')).map((x) => x.text),
+    };
+  };
+
   beforeAll(async () => {
     f = await createStaffFixture();
     owner = await signIn(f.app, 'owner-a', TEST_PASSWORD);
@@ -102,6 +143,9 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     ownerB = await signIn(f.app, 'owner-b', TEST_PASSWORD);
     admin = await signIn(f.app, 'platform-admin', TEST_PASSWORD);
     await siteFeature(owner, true);
+    // Telegram владельца и администратора: сообщения о снятии, проверке и жалобе ложатся в очередь.
+    await linkTelegram(f.app, owner, 7_120_001);
+    await linkTelegram(f.app, admin, 7_120_002);
   });
 
   afterAll(async () => {
@@ -288,14 +332,18 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     await siteFeature(ownerB, false);
   });
 
-  it('фото: тип по содержимому, не больше 1 920 px; удалённое с полки уходит из хранилища', async () => {
+  it('фото: тип по содержимому, сторона не больше 2 560 px; удалённое с полки уходит из хранилища', async () => {
     await open();
     const svg = await putPhoto(SVG);
     expect(svg.status).toBe(400);
     expect((await apiErr(svg)).code).toBe('photo_type');
-    const side = await putPhoto(png(3000, 100));
+    const side = await putPhoto(png(2561, 100));
     expect(side.status).toBe(400);
     expect((await apiErr(side)).code).toBe('photo_side');
+    const edge = await putPhoto(png(2560, 100));
+    expect(edge.status).toBe(200);
+    const { id: edgeId } = (await edge.json()) as { id: string };
+    expect((await call('DELETE', `/api/org/site/photos/${edgeId}`, owner)).status).toBe(204);
     expect((await putPhoto(png(10, 10), acc)).status).toBe(403);
 
     const files = () => [...(f.deps.storage as MemoryStorage).files.keys()];
@@ -311,7 +359,80 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     expect((await state()).photos.map((p) => p.id)).not.toContain(photo.id);
   });
 
-  it('снятие администратором: посетитель — 404, публикация — 409; «Отправить на проверку» один раз; разрешили — сайт снова виден, всё в «Истории»', async () => {
+  it('фото опубликованного сайта: «Удалить с полки» — 204, файл живёт, пока его показывают сайт и версии; скрытый блок и неверная ссылка 2ГИС посетителю не уходят', async () => {
+    const files = () => [...(f.deps.storage as MemoryStorage).files.keys()];
+    const upload = async () => {
+      const res = await putPhoto(png(320, 200));
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { id: string }).id;
+    };
+    const shown = await upload();
+    const hidden = await upload();
+    const d = draftOf(await open());
+    const base = { hide: false, w: 12, h: 0, bg: '', an: '', ic: '' };
+    d.blocks.splice(1, 0, { ...base, id: 'bgal', k: 'gallery', title: 'Галерея', photos: [shown] });
+    d.blocks.splice(1, 0, {
+      ...base,
+      id: 'bhid',
+      k: 'about',
+      hide: true,
+      title: 'Скрытый блок о нас',
+      text: 'Прежний шаблон',
+      photo: hidden,
+    });
+    const map = d.blocks.find((b) => b.k === 'map');
+    if (map) map.gis = 'javascript:alert(1)';
+    else
+      d.blocks.splice(1, 0, {
+        ...base,
+        id: 'bmap',
+        k: 'map',
+        title: 'Как нас найти',
+        own: true,
+        addr: 'Бишкек',
+        pt: null,
+        gis: 'javascript:alert(1)',
+      });
+    expect((await saveDraft(d)).status).toBe(200);
+    expect((await publish()).status).toBe(200);
+    const text = await (await visitor()).text();
+    expect(text).not.toContain('Скрытый блок о нас');
+    expect(text).not.toContain(hidden);
+    expect(text).not.toContain('javascript:');
+    expect((await call('GET', `/api/site/org-a/photo/${shown}`)).status).toBe(302);
+    expect((await call('GET', `/api/site/org-a/photo/${hidden}`)).status).toBe(404);
+
+    // Убрали из черновика и с полки: строка остаётся с отметкой, файл — пока его показывает сайт.
+    const keyOf = async (id: string) => {
+      const [row] = await f.t.admin.db
+        .select({ key: schema.orgSitePhotos.storageKey })
+        .from(schema.orgSitePhotos)
+        .where(eq(schema.orgSitePhotos.id, id));
+      return row?.key ?? null;
+    };
+    const key = (await keyOf(shown))!;
+    const d2 = draftOf(await state());
+    d2.blocks = d2.blocks.filter((b) => b.id !== 'bgal' && b.id !== 'bhid');
+    expect((await saveDraft(d2)).status).toBe(200);
+    expect((await call('DELETE', `/api/org/site/photos/${shown}`, owner)).status).toBe(204);
+    expect((await state()).photos.map((p) => p.id)).not.toContain(shown);
+    expect(files()).toContain(key);
+    expect((await call('GET', `/api/site/org-a/photo/${shown}`)).status).toBe(302);
+    // Повторное удаление уже убранного — 404 (вернуть на полку нельзя).
+    expect((await call('DELETE', `/api/org/site/photos/${shown}`, owner)).status).toBe(404);
+
+    // Файл уходит, когда на фото не ссылаются ни сайт, ни хранимые версии «Истории».
+    for (let i = 0; i < SITE_VERSIONS_KEPT; i++) {
+      expect((await publish()).status).toBe(200);
+    }
+    expect(files()).not.toContain(key);
+    expect(await keyOf(shown)).toBeNull();
+    expect((await call('GET', `/api/site/org-a/photo/${shown}`)).status).toBe(404);
+  });
+
+  it('снятие администратором: посетитель — 404, публикация — 409; «Отправить на проверку» один раз; разрешили — сайт снова виден, всё в «Истории»; владельцам и администраторам — Telegram и колокольчик', async () => {
+    const ownerId = await userIdOf('owner-a');
+    const adminId = await userIdOf('platform-admin');
     expect(
       (await call('POST', `/api/admin/sites/${f.a.orgId}/off`, owner, { reason: 'x' })).status,
     ).toBe(403);
@@ -326,6 +447,10 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     const pub = await publish();
     expect(pub.status).toBe(409);
     expect((await apiErr(pub)).code).toBe('site_removed');
+    // Владельцу — «Сайт снят с публикации» в Telegram и колокольчике (ведёт во вкладку «Сайт»).
+    const offNotices = await siteNotices(ownerId);
+    expect(offNotices.bell).toContain('site_off:site');
+    expect(offNotices.tg).toContain('site');
 
     const sent = await call('POST', '/api/org/site/review', owner, {
       version: (await state()).version,
@@ -339,6 +464,11 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     const row = (await adminSites()).sites.find((x) => x.orgId === f.a.orgId)!;
     expect(row.offReason).toBe('Чужой логотип');
     expect(row.reviewAt).not.toBeNull();
+    // Администраторам — «Сайт отправлен на проверку» (прототип `siteAdmNotify('review')`), один раз.
+    const review = await siteNotices(adminId);
+    expect(review.bell).toEqual(['site_review:admin_site']);
+    expect(review.tg).toEqual(['site']);
+    expect(review.texts).toEqual(['Сайт отправлен на проверку: Организация А, buhuchet.kg/org-a']);
 
     expect(
       (await call('POST', `/api/admin/sites/${f.a.orgId}/off`, admin, { reason: null })).status,
@@ -350,6 +480,7 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     const actions = history.events.map((e) => e.action);
     for (const a of ['site_publish', 'site_off', 'site_review', 'site_on'])
       expect(actions).toContain(a);
+    expect((await siteNotices(ownerId)).bell).toContain('site_on:site');
   });
 
   it('подписка не оплачена: до 30 дней — без форм, дольше — «Страница не найдена»; заблокированная организация — 404', async () => {
@@ -407,6 +538,17 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     const limited = await complain({ reason: 'stolen', text: 'ещё' });
     expect(limited.status).toBe(429);
     expect(await count()).toBe(start + 3);
+    // Администраторам — Telegram и колокольчик (ведёт в «Жалобы»); в истории организации — причина без текста.
+    const adminId = await userIdOf('platform-admin');
+    const notices = await siteNotices(adminId);
+    expect(notices.bell.filter((b) => b === 'site_complaint:admin_site')).toHaveLength(3);
+    expect(notices.tg.filter((k) => k === 'site_complaint')).toHaveLength(3);
+    const history = await f.t.admin.db
+      .select({ reason: auditLog.reason, actor: auditLog.actorUserId })
+      .from(auditLog)
+      .where(and(eq(auditLog.orgId, f.a.orgId), eq(auditLog.action, 'site_complaint')));
+    expect(history).toHaveLength(3);
+    expect(history.every((h) => h.reason === 'stolen' && h.actor === null)).toBe(true);
     // Организация жалоб не видит: их нет ни в состоянии сайта, ни в списках организации.
     expect(JSON.stringify(await state())).not.toContain('Фото с чужого сайта');
 
@@ -418,6 +560,44 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     expect((await done(owner)).status).toBe(403);
     expect((await done(admin)).status).toBe(204);
     expect((await done(admin)).status).toBe(404);
+  });
+
+  it('жалобы со всех адресов: не больше 10 в час на сайт и 30 на все сайты — дальше 429 и оповещение администратору', async () => {
+    const complainFrom = (ip: string) =>
+      f.app.request('/api/site/org-a/complaint', {
+        method: 'POST',
+        headers: { origin: TEST_ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': ip },
+        body: JSON.stringify({ reason: 'other', text: `Жалоба с адреса ${ip}` }),
+      });
+    const kinds = ['site_complaint_site', 'site_complaint_all'];
+    const adminId = await userIdOf('platform-admin');
+    const alerts = async () => (await siteNotices(adminId)).keys.filter((k) => k.includes('site-complaints'));
+    try {
+      // Прошлый тест принял 3 жалобы на этот сайт: ещё 7 с разных адресов — 200, следующая — 429.
+      for (let i = 1; i <= 7; i++) expect((await complainFrom(`198.18.40.${i}`)).status).toBe(200);
+      // Очередь администратора разобрана: оповещение отправляется сразу, и отправка не ждёт прежние сообщения
+      // (Telegram — не чаще сообщения в секунду в чат).
+      await f.t.admin.db
+        .delete(telegramOutbox)
+        .where(and(eq(telegramOutbox.userId, adminId), eq(telegramOutbox.status, 'pending')));
+      const perSite = await complainFrom('198.18.40.100');
+      expect(perSite.status).toBe(429);
+      expect((await apiErr(perSite)).code).toBe('complaint_rate');
+      // Общий предел: счёт сайта сброшен, на всю платформу — уже 30 за час.
+      await f.t.admin.db
+        .delete(rateLimits)
+        .where(and(eq(rateLimits.kind, 'site_complaint_site'), eq(rateLimits.subject, 'org-a')));
+      await f.t.admin.db
+        .insert(rateLimits)
+        .values(Array.from({ length: 20 }, () => ({ kind: 'site_complaint_all', subject: 'all' })));
+      const all = await complainFrom('198.18.41.1');
+      expect(all.status).toBe(429);
+      expect((await apiErr(all)).code).toBe('complaint_rate');
+      // Оповещение — не чаще раза в час: два отказа, одно сообщение в очереди администратора.
+      expect(await alerts()).toHaveLength(1);
+    } finally {
+      await f.t.admin.db.delete(rateLimits).where(inArray(rateLimits.kind, kinds));
+    }
   });
 
   it('шаблоны: только администратор платформы; новый — без правки программы и виден организациям; устаревшая версия — 409', async () => {

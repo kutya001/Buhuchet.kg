@@ -197,6 +197,15 @@ export const orgSitePhotos = pgTable(
       to: appRole,
       withCheck: sql`${t.createdBy} = app.current_user_id() and ${t.deletedAt} is null`,
     }),
+    // Роль приложения правит у фото только `deleted_at` (права на столбец — в миграции 0207) и только так:
+    // убрать с полки фото, а не обложку ролика; вернуть убранное фото нельзя (замечание ревьюера этапа 1).
+    pgPolicy('org_site_photos_update_guard', {
+      as: 'restrictive',
+      for: 'update',
+      to: appRole,
+      using: sql`${t.deletedAt} is null and ${t.yt} is null`,
+      withCheck: sql`${t.deletedAt} is not null`,
+    }),
     check('org_site_photos_shape_check', sql`${t.shape} in (${inList(SITE_PHOTO_SHAPES)})`),
     check(
       'org_site_photos_size_check',

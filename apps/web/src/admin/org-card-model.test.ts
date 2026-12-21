@@ -47,6 +47,21 @@ describe('карточка организации: «История»', () => {
     ).toBe('Подписка изменена: Вид: Месяц → Квартал; Пакет: 10 → 20. Причина: Оплата наличными');
   });
 
+  it('события сайта — словами «Истории сайта», причина жалобы — словами окна «Пожаловаться»', () => {
+    const pub = (to: string) =>
+      orgHistoryText(t, entry({ action: 'site_publish', changes: [{ field: 'site', to }] }));
+    expect(pub('first')).toBe(t('site.ed.hist.e.pub_first'));
+    expect(pub('update')).toBe(t('site.ed.hist.e.pub'));
+    expect(orgHistoryText(t, entry({ action: 'site_off', reason: 'Чужие фото' }))).toBe(
+      t('site.ed.hist.e.off', { why: 'Чужие фото' }),
+    );
+    expect(orgHistoryText(t, entry({ action: 'site_on' }))).toBe(t('site.ed.hist.e.on'));
+    expect(orgHistoryText(t, entry({ action: 'site_review' }))).toBe(t('site.ed.hist.e.review'));
+    expect(orgHistoryText(t, entry({ action: 'site_complaint', reason: 'stolen' }))).toBe(
+      t('site.ed.hist.e.cmp', { why: t('site.cmp.why.stolen') }),
+    );
+  });
+
   it('создание и открытие карточки', () => {
     expect(orgHistoryText(t, entry({ action: 'create' }))).toBe(
       'Организация создана вместе с владельцем',

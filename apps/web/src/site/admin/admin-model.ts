@@ -1,9 +1,12 @@
 import {
   addDays,
   SITE_BLOCK_KINDS,
+  SITE_COMPLAINT_REASONS,
   SITE_FIXED_BLOCKS,
   type IsoDate,
   type SiteBlockKind,
+  type SiteComplaintReason,
+  type Translate,
 } from '@buhuchet/domain';
 import type { AdminSiteItem, AdminSiteTemplateBody } from '@buhuchet/shared';
 
@@ -15,19 +18,30 @@ export type AdminTemplateBlock = AdminSiteTemplateBody['blocks'][number];
  * `sadmRows`, `sadmTplDlg`): состояние сайта строкой списка и состав блоков шаблона. Без React — юнит-тесты.
  */
 
-export type AdminSiteStateKey = 'pub' | 'off' | 'review' | 'draft' | 'hidden' | 'blocked';
+export type AdminSiteStateKey = 'pub' | 'sub30' | 'off' | 'review' | 'draft' | 'hidden' | 'blocked';
 
 /**
  * Состояние сайта для столбца «Состояние» (`sadmRows().state`): снят администратором (ждёт ли проверки),
  * организация заблокирована, сайт не опубликован (или функция «Сайт» выключена), подписка не оплачена больше
- * 30 дней — скрыт; иначе «Опубликован». Как `site_public` базы, без ожидающей оплаты, открывающей доступ.
+ * 30 дней — скрыт, первые 30 дней после «Оплачено до» — «Виден 30 дней после окончания подписки» (прототип
+ * `siteStateT.sub30`); иначе «Опубликован». Как `site_public` базы, без ожидающей оплаты, открывающей доступ.
  */
 export function adminSiteState(x: AdminSiteItem, today: IsoDate): AdminSiteStateKey {
   if (x.offReason) return x.reviewAt ? 'review' : 'off';
   if (x.orgStatus !== 'active') return 'blocked';
   if (!x.publishedAt || !x.siteOn) return 'draft';
-  if (!x.isDemo && !(x.paidUntil && x.paidUntil >= addDays(today, -30))) return 'hidden';
+  if (!x.isDemo) {
+    if (!(x.paidUntil && x.paidUntil >= addDays(today, -30))) return 'hidden';
+    if (x.paidUntil < today) return 'sub30';
+  }
   return 'pub';
+}
+
+/** Причина жалобы словами (`site.cmp.why.*`, как в окне «Пожаловаться»); незнакомый код — как есть. */
+export function complaintReasonText(t: Translate, reason: string): string {
+  return (SITE_COMPLAINT_REASONS as readonly string[]).includes(reason)
+    ? t(`site.cmp.why.${reason as SiteComplaintReason}`)
+    : reason;
 }
 
 export const adminSiteTone = (s: AdminSiteStateKey) =>

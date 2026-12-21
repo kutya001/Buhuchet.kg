@@ -2,6 +2,7 @@ import type { AdminSiteItem } from '@buhuchet/shared';
 import { describe, expect, it } from 'vitest';
 import {
   adminSiteState,
+  complaintReasonText,
   newTemplateCode,
   TEMPLATE_KINDS,
   templateBlocks,
@@ -32,9 +33,10 @@ const site = (patch: Partial<AdminSiteItem> = {}): AdminSiteItem => ({
 describe('состояние сайта в Админке (прототип sadmRows)', () => {
   const today = '2026-12-21';
 
-  it('опубликован, пока подписка оплачена или прошло не больше 30 дней', () => {
+  it('опубликован, пока подписка оплачена; 30 дней после «Оплачено до» — виден без форм, дальше скрыт', () => {
     expect(adminSiteState(site(), today)).toBe('pub');
-    expect(adminSiteState(site({ paidUntil: '2026-11-21' }), today)).toBe('pub');
+    expect(adminSiteState(site({ paidUntil: '2026-11-21' }), today)).toBe('sub30');
+    expect(adminSiteState(site({ paidUntil: today }), today)).toBe('pub');
     expect(adminSiteState(site({ paidUntil: '2026-11-20' }), today)).toBe('hidden');
     expect(adminSiteState(site({ paidUntil: null }), today)).toBe('hidden');
     expect(adminSiteState(site({ paidUntil: null, isDemo: true }), today)).toBe('pub');
@@ -86,5 +88,13 @@ describe('состав шаблона (прототип sadmTplDlg)', () => {
 
   it('код нового шаблона подходит схеме записи', () => {
     expect(newTemplateCode(Date.UTC(2026, 11, 21))).toMatch(/^[a-z0-9-]{1,40}$/);
+  });
+});
+
+describe('причина жалобы в Админке', () => {
+  it('код причины — словами из окна «Пожаловаться», незнакомый — как есть', () => {
+    const t = ((k: string) => `[${k}]`) as Parameters<typeof complaintReasonText>[0];
+    expect(complaintReasonText(t, 'stolen')).toBe('[site.cmp.why.stolen]');
+    expect(complaintReasonText(t, 'нечто')).toBe('нечто');
   });
 });

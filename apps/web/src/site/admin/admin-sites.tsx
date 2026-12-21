@@ -38,7 +38,8 @@ import {
   type GridColumn,
 } from '@buhuchet/ui';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { localGridPage, type LocalColumn } from '../../admin/subs-model';
 import { api, apiFailure, callApi } from '../../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../../dialog-slot';
@@ -47,11 +48,13 @@ import type { Translate } from '../../l10n/translate';
 import { useGridLabels } from '../../lists/grid-labels';
 import { useListPage, type FetchListPage } from '../../lists/use-list-page';
 import { useViewSettings } from '../../lists/view-settings';
+import { dropAddressParam } from '../../record-link';
 import { useShell } from '../../shell/context';
 import { blockName } from '../editor/model';
 import {
   adminSiteState,
   adminSiteTone,
+  complaintReasonText,
   newTemplateCode,
   TEMPLATE_KINDS,
   templateBlocks,
@@ -134,6 +137,16 @@ function useAdminSitesRefresh() {
 export function AdminSitesTab() {
   const t = useT();
   const [part, setPart] = useState<Part>('sites');
+  // Строка колокольчика «Жалоба на сайт» (прототип `open: {k: 'site_adm', id: 'cmp'}`): часть «Жалобы» и адрес
+  // без `?part=`.
+  const partParam = useSearchParams().get('part');
+  const openPart = useEffectEvent((value: string) => {
+    dropAddressParam('part');
+    if (value === 'cmp' || value === 'tpl' || value === 'sites') setPart(value);
+  });
+  useEffect(() => {
+    if (partParam) openPart(partParam);
+  }, [partParam]);
   const data = useQuery(adminSitesQuery);
   const fresh = data.data?.complaints.filter((c) => c.status === 'new').length ?? 0;
   return (
@@ -459,7 +472,13 @@ function complaintColumns(t: Translate): GridColumn<AdminSiteComplaint>[] {
       text: (x) => siteAddress(x.slug),
       cell: (x) => <span className="font-mono">{siteAddress(x.slug)}</span>,
     },
-    { key: 'why', label: t('site.sa.c.why'), type: 'enum', width: 220, text: (x) => x.reason },
+    {
+      key: 'why',
+      label: t('site.sa.c.why'),
+      type: 'enum',
+      width: 220,
+      text: (x) => complaintReasonText(t, x.reason),
+    },
     { key: 'text', label: t('site.sa.c.text'), type: 'text', width: 280, text: (x) => x.body },
     {
       key: 'st',
@@ -584,7 +603,7 @@ function ComplaintDialog({
         open={open}
         onClose={onClose}
         size="mid"
-        title={c.reason}
+        title={complaintReasonText(t, c.reason)}
         sub={`${c.orgName} · ${siteAddress(c.slug)} · ${momentText(c.createdAt)}`}
         footer={
           <>

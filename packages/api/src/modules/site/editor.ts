@@ -9,6 +9,7 @@ import {
   insertSiteVersion,
   purgeSitePhotos,
   siteHistory,
+  siteReviewNotice,
   siteTemplateList,
   siteVersionSnapshot,
   siteVersionSnapshots,
@@ -19,6 +20,7 @@ import {
   type OrgContext,
 } from '@buhuchet/db';
 import {
+  formatText,
   imageType,
   SITE_COVER_MAX_BYTES,
   SITE_VERSIONS_KEPT,
@@ -42,6 +44,7 @@ import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail, versionedSaveResponses } from '../../errors';
 import { requirePermission } from '../../middleware/access';
+import { serverTexts } from '../l10n/texts';
 import {
   dropSiteFiles,
   ensureEditable,
@@ -119,7 +122,7 @@ export function siteOpenHandler(deps: ApiDeps): RouteHandler<typeof siteOpenRout
       } else if (siteLockFree({ user: row.lockUser, at: row.lockAt }, userId, now)) {
         await updateOrgSite(tx, userId, { lockUser: userId, lockAt: now });
       }
-      return siteStateOf(deps, tx, ctx, features, first);
+      return siteStateOf(deps.clock.now(), tx, ctx, features, first);
     });
     return c.json(state, 200);
   };
@@ -142,7 +145,7 @@ export function siteStateHandler(deps: ApiDeps): RouteHandler<typeof siteStateRo
   return async (c) => {
     const state = await inSite(deps, c, async (tx, ctx, features) => {
       if (!(await getOrgSite(tx))) siteFail(404, 'site_none');
-      return siteStateOf(deps, tx, ctx, features, false);
+      return siteStateOf(deps.clock.now(), tx, ctx, features, false);
     });
     return c.json(state, 200);
   };
@@ -359,11 +362,13 @@ export const siteReviewRoute = createRoute({
 
 /**
  * «Отправить на проверку» (прототип `#se-review`): только снятый сайт и один раз до решения
- * администратора; администратор видит «На проверке» в «Сайтах организаций».
+ * администратора; администратор видит «Снят, ждёт проверки» в «Сайтах организаций» и получает Telegram и строку
+ * колокольчика.
  */
 export function siteReviewHandler(deps: ApiDeps): RouteHandler<typeof siteReviewRoute, AppEnv> {
   return async (c) => {
     const body = c.req.valid('json');
+    const t = await serverTexts(deps);
     const version = await inSite(deps, c, async (tx, ctx) => {
       const now = deps.clock.now();
       const row = await lockedSite(tx);
@@ -372,6 +377,13 @@ export function siteReviewHandler(deps: ApiDeps): RouteHandler<typeof siteReview
       if (row.reviewAt) siteFail(400, 'site_review_sent');
       const version = await updateOrgSite(tx, ctx.userId!, { reviewAt: now });
       await writeHistory(tx, { entity: 'organization', entityId: ctx.orgId, action: 'site_review' });
+      // Администраторам — Telegram и колокольчик (прототип `siteAdmNotify('review')`), в той же транзакции.
+      const profile = await getOrgProfile(tx, ctx.orgId);
+      const text = formatText(t('site.sa.review_notice'), {
+        org: profile?.name ?? '',
+        slug: profile?.slug ?? '',
+      });
+      await siteReviewNotice(tx, { tgText: deps.telegram ? text : '', bellText: text, now });
       return version;
     });
     return c.json({ version }, 200);

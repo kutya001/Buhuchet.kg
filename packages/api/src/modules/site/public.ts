@@ -2,7 +2,7 @@ import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
 import {
   messageTemplates,
   siteComplaintAdd,
-  siteEmployeePhotoKey,
+  siteEmployeePhotoKeys,
   siteMapRows,
   sitePhotoKey,
   sitePhotoShapes,
@@ -16,10 +16,13 @@ import {
 import {
   botTemplate,
   fillTemplate,
+  SITE_COMPLAINTS_ALL_PER_HOUR,
   SITE_COMPLAINTS_PER_HOUR,
+  SITE_COMPLAINTS_SITE_PER_HOUR,
   siteButtonInput,
   siteButtonProblem,
   sitePhotoRefs,
+  siteUrlProblem,
   siteYoutubeId,
   type SiteButtonKind,
   type SiteButtonLike,
@@ -30,6 +33,7 @@ import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { clientIpSubject } from '../../client-ip';
 import { apiError } from '../../errors';
+import { alertTexts, sendPlatformAlert } from '../../jobs/alerts';
 import { serverTexts } from '../l10n/texts';
 import { ownLogoKey } from '../org/logo-link';
 import { ownPhotoKey } from '../staff/photo';
@@ -56,6 +60,24 @@ async function visible(deps: ApiDeps, slug: string): Promise<SitePublicRow | nul
   return sitePublic(deps.db, slug, siteToday(deps));
 }
 
+type VisitorSnap = Item & { blocks: Block[]; btns: Item[] };
+
+/**
+ * Опубликованная копия глазами посетителя (№ 159): скрытых блоков (`hide`) нет ни в ответе, ни в ссылках на фото,
+ * обложки и «Команду» — после смены шаблона там остаются прежние блоки, например «Команда» с ФИО; ссылка 2ГИС у
+ * «Карты» — только проверенная (`siteUrlProblem`), иначе пусто и экран строит её по точке или адресу.
+ */
+function visitorSnap(published: unknown): VisitorSnap {
+  const snap = structuredClone(published) as VisitorSnap;
+  snap.blocks = snap.blocks.filter((b) => b.hide !== true);
+  for (const b of snap.blocks) {
+    if (b.k === 'map' && typeof b.gis === 'string' && b.gis && siteUrlProblem('gis', b.gis)) {
+      b.gis = '';
+    }
+  }
+  return snap;
+}
+
 const orgCtx = (orgId: string) => ({ orgId, userId: null });
 
 export const sitePageRoute = createRoute({
@@ -78,7 +100,7 @@ export function sitePageHandler(deps: ApiDeps): RouteHandler<typeof sitePageRout
     const { slug } = c.req.valid('param');
     const site = await visible(deps, slug);
     if (!site) return c.json(notFound(), 404);
-    const snap = structuredClone(site.published) as Item & { blocks: Block[]; btns: Item[] };
+    const snap = visitorSnap(site.published);
     // «Команда»: у карточки из «Сотрудников» без своего фото — фото профиля, пока не выключено (v214 П6).
     const empIds: string[] = [];
     for (const b of snap.blocks) {
@@ -93,12 +115,9 @@ export function sitePageHandler(deps: ApiDeps): RouteHandler<typeof sitePageRout
       deps.db,
       orgCtx(site.orgId),
       async (tx) => {
-        const photos = new Set<string>();
-        for (const id of new Set(empIds)) {
-          if (ownPhotoKey(await siteEmployeePhotoKey(tx, id), site.orgId)) photos.add(id);
-        }
+        const keys = await siteEmployeePhotoKeys(tx, empIds);
         return {
-          photos,
+          photos: new Set([...keys].flatMap(([id, key]) => (ownPhotoKey(key, site.orgId) ? [id] : []))),
           covers: await siteVideoCovers(tx, videoIds),
           shapes: await sitePhotoShapes(tx, refs),
         };
@@ -133,8 +152,9 @@ export function sitePageHandler(deps: ApiDeps): RouteHandler<typeof sitePageRout
     const btns = snap.btns.filter((b) => b.org === true);
     const usesPhone = btns.some((b) => siteButtonInput(b.k as SiteButtonKind) === 'phone');
     const usesMail = btns.some((b) => b.k === 'mail');
+    // Скрытых блоков в копии уже нет: адрес — только если его показывает «Карта» или «Контакты».
     const usesAddress = snap.blocks.some(
-      (b) => !b.hide && ((b.k === 'map' && b.own !== true) || b.k === 'contacts'),
+      (b) => (b.k === 'map' && b.own !== true) || b.k === 'contacts',
     );
     return c.json(
       {
@@ -176,7 +196,7 @@ export function sitePagePhotoHandler(
   return async (c) => {
     const { slug, id } = c.req.valid('param');
     const site = await visible(deps, slug);
-    if (!site || !sitePhotoRefs(site.published as unknown as SiteSnapLike).has(id)) {
+    if (!site || !sitePhotoRefs(visitorSnap(site.published) as unknown as SiteSnapLike).has(id)) {
       return c.json(notFound(), 404);
     }
     const key = await withOrgContext(deps.db, orgCtx(site.orgId), (tx) => sitePhotoKey(tx, id));
@@ -226,15 +246,16 @@ export function sitePageTeamHandler(deps: ApiDeps): RouteHandler<typeof sitePage
   return async (c) => {
     const { slug, block, i } = c.req.valid('param');
     const site = await visible(deps, slug);
-    const blocks = (site?.published.blocks ?? []) as Block[];
+    const blocks = site ? visitorSnap(site.published).blocks : [];
     const item = blocks.find((b) => b.id === block && b.k === 'team')?.items?.[i];
     if (!site || !item || typeof item.emp !== 'string' || item.profPh === false || item.photo) {
       return c.json(notFound(), 404);
     }
     const emp = item.emp;
-    const key = await withOrgContext(deps.db, orgCtx(site.orgId), (tx) =>
-      siteEmployeePhotoKey(tx, emp),
+    const keys = await withOrgContext(deps.db, orgCtx(site.orgId), (tx) =>
+      siteEmployeePhotoKeys(tx, [emp]),
     );
+    const key = keys.get(emp) ?? null;
     if (!ownPhotoKey(key, site.orgId)) return c.json(notFound(), 404);
     return redirectToFile(deps, c, key, 'public');
   };
@@ -255,7 +276,9 @@ export function sitePageCoverHandler(
   return async (c) => {
     const { slug, vid } = c.req.valid('param');
     const site = await visible(deps, slug);
-    if (!site || !snapshotVideoIds(site.published).includes(vid)) return c.json(notFound(), 404);
+    if (!site || !snapshotVideoIds(visitorSnap(site.published)).includes(vid)) {
+      return c.json(notFound(), 404);
+    }
     const key = await withOrgContext(deps.db, orgCtx(site.orgId), (tx) =>
       siteVideoCoverKey(tx, vid),
     );
@@ -269,6 +292,37 @@ const SITE_COMPLAINT_RATE = {
   max: SITE_COMPLAINTS_PER_HOUR,
   windowSeconds: 3600,
 } as const;
+/** Жалобы на один сайт со всех адресов за час (субъект — адрес сайта). */
+export const SITE_COMPLAINT_SITE_RATE = {
+  kind: 'site_complaint_site',
+  max: SITE_COMPLAINTS_SITE_PER_HOUR,
+  windowSeconds: 3600,
+} as const;
+/** Жалобы на все сайты со всех адресов за час (субъект `all`, как у загрузок заявки). */
+export const SITE_COMPLAINT_ALL_RATE = {
+  kind: 'site_complaint_all',
+  max: SITE_COMPLAINTS_ALL_PER_HOUR,
+  windowSeconds: 3600,
+} as const;
+/** Оповещение администратору платформы о сработавшем общем пределе жалоб — не чаще раза в час. */
+const SITE_COMPLAINT_ALERT_EVERY_SECONDS = 3600;
+
+/** Общий предел жалоб сработал — оповещение администратору платформы (не чаще раза в час). Не бросает. */
+async function complaintLimitAlert(deps: ApiDeps): Promise<void> {
+  try {
+    const t = await alertTexts(deps);
+    await sendPlatformAlert(deps, {
+      key: 'site-complaints',
+      everySeconds: SITE_COMPLAINT_ALERT_EVERY_SECONDS,
+      text: t('alert.site_complaints', {
+        max: SITE_COMPLAINTS_ALL_PER_HOUR,
+        siteMax: SITE_COMPLAINTS_SITE_PER_HOUR,
+      }),
+    });
+  } catch (err) {
+    deps.logger.error({ err }, 'сайт: оповещение о пределе жалоб не отправлено');
+  }
+}
 
 export const siteComplaintRoute = createRoute({
   method: 'post',
@@ -286,13 +340,17 @@ export const siteComplaintRoute = createRoute({
     },
     400: { description: 'Неверная причина или текст длиннее 1 000 знаков', content: error },
     ...nf,
-    429: { description: 'Больше 3 жалоб в час с адреса', content: error },
+    429: {
+      description: 'Больше 3 жалоб в час с адреса, 10 в час на сайт или 30 в час на все сайты',
+      content: error,
+    },
   },
 });
 
 /**
  * «Пожаловаться» (прототип `siteReportDlg`): причина из списка, текст до 1 000 знаков, не больше 3 в час с
- * адреса; заполненное поле-ловушка — ответ «принято» без записи (робот не узнаёт, что его отсеяли).
+ * адреса, 10 в час на сайт и 30 в час на все сайты со всех адресов (сработал общий — оповещение администратору);
+ * заполненное поле-ловушка — ответ «принято» без записи (робот не узнаёт, что его отсеяли).
  */
 export function siteComplaintHandler(
   deps: ApiDeps,
@@ -306,6 +364,13 @@ export function siteComplaintHandler(
     if (!site) return c.json(notFound(), 404);
     const slot = await takeRateLimit(deps.db, SITE_COMPLAINT_RATE, subject);
     if (!slot.ok) siteFail(429, 'complaint_rate');
+    // Пределы со всех адресов — после предела по адресу (п. О-56): один сайт и вся платформа.
+    const perSite = await takeRateLimit(deps.db, SITE_COMPLAINT_SITE_RATE, slug);
+    const all = perSite.ok ? await takeRateLimit(deps.db, SITE_COMPLAINT_ALL_RATE, 'all') : null;
+    if (!perSite.ok || !all?.ok) {
+      await complaintLimitAlert(deps);
+      siteFail(429, 'complaint_rate');
+    }
     const [templates, t] = await Promise.all([messageTemplates(deps.db), serverTexts(deps)]);
     const text = fillTemplate(botTemplate('tgSiteComplaint', templates.tgSiteComplaint), {
       организация: site.name,

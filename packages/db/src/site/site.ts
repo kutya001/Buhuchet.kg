@@ -358,13 +358,20 @@ export async function siteTeamEmployees(
     .orderBy(asc(employees.fullName), asc(employees.id));
 }
 
-/** Ключ фото профиля действующего сотрудника организации; нет — null. */
-export async function siteEmployeePhotoKey(tx: Tx, id: string): Promise<string | null> {
-  const [row] = await tx
-    .select({ key: employees.photoKey })
+/**
+ * Ключи фото профиля действующих сотрудников для карточек «Команды» (мини П6) — одним запросом на всю страницу
+ * сайта (замечание ревьюера этапа 1: не запрос на карточку). Нет фото — сотрудника нет в ответе.
+ */
+export async function siteEmployeePhotoKeys(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = await tx
+    .select({ id: employees.id, key: employees.photoKey })
     .from(employees)
-    .where(and(eq(employees.id, id), eq(employees.active, true)));
-  return row?.key ?? null;
+    .where(and(inArray(employees.id, [...new Set(ids)]), eq(employees.active, true)));
+  return new Map(rows.flatMap((r) => (r.key ? [[r.id, r.key] as const] : [])));
 }
 
 /** Шаблон сайта (справочник платформы, П5). */
@@ -488,6 +495,21 @@ export async function siteComplaintAdd(
   );
   const r = rows[0];
   return r ? { id: r.complaint_id, orgId: r.org_id, orgName: r.org_name } : null;
+}
+
+/**
+ * «Отправить на проверку» (П7, прототип `siteAdmNotify('review')`): администраторам платформы — Telegram и строка
+ * колокольчика (функция `app.site_review_notice`, миграция 0207). Звать в транзакции организации после отметки
+ * `review_at`; пустой `tgText` — без Telegram. Возвращает число сообщений в очереди.
+ */
+export async function siteReviewNotice(
+  tx: Tx,
+  o: { tgText: string; bellText: string; now: Date },
+): Promise<number> {
+  const [row] = await tx.execute<{ n: number | string | null }>(
+    sql`select app.site_review_notice(${o.tgText}, ${o.bellText}, ${o.now.toISOString()}::timestamptz) as n`,
+  );
+  return Number(row?.n ?? 0);
 }
 
 /* ═════════════ Админка → «Сайты организаций» (П5, П7) ═════════════ */

@@ -111,7 +111,9 @@ function Editor({
   const [tplAsked, setTplAsked] = useState(state.first);
   if (state.first && !tplAsked) {
     setTplAsked(true);
-    if (!editor.ro) setStack((s) => [{ k: 'tpl', first: true }, ...s]);
+    // Окно выбора шаблона — одно: второй признак «первый вход» его не повторяет.
+    if (!editor.ro)
+      setStack((s) => (s.some((d) => d.k === 'tpl') ? s : [{ k: 'tpl', first: true }, ...s]));
   }
   const [palette, setPalette] = useState(false);
   const [menu, setMenu] = useState<{ id: string; place: MenuPlace } | null>(null);
@@ -478,6 +480,7 @@ function Editor({
             className={`btn ${buttonClass('default', 'sm')}`}
             disabled={ro}
             title={t('site.ed.theme_tip')}
+            data-se-theme=""
             onClick={() => open({ k: 'theme' })}
           >
             <Icon name="sliders" size="sm" />

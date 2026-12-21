@@ -163,7 +163,7 @@ function addDays(day: string, n: number): string {
  * «Основного», которые сайт берёт сам.
  */
 export async function siteStateOf(
-  deps: ApiDeps,
+  now: Date,
   tx: Tx,
   ctx: OrgContext,
   features: Record<Feature, boolean>,
@@ -173,7 +173,6 @@ export async function siteStateOf(
   if (!row) throw new RecordNotFoundError('organization', ctx.orgId);
   const profile = await getOrgProfile(tx, ctx.orgId);
   if (!profile) throw new RecordNotFoundError('organization', ctx.orgId);
-  const now = deps.clock.now();
   const today = bishkekDate(now);
   const lockedBy =
     row.lockUser && !siteLockFree({ user: row.lockUser, at: row.lockAt }, ctx.userId ?? '', now)

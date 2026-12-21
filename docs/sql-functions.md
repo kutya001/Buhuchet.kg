@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 242; с повышенными правами (SECURITY DEFINER): 216, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 105 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 145 (их проверяют тесты методов API, которые функцию используют).
+Функций: 243; с повышенными правами (SECURITY DEFINER): 217, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 105 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 145 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -211,6 +211,7 @@
 | `app.site_complaint_add` | site | 0207_site_stage1 | definer | нет — жалоба посетителя без входа: только на видимый сайт, предел по адресу | `packages/db/src/site/site-functions.test.ts` |
 | `app.site_map` | site | 0207_site_stage1 | definer | нет — карта сайта для поисковиков: адреса видимых сайтов с «Показывать в поиске» | `packages/db/src/site/site-functions.test.ts` |
 | `app.site_public` | site | 0207_site_stage1 | definer | нет — сайт организации без входа: только опубликованный и видимый | `packages/db/src/site/site-functions.test.ts` |
+| `app.site_review_notice` | site | 0207_site_stage1 | definer | да | `packages/db/src/site/site-functions.test.ts` |
 | `app.task_series_job_guard` | tasks | 0179_tasks_series_requests_guards | invoker | — | нет |
 | `app.bell_cleanup` | telegram | 0157_package_1611 | definer | да | `packages/api/src/jobs/repeat-slots.test.ts`, `packages/db/src/package-1611.test.ts` |
 | `app.telegram_bot_state` | telegram | 0190_telegram_cleanup_job_orgs | definer | да | `packages/db/src/telegram/telegram-outbox.test.ts` |

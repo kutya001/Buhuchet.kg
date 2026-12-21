@@ -17,6 +17,13 @@ export const SITE_PHOTO_MAX_BYTES = 4 * 1024 * 1024;
 export const SITE_COVER_MAX_BYTES = 2 * 1024 * 1024;
 /** Жалоба на сайт: не больше 3 в час с одного адреса (прототип `siteReportDlg`). */
 export const SITE_COMPLAINTS_PER_HOUR = 3;
+/**
+ * Жалобы со всех адресов: не больше 10 в час на один сайт и 30 в час на все сайты (п. 11 правил защиты, п. О-56:
+ * предел и с адреса, и со всех вместе) — поток жалоб с многих адресов не забьёт общую очередь Telegram
+ * администраторов; при срабатывании — оповещение администратору платформы не чаще раза в час.
+ */
+export const SITE_COMPLAINTS_SITE_PER_HOUR = 10;
+export const SITE_COMPLAINTS_ALL_PER_HOUR = 30;
 /** Причина снятия с публикации — до 300 знаков (прототип `siteOffDlg`). */
 export const SITE_OFF_REASON_MAX = 300;
 /** Как разобрана жалоба — до 300 знаков. */

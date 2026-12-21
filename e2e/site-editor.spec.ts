@@ -5,6 +5,7 @@ import {
   type Browser,
   type Page,
   type PlaywrightWorkerArgs,
+  type Response,
 } from '@playwright/test';
 import {
   ADMIN_PASSWORD,
@@ -14,7 +15,7 @@ import {
   search,
   uniqueInn,
 } from './admin';
-import { signIn, uniqueLogin } from './helpers';
+import { signIn, stillElement, uniqueLogin } from './helpers';
 
 // Сайт организации (доработки 20.12.2026, сайт П1–П7; этап 1 плана стенда): конструктор вкладки «Сайт»,
 // публикация, страница без входа, жалоба посетителя и Админка «Сайты организаций». Организация своя на
@@ -22,6 +23,16 @@ import { signIn, uniqueLogin } from './helpers';
 
 const OWNER_PASSWORD = ownerPassword();
 const OWN_PASSWORD = 'Свой-пароль-сайт-1';
+
+/** Контексты теста (владелец через API, посетитель) — закрываются после теста, и при падении тоже. */
+const opened: Array<() => Promise<void>> = [];
+test.afterEach(async () => {
+  for (const close of opened.splice(0)) await close().catch(() => undefined);
+});
+
+/** Ответ метода API на действие экрана: ждём его, а не окно или уведомление (№ 131). */
+const apiResponse = (page: Page, method: string, path: RegExp) =>
+  page.waitForResponse((r: Response) => r.request().method() === method && path.test(r.url()));
 
 interface SiteOrg {
   name: string;
@@ -42,6 +53,7 @@ async function siteOrg(
 ): Promise<SiteOrg> {
   const origin = new URL(baseURL).origin;
   const admin = await playwright.request.newContext({ baseURL });
+  opened.push(() => admin.dispose());
   const adminLogin = await platformAdmin(admin, origin);
   const ownerLogin = uniqueLogin('e2e-site');
   const name = `ОсОО «${uniqueLogin('Сайт')}»`;
@@ -61,13 +73,16 @@ async function siteOrg(
     organization: { id: string; slug: string };
   };
   const owner = await playwright.request.newContext({ baseURL });
+  opened.push(() => owner.dispose());
   await signIn(owner, origin, ownerLogin, OWNER_PASSWORD);
   const changed = await owner.post('/api/auth/password', {
     headers: { origin },
     data: { currentPassword: OWNER_PASSWORD, newPassword: OWN_PASSWORD },
   });
   expect(changed.status(), await changed.text()).toBe(200);
-  const policy = (await (await owner.get('/api/org/policy')).json()) as { version: number };
+  const read = await owner.get('/api/org/policy', { maxRetries: 2 });
+  expect(read.status(), await read.text()).toBe(200);
+  const policy = (await read.json()) as { version: number };
   const on = await owner.patch('/api/org/policy', {
     headers: { origin },
     data: { version: policy.version, features: { site: true } },
@@ -104,6 +119,7 @@ async function visitorPage(browser: Browser, baseURL: string) {
     baseURL,
     extraHTTPHeaders: { 'x-forwarded-for': `198.18.${part()}.${part()}` },
   });
+  opened.push(() => ctx.close());
   return ctx.newPage();
 }
 
@@ -131,6 +147,21 @@ async function addTile(page: Page, kind: string) {
   const add = page.locator('[data-se-add]');
   if ((await add.getAttribute('aria-expanded')) !== 'true') await add.click();
   await page.locator(`[data-se-tile="${kind}"]`).click();
+}
+
+/** «Опубликовать» в редакторе: согласие с «Правилами размещения», ответ сервера, окно «Ссылка готова». */
+async function publishInEditor(page: Page) {
+  await page.locator('.se-bar').getByRole('button', { name: 'Опубликовать', exact: true }).click();
+  const pub = page.getByRole('dialog', { name: 'Опубликовать сайт?' });
+  await stillElement(pub);
+  await pub.getByRole('checkbox', { name: /Согласен с «Правилами размещения»/ }).check();
+  const published = apiResponse(page, 'POST', /\/api\/org\/site\/publish$/);
+  await pub.locator('[data-se-pub-ok]').click();
+  const res = await published;
+  expect(res.status(), await res.text()).toBe(200);
+  const ready = page.getByRole('dialog', { name: 'Ссылка готова' });
+  await ready.getByRole('button', { name: 'Закрыть' }).click();
+  await expect(ready).toBeHidden();
 }
 
 test.describe('Сайт организации: конструктор, публикация и Админка', () => {
@@ -164,10 +195,15 @@ test.describe('Сайт организации: конструктор, публ
     await bar.getByRole('button', { name: 'Опубликовать', exact: true }).click();
     const pub = page.getByRole('dialog', { name: 'Опубликовать сайт?' });
     await expect(pub).toContainText(site.slug);
+    // На телефоне окно выезжает нижним листом — нажимаем, когда встало на место (№ 34).
+    await stillElement(pub);
     await pub.locator('[data-se-pub-ok]').click();
     await expect(pub).toContainText('Нужно согласие с «Правилами размещения»');
     await pub.getByRole('checkbox', { name: /Согласен с «Правилами размещения»/ }).check();
+    const published = apiResponse(page, 'POST', /\/api\/org\/site\/publish$/);
     await pub.locator('[data-se-pub-ok]').click();
+    const pubRes = await published;
+    expect(pubRes.status(), await pubRes.text()).toBe(200);
     await expect(pub).toBeHidden();
     // После первой публикации — «Ссылка готова» с адресом сайта.
     const ready = page.getByRole('dialog', { name: 'Ссылка готова' });
@@ -184,12 +220,15 @@ test.describe('Сайт организации: конструктор, публ
     // Правка черновика посетителю не видна, пока её не опубликовали.
     await phoneView(page, isMobile, 'Блоки');
     await blockRow(page, 'Первый экран').click();
+    // Черновик уходит на сервер через 0,7 с: посетителя перечитываем после ответа сохранения (№ 33).
+    const saved = apiResponse(page, 'PUT', /\/api\/org\/site\/draft$/);
     await page.locator('.se-set').getByLabel('Заголовок').first().fill(`Черновик ${word}`);
+    const saveRes = await saved;
+    expect(saveRes.status(), await saveRes.text()).toBe(200);
     await expect(bar).toContainText('Есть неопубликованные изменения');
     await visitor.reload();
     await expect(visitor.locator('.st-k-hero')).toContainText(`Бухгалтерия ${word}`);
     await expect(visitor.locator('body')).not.toContainText(`Черновик ${word}`);
-    await visitor.context().close();
   });
 
   test('(сайт П3) блоки: «Добавить блок», ряд из двух, «Скрыть» и «Показать», «Шаг назад», второй «Написать нам» не ставится', async ({
@@ -276,6 +315,9 @@ test.describe('Сайт организации: конструктор, публ
     playwright,
     browser,
   }) => {
+    // Длинный путь одним тестом: организация, публикация, посетитель с жалобой, вход администратора, два
+    // действия в Админке и три перечитывания страницы посетителя — на машине CI ближе к 30 с.
+    test.slow();
     const origin = new URL(baseURL!).origin;
     const site = await siteOrg(playwright, baseURL!);
     await publishByApi(site, origin);
@@ -286,9 +328,13 @@ test.describe('Сайт организации: конструктор, публ
     await visitor.goto(`/${site.slug}`);
     await visitor.getByRole('button', { name: 'Пожаловаться' }).click();
     const cmp = visitor.getByRole('dialog', { name: 'Пожаловаться на сайт' });
+    await stillElement(cmp);
     await cmp.getByRole('radio', { name: 'Чужие фото или тексты' }).check();
     await cmp.getByLabel('Что не так').fill(`Фото с чужого сайта ${word}`);
+    const complained = apiResponse(visitor, 'POST', /\/api\/site\/[^/]+\/complaint$/);
     await cmp.getByRole('button', { name: 'Отправить' }).click();
+    const cmpRes = await complained;
+    expect(cmpRes.status(), await cmpRes.text()).toBe(200);
     const sent = visitor.getByRole('dialog', { name: 'Жалоба отправлена' });
     await expect(sent).toContainText('Администратор платформы проверит сайт.');
     await sent.getByRole('button', { name: 'Готово' }).click();
@@ -299,7 +345,10 @@ test.describe('Сайт организации: конструктор, публ
     await page.goto('/app/orgs/sites');
     const parts = page.getByRole('group', { name: 'Раздел' });
     await parts.getByRole('button', { name: /Жалобы/ }).click();
-    await expect(page.locator('[data-grid]')).toContainText(`Фото с чужого сайта ${word}`);
+    const cmpRow = page.locator('[data-grid] [data-id]').filter({ hasText: word });
+    await expect(cmpRow).toContainText(`Фото с чужого сайта ${word}`);
+    // Причина — словами окна «Пожаловаться», а не кодом.
+    await expect(cmpRow).toContainText('Чужие фото или тексты');
     await parts.getByRole('button', { name: 'Сайты' }).click();
     await search(page, isMobile, site.slug);
     const row = page.locator('[data-grid] [data-id]').filter({ hasText: site.slug });
@@ -319,10 +368,9 @@ test.describe('Сайт организации: конструктор, публ
 
     await visitor.reload();
     await expect(visitor.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible();
-    const state = (await (await site.owner.get('/api/org/site')).json()) as {
-      visibility: string;
-      offReason: string | null;
-    };
+    const read = await site.owner.get('/api/org/site', { maxRetries: 2 });
+    expect(read.status(), await read.text()).toBe(200);
+    const state = (await read.json()) as { visibility: string; offReason: string | null };
     expect(state).toMatchObject({ visibility: 'off', offReason: `Чужой логотип ${word}` });
 
     await row.locator('[data-row-menu]').click();
@@ -333,6 +381,68 @@ test.describe('Сайт организации: конструктор, публ
     await expect(row).not.toContainText('Снят с публикации');
     await visitor.reload();
     await expect(visitor.getByRole('button', { name: 'Пожаловаться' })).toBeVisible();
-    await visitor.context().close();
+  });
+
+  test('(сайт П5, П3, мини П6–П7) шаблон из «Оформления», «Команда» из сотрудников, «Наши клиенты», кнопка WhatsApp — всё у посетителя', async ({
+    page,
+    baseURL,
+    isMobile,
+    playwright,
+    browser,
+  }) => {
+    test.slow();
+    const origin = new URL(baseURL!).origin;
+    const site = await siteOrg(playwright, baseURL!);
+    await ownerInPage(page, site, origin);
+    await openEditor(page);
+    const toast = page.getByRole('status');
+
+    // Шаблон: «Оформление» → «Сменить шаблон» → 16 карточек → «Команда» → «Применить».
+    await page.locator('[data-se-theme]').click();
+    const theme = page.getByRole('dialog', { name: 'Оформление' });
+    await stillElement(theme);
+    await theme.getByRole('button', { name: 'Сменить шаблон' }).click();
+    const tpl = page.getByRole('dialog', { name: 'Шаблон сайта' });
+    await stillElement(tpl);
+    await expect(tpl.locator('[role="button"][tabindex="0"]')).toHaveCount(16);
+    await tpl.getByRole('button', { name: /^Команда/ }).click();
+    await tpl.locator('[data-se-tpl-ok]').click();
+    await expect(toast.filter({ hasText: 'Шаблон «Команда» применён' })).toBeVisible();
+
+    // «Команда» → «Добавить из сотрудников»: владелец с должностью из «Сотрудников».
+    await phoneView(page, isMobile, 'Блоки');
+    await blockRow(page, 'Команда').click();
+    await page.locator('.se-set [data-se-emp]').click();
+    const emp = page.getByRole('dialog', { name: 'Добавить из сотрудников' });
+    await stillElement(emp);
+    await emp.locator('label', { hasText: 'Сайтова Сквозная Тестовна' }).locator('input').check();
+    await emp.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await expect(toast.filter({ hasText: 'Добавлено в «Команду»: 1' })).toBeVisible();
+
+    // «Наши клиенты»: плитка → «Добавить клиента» → название.
+    const client = `ОсОО «${uniqueLogin('Клиент')}»`;
+    await phoneView(page, isMobile, 'Блоки');
+    await addTile(page, 'clients');
+    await phoneView(page, isMobile, 'Блоки');
+    await blockRow(page, 'Наши клиенты').click();
+    await page.locator('.se-set').getByRole('button', { name: 'Добавить клиента' }).click();
+    await page.locator('.se-set').getByLabel('Название (обязательно)').last().fill(client);
+
+    // «Контакты» → «Добавить кнопку» → WhatsApp с номером.
+    await phoneView(page, isMobile, 'Блоки');
+    await blockRow(page, 'Контакты').click();
+    await page.locator('.se-set [data-se-badd]').click();
+    await page.getByRole('menu').getByRole('menuitem', { name: 'WhatsApp' }).click();
+    // Поле номера включается, когда пришёл справочник кодов: fill ждёт этого сам.
+    const tel = page.locator('.se-set .se-btn').last().locator('input[inputmode="tel"]');
+    await tel.fill('700111222');
+    await expect(tel).toHaveValue(/700/);
+
+    await publishInEditor(page);
+    const visitor = await visitorPage(browser, baseURL!);
+    await visitor.goto(`/${site.slug}`);
+    await expect(visitor.locator('.st-k-team')).toContainText('Сайтова Сквозная Тестовна');
+    await expect(visitor.locator('.st-k-clients')).toContainText(client);
+    await expect(visitor.locator('a[href^="https://wa.me/996700111222"]').first()).toBeVisible();
   });
 });

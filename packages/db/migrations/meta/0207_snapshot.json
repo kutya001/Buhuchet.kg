@@ -8530,6 +8530,16 @@
           ],
           "withCheck": "\"org_site_photos\".\"created_by\" = app.current_user_id() and \"org_site_photos\".\"deleted_at\" is null"
         },
+        "org_site_photos_update_guard": {
+          "name": "org_site_photos_update_guard",
+          "as": "RESTRICTIVE",
+          "for": "UPDATE",
+          "to": [
+            "buhuchet_app"
+          ],
+          "using": "\"org_site_photos\".\"deleted_at\" is null and \"org_site_photos\".\"yt\" is null",
+          "withCheck": "\"org_site_photos\".\"deleted_at\" is not null"
+        },
         "org_site_photos_isolation": {
           "name": "org_site_photos_isolation",
           "as": "PERMISSIVE",
