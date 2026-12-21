@@ -8,7 +8,7 @@
 
 | Функция | Модуль | Последнее определение | Права | Обращается к контексту | Тесты |
 | --- | --- | --- | --- | --- | --- |
-| `app.job_org_times` | общее: выпуск и расписание | 0190_telegram_cleanup_job_orgs | definer | да | `packages/db/src/telegram/telegram-outbox.test.ts` |
+| `app.job_org_times` | общее: выпуск и расписание | 0190_telegram_cleanup_job_orgs | definer | да | `packages/api/src/jobs/texts-on-demand.test.ts`, `packages/db/src/telegram/telegram-outbox.test.ts` |
 | `app.maintenance_until` | общее: выпуск и расписание | 0190_telegram_cleanup_job_orgs | definer | нет | нет |
 | `app.rate_limit_cleanup` | общее: пределы попыток | 0192_admin_platform_audit_s2 | definer | нет | `packages/db/src/rate-limits.test.ts` |
 | `app.rate_limit_release` | общее: пределы попыток | 0190_telegram_cleanup_job_orgs | definer | нет | `packages/db/src/maintenance.test.ts` |
@@ -160,8 +160,8 @@
 | `app.file_trash_restore` | files | 0168_file_trash_erase | definer | да | нет |
 | `app.org_bytes_used` | files | 0192_admin_platform_audit_s2 | definer | да | `packages/db/src/subscriptions/subscriptions.test.ts` |
 | `app.org_usage` | files | 0165_package_2011 | definer | да | `packages/api/src/modules/admin/memory-number.test.ts`, `packages/api/src/modules/contractor-page/org-closed.test.ts` |
-| `app.storage_check_save` | files | 0170_stream_t_notice_functions | definer | да | `packages/db/src/subscriptions/subscription-notices.test.ts` |
-| `app.storage_key_in_use` | files | 0168_file_trash_erase | definer | нет | нет |
+| `app.storage_check_save` | files | 0206_site_mini_base | definer | да | `packages/db/src/subscriptions/subscription-notices.test.ts` |
+| `app.storage_key_in_use` | files | 0206_site_mini_base | definer | нет | нет |
 | `app.storage_retry_add` | files | 0155_storage_delete_retries | definer | нет | `packages/db/src/files/storage-retries.test.ts` |
 | `app.storage_retry_done` | files | 0155_storage_delete_retries | definer | нет | нет |
 | `app.storage_retry_due` | files | 0155_storage_delete_retries | definer | нет | нет |

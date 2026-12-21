@@ -114,7 +114,13 @@ test.describe('Доработки 20.12.2026, П6: фото профиля', () 
         data: JPEG,
       });
       expect(put.status(), await put.text()).toBe(200);
+      // Плашка приходит своим запросом: «нет плашки» проверяем после его ответа, а не до.
+      const askLoaded = page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === '/api/staff/photo-ask' && r.request().method() === 'GET',
+      );
       await page.reload();
+      expect((await askLoaded).status()).toBe(200);
       await expect(page.locator('[data-grid] [data-id]').first()).toBeVisible();
       await expect(note).toHaveCount(0);
 
@@ -163,6 +169,33 @@ test.describe('Доработки 20.12.2026, П6: фото профиля', () 
     const link = await page.request.get(`/api/staff/${me.employee.id}/photo`, { maxRedirects: 0 });
     expect(link.status()).toBe(302);
 
+    // «Заменить фото»: новый файл — новая версия фото.
+    const replaced = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/profile/photo' && r.request().method() === 'PUT',
+    );
+    await row.locator('[data-profile-photo-input]').setInputFiles({
+      name: 'я-2.png',
+      mimeType: 'image/png',
+      buffer: PNG,
+    });
+    expect((await replaced).status()).toBe(200);
+    await expect
+      .poll(async () => {
+        const now = (await (await page.request.get('/api/auth/me')).json()) as {
+          employee: { photo: string | null };
+        };
+        return now.employee.photo;
+      })
+      .not.toBe(me.employee.photo);
+
+    // «.jpg», а внутри не картинка — браузер не прочитал фото, запроса нет.
+    await row.locator('[data-profile-photo-input]').setInputFiles({
+      name: 'фото.jpg',
+      mimeType: 'image/jpeg',
+      buffer: Buffer.from('это не картинка'),
+    });
+    await expect(page.getByText(t['profile.photo.err.read']!)).toBeVisible();
+
     // Не картинка — отказ без запроса.
     await row.locator('[data-profile-photo-input]').setInputFiles({
       name: 'акт.pdf',
@@ -178,5 +211,20 @@ test.describe('Доработки 20.12.2026, П6: фото профиля', () 
     await expect(page.getByText(t['profile.photo.removed']!).first()).toBeVisible();
     await expect(row.locator('[data-profile-photo-pick]')).toHaveText(t['profile.photo.upload']!);
     await expect(row.locator('[data-profile-photo-remove]')).toHaveCount(0);
+
+    // Сотрудник: строка «Дополните профиль» в колокольчике открывает «Мой профиль» (цепочка окон, № 42).
+    // Перед сменой входа — уход со страницы.
+    await page.goto('about:blank');
+    await signIn(page.request, origin, login, 'Фото-пароль-e2e-1');
+    await page.goto('/app/home');
+    await page.locator('[data-bell]').click();
+    const bellRow = page
+      .locator('[data-bell-panel] [data-bell-row]')
+      .filter({ hasText: t['bell.line.profile_ask']!.split('.')[0]! });
+    await expect(bellRow).toHaveCount(1);
+    await bellRow.click();
+    const own = page.getByRole('dialog', { name: t['profile.title'] });
+    await expect(own).toBeVisible();
+    await expect(own.locator('[data-profile-photo]')).toContainText(t['profile.photo.hint']!);
   });
 });

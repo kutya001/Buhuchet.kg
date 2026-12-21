@@ -144,7 +144,7 @@ test.describe('Этап 1: Моя организация', () => {
     const main = page.locator('main');
     // Прототип v176: поля — после «Изменить».
     await main.locator('[data-org-edit]').click();
-    const slug = main.getByLabel('Адрес страницы организации');
+    const slug = main.getByLabel('Адрес сайта и страниц контрагентов');
     await expect(slug).toHaveValue('buhgalter-plyus');
 
     // Причина видна сразу при вводе, сохранить нельзя: окна «Сменить адрес…» нет, запись та же.

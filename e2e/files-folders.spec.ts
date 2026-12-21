@@ -299,6 +299,7 @@ test.describe('Доработки 20.12.2026, мини П1–П2: папки д�
       );
       const sub = panel(page).locator(`[data-fold-item="f:${ids['2026']}"]`);
       await expect(sub).toHaveAttribute('data-fold-level', '1');
+      await expect(sub).toHaveAttribute('data-fold-icon', 'star');
     }
 
     // «Акты» — в «Договоры»: на ПК перетаскиванием, на телефоне — «…» → «Переместить».
@@ -327,7 +328,10 @@ test.describe('Доработки 20.12.2026, мини П1–П2: папки д�
     await expect(tiles).toHaveCount(2);
     const actsTile = page.locator(`[data-fold-tile="f:${ids['Акты']}"]`);
     await expect(actsTile).toContainText(fill(t['files.count.one']!, { n: 1 }));
-    await expect(page.locator(`[data-fold-tile="f:${ids['2026']}"]`)).toContainText('2026');
+    const subTile = page.locator(`[data-fold-tile="f:${ids['2026']}"]`);
+    await expect(subTile).toContainText('2026');
+    // Выбранный при создании значок виден и на плитке (ПК и телефон).
+    await expect(subTile).toHaveAttribute('data-fold-icon', 'star');
     await expect(page.locator('[data-grid]')).toContainText(t['files.fold.empty']!);
     // Плитка открывает подпапку: там файл, «Перейти к источнику» и запись не тронуты.
     await actsTile.click();

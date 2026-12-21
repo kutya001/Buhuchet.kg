@@ -9,6 +9,7 @@ import {
   fileInfo,
   hire,
   linkTelegram,
+  onPhone,
   signIn,
   uniqueChat,
   uniqueLogin,
@@ -518,9 +519,18 @@ test.describe('Доработки 14.11, блок 2: файлы от контр�
       `/api/files/sent/${firstId}/download`,
     );
 
-    // «›» — второй файл того же раздела; дальше листать некуда (по кругу окно не ходит).
+    // «›» — второй файл того же раздела; дальше листать некуда (по кругу окно не ходит). На телефоне панель
+    // «Сведения» открыта до «›» и после него свёрнута (доработки 20.12.2026, П8; docs/deviations.md п. О-204).
+    await fileInfo(viewer);
     await viewer.locator('[data-fv-next]').click();
     await expect(viewer).toHaveAccessibleName(second);
+    if (onPhone(page)) {
+      await expect(viewer.locator('[data-fv-info-toggle]')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+      await expect(viewer.locator('[data-fv-info]')).toBeHidden();
+    }
     await expect(viewer.locator('[data-file-viewer]')).toHaveAttribute(
       'data-file-viewer',
       secondId,

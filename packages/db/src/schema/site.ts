@@ -63,7 +63,7 @@ export const orgSites = pgTable(
     draft: jsonb('draft').$type<Record<string, unknown>>().notNull(),
     published: jsonb('published').$type<Record<string, unknown>>(),
     publishedAt: timestamp('published_at', { withTimezone: true }),
-    publishedBy: uuid('published_by').references(() => users.id),
+    publishedBy: uuid('published_by'),
     searchOn: boolean('search_on').notNull().default(true),
     rulesOk: boolean('rules_ok').notNull().default(false),
     offReason: text('off_reason'),
@@ -75,7 +75,7 @@ export const orgSites = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
-    lockUser: uuid('lock_user').references(() => users.id),
+    lockUser: uuid('lock_user'),
     lockAt: timestamp('lock_at', { withTimezone: true }),
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
@@ -95,6 +95,17 @@ export const orgSites = pgTable(
       sql`${t.offReason} is null or char_length(${t.offReason}) between 1 and ${sql.raw(String(SITE_MESSAGE_MAX))}`,
     ),
     check('org_sites_lock_check', sql`(${t.lockUser} is null) = (${t.lockAt} is null)`),
+    // Кто опубликовал и кто правит — пользователь своей организации (как `file_folders_created_by_fk`).
+    foreignKey({
+      name: 'org_sites_published_by_fk',
+      columns: [t.publishedBy, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'org_sites_lock_user_fk',
+      columns: [t.lockUser, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+    }).onDelete('restrict'),
     orgIsolation('org_sites_isolation', t.orgId),
     // Сайт правят только от своего имени (как папки, 0203); права на столбцы — в миграции 0206.
     pgPolicy('org_sites_update_guard', {
@@ -103,6 +114,14 @@ export const orgSites = pgTable(
       to: appRole,
       using: sql`true`,
       withCheck: sql`${t.updatedBy} = app.current_user_id()`,
+    }),
+    // Новый сайт — без снятия с публикации и «Формы выключены»: их ставят только функции Админки (этап 1);
+    // удалять сайт роль приложения не может (миграция 0206), иначе удаление и новая строка обошли бы снятие.
+    pgPolicy('org_sites_insert_guard', {
+      as: 'restrictive',
+      for: 'insert',
+      to: appRole,
+      withCheck: sql`${t.offReason} is null and ${t.offAt} is null and not ${t.writesOff}`,
     }),
   ],
 ).enableRLS();
@@ -117,11 +136,16 @@ export const orgSiteVersions = pgTable(
       .default(currentOrgId)
       .references(() => organizations.id, { onDelete: 'restrict' }),
     snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull(),
-    publishedBy: uuid('published_by').references(() => users.id),
+    publishedBy: uuid('published_by'),
     publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check('org_site_versions_snapshot_check', isObject(t.snapshot)),
+    foreignKey({
+      name: 'org_site_versions_published_by_fk',
+      columns: [t.publishedBy, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+    }).onDelete('restrict'),
     index('org_site_versions_org_idx').on(t.orgId, t.publishedAt.desc()),
     orgIsolation('org_site_versions_isolation', t.orgId),
   ],
@@ -185,10 +209,15 @@ export const siteAppeals = pgTable(
       .default(sql`'{}'::text[]`),
     body: text('body').notNull().default(''),
     contractorId: uuid('contractor_id'),
+    /**
+     * Контрагент, созданный из обращения: ключ (created_contractor_id, org_id) с ON DELETE SET NULL
+     * (created_contractor_id) — в миграции 0206 (Drizzle не умеет SET NULL части ключа): удалённый контрагент
+     * не мешает обращению.
+     */
     createdContractorId: uuid('created_contractor_id'),
     status: text('status', { enum: SITE_APPEAL_STATUSES }).notNull().default('new'),
     result: text('result', { enum: SITE_APPEAL_RESULTS }),
-    responsibleId: uuid('responsible_id').references(() => users.id),
+    responsibleId: uuid('responsible_id'),
     note: text('note').notNull().default(''),
     repeats: jsonb('repeats')
       .$type<Record<string, unknown>[]>()
@@ -202,15 +231,16 @@ export const siteAppeals = pgTable(
   },
   (t) => [
     unique('site_appeals_id_org_unique').on(t.id, t.orgId),
+    // Сообщения контрагента уходят вместе с ним: удаление контрагента каскадное (`deleteContractor`).
     foreignKey({
       name: 'site_appeals_contractor_fk',
       columns: [t.contractorId, t.orgId],
       foreignColumns: [contractors.id, contractors.orgId],
-    }).onDelete('restrict'),
+    }).onDelete('cascade'),
     foreignKey({
-      name: 'site_appeals_created_contractor_fk',
-      columns: [t.createdContractorId, t.orgId],
-      foreignColumns: [contractors.id, contractors.orgId],
+      name: 'site_appeals_responsible_fk',
+      columns: [t.responsibleId, t.orgId],
+      foreignColumns: [users.id, users.orgId],
     }).onDelete('restrict'),
     check('site_appeals_kind_check', sql`${t.kind} in (${inList(SITE_APPEAL_KINDS)})`),
     check('site_appeals_status_check', sql`${t.status} in (${inList(SITE_APPEAL_STATUSES)})`),
@@ -310,6 +340,14 @@ export const orgSlugHistory = pgTable(
     uniqueIndex('org_slug_history_slug_key').on(sql`lower(${t.slug})`),
     index('org_slug_history_org_idx').on(t.orgId),
     orgIsolation('org_slug_history_isolation', t.orgId),
+    // Прежний адрес держится не дольше 90 дней от записи (UPDATE роли приложения закрыт, 0206): строкой с
+    // далёким сроком чужие адреса не занять.
+    pgPolicy('org_slug_history_insert_guard', {
+      as: 'restrictive',
+      for: 'insert',
+      to: appRole,
+      withCheck: sql`${t.until} <= (now() at time zone 'Asia/Bishkek')::date + 90`,
+    }),
   ],
 ).enableRLS();
 

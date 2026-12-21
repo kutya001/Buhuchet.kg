@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { dictionary } from './dash';
 import { openColumns, phoneTableView } from './helpers';
 import { orgWithTypes } from './orgs';
 import { newContractor } from './reports';
@@ -42,6 +43,7 @@ test('(доработки 20.12.2026, мини П5) контрагенты: «О
   isMobile,
 }) => {
   const origin = new URL(baseURL!).origin;
+  const t = await dictionary(page.request);
   // Своя организация без видов отчётов: у нового контрагента отчётов нет, файлов — два.
   await orgWithTypes(page.request, origin, false);
   const cp = await newContractor(page.request, origin);
@@ -57,8 +59,8 @@ test('(доработки 20.12.2026, мини П5) контрагенты: «О
   await expect(page.locator('[data-grid] th[data-column="reportsAll"]')).toHaveCount(0);
 
   const panel = await openColumns(page);
-  await panel.getByRole('checkbox', { name: 'Отчётов всего', exact: true }).check();
-  await panel.getByRole('checkbox', { name: 'Файлов', exact: true }).check();
+  await panel.getByRole('checkbox', { name: t['cp.col.reports_all']!, exact: true }).check();
+  await panel.getByRole('checkbox', { name: t['cp.col.files']!, exact: true }).check();
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(page.locator('[data-grid] th[data-column="filesCount"]')).toBeVisible();

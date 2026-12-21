@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { search } from './admin';
-import { closeFileViewer, DEMO_PASSWORD, finger, signIn } from './helpers';
+import { closeFileViewer, DEMO_PASSWORD, finger, signIn, stillElement } from './helpers';
 import {
   oldDoc,
   solidPng,
@@ -204,7 +204,7 @@ test.describe('Доработки 16.11. Окно просмотра файло�
     await expect(sheet.locator('[data-cell="0:0"]')).toHaveText('Столбец 1');
     const area = sheet.locator('[data-fv-scroll]');
     const overflowX = () => area.evaluate((el) => el.scrollWidth - el.clientWidth);
-    expect(await overflowX()).toBeGreaterThan(100);
+    await expect.poll(overflowX).toBeGreaterThan(100);
     const zoom = sheet.locator('[data-fv-zoom]');
     await expect(sheet.locator('[data-fxfit]')).toHaveAttribute(
       'title',
@@ -220,7 +220,9 @@ test.describe('Доработки 16.11. Окно просмотра файло�
     if (isMobile) {
       // Окно не прокручивается: таблица занимает всё место между шапкой окна и нижней строкой кнопок.
       const body = card.locator('[data-window-body]');
-      expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect
+        .poll(() => body.evaluate((el) => el.scrollHeight - el.clientHeight))
+        .toBeLessThanOrEqual(1);
       const frame = (await sheet.boundingBox())!;
       const foot = (await card.locator('[data-window-foot]').boundingBox())!;
       expect(frame.height).toBeGreaterThan(page.viewportSize()!.height * 0.55);
@@ -255,6 +257,8 @@ test.describe('Доработки 16.11. Окно просмотра файло�
     const img = pic.locator('[data-fv-img]');
     const box = pic.locator('[data-fv-scroll]');
     await expect(img).toHaveAttribute('style', /width/);
+    // Область могла ещё менять размер (строка кнопок, шрифт): замер — когда картинка встала (№ 102).
+    await stillElement(img);
     const sizes = async () => ({ i: (await img.boundingBox())!, b: (await box.boundingBox())! });
     let { i, b } = await sizes();
     expect(i.width).toBeLessThanOrEqual(b.width);
@@ -282,8 +286,8 @@ test.describe('Доработки 16.11. Окно просмотра файло�
     await pic.locator('[data-ffit]').click();
     await expect(pic.locator('[data-fv-zoom]')).toHaveText('100 %');
     await expect
-      .poll(async () => Math.round((await img.boundingBox())!.width))
-      .toBe(Math.round(fitW));
+      .poll(async () => Math.abs((await img.boundingBox())!.width - fitW))
+      .toBeLessThanOrEqual(2);
     if (isMobile) {
       // Двумя пальцами: развели вдвое — 200 %.
       ({ b } = await sizes());

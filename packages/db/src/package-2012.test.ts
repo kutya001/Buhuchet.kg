@@ -18,8 +18,10 @@ import {
   siteComplaints,
   siteTemplates,
   siteViews,
+  storageCheckItems,
   users,
 } from './schema';
+import { saveStorageCheck } from './subscriptions/subscription-notices';
 import {
   createTestDatabase,
   databaseAvailable,
@@ -298,25 +300,21 @@ describe.skipIf(!databaseAvailable())(
           .returning({ id: users.id });
         await expect(
           inA((tx) =>
-            tx
-              .insert(siteAppealMessages)
-              .values({
-                appealId: appeal!.id,
-                author: 'staff',
-                userId: other!.id,
-                body: 'Не от себя',
-              }),
+            tx.insert(siteAppealMessages).values({
+              appealId: appeal!.id,
+              author: 'staff',
+              userId: other!.id,
+              body: 'Не от себя',
+            }),
           ),
         ).rejects.toThrow(pgError('42501'));
         await inA((tx) =>
-          tx
-            .insert(siteAppealMessages)
-            .values({
-              appealId: appeal!.id,
-              author: 'staff',
-              userId: a.ownerUserId,
-              body: 'Сдадим до 25-го',
-            }),
+          tx.insert(siteAppealMessages).values({
+            appealId: appeal!.id,
+            author: 'staff',
+            userId: a.ownerUserId,
+            body: 'Сдадим до 25-го',
+          }),
         );
         expect(await inB((tx) => tx.select().from(siteAppealMessages))).toEqual([]);
         await expect(
@@ -325,16 +323,178 @@ describe.skipIf(!databaseAvailable())(
       });
     });
 
+    describe('Таблицы сайта: что роли приложения не дано (проверка 20.12.2026)', () => {
+      it('сайт не удаляют и не заводят снятым с публикации; кто правит и публикует — своей организации', async () => {
+        // Сайт организации Б заведён выше; удалить его и завести заново без снятия нельзя.
+        await expect(inB((tx) => tx.delete(orgSites))).rejects.toThrow(pgError('42501'));
+        const c = await createOrganization(db.app.db, {
+          name: 'ОсОО «Сайт 2012-В»',
+          inn: '01912202010463',
+          slug: 'pkg2012-c',
+          owner: { fullName: 'Владелец В', login: 'pkg2012-owner-c', passwordHash: 'x' },
+        });
+        const inC = <T>(fn: (tx: Tx) => Promise<T>) =>
+          withOrgContext(db.app.db, { orgId: c.orgId, userId: c.ownerUserId }, fn);
+        await expect(
+          inC((tx) =>
+            tx.insert(orgSites).values({ draft: SNAP, offReason: 'сам', offAt: new Date() }),
+          ),
+        ).rejects.toThrow(pgError('42501'));
+        await expect(
+          inC((tx) => tx.insert(orgSites).values({ draft: SNAP, writesOff: true })),
+        ).rejects.toThrow(pgError('42501'));
+        // Чужая организация не заводит сайт, фото и прежний адрес в организации А.
+        await expect(
+          inC((tx) => tx.insert(orgSites).values({ orgId: a.orgId, draft: SNAP })),
+        ).rejects.toThrow(pgError('42501'));
+        await expect(
+          inC((tx) =>
+            tx.insert(orgSitePhotos).values({
+              id: randomUUID(),
+              orgId: a.orgId,
+              storageKey: `org/${a.orgId}/site/${randomUUID()}`,
+              shape: 'wide',
+              width: 10,
+              height: 10,
+              bytes: 10,
+            }),
+          ),
+        ).rejects.toThrow(pgError('42501'));
+        await expect(
+          inC((tx) =>
+            tx
+              .insert(orgSlugHistory)
+              .values({ orgId: a.orgId, slug: 'pkg2012-c-a', until: '2027-01-01' }),
+          ),
+        ).rejects.toThrow(pgError('42501'));
+        // Блокировка правки и «опубликовал» — пользователь своей организации (users(id, org_id)).
+        await expect(
+          inB((tx) =>
+            tx
+              .update(orgSites)
+              .set({ lockUser: a.ownerUserId, lockAt: new Date(), updatedBy: b.ownerUserId }),
+          ),
+        ).rejects.toThrow(pgError('23503', 'org_sites_lock_user_fk'));
+        await expect(
+          inB((tx) =>
+            tx.update(orgSites).set({ publishedBy: a.ownerUserId, updatedBy: b.ownerUserId }),
+          ),
+        ).rejects.toThrow(pgError('23503', 'org_sites_published_by_fk'));
+        await expect(
+          inB((tx) =>
+            tx.insert(orgSiteVersions).values({ snapshot: SNAP, publishedBy: a.ownerUserId }),
+          ),
+        ).rejects.toThrow(pgError('23503', 'org_site_versions_published_by_fk'));
+      });
+
+      it('прежний адрес — не дольше 90 дней от записи и не продлевается', async () => {
+        await expect(
+          inA((tx) =>
+            tx.insert(orgSlugHistory).values({ slug: 'pkg2012-far', until: '9999-12-31' }),
+          ),
+        ).rejects.toThrow(pgError('42501'));
+        await expect(
+          inA((tx) => tx.update(orgSlugHistory).set({ until: '9999-12-31' })),
+        ).rejects.toThrow(pgError('42501'));
+      });
+
+      it('обращения заводят только функции страницы; ответственный — своей организации; переписку не стирают', async () => {
+        await expect(
+          inA((tx) => tx.insert(siteAppeals).values({ kind: 'lead', name: 'Сам себе' })),
+        ).rejects.toThrow(pgError('42501'));
+        const [appeal] = await db.admin.db
+          .insert(siteAppeals)
+          .values({ orgId: a.orgId, kind: 'q', name: 'Вопрос', body: 'Сколько стоит?' })
+          .returning();
+        await expect(
+          inA((tx) =>
+            tx
+              .update(siteAppeals)
+              .set({ responsibleId: b.ownerUserId, updatedBy: a.ownerUserId })
+              .where(eq(siteAppeals.id, appeal!.id)),
+          ),
+        ).rejects.toThrow(pgError('23503', 'site_appeals_responsible_fk'));
+        // Повторы посетителя пишет функция страницы, сотрудник их не меняет.
+        await expect(
+          inA((tx) =>
+            tx
+              .update(siteAppeals)
+              .set({ repeats: [], updatedBy: a.ownerUserId })
+              .where(eq(siteAppeals.id, appeal!.id)),
+          ),
+        ).rejects.toThrow(pgError('42501'));
+        await inA((tx) =>
+          tx.insert(siteAppealMessages).values({
+            appealId: appeal!.id,
+            author: 'staff',
+            userId: a.ownerUserId,
+            body: 'Ответ',
+          }),
+        );
+        await expect(
+          inA((tx) =>
+            tx.delete(siteAppealMessages).where(eq(siteAppealMessages.appealId, appeal!.id)),
+          ),
+        ).rejects.toThrow(pgError('42501'));
+        // Обращение удаляется вместе с перепиской (срок хранения закрытых, прототип `sapPurge`).
+        await inA((tx) => tx.delete(siteAppeals).where(eq(siteAppeals.id, appeal!.id)));
+        const left = await db.admin.db
+          .select()
+          .from(siteAppealMessages)
+          .where(eq(siteAppealMessages.appealId, appeal!.id));
+        expect(left).toEqual([]);
+      });
+
+      it('удалили контрагента — его сообщения уходят с ним, созданный из обращения просто отвязывается', async () => {
+        const newCp = async (inn: string) => {
+          const [row] = await db.admin.db
+            .insert(contractors)
+            .values({
+              orgId: a.orgId,
+              name: `ИП ${inn}`,
+              inn,
+              phone: '+996555100114',
+              kind: 'regular',
+              formCode: 'ФС-02',
+              regimeCode: 'РЕЖ-01',
+              startDate: '2026-01-01',
+              taxOfficeCode: 'ugns-bishkek-lenin',
+              responsibleEmployeeId: a.ownerEmployeeId,
+            })
+            .returning({ id: contractors.id });
+          return row!.id;
+        };
+        const writer = await newCp('21912202010471');
+        const created = await newCp('21912202010472');
+        const [fromCp] = await db.admin.db
+          .insert(siteAppeals)
+          .values({ orgId: a.orgId, kind: 'cp', name: 'Клиент', contractorId: writer })
+          .returning();
+        const [lead] = await db.admin.db
+          .insert(siteAppeals)
+          .values({ orgId: a.orgId, kind: 'lead', name: 'Новый', createdContractorId: created })
+          .returning();
+        await db.admin.db.delete(contractors).where(eq(contractors.id, writer));
+        await db.admin.db.delete(contractors).where(eq(contractors.id, created));
+        expect(
+          await db.admin.db.select().from(siteAppeals).where(eq(siteAppeals.id, fromCp!.id)),
+        ).toEqual([]);
+        const [kept] = await db.admin.db
+          .select({ createdContractorId: siteAppeals.createdContractorId })
+          .from(siteAppeals)
+          .where(eq(siteAppeals.id, lead!.id));
+        expect(kept).toEqual({ createdContractorId: null });
+      });
+    });
+
     describe('Жалобы и шаблоны — данные платформы', () => {
       it('жалобы роль приложения не видит и не пишет — ни в организации, ни без неё', async () => {
-        await db.admin.db
-          .insert(siteComplaints)
-          .values({
-            targetOrgId: a.orgId,
-            slug: 'pkg2012-a',
-            reason: 'other',
-            body: 'Не отвечают',
-          });
+        await db.admin.db.insert(siteComplaints).values({
+          targetOrgId: a.orgId,
+          slug: 'pkg2012-a',
+          reason: 'other',
+          body: 'Не отвечают',
+        });
         await expect(inA((tx) => tx.select().from(siteComplaints))).rejects.toThrow(
           pgError('42501'),
         );
@@ -400,7 +560,7 @@ describe.skipIf(!databaseAvailable())(
       });
 
       it('фото профиля — ключ у сотрудника своей организации', async () => {
-        const key = `org/${a.orgId}/photo/${randomUUID()}`;
+        const key = `org/${a.orgId}/employee-photo/${randomUUID()}`;
         await inA((tx) =>
           tx.update(employees).set({ photoKey: key }).where(eq(employees.id, a.ownerEmployeeId)),
         );
@@ -417,6 +577,38 @@ describe.skipIf(!databaseAvailable())(
             .returning(),
         );
         expect(foreign).toEqual([]);
+      });
+
+      it('фото профиля и фото сайта — нужные файлы: «Проверка хранилища» не считает их лишними и не стирает', async () => {
+        const photo = `org/${a.orgId}/employee-photo/${randomUUID()}`;
+        await inA((tx) =>
+          tx.update(employees).set({ photoKey: photo }).where(eq(employees.id, a.ownerEmployeeId)),
+        );
+        const [sitePhoto] = await db.admin.db
+          .select({ key: orgSitePhotos.storageKey })
+          .from(orgSitePhotos)
+          .where(eq(orgSitePhotos.orgId, a.orgId));
+        const stray = `org/${a.orgId}/files/${randomUUID()}`;
+        const inUse = async (key: string) => {
+          const [row] = await db.admin.db.execute<{ used: boolean }>(
+            sql`select app.storage_key_in_use(${key}) as used`,
+          );
+          return row?.used;
+        };
+        expect(await inUse(photo)).toBe(true);
+        expect(await inUse(sitePhoto!.key)).toBe(true);
+        expect(await inUse(stray)).toBe(false);
+        const old = new Date(Date.now() - 3 * 24 * 3600_000);
+        await saveStorageCheck(
+          db.app.db,
+          [photo, sitePhoto!.key, stray].map((key) => ({ key, size: 100, modifiedAt: old })),
+          new Date(),
+        );
+        const extra = await db.admin.db
+          .select({ key: storageCheckItems.key })
+          .from(storageCheckItems)
+          .where(eq(storageCheckItems.kind, 'extra'));
+        expect(extra.map((r) => r.key)).toEqual([stray]);
       });
     });
 

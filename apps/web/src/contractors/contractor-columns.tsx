@@ -228,7 +228,7 @@ export const feeSetOk = (feeOn: boolean, can: (p: PermissionId) => boolean) =>
 
 const count = (n: number | null) => String(n ?? 0);
 
-/** Столбцы аудита полей (доработки 20.12.2026, П5; прототип v214 cpCols `size` … `tgcp`). */
+/** Столбцы аудита полей (доработки 20.12.2026, П5; прототип v214 cpCols `size` … `tgcp`, `note`). */
 function auditColumns(
   t: Translate,
   a: ContractorColumnsOptions['audit'],
@@ -329,6 +329,8 @@ function auditColumns(
           },
         ] satisfies GridColumn<ContractorRow>[])
       : []),
+    // Прототип v214 cpCols `note` — после «Telegram», скрыт по умолчанию.
+    { key: 'note', label: t('cp.col.note'), type: 'text', width: 220, text: (r) => r.note },
   ];
 }
 

@@ -27,6 +27,7 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.col.files': { ru: 'Файлов', section: L },
   'cp.col.page_on': { ru: 'Страница контрагента', section: L },
   'cp.col.telegram': { ru: 'Telegram', section: L },
+  'cp.col.note': { ru: 'Примечание', section: L },
   'cp.page_on.yes': { ru: 'Включена', section: L },
   'cp.page_on.no': { ru: 'Выключена', section: L },
   'cp.tg_on.yes': { ru: 'Подключён', section: L },

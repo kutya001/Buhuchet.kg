@@ -47,7 +47,7 @@ import { useErrorText, useFailText, useT } from '../l10n/provider';
 import { OrgAccountsBox } from '../money/org-accounts';
 import { useShell } from '../shell/context';
 import { phoneCodesQuery } from '../staff/staff-data';
-import { orgProfileQuery, policyQuery, useOrgRefresh } from './org-data';
+import { orgProfileQuery, useOrgRefresh } from './org-data';
 
 /** Отказы сервера, которые показываются под своим полем. */
 const FIELD_OF: Record<string, keyof OrgMainFormInput> = {
@@ -67,48 +67,36 @@ const LOGO_TYPES = new Set(['image/png', 'image/jpeg']);
  * контрагентов» (до 1 100 px и на телефоне — одна под другой). Карточка только для чтения; с правом
  * «Настройки и учётная политика» — «Изменить», и только после неё — форма: название, ИНН и «Форма»
  * (только для просмотра: их меняет администратор платформы — доработки 14.11.2026, блок 1, пункт 4),
- * ОКПО, телефон, адрес, руководитель, «Адрес страницы организации» (если включена «Страница
- * контрагента по ссылке») и логотип. Без права — карточка и счета одна под другой, только для просмотра.
+ * ОКПО, телефон, почта, адрес, руководитель, «Адрес сайта и страниц контрагентов» (всегда — доработки
+ * 20.12.2026, сайт П1) и логотип. Без права — карточка и счета одна под другой, только для просмотра.
  */
 export function OrgMain() {
   const t = useT();
   const { access } = useShell();
   const profile = useQuery(orgProfileQuery);
-  const policy = useQuery(policyQuery);
   const codes = useQuery(phoneCodesQuery);
   const [editing, setEditing] = useState(false);
-  if (profile.isError || policy.isError || codes.isError) {
+  if (profile.isError || codes.isError) {
     return <Note tone="bad">{t('org.load_error')}</Note>;
   }
   // Пока данные грузятся — заглушка `aria-busy`: «Показать как» ждёт её, а не пустой экран
   // (docs/typical-mistakes.md № 81).
-  if (!profile.data || !policy.data || !codes.data)
+  if (!profile.data || !codes.data)
     return <div className="min-h-[200px]" aria-busy="true" data-org-loading="" />;
-  const cppage = policy.data.features.cppage;
   if (!access.can('org')) {
     return (
       <div className="flex flex-col gap-3.5">
         <Note icon="lock">{t('org.readonly')}</Note>
-        <OrgMainView profile={profile.data} cppage={cppage} codes={codes.data} />
+        <OrgMainView profile={profile.data} codes={codes.data} />
       </div>
     );
   }
   return (
     <div className={TWO_HALVES} data-org-main="">
       {editing ? (
-        <OrgMainEdit
-          profile={profile.data}
-          cppage={cppage}
-          codes={codes.data}
-          onDone={() => setEditing(false)}
-        />
+        <OrgMainEdit profile={profile.data} codes={codes.data} onDone={() => setEditing(false)} />
       ) : (
-        <OrgMainCard
-          profile={profile.data}
-          cppage={cppage}
-          codes={codes.data}
-          onEdit={() => setEditing(true)}
-        />
+        <OrgMainCard profile={profile.data} codes={codes.data} onEdit={() => setEditing(true)} />
       )}
       <OrgAccountsBox editable orgName={profile.data.name} />
     </div>
@@ -125,16 +113,14 @@ const TWO_HALVES =
  */
 export function OrgMainView({
   profile,
-  cppage,
   codes,
 }: {
   profile: OrgProfile;
-  cppage: boolean;
   codes: PhoneCodes['items'];
 }) {
   return (
     <div className="flex flex-col gap-3.5" data-org-main-view="">
-      <OrgMainCard profile={profile} cppage={cppage} codes={codes} />
+      <OrgMainCard profile={profile} codes={codes} />
       <OrgAccountsBox editable={false} orgName={profile.name} />
     </div>
   );
@@ -168,12 +154,10 @@ export const orgCardInfo = (p: OrgProfile, codes: PhoneCodes['items']): OrgCardI
  */
 export function OrgMainCard({
   profile,
-  cppage,
   codes,
   onEdit,
 }: {
   profile: OrgProfile;
-  cppage: boolean;
   codes: PhoneCodes['items'];
   onEdit?: () => void;
 }) {
@@ -181,7 +165,6 @@ export function OrgMainCard({
   return (
     <OrgCardBox
       info={orgCardInfo(profile, codes)}
-      cppage={cppage}
       logo={profile.logo ? <OrgLogo link={profile.logo} alt={t('org.field.logo')} big /> : null}
       onEdit={onEdit}
     />
@@ -191,12 +174,10 @@ export function OrgMainCard({
 /** Разметка карточки «Основное» по готовым сведениям (своя организация и Админка). */
 export function OrgCardBox({
   info,
-  cppage,
   logo,
   onEdit,
 }: {
   info: OrgCardInfo;
-  cppage: boolean;
   /** Своя картинка логотипа (перечитывает истёкшую ссылку); без неё — по `info.logoUrl`. */
   logo?: ReactNode;
   onEdit?: (() => void) | undefined;
@@ -210,9 +191,8 @@ export function OrgCardBox({
     { id: 'email', label: t('org.field.email'), value: dash(info.email) },
     { id: 'address', label: t('org.field.address'), value: dash(info.address) },
   ];
-  if (cppage) {
-    items.push({ id: 'slug', label: t('org.field.slug'), value: dash(info.slug), mono: true });
-  }
+  // Доработки 20.12.2026, сайт П1 (прототип v212 `orgMainCard`): адрес сайта и страниц контрагентов — всегда.
+  items.push({ id: 'slug', label: t('org.field.slug'), value: dash(info.slug), mono: true });
   items.push({
     id: 'since',
     label: t('org.field.since'),
@@ -333,7 +313,6 @@ function changedFields(
   saved: OrgProfile,
   values: OrgMainForm,
   phone: string | null,
-  cppage: boolean,
 ): Omit<UpdateOrgProfileRequest, 'version'> {
   const before = formValues(saved);
   const patch: Omit<UpdateOrgProfileRequest, 'version'> = {};
@@ -343,7 +322,7 @@ function changedFields(
   if (values.head !== before.head) patch.head = values.head;
   if (values.email !== before.email) patch.email = values.email;
   if (phone !== saved.phone) patch.phone = phone;
-  if (cppage && values.slug !== before.slug) patch.slug = values.slug;
+  if (values.slug !== before.slug) patch.slug = values.slug;
   return patch;
 }
 
@@ -354,12 +333,10 @@ function changedFields(
  */
 function OrgMainEdit({
   profile,
-  cppage,
   codes,
   onDone,
 }: {
   profile: OrgProfile;
-  cppage: boolean;
   codes: PhoneCodes['items'];
   /** Вернуть карточку: «Отмена» или сохранено. */
   onDone: () => void;
@@ -397,9 +374,7 @@ function OrgMainEdit({
     setFocus,
     formState: { errors },
   } = useForm<OrgMainFormInput, unknown, OrgMainForm>({
-    resolver: zodResolver(
-      cppage ? OrgMainForm.extend({ slug: orgSlugField(profile.slug) }) : OrgMainForm,
-    ),
+    resolver: zodResolver(OrgMainForm.extend({ slug: orgSlugField(profile.slug) })),
     defaultValues: formValues(profile),
   });
   // Поля регистрируются по порядку на экране: при ошибках фокус встаёт на первое неверное.
@@ -468,7 +443,7 @@ function OrgMainEdit({
     setBusy(true);
     try {
       let current = saved;
-      const patch = changedFields(current, values, phoneValue, cppage);
+      const patch = changedFields(current, values, phoneValue);
       if (Object.keys(patch).length > 0) {
         const res = await callApi(() =>
           api.api.org.$patch({ json: { version: current.version, ...patch } }),
@@ -521,7 +496,7 @@ function OrgMainEdit({
       if (bad) return focus(ids.phone);
       if (logoError) return focus(ids.logo);
       // Смена адреса: ссылки, отправленные контрагентам, перестанут открываться.
-      if (cppage && values.slug !== saved.slug) {
+      if (values.slug !== saved.slug) {
         setPending({ values, phone: typed.phone });
         return setConfirmOpen(true);
       }
@@ -718,32 +693,31 @@ function OrgMainEdit({
                 {(c) => <input {...c} {...fields.address} type="text" className={inputClass()} />}
               </Field>
             </div>
-            {cppage ? (
-              <div className="min-w-0 basis-full" data-f="slug">
-                <Field
-                  id={ids.slug}
-                  label={t('org.field.slug')}
-                  required
-                  hint={t('org.field.slug_hint', { slug: saved.slug || '…' })}
-                  error={
-                    fieldError(t, errors.slug) ?? (reserved ? t('err.slug_reserved') : undefined)
-                  }
-                >
-                  {(c) => (
-                    <input
-                      {...c}
-                      {...fields.slug}
-                      type="text"
-                      maxLength={30}
-                      autoCapitalize="off"
-                      autoComplete="off"
-                      spellCheck={false}
-                      className={`${inputClass({ mono: true })} md:max-w-[300px]`}
-                    />
-                  )}
-                </Field>
-              </div>
-            ) : null}
+            {/* Доработки 20.12.2026, сайт П1 (прототип v212 `og-slug`): одно поле на сайт и страницы контрагентов. */}
+            <div className="min-w-0 basis-full" data-f="slug">
+              <Field
+                id={ids.slug}
+                label={t('org.field.slug')}
+                required
+                hint={t('org.field.slug_hint', { slug: saved.slug || '…' })}
+                error={
+                  fieldError(t, errors.slug) ?? (reserved ? t('err.slug_reserved') : undefined)
+                }
+              >
+                {(c) => (
+                  <input
+                    {...c}
+                    {...fields.slug}
+                    type="text"
+                    maxLength={30}
+                    autoCapitalize="off"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className={`${inputClass({ mono: true })} md:max-w-[300px]`}
+                  />
+                )}
+              </Field>
+            </div>
             <div className="min-w-0 basis-full" data-f="logo">
               <Field
                 id={ids.logo}

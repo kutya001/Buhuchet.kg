@@ -1003,6 +1003,7 @@ function PanelItem({
     <div
       data-fold-item={folderKey}
       data-fold-level={tree ? tree.level : undefined}
+      data-fold-icon={icon}
       draggable={drag ? true : undefined}
       onDragStart={drag?.onStart}
       onDragOver={drag?.onOver}
@@ -1334,6 +1335,7 @@ export function FolderCurrent({
                 type="button"
                 role="listitem"
                 data-fold-tile={ownKey(f.id)}
+                data-fold-icon={f.icon}
                 title={t('files.fold.tile_title', { name: f.name })}
                 className={`${tile} border-line bg-raised hover:border-accent hover:bg-hover`}
                 onClick={() => onPick(ownKey(f.id))}

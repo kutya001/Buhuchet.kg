@@ -467,6 +467,8 @@ export const ContractorRow = z.object({
   contractDate: IsoDate.nullable(),
   head: z.string(),
   contact: z.string(),
+  /** «Примечание» — скрытый столбец (доработки 20.12.2026, П5; прототип v214 cpCols `note`). */
+  note: z.string(),
   /** null — нет ставки или нет права «Видеть плату за обслуживание». */
   /**
    * Действующая ставка, а без неё — ближайшая будущая (`from` — её месяц, прототип `cpCols`: «/ мес с января

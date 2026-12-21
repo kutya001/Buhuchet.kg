@@ -29,9 +29,10 @@ export const ORG_TEXTS = {
   // Доработки 20.12.2026, сайт П1 (прототип v212 modules/org.js, `og-mail`).
   'org.field.email': { ru: 'Электронная почта', section: S },
   'org.field.email_hint': { ru: 'Для кнопки «Почта» на сайте организации', section: S },
-  'org.field.slug': { ru: 'Адрес страницы организации', section: S },
+  // Доработки 20.12.2026, сайт П1 (прототип v212 `og-slug`): одно поле — и сайт, и страницы контрагентов.
+  'org.field.slug': { ru: 'Адрес сайта и страниц контрагентов', section: S },
   'org.field.slug_hint': {
-    ru: 'Для ссылок на страницы контрагентов: www.buhuchet.kg/{slug}/inn/<ИНН>. 3–30 символов: строчные латинские буквы, цифры и дефис',
+    ru: 'Сайт организации: www.buhuchet.kg/{slug}; страницы контрагентов: www.buhuchet.kg/{slug}/inn/<ИНН>. 3–30 символов: строчные латинские буквы, цифры и дефис',
     section: S,
   },
   'org.field.logo': { ru: 'Логотип', section: S },

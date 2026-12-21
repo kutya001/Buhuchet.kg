@@ -487,7 +487,7 @@ function MainTab({
   return (
     <>
       <div className="flex flex-col gap-3.5" data-org-card-main="">
-        <OrgCardBox info={info} cppage />
+        <OrgCardBox info={info} />
         {/* ОТКЛОНЕНИЕ: docs/deviations.md#О-119 — счета в Админке — только банки и кошельки, без номера,
             БИК и получателя: администратору платформы реквизиты не отдаются (п. О-66). */}
         <Box title={t('orgs.card.main.accounts')}>

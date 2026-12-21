@@ -15,6 +15,7 @@ import {
   openSearch,
 } from './helpers';
 import { openBoard } from './board';
+import { dictionary } from './dash';
 
 // Общий список записей (UnifiedDataGrid, задачи #14–#16) на списке сотрудников через настоящий
 // сайт: страницы с сервера, настройки вида пользователя, группировка, фильтры у столбцов, поиск и
@@ -271,6 +272,8 @@ test.describe('Списки: UnifiedDataGrid', () => {
   }) => {
     const origin = new URL(baseURL!).origin;
     await signInAsNewChief(page, origin);
+    const t = await dictionary(page.request);
+    const word = (key: string, n?: string) => t[key]!.replace('{n}', n ?? '');
     await page.goto('/app/staff/list');
     await expect(page.locator('[data-grid] [data-id]').first()).toBeVisible();
     if (isMobile) await phoneTableView(page);
@@ -278,27 +281,38 @@ test.describe('Списки: UnifiedDataGrid', () => {
     expect(initial.length).toBeGreaterThan(2);
 
     const panel = await openColumns(page);
-    await panel.getByRole('button', { name: 'Убрать все' }).click();
+    await panel.getByRole('button', { name: word('grid.cols_none') }).click();
     // Остаётся первый столбец по порядку — «ФИО».
     await expect.poll(() => headers(page)).toEqual(['fullName']);
-    await panel.getByRole('button', { name: 'Выделить все' }).click();
+    await panel.getByRole('button', { name: word('grid.cols_all') }).click();
     const boxes = panel.getByRole('checkbox');
     await expect(boxes.first()).toBeChecked();
     expect(
       await boxes.evaluateAll((all) => all.every((b) => (b as HTMLInputElement).checked)),
     ).toBe(true);
     await expect.poll(async () => (await headers(page)).length).toBeGreaterThan(initial.length);
-    await panel.getByRole('button', { name: 'По умолчанию' }).click();
+    await panel.getByRole('button', { name: word('grid.cols_default') }).click();
     await expect.poll(() => headers(page)).toEqual(initial);
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
 
     if (isMobile) {
-      // На телефоне карточки всегда по одной в ряд: кнопки «В ряд» нет.
-      await phoneListMenu(page, /^Карточки/);
+      // На телефоне карточки всегда по одной в ряд, даже когда на ПК сохранено «В ряд: 2»: кнопки «В ряд» нет.
+      const put = await page.request.put('/api/view-settings/staff.list', {
+        headers: { origin },
+        data: { phoneView: 'cards', ccols: 2 },
+      });
+      expect(put.status(), await put.text()).toBe(200);
+      await page.reload();
       await expect(page.locator('[data-grid]')).toHaveAttribute('data-view', 'cards');
+      await expect(page.locator('[data-grid] [data-id]').first()).toBeVisible();
       await expect(page.locator('[data-grid-per-row]')).toHaveCount(0);
       await expect(page.locator('[data-grid-cards]').first()).not.toHaveAttribute('data-per-row');
+      const phoneColumns = await page
+        .locator('[data-grid-cards]')
+        .first()
+        .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+      expect(phoneColumns).toBe(1);
       return;
     }
     await page.locator('[data-grid-view] [data-view="cards"]').click();
@@ -309,13 +323,13 @@ test.describe('Списки: UnifiedDataGrid', () => {
         new URL(r.url()).pathname === '/api/view-settings/staff.list' &&
         (JSON.parse(r.request().postData() ?? '{}') as { ccols?: number }).ccols === 2,
     );
-    await page.getByRole('button', { name: 'В ряд: авто' }).click();
-    await page.getByRole('menuitem', { name: '2 карточки в ряд' }).click();
+    await page.getByRole('button', { name: word('grid.per_row', t['grid.per_row_auto']) }).click();
+    await page.getByRole('menuitem', { name: word('grid.per_row_n.few', '2') }).click();
     expect((await saved).status()).toBe(200);
     await expect(page.locator('[data-grid-cards]').first()).toHaveAttribute('data-per-row', '2');
     await page.reload();
     await expect(page.locator('[data-grid-cards]').first()).toHaveAttribute('data-per-row', '2');
-    await expect(page.getByRole('button', { name: 'В ряд: 2' })).toBeVisible();
+    await expect(page.getByRole('button', { name: word('grid.per_row', '2') })).toBeVisible();
     const columns = await page
       .locator('[data-grid-cards]')
       .first()

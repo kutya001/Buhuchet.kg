@@ -46,12 +46,16 @@ const COLUMNS = {
   version: fileFolders.version,
 };
 
-/** Свои папки организации по порядку создания (прототип: порядок `ORG.folders`). */
+/**
+ * Свои папки организации по названию (прототип v214 `fdKids`: `localeCompare('ru')`; у нас — естественный
+ * порядок списков `app.ru_natural`: «Папка 2» перед «Папка 10»). Из этого порядка строятся дерево, плитки,
+ * плашки и выбор папки в окнах.
+ */
 export function listFileFolders(tx: Tx): Promise<FileFolderRow[]> {
   return tx
     .select(COLUMNS)
     .from(fileFolders)
-    .orderBy(asc(fileFolders.createdAt), asc(fileFolders.id));
+    .orderBy(sql`${fileFolders.name} collate app.ru_natural`, asc(fileFolders.id));
 }
 
 /**

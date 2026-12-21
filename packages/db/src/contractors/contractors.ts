@@ -224,6 +224,8 @@ export interface ContractorRow {
   contractDate: IsoDate | null;
   head: string;
   contact: string;
+  /** «Примечание» — скрытый столбец (доработки 20.12.2026, П5; прототип v214 cpCols `note`). */
+  note: string;
   /** Ставка: действующая, а без неё — ближайшая будущая (`from` — её месяц); null — ставки нет. */
   tariff: { amount: number; period: TariffPeriod; from: YearMonth } | null;
   /**
@@ -459,6 +461,7 @@ function rowFields(today: IsoDate) {
     contractDate: contractors.contractDate,
     head: contractors.head,
     contact: contractors.contact,
+    note: contractors.note,
     oneSum: contractors.oneSum,
     needReceiptFile: contractors.needReceiptFile,
     needPayFile: contractors.needPayFile,
@@ -602,6 +605,7 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     contractDate: r.contractDate as IsoDate | null,
     head: r.head as string,
     contact: r.contact as string,
+    note: r.note as string,
     feeDebt: r.feeDebt == null ? null : Number(r.feeDebt),
     feeSoon: r.feeSoon == null ? null : Number(r.feeSoon),
     feeCharged: r.feeCharged == null ? null : Boolean(r.feeCharged),
@@ -776,6 +780,7 @@ export function contractorListColumns(
     },
     head: { type: 'text', label: 'cp.col.head', value: contractors.head },
     contact: { type: 'text', label: 'cp.col.contact', value: contractors.contact },
+    note: { type: 'text', label: 'cp.col.note', value: contractors.note },
     reportTypes: { type: 'int', label: 'cp.col.report_types', value: REPORT_TYPES },
     // Аудит полей (доработки 20.12.2026, П5; прототип v214 cpCols).
     bizSize: {

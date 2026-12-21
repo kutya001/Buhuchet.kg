@@ -9,12 +9,17 @@
 -- мини П1–П2 — `file_folders.parent_id` (до 5 уровней, проверяет API под блокировкой) и `icon`, название не
 --   повторяется внутри одной папки (было — во всей организации; имя индекса прежнее);
 -- мини П6 — фото профиля `employees.photo_key`.
--- Данные не меняются: новые столбцы пустые, таблицы новые; прежний индекс названий папок строже нового — все
--- строки его проходят. Откат — новой миграцией (DROP TABLE новых таблиц, DROP COLUMN email, photo_key,
--- parent_id, icon, прежний индекс `file_folders_name_key`) — после того как код перестанет их использовать и
--- пока в одной папке верхнего уровня нет повторов из разных родителей. Блокировки: organizations, employees,
--- file_folders — ACCESS EXCLUSIVE на доли секунды (столбцы без значения по умолчанию, проверки по малым таблицам);
--- ожидание блокировки ограничено 10 с, как в 0203–0205.
+-- Прежние данные не меняются: новые столбцы пустые, таблицы новые; прежний индекс названий папок строже
+-- нового — все строки его проходят. Добавляются строки колокольчика «Дополните профиль» — по одной каждому
+-- действующему сотруднику без фото (на рабочей базе — все действующие, десятки–сотни строк; ROW EXCLUSIVE на
+-- `bell_notifications`, миллисекунды). Функции хранилища `storage_key_in_use` и `storage_check_save`
+-- пересоздаются с ключами фото (CREATE OR REPLACE). Откат — новой миграцией (DROP TABLE новых таблиц,
+-- DROP COLUMN email, photo_key, parent_id, icon, прежний индекс `file_folders_name_key`, функции хранилища — как
+-- в 0168 и 0170, DELETE FROM bell_notifications WHERE event_key = 'profile_fill_v214') — после того как код
+-- перестанет их использовать и пока в одной папке верхнего уровня нет повторов из разных родителей.
+-- Блокировки: organizations, employees, file_folders — ACCESS EXCLUSIVE на доли секунды (столбцы без значения
+-- по умолчанию, проверки по малым таблицам); users и contractors — SHARE ROW EXCLUSIVE на время пачки (новые
+-- внешние ключи); ожидание блокировки ограничено 10 с, как в 0203–0205.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 CREATE TABLE "org_site_photos" (
 	"id" uuid PRIMARY KEY NOT NULL,
@@ -183,10 +188,10 @@ ALTER TABLE "file_folders" ADD COLUMN "parent_id" uuid;--> statement-breakpoint
 ALTER TABLE "file_folders" ADD COLUMN "icon" text;--> statement-breakpoint
 ALTER TABLE "org_site_photos" ADD CONSTRAINT "org_site_photos_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_site_versions" ADD CONSTRAINT "org_site_versions_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "org_site_versions" ADD CONSTRAINT "org_site_versions_published_by_users_id_fk" FOREIGN KEY ("published_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "org_site_versions" ADD CONSTRAINT "org_site_versions_published_by_fk" FOREIGN KEY ("published_by","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_sites" ADD CONSTRAINT "org_sites_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "org_sites" ADD CONSTRAINT "org_sites_published_by_users_id_fk" FOREIGN KEY ("published_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "org_sites" ADD CONSTRAINT "org_sites_lock_user_users_id_fk" FOREIGN KEY ("lock_user") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "org_sites" ADD CONSTRAINT "org_sites_published_by_fk" FOREIGN KEY ("published_by","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "org_sites" ADD CONSTRAINT "org_sites_lock_user_fk" FOREIGN KEY ("lock_user","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_sites" ADD CONSTRAINT "org_sites_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_sites" ADD CONSTRAINT "org_sites_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_slug_history" ADD CONSTRAINT "org_slug_history_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
@@ -194,10 +199,9 @@ ALTER TABLE "site_appeal_messages" ADD CONSTRAINT "site_appeal_messages_org_id_o
 ALTER TABLE "site_appeal_messages" ADD CONSTRAINT "site_appeal_messages_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "site_appeal_messages" ADD CONSTRAINT "site_appeal_messages_appeal_fk" FOREIGN KEY ("appeal_id","org_id") REFERENCES "public"."site_appeals"("id","org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "site_appeals" ADD CONSTRAINT "site_appeals_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "site_appeals" ADD CONSTRAINT "site_appeals_responsible_id_users_id_fk" FOREIGN KEY ("responsible_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "site_appeals" ADD CONSTRAINT "site_appeals_responsible_fk" FOREIGN KEY ("responsible_id","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "site_appeals" ADD CONSTRAINT "site_appeals_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "site_appeals" ADD CONSTRAINT "site_appeals_contractor_fk" FOREIGN KEY ("contractor_id","org_id") REFERENCES "public"."contractors"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "site_appeals" ADD CONSTRAINT "site_appeals_created_contractor_fk" FOREIGN KEY ("created_contractor_id","org_id") REFERENCES "public"."contractors"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "site_appeals" ADD CONSTRAINT "site_appeals_contractor_fk" FOREIGN KEY ("contractor_id","org_id") REFERENCES "public"."contractors"("id","org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "site_complaints" ADD CONSTRAINT "site_complaints_target_org_id_organizations_id_fk" FOREIGN KEY ("target_org_id") REFERENCES "public"."organizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "site_complaints" ADD CONSTRAINT "site_complaints_handled_by_users_id_fk" FOREIGN KEY ("handled_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "site_templates" ADD CONSTRAINT "site_templates_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -223,19 +227,32 @@ CREATE POLICY "org_site_photos_isolation" ON "org_site_photos" AS PERMISSIVE FOR
 CREATE POLICY "org_site_versions_isolation" ON "org_site_versions" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("org_site_versions"."org_id" = app.current_org_id()) WITH CHECK ("org_site_versions"."org_id" = app.current_org_id());--> statement-breakpoint
 CREATE POLICY "org_sites_isolation" ON "org_sites" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("org_sites"."org_id" = app.current_org_id()) WITH CHECK ("org_sites"."org_id" = app.current_org_id());--> statement-breakpoint
 CREATE POLICY "org_sites_update_guard" ON "org_sites" AS RESTRICTIVE FOR UPDATE TO "buhuchet_app" USING (true) WITH CHECK ("org_sites"."updated_by" = app.current_user_id());--> statement-breakpoint
+CREATE POLICY "org_sites_insert_guard" ON "org_sites" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("org_sites"."off_reason" is null and "org_sites"."off_at" is null and not "org_sites"."writes_off");--> statement-breakpoint
 CREATE POLICY "org_slug_history_isolation" ON "org_slug_history" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("org_slug_history"."org_id" = app.current_org_id()) WITH CHECK ("org_slug_history"."org_id" = app.current_org_id());--> statement-breakpoint
+CREATE POLICY "org_slug_history_insert_guard" ON "org_slug_history" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("org_slug_history"."until" <= (now() at time zone 'Asia/Bishkek')::date + 90);--> statement-breakpoint
 CREATE POLICY "site_appeal_messages_isolation" ON "site_appeal_messages" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("site_appeal_messages"."org_id" = app.current_org_id()) WITH CHECK ("site_appeal_messages"."org_id" = app.current_org_id());--> statement-breakpoint
 CREATE POLICY "site_appeal_messages_insert_guard" ON "site_appeal_messages" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("site_appeal_messages"."author" = 'staff' and "site_appeal_messages"."user_id" = app.current_user_id());--> statement-breakpoint
 CREATE POLICY "site_appeals_isolation" ON "site_appeals" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("site_appeals"."org_id" = app.current_org_id()) WITH CHECK ("site_appeals"."org_id" = app.current_org_id());--> statement-breakpoint
 CREATE POLICY "site_appeals_update_guard" ON "site_appeals" AS RESTRICTIVE FOR UPDATE TO "buhuchet_app" USING (true) WITH CHECK ("site_appeals"."updated_by" = app.current_user_id());--> statement-breakpoint
+-- Контрагент, созданный из обращения, — своей организации; удалили его — обращение остаётся без ссылки
+-- (Drizzle не умеет SET NULL части ключа, как `files_folder_fk` в 0203).
+ALTER TABLE "site_appeals" ADD CONSTRAINT "site_appeals_created_contractor_fk" FOREIGN KEY ("created_contractor_id", "org_id")
+  REFERENCES "public"."contractors"("id", "org_id") ON DELETE SET NULL ("created_contractor_id");--> statement-breakpoint
 CREATE POLICY "site_templates_read" ON "site_templates" AS PERMISSIVE FOR SELECT TO "buhuchet_app" USING (true);--> statement-breakpoint
 CREATE POLICY "site_views_isolation" ON "site_views" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("site_views"."org_id" = app.current_org_id()) WITH CHECK ("site_views"."org_id" = app.current_org_id());--> statement-breakpoint
 -- Организацию, автора и момент создания не переносят; то, что вписал посетитель, сотрудник не меняет.
 REVOKE UPDATE ON TABLE public.org_sites, public.site_appeals FROM buhuchet_app;--> statement-breakpoint
 GRANT UPDATE (draft, published, published_at, published_by, search_on, rules_ok, review_at, recipients,
   spam_phones, lock_user, lock_at, updated_by, updated_at, version) ON TABLE public.org_sites TO buhuchet_app;--> statement-breakpoint
-GRANT UPDATE (created_contractor_id, status, result, responsible_id, note, repeats, closed_at, updated_by,
-  updated_at, version) ON TABLE public.site_appeals TO buhuchet_app;--> statement-breakpoint
+GRANT UPDATE (created_contractor_id, status, result, responsible_id, note, closed_at, updated_by, updated_at,
+  version) ON TABLE public.site_appeals TO buhuchet_app;--> statement-breakpoint
+-- Сайт не удаляют (удаление и новая строка обошли бы снятие с публикации — `org_sites_insert_guard`);
+-- обращения заводят только посетитель и контрагент — функциями страницы этапа 2 (прототип `site-appeals.js`),
+-- повторы посетителя (`repeats`) пишут они же; переписку не стирают (сообщения уходят только вместе с
+-- обращением — каскадом ключа); прежний адрес не продлевают (срок при записи — `org_slug_history_insert_guard`).
+REVOKE DELETE ON TABLE public.org_sites FROM buhuchet_app;--> statement-breakpoint
+REVOKE INSERT ON TABLE public.site_appeals FROM buhuchet_app;--> statement-breakpoint
+REVOKE DELETE ON TABLE public.site_appeal_messages FROM buhuchet_app;--> statement-breakpoint
 -- Опубликованные версии, переписка, прежние адреса и фото не правятся; просмотры пишет только функция страницы
 -- без входа (этап 2), снятие с публикации и «Формы выключены» — только функции Админки (этап 1).
 REVOKE UPDATE ON TABLE public.org_site_versions, public.site_appeal_messages, public.org_slug_history,
@@ -289,6 +306,158 @@ CREATE POLICY dm_admin_read ON public.site_templates AS PERMISSIVE FOR SELECT TO
 CREATE POLICY dm_org_read ON public.site_templates AS PERMISSIVE FOR SELECT TO buhuchet_dm_org
   USING ((SELECT r.org_id FROM dm.runs r WHERE r.pid = pg_catalog.pg_backend_pid()
     AND r.xid = pg_catalog.pg_current_xact_id_if_assigned()) IS NOT NULL);--> statement-breakpoint
+-- Мини П6 и фото сайта: ключи фото профиля (`employees.photo_key`) и полки «Фото сайта» (`org_site_photos`,
+-- загрузка — этап 1) — нужные файлы. Без них «Проверка хранилища» (0170) через сутки считала бы каждое фото
+-- «лишним», а «Удалить» лишний файл (0168, `admin_storage_extra_delete` — проверка `storage_key_in_use`) стёрло
+-- бы живое фото. Тела — как в 0168 и 0170, плюс эти ключи; права функций CREATE OR REPLACE сохраняет.
+CREATE OR REPLACE FUNCTION app.storage_key_in_use(p_key text)
+  RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT EXISTS (SELECT 1 FROM public.files f WHERE f.storage_key = p_key AND f.state <> 'deleted')
+      OR EXISTS (SELECT 1 FROM public.contractor_sent_files s
+        WHERE s.storage_key = p_key AND s.status <> 'accepted')
+      OR EXISTS (SELECT 1 FROM public.contractor_sent_files s
+        WHERE p_key LIKE '%.up' AND s.storage_key = left(p_key, -3) AND s.state = 'pending')
+      OR EXISTS (SELECT 1 FROM public.subscription_payments p WHERE p.receipt_key = p_key)
+      OR EXISTS (SELECT 1 FROM public.platform_lead_docs d WHERE d.storage_key = p_key)
+      OR EXISTS (SELECT 1 FROM public.platform_lead_uploads u
+        WHERE p_key ~ '^leads/upload/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+          AND u.id = substr(p_key, 14)::uuid AND u.state <> 'gone')
+      OR EXISTS (SELECT 1 FROM public.videos v WHERE v.file_key = p_key OR v.cover_key = p_key)
+      OR EXISTS (SELECT 1 FROM public.video_uploads u WHERE u.storage_key = p_key)
+      OR EXISTS (SELECT 1 FROM public.organizations o WHERE o.logo_key = p_key)
+      OR EXISTS (SELECT 1 FROM public.employees e WHERE e.photo_key = p_key)
+      OR EXISTS (SELECT 1 FROM public.org_site_photos sp WHERE sp.storage_key = p_key)
+  $$;--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app.storage_check_save(p_objects jsonb, p_now timestamptz, p_error text DEFAULT NULL)
+  RETURNS jsonb
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  DECLARE
+    v_run bigint;
+    v_objects integer;
+    v_res jsonb;
+  BEGIN
+    IF app.current_user_id() IS NOT NULL OR app.current_org_id() IS NOT NULL THEN
+      RAISE EXCEPTION 'storage_check_save: только задаче по расписанию';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('storage_check_save', 0));
+    IF p_error IS NOT NULL THEN
+      INSERT INTO public.storage_check_runs (started_at, finished_at, state, error)
+      VALUES (p_now, p_now, 'failed', left(p_error, 500))
+      RETURNING id INTO v_run;
+      RETURN jsonb_build_object('run', v_run, 'state', 'failed');
+    END IF;
+    IF p_objects IS NULL OR jsonb_typeof(p_objects) <> 'array' THEN
+      RAISE EXCEPTION 'storage_check_save: список объектов — массив';
+    END IF;
+    v_objects := jsonb_array_length(p_objects);
+    INSERT INTO public.storage_check_runs (started_at, state) VALUES (p_now, 'running')
+    RETURNING id INTO v_run;
+
+    WITH obj AS MATERIALIZED (
+      SELECT o->>'k' AS key,
+        CASE WHEN jsonb_typeof(o->'s') = 'number' THEN greatest((o->>'s')::numeric, 0)::bigint END AS size,
+        CASE WHEN jsonb_typeof(o->'t') = 'string' THEN (o->>'t')::timestamptz END AS at
+      FROM jsonb_array_elements(p_objects) AS o
+      WHERE jsonb_typeof(o) = 'object' AND starts_with(o->>'k', 'org/')
+        AND char_length(o->>'k') <= 300
+    ),
+    known AS MATERIALIZED (
+      SELECT f.storage_key AS key FROM public.files f WHERE f.state <> 'deleted'
+      UNION ALL SELECT s.storage_key FROM public.contractor_sent_files s WHERE s.status <> 'accepted'
+      UNION ALL SELECT o.logo_key FROM public.organizations o WHERE o.logo_key IS NOT NULL
+      UNION ALL SELECT e.photo_key FROM public.employees e WHERE e.photo_key IS NOT NULL
+      UNION ALL SELECT sp.storage_key FROM public.org_site_photos sp
+      UNION ALL SELECT p.receipt_key FROM public.subscription_payments p WHERE p.receipt_key IS NOT NULL
+      UNION ALL SELECT t.storage_key FROM public.file_trash t
+        WHERE t.erased_at IS NULL AND t.restored_at IS NULL
+      UNION ALL SELECT r.key FROM public.storage_delete_retries r
+    ),
+    found AS (
+      SELECT 'extra' AS kind, o.key, o.size, o.at
+      FROM obj o
+      WHERE (o.at IS NULL OR o.at < p_now - interval '24 hours')
+        AND NOT EXISTS (SELECT 1 FROM known k WHERE k.key = o.key)
+        AND NOT EXISTS (SELECT 1 FROM public.contractor_sent_files s
+          WHERE s.state = 'pending' AND starts_with(o.key, s.storage_key || '.'))
+      UNION ALL
+      SELECT 'missing', x.key, x.size, NULL::timestamptz
+      FROM (
+        SELECT f.storage_key AS key, f.size_bytes AS size FROM public.files f
+        WHERE f.state = 'ready' AND coalesce(f.replaced_at, f.created_at) < p_now - interval '1 hour'
+        UNION ALL SELECT s.storage_key, s.size_bytes FROM public.contractor_sent_files s
+        WHERE s.state = 'ready' AND s.status <> 'accepted' AND s.created_at < p_now - interval '1 hour'
+        UNION ALL SELECT o.logo_key, NULL::bigint FROM public.organizations o
+        WHERE o.logo_key IS NOT NULL AND o.updated_at < p_now - interval '1 hour'
+        UNION ALL SELECT e.photo_key, NULL::bigint FROM public.employees e
+        WHERE e.photo_key IS NOT NULL AND e.updated_at < p_now - interval '1 hour'
+        UNION ALL SELECT p.receipt_key, p.receipt_bytes FROM public.subscription_payments p
+        WHERE p.receipt_key IS NOT NULL AND p.created_at < p_now - interval '1 hour'
+      ) x
+      WHERE starts_with(x.key, 'org/') AND char_length(x.key) <= 300
+        AND NOT EXISTS (SELECT 1 FROM obj o WHERE o.key = x.key)
+      UNION ALL
+      SELECT 'stuck', y.key, y.size, NULL::timestamptz
+      FROM (
+        SELECT f.storage_key AS key, f.size_bytes AS size FROM public.files f
+        WHERE f.state = 'pending' AND f.created_at < p_now - interval '24 hours'
+        UNION ALL SELECT s.storage_key, s.size_bytes FROM public.contractor_sent_files s
+        WHERE s.state = 'pending' AND s.created_at < p_now - interval '24 hours'
+      ) y
+      WHERE char_length(y.key) <= 300
+      UNION ALL
+      SELECT 'failed', z.key, z.size, (SELECT o.at FROM obj o WHERE o.key = z.key LIMIT 1)
+      FROM (
+        SELECT t.storage_key AS key, t.size_bytes AS size FROM public.file_trash t
+        WHERE t.erased_at IS NULL AND t.restored_at IS NULL AND t.attempts > 0 AND t.erase_at < p_now
+        UNION ALL SELECT r.key, NULL::bigint FROM public.storage_delete_retries r
+        WHERE r.attempts > 0 AND starts_with(r.key, 'org/')
+      ) z
+      WHERE char_length(z.key) <= 300
+    )
+    INSERT INTO public.storage_check_items AS i
+      (kind, key, key_org_id, size_bytes, object_at, first_run_id, last_run_id, first_seen_at, last_seen_at)
+    SELECT DISTINCT ON (fd.kind, fd.key) fd.kind, fd.key,
+      (substring(fd.key FROM '^org/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/'))::uuid,
+      fd.size, fd.at, v_run, v_run, p_now, p_now
+    FROM found fd
+    ORDER BY fd.kind, fd.key
+    ON CONFLICT (kind, key) WHERE resolved_at IS NULL DO UPDATE
+      SET last_run_id = excluded.last_run_id, last_seen_at = excluded.last_seen_at,
+        size_bytes = coalesce(excluded.size_bytes, i.size_bytes),
+        object_at = coalesce(excluded.object_at, i.object_at);
+
+    UPDATE public.storage_check_items SET resolved_at = p_now
+    WHERE resolved_at IS NULL AND last_run_id <> v_run;
+
+    SELECT jsonb_build_object(
+      'run', v_run,
+      'state', 'done',
+      'objects', v_objects,
+      'missing', count(*) FILTER (WHERE kind = 'missing'),
+      'extra', count(*) FILTER (WHERE kind = 'extra'),
+      'stuck', count(*) FILTER (WHERE kind = 'stuck'),
+      'failed', count(*) FILTER (WHERE kind = 'failed'),
+      'new_missing', count(*) FILTER (WHERE kind = 'missing' AND first_run_id = v_run),
+      'new_extra', count(*) FILTER (WHERE kind = 'extra' AND first_run_id = v_run),
+      'new_stuck', count(*) FILTER (WHERE kind = 'stuck' AND first_run_id = v_run),
+      'new_failed', count(*) FILTER (WHERE kind = 'failed' AND first_run_id = v_run))
+    INTO v_res
+    FROM public.storage_check_items
+    WHERE resolved_at IS NULL AND last_run_id = v_run;
+
+    UPDATE public.storage_check_runs SET
+      state = 'done', finished_at = greatest(p_now, now()), objects = v_objects,
+      missing = (v_res->>'missing')::integer, extra = (v_res->>'extra')::integer,
+      stuck = (v_res->>'stuck')::integer, failed = (v_res->>'failed')::integer
+    WHERE id = v_run;
+    RETURN v_res;
+  END
+  $$;--> statement-breakpoint
 -- мини П6: «Дополните профиль: добавьте фото» — при выходе правки каждому действующему сотруднику без фото
 -- одна строка колокольчика (прототип v214 `pfBellSeed`, ключ события profile_fill_v214, открывает «Мой
 -- профиль»; сотрудникам, добавленным позже, строки нет — docs/deviations.md п. О-202). Текст — как в

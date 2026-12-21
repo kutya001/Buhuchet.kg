@@ -140,7 +140,7 @@ test.describe('Этап 1: Моя организация — правки вла
     const main = page.locator('main');
     // Прототип v176: поля — после «Изменить».
     await main.locator('[data-org-edit]').click();
-    const slug = main.getByLabel('Адрес страницы организации');
+    const slug = main.getByLabel('Адрес сайта и страниц контрагентов');
     const save = main.getByRole('button', { name: 'Сохранить' });
     await expect(slug).toHaveValue('buhgalter-plyus');
     try {
@@ -188,7 +188,7 @@ test.describe('Этап 1: Моя организация — правки вла
     const main = page.locator('main');
     await main.locator('[data-org-edit]').click();
     // Названия органов и банков заняты для адреса страницы (сайт П1, прототип v212 `SLUG_BUSY`).
-    const slug = main.getByLabel('Адрес страницы организации');
+    const slug = main.getByLabel('Адрес сайта и страниц контрагентов');
     await expect(slug).toHaveValue('buhgalter-plyus');
     await slug.fill('gns');
     await expect(main.getByText('Этот адрес занят, выберите другой')).toBeVisible();

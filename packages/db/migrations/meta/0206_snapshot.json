@@ -8554,17 +8554,19 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "org_site_versions_published_by_users_id_fk": {
-          "name": "org_site_versions_published_by_users_id_fk",
+        "org_site_versions_published_by_fk": {
+          "name": "org_site_versions_published_by_fk",
           "tableFrom": "org_site_versions",
           "tableTo": "users",
           "columnsFrom": [
-            "published_by"
+            "published_by",
+            "org_id"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "org_id"
           ],
-          "onDelete": "no action",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -8738,32 +8740,6 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "org_sites_published_by_users_id_fk": {
-          "name": "org_sites_published_by_users_id_fk",
-          "tableFrom": "org_sites",
-          "tableTo": "users",
-          "columnsFrom": [
-            "published_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "org_sites_lock_user_users_id_fk": {
-          "name": "org_sites_lock_user_users_id_fk",
-          "tableFrom": "org_sites",
-          "tableTo": "users",
-          "columnsFrom": [
-            "lock_user"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "org_sites_created_by_users_id_fk": {
           "name": "org_sites_created_by_users_id_fk",
           "tableFrom": "org_sites",
@@ -8789,6 +8765,36 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "org_sites_published_by_fk": {
+          "name": "org_sites_published_by_fk",
+          "tableFrom": "org_sites",
+          "tableTo": "users",
+          "columnsFrom": [
+            "published_by",
+            "org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "org_sites_lock_user_fk": {
+          "name": "org_sites_lock_user_fk",
+          "tableFrom": "org_sites",
+          "tableTo": "users",
+          "columnsFrom": [
+            "lock_user",
+            "org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -8813,6 +8819,15 @@
           ],
           "using": "true",
           "withCheck": "\"org_sites\".\"updated_by\" = app.current_user_id()"
+        },
+        "org_sites_insert_guard": {
+          "name": "org_sites_insert_guard",
+          "as": "RESTRICTIVE",
+          "for": "INSERT",
+          "to": [
+            "buhuchet_app"
+          ],
+          "withCheck": "\"org_sites\".\"off_reason\" is null and \"org_sites\".\"off_at\" is null and not \"org_sites\".\"writes_off\""
         }
       },
       "checkConstraints": {
@@ -8940,6 +8955,15 @@
           ],
           "using": "\"org_slug_history\".\"org_id\" = app.current_org_id()",
           "withCheck": "\"org_slug_history\".\"org_id\" = app.current_org_id()"
+        },
+        "org_slug_history_insert_guard": {
+          "name": "org_slug_history_insert_guard",
+          "as": "RESTRICTIVE",
+          "for": "INSERT",
+          "to": [
+            "buhuchet_app"
+          ],
+          "withCheck": "\"org_slug_history\".\"until\" <= (now() at time zone 'Asia/Bishkek')::date + 90"
         }
       },
       "checkConstraints": {},
@@ -9334,19 +9358,6 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "site_appeals_responsible_id_users_id_fk": {
-          "name": "site_appeals_responsible_id_users_id_fk",
-          "tableFrom": "site_appeals",
-          "tableTo": "users",
-          "columnsFrom": [
-            "responsible_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "site_appeals_updated_by_users_id_fk": {
           "name": "site_appeals_updated_by_users_id_fk",
           "tableFrom": "site_appeals",
@@ -9372,15 +9383,15 @@
             "id",
             "org_id"
           ],
-          "onDelete": "restrict",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "site_appeals_created_contractor_fk": {
-          "name": "site_appeals_created_contractor_fk",
+        "site_appeals_responsible_fk": {
+          "name": "site_appeals_responsible_fk",
           "tableFrom": "site_appeals",
-          "tableTo": "contractors",
+          "tableTo": "users",
           "columnsFrom": [
-            "created_contractor_id",
+            "responsible_id",
             "org_id"
           ],
           "columnsTo": [

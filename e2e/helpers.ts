@@ -307,6 +307,8 @@ export async function finger(page: Page) {
           type: 'touchMove',
           touchPoints: points(from + ((to - from) * i) / 6),
         });
+        // Темп жеста (кадр между движениями пальцев), как у `drag`, а не ожидание состояния: итог тест ждёт
+        // по экрану (подпись масштаба).
         await page.waitForTimeout(16);
       }
       await send('touchEnd');

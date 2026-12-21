@@ -539,4 +539,14 @@ describe.skipIf(!databaseAvailable())('Папки файлов: методы API
     expect((await rowOf(owner, inA))!.folder).toEqual({ main: 'doc', own: null });
     expect((await rowOf(owner, inL3))!.folder.own).toEqual({ id: b.id, name: 'Архив (2)' });
   });
+
+  it('папки — по названию (прототип v214 `fdKids`), числа — по значению: «Папка 2» перед «Папка 10»', async () => {
+    const top = await created('Порядок папок');
+    for (const name of ['Яблоки', 'Папка 10', 'Акты', 'Папка 2']) {
+      const res = await call('POST', '/api/files/folders', owner, { name, parentId: top.id });
+      expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+    }
+    const kids = (await folders(owner)).items.filter((x) => x.parentId === top.id);
+    expect(kids.map((x) => x.name)).toEqual(['Акты', 'Папка 2', 'Папка 10', 'Яблоки']);
+  });
 });
