@@ -6,12 +6,20 @@
 // [ключ, название, значок, что в блоке]; «Шапка» всегда первая, «Подвал» — последний: их не двигают, не копируют и не удаляют (по умолчанию)
 const SITE_BLOCKS=[['head','Шапка','menu','Логотип, название, меню и кнопки связи'],['hero','Первый экран','star','Заголовок, текст, фото и кнопка'],['about','О компании','building','Заголовок, текст и фото'],
  ['adv','Преимущества','check','Список: что вы делаете лучше других'],['reviews','Отзывы','chat','Отзывы клиентов'],['faq','Вопросы и ответы','help','Частые вопросы'],['services','Услуги','briefcase','Карточки: название, описание, цена'],
- ['prices','Цены','coins','Строки «услуга — цена»'],['team','Команда','users','Имя, должность, фото: вписываете сами'],['gallery','Фотогалерея','image','Фото с полки «Фото сайта»'],['video','Видео','film','Ролики YouTube по ссылке, до 6'],
+ ['prices','Цены','coins','Строки «услуга — цена»'],['team','Команда','users','Имя, должность, фото: вписываете сами'],['clients','Наши клиенты','building','У нас обслуживаются: до 10 клиентов с логотипом и описанием'],['gallery','Фотогалерея','image','Фото с полки «Фото сайта»'],['video','Видео','film','Ролики YouTube по ссылке, до 6'],
  ['map','Карта','pin','Адрес, точка на карте, 2ГИС'],['stats','Цифры','chart','Крупные числа со счётчиком: клиентов, лет работы'],['contacts','Контакты','phone','Адрес, часы работы, кнопки связи'],['write','Написать нам','send','Заявка и вопрос от посетителя'],['cab','Кабинет клиента','key','Вход клиента на свою страницу по ИНН'],['foot','Подвал','layers','Кнопки связи значками и строка платформы']];
 const SITE_BL=Object.fromEntries(SITE_BLOCKS.map(b=>[b[0],b]));
 const SITE_FIXED=['head','foot'];
+// Предел карточек в блоке со списком: «Наши клиенты» — 10, остальные — 20
+const siteItMax=b=>b&&b.k==='clients'?SITE_CLI_MAX:SITE_ITEMS_MAX;
+// Замечания 20.12.2026 13:54 (v214): блоки, которые ставятся на страницу только по одному; остальные можно повторять
+const SITE_ONE=['hero','contacts','write','cab','clients'];
+const siteOneHas=(snap,k,except)=>SITE_ONE.includes(k)&&(snap.blocks||[]).some(b=>b.k===k&&b.id!==except);
+// Шапка (v214): до трёх кнопок связи, вид кнопок, фон, закрепление при прокрутке
+const SITE_HEAD_BTN=3;
+const SITE_HEAD_BGS=[['','Как у сайта'],['accent','Акцентный цвет'],['dark','Тёмный']];
 // Пределы (по умолчанию): фото на сайт, загрузок в час, кнопок связи, роликов в блоке, знаков в тексте блока и в обращении
-const SITE_PH_MAX=60,SITE_UP_HOUR=30,SITE_BTN_MAX=12,SITE_VID_MAX=6,SITE_TXT_MAX=2000,SITE_ITEMS_MAX=20,SITE_MSG_MAX=1000,SITE_VERS=10;
+const SITE_PH_MAX=60,SITE_UP_HOUR=30,SITE_BTN_MAX=12,SITE_VID_MAX=6,SITE_TXT_MAX=2000,SITE_ITEMS_MAX=20,SITE_CLI_MAX=10,SITE_MSG_MAX=1000,SITE_VERS=10;
 const SITE_ACCENTS=['#2563eb','#0f766e','#16a34a','#ea580c','#dc2626','#9333ea','#0e7490','#1f2937'];
 const SITE_FONTS=[['inter','Современный'],['serif','Классический'],['strict','Строгий'],['soft','Мягкий']];
 const SITE_RADII=[['0','Без скругления'],['m','Среднее'],['l','Крупное']];
@@ -98,7 +106,7 @@ const siteOn=()=>feat('site');
 let SITE_BID=0;
 const siteNewId=p=>p+Date.now().toString(36)+(++SITE_BID);
 function siteBlockNew(k){const b={id:siteNewId('b'),k,hide:false,w:12,h:0,bg:'',an:'',ic:''},nm=ORG.name||'Наша фирма';
-  const put={head:{menu:true},
+  const put={head:{menu:true,logo:true,name:true,cta:false,ctaText:'Оставить заявку',btnView:'ico',bg:'',sticky:true},
     hero:{title:nm,text:'Ведём учёт и сдаём отчёты за вас: налоги, Соцфонд и статистика — вовремя и без штрафов.',photo:null,btn:'write',btnText:'Оставить заявку'},
     about:{title:'О компании',text:`${nm} — бухгалтерская фирма. Ведём учёт ОсОО и ИП, сдаём отчёты в налоговую, Соцфонд и Нацстатком.${ORG.head?' Руководитель — '+ORG.head+'.':''}`,photo:null},
     adv:{title:'Почему мы',items:[{t:'Сдаём вовремя',d:'Следим за сроками каждого отчёта',ic:'clock'},{t:'Без штрафов',d:'Проверяем суммы до отправки',ic:'shield'},{t:'Всё онлайн',d:'Отчёты, файлы и оплаты на вашей странице',ic:'cloud'}]},
@@ -107,6 +115,7 @@ function siteBlockNew(k){const b={id:siteNewId('b'),k,hide:false,w:12,h:0,bg:'',
     faq:{title:'Вопросы и ответы',items:[{q:'Сколько стоит обслуживание?',a:'Зависит от налогового режима и числа сотрудников. Оставьте заявку — посчитаем.'},{q:'Можно перейти к вам в середине года?',a:'Да. Примем дела и проверим прошлые отчёты.'}]},
     services:{title:'Услуги',items:[{name:'Бухгалтерское обслуживание',desc:'Учёт, отчёты в налоговую, Соцфонд и Нацстатком',price:'',ic:'book'},{name:'Регистрация ОсОО и ИП',desc:'Документы и постановка на учёт',price:'',ic:'file'},{name:'Восстановление учёта',desc:'Наведём порядок в прошлых периодах',price:'',ic:'refresh'}]},
     prices:{title:'Цены',items:[{name:'ИП на едином налоге',price:'от 2 000 сом в месяц'},{name:'ОсОО на общем режиме',price:'от 8 000 сом в месяц'}],note:'Точная цена — после разговора'},
+    clients:{title:'Наши клиенты',sub:'У нас обслуживаются',items:[{name:'Название клиента',d:'Чем занимается, сколько лет с нами',logo:null}]},
     team:{title:'Команда',items:[{name:ORG.head||'Имя и фамилия',role:'Руководитель',photo:null}]},
     gallery:{title:'Фотогалерея',photos:[]},video:{title:'Видео',items:[]},map:{title:'Как нас найти',own:false,addr:'',pt:null,gis:''},
     contacts:{title:'Контакты',hours:'Пн–Пт, 9:00–18:00',iconsOnly:false,map:true,pt:null},write:{title:'Написать нам',text:'Оставьте заявку или задайте вопрос — ответим в рабочее время.',lead:true,q:true},
@@ -146,6 +155,8 @@ const siteViews30=s=>{s=s||ORG.site;if(!s)return 0;let n=0;for(let i=0;i<30;i++)
 /* ═════════════ Сборка страницы из блоков ═════════════ */
 // mode: 'pub' — посетитель, 'edit' — редактор (тексты правятся прямо на странице), 'prev' — просмотр шаблона. Всё, что ввела организация, выводится как текст:
 // своего кода и вставок нет; ролик и карта собираются платформой и грузятся только после нажатия посетителя
+// Фото сотрудника для блока «Команда» (доработки 20.12.2026, П6): карточка из «Сотрудников» без своего фото берёт фото профиля
+const stEmpPh=x=>{if(!x||!x.emp||x.profPh===false||typeof EMP==='undefined')return '';const e=EMP.find(z=>String(z.id)===String(x.emp));return e&&e.active!==false&&e.photo?e.photo:''};
 const stPhoto=id=>id&&ORG.site?(ORG.site.photos||[]).find(p=>p.id===id):null;
 function stPh(id,shape,cls=''){const p=stPhoto(id);if(!p)return '';const sh=shape||p.shape||'wide';
   return p.src?`<div class="st-img st-${sh} ${cls}"><img src="${p.src}" alt="${esc(p.alt||'')}" loading="lazy"></div>`:`<div class="st-img st-${sh} st-ph ${cls}" style="--h:${+p.hue||210}" role="img" aria-label="${esc(p.alt||p.name||'Фото')}">${ic('image')}${p.heic?'<span>HEIC</span>':''}</div>`}
@@ -154,7 +165,9 @@ function stT(o,b,path,tag,cls,ph){const v=stGet(b,path);const t=String(v==null?'
   return t?`<${tag} class="${cls}">${esc(t)}</${tag}>`:''}
 const stGet=(b,path)=>path.split('.').reduce((a,k)=>a==null?a:a[k],b);
 function stSet(b,path,v){const p=path.split('.');let o=b;for(let i=0;i<p.length-1;i++){o=o[p[i]];if(o==null)return}o[p[p.length-1]]=v}
-const stMenu=snap=>snap.blocks.filter(b=>!b.hide&&!['head','hero','foot'].includes(b.k)&&b.title).slice(0,6);
+// Меню шапки: блоки с заголовком, кроме шапки, первого экрана и подвала; mids у шапки — какие блоки отмечены (нет списка — первые шесть), скрытый блок в меню не попадает
+const stMenuAll=snap=>snap.blocks.filter(b=>!['head','hero','foot'].includes(b.k)&&b.title);
+const stMenu=snap=>{const h=snap.blocks.find(b=>b.k==='head'),m=h&&Array.isArray(h.mids)?h.mids:null;return m?stMenuAll(snap).filter(b=>!b.hide&&m.includes(b.id)):stMenuAll(snap).filter(b=>!b.hide).slice(0,6)};
 function stBtn(b,snap,o,cls=''){const h=siteBtnHref(b,snap);if(!h||b.off)return '';const d=SITE_BTN[b.k],only=cls.includes('st-ico'),ext=/^https:/.test(h);
   // «Позвонить» на компьютере — номер и «Скопировать» (по нажатию), на телефоне — набор номера
   if(b.k==='call'&&o.mode==='pub')return `<button type="button" class="st-cb ${cls}" data-st-call="${esc(b.id)}" title="${esc(siteBtnCap(b))}">${ic(d.ic)}${only?'':`<span>${esc(siteBtnCap(b))}</span>`}</button>`;
@@ -172,8 +185,10 @@ function stBlock(b,snap,o){const k=b.k,st=o.state||{},T_=(p,tag,cls,ph)=>stT(o,b
   const btns=snap.btns.filter(x=>siteBtnShown(x,snap));
   switch(k){
   case 'head':{const nm=ORG.name||'',logo=ORG.logo?`<img src="${ORG.logo}" alt="" class="st-logo">`:`<span class="st-logo">${esc(initials(nm.replace(/^(ОсОО|ИП|ОАО|ЗАО)\s+/,'').replace(/[«»"]/g,'')))}</span>`;
-    const menu=b.menu!==false?stMenu(snap).map(x=>`<a href="#" data-st-go="${x.id}">${esc(x.title)}</a>`).join(''):'';const hb=btns.filter(x=>x.head).slice(0,2);
-    return `<div class="st-brand">${logo}<b>${esc(nm)}</b></div>${menu?`<nav class="st-menu">${menu}</nav>`:''}<span class="st-grow"></span><div class="st-hb">${hb.map(x=>stBtn(x,snap,o,'st-ico')).join('')}</div>`}
+    const menu=b.menu!==false?stMenu(snap).map(x=>`<a href="#" data-st-go="${x.id}">${esc(x.title)}</a>`).join(''):'';const hb=btns.filter(x=>x.head).slice(0,SITE_HEAD_BTN);
+    const wr=snap.blocks.some(x=>x.k==='write'&&!x.hide),cta=b.cta&&wr?`<a href="#" class="st-cb st-cta st-hcta" data-st-write>${esc(b.ctaText||'Оставить заявку')}</a>`:'';
+    const brand=b.logo!==false||b.name!==false?`<div class="st-brand">${b.logo!==false?logo:''}${b.name!==false?`<b>${esc(nm)}</b>`:''}</div>`:'';
+    return `${brand}${menu?`<nav class="st-menu">${menu}</nav>`:''}<span class="st-grow"></span>${menu?`<button type="button" class="st-cb st-ico st-burger" data-st-burger aria-label="Меню" aria-expanded="false">${ic('menu')}</button>`:''}<div class="st-hb">${hb.map(x=>stBtn(x,snap,o,b.btnView==='txt'?'':'st-ico')).join('')}${cta}</div>`}
   case 'hero':{const ph=noPh?'':stPh(b.photo,'wide','st-hero-img');const bt=b.btn==='none'?'':b.btn==='call'?(btns.find(x=>x.k==='call'||x.k==='wa')?stBtn(btns.find(x=>x.k==='call'||x.k==='wa'),snap,o,'st-cta'):''):`<a href="#" class="st-cb st-cta" data-st-write>${esc(b.btnText||'Оставить заявку')}</a>`;
     return `<div class="st-hero-in"><div class="st-hero-t">${hic}${T_('title','h1','st-h1','Заголовок')}${T_('text','p','st-lead','Текст под заголовком')}${bt?`<div class="st-row">${bt}</div>`:''}</div>${ph}</div>`}
   case 'about':return `<div class="st-two${b.photo&&!noPh?'':' st-one'}"><div>${ttl}${T_('text','p','st-p','Расскажите о фирме')}</div>${noPh?'':stPh(b.photo,'',``)}</div>`;
@@ -183,7 +198,9 @@ function stBlock(b,snap,o){const k=b.k,st=o.state||{},T_=(p,tag,cls,ph)=>stT(o,b
   case 'faq':return `${ttl}<div class="st-faq">${stItems(o,b,b.items,(x,i)=>o.mode==='edit'?`<div class="st-q">${T_(`items.${i}.q`,'b','st-ct','Вопрос')}${T_(`items.${i}.a`,'p','st-p','Ответ')}</div>`:`<details class="st-q"><summary>${esc(x.q||'')}</summary><p class="st-p">${esc(x.a||'')}</p></details>`,'Добавить вопрос')}</div>`;
   case 'services':return `${ttl}<div class="st-grid3">${stItems(o,b,b.items,(x,i)=>`<div class="st-card" style="--i:${i}">${stIc(o,b,i,x.ic,'')}${T_(`items.${i}.name`,'b','st-ct','Услуга')}${T_(`items.${i}.desc`,'p','st-p','Описание')}${x.price||o.mode==='edit'?T_(`items.${i}.price`,'span','st-price','Цена — по желанию'):''}</div>`,'Добавить услугу')}</div>`;
   case 'prices':return `${ttl}<div class="st-prices">${stItems(o,b,b.items,(x,i)=>`<div class="st-pr">${T_(`items.${i}.name`,'span','','Услуга')}<i></i>${T_(`items.${i}.price`,'b','','Цена')}</div>`,'Добавить строку')}</div>${T_('note','p','st-muted','Примечание')}`;
-  case 'team':return `${ttl}<div class="st-grid3 st-team">${stItems(o,b,b.items,(x,i)=>`<div class="st-card st-mem" style="--i:${i}">${noPh?'':x.photo?stPh(x.photo,'square','st-ava'):`<span class="st-ava st-ava0">${esc(initials(x.name||'?'))}</span>`}${T_(`items.${i}.name`,'b','st-ct','Имя и фамилия')}${T_(`items.${i}.role`,'span','st-muted','Должность')}</div>`,'Добавить человека')}</div>`;
+  case 'team':return `${ttl}<div class="st-grid3 st-team">${stItems(o,b,b.items,(x,i)=>`<div class="st-card st-mem" style="--i:${i}">${noPh?'':x.photo&&stPhoto(x.photo)?stPh(x.photo,'square','st-ava'):stEmpPh(x)?`<div class="st-img st-square st-ava"><img src="${stEmpPh(x)}" alt="${esc(x.name||'')}" loading="lazy"></div>`:`<span class="st-ava st-ava0">${esc(initials(x.name||'?'))}</span>`}${T_(`items.${i}.name`,'b','st-ct','Имя и фамилия')}${T_(`items.${i}.role`,'span','st-muted','Должность')}</div>`,'Добавить человека')}</div>`;
+  // «Наши клиенты» (доработки 20.12.2026, П7): до 10 карточек — логотип или фото, название, короткое описание
+  case 'clients':return `${ttl}${b.sub||o.mode==='edit'?T_('sub','p','st-muted st-sub','Подзаголовок'):''}<div class="st-grid3 st-clients">${stItems(o,b,(b.items||[]).slice(0,SITE_CLI_MAX),(x,i)=>`<div class="st-card st-cli" style="--i:${i}">${noPh?'':x.logo&&stPhoto(x.logo)?stPh(x.logo,'square','st-cli-logo'):`<span class="st-cli-logo st-cli0">${esc(initials(x.name||'?'))}</span>`}<div class="st-cli-t">${T_(`items.${i}.name`,'b','st-ct','Название клиента')}${T_(`items.${i}.d`,'p','st-p','Короткое описание')}</div></div>`,(b.items||[]).length<SITE_CLI_MAX?'Добавить клиента':'')}</div>`;
   case 'gallery':{const ps=(b.photos||[]).filter(stPhoto);return `${ttl}${ps.length?`<div class="st-gal">${ps.map(id=>stPh(id,'square')).join('')}</div>`:o.mode==='edit'?`<p class="st-muted">Добавьте фото в настройках блока справа</p>`:''}`}
   case 'video':{const vs=(b.items||[]).filter(x=>siteYt(x.url));const one=vs.length===1;
     return `${ttl}${vs.length?`<div class="st-vids${one?' one':''}">${vs.map(x=>{const id=siteYt(x.url),pl=st.play&&st.play[b.id+'|'+id];
@@ -216,9 +233,10 @@ function stEdCtl(b,o){if(o.mode!=='edit'||SITE_FIXED.includes(b.k))return '';con
 function stSec(b,snap,o,cell,rowBg){const inner=stBlock(b,snap,o);if(!inner&&o.mode!=='edit')return '';
   const bg=b.bg||(cell?'':rowBg),zone=['accent','grad','dark'].includes(bg)?' st-z':'',an=o.mode==='pub'||o.anim?siteAnimOf(snap.theme,b):'none';
   const stl=[cell?`grid-column:span ${stW(b)}`:'',b.h?`--mh:${Math.min(SITE_H_MAX,Math.max(SITE_H_MIN,+b.h))}px`:''].filter(Boolean).join(';');
+  const dup=o.mode==='edit'&&siteOneHas({blocks:snap.blocks.slice(0,snap.blocks.indexOf(b))},b.k);
   const deco=b.k==='hero'?'<span class="st-deco" aria-hidden="true"><i></i><i></i><i></i></span>':'';
-  const cls=`st-b ${stSecCls(b)} st-k-${b.k}${cell?' st-cell':''}${bg?' st-bg-'+bg:''}${zone}${b.h?' st-hh':''}${an!=='none'&&!SITE_FIXED.includes(b.k)?' st-av st-a-'+an:''}${b.hide?' st-hid':''}${o.sel===b.id?' st-on':''}`;
-  return `<section class="${cls}" data-sb="${b.id}" id="sb-${b.id}"${stl?` style="${stl}"`:''}>${deco}${o.mode==='edit'&&b.hide?`<span class="st-hidl">${ic('eyeoff','sm')}Скрыт: посетители не видят</span>`:''}${stEdCtl(b,o)}${cell?inner:`<div class="st-in">${inner}</div>`}</section>`}
+  const cls=`st-b ${stSecCls(b)} st-k-${b.k}${cell?' st-cell':''}${bg?' st-bg-'+bg:''}${zone}${b.h?' st-hh':''}${an!=='none'&&!SITE_FIXED.includes(b.k)?' st-av st-a-'+an:''}${b.hide?' st-hid':''}${o.sel===b.id?' st-on':''}${b.k==='head'&&b.sticky===false?' st-nostick':''}${dup?' st-dup':''}`;
+  return `<section class="${cls}" data-sb="${b.id}" id="sb-${b.id}"${stl?` style="${stl}"`:''}>${deco}${o.mode==='edit'&&b.hide?`<span class="st-hidl">${ic('eyeoff','sm')}Скрыт: посетители не видят</span>`:''}${dup?`<span class="st-dupl">${ic('alert','sm')}Такой блок уже есть — оставьте один</span>`:''}${stEdCtl(b,o)}${cell?inner:`<div class="st-in">${inner}</div>`}</section>`}
 // Страница целиком; o.mobile — узкая колонка для просмотра «Телефон»; o.anim — показать анимации в редакторе
 function stHtml(snap,o={}){const th=snap.theme||{},tp=siteTpl(snap.tpl),style=th.style||tp.style||'std',mode=siteModeOf(th);
   const blocks=snap.blocks.filter(b=>o.mode==='edit'?true:!b.hide);let alt=0;
@@ -240,7 +258,8 @@ function siteProblems(snap){const out=[],vis=snap.blocks.filter(b=>!b.hide);
   if(!snap.btns.some(b=>siteBtnShown(b,snap)))out.push('Нет кнопок связи: посетитель не сможет позвонить или написать');
   snap.btns.forEach(b=>{if(!b.off&&siteBtnErr(b))out.push(`Кнопка «${siteBtnCap(b)}»: ${siteBtnErr(b)}`)});
   vis.forEach(b=>{const n=SITE_BL[b.k][1];
-    if(['adv','reviews','faq','services','prices','team','stats'].includes(b.k)&&!(b.items||[]).length)out.push(`Пустой блок «${n}»`);
+    if(['adv','reviews','faq','services','prices','team','stats','clients'].includes(b.k)&&!(b.items||[]).length)out.push(`Пустой блок «${n}»`);
+    if(b.k==='clients'&&(b.items||[]).some(x=>!String(x.name||'').trim()))out.push('«Наши клиенты»: у карточки нет названия');
     if(b.k==='gallery'&&!(b.photos||[]).filter(stPhoto).length)out.push('Пустой блок «Фотогалерея»');
     if(b.k==='video'&&!(b.items||[]).filter(x=>siteYt(x.url)).length)out.push('Пустой блок «Видео»');
     if(b.k==='map'&&!siteMapAddr(b))out.push('Блок «Карта»: нет адреса');
