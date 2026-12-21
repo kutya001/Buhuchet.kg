@@ -13,6 +13,7 @@ export * from './site/composition';
 export * from './site/draft';
 export * from './site/page';
 export * from './site/messages';
+export * from './site/edit';
 export * from './subscriptions/subscriptions';
 export * from './subscriptions/calc';
 export * from './subscriptions/receipt';
