@@ -121,6 +121,15 @@ test.describe('Сайт организации: обращения и кабин
     await form.locator('[data-st-fm-send]').click();
     await expect(form).toContainText('Введите имя');
     await expect(form).toContainText('Нужно согласие');
+    // «Задать вопрос» без текста не уходит.
+    await visitor.keyboard.press('Escape');
+    await expect(form).toBeHidden();
+    const ask = await openSiteForm(visitor, 'Задать вопрос');
+    await ask.locator('[data-st-fm-send]').click();
+    await expect(ask).toContainText('Напишите вопрос');
+    await visitor.keyboard.press('Escape');
+    await expect(ask).toBeHidden();
+    await openSiteForm(visitor, 'Оставить заявку');
     await form.locator('#st-fm-name').fill('Айбек Сквозной');
     await form.locator('input[inputmode="tel"]').fill('700112233');
     await form.getByLabel('Фирма или ИП').fill(`ИП ${word}`);
@@ -175,6 +184,8 @@ test.describe('Сайт организации: обращения и кабин
     const createdRes = await created;
     expect(createdRes.status(), await createdRes.text()).toBe(201);
     await expect(cp).toBeHidden();
+    // После сохранения открывается карточка нового контрагента: уходим со страницы, когда она открылась.
+    await stillElement(page.getByRole('dialog', { name: `ИП ${word}` }));
 
     // Обращение закрылось само: «Стал клиентом», в карточке — ссылка на контрагента.
     const closed = await appealRow(page, word);
@@ -186,9 +197,11 @@ test.describe('Сайт организации: обращения и кабин
   test('(сайт П9) «Кабинет клиента» ведёт на страницу контрагента; «Написать бухгалтеру» — в «Обращениях с сайта», ответ виден на странице', async ({
     page,
     baseURL,
+    isMobile,
     playwright,
     browser,
   }) => {
+    // Организация, сайт, страница контрагента с кодом и ответ сотрудника — на машине CI ближе к 30 с.
     test.slow();
     const origin = new URL(baseURL!).origin;
     const site = await siteOrg(playwright, baseURL!, true);
@@ -246,7 +259,11 @@ test.describe('Сайт организации: обращения и кабин
     await ownerInPage(page, site, origin);
     const row = await appealRow(page, word);
     await expect(row).toContainText('От клиента');
-    const card = await openAppeal(page, row, name);
+    // Из Telegram и колокольчика карточка открывается по адресу с номером обращения.
+    const id = await row.getAttribute('data-id');
+    await page.goto(`/app/cps/appeals?appeal=${id}`);
+    const card = page.getByRole('dialog', { name });
+    await expect(card.locator('[data-ap-card]')).toBeVisible();
     const answer = `Отправим ${word} завтра`;
     await card.getByLabel('Ответить').fill(answer);
     const replied = apiResponse(page, 'POST', /\/api\/site-appeals\/[^/]+\/reply$/);
@@ -256,8 +273,17 @@ test.describe('Сайт организации: обращения и кабин
     await expect(card.locator('[data-ap-msg="out"]')).toContainText(answer);
 
     await visitor.reload();
-    await expect(visitor.locator('[data-pub-m="in"]')).toContainText(answer);
-    await expect(visitor.locator('[data-pub-m="out"]')).toContainText(word);
+    const messages = visitor.locator('[data-sec="msg"]');
+    if (isMobile) {
+      // На телефоне раздел свёрнут; нажатие работает, когда страница ожила (№ 41).
+      const toggle = messages.locator('[data-pub-toggle]');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await toggle.click();
+    }
+    const reply = messages.locator('[data-pub-m="in"]');
+    await expect(reply).toContainText(answer);
+    await expect(reply).toBeVisible();
+    await expect(messages.locator('[data-pub-m="out"]')).toContainText(word);
   });
 
   test('(сайт П1, П7) Админка: «Выключить «Написать нам»» убирает форму с сайта, «Сменить адрес» — старый адрес ведёт на новый', async ({
@@ -267,6 +293,7 @@ test.describe('Сайт организации: обращения и кабин
     playwright,
     browser,
   }) => {
+    // Организация, сайт, два действия администратора и три захода посетителя — на машине CI ближе к 30 с.
     test.slow();
     const origin = new URL(baseURL!).origin;
     const site = await siteOrg(playwright, baseURL!);
@@ -289,6 +316,15 @@ test.describe('Сайт организации: обращения и кабин
     await menu.getByRole('menuitem', { name: 'Выключить «Написать нам»' }).click();
     const offRes = await off;
     expect(offRes.status(), await offRes.text()).toBe(200);
+    // Список перечитан — иначе перерисовка закроет следующее меню (№ 148).
+    const on = menu.getByRole('menuitem', { name: 'Включить «Написать нам»' });
+    await expect(async () => {
+      if (await menu.count()) await page.keyboard.press('Escape');
+      await rows.locator('[data-row-menu]').click();
+      await expect(on).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
     await visitor.reload();
     await expect(visitor.getByRole('button', { name: 'Пожаловаться' })).toBeVisible();
     await expect(write).toHaveCount(0);

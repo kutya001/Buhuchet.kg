@@ -4,6 +4,7 @@ import {
   getOrgSite,
   orgMenuSettings,
   siteAppealStaff,
+  siteViewDays,
   siteLockName,
   sitePaidUntil,
   sitePhotoList,
@@ -53,6 +54,9 @@ export function siteFail(
 ): never {
   apiFail(status, code, formatText(SITE_MESSAGES[code], params ?? {}), params);
 }
+
+/** Столбиков в «Просмотры за 30 дней». */
+const SITE_VIEW_DAYS = 30;
 
 /** Номер нового блока или кнопки — как у прототипа `siteNewId`: буквы, цифры, «_» и «-». */
 export const siteNewId = (): string => `b${randomBytes(6).toString('base64url')}`;
@@ -218,14 +222,17 @@ export async function siteStateOf(
   const videoIds = [
     ...new Set([...snapshotVideoIds(row.draft), ...snapshotVideoIds(row.published)]),
   ];
-  const [versions, photos, covers, templates, team, people] = await Promise.all([
+  const since = addDays(today, -(SITE_VIEW_DAYS - 1));
+  const [versions, photos, covers, templates, team, people, seen] = await Promise.all([
     siteVersionList(tx),
     sitePhotoList(tx),
     siteVideoCovers(tx, videoIds),
     siteTemplateList(tx),
     siteTeamEmployees(tx),
     siteAppealStaff(tx),
+    siteViewDays(tx, since),
   ]);
+  const byDay = new Map(seen.map((v) => [v.day, v.n]));
   return {
     draft: row.draft,
     published: row.published,
@@ -266,6 +273,10 @@ export async function siteStateOf(
       owner: p.isOwner,
       tg: p.telegram,
     })),
+    views: Array.from({ length: SITE_VIEW_DAYS }, (_, i) => {
+      const day = addDays(since, i);
+      return { day, n: byDay.get(day) ?? 0 };
+    }),
     org: {
       name: profile.name,
       slug: profile.slug,

@@ -2,6 +2,7 @@ import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   getOrgProfile,
   schema,
+  siteHeldSlugs,
   uniqueViolation,
   updateWithHistory,
   withOrgContext,
@@ -12,13 +13,14 @@ import {
   isValidOrgEmail,
   ORG_PROFILE_MESSAGES,
   RecordNotFoundError,
+  SLUG_HELD_MAX,
   SLUG_MESSAGES,
   slugProblem,
 } from '@buhuchet/domain';
 import { ApiError, OrgProfile, UpdateOrgProfileRequest } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
-import { apiError, versionedSaveResponses } from '../../errors';
+import { apiError, apiFail, versionedSaveResponses } from '../../errors';
 import { orgContextOf, requireEmployee, requirePermission } from '../../middleware/access';
 import { siteSlugChanged, siteToday } from '../site/common';
 import { checkPhone } from '../staff/create';
@@ -152,6 +154,14 @@ export function updateOrgProfileHandler(
       const profile = await withOrgContext(deps.db, ctx, async (tx) => {
         const phone = body.phone === undefined ? undefined : await checkPhone(tx, body.phone);
         const before = body.slug === undefined ? null : await getOrgProfile(tx, ctx.orgId);
+        if (before && body.slug !== undefined && body.slug !== before.slug) {
+          // Прежний адрес держится за организацией 90 дней: занять впрок сколько угодно адресов нельзя.
+          // ОТКЛОНЕНИЕ: docs/deviations.md#О-223
+          const held = await siteHeldSlugs(tx, siteToday(deps));
+          if (held.length >= SLUG_HELD_MAX && !held.includes(body.slug)) {
+            apiFail(400, 'slug_many', SLUG_MESSAGES.slug_many);
+          }
+        }
         await updateWithHistory(tx, {
           table: organizations,
           entity: 'organization',

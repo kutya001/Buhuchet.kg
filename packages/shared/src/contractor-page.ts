@@ -486,7 +486,13 @@ export type PageMessages = z.infer<typeof PageMessages>;
 
 /** «Написать бухгалтеру»: до 1 000 знаков. */
 export const PageMessageBody = z.object({
-  text: z.string().trim().min(1).max(SITE_MESSAGE_MAX),
+  // NUL PostgreSQL не примет — это 400, а не 500.
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(SITE_MESSAGE_MAX)
+    .refine((s) => !s.includes('\u0000')),
 });
 
 /**

@@ -435,6 +435,16 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       data: { version: senior.version, permissions: ['cpView', 'rollback'] },
     });
     expect(granted.status(), await granted.text()).toBe(200);
+    // Роль шире кадровой, но без прав «выдаёт только владелец»: «Справочники» у кадровика нет.
+    const wideName = `Широкая ${word}`;
+    const wide = (await (
+      await setup.post('/api/roles', { headers: { origin }, data: { name: wideName } })
+    ).json()) as { id: string; version: number };
+    const widened = await setup.patch(`/api/roles/${wide.id}`, {
+      headers: { origin },
+      data: { version: wide.version, permissions: ['cpView', 'dicts'] },
+    });
+    expect(widened.status(), await widened.text()).toBe(200);
     await setup.dispose();
     await signIn(page.request, origin, manager.employee.login, manager.temporaryPassword);
     const changed = await page.request.post('/api/auth/password', {
@@ -508,8 +518,10 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
         [
           roleId('Главный бухгалтер'),
           'Главный бухгалтер',
-          'роль с правами шире ваших меняет владелец',
+          // «Работать с обращениями с сайта» выдаёт только владелец (docs/deviations.md п. О-222).
+          'роль с правами, которые выдаёт только владелец, меняет владелец',
         ],
+        [wide.id, wideName, 'роль с правами шире ваших меняет владелец'],
         [role.id, roleName, 'права своей роли меняет владелец'],
         [senior.id, seniorName, 'роль с правами, которые выдаёт только владелец, меняет владелец'],
       ] as const;

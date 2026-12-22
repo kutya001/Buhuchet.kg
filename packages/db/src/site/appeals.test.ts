@@ -14,6 +14,7 @@ import {
   orgSites,
   orgSlugHistory,
   orgSubscriptions,
+  siteAppealMessages,
   siteAppeals,
   siteViews,
   subscriptionPlans,
@@ -42,7 +43,7 @@ import {
   siteSpamPhone,
   siteViewAdd,
 } from './appeals';
-import { adminSiteSetOff, adminSiteWrites, adminSites, sitePublic } from './site';
+import { siteViewDays, adminSiteSetOff, adminSiteWrites, adminSites, sitePublic } from './site';
 
 /**
  * Доработки 20.12.2026, этап 2 плана стенда v212–v214 — миграция 0208: обращения посетителей и контрагентов
@@ -165,7 +166,7 @@ describe.skipIf(!databaseAvailable())('Миграция 0208: обращения
     const again = await guest(a, (tx) =>
       siteAppealAdd(
         tx,
-        lead(PHONE, { kind: 'q', body: 'И ещё вопрос', tg: '@aigul', needs: ['Отчёты'] }),
+        lead(PHONE, { kind: 'q', body: 'И ещё вопрос', tg: '@drugoy', needs: ['Отчёты'] }),
       ),
     );
     expect(again).toEqual({ outcome: 'merged', id: first.id });
@@ -174,9 +175,10 @@ describe.skipIf(!databaseAvailable())('Миграция 0208: обращения
       kind: 'lead',
       status: 'new',
       text: 'Нужен бухгалтер',
-      tg: '@aigul',
+      // Telegram повтора первое обращение не меняет: чужой так подменил бы контакт.
+      tg: null,
       repeats: 1,
-      more: [{ kind: 'q', body: 'И ещё вопрос', needs: ['Отчёты'] }],
+      more: [{ kind: 'q', body: 'И ещё вопрос', needs: ['Отчёты'], tg: '@drugoy' }],
     });
     // Тот же телефон у другой организации — её обращение, а не дописанное к чужому.
     const other = await guest(b, (tx) => siteAppealAdd(tx, lead(PHONE)));
@@ -301,6 +303,15 @@ describe.skipIf(!databaseAvailable())('Миграция 0208: обращения
     ]);
     const m3 = await say('Новый вопрос');
     expect(m3!.appealId).not.toBe(m1!.appealId);
+    // Двойная отправка того же текста — в то же обращение и без второй строки; через минуту — уже новое сообщение.
+    expect(await say('Новый вопрос')).toEqual({ appealId: m3!.appealId, messageId: null });
+    const twice = await Promise.all([say('Разом'), say('Разом')]);
+    expect(twice.filter((x) => x!.messageId)).toHaveLength(1);
+    await db.admin.db
+      .update(siteAppealMessages)
+      .set({ createdAt: new Date(Date.now() - 61_000) })
+      .where(eq(siteAppealMessages.id, m3!.messageId!));
+    expect((await say('Новый вопрос'))!.messageId).not.toBeNull();
     // Контрагент другой организации.
     expect(await say('Чужой', cpB)).toBeNull();
     const pages = (v: Partial<typeof contractorPages.$inferInsert>) =>
@@ -334,8 +345,17 @@ describe.skipIf(!databaseAvailable())('Миграция 0208: обращения
     expect(await get(b, all)).toBeNull();
     const counts = (v: Parameters<typeof siteAppealCounts>[1]) =>
       asOwner(a, (tx) => siteAppealCounts(tx, v));
-    expect((await counts(all)).new).toBe((await counts({ cps: false })).new + 1);
-    expect(await asOwner(b, (tx) => siteAppealCounts(tx, all))).toEqual({ new: 2, work: 0 });
+    // Счёт сверяем с самими строками: другие тесты файла заводят свои обращения.
+    const fresh = async (o: CreatedOrganization) =>
+      db.admin.db
+        .select({ kind: siteAppeals.kind })
+        .from(siteAppeals)
+        .where(and(eq(siteAppeals.orgId, o.orgId), eq(siteAppeals.status, 'new')));
+    const own2 = await fresh(a);
+    expect(own2.some((x) => x.kind === 'cp')).toBe(true);
+    expect((await counts(all)).new).toBe(own2.length);
+    expect((await counts({ cps: false })).new).toBe(own2.filter((x) => x.kind !== 'cp').length);
+    expect((await asOwner(b, (tx) => siteAppealCounts(tx, all))).new).toBe((await fresh(b)).length);
     // Правка — только своей организации: строки чужой нет.
     await asOwner(b, (tx) => patchSiteAppeal(tx, ap!.id, { note: 'чужая' }));
     expect((await get(a, all))?.note).toBe('');
@@ -387,6 +407,16 @@ describe.skipIf(!databaseAvailable())('Миграция 0208: обращения
     await slugOf(b, 'ap-b');
   });
 
+  it('триггерную функцию прежних адресов роль приложения на свою таблицу не повесит', async () => {
+    await expect(
+      asOwner(a, async (tx) => {
+        await tx.execute(sql`create temp table slug_fake (id uuid, slug text)`);
+        await tx.execute(sql`create trigger slug_fake_t after insert on slug_fake
+          for each row execute function app.org_slug_history_keep()`);
+      }),
+    ).rejects.toThrow(pgError('42501'));
+  });
+
   it('просмотры — по дням и только видимого сайта; «обращений за 30 дней» — без сообщений контрагентов', async () => {
     await siteViewAdd(db.app.db, 'ap-a', TODAY);
     await siteViewAdd(db.app.db, 'ap-a', TODAY);
@@ -394,6 +424,10 @@ describe.skipIf(!databaseAvailable())('Миграция 0208: обращения
     expect(
       await db.admin.db.select({ org: siteViews.orgId, n: siteViews.views }).from(siteViews),
     ).toEqual([{ org: a.orgId, n: 2 }]);
+    // Счётчик редактора: свои дни с начала срока; чужая организация их не видит.
+    expect(await asOwner(a, (tx) => siteViewDays(tx, TODAY))).toEqual([{ day: TODAY, n: 2 }]);
+    expect(await asOwner(a, (tx) => siteViewDays(tx, '2099-01-01'))).toEqual([]);
+    expect(await asOwner(b, (tx) => siteViewDays(tx, TODAY))).toEqual([]);
     const rows = await asAdmin((tx) => adminSites(tx, TODAY));
     const web = await db.admin.db
       .select({ id: siteAppeals.id })

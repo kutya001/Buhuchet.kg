@@ -12,6 +12,7 @@ import {
   botTemplate,
   fillTemplate,
   loginRecipient,
+  siteAppealNoticeName,
   withRecipientView,
   type BotMessage,
   type SiteAppealKind,
@@ -78,7 +79,7 @@ export async function queueAppealNotice(
 ): Promise<string[]> {
   const text = fillTemplate(repeat ? texts.repeat : texts.fresh, {
     вид: texts.t(`site.ap.kind.${a.kind}`).toLowerCase(),
-    имя: a.name,
+    имя: siteAppealNoticeName(a.name),
   });
   const people = appealRecipients(await siteAppealStaff(tx), await siteRecipients(tx));
   const event = repeat ? 'site_appeal_rep' : 'site_appeal';

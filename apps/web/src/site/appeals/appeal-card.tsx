@@ -317,6 +317,7 @@ function AppealCard({
                 at: appealMoment(x.at),
               })}
             </Head>
+            {x.by ? <Hint>{t('site.ap.more.by', { who: x.by })}</Hint> : null}
             <Said>{x.text || t('site.ap.no_text')}</Said>
             {x.needs.length ? (
               <Hint>{t('site.ap.more.need', { list: x.needs.join(', ') })}</Hint>

@@ -128,6 +128,8 @@ export function pageMessageHandler(deps: ApiDeps): RouteHandler<typeof pageMessa
       const cp = await siteAppealContractor(tx, contractorId);
       const added = cp && (await contractorPageMessage(tx, contractorId, text));
       if (!added) return null;
+      // Двойная отправка того же текста: сообщение уже у бухгалтера, второго уведомления нет.
+      if (!added.messageId) return [];
       await writeContractorPageHistory(tx, contractorId, 'page_msg');
       await bellContractor(bell, tx, contractorId, {
         event: 'cp_msg',

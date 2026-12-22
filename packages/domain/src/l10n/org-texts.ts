@@ -342,6 +342,7 @@ export const ORG_TEXTS = {
   'err.slug_invalid': { ru: SLUG_MESSAGES.slug_invalid, section: 'Ошибки' },
   'err.slug_reserved': { ru: SLUG_MESSAGES.slug_reserved, section: 'Ошибки' },
   'err.slug_taken': { ru: SLUG_MESSAGES.slug_taken, section: 'Ошибки' },
+  'err.slug_many': { ru: SLUG_MESSAGES.slug_many, section: 'Ошибки' },
   'err.remind_days_invalid': { ru: REMIND_DAYS_MESSAGE, section: 'Ошибки' },
   'err.confirm_wait_days_invalid': { ru: CONFIRM_WAIT_DAYS_MESSAGE, section: 'Ошибки' },
   'err.default_role_owner': {

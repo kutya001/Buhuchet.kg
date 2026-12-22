@@ -59,6 +59,7 @@ export const SITE_APPEAL_TEXTS = {
   'site.ap.f.lead': { ru: 'Комментарий', section: S },
   'site.ap.more.q': { ru: 'Ещё вопрос · {at}', section: S },
   'site.ap.more.lead': { ru: 'Ещё заявка · {at}', section: S },
+  'site.ap.more.by': { ru: 'Подписано иначе: {who}', section: S },
   'site.ap.more.need': { ru: 'Что нужно: {list}', section: S },
   'site.ap.no_text': { ru: '(без текста)', section: S },
   'site.ap.b.call': { ru: 'Позвонить', section: S },

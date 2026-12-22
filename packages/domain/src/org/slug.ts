@@ -158,10 +158,14 @@ export function isValidSlug(slug: string): boolean {
 export type SlugProblem = 'slug_invalid' | 'slug_reserved';
 
 /** Тексты под полем «Адрес страницы организации» (прототип modules/org.js, slugErr). */
-export const SLUG_MESSAGES: Record<SlugProblem | 'slug_taken', string> = {
+/** Сколько прежних адресов организация держит за собой одновременно (каждый — 90 дней): больше — отказ. */
+export const SLUG_HELD_MAX = 5;
+
+export const SLUG_MESSAGES: Record<SlugProblem | 'slug_taken' | 'slug_many', string> = {
   slug_invalid: '3–30 символов: строчные латинские буквы, цифры и дефис',
   slug_reserved: 'Этот адрес занят, выберите другой',
   slug_taken: 'Такой адрес уже занят другой организацией',
+  slug_many: 'Адрес меняли слишком часто. Можно вернуть один из прежних или попробовать позже',
 };
 
 /**

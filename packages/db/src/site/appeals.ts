@@ -74,13 +74,16 @@ export async function siteAppealAdd(
   return { outcome: row!.outcome, id: row!.appeal_id };
 }
 
-/** «Написать бухгалтеру» со страницы контрагента (`app.contractor_page_message`); страницы нет — null. */
+/**
+ * «Написать бухгалтеру» со страницы контрагента (`app.contractor_page_message`); страницы нет — null; тот же текст
+ * второй раз за минуту (двойная отправка) — `messageId` null, ничего не записано.
+ */
 export async function contractorPageMessage(
   tx: Tx,
   contractorId: string,
   body: string,
-): Promise<{ appealId: string; messageId: string } | null> {
-  const [row] = await tx.execute<{ appeal_id: string; message_id: string }>(
+): Promise<{ appealId: string; messageId: string | null } | null> {
+  const [row] = await tx.execute<{ appeal_id: string; message_id: string | null }>(
     sql`select * from app.contractor_page_message(${contractorId}::uuid, ${body})`,
   );
   return row ? { appealId: row.appeal_id, messageId: row.message_id } : null;
@@ -331,6 +334,8 @@ export interface SiteAppealRepeat {
   name: string;
   body: string;
   needs: string[];
+  firm: string | null;
+  tg: string | null;
 }
 
 export interface SiteAppealCard extends SiteAppealRow {

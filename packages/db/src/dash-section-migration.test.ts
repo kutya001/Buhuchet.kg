@@ -9,7 +9,8 @@ import { createTestDatabaseAt, databaseAvailable, type TestDatabase } from './te
  * Миграция 0200 (доработки 11.12.2026: дашборды в Витрине данных и просмотр по ссылке, блок 7, пункт 6;
  * этап 1; docs/decisions.md п. О-98): организациям, заведённым до выпуска, раздел «Дашборды» страницы
  * контрагента дописывается в конец, порядок остальных разделов не меняется, версия настроек растёт
- * (открытая до выпуска форма «Учётной политики» получит «запись изменена»), повтор ничего не меняет.
+ * (открытая до выпуска форма «Учётной политики» получит «запись изменена»), повтор ничего не меняет. За ней —
+ * 0208 (сайт организации, этап 2): так же дописан раздел «Сообщения» (`msg`), версия выросла ещё на 1.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -59,7 +60,7 @@ describe.skipIf(!databaseAvailable())(
       await db?.drop();
     });
 
-    it('раздел дописан в конец, порядок остальных — прежний, версия выросла на 1', async () => {
+    it('раздел дописан в конец, порядок остальных — прежний, версия выросла на 1 с каждой миграцией', async () => {
       expect(await settings()).toEqual([
         {
           org_id: ORGS.full,
@@ -73,11 +74,12 @@ describe.skipIf(!databaseAvailable())(
             'contacts',
             'tg',
             'dash',
+            'msg',
           ],
-          version: 2,
+          version: 3,
         },
-        { org_id: ORGS.short, page_sections: ['reports', 'pay', 'dash'], version: 2 },
-        { org_id: ORGS.none, page_sections: ['dash'], version: 2 },
+        { org_id: ORGS.short, page_sections: ['reports', 'pay', 'dash', 'msg'], version: 3 },
+        { org_id: ORGS.none, page_sections: ['dash', 'msg'], version: 3 },
       ]);
     });
 

@@ -76,6 +76,30 @@ export const siteAppealRepeatDue = (
 /** Имя для приветствия «Здравствуйте, <имя>!» — первое слово имени (прототип `a.name.split(' ')[0]`). */
 export const siteAppealFirstName = (name: string): string => name.trim().split(/\s+/)[0] ?? '';
 
+/**
+ * Имя посетителя в сообщении бота и колокольчике: адреса сайтов, «@имя» и «/команда» не становятся ссылками
+ * (Telegram делает ссылкой любой «слово.домен»). «С.Токтогулов» — «С. Токтогулов».
+ */
+export const siteAppealNoticeName = (name: string): string =>
+  name
+    .replace(/[@/\\]+/g, ' ')
+    .replace(/\.(?=\S)/g, '. ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Как подписан повтор, если иначе, чем первое обращение: имя, фирма, Telegram; так же — null. */
+export function siteAppealRepeatBy(
+  first: { name: string; firm: string | null; tg: string | null },
+  x: { name: string; firm?: string | null; tg?: string | null },
+): string | null {
+  const other = [
+    x.name !== first.name && x.name,
+    x.firm && x.firm !== first.firm && x.firm,
+    x.tg && x.tg !== first.tg && x.tg,
+  ].filter(Boolean);
+  return other.length ? other.join(' · ') : null;
+}
+
 /** Telegram обращения без «@» для ссылки t.me; неверный — null. */
 export const siteAppealTelegram = (tg: string | null | undefined): string | null =>
   tg && SITE_APPEAL_TG_PATTERN.test(tg) ? tg.replace(/^@/, '') : null;

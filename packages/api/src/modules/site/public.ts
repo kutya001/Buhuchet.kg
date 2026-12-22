@@ -326,8 +326,8 @@ export const SITE_COMPLAINT_ALL_RATE = {
   max: SITE_COMPLAINTS_ALL_PER_HOUR,
   windowSeconds: 3600,
 } as const;
-/** Оповещение администратору платформы о сработавшем общем пределе жалоб — не чаще раза в час. */
-const SITE_COMPLAINT_ALERT_EVERY_SECONDS = 3600;
+/** Оповещение администратору платформы о сработавшем пределе форм сайта — не чаще раза в час. */
+const SITE_ALERT_EVERY_SECONDS = 3600;
 
 /** Общий предел жалоб сработал — оповещение администратору платформы (не чаще раза в час). Не бросает. */
 async function complaintLimitAlert(deps: ApiDeps): Promise<void> {
@@ -335,7 +335,7 @@ async function complaintLimitAlert(deps: ApiDeps): Promise<void> {
     const t = await alertTexts(deps);
     await sendPlatformAlert(deps, {
       key: 'site-complaints',
-      everySeconds: SITE_COMPLAINT_ALERT_EVERY_SECONDS,
+      everySeconds: SITE_ALERT_EVERY_SECONDS,
       text: t('alert.site_complaints', {
         max: SITE_COMPLAINTS_ALL_PER_HOUR,
         siteMax: SITE_COMPLAINTS_SITE_PER_HOUR,
@@ -457,6 +457,23 @@ export const siteAppealRoute = createRoute({
   },
 });
 
+/** Предел обращений одного сайта сработал — оповещение администратору платформы (раз в час на сайт). Не бросает. */
+async function appealLimitAlert(
+  deps: ApiDeps,
+  site: Pick<SitePublicRow, 'orgId' | 'name'>,
+): Promise<void> {
+  try {
+    const t = await alertTexts(deps);
+    await sendPlatformAlert(deps, {
+      key: `site-appeals:${site.orgId}`,
+      everySeconds: SITE_ALERT_EVERY_SECONDS,
+      text: t('alert.site_appeals', { org: site.name, max: SITE_APPEAL_SITE_RATE.max }),
+    });
+  } catch (err) {
+    deps.logger.error({ err }, 'сайт: оповещение о пределе обращений не отправлено');
+  }
+}
+
 /** Номер кнопки «Позвонить», которую сайт и так показывает; нет такой — null. */
 async function shownPhone(deps: ApiDeps, site: SitePublicRow, snap: VisitorSnap) {
   const facts = {
@@ -500,6 +517,7 @@ export function siteAppealHandler(deps: ApiDeps): RouteHandler<typeof siteAppeal
       ? await takeRateLimit(deps.db, SITE_APPEAL_SITE_RATE, site.orgId)
       : slot;
     if (!perSite.ok) {
+      if (slot.ok) await appealLimitAlert(deps, site);
       // ОТКЛОНЕНИЕ: docs/deviations.md#О-216 — номер организации только если его показывает сам сайт.
       const phone = await shownPhone(deps, site, snap);
       if (phone) siteFail(429, 'appeal_rate_phone', { phone });

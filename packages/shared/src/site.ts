@@ -48,6 +48,12 @@ const IsoDateNullable = IsoDate.nullable();
 /** Номер блока и кнопки — короткая строка из букв, цифр, «_» и «-» (прототип `siteNewId`). */
 const SiteId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const text = (max: number) => z.string().max(max);
+/** NUL PostgreSQL не примет — это 400, а не 500. */
+const noNul = (s: string) => !s.includes('\u0000');
+// eslint-disable-next-line no-control-regex -- переводы строк, управляющие знаки и смена направления текста
+const CONTROL = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/;
+/** Имя и фирма посетителя — одной строкой: они уходят в сообщение бота, абзац в нём не подделать. */
+const oneLine = (s: string) => !CONTROL.test(s);
 const Short = text(SITE_LIMITS.short);
 const Long = text(SITE_LIMITS.text);
 /** Фото — номер записи полки «Фото сайта» (`org_site_photos`); нет фото — null. */
@@ -326,6 +332,8 @@ export const SiteState = z.object({
   team: z.array(SiteTeamMember),
   /** Кому могут приходить обращения: владельцы и сотрудники с правом «Работать с обращениями с сайта». */
   people: z.array(z.object({ id: Uuid, name: z.string(), owner: z.boolean(), tg: z.boolean() })),
+  /** Просмотры сайта по дням за 30 дней, последний — сегодня (П6). */
+  views: z.array(z.object({ day: IsoDate, n: z.number().int() })),
   org: SiteOrgInfo,
 });
 export type SiteState = z.infer<typeof SiteState>;
@@ -400,7 +408,7 @@ export type SitePublicPage = z.infer<typeof SitePublicPage>;
 
 export const SiteComplaintBody = z.object({
   reason: z.enum(SITE_COMPLAINT_REASONS),
-  text: z.string().trim().max(SITE_MESSAGE_MAX),
+  text: z.string().trim().max(SITE_MESSAGE_MAX).refine(noNul),
   /** Поле-ловушка: человек его не видит и не заполняет. */
   website: z.string().max(200).optional(),
 });
@@ -412,12 +420,12 @@ export const SiteComplaintBody = z.object({
 export const SiteAppealBody = z
   .object({
     kind: z.enum(['lead', 'q']),
-    name: z.string().trim().min(1).max(SITE_APPEAL_NAME_MAX),
+    name: z.string().trim().min(1).max(SITE_APPEAL_NAME_MAX).refine(oneLine),
     phone: z.string().regex(/^\+\d{4,15}$/),
     tg: z.union([z.literal(''), z.string().trim().regex(SITE_APPEAL_TG_PATTERN)]).optional(),
-    firm: z.string().trim().max(SITE_APPEAL_FIRM_MAX).optional(),
+    firm: z.string().trim().max(SITE_APPEAL_FIRM_MAX).refine(oneLine).optional(),
     needs: z.array(text(SITE_LIMITS.short)).max(SITE_LIMITS.items).optional(),
-    text: z.string().trim().max(SITE_MESSAGE_MAX),
+    text: z.string().trim().max(SITE_MESSAGE_MAX).refine(noNul),
     consent: z.literal(true),
     /** Поле-ловушка: человек его не видит и не заполняет. */
     website: z.string().max(200).optional(),
@@ -484,7 +492,14 @@ export const SiteAppealCard = SiteAppealItem.extend({
   /** Контрагент, созданный из обращения (виден по области «Контрагентов»). */
   created: AppealLink.nullable(),
   more: z.array(
-    z.object({ at: Moment, kind: z.string(), text: z.string(), needs: z.array(z.string()) }),
+    z.object({
+      at: Moment,
+      kind: z.string(),
+      text: z.string(),
+      needs: z.array(z.string()),
+      /** Как подписан повтор, если иначе, чем первое обращение: имя, фирма, Telegram; иначе — null. */
+      by: z.string().nullable(),
+    }),
   ),
   messages: z.array(
     z.object({
@@ -516,10 +531,10 @@ export const SiteAppealVersionBody = z.object({ version: z.number().int().nonneg
 export const SiteAppealAssignBody = SiteAppealVersionBody.extend({ userId: Uuid });
 export const SiteAppealCloseBody = SiteAppealVersionBody.extend({ result: AppealResult });
 export const SiteAppealNoteBody = SiteAppealVersionBody.extend({
-  note: z.string().trim().max(SITE_MESSAGE_MAX),
+  note: z.string().trim().max(SITE_MESSAGE_MAX).refine(noNul),
 });
 export const SiteAppealReplyBody = SiteAppealVersionBody.extend({
-  text: z.string().trim().min(1).max(SITE_MESSAGE_MAX),
+  text: z.string().trim().min(1).max(SITE_MESSAGE_MAX).refine(noNul),
 });
 /** Ответ «Ответить»: карточка и ушло ли сообщение в Telegram контрагента. */
 export const SiteAppealReplied = z.object({ card: SiteAppealCard, telegram: z.boolean() });

@@ -257,6 +257,10 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
       { tg: 'два слова' },
       { text: 'я'.repeat(1001) },
       { kind: 'cp' },
+      // Сообщение бота не подделать абзацем в имени; NUL — 400, а не 500.
+      { name: 'Айбек\n\nBuhuchet.kg: доступ закрыт' },
+      { firm: 'ИП\u202egk.' },
+      { text: 'Вопрос\u0000' },
     ]) {
       const res = await send(bad);
       expect(res.status, JSON.stringify(bad)).toBe(400);
@@ -280,6 +284,11 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
       (await call('POST', `/api/admin/sites/${f.a.orgId}/writes`, admin, { off: false })).status,
     ).toBe(200);
     expect((await send()).status).toBe(200);
+    // Уже включено и организация без сайта.
+    const again = await call('POST', `/api/admin/sites/${f.a.orgId}/writes`, admin, { off: false });
+    expect(again.status).toBe(409);
+    const none = await call('POST', `/api/admin/sites/${f.b.orgId}/writes`, admin, { off: true });
+    expect([404, 409]).toContain(none.status);
     // Не администратору платформы — нет.
     expect(
       (await call('POST', `/api/admin/sites/${f.a.orgId}/writes`, owner, { off: true })).status,
@@ -292,21 +301,92 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     }
     const res = await send({ phone: '+996555100309' }, '10.7.0.1');
     expect(res.status).toBe(429);
-    expect((await fail(res)).code).toMatch(/^appeal_rate/);
+    // Кнопки «Позвонить» на сайте нет: номер организации посетителю не называем.
+    const limited = await fail(res);
+    expect(limited.code).toBe('appeal_rate');
+    expect(limited.message).not.toMatch(/\d/);
     expect(await list()).toHaveLength(3);
     await fillRate('site_appeal_site', 30);
     expect((await send({ phone: '+996555100310' })).status).toBe(429);
     expect(await list()).toHaveLength(3);
+    // Кнопка «Позвонить» есть — номер, который сайт и так показывает.
+    const [site] = await db()
+      .select({ published: orgSites.published })
+      .from(orgSites)
+      .where(eq(orgSites.orgId, f.a.orgId));
+    const setPublished = (published: Record<string, unknown> | null) =>
+      db().update(orgSites).set({ published }).where(eq(orgSites.orgId, f.a.orgId));
+    const call1 = {
+      id: 'b-call',
+      k: 'call',
+      text: 'Позвонить',
+      v: '+996312900100',
+      head: false,
+      off: false,
+    };
+    try {
+      await setPublished({ ...site!.published!, btns: [call1] });
+      const shown = await fail(await send({ phone: '+996555100311' }));
+      expect(shown.code).toBe('appeal_rate_phone');
+      expect(shown.message.replace(/\D/g, '')).toContain('996312900100');
+    } finally {
+      await setPublished(site!.published);
+    }
+  });
+
+  it('кнопки нет или идут первые 30 дней неоплаты — 409 без записи', async () => {
+    const [site] = await db()
+      .select({ published: orgSites.published })
+      .from(orgSites)
+      .where(eq(orgSites.orgId, f.a.orgId));
+    const noQuestion = structuredClone(site!.published!) as {
+      blocks: { k: string; q?: boolean }[];
+    };
+    for (const b of noQuestion.blocks) if (b.k === 'write') b.q = false;
+    const own = eq(orgSites.orgId, f.a.orgId);
+    try {
+      await db().update(orgSites).set({ published: noQuestion }).where(own);
+      expect((await fail(await send({ kind: 'q' }))).code).toBe('appeal_closed');
+      expect((await send()).status).toBe(200);
+    } finally {
+      await db().update(orgSites).set({ published: site!.published }).where(own);
+    }
+    const paid = schema.orgSubscriptions;
+    const [before] = await db()
+      .select({ paidUntil: paid.paidUntil })
+      .from(paid)
+      .where(eq(paid.orgId, f.a.orgId));
+    const day = new Date(f.deps.clock.now().getTime() - 5 * 24 * 3_600_000);
+    try {
+      await db()
+        .update(paid)
+        .set({ paidUntil: day.toISOString().slice(0, 10) })
+        .where(eq(paid.orgId, f.a.orgId));
+      const res = await send({ phone: '+996555100355' });
+      expect(res.status).toBe(409);
+      expect((await fail(res)).code).toBe('appeal_closed');
+    } finally {
+      await db()
+        .update(paid)
+        .set({ paidUntil: before!.paidUntil })
+        .where(eq(paid.orgId, f.a.orgId));
+    }
+    expect(await list()).toHaveLength(1);
   });
 
   it('повтор с того же телефона за сутки дописывается к первому, второго уведомления нет', async () => {
     expect((await send()).status).toBe(200);
-    expect((await send({ kind: 'q', text: 'И сколько стоит?' })).status).toBe(200);
+    expect(
+      (await send({ kind: 'q', text: 'И сколько стоит?', name: 'Нурлан', tg: 'nurlan_x' })).status,
+    ).toBe(200);
     const [a, ...rest] = await list();
     expect(rest).toHaveLength(0);
     expect(a!.repeats).toBe(1);
     const full = await card(a!.id);
-    expect(full.more).toMatchObject([{ kind: 'q', text: 'И сколько стоит?' }]);
+    expect(full.more).toMatchObject([
+      { kind: 'q', text: 'И сколько стоит?', by: 'Нурлан · @nurlan_x' },
+    ]);
+    expect(full.tg).toBeNull();
     expect(full.history.map((h) => h.action)).toContain('ap_repeat');
     expect(tg.sent.filter((m) => m.chatId === CHAT_OWNER)).toHaveLength(1);
   });
@@ -425,9 +505,37 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
       siteAppealId: a!.id,
     });
     expect((await card(a!.id)).created?.id).toBe(cp.id);
+    // Чужая организация и сообщение контрагента: контрагент создан, обращение не тронуто.
+    await db()
+      .update(siteAppeals)
+      .set({
+        orgId: f.b.orgId,
+        status: 'new',
+        result: null,
+        closedAt: null,
+        createdContractorId: null,
+        responsibleId: null,
+      })
+      .where(eq(siteAppeals.id, a!.id));
+    await write('Это не заявка');
+    const [msg] = await list();
+    const third = await contractor('ИП Третий', '20101199001236', 'chief-a', {
+      siteAppealId: a!.id,
+    });
+    const fourth = await contractor('ИП Четвёртый', '20101199001237', 'chief-a', {
+      siteAppealId: msg!.id,
+    });
+    const rest = await db()
+      .select({ status: siteAppeals.status, created: siteAppeals.createdContractorId })
+      .from(siteAppeals)
+      .where(inArray(siteAppeals.id, [a!.id, msg!.id]));
+    expect(rest).toEqual([
+      { status: 'new', created: null },
+      { status: 'new', created: null },
+    ]);
     await db()
       .delete(contractors)
-      .where(inArray(contractors.id, [second.id]));
+      .where(inArray(contractors.id, [second.id, third.id, fourth.id]));
   });
 
   it('«Написать бухгалтеру»: одно обращение «От клиента», ответственному — Telegram без текста, ответ — на странице и в Telegram', async () => {
@@ -469,6 +577,18 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     ]);
     // Итог «Стал клиентом» у сообщения контрагента не выбирают.
     expect((await act(a!.id, 'close', { result: 'client' }, acc)).status).toBe(400);
+    // Пустой ответ — 400; в закрытое обращение не отвечают; двойная отправка — без второго уведомления.
+    expect((await act(a!.id, 'reply', { text: '  ' }, acc)).status).toBe(400);
+    expect((await write('Повтор')).status).toBe(200);
+    const bells = (await bell(accUser, 'cp_msg')).length;
+    expect((await write('Повтор')).status).toBe(200);
+    expect(await bell(accUser, 'cp_msg')).toHaveLength(bells);
+    await done(await act(a!.id, 'close', { result: 'answered' }, acc));
+    expect((await act(a!.id, 'reply', { text: 'Поздно' }, acc)).status).toBe(409);
+    // На заявку с сайта отвечают по телефону, а не здесь.
+    await send();
+    const lead = (await list()).find((x) => x.kind === 'lead')!;
+    expect((await act(lead.id, 'reply', { text: 'Здравствуйте' })).status).toBe(409);
   });
 
   it('сообщение контрагента видит только тот, кто видит контрагента', async () => {
@@ -483,6 +603,30 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
       expect(await list(acc)).toEqual([]);
       expect((await call('GET', `/api/site-appeals/${a!.id}`, acc)).status).toBe(404);
       expect(await list(chief)).toHaveLength(1);
+      // Действия — с той же областью, что и карточка.
+      for (const [what, body] of [
+        ['take', {}],
+        ['close', { result: 'answered' }],
+        ['note', { note: 'чужое' }],
+        ['reply', { text: 'чужой ответ' }],
+      ] as const) {
+        const res = await call('POST', `/api/site-appeals/${a!.id}/${what}`, acc, {
+          version: a!.version,
+          ...body,
+        });
+        expect(res.status, what).toBe(404);
+      }
+      // «Назначить» — только тому, кто видит контрагента.
+      const accUser = f.people['acc-a']!.userId;
+      const chiefUser = f.people['chief-a']!.userId;
+      const people = (await card(a!.id)).staff.map((s) => s.id);
+      expect(people).toContain(chiefUser);
+      expect(people).not.toContain(accUser);
+      expect((await fail(await act(a!.id, 'assign', { userId: accUser }))).code).toBe(
+        'appeal_person',
+      );
+      const given = await done(await act(a!.id, 'assign', { userId: chiefUser }));
+      expect(given.responsibleId).toBe(chiefUser);
     } finally {
       await db()
         .update(contractors)
@@ -545,7 +689,16 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
   });
 
   it('счётчик просмотров: всегда «принято»; выгрузка и значения столбцов — по праву', async () => {
-    expect((await post('/api/site/org-a/seen', {})).status).toBe(200);
+    const today = async () => (await siteState()).views.at(-1)!.n;
+    const before = await today();
+    expect((await siteState()).views).toHaveLength(30);
+    const seen = () => post('/api/site/org-a/seen', {}, { 'x-forwarded-for': '10.6.0.1' });
+    expect((await seen()).status).toBe(200);
+    expect(await today()).toBe(before + 1);
+    // Больше 10 в минуту с адреса — «принято», но не засчитано.
+    await fillRate('site_seen', 10);
+    expect((await seen()).status).toBe(200);
+    expect(await today()).toBe(before + 1);
     expect((await post('/api/site/net-takoy/seen', {})).status).toBe(200);
     await send();
     const values = await call('GET', '/api/site-appeals/values?col=kind', owner);
@@ -554,6 +707,19 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     const file = await call('GET', '/api/site-appeals/export?cols=at,kind,name', owner);
     expect(file.status).toBe(200);
     expect(file.headers.get('x-export-rows')).toBe('1');
+    // Право на обращения есть, на выгрузку — нет.
+    const own = and(
+      eq(rolePermissions.orgId, f.a.orgId),
+      eq(rolePermissions.roleId, f.templateRole(f.a, 'acc')),
+      eq(rolePermissions.permissionId, 'export'),
+    );
+    const had = await db().delete(rolePermissions).where(own).returning();
+    try {
+      const res = await call('GET', '/api/site-appeals/export?cols=at,kind,name', acc);
+      expect(res.status).toBe(403);
+    } finally {
+      if (had.length) await db().insert(rolePermissions).values(had);
+    }
   });
 
   it('смена адреса: администратор — та же проверка, прежний адрес ведёт на новый; чужой адрес занят', async () => {
@@ -584,5 +750,17 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     } finally {
       expect((await slug('org-a')).status).toBe(204);
     }
+  });
+
+  it('прежних адресов — не больше 5 одновременно: шестая смена — отказ, на свой прежний — можно', async () => {
+    const move = async (slug: string) => {
+      const p = (await (await call('GET', '/api/org', ownerB)).json()) as { version: number };
+      return call('PATCH', '/api/org', ownerB, { version: p.version, slug });
+    };
+    for (let i = 1; i <= 5; i++) expect((await move(`many-${i}`)).status, String(i)).toBe(200);
+    const res = await move('many-6');
+    expect(res.status).toBe(400);
+    expect((await fail(res)).code).toBe('slug_many');
+    expect((await move('org-b')).status).toBe(200);
   });
 });

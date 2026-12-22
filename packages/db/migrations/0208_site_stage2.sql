@@ -124,7 +124,7 @@ CREATE FUNCTION app.site_appeal_add(
       UPDATE public.site_appeals a
         SET repeats = a.repeats || jsonb_build_array(jsonb_build_object('at', now(), 'kind', p_kind,
               'name', p_name, 'body', p_body, 'needs', to_jsonb(p_needs), 'firm', p_firm, 'tg', p_tg)),
-            tg = coalesce(a.tg, p_tg), version = a.version + 1, updated_at = now()
+            version = a.version + 1, updated_at = now()
         WHERE a.id = v_id AND jsonb_array_length(a.repeats) < 100;
       IF FOUND THEN
         INSERT INTO public.audit_log (org_id, entity, entity_id, action, changes, actor_user_id)
@@ -146,7 +146,8 @@ GRANT EXECUTE ON FUNCTION app.site_appeal_add(text, text, text, text, text, text
 -- «Написать бухгалтеру» (П9): сообщение контрагента со своей страницы — в открытое обращение «От клиента» этого
 -- контрагента или в новое. Зовёт транзакция организации без пользователя после проверки кода страницы (API: страница
 -- открыта, раздел «Сообщения» показан, предел 10 в час); функция сверяет организацию, контрагента и что
--- страница включена. Пусто — такой страницы нет.
+-- страница включена. Пусто — такой страницы нет; `message_id` пуст — тот же текст этого контрагента уже пришёл
+-- меньше минуты назад (двойная отправка): второй раз не записан.
 CREATE FUNCTION app.contractor_page_message(p_contractor uuid, p_body text)
   RETURNS TABLE (appeal_id uuid, message_id uuid)
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
@@ -181,6 +182,12 @@ CREATE FUNCTION app.contractor_page_message(p_contractor uuid, p_body text)
       LIMIT 1
       FOR UPDATE;
     IF FOUND THEN
+      IF EXISTS (SELECT 1 FROM public.site_appeal_messages m
+          WHERE m.appeal_id = v_appeal AND m.author = 'client' AND m.body = p_body
+            AND m.created_at > clock_timestamp() - interval '1 minute') THEN
+        RETURN QUERY SELECT v_appeal, NULL::uuid;
+        RETURN;
+      END IF;
       UPDATE public.site_appeals a
         SET body = p_body, version = a.version + 1, updated_at = now()
         WHERE a.id = v_appeal;
@@ -278,7 +285,7 @@ CREATE FUNCTION app.org_slug_history_keep()
     RETURN NULL;
   END
   $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.org_slug_history_keep() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.org_slug_history_keep() FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 CREATE TRIGGER organizations_slug_history
   AFTER INSERT OR UPDATE OF slug ON public.organizations
   FOR EACH ROW EXECUTE FUNCTION app.org_slug_history_keep();--> statement-breakpoint

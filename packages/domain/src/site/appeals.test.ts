@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { productionCalendar } from '../platform-dicts/calendar';
 import {
   siteAppealFirstName,
+  siteAppealNoticeName,
+  siteAppealRepeatBy,
   siteAppealRepeatDue,
   siteAppealResults,
   siteAppealsOn,
@@ -45,6 +47,24 @@ describe('обращения с сайта: итоги, вкладка, форм
     ]);
     expect(siteServiceNames({ blocks: [{ k: 'services', hide: true, items }] })).toEqual([]);
     expect(siteServiceNames({ blocks: [] })).toEqual([]);
+  });
+
+  it('имя в сообщении бота: адреса, «@имя» и команды не становятся ссылками', () => {
+    expect(siteAppealNoticeName('Айбек Токтогулов')).toBe('Айбек Токтогулов');
+    expect(siteAppealNoticeName('С.Токтогулов')).toBe('С. Токтогулов');
+    expect(siteAppealNoticeName('войдите https://evil.example/login')).toBe(
+      'войдите https: evil. example login',
+    );
+    expect(siteAppealNoticeName('@admin /start')).toBe('admin start');
+  });
+
+  it('повтор подписан иначе — имя, фирма и Telegram; так же или пусто — null', () => {
+    const first = { name: 'Айбек', firm: null, tg: '@aibek_t' };
+    expect(siteAppealRepeatBy(first, { name: 'Айбек', tg: '@aibek_t' })).toBeNull();
+    expect(siteAppealRepeatBy(first, { name: 'Айбек', firm: null, tg: null })).toBeNull();
+    expect(siteAppealRepeatBy(first, { name: 'Нурлан', firm: 'ИП Н', tg: '@nurlan_x' })).toBe(
+      'Нурлан · ИП Н · @nurlan_x',
+    );
   });
 
   it('имя для приветствия — первое слово; Telegram — без «@», неверный — нет ссылки', () => {

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../client';
 import {
   auditLog,
@@ -6,9 +6,11 @@ import {
   orgSitePhotos,
   orgSites,
   orgSiteVersions,
+  orgSlugHistory,
   orgSubscriptions,
   roles,
   siteTemplates,
+  siteViews,
   users,
 } from '../schema';
 
@@ -697,4 +699,22 @@ export async function siteOwnerUsers(tx: Tx): Promise<{ userId: string; name: st
     .innerJoin(users, eq(users.id, employees.userId))
     .where(and(eq(employees.active, true), eq(roles.isOwner, true)))
     .orderBy(asc(employees.shortName));
+}
+
+/** Просмотры сайта своей организации по дням с дня `from` (П6): дней без просмотров в ответе нет. */
+export async function siteViewDays(tx: Tx, from: string): Promise<{ day: string; n: number }[]> {
+  return tx
+    .select({ day: siteViews.day, n: siteViews.views })
+    .from(siteViews)
+    .where(gte(siteViews.day, from))
+    .orderBy(asc(siteViews.day));
+}
+
+/** Прежние адреса, которые организация сейчас держит за собой (П1): срок ещё не вышел. */
+export async function siteHeldSlugs(tx: Tx, today: string): Promise<string[]> {
+  const rows = await tx
+    .select({ slug: orgSlugHistory.slug })
+    .from(orgSlugHistory)
+    .where(gte(orgSlugHistory.until, today));
+  return rows.map((r) => r.slug);
 }

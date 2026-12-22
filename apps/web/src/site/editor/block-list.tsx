@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  formatDateRu,
   siteOneHas,
   siteListMove,
   siteMoveIn,
@@ -8,7 +9,7 @@ import {
   type UiTextKey,
 } from '@buhuchet/domain';
 import type { SiteSnapshot } from '@buhuchet/shared';
-import { buttonClass, Icon, iconButtonClass, ICONS } from '@buhuchet/ui';
+import { buttonClass, Hint, Icon, iconButtonClass, ICONS } from '@buhuchet/ui';
 import type { KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
 import { useEditor } from './editor-context';
 import { ghostHtml, justDragged, startDrag, startLongPress, type DropTarget } from './drag';
@@ -169,6 +170,7 @@ export function BlockList({
         })}
       </div>
       {ed.ro ? null : <AddPalette listRef={listRef} canvasRef={canvasRef} />}
+      <Views />
     </>
   );
 }
@@ -255,6 +257,31 @@ function AddPalette({
           </div>
         </>
       ) : null}
+    </div>
+  );
+}
+
+/** «Просмотры за 30 дней»: число и столбики по дням, без сторонних счётчиков (прототип `seViewsHtml`, П6). */
+function Views() {
+  const { t, state } = useEditor();
+  const total = state.views.reduce((sum, v) => sum + v.n, 0);
+  const max = Math.max(1, ...state.views.map((v) => v.n));
+  return (
+    <div className="se-views" data-se-views={total}>
+      <div className="flex items-center gap-2">
+        <b className="grow">{t('site.ed.views')}</b>
+        <b className="tabular-nums">{total}</b>
+      </div>
+      <div className="se-spark" aria-hidden="true">
+        {state.views.map((v) => (
+          <i
+            key={v.day}
+            style={{ height: `${Math.round((v.n / max) * 100)}%` }}
+            title={t('site.ed.views.day', { day: formatDateRu(v.day), n: v.n })}
+          />
+        ))}
+      </div>
+      {state.published ? null : <Hint>{t('site.ed.views.hint')}</Hint>}
     </div>
   );
 }

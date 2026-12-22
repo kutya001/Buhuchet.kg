@@ -16,6 +16,7 @@ import {
   siteAppealCounts,
   siteAppealHistory,
   siteAppealStaff,
+  loadEmployeeAccess,
   siteAppealThread,
   siteSpamPhone,
   withOrgContext,
@@ -36,6 +37,7 @@ import {
   formatText,
   hasPermission,
   siteAppealFirstName,
+  siteAppealRepeatBy,
   siteAppealResults,
   siteAppealsOn,
   siteAppealTelegram,
@@ -289,6 +291,24 @@ async function contractorLink(tx: Tx, subject: AccessSubject, id: string | null)
   return cp && canSeeContractor(subject, 'cps', cp) ? { id, name: cp.name } : null;
 }
 
+/**
+ * Кого можно назначить: у сообщения контрагента — только тех, кто этого контрагента видит, иначе обращение
+ * уйдёт сотруднику, который его не откроет.
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-222
+async function assignable(tx: Tx, a: Pick<AppealRecord, 'kind' | 'contractorId'>) {
+  const staff = await siteAppealStaff(tx);
+  if (a.kind !== 'cp' || !a.contractorId) return staff;
+  const cp = await siteAppealContractor(tx, a.contractorId);
+  if (!cp) return [];
+  const seen: typeof staff = [];
+  for (const p of staff) {
+    const access = p.isOwner ? null : await loadEmployeeAccess(tx, p.employeeId);
+    if (p.isOwner || (access && canSeeContractor(access.subject, 'cps', cp))) seen.push(p);
+  }
+  return seen;
+}
+
 async function cardBody(
   tx: Tx,
   subject: AccessSubject,
@@ -299,7 +319,7 @@ async function cardBody(
   const codes = await phoneCodes(tx);
   const messages = cp ? await siteAppealThread(tx, a.id) : [];
   const history = await siteAppealHistory(tx, a.id);
-  const staff = subject.isOwner && a.status !== 'done' ? await siteAppealStaff(tx) : [];
+  const staff = subject.isOwner && a.status !== 'done' ? await assignable(tx, a) : [];
   const text = cp
     ? ''
     : fillTemplate(hello, {
@@ -320,6 +340,7 @@ async function cardBody(
       kind: x.kind,
       text: x.body,
       needs: x.needs ?? [],
+      by: siteAppealRepeatBy({ name: a.ownName, firm: a.firm, tg: a.tg }, x),
     })),
     messages: messages.map((m) => ({
       id: m.id,
@@ -476,7 +497,7 @@ export function siteAppealAssignHandler(
       async (a, { tx, ctx, subject, now }) => {
         if (!subject.isOwner) siteFail(403, 'appeal_owner');
         if (a.status === 'done') siteFail(409, 'appeal_state');
-        const person = (await siteAppealStaff(tx)).find((p) => p.userId === userId);
+        const person = (await assignable(tx, a)).find((p) => p.userId === userId);
         if (!person) siteFail(400, 'appeal_person');
         if (a.responsibleId === userId && a.status === 'work') return null;
         return {
