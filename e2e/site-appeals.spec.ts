@@ -284,6 +284,22 @@ test.describe('Сайт организации: обращения и кабин
     await expect(reply).toContainText(answer);
     await expect(reply).toBeVisible();
     await expect(messages.locator('[data-pub-m="out"]')).toContainText(word);
+
+    // Заметка сохраняется при уходе с поля — в том числе сразу нажатием «Закрыть»; итог — «Ответили».
+    const noted = apiResponse(page, 'POST', /\/api\/site-appeals\/[^/]+\/note$/);
+    await card.getByLabel('Что ответили').fill(`Акт ${word} обещан`);
+    await card.locator('[data-ap-close]').click();
+    expect((await noted).status()).toBe(200);
+    const close = page.getByRole('dialog', { name: 'Закрыть обращение' });
+    await stillElement(close);
+    await close.getByRole('radio', { name: 'Ответили' }).check();
+    const closed = apiResponse(page, 'POST', /\/api\/site-appeals\/[^/]+\/close$/);
+    await close.locator('[data-ap-close-ok]').click();
+    const closedRes = await closed;
+    expect(closedRes.status(), await closedRes.text()).toBe(200);
+    const done = await appealRow(page, name);
+    await expect(done).toContainText('Закрыто');
+    await expect(done).toContainText('Ответили');
   });
 
   test('(сайт П1, П7) Админка: «Выключить «Написать нам»» убирает форму с сайта, «Сменить адрес» — старый адрес ведёт на новый', async ({

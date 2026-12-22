@@ -10,7 +10,6 @@ import {
 } from '@buhuchet/shared';
 import type { SiteAppealResult } from '@buhuchet/domain';
 import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
 import { api, apiFailure, callApi, type ApiResult } from '../../api-client';
 import type { FetchListPage } from '../../lists/use-list-page';
 
@@ -84,33 +83,46 @@ export const appealCalls = {
     callApi(() => appeals[':id'].reply.$post({ param: { id }, json: { version, text } })),
 };
 
+/** Очередь действий у каждого обращения одна на все окна: карточка и «Закрыть обращение» — разные компоненты. */
+const queues = new Map<string, Promise<unknown>>();
+
 /**
  * Действия над обращением — по одному, друг за другом: уход с поля «Что ответили» сохраняет заметку, и
  * нажатие, которое это вызвало («Взять в работу», «Закрыть»), отправляется следом уже с новой версией.
  */
+export function runAppealAct(
+  client: QueryClient,
+  a: { id: string; version: number },
+  send: Send,
+): Promise<ApiResult<unknown>> {
+  const key = appealCardQuery(a.id).queryKey;
+  const run = async () => {
+    // Карточка в кэше новее строки списка: версия из неё; строка новее — её версия.
+    const version = Math.max(a.version, client.getQueryData(key)?.version ?? 0);
+    const res = await send(version);
+    if (res.ok) {
+      const replied = SiteAppealReplied.safeParse(res.data);
+      const card = replied.success ? replied.data.card : SiteAppealCard.parse(res.data);
+      // Карточку перечитывали, пока действие шло (открылось окно, вернулся фокус): тот ответ старее нашего и
+      // затёр бы новую версию — следующее действие получило бы «запись изменена».
+      await client.cancelQueries({ queryKey: key });
+      client.setQueryData(key, card);
+    } else if (res.status === 404 || res.status === 409) {
+      void client.invalidateQueries({ queryKey: key });
+    }
+    refreshAppeals(client);
+    return res;
+  };
+  const next = (queues.get(a.id) ?? Promise.resolve()).then(run, run);
+  queues.set(a.id, next);
+  const forget = () => {
+    if (queues.get(a.id) === next) queues.delete(a.id);
+  };
+  next.then(forget, forget);
+  return next;
+}
+
 export function useAppealAct() {
   const client = useQueryClient();
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
-  return (a: { id: string; version: number }, send: Send): Promise<ApiResult<unknown>> => {
-    const run = async () => {
-      const key = appealCardQuery(a.id).queryKey;
-      // Карточка в кэше новее строки списка: версия из неё; строка новее — её версия.
-      const version = Math.max(a.version, client.getQueryData(key)?.version ?? 0);
-      const res = await send(version);
-      if (res.ok) {
-        const replied = SiteAppealReplied.safeParse(res.data);
-        client.setQueryData(
-          key,
-          replied.success ? replied.data.card : SiteAppealCard.parse(res.data),
-        );
-      } else if (res.status === 404 || res.status === 409) {
-        void client.invalidateQueries({ queryKey: key });
-      }
-      refreshAppeals(client);
-      return res;
-    };
-    const next = queue.current.then(run, run);
-    queue.current = next.catch(() => undefined);
-    return next;
-  };
+  return (a: { id: string; version: number }, send: Send) => runAppealAct(client, a, send);
 }

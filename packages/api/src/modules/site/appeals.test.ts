@@ -288,7 +288,7 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     const again = await call('POST', `/api/admin/sites/${f.a.orgId}/writes`, admin, { off: false });
     expect(again.status).toBe(409);
     const none = await call('POST', `/api/admin/sites/${f.b.orgId}/writes`, admin, { off: true });
-    expect([404, 409]).toContain(none.status);
+    expect(none.status).toBe(404);
     // Не администратору платформы — нет.
     expect(
       (await call('POST', `/api/admin/sites/${f.a.orgId}/writes`, owner, { off: true })).status,
@@ -332,6 +332,32 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     } finally {
       await setPublished(site!.published);
     }
+  });
+
+  it('предел сайта — оповещение администратору платформы раз в час; предел адреса — без него', async () => {
+    await linkTelegram(f.app, admin, 8103);
+    const alerts = async () =>
+      (await db().select({ key: telegramOutbox.dedupeKey }).from(telegramOutbox)).filter((x) =>
+        x.key?.includes('site-appeals'),
+      );
+    await send({}, '10.7.0.9');
+    await fillRate('site_appeal', 3);
+    expect((await send({ phone: '+996555100401' }, '10.7.0.9')).status).toBe(429);
+    expect(await alerts()).toHaveLength(0);
+    await fillRate('site_appeal_site', 30);
+    expect((await send({ phone: '+996555100402' })).status).toBe(429);
+    expect((await send({ phone: '+996555100403' })).status).toBe(429);
+    expect(await alerts()).toHaveLength(1);
+  });
+
+  it('NUL в заметке, ответе, сообщении со страницы и жалобе — 400, а не 500', async () => {
+    await write('Вопрос');
+    const [a] = await list();
+    expect((await act(a!.id, 'note', { note: 'а\u0000' })).status).toBe(400);
+    expect((await act(a!.id, 'reply', { text: 'а\u0000' })).status).toBe(400);
+    expect((await write('а\u0000')).status).toBe(400);
+    const complaint = { reason: 'other', text: 'а\u0000' };
+    expect((await post('/api/site/org-a/complaint', complaint)).status).toBe(400);
   });
 
   it('кнопки нет или идут первые 30 дней неоплаты — 409 без записи', async () => {
@@ -761,6 +787,11 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     const res = await move('many-6');
     expect(res.status).toBe(400);
     expect((await fail(res)).code).toBe('slug_many');
+    // Администратора платформы предел не касается.
+    const byAdmin = await call('PUT', `/api/admin/sites/${f.b.orgId}/slug`, admin, {
+      slug: 'many-6',
+    });
+    expect(byAdmin.status).toBe(204);
     expect((await move('org-b')).status).toBe(200);
   });
 });

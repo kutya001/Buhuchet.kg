@@ -465,7 +465,7 @@ async function appealLimitAlert(
   try {
     const t = await alertTexts(deps);
     await sendPlatformAlert(deps, {
-      key: `site-appeals:${site.orgId}`,
+      key: `site-appeals-${site.orgId}`,
       everySeconds: SITE_ALERT_EVERY_SECONDS,
       text: t('alert.site_appeals', { org: site.name, max: SITE_APPEAL_SITE_RATE.max }),
     });
