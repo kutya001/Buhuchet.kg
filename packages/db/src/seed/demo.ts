@@ -26,6 +26,7 @@ import { seedDemoLeads } from './demo-leads';
 import { seedDemoProjects } from './demo-projects';
 import { seedDemoReports } from './demo-reports';
 import { seedDemoServices } from './demo-services';
+import { seedDemoSite } from './demo-site';
 import { seedDemoTasks } from './demo-tasks';
 import {
   employees,
@@ -71,7 +72,11 @@ export type DemoKind =
   | 'lead'
   | 'service_bonus'
   | 'bonus_writeoff'
-  | 'file_folder';
+  | 'file_folder'
+  | 'site_version'
+  | 'site_appeal'
+  | 'site_appeal_message'
+  | 'site_complaint';
 export type DemoIdOf = (kind: DemoKind, protoId: string) => string;
 
 /**
@@ -395,6 +400,8 @@ export async function seedDemoOrganization(
   await seedDemoKpi(db, file, orgId);
   // Свои папки файлов (доработки 19.12.2026, П9).
   await seedDemoFileFolders(db, file, { orgId, demoId });
+  // Сайт-образец и обращения с сайта (доработки 20.12.2026, сайт П10).
+  await seedDemoSite(db, file, { orgId, demoId, employees: employeeIds });
   // Заявки с сайта в Админке (задача #165): данные платформы, как запросы в справочники.
   await seedDemoLeads(db, file, demoId);
 

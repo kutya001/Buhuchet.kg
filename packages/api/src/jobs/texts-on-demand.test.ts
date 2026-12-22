@@ -1,6 +1,7 @@
 import type { Db } from '@buhuchet/db';
 import { describe, expect, it } from 'vitest';
 import type { Job } from '../deps';
+import { siteAppealRepeatJob } from '../modules/site/jobs';
 import { bellDayJob } from '../modules/telegram/bell-day';
 import { contractorDebtJob } from '../modules/telegram/client/debt';
 import { contractorPayJob } from '../modules/telegram/client/pay';
@@ -13,9 +14,10 @@ import { subsRemindersJob } from './subscriptions';
  * целиком — около 1,2 МБ, — и запуск, которому некому отправлять, не должен его трогать.
  */
 
-/** Строка `app.job_org_times`: времена организации «ЧЧ:ММ», пусто — по умолчанию. */
+/** Строка `app.job_org_times` (`org` — ответ `app.site_appeal_repeat_orgs`): времена организации «ЧЧ:ММ», пусто — по умолчанию. */
 type TimesRow = {
   org_id: string;
+  org?: string;
   digest_at: string | null;
   pay_at: string | null;
   fee_at: string | null;
@@ -57,6 +59,7 @@ const JOBS: [string, Job][] = [
   ['contractor-page.telegram-debt', contractorDebtJob],
   ['telegram.bell-day', bellDayJob],
   ['subs.reminders', subsRemindersJob('http://localhost:3000')],
+  ['site.appeal-repeat', siteAppealRepeatJob('http://localhost:3000')],
 ];
 
 describe('задачи «каждые 5 минут»: словарь — только когда кому-то пора', () => {
@@ -75,7 +78,14 @@ describe('задачи «каждые 5 минут»: словарь — тол�
   it.each(JOBS)('%s: организации пора — задача берёт словарь', async (_name, job) => {
     const texts = textsTrap();
     const db = timesDb([
-      { org_id: ORG, digest_at: '11:05', pay_at: '11:05', fee_at: '11:05', series: false },
+      {
+        org_id: ORG,
+        org: ORG,
+        digest_at: '11:05',
+        pay_at: '11:05',
+        fee_at: '11:05',
+        series: false,
+      },
     ]);
     const deps = createTestDeps({ db, textsDb: texts.db });
     await expect(job.run(deps, SLOT)).rejects.toThrow();

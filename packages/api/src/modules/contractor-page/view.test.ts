@@ -268,6 +268,8 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
         'issues',
         'kpi',
         'main',
+        // «Сообщения» (доработки 20.12.2026, сайт П9): переписка с бухгалтером.
+        'messages',
         'money',
         'org',
         'pay',
@@ -290,6 +292,7 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
       'contacts',
       'tg',
       'dash',
+      'msg',
     ]);
     expect(page.telegram).toEqual({ on: 0, wait: 0, full: false });
     expect(page.today).toBe('2026-10-18');
@@ -467,7 +470,18 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
   });
 
   it('скрытые разделы сервер не передаёт вовсе; «Ваш бухгалтер» — всегда', async () => {
-    await hide(uks, ['pay', 'reports', 'files', 'money', 'fee', 'kpi', 'contacts', 'tg', 'dash']);
+    await hide(uks, [
+      'pay',
+      'reports',
+      'files',
+      'money',
+      'fee',
+      'kpi',
+      'contacts',
+      'tg',
+      'msg',
+      'dash',
+    ]);
     const page = await view(uks, uksCookie);
     expect(page.sections).toEqual([]);
     expect(page).toMatchObject({
@@ -479,6 +493,7 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
       kpi: null,
       contacts: null,
       telegram: null,
+      messages: null,
       dash: null,
       main: { reports: null, taxes: null, fee: null },
       issues: { late: 0, short: 0, feeDebt: 0 },

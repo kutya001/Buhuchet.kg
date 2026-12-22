@@ -107,7 +107,7 @@ describe('вкладки и «+ Добавить» по правам и учёт
   it('без учёта оплаты налогов нет вкладок оплаты, без платы за обслуживание — «Плата» и «Должники»', () => {
     const access = shellAccess(me({ features: { ...ALL_FEATURES, taxpay: false, fee: false } }));
     expect(ids(visibleTabs('fin', access))).toEqual(['all', 'proj']);
-    expect(ids(visibleTabs('cps', access))).toEqual(['all', 'mine']);
+    expect(ids(visibleTabs('cps', access))).toEqual(['all', 'mine', 'appeals']);
     expect(ids(addActions('fin', access))).toEqual(['service']);
   });
 

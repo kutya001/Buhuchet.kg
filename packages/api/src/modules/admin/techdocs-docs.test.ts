@@ -318,7 +318,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Документац
     const res = await get(`${P}/module?key=biz.cps`);
     expect(res.status, await res.clone().text()).toBe(200);
     const body = AdminTdocModule.parse(await res.json());
-    expect(body).toMatchObject({ mode: 'biz', id: 'cps', perm: expect.any(String), tabs: 3 });
+    expect(body).toMatchObject({ mode: 'biz', id: 'cps', perm: expect.any(String), tabs: 4 });
     expect(body.tables).toEqual([
       { name: 'contractors', ru: 'Контрагенты' },
       { name: 'employees', ru: 'Сотрудники' },
