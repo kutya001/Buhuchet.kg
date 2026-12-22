@@ -417,6 +417,13 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'main', icon: 'landmark', label: 'tab.org.main', when: subOpen },
       { id: 'policy', icon: 'sliders', label: 'tab.org.policy', when: subOpen },
       { id: 'settings', icon: 'gauge', label: 'tab.org.settings', when: subOpen },
+      // «Сайт» (доработки 20.12.2026, сайт П3–П6; прототип v212 `orgTabs`): функция «Сайт» и право «Управлять сайтом».
+      {
+        id: 'site',
+        icon: 'globe',
+        label: 'tab.org.site',
+        when: (a) => subOpen(a) && a.feature('site') && a.can('siteEdit'),
+      },
       { id: 'sub', icon: 'wallet', label: 'tab.org.sub', when: subOwner },
     ],
   },
@@ -452,6 +459,8 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'list', icon: 'building', label: 'tab.orgs.list' },
       { id: 'act', icon: 'chart', label: 'tab.orgs.act' },
       { id: 'leads', icon: 'send', label: 'tab.orgs.leads' },
+      // «Сайты организаций» (сайт П7): снять с публикации, разрешить, жалобы, шаблоны.
+      { id: 'sites', icon: 'globe', label: 'tab.orgs.sites' },
       // «Подписки» — чеков на проверке (доработки 20.11.2026, блок 6; прототип `count: subWaitN()`).
       { id: 'subs', icon: 'wallet', label: 'tab.orgs.subs' },
     ],

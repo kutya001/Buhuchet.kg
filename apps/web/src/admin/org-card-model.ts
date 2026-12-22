@@ -10,6 +10,7 @@ import type { AdminOrgCard } from '@buhuchet/shared';
 import type { TimelineItem } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
 import { policyHistoryItem } from '../org/policy-history';
+import { complaintReasonText } from '../site/admin/admin-model';
 import { subHistoryText } from './subs-model';
 
 // Карточка организации в Админке (прототип v83, admin/admin-cards.js: orgCard, ocMain, ocHist):
@@ -157,6 +158,8 @@ export function orgHistoryText(t: Translate, h: HistoryEntry): string {
   // вид сервер отдаёт названием.
   if (h.entity === 'subscription')
     return subHistoryText(t, h, { planName: (x) => x, paidUntil: null });
+  const site = siteHistoryText(t, h);
+  if (site) return site;
   if (h.action === 'create') {
     const lead = h.changes.find((c) => c.field === 'fromLead');
     return lead
@@ -169,10 +172,34 @@ export function orgHistoryText(t: Translate, h: HistoryEntry): string {
   return profileText(t, h.changes);
 }
 
-/** Кто: сотрудник организации, администратор платформы или «Система». */
+/**
+ * События сайта организации (доработки 20.12.2026, сайт П7; прототип `log('org','site',…)`): те же слова, что в
+ * «Истории сайта» конструктора; у жалобы причина — словами окна «Пожаловаться».
+ */
+function siteHistoryText(t: Translate, h: HistoryEntry): string | null {
+  switch (h.action) {
+    case 'site_publish':
+      return h.changes.some((c) => c.field === 'site' && c.to === 'first')
+        ? t('site.ed.hist.e.pub_first', { url: h.reason ?? '' })
+        : t('site.ed.hist.e.pub');
+    case 'site_off':
+      return t('site.ed.hist.e.off', { why: h.reason ?? '' });
+    case 'site_on':
+      return t('site.ed.hist.e.on');
+    case 'site_review':
+      return t('site.ed.hist.e.review');
+    case 'site_complaint':
+      return t('site.ed.hist.e.cmp', { why: complaintReasonText(t, h.reason ?? '') });
+    default:
+      return null;
+  }
+}
+
+/** Кто: сотрудник организации, администратор платформы, посетитель сайта (жалоба) или «Система». */
 export function orgHistoryWho(t: Translate, h: HistoryEntry): string {
   if (h.actor) return h.actor;
-  return t(h.actorAdmin ? 'accounts.card.hist.admin' : 'status.system');
+  if (h.actorAdmin) return t('accounts.card.hist.admin');
+  return t(h.action === 'site_complaint' ? 'site.ed.hist.guest' : 'status.system');
 }
 
 /** Лента «Истории» и «Блокировок с причинами»: сверху новые (порядок ответа сервера). */

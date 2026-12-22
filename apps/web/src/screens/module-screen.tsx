@@ -43,6 +43,12 @@ const OrgsSubsTab = dynamic(() => import('../admin/subs-tab').then((m) => m.Orgs
 const OrgsList = dynamic(() => import('../admin/orgs-list').then((m) => m.OrgsList), {
   loading: ScreenLoading,
 });
+const AdminSitesTab = dynamic(
+  () => import('../site/admin/admin-sites').then((m) => m.AdminSitesTab),
+  {
+    loading: ScreenLoading,
+  },
+);
 const TechDocsScreen = dynamic(
   () => import('../admin/techdocs-screen').then((m) => m.TechDocsScreen),
   { loading: ScreenLoading },
@@ -119,6 +125,13 @@ const OrgSettingsTab = dynamic(() => import('../org/org-settings').then((m) => m
 const OrgSubTab = dynamic(() => import('../org/sub-screen').then((m) => m.OrgSubTab), {
   loading: ScreenLoading,
 });
+// «Сайт» организации: конструктор — отдельной частью сборки, грузится только во вкладке.
+const SiteEditorTab = dynamic(
+  () => import('../site/editor/site-editor').then((m) => m.SiteEditorTab),
+  {
+    loading: ScreenLoading,
+  },
+);
 const PlatformDictsAdmin = dynamic(
   () => import('../platform-dicts/pdicts-screen').then((m) => m.PlatformDictsAdmin),
   { loading: ScreenLoading },
@@ -215,6 +228,7 @@ export function ModuleScreen({
     if (tab === 'policy') return <OrgPolicyTab />;
     if (tab === 'settings') return <OrgSettingsTab />;
     if (tab === 'sub') return <OrgSubTab />;
+    if (tab === 'site') return <SiteEditorTab />;
     return <OrgMain />;
   }
   if (moduleId === 'reports') {
@@ -258,6 +272,7 @@ export function ModuleScreen({
   if (moduleId === 'orgs') {
     if (tabId === 'act') return <OrgsActivity />;
     if (tabId === 'subs') return <OrgsSubsTab />;
+    if (tabId === 'sites') return <AdminSitesTab />;
     return tabId === 'leads' ? <LeadsList /> : <OrgsList />;
   }
   if (moduleId === 'reqs') return <AdminRequestsScreen tab={tabId ?? 'new'} />;

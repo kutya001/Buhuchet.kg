@@ -171,6 +171,16 @@ export function bellGoOf(
     // окно «Мой профиль».
     case 'profile':
       return { kind: 'profile' };
+    // Сайт организации (доработки 20.12.2026, сайт П7): владельцу — вкладка «Сайт» (снят с публикации или
+    // снова разрешён), администратору — «Организации» → «Сайты организаций»: сайт отправлен на проверку — часть
+    // «Сайты», жалоба (номер жалобы) — часть «Жалобы» (прототип `open: {k: 'site_adm', id: 'sites' | 'cmp'}`).
+    case 'site':
+      return { kind: 'href', href: `${APP_PATH}/org/site` };
+    case 'admin_site':
+      return {
+        kind: 'href',
+        href: `${tabHref('orgs', 'sites')}?part=${id === 'sites' ? 'sites' : 'cmp'}`,
+      };
     default:
       return null;
   }

@@ -32,6 +32,7 @@ export const MODULE_RULES = [
   [/^app\.request_/, 'requests'],
   [/^app\.contractor_(page_|pay_claim|sent_file|telegram_)/, 'contractor-page'],
   [/^app\.contractor_/, 'contractors'],
+  [/^app\.site_/, 'site'],
   [/^app\.money_/, 'money'],
   [/^app\.projects_/, 'projects'],
   [/^app\.task_/, 'tasks'],
@@ -87,6 +88,9 @@ const CONTEXT_CALL = /app\.(current_org_id|current_user_id|is_platform_admin)\(\
 /** Почему у функции с повышенными правами нет обращения к контексту — пишется в реестр рядом с «нет». */
 export const NO_CONTEXT_NOTES = {
   'app.lead_flood_take': 'заявка с лендинга без входа: общий предел на все адреса',
+  'app.site_public': 'сайт организации без входа: только опубликованный и видимый',
+  'app.site_map': 'карта сайта для поисковиков: адреса видимых сайтов с «Показывать в поиске»',
+  'app.site_complaint_add': 'жалоба посетителя без входа: только на видимый сайт, предел по адресу',
 };
 
 /** Функции после всех миграций: имя → { migration, definer, guard }. */

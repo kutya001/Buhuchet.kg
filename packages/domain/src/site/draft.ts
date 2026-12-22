@@ -9,7 +9,9 @@ import {
   SITE_BLOCK_KINDS,
   SITE_FIXED_BLOCKS,
   SITE_LIMITS,
-  SITE_WIDTHS,
+  SITE_THEME_DEFAULT,
+  SITE_WIDTH_MAX,
+  SITE_WIDTH_MIN,
   siteItemsMax,
   siteOneDuplicates,
   type SiteBackground,
@@ -215,7 +217,7 @@ export function siteButtonsNew(newId: () => string) {
 const isKind = (k: string): k is SiteBlockKind =>
   (SITE_BLOCK_KINDS as readonly string[]).includes(k);
 const widthOf = (w: number | undefined): SiteWidth =>
-  (SITE_WIDTHS as readonly number[]).includes(w ?? 12) ? ((w ?? 12) as SiteWidth) : 12;
+  Math.min(SITE_WIDTH_MAX, Math.max(SITE_WIDTH_MIN, Math.round(w ?? SITE_WIDTH_MAX)));
 const bgOf = (bg: string | undefined): SiteBackground =>
   (SITE_BACKGROUNDS as readonly string[]).includes(bg ?? '') ? ((bg ?? '') as SiteBackground) : '';
 
@@ -234,7 +236,8 @@ export function siteSnapNew(tpl: SiteTemplateSeed, org: SiteOrgSeed, newId: () =
   }
   return {
     tpl: tpl.id,
-    theme: { ...tpl.theme },
+    // Чего нет в теме шаблона — по умолчанию (как рисует прототип): иначе черновик не сохранить.
+    theme: { ...SITE_THEME_DEFAULT, ...tpl.theme },
     blocks,
     btns: siteButtonsNew(newId),
     seo: { title: '', desc: '', img: null },

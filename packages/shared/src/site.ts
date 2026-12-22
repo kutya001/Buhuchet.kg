@@ -14,21 +14,29 @@ import {
   SITE_BACKGROUNDS,
   SITE_BLOCK_KINDS,
   SITE_BUTTON_KINDS,
+  SITE_COMPLAINT_REASONS,
   SITE_FONTS,
   SITE_HEAD_BACKGROUNDS,
   SITE_HEIGHT_MAX,
   SITE_HEIGHT_MIN,
   SITE_ICONS,
   SITE_LIMITS,
+  SITE_MESSAGE_MAX,
   SITE_MODES,
+  SITE_OFF_REASON_MAX,
+  SITE_PHOTO_SHAPES,
   SITE_PHOTOS_MAX,
+  SITE_RESOLUTION_MAX,
   SITE_RADII,
   SITE_STYLES,
-  SITE_WIDTHS,
+  SITE_WIDTH_MAX,
+  SITE_WIDTH_MIN,
   siteSnapshotProblems,
 } from '@buhuchet/domain';
 import { z } from 'zod';
-import { Uuid } from './common';
+import { IsoDate, Uuid } from './common';
+
+const IsoDateNullable = IsoDate.nullable();
 
 /** Номер блока и кнопки — короткая строка из букв, цифр, «_» и «-» (прототип `siteNewId`). */
 const SiteId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
@@ -57,7 +65,8 @@ export type SiteTheme = z.infer<typeof SiteTheme>;
 const layout = {
   id: SiteId,
   hide: z.boolean(),
-  w: z.union(SITE_WIDTHS.map((w) => z.literal(w))),
+  /** Ширина в колонках из 12: списком или ручкой — любая от 3 до 12 (ТЗ П3). */
+  w: z.number().int().min(SITE_WIDTH_MIN).max(SITE_WIDTH_MAX),
   h: z.union([z.literal(0), z.number().int().min(SITE_HEIGHT_MIN).max(SITE_HEIGHT_MAX)]),
   bg: z.enum(SITE_BACKGROUNDS),
   an: z.union([z.literal(''), z.enum(SITE_ANIMATIONS)]),
@@ -217,3 +226,227 @@ export type SiteSnapshot = z.infer<typeof SiteSnapshot>;
 
 /** Все виды блоков — для проверки, что схема знает каждый вид прототипа. */
 export const SITE_SNAPSHOT_BLOCK_KINDS: readonly string[] = SITE_BLOCK_KINDS;
+
+/* ═════════════ API сайта организации (этап 1 плана стенда) ═════════════ */
+
+const Moment = z.string();
+
+/** «Основное», которое сайт берёт сам: название, адрес страницы, телефон, почта, адрес, логотип. */
+export const SiteOrgInfo = z.object({
+  name: z.string(),
+  slug: z.string(),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+  address: z.string().nullable(),
+  head: z.string().nullable(),
+  /** Метка версии логотипа (для адреса картинки); нет логотипа — null. */
+  logo: z.string().nullable(),
+  /** Включена «Страница контрагента по ссылке» — блок «Кабинет клиента» виден. */
+  cppage: z.boolean(),
+});
+export type SiteOrgInfo = z.infer<typeof SiteOrgInfo>;
+
+export const SitePhoto = z.object({
+  id: Uuid,
+  shape: z.enum(SITE_PHOTO_SHAPES),
+  width: z.number().int(),
+  height: z.number().int(),
+});
+export type SitePhoto = z.infer<typeof SitePhoto>;
+
+export const SiteTemplate = z.object({
+  code: z.string(),
+  name: z.string(),
+  description: z.string(),
+  style: z.string(),
+  theme: z.record(z.string(), z.unknown()),
+  blocks: z.array(z.unknown()),
+});
+export type SiteTemplate = z.infer<typeof SiteTemplate>;
+
+/** Действующий сотрудник для «Добавить из сотрудников»: только имя, должность и метка фото профиля. */
+export const SiteTeamMember = z.object({
+  id: Uuid,
+  name: z.string(),
+  role: z.string(),
+  photo: z.string().nullable(),
+});
+export type SiteTeamMember = z.infer<typeof SiteTeamMember>;
+
+export const SiteVersionItem = z.object({
+  id: Uuid,
+  publishedAt: Moment,
+  by: z.string().nullable(),
+  /** Шаблон и сколько видимых блоков — строка «Истории». */
+  tpl: z.string(),
+  blocks: z.number().int(),
+});
+export type SiteVersionItem = z.infer<typeof SiteVersionItem>;
+
+/**
+ * Видно ли сайт посетителю (прототип `siteState`): не опубликован, снят, скрыт (организация заблокирована или
+ * подписка не оплачена больше 30 дней), виден без форм (первые 30 дней неоплаты или «Написать нам» выключен
+ * администратором), виден.
+ */
+export const SITE_VISIBILITY = ['nopub', 'off', 'hidden', 'noforms', 'ok'] as const;
+export type SiteVisibility = (typeof SITE_VISIBILITY)[number];
+
+export const SiteState = z.object({
+  /** Черновик (форма — `SiteSnapshot`; сервер отдаёт как хранит). */
+  draft: z.record(z.string(), z.unknown()),
+  published: z.record(z.string(), z.unknown()).nullable(),
+  publishedAt: Moment.nullable(),
+  searchOn: z.boolean(),
+  rulesOk: z.boolean(),
+  offReason: z.string().nullable(),
+  offAt: Moment.nullable(),
+  reviewAt: Moment.nullable(),
+  writesOff: z.boolean(),
+  recipients: z.array(Uuid).nullable(),
+  /** Кто сейчас правит: чужая свежая блокировка — только просмотр. */
+  lockedBy: z.string().nullable(),
+  version: z.number().int(),
+  /** Первый вход во вкладку — открыть окно выбора шаблона. */
+  first: z.boolean(),
+  visibility: z.enum(SITE_VISIBILITY),
+  /** До какого дня виден без форм при неоплате (прототип `till`). */
+  till: IsoDateNullable,
+  versions: z.array(SiteVersionItem),
+  photos: z.array(SitePhoto),
+  /** Ролики, у которых обложка уже взята. */
+  covers: z.array(z.string()),
+  templates: z.array(SiteTemplate),
+  team: z.array(SiteTeamMember),
+  org: SiteOrgInfo,
+});
+export type SiteState = z.infer<typeof SiteState>;
+
+export const SiteVersionBody = z.object({ version: z.number().int().nonnegative() });
+export const SiteDraftBody = z.object({
+  version: z.number().int().nonnegative(),
+  draft: SiteSnapshot,
+});
+export const SitePublishBody = z.object({
+  version: z.number().int().nonnegative(),
+  /** Галочка «Согласен с «Правилами размещения»» — нужна перед первой публикацией. */
+  rules: z.boolean().optional(),
+});
+export const SiteSettingsBody = z.object({
+  version: z.number().int().nonnegative(),
+  searchOn: z.boolean(),
+  /** Кому приходят обращения (этап 2): null — всем с правом «Обращения с сайта». */
+  recipients: z.array(Uuid).max(200).nullable(),
+});
+/** Ответ сохранения: новая версия строки сайта. */
+export const SiteSaved = z.object({
+  version: z.number().int(),
+  /** После сохранения черновика — ролики, у которых обложка уже взята. */
+  covers: z.array(z.string()).optional(),
+});
+export const SitePhotoQuery = z.object({
+  shape: z.enum(SITE_PHOTO_SHAPES),
+});
+
+/* ═════════════ Сайт без входа (П2, П7) ═════════════ */
+
+/** Опубликованная копия для посетителя: у карточек «Команды» нет номера сотрудника, есть «фото профиля есть». */
+export const SitePublicPage = z.object({
+  org: SiteOrgInfo.omit({ head: true }),
+  snap: z.record(z.string(), z.unknown()),
+  /** Первые 30 дней неоплаты или выключено администратором — «Написать нам» и «Кабинет клиента» скрыты. */
+  formsOff: z.boolean(),
+  searchOn: z.boolean(),
+  publishedAt: Moment,
+  covers: z.array(z.string()),
+  /** Форма каждого фото опубликованной копии: «О компании» показывает фото в его форме. */
+  shapes: z.record(z.string(), z.enum(SITE_PHOTO_SHAPES)),
+});
+export type SitePublicPage = z.infer<typeof SitePublicPage>;
+
+export const SiteComplaintBody = z.object({
+  reason: z.enum(SITE_COMPLAINT_REASONS),
+  text: z.string().trim().max(SITE_MESSAGE_MAX),
+  /** Поле-ловушка: человек его не видит и не заполняет. */
+  website: z.string().max(200).optional(),
+});
+
+/* ═════════════ Админка → «Сайты организаций» ═════════════ */
+
+export const AdminSiteItem = z.object({
+  orgId: Uuid,
+  name: z.string(),
+  slug: z.string(),
+  orgStatus: z.string(),
+  publishedAt: Moment.nullable(),
+  offReason: z.string().nullable(),
+  offAt: Moment.nullable(),
+  reviewAt: Moment.nullable(),
+  writesOff: z.boolean(),
+  siteOn: z.boolean(),
+  paidUntil: z.string().nullable(),
+  isDemo: z.boolean(),
+  views30: z.number().int(),
+  complaints: z.number().int(),
+  complaintsNew: z.number().int(),
+  appeals30: z.number().int(),
+});
+export type AdminSiteItem = z.infer<typeof AdminSiteItem>;
+
+export const AdminSiteComplaint = z.object({
+  id: Uuid,
+  orgId: Uuid,
+  orgName: z.string(),
+  slug: z.string(),
+  reason: z.string(),
+  body: z.string(),
+  status: z.string(),
+  resolution: z.string().nullable(),
+  createdAt: Moment,
+  handledAt: Moment.nullable(),
+});
+export type AdminSiteComplaint = z.infer<typeof AdminSiteComplaint>;
+
+export const AdminSites = z.object({
+  sites: z.array(AdminSiteItem),
+  complaints: z.array(AdminSiteComplaint),
+  templates: z.array(
+    SiteTemplate.extend({ active: z.boolean(), sort: z.number().int(), version: z.number().int() }),
+  ),
+});
+export type AdminSites = z.infer<typeof AdminSites>;
+
+export const AdminSiteOffBody = z.object({
+  /** Причина снятия; null — «Разрешить публикацию». */
+  reason: z.string().trim().min(1).max(SITE_OFF_REASON_MAX).nullable(),
+});
+export const AdminSiteComplaintDoneBody = z.object({
+  resolution: z.string().trim().min(1).max(SITE_RESOLUTION_MAX),
+});
+export const AdminSiteTemplateBody = z.object({
+  code: z.string().regex(/^[a-z0-9-]{1,40}$/),
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(200),
+  style: z.enum(SITE_STYLES),
+  theme: SiteTheme,
+  blocks: z
+    .array(
+      z.union([
+        z.enum(SITE_BLOCK_KINDS),
+        z
+          .object({
+            k: z.enum(SITE_BLOCK_KINDS),
+            w: z.number().int().min(SITE_WIDTH_MIN).max(SITE_WIDTH_MAX).optional(),
+            bg: z.enum(SITE_BACKGROUNDS).optional(),
+            h: z.number().int().min(0).max(SITE_HEIGHT_MAX).optional(),
+          })
+          .strict(),
+      ]),
+    )
+    .min(2)
+    .max(SITE_LIMITS.blocks),
+  active: z.boolean(),
+  sort: z.number().int().min(0).max(1000),
+  /** Версия правимого шаблона; новый — null. */
+  version: z.number().int().nonnegative().nullable(),
+});
+export type AdminSiteTemplateBody = z.infer<typeof AdminSiteTemplateBody>;

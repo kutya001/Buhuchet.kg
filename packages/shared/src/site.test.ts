@@ -133,8 +133,12 @@ describe('Сайт организации: схема снимка страни�
     expect(
       errors(withBlock(snap, 'about', { w: 6, h: 360, bg: 'grad', an: 'zoom', ic: 'star' })),
     ).toEqual([]);
+    // Ручкой — любая ширина от 3 до 12 колонок (ТЗ П3: «7 и 5 колонок»).
+    expect(errors(withBlock(snap, 'about', { w: 7 }))).toEqual([]);
     for (const patch of [
-      { w: 5 },
+      { w: 2 },
+      { w: 13 },
+      { w: 6.5 },
       { h: 50 },
       { h: 1000 },
       { bg: 'red' },

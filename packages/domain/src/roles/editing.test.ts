@@ -62,6 +62,13 @@ const owner = { isOwner: true, roleId: 'owner', subject: ownerSubject };
 const hr = { isOwner: false, roleId: 'hr', subject: hrSubject };
 const accRole = { id: 'acc', isOwner: false };
 
+/**
+ * «Управлять сайтом организации» выдаёт только владелец (п. О-207): где прототип отвечает «больше своих прав
+ * не выдают» (у редактора права нет), продукт — «Это право выдаёт только владелец»; галочка закрыта в обоих.
+ */
+const siteEditGranted = (permission: PermissionId, lock: string | null) =>
+  permission === 'siteEdit' && lock === 'not_own' ? 'owner_granted' : lock;
+
 describe('roleFormLock — как roleLock прототипа', () => {
   const roles = fixture.roles as Record<string, { isOwner: boolean; permissions: PermissionId[] }>;
   const editors = new Map(fixture.editors.map((e) => [e.employee, e]));
@@ -98,7 +105,10 @@ describe('roleFormLock — как roleLock прототипа', () => {
         roleId,
         permission,
         selected,
-        lock: message ? (LOCK_BY_MESSAGE.get(message) ?? message) : null,
+        lock: siteEditGranted(
+          permission,
+          message ? (LOCK_BY_MESSAGE.get(message) ?? message) : null,
+        ),
       });
     }
   });
@@ -172,6 +182,12 @@ describe('roleChangeProblem — сохранение роли на сервер�
       permission: 'dmLinks',
     });
     expect(change(owner, accRole, set(), set('dmView', 'dmLinks'))).toBeNull();
+    // «Управлять сайтом организации» — тоже (ТЗ сайт П6 «остальным его даёт владелец»; п. О-207).
+    expect(change(hr, accRole, set(), set('siteEdit'))).toEqual({
+      lock: 'owner_granted',
+      permission: 'siteEdit',
+    });
+    expect(change(owner, accRole, set(), set('siteEdit'))).toBeNull();
   });
 
   it('роль с правами, которые выдаёт только владелец, меняет только владелец — целиком', () => {

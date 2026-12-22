@@ -35,6 +35,7 @@ import { dictsModule } from './modules/dicts';
 import { filesModule } from './modules/files';
 import { LOGO_PATH } from './modules/org/logo';
 import { reportsModule } from './modules/reports';
+import { SITE_PHOTO_UPLOAD_PATH, siteModule } from './modules/site';
 import {
   ADMIN_REQUEST_SHOT_UPLOAD_PATH,
   REQUEST_SHOT_UPLOAD_PATH,
@@ -70,6 +71,8 @@ const OWN_BODY_LIMIT_PATHS: ReadonlySet<string> = new Set([
   CAST_IMAGE_UPLOAD_PATH,
   REQUEST_SHOT_UPLOAD_PATH,
   ADMIN_REQUEST_SHOT_UPLOAD_PATH,
+  // Фото сайта организации (доработки 20.12.2026, сайт П4): готовое фото после обрезки — до 4 МБ.
+  SITE_PHOTO_UPLOAD_PATH,
 ]);
 
 /** Приложение API. Монтируется по пути /api (Next.js catch-all или отдельный сервер). */
@@ -127,6 +130,7 @@ export function createApp(deps: ApiDeps) {
     .route('/', reportsModule(deps))
     .route('/', tasksModule(deps))
     .route('/', orgModule(deps))
+    .route('/', siteModule(deps))
     .route('/', onboardingModule(deps))
     .route('/', kbModule(deps))
     .route('/', newsModule(deps))

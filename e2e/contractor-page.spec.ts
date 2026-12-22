@@ -303,6 +303,15 @@ const BAKAI = 'БНК-02';
 const bishkek = (shift = 0) =>
   new Date(Date.now() + 6 * 3600_000 + shift * 86_400_000).toISOString().slice(0, 10);
 
+/**
+ * Непрошедший срок в этом году («Отчёты» показывают год срока): 21 декабря, а после него — сегодня.
+ * Жёсткое «21 декабря» с 22-го делало отчёт просроченным (docs/typical-mistakes.md № 165).
+ */
+const yearEndDue = () => {
+  const day = `${bishkek().slice(0, 4)}-12-21`;
+  return bishkek() > day ? bishkek() : day;
+};
+
 /** Своя организация теста: функции страницы, счёт организации и кошелёк владельца. */
 async function pageOrg(api: APIRequestContext, baseURL: string | undefined) {
   const origin = new URL(baseURL!).origin;
@@ -621,8 +630,7 @@ test.describe('Этап 2: страница контрагента по ссыл
     const o = await pageOrg(request, baseURL);
     const name = 'ОсОО «Строка состояния»';
     const cp = await pageOf(request, o, name, 'org');
-    const year = bishkek().slice(0, 4);
-    // НДС за прошлый месяц: сдать — в декабре, уплатить — до 25-го этого месяца; денег нет.
+    // НДС за прошлый месяц: срок ещё не прошёл, денег на уплату нет.
     const prev = new Date(`${bishkek()}T00:00:00Z`);
     prev.setUTCDate(1);
     prev.setUTCMonth(prev.getUTCMonth() - 1);
@@ -630,7 +638,7 @@ test.describe('Этап 2: страница контрагента по ссыл
       contractorId: cp.id,
       reportTypeCode: 'nds',
       month: prev.toISOString().slice(0, 10),
-      due: `${year}-12-21`,
+      due: yearEndDue(),
     });
     const amount = await request.post(`/api/reports/${nds}/amount`, {
       headers: { origin: o.origin },
@@ -1054,7 +1062,7 @@ test.describe('Доработки 14.11, блок 6: страница контр
       contractorId: cp.id,
       reportTypeCode: 'nds',
       month: prev.toISOString().slice(0, 10),
-      due: `${bishkek().slice(0, 4)}-12-21`,
+      due: yearEndDue(),
     });
     const amount = await request.post(`/api/reports/${nds}/amount`, {
       headers: { origin: o.origin },

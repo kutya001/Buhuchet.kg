@@ -47,6 +47,26 @@ describe('карточка организации: «История»', () => {
     ).toBe('Подписка изменена: Вид: Месяц → Квартал; Пакет: 10 → 20. Причина: Оплата наличными');
   });
 
+  it('события сайта — словами «Истории сайта», причина жалобы — словами окна «Пожаловаться»', () => {
+    const pub = (to: string, reason: string | null = null) =>
+      orgHistoryText(
+        t,
+        entry({ action: 'site_publish', changes: [{ field: 'site', to }], reason }),
+      );
+    expect(pub('first', 'buhuchet.kg/org-a')).toBe(
+      'Сайт организации опубликован: buhuchet.kg/org-a',
+    );
+    expect(pub('update')).toBe(t('site.ed.hist.e.pub'));
+    expect(orgHistoryText(t, entry({ action: 'site_off', reason: 'Чужие фото' }))).toBe(
+      t('site.ed.hist.e.off', { why: 'Чужие фото' }),
+    );
+    expect(orgHistoryText(t, entry({ action: 'site_on' }))).toBe(t('site.ed.hist.e.on'));
+    expect(orgHistoryText(t, entry({ action: 'site_review' }))).toBe(t('site.ed.hist.e.review'));
+    expect(orgHistoryText(t, entry({ action: 'site_complaint', reason: 'stolen' }))).toBe(
+      t('site.ed.hist.e.cmp', { why: t('site.cmp.why.stolen') }),
+    );
+  });
+
   it('создание и открытие карточки', () => {
     expect(orgHistoryText(t, entry({ action: 'create' }))).toBe(
       'Организация создана вместе с владельцем',
@@ -218,6 +238,10 @@ describe('карточка организации: «История»', () => {
     expect(orgHistoryWho(t, entry({ actor: 'Асанова А.', actorAdmin: false }))).toBe('Асанова А.');
     expect(orgHistoryWho(t, entry({}))).toBe('Администратор платформы');
     expect(orgHistoryWho(t, entry({ actorAdmin: false }))).toBe(t('status.system'));
+    // Жалоба на сайт — от посетителя (прототип `whoName('guest')`).
+    expect(orgHistoryWho(t, entry({ action: 'site_complaint', actorAdmin: false }))).toBe(
+      'Посетитель сайта',
+    );
     expect(orgHistoryItems(t, [entry({ action: 'create' })])).toEqual([
       {
         id: 'organization-1',

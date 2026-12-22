@@ -12,7 +12,7 @@ describe('defaultOrgPolicy — как TemDB.json прототипа', () => {
         .filter(([, on]) => on)
         .map(([f]) => f),
     ).toEqual(['tasks', 'calendar', 'telegram', 'files']);
-    expect(Object.keys(p.features)).toHaveLength(11);
+    expect(Object.keys(p.features)).toHaveLength(12);
   });
 
   it('напоминания за 7 и 3 дня, сводка в 09:00, подтверждения и «Сдан» после оплаты включены', () => {

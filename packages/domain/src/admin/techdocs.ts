@@ -195,7 +195,8 @@ const BIZ_INFO: Readonly<
   dm: ['nav.dm', 'nav.desc.dm_org', 4],
   staff: ['nav.staff', 'nav.desc.staff', 3],
   dicts: ['nav.dicts', 'nav.desc.dicts', 2],
-  org: ['nav.org', 'nav.desc.org', 3],
+  // «Основное», «Учётная политика», «Настройки», «Сайт» (доработки 20.12.2026, сайт П3).
+  org: ['nav.org', 'nav.desc.org', 4],
   kb: ['kb.title', 'nav.desc.kb', 7],
 };
 
@@ -203,7 +204,8 @@ const ADM_INFO: Readonly<
   Record<(typeof ADMIN_MENU_MODULES)[number], [UiTextKey, UiTextKey, number]>
 > = {
   accounts: ['nav.accounts', 'nav.desc.accounts', 0],
-  orgs: ['nav.organizations', 'nav.desc.orgs', 4],
+  // «Организации», «Активность», «Заявки», «Сайты организаций» (сайт П7), «Подписки».
+  orgs: ['nav.organizations', 'nav.desc.orgs', 5],
   reqs: ['nav.reqs', 'nav.desc.reqs', 5],
   afiles: ['nav.afiles', 'nav.desc.afiles', 3],
   // «Вывод», «Шаблоны», «API Токены», «Ссылки» (дашборды, этап 2), «Журнал запросов», «Консоль».

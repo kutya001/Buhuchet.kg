@@ -109,7 +109,7 @@ export {
 } from './toast';
 export { useSwipeDown, type SwipeDownOptions } from './use-swipe-down';
 export { PHONE_QUERY, useMediaQuery, useMounted } from './use-media';
-export { centerSquare, cropSquareJpeg } from './image-crop';
+export { centerSquare, cropShapeJpeg, cropSquareJpeg, shapeCrop } from './image-crop';
 export { canMaximize, type MaxPrefs, type WindowKind } from './window-stack';
 export type { ShellCount, ShellLink, ShellLinkProps, ShellModule, ShellTab } from './shell/types';
 export {

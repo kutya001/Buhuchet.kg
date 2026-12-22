@@ -100,6 +100,7 @@ export const ORG_TEXTS = {
   'org.feature.projects': { ru: 'Проекты контрагентов', section: S },
   'org.feature.indicators': { ru: 'Показатели контрагентов', section: S },
   'org.feature.cppage': { ru: 'Страница контрагента по ссылке', section: S },
+  'org.feature.site': { ru: 'Сайт организации', section: S },
   'org.feature.tasks.hint': { ru: 'Поручения сотрудникам и контроль их выполнения', section: S },
   'org.feature.calendar.hint': { ru: 'Вкладка «Календарь» в модуле отчётов', section: S },
   'org.feature.fee.hint': { ru: 'Журнал тарифов, начисления, должники', section: S },
@@ -130,6 +131,10 @@ export const ORG_TEXTS = {
   },
   'org.feature.cppage.hint': {
     ru: 'Контрагент по ссылке и коду из 6 цифр смотрит свои отчёты, показатели и оплату за обслуживание',
+    section: S,
+  },
+  'org.feature.site.hint': {
+    ru: 'Свой сайт www.buhuchet.kg/<адрес> с конструктором и обращения посетителей во вкладке «Обращения с сайта»',
     section: S,
   },
   'org.feature.tasks.benefit': {
@@ -174,6 +179,10 @@ export const ORG_TEXTS = {
   },
   'org.feature.cppage.benefit': {
     ru: 'Контрагент сам смотрит свои отчёты и сроки, показатели и оплату за обслуживание по ссылке с кодом — без входа в программу.',
+    section: S,
+  },
+  'org.feature.site.benefit': {
+    ru: 'Свой сайт www.buhuchet.kg/<адрес> с конструктором и обращения посетителей во вкладке «Обращения с сайта»',
     section: S,
   },
   'org.feature.needs': { ru: 'требует «{name}»', section: S },

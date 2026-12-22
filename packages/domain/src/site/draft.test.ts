@@ -8,6 +8,23 @@ const seq = () => {
 };
 
 describe('Сайт организации: новый черновик по шаблону (прототип siteSnapNew)', () => {
+  it('тема шаблона без значений (шаблонов в базе нет) — тема по умолчанию, как рисует прототип', () => {
+    const empty = siteSnapNew({ id: 'std', theme: {}, blocks: ['head', 'foot'] }, org, seq());
+    expect(empty.theme).toEqual({
+      accent: '#2563eb',
+      mode: 'white',
+      font: 'inter',
+      radius: 'm',
+      anim: 'up',
+    });
+    const own = siteSnapNew(
+      { id: 'card', theme: { accent: '#0f766e', radius: 'l' }, blocks: [] },
+      org,
+      seq(),
+    );
+    expect(own.theme).toMatchObject({ accent: '#0f766e', radius: 'l', mode: 'white' });
+  });
+
   it('блоки шаблона с шириной и фоном, шапка и подвал на весь ряд, неизвестный код пропущен', () => {
     const snap = siteSnapNew(
       {
@@ -18,6 +35,7 @@ describe('Сайт организации: новый черновик по ша
           'hero',
           { k: 'contacts', w: 6, bg: 'soft' },
           { k: 'write', w: 5 },
+          { k: 'cab', w: 1 },
           'nope',
           { k: 'foot', w: 6 },
         ],
@@ -29,7 +47,9 @@ describe('Сайт организации: новый черновик по ша
       ['head', 12, ''],
       ['hero', 12, ''],
       ['contacts', 6, 'soft'],
-      ['write', 12, ''],
+      // Ширина — любая от 3 до 12 колонок (ТЗ П3: «7 и 5 колонок»), меньше 3 — 3.
+      ['write', 5, ''],
+      ['cab', 3, ''],
       ['foot', 12, ''],
     ]);
     expect(snap.btns.map((b) => [b.k, b.org, b.head])).toEqual([
