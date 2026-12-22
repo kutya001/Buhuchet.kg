@@ -48,7 +48,13 @@ const CHAT_OWNER = 8101;
 const CHAT_ACC = 8102;
 const CLIENT_CHAT = 8201;
 const PHONE = '+996555100201';
-const HELLO = { kind: 'lead', name: 'Айбек Сыдыков', phone: PHONE, text: 'Нужен учёт', consent: true };
+const HELLO = {
+  kind: 'lead',
+  name: 'Айбек Сыдыков',
+  phone: PHONE,
+  text: 'Нужен учёт',
+  consent: true,
+};
 
 const fail = async (res: Response) => ApiError.parse(await res.json()).error;
 
@@ -168,10 +174,19 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     draft.blocks.splice(
       -1,
       0,
-      { ...base, id: 'b-srv', k: 'services', title: 'Услуги', items: [{ name: 'Учёт', desc: '', price: '', ic: '' }] },
+      {
+        ...base,
+        id: 'b-srv',
+        k: 'services',
+        title: 'Услуги',
+        items: [{ name: 'Учёт', desc: '', price: '', ic: '' }],
+      },
       { ...base, id: 'b-wr', k: 'write', title: 'Написать нам', text: '', lead: true, q: true },
     );
-    const saved = await call('PUT', '/api/org/site/draft', owner, { version: first.version, draft });
+    const saved = await call('PUT', '/api/org/site/draft', owner, {
+      version: first.version,
+      draft,
+    });
     expect(saved.status, await saved.clone().text()).toBe(200);
     const s = await siteState();
     const pub = await call('POST', '/api/org/site/publish', owner, {
@@ -209,7 +224,12 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     expect(res.status, await res.clone().text()).toBe(200);
     const [a, ...rest] = await list();
     expect(rest).toHaveLength(0);
-    expect(a).toMatchObject({ kind: 'lead', name: 'Айбек Сыдыков', firm: 'ИП Сыдыков', status: 'new' });
+    expect(a).toMatchObject({
+      kind: 'lead',
+      name: 'Айбек Сыдыков',
+      firm: 'ИП Сыдыков',
+      status: 'new',
+    });
     const full = await card(a!.id);
     expect(full.tg).toBe('@aibek_s');
     expect(full.telegram).toBe('aibek_s');
@@ -300,7 +320,8 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     expect(await list(ownerB)).toEqual([]);
     expect((await call('GET', `/api/site-appeals/${a!.id}`, ownerB)).status).toBe(404);
     expect(
-      (await call('POST', `/api/site-appeals/${a!.id}/take`, ownerB, { version: a!.version })).status,
+      (await call('POST', `/api/site-appeals/${a!.id}/take`, ownerB, { version: a!.version }))
+        .status,
     ).toBe(404);
     await db()
       .update(orgSettings)
@@ -404,7 +425,9 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
       siteAppealId: a!.id,
     });
     expect((await card(a!.id)).created?.id).toBe(cp.id);
-    await db().delete(contractors).where(inArray(contractors.id, [second.id]));
+    await db()
+      .delete(contractors)
+      .where(inArray(contractors.id, [second.id]));
   });
 
   it('«Написать бухгалтеру»: одно обращение «От клиента», ответственному — Telegram без текста, ответ — на странице и в Telegram', async () => {
@@ -420,15 +443,13 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     expect(JSON.stringify(toAcc)).toContain('новое сообщение');
     expect(JSON.stringify(toAcc)).not.toContain('НДС');
 
-    await db()
-      .insert(schema.contractorTelegramLinks)
-      .values({
-        orgId: f.a.orgId,
-        contractorId: cpAcc.id,
-        chatId: CLIENT_CHAT,
-        name: 'Клиент',
-        status: 'on',
-      });
+    await db().insert(schema.contractorTelegramLinks).values({
+      orgId: f.a.orgId,
+      contractorId: cpAcc.id,
+      chatId: CLIENT_CHAT,
+      name: 'Клиент',
+      status: 'on',
+    });
     tg.sent.length = 0;
     const res = await act(a!.id, 'reply', { text: 'Сдадим завтра' }, acc);
     expect(res.status, await res.clone().text()).toBe(200);

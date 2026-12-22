@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 253; с повышенными правами (SECURITY DEFINER): 227, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 108 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 155 (их проверяют тесты методов API, которые функцию используют).
+Функций: 253; с повышенными правами (SECURITY DEFINER): 227, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 108 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 153 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -213,12 +213,12 @@
 | `app.org_slug_history_keep` | site | 0208_site_stage2 | definer | нет — триггер смены адреса организации: держит прежний адрес 90 дней | нет |
 | `app.site_appeal_add` | site | 0208_site_stage2 | definer | да | нет |
 | `app.site_appeal_repeat_mark` | site | 0208_site_stage2 | definer | да | нет |
-| `app.site_appeal_repeat_orgs` | site | 0208_site_stage2 | definer | да | нет |
-| `app.site_cleanup` | site | 0208_site_stage2 | definer | да | нет |
+| `app.site_appeal_repeat_orgs` | site | 0208_site_stage2 | definer | да | `packages/api/src/jobs/texts-on-demand.test.ts` |
+| `app.site_cleanup` | site | 0208_site_stage2 | definer | да | `packages/db/src/package-2012.test.ts`, `packages/db/src/site/appeals.test.ts` |
 | `app.site_complaint_add` | site | 0207_site_stage1 | definer | нет — жалоба посетителя без входа: только на видимый сайт, предел по адресу | `packages/db/src/site/site-functions.test.ts` |
 | `app.site_map` | site | 0207_site_stage1 | definer | нет — карта сайта для поисковиков: адреса видимых сайтов с «Показывать в поиске» | `packages/db/src/site/site-functions.test.ts` |
 | `app.site_moved` | site | 0208_site_stage2 | definer | нет — прежний адрес сайта без входа: только пока действует и сайт виден | нет |
-| `app.site_public` | site | 0207_site_stage1 | definer | нет — сайт организации без входа: только опубликованный и видимый | `packages/db/src/site/site-functions.test.ts` |
+| `app.site_public` | site | 0208_site_stage2 | definer | нет — сайт организации без входа: только опубликованный и видимый | `packages/db/src/site/site-functions.test.ts` |
 | `app.site_review_notice` | site | 0207_site_stage1 | definer | да | `packages/db/src/site/site-functions.test.ts` |
 | `app.site_spam_phone` | site | 0208_site_stage2 | definer | да | нет |
 | `app.site_view_add` | site | 0208_site_stage2 | definer | нет — просмотр сайта без входа: только видимый сайт, предел по адресу | нет |

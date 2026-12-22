@@ -825,6 +825,22 @@ a.st-addr:hover span {
 .st-cell.st-z {
   border-color: transparent;
 }
+/* Свой цветной фон блока в ряду главнее фона ячейки и стиля: текст на нём белый (в прототипе фон терялся — белое
+   по белому). */
+/* ОТКЛОНЕНИЕ: docs/deviations.md#О-223 */
+.st .st-cell.st-bg-accent {
+  background: var(--sa) !important;
+}
+.st .st-cell.st-bg-grad {
+  background: linear-gradient(
+    135deg,
+    var(--sa),
+    color-mix(in srgb, var(--sa) 45%, #1e1b4b)
+  ) !important;
+}
+.st .st-cell.st-bg-dark {
+  background: #0f172a !important;
+}
 .st-cell .st-h2 {
   font-size: 22px;
 }

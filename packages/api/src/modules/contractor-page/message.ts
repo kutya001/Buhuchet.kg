@@ -24,12 +24,7 @@ import {
   SITE_CP_MESSAGES_SHOWN,
   SITE_MESSAGES,
 } from '@buhuchet/domain';
-import {
-  ApiError,
-  PageMessageBody,
-  PublicPageParams,
-  type PageMessages,
-} from '@buhuchet/shared';
+import { ApiError, PageMessageBody, PublicPageParams, type PageMessages } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
