@@ -13,6 +13,7 @@ import {
   leftInSection,
   newDraft,
   prorationText,
+  siteDraft,
   updatePatchOf,
   type ContractorDraft,
   type CreateExtras,
@@ -38,6 +39,29 @@ const blank = (kind: ContractorDraft['kind'] = 'regular') =>
     responsibleId: 'emp-1',
     phoneCc: 'KG',
   });
+
+describe('«Создать контрагента» из обращения с сайта (доработки 20.12.2026, сайт П8)', () => {
+  it('название, телефон, контактное лицо и заметка — из обращения, остальное — как у нового', () => {
+    const base = blank();
+    const site = {
+      appealId: 'a',
+      name: 'ОсОО «Ала-Тоо»',
+      phone: '+996555778800',
+      contact: 'Тимур',
+      note: 'Обращение с сайта',
+    };
+    const d = siteDraft(base, site, codes);
+    expect(d).toEqual({
+      ...base,
+      name: 'ОсОО «Ала-Тоо»',
+      phone: { cc: 'KG', local: '555778800' },
+      contact: 'Тимур',
+      note: 'Обращение с сайта',
+    });
+    // Без телефона — пустое поле с кодом страны по умолчанию.
+    expect(siteDraft(base, { ...site, phone: null }, codes).phone).toEqual(base.phone);
+  });
+});
 
 const filled = (kind: ContractorDraft['kind'] = 'regular'): ContractorDraft => ({
   ...blank(kind),

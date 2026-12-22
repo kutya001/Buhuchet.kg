@@ -483,6 +483,8 @@ export const GRID_KEYS = [
   'cps.mine',
   'cps.debtors',
   'cps.reports',
+  // «Обращения с сайта» (доработки 20.12.2026, сайт П8).
+  'cps.appeals',
   // «Отчеты для сдачи»: у каждой вкладки свой вид, как `'rep-'+tab` в прототипе.
   'reports.week',
   'reports.overdue',

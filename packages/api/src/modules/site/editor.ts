@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
 import { orgFileKey } from '@buhuchet/adapters';
 import {
+  siteAppealStaff,
   getOrgProfile,
   getOrgSite,
   insertOrgSite,
@@ -18,6 +19,7 @@ import {
   withOrgContext,
   writeHistory,
   type OrgContext,
+  type Tx,
 } from '@buhuchet/db';
 import {
   formatText,
@@ -33,12 +35,14 @@ import {
 import {
   SiteDraftBody,
   SitePublishBody,
+  SiteHistory,
   SiteSaved,
   SiteSettingsBody,
   SiteSnapshot,
   SiteState,
   SiteVersionBody,
   Uuid,
+  type SiteHistoryEvent,
 } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
@@ -331,6 +335,20 @@ export const siteSettingsRoute = createRoute({
   responses: { ...savedResponse, ...auth, ...versionedSaveResponses },
 });
 
+/**
+ * «Кому приходят обращения» (П8): только сотрудники с правом «Работать с обращениями с сайта»; выбраны ровно
+ * владельцы или никто — null, «владельцам» (новый владелец тоже получит).
+ */
+async function chosenRecipients(tx: Tx, ids: readonly string[] | null): Promise<string[] | null> {
+  const chosen = [...new Set(ids ?? [])];
+  if (!chosen.length) return null;
+  const staff = await siteAppealStaff(tx);
+  if (chosen.some((id) => !staff.some((p) => p.userId === id))) siteFail(400, 'recipients_person');
+  const owners = staff.filter((p) => p.isOwner).map((p) => p.userId);
+  const onlyOwners = chosen.length === owners.length && chosen.every((id) => owners.includes(id));
+  return onlyOwners ? null : chosen;
+}
+
 /** «Настройки сайта» (прототип `siteSetDlg`): «Показывать в поиске» действует сразу, без публикации. */
 export function siteSettingsHandler(deps: ApiDeps): RouteHandler<typeof siteSettingsRoute, AppEnv> {
   return async (c) => {
@@ -340,7 +358,7 @@ export function siteSettingsHandler(deps: ApiDeps): RouteHandler<typeof siteSett
       await ensureEditable(tx, row, ctx.userId!, body.version, deps.clock.now());
       return updateOrgSite(tx, ctx.userId!, {
         searchOn: body.searchOn,
-        recipients: body.recipients,
+        recipients: await chosenRecipients(tx, body.recipients),
       });
     });
     return c.json({ version }, 200);
@@ -449,25 +467,12 @@ export function siteVersionHandler(deps: ApiDeps): RouteHandler<typeof siteVersi
   };
 }
 
-const SiteHistory = z.object({
-  events: z.array(
-    z.object({
-      at: z.string(),
-      action: z.enum(['site_publish', 'site_off', 'site_on', 'site_review', 'site_complaint']),
-      /** Причина снятия или жалобы (код), адрес сайта у первой публикации. */
-      reason: z.string().nullable(),
-      /** Кто: сотрудник; null — администратор платформы, у жалобы — посетитель сайта. */
-      by: z.string().nullable(),
-      first: z.boolean(),
-    }),
-  ),
-});
-
 export const siteHistoryRoute = createRoute({
   method: 'get',
   path: '/org/site/history',
   tags: ['site'],
-  summary: '«История сайта»: события (опубликован, снят, разрешён, отправлен на проверку, жалоба)',
+  summary:
+    '«История сайта»: события (опубликован, снят, разрешён, проверка, жалоба, «Написать нам», смена адреса)',
   middleware: [requirePermission('siteEdit')] as const,
   responses: {
     200: {
@@ -485,11 +490,11 @@ export function siteHistoryHandler(deps: ApiDeps): RouteHandler<typeof siteHisto
       {
         events: rows.map((e) => ({
           at: e.at.toISOString(),
-          action: e.action as
-            'site_publish' | 'site_off' | 'site_on' | 'site_review' | 'site_complaint',
+          action: e.action as SiteHistoryEvent['action'],
           reason: e.reason,
           by: e.by,
           first: e.action === 'site_publish' && e.first,
+          slug: e.slug,
         })),
       },
       200,

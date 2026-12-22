@@ -1,8 +1,8 @@
-import { siteInfo } from '@buhuchet/api/web';
+import { landingDicts, siteInfo } from '@buhuchet/api/web';
 import { isValidSlug, siteDescription, type SiteSnapLike } from '@buhuchet/domain';
-import { SitePublicPage } from '@buhuchet/shared';
+import { SiteMovedInfo, SitePublicPage } from '@buhuchet/shared';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
 import { PageTexts } from '../../src/l10n/page-texts-server';
 import { getT } from '../../src/l10n/server';
@@ -23,7 +23,15 @@ const loadSite = cache(async (slug: string): Promise<SitePublicPage | null> => {
   return SitePublicPage.parse(await res.json());
 });
 
+/** Куда переехал сайт с прежнего адреса (90 дней после смены); не переезжал — null. */
+const movedTo = cache(async (slug: string): Promise<string | null> => {
+  if (!isValidSlug(slug)) return null;
+  const res = await localApi.api.site[':slug'].moved.$get({ param: { slug } });
+  return res.status === 200 ? SiteMovedInfo.parse(await res.json()).slug : null;
+});
+
 type Params = { params: Promise<{ slug: string }> };
+type Search = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 /**
  * Заголовок, описание и превью для поиска и мессенджеров (окно «Настройки сайта»): свои или название
@@ -74,15 +82,24 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * Сайт организации по адресу buhuchet.kg/<адрес> (доработки 20.12.2026, сайт П1, П2): опубликованная копия
  * без входа. Черновик, снятый, выключенная функция «Сайт», заблокированная организация и подписка,
  * кончившаяся больше 30 дней назад, — «Страница не найдена» с кодом 404 (решает API, `app.site_public`).
+ * Прежний адрес 90 дней ведёт на новый с подсказкой «Адрес … сменился» (П1): `?from=` из чужой ссылки
+ * подсказку не показывает — сервер сверяет, что адрес действительно вёл сюда.
  */
-export default async function OrgSitePage({ params }: Params) {
+export default async function OrgSitePage({ params, searchParams }: Params & Search) {
   const { slug } = await params;
   const site = await loadSite(slug);
-  if (!site) notFound();
+  if (!site) {
+    const next = await movedTo(slug);
+    if (next) redirect(`/${next}?from=${encodeURIComponent(slug)}`);
+    notFound();
+  }
+  const { from } = await searchParams;
+  const moved = typeof from === 'string' && (await movedTo(from)) === slug ? from : null;
+  const { codes } = await landingDicts();
   return (
     <PageTexts page="site">
       <UiProviders initialMax={parseMaxPrefs(undefined)}>
-        <PublicSite page={site} />
+        <PublicSite page={site} codes={codes} from={moved} />
       </UiProviders>
     </PageTexts>
   );

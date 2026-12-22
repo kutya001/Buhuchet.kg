@@ -4,6 +4,7 @@ import { withOrgContext } from './context';
 import { hashPassword, verifyPassword } from '@buhuchet/adapters/password';
 import { eq, inArray } from 'drizzle-orm';
 import {
+  auditLog,
   banks,
   bikCodes,
   dictChangeRequests,
@@ -15,6 +16,8 @@ import {
   messageTemplateTexts,
   news,
   organizations,
+  orgSettings,
+  orgSites,
   passwordResetCodes,
   platformReference,
   reportTypes,
@@ -22,6 +25,9 @@ import {
   sessions,
   taskCategories,
   telegramLinks,
+  siteAppealMessages,
+  siteAppeals,
+  siteComplaints,
   telegramOutbox,
   uiTexts,
   users,
@@ -267,6 +273,47 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
       legalForm: 'osoo',
       okpo: '11112222',
     });
+  });
+
+  it('сайт-образец демо-организации (сайт П10): опубликован на шаблоне «Градиент», обращения всех видов, жалоба; повтор ничего не меняет', async () => {
+    const db = t.admin.db;
+    const [site] = await db.select().from(orgSites).where(eq(orgSites.orgId, DEMO_ORG_ID));
+    expect(site).toMatchObject({ rulesOk: true, searchOn: true, offReason: null });
+    expect(site!.published).toMatchObject({ tpl: 'grad' });
+    const blocks = (site!.published as { blocks: { k: string; hide: boolean }[] }).blocks;
+    expect(blocks.filter((b) => b.hide).map((b) => b.k)).toEqual(['map']);
+    // Картинок у демо-фото нет: ссылок на полку в снимке не остаётся.
+    expect(JSON.stringify(site!.published)).not.toMatch(/"(photo|img|logo)":"/);
+    const [settings] = await db
+      .select()
+      .from(orgSettings)
+      .where(eq(orgSettings.orgId, DEMO_ORG_ID));
+    expect((settings!.features as Record<string, boolean>).site).toBe(true);
+    const appeals = await db.select().from(siteAppeals).where(eq(siteAppeals.orgId, DEMO_ORG_ID));
+    expect(appeals.map((a) => `${a.kind} ${a.status} ${a.result ?? '-'}`).sort()).toEqual([
+      'cp work -',
+      'lead done answered',
+      'lead new -',
+      'q work -',
+    ]);
+    const messages = await db.select().from(siteAppealMessages);
+    expect(messages.map((m) => m.author).sort()).toEqual(['client', 'staff']);
+    const history = await db.select().from(auditLog).where(eq(auditLog.entity, 'site_appeal'));
+    // Каждая строка истории demoDB.json узнана: 1 + 2 + 2 + 3.
+    expect(history).toHaveLength(8);
+    expect(await db.select().from(siteComplaints)).toMatchObject([
+      { targetOrgId: DEMO_ORG_ID, reason: 'other', status: 'new' },
+    ]);
+
+    // Правки стенда наполнение не возвращает: снятая с публикации копия и закрытое обращение остаются.
+    await db.update(orgSites).set({ searchOn: false }).where(eq(orgSites.orgId, DEMO_ORG_ID));
+    await seedAll(db, { update: true, demo: true });
+    const [again] = await db.select().from(orgSites).where(eq(orgSites.orgId, DEMO_ORG_ID));
+    expect(again!.searchOn).toBe(false);
+    expect(await db.select().from(siteAppeals)).toHaveLength(4);
+    expect(await db.select().from(auditLog).where(eq(auditLog.entity, 'site_appeal'))).toHaveLength(
+      8,
+    );
   });
 
   it('демо-папки файлов из demoDB.json (прототип v214): значки и подпапки «Договоров»; повтор созданную папку не трогает, а подпапки папки, чьё название занято своей, не создаёт', async () => {

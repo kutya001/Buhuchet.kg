@@ -20,6 +20,7 @@ import { newsDraftsCountQuery } from '../news/news-data';
 import { pdictsTabCountsQuery } from '../platform-dicts/pdicts-data';
 import { projectTabCountsQuery } from '../projects/projects-data';
 import { reportTabCountsQuery } from '../reports/reports-data';
+import { appealCountsQuery } from '../site/appeals/appeals-data';
 import { staffTabCountsQuery } from '../staff/staff-data';
 import { taskTabCountsQuery } from '../tasks/tasks-data';
 
@@ -31,11 +32,13 @@ export type TabCounts = Partial<Record<MenuModuleId, Partial<Record<string, Shel
  * вкладок, и в левой панели). Счётчики есть у модулей с экранами — у «Контрагентов», «Отчетов для сдачи»,
  * «Сотрудников», «Задач», «Проектов и услуг» в «Финансовых операциях», «Проектов контрагентов», «Показателей контрагентов» («Не заполнено»), у «Запросов» «Справочников
  * платформы», черновики «Новостей» и «Видео» и новые «Заявки» в Админке; у остальных их добавят их экраны. Запрос — только для
- * модулей, доступных пользователю; пока ответа нет или запрос не удался — вкладки без чисел.
+ * модулей, доступных пользователю (`appealsOn` — видна ли вкладка «Обращения с сайта»); пока ответа нет или запрос не удался — вкладки без чисел.
  */
-export function useTabCounts(modules: readonly MenuModuleId[]): TabCounts {
+export function useTabCounts(modules: readonly MenuModuleId[], appealsOn = false): TabCounts {
   const t = useT();
   const cps = useQuery({ ...contractorTabCountsQuery, enabled: modules.includes('cps') });
+  // «Обращения с сайта» — новых обращений (прототип v212: `count: sapNew()`).
+  const appeals = useQuery({ ...appealCountsQuery, enabled: modules.includes('cps') && appealsOn });
   const reports = useQuery({ ...reportTabCountsQuery, enabled: modules.includes('reports') });
   const staff = useQuery({ ...staffTabCountsQuery, enabled: modules.includes('staff') });
   const tasks = useQuery({ ...taskTabCountsQuery, enabled: modules.includes('tasks') });
@@ -63,7 +66,14 @@ export function useTabCounts(modules: readonly MenuModuleId[]): TabCounts {
   });
   return useMemo(
     () => ({
-      ...(cps.data ? { cps: cps.data } : {}),
+      ...(cps.data || appeals.data
+        ? {
+            cps: {
+              ...cps.data,
+              ...(appeals.data?.new ? { appeals: { value: appeals.data.new } } : {}),
+            },
+          }
+        : {}),
       ...(reports.data ? { reports: reports.data } : {}),
       ...(staff.data ? { staff: staff.data } : {}),
       ...(tasks.data ? { tasks: tasks.data } : {}),
@@ -109,6 +119,7 @@ export function useTabCounts(modules: readonly MenuModuleId[]): TabCounts {
     }),
     [
       cps.data,
+      appeals.data,
       reports.data,
       staff.data,
       tasks.data,

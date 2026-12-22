@@ -126,6 +126,12 @@ describe('куда ведёт строка — как bellGo прототипа'
       kind: 'href',
       href: '/app/orgs/sites?part=sites',
     });
+    // Обращение с сайта и сообщение контрагента (сайт П8, П9) — вкладка с открытой карточкой.
+    expect(bellGoOf({ kind: 'site_appeal', id: ID }, ctx)).toEqual({
+      kind: 'href',
+      href: `/app/cps/appeals?appeal=${ID}`,
+    });
+    expect(bellGoOf({ kind: 'site_appeal', id: 'x' }, ctx)).toBeNull();
     expect(bellGoOf({ kind: 'news', id: 'v123' }, ctx)).toEqual({
       kind: 'href',
       href: '/app/kb/news?news=v123',

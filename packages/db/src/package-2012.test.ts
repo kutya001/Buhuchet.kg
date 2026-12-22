@@ -111,9 +111,10 @@ describe.skipIf(!databaseAvailable())(
             bytes: 200_000,
           }),
         );
-        await inA((tx) =>
-          tx.insert(orgSlugHistory).values({ slug: 'pkg2012-old', until: '2027-03-20' }),
-        );
+        // Прежний адрес роль приложения не пишет (миграция 0208: его держит триггер смены адреса).
+        await db.admin.db
+          .insert(orgSlugHistory)
+          .values({ orgId: a.orgId, slug: 'pkg2012-old', until: '2027-03-20' });
         for (const table of [orgSites, orgSiteVersions, orgSitePhotos, orgSlugHistory]) {
           expect(await inB((tx) => tx.select().from(table))).toEqual([]);
           expect(await inA((tx) => tx.select().from(table))).toHaveLength(1);
@@ -190,9 +191,9 @@ describe.skipIf(!databaseAvailable())(
 
       it('прежний адрес — один на всю платформу без учёта регистра', async () => {
         await expect(
-          inB((tx) =>
-            tx.insert(orgSlugHistory).values({ slug: 'PKG2012-OLD', until: '2027-03-20' }),
-          ),
+          db.admin.db
+            .insert(orgSlugHistory)
+            .values({ orgId: b.orgId, slug: 'PKG2012-OLD', until: '2027-03-20' }),
         ).rejects.toThrow(pgError('23505', 'org_slug_history_slug_key'));
       });
     });
@@ -436,8 +437,11 @@ describe.skipIf(!databaseAvailable())(
             tx.delete(siteAppealMessages).where(eq(siteAppealMessages.appealId, appeal!.id)),
           ),
         ).rejects.toThrow(pgError('42501'));
-        // Обращение удаляется вместе с перепиской (срок хранения закрытых, прототип `sapPurge`).
-        await inA((tx) => tx.delete(siteAppeals).where(eq(siteAppeals.id, appeal!.id)));
+        // Обращение удаляет только уборка (миграция 0208, `app.site_cleanup`) — вместе с перепиской.
+        await expect(
+          inA((tx) => tx.delete(siteAppeals).where(eq(siteAppeals.id, appeal!.id))),
+        ).rejects.toThrow(pgError('42501'));
+        await db.admin.db.delete(siteAppeals).where(eq(siteAppeals.id, appeal!.id));
         const left = await db.admin.db
           .select()
           .from(siteAppealMessages)

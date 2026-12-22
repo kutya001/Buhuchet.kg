@@ -147,10 +147,21 @@ test.describe('Доработки 19.12.2026, этап 1', () => {
     const start = today();
 
     await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+    // «Сегодня» окно берёт из ответа «Подбора отчётов»: пока его нет, окно открыто и считает без даты
+    // (раньше страница падала — docs/typical-mistakes.md № 168).
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/contractors/report-pick', async (route) => {
+      await held;
+      await route.continue();
+    });
     const dialog = await openRates(page, cp);
     const period = dialog.locator('[data-rates-period="pat"]');
     await expect(period).toBeVisible();
     await period.selectOption('D');
+    await expect(dialog.locator('[data-rates-result="pat"]')).toHaveText('—');
+    await expect(dialog.locator('[data-rates-ok]')).toBeDisabled();
+    release();
     const days = dialog.locator('[data-rates-days]');
     await expect(days).toHaveValue('30');
     await days.fill('90');

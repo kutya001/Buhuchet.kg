@@ -191,6 +191,13 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'all', icon: 'list', label: 'tab.cps.all' },
       { id: 'mine', icon: 'user', label: 'tab.cps.mine' },
       { id: 'debtors', icon: 'coins', label: 'tab.cps.debtors', when: feeVis },
+      // «Обращения с сайта» (доработки 20.12.2026, сайт П8; прототип v212 `sapTabOn`).
+      {
+        id: 'appeals',
+        icon: 'msg',
+        label: 'tab.cps.appeals',
+        when: (a) => (a.feature('site') || a.feature('cppage')) && a.can('siteAppeals'),
+      },
     ],
     add: [
       {

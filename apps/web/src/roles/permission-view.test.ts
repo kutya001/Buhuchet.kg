@@ -143,7 +143,8 @@ describe('«Выбрать все» и «Снять все» в группе', (
     const next = toggleGroup(catalog, 'cps', new Set(), lockWith(MANAGER), 'select');
     expect(next.has('cpView')).toBe(true);
     expect(next.has('archiveRest')).toBe(false);
-    expect(next.size).toBe(10);
+    expect(next.has('siteAppeals')).toBe(false);
+    expect(next.size).toBe(9);
     // Из «Моей организации» выдаётся только «Управлять сайтом организации» (прототип v212).
     expect([...toggleGroup(catalog, 'org', new Set(), lockWith(OWNER), 'select')]).toEqual([
       'siteEdit',

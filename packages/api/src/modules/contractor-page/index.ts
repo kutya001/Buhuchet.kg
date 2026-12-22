@@ -27,6 +27,7 @@ import {
   publicPageTourHandler,
   publicPageTourRoute,
 } from './help';
+import { pageMessageHandler, pageMessageRoute } from './message';
 import {
   pageForgotHandler,
   pageForgotRoute,
@@ -86,6 +87,8 @@ export function contractorPageModule(deps: ApiDeps) {
       .openapi(pagePaidStartRoute, pagePaidStartHandler(deps))
       .openapi(pagePaidCompleteRoute, pagePaidCompleteHandler(deps))
       .openapi(pageForgotRoute, pageForgotHandler(deps))
+      // «Написать бухгалтеру» (доработки 20.12.2026, сайт П9).
+      .openapi(pageMessageRoute, pageMessageHandler(deps))
       // Подсказки и обучение (доработки 15.11.2026): конец обзора страницы и вкладка Админки.
       .openapi(publicPageTourRoute, publicPageTourHandler(deps))
       .openapi(adminCpHelpRoute, adminCpHelpHandler(deps))

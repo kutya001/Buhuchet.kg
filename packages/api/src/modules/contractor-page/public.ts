@@ -56,6 +56,7 @@ import { logoLink } from '../org/logo-link';
 import { notifyPageClosed } from './closed';
 import { pageDashBox, pageDashLinks } from './dash';
 import { PAGE_INN_LIMITED_TEXT, pageInnLimited } from './inn-limit';
+import { pageMessages } from './message';
 import { pageAccess } from './org-closed';
 import { contractorPageBody } from './view';
 
@@ -224,6 +225,7 @@ export function publicPageHandler(deps: ApiDeps): RouteHandler<typeof publicPage
         telegram: tg && { ...tg, full: tg.on + tg.wait >= CP_TG_MAX },
         dash,
         sent,
+        messages: sections.includes('msg') ? await pageMessages(tx, contractorId) : null,
         // Подсказки и обучение (доработки 15.11.2026): включённые облачка, вопросы и слова.
         help: cpHelpForPage(help),
       };

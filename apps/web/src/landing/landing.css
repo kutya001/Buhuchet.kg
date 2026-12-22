@@ -3257,6 +3257,35 @@
 .lp-anim .fx .f14-m {
   animation: lp-f3 1.25s cubic-bezier(0.4, 0, 0.3, 1);
 }
+/* Доработки 20.12.2026, П9: значки 15–19 (сайт, обращения, дашборды, вложенные папки, календарь). */
+.lp-fi .f15-a,
+.lp-fi .f15-b,
+.lp-fi .f16-d,
+.lp-fi .f19-d {
+  transform-origin: 50% 50%;
+}
+.lp-fi .f18-s {
+  transform-origin: 50% 100%;
+}
+.lp-fi .f19-k {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+.lp-anim .fx .f15-a {
+  animation: lp-f8 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) 0.15s backwards;
+}
+.lp-anim .fx .f15-b {
+  animation: lp-f8 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) 0.4s backwards;
+}
+.lp-anim .fx .f16-d {
+  animation: lp-f8 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) 0.5s backwards;
+}
+.lp-anim .fx .f18-s {
+  animation: lp-f10 1s cubic-bezier(0.3, 0.6, 0.3, 1);
+}
+.lp-anim .fx .f19-d {
+  animation: lp-f8 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) calc(0.15s + var(--i) * 0.18s) backwards;
+}
 @media (hover: hover) {
   .lp-fcd {
     transition:

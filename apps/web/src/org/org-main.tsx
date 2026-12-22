@@ -56,6 +56,7 @@ const FIELD_OF: Record<string, keyof OrgMainFormInput> = {
   slug_invalid: 'slug',
   slug_reserved: 'slug',
   slug_taken: 'slug',
+  slug_many: 'slug',
 };
 
 const LOGO_TYPES = new Set(['image/png', 'image/jpeg']);

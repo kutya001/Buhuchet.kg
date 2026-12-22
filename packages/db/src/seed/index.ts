@@ -6,6 +6,7 @@ import { seedPlatformAdmin, type PlatformAdminReport, type PlatformAdminSeed } f
 import { seedDmTemplates } from './datamart';
 import { seedDmDashboards } from './datamart-dashboards';
 import { seedDemoOrganization, type DemoSeedReport } from './demo';
+export { demoSiteSnapshot } from './demo-site';
 import { seedAvgWages, type AvgWagesReport } from './avg-wages';
 import { seedSiteTemplates } from './site-templates';
 import { seedUiTexts } from './l10n';

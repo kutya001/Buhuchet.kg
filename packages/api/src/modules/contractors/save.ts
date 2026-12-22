@@ -53,6 +53,7 @@ import { orgContextOf, requirePermission } from '../../middleware/access';
 import { dropObjects } from '../files/files';
 import { serverTexts } from '../l10n/texts';
 import { assignmentTexts, ownReportsEmployeeOf } from '../reports/common';
+import { linkAppealContractor } from '../site/appeals';
 import { notFound } from './card';
 import {
   checkContractor,
@@ -336,6 +337,16 @@ export function createContractorHandler(
           );
         }
         await writeContractorNotes(tx, id, office.notes);
+        if (body.siteAppealId) {
+          await linkAppealContractor(tx, {
+            appealId: body.siteAppealId,
+            contractorId: id,
+            contractorName: fields.name,
+            userId: ctx.userId!,
+            subject,
+            now: deps.clock.now(),
+          });
+        }
         const reportsCreated = plan
           ? await createNewReports(tx, id, plan, {
               today,

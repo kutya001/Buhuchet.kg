@@ -65,9 +65,15 @@ const accRole = { id: 'acc', isOwner: false };
 /**
  * «Управлять сайтом организации» выдаёт только владелец (п. О-207): где прототип отвечает «больше своих прав
  * не выдают» (у редактора права нет), продукт — «Это право выдаёт только владелец»; галочка закрыта в обоих.
+ * «Работать с обращениями с сайта» — так же (этап 2, по более строгому из ТЗ и прототипа): не владельцу
+ * закрыто и тогда, когда у него самого право есть, — прототип такую галочку открывает.
  */
-const siteEditGranted = (permission: PermissionId, lock: string | null) =>
-  permission === 'siteEdit' && lock === 'not_own' ? 'owner_granted' : lock;
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-222
+const siteGranted = (permission: PermissionId, lock: string | null, byOwner: boolean) =>
+  (permission === 'siteEdit' && lock === 'not_own') ||
+  (permission === 'siteAppeals' && !byOwner && (lock === null || lock === 'not_own'))
+    ? 'owner_granted'
+    : lock;
 
 describe('roleFormLock — как roleLock прототипа', () => {
   const roles = fixture.roles as Record<string, { isOwner: boolean; permissions: PermissionId[] }>;
@@ -105,9 +111,10 @@ describe('roleFormLock — как roleLock прототипа', () => {
         roleId,
         permission,
         selected,
-        lock: siteEditGranted(
+        lock: siteGranted(
           permission,
           message ? (LOCK_BY_MESSAGE.get(message) ?? message) : null,
+          editor.isOwner,
         ),
       });
     }

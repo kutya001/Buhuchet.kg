@@ -25,7 +25,18 @@ describe('defaultOrgPolicy — как TemDB.json прототипа', () => {
       taskConfirm: true,
       reportConfirm: true,
       payBeforeSubmit: true,
-      pageSections: ['pay', 'reports', 'files', 'money', 'fee', 'kpi', 'contacts', 'tg', 'dash'],
+      pageSections: [
+        'pay',
+        'reports',
+        'files',
+        'money',
+        'fee',
+        'kpi',
+        'contacts',
+        'tg',
+        'dash',
+        'msg',
+      ],
     });
   });
 

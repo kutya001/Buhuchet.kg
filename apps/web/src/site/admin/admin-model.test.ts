@@ -1,9 +1,12 @@
+import { defaultUiTexts } from '@buhuchet/domain';
 import type { AdminSiteItem } from '@buhuchet/shared';
 import { describe, expect, it } from 'vitest';
+import { makeTranslate } from '../../l10n/translate';
 import {
   adminSiteState,
   complaintReasonText,
   newTemplateCode,
+  siteSlugText,
   TEMPLATE_KINDS,
   templateBlocks,
   templateKind,
@@ -97,4 +100,11 @@ describe('причина жалобы в Админке', () => {
     expect(complaintReasonText(t, 'stolen')).toBe('[site.cmp.why.stolen]');
     expect(complaintReasonText(t, 'нечто')).toBe('нечто');
   });
+});
+
+it('«Смена адреса сайта» — было, стало и до какого дня ведёт старый адрес', () => {
+  const t = makeTranslate(defaultUiTexts());
+  expect(siteSlugText(t, { from: 'uchet', to: 'uchet-plus' }, '2027-03-22')).toBe(
+    'Смена адреса сайта: uchet → uchet-plus; старый адрес ведёт на новый до 22.03.2027',
+  );
 });

@@ -157,11 +157,15 @@ export function isValidSlug(slug: string): boolean {
 /** Что не так с адресом страницы организации; занят ли он другой организацией, проверяет база. */
 export type SlugProblem = 'slug_invalid' | 'slug_reserved';
 
+/** Сколько прежних адресов организация держит за собой одновременно (каждый — 90 дней): больше — отказ. */
+export const SLUG_HELD_MAX = 5;
+
 /** Тексты под полем «Адрес страницы организации» (прототип modules/org.js, slugErr). */
-export const SLUG_MESSAGES: Record<SlugProblem | 'slug_taken', string> = {
+export const SLUG_MESSAGES: Record<SlugProblem | 'slug_taken' | 'slug_many', string> = {
   slug_invalid: '3–30 символов: строчные латинские буквы, цифры и дефис',
   slug_reserved: 'Этот адрес занят, выберите другой',
   slug_taken: 'Такой адрес уже занят другой организацией',
+  slug_many: 'Адрес меняли слишком часто. Можно вернуть один из прежних или попробовать позже',
 };
 
 /**

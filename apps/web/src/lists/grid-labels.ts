@@ -30,6 +30,7 @@ export type CountKey =
   | 'orgs.card.repm.count'
   | 'subs.count'
   | 'subs.kinds.count'
+  | 'site.ap.count'
   | 'site.sa.count'
   | 'site.sa.cmp_count'
   | 'site.sa.tpl_count'

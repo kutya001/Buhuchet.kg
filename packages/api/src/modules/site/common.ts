@@ -3,6 +3,8 @@ import {
   getOrgProfile,
   getOrgSite,
   orgMenuSettings,
+  siteAppealStaff,
+  siteViewDays,
   siteLockName,
   sitePaidUntil,
   sitePhotoList,
@@ -12,6 +14,7 @@ import {
   siteVersionList,
   siteVideoCovers,
   withOrgContext,
+  writeHistory,
   type OrgContext,
   type OrgSiteRow,
   type Tx,
@@ -51,6 +54,9 @@ export function siteFail(
 ): never {
   apiFail(status, code, formatText(SITE_MESSAGES[code], params ?? {}), params);
 }
+
+/** Столбиков в «Просмотры за 30 дней». */
+const SITE_VIEW_DAYS = 30;
 
 /** Номер нового блока или кнопки — как у прототипа `siteNewId`: буквы, цифры, «_» и «-». */
 export const siteNewId = (): string => `b${randomBytes(6).toString('base64url')}`;
@@ -148,6 +154,28 @@ export function snapshotVideoIds(snap: Record<string, unknown> | null): string[]
   return [...out];
 }
 
+/** Сколько дней прежний адрес сайта ведёт на новый (сайт П1; `app.site_moved`). */
+const SITE_MOVED_DAYS = 90;
+
+/**
+ * Адрес организации сменили («Моя организация» или администратор): у организации с опубликованным сайтом — строка
+ * «Истории сайта» «Смена адреса сайта: было → стало; старый адрес ведёт на новый до …» (прототип
+ * `siteSlugSet`). Прежний адрес запоминает сама база (`app.org_slug_history_keep`).
+ */
+export async function siteSlugChanged(
+  tx: Tx,
+  o: { orgId: string; from: string; to: string; today: string },
+): Promise<void> {
+  if (o.from === o.to || !(await getOrgSite(tx))?.published) return;
+  await writeHistory(tx, {
+    entity: 'organization',
+    entityId: o.orgId,
+    action: 'site_slug',
+    changes: [{ field: 'slug', from: o.from, to: o.to }],
+    reason: addDays(o.today, SITE_MOVED_DAYS),
+  });
+}
+
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 /** День через `n` дней после ISO-даты. */
@@ -187,20 +215,24 @@ export async function siteStateOf(
     if (!pub) visibility = 'hidden';
     else if (pub.formsOff) {
       visibility = 'noforms';
-      const paid = row.writesOff ? null : await sitePaidUntil(tx);
+      const paid = await sitePaidUntil(tx);
       till = paid ? addDays(paid, 30) : null;
     }
   }
   const videoIds = [
     ...new Set([...snapshotVideoIds(row.draft), ...snapshotVideoIds(row.published)]),
   ];
-  const [versions, photos, covers, templates, team] = await Promise.all([
+  const since = addDays(today, -(SITE_VIEW_DAYS - 1));
+  const [versions, photos, covers, templates, team, people, seen] = await Promise.all([
     siteVersionList(tx),
     sitePhotoList(tx),
     siteVideoCovers(tx, videoIds),
     siteTemplateList(tx),
     siteTeamEmployees(tx),
+    siteAppealStaff(tx),
+    siteViewDays(tx, since),
   ]);
+  const byDay = new Map(seen.map((v) => [v.day, v.n]));
   return {
     draft: row.draft,
     published: row.published,
@@ -235,6 +267,16 @@ export async function siteStateOf(
       blocks: t.blocks,
     })),
     team,
+    people: people.map((p) => ({
+      id: p.userId,
+      name: p.name,
+      owner: p.isOwner,
+      tg: p.telegram,
+    })),
+    views: Array.from({ length: SITE_VIEW_DAYS }, (_, i) => {
+      const day = addDays(since, i);
+      return { day, n: byDay.get(day) ?? 0 };
+    }),
     org: {
       name: profile.name,
       slug: profile.slug,

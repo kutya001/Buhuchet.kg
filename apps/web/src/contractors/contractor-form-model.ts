@@ -186,6 +186,31 @@ export function newDraft(o: {
   };
 }
 
+/** «Новый контрагент» из обращения с сайта (доработки 20.12.2026, сайт П8; прототип `addCpDlg('regular', {site})`). */
+export interface ContractorSitePrefill {
+  appealId: string;
+  name: string;
+  /** «+996555100200» или null. */
+  phone: string | null;
+  contact: string;
+  note: string;
+}
+
+/** Черновик, заполненный из обращения: название, телефон, контактное лицо и заметка. */
+export function siteDraft(
+  base: ContractorDraft,
+  site: ContractorSitePrefill,
+  codes: readonly PhoneCodeOption[],
+): ContractorDraft {
+  return {
+    ...base,
+    name: site.name,
+    phone: site.phone === null ? base.phone : splitPhone(site.phone, codes),
+    contact: site.contact,
+    note: site.note,
+  };
+}
+
 /** Выбранные отчёты: пока выбор не меняли — подобранные сами (прототип: `if(reg&&!st.picked)st.sel=…`). */
 export const chosenReports = (d: ContractorDraft, auto: readonly string[] | null): string[] =>
   d.kind !== 'regular' ? [] : d.reports.picked ? d.reports.sel : [...(auto ?? [])];

@@ -31,6 +31,7 @@ import { duesRecalcJob } from '../modules/platform-dicts/admin-dues';
 import { dmCheckTemplatesJob } from '../modules/datamart/check-job';
 import { createDueReportsJob } from '../modules/reports/job';
 import { taskSeriesJob, taskSeriesNotifyJob } from '../modules/tasks/series-job';
+import { siteAppealRepeatJob, siteCleanupJob } from '../modules/site/jobs';
 import { bellCleanupJob, bellDayJob } from '../modules/telegram/bell-day';
 import { contractorDebtJob } from '../modules/telegram/client/debt';
 import { contractorPayJob } from '../modules/telegram/client/pay';
@@ -149,6 +150,7 @@ export const jobs: readonly Job[] = [
   contractorDebtJob,
   bellDayJob,
   bellCleanupJob,
+  siteCleanupJob,
   createDueReportsJob,
   // «Задачи: повторы» (доработки 28.11.2026): 00:05 по Бишкеку.
   taskSeriesJob,
@@ -229,6 +231,7 @@ export function jobsFor(
     telegramSendJob(),
     // Подписки, память и сверка хранилища (пакет 20.11.2026, поток Т, этап 1, П13): ссылка «Открыть».
     subsRemindersJob(config.APP_BASE_URL),
+    siteAppealRepeatJob(config.APP_BASE_URL),
     subsMemoryChecksJob(config.APP_BASE_URL),
     storageReconcileJob(config.APP_BASE_URL),
     // Срок API-токенов «Витрины данных» (общий план 20.11, этап 3, П5): ссылка «Открыть» — окно токена.

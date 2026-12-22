@@ -43,6 +43,7 @@ import { usePageHelp, type PageHelpActions } from './page-help';
 import { PageHelpContext, usePageHint } from './page-help-context';
 import { pageHelpView } from './page-help-model';
 import { PageDashSection, pageDashSum } from './page-dash';
+import { PageMessagesSection, pageMessagesSum, usePageMessage } from './page-messages';
 import { PaySection, usePagePaid, useWaitText } from './page-pay';
 import type { PayLine } from './page-pay-model';
 import { REPORTS_VIEW, useReportsSection, type ReportsView } from './page-reports';
@@ -58,7 +59,7 @@ import { PageTelegramBody, usePageTelegramConnect, type PageAddress } from './pa
  */
 
 type Page = PublicPageBody;
-type SecId = 'pay' | 'reports' | 'files' | 'dash' | 'acc' | 'kpi';
+type SecId = 'pay' | 'reports' | 'files' | 'msg' | 'dash' | 'acc' | 'kpi';
 type NavId = 'top' | 'pay' | 'reports' | 'files' | 'help';
 type Phone = { text: string; digits: string };
 
@@ -143,6 +144,10 @@ function OpenPageBody({ page, address, fileHref }: OpenPageProps) {
     setUnfolded((s) => new Set([...s, 'files']));
   });
   const telegram = usePageTelegramConnect(page.telegram, address);
+  // «Написать бухгалтеру» (доработки 20.12.2026, сайт П9): после отправки «Сообщения» на телефоне раскрыты.
+  const message = usePageMessage(address, org.name, () =>
+    setUnfolded((s) => new Set([...s, 'msg'])),
+  );
   const root = useRef<HTMLDivElement>(null);
 
   // Отметка текущего раздела в нижнем меню: раздел, чей заголовок последним прошёл верхнюю треть экрана;
@@ -217,7 +222,9 @@ function OpenPageBody({ page, address, fileHref }: OpenPageProps) {
       key={id}
       id={id}
       title={title}
-      what={id === 'dash' ? t('pub.dash.help') : tx(`secs.${id}`)}
+      what={
+        id === 'dash' ? t('pub.dash.help') : id === 'msg' ? t('pub.msg.help') : tx(`secs.${id}`)
+      }
       sum={o.sum}
       extra={o.extra}
       act={o.act}
@@ -345,6 +352,15 @@ function OpenPageBody({ page, address, fileHref }: OpenPageProps) {
             )}
           {C && org.phone ? person('office', null, t('pub.acc.office'), org.phone) : null}
         </div>
+        {/* ОТКЛОНЕНИЕ: docs/deviations.md#О-220 — раздел «Сообщения» скрыт: ответ показать негде, кнопки нет. */}
+        {page.messages ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {message.button}
+            <span className="text-[12px] text-muted">
+              {t(page.telegram ? 'pub.msg.where_tg' : 'pub.msg.where')}
+            </span>
+          </div>
+        ) : null}
         {page.telegram ? (
           <PageTelegramBody telegram={page.telegram} what={tx('secs.tg')} connect={telegram} />
         ) : null}
@@ -539,6 +555,16 @@ function OpenPageBody({ page, address, fileHref }: OpenPageProps) {
     );
   }
 
+  // «Сообщения» (доработки 20.12.2026, сайт П9; прототип v212 `pubMsgSec`): переписка с бухгалтером.
+  if (page.messages) {
+    H.msg = sec(
+      'msg',
+      t('pub.sec.msg'),
+      <PageMessagesSection messages={page.messages} today={today} />,
+      { sum: pageMessagesSum(t, page.messages), act: message.button },
+    );
+  }
+
   // «Дашборды» (доработки 11.12.2026: дашборды, блок 7, пункт 2; прототип v207 `dlCpSec`): ссылки на
   // дашборды, выданные этому контрагенту.
   if (page.dash?.length) {
@@ -724,7 +750,7 @@ function OpenPageBody({ page, address, fileHref }: OpenPageProps) {
         <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-start gap-3.5 max-md:flex max-md:flex-col max-md:items-stretch max-md:gap-2.5">
           <div className="flex min-w-0 flex-col gap-3.5 max-md:contents">{col(['pay', 'kpi'])}</div>
           <div className="flex min-w-0 flex-col gap-3.5 max-md:contents">
-            {col(['reports', 'files', 'dash', 'acc'])}
+            {col(['reports', 'files', 'msg', 'dash', 'acc'])}
           </div>
         </div>
         {/* Нижнее меню — под окнами (z-50), всплывающими окошками (z-[70]) и уведомлениями: в прототипе
@@ -751,6 +777,7 @@ function OpenPageBody({ page, address, fileHref }: OpenPageProps) {
         {viewer.viewer}
         {money.dialogs}
         {upload.dialog}
+        {message.dialog}
         {help.layer}
       </div>
       <footer data-pub-updated="" className="text-center text-[12px] text-muted">

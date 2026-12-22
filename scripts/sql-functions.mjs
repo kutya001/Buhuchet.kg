@@ -32,7 +32,7 @@ export const MODULE_RULES = [
   [/^app\.request_/, 'requests'],
   [/^app\.contractor_(page_|pay_claim|sent_file|telegram_)/, 'contractor-page'],
   [/^app\.contractor_/, 'contractors'],
-  [/^app\.site_/, 'site'],
+  [/^app\.(site_|org_slug_)/, 'site'],
   [/^app\.money_/, 'money'],
   [/^app\.projects_/, 'projects'],
   [/^app\.task_/, 'tasks'],
@@ -90,6 +90,9 @@ export const NO_CONTEXT_NOTES = {
   'app.lead_flood_take': 'заявка с лендинга без входа: общий предел на все адреса',
   'app.site_public': 'сайт организации без входа: только опубликованный и видимый',
   'app.site_map': 'карта сайта для поисковиков: адреса видимых сайтов с «Показывать в поиске»',
+  'app.site_view_add': 'просмотр сайта без входа: только видимый сайт, предел по адресу',
+  'app.site_moved': 'прежний адрес сайта без входа: только пока действует и сайт виден',
+  'app.org_slug_history_keep': 'триггер смены адреса организации: держит прежний адрес 90 дней',
   'app.site_complaint_add': 'жалоба посетителя без входа: только на видимый сайт, предел по адресу',
 };
 

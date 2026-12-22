@@ -77,8 +77,8 @@ export const PERMISSIONS = [
   ['tariff', 'cps'],
   ['cpPage', 'cps'],
   // «Работать с обращениями с сайта» и «Управлять сайтом организации» (доработки 20.12.2026, сайт организации;
-  // прототип v212): в каталоге раньше экранов сайта — наполнение сверяет каталог прав с refDB.
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-198
+  // прототип v212) — выдаёт только владелец (OWNER_GRANTED_PERMISSIONS).
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-222
   ['siteAppeals', 'cps'],
   ['archiveRest', 'cps'],
   ['repView', 'reports'],
@@ -117,7 +117,6 @@ export const PERMISSIONS = [
   ['dicts', 'dicts'],
   ['kbLevels', 'kb'],
   ['org', 'org'],
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-198
   ['siteEdit', 'org'],
   ['viewAll', 'common'],
   ['export', 'common'],
@@ -159,4 +158,6 @@ export const OWNER_GRANTED_PERMISSIONS: readonly PermissionId[] = [
   // «Управлять сайтом организации» (доработки 20.12.2026, сайт П6: «остальным его даёт владелец»): строже
   // прототипа, где выдаёт любой с правом «Сотрудники и роли». ОТКЛОНЕНИЕ: docs/deviations.md#О-207
   'siteEdit',
+  // «Работать с обращениями с сайта» (сайт П8: «у владельца включено, остальным его даёт владелец») — так же.
+  'siteAppeals',
 ];

@@ -67,8 +67,8 @@ import '../site.css';
  * Админка → «Организации» → «Сайты организаций» (доработки 20.12.2026, сайт П5, П7; прототип
  * admin/site-admin.js `renderSitesAdm`): «Сайты» — снять с публикации с причиной и разрешить снова; «Жалобы»
  * посетителей — «Нарушения нет» или снять сайт; «Шаблоны» — новый шаблон без правки программы. Текст обращений
- * посетителей администратор не видит — только их число. «Выключить «Написать нам»» и «Сменить адрес» — во
- * втором этапе вместе с обращениями (docs/deviations.md п. О-213).
+ * посетителей администратор не видит — только их число. «Сменить адрес» — прежний адрес сайта 90 дней ведёт на
+ * новый; «Выключить «Написать нам»» — сайт открыт, обращений не принимает.
  */
 
 type Part = 'sites' | 'cmp' | 'tpl';
@@ -286,6 +286,19 @@ function SitesPart() {
     sort,
   );
   const [off, setOff] = useState<DialogSlot<AdminSiteItem> | null>(null);
+  const [slug, setSlug] = useState<DialogSlot<AdminSiteItem> | null>(null);
+
+  const writes = async (x: AdminSiteItem) => {
+    const res = await callApi(() =>
+      api.api.admin.sites[':orgId'].writes.$post({
+        param: { orgId: x.orgId },
+        json: { off: !x.writesOff },
+      }),
+    );
+    await refresh();
+    if (!res.ok) return toast(errorText(res.error), { bad: true, icon: 'alert' });
+    toast(t(x.writesOff ? 'site.sa.wr_on.done' : 'site.sa.wr_off.done'), { icon: 'check' });
+  };
 
   const allow = async (x: AdminSiteItem) => {
     const res = await callApi(() =>
@@ -312,6 +325,12 @@ function SitesPart() {
             },
           ]
         : []),
+      {
+        id: 'slug',
+        label: t('site.sa.a.slug'),
+        icon: 'edit',
+        run: () => setSlug(openSlot(x)),
+      },
       x.offReason
         ? { id: 'allow', label: t('site.sa.a.allow'), icon: 'check', run: () => void allow(x) }
         : {
@@ -322,6 +341,12 @@ function SitesPart() {
             disabled: !x.publishedAt,
             run: () => setOff(openSlot(x)),
           },
+      {
+        id: 'writes',
+        label: t(x.writesOff ? 'site.sa.a.wr_on' : 'site.sa.a.wr_off'),
+        icon: x.writesOff ? 'send' : 'ban',
+        run: () => void writes(x),
+      },
     ];
   };
 
@@ -357,7 +382,109 @@ function SitesPart() {
           onClose={() => setOff(closeSlot)}
         />
       ) : null}
+      {slug ? (
+        <SlugDialog
+          key={`site-slug-${slug.n}`}
+          site={slug.data}
+          open={slug.open}
+          onClose={() => setSlug(closeSlot)}
+        />
+      ) : null}
     </>
+  );
+}
+
+/** «Сменить адрес организации» (`sadmSlugDlg`): та же проверка адреса, что в «Основном». */
+function SlugDialog({
+  site,
+  open,
+  onClose,
+}: {
+  site: AdminSiteItem;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const refresh = useAdminSitesRefresh();
+  const [value, setValue] = useState(site.slug);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const next = value.trim().toLowerCase();
+    if (next === site.slug) return onClose();
+    setBusy(true);
+    try {
+      const res = await callApi(() =>
+        api.api.admin.sites[':orgId'].slug.$put({
+          param: { orgId: site.orgId },
+          json: { slug: next },
+        }),
+      );
+      if (!res.ok) {
+        if (res.status === 400) setErr(errorText(res.error));
+        else toast(errorText(res.error), { bad: true, icon: 'alert' });
+        return;
+      }
+      await refresh();
+      onClose();
+      toast(t('site.sa.slug.done'), { icon: 'check' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      kind="form"
+      noMax
+      title={t('site.sa.slug.title')}
+      sub={site.name}
+      dirty={value !== site.slug}
+      footer={
+        <>
+          <div className="flex-1" />
+          <button type="button" className={buttonClass('ghost')} onClick={onClose}>
+            {t('btn.cancel')}
+          </button>
+          <button
+            type="button"
+            className={buttonClass('danger')}
+            disabled={busy}
+            onClick={() => void save()}
+            data-site-slug-ok=""
+          >
+            {t('site.sa.a.slug')}
+          </button>
+        </>
+      }
+    >
+      <Field
+        id="site-slug"
+        label={t('site.sa.slug.f')}
+        hint={t('site.sa.slug.hint')}
+        error={err || undefined}
+        required
+        full
+      >
+        {(control) => (
+          <input
+            {...control}
+            className={`${inputClass({ full: true })} font-mono`}
+            maxLength={30}
+            autoCapitalize="off"
+            spellCheck={false}
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setErr('');
+            }}
+          />
+        )}
+      </Field>
+    </Modal>
   );
 }
 

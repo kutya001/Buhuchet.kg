@@ -257,6 +257,8 @@ export const siteAppeals = pgTable(
       .default(sql`'[]'::jsonb`),
     ipHash: text('ip_hash'),
     closedAt: timestamp('closed_at', { withTimezone: true }),
+    /** Повторное уведомление о «Новом» дольше рабочего дня уже ушло (П8; прототип `rep`) — одно на обращение. */
+    repeatAt: timestamp('repeat_at', { withTimezone: true }),
     updatedBy: uuid('updated_by').references(() => users.id),
     ...timestamps(),
     version: recordVersion(),

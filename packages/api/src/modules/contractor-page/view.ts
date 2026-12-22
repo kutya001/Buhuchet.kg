@@ -65,7 +65,7 @@ import { pageTransferOf } from '../telegram/client/requisite';
 // (доработки 11.12.2026, блок 7) — тоже он: адрес и код ссылки расшифровывает ключ сайта.
 type Body = Omit<
   PublicPageBody,
-  'asOf' | 'contractor' | 'org' | 'sections' | 'telegram' | 'sent' | 'help' | 'dash'
+  'asOf' | 'contractor' | 'org' | 'sections' | 'telegram' | 'messages' | 'sent' | 'help' | 'dash'
 >;
 
 /** Разделы страницы и телефон организации для шапки «Ваш бухгалтер» и «Контактов». */

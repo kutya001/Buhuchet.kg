@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../client';
 import {
   auditLog,
@@ -6,9 +6,11 @@ import {
   orgSitePhotos,
   orgSites,
   orgSiteVersions,
+  orgSlugHistory,
   orgSubscriptions,
   roles,
   siteTemplates,
+  siteViews,
   users,
 } from '../schema';
 
@@ -140,7 +142,14 @@ export async function siteHistory(
   tx: Tx,
   orgId: string,
 ): Promise<
-  { at: Date; action: string; reason: string | null; by: string | null; first: boolean }[]
+  {
+    at: Date;
+    action: string;
+    reason: string | null;
+    by: string | null;
+    first: boolean;
+    slug: { from: string; to: string } | null;
+  }[]
 > {
   return tx
     .select({
@@ -150,6 +159,9 @@ export async function siteHistory(
       by: employees.shortName,
       // Первая публикация — «Сайт организации опубликован», дальше — «Опубликованы изменения».
       first: sql<boolean>`coalesce(${auditLog.changes} @> '[{"field":"site","to":"first"}]'::jsonb, false)`,
+      // Смена адреса: было и стало.
+      slug: sql<{ from: string; to: string } | null>`case when ${auditLog.action} = 'site_slug'
+        then jsonb_build_object('from', ${auditLog.changes}->0->>'from', 'to', ${auditLog.changes}->0->>'to') end`,
     })
     .from(auditLog)
     .leftJoin(employees, eq(employees.userId, auditLog.actorUserId))
@@ -163,6 +175,9 @@ export async function siteHistory(
           'site_on',
           'site_review',
           'site_complaint',
+          'site_writes_off',
+          'site_writes_on',
+          'site_slug',
         ]),
       ),
     )
@@ -430,7 +445,10 @@ export interface SitePublicRow {
   publishedAt: Date;
   searchOn: boolean;
   cppage: boolean;
+  /** Первые 30 дней неоплаты: «Написать нам» и «Кабинет клиента» скрыты. */
   formsOff: boolean;
+  /** Администратор выключил только «Написать нам». */
+  writesOff: boolean;
 }
 
 export async function sitePublic(
@@ -450,6 +468,7 @@ export async function sitePublic(
     search_on: boolean;
     cppage: boolean;
     forms_off: boolean;
+    writes_off: boolean;
   }>(sql`select * from app.site_public(${slug}, ${today}::date)`);
   const r = rows[0];
   if (!r) return null;
@@ -465,6 +484,7 @@ export async function sitePublic(
     searchOn: r.search_on,
     cppage: r.cppage,
     formsOff: r.forms_off,
+    writesOff: r.writes_off,
   };
 }
 
@@ -591,6 +611,14 @@ export async function adminSiteSetOff(
   return rows[0]?.v ?? null;
 }
 
+/** «Выключить / Включить «Написать нам»»: новая версия; нет сайта или уже так — null (`app.admin_site_writes`). */
+export async function adminSiteWrites(tx: Tx, orgId: string, off: boolean): Promise<number | null> {
+  const rows = await tx.execute<{ v: number | null }>(
+    sql`select app.admin_site_writes(${orgId}::uuid, ${off}) as v`,
+  );
+  return rows[0]?.v ?? null;
+}
+
 export interface AdminSiteComplaintRow {
   id: string;
   orgId: string;
@@ -671,4 +699,22 @@ export async function siteOwnerUsers(tx: Tx): Promise<{ userId: string; name: st
     .innerJoin(users, eq(users.id, employees.userId))
     .where(and(eq(employees.active, true), eq(roles.isOwner, true)))
     .orderBy(asc(employees.shortName));
+}
+
+/** Просмотры сайта своей организации по дням с дня `from` (П6): дней без просмотров в ответе нет. */
+export async function siteViewDays(tx: Tx, from: string): Promise<{ day: string; n: number }[]> {
+  return tx
+    .select({ day: siteViews.day, n: siteViews.views })
+    .from(siteViews)
+    .where(gte(siteViews.day, from))
+    .orderBy(asc(siteViews.day));
+}
+
+/** Прежние адреса, которые организация сейчас держит за собой (П1): срок ещё не вышел. */
+export async function siteHeldSlugs(tx: Tx, today: string): Promise<string[]> {
+  const rows = await tx
+    .select({ slug: orgSlugHistory.slug })
+    .from(orgSlugHistory)
+    .where(gte(orgSlugHistory.until, today));
+  return rows.map((r) => r.slug);
 }

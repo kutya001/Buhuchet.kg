@@ -186,6 +186,11 @@ const TgAdmScreen = dynamic(() => import('../tgadm/tgadm-screen').then((m) => m.
   loading: ScreenLoading,
 });
 
+const AppealsScreen = dynamic(
+  () => import('../site/appeals/appeals-screen').then((m) => m.AppealsScreen),
+  { loading: ScreenLoading },
+);
+
 /**
  * Экран модуля на вкладке. Экраны — клиентские компоненты (данные — из API через TanStack Query),
  * поэтому оболочка показывает и соседнюю вкладку, пока палец листает вкладки свайпом. Экран модуля
@@ -221,6 +226,7 @@ export function ModuleScreen({
     const tab = tabId ?? 'all';
     if (tab === 'all' || tab === 'mine' || tab === 'debtors')
       return <ContractorsList key={tab} tab={tab} />;
+    if (tab === 'appeals') return <AppealsScreen />;
     return <ModuleStub moduleId={moduleId} />;
   }
   if (moduleId === 'org') {

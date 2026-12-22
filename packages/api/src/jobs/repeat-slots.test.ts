@@ -43,6 +43,7 @@ const SENDING = [
   'subs.memory-checks',
   'files.storage-reconcile',
   'dm.token-expiry',
+  'site.appeal-repeat',
 ] as const;
 
 /** Задачи, которым здесь нечего отправлять (уборка, пересчёт, вебхук): повтор проверяется так же. */
@@ -70,6 +71,8 @@ const QUIET = [
   'dm.check-templates',
   // Ссылок на дашборды в наборе нет: напоминать о сроке некому (свой тест — dm-links.test.ts).
   'dm.link-expiry',
+  // Закрытых обращений старше срока, старых счётчиков просмотров и прежних адресов в наборе нет.
+  'site.cleanup',
 ] as const;
 
 const BASE = 'https://test.buhuchet.kg';
@@ -160,7 +163,14 @@ describe.skipIf(!databaseAvailable())(
       await f.t.admin.db
         .update(schema.orgSettings)
         .set({
-          features: { telegram: true, tasks: true, cppage: true, taxpay: true, fee: true },
+          features: {
+            telegram: true,
+            tasks: true,
+            cppage: true,
+            taxpay: true,
+            fee: true,
+            site: true,
+          },
           remindDays: [3],
           cpTgPay: true,
           cpTgDebt: true,
@@ -327,6 +337,14 @@ describe.skipIf(!databaseAvailable())(
         createdAt: new Date('2026-09-24T09:00:00+06:00'),
         expiresAt: new Date('2026-10-24T09:00:00+06:00'),
         createdBy: f.a.ownerUserId,
+      });
+      // Заявка с сайта «Новая» с четверга: дольше рабочего дня — владельцу «ждёт ответа».
+      await f.t.admin.db.insert(schema.siteAppeals).values({
+        orgId: a,
+        kind: 'lead',
+        name: 'Айбек',
+        phone: '+996700112233',
+        createdAt: new Date('2026-10-15T05:00:00Z'),
       });
       // Строки колокольчика подготовки (привязка клиента) записаны по постоянным часам теста, а
       // `app.bell_cleanup` убирает строки старше 90 дней по часам базы: без этого через 90 дней после

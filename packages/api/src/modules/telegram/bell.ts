@@ -142,7 +142,9 @@ export type ContractorBell =
    * Telegram», доработки 16.11.2026, блок 3, пункт 3): сообщение Telegram — только в продукте
    * (`queueNoRequisite`, причина — как `pgNoReqWhy` прототипа), строка — с ним (docs/deviations.md п. Т-21).
    */
-  | { event: 'cp_no_req'; month: YearMonth };
+  | { event: 'cp_no_req'; month: YearMonth }
+  /** «Написать бухгалтеру» со страницы (сайт П9): обращение, номер сообщения и готовый текст `tgCpMsg`. */
+  | { event: 'cp_msg'; appealId: string; messageId: string; text: string };
 
 /** Длина вопроса клиента в строке (прототип v122: `slice(0,200)`). */
 const BELL_QUESTION_MAX = 200;
@@ -222,6 +224,15 @@ function contractorBellRow(
         text: t('bell.line.cp_no_req', { month: monthLabel(e.month) }),
         // Как сообщение Telegram: одно на контрагента и месяц.
         eventKey: `cp_no_req:${contractorId}:${e.month}`,
+      };
+    case 'cp_msg':
+      return {
+        kind: 'other',
+        event: 'cp_msg',
+        target: { kind: 'site_appeal', id: e.appealId },
+        need: 'siteAppeals',
+        text: e.text,
+        eventKey: `cp_msg:${e.messageId}`,
       };
     case 'page_closed':
       return {

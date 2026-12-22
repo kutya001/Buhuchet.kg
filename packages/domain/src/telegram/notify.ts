@@ -90,6 +90,11 @@ export const OUTBOX_KINDS = [
   // разрешена»; администраторам платформы — жалоба посетителя на сайт.
   'site',
   'site_complaint',
+  // Обращения (сайт П8, П9): получателям — новое обращение с сайта и повтор о «Новом» дольше рабочего дня;
+  // ответственному за контрагента — новое сообщение с его страницы.
+  'site_appeal',
+  'site_appeal_rep',
+  'cp_msg',
 ] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 

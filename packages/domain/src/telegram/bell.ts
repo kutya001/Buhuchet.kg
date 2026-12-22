@@ -69,6 +69,9 @@ export const BELL_TARGETS = [
   // или снова разрешён; номер — организация), администратору — «Сайты организаций» (номер — жалоба).
   'site',
   'admin_site',
+  // Обращение с сайта или сообщение контрагента (сайт П8, П9; прототип `appeal`): карточка обращения на
+  // вкладке «Обращения с сайта» (номер — обращение).
+  'site_appeal',
 ] as const;
 export type BellTarget = (typeof BELL_TARGETS)[number];
 export const BELL_REPORT_TABS = ['week', 'overdue', 'wait'] as const;

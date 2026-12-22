@@ -46,11 +46,10 @@ export const ORG_TEXTS = {
     section: S,
   },
   'org.load_error': { ru: 'Не удалось загрузить данные организации', section: S },
-  // Сайт П1 (прототип v212 `og-save`): «Сменить адрес?»; фраза про 90 дней старого адреса — с перенаправлением
-  // в этапе 2 (docs/deviations.md п. О-199).
+  // Сайт П1 (прототип v212 `og-save`): «Сменить адрес?»; прежний адрес сайта 90 дней ведёт на новый.
   'org.slug.confirm_title': { ru: 'Сменить адрес?', section: S },
   'org.slug.confirm_text': {
-    ru: 'Ссылки, отправленные контрагентам, перестанут открываться. Новые ссылки контрагентов будут вида www.buhuchet.kg/{slug}/inn/<ИНН> — их нужно отправить заново.',
+    ru: 'Ссылки, отправленные контрагентам, перестанут открываться. Сайт по старому адресу 90 дней будет вести на новый. Новые ссылки контрагентов будут вида www.buhuchet.kg/{slug}/inn/<ИНН> — их нужно отправить заново.',
     section: S,
   },
   'org.slug.confirm_ok': { ru: 'Сменить адрес', section: S },
@@ -210,6 +209,7 @@ export const ORG_TEXTS = {
   'org.page.section.contacts': { ru: 'Контакты', section: S },
   'org.page.section.tg': { ru: 'Telegram', section: S },
   'org.page.section.dash': { ru: 'Дашборды', section: S },
+  'org.page.section.msg': { ru: 'Сообщения', section: S },
   'org.page.needs': {
     ru: 'Появится на странице, когда включена функция «{name}»',
     section: S,
@@ -342,6 +342,7 @@ export const ORG_TEXTS = {
   'err.slug_invalid': { ru: SLUG_MESSAGES.slug_invalid, section: 'Ошибки' },
   'err.slug_reserved': { ru: SLUG_MESSAGES.slug_reserved, section: 'Ошибки' },
   'err.slug_taken': { ru: SLUG_MESSAGES.slug_taken, section: 'Ошибки' },
+  'err.slug_many': { ru: SLUG_MESSAGES.slug_many, section: 'Ошибки' },
   'err.remind_days_invalid': { ru: REMIND_DAYS_MESSAGE, section: 'Ошибки' },
   'err.confirm_wait_days_invalid': { ru: CONFIRM_WAIT_DAYS_MESSAGE, section: 'Ошибки' },
   'err.default_role_owner': {

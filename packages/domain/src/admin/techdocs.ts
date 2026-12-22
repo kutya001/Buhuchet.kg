@@ -184,7 +184,8 @@ const BIZ_INFO: Readonly<
   Record<(typeof MENU_MODULES)[number]['id'], [UiTextKey, UiTextKey, number]>
 > = {
   home: ['nav.home', 'nav.desc.home', 3],
-  cps: ['nav.counterparties', 'nav.desc.cps', 3],
+  // «Все», «Мои», «Должники», «Обращения с сайта» (доработки 20.12.2026, сайт П8).
+  cps: ['nav.counterparties', 'nav.desc.cps', 4],
   reports: ['nav.reports', 'nav.desc.reports', 7],
   fin: ['nav.finance', 'nav.desc.fin', 6],
   projects: ['nav.projects', 'nav.desc.projects', 3],
@@ -265,7 +266,9 @@ const MODULE_API: Readonly<
 > = {
   biz: {
     home: inSec('home'),
-    cps: (x) => ['contractors', 'contractor-page', 'fees'].includes(x.sec) && !isAdminPath(x.p),
+    cps: (x) =>
+      (['contractors', 'contractor-page', 'fees'].includes(x.sec) && !isAdminPath(x.p)) ||
+      /^\/site-appeals\b/.test(x.p),
     reports: inSec('reports', 'money'),
     fin: inSec('finance'),
     projects: inSec('projects'),
@@ -275,13 +278,16 @@ const MODULE_API: Readonly<
     dm: (x) => x.sec === 'datamart' && !isAdminPath(x.p),
     staff: inSec('staff', 'roles'),
     dicts: (x) => x.sec === 'dicts' || (x.sec === 'platform-dicts' && !isAdminPath(x.p)),
-    org: inSec('org', 'onboarding'),
+    // Сайт организации (доработки 20.12.2026) — вкладка «Сайт»; обращения с него — у контрагентов.
+    org: (x) =>
+      ['org', 'onboarding'].includes(x.sec) ||
+      (x.sec === 'site' && !isAdminPath(x.p) && !/^\/site-appeals\b/.test(x.p)),
     kb: kbPath,
   },
   adm: {
     accounts: (x) => /^\/admin\/users\b/.test(x.p),
     orgs: (x) =>
-      /^\/admin\/(organizations|leads|org-activity|subscription)/.test(x.p) ||
+      /^\/admin\/(organizations|leads|org-activity|subscription|sites?\b|site-)/.test(x.p) ||
       /^\/leads\//.test(x.p),
     reqs: (x) => /^\/admin\/requests\b/.test(x.p),
     afiles: (x) => /^\/admin\/files\b/.test(x.p),
