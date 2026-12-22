@@ -78,6 +78,8 @@ export const HISTORY_ENTITIES = [
   // блок 5): выдача, смена кода, отзыв, закрытие после неверных кодов — история организации, у ссылки на
   // одного контрагента — и его история.
   'dm_link',
+  // Обращение с сайта и сообщение контрагента (доработки 20.12.2026, сайт П8, П9): карточка «История».
+  'site_appeal',
 ] as const;
 export type HistoryEntity = (typeof HISTORY_ENTITIES)[number];
 
@@ -209,6 +211,25 @@ export const HISTORY_ACTIONS = [
   'site_on',
   'site_review',
   'site_complaint',
+  // Адрес сайта сменился: прежний 90 дней ведёт на новый (П1); «Написать нам» выключен и включён
+  // администратором платформы (П7).
+  'site_slug',
+  'site_writes_off',
+  'site_writes_on',
+  // Обращение (П8, П9; прототип `sapH`): повтор с того же телефона, взято в работу, ответственный, закрыто с
+  // итогом, возвращено, заметка «Что ответили» (без текста), сообщение контрагента и ответ ему.
+  'ap_repeat',
+  'ap_take',
+  'ap_assign',
+  'ap_close',
+  'ap_reopen',
+  'ap_note',
+  'ap_message',
+  'ap_reply',
+  // История контрагента: сообщение бухгалтеру со страницы, ответ на него, «Создан из обращения с сайта».
+  'page_msg',
+  'page_msg_answer',
+  'from_appeal',
 ] as const;
 export type HistoryAction = (typeof HISTORY_ACTIONS)[number];
 

@@ -84,6 +84,7 @@ import {
   type BotMessage,
   type IsoDate,
   type MonthPayLine,
+  type OutboxKind,
   type TelegramTemplateKey,
   type TransferBlock,
   type Translate,
@@ -410,9 +411,13 @@ export async function queueStaffNotice(
     dedupeKey?: string;
     /** Кому можно сообщение: кто не проходит (нет права на сумму), пропускается — следующему. */
     allowed?: (employeeId: string) => Promise<boolean>;
+    /** Вид в журнале «Телеграм»; по умолчанию — «Сообщение от страницы контрагента» (`cp_tg_request`). */
+    kind?: OutboxKind;
+    /** Кнопка «Открыть»: текст и адрес записи на сайте (`botSiteUrl`; нет https — без кнопки). */
+    open?: { text: string; url: string | null };
   } = {},
 ): Promise<string[]> {
-  const { ask, dedupeKey, allowed } = opts;
+  const { ask, dedupeKey, allowed, kind = 'cp_tg_request', open } = opts;
   const notice = await pageClosedNotice(tx, contractorId);
   if (!notice) return [];
   for (const employeeId of notice.employeeIds) {
@@ -424,9 +429,10 @@ export async function queueStaffNotice(
     const orgName = await contextOrgName(tx);
     // Заголовок — как в прототипе («Контрагент сообщил об оплате», «Вопрос контрагента»).
     const plain: BotMessage = {
-      heading,
+      ...(heading ? { heading } : {}),
       text: await build(notice.contractor),
       ...(ask ? { ask } : {}),
+      ...(open?.url ? { buttons: [[{ text: open.text, url: open.url }]] } : {}),
     };
     // Строка «кому» — первой, над заголовком (доработки 19.12.2026, П8).
     const message = chat.shared ? withRecipientView(plain, loginRecipient(orgName)) : plain;
@@ -436,7 +442,7 @@ export async function queueStaffNotice(
         {
           userId: target.userId,
           chatId: chat.chatId,
-          kind: 'cp_tg_request',
+          kind,
           text: botPlainText(message),
           message,
           ...(dedupeKey ? { dedupeKey } : {}),
@@ -467,7 +473,7 @@ type PressOutcome =
  * транзакции, мимо таблицы сообщений и журнала «Телеграм» (клиент — не пользователь). Ошибка Telegram
  * метод не роняет.
  */
-async function sendDirect(
+export async function sendDirect(
   deps: ApiDeps,
   chatId: number,
   messages: readonly BotMessage[],
@@ -483,14 +489,14 @@ async function sendDirect(
       );
       if (!res.ok) {
         deps.logger.warn(
-          { purpose: 'cp_requisite', errorCode: res.errorCode, description: res.description },
-          'Telegram: реквизиты контрагенту не отправлены',
+          { purpose: 'cp_direct', errorCode: res.errorCode, description: res.description },
+          'Telegram: сообщение контрагенту не отправлено',
         );
       }
     } catch (err) {
       deps.logger.warn(
-        { err, purpose: 'cp_requisite' },
-        'Telegram: реквизиты контрагенту не отправлены',
+        { err, purpose: 'cp_direct' },
+        'Telegram: сообщение контрагенту не отправлено',
       );
     }
   }

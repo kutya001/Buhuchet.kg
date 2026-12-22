@@ -3,6 +3,7 @@ import {
   getOrgProfile,
   getOrgSite,
   orgMenuSettings,
+  siteAppealStaff,
   siteLockName,
   sitePaidUntil,
   sitePhotoList,
@@ -12,6 +13,7 @@ import {
   siteVersionList,
   siteVideoCovers,
   withOrgContext,
+  writeHistory,
   type OrgContext,
   type OrgSiteRow,
   type Tx,
@@ -148,6 +150,28 @@ export function snapshotVideoIds(snap: Record<string, unknown> | null): string[]
   return [...out];
 }
 
+/** Сколько дней прежний адрес сайта ведёт на новый (сайт П1; `app.site_moved`). */
+const SITE_MOVED_DAYS = 90;
+
+/**
+ * Адрес организации сменили («Моя организация» или администратор): у организации с опубликованным сайтом — строка
+ * «Истории сайта» «Смена адреса сайта: было → стало; старый адрес ведёт на новый до …» (прототип
+ * `siteSlugSet`). Прежний адрес запоминает сама база (`app.org_slug_history_keep`).
+ */
+export async function siteSlugChanged(
+  tx: Tx,
+  o: { orgId: string; from: string; to: string; today: string },
+): Promise<void> {
+  if (o.from === o.to || !(await getOrgSite(tx))?.published) return;
+  await writeHistory(tx, {
+    entity: 'organization',
+    entityId: o.orgId,
+    action: 'site_slug',
+    changes: [{ field: 'slug', from: o.from, to: o.to }],
+    reason: addDays(o.today, SITE_MOVED_DAYS),
+  });
+}
+
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 /** День через `n` дней после ISO-даты. */
@@ -194,12 +218,13 @@ export async function siteStateOf(
   const videoIds = [
     ...new Set([...snapshotVideoIds(row.draft), ...snapshotVideoIds(row.published)]),
   ];
-  const [versions, photos, covers, templates, team] = await Promise.all([
+  const [versions, photos, covers, templates, team, people] = await Promise.all([
     siteVersionList(tx),
     sitePhotoList(tx),
     siteVideoCovers(tx, videoIds),
     siteTemplateList(tx),
     siteTeamEmployees(tx),
+    siteAppealStaff(tx),
   ]);
   return {
     draft: row.draft,
@@ -235,6 +260,7 @@ export async function siteStateOf(
       blocks: t.blocks,
     })),
     team,
+    people: people.map((p) => ({ id: p.userId, name: p.name, owner: p.isOwner })),
     org: {
       name: profile.name,
       slug: profile.slug,

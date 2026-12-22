@@ -119,6 +119,9 @@ export const TELEGRAM_TEXTS = {
   'telegram.kind.page_closed': { ru: 'Страница контрагента закрыта', section: S },
   'telegram.kind.bot_test': { ru: 'Проверка бота', section: S },
   'telegram.kind.cp_tg_request': { ru: 'Telegram контрагента', section: S },
+  'telegram.kind.site_appeal': { ru: 'Новое обращение с сайта', section: S },
+  'telegram.kind.site_appeal_rep': { ru: 'Обращение с сайта ждёт ответа', section: S },
+  'telegram.kind.cp_msg': { ru: 'Сообщение от контрагента', section: S },
 
   'telegram.kind.task_started': { ru: 'Задача взята в работу', section: S },
   'telegram.kind.task_done': { ru: 'Задача выполнена', section: S },

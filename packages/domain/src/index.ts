@@ -9,6 +9,7 @@ export * from './org/profile';
 export * from './org/legal-form';
 export * from './org/modules';
 export * from './site/limits';
+export * from './site/appeals';
 export * from './site/composition';
 export * from './site/draft';
 export * from './site/page';

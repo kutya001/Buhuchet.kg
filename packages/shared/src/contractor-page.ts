@@ -14,6 +14,7 @@ import {
   PAGE_TIPS,
   PAY_CLAIM_PURPOSES,
   SENT_FILE_COMMENT_MAX,
+  SITE_MESSAGE_MAX,
   type PageTipId,
 } from '@buhuchet/domain';
 import { z } from 'zod';
@@ -464,6 +465,30 @@ export const ContractorTelegramDecisionInput = z.object({
   version: RecordVersion,
 });
 
+/** Раздел «Сообщения» страницы (прототип v212 `pubMsgSec`): последние 20, от старых к новым. */
+export const PageMessages = z.object({
+  total: z.number().int().nonnegative(),
+  /** Сколько из них — ответы бухгалтера. */
+  answers: z.number().int().nonnegative(),
+  items: z.array(
+    z.object({
+      id: Uuid,
+      /** Написал контрагент; иначе — ответ бухгалтера. */
+      mine: z.boolean(),
+      /** Имя и фамилия ответившего. */
+      by: z.string().nullable(),
+      at: z.iso.datetime(),
+      text: z.string(),
+    }),
+  ),
+});
+export type PageMessages = z.infer<typeof PageMessages>;
+
+/** «Написать бухгалтеру»: до 1 000 знаков. */
+export const PageMessageBody = z.object({
+  text: z.string().trim().min(1).max(SITE_MESSAGE_MAX),
+});
+
 /**
  * Открытая страница (прототип pubBody): шапка, строка состояния, «Главное», «Ваш бухгалтер» — всегда;
  * содержимое остальных разделов приходит, только если раздел показан (ТЗ «Разделы, скрытые в учётной
@@ -518,6 +543,8 @@ export const PublicPageBody = z.object({
   contacts: PageContacts.nullable(),
   /** Раздел «Telegram»; только при показанном разделе и подключённом боте. */
   telegram: PageTelegram.nullable(),
+  /** «Сообщения» (доработки 20.12.2026, сайт П9): переписка с бухгалтером; только при показанном разделе. */
+  messages: PageMessages.nullable(),
   /**
    * Блок «Дашборды» (доработки 11.12.2026: дашборды в Витрине данных и просмотр по ссылке, блок 7): действующие
    * ссылки с этим контрагентом при показанном разделе и включённых «Дашбордах по ссылке»; null — блока нет.

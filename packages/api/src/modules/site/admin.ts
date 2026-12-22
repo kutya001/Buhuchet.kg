@@ -5,32 +5,46 @@ import {
   adminSites,
   adminSiteSetOff,
   adminSiteTemplateSave,
+  adminSiteWrites,
   bellOwnerUsers,
   enqueueTelegram,
   getOrgProfile,
+  getOrgSite,
   messageTemplates,
+  schema,
   siteTemplateList,
   telegramChatsOf,
+  uniqueViolation,
+  updateWithHistory,
   withOrgContext,
   withUserContext,
   writeHistory,
 } from '@buhuchet/db';
-import { botPlainText, botTemplate, fillTemplate, type BotMessage } from '@buhuchet/domain';
+import {
+  botPlainText,
+  botTemplate,
+  fillTemplate,
+  SLUG_MESSAGES,
+  slugProblem,
+  type BotMessage,
+} from '@buhuchet/domain';
 import {
   AdminSiteComplaintDoneBody,
   AdminSiteOffBody,
   AdminSites,
+  AdminSiteSlugBody,
   AdminSiteTemplateBody,
+  AdminSiteWritesBody,
   SiteSaved,
   Uuid,
 } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
-import { apiFail } from '../../errors';
+import { apiFail, versionedSaveResponses } from '../../errors';
 import { requirePlatformAdmin } from '../../middleware/access';
 import { putBell } from '../telegram/bell';
 import { botSiteUrl } from '../telegram/staff-view';
-import { error, siteFail, siteToday } from './common';
+import { error, siteFail, siteSlugChanged, siteToday } from './common';
 
 /*
  * Админка → «Организации» → «Сайты организаций» (доработки 20.12.2026, сайт П5, П7; прототип v212
@@ -38,6 +52,8 @@ import { error, siteFail, siteToday } from './common';
  * «Разрешить публикацию» (владельцам — Telegram и колокольчик), жалобы посетителей, шаблоны сайтов.
  * Текстов обращений администратор не видит — только число.
  */
+
+const { organizations } = schema;
 
 const auth = {
   401: { description: 'Нет входа', content: error },
@@ -181,6 +197,102 @@ export function adminSiteOffHandler(deps: ApiDeps): RouteHandler<typeof adminSit
       return version;
     });
     return c.json({ version }, 200);
+  };
+}
+
+export const adminSiteWritesRoute = createRoute({
+  method: 'post',
+  path: '/admin/sites/{orgId}/writes',
+  tags: ['site'],
+  summary: '«Выключить «Написать нам»» и «Включить «Написать нам»» на сайте организации',
+  middleware: [requirePlatformAdmin] as const,
+  request: { params: z.object({ orgId: Uuid }), body: json(AdminSiteWritesBody) },
+  responses: {
+    200: {
+      description: 'Новая версия сайта',
+      content: { 'application/json': { schema: SiteSaved } },
+    },
+    ...auth,
+    404: { description: 'У организации нет сайта', content: error },
+    409: { description: 'Уже переключено другим администратором', content: error },
+  },
+});
+
+/** Блок «Написать нам» (прототип `sadmActions`): сайт остаётся открытым, обращений он не принимает. */
+export function adminSiteWritesHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof adminSiteWritesRoute, AppEnv> {
+  return async (c) => {
+    const { orgId } = c.req.valid('param');
+    const { off } = c.req.valid('json');
+    const ctx = { orgId, userId: c.get('session')!.userId };
+    const version = await withOrgContext(deps.db, ctx, async (tx) => {
+      if (!(await getOrgSite(tx))) siteFail(404, 'site_none');
+      const version = await adminSiteWrites(tx, orgId, off);
+      if (version === null) {
+        apiFail(409, 'record_changed', 'Запись изменена другим пользователем');
+      }
+      await writeHistory(tx, {
+        entity: 'organization',
+        entityId: orgId,
+        action: off ? 'site_writes_off' : 'site_writes_on',
+      });
+      return version;
+    });
+    return c.json({ version }, 200);
+  };
+}
+
+export const adminSiteSlugRoute = createRoute({
+  method: 'put',
+  path: '/admin/sites/{orgId}/slug',
+  tags: ['site'],
+  summary: '«Сменить адрес организации»: прежний адрес сайта 90 дней ведёт на новый',
+  middleware: [requirePlatformAdmin] as const,
+  request: { params: z.object({ orgId: Uuid }), body: json(AdminSiteSlugBody) },
+  responses: {
+    204: { description: 'Адрес сменён' },
+    400: {
+      description: 'Неверный адрес, занятое слово или адрес другой организации',
+      content: error,
+    },
+    ...auth,
+    ...versionedSaveResponses,
+    404: { description: 'Нет такой организации', content: error },
+  },
+});
+
+/** Сменить адрес организации (П1; прототип `sadmSlugDlg`): та же проверка и те же 90 дней прежнего адреса. */
+export function adminSiteSlugHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof adminSiteSlugRoute, AppEnv> {
+  return async (c) => {
+    const { orgId } = c.req.valid('param');
+    const { slug } = c.req.valid('json');
+    const ctx = { orgId, userId: c.get('session')!.userId };
+    try {
+      await withOrgContext(deps.db, ctx, async (tx) => {
+        const profile = await getOrgProfile(tx, orgId);
+        if (!profile) apiFail(404, 'not_found', 'Нет такой организации');
+        const problem = slugProblem(slug, profile.slug);
+        if (problem) apiFail(400, problem, SLUG_MESSAGES[problem], { field: 'slug' });
+        if (slug === profile.slug) return;
+        await updateWithHistory(tx, {
+          table: organizations,
+          entity: 'organization',
+          id: orgId,
+          version: profile.version,
+          patch: { slug },
+        });
+        await siteSlugChanged(tx, { orgId, from: profile.slug, to: slug, today: siteToday(deps) });
+      });
+    } catch (err) {
+      if (uniqueViolation(err) === 'organizations_slug_unique') {
+        apiFail(400, 'slug_taken', SLUG_MESSAGES.slug_taken, { field: 'slug' });
+      }
+      throw err;
+    }
+    return c.body(null, 204);
   };
 }
 

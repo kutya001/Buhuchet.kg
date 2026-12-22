@@ -47,6 +47,7 @@ import { MONEY_TEXTS, TAX_MONEY_TEXTS } from './money-texts';
 import { NEWS_TEXTS } from './news-texts';
 import { ONBOARDING_TEXTS } from './onboarding-texts';
 import { ORG_TEXTS } from './org-texts';
+import { SITE_APPEAL_TEXTS } from './site-appeal-texts';
 import { SITE_TEXTS } from './site-texts';
 import { SUBSCRIPTION_TEXTS } from './subscription-texts';
 import { PLATFORM_DICTS_TEXTS } from './platform-dicts-texts';
@@ -125,6 +126,7 @@ export const UI_TEXTS = {
   ...STATUS_TEXTS,
   ...ORG_TEXTS,
   ...SITE_TEXTS,
+  ...SITE_APPEAL_TEXTS,
   ...SUBSCRIPTION_TEXTS,
   ...SUBSCRIPTIONS_TEXTS,
   ...ONBOARDING_TEXTS,

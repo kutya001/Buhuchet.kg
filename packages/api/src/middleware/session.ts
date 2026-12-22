@@ -45,7 +45,7 @@ const PUBLIC_PATHS = new Set([
  * который знает браузер заявителя.
  */
 const PUBLIC_PATTERNS: readonly RegExp[] = [
-  /^\/api\/page\/[^/]+\/[^/]+(?:\/code|\/telegram|\/files\/[^/]+|\/sent|\/sent\/complete|\/paid|\/paid\/complete|\/forgot|\/tour|\/dash\/[^/]+\/data)?$/,
+  /^\/api\/page\/[^/]+\/[^/]+(?:\/code|\/telegram|\/files\/[^/]+|\/sent|\/sent\/complete|\/message|\/paid|\/paid\/complete|\/forgot|\/tour|\/dash\/[^/]+\/data)?$/,
   // «Задать пароль» по ссылке из Telegram (доработки 14.11.2026, блок 1): ключ ссылки — в пути.
   /^\/api\/auth\/setup\/[A-Za-z0-9_-]{43}$/,
   /^\/api\/landing\/videos\/[a-z0-9][a-z0-9_-]{0,63}\/(?:cover|play|start|watched)$/,
@@ -56,9 +56,9 @@ const PUBLIC_PATTERNS: readonly RegExp[] = [
   // Дашборд по ссылке с кодом (доработки 11.12.2026, блоки 5 и 8): кто смотрит — cookie своей ссылки,
   // её проверяет база (`app.dm_link_state`); неизвестный адрес — как неизвестная ссылка.
   /^\/api\/d\/[^/]{1,64}(?:\/code|\/data|\/leave)?$/,
-  // Сайт организации без входа (доработки 20.12.2026, сайт П2, П7): опубликованная копия, её картинки и
-  // «Пожаловаться»; что видно — решает база (`app.site_public`), неизвестный адрес — «Страница не найдена».
-  /^\/api\/site\/[^/]{1,64}(?:\/complaint|\/logo|\/photo\/[0-9a-f-]{36}|\/team\/[A-Za-z0-9_-]{1,40}\/\d{1,2}|\/yt\/[A-Za-z0-9_-]{11})?$/,
+  // Сайт организации без входа (доработки 20.12.2026, сайт П1, П2, П6–П8): опубликованная копия, её картинки,
+  // «Пожаловаться», «Написать нам», счётчик просмотров и прежний адрес; что видно — решает база (`app.site_public`), неизвестный адрес — «Страница не найдена».
+  /^\/api\/site\/[^/]{1,64}(?:\/complaint|\/appeal|\/seen|\/moved|\/logo|\/photo\/[0-9a-f-]{36}|\/team\/[A-Za-z0-9_-]{1,40}\/\d{1,2}|\/yt\/[A-Za-z0-9_-]{11})?$/,
 ];
 
 const isPublicPath = (path: string) =>

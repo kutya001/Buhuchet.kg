@@ -1,14 +1,18 @@
 import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
 import {
   messageTemplates,
+  phoneCodes,
+  siteAppealAdd,
   siteComplaintAdd,
   siteEmployeePhotoKeys,
   siteMapRows,
+  siteMoved,
   sitePhotoKey,
   sitePhotoShapes,
   sitePublic,
   siteVideoCoverKey,
   siteVideoCovers,
+  siteViewAdd,
   takeRateLimit,
   withOrgContext,
   type SitePublicRow,
@@ -16,27 +20,42 @@ import {
 import {
   botTemplate,
   fillTemplate,
+  formatPhone,
+  phoneProblem,
+  SITE_APPEALS_IP_PER_HOUR,
+  SITE_APPEALS_SITE_PER_HOUR,
   SITE_COMPLAINTS_ALL_PER_HOUR,
   SITE_COMPLAINTS_PER_HOUR,
   SITE_COMPLAINTS_SITE_PER_HOUR,
   siteButtonInput,
   siteButtonProblem,
+  siteButtonValue,
   sitePhotoRefs,
+  siteServiceNames,
   siteUrlProblem,
+  siteWriteKinds,
   siteYoutubeId,
   type SiteButtonKind,
   type SiteButtonLike,
   type SiteSnapLike,
 } from '@buhuchet/domain';
-import { SiteComplaintBody, SitePublicPage, Uuid } from '@buhuchet/shared';
+import {
+  SiteAppealBody,
+  SiteComplaintBody,
+  SiteMovedInfo,
+  SitePublicPage,
+  Uuid,
+} from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { clientIpSubject } from '../../client-ip';
-import { apiError } from '../../errors';
+import { apiError, apiFail } from '../../errors';
 import { alertTexts, sendPlatformAlert } from '../../jobs/alerts';
 import { serverTexts } from '../l10n/texts';
 import { ownLogoKey } from '../org/logo-link';
 import { ownPhotoKey } from '../staff/photo';
+import { flushEvents } from '../telegram/outbox';
+import { appealNoticeTexts, queueAppealNotice } from './appeal-notice';
 import { error, fileToken, ownSiteKey, siteFail, siteToday, snapshotVideoIds } from './common';
 import { redirectToFile } from './photos';
 
@@ -390,6 +409,158 @@ export function siteComplaintHandler(
     });
     if (!saved) return c.json(notFound(), 404);
     return c.json({ ok: true as const }, 200);
+  };
+}
+
+/** Обращения с одного адреса на все сайты (прототип `SITE_AP_HOUR_IP`). */
+const SITE_APPEAL_RATE = {
+  kind: 'site_appeal',
+  max: SITE_APPEALS_IP_PER_HOUR,
+  windowSeconds: 3600,
+} as const;
+/** Обращения на один сайт со всех адресов (субъект — организация). */
+export const SITE_APPEAL_SITE_RATE = {
+  kind: 'site_appeal_site',
+  max: SITE_APPEALS_SITE_PER_HOUR,
+  windowSeconds: 3600,
+} as const;
+
+const ok = z.object({ ok: z.literal(true) });
+const okResponse = { content: { 'application/json': { schema: ok } } };
+
+export const siteAppealRoute = createRoute({
+  method: 'post',
+  path: '/site/{slug}/appeal',
+  tags: ['site'],
+  summary: '«Написать нам»: заявка или вопрос посетителя сайта организации (без входа)',
+  request: {
+    params: SlugParam,
+    body: { required: true, content: { 'application/json': { schema: SiteAppealBody } } },
+  },
+  responses: {
+    200: { description: 'Обращение принято', ...okResponse },
+    400: {
+      description: 'Нет имени, согласия или текста вопроса, неверный телефон или Telegram, длинный текст',
+      content: error,
+    },
+    ...nf,
+    409: {
+      description: 'Формы сайта сейчас выключены или такой кнопки на сайте нет (`appeal_closed`)',
+      content: error,
+    },
+    429: {
+      description: 'Больше 3 обращений в час с адреса или 30 в час на сайт',
+      content: error,
+    },
+  },
+});
+
+/** Номер кнопки «Позвонить», которую сайт и так показывает; нет такой — null. */
+async function shownPhone(deps: ApiDeps, site: SitePublicRow, snap: VisitorSnap) {
+  const facts = { name: '', head: null, phone: site.phone, email: null, address: null, cppage: false };
+  for (const b of snap.btns as unknown as SiteButtonLike[]) {
+    if (b.k !== 'call' || (b as { off?: boolean }).off === true) continue;
+    if (siteButtonProblem(b, facts)) continue;
+    const digits = siteButtonValue(b, facts).replace(/\D/g, '');
+    if (digits) return formatPhone(`+${digits}`, await phoneCodes(deps.db));
+  }
+  return null;
+}
+
+/**
+ * «Написать нам» (прототип `siteApTake`): поле-ловушка — «принято» без записи; пределы — 3 в час с адреса и 30
+ * в час на сайт; телефон «Спам» и демо-организация — обычное «Спасибо!» без записи; повтор с того же
+ * телефона за сутки дописывается к первому обращению. Услуги «Что нужно» — только из блока «Услуги» этого сайта.
+ */
+export function siteAppealHandler(deps: ApiDeps): RouteHandler<typeof siteAppealRoute, AppEnv> {
+  return async (c) => {
+    const { slug } = c.req.valid('param');
+    const body = c.req.valid('json');
+    if (body.website) return c.json({ ok: true as const }, 200);
+    const subject = clientIpSubject(c, deps, 'site_appeal');
+    const site = await visible(deps, slug);
+    if (!site) return c.json(notFound(), 404);
+    const snap = visitorSnap(site.published);
+    if (site.formsOff || !siteWriteKinds(snap).includes(body.kind)) siteFail(409, 'appeal_closed');
+    const problem = phoneProblem(body.phone, await phoneCodes(deps.db));
+    if (problem) apiFail(400, 'invalid_phone', problem, { field: 'phone' });
+    const slot = await takeRateLimit(deps.db, SITE_APPEAL_RATE, subject);
+    const perSite = slot.ok
+      ? await takeRateLimit(deps.db, SITE_APPEAL_SITE_RATE, site.orgId)
+      : slot;
+    if (!perSite.ok) {
+      // ОТКЛОНЕНИЕ: docs/deviations.md#О-216 — номер организации только если его показывает сам сайт.
+      const phone = await shownPhone(deps, site, snap);
+      if (phone) siteFail(429, 'appeal_rate_phone', { phone });
+      siteFail(429, 'appeal_rate');
+    }
+    const texts = await appealNoticeTexts(deps);
+    const services = siteServiceNames(snap);
+    const lead = body.kind === 'lead';
+    const res = await withOrgContext(deps.db, orgCtx(site.orgId), async (tx) => {
+      const added = await siteAppealAdd(tx, {
+        kind: body.kind,
+        name: body.name,
+        phone: body.phone,
+        tg: body.tg ? `@${body.tg.replace(/^@/, '')}` : null,
+        firm: (lead && body.firm) || null,
+        needs: lead ? services.filter((n) => body.needs?.includes(n)) : [],
+        body: body.text,
+        ipHash: subject,
+        today: siteToday(deps),
+      });
+      const queued =
+        added.outcome === 'new' && added.id
+          ? await queueAppealNotice(deps, tx, { ...body, id: added.id }, texts)
+          : [];
+      return { ...added, queued };
+    });
+    if (res.outcome === 'closed') siteFail(409, 'appeal_closed');
+    await flushEvents(deps, site.orgId, res.queued);
+    return c.json({ ok: true as const }, 200);
+  };
+}
+
+/** Просмотры с одного адреса: не больше 10 в минуту (офис за одним адресом), остальные не считаются. */
+const SITE_SEEN_RATE = { kind: 'site_seen', max: 10, windowSeconds: 60 } as const;
+
+export const siteSeenRoute = createRoute({
+  method: 'post',
+  path: '/site/{slug}/seen',
+  tags: ['site'],
+  summary: 'Просмотр сайта: число по дням, без сторонних счётчиков и без сведений о посетителе',
+  request: { params: SlugParam },
+  responses: { 200: { description: 'Принято (и когда просмотр не засчитан)', ...okResponse } },
+});
+
+/** Просмотр (прототип `siteView`): раз в минуту на браузер шлёт страница; ответ всегда одинаковый. */
+export function siteSeenHandler(deps: ApiDeps): RouteHandler<typeof siteSeenRoute, AppEnv> {
+  return async (c) => {
+    const { slug } = c.req.valid('param');
+    const slot = await takeRateLimit(deps.db, SITE_SEEN_RATE, clientIpSubject(c, deps, 'site_seen'));
+    if (slot.ok) await siteViewAdd(deps.db, slug, siteToday(deps));
+    return c.json({ ok: true as const }, 200);
+  };
+}
+
+export const siteMovedRoute = createRoute({
+  method: 'get',
+  path: '/site/{slug}/moved',
+  tags: ['site'],
+  summary: 'Куда переехал сайт: прежний адрес 90 дней ведёт на новый',
+  request: { params: SlugParam },
+  responses: {
+    200: {
+      description: 'Новый адрес; не переезжал, срок вышел или сайт не виден — null',
+      content: { 'application/json': { schema: SiteMovedInfo } },
+    },
+  },
+});
+
+export function siteMovedHandler(deps: ApiDeps): RouteHandler<typeof siteMovedRoute, AppEnv> {
+  return async (c) => {
+    const { slug } = c.req.valid('param');
+    return c.json({ slug: await siteMoved(deps.db, slug, siteToday(deps)) }, 200);
   };
 }
 

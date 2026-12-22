@@ -1457,6 +1457,13 @@
       "when": 1797824431738,
       "tag": "0207_site_stage1",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1797915588770,
+      "tag": "0208_site_stage2",
+      "breakpoints": true
     }
   ]
 }

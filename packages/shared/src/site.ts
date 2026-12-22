@@ -10,6 +10,12 @@
  */
 import {
   SITE_ACCENT_PATTERN,
+  SITE_APPEAL_FIRM_MAX,
+  SITE_APPEAL_KINDS,
+  SITE_APPEAL_NAME_MAX,
+  SITE_APPEAL_RESULTS,
+  SITE_APPEAL_STATUSES,
+  SITE_APPEAL_TG_PATTERN,
   SITE_ANIMATIONS,
   SITE_BACKGROUNDS,
   SITE_BLOCK_KINDS,
@@ -35,6 +41,7 @@ import {
 } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, Uuid } from './common';
+import { listPageSchema, ListExportParams, ListQueryParams, ListValuesQuery } from './list';
 
 const IsoDateNullable = IsoDate.nullable();
 
@@ -317,6 +324,8 @@ export const SiteState = z.object({
   covers: z.array(z.string()),
   templates: z.array(SiteTemplate),
   team: z.array(SiteTeamMember),
+  /** Кому могут приходить обращения: владельцы и сотрудники с правом «Работать с обращениями с сайта». */
+  people: z.array(z.object({ id: Uuid, name: z.string(), owner: z.boolean() })),
   org: SiteOrgInfo,
 });
 export type SiteState = z.infer<typeof SiteState>;
@@ -334,7 +343,7 @@ export const SitePublishBody = z.object({
 export const SiteSettingsBody = z.object({
   version: z.number().int().nonnegative(),
   searchOn: z.boolean(),
-  /** Кому приходят обращения (этап 2): null — всем с правом «Обращения с сайта». */
+  /** Кому приходят обращения (П8): null — владельцам. */
   recipients: z.array(Uuid).max(200).nullable(),
 });
 /** Ответ сохранения: новая версия строки сайта. */
@@ -369,6 +378,125 @@ export const SiteComplaintBody = z.object({
   /** Поле-ловушка: человек его не видит и не заполняет. */
   website: z.string().max(200).optional(),
 });
+
+/**
+ * «Написать нам» (П8): согласие на обработку данных обязательно; у вопроса обязателен текст. Телефон — «+» и
+ * цифры с кодом страны (маску страны проверяет метод), Telegram можно не писать.
+ */
+export const SiteAppealBody = z
+  .object({
+    kind: z.enum(['lead', 'q']),
+    name: z.string().trim().min(1).max(SITE_APPEAL_NAME_MAX),
+    phone: z.string().regex(/^\+\d{4,15}$/),
+    tg: z.union([z.literal(''), z.string().trim().regex(SITE_APPEAL_TG_PATTERN)]).optional(),
+    firm: z.string().trim().max(SITE_APPEAL_FIRM_MAX).optional(),
+    needs: z.array(text(SITE_LIMITS.short)).max(SITE_LIMITS.items).optional(),
+    text: z.string().trim().max(SITE_MESSAGE_MAX),
+    consent: z.literal(true),
+    /** Поле-ловушка: человек его не видит и не заполняет. */
+    website: z.string().max(200).optional(),
+  })
+  .refine((b) => b.kind !== 'q' || b.text.length > 0, { path: ['text'], message: 'text' });
+export type SiteAppealBody = z.infer<typeof SiteAppealBody>;
+
+/** Куда переехал сайт с прежнего адреса (90 дней); не переезжал — null. */
+export const SiteMovedInfo = z.object({ slug: z.string().nullable() });
+
+/* ═════════════ «Контрагенты» → «Обращения с сайта» (П8, П9) ═════════════ */
+
+const AppealKind = z.enum(SITE_APPEAL_KINDS);
+const AppealStatus = z.enum(SITE_APPEAL_STATUSES);
+const AppealResult = z.enum(SITE_APPEAL_RESULTS);
+
+export const SiteAppealListQuery = ListQueryParams;
+export const SiteAppealValuesQuery = ListValuesQuery;
+export const SiteAppealExportQuery = ListExportParams;
+
+export const SiteAppealItem = z.object({
+  id: Uuid,
+  kind: AppealKind,
+  name: z.string(),
+  firm: z.string().nullable(),
+  phone: z.string().nullable(),
+  /** Номер, как его показывает экран: «+996 555 100 200». */
+  phoneText: z.string(),
+  /** У сообщений контрагента — последнее сообщение переписки. */
+  text: z.string(),
+  /** Сколько повторов с того же телефона дописано сюда. */
+  repeats: z.number().int(),
+  status: AppealStatus,
+  result: AppealResult.nullable(),
+  responsible: z.string().nullable(),
+  createdAt: Moment,
+  version: z.number().int(),
+});
+export type SiteAppealItem = z.infer<typeof SiteAppealItem>;
+export const SiteAppealList = listPageSchema(SiteAppealItem);
+export type SiteAppealList = z.infer<typeof SiteAppealList>;
+
+/** Плашки вкладки и счётчик у её названия. */
+export const SiteAppealCounts = z.object({
+  new: z.number().int(),
+  work: z.number().int(),
+  /** Сайт включён, но ещё не опубликован — подсказка, откуда придут заявки. */
+  noSite: z.boolean(),
+});
+export type SiteAppealCounts = z.infer<typeof SiteAppealCounts>;
+
+const AppealLink = z.object({ id: Uuid, name: z.string() });
+
+/** Карточка обращения. */
+export const SiteAppealCard = SiteAppealItem.extend({
+  /** Имя, как его написал посетитель. */
+  ownName: z.string(),
+  tg: z.string().nullable(),
+  needs: z.array(z.string()),
+  note: z.string(),
+  responsibleId: Uuid.nullable(),
+  /** Контрагент, который написал со страницы. */
+  contractor: AppealLink.nullable(),
+  /** Контрагент, созданный из обращения (виден по области «Контрагентов»). */
+  created: AppealLink.nullable(),
+  more: z.array(
+    z.object({ at: Moment, kind: z.string(), text: z.string(), needs: z.array(z.string()) }),
+  ),
+  messages: z.array(
+    z.object({
+      id: Uuid,
+      mine: z.boolean(),
+      by: z.string().nullable(),
+      text: z.string(),
+      at: Moment,
+    }),
+  ),
+  history: z.array(
+    z.object({
+      at: Moment,
+      action: z.string(),
+      by: z.string().nullable(),
+      value: z.string().nullable(),
+    }),
+  ),
+  /** WhatsApp с приветствием (шаблон `waSiteHello`; контрагенту — без текста). */
+  whatsApp: z.string().nullable(),
+  /** Имя в Telegram без «@» для ссылки t.me; не указано — null. */
+  telegram: z.string().nullable(),
+  /** Кого можно назначить ответственным — только владельцу. */
+  staff: z.array(z.object({ id: Uuid, name: z.string() })),
+});
+export type SiteAppealCard = z.infer<typeof SiteAppealCard>;
+
+export const SiteAppealVersionBody = z.object({ version: z.number().int().nonnegative() });
+export const SiteAppealAssignBody = SiteAppealVersionBody.extend({ userId: Uuid });
+export const SiteAppealCloseBody = SiteAppealVersionBody.extend({ result: AppealResult });
+export const SiteAppealNoteBody = SiteAppealVersionBody.extend({
+  note: z.string().trim().max(SITE_MESSAGE_MAX),
+});
+export const SiteAppealReplyBody = SiteAppealVersionBody.extend({
+  text: z.string().trim().min(1).max(SITE_MESSAGE_MAX),
+});
+/** Ответ «Ответить»: карточка и ушло ли сообщение в Telegram контрагента. */
+export const SiteAppealReplied = z.object({ card: SiteAppealCard, telegram: z.boolean() });
 
 /* ═════════════ Админка → «Сайты организаций» ═════════════ */
 
@@ -419,6 +547,10 @@ export const AdminSiteOffBody = z.object({
   /** Причина снятия; null — «Разрешить публикацию». */
   reason: z.string().trim().min(1).max(SITE_OFF_REASON_MAX).nullable(),
 });
+/** «Выключить «Написать нам»» — true, «Включить» — false. */
+export const AdminSiteWritesBody = z.object({ off: z.boolean() });
+/** «Сменить адрес организации»: проверки — как в «Моя организация». */
+export const AdminSiteSlugBody = z.object({ slug: z.string().trim().toLowerCase().max(64) });
 export const AdminSiteComplaintDoneBody = z.object({
   resolution: z.string().trim().min(1).max(SITE_RESOLUTION_MAX),
 });

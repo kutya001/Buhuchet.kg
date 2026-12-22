@@ -294,10 +294,6 @@ export const SITE_TEXTS = {
     ru: 'Администратор платформы выключил блок «Написать нам» на вашем сайте.',
     section: S,
   },
-  'site.ed.n.stage': {
-    ru: 'Обращения с сайта появятся в следующем выпуске: пока блоки «Написать нам» и «Кабинет клиента» посетители не видят.',
-    section: S,
-  },
   'site.ed.seg': { ru: 'Что показать', section: S },
   'site.ed.seg.list': { ru: 'Блоки', section: S },
   'site.ed.seg.page': { ru: 'Страница', section: S },

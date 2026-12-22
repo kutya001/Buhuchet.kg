@@ -20,6 +20,7 @@ import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiError, versionedSaveResponses } from '../../errors';
 import { orgContextOf, requireEmployee, requirePermission } from '../../middleware/access';
+import { siteSlugChanged, siteToday } from '../site/common';
 import { checkPhone } from '../staff/create';
 import { logoLink } from './logo-link';
 
@@ -150,6 +151,7 @@ export function updateOrgProfileHandler(
     try {
       const profile = await withOrgContext(deps.db, ctx, async (tx) => {
         const phone = body.phone === undefined ? undefined : await checkPhone(tx, body.phone);
+        const before = body.slug === undefined ? null : await getOrgProfile(tx, ctx.orgId);
         await updateWithHistory(tx, {
           table: organizations,
           entity: 'organization',
@@ -165,6 +167,10 @@ export function updateOrgProfileHandler(
             slug: body.slug,
           },
         });
+        if (before && body.slug !== undefined) {
+          const move = { orgId: ctx.orgId, from: before.slug, to: body.slug };
+          await siteSlugChanged(tx, { ...move, today: siteToday(deps) });
+        }
         return (await getOrgProfile(tx, ctx.orgId))!;
       });
       return c.json(await orgProfileBody(deps, profile), 200);

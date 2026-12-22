@@ -163,6 +163,9 @@ export async function siteHistory(
           'site_on',
           'site_review',
           'site_complaint',
+          'site_writes_off',
+          'site_writes_on',
+          'site_slug',
         ]),
       ),
     )
@@ -587,6 +590,14 @@ export async function adminSiteSetOff(
 ): Promise<number | null> {
   const rows = await tx.execute<{ v: number | null }>(
     sql`select app.admin_site_set_off(${orgId}::uuid, ${reason}) as v`,
+  );
+  return rows[0]?.v ?? null;
+}
+
+/** «Выключить / Включить «Написать нам»»: новая версия; нет сайта или уже так — null (`app.admin_site_writes`). */
+export async function adminSiteWrites(tx: Tx, orgId: string, off: boolean): Promise<number | null> {
+  const rows = await tx.execute<{ v: number | null }>(
+    sql`select app.admin_site_writes(${orgId}::uuid, ${off}) as v`,
   );
   return rows[0]?.v ?? null;
 }
