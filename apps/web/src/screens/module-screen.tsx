@@ -43,9 +43,12 @@ const OrgsSubsTab = dynamic(() => import('../admin/subs-tab').then((m) => m.Orgs
 const OrgsList = dynamic(() => import('../admin/orgs-list').then((m) => m.OrgsList), {
   loading: ScreenLoading,
 });
-const AdminSitesTab = dynamic(() => import('../site/admin/admin-sites').then((m) => m.AdminSitesTab), {
-  loading: ScreenLoading,
-});
+const AdminSitesTab = dynamic(
+  () => import('../site/admin/admin-sites').then((m) => m.AdminSitesTab),
+  {
+    loading: ScreenLoading,
+  },
+);
 const TechDocsScreen = dynamic(
   () => import('../admin/techdocs-screen').then((m) => m.TechDocsScreen),
   { loading: ScreenLoading },
@@ -123,9 +126,12 @@ const OrgSubTab = dynamic(() => import('../org/sub-screen').then((m) => m.OrgSub
   loading: ScreenLoading,
 });
 // «Сайт» организации: конструктор — отдельной частью сборки, грузится только во вкладке.
-const SiteEditorTab = dynamic(() => import('../site/editor/site-editor').then((m) => m.SiteEditorTab), {
-  loading: ScreenLoading,
-});
+const SiteEditorTab = dynamic(
+  () => import('../site/editor/site-editor').then((m) => m.SiteEditorTab),
+  {
+    loading: ScreenLoading,
+  },
+);
 const PlatformDictsAdmin = dynamic(
   () => import('../platform-dicts/pdicts-screen').then((m) => m.PlatformDictsAdmin),
   { loading: ScreenLoading },

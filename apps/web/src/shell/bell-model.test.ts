@@ -114,14 +114,17 @@ describe('куда ведёт строка — как bellGo прототипа'
     expect(bellGoOf({ kind: 'profile', id: ID }, ctx)).toEqual({ kind: 'profile' });
     // Сайт организации (сайт П7): владельцу — вкладка «Сайт», администратору — «Сайты организаций»:
     // жалоба — часть «Жалобы», отправлен на проверку — часть «Сайты».
-    expect(bellGoOf({ kind: 'site', id: ID }, ctx)).toEqual({ kind: 'href', href: '/app/org/site' });
+    expect(bellGoOf({ kind: 'site', id: ID }, ctx)).toEqual({
+      kind: 'href',
+      href: '/app/org/site',
+    });
     expect(bellGoOf({ kind: 'admin_site', id: ID }, ctx)).toEqual({
       kind: 'href',
       href: '/app/orgs/sites?part=cmp',
     });
     expect(bellGoOf({ kind: 'admin_site', id: 'sites' }, ctx)).toEqual({
       kind: 'href',
-      href: '/app/orgs/sites',
+      href: '/app/orgs/sites?part=sites',
     });
     expect(bellGoOf({ kind: 'news', id: 'v123' }, ctx)).toEqual({
       kind: 'href',

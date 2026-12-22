@@ -17,11 +17,14 @@
 -- снят с публикации, разрешён; администраторам: отправлен на проверку) и `site_complaint` (администраторам: жалоба). Роль приложения правит у фото только
 -- `deleted_at` (убрать с полки; вернуть нельзя — `org_site_photos_update_guard`), роли «Витрины данных» читают новые
 -- столбцы (номер ролика YouTube — открытые данные).
--- Блокировки: telegram_outbox — ACCESS EXCLUSIVE до конца всей пачки миграций (проверка видов читает очередь целиком:
--- строки хранятся 90 дней, до ~100 тыс. строк — меньше секунды, как в 0201); всё это время ждут отправка Telegram
--- и действия, которые ставят сообщения в очередь. org_site_photos — ACCESS EXCLUSIVE (новые столбцы без значения
--- по умолчанию — только метаданные; индексы — на почти пустой таблице); employees — SHARE на время построения
--- частичного индекса (сотни — тысячи строк, миллисекунды); ожидание блокировки ограничено 10 с, как в 0203–0206.
+-- Блокировки (вся пачка миграций — одна транзакция, поэтому каждая держится до её конца): employees — SHARE
+-- (частичный индекс строится по сотням — тысячам строк за миллисекунды; правка сотрудников ждёт конца пачки);
+-- org_site_photos — ACCESS EXCLUSIVE (новые столбцы без значения по умолчанию — только метаданные; индексы — на почти
+-- пустой таблице); telegram_outbox — ACCESS EXCLUSIVE (проверка видов читает очередь целиком: строки хранятся
+-- 90 дней, до ~100 тыс. строк — меньше секунды, как в 0201), всё это время ждут отправка Telegram и действия,
+-- которые ставят сообщения в очередь. Очередь блокируется последней: транзакция, которая уже правит сотрудника и
+-- потом ставит сообщение, не встаёт с миграцией во взаимную блокировку. Ожидание блокировки ограничено 10 с, как
+-- в 0203–0206.
 -- Откат — новой миграцией, после того как код перестанет пользоваться новым: DROP FUNCTION новых функций;
 -- DROP POLICY org_site_photos_insert_guard, org_site_photos_update_guard; REVOKE UPDATE (deleted_at) и права ролей
 -- «Витрины данных» на deleted_at, yt; удалить строки очереди видов `site`, `site_complaint` и вернуть прежнюю проверку
@@ -29,13 +32,13 @@
 -- полке как фото); перед DROP COLUMN deleted_at — удалить помеченные строки и их файлы (иначе убранные фото вернутся
 -- на полку); DROP INDEX employees_photo_key_idx, org_site_photos_storage_key, org_site_photos_yt_key.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
-ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_kind_check";--> statement-breakpoint
 ALTER TABLE "org_site_photos" ADD COLUMN "deleted_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "org_site_photos" ADD COLUMN "yt" text;--> statement-breakpoint
 CREATE INDEX "employees_photo_key_idx" ON "employees" USING btree ("photo_key") WHERE "employees"."photo_key" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "org_site_photos_storage_key" ON "org_site_photos" USING btree ("storage_key");--> statement-breakpoint
 CREATE UNIQUE INDEX "org_site_photos_yt_key" ON "org_site_photos" USING btree ("org_id","yt") WHERE "org_site_photos"."yt" is not null;--> statement-breakpoint
 ALTER TABLE "org_site_photos" ADD CONSTRAINT "org_site_photos_yt_check" CHECK ("org_site_photos"."yt" is null or "org_site_photos"."yt" ~ '^[A-Za-z0-9_-]{11}$');--> statement-breakpoint
+ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_kind_check";--> statement-breakpoint
 ALTER TABLE "telegram_outbox" ADD CONSTRAINT "telegram_outbox_kind_check" CHECK ("telegram_outbox"."kind" in ('reminders', 'task_new', 'task_on_confirm', 'task_confirmed', 'task_rework', 'task_cancelled', 'report_fix', 'code', 'linked', 'relinked', 'unlinked', 'pass_changed', 'pass_reset', 'broadcast', 'lead', 'login_locked', 'alert', 'relink_code', 'page_closed', 'bot_test', 'cp_tg_request', 'task_started', 'task_done', 'bot_ask', 'nudge', 'not_me', 'bot_cmd', 'group', 'cp_file', 'setup_link', 'sub', 'sub_check', 'storage_check', 'dm_token', 'dm_link', 'task_series_end', 'task_series_stop', 'request', 'request_new', 'request_reply', 'site', 'site_complaint'));--> statement-breakpoint
 CREATE POLICY "org_site_photos_insert_guard" ON "org_site_photos" AS RESTRICTIVE FOR INSERT TO "buhuchet_app" WITH CHECK ("org_site_photos"."created_by" = app.current_user_id() and "org_site_photos"."deleted_at" is null);--> statement-breakpoint
 CREATE POLICY "org_site_photos_update_guard" ON "org_site_photos" AS RESTRICTIVE FOR UPDATE TO "buhuchet_app" USING ("org_site_photos"."deleted_at" is null and "org_site_photos"."yt" is null) WITH CHECK ("org_site_photos"."deleted_at" is not null);--> statement-breakpoint

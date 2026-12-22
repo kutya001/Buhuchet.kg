@@ -105,7 +105,10 @@ describe('roleFormLock — как roleLock прототипа', () => {
         roleId,
         permission,
         selected,
-        lock: siteEditGranted(permission, message ? (LOCK_BY_MESSAGE.get(message) ?? message) : null),
+        lock: siteEditGranted(
+          permission,
+          message ? (LOCK_BY_MESSAGE.get(message) ?? message) : null,
+        ),
       });
     }
   });

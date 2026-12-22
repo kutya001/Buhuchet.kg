@@ -105,14 +105,15 @@ export type OrgSitePatch = Partial<
  * Записать сайт с новой версией (строка уже под блокировкой `getOrgSite({ lock: true })`). Кто изменил —
  * всегда вошедший: так требует политика `org_sites_update_guard`.
  */
-export async function updateOrgSite(
-  tx: Tx,
-  userId: string,
-  patch: OrgSitePatch,
-): Promise<number> {
+export async function updateOrgSite(tx: Tx, userId: string, patch: OrgSitePatch): Promise<number> {
   const [row] = await tx
     .update(orgSites)
-    .set({ ...patch, updatedBy: userId, updatedAt: sql`now()`, version: sql`${orgSites.version} + 1` })
+    .set({
+      ...patch,
+      updatedBy: userId,
+      updatedAt: sql`now()`,
+      version: sql`${orgSites.version} + 1`,
+    })
     .returning({ version: orgSites.version });
   return row!.version;
 }
@@ -156,7 +157,13 @@ export async function siteHistory(
       and(
         eq(auditLog.entity, 'organization'),
         eq(auditLog.entityId, orgId),
-        inArray(auditLog.action, ['site_publish', 'site_off', 'site_on', 'site_review']),
+        inArray(auditLog.action, [
+          'site_publish',
+          'site_off',
+          'site_on',
+          'site_review',
+          'site_complaint',
+        ]),
       ),
     )
     .orderBy(desc(auditLog.at), desc(auditLog.id))
@@ -285,9 +292,7 @@ export async function markSitePhotoDeleted(tx: Tx, id: string): Promise<boolean>
   const rows = await tx
     .update(orgSitePhotos)
     .set({ deletedAt: sql`now()` })
-    .where(
-      and(eq(orgSitePhotos.id, id), isNull(orgSitePhotos.deletedAt), isNull(orgSitePhotos.yt)),
-    )
+    .where(and(eq(orgSitePhotos.id, id), isNull(orgSitePhotos.deletedAt), isNull(orgSitePhotos.yt)))
     .returning({ id: orgSitePhotos.id });
   return rows.length > 0;
 }

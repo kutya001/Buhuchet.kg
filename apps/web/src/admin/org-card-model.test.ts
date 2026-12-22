@@ -48,9 +48,14 @@ describe('карточка организации: «История»', () => {
   });
 
   it('события сайта — словами «Истории сайта», причина жалобы — словами окна «Пожаловаться»', () => {
-    const pub = (to: string) =>
-      orgHistoryText(t, entry({ action: 'site_publish', changes: [{ field: 'site', to }] }));
-    expect(pub('first')).toBe(t('site.ed.hist.e.pub_first'));
+    const pub = (to: string, reason: string | null = null) =>
+      orgHistoryText(
+        t,
+        entry({ action: 'site_publish', changes: [{ field: 'site', to }], reason }),
+      );
+    expect(pub('first', 'buhuchet.kg/org-a')).toBe(
+      'Сайт организации опубликован: buhuchet.kg/org-a',
+    );
     expect(pub('update')).toBe(t('site.ed.hist.e.pub'));
     expect(orgHistoryText(t, entry({ action: 'site_off', reason: 'Чужие фото' }))).toBe(
       t('site.ed.hist.e.off', { why: 'Чужие фото' }),
@@ -233,6 +238,10 @@ describe('карточка организации: «История»', () => {
     expect(orgHistoryWho(t, entry({ actor: 'Асанова А.', actorAdmin: false }))).toBe('Асанова А.');
     expect(orgHistoryWho(t, entry({}))).toBe('Администратор платформы');
     expect(orgHistoryWho(t, entry({ actorAdmin: false }))).toBe(t('status.system'));
+    // Жалоба на сайт — от посетителя (прототип `whoName('guest')`).
+    expect(orgHistoryWho(t, entry({ action: 'site_complaint', actorAdmin: false }))).toBe(
+      'Посетитель сайта',
+    );
     expect(orgHistoryItems(t, [entry({ action: 'create' })])).toEqual([
       {
         id: 'organization-1',

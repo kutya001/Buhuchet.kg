@@ -70,6 +70,7 @@ export function sourceVersion(env = process.env, root = ROOT) {
  */
 export const PRODUCT_SECTIONS = {
   datamart: 'Витрина данных',
+  site: 'Сайт организации',
   requests: 'Запросы',
   leads: 'Заявки с лендинга',
 };

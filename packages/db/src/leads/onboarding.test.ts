@@ -84,7 +84,8 @@ describe.skipIf(!databaseAvailable())('Первый запуск организ�
       'q-tg',
       'q-cal',
     ]);
-    expect(ref?.content.base).toEqual(defaultOrgPolicy().features);
+    // «Сайт организации» (доработки 20.12.2026) в основном наборе прототипа не назван: нет ключа — выключен.
+    expect({ site: false, ...ref?.content.base }).toEqual(defaultOrgPolicy().features);
     expect(ref?.mods.reports).toMatch(/^Все отчёты клиентов/);
   });
 

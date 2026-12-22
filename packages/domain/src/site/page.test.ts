@@ -6,6 +6,7 @@ import {
   siteButtonHref,
   siteButtonProblem,
   siteButtonShown,
+  siteDescription,
   siteGisUrl,
   siteHeadButtons,
   siteMapAddress,
@@ -176,9 +177,9 @@ describe('меню, тема, анимация, «Цифры»', () => {
     expect(siteModeOf({ mode: 'dark' })).toBe('dark');
     expect(siteModeOf({ mode: 'нет' })).toBe('white');
     expect(siteAnimationOf({ anim: 'zoom' })).toBe('zoom');
-    expect(siteAnimationOf({ anim: 'zoom' }, { id: 'x', k: 'about', hide: false, an: 'flip' })).toBe(
-      'flip',
-    );
+    expect(
+      siteAnimationOf({ anim: 'zoom' }, { id: 'x', k: 'about', hide: false, an: 'flip' }),
+    ).toBe('flip');
     expect(siteAnimationOf({ anim: 'bad' })).toBe('up');
   });
   it('число для счётчика', () => {
@@ -261,5 +262,24 @@ describe('смена шаблона и проверка перед публик�
     );
     snap.seo = { title: '', desc: '', img: 'p6' };
     expect([...sitePhotoRefs(snap)].sort()).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6']);
+  });
+
+  it('описание для поиска: своё, иначе первый абзац видимого «Первого экрана» или «О нас», до 160 знаков по слову', () => {
+    const snap = snapOf();
+    snap.blocks = [
+      { id: 'h0', k: 'head', hide: false },
+      { id: 'h', k: 'hero', hide: true, text: 'Скрытый первый экран' },
+      { id: 'a', k: 'about', hide: false, text: '  Ведём учёт\n с 2010 года.\n\nВторой абзац.' },
+    ];
+    expect(siteDescription(snap)).toBe('Ведём учёт с 2010 года.');
+    snap.seo = { title: '', desc: '  Своё описание ', img: null };
+    expect(siteDescription(snap)).toBe('Своё описание');
+    snap.seo = { title: '', desc: '', img: null };
+    snap.blocks = [{ id: 'a', k: 'about', hide: false, text: `${'слово '.repeat(40)}конец` }];
+    const long = siteDescription(snap);
+    expect(long.length).toBeLessThanOrEqual(160);
+    expect(long.endsWith('слово…')).toBe(true);
+    snap.blocks = [{ id: 'a', k: 'about', hide: false, text: '   ' }];
+    expect(siteDescription(snap)).toBe('');
   });
 });

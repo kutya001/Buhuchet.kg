@@ -36,6 +36,7 @@ import {
   dropSiteFiles,
   error,
   inSite,
+  lockedSite,
   ownSiteKey,
   SITE_PHOTO_SECTION,
   siteFail,
@@ -62,7 +63,12 @@ const photoBodyLimit = bodyLimit({
   maxSize: SITE_PHOTO_MAX_BYTES,
   onError: (c) =>
     c.json(
-      { error: { code: 'photo_too_large', message: 'Фото больше 4 МБ после обрезки: выберите его заново' } },
+      {
+        error: {
+          code: 'photo_too_large',
+          message: 'Фото больше 4 МБ после обрезки: выберите его заново',
+        },
+      },
       413,
     ),
 });
@@ -90,6 +96,7 @@ export const sitePhotoUploadRoute = createRoute({
     200: { description: 'Фото на полке', content: { 'application/json': { schema: SitePhoto } } },
     400: { description: 'Не фото или больше 60 фото', content: error },
     ...auth,
+    404: { description: 'Сайта ещё нет: сначала открыть вкладку «Сайт»', content: error },
     413: { description: 'Больше 4 МБ', content: error },
     429: { description: 'Больше 30 загрузок в час', content: error },
   },
@@ -123,6 +130,8 @@ export function sitePhotoUploadHandler(
     await deps.storage.put(key, bytes, { contentType: type });
     try {
       await withOrgContext(deps.db, ctx, async (tx) => {
+        // Строка сайта под замком (сайта нет — 404): две загрузки одновременно не проходят предел 60 обе.
+        await lockedSite(tx);
         if ((await sitePhotoCount(tx)) >= SITE_PHOTOS_MAX) siteFail(400, 'photo_max');
         await insertSitePhoto(tx, {
           id,

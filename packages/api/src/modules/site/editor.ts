@@ -176,11 +176,7 @@ async function fetchCover(deps: ApiDeps, id: string): Promise<Uint8Array | null>
  * Обложки новых роликов черновика — после транзакции сохранения (внешний вызов — вне транзакции, п. О-46):
  * файл в хранилище, строка полки с номером ролика. Ответ — все ролики черновика с обложкой.
  */
-async function takeCovers(
-  deps: ApiDeps,
-  ctx: OrgContext,
-  ids: string[],
-): Promise<string[]> {
+async function takeCovers(deps: ApiDeps, ctx: OrgContext, ids: string[]): Promise<string[]> {
   if (!ids.length) return [];
   const have = await withOrgContext(deps.db, ctx, (tx) => siteVideoCovers(tx, ids));
   for (const id of ids.filter((x) => !have.has(x)).slice(0, 6)) {
@@ -258,7 +254,10 @@ export const sitePublishRoute = createRoute({
   responses: {
     ...savedResponse,
     ...auth,
-    400: { description: 'Нет согласия с «Правилами размещения» или черновик не по схеме', content: error },
+    400: {
+      description: 'Нет согласия с «Правилами размещения» или черновик не по схеме',
+      content: error,
+    },
     ...versionedSaveResponses,
   },
 });
@@ -306,11 +305,14 @@ export function sitePublishHandler(deps: ApiDeps): RouteHandler<typeof sitePubli
       await insertSiteVersion(tx, { snapshot, userId: ctx.userId!, keep: SITE_VERSIONS_KEPT });
       const versions = await siteVersionSnapshots(tx);
       const purged = await purgeSitePhotos(tx, photoRefsOf(snapshot, row.draft, ...versions));
+      // Первая публикация — с адресом сайта, как в прототипе («Сайт организации опубликован: <адрес>»).
+      const slug = first ? (await getOrgProfile(tx, ctx.orgId))?.slug : undefined;
       await writeHistory(tx, {
         entity: 'organization',
         entityId: ctx.orgId,
         action: 'site_publish',
         changes: [{ field: 'site', to: first ? 'first' : 'update' }],
+        ...(slug ? { reason: `buhuchet.kg/${slug}` } : {}),
       });
       return { version, purged, orgId: ctx.orgId };
     });
@@ -376,7 +378,11 @@ export function siteReviewHandler(deps: ApiDeps): RouteHandler<typeof siteReview
       if (!row.offReason) siteFail(400, 'site_not_removed');
       if (row.reviewAt) siteFail(400, 'site_review_sent');
       const version = await updateOrgSite(tx, ctx.userId!, { reviewAt: now });
-      await writeHistory(tx, { entity: 'organization', entityId: ctx.orgId, action: 'site_review' });
+      await writeHistory(tx, {
+        entity: 'organization',
+        entityId: ctx.orgId,
+        action: 'site_review',
+      });
       // Администраторам — Telegram и колокольчик (прототип `siteAdmNotify('review')`), в той же транзакции.
       const profile = await getOrgProfile(tx, ctx.orgId);
       const text = formatText(t('site.sa.review_notice'), {
@@ -424,7 +430,10 @@ export const siteVersionRoute = createRoute({
   middleware: [requirePermission('siteEdit')] as const,
   request: { params: z.object({ id: Uuid }) },
   responses: {
-    200: { description: 'Снимок версии', content: { 'application/json': { schema: VersionSnapshot } } },
+    200: {
+      description: 'Снимок версии',
+      content: { 'application/json': { schema: VersionSnapshot } },
+    },
     ...auth,
     404: { description: 'Такой версии уже нет', content: error },
   },
@@ -444,9 +453,10 @@ const SiteHistory = z.object({
   events: z.array(
     z.object({
       at: z.string(),
-      action: z.enum(['site_publish', 'site_off', 'site_on', 'site_review']),
+      action: z.enum(['site_publish', 'site_off', 'site_on', 'site_review', 'site_complaint']),
+      /** Причина снятия или жалобы (код), адрес сайта у первой публикации. */
       reason: z.string().nullable(),
-      /** Кто: сотрудник; null — администратор платформы. */
+      /** Кто: сотрудник; null — администратор платформы, у жалобы — посетитель сайта. */
       by: z.string().nullable(),
       first: z.boolean(),
     }),
@@ -457,10 +467,13 @@ export const siteHistoryRoute = createRoute({
   method: 'get',
   path: '/org/site/history',
   tags: ['site'],
-  summary: '«История сайта»: события (опубликован, снят, разрешён, отправлен на проверку)',
+  summary: '«История сайта»: события (опубликован, снят, разрешён, отправлен на проверку, жалоба)',
   middleware: [requirePermission('siteEdit')] as const,
   responses: {
-    200: { description: 'Последние 30 событий', content: { 'application/json': { schema: SiteHistory } } },
+    200: {
+      description: 'Последние 30 событий',
+      content: { 'application/json': { schema: SiteHistory } },
+    },
     ...auth,
   },
 });
@@ -472,7 +485,8 @@ export function siteHistoryHandler(deps: ApiDeps): RouteHandler<typeof siteHisto
       {
         events: rows.map((e) => ({
           at: e.at.toISOString(),
-          action: e.action as 'site_publish' | 'site_off' | 'site_on' | 'site_review',
+          action: e.action as
+            'site_publish' | 'site_off' | 'site_on' | 'site_review' | 'site_complaint',
           reason: e.reason,
           by: e.by,
           first: e.action === 'site_publish' && e.first,

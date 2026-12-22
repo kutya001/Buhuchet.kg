@@ -11,7 +11,9 @@ import { pushUndo, snapOf, type UndoState } from './model';
  * Состояние вкладки «Сайт» (прототип v212 site-editor.js: `seChange`, `seUndo`, `dbSoon`, `SITE_LOCK_MS`):
  * вход занимает правку (POST /org/site/open), каждая правка сразу на экране, через 0,7 с — в черновик на
  * сервере (PUT /org/site/draft с версией строки). «Шаг назад» — до 40 снимков, серия одинаковых правок —
- * один шаг. Пока вкладка открыта, правка продлевается раз в 4 минуты; уход из вкладки отпускает её.
+ * один шаг. Правку продлевает каждое сохранение, а без сохранений — вход раз в 4 минуты, если после прошлого
+ * продления во вкладке были действия (нажатия, клавиши): без действий правка свободна через 10 минут после
+ * последнего продления (прототип `SITE_LOCK_MS`). Уход из вкладки отпускает её.
  */
 
 const SAVE_DELAY_MS = 700;
@@ -55,6 +57,7 @@ export function useSiteEditor(): SiteEditor {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const undoRef = useRef<UndoState>({ stack: [], lastKey: '', lastAt: 0 });
   const lastSave = useRef(0);
+  const lastActive = useRef(0);
   const firstSeen = useRef(false);
   const toastRef = useRef({ t, toast, errorText });
   useLayoutEffect(() => {
@@ -183,8 +186,15 @@ export function useSiteEditor(): SiteEditor {
 
   // Вход: занять правку (первый раз — черновик по шаблону). Раз в 4 минуты без сохранений правку продлевает
   // тот же вход — в очереди сохранений: он меняет версию строки, а черновик на сервере уже равен экранному.
+  // Без действий после прошлого продления вход правку не продлевает: её может занять другой (`SITE_LOCK_MS`).
   useEffect(() => {
     let alive = true;
+    lastActive.current = Date.now();
+    const active = () => {
+      lastActive.current = Date.now();
+    };
+    window.addEventListener('pointerdown', active, true);
+    window.addEventListener('keydown', active, true);
     const open = async (first: boolean) => {
       const res = await callApi(() => api.api.org.site.open.$post());
       // «Первый вход» (черновик создал этот запрос) не теряется, даже если эффект уже перезапущен (React в
@@ -210,7 +220,8 @@ export function useSiteEditor(): SiteEditor {
     };
     void open(true);
     const ping = setInterval(() => {
-      if (Date.now() - lastSave.current < LOCK_PING_MS) return;
+      const now = Date.now();
+      if (now - lastSave.current < LOCK_PING_MS || lastActive.current <= lastSave.current) return;
       void (async () => {
         while (inFlight.current) await inFlight.current;
         const p = (async () => {
@@ -229,6 +240,8 @@ export function useSiteEditor(): SiteEditor {
     return () => {
       alive = false;
       clearInterval(ping);
+      window.removeEventListener('pointerdown', active, true);
+      window.removeEventListener('keydown', active, true);
     };
   }, [apply, saveOnce]);
 

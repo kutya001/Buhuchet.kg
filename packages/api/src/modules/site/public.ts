@@ -117,7 +117,9 @@ export function sitePageHandler(deps: ApiDeps): RouteHandler<typeof sitePageRout
       async (tx) => {
         const keys = await siteEmployeePhotoKeys(tx, empIds);
         return {
-          photos: new Set([...keys].flatMap(([id, key]) => (ownPhotoKey(key, site.orgId) ? [id] : []))),
+          photos: new Set(
+            [...keys].flatMap(([id, key]) => (ownPhotoKey(key, site.orgId) ? [id] : [])),
+          ),
           covers: await siteVideoCovers(tx, videoIds),
           shapes: await sitePhotoShapes(tx, refs),
         };
@@ -292,7 +294,7 @@ const SITE_COMPLAINT_RATE = {
   max: SITE_COMPLAINTS_PER_HOUR,
   windowSeconds: 3600,
 } as const;
-/** Жалобы на один сайт со всех адресов за час (субъект — адрес сайта). */
+/** Жалобы на один сайт со всех адресов за час (субъект — организация: смена адреса сайта счёт не обнуляет). */
 export const SITE_COMPLAINT_SITE_RATE = {
   kind: 'site_complaint_site',
   max: SITE_COMPLAINTS_SITE_PER_HOUR,
@@ -365,7 +367,7 @@ export function siteComplaintHandler(
     const slot = await takeRateLimit(deps.db, SITE_COMPLAINT_RATE, subject);
     if (!slot.ok) siteFail(429, 'complaint_rate');
     // Пределы со всех адресов — после предела по адресу (п. О-56): один сайт и вся платформа.
-    const perSite = await takeRateLimit(deps.db, SITE_COMPLAINT_SITE_RATE, slug);
+    const perSite = await takeRateLimit(deps.db, SITE_COMPLAINT_SITE_RATE, site.orgId);
     const all = perSite.ok ? await takeRateLimit(deps.db, SITE_COMPLAINT_ALL_RATE, 'all') : null;
     if (!perSite.ok || !all?.ok) {
       await complaintLimitAlert(deps);

@@ -40,6 +40,7 @@ import { api, callApi } from '../../api-client';
 import { useErrorText } from '../../l10n/provider';
 import { tabHref } from '../../shell/modules';
 import { useShell } from '../../shell/context';
+import { complaintReasonText } from '../admin/admin-model';
 import { SiteIcon, SiteView } from '../render';
 import { SiteMap } from '../site-map';
 import { useEditor } from './editor-context';
@@ -469,7 +470,7 @@ void HistoryEvents;
 
 interface HistoryEvent {
   at: string;
-  action: 'site_publish' | 'site_off' | 'site_on' | 'site_review';
+  action: 'site_publish' | 'site_off' | 'site_on' | 'site_review' | 'site_complaint';
   reason: string | null;
   by: string | null;
   first: boolean;
@@ -502,14 +503,22 @@ export function HistoryDialog({ onClose }: { onClose: () => void }) {
     ed.change(() => structuredClone(snap), 'ver');
     ed.toast(t('site.ed.hist.done'));
   };
-  const evText = (e: HistoryEvent) =>
-    e.action === 'site_publish'
-      ? t(e.first ? 'site.ed.hist.e.pub_first' : 'site.ed.hist.e.pub')
-      : e.action === 'site_off'
-        ? t('site.ed.hist.e.off', { why: e.reason ?? '' })
-        : e.action === 'site_on'
-          ? t('site.ed.hist.e.on')
-          : t('site.ed.hist.e.review');
+  const evText = (e: HistoryEvent) => {
+    switch (e.action) {
+      case 'site_publish':
+        return e.first
+          ? t('site.ed.hist.e.pub_first', { url: e.reason ?? '' })
+          : t('site.ed.hist.e.pub');
+      case 'site_off':
+        return t('site.ed.hist.e.off', { why: e.reason ?? '' });
+      case 'site_on':
+        return t('site.ed.hist.e.on');
+      case 'site_review':
+        return t('site.ed.hist.e.review');
+      case 'site_complaint':
+        return t('site.ed.hist.e.cmp', { why: complaintReasonText(t, e.reason ?? '') });
+    }
+  };
   return (
     <Modal
       open
@@ -567,7 +576,11 @@ export function HistoryDialog({ onClose }: { onClose: () => void }) {
           {events.data.map((e, i) => (
             <div key={i}>
               <span className="text-muted tabular-nums">{formatMomentRu(new Date(e.at))}</span>{' '}
-              {evText(e)} <span className="text-muted">· {e.by ?? t('site.ed.hist.admin')}</span>
+              {evText(e)}
+              {/* Жалоба — без автора (посетитель сайта), как в прототипе. */}
+              {e.action === 'site_complaint' ? null : (
+                <span className="text-muted"> · {e.by ?? t('site.ed.hist.admin')}</span>
+              )}
             </div>
           ))}
         </div>

@@ -1,5 +1,5 @@
 import { siteInfo } from '@buhuchet/api/web';
-import { isValidSlug } from '@buhuchet/domain';
+import { isValidSlug, siteDescription, type SiteSnapLike } from '@buhuchet/domain';
 import { SitePublicPage } from '@buhuchet/shared';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -44,7 +44,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const index = env === 'production' && site.searchOn;
   const seo = (site.snap as { seo?: { title?: string; desc?: string; img?: string | null } }).seo;
   const title = seo?.title?.trim() || site.org.name;
-  const description = seo?.desc?.trim() || undefined;
+  const description = siteDescription(site.snap as unknown as SiteSnapLike) || undefined;
   const base = `/api/site/${slug}`;
   const image =
     seo?.img && site.shapes[seo.img]

@@ -56,7 +56,10 @@ export const adminSitesRoute = createRoute({
   summary: '«Сайты организаций»: сайты, жалобы и шаблоны',
   middleware: [requirePlatformAdmin] as const,
   responses: {
-    200: { description: 'Вкладка целиком', content: { 'application/json': { schema: AdminSites } } },
+    200: {
+      description: 'Вкладка целиком',
+      content: { 'application/json': { schema: AdminSites } },
+    },
     ...auth,
   },
 });
@@ -96,7 +99,10 @@ export const adminSiteOffRoute = createRoute({
   middleware: [requirePlatformAdmin] as const,
   request: { params: z.object({ orgId: Uuid }), body: json(AdminSiteOffBody) },
   responses: {
-    200: { description: 'Новая версия сайта', content: { 'application/json': { schema: SiteSaved } } },
+    200: {
+      description: 'Новая версия сайта',
+      content: { 'application/json': { schema: SiteSaved } },
+    },
     ...auth,
     404: { description: 'У организации нет сайта', content: error },
   },
@@ -135,7 +141,11 @@ export function adminSiteOffHandler(deps: ApiDeps): RouteHandler<typeof adminSit
       const message: BotMessage = {
         text,
         ...(url
-          ? { buttons: [[{ text: fillTemplate(botTemplate('tgBtnOpen', templates.tgBtnOpen), {}), url }]] }
+          ? {
+              buttons: [
+                [{ text: fillTemplate(botTemplate('tgBtnOpen', templates.tgBtnOpen), {}), url }],
+              ],
+            }
           : {}),
       };
       const key = `site_${reason ? 'off' : 'on'}:${orgId}:${version}`;
@@ -210,7 +220,10 @@ export const adminSiteTemplateRoute = createRoute({
   middleware: [requirePlatformAdmin] as const,
   request: { body: json(AdminSiteTemplateBody) },
   responses: {
-    200: { description: 'Новая версия шаблона', content: { 'application/json': { schema: SiteSaved } } },
+    200: {
+      description: 'Новая версия шаблона',
+      content: { 'application/json': { schema: SiteSaved } },
+    },
     ...auth,
     409: { description: 'Код занят или шаблон изменён другим пользователем', content: error },
   },

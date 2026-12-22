@@ -39,7 +39,7 @@ import {
 } from '@buhuchet/ui';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { localGridPage, type LocalColumn } from '../../admin/subs-model';
 import { api, apiFailure, callApi } from '../../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../../dialog-slot';
@@ -140,12 +140,13 @@ export function AdminSitesTab() {
   // Строка колокольчика «Жалоба на сайт» (прототип `open: {k: 'site_adm', id: 'cmp'}`): часть «Жалобы» и адрес
   // без `?part=`.
   const partParam = useSearchParams().get('part');
-  const openPart = useEffectEvent((value: string) => {
-    dropAddressParam('part');
-    if (value === 'cmp' || value === 'tpl' || value === 'sites') setPart(value);
-  });
+  const [seenPart, setSeenPart] = useState<string | null>(null);
+  if (partParam !== seenPart) {
+    setSeenPart(partParam);
+    if (partParam === 'cmp' || partParam === 'tpl' || partParam === 'sites') setPart(partParam);
+  }
   useEffect(() => {
-    if (partParam) openPart(partParam);
+    if (partParam) dropAddressParam('part');
   }, [partParam]);
   const data = useQuery(adminSitesQuery);
   const fresh = data.data?.complaints.filter((c) => c.status === 'new').length ?? 0;

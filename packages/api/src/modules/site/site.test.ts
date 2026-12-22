@@ -125,7 +125,11 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
       .from(bellNotifications)
       .where(eq(bellNotifications.userId, userId));
     const tg = await f.t.admin.db
-      .select({ kind: telegramOutbox.kind, key: telegramOutbox.dedupeKey, text: telegramOutbox.text })
+      .select({
+        kind: telegramOutbox.kind,
+        key: telegramOutbox.dedupeKey,
+        text: telegramOutbox.text,
+      })
       .from(telegramOutbox)
       .where(eq(telegramOutbox.userId, userId));
     return {
@@ -289,7 +293,7 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     expect(text).toContain('Наш ролик');
   });
 
-  it('в опубликованную копию не попадают номер сотрудника, его логин и телефон', async () => {
+  it('в опубликованную копию не попадают номер сотрудника, его логин и пароль', async () => {
     const s = await open();
     expect(s.team.length).toBeGreaterThan(0);
     const member = s.team[0]!;
@@ -475,11 +479,15 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
     ).toBe(200);
     expect((await visitor()).status).toBe(200);
     const history = (await (await call('GET', '/api/org/site/history', owner)).json()) as {
-      events: Array<{ action: string }>;
+      events: Array<{ action: string; reason: string | null; first: boolean }>;
     };
     const actions = history.events.map((e) => e.action);
     for (const a of ['site_publish', 'site_off', 'site_review', 'site_on'])
       expect(actions).toContain(a);
+    // Первая публикация — с адресом сайта («Сайт организации опубликован: buhuchet.kg/org-a»).
+    expect(
+      history.events.filter((e) => e.action === 'site_publish' && e.first).map((e) => e.reason),
+    ).toEqual(['buhuchet.kg/org-a']);
     expect((await siteNotices(ownerId)).bell).toContain('site_on:site');
   });
 
@@ -549,8 +557,15 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
       .where(and(eq(auditLog.orgId, f.a.orgId), eq(auditLog.action, 'site_complaint')));
     expect(history).toHaveLength(3);
     expect(history.every((h) => h.reason === 'stolen' && h.actor === null)).toBe(true);
-    // Организация жалоб не видит: их нет ни в состоянии сайта, ни в списках организации.
+    // Текста жалоб организация не видит; в «Истории сайта» — только причина, без автора (прототип `log`).
     expect(JSON.stringify(await state())).not.toContain('Фото с чужого сайта');
+    const events = (await (await call('GET', '/api/org/site/history', owner)).json()) as {
+      events: Array<{ action: string; reason: string | null; by: string | null }>;
+    };
+    const cmp = events.events.filter((e) => e.action === 'site_complaint');
+    expect(cmp).toHaveLength(3);
+    expect(cmp.every((e) => e.reason === 'stolen' && e.by === null)).toBe(true);
+    expect(JSON.stringify(events)).not.toContain('Фото с чужого сайта');
 
     const c = (await adminSites()).complaints.find((x) => x.status === 'new')!;
     const done = (cookie: string) =>
@@ -571,10 +586,12 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
       });
     const kinds = ['site_complaint_site', 'site_complaint_all'];
     const adminId = await userIdOf('platform-admin');
-    const alerts = async () => (await siteNotices(adminId)).keys.filter((k) => k.includes('site-complaints'));
+    const alerts = async () =>
+      (await siteNotices(adminId)).keys.filter((k) => k.includes('site-complaints'));
     try {
-      // Прошлый тест принял 3 жалобы на этот сайт: ещё 7 с разных адресов — 200, следующая — 429.
-      for (let i = 1; i <= 7; i++) expect((await complainFrom(`198.18.40.${i}`)).status).toBe(200);
+      await f.t.admin.db.delete(rateLimits).where(inArray(rateLimits.kind, kinds));
+      // 10 жалоб с разных адресов — 200, следующая — 429.
+      for (let i = 1; i <= 10; i++) expect((await complainFrom(`198.18.40.${i}`)).status).toBe(200);
       // Очередь администратора разобрана: оповещение отправляется сразу, и отправка не ждёт прежние сообщения
       // (Telegram — не чаще сообщения в секунду в чат).
       await f.t.admin.db
@@ -583,10 +600,13 @@ describe.skipIf(!databaseAvailable())('Сайт организации: API', ()
       const perSite = await complainFrom('198.18.40.100');
       expect(perSite.status).toBe(429);
       expect((await apiErr(perSite)).code).toBe('complaint_rate');
-      // Общий предел: счёт сайта сброшен, на всю платформу — уже 30 за час.
-      await f.t.admin.db
+      // Счёт сайта — по организации, а не по адресу: смена адреса его не обнуляет. Для общего предела счёт
+      // сброшен, на всю платформу — уже 30 за час.
+      const dropped = await f.t.admin.db
         .delete(rateLimits)
-        .where(and(eq(rateLimits.kind, 'site_complaint_site'), eq(rateLimits.subject, 'org-a')));
+        .where(and(eq(rateLimits.kind, 'site_complaint_site'), eq(rateLimits.subject, f.a.orgId)))
+        .returning({ kind: rateLimits.kind });
+      expect(dropped.length).toBeGreaterThanOrEqual(10);
       await f.t.admin.db
         .insert(rateLimits)
         .values(Array.from({ length: 20 }, () => ({ kind: 'site_complaint_all', subject: 'all' })));

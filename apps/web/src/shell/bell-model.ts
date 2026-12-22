@@ -179,7 +179,7 @@ export function bellGoOf(
     case 'admin_site':
       return {
         kind: 'href',
-        href: id === 'sites' ? tabHref('orgs', 'sites') : `${tabHref('orgs', 'sites')}?part=cmp`,
+        href: `${tabHref('orgs', 'sites')}?part=${id === 'sites' ? 'sites' : 'cmp'}`,
       };
     default:
       return null;

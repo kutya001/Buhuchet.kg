@@ -629,10 +629,14 @@ export const SITE_TEXTS = {
   'site.ed.hist.ev': { ru: 'События', section: S },
   'site.ed.hist.ev_none': { ru: 'Пока событий нет', section: S },
   'site.ed.hist.admin': { ru: 'администратор платформы', section: S },
-  'site.ed.hist.e.pub_first': { ru: 'Сайт организации опубликован', section: S },
+  'site.ed.hist.guest': { ru: 'Посетитель сайта', section: S },
+  'site.ed.hist.e.pub_first': { ru: 'Сайт организации опубликован: {url}', section: S },
   'site.ed.hist.e.pub': { ru: 'Опубликованы изменения сайта', section: S },
-  'site.ed.hist.e.off': { ru: 'Сайт снят с публикации: {why}', section: S },
-  'site.ed.hist.e.on': { ru: 'Публикация сайта разрешена', section: S },
+  'site.ed.hist.e.off': {
+    ru: 'Сайт снят с публикации администратором платформы: {why}',
+    section: S,
+  },
+  'site.ed.hist.e.on': { ru: 'Администратор платформы разрешил публикацию сайта', section: S },
   'site.ed.hist.e.review': {
     ru: 'Сайт отправлен на проверку после снятия с публикации',
     section: S,

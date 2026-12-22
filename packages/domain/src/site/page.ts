@@ -180,9 +180,7 @@ export function sitePointOf(
   snap: Pick<SiteSnapLike, 'blocks'>,
   b: SiteBlockLike | null,
 ): SitePoint | null {
-  return (
-    point(b?.pt) ?? point(snap.blocks.find((x) => x.k === 'map' && point(x.pt))?.pt) ?? null
-  );
+  return point(b?.pt) ?? point(snap.blocks.find((x) => x.k === 'map' && point(x.pt))?.pt) ?? null;
 }
 
 const coord = (n: number) => n.toFixed(6);
@@ -398,4 +396,31 @@ export function sitePhotoRefs(snap: SiteSnapLike): Set<string> {
   const seo = snap.seo as { img?: unknown } | undefined;
   add(seo?.img);
   return ids;
+}
+
+/** Длина описания для поиска и мессенджеров (прототип, «Настройки сайта»: поле «Описание» до 160 знаков). */
+export const SITE_SEO_DESC_MAX = 160;
+
+/**
+ * Описание страницы для поиска и мессенджеров: своё из «Настроек сайта», а не задано — первый абзац сайта
+ * (ТЗ, сайт П2: «не задала — берутся название организации и первый абзац»; прототип: «Не задано — первый
+ * абзац сайта»). Первый абзац — текст первого видимого блока «Первый экран» или «О нас» до пустой строки,
+ * пробелы схлопнуты, длиннее 160 знаков — обрезан по слову с «…». Нет такого текста — пусто.
+ */
+export function siteDescription(snap: Pick<SiteSnapLike, 'blocks' | 'seo'>): string {
+  const own = (snap.seo as { desc?: unknown } | undefined)?.desc;
+  if (typeof own === 'string' && own.trim()) return own.trim();
+  for (const b of snap.blocks) {
+    if (b.hide || (b.k !== 'hero' && b.k !== 'about') || typeof b.text !== 'string') continue;
+    const first = b.text
+      .split(/\n\s*\n/)
+      .map((p) => p.replace(/\s+/g, ' ').trim())
+      .find(Boolean);
+    if (!first) continue;
+    if (first.length <= SITE_SEO_DESC_MAX) return first;
+    const cut = first.slice(0, SITE_SEO_DESC_MAX - 1);
+    const space = cut.lastIndexOf(' ');
+    return `${(space > SITE_SEO_DESC_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  }
+  return '';
 }

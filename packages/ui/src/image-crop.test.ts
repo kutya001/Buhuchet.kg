@@ -20,7 +20,12 @@ describe('обрезка картинки в браузере', () => {
       h: 1080,
     });
     // Портрет 3 : 4 из 1000 × 500: рамка 375 × 500, сдвиг влево до края.
-    expect(shapeCrop(1000, 500, 3 / 4, 0, 50, 1920)).toMatchObject({ sx: 0, sy: 0, cw: 375, w: 375 });
+    expect(shapeCrop(1000, 500, 3 / 4, 0, 50, 1920)).toMatchObject({
+      sx: 0,
+      sy: 0,
+      cw: 375,
+      w: 375,
+    });
     expect(shapeCrop(1000, 500, 1, 150, -5, 1920)).toMatchObject({ sx: 500, sy: 0 });
   });
 });

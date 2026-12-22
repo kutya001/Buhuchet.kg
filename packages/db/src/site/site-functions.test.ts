@@ -19,6 +19,7 @@ import {
 } from '../schema';
 import {
   adminSiteComplaintDone,
+  adminSiteComplaints,
   adminSiteSetOff,
   adminSites,
   adminSiteTemplateSave,
@@ -198,6 +199,9 @@ describe.skipIf(!databaseAvailable())('Миграция 0207: функции с�
     const c = await add('site1-a');
     expect(c).toMatchObject({ orgId: a.orgId, orgName: 'Организация А' });
     await expect(asOwnerA((tx) => tx.select().from(siteComplaints))).rejects.toThrow();
+    // Тексты жалоб всех организаций — только администратору платформы: сотруднику — пусто.
+    expect(await asOwnerA((tx) => adminSiteComplaints(tx))).toEqual([]);
+    expect((await asAdmin((tx) => adminSiteComplaints(tx))).map((x) => x.id)).toContain(c!.id);
     expect(await asOwnerA((tx) => adminSiteComplaintDone(tx, c!.id, 'Нарушения нет'))).toBeNull();
     expect(await asAdmin((tx) => adminSiteComplaintDone(tx, c!.id, 'Нарушения нет'))).toBe(a.orgId);
     expect(await asAdmin((tx) => adminSiteComplaintDone(tx, c!.id, 'Ещё раз'))).toBeNull();
@@ -243,7 +247,9 @@ describe.skipIf(!databaseAvailable())('Миграция 0207: функции с�
 
   it('«Отправить на проверку»: администраторам — только у снятого сайта, ждущего проверки, и один раз', async () => {
     const notice = () =>
-      asOwnerA((tx) => siteReviewNotice(tx, { tgText: '', bellText: 'На проверку', now: new Date() }));
+      asOwnerA((tx) =>
+        siteReviewNotice(tx, { tgText: '', bellText: 'На проверку', now: new Date() }),
+      );
     await expect(notice()).rejects.toThrow(pgError('42501'));
     const reviewAt = new Date();
     await db.admin.db
@@ -256,7 +262,9 @@ describe.skipIf(!databaseAvailable())('Миграция 0207: функции с�
       const bell = await db.admin.db
         .select({ target: bellNotifications.targetKind, id: bellNotifications.targetId })
         .from(bellNotifications)
-        .where(and(eq(bellNotifications.userId, adminId), eq(bellNotifications.event, 'site_review')));
+        .where(
+          and(eq(bellNotifications.userId, adminId), eq(bellNotifications.event, 'site_review')),
+        );
       expect(bell).toEqual([{ target: 'admin_site', id: 'sites' }]);
       // Без вошедшего и без организации — отказ.
       await expect(
@@ -304,6 +312,16 @@ describe.skipIf(!databaseAvailable())('Миграция 0207: функции с�
           .where(eq(orgSitePhotos.id, id))
           .returning({ id: orgSitePhotos.id }),
       );
+    // Чужая организация не помечает фото А: строки не видно.
+    expect(
+      await withOrgContext(db.app.db, { orgId: b.orgId, userId: b.ownerUserId }, (tx) =>
+        tx
+          .update(orgSitePhotos)
+          .set({ deletedAt: new Date() })
+          .where(eq(orgSitePhotos.id, own.id))
+          .returning({ id: orgSitePhotos.id }),
+      ),
+    ).toEqual([]);
     expect(await mark(own.id)).toEqual([{ id: own.id }]);
     expect(await mark(own.id)).toEqual([]);
     expect(await mark(cover.id)).toEqual([]);

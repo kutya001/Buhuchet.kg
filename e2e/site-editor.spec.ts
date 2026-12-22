@@ -115,8 +115,15 @@ async function publishByApi(site: SiteOrg, origin: string) {
  */
 async function visitorPage(browser: Browser, baseURL: string) {
   const part = () => 1 + Math.floor(Math.random() * 254);
+  // Экран — как у проекта: на проекте mobile посетитель смотрит сайт с телефона.
+  const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = test.info().project.use;
   const ctx = await browser.newContext({
     baseURL,
+    viewport,
+    isMobile,
+    hasTouch,
+    userAgent,
+    deviceScaleFactor,
     extraHTTPHeaders: { 'x-forwarded-for': `198.18.${part()}.${part()}` },
   });
   opened.push(() => ctx.close());
@@ -128,6 +135,7 @@ async function openEditor(page: Page) {
   await page.goto('/app/org/site');
   const tpl = page.getByRole('dialog', { name: 'Выберите шаблон' });
   await expect(tpl).toBeVisible();
+  await stillElement(tpl);
   await tpl.getByRole('button', { name: 'Оставить «Стандартный»' }).click();
   await expect(tpl).toBeHidden();
   // На телефоне редактор открывается видом «Страница».
@@ -160,6 +168,7 @@ async function publishInEditor(page: Page) {
   const res = await published;
   expect(res.status(), await res.text()).toBe(200);
   const ready = page.getByRole('dialog', { name: 'Ссылка готова' });
+  await stillElement(ready);
   await ready.getByRole('button', { name: 'Закрыть' }).click();
   await expect(ready).toBeHidden();
 }
@@ -208,6 +217,7 @@ test.describe('Сайт организации: конструктор, публ
     // После первой публикации — «Ссылка готова» с адресом сайта.
     const ready = page.getByRole('dialog', { name: 'Ссылка готова' });
     await expect(ready).toContainText(site.slug);
+    await stillElement(ready);
     await ready.getByRole('button', { name: 'Закрыть' }).click();
     await expect(ready).toBeHidden();
     await expect(bar).toContainText('Опубликован');
@@ -337,6 +347,7 @@ test.describe('Сайт организации: конструктор, публ
     expect(cmpRes.status(), await cmpRes.text()).toBe(200);
     const sent = visitor.getByRole('dialog', { name: 'Жалоба отправлена' });
     await expect(sent).toContainText('Администратор платформы проверит сайт.');
+    await stillElement(sent);
     await sent.getByRole('button', { name: 'Готово' }).click();
     await expect(sent).toBeHidden();
 
@@ -352,14 +363,21 @@ test.describe('Сайт организации: конструктор, публ
     await parts.getByRole('button', { name: 'Сайты' }).click();
     await search(page, isMobile, site.slug);
     const row = page.locator('[data-grid] [data-id]').filter({ hasText: site.slug });
+    // Поиск применён: в списке осталась только своя строка — перерисовка не застанет открытое меню (№ 148).
+    await expect(page.locator('[data-grid] [data-id]')).toHaveCount(1);
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('Опубликован');
     const menu = page.getByRole('menu', { name: 'Действия' });
     await row.locator('[data-row-menu]').click();
     await menu.getByRole('menuitem', { name: 'Снять с публикации' }).click();
     const off = page.getByRole('dialog', { name: 'Снять сайт с публикации?' });
+    await stillElement(off);
     await off.getByLabel('Причина').fill(`Чужой логотип ${word}`);
+    const offPath = /\/api\/admin\/sites\/[^/]+\/off$/;
+    const taken = apiResponse(page, 'POST', offPath);
     await off.getByRole('button', { name: 'Снять с публикации' }).click();
+    const takenRes = await taken;
+    expect(takenRes.status(), await takenRes.text()).toBe(200);
     await expect(off).toBeHidden();
     await expect(
       page.getByRole('status').filter({ hasText: 'Сайт снят с публикации' }),
@@ -374,7 +392,10 @@ test.describe('Сайт организации: конструктор, публ
     expect(state).toMatchObject({ visibility: 'off', offReason: `Чужой логотип ${word}` });
 
     await row.locator('[data-row-menu]').click();
+    const allowed = apiResponse(page, 'POST', offPath);
     await menu.getByRole('menuitem', { name: 'Разрешить публикацию' }).click();
+    const allowedRes = await allowed;
+    expect(allowedRes.status(), await allowedRes.text()).toBe(200);
     await expect(
       page.getByRole('status').filter({ hasText: 'Публикация разрешена' }),
     ).toBeVisible();
@@ -390,6 +411,7 @@ test.describe('Сайт организации: конструктор, публ
     playwright,
     browser,
   }) => {
+    // Организация, четыре правки в редакторе, публикация и страница посетителя — на машине CI ближе к 30 с.
     test.slow();
     const origin = new URL(baseURL!).origin;
     const site = await siteOrg(playwright, baseURL!);
@@ -397,14 +419,17 @@ test.describe('Сайт организации: конструктор, публ
     await openEditor(page);
     const toast = page.getByRole('status');
 
-    // Шаблон: «Оформление» → «Сменить шаблон» → 16 карточек → «Команда» → «Применить».
+    // Шаблон: «Оформление» → «Сменить шаблон» → карточки всех шаблонов → «Команда» → «Применить».
     await page.locator('[data-se-theme]').click();
     const theme = page.getByRole('dialog', { name: 'Оформление' });
     await stillElement(theme);
     await theme.getByRole('button', { name: 'Сменить шаблон' }).click();
     const tpl = page.getByRole('dialog', { name: 'Шаблон сайта' });
     await stillElement(tpl);
-    await expect(tpl.locator('[role="button"][tabindex="0"]')).toHaveCount(16);
+    const siteRes = await site.owner.get('/api/org/site', { maxRetries: 2 });
+    expect(siteRes.status(), await siteRes.text()).toBe(200);
+    const { templates } = (await siteRes.json()) as { templates: unknown[] };
+    await expect(tpl.locator('[role="button"][tabindex="0"]')).toHaveCount(templates.length);
     await tpl.getByRole('button', { name: /^Команда/ }).click();
     await tpl.locator('[data-se-tpl-ok]').click();
     await expect(toast.filter({ hasText: 'Шаблон «Команда» применён' })).toBeVisible();
