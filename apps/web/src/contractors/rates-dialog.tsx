@@ -169,6 +169,12 @@ export function RatesDialog({
     return o.start ? o : { ...o, start: today };
   };
 
+  // «По сроку в днях» выбран, а «Действует с» ещё нет — сохранять рано.
+  const noStart = periodic.some((a) => {
+    const o = ownNow(a);
+    return o.period === TERM_PERIOD && a.ownPeriod !== TERM_PERIOD && !o.start;
+  });
+
   /** Изменённые поля назначения; ошибка суммы — строкой. */
   const patchOf = (a: Assignment): Record<string, unknown> | string => {
     const code = a.reportTypeCode;
@@ -268,7 +274,7 @@ export function RatesDialog({
             type="button"
             data-rates-ok=""
             className={buttonClass('cta')}
-            disabled={busy || !catalog}
+            disabled={busy || !catalog || noStart}
             onClick={() => void save()}
           >
             {t('btn.save')}
@@ -365,7 +371,8 @@ export function RatesDialog({
                     ]),
                 ...(a.perDays ? [{ value: TERM_PERIOD, label: t('report.period.d') }] : []),
               ];
-              const end = termEnd(o.start, o.days);
+              // Сегодняшний день ещё не пришёл с сервера — считать «Действует по» не от чего (№ 168).
+              const end = o.start ? termEnd(o.start, o.days) : null;
               return {
                 key: a.id,
                 cells: {
@@ -444,11 +451,13 @@ export function RatesDialog({
                           ? t('cp.rates.term_change', {
                               days: dueRuleText({ ...tp, termDays: o.days }, t),
                             })
-                          : t('cp.rates.term_first', {
-                              from: formatDateRu(o.start),
-                              to: formatDateRu(end),
-                              next: formatDateRu(addDays(end, 1)),
-                            })
+                          : end
+                            ? t('cp.rates.term_first', {
+                                from: formatDateRu(o.start),
+                                to: formatDateRu(end),
+                                next: formatDateRu(addDays(end, 1)),
+                              })
+                            : '—'
                         : dueRuleText(
                             byAssign
                               ? {
