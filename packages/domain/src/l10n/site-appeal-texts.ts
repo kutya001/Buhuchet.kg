@@ -123,6 +123,7 @@ export const SITE_APPEAL_TEXTS = {
   'site.fm.q': { ru: 'Задать вопрос', section: V },
   'site.fm.name': { ru: 'Имя', section: V },
   'site.fm.phone': { ru: 'Телефон', section: V },
+  'site.fm.code': { ru: 'Код страны', section: V },
   'site.fm.tg': { ru: 'Telegram', section: V },
   'site.fm.tg_ph': { ru: '@имя', section: V },
   'site.fm.firm': { ru: 'Фирма или ИП', section: V },
@@ -201,6 +202,13 @@ export const SITE_APPEAL_TEXTS = {
   'pub.msg.f': { ru: 'Сообщение', section: P },
   'pub.msg.f_hint': {
     ru: 'До 1 000 знаков. Файлы — кнопкой «Отправить файл» в «Файлах»',
+    section: P,
+  },
+  'pub.msg.send': { ru: 'Отправить', section: P },
+  'pub.msg.too_long': { ru: 'Не длиннее 1 000 знаков', section: P },
+  'pub.msg.where': { ru: 'Ответ придёт в «Сообщения» на этой странице', section: P },
+  'pub.msg.where_tg': {
+    ru: 'Ответ придёт в «Сообщения» на этой странице и в Telegram',
     section: P,
   },
   'pub.msg.need': { ru: 'Напишите сообщение', section: P },

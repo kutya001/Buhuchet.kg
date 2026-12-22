@@ -335,6 +335,7 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
     const oneoff = e.changes.some((c) => c.field === 'kind' && c.to === 'oneoff');
     return [t(oneoff ? 'cp.hist.created_oneoff' : 'cp.hist.created')];
   }
+  if (e.action === 'from_appeal') return [t('cp.hist.from_appeal')];
   if (e.action === 'delete') return [t('cp.hist.deleted')];
   const lines: string[] = [];
   const rest: Change[] = [];

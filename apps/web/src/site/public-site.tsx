@@ -16,30 +16,52 @@ import {
   Note,
   PHONE_QUERY,
   useToast,
+  type PhoneInputCode,
 } from '@buhuchet/ui';
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { api, callApi } from '../api-client';
 import { useT } from '../l10n/provider';
+import { SiteAppealDialog, type SiteFormKind } from './appeal-form';
 import { siteButtonCaption, SiteView, type SiteRenderOrg, type TeamItem } from './render';
 import { mountSiteAnimations } from './site-anim';
 import { SiteMap } from './site-map';
 import './site.css';
 
 /*
- * Сайт организации для посетителя (доработки 20.12.2026, сайт П2, П7; прототип site-public.js: siteDraw,
- * siteClick, siteCallDlg, siteReportDlg, stAnimMount): опубликованная копия без входа и без кода. Меню «≡»
+ * Сайт организации для посетителя (доработки 20.12.2026, сайт П2, П7–П9; прототип site-public.js: siteDraw,
+ * siteClick, siteCab, siteCallDlg, siteReportDlg, stAnimMount): опубликованная копия без входа и без кода. Меню «≡»
  * на телефоне, переход к блоку, «Позвонить» (на ПК — номер и «Скопировать», на телефоне — набор), ролик по
  * нажатию, «Скопировать адрес», «Пожаловаться». Анимации появления — один раз при прокрутке, при «уменьшить
  * движение» — сразу на месте; «Цифры» досчитываются. Картинки — свои адреса выдачи `/api/site/<адрес>/…`.
  */
 
-/**
- * Обращения через сайт («Написать нам», «Кабинет клиента») — этап 2 плана стенда: до него формы на
- * странице посетителя не показываются, как при неоплате (docs/deviations.md п. О-213).
- */
-const FORMS_READY = false;
+/** Просмотр — не чаще раза в минуту на браузер (прототип `siteView`); браузер без хранилища считает каждый. */
+const SEEN_MS = 60_000;
+function pingSeen(slug: string) {
+  const key = `bu-site-seen:${slug}`;
+  const now = Date.now();
+  try {
+    if (now - Number(localStorage.getItem(key) ?? 0) < SEEN_MS) return;
+    localStorage.setItem(key, String(now));
+  } catch {
+    // Хранилище браузера закрыто: повторы за минуту отсеет предел сервера.
+  }
+  void callApi(() => api.api.site[':slug'].seen.$post({ param: { slug } }));
+}
 
-export function PublicSite({ page }: { page: SitePublicPage }) {
+const INN = /^[0-9]{14}$/;
+
+export function PublicSite({
+  page,
+  codes,
+  from = null,
+}: {
+  page: SitePublicPage;
+  /** Коды стран для телефона в «Написать нам». */
+  codes: readonly PhoneInputCode[];
+  /** Прежний адрес, с которого пришёл посетитель (сервер сверил, что он вёл сюда). */
+  from?: string | null;
+}) {
   const t = useT();
   const toast = useToast();
   const root = useRef<HTMLDivElement>(null);
@@ -47,6 +69,7 @@ export function PublicSite({ page }: { page: SitePublicPage }) {
   const [call, setCall] = useState<{ cap: string; tel: string } | null>(null);
   const [report, setReport] = useState(false);
   const [reportN, setReportN] = useState(0);
+  const [form, setForm] = useState<{ kind: SiteFormKind; open: boolean; n: number } | null>(null);
   const slug = page.org.slug;
   const snap = page.snap as unknown as SiteSnapshot;
   const base = `/api/site/${encodeURIComponent(slug)}`;
@@ -70,6 +93,25 @@ export function PublicSite({ page }: { page: SitePublicPage }) {
   // Анимации появления и счётчики (`stAnimMount`): блок проявляется, когда доходит до экрана.
   useEffect(() => (root.current ? mountSiteAnimations(root.current) : undefined), []);
 
+  useEffect(() => pingSeen(slug), [slug]);
+
+  const openForm = (kind: SiteFormKind) =>
+    setForm((f) => ({ kind, open: true, n: (f?.n ?? 0) + 1 }));
+
+  /** «Кабинет клиента» (прототип `siteCab`): ИНН → страница контрагента по ссылке с окном кода. */
+  const onSubmit = (e: FormEvent<HTMLDivElement>) => {
+    const cab = (e.target as HTMLElement).closest<HTMLFormElement>('[data-st-cab]');
+    if (!cab) return;
+    e.preventDefault();
+    const input = cab.elements.namedItem('inn') as HTMLInputElement;
+    const inn = input.value.replace(/\D/g, '');
+    const error = cab.parentElement?.querySelector<HTMLElement>('[data-st-cab-err]');
+    const ok = INN.test(inn);
+    if (error) error.hidden = ok;
+    if (!ok) return input.focus();
+    window.location.assign(`/${encodeURIComponent(slug)}/inn/${inn}`);
+  };
+
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     const burger = target.closest<HTMLElement>('[data-st-burger]');
@@ -81,7 +123,7 @@ export function PublicSite({ page }: { page: SitePublicPage }) {
       return;
     }
     const x = target.closest<HTMLElement>(
-      '[data-st-go],[data-st-write],[data-st-call],[data-st-play],[data-st-copy],[data-st-report],a[href="#"]',
+      '[data-st-go],[data-st-write],[data-st-form],[data-st-call],[data-st-play],[data-st-copy],[data-st-report],a[href="#"]',
     );
     if (!x) return;
     const d = x.dataset;
@@ -94,11 +136,12 @@ export function PublicSite({ page }: { page: SitePublicPage }) {
       return;
     }
     if (d.stWrite != null) {
-      root.current
-        ?.querySelector('.st-k-write')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const block = root.current?.querySelector('.st-k-write');
+      if (block) block.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else openForm('lead');
       return;
     }
+    if (d.stForm === 'lead' || d.stForm === 'q') return openForm(d.stForm);
     if (d.stCall && d.tel) {
       if (window.matchMedia(PHONE_QUERY).matches) {
         window.location.href = d.tel;
@@ -126,13 +169,20 @@ export function PublicSite({ page }: { page: SitePublicPage }) {
 
   const shapes = page.shapes;
   return (
-    <div ref={root} className="site-pub" onClick={onClick}>
+    <div ref={root} className="site-pub" onClick={onClick} onSubmit={onSubmit}>
+      {from ? (
+        <div className="site-moved" data-st-moved="">
+          <Icon name="info" size="sm" />
+          <span>{t('site.moved', { slug: from })}</span>
+        </div>
+      ) : null}
       <SiteView
         snap={snap}
         org={org}
         t={t}
         mode="pub"
-        formsOff={page.formsOff || !FORMS_READY}
+        formsOff={page.formsOff}
+        writesOffByAdmin={page.writesOff}
         play={play}
         photo={(id) =>
           id && shapes[id] ? { url: `${base}/photo/${id}`, shape: shapes[id] } : null
@@ -151,6 +201,18 @@ export function PublicSite({ page }: { page: SitePublicPage }) {
           setCall(null);
         }}
       />
+      {form ? (
+        <SiteAppealDialog
+          key={`form-${form.n}`}
+          slug={slug}
+          orgName={page.org.name}
+          snap={snap}
+          codes={codes}
+          kind={form.kind}
+          open={form.open}
+          onClose={() => setForm((f) => f && { ...f, open: false })}
+        />
+      ) : null}
       <ComplaintDialog key={reportN} slug={slug} open={report} onClose={() => setReport(false)} />
     </div>
   );

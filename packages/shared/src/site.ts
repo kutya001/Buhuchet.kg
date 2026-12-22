@@ -325,7 +325,7 @@ export const SiteState = z.object({
   templates: z.array(SiteTemplate),
   team: z.array(SiteTeamMember),
   /** Кому могут приходить обращения: владельцы и сотрудники с правом «Работать с обращениями с сайта». */
-  people: z.array(z.object({ id: Uuid, name: z.string(), owner: z.boolean() })),
+  people: z.array(z.object({ id: Uuid, name: z.string(), owner: z.boolean(), tg: z.boolean() })),
   org: SiteOrgInfo,
 });
 export type SiteState = z.infer<typeof SiteState>;
@@ -346,6 +346,30 @@ export const SiteSettingsBody = z.object({
   /** Кому приходят обращения (П8): null — владельцам. */
   recipients: z.array(Uuid).max(200).nullable(),
 });
+/** События «Истории сайта» (прототип `siteHistDlg`). */
+export const SITE_EVENTS = [
+  'site_publish',
+  'site_off',
+  'site_on',
+  'site_review',
+  'site_complaint',
+  'site_writes_off',
+  'site_writes_on',
+  'site_slug',
+] as const;
+export const SiteHistoryEvent = z.object({
+  at: z.string(),
+  action: z.enum(SITE_EVENTS),
+  /** Причина снятия или жалобы (код), адрес у первой публикации, у смены адреса — день, до которого ведёт прежний. */
+  reason: z.string().nullable(),
+  /** Кто: сотрудник; null — администратор платформы, у жалобы — посетитель сайта. */
+  by: z.string().nullable(),
+  first: z.boolean(),
+  /** Смена адреса: было → стало. */
+  slug: z.object({ from: z.string(), to: z.string() }).nullable(),
+});
+export type SiteHistoryEvent = z.infer<typeof SiteHistoryEvent>;
+export const SiteHistory = z.object({ events: z.array(SiteHistoryEvent) });
 /** Ответ сохранения: новая версия строки сайта. */
 export const SiteSaved = z.object({
   version: z.number().int(),
@@ -362,8 +386,10 @@ export const SitePhotoQuery = z.object({
 export const SitePublicPage = z.object({
   org: SiteOrgInfo.omit({ head: true }),
   snap: z.record(z.string(), z.unknown()),
-  /** Первые 30 дней неоплаты или выключено администратором — «Написать нам» и «Кабинет клиента» скрыты. */
+  /** Первые 30 дней неоплаты — «Написать нам» и «Кабинет клиента» скрыты. */
   formsOff: z.boolean(),
+  /** «Написать нам» выключил администратор платформы («Кабинет клиента» остаётся). */
+  writesOff: z.boolean(),
   searchOn: z.boolean(),
   publishedAt: Moment,
   covers: z.array(z.string()),

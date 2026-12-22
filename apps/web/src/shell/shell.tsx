@@ -61,6 +61,7 @@ import { QueryProvider } from '../query';
 import { useModuleStats } from '../lists/stats';
 import { ModuleScreen, screenHasPlates } from '../screens/module-screen';
 import { RequestsAnywhere, RequestsButton, RequestsHost } from '../requests/requests-host';
+import { SiteAppealsHost } from '../site/appeals/appeals-host';
 import { ShellBell } from './bell';
 import { skipNextIntro } from './brand-intro';
 import { PHONE_QUERY, saveNavHidden, saveTree, saveWide, toggleTheme } from './browser';
@@ -344,7 +345,10 @@ function ShellPage({
   // Доступ закрыт по подписке у сотрудника (не владельца): вместо модулей — «Доступ закрыт».
   const staffLock = subLock(me) === 'staff';
   const menu = useMemo(() => (staffLock ? [] : me.modules), [staffLock, me.modules]);
-  const counts = useTabCounts(menu);
+  const counts = useTabCounts(
+    menu,
+    visibleTabs('cps', access).some((x) => x.id === 'appeals'),
+  );
   // «Начните с Базы знаний»: точка у модуля, пока уровень 0 % (прототип kbDot).
   const kbProgress = useQuery(kbStateQuery).data?.progress;
   // Логотип в значке организации левой панели и меню телефона (доработки 29.11.2026, п. 8).
@@ -896,6 +900,7 @@ function ShellPage({
           {video.overlays}
           {me.organization ? <ContractorCardHost /> : null}
           <RequestsHost />
+          {me.organization ? <SiteAppealsHost /> : null}
           {me.organization ? <MemFullHost access={access} /> : null}
           {me.organization ? <ProjectCardHost /> : null}
           {/* «?» без статьи о модуле — описание модуля (прототип kb.js kbHelp). */}

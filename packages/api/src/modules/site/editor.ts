@@ -35,12 +35,14 @@ import {
 import {
   SiteDraftBody,
   SitePublishBody,
+  SiteHistory,
   SiteSaved,
   SiteSettingsBody,
   SiteSnapshot,
   SiteState,
   SiteVersionBody,
   Uuid,
+  type SiteHistoryEvent,
 } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
@@ -465,25 +467,12 @@ export function siteVersionHandler(deps: ApiDeps): RouteHandler<typeof siteVersi
   };
 }
 
-const SiteHistory = z.object({
-  events: z.array(
-    z.object({
-      at: z.string(),
-      action: z.enum(['site_publish', 'site_off', 'site_on', 'site_review', 'site_complaint']),
-      /** Причина снятия или жалобы (код), адрес сайта у первой публикации. */
-      reason: z.string().nullable(),
-      /** Кто: сотрудник; null — администратор платформы, у жалобы — посетитель сайта. */
-      by: z.string().nullable(),
-      first: z.boolean(),
-    }),
-  ),
-});
-
 export const siteHistoryRoute = createRoute({
   method: 'get',
   path: '/org/site/history',
   tags: ['site'],
-  summary: '«История сайта»: события (опубликован, снят, разрешён, отправлен на проверку, жалоба)',
+  summary:
+    '«История сайта»: события (опубликован, снят, разрешён, проверка, жалоба, «Написать нам», смена адреса)',
   middleware: [requirePermission('siteEdit')] as const,
   responses: {
     200: {
@@ -501,11 +490,11 @@ export function siteHistoryHandler(deps: ApiDeps): RouteHandler<typeof siteHisto
       {
         events: rows.map((e) => ({
           at: e.at.toISOString(),
-          action: e.action as
-            'site_publish' | 'site_off' | 'site_on' | 'site_review' | 'site_complaint',
+          action: e.action as SiteHistoryEvent['action'],
           reason: e.reason,
           by: e.by,
           first: e.action === 'site_publish' && e.first,
+          slug: e.slug,
         })),
       },
       200,

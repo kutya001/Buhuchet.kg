@@ -335,7 +335,6 @@ function Editor({
   const off = state.visibility === 'off';
   const visible = state.visibility === 'ok' || state.visibility === 'noforms';
   const link = siteLink(state.org.slug);
-  const formsBlocks = snap.blocks.some((b) => (b.k === 'write' || b.k === 'cab') && !b.hide);
 
   const pill = off ? (
     <Pill tone="bad">{t('site.ed.st.off')}</Pill>
@@ -398,14 +397,6 @@ function Editor({
     notes.push(
       <Note key="wroff" tone="warn" icon="ban">
         {t('site.ed.n.wroff')}
-      </Note>,
-    );
-  }
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-213 — обращения с сайта приходят во втором этапе.
-  if (formsBlocks && !state.writesOff) {
-    notes.push(
-      <Note key="stage" tone="info" icon="info">
-        {t('site.ed.n.stage')}
       </Note>,
     );
   }

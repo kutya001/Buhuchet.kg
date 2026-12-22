@@ -280,7 +280,7 @@ export function Canvas({
           selected={ed.sel}
           mobile={dev === 'ph' || ed.mobile}
           anim={anim > 0}
-          formsOff={s.visibility === 'noforms' && !s.writesOff}
+          formsOff={s.visibility === 'noforms'}
           writesOffByAdmin={s.writesOff}
           photo={ed.photo}
           memberPhoto={(_, __, item) => {

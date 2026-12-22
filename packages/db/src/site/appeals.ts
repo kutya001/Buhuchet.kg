@@ -27,6 +27,7 @@ import {
   roles,
   siteAppealMessages,
   siteAppeals,
+  telegramLinks,
   users,
 } from '../schema';
 import { textLiteral } from '../sql-text';
@@ -478,6 +479,8 @@ export interface SiteAppealPerson {
   name: string;
   shortName: string;
   isOwner: boolean;
+  /** Подключён Telegram: остальным — только колокольчик. */
+  telegram: boolean;
 }
 
 /**
@@ -492,10 +495,12 @@ export async function siteAppealStaff(tx: Tx): Promise<SiteAppealPerson[]> {
       name: employees.fullName,
       shortName: employees.shortName,
       isOwner: roles.isOwner,
+      telegram: sql<boolean>`${telegramLinks.userId} is not null and ${telegramLinks.botStoppedAt} is null`,
     })
     .from(employees)
     .innerJoin(users, eq(users.id, employees.userId))
     .innerJoin(roles, eq(roles.id, employees.roleId))
+    .leftJoin(telegramLinks, eq(telegramLinks.userId, employees.userId))
     .where(
       and(
         eq(employees.active, true),

@@ -69,6 +69,8 @@ import {
   formFieldOf,
   leftInSection,
   newDraft,
+  siteDraft,
+  type ContractorSitePrefill,
   prorationText,
   type ContractorDraft,
   type DraftCheckContext,
@@ -155,6 +157,7 @@ export function NewContractorDialog({
   onClose,
   kind = 'regular',
   pre,
+  site,
   onCreated,
   onUnarchived,
 }: {
@@ -163,6 +166,8 @@ export function NewContractorDialog({
   kind?: ContractorKind;
   /** Из окна «Из свидетельства и выписки» (задача 2.17): итог распознавания и документы. */
   pre?: RegdocsPrefill | undefined;
+  /** Из обращения с сайта (доработки 20.12.2026, сайт П8): поля и номер обращения — сервер его закроет. */
+  site?: ContractorSitePrefill | undefined;
   /** Контрагент создан: карточка (задача 2.11) откроет его. */
   onCreated?: (created: ContractorCreated) => void;
   /** Контрагент с этим ИНН возвращён из архива: карточка (задача 2.11) откроет его. */
@@ -181,6 +186,7 @@ export function NewContractorDialog({
         onClose={onClose}
         kind={kind}
         pre={pre}
+        site={site}
         onCreated={onCreated}
         onUnarchived={onUnarchived}
         options={options.data}
@@ -220,6 +226,7 @@ function NewContractorForm({
   onClose,
   kind,
   pre,
+  site,
   onCreated,
   onUnarchived,
   options,
@@ -231,6 +238,7 @@ function NewContractorForm({
   onClose: () => void;
   kind: ContractorKind;
   pre: RegdocsPrefill | undefined;
+  site: ContractorSitePrefill | undefined;
   onCreated: ((created: ContractorCreated) => void) | undefined;
   onUnarchived: ((card: ContractorUnarchived) => void) | undefined;
   options: ContractorFormOptions;
@@ -261,6 +269,7 @@ function NewContractorForm({
       responsibleId: options.defaultResponsible ?? '',
       phoneCc: codes.find((c) => c.active)?.cc ?? codes[0]?.cc ?? '',
     });
+    if (site) return { draft: siteDraft(base, site, codes), message: '' };
     if (!pre?.result) return { draft: pre ? { ...base, regOpen: true } : base, message: '' };
     const draft = regdocsDraft(base, pre.result, codes);
     const office = changeOffice(catalog, draft.benefits, '', draft.taxOfficeCode, t);
@@ -603,6 +612,7 @@ function NewContractorForm({
                 },
               }
             : {}),
+          ...(site ? { siteAppealId: site.appealId } : {}),
         },
       }),
     );

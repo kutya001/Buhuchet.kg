@@ -140,7 +140,14 @@ export async function siteHistory(
   tx: Tx,
   orgId: string,
 ): Promise<
-  { at: Date; action: string; reason: string | null; by: string | null; first: boolean }[]
+  {
+    at: Date;
+    action: string;
+    reason: string | null;
+    by: string | null;
+    first: boolean;
+    slug: { from: string; to: string } | null;
+  }[]
 > {
   return tx
     .select({
@@ -150,6 +157,9 @@ export async function siteHistory(
       by: employees.shortName,
       // Первая публикация — «Сайт организации опубликован», дальше — «Опубликованы изменения».
       first: sql<boolean>`coalesce(${auditLog.changes} @> '[{"field":"site","to":"first"}]'::jsonb, false)`,
+      // Смена адреса: было и стало.
+      slug: sql<{ from: string; to: string } | null>`case when ${auditLog.action} = 'site_slug'
+        then jsonb_build_object('from', ${auditLog.changes}->0->>'from', 'to', ${auditLog.changes}->0->>'to') end`,
     })
     .from(auditLog)
     .leftJoin(employees, eq(employees.userId, auditLog.actorUserId))
@@ -433,7 +443,10 @@ export interface SitePublicRow {
   publishedAt: Date;
   searchOn: boolean;
   cppage: boolean;
+  /** Первые 30 дней неоплаты: «Написать нам» и «Кабинет клиента» скрыты. */
   formsOff: boolean;
+  /** Администратор выключил только «Написать нам». */
+  writesOff: boolean;
 }
 
 export async function sitePublic(
@@ -453,6 +466,7 @@ export async function sitePublic(
     search_on: boolean;
     cppage: boolean;
     forms_off: boolean;
+    writes_off: boolean;
   }>(sql`select * from app.site_public(${slug}, ${today}::date)`);
   const r = rows[0];
   if (!r) return null;
@@ -468,6 +482,7 @@ export async function sitePublic(
     searchOn: r.search_on,
     cppage: r.cppage,
     formsOff: r.forms_off,
+    writesOff: r.writes_off,
   };
 }
 

@@ -709,6 +709,16 @@ a.st-addr:hover span {
 .st-edit .st-head {
   position: relative;
 }
+.site-moved {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  background: var(--color-info-bg);
+  color: var(--color-info);
+}
 .st-hp {
   position: absolute !important;
   left: -9999px !important;

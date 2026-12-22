@@ -408,10 +408,15 @@ function change(
   });
 }
 
-const action = <B extends z.ZodType>(path: string, summary: string, body: B, bad?: string) =>
+const action = <const P extends string, B extends z.ZodType>(
+  path: P,
+  summary: string,
+  body: B,
+  bad?: string,
+) =>
   createRoute({
     method: 'post',
-    path: `/site-appeals/{id}/${path}`,
+    path: `/site-appeals/{id}/${path}` as const,
     tags: ['site'],
     summary,
     middleware: [requirePermission('siteAppeals')] as const,
@@ -437,10 +442,15 @@ export function siteAppealTakeHandler(
   return async (c) => {
     const { id } = c.req.valid('param');
     const { version } = c.req.valid('json');
-    const card = await change(deps, c, { id, version, hello: await helloOf(deps) }, (a, { ctx }) => {
-      if (a.status !== 'new') siteFail(409, 'appeal_state');
-      return { patch: { status: 'work', responsibleId: ctx.userId! }, action: 'ap_take' };
-    });
+    const card = await change(
+      deps,
+      c,
+      { id, version, hello: await helloOf(deps) },
+      (a, { ctx }) => {
+        if (a.status !== 'new') siteFail(409, 'appeal_state');
+        return { patch: { status: 'work', responsibleId: ctx.userId! }, action: 'ap_take' };
+      },
+    );
     return c.json(card, 200);
   };
 }
@@ -628,7 +638,8 @@ export function siteAppealReplyHandler(
       c,
       { id, version, hello: templates.waSiteHello || SITE_WA_HELLO },
       (a, { tx, ctx }) => {
-        if (a.kind !== 'cp' || !a.contractorId || a.status === 'done') siteFail(409, 'appeal_state');
+        if (a.kind !== 'cp' || !a.contractorId || a.status === 'done')
+          siteFail(409, 'appeal_state');
         const contractorId = a.contractorId;
         return {
           patch:

@@ -220,7 +220,10 @@ describe.skipIf(!databaseAvailable())('Миграция 0208: обращения
     expect(await asAdmin((tx) => adminSiteWrites(tx, a.orgId, true))).toEqual(expect.any(Number));
     expect(await asAdmin((tx) => adminSiteWrites(tx, a.orgId, true))).toBeNull();
     try {
-      expect((await sitePublic(db.app.db, 'ap-a', TODAY))?.formsOff).toBe(true);
+      expect(await sitePublic(db.app.db, 'ap-a', TODAY)).toMatchObject({
+        formsOff: false,
+        writesOff: true,
+      });
       expect(await send(p)).toEqual({ outcome: 'closed', id: null });
     } finally {
       expect(await asAdmin((tx) => adminSiteWrites(tx, a.orgId, false))).toEqual(

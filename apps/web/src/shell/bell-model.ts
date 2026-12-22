@@ -32,6 +32,10 @@ const EVENT_ICON: Readonly<Record<string, IconName>> = {
   broadcast: 'send',
   cp_tg_request: 'tg',
   cp_question: 'chat',
+  cp_msg: 'chat',
+  site_appeal: 'msg',
+  site_appeal_rep: 'msg',
+  site_appeal_as: 'msg',
   page_closed: 'ban',
   nudge: 'clock',
   day_dues: 'calendar',
@@ -176,6 +180,9 @@ export function bellGoOf(
     // «Сайты», жалоба (номер жалобы) — часть «Жалобы» (прототип `open: {k: 'site_adm', id: 'sites' | 'cmp'}`).
     case 'site':
       return { kind: 'href', href: `${APP_PATH}/org/site` };
+    // Обращение с сайта или сообщение контрагента (доработки 20.12.2026, сайт П8, П9): вкладка с карточкой.
+    case 'site_appeal':
+      return record ? { kind: 'href', href: `${tabHref('cps', 'appeals')}?appeal=${id}` } : null;
     case 'admin_site':
       return {
         kind: 'href',

@@ -1,5 +1,6 @@
 import {
   addDays,
+  formatDateRu,
   SITE_BLOCK_KINDS,
   SITE_COMPLAINT_REASONS,
   SITE_FIXED_BLOCKS,
@@ -42,6 +43,19 @@ export function complaintReasonText(t: Translate, reason: string): string {
   return (SITE_COMPLAINT_REASONS as readonly string[]).includes(reason)
     ? t(`site.cmp.why.${reason as SiteComplaintReason}`)
     : reason;
+}
+
+/** «Смена адреса сайта: было → стало; старый адрес ведёт на новый до …»; `till` — последний день ISO. */
+export function siteSlugText(
+  t: Translate,
+  slug: { from: string; to: string } | null,
+  till: string | null,
+): string {
+  return t('site.ed.hist.e.slug', {
+    from: slug?.from ?? '',
+    to: slug?.to ?? '',
+    till: till ? formatDateRu(till) : '',
+  });
 }
 
 export const adminSiteTone = (s: AdminSiteStateKey) =>

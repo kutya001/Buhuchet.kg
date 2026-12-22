@@ -21,7 +21,7 @@
 -- 0200); telegram_outbox — ACCESS EXCLUSIVE последней (проверка видов читает очередь: до ~100 тыс. строк, меньше
 -- секунды, как в 0207). Ожидание блокировки ограничено 10 с.
 -- Откат — новой миграцией, после того как код перестанет пользоваться новым: DROP TRIGGER organizations_slug_history и
--- функций; вернуть тело app.admin_sites из 0207; права INSERT, DELETE на org_slug_history и DELETE на site_appeals;
+-- функций; вернуть app.site_public и тело app.admin_sites из 0207; права INSERT, DELETE на org_slug_history и DELETE на site_appeals;
 -- убрать 'msg' из page_sections и hidden_sections и вернуть прежнюю проверку и значение по умолчанию (0200); удалить
 -- строки очереди трёх новых видов и вернуть прежнюю проверку видов; DROP COLUMN repeat_at.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
@@ -31,6 +31,47 @@ GRANT SELECT (repeat_at) ON TABLE public.site_appeals TO buhuchet_dm_admin, buhu
 -- прежних адресов и правка работы с обращением (0206).
 REVOKE INSERT, DELETE, TRUNCATE ON TABLE public.org_slug_history FROM buhuchet_app;--> statement-breakpoint
 REVOKE DELETE, TRUNCATE ON TABLE public.site_appeals FROM buhuchet_app;--> statement-breakpoint
+-- Сайт глазами посетителя (0207) — с двумя отдельными признаками: `forms_off` — первые 30 дней неоплаты, скрыты
+-- «Написать нам» и «Кабинет клиента»; `writes_off` — администратор выключил только «Написать нам» (прототип v212
+-- `noForms` и `wrOff`). Столбцы ответа меняются — функция создаётся заново, остальное в ней прежнее.
+DROP FUNCTION app.site_public(text, date);--> statement-breakpoint
+CREATE FUNCTION app.site_public(p_slug text, p_today date)
+  RETURNS TABLE (
+    org_id uuid,
+    name text,
+    logo_key text,
+    phone text,
+    email text,
+    address text,
+    published jsonb,
+    published_at timestamptz,
+    search_on boolean,
+    cppage boolean,
+    forms_off boolean,
+    writes_off boolean
+  )
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT o.id, o.name, o.logo_key, o.phone, o.email, o.address, s.published, s.published_at,
+      s.search_on,
+      coalesce((st.features ->> 'cppage') = 'true', false),
+      NOT (o.is_demo OR coalesce(sub.paid_until >= p_today, false) OR coalesce(w.opens, false)),
+      s.writes_off
+    FROM public.organizations o
+    JOIN public.org_settings st ON st.org_id = o.id
+    JOIN public.org_sites s ON s.org_id = o.id
+    LEFT JOIN public.org_subscriptions sub ON sub.org_id = o.id
+    LEFT JOIN LATERAL (
+      SELECT bool_or(p.opens_access) AS opens FROM public.subscription_payments p
+        WHERE p.org_id = o.id AND p.status = 'pending'
+    ) w ON true
+    WHERE o.slug = p_slug AND o.status = 'active' AND (st.features ->> 'site') = 'true'
+      AND s.published IS NOT NULL AND s.off_reason IS NULL
+      AND (o.is_demo OR coalesce(sub.paid_until >= p_today - 30, false) OR coalesce(w.opens, false))
+  $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.site_public(text, date) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.site_public(text, date) TO buhuchet_app;--> statement-breakpoint
 -- «Написать нам» (П8): обращение посетителя. Зовёт транзакция организации без пользователя (страница без входа);
 -- функция сама сверяет, что сайт этой организации виден и формы включены (`app.site_public`). Ответ: `new` — новое
 -- обращение; `merged` — тот же телефон за сутки: дописано к первому (до 100 повторов); `spam` — телефон отмечен
@@ -60,7 +101,8 @@ CREATE FUNCTION app.site_appeal_add(
     SELECT o.is_demo, p_phone = ANY (s.spam_phones) INTO v_demo, v_spam
       FROM public.organizations o
       JOIN public.org_sites s ON s.org_id = o.id
-      JOIN LATERAL app.site_public(o.slug, p_today) p ON p.org_id = o.id AND NOT p.forms_off
+      JOIN LATERAL app.site_public(o.slug, p_today) p ON p.org_id = o.id
+        AND NOT p.forms_off AND NOT p.writes_off
       WHERE o.id = v_org;
     IF NOT FOUND THEN
       RETURN QUERY SELECT 'closed'::text, NULL::uuid;

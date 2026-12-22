@@ -211,7 +211,7 @@ export async function siteStateOf(
     if (!pub) visibility = 'hidden';
     else if (pub.formsOff) {
       visibility = 'noforms';
-      const paid = row.writesOff ? null : await sitePaidUntil(tx);
+      const paid = await sitePaidUntil(tx);
       till = paid ? addDays(paid, 30) : null;
     }
   }
@@ -260,7 +260,12 @@ export async function siteStateOf(
       blocks: t.blocks,
     })),
     team,
-    people: people.map((p) => ({ id: p.userId, name: p.name, owner: p.isOwner })),
+    people: people.map((p) => ({
+      id: p.userId,
+      name: p.name,
+      owner: p.isOwner,
+      tg: p.telegram,
+    })),
     org: {
       name: profile.name,
       slug: profile.slug,

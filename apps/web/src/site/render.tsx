@@ -320,7 +320,7 @@ function BlockBody({ c, b }: { c: Ctx; b: SiteBlock }): ReactNode {
   );
   const pub = mode === 'pub';
   const writeVisible = c.snap.blocks.some((x) => x.k === 'write' && !x.hide);
-  const writeOn = writeVisible && !(pub && c.formsOff);
+  const writeOn = writeVisible && !(pub && (c.formsOff || c.writesOffByAdmin));
   switch (b.k) {
     case 'head': {
       const name = c.org.name;

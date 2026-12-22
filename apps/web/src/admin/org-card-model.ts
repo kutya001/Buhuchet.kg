@@ -10,7 +10,7 @@ import type { AdminOrgCard } from '@buhuchet/shared';
 import type { TimelineItem } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
 import { policyHistoryItem } from '../org/policy-history';
-import { complaintReasonText } from '../site/admin/admin-model';
+import { complaintReasonText, siteSlugText } from '../site/admin/admin-model';
 import { subHistoryText } from './subs-model';
 
 // Карточка организации в Админке (прототип v83, admin/admin-cards.js: orgCard, ocMain, ocHist):
@@ -190,6 +190,14 @@ function siteHistoryText(t: Translate, h: HistoryEntry): string | null {
       return t('site.ed.hist.e.review');
     case 'site_complaint':
       return t('site.ed.hist.e.cmp', { why: complaintReasonText(t, h.reason ?? '') });
+    case 'site_writes_off':
+      return t('site.ed.hist.e.wr_off');
+    case 'site_writes_on':
+      return t('site.ed.hist.e.wr_on');
+    case 'site_slug': {
+      const c = h.changes.find((x) => x.field === 'slug');
+      return siteSlugText(t, c ? { from: String(c.from), to: String(c.to) } : null, h.reason);
+    }
     default:
       return null;
   }

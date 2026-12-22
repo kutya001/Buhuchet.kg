@@ -123,7 +123,7 @@ const WHO: readonly [IconName, string][] = [
  * открывает «Все функции»; цвет подложки значка — по номеру функции (`FTOP`, `FREST`, `FCL` прототипа).
  */
 const FEATURES_TOP = [1, 2, 13, 4, 6, 8] as const;
-const FEATURES_REST = [3, 5, 7, 10, 14, 9, 11, 12] as const;
+const FEATURES_REST = [15, 16, 3, 5, 7, 10, 18, 14, 19, 9, 17, 11, 12] as const;
 type FeatureNo = (typeof FEATURES_TOP)[number] | (typeof FEATURES_REST)[number];
 const FEATURE_TONES: Record<FeatureNo, string> = {
   1: '',
@@ -140,6 +140,11 @@ const FEATURE_TONES: Record<FeatureNo, string> = {
   12: '',
   13: 'y',
   14: 'p',
+  15: 'g',
+  16: 'y',
+  17: 'p',
+  18: '',
+  19: 'g',
 };
 /** Пункты «Безопасность и данные» (прототип v70: без «Серверы в Европе…»). */
 const SECURITY: readonly (readonly [1 | 2 | 3 | 4 | 5, IconName])[] = [

@@ -22,6 +22,9 @@ const ACTION_TEXT = {
   page_send: 'cppage.hist.page_send',
   page_lock: 'cppage.hist.page_lock',
   page_close: 'cppage.hist.page_close',
+  // «Написать бухгалтеру» и ответ (доработки 20.12.2026, сайт П9).
+  page_msg: 'cppage.hist.page_msg',
+  page_msg_answer: 'cppage.hist.page_msg_answer',
 } as const;
 
 /** Telegram контрагента (прототип v92 cp-telegram.js): запрос, решение сотрудника, отключение клиентом. */

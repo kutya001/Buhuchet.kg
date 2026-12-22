@@ -190,6 +190,7 @@ export function sitePageHandler(deps: ApiDeps): RouteHandler<typeof sitePageRout
         },
         snap,
         formsOff: site.formsOff,
+        writesOff: site.writesOff,
         searchOn: site.searchOn,
         publishedAt: site.publishedAt.toISOString(),
         covers: [...covers],
@@ -440,7 +441,8 @@ export const siteAppealRoute = createRoute({
   responses: {
     200: { description: 'Обращение принято', ...okResponse },
     400: {
-      description: 'Нет имени, согласия или текста вопроса, неверный телефон или Telegram, длинный текст',
+      description:
+        'Нет имени, согласия или текста вопроса, неверный телефон или Telegram, длинный текст',
       content: error,
     },
     ...nf,
@@ -457,7 +459,14 @@ export const siteAppealRoute = createRoute({
 
 /** Номер кнопки «Позвонить», которую сайт и так показывает; нет такой — null. */
 async function shownPhone(deps: ApiDeps, site: SitePublicRow, snap: VisitorSnap) {
-  const facts = { name: '', head: null, phone: site.phone, email: null, address: null, cppage: false };
+  const facts = {
+    name: '',
+    head: null,
+    phone: site.phone,
+    email: null,
+    address: null,
+    cppage: false,
+  };
   for (const b of snap.btns as unknown as SiteButtonLike[]) {
     if (b.k !== 'call' || (b as { off?: boolean }).off === true) continue;
     if (siteButtonProblem(b, facts)) continue;
@@ -481,7 +490,9 @@ export function siteAppealHandler(deps: ApiDeps): RouteHandler<typeof siteAppeal
     const site = await visible(deps, slug);
     if (!site) return c.json(notFound(), 404);
     const snap = visitorSnap(site.published);
-    if (site.formsOff || !siteWriteKinds(snap).includes(body.kind)) siteFail(409, 'appeal_closed');
+    if (site.formsOff || site.writesOff || !siteWriteKinds(snap).includes(body.kind)) {
+      siteFail(409, 'appeal_closed');
+    }
     const problem = phoneProblem(body.phone, await phoneCodes(deps.db));
     if (problem) apiFail(400, 'invalid_phone', problem, { field: 'phone' });
     const slot = await takeRateLimit(deps.db, SITE_APPEAL_RATE, subject);
@@ -537,7 +548,11 @@ export const siteSeenRoute = createRoute({
 export function siteSeenHandler(deps: ApiDeps): RouteHandler<typeof siteSeenRoute, AppEnv> {
   return async (c) => {
     const { slug } = c.req.valid('param');
-    const slot = await takeRateLimit(deps.db, SITE_SEEN_RATE, clientIpSubject(c, deps, 'site_seen'));
+    const slot = await takeRateLimit(
+      deps.db,
+      SITE_SEEN_RATE,
+      clientIpSubject(c, deps, 'site_seen'),
+    );
     if (slot.ok) await siteViewAdd(deps.db, slug, siteToday(deps));
     return c.json({ ok: true as const }, 200);
   };

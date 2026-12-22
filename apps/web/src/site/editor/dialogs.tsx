@@ -18,7 +18,13 @@ import {
   type SiteSnapLike,
   type UiTextKey,
 } from '@buhuchet/domain';
-import { SiteState, type SiteSnapshot, type SiteTemplate, type SiteTheme } from '@buhuchet/shared';
+import {
+  SiteHistory,
+  type SiteHistoryEvent,
+  type SiteSnapshot,
+  type SiteTemplate,
+  type SiteTheme,
+} from '@buhuchet/shared';
 import {
   Hint,
   buttonClass,
@@ -40,7 +46,7 @@ import { api, callApi } from '../../api-client';
 import { useErrorText } from '../../l10n/provider';
 import { tabHref } from '../../shell/modules';
 import { useShell } from '../../shell/context';
-import { complaintReasonText } from '../admin/admin-model';
+import { complaintReasonText, siteSlugText } from '../admin/admin-model';
 import { SiteIcon, SiteView } from '../render';
 import { SiteMap } from '../site-map';
 import { useEditor } from './editor-context';
@@ -49,8 +55,7 @@ import { applyTemplate, buttonCaption, problemText } from './model';
 /*
  * Окна конструктора (доработки 20.12.2026, сайт П3–П6; прототип v212–v214 site-editor.js: `siteTplDlg`,
  * `siteThemeDlg`, `siteSetDlg`, `siteHistDlg`, `sitePubDlg`, `siteReadyDlg`, `siteIconDlg`, `seTeamEmpDlg`,
- * `siteMapDlg`). «Кому приходят обращения» в «Настройках сайта» — с обращениями, этап 2 (docs/deviations.md
- * п. О-213).
+ * `siteMapDlg`).
  */
 
 /** Адрес сайта: тот же, что в ссылках на страницы контрагентов. */
@@ -319,24 +324,37 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [desc, setDesc] = useState(ed.snap.seo.desc);
   const [img, setImg] = useState<string | null>(ed.snap.seo.img);
   const [busy, setBusy] = useState(false);
+  // «Кому приходят обращения» (П8): не выбрано никого особо — владельцы.
+  const start = useMemo(
+    () => s.recipients ?? s.people.filter((p) => p.owner).map((p) => p.id),
+    [s.recipients, s.people],
+  );
+  const [rc, setRc] = useState<ReadonlySet<string>>(() => new Set(start));
+  const [rcErr, setRcErr] = useState('');
   const link = siteLink(s.org.slug);
   const preview = ed.photo(img);
 
   const save = async () => {
+    const chosen = s.people.filter((p) => rc.has(p.id)).map((p) => p.id);
+    if (!chosen.length) return setRcErr(t('site.ed.set.rc_need'));
+    const rcChanged = chosen.length !== start.length || chosen.some((id) => !start.includes(id));
     setBusy(true);
     try {
-      if (search !== s.searchOn) {
+      if (search !== s.searchOn || rcChanged) {
         if (!(await ed.flush())) return;
         const res = await callApi(() =>
           api.api.org.site.settings.$put({
-            json: { version: ed.version(), searchOn: search, recipients: s.recipients },
+            json: { version: ed.version(), searchOn: search, recipients: chosen },
           }),
         );
         if (!res.ok) {
           ed.toast(errorText(res.error), true);
           return;
         }
-        ed.saved((res.data as { version: number }).version, { searchOn: search });
+        ed.saved((res.data as { version: number }).version, {
+          searchOn: search,
+          recipients: chosen,
+        });
       }
       ed.change((d) => {
         d.seo = { title: title.trim(), desc: desc.trim(), img: img ?? null };
@@ -459,21 +477,42 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               </div>
             </div>
           </Field>
+          <Field
+            id="ss-rc"
+            label={t('site.ed.set.rc')}
+            hint={t('site.ed.set.rc_hint')}
+            error={rcErr || undefined}
+            full
+          >
+            <div className="flex flex-col gap-1.5" data-ss-rc="">
+              {s.people.map((p) => (
+                <label key={p.id} className="flex cursor-pointer items-center gap-2 text-[13.5px]">
+                  <input
+                    type="checkbox"
+                    className={CHECKBOX_CLASS}
+                    checked={rc.has(p.id)}
+                    onChange={(e) => {
+                      const next = new Set(rc);
+                      if (e.target.checked) next.add(p.id);
+                      else next.delete(p.id);
+                      setRc(next);
+                      setRcErr('');
+                    }}
+                  />
+                  <span>
+                    {p.name}
+                    {p.tg ? null : (
+                      <span className="text-[12px] text-muted"> · {t('site.ed.set.rc_no_tg')}</span>
+                    )}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </Field>
         </div>
       </fieldset>
     </Modal>
   );
-}
-
-const HistoryEvents = SiteState.shape.versions;
-void HistoryEvents;
-
-interface HistoryEvent {
-  at: string;
-  action: 'site_publish' | 'site_off' | 'site_on' | 'site_review' | 'site_complaint';
-  reason: string | null;
-  by: string | null;
-  first: boolean;
 }
 
 /** «История сайта»: опубликованные версии («Вернуть в черновик») и события (`siteHistDlg`). */
@@ -487,7 +526,7 @@ export function HistoryDialog({ onClose }: { onClose: () => void }) {
     queryFn: async () => {
       const res = await callApi(() => api.api.org.site.history.$get());
       if (!res.ok) throw new Error(errorText(res.error));
-      return (res.data as { events: HistoryEvent[] }).events;
+      return SiteHistory.parse(res.data).events;
     },
     staleTime: 0,
   });
@@ -503,7 +542,7 @@ export function HistoryDialog({ onClose }: { onClose: () => void }) {
     ed.change(() => structuredClone(snap), 'ver');
     ed.toast(t('site.ed.hist.done'));
   };
-  const evText = (e: HistoryEvent) => {
+  const evText = (e: SiteHistoryEvent) => {
     switch (e.action) {
       case 'site_publish':
         return e.first
@@ -517,6 +556,12 @@ export function HistoryDialog({ onClose }: { onClose: () => void }) {
         return t('site.ed.hist.e.review');
       case 'site_complaint':
         return t('site.ed.hist.e.cmp', { why: complaintReasonText(t, e.reason ?? '') });
+      case 'site_writes_off':
+        return t('site.ed.hist.e.wr_off');
+      case 'site_writes_on':
+        return t('site.ed.hist.e.wr_on');
+      case 'site_slug':
+        return siteSlugText(t, e.slug, e.reason);
     }
   };
   return (

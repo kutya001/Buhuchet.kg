@@ -700,13 +700,13 @@ test.describe('Этап 3: лендинг v78 — заставка, герб, «
     expect(Math.hypot(mark.ax - 11, mark.ay - 12.6)).toBeLessThan(2.5);
     expect(mark.bx - 11).toBeGreaterThan(5);
 
-    // «Возможности» (прототип v144): 14 карточек, у каждой свой значок и до трёх примеров; сверху шесть
-    // главных, описание видно сразу, остальные восемь — по «Все функции».
+    // «Возможности» (прототип v144, v214): 19 карточек, у каждой свой значок и до трёх примеров; сверху шесть
+    // главных, описание видно сразу, остальные тринадцать — по «Все функции».
     const features = page.locator('#lp-features');
     const icons = features.locator('.lp-fcd .lp-fi');
-    await expect(icons).toHaveCount(14);
+    await expect(icons).toHaveCount(19);
     const kinds = await icons.evaluateAll((list) => list.map((x) => x.classList[1]));
-    expect(new Set(kinds).size).toBe(14);
+    expect(new Set(kinds).size).toBe(19);
     const top = features.locator('.lp-fgrid:not(.lp-frest) .lp-fcd');
     await expect(top.locator('h3')).toHaveText([
       'Отчёты создаются сами',
@@ -716,7 +716,7 @@ test.describe('Этап 3: лендинг v78 — заставка, герб, «
       'Деньги на налоги',
       'Страница для клиента',
     ]);
-    await expect(features.locator('.lp-frest .lp-fcd')).toHaveCount(8);
+    await expect(features.locator('.lp-frest .lp-fcd')).toHaveCount(13);
     const bell = top.filter({ hasText: 'Уведомления' });
     await bell.scrollIntoViewIfNeeded();
     await expect(bell.locator('p')).toBeVisible();
@@ -731,12 +731,17 @@ test.describe('Этап 3: лендинг v78 — заставка, герб, «
     await features.locator('.lp-more').click();
     await expect(features.locator('.lp-frest .lp-fcd h3').first()).toBeVisible();
     await expect(features.locator('.lp-frest .lp-fcd h3')).toHaveText([
+      'Свой сайт организации',
+      'Обращения с сайта',
       'Подбор налогов',
       'Задачи',
       'Плата за обслуживание',
       'Файлы',
+      'Папки как в проводнике',
       'Просмотр файлов',
+      'Календарь',
       'Показатели клиентов',
+      'Витрина данных и дашборды',
       'Роли и права',
       'Обучение внутри',
     ]);
