@@ -75,7 +75,7 @@ function siteApTake(o){const s=ORG.site,st=siteState();if(!st.vis||st.noForms||s
   SITE_V.rate.push(now);
   if((s.spam||[]).includes(o.phone.digits))return {ok:true,spam:true};
   const dayAgo=addDays(TODAY,-1)+' '+bishkekNow().hm,same=SITE_AP.find(a=>a.kind!=='cp'&&a.phone&&a.phone.digits===o.phone.digits&&a.at>=dayAgo);
-  if(same){(same.more=same.more||[]).push({at:nowStamp(),kind:o.kind,text:o.text,need:o.need,firm:o.firm,tg:o.tg});same.hist.push({at:nowStamp(),who:'guest',what:'Повторное обращение с того же телефона: дописано сюда'});if(!same.tg&&o.tg)same.tg=o.tg;dbSoon();refreshAll();return {ok:true,merged:true}}
+  if(same){(same.more=same.more||[]).push({at:nowStamp(),kind:o.kind,text:o.text,need:o.need,firm:o.firm,tg:o.tg,name:o.name});same.hist.push({at:nowStamp(),who:'guest',what:'Повторное обращение с того же телефона: дописано сюда'});dbSoon();refreshAll();return {ok:true,merged:true}}
   const a=siteApNew({kind:o.kind,name:o.name,phone:o.phone,tg:o.tg,firm:o.firm,need:o.need,text:o.text});siteApNotify(a);refreshAll();return {ok:true,id:a.id}}
 
 /* ═════════════ «Пожаловаться» (П7) ═════════════ */

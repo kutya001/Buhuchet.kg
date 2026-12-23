@@ -33,7 +33,7 @@
   .search.gk-q{display:block;width:100%}
   .topbar.searching .tb-other{display:none}
   .clock .d{display:none}
-  /* На телефоне часов и кнопки темы на верхней панели нет: время — в строке состояния телефона, тема — в «Мой профиль» (ТЗ п. 9) */
+  /* На телефоне часов и кнопки темы на верхней панели нет: время — в строке состояния телефона, тема и календарь — вверху меню «≡» (v215) */
   #clock,#theme{display:none!important}
   .bnav{display:flex;grid-row:3;overflow-x:auto;gap:2px;padding:6px;background:var(--pane);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-s);scrollbar-width:none}
   .bnav::-webkit-scrollbar{display:none}

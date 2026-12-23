@@ -20,7 +20,7 @@ const CKG=[
  {id:'me',items:[
   {id:'tg',star:1,user:1,staff:1,done:()=>!!me().tg,go:G(null,null,'#me-open','#burger',()=>{profileDlg();ckFlash('#pf-tglink')})},
   {id:'nmode',user:1,staff:1,done:()=>hasLog('emp',S.me,/^Уведомления/),go:G(null,null,'#me-open','#burger',()=>{profileDlg();ckFlash('[name=pf-nm]')})},
-  {id:'theme',learn:1,hit:'theme',go:G(null,null,'#theme','#burger',()=>{if(isMobile()){profileDlg();ckFlash('#pf-theme')}else ckFlash('#theme')})}]},
+  {id:'theme',learn:1,hit:'theme',go:G(null,null,'#theme','#burger',()=>{if(isMobile()){openSheet();ckFlash('#sh-theme')}else ckFlash('#theme')})}]},
  {id:'dicts',items:[
   {id:'types',star:1,perm:'dicts',done:()=>Object.values(ORG.types).some(t=>t.on),go:G('dicts','types','#dt-first, #dg')},
   {id:'typecfg',perm:'dicts',done:()=>hasLog('type')||hasLog('org',null,/^Настройки «/),go:G('dicts','types','#dg')},

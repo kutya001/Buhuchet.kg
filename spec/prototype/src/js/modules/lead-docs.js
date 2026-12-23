@@ -10,6 +10,11 @@
 // «Отклонить» — с причиной; файлы отклонённой заявки удаляются через 7 дней после отказа, неразобранной — через 30 дней после отправки.
 // Telegram заявителя, сообщения бота и «Задать пароль» — поток Т (modules/tg-lead.js): leadTgLink, leadTgOn, leadTgOpen, tgLeadOwnerSetup, tgLeadRefused;
 // пока их нет — «Telegram не подключён», а кнопка «Подключить Telegram» только сообщает об этом.
+// Доработки 22.12.2026, П6 (меняет решение от 14.11.2026): заявка на лендинге — только имя, телефон и число клиентов. Форма организации и документы — второй шаг,
+// когда человек решил подключаться: кнопка «Приложить документы» после отправки или ссылка, которую администратор платформы отправил из заявки («Запросить документы»).
+// Правила самих документов, разбор, «Одобрить» и сроки хранения прежние.
+// С 23.12.2026 короткая заявка и второй шаг открываются окном поверх лендинга (landLeadOpen, landing.js), а под ними есть «Зарегистрироваться» — всё сразу одной формой (landRegHtml):
+// в ней те же поля документов, поэтому на странице открыта либо она, либо второй шаг.
 const LEAD_FORMS={osoo:'ОсОО',ip:'ИП'};
 const LEAD_DOCS={ip:['gns'],osoo:['vyp','mj']};
 const LEAD_DOC_MAX=20*1048576,LEAD_PHOTO_MAX=5,LEAD_KEEP=30,LEAD_KEEP_REJ=7,LEAD_SRC='Заявка на подключение',LEAD_ADM_HINT='Изменить может администратор платформы';
@@ -66,6 +71,37 @@ async function ldParse(f){const run=++LD.run,ks=Object.keys(LD.files);if(!ks.len
   const got={firm:v.name||'',inn:v.inn||'',okpo:v.okpo||'',head:v.head||'',addr:v.addr||''};let any=false;
   LD_REG.forEach(([k])=>{const i=$('#lf-'+k,f);if(!i||!got[k])return;any=true;const cur=i.value.trim();if(!cur||cur===LD.auto[k]){i.value=got[k];LD.auto[k]=got[k];setErr(f,'lf-'+k,'')}ldMarkSync(f,k)});
   LD.found=res.err==='diff'?'diff':any?'found':'none';ldFoundSync(f)}
+// Второй шаг заявки: форма организации, документы и данные из них. Имя и телефон уже есть в заявке — второй раз их не спрашиваем
+const ldStepHtml=o=>`<form class="lp-form" id="lp-docs" data-lead="${esc(o.id)}" novalidate autocomplete="off"><div class="note full">${ic('user')}<span>${LE('land.docs.for',{имя:o.name,телефон:fmtPhone(o.phone)})}</span></div>${ldTopHtml()}${fld(`${LE('land.f.firm')} ${ldFirmMark()}`,inp('lf-firm','','autocomplete="organization" maxlength="160"'),{req:true,id:'lf-firm'})}${ldRegHtml()}
+    <div class="note bad" id="lf-msg" role="alert" hidden></div><div class="note lp-tgline full">${ic('tg')}<span>${LE('land.f.tgline')}</span></div><div class="lp-send"><button type="submit" class="btn cta lp-lg" id="lf-send">${LE('land.docs.send')}</button><button type="button" class="btn lp-lg" id="lf-later">${LE('land.docs.later')}</button></div></form>`;
+function ldStepBind(el){const f=$('#lp-docs',el);if(!f)return;const o=LEADS.find(x=>x.id===f.dataset.lead);if(!o)return;ldReset();ldBind(f);
+  $('#lf-later',f).onclick=()=>{LAND.docs=null;LAND.sentLead=o.id;LAND.sent=fmtPhone(o.phone);landLeadOpen()};
+  f.onsubmit=e=>{e.preventDefault();const btn=$('#lf-send',f);if(btn.disabled)return;const msg=$('#lf-msg',f);msg.hidden=true;const firm=val(f,'lf-firm'),dv=ldCheck(f),ok=[dv.ok,setErr(f,'lf-firm',firm?'':LT('land.e.firm'))];
+    if(!ok.every(Boolean)){const b=f.querySelector('.fld.bad input,.fld.bad button');if(b)b.focus();return}
+    if(LD.busy){msg.hidden=false;msg.innerHTML=ic('hourglass','sm')+`<span>${LE('land.e.busy')}</span>`;return}
+    btn.disabled=true;btn.textContent=LT('land.f.sending');
+    setTimeout(()=>{if(!LAND.open||!f.isConnected)return;
+      if(LAND.netErr){btn.disabled=false;btn.textContent=LT('land.docs.send');msg.hidden=false;msg.innerHTML=ic('alert','sm')+`<span>${LE('land.e.net')}</span>`;return}
+      // Пока форма была открыта, заявку могли удалить или по ней уже создали организацию
+      if(!leadDocsAdd(o,Object.assign(dv.v,{firm}))){LAND.docs=null;LAND.sent=null;landLeadOpen();toast('Заявка больше не ждёт документов','alert');return}
+      LAND.docs=null;LAND.sentLead=o.id;LAND.sent=fmtPhone(o.phone);landLeadOpen()},700)}}
+// Документы приложены: данные — в ту же заявку, в истории — запись, администраторам платформы — сообщение
+function leadDocsAdd(o,v){if(!LEADS.includes(o)||o.org||leadHasDocs(o)||o.status==='Отказ')return false;
+  Object.assign(o,{firm:v.firm,form:v.form,docs:v.docs,inn:v.inn,okpo:v.okpo,addr:v.addr,head:v.head,docsAt:nowStamp()});delete o.docsTok;leadLog(o,`Приложены документы: ${v.docs.length}`,'guest');leadNotify();dbSoon();return true}
+// «Запросить документы» в заявке: личная ссылка на второй шаг, действует 30 дней и до отправки документов; новая отменяет прежнюю
+const leadDocsUrl=o=>{const now=Date.now();if(!o.docsTok||o.docsTok.till<=now)o.docsTok={tok:tgLeadTok(),till:now+LEAD_KEEP*864e5};return `https://${LAND.test?'test.':''}buhuchet.kg/docs/${o.docsTok.tok}`};
+function leadDocsAsk(o){const url=leadDocsUrl(o),text=tplFill('tgLeadDocs',{имя:o.name,ссылка:url});dbSoon();
+  openModal({size:'mid',render:()=>({title:'Запросить документы',sub:esc(leadName(o)),
+    body:`<p style="margin:0 0 12px;line-height:1.55">Отправьте заявителю ссылку: по ней он выберет «ОсОО» или «ИП» и приложит документы. После этого в заявке появится «Одобрить».</p>${fld('Ссылка',`<div class="row"><input class="inp mono" id="lda-u" readonly value="${esc(url)}"><button type="button" class="btn" id="lda-c">${ic('copy','sm')}Скопировать</button></div>`,{id:'lda-u',full:true,hint:`Действует ${LEAD_KEEP} дней, до отправки документов`})}
+      <button type="button" class="linkbtn" id="lda-o">${ic('eye','sm')}В макете: открыть как заявитель</button>`,
+    foot:`<button class="btn ghost" data-close>Закрыть</button><button class="btn" id="lda-w">${ic('chat','sm')}Отправить в WhatsApp</button><button class="btn cta ${leadTgIs(o)?'':'dis'}" id="lda-t" ${leadTgIs(o)?'':'aria-disabled="true" title="Заявитель ещё не подключил Telegram"'}>${ic('tg','sm')}Отправить в Telegram</button>`,
+    mount(el,m){const done=w=>{leadLog(o,`Запрошены документы: ${w}`);m.close();refreshAll()};
+      $('#lda-c',el).onclick=()=>{copyText(url,'Ссылка скопирована')};
+      $('#lda-w',el).onclick=()=>{window.open(waLink(o.phone,text),'_blank','noopener');done('ссылка в WhatsApp')};
+      $('#lda-t',el).onclick=()=>{if(!leadTgIs(o))return toast('Заявитель ещё не подключил Telegram','lock',true);leadTgSay(o,{t:text,at:bishkekNow().hm,btns:[[{t:tgBtnT('tgBtnLeadDocs','Приложить документы'),url,dl:o.id}]]});done('ссылка в Telegram');toast('Ссылка отправлена заявителю в Telegram','tg')};
+      $('#lda-o',el).onclick=()=>{m.close();leadDocsGo(o.id)}}})})}
+// Прототип: открыть второй шаг так, как его увидит заявитель по ссылке
+function leadDocsGo(id){MODALS.slice().forEach(m=>m.close());landShow();landDocsStep(id)}
 // Проверка при отправке: форма, каждый документ формы, ИНН — 14 цифр, ОКПО — 8 цифр, если указан
 function ldCheck(f){const v={form:LD.form,inn:val(f,'lf-inn').replace(/\s+/g,''),okpo:val(f,'lf-okpo').replace(/\s+/g,''),head:val(f,'lf-head'),addr:val(f,'lf-addr')};
   const ok=[setErr(f,'lf-form',LD.form?'':LT('land.e.form'))];
@@ -82,19 +118,19 @@ function ldOkHtml(o){const lk=typeof leadTgLink==='function'?leadTgLink(o):undef
 const ldTill2=ms=>{const d=new Date(+ms+6*36e5).toISOString();return `${fmtD(d.slice(0,10))} ${d.slice(11,16)}`};
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-lp-tg]');if(!b)return;e.preventDefault();const o=LEADS.find(x=>x.id===b.dataset.lpTg);if(!o)return;
   // Уже подключил (в окне переписки нажал «Старт») — экран обновляется вместо нового окна
-  const box=$('#lp-fbox');if(leadTgIs(o)){if(box&&LAND.sentLead===o.id)box.innerHTML=ldOkHtml(o);return}
+  const box=b.closest('#lp-fbox,#lx-rgb');if(leadTgIs(o)){if(box&&LAND.sentLead===o.id)box.innerHTML=ldOkHtml(o);return}
   if(typeof leadTgOpen==='function')return leadTgOpen(o);
   toast('Прототип: подключение Telegram заявителя появится с версией потока Т','tg')});
 
 /* ═════════════ Заявка: документы, срок хранения ═════════════ */
-// Когда удалятся файлы: отклонённой — через 7 дней после отказа, остальных неодобренных — через 30 дней после отправки; одобренной — переданы организации
-const ldTill=o=>!leadHasDocs(o)||o.docsTo||o.docsGone?null:o.status==='Отказ'&&o.refusedAt?addDays(String(o.refusedAt).slice(0,10),LEAD_KEEP_REJ):addDays(String(o.at).slice(0,10),LEAD_KEEP);
+// Когда удалятся файлы: отклонённой — через 7 дней после отказа, остальных неодобренных — через 30 дней после отправки документов; одобренной — переданы организации
+const ldTill=o=>!leadHasDocs(o)||o.docsTo||o.docsGone?null:o.status==='Отказ'&&o.refusedAt?addDays(String(o.refusedAt).slice(0,10),LEAD_KEEP_REJ):addDays(String(o.docsAt||o.at).slice(0,10),LEAD_KEEP);
 function ldPurge(){LEADS.forEach(o=>{const t=ldTill(o);if(!t||t>TODAY||!(o.docs||[]).length)return;o.docsN=o.docs.length;o.docs=[];o.docsGone=TODAY;
   leadLog(o,o.status==='Отказ'?`Файлы заявки удалены: прошло ${LEAD_KEEP_REJ} дней после отказа`:`Файлы заявки удалены: прошло ${LEAD_KEEP} дней после отправки`,'system')})}
 const ldDocsN=o=>!leadHasDocs(o)?'':o.docsGone?'удалены':String((o.docs||[]).length);
 const ldTgPill=(o,full)=>leadTgIs(o)?`<span class="pill green sm">${ic('tg','sm')}подключён${full&&o.tgName?' · '+esc(o.tgName):''}</span>`:`<span class="pill yellow sm">${ic('tg','sm')}не подключён</span>`;
 // Блок заявки с документами: данные из документов (их проверил заявитель) и файлы — видит только администратор платформы
-function ldCardBox(o){if(!leadHasDocs(o))return '';const t=ldTill(o),kv=(k,v)=>`<div><span class="k">${k}</span><span class="v">${v||'<span class="faint">—</span>'}</span></div>`;
+function ldCardBox(o){if(!leadHasDocs(o))return `<div class="box"><h3>Документы</h3><div class="hint">${o.org?'Организация создана без документов в заявке.':'Заявитель оставил только имя и телефон. Когда решит подключаться, отправьте ему ссылку кнопкой «Запросить документы».'}</div></div>`;const t=ldTill(o),kv=(k,v)=>`<div><span class="k">${k}</span><span class="v">${v||'<span class="faint">—</span>'}</span></div>`;
   const files=(o.docs||[]).map((d,i)=>`<div class="li" data-ld-doc="${i}">${ic(d.photo?'image':'file')}<div class="grow"><div class="t1">${esc(d.name)}</div><div class="t2">${esc(ldDocT(d.kind))}${d.photo?' · фото':''} · ${fmtSize(d.size)}</div></div><button type="button" class="btn sm" data-ld-view="${i}">${ic('eye','sm')}<span class="bl">Открыть</span></button></div>`).join('');
   const org=o.docsTo&&ORGS.find(x=>x.id===o.docsTo);
   return `<div class="box"><h3>Данные из документов</h3><div class="kv">${kv('Форма',esc(ldFormT(o.form)))}${kv('Название',esc(o.firm))}${kv('ИНН',o.inn?`<span class="mono">${esc(o.inn)}</span>`:'')}${kv('ОКПО',o.okpo?`<span class="mono">${esc(o.okpo)}</span>`:'')}${kv('Юридический адрес',esc(o.addr||''))}${kv('Руководитель',esc(o.head||''))}${kv('Telegram заявителя',ldTgPill(o,true))}</div>

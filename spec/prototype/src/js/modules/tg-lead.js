@@ -44,9 +44,9 @@ function ownerSetupAct(org,u){if(!u||!u.noPass)return null;const l=orgLead(org);
 
 // Прототип: переписка заявителя с ботом. Кнопка «Подключить Telegram» на лендинге открывает бота по ссылке; в макете «Старт» нажимается здесь
 function leadTgOpen(o){if(!o)return;const at=()=>bishkekNow().hm;
-  openModal({size:'mid',live:true,render:m=>{const list=leadTgChat(o).map(x=>x.btns?{...x,btns:x.btns.map(r=>r.map(b=>b.sp?{...b,go:()=>{MODALS.slice().forEach(y=>y.close());setPassPage(b.sp)}}:b))}:x),chat={who:'Buhuchet.kg',list};
+  openModal({size:'mid',live:true,render:m=>{const list=leadTgChat(o).map(x=>x.btns?{...x,btns:x.btns.map(r=>r.map(b=>b.dl?{...b,go:()=>leadDocsGo(b.dl)}:b.sp?{...b,go:()=>{MODALS.slice().forEach(y=>y.close());setPassPage(b.sp)}}:b))}:x),chat={who:'Buhuchet.kg',list};
     const k=leadTgLink(o),def=String(o.name||'').split(' ').slice(0,2).join(' ')||'Заявитель';
-    return {title:'Прототип: Telegram заявителя',sub:esc(`${o.firm} · ${o.name}`)+(o.tgAt?` · Telegram подключён: ${esc(o.tgName)}`:' · Telegram не подключён'),
+    return {title:'Прототип: Telegram заявителя',sub:esc([o.firm,o.name].filter(Boolean).join(' · '))+(o.tgAt?` · Telegram подключён: ${esc(o.tgName)}`:' · Telegram не подключён'),
       body:`${tgcHtml(chat)}
         ${k?`<div class="row" style="flex-wrap:wrap">${inp('ltg-n',def,'maxlength="32" placeholder="Имя в Telegram" aria-label="Имя в Telegram" style="max-width:220px"')}<button class="btn cta" id="ltg-go">${ic('send','sm')}Нажать «Старт» в боте</button></div>`:''}
         <div class="note">${ic('info')}<span>Так бот переписывается с заявителем. В продукте кнопка «Подключить Telegram» открывает бота платформы по одноразовой ссылке: она действует ${LEAD_TG_TTL_H} часа и один раз, имя берётся из Telegram. Пока Telegram не подключён, заявку нельзя одобрить. Ссылка «Задать пароль» действует ${OWNER_SETUP_DAYS} дней и один раз. Сообщения записаны в журнал «Телеграм» с типами «${TG_LEAD_KIND}» и «${TG_SETUP_KIND}». Тексты — Справочники платформы → «Шаблоны».</span></div>

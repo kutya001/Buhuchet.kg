@@ -25,9 +25,10 @@ const RQF={
   cat:{t:'Категория задач',dict:'Категории задач',f:[['name','Название','text',1]]},
   reason:{t:'Причина изменения срока',dict:'Причины изменения срока',f:[['name','Название','text',1]]},
   dm:{t:'Шаблон «Витрины данных»',dict:'Витрина данных',f:[['name','Какого отчёта не хватает','text',1,'Например: Отчёты, сданные с опозданием, по месяцам'],['cols','Какие столбцы и параметры нужны','area']]},
+  cal:{t:'Неточность в календаре',dict:'Производственный календарь',f:[['day','День','date',1],['now','Как показано сейчас','text'],['name','Что неверно','text',1,'Например: это рабочий день, а показан выходным'],['law','Основание: приказ, постановление или ссылка','text']]},
   other:{t:'Другое',dict:'',f:[['dict','Справочник','dictsel',1],['name','Что добавить','text',1]]}};
 // Справочник по названию (из окна справочника, прежних запросов) → форма
-const reqFidOf=t=>{t=String(t||'');return /УГНС|Налоговые органы/.test(t)?'ugns':/Льгот|особ.. статус/i.test(t)?'ben':/Виды отчётов|Вид отчёта/i.test(t)?'type':/Основани/.test(t)?'base':/ГКЭД/.test(t)?'gked':/^Органы|^Орган$/.test(t)?'organ':/Банк|БИК/i.test(t)?'bank':/Категори/.test(t)?'cat':/Причин/.test(t)?'reason':/Витрин/.test(t)?'dm':/Налог|ставк/i.test(t)?'tax':'other'};
+const reqFidOf=t=>{t=String(t||'');return /УГНС|Налоговые органы/.test(t)?'ugns':/Льгот|особ.. статус/i.test(t)?'ben':/Виды отчётов|Вид отчёта/i.test(t)?'type':/Основани/.test(t)?'base':/ГКЭД/.test(t)?'gked':/^Органы|^Орган$/.test(t)?'organ':/Банк|БИК/i.test(t)?'bank':/Категори/.test(t)?'cat':/алендар/.test(t)?'cal':/Причин/.test(t)?'reason':/Витрин/.test(t)?'dm':/Налог|ставк/i.test(t)?'tax':'other'};
 // Прежние запросы «Попросить добавить» (до 28.11.2026) → новый вид: номер, «Отклонено» → «Отклонён», ответ — первое сообщение администратора
 function reqNorm(r){if(r.no!=null)return;const no=REQUESTS.reduce((m,x)=>Math.max(m,x.no||0),1200)+1;const at=r._ca||((r.at||TODAY)+' 09:00');
   Object.assign(r,{no,id:'rq'+no,kind:'dict',topic:r.what||'',fid:reqFidOf(r.dict),form:{name:r.what||'',note:r.note||''},status:r.status==='Отклонено'?'Отклонён':r.status||'Новый',wait:false,lead:null,where:null,shots:[],msgs:[],readA:0,readAdm:0});
@@ -100,7 +101,7 @@ function reqForm(kind,pre={}){if(isAdmin())return;if(reqDemoNo())return;const wh
         ${fld('Комментарий',`<textarea class="inp" id="rqf-note" style="min-height:56px" maxlength="${REQ_MAX}">${esc(st.v.note||'')}</textarea>`,{full:true,id:'rqf-note'})}`;
     const wh=st.useWhere&&st.where?`<div class="fld full rq-where"><span class="lbl">Где</span><div class="rq-wh">${ic('link','sm')}<span class="grow">${esc(st.where.path)}<span class="hint">${esc(st.where.ver)} · ${esc(st.where.br)} · ${esc(st.where.scr)} · ${esc(st.where.at)}</span></span><button type="button" class="icon-btn sm" id="rq-wx" aria-label="Убрать «Где»" title="Убрать «Где»">${ic('x','sm')}</button></div><span class="hint">Значения полей, суммы, файлы и пароли сюда не попадают</span></div>`
       :kind!=='dict'?`<div class="fld full"><button type="button" class="linkbtn" id="rq-wadd">Приложить «Где»: ${esc(st.where.path)}</button></div>`:'';
-    return {title:T[kind],sub:'Запрос уйдёт администратору платформы. Ответ придёт в «Мои запросы», колокольчик и Telegram',body:`<div class="form">${body}${wh}${reqShotsHtml(st.shots,'rq-shots')}</div>`,
+    return {title:st.fid==='cal'&&kind==='dict'?'Сообщить о неточности в календаре':T[kind],sub:'Запрос уйдёт администратору платформы. Ответ придёт в «Мои запросы», колокольчик и Telegram',body:`<div class="form">${body}${wh}${reqShotsHtml(st.shots,'rq-shots')}</div>`,
       foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="rq-ok">Отправить запрос</button>',
       mount(el){const snap=()=>{['topic','text','what','exp','was','right'].forEach(k=>{const x=$('#rq-'+k,el);if(x)st.v[k]=x.value});if(kind==='dict'){F.f.forEach(([k])=>{const x=$('#rqf-'+k,el);if(x)st.v[k]=x.value});st.v.note=val(el,'rqf-note')}};
         reqShotsBind(el,st.shots,'rq-shots',()=>{snap();m.draw()});
@@ -117,7 +118,7 @@ function reqForm(kind,pre={}){if(isAdmin())return;if(reqDemoNo())return;const wh
           const no=REQUESTS.reduce((x,r)=>Math.max(x,r.no||0),1200)+1,id='rq'+no;
           const form={};if(kind==='q')Object.assign(form,{text:st.v.text.trim()});if(kind==='bug')Object.assign(form,{what:st.v.what.trim(),exp:(st.v.exp||'').trim()});if(kind==='typo')Object.assign(form,{was:st.v.was.trim(),right:(st.v.right||'').trim()});
           if(kind==='dict'){F.f.forEach(([k])=>{const x=String(st.v[k]||'').trim();if(x)form[k]=x});if(st.v.note&&st.v.note.trim())form.note=st.v.note.trim()}
-          const topic=kind==='q'?st.v.topic.trim():kind==='bug'?reqClip(form.what,90):kind==='typo'?'«'+reqClip(form.was,70)+'»':st.fid==='gked'?[form.code,form.name].filter(Boolean).join(' '):form.name;
+          const topic=kind==='q'?st.v.topic.trim():kind==='bug'?reqClip(form.what,90):kind==='typo'?'«'+reqClip(form.was,70)+'»':st.fid==='gked'?[form.code,form.name].filter(Boolean).join(' '):st.fid==='cal'?`${fmtD(form.day)}: ${form.name}`:form.name;
           const r=born({id,no,kind,topic,oid:ORG.id,org:ORG.name,at:TODAY,status:'Новый',wait:false,lead:null,fid:kind==='dict'?st.fid:null,dict:kind==='dict'?(st.fid==='other'?form.dict:RQF[st.fid].dict):null,form,
             where:st.useWhere&&kind!=='dict'?st.where:null,shots:reqShotsSave(st.shots,id),msgs:[],readA:0,readAdm:0,closedAt:null});
           REQUESTS.push(r);log('rq',id,`Запрос № ${no} отправлен: ${REQ_KINDS[kind]}`);reqTellAdm(r,'new');m.close();refreshAll();
@@ -156,7 +157,10 @@ function reqCloseDlg(r,to){const no=to==='Отклонён';openModal({form:true
 // «Добавить в справочник» (блок 3, п. 5): обычное окно добавления записи справочника, заполненное из формы; запись сохранена — «Добавлено» со ссылкой
 const REQ_ADD={type:[()=>typeEditDlg(),()=>RT],ben:[()=>benefitDlg(),()=>DICT.benefits.items],base:[()=>baseDlg(),()=>DICT.bases.items],gked:[()=>gkEditDlg(),()=>GK],ugns:[()=>ugnsDlg(),()=>DICT.ugns.items],
   organ:[()=>valueDlg('organs'),()=>DICT.organs.items],bank:[()=>valueDlg('banks'),()=>DICT.banks.items],cat:[()=>valueDlg('cats'),()=>DICT.cats.items],reason:[()=>valueDlg('reasons'),()=>DICT.reasons.items]};
-function reqAddDict(r){const a=REQ_ADD[r.fid];if(!a)return reqCloseDlg(r,'Добавлено');const before=new Set(a[1]()),n0=MODALS.length;a[0]();const m=MODALS[MODALS.length-1];if(!m||MODALS.length===n0)return;
+const reqDoneT=r=>r.kind==='dict'&&r.fid!=='cal'?'Добавлено':'Решён';
+// Неточность в производственном календаре: окно дня с датой из запроса; день сохранён — запрос «Решён»
+function reqFixCal(r){pcalEditDlg((r.form||{}).day,{after:x=>{if(!x)return;const n=PCAL_K[pcalKind(x.d)][0]+(pcalName(x.d)?`, ${pcalName(x.d)}`:'');reqClose(r,'Решён',`Календарь исправлен. ${fmtD(x.d)}: ${n}`,{dict:'Производственный календарь',name:`${fmtD(x.d)}, ${n}`});setTimeout(()=>{refreshAll();toast(`Запрос № ${r.no}: Решён`,'check')},0)}})}
+function reqAddDict(r){if(r.fid==='cal')return reqFixCal(r);const a=REQ_ADD[r.fid];if(!a)return reqCloseDlg(r,'Добавлено');const before=new Set(a[1]()),n0=MODALS.length;a[0]();const m=MODALS[MODALS.length-1];if(!m||MODALS.length===n0)return;
   const f=r.form||{},put=(x,v)=>{if(x&&v&&!x.value){x.value=v;x.dispatchEvent(new Event('input',{bubbles:true}))}};
   const ins=[...m.el.querySelectorAll('.mb input.inp:not([type=checkbox]):not([type=radio]):not([type=date]):not([readonly]):not([disabled])')];
   if(r.fid==='gked'){put(ins[0],f.code);put(ins[1],f.name)}else put(ins[0],f.name);
@@ -164,11 +168,11 @@ function reqAddDict(r){const a=REQ_ADD[r.fid];if(!a)return reqCloseDlg(r,'Доб
 
 /* Карточка запроса (блок 4, п. 2; блок 5, п. 3; блок 6, п. 4) */
 function reqSteps(r){if(r.status==='Отклонён'||r.status==='Отозван')return `<div class="rq-steps">${reqPill(r)}</div>`;
-  const L=['Новый','В работе',r.kind==='dict'?'Добавлено':'Решён'],i=r.status==='Новый'?0:r.status==='В работе'?1:2;
+  const L=['Новый','В работе',reqDoneT(r)],i=r.status==='Новый'?0:r.status==='В работе'?1:2;
   return `<div class="rq-steps" aria-label="Статус: ${esc(reqStText(r))}">${L.map((s,j)=>`<span class="rq-st ${j<i?'done':j===i?'cur':''}"><b>${j<i?ic('check','sm'):j+1}</b>${esc(s)}</span>`).join('<span class="rq-ar" aria-hidden="true">→</span>')}${r.status==='В работе'&&r.wait?' '+pill(reqWaitText(r),REQ_ST,'sm'):''}</div>`}
 const REQ_FL={text:'Вопрос',what:'Что случилось',exp:'Что вы ожидали',was:'Как написано',right:'Как правильно',note:'Комментарий',dict:'Справочник'};
 function reqSentHtml(r){const F=r.kind==='dict'?RQF[r.fid]||RQF.other:null,lab=k=>F&&(F.f.find(x=>x[0]===k)||[])[1]||REQ_FL[k]||k;
-  const rows=Object.entries(r.form||{}).filter(([,v])=>v).map(([k,v])=>`<div class="full"><span class="k">${esc(lab(k))}</span><span class="v rq-pre">${esc(v)}</span></div>`);
+  const rows=Object.entries(r.form||{}).filter(([,v])=>v).map(([k,v])=>`<div class="full"><span class="k">${esc(lab(k))}</span><span class="v rq-pre">${esc(/^\d{4}-\d\d-\d\d$/.test(v)?fmtD(v):v)}</span></div>`);
   if(r.kind==='dict'&&r.dict&&!(r.form||{}).dict)rows.unshift(`<div><span class="k">Справочник</span><span class="v">${esc(r.dict)}</span></div>`);
   if(r.where)rows.push(`<div class="full"><span class="k">Где</span><span class="v">${esc(r.where.path)}${isAdmin()||r.kind==='bug'?`<span class="hint">${esc(r.where.hash)} · ${esc(r.where.ver)} · ${esc(r.where.br)} · ${esc(r.where.scr)} · ${esc(r.where.at)}</span>`:''}</span></div>`);
   if(r.link)rows.push(`<div class="full"><span class="k">Запись</span><span class="v">${ic('check','sm')} ${esc(r.link.dict)}: ${esc(r.link.name)}</span></div>`);
@@ -184,8 +188,8 @@ function reqCard(r){if(!r)return;if(!reqSees(r))return toast('Запрос ва�
     const comp=canWrite?`<div class="box rq-comp"><h3>${adm?'Ответ автору':'Написать'}</h3><textarea class="inp" id="rq-m" style="min-height:72px" maxlength="${REQ_MAX}" placeholder="${adm?'Ответ увидит автор: в запросе, колокольчике и Telegram':open?'Сообщение администратору':'Ответ вернёт запрос в «В работе»'}">${esc(st.draft)}</textarea>${reqShotsHtml(st.shots,'rq-mshots')}
       <div class="row rq-cbtn">${adm?`<button type="button" class="btn sm" id="rq-note" title="Заметка — только для администраторов платформы">${ic('lock','sm')}Заметка</button><button type="button" class="btn sm" id="rq-ask">${ic('msg','sm')}Спросить у автора</button>`:''}<div class="grow"></div><button type="button" class="btn cta" id="rq-send">${ic('send','sm')}${adm?'Ответить':'Отправить'}</button></div></div>`
       :`<div class="note">${ic('lock')}<span>${r.status==='Отозван'?'Запрос отозван.':'Запрос закрыт больше 30 дней назад.'} Отправьте новый.</span></div>`;
-    const acts=adm?[open&&(r.status==='Новый'||r.lead!=='admin')?`<button class="btn" id="rq-take">${ic('clock','sm')}Взять в работу</button>`:'',open&&r.kind==='dict'&&REQ_ADD[r.fid]?`<button class="btn" id="rq-add">${ic('plus','sm')}Добавить в справочник</button>`:'',
-      open?`<button class="btn ok" id="rq-done">${ic('check','sm')}${r.kind==='dict'?'Добавлено':'Решён'}</button>`:'',open?`<button class="btn danger-o" id="rq-rej">${ic('ban','sm')}Отклонить</button>`:''].join('')
+    const acts=adm?[open&&(r.status==='Новый'||r.lead!=='admin')?`<button class="btn" id="rq-take">${ic('clock','sm')}Взять в работу</button>`:'',open&&r.kind==='dict'&&(REQ_ADD[r.fid]||r.fid==='cal')?`<button class="btn" id="rq-add">${r.fid==='cal'?ic('edit','sm')+'Исправить день':ic('plus','sm')+'Добавить в справочник'}</button>`:'',
+      open?`<button class="btn ok" id="rq-done">${ic('check','sm')}${reqDoneT(r)}</button>`:'',open?`<button class="btn danger-o" id="rq-rej">${ic('ban','sm')}Отклонить</button>`:''].join('')
       :r.status==='Новый'&&r._cb===S.me?`<button class="btn danger-o" id="rq-wd">${ic('x','sm')}Отозвать запрос</button>`:'';
     return {title:`№ ${r.no} · ${esc(r.topic||REQ_KINDS[r.kind])}`,sub:`${ic(REQ_KIC[r.kind],'sm')} ${esc(REQ_KINDS[r.kind])}${r.kind==='dict'&&r.dict?' · '+esc(r.dict):''}${adm?' · '+esc(r.org):''} · ${esc(reqBy(r))} · ${fmtD(r.at)}${adm?` · ведёт: ${r.lead?'Администратор платформы':'никто'}`:''}`,
       body:`${reqSteps(r)}${reqSentHtml(r)}<div class="box"><h3>Переписка и история</h3>${reqFeedHtml(r)}</div>${comp}`,
@@ -194,7 +198,7 @@ function reqCard(r){if(!r)return;if(!reqSees(r))return toast('Запрос ва�
         const send=k=>{const e=reqSay(r,k,ta.value,st.shots);if(e===''&&!ta.value.trim()&&!st.shots.length)return;if(e)return setErr(el,'rq-mshots',e)||toast(e,'alert',true);st.draft='';st.shots.length=0;refreshAll();toast(k==='note'?'Заметка сохранена':k==='ask'?'Вопрос автору отправлен':'Сообщение отправлено','send')};
         if($('#rq-send',el))$('#rq-send',el).onclick=()=>send('msg');if($('#rq-ask',el))$('#rq-ask',el).onclick=()=>send('ask');if($('#rq-note',el))$('#rq-note',el).onclick=()=>send('note');
         if($('#rq-take',el))$('#rq-take',el).onclick=()=>{reqTake(r);refreshAll();toast(`Запрос № ${r.no} в работе`,'clock')};
-        if($('#rq-done',el))$('#rq-done',el).onclick=()=>reqCloseDlg(r,r.kind==='dict'?'Добавлено':'Решён');if($('#rq-rej',el))$('#rq-rej',el).onclick=()=>reqCloseDlg(r,'Отклонён');
+        if($('#rq-done',el))$('#rq-done',el).onclick=()=>reqCloseDlg(r,reqDoneT(r));if($('#rq-rej',el))$('#rq-rej',el).onclick=()=>reqCloseDlg(r,'Отклонён');
         if($('#rq-add',el))$('#rq-add',el).onclick=()=>reqAddDict(r);
         if($('#rq-wd',el))$('#rq-wd',el).onclick=()=>confirmDlg({title:'Отозвать запрос?',text:`Запрос № ${r.no} закроется, администратор его не возьмёт в работу.`,ok:'Отозвать',danger:true,run:()=>{reqSetSt(r,'Отозван','отозван автором');refreshAll();toast(`Запрос № ${r.no} отозван`)}});
         const fd=$('.rq-feed',el);if(fd&&fd.lastElementChild&&m.o._scrolled!==r.msgs.length){m.o._scrolled=r.msgs.length;setTimeout(()=>{fd.scrollTop=fd.scrollHeight},30)}}}}});
@@ -243,5 +247,5 @@ function renderReqAdm(body,tab,fresh){const fn=(REQ_ADM_T[tab]||REQ_ADM_T.all)[1
   grid($('#rqa',body),{id:'adm-reqs-'+tab,rid:r=>r.id,cols:reqCols(true),rows:()=>REQUESTS.filter(fn),title:'topic',noun:['запрос','запроса','запросов'],sort:{key:'last',dir:-1},ordered:true,open:reqCard,preset:S.preset,simulateLoad:fresh,
     searchText:r=>`${r.no} ${r.topic} ${Object.values(r.form||{}).join(' ')} ${r.msgs.map(x=>x.text||'').join(' ')}`,rowClass:r=>r.status==='Новый'||reqUnread(r)?'unread':'',
     actions:r=>[{label:'Открыть',icon:'msg',run:()=>reqCard(r)},reqOpen(r)&&r.lead!=='admin'?{label:'Взять в работу',icon:'clock',run:()=>{reqTake(r);refreshAll();toast(`Запрос № ${r.no} в работе`,'clock')}}:null,
-      reqOpen(r)?{label:r.kind==='dict'?'Добавлено':'Решён',icon:'check',run:()=>reqCloseDlg(r,r.kind==='dict'?'Добавлено':'Решён')}:null,reqOpen(r)?{label:'Отклонить',icon:'ban',danger:true,run:()=>reqCloseDlg(r,'Отклонён')}:null].filter(Boolean),
+      reqOpen(r)?{label:reqDoneT(r),icon:'check',run:()=>reqCloseDlg(r,reqDoneT(r))}:null,reqOpen(r)?{label:'Отклонить',icon:'ban',danger:true,run:()=>reqCloseDlg(r,'Отклонён')}:null].filter(Boolean),
     empty:{icon:'msg',title:'Запросов нет'}})}
