@@ -146,11 +146,10 @@ test.describe('Этап 2: справочники платформы для ор
       await expect(win).toBeHidden();
     }
 
-    // У ГКЭД, УГНС и календаря строка ничего не открывает (прототип: `open: null`).
+    // У ГКЭД и УГНС строка ничего не открывает (прототип: `open: null`).
     for (const x of [
       { tile: 'gked', tab: 'ГКЭД' },
       { tile: 'ugns', tab: 'УГНС' },
-      { tile: 'calendar', tab: 'Календарь' },
     ]) {
       await page.locator(`[data-dict-tile="${x.tile}"]`).click();
       const win = page.getByRole('dialog', { name: x.tab, exact: true });
@@ -161,6 +160,11 @@ test.describe('Этап 2: справочники платформы для ор
       await win.getByRole('button', { name: 'Закрыть' }).last().click();
       await expect(win).toBeHidden();
     }
+
+    // Плитка календаря открывает сам календарь (доработки 23.12.2026, П2), а не список значений.
+    await page.locator('[data-dict-tile="calendar"]').click();
+    await expect(page).toHaveURL(/\/app\/dicts\/cal$/);
+    await expect(page.locator('[data-prod-cal]')).toBeVisible();
   });
 
   test('«Поиск по всем значениям»: справочник и значение по общему поиску', async ({

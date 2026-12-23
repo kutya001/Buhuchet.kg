@@ -1,13 +1,15 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { platformAdmin } from './admin';
 import { newOrgOwner } from './helpers';
+import { calendarState, putDay } from './prod-calendar';
 import { asOwner, assign, newContractor } from './reports';
 
 // Админка → «Справочники платформы» → «Календарь»: пересчёт сроков несданных отчётов во всех
 // организациях после правки каталога, часть 2 задачи 2.37 (ТЗ «Если изменение каталога влияет на сроки
 // уже созданных отчётов, система показывает, сколько несданных отчётов в скольких организациях
 // изменится, и пересчитывает только их»; «Срок, изменённый вручную, не пересчитывается»). Календарь
-// общий для всей платформы, поэтому файл — *.shared.spec.ts, а день в конце удаляется.
+// общий для всей платформы, поэтому файл — *.shared.spec.ts, а день в
+// конце снова становится обычным.
 
 type Report = {
   id: string;
@@ -18,7 +20,6 @@ type Report = {
   status: string;
   version: number;
 };
-type Day = { key: string; date: string; version: number };
 
 async function reportsOf(api: APIRequestContext, inn: string): Promise<Report[]> {
   const filters = encodeURIComponent(JSON.stringify({ inn: { type: 'text', q: inn } }));
@@ -76,11 +77,6 @@ test.describe('Админка: сроки несданных отчётов по
     await platformAdmin(page.request, origin);
     const demo = await playwright.request.newContext({ baseURL });
     const other = await playwright.request.newContext({ baseURL });
-    const days = async () => {
-      const res = await page.request.get('/api/admin/platform-dicts/calendar?size=all');
-      expect(res.status(), await res.text()).toBe(200);
-      return ((await res.json()) as { items: (Day & { kind: string })[] }).items;
-    };
     let date = '';
 
     try {
@@ -137,15 +133,20 @@ test.describe('Админка: сроки несданных отчётов по
 
       // Срок отчётов становится нерабочим днём — переносится на следующий рабочий.
       date = first!.dueDate;
-      const off = new Set((await days()).filter((d) => d.kind !== 'workday').map((d) => d.date));
+      const off = new Set(
+        (await calendarState(page.request)).entries
+          .filter((x) => x.kind !== 'workday')
+          .map((x) => (x.day.length === 5 ? `${first!.dueDate.slice(0, 4)}-${x.day}` : x.day)),
+      );
       const moved = nextWorkday(date, off);
       const toast = (text: string | RegExp) => page.getByRole('status').filter({ hasText: text });
 
       await page.goto('/app/pdicts/calendar');
       await page.getByRole('button', { name: 'Добавить', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Нерабочий день' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Нерабочий день' });
+      await page.getByRole('menuitem', { name: 'Особый день' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Изменить день календаря' });
       await dialog.getByLabel('Дата').fill(date);
+      await dialog.getByLabel('Вид дня').selectOption('mov');
       await dialog.getByLabel('Название').fill(`Перенос: сроки ${testInfo.project.name}`);
       // Предпросмотр: сколько несданных отчётов в скольких организациях изменится.
       const note = dialog.getByText(/^Сроки пересчитаются у \d+ несданн/);
@@ -158,11 +159,11 @@ test.describe('Админка: сроки несданных отчётов по
       // Предпросмотр ничего не меняет.
       expect((await reportsOf(other, cps.other.inn))[0]!.dueDate).toBe(ofOther.dueDate);
 
-      await dialog.getByRole('button', { name: 'Добавить' }).click();
+      await dialog.getByRole('button', { name: 'Сохранить' }).click();
       await expect(dialog).toBeHidden();
       // После применения — столько же, сколько в предпросмотре.
       await expect(
-        toast(new RegExp(`^Календарь обновлён, сроки пересчитаны у ${shownReports} несданн`)),
+        toast(new RegExp(`^Календарь обновлён; сроки пересчитаны у ${shownReports} несданн`)),
       ).toBeVisible();
 
       const after = {
@@ -174,12 +175,7 @@ test.describe('Админка: сроки несданных отчётов по
       expect(after.other.dueDate).toBe(moved);
       expect([after.manual.dueDate, after.manual.dueManual]).toEqual([date, true]);
     } finally {
-      for (const x of (await days()).filter((d) => d.key === date)) {
-        await page.request.delete(`/api/admin/platform-dicts/calendar/${x.key}`, {
-          headers: { origin },
-          params: { version: x.version },
-        });
-      }
+      if (date) await putDay(page.request, origin, date, 'std');
       await demo.dispose();
       await other.dispose();
     }
