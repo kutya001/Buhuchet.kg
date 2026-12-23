@@ -165,7 +165,10 @@ export function leadBack(s: LeadState): LeadBack {
  * Главная кнопка окна заявки (прототип v215 openLead): «В работу» у новой, дальше — «Одобрить» у заявки с
  * документами или «Запросить документы».
  */
-export function leadMainAction(s: LeadState, hasDocs: boolean): 'start' | 'approve' | 'docs' | null {
+export function leadMainAction(
+  s: LeadState,
+  hasDocs: boolean,
+): 'start' | 'approve' | 'docs' | null {
   if (leadCanStart(s)) return 'start';
   if (s.hasOrg || s.status === 'rejected') return null;
   return hasDocs ? 'approve' : 'docs';

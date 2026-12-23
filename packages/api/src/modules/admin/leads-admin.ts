@@ -573,9 +573,7 @@ export const leadDocsLinkRoute = createRoute({
   },
 });
 
-export function leadDocsLinkHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof leadDocsLinkRoute, AppEnv> {
+export function leadDocsLinkHandler(deps: ApiDeps): RouteHandler<typeof leadDocsLinkRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
     c.header('Cache-Control', 'no-store');
