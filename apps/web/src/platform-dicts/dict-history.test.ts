@@ -219,6 +219,30 @@ describe('«История изменений» справочника', () => {
     expect(dictHistoryItem('calendar', added, t).text).toContain('добавлено «04.01.2027');
   });
 
+  it('календарь: загружен файл года — с номером и датой приказа, только с номером, без приказа', () => {
+    const load = (...order: { field: string; to: string }[]) =>
+      calendarHistoryText(
+        item({
+          action: 'import',
+          code: '',
+          label: '',
+          changes: [
+            { field: 'year', to: 2027 },
+            ...order,
+            { field: 'added', to: 2 },
+            { field: 'changed', to: 1 },
+          ],
+        }),
+        t,
+      );
+    const no = { field: 'orderNo', to: '313' };
+    expect(load(no, { field: 'orderDate', to: '2026-12-01' })).toBe(
+      'Календарь: загружен файл 2027 года (приказ № 313 от 01.12.2026), изменено дней: 3',
+    );
+    expect(load(no)).toBe('Календарь: загружен файл 2027 года (приказ № 313), изменено дней: 3');
+    expect(load()).toBe('Календарь: загружен файл 2027 года, изменено дней: 3');
+  });
+
   it('УГНС: было и стало по изменённым полям; пустой код — «—»', () => {
     const changed = item({
       label: '002 Ленинский р-н',

@@ -255,10 +255,13 @@ describe('«Загрузить файл года»', () => {
     });
   });
 
-  it('длинный ряд цифр не подвешивает разбор', () => {
-    const started = Date.now();
-    parseCalendarFile(`${orderText(2027)}\n${'1'.repeat(5000)}\n${'1, '.repeat(2000)}я`);
-    expect(Date.now() - started).toBeLessThan(2000);
+  it('длинный ряд цифр и чисел через запятую не подвешивает разбор и не меняет его', () => {
+    const noise = `${'1'.repeat(5000)}
+${'1,'.repeat(40_000)}
+${'11-'.repeat(20_000)}`;
+    const result = parseCalendarFile(`${orderText(2027)}
+${noise}`);
+    expect(result).toEqual(parseCalendarFile(orderText(2027)));
   });
 
   it('предупреждения: нет сокращённых дней и нормы, слова о переносе, расхождение дней', () => {
