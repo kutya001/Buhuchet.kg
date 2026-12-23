@@ -13,7 +13,7 @@ try {
 }
 console.log(`Корзина «${config.S3_BUCKET}» готова.`);
 
-// Готовые ролики — только в «Migrate test» тестового стенда и только пока есть выпуск с ними (п. О-231).
+// Готовые ролики — только в «Migrate test» тестового стенда и только пока есть ветка с ними (п. О-231).
 const videosUrl = loadStandVideosUrl();
 if (videosUrl) {
   try {
