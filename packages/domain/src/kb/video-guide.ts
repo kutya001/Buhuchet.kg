@@ -81,6 +81,15 @@ export type VideoVttProblem =
 
 const ENTITIES: Record<string, string> = { nbsp: ' ', lt: '<', gt: '>', amp: '&' };
 
+/** Текст без оформления `<b>`, `<c.x>`; одинокий знак «<» остаётся текстом. */
+function withoutTags(text: string): string {
+  const [head = '', ...rest] = text.split('<');
+  return rest.reduce((out, part) => {
+    const end = part.indexOf('>');
+    return out + (end < 0 ? `<${part}` : part.slice(end + 1));
+  }, head);
+}
+
 /**
  * WebVTT или SRT → фразы (прототип `vidVttParse`): номера и заголовок пропускаются, оформление (`<b>`,
  * `<c.x>`) отбрасывается, строки одной фразы склеиваются. Пустой текст — субтитров нет.
@@ -106,9 +115,7 @@ export function parseVideoVtt(raw: string): { cues: VideoCue[] } | { problem: Vi
     while (i + 1 < lines.length && lines[i + 1]!.trim() && !lines[i + 1]!.includes('-->')) {
       text.push(lines[++i]!.trim());
     }
-    const phrase = text
-      .join(' ')
-      .replace(/<[^<>]*>/g, '')
+    const phrase = withoutTags(text.join(' '))
       .replace(/&(nbsp|lt|gt|amp);/g, (_, name: string) => ENTITIES[name]!)
       .replace(/\s+/g, ' ')
       .trim()

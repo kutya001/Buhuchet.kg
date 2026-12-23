@@ -58,6 +58,10 @@ describe('Просмотр видео с тайм-кодами (прототип
     expect(parseVideoVtt('1\n00:00:00,000 --> 00:00:03,500\nПривет')).toEqual({
       cues: [{ start: 0, end: 3.5, text: 'Привет' }],
     });
+    // Одинокий «<» — текст, а не оформление; разметка остаётся текстом и никуда не вставляется как HTML.
+    expect(parseVideoVtt('00:00.000 --> 00:03.000\nЕсли 5 < 7 и <i>да</i> &lt;b&gt;')).toEqual({
+      cues: [{ start: 0, end: 3, text: 'Если 5 < 7 и да <b>' }],
+    });
     // Текст из Админки туда и обратно — без потерь.
     expect(parseVideoVtt(videoVtt(cues))).toEqual({ cues });
     expect(videoVtt([])).toBe('');
