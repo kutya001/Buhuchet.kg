@@ -18,8 +18,8 @@ export interface KbTarget {
    * контрагента, прототип `addCpDlg('oneoff')`) или «Мой профиль».
    */
   open?: { add: string; variant?: string } | 'profile';
-  /** На телефоне сначала открыть «Мой профиль»: элемент шага там, а не в верхней панели. */
-  phoneOpen?: 'profile';
+  /** На телефоне сначала открыть панель «Меню»: элемент шага там, а не в верхней панели. */
+  phoneOpen?: 'menu';
   /**
    * Что «Показать как» подсвечивает на телефоне, когда элемент шага там в окне, которое открывает
    * «Перейти» (прототип `mhl`: у темы — кнопка «Меню», `#burger`). Нет — то же, что `phoneFlash`.
@@ -51,13 +51,13 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   // «Хранилище файлов» (задача 2.29).
   storage: { module: 'org', tab: 'settings', flash: '[data-org-storage]' },
   tg: { module: null, flash: '[data-profile-telegram]', open: 'profile' },
-  // «Тема оформления» (задача 2.31): кнопка темы в верхней панели; на телефоне её там нет — тема
-  // меняется в «Мой профиль» (прототип v138).
+  // «Тема оформления» (задача 2.31): кнопка темы в верхней панели; на телефоне — вверху панели «Меню»
+  // (доработки 23.12.2026, П2; прототип v215 `#sh-theme`).
   theme: {
     module: null,
     flash: '[data-theme-toggle]',
-    phoneFlash: '#pf-theme',
-    phoneOpen: 'profile',
+    phoneFlash: '[data-sheet-theme]',
+    phoneOpen: 'menu',
     phoneShow: '[data-menu-button]',
   },
   types: { module: 'dicts', tab: 'types', flash: LIST },

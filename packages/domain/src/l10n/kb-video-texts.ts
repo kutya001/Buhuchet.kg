@@ -1,7 +1,6 @@
 import type { UiTextDefault } from './texts';
 
 const S = 'Видео';
-const L = 'Лендинг';
 
 /**
  * Тексты видео платформы (решение заказчика 08.11.2026; прототип v79 modules/video.js — окно и плеер,
@@ -398,6 +397,4 @@ export const KB_VIDEO_TEXTS = {
   'video.news.link': { ru: 'Видео · {title}', section: S },
   'video.news.link_draft': { ru: 'Видео · {title} (черновик)', section: S },
   // Лендинг (тексты refDB.json)
-  'land.video.title': { ru: 'Видео о Buhuchet.kg', section: L },
-  'land.video.watch': { ru: 'Смотреть видео', section: L },
 } satisfies Record<string, UiTextDefault>;

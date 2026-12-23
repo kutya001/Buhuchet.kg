@@ -94,7 +94,7 @@ function pubDraw(keep){const el=$('#pub');if(!el||!PUB.open)return;const o=PUB.o
     if(p.closed)main=`<div class="pub-gate">${brand}<h1>Страница закрыта</h1><p class="muted">Было ${PG_DAY} неверных кодов за сутки. Попросите новый код у вашего бухгалтера.</p></div>`;
     // Доступ организации закрыт по подписке (ТЗ «Доработки 20.11.2026», блок 4, пункт 4): после верного кода — «временно недоступна», данных нет.
     // Как вход сотрудника, который узнаёт о закрытии только после верного пароля, — по ссылке без кода не видно, что подписка фирмы не оплачена (более строгий вариант)
-    else if(mem&&mem.code===p.code&&mem.until>Date.now()){if(pubOrgClosed())main=pubClosedHtml();else{main=pubBody(c);inside=true}}
+    else if(o.demo||mem&&mem.code===p.code&&mem.until>Date.now()){if(pubOrgClosed())main=pubClosedHtml();else{main=pubBody(c);inside=true}}
     else if(p.lock>Date.now())main=`<div class="pub-gate">${brand}<h1>Ввод кода временно закрыт</h1><p class="muted">Было ${PG_TRY} неверных кодов подряд. Попробуйте снова после ${pgHm(p.lock)} или попросите код у вашего бухгалтера.</p>${pubForgotHtml()}</div>`;
     // Экран кода (17.11.2026, «Меньше текста», п. 6): заголовок, одна строка, поле, «Открыть», «Забыли код?» и «Что это за страница?» — «код запоминается на 1 день» там же
     else main=`<form class="pub-gate" id="pub-f" autocomplete="off">${brand}<h1>Введите код</h1><p class="muted">6 цифр из сообщения бухгалтера</p>${fld('',`<input class="inp mono pub-code" id="pub-k" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="Код доступа">`,{id:'pub-k',full:true})}<button type="submit" class="btn cta" id="pub-ok">Открыть</button>${pubForgotHtml()}${cphCodeWhat()}</form>`}

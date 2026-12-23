@@ -6,6 +6,7 @@ import {
   IO_SECTION_DICTS,
   isIoSectionDict,
   type AdminValueDict,
+  type HistoryChange,
   type IoDict,
   type IoRef,
   type IoSectionDict,
@@ -35,7 +36,9 @@ import {
   type ListTexts,
 } from '../list';
 import { readReference } from './admin-gked';
+import { sameCalendar, saveCalendar, storedCalendar } from './admin-calendar';
 import { SECTION_WRITERS } from './admin-io-sections';
+import { lockDictLoads } from './dict-loads-lock';
 import { writePlatformHistory } from '../platform-history';
 import { mergeRedueScopes, type RedueScope } from '../reports/reports-redue';
 import {
@@ -50,6 +53,7 @@ import {
   taxRegimes,
   type DictLoadAdded,
   type DictLoadBefore,
+  type DictLoadSnapshot,
   type DictLoadState,
 } from '../schema';
 import { textLiteral } from '../sql-text';
@@ -203,6 +207,12 @@ export interface DictLoadInput {
   disabled: number;
   before: DictLoadBefore[];
   added: DictLoadAdded[];
+  /** Сколько добавлено, если значения не перечислены (файл года календаря). */
+  addedCount?: number;
+  /** Производственный календарь до и после загрузки: откат возвращает его целиком. */
+  snapshot?: DictLoadSnapshot;
+  /** Что ещё записать строкой «Истории изменений». */
+  details?: HistoryChange[];
 }
 
 const historyId = (dict: IoDict) => `${dict}:`;
@@ -215,17 +225,19 @@ const IO_DICTS: readonly IoDict[] = [...ADMIN_VALUE_DICTS, ...IO_SECTION_DICTS];
  * отключено N)`) и строка «Истории изменений» справочника — в той же транзакции, что и правка значений.
  */
 export async function insertDictLoad(tx: Tx, input: DictLoadInput): Promise<string> {
+  const added = input.addedCount ?? input.added.length;
   const [row] = await tx
     .insert(dictLoads)
     .values({
       dict: input.dict,
       rows: input.rows,
-      added: input.added.length,
+      added,
       changed: input.changed,
       disabled: input.disabled,
       errors: input.errors,
       before: input.before,
       addedValues: input.added,
+      snapshot: input.snapshot ?? null,
     })
     .returning({ id: dictLoads.id });
   await writePlatformHistory(tx, {
@@ -233,7 +245,8 @@ export async function insertDictLoad(tx: Tx, input: DictLoadInput): Promise<stri
     entityId: historyId(input.dict),
     action: 'import',
     changes: [
-      { field: 'added', to: input.added.length },
+      ...(input.details ?? []),
+      { field: 'added', to: added },
       { field: 'changed', to: input.changed },
       { field: 'disabled', to: input.disabled },
     ],
@@ -453,11 +466,12 @@ export async function rollbackDictLoad(
 ): Promise<DictLoadRollbackResult> {
   await lockDictLoads(tx);
   const [load] = await tx
-    .select({ ...fields, before: l.before, addedValues: l.addedValues })
+    .select({ ...fields, before: l.before, addedValues: l.addedValues, snapshot: l.snapshot })
     .from(l)
     .where(eq(l.id, id));
   if (!load || load.rolledBackAt) return { ok: false, reason: 'not_found' };
   if (!load.last) return { ok: false, reason: 'not_last' };
+  if (load.snapshot) return rollbackCalendarLoad(tx, load.id, load.createdAt, load.snapshot);
   if (isIoSectionDict(load.dict)) return rollbackSectionLoad(tx, load as SectionLoad, today);
   const dict = load.dict as AdminValueDict;
   const records = new Map((await adminDictRecords(tx, dict)).map((x) => [x.code, x]));
@@ -539,6 +553,24 @@ async function finishRollback(
   };
 }
 
+/**
+ * Откат загрузки производственного календаря — файлом года или из Excel (прототип pcalBack): календарь
+ * возвращается к снимку до неё. Меняли после загрузки — не трогается (ОТКЛОНЕНИЕ: docs/deviations.md#Д-15).
+ */
+async function rollbackCalendarLoad(
+  tx: Tx,
+  id: string,
+  loadedAt: Date,
+  snapshot: DictLoadSnapshot,
+): Promise<DictLoadRollbackResult> {
+  const stored = await storedCalendar(tx);
+  if (!sameCalendar(stored.state, snapshot.after)) {
+    return { ok: false, reason: 'changed_after', code: 'calendar', name: '' };
+  }
+  await saveCalendar(tx, stored, snapshot.before);
+  return finishRollback(tx, id, 'calendar', loadedAt, [{ kind: 'calendar' }]);
+}
+
 type SectionLoad = {
   id: string;
   dict: IoSectionDict;
@@ -609,9 +641,4 @@ export async function getDictLoad(tx: Tx, id: string): Promise<DictLoadRecord | 
 export async function countActiveDictLoads(tx: Tx): Promise<number> {
   const [row] = await tx.select({ n: count() }).from(l).where(isNull(l.rolledBackAt));
   return row?.n ?? 0;
-}
-
-/** Загрузки и откаты — по одному: последняя загрузка не меняется, пока идёт откат или «Применить». */
-export async function lockDictLoads(tx: Tx): Promise<void> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('dict_loads'))`);
 }

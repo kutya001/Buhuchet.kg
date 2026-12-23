@@ -45,6 +45,17 @@ describe('история заявки', () => {
     });
   });
 
+  it('второй шаг: сколько документов, другое устройство и снятый Telegram — продолжением строки (docs/deviations.md п. О-225)', () => {
+    const text = (value: string) =>
+      leadEventText(t, event({ kind: 'docs_in', actor: GUEST, text: value }), false);
+    const other = '. Отправлены с другого устройства, чем заявка';
+    const tg = '. Прежнее подключение Telegram снято: заявителю нужно подключить его снова';
+    expect(text('2')).toBe('Приложены документы: 2');
+    expect(text('1 tg')).toBe(`Приложены документы: 1${tg}`);
+    expect(text('1 other')).toBe(`Приложены документы: 1${other}`);
+    expect(text('1 other tg')).toBe(`Приложены документы: 1${other}${tg}`);
+  });
+
   it('смена статуса, «Отказ» с причиной, откат, организация по заявке, заметка', () => {
     const status = (over: Partial<AdminLeadEvent>) => leadEventText(t, event(over), false);
     expect(status({ from: 'new', to: 'in_progress' })).toBe('Статус: Новая → В работе');

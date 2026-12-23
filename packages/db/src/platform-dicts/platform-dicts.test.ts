@@ -22,6 +22,7 @@ import {
   ownershipForms,
   platformAuditLog,
   productionCalendar,
+  productionCalendarYears,
   reportBases,
   reportTypeBases,
   reportTypeRegimes,
@@ -538,12 +539,16 @@ describe.skipIf(!databaseAvailable())('справочники платформы
 
     const calendar = await productionCalendarEntries(t.app.db);
     expect(calendar).toContainEqual({ day: '01-01', kind: 'holiday', name: 'Новый год' });
-    expect(calendar).toContainEqual({
-      day: '2026-03-09',
-      kind: 'transfer',
-      name: 'Перенос: 8 марта',
-    });
-    expect(calendar).toContainEqual({ day: '2026-03-14', kind: 'workday', name: '' });
+    expect(calendar).toContainEqual({ day: '2026-03-20', kind: 'holiday', name: 'Орозо айт' });
+    // Сведения о годах — из приказов Министерства труда (прототип v215 calYears).
+    const years = await t.app.db
+      .select({ year: productionCalendarYears.year, no: productionCalendarYears.orderNo })
+      .from(productionCalendarYears)
+      .orderBy(productionCalendarYears.year);
+    expect(years).toEqual([
+      { year: 2026, no: '' },
+      { year: 2027, no: '313' },
+    ]);
   });
 
   it('повторное наполнение ничего не меняет; без --update изменённое не трогает, новое добавляет со связями', async () => {
@@ -725,7 +730,7 @@ describe.skipIf(!databaseAvailable())('справочники платформы
     });
   });
 
-  it('значение и день календаря, удалённые в Админке, наполнение не возвращает; добавленные заново — да', async () => {
+  it('значение и день календаря, удалённые в Админке, наполнение не возвращает; день — и после повторного добавления', async () => {
     const [admin] = await t.admin.db
       .insert(users)
       .values({ login: 'dict-admin-del', passwordHash: 'x', isPlatformAdmin: true })
@@ -737,8 +742,8 @@ describe.skipIf(!databaseAvailable())('справочники платформы
         .values({ entity: 'platform_dict', entityId, action: 'delete', actorUserId: admin!.id });
     await t.admin.db.delete(dueChangeReasons).where(eq(dueChangeReasons.code, 'ПРЧ-005'));
     await removed('reasons:ПРЧ-005');
-    await t.admin.db.delete(productionCalendar).where(eq(productionCalendar.day, '2026-03-09'));
-    await removed('calendar:2026-03-09');
+    await t.admin.db.delete(productionCalendar).where(eq(productionCalendar.day, '2026-03-20'));
+    await removed('calendar:2026-03-20');
     // Основание удалено вместе со связями: связь вида отчёта с ним тоже не возвращается.
     await t.admin.db.delete(reportTypeBases).where(eq(reportTypeBases.baseCode, 'land'));
     await t.admin.db.delete(reportBases).where(eq(reportBases.code, 'land'));
@@ -781,7 +786,7 @@ describe.skipIf(!databaseAvailable())('справочники платформы
       .where(eq(dueChangeReasons.code, 'ПРЧ-005'));
     expect(reasons).toEqual([]);
     expect((await productionCalendarEntries(t.app.db)).map((x) => x.day)).not.toContain(
-      '2026-03-09',
+      '2026-03-20',
     );
     const links = await t.admin.db
       .select()
@@ -789,16 +794,16 @@ describe.skipIf(!databaseAvailable())('справочники платформы
       .where(eq(reportTypeBases.baseCode, 'land'));
     expect(links).toEqual([]);
 
-    // Добавлено заново (последняя запись истории — «create»): наполнение снова ведёт значение.
+    // День календаря, которого коснулась Админка, наполнение больше не ведёт — и добавленный заново.
     await t.admin.db.insert(platformAuditLog).values({
       entity: 'platform_dict',
-      entityId: 'calendar:2026-03-09',
+      entityId: 'calendar:2026-03-20',
       action: 'create',
       actorUserId: admin!.id,
       at: new Date(Date.now() + 1000),
     });
     const again = await seedPlatformDicts(t.admin.db, ref, { update: false });
-    expect(again.productionCalendar.inserted).toBe(1);
+    expect(again.productionCalendar.inserted).toBe(0);
   });
 
   it('приложение только читает справочники; используемое значение удалить нельзя', async () => {
@@ -820,6 +825,7 @@ describe.skipIf(!databaseAvailable())('справочники платформы
       singleTaxRates,
       dueChangeReasons,
       productionCalendar,
+      productionCalendarYears,
       countryPhoneCodes,
       // «БИК банков» (аудит Н-73, 0194): запрет записи держится только на REVOKE миграции.
       bikCodes,

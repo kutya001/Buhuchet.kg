@@ -2,8 +2,11 @@ import {
   LEAD_DOC_CONTENT_TYPE,
   LEAD_DOCS_BY_FORM,
   LEAD_DOCS_KEEP_DAYS,
+  LEAD_DOCS_LINK_DAYS,
   LEAD_DRAFT_HOURS,
   type LeadDocKind,
+  type LeadDocsWay,
+  type LeadStatus,
   type OrgLegalForm,
 } from '@buhuchet/domain';
 import { asc, eq, like, sql } from 'drizzle-orm';
@@ -226,6 +229,146 @@ export async function submitLeadDocs(
     docs: rows.filter((r) => r.outcome === 'doc').map((r) => r.upload_id!),
     dropped: rows.filter((r) => r.outcome === 'drop').map((r) => r.upload_id!),
   };
+}
+
+/* ───────────── Второй шаг (доработки 23.12.2026, П1; миграция 0209) ───────────── */
+
+/**
+ * Ключ второго шага браузеру, который только что отправил заявку (в транзакции `submitLead`, тот же `now`):
+ * в базе — хеш. `priorHash` — ключ ссылки на бота из cookie: повтор из того же браузера.
+ */
+export async function issueLeadDocsKey(
+  tx: Tx,
+  p: { leadId: string; hash: string; priorHash: string | null; now: Date; ttlHours: number },
+): Promise<boolean> {
+  const rows = await tx.execute<{ ok: boolean }>(sql`
+    select app.lead_docs_key(${p.leadId}::uuid, ${p.hash}, ${p.priorHash}::text,
+      ${p.now.toISOString()}::timestamptz, ${p.ttlHours}) as ok`);
+  return rows[0]?.ok === true;
+}
+
+/** Чья заявка по ссылке администратора «Запросить документы»; ссылка не действует — null. */
+export async function openLeadDocs(
+  db: Exec,
+  hash: string,
+  now: Date,
+): Promise<{ name: string; phone: string } | null> {
+  const rows = await db.execute<{ name: string; phone: string }>(
+    sql`select name, phone from app.lead_docs_open(${hash}, ${now.toISOString()}::timestamptz)`,
+  );
+  return rows[0] ? { name: rows[0].name, phone: rows[0].phone } : null;
+}
+
+export interface LeadDocsAttach extends Omit<LeadDocsSubmission, 'leadId'> {
+  firm: string;
+  /** Ключ второго шага (хеш) — или заявка, только что повторённая полной формой в этой транзакции. */
+  by: { hash: string } | { leadId: string };
+  priorHash: string | null;
+}
+
+export type LeadDocsAttached =
+  | { outcome: 'gone' | 'missing' }
+  | {
+      outcome: 'ok';
+      lead: {
+        id: string;
+        firm: string;
+        name: string;
+        phone: string;
+        size: string;
+        status: LeadStatus;
+      };
+      eventId: string;
+      docs: string[];
+      dropped: string[];
+    };
+
+/**
+ * Документы — в заявку, которая их ждёт (`app.lead_docs_attach`). Приложили не из браузера, отправившего
+ * заявку, — прежнее подключение Telegram снимается, в том числе по ссылке администратора
+ * (docs/deviations.md п. О-225).
+ */
+export async function attachLeadDocs(tx: Tx, p: LeadDocsAttach): Promise<LeadDocsAttached> {
+  const need = LEAD_DOCS_BY_FORM[p.form];
+  const byKey = 'hash' in p.by ? p.by : null;
+  const rows = await tx.execute<{
+    outcome: 'gone' | 'missing' | 'ok' | 'doc' | 'drop';
+    upload_id: string | null;
+    lead_id: string | null;
+    event_id: string | number | null;
+    firm: string | null;
+    name: string | null;
+    phone: string | null;
+    size: string | null;
+    status: LeadStatus | null;
+  }>(sql`
+    select * from app.lead_docs_attach(${byKey?.hash ?? null}::text,
+      ${'leadId' in p.by ? p.by.leadId : null}::uuid, ${p.priorHash}::text,
+      ${p.now.toISOString()}::timestamptz, ${p.firm},
+      ${p.form}, ${p.inn}, ${p.okpo}, ${p.address}, ${p.head}, ${p.draft}::uuid,
+      ${sql`array[${sql.join(
+        need.map((k) => sql`${k}`),
+        sql`, `,
+      )}]::text[]`}, ${LEAD_DOCS_KEEP_DAYS}, ${LEAD_DRAFT_HOURS})`);
+  const ok = rows.find((r) => r.outcome === 'ok');
+  if (!ok) {
+    const outcome = rows[0]?.outcome;
+    if (outcome !== 'gone' && outcome !== 'missing')
+      throw new Error('app.lead_docs_attach: нет ответа');
+    return { outcome };
+  }
+  const ids = (kind: 'doc' | 'drop') =>
+    rows.filter((r) => r.outcome === kind).map((r) => r.upload_id!);
+  return {
+    outcome: 'ok',
+    lead: {
+      id: ok.lead_id!,
+      firm: ok.firm ?? '',
+      name: ok.name ?? '',
+      phone: ok.phone ?? '',
+      size: ok.size ?? '',
+      status: ok.status ?? 'new',
+    },
+    eventId: String(ok.event_id),
+    docs: ids('doc'),
+    dropped: ids('drop'),
+  };
+}
+
+/**
+ * «Запросить документы» (администратор платформы): действующая ссылка заявки или новая (`hash`, `sealed`);
+ * `renew` — заменить прежнюю. null — не администратор, заявки нет или документов она не ждёт.
+ */
+export async function adminLeadDocsLink(
+  tx: Tx,
+  p: { leadId: string; hash: string; sealed: string; now: Date; renew: boolean },
+): Promise<{ sealed: string; expiresAt: Date; chatId: number | null } | null> {
+  const rows = await tx.execute<{
+    sealed: string;
+    expires_at: string | Date;
+    chat_id: string | number | null;
+  }>(sql`
+    select sealed, expires_at, chat_id from app.admin_lead_docs_link(${p.leadId}::uuid, ${p.hash},
+      ${p.sealed}, ${p.now.toISOString()}::timestamptz, ${LEAD_DOCS_LINK_DAYS}, ${p.renew})`);
+  const row = rows[0];
+  return row
+    ? {
+        sealed: row.sealed,
+        expiresAt: new Date(row.expires_at),
+        chatId: row.chat_id === null ? null : Number(row.chat_id),
+      }
+    : null;
+}
+
+/** Ссылка отправлена — «Запрошены документы: …» в историю; новая версия заявки, null — не администратор или заявки нет. */
+export async function adminLeadDocsAsked(
+  tx: Tx,
+  p: { leadId: string; way: LeadDocsWay; now: Date },
+): Promise<number | null> {
+  const rows = await tx.execute<{ v: number | null }>(sql`
+    select app.admin_lead_docs_asked(${p.leadId}::uuid, ${p.way},
+      ${p.now.toISOString()}::timestamptz) as v`);
+  return rows[0]?.v ?? null;
 }
 
 /**

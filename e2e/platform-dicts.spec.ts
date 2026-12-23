@@ -60,7 +60,7 @@ test.describe('Этап 1: справочники платформы', () => {
     expect(types.items.map((t) => t.code)).not.toEqual(expect.arrayContaining([disabled[0]]));
   });
 
-  test('производственный календарь 2026 знает праздники и рабочие субботы из refDB.json', async ({
+  test('производственный календарь 2026 знает праздники и особые дни из refDB.json', async ({
     request,
   }) => {
     const res = await request.get('/api/production-calendar?year=2026');
@@ -77,10 +77,9 @@ test.describe('Этап 1: справочники платформы', () => {
       expect(byDate.get(date), date).toMatchObject({ name, everyYear: key.length === 5 });
     }
     const saturdays = refDB.workingSaturdays.filter((k) => k.startsWith('2026-'));
-    expect(saturdays.length).toBeGreaterThan(0);
     for (const date of saturdays) expect(byDate.get(date)?.kind, date).toBe('workday');
-    // Перенос выходного — отдельный вид дня.
-    expect(byDate.get('2026-03-09')?.kind).toBe('transfer');
+    // В приказе на 2026 год ни переноса 9 марта, ни рабочей субботы 14 марта нет (прототип v215).
+    expect([byDate.has('2026-03-09'), byDate.has('2026-03-14')]).toEqual([false, false]);
     expect(byDate.get('2026-01-01')?.kind).toBe('holiday');
   });
 });

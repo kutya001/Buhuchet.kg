@@ -47,7 +47,7 @@ export const platformLeads = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     /** «Имя и фамилия». */
     name: text('name').notNull(),
-    /** «Название фирмы». */
+    /** «Название фирмы»; у короткой заявки (доработки 23.12.2026, П1) — пусто до документов. */
     firm: text('firm').notNull(),
     /** «+», код страны и цифры, как телефон сотрудника; по нему узнаётся повторная заявка. */
     phone: text('phone').notNull(),
@@ -82,6 +82,8 @@ export const platformLeads = pgTable(
      * `ready` — все файлы загружены и проверены. Пусто — заявка без документов.
      */
     docsState: text('docs_state'),
+    /** Когда приложены документы: от этого дня — 30 дней хранения (у заявки без них — пусто). */
+    docsAt: timestamp('docs_at', { withTimezone: true }),
     /**
      * Когда удалить файлы заявки: через 30 дней после отправки, после отказа — через 7 дней; после
      * «Одобрить» файлы переходят в организацию и отметка снимается.
@@ -286,6 +288,42 @@ export const platformLeadTgTokens = pgTable(
     check(
       'platform_lead_tg_tokens_used_check',
       sql`${t.usedChatId} is null or ${t.usedAt} is not null`,
+    ),
+  ],
+).enableRLS();
+
+/**
+ * Ключи второго шага заявки (доработки 23.12.2026, П1; прототип v215 `docsTok`, `leadDocsUrl`): здесь —
+ * только SHA-256 ключа. `form` и `repeat` — ключ браузеру, отправившему короткую заявку (новую или
+ * повторную), на сутки; `admin` — ссылка «Запросить документы» на 30 дней: её показывают администратору
+ * снова, поэтому ключ лежит и зашифрованным (`sealed`, `packages/adapters/src/secret-box.ts`). Документы
+ * приложены — все ключи заявки удаляются: ключ действует один раз. Роль приложения таблицу не видит и не меняет.
+ */
+export const LEAD_DOCS_TOKEN_SOURCES = ['form', 'repeat', 'admin'] as const;
+export type LeadDocsTokenSource = (typeof LEAD_DOCS_TOKEN_SOURCES)[number];
+
+export const platformLeadDocsTokens = pgTable(
+  'platform_lead_docs_tokens',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    leadId: uuid('lead_id')
+      .notNull()
+      .references(() => platformLeads.id, { onDelete: 'cascade' }),
+    source: text('source', { enum: LEAD_DOCS_TOKEN_SOURCES }).notNull(),
+    sealed: text('sealed'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('platform_lead_docs_tokens_lead_idx').on(t.leadId),
+    index('platform_lead_docs_tokens_expires_idx').on(t.expiresAt),
+    check(
+      'platform_lead_docs_tokens_source_check',
+      sql`${t.source} in (${inList(LEAD_DOCS_TOKEN_SOURCES)})`,
+    ),
+    check(
+      'platform_lead_docs_tokens_sealed_check',
+      sql`(${t.source} = 'admin') = (${t.sealed} is not null)`,
     ),
   ],
 ).enableRLS();

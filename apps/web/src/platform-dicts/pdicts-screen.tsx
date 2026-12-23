@@ -2,7 +2,7 @@
 
 import { isAdminValueDict } from '@buhuchet/domain';
 import { ModuleStub } from '../shell/module-stub';
-import { CalendarList } from './calendar-list';
+import { CalendarTab } from './calendar-tab';
 import { GkedTab } from './gked-tab';
 import { AvgWageTab } from './avg-wage-tab';
 import { BikTab } from './bik-tab';
@@ -33,7 +33,7 @@ export function PlatformDictsAdmin({ tabId }: { tabId: string }) {
   else if (tabId === 'acts') body = <LawActsTab />;
   else if (tabId === 'smz') body = <AvgWageTab />;
   else if (tabId === 'bik') body = <BikTab />;
-  else if (tabId === 'calendar') body = <CalendarList />;
+  else if (tabId === 'calendar') body = <CalendarTab />;
   else if (tabId === 'statuses') body = <StatusesTab />;
   else if (tabId === 'roletpl') body = <RoletplTab />;
   else if (tabId === 'perms') body = <PermsTab />;

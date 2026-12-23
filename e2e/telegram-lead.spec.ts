@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test';
 import { giveSubscription, ownerPassword, platformAdmin, search, uniqueInn } from './admin';
 import { botMessages, sendToBot, signIn, uniqueChat, uniqueLogin } from './helpers';
-import { IP_CERT, leadDocsDraft, leadDocsFields } from './lead-docs';
+import { IP_CERT, leadDocsDraft, leadDocsFields, openRegister } from './lead-docs';
 
 // Telegram заявителя и пароль по ссылке (поток Т, доработки 14.11.2026, блок 1, пункты 2–3; прототип
 // v113 modules/tg-lead.js) через настоящий сайт с ботом-подделкой (fake-telegram.ts): «Старт» по
@@ -72,13 +72,13 @@ const uniquePhone = () =>
   `7${String(Date.now()).slice(-5)}${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`;
 
 /**
- * Заявка гостя с документами через методы лендинга (как форма «Оставить заявку»): ответ формы несёт
+ * Заявка гостя с документами через методы лендинга (как «Зарегистрироваться»): ответ формы несёт
  * ссылку «Подключить Telegram» — возвращается то, что Telegram передаст боту в «/start».
  */
 async function submitLead(api: APIRequestContext, origin: string, firm: string): Promise<string> {
   const from = address();
   const draft = await leadDocsDraft(api, origin, from);
-  const res = await api.post('/api/leads', {
+  const res = await api.post('/api/leads/register', {
     headers: { origin, 'x-forwarded-for': from },
     data: {
       ...leadDocsFields(draft, uniqueInn()),
@@ -155,8 +155,7 @@ test('(доработки 14.11.2026, блок 1, пункты 1–3) заявк
   try {
     const landing = await guest.newPage();
     await landing.setExtraHTTPHeaders({ 'x-forwarded-for': address() });
-    await landing.goto('/#lead');
-    const form = landing.locator('#lp-lead form');
+    const { form, sent } = await openRegister(landing);
     await form
       .getByRole('group', { name: 'Форма организации' })
       .getByRole('button', { name: 'ИП' })
@@ -182,7 +181,7 @@ test('(доработки 14.11.2026, блок 1, пункты 1–3) заявк
     await expect(form.getByLabel('Имя и фамилия')).toHaveValue(name);
     await expect(form.getByLabel(/Согласен на/)).toBeChecked();
     const isLead = (r: Request) =>
-      r.method() === 'POST' && new URL(r.url()).pathname === '/api/leads';
+      r.method() === 'POST' && new URL(r.url()).pathname === '/api/leads/register';
     const sentReq = landing
       .waitForRequest(isLead, { timeout: 20_000 })
       .catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
@@ -194,15 +193,12 @@ test('(доработки 14.11.2026, блок 1, пункты 1–3) заявк
       );
     }
     // `response()` ждёт без предела: зависший запрос — своя ошибка за 60 с, а не общий предел теста.
-    const res = await test.step('ответ на POST /api/leads', () => req.response(), {
+    const res = await test.step('ответ на POST /api/leads/register', () => req.response(), {
       timeout: 60_000,
     });
     if (!res) throw new Error(`Ответа на заявку нет: ${req.failure()?.errorText ?? 'без причины'}`);
     expect(res.status(), await res.text()).toBe(200);
-    const sent = landing.locator('#lp-lead').getByRole('status');
-    await expect(sent).toContainText(
-      'Заявка отправлена. Подключите Telegram, чтобы узнать решение',
-    );
+    await expect(sent).toContainText('Документы получены. Подключите Telegram');
     await expect(sent).toContainText('Ссылка на бота действует до');
     const href = await sent.getByRole('link', { name: 'Подключить Telegram' }).getAttribute('href');
     expect(href).toMatch(/^https:\/\/t\.me\/[^?]+\?start=l_/);
@@ -216,7 +212,7 @@ test('(доработки 14.11.2026, блок 1, пункты 1–3) заявк
   await sendToBot(page.request, chat, { text: `/start ${start}` });
   await expect
     .poll(() => botMessages(page.request, chat))
-    .toEqual([`✅ Заявка получена, о решении сообщим здесь. Фирма: ${firm}.`]);
+    .toEqual([`✅ Заявка получена: ${firm}\nО решении сообщим здесь.`]);
 
   // Админка: у заявки Telegram заявителя «подключён», в истории — «Telegram подключён: @…».
   const { row, card } = await openLead(page, isMobile, name, firm);
@@ -244,7 +240,7 @@ test('(доработки 14.11.2026, блок 1, пункты 1–3) заявк
     page.getByRole('status').filter({ hasText: 'ссылка для пароля не ушла' }),
   ).toBeVisible();
   expect(await botMessages(page.request, chat)).toEqual([
-    `✅ Заявка получена, о решении сообщим здесь. Фирма: ${firm}.`,
+    `✅ Заявка получена: ${firm}\nО решении сообщим здесь.`,
   ]);
 
   // «Организация» в окне заявки открывает её карточку в «Организациях», «Из заявки» — снова заявку.
@@ -340,12 +336,12 @@ test('(доработки 14.11.2026, блок 1, пункт 2) «Отклони
   await sendToBot(page.request, earlyChat, { text: `/start ${earlyStart}` });
   await expect
     .poll(() => botMessages(page.request, earlyChat))
-    .toEqual([`✅ Заявка получена, о решении сообщим здесь. Фирма: ${early}.`]);
+    .toEqual([`✅ Заявка получена: ${early}\nО решении сообщим здесь.`]);
 
   await refuseLead(page, isMobile, early, 'Не наш регион');
   await expect
     .poll(async () => (await botMessages(page.request, earlyChat)).at(-1))
-    .toBe(`Отказ по заявке. Фирма: ${early}. Причина: Не наш регион.`);
+    .toBe(`Отказ по заявке: ${early}\nПричина: Не наш регион.`);
   await refuseLead(page, isMobile, late, 'Дубль заявки');
   // Заявитель второй заявки бота ещё не открывал: у заявки Telegram не подключён, причина ждёт «Старта».
   const lateRows = await page.request.get('/api/admin/leads', {
@@ -362,7 +358,7 @@ test('(доработки 14.11.2026, блок 1, пункт 2) «Отклони
   await sendToBot(page.request, lateChat, { text: `/start ${lateStart}` });
   await expect
     .poll(() => botMessages(page.request, lateChat))
-    .toEqual([`Отказ по заявке. Фирма: ${late}. Причина: Дубль заявки.`]);
+    .toEqual([`Отказ по заявке: ${late}\nПричина: Дубль заявки.`]);
   // Первому заявителю причина ушла один раз.
   expect(
     (await botMessages(page.request, earlyChat)).filter((m) => m.startsWith('Отказ по заявке')),

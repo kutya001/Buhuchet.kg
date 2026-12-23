@@ -3,10 +3,12 @@
 import {
   leadApproveRefusal,
   leadBack,
+  leadCanAskDocs,
   leadCanConnect,
   leadCanCreateOrg,
   leadCanReject,
   leadCanStart,
+  leadName,
   type LeadStatus,
 } from '@buhuchet/domain';
 import { AdminLeadCard, type AdminLead } from '@buhuchet/shared';
@@ -17,6 +19,7 @@ import { ApiFailure } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useErrorText, useT } from '../l10n/provider';
 import { rollbackLabels, rollbackTitle, statusName } from '../status/status-view';
+import { LeadAskDocsDialog } from './lead-ask-docs-dialog';
 import { freshApprovableLead, LeadApproveDialog } from './lead-approve-dialog';
 import { LeadCardDialog } from './lead-card';
 import { LeadRefuseDialog } from './lead-refuse-dialog';
@@ -24,7 +27,7 @@ import { leadCardQuery, leadState, removeLead, setLeadStatus, useLeadsRefresh } 
 import { NewOrganizationDialog, type OrgFromLead } from './new-org-dialog';
 
 /** «Фирма · Имя» — подзаголовок окон «Отказ» и отката (прототип leadRefuse, rollbackDlg). */
-const leadSub = (l: AdminLead) => `${l.firm} · ${l.name}`;
+const leadSub = (l: AdminLead) => [l.firm, l.name].filter(Boolean).join(' · ');
 
 /** Как сменить статус: шаг вперёд, «Отказ» с причиной или откат с причиной. */
 type Move = 'step' | 'reject' | 'rollback';
@@ -54,6 +57,7 @@ export function useLeadActions(): {
   const [org, setOrg] = useState<DialogSlot<OrgFromLead> | null>(null);
   const [refuse, setRefuse] = useState<DialogSlot<AdminLead> | null>(null);
   const [approve, setApprove] = useState<DialogSlot<AdminLeadCard> | null>(null);
+  const [ask, setAsk] = useState<DialogSlot<AdminLead> | null>(null);
   const [connect, setConnect] = useState<AdminLead | null>(null);
   const [remove, setRemove] = useState<AdminLead | null>(null);
   const [back, setBack] = useState<DialogSlot<{ l: AdminLead; to: LeadStatus }> | null>(null);
@@ -147,8 +151,7 @@ export function useLeadActions(): {
     toast(t('leads.toast.deleted'), { icon: 'trash' });
   };
 
-  /** «Создать организацию» или «Одобрить» — по тому, есть ли у заявки документы. */
-  const startOrgOrApprove = (l: AdminLead) => (l.legalForm ? void startApprove(l) : startOrg(l));
+  const startAsk = (l: AdminLead) => setAsk(openSlot(l));
 
   /**
    * Почему «Одобрить» неактивна в строке списка (прототип ldApproveWhy) — по данным строки; занятый ИНН
@@ -198,7 +201,16 @@ export function useLeadActions(): {
         reason: why,
         run: () => void startApprove(l),
       });
-    } else if (leadCanCreateOrg(s))
+    }
+    if (leadCanAskDocs(s, l.legalForm !== null))
+      items.push({
+        id: 'ask_docs',
+        label: t('leads.act.ask_docs'),
+        sub: t('leads.act.ask_docs_sub'),
+        icon: 'clip',
+        run: () => startAsk(l),
+      });
+    if (leadCanCreateOrg(s) && !l.legalForm)
       items.push({
         id: 'org',
         label: t('leads.act.org'),
@@ -258,7 +270,8 @@ export function useLeadActions(): {
           menu={(l) => entries(l, true)}
           onStep={step}
           onBack={startBack}
-          onOrg={startOrgOrApprove}
+          onApprove={(l) => void startApprove(l)}
+          onAskDocs={startAsk}
         />
       ) : null}
       {org ? (
@@ -289,6 +302,14 @@ export function useLeadActions(): {
           }}
         />
       ) : null}
+      {ask ? (
+        <LeadAskDocsDialog
+          key={`lead-ask-${ask.n}`}
+          lead={ask.data}
+          open={ask.open}
+          onClose={() => setAsk(closeSlot)}
+        />
+      ) : null}
       {approve ? (
         <LeadApproveDialog
           key={`lead-approve-${approve.n}`}
@@ -302,7 +323,7 @@ export function useLeadActions(): {
         open={connect !== null}
         onClose={() => setConnect(null)}
         title={t('leads.connect.title')}
-        text={t('leads.connect.text', { firm: connect?.firm ?? '' })}
+        text={t('leads.connect.text', { firm: connect ? leadName(connect) : '' })}
         ok={t('leads.connect.ok')}
         onConfirm={() => connect && void move(connect, 'connected', 'step')}
       />

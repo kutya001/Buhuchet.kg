@@ -13,14 +13,14 @@
 //   — простой текст — прежние шаблоны «новая заявка с сайта» и «повторная заявка с сайта» со ссылкой; кнопки остаются в обоих видах.
 const LEAD_WHY_MAX=300,LEAD_FIRM_MAX=60;
 const leadById=id=>LEADS.find(x=>x.id===id);
-const leadFirm=o=>tgClip(String(o.firm||''),LEAD_FIRM_MAX);
+const leadFirm=o=>tgClip(String(o.firm||o.name||''),LEAD_FIRM_MAX);
 const leadAdm=u=>!!u&&u.id==='admin';
 // Кнопки — по статусу заявки на момент отправки: у повторной заявки, которую уже взяли в работу, «Взять в работу» нет
 function leadMsg(o,rep,at){const b=[];
   if(o.status==='Новая')b.push({t:tgBtnT('tgBtnLeadWork','Взять в работу'),act:'leadWork',arg:o.id,icon:'hourglass'});
   if(o.status!=='Отказ'&&o.status!=='Подключена')b.push({t:tgBtnT('tgBtnLeadNo','Отклонить'),act:'leadNo',arg:o.id,icon:'ban'});
   return {h:(LAND.test?'🧪 Тестовый стенд · ':'')+tplFill(rep?'tgLeadRepHead':'tgLeadHead',{}),plain:leadTgText(o,rep),at,
-    tables:[{rows:[['Фирма',o.firm],['Контрагентов',o.size||'—'],['Контакт',`${o.name}, ${fmtPhone(o.phone)}`]].concat(rep?[['Статус',o.status]]:[])}],
+    tables:[{rows:[...(o.firm?[['Фирма',o.firm]]:[]),['Контрагентов',o.size||'—'],['Контакт',`${o.name}, ${fmtPhone(o.phone)}`]].concat(rep?[['Статус',o.status]]:[])}],
     btns:[b,[{t:tgBtnT('tgBtnLeadOpen','Открыть в Админке'),url:leadLink(),go:()=>leadTgGo(o)}]].filter(r=>r.length)}}
 function leadTgGo(o){MODALS.slice().forEach(m=>m.close());landToAdmin();if(LEADS.includes(o))openLead(o)}
 // Та же смена статуса, что на сайте (leadSet), от имени нажавшего администратора и с пометкой «через Telegram»

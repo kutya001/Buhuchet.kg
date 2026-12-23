@@ -1,21 +1,28 @@
-import { expect, test, type Page } from '@playwright/test';
-import { DEMO_PASSWORD, uniqueInn } from './helpers';
-import { IP_CERT, leadDocsDraft, leadDocsFields } from './lead-docs';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { DEMO_PASSWORD } from './helpers';
+import { IP_CERT, openLanding, openLeadWindow, openRegister } from './lead-docs';
 
 // Лендинг buhuchet.kg для гостей, вход с возвратом на ссылку и демо-версия /demo (задача #165, ТЗ
 // «Лендинг — buhuchet.kg для гостей»). Тексты — словарь, группа «Лендинг» (refDB.json).
 
-const HERO = 'Отчёты, сроки и деньги клиентов бухгалтерской фирмы — в одной программе';
+const HERO = 'Клиентов много, программа одна';
 const BLOCKS = [
-  'Три символа герба бухгалтеров — в Buhuchet.kg',
+  'Считает сроки',
+  'Напоминает в Telegram',
+  'Видно, кто не сдал',
+  '100 сом за клиента',
+  'Было и стало',
+  'Ни один отчёт не потеряется',
   'Кому подходит',
-  'Что меняется',
   'Возможности',
   'Как это выглядит',
+  'Цена',
   'Как начать',
   'Безопасность и данные',
+  'Три символа герба бухгалтеров — в Buhuchet.kg',
   'Вопросы',
   'Оставить заявку',
+  'Уже решили подключиться?',
 ];
 
 /**
@@ -45,14 +52,6 @@ async function signInByForm(page: Page, login: string, password: string) {
   ]);
 }
 
-const leadForm = (page: Page) => page.locator('#lp-lead form');
-
-/** Первое поле формы заявки (прототип v114): кнопка «ОсОО» поля «Форма организации». */
-const firstLeadField = (page: Page) =>
-  leadForm(page)
-    .getByRole('group', { name: 'Форма организации' })
-    .getByRole('button', { name: 'ОсОО' });
-
 /**
  * Заставки с логотипом (прототип v78) в браузере под управлением тестов нет (`navigator.webdriver`,
  * docs/deviations.md п. О-52): сквозные тесты открывают сотни страниц. Проверки заставки открывают
@@ -63,28 +62,15 @@ const withIntro = (page: Page) =>
     Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }),
   );
 
-/**
- * Заявка ИП (доработки 14.11.2026, блок 1): форма, свидетельство ГНС (из него подставляются название,
- * ИНН и адрес), затем поля заявителя.
- */
-async function fillLead(page: Page, phone: string) {
-  const form = leadForm(page);
-  await form
-    .getByRole('group', { name: 'Форма организации' })
-    .getByRole('button', { name: 'ИП' })
-    .click();
-  await form.getByLabel('Свидетельство ГНС').setInputFiles(IP_CERT);
-  await expect(
-    form.getByText('Данные из документов подставлены в поля — проверьте и поправьте, если нужно'),
-  ).toBeVisible({ timeout: 30_000 });
+/** Короткая заявка в окне: имя, телефон, сколько клиентов. */
+async function fillLead(form: Locator, phone: string) {
   await form.getByLabel('Имя и фамилия').fill('Сквозная Заявка');
-  await form.getByLabel('Название фирмы').fill('ОсОО «Сквозной тест»');
   await form.getByLabel('Телефон').fill(phone);
   await form.getByLabel('Сколько клиентов ведёте').selectOption('21–50');
 }
 
 test.describe('Этап 3: лендинг для гостей (задача #165)', () => {
-  test('(лендинг, гость) гость видит лендинг от первого экрана до «Вопросов» и форму заявки; «Войти» — страница входа, после входа владелец на Главной; повторно buhuchet.kg — сразу Главная', async ({
+  test('(лендинг, гость) гость видит лендинг от первого экрана до «Вопросов» и «Зарегистрироваться»; «Войти» — страница входа, после входа владелец на Главной; повторно buhuchet.kg — сразу Главная', async ({
     page,
   }) => {
     await page.goto('/');
@@ -93,20 +79,11 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     for (const name of BLOCKS) {
       await expect(page.getByRole('heading', { level: 2, name })).toBeAttached();
     }
-    const form = leadForm(page);
-    await expect(form.getByRole('group', { name: 'Форма организации' })).toBeAttached();
-    for (const label of [
-      'Название фирмы',
-      'ИНН',
-      'Имя и фамилия',
-      'Телефон',
-      'Сколько клиентов ведёте',
-    ]) {
-      await expect(form.getByLabel(label).first()).toBeAttached();
-    }
-    await expect(form.getByRole('button', { name: 'Отправить заявку' })).toBeAttached();
-    // Числа полосы цифр — из справочников платформы, а не вручную.
-    await expect(page.getByText('видов отчётов и платежей в каталоге')).toBeVisible();
+    // Числа — из справочников платформы, а не вручную; у «Зарегистрироваться» форма ещё закрыта.
+    await expect(page.getByText('видов отчётов и платежей')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Зарегистрироваться', exact: true }),
+    ).toHaveAttribute('aria-expanded', 'false');
 
     await page.locator('header').getByRole('link', { name: 'Войти' }).click();
     await expect(page).toHaveURL(/\/login$/);
@@ -131,12 +108,12 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await expect(page).toHaveURL(/\/app\/home\//);
   });
 
-  test('(лендинг, телефон) на телефоне лендинг без горизонтальной прокрутки; после первого экрана внизу закреплена «Оставить заявку», над формой заявки она скрыта', async ({
+  test('(лендинг, телефон) на телефоне лендинг без горизонтальной прокрутки; после первого экрана внизу закреплена «Оставить заявку», над блоком заявки она скрыта, нажатие открывает окно заявки', async ({
     page,
     isMobile,
   }) => {
     test.skip(!isMobile, 'кнопка внизу экрана — только на телефоне');
-    await page.goto('/');
+    await openLanding(page);
     const width = await page.evaluate(() => [
       document.documentElement.scrollWidth,
       window.innerWidth,
@@ -147,14 +124,17 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await page.getByRole('heading', { level: 2, name: 'Возможности' }).scrollIntoViewIfNeeded();
     await expect(fab).toBeVisible();
     await fab.getByRole('button', { name: 'Оставить заявку' }).click();
-    // Прокрутка к форме и курсор в первом поле («Форма организации», прототип v114); над формой кнопки нет.
-    await expect(firstLeadField(page)).toBeFocused();
+    const dialog = page.getByRole('dialog', { name: 'Оставить заявку' });
+    await expect(dialog.getByLabel('Имя и фамилия')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Закрыть' }).click();
+    await expect(dialog).toBeHidden();
+    await page.locator('#lp-lead h2').first().scrollIntoViewIfNeeded();
     await expect(fab).toBeHidden();
-    // Панель «≡»: ссылки на блоки, «Оставить заявку» и «Посмотреть на демо-организацию».
+    // Панель «≡»: ссылки на блоки, «Оставить заявку» и «Посмотреть демо».
     await page.getByRole('button', { name: 'Меню' }).click();
     const menu = page.locator('#lp-menu');
     await expect(menu.getByRole('button', { name: 'Как начать' })).toBeVisible();
-    await expect(menu.getByRole('link', { name: 'Посмотреть на демо-организацию' })).toBeVisible();
+    await expect(menu.getByRole('link', { name: 'Посмотреть демо' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
   });
@@ -220,29 +200,28 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await expect(html).toHaveAttribute('data-theme', 'dark');
   });
 
-  test('(проверка задачи #165, доработки 14.11.2026, блок 1) форма заявки: пустая — ошибки под полями, курсор в «Форме организации», без галочки — «Нужно согласие…»; нет связи — «Не удалось отправить…», введённое не пропадает; с галочкой — «Заявка отправлена. Подключите Telegram…» и кнопка на бота', async ({
+  test('(доработки 22.12.2026, П6) «Оставить заявку»: окно с именем, телефоном и числом клиентов; пустая — ошибки под полями, без галочки — «Нужно согласие…»; нет связи — «Не удалось отправить…», введённое не пропадает; отправлена — «Спасибо!», «Подключить Telegram» и «Приложить документы»', async ({
     page,
   }) => {
     await ownAddress(page);
-    await page.goto('/#lead');
-    const form = leadForm(page);
-    await expect(firstLeadField(page)).toBeFocused();
-    await form.getByRole('button', { name: 'Отправить заявку' }).click();
-    await expect(firstLeadField(page)).toBeFocused();
+    const dialog = await openLeadWindow(page);
+    const form = dialog.locator('form');
+    const send = form.getByRole('button', { name: 'Отправить заявку' });
+    // Документов и формы организации на этом шаге нет.
+    await expect(form.getByRole('group', { name: 'Форма организации' })).toHaveCount(0);
+    await send.click();
     for (const text of [
-      'Выберите форму организации',
-      'ИНН — 14 цифр',
       'Введите имя и фамилию',
-      'Введите название фирмы',
       'Номер — 9 цифр после кода страны',
       'Выберите, сколько клиентов ведёте',
       'Нужно согласие на обработку персональных данных',
     ]) {
       await expect(form.getByText(text)).toBeVisible();
     }
+    await expect(form.getByLabel('Имя и фамилия')).toBeFocused();
     const phone = uniquePhone();
-    await fillLead(page, phone);
-    await form.getByRole('button', { name: 'Отправить заявку' }).click();
+    await fillLead(form, phone);
+    await send.click();
     await expect(form.getByText('Нужно согласие на обработку персональных данных')).toBeVisible();
 
     await form.getByRole('button', { name: 'обработку персональных данных' }).click();
@@ -252,28 +231,81 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await form.getByLabel(/Согласен на/).check();
 
     await page.route('**/api/leads', (route) => route.abort('internetdisconnected'));
-    await form.getByRole('button', { name: 'Отправить заявку' }).click();
+    await send.click();
     await expect(form.getByRole('alert')).toHaveText(
       'Не удалось отправить заявку. Проверьте подключение и попробуйте ещё раз',
     );
     await expect(form.getByLabel('Имя и фамилия')).toHaveValue('Сквозная Заявка');
     await page.unroute('**/api/leads');
 
-    await form.getByRole('button', { name: 'Отправить заявку' }).click();
-    // У сайта есть бот (TELEGRAM_BOT_USERNAME в .env.example) — как в прототипе v114 (`ldOkHtml`):
-    // «Заявка отправлена. Подключите Telegram…», кнопка на бота и срок ссылки, без «Спасибо! … по номеру».
-    const sent = page.locator('#lp-lead').getByRole('status');
-    await expect(sent).toContainText(
-      'Заявка отправлена. Подключите Telegram, чтобы узнать решение',
-    );
-    await expect(sent).not.toContainText('Спасибо!');
-    // Экран «Заявка отправлена» — на виду, а не выше экрана (прототип v133, оставлено в v143): форма была
-    // длинной, после отправки страница встаёт к началу блока заявки.
-    await expect(sent).toBeInViewport();
+    await send.click();
+    const sent = dialog.getByRole('status');
+    await expect(sent).toContainText('Спасибо! Заявка отправлена.');
     const bot = sent.getByRole('link', { name: 'Подключить Telegram' });
     await expect(bot).toHaveAttribute('href', /^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=l_/);
     await expect(bot).toHaveAttribute('target', '_blank');
+    await expect(sent.getByRole('button', { name: 'Приложить документы' })).toBeVisible();
+    await expect(sent).toContainText('Уже решили подключаться?');
+    // Окно закрыли и открыли снова — «Спасибо!», а не пустая форма.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await page.locator('#lp-hero').getByRole('button', { name: 'Оставить заявку' }).click();
+    await expect(sent).toContainText('Спасибо! Заявка отправлена.');
+  });
+
+  test('(доработки 14.11.2026, блок 1; лендинг v215) «Зарегистрироваться» раскрывает полную форму на странице: пустая — ошибки под полями, курсор в «Форме организации»; отправлена — «Документы получены…», кнопка на бота и срок ссылки', async ({
+    page,
+  }) => {
+    test.slow();
+    await ownAddress(page);
+    const { form, sent } = await openRegister(page);
+    const send = form.getByRole('button', { name: 'Отправить заявку' });
+    const osoo = form
+      .getByRole('group', { name: 'Форма организации' })
+      .getByRole('button', { name: 'ОсОО' });
+    await send.click();
+    await expect(osoo).toBeFocused();
+    for (const text of [
+      'Выберите форму организации',
+      'ИНН — 14 цифр',
+      'Введите название фирмы',
+      'Введите имя и фамилию',
+      'Номер — 9 цифр после кода страны',
+      'Выберите, сколько клиентов ведёте',
+      'Нужно согласие на обработку персональных данных',
+    ]) {
+      await expect(form.getByText(text)).toBeVisible();
+    }
+    // «Свернуть форму» прячет её, но введённое остаётся.
+    const toggle = page.locator('[data-lp-reg]');
+    await form.getByLabel('Имя и фамилия').fill('Сквозная Регистрация');
+    await toggle.click();
+    await expect(toggle).toHaveText('Зарегистрироваться');
+    await expect(form).toBeHidden();
+    await toggle.click();
+    await expect(form.getByLabel('Имя и фамилия')).toHaveValue('Сквозная Регистрация');
+
+    await form
+      .getByRole('group', { name: 'Форма организации' })
+      .getByRole('button', { name: 'ИП' })
+      .click();
+    await form.getByLabel('Свидетельство ГНС').setInputFiles(IP_CERT);
+    await expect(
+      form.getByText('Данные из документов подставлены в поля — проверьте и поправьте, если нужно'),
+    ).toBeVisible({ timeout: 30_000 });
+    await fillLead(form, uniquePhone());
+    await form.getByLabel(/Согласен на/).check();
+    await send.click();
+    await expect(sent).toContainText(
+      'Документы получены. Подключите Telegram, чтобы узнать решение',
+    );
+    await expect(sent).toBeInViewport();
+    await expect(sent.getByRole('link', { name: 'Подключить Telegram' })).toHaveAttribute(
+      'href',
+      /^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=l_/,
+    );
     await expect(sent).toContainText('Ссылка на бота действует до');
+    await expect(sent.getByRole('button', { name: 'Приложить документы' })).toHaveCount(0);
   });
 
   test('(проверка задачи #165) четвёртая заявка за час с одного адреса: «Отправляем…», затем «Слишком много заявок…» с телефоном для связи; введённое не пропадает', async ({
@@ -282,28 +314,22 @@ test.describe('Этап 3: лендинг для гостей (задача #165
   }) => {
     const address = await ownAddress(page);
     const origin = new URL(baseURL!).origin;
-    // Три заявки с этого адреса уже пришли (как с другой вкладки), у каждой — свои документы.
+    // Три заявки с этого адреса уже пришли (как с другой вкладки).
     for (let i = 0; i < 3; i += 1) {
-      const draft = await leadDocsDraft(page.request, origin, address);
       const res = await page.request.post('/api/leads', {
         headers: { origin, 'x-forwarded-for': address },
         data: {
-          ...leadDocsFields(draft, uniqueInn()),
           name: 'Сквозная Заявка',
-          firm: 'ОсОО «Сквозной тест»',
           phone: `+996${uniquePhone()}`,
           size: '21–50',
-          telegram: '',
-          note: '',
           consent: true,
           website: '',
         },
       });
       expect(res.status()).toBe(200);
     }
-    await page.goto('/#lead');
-    await fillLead(page, uniquePhone());
-    const form = leadForm(page);
+    const form = (await openLeadWindow(page)).locator('form');
+    await fillLead(form, uniquePhone());
     await form.getByLabel(/Согласен на/).check();
     // Пока заявка отправляется — «Отправляем…», кнопка неактивна.
     let release = () => {};
@@ -325,7 +351,7 @@ test.describe('Этап 3: лендинг для гостей (задача #165
   /** Имя первой строки списка «Контрагенты» демо: самый новый не из архива (сортировка по умолчанию). */
   const NEWEST_CP = `[...CPS].filter((c) => !c.archived).sort((a, b) => (a._ca < b._ca ? 1 : a._ca > b._ca ? -1 : 0))[0].name`;
 
-  test('(лендинг, демо) «Посмотреть на демо-организацию»: программа с полосой «Демо-версия…»; изменения — без единого запроса к серверу, только в этой странице и до её обновления (Н-26); «Оставить заявку» в полосе — форма на лендинге', async ({
+  test('(лендинг, демо) «Посмотреть демо»: программа с полосой «Демо-версия…»; изменения — без единого запроса к серверу, только в этой странице и до её обновления (Н-26); «Оставить заявку» в полосе — окно заявки на лендинге', async ({
     page,
     browser,
   }) => {
@@ -334,10 +360,7 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     const onRequest = (r: { url: () => string }) => requests.push(r.url());
     await Promise.all([
       page.waitForURL(/\/demo$/),
-      page
-        .locator('#lp-hero')
-        .getByRole('link', { name: 'Посмотреть на демо-организацию' })
-        .click(),
+      page.locator('#lp-hero').getByRole('link', { name: 'Посмотреть демо' }).click(),
     ]);
     const strip = page.locator('#demo-strip');
     await expect(strip).toContainText(
@@ -426,7 +449,7 @@ test.describe('Этап 3: лендинг для гостей (задача #165
       page.waitForURL((url) => url.pathname === '/'),
       strip.getByRole('button', { name: 'Оставить заявку' }).click(),
     ]);
-    await expect(firstLeadField(page)).toBeFocused();
+    await expect(page.getByRole('dialog', { name: 'Оставить заявку' })).toBeVisible();
   });
 
   test('(проверка задачи #165) /demo — запрет исходящих запросов и без индексации; лендинг рабочего сайта — с превью ссылки', async ({
@@ -450,22 +473,34 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     expect((await request.get('/og.jpg')).headers()['content-type']).toBe('image/jpeg');
   });
 
-  test('(доработки 20.11.2026, цена; прототип v149) лендинг, «Вопросы», «Сколько стоит?»: 100 сом в месяц за клиента, пакетами по 10, скидка до 20 %, первый месяц за полцены', async ({
+  test('(доработки 20.11.2026, цена; прототип v215) лендинг, «Вопросы», «Сколько стоит?» и блок «Цена» — из «Цен и реквизитов»: 100 сом за клиента, пакетами по 10, скидка до 20 %; подсчёт на свою фирму по сроку и числу клиентов', async ({
     page,
   }) => {
-    await page.goto('/');
+    await openLanding(page);
     const faq = page.locator('#lp-faq');
-    const answer = faq.getByText(
-      '100 сом в месяц за одного вашего клиента, пакетами по 10. При оплате на 3–12 месяцев — скидка до 20 %, первый месяц за полцены.',
-    );
-    await expect(answer).toBeHidden();
-    await faq.getByText('Сколько стоит?', { exact: true }).click();
-    await expect(answer).toBeVisible();
-    await expect(faq.getByText('Стоимость зависит от числа клиентов')).toHaveCount(0);
+    // Первый вопрос раскрыт сразу.
+    await expect(
+      faq.getByText(
+        '100 сом в месяц за одного вашего клиента, пакетами по 10. При оплате сразу за несколько месяцев скидка до 20 %, первый месяц за полцены.',
+      ),
+    ).toBeVisible();
+    await faq.getByText('Заменяет ли Buhuchet.kg программу 1С?').click();
+    await expect(faq.locator('details').nth(1)).toHaveAttribute('open', '');
+
+    const price = page.locator('#lp-price');
+    await expect(price.locator('#lx-s1')).toHaveText('3 000 сом в месяц');
+    // Год: 80 сом за клиента, пакет на 30 клиентов.
+    await price.getByRole('button', { name: /12 месяцев/ }).click();
+    await expect(price.locator('#lx-bigp')).toHaveText('80');
+    await expect(price.locator('#lx-s1')).toHaveText('2 400 сом в месяц');
+    await expect(price.locator('#lx-s2')).toContainText('28 800');
+    await expect(price.locator('#lx-sv')).toContainText('7 200');
+    await price.getByLabel(/Сколько у вас клиентов/).fill('41');
+    await expect(price.locator('#lx-s1')).toHaveText('4 000 сом в месяц');
   });
 });
 
-test.describe('Этап 3: лендинг v78 — заставка, герб, «Подробнее»; спираль на фоне и карточки функций (прототип v78, v144–v146)', () => {
+test.describe('Лендинг: заставка, спираль на фоне и живые блоки (прототип v78, v145, v215)', () => {
   test('(проверка прототипа v78 и v143) заставка — один раз за сеанс: знак и BuhUchet.kg, любая клавиша — сразу к странице, знак встаёт в шапку, спираль выходит на фон; при новом открытии в той же вкладке и по «Войти» заставки нет, в новой вкладке — снова', async ({
     page,
   }) => {
@@ -542,87 +577,88 @@ test.describe('Этап 3: лендинг v78 — заставка, герб, «
     }
   });
 
-  test('(проверка прототипа v78 и v144) у каждого блока «Подробнее»: подробности раскрываются и сворачиваются; у «Возможностей» — «Все функции — ещё 13»; символ герба раскрывается нажатием; весы в углу — наверх', async ({
+  test('(лендинг v215) живые блоки: ползунок «Было и стало», точки спирали отчётов, «Возможности» и «Все функции, ещё 13», окно «Как это выглядит» с фильтром, слои щита, символы герба', async ({
     page,
   }) => {
-    // Блоки появляются плавнее (прототип v91): нажатие ждёт, пока кнопка встанет на место, а блоков 8.
-    test.slow();
-    await page.goto('/');
-    // Блок, подпись кнопки, текст из подробностей.
-    const more: [string, string, string][] = [
-      ['emb', 'Подробнее', 'Девиз на кольце герба: «Наука, совесть, независимость»'],
-      ['who', 'Подробнее', 'Ведёте десятки и сотни клиентов'],
-      ['features', 'Все функции — ещё 13', 'Отчёты, квитанции и договоры в карточках клиентов'],
-      ['shots', 'Подробнее', 'Все отчёты клиентов со сроками, статусами и суммами'],
-      ['start', 'Подробнее', 'Мы свяжемся, покажем программу и создадим вашу организацию'],
-      ['security', 'Подробнее', 'Данные каждой фирмы отделены'],
-      ['faq', 'Подробнее', 'Что видит мой клиент?'],
-      ['lead', 'Контакты', '+996 500 888 268'],
-    ];
-    for (const [id, label, text] of more) {
-      const block = page.locator(`#lp-${id}`);
-      const detail = block.getByText(text).first();
-      await expect(detail).toBeHidden();
-      // Подпись кнопки меняется на «Свернуть» — ищем саму кнопку, а не подпись.
-      const button = block.locator('.lp-more');
-      await expect(button).toHaveText(label);
-      await button.click();
-      await expect(detail).toBeVisible();
-      await expect(button).toHaveAttribute('aria-expanded', 'true');
-      await expect(button).toHaveText('Свернуть');
-    }
-    // «Что меняется»: «Подробнее» ставит «Было» и «Стало» рядом — подсказка о переворачивании не нужна.
-    const change = page.locator('#lp-change');
-    await expect(change.getByText('Нажмите на карточку — увидите, как было')).toBeVisible();
-    await change.getByRole('button', { name: 'Подробнее', exact: true }).click();
-    await expect(change.getByText('Нажмите на карточку — увидите, как было')).toBeHidden();
-    await change.getByRole('button', { name: 'Свернуть', exact: true }).click();
-    await expect(change.getByText('Нажмите на карточку — увидите, как было')).toBeVisible();
+    await openLanding(page);
+    // «Было и стало»: ползунок ведёт человек.
+    const slider = page.getByRole('slider', { name: /Было и стало|ползунок/i }).first();
+    await slider.scrollIntoViewIfNeeded();
+    // Пока блок появляется, ползунок сам показывает «как было» — ждём, когда он отдан человеку.
+    await expect(page.locator('#lx-st')).toHaveClass(/lx-vis/);
+    await slider.fill('20');
+    await expect(page.locator('#lx-st')).toHaveCSS('--x', '20%');
+    await expect(page.locator('#lx-st')).toHaveClass(/lx-lo/);
 
-    // Герб: символ подсвечивается и показывает, что он значит в программе; нажатие на солнце в гербе.
-    const emb = page.locator('#lp-emb');
-    await emb.getByRole('button', { name: 'Свернуть', exact: true }).click();
-    const scales = emb.getByRole('button', { name: 'Весы: баланс' });
-    await expect(emb.getByText('Деньги клиентов на налоги сходятся')).toBeHidden();
-    await scales.click();
-    await expect(scales).toHaveAttribute('aria-pressed', 'true');
-    await expect(emb.getByText('Деньги клиентов на налоги сходятся')).toBeVisible();
-    const seal = emb.getByRole('img', { name: /^Герб бухгалтеров/ });
-    const size = await seal.evaluate((e) => {
-      e.scrollIntoView({ block: 'center' });
-      return e.clientWidth;
-    });
-    await seal.click({ position: { x: size * 0.5, y: size * 0.26 } });
-    await expect(emb.getByRole('button', { name: 'Солнце: учёт освещает дела' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect(scales).toHaveAttribute('aria-pressed', 'false');
+    // Спираль: стрелка переходит к соседней точке, под ней — чей это отчёт.
+    const spiral = page.locator('#lx-sp');
+    await spiral.focus();
+    // Первое нажатие останавливает самостоятельный ход на шесть секунд — после него число не сдвинется само.
+    await spiral.press('ArrowRight');
+    const now = Number(await spiral.getAttribute('aria-valuenow'));
+    await spiral.press('ArrowRight');
+    await expect(spiral).toHaveAttribute('aria-valuenow', String((now % 74) + 1));
+    await expect(page.locator('#lx-cap')).toContainText('ОсОО «');
 
-    // «Возможности»: «Свернуть» прячет восемь функций, шесть главных с описаниями остаются на виду, а
-    // кнопка снова зовёт «Все функции».
+    // «Возможности»: шесть главных, остальные тринадцать — по «Все функции».
     const features = page.locator('#lp-features');
-    await features.getByRole('button', { name: 'Свернуть' }).click();
-    await expect(
-      features.getByText('Отчёты, квитанции и договоры в карточках клиентов'),
-    ).toBeHidden();
-    await expect(
-      features.getByText('Сроки, чеки клиентов и новые задачи — в программе и в Telegram'),
-    ).toBeVisible();
-    await expect(features.locator('.lp-more')).toHaveText('Все функции — ещё 13');
+    await expect(features.locator('#lx-f6 > details summary')).toHaveText([
+      'Отчёты создаются сами',
+      'Сроки по закону',
+      'Уведомления',
+      'Напоминания в Telegram',
+      'Деньги на налоги',
+      'Страница для клиента',
+    ]);
+    await features.locator('#lx-f6 [data-feature="6"] summary').click();
+    await expect(features.locator('#lx-f6 [data-feature="6"] > p')).toBeVisible();
+    const rest = features.locator('.lx-more .lx-f6 > details');
+    await expect(rest).toHaveCount(13);
+    await expect(rest.first()).toBeHidden();
+    await features.getByText('Все функции, ещё 13').click();
+    await expect(rest.locator('summary')).toHaveText([
+      'Свой сайт организации',
+      'Обращения с сайта',
+      'Подбор налогов',
+      'Задачи',
+      'Плата за обслуживание',
+      'Файлы',
+      'Папки как в проводнике',
+      'Просмотр файлов',
+      'Календарь',
+      'Показатели клиентов',
+      'Витрина данных и дашборды',
+      'Роли и права',
+      'Обучение внутри',
+    ]);
 
-    // Весы-значок в углу: после первого экрана; нажатие — в начало страницы.
-    await page.locator('#lp-faq h2').scrollIntoViewIfNeeded();
-    const top = page.getByRole('button', { name: 'Наверх', exact: true });
-    await expect(top).toBeVisible();
-    await top.click();
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
-    await expect(top).toBeHidden();
-    // Фокус — на логотипе в шапке: скрытые весы с фокусом останавливали прокрутку на полпути.
-    await expect(page.locator('.lp-logo')).toBeFocused();
+    // «Как это выглядит»: плашка оставляет только свои строки, второе нажатие возвращает все.
+    const look = page.locator('#lx-app');
+    await expect(look.locator('.lx-row[data-k]')).toHaveCount(4);
+    const done = look.getByRole('button', { name: /Сдано за 30 дней/ });
+    await done.click();
+    await expect(done).toHaveAttribute('aria-pressed', 'true');
+    await expect(look.locator('.lx-row[data-k]:not(.lx-hid)')).toHaveCount(1);
+    await done.click();
+    await expect(look.locator('.lx-hid')).toHaveCount(0);
+
+    // Щит: нажатие на уровень защиты зажигает его слой.
+    const level = page.locator('#lx-lvl button').nth(3);
+    await level.click();
+    await expect(level).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#lx-shl .lx-lv').nth(3)).toHaveClass(/lx-on/);
+
+    // Герб: «Весы» приближают весы, второе нажатие — снова весь герб.
+    const emb = page.locator('#lx-e9');
+    const scales = emb.getByRole('button', { name: /Весы: баланс/ });
+    await scales.click();
+    await expect(emb).toHaveAttribute('data-z', '1');
+    await expect(scales).toHaveAttribute('aria-pressed', 'true');
+    await scales.click();
+    await expect(scales).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('(проверка прототипа v91 и v144–v146) на фоне — спираль логотипа, она поворачивается при прокрутке; в гербе — спираль; у каждой из 14 функций своя карточка со значком и примерами, сверху шесть главных; в подвале — версия платформы без даты', async ({
+  test('(проверка прототипа v91 и v144–v146) на фоне — спираль логотипа, она поворачивается при прокрутке; в гербе — спираль; у каждой из 19 функций свой значок; в подвале — версия платформы без даты', async ({
     page,
   }) => {
     await page.goto('/');
@@ -670,81 +706,14 @@ test.describe('Этап 3: лендинг v78 — заставка, герб, «
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect.poll(turn).toBe(0);
 
-    // Герб: под весами — спираль Бернулли, у всех трёх символов в списке — значки.
-    const emb = page.locator('#lp-emb');
-    await expect(emb.locator('.e-curve .e-inf')).toHaveCount(1);
-    await expect(emb.locator('.lp-emb-ic svg')).toHaveCount(3);
-    // Это именно спираль, а не прежняя «∞»: кривая начинается у своего центра, раскручивается вправо и
-    // не замыкается — и в гербе, и в значке строки «Кривая Бернулли».
-    const ends = (path: SVGPathElement) => {
-      const a = path.getPointAtLength(0);
-      const b = path.getPointAtLength(path.getTotalLength());
-      return {
-        ax: a.x,
-        ay: a.y,
-        bx: b.x,
-        by: b.y,
-        closed: /z/i.test(path.getAttribute('d') ?? ''),
-      };
-    };
-    const curve = await emb.locator('.e-curve .e-inf').evaluate(ends);
-    expect(curve.closed).toBe(false);
-    expect(Math.hypot(curve.ax - 146, curve.ay - 235)).toBeLessThan(5);
-    expect(curve.bx - 146).toBeGreaterThan(20);
-    const mark = await emb
-      .locator('.lp-emb-l li')
-      .filter({ hasText: 'Кривая Бернулли' })
-      .locator('.lp-emb-ic svg path')
-      .evaluate(ends);
-    expect(mark.closed).toBe(false);
-    expect(Math.hypot(mark.ax - 11, mark.ay - 12.6)).toBeLessThan(2.5);
-    expect(mark.bx - 11).toBeGreaterThan(5);
+    // Герб: под весами — спираль Бернулли, а не «∞»: кривая не замыкается.
+    const curve = page.locator('#lp-emb .e-curve .e-inf').first();
+    expect(await curve.getAttribute('d')).not.toMatch(/z/i);
 
-    // «Возможности» (прототип v144, v214): 19 карточек, у каждой свой значок и до трёх примеров; сверху шесть
-    // главных, описание видно сразу, остальные тринадцать — по «Все функции».
-    const features = page.locator('#lp-features');
-    const icons = features.locator('.lp-fcd .lp-fi');
+    // «Возможности»: у каждой функции свой значок.
+    const icons = page.locator('#lp-features summary .lx-fi > svg');
     await expect(icons).toHaveCount(19);
-    const kinds = await icons.evaluateAll((list) => list.map((x) => x.classList[1]));
-    expect(new Set(kinds).size).toBe(19);
-    const top = features.locator('.lp-fgrid:not(.lp-frest) .lp-fcd');
-    await expect(top.locator('h3')).toHaveText([
-      'Отчёты создаются сами',
-      'Сроки по закону',
-      'Уведомления',
-      'Напоминания в Telegram',
-      'Деньги на налоги',
-      'Страница для клиента',
-    ]);
-    await expect(features.locator('.lp-frest .lp-fcd')).toHaveCount(13);
-    const bell = top.filter({ hasText: 'Уведомления' });
-    await bell.scrollIntoViewIfNeeded();
-    await expect(bell.locator('p')).toBeVisible();
-    await expect(bell.locator('.lp-fch i')).toHaveText([
-      'Через 3 дня срок',
-      'Клиент прислал чек',
-      'Новая задача',
-    ]);
-    // Карточка не кнопка: раскрывать нечего, описание на виду.
-    await expect(features.getByRole('button', { name: /^Уведомления/ })).toHaveCount(0);
-    await expect(features.locator('.lp-frest .lp-fcd').first()).toBeHidden();
-    await features.locator('.lp-more').click();
-    await expect(features.locator('.lp-frest .lp-fcd h3').first()).toBeVisible();
-    await expect(features.locator('.lp-frest .lp-fcd h3')).toHaveText([
-      'Свой сайт организации',
-      'Обращения с сайта',
-      'Подбор налогов',
-      'Задачи',
-      'Плата за обслуживание',
-      'Файлы',
-      'Папки как в проводнике',
-      'Просмотр файлов',
-      'Календарь',
-      'Показатели клиентов',
-      'Витрина данных и дашборды',
-      'Роли и права',
-      'Обучение внутри',
-    ]);
+    expect(new Set(await icons.evaluateAll((list) => list.map((x) => x.innerHTML))).size).toBe(19);
 
     // Подвал: версия платформы — номером, без даты.
     const foot = page.locator('.lp-foot');
@@ -773,11 +742,10 @@ test.describe('Этап 3: лендинг v78 — заставка, герб, «
         /^(none|matrix\(1, 0, 0, 1, 0, 0\))$/,
       );
       await expect(page.locator('#lp-who h2')).toHaveCSS('opacity', '1');
-      await expect(page.locator('#lp-change .lp-fc').first()).toHaveClass(/now/);
-      // Карточки «Возможностей» не оживают.
-      await page.locator('#lp-features h2').scrollIntoViewIfNeeded();
-      await expect(page.locator('#lp-features .lp-fcd').first()).toBeVisible();
-      await expect(page.locator('#lp-features .lp-fcd.fx')).toHaveCount(0);
+      // Рисунки стоят, ползунок посередине, папка доехала, сама страница ничего не листает.
+      await expect(page.locator('.lx-rv')).toHaveCount(0);
+      await expect(page.locator('.lx-nd.lx-on')).toHaveCount(4);
+      await expect(page.locator('#lx-f6')).not.toHaveClass(/lx-auto/);
     });
   });
 });

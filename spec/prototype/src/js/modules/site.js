@@ -147,8 +147,8 @@ function siteState(){const s=ORG.site;if(!siteOn()||!s||!s.pub)return {vis:false
   return {vis:true,noForms:false}}
 const siteStateT={nopub:'Не опубликован',off:'Снят с публикации',blocked:'Скрыт: организация заблокирована',sub:'Скрыт: подписка не оплачена',sub30:'Виден 30 дней после окончания подписки'};
 const siteUrl=()=>'www.buhuchet.kg/'+ORG.slug;
-// Смена адреса (П1): прежний адрес 90 дней ведёт на сайт по новому и не отдаётся другой организации; ссылки контрагентов по старому адресу не открываются, как раньше
-function siteSlugSet(sg,who){const o=ORG.slug;if(!o||o===sg)return;ORG.slug=sg;ORG.oldSlugs=(ORG.oldSlugs||[]).filter(x=>x.slug!==sg&&x.till>=TODAY);ORG.oldSlugs.push({slug:o,till:addDays(TODAY,90)});
+// Смена адреса (П1): прежний адрес 90 дней ведёт на сайт по новому и не отдаётся другой организации; помним не больше 5 прежних адресов; ссылки контрагентов по старому адресу не открываются, как раньше
+function siteSlugSet(sg,who){const o=ORG.slug;if(!o||o===sg)return;ORG.slug=sg;ORG.oldSlugs=(ORG.oldSlugs||[]).filter(x=>x.slug!==sg&&x.till>=TODAY);ORG.oldSlugs.push({slug:o,till:addDays(TODAY,90)});ORG.oldSlugs=ORG.oldSlugs.slice(-5);
   log('org','main',`Адрес сайта и страниц контрагентов: ${o} → ${sg}`,null,who?{who}:undefined);if(ORG.site&&ORG.site.pub)log('org','site',`Смена адреса сайта: ${o} → ${sg}; старый адрес ведёт на новый до ${fmtD(addDays(TODAY,90))}`,null,who?{who}:undefined)}
 const siteViews30=s=>{s=s||ORG.site;if(!s)return 0;let n=0;for(let i=0;i<30;i++)n+=+(s.views||{})[addDays(TODAY,-i)]||0;return n};
 

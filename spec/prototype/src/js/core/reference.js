@@ -16,7 +16,8 @@ function fmtPhone(ph){if(!ph||!ph.digits)return '';const c=PH[ph.cc]||PH.KG;cons
 /* Production calendar KR (demo set; администратор вносит каждый год) */
 const HOLIDAYS=DB.ref.holidays;
 const WORK_SAT=new Set(DB.ref.workingSaturdays);
-const holidayName=s=>HOLIDAYS[s]||HOLIDAYS[s.slice(5)]||'';
+// Пустое название на дату — праздник «каждый год» в этом году не отмечается (v215)
+const holidayName=s=>HOLIDAYS[s]??HOLIDAYS[s.slice(5)]??'';
 function isWorking(s){if(WORK_SAT.has(s))return true;const d=D(s).getUTCDay();if(d===0||d===6)return false;return !holidayName(s)}
 function shiftWork(s){let x=s,n=0;while(!isWorking(x)&&n<20){x=addDays(x,1);n++}return x}
 

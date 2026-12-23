@@ -1,15 +1,23 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
+  attachLeadDocs,
   discardLeadDraft,
+  issueLeadDocsKey,
   leadDocKey,
   leadDocsReady,
   leadDraftDocs,
   leadUploadKey,
   messageTemplates,
+  notifyLead,
+  openLeadDocs,
   phoneCodes,
   submitLead,
   submitLeadDocs,
-  type LeadSubmission,
+  takeRateLimit,
+  type LeadDraftDoc,
+  type LeadNotice,
+  type RateLimit,
+  type Tx,
 } from '@buhuchet/db';
 import {
   botMessageProblem,
@@ -20,6 +28,11 @@ import {
   LEAD_DOC_MAX_BYTES,
   LEAD_DOC_TEXT_KEYS,
   LEAD_DOCS_BY_FORM,
+  LEAD_DOCS_IP_LIMIT,
+  LEAD_DOCS_OPEN_IP_LIMIT,
+  LEAD_DOCS_STEP_HOURS,
+  LEAD_IP_WINDOW_SECONDS,
+  LEAD_MESSAGES,
   LEAD_TG_TTL_HOURS,
   leadBotMessage,
   leadDocFormatOfType,
@@ -28,12 +41,23 @@ import {
   leadSizeOptions,
   pageIpSubject,
   phoneProblem,
+  type LeadStatus,
   type TelegramTemplateKey,
 } from '@buhuchet/domain';
-import { ApiError, LeadForm, LeadSubmitted } from '@buhuchet/shared';
+import {
+  ApiError,
+  LeadDocsForm,
+  LeadDocsKey,
+  LeadDocsLead,
+  LeadForm,
+  LeadRegisterForm,
+  LeadSubmitted,
+  type LeadDocsData,
+} from '@buhuchet/shared';
 import type { Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { createHash } from 'node:crypto';
+import { hashSessionToken, isSessionTokenShape, newLinkToken } from '@buhuchet/adapters/tokens';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
@@ -53,6 +77,10 @@ import { removeLeadObjects, storedDocFormat } from './lead-uploads';
  * 3 заявок в час с адреса, повтор с того же телефона за сутки дописывает комментарий к первой
  * заявке, заявку с заполненным полем-ловушкой сервер не сохраняет, но проверяет и засчитывает в предел
  * как обычную и отвечает так же — по ответу ловушку не распознать.
+ *
+ * Доработки 23.12.2026, П1 (прототип v215): `POST /leads` — короткая заявка и ключ второго шага на сутки;
+ * `POST /leads/docs` — документы по этому ключу или по ссылке администратора; `POST /leads/register` —
+ * «Зарегистрироваться», заявка и документы сразу.
  */
 
 const error = { 'application/json': { schema: ApiError } };
@@ -193,16 +221,257 @@ async function leadFloodAlert(deps: ApiDeps, n: number): Promise<void> {
   }
 }
 
+type LeadPhoneCodes = Awaited<ReturnType<typeof phoneCodes>>;
+
+/** Телефон — по маске страны, «Сколько клиентов ведёте» — вариант из действующего словаря, как в форме. */
+async function checkContact(
+  deps: ApiDeps,
+  form: { phone: string; size: string },
+): Promise<{ codes: LeadPhoneCodes; t: Awaited<ReturnType<typeof serverTexts>> }> {
+  const codes = await phoneCodes(deps.db);
+  const bad = (field: string, message: string) =>
+    apiFail(400, 'validation_failed', 'Неверные данные запроса', [{ path: [field], message }]);
+  if (phoneProblem(form.phone, codes)) bad('phone', 'land.e.phone');
+  const t = await serverTexts(deps);
+  if (!leadSizeOptions(t('land.f.size.opts')).includes(form.size)) bad('size', 'land.e.size');
+  return { codes, t };
+}
+
+interface NoticeLead {
+  id: string;
+  firm: string;
+  name: string;
+  phone: string;
+  size: string;
+  status: LeadStatus;
+  repeat: boolean;
+  /** Сколько документов приложено вторым шагом; у самой заявки — null. */
+  docs: number | null;
+}
+
+/**
+ * Сообщение администраторам платформы о заявке (прототип v74 leadNotify, v103 `leadMsg`): о новой, о
+ * повторной за сутки и о приложенных документах; таблица и кнопки «Взять в работу», «Отклонить», «Открыть в
+ * Админке», простой текст — одной строкой. Заявка со стенда сохраняется только на стенде (своя база) —
+ * с пометкой в начале (решение заказчика 06.11.2026). Бота нет — null.
+ */
+async function leadNotices(
+  deps: ApiDeps,
+  codes: LeadPhoneCodes,
+  t: Awaited<ReturnType<typeof serverTexts>>,
+): Promise<((lead: NoticeLead) => LeadNotice) | null> {
+  if (!deps.telegram) return null;
+  const templates = await messageTemplates(deps.db);
+  const stand = deps.config.APP_ENV === 'staging';
+  const link = new URL(LEADS_TAB, deps.config.APP_BASE_URL).href;
+  const tpl = (key: TelegramTemplateKey) => botTemplate(key, templates[key]);
+  return (lead) => {
+    const phone = formatPhone(lead.phone, codes);
+    const plain =
+      (stand ? STAND_MARK : '') +
+      fillTemplate(
+        lead.repeat
+          ? (templates.tgLeadRep ?? TG_LEAD_REP_FALLBACK)
+          : (templates.tgLead ?? TG_LEAD_FALLBACK),
+        {
+          // У короткой заявки фирмы ещё нет (прототип v215 leadTgText).
+          фирма: lead.firm || t('leads.no_firm'),
+          имя: lead.name,
+          телефон: phone,
+          клиентов: lead.size,
+          ссылка: link,
+        },
+      );
+    const message = leadBotMessage({
+      id: lead.id,
+      firm: lead.firm,
+      name: lead.name,
+      phone,
+      size: lead.size,
+      status: lead.status,
+      statusName: t(`status.lead.${lead.status}`),
+      repeat: lead.repeat,
+      docs: lead.docs,
+      stand,
+      link: botSiteUrl(deps, LEADS_TAB),
+      plain,
+      texts: {
+        head: lead.docs
+          ? t('telegram.lead.docs_head')
+          : tpl(lead.repeat ? 'tgLeadRepHead' : 'tgLeadHead'),
+        work: tpl('tgBtnLeadWork'),
+        no: tpl('tgBtnLeadNo'),
+        open: tpl('tgBtnLeadOpen'),
+        firm: t('telegram.lead.firm'),
+        size: t('telegram.lead.size'),
+        contact: t('telegram.lead.contact'),
+        status: t('telegram.lead.status'),
+        docs: t('leads.col.docs'),
+      },
+    });
+    const problem = botMessageProblem(message);
+    if (problem) {
+      // Шаблон кнопки испортили в справочнике — заявка всё равно доходит, прежним текстом.
+      deps.logger.error({ problem }, 'Telegram: сообщение о заявке собрано неверно');
+      return { text: plain, message: { text: plain } };
+    }
+    return { text: plain, message };
+  };
+}
+
+/**
+ * Документы черновика для заявки: все обязательные загружены и проверены; у фото и нераспознанного документа
+ * (П11; прототип v211 ldManual, ldCheck) руководитель и юридический адрес вписываются вручную и обязательны.
+ * Не хватает — 400 под полями формы.
+ */
+async function checkedDraft(tx: Tx, form: LeadDocsData, now: Date): Promise<LeadDraftDoc[]> {
+  const draft = await leadDraftDocs(tx, form.draft, now);
+  const ready = draft.filter((d) => d.state === 'ready');
+  const missing = leadDocsMissing(
+    form.form,
+    ready.map((d) => d.kind),
+  );
+  if (missing.length) {
+    apiFail(
+      400,
+      'validation_failed',
+      'Неверные данные запроса',
+      missing.map((kind) => ({
+        path: ['docs', kind],
+        message: LEAD_DOC_TEXT_KEYS[kind].replace('land.f.doc.', 'land.e.doc.'),
+      })),
+    );
+  }
+  const need = LEAD_DOCS_BY_FORM[form.form];
+  if (leadDocsManual(ready.filter((d) => need.includes(d.kind)))) {
+    const empty = [
+      ...(form.head ? [] : [{ path: ['head'], message: 'land.e.head' }]),
+      ...(form.address ? [] : [{ path: ['address'], message: 'land.e.addr' }]),
+    ];
+    if (empty.length) apiFail(400, 'validation_failed', 'Неверные данные запроса', empty);
+  }
+  return draft;
+}
+
+/** Файлы документов заявки — после транзакции: размер и тип — какие проверило чтение черновика. */
+function docFiles(draft: readonly LeadDraftDoc[], ids: readonly string[]) {
+  const byId = new Map(draft.map((d) => [d.id, d]));
+  return ids.map((id) => ({
+    id,
+    size: byId.get(id)?.sizeBytes ?? -1,
+    contentType: byId.get(id)?.contentType ?? '',
+  }));
+}
+
+const priorOf = (c: Context<AppEnv>) => getCookie(c, LEAD_TG_COOKIE) ?? null;
+const priorHashOf = (prior: string | null) =>
+  prior && isSessionTokenShape(prior) ? hashSessionToken(prior) : null;
+
+const limited = () =>
+  apiFail(429, 'lead_limited', 'Слишком много заявок с этого адреса. Попробуйте через час');
+
 export const submitLeadRoute = createRoute({
   method: 'post',
   path: '/leads',
   tags: ['leads'],
-  summary: 'Оставить заявку с лендинга (без входа)',
+  summary: 'Оставить короткую заявку с лендинга (без входа)',
   request: { body: { required: true, content: { 'application/json': { schema: LeadForm } } } },
   responses: {
     200: {
       description:
-        '«Спасибо!»: заявка принята (или дописана к заявке с того же телефона за сутки, или отброшена ловушкой); сверх 50 заявок за час со всех адресов — сохранена без сообщения в Telegram, администраторам одно «Много заявок за час: N» в час',
+        '«Спасибо!»: заявка принята (или отмечена повтором заявки с того же телефона за сутки, или отброшена ловушкой) и ключ «Приложить документы»; сверх 50 заявок за час со всех адресов — сохранена без сообщения в Telegram, администраторам одно «Много заявок за час: N» в час',
+      content: { 'application/json': { schema: LeadSubmitted } },
+    },
+    400: { description: 'Неверные данные формы, номер не по маске страны', content: error },
+    429: {
+      description: 'Больше 3 заявок за час с этого адреса (`lead_limited`)',
+      content: error,
+    },
+  },
+});
+
+export function submitLeadHandler(deps: ApiDeps): RouteHandler<typeof submitLeadRoute, AppEnv> {
+  return async (c) => {
+    const form = c.req.valid('json');
+    c.header('Cache-Control', 'no-store');
+    const { codes, t } = await checkContact(deps, form);
+    // Поле-ловушка заполнено — так делают боты: заявка засчитывается в предел, но не сохраняется.
+    const trap = form.website.trim() !== '';
+    const notice = trap ? null : await leadNotices(deps, codes, t);
+    const now = deps.clock.now();
+    const prior = priorOf(c);
+    const key = newLinkToken();
+    const res = await submitLead(
+      deps.db,
+      {
+        ipSubject: leadIpSubject(c, deps),
+        name: form.name,
+        firm: '',
+        phone: form.phone,
+        size: form.size,
+        telegram: '',
+        note: '',
+        fromStand: deps.config.APP_ENV === 'staging',
+        trap,
+        // О повторе — имя, фирма и статус сохранённой заявки (прототип `leadMsg(o.dup ? o.lead : o)`).
+        notify: notice && ((saved) => notice({ ...saved, phone: form.phone, docs: null })),
+        now,
+      },
+      async (tx, r) => {
+        if (r.outcome === 'limited') return null;
+        if (r.leadId) {
+          await issueLeadDocsKey(tx, {
+            leadId: r.leadId,
+            hash: hashSessionToken(key),
+            priorHash: priorHashOf(prior),
+            now,
+            ttlHours: LEAD_DOCS_STEP_HOURS,
+          });
+        }
+        const tg = await issueLeadTgLink(tx, {
+          leadId: r.leadId,
+          repeat: r.outcome === 'repeat',
+          prior,
+          now,
+          botUsername: deps.config.TELEGRAM_BOT_USERNAME,
+        });
+        return { tg };
+      },
+    );
+    if (res.outcome === 'limited' || !res.extra) return limited();
+    const { tg } = res.extra;
+    if (tg && 'token' in tg) leadTgCookie(c, deps, tg.token);
+    if (res.flood !== null) await leadFloodAlert(deps, res.flood);
+    deps.logger.info(
+      { requestId: c.get('requestId'), lead: res.leadId, outcome: res.outcome, flood: res.flood },
+      'заявка с лендинга',
+    );
+    return c.json(
+      {
+        ok: true as const,
+        tg: tgOut(tg),
+        docs: {
+          key,
+          expiresAt: new Date(now.getTime() + LEAD_DOCS_STEP_HOURS * 3_600_000).toISOString(),
+        },
+      },
+      200,
+    );
+  };
+}
+
+export const registerLeadRoute = createRoute({
+  method: 'post',
+  path: '/leads/register',
+  tags: ['leads'],
+  summary: '«Зарегистрироваться»: заявка и документы одной формой (без входа)',
+  request: {
+    body: { required: true, content: { 'application/json': { schema: LeadRegisterForm } } },
+  },
+  responses: {
+    200: {
+      description:
+        '«Спасибо!»: заявка с документами принята; повтор с того же телефона за сутки — документы приложены к первой заявке, если их там ещё нет; ловушка отброшена',
       content: { 'application/json': { schema: LeadSubmitted } },
     },
     400: {
@@ -221,91 +490,18 @@ export const submitLeadRoute = createRoute({
   },
 });
 
-export function submitLeadHandler(deps: ApiDeps): RouteHandler<typeof submitLeadRoute, AppEnv> {
+export function registerLeadHandler(deps: ApiDeps): RouteHandler<typeof registerLeadRoute, AppEnv> {
   return async (c) => {
     const form = c.req.valid('json');
     c.header('Cache-Control', 'no-store');
-    const codes = await phoneCodes(deps.db);
-    if (phoneProblem(form.phone, codes)) {
-      apiFail(400, 'validation_failed', 'Неверные данные запроса', [
-        { path: ['phone'], message: 'land.e.phone' },
-      ]);
-    }
-    // «Сколько клиентов ведёте» — вариант из действующего словаря, как список в форме.
-    const t = await serverTexts(deps);
-    if (!leadSizeOptions(t('land.f.size.opts')).includes(form.size)) {
-      apiFail(400, 'validation_failed', 'Неверные данные запроса', [
-        { path: ['size'], message: 'land.e.size' },
-      ]);
-    }
-    // Поле-ловушка заполнено — так делают боты: заявка засчитывается в предел, но не сохраняется.
+    const { codes, t } = await checkContact(deps, form);
     const trap = form.website.trim() !== '';
-    // Заявка со стенда сохраняется только на стенде (своя база): сообщение о ней получают
-    // администраторы стенда от бота стенда, с пометкой в начале (решение заказчика 06.11.2026).
-    const fromStand = deps.config.APP_ENV === 'staging';
-    let notify: LeadSubmission['notify'] = null;
-    if (!trap && deps.telegram) {
-      // Уведомление обязательно (прототип v74 leadNotify): о новой заявке и о повторной за сутки.
-      const templates = await messageTemplates(deps.db);
-      const phone = formatPhone(form.phone, codes);
-      const link = new URL(LEADS_TAB, deps.config.APP_BASE_URL).href;
-      const tpl = (key: TelegramTemplateKey) => botTemplate(key, templates[key]);
-      notify = (saved) => {
-        // О повторе — фирма, имя, «клиентов» и статус сохранённой заявки, а не второй формы (прототип
-        // `leadMsg(o.dup ? o.lead : o)`); телефон тот же.
-        const plain =
-          (fromStand ? STAND_MARK : '') +
-          fillTemplate(
-            saved.repeat
-              ? (templates.tgLeadRep ?? TG_LEAD_REP_FALLBACK)
-              : (templates.tgLead ?? TG_LEAD_FALLBACK),
-            {
-              фирма: saved.firm,
-              имя: saved.name,
-              телефон: phone,
-              клиентов: saved.size,
-              ссылка: link,
-            },
-          );
-        // Сообщение с таблицей и кнопками «Взять в работу», «Отклонить», «Открыть в Админке» (задача Т6;
-        // прототип v103 `leadMsg`); простой текст — прежнее сообщение одной строкой.
-        const message = leadBotMessage({
-          id: saved.id,
-          firm: saved.firm,
-          name: saved.name,
-          phone,
-          size: saved.size,
-          status: saved.status,
-          statusName: t(`status.lead.${saved.status}`),
-          repeat: saved.repeat,
-          stand: fromStand,
-          link: botSiteUrl(deps, LEADS_TAB),
-          plain,
-          texts: {
-            head: tpl(saved.repeat ? 'tgLeadRepHead' : 'tgLeadHead'),
-            work: tpl('tgBtnLeadWork'),
-            no: tpl('tgBtnLeadNo'),
-            open: tpl('tgBtnLeadOpen'),
-            firm: t('telegram.lead.firm'),
-            size: t('telegram.lead.size'),
-            contact: t('telegram.lead.contact'),
-            status: t('telegram.lead.status'),
-          },
-        });
-        const problem = botMessageProblem(message);
-        if (problem) {
-          // Шаблон кнопки испортили в справочнике — заявка всё равно доходит, прежним текстом.
-          deps.logger.error({ problem }, 'Telegram: сообщение о заявке собрано неверно');
-          return { text: plain, message: { text: plain } };
-        }
-        return { text: plain, message };
-      };
-    }
+    const notice = trap ? null : await leadNotices(deps, codes, t);
     const now = deps.clock.now();
-    const prior = getCookie(c, LEAD_TG_COOKIE) ?? null;
-    // Доработки 14.11.2026, блок 1: документы формы — в черновике; в той же транзакции, что заявка,
-    // они становятся документами новой заявки, у повтора и ловушки — убираются; ссылка на бота — тоже
-    // здесь (поток Т). Проверка документов — у любой заявки, и у ловушки: по ответу её не отличить.
+    const prior = priorOf(c);
+    // Документы формы — в черновике; в той же транзакции, что заявка, они становятся её документами, у
+    // ловушки — убираются; ссылка на бота — тоже здесь (поток Т). Проверка документов — у любой заявки, и
+    // у ловушки: по ответу её не отличить.
     const res = await submitLead(
       deps.db,
       {
@@ -316,87 +512,212 @@ export function submitLeadHandler(deps: ApiDeps): RouteHandler<typeof submitLead
         size: form.size,
         telegram: form.telegram,
         note: form.note,
-        fromStand,
+        fromStand: deps.config.APP_ENV === 'staging',
         trap,
-        notify,
+        notify: notice && ((saved) => notice({ ...saved, phone: form.phone, docs: null })),
         now,
       },
       async (tx, r) => {
         if (r.outcome === 'limited') return null;
-        const draft = await leadDraftDocs(tx, form.draft, now);
-        const ready = draft.filter((d) => d.state === 'ready');
-        const missing = leadDocsMissing(
-          form.form,
-          ready.map((d) => d.kind),
-        );
-        if (missing.length) {
-          apiFail(
-            400,
-            'validation_failed',
-            'Неверные данные запроса',
-            missing.map((kind) => ({
-              path: ['docs', kind],
-              message: LEAD_DOC_TEXT_KEYS[kind].replace('land.f.doc.', 'land.e.doc.'),
-            })),
-          );
-        }
-        // Фото или документ, который разбор не распознал (П11; прототип v211 ldManual, ldCheck): руководитель
-        // и юридический адрес вписываются вручную и обязательны.
-        const need = LEAD_DOCS_BY_FORM[form.form];
-        if (leadDocsManual(ready.filter((d) => need.includes(d.kind)))) {
-          const empty = [
-            ...(form.head ? [] : [{ path: ['head'], message: 'land.e.head' }]),
-            ...(form.address ? [] : [{ path: ['address'], message: 'land.e.addr' }]),
-          ];
-          if (empty.length) apiFail(400, 'validation_failed', 'Неверные данные запроса', empty);
-        }
-        let docs: { id: string; size: number; contentType: string }[] = [];
+        const draft = await checkedDraft(tx, form, now);
+        const data = {
+          now,
+          form: form.form,
+          inn: form.inn,
+          okpo: form.okpo,
+          address: form.address,
+          head: form.head,
+          draft: form.draft,
+        };
+        let docs: string[] = [];
         let drop: string[];
         if (r.outcome === 'created') {
-          const out = await submitLeadDocs(tx, {
-            leadId: r.leadId!,
-            now,
-            form: form.form,
-            inn: form.inn,
-            okpo: form.okpo,
-            address: form.address,
-            head: form.head,
-            draft: form.draft,
-          });
+          const out = await submitLeadDocs(tx, { leadId: r.leadId!, ...data });
           if (out.missing) apiFail(409, 'lead_docs_missing', 'Документы заявки не загрузились');
-          const byId = new Map(draft.map((d) => [d.id, d]));
-          docs = out.docs.map((id) => ({
-            id,
-            size: byId.get(id)?.sizeBytes ?? -1,
-            contentType: byId.get(id)?.contentType ?? '',
-          }));
+          docs = out.docs;
           drop = out.dropped;
+        } else if (r.outcome === 'repeat') {
+          const out = await attachLeadDocs(tx, {
+            ...data,
+            firm: form.firm,
+            by: { leadId: r.leadId! },
+            priorHash: priorHashOf(prior),
+          });
+          if (out.outcome === 'missing')
+            apiFail(409, 'lead_docs_missing', 'Документы заявки не загрузились');
+          if (out.outcome === 'ok') {
+            docs = out.docs;
+            drop = out.dropped;
+          } else {
+            // У первой заявки документы уже есть (или она закрыта): ответ тот же, чужому это не видно.
+            drop = await discardLeadDraft(tx, form.draft);
+          }
         } else {
-          // Повтор с того же телефона документов не получает (docs/deviations.md п. И-9), ловушка — тоже.
           drop = await discardLeadDraft(tx, form.draft);
         }
         const tg = await issueLeadTgLink(tx, {
-          leadId: r.outcome === 'trap' ? null : r.leadId,
+          leadId: r.leadId,
           repeat: r.outcome === 'repeat',
           prior,
           now,
           botUsername: deps.config.TELEGRAM_BOT_USERNAME,
         });
-        return { docs, drop, tg };
+        return { docs: docFiles(draft, docs), drop, tg };
       },
     );
-    if (res.outcome === 'limited' || !res.extra) {
-      apiFail(429, 'lead_limited', 'Слишком много заявок с этого адреса. Попробуйте через час');
-    }
+    if (res.outcome === 'limited' || !res.extra) return limited();
     const { docs, drop, tg } = res.extra;
-    if (res.outcome === 'created' && res.leadId) await moveLeadDocs(deps, res.leadId, docs);
+    if (res.leadId && docs.length) await moveLeadDocs(deps, res.leadId, docs);
     await removeLeadObjects(deps, [...docs.map((d) => d.id), ...drop].map(leadUploadKey));
     if (tg && 'token' in tg) leadTgCookie(c, deps, tg.token);
     if (res.flood !== null) await leadFloodAlert(deps, res.flood);
     deps.logger.info(
-      { requestId: c.get('requestId'), lead: res.leadId, outcome: res.outcome, flood: res.flood },
-      'заявка с лендинга',
+      {
+        requestId: c.get('requestId'),
+        lead: res.leadId,
+        outcome: res.outcome,
+        docs: docs.length,
+        flood: res.flood,
+      },
+      'регистрация с лендинга',
     );
-    return c.json({ ok: true as const, tg: tgOut(tg) }, 200);
+    return c.json({ ok: true as const, tg: tgOut(tg), docs: null }, 200);
+  };
+}
+
+/** Второй шаг: попытки приложить документы и открыть ссылку администратора — с одного адреса за час. */
+const LEAD_DOCS_RATE_LIMIT: RateLimit = {
+  kind: 'lead-docs',
+  max: LEAD_DOCS_IP_LIMIT,
+  windowSeconds: LEAD_IP_WINDOW_SECONDS,
+};
+const LEAD_DOCS_OPEN_RATE_LIMIT: RateLimit = {
+  kind: 'lead-docs-open',
+  max: LEAD_DOCS_OPEN_IP_LIMIT,
+  windowSeconds: LEAD_IP_WINDOW_SECONDS,
+};
+
+export const openLeadDocsRoute = createRoute({
+  method: 'post',
+  path: '/leads/docs/open',
+  tags: ['leads'],
+  summary: 'Чья заявка по ссылке «Запросить документы» (без входа)',
+  request: { body: { required: true, content: { 'application/json': { schema: LeadDocsKey } } } },
+  responses: {
+    200: {
+      description: 'Имя и телефон заявителя',
+      content: { 'application/json': { schema: LeadDocsLead } },
+    },
+    400: { description: 'Ключ не того вида', content: error },
+    409: {
+      description: 'Ссылка не действует или заявка документов не ждёт (`lead_docs_closed`)',
+      content: error,
+    },
+    429: { description: 'Слишком много попыток с этого адреса (`lead_limited`)', content: error },
+  },
+});
+
+export function openLeadDocsHandler(deps: ApiDeps): RouteHandler<typeof openLeadDocsRoute, AppEnv> {
+  return async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const slot = await takeRateLimit(deps.db, LEAD_DOCS_OPEN_RATE_LIMIT, leadIpSubject(c, deps));
+    if (!slot.ok) return limited();
+    const lead = await openLeadDocs(
+      deps.db,
+      hashSessionToken(c.req.valid('json').key),
+      deps.clock.now(),
+    );
+    if (!lead) apiFail(409, 'lead_docs_closed', LEAD_MESSAGES.lead_docs_closed);
+    return c.json(
+      { name: lead.name, phone: formatPhone(lead.phone, await phoneCodes(deps.db)) },
+      200,
+    );
+  };
+}
+
+export const attachLeadDocsRoute = createRoute({
+  method: 'post',
+  path: '/leads/docs',
+  tags: ['leads'],
+  summary: 'Второй шаг заявки: приложить документы (без входа)',
+  request: { body: { required: true, content: { 'application/json': { schema: LeadDocsForm } } } },
+  responses: {
+    200: {
+      description: 'Документы приложены к заявке; ссылка «Подключить Telegram»',
+      content: { 'application/json': { schema: LeadSubmitted } },
+    },
+    400: {
+      description: 'Неверные данные формы, не приложены или не проверены документы',
+      content: error,
+    },
+    409: {
+      description:
+        'Заявка документов больше не ждёт (`lead_docs_closed`) или документы не перенеслись (`lead_docs_missing`)',
+      content: error,
+    },
+    429: { description: 'Слишком много попыток с этого адреса (`lead_limited`)', content: error },
+  },
+});
+
+/** Документы по ключу второго шага (прототип v215 leadDocsAdd): ключ гаснет вместе с отправкой. */
+export function attachLeadDocsHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof attachLeadDocsRoute, AppEnv> {
+  return async (c) => {
+    const form = c.req.valid('json');
+    c.header('Cache-Control', 'no-store');
+    // До проверки черновика: попытка с чужим ключом или пустой формой тоже считается.
+    const slot = await takeRateLimit(deps.db, LEAD_DOCS_RATE_LIMIT, leadIpSubject(c, deps));
+    if (!slot.ok) return limited();
+    const t = await serverTexts(deps);
+    const notice = await leadNotices(deps, await phoneCodes(deps.db), t);
+    const now = deps.clock.now();
+    const prior = priorOf(c);
+    const done = await deps.db.transaction(async (tx) => {
+      const draft = await checkedDraft(tx, form, now);
+      const out = await attachLeadDocs(tx, {
+        now,
+        form: form.form,
+        firm: form.firm,
+        inn: form.inn,
+        okpo: form.okpo,
+        address: form.address,
+        head: form.head,
+        draft: form.draft,
+        by: { hash: hashSessionToken(form.key) },
+        priorHash: priorHashOf(prior),
+      });
+      if (out.outcome !== 'ok') return out;
+      if (notice) {
+        await notifyLead(
+          tx,
+          out.lead.id,
+          out.eventId,
+          notice({ ...out.lead, repeat: true, docs: out.docs.length }),
+          now,
+        );
+      }
+      const tg = await issueLeadTgLink(tx, {
+        leadId: out.lead.id,
+        repeat: true,
+        prior,
+        now,
+        botUsername: deps.config.TELEGRAM_BOT_USERNAME,
+      });
+      return { ...out, files: docFiles(draft, out.docs), tg };
+    });
+    if (done.outcome !== 'ok') {
+      return done.outcome === 'missing'
+        ? apiFail(409, 'lead_docs_missing', 'Документы заявки не загрузились')
+        : apiFail(409, 'lead_docs_closed', LEAD_MESSAGES.lead_docs_closed);
+    }
+    await moveLeadDocs(deps, done.lead.id, done.files);
+    await removeLeadObjects(deps, [...done.docs, ...done.dropped].map(leadUploadKey));
+    if (done.tg && 'token' in done.tg) leadTgCookie(c, deps, done.tg.token);
+    deps.logger.info(
+      { requestId: c.get('requestId'), lead: done.lead.id, docs: done.docs.length },
+      'документы приложены к заявке',
+    );
+    return c.json({ ok: true as const, tg: tgOut(done.tg), docs: null }, 200);
   };
 }

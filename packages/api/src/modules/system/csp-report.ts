@@ -49,12 +49,14 @@ export interface CspViolation {
 const WORD = /^[a-z][a-z0-9-]{0,39}$/;
 
 /**
- * Путь страницы для журнала: адрес страницы контрагента несёт ИНН, «Задать пароль» — ключ ссылки, дашборд
+ * Путь страницы для журнала: адрес страницы контрагента несёт ИНН, «Задать пароль» и
+ * «Документы фирмы» (заявка с сайта) — ключ ссылки, дашборд
  * по ссылке — адрес ссылки (половина пропуска, docs/decisions.md п. О-97); вместо них — шаблон.
  */
 export function cspPagePath(path: string): string {
   return path
     .replace(/^\/setpass\/[^/]*/, '/setpass/:token')
+    .replace(/^\/docs\/[^/]*/, '/docs/:key')
     .replace(/^\/d\/[^/]*/, '/d/:slug')
     .replace(/^\/[^/]+\/inn\/[^/]*/, '/:org/inn/:inn')
     .slice(0, 200);

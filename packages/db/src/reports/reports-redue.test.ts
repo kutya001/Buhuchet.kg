@@ -1,7 +1,7 @@
-import { formatText, reportDue, effectiveRule, UI_TEXTS } from '@buhuchet/domain';
+import { formatText, UI_TEXTS } from '@buhuchet/domain';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminCalendarAdd, adminCalendarDelete } from '../admin/admin-calendar';
+import { adminCalendarPut } from '../admin/admin-calendar';
 import { adminTypeReportCounts } from '../admin/admin-platform-dicts';
 import { withUserContext } from '../auth/auth';
 import type { Tx } from '../client';
@@ -25,7 +25,6 @@ import {
 } from './reports';
 import {
   dueCatalog,
-  dueShiftExample,
   mergeRedueScopes,
   redueAllOrgs,
   redueOpenReports,
@@ -42,6 +41,7 @@ import {
   users,
 } from '../schema';
 import { seedPermissions, seedRoleTemplates } from '../seed';
+import { seedPlatformDicts } from '../seed/platform-dicts';
 import { readSpecJson } from '../spec-data';
 import {
   createTestDatabase,
@@ -63,7 +63,10 @@ const TEXTS: CatalogRedueTexts = {
 /** Последняя пройденная организация полного прохода — любая (номера случайные). */
 const LAST = expect.any(String) as unknown as string;
 /** Нерабочий день на срок НДС за октябрь. */
-const HOLIDAY = { date: '2026-11-25', type: 'off' as const, name: 'Перенос' };
+const HOLIDAY = { date: '2026-11-25', kind: 'mov' as const, name: 'Перенос' };
+const SAVED = { ok: true, changed: true };
+/** «Обычный день» вместо праздника — как было до правки. */
+const ORDINARY = { date: HOLIDAY.date, kind: 'std' as const, name: '' };
 const ASSIGNMENT_TEXTS: AssignmentTexts = {
   ended: 'Назначение снято',
   restored: 'Назначено снова',
@@ -260,7 +263,7 @@ describe.skipIf(!databaseAvailable())(
       const holiday = HOLIDAY;
 
       // Предпросмотр: день не сохраняется, счёт — тем же кодом по каталогу с ним.
-      const catalog = await previewCatalog((tx) => adminCalendarAdd(tx, holiday, TODAY));
+      const catalog = await previewCatalog((tx) => adminCalendarPut(tx, holiday, TODAY));
       const preview = await redueAllOrgs(db.app.db, { kind: 'calendar' }, TODAY, {
         write: false,
         texts: TEXTS,
@@ -276,7 +279,7 @@ describe.skipIf(!databaseAvailable())(
       expect(await dues(a, cpA)).toEqual(['2026-11-25', '2026-11-25', '2026-11-25']);
 
       // Применение: тот же счёт, сроки перенесены на следующий рабочий день.
-      expect(await asAdmin((tx) => adminCalendarAdd(tx, holiday, TODAY))).toEqual({ ok: true });
+      expect(await asAdmin((tx) => adminCalendarPut(tx, holiday, TODAY))).toEqual(SAVED);
       const applied = await redueAllOrgs(db.app.db, { kind: 'calendar' }, TODAY, {
         write: true,
         texts: TEXTS,
@@ -308,13 +311,7 @@ describe.skipIf(!databaseAvailable())(
       ).toEqual({ reports: 0, orgs: 0, failed: [], left: 0, last: LAST });
 
       // Удаление дня возвращает сроки.
-      const [day] = await db.admin.db
-        .select()
-        .from(productionCalendar)
-        .where(eq(productionCalendar.day, '2026-11-25'));
-      expect(await asAdmin((tx) => adminCalendarDelete(tx, '2026-11-25', day!.version))).toEqual({
-        ok: true,
-      });
+      expect(await asAdmin((tx) => adminCalendarPut(tx, ORDINARY, TODAY))).toEqual(SAVED);
       await redueAllOrgs(db.app.db, { kind: 'calendar' }, TODAY, { write: true, texts: TEXTS });
       expect(await dues(a, cpA)).toEqual(['2026-11-25', '2026-11-25', '2026-11-25']);
     });
@@ -521,7 +518,7 @@ describe.skipIf(!databaseAvailable())(
 
       // Календарь: срок по закону переносится на рабочий день у всех, срок оплаты своим правилом — за
       // свой период; срок по закону не меняется.
-      expect(await asAdmin((tx) => adminCalendarAdd(tx, HOLIDAY, TODAY))).toEqual({ ok: true });
+      expect(await asAdmin((tx) => adminCalendarPut(tx, HOLIDAY, TODAY))).toEqual(SAVED);
       try {
         const counted = await inOrg(b, (tx) =>
           redueOpenReports(tx, { kind: 'calendar' }, TODAY, { write: true, texts: TEXTS }),
@@ -545,11 +542,7 @@ describe.skipIf(!databaseAvailable())(
           changes: [{ field: 'dueDate', from: '2026-11-25', to: '2026-11-26' }],
         });
       } finally {
-        const [day] = await db.admin.db
-          .select()
-          .from(productionCalendar)
-          .where(eq(productionCalendar.day, HOLIDAY.date));
-        await asAdmin((tx) => adminCalendarDelete(tx, HOLIDAY.date, day!.version));
+        await asAdmin((tx) => adminCalendarPut(tx, ORDINARY, TODAY));
         await redueAllOrgs(db.app.db, { kind: 'calendar' }, TODAY, { write: true, texts: TEXTS });
       }
       expect((await byId(manual.id)).dueDate).toBe('2026-11-25');
@@ -741,7 +734,7 @@ describe.skipIf(!databaseAvailable())(
       ]);
       const byId = async () =>
         (await inOrg(b, (tx) => tx.select().from(reports).where(eq(reports.id, made.id))))[0]!;
-      expect(await asAdmin((tx) => adminCalendarAdd(tx, HOLIDAY, TODAY))).toEqual({ ok: true });
+      expect(await asAdmin((tx) => adminCalendarPut(tx, HOLIDAY, TODAY))).toEqual(SAVED);
       try {
         await redueAllOrgs(db.app.db, { kind: 'calendar' }, TODAY, { write: true, texts: TEXTS });
         const shifted = await byId();
@@ -751,11 +744,7 @@ describe.skipIf(!databaseAvailable())(
           '2026-11-26',
         ]);
       } finally {
-        const [day] = await db.admin.db
-          .select()
-          .from(productionCalendar)
-          .where(eq(productionCalendar.day, HOLIDAY.date));
-        await asAdmin((tx) => adminCalendarDelete(tx, HOLIDAY.date, day!.version));
+        await asAdmin((tx) => adminCalendarPut(tx, ORDINARY, TODAY));
         await redueAllOrgs(db.app.db, { kind: 'calendar' }, TODAY, { write: true, texts: TEXTS });
       }
       expect((await byId()).dueDate).toBe('2026-11-25');
@@ -778,22 +767,62 @@ describe.skipIf(!databaseAvailable())(
       }
     });
 
-    it('пример переноса на вкладке «Календарь» — из каталога платформы, без данных организаций', async () => {
-      const example = await asAdmin((tx) => dueShiftExample(tx, TODAY));
-      expect(example).not.toBeNull();
-      const { shortName, period, periodStart, dueBase, dueDate } = example!;
-      expect(dueDate > dueBase).toBe(true);
-      expect(dueDate >= TODAY).toBe(true);
-      // Тот же расчёт, что у отчётов: срок вида за этот период по календарю.
-      const catalog = await asAdmin((tx) => dueCatalog(tx));
-      const type = [...catalog.types.values()].find((x) => x.shortName === shortName)!;
-      expect(
-        reportDue(
-          effectiveRule(type, null, null),
-          { period, start: periodStart },
-          catalog.calendar,
-        ),
-      ).toMatchObject({ base: dueBase, due: dueDate });
+    it('загрузка версии с другим календарём: новые праздники и убранные дни переносят только несданные отчёты без ручного срока; день, поправленный в Админке, остаётся', async () => {
+      // Прежняя версия: 25.11 — праздник из наполнения, сроки уже перенесены на 26.11.
+      const refDB = await readSpecJson<Record<string, unknown>>('data/refDB.json');
+      const holidays = refDB.holidays as Record<string, string>;
+      const old = { ...refDB, holidays: { ...holidays, [HOLIDAY.date]: 'Прежний праздник' } };
+      const seed = (ref: unknown) =>
+        db.admin.db.transaction((tx) => seedPlatformDicts(tx, ref, { update: true }));
+      const run = async () => {
+        const queued = await db.admin.db.select({ kind: duesRecalcs.kind }).from(duesRecalcs);
+        await db.admin.db.delete(duesRecalcs);
+        await redueAllOrgs(db.app.db, { kind: 'calendar' }, TODAY, { write: true, texts: TEXTS });
+        return queued;
+      };
+      // Дни, которые правил администратор, наполнение не меняет — начинаем без истории правок 25.11.
+      await db.admin.db.execute(
+        sql`delete from platform_audit_log where entity_id = ${`calendar:${HOLIDAY.date}`}`,
+      );
+      await db.admin.db.delete(duesRecalcs);
+      await seed(old);
+      expect(await run()).toEqual([{ kind: 'calendar' }]);
+      expect((await october(a, cpA)).dueDate).toBe('2026-11-26');
+      const sent = await october(b, cpB);
+      await db.admin.db.update(reports).set({ status: 'submitted' }).where(eq(reports.id, sent.id));
+      const manual = await october(a, cpManual);
+
+      // Администратор сделал День независимости 2026 года обычным днём: новая версия его не вернёт.
+      await asAdmin((tx) =>
+        adminCalendarPut(tx, { date: '2026-08-31', kind: 'std', name: '' }, TODAY),
+      );
+      const edited = await db.admin.db
+        .select()
+        .from(productionCalendar)
+        .where(eq(productionCalendar.day, '2026-08-31'));
+      try {
+        // Новая версия без этого дня.
+        await seed(refDB);
+        expect(await run()).toEqual([{ kind: 'calendar' }]);
+        expect((await october(a, cpA)).dueDate).toBe('2026-11-25');
+        // Сданный отчёт и ручной срок — как были.
+        expect((await october(b, cpB)).dueDate).toBe('2026-11-26');
+        expect(await october(a, cpManual)).toEqual(manual);
+        expect(
+          await db.admin.db
+            .select()
+            .from(productionCalendar)
+            .where(eq(productionCalendar.day, '2026-08-31')),
+        ).toEqual(edited);
+        // Повтор той же версии ничего не ставит в очередь.
+        await seed(refDB);
+        expect(await db.admin.db.select().from(duesRecalcs)).toEqual([]);
+      } finally {
+        await db.admin.db
+          .update(reports)
+          .set({ status: sent.status })
+          .where(eq(reports.id, sent.id));
+      }
     });
   },
 );

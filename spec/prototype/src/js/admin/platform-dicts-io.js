@@ -92,7 +92,7 @@ const DX={
     ['name','Название',h=>h.name,v=>v||{err:'нет названия'}],['kind','Тип',h=>h.kind,v=>['Праздник','Перенос','Рабочая суббота'].find(x=>norm(x)===norm(v))||{err:'тип: Праздник, Перенос или Рабочая суббота'}],
     ['rule','Повторяется',h=>/^\d\d-\d\d$/.test(h.key)?'Каждый год':'Только в этом году',v=>!v?'Только в этом году':['Каждый год','Только в этом году'].find(x=>norm(x)===norm(v))||{err:'«Повторяется»: Каждый год или Только в этом году'}]],
     check:h=>{const y=+TODAY.slice(0,4),dy=+h.d.slice(0,4);return dy!==y&&dy!==y+1?`дата — только ${y} или ${y+1} года`:h.kind==='Рабочая суббота'&&D(h.d).getUTCDay()!==6?'«Рабочая суббота» — только у субботы':''},
-    snapAll:()=>({h:Object.assign({},HOLIDAYS),w:[...WORK_SAT]}),restore:s=>{Object.keys(HOLIDAYS).forEach(k=>delete HOLIDAYS[k]);Object.assign(HOLIDAYS,s.h);WORK_SAT.clear();s.w.forEach(d=>WORK_SAT.add(d));recalcDues()},
+    snapAll:()=>pcalSnap(),restore:s=>{pcalBack(s);recalcDues()},
     upd:(x,v)=>{const nk=v.kind||x.kind,nr=v.rule||(/^\d\d-\d\d$/.test(x.key)?'Каждый год':'Только в этом году');if(x.kind==='Рабочая суббота')WORK_SAT.delete(x.d);else delete HOLIDAYS[x.key];DX.calendar.add(Object.assign({d:x.d,name:x.name},v,{kind:nk,rule:nr}))},
     add:v=>{if(v.kind==='Рабочая суббота')WORK_SAT.add(v.d);else HOLIDAYS[v.rule==='Каждый год'?v.d.slice(5):v.d]=v.kind==='Перенос'&&!/^Перенос/.test(v.name)?'Перенос: '+v.name:v.name}}};
 

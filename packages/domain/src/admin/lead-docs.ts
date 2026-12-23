@@ -111,6 +111,21 @@ export function leadDocsManual(docs: readonly { contentType: string; doc: unknow
 export const LEAD_DOCS_KEEP_REJECTED_DAYS = 7;
 export const LEAD_DOCS_KEEP_DAYS = 30;
 
+/** Второй шаг в браузере, отправившем короткую заявку: сутки (как черновик документов и ссылка на бота). */
+export const LEAD_DOCS_STEP_HOURS = 24;
+/** Ссылка администратора «Запросить документы» действует 30 дней (прототип v215 LEAD_KEEP). */
+export const LEAD_DOCS_LINK_DAYS = 30;
+/** Попыток приложить документы вторым шагом за час с одного адреса. */
+export const LEAD_DOCS_IP_LIMIT = 20;
+/** Открытий ссылки «Запросить документы» за час с одного адреса. */
+export const LEAD_DOCS_OPEN_IP_LIMIT = 60;
+/** Как отправлена ссылка на второй шаг. */
+export const LEAD_DOCS_WAYS = ['whatsapp', 'telegram'] as const;
+export type LeadDocsWay = (typeof LEAD_DOCS_WAYS)[number];
+
+/** Страница второго шага по ссылке администратора (прототип leadDocsUrl: buhuchet.kg/docs/<ключ>). */
+export const leadDocsPath = (key: string) => `/docs/${key}`;
+
 /** Пределы данных, найденных в документах (заявитель правит их до отправки). */
 export const LEAD_ADDRESS_MAX = 300;
 export const LEAD_HEAD_MAX = 200;

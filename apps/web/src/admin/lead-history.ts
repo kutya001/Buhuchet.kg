@@ -50,6 +50,18 @@ export function leadEventText(
       return e.text === 'rejected'
         ? t('leads.hist.docs_rejected', { days: LEAD_DOCS_KEEP_REJECTED_DAYS })
         : t('leads.hist.docs_kept', { days: LEAD_DOCS_KEEP_DAYS });
+    // Второй шаг: сколько файлов; `other` — повтор из другого браузера, `tg` — привязка Telegram снята
+    // (docs/deviations.md п. О-225).
+    case 'docs_in': {
+      const [n = '', ...marks] = (e.text ?? '').split(' ');
+      return (
+        t('leads.hist.docs_in', { n }) +
+        (marks.includes('other') ? t('leads.hist.docs_in_other') : '') +
+        (marks.includes('tg') ? t('leads.hist.docs_in_tg') : '')
+      );
+    }
+    case 'docs_ask':
+      return t(e.text === 'telegram' ? 'leads.hist.ask_telegram' : 'leads.hist.ask_whatsapp');
     case 'status':
       return e.text
         ? t('leads.hist.status_reason', { from, to, reason: e.text })

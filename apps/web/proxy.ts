@@ -8,7 +8,7 @@ import { cspBootHashes, cspNonce, reportOnlyHeaders, reportOnlyPolicy } from './
  * С cookie путь передаётся макету в заголовке `x-bh-return`: если сеанс уже закрыт, `requireMe` ведёт на
  * вход с тем же возвратом. Сам сеанс здесь не проверяется — это делает API (`/api/auth/me`).
  *
- * Всем страницам сайта (кроме API, файлов, демо-версии и «Задать пароль») — CSP в режиме наблюдения со
+ * Всем страницам сайта (кроме API, файлов, демо-версии, «Задать пароль» и «Документы фирмы») — CSP в режиме наблюдения со
  * своим nonce на каждый запрос (аудит 06.12.2026, Н-56; `src/csp.ts`): Next.js берёт nonce из заголовка
  * запроса `content-security-policy-report-only` и ставит его своим скриптам.
  */
@@ -30,5 +30,5 @@ export async function proxy(request: NextRequest) {
 
 // Next.js читает matcher только постоянной строкой; какие адреса он берёт, сверяет `src/csp.test.ts`.
 export const config = {
-  matcher: ['/((?!api/|_next/|demo(?:\\.html)?$|setpass/|[^?]*\\.[A-Za-z0-9]+$).*)'],
+  matcher: ['/((?!api/|_next/|demo(?:\\.html)?$|setpass/|docs/|[^?]*\\.[A-Za-z0-9]+$).*)'],
 };

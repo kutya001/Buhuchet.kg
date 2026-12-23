@@ -186,7 +186,7 @@ describe.skipIf(!databaseAvailable())('Справочники платформы
       kind: 'Праздник',
     });
     const kinds = await inOrg((tx) => listPlatformDictValues(tx, 'calendar', 'kind', t, TODAY));
-    expect(kinds.items.map((x) => x.label)).toContain('Перенос');
+    expect(kinds.items.map((x) => x.label)).toEqual(['Праздник']);
 
     const cats = await inOrg((tx) => listPlatformDictPage(tx, 'cats', query(), t, TODAY));
     const lists = new Set(cats.rows.map((r) => r.values.kind));

@@ -7,6 +7,7 @@ coverage/
 *.md
 # Данные лендинга собирает scripts/landing-data.mjs из spec/ (pnpm landing:data).
 apps/web/src/landing/landing-data.json
+apps/web/src/landing/landing-art.json
 # Демо-версия для buhuchet.kg/demo собирается при сборке сайта (scripts/build-demo.mjs).
 apps/web/public/demo.html
 # Данные «Технической документации» собираются при сборке сайта (scripts/build-techdocs.mjs).

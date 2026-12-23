@@ -6,6 +6,8 @@ document.addEventListener('click',e=>{
   if(b=t.closest('[data-tog]')){const id=b.dataset.tog;S.open.has(id)?S.open.delete(id):S.open.add(id);store.set('tree',[...S.open]);renderSide();return}
   if(t.closest('#org-open')||t.closest('[data-sh=org]')){closeSheet();orgProfileDlg();return}
   if(t.closest('#me-open')||t.closest('[data-sh=me]')){closeSheet();profileDlg();return}
+  if(t.closest('[data-sh=cal]')){pcalOpen();return}
+  if(b=t.closest('[data-sh=theme]')){ckHit('theme');setTheme(effTheme()==='dark'?'light':'dark',b);return}
   if(t.closest('#logout')||t.closest('[data-sh=out]')){closeSheet();logoutDlg();return}
   if(b=t.closest('[data-shmod]')){closeSheet();go(b.dataset.shmod);return}
   if(b=t.closest('.bn')){/* hash link */}

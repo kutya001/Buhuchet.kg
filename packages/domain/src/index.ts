@@ -69,6 +69,8 @@ export * from './l10n/format';
 export * from './l10n/texts';
 export * from './platform-dicts/catalog';
 export * from './platform-dicts/calendar';
+export * from './platform-dicts/calendar-year';
+export * from './platform-dicts/calendar-file';
 export * from './platform-dicts/law';
 export * from './platform-dicts/avg-wage';
 export * from './platform-dicts/admin';

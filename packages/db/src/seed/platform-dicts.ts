@@ -2,6 +2,7 @@ import {
   BIK_KINDS,
   BIK_STATUSES,
   BIZ_SIZES,
+  CALENDAR_NORM_KEYS,
   calendarEntryProblem,
   DECLARATION_FOR,
   calendarKindOf,
@@ -40,6 +41,7 @@ import {
   ownershipForms,
   platformAuditLog,
   productionCalendar,
+  productionCalendarYears,
   reportBases,
   reportTypeBases,
   reportTypeRegimes,
@@ -69,6 +71,7 @@ export const TABLE_SECTIONS = [
   'enRates',
   'holidays',
   'workingSaturdays',
+  'calYears',
   'phoneCodes',
   'messageTemplates',
   'templateNotes',
@@ -516,6 +519,28 @@ const RefSections = z.object({
   taxes: CodedSection,
   holidays: z.record(z.string(), z.string().min(1)),
   workingSaturdays: z.array(z.iso.date()),
+  // Годы производственного календаря (доработки 23.12.2026, П2): приказ, отметки дней и норма времени.
+  calYears: z.array(
+    z.object({
+      y: z.int(),
+      no: z.string(),
+      date: z.union([z.iso.date(), z.literal('')]),
+      rep: z.string(),
+      file: z.string(),
+      note: z.string(),
+      marks: z.record(
+        z.iso.date(),
+        z.strictObject({
+          n: z.string().min(1),
+          s: z.literal(1).optional(),
+          h: z.literal(1).optional(),
+          o: z.literal(1).optional(),
+        }),
+      ),
+      norm: z.record(z.enum(CALENDAR_NORM_KEYS), z.array(z.number()).length(12)).nullable(),
+      avg: z.strictObject({ h40: z.number(), h36: z.number(), h24: z.number() }).nullable(),
+    }),
+  ),
   phoneCodes: z.array(PhoneCodeSchema),
 });
 type RefSections = z.infer<typeof RefSections>;
@@ -534,7 +559,8 @@ export type PlatformDictsReport = Record<
   | 'bikCodes'
   | 'phoneCodes'
   | 'taskCategories'
-  | 'productionCalendar',
+  | 'productionCalendar'
+  | 'productionCalendarYears',
   SeedReport
 >;
 
@@ -928,6 +954,23 @@ export function platformDictRows(refDB: unknown) {
       throw new Error(`refDB.json: ${e.day} — и праздник, и рабочая суббота`);
   }
 
+  const yearRows = ref.calYears.map((y) => {
+    const alien = Object.keys(y.marks).find((d) => Number(d.slice(0, 4)) !== y.y);
+    if (alien) throw new Error(`refDB.json: отметка ${alien} — не ${y.y} года`);
+    return {
+      year: y.y,
+      orderNo: y.no,
+      orderDate: y.date || null,
+      replaces: y.rep,
+      fileName: y.file,
+      note: y.note,
+      marks: y.marks,
+      norm: y.norm,
+      averages: y.avg,
+      loaded: true,
+    };
+  });
+
   return {
     authorities: authorityRows,
     taxRegimes: regimeRows,
@@ -948,6 +991,7 @@ export function platformDictRows(refDB: unknown) {
     phoneCodes: phoneCodeRows,
     taskCategories: categoryRows,
     productionCalendar: calendarRows,
+    productionCalendarYears: yearRows,
   };
 }
 
@@ -1095,6 +1139,28 @@ const kept = <T extends object>(
   key: keyof T,
 ): T[] => rows.filter((r) => !deleted.has(String(r[key])));
 
+/**
+ * Чьи даты календаря ведёт Админка (доработки 23.12.2026, П2): годы, загруженные или поправленные там, и
+ * дни из «Изменить день календаря». Наполнение их не возвращает и не убирает: «Обычный день» вместо
+ * праздника — это удалённая запись, а не пропуск.
+ */
+async function adminCalendarDates(db: Db): Promise<(day: string) => boolean> {
+  const years = new Set(
+    await editedKeys(db, productionCalendarYears.year, productionCalendarYears.updatedBy),
+  );
+  const edited = await db
+    .selectDistinct({ id: platformAuditLog.entityId })
+    .from(platformAuditLog)
+    .where(
+      and(
+        eq(platformAuditLog.entity, 'platform_dict'),
+        sql`${platformAuditLog.entityId} ~ '^calendar:[0-9]{4}-[0-9]{2}-[0-9]{2}$'`,
+      ),
+    );
+  const days = new Set(edited.map((r) => r.id.slice('calendar:'.length)));
+  return (day) => days.has(day) || (day.length > 5 && years.has(day.slice(0, 4)));
+}
+
 /** Справочники для контрагентов и отчётов из refDB.json → свои таблицы. */
 export async function seedPlatformDicts(
   db: Db,
@@ -1119,6 +1185,7 @@ export async function seedPlatformDicts(
         'types',
       ].map((d) => deletedKeys(db, d)),
     );
+  const byAdmin = await adminCalendarDates(db);
   const rows = {
     ...all,
     authorities: kept(all.authorities, organs!, 'code'),
@@ -1128,7 +1195,7 @@ export async function seedPlatformDicts(
     ownershipForms: kept(all.ownershipForms, forms!, 'code'),
     dueChangeReasons: kept(all.dueChangeReasons, reasons!, 'code'),
     banks: kept(all.banks, bankKeys!, 'code'),
-    productionCalendar: kept(all.productionCalendar, days!, 'day'),
+    productionCalendar: kept(all.productionCalendar, days!, 'day').filter((r) => !byAdmin(r.day)),
     reportTypes: kept(all.reportTypes, types!, 'code'),
     reportTypeRegimes: kept(
       kept(all.reportTypeRegimes, regimes!, 'regimeCode'),
@@ -1249,24 +1316,36 @@ export async function seedPlatformDicts(
     rows.productionCalendar,
     update,
   );
+  const calendarYears = await upsertDict(
+    db,
+    productionCalendarYears,
+    productionCalendarYears.year,
+    rows.productionCalendarYears,
+    update,
+  );
   if (update) {
     // Календарь сопоставляется по дате: перенесённая в refDB.json дата (например, предварительная дата
     // айта) не должна остаться праздником. Удаляются только дни из наполнения — не заведённые и не
     // поправленные в Админке.
-    const removed = await db
-      .delete(productionCalendar)
-      .where(
-        and(
-          isNull(productionCalendar.createdBy),
-          isNull(productionCalendar.updatedBy),
-          notInArray(
-            productionCalendar.day,
-            all.productionCalendar.map((r) => r.day),
-          ),
+    const extra = and(
+      isNull(productionCalendar.createdBy),
+      isNull(productionCalendar.updatedBy),
+      notInArray(
+        productionCalendar.day,
+        all.productionCalendar.map((r) => r.day),
+      ),
+    );
+    const stale = (
+      await db.select({ day: productionCalendar.day }).from(productionCalendar).where(extra)
+    ).filter((r) => !byAdmin(r.day));
+    if (stale.length)
+      await db.delete(productionCalendar).where(
+        inArray(
+          productionCalendar.day,
+          stale.map((r) => r.day),
         ),
-      )
-      .returning({ day: productionCalendar.day });
-    calendar.report.removed = removed.length;
+      );
+    calendar.report.removed = stale.length;
     // Загрузка поменяла календарь или правило срока вида — сроки несданных отчётов пересчитываются, как после
     // такой же правки в Админке (очередь `dues_recalcs`, задача `platform-dicts.dues-recalc`; ручные сроки и
     // сданные отчёты не меняются). Прототип v213 — `dueFix` после переноса данных (доработки 20.12.2026,
@@ -1298,5 +1377,6 @@ export async function seedPlatformDicts(
     phoneCodes: phone.report,
     taskCategories: category.report,
     productionCalendar: calendar.report,
+    productionCalendarYears: calendarYears.report,
   };
 }

@@ -9,7 +9,8 @@ const featName=k=>(FEATURES.find(f=>f[0]===k)||[])[1]||k;
 const obNew=()=>!!ORG.onboard;
 const obQuiz=()=>obNew()&&can('org')&&!ORG.onboard.done&&!ORG.onboard.later;
 // При входе: владельцу новой организации — приветствие с опросником вместо «Что нового»; сотрудникам новой организации — приветствие при самом первом входе
-function firstLogin(how){if(navigator.webdriver&&!store.get('wntest',false))return;if(isAdmin())return whatsNew(how);
+function firstLogin(how){if(navigator.webdriver&&!store.get('wntest',false))return;// Гость демо-организации (доработки 22.12.2026, П9) видит саму программу, а не «Что нового»
+  if(DEMO.on)return;if(isAdmin())return whatsNew(how);
   let seen=null;if(how==='open')try{seen=sessionStorage.getItem(BU_P+'wn.'+S.me)}catch(e){}
   const first=!store.get('kbw.'+S.me,false);
   if(!seen&&obNew()&&(obQuiz()||first)){try{sessionStorage.setItem(BU_P+'wn.'+S.me,'1')}catch(e){}store.set('kbw.'+S.me,true);setTimeout(()=>welcomeOpen({}),350);return}

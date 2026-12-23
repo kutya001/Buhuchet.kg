@@ -58,6 +58,8 @@ function sapCloseDlg(a,re){let pick=a.kind==='cp'?'answered':'';const opts=a.kin
     mount(el){$('#sc-ok',el).onclick=()=>{const r=$('input[name="sc-r"]:checked',el);if(!setErr(el,'sc-r',r?'':'Выберите итог'))return;a.st='done';a.res=r.value;a.doneAt=nowStamp();if(!a.resp)a.resp=S.me;
       if(a.res==='spam'&&a.phone&&ORG.site){const sp=ORG.site.spam||(ORG.site.spam=[]);if(!sp.includes(a.phone.digits))sp.push(a.phone.digits)}
       sapH(a,`Закрыто: ${SAP_RES[a.res]}`);m.close();toast('Обращение закрыто','check');refreshAll();re&&re()}}})})}
+// Повтор с того же телефона подписан иначе: контакты первого обращения не меняются, другие видны строкой (О-216)
+const sapDiff=(a,x)=>{const n=[x.name&&x.name!==a.name?x.name:'',x.firm&&x.firm!==a.firm?x.firm:'',x.tg&&x.tg!==a.tg?x.tg:''].filter(Boolean);return n.length?`<div class="hint">Подписано иначе: ${esc(n.join(', '))}</div>`:''};
 // Карточка обращения: контакты с кнопками «Позвонить», «WhatsApp» (с приветствием), «Telegram»; текст как обычный текст; заметка «Что ответили»; история
 function siteApOpen(a){if(!sapVis(a)){toast('Нет доступа к этому обращению','lock',true);return}
   openModal({size:'mid',render:m=>{const c=a.kind==='cp'?CPM[a.cp]:null,nc=a.cpNew&&CPM[a.cpNew],ph=a.phone&&a.phone.digits?a.phone:null,tg=siteTgName(a.tg),own=sapOwner();
@@ -71,7 +73,7 @@ function siteApOpen(a){if(!sapVis(a)){toast('Нет доступа к этому
       <div class="row sap-cbtn">${ph?`<a class="btn sm" href="tel:+${ph.digits}">${ic('phone','sm')}Позвонить</a><a class="btn sm" href="${waLink(ph,a.kind==='cp'?'':hello)}" target="_blank" rel="noopener noreferrer">${ic('chat','sm')}WhatsApp</a>`:''}${tg?`<a class="btn sm" href="https://t.me/${tg}" target="_blank" rel="noopener noreferrer">${ic('tg','sm')}Telegram</a>`:''}</div>
       ${a.need&&a.need.length?`<h4>Что нужно</h4><div class="row" style="gap:6px;flex-wrap:wrap">${a.need.map(n=>`<span class="pill sm">${esc(n)}</span>`).join('')}</div>`:''}
       ${a.kind!=='cp'&&a.text?`<h4>${a.kind==='q'?'Вопрос':'Комментарий'}</h4><div class="sap-txt">${esc(a.text)}</div>`:''}
-      ${(a.more||[]).map(x=>`<h4>Ещё ${x.kind==='q'?'вопрос':'заявка'} · ${fmtDT(x.at)}</h4><div class="sap-txt">${esc(x.text||'(без текста)')}</div>${x.need&&x.need.length?`<div class="hint">Что нужно: ${esc(x.need.join(', '))}</div>`:''}`).join('')}
+      ${(a.more||[]).map(x=>`<h4>Ещё ${x.kind==='q'?'вопрос':'заявка'} · ${fmtDT(x.at)}</h4><div class="sap-txt">${esc(x.text||'(без текста)')}</div>${sapDiff(a,x)}${x.need&&x.need.length?`<div class="hint">Что нужно: ${esc(x.need.join(', '))}</div>`:''}`).join('')}
       ${msgs}
       <div class="fld full"><label for="sap-note">Что ответили</label><textarea class="inp" id="sap-note" rows="2" maxlength="1000" placeholder="Заметка для коллег: о чём договорились">${esc(a.note||'')}</textarea></div>
       <details class="sap-hist"><summary>История</summary>${a.hist.slice().reverse().map(h=>`<div><span class="tnum hint">${fmtDT(h.at)}</span> ${esc(h.what)}${h.who&&!['guest','client'].includes(h.who)?` <span class="hint">· ${esc(empName(h.who))}</span>`:''}</div>`).join('')}</details></div>`,

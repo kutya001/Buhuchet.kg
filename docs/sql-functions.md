@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 253; с повышенными правами (SECURITY DEFINER): 227, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 108 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 152 (их проверяют тесты методов API, которые функцию используют).
+Функций: 260; с повышенными правами (SECURITY DEFINER): 234, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 111 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 157 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -32,6 +32,8 @@
 | `app.admin_end_platform_admin_sessions` | admin | 0192_admin_platform_audit_s2 | definer | да | нет |
 | `app.admin_find_user` | admin | 0011_telegram_functions | definer | да | нет |
 | `app.admin_lead_delete` | admin | 0089_platform_leads_functions | definer | да | нет |
+| `app.admin_lead_docs_asked` | admin | 0209_version_215 | definer | да | нет |
+| `app.admin_lead_docs_link` | admin | 0209_version_215 | definer | да | нет |
 | `app.admin_lead_note` | admin | 0089_platform_leads_functions | definer | да | нет |
 | `app.admin_lead_recipients` | admin | 0092_lead_notify | definer | да | нет |
 | `app.admin_lead_status` | admin | 0089_platform_leads_functions | definer | да | нет |
@@ -64,19 +66,22 @@
 | `app.platform_alert` | admin | 0097_platform_alert_function | definer | нет | нет |
 | `app.platform_alert_throttled` | admin | 0100_login_lock_stats_function | definer | нет | нет |
 | `app.platform_notice` | admin | 0170_stream_t_notice_functions | definer | нет | нет |
-| `app.lead_docs_keep` | admin: заявки | 0150_lead_docs_flow | invoker | — | нет |
+| `app.lead_docs_attach` | admin: заявки | 0209_version_215 | definer | нет | нет |
+| `app.lead_docs_keep` | admin: заявки | 0209_version_215 | invoker | — | нет |
+| `app.lead_docs_key` | admin: заявки | 0209_version_215 | definer | нет | нет |
+| `app.lead_docs_open` | admin: заявки | 0209_version_215 | definer | нет | нет |
 | `app.lead_docs_ready` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
 | `app.lead_docs_to_org` | admin: заявки | 0150_lead_docs_flow | definer | да | нет |
 | `app.lead_flood_take` | admin: заявки | 0193_page_inn_lead_limits | definer | нет — заявка с лендинга без входа: общий предел на все адреса | `scripts/sql-functions.test.mjs` |
-| `app.lead_notify` | admin: заявки | 0139_telegram_lead_bot | definer | нет | `packages/db/src/leads/leads.test.ts` |
+| `app.lead_notify` | admin: заявки | 0209_version_215 | definer | нет | `packages/db/src/leads/leads.test.ts` |
 | `app.lead_owner_tg_link` | admin: заявки | 0149_lead_telegram_functions | definer | да | нет |
-| `app.lead_purge_done` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
+| `app.lead_purge_done` | admin: заявки | 0209_version_215 | definer | нет | нет |
 | `app.lead_purge_due` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
-| `app.lead_submit` | admin: заявки | 0139_telegram_lead_bot | definer | нет | нет |
-| `app.lead_submit_docs` | admin: заявки | 0204_pkg_1912_stage1 | definer | нет | нет |
-| `app.lead_tg_issue` | admin: заявки | 0149_lead_telegram_functions | definer | нет | нет |
-| `app.lead_tg_refusal_take` | admin: заявки | 0149_lead_telegram_functions | definer | да | нет |
-| `app.lead_tg_start` | admin: заявки | 0149_lead_telegram_functions | definer | нет | нет |
+| `app.lead_submit` | admin: заявки | 0209_version_215 | definer | нет | нет |
+| `app.lead_submit_docs` | admin: заявки | 0209_version_215 | definer | нет | нет |
+| `app.lead_tg_issue` | admin: заявки | 0209_version_215 | definer | нет | нет |
+| `app.lead_tg_refusal_take` | admin: заявки | 0209_version_215 | definer | да | нет |
+| `app.lead_tg_start` | admin: заявки | 0209_version_215 | definer | нет | нет |
 | `app.lead_upload_discard` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
 | `app.lead_upload_docs` | admin: заявки | 0204_pkg_1912_stage1 | definer | нет | нет |
 | `app.lead_upload_drop` | admin: заявки | 0150_lead_docs_flow | definer | нет | нет |
@@ -185,6 +190,8 @@
 | `app.admin_calendar_delete` | platform-dicts | 0051_admin_platform_dicts_more | definer | да | `packages/db/src/admin/admin-calendar.test.ts` |
 | `app.admin_calendar_insert` | platform-dicts | 0051_admin_platform_dicts_more | definer | да | `packages/db/src/admin/admin-calendar.test.ts` |
 | `app.admin_calendar_update` | platform-dicts | 0068_admin_gked | definer | да | `packages/db/src/admin/admin-gked.test.ts` |
+| `app.admin_calendar_year_delete` | platform-dicts | 0209_version_215 | definer | да | `packages/db/src/admin/admin-calendar.test.ts` |
+| `app.admin_calendar_year_save` | platform-dicts | 0209_version_215 | definer | да | `packages/db/src/admin/admin-calendar.test.ts` |
 | `app.admin_dict_delete` | platform-dicts | 0043_admin_platform_dicts | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts`, `packages/db/src/tasks/tasks.test.ts` |
 | `app.admin_dict_insert` | platform-dicts | 0203_pkg_1912_base | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts`, `packages/db/src/package-1912.test.ts` |
 | `app.admin_dict_move` | platform-dicts | 0043_admin_platform_dicts | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts` |

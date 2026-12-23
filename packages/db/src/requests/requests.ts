@@ -403,6 +403,8 @@ export async function requestSimilarNames(
     }
     case 'dm':
       return names(await tx.select({ name: dmTemplates.name }).from(dmTemplates));
+    // У неточности в календаре похожих значений нет: это правка дня, а не новое значение.
+    case 'cal':
     case 'other':
       return [];
   }
@@ -1148,7 +1150,7 @@ export async function adminNoteRequest(tx: Tx, row: RequestCardRow, text: string
 /**
  * «Решён», «Добавлено», «Отклонить» (прототип `reqClose`): ответ — сообщением ленты (по желанию, у
  * «Отклонить» — причина обязательна, её проверяет вызывающий), смена статуса с причиной у отказа, «Ведёт» —
- * вошедший, если никто; «Запись» — у «Добавлено» из окна справочника.
+ * вошедший, если никто; «Запись» — у «Добавлено» из окна справочника и у «Решён» из окна «Изменить день» календаря.
  */
 export async function adminCloseRequest(
   tx: Tx,
@@ -1172,8 +1174,8 @@ export async function adminCloseRequest(
       answer: input.text.slice(0, 2000),
       decidedBy: sql`app.current_user_id()`,
       decidedAt: sql`now()`,
-      // «Запись» прежнего «Добавлено» остаётся, новую ставит только «Добавлено» (прототип `reqClose`).
-      addedLink: input.to === 'added' && input.link ? input.link : sql`${r.addedLink}`,
+      // «Запись» прежнего «Добавлено» остаётся, новую ставит закрытие из окна справочника (прототип `reqClose`).
+      addedLink: input.to !== 'rejected' && input.link ? input.link : sql`${r.addedLink}`,
       leadAdmin: sql`coalesce(${r.leadAdmin}, app.current_user_id())`,
       readAdmin: sql`greatest(${r.readAdmin}, ${n})` as never,
       lastAt: sql`now()`,

@@ -1,15 +1,12 @@
-import { landingDicts, siteInfo } from '@buhuchet/api/web';
-import { bishkekDate } from '@buhuchet/domain';
+import { siteInfo } from '@buhuchet/api/web';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { SESSION_COOKIES } from '../src/auth/return-to';
-import { Landing } from '../src/landing/landing';
-import { demoScreens, LANDING_VERSION } from '../src/landing/landing-data';
-import { PageTexts } from '../src/l10n/page-texts-server';
+import { LandingScreen } from '../src/landing/landing-server';
 import { getT } from '../src/l10n/server';
 import { canEnter } from '../src/shell/modules';
-import { loadMe, requestNow } from '../src/shell/server';
+import { loadMe } from '../src/shell/server';
 
 /** Картинка превью ссылки в мессенджерах (ТЗ «Лендинг» → «Техника»: 1 200 × 630 px). */
 const OG_IMAGE = { url: '/og.jpg', width: 1200, height: 630 };
@@ -22,14 +19,14 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(baseUrl),
     title: t('land.title'),
-    description: t('land.hero.sub'),
+    description: t('land.p1.d'),
     robots: { index, follow: index },
     openGraph: {
       type: 'website',
       locale: 'ru_RU',
       siteName: 'Buhuchet.kg',
       title: t('land.title'),
-      description: t('land.hero.sub'),
+      description: t('land.p1.d'),
       url: '/',
       images: [OG_IMAGE],
     },
@@ -40,8 +37,7 @@ export async function generateMetadata(): Promise<Metadata> {
 /**
  * buhuchet.kg/ (задача #165, ТЗ «Лендинг» → «Кто что видит по адресу»): вошедший сразу попадает на свою
  * рабочую страницу (Главная организации, у администратора платформы — Админка); кто вошёл с временным
- * паролем — на смену пароля; гость видит лендинг. Цифры полосы, коды стран формы и видео лендинга — из
- * действующих справочников платформы, как в прототипе; картинки — экраны демо-организации, собранные из spec/.
+ * паролем — на смену пароля; гость видит лендинг.
  */
 export default async function HomePage() {
   const store = await cookies();
@@ -50,19 +46,5 @@ export default async function HomePage() {
     if (me?.user.mustChangePassword) redirect('/login');
     if (canEnter(me)) redirect('/app');
   }
-  const today = bishkekDate(new Date(requestNow()));
-  const { numbers, codes, videos } = await landingDicts();
-  return (
-    <PageTexts page="landing">
-      <Landing
-        screens={demoScreens(today)}
-        numbers={numbers}
-        codes={codes}
-        videos={videos}
-        today={today}
-        stand={siteInfo().env === 'staging'}
-        version={LANDING_VERSION}
-      />
-    </PageTexts>
-  );
+  return <LandingScreen />;
 }

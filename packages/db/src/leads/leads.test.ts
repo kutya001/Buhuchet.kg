@@ -255,7 +255,7 @@ describe.skipIf(!databaseAvailable())('заявки с лендинга', () => 
         })),
       ]),
     );
-    // В сообщении о повторе — фирма, имя, «клиентов» и статус сохранённой заявки, а не второй формы.
+    // В сообщении о повторе — фирма, имя и статус сохранённой заявки; «клиентов» повтор обновляет (прототип v215).
     await db.admin.db.delete(telegramOutbox);
     const marked = await submitLead(
       db.app.db,
@@ -274,7 +274,7 @@ describe.skipIf(!databaseAvailable())('заявки с лендинга', () => 
     );
     expect(marked.outcome).toBe('repeat');
     expect(await db.admin.db.select({ text: telegramOutbox.text }).from(telegramOutbox)).toEqual([
-      { text: '🔁 ОсОО «Учёт Плюс», Айгуль Садыкова, 21–50, new' },
+      { text: '🔁 ОсОО «Учёт Плюс», Айгуль Садыкова, 1–20, new' },
     ]);
     // Без текста повтора — сообщения о повторе нет.
     const silent = await submitLead(

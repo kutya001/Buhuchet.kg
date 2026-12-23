@@ -14,6 +14,7 @@ import {
 
 const dicts = (regimes: number): LandingDicts => ({
   numbers: { reportTypes: 120, regimes },
+  prices: { seat: 10_000, step: 10, first: 50, plans: [] },
   codes: [
     { cc: 'KG', flag: '🇰🇬', name: 'Кыргызстан', code: '996', mask: 'XXX XXX XXX', active: true },
   ],
@@ -43,13 +44,16 @@ describe('справочники лендинга (задача #165)', () => {
   });
 
   it.skipIf(!databaseAvailable())(
-    'числа и коды стран — из справочников платформы, роль приложения читает их без входа',
+    'числа, цены и коды стран — из справочников платформы, роль приложения читает их без входа',
     async () => {
       const t = await createTestDatabase();
       try {
         await seedPlatformDictionaries(t.admin.db);
         await seedPhoneCodes(t.admin.db);
-        const { numbers, codes } = await readLandingDicts(t.app.db);
+        const { numbers, prices, codes } = await readLandingDicts(t.app.db);
+        // Цены — действующие «Цены и реквизиты»: 100 сом за клиента, пакеты по 10, первый месяц −50 %.
+        expect(prices).toMatchObject({ seat: 10_000, step: 10, first: 50 });
+        expect(prices.plans.map((x) => [x.months, x.discount])).toContainEqual([12, 20]);
         expect(numbers.reportTypes).toBeGreaterThan(100);
         expect(numbers.regimes).toBeGreaterThan(5);
         expect(codes[0]).toMatchObject({ cc: 'KG', code: '996', active: true });

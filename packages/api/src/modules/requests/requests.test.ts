@@ -404,6 +404,25 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     expect(closed.addedLink).toEqual({ dict: 'Органы', code: 'gosstrakh', name: 'Госстрах' });
   });
 
+  it('«Неточность в календаре»: «Исправить день» закрывает запрос «Решён» с «Записью»; «Добавлено» и «Отклонить» с «Записью» — отказ', async () => {
+    const link = { dict: 'Производственный календарь', code: '2026-06-02', name: '02.06.2026' };
+    const { id } = await create('acc-a', {
+      kind: 'dict',
+      formId: 'cal',
+      form: { day: '2026-06-02', now: 'Рабочий день', name: 'Это выходной' },
+    });
+    const close = (body: unknown) =>
+      post('platform-admin', `/api/admin/requests/${id}/close`, body);
+    expect((await close({ to: 'added', link })).status).toBe(409);
+    expect((await close({ to: 'rejected', text: 'Нет', link })).status).toBe(400);
+    const res = await close({ to: 'solved', text: 'Календарь исправлен', link });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const card = RequestCard.parse(await (await get('acc-a', `/api/requests/${id}`)).json());
+    expect(card.status).toBe('solved');
+    expect(card.addedLink).toEqual(link);
+    expect(card.feed.some((x) => x.text === 'Календарь исправлен')).toBe(true);
+  });
+
   it('Админка: списки всех организаций, счётчики, Excel, колокольчик; не администратору — 403 везде', async () => {
     // Запросы организации Б отправлены в тесте предела выше.
     const { id } = MyRequestList.parse(await (await get('acc-b', '/api/requests')).json())

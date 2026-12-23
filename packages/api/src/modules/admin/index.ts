@@ -40,6 +40,10 @@ import {
   exportLeadsRoute,
   leadCardHandler,
   leadCardRoute,
+  leadDocsAskHandler,
+  leadDocsAskRoute,
+  leadDocsLinkHandler,
+  leadDocsLinkRoute,
   leadNoteHandler,
   leadNoteRoute,
   leadStatusHandler,
@@ -327,6 +331,8 @@ export function adminModule(deps: ApiDeps) {
       .openapi(leadCardRoute, leadCardHandler(deps))
       .openapi(leadStatusRoute, leadStatusHandler(deps))
       .openapi(leadNoteRoute, leadNoteHandler(deps))
+      .openapi(leadDocsLinkRoute, leadDocsLinkHandler(deps))
+      .openapi(leadDocsAskRoute, leadDocsAskHandler(deps))
       .openapi(deleteLeadRoute, deleteLeadHandler(deps))
       .openapi(approveLeadRoute, approveLeadHandler(deps))
       .openapi(leadDocLinkRoute, leadDocLinkHandler(deps))

@@ -3,6 +3,7 @@
 /* ═════════════ Справочники (организация) ═════════════ */
 
 function renderDicts(body,tab,fresh){
+  if(tab==='cal')return renderProdCal(body,fresh);
   if(tab==='types'){body.innerHTML=(Object.values(ORG.types).some(t=>t.on)?'':`<div class="note fe-note">${ic('book')}<span class="grow"><b>Подключённых видов отчётов пока нет.</b> Выберите из каталога платформы те, что сдают ваши контрагенты: по ним будут создаваться отчёты и напоминания.</span>${can('dicts')?`<button class="btn cta sm" id="dt-first">${ic('plus','sm')}Подключить из каталога</button>`:''}</div>`)+`<div class="note">${ic('info')}<span>Каталог видов отчётов один на всю платформу и его ведёт администратор. Организация подключает нужные виды и задаёт дни напоминаний. В день срока напоминание приходит всегда.</span></div><div id="dg"></div>`;
     grid($('#dg',body),{id:'dict-types',cols:[
       {key:'on',label:'Подключён',type:'enum',w:110,val:t=>ORG.types[t.id]&&ORG.types[t.id].on?'Да':'Нет',html:t=>`<input type="checkbox" class="sw" data-con="${t.id}" ${ORG.types[t.id]&&ORG.types[t.id].on?'checked':''} ${can('dicts')?'':'disabled'} aria-label="Подключить ${esc(t.name)}">`},

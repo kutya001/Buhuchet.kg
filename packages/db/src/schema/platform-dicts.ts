@@ -20,6 +20,10 @@ import {
   STATUS_TONES,
   type AuthorityContact,
   type BenefitSuggest,
+  type CalendarAverages,
+  type CalendarMark,
+  type CalendarNorm,
+  type CalendarState,
   type EnRatePeriod,
   type GkedRule,
   type RateAddition,
@@ -461,6 +465,42 @@ export const productionCalendar = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * Сведения о годе производственного календаря (доработки 23.12.2026, П2; прототип v215 `refDB.calYears`):
+ * приказ Министерства труда, отметки дней (сокращённые, праздничные рабочие, выходные по решению) и норма
+ * рабочего времени. На сроки отчётов не влияет: они считаются по `production_calendar`.
+ */
+export const productionCalendarYears = pgTable(
+  'production_calendar_years',
+  {
+    year: integer('year').primaryKey(),
+    orderNo: text('order_no').notNull().default(''),
+    orderDate: date('order_date', { mode: 'string' }),
+    replaces: text('replaces').notNull().default(''),
+    fileName: text('file_name').notNull().default(''),
+    note: text('note').notNull().default(''),
+    marks: jsonb('marks').$type<Record<string, CalendarMark>>().notNull().default({}),
+    norm: jsonb('norm').$type<CalendarNorm>(),
+    averages: jsonb('averages').$type<CalendarAverages>(),
+    /** Год загружен файлом приказа; `false` — только отметки, поставленные вручную. */
+    loaded: boolean('loaded').notNull().default(false),
+    ...auditColumns(),
+    version: recordVersion(),
+  },
+  (t) => [
+    check('production_calendar_years_year_check', sql`${t.year} between 2000 and 2100`),
+    check(
+      'production_calendar_years_text_check',
+      sql`char_length(${t.orderNo}) <= 20 and char_length(${t.replaces}) <= 200 and char_length(${t.fileName}) <= 200 and char_length(${t.note}) <= 1000`,
+    ),
+    check(
+      'production_calendar_years_data_check',
+      sql`jsonb_typeof(${t.marks}) = 'object' and octet_length(${t.marks}::text) <= 200000 and (${t.norm} is null or (jsonb_typeof(${t.norm}) = 'object' and octet_length(${t.norm}::text) <= 10000)) and (${t.averages} is null or (jsonb_typeof(${t.averages}) = 'object' and octet_length(${t.averages}::text) <= 1000))`,
+    ),
+    platformReadOnly('production_calendar_years_read'),
+  ],
+).enableRLS();
+
 /*
  * Формы собственности, ставки единого налога и причины изменения срока (задача 2.01): прежде лежали
  * копиями разделов refDB.json в `platform_reference`, теперь — свои таблицы с тем же устройством.
@@ -740,6 +780,12 @@ export interface DictLoadBefore extends DictLoadState {
   after: DictLoadState;
 }
 
+/** Производственный календарь до и после загрузки. */
+export interface DictLoadSnapshot {
+  before: CalendarState;
+  after: CalendarState;
+}
+
 /**
  * «Загрузки» (задача 2.37; ТЗ «Каждая загрузка — отдельная запись в истории (кто, когда, сколько строк);
  * последнюю загрузку можно откатить»; прототип admin/platform-dicts-io.js: PD_LOADS, renderLoads,
@@ -763,6 +809,11 @@ export const dictLoads = pgTable(
     before: jsonb('before').$type<DictLoadBefore[]>().notNull(),
     /** Добавленные значения. */
     addedValues: jsonb('added_values').$type<DictLoadAdded[]>().notNull(),
+    /**
+     * Календарь целиком до и после загрузки (доработки 23.12.2026, П2): откат возвращает `before`, если
+     * нынешний календарь — `after`. Пусто — другие справочники и загрузки до этой версии.
+     */
+    snapshot: jsonb('snapshot').$type<DictLoadSnapshot>(),
     createdBy: uuid('created_by')
       .notNull()
       .default(sql`app.current_user_id()`)

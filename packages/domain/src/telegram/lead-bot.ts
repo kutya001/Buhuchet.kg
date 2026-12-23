@@ -62,6 +62,8 @@ export interface LeadBotInput {
   statusName: string;
   /** Повторная заявка с того же телефона за сутки. */
   repeat: boolean;
+  /** Сколько документов приложено вторым шагом — строка «Документы»; без них — null. */
+  docs?: number | null;
   /** Заявка с тестового стенда. */
   stand: boolean;
   /** Адрес вкладки «Заявки»; кнопка «Открыть в Админке» — только у сайта по https. */
@@ -77,6 +79,7 @@ export interface LeadBotInput {
     size: string;
     contact: string;
     status: string;
+    docs: string;
   };
 }
 
@@ -103,9 +106,11 @@ export function leadBotMessage(o: LeadBotInput): BotMessage {
     tables: [
       {
         rows: [
-          [o.texts.firm, cell(o.firm)],
+          // У короткой заявки фирмы ещё нет — строки «Фирма» тоже (доработки 23.12.2026, П1).
+          ...(o.firm ? [[o.texts.firm, cell(o.firm)]] : []),
           [o.texts.size, cell(o.size) || '—'],
           [o.texts.contact, cell(`${o.name}, ${o.phone}`)],
+          ...(o.docs ? [[o.texts.docs, String(o.docs)]] : []),
           ...(o.repeat ? [[o.texts.status, o.statusName]] : []),
         ],
       },

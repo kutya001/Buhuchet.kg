@@ -1,6 +1,6 @@
 'use client';
 
-import { ADMIN_REQUEST_TAB_CODES, type AdminRequestTabCode } from '@buhuchet/domain';
+import { ADMIN_REQUEST_TAB_CODES, requestAdds, type AdminRequestTabCode } from '@buhuchet/domain';
 import { AdminRequestCard, type AdminRequestRow } from '@buhuchet/shared';
 import { DataGrid, EmptyState, useToast, type ActionEntry } from '@buhuchet/ui';
 import { useQueryClient } from '@tanstack/react-query';
@@ -109,9 +109,9 @@ export function AdminRequestsScreen({ tab: tab0 }: { tab: string }) {
         ? [
             {
               id: 'done',
-              label: t(r.kind === 'dict' ? 'rq.card.added' : 'rq.card.solve'),
+              label: t(requestAdds(r.kind, r.formId) ? 'rq.card.added' : 'rq.card.solve'),
               icon: 'check' as const,
-              run: () => void closeAs(r, r.kind === 'dict' ? 'added' : 'solved'),
+              run: () => void closeAs(r, requestAdds(r.kind, r.formId) ? 'added' : 'solved'),
             },
             {
               id: 'reject',

@@ -32,6 +32,13 @@ import {
  * `cal.<место>`, прототип `calSave`).
  */
 const remembered = new Map<CalPlace, CalState>();
+/** День, на котором календарь места откроется в следующий раз (`openCalendarDay`). */
+const jumps = new Map<CalPlace, IsoDate>();
+
+/** Открыть календарь места на дне со срезом этого дня (прототип `pcalDayBind`, `data-pcgo`). */
+export function openCalendarDay(place: CalPlace, day: IsoDate): void {
+  jumps.set(place, day);
+}
 
 /**
  * Календарь места (прототип `calState`, `calRender`): состояние, события периода с сервера,
@@ -49,13 +56,17 @@ export function useCalendar(place: CalPlace, today: IsoDate) {
   const view = useViewSettings(calViewKey(place));
   const phone = useMediaQuery(PHONE_QUERY);
   const [local, setLocal] = useState<CalState | null>(() => remembered.get(place) ?? null);
-  const st = local ?? (view.ready ? calStateOf(place, view.settings.cal, today) : null);
+  const [jump, setJump] = useState<IsoDate | null>(() => jumps.get(place) ?? null);
+  useEffect(() => void jumps.delete(place), [place]);
+  const base = local ?? (view.ready ? calStateOf(place, view.settings.cal, today) : null);
+  const st = base && jump ? { ...base, anchor: jump, sel: { from: jump, to: jump } } : base;
 
   const update = (fn: (s: CalState) => CalState) => {
     if (!st) return;
     const next = fn(st);
     remembered.set(place, next);
     setLocal(next);
+    setJump(null);
     const saved = calSavedOf(next);
     if (JSON.stringify(saved) !== JSON.stringify(calSavedOf(st)))
       view.save({ ...view.settings, cal: saved });

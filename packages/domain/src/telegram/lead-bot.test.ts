@@ -35,6 +35,7 @@ const input = (over: Partial<LeadBotInput> = {}): LeadBotInput => ({
     size: 'Контрагентов',
     contact: 'Контакт',
     status: 'Статус',
+    docs: 'Документы',
   },
   ...over,
 });
@@ -63,6 +64,11 @@ describe('сообщение о заявке с сайта', () => {
       ],
     });
     expect(botMessageProblem(m)).toBeNull();
+    // Короткая заявка (прототип v215): фирмы ещё нет — нет и строки; приложили документы — строка «Документы».
+    const rows = (over: Parameters<typeof input>[0]) =>
+      (leadBotMessage(input(over)).tables?.[0]?.rows ?? []).map((r) => r[0]);
+    expect(rows({ firm: '' })).toEqual(['Контрагентов', 'Контакт']);
+    expect(rows({ docs: 2 })).toEqual(['Фирма', 'Контрагентов', 'Контакт', 'Документы']);
     // Простой текст — прежнее сообщение одной строкой; кнопки остаются в обоих видах.
     expect(botPlainText(m)).toBe('📩 Новая заявка с сайта: ОсОО «Учёт Плюс»');
     expect(findBotButton(m, LEAD_BOT_ACTIONS.work, ID)).toBeTruthy();

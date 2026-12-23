@@ -16,6 +16,8 @@ export interface RequestFormPre {
   formId?: RequestDictForm;
   /** У «Другое» — название справочника. */
   dict?: string;
+  /** Значения полей формы справочника: день и «Как показано сейчас» у неточности в календаре. */
+  values?: Readonly<Record<string, string>>;
   typo?: string;
   what?: string;
   where?: RequestWhereSchema | null;

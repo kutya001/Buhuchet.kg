@@ -11,7 +11,15 @@ import {
   uniqueChat,
   uniqueLogin,
 } from './helpers';
-import { IP_CERT, IP_CERT_INN, leadDocsDraft, leadDocsFields } from './lead-docs';
+import {
+  IP_CERT,
+  IP_CERT_INN,
+  leadDocsDraft,
+  leadDocsFields,
+  openLanding,
+  openLeadWindow,
+  openRegister,
+} from './lead-docs';
 
 const CRON_SECRET = process.env.CRON_SECRET ?? 'local-cron-secret-change-me';
 /** Сообщение администраторам платформы уходит из очереди задачей «telegram.send» раз в минуту. */
@@ -38,8 +46,7 @@ const uniquePhone = () =>
   `7${String(Date.now()).slice(-5)}${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`;
 
 /**
- * Заявка гостя через методы лендинга (как форма «Оставить заявку»): ИП со свидетельством ГНС
- * (прототип v114 — документы обязательны), ИНН — свой на каждую заявку.
+ * Заявка гостя через методы лендинга (как «Зарегистрироваться»): ИП со свидетельством ГНС, ИНН — свой на каждую заявку.
  */
 async function sendLead(
   api: APIRequestContext,
@@ -48,7 +55,7 @@ async function sendLead(
 ) {
   const from = lead.from ?? address();
   const draft = await leadDocsDraft(api, origin, from);
-  return api.post('/api/leads', {
+  return api.post('/api/leads/register', {
     headers: { origin, 'x-forwarded-for': from },
     data: {
       ...leadDocsFields(draft, uniqueInn()),
@@ -75,7 +82,7 @@ async function leadRow(page: Page, isMobile: boolean, firm: string) {
 }
 
 test.describe('Этап 3: заявки с сайта в Админке (задача #165)', () => {
-  test('(доработки 14.11.2026, блок 1) гость выбрал «ИП» и приложил свидетельство ГНС: название, ИНН и адрес подставлены с отметкой «из документов»; поправил адрес и отправил — «Заявка отправлена»; в Админке у заявки «ИП», документ и «не подключён», в окне — «Данные из документов» с файлом и «Открыть», «Одобрить» неактивна: «Заявитель ещё не подключил Telegram»; администратору — сообщение в Telegram', async ({
+  test('(доработки 14.11.2026, блок 1) гость выбрал «ИП» и приложил свидетельство ГНС: название, ИНН и адрес подставлены с отметкой «из документов»; поправил адрес и отправил — «Документы получены»; в Админке у заявки «ИП», документ и «не подключён», в окне — «Данные из документов» с файлом и «Открыть», «Одобрить» неактивна: «Заявитель ещё не подключил Telegram»; администратору — сообщение в Telegram', async ({
     page,
     browser,
     baseURL,
@@ -94,11 +101,8 @@ test.describe('Этап 3: заявки с сайта в Админке (зад�
     const guest = await browser.newContext();
     const landing = await guest.newPage();
     await landing.setExtraHTTPHeaders({ 'x-forwarded-for': address() });
-    await landing.goto('/#lead');
-    const form = landing.locator('#lp-lead form');
-    // «Форма организации» — первое поле (прототип v114): курсор на «ОсОО».
+    const { form, sent } = await openRegister(landing);
     const forms = form.getByRole('group', { name: 'Форма организации' });
-    await expect(forms.getByRole('button', { name: 'ОсОО' })).toBeFocused();
     await forms.getByRole('button', { name: 'ИП' }).click();
     await expect(form.getByLabel('Выписка')).toHaveCount(0);
     await form.getByLabel('Свидетельство ГНС').setInputFiles(IP_CERT);
@@ -127,11 +131,7 @@ test.describe('Этап 3: заявки с сайта в Админке (зад�
     await expect(form.getByText('Нужно согласие на обработку персональных данных')).toBeVisible();
     await form.getByLabel(/Согласен на/).check();
     await form.getByRole('button', { name: 'Отправить заявку' }).click();
-    // Без бота заявителя (поток Т) — «Спасибо! Заявка отправлена…», с ботом — «Заявка отправлена.
-    // Подключите Telegram…»: общее у обоих — «Заявка отправлена».
-    await expect(landing.locator('#lp-lead').getByRole('status')).toContainText(
-      'Заявка отправлена',
-    );
+    await expect(sent).toContainText('Документы получены');
     await guest.close();
 
     // Сообщение администраторам платформы с привязанным Telegram (шаблон «новая заявка с сайта»):
@@ -198,6 +198,108 @@ test.describe('Этап 3: заявки с сайта в Админке (зад�
     await expect(more.getByRole('menuitem', { name: /Одобрить/ })).toBeDisabled();
     await expect(more.getByRole('menuitem', { name: 'Создать организацию' })).toHaveCount(0);
     await page.keyboard.press('Escape');
+  });
+
+  test('(доработки 22.12.2026, П6) заявка в два шага: гость оставил имя и телефон; администратор «Запросить документы» — ссылка на 30 дней; по ней «Документы фирмы» с именем и телефоном, после отправки у заявки документы; второй раз ссылка не действует', async ({
+    page,
+    browser,
+    baseURL,
+    isMobile,
+  }) => {
+    // Две страницы, разбор PDF и Админка — дольше обычного теста (№ 9).
+    test.slow();
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    const name = `Айгуль ${uniqueLogin('Шаги')}`;
+    const from = address();
+    const lead = await page.request.post('/api/leads', {
+      headers: { origin, 'x-forwarded-for': from },
+      data: {
+        name,
+        phone: `+996${uniquePhone()}`,
+        size: '21–50',
+        consent: true,
+        website: '',
+      },
+    });
+    expect(lead.status(), await lead.text()).toBe(200);
+
+    const row = await leadRow(page, isMobile, name);
+    await row.click();
+    const card = page.locator('[data-lead-card]');
+    // Документов нет — вместо данных подсказка, что делать дальше, а «Одобрить» предлагать рано.
+    await expect(card).toContainText(name);
+    await expect(page.locator('[data-lead-docs]')).toHaveCount(0);
+    await expect(page.locator('[data-lead-docs-none]')).toContainText(
+      'Заявитель оставил только имя и телефон.',
+    );
+    await expect(page.getByRole('button', { name: 'Одобрить' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'В работу' }).click();
+    await page.getByRole('button', { name: 'Запросить документы' }).click();
+    const ask = page.locator('[data-lead-ask-docs]');
+    const link = ask.getByLabel('Ссылка');
+    await expect(link).toHaveValue(/\/docs\/[A-Za-z0-9_-]{43}$/);
+    const path = new URL(await link.inputValue()).pathname;
+
+    const guest = await browser.newContext();
+    try {
+      const landing = await guest.newPage();
+      await landing.setExtraHTTPHeaders({ 'x-forwarded-for': from });
+      const page1 = await landing.goto(path);
+      expect(page1?.headers()['referrer-policy']).toBe('no-referrer');
+      expect(page1?.headers()['x-robots-tag']).toBe('noindex, nofollow');
+      const step = landing.getByRole('dialog', { name: 'Документы фирмы' });
+      await expect(step).toContainText(`Заявка: ${name}, +996`);
+      const form = step.locator('#lp-docs');
+      await form.getByRole('button', { name: 'Отправить документы' }).click();
+      await expect(form.getByText('Выберите форму организации')).toBeVisible();
+      await form
+        .getByRole('group', { name: 'Форма организации' })
+        .getByRole('button', { name: 'ИП' })
+        .click();
+      await form.getByLabel('Свидетельство ГНС').setInputFiles(IP_CERT);
+      await expect(form.getByLabel(/^ИНН/)).toHaveValue(IP_CERT_INN, { timeout: 30_000 });
+      await form.getByRole('button', { name: 'Отправить документы' }).click();
+      await expect(landing.getByRole('dialog').getByRole('status')).toContainText(
+        'Документы получены',
+      );
+      // Ключа в адресе больше нет; та же ссылка второй раз — обычный лендинг с уведомлением.
+      await expect(landing).toHaveURL(`${origin}/`);
+      await openLanding(landing, path);
+      await expect(landing.getByText('Заявка больше не ждёт документов')).toBeVisible();
+      await expect(landing).toHaveURL(`${origin}/`);
+      await expect(landing.getByRole('dialog')).toHaveCount(0);
+    } finally {
+      await guest.close();
+    }
+
+    const again = await leadRow(page, isMobile, name);
+    await again.click();
+    await expect(page.locator('[data-lead-docs]')).toContainText(IP_CERT_INN);
+    await expect(page.locator('[data-lead-doc="gns_cert"]')).toBeVisible();
+  });
+
+  test('(доработки 22.12.2026, П6) «Приложить документы» сразу после заявки: второй шаг в том же окне, «Позже» возвращает «Спасибо!»; открытая рядом форма «Зарегистрироваться» закрывается', async ({
+    page,
+  }) => {
+    await page.setExtraHTTPHeaders({ 'x-forwarded-for': address() });
+    const { form: register } = await openRegister(page);
+    await expect(register).toBeVisible();
+    const window = await openLeadWindow(page);
+    const form = window.locator('form');
+    const name = `Нурлан ${uniqueLogin('Позже')}`;
+    await form.getByLabel('Имя и фамилия').fill(name);
+    await form.getByLabel('Телефон').fill(uniquePhone());
+    await form.getByLabel('Сколько клиентов ведёте').selectOption('21–50');
+    await form.getByLabel(/Согласен на/).check();
+    await form.getByRole('button', { name: 'Отправить заявку' }).click();
+    await window.getByRole('button', { name: 'Приложить документы' }).click();
+    const step = page.getByRole('dialog', { name: 'Документы фирмы' });
+    await expect(step).toContainText(`Заявка: ${name}`);
+    await expect(page.locator('#lp-reg')).toHaveCount(0);
+    await step.getByRole('button', { name: 'Позже' }).click();
+    await expect(page.getByRole('dialog').getByRole('status')).toContainText('Спасибо!');
+    await expect(page.getByRole('button', { name: 'Приложить документы' })).toBeVisible();
   });
 
   test('(прототип v74) гость отправил заявку: администратору с привязанным Telegram пришло «📩 Новая заявка с сайта: …» со ссылкой на «Заявки», повторная с того же телефона — «🔁 Повторная заявка с сайта»; в журнале «Телеграм» записи «Заявка с сайта» со статусом «Отправлено»', async ({

@@ -2,6 +2,8 @@ import { createApp, type ApiApp } from './app';
 import { landingDictsLoader, readLandingDicts, type LandingDicts } from './landing-dicts';
 import { createRuntime, type Runtime } from './runtime';
 
+export type { LandingDicts };
+
 let web: { runtime: Runtime; app: ApiApp } | undefined;
 
 /**

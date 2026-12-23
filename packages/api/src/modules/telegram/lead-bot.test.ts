@@ -123,7 +123,7 @@ describe.skipIf(!databaseAvailable())(
       n += 1;
       const phone = `+9967001${String(10000 + n)}`;
       const docs = await docsFields();
-      const res = await app.request('/api/leads', {
+      const res = await app.request('/api/leads/register', {
         method: 'POST',
         headers: {
           origin: TEST_ORIGIN,
@@ -434,7 +434,7 @@ describe.skipIf(!databaseAvailable())(
       expect(sent(CHAT.blocked).length).toBe(toBlocked);
       expect(tg.sent.length).toBe(before + 2);
       n += 1;
-      const trap = await app.request('/api/leads', {
+      const trap = await app.request('/api/leads/register', {
         method: 'POST',
         headers: {
           origin: TEST_ORIGIN,

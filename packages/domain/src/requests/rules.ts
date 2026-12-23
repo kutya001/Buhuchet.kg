@@ -4,7 +4,7 @@
  * `reqSees`, `reqUnread`, `reqStText`, `reqClip`, `reqForm`, `reqSay`, `reqSetSt`). Здесь — правила
  * без базы: виды и статусы, переходы, кто видит, пределы, формы и тема, очистка «Где».
  */
-import { diffDays, type IsoDate } from '../common/dates';
+import { diffDays, formatDateRu, type IsoDate } from '../common/dates';
 
 /** Вид запроса: «Вопрос», «Ошибка», «Опечатка», «Добавить в справочник» (блок 1). */
 export const REQUEST_KINDS = ['q', 'bug', 'typo', 'dict'] as const;
@@ -103,24 +103,37 @@ export type RequestAdminSay = 'msg' | 'ask';
 /** Переходы, которые делает администратор платформы (прототип `reqTake`, `reqClose`). */
 export type RequestAdminAction = 'take' | 'solve' | 'add' | 'reject';
 
+/** Чем закрывается запрос: «Добавлено» — новое значение справочника, иначе «Решён». */
+export const requestAdds = (kind: RequestKind, formId: RequestDictForm | null): boolean =>
+  kind === 'dict' && formId !== 'cal';
+
+/** Шкала статуса карточки запроса. */
+export const requestScale = (
+  kind: RequestKind,
+  formId: RequestDictForm | null,
+): readonly RequestStatus[] => (requestAdds(kind, formId) ? REQUEST_SCALE_DICT : REQUEST_SCALE);
+
 /**
  * Статус после действия администратора (прототип `reqCard`, `reqTake`, `reqClose`); null — действие
  * недоступно. Всё — только у открытого запроса. «Взять в работу» у запроса «В работе» статус не меняет
- * (меняется «Ведёт»). «Добавлено» — только у «Добавить в справочник», «Решён» — у остальных.
+ * (меняется «Ведёт»). «Добавлено» — только у «Добавить в справочник», «Решён» — у остальных и у
+ * «Неточности в календаре»: там день исправляют, а не добавляют (прототип v215 `reqDoneT`).
  */
 export function requestAdminNext(
   status: RequestStatus,
   kind: RequestKind,
   action: RequestAdminAction,
+  formId: RequestDictForm | null,
 ): RequestStatus | null {
   if (!requestOpen(status)) return null;
+  const adds = requestAdds(kind, formId);
   switch (action) {
     case 'take':
       return 'in_work';
     case 'solve':
-      return kind !== 'dict' ? 'solved' : null;
+      return adds ? null : 'solved';
     case 'add':
-      return kind === 'dict' ? 'added' : null;
+      return adds ? 'added' : null;
     case 'reject':
       return 'rejected';
   }
@@ -182,6 +195,7 @@ export const REQUEST_DICT_FORMS = [
   'cat',
   'reason',
   'dm',
+  'cal',
   'other',
 ] as const;
 export type RequestDictForm = (typeof REQUEST_DICT_FORMS)[number];
@@ -236,6 +250,8 @@ export const REQUEST_FORM_FIELDS: Readonly<Record<RequestDictForm, readonly Requ
   cat: [f('name', 'text', true)],
   reason: [f('name', 'text', true)],
   dm: [f('name', 'text', true), f('cols', 'area')],
+  // «Сообщить о неточности в календаре» (доработки 23.12.2026, П2): день, как сейчас, что неверно.
+  cal: [f('day', 'date', true), f('now'), f('name', 'text', true), f('law')],
   other: [f('dict', 'dictsel', true), f('name', 'text', true)],
 };
 
@@ -252,6 +268,7 @@ export const REQUEST_FORM_DICT: Readonly<Record<RequestDictForm, string>> = {
   cat: 'Категории задач',
   reason: 'Причины изменения срока',
   dm: 'Витрина данных',
+  cal: 'Производственный календарь',
   other: '',
 };
 
@@ -290,6 +307,7 @@ export function requestFormOf(dictTitle: string | null | undefined): RequestDict
   if (/^Органы|^Орган$/.test(t)) return 'organ';
   if (/Банк|БИК/i.test(t)) return 'bank';
   if (/Категори/.test(t)) return 'cat';
+  if (/алендар/.test(t)) return 'cal';
   if (/Причин/.test(t)) return 'reason';
   if (/Витрин/.test(t)) return 'dm';
   if (/Налог|ставк/i.test(t)) return 'tax';
@@ -379,6 +397,7 @@ export function requestTopic(
   if (kind === 'bug') return requestClip(v('what'), 90);
   if (kind === 'typo') return `«${requestClip(v('was'), 70)}»`;
   if (dictForm === 'gked') return [v('code'), v('name')].filter(Boolean).join(' ');
+  if (dictForm === 'cal') return `${formatDateRu(v('day'))}: ${v('name')}`;
   return v('name');
 }
 

@@ -148,6 +148,8 @@ export interface KbShellInfo extends ArticleScreenInfo {
   onAdd: (module: MenuModuleId, actionId: string, variant?: string) => void;
   /** Открыть «Мой профиль». */
   onProfile: () => void;
+  /** Открыть панель «Меню» на телефоне: в ней дата с календарём и тема. */
+  onPhoneMenu: () => void;
   lessonsHref: string;
   /** Пользователь: «где остановились» в показе хранится у каждого своё. */
   userId: string;
@@ -342,7 +344,7 @@ export function useKbRuntime(shell: KbShellInfo): { controls: KbControls; overla
     return () => document.removeEventListener('click', click, true);
   }, [hit]);
 
-  const { tabHrefOf, onAdd, onProfile } = shell;
+  const { tabHrefOf, onAdd, onProfile, onPhoneMenu } = shell;
   const go = useCallback(
     (id: string, options?: { replace?: boolean }) => {
       const step = stepsOf(stateRef.current).find((s) => s.id === id);
@@ -365,10 +367,11 @@ export function useKbRuntime(shell: KbShellInfo): { controls: KbControls; overla
       const phone = window.matchMedia('(max-width: 767px)').matches;
       const open = phone && target?.phoneOpen ? target.phoneOpen : target?.open;
       if (open === 'profile') onProfile();
+      else if (open === 'menu') onPhoneMenu();
       else if (open && module) setPendingAdd({ module, add: open.add, variant: open.variant });
       flashStop.current?.();
       flashStop.current = null;
-      if (!open || open === 'profile') {
+      if (!open || open === 'profile' || open === 'menu') {
         flashStop.current = flashTarget(
           phone && target?.phoneFlash ? target.phoneFlash : (target?.flash ?? 'main'),
           target?.press ? (el) => el.click() : undefined,
@@ -376,7 +379,7 @@ export function useKbRuntime(shell: KbShellInfo): { controls: KbControls; overla
         );
       }
     },
-    [router, tabHrefOf, onProfile],
+    [router, tabHrefOf, onProfile, onPhoneMenu],
   );
 
   const shownModule = shell.screen?.split('.')[0] ?? null;

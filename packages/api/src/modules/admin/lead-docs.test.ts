@@ -141,7 +141,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
     const { draft } = await leadDocDraft(app, storage, [{ kind: 'gns_cert', content }]);
     const phone = `+996700${String(300000 + n)}`;
     const res = await guest(
-      '/api/leads',
+      '/api/leads/register',
       {
         name: 'Азамат Токтогулов',
         firm: `ИП Токтогулов ${n}`,
@@ -451,7 +451,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
       ]);
       const before = (await f.t.admin.db.select().from(schema.platformLeads)).length;
       const res = await guest(
-        '/api/leads',
+        '/api/leads/register',
         {
           name: 'Нурлан Асанов',
           firm: 'ОсОО «Тестовая бухгалтерия»',
@@ -487,7 +487,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
       await storage.delete(`leads/upload/${ids[0]}`);
       const phone = `+996700${String(300000 + n)}`;
       const res = await guest(
-        '/api/leads',
+        '/api/leads/register',
         {
           name: 'Азамат Токтогулов',
           firm: `ИП Токтогулов ${n}`,
@@ -523,7 +523,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
         { kind: 'gns_cert', content: '%PDF-ipsv' },
       ]);
       const res = await guest(
-        '/api/leads',
+        '/api/leads/register',
         {
           name: lead.name,
           firm: lead.firm,
@@ -688,7 +688,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
       ]);
       const before = (await f.t.admin.db.select().from(schema.platformLeads)).length;
       const empty = await guest(
-        '/api/leads',
+        '/api/leads/register',
         ipForm(draft, { head: '', address: '' }),
         '198.18.5.4',
       );
@@ -704,7 +704,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
       expect((await f.t.admin.db.select().from(schema.platformLeads)).length).toBe(before);
 
       const form = ipForm(draft);
-      const res = await guest('/api/leads', form, '198.18.5.5');
+      const res = await guest('/api/leads/register', form, '198.18.5.5');
       expect(res.status, await res.clone().text()).toBe(200);
       const [lead] = await f.t.admin.db
         .select()
@@ -746,7 +746,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
       });
       expect(photo('jpg', '1234').length).toBe('%PDF-ipsvsvsvs'.length);
       const form = ipForm(draft);
-      const res = await guest('/api/leads', form, '198.18.5.6');
+      const res = await guest('/api/leads/register', form, '198.18.5.6');
       expect(res.status).toBe(200);
       const [lead] = await f.t.admin.db
         .select()
@@ -761,7 +761,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
     it('PDF без текста — руководитель и адрес тоже обязательны; распознанный PDF — нет', async () => {
       const scan = await leadDocDraft(app, storage, [{ kind: 'gns_cert', content: '%PDF-scan' }]);
       const res = await guest(
-        '/api/leads',
+        '/api/leads/register',
         ipForm(scan.draft, { head: '', address: '' }),
         '198.18.5.7',
       );
@@ -769,7 +769,7 @@ describe.skipIf(!databaseAvailable())('Регистрация организац
       expect(JSON.stringify((await failure(res)).details)).toContain('land.e.addr');
       const ok = await leadDocDraft(app, storage, [{ kind: 'gns_cert', content: '%PDF-ipsv' }]);
       const sent = await guest(
-        '/api/leads',
+        '/api/leads/register',
         ipForm(ok.draft, { head: '', address: '' }),
         '198.18.5.8',
       );

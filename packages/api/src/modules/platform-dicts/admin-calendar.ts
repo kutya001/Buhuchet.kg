@@ -1,60 +1,46 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
-  adminCalendarAdd,
   adminCalendarCopy,
   adminCalendarCopyPlan,
-  adminCalendarDelete,
   adminCalendarHistory,
-  dueShiftExample,
+  adminCalendarLoadFile,
+  adminCalendarPut,
   enqueueDuesRecalc,
-  exportAdminCalendar,
-  listAdminCalendarPage,
-  listAdminCalendarValues,
   withUserContext,
-  type AdminCalendarDayRecord,
   type Tx,
 } from '@buhuchet/db';
 import {
   bishkekDate,
   calendarAdminYears,
   DICT_HISTORY_SHOWN,
-  formatText,
-  periodLabel,
-  RecordChangedError,
+  parseCalendarFile,
   RecordNotFoundError,
-  type CalendarAddProblem,
+  type CalendarFile,
+  type CalendarFileError,
+  type CalendarPutProblem,
 } from '@buhuchet/domain';
 import {
-  AdminCalendarAddForm,
   AdminCalendarChanged,
   AdminCalendarCopied,
   AdminCalendarCopyPlan,
-  AdminCalendarDayParam,
-  AdminCalendarList,
-  AdminDictDeleteQuery,
+  AdminCalendarDayForm,
+  AdminCalendarFileForm,
   AdminDictHistory,
   ApiError,
-  ListExportParams,
-  ListQueryParams,
-  ListValues,
-  ListValuesQuery,
-  type AdminCalendarDay,
 } from '@buhuchet/shared';
 import type { Context } from 'hono';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
-import { apiFail, listQueryOf, listQueryResponses } from '../../errors';
-import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '../../lists/export';
+import { apiFail } from '../../errors';
 import { requirePlatformAdmin } from '../../middleware/access';
-import { serverTexts } from '../l10n/texts';
 import { recalcQueued } from './admin-dues';
 
 /*
- * Админка → «Справочники платформы» → «Календарь» (задача 2.36; ТЗ «Производственный календарь КР»;
- * прототип renderPDicts, holidayDlg, calCopyDlg): дни текущего и следующего года, значения фильтра,
- * «В Excel», «Нерабочий день», «Удалить», «Календарь на следующий год копированием» и «История
- * изменений». Только
- * администратору платформы. Адреса без кода справочника — раньше общих `/admin/platform-dicts/{dict}`.
+ * Админка → «Справочники платформы» → «Производственный календарь» (ТЗ «Производственный календарь КР»;
+ * доработки 23.12.2026, П2; прототип v215 admin/prod-cal-admin.js, calCopyDlg): «Изменить день»,
+ * «Загрузить файл года», «Календарь на следующий год копированием» и «История изменений». Только
+ * администратору платформы; просмотр — общий для всех (`production-calendar.ts`). Адреса без кода
+ * справочника — раньше общих `/admin/platform-dicts/{dict}`.
  */
 
 const error = { 'application/json': { schema: ApiError } };
@@ -85,241 +71,128 @@ const withRecalc = async <T extends { ok: boolean }>(tx: Tx, result: T, recalc =
     queued: result.ok && recalc ? await enqueueDuesRecalc(tx, CALENDAR) : undefined,
   }) as T & { queued?: string };
 
-function dayBody(x: AdminCalendarDayRecord): AdminCalendarDay {
-  return {
-    key: x.key,
-    date: x.date,
-    kind: x.kind,
-    name: x.name,
-    everyYear: x.everyYear,
-    audit: {
-      createdAt: x.audit.createdAt?.toISOString() ?? null,
-      createdBy: x.audit.createdBy,
-      updatedAt: x.audit.updatedAt.toISOString(),
-      updatedBy: x.audit.updatedBy,
-    },
-    version: x.version,
-  };
-}
-
-export const listAdminCalendarRoute = createRoute({
-  method: 'get',
-  path: P,
-  tags: ['platform-dicts'],
-  summary: 'Производственный календарь в Админке: страница списка',
-  middleware: [requirePlatformAdmin] as const,
-  request: { query: ListQueryParams },
-  responses: {
-    200: {
-      description:
-        'Дни текущего и следующего года по Бишкеку; поиск, фильтры и группы — на сервере',
-      content: json(AdminCalendarList),
-    },
-    ...listQueryResponses,
-    ...denied,
-  },
-});
-
-export function listAdminCalendarHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof listAdminCalendarRoute, AppEnv> {
-  return async (c) => {
-    const query = listQueryOf(c.req.valid('query'));
-    const t = await serverTexts(deps);
-    const today = todayOf(deps);
-    // Пример переноса — из каталога видов и календаря, без данных организаций.
-    const [page, shift] = await adminTx(deps, c, async (tx) => [
-      await listAdminCalendarPage(tx, query, t, today),
-      await dueShiftExample(tx, today),
-    ]);
-    const example = shift && {
-      type: shift.shortName,
-      period: periodLabel({ period: shift.period, start: shift.periodStart }, (key, params) =>
-        formatText(t(key), params),
-      ),
-      from: shift.dueBase,
-      to: shift.dueDate,
-    };
-    return c.json(
-      {
-        items: page.rows.map(dayBody),
-        year: page.year,
-        nextFilled: page.nextFilled,
-        example,
-        total: page.total,
-        page: page.page,
-        size: page.size,
-        totals: page.totals,
-        ...(page.groups ? { groups: page.groups, rowGroups: page.rowGroups } : {}),
-      },
-      200,
-    );
-  };
-}
-
-export const adminCalendarValuesRoute = createRoute({
-  method: 'get',
-  path: `${P}/values`,
-  tags: ['platform-dicts'],
-  summary: 'Значения столбца календаря для фильтра',
-  middleware: [requirePlatformAdmin] as const,
-  request: { query: ListValuesQuery },
-  responses: {
-    200: { description: 'Значения столбца с подписью и числом', content: json(ListValues) },
-    ...listQueryResponses,
-    ...denied,
-  },
-});
-
-export function adminCalendarValuesHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof adminCalendarValuesRoute, AppEnv> {
-  return async (c) => {
-    const { col, q } = c.req.valid('query');
-    const t = await serverTexts(deps);
-    const values = await adminTx(deps, c, (tx) =>
-      listAdminCalendarValues(tx, col, t, todayOf(deps), q),
-    );
-    return c.json(values, 200);
-  };
-}
-
-export const exportAdminCalendarRoute = createRoute({
-  method: 'get',
-  path: `${P}/export`,
-  tags: ['platform-dicts'],
-  summary: 'Производственный календарь в Excel',
-  middleware: [requirePlatformAdmin] as const,
-  request: { query: ListExportParams },
-  responses: {
-    200: { description: 'Файл Excel с днями под поиском и фильтрами', content: xlsxContent },
-    ...listQueryResponses,
-    ...exportRateResponses,
-    ...denied,
-  },
-});
-
-export function exportAdminCalendarHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof exportAdminCalendarRoute, AppEnv> {
-  return async (c) => {
-    const params = c.req.valid('query');
-    const query = listQueryOf(params);
-    const keys = [...new Set(params.cols.split(','))];
-    const userId = c.get('session')!.userId;
-    return withExportSlot(deps, userId, async () => {
-      const t = await serverTexts(deps);
-      const result = await withUserContext(
-        deps.db,
-        userId,
-        (tx) => exportAdminCalendar(tx, query, keys, t, todayOf(deps)),
-        'export',
-      );
-      return xlsxResponse(c, {
-        title: t('dicts.platform.dict.calendar'),
-        today: deps.clock.now(),
-        columns: result.columns,
-        rows: result.rows,
-        more: result.more,
-        total: result.total,
-        t,
-      });
-    });
-  };
-}
-
-/** Отказ «Нерабочего дня» — 400 под полем окна (прототип holidayDlg). */
-const PROBLEM: Readonly<Record<CalendarAddProblem['code'], string>> = {
-  date_required: 'Укажите дату',
-  date_year: 'Дата — в текущем или следующем году',
-  not_saturday: 'Рабочая суббота — только суббота',
-  date_taken: 'Эта дата уже есть в календаре',
-  name_required: 'Введите название праздника',
+/** Отказ «Изменить день календаря» — 400 под полем окна (прототип pcalEditDlg). */
+const PROBLEM: Readonly<Record<CalendarPutProblem, { field: string; text: string }>> = {
+  date_year: { field: 'date', text: 'Дата — только текущего или следующего года' },
+  not_saturday: { field: 'kind', text: '«Рабочая суббота» — только у субботы' },
+  name_required: { field: 'name', text: 'Введите название' },
 };
 
-export const addAdminCalendarDayRoute = createRoute({
+export const putAdminCalendarDayRoute = createRoute({
   method: 'post',
-  path: P,
+  path: `${P}/day`,
   tags: ['platform-dicts'],
-  summary: '«Нерабочий день»: праздник, перенос или рабочая суббота',
+  summary: '«Изменить день календаря»: вид дня и название на одну дату',
   middleware: [requirePlatformAdmin] as const,
-  request: { body: { required: true, content: json(AdminCalendarAddForm) } },
+  request: { body: { required: true, content: json(AdminCalendarDayForm) } },
   responses: {
-    201: {
-      description: 'День добавлен; у скольких несданных отчётов пересчитан срок',
+    200: {
+      description: 'День сохранён; у скольких несданных отчётов пересчитан срок',
       content: json(AdminCalendarChanged),
     },
     400: {
       description:
-        'Нет даты или названия праздника, дата не в текущем или следующем году, рабочая суббота не в субботу, дата уже есть',
+        'Нет названия, дата не в текущем или следующем году, рабочая суббота не в субботу',
       content: error,
     },
     ...denied,
   },
 });
 
-export function addAdminCalendarDayHandler(
+export function putAdminCalendarDayHandler(
   deps: ApiDeps,
-): RouteHandler<typeof addAdminCalendarDayRoute, AppEnv> {
+): RouteHandler<typeof putAdminCalendarDayRoute, AppEnv> {
   return async (c) => {
     const today = todayOf(deps);
-    const result = await adminTx(deps, c, async (tx) =>
-      withRecalc(tx, await adminCalendarAdd(tx, c.req.valid('json'), today)),
-    );
-    // Сроки несданных отчётов — после сохранения дня, каждая организация своей транзакцией.
-    if (result.ok) {
-      const { reports, pending } = await recalcQueued(deps, result.queued);
-      return c.json({ recalculated: reports, pending }, 201);
-    }
-    if (result.reason === 'not_found') throw new RecordNotFoundError('platform_dict', 'calendar');
-    const problem = result.problems[0]!;
-    const [year, next] = calendarAdminYears(today);
-    return apiFail(400, `calendar_${problem.code}`, PROBLEM[problem.code], {
-      field: problem.field,
-      ...(problem.code === 'date_year' ? { y: year, next } : {}),
+    const result = await adminTx(deps, c, async (tx) => {
+      const put = await adminCalendarPut(tx, c.req.valid('json'), today);
+      return withRecalc(tx, put, put.ok && put.changed);
     });
+    if (!result.ok) {
+      const { field, text } = PROBLEM[result.problem];
+      const [y, next] = calendarAdminYears(today);
+      return apiFail(400, `calendar_${result.problem}`, text, { field, y, next });
+    }
+    // Сроки несданных отчётов — после сохранения дня, каждая организация своей транзакцией.
+    const { reports, pending } = await recalcQueued(deps, result.queued);
+    return c.json({ recalculated: reports, pending }, 200);
   };
 }
 
-export const deleteAdminCalendarDayRoute = createRoute({
-  method: 'delete',
-  path: `${P}/{key}`,
+/** Почему приказ не прочитан (прототип pcalParse): те же слова, что в окне «Загрузить файл года». */
+const FILE_ERROR: Readonly<Record<CalendarFileError['code'], string>> = {
+  scan: 'В файле нет текста: похоже, это скан',
+  not_calendar: 'Это не похоже на производственный календарь',
+  no_holidays: 'Не удалось прочитать список нерабочих праздничных дней',
+};
+
+/** Приказ разбирает сервер: браузер присылает текст, а не готовые дни. */
+function fileOf(text: string): CalendarFile {
+  const parsed = parseCalendarFile(text);
+  if (!parsed.ok) {
+    return apiFail(400, `calendar_file_${parsed.error.code}`, FILE_ERROR[parsed.error.code]);
+  }
+  return parsed.file;
+}
+
+export const loadAdminCalendarFileRoute = createRoute({
+  method: 'post',
+  path: `${P}/file`,
   tags: ['platform-dicts'],
-  summary: 'Удалить день календаря',
+  summary: '«Загрузить файл года»: приказ Министерства труда — сразу весь год',
   middleware: [requirePlatformAdmin] as const,
-  request: { params: AdminCalendarDayParam, query: AdminDictDeleteQuery },
+  request: { body: { required: true, content: json(AdminCalendarFileForm) } },
   responses: {
-    204: { description: 'Удалено; сроки несданных отчётов пересчитаны' },
-    404: { description: 'Нет такого дня', content: error },
+    200: {
+      description: 'Год загружен, запись — в «Загрузках»; у скольких отчётов пересчитан срок',
+      content: json(AdminCalendarChanged),
+    },
+    400: { description: 'Текст — не приказ или год не текущий и не следующий', content: error },
     409: {
-      description: 'Государственный праздник «каждый год» или день изменён другим пользователем',
+      description: 'Календарь изменился, пока было открыто окно (`calendar_file_changed`)',
       content: error,
     },
     ...denied,
   },
 });
 
-/** «Удалить»: праздник «каждый год» — 409 `calendar_day_fixed` (прототип). */
-export function deleteAdminCalendarDayHandler(
+export function loadAdminCalendarFileHandler(
   deps: ApiDeps,
-): RouteHandler<typeof deleteAdminCalendarDayRoute, AppEnv> {
+): RouteHandler<typeof loadAdminCalendarFileRoute, AppEnv> {
   return async (c) => {
-    const { key } = c.req.valid('param');
-    const { version } = c.req.valid('query');
+    const form = c.req.valid('json');
+    const parsed = fileOf(form.text);
+    // Номер и дата из окна — только когда в самом файле их нет.
+    const file = parsed.orderNo
+      ? parsed
+      : { ...parsed, orderNo: form.orderNo, orderDate: form.orderNo ? form.orderDate : null };
+    const today = todayOf(deps);
     const result = await adminTx(deps, c, async (tx) =>
-      withRecalc(tx, await adminCalendarDelete(tx, key, version)),
+      withRecalc(
+        tx,
+        await adminCalendarLoadFile(
+          tx,
+          { file, fileName: form.fileName, stamp: form.stamp },
+          today,
+        ),
+      ),
     );
-    if (result.ok) {
-      await recalcQueued(deps, result.queued);
-      return c.body(null, 204);
+    if (!result.ok) {
+      if (result.reason === 'changed')
+        return apiFail(
+          409,
+          'calendar_file_changed',
+          'Календарь изменился, пока было открыто окно. Выберите файл ещё раз',
+        );
+      const [y, next] = calendarAdminYears(today);
+      return apiFail(400, 'calendar_file_year', 'Загрузить можно текущий или следующий год', {
+        year: file.year,
+        y,
+        next,
+      });
     }
-    if (result.reason === 'fixed') {
-      apiFail(409, 'calendar_day_fixed', 'Государственный праздник по закону, удалить нельзя');
-    }
-    if (result.reason === 'changed') {
-      throw new RecordChangedError('platform_dict', key, result.version);
-    }
-    throw new RecordNotFoundError('platform_dict', `calendar:${key}`);
+    const { reports, pending } = await recalcQueued(deps, result.queued);
+    return c.json({ recalculated: reports, pending }, 200);
   };
 }
 

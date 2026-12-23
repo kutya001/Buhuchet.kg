@@ -167,7 +167,7 @@ export function adminCardBody(
   adminId: string,
 ): AdminRequestCard {
   const mineLead = row.leadAdmin === adminId;
-  const open = requestAdminNext(row.status, row.kind, 'take') !== null;
+  const open = requestAdminNext(row.status, row.kind, 'take', row.formId) !== null;
   return {
     ...cardBase(row, false),
     orgId: org.orgId,
@@ -180,9 +180,9 @@ export function adminCardBody(
       take: open && (row.status === 'new' || !mineLead),
       // Писать можно и в закрытый, кроме отозванного (прототип: `canWrite = r.status !== 'Отозван'`).
       say: row.status !== 'withdrawn',
-      solve: requestAdminNext(row.status, row.kind, 'solve') !== null,
-      add: requestAdminNext(row.status, row.kind, 'add') !== null,
-      reject: requestAdminNext(row.status, row.kind, 'reject') !== null,
+      solve: requestAdminNext(row.status, row.kind, 'solve', row.formId) !== null,
+      add: requestAdminNext(row.status, row.kind, 'add', row.formId) !== null,
+      reject: requestAdminNext(row.status, row.kind, 'reject', row.formId) !== null,
     },
   };
 }

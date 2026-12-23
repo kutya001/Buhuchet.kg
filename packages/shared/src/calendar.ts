@@ -56,6 +56,8 @@ export const CalendarReport = z.object({
   paid: Tyiyn,
   overdue: z.boolean(),
   payOverdue: z.boolean(),
+  /** Срок сдачи перенесён с нерабочего дня (не вручную) — «Производственный календарь», «Ваши сроки». */
+  dueMoved: z.boolean().optional(),
   responsibleId: Uuid.nullable(),
   responsibleName: z.string().nullable(),
 });

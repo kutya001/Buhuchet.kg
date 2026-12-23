@@ -6,6 +6,7 @@ import {
   LEAD_ADMIN_NOTE_MAX,
   leadBack,
   leadMainAction,
+  leadName,
   scaleNext,
   type LeadStatus,
 } from '@buhuchet/domain';
@@ -47,7 +48,7 @@ import {
   statusEvents,
   statusName,
 } from '../status/status-view';
-import { LeadDocsBox } from './lead-docs-box';
+import { LeadDocsBox, LeadTgPill } from './lead-docs-box';
 import { leadHistoryItems } from './lead-history';
 import { leadCardQuery, leadState, saveLeadNote, useLeadsRefresh } from './leads-data';
 import { requestOrgCard } from './org-card-store';
@@ -56,8 +57,8 @@ import { requestOrgCard } from './org-card-store';
  * Окно заявки (задача #165; ТЗ «Админка» → «Вкладка «Заявки»»; прототип admin/leads.js — `openLead`):
  * шкала «Заявка» (шаг вперёд и откат нажатием; «Отказ» — «шкала не ведётся» и «Снять «Отказ»»),
  * данные заявки, «Заметка администратора» с «Сохранить заметку», «История статусов», «История». Внизу —
- * «Ещё действия» (меню без «Открыть заявку») и главная кнопка: «В работу» у новой, иначе «Создать
- * организацию», пока её не создали (у «Отказа» — нет). Ссылка на организацию закрывает окно и ведёт в
+ * «Ещё действия» (меню без «Открыть заявку») и главная кнопка: «В работу» у новой, иначе «Запросить
+ * документы», пока их нет (у «Отказа» — нет). Ссылка на организацию закрывает окно и ведёт в
  * список организаций с карточкой этой организации (прототип v83). У заявки с документами (доработки
  * 14.11.2026, блок 1; прототип v114 openLead, ldCardBox) — блок «Данные из документов» и главная кнопка
  * «Одобрить», неактивная с причиной (нажатие показывает причину).
@@ -72,7 +73,8 @@ export function LeadCardDialog({
   menu,
   onStep,
   onBack,
-  onOrg,
+  onApprove,
+  onAskDocs,
 }: {
   id: string;
   open: boolean;
@@ -83,8 +85,10 @@ export function LeadCardDialog({
   onStep: (l: AdminLeadCard, to: LeadStatus) => void;
   /** Откат на шаг и «Снять «Отказ»» — окно с причиной. */
   onBack: (l: AdminLeadCard, to: LeadStatus) => void;
-  /** «Создать организацию». */
-  onOrg: (l: AdminLeadCard) => void;
+  /** «Одобрить» — у заявки с документами. */
+  onApprove: (l: AdminLeadCard) => void;
+  /** «Запросить документы» — ссылка заявителю на второй шаг. */
+  onAskDocs: (l: AdminLeadCard) => void;
 }) {
   const t = useT();
   const toast = useToast();
@@ -102,9 +106,8 @@ export function LeadCardDialog({
           query.error instanceof ApiFailure ? query.error.error : { code: 'unknown', message: '' },
         )
       : null;
-  const action = l ? leadMainAction(leadState(l)) : null;
-  // Прототип v114 openLead: у заявки с документами вместо «Создать организацию» — «Одобрить».
-  const main = action === 'org' && l?.legalForm ? 'approve' : action;
+  // Прототип v215 openLead: «В работу», с документами — «Одобрить», без них — «Запросить документы».
+  const main = l ? leadMainAction(leadState(l), l.legalForm !== null) : null;
   const why = main === 'approve' ? (l?.approve?.message ?? '') : '';
 
   if (gone)
@@ -150,16 +153,20 @@ export function LeadCardDialog({
           onClick={() => {
             if (why) return toast(why, { bad: true, icon: 'lock' });
             if (main === 'start') onStep(l, 'in_progress');
-            else onOrg(l);
+            else if (main === 'approve') onApprove(l);
+            else onAskDocs(l);
           }}
         >
-          <Icon name={main === 'start' ? 'hourglass' : 'building'} size="sm" />
+          <Icon
+            name={main === 'start' ? 'hourglass' : main === 'approve' ? 'building' : 'clip'}
+            size="sm"
+          />
           {t(
             main === 'start'
               ? 'leads.act.start'
               : main === 'approve'
                 ? 'leads.act.approve'
-                : 'leads.act.org',
+                : 'leads.act.ask_docs',
           )}
         </button>
       ) : null}
@@ -172,10 +179,15 @@ export function LeadCardDialog({
       onClose={onClose}
       kind="card"
       size="mid"
-      title={l ? l.firm : ''}
+      title={l ? leadName(l) : ''}
       label={l ? undefined : t('leads.act.open')}
       sub={
-        l ? t('leads.card.sub', { name: l.name, at: formatMomentRu(new Date(l.at)) }) : undefined
+        l
+          ? t(l.firm ? 'leads.card.sub' : 'leads.card.sub_short', {
+              name: l.name,
+              at: formatMomentRu(new Date(l.at)),
+            })
+          : undefined
       }
       footer={footer}
     >
@@ -233,23 +245,29 @@ function CardBody({
       label: t('leads.card.name'),
       value: <span className="font-semibold">{l.name}</span>,
     },
-    { id: 'firm', label: t('leads.card.firm'), value: l.firm },
+    { id: 'firm', label: t('leads.card.firm'), value: l.firm || faint },
     {
       id: 'phone',
       label: t('leads.card.phone'),
       value: <PhoneLinks t={t} phone={l.phone} text={phone} />,
     },
     { id: 'size', label: t('leads.card.size'), value: l.size || '—' },
-    { id: 'telegram', label: t('leads.card.telegram'), value: l.telegram || faint },
     {
-      id: 'note',
-      label: t('leads.card.note'),
-      value: l.note ? (
-        <span className="[overflow-wrap:anywhere] whitespace-pre-wrap">{l.note}</span>
-      ) : (
-        faint
-      ),
+      id: 'tg',
+      label: t('leads.docs.tg'),
+      value: <LeadTgPill t={t} on={l.tgLinked} name={l.tgName} />,
     },
+    // «Telegram из формы» и «Комментарий» — у прежних заявок; в новой форме этих полей нет.
+    ...(l.telegram ? [{ id: 'telegram', label: t('leads.card.telegram'), value: l.telegram }] : []),
+    ...(l.note
+      ? [
+          {
+            id: 'note',
+            label: t('leads.card.note'),
+            value: <span className="[overflow-wrap:anywhere] whitespace-pre-wrap">{l.note}</span>,
+          },
+        ]
+      : []),
     {
       id: 'org',
       label: t('leads.card.org'),
@@ -304,7 +322,7 @@ function CardBody({
         <KeyValues items={items} />
       </Box>
       <LeadDocsBox t={t} l={l} />
-      <AdminNoteBox key={`${l.id}-${l.version}`} t={t} l={l} />
+      <AdminNoteBox key={l.id} t={t} l={l} />
       <Box title={t('leads.card.status_hist')}>
         <StatusHistory rows={history.rows} totals={history.totals} labels={historyLabels(t)} />
       </Box>
@@ -325,7 +343,9 @@ function AdminNoteBox({ t, l }: { t: Translate; l: AdminLeadCard }) {
   const errorText = useErrorText();
   const client = useQueryClient();
   const refresh = useLeadsRefresh();
-  const [note, setNote] = useState(l.adminNote);
+  // Недописанная заметка остаётся, когда карточка обновилась (смена статуса, запрос документов).
+  const [draft, setNote] = useState<string | null>(null);
+  const note = draft ?? l.adminNote;
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
@@ -338,6 +358,7 @@ function AdminNoteBox({ t, l }: { t: Translate; l: AdminLeadCard }) {
     if (!res.ok) return toast(errorText(res.error), { bad: true });
     const next = AdminLeadCard.safeParse(res.data);
     if (next.success) client.setQueryData(leadCardQuery(l.id).queryKey, next.data);
+    setNote(null);
     toast(t('leads.toast.note_saved'));
   };
 

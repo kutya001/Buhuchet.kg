@@ -65,7 +65,7 @@ import { SiteAppealsHost } from '../site/appeals/appeals-host';
 import { ShellBell } from './bell';
 import { skipNextIntro } from './brand-intro';
 import { PHONE_QUERY, saveNavHidden, saveTree, saveWide, toggleTheme } from './browser';
-import { Clock } from './clock';
+import { Clock, SheetTop } from './clock';
 import { ShellContext, type AddRequest } from './context';
 import {
   addActions,
@@ -557,6 +557,7 @@ function ShellPage({
       [access, t],
     ),
     onProfile: useCallback(() => setProfileOpen(true), [setProfileOpen]),
+    onPhoneMenu: useCallback(() => setSheetOpen(true), [setSheetOpen]),
     kbHref: moduleHref('kb', access),
     lessonsHref: tabHref('kb', 'lessons'),
     userId: me.user.id,
@@ -805,6 +806,7 @@ function ShellPage({
                       modules={phone.other}
                       active={moduleId}
                       label={t('shell.other_modules')}
+                      top={<SheetTop onClose={() => setSheetOpen(false)} leave={leave} />}
                       // Выбор модуля закрывает панель; уже открытый модуль — просто закрывает.
                       onSelect={(e, m) => {
                         if (m.href === pathname) {

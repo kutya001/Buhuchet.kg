@@ -30,6 +30,15 @@ describe('«Перейти»: сколько ждать место шага на
     expect(onScreen('/app/orgs', '/app/org')).toBe(false);
   });
 
+  it('«Тема оформления»: на ПК — кнопка верхней панели, на телефоне открывается «Меню» и подсвечивается кнопка в нём', () => {
+    expect(KB_GO.theme).toMatchObject({
+      flash: '[data-theme-toggle]',
+      phoneOpen: 'menu',
+      phoneFlash: '[data-sheet-theme]',
+      phoneShow: '[data-menu-button]',
+    });
+  });
+
   it('«Настройки» подсвечивают свою кнопку «Сохранить настройки», «Хранилище» — свой блок', () => {
     expect(KB_GO.settings?.flash).toBe('[data-org-settings-save]');
     expect(KB_GO.storage?.flash).toBe('[data-org-storage]');

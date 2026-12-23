@@ -11,8 +11,10 @@ describe('словарь текстов интерфейса', () => {
     const texts = defaultUiTexts();
     expect(Object.keys(texts)).toEqual(Object.keys(UI_TEXTS));
     expect(texts['health.title']).toBe('Проверка работы системы');
+    // Отзыв на лендинге пуст, пока его не впишет администратор: блок скрыт (прототип v215).
+    const empty = Object.entries(UI_TEXTS).filter(([, value]) => !value.ru.trim());
+    expect(empty.map(([key]) => key).sort()).toEqual(['land.trust.quote', 'land.trust.who']);
     for (const [key, value] of Object.entries(UI_TEXTS)) {
-      expect(value.ru.trim(), key).not.toBe('');
       expect(value.section.trim(), key).not.toBe('');
       expect(key).toMatch(/^[a-z]+(\.[a-z0-9_]+)+$/);
     }
@@ -21,6 +23,9 @@ describe('словарь текстов интерфейса', () => {
   it('подставляет значения в {имя}, неизвестные подстановки оставляет', () => {
     expect(formatText('Показано {from} – {to} из {total}', { from: 1, to: 20, total: 135 })).toBe(
       'Показано 1 – 20 из 135',
+    );
+    expect(formatText('скидка, {первый месяц}, {первый}', { 'первый месяц': 'за полцены' })).toBe(
+      'скидка, за полцены, {первый}',
     );
     expect(formatText('{name}: доступна', { name: 'База данных' })).toBe('База данных: доступна');
     expect(formatText('{name}: {state}', { name: 'Хранилище' })).toBe('Хранилище: {state}');

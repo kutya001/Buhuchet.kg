@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { expect, type APIRequestContext } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
-// Документы формы «Оставить заявку» (доработки 14.11.2026, блок 1; прототип v114 modules/lead-docs.js)
-// для сквозных тестов: свидетельство ГНС вымышленного ИП — синтетический PDF с текстовым слоем (тот же,
+// Документы заявки с лендинга (доработки 14.11.2026, блок 1, и 22–23.12.2026; прототип v215 modules/landing.js,
+// lead-docs.js) для сквозных тестов: свидетельство ГНС вымышленного ИП — синтетический PDF с текстовым слоем (тот же,
 // что у «Из свидетельства и выписки» контрагента, e2e/contractor-regdocs.spec.ts).
 
 /** Путь к PDF в `e2e/fixtures`. */
@@ -19,7 +19,7 @@ export const IP_CERT_INN = '21503199000123';
 /**
  * Черновик документов формы через методы лендинга (как выбор файла в форме): начать загрузку, положить
  * PDF по подписанной ссылке, прочитать. `from` — адрес гостя (X-Forwarded-For): пределы загрузок — по
- * адресу. Возвращает номер черновика для `POST /api/leads`.
+ * адресу. Возвращает номер черновика для `POST /api/leads/register`.
  */
 export async function leadDocsDraft(
   api: APIRequestContext,
@@ -62,4 +62,27 @@ export function leadDocsFields(draft: string, inn: string) {
     head: '',
     draft,
   };
+}
+
+/** Лендинг ожил: до этого нажатие на кнопку страницы ничего не делает (docs/typical-mistakes.md № 41). */
+export async function openLanding(page: Page, path = '/') {
+  await page.goto(path);
+  await expect(page.locator('.land')).toHaveClass(/(^| )lp-js( |$)/);
+}
+
+/** Окно «Оставить заявку» с короткой формой (`/#lead` открывает его сразу). */
+export async function openLeadWindow(page: Page) {
+  await openLanding(page, '/#lead');
+  const dialog = page.getByRole('dialog', { name: 'Оставить заявку' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** «Зарегистрироваться» на лендинге: полная форма с документами; после отправки на её месте — `status`. */
+export async function openRegister(page: Page) {
+  await openLanding(page);
+  await page.getByRole('button', { name: 'Зарегистрироваться', exact: true }).click();
+  const form = page.locator('#lp-reg');
+  await expect(form).toBeVisible();
+  return { form, sent: page.locator('#lx-rgb').getByRole('status') };
 }

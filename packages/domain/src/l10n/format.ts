@@ -15,13 +15,16 @@ export const DEFAULT_UI_LANGUAGE: UiLanguage = 'ru';
 /** Подстановки в текст: `{from}`, `{total}` и т. п. */
 export type UiTextParams = Readonly<Record<string, string | number>>;
 
+/** Подстановка в тексте словаря: имя может быть из нескольких слов — `{первый месяц}` (прототип v215). */
+export const PLACEHOLDERS = /\{([\p{L}\p{N}_]+(?: [\p{L}\p{N}_]+)*)\}/gu;
+
 /**
  * Текст с подстановками: `{имя}` заменяется значением; подстановки без значения остаются как есть. Имя —
  * латиницей или кириллицей: тексты лендинга из refDB.json пишут `{телефон}`, `{год}` (прототип `LT`).
  */
 export function formatText(template: string, params?: UiTextParams): string {
   if (!params) return template;
-  return template.replace(/\{([\p{L}\p{N}_]+)\}/gu, (whole, name: string) =>
+  return template.replace(PLACEHOLDERS, (whole, name: string) =>
     Object.hasOwn(params, name) ? String(params[name]) : whole,
   );
 }
