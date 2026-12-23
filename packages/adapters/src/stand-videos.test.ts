@@ -34,10 +34,10 @@ const item: StandVideoItem = {
   cues: [],
 };
 const manifest: StandVideosManifest = { ready: false, items: [item] };
-const URL_ = 'https://raw.githubusercontent.com/a/b/claude/stand-videos';
+const URL_ = 'https://raw.githubusercontent.com/a/b/refs/heads/claude/stand-videos';
 
-/** Выпуск с файлами: что лежит по адресу; остальное — 404. */
-function release(files: Record<string, string | Uint8Array<ArrayBuffer>>) {
+/** Ветка с файлами: что лежит по адресу; остальное — 404. */
+function branch(files: Record<string, string | Uint8Array<ArrayBuffer>>) {
   const asked: string[] = [];
   const get = async (url: string) => {
     asked.push(url.slice(URL_.length + 1));
@@ -62,18 +62,18 @@ describe('готовые ролики тестового стенда (docs/devi
   });
 
   it('ветки нет — null; список читается по схеме', async () => {
-    expect(await readStandVideos(URL_, release({}).get)).toBeNull();
-    const { get } = release({ 'manifest.json': JSON.stringify(manifest) });
+    expect(await readStandVideos(URL_, branch({}).get)).toBeNull();
+    const { get } = branch({ 'manifest.json': JSON.stringify(manifest) });
     expect(await readStandVideos(URL_, get)).toEqual(manifest);
     const bad = { ready: true, items: [{ ...item, file: '../x.mp4' }] };
     await expect(
-      readStandVideos(URL_, release({ 'manifest.json': JSON.stringify(bad) }).get),
+      readStandVideos(URL_, branch({ 'manifest.json': JSON.stringify(bad) }).get),
     ).rejects.toThrow();
   });
 
   it('файлы переносятся один раз, повтор ничего не скачивает', async () => {
     const storage = createMemoryStorage();
-    const files = release({ [item.file]: video, [item.cover]: cover });
+    const files = branch({ [item.file]: video, [item.cover]: cover });
     expect(await uploadStandVideos(storage, URL_, manifest, files.get)).toMatchObject({
       uploaded: 2,
       skipped: 0,
@@ -81,7 +81,7 @@ describe('готовые ролики тестового стенда (docs/devi
     const keys = standVideoKeys(item);
     expect(await storage.get(keys.file)).toEqual(video);
     expect(await storage.get(keys.cover)).toEqual(cover);
-    const again = release({});
+    const again = branch({});
     expect(await uploadStandVideos(storage, URL_, manifest, again.get)).toMatchObject({
       uploaded: 0,
       skipped: 2,
@@ -91,7 +91,7 @@ describe('готовые ролики тестового стенда (docs/devi
 
   it('контрольная сумма не та — файл не попадает в хранилище', async () => {
     const storage = createMemoryStorage();
-    const files = release({ [item.file]: bytes(100, 9), [item.cover]: cover });
+    const files = branch({ [item.file]: bytes(100, 9), [item.cover]: cover });
     await expect(uploadStandVideos(storage, URL_, manifest, files.get)).rejects.toThrow(
       'не совпал',
     );
@@ -101,7 +101,7 @@ describe('готовые ролики тестового стенда (docs/devi
   it('нет места — не переносится ни один файл, прежние файлы не трогаются', async () => {
     const storage = createMemoryStorage();
     await storage.put('org/a', bytes(1, 1), { contentType: 'text/plain' });
-    const files = release({ [item.file]: video, [item.cover]: cover });
+    const files = branch({ [item.file]: video, [item.cover]: cover });
     const full = {
       ...storage,
       // Две страницы списка: занятое место — сумма обеих.

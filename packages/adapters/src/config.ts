@@ -397,7 +397,7 @@ export function loadStandVideosUrl(env: Env = process.env): string | null {
   const repo = env.GITHUB_REPOSITORY ?? '';
   if (env.GITHUB_WORKFLOW !== 'Migrate test' || env.APP_ENV !== 'staging') return null;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return null;
-  return `https://raw.githubusercontent.com/${repo}/claude/stand-videos`;
+  return `https://raw.githubusercontent.com/${repo}/refs/heads/claude/stand-videos`;
 }
 
 /** Есть ли в окружении всё для хранилища — для необязательных интеграционных тестов. */
