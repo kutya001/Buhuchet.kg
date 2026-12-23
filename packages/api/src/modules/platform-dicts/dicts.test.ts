@@ -194,16 +194,16 @@ describe.skipIf(!databaseAvailable())('Справочники платформы
     expect(items.every((o) => o.active)).toBe(true);
   });
 
-  it('производственный календарь 2026: праздники, переносы и рабочие субботы из refDB.json', async () => {
+  it('производственный календарь 2026: праздники «каждый год» и только этого года из refDB.json', async () => {
     const res = await apiRequest(f.app, 'GET', '/api/production-calendar?year=2026', cookie);
     expect(res.status).toBe(200);
     const { year, days } = ProductionCalendarYear.parse(await res.json());
     expect(year).toBe(2026);
     const byDate = new Map(days.map((d) => [d.date, d]));
     expect(byDate.get('2026-01-01')).toMatchObject({ kind: 'holiday', everyYear: true });
-    expect(byDate.get('2026-03-09')).toMatchObject({ kind: 'transfer', everyYear: false });
-    expect(byDate.get('2026-03-14')).toMatchObject({ kind: 'workday', everyYear: false });
-    expect(byDate.get('2026-03-20')?.kind).toBe('holiday');
+    expect(byDate.get('2026-03-20')).toMatchObject({ kind: 'holiday', everyYear: false });
+    // Переноса 9 марта и рабочей субботы 14 марта в приказе на 2026 год нет (прототип v215).
+    expect([byDate.has('2026-03-09'), byDate.has('2026-03-14')]).toEqual([false, false]);
     expect(days.every((d) => d.date.startsWith('2026-'))).toBe(true);
     expect(days.map((d) => d.date)).toEqual([...days.map((d) => d.date)].sort());
 

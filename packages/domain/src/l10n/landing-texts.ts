@@ -447,7 +447,7 @@ export const LANDING_PRODUCT_TEXTS = {
   'land.f.head': { ru: 'Руководитель', section: S },
   'land.f.addr': { ru: 'Юридический адрес', section: S },
   'land.f.tgline': {
-    ru: 'После отправки подключите Telegram: через него придёт решение по заявке и ссылка для входа',
+    ru: 'Подключите Telegram: через него придёт решение по заявке и ссылка для входа',
     section: S,
   },
   'land.e.form': { ru: 'Выберите форму организации', section: S },

@@ -195,7 +195,7 @@ const BIZ_INFO: Readonly<
   // «Вывод», «Шаблоны», «API Токены», «Ссылки» (доработки 11.12.2026, этап 1; прототип v207 `dmTabs`).
   dm: ['nav.dm', 'nav.desc.dm_org', 4],
   staff: ['nav.staff', 'nav.desc.staff', 3],
-  dicts: ['nav.dicts', 'nav.desc.dicts', 2],
+  dicts: ['nav.dicts', 'nav.desc.dicts', 3],
   // «Основное», «Учётная политика», «Настройки», «Сайт» (доработки 20.12.2026, сайт П3).
   org: ['nav.org', 'nav.desc.org', 4],
   kb: ['kb.title', 'nav.desc.kb', 7],

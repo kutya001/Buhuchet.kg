@@ -87,7 +87,11 @@ describe('реестр модулей оболочки', () => {
   it('у вкладок и способов добавления модуля нет повторов', () => {
     for (const m of Object.values(MODULES)) {
       expect(new Set(ids(m.tabs ?? [])).size).toBe((m.tabs ?? []).length);
-      expect(new Set(ids(m.add ?? [])).size).toBe((m.add ?? []).length);
+      // Один способ может быть кнопкой на одних вкладках и пунктом меню на других — но не дважды на одной.
+      for (const tab of ids(m.tabs ?? [])) {
+        const here = (m.add ?? []).filter((x) => !x.tabs || x.tabs.includes(tab));
+        expect(new Set(ids(here)).size, tab).toBe(here.length);
+      }
     }
   });
 });

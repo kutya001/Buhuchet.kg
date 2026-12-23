@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  bgSpiralPlace,
-  bgSpiralScale,
-  bgSpiralStep,
-  bgSpiralTurn,
-  featureChips,
-  spiral,
-} from './landing-fx';
+import { spiralDots } from './landing-blocks-fx';
+import { bgSpiralPlace, bgSpiralScale, bgSpiralStep, bgSpiralTurn, spiral } from './landing-fx';
 
 /** Точки пути «M x y C x y x y x y …»: начало (если есть) и концы всех кривых. */
 function ends(d: string): [number, number][] {
@@ -81,14 +75,21 @@ describe('спираль логотипа на фоне лендинга (про
   });
 });
 
-describe('карточки функций «Возможностей» (прототип v144)', () => {
-  it('примеры на карточке — текст словаря через «|»: без пустых, не больше трёх', () => {
-    expect(featureChips('Сегодня|Неделя|Просрочено')).toEqual(['Сегодня', 'Неделя', 'Просрочено']);
-    expect(featureChips(' PDF | Фото чека ||К отчёту и к деньгам|Лишний')).toEqual([
-      'PDF',
-      'Фото чека',
-      'К отчёту и к деньгам',
-    ]);
-    expect(featureChips('')).toEqual([]);
+describe('спираль отчётов (прототип v215 landSpiral)', () => {
+  it('точек 74, от центра наружу и крупнее; состояния — как у стола бухгалтера, у каждой — чей отчёт', () => {
+    const dots = spiralDots();
+    expect(dots).toHaveLength(74);
+    const far = dots.map((d) => Math.hypot(d.x - 300, d.y - 300));
+    for (let i = 1; i < dots.length; i += 1) {
+      expect(far[i]!).toBeGreaterThan(far[i - 1]!);
+      expect(dots[i]!.r).toBeGreaterThan(dots[i - 1]!.r);
+    }
+    for (const d of dots) {
+      expect([0, 1, 2, 3]).toContain(d.k);
+      expect(d.text).toBeTruthy();
+    }
+    expect(new Set(dots.map((d) => d.k)).size).toBe(4);
+    // Одна и та же картинка у каждого гостя.
+    expect(spiralDots()).toEqual(dots);
   });
 });

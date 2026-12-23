@@ -563,7 +563,9 @@ describe.skipIf(!databaseAvailable())(
       const text = edited(data, 0, title('pdicts.io.col.name'), 'Новый год (из Excel)');
       const applied = await apply('calendar', text);
       expect(applied.preview.change).toHaveLength(1);
-      const days = (await (await get(`${PD}/calendar?size=all`)).json()) as {
+      const days = (await (
+        await get(`/api/production-calendar/days?year=2026&size=all`)
+      ).json()) as {
         items: { name: string }[];
       };
       expect(days.items.some((x) => x.name === 'Новый год (из Excel)')).toBe(true);
@@ -577,7 +579,9 @@ describe.skipIf(!databaseAvailable())(
         admin,
       );
       expect(rollback.status, await rollback.clone().text()).toBe(200);
-      const back = (await (await get(`${PD}/calendar?size=all`)).json()) as {
+      const back = (await (
+        await get(`/api/production-calendar/days?year=2026&size=all`)
+      ).json()) as {
         items: { name: string }[];
       };
       expect(back.items.some((x) => x.name === 'Новый год (из Excel)')).toBe(false);

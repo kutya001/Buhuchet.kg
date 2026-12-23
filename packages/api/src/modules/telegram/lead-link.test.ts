@@ -325,7 +325,7 @@ describe.skipIf(!databaseAvailable())('Telegram заявителя и парол
     try {
       n += 1;
       const phone = `+9967002${String(10000 + n)}`;
-      const res = await app.request('/api/leads', {
+      const res = await app.request('/api/leads/register', {
         method: 'POST',
         headers: {
           origin: TEST_ORIGIN,
@@ -482,7 +482,7 @@ describe.skipIf(!databaseAvailable())('Telegram заявителя и парол
     let ip = 0;
     const post = async (cookie?: string) => {
       ip += 1;
-      const res = await app.request('/api/leads', {
+      const res = await app.request('/api/leads/register', {
         method: 'POST',
         headers: {
           origin: TEST_ORIGIN,
@@ -541,7 +541,7 @@ describe.skipIf(!databaseAvailable())('Telegram заявителя и парол
     n += 1;
     const phone = `+9967003${String(10000 + n)}`;
     const firm = `ИП «Стык ${n}»`;
-    const res = await app.request('/api/leads', {
+    const res = await app.request('/api/leads/register', {
       method: 'POST',
       headers: {
         origin: TEST_ORIGIN,

@@ -9,6 +9,7 @@ import {
   leadCanCreateOrg,
   leadCanReject,
   leadCanStart,
+  leadCanAskDocs,
   leadMainAction,
   leadSizeOptions,
   leadStatusChange,
@@ -77,12 +78,22 @@ describe('заявки с лендинга', () => {
     expect(leadBack(lead('rejected', { statusBefore: 'connected' }))).toEqual({ to: 'new' });
   });
 
-  it('главная кнопка окна: «В работу» у новой, «Создать организацию» без организации и не у «Отказа»', () => {
-    expect(leadMainAction(lead('new'))).toBe('start');
-    expect(leadMainAction(lead('in_progress'))).toBe('org');
-    expect(leadMainAction(lead('connected'))).toBe('org');
-    expect(leadMainAction(lead('connected', { hasOrg: true }))).toBeNull();
-    expect(leadMainAction(lead('rejected'))).toBeNull();
+  it('главная кнопка окна: «В работу» у новой, дальше «Одобрить» с документами или «Запросить документы»; у «Отказа» и с организацией её нет', () => {
+    for (const docs of [true, false]) {
+      expect(leadMainAction(lead('new'), docs)).toBe('start');
+      expect(leadMainAction(lead('in_progress'), docs)).toBe(docs ? 'approve' : 'docs');
+      expect(leadMainAction(lead('connected'), docs)).toBe(docs ? 'approve' : 'docs');
+      expect(leadMainAction(lead('connected', { hasOrg: true }), docs)).toBeNull();
+      expect(leadMainAction(lead('rejected'), docs)).toBeNull();
+    }
+  });
+
+  it('«Запросить документы» — у заявки без документов и организации, не «Отказ»', () => {
+    expect(leadCanAskDocs(lead('new'), false)).toBe(true);
+    expect(leadCanAskDocs(lead('in_progress'), false)).toBe(true);
+    expect(leadCanAskDocs(lead('new'), true)).toBe(false);
+    expect(leadCanAskDocs(lead('connected', { hasOrg: true }), false)).toBe(false);
+    expect(leadCanAskDocs(lead('rejected'), false)).toBe(false);
   });
 
   it('смена статуса на сервере: шаг, «Отказ», откат; лишнее — отказ', () => {

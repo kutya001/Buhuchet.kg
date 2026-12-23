@@ -1,10 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { ioTsv } from '@buhuchet/domain';
 import {
   AdminCalendarChanged,
   AdminCalendarCopyPlan,
-  AdminCalendarList,
   AdminDictHistory,
   AdminDictImportApplied,
   AdminDictImportPreview,
@@ -24,7 +24,14 @@ type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
  * Пример переноса вкладки «Календарь» по каталогу на 18.10.2026: срок вида 18-го числа после квартала
  * выпадает на воскресенье и переносится на понедельник.
  */
-const EXAMPLE = { type: '65-автом', period: 'III кв. 2026', from: '2026-10-18', to: '2026-10-19' };
+/** Приказ Министерства труда на 2026 год — текст, который браузер достаёт из PDF. */
+const ORDER_2026 = readFileSync(
+  new URL(
+    '../../../../domain/src/platform-dicts/__fixtures__/calendar-order-2026.txt',
+    import.meta.url,
+  ),
+  'utf8',
+);
 
 const {
   auditLog,
@@ -156,8 +163,8 @@ describe.skipIf(!databaseAvailable())(
       const nds = await value(`${P}/types/nds`);
       const calls: [string, unknown][] = [
         [`${P}/types/nds/dues-preview`, bodyOf(nds, { dueDay: 20 })],
-        [`${P}/calendar/dues-preview`, { date: '2026-11-25', type: 'off', name: 'Перенос' }],
-        [`${P}/calendar/03-08/dues-preview?version=1`, undefined],
+        [`${P}/calendar/day/dues-preview`, { date: '2026-11-25', kind: 'mov', name: 'Перенос' }],
+        [`${P}/calendar/file/dues-preview`, { text: 'приказ' }],
         [`${P}/calendar/copy/dues-preview`, undefined],
         [`/api/admin/platform-dict-loads/${crypto.randomUUID()}/dues-preview`, undefined],
       ];
@@ -170,18 +177,23 @@ describe.skipIf(!databaseAvailable())(
     it('(проверка задачи #93) правка календаря в предпросмотре и после применения меняет сроки несданных отчётов в двух организациях одинаково, а срок, изменённый вручную, не меняется', async () => {
       const ids = [cpA, cpManual, cpBig, cpB];
       const before = await october(...ids);
-      const holiday = { date: '2026-11-25', type: 'off', name: 'Перенос рабочего дня' };
+      const holiday = { date: '2026-11-25', kind: 'mov', name: 'Перенос рабочего дня' };
       // А: обычный и «Крупный» (уплата 25.11), Б: один; ручной срок не считается.
-      expect(await dues(`${P}/calendar/dues-preview`, holiday)).toEqual({ reports: 3, orgs: 2 });
+      expect(await dues(`${P}/calendar/day/dues-preview`, holiday)).toEqual({
+        reports: 3,
+        orgs: 2,
+      });
       expect(await october(...ids)).toEqual(before);
       // Предпросмотр дня с ошибкой (дата не в годах вкладки) — нули, без отказа.
-      expect(await dues(`${P}/calendar/dues-preview`, { ...holiday, date: '2025-11-25' })).toEqual({
+      expect(
+        await dues(`${P}/calendar/day/dues-preview`, { ...holiday, date: '2025-11-25' }),
+      ).toEqual({
         reports: 0,
         orgs: 0,
       });
 
-      const res = await send('POST', `${P}/calendar`, holiday);
-      expect(res.status, await res.clone().text()).toBe(201);
+      const res = await send('POST', `${P}/calendar/day`, holiday);
+      expect(res.status, await res.clone().text()).toBe(200);
       expect(AdminCalendarChanged.parse(await res.json())).toEqual({
         recalculated: 3,
         pending: false,
@@ -215,22 +227,13 @@ describe.skipIf(!databaseAvailable())(
         ],
       });
 
-      // Удаление дня: предпросмотр и пересчёт обратно.
-      const [day] = await f.t.admin.db
-        .select({ version: productionCalendar.version })
-        .from(productionCalendar)
-        .where(eq(productionCalendar.day, '2026-11-25'));
-      const del = `${P}/calendar/2026-11-25`;
-      expect(await dues(`${del}/dues-preview?version=${day!.version}`)).toEqual({
+      // «Обычный день» вместо праздника: предпросмотр и пересчёт обратно.
+      const ordinary = { date: '2026-11-25', kind: 'std', name: '' };
+      expect(await dues(`${P}/calendar/day/dues-preview`, ordinary)).toEqual({
         reports: 3,
         orgs: 2,
       });
-      // Устаревшая версия — удалить нельзя, нули.
-      expect(await dues(`${del}/dues-preview?version=${day!.version + 1}`)).toEqual({
-        reports: 0,
-        orgs: 0,
-      });
-      expect((await send('DELETE', `${del}?version=${day!.version}`)).status).toBe(204);
+      expect((await send('POST', `${P}/calendar/day`, ordinary)).status).toBe(200);
       expect(await october(...ids)).toEqual(before);
 
       // «Календарь на следующий год копированием»: сроки отчётов этого года не меняются.
@@ -244,21 +247,44 @@ describe.skipIf(!databaseAvailable())(
       ).toEqual(plan);
     });
 
-    it('пример переноса на вкладке «Календарь» — из каталога: ближайший срок, перенесённый с нерабочего дня', async () => {
-      const list = AdminCalendarList.parse(await (await send('GET', `${P}/calendar`)).json());
-      expect(list.example).toEqual(EXAMPLE);
+    it('«Файл года» в предпросмотре: праздник из приказа переносит срок, файл не загружается; не приказ — нули', async () => {
+      const ids = [cpA, cpManual, cpBig, cpB];
+      const before = await october(...ids);
+      const state = () => f.t.admin.db.select().from(productionCalendar);
+      const calendar = await state();
+      expect(await dues(`${P}/calendar/file/dues-preview`, { text: 'не приказ' })).toEqual({
+        reports: 0,
+        orgs: 0,
+      });
+      // Приказ 2026 года без изменений сроков не трогает: дни те же, что в наполнении.
+      expect(await dues(`${P}/calendar/file/dues-preview`, { text: ORDER_2026 })).toEqual({
+        reports: 0,
+        orgs: 0,
+      });
+      // День поправлен вручную: файл года вернёт его, и предпросмотр это показывает.
+      const day = { date: '2026-11-25', kind: 'hol', name: 'Праздник' };
+      expect((await send('POST', `${P}/calendar/day`, day)).status).toBe(200);
+      try {
+        expect(await dues(`${P}/calendar/file/dues-preview`, { text: ORDER_2026 })).toEqual({
+          reports: 3,
+          orgs: 2,
+        });
+      } finally {
+        await send('POST', `${P}/calendar/day`, { ...day, kind: 'std', name: '' });
+      }
+      expect(await october(...ids)).toEqual(before);
+      expect((await state()).map((x) => x.day).sort()).toEqual(calendar.map((x) => x.day).sort());
     });
 
     it('неверные параметры предпросмотра — 400; предпросмотр не пишет историю и не меняет версию', async () => {
       for (const path of [
-        `${P}/calendar/xx/dues-preview?version=1`,
-        `${P}/calendar/2026-11-25/dues-preview`,
+        `${P}/calendar/file/dues-preview`,
         `/api/admin/platform-dict-loads/not-a-uuid/dues-preview`,
         `${P}/unknown/nds/dues-preview`,
       ]) {
         expect((await send('POST', path, {})).status, path).toBe(400);
       }
-      expect((await send('POST', `${P}/calendar/dues-preview`, { date: 1 })).status).toBe(400);
+      expect((await send('POST', `${P}/calendar/day/dues-preview`, { date: 1 })).status).toBe(400);
 
       const path = `${P}/benefits/${encodeURIComponent('ЛЬГ-30')}`;
       const raw = await value(path);

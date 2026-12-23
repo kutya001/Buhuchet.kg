@@ -599,6 +599,14 @@ const SYSTEM_TEXTS = {
     section: S,
   },
   'pdicts.tpl.label.tg_lead_got': { ru: 'Telegram заявителя: заявка получена', section: S },
+  'pdicts.tpl.label.tg_lead_docs': {
+    ru: 'Заявитель: просьба приложить документы (Telegram и WhatsApp)',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_btn_lead_docs': {
+    ru: 'Telegram заявителя: кнопка «Приложить документы»',
+    section: S,
+  },
   'pdicts.tpl.label.tg_lead_link_bad': { ru: 'Telegram заявителя: ссылка устарела', section: S },
   'pdicts.tpl.label.tg_lead_no': { ru: 'Telegram заявителя: отказ по заявке', section: S },
   'pdicts.tpl.label.tg_lead_done': { ru: 'Telegram заявителя: организация создана', section: S },

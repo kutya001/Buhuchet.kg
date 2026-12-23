@@ -53,7 +53,7 @@ describe.skipIf(!databaseAvailable())('«Оставить заявку» с ле
             ).draft,
           }
         : body;
-    return app.request('/api/leads', {
+    return app.request('/api/leads/register', {
       method: 'POST',
       headers: {
         origin: TEST_ORIGIN,
@@ -151,10 +151,10 @@ describe.skipIf(!databaseAvailable())('«Оставить заявку» с ле
 
   it('без тела — 400, тело не JSON — 415 (как у входа), а не ошибка сервера', async () => {
     const headers = { origin: TEST_ORIGIN, 'x-forwarded-for': '192.0.2.40' };
-    const empty = await f.app.request('/api/leads', { method: 'POST', headers });
+    const empty = await f.app.request('/api/leads/register', { method: 'POST', headers });
     expect(empty.status).toBe(400);
     expect(ApiError.parse(await empty.json()).error.code).toBe('validation_failed');
-    const text = await f.app.request('/api/leads', {
+    const text = await f.app.request('/api/leads/register', {
       method: 'POST',
       headers: { ...headers, 'content-type': 'text/plain' },
       body: 'name=x',
@@ -211,7 +211,7 @@ describe.skipIf(!databaseAvailable())('«Оставить заявку» с ле
   });
 
   it('без Origin своего сайта заявка не принимается (защита от подделки запроса)', async () => {
-    const res = await f.app.request('/api/leads', {
+    const res = await f.app.request('/api/leads/register', {
       method: 'POST',
       headers: { origin: 'https://evil.example', 'content-type': 'application/json' },
       body: JSON.stringify(form({ phone: '+996700000006' })),

@@ -69,16 +69,19 @@ describe('статусы и переходы', () => {
   });
 
   it('действия администратора — только у открытого; «Добавлено» — у справочника, «Решён» — у остальных', () => {
-    expect(requestAdminNext('new', 'q', 'take')).toBe('in_work');
-    expect(requestAdminNext('in_work', 'q', 'take')).toBe('in_work');
-    expect(requestAdminNext('in_work', 'q', 'solve')).toBe('solved');
-    expect(requestAdminNext('in_work', 'q', 'add')).toBeNull();
-    expect(requestAdminNext('new', 'dict', 'add')).toBe('added');
-    expect(requestAdminNext('new', 'dict', 'solve')).toBeNull();
-    expect(requestAdminNext('new', 'bug', 'reject')).toBe('rejected');
+    expect(requestAdminNext('new', 'q', 'take', null)).toBe('in_work');
+    expect(requestAdminNext('in_work', 'q', 'take', null)).toBe('in_work');
+    expect(requestAdminNext('in_work', 'q', 'solve', null)).toBe('solved');
+    expect(requestAdminNext('in_work', 'q', 'add', null)).toBeNull();
+    expect(requestAdminNext('new', 'dict', 'add', 'type')).toBe('added');
+    expect(requestAdminNext('new', 'dict', 'solve', 'type')).toBeNull();
+    expect(requestAdminNext('new', 'bug', 'reject', null)).toBe('rejected');
+    // «Неточность в календаре»: день исправляют, а не добавляют.
+    expect(requestAdminNext('in_work', 'dict', 'solve', 'cal')).toBe('solved');
+    expect(requestAdminNext('in_work', 'dict', 'add', 'cal')).toBeNull();
     for (const st of ['solved', 'added', 'rejected', 'withdrawn'] as const)
       for (const a of ['take', 'solve', 'add', 'reject'] as const)
-        expect(requestAdminNext(st, 'dict', a), `${st} ${a}`).toBeNull();
+        expect(requestAdminNext(st, 'dict', a, 'type'), `${st} ${a}`).toBeNull();
   });
 
   it('«Ждёт вашего ответа» — автору, остальным — «Ждёт ответа автора»', () => {

@@ -35,6 +35,7 @@ const input = (over: Partial<LeadBotInput> = {}): LeadBotInput => ({
     size: 'Контрагентов',
     contact: 'Контакт',
     status: 'Статус',
+    docs: 'Документы',
   },
   ...over,
 });
