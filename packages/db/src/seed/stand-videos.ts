@@ -74,6 +74,7 @@ export async function seedStandVideos(
         chapters: item.chapters,
         cues: item.cues,
         guideCheck: false,
+        ytBad: false,
         module: item.module,
         ord: item.ord,
         // «На лендинге» — только у опубликованного и не снятого (`videos_landing_check`).

@@ -145,12 +145,13 @@ function GuidePanel({ guide, view }: { guide: VideoGuide; view: GuideView }) {
   }, []);
 
   // Идущий раздел остаётся на виду: прокручивается только список, а на узком экране — содержимое окна.
-  const shown = useRef<string | null>(null);
+  // Окно открылось на первом разделе — ничего не прокручивается: сверху описание видео.
+  const shown = useRef<{ key: string; current: number } | null>(null);
   useLayoutEffect(() => {
     const key = `${tab}:${current}`;
-    const first = shown.current === null;
-    if (shown.current === key) return;
-    shown.current = key;
+    const first = (shown.current?.current ?? -1) < 0;
+    if (shown.current?.key === key) return;
+    shown.current = { key, current };
     if (first || current < 0 || performance.now() < hold.current) return;
     const el = panel.current;
     const list = el?.querySelector<HTMLElement>('.vg-l');

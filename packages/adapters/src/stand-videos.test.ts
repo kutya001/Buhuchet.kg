@@ -104,9 +104,16 @@ describe('готовые ролики тестового стенда (docs/devi
     const files = release({ [item.file]: video, [item.cover]: cover });
     const full = {
       ...storage,
-      list: async () => ({
-        items: [{ key: 'org/a', size: STAND_STORAGE_MAX_BYTES - 50, modifiedAt: new Date(0) }],
-        next: null,
+      // Две страницы списка: занятое место — сумма обеих.
+      list: async (_prefix: string, after?: string) => ({
+        items: [
+          {
+            key: after ? 'org/b' : 'org/a',
+            size: STAND_STORAGE_MAX_BYTES / 2 - 25,
+            modifiedAt: new Date(0),
+          },
+        ],
+        next: after ? null : 'org/a',
       }),
     };
     await expect(uploadStandVideos(full, URL_, manifest, files.get)).rejects.toThrow('нет места');

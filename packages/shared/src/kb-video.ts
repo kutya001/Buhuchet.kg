@@ -52,12 +52,21 @@ export const VideoView = z.object({
 });
 export type VideoView = z.infer<typeof VideoView>;
 
+/** Текст от 1 знака без NUL: PostgreSQL его не хранит. */
+const guideText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((s) => !s.includes('\u0000'));
+
 /** Раздел видео с пояснением и шагами (решение заказчика 23.12.2026, прототип v216). */
 export const VideoChapterSchema = z.object({
   start: z.number().min(0).max(VIDEO_DURATION_MAX),
-  title: z.string().trim().min(1).max(VIDEO_CHAPTER_TITLE_MAX),
-  text: z.string().trim().min(1).max(VIDEO_CHAPTER_TEXT_MAX),
-  steps: z.array(z.string().trim().min(1).max(VIDEO_STEP_MAX)).max(VIDEO_STEPS_MAX),
+  title: guideText(VIDEO_CHAPTER_TITLE_MAX),
+  text: guideText(VIDEO_CHAPTER_TEXT_MAX),
+  steps: z.array(guideText(VIDEO_STEP_MAX)).max(VIDEO_STEPS_MAX),
 });
 
 /** Фраза субтитров. */
@@ -67,7 +76,7 @@ export const VideoCueSchema = z.object({
     .number()
     .min(0)
     .max(VIDEO_DURATION_MAX + 60),
-  text: z.string().trim().min(1).max(VIDEO_CUE_TEXT_MAX),
+  text: guideText(VIDEO_CUE_TEXT_MAX),
 });
 
 /** Разделы и субтитры — только в окне видео и в карточке Админки; в списках — их число. */
@@ -357,7 +366,7 @@ export const VideoAdminUpdate = VideoAdminFields.extend({
 /** «Разделы и субтитры»: пусто — убрать; описание — из файла JSON, если он был. */
 export const VideoGuideInput = VideoGuideSchema.extend({
   version: RecordVersion,
-  description: z.string().trim().min(1).max(VIDEO_DESC_MAX).optional(),
+  description: guideText(VIDEO_DESC_MAX).optional(),
 });
 export type VideoGuideInput = z.infer<typeof VideoGuideInput>;
 export const VideoAdminVersion = z.object({ version: RecordVersion });

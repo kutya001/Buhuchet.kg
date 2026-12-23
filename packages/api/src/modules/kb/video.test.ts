@@ -18,6 +18,7 @@ import {
   VideoViewList,
   type VideoAdminItem,
 } from '@buhuchet/shared';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readLandingDicts } from '../../landing-dicts';
 import {
@@ -638,6 +639,7 @@ describe.skipIf(!databaseAvailable())('Видео платформы: API', () =
         { chapters: [first, { ...second, start: 0 }], cues: [] },
         { chapters: [first, { ...second, start: 100 }], cues: [] },
         { chapters: [{ ...first, text: ' ' }], cues: [] },
+        { chapters: [{ ...first, text: 'а\u0000б' }], cues: [] },
         { chapters: [], cues: [{ start: 5, end: 5, text: 'х' }] },
         { chapters: [], cues: [cues[1], cues[0]] },
         { chapters: [], cues: [{ start: 100, end: 101, text: 'х' }] },
@@ -646,6 +648,15 @@ describe.skipIf(!databaseAvailable())('Видео платформы: API', () =
         const res = await guide(admin, v.id, { version: v.version, ...bad });
         expect(res.status, JSON.stringify(bad).slice(0, 80)).toBe(400);
       }
+      const late = await guide(admin, v.id, {
+        version: v.version,
+        chapters: [first, { ...second, start: 100 }],
+        cues: [],
+      });
+      expect(ApiError.parse(await late.json()).error).toMatchObject({
+        code: 'video_guide',
+        details: { index: 1, problem: 'chapter_late' },
+      });
       expect((await open(owner, v.id)).guide).toEqual({ chapters: [], cues: [] });
     });
 
@@ -685,6 +696,22 @@ describe.skipIf(!databaseAvailable())('Видео платформы: API', () =
         version: live.version,
       });
       expect(wiped.status).toBe(400);
+      // Старое видео без описания снять можно, вернуть — только с описанием.
+      await f.t.admin.db.execute(sql`update videos set description = '' where id = ${live.id}`);
+      const offed = VideoAdminSaved.parse(
+        await ok(
+          await call('POST', `/api/admin/videos/${live.id}/off`, admin, {
+            version: live.version,
+            off: true,
+          }),
+        ),
+      ).video;
+      const back = await call('POST', `/api/admin/videos/${live.id}/off`, admin, {
+        version: offed.version,
+        off: false,
+      });
+      expect(back.status).toBe(400);
+      expect(await errorOf(back)).toBe('description_required');
     });
 
     it('гость лендинга получает разделы видео «На лендинге», остальных видео — нет', async () => {
