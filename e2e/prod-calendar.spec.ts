@@ -98,7 +98,7 @@ test.describe('«Справочники» → «Производственный
       const info = await pickDay(page, '2027-06-02');
       await info.locator('[data-pcal-report-day]').click();
       const form = page.getByRole('dialog', { name: 'Сообщить о неточности в календаре' });
-      await expect(form.getByLabel('День', { exact: true })).toHaveValue('2027-06-02');
+      await expect(form.locator('input[type="date"]')).toHaveValue('2027-06-02');
       await expect(form.getByLabel('Как показано сейчас')).toHaveValue('Рабочий день');
       const wrong = `Это выходной, ${org.owner}`;
       await form.getByLabel('Что неверно').fill(wrong);

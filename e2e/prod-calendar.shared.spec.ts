@@ -44,17 +44,18 @@ test.describe('Админка: «Производственный календа
 
       const history = page.locator('[data-pdicts-history]');
       await expect(history).toContainText(
-        `Календарь: ${ru} — было: Рабочий день, стало: Перенесённый выходной «${name}»`,
+        `Календарь: ${ru} — было: Рабочий день, стало: Перенесённый выходной «Перенос: ${name}»`,
       );
       await putDay(page.request, origin, date, 'std');
       await page.reload();
       await showYear(page, next);
       await expect(await pickDay(page, date)).toContainText('Рабочий день');
       await expect(history).toContainText(
-        `Календарь: ${ru} — было: Перенесённый выходной «${name}», стало: Рабочий день`,
+        `Календарь: ${ru} — было: Перенесённый выходной «Перенос: ${name}», стало: Рабочий день`,
       );
-      await page.keyboard.press('Escape');
 
+      // На телефоне «+ Добавить» прячется при прокрутке вниз — страница открывается заново.
+      await page.goto('/app/pdicts/calendar');
       await page.getByRole('button', { name: 'Добавить', exact: true }).click();
       await page.getByRole('menuitem', { name: /копированием/ }).click();
       const copy = page.getByRole('dialog', {
@@ -110,8 +111,8 @@ test.describe('Админка: «Производственный календа
 
       const loads = (await (
         await page.request.get('/api/admin/platform-dict-loads?sort=at.desc&size=all')
-      ).json()) as { items: { id: string; file: string }[] };
-      loadId = loads.items.find((x) => x.file === `${name}.pdf`)?.id ?? '';
+      ).json()) as { items: { id: string; dict: string }[] };
+      loadId = loads.items.find((x) => x.dict === 'calendar')?.id ?? '';
       expect(loadId).not.toBe('');
       const back = await page.request.post(`/api/admin/platform-dict-loads/${loadId}/rollback`, {
         headers: { origin },
