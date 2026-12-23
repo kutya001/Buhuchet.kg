@@ -168,6 +168,7 @@ export const TELEGRAM_TEXTS = {
   'telegram.done.not_me_admin': { ru: '✓ Сеансы завершены', section: S },
   // Заявка с сайта в Telegram — с кнопками (поток Т, задача Т6; прототип v103 admin/tg-leads.js):
   // строки таблицы сообщения и подпись погашенной кнопки; заголовок и подписи кнопок — шаблоны.
+  'telegram.lead.docs_head': { ru: 'Документы по заявке с сайта', section: S },
   'telegram.lead.firm': { ru: 'Фирма', section: S },
   'telegram.lead.size': { ru: 'Контрагентов', section: S },
   'telegram.lead.contact': { ru: 'Контакт', section: S },

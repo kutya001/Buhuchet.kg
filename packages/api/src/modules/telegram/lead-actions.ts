@@ -4,6 +4,7 @@ import {
   leadBotCanRefuse,
   leadBotCanWork,
   leadBotFirm,
+  leadName,
   leadBotReason,
   leadStatusChange,
   type LeadStatus,
@@ -89,7 +90,7 @@ const leadWork: BotAction = {
       }
       return {
         done: ctx.tr('telegram.done.work'),
-        reply: await ctx.text('tgActLeadWork', { фирма: leadBotFirm(lead.firm) }),
+        reply: await ctx.text('tgActLeadWork', { фирма: leadBotFirm(leadName(lead)) }),
       };
     }),
 };
@@ -112,7 +113,7 @@ const leadNo: BotAction = {
       if (!canRefuse(lead)) return refused(ctx, 'tgActStale');
       return {
         ask: {
-          text: await ctx.text('tgLeadAskWhy', { фирма: leadBotFirm(lead.firm) }),
+          text: await ctx.text('tgLeadAskWhy', { фирма: leadBotFirm(leadName(lead)) }),
           action: LEAD_BOT_ACTIONS.why,
           kind: 'text',
         },
@@ -138,7 +139,7 @@ const leadNoWhy: BotAction = {
         done: ctx.tr('telegram.done.lead_no'),
         off: [LEAD_BOT_ACTIONS.work],
         say: await ctx.text('tgLeadRefused', {
-          фирма: leadBotFirm(lead.firm),
+          фирма: leadBotFirm(leadName(lead)),
           причина: reason,
         }),
         // Причина — и заявителю, если он подключил Telegram (доработки 14.11.2026, блок 1).

@@ -77,6 +77,7 @@ export function PhoneMenu({
   active,
   label,
   onSelect,
+  top,
   footer,
   Link = DefaultLink,
 }: {
@@ -85,11 +86,14 @@ export function PhoneMenu({
   /** «Другие модули». */
   label: string;
   onSelect: (e: MouseEvent<HTMLAnchorElement>, module: PhoneModule) => void;
+  /** Над модулями: дата с календарём и тема (прототип v215 `.sheet-top`). */
+  top?: ReactNode;
   footer: ReactNode;
   Link?: ShellLink;
 }) {
   return (
     <>
+      {top}
       {modules.length > 0 && (
         <nav
           aria-label={label}

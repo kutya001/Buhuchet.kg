@@ -1,6 +1,8 @@
 import {
   auditActorName,
   calendarAdminYears,
+  calendarPut,
+  calendarView,
   gkedRuleEmpty,
   isEveryYear,
   propertyRateTyiyn,
@@ -8,6 +10,7 @@ import {
   toHistoryValue,
   weekdayMondayFirst,
   type CalendarDayKind,
+  type CalendarState,
   type GkedGroupActs,
   type GkedRule,
   type HistoryChange,
@@ -20,7 +23,7 @@ import {
 import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { smzWriter } from './admin-avg-wages-io';
 import { bikWriter } from './admin-bik-io';
-import { adminCalendarDelete, calendarDays } from './admin-calendar';
+import { calendarDays, saveCalendar, storedCalendar } from './admin-calendar';
 import type { IoRecord } from './admin-dict-io';
 import { dropLawLinks, lawLinkCount, lawLinksHistory } from './admin-law-links';
 import { LAW_SECTION_WRITERS } from './admin-law-links-io';
@@ -39,7 +42,7 @@ import type { AdminDictHistoryItem } from './admin-platform-dicts';
 import type { Tx } from '../client';
 import { writePlatformHistory } from '../platform-history';
 import type { RedueScope } from '../reports/reports-redue';
-import { gkedItems, platformAuditLog, productionCalendar, reportTypes } from '../schema';
+import { gkedItems, platformAuditLog, reportTypes } from '../schema';
 
 /*
  * Админка → «Справочники платформы» → «Выгрузить» и «Загрузить» у календаря, «Налогов и ставок» и групп
@@ -150,52 +153,51 @@ const calendarWriter: SectionWriter = {
     }
     const key = base ? String(base.data.key) : date;
     const after: IoValue = { code: date, name, active: true, data: { kind, rule, key } };
+    const stored = await storedCalendar(tx);
+    const { entries } = stored.state;
+    const now = entries.find((e) => e.day === key);
     // Праздник «каждый год» — строка в обоих годах: вторая строка с тем же названием уже записана.
-    const [now] = base
-      ? await tx.select().from(productionCalendar).where(eq(productionCalendar.day, key))
-      : [];
     if (base && !now) return CHANGED;
-    if (now && now.kind === kind && now.name === name) {
-      return { ok: true, record: { ...after, version: now.version } };
+    if (base && now!.kind === kind && now!.name === name) {
+      return { ok: true, record: { ...after, version: base.version } };
     }
-    if (!base) {
-      const [row] = await tx.execute<{ version: number | null }>(
-        sql`select app.admin_calendar_insert(${date}, ${kind}, ${name}) as version`,
-      );
-      const version = row?.version ?? null;
-      if (!version) return CHANGED;
-      await history(tx, 'calendar', key, 'create', [
-        { field: 'kind', to: kind },
-        ...(name ? [{ field: 'name', to: name }] : []),
-      ]);
-      return { ok: true, record: { ...after, version }, redue: CALENDAR_REDUE };
-    }
-    // Что запись не изменили после сравнения, проверяет отметка загрузки; здесь — нынешняя версия.
-    const [row] = await tx.execute<{ version: number | null }>(
-      sql`select app.admin_calendar_update(${key}, ${kind}, ${name}, ${now!.version}) as version`,
-    );
-    const version = row?.version ?? null;
-    if (!version) return CHANGED;
+    // День года — тем же правилом, что окно «Изменить день»: отметки дня не расходятся с его видом.
+    const decided = calendarView(stored.state).kind(date) === 'off';
+    const next: CalendarState = yearly
+      ? { ...stored.state, entries: entries.map((e) => (e.day === key ? { ...e, name } : e)) }
+      : calendarPut(
+          stored.state,
+          date,
+          kind === 'workday' ? 'work' : kind === 'transfer' ? 'mov' : decided ? 'off' : 'hol',
+          name,
+        );
+    await saveCalendar(tx, stored, next);
+    const saved = (await calendarDays(tx, today)).find((x) => x.date === date);
+    if (!saved) return CHANGED;
     const changes: HistoryChange[] = [];
-    if (now!.kind !== kind) changes.push({ field: 'kind', from: now!.kind, to: kind });
-    if (now!.name !== name) changes.push({ field: 'name', from: now!.name, to: name });
-    await history(tx, 'calendar', key, 'update', changes);
-    return { ok: true, record: { ...after, version }, redue: CALENDAR_REDUE };
+    if (now?.kind !== saved.kind)
+      changes.push({ field: 'kind', ...(now ? { from: now.kind } : {}), to: saved.kind });
+    if ((now?.name ?? '') !== saved.name)
+      changes.push({ field: 'name', ...(now ? { from: now.name } : {}), to: saved.name });
+    await history(tx, 'calendar', key, now ? 'update' : 'create', changes);
+    return { ok: true, record: { ...after, version: saved.version }, redue: CALENDAR_REDUE };
   },
+  /** Откат загрузок до версии 215: у них нет снимка календаря. */
   async remove(tx, record) {
     const key = String(record.data.key ?? record.code);
     if (isEveryYear(key)) return CHANGED;
-    const [now] = await tx
-      .select({ version: productionCalendar.version })
-      .from(productionCalendar)
-      .where(eq(productionCalendar.day, key));
+    const stored = await storedCalendar(tx);
+    const now = stored.state.entries.find((e) => e.day === key);
     if (!now) return { ok: true };
-    const deleted = await adminCalendarDelete(tx, key, now.version);
-    return deleted.ok
-      ? { ok: true, record, redue: CALENDAR_REDUE }
-      : deleted.reason === 'not_found'
-        ? { ok: true }
-        : CHANGED;
+    await saveCalendar(tx, stored, {
+      ...stored.state,
+      entries: stored.state.entries.filter((e) => e.day !== key),
+    });
+    await history(tx, 'calendar', key, 'delete', [
+      { field: 'kind', from: now.kind },
+      ...(now.name ? [{ field: 'name', from: now.name }] : []),
+    ]);
+    return { ok: true, record, redue: CALENDAR_REDUE };
   },
 };
 

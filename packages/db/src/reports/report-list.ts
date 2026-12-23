@@ -1707,6 +1707,8 @@ export interface CalendarReportRow {
   paid: number;
   overdue: boolean;
   payOverdue: boolean;
+  /** Срок сдачи перенесён с нерабочего дня, а не назначен вручную. */
+  dueMoved: boolean;
   responsibleId: string | null;
   responsibleName: string | null;
 }
@@ -1746,6 +1748,7 @@ export async function calendarReportRows(
       paid: reports.paid,
       overdue: sql<boolean>`${overdueOf(o.today)}`,
       payOverdue: sql<boolean>`${payOverdueOf(o.today, o.taxpay)}`,
+      dueMoved: sql<boolean>`${reports.dueDate} <> ${reports.dueBase} and not ${reports.dueManual}`,
       responsibleId: reports.responsibleEmployeeId,
       responsibleName: employees.shortName,
     })

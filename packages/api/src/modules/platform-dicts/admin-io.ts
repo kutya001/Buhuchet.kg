@@ -21,6 +21,7 @@ import {
   RedueTimeoutError,
   rollbackDictLoad,
   SECTION_WRITERS,
+  storedCalendar,
   withUserContext,
   type AdminDictSaveResult,
   type DictLoadAdded,
@@ -824,8 +825,13 @@ export function adminDictImportApplyHandler(
     const t = await translator(deps);
     const body = await adminTx(deps, c, async (tx) => {
       await lockDictLoads(tx);
+      // У календаря в «Загрузки» — он сам до и после: откат возвращает его целиком.
+      const calendar = async () =>
+        dict === 'calendar' ? (await storedCalendar(tx)).state : undefined;
+      const before = await calendar();
       const outcome = await runImport(tx, dict, table, t, todayOf(deps));
       const { preview } = outcome;
+      const after = await calendar();
       // ОТКЛОНЕНИЕ: docs/deviations.md#Д-16 — справочник или файл изменились после сравнения.
       if (preview.stamp !== stamp) importFail('import_changed', 409);
       if (!preview.add.length && !preview.change.length && !preview.off.length) {
@@ -839,6 +845,7 @@ export function adminDictImportApplyHandler(
         disabled: preview.off.length,
         before: outcome.before,
         added: outcome.added,
+        ...(before && after ? { snapshot: { before, after } } : {}),
       });
       const queued = outcome.redue ? await enqueueDuesRecalc(tx, outcome.redue) : undefined;
       return { load: loadBody((await getDictLoad(tx, id))!), preview, queued };
@@ -994,7 +1001,8 @@ export function rollbackDictLoadHandler(
       if (result.reason === 'not_last') {
         return apiFail(409, 'load_not_last', t('err.load_not_last'));
       }
-      const { name } = result;
+      // У календаря откат — целиком: изменённого значения с названием нет.
+      const name = result.name || t('dicts.platform.dict.calendar');
       const code = result.reason === 'changed_after' ? 'load_changed_after' : 'load_restore_failed';
       return apiFail(409, code, t(`err.${code}`, { name }), { name });
     });

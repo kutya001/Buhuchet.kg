@@ -5,8 +5,13 @@ import {
   BANK_KINDS,
   BENEFIT_KINDS,
   BIZ_SIZES,
-  CALENDAR_ADD_TYPES,
   CALENDAR_DAY_KINDS,
+  CALENDAR_EDIT_KINDS,
+  CALENDAR_FILE_NAME_MAX,
+  CALENDAR_NAME_MAX,
+  CALENDAR_ORDER_NO_MAX,
+  CALENDAR_TEXT_MAX,
+  calendarNeedsName,
   DECLARATION_FOR,
   DICT_NAME_MAX,
   DICT_NOTE_MAX,
@@ -55,6 +60,10 @@ import { EnRatePeriod, GkedRule } from './platform-dicts';
  */
 
 const message = (key: UiTextKey) => ({ message: key });
+/** Без нулевого символа: PostgreSQL его не хранит. */
+const noNul = (s: string) => !s.includes('\u0000');
+const CONTROL = /\p{Cc}/u;
+const oneLine = (s: string) => !CONTROL.test(s);
 
 export const AdminValueDictParam = z.object({ dict: z.enum(ADMIN_VALUE_DICTS) });
 
@@ -667,53 +676,32 @@ export const AdminDictHistory = z.object({
 });
 export type AdminDictHistory = z.infer<typeof AdminDictHistory>;
 
-/**
- * День вкладки «Календарь»: ключ записи (`MM-DD` — праздник каждый год, иначе дата), дата в году
- * списка, вид и название. У дней из наполнения «Создано» пусто, как у значений справочников.
- */
-export const AdminCalendarDay = z.object({
-  key: z.string(),
-  date: IsoDate,
-  kind: z.enum(CALENDAR_DAY_KINDS),
-  name: z.string(),
-  everyYear: z.boolean(),
-  audit: RecordAudit.extend({ createdAt: z.iso.datetime().nullable() }),
-  version: RecordVersion,
-});
-export type AdminCalendarDay = z.infer<typeof AdminCalendarDay>;
-
-/** Дни текущего и следующего года; `nextFilled` — в следующем году уже есть даты «только в этом году». */
-export const AdminCalendarList = listPageSchema(AdminCalendarDay).extend({
-  year: z.number().int(),
-  nextFilled: z.boolean(),
-  /**
-   * Пример переноса для пояснения (прототип): вид, период словами, срок по закону и после переноса;
-   * без перенесённых сроков — null.
-   */
-  example: z
-    .object({ type: z.string(), period: z.string(), from: IsoDate, to: IsoDate })
-    .nullable(),
-});
-export type AdminCalendarList = z.infer<typeof AdminCalendarList>;
-
-/** Окно «Нерабочий день» (прототип holidayDlg): дата, тип и название праздника. */
-export const AdminCalendarAddForm = z
+/** «Изменить день календаря» (прототип v215 pcalEditDlg): дата, вид дня и название. */
+export const AdminCalendarDayForm = z
   .object({
     date: z.string().trim().refine(isIsoDate, message('pdicts.cal.err.date')),
-    type: z.enum(CALENDAR_ADD_TYPES),
-    name: text(DICT_NAME_MAX),
+    kind: z.enum(CALENDAR_EDIT_KINDS),
+    name: text(CALENDAR_NAME_MAX),
   })
-  .refine((x) => x.type === 'workday' || x.name.length > 0, {
+  .refine((x) => !calendarNeedsName(x.kind) || x.name.length > 0, {
     path: ['name'],
-    ...message('pdicts.cal.err.name'),
+    ...message('prodcal.err.name'),
   });
-export type AdminCalendarAddFormInput = z.input<typeof AdminCalendarAddForm>;
-export type AdminCalendarAddForm = z.output<typeof AdminCalendarAddForm>;
+export type AdminCalendarDayForm = z.output<typeof AdminCalendarDayForm>;
 
-/** Ключ дня календаря: `MM-DD` или `YYYY-MM-DD`. */
-export const AdminCalendarDayParam = z.object({
-  key: z.string().regex(/^(\d{4}-)?\d{2}-\d{2}$/),
+/**
+ * «Загрузить файл года»: текст приказа — из PDF его достаёт браузер, разбирает заново сервер; номер и дата —
+ * если в файле их нет. `stamp` — отметка календаря, с которым показано сравнение.
+ */
+export const AdminCalendarFileForm = z.object({
+  text: z.string().min(1).max(CALENDAR_TEXT_MAX).refine(noNul),
+  fileName: z.string().trim().max(CALENDAR_FILE_NAME_MAX).refine(oneLine),
+  orderNo: z.string().trim().max(CALENDAR_ORDER_NO_MAX).refine(oneLine),
+  orderDate: IsoDate.nullable(),
+  stamp: z.string().regex(/^[0-9a-f]{64}$/),
 });
+export type AdminCalendarFileForm = z.infer<typeof AdminCalendarFileForm>;
+export const AdminCalendarFileText = AdminCalendarFileForm.pick({ text: true });
 
 /**
  * Предпросмотр пересчёта сроков после правки каталога (задача 2.37; ТЗ «система показывает, сколько

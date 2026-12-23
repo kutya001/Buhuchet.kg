@@ -633,18 +633,15 @@ export const ADMIN_DICT_COLUMNS: Readonly<Record<AdminValueDict, readonly AdminD
   reasons: [N, CODE, VALUE, c('note', 'text', 'pdicts.col.note', true), USED, STATUS],
 };
 
-/**
- * Столбцы вкладки «Календарь» (прототип renderPDicts, `adm-cal`): дни текущего и следующего года, по
- * умолчанию — по дате.
- */
-export const ADMIN_CALENDAR_COLUMNS: readonly AdminDictColumn[] = [
+/** Столбцы «Списка» производственного календаря (прототип v215, `pcal-days`): по умолчанию — по дате. */
+export const CALENDAR_DAY_COLUMNS: readonly AdminDictColumn[] = [
   c('date', 'date', 'pdicts.cal.col.date'),
   c('dow', 'enum', 'pdicts.cal.col.dow'),
   c('name', 'text', 'pdicts.cal.col.name'),
-  c('kind', 'enum', 'pdicts.cal.col.kind'),
-  c('rule', 'enum', 'pdicts.cal.col.rule'),
+  c('kind', 'enum', 'prodcal.col.kind'),
+  c('moved', 'date', 'prodcal.col.moved'),
 ];
-export const ADMIN_CALENDAR_SORT: ListSort = { key: 'date', dir: 'asc' };
+export const CALENDAR_DAY_SORT: ListSort = { key: 'date', dir: 'asc' };
 
 /**
  * Сортировка списка по умолчанию (как в прототипе, docs/deviations.md п. 48): короткий справочник — в

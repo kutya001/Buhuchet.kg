@@ -141,6 +141,23 @@ export interface LeadNotice {
   message: BotMessage;
 }
 
+/**
+ * Сообщение о заявке — в очередь администраторам платформы, в той же транзакции: о новой (`eventId` null),
+ * о повторной и о приложенных документах (событие этого момента). Ответ — сколько поставлено.
+ */
+export async function notifyLead(
+  tx: Tx,
+  leadId: string,
+  eventId: string | number | null,
+  notice: LeadNotice,
+  now: Date,
+): Promise<number> {
+  const sent = await tx.execute<{ n: number }>(sql`
+    select app.lead_notify(${leadId}::uuid, ${eventId}::bigint, ${notice.text},
+      ${JSON.stringify(notice.message)}::jsonb, ${now.toISOString()}::timestamptz) as n`);
+  return Number(sent[0]?.n ?? 0);
+}
+
 export type LeadSubmitOutcome = 'created' | 'repeat' | 'trap' | 'limited';
 
 /**
@@ -210,12 +227,7 @@ export async function submitLead<R = undefined>(
         size: row.size ?? '',
         status: row.status ?? 'new',
       });
-      if (notice) {
-        const sent = await tx.execute<{ n: number }>(sql`
-          select app.lead_notify(${row.lead_id}::uuid, ${row.event_id}::bigint, ${notice.text},
-            ${JSON.stringify(notice.message)}::jsonb, ${now}::timestamptz) as n`);
-        queued = Number(sent[0]?.n ?? 0);
-      }
+      if (notice) queued = await notifyLead(tx, row.lead_id, row.event_id, notice, s.now);
     }
     const extra = (
       within ? await within(tx, { outcome: row.outcome, leadId: row.lead_id }) : undefined
@@ -240,7 +252,7 @@ const LEAD_STATUS_ORDER = sql.raw(
  */
 // Столбец заявки с именем представления: в подзапросе Drizzle пишет имя столбца без него.
 const LEAD_ID = sql.raw('"admin_leads"."id"');
-const BY_GUEST = sql<boolean>`coalesce((select le.kind in ('created', 'repeat')
+const BY_GUEST = sql<boolean>`coalesce((select le.kind in ('created', 'repeat', 'docs_in')
   from app.admin_lead_events le where le.lead_id = ${LEAD_ID}
   order by le.at desc, le.id desc limit 1), true)`;
 /**

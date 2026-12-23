@@ -629,7 +629,8 @@ export const GRID_KEYS = [
   'pdicts.banks',
   // «БИК банков» (доработки 19.12.2026, П5; прототип v107 `'adm-bik'`).
   'pdicts.bik',
-  'pdicts.calendar',
+  // «Производственный календарь», вид «Список» (доработки 23.12.2026, П2; прототип v215 `'pcal-days'`).
+  'prodcal.days',
   'pdicts.cats',
   'pdicts.reasons',
   'pdicts.perms',

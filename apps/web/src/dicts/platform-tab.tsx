@@ -203,7 +203,7 @@ function Tiles({
  * «Справочники» → «Справочники платформы» (ТЗ «Справочники платформы — только просмотр»; прототип
  * modules/dicts.js `renderDicts`, dict-guide.js `orgDictGroups`): пояснение, что списки ведёт
  * администратор платформы, с «Попросить добавить»; плитки справочников по группам — плитка открывает
- * окно со значениями, «Виды отчётов» — свою вкладку; «Поиск по всем значениям». «+ Добавить» →
+ * окно со значениями, «Виды отчётов» и «Календарь» — свою вкладку; «Поиск по всем значениям». «+ Добавить» →
  * «Подключить из каталога», «Попросить добавить» и «Мои запросы» (docs/deviations.md п. 46) — тоже
  * здесь.
  */
@@ -217,7 +217,9 @@ export function PlatformDicts() {
 
   const open = (x: PlatformDictGroups['groups'][number]['tabs'][number], group: string) => {
     if (!isOrgDictWindowId(x.id)) return router.push(tabHref('dicts', 'types'));
-    setWin(openSlot({ id: x.id, tab: x.tab, about: x.about, usedIn: x.usedIn, group }));
+    // «Календарь» — своя вкладка модуля (прототип v215 orgDictDefs `go:'cal'`).
+    if (x.id === 'calendar') return router.push(tabHref('dicts', 'cal'));
+    setWin(openSlot<DictTile>({ id: x.id, tab: x.tab, about: x.about, usedIn: x.usedIn, group }));
   };
 
   return (

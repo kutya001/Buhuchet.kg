@@ -446,6 +446,9 @@ export const MESSAGE_TEMPLATE_VARIABLES: Readonly<Record<string, readonly string
   tgLeadGot: ['фирма'],
   tgLeadLinkBad: [],
   tgLeadNo: ['фирма', 'причина'],
+  // «Запросить документы» (прототип v215): просьба со ссылкой на второй шаг и кнопка под ней.
+  tgLeadDocs: ['имя', 'ссылка'],
+  tgBtnLeadDocs: [],
   tgLeadDone: ['организация', 'логин', 'дней'],
   tgSetPassNew: ['логин', 'дней'],
   tgBtnSetPass: [],
@@ -700,6 +703,8 @@ export const MESSAGE_TEMPLATE_ORDER = [
   'tgLeadGot',
   'tgLeadLinkBad',
   'tgLeadNo',
+  'tgLeadDocs',
+  'tgBtnLeadDocs',
   'tgLeadDone',
   'tgSetPassNew',
   'tgBtnSetPass',

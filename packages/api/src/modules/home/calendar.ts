@@ -146,6 +146,7 @@ async function reportPart(
       paid: r.paid,
       overdue: r.overdue,
       payOverdue: r.payOverdue,
+      dueMoved: r.dueMoved,
       responsibleId: r.responsibleId,
       responsibleName: r.responsibleName,
     })),

@@ -35,6 +35,7 @@ import { FILES_TEXTS } from './files-texts';
 import { GRID_TEXTS } from './grid-texts';
 import { HOME_TEXTS } from './home-texts';
 import { CALENDAR_TEXTS } from './calendar-texts';
+import { PRODCAL_TEXTS } from './prodcal-texts';
 import { ADMIN_FILES_TEXTS } from './admin-files-texts';
 import { KB_ADMIN_TEXTS } from './kb-admin-texts';
 import { KB_TEXTS } from './kb-texts';
@@ -153,6 +154,7 @@ export const UI_TEXTS = {
   ...ADMIN_FILES_TEXTS,
   ...LEADS_TEXTS,
   ...DICTS_TEXTS,
+  ...PRODCAL_TEXTS,
   ...REQUESTS_TEXTS,
   ...MONEY_TEXTS,
   ...TAX_MONEY_TEXTS,

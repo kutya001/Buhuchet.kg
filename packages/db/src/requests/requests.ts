@@ -403,6 +403,8 @@ export async function requestSimilarNames(
     }
     case 'dm':
       return names(await tx.select({ name: dmTemplates.name }).from(dmTemplates));
+    // У неточности в календаре похожих значений нет: это правка дня, а не новое значение.
+    case 'cal':
     case 'other':
       return [];
   }

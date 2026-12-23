@@ -1,26 +1,36 @@
 import {
-  ADMIN_CALENDAR_COLUMNS,
-  ADMIN_CALENDAR_SORT,
   auditActorName,
-  calendarAddKind,
-  calendarAddProblems,
   calendarAdminYears,
   calendarCopyPlan,
-  isEveryYear,
-  isIsoDate,
+  calendarEntryChanges,
+  calendarKindOff,
+  calendarPut,
+  calendarPutProblems,
+  calendarSpecialDays,
+  calendarView,
+  calendarYear,
+  CALENDAR_DAY_COLUMNS,
+  CALENDAR_DAY_SORT,
+  nextWorkingDay,
+  productionCalendar as calendarOf,
   weekdayMondayFirst,
-  type CalendarAddInput,
-  type CalendarAddProblem,
   type CalendarCopyItem,
   type CalendarDayKind,
+  type CalendarEditKind,
   type CalendarEntry,
+  type CalendarPutProblem,
+  type CalendarSpecialDay,
+  type CalendarState,
+  type CalendarYearInfo,
   type HistoryChange,
   type IsoDate,
   type ListQuery,
 } from '@buhuchet/domain';
 import { and, asc, count, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
 import type { AdminDictHistoryItem } from './admin-platform-dicts';
-import type { Tx } from '../client';
+import { lockDictLoads } from './dict-loads-lock';
+import type { Db, Tx } from '../client';
 import {
   selectListExport,
   selectListPage,
@@ -31,36 +41,30 @@ import {
   type ListTexts,
 } from '../list';
 import { writePlatformHistory } from '../platform-history';
-import { platformAuditLog, productionCalendar } from '../schema';
+import { platformAuditLog, productionCalendar, productionCalendarYears } from '../schema';
 
 /*
- * Админка → «Справочники платформы» → «Календарь» (задача 2.36; ТЗ «Производственный календарь КР»;
- * прототип admin/platform-dicts.js и platform-dicts-edit.js: holidayRows, holidayDlg, calCopyDlg): дни
- * текущего и следующего года, «Нерабочий день», «Удалить» и «Календарь на следующий год копированием».
- * Пишет администратор платформы функциями базы (миграция 0051), история — в `platform_audit_log`
- * (сущность `platform_dict`, ключ `calendar:<день>`).
+ * «Производственный календарь» (ТЗ «Производственный календарь КР»; доработки 23.12.2026, П2; прототип v215
+ * modules/prod-cal.js, admin/prod-cal-admin.js): состояние календаря — записи, по которым переносятся сроки
+ * (`production_calendar`), и сведения о годах из приказов (`production_calendar_years`); «Список» особых дней
+ * года; правка дня и копирование на следующий год. Читают все, пишет администратор платформы функциями
+ * базы (миграции 0051, 0068, 0209), история — в `platform_audit_log` (сущность `platform_dict`, ключ
+ * `calendar:<день>`).
  */
 
-/** День календаря в Админке: запись (`key`) на дату года списка. */
+/** День календаря текущего и следующего года для Excel: запись (`key`) на дату года. */
 export interface AdminCalendarDayRecord {
   key: string;
   date: IsoDate;
   kind: CalendarDayKind;
   name: string;
   everyYear: boolean;
-  audit: {
-    createdAt: Date | null;
-    createdBy: string | null;
-    updatedAt: Date;
-    updatedBy: string | null;
-  };
   version: number;
 }
 
 const entityId = (day: string) => `calendar:${day}`;
 
-/** Все записи календаря как есть — для правил (`calendarYear`, `calendarAddProblems`). */
-async function calendarRecords(tx: Tx) {
+async function calendarRecords(tx: Db | Tx) {
   return tx.select().from(productionCalendar).orderBy(asc(productionCalendar.day));
 }
 
@@ -71,67 +75,130 @@ const entryOf = (r: { day: string; kind: CalendarDayKind; name: string }): Calen
 });
 
 /**
- * Дни текущего и следующего года по Бишкеку (прототип: holidayRows(y) и holidayRows(y + 1)): праздник
- * «каждый год» — в обоих годах, 29 февраля — только в високосном.
+ * Дни текущего и следующего года по Бишкеку: праздник «каждый год» — в обоих годах, если на эту дату нет
+ * своей записи; отменённый на дату — не показывается (правила — `calendarYear`).
  */
 export async function calendarDays(tx: Tx, today: IsoDate): Promise<AdminCalendarDayRecord[]> {
-  const years = calendarAdminYears(today);
   const rows = await calendarRecords(tx);
-  return rows
-    .flatMap((r) => {
-      const everyYear = isEveryYear(r.day);
-      const dates = everyYear ? years.map((y) => `${y}-${r.day}`) : [r.day];
-      const createdBy = auditActorName(r.createdBy, null);
-      return dates
-        .filter((d) => isIsoDate(d) && years.includes(Number(d.slice(0, 4))))
-        .map((date): AdminCalendarDayRecord => ({
-          key: r.day,
-          date,
-          kind: r.kind,
-          name: r.name,
-          everyYear,
-          audit: {
-            createdAt: r.createdAt,
-            createdBy,
-            updatedAt: r.updatedAt,
-            updatedBy: auditActorName(r.updatedBy, null) ?? createdBy,
-          },
-          version: r.version,
-        }));
-    })
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.key < b.key ? -1 : 1));
+  const versions = new Map(rows.map((r) => [r.day, r.version]));
+  const entries = rows.map(entryOf);
+  return calendarAdminYears(today).flatMap((year) =>
+    calendarYear(entries, year).map((d) => {
+      const key = d.everyYear ? d.date.slice(5) : d.date;
+      return { key, ...d, version: versions.get(key)! };
+    }),
+  );
 }
 
-/* ───────────── Список ───────────── */
+/* ───────────── Состояние ───────────── */
+
+/** Календарь целиком и версии записей — для правки. */
+export interface StoredCalendar {
+  state: CalendarState;
+  entryVersions: ReadonlyMap<string, number>;
+  yearVersions: ReadonlyMap<number, number>;
+}
+
+export async function storedCalendar(tx: Db | Tx): Promise<StoredCalendar> {
+  const entries = await calendarRecords(tx);
+  const years = await tx
+    .select()
+    .from(productionCalendarYears)
+    .orderBy(asc(productionCalendarYears.year));
+  return {
+    state: {
+      entries: entries.map(entryOf),
+      years: years.map((y): CalendarYearInfo => ({
+        year: y.year,
+        orderNo: y.orderNo,
+        orderDate: y.orderDate,
+        replaces: y.replaces,
+        fileName: y.fileName,
+        note: y.note,
+        marks: y.marks,
+        norm: y.norm,
+        averages: y.averages,
+        loaded: y.loaded,
+      })),
+    },
+    entryVersions: new Map(entries.map((r) => [r.day, r.version])),
+    yearVersions: new Map(years.map((y) => [y.year, y.version])),
+  };
+}
+
+/** JSON с ключами по алфавиту: jsonb хранит ключи в своём порядке. */
+const stable = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+
+export const sameCalendar = (a: unknown, b: unknown): boolean => stable(a) === stable(b);
+
+/** Отметка состояния: календарь не изменился, пока было открыто окно «Загрузить файл года». */
+export const calendarStamp = (state: CalendarState): string =>
+  createHash('sha256').update(stable(state)).digest('hex');
+
+export interface CalendarDayEdit {
+  date: IsoDate;
+  by: string | null;
+  at: Date;
+}
+
+/** Кто и когда правил дни вручную — последняя запись истории каждой даты; видит только администратор. */
+export async function calendarDayEdits(tx: Tx): Promise<CalendarDayEdit[]> {
+  const rows = await tx
+    .selectDistinctOn([platformAuditLog.entityId], {
+      id: platformAuditLog.entityId,
+      at: platformAuditLog.at,
+      by: platformAuditLog.actorUserId,
+    })
+    .from(platformAuditLog)
+    .where(
+      and(
+        eq(platformAuditLog.entity, 'platform_dict'),
+        sql`${platformAuditLog.entityId} ~ '^calendar:[0-9]{4}-[0-9]{2}-[0-9]{2}$'`,
+      ),
+    )
+    .orderBy(platformAuditLog.entityId, desc(platformAuditLog.at), desc(platformAuditLog.id));
+  return rows.map((r) => ({
+    date: r.id.slice('calendar:'.length),
+    by: auditActorName(r.by, null),
+    at: r.at,
+  }));
+}
+
+/* ───────────── Список особых дней года ───────────── */
+
+/** Особый день года: `moved` — рабочий день, на который переносится срок; у рабочих дней — пусто. */
+export interface CalendarDayRecord extends CalendarSpecialDay {
+  moved: IsoDate | null;
+  edit: CalendarDayEdit | null;
+}
 
 /** Столбец строки из `jsonb_to_recordset`: ключи — постоянные имена столбцов, не ввод пользователя. */
 const field = (key: string) => sql.raw(`"r"."${key}"`);
 
 /** Строка списка: тексты столбцов, подписи кодов (`<ключ>_text`) и служебные поля. */
-function listRow(x: AdminCalendarDayRecord, ord: number, t: ListTexts) {
+function listRow(x: CalendarDayRecord, ord: number, t: ListTexts) {
   const dow = weekdayMondayFirst(x.date);
-  const rule = x.everyYear ? 'every' : 'once';
   return {
-    id: `${x.date}|${x.key}`,
     ord,
     date: x.date,
     dow: String(dow),
     dow_text: t(`pdicts.cal.dow.${dow}`),
-    // У рабочей субботы без названия — «Рабочая суббота» (прототип holidayRows).
-    name: x.name || t('dicts.platform.calendar.workday'),
+    // У дня без названия — его вид (прототип pcalSpecial).
+    name: x.name || t(`prodcal.kind.${x.kind}`),
     kind: x.kind,
-    kind_text: t(`dicts.platform.calendar.${x.kind}`),
-    rule,
-    rule_text: t(`pdicts.cal.rule.${rule}`),
-    created_at: x.audit.createdAt?.toISOString() ?? null,
-    updated_at: x.audit.updatedAt.toISOString(),
-    created_by: x.audit.createdBy,
-    updated_by: x.audit.updatedBy,
+    kind_text: t(`prodcal.kind.${x.kind}`),
+    moved: x.moved,
+    updated_at: x.edit?.at.toISOString() ?? null,
+    updated_by: x.edit?.by ?? null,
   };
 }
 
 const RECORD_DEFS = [
-  'id text',
   'ord integer',
   'date date',
   'dow text',
@@ -139,11 +206,8 @@ const RECORD_DEFS = [
   'name text',
   'kind text',
   'kind_text text',
-  'rule text',
-  'rule_text text',
-  'created_at timestamptz',
+  'moved date',
   'updated_at timestamptz',
-  'created_by text',
   'updated_by text',
 ].join(', ');
 
@@ -152,15 +216,16 @@ function recordset(rows: readonly ReturnType<typeof listRow>[]): SQL {
 }
 
 /** Столбцы с кодом в значении: на экране и в сортировке — подпись. */
-const TEXT_SHOWN = new Set(['dow', 'kind', 'rule']);
+const TEXT_SHOWN = new Set(['dow', 'kind']);
 
-export function adminCalendarListColumns(): ListColumns {
+/** `audit` — «Изменено» и «Изменил»: только администратору платформы. */
+export function calendarDayListColumns(audit: boolean): ListColumns {
   const columns: Record<string, ListColumn> = {};
-  for (const c of ADMIN_CALENDAR_COLUMNS) {
+  for (const c of CALENDAR_DAY_COLUMNS) {
     const column: ListColumn = { type: c.type, label: c.label, value: field(c.key) };
     if (TEXT_SHOWN.has(c.key)) {
       column.display = field(`${c.key}_text`);
-      // День недели — по порядку недели, остальные — по подписи.
+      // День недели — по порядку недели, вид дня — по подписи.
       column.sort =
         c.key === 'dow'
           ? { value: field('dow'), text: false }
@@ -168,11 +233,10 @@ export function adminCalendarListColumns(): ListColumns {
     }
     columns[c.key] = column;
   }
+  if (!audit) return columns;
   return {
     ...columns,
-    createdAt: { type: 'datetime', label: 'grid.col.created_at', value: field('created_at') },
     updatedAt: { type: 'datetime', label: 'grid.col.updated_at', value: field('updated_at') },
-    createdBy: { type: 'enum', label: 'grid.col.created_by', value: field('created_by') },
     updatedBy: { type: 'enum', label: 'grid.col.updated_by', value: field('updated_by') },
   };
 }
@@ -180,10 +244,26 @@ export function adminCalendarListColumns(): ListColumns {
 const NATURAL = [field('ord')];
 
 const sorted = (query: ListQuery): ListQuery =>
-  query.sort === undefined ? { ...query, sort: ADMIN_CALENDAR_SORT } : query;
+  query.sort === undefined ? { ...query, sort: CALENDAR_DAY_SORT } : query;
 
-async function listSource(tx: Tx, t: ListTexts, today: IsoDate) {
-  const days = await calendarDays(tx, today);
+export interface CalendarDaysOf {
+  year: number;
+  t: ListTexts;
+  /** Администратор платформы: с «Изменил» и «Изменено». */
+  audit: boolean;
+}
+
+async function listSource(tx: Tx, { year, t, audit }: CalendarDaysOf) {
+  const { state } = await storedCalendar(tx);
+  const edits = new Map(
+    audit ? (await calendarDayEdits(tx)).map((e) => [e.date, e] as const) : [],
+  );
+  const calendar = calendarOf(state.entries);
+  const days = calendarSpecialDays(calendarView(state), year).map((x): CalendarDayRecord => ({
+    ...x,
+    moved: calendarKindOff(x.kind) ? nextWorkingDay(calendar, x.date) : null,
+    edit: edits.get(x.date) ?? null,
+  }));
   return { days, source: recordset(days.map((x, i) => listRow(x, i + 1, t))) };
 }
 
@@ -192,29 +272,19 @@ const fromOf =
   (fields) =>
     tx.select(fields).from(source).$dynamic();
 
-/**
- * Страница «Календаря»: поиск, фильтры, сортировка (по умолчанию — по дате) и группы — общим механизмом
- * списков. `nextFilled` — в следующем году уже есть переносы или плавающие праздники: иначе над списком
- * предупреждение (прототип).
- */
-export async function listAdminCalendarPage(
-  tx: Tx,
-  query: ListQuery,
-  t: ListTexts,
-  today: IsoDate,
-) {
-  const { days, source } = await listSource(tx, t, today);
-  const byId = new Map(days.map((x) => [`${x.date}|${x.key}`, x]));
-  const [year, next] = calendarAdminYears(today);
+/** «Список» календаря: всё, что отличается от обычной недели, — общим механизмом списков. */
+export async function listCalendarDaysPage(tx: Tx, query: ListQuery, of: CalendarDaysOf) {
+  const { days, source } = await listSource(tx, of);
+  const byDate = new Map(days.map((x) => [x.date, x]));
   const page = await selectListPage({
     query: sorted(query),
-    columns: adminCalendarListColumns(),
+    columns: calendarDayListColumns(of.audit),
     natural: NATURAL,
-    defaultSort: ADMIN_CALENDAR_SORT,
+    defaultSort: CALENDAR_DAY_SORT,
     scope: undefined,
     select: ({ window, where, orderBy, limit, offset }) =>
       tx
-        .select({ id: sql<string>`${field('id')}`, ...window })
+        .select({ date: sql<string>`${field('date')}::text`, ...window })
         .from(source)
         .where(where)
         .orderBy(...orderBy)
@@ -222,25 +292,14 @@ export async function listAdminCalendarPage(
         .offset(offset),
     from: fromOf(tx, source),
   });
-  return {
-    ...page,
-    rows: page.rows.map((r) => byId.get(r.id)!),
-    year,
-    nextFilled: days.some((x) => !x.everyYear && x.date.startsWith(`${next}-`)),
-  };
+  return { ...page, rows: page.rows.map((r) => byDate.get(r.date)!) };
 }
 
-/** Значения столбца «Календаря» для фильтра-галочек; `q` — «Найти значение». */
-export async function listAdminCalendarValues(
-  tx: Tx,
-  key: string,
-  t: ListTexts,
-  today: IsoDate,
-  q?: string,
-) {
-  const { source } = await listSource(tx, t, today);
+/** Значения столбца для фильтра-галочек; `q` — «Найти значение». */
+export async function listCalendarDayValues(tx: Tx, key: string, of: CalendarDaysOf, q?: string) {
+  const { source } = await listSource(tx, of);
   return selectListValues({
-    columns: adminCalendarListColumns(),
+    columns: calendarDayListColumns(of.audit),
     key,
     scope: undefined,
     from: fromOf(tx, source),
@@ -248,21 +307,20 @@ export async function listAdminCalendarValues(
   });
 }
 
-/** «Календарь» для выгрузки в Excel: все дни под поиском и фильтрами, столбцы `keys`. */
-export async function exportAdminCalendar(
+/** Дни под поиском и фильтрами для выгрузки в Excel, столбцы `keys`. */
+export async function exportCalendarDays(
   tx: Tx,
   query: ListQuery,
   keys: readonly string[],
-  t: ListTexts,
-  today: IsoDate,
+  of: CalendarDaysOf,
 ) {
-  const { source } = await listSource(tx, t, today);
+  const { source } = await listSource(tx, of);
   return selectListExport({
     query: sorted(query),
-    columns: adminCalendarListColumns(),
+    columns: calendarDayListColumns(of.audit),
     keys,
     natural: NATURAL,
-    defaultSort: ADMIN_CALENDAR_SORT,
+    defaultSort: CALENDAR_DAY_SORT,
     scope: undefined,
     from: fromOf(tx, source),
   });
@@ -285,78 +343,100 @@ const createdHistory = (day: string, kind: CalendarDayKind, name: string) => ({
   changes: [{ field: 'kind', to: kind }, ...(name ? [{ field: 'name', to: name }] : [])],
 });
 
+/** Запись не прошла: не администратор или запись успели изменить — транзакция откатывается. */
+function mustSave(ok: unknown, what: string): void {
+  if (!ok) throw new Error(`Производственный календарь: ${what} не сохранён`);
+}
+
+/**
+ * Привести календарь к состоянию `after`: записываются только отличия от `stored`. Вызывающий держит
+ * `lockDictLoads` и прочитал `stored` под ним, поэтому версии не устаревают.
+ */
+export async function saveCalendar(
+  tx: Tx,
+  stored: StoredCalendar,
+  after: CalendarState,
+): Promise<void> {
+  const { removed, added, changed } = calendarEntryChanges(stored.state, after);
+  for (const e of removed) {
+    const [row] = await tx.execute<{ ok: boolean | null }>(
+      sql`select app.admin_calendar_delete(${e.day}, ${stored.entryVersions.get(e.day)!}) as ok`,
+    );
+    mustSave(row?.ok, e.day);
+  }
+  for (const e of added) mustSave(await insertDay(tx, e.day, e.kind, e.name), e.day);
+  for (const e of changed) {
+    const [row] = await tx.execute<{ version: number | null }>(
+      sql`select app.admin_calendar_update(${e.day}, ${e.kind}, ${e.name}, ${stored.entryVersions.get(e.day)!}) as version`,
+    );
+    mustSave(row?.version, e.day);
+  }
+  const was = new Map(stored.state.years.map((y) => [y.year, y]));
+  const now = new Set(after.years.map((y) => y.year));
+  for (const info of after.years) {
+    if (sameCalendar(was.get(info.year), info)) continue;
+    const { year, ...data } = info;
+    const [row] = await tx.execute<{ version: number | null }>(
+      sql`select app.admin_calendar_year_save(${year}, ${JSON.stringify(data)}::jsonb, ${stored.yearVersions.get(year) ?? null}::integer) as version`,
+    );
+    mustSave(row?.version, `год ${year}`);
+  }
+  for (const year of was.keys()) {
+    if (now.has(year)) continue;
+    const [row] = await tx.execute<{ ok: boolean | null }>(
+      sql`select app.admin_calendar_year_delete(${year}, ${stored.yearVersions.get(year)!}) as ok`,
+    );
+    mustSave(row?.ok, `год ${year}`);
+  }
+}
+
+/** «Было → стало» дня для истории: вид и название. */
+function dayChanges(before: CalendarState, after: CalendarState, date: IsoDate): HistoryChange[] {
+  const [was, now] = [calendarView(before), calendarView(after)];
+  const changes: HistoryChange[] = [];
+  if (was.kind(date) !== now.kind(date))
+    changes.push({ field: 'day', from: was.kind(date), to: now.kind(date) });
+  if (was.name(date) !== now.name(date))
+    changes.push({ field: 'name', from: was.name(date), to: now.name(date) });
+  return changes;
+}
+
 /*
  * Сроки несданных отчётов после правки календаря (прототип recalcDues) пересчитывает вызывающий после
  * конца транзакции: `redueAllOrgs` с областью «календарь» — каждая организация своей транзакцией.
  */
 
-export type AdminCalendarAddResult =
-  | { ok: true }
-  | { ok: false; reason: 'invalid'; problems: CalendarAddProblem[] }
-  | { ok: false; reason: 'not_found' };
+export type AdminCalendarPutResult =
+  /** `changed` — день стал другим; прежний вид и название — нечего сохранять и пересчитывать. */
+  | { ok: true; changed: boolean }
+  | { ok: false; reason: 'invalid'; problem: CalendarPutProblem };
 
 /**
- * «Нерабочий день» (прототип holidayDlg): праздник или перенос — на эту дату только в этом году,
- * рабочая суббота — без названия. Дата в годах вкладки, у рабочей субботы — суббота, дата ещё не занята
- * (`calendarAddProblems`); другой администратор успел добавить ту же дату — тоже «Эта дата уже есть».
+ * «Изменить день календаря» (прототип v215 pcalEditDlg): любой из семи видов дня только на эту дату, в
+ * текущем или следующем году.
  */
-export async function adminCalendarAdd(
+export async function adminCalendarPut(
   tx: Tx,
-  input: CalendarAddInput,
+  input: { date: string; kind: CalendarEditKind; name: string },
   today: IsoDate,
-): Promise<AdminCalendarAddResult> {
-  const entries = (await calendarRecords(tx)).map(entryOf);
-  const problems = calendarAddProblems(input, entries, today);
-  if (problems.length) return { ok: false, reason: 'invalid', problems };
-  const kind = calendarAddKind(input.type, input.name);
-  const name = kind === 'workday' ? '' : input.name.trim();
-  const version = await insertDay(tx, input.date.trim(), kind, name);
-  if (version === null) return { ok: false, reason: 'not_found' };
-  if (version === 0) {
-    return { ok: false, reason: 'invalid', problems: [{ field: 'date', code: 'date_taken' }] };
+): Promise<AdminCalendarPutResult> {
+  const [problem] = calendarPutProblems(input, calendarAdminYears(today));
+  if (problem) return { ok: false, reason: 'invalid', problem };
+  await lockDictLoads(tx);
+  const stored = await storedCalendar(tx);
+  const after = calendarPut(stored.state, input.date, input.kind, input.name);
+  if (sameCalendar(stored.state, after)) return { ok: true, changed: false };
+  await saveCalendar(tx, stored, after);
+  const changes = dayChanges(stored.state, after, input.date);
+  if (changes.length) {
+    await writePlatformHistory(tx, {
+      entity: 'platform_dict',
+      entityId: entityId(input.date),
+      action: 'update',
+      changes,
+    });
   }
-  await writePlatformHistory(tx, createdHistory(input.date.trim(), kind, name));
-  return { ok: true };
-}
-
-export type AdminCalendarDeleteResult =
-  | { ok: true }
-  | { ok: false; reason: 'not_found' | 'fixed' }
-  /** Версия устарела: `version` — нынешняя. */
-  | { ok: false; reason: 'changed'; version: number };
-
-/**
- * «Удалить» день той версии, что видел администратор; государственный праздник «каждый год» удалить
- * нельзя — `fixed` (прототип). В историю — что удалено.
- */
-export async function adminCalendarDelete(
-  tx: Tx,
-  key: string,
-  version: number,
-): Promise<AdminCalendarDeleteResult> {
-  if (isEveryYear(key)) return { ok: false, reason: 'fixed' };
-  const [before] = await tx
-    .select()
-    .from(productionCalendar)
-    .where(eq(productionCalendar.day, key));
-  if (!before) return { ok: false, reason: 'not_found' };
-  if (before.version !== version) return { ok: false, reason: 'changed', version: before.version };
-  const [row] = await tx.execute<{ deleted: boolean | null }>(
-    sql`select app.admin_calendar_delete(${key}, ${version}) as deleted`,
-  );
-  if (row?.deleted == null) return { ok: false, reason: 'not_found' };
-  // Другой администратор успел изменить или удалить день между чтением и удалением.
-  if (!row.deleted) return { ok: false, reason: 'not_found' };
-  await writePlatformHistory(tx, {
-    entity: 'platform_dict',
-    entityId: entityId(key),
-    action: 'delete',
-    changes: [
-      { field: 'kind', from: before.kind },
-      ...(before.name ? [{ field: 'name', from: before.name }] : []),
-    ],
-  });
-  return { ok: true };
+  return { ok: true, changed: true };
 }
 
 /** Что скопирует «Календарь на следующий год копированием»: год, в который копируется, и дни. */

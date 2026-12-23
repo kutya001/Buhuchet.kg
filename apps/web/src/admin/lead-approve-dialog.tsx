@@ -134,7 +134,7 @@ export function LeadApproveDialog({
       kind="form"
       size="mid"
       title={t('leads.approve.title')}
-      sub={`${l.firm} · ${l.name}`}
+      sub={[l.firm, l.name].filter(Boolean).join(' · ')}
       dirty={normalizeLogin(login) !== (lead.approve?.login ?? '')}
       footer={
         <>

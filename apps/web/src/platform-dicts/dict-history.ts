@@ -291,6 +291,19 @@ export function dictHistoryText(
  * «… удалено»; у рабочей субботы названия нет — «Рабочая суббота».
  */
 export function calendarHistoryText(item: Item, t: Translate): string {
+  const change = (field: string) => item.changes.find((c) => c.field === field);
+  // Файл года (доработки 23.12.2026, П2; прототип v215): год, номер приказа, сколько дней изменилось.
+  const year = item.action === 'import' ? change('year')?.to : undefined;
+  if (year) {
+    const n = ['added', 'changed', 'disabled'].reduce(
+      (sum, f) => sum + Number(change(f)?.to ?? 0),
+      0,
+    );
+    const no = change('orderNo')?.to;
+    return no
+      ? t('prodcal.hist.file_no', { y: shown(year), no: shown(no), n })
+      : t('prodcal.hist.file', { y: shown(year), n });
+  }
   const load = loadHistoryText('calendar', item, t);
   if (load !== null) return load;
   const day = item.code;
@@ -299,6 +312,22 @@ export function calendarHistoryText(item: Item, t: Translate): string {
   const name =
     item.label ||
     (kind && (kind.to ?? kind.from) === 'workday' ? t('dicts.platform.calendar.workday') : '');
+  // «Изменить день календаря»: вид и название дня до и после.
+  const kindOf = item.action === 'update' ? change('day') : undefined;
+  if (kindOf) {
+    const names = change('name');
+    const dayOf = (code: unknown, title: unknown) => {
+      const text = t(`prodcal.kind.${String(code)}` as UiTextKey);
+      return title && title !== text
+        ? t('prodcal.hist.day.named', { kind: text, name: shown(title) })
+        : text;
+    };
+    return t('prodcal.hist.day', {
+      date,
+      from: dayOf(kindOf.from, names?.from),
+      to: dayOf(kindOf.to, names?.to),
+    });
+  }
   // Загрузка из Excel меняет у праздника «каждый год» название (docs/deviations.md п. Д-19).
   const renamed = item.action === 'update' && item.changes.find((c) => c.field === 'name');
   if (renamed) {

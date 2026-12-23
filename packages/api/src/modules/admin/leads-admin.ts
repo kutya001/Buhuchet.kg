@@ -1,6 +1,10 @@
 import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
+import { secretBox } from '@buhuchet/adapters/secret-box';
+import { hashSessionToken, newLinkToken } from '@buhuchet/adapters/tokens';
 import {
   adminLeadById,
+  adminLeadDocsAsked,
+  adminLeadDocsLink,
   adminLeadDocs,
   adminLeadEvents,
   adminLoginsLike,
@@ -24,6 +28,7 @@ import {
   LEAD_DOC_CONTENT_TYPE,
   LEAD_MESSAGES,
   leadApproveRefusal,
+  leadDocsPath,
   leadOwnerLogin,
   leadOwnerLoginBase,
   leadStatusChange,
@@ -38,6 +43,8 @@ import {
   AdminLeadList,
   AdminLeadSummary,
   ApiError,
+  LeadDocsAsk,
+  LeadDocsLink,
   LeadNoteRequest,
   LeadStatusRequest,
   ListExportParams,
@@ -53,6 +60,7 @@ import { apiFail, listQueryOf, listQueryResponses, versionedSaveResponses } from
 import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '../../lists/export';
 import { requirePlatformAdmin } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
+import { botText, sendNow } from '../telegram/bot';
 import { sendLeadRefused } from '../telegram/lead-link';
 import { removeLeadObjects } from '../leads/lead-uploads';
 
@@ -81,7 +89,7 @@ export async function textsOf(deps: ApiDeps): Promise<Texts> {
 }
 
 /** Записи истории посетителя сайта; остальные пишет администратор платформы. */
-const GUEST_KINDS: ReadonlySet<string> = new Set(['created', 'repeat']);
+const GUEST_KINDS: ReadonlySet<string> = new Set(['created', 'repeat', 'docs_in']);
 
 const actorOf = (t: Texts, guest: boolean) => (guest ? t('leads.guest') : PLATFORM_ADMIN_NAME);
 
@@ -512,6 +520,129 @@ export function leadNoteHandler(deps: ApiDeps): RouteHandler<typeof leadNoteRout
         const next = await setLeadAdminNote(tx, { id, version, note, now: deps.clock.now() });
         if (next === null) throw new RecordChangedError('lead', id, version);
       }
+      return leadCard(tx, id, t);
+    });
+    return c.json(card, 200);
+  };
+}
+
+/** Назначение ящика ссылок «Запросить документы» (`packages/adapters/src/secret-box.ts`). */
+const LEAD_DOCS_BOX = 'lead-docs';
+
+/**
+ * Ссылка заявителю на второй шаг (прототип v215 leadDocsUrl): действующая — та же, иначе новая на 30 дней;
+ * прежняя не расшифровалась (сменили секрет окружения) — заменяется. Документов заявка не ждёт — 409.
+ */
+async function docsLinkOf(deps: ApiDeps, tx: Tx, id: string) {
+  const lead = await adminLeadById(tx, id);
+  if (!lead) apiFail(404, 'lead_not_found', LEAD_MESSAGES.lead_not_found);
+  const box = secretBox(deps.config.CRON_SECRET, LEAD_DOCS_BOX);
+  const issue = async (renew: boolean) => {
+    const key = newLinkToken();
+    const link = await adminLeadDocsLink(tx, {
+      leadId: id,
+      hash: hashSessionToken(key),
+      sealed: box.seal(key),
+      now: deps.clock.now(),
+      renew,
+    });
+    if (!link) apiFail(409, 'lead_docs_closed', LEAD_MESSAGES.lead_docs_closed);
+    return { ...link, key: box.open(link.sealed) };
+  };
+  let link = await issue(false);
+  if (!link.key) link = await issue(true);
+  const url = new URL(leadDocsPath(link.key!), deps.config.APP_BASE_URL).href;
+  return { lead, url, expiresAt: link.expiresAt, chatId: link.chatId };
+}
+
+export const leadDocsLinkRoute = createRoute({
+  method: 'post',
+  path: '/admin/leads/{id}/docs-link',
+  tags: ['admin'],
+  summary: '«Запросить документы»: ссылка заявителю на второй шаг',
+  middleware: [requirePlatformAdmin] as const,
+  request: { params: IdParam },
+  responses: {
+    200: {
+      description: 'Ссылка (действующая — та же), срок и текст сообщения',
+      content: json(LeadDocsLink),
+    },
+    404: { description: 'Заявки нет', content: error },
+    409: { description: 'Заявка документов не ждёт (`lead_docs_closed`)', content: error },
+    ...denied,
+  },
+});
+
+export function leadDocsLinkHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof leadDocsLinkRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    c.header('Cache-Control', 'no-store');
+    const link = await withUserContext(deps.db, c.get('session')!.userId, (tx) =>
+      docsLinkOf(deps, tx, id),
+    );
+    const text = await botText(deps, 'tgLeadDocs', { имя: link.lead.name, ссылка: link.url });
+    return c.json(
+      {
+        url: link.url,
+        expiresAt: link.expiresAt.toISOString(),
+        text,
+        tgLinked: link.chatId !== null,
+      },
+      200,
+    );
+  };
+}
+
+export const leadDocsAskRoute = createRoute({
+  method: 'post',
+  path: '/admin/leads/{id}/docs-ask',
+  tags: ['admin'],
+  summary: '«Запросить документы»: отправить ссылку в Telegram или отметить WhatsApp',
+  middleware: [requirePlatformAdmin] as const,
+  request: { params: IdParam, body: { required: true, content: json(LeadDocsAsk) } },
+  responses: {
+    200: { description: 'Запись в истории заявки', content: json(AdminLeadCard) },
+    400: { description: 'Неверные данные', content: error },
+    404: { description: 'Заявки нет', content: error },
+    409: {
+      description:
+        'Заявка документов не ждёт, заявитель не подключил Telegram (`lead_tg_off`) или сообщение не ушло (`lead_tg_failed`)',
+      content: error,
+    },
+    ...denied,
+  },
+});
+
+/** `telegram` — ссылку отправляет бот, в историю — только после отправки; `whatsapp` — отправил администратор. */
+export function leadDocsAskHandler(deps: ApiDeps): RouteHandler<typeof leadDocsAskRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const { way } = c.req.valid('json');
+    const adminId = c.get('session')!.userId;
+    const link = await withUserContext(deps.db, adminId, (tx) => docsLinkOf(deps, tx, id));
+    if (way === 'telegram') {
+      if (link.chatId === null) apiFail(409, 'lead_tg_off', LEAD_MESSAGES.lead_tg_off);
+      const https = link.url.startsWith('https://');
+      const sent = await sendNow(
+        deps,
+        link.chatId,
+        await botText(deps, 'tgLeadDocs', { имя: link.lead.name, ссылка: link.url }),
+        'lead_docs',
+        https
+          ? {
+              keyboard: [[{ text: await botText(deps, 'tgBtnLeadDocs'), url: link.url }]],
+              disableLinkPreview: true,
+            }
+          : {},
+      );
+      if (!sent) apiFail(409, 'lead_tg_failed', LEAD_MESSAGES.lead_tg_failed);
+    }
+    const t = await textsOf(deps);
+    const card = await withUserContext(deps.db, adminId, async (tx) => {
+      const next = await adminLeadDocsAsked(tx, { leadId: id, way, now: deps.clock.now() });
+      if (next === null) apiFail(404, 'lead_not_found', LEAD_MESSAGES.lead_not_found);
       return leadCard(tx, id, t);
     });
     return c.json(card, 200);

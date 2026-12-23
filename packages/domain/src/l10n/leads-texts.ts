@@ -20,7 +20,7 @@ export const LEADS_TEXTS = {
   'orgs.plate.leads': { ru: 'Заявки с сайта', section: S },
   'orgs.plate.leads_sub': { ru: 'новых', section: S },
   'leads.note': {
-    ru: 'Заявки с лендинга buhuchet.kg. О каждой новой и повторной заявке бот сразу пишет администраторам платформы с привязанным Telegram; под сообщением — кнопки «Взять в работу» и «Отклонить». Статус ставит и меняет только администратор платформы; «Создать организацию» в меню строки сам ставит «Подключена».',
+    ru: 'Заявки с лендинга buhuchet.kg. О каждой новой и повторной заявке бот сразу пишет администраторам платформы с привязанным Telegram; под сообщением — кнопки «Взять в работу» и «Отклонить». Статус ставит и меняет только администратор платформы. В новой заявке — имя, телефон и число клиентов; документы фирмы заявитель прикладывает вторым шагом по ссылке «Запросить документы», после этого появляется «Одобрить».',
     section: S,
   },
   'leads.no_tg': {
@@ -30,6 +30,8 @@ export const LEADS_TEXTS = {
   'leads.count.one': { ru: '{n} заявка', section: S },
   'leads.count.few': { ru: '{n} заявки', section: S },
   'leads.count.many': { ru: '{n} заявок', section: S },
+  // Короткая заявка: фирмы ещё нет (доработки 23.12.2026, П1; прототип v215 leadTgText).
+  'leads.no_firm': { ru: 'фирма не указана', section: S },
   'leads.col.at': { ru: 'Дата', section: S },
   'leads.col.name': { ru: 'Имя', section: S },
   'leads.col.firm': { ru: 'Фирма', section: S },
@@ -49,6 +51,25 @@ export const LEADS_TEXTS = {
   'leads.act.open': { ru: 'Открыть заявку', section: S },
   'leads.act.start': { ru: 'В работу', section: S },
   'leads.act.org': { ru: 'Создать организацию', section: S },
+  'leads.act.ask_docs': { ru: 'Запросить документы', section: S },
+  'leads.act.ask_docs_sub': { ru: 'Ссылка заявителю на второй шаг', section: S },
+  // Окно «Запросить документы» (доработки 22.12.2026, П6; прототип v215 leadDocsAsk).
+  'leads.ask.text': {
+    ru: 'Отправьте заявителю ссылку: по ней он выберет «ОсОО» или «ИП» и приложит документы. После этого в заявке появится «Одобрить».',
+    section: S,
+  },
+  'leads.ask.link': { ru: 'Ссылка', section: S },
+  'leads.ask.till': {
+    ru: 'Действует {days} дней, до отправки документов (до {date})',
+    section: S,
+  },
+  'leads.ask.copy': { ru: 'Скопировать', section: S },
+  'leads.ask.copied': { ru: 'Ссылка скопирована', section: S },
+  'leads.ask.copy_failed': { ru: 'Не удалось скопировать. Выделите ссылку вручную', section: S },
+  'leads.ask.whatsapp': { ru: 'Отправить в WhatsApp', section: S },
+  'leads.ask.telegram': { ru: 'Отправить в Telegram', section: S },
+  'leads.ask.tg_off': { ru: 'Заявитель ещё не подключил Telegram', section: S },
+  'leads.ask.sent_tg': { ru: 'Ссылка отправлена заявителю в Telegram', section: S },
   'leads.act.connect': { ru: 'Отметить «Подключена»', section: S },
   'leads.act.reject': { ru: 'Отклонить', section: S },
   'leads.act.approve': { ru: 'Одобрить', section: S },
@@ -97,6 +118,7 @@ export const LEADS_TEXTS = {
     section: S,
   },
   'leads.org.done': { ru: 'Организация и владелец созданы, заявка «Подключена»', section: S },
+  'leads.card.sub_short': { ru: 'заявка с сайта от {at}', section: S },
   'leads.card.sub': { ru: '{name} · заявка с сайта от {at}', section: S },
   'leads.card.at': { ru: 'Дата', section: S },
   'leads.card.name': { ru: 'Имя и фамилия', section: S },
@@ -142,6 +164,14 @@ export const LEADS_TEXTS = {
     ru: 'Статус: {from} → {to}, одобрена: создана организация «{name}»',
     section: S,
   },
+  // Второй шаг заявки (доработки 22.12.2026, П5, П6; прототип v215).
+  'leads.hist.docs_in': { ru: 'Приложены документы: {n}', section: S },
+  'leads.hist.docs_in_tg': {
+    ru: 'Приложены документы: {n}. Отправлены не с того устройства, где подключали Telegram: заявителю нужно подключить его снова',
+    section: S,
+  },
+  'leads.hist.ask_whatsapp': { ru: 'Запрошены документы: ссылка в WhatsApp', section: S },
+  'leads.hist.ask_telegram': { ru: 'Запрошены документы: ссылка в Telegram', section: S },
   'leads.hist.docs_rejected': {
     ru: 'Файлы заявки удалены: прошло {days} дней после отказа',
     section: S,
@@ -213,6 +243,9 @@ export const LEADS_TEXTS = {
   'err.lead_back_locked': { ru: LEAD_MESSAGES.lead_back_locked, section: E },
   'err.lead_reason_required': { ru: LEAD_MESSAGES.lead_reason_required, section: E },
   'err.lead_org_exists': { ru: LEAD_MESSAGES.lead_org_exists, section: E },
+  'err.lead_docs_closed': { ru: LEAD_MESSAGES.lead_docs_closed, section: E },
+  'err.lead_tg_off': { ru: LEAD_MESSAGES.lead_tg_off, section: E },
+  'err.lead_tg_failed': { ru: LEAD_MESSAGES.lead_tg_failed, section: E },
   'err.lead_rejected': { ru: LEAD_APPROVE_MESSAGES.lead_rejected, section: E },
   'err.lead_no_telegram': { ru: LEAD_APPROVE_MESSAGES.lead_no_telegram, section: E },
   'err.lead_docs_gone': { ru: LEAD_APPROVE_MESSAGES.lead_docs_gone, section: E },

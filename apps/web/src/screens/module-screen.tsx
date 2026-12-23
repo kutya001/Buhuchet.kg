@@ -56,6 +56,9 @@ const TechDocsScreen = dynamic(
 const PlatformDicts = dynamic(() => import('../dicts/platform-tab').then((m) => m.PlatformDicts), {
   loading: ScreenLoading,
 });
+const DictsCalendar = dynamic(() =>
+  import('../prod-cal/dicts-calendar').then((m) => m.DictsCalendar),
+);
 const ReportTypesList = dynamic(
   () => import('../dicts/report-types-list').then((m) => m.ReportTypesList),
   { loading: ScreenLoading },
@@ -259,6 +262,7 @@ export function ModuleScreen({
   if (moduleId === 'dicts') {
     const tab = tabId ?? 'types';
     if (tab === 'types') return <ReportTypesList />;
+    if (tab === 'cal') return <DictsCalendar />;
     return <PlatformDicts />;
   }
   if (moduleId === 'kb') {

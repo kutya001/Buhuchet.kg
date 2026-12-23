@@ -59,6 +59,10 @@ export const LEAD_EVENT_KINDS = [
   'tg',
   // Файлы заявки удалены по сроку хранения (доработки 14.11.2026, блок 1, пункт 3; прототип v114 ldPurge).
   'docs',
+  // Второй шаг (доработки 23.12.2026, П1): документы приложены (текст — сколько) и запрошены
+  // администратором (текст — `whatsapp` или `telegram`).
+  'docs_in',
+  'docs_ask',
 ] as const;
 export type LeadEventKind = (typeof LEAD_EVENT_KINDS)[number];
 
@@ -90,6 +94,9 @@ export function appendLeadNote(note: string | null, more: string): string | null
   return joined.slice(0, LEAD_NOTE_TOTAL_MAX);
 }
 
+/** Чья заявка на экране и в сообщениях: фирма, а у короткой заявки без документов — имя (прототип v215 leadName). */
+export const leadName = (l: { firm: string; name: string }): string => l.firm || l.name;
+
 /** Отказы методов заявок: код ошибки API → текст (сервер и экран берут один текст). */
 export const LEAD_MESSAGES = {
   lead_not_found: 'Заявка не найдена',
@@ -97,6 +104,9 @@ export const LEAD_MESSAGES = {
   lead_back_locked: 'По заявке создана организация: статус «Подключена» не откатывается',
   lead_reason_required: 'Укажите причину отказа',
   lead_org_exists: 'По заявке уже создана организация',
+  lead_docs_closed: 'Заявка больше не ждёт документов',
+  lead_tg_off: 'Заявитель ещё не подключил Telegram',
+  lead_tg_failed: 'Сообщение в Telegram не отправлено. Отправьте ссылку в WhatsApp',
 } as const;
 
 /** Что о заявке нужно правилам меню и смены статуса. */
@@ -116,6 +126,11 @@ export function leadCanStart(s: LeadState): boolean {
 /** «Создать организацию» — пока по заявке её не создали, в любом статусе, и у «Отказа» тоже. */
 export function leadCanCreateOrg(s: LeadState): boolean {
   return !s.hasOrg;
+}
+
+/** «Запросить документы» (прототип v215): заявка без документов и организации, не «Отказ». */
+export function leadCanAskDocs(s: LeadState, hasDocs: boolean): boolean {
+  return !hasDocs && !s.hasOrg && s.status !== 'rejected';
 }
 
 /**
@@ -146,10 +161,14 @@ export function leadBack(s: LeadState): LeadBack {
   return to ? { to: to as LeadStatus } : null;
 }
 
-/** Главная кнопка окна заявки (прототип openLead): «В работу» у новой, иначе «Создать организацию». */
-export function leadMainAction(s: LeadState): 'start' | 'org' | null {
+/**
+ * Главная кнопка окна заявки (прототип v215 openLead): «В работу» у новой, дальше — «Одобрить» у заявки с
+ * документами или «Запросить документы».
+ */
+export function leadMainAction(s: LeadState, hasDocs: boolean): 'start' | 'approve' | 'docs' | null {
   if (leadCanStart(s)) return 'start';
-  return leadCanCreateOrg(s) && s.status !== 'rejected' ? 'org' : null;
+  if (s.hasOrg || s.status === 'rejected') return null;
+  return hasDocs ? 'approve' : 'docs';
 }
 
 /** Смена статуса заявки, как её понял сервер: шаг, «Отказ» или откат. */

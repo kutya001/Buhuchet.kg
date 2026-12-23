@@ -107,6 +107,8 @@ export * from './admin/admin-dict-io';
 export * from './reports/reports-redue';
 export * from './reports/dues-recalcs';
 export * from './admin/admin-calendar';
+export * from './admin/admin-calendar-file';
+export * from './admin/dict-loads-lock';
 export * from './admin/admin-taxes';
 export * from './admin/admin-gked';
 export * from './admin/admin-io-sections';

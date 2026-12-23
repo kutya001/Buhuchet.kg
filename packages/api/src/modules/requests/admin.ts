@@ -309,7 +309,7 @@ export function adminTakeRequestHandler(
     const t = await serverTexts(deps);
     const { result } = await inRequestOrg(deps, c, id, async (tx, org) => {
       const row = await lockedCard(tx, id);
-      const open = requestAdminNext(row.status, row.kind, 'take') !== null;
+      const open = requestAdminNext(row.status, row.kind, 'take', row.formId) !== null;
       // Об «В работе» автору — ничего (прототип `reqTell`).
       if (!open || (row.status !== 'new' && row.leadAdmin === adminId)) {
         apiFail(409, 'request_state', t('err.request_state'));
@@ -356,7 +356,7 @@ export function adminSayRequestHandler(
       // Писать можно и в закрытый, кроме отозванного; «Спросить у автора» — только в открытый.
       if (
         row.status === 'withdrawn' ||
-        (kind === 'ask' && requestAdminNext(row.status, row.kind, 'take') === null)
+        (kind === 'ask' && requestAdminNext(row.status, row.kind, 'take', row.formId) === null)
       ) {
         apiFail(409, 'request_state', t('err.request_state'));
       }
@@ -458,7 +458,7 @@ export function adminCloseRequestHandler(
         : body.text;
     const { org, result } = await inRequestOrg(deps, c, id, async (tx, org) => {
       const row = await lockedCard(tx, id);
-      if (requestAdminNext(row.status, row.kind, CLOSE_ACTION[body.to]) === null) {
+      if (requestAdminNext(row.status, row.kind, CLOSE_ACTION[body.to], row.formId) === null) {
         apiFail(409, 'request_state', t('err.request_state'));
       }
       const n = await adminCloseRequest(tx, row, { to: body.to, text, link: body.link });

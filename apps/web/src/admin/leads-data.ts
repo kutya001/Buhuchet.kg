@@ -5,9 +5,11 @@ import {
   AdminLeadCard,
   AdminLeadList,
   AdminLeadSummary,
+  LeadDocsLink,
   ListValues,
   type AdminLead,
   type LeadApproveRequest,
+  type LeadDocsAsk,
   type LeadNoteRequest,
   type LeadStatusRequest,
 } from '@buhuchet/shared';
@@ -75,6 +77,22 @@ export function removeLead(id: string) {
 /** «Одобрить» (прототип v114 ldApproveDlg): организация и владелец из заявки с документами. */
 export function approveLead(id: string, body: LeadApproveRequest) {
   return callApi(() => leads[':id'].approve.$post({ param: { id }, json: body }));
+}
+
+/** «Запросить документы»: действующая ссылка (или новая), её срок и текст сообщения. */
+export const leadDocsLinkQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['admin', 'leads', 'docs-link', id],
+    queryFn: async () =>
+      json(await leads[':id']['docs-link'].$post({ param: { id } }), (v) => LeadDocsLink.parse(v)),
+    retry: false,
+    // Каждое открытие окна — свежая ссылка: прежняя могла истечь или быть использована.
+    gcTime: 0,
+  });
+
+/** Ссылка отправлена: в Telegram её отправляет сервер, WhatsApp — отметка в истории. */
+export function askLeadDocs(id: string, body: LeadDocsAsk) {
+  return callApi(() => leads[':id']['docs-ask'].$post({ param: { id }, json: body }));
 }
 
 /** Ссылка на просмотр документа заявки (15 минут). */

@@ -113,30 +113,34 @@ import {
   listAdminDictRequestsRoute,
 } from './admin-requests';
 import {
-  addAdminCalendarDayHandler,
-  addAdminCalendarDayRoute,
   adminCalendarCopyHandler,
   adminCalendarCopyPlanHandler,
   adminCalendarCopyPlanRoute,
   adminCalendarCopyRoute,
   adminCalendarHistoryHandler,
   adminCalendarHistoryRoute,
-  adminCalendarValuesHandler,
-  adminCalendarValuesRoute,
-  deleteAdminCalendarDayHandler,
-  deleteAdminCalendarDayRoute,
-  exportAdminCalendarHandler,
-  exportAdminCalendarRoute,
-  listAdminCalendarHandler,
-  listAdminCalendarRoute,
+  loadAdminCalendarFileHandler,
+  loadAdminCalendarFileRoute,
+  putAdminCalendarDayHandler,
+  putAdminCalendarDayRoute,
 } from './admin-calendar';
 import {
-  adminCalendarAddDuesHandler,
-  adminCalendarAddDuesRoute,
+  calendarDayValuesHandler,
+  calendarDayValuesRoute,
+  exportCalendarDaysHandler,
+  exportCalendarDaysRoute,
+  listCalendarDaysHandler,
+  listCalendarDaysRoute,
+  productionCalendarStateHandler,
+  productionCalendarStateRoute,
+} from './production-calendar';
+import {
   adminCalendarCopyDuesHandler,
   adminCalendarCopyDuesRoute,
-  adminCalendarDeleteDuesHandler,
-  adminCalendarDeleteDuesRoute,
+  adminCalendarDayDuesHandler,
+  adminCalendarDayDuesRoute,
+  adminCalendarFileDuesHandler,
+  adminCalendarFileDuesRoute,
   dictLoadRollbackDuesHandler,
   dictLoadRollbackDuesRoute,
 } from './admin-dues';
@@ -247,6 +251,10 @@ export function platformDictsModule(deps: ApiDeps) {
       .openapi(taxesRoute, taxesHandler(deps))
       .openapi(lawCatalogRoute, lawCatalogHandler(deps))
       .openapi(productionCalendarRoute, productionCalendarHandler(deps))
+      .openapi(productionCalendarStateRoute, productionCalendarStateHandler(deps))
+      .openapi(listCalendarDaysRoute, listCalendarDaysHandler(deps))
+      .openapi(calendarDayValuesRoute, calendarDayValuesHandler(deps))
+      .openapi(exportCalendarDaysRoute, exportCalendarDaysHandler(deps))
       // Админка. Сначала адреса без кода значения: иначе «groups», «values» и «export» разбирались бы как
       // справочник или код.
       .openapi(adminDictGroupsRoute, adminDictGroupsHandler(deps))
@@ -261,18 +269,15 @@ export function platformDictsModule(deps: ApiDeps) {
       .openapi(listAdminTaxesRoute, listAdminTaxesHandler(deps))
       .openapi(adminTaxValuesRoute, adminTaxValuesHandler(deps))
       .openapi(exportAdminTaxesRoute, exportAdminTaxesHandler(deps))
-      .openapi(listAdminCalendarRoute, listAdminCalendarHandler(deps))
-      .openapi(adminCalendarValuesRoute, adminCalendarValuesHandler(deps))
-      .openapi(exportAdminCalendarRoute, exportAdminCalendarHandler(deps))
       .openapi(adminCalendarCopyPlanRoute, adminCalendarCopyPlanHandler(deps))
       .openapi(adminCalendarCopyRoute, adminCalendarCopyHandler(deps))
       .openapi(adminCalendarHistoryRoute, adminCalendarHistoryHandler(deps))
-      .openapi(addAdminCalendarDayRoute, addAdminCalendarDayHandler(deps))
-      .openapi(deleteAdminCalendarDayRoute, deleteAdminCalendarDayHandler(deps))
-      .openapi(adminCalendarAddDuesRoute, adminCalendarAddDuesHandler(deps))
+      .openapi(putAdminCalendarDayRoute, putAdminCalendarDayHandler(deps))
+      .openapi(loadAdminCalendarFileRoute, loadAdminCalendarFileHandler(deps))
+      .openapi(adminCalendarDayDuesRoute, adminCalendarDayDuesHandler(deps))
+      .openapi(adminCalendarFileDuesRoute, adminCalendarFileDuesHandler(deps))
       // «copy» — раньше дня `{key}`: иначе адрес приняли бы за ключ дня.
       .openapi(adminCalendarCopyDuesRoute, adminCalendarCopyDuesHandler(deps))
-      .openapi(adminCalendarDeleteDuesRoute, adminCalendarDeleteDuesHandler(deps))
       .openapi(adminStatusesRoute, adminStatusesHandler(deps))
       .openapi(statusesHistoryRoute, systemHistoryHandler(deps, 'statuses', statusesHistoryRoute))
       .openapi(setStatusNameRoute, setStatusNameHandler(deps))

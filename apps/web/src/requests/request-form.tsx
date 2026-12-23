@@ -240,6 +240,7 @@ export function RequestFormDialog({
     ...(kind === 'dict' && (pre.formId ?? 'other') === 'other' && pre.dict
       ? { dict: pre.dict }
       : {}),
+    ...(kind === 'dict' ? pre.values : {}),
   }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [useWhere, setUseWhere] = useState(kind !== 'dict');
@@ -559,7 +560,7 @@ export function RequestFormDialog({
       onClose={onClose}
       kind="form"
       size={kind === 'dict' ? 'mid' : undefined}
-      title={t(`rq.form.title.${kind}`)}
+      title={t(`rq.form.title.${kind === 'dict' && form === 'cal' ? 'cal' : kind}`)}
       sub={t('rq.form.sub')}
       dirty={dirty || shots.list.length > 0}
       footer={

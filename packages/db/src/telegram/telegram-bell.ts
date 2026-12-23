@@ -307,13 +307,13 @@ export async function bellSyncNews(tx: Tx, now: Date, mine: NewsModulesOfMe): Pr
  * Режим Админка: новые заявки с лендинга — в колокольчик администратора платформы при чтении (прототип
  * `bellLeads`): со статусом «Новая», поданные не раньше `BELL_FROM` и не старше срока хранения. Строка без
  * организации; фраза —
- * `template` с `{name}` (название фирмы из заявки).
+ * `template` с `{name}` (название фирмы из заявки, у короткой — имя заявителя).
  */
 export async function bellSyncLeads(tx: Tx, template: string, now: Date): Promise<void> {
   await tx.execute(sql`
     insert into ${B} (org_id, user_id, kind, event, target_kind, target_id, text, created_at, event_key)
     select null, app.current_user_id(), 'other', 'lead', 'lead', ${adminLeadsView.id}::text,
-      left(replace(${template}::text, '{name}', ${adminLeadsView.firm}), 1000), ${adminLeadsView.createdAt},
+      left(replace(${template}::text, '{name}', coalesce(nullif(${adminLeadsView.firm}, ''), ${adminLeadsView.name})), 1000), ${adminLeadsView.createdAt},
       'lead:' || ${adminLeadsView.id}
     from ${adminLeadsView}
     where ${adminLeadsView.status} = 'new'

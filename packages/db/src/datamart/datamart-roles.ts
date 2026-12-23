@@ -32,6 +32,8 @@ export const DM_CLOSED_TABLES = [
   'login_attempts',
   'password_reset_codes',
   'password_setup_tokens',
+  // Ключи второго шага заявки (доработки 23.12.2026, миграция 0209): хеши и зашифрованные ссылки.
+  'platform_lead_docs_tokens',
   'platform_lead_tg_tokens',
   'rate_limits',
   'sessions',
@@ -118,6 +120,8 @@ export const DM_PLATFORM_TABLES = [
   'phone_codes',
   'platform_reference',
   'production_calendar',
+  // Приказ и норма рабочего времени по годам (доработки 23.12.2026, миграция 0209).
+  'production_calendar_years',
   'report_bases',
   'report_type_bases',
   'report_type_regimes',

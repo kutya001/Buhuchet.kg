@@ -6,6 +6,7 @@ import {
   LEAD_DOC_KINDS,
   LEAD_DOC_MAX_BYTES,
   LEAD_DOCS_FOUND,
+  LEAD_DOCS_WAYS,
   LEAD_HEAD_MAX,
   LEAD_EVENT_KINDS,
   LEAD_FIRM_MAX,
@@ -34,35 +35,20 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 const oneLine = (s: string) => !CONTROL.test(s);
 
 /*
- * Форма «Оставить заявку» лендинга (ТЗ «Лендинг» → «Форма «Оставить заявку»»; прототип
- * modules/landing.js, landFormBind). Сообщения — ключи словаря группы «Лендинг» (`land.e.*`): те же
- * тексты под полями, что в прототипе. Телефон — «+», код страны и цифры номера («+996555100200»);
- * сколько цифр после кода, сверяет сервер по справочнику «Коды стран телефонов».
+ * Заявка с лендинга (ТЗ «Лендинг» → «Форма «Оставить заявку»»; доработки 23.12.2026, П1; прототип v215
+ * modules/landing.js). Короткая — имя, телефон и число клиентов (`LeadForm`), документы — вторым шагом
+ * (`LeadDocsForm`); «Зарегистрироваться» — всё сразу (`LeadRegisterForm`). Сообщения — ключи словаря
+ * группы «Лендинг» (`land.e.*`): те же тексты под полями, что в прототипе. Телефон — «+», код страны и
+ * цифры номера («+996555100200»); сколько цифр после кода, сверяет сервер по справочнику «Коды стран
+ * телефонов».
  */
 export const LeadForm = z.object({
-  /**
-   * Форма организации и данные из документов (доработки 14.11.2026, блок 1; прототип v114 ldCheck):
-   * ИНН — 14 цифр, ОКПО — 8 цифр или пусто (пробелы убирает форма до отправки), адрес и руководитель —
-   * как проверил и поправил заявитель. Документы формы — в черновике `draft` (загружены и проверены).
-   */
-  form: z.enum(ORG_LEGAL_FORMS, message('land.e.form')),
-  inn: z.string().regex(/^[0-9]{14}$/, message('land.e.inn')),
-  okpo: z.string().regex(/^([0-9]{8})?$/, message('land.e.okpo')),
-  address: z.string().trim().max(LEAD_ADDRESS_MAX).refine(oneLine),
-  head: z.string().trim().max(LEAD_HEAD_MAX).refine(oneLine),
-  draft: Uuid,
   name: z
     .string()
     .trim()
     .min(1, message('land.e.name'))
     .max(LEAD_NAME_MAX, message('land.e.name'))
     .refine(oneLine, message('land.e.name')),
-  firm: z
-    .string()
-    .trim()
-    .min(1, message('land.e.firm'))
-    .max(LEAD_FIRM_MAX, message('land.e.firm'))
-    .refine(oneLine, message('land.e.firm')),
   phone: z.string().regex(/^\+\d{4,15}$/, message('land.e.phone')),
   /** Вариант из словаря (`land.f.size.opts`): что он из списка, сверяет сервер по действующему словарю. */
   size: z
@@ -71,12 +57,6 @@ export const LeadForm = z.object({
     .min(1, message('land.e.size'))
     .max(LEAD_SIZE_MAX, message('land.e.size'))
     .refine(oneLine, message('land.e.size')),
-  telegram: z.string().trim().max(LEAD_TELEGRAM_MAX).refine(oneLine),
-  note: z
-    .string()
-    .trim()
-    .max(LEAD_NOTE_MAX, message('land.e.note'))
-    .refine(noNul, message('land.e.note')),
   consent: z.literal(true, message('land.e.consent')),
   /**
    * Скрытое поле-ловушка («Сайт»): человек его не видит и не заполняет, бот — заполняет. Заявку с ним
@@ -85,6 +65,47 @@ export const LeadForm = z.object({
   website: z.string().max(200).refine(noNul),
 });
 export type LeadForm = z.infer<typeof LeadForm>;
+
+/**
+ * Документы и данные из них (доработки 14.11.2026, блок 1; прототип v114 ldCheck): ИНН — 14 цифр, ОКПО —
+ * 8 цифр или пусто (пробелы убирает форма до отправки), адрес и руководитель — как проверил и поправил
+ * заявитель. Документы формы — в черновике `draft` (загружены и проверены).
+ */
+const LeadDocsData = z.object({
+  form: z.enum(ORG_LEGAL_FORMS, message('land.e.form')),
+  firm: z
+    .string()
+    .trim()
+    .min(1, message('land.e.firm'))
+    .max(LEAD_FIRM_MAX, message('land.e.firm'))
+    .refine(oneLine, message('land.e.firm')),
+  inn: z.string().regex(/^[0-9]{14}$/, message('land.e.inn')),
+  okpo: z.string().regex(/^([0-9]{8})?$/, message('land.e.okpo')),
+  address: z.string().trim().max(LEAD_ADDRESS_MAX).refine(oneLine),
+  head: z.string().trim().max(LEAD_HEAD_MAX).refine(oneLine),
+  draft: Uuid,
+});
+export type LeadDocsData = z.infer<typeof LeadDocsData>;
+
+/** «Зарегистрироваться»: заявка и документы одной формой. */
+export const LeadRegisterForm = LeadForm.extend(LeadDocsData.shape).extend({
+  telegram: z.string().trim().max(LEAD_TELEGRAM_MAX).refine(oneLine),
+  note: z
+    .string()
+    .trim()
+    .max(LEAD_NOTE_MAX, message('land.e.note'))
+    .refine(noNul, message('land.e.note')),
+});
+export type LeadRegisterForm = z.infer<typeof LeadRegisterForm>;
+
+/** Ключ второго шага: из ответа на короткую заявку или из ссылки администратора. */
+export const LeadDocsKey = z.strictObject({ key: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+export const LeadDocsForm = LeadDocsData.extend(LeadDocsKey.shape);
+export type LeadDocsForm = z.infer<typeof LeadDocsForm>;
+
+/** Чья заявка по ссылке администратора — «имя, телефон» над формой документов. */
+export const LeadDocsLead = z.object({ name: z.string(), phone: z.string() });
+export type LeadDocsLead = z.infer<typeof LeadDocsLead>;
 
 /**
  * Ответ на заявку: одинаковый для новой, повторной с того же телефона и для ловушки. `tg` — ссылка
@@ -99,6 +120,8 @@ export const LeadSubmitted = z.object({
       z.object({ linked: z.literal(true) }),
     ])
     .nullable(),
+  /** Ключ «Приложить документы» на сутки — у короткой заявки; ловушке — такой же, но ненастоящий. */
+  docs: z.object({ key: z.string(), expiresAt: z.iso.datetime() }).nullable(),
 });
 export type LeadSubmitted = z.infer<typeof LeadSubmitted>;
 
@@ -303,6 +326,19 @@ export const LeadApproved = z.object({
   setup: z.enum(['sent', 'no_telegram', 'failed']),
 });
 export type LeadApproved = z.infer<typeof LeadApproved>;
+
+/** «Запросить документы»: ссылка заявителю на второй шаг, срок и текст сообщения со ссылкой. */
+export const LeadDocsLink = z.object({
+  url: z.string(),
+  expiresAt: z.iso.datetime(),
+  text: z.string(),
+  /** Заявитель подключил Telegram — ссылку можно отправить туда. */
+  tgLinked: z.boolean(),
+});
+export type LeadDocsLink = z.infer<typeof LeadDocsLink>;
+/** Как отправлена ссылка: `telegram` отправляет сервер, `whatsapp` — сам администратор. */
+export const LeadDocsAsk = z.strictObject({ way: z.enum(LEAD_DOCS_WAYS) });
+export type LeadDocsAsk = z.infer<typeof LeadDocsAsk>;
 
 /** «Сохранить заметку»: пустая — заметки нет. */
 export const LeadNoteRequest = z.strictObject({

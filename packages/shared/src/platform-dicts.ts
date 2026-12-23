@@ -2,6 +2,8 @@ import {
   BENEFIT_KINDS,
   BIZ_SIZES,
   CALENDAR_DAY_KINDS,
+  CALENDAR_NORM_KEYS,
+  CALENDAR_VIEW_KINDS,
   DECLARATION_FOR,
   DUE_FROM,
   PAYER_KINDS,
@@ -11,9 +13,11 @@ import {
   BY_PLACE_VALUES,
   REPORT_KINDS,
   REPORT_PERIODS,
+  type CalendarNormKey,
 } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate } from './common';
+import { ListExportParams, listPageSchema, ListQueryParams, ListValuesQuery } from './list';
 
 /*
  * Справочники платформы для форм и списков организаций (только чтение; задачи #20, 2.01). Ссылки между
@@ -306,6 +310,73 @@ export const ProductionCalendarYear = z.object({
   ),
 });
 export type ProductionCalendarYear = z.infer<typeof ProductionCalendarYear>;
+
+const calendarNumbers = z.array(z.number()).length(12);
+const CalendarNormBody = z.object(
+  Object.fromEntries(CALENDAR_NORM_KEYS.map((k) => [k, calendarNumbers])) as Record<
+    CalendarNormKey,
+    typeof calendarNumbers
+  >,
+);
+const flag = z.literal(1).optional();
+
+/**
+ * Производственный календарь целиком (доработки 23.12.2026, П2; прототип v215 `HOLIDAYS`, `WORK_SAT`,
+ * `calYears`): записи, по которым переносятся сроки, и сведения о годах из приказов. Год, статистику и
+ * «Рабочие дни между датами» экран считает по ним (`calendarView`).
+ */
+export const ProductionCalendarState = z.object({
+  /** «Сегодня» по Бишкеку. */
+  today: IsoDate,
+  entries: z.array(
+    z.object({ day: z.string(), kind: z.enum(CALENDAR_DAY_KINDS), name: z.string() }),
+  ),
+  years: z.array(
+    z.object({
+      year: z.number().int(),
+      orderNo: z.string(),
+      orderDate: IsoDate.nullable(),
+      replaces: z.string(),
+      fileName: z.string(),
+      note: z.string(),
+      marks: z.record(z.string(), z.object({ n: z.string(), s: flag, h: flag, o: flag })),
+      norm: CalendarNormBody.nullable(),
+      averages: z
+        .object({
+          h40: z.number().optional(),
+          h36: z.number().optional(),
+          h24: z.number().optional(),
+        })
+        .nullable(),
+      loaded: z.boolean(),
+    }),
+  ),
+  /** Только администратору платформы: кто и когда правил дни и отметка календаря для «Файла года». */
+  admin: z
+    .object({
+      edits: z.array(z.object({ date: IsoDate, by: z.string().nullable(), at: z.iso.datetime() })),
+      stamp: z.string(),
+    })
+    .nullable(),
+});
+export type ProductionCalendarState = z.infer<typeof ProductionCalendarState>;
+
+/** «Список» календаря: особые дни года — страница, значения столбца и «В Excel». */
+export const CalendarDaysQuery = ListQueryParams.extend(CalendarQuery.shape);
+export const CalendarDayValuesQuery = ListValuesQuery.extend(CalendarQuery.shape);
+export const CalendarDaysExportQuery = ListExportParams.extend(CalendarQuery.shape);
+export const CalendarDayRow = z.object({
+  date: IsoDate,
+  kind: z.enum(CALENDAR_VIEW_KINDS),
+  name: z.string(),
+  /** Рабочий день, на который переносится срок; у рабочего дня — пусто. */
+  moved: IsoDate.nullable(),
+  updatedBy: z.string().nullable(),
+  updatedAt: z.iso.datetime().nullable(),
+});
+export type CalendarDayRow = z.infer<typeof CalendarDayRow>;
+export const CalendarDaysList = listPageSchema(CalendarDayRow);
+export type CalendarDaysList = z.infer<typeof CalendarDaysList>;
 
 /** Тариф по фондам у налога со страховыми взносами: общий тариф, доли, раскладка, предельная база. */
 export const TaxTariff = z.object({

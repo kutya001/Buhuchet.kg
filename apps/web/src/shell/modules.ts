@@ -400,6 +400,8 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
     desc: 'nav.desc.dicts',
     tabs: [
       { id: 'types', icon: 'file', label: 'tab.dicts.types' },
+      // «Производственный календарь» (доработки 23.12.2026, П2; прототип v215 registry.js).
+      { id: 'cal', icon: 'calendar', label: 'tab.dicts.cal' },
       { id: 'platform', icon: 'lock', label: 'tab.dicts.platform' },
     ],
     add: [
@@ -408,6 +410,15 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
         icon: 'plus',
         label: 'add.dicts.catalog',
         separate: true,
+        tabs: ['types', 'platform'],
+        when: (a) => a.can('dicts'),
+      },
+      // У календаря — пунктом меню, а не отдельной кнопкой (прототип v215 `btn:S.tab!=='cal'`).
+      {
+        id: 'catalog',
+        icon: 'plus',
+        label: 'add.dicts.catalog',
+        tabs: ['cal'],
         when: (a) => a.can('dicts'),
       },
       { id: 'request', icon: 'send', label: 'add.dicts.request' },
@@ -594,7 +605,19 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'phone', icon: 'globe', label: 'pdicts.add.phone', tabs: ['phones'] },
       { id: 'ugns', icon: 'landmark', label: 'pdicts.add.ugns', tabs: ['ugns'] },
       { id: 'bik', icon: 'plus', label: 'pdicts.add.bik', tabs: ['bik'] },
-      { id: 'holiday', icon: 'calendar', label: 'pdicts.add.holiday', tabs: ['calendar'] },
+      // Прототип v215 pdAdd `calendar`: файл года, особый день, копирование.
+      {
+        id: 'calendar_file',
+        icon: 'upload',
+        label: 'pdicts.add.calendar_file',
+        tabs: ['calendar'],
+      },
+      {
+        id: 'calendar_day',
+        icon: 'calendar',
+        label: 'pdicts.add.calendar_day',
+        tabs: ['calendar'],
+      },
       {
         id: 'calendar_copy',
         icon: 'copy',

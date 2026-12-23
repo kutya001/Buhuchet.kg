@@ -1,9 +1,9 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import { safeErrorMessage } from '@buhuchet/adapters/logger';
 import {
-  adminCalendarAdd,
   adminCalendarCopy,
-  adminCalendarDelete,
+  adminCalendarLoadFile,
+  adminCalendarPut,
   claimDuesRecalc,
   cleanupDuesRecalcs,
   ensureScheduleRecalc,
@@ -24,11 +24,10 @@ import {
   type RedueScope,
   type Tx,
 } from '@buhuchet/db';
-import { bishkekDate } from '@buhuchet/domain';
+import { bishkekDate, parseCalendarFile } from '@buhuchet/domain';
 import {
-  AdminCalendarAddForm,
-  AdminCalendarDayParam,
-  AdminDictDeleteQuery,
+  AdminCalendarDayForm,
+  AdminCalendarFileText,
   AdminDictLoadIdParam,
   AdminDuesPreview,
   ApiError,
@@ -317,13 +316,13 @@ export const duesRecalcJob: Job = {
 const CAL = '/admin/platform-dicts/calendar';
 const CALENDAR = { kind: 'calendar' } as const;
 
-export const adminCalendarAddDuesRoute = createRoute({
+export const adminCalendarDayDuesRoute = createRoute({
   method: 'post',
-  path: `${CAL}/dues-preview`,
+  path: `${CAL}/day/dues-preview`,
   tags: ['platform-dicts'],
-  summary: 'Предпросмотр «Нерабочего дня»: у скольких несданных отчётов изменятся сроки',
+  summary: 'Предпросмотр «Изменить день»: у скольких несданных отчётов изменятся сроки',
   middleware: [requirePlatformAdmin] as const,
-  request: { body: { required: true, content: json(AdminCalendarAddForm) } },
+  request: { body: { required: true, content: json(AdminCalendarDayForm) } },
   responses: {
     200: {
       description: 'Отчёты и организации; день не сохраняется. День с ошибкой — нули',
@@ -333,14 +332,45 @@ export const adminCalendarAddDuesRoute = createRoute({
   },
 });
 
-export function adminCalendarAddDuesHandler(
+export function adminCalendarDayDuesHandler(
   deps: ApiDeps,
-): RouteHandler<typeof adminCalendarAddDuesRoute, AppEnv> {
+): RouteHandler<typeof adminCalendarDayDuesRoute, AppEnv> {
   return async (c) => {
     const input = c.req.valid('json');
-    const preview = await previewEdit(deps, c, async (tx) =>
-      (await adminCalendarAdd(tx, input, todayOf(deps))).ok ? CALENDAR : false,
-    );
+    const preview = await previewEdit(deps, c, async (tx) => {
+      const put = await adminCalendarPut(tx, input, todayOf(deps));
+      return put.ok && put.changed ? CALENDAR : false;
+    });
+    return c.json(preview, 200);
+  };
+}
+
+export const adminCalendarFileDuesRoute = createRoute({
+  method: 'post',
+  path: `${CAL}/file/dues-preview`,
+  tags: ['platform-dicts'],
+  summary: 'Предпросмотр «Файла года»: у скольких несданных отчётов изменятся сроки',
+  middleware: [requirePlatformAdmin] as const,
+  request: { body: { required: true, content: json(AdminCalendarFileText) } },
+  responses: {
+    200: {
+      description: 'Отчёты и организации; файл не загружается. Текст — не приказ — нули',
+      content: json(AdminDuesPreview),
+    },
+    ...duesPreviewResponses,
+  },
+});
+
+export function adminCalendarFileDuesHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof adminCalendarFileDuesRoute, AppEnv> {
+  return async (c) => {
+    const parsed = parseCalendarFile(c.req.valid('json').text);
+    const preview = await previewEdit(deps, c, async (tx) => {
+      if (!parsed.ok) return false;
+      const input = { file: parsed.file, fileName: '', stamp: null };
+      return (await adminCalendarLoadFile(tx, input, todayOf(deps))).ok ? CALENDAR : false;
+    });
     return c.json(preview, 200);
   };
 }
@@ -368,35 +398,6 @@ export function adminCalendarCopyDuesHandler(
       const copied = await adminCalendarCopy(tx, todayOf(deps));
       return copied.ok && copied.copied > 0 ? CALENDAR : false;
     });
-    return c.json(preview, 200);
-  };
-}
-
-export const adminCalendarDeleteDuesRoute = createRoute({
-  method: 'post',
-  path: `${CAL}/{key}/dues-preview`,
-  tags: ['platform-dicts'],
-  summary: 'Предпросмотр удаления дня: у скольких несданных отчётов изменятся сроки',
-  middleware: [requirePlatformAdmin] as const,
-  request: { params: AdminCalendarDayParam, query: AdminDictDeleteQuery },
-  responses: {
-    200: {
-      description: 'Отчёты и организации; день не удаляется. Удалить нельзя — нули',
-      content: json(AdminDuesPreview),
-    },
-    ...duesPreviewResponses,
-  },
-});
-
-export function adminCalendarDeleteDuesHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof adminCalendarDeleteDuesRoute, AppEnv> {
-  return async (c) => {
-    const { key } = c.req.valid('param');
-    const { version } = c.req.valid('query');
-    const preview = await previewEdit(deps, c, async (tx) =>
-      (await adminCalendarDelete(tx, key, version)).ok ? CALENDAR : false,
-    );
     return c.json(preview, 200);
   };
 }

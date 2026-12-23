@@ -3,6 +3,10 @@
 import {
   REQUEST_FORM_FIELDS,
   REQUEST_LIMITS,
+  formatDateRu,
+  isIsoDate,
+  requestAdds,
+  requestScale,
   type AdminValueDict,
   type RequestDictForm,
   type RequestStatus,
@@ -40,6 +44,8 @@ import {
   requestDictText,
   requestMoment,
 } from './request-look';
+import { DayEditDialog } from '../prod-cal/prod-cal-edit';
+import { prodCalStateQuery } from '../prod-cal/prod-cal-data';
 import {
   adminRequestCardQuery,
   markRequestRead,
@@ -76,7 +82,7 @@ export function RequestSteps({ t, card }: { t: Translate; card: AnyCard }) {
       </div>
     );
   }
-  const steps: RequestStatus[] = ['new', 'in_work', card.kind === 'dict' ? 'added' : 'solved'];
+  const steps: readonly RequestStatus[] = requestScale(card.kind, card.formId);
   const at = card.status === 'new' ? 0 : card.status === 'in_work' ? 1 : 2;
   return (
     <div
@@ -140,7 +146,12 @@ export function RequestSentBox({
 }) {
   const items: KeyValueItem[] = Object.entries(card.form)
     .filter(([, v]) => v)
-    .map(([k, v]) => ({ id: k, label: sentLabel(t, card.formId, k), value: pre(v), wide: true }));
+    .map(([k, v]) => ({
+      id: k,
+      label: sentLabel(t, card.formId, k),
+      value: pre(isIsoDate(v) ? formatDateRu(v) : v),
+      wide: true,
+    }));
   if (card.kind === 'dict' && card.formId && !card.form.dict) {
     items.unshift({
       id: 'dict-title',
@@ -763,6 +774,49 @@ function AddToDict({
   return value ? <ValueDialog {...common} dict={value} onDone={() => refresh(value)} /> : null;
 }
 
+/** Неточность в календаре (прототип v215 `reqFixCal`): день сохранён — запрос «Решён» со ссылкой. */
+function FixCalendarDay({
+  card,
+  open,
+  onClose,
+}: {
+  card: AdminRequestCard;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const toast = useToast();
+  const state = useQuery(prodCalStateQuery).data;
+  const act = useCardAct((v) => AdminRequestCard.parse(v));
+  if (!state) return null;
+  const asked = card.form.day ?? '';
+  return (
+    <DayEditDialog
+      state={state}
+      date={isIsoDate(asked) ? asked : state.today}
+      open={open}
+      onClose={onClose}
+      onSaved={(d, day) => {
+        const date = formatDateRu(d);
+        void act.run(
+          () =>
+            requestCalls.close(card.id, {
+              to: 'solved',
+              text: t('rq.cal_fixed_text', { date, day }),
+              link: {
+                dict: t('rq.form.cal.dict').slice(0, 40),
+                code: d,
+                name: `${date}, ${day}`.slice(0, 300),
+              },
+            }),
+          () =>
+            toast(t('rq.closed_as', { no: card.no, status: t('rq.st.solved') }), { icon: 'check' }),
+        );
+      }}
+    />
+  );
+}
+
 /** Карточка Админки: «Взять в работу», ответ, «Спросить у автора», «Заметка», закрытие. */
 export function AdminRequestCardWindow({
   id,
@@ -923,15 +977,28 @@ export function AdminRequestCardWindow({
                     {t('rq.card.add')}
                   </button>
                 ) : null}
+                {card.can.solve && card.formId === 'cal' ? (
+                  <button
+                    type="button"
+                    data-rq-fix-day=""
+                    className={buttonClass('default')}
+                    onClick={() => setAdding((p) => ({ open: true, n: (p?.n ?? 0) + 1 }))}
+                  >
+                    <Icon name="edit" size="sm" />
+                    {t('rq.card.fix_day')}
+                  </button>
+                ) : null}
                 {card.can.solve ? (
                   <button
                     type="button"
                     data-rq-done=""
                     className={buttonClass('ok')}
-                    onClick={() => closeAs(card.kind === 'dict' ? 'added' : 'solved')}
+                    onClick={() =>
+                      closeAs(requestAdds(card.kind, card.formId) ? 'added' : 'solved')
+                    }
                   >
                     <Icon name="check" size="sm" />
-                    {t(card.kind === 'dict' ? 'rq.card.added' : 'rq.card.solve')}
+                    {t(requestAdds(card.kind, card.formId) ? 'rq.card.added' : 'rq.card.solve')}
                   </button>
                 ) : null}
                 {card.can.reject ? (
