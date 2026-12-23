@@ -194,8 +194,12 @@ const landRegHtml=()=>{const opts=LT('land.f.size.opts').split('|').map(s=>s.tri
 function landRegSync(on){const w=$('#lx-rgw'),b=$('[data-lp-reg]');if(!w||!b)return;w.classList.toggle('lx-op',on);w.firstElementChild.inert=!on;b.setAttribute('aria-expanded',on);b.textContent=LT(on?'land.btn.reg.x':'land.btn.reg')}
 // Поля документов в форме и на втором шаге одни и те же: открылся второй шаг — форма регистрации сворачивается и очищается
 function landRegClose(){const x=$('#lx-rgb');if(x&&x.innerHTML){landRegSync(false);x.innerHTML='';ldReset()}}
+// Короткая заявка уже отправлена — имя, телефон и число клиентов переходят в полную форму; то, что человек уже ввёл сам, не меняем
+function landRegFill(x){const f=$('#lp-reg',x),o=f&&LEADS.find(l=>l.id===(LAND.docs||LAND.sentLead));if(!o)return;const n=$('#lr-name',f),z=$('#lr-size',f),p=$('#lr-phone',f);
+  if(n&&!n.value)n.value=o.name||'';if(z&&!z.value&&o.size&&[...z.options].some(q=>q.value===o.size))z.value=o.size;
+  if(p&&!p.value&&o.phone){p.closest('[data-f]').outerHTML=fld(`${LE('land.f.phone')}`,phoneInput('lr-phone',o.phone),{req:true,id:'lr-phone'});bindPhone(f,'lr-phone');$('#lr-phone',f).addEventListener('input',()=>setErr(f,'lr-phone',''))}}
 function landRegToggle(){const w=$('#lx-rgw'),x=$('#lx-rgb');if(!w)return;const on=!w.classList.contains('lx-op');
-  if(on&&!x.innerHTML){x.innerHTML=landRegHtml();landRegBind(x)}landRegSync(on);
+  if(on&&!x.innerHTML){x.innerHTML=landRegHtml();landRegBind(x)}if(on)landRegFill(x);landRegSync(on);
   if(on)LAND.tm.push(setTimeout(()=>w.scrollIntoView({behavior:landRM()?'auto':'smooth',block:'start'}),landRM()?0:320))}
 function landRegBind(x){const f=$('#lp-reg',x);ldReset();ldBind(f);bindPhone(f,'lr-phone');
   ['lr-name','lr-phone'].forEach(id=>$('#'+id,f).addEventListener('input',()=>setErr(f,id,'')));$('#lr-size',f).onchange=()=>setErr(f,'lr-size','');$('#lr-ok',f).onchange=()=>setErr(f,'lr-ok','');

@@ -123,3 +123,37 @@
 /* Плеер не выше окна браузера: ширина по высоте экрана */
 .vid-m .vid-p{max-width:min(960px,calc((100dvh - 300px) * 16 / 9))}
 @media (max-width:767px){.vid-m .vid-p{max-width:none}}
+/* Просмотр с тайм-кодами: слева видео и пояснение, справа разделы; окно уже 1100 px — разделы под видео */
+.modal.vid-mg{width:min(1360px,100%)}
+.vid-r{gap:10px;justify-content:space-between}.vid-sub.on{border-color:var(--border-strong);background:var(--hover)}
+.vid-ab b{display:block;font-size:13px;margin-bottom:2px}
+.vid-w.vid-g{display:grid;grid-template-columns:minmax(0,1fr) 370px;grid-template-rows:auto 1fr;gap:12px 16px}
+.vid-g .vid-p{grid-area:1/1;max-width:min(100%,calc((100dvh - 330px)*16/9))}.vid-g .vid-i{grid-area:2/1;max-width:none}
+.vg{grid-area:1/2/3/3;position:relative;min-height:320px;border:1px solid var(--border);border-radius:var(--r-l);background:var(--pane-alt);overflow:hidden}
+.vg-in{position:absolute;inset:0;display:flex;flex-direction:column}
+.vg-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border);background:var(--raised)}
+.vg-l{list-style:none;margin:0;padding:6px;overflow-y:auto;flex:1;min-height:0;overscroll-behavior:contain}
+.vg-l>li{border-radius:var(--r-m);border:1px solid transparent}.vg-l>li+li{margin-top:2px}
+.vg-l>li.on{background:var(--raised);border-color:var(--border-strong);box-shadow:var(--shadow-s)}
+.vg-c{all:unset;box-sizing:border-box;width:100%;display:flex;gap:10px;align-items:baseline;padding:9px 10px;cursor:pointer;border-radius:var(--r-m);font-size:13.5px;line-height:1.4}
+.vg-c:hover{background:var(--row-hover)}.vg-c:focus-visible{outline:2px solid var(--b-blue);outline-offset:-2px}
+.vg-t{flex:none;min-width:40px;font-size:12.5px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--blue)}
+.vg-l>li.on .vg-t{background:var(--b-blue);color:#fff;border-radius:6px;padding:1px 5px;margin-left:-5px;min-width:35px;text-align:center}
+.vg-b{min-width:0;overflow-wrap:anywhere}.vg-b b{font-weight:650}
+.vg-x{display:none;padding:0 12px 11px 60px;font-size:13.5px;line-height:1.5}.vg-x p{margin:0}.vg-x ol{margin:7px 0 0;padding-left:18px}.vg-x ol li+li{margin-top:3px}
+.vg-l>li.on .vg-x,.vg-l.all .vg-x{display:block}
+.vg-tx .vg-c{padding:6px 10px}
+.vp-sub{background:#0b0f14;color:#fff;min-height:44px;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px 14px;font-size:15px;line-height:1.35;user-select:text;-webkit-user-select:text}.vp-sub[hidden]{display:none}
+.vp-box:fullscreen .vp-sub,.vp-box.vp-fake .vp-sub{font-size:clamp(16px,2vw,26px);min-height:64px;flex:none}
+.vp-mk{position:absolute;inset:0;pointer-events:none}.vp-mk i{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#0b0f14}
+@media (max-width:1099px){
+  .vid-w.vid-g{display:flex}.vg{min-height:0;overflow:visible}.vg-in{position:static}.vg-l{overflow:visible}
+  .vid-g .vid-p{position:sticky;top:0;z-index:4;max-width:min(100%,calc((100dvh - 420px)*16/9))}
+}
+@media (max-width:767px){.vid-g .vid-p{max-width:none}.vid-m.vid-mg .mb{padding-top:0}.vg-c{padding:12px 10px}.vg-x{padding-left:58px}.vp-sub{font-size:14px;min-height:40px}.vid-g .vg{margin:0 -6px}}
+/* Админка: разделы и субтитры */
+.vga{display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:18px;align-items:start}.vga-l{position:sticky;top:0;display:flex;flex-direction:column;gap:10px}.vga-l .btn{justify-content:center}
+.vga-l .vp-vl,.vga-l .vp-rt{display:none}.vga-m{display:flex;flex-direction:column;gap:12px;min-width:0;align-items:flex-start}.vga-m>.fld,.vga-m>.state{width:100%}
+.vga-r{width:100%;display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;padding:10px;border:1px solid var(--border);border-radius:var(--r-l);background:var(--pane-alt)}.vga-r.bad{border-color:var(--red)}
+.vga-t,.vga-f{display:flex;flex-direction:column;gap:6px;min-width:0}.vga-r .err{color:var(--red);font-size:12.5px}
+@media (max-width:767px){.vga{grid-template-columns:minmax(0,1fr)}.vga-l{position:static}.vga-r{grid-template-columns:minmax(0,1fr) auto}.vga-t{flex-direction:row;grid-column:1/2}.vga-f{grid-column:1/3;grid-row:2}}
