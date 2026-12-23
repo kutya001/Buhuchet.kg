@@ -36,6 +36,8 @@ import {
   reportTypeRegimes,
   reportTypes,
   singleTaxRates,
+  subscriptionPlans,
+  subscriptionSettings,
   taxBenefitDueRules,
   taxBenefitOffices,
   taxBenefitReportTypes,
@@ -135,6 +137,48 @@ export async function landingNumbers(
     db.$count(taxRegimes, eq(taxRegimes.active, true)),
   ]);
   return { reportTypes: types, regimes };
+}
+
+export interface LandingPrices {
+  /** Цена за клиента в месяц без скидки, тыйыны. */
+  seat: number;
+  /** Клиенты считаются пакетами по столько. */
+  step: number;
+  /** Скидка первого оплаченного месяца, %. */
+  first: number;
+  plans: { name: string; months: number; discount: number }[];
+}
+
+/**
+ * Цены для лендинга (прототип v215 landPrice): действующие «Цены и реквизиты» и виды подписки по сроку.
+ * Реквизитов для перевода здесь нет: гостю они не нужны.
+ */
+export async function landingPrices(db: Db | Tx): Promise<LandingPrices> {
+  const [[settings], plans] = await Promise.all([
+    db
+      .select({
+        seat: subscriptionSettings.seatPrice,
+        step: subscriptionSettings.seatStep,
+        first: subscriptionSettings.firstMonthPct,
+      })
+      .from(subscriptionSettings)
+      .where(eq(subscriptionSettings.id, 1)),
+    db
+      .select({
+        name: subscriptionPlans.name,
+        months: subscriptionPlans.months,
+        discount: subscriptionPlans.discountPct,
+      })
+      .from(subscriptionPlans)
+      .where(eq(subscriptionPlans.active, true))
+      .orderBy(asc(subscriptionPlans.months), asc(subscriptionPlans.sortOrder)),
+  ]);
+  return {
+    seat: settings?.seat ?? 0,
+    step: settings?.step ?? 10,
+    first: settings?.first ?? 0,
+    plans,
+  };
 }
 
 /** «Режимы налогообложения». */

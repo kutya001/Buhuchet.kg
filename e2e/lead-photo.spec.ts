@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { platformAdmin, search, uniqueInn } from './admin';
-import { IP_CERT } from './lead-docs';
+import { IP_CERT, openRegister } from './lead-docs';
 
 // Документ заявки фотографией (доработки 19.12.2026, П11; ТЗ «Доработки 19.12.2026: папки файлов, привязки
 // Telegram, импортёр, фото в заявке и другие правки», приёмка; прототип v211 modules/lead-docs.js — ldKind,
@@ -35,7 +35,7 @@ const jpg = (name: string) => ({
 });
 
 test.describe('Доработки 19.12.2026, П11: документ заявки фотографией', () => {
-  test('(доработки 19.12.2026, П11) в форме «Оставить заявку» вместо PDF приложено фото JPG: под полем предупреждение, что данные не заполняются сами; без названия, ИНН и адреса заявка не отправляется; после отправки фото открывается в Админке «Заявки»', async ({
+  test('(доработки 19.12.2026, П11) в форме заявки с документами вместо PDF приложено фото JPG: под полем предупреждение, что данные не заполняются сами; без названия, ИНН и адреса заявка не отправляется; после отправки фото открывается в Админке «Заявки»', async ({
     page,
     browser,
     baseURL,
@@ -50,8 +50,7 @@ test.describe('Доработки 19.12.2026, П11: документ заявк�
     const guest = await browser.newContext();
     const landing = await guest.newPage();
     await landing.setExtraHTTPHeaders({ 'x-forwarded-for': guestIp() });
-    await landing.goto('/#lead');
-    const form = landing.locator('#lp-lead form');
+    const { form, sent } = await openRegister(landing);
     await form
       .getByRole('group', { name: t['land.f.form']! })
       .getByRole('button', { name: t['land.f.form.ip']! })
@@ -85,7 +84,7 @@ test.describe('Доработки 19.12.2026, П11: документ заявк�
     for (const key of ['land.e.firm', 'land.e.inn', 'land.e.head', 'land.e.addr']) {
       await expect(form.getByText(t[key]!), key).toBeVisible();
     }
-    await expect(landing.locator('#lp-lead').getByRole('status')).toHaveCount(0);
+    await expect(sent).toHaveCount(0);
 
     const firm = `ИП ${name}`;
     await form.getByLabel(new RegExp(`^${t['land.f.firm']}`)).fill(firm);
@@ -93,14 +92,12 @@ test.describe('Доработки 19.12.2026, П11: документ заявк�
     await form.getByLabel(new RegExp(`^${t['land.f.head']}`)).fill('Сыдыкова Айгуль');
     await form.getByLabel(new RegExp(`^${t['land.f.addr']}`)).fill('г. Бишкек, ул. Сквозная, 11');
     // Ответ на отправку ждём до нажатия (№ 131): по нему видно, что заявка сохранена, а не что форма ушла.
-    const sent = landing.waitForResponse(
-      (r) => r.url().endsWith('/api/leads') && r.request().method() === 'POST',
+    const answer = landing.waitForResponse(
+      (r) => r.url().endsWith('/api/leads/register') && r.request().method() === 'POST',
     );
     await send.click();
-    expect((await sent).status()).toBe(200);
-    await expect(landing.locator('#lp-lead').getByRole('status')).toContainText(
-      'Заявка отправлена',
-    );
+    expect((await answer).status()).toBe(200);
+    await expect(sent).toContainText('Документы получены');
     await guest.close();
 
     // Админка → «Заявки»: документ — фото, «Открыть» даёт ссылку на файл на 15 минут.
@@ -138,8 +135,7 @@ test.describe('Доработки 19.12.2026, П11: документ заявк�
     const guest = await browser.newContext();
     const landing = await guest.newPage();
     await landing.setExtraHTTPHeaders({ 'x-forwarded-for': guestIp() });
-    await landing.goto('/#lead');
-    const form = landing.locator('#lp-lead form');
+    const { form } = await openRegister(landing);
     await form
       .getByRole('group', { name: t['land.f.form']! })
       .getByRole('button', { name: t['land.f.form.ip']! })

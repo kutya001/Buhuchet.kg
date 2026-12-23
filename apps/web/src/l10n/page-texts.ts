@@ -23,6 +23,9 @@ export const PAGE_TEXTS = {
     'video.',
     'health.',
     'locale.',
+    // «В работе» и «Сдан» в окне «Как это выглядит».
+    'status.report.in_progress',
+    'status.report.submitted',
     // Подписи модулей и вкладок для показа программы на лендинге (реестр оболочки).
     'kb.title',
     'report.month.',

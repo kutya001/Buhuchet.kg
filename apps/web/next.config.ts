@@ -7,6 +7,8 @@ import {
   DEMO_PATHS,
   DLINK_HEADERS,
   DLINK_PATH,
+  LEAD_DOCS_HEADERS,
+  LEAD_DOCS_PATH,
   SECURITY_HEADERS,
   SETPASS_HEADERS,
   SETPASS_PATH,
@@ -44,6 +46,7 @@ const config: NextConfig = {
       ...DEMO_PATHS.map((source) => ({ source, headers: DEMO_HEADERS })),
       { source: SETPASS_PATH, headers: SETPASS_HEADERS },
       { source: DLINK_PATH, headers: DLINK_HEADERS },
+      { source: LEAD_DOCS_PATH, headers: LEAD_DOCS_HEADERS },
     ];
   },
   async rewrites() {

@@ -21,7 +21,7 @@ import {
   type OrgLegalForm,
   type UiTextKey,
 } from '@buhuchet/domain';
-import { LeadSubmitted } from '@buhuchet/shared';
+import { LeadSubmitted, type LeadDocsLead } from '@buhuchet/shared';
 import {
   buttonClass,
   Field,
@@ -36,9 +36,19 @@ import {
   type PhoneInputCode,
   type PhoneInputValue,
 } from '@buhuchet/ui';
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { api, callApi } from '../api-client';
 import { useErrorText, useT } from '../l10n/provider';
+import type { ApiErrorLike, Translate } from '../l10n/translate';
 import { Stamp } from './landing-art';
 import {
   docMissingKey,
@@ -56,127 +66,109 @@ import {
 } from './lead-docs';
 
 /*
- * Форма «Оставить заявку» (ТЗ «Лендинг» → «Форма «Оставить заявку»»; прототип modules/landing.js,
- * landFormHtml и landFormBind): проверка полей на месте, как в прототипе, затем метод `POST /api/leads`.
- * Пока заявка отправляется — «Отправляем…» и кнопка неактивна; нет связи или сервер ответил ошибкой —
- * «Не удалось отправить заявку…», введённое не пропадает; больше 3 заявок за час с адреса — текст
- * `land.e.ip` с телефоном из контактов.
+ * Заявка с лендинга (ТЗ «Лендинг» → «Форма «Оставить заявку»»; доработки 22–23.12.2026, прототип v215
+ * modules/landing.js и lead-docs.js):
+ * - `LeadShortForm` — «Оставить заявку» в окне: имя, телефон, сколько клиентов и согласие (`POST /leads`);
+ * - `LeadDocsForm` — второй шаг в том же окне, «Документы фирмы»: форма организации, документы и данные из
+ *   них (`POST /leads/docs`); открывается кнопкой «Приложить документы» после отправки или по ссылке
+ *   администратора `/docs/<ключ>`;
+ * - `LeadRegisterForm` — «Зарегистрироваться» на странице: всё сразу (`POST /leads/register`).
  *
- * Доработки 14.11.2026, блок 1 (прототип v114 modules/lead-docs.js — ldTopHtml, ldBind, ldParse,
- * ldCheck): первым полем — «ОсОО» или «ИП», затем документы формы в PDF до 20 МБ (ИП — свидетельство
- * ГНС; ОсОО — выписка и свидетельство Минюста). Каждый выбранный документ сразу уходит в хранилище и
- * разбирается на сервере (`lead-docs.ts`); найденное — в полях «Название фирмы», «ИНН», «ОКПО»,
- * «Руководитель», «Юридический адрес» с отметкой «из документов»: поле, которое заявитель поправил,
- * новый разбор не перезаписывает. Смена формы сбрасывает документы и то, что из них подставлено.
+ * Проверка полей — на месте. Пока заявка отправляется — «Отправляем…» и кнопка неактивна; нет связи или
+ * сервер ответил ошибкой — «Не удалось отправить заявку…», введённое не пропадает; больше 3 заявок за час
+ * с адреса — текст `land.e.ip` с телефоном из контактов.
+ *
+ * Документы (доработки 14.11.2026, блок 1): первым полем — «ОсОО» или «ИП», затем документы формы в PDF до
+ * 20 МБ (ИП — свидетельство ГНС; ОсОО — выписка и свидетельство Минюста) или их фото. Каждый выбранный
+ * документ сразу уходит в хранилище и разбирается на сервере (`lead-docs.ts`); найденное — в полях с отметкой
+ * «из документов»: поле, которое заявитель поправил, новый разбор не перезаписывает. Смена формы сбрасывает
+ * документы и то, что из них подставлено. Поля документов у второго шага и у «Зарегистрироваться» одни и те
+ * же (номера полей тоже), поэтому на странице открыта только одна из этих форм.
  */
 
-type DocField = `doc-${LeadDocKind}`;
-type FieldId =
-  | 'form'
-  | DocField
-  | 'firm'
-  | 'inn'
-  | 'okpo'
-  | 'head'
-  | 'address'
-  | 'name'
-  | 'phone'
-  | 'size'
-  | 'telegram'
-  | 'note'
-  | 'consent';
+type DocsField = 'form' | `doc-${LeadDocKind}` | LeadRegField;
+type ContactField = 'name' | 'phone' | 'size' | 'telegram' | 'note' | 'consent';
+type Errors<F extends string> = Partial<Record<F, string>>;
 
-const docField = (kind: LeadDocKind): DocField => `doc-${kind}`;
+const docField = (kind: LeadDocKind) => `doc-${kind}` as const;
 
-/** Порядок полей (как на экране): фокус после неудачной проверки — в первое поле с ошибкой. */
-const ORDER: readonly FieldId[] = [
-  'form',
-  ...LEAD_DOC_KINDS.map(docField),
-  'firm',
-  'inn',
-  'okpo',
-  'head',
-  'address',
-  'name',
-  'phone',
-  'size',
-  'telegram',
-  'note',
-  'consent',
-];
-
-const ID: Record<FieldId, string> = {
+const DOC_FIELD_ID: Record<LeadDocKind, string> = {
+  gns_cert: 'lf-doc-gns',
+  extract: 'lf-doc-vyp',
+  minjust_cert: 'lf-doc-mj',
+};
+const DOC_ID: Record<DocsField, string> = {
   form: 'lf-form',
-  'doc-gns_cert': 'lf-doc-gns',
-  'doc-extract': 'lf-doc-vyp',
-  'doc-minjust_cert': 'lf-doc-mj',
+  'doc-gns_cert': DOC_FIELD_ID.gns_cert,
+  'doc-extract': DOC_FIELD_ID.extract,
+  'doc-minjust_cert': DOC_FIELD_ID.minjust_cert,
   firm: 'lf-firm',
   inn: 'lf-inn',
   okpo: 'lf-okpo',
   head: 'lf-head',
   address: 'lf-addr',
-  name: 'lf-name',
-  phone: 'lf-phone',
-  size: 'lf-size',
-  telegram: 'lf-tg',
-  note: 'lf-note',
-  consent: 'lf-ok',
 };
+/** Поля о человеке: у окна — `lf-*`, у «Зарегистрироваться» — `lr-*` (обе формы бывают на странице сразу). */
+const contactIds = (prefix: 'lf' | 'lr'): Record<ContactField | 'website', string> => ({
+  name: `${prefix}-name`,
+  phone: `${prefix}-phone`,
+  size: `${prefix}-size`,
+  telegram: `${prefix}-tg`,
+  note: `${prefix}-note`,
+  consent: `${prefix}-ok`,
+  website: `${prefix}-site`,
+});
 
 /** Что ответил сервер на заявку: ссылка на бота, «уже подключён» или бота нет (поток Т). */
-export type LeadSentTg = LeadSubmitted['tg'];
+type LeadSentTg = LeadSubmitted['tg'];
 
-const SEND = `${buttonClass('cta')} lp-lg`;
-
-interface Values {
+/** Отправленная заявка — экран «Спасибо!». */
+export interface LeadSent {
+  /** Имя и номер по маске: второму шагу — «Заявка: имя, телефон». */
   name: string;
-  firm: string;
-  inn: string;
-  okpo: string;
-  head: string;
-  address: string;
-  size: string;
-  telegram: string;
-  note: string;
-  consent: boolean;
-  /** Поле-ловушка: человек его не видит, бот заполняет. */
-  website: string;
+  phone: string;
+  tg: LeadSentTg;
+  /** Ключ «Приложить документы»; документы уже приложены — null. */
+  docsKey: string | null;
+  /** Документы приложены: «Документы получены…». */
+  withDocs: boolean;
 }
 
-const EMPTY: Values = {
-  name: '',
+/** Заявка, к которой прикладывают документы. */
+export interface LeadDocsTarget extends LeadDocsLead {
+  key: string;
+}
+
+const SEND = `${buttonClass('cta')} lp-lg`;
+const PLAIN = `${buttonClass()} lp-lg`;
+
+/** Фокус после неудачной проверки — в первое по порядку на экране поле с ошибкой. */
+function focusFirst(form: RefObject<HTMLFormElement | null>, ids: readonly string[]) {
+  const found = ids
+    .map((id) =>
+      form.current?.querySelector<HTMLElement>(id === DOC_ID.form ? `#${id} button` : `#${id}`),
+    )
+    .filter((el): el is HTMLElement => !!el)
+    .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  found[0]?.focus();
+}
+
+/* ————— Документы фирмы ————— */
+
+const EMPTY_REG: Record<LeadRegField, string> = {
   firm: '',
   inn: '',
   okpo: '',
   head: '',
   address: '',
-  size: '',
-  telegram: '',
-  note: '',
-  consent: false,
-  website: '',
 };
 
-export function LeadForm({
-  codes,
-  onSent,
-  onConsent,
-}: {
-  codes: readonly PhoneInputCode[];
-  /** Заявка принята: номер по маске для «Спасибо! … по номеру <телефон> …» и ссылка на бота. */
-  onSent: (phone: string, tg: LeadSentTg) => void;
-  /** Открыть окно «Согласие на обработку персональных данных». */
-  onConsent: () => void;
-}) {
+/** Поля «Документы фирмы»: форма организации, загрузка с разбором и данные из документов. */
+function useLeadDocs() {
   const t = useT();
   const errorText = useErrorText();
-  const form = useRef<HTMLFormElement>(null);
-  const [values, setValues] = useState<Values>(EMPTY);
-  const [phone, setPhone] = useState<PhoneInputValue>(() => splitPhone(null, codes));
-  const [errors, setErrors] = useState<Partial<Record<FieldId, string>>>({});
-  const [message, setMessage] = useState<{ text: string; busy?: boolean } | null>(null);
-  const [sending, setSending] = useState(false);
-  const sizes = leadSizeOptions(t('land.f.size.opts'));
+  const [values, setValues] = useState(EMPTY_REG);
+  const [errors, setErrors] = useState<Errors<DocsField>>({});
   // Документы (прототип `LD`): форма, загруженные и прочитанные документы, что подставил разбор.
   const [legalForm, setLegalForm] = useState<OrgLegalForm | ''>('');
   // Документы черновика по виду: у фото — `photo` (из фото поля сами не заполняются, П11).
@@ -198,16 +190,9 @@ export function LeadForm({
   const generation = useRef(0);
   const kinds = legalForm ? LEAD_DOCS_BY_FORM[legalForm] : [];
 
-  const set = <K extends keyof Values>(key: K, value: Values[K]) => {
+  const set = (key: LeadRegField, value: string) => {
     setValues((v) => ({ ...v, [key]: value }));
-    if (key in ID) setErrors((e) => ({ ...e, [key]: undefined }));
-  };
-
-  const focusFirst = (bad: Partial<Record<FieldId, string>>) => {
-    const first = ORDER.find((f) => bad[f]);
-    if (!first) return;
-    const selector = first === 'form' ? `#${ID.form} button` : `#${ID[first]}`;
-    form.current?.querySelector<HTMLElement>(selector)?.focus();
+    setErrors((e) => ({ ...e, [key]: undefined }));
   };
 
   /** Смена формы: документы и подставленное из них (не поправленное заявителем) сбрасываются. */
@@ -313,7 +298,7 @@ export function LeadForm({
 
   /** «из документов» в подписи поля, пока в нём то, что подставил разбор (прототип ldMark, ldMarkSync). */
   const marks = (id: string) => {
-    const f = LEAD_REG_FIELDS.find((x) => ID[x] === id);
+    const f = LEAD_REG_FIELDS.find((x) => DOC_ID[x] === id);
     if (!f || !auto[f] || values[f].trim() !== auto[f]) return null;
     return {
       label: (
@@ -327,24 +312,16 @@ export function LeadForm({
   // Фото или PDF без текста (П11; прототип v211 ldFoundSync): предупреждение, руководитель и адрес — обязательны.
   const manual = !busy && leadDocsManual(docs, found);
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (sending) return;
-    setMessage(null);
-    const joined = joinPhone(phone.cc, phone.local, codes);
+  /** Проверка перед отправкой: номера полей с ошибками и что отправить (null — есть ошибки). */
+  const check = () => {
     const v = {
-      ...values,
-      name: values.name.trim(),
       firm: values.firm.trim(),
       inn: values.inn.replace(/\s+/g, ''),
       okpo: values.okpo.replace(/\s+/g, ''),
       head: values.head.trim(),
       address: values.address.trim(),
-      telegram: values.telegram.trim(),
-      note: values.note.trim(),
     };
-    const phoneError = t('land.e.phone', { цифр: joined.need });
-    const bad: Partial<Record<FieldId, string>> = {
+    const bad: Errors<DocsField> = {
       form: legalForm ? undefined : t('land.e.form'),
       ...Object.fromEntries(
         kinds.map((k) => [
@@ -356,180 +333,226 @@ export function LeadForm({
       okpo: !v.okpo || /^[0-9]{8}$/.test(v.okpo) ? undefined : t('land.e.okpo'),
       head: manual && !v.head ? t('land.e.head') : undefined,
       address: manual && !v.address ? t('land.e.addr') : undefined,
-      name: v.name ? undefined : t('land.e.name'),
       firm: v.firm ? undefined : t('land.e.firm'),
-      phone: joined.phone && joined.missing === 0 ? undefined : phoneError,
-      size: v.size ? undefined : t('land.e.size'),
-      note: v.note.length > LEAD_NOTE_MAX ? t('land.e.note') : undefined,
-      consent: v.consent ? undefined : t('land.e.consent'),
     };
     setErrors(bad);
-    if (ORDER.some((f) => bad[f]) || !joined.phone || !legalForm) return focusFirst(bad);
-    if (busy || !draft.current) return setMessage({ text: t('land.e.busy'), busy: true });
-    setSending(true);
-    const res = await callApi(() =>
-      api.api.leads.$post({
-        json: {
-          form: legalForm,
-          inn: v.inn,
-          okpo: v.okpo,
-          address: v.address,
-          head: v.head,
-          draft: draft.current!,
-          name: v.name,
-          firm: v.firm,
-          phone: joined.phone!,
-          size: v.size,
-          telegram: v.telegram,
-          note: v.note,
-          consent: true,
-          website: v.website,
-        },
-      }),
-    );
-    setSending(false);
-    if (res.ok) return onSent(formatPhone(joined.phone, codes), LeadSubmitted.parse(res.data).tg);
-    if (res.error.code === 'lead_limited') {
-      return setMessage({ text: t('land.e.ip', { телефон: t('land.c.phone') }) });
-    }
-    // Сервер не принял поле (проверка разошлась с формой) — ошибка под полем; иначе — «Не удалось…».
-    const fields = serverFieldErrors(res.error.details);
-    if (res.error.code === 'validation_failed' && Object.keys(fields).length > 0) {
-      const next: Partial<Record<FieldId, string>> = {};
-      for (const [field, key] of Object.entries(fields) as [FieldId, string][]) {
-        next[field] = field === 'phone' ? phoneError : t(key as UiTextKey);
-      }
-      setErrors(next);
-      return focusFirst(next);
-    }
-    setMessage({ text: t('land.e.net') });
+    const ids = badIds(bad, DOC_ID);
+    return { ids, data: ids.length || !legalForm ? null : { ...v, form: legalForm } };
+  };
+  /** Черновик с документами; документы ещё читаются — null. */
+  const readyDraft = () => (busy ? null : draft.current);
+  /** Поля, которые не принял сервер; ответ — их номера. */
+  const reject = (fields: Record<string, UiTextKey>) => {
+    const bad = pickErrors(fields, DOC_ID, t);
+    setErrors(bad);
+    return badIds(bad, DOC_ID);
   };
 
-  return (
-    <form ref={form} className="lp-form" noValidate autoComplete="on" onSubmit={submit}>
-      <FieldMarks.Provider value={marks}>
-        <Field id={ID.form} label={t('land.f.form')} required full error={errors.form}>
-          <div id={ID.form} className="lf-form-seg">
-            <Segments<OrgLegalForm | ''>
-              label={t('land.f.form')}
-              options={ORG_LEGAL_FORMS.map((f) => ({ value: f, label: t(`land.f.form.${f}`) }))}
-              value={legalForm}
-              onChange={(f) => {
-                if (f) pickForm(f);
-              }}
-            />
+  const view = (
+    <FieldMarks.Provider value={marks}>
+      <Field id={DOC_ID.form} label={t('land.f.form')} required full error={errors.form}>
+        <div id={DOC_ID.form} className="lf-form-seg">
+          <Segments<OrgLegalForm | ''>
+            label={t('land.f.form')}
+            options={ORG_LEGAL_FORMS.map((f) => ({ value: f, label: t(`land.f.form.${f}`) }))}
+            value={legalForm}
+            onChange={(f) => {
+              if (f) pickForm(f);
+            }}
+          />
+        </div>
+      </Field>
+      {legalForm ? (
+        <div className="lp-full lf-docs">
+          <div className="lf-docs-in">
+            {kinds.map((k) => (
+              <Field
+                key={`${legalForm}-${k}`}
+                id={DOC_FIELD_ID[k]}
+                label={t(LEAD_DOC_TEXT_KEYS[k] as UiTextKey)}
+                required
+                hint={t('land.f.doc.hint')}
+                error={errors[docField(k)]}
+              >
+                {(c) => (
+                  <input
+                    {...c}
+                    type="file"
+                    className={inputClass({ file: true })}
+                    accept={LEAD_DOC_ACCEPT}
+                    multiple
+                    onChange={(e) => void pickDoc(k, e)}
+                  />
+                )}
+              </Field>
+            ))}
           </div>
-        </Field>
-        {legalForm ? (
-          <div className="lp-full lf-docs">
-            <div className="lf-docs-in">
-              {kinds.map((k) => (
-                <Field
-                  key={`${legalForm}-${k}`}
-                  id={ID[docField(k)]}
-                  label={t(LEAD_DOC_TEXT_KEYS[k] as UiTextKey)}
-                  required
-                  hint={t('land.f.doc.hint')}
-                  error={errors[docField(k)]}
-                >
-                  {(c) => (
-                    <input
-                      {...c}
-                      type="file"
-                      className={inputClass({ file: true })}
-                      accept={LEAD_DOC_ACCEPT}
-                      multiple
-                      onChange={(e) => void pickDoc(k, e)}
-                    />
-                  )}
-                </Field>
-              ))}
-            </div>
-            {note ? (
-              <Note tone={note.tone} icon={note.icon}>
-                {t(note.key)}
+          {note ? (
+            <Note tone={note.tone} icon={note.icon}>
+              {t(note.key)}
+            </Note>
+          ) : null}
+          {manual ? (
+            <div data-lf-photo="">
+              <Note tone="warn" icon="alert">
+                {t('land.f.photo.warn')}
               </Note>
-            ) : null}
-            {manual ? (
-              <div data-lf-photo="">
-                <Note tone="warn" icon="alert">
-                  {t('land.f.photo.warn')}
-                </Note>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {/* Подсказки у «Названия фирмы» в v114 нет: название подставляют документы. */}
-        <Field id={ID.firm} label={t('land.f.firm')} required error={errors.firm}>
-          {(c) => (
-            <input
-              {...c}
-              className={inputClass()}
-              autoComplete="organization"
-              maxLength={LEAD_FIRM_MAX}
-              value={values.firm}
-              onChange={(e) => set('firm', e.target.value)}
-            />
-          )}
-        </Field>
-        <Field id={ID.inn} label={t('land.f.inn')} required error={errors.inn}>
-          {(c) => (
-            <input
-              {...c}
-              className={inputClass({ mono: true })}
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={14}
-              value={values.inn}
-              onChange={(e) => set('inn', e.target.value)}
-            />
-          )}
-        </Field>
-        <Field id={ID.okpo} label={t('land.f.okpo')} error={errors.okpo}>
-          {(c) => (
-            <input
-              {...c}
-              className={inputClass({ mono: true })}
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={8}
-              value={values.okpo}
-              onChange={(e) => set('okpo', e.target.value)}
-            />
-          )}
-        </Field>
-        <Field id={ID.head} label={t('land.f.head')} required={manual} error={errors.head}>
-          {(c) => (
-            <input
-              {...c}
-              className={inputClass()}
-              autoComplete="off"
-              maxLength={LEAD_HEAD_MAX}
-              value={values.head}
-              onChange={(e) => set('head', e.target.value)}
-            />
-          )}
-        </Field>
-        <Field
-          id={ID.address}
-          label={t('land.f.addr')}
-          required={manual}
-          full
-          error={errors.address}
-        >
-          {(c) => (
-            <input
-              {...c}
-              className={inputClass()}
-              autoComplete="off"
-              maxLength={LEAD_ADDRESS_MAX}
-              value={values.address}
-              onChange={(e) => set('address', e.target.value)}
-            />
-          )}
-        </Field>
-      </FieldMarks.Provider>
-      <Field id={ID.name} label={t('land.f.name')} required error={errors.name}>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {/* Подсказки у «Названия фирмы» в v114 нет: название подставляют документы. */}
+      <Field id={DOC_ID.firm} label={t('land.f.firm')} required error={errors.firm}>
+        {(c) => (
+          <input
+            {...c}
+            className={inputClass()}
+            autoComplete="organization"
+            maxLength={LEAD_FIRM_MAX}
+            value={values.firm}
+            onChange={(e) => set('firm', e.target.value)}
+          />
+        )}
+      </Field>
+      <Field id={DOC_ID.inn} label={t('land.f.inn')} required error={errors.inn}>
+        {(c) => (
+          <input
+            {...c}
+            className={inputClass({ mono: true })}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={14}
+            value={values.inn}
+            onChange={(e) => set('inn', e.target.value)}
+          />
+        )}
+      </Field>
+      <Field id={DOC_ID.okpo} label={t('land.f.okpo')} error={errors.okpo}>
+        {(c) => (
+          <input
+            {...c}
+            className={inputClass({ mono: true })}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={8}
+            value={values.okpo}
+            onChange={(e) => set('okpo', e.target.value)}
+          />
+        )}
+      </Field>
+      <Field id={DOC_ID.head} label={t('land.f.head')} required={manual} error={errors.head}>
+        {(c) => (
+          <input
+            {...c}
+            className={inputClass()}
+            autoComplete="off"
+            maxLength={LEAD_HEAD_MAX}
+            value={values.head}
+            onChange={(e) => set('head', e.target.value)}
+          />
+        )}
+      </Field>
+      <Field
+        id={DOC_ID.address}
+        label={t('land.f.addr')}
+        required={manual}
+        full
+        error={errors.address}
+      >
+        {(c) => (
+          <input
+            {...c}
+            className={inputClass()}
+            autoComplete="off"
+            maxLength={LEAD_ADDRESS_MAX}
+            value={values.address}
+            onChange={(e) => set('address', e.target.value)}
+          />
+        )}
+      </Field>
+    </FieldMarks.Provider>
+  );
+  return { view, check, readyDraft, reject };
+}
+
+const badIds = <F extends string>(bad: Errors<F>, ids: Record<F, string>): string[] =>
+  (Object.keys(ids) as F[]).filter((f) => bad[f]).map((f) => ids[f]);
+
+const pickErrors = <F extends string>(
+  fields: Record<string, UiTextKey>,
+  ids: Record<F, string>,
+  t: Translate,
+): Errors<F> =>
+  Object.fromEntries(
+    Object.entries(fields)
+      .filter(([f]) => Object.hasOwn(ids, f))
+      .map(([f, key]) => [f, t(key)]),
+  ) as Errors<F>;
+
+/* ————— Имя, телефон, сколько клиентов, согласие ————— */
+
+/** Поля о человеке; `full` — у «Зарегистрироваться» ещё «Ник в Telegram» и «Комментарий». */
+function useLeadContact(codes: readonly PhoneInputCode[], full: boolean, onConsent: () => void) {
+  const t = useT();
+  const ids = contactIds(full ? 'lr' : 'lf');
+  const [values, setValues] = useState({
+    name: '',
+    size: '',
+    telegram: '',
+    note: '',
+    consent: false,
+    // Поле-ловушка: человек его не видит, бот заполняет.
+    website: '',
+  });
+  const [phone, setPhone] = useState<PhoneInputValue>(() => splitPhone(null, codes));
+  const [errors, setErrors] = useState<Errors<ContactField>>({});
+  const sizes = leadSizeOptions(t('land.f.size.opts'));
+  const joined = joinPhone(phone.cc, phone.local, codes);
+  const phoneError = t('land.e.phone', { цифр: joined.need });
+
+  const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => {
+    setValues((v) => ({ ...v, [key]: value }));
+    setErrors((e) => ({ ...e, [key]: undefined }));
+  };
+
+  const check = () => {
+    const name = values.name.trim();
+    const note = values.note.trim();
+    const bad: Errors<ContactField> = {
+      name: name ? undefined : t('land.e.name'),
+      phone: joined.phone && joined.missing === 0 ? undefined : phoneError,
+      size: values.size ? undefined : t('land.e.size'),
+      note: note.length > LEAD_NOTE_MAX ? t('land.e.note') : undefined,
+      consent: values.consent ? undefined : t('land.e.consent'),
+    };
+    setErrors(bad);
+    const found = badIds(bad, ids);
+    return {
+      ids: found,
+      data:
+        found.length || !joined.phone
+          ? null
+          : {
+              name,
+              phone: joined.phone,
+              size: values.size,
+              consent: true as const,
+              website: values.website,
+            },
+      extra: { telegram: values.telegram.trim(), note },
+      phoneText: joined.phone ? formatPhone(joined.phone, codes) : '',
+    };
+  };
+  const reject = (fields: Record<string, UiTextKey>) => {
+    const bad = pickErrors(fields, ids, t);
+    if (bad.phone) bad.phone = phoneError;
+    setErrors(bad);
+    return badIds(bad, ids);
+  };
+
+  const view = (
+    <>
+      <Field id={ids.name} label={t('land.f.name')} required error={errors.name}>
         {(c) => (
           <input
             {...c}
@@ -541,7 +564,7 @@ export function LeadForm({
           />
         )}
       </Field>
-      <Field id={ID.phone} label={t('land.f.phone')} required error={errors.phone}>
+      <Field id={ids.phone} label={t('land.f.phone')} required error={errors.phone}>
         {(c) => (
           <PhoneInput
             codes={codes}
@@ -555,7 +578,7 @@ export function LeadForm({
           />
         )}
       </Field>
-      <Field id={ID.size} label={t('land.f.size')} required error={errors.size}>
+      <Field id={ids.size} label={t('land.f.size')} required full={!full} error={errors.size}>
         {(c) => (
           <select
             {...c}
@@ -572,41 +595,44 @@ export function LeadForm({
           </select>
         )}
       </Field>
-      <Field id={ID.telegram} label={t('land.f.tg')} error={errors.telegram}>
-        {(c) => (
-          <input
-            {...c}
-            className={inputClass()}
-            autoComplete="off"
-            maxLength={LEAD_TELEGRAM_MAX}
-            placeholder={t('land.f.tg.ph')}
-            value={values.telegram}
-            onChange={(e) => set('telegram', e.target.value)}
-          />
-        )}
-      </Field>
-      <div aria-hidden="true" />
-      <Field
-        id={ID.note}
-        label={t('land.f.note')}
-        full
-        hint={t('land.f.note.hint')}
-        error={errors.note}
-      >
-        {(c) => (
-          <textarea
-            {...c}
-            className={inputClass({ multiline: true })}
-            value={values.note}
-            onChange={(e) => set('note', e.target.value)}
-          />
-        )}
-      </Field>
+      {full ? (
+        <>
+          <Field id={ids.telegram} label={t('land.f.tg')} error={errors.telegram}>
+            {(c) => (
+              <input
+                {...c}
+                className={inputClass()}
+                autoComplete="off"
+                maxLength={LEAD_TELEGRAM_MAX}
+                placeholder={t('land.f.tg.ph')}
+                value={values.telegram}
+                onChange={(e) => set('telegram', e.target.value)}
+              />
+            )}
+          </Field>
+          <Field
+            id={ids.note}
+            label={t('land.f.note')}
+            full
+            hint={t('land.f.note.hint')}
+            error={errors.note}
+          >
+            {(c) => (
+              <textarea
+                {...c}
+                className={inputClass({ multiline: true })}
+                value={values.note}
+                onChange={(e) => set('note', e.target.value)}
+              />
+            )}
+          </Field>
+        </>
+      ) : null}
       {/* Поле-ловушка: вне экрана и вне порядка Tab; заполненное — заявка не сохраняется. */}
       <div className="lp-hp" aria-hidden="true">
-        <label htmlFor="lf-site">{t('land.f.trap')}</label>
+        <label htmlFor={ids.website}>{t('land.f.trap')}</label>
         <input
-          id="lf-site"
+          id={ids.website}
           tabIndex={-1}
           autoComplete="off"
           value={values.website}
@@ -616,11 +642,11 @@ export function LeadForm({
       <div className="lp-full flex flex-col gap-[5px]">
         <label className="lp-check">
           <input
-            id={ID.consent}
+            id={ids.consent}
             type="checkbox"
             checked={values.consent}
             aria-invalid={errors.consent ? true : undefined}
-            aria-describedby={errors.consent ? `${ID.consent}-err` : undefined}
+            aria-describedby={errors.consent ? `${ids.consent}-err` : undefined}
             onChange={(e) => set('consent', e.target.checked)}
           />
           <span>
@@ -639,7 +665,7 @@ export function LeadForm({
         </label>
         {errors.consent ? (
           <div
-            id={`${ID.consent}-err`}
+            id={`${ids.consent}-err`}
             className="flex items-start gap-[5px] text-[12px] text-danger"
           >
             <Icon name="alert" size="sm" className="mt-px" />
@@ -647,6 +673,74 @@ export function LeadForm({
           </div>
         ) : null}
       </div>
+    </>
+  );
+  return { view, check, reject };
+}
+
+/* ————— Отправка ————— */
+
+type Message = { text: string; busy?: boolean };
+
+/**
+ * Отправка формы: `run` проверяет поля и отправляет; ответ — поля с ошибками, текст отказа или null
+ * (отправлено). Пока идёт отправка, второе нажатие не отправляет.
+ */
+function useSend(run: () => Promise<{ ids?: readonly string[]; message?: Message } | null>) {
+  const form = useRef<HTMLFormElement>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [sending, setSending] = useState(false);
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (sending) return;
+    setMessage(null);
+    setSending(true);
+    const fail = await run();
+    setSending(false);
+    if (fail?.ids?.length) focusFirst(form, fail.ids);
+    if (fail?.message) setMessage(fail.message);
+  };
+  return { form, message, sending, submit };
+}
+
+/** Отказ сервера: поля с ошибками — под поля, остальное — текстом над кнопкой. */
+function sendFailure(
+  error: ApiErrorLike,
+  t: Translate,
+  reject: (fields: Record<string, UiTextKey>) => string[],
+): { ids?: readonly string[]; message?: Message } {
+  if (error.code === 'lead_limited') {
+    return { message: { text: t('land.e.ip', { телефон: t('land.c.phone') }) } };
+  }
+  // Сервер не принял поле (проверка разошлась с формой) — ошибка под полем; иначе — «Не удалось…».
+  if (error.code === 'validation_failed') {
+    const ids = reject(serverFieldErrors(error.details));
+    if (ids.length) return { ids };
+  }
+  return { message: { text: t('land.e.net') } };
+}
+
+function LeadFormFrame({
+  id,
+  send,
+  children,
+  label,
+  tgLine = false,
+  extra,
+}: {
+  id: string;
+  send: ReturnType<typeof useSend>;
+  children: ReactNode;
+  /** Надпись на кнопке отправки. */
+  label: string;
+  tgLine?: boolean;
+  extra?: ReactNode;
+}) {
+  const t = useT();
+  const { form, message, sending, submit } = send;
+  return (
+    <form ref={form} id={id} className="lp-form" noValidate autoComplete="on" onSubmit={submit}>
+      {children}
       {message ? (
         <div className="lp-full">
           <Note tone="bad" alert icon={message.busy ? 'hourglass' : undefined}>
@@ -654,57 +748,180 @@ export function LeadForm({
           </Note>
         </div>
       ) : null}
-      <div className="lp-full">
-        <Note icon="tg">{t('land.f.tgline')}</Note>
-      </div>
+      {tgLine ? (
+        <div className="lp-full">
+          <Note icon="tg">{t('land.f.tgline')}</Note>
+        </div>
+      ) : null}
       <div className="lp-full lp-send">
         <button type="submit" className={SEND} disabled={sending}>
-          {sending ? t('land.f.sending') : t('land.f.send')}
+          {sending ? t('land.f.sending') : label}
         </button>
+        {extra}
       </div>
     </form>
   );
 }
 
-/**
- * Экран после отправки (прототип v114 ldOkHtml): «Заявка отправлена. Подключите Telegram…», кнопка
- * «Подключить Telegram» (бот открывается в новой вкладке) и до какого времени действует ссылка; уже
- * подключён — «Решение по заявке придёт в Telegram». Бота нет — прежнее «Спасибо! … по номеру …».
- */
-export function LeadSentBox({ phone, tg }: { phone: string; tg: LeadSentTg }) {
+interface FormProps {
+  codes: readonly PhoneInputCode[];
+  onSent: (sent: LeadSent) => void;
+  /** Открыть окно «Согласие на обработку персональных данных». */
+  onConsent: () => void;
+}
+
+/** «Оставить заявку»: имя, телефон, сколько клиентов и согласие. */
+export function LeadShortForm({ codes, onSent, onConsent }: FormProps) {
   const t = useT();
-  if (!tg) {
-    return (
-      <div className="lp-ok" role="status">
-        <Stamp />
-        <span>{t('land.ok', { телефон: phone })}</span>
-      </div>
+  const contact = useLeadContact(codes, false, onConsent);
+  const send = useSend(async () => {
+    const { ids, data, phoneText } = contact.check();
+    if (!data) return { ids };
+    const res = await callApi(() => api.api.leads.$post({ json: data }));
+    if (!res.ok) return sendFailure(res.error, t, contact.reject);
+    const { tg, docs } = LeadSubmitted.parse(res.data);
+    onSent({ name: data.name, phone: phoneText, tg, docsKey: docs?.key ?? null, withDocs: false });
+    return null;
+  });
+  return (
+    <LeadFormFrame id="lp-form" send={send} label={t('land.f.send')}>
+      {contact.view}
+    </LeadFormFrame>
+  );
+}
+
+/** Второй шаг: документы фирмы. Имя и телефон уже есть в заявке — второй раз их не спрашиваем. */
+export function LeadDocsForm({
+  target,
+  onSent,
+  onLater,
+  onClosed,
+}: {
+  target: LeadDocsTarget;
+  onSent: (sent: LeadSent) => void;
+  onLater: () => void;
+  /** Пока форма была открыта, заявка перестала ждать документов (отклонена, одобрена, уже приложены). */
+  onClosed: () => void;
+}) {
+  const t = useT();
+  const docs = useLeadDocs();
+  const send = useSend(async () => {
+    const { ids, data } = docs.check();
+    if (!data) return { ids };
+    const draft = docs.readyDraft();
+    if (!draft) return { message: { text: t('land.e.busy'), busy: true } };
+    const res = await callApi(() =>
+      api.api.leads.docs.$post({ json: { ...data, draft, key: target.key } }),
     );
-  }
+    if (!res.ok) {
+      if (res.error.code === 'lead_docs_closed') {
+        onClosed();
+        return null;
+      }
+      return sendFailure(res.error, t, docs.reject);
+    }
+    const { tg } = LeadSubmitted.parse(res.data);
+    onSent({ name: target.name, phone: target.phone, tg, docsKey: null, withDocs: true });
+    return null;
+  });
+  return (
+    <LeadFormFrame
+      id="lp-docs"
+      send={send}
+      label={t('land.docs.send')}
+      tgLine
+      extra={
+        <button type="button" className={PLAIN} onClick={onLater}>
+          {t('land.docs.later')}
+        </button>
+      }
+    >
+      <div className="lp-full">
+        <Note icon="user">{t('land.docs.for', { имя: target.name, телефон: target.phone })}</Note>
+      </div>
+      {docs.view}
+    </LeadFormFrame>
+  );
+}
+
+/** «Зарегистрироваться»: документы, данные фирмы и контакты одной формой. */
+export function LeadRegisterForm({ codes, onSent, onConsent }: FormProps) {
+  const t = useT();
+  const docs = useLeadDocs();
+  const contact = useLeadContact(codes, true, onConsent);
+  const send = useSend(async () => {
+    const firm = docs.check();
+    const person = contact.check();
+    if (!firm.data || !person.data) return { ids: [...firm.ids, ...person.ids] };
+    const draft = docs.readyDraft();
+    if (!draft) return { message: { text: t('land.e.busy'), busy: true } };
+    const json = { ...person.data, ...person.extra, ...firm.data, draft };
+    const res = await callApi(() => api.api.leads.register.$post({ json }));
+    if (!res.ok) {
+      return sendFailure(res.error, t, (f) => [...docs.reject(f), ...contact.reject(f)]);
+    }
+    const { tg } = LeadSubmitted.parse(res.data);
+    onSent({ name: json.name, phone: person.phoneText, tg, docsKey: null, withDocs: true });
+    return null;
+  });
+  return (
+    <LeadFormFrame id="lp-reg" send={send} label={t('land.f.send')} tgLine>
+      {docs.view}
+      {contact.view}
+    </LeadFormFrame>
+  );
+}
+
+/**
+ * После отправки (прототип v215 landOkHtml, ldOkHtml): «Спасибо! … по номеру …», «Подключить Telegram» (бот
+ * открывается в новой вкладке) и — кто уже решил — «Приложить документы». Документы приложены — «Документы
+ * получены…» и до какого времени действует ссылка на бота; бот уже подключён — «Решение по заявке придёт в
+ * Telegram». Бота нет — просто «Спасибо!».
+ */
+export function LeadSentBox({ sent, onDocs }: { sent: LeadSent; onDocs?: () => void }) {
+  const t = useT();
+  const { tg, withDocs, phone } = sent;
+  const linked = !!tg && 'linked' in tg;
+  const link = tg && 'url' in tg ? tg : null;
+  const text =
+    withDocs && tg ? t(linked ? 'land.ok.tgon' : 'land.ok.docs') : t('land.ok', { телефон: phone });
+  const docs = withDocs ? undefined : onDocs;
   return (
     <div className="lp-ok lp-ok-tg" role="status">
       <Stamp />
       <div className="lp-ok-b">
-        <span>{t('linked' in tg ? 'land.ok.tgon' : 'land.ok.docs')}</span>
-        {'url' in tg ? (
-          <>
-            <a className={SEND} href={tg.url} target="_blank" rel="noopener noreferrer">
-              <Icon name="tg" size="sm" />
-              {t('land.btn.tg')}
-            </a>
-            <span className="text-[12px] leading-[1.4] text-muted">
-              {t('land.ok.till', { до: formatMomentRu(new Date(tg.expiresAt)) })}
-            </span>
-          </>
+        <span>{text}</span>
+        {link || docs ? (
+          <div className="lp-cta-row">
+            {link ? (
+              <a className={SEND} href={link.url} target="_blank" rel="noopener noreferrer">
+                <Icon name="tg" size="sm" />
+                {t('land.btn.tg')}
+              </a>
+            ) : null}
+            {docs ? (
+              <button type="button" className={PLAIN} onClick={docs}>
+                <Icon name="clip" size="sm" />
+                {t('land.btn.docs')}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {docs ? <span className={HINT}>{t('land.ok.docs.later')}</span> : null}
+        {withDocs && link ? (
+          <span className={HINT}>
+            {t('land.ok.till', { до: formatMomentRu(new Date(link.expiresAt)) })}
+          </span>
         ) : null}
       </div>
     </div>
   );
 }
+const HINT = 'text-[12px] leading-[1.4] text-muted';
 
 /** Ошибки полей из ответа 400: `details` — список `{ path, message }`, сообщение — ключ словаря. */
-function serverFieldErrors(details: unknown): Partial<Record<FieldId, string>> {
-  const out: Partial<Record<FieldId, string>> = {};
+function serverFieldErrors(details: unknown): Record<string, UiTextKey> {
+  const out: Record<string, UiTextKey> = {};
   if (!Array.isArray(details)) return out;
   for (const item of details as unknown[]) {
     if (typeof item !== 'object' || item === null) continue;
@@ -715,8 +932,8 @@ function serverFieldErrors(details: unknown): Partial<Record<FieldId, string>> {
         ? `doc-${path[1]}`
         : path[0]
       : undefined;
-    if (typeof field === 'string' && field in ID && typeof message === 'string') {
-      out[field as FieldId] = message.startsWith('land.') ? message : 'land.e.net';
+    if (typeof field === 'string' && typeof message === 'string') {
+      out[field] = (message.startsWith('land.') ? message : 'land.e.net') as UiTextKey;
     }
   }
   return out;

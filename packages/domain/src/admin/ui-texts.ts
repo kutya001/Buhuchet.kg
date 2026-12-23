@@ -4,16 +4,17 @@
  * из @buhuchet/db.
  */
 
+import { PLACEHOLDERS } from '../l10n/format';
+
 /** Самый длинный текст словаря: подписи, сообщения и подсказки, а не статьи. */
 export const UI_TEXT_MAX_LENGTH = 2000;
 
 /**
- * Подстановки текста `{имя}` (их заполняет `formatText`) — по алфавиту, без повторов. Имя из любых букв:
- * `formatText` знает только латинские, поэтому `{сумма}` тоже ловится — иначе она покажется на экране
- * как есть.
+ * Подстановки текста `{имя}` (их заполняет `formatText`) — по алфавиту, без повторов. Имя — из любых
+ * букв и из нескольких слов, как у `formatText`.
  */
 export function textPlaceholders(text: string): string[] {
-  return [...new Set([...text.matchAll(/\{([\p{L}\p{N}_]+)\}/gu)].map((m) => m[1]!))].sort();
+  return [...new Set([...text.matchAll(PLACEHOLDERS)].map((m) => m[1]!))].sort();
 }
 
 export type UiTextProblem =

@@ -1,46 +1,34 @@
-import { addDays, type StatusTone } from '@buhuchet/domain';
-import type { IconName } from '@buhuchet/ui';
+import { addDays } from '@buhuchet/domain';
 import data from './landing-data.json';
 
 /*
- * Картинки лендинга из spec/ (scripts/landing-data.mjs → landing-data.json): выборка demoDB.json для
- * уменьшенных экранов программы, как `landDemo` прототипа, и номер версии платформы для подвала. Контрагенты и суммы на картинках выдуманные
- * (демо-организация), реальных данных на лендинге нет (ТЗ «Лендинг» → «Общий вид»). Числа полосы цифр
- * и коды стран формы — из действующих справочников (`landingDicts`, `@buhuchet/api/web`).
+ * Окно «Как это выглядит» лендинга из spec/ (scripts/landing-data.mjs → landing-data.json): отчёты
+ * demoDB.json, как `landDemo` прототипа, и номер версии платформы для подвала. Контрагенты и суммы
+ * выдуманные (демо-организация), реальных данных на лендинге нет (ТЗ «Лендинг» → «Общий вид»). Числа
+ * полосы цифр, цены и коды стран формы — из действующих справочников (`landingDicts`, `@buhuchet/api/web`).
  */
 
 /**
- * Отчёт демо-организации: контрагент, вид, срок, статус, к уплате (сом), период, дата сдачи и состояние
- * для плиток (`open` — ещё не сдан, `done` — сдан; считает scripts/landing-data.mjs).
+ * Отчёт демо-организации: номер, контрагент, вид, срок, статус, дата сдачи, состояние (`open` — ещё не
+ * сдан, `done` — сдан) и может ли остаться просрочкой на картинке (null — архивный контрагент).
  */
 type DemoReportRow = [
+  number,
   number,
   string,
   string,
   string,
-  number | null,
-  string,
   string | null,
   'open' | 'done' | '',
+  boolean | null,
 ];
-
-interface DemoContractor {
-  name: string;
-  inn: string;
-  regime: string;
-  head: string;
-  start: string | null;
-  resp: string | null;
-}
 
 interface LandingData {
   /** Номер версии прототипа, с которым сверена копия spec/ («91»). */
   version: string;
   demo: {
-    contractors: Record<string, DemoContractor>;
-    employees: Record<string, string>;
+    contractors: Record<string, string>;
     types: Record<string, string>;
-    statusLook: Record<string, [string, string]>;
     reports: DemoReportRow[];
   };
 }
@@ -53,84 +41,118 @@ const DATA = data as unknown as LandingData;
  */
 export const LANDING_VERSION = DATA.version;
 
-export interface DemoReport {
+/** Строка окна: `late` — просрочен, `soon` — срок впереди, `done` — сдан; этап — сколько точек горит. */
+export interface DemoRow {
+  kind: 'late' | 'soon' | 'done';
   contractor: string;
   type: string;
   due: string;
-  status: { label: string; tone: StatusTone; icon: IconName };
-  /** К уплате, сом; null — «—». */
-  sum: number | null;
-  period: string;
+  status: string;
+  stage: 1 | 2 | 3;
 }
 
-export interface DemoScreens {
-  /** До 6 строк таблицы: последние 2 просроченных (не старше 30 дней) и ближайшие по сроку. */
-  rows: DemoReport[];
+export interface DemoScreen {
+  rows: DemoRow[];
   overdue: number;
   week: number;
   done: number;
-  /** Карточка контрагента: первый контрагент демо-организации и его последние 5 отчётов. */
-  card: {
-    name: string;
-    regime: string;
-    inn: string;
-    resp: string;
-    head: string;
-    start: string | null;
-    reports: DemoReport[];
-  } | null;
 }
 
-function report(row: DemoReportRow): DemoReport {
-  const [cp, t, due, status, sum, period] = row;
-  const [tone, icon] = DATA.demo.statusLook[status] ?? ['gray', 'circle'];
-  return {
-    contractor: DATA.demo.contractors[String(cp)]?.name ?? '',
-    type: DATA.demo.types[t] ?? t,
-    due,
-    status: { label: status, tone: tone as StatusTone, icon: icon as IconName },
-    sum,
-    period,
-  };
+interface DemoReport {
+  cp: number;
+  type: string;
+  due: string;
+  status: string;
+  submitted: string | null;
+  state: 'open' | 'done' | '';
+}
+
+/** Сколько просрочек остаётся на картинке и за сколько дней назад их срок (прототип landDemo, demoCalm). */
+const LATE = 2;
+const LATE_DAYS = 14;
+
+/**
+ * Демо-отчёты на сегодня (прототип demoCalm, доработки 22.12.2026, П2): данные выгружены осенью, без
+ * правки они открываются сотнями просрочек. Отчёты с прошедшим сроком — сданы за 1–4 дня до срока,
+ * остаются две свежие просрочки разных клиентов. Числа не случайные: в один день вид один и тот же.
+ */
+function calmReports(today: string): DemoReport[] {
+  const past = DATA.demo.reports
+    .filter((r) => r[7] !== null && r[6] === 'open' && r[3] < today)
+    .sort((a, b) => (a[3] < b[3] ? 1 : a[3] > b[3] ? -1 : a[0] - b[0]));
+  const from = addDays(today, -LATE_DAYS);
+  const left = new Set<number>();
+  const firms = new Set<number>();
+  for (const r of past) {
+    if (left.size >= LATE) break;
+    if (!r[7] || r[3] < from || firms.has(r[1])) continue;
+    left.add(r[0]);
+    firms.add(r[1]);
+  }
+  const closed = new Set(past.filter((r) => !left.has(r[0])).map((r) => r[0]));
+  return DATA.demo.reports.map(([id, cp, type, due, status, submitted, state]) =>
+    closed.has(id)
+      ? {
+          cp,
+          type,
+          due,
+          status: 'Сдан',
+          submitted: addDays(due, -1 - (id % 4)),
+          state: 'done' as const,
+        }
+      : { cp, type, due, status, submitted, state },
+  );
 }
 
 /**
- * Картинки — у сроков рядом с сегодняшним днём (прототип landDemo): плитки «Просрочено» (за последние
- * 30 дней), «На этой неделе», «Сдано за 30 дней» и таблица отчётов.
+ * Окно «Отчёты» (прототип landDemo и landLook): плашки «Просрочено» (за последние 30 дней), «На этой
+ * неделе», «Сдано за 30 дней» и строки разных клиентов — просроченная, две ближайшие и сданная.
  */
-export function demoScreens(today: string): DemoScreens {
-  const all = DATA.demo.reports;
-  const open = all.filter((r) => r[7] === 'open').sort((a, b) => (a[2] < b[2] ? -1 : 1));
-  const week = addDays(today, 7);
+export function demoScreen(today: string): DemoScreen {
+  const all = calmReports(today);
   const monthAgo = addDays(today, -30);
-  const late = open.filter((r) => r[2] < today && r[2] >= monthAgo);
-  const next = open.filter((r) => r[2] >= today);
-  const done = all.filter(
-    (r) => r[7] === 'done' && (r[6] ?? '') >= monthAgo && (r[6] ?? '') <= today,
-  ).length;
-  const first = DATA.demo.contractors['1'] ?? Object.values(DATA.demo.contractors)[0];
-  const firstId = DATA.demo.contractors['1']
-    ? 1
-    : Number(Object.keys(DATA.demo.contractors)[0] ?? 0);
+  const week = addDays(today, 7);
+  const byDue = (a: DemoReport, b: DemoReport) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
+  const open = all.filter((r) => r.state === 'open').sort(byDue);
+  const late = open.filter((r) => r.due < today && r.due >= monthAgo);
+  const next = open.filter((r) => r.due >= today);
+  const sent = all.filter(
+    (r) => r.state === 'done' && (r.submitted ?? '') >= monthAgo && (r.submitted ?? '') <= today,
+  );
+  const lists: [DemoRow['kind'], DemoReport[], number][] = [
+    ['late', late.slice(-1), 1],
+    ['soon', next, 2],
+    // У одинаковых сроков — последний из списка: так их ставит сортировка прототипа.
+    [
+      'done',
+      sent
+        .filter((r) => r.due <= today)
+        .reverse()
+        .sort((a, b) => byDue(b, a)),
+      1,
+    ],
+  ];
+  const firms = new Set<number>();
+  const rows: DemoRow[] = [];
+  for (const [kind, list, count] of lists) {
+    for (let i = 0; i < count; i += 1) {
+      const r = list.find((x) => !firms.has(x.cp)) ?? list[i];
+      if (!r) break;
+      firms.add(r.cp);
+      rows.push({
+        kind,
+        contractor: DATA.demo.contractors[String(r.cp)] ?? '',
+        type: DATA.demo.types[r.type] ?? r.type,
+        due: r.due,
+        status: r.status,
+        stage: kind === 'done' ? 3 : r.status === 'В работе' ? 2 : 1,
+      });
+    }
+  }
   return {
-    rows: [...late.slice(-2), ...next].slice(0, 6).map(report),
+    rows,
     overdue: late.length,
-    week: next.filter((r) => r[2] <= week).length,
-    done,
-    card: first
-      ? {
-          name: first.name,
-          regime: first.regime,
-          inn: first.inn,
-          resp: (first.resp && DATA.demo.employees[first.resp]) || '',
-          head: first.head,
-          start: first.start,
-          reports: all
-            .filter((r) => r[0] === firstId)
-            .sort((a, b) => (a[2] < b[2] ? 1 : -1))
-            .slice(0, 5)
-            .map(report),
-        }
-      : null,
+    week: next.filter((r) => r.due <= week).length,
+    done: sent.length,
   };
 }

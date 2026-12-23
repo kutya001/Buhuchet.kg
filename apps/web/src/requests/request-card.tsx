@@ -1026,7 +1026,15 @@ export function AdminRequestCardWindow({
           onClose={() => setClosing((p) => p && { ...p, open: false })}
         />
       ) : null}
-      {query.data && adding ? (
+      {query.data && adding && query.data.formId === 'cal' ? (
+        <FixCalendarDay
+          key={`rq-cal-${adding.n}`}
+          card={query.data}
+          open={adding.open}
+          onClose={() => setAdding((p) => p && { ...p, open: false })}
+        />
+      ) : null}
+      {query.data && adding && query.data.formId !== 'cal' ? (
         <AddToDict
           key={`rq-add-${adding.n}`}
           card={query.data}

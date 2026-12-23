@@ -1,19 +1,23 @@
 import {
   landingNumbers,
+  landingPrices,
   landingVideoRecords,
   phoneCodeList,
   type Db,
+  type LandingPrices,
   type PhoneCodeRecord,
   type VideoRecord,
 } from '@buhuchet/db';
 import type { LandingVideo } from '@buhuchet/shared';
 
 /**
- * Справочники лендинга для гостя: числа полосы цифр, коды стран поля «Телефон» формы заявки и видео
+ * Справочники лендинга для гостя: числа полосы цифр, цены, коды стран поля «Телефон» формы заявки и видео
  * блока «Видео о Buhuchet.kg» (прототип v79 `vidLand`).
  */
 export interface LandingDicts {
   numbers: { reportTypes: number; regimes: number };
+  /** Цена за клиента, скидки за срок и первый месяц — «Цены и реквизиты» платформы (прототип v215 landPrice). */
+  prices: LandingPrices;
   codes: PhoneCodeRecord[];
   videos: LandingVideo[];
 }
@@ -62,10 +66,11 @@ export function landingVideoOf(v: VideoRecord): LandingVideo {
 
 /** Чтение справочников лендинга из базы (роль приложения, без контекста организации). */
 export async function readLandingDicts(db: Db): Promise<LandingDicts> {
-  const [numbers, codes, videos] = await Promise.all([
+  const [numbers, prices, codes, videos] = await Promise.all([
     landingNumbers(db),
+    landingPrices(db),
     phoneCodeList(db),
     landingVideoRecords(db),
   ]);
-  return { numbers, codes, videos: videos.map(landingVideoOf) };
+  return { numbers, prices, codes, videos: videos.map(landingVideoOf) };
 }

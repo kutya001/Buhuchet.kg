@@ -398,6 +398,4 @@ export const KB_VIDEO_TEXTS = {
   'video.news.link': { ru: 'Видео · {title}', section: S },
   'video.news.link_draft': { ru: 'Видео · {title} (черновик)', section: S },
   // Лендинг (тексты refDB.json)
-  'land.video.title': { ru: 'Видео о Buhuchet.kg', section: L },
-  'land.video.watch': { ru: 'Смотреть видео', section: L },
 } satisfies Record<string, UiTextDefault>;
