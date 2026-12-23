@@ -227,9 +227,12 @@ test.describe('Этап 3: заявки с сайта в Админке (зад�
     const row = await leadRow(page, isMobile, name);
     await row.click();
     const card = page.locator('[data-lead-card]');
-    // Документов нет — нет и блока «Данные из документов», а «Одобрить» предлагать рано.
+    // Документов нет — вместо данных подсказка, что делать дальше, а «Одобрить» предлагать рано.
     await expect(card).toContainText(name);
     await expect(page.locator('[data-lead-docs]')).toHaveCount(0);
+    await expect(page.locator('[data-lead-docs-none]')).toContainText(
+      'Заявитель оставил только имя и телефон.',
+    );
     await expect(page.getByRole('button', { name: 'Одобрить' })).toHaveCount(0);
     await page.getByRole('button', { name: 'В работу' }).click();
     await page.getByRole('button', { name: 'Запросить документы' }).click();

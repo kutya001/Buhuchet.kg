@@ -169,6 +169,22 @@ test.describe('Этап 2: База знаний — программа, уро�
     ).toBeVisible({ timeout: 8000 });
   });
 
+  test('(доработки 23.12.2026, П2) «Перейти» у «Выбрать тему оформления»: на телефоне открывается «Меню» с кнопкой темы, на ПК кнопка — в верхней панели', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    await newOrgOwner(page.request, new URL(baseURL!).origin);
+    await page.goto('/app/kb/lessons');
+    await page.locator('[data-kb-step="theme"]').getByRole('button', { name: 'Перейти' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Меню' });
+    if (isMobile) await expect(sheet.locator('[data-sheet-theme]')).toBeVisible();
+    else {
+      await expect(page.locator('header [data-theme-toggle]')).toBeVisible();
+      await expect(sheet).toHaveCount(0);
+    }
+  });
+
   test('(шаги Админки, задача 2.36) администратор: «Перейти» у «Создать организацию и её владельца» сразу открывает «Новая организация», созданная организация засчитывает шаг; «Проверить справочники платформы» — 3 секунды на «Режимах»', async ({
     page,
     baseURL,

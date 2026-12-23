@@ -234,10 +234,14 @@ test.describe('Этап 1: оболочка рабочей страницы', ()
     await page.clock.setFixedTime(new Date('2026-10-26T18:30:00Z'));
     await page.goto('/app/reports/week');
 
-    const clock = page.locator('header [title$=", Бишкек"]');
+    const clock = page.locator('header [data-clock]');
     // День недели — перед датой, полностью — в подсказке (доработки 29.11.2026, прототип v177); дата
     // уходит первой, когда вкладкам в панели тесно.
-    await expect(clock).toHaveAttribute('title', 'Вторник, 27.10.2026 00:30, Бишкек');
+    // Нажатие открывает производственный календарь (прототип v215).
+    await expect(clock).toHaveAttribute(
+      'title',
+      'Вторник, 27.10.2026 00:30, Бишкек. Открыть производственный календарь',
+    );
     // На телефоне часов в верхней панели нет (прототип v138).
     if (isMobile) await expect(clock).toBeHidden();
     else await expect.poll(() => clock.innerText()).toMatch(/^Вт\s*(27\.10\.2026\s*)?00:30$/);

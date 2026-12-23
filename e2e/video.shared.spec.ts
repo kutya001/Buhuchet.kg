@@ -183,7 +183,7 @@ test.describe('Видео платформы (прототип v79)', () => {
     }
   });
 
-  test('(проверка прототипа v79) лендинг: видео «На лендинге» — блок «Видео о Buhuchet.kg» и «Смотреть видео» в первом экране; гость открывает окно видео', async ({
+  test('(проверка прототипа v79) лендинг: видео «На лендинге» — карточкой в «Как это выглядит»; гость открывает окно видео', async ({
     page,
     baseURL,
     playwright,
@@ -208,28 +208,21 @@ test.describe('Видео платформы (прототип v79)', () => {
       });
       expect(shown.status(), await shown.text()).toBe(200);
 
-      const block = page.locator('#lp-video');
-      // Ждём своё видео в первом экране, а не любой блок: блок может быть из памяти с видео прошлого теста.
-      const lead = page.locator(`#lp-hero [data-lp-vid="${created.id}"]`);
+      // Ждём своё видео, а не любое: на странице может быть видео прошлого теста из памяти сервера.
+      const own = page.locator(`#lp-look [data-lp-vid="${created.id}"]`);
       await expect(async () => {
         await page.goto('/');
-        await expect(lead).toBeVisible({ timeout: 2_000 });
+        await expect(own).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 100_000, intervals: [5_000] });
-      await expect(block).toBeVisible();
-      await expect(block.getByRole('heading', { name: 'Видео о Buhuchet.kg' })).toBeVisible();
       // Обложка — своя, без адресов YouTube.
       await expect(page.locator('img[src*="ytimg"]')).toHaveCount(0);
 
-      await page
-        .locator('#lp-hero')
-        .getByRole('button', { name: /^Смотреть видео · 1:40$/ })
-        .click();
+      await own.click();
       const win = page.getByRole('dialog', { name: title });
       await expect(win).toContainText('Презентация');
       await page.keyboard.press('Escape');
       await expect(win).toBeHidden();
-      await block.locator(`[data-lp-vid="${created.id}"]`).first().click();
-      await expect(page.getByRole('dialog', { name: title })).toBeVisible();
+      await expect(own).toBeVisible();
     } finally {
       await removeVideo(admin, origin, created.id);
       await admin.dispose();

@@ -456,7 +456,15 @@ function Loaded({
           highlight('short'),
           hl === 'short',
         )}
-        {plate('hours', 'gauge', 'blue', byOrder.h40, t('prodcal.plate.hours.sub'), toStat)}
+        <Plate
+          id="pcal-hours"
+          icon="gauge"
+          color="blue"
+          label={t('prodcal.plate.hours')}
+          value={numText(byOrder.h40)}
+          sub={t('prodcal.plate.hours.sub')}
+          onClick={toStat}
+        />
         {left !== null
           ? plate('left', 'hourglass', 'blue', left, t('prodcal.plate.left.sub'), highlight('work'))
           : null}

@@ -1,7 +1,6 @@
 import type { UiTextDefault } from './texts';
 
 const S = 'Видео';
-const L = 'Лендинг';
 
 /**
  * Тексты видео платформы (решение заказчика 08.11.2026; прототип v79 modules/video.js — окно и плеер,

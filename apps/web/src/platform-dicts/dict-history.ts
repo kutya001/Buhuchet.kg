@@ -300,6 +300,15 @@ export function calendarHistoryText(item: Item, t: Translate): string {
       0,
     );
     const no = change('orderNo')?.to;
+    const date = change('orderDate')?.to;
+    if (no && date) {
+      return t('prodcal.hist.file_order', {
+        y: shown(year),
+        no: shown(no),
+        date: formatDateRu(String(date)),
+        n,
+      });
+    }
     return no
       ? t('prodcal.hist.file_no', { y: shown(year), no: shown(no), n })
       : t('prodcal.hist.file', { y: shown(year), n });

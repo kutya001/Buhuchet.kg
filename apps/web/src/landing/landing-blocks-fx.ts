@@ -8,6 +8,8 @@
  * React, возврат на страницу) начинает с чистого листа.
  */
 
+import pics from './landing-pics.json';
+
 export interface BlocksFxTexts {
   /** `land.sp.states`: просрочен | сдан | на этой неделе | впереди. */
   spiralStates: string;
@@ -266,8 +268,7 @@ export interface SpiralDot {
 }
 const DOTS = 74;
 const LATE = 61;
-const FIRMS = ['«Ала-Тоо Трейд»', '«Нур Логистик»', '«Стройсервис»', '«Альфа»'];
-const REPORTS = ['НДС', 'Соцфонд', 'Налог с продаж', 'Налог у источника'];
+const { firms: FIRMS, reports: REPORTS } = pics.spiral;
 
 /** Каждая точка — отчёт клиента (фирмы выдуманные, часть картинки). */
 export function spiralDots(): SpiralDot[] {
@@ -280,7 +281,7 @@ export function spiralDots(): SpiralDot[] {
       y: 300 + q * Math.sin(-a - 0.5),
       r,
       k: i === LATE ? 0 : i < LATE ? 1 : i < 68 ? 2 : 3,
-      text: `${REPORTS[i % 4]}, ОсОО ${FIRMS[(i * 3 + (i >> 2)) % 4]}`,
+      text: `${REPORTS[i % 4]}, ${FIRMS[(i * 3 + (i >> 2)) % 4]}`,
     });
     a += (r * 2 + 6) / Math.max(q, 26);
   }
@@ -377,9 +378,9 @@ function spiral(C: Ctx, texts: BlocksFxTexts) {
     if (on && C.anim) timer = C.after(ms, step);
   };
   function step() {
-    let kind = last;
-    do kind = any([1, 1, 1, 0, 2, 2, 3, 3]);
-    while (kind === last && kind !== 1);
+    const pickKind = () => any([1, 1, 1, 0, 2, 2, 3, 3]);
+    let kind = pickKind();
+    while (kind === last && kind !== 1) kind = pickKind();
     last = kind;
     const list = byKind[kind]!;
     let i = any(list);
@@ -559,8 +560,8 @@ function desk(C: Ctx, texts: BlocksFxTexts) {
       put(from, left);
       put('done', sent);
       one(toast!, 'span')!.textContent = texts.lookDone
-        .replace('{отчёт}', one(r, '.lx-t')?.textContent ?? '')
-        .replace('{клиент}', one(r, 'b')?.textContent ?? '');
+        .replace(pics.look.report, one(r, '.lx-t')?.textContent ?? '')
+        .replace(pics.look.client, one(r, 'b')?.textContent ?? '');
       toast!.classList.add('lx-on');
       await C.wait(2300);
       if (ok()) toast!.classList.remove('lx-on');
@@ -576,17 +577,17 @@ function desk(C: Ctx, texts: BlocksFxTexts) {
       }
       await C.wait(900);
       if (!ok()) return;
-      let sent = start.done;
       if (near) {
         if (!(await press(near))) return;
         state(near, 2, texts.inWork);
         await C.wait(800);
         if (!ok() || !(await press(near))) return;
-        if (!(await done(near, 'soon', Math.max(0, start.soon - 1), ++sent))) return;
+        if (!(await done(near, 'soon', Math.max(0, start.soon - 1), start.done + 1))) return;
       }
       if (late) {
         if (!(await press(late))) return;
-        if (!(await done(late, 'late', Math.max(0, start.late - 1), ++sent))) return;
+        if (!(await done(late, 'late', Math.max(0, start.late - 1), start.done + (near ? 2 : 1))))
+          return;
       }
       cursor!.style.opacity = '0';
       await C.wait(2200);

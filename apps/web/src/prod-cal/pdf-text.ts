@@ -74,7 +74,7 @@ async function inflate(
   } catch (err) {
     if (!parts.length) throw err;
   }
-  if (over) throw new Error('PDF: поток слишком большой');
+  if (over) throw new Error('pdf_stream_too_large');
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let i = 0;
   for (const p of parts) {

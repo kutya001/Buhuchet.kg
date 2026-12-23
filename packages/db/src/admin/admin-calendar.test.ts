@@ -7,8 +7,8 @@ import {
   type ListQuery,
 } from '@buhuchet/domain';
 import { eq, sql } from 'drizzle-orm';
-import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import orders from '../../../domain/src/platform-dicts/__fixtures__/calendar-orders.json';
 import {
   adminCalendarCopy,
   adminCalendarCopyPlan,
@@ -47,13 +47,7 @@ const permissionDenied = expect.objectContaining({
 
 /** Приказ Министерства труда — текст, который браузер достаёт из PDF. */
 function order(year: 2026 | 2027): CalendarFile {
-  const text = readFileSync(
-    new URL(
-      `../../../domain/src/platform-dicts/__fixtures__/calendar-order-${year}.txt`,
-      import.meta.url,
-    ),
-    'utf8',
-  );
+  const text = orders[year];
   const parsed = parseCalendarFile(text);
   if (!parsed.ok) throw new Error(parsed.error.code);
   return parsed.file;

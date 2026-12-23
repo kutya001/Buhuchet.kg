@@ -584,6 +584,8 @@ test.describe('Лендинг: заставка, спираль на фоне и
     // «Было и стало»: ползунок ведёт человек.
     const slider = page.getByRole('slider', { name: /Было и стало|ползунок/i }).first();
     await slider.scrollIntoViewIfNeeded();
+    // Пока блок появляется, ползунок сам показывает «как было» — ждём, когда он отдан человеку.
+    await expect(page.locator('#lx-st')).toHaveClass(/lx-vis/);
     await slider.fill('20');
     await expect(page.locator('#lx-st')).toHaveCSS('--x', '20%');
     await expect(page.locator('#lx-st')).toHaveClass(/lx-lo/);
@@ -591,6 +593,8 @@ test.describe('Лендинг: заставка, спираль на фоне и
     // Спираль: стрелка переходит к соседней точке, под ней — чей это отчёт.
     const spiral = page.locator('#lx-sp');
     await spiral.focus();
+    // Первое нажатие останавливает самостоятельный ход на шесть секунд — после него число не сдвинется само.
+    await spiral.press('ArrowRight');
     const now = Number(await spiral.getAttribute('aria-valuenow'));
     await spiral.press('ArrowRight');
     await expect(spiral).toHaveAttribute('aria-valuenow', String((now % 74) + 1));

@@ -54,7 +54,7 @@ const years = [2025, 2026, 2027, 2028].map((y) => ({
 }));
 
 const orders = [2026, 2027].map((y) => {
-  const parsed = p.pcalParse(read(`${FIXTURES}calendar-order-${y}.txt`));
+  const parsed = p.pcalParse(JSON.parse(read(`${FIXTURES}calendar-orders.json`))[y]);
   // Год без файла: календарь только с праздниками «каждый год», ручными правками и айтами.
   p.pcalPut(`${y}-06-10`, 'off', 'Выходной вручную');
   p.pcalPut(`${y}-05-01`, 'std', '');

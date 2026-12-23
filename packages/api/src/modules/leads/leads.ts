@@ -13,8 +13,10 @@ import {
   phoneCodes,
   submitLead,
   submitLeadDocs,
+  takeRateLimit,
   type LeadDraftDoc,
   type LeadNotice,
+  type RateLimit,
   type Tx,
 } from '@buhuchet/db';
 import {
@@ -26,7 +28,10 @@ import {
   LEAD_DOC_MAX_BYTES,
   LEAD_DOC_TEXT_KEYS,
   LEAD_DOCS_BY_FORM,
+  LEAD_DOCS_IP_LIMIT,
+  LEAD_DOCS_OPEN_IP_LIMIT,
   LEAD_DOCS_STEP_HOURS,
+  LEAD_IP_WINDOW_SECONDS,
   LEAD_MESSAGES,
   LEAD_TG_TTL_HOURS,
   leadBotMessage,
@@ -485,9 +490,7 @@ export const registerLeadRoute = createRoute({
   },
 });
 
-export function registerLeadHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof registerLeadRoute, AppEnv> {
+export function registerLeadHandler(deps: ApiDeps): RouteHandler<typeof registerLeadRoute, AppEnv> {
   return async (c) => {
     const form = c.req.valid('json');
     c.header('Cache-Control', 'no-store');
@@ -582,6 +585,18 @@ export function registerLeadHandler(
   };
 }
 
+/** Второй шаг: попытки приложить документы и открыть ссылку администратора — с одного адреса за час. */
+const LEAD_DOCS_RATE_LIMIT: RateLimit = {
+  kind: 'lead-docs',
+  max: LEAD_DOCS_IP_LIMIT,
+  windowSeconds: LEAD_IP_WINDOW_SECONDS,
+};
+const LEAD_DOCS_OPEN_RATE_LIMIT: RateLimit = {
+  kind: 'lead-docs-open',
+  max: LEAD_DOCS_OPEN_IP_LIMIT,
+  windowSeconds: LEAD_IP_WINDOW_SECONDS,
+};
+
 export const openLeadDocsRoute = createRoute({
   method: 'post',
   path: '/leads/docs/open',
@@ -598,14 +613,15 @@ export const openLeadDocsRoute = createRoute({
       description: 'Ссылка не действует или заявка документов не ждёт (`lead_docs_closed`)',
       content: error,
     },
+    429: { description: 'Слишком много попыток с этого адреса (`lead_limited`)', content: error },
   },
 });
 
-export function openLeadDocsHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof openLeadDocsRoute, AppEnv> {
+export function openLeadDocsHandler(deps: ApiDeps): RouteHandler<typeof openLeadDocsRoute, AppEnv> {
   return async (c) => {
     c.header('Cache-Control', 'no-store');
+    const slot = await takeRateLimit(deps.db, LEAD_DOCS_OPEN_RATE_LIMIT, leadIpSubject(c, deps));
+    if (!slot.ok) return limited();
     const lead = await openLeadDocs(
       deps.db,
       hashSessionToken(c.req.valid('json').key),
@@ -650,6 +666,9 @@ export function attachLeadDocsHandler(
   return async (c) => {
     const form = c.req.valid('json');
     c.header('Cache-Control', 'no-store');
+    // До проверки черновика: попытка с чужим ключом или пустой формой тоже считается.
+    const slot = await takeRateLimit(deps.db, LEAD_DOCS_RATE_LIMIT, leadIpSubject(c, deps));
+    if (!slot.ok) return limited();
     const t = await serverTexts(deps);
     const notice = await leadNotices(deps, await phoneCodes(deps.db), t);
     const now = deps.clock.now();
@@ -665,7 +684,7 @@ export function attachLeadDocsHandler(
         address: form.address,
         head: form.head,
         draft: form.draft,
-        by: { hash: hashSessionToken(form.key), ipSubject: leadIpSubject(c, deps) },
+        by: { hash: hashSessionToken(form.key) },
         priorHash: priorHashOf(prior),
       });
       if (out.outcome !== 'ok') return out;
@@ -688,7 +707,6 @@ export function attachLeadDocsHandler(
       return { ...out, files: docFiles(draft, out.docs), tg };
     });
     if (done.outcome !== 'ok') {
-      if (done.outcome === 'limited') return limited();
       return done.outcome === 'missing'
         ? apiFail(409, 'lead_docs_missing', 'Документы заявки не загрузились')
         : apiFail(409, 'lead_docs_closed', LEAD_MESSAGES.lead_docs_closed);

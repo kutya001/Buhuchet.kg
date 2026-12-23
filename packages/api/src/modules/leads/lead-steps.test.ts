@@ -1,8 +1,8 @@
-import type { MemoryStorage } from '@buhuchet/adapters';
+import { createFakeTelegram, type MemoryStorage } from '@buhuchet/adapters';
 import { createFakeDocumentReader } from '@buhuchet/adapters/documents';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable } from '@buhuchet/db/testing';
-import { LEAD_DOCS_IP_LIMIT } from '@buhuchet/domain';
+import { LEAD_DOCS_IP_LIMIT, LEAD_DOCS_OPEN_IP_LIMIT } from '@buhuchet/domain';
 import {
   AdminLeadCard,
   ApiError,
@@ -11,13 +11,16 @@ import {
   LeadSubmitted,
 } from '@buhuchet/shared';
 import { eq, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../app';
 import {
   apiRequest,
   createStaffFixture,
   leadDocDraft,
+  sendToBot,
   signIn,
+  telegramUpdate,
   TEST_ORIGIN,
   TEST_PASSWORD,
 } from '../../testing';
@@ -30,11 +33,17 @@ describe.skipIf(!databaseAvailable())('заявка с лендинга в дв�
   let admin: string;
   let owner: string;
   let n = 0;
+  const tg = createFakeTelegram();
 
-  const guest = (path: string, body: unknown, ip: string) =>
+  const guest = (path: string, body: unknown, ip: string, cookie = '') =>
     app.request(path, {
       method: 'POST',
-      headers: { origin: TEST_ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': ip },
+      headers: {
+        origin: TEST_ORIGIN,
+        'content-type': 'application/json',
+        'x-forwarded-for': ip,
+        ...(cookie ? { cookie } : {}),
+      },
       body: JSON.stringify(body),
     });
   const failure = async (res: Response) => ApiError.parse(await res.json()).error.code;
@@ -55,7 +64,9 @@ describe.skipIf(!databaseAvailable())('заявка с лендинга в дв�
     const res = await guest('/api/leads', body, ip);
     expect(res.status, await res.clone().text()).toBe(200);
     const sent = LeadSubmitted.parse(await res.json());
-    return { ip, phone, body, sent, row: await leadOf(phone) };
+    // Cookie браузера, отправившего заявку: ключ его ссылки на бота.
+    const cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]!;
+    return { ip, phone, body, sent, cookie, row: await leadOf(phone) };
   };
   const leadOf = async (phone: string) =>
     (
@@ -100,7 +111,12 @@ describe.skipIf(!databaseAvailable())('заявка с лендинга в дв�
 
   beforeAll(async () => {
     f = await createStaffFixture();
-    app = createApp({ ...f.deps, documents: createFakeDocumentReader({}) });
+    app = createApp({
+      ...f.deps,
+      documents: createFakeDocumentReader({}),
+      telegram: tg,
+      config: { ...f.deps.config, TELEGRAM_BOT_USERNAME: 'buh_test_bot' },
+    });
     admin = await signIn(app, 'platform-admin', TEST_PASSWORD);
     owner = await signIn(app, 'owner-a', TEST_PASSWORD);
   });
@@ -252,6 +268,114 @@ describe.skipIf(!databaseAvailable())('заявка с лендинга в дв�
     expect([closed.status, await failure(closed)]).toEqual([409, 'lead_docs_closed']);
   });
 
+  it('(О-225) документы не из браузера заявки — чужое подключение Telegram и его ссылка снимаются: по ссылке администратора и при повторе; из своего браузера — остаются', async () => {
+    const link = async (l: Awaited<ReturnType<typeof short>>) => {
+      n += 1;
+      const start = /start=(l_[A-Za-z0-9_-]+)/.exec(
+        l.sent.tg && 'url' in l.sent.tg ? l.sent.tg.url : '',
+      )![1]!;
+      expect((await sendToBot(app, telegramUpdate(`/start ${start}`, 7000 + n))).status).toBe(200);
+      expect((await leadOf(l.phone)).tgChatId).toBe(7000 + n);
+      return start;
+    };
+    const textOf = async (id: string) =>
+      (
+        await f.t.admin.db
+          .select({ kind: schema.platformLeadEvents.kind, text: schema.platformLeadEvents.text })
+          .from(schema.platformLeadEvents)
+          .where(eq(schema.platformLeadEvents.leadId, id))
+      ).find((e) => e.kind === 'docs_in')?.text;
+    const tokensOf = (id: string) =>
+      f.t.admin.db.$count(schema.platformLeadTgTokens, eq(schema.platformLeadTgTokens.leadId, id));
+
+    // Чужой человек назвал телефон первым и подключил свой Telegram; хозяин прислал документы по ссылке.
+    const alien = await short();
+    const old = await link(alien);
+    const { key } = await adminLink(alien.row.id);
+    const byLink = await guest('/api/leads/docs', await docsForm(key), '198.19.4.1');
+    expect(byLink.status, await byLink.clone().text()).toBe(200);
+    expect(LeadSubmitted.parse(await byLink.json()).tg).toMatchObject({
+      url: expect.stringContaining('start=l_'),
+    });
+    expect(await leadOf(alien.phone)).toMatchObject({ legalForm: 'ip', tgChatId: null });
+    expect(await textOf(alien.row.id)).toBe('1 tg');
+    // Старая ссылка больше не подключает.
+    await sendToBot(app, telegramUpdate(`/start ${old}`, 7999));
+    expect((await leadOf(alien.phone)).tgChatId).toBeNull();
+
+    // Повтор короткой формы с другого устройства: ключ `repeat` без cookie первой заявки.
+    const second = await short();
+    await link(second);
+    const again = LeadSubmitted.parse(
+      await (await guest('/api/leads', second.body, '198.19.4.2')).json(),
+    );
+    const byRepeat = await guest('/api/leads/docs', await docsForm(again.docs!.key), '198.19.4.2');
+    expect(byRepeat.status, await byRepeat.clone().text()).toBe(200);
+    expect((await leadOf(second.phone)).tgChatId).toBeNull();
+    expect(await textOf(second.row.id)).toBe('1 other tg');
+
+    // Свой браузер (cookie ссылки на бота) — подключение остаётся, и по ссылке администратора тоже.
+    for (const way of ['form', 'admin'] as const) {
+      const own = await short();
+      await link(own);
+      const k = way === 'form' ? own.sent.docs!.key : (await adminLink(own.row.id)).key;
+      const res = await guest('/api/leads/docs', await docsForm(k), own.ip, own.cookie);
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect((await leadOf(own.phone)).tgChatId, way).not.toBeNull();
+      expect(await textOf(own.row.id)).toBe('1');
+      expect(await tokensOf(own.row.id)).toBeGreaterThan(0);
+    }
+  });
+
+  it('«Запросить документы» в Telegram: бот присылает ссылку, запись — после отправки; не ушло — отказ без записи', async () => {
+    const l = await short();
+    n += 1;
+    const chat = 7000 + n;
+    await f.t.admin.db
+      .update(schema.platformLeads)
+      .set({ tgChatId: chat, tgLinkedAt: new Date() })
+      .where(eq(schema.platformLeads.id, l.row.id));
+    const ask = () =>
+      apiRequest(app, 'POST', `/api/admin/leads/${l.row.id}/docs-ask`, admin, { way: 'telegram' });
+    tg.failNext({ ok: false, errorCode: 403, description: 'bot was blocked', permanent: true });
+    const failed = await ask();
+    expect([failed.status, await failure(failed)]).toEqual([409, 'lead_tg_failed']);
+    expect(await eventsOf(l.row.id)).toEqual(['created']);
+
+    const res = await ask();
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await eventsOf(l.row.id)).toEqual(['created', 'docs_ask']);
+    const { url } = await adminLink(l.row.id);
+    const message = tg.sent.filter((m) => m.chatId === chat).at(-1)!;
+    expect(message.text).toContain('Айгуль Садыкова');
+    expect(message.text).toContain(url);
+  });
+
+  it('полная форма поверх короткой заявки без документов: та же заявка получает документы', async () => {
+    const l = await short();
+    const { key: _key, ...docs } = await docsForm('-');
+    const res = await guest(
+      '/api/leads/register',
+      { ...l.body, ...docs, telegram: '', note: '' },
+      l.ip,
+      l.cookie,
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await leadOf(l.phone)).toMatchObject({
+      id: l.row.id,
+      legalForm: 'ip',
+      firm: 'ИП Садыкова',
+    });
+    expect(await eventsOf(l.row.id)).toEqual(['created', 'repeat', 'docs_in']);
+  });
+
+  it('открытие ссылки администратора — не чаще предела с одного адреса', async () => {
+    let last = 0;
+    for (let i = 0; i <= LEAD_DOCS_OPEN_IP_LIMIT && last !== 429; i += 1)
+      last = (await open('C'.repeat(43), '198.19.3.1')).status;
+    expect(last).toBe(429);
+  });
+
   it('ссылка заявителю — только администратору платформы', async () => {
     const { row } = await short();
     for (const [cookie, status] of [
@@ -284,7 +408,8 @@ describe.skipIf(!databaseAvailable())('заявка с лендинга в дв�
   it('с одного адреса документы прикладывают не больше предела: дальше 429, ключ не гаснет', async () => {
     const { sent } = await short();
     const ip = '198.19.5.1';
-    const wrong = await docsForm('B'.repeat(43));
+    // Черновик чужой — отказ ещё до ключа, но попытка считается.
+    const wrong = await docsForm('B'.repeat(43), { draft: randomUUID() });
     let last = 0;
     for (let i = 0; i <= LEAD_DOCS_IP_LIMIT && last !== 429; i += 1)
       last = (await guest('/api/leads/docs', wrong, ip)).status;

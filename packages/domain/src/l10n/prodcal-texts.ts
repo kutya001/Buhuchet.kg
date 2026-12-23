@@ -346,6 +346,10 @@ export const PRODCAL_TEXTS = {
     ru: 'Календарь: загружен файл {y} года, изменено дней: {n}',
     section: S,
   },
+  'prodcal.hist.file_order': {
+    ru: 'Календарь: загружен файл {y} года (приказ № {no} от {date}), изменено дней: {n}',
+    section: S,
+  },
   'prodcal.hist.file_no': {
     ru: 'Календарь: загружен файл {y} года (приказ № {no}), изменено дней: {n}',
     section: S,

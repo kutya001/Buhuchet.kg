@@ -117,6 +117,8 @@ export const LEAD_DOCS_STEP_HOURS = 24;
 export const LEAD_DOCS_LINK_DAYS = 30;
 /** Попыток приложить документы вторым шагом за час с одного адреса. */
 export const LEAD_DOCS_IP_LIMIT = 20;
+/** Открытий ссылки «Запросить документы» за час с одного адреса. */
+export const LEAD_DOCS_OPEN_IP_LIMIT = 60;
 /** Как отправлена ссылка на второй шаг. */
 export const LEAD_DOCS_WAYS = ['whatsapp', 'telegram'] as const;
 export type LeadDocsWay = (typeof LEAD_DOCS_WAYS)[number];

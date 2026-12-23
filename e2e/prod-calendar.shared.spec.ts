@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { pdfOf } from '../apps/web/src/prod-cal/pdf-fixture';
-import { platformAdmin } from './admin';
+import { ADMIN_PASSWORD, platformAdmin } from './admin';
+import { signIn } from './helpers';
 import { calendarState, freeWeekday, orderText, pickDay, putDay, showYear } from './prod-calendar';
+import { ownOrg } from './requests';
 
 // Админка → «Производственный календарь» (доработки 23.12.2026, П2; прототип v215
 // admin/prod-cal-admin.js): «Изменить день» и «Загрузить файл года» с откатом. Календарь общий для всей
@@ -80,10 +82,19 @@ test.describe('Админка: «Производственный календа
     const name = `Проверка файла ${testInfo.project.name}`;
     const marked = async () =>
       (await calendarState(page.request)).entries.some((x) => x.day === date);
+    const lastLoad = async () => {
+      const res = await page.request.get('/api/admin/platform-dict-loads?sort=at.desc&size=all');
+      const { items } = (await res.json()) as {
+        items: { id: string; dict: string; rolledBackAt?: string | null }[];
+      };
+      return items.find((x) => x.dict === 'calendar')?.id ?? '';
+    };
     let loadId = '';
+    let put = false;
     try {
       // Правка дня, которую файл года заменит.
       await putDay(page.request, origin, date, 'mov', name);
+      put = true;
       await page.goto('/app/pdicts/calendar');
       await page.locator('[data-pcal-load]').click();
       const pick = page.getByRole('dialog', { name: 'Загрузить файл года' });
@@ -109,10 +120,7 @@ test.describe('Админка: «Производственный календа
       ).toBeVisible();
       expect(await marked()).toBe(false);
 
-      const loads = (await (
-        await page.request.get('/api/admin/platform-dict-loads?sort=at.desc&size=all')
-      ).json()) as { items: { id: string; dict: string }[] };
-      loadId = loads.items.find((x) => x.dict === 'calendar')?.id ?? '';
+      loadId = await lastLoad();
       expect(loadId).not.toBe('');
       const back = await page.request.post(`/api/admin/platform-dict-loads/${loadId}/rollback`, {
         headers: { origin },
@@ -121,11 +129,75 @@ test.describe('Админка: «Производственный календа
       loadId = '';
       expect(await marked()).toBe(true);
     } finally {
-      if (loadId)
-        await page.request.post(`/api/admin/platform-dict-loads/${loadId}/rollback`, {
-          headers: { origin },
-        });
+      // Упал между загрузкой и откатом — своя загрузка находится по имени дня: он пропал из календаря.
+      if (put && !loadId && !(await marked())) loadId = await lastLoad();
+      if (loadId) {
+        const undone = await page.request.post(
+          `/api/admin/platform-dict-loads/${loadId}/rollback`,
+          { headers: { origin } },
+        );
+        expect(undone.ok(), await undone.text()).toBe(true);
+      }
       await putDay(page.request, origin, date, 'std');
+    }
+  });
+
+  test('(П2) «Сообщить о неточности»: день и «Как показано сейчас» подставлены; администратор нажимает «Исправить день», сохраняет — день изменён, запрос «Решён» с ответом, автор его видит', async ({
+    page,
+    baseURL,
+    playwright,
+  }) => {
+    // Своя организация, свой администратор платформы и смена входа — дольше обычного.
+    test.slow();
+    const origin = new URL(baseURL!).origin;
+    const admin = await playwright.request.newContext({ baseURL });
+    const org = await ownOrg(admin, page.request, origin);
+    const date = await freeWeekday(page.request, '2027-09-07');
+    try {
+      await page.goto('/app/dicts/cal');
+      await showYear(page, 2027);
+      await (await pickDay(page, date)).locator('[data-pcal-report-day]').click();
+      const form = page.getByRole('dialog', { name: 'Сообщить о неточности в календаре' });
+      await expect(form.locator('input[type="date"]')).toHaveValue(date);
+      await expect(form.getByLabel('Как показано сейчас')).toHaveValue('Рабочий день');
+      const wrong = `Это выходной, ${org.owner}`;
+      await form.getByLabel('Что неверно').fill(wrong);
+      await form.getByRole('button', { name: 'Отправить запрос' }).click();
+      await expect(form).toBeHidden();
+
+      await page.goto('about:blank');
+      await signIn(page.request, origin, org.admin, ADMIN_PASSWORD);
+      await page.goto('/app/reqs/new');
+      const row = page
+        .locator('[data-rq-adm="new"] [data-grid] [data-id]')
+        .filter({ hasText: wrong });
+      await expect(row).toHaveCount(1);
+      const id = (await row.getAttribute('data-id'))!;
+      await row.click();
+      const card = page.getByRole('dialog', { name: new RegExp(wrong) });
+      await card.locator('[data-rq-take]').click();
+      // «Добавить» в справочник у неточности календаря нет: она закрывается «Решён».
+      await expect(card.locator('[data-rq-add]')).toHaveCount(0);
+      await card.locator('[data-rq-fix-day]').click();
+      const edit = page.getByRole('dialog', { name: 'Изменить день календаря' });
+      await expect(edit.getByLabel('Дата')).toHaveValue(date);
+      await edit.getByLabel('Вид дня').selectOption('mov');
+      await edit.getByLabel('Название').fill(org.owner);
+      await edit.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(edit).toBeHidden();
+      await expect(card.locator('[data-rq-step="solved"][data-cur]')).toBeVisible();
+      await expect(card).toContainText('Календарь исправлен.');
+      expect((await calendarState(page.request)).entries.some((x) => x.day === date)).toBe(true);
+
+      await page.goto('about:blank');
+      await signIn(page.request, origin, org.owner, org.password);
+      await page.goto(`/app/home/today?rq=${id}`);
+      const mine = page.getByRole('dialog', { name: new RegExp(wrong) });
+      await expect(mine.locator('[data-rq-step="solved"][data-cur]')).toBeVisible();
+      await expect(mine).toContainText('Календарь исправлен.');
+    } finally {
+      await putDay(admin, origin, date, 'std');
+      await admin.dispose();
     }
   });
 });

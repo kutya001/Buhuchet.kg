@@ -6,14 +6,12 @@ import { readFileSync } from 'node:fs';
 export type CalendarKind = 'std' | 'hol' | 'mov' | 'off' | 'short' | 'sth' | 'work';
 
 /** Текст приказа Министерства труда на год — тот же, что у тестов правил. */
+const ORDERS = new URL(
+  '../packages/domain/src/platform-dicts/__fixtures__/calendar-orders.json',
+  import.meta.url,
+);
 export const orderText = (year: 2026 | 2027) =>
-  readFileSync(
-    new URL(
-      `../packages/domain/src/platform-dicts/__fixtures__/calendar-order-${year}.txt`,
-      import.meta.url,
-    ),
-    'utf8',
-  );
+  (JSON.parse(readFileSync(ORDERS, 'utf8')) as Record<string, string>)[year]!;
 
 /** Состояние календаря: что видит вошедший. */
 export async function calendarState(api: APIRequestContext) {

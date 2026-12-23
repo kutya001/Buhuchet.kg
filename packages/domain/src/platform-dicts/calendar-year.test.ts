@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import refDB from '../../../../spec/data/refDB.json';
+import orders from './__fixtures__/calendar-orders.json';
 import fixture from './__fixtures__/calendar-year.json';
 import { calendarKindOf, calendarYear, isCancelledHoliday, type CalendarEntry } from './calendar';
 import {
@@ -77,13 +78,14 @@ function stateOf({ h, w, y }: ProtoState): CalendarState {
   };
 }
 
-const ref = JSON.parse(
-  readFileSync(new URL('../../../../spec/data/refDB.json', import.meta.url), 'utf8'),
-) as { holidays: Record<string, string>; workingSaturdays: string[]; calYears: ProtoYear[] };
+const ref = refDB as unknown as {
+  holidays: Record<string, string>;
+  workingSaturdays: string[];
+  calYears: ProtoYear[];
+};
 const start = stateOf({ h: ref.holidays, w: ref.workingSaturdays, y: ref.calYears });
 const view = calendarView(start);
-const orderText = (year: number) =>
-  readFileSync(new URL(`./__fixtures__/calendar-order-${year}.txt`, import.meta.url), 'utf8');
+const orderText = (year: number) => orders[String(year) as keyof typeof orders];
 const parsed = (year: number): CalendarFile => {
   const result = parseCalendarFile(orderText(year));
   if (!result.ok) throw new Error(result.error.code);
@@ -253,6 +255,12 @@ describe('«Загрузить файл года»', () => {
     });
   });
 
+  it('длинный ряд цифр не подвешивает разбор', () => {
+    const started = Date.now();
+    parseCalendarFile(`${orderText(2027)}\n${'1'.repeat(5000)}\n${'1, '.repeat(2000)}я`);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it('предупреждения: нет сокращённых дней и нормы, слова о переносе, расхождение дней', () => {
     const text = orderText(2027);
     const codes = (raw: string) => {
@@ -268,7 +276,9 @@ describe('«Загрузить файл года»', () => {
       ),
     ).toContain('no_short');
     expect(codes(`${text}\nВыходной день 8 марта переносится на 9 марта.`)).toContain('transfers');
-    expect(codes(text.replace(/Норма рабочего времени (на|в) 2027/g, 'Таблица'))).toContain('no_norm');
+    expect(codes(text.replace(/Норма рабочего времени (на|в) 2027/g, 'Таблица'))).toContain(
+      'no_norm',
+    );
     const less = parseCalendarFile(text.replace(/31\s+августа\s+[–-]\s+День/g, 'День'));
     expect(less.ok && less.file.warnings).toContainEqual({
       code: 'days_mismatch',

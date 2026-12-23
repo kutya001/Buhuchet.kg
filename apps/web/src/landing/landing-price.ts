@@ -1,5 +1,6 @@
 import type { LandingDicts } from '@buhuchet/api/web';
 import { formatSom, pluralForm, subscriptionDiscounted } from '@buhuchet/domain';
+import pics from './landing-pics.json';
 import type { Translate } from '../l10n/translate';
 
 /*
@@ -54,7 +55,7 @@ export function landingPriceView(p: LandingPrices, t: Translate): LandingPriceVi
       шаг: p.step,
       первый: p.first,
       первая: firstPrice,
-      'первый месяц':
+      [pics.firstMonthKey]:
         p.first === 50 ? t('land.price.half') : t('land.price.off', { скидка: p.first }),
       скидка: Math.max(0, ...p.plans.map((k) => k.discount)),
       пример: example,

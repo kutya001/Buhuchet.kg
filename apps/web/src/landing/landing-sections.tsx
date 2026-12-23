@@ -19,6 +19,7 @@ import type { Translate } from '../l10n/translate';
 import { Art, Emblem, FeatureIcon, vars } from './landing-art';
 import type { DemoRow, DemoScreen } from './landing-data';
 import { reducedMotion } from './landing-fx';
+import pics from './landing-pics.json';
 import {
   clientsText,
   landingCalc,
@@ -73,7 +74,11 @@ export interface LandingMainProps {
   registerForm: () => ReactNode;
 }
 
-export const LandingMain = memo(function LandingMain(props: LandingMainProps) {
+export const LandingMain = memo(function LandingMain({
+  registerRef,
+  registerForm,
+  ...props
+}: LandingMainProps) {
   const t = useT();
   const price = useMemo(() => landingPriceView(props.dicts.prices, t), [props.dicts.prices, t]);
   const buttons = <LeadButtons t={t} onLead={props.onLead} />;
@@ -184,7 +189,7 @@ export const LandingMain = memo(function LandingMain(props: LandingMainProps) {
               {props.contacts}
             </div>
           ) : null}
-          <Register ref={props.registerRef} form={props.registerForm} />
+          <Register ref={registerRef} form={registerForm} />
         </div>
       </section>
     </main>
@@ -276,30 +281,9 @@ function Posters({
 
 /*
  * «Было и стало»: стол с бумажками и готовый список под ползунком. Фирмы и записи выдуманные — это часть
- * картинки, как надписи внутри рисунков, поэтому не в словаре.
+ * картинки, как надписи внутри рисунков, поэтому не в словаре, а в landing-pics.json. В таблице на столе `!`
+ * в начале — обведено красным.
  */
-const NOW_LIST = [
-  ['НДС, «Ала-Тоо Трейд»', 'g', 'Сдан'],
-  ['Соцфонд, «Альфа»', 'g', 'Сдан'],
-  ['НДС, «Нур Логистик»', 'y', 'Через 3 дня'],
-  ['НсП, «Стройсервис»', 'r', 'Просрочен'],
-] as const;
-/** Таблица на столе: `!` в начале — обведено красным. */
-const WAS_TABLE = [
-  ['Клиент', 'НДС', 'СФ', 'НсП'],
-  ['Ала-Тоо', 'ок', '?', '!нет'],
-  ['Нур Лог.', '!???', 'ок', 'ок'],
-  ['Стройс.', 'ок', '!когда', '?'],
-  ['Альфа', '?', 'ок', 'ок'],
-] as const;
-const WAS_NOTES = [
-  ['y', 4, 9, 132, -8, 'НДС до 25!!!'],
-  ['k', 6, 50, 140, 6, 'Позвонить Нурлану, сдал?'],
-  ['g', 28, 62, 138, -5, 'Чек от «Альфа» где-то в телефоне'],
-  ['y', 58, 50, 132, 9, 'Соцфонд спросить у Айгуль'],
-  ['k', 64, 12, 126, 4, 'Кто платил налог?'],
-] as const;
-
 function Change({ t }: { t: Translate }) {
   return (
     <section className="lx-ba" id="lp-change">
@@ -310,10 +294,11 @@ function Change({ t }: { t: Translate }) {
         <div className="lx-side lx-now" aria-hidden="true">
           <div className="lx-box">
             <div className="lx-msg lx-card">
-              <b>Через 3 дня срок</b>НДС, «Нур Логистик»
+              <b>{pics.now.soon[0]}</b>
+              {pics.now.soon[1]}
             </div>
             <ul className="lx-list lx-card">
-              {NOW_LIST.map(([text, tone, status]) => (
+              {pics.now.list.map(([text, tone, status]) => (
                 <li key={text}>
                   {text}
                   <span className={`lx-pill lx-${tone}`}>{status}</span>
@@ -331,7 +316,7 @@ function Change({ t }: { t: Translate }) {
             >
               <table>
                 <tbody>
-                  {WAS_TABLE.map((row) => (
+                  {pics.was.table.map((row) => (
                     <tr key={row[0]}>
                       {row.map((cell, i) => (
                         <td key={i} className={cell.startsWith('!') ? 'lx-r' : undefined}>
@@ -343,7 +328,7 @@ function Change({ t }: { t: Translate }) {
                 </tbody>
               </table>
             </div>
-            {WAS_NOTES.map(([tone, left, top, width, turn, text]) => (
+            {pics.was.notes.map(({ tone, left, top, width, turn, text }) => (
               <div
                 key={text}
                 className={`lx-p lx-${tone}`}
@@ -680,7 +665,7 @@ function Price({ prices }: { prices: LandingPrices }) {
             <span id="lx-bigp">
               {big === seat ? (view.plans[plan]?.price ?? view.price) : wholeSom(big)}
             </span>{' '}
-            <small>сом</small>
+            <small>{t('land.price.som')}</small>
           </p>
           <p className="lx-k">{t('land.price.unit')}</p>
           <ul className="lx-ck2">
@@ -713,7 +698,7 @@ function Price({ prices }: { prices: LandingPrices }) {
                     onClick={(e) => hop(e.currentTarget, n)}
                   >
                     <b>
-                      {k.price} <small>сом</small>
+                      {k.price} <small>{t('land.price.som')}</small>
                     </b>
                     <svg viewBox="0 0 80 164" aria-hidden="true">
                       {k.coins < 20 ? (

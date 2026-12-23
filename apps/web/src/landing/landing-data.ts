@@ -1,5 +1,6 @@
 import { addDays } from '@buhuchet/domain';
 import data from './landing-data.json';
+import pics from './landing-pics.json';
 
 /*
  * Окно «Как это выглядит» лендинга из spec/ (scripts/landing-data.mjs → landing-data.json): отчёты
@@ -96,7 +97,7 @@ function calmReports(today: string): DemoReport[] {
           cp,
           type,
           due,
-          status: 'Сдан',
+          status: pics.status.done,
           submitted: addDays(due, -1 - (id % 4)),
           state: 'done' as const,
         }
@@ -145,7 +146,7 @@ export function demoScreen(today: string): DemoScreen {
         type: DATA.demo.types[r.type] ?? r.type,
         due: r.due,
         status: r.status,
-        stage: kind === 'done' ? 3 : r.status === 'В работе' ? 2 : 1,
+        stage: kind === 'done' ? 3 : r.status === pics.status.work ? 2 : 1,
       });
     }
   }

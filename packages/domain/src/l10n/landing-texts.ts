@@ -480,6 +480,7 @@ export const LANDING_PRODUCT_TEXTS = {
     section: S,
   },
   // Цена (прототип v215 landPrice, landFxPrice): слова в коде.
+  'land.price.som': { ru: 'сом', section: S },
   'land.price.half': { ru: 'за полцены', section: S },
   'land.price.off': { ru: 'со скидкой {скидка} %', section: S },
   'land.months.one': { ru: '{n} месяц', section: S },

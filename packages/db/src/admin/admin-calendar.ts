@@ -255,9 +255,7 @@ export interface CalendarDaysOf {
 
 async function listSource(tx: Tx, { year, t, audit }: CalendarDaysOf) {
   const { state } = await storedCalendar(tx);
-  const edits = new Map(
-    audit ? (await calendarDayEdits(tx)).map((e) => [e.date, e] as const) : [],
-  );
+  const edits = new Map(audit ? (await calendarDayEdits(tx)).map((e) => [e.date, e] as const) : []);
   const calendar = calendarOf(state.entries);
   const days = calendarSpecialDays(calendarView(state), year).map((x): CalendarDayRecord => ({
     ...x,
@@ -408,8 +406,7 @@ function dayChanges(before: CalendarState, after: CalendarState, date: IsoDate):
 
 export type AdminCalendarPutResult =
   /** `changed` — день стал другим; прежний вид и название — нечего сохранять и пересчитывать. */
-  | { ok: true; changed: boolean }
-  | { ok: false; reason: 'invalid'; problem: CalendarPutProblem };
+  { ok: true; changed: boolean } | { ok: false; reason: 'invalid'; problem: CalendarPutProblem };
 
 /**
  * «Изменить день календаря» (прототип v215 pcalEditDlg): любой из семи видов дня только на эту дату, в
@@ -457,6 +454,7 @@ export async function adminCalendarCopy(
   tx: Tx,
   today: IsoDate,
 ): Promise<{ ok: true; year: number; copied: number } | { ok: false }> {
+  await lockDictLoads(tx);
   const plan = await adminCalendarCopyPlan(tx, today);
   const history = [];
   for (const [i, x] of plan.items.entries()) {

@@ -92,7 +92,8 @@ const MONTHS_NOM = [
   'декабрь',
 ];
 const MONTH_RX = `(${MONTHS_GEN.join('|')})`;
-const DAYS_RX = '((?:\\d{1,2}(?:\\s*,\\s*|\\s+и\\s+|\\s*[-–]\\s*(?=\\d))?)+)';
+// Разделитель между числами обязателен: иначе длинный ряд цифр разбирался бы перебором.
+const DAYS_RX = '(?<!\\d)(\\d{1,2}(?:(?:\\s*,\\s*|\\s+и\\s+|\\s*[-–]\\s*)\\d{1,2})*)';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const monthNo = (name: string) => MONTHS_GEN.indexOf(name.toLowerCase()) + 1;

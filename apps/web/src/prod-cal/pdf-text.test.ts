@@ -1,17 +1,11 @@
 import { parseCalendarFile } from '@buhuchet/domain';
-import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import orders from '../../../../packages/domain/src/platform-dicts/__fixtures__/calendar-orders.json';
 import { pdfOf } from './pdf-fixture';
 import { pdfText } from './pdf-text';
 
-const order = readFileSync(
-  new URL(
-    '../../../../packages/domain/src/platform-dicts/__fixtures__/calendar-order-2027.txt',
-    import.meta.url,
-  ),
-  'utf8',
-);
+const order = orders['2027'];
 const read = (b: Buffer | string) => {
   const bytes = Uint8Array.from(typeof b === 'string' ? Buffer.from(b, 'latin1') : b);
   return pdfText(bytes.buffer);

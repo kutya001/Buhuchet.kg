@@ -275,7 +275,10 @@ export const AdminRequestNoteBody = z.strictObject({
   text: Required(REQUEST_LIMITS.text, 'rq.err.text'),
 });
 
-/** «Решён», «Добавлено» (ответ по желанию, у «Добавлено» — «Запись»), «Отклонить» (причина обязательна). */
+/**
+ * «Решён», «Добавлено» (ответ по желанию; «Запись» — из окна справочника или календаря), «Отклонить» (причина
+ * обязательна).
+ */
 export const AdminRequestCloseBody = z
   .strictObject({
     to: z.enum(['solved', 'added', 'rejected']),
@@ -286,7 +289,10 @@ export const AdminRequestCloseBody = z
     message: 'rq.err.reason',
     path: ['text'],
   })
-  .refine((x) => x.to === 'added' || x.link === null, { message: 'rq.err.link', path: ['link'] });
+  .refine((x) => x.to !== 'rejected' || x.link === null, {
+    message: 'rq.err.link',
+    path: ['link'],
+  });
 export type AdminRequestCloseBody = z.input<typeof AdminRequestCloseBody>;
 
 export const RequestIdParam = z.object({ id: Uuid });

@@ -557,7 +557,7 @@ function ShellPage({
       [access, t],
     ),
     onProfile: useCallback(() => setProfileOpen(true), [setProfileOpen]),
-    onPhoneMenu: useCallback(() => setSheetOpen(true), []),
+    onPhoneMenu: useCallback(() => setSheetOpen(true), [setSheetOpen]),
     kbHref: moduleHref('kb', access),
     lessonsHref: tabHref('kb', 'lessons'),
     userId: me.user.id,

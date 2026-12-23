@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { ioTsv } from '@buhuchet/domain';
@@ -15,6 +14,7 @@ import {
 } from '@buhuchet/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import orders from '../../../../domain/src/platform-dicts/__fixtures__/calendar-orders.json';
 import { apiRequest, createStaffFixture, signIn, TEST_ORIGIN, TEST_PASSWORD } from '../../testing';
 import { DUES_PREVIEW_RATE_LIMIT, duesRecalcJob } from './admin-dues';
 
@@ -25,13 +25,7 @@ type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
  * выпадает на воскресенье и переносится на понедельник.
  */
 /** Приказ Министерства труда на 2026 год — текст, который браузер достаёт из PDF. */
-const ORDER_2026 = readFileSync(
-  new URL(
-    '../../../../domain/src/platform-dicts/__fixtures__/calendar-order-2026.txt',
-    import.meta.url,
-  ),
-  'utf8',
-);
+const ORDER_2026 = orders['2026'];
 
 const {
   auditLog,

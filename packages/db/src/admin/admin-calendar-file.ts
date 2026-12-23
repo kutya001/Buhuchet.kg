@@ -39,8 +39,7 @@ export async function adminCalendarLoadFile(
   const added = changes.filter((x) => calendarKindOff(x.to) && !calendarKindOff(x.from)).length;
   const loadId = await insertDictLoad(tx, {
     dict: 'calendar',
-    rows:
-      Object.keys(file.holidays).length + Object.keys(file.decided).length + file.short.length,
+    rows: Object.keys(file.holidays).length + Object.keys(file.decided).length + file.short.length,
     errors: 0,
     addedCount: added,
     changed: changes.length - added,
@@ -51,6 +50,7 @@ export async function adminCalendarLoadFile(
     details: [
       { field: 'year', to: file.year },
       ...(file.orderNo ? [{ field: 'orderNo', to: file.orderNo }] : []),
+      ...(file.orderNo && file.orderDate ? [{ field: 'orderDate', to: file.orderDate }] : []),
     ],
   });
   return { ok: true, loadId, changed: changes.length };

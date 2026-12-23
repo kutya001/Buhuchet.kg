@@ -341,7 +341,7 @@ test('(доработки 14.11.2026, блок 1, пункт 2) «Отклони
   await refuseLead(page, isMobile, early, 'Не наш регион');
   await expect
     .poll(async () => (await botMessages(page.request, earlyChat)).at(-1))
-    .toBe(`Отказ по заявке. Фирма: ${early}. Причина: Не наш регион.`);
+    .toBe(`Отказ по заявке: ${early}\nПричина: Не наш регион.`);
   await refuseLead(page, isMobile, late, 'Дубль заявки');
   // Заявитель второй заявки бота ещё не открывал: у заявки Telegram не подключён, причина ждёт «Старта».
   const lateRows = await page.request.get('/api/admin/leads', {
@@ -358,7 +358,7 @@ test('(доработки 14.11.2026, блок 1, пункт 2) «Отклони
   await sendToBot(page.request, lateChat, { text: `/start ${lateStart}` });
   await expect
     .poll(() => botMessages(page.request, lateChat))
-    .toEqual([`Отказ по заявке. Фирма: ${late}. Причина: Дубль заявки.`]);
+    .toEqual([`Отказ по заявке: ${late}\nПричина: Дубль заявки.`]);
   // Первому заявителю причина ушла один раз.
   expect(
     (await botMessages(page.request, earlyChat)).filter((m) => m.startsWith('Отказ по заявке')),

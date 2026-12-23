@@ -8,7 +8,7 @@ import {
   whatsAppLink,
   type LEAD_DOCS_WAYS,
 } from '@buhuchet/domain';
-import { AdminLeadCard, LeadDocsLink, type AdminLead } from '@buhuchet/shared';
+import { AdminLeadCard, type AdminLead, type LeadDocsLink } from '@buhuchet/shared';
 import { buttonClass, Field, Icon, inputClass, Modal, Note, useToast } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';

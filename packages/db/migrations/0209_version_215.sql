@@ -10,7 +10,8 @@
 --   загрузки, для отката. Форма запроса «Неточность в календаре» (`cal`).
 -- Прежние данные: меняется только docs_at у заявок с документами. Записи календаря меняет наполнение, не миграция.
 -- Блокировки (вся пачка — одна транзакция): platform_leads, platform_lead_events, dict_loads, dict_change_requests —
--- ACCESS EXCLUSIVE; таблицы — сотни строк, новые столбцы без значения, проверки перечитывают их за миллисекунды.
+-- ACCESS EXCLUSIVE; users — SHARE ROW EXCLUSIVE (внешние связи production_calendar_years); таблицы — сотни
+-- строк, новые столбцы без значения, проверки перечитывают их за миллисекунды.
 -- Откат — новой миграцией после того, как код перестанет пользоваться новым: DROP функций и таблиц, DROP COLUMN docs_at и
 -- snapshot, прежние тела функций (0139, 0149, 0150, 0204); строки видов docs_in, docs_ask и формы cal удалить или
 -- перевести (docs → 'docs', cal → 'other'), затем вернуть прежние проверки.
@@ -600,14 +601,14 @@ CREATE FUNCTION app.lead_docs_open(p_hash text, p_now timestamptz)
         AND l.legal_form IS NULL AND l.created_org_id IS NULL AND l.status <> 'rejected'
   $$;--> statement-breakpoint
 -- Документы — в заявку, которая их ждёт (прототип v215 leadDocsAdd): по ключу второго шага (p_hash) или сразу после
--- повторной заявки полной формой (p_lead, событие `repeat` в этот момент). Предел попыток с адреса — общий с
--- заявками. Документы прикладывают не из браузера, отправившего заявку, и не по ссылке администратора — прежнее
--- подключение Telegram снимается: иначе бот прислал бы вход в организацию тому, кто назвал чужой телефон первым.
--- Ответ: limited; gone — заявка документов не ждёт; missing — не все документы проверены; ok — заявка и событие,
+-- повторной заявки полной формой (p_lead, событие `repeat` в этот момент). Предел попыток с адреса берёт API до
+-- вызова. Документы прикладывают не из браузера, отправившего заявку (в том числе по ссылке администратора), —
+-- прежнее подключение Telegram и его ссылки снимаются: иначе бот прислал бы вход в организацию тому, кто назвал
+-- чужой телефон первым. В истории: сколько файлов, `other` — повтор из другого браузера, `tg` — Telegram снят.
+-- Ответ: gone — заявка документов не ждёт; missing — не все документы проверены; ok — заявка и событие,
 -- затем строки doc и drop с номерами загрузок.
 CREATE FUNCTION app.lead_docs_attach(
-  p_hash text, p_lead uuid, p_prior text, p_ip text, p_ip_limit integer, p_ip_window integer,
-  p_now timestamptz, p_firm text, p_form text, p_inn text, p_okpo text, p_address text, p_head text,
+  p_hash text, p_lead uuid, p_prior text, p_now timestamptz, p_firm text, p_form text, p_inn text, p_okpo text, p_address text, p_head text,
   p_draft uuid, p_need text[], p_keep_days integer, p_draft_hours integer
 )
   RETURNS TABLE (
@@ -618,7 +619,6 @@ CREATE FUNCTION app.lead_docs_attach(
   SET search_path = pg_catalog, pg_temp
   AS $$
   DECLARE
-    v_take text;
     v_source text;
     v_id uuid;
     v_lead public.platform_leads%ROWTYPE;
@@ -628,13 +628,6 @@ CREATE FUNCTION app.lead_docs_attach(
     v_event bigint;
   BEGIN
     IF p_hash IS NOT NULL THEN
-      SELECT t.outcome INTO v_take
-        FROM app.rate_limit_take('lead-docs', p_ip, p_ip_limit, p_ip_window, NULL) t;
-      IF v_take IS DISTINCT FROM 'ok' THEN
-        RETURN QUERY SELECT 'limited'::text, NULL::uuid, NULL::uuid, NULL::bigint, NULL::text, NULL::text,
-          NULL::text, NULL::text, NULL::text;
-        RETURN;
-      END IF;
       SELECT t.lead_id, t.source INTO v_id, v_source FROM public.platform_lead_docs_tokens t
         WHERE t.token_hash = p_hash AND t.expires_at > p_now;
     ELSE
@@ -662,7 +655,7 @@ CREATE FUNCTION app.lead_docs_attach(
         NULL::text, NULL::text, NULL::text;
       RETURN;
     END IF;
-    v_reset := v_source = 'repeat' AND NOT EXISTS (
+    v_reset := v_source <> 'form' AND NOT EXISTS (
       SELECT 1 FROM public.platform_lead_tg_tokens t
       WHERE t.token_hash = p_prior AND t.lead_id = v_id
     );
@@ -698,7 +691,8 @@ CREATE FUNCTION app.lead_docs_attach(
     DELETE FROM public.platform_lead_docs_tokens t WHERE t.lead_id = v_id;
     INSERT INTO public.platform_lead_events (lead_id, at, actor_user_id, kind, text)
       VALUES (v_id, p_now, NULL, 'docs_in',
-        v_docs::text || CASE WHEN v_reset AND v_lead.tg_chat_id IS NOT NULL THEN ' tg' ELSE '' END)
+        v_docs::text || CASE WHEN v_reset AND v_source = 'repeat' THEN ' other' ELSE '' END
+          || CASE WHEN v_reset AND v_lead.tg_chat_id IS NOT NULL THEN ' tg' ELSE '' END)
       RETURNING id INTO v_event;
     RETURN QUERY SELECT 'ok'::text, NULL::uuid, l.id, v_event, l.firm, l.name, l.phone, l.size, l.status
       FROM public.platform_leads l WHERE l.id = v_id;
@@ -779,13 +773,14 @@ REVOKE ALL ON FUNCTION app.admin_calendar_year_save(integer, jsonb, integer) FRO
 REVOKE ALL ON FUNCTION app.admin_calendar_year_delete(integer, integer) FROM PUBLIC;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.lead_docs_key(uuid, text, text, timestamptz, integer) FROM PUBLIC;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.lead_docs_open(text, timestamptz) FROM PUBLIC;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.lead_docs_attach(text, uuid, text, text, integer, integer, timestamptz, text, text, text, text, text, text, uuid, text[], integer, integer) FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.lead_docs_attach(text, uuid, text, timestamptz, text, text, text, text, text, text, uuid, text[], integer, integer) FROM PUBLIC;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.admin_lead_docs_link(uuid, text, text, timestamptz, integer, boolean) FROM PUBLIC;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.admin_lead_docs_asked(uuid, text, timestamptz) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.admin_calendar_year_save(integer, jsonb, integer) TO buhuchet_app;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.admin_calendar_year_delete(integer, integer) TO buhuchet_app;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.lead_docs_key(uuid, text, text, timestamptz, integer) TO buhuchet_app;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.lead_docs_open(text, timestamptz) TO buhuchet_app;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.lead_docs_attach(text, uuid, text, text, integer, integer, timestamptz, text, text, text, text, text, text, uuid, text[], integer, integer) TO buhuchet_app;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.lead_docs_attach(text, uuid, text, timestamptz, text, text, text, text, text, text, uuid, text[], integer, integer) TO buhuchet_app;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.admin_lead_docs_link(uuid, text, text, timestamptz, integer, boolean) TO buhuchet_app;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.admin_lead_docs_asked(uuid, text, timestamptz) TO buhuchet_app;
+GRANT EXECUTE ON FUNCTION app.admin_lead_docs_asked(uuid, text, timestamptz) TO buhuchet_app;--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

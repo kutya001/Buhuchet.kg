@@ -1,11 +1,9 @@
 import {
   LEAD_DOC_CONTENT_TYPE,
   LEAD_DOCS_BY_FORM,
-  LEAD_DOCS_IP_LIMIT,
   LEAD_DOCS_KEEP_DAYS,
   LEAD_DOCS_LINK_DAYS,
   LEAD_DRAFT_HOURS,
-  LEAD_IP_WINDOW_SECONDS,
   type LeadDocKind,
   type LeadDocsWay,
   type LeadStatus,
@@ -264,12 +262,12 @@ export async function openLeadDocs(
 export interface LeadDocsAttach extends Omit<LeadDocsSubmission, 'leadId'> {
   firm: string;
   /** Ключ второго шага (хеш) — или заявка, только что повторённая полной формой в этой транзакции. */
-  by: { hash: string; ipSubject: string } | { leadId: string };
+  by: { hash: string } | { leadId: string };
   priorHash: string | null;
 }
 
 export type LeadDocsAttached =
-  | { outcome: 'limited' | 'gone' | 'missing' }
+  | { outcome: 'gone' | 'missing' }
   | {
       outcome: 'ok';
       lead: {
@@ -287,14 +285,14 @@ export type LeadDocsAttached =
 
 /**
  * Документы — в заявку, которая их ждёт (`app.lead_docs_attach`). Приложили не из браузера, отправившего
- * заявку, и не по ссылке администратора — прежнее подключение Telegram снимается
+ * заявку, — прежнее подключение Telegram снимается, в том числе по ссылке администратора
  * (docs/deviations.md п. О-225).
  */
 export async function attachLeadDocs(tx: Tx, p: LeadDocsAttach): Promise<LeadDocsAttached> {
   const need = LEAD_DOCS_BY_FORM[p.form];
   const byKey = 'hash' in p.by ? p.by : null;
   const rows = await tx.execute<{
-    outcome: 'limited' | 'gone' | 'missing' | 'ok' | 'doc' | 'drop';
+    outcome: 'gone' | 'missing' | 'ok' | 'doc' | 'drop';
     upload_id: string | null;
     lead_id: string | null;
     event_id: string | number | null;
@@ -305,8 +303,8 @@ export async function attachLeadDocs(tx: Tx, p: LeadDocsAttach): Promise<LeadDoc
     status: LeadStatus | null;
   }>(sql`
     select * from app.lead_docs_attach(${byKey?.hash ?? null}::text,
-      ${'leadId' in p.by ? p.by.leadId : null}::uuid, ${p.priorHash}::text, ${byKey?.ipSubject ?? null}::text,
-      ${LEAD_DOCS_IP_LIMIT}, ${LEAD_IP_WINDOW_SECONDS}, ${p.now.toISOString()}::timestamptz, ${p.firm},
+      ${'leadId' in p.by ? p.by.leadId : null}::uuid, ${p.priorHash}::text,
+      ${p.now.toISOString()}::timestamptz, ${p.firm},
       ${p.form}, ${p.inn}, ${p.okpo}, ${p.address}, ${p.head}, ${p.draft}::uuid,
       ${sql`array[${sql.join(
         need.map((k) => sql`${k}`),
@@ -315,7 +313,7 @@ export async function attachLeadDocs(tx: Tx, p: LeadDocsAttach): Promise<LeadDoc
   const ok = rows.find((r) => r.outcome === 'ok');
   if (!ok) {
     const outcome = rows[0]?.outcome;
-    if (outcome !== 'limited' && outcome !== 'gone' && outcome !== 'missing')
+    if (outcome !== 'gone' && outcome !== 'missing')
       throw new Error('app.lead_docs_attach: нет ответа');
     return { outcome };
   }

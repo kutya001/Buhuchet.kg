@@ -82,6 +82,7 @@ describe('CSP в режиме наблюдения', () => {
       '/demo',
       '/demo.html',
       '/setpass/abc',
+      '/docs/abc',
       '/favicon.ico',
       '/landing/video.mp4',
     ])

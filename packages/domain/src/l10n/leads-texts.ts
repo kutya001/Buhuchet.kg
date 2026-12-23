@@ -166,8 +166,10 @@ export const LEADS_TEXTS = {
   },
   // Второй шаг заявки (доработки 22.12.2026, П5, П6; прототип v215).
   'leads.hist.docs_in': { ru: 'Приложены документы: {n}', section: S },
+  // Продолжения строки «Приложены документы» (docs/deviations.md п. О-225).
+  'leads.hist.docs_in_other': { ru: '. Отправлены с другого устройства, чем заявка', section: S },
   'leads.hist.docs_in_tg': {
-    ru: 'Приложены документы: {n}. Отправлены не с того устройства, где подключали Telegram: заявителю нужно подключить его снова',
+    ru: '. Прежнее подключение Telegram снято: заявителю нужно подключить его снова',
     section: S,
   },
   'leads.hist.ask_whatsapp': { ru: 'Запрошены документы: ссылка в WhatsApp', section: S },
@@ -182,6 +184,12 @@ export const LEADS_TEXTS = {
   },
   // Блок заявки с документами (прототип v114 ldCardBox): видит только администратор платформы.
   'leads.docs.title': { ru: 'Данные из документов', section: S },
+  'leads.docs.none_title': { ru: 'Документы', section: S },
+  'leads.docs.none': {
+    ru: 'Заявитель оставил только имя и телефон. Когда решит подключаться, отправьте ему ссылку кнопкой «Запросить документы».',
+    section: S,
+  },
+  'leads.docs.none_org': { ru: 'Организация создана без документов в заявке.', section: S },
   'leads.docs.form': { ru: 'Форма', section: S },
   'leads.docs.name': { ru: 'Название', section: S },
   'leads.docs.inn': { ru: 'ИНН', section: S },

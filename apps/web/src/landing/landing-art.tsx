@@ -3,6 +3,7 @@ import { useMemo, type CSSProperties } from 'react';
 import type { Translate } from '../l10n/translate';
 import { LogoBody } from '../shell/brand-intro';
 import art from './landing-art.json';
+import pics from './landing-pics.json';
 import { spiral } from './landing-fx';
 
 /*
@@ -140,7 +141,6 @@ const around = (cy: number, R: number, a: number) =>
     (150 + R * Math.sin((a * Math.PI) / 180)).toFixed(1),
     (cy - R * Math.cos((a * Math.PI) / 180)).toFixed(1),
   ] as const;
-const MONTHS = 'янв фев мар апр май июн июл авг сен окт ноя дек'.split(' ');
 
 function EmblemCloseUp() {
   return (
@@ -188,7 +188,7 @@ function EmblemCloseUp() {
         ))}
       </g>
       <g className="lx-x2">
-        {MONTHS.map((m, i) => {
+        {pics.months.map((m, i) => {
           const [x, y] = around(236.2, 43, i * 30);
           return (
             <text

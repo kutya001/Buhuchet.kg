@@ -8,18 +8,11 @@ import {
   ProductionCalendarState,
 } from '@buhuchet/shared';
 import { eq } from 'drizzle-orm';
-import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import orders from '../../../../domain/src/platform-dicts/__fixtures__/calendar-orders.json';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
-const order = (year: 2026 | 2027) =>
-  readFileSync(
-    new URL(
-      `../../../../domain/src/platform-dicts/__fixtures__/calendar-order-${year}.txt`,
-      import.meta.url,
-    ),
-    'utf8',
-  );
+const order = (year: 2026 | 2027) => orders[year];
 const P = '/api/production-calendar';
 const FILE = '/api/admin/platform-dicts/calendar/file';
 

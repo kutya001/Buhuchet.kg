@@ -43,7 +43,16 @@ export function LeadDocsBox({ t, l }: { t: Translate; l: AdminLeadCard }) {
   const toast = useToast();
   const errorText = useErrorText();
   const [opening, setOpening] = useState<string | null>(null);
-  if (!l.legalForm) return null;
+  // Короткая заявка: документов ещё нет — что делать дальше (прототип v215 ldCardBox).
+  if (!l.legalForm) {
+    return (
+      <Box title={t('leads.docs.none_title')}>
+        <div data-lead-docs-none="" className="text-[12px] leading-[1.4] text-muted">
+          {t(l.org ? 'leads.docs.none_org' : 'leads.docs.none')}
+        </div>
+      </Box>
+    );
+  }
 
   const items: KeyValueItem[] = [
     { id: 'form', label: t('leads.docs.form'), value: t(`land.f.form.${l.legalForm}`) },

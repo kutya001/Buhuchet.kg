@@ -181,6 +181,7 @@ describe('разбор отчёта о нарушении CSP', () => {
     expect(cspPagePath(`/firma/inn/${INN}`)).toBe('/:org/inn/:inn');
     expect(cspPagePath(`/firma/inn/${INN}/tour`)).toBe('/:org/inn/:inn/tour');
     expect(cspPagePath(`/setpass/${TOKEN}`)).toBe('/setpass/:token');
+    expect(cspPagePath(`/docs/${TOKEN}`)).toBe('/docs/:key');
     expect(cspPagePath('/d/Ab3dEf7hIj9kLm1nOp3qRs')).toBe('/d/:slug');
     expect(cspPagePath('/demo')).toBe('/demo');
     expect(cspPagePath('/app/contractors')).toBe('/app/contractors');
