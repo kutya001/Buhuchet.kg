@@ -251,6 +251,15 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await expect(dialog).toBeHidden();
     await page.locator('#lp-hero').getByRole('button', { name: 'Оставить заявку' }).click();
     await expect(sent).toContainText('Спасибо! Заявка отправлена.');
+    // «Зарегистрироваться» после заявки: имя, телефон и число клиентов уже вписаны (прототип v216).
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    const { form: full } = await openRegister(page, false);
+    await expect(full.getByLabel('Имя и фамилия')).toHaveValue('Сквозная Заявка');
+    await expect(full.getByLabel('Сколько клиентов ведёте')).toHaveValue('21–50');
+    expect((await full.getByLabel('Телефон').inputValue()).replace(/\D/g, '')).toBe(
+      phone.replace(/\D/g, '').slice(-9),
+    );
   });
 
   test('(доработки 14.11.2026, блок 1; лендинг v215) «Зарегистрироваться» раскрывает полную форму на странице: пустая — ошибки под полями, курсор в «Форме организации»; отправлена — «Документы получены…», кнопка на бота и срок ссылки', async ({

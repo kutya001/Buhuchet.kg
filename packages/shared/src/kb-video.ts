@@ -1,5 +1,10 @@
 import {
   VIDEO_AUDIENCES,
+  VIDEO_CHAPTER_TEXT_MAX,
+  VIDEO_CHAPTER_TITLE_MAX,
+  VIDEO_CHAPTERS_MAX,
+  VIDEO_CUE_TEXT_MAX,
+  VIDEO_CUES_MAX,
   VIDEO_DESC_MAX,
   VIDEO_DURATION_MAX,
   VIDEO_FILE_MAX_BYTES,
@@ -8,6 +13,8 @@ import {
   VIDEO_SEGMENTS_MAX,
   VIDEO_SOURCES,
   VIDEO_STATUSES,
+  VIDEO_STEP_MAX,
+  VIDEO_STEPS_MAX,
   VIDEO_TITLE_MAX,
   VIDEO_VIEW_STATUSES,
 } from '@buhuchet/domain';
@@ -45,6 +52,39 @@ export const VideoView = z.object({
 });
 export type VideoView = z.infer<typeof VideoView>;
 
+/** Текст от 1 знака без NUL: PostgreSQL его не хранит. */
+const guideText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((s) => !s.includes('\u0000'));
+
+/** Раздел видео с пояснением и шагами (решение заказчика 23.12.2026, прототип v216). */
+export const VideoChapterSchema = z.object({
+  start: z.number().min(0).max(VIDEO_DURATION_MAX),
+  title: guideText(VIDEO_CHAPTER_TITLE_MAX),
+  text: guideText(VIDEO_CHAPTER_TEXT_MAX),
+  steps: z.array(guideText(VIDEO_STEP_MAX)).max(VIDEO_STEPS_MAX),
+});
+
+/** Фраза субтитров. */
+export const VideoCueSchema = z.object({
+  start: z.number().min(0).max(VIDEO_DURATION_MAX),
+  end: z
+    .number()
+    .min(0)
+    .max(VIDEO_DURATION_MAX + 60),
+  text: guideText(VIDEO_CUE_TEXT_MAX),
+});
+
+/** Разделы и субтитры — только в окне видео и в карточке Админки; в списках — их число. */
+export const VideoGuideSchema = z.object({
+  chapters: z.array(VideoChapterSchema).max(VIDEO_CHAPTERS_MAX),
+  cues: z.array(VideoCueSchema).max(VIDEO_CUES_MAX),
+});
+
 /** Видео для окна, вкладки «Видео», «?» модуля и кнопок в статьях и новостях. */
 export const VideoItem = z.object({
   id: VideoId,
@@ -62,6 +102,8 @@ export const VideoItem = z.object({
   article: z.string().nullable(),
   ord: z.number().int(),
   description: z.string(),
+  /** Сколько разделов — метка на карточке. */
+  chapters: z.number().int(),
   /** Своя обложка или кадр видео — `GET /api/kb/videos/{id}/cover`. */
   cover: z.boolean(),
   status: VideoStatusSchema,
@@ -107,6 +149,7 @@ export type VideoPlay = z.infer<typeof VideoPlay>;
 export const VideoOpened = z.object({
   video: VideoItem,
   play: VideoPlay,
+  guide: VideoGuideSchema,
   session: Uuid.nullable(),
 });
 export type VideoOpened = z.infer<typeof VideoOpened>;
@@ -251,6 +294,11 @@ export const VideoAdminItem = z.object({
   landing: z.boolean(),
   landingOrd: z.number().int(),
   ytBad: z.boolean(),
+  /** Сколько разделов и фраз субтитров. */
+  chapters: z.number().int(),
+  cues: z.number().int(),
+  /** Видео заменили после разделов и субтитров: проверить их время. */
+  guideCheck: z.boolean(),
   viewers: z.number().int(),
   updatedAt: z.iso.datetime(),
   version: RecordVersion,
@@ -273,6 +321,7 @@ export const VideoAdminCard = z.object({
   articleTitle: z.string().nullable(),
   guests: z.number().int(),
   play: VideoPlay.nullable(),
+  guide: VideoGuideSchema,
   history: z.array(
     z.object({ at: z.iso.datetime(), kind: z.string(), actor: z.string().nullable() }),
   ),
@@ -314,6 +363,12 @@ export const VideoAdminUpdate = VideoAdminFields.extend({
   version: RecordVersion,
   publish: z.boolean().optional(),
 });
+/** «Разделы и субтитры»: пусто — убрать; описание — из файла JSON, если он был. */
+export const VideoGuideInput = VideoGuideSchema.extend({
+  version: RecordVersion,
+  description: guideText(VIDEO_DESC_MAX).optional(),
+});
+export type VideoGuideInput = z.infer<typeof VideoGuideInput>;
 export const VideoAdminVersion = z.object({ version: RecordVersion });
 export const VideoAdminOff = z.object({ version: RecordVersion, off: z.boolean() });
 export const VideoAdminVersionQuery = z.object({ version: z.coerce.number().int().nonnegative() });
@@ -391,5 +446,9 @@ export const LandingVideo = z.object({
   cover: z.boolean(),
 });
 export type LandingVideo = z.infer<typeof LandingVideo>;
+
+/** Окно видео лендинга: чем играть, разделы и субтитры. */
+export const LandingVideoOpened = z.object({ play: VideoPlay, guide: VideoGuideSchema });
+export type LandingVideoOpened = z.infer<typeof LandingVideoOpened>;
 
 export const LandingVideoWatched = z.object({ pct: z.number().min(0).max(100) });

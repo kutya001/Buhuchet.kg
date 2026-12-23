@@ -122,6 +122,8 @@ import {
   adminVideoDeleteRoute,
   adminVideoExportHandler,
   adminVideoExportRoute,
+  adminVideoGuideHandler,
+  adminVideoGuideRoute,
   adminVideoListHandler,
   adminVideoListRoute,
   adminVideoOffHandler,
@@ -252,6 +254,7 @@ export function kbModule(deps: ApiDeps) {
     .openapi(adminVideoCreateRoute, adminVideoCreateHandler(deps))
     .openapi(adminVideoCardRoute, adminVideoCardHandler(deps))
     .openapi(adminVideoUpdateRoute, adminVideoUpdateHandler(deps))
+    .openapi(adminVideoGuideRoute, adminVideoGuideHandler(deps))
     .openapi(adminVideoPublishRoute, adminVideoPublishHandler(deps))
     .openapi(adminVideoOffRoute, adminVideoOffHandler(deps))
     .openapi(adminVideoDeleteRoute, adminVideoDeleteHandler(deps))

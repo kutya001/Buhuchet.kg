@@ -2,12 +2,13 @@ import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   addVideoGuest,
   takeRateLimit,
+  videoGuide,
   videoRecord,
   videoVisibilityOf,
   type RateLimit,
 } from '@buhuchet/db';
 import { videoOnLanding } from '@buhuchet/domain';
-import { ApiError, LandingVideoWatched, VideoIdParam, VideoPlay } from '@buhuchet/shared';
+import { ApiError, LandingVideoOpened, LandingVideoWatched, VideoIdParam } from '@buhuchet/shared';
 import { clientIpSubject } from '../../client-ip';
 import type { ApiDeps } from '../../deps';
 import type { Context } from 'hono';
@@ -31,6 +32,13 @@ export const VIDEO_GUEST_RATE_LIMIT: RateLimit = {
   windowSeconds: 3600,
 };
 
+/** Окна видео с одного адреса: ответ с разделами и субтитрами — десятки килобайт. */
+export const VIDEO_PLAY_RATE_LIMIT: RateLimit = {
+  kind: 'video_guest_play',
+  max: 300,
+  windowSeconds: 3600,
+};
+
 const error = { 'application/json': { schema: ApiError } };
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
 const notFound = {
@@ -44,15 +52,15 @@ async function landingVideo(deps: ApiDeps, id: string) {
   return v;
 }
 
-/** Занять запуск или «досмотрел» с адреса; null — можно, иначе готовый ответ 429. */
-async function guestLimited(c: Context<AppEnv>, deps: ApiDeps) {
-  const take = await takeRateLimit(
-    deps.db,
-    VIDEO_GUEST_RATE_LIMIT,
-    clientIpSubject(c, deps, 'video_guest'),
-  );
+/** Занять запуск, «досмотрел» или открытие окна с адреса; null — можно, иначе готовый ответ 429. */
+async function guestLimited(
+  c: Context<AppEnv>,
+  deps: ApiDeps,
+  limit: RateLimit = VIDEO_GUEST_RATE_LIMIT,
+) {
+  const take = await takeRateLimit(deps.db, limit, clientIpSubject(c, deps, limit.kind));
   if (take.ok) return null;
-  c.header('retry-after', String(VIDEO_GUEST_RATE_LIMIT.windowSeconds));
+  c.header('retry-after', String(limit.windowSeconds));
   return apiError('rate_limited', 'Слишком много запросов. Попробуйте позже.');
 }
 
@@ -96,8 +104,12 @@ export const landingVideoPlayRoute = createRoute({
   summary: 'Чем играть видео лендинга (без входа)',
   request: { params: VideoIdParam },
   responses: {
-    200: { description: 'Подписанная ссылка на файл или код YouTube', content: json(VideoPlay) },
+    200: {
+      description: 'Подписанная ссылка на файл или код YouTube, разделы и субтитры',
+      content: json(LandingVideoOpened),
+    },
     ...notFound,
+    429: { description: 'Слишком много открытий с адреса (`rate_limited`)', content: error },
   },
 });
 
@@ -107,10 +119,12 @@ export function landingVideoPlayHandler(
   return async (c) => {
     const { id } = c.req.valid('param');
     const v = await landingVideo(deps, id);
+    const limited = await guestLimited(c, deps, VIDEO_PLAY_RATE_LIMIT);
+    if (limited) return c.json(limited, 429);
     const play = await videoPlay(deps, v);
     if (!play) apiFail(404, 'not_found', 'Видео нет');
     c.header('Cache-Control', 'no-store');
-    return c.json(play, 200);
+    return c.json({ play, guide: await videoGuide(deps.db, v.id) }, 200);
   };
 }
 

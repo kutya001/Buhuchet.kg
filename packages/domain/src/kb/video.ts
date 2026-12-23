@@ -303,6 +303,8 @@ export const VIDEO_MESSAGES = {
   yt: 'Вставьте ссылку на видео YouTube, например https://youtu.be/…',
   file: 'Загрузите видео MP4 или WebM до 500 МБ',
   description_long: 'Описание — до 1 000 знаков',
+  description_required: 'Напишите, о чём видео: без описания его не опубликовать',
+  video_guide: 'Неверные разделы или субтитры видео',
   video_file: 'Загрузите видео MP4 или WebM до 500 МБ',
   video_not_video: 'Файл не похож на видео MP4 или WebM',
   video_not_uploaded: 'Файл не дошёл до хранилища. Загрузите его ещё раз',
@@ -331,6 +333,8 @@ export interface VideoFormInput {
   hasFile: boolean;
   module: string | null;
   description: string;
+  /** Видео публикуется или уже опубликовано: описание обязательно (прототип v216). */
+  published?: boolean;
 }
 
 /** Ошибки формы видео по полям (прототип `vidEditDlg` → `save`); пусто — можно сохранять. */
@@ -346,6 +350,7 @@ export function videoFormProblems(
   if (input.source === 'yt' && !videoYtId(input.yt)) out.yt = 'yt';
   if (input.source === 'file' && !input.hasFile) out.file = 'file';
   if (input.description.trim().length > VIDEO_DESC_MAX) out.description = 'description_long';
+  else if (input.published && !input.description.trim()) out.description = 'description_required';
   return out;
 }
 
@@ -357,7 +362,7 @@ export function isJpeg(bytes: Uint8Array): boolean {
 /**
  * Записи истории видео в карточке (прототип `vidLog`): «Загружено», «Добавлена ссылка YouTube»,
  * «Опубликовано», «Снято с публикации», «Возвращено в публикацию», «Видео заменено», «Изменено»,
- * «Удалено». Тексты — словарь `video.hist.<вид>`.
+ * «Разделы и субтитры изменены», «Удалено». Тексты — словарь `video.hist.<вид>`.
  */
 export const VIDEO_HISTORY_KINDS = [
   'upload',
@@ -367,6 +372,7 @@ export const VIDEO_HISTORY_KINDS = [
   'on',
   'replace',
   'edit',
+  'guide',
   'delete',
 ] as const;
 export type VideoHistoryKind = (typeof VIDEO_HISTORY_KINDS)[number];

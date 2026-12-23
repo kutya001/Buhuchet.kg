@@ -79,8 +79,8 @@ export async function openLeadWindow(page: Page) {
 }
 
 /** «Зарегистрироваться» на лендинге: полная форма с документами; после отправки на её месте — `status`. */
-export async function openRegister(page: Page) {
-  await openLanding(page);
+export async function openRegister(page: Page, load = true) {
+  if (load) await openLanding(page);
   await page.getByRole('button', { name: 'Зарегистрироваться', exact: true }).click();
   const form = page.locator('#lp-reg');
   await expect(form).toBeVisible();

@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { platformAdmin, search } from './admin';
-import { newOrgOwner, uniqueLogin } from './helpers';
+import { readFileSync } from 'node:fs';
+import { ADMIN_PASSWORD, platformAdmin, search } from './admin';
+import { newOrgOwner, signIn, stillElement, uniqueLogin } from './helpers';
 
 // Видео платформы (решение заказчика 08.11.2026, прототип v79): видеоинструкция модуля — во вкладке
 // «Видео» Базы знаний, первой в окне «?» и кнопкой ▶ в верхней панели; окно видео по ссылке; «Просмотры
@@ -58,6 +59,46 @@ async function removeVideo(admin: APIRequestContext, origin: string, id: string)
   });
   expect([204, 404], await del.text()).toContain(del.status());
 }
+
+/** Минута пустой картинки в WebM: браузер теста играет его сам, без YouTube. */
+const CLIP = readFileSync(new URL('./fixtures/video-guide.webm', import.meta.url));
+
+/** Загрузить ролик, как это делает Админка: начать, отправить часть в хранилище, проверить. */
+async function uploadClip(admin: APIRequestContext, origin: string): Promise<string> {
+  const started = await admin.post('/api/admin/videos/uploads', {
+    headers: { origin },
+    data: { name: 'guide.webm', size: CLIP.length, type: 'video/webm' },
+  });
+  expect(started.status(), await started.text()).toBe(201);
+  const { id } = (await started.json()) as { id: string };
+  const parts = await admin.post(`/api/admin/videos/uploads/${id}/parts`, {
+    headers: { origin },
+    data: { numbers: [1] },
+  });
+  expect(parts.status(), await parts.text()).toBe(200);
+  const { links } = (await parts.json()) as { links: { url: string }[] };
+  const put = await admin.put(links[0]!.url, { data: CLIP });
+  expect(put.status(), await put.text()).toBe(200);
+  const done = await admin.post(`/api/admin/videos/uploads/${id}/complete`, {
+    headers: { origin },
+  });
+  expect(done.status(), await done.text()).toBe(200);
+  return id;
+}
+
+const GUIDE = {
+  desc: 'Как добавить контрагента: с первого шага до отчётов.',
+  chapters: [
+    { start: 0, title: 'Список контрагентов', text: 'Открываем модуль.', steps: [] },
+    { start: 20, title: 'Новый контрагент', text: 'Заполняем форму.', steps: ['ИНН', 'Режим'] },
+    { start: 40, title: 'Отчёты', text: 'Отчёты появились сами.', steps: [] },
+  ],
+  cues: [
+    { start: 0, end: 19, text: 'Вот список контрагентов' },
+    { start: 20, end: 39, text: 'Нажимаем «Добавить»' },
+    { start: 40, end: 59, text: 'Отчёты уже созданы' },
+  ],
+};
 
 test.describe('Видео платформы (прототип v79)', () => {
   test('(проверка прототипа v79) видеоинструкция модуля: во вкладке «Видео», первой в окне «Вся инструкция», кнопкой «Видео» у «?» и по ссылке; «Просмотры видео» у владельца; снятое с публикации пропадает', async ({
@@ -207,6 +248,12 @@ test.describe('Видео платформы (прототип v79)', () => {
         },
       });
       expect(shown.status(), await shown.text()).toBe(200);
+      const { version } = ((await shown.json()) as SavedVideo).video;
+      const guide = await admin.put(`/api/admin/videos/${created.id}/guide`, {
+        headers: { origin },
+        data: { version, chapters: GUIDE.chapters, cues: [] },
+      });
+      expect(guide.status(), await guide.text()).toBe(200);
 
       // Ждём своё видео, а не любое: на странице может быть видео прошлого теста из памяти сервера.
       const own = page.locator(`#lp-look [data-lp-vid="${created.id}"]`);
@@ -220,12 +267,147 @@ test.describe('Видео платформы (прототип v79)', () => {
       await own.click();
       const win = page.getByRole('dialog', { name: title });
       await expect(win).toContainText('Презентация');
+      await expect(win.getByRole('complementary', { name: 'Разделы видео' })).toContainText(
+        'Новый контрагент',
+      );
       await page.keyboard.press('Escape');
       await expect(win).toBeHidden();
       await expect(own).toBeVisible();
     } finally {
       await removeVideo(admin, origin, created.id);
       await admin.dispose();
+    }
+  });
+
+  test('(проверка прототипа v216) «Разделы и субтитры»: файл съёмочной группы в Админке; в окне видео нажатие на раздел переводит видео, раздел подсвечен, субтитры под картинкой', async ({
+    page,
+    baseURL,
+    isMobile,
+    playwright,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const admin = await playwright.request.newContext({ baseURL });
+    // Загрузка ролика, Админка, новая организация и окно видео — длиннее обычного теста.
+    test.slow();
+    const login = await platformAdmin(admin, origin);
+    await signIn(page.request, origin, login, ADMIN_PASSWORD);
+    const title = `Разделы видео ${uniqueLogin('e2e')}`;
+    const upload = await uploadClip(admin, origin);
+    const video = await createVideo(admin, origin, title, {
+      source: 'file',
+      yt: undefined,
+      ytDuration: undefined,
+      upload,
+    });
+    try {
+      // Админка: меню строки → «Разделы и субтитры» → файл .json.
+      await page.goto('/app/kbadm/video');
+      await search(page, isMobile, title);
+      const row = page.locator('[data-grid] [data-id]').filter({ hasText: title });
+      await expect(row).toHaveCount(1);
+      await row.locator('[data-row-menu]').click();
+      await page
+        .getByRole('menu', { name: 'Действия' })
+        .getByRole('menuitem', { name: 'Разделы и субтитры' })
+        .click();
+      const form = page.getByRole('dialog', { name: 'Разделы и субтитры' });
+      await expect(form).toContainText('Разделов пока нет');
+      await stillElement(form);
+      const file = (data: unknown) => ({
+        name: 'guide.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(data)),
+      });
+      const input = form.locator('input[type="file"]');
+      await input.setInputFiles(file({ ...GUIDE, chapters: [{ ...GUIDE.chapters[0], text: '' }] }));
+      await expect(form.getByLabel('Название раздела 1')).toHaveValue('Список контрагентов');
+      await form.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(form.getByRole('alert')).toBeVisible();
+      await expect(form.getByLabel('Пояснение раздела 1')).toBeFocused();
+      await input.setInputFiles(file(GUIDE));
+      await expect(form.getByLabel('Название раздела 3')).toHaveValue('Отчёты');
+      await form.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(form).toBeHidden();
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Разделы и субтитры сохранены' }),
+      ).toBeVisible();
+
+      // Сотрудник: окно видео с разделами рядом (на телефоне — под видео).
+      await page.goto('about:blank');
+      await newOrgOwner(page.request, origin);
+      await page.goto(`/app/kb/video?video=${video.id}`);
+      const win = page.getByRole('dialog', { name: title });
+      await expect(win).toContainText(GUIDE.desc);
+      await stillElement(win);
+      // Окно открывается с начала: описание на виду, а не под видео.
+      const scrolled = win.locator('[data-window-body]').evaluate((el) => el.scrollTop);
+      expect(await scrolled).toBe(0);
+      const chapter = (name: string) => win.locator('.vg-c').filter({ hasText: name });
+      await chapter('Новый контрагент').click();
+      await expect(chapter('Новый контрагент')).toHaveAttribute('aria-current', 'true');
+      await expect(win.getByText('Заполняем форму.')).toBeVisible();
+      await expect(win.getByText('Отчёты появились сами.')).toBeHidden();
+      await expect
+        .poll(() => win.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeGreaterThanOrEqual(19.9);
+      const line = win.locator('.vp-sub');
+      await expect(line).toHaveText('Нажимаем «Добавить»');
+      await win.getByRole('button', { name: 'Субтитры включены' }).click();
+      await expect(line).toBeHidden();
+      await win.getByRole('button', { name: 'Субтитры выключены' }).click();
+
+      // «Текст видео»: фраза — тоже ссылка на свою секунду.
+      await win.getByRole('group').getByRole('button', { name: 'Текст', exact: true }).click();
+      await chapter('Отчёты уже созданы').click();
+      await expect(chapter('Отчёты уже созданы')).toHaveAttribute('aria-current', 'true');
+      await expect(line).toHaveText('Отчёты уже созданы');
+
+      const box = async (selector: string) => (await win.locator(selector).boundingBox())!;
+      const [picture, list] = [await box('.vid-p'), await box('.vg')];
+      if (isMobile) expect(list.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
+      else expect(list.x).toBeGreaterThanOrEqual(picture.x + picture.width - 1);
+      await page.goto('about:blank');
+    } finally {
+      await removeVideo(admin, origin, video.id);
+      await admin.dispose();
+    }
+  });
+
+  test('(проверка прототипа v216) видео без описания не публикуется: «Опубликовать» открывает форму с ошибкой под «Описанием», с описанием — опубликовано', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    const title = `Без описания ${uniqueLogin('e2e')}`;
+    const res = await page.request.post('/api/admin/videos', {
+      headers: { origin },
+      data: { ...fields(title, { description: '' }), publish: false },
+    });
+    expect(res.status(), await res.text()).toBe(201);
+    const { id } = ((await res.json()) as SavedVideo).video;
+    try {
+      await page.goto('/app/kbadm/video');
+      await search(page, isMobile, title);
+      const row = page.locator('[data-grid] [data-id]').filter({ hasText: title });
+      await expect(row).toHaveCount(1);
+      await row.locator('[data-row-menu]').click();
+      await page
+        .getByRole('menu', { name: 'Действия' })
+        .getByRole('menuitem', { name: 'Опубликовать' })
+        .click();
+      const form = page.getByRole('dialog');
+      await expect(
+        form.getByText('Напишите, о чём видео: без описания его не опубликовать'),
+      ).toBeVisible();
+      await stillElement(form);
+      await form.getByLabel('Описание').fill('О чём это видео');
+      await form.getByRole('button', { name: 'Опубликовать' }).click();
+      await expect(form).toBeHidden();
+      await expect(row).toContainText('Опубликовано');
+    } finally {
+      await removeVideo(page.request, origin, id);
     }
   });
 });

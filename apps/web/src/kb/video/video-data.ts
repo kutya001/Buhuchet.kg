@@ -2,11 +2,11 @@
 
 import type { VideoSegment } from '@buhuchet/domain';
 import {
+  LandingVideoOpened,
   ListValues,
   VideoCatalog,
   VideoOpened,
   VideoOptions,
-  VideoPlay,
   VideoProgressSaved,
 } from '@buhuchet/shared';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
@@ -95,10 +95,10 @@ export const videoCoverUrl = (id: string) => `/api/kb/videos/${encodeURIComponen
 export const landingCoverUrl = (id: string) =>
   `/api/landing/videos/${encodeURIComponent(id)}/cover`;
 
-/** Чем играть видео лендинга (без входа). */
-export async function landingPlay(id: string): Promise<VideoPlay> {
+/** Чем играть видео лендинга, его разделы и субтитры (без входа). */
+export async function landingPlay(id: string): Promise<LandingVideoOpened> {
   return json(await api.api.landing.videos[':id'].play.$get({ param: { id } }), (v) =>
-    VideoPlay.parse(v),
+    LandingVideoOpened.parse(v),
   );
 }
 

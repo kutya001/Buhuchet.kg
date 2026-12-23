@@ -187,6 +187,7 @@ export * from './kb/articles';
 export * from './kb/shows';
 export * from './kb/admin';
 export * from './kb/video';
+export * from './kb/video-guide';
 export * from './news/news';
 export * from './news/modules';
 export * from './news/markdown';

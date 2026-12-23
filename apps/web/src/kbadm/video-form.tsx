@@ -261,11 +261,14 @@ interface CoverPick {
 export function VideoEditDialog({
   video,
   replace,
+  needDescription = false,
   open,
   onClose,
 }: {
   video: VideoAdminItem | null;
   replace: boolean;
+  /** Открыта из «Опубликовать» у видео без описания: сразу ошибка под «Описанием». */
+  needDescription?: boolean;
   open: boolean;
   onClose: () => void;
 }) {
@@ -293,7 +296,9 @@ export function VideoEditDialog({
   const [form, setForm] = useState<FormState>(() => stateOf(video, next));
   const [touchedOrd, setTouchedOrd] = useState(false);
   const shownForm = isNew && !touchedOrd ? { ...form, ord: String(next.ord) } : form;
-  const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
+  const [errors, setErrors] = useState<Partial<Record<Field, string>>>(
+    needDescription ? { description: msg(t, 'description_required') } : {},
+  );
   const [changed, setChanged] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -408,6 +413,7 @@ export function VideoEditDialog({
       hasFile: fileReady,
       module: form.module || null,
       description: form.description,
+      published: publish || base?.status === 'published',
     });
     const shown: Partial<Record<Field, string>> = Object.fromEntries(
       Object.entries(problems).map(([k, code]) => [k, msg(t, code)]),
@@ -829,7 +835,10 @@ export function VideoEditDialog({
                 rows={3}
                 maxLength={VIDEO_DESC_MAX}
                 value={form.description}
-                onChange={(e) => set('description', e.target.value)}
+                onChange={(e) => {
+                  set('description', e.target.value);
+                  setErrors((x) => ({ ...x, description: undefined }));
+                }}
                 className={inputClass({ multiline: true })}
               />
             )}

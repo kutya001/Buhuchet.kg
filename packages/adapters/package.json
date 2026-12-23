@@ -8,6 +8,7 @@
     "./config": "./src/config.ts",
     "./clock": "./src/clock.ts",
     "./storage": "./src/storage.ts",
+    "./stand-videos": "./src/stand-videos.ts",
     "./scheduler": "./src/scheduler.ts",
     "./telegram": "./src/telegram.ts",
     "./logger": "./src/logger.ts",

@@ -721,6 +721,12 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     N.length=0;N.push(...keep);N.splice(i<0?N.length:Math.min(i,N.length),0,...nw);
     Object.keys(db.newsRead||{}).forEach(u=>{if(Array.isArray(db.newsRead[u]))db.newsRead[u]=db.newsRead[u].filter(x=>!ids.includes(x))});
     ['bell'].forEach(k=>{if(Array.isArray(db[k]))db[k]=db[k].filter(x=>!(x&&x.ev==='news'&&x.open&&ids.includes(x.open.id)))})}}
+  // Версия 216, 23.12.2026: разделы с тайм-кодами и субтитры видео; «8 вопросов» опросника → «не больше 10». Правленное администратором не трогаем
+  if(!db.meta.vid216){db.meta.vid216=1;const R=db.ref,mine=x=>x._ub&&!['admin','system'].includes(x._ub);
+    (r.videos||[]).forEach(n=>{const v=(R.videos||[]).find(x=>x.id===n.id);if(v&&n.chapters&&!v.chapters&&!v.cues&&v._ua===n._ua){v.chapters=structuredClone(n.chapters);v.cues=structuredClone(n.cues)}});
+    ['a17','a21','a_kbadm','a_kb'].forEach(id=>{const n=(r.kbArticles||[]).find(x=>x.id===id),i=(R.kbArticles||[]).findIndex(x=>x.id===id);if(n&&i>=0&&!mine(R.kbArticles[i])&&R.kbArticles[i]._ua===n._ua)R.kbArticles[i]=structuredClone(n)});
+    const p=(R.kbSteps||[]).find(x=>x.id==='policy'),pn=(r.kbSteps||[]).find(x=>x.id==='policy');if(p&&pn&&/^Ответьте на 8 вопросов/.test(p.w||''))p.w=pn.w;
+    const h=(R.kbShows||[]).find(x=>x.id==='sh-policy'),hn=(r.kbShows||[]).find(x=>x.id==='sh-policy');if(h&&hn&&h.items&&h.items[0]&&/^8 вопросов/.test(h.items[0].x||''))h.items[0].x=hn.items[0].x}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);

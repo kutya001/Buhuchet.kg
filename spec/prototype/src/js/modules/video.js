@@ -40,7 +40,7 @@ function vidCover(v,o={}){const im=v.cover||v.frame||(v.src==='yt'&&v.yt&&!o.lan
   return `<span class="vcv ${o.cls||''}" style="--vh:${vidHue(v)}">${im?`<img src="${esc(im)}" alt="" loading="lazy" decoding="async">`:`<span class="vcv-g" aria-hidden="true"><span class="vcv-ic">${ic(m?m.icon:'film')}</span><span class="vcv-t">${esc(v.t)}</span></span>`}${o.nop?'':`<span class="vcv-p" aria-hidden="true">${ic('pl')}</span>`}${v.dur&&!o.nod?`<span class="vcv-d">${vidT(v.dur)}</span>`:''}${o.isNew?'<span class="vcv-n">Новое</span>':''}</span>`}
 // Полоса просмотра или «Просмотрено» — у видеоинструкций и у того, чьи просмотры учитываются
 function vidProg(v){if(isAdmin())return '';const r=vidRec(v.id);if(r&&r.done)return `<span class="vprog done">${ic('ok','sm')}Просмотрено</span>`;const p=vidPct(v,r);return p?`<span class="vprog"><span class="bar" aria-hidden="true"><i style="width:${p}%"></i></span><span>${p} %</span></span>`:''}
-function vidCardHtml(v){return `${vidCover(v,{isNew:vidNew(v)})}<span class="vcard-b"><b class="vcard-t">${esc(v.t)}</b><span class="vcard-m">${vidKindPill(v)}<span class="tag">${esc(vidModT(v))}</span></span>${v.kind==='instr'?vidProg(v):''}</span>`}
+function vidCardHtml(v){return `${vidCover(v,{isNew:vidNew(v)})}<span class="vcard-b"><b class="vcard-t">${esc(v.t)}</b><span class="vcard-m">${vidKindPill(v)}<span class="tag">${esc(vidModT(v))}</span>${vidCh(v).length?`<span class="tag">${vidCh(v).length} ${plural(vidCh(v).length,'раздел','раздела','разделов')}</span>`:''}</span>${v.kind==='instr'?vidProg(v):''}</span>`}
 const vidLink=v=>location.href.replace(/#.*$/,'')+'#video/'+v.id;
 const vidCopy=v=>copyText(vidLink(v),'Ссылка скопирована: она открывает видео в «Базе знаний»; без входа — сначала страница входа');
 // Ссылка YouTube: youtube.com/watch?v=…, youtu.be/…, youtube.com/shorts/…, youtube.com/embed/…
@@ -83,7 +83,7 @@ function vidPlayer(host,v,o={}){
       f.title=v.t;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';h.append(f);y.ifr=f;
       // Рукопожатие с плеером YouTube; нет ответа за 12 секунд (нет связи) — «Не удалось загрузить видео»
       const ping=()=>{try{f.contentWindow.postMessage(JSON.stringify({event:'listening',id:1,channel:'widget'}),W)}catch(z){}};f.onload=ping;clearInterval(y.hs);y.tries=0;y.hs=setInterval(()=>{if(y.ok){clearInterval(y.hs);return}if(++y.tries>48){clearInterval(y.hs);fail('net');return}ping()},250)};
-    ad={play(){cmd('playVideo')},pause(){cmd('pauseVideo')},time:()=>y.st===1?y.t+(performance.now()-y.at)/1000*y.r:y.t,playing:()=>y.st===1,rate:()=>y.r,seek(x){cmd('seekTo',[x,true])},setRate(r){cmd('setPlaybackRate',[r])},setVol(){},adv(){},stop(){clearInterval(y.hs);removeEventListener('message',y.msg);if(y.ifr){y.ifr.src='about:blank';y.ifr.remove()}y.ifr=null},y}}
+    ad={play(){cmd('playVideo')},pause(){cmd('pauseVideo')},time:()=>y.st===1?y.t+(performance.now()-y.at)/1000*y.r:y.t,playing:()=>y.st===1,rate:()=>y.r,seek(x){cmd('seekTo',[x,true]);y.t=x;y.at=performance.now()},setRate(r){cmd('setPlaybackRate',[r])},setVol(){},adv(){},stop(){clearInterval(y.hs);removeEventListener('message',y.msg);if(y.ifr){y.ifr.src='about:blank';y.ifr.remove()}y.ifr=null},y}}
   // Учёт: секунды, которые действительно проигрались при видимой вкладке; перемотка вперёд пропущенное не засчитывает
   const piece=keep=>{if(T.ps==null)return;const a=T.ps,b=Math.min(T.pt,dur()||T.pt);if(b-a>=.2&&ses){ses.p=segAdd(ses.p,a,b);if(rec){rec.segs=segAdd(rec.segs,a,b);done()}}if(keep)T.ps=T.pt;else T.ps=null};
   const done=()=>{if(!rec||rec.done||!dur())return;if(segLen(rec.segs)>=dur()*.9){rec.done=nowStamp();vidDone(v)}};
@@ -94,7 +94,7 @@ function vidPlayer(host,v,o={}){
     if(pl&&!T.started){T.started=true;if(o.track==='guest'){const g=VGUEST[v.id]=VGUEST[v.id]||{n:0,p:0};g.n++;dbSoon()}}
     if(T.ps!=null){const cont=t>=T.pt-.3&&t<=T.pt+dt*r+1.5;if(cont)T.pt=Math.max(T.pt,t);if(!cont||!pl){piece();if(pl){T.ps=t;T.pt=t}}}
     else if(pl){T.ps=T.lt!=null&&t>=T.lt&&t-T.lt<=dt*r+.6?T.lt:t;T.pt=t}
-    T.lt=t;
+    T.lt=t;if(o.onTick)o.onTick(t);
     // Прогресс сохраняется каждые 15 секунд просмотра, при паузе и при закрытии окна; набралось 90 % — «Просмотрено» сразу
     if(pl){T.acc+=dt;T.ui+=dt;if(T.acc>=15||(rec&&!rec.done&&dur()&&segLen(live())>=dur()*.9)){T.acc=0;T.ui=0;piece(true);save()}else if(T.ui>=1){T.ui=0;if(o.onInfo)o.onInfo(rec&&{segs:live(),done:rec.done})}}ui()};
   const tk=setInterval(track,250);
@@ -108,7 +108,7 @@ function vidPlayer(host,v,o={}){
   function fail(k){if(T.dead)return;T.fail=k;piece();ad.pause&&kind!=='yt'&&ad.pause();if(k==='yt'&&!v.ytBad){v.ytBad=true;dbSoon()}if(k==='yt'&&o.onYt)o.onYt(false);
     ov.hidden=false;ov.className='vp-ov err';ov.innerHTML=k==='yt'?`${ic('alert','lg')}<b>Видео недоступно на YouTube</b><span>Его удалили или закрыли на YouTube.</span>`:`${ic('alert','lg')}<b>Не удалось загрузить видео. Проверьте подключение и попробуйте ещё раз</b><button type="button" class="btn" data-vp-retry>${ic('refresh','sm')}Повторить</button>`;
     const rb=$('[data-vp-retry]',ov);if(rb)rb.onclick=()=>{ov.hidden=true;T.fail=null;if(kind==='yt')ad.y.load(ad.time());else if(kind==='file'){const e=$('.vp-v',host);e.src=VID_BLOB[v.id]||'';e.load();ad.play()}ui()};if(big)big.hidden=true}
-  const go=t0=>{ov.hidden=true;T.lt=t0||0;if(kind==='yt'){ad.y.load(t0);return}if(t0)ad.seek(t0);ad.play();ui()};
+  let begun=false;const go=t0=>{begun=true;ov.hidden=true;T.lt=t0||0;if(kind==='yt'){ad.y.load(t0);return}if(t0)ad.seek(t0);ad.play();ui()};
   // Видеоинструкцию, которую уже начинали, окно предлагает «Продолжить с 2:10» или «Сначала»
   const rp=o.start!=null?o.start:rec&&v.kind==='instr'&&rec.pos>5&&rec.pos<dur()-3?rec.pos:0;
   if(rp>0&&o.start==null){ov.hidden=false;ov.className='vp-ov ask';ov.innerHTML=`<b>Вы уже начинали это видео</b><span class="row" style="gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="btn cta" data-vp-cont>${ic('play','sm')}Продолжить с ${vidT(rp)}</button><button type="button" class="btn" data-vp-zero>${ic('refresh','sm')}Сначала</button></span>`;
@@ -123,7 +123,9 @@ function vidPlayer(host,v,o={}){
     const fsOn=()=>document.fullscreenElement===box||box.classList.contains('vp-fake');
     $('.vp-fs',host).onclick=()=>{if(fsOn()){if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});box.classList.remove('vp-fake')}else if(box.requestFullscreen)box.requestFullscreen().catch(()=>box.classList.add('vp-fake'));else box.classList.add('vp-fake');setTimeout(fsUi,60)};
     const fsUi=()=>{const on=fsOn();const b=$('.vp-fs',host);b.innerHTML=ic(on?'minimize':'maximize');b.setAttribute('aria-label',on?'Свернуть':'На весь экран');b.title=on?'Свернуть':'На весь экран'};document.addEventListener('fullscreenchange',fsUi)}
-  return {kind,rec,ses,
+  return {kind,rec,ses,time:()=>ad.time(),
+    // Переход на раздел или фразу: видео играет с этого места; пропущенное при переходе в просмотр не засчитывается
+    jump(t){if(T.fail==='yt'){toast('Видео недоступно на YouTube, перейти к этому месту нельзя','alert',true);return}t=Math.max(0,Math.min(Math.max(0,(dur()||t+1)-.2),t));T.ended=false;if(T.fail||!ov.hidden||(kind==='yt'&&!begun)){if(T.fail&&kind==='file')$('.vp-v',host).load();T.fail=null;go(t)}else{track();piece();ad.seek(t);T.lt=t;ad.play();ui()}if(o.onTick)o.onTick(t)},
     // Клавиши на ПК: пробел — пауза, ← → — на 5 секунд назад и вперёд
     key(e){if(kind==='yt'||T.fail||!ov.hidden)return false;if(e.key===' '||e.code==='Space'){$('.vp-pp',host).click();return true}if(e.key==='ArrowLeft'||e.key==='ArrowRight'){track();piece();const t=Math.max(0,Math.min(dur(),ad.time()+(e.key==='ArrowLeft'?-5:5)));ad.seek(t);T.ps=ad.playing()?t:null;T.pt=t;ui();return true}return false},
     pause(){if(ad.playing()){track();ad.pause();piece();save()}},
@@ -141,16 +143,16 @@ function vidOpen(id,o={}){const v=vidById(id);const guest=!!o.guest;
   if(!can_){if(v&&!v.del&&vidLive(v)&&!guest)return toast('Это видео вам недоступно: модуль выключен или нет прав','lock');
     return openModal({noMax:true,render:()=>({title:'Видео снято с публикации',body:`<div class="state" style="padding:18px 8px">${ic('film','lg')}<b>Видео снято с публикации</b><span>Это видео больше не показывается. Другие видео — во вкладке «Видео» Базы знаний.</span></div>`,foot:`${!guest&&S.loggedIn!==false?`<button class="btn ghost" id="vx-kb">${ic('film','sm')}Все видео</button>`:''}<div class="grow"></div><button class="btn cta" data-close>Закрыть</button>`,mount(el,m){const b=$('#vx-kb',el);if(b)b.onclick=()=>{m.close();go('kb','video')}}})})}
   MODALS.filter(m=>m.vid).forEach(m=>m.close());
-  const track=guest?'guest':isAdmin()?null:'user';let ctl=null;
+  const track=guest?'guest':isAdmin()?null:'user',gd=vidHasGuide(v);let ctl=null;
   const art=!guest&&v.art?kbArts().find(a=>a.id===v.art):null;const modOk=!guest&&v.kind==='instr'&&v.mod&&v.mod!==S.mod&&mods().some(m=>m.id===v.mod);
   const line=r=>{if(guest)return '';if(!track)return `<span class="muted">${ic('info','sm')} Просмотры администратора платформы в статистику не попадают</span>`;if(r&&r.done)return `<span class="vprog done">${ic('ok','sm')}Просмотрено</span>`;const p=vidPct(v,r);return `<span class="vprog"><span class="bar" aria-hidden="true"><i style="width:${p}%"></i></span><span>Вы посмотрели ${p} %</span></span>`};
   const m=openModal({size:'wide',sticky:true,noMax:true,swipeHead:true,render:()=>({title:esc(v.t),sub:`${VID_K[v.kind]}${v.mod?' · '+esc(vidModT(v)):''}${v.dur?' · '+vidT(v.dur):''}${v.status==='Черновик'?' · <span class="pill sm faint">Черновик</span>':v.off?' · <span class="pill sm red">Снято с публикации</span>':''}`,
-    body:`<div class="vid-w"><div class="vid-p"></div><div class="vid-i"><div class="vid-l">${line(vidRec(v.id))}</div>${v.desc?`<p class="vid-d">${esc(v.desc)}</p>`:''}</div></div>`,
+    body:`<div class="vid-w${gd?' vid-g':''}"><div class="vid-p"></div><div class="vid-i"><div class="row vid-r"><div class="vid-l">${line(vidRec(v.id))}</div>${vidCues(v).length?`<button type="button" class="btn sm vid-sub">${ic('chat','sm')}<span></span></button>`:''}</div>${v.desc?`<div class="vid-ab"><b>О чём видео</b><p class="vid-d">${esc(v.desc)}</p></div>`:''}</div>${gd?vidGuideHtml(v):''}</div>`,
     foot:`${art?`<button class="btn ghost" id="vd-art">${ic('book','sm')}Статья: ${esc(art.t.length>34?art.t.slice(0,32)+'…':art.t)}</button>`:''}${modOk?`<button class="btn ghost" id="vd-go">${ic('right','sm')}Перейти в модуль</button>`:''}<div class="grow"></div><button class="btn cta" data-close>Закрыть</button>`,
-    mount(el,mm){if(ctl)ctl.destroy();ctl=vidPlayer($('.vid-p',el),v,{track,onInfo:r=>{const l=$('.vid-l',el);if(l)l.innerHTML=line(r)}});mm.ctl=ctl;
+    mount(el,mm){if(ctl)ctl.destroy();let tick=null;ctl=vidPlayer($('.vid-p',el),v,{track,onTick:t=>{if(tick)tick(t)},onInfo:r=>{const l=$('.vid-l',el);if(l)l.innerHTML=line(r)}});mm.ctl=ctl;if(gd){tick=vidGuideBind(el,v,t=>ctl.jump(t));tick(ctl.time())}
       const a=$('#vd-art',el);if(a)a.onclick=()=>{mm.close();kbArtDlg(art)};const g=$('#vd-go',el);if(g)g.onclick=()=>{mm.close();MODALS.slice().forEach(x=>x.close());go(v.mod)}}}),
     onClose:()=>{if(ctl)ctl.destroy();document.removeEventListener('keydown',kd,true);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});if(S.mod==='kb'&&!guest&&!LAND.open)setTimeout(()=>{if(!MODALS.length)renderPage()},0);if(o.onClose)o.onClose()}});
-  m.vid=v.id;m.el.classList.add('vid-m');
+  m.vid=v.id;m.el.classList.add('vid-m');if(gd)m.el.classList.add('vid-mg');
   const kd=e=>{if(MODALS[MODALS.length-1]!==m||isMobile())return;const t=e.target;if(t&&t.closest&&t.closest('input:not([type=range]),select,textarea,[contenteditable]'))return;if(e.ctrlKey||e.metaKey||e.altKey)return;if(ctl&&ctl.key(e)){e.preventDefault();e.stopPropagation()}};
   document.addEventListener('keydown',kd,true);return m}
 // Ссылка #video/<код>: открывает вкладку «Видео» Базы знаний с окном видео; без входа — сначала страница входа
@@ -183,7 +185,7 @@ function renderKbVideo(body,fresh){const l=vidList();const tr=!isAdmin();
     {key:'seen',label:'Просмотр',type:'enum',w:150,hide:true,val:v=>tr?vidSt(v,vidRec(v.id)):'—'},
     {key:'ord',label:'Порядок',type:'int',w:100,hide:true,num:true,val:v=>v.ord||0},
     {key:'pub',label:'Опубликовано',type:'date',w:140,val:v=>vidPubAt(v).slice(0,10)}],
-    rows:vidList,title:'t',noun:['видео','видео','видео'],sort:{key:'ord',dir:1},ordered:true,searchText:v=>v.t+' '+(v.desc||''),cardHtml:vidCardHtml,
+    rows:vidList,title:'t',noun:['видео','видео','видео'],sort:{key:'ord',dir:1},ordered:true,searchText:v=>v.t+' '+(v.desc||'')+' '+vidCh(v).map(c=>c.title).join(' '),cardHtml:vidCardHtml,
     open:v=>vidOpen(v.id),actions:v=>[{label:'Смотреть',icon:'play',run:()=>vidOpen(v.id)},{label:'Скопировать ссылку',icon:'link',sub:'Ссылка открывает эту вкладку с окном видео',run:()=>vidCopy(v)}],
     preset:pf||S.preset,simulateLoad:fresh});
   const u=$('[data-plate="vk-un"]',body);if(u)u.onclick=()=>{VID.unseen=!VID.unseen;VID.pf=VID.unseen?{seen:{type:'enum',vals:['Не смотрел','Начал']}}:{};renderPage()}}

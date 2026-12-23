@@ -126,6 +126,6 @@
   "telegram-staff-bot.spec.ts": 280,
   "telegram-widget.spec.ts": 6,
   "telegram.spec.ts": 16,
-  "video.shared.spec.ts": 47,
+  "video.shared.spec.ts": 75,
   "windows.spec.ts": 75
 }

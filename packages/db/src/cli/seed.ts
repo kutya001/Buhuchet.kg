@@ -1,7 +1,8 @@
-import { loadDatabaseConfig } from '@buhuchet/adapters/config';
+import { loadDatabaseConfig, loadStandVideosUrl } from '@buhuchet/adapters/config';
 import { serializeError } from '@buhuchet/adapters/logger';
+import { readStandVideos } from '@buhuchet/adapters/stand-videos';
 import { createDb } from '../client';
-import { seedAll } from '../seed';
+import { seedAll, seedStandVideos } from '../seed';
 
 const args = new Set(process.argv.slice(2));
 const config = loadDatabaseConfig();
@@ -40,6 +41,10 @@ try {
         : null,
   });
   console.log(JSON.stringify(result, null, 2));
+  // Готовые ролики — только в «Migrate test» тестового стенда, когда их файлы уже перенесены (п. О-231).
+  const videosUrl = loadStandVideosUrl();
+  const videos = videosUrl ? await readStandVideos(videosUrl) : null;
+  if (videos?.ready) console.log('Ролики стенда:', await seedStandVideos(handle.db, videos.items));
 } catch (error) {
   // Текст ошибки запроса Drizzle содержит значения параметров (хеши паролей) — печатаем без них.
   console.error(`Наполнение не удалось:\n${JSON.stringify(serializeError(error), null, 2)}`);
