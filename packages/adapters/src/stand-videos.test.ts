@@ -34,7 +34,7 @@ const item: StandVideoItem = {
   cues: [],
 };
 const manifest: StandVideosManifest = { ready: false, items: [item] };
-const URL_ = 'https://github.com/a/b/releases/download/stand-videos';
+const URL_ = 'https://raw.githubusercontent.com/a/b/claude/stand-videos';
 
 /** Выпуск с файлами: что лежит по адресу; остальное — 404. */
 function release(files: Record<string, string | Uint8Array<ArrayBuffer>>) {
@@ -61,7 +61,7 @@ describe('готовые ролики тестового стенда (docs/devi
     expect(loadStandVideosUrl({ ...env, GITHUB_REPOSITORY: 'a/b/../c' })).toBeNull();
   });
 
-  it('выпуска нет — null; список читается по схеме', async () => {
+  it('ветки нет — null; список читается по схеме', async () => {
     expect(await readStandVideos(URL_, release({}).get)).toBeNull();
     const { get } = release({ 'manifest.json': JSON.stringify(manifest) });
     expect(await readStandVideos(URL_, get)).toEqual(manifest);

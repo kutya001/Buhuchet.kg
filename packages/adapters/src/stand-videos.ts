@@ -11,9 +11,9 @@ import { platformFileKey, type Storage } from './storage';
 
 /*
  * Готовые ролики для тестового стенда (решение заказчика 23.12.2026; docs/deviations.md п. О-231). Файлы
- * временно лежат приложениями предварительного выпуска в репозитории продукта, шаги «Migrate test»
- * переносят их в хранилище и записи видео, потом выпуск удаляется. На рабочем сайте и в остальных
- * запусках адреса нет (`loadStandVideosUrl`) — ничего не происходит; нет выпуска — тоже.
+ * временно лежат в отдельной ветке репозитория продукта, шаги «Migrate test» переносят их в хранилище
+ * и записи видео, потом ветка удаляется. На рабочем сайте и в остальных запусках адреса нет
+ * (`loadStandVideosUrl`) — ничего не происходит; нет ветки — тоже.
  */
 
 const FileName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/);
@@ -76,7 +76,7 @@ export const standVideoKeys = (item: StandVideoItem) => ({
   cover: platformFileKey('video-covers', `${item.id}-${item.coverSha256.slice(0, 12)}`),
 });
 
-/** Список роликов из выпуска; нет выпуска или списка — null. */
+/** Список роликов из ветки; нет ветки или списка — null. */
 export async function readStandVideos(
   url: string,
   get: Fetch = fetch,

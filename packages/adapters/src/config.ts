@@ -389,15 +389,15 @@ export function loadStorageConfig(env: Env = process.env): StorageConfig {
 }
 
 /**
- * Откуда брать готовые ролики стенда (docs/deviations.md п. О-231): приложения предварительного выпуска
- * `stand-videos` этого же репозитория. Адрес есть только в запуске GitHub «Migrate test» тестового
+ * Откуда брать готовые ролики стенда (docs/deviations.md п. О-231): временная ветка
+ * `claude/stand-videos` этого же репозитория. Адрес есть только в запуске GitHub «Migrate test» тестового
  * стенда (переменные GITHUB_* ставит сам GitHub) — на рабочем сайте, локально и в тестах его нет.
  */
 export function loadStandVideosUrl(env: Env = process.env): string | null {
   const repo = env.GITHUB_REPOSITORY ?? '';
   if (env.GITHUB_WORKFLOW !== 'Migrate test' || env.APP_ENV !== 'staging') return null;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return null;
-  return `https://github.com/${repo}/releases/download/stand-videos`;
+  return `https://raw.githubusercontent.com/${repo}/claude/stand-videos`;
 }
 
 /** Есть ли в окружении всё для хранилища — для необязательных интеграционных тестов. */
