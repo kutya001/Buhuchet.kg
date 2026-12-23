@@ -182,6 +182,7 @@ export const REQUEST_DICT_FORMS = [
   'cat',
   'reason',
   'dm',
+  'cal',
   'other',
 ] as const;
 export type RequestDictForm = (typeof REQUEST_DICT_FORMS)[number];
@@ -236,6 +237,8 @@ export const REQUEST_FORM_FIELDS: Readonly<Record<RequestDictForm, readonly Requ
   cat: [f('name', 'text', true)],
   reason: [f('name', 'text', true)],
   dm: [f('name', 'text', true), f('cols', 'area')],
+  // «Сообщить о неточности в календаре» (доработки 23.12.2026, П2): день, как сейчас, что неверно.
+  cal: [f('day', 'date', true), f('now'), f('name', 'text', true), f('law')],
   other: [f('dict', 'dictsel', true), f('name', 'text', true)],
 };
 
@@ -252,6 +255,7 @@ export const REQUEST_FORM_DICT: Readonly<Record<RequestDictForm, string>> = {
   cat: 'Категории задач',
   reason: 'Причины изменения срока',
   dm: 'Витрина данных',
+  cal: 'Производственный календарь',
   other: '',
 };
 
@@ -290,6 +294,7 @@ export function requestFormOf(dictTitle: string | null | undefined): RequestDict
   if (/^Органы|^Орган$/.test(t)) return 'organ';
   if (/Банк|БИК/i.test(t)) return 'bank';
   if (/Категори/.test(t)) return 'cat';
+  if (/алендар/.test(t)) return 'cal';
   if (/Причин/.test(t)) return 'reason';
   if (/Витрин/.test(t)) return 'dm';
   if (/Налог|ставк/i.test(t)) return 'tax';

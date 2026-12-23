@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from './__fixtures__/calendar.json';
 import {
-  calendarAddKind,
-  calendarAddProblems,
   calendarAdminYears,
   calendarCopyPlan,
   calendarEntryProblem,
@@ -28,6 +26,13 @@ const entries: CalendarEntry[] = [
   ...fixture.workingSaturdays.map((day) => ({ day, kind: calendarKindOf('', true), name: '' })),
 ];
 const calendar = productionCalendar(entries);
+// Переносов и рабочих суббот в приказах на 2026 и 2027 годы нет: их правила — на своих записях.
+const moved: CalendarEntry[] = [
+  ...entries,
+  { day: '2026-03-09', kind: 'transfer', name: 'Перенос: 8 марта' },
+  { day: '2026-03-14', kind: 'workday', name: '' },
+];
+const movedCalendar = productionCalendar(moved);
 
 describe('производственный календарь — как в прототипе', () => {
   it('рабочий день, срок после сдвига и название праздника совпадают с прототипом на каждом дне', () => {
@@ -44,13 +49,22 @@ describe('производственный календарь — как в пр
 
   it('срок на нерабочем дне сдвигается до рабочего по календарю, а не «суббота → понедельник»', () => {
     // 07.03.2026 суббота → 08.03 праздник → 09.03 перенос → 10.03.
-    expect(nextWorkingDay(calendar, '2026-03-07')).toBe('2026-03-10');
+    expect(nextWorkingDay(movedCalendar, '2026-03-07')).toBe('2026-03-10');
     // 20.03 Орозо айт (пятница), 21.03 Нооруз, 22.03 воскресенье → 23.03.
-    expect(nextWorkingDay(calendar, '2026-03-20')).toBe('2026-03-23');
+    expect(nextWorkingDay(movedCalendar, '2026-03-20')).toBe('2026-03-23');
     // Рабочая суббота — рабочий день, срок на неё не сдвигается.
-    expect(isWorkingDay(calendar, '2026-03-14')).toBe(true);
-    expect(nextWorkingDay(calendar, '2026-03-14')).toBe('2026-03-14');
-    expect(nextWorkingDay(calendar, '2026-03-21')).toBe('2026-03-23');
+    expect(isWorkingDay(movedCalendar, '2026-03-14')).toBe(true);
+    expect(nextWorkingDay(movedCalendar, '2026-03-14')).toBe('2026-03-14');
+    expect(nextWorkingDay(movedCalendar, '2026-03-21')).toBe('2026-03-23');
+  });
+
+  it('праздник «каждый год», отменённый на дату, — рабочий день только в этом году', () => {
+    const cancelled = productionCalendar([
+      ...entries,
+      { day: '2027-08-31', kind: 'holiday', name: '' },
+    ]);
+    expect(nextWorkingDay(cancelled, '2027-08-31')).toBe('2027-08-31');
+    expect(nextWorkingDay(cancelled, '2026-08-31')).toBe('2026-09-01');
   });
 
   it('праздник «каждый год» есть в любом году, праздник года — только в своём', () => {
@@ -62,7 +76,7 @@ describe('производственный календарь — как в пр
 
 describe('календарь года', () => {
   it('2026: праздники «каждый год» на 2026 год, праздники и переносы 2026 года, рабочая суббота', () => {
-    const days = calendarYear(entries, 2026);
+    const days = calendarYear(moved, 2026);
     // Календарь по Трудовому кодексу (прототип v213): 1–7 января и 1–9 мая нерабочие; 23 февраля,
     // 7 апреля, 7 и 8 ноября — рабочие дни.
     expect(days.map((d) => d.date)).toEqual([
@@ -137,9 +151,14 @@ describe('запись календаря', () => {
     expect(calendarEntryProblem({ day: '2026-03-13', kind: 'workday', name: '' })).toMatch(
       /не суббота/,
     );
-    expect(calendarEntryProblem({ day: '2026-03-20', kind: 'holiday', name: ' ' })).toMatch(
+    expect(calendarEntryProblem({ day: '03-20', kind: 'holiday', name: ' ' })).toMatch(
       /нет названия/,
     );
+    expect(calendarEntryProblem({ day: '2026-03-20', kind: 'transfer', name: '' })).toMatch(
+      /нет названия/,
+    );
+    // Праздник с датой и без названия — отмена праздника «каждый год» на эту дату.
+    expect(calendarEntryProblem({ day: '2026-03-21', kind: 'holiday', name: '' })).toBeNull();
     expect(
       calendarEntryProblem({ day: '2026-03-20', kind: 'other' as 'holiday', name: 'X' }),
     ).toMatch(/неизвестный вид/);
@@ -162,32 +181,14 @@ describe('Админка → «Календарь»', () => {
     expect(calendarAdminYears(today)).toEqual([2026, 2027]);
   });
 
-  it('вид нового дня: перенос — по названию «Перенос…», рабочая суббота — по типу', () => {
-    expect(calendarAddKind('off', 'Орозо айт')).toBe('holiday');
-    expect(calendarAddKind('off', ' Перенос: 8 марта')).toBe('transfer');
-    expect(calendarAddKind('workday', 'что угодно')).toBe('workday');
-  });
-
-  it('«Нерабочий день»: дата, год вкладки, суббота, повтор даты, название праздника', () => {
-    const problems = (date: string, type: 'off' | 'workday', name = 'Праздник') =>
-      calendarAddProblems({ date, type, name }, base, today).map((p) => p.code);
-    expect(problems('', 'off')).toEqual(['date_required']);
-    expect(problems('2026-02-30', 'off')).toEqual(['date_required']);
-    expect(problems('2025-12-31', 'off')).toEqual(['date_year']);
-    expect(problems('2028-01-03', 'off')).toEqual(['date_year']);
-    expect(problems('2027-03-15', 'workday')).toEqual(['not_saturday']);
-    expect(problems('2027-03-13', 'workday', '')).toEqual([]);
-    expect(problems('2027-01-01', 'off')).toEqual(['date_taken']);
-    expect(problems('2026-03-20', 'off')).toEqual(['date_taken']);
-    expect(problems('2027-01-04', 'off', ' ')).toEqual(['name_required']);
-    expect(problems('', 'off', '')).toEqual(['date_required', 'name_required']);
-  });
-
   it('копирование: только даты «только в этом году», на ту же дату следующего года, занятые — нет', () => {
     // Рабочая суббота 14.03.2026 не копируется: 14.03.2027 — воскресенье.
     expect(calendarCopyPlan(base, 2026)).toEqual([
       { from: '2026-03-20', to: '2027-03-20', kind: 'holiday', name: 'Орозо айт' },
     ]);
+    // Отменённый на дату праздник в списке дней не показан, но дата занята.
+    const cancelled: CalendarEntry[] = [...base, { day: '2027-03-20', kind: 'holiday', name: '' }];
+    expect(calendarCopyPlan(cancelled, 2026)).toEqual([]);
     // 29 февраля в невисокосный год не копируется.
     expect(calendarCopyPlan(base, 2028)).toEqual([]);
   });

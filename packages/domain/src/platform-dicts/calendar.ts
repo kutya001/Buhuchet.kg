@@ -8,6 +8,7 @@ import { addDays, isIsoDate, weekdayMondayFirst, type IsoDate } from '../common/
  *   только в этом году (плавающие Орозо айт и Курман айт);
  * - `transfer` — нерабочий день по переносу Кабинета министров (только в этом году);
  * - `workday` — перенесённая рабочая суббота (только в этом году).
+ * Праздник с датой и пустым названием отменяет праздник «каждый год» на эту дату (доработки 23.12.2026).
  */
 export const CALENDAR_DAY_KINDS = ['holiday', 'transfer', 'workday'] as const;
 export type CalendarDayKind = (typeof CALENDAR_DAY_KINDS)[number];
@@ -39,6 +40,10 @@ export function isCalendarDay(day: string): boolean {
 /** Запись повторяется каждый год. */
 export const isEveryYear = (day: string): boolean => MONTH_DAY.test(day);
 
+/** Запись «на эту дату праздника «каждый год» нет»: праздник с датой и без названия. */
+export const isCancelledHoliday = (entry: CalendarEntry): boolean =>
+  entry.kind === 'holiday' && !entry.name.trim() && !isEveryYear(entry.day);
+
 /**
  * Что не так с записью календаря (для наполнения и будущей загрузки из Excel): ключ, вид и название.
  * Каждый год повторяется только праздник; у рабочей субботы — суббота.
@@ -50,7 +55,8 @@ export function calendarEntryProblem(entry: CalendarEntry): string | null {
     return `${entry.day}: каждый год повторяется только праздник`;
   if (entry.kind === 'workday' && weekdayMondayFirst(entry.day) !== 5)
     return `${entry.day}: рабочая суббота — не суббота`;
-  if (entry.kind !== 'workday' && !entry.name.trim()) return `${entry.day}: нет названия`;
+  if (entry.kind !== 'workday' && !entry.name.trim() && !isCancelledHoliday(entry))
+    return `${entry.day}: нет названия`;
   return null;
 }
 
@@ -106,13 +112,18 @@ export function nextWorkingDay(calendar: ProductionCalendar, date: IsoDate): Iso
   return day;
 }
 
-/** Дни календаря года по дате: праздники «каждый год» на этот год и записи этого года. */
+/**
+ * Дни календаря года по дате: праздники «каждый год» на этот год и записи этого года. Праздник «каждый
+ * год» уступает записи на ту же дату; отменённый на дату — в список не попадает (прототип holidayRows).
+ */
 export function calendarYear(entries: readonly CalendarEntry[], year: number): CalendarDay[] {
   const y = String(year).padStart(4, '0');
+  const exact = new Set(entries.filter((e) => e.kind !== 'workday').map((e) => e.day));
   return entries
     .flatMap((e): CalendarDay[] => {
       const everyYear = isEveryYear(e.day);
       const date = everyYear ? `${y}-${e.day}` : e.day;
+      if (isCancelledHoliday(e) || (everyYear && exact.has(date))) return [];
       // 29 февраля «каждый год» в невисокосном году не наступает.
       if (!date.startsWith(`${y}-`) || !isIsoDate(date)) return [];
       return [{ date, kind: e.kind, name: e.name, everyYear }];
@@ -122,58 +133,10 @@ export function calendarYear(entries: readonly CalendarEntry[], year: number): C
 
 /* ───────────── Админка → «Справочники платформы» → «Календарь» (задача 2.36) ───────────── */
 
-/**
- * Тип в окне «Нерабочий день» (прототип holidayDlg): «Праздник или перенос» — нерабочий день только в этом
- * году (перенос — если название начинается с «Перенос»), «Рабочая суббота» — рабочий день.
- */
-export const CALENDAR_ADD_TYPES = ['off', 'workday'] as const;
-export type CalendarAddType = (typeof CALENDAR_ADD_TYPES)[number];
-
-/** Вид дня, который добавляет окно «Нерабочий день». */
-export function calendarAddKind(type: CalendarAddType, name: string): CalendarDayKind {
-  return calendarKindOf(name.trim(), type === 'workday');
-}
-
 /** Годы вкладки «Календарь»: текущий по Бишкеку и следующий (прототип: holidayRows(y) и holidayRows(y + 1)). */
 export function calendarAdminYears(today: IsoDate): readonly [number, number] {
   const year = Number(today.slice(0, 4));
   return [year, year + 1];
-}
-
-export interface CalendarAddInput {
-  date: string;
-  type: CalendarAddType;
-  name: string;
-}
-
-export type CalendarAddProblem =
-  | { field: 'date'; code: 'date_required' | 'date_year' | 'not_saturday' | 'date_taken' }
-  | { field: 'name'; code: 'name_required' };
-
-// ОТКЛОНЕНИЕ: docs/deviations.md#Д-5
-/**
- * Что не так с новым днём календаря: дата обязательна и — в годах вкладки (иначе её не будет видно в
- * списке); рабочая суббота — суббота; у праздника — название (прототип «Введите название праздника»);
- * дата, которая уже есть в календаре этого года (в том числе праздник «каждый год»), — повтор.
- */
-export function calendarAddProblems(
-  input: CalendarAddInput,
-  entries: readonly CalendarEntry[],
-  today: IsoDate,
-): CalendarAddProblem[] {
-  const problems: CalendarAddProblem[] = [];
-  const date = input.date.trim();
-  if (!isIsoDate(date)) problems.push({ field: 'date', code: 'date_required' });
-  else if (!calendarAdminYears(today).includes(Number(date.slice(0, 4)))) {
-    problems.push({ field: 'date', code: 'date_year' });
-  } else if (input.type === 'workday' && weekdayMondayFirst(date) !== 5) {
-    problems.push({ field: 'date', code: 'not_saturday' });
-  } else if (calendarYear(entries, Number(date.slice(0, 4))).some((d) => d.date === date)) {
-    problems.push({ field: 'date', code: 'date_taken' });
-  }
-  if (input.type === 'off' && !input.name.trim())
-    problems.push({ field: 'name', code: 'name_required' });
-  return problems;
 }
 
 /** День, который «Календарь на следующий год копированием» перенесёт на год вперёд. */
@@ -197,7 +160,10 @@ export function calendarCopyPlan(
   entries: readonly CalendarEntry[],
   year: number,
 ): CalendarCopyItem[] {
-  const taken = new Set(calendarYear(entries, year + 1).map((d) => d.date));
+  const taken = new Set([
+    ...calendarYear(entries, year + 1).map((d) => d.date),
+    ...entries.map((e) => e.day),
+  ]);
   return calendarYear(entries, year)
     .filter((d) => !d.everyYear)
     .map((d) => ({ from: d.date, to: `${year + 1}${d.date.slice(4)}`, kind: d.kind, name: d.name }))
