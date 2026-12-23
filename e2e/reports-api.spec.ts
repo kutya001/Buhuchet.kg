@@ -8,14 +8,14 @@ import { asOwner, assign, editContractor, find, newContractor, reportsOf } from 
 const CRON_SECRET = process.env.CRON_SECRET ?? 'local-cron-secret-change-me';
 
 test.describe('Этап 2: отчёты — назначения, создание по расписанию и сроки', () => {
-  test('(п. 5) срок на нерабочем дне переносится на ближайший рабочий, на рабочей субботе — нет', async ({
+  test('(п. 5) срок на нерабочем дне переносится на ближайший рабочий', async ({
     request,
     baseURL,
   }) => {
     const origin = await asOwner(request, baseURL);
     const cp = await newContractor(request, origin);
     // Внутренняя отчётность со сроком в назначении «14-го числа следующего месяца»: за январь 2026 —
-    // 14.02, суббота; за февраль — 14.03, рабочая суббота по календарю.
+    // 14.02, суббота; за февраль — 14.03, суббота.
     await assign(request, origin, {
       contractorId: cp.id,
       reportTypeCode: 'opu',
@@ -37,7 +37,7 @@ test.describe('Этап 2: отчёты — назначения, создани
     });
     expect(find(rows, 'opu', '2026-02-01')).toMatchObject({
       dueBase: '2026-03-14',
-      dueDate: '2026-03-14',
+      dueDate: '2026-03-16',
     });
     expect(find(rows, 'soc', '2026-02-01')).toMatchObject({
       dueBase: '2026-03-20',

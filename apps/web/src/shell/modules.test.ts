@@ -186,11 +186,15 @@ describe('вкладки и «+ Добавить» по правам и учёт
     // «БИК банков» (доработки 19.12.2026, П5; прототип pdAdd `bik`): «БИК» и Excel.
     expect(ids(addActions('pdicts', access, 'bik'))).toEqual(['bik', 'io_export', 'io_import']);
     expect(addActions('pdicts', access, 'types').find((a) => a.id === 'io_export')?.sep).toBe(true);
-    // «ГКЭД»: «Код ГКЭД» и Excel; календарь — Excel рядом с «Нерабочий день» (задачи 2.37 и 2.38).
+    // «ГКЭД»: «Код ГКЭД» и Excel; календарь — файл года, особый день, копирование и Excel.
     expect(ids(addActions('pdicts', access, 'gked'))).toEqual(['gked', 'io_export', 'io_import']);
-    expect(ids(addActions('pdicts', access, 'calendar'))).toEqual(
-      expect.arrayContaining(['io_export', 'io_import']),
-    );
+    expect(ids(addActions('pdicts', access, 'calendar'))).toEqual([
+      'calendar_file',
+      'calendar_day',
+      'calendar_copy',
+      'io_export',
+      'io_import',
+    ]);
     expect(addActions('pdicts', access, 'requests')).toEqual([]);
     expect(addActions('pdicts', access)).toEqual([]);
   });
