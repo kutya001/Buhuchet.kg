@@ -1,7 +1,19 @@
 'use client';
 
-import { isMenuModuleId, KB_MODULE_TITLES, videoTime, type VideoSegment } from '@buhuchet/domain';
-import type { LandingVideo, VideoItem, VideoPlay, VideoView } from '@buhuchet/shared';
+import {
+  isMenuModuleId,
+  KB_MODULE_TITLES,
+  videoTime,
+  type VideoGuide,
+  type VideoSegment,
+} from '@buhuchet/domain';
+import type {
+  LandingVideo,
+  LandingVideoOpened,
+  VideoItem,
+  VideoPlay,
+  VideoView,
+} from '@buhuchet/shared';
 import {
   buttonClass,
   EmptyState,
@@ -23,6 +35,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { ApiFailure } from '../../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../../dialog-slot';
@@ -39,6 +52,7 @@ import {
   saveVideoProgress,
   sendVideoMeta,
 } from './video-data';
+import { GuideLayout, hasGuide, SubtitlesButton, useGuide, VideoAbout } from './video-guide';
 import { VideoProgress } from './video-parts';
 
 /*
@@ -107,6 +121,10 @@ export function PlayerHost({
   onStart,
   onGuestEnd,
   onDuration,
+  guide,
+  subtitles = true,
+  control: controlRef,
+  onTick,
 }: {
   video: WindowVideo;
   play: VideoPlay;
@@ -120,17 +138,24 @@ export function PlayerHost({
   onStart?: () => void;
   onGuestEnd?: (pct: number) => void;
   onDuration?: (seconds: number) => void;
+  /** Разделы (черты на шкале) и субтитры. */
+  guide?: VideoGuide;
+  subtitles?: boolean;
+  /** Управление плеером снаружи: время и переход к разделу. */
+  control?: RefObject<PlayerControl | null>;
+  onTick?: (t: number) => void;
 }) {
   const t = useT();
   const phone = useMediaQuery(PHONE_QUERY);
   const host = useRef<HTMLDivElement>(null);
   const ctl = useRef<PlayerControl | null>(null);
   // Обработчики — последние, плеер создаётся один раз на окно.
-  const handlers = useRef({ onSave, onInfo, onStart, onGuestEnd, onDuration });
+  const handlers = useRef({ onSave, onInfo, onStart, onGuestEnd, onDuration, onTick });
   useEffect(() => {
-    handlers.current = { onSave, onInfo, onStart, onGuestEnd, onDuration };
+    handlers.current = { onSave, onInfo, onStart, onGuestEnd, onDuration, onTick };
   });
   const ytReported = useRef(false);
+  useEffect(() => ctl.current?.setSubtitles(subtitles), [subtitles]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -143,6 +168,10 @@ export function PlayerHost({
       initial: view ? { segs: view.segs, pos: view.pos, done: !!view.doneAt } : undefined,
       phone,
       auto,
+      marks: guide?.chapters.map((c) => c.start),
+      cues: guide?.cues,
+      subtitles,
+      onTick: (s) => handlers.current.onTick?.(s),
       onSave: (segs, pos, final) => handlers.current.onSave?.(segs, pos, final),
       onInfo: (segs, done) => handlers.current.onInfo?.(segs, done),
       onStart: () => handlers.current.onStart?.(),
@@ -161,6 +190,7 @@ export function PlayerHost({
           },
     });
     ctl.current = control;
+    if (controlRef) controlRef.current = control;
     // Клавиши на ПК: пробел — пауза, ← → — на 5 секунд, пока фокус в этом окне и не в поле ввода.
     const onKey = (e: KeyboardEvent) => {
       if (phone || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -178,6 +208,7 @@ export function PlayerHost({
       document.removeEventListener('keydown', onKey, true);
       control.destroy();
       ctl.current = null;
+      if (controlRef) controlRef.current = null;
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     };
     // Плеер — один на окно: окно с другим видео — новый ключ компонента.
@@ -213,6 +244,7 @@ function subLine(t: Translate, v: VideoItem): ReactNode {
 interface OpenedSlot {
   video: VideoItem;
   play: VideoPlay;
+  guide: VideoGuide;
   session: string | null;
 }
 
@@ -237,7 +269,8 @@ function UserVideoWindow({
   const t = useT();
   const toast = useToast();
   const client = useQueryClient();
-  const { video: v, play, session } = data;
+  const { video: v, play, session, guide } = data;
+  const view = useGuide(guide);
   const tracked = session !== null;
   const [line, setLine] = useState<{ segs: readonly VideoSegment[]; done: boolean }>({
     segs: v.view?.segs ?? [],
@@ -310,8 +343,9 @@ function UserVideoWindow({
         </VideoFooter>
       }
     >
-      <div className="vid-w vid-m">
+      <GuideLayout guide={guide} view={view}>
         <PlayerHost
+          {...view.player}
           video={v}
           play={play}
           track={tracked ? 'user' : null}
@@ -320,19 +354,24 @@ function UserVideoWindow({
           onInfo={(segs, done) => setLine({ segs, done })}
         />
         <div className="vid-i">
-          <div className="vid-l">
-            {tracked ? (
-              <VideoProgress duration={v.duration} segs={line.segs} done={line.done} you />
-            ) : (
-              <span className="inline-flex items-center gap-1.5 text-muted">
-                <Icon name="info" size="sm" />
-                {t('video.admin_note')}
-              </span>
-            )}
+          <div className="vid-r">
+            <div className="vid-l">
+              {tracked ? (
+                <VideoProgress duration={v.duration} segs={line.segs} done={line.done} you />
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-muted">
+                  <Icon name="info" size="sm" />
+                  {t('video.admin_note')}
+                </span>
+              )}
+            </div>
+            {guide.cues.length ? (
+              <SubtitlesButton on={view.subtitles} onToggle={view.toggleSubtitles} />
+            ) : null}
           </div>
-          {v.description ? <p className="vid-d">{v.description}</p> : null}
+          <VideoAbout text={v.description} />
         </div>
-      </div>
+      </GuideLayout>
     </Modal>
   );
 }
@@ -483,7 +522,7 @@ export function useGuestVideo(videos: readonly LandingVideo[]): {
 } {
   const t = useT();
   const toast = useToast();
-  const [slot, setSlot] = useState<DialogSlot<{ video: LandingVideo; play: VideoPlay }> | null>(
+  const [slot, setSlot] = useState<DialogSlot<{ video: LandingVideo } & LandingVideoOpened> | null>(
     null,
   );
   const [gone, setGone] = useState<DialogSlot<true> | null>(null);
@@ -492,7 +531,7 @@ export function useGuestVideo(videos: readonly LandingVideo[]): {
       const video = videos.find((x) => x.id === id);
       if (!video) return;
       void landingPlay(id)
-        .then((play) => setSlot(openSlot({ video, play })))
+        .then((opened) => setSlot(openSlot({ video, ...opened })))
         .catch((err: unknown) => {
           // Видео сняли, пока страница была открыта, — окно «Видео снято с публикации» (прототип `vidOpen`).
           if (err instanceof ApiFailure && err.status === 404) setGone(openSlot(true as const));
@@ -524,11 +563,12 @@ function GuestWindow({
   slot,
   onClose,
 }: {
-  slot: DialogSlot<{ video: LandingVideo; play: VideoPlay }>;
+  slot: DialogSlot<{ video: LandingVideo } & LandingVideoOpened>;
   onClose: () => void;
 }) {
   const t = useT();
-  const v = slot.data.video;
+  const { video: v, guide } = slot.data;
+  const view = useGuide(guide);
   return (
     <Modal
       open={slot.open}
@@ -542,8 +582,9 @@ function GuestWindow({
       sub={`${t(`video.kind.${v.kind}`)}${v.module && isMenuModuleId(v.module) ? ` · ${t(KB_MODULE_TITLES[v.module])}` : ''}${v.duration ? ` · ${videoTime(v.duration)}` : ''}`}
       footer={<VideoFooter />}
     >
-      <div className="vid-w vid-m">
+      <GuideLayout guide={guide} view={view}>
         <PlayerHost
+          {...view.player}
           video={v}
           play={slot.data.play}
           track="guest"
@@ -551,12 +592,18 @@ function GuestWindow({
           onStart={() => landingStart(v.id)}
           onGuestEnd={(pct) => landingWatched(v.id, pct)}
         />
-        {v.description ? (
+        {v.description || hasGuide(guide) ? (
           <div className="vid-i">
-            <p className="vid-d">{v.description}</p>
+            {guide.cues.length ? (
+              <div className="vid-r">
+                <div className="vid-l" />
+                <SubtitlesButton on={view.subtitles} onToggle={view.toggleSubtitles} />
+              </div>
+            ) : null}
+            <VideoAbout text={v.description} />
           </div>
         ) : null}
-      </div>
+      </GuideLayout>
     </Modal>
   );
 }

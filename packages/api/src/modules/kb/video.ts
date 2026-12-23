@@ -11,6 +11,7 @@ import {
   setVideoDuration,
   setVideoYtBad,
   videoModuleTitle,
+  videoGuide,
   videoRecord,
   videoRecords,
   videoViewBody,
@@ -119,6 +120,7 @@ export function videoItem(row: LearnerVideoRow): VideoItem {
     article: v.article,
     ord: v.ord,
     description: v.description,
+    chapters: v.chapterTitles.length,
     cover: v.coverKey !== null,
     status: v.status as VideoItem['status'],
     off: v.off,
@@ -382,6 +384,7 @@ export function kbVideoOpenHandler(deps: ApiDeps): RouteHandler<typeof kbVideoOp
           tracked,
         }),
         play,
+        guide: await videoGuide(tx, v.id),
         session: opened?.sessionId ?? null,
       };
     });

@@ -559,8 +559,8 @@ describe.skipIf(!databaseAvailable())('Видео платформы: API', () =
     expect(dicts.videos.find((v) => v.id === pres.id)).not.toHaveProperty('fileKey');
 
     expect(await ok(await guest('GET', `/api/landing/videos/${pres.id}/play`))).toEqual({
-      kind: 'yt',
-      ytId: 'dQw4w9WgXcQ',
+      play: { kind: 'yt', ytId: 'dQw4w9WgXcQ' },
+      guide: { chapters: [], cues: [] },
     });
     expect((await guest('GET', `/api/landing/videos/${hidden.id}/play`)).status).toBe(404);
     expect((await guest('POST', `/api/landing/videos/${hidden.id}/start`)).status).toBe(404);
@@ -575,5 +575,131 @@ describe.skipIf(!databaseAvailable())('Видео платформы: API', () =
 
     const all = VideoViewList.parse(await ok(await call('GET', '/api/admin/video-views', admin)));
     expect(all.guests?.find((g) => g.videoId === pres.id)).toMatchObject({ starts: 1, avgPct: 40 });
+  });
+
+  describe('разделы и субтитры (решение заказчика 23.12.2026, прототип v216)', () => {
+    const chapters = [
+      { start: 0, title: 'Вход', text: 'Открываем платформу.', steps: ['Логин', 'Пароль'] },
+      { start: 40.5, title: 'Отчёты', text: 'Смотрим сроки.', steps: [] },
+    ];
+    const cues = [
+      { start: 0, end: 3.5, text: 'Здравствуйте' },
+      { start: 41, end: 44, text: 'Это отчёты' },
+    ];
+    const guide = (cookie: string | undefined, id: string, body: unknown) =>
+      call('PUT', `/api/admin/videos/${id}/guide`, cookie, body);
+
+    it('сохраняет только администратор платформы; их видно в окне, в списке — число; в истории — запись', async () => {
+      const v = await create({ title: 'С разделами' });
+      const body = { version: v.version, chapters, cues, description: 'Описание из файла' };
+      expect((await guide(undefined, v.id, body)).status).toBe(401);
+      for (const cookie of [owner, acc]) {
+        expect((await guide(cookie, v.id, body)).status).toBe(403);
+      }
+      const saved = VideoAdminSaved.parse(await ok(await guide(admin, v.id, body))).video;
+      expect(saved).toMatchObject({
+        chapters: 2,
+        cues: 2,
+        guideCheck: false,
+        description: 'Описание из файла',
+        version: v.version + 1,
+      });
+      const opened = await open(owner, v.id);
+      expect(opened.guide).toEqual({ chapters, cues });
+      expect(opened.video.chapters).toBe(2);
+      expect((await catalog(owner)).items.find((x) => x.id === v.id)?.chapters).toBe(2);
+      const card = VideoAdminCard.parse(
+        await ok(await call('GET', `/api/admin/videos/${v.id}`, admin)),
+      );
+      expect(card.guide).toEqual({ chapters, cues });
+      expect(card.history.map((h) => h.kind)).toContain('guide');
+      // Во вкладке «Видео» поиск находит видео и по названию раздела.
+      const found = VideoList.parse(
+        await ok(await call('GET', `/api/kb/videos?q=${encodeURIComponent('Отчёты')}`, owner)),
+      );
+      expect(found.items.map((x) => x.id)).toContain(v.id);
+
+      // Прежняя версия — «запись изменена»; пустые списки — разделы и субтитры убраны.
+      const stale = await guide(admin, v.id, body);
+      expect(stale.status).toBe(409);
+      expect(await errorOf(stale)).toBe('record_changed');
+      const cleared = VideoAdminSaved.parse(
+        await ok(await guide(admin, v.id, { version: saved.version, chapters: [], cues: [] })),
+      ).video;
+      expect(cleared).toMatchObject({ chapters: 0, cues: 0, description: 'Описание из файла' });
+      expect((await guide(admin, 'v000000000000', body)).status).toBe(404);
+    });
+
+    it('неверное время и пустое пояснение не принимаются', async () => {
+      const v = await create({ title: 'Проверка времени' });
+      const [first, second] = chapters;
+      for (const bad of [
+        { chapters: [{ ...first, start: 5 }], cues: [] },
+        { chapters: [first, { ...second, start: 0 }], cues: [] },
+        { chapters: [first, { ...second, start: 100 }], cues: [] },
+        { chapters: [{ ...first, text: ' ' }], cues: [] },
+        { chapters: [], cues: [{ start: 5, end: 5, text: 'х' }] },
+        { chapters: [], cues: [cues[1], cues[0]] },
+        { chapters: [], cues: [{ start: 100, end: 101, text: 'х' }] },
+        { chapters: Array.from({ length: 61 }, (_, i) => ({ ...first, start: i })), cues: [] },
+      ]) {
+        const res = await guide(admin, v.id, { version: v.version, ...bad });
+        expect(res.status, JSON.stringify(bad).slice(0, 80)).toBe(400);
+      }
+      expect((await open(owner, v.id)).guide).toEqual({ chapters: [], cues: [] });
+    });
+
+    it('видео заменили — разделы остаются с пометкой «Проверьте время», сохранение её снимает', async () => {
+      const v = await create({ title: 'Замена' });
+      const saved = VideoAdminSaved.parse(
+        await ok(await guide(admin, v.id, { version: v.version, chapters, cues })),
+      ).video;
+      const replaced = await update(saved, { yt: 'https://youtu.be/aaaaaaaaaaa' });
+      expect(replaced).toMatchObject({ guideCheck: true, chapters: 2 });
+      const again = VideoAdminSaved.parse(
+        await ok(await guide(admin, v.id, { version: replaced.version, chapters, cues })),
+      ).video;
+      expect(again.guideCheck).toBe(false);
+    });
+
+    it('без описания видео не публикуется и не возвращается; черновик сохраняется', async () => {
+      const res = await call('POST', '/api/admin/videos', admin, {
+        ...fields({ description: ' ' }),
+        publish: true,
+      });
+      expect(res.status).toBe(400);
+      const error = ApiError.parse(await res.json()).error;
+      expect(error).toMatchObject({
+        code: 'description_required',
+        details: { field: 'description' },
+      });
+      const draft = await create({ title: 'Черновик без описания', description: '' }, false);
+      const publish = await call('POST', `/api/admin/videos/${draft.id}/publish`, admin, {
+        version: draft.version,
+      });
+      expect(publish.status).toBe(400);
+      expect(await errorOf(publish)).toBe('description_required');
+      const live = await create({ title: 'Опубликовано' });
+      const wiped = await call('PUT', `/api/admin/videos/${live.id}`, admin, {
+        ...fields({ title: 'Опубликовано', description: '', cover: 'keep' }),
+        version: live.version,
+      });
+      expect(wiped.status).toBe(400);
+    });
+
+    it('гость лендинга получает разделы видео «На лендинге», остальных видео — нет', async () => {
+      const v = await create({ title: 'Лендинг с разделами', kind: 'pres', module: null });
+      const saved = VideoAdminSaved.parse(
+        await ok(await guide(admin, v.id, { version: v.version, chapters, cues })),
+      ).video;
+      expect((await guest('GET', `/api/landing/videos/${v.id}/play`)).status).toBe(404);
+      await update(saved, { landing: true, landingOrd: 2 });
+      expect(await ok(await guest('GET', `/api/landing/videos/${v.id}/play`))).toMatchObject({
+        guide: { chapters, cues },
+      });
+      // В списке лендинга самих субтитров нет — только в окне видео.
+      const dicts = await readLandingDicts(f.t.app.db);
+      expect(dicts.videos.find((x) => x.id === v.id)).not.toHaveProperty('cues');
+    });
   });
 });

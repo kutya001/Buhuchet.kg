@@ -122,8 +122,18 @@ const contactIds = (prefix: 'lf' | 'lr'): Record<ContactField | 'website', strin
 /** Что ответил сервер на заявку: ссылка на бота, «уже подключён» или бота нет (поток Т). */
 type LeadSentTg = LeadSubmitted['tg'];
 
+/** Что из короткой заявки переходит в «Зарегистрироваться»: имя, телефон, число клиентов. */
+export interface LeadFill {
+  name: string;
+  /** Номер «+996…» — как его приняла заявка. */
+  phone: string;
+  size: string;
+}
+
 /** Отправленная заявка — экран «Спасибо!». */
 export interface LeadSent {
+  /** Короткая заявка — для «Зарегистрироваться» (прототип v216 `landRegFill`). */
+  fill?: LeadFill;
   /** Имя и номер по маске: второму шагу — «Заявка: имя, телефон». */
   name: string;
   phone: string;
@@ -492,7 +502,12 @@ const pickErrors = <F extends string>(
 /* ————— Имя, телефон, сколько клиентов, согласие ————— */
 
 /** Поля о человеке; `full` — у «Зарегистрироваться» ещё «Ник в Telegram» и «Комментарий». */
-function useLeadContact(codes: readonly PhoneInputCode[], full: boolean, onConsent: () => void) {
+function useLeadContact(
+  codes: readonly PhoneInputCode[],
+  full: boolean,
+  onConsent: () => void,
+  fill: LeadFill | null = null,
+) {
   const t = useT();
   const ids = contactIds(full ? 'lr' : 'lf');
   const [values, setValues] = useState({
@@ -507,6 +522,17 @@ function useLeadContact(codes: readonly PhoneInputCode[], full: boolean, onConse
   const [phone, setPhone] = useState<PhoneInputValue>(() => splitPhone(null, codes));
   const [errors, setErrors] = useState<Errors<ContactField>>({});
   const sizes = leadSizeOptions(t('land.f.size.opts'));
+  // Короткая заявка уже отправлена — пустые поля заполняются из неё; введённое человеком не меняется.
+  const [filled, setFilled] = useState<LeadFill | null>(null);
+  if (fill && fill !== filled) {
+    setFilled(fill);
+    setValues((v) => ({
+      ...v,
+      name: v.name || fill.name,
+      size: v.size || (fill.size && sizes.includes(fill.size) ? fill.size : ''),
+    }));
+    if (!phone.local && fill.phone) setPhone(splitPhone(fill.phone, codes));
+  }
   const joined = joinPhone(phone.cc, phone.local, codes);
   const phoneError = t('land.e.phone', { цифр: joined.need });
 
@@ -780,7 +806,14 @@ export function LeadShortForm({ codes, onSent, onConsent }: FormProps) {
     const res = await callApi(() => api.api.leads.$post({ json: data }));
     if (!res.ok) return sendFailure(res.error, t, contact.reject);
     const { tg, docs } = LeadSubmitted.parse(res.data);
-    onSent({ name: data.name, phone: phoneText, tg, docsKey: docs?.key ?? null, withDocs: false });
+    onSent({
+      name: data.name,
+      phone: phoneText,
+      tg,
+      docsKey: docs?.key ?? null,
+      withDocs: false,
+      fill: { name: data.name, phone: data.phone, size: data.size },
+    });
     return null;
   });
   return (
@@ -845,10 +878,15 @@ export function LeadDocsForm({
 }
 
 /** «Зарегистрироваться»: документы, данные фирмы и контакты одной формой. */
-export function LeadRegisterForm({ codes, onSent, onConsent }: FormProps) {
+export function LeadRegisterForm({
+  codes,
+  onSent,
+  onConsent,
+  fill,
+}: FormProps & { fill: LeadFill | null }) {
   const t = useT();
   const docs = useLeadDocs();
-  const contact = useLeadContact(codes, true, onConsent);
+  const contact = useLeadContact(codes, true, onConsent, fill);
   const send = useSend(async () => {
     const firm = docs.check();
     const person = contact.check();

@@ -12,9 +12,11 @@ import {
   listAdminVideosPage,
   listAdminVideosValues,
   saveVideo,
+  saveVideoGuide,
   setVideoState,
   takeRateLimit,
   videoGuests,
+  videoGuide,
   videoHistory,
   videoModuleTitle,
   videoRecord,
@@ -39,7 +41,9 @@ import {
   VIDEO_MESSAGES,
   VIDEO_PART_BYTES,
   VIDEO_PART_LINK_SECONDS,
+  videoChapterProblem,
   videoContentType,
+  videoCueProblem,
   videoFormProblems,
   videoLive,
   videoModuleOrder,
@@ -61,6 +65,7 @@ import {
   VideoAdminVersion,
   VideoAdminVersionQuery,
   VideoCoverUploaded,
+  VideoGuideInput,
   VideoIdParam,
   VideoOptions,
   VideoPartLinks,
@@ -152,6 +157,9 @@ function itemOf(v: VideoRecord, viewers: number, t: (key: string) => string): Vi
     landing: v.landing,
     landingOrd: v.landingOrd,
     ytBad: v.ytBad,
+    chapters: v.chapterTitles.length,
+    cues: v.cueCount,
+    guideCheck: v.guideCheck,
     viewers,
     updatedAt: v.updatedAt.toISOString(),
     version: v.version,
@@ -351,17 +359,19 @@ export function adminVideoCardHandler(
     const card = await adminTx(deps, c, async (tx) => {
       const v = await videoRecord(tx, id);
       if (!v || v.deletedAt) apiFail(404, 'not_found', 'Видео не найдено');
-      const [viewers, guests, history, articles] = await Promise.all([
+      const [viewers, guests, history, articles, guide] = await Promise.all([
         videoViewerCounts(tx),
         videoGuests(tx),
         videoHistory(tx, v.id),
         v.article ? kbArticles(tx) : Promise.resolve([]),
+        videoGuide(tx, v.id),
       ]);
       return {
         video: itemOf(v, viewers.get(v.id) ?? 0, t),
         articleTitle: articles.find((a) => a.id === v.article)?.t ?? null,
         guests: guests.get(v.id)?.starts ?? 0,
         history,
+        guide,
         v,
       };
     });
@@ -372,6 +382,7 @@ export function adminVideoCardHandler(
         articleTitle: card.articleTitle,
         guests: card.guests,
         history: card.history,
+        guide: card.guide,
         play,
       },
       200,
@@ -389,6 +400,7 @@ async function valuesOf(
   tx: Tx,
   input: VideoAdminFields,
   before: VideoRecord | null,
+  publish: boolean,
 ): Promise<{ values: VideoValues; consumed: string[] }> {
   const ytId = input.source === 'yt' ? videoYtId(input.yt) : null;
   const upload =
@@ -406,6 +418,7 @@ async function valuesOf(
     hasFile: !!upload || keptFile,
     module: input.module || null,
     description: input.description,
+    published: publish || before?.status === 'published',
   });
   const field = Object.keys(problems)[0] as keyof typeof problems | undefined;
   if (field) fail(400, problems[field]!, field);
@@ -476,7 +489,7 @@ export function adminVideoCreateHandler(
     const input = c.req.valid('json');
     const t = await serverTexts(deps);
     const saved = await adminTx(deps, c, async (tx) => {
-      const { values, consumed } = await valuesOf(tx, input, null);
+      const { values, consumed } = await valuesOf(tx, input, null, input.publish);
       if (input.source === 'file' && !values.file) fail(400, 'file', 'file');
       const v = await createVideo(tx, values, input.publish);
       for (const id of consumed) await dropVideoUpload(tx, id);
@@ -510,7 +523,7 @@ export function adminVideoUpdateHandler(
     const result = await adminTx(deps, c, async (tx) => {
       const before = await videoRecord(tx, id);
       if (!before || before.deletedAt) apiFail(404, 'not_found', 'Видео не найдено');
-      const { values, consumed } = await valuesOf(tx, input, before);
+      const { values, consumed } = await valuesOf(tx, input, before, input.publish === true);
       const r = await saveVideo(tx, id, input.version, values, input.publish === true);
       if (!r.ok) {
         if (r.reason === 'not_found') apiFail(404, 'not_found', 'Видео не найдено');
@@ -527,6 +540,53 @@ export function adminVideoUpdateHandler(
       { video: itemOf(result.r.video, result.viewers, t), replaced: result.r.replaced },
       200,
     );
+  };
+}
+
+export const adminVideoGuideRoute = createRoute({
+  method: 'put',
+  path: `${P}/{id}/guide`,
+  tags: ['kb'],
+  summary: 'Разделы с тайм-кодами и субтитры видео (той версии, что видел администратор)',
+  middleware: [requirePlatformAdmin] as const,
+  request: { params: VideoIdParam, body: body(VideoGuideInput) },
+  responses: {
+    200: { description: 'Сохранено', content: json(VideoAdminSaved) },
+    ...saveFails,
+    ...denied,
+  },
+});
+
+/** «Разделы и субтитры» (прототип v216 `vidGuideDlg`): те же проверки, что в окне. */
+export function adminVideoGuideHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof adminVideoGuideRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const { version, ...guide } = c.req.valid('json');
+    const t = await serverTexts(deps);
+    const saved = await adminTx(deps, c, async (tx) => {
+      const before = await videoRecord(tx, id);
+      if (!before || before.deletedAt) apiFail(404, 'not_found', 'Видео не найдено');
+      const problem =
+        videoChapterProblem(guide.chapters, before.duration) ??
+        videoCueProblem(guide.cues, before.duration);
+      if (problem) {
+        apiFail(400, 'video_guide', VIDEO_MESSAGES.video_guide, {
+          index: problem.index,
+          problem: problem.code,
+        });
+      }
+      const r = await saveVideoGuide(tx, id, version, guide);
+      if (!r.ok) {
+        if (r.reason === 'not_found') apiFail(404, 'not_found', 'Видео не найдено');
+        apiFail(409, 'record_changed', 'Запись изменена другим пользователем', {
+          version: before.version,
+        });
+      }
+      return { video: r.video, viewers: (await videoViewerCounts(tx)).get(id) ?? 0 };
+    });
+    return c.json({ video: itemOf(saved.video, saved.viewers, t), replaced: false }, 200);
   };
 }
 
@@ -575,6 +635,7 @@ async function changeState(
     const r = await setVideoState(tx, id, version, change);
     if (!r.ok) {
       if (r.reason === 'not_found') apiFail(404, 'not_found', 'Видео не найдено');
+      if (r.reason === 'description') fail(400, 'description_required', 'description');
       if (r.reason === 'state') {
         fail(400, change === 'publish' ? 'video_not_draft' : 'video_not_published');
       }

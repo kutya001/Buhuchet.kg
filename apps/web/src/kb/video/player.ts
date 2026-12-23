@@ -2,9 +2,11 @@ import {
   VIDEO_DONE_SHARE,
   VIDEO_RATES,
   VIDEO_SAVE_SECONDS,
+  videoAt,
   videoSegAdd,
   videoSegLen,
   videoTime,
+  type VideoCue,
   type VideoSegment,
 } from '@buhuchet/domain';
 import { ICONS, type IconName } from '@buhuchet/ui';
@@ -75,9 +77,20 @@ export interface PlayerOptions {
   onGuestEnd?: (pct: number) => void;
   /** false — не запускать сразу (карточка видео в Админке, прототип `auto:false`). */
   auto?: boolean;
+  /** Начала разделов — черты на шкале времени. */
+  marks?: readonly number[];
+  /** Фразы субтитров: строка под картинкой, не закрывает кадр и видна на весь экран. */
+  cues?: readonly VideoCue[];
+  subtitles?: boolean;
+  /** Секунда видео — четыре раза в секунду и сразу после перехода. */
+  onTick?: (t: number) => void;
 }
 
 export interface PlayerControl {
+  time(): number;
+  /** Играть с этой секунды (раздел, фраза); false — видео на YouTube недоступно. */
+  jump(t: number): boolean;
+  setSubtitles(on: boolean): void;
   key(e: KeyboardEvent): boolean;
   pause(): void;
   destroy(): void;
@@ -165,6 +178,21 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     stage.append(big);
   }
   stage.append(overlay);
+  let sub: HTMLDivElement | null = null;
+  const phrase = el('span');
+  if (o.cues?.length) {
+    sub = el('div', 'vp-sub');
+    sub.hidden = o.subtitles === false;
+    sub.append(phrase);
+    box.append(sub);
+  }
+  const tickAt = (t: number) => {
+    if (o.cues?.length) {
+      const text = o.cues[videoAt(o.cues, t, true)]?.text ?? '';
+      if (phrase.textContent !== text) phrase.textContent = text;
+    }
+    o.onTick?.(t);
+  };
   if (kind === 'file') {
     bar = el('div', 'vp-bar');
     const pp = el('button', 'vp-b vp-pp', icon('pl'));
@@ -179,7 +207,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     tm.append(cur, document.createTextNode(' / '), all);
     const sk = el('span', 'vp-sk');
     const tr = el('span', 'vp-tr');
-    tr.append(el('span', 'vp-seg'), el('span', 'vp-fill'));
+    tr.append(el('span', 'vp-seg'), el('span', 'vp-fill'), el('span', 'vp-mk'));
     const rg = el('input', 'vp-rg');
     rg.type = 'range';
     rg.min = '0';
@@ -217,6 +245,19 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     box.append(bar);
   }
   host.append(box);
+  // Черта каждого раздела на шкале времени (прототип `vidMarks`): длительность бывает известна позже.
+  const drawMarks = () => {
+    const mk = box.querySelector('.vp-mk');
+    if (!mk || !dur()) return;
+    mk.textContent = '';
+    for (const at of o.marks ?? []) {
+      if (at <= 0 || at >= dur()) continue;
+      const i = el('i');
+      i.style.left = `${((at / dur()) * 100).toFixed(2)}%`;
+      mk.append(i);
+    }
+  };
+  drawMarks();
 
   // ── Адаптеры: file — <video>; yt — плеер YouTube через postMessage ──
   let ad: Adapter;
@@ -236,6 +277,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
         }
         q('.vp-d').textContent = videoTime(dur());
         q<HTMLInputElement>('.vp-rg').max = String(dur());
+        drawMarks();
       }
     };
     media.onplay = media.onpause = () => ui();
@@ -414,7 +456,12 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
       time: () => (y.st === 1 ? y.t + ((performance.now() - y.at) / 1000) * y.r : y.t),
       playing: () => y.st === 1,
       rate: () => y.r,
-      seek: (x) => cmd('seekTo', [x, true]),
+      seek: (x) => {
+        cmd('seekTo', [x, true]);
+        // Ответ YouTube приходит позже: до него время — то, куда перешли.
+        y.t = x;
+        y.at = performance.now();
+      },
       setRate: (r) => cmd('setPlaybackRate', [r]),
       setVolume: () => {},
       stop: () => ytCleanup(),
@@ -473,6 +520,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
       T.pt = t;
     }
     T.lt = t;
+    tickAt(t);
     if (pl) {
       T.acc += dt;
       T.ui += dt;
@@ -567,7 +615,9 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     }
     if (big) big.hidden = true;
   }
+  let begun = false;
   const go = (t0: number) => {
+    begun = true;
     overlay.hidden = true;
     T.lt = t0 || 0;
     if (kind === 'yt') {
@@ -696,7 +746,35 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     document.addEventListener('fullscreenchange', onFs);
   }
 
+  tickAt(0);
   return {
+    time: () => ad.time(),
+    // Переход на раздел или фразу: видео играет с этого места; пропущенное в просмотр не засчитывается.
+    jump(to) {
+      if (T.fail === 'yt') return false;
+      const t = Math.max(0, Math.min(Math.max(0, (dur() || to + 1) - 0.2), to));
+      T.ended = false;
+      if (T.fail) {
+        T.fail = null;
+        overlay.hidden = true;
+        T.lt = t;
+        ad.reload(t);
+      } else if (!overlay.hidden || (kind === 'yt' && !begun)) {
+        go(t);
+      } else {
+        track();
+        piece();
+        ad.seek(t);
+        T.lt = t;
+        ad.play();
+        ui();
+      }
+      tickAt(t);
+      return true;
+    },
+    setSubtitles(on) {
+      if (sub) sub.hidden = !on;
+    },
     // Клавиши на ПК: пробел — пауза, ← → — на 5 секунд назад и вперёд.
     key(e) {
       if (kind === 'yt' || T.fail || !overlay.hidden) return false;

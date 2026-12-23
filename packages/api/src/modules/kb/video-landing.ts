@@ -2,12 +2,13 @@ import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   addVideoGuest,
   takeRateLimit,
+  videoGuide,
   videoRecord,
   videoVisibilityOf,
   type RateLimit,
 } from '@buhuchet/db';
 import { videoOnLanding } from '@buhuchet/domain';
-import { ApiError, LandingVideoWatched, VideoIdParam, VideoPlay } from '@buhuchet/shared';
+import { ApiError, LandingVideoOpened, LandingVideoWatched, VideoIdParam } from '@buhuchet/shared';
 import { clientIpSubject } from '../../client-ip';
 import type { ApiDeps } from '../../deps';
 import type { Context } from 'hono';
@@ -96,7 +97,10 @@ export const landingVideoPlayRoute = createRoute({
   summary: 'Чем играть видео лендинга (без входа)',
   request: { params: VideoIdParam },
   responses: {
-    200: { description: 'Подписанная ссылка на файл или код YouTube', content: json(VideoPlay) },
+    200: {
+      description: 'Подписанная ссылка на файл или код YouTube, разделы и субтитры',
+      content: json(LandingVideoOpened),
+    },
     ...notFound,
   },
 });
@@ -110,7 +114,7 @@ export function landingVideoPlayHandler(
     const play = await videoPlay(deps, v);
     if (!play) apiFail(404, 'not_found', 'Видео нет');
     c.header('Cache-Control', 'no-store');
-    return c.json(play, 200);
+    return c.json({ play, guide: await videoGuide(deps.db, v.id) }, 200);
   };
 }
 

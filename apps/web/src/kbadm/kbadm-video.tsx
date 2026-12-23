@@ -55,6 +55,7 @@ import { useShell } from '../shell/context';
 import { useKbAdmAdd } from './kbadm-add';
 import { KbAdmHistory } from './kbadm-history';
 import { VideoEditDialog } from './video-form';
+import { guideSummary, VideoGuideDialog } from './video-guide-form';
 
 /** Недавно изменённые сверху (прототип `sort:{key:'upd',dir:-1}`). */
 const DEFAULT_SORT: ListSort = { key: 'updated', dir: 'desc' };
@@ -266,7 +267,7 @@ export function refreshAdminVideos(client: QueryClient) {
 }
 
 /** Действия с видео — общие для меню строки и карточки (прототип `vidAdmActs`, `vidPub`, `vidDel`). */
-function useVideoActions() {
+function useVideoActions(onNoDescription: (v: VideoAdminItem) => void) {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -291,6 +292,7 @@ function useVideoActions() {
 
   const publish = useCallback(
     async (v: VideoAdminItem) => {
+      if (!v.description) return onNoDescription(v);
       const res = await callApi(() =>
         videos()[':id'].publish.$post({ param: { id: v.id }, json: { version: v.version } }),
       );
@@ -304,17 +306,18 @@ function useVideoActions() {
         ),
       );
     },
-    [done, failed, t],
+    [done, failed, t, onNoDescription],
   );
   const setOff = useCallback(
     async (v: VideoAdminItem, off: boolean) => {
+      if (!off && !v.description) return onNoDescription(v);
       const res = await callApi(() =>
         videos()[':id'].off.$post({ param: { id: v.id }, json: { version: v.version, off } }),
       );
       if (!res.ok) return failed(res.error);
       done(t(off ? 'video.adm.off_toast' : 'video.adm.on_toast'));
     },
-    [done, failed, t],
+    [done, failed, t, onNoDescription],
   );
   const remove = useCallback(
     async (v: VideoAdminItem) => {
@@ -381,6 +384,8 @@ function useVideoActions() {
 interface FormSlot {
   video: VideoAdminItem | null;
   replace: boolean;
+  /** Публикуют видео без описания: форма открывается с этой ошибкой. */
+  needDescription?: boolean;
 }
 
 /**
@@ -411,9 +416,15 @@ export function KbAdmVideoTab() {
     [params, visible],
   );
   const exporter = useListExport(sendExport);
-  const acts = useVideoActions();
   const [card, setCard] = useState<DialogSlot<string> | null>(null);
   const [form, setForm] = useState<DialogSlot<FormSlot> | null>(null);
+  const [guide, setGuide] = useState<DialogSlot<string> | null>(null);
+  const describe = useCallback(
+    (v: VideoAdminItem) =>
+      setForm(openSlot<FormSlot>({ video: v, replace: false, needDescription: true })),
+    [],
+  );
+  const acts = useVideoActions(describe);
   useKbAdmAdd('video', () => setForm(openSlot<FormSlot>({ video: null, replace: false })));
   const edit = useCallback(
     (v: VideoAdminItem, replace = false) => setForm(openSlot<FormSlot>({ video: v, replace })),
@@ -431,6 +442,13 @@ export function KbAdmVideoTab() {
           run: () => setCard(openSlot(v.id)),
         },
         { id: 'edit', label: t('video.adm.edit'), icon: 'edit', run: () => edit(v) },
+        {
+          id: 'guide',
+          label: t('video.guide.title'),
+          icon: 'list',
+          sub: guideSummary(t, v),
+          run: () => setGuide(openSlot(v.id)),
+        },
         {
           id: 'replace',
           label: t(v.source === 'yt' ? 'video.adm.replace_link' : 'video.adm.replace_file'),
@@ -540,6 +558,7 @@ export function KbAdmVideoTab() {
           open={card.open}
           onClose={() => setCard(closeSlot)}
           onEdit={(v, replace) => edit(v, replace)}
+          onGuide={(v) => setGuide(openSlot(v.id))}
           onCopy={(v) => void acts.copy(v)}
           onWho={acts.who}
         />
@@ -549,8 +568,17 @@ export function KbAdmVideoTab() {
           key={`video-form-${form.n}`}
           video={form.data.video}
           replace={form.data.replace}
+          needDescription={form.data.needDescription}
           open={form.open}
           onClose={() => setForm(closeSlot)}
+        />
+      ) : null}
+      {guide ? (
+        <VideoGuideDialog
+          key={`video-guide-${guide.n}`}
+          id={guide.data}
+          open={guide.open}
+          onClose={() => setGuide(closeSlot)}
         />
       ) : null}
     </div>
@@ -571,6 +599,7 @@ function VideoAdminCardDialog({
   open,
   onClose,
   onEdit,
+  onGuide,
   onCopy,
   onWho,
 }: {
@@ -578,6 +607,7 @@ function VideoAdminCardDialog({
   open: boolean;
   onClose: () => void;
   onEdit: (video: VideoAdminItem, replace: boolean) => void;
+  onGuide: (video: VideoAdminItem) => void;
   onCopy: (video: VideoAdminItem) => void;
   onWho: (video: VideoAdminItem) => void;
 }) {
@@ -626,7 +656,9 @@ function VideoAdminCardDialog({
           ) : null}
         </>
       }
-      footer={<CardFooter video={v} onEdit={onEdit} onCopy={onCopy} onWho={onWho} />}
+      footer={
+        <CardFooter video={v} onEdit={onEdit} onGuide={onGuide} onCopy={onCopy} onWho={onWho} />
+      }
     >
       <div className="vid-w vid-m">
         {card.play ? (
@@ -681,8 +713,17 @@ function VideoAdminCardDialog({
             t('video.col.viewers'),
             `${v.viewers}${card.guests ? `${t('video.adm.guests', { n: card.guests })} ${t(`video.adm.guests_n.${pluralForm(card.guests)}`)}` : ''}`,
           )}
-          {v.description ? row(t('video.adm.description'), v.description) : null}
+          {row(t('video.guide.title'), guideSummary(t, v))}
+          {row(
+            t('video.adm.description'),
+            v.description || <span className="text-danger">{t('video.guide.no_desc')}</span>,
+          )}
         </dl>
+        {v.guideCheck ? (
+          <Note tone="warn" icon="alert">
+            {t('video.guide.check')}
+          </Note>
+        ) : null}
       </Box>
       <Box title={t('video.hist.title')}>
         {historyItems.length ? (
@@ -698,11 +739,13 @@ function VideoAdminCardDialog({
 function CardFooter({
   video: v,
   onEdit,
+  onGuide,
   onCopy,
   onWho,
 }: {
   video: VideoAdminItem;
   onEdit: (video: VideoAdminItem, replace: boolean) => void;
+  onGuide: (video: VideoAdminItem) => void;
   onCopy: (video: VideoAdminItem) => void;
   onWho: (video: VideoAdminItem) => void;
 }) {
@@ -736,6 +779,17 @@ function CardFooter({
       >
         <Icon name="refresh" size="sm" />
         {t(v.source === 'yt' ? 'video.adm.replace_link' : 'video.adm.replace_file')}
+      </button>
+      <button
+        type="button"
+        className={buttonClass()}
+        onClick={() => {
+          close();
+          onGuide(v);
+        }}
+      >
+        <Icon name="list" size="sm" />
+        {t('video.guide.title')}
       </button>
       <button
         type="button"

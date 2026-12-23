@@ -1471,6 +1471,13 @@
       "when": 1798011855188,
       "tag": "0209_version_215",
       "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1798038028589,
+      "tag": "0210_video_guide",
+      "breakpoints": true
     }
   ]
 }

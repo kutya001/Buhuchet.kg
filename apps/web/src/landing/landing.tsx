@@ -11,7 +11,16 @@ import {
   useToast,
   type IconName,
 } from '@buhuchet/ui';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { api, callApi } from '../api-client';
 import { LANDING_BOOT } from '../boot-scripts';
 import { useGuestVideo } from '../kb/video/video-window';
@@ -31,6 +40,7 @@ import {
   LeadSentBox,
   LeadShortForm,
   type LeadDocsTarget,
+  type LeadFill,
   type LeadSent,
 } from './lead-form';
 import './landing.css';
@@ -121,6 +131,11 @@ function LandingPage({ screen, dicts, videos, today, stand, version, docsKey }: 
   const [leadOpen, setLeadOpen] = useState(false);
   const [sent, setSent] = useState<LeadSent | null>(null);
   const [docs, setDocs] = useState<LeadDocsTarget | null>(null);
+  const [fill, setFill] = useState<LeadFill | null>(null);
+  const shortSent = (done: LeadSent) => {
+    setSent(done);
+    setFill(done.fill ?? null);
+  };
   const register = useRef<RegisterHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   // Строка BOOT — в разметке с сервера, при загрузке страницы.
@@ -353,16 +368,18 @@ function LandingPage({ screen, dicts, videos, today, stand, version, docsKey }: 
           </a>
         </div>
       </header>
-      <LandingMain
-        screen={screen}
-        dicts={dicts}
-        videos={videos}
-        contacts={contactLinks}
-        registerRef={register}
-        onLead={openLead}
-        onVideo={onVideo}
-        registerForm={registerForm}
-      />
+      <LeadFillContext value={fill}>
+        <LandingMain
+          screen={screen}
+          dicts={dicts}
+          videos={videos}
+          contacts={contactLinks}
+          registerRef={register}
+          onLead={openLead}
+          onVideo={onVideo}
+          registerForm={registerForm}
+        />
+      </LeadFillContext>
       {/* Подвал */}
       <footer className="lp-foot">
         <div className="lp-wrap lp-foot-in">
@@ -434,7 +451,7 @@ function LandingPage({ screen, dicts, videos, today, stand, version, docsKey }: 
               }
             />
           ) : (
-            <LeadShortForm codes={codes} onSent={setSent} onConsent={openConsent} />
+            <LeadShortForm codes={codes} onSent={shortSent} onConsent={openConsent} />
           )}
         </div>
       </Modal>
@@ -458,6 +475,9 @@ function LandingPage({ screen, dicts, videos, today, stand, version, docsKey }: 
   );
 }
 
+/** Короткая заявка для «Зарегистрироваться»: форма живёт внутри страницы, которая рисуется один раз. */
+const LeadFillContext = createContext<LeadFill | null>(null);
+
 /** «Зарегистрироваться»: форма, а после отправки на её месте — «Документы получены…». */
 function RegisterBox({
   codes,
@@ -469,6 +489,7 @@ function RegisterBox({
   onConsent: () => void;
 }) {
   const [sent, setSent] = useState<LeadSent | null>(null);
+  const fill = useContext(LeadFillContext);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (sent)
@@ -484,6 +505,7 @@ function RegisterBox({
       ) : (
         <LeadRegisterForm
           codes={codes}
+          fill={fill}
           onConsent={onConsent}
           onSent={(done) => {
             setSent(done);

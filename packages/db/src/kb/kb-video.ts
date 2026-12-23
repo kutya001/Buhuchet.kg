@@ -14,13 +14,14 @@ import {
   type ListQuery,
   type ListSort,
   type VideoAudience,
+  type VideoGuide,
   type VideoKind,
   type VideoSegment,
   type VideoSource,
   type VideoStatus,
   type VideoViewStatus,
 } from '@buhuchet/domain';
-import { and, asc, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import type { Db, Tx } from '../client';
 import type { ListTexts } from '../list';
@@ -37,7 +38,22 @@ import { videoGuestStats, videos, videoSessions, videoUploads, videoViews } from
  * рядом с историей вкладок «Базы знаний (содержимое)».
  */
 
-export type VideoRecord = typeof videos.$inferSelect;
+const { chapters: _chapters, cues: _cues, ...plainColumns } = getTableColumns(videos);
+/**
+ * Столбцы записи без самих разделов и субтитров: списки, каталог и лендинг читают все видео сразу, а
+ * субтитры — это сотни строк на видео. Вместо них — названия разделов (поиск, метка) и число фраз; сами
+ * разделы и фразы читает `videoGuide` для одного видео.
+ */
+const videoColumns = {
+  ...plainColumns,
+  chapterTitles: sql<string[]>`jsonb_path_query_array(${videos.chapters}, '$[*].title')`,
+  cueCount: sql<number>`jsonb_array_length(${videos.cues})`,
+};
+
+export type VideoRecord = Omit<typeof videos.$inferSelect, 'chapters' | 'cues'> & {
+  chapterTitles: string[];
+  cueCount: number;
+};
 export type VideoViewRecord = typeof videoViews.$inferSelect;
 export type VideoUploadRecord = typeof videoUploads.$inferSelect;
 
@@ -73,15 +89,24 @@ export function videoModuleTitle(t: ListTexts, module: string | null): string {
 /** Видео, которые видит контекст (RLS): администратору — все, остальным — опубликованные и просмотренные. */
 export async function videoRecords(tx: Tx, options: { withDeleted?: boolean } = {}) {
   return tx
-    .select()
+    .select(videoColumns)
     .from(videos)
     .where(options.withDeleted ? undefined : isNull(videos.deletedAt))
     .orderBy(asc(videos.ord), asc(videos.title));
 }
 
 export async function videoRecord(tx: Tx | Db, id: string): Promise<VideoRecord | null> {
-  const [row] = await tx.select().from(videos).where(eq(videos.id, id));
+  const [row] = await tx.select(videoColumns).from(videos).where(eq(videos.id, id));
   return row ?? null;
+}
+
+/** Разделы и субтитры видео — для окна и карточки. */
+export async function videoGuide(tx: Tx | Db, id: string): Promise<VideoGuide> {
+  const [row] = await tx
+    .select({ chapters: videos.chapters, cues: videos.cues })
+    .from(videos)
+    .where(eq(videos.id, id));
+  return row ?? { chapters: [], cues: [] };
 }
 
 /** Свой просмотр видео (или нескольких): по коду видео. */
@@ -292,7 +317,7 @@ export async function addVideoGuest(
  */
 export async function landingVideoRecords(db: Db | Tx): Promise<VideoRecord[]> {
   return db
-    .select()
+    .select(videoColumns)
     .from(videos)
     .where(
       and(
@@ -329,7 +354,7 @@ export interface LearnerVideoRow {
 }
 
 const VIDEO_TAB_COLUMNS: Readonly<Record<string, RowColumn>> = {
-  title: { type: 'text', label: 'video.col.title', sqlType: 'text', searchAlso: 'description' },
+  title: { type: 'text', label: 'video.col.title', sqlType: 'text', searchAlso: 'about' },
   kind: { type: 'enum', label: 'video.col.kind', sqlType: 'text' },
   module: {
     type: 'enum',
@@ -359,8 +384,9 @@ function videoTabList(rows: readonly LearnerVideoRow[], t: ListTexts) {
     switch (k) {
       case 'title':
         return v.title;
-      case 'description':
-        return v.description;
+      // Поиск — ещё по описанию и названиям разделов (прототип v216 `searchText`).
+      case 'about':
+        return [v.description, ...v.chapterTitles].join(' ');
       case 'kind':
         return t(`video.kind.${v.kind}`);
       case 'module':
@@ -667,7 +693,7 @@ export async function createVideo(
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,
     })
-    .returning();
+    .returning(videoColumns);
   await logVideo(tx, row!, values.source === 'yt' ? 'yt' : 'upload', 'create');
   if (publish) await logVideo(tx, row!, 'publish', 'update');
   return row!;
@@ -686,7 +712,11 @@ export async function saveVideo(
   values: VideoValues,
   publish: boolean,
 ): Promise<VideoSaveResult> {
-  const [before] = await tx.select().from(videos).where(eq(videos.id, id)).for('update');
+  const [before] = await tx
+    .select(videoColumns)
+    .from(videos)
+    .where(eq(videos.id, id))
+    .for('update');
   if (!before || before.deletedAt) return { ok: false, reason: 'not_found' };
   if (before.version !== version) return { ok: false, reason: 'changed' };
   const replaced =
@@ -738,6 +768,8 @@ export async function saveVideo(
       ...(live && values.landing !== undefined ? { landing: values.landing } : {}),
       ...(live && values.landingOrd !== undefined ? { landingOrd: values.landingOrd } : {}),
       ...(replaced ? { ytBad: false } : {}),
+      // Разделы и субтитры остаются от прежнего видео: администратору — «Проверьте время…».
+      ...(replaced && (before.chapterTitles.length || before.cueCount) ? { guideCheck: true } : {}),
       ...(publish && before.status === 'draft'
         ? { status: 'published', publishedAt: sql`now()` }
         : {}),
@@ -746,10 +778,44 @@ export async function saveVideo(
       version: before.version + 1,
     })
     .where(eq(videos.id, id))
-    .returning();
+    .returning(videoColumns);
   await logVideo(tx, row!, replaced ? 'replace' : 'edit', 'update');
   if (publish && before.status === 'draft') await logVideo(tx, row!, 'publish', 'update');
   return { ok: true, video: row!, replaced, dropKeys };
+}
+
+/**
+ * «Разделы и субтитры» (прототип v216 `vidGuideDlg`): заменяет их целиком, описание — если пришло с
+ * файлом; снимает «Проверьте время…» после замены видео.
+ */
+export async function saveVideoGuide(
+  tx: Tx,
+  id: string,
+  version: number,
+  guide: VideoGuide & { description?: string },
+): Promise<VideoSaveResult> {
+  const [before] = await tx
+    .select(videoColumns)
+    .from(videos)
+    .where(eq(videos.id, id))
+    .for('update');
+  if (!before || before.deletedAt) return { ok: false, reason: 'not_found' };
+  if (before.version !== version) return { ok: false, reason: 'changed' };
+  const [row] = await tx
+    .update(videos)
+    .set({
+      chapters: guide.chapters,
+      cues: guide.cues,
+      guideCheck: false,
+      ...(guide.description ? { description: guide.description } : {}),
+      updatedBy: sql`app.current_user_id()`,
+      updatedAt: sql`now()`,
+      version: before.version + 1,
+    })
+    .where(eq(videos.id, id))
+    .returning(videoColumns);
+  await logVideo(tx, row!, 'guide', 'update');
+  return { ok: true, video: row!, replaced: false, dropKeys: [] };
 }
 
 /** Опубликовать, снять с публикации или вернуть (прототип `vidPub`). */
@@ -758,13 +824,19 @@ export async function setVideoState(
   id: string,
   version: number,
   change: 'publish' | 'off' | 'on',
-): Promise<VideoSaveResult | { ok: false; reason: 'state' }> {
-  const [before] = await tx.select().from(videos).where(eq(videos.id, id)).for('update');
+): Promise<VideoSaveResult | { ok: false; reason: 'state' | 'description' }> {
+  const [before] = await tx
+    .select(videoColumns)
+    .from(videos)
+    .where(eq(videos.id, id))
+    .for('update');
   if (!before || before.deletedAt) return { ok: false, reason: 'not_found' };
   if (before.version !== version) return { ok: false, reason: 'changed' };
   if ((change === 'publish') !== (before.status === 'draft')) return { ok: false, reason: 'state' };
   if (change === 'off' && before.off) return { ok: false, reason: 'state' };
   if (change === 'on' && !before.off) return { ok: false, reason: 'state' };
+  // Без описания видео не публикуется и не возвращается (прототип v216 `vidPub`).
+  if (change !== 'off' && !before.description) return { ok: false, reason: 'description' };
   const [row] = await tx
     .update(videos)
     .set({
@@ -776,7 +848,7 @@ export async function setVideoState(
       version: before.version + 1,
     })
     .where(eq(videos.id, id))
-    .returning();
+    .returning(videoColumns);
   await logVideo(tx, row!, change, 'update');
   return { ok: true, video: row!, replaced: false, dropKeys: [] };
 }
@@ -790,7 +862,11 @@ export async function deleteVideo(
   id: string,
   version: number,
 ): Promise<VideoSaveResult | { ok: false; reason: 'state' }> {
-  const [before] = await tx.select().from(videos).where(eq(videos.id, id)).for('update');
+  const [before] = await tx
+    .select(videoColumns)
+    .from(videos)
+    .where(eq(videos.id, id))
+    .for('update');
   if (!before || before.deletedAt) return { ok: false, reason: 'not_found' };
   if (before.version !== version) return { ok: false, reason: 'changed' };
   if (before.status === 'published' && !before.off) return { ok: false, reason: 'state' };
@@ -808,7 +884,7 @@ export async function deleteVideo(
       version: before.version + 1,
     })
     .where(eq(videos.id, id))
-    .returning();
+    .returning(videoColumns);
   await logVideo(tx, row!, 'delete', 'delete');
   return { ok: true, video: row!, replaced: false, dropKeys };
 }

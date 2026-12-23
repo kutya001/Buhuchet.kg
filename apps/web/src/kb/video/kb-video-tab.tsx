@@ -1,6 +1,6 @@
 'use client';
 
-import { videoTime, type GridViewSettings, type ListSort } from '@buhuchet/domain';
+import { pluralForm, videoTime, type GridViewSettings, type ListSort } from '@buhuchet/domain';
 import { ListValues, VideoList, type VideoItem } from '@buhuchet/shared';
 import {
   DataGrid,
@@ -131,6 +131,7 @@ export function videoTabColumns(t: Translate, tracked: boolean): GridColumn<Vide
 
 /** Карточка видео (прототип `vidCardHtml`): обложка во всю ширину, название, вид, модуль, просмотр. */
 export function VideoCard({ video: v }: { video: VideoItem }) {
+  const t = useT();
   return (
     <>
       <VideoCover video={v} isNew={v.isNew} className="rounded-none" />
@@ -139,6 +140,9 @@ export function VideoCard({ video: v }: { video: VideoItem }) {
         <span className="vcard-m">
           <VideoKindPill kind={v.kind} />
           <Tag>{v.moduleTitle}</Tag>
+          {v.chapters ? (
+            <Tag>{t(`video.chapters.${pluralForm(v.chapters)}`, { n: v.chapters })}</Tag>
+          ) : null}
         </span>
         <ItemProgress video={v} />
       </span>

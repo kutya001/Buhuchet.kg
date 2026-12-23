@@ -2,11 +2,15 @@ import {
   KB_HOWS,
   KB_KNOWN_KEY_MAX,
   VIDEO_AUDIENCES,
+  VIDEO_CHAPTERS_MAX,
+  VIDEO_CUES_MAX,
   VIDEO_DURATION_MAX,
   VIDEO_FILE_MAX_BYTES,
   VIDEO_KINDS,
   VIDEO_SOURCES,
   VIDEO_STATUSES,
+  type VideoChapter,
+  type VideoCue,
 } from '@buhuchet/domain';
 import { sql, type SQL } from 'drizzle-orm';
 import {
@@ -250,6 +254,17 @@ export const videos = pgTable(
     /** `own` — своя картинка, `frame` — кадр с первой секунды файла. */
     coverKind: text('cover_kind'),
     description: text('description').notNull().default(''),
+    /** Разделы с пояснениями `VideoChapter[]` и субтитры `VideoCue[]` (прототип v216). */
+    chapters: jsonb('chapters')
+      .$type<VideoChapter[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    cues: jsonb('cues')
+      .$type<VideoCue[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** Видео заменили после разделов и субтитров: в карточке — «Проверьте время…». */
+    guideCheck: boolean('guide_check').notNull().default(false),
     /** Модуль меню; пусто — «Общее». */
     module: text('module'),
     /** «Связанная статья» Базы знаний. */
@@ -277,6 +292,11 @@ export const videos = pgTable(
     check('videos_id_check', sql`${t.id} ~ '^[a-z0-9][a-z0-9_-]{0,63}$'`),
     check('videos_title_check', sql`char_length(${t.title}) between 1 and 120`),
     check('videos_description_check', sql`char_length(${t.description}) <= 1000`),
+    // Длина — только у массива: порядок проверок в «and» PostgreSQL не обещает, поэтому «case».
+    check(
+      'videos_guide_check',
+      sql`case when jsonb_typeof(${t.chapters}) = 'array' and jsonb_typeof(${t.cues}) = 'array' then jsonb_array_length(${t.chapters}) <= ${sql.raw(String(VIDEO_CHAPTERS_MAX))} and jsonb_array_length(${t.cues}) <= ${sql.raw(String(VIDEO_CUES_MAX))} else false end`,
+    ),
     check('videos_kind_check', sql`${t.kind} in (${inList(VIDEO_KINDS)})`),
     check('videos_source_check', sql`${t.source} in (${inList(VIDEO_SOURCES)})`),
     check('videos_audience_check', sql`${t.audience} in (${inList(VIDEO_AUDIENCES)})`),
