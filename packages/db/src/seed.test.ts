@@ -157,6 +157,31 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
     expect(row?.source).toBe('test');
   });
 
+  it('(доработки 24.12.2026, П6) статьи, которые администратор менял в Админке, --update не затирает', async () => {
+    const old = { kbArticles: [{ id: 'a7', html: 'Прежний текст' }] };
+    await seedPlatformReference(t.admin.db, old, 'test', { update: true });
+    const [admin] = await t.admin.db
+      .insert(users)
+      .values({ login: 'v217-admin', passwordHash: 'x', isPlatformAdmin: true })
+      .returning();
+    const key = eq(platformReference.key, 'kbArticles');
+    const own = [{ id: 'a7', html: 'Текст администратора' }];
+    await t.admin.db
+      .update(platformReference)
+      .set({ payload: own, updatedBy: admin!.id })
+      .where(key);
+    const next = { kbArticles: [{ id: 'a7', html: 'Новый текст версии' }] };
+    const seeded = await seedPlatformReference(t.admin.db, next, 'test', { update: true });
+    expect(seeded.updated).toBe(0);
+    const [kept] = await t.admin.db.select().from(platformReference).where(key);
+    expect(kept?.payload).toEqual(own);
+    // Раздел без правок администратора обновляется.
+    await t.admin.db.update(platformReference).set({ updatedBy: null }).where(key);
+    await seedPlatformReference(t.admin.db, next, 'test', { update: true });
+    const [fresh] = await t.admin.db.select().from(platformReference).where(key);
+    expect(fresh?.payload).toEqual(next.kbArticles);
+  });
+
   it('с --update удаляются копии разделов, переехавших в свои таблицы (наполнение этапа 0)', async () => {
     await t.admin.db
       .insert(platformReference)

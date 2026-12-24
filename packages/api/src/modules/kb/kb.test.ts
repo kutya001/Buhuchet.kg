@@ -585,7 +585,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     expect(own.items.find((e) => e.login === 'owner-a')?.kb).toEqual({
       level: 1,
       name: 'Ученик',
-      // 15 из 56 шагов.
+      // 17 из 62 шагов.
       pct: 27,
       of: 5,
     });

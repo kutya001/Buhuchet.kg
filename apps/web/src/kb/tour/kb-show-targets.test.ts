@@ -193,6 +193,9 @@ describe('«Показать как»: элементы прототипа на 
     expect(fieldForm({ title: 'Новый контрагент' }, t)).toBe('nc');
     expect(fieldForm({ title: 'Показатель «Выручка»' }, t)).toBe('ki');
     expect(fieldForm({ title: 'Что-то другое' }, t)).toBeUndefined();
+    // «Причина» есть в трёх формах: у ставки — своя подсказка, иначе она терялась молча (v217).
+    const rate = (s: string) => s === '[data-fee-tariff-dialog]';
+    expect(fieldForm({ title: 'Стоимость обслуживания: ОсОО «Ала-Тоо»', has: rate }, t)).toBe('tf');
     expect(formTitle('Удалить «Договор.pdf»?')).toBe('Удалить «…»?');
   });
 });

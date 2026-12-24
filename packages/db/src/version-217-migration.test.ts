@@ -22,6 +22,16 @@ const LINK_STEPS = [
   'Напишите, для кого ссылка, выберите срок.',
   'Нажмите «Создать ссылку».',
 ];
+const API_STEPS = [
+  'Откройте «База знаний» и найдите статью «Модуль «Витрина данных»».',
+  'Выпустите токен в «Витрина» → «API Токены».',
+  'Вставьте его в свою программу по инструкции.',
+];
+const SITE_STEPS = [
+  'Откройте «Организация» в меню слева.',
+  'Перейдите на вкладку «Сайт».',
+  'Нажмите на любой блок страницы, справа появятся его настройки.',
+];
 const chapter = (start: number, title: string, steps: string[]) => ({
   start,
   title,
@@ -86,13 +96,17 @@ describe.skipIf(!databaseAvailable())('Миграция 0211: новости v21
     const dm = JSON.stringify([
       chapter(0, 'Ответы в ваших данных', []),
       chapter(88.06, 'Ссылка с кодом', LINK_STEPS),
-      // Раздел, правленный в Админке: шаги другие — остаётся как есть.
-      chapter(134.05, 'Excel, Google Таблицы и Power BI', ['Своя инструкция.']),
+      chapter(134.05, 'Excel, Google Таблицы и Power BI', API_STEPS),
+    ]);
+    const site = JSON.stringify([
+      chapter(0, 'Где находится сайт', SITE_STEPS),
+      chapter(30, 'Ссылка с кодом', LINK_STEPS),
     ]);
     const other = JSON.stringify([chapter(0, 'Ссылка с кодом', LINK_STEPS)]);
     await exec(sql`
       insert into videos (id, title, kind, source, yt_id, description, module, chapters) values
         ('vd-dm', 'Витрина', 'instr', 'yt', 'abcdefghijk', 'О чём', 'dm', ${dm}::jsonb),
+        ('vd-site', 'Сайт', 'instr', 'yt', 'abcdefghijm', 'О чём', 'org', ${site}::jsonb),
         ('vd-own', 'Своё видео', 'instr', 'yt', 'abcdefghijl', 'О чём', 'dm', ${other}::jsonb)`);
     await db.migrateRest();
   });
@@ -111,7 +125,7 @@ describe.skipIf(!databaseAvailable())('Миграция 0211: новости v21
     expect(await bell()).toEqual(['news:v215']);
   });
 
-  it('первый шаг добавлен в раздел видео с прежним текстом; правленный раздел и чужое видео — без изменений', async () => {
+  it('первый шаг добавлен в раздел видео с прежним текстом; другой раздел и чужое видео — без изменений', async () => {
     expect(await steps('vd-dm')).toEqual([
       ['Ответы в ваших данных', []],
       [
@@ -121,7 +135,23 @@ describe.skipIf(!databaseAvailable())('Миграция 0211: новости v21
           ...LINK_STEPS,
         ],
       ],
-      ['Excel, Google Таблицы и Power BI', ['Своя инструкция.']],
+      [
+        'Excel, Google Таблицы и Power BI',
+        [
+          'Владелец один раз включает «Внешний доступ по API» в «Организация» → «Настройки».',
+          ...API_STEPS,
+        ],
+      ],
+    ]);
+    expect(await steps('vd-site')).toEqual([
+      [
+        'Где находится сайт',
+        [
+          'Если вкладки «Сайт» нет, включите «Сайт организации» в «Организация» → «Учётная политика».',
+          ...SITE_STEPS,
+        ],
+      ],
+      ['Ссылка с кодом', LINK_STEPS],
     ]);
     expect(await steps('vd-own')).toEqual([['Ссылка с кодом', LINK_STEPS]]);
   });
@@ -138,5 +168,23 @@ describe.skipIf(!databaseAvailable())('Миграция 0211: новости v21
     await repeat();
     expect((await titles()).v217).toBe(OLD_TITLE);
     expect(await read()).toEqual(['v215', 'v216', 'v217']);
+  });
+
+  it('v216 правлена в Админке, v217 — нет: v216 и её отметки остаются, v217 обновлена; правленный раздел видео — без изменений', async () => {
+    await exec(sql`
+      update news set title = ${OLD_TITLE}, updated_by = null where id = 'v217'`);
+    await exec(sql`
+      update news set title = 'Своя новость', updated_by = ${ADMIN}::uuid where id = 'v216'`);
+    await exec(sql`
+      update videos set chapters = ${JSON.stringify([chapter(0, 'Где находится сайт', ['Своя инструкция.'])])}::jsonb
+      where id = 'vd-site'`);
+    await repeat();
+    expect(await titles()).toMatchObject({
+      v216: 'Своя новость',
+      v217: 'Версия 217: инструкции приведены в порядок',
+    });
+    expect(await read()).toEqual(['v215', 'v216']);
+    expect(await bell()).toEqual(['news:v215', 'news:v216']);
+    expect(await steps('vd-site')).toEqual([['Где находится сайт', ['Своя инструкция.']]]);
   });
 });

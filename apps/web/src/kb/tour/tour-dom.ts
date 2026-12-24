@@ -233,6 +233,17 @@ export class TourDom {
     }
   }
 
+  /**
+   * Нажать на строку и дождаться её карточки: код карточки грузится при первом открытии, и на медленной
+   * связи окна через 320 мс ещё нет — облачка карточки молча пропадали.
+   */
+  private async openRow(click: () => void) {
+    const before = windowCount();
+    click();
+    for (let k = 0; k < 40 && windowCount() <= before; k++) await wait(50);
+    await this.settle(320);
+  }
+
   private click(sel: string, root: ParentNode = document): boolean {
     const el = visibleIn(root, sel, true)[0];
     if (!el) return false;
@@ -318,8 +329,8 @@ export class TourDom {
   async act(a: KbShowAction): Promise<void> {
     if (!this.scene.on) return;
     if (a === 'row') {
-      if (!this.click(PLAIN_ROWS)) this.click(ROWS);
-      await this.settle(320);
+      const row = visibleIn(document, PLAIN_ROWS, true)[0] ?? visibleIn(document, ROWS, true)[0];
+      if (row) await this.openRow(() => row.click());
       return;
     }
     if (a === 'menu') return this.openPop('menu', 'main [data-row-menu]');
@@ -342,8 +353,7 @@ export class TourDom {
       const text = a.row;
       const row = visibleIn(document, ROWS, false).find((r) => r.textContent?.includes(text));
       if (!row) return this.act('row');
-      row.click();
-      await this.settle(320);
+      await this.openRow(() => row.click());
       return;
     }
     const withLabel = a.menuWith ?? a.rowWith;
@@ -366,8 +376,7 @@ export class TourDom {
         }
         await this.closePopovers();
         if (ok) {
-          row.click();
-          await this.settle(320);
+          await this.openRow(() => row.click());
           return;
         }
       }

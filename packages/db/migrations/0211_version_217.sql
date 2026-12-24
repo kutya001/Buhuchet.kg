@@ -4,14 +4,16 @@ SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 -- Видео и переключатель субтитров — одна новость v216, v217 теперь об инструкциях: прочитанное и строки
 -- колокольчика по обеим сбрасываются один раз (прототип, перенос one216). Новость, правленная в Админке, — нет.
 WITH moved AS (
-  SELECT 1 FROM public.news
-  WHERE id = 'v217' AND updated_by IS NULL AND title = 'Версия 217: субтитры видео по переключателю'
+  SELECT id FROM public.news
+  WHERE id IN ('v216', 'v217') AND updated_by IS NULL AND EXISTS (
+    SELECT 1 FROM public.news
+    WHERE id = 'v217' AND updated_by IS NULL AND title = 'Версия 217: субтитры видео по переключателю'
+  )
 ), reads AS (
-  DELETE FROM public.news_reads WHERE news_id IN ('v216', 'v217') AND EXISTS (SELECT 1 FROM moved)
+  DELETE FROM public.news_reads WHERE news_id IN (SELECT id FROM moved)
 ), bell AS (
   DELETE FROM public.bell_notifications
-  WHERE event = 'news' AND target_kind = 'news' AND target_id IN ('v216', 'v217')
-    AND EXISTS (SELECT 1 FROM moved)
+  WHERE event = 'news' AND target_kind = 'news' AND target_id IN (SELECT id FROM moved)
 )
 -- Название и кратко — сразу: колокольчик берёт их, как только человек зайдёт; полный текст — наполнение.
 UPDATE public.news n SET title = v.title, short = v.short, updated_at = now(), version = n.version + 1
@@ -19,7 +21,7 @@ FROM (VALUES
   ('v216', 'Версия 216: видео с разделами и субтитрами', 'Рядом с видео — разделы с временем и пояснениями, субтитры включаются переключателем'),
   ('v217', 'Версия 217: инструкции приведены в порядок', 'Статьи, уроки и подсказки описывают программу такой, какая она сейчас; девять новых уроков')
 ) AS v(id, title, short)
-WHERE n.id = v.id AND n.updated_by IS NULL AND EXISTS (SELECT 1 FROM moved);--> statement-breakpoint
+WHERE n.id = v.id AND n.id IN (SELECT id FROM moved);--> statement-breakpoint
 -- Пояснения к видео: первый шаг трёх разделов — что должен включить владелец. Раздел, правленный в
 -- Админке, не меняется.
 WITH added(id, title, was, step) AS (VALUES
