@@ -1,0 +1,118 @@
+name: Videos production
+# Коммит — в названии: заказчик видит, что одобряет, ещё до запуска (поля запуска GitHub не показывает).
+run-name: Videos production ${{ inputs.commit }}
+
+# Готовые ролики на рабочий сайт buhuchet.kg — только по слову заказчика (docs/deploy.md, раздел «Готовые
+# ролики на рабочем сайте»; docs/deviations.md п. О-236). Запуск: Actions → Videos production → Run workflow,
+# ветка main, коммит ветки claude/stand-videos со списком manifest.json и файлами. Задание ждёт одобрения
+# окружения `production` (Required reviewers — заказчик), секреты PRODUCTION_* есть только у него.
+# - Файлы берутся по полному SHA: после одобрения подменить их нельзя. Коммит должен лежать в ветке
+#   claude/stand-videos этого репозитория: по SHA GitHub отдаёт и коммиты чужих копий (fork).
+# - Код — из main; миграции рабочего сайта должны быть те же, иначе сначала выпуск (Release production).
+# - Сначала файлы (размер, контрольная сумма, предел места), потом записи видео одной транзакцией. Выпуск,
+#   миграции и «Технические работы» не нужны: сайт работает как обычно. Повтор безопасен.
+# Секреты — только в шаге переноса, не в установке зависимостей. Actions закреплены полным SHA.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Коммит ветки claude/stand-videos с роликами (полный SHA)'
+        type: string
+        required: true
+
+# Не одновременно с выпуском: выпуск меняет базу, в которую пишутся ролики. Запуск без одобрения держит
+# очередь выпуска — не нужен, отменить (Cancel workflow).
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  videos:
+    name: videos-production
+    # Только код из main: ручной запуск с другой ветки ничего не делает.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    env:
+      APP_ENV: production
+      S3_BUCKET: buhuchet
+      S3_FORCE_PATH_STYLE: 'true'
+    steps:
+      - name: Секреты рабочего сайта заданы
+        env:
+          SET: >-
+            ${{ secrets.PRODUCTION_DATABASE_ADMIN_URL != '' && secrets.PRODUCTION_DATABASE_URL != '' &&
+            secrets.PRODUCTION_S3_ENDPOINT != '' && secrets.PRODUCTION_S3_REGION != '' &&
+            secrets.PRODUCTION_S3_ACCESS_KEY_ID != '' && secrets.PRODUCTION_S3_SECRET_ACCESS_KEY != '' }}
+        run: |
+          if [ "$SET" != "true" ]; then
+            echo "::error::Секреты окружения production заданы не все (docs/deploy.md, раздел «Рабочий сайт»)."
+            exit 1
+          fi
+
+      - name: Коммит с роликами
+        id: videos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          commit="$(printf '%s' "$INPUT_COMMIT" | tr -d '[:space:]')"
+          if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Коммит — полный SHA, 40 шестнадцатеричных символов."
+            exit 1
+          fi
+          in_branch="$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...claude/stand-videos" --jq .status)"
+          if [ "$in_branch" != identical ] && [ "$in_branch" != ahead ]; then
+            echo "::error::Коммит $commit не из ветки claude/stand-videos."
+            exit 1
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Рабочий сайт на тех же миграциях
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          journal=packages/db/migrations/meta/_journal.json
+          live="$(gh api "repos/$GITHUB_REPOSITORY/contents/$journal?ref=production" --jq .sha)"
+          if [ "$live" != "$(git rev-parse "HEAD:$journal")" ]; then
+            echo "::error::У рабочего сайта другие миграции, чем в main. Сначала выпуск (Release production), потом ролики."
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+
+      - name: Файлы и записи роликов
+        # Сбой пула Supabase или сети — повтор с паузой; уже перенесённые файлы пропускаются.
+        run: node scripts/retry-db.mjs pnpm db:production-videos --commit "$COMMIT"
+        env:
+          COMMIT: ${{ steps.videos.outputs.commit }}
+          DATABASE_ADMIN_URL: ${{ secrets.PRODUCTION_DATABASE_ADMIN_URL }}
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          DATABASE_CA_CERT: ${{ secrets.PRODUCTION_DATABASE_CA_CERT }}
+          S3_ENDPOINT: ${{ secrets.PRODUCTION_S3_ENDPOINT }}
+          S3_REGION: ${{ secrets.PRODUCTION_S3_REGION }}
+          S3_ACCESS_KEY_ID: ${{ secrets.PRODUCTION_S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.PRODUCTION_S3_SECRET_ACCESS_KEY }}
+
+      - name: Итог
+        env:
+          COMMIT: ${{ steps.videos.outputs.commit }}
+        run: |
+          {
+            echo "### Ролики на рабочем сайте"
+            echo "- Коммит роликов: \`$COMMIT\`; сколько файлов и записей — в журнале шага «Файлы и записи роликов»."
+          } >> "$GITHUB_STEP_SUMMARY"
