@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test';
 import { newOrgOwner, stillElement, uniqueLogin } from './helpers';
 import { connectAllTypes } from './orgs';
-import { manualReport } from './reports';
+import { manualReport, newContractor } from './reports';
 
 // «Показать как», «Обзор экрана» и знакомые элементы (задача 2.31). Шаги засчитываются один раз, а
 // знакомые элементы копятся у пользователя, поэтому каждый тест — со своей новой организацией и её
@@ -431,6 +431,92 @@ test.describe('Этап 2: База знаний — «Показать как»
     const fields = await toEnd(page, ['Понятно, заполню']);
     expect(fields.titles).not.toContain('«На весь экран»');
     expect(fields.titles).toContain('Название · обязательно');
+  });
+
+  test('(доработки 24.12.2026, П3) уроки v217: «Посмотреть производственный календарь» и «Папки в «Файловом менеджере»» — показ открывает свой экран, проходит все облачка урока, «Готово» засчитывает шаг', async ({
+    page,
+    baseURL,
+  }) => {
+    await newOrgOwner(page.request, new URL(baseURL!).origin);
+    const res = await page.request.get('/api/kb/shows', { maxRetries: 2 });
+    expect(res.status()).toBe(200);
+    const { shows } = (await res.json()) as {
+      shows: { step: string; items: { ctx?: string | null; t?: string }[] }[];
+    };
+    // «Файловый менеджер» — модуль без вкладок: показ `files.all` открывает сам модуль.
+    // У новой организации файлов нет, поэтому облачко у файла («Переместить в папку») не ставится.
+    for (const [id, url] of [
+      ['pcal', /\/app\/dicts\/cal$/],
+      ['fold', /\/app\/files$/],
+    ] as const) {
+      const own = shows
+        .find((x) => x.step === id)!
+        .items.flatMap((x) => (x.t && !x.ctx ? [x.t] : []));
+      expect(own.length).toBeGreaterThan(1);
+      await showStep(page, id);
+      await expect(page).toHaveURL(url);
+      const { titles, label } = await toEnd(page);
+      expect(label).toBe('Готово');
+      expect(titles).toEqual(expect.arrayContaining(own));
+      await nextButton(page).click();
+      await expect(
+        page.getByRole('dialog', { name: /^Шаг выполнен: вы посмотрели/ }),
+      ).toBeVisible();
+      expect(await stepDone(page.request, id)).toMatchObject({ how: 'show' });
+    }
+  });
+
+  test('(доработки 24.12.2026, П3) уроки v217 на своих данных: массовое изменение, место учёта, месяц без обслуживания, обращения, файлы контрагентов, дашборд и ссылка — показ каждого доходит до конца; «Принять оплату за обслуживание» — «Сделать сейчас» открывает окно оплаты', async ({
+    page,
+    baseURL,
+  }) => {
+    // Восемь показов подряд, у каждого — свой экран и окна.
+    test.setTimeout(240_000);
+    const origin = new URL(baseURL!).origin;
+    await newOrgOwner(page.request, origin);
+    const policy = (await (await page.request.get('/api/org/policy')).json()) as {
+      version: number;
+    };
+    const on = await page.request.patch('/api/org/policy', {
+      headers: { origin },
+      data: { version: policy.version, features: { fee: true, cppage: true } },
+    });
+    expect(on.status(), await on.text()).toBe(200);
+    await newContractor(page.request, origin, { name: 'ОсОО «Показ уроков»' });
+    // Долг за обслуживание у новой организации появится только после срока оплаты, поэтому список
+    // «Должников» отвечает всеми контрагентами: показу нужна строка, её карточка — настоящая.
+    await page.route(
+      (url) => url.pathname === '/api/contractors' && url.searchParams.get('tab') === 'debtors',
+      async (route) => {
+        const url = new URL(route.request().url());
+        url.searchParams.set('tab', 'all');
+        await route.continue({ url: url.toString() });
+      },
+    );
+    const res = await page.request.get('/api/kb/shows', { maxRetries: 2 });
+    expect(res.status()).toBe(200);
+    const { shows } = (await res.json()) as {
+      shows: { step: string; items: { s?: string | null; m?: string | null; t?: string }[] }[];
+    };
+    // Обращений и присланных файлов у новой организации нет: облачка у их строк и окон не ставятся.
+    const noRow = ['.sap-card', '.mf', '#mbody tbody tr[data-id] || #mbody .gcard'];
+    for (const id of ['cpbulk', 'places', 'feemon', 'appeals', 'fsent', 'dmdash', 'dmlnk']) {
+      await test.step(id, async () => {
+        const own = shows
+          .find((x) => x.step === id)!
+          .items.flatMap((x) => (x.t && !noRow.includes(x.s ?? '') ? [x.t] : []));
+        await showStep(page, id);
+        const { titles } = await toEnd(page, ['Готово', 'Сделать сейчас']);
+        expect(titles).toEqual(expect.arrayContaining(own));
+        await endShow(page);
+        await expect(bubble(page)).toHaveCount(0);
+      });
+    }
+    await showStep(page, 'feepay');
+    const pay = await toEnd(page, ['Сделать сейчас']);
+    expect(pay.titles).toContain('Кнопка «Принять оплату за обслуживание»');
+    await nextButton(page).click();
+    await expect(page.locator('[data-fee-pay-dialog]')).toBeVisible();
   });
 
   test('(проверка задачи #87) шаг «Выбрать тему оформления» без экрана засчитывается только показом: «Показать как» подсвечивает переключатель темы, «Готово» засчитывает шаг', async ({

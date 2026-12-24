@@ -133,6 +133,8 @@ export interface TourOptions {
   screen: string | null;
   module: TourEnv['module'];
   tabHrefOf: (module: string, tab?: string) => string | null;
+  /** Видимые вкладки модуля (пусто — модуль без вкладок). */
+  tabsOf: (module: string) => readonly unknown[];
   navigate: (screen: string) => void;
   steps: () => readonly KbStep[];
   /** «Перейти» шага. */
@@ -160,6 +162,15 @@ function stepScreen(step: KbStep, show: { scr?: string | undefined } | null): st
   const target = KB_GO[step.id];
   if (target?.module) return target.tab ? `${target.module}.${target.tab}` : target.module;
   return step.screens[0] ?? step.module ?? null;
+}
+
+/** Открытый экран показа: у модуля без вкладок («Файловый менеджер» — `files`) вкладки в адресе нет. */
+export function openableScreen(
+  screen: string | null,
+  tabsOf: (module: string) => readonly unknown[],
+): string | null {
+  const module = screen?.split('.')[0];
+  return module && screen !== module && !tabsOf(module).length ? module : screen;
 }
 
 /** Место шага без сценария: «+ Добавить» модуля, своё место из «Перейти» или экран целиком. */
@@ -302,7 +313,7 @@ export function useTour(o: TourOptions): { controls: TourControls; overlay: Reac
         opts.current.go(run.sid);
         return;
       }
-      await dom.base(sh?.scr ?? run.scr);
+      await dom.base(run.scr);
       const before = dom.windows();
       const acts = sh?.doit ?? ['stepgo'];
       for (const a of acts) await dom.act(a);
@@ -455,7 +466,7 @@ export function useTour(o: TourOptions): { controls: TourControls; overlay: Reac
             kind: 'step',
             sid: id,
             key: `bu.kb.show.${opts.current.userId}.step.${id}`,
-            scr: stepScreen(s, sh),
+            scr: openableScreen(stepScreen(s, sh), opts.current.tabsOf),
             items: (c) =>
               kbStepShowItems(
                 { t: s.title, w: s.why, learn: s.learn, at: s.screens },

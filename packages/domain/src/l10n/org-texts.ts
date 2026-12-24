@@ -117,7 +117,7 @@ export const ORG_TEXTS = {
     section: S,
   },
   'org.feature.finops.hint': {
-    ru: 'Модуль «Финансовые операции» и вкладка «Финансы» в карточке контрагента',
+    ru: 'Модуль «Финансовые операции» и вкладка «Деньги» в карточке контрагента',
     section: S,
   },
   'org.feature.projects.hint': {

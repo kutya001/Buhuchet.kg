@@ -1,6 +1,6 @@
 'use client';
 
-import { KB_HIT_STEPS, type Feature, type MenuModuleId } from '@buhuchet/domain';
+import { KB_HIT_STEPS, kbScreenMatches, type Feature, type MenuModuleId } from '@buhuchet/domain';
 import type { KbMarkResult, KbState, KbStep } from '@buhuchet/shared';
 import { buttonClass, Icon, iconButtonClass, Modal, useToast, useWindow } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -189,7 +189,7 @@ export function nextStepAfter(state: KbState | undefined, id: string): KbStep | 
 
 /** Открыт ли экран шага «Посмотреть» (прототип ckOnScr). */
 export const onStepScreen = (step: KbStep, screen: string | null): boolean =>
-  !!screen && step.screens.some((a) => a === screen || a === screen.split('.')[0]);
+  !!screen && step.screens.some((a) => kbScreenMatches(a, screen));
 
 /**
  * «База знаний» на рабочей странице: управление (`controls` — оболочка кладёт его в `KbContext` и сама
@@ -485,6 +485,7 @@ export function useKbRuntime(shell: KbShellInfo): { controls: KbControls; overla
     screen: shell.screen,
     module: () => shell.current,
     tabHrefOf: (module, tab) => tabHrefOf(module as MenuModuleId, tab),
+    tabsOf: shell.tabsOf,
     navigate: (screen) => {
       const [module, tab] = screen.split('.') as [string, string?];
       const href = tabHrefOf(module as MenuModuleId, tab);

@@ -1,4 +1,6 @@
-import { UI_TEXTS } from '@buhuchet/domain';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { KB_SHOW_GO_TARGET, UI_TEXTS } from '@buhuchet/domain';
 import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../../l10n/translate';
 import {
@@ -6,6 +8,7 @@ import {
   fieldForm,
   fieldText,
   formTitle,
+  productRoot,
   productTarget,
   productUp,
 } from './kb-show-targets';
@@ -128,6 +131,40 @@ describe('«Показать как»: элементы прототипа на 
     expect(fieldText(dm, 'Месяц', 'dm|dmp')).toBe('Месяц отчёта.');
   });
 
+  it('каждое обозначение сценариев refDB есть в продукте: непереведённое облачко пропало бы из показа молча', () => {
+    type Act = string | { click?: string; in?: string };
+    type Item = {
+      s?: string;
+      m?: string;
+      in?: string;
+      up?: string;
+      pre?: Act[];
+      sub?: Act[];
+    };
+    const ref = JSON.parse(
+      readFileSync(path.join(import.meta.dirname, '../../../../../spec/data/refDB.json'), 'utf8'),
+    ) as { kbShows: { step: string; doit?: Act[]; items: Item[] }[] };
+    const lost: string[] = [];
+    const seen = (step: string, proto: string | undefined) => {
+      if (proto && proto !== KB_SHOW_GO_TARGET && !productTarget(proto)) {
+        lost.push(`${step}: ${proto}`);
+      }
+    };
+    for (const show of ref.kbShows) {
+      const acts = show.items.flatMap((i) => [...(i.pre ?? []), ...(i.sub ?? [])]);
+      for (const i of show.items) {
+        seen(show.step, i.s);
+        seen(show.step, i.m);
+        if (i.in && productRoot(i.in) === null) lost.push(`${show.step}: in ${i.in}`);
+        if (i.up && !productUp(i.up)) lost.push(`${show.step}: up ${i.up}`);
+      }
+      for (const a of [...acts, ...(show.doit ?? [])]) {
+        if (typeof a !== 'string') seen(show.step, a.click);
+      }
+    }
+    expect(lost).toEqual([]);
+  });
+
   it('«подняться до» пункта меню и строки карточки — элементы продукта', () => {
     expect(productUp('.mi')).toBe('[role=menuitem]');
     expect(productUp('.kv > div')).toBe('dl > div');
@@ -156,6 +193,9 @@ describe('«Показать как»: элементы прототипа на 
     expect(fieldForm({ title: 'Новый контрагент' }, t)).toBe('nc');
     expect(fieldForm({ title: 'Показатель «Выручка»' }, t)).toBe('ki');
     expect(fieldForm({ title: 'Что-то другое' }, t)).toBeUndefined();
+    // «Причина» есть в трёх формах: у ставки — своя подсказка, иначе она терялась молча (v217).
+    const rate = (s: string) => s === '[data-fee-tariff-dialog]';
+    expect(fieldForm({ title: 'Стоимость обслуживания: ОсОО «Ала-Тоо»', has: rate }, t)).toBe('tf');
     expect(formTitle('Удалить «Договор.pdf»?')).toBe('Удалить «…»?');
   });
 });

@@ -241,9 +241,11 @@ test.describe('Этап 2: форма контрагента', () => {
       'rcal',
       'daymonth',
       'tcal',
+      // Урок v217 (остальные новые — с правом или функцией, которых здесь нет).
+      'pcal',
     ]) {
       const look = await acct.post(`/api/kb/steps/${id}/look`, { headers: { origin } });
-      expect(look.status(), await look.text()).toBe(200);
+      expect(look.status(), `${id}: ${await look.text()}`).toBe(200);
     }
     for (const hit of ['search', 'cols', 'grp', 'xls', 'stats', 'swipe']) {
       const used = await acct.post(`/api/kb/hits/${hit}`, { headers: { origin } });

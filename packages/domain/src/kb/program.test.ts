@@ -200,6 +200,23 @@ describe('программа обучения', () => {
     });
   });
 
+  it('уроки v217: «Обращения с сайта» — с сайтом или страницей контрагента, «Месяц без обслуживания» — с правом видеть плату', () => {
+    const rules = { appeals: KB_STEP_RULES.appeals!, feemon: KB_STEP_RULES.feemon! };
+    const appeals = step('appeals', 'cps', 25.6, { perm: 'siteAppeals' });
+    const who = (features: Feature[]) => access({ perms: ['siteAppeals'], features });
+    expect(kbStepVisible(appeals, who(['site']), rules)).toBe(true);
+    expect(kbStepVisible(appeals, who(['cppage']), rules)).toBe(true);
+    expect(kbStepVisible(appeals, who(['taxpay']), rules)).toBe(false);
+    expect(kbStepVisible(appeals, access({ features: ['site'] }), rules)).toBe(false);
+    const feemon = step('feemon', 'fee', 43.2, { perm: 'tariff', featk: 'fee' });
+    const fee = (perms: PermissionId[], features: Feature[] = ['fee']) =>
+      kbStepVisible(feemon, access({ perms, features }), rules);
+    expect(fee(['tariff', 'fee'])).toBe(true);
+    expect(fee(['tariff'])).toBe(false);
+    expect(fee(['fee'])).toBe(false);
+    expect(fee(['tariff', 'fee'], [])).toBe(false);
+  });
+
   it('шаги модулей, которых ещё нет, и выключенные администратором шаги скрыты', () => {
     expect(
       kbStepVisible(
@@ -469,6 +486,11 @@ describe('урок, экран шага, первое использование
     expect(kbOnStepScreen(def, 'staff', 'roles')).toBe(true);
     expect(kbOnStepScreen(def, 'staff', 'list')).toBe(false);
     expect(kbOnStepScreen(def, 'files', null)).toBe(true);
+    // «Файловый менеджер» без «Страницы контрагента» — без вкладок: шаг `files.all` засчитывается и на нём.
+    const all = { ...def, at: ['files.all'] };
+    expect(kbOnStepScreen(all, 'files', null)).toBe(true);
+    expect(kbOnStepScreen(all, 'files', 'sent')).toBe(false);
+    expect(kbOnStepScreen(all, 'fin', null)).toBe(false);
   });
 
   it('первое использование засчитывает «Сделать» и «Посмотреть» раздела списков, а не прочие «Посмотреть»', () => {
@@ -528,7 +550,7 @@ describe('Н-105 аудита 06.12: шаги денег в «Моём уров�
       modules: ['home', 'cps', 'reports', 'fin', 'org', 'kb'],
     });
     expect(ids(owner, 'money')).toEqual(['in', 'split', 'pay', 'bonus', 'journal', 'svc']);
-    expect(ids(owner, 'fee')).toEqual(['debtors', 'feepay', 'feepause']);
+    expect(ids(owner, 'fee')).toEqual(['debtors', 'feepay', 'feepause', 'feemon']);
     expect(ids(owner, 'cps')).toEqual(expect.arrayContaining(['tariff', 'flags', 'balance']));
   });
 

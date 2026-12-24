@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import {
   FEATURES,
   MENU_MODULE_IDS,
@@ -644,5 +646,28 @@ describe('appPathRedirect — перенаправление адреса про
     expect(appPathRedirect(me(), '/login')).toBeNull();
     expect(appPathRedirect(me(), '/application/x')).toBeNull();
     expect(appPathRedirect(me(), null)).toBeNull();
+  });
+});
+
+describe('инструкции не отстают от экранов (доработки 24.12.2026)', () => {
+  const ref = JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '../../../../spec/data/refDB.json'), 'utf8'),
+  ) as {
+    kbUi: { tabs: Record<string, unknown> };
+    kbArticles: { id: string; html: string }[];
+    permissions: { id: string; name: string }[];
+  };
+
+  it('у каждой вкладки каждого модуля есть пояснение для «Обзора экрана»', () => {
+    const lost = MENU_MODULE_IDS.flatMap((id) =>
+      (MODULES[id].tabs ?? []).map((t) => `${id}.${t.id}`),
+    ).filter((k) => !ref.kbUi.tabs[k]);
+    expect(lost).toEqual([]);
+  });
+
+  it('в статье «Роли и права» описано каждое право', () => {
+    const { html } = ref.kbArticles.find((a) => a.id === 'a3')!;
+    expect(ref.permissions.map((p) => p.id).sort()).toEqual([...PERMISSION_IDS].sort());
+    expect(ref.permissions.filter((p) => !html.includes(p.name)).map((p) => p.name)).toEqual([]);
   });
 });

@@ -24,7 +24,9 @@ const CKG=[
  {id:'dicts',items:[
   {id:'types',star:1,perm:'dicts',done:()=>Object.values(ORG.types).some(t=>t.on),go:G('dicts','types','#dt-first, #dg')},
   {id:'typecfg',perm:'dicts',done:()=>hasLog('type')||hasLog('org',null,/^Настройки «/),go:G('dicts','types','#dg')},
-  {id:'pdicts',learn:1,at:['dicts.platform'],go:G('dicts','platform','#mbody')}]},
+  {id:'pdicts',learn:1,at:['dicts.platform'],go:G('dicts','platform','#mbody')},
+  // Уроки v217 (просьба заказчика 24.12.2026: инструкции по нынешнему экрану): календарь, массовое изменение, места учёта, обращения, месяц без обслуживания, папки, файлы контрагентов, дашборды
+  {id:'pcal',learn:1,staff:1,at:['dicts.cal'],go:G('dicts','cal','#mbody .pcal-ms, #mbody')}]},
  {id:'staff',perm:'staff',items:[
   {id:'roles',star:1,done:()=>hasLog('role'),go:G('staff','roles','#mbody')},
   {id:'emps',star:1,done:()=>EMP.length>1,go:G('staff','list','#add-btn','#fab',()=>empAddDlg())},
@@ -39,7 +41,10 @@ const CKG=[
   {id:'pause',learn:1,at:['cps.all'],go:G('cps','all','#mbody')},
   {id:'archive',learn:1,at:['cps.all'],go:G('cps','all','#mbody')},
   {id:'balance',learn:1,staff:1,hit:'cp.hist',go:G('cps','mine','#mbody .gscroll, #mbody .gcards')},
-  {id:'cppage',perm:'cpPage',feat:()=>feat('cppage'),done:()=>CPS.some(c=>c.page&&c.page.on),go:G('cps','all','#mbody .gscroll, #mbody .gcards')}]},
+  {id:'cppage',perm:'cpPage',feat:()=>feat('cppage'),done:()=>CPS.some(c=>c.page&&c.page.on),go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
+  {id:'cpbulk',learn:1,perm:'cpBulk',at:['cps.all'],go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
+  {id:'places',learn:1,perm:'createCp',at:['cps.all'],go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
+  {id:'appeals',learn:1,perm:'siteAppeals',feat:()=>feat('site')||feat('cppage'),at:['cps.appeals'],go:G('cps','appeals','#mbody')}]},
  {id:'reports',items:[
   {id:'assign',star:1,perm:'assign',done:()=>CPS.some(c=>c.assign.length),go:G('reports','matrix','#add-btn','#fab',()=>massAssignDlg())},
   {id:'matrix',learn:1,at:['reports.matrix'],go:G('reports','matrix','#mbody')},
@@ -65,7 +70,8 @@ const CKG=[
  {id:'fee',perm:'fee',feat:()=>feat('fee'),items:[
   {id:'debtors',learn:1,at:['cps.debtors'],go:G('cps','debtors','#mbody')},
   {id:'feepay',done:()=>FEEPAYS.length>0,go:G('cps','debtors','#mbody .gscroll, #mbody .gcards')},
-  {id:'feepause',learn:1,hit:'cp.fee',go:G('cps','all','#mbody .gscroll, #mbody .gcards')}]},
+  {id:'feepause',learn:1,hit:'cp.fee',go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
+  {id:'feemon',learn:1,perm:'tariff',at:['cps.all'],go:G('cps','all','#mbody .gscroll, #mbody .gcards')}]},
  {id:'tasks',feat:()=>feat('tasks'),items:[
   {id:'mtask',perm:'tasksCreate',done:()=>TASKS.some(t=>!t.reg),go:G('tasks','byme','#add-btn','#fab',()=>taskDlg())},
   // «Поставить задачу с повтором»: «Перейти» открывает новую задачу, как у «Поставить первую ручную задачу» (до v185 шаг вёл никуда)
@@ -90,14 +96,18 @@ const CKG=[
   {id:'kcard',learn:1,hit:'cp.kpi',go:G('cps','all','#mbody .gscroll, #mbody .gcards')}]},
  {id:'files',feat:()=>feat('files'),items:[
   {id:'upload',done:()=>FILES.length>0,go:G('files',null,'#add-btn','#fab',()=>uploadDlg())},
-  {id:'ffind',learn:1,at:['files'],go:G('files',null,'#mbody')}]},
+  {id:'ffind',learn:1,at:['files'],go:G('files',null,'#mbody')},
+  {id:'fold',learn:1,at:['files.all','files'],go:G('files',null,'#mbody .fd-side, #mbody')},
+  {id:'fsent',learn:1,feat:()=>feat('cppage'),at:['files.sent'],go:G('files','sent','#mbody')}]},
  // «Витрина данных» (пакет 20.11, этап 3, П3): «Показать» — первое использование; «Выпустить API-токен» — не в демо-организации (там токены не выпускаются),
  // «Перейти» при выключенном «Внешнем доступе по API» подсвечивает полосу с «Открыть настройки», а не открывает окно, которое всё равно откажет
  {id:'dm',items:[
   {id:'dmshow',go:G('dm','out','#dm-go')},
   {id:'dmxl',learn:1,at:['dm.out'],go:G('dm','out','#dm-res')},
+  {id:'dmdash',learn:1,staff:1,at:['dm.out'],go:G('dm','out','#dm-res')},
   {id:'dmcat',learn:1,at:['dm.tpl'],go:G('dm','tpl','#mbody .dm-cards')},
-  {id:'dmtok',feat:()=>!dmDemo(),go:G('dm','tok','#add-btn','#fab',()=>{if(ORG.apiOn)dmNewDlg();else ckFlash('#mbody .note.red')})}]},
+  {id:'dmtok',feat:()=>!dmDemo(),go:G('dm','tok','#add-btn','#fab',()=>{if(ORG.apiOn)dmNewDlg();else ckFlash('#mbody .note.red')})},
+  {id:'dmlnk',learn:1,perm:'dmLinks',at:['dm.lnk'],go:G('dm','lnk','#mbody')}]},
  {id:'home',items:[
   {id:'today',learn:1,at:['home.today'],go:G('home','today','#mbody .plates')},
   {id:'hcal',learn:1,at:['home.today'],go:G('home','today','#home-cal')},

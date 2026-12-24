@@ -654,7 +654,7 @@ function Chart({ t, data, row }: { t: Translate; data: KpiCard; row: KpiCard['ro
   const totals = indicatorTotals(values);
   const main = row.indicator.total;
   return (
-    <section className="rounded-lg border border-line bg-pane p-3.5">
+    <section className="rounded-lg border border-line bg-pane p-3.5" data-kpi-card-chart="">
       <h3 className="mt-0 mb-2 flex items-center gap-2 text-[14px] font-semibold">
         {t('kpi.card.chart_title', { name: row.indicator.name })}
         <span className="flex-1" />
