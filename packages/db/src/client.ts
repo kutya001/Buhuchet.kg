@@ -7,7 +7,10 @@ export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export interface DbHandle {
   db: Db;
-  /** Сырой клиент postgres.js — только для служебных запросов (миграции, тесты). */
+  /**
+   * Сырой клиент postgres.js — только для служебных запросов (миграции, тесты): запросы шаблоном
+   * `sql`…`` и `reserve()` защита `onePerConnection` не покрывает.
+   */
   sql: postgres.Sql;
   close(): Promise<void>;
 }
@@ -46,8 +49,11 @@ type ExecuteHook = { onexecute?: (connection: unknown) => unknown };
  */
 function onePerConnection(sql: postgres.Sql): void {
   const send = sql.unsafe as (query: string, args?: unknown[], options?: ExecuteHook) => unknown;
-  const guarded: typeof send = (query, args = [], options = {}) =>
-    send(query, args, { ...options, onexecute: options.onexecute ?? (() => false) });
+  const guarded: typeof send = (query, args = [], options = {}) => {
+    // На таком параметре postgres.js отвечает ошибкой, но соединение оставляет открытым для дописывания.
+    if (args.includes(undefined)) throw new Error('Запрос к базе с параметром undefined');
+    return send(query, args, { ...options, onexecute: options.onexecute ?? (() => false) });
+  };
   sql.unsafe = guarded as typeof sql.unsafe;
 }
 

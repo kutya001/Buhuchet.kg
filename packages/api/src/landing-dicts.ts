@@ -9,6 +9,7 @@ import {
   type VideoRecord,
 } from '@buhuchet/db';
 import type { LandingVideo } from '@buhuchet/shared';
+import { sql } from 'drizzle-orm';
 
 /**
  * Справочники лендинга для гостя: числа полосы цифр, цены, коды стран поля «Телефон» формы заявки и видео
@@ -28,6 +29,9 @@ export const LANDING_DICTS_TTL_MS = 60_000;
 /** Сколько главная страница ждёт ответа базы: дольше гость ждать не должен (docs/decisions.md п. О-109). */
 export const LANDING_DICTS_WAIT_MS = 5_000;
 
+/** Сколько можно показывать прежние справочники, пока база не отвечает: старше — уже ошибка. */
+export const LANDING_DICTS_STALE_MS = 24 * 60 * 60_000;
+
 /** Ответ базы или ошибка, если она молчит дольше `ms` (сам запрос не прерывается). */
 function answerWithin<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -46,21 +50,32 @@ function answerWithin<T>(work: Promise<T>, ms: number): Promise<T> {
  * телефонов», тот же, по которому сервер проверяет номер заявки. Справочники платформы общие и без
  * организации: читаются без входа, как в `POST /api/leads`. Хранятся в памяти не дольше `ttlMs`
  * (ТЗ: лендинг без обращения к базе на каждое открытие, числа не устаревают). База ответила ошибкой или
- * молчит дольше `waitMs` — страница открывается с прежними справочниками, следующая попытка — через
- * `ttlMs`; прежних ещё нет — ошибка, и следующее открытие спросит базу снова.
+ * молчит дольше `waitMs` — страница открывается с прежними справочниками (не старше
+ * `LANDING_DICTS_STALE_MS`), следующая попытка — через `ttlMs`, причина уходит в `onStale` (журнал);
+ * прежних нет — ошибка, и следующее открытие спросит базу снова.
  */
 export function landingDictsLoader(
   load: () => Promise<LandingDicts>,
-  { ttlMs = LANDING_DICTS_TTL_MS, waitMs = LANDING_DICTS_WAIT_MS } = {},
+  {
+    ttlMs = LANDING_DICTS_TTL_MS,
+    waitMs = LANDING_DICTS_WAIT_MS,
+    onStale,
+  }: { ttlMs?: number; waitMs?: number; onStale?: (err: unknown) => void } = {},
 ): (now?: number) => Promise<LandingDicts> {
   let cached: { at: number; value: Promise<LandingDicts> } | undefined;
-  let last: LandingDicts | undefined;
+  let last: { at: number; dicts: LandingDicts } | undefined;
   return (now = Date.now()) => {
     if (cached && now - cached.at < ttlMs) return cached.value;
     const value = answerWithin(load(), waitMs).then(
-      (fresh) => (last = fresh),
+      (dicts) => {
+        last = { at: now, dicts };
+        return dicts;
+      },
       (err: unknown) => {
-        if (last) return last;
+        if (last && now - last.at < LANDING_DICTS_STALE_MS) {
+          onStale?.(err);
+          return last.dicts;
+        }
         if (cached === entry) cached = undefined;
         throw err;
       },
@@ -86,13 +101,24 @@ export function landingVideoOf(v: VideoRecord): LandingVideo {
   };
 }
 
-/** Чтение справочников лендинга из базы (роль приложения, без контекста организации). */
-export async function readLandingDicts(db: Db): Promise<LandingDicts> {
-  const [numbers, prices, codes, videos] = await Promise.all([
-    landingNumbers(db),
-    landingPrices(db),
-    phoneCodeList(db),
-    landingVideoRecords(db),
-  ]);
-  return { numbers, prices, codes, videos: videos.map(landingVideoOf) };
+/**
+ * Чтение справочников лендинга из базы (роль приложения, без контекста организации) — одной транзакцией:
+ * страница без входа занимает одно соединение общего пула, а запрос, которого сайт уже не ждёт, база
+ * снимает сама.
+ */
+export function readLandingDicts(db: Db): Promise<LandingDicts> {
+  return db.transaction(
+    async (tx) => {
+      const limit = String(LANDING_DICTS_WAIT_MS);
+      await tx.execute(
+        sql`select set_config('statement_timeout', ${limit}, true), set_config('idle_in_transaction_session_timeout', ${limit}, true)`,
+      );
+      const numbers = await landingNumbers(tx);
+      const prices = await landingPrices(tx);
+      const codes = await phoneCodeList(tx);
+      const videos = await landingVideoRecords(tx);
+      return { numbers, prices, codes, videos: videos.map(landingVideoOf) };
+    },
+    { accessMode: 'read only' },
+  );
 }

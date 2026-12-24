@@ -23,7 +23,7 @@ describe('createDb: проверка сертификата сервера', () 
 
 /**
  * Посредник между сайтом и базой: считает, сколько запросов соединения ждут ответа одновременно. Запрос —
- * `Query` или `Sync` от сайта, ответ — `ReadyForQuery` базы.
+ * `Query` или `Parse` от сайта, ответ — `ReadyForQuery` базы. Адрес базы — без TLS: поток читается как есть.
  */
 async function countingProxy(target: URL) {
   const seen = { waiting: 0 };
@@ -42,7 +42,7 @@ async function countingProxy(target: URL) {
       };
     };
     const fromSite = parse((type) => {
-      if (type !== 'Q' && type !== 'S') return;
+      if (type !== 'Q' && type !== 'P') return;
       waiting += 1;
       seen.waiting = Math.max(seen.waiting, waiting);
     });
@@ -103,6 +103,18 @@ describe.skipIf(!databaseAvailable())(
         ]);
         expect(inside[0]!.n).toBe(5);
         expect(proxy.seen.waiting).toBe(1);
+      } finally {
+        await handle.close();
+      }
+    });
+
+    it('параметр undefined — ошибка до отправки: соединение им не занимается', async () => {
+      const handle = createDb(proxy.url, { max: 1 });
+      try {
+        await expect(
+          handle.db.execute(sql`select ${undefined as unknown as string}::text as n`),
+        ).rejects.toThrow();
+        expect((await handle.db.execute(sql`select 1 as n`))[0]!.n).toBe(1);
       } finally {
         await handle.close();
       }

@@ -46,8 +46,11 @@ let landing: ((now?: number) => Promise<LandingDicts>) | undefined;
  */
 export function landingDicts(): Promise<LandingDicts> {
   webApp();
-  const { db } = web!.runtime.deps;
-  landing ??= landingDictsLoader(() => readLandingDicts(db));
+  const { db, logger } = web!.runtime.deps;
+  landing ??= landingDictsLoader(() => readLandingDicts(db), {
+    onStale: (err) =>
+      logger.warn({ err }, 'справочники лендинга: база не ответила, показаны прежние'),
+  });
   return landing();
 }
 

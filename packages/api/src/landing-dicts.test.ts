@@ -6,6 +6,7 @@ import {
 } from '@buhuchet/db/testing';
 import { describe, expect, it } from 'vitest';
 import {
+  LANDING_DICTS_STALE_MS,
   LANDING_DICTS_TTL_MS,
   landingDictsLoader,
   readLandingDicts,
@@ -50,11 +51,33 @@ describe('справочники лендинга (задача #165)', () => {
       () => Promise.reject(new Error('база недоступна')),
       async () => dicts(4),
     ];
-    const load = landingDictsLoader(() => answers.shift()!(), { waitMs: 20 });
+    const reasons: string[] = [];
+    const load = landingDictsLoader(() => answers.shift()!(), {
+      waitMs: 20,
+      onStale: (err) => reasons.push((err as Error).message),
+    });
     expect((await load(0)).numbers.regimes).toBe(1);
     expect((await load(LANDING_DICTS_TTL_MS)).numbers.regimes).toBe(1);
+    // Следующая попытка — через минуту: до неё гости базу не ждут.
+    expect((await load(2 * LANDING_DICTS_TTL_MS - 1)).numbers.regimes).toBe(1);
+    expect(answers).toHaveLength(2);
     expect((await load(2 * LANDING_DICTS_TTL_MS)).numbers.regimes).toBe(1);
     expect((await load(3 * LANDING_DICTS_TTL_MS)).numbers.regimes).toBe(4);
+    expect(reasons).toEqual([expect.stringContaining('база не ответила'), 'база недоступна']);
+  });
+
+  it('прежние справочники старше суток не показываются: снятое видео и старая цена не живут без конца', async () => {
+    let fail = false;
+    const load = landingDictsLoader(async () => {
+      if (fail) throw new Error('база недоступна');
+      return dicts(1);
+    });
+    await load(0);
+    fail = true;
+    expect((await load(LANDING_DICTS_STALE_MS - 1)).numbers.regimes).toBe(1);
+    await expect(load(LANDING_DICTS_STALE_MS + LANDING_DICTS_TTL_MS)).rejects.toThrow(
+      'база недоступна',
+    );
   });
 
   it('база молчит с первого открытия — ошибка по сроку, а не ожидание без конца; следующее открытие спрашивает снова', async () => {
