@@ -8,6 +8,8 @@ import { useT } from '../../l10n/provider';
 import type { Translate } from '../../l10n/translate';
 import { mountPlayer, type PlayerControl, type PlayerTexts } from './player';
 import { sendVideoMeta } from './video-data';
+// Стили окна видео — здесь: плеер есть в каждом окне, в том числе у гостя лендинга и контрагента.
+import './video.css';
 
 /*
  * Плеер в окне видео: у сотрудника, гостя лендинга, контрагента на его странице и в Админке. Отдельно от

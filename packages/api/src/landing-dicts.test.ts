@@ -43,6 +43,31 @@ describe('справочники лендинга (задача #165)', () => {
     expect((await load(1)).numbers.regimes).toBe(7);
   });
 
+  it('база молчит или отвечает ошибкой — страница открывается с прежними справочниками (п. О-109)', async () => {
+    const answers: (() => Promise<LandingDicts>)[] = [
+      async () => dicts(1),
+      () => new Promise<never>(() => {}),
+      () => Promise.reject(new Error('база недоступна')),
+      async () => dicts(4),
+    ];
+    const load = landingDictsLoader(() => answers.shift()!(), { waitMs: 20 });
+    expect((await load(0)).numbers.regimes).toBe(1);
+    expect((await load(LANDING_DICTS_TTL_MS)).numbers.regimes).toBe(1);
+    expect((await load(2 * LANDING_DICTS_TTL_MS)).numbers.regimes).toBe(1);
+    expect((await load(3 * LANDING_DICTS_TTL_MS)).numbers.regimes).toBe(4);
+  });
+
+  it('база молчит с первого открытия — ошибка по сроку, а не ожидание без конца; следующее открытие спрашивает снова', async () => {
+    let silent = true;
+    const load = landingDictsLoader(
+      () => (silent ? new Promise<never>(() => {}) : Promise.resolve(dicts(7))),
+      { waitMs: 20 },
+    );
+    await expect(load(0)).rejects.toThrow('база не ответила');
+    silent = false;
+    expect((await load(1)).numbers.regimes).toBe(7);
+  });
+
   it.skipIf(!databaseAvailable())(
     'числа, цены и коды стран — из справочников платформы, роль приложения читает их без входа',
     async () => {
