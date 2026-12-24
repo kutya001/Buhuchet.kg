@@ -59,6 +59,14 @@ const note = (v: { id: string; title: string }, kind: string) => ({
   ],
 });
 
+/** Список целиком по правилам Админки: не принят хоть один ролик — ошибка до любых изменений. */
+export function checkStandVideos(list: readonly StandVideoItem[]): void {
+  for (const item of list.map(normalized)) {
+    const problem = problemOf(item);
+    if (problem) throw new Error(`Ролик ${item.id} не принят: ${problem}`);
+  }
+}
+
 /**
  * Записи готовых роликов на стенде (docs/deviations.md п. О-231): нового ролика нет — заводится
  * опубликованным, файл сменился — запись обновляется, тот же файл — не трогается (правки Админки
@@ -68,11 +76,8 @@ export async function seedStandVideos(
   db: Db,
   list: readonly StandVideoItem[],
 ): Promise<SeedReport> {
+  checkStandVideos(list);
   const items = list.map(normalized);
-  for (const item of items) {
-    const problem = problemOf(item);
-    if (problem) throw new Error(`Ролик ${item.id} не принят: ${problem}`);
-  }
   const report: SeedReport = { inserted: 0, updated: 0, unchanged: 0 };
   await db.transaction(async (tx) => {
     const steps = new Set((await kbCatalog(tx)).steps.map((s) => s.id));

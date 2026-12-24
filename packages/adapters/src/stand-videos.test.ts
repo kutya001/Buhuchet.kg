@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { loadStandVideosUrl } from './config';
+import { loadProductionVideosUrl, loadStandVideosUrl } from './config';
 import {
+  PRODUCTION_STORAGE_MAX_BYTES,
   readStandVideos,
   STAND_STORAGE_MAX_BYTES,
   standVideoKeys,
@@ -59,6 +60,35 @@ describe('готовые ролики тестового стенда (docs/devi
     expect(loadStandVideosUrl({ ...env, APP_ENV: 'production' })).toBeNull();
     expect(loadStandVideosUrl({ ...env, GITHUB_WORKFLOW: 'Release production' })).toBeNull();
     expect(loadStandVideosUrl({ ...env, GITHUB_REPOSITORY: 'a/b/../c' })).toBeNull();
+  });
+
+  it('рабочий сайт: адрес — только в «Videos production» и только по полному SHA (п. О-236)', () => {
+    const commit = 'c'.repeat(40);
+    const env = {
+      GITHUB_WORKFLOW: 'Videos production',
+      APP_ENV: 'production',
+      GITHUB_REPOSITORY: 'a/b',
+    };
+    expect(loadProductionVideosUrl(commit, env)).toBe(
+      `https://raw.githubusercontent.com/a/b/${commit}`,
+    );
+    expect(loadProductionVideosUrl(commit, {})).toBeNull();
+    expect(loadProductionVideosUrl(commit, { ...env, APP_ENV: 'staging' })).toBeNull();
+    for (const GITHUB_WORKFLOW of ['Release production', 'Migrate test']) {
+      expect(loadProductionVideosUrl(commit, { ...env, GITHUB_WORKFLOW })).toBeNull();
+    }
+    expect(loadProductionVideosUrl(commit, { ...env, GITHUB_REPOSITORY: 'a/b/../c' })).toBeNull();
+    for (const bad of [
+      '',
+      'main',
+      'refs/heads/claude/stand-videos',
+      'c'.repeat(39),
+      `${commit}/..`,
+    ]) {
+      expect(loadProductionVideosUrl(bad, env)).toBeNull();
+    }
+    // Стенд в этом запуске роликов не ищет.
+    expect(loadStandVideosUrl(env)).toBeNull();
   });
 
   it('ветки нет — null; список читается по схеме', async () => {
@@ -119,5 +149,9 @@ describe('готовые ролики тестового стенда (docs/devi
     await expect(uploadStandVideos(full, URL_, manifest, files.get)).rejects.toThrow('нет места');
     expect(files.asked).toEqual([]);
     expect(await storage.exists('org/a')).toBe(true);
+    // У рабочего сайта предел свой: те же файлы помещаются.
+    expect(
+      await uploadStandVideos(full, URL_, manifest, files.get, PRODUCTION_STORAGE_MAX_BYTES),
+    ).toMatchObject({ uploaded: 2 });
   });
 });

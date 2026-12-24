@@ -400,6 +400,18 @@ export function loadStandVideosUrl(env: Env = process.env): string | null {
   return `https://raw.githubusercontent.com/${repo}/refs/heads/claude/stand-videos`;
 }
 
+/**
+ * Откуда брать готовые ролики рабочего сайта (docs/deviations.md п. О-236): коммит той же ветки, который
+ * назван при запуске GitHub «Videos production» и одобрен заказчиком. Адрес — по полному SHA, а не по
+ * ветке: после одобрения файлы и список подменить нельзя. В остальных запусках и локально — null.
+ */
+export function loadProductionVideosUrl(commit: string, env: Env = process.env): string | null {
+  const repo = env.GITHUB_REPOSITORY ?? '';
+  if (env.GITHUB_WORKFLOW !== 'Videos production' || env.APP_ENV !== 'production') return null;
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[0-9a-f]{40}$/.test(commit)) return null;
+  return `https://raw.githubusercontent.com/${repo}/${commit}`;
+}
+
 /** Есть ли в окружении всё для хранилища — для необязательных интеграционных тестов. */
 export function hasStorageEnv(env: Env = process.env): boolean {
   return StorageEnv.safeParse(Object.fromEntries(Object.entries(env).filter(([, v]) => v))).success;

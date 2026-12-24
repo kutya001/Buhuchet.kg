@@ -15,8 +15,9 @@ import { platformFileKey, type Storage } from './storage';
 /*
  * Готовые ролики для тестового стенда (решение заказчика 23.12.2026; docs/deviations.md п. О-231). Файлы
  * временно лежат в отдельной ветке репозитория продукта, шаги «Migrate test» переносят их в хранилище
- * и записи видео, потом ветка удаляется. На рабочем сайте и в остальных запусках адреса нет
- * (`loadStandVideosUrl`) — ничего не происходит; нет ветки — тоже.
+ * и записи видео, потом ветка удаляется. В остальных запусках адреса нет (`loadStandVideosUrl`) — ничего
+ * не происходит; нет ветки — тоже. На рабочий сайт те же ролики переносит отдельный запуск «Videos
+ * production» — из названного коммита этой ветки (`loadProductionVideosUrl`, п. О-236).
  */
 
 const FileName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/);
@@ -29,6 +30,11 @@ export const STAND_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
  * Supabase (в тарифе 100 ГБ на все проекты), свой предел нужен от ошибки в списке роликов.
  */
 export const STAND_STORAGE_MAX_BYTES = 3 * 1024 * 1024 * 1024;
+/**
+ * То же для рабочего сайта: рядом с роликами лежат файлы организаций, их место растёт само. Предел —
+ * пятая часть тарифа (100 ГБ на все проекты): ролики не займут место, нужное файлам организаций.
+ */
+export const PRODUCTION_STORAGE_MAX_BYTES = 20 * 1024 * 1024 * 1024;
 
 const StandVideoItem = z.object({
   id: z.string().regex(/^vd-[a-z0-9-]{1,60}$/),
@@ -94,7 +100,7 @@ export async function readStandVideos(
 ): Promise<StandVideosManifest | null> {
   const res = await get(`${url}/manifest.json`);
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Список роликов стенда не прочитан: ${res.status}`);
+  if (!res.ok) throw new Error(`Список роликов не прочитан: ${res.status}`);
   return StandVideosManifest.parse(await res.json());
 }
 
@@ -132,6 +138,7 @@ export async function uploadStandVideos(
   url: string,
   manifest: StandVideosManifest,
   get: Fetch = fetch,
+  maxBytes: number = STAND_STORAGE_MAX_BYTES,
 ): Promise<{ uploaded: number; skipped: number; used: number }> {
   const { used, sizes } = await usedBytes(storage);
   const all = manifest.items.flatMap((item) => {
@@ -155,10 +162,10 @@ export async function uploadStandVideos(
   });
   const todo = all.filter((f) => sizes.get(f.key) !== f.size);
   const need = todo.reduce((sum, f) => sum + f.size, 0);
-  if (used + need > STAND_STORAGE_MAX_BYTES) {
+  if (used + need > maxBytes) {
     const mb = (n: number) => Math.ceil(n / 1024 / 1024);
     throw new Error(
-      `В хранилище стенда нет места для роликов: занято ${mb(used)} МБ, нужно ещё ${mb(need)} МБ, предел ${mb(STAND_STORAGE_MAX_BYTES)} МБ`,
+      `В хранилище нет места для роликов: занято ${mb(used)} МБ, нужно ещё ${mb(need)} МБ, предел ${mb(maxBytes)} МБ`,
     );
   }
   for (const f of todo) {

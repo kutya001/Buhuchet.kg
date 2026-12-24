@@ -56,7 +56,7 @@ export {
   TABLE_SECTIONS,
   type PlatformDictsReport,
 } from './platform-dicts';
-export { seedStandVideos } from './stand-videos';
+export { checkStandVideos, seedStandVideos } from './stand-videos';
 export { seedMessageTemplates, seedStatusTones } from './system-dicts';
 
 export interface SeedAllResult {
