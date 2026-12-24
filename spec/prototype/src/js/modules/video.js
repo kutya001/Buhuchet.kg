@@ -48,7 +48,7 @@ function ytId(u){const m=/^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com\/(?:wat
 
 /* ═════════════ Плеер ═════════════ */
 // Один плеер для «Окна видео» и карточки видео в Админке. Источник: файл платформы — встроенный плеер браузера без кнопки скачивания;
-// YouTube — встроенный плеер www.youtube-nocookie.com, загружается только после открытия окна; начальные видео-файлы прототипа — имитация плеера.
+// YouTube — встроенный плеер www.youtube-nocookie.com, загружается только после открытия окна, кнопки — наши (разделы на шкале, субтитры и на весь экран); начальные видео-файлы прототипа — имитация плеера.
 // o: {track:'user'|'guest'|null, start, onInfo(), onDur(d), onYt(ok)}
 function vidPlayer(host,v,o={}){
   const kind=v.src==='yt'?'yt':v.src==='file'&&VID_BLOB[v.id]?'file':'sim';const dur=()=>v.dur||0;
@@ -56,11 +56,11 @@ function vidPlayer(host,v,o={}){
   const T={ps:null,pt:0,lt:null,ui:0,w:performance.now(),acc:0,started:false,ended:false,drag:false,fail:null,dead:false};
   host.innerHTML=`<div class="vp-box vk-${kind}" tabindex="-1"><div class="vp-st">${kind==='sim'?`<div class="vp-sim">${vidCover(v,{cls:'vp-cv',land:o.track==='guest',nop:1,nod:1})}<span class="vp-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="vp-cap">${ic('info','sm')}<span>Прототип: на сайте здесь играет видео из хранилища</span></span></div>`:kind==='file'?'<video class="vp-v" playsinline preload="metadata" controlslist="nodownload noremoteplayback noplaybackrate" disablepictureinpicture disableremoteplayback></video>':'<div class="vp-yt"></div>'}
     ${kind==='yt'?'':`<button type="button" class="vp-big" aria-label="Смотреть">${ic('pl')}</button>`}<div class="vp-ov" hidden></div></div>
-    ${kind==='yt'?'':`<div class="vp-bar"><button type="button" class="vp-b vp-pp" aria-label="Смотреть" title="Смотреть${isMobile()?'':' (пробел)'}">${ic('pl')}</button><span class="vp-tm"><span class="vp-c">0:00</span> / <span class="vp-d">${vidT(dur())}</span></span>
+    <div class="vp-bar"><button type="button" class="vp-b vp-pp" aria-label="Смотреть" title="Смотреть${isMobile()?'':' (пробел)'}">${ic('pl')}</button><span class="vp-tm"><span class="vp-c">0:00</span> / <span class="vp-d">${vidT(dur())}</span></span>
       <span class="vp-sk"><span class="vp-tr"><span class="vp-seg"></span><span class="vp-fill"></span></span><input type="range" class="vp-rg" min="0" max="${dur()||1}" step="0.1" value="0" aria-label="Шкала времени"></span>
       <button type="button" class="vp-b vp-mu" aria-label="Выключить звук" title="Звук">${ic('vol')}</button><input type="range" class="vp-vl" min="0" max="1" step="0.05" value="1" aria-label="Громкость">
       <select class="vp-rt" aria-label="Скорость" title="Скорость">${VID_RATES.map(r=>`<option value="${r}" ${r===1?'selected':''}>${String(r).replace('.',',')}×</option>`).join('')}</select>
-      <button type="button" class="vp-b vp-fs" aria-label="На весь экран" title="На весь экран">${ic('maximize')}</button></div>`}</div>`;
+      <button type="button" class="vp-b vp-fs" aria-label="На весь экран" title="На весь экран">${ic('maximize')}</button></div></div>`;
   const box=$('.vp-box',host),st=$('.vp-st',host),ov=$('.vp-ov',host),big=$('.vp-big',host);
   // Адаптеры: sim — свои часы; file — <video>; yt — плеер YouTube через postMessage (без внешнего скрипта)
   let ad;
@@ -69,21 +69,24 @@ function vidPlayer(host,v,o={}){
     e.onloadedmetadata=()=>{if(isFinite(e.duration)&&e.duration>0){const d=Math.round(e.duration);if(!v.dur||Math.abs(v.dur-d)>1){v.dur=d;if(o.onDur)o.onDur(d);dbSoon()}$('.vp-d',host).textContent=vidT(dur());$('.vp-rg',host).max=dur()}};
     e.onplay=e.onpause=()=>ui();e.onended=()=>ended();e.onerror=()=>fail('net');
     ad={play(){e.play().catch(()=>{})},pause(){e.pause()},time:()=>e.currentTime||0,playing:()=>!e.paused&&!e.ended,rate:()=>e.playbackRate,seek(x){try{e.currentTime=x}catch(z){}},setRate(r){e.playbackRate=r},setVol(x,m){e.volume=x;e.muted=m},adv(){},stop(){e.pause();e.removeAttribute('src');e.load()}}}
-  else{const y={t:0,at:0,st:-1,r:1,ok:false,ifr:null,tries:0,hs:0};const W='https://www.youtube-nocookie.com';
+  else{const y={t:0,at:0,st:-1,r:1,ok:false,ifr:null,tries:0,hs:0,sk:null,pend:null,vol:[1,false]};const W='https://www.youtube-nocookie.com';
     const cmd=(f,a=[])=>{try{y.ifr&&y.ifr.contentWindow.postMessage(JSON.stringify({event:'command',func:f,args:a,id:1,channel:'widget'}),W)}catch(z){}};
+    const setSt=n=>{if(n===y.st)return;y.st=n;if(n===1){T.started=true;T.ended=false;if(v.ytBad){v.ytBad=false;dbSoon()}if(o.onYt)o.onYt(true)}if(n===0)ended();else ui()};
+    // После перехода плеер ещё присылает прежнее время: до 3 секунд такие ответы пропускаются, иначе подсветка раздела прыгает назад
+    const setT=t=>{const n=performance.now();if(y.sk){if(n-y.sk.at<3000&&Math.abs(t-y.sk.t)>2)return;y.sk=null}y.t=t;y.at=n};
     y.msg=e=>{if(!y.ifr||e.source!==y.ifr.contentWindow)return;let d=e.data;try{if(typeof d==='string')d=JSON.parse(d)}catch(z){return}if(!d||!d.event)return;
-      if(!y.ok){y.ok=true;clearInterval(y.hs);['onStateChange','onError','onPlaybackRateChange'].forEach(n=>cmd('addEventListener',[n]))}
-      const i=d.info||{};if(d.event==='infoDelivery'||d.event==='initialDelivery'){if(i.currentTime!=null){y.t=+i.currentTime;y.at=performance.now()}if(i.playerState!=null)y.st=+i.playerState;if(i.playbackRate)y.r=+i.playbackRate;if(i.duration>0){const dd=Math.round(i.duration);if(!v.dur||Math.abs(v.dur-dd)>1){v.dur=dd;if(o.onDur)o.onDur(dd);dbSoon()}}}
-      if(d.event==='onStateChange'){y.st=+d.info;if(y.st===1){T.started=true;if(v.ytBad){v.ytBad=false;dbSoon()}if(o.onYt)o.onYt(true)}if(y.st===0)ended()}
+      if(!y.ok){y.ok=true;clearInterval(y.hs);['onStateChange','onError','onPlaybackRateChange'].forEach(n=>cmd('addEventListener',[n]));if(y.pend!=null){cmd('seekTo',[y.pend,true]);y.pend=null}if(y.vol[1]||y.vol[0]!==1)ad.setVol(...y.vol);if(y.r!==1)cmd('setPlaybackRate',[y.r])}
+      const i=d.info||{};if(d.event==='infoDelivery'||d.event==='initialDelivery'){if(i.currentTime!=null)setT(+i.currentTime);if(i.playerState!=null)setSt(+i.playerState);if(i.playbackRate&&d.event==='infoDelivery')y.r=+i.playbackRate;if(i.duration>0){const dd=Math.round(i.duration);if(!v.dur||Math.abs(v.dur-dd)>1){v.dur=dd;if(o.onDur)o.onDur(dd);dbSoon()}$('.vp-d',host).textContent=vidT(dur());$('.vp-rg',host).max=dur()}}
+      if(d.event==='onStateChange')setSt(+d.info);
       if(d.event==='onPlaybackRateChange'&&d.info)y.r=+d.info;
       if(d.event==='onError'){const c=+d.info;fail(c===100||c===101||c===150?'yt':'net')}};
     addEventListener('message',y.msg);
-    y.load=t0=>{const h=$('.vp-yt',host);h.innerHTML='';y.ok=false;y.st=-1;y.t=t0||0;y.at=performance.now();const f=document.createElement('iframe');
-      f.src=`${W}/embed/${encodeURIComponent(v.yt)}?enablejsapi=1&autoplay=1&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3${t0>1?'&start='+Math.floor(t0):''}${/^https?:/.test(location.origin)?'&origin='+encodeURIComponent(location.origin):''}`;
-      f.title=v.t;f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';h.append(f);y.ifr=f;
+    y.load=t0=>{const h=$('.vp-yt',host);h.innerHTML='';y.ok=false;y.st=-1;y.sk=y.pend=null;y.t=t0||0;y.at=performance.now();const f=document.createElement('iframe');
+      f.src=`${W}/embed/${encodeURIComponent(v.yt)}?enablejsapi=1&autoplay=1&controls=0&disablekb=1&fs=0&rel=0&playsinline=1&iv_load_policy=3${t0>1?'&start='+Math.floor(t0):''}${/^https?:/.test(location.origin)?'&origin='+encodeURIComponent(location.origin):''}`;
+      f.title=v.t;f.allow='autoplay; encrypted-media; picture-in-picture';f.referrerPolicy='strict-origin-when-cross-origin';h.append(f);y.ifr=f;
       // Рукопожатие с плеером YouTube; нет ответа за 12 секунд (нет связи) — «Не удалось загрузить видео»
       const ping=()=>{try{f.contentWindow.postMessage(JSON.stringify({event:'listening',id:1,channel:'widget'}),W)}catch(z){}};f.onload=ping;clearInterval(y.hs);y.tries=0;y.hs=setInterval(()=>{if(y.ok){clearInterval(y.hs);return}if(++y.tries>48){clearInterval(y.hs);fail('net');return}ping()},250)};
-    ad={play(){cmd('playVideo')},pause(){cmd('pauseVideo')},time:()=>y.st===1?y.t+(performance.now()-y.at)/1000*y.r:y.t,playing:()=>y.st===1,rate:()=>y.r,seek(x){cmd('seekTo',[x,true]);y.t=x;y.at=performance.now()},setRate(r){cmd('setPlaybackRate',[r])},setVol(){},adv(){},stop(){clearInterval(y.hs);removeEventListener('message',y.msg);if(y.ifr){y.ifr.src='about:blank';y.ifr.remove()}y.ifr=null},y}}
+    ad={play(){if(y.ifr)cmd('playVideo');else y.load(y.t)},pause(){cmd('pauseVideo')},time:()=>y.st===1?y.t+(performance.now()-y.at)/1000*y.r:y.t,playing:()=>y.st===1,rate:()=>y.r,seek(x,drag){if(y.ok)cmd('seekTo',[x,!drag]);else y.pend=x;y.t=x;y.at=performance.now();y.sk={t:x,at:y.at}},setRate(r){y.r=r;cmd('setPlaybackRate',[r])},setVol(x,m){y.vol=[x,m];cmd('setVolume',[Math.round(x*100)]);cmd(m?'mute':'unMute')},adv(){},stop(){clearInterval(y.hs);removeEventListener('message',y.msg);if(y.ifr){y.ifr.src='about:blank';y.ifr.remove()}y.ifr=null},y}}
   // Учёт: секунды, которые действительно проигрались при видимой вкладке; перемотка вперёд пропущенное не засчитывает
   const piece=keep=>{if(T.ps==null)return;const a=T.ps,b=Math.min(T.pt,dur()||T.pt);if(b-a>=.2&&ses){ses.p=segAdd(ses.p,a,b);if(rec){rec.segs=segAdd(rec.segs,a,b);done()}}if(keep)T.ps=T.pt;else T.ps=null};
   const done=()=>{if(!rec||rec.done||!dur())return;if(segLen(rec.segs)>=dur()*.9){rec.done=nowStamp();vidDone(v)}};
@@ -100,13 +103,13 @@ function vidPlayer(host,v,o={}){
   const tk=setInterval(track,250);
   // Ушёл на другую вкладку или свернул окно браузера — видео встаёт на паузу
   const onVis=()=>{if(document.hidden&&ad.playing()){track();ad.pause();piece();save()}};document.addEventListener('visibilitychange',onVis);
-  function ui(){if(kind==='yt')return;const t=ad.time(),d=dur()||1,pl=ad.playing();const pp=$('.vp-pp',host);pp.innerHTML=ic(pl?'ps':'pl');pp.setAttribute('aria-label',pl?'Пауза':'Смотреть');
+  function ui(){const t=ad.time(),d=dur()||1,pl=ad.playing();const pp=$('.vp-pp',host);pp.innerHTML=ic(pl?'ps':'pl');pp.setAttribute('aria-label',pl?'Пауза':'Смотреть');
     $('.vp-c',host).textContent=vidT(t);$('.vp-fill',host).style.width=(t/d*100).toFixed(2)+'%';const rg=$('.vp-rg',host);if(!T.drag)rg.value=t;
     const sg=live();const sh=sg.map(x=>`<i style="left:${(x[0]/d*100).toFixed(2)}%;width:${((x[1]-x[0])/d*100).toFixed(2)}%"></i>`).join('');const se=$('.vp-seg',host);if(se.dataset.k!==sh){se.dataset.k=sh;se.innerHTML=sh}
     box.classList.toggle('on',pl);box.classList.toggle('ended',T.ended&&!pl);if(big)big.hidden=pl||!ov.hidden}
   function ended(){track();piece();T.ended=true;if(rec)rec.pos=dur();save();ui()}
   function fail(k){if(T.dead)return;T.fail=k;piece();ad.pause&&kind!=='yt'&&ad.pause();if(k==='yt'&&!v.ytBad){v.ytBad=true;dbSoon()}if(k==='yt'&&o.onYt)o.onYt(false);
-    ov.hidden=false;ov.className='vp-ov err';ov.innerHTML=k==='yt'?`${ic('alert','lg')}<b>Видео недоступно на YouTube</b><span>Его удалили или закрыли на YouTube.</span>`:`${ic('alert','lg')}<b>Не удалось загрузить видео. Проверьте подключение и попробуйте ещё раз</b><button type="button" class="btn" data-vp-retry>${ic('refresh','sm')}Повторить</button>`;
+    ov.hidden=false;ov.className='vp-ov err';ov.innerHTML=k==='yt'?`${ic('alert','lg')}<b>Видео недоступно на YouTube</b><span>Ролик удалили, закрыли или запретили показывать на других сайтах.</span>`:`${ic('alert','lg')}<b>Не удалось загрузить видео. Проверьте подключение и попробуйте ещё раз</b><button type="button" class="btn" data-vp-retry>${ic('refresh','sm')}Повторить</button>`;
     const rb=$('[data-vp-retry]',ov);if(rb)rb.onclick=()=>{ov.hidden=true;T.fail=null;if(kind==='yt')ad.y.load(ad.time());else if(kind==='file'){const e=$('.vp-v',host);e.src=VID_BLOB[v.id]||'';e.load();ad.play()}ui()};if(big)big.hidden=true}
   let begun=false;const go=t0=>{begun=true;ov.hidden=true;T.lt=t0||0;if(kind==='yt'){ad.y.load(t0);return}if(t0)ad.seek(t0);ad.play();ui()};
   // Видеоинструкцию, которую уже начинали, окно предлагает «Продолжить с 2:10» или «Сначала»
@@ -114,9 +117,9 @@ function vidPlayer(host,v,o={}){
   if(rp>0&&o.start==null){ov.hidden=false;ov.className='vp-ov ask';ov.innerHTML=`<b>Вы уже начинали это видео</b><span class="row" style="gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="btn cta" data-vp-cont>${ic('play','sm')}Продолжить с ${vidT(rp)}</button><button type="button" class="btn" data-vp-zero>${ic('refresh','sm')}Сначала</button></span>`;
     $('[data-vp-cont]',ov).onclick=()=>go(rp);$('[data-vp-zero]',ov).onclick=()=>go(0);if(big)big.hidden=true}else if(o.auto!==false)go(rp);else ui();
   // Управление: «▶» / «❚❚», шкала времени, громкость, скорость, «На весь экран»
-  if(kind!=='yt'){const tog=()=>{if(T.fail||!ov.hidden)return;if(ad.playing()){track();ad.pause();piece();save()}else{T.ended=false;ad.play()}ui()};
-    $('.vp-pp',host).onclick=tog;big.onclick=()=>{if(!ov.hidden)return;T.ended=false;T.lt=ad.time()>=dur()-.05?0:ad.time();ad.play();ui()};st.addEventListener('click',e=>{if(e.target.closest('.vp-ov,.vp-big'))return;tog()});
-    const rg=$('.vp-rg',host);rg.oninput=()=>{T.drag=true;track();piece();ad.seek(+rg.value);T.ps=ad.playing()?+rg.value:null;T.pt=+rg.value;$('.vp-c',host).textContent=vidT(+rg.value);$('.vp-fill',host).style.width=(+rg.value/(dur()||1)*100).toFixed(2)+'%'};rg.onchange=()=>{T.drag=false;ui()};
+  {const tog=()=>{if(T.fail||!ov.hidden)return;if(ad.playing()){track();ad.pause();piece();save()}else{T.ended=false;ad.play()}ui()};
+    $('.vp-pp',host).onclick=tog;if(big)big.onclick=()=>{if(!ov.hidden)return;T.ended=false;T.lt=ad.time()>=dur()-.05?0:ad.time();ad.play();ui()};st.addEventListener('click',e=>{if(e.target.closest('.vp-ov,.vp-big'))return;tog()});
+    const rg=$('.vp-rg',host);rg.oninput=()=>{T.drag=true;track();piece();ad.seek(+rg.value,true);T.ps=ad.playing()?+rg.value:null;T.pt=+rg.value;$('.vp-c',host).textContent=vidT(+rg.value);$('.vp-fill',host).style.width=(+rg.value/(dur()||1)*100).toFixed(2)+'%'};rg.onchange=()=>{T.drag=false;if(kind==='yt')ad.seek(+rg.value);ui()};
     let vol=1,mu=false;const sv=()=>{ad.setVol(vol,mu);const b=$('.vp-mu',host);b.innerHTML=ic(mu||!vol?'mute':'vol');b.setAttribute('aria-label',mu?'Включить звук':'Выключить звук')};
     $('.vp-mu',host).onclick=()=>{mu=!mu;sv()};$('.vp-vl',host).oninput=e=>{vol=+e.target.value;mu=vol===0;sv()};
     $('.vp-rt',host).onchange=e=>{track();ad.setRate(+e.target.value)};
@@ -127,7 +130,7 @@ function vidPlayer(host,v,o={}){
     // Переход на раздел или фразу: видео играет с этого места; пропущенное при переходе в просмотр не засчитывается
     jump(t){if(T.fail==='yt'){toast('Видео недоступно на YouTube, перейти к этому месту нельзя','alert',true);return}t=Math.max(0,Math.min(Math.max(0,(dur()||t+1)-.2),t));T.ended=false;if(T.fail||!ov.hidden||(kind==='yt'&&!begun)){if(T.fail&&kind==='file')$('.vp-v',host).load();T.fail=null;go(t)}else{track();piece();ad.seek(t);T.lt=t;ad.play();ui()}if(o.onTick)o.onTick(t)},
     // Клавиши на ПК: пробел — пауза, ← → — на 5 секунд назад и вперёд
-    key(e){if(kind==='yt'||T.fail||!ov.hidden)return false;if(e.key===' '||e.code==='Space'){$('.vp-pp',host).click();return true}if(e.key==='ArrowLeft'||e.key==='ArrowRight'){track();piece();const t=Math.max(0,Math.min(dur(),ad.time()+(e.key==='ArrowLeft'?-5:5)));ad.seek(t);T.ps=ad.playing()?t:null;T.pt=t;ui();return true}return false},
+    key(e){if(T.fail||!ov.hidden)return false;if(e.key===' '||e.code==='Space'){$('.vp-pp',host).click();return true}if(e.key==='ArrowLeft'||e.key==='ArrowRight'){track();piece();const t=Math.max(0,Math.min(dur(),ad.time()+(e.key==='ArrowLeft'?-5:5)));ad.seek(t);T.ps=ad.playing()?t:null;T.pt=t;ui();return true}return false},
     pause(){if(ad.playing()){track();ad.pause();piece();save()}},
     destroy(){if(T.dead)return;track();piece();save();T.dead=true;clearInterval(tk);document.removeEventListener('visibilitychange',onVis);ad.stop();
       if(o.track==='guest'&&T.started&&dur()){const g=VGUEST[v.id]=VGUEST[v.id]||{n:1,p:0};g.p=Math.round((g.p+Math.min(100,segLen(ses.p)/dur()*100))*10)/10;dbSoon()}}}}

@@ -69,6 +69,23 @@ describe.skipIf(!databaseAvailable())('записи роликов стенда 
     expect(log).toHaveLength(3);
   });
 
+  it('файл заменён в Админке ссылкой YouTube — новый файл ссылку не меняет', async () => {
+    const db = t.admin.db;
+    const before = await row();
+    await db
+      .update(videos)
+      .set({ source: 'yt', ytId: 'dQw4w9WgXcQ', fileKey: null })
+      .where(eq(videos.id, item.id));
+    expect(await seedStandVideos(db, [{ ...item, sha256: 'e'.repeat(64) }])).toMatchObject({
+      unchanged: 1,
+    });
+    expect(await row()).toMatchObject({ source: 'yt', ytId: 'dQw4w9WgXcQ', fileKey: null });
+    await db
+      .update(videos)
+      .set({ source: 'file', ytId: null, fileKey: before.fileKey })
+      .where(eq(videos.id, item.id));
+  });
+
   it('удалённый в Админке не возвращается; неверный ролик — ни одной записи', async () => {
     const db = t.admin.db;
     await db

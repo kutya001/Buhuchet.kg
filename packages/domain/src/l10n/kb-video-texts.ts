@@ -105,7 +105,10 @@ export const KB_VIDEO_TEXTS = {
   'video.resume.go': { ru: 'Продолжить с {time}', section: S },
   'video.resume.zero': { ru: 'Сначала', section: S },
   'video.err.yt': { ru: 'Видео недоступно на YouTube', section: S },
-  'video.err.yt_text': { ru: 'Его удалили или закрыли на YouTube.', section: S },
+  'video.err.yt_text': {
+    ru: 'Ролик удалили, закрыли или запретили показывать на других сайтах.',
+    section: S,
+  },
   'video.err.net': {
     ru: 'Не удалось загрузить видео. Проверьте подключение и попробуйте ещё раз',
     section: S,

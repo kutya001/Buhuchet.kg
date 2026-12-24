@@ -19,8 +19,8 @@ function vidGuideHtml(v){const C=vidCh(v),Q=vidCues(v),tab=C.length?'ch':'tx',al
 // Строка субтитров — между картинкой и кнопками плеера: не закрывает кадр и видна на весь экран
 function vidGuideBind(el,v,jump){const box=$('.vp-box',el),st=$('.vp-st',box),C=vidCh(v),Q=vidCues(v),G=$('.vg',el);let sub=null,cur={ch:-2,tx:-2},hold=0,own=0;
   if(Q.length){sub=document.createElement('div');sub.className='vp-sub';sub.innerHTML='<span></span>';st.after(sub)}
-  // Переключатель — в панели плеера (виден и на весь экран); у YouTube своей панели нет, на телефоне в панели только значок — там он есть и под видео
-  const bar=$('.vp-bar',box),lo=$('.vid-sub',el);if(Q.length&&bar)$('.vp-mu',bar).insertAdjacentHTML('beforebegin',vidSubSw('vp-cc'));if(lo)lo.classList.toggle('yt',!bar);
+  // Переключатель — в панели плеера (виден и на весь экран); на телефоне в панели только значок — там он есть и под видео
+  const bar=$('.vp-bar',box),lo=$('.vid-sub',el);if(Q.length&&bar)$('.vp-mu',bar).insertAdjacentHTML('beforebegin',vidSubSw('vp-cc'));
   const sws=[$('.vp-cc input',box),lo&&$('input',lo)].filter(Boolean);const subSync=()=>{const on=vidSubOn();if(sub)sub.hidden=!on;sws.forEach(x=>x.checked=on)};subSync();
   // После нажатия мышью фокус снимаем, чтобы пробел снова ставил паузу; с клавиатуры — оставляем
   sws.forEach(x=>{x.onchange=()=>{store.set('vid.cc',x.checked);subSync()};x.onclick=e=>{if(e.detail)x.blur()}});

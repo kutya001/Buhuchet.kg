@@ -29,7 +29,7 @@ function problemOf(item: StandVideoItem): string | null {
 /**
  * Записи готовых роликов на стенде (docs/deviations.md п. О-231): нового ролика нет — заводится
  * опубликованным, файл сменился — запись обновляется, тот же файл — не трогается (правки Админки
- * остаются). Удалённый в Админке не возвращается. Остальные видео стенда не меняются.
+ * остаются). Удалённый в Админке не возвращается, заменённый ссылкой YouTube остаётся ссылкой. Остальные видео стенда не меняются.
  */
 export async function seedStandVideos(
   db: Db,
@@ -46,6 +46,7 @@ export async function seedStandVideos(
       const [before] = await tx
         .select({
           fileKey: videos.fileKey,
+          source: videos.source,
           deletedAt: videos.deletedAt,
           version: videos.version,
           off: videos.off,
@@ -54,7 +55,8 @@ export async function seedStandVideos(
         .from(videos)
         .where(eq(videos.id, item.id))
         .for('update');
-      if (before && (before.deletedAt || before.fileKey === keys.file)) {
+      const kept = before?.deletedAt || before?.source === 'yt' || before?.fileKey === keys.file;
+      if (kept) {
         report.unchanged++;
         continue;
       }

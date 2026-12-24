@@ -777,6 +777,9 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
   if(!db.meta.size2412){db.meta.size2412=1;const u=db.ref.kbUi||{},ru=r.kbUi||{},f=(u.fields||{})['nc-size'],b=u.boxes||{},o='Размер бизнеса (ст. 4)',n='Размер бизнеса (ст. 174)';
     if(f&&f.x==="Выручка за 12 месяцев до 8 млн сом или больше: от этого зависит, сдавать ежемесячно или ежеквартально.")f.x=ru.fields['nc-size'].x;
     if(b[o]!=null){b[n]=b[o]==="Малый, средний и крупный бизнес по выручке за 12 месяцев: от размера зависит, сдаются единый налог и налог с продаж ежеквартально или ежемесячно."?ru.boxes[n]:b[o];delete b[o]}}
+  // v219: ролики YouTube с тайм-кодами — строка о YouTube в статье администратора; остальной текст статьи не трогаем
+  if(!db.meta.yt2412){db.meta.yt2412=1;const g=R=>((R||{}).kbArticles||[]).find(x=>x.id==='a_kbadm'),a=g(db.ref),n=(((g(r)||{}).html||'').match(/<li><b>Видео с YouTube<\/b>[^]*?<\/li>/)||[])[0],o='Без описания видео не публикуется.</li>';
+    if(a&&a.html&&n&&!a.html.includes('<b>Видео с YouTube</b>'))a.html=a.html.replace(o,o+n)}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);

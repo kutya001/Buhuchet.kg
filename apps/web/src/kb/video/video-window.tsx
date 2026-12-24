@@ -296,6 +296,8 @@ function UserVideoWindow({
     segs: v.view?.segs ?? [],
     done: !!v.view?.doneAt,
   });
+  // У ссылки YouTube длительность бывает известна только с первого просмотра.
+  const [duration, setDuration] = useState(v.duration);
   const articles = useQuery({ ...kbArticlesQuery, enabled: !!v.article }).data;
   const article = v.article ? articles?.find((a) => a.id === v.article) : undefined;
   const moduleHref =
@@ -337,7 +339,7 @@ function UserVideoWindow({
       noMax
       swipeHead
       title={v.title}
-      sub={subLine(t, v)}
+      sub={subLine(t, { ...v, duration })}
       footer={
         <VideoFooter>
           {article ? (
@@ -372,12 +374,13 @@ function UserVideoWindow({
           view={v.view}
           onSave={onSave}
           onInfo={(segs, done) => setLine({ segs, done })}
+          onDuration={setDuration}
         />
         <div className="vid-i">
           <div className="vid-r">
             <div className="vid-l">
               {tracked ? (
-                <VideoProgress duration={v.duration} segs={line.segs} done={line.done} you />
+                <VideoProgress duration={duration} segs={line.segs} done={line.done} you />
               ) : (
                 <span className="inline-flex items-center gap-1.5 text-muted">
                   <Icon name="info" size="sm" />
@@ -385,7 +388,7 @@ function UserVideoWindow({
                 </span>
               )}
             </div>
-            {guide.cues.length ? <SubtitlesSwitch view={view} yt={play.kind === 'yt'} /> : null}
+            {guide.cues.length ? <SubtitlesSwitch view={view} /> : null}
           </div>
           <VideoAbout text={v.description} />
         </div>
@@ -615,7 +618,7 @@ function GuestWindow({
             {guide.cues.length ? (
               <div className="vid-r">
                 <div className="vid-l" />
-                <SubtitlesSwitch view={view} yt={play.kind === 'yt'} />
+                <SubtitlesSwitch view={view} />
               </div>
             ) : null}
             <VideoAbout text={v.description} />
