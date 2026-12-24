@@ -433,6 +433,36 @@ test.describe('Этап 2: База знаний — «Показать как»
     expect(fields.titles).toContain('Название · обязательно');
   });
 
+  test('(доработки 24.12.2026, П3) уроки v217: «Посмотреть производственный календарь» и «Папки в «Файловом менеджере»» — показ открывает свой экран, проходит все облачка урока, «Готово» засчитывает шаг', async ({
+    page,
+    baseURL,
+  }) => {
+    await newOrgOwner(page.request, new URL(baseURL!).origin);
+    const res = await page.request.get('/api/kb/shows', { maxRetries: 2 });
+    expect(res.status()).toBe(200);
+    const { shows } = (await res.json()) as { shows: { step: string; items: { t?: string }[] }[] };
+    // «Файловый менеджер» — модуль без вкладок: показ `files.all` открывает сам модуль.
+    // У новой организации файлов нет, поэтому облачко у файла («Переместить в папку») не ставится.
+    for (const [id, url, noData] of [
+      ['pcal', /\/app\/dicts\/cal$/, 0],
+      ['fold', /\/app\/files$/, 1],
+    ] as const) {
+      const all = shows.find((x) => x.step === id)!.items.flatMap((x) => (x.t ? [x.t] : []));
+      const own = all.slice(0, all.length - noData);
+      expect(own.length).toBeGreaterThan(1);
+      await showStep(page, id);
+      await expect(page).toHaveURL(url);
+      const { titles, label } = await toEnd(page);
+      expect(label).toBe('Готово');
+      expect(titles).toEqual(expect.arrayContaining(own));
+      await nextButton(page).click();
+      await expect(
+        page.getByRole('dialog', { name: /^Шаг выполнен: вы посмотрели/ }),
+      ).toBeVisible();
+      expect(await stepDone(page.request, id)).toMatchObject({ how: 'show' });
+    }
+  });
+
   test('(проверка задачи #87) шаг «Выбрать тему оформления» без экрана засчитывается только показом: «Показать как» подсвечивает переключатель темы, «Готово» засчитывает шаг', async ({
     page,
     baseURL,

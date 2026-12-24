@@ -161,7 +161,7 @@ function Legend({ view, year }: { view: CalendarView; year: number }) {
   const label = (k: CalendarViewKind) =>
     k === 'sth' || k === 'hol' ? t(`prodcal.legend.${k}`) : t(`prodcal.kind.${k}`);
   return (
-    <div className="pcal-leg">
+    <div className="pcal-leg" data-pcal-legend="">
       {LEGEND.filter(used).map((k) => (
         <span key={k}>
           <i className={`pcal-d ${k === 'sth' ? 'std gh' : k}`} aria-hidden="true">
@@ -329,7 +329,7 @@ function Loaded({
       data-prod-cal={year}
       onKeyDown={onKeyDown}
     >
-      <div className="flex flex-wrap items-center gap-2.5 max-md:gap-2">
+      <div className="flex flex-wrap items-center gap-2.5 max-md:gap-2" data-pcal-bar="">
         <div className="pcal-y">
           <button
             type="button"
@@ -472,7 +472,7 @@ function Loaded({
       {yearView ? (
         <div className="pcal-body">
           <div className="pcal-main">
-            <div className="pcal-ms">
+            <div className="pcal-ms" data-pcal-year="">
               {MONTHS.map((m) => (
                 <MonthCard
                   key={m}

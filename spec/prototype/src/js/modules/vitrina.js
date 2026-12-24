@@ -99,7 +99,7 @@ const dmNum=s=>{const v=parseFloat(String(s).replace(/[\s ]/g,'').replace('−',
 function dmEx(host,stat){const sc=$('.gscroll',host);if(!sc)return;const TD=[];
   $$('tbody tr[data-id]',sc).forEach(tr=>{const ts=$$('td[data-dx]',tr);if(!ts.length)return;const r=TD.length;ts.forEach((t,c)=>{t.dataset.sr=r;t.dataset.sc=c});TD.push(ts)});
   if(!TD.length){if(stat)stat.innerHTML='';return}
-  exTable(sc,{ro:true,rows:TD.length,cols:Math.max(...TD.map(x=>x.length)),stat,hint:'Выделите ячейки мышью или с Shift: внизу — количество, сумма и среднее. Ctrl+C копирует выделенное для вставки в Excel',
+  exTable(sc,{ro:true,rows:TD.length,cols:Math.max(...TD.map(x=>x.length)),stat,hint:'Выделите ячейки мышью или с Shift: над таблицей — количество, сумма и среднее. Ctrl+C копирует выделенное для вставки в Excel',
     label:(r,c)=>{const t=TD[r]&&TD[r][c];return t?t.textContent.trim():'Ячейка'},
     get:(r,c)=>{const t=TD[r]&&TD[r][c];if(!t)return {t:'',n:null,ed:false};const tx=t.textContent.trim();return {t:tx,n:t.classList.contains('num')?dmNum(tx):null,ed:false,why:'Значения в выводе не правятся'}},
     put:()=>({}),draw:()=>{}})}

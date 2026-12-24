@@ -30,6 +30,9 @@ const SHARED_TARGETS: Readonly<Record<string, string>> = {
   '#q-open': '[data-search-open]',
   '#tb-title': '[data-page-title]',
   '#theme': '[data-theme-toggle]',
+  // Дата и время в верхней панели; на телефоне дата — вверху «Меню» (прототип v215 `#burger`).
+  '#clock': '[data-clock]',
+  '#burger': '[data-menu-button]',
   '.pop': '[data-popover]',
   '#mbody [data-a=cols]': 'main [data-grid-columns-button]',
   '#mbody [data-a=grp]': 'main [data-grid-group-button]',
@@ -40,6 +43,8 @@ const SHARED_TARGETS: Readonly<Record<string, string>> = {
   // Телефон: «Ещё N» под плашками статистики (прототип v183 `.pl-more`).
   '#mbody .pl-more': 'main [data-plates-more]',
   '#mbody th.selc': 'main [data-grid-scroll] thead th:has(input[type=checkbox])',
+  // Телефон: галочка карточки видна после «Выбрать несколько».
+  '#mbody .gcard [data-sel]': 'main [data-grid-cards] input[type=checkbox]',
   '#mbody tbody tr[data-id] || #mbody .gcard': ROW,
   '#mbody tbody tr[data-id]:not(.muted) || #mbody .gcard:not(.muted) || #mbody tbody tr[data-id] || #mbody .gcard':
     ROW,
@@ -72,6 +77,12 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#org-storage': 'main [data-org-storage]',
   // Справочники: «Справочники платформы» — плитки.
   '#mbody .gscroll || #mbody .gcards': 'main [data-dict-tile]',
+  // Справочники: «Производственный календарь» (урок v217).
+  '#mbody .pcal-bar': 'main [data-pcal-bar]',
+  '#mbody .pcal-ms': 'main [data-pcal-year]',
+  '#mbody .pcal-leg': 'main [data-pcal-legend]',
+  '#mbody .pcal-stat': 'main [data-pcal-stat]',
+  '#mbody .pcal-rng': 'main [data-pcal-between]',
   // Контрагенты: «сменить» ответственного и блок «Страница клиента» в карточке. Блок свёрнут (прототип
   // v137 `details.cp-pgd`): облачко блока встаёт у него самого — он виден и свёрнутым; облачко кнопок у
   // свёрнутого блока — у его строки-заголовка, по которой блок раскрывается.
@@ -79,6 +90,17 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#cp-page': '[data-cp-page-fold]',
   '#cp-page .acts':
     '[data-cp-page] > div:has([data-cp-page-action]) || [data-cp-page-fold] > summary',
+  // Уроки v217: место учёта в «Основном» карточки, вкладка «Обращения с сайта» и окно обращения (кнопки —
+  // нижняя строка окна), вкладка «Обслуживание» — ставка, меню месяца, «Месяцы без обслуживания».
+  '[data-pl-add]': '[data-cp-place-add]',
+  '#sapg': 'main [data-appeals] [data-grid]',
+  '.sap-card': '[data-ap-card]',
+  '.mf': '[data-window-foot]',
+  '#cp-tariff': '[data-fee-tab] [data-fee-tariff]',
+  '[data-fmm]': '[data-fee-tab] [data-fee-month-menu]',
+  '#cp-offlist': '[data-fee-tab] [data-fee-off-list]',
+  // «Принять оплату за обслуживание» на вкладке «Обслуживание».
+  '#cp-feepay': '[data-fee-tab] [data-fee-accept]',
   // Отчеты для сдачи: «Принять» в строке списка — быстрая кнопка ячейки (прототип v183 `data-recv`,
   // v195 `repQA`). «Сдать», «Подтвердить» и «Оплатить» карточки отчёта (прототип v195 `#rl-sub`,
   // `#rl-conf`, `#rl-pay`): «Сдать» и «Подтвердить» — в строке под заголовком, «Оплатить» — в плитке
@@ -111,6 +133,15 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#mbody .kset': 'main [data-kpi-setup-list]',
   '#mbody [data-ksv="list"]': 'main [data-kpi-setup-view] [data-segments] button:nth-child(1)',
   '#mbody [data-ksv="who"]': 'main [data-kpi-setup-view] [data-segments] button:nth-child(2)',
+  // Вкладка «Показатели» карточки контрагента: «Какие показатели вести», таблица (на телефоне — карточки
+  // показателей), «Ввести в таблице», график.
+  '.kw-card': '[data-kpi-card-who]',
+  '.kc-mx || .kcard-i': '[data-kpi-card-table] || [data-kpi-card-row]',
+  '#kc-grid': '[data-kpi-card-grid]',
+  '#kc-ch': '[data-kpi-card-chart]',
+  // Файловый менеджер: панель папок и «+ Папка» (урок v217).
+  '#mbody .fd-side': 'main [data-fold-panel]',
+  '#mbody [data-fdadd]': 'main [data-fold-add]',
   // Главная (уроки v185): календарь — вид, «Все / Задачи / Отчёты», фильтры, «Сбросить»; «Ждут моих действий».
   '#home-cal': 'main [data-calendar="home"]',
   '#home-cal .cal-grp': 'main [data-calendar="home"] [data-segments]',
@@ -137,6 +168,14 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#mbody [data-dm-show]': 'main [data-dm-show]',
   '#mbody [data-dm-tok]': 'main [data-dm-tok]',
   '#mbody .note.red': 'main [data-dm-api-off]',
+  // «Таблица / Дашборд» и результат «Вывода», вкладка «Ссылки» (уроки v217).
+  '#mbody .dd-sw': 'main [data-dd-sw]',
+  '[data-ddsw=table]': 'main [data-dd-sw] button:nth-child(1)',
+  '[data-ddsw=dash]': 'main [data-dd-sw] button:nth-child(2)',
+  '#dm-res': 'main [data-dm-res]',
+  '#mbody .note':
+    'main [data-dl-note] || main [data-dl-off] || main [data-dl-demo] || main [data-dl-adm]',
+  '#dl-g': 'main [data-dm-links] [data-grid]',
 };
 
 /**

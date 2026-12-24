@@ -128,6 +128,7 @@ export function kbStepVisible(
   if (rule.permission && !access.can(rule.permission)) return false;
   if (step.featk && !isFeature(step.featk, access)) return false;
   if (rule.policy && !access.policy(rule.policy)) return false;
+  if (rule.anyFeature && !rule.anyFeature.some((f) => access.feature(f))) return false;
   return rule.module === null || access.modules.has(rule.module);
 }
 
@@ -310,10 +311,20 @@ export function kbGroupStatus(
   return done.length + skipped === group.steps.length ? { state: 'partial' } : null;
 }
 
+/**
+ * Экран шага `at` («модуль.вкладка» или модуль) — открытый экран `screen` (прототип ckOnScr)? У модуля
+ * без вкладок открыт сам модуль: «Файловый менеджер» без «Страницы контрагента» — это `files`, а не
+ * `files.all`.
+ */
+export function kbScreenMatches(at: string, screen: string): boolean {
+  if (at === screen) return true;
+  return screen.includes('.') ? at === screen.split('.')[0] : at.split('.')[0] === screen;
+}
+
 /** Шаг «Посмотреть» на этом экране? `screen` — «модуль.вкладка» (прототип ckOnScr). */
 export function kbOnStepScreen(step: KbStepDef, module: string, tab: string | null): boolean {
   const screen = tab ? `${module}.${tab}` : module;
-  return (step.at ?? []).some((a) => a === screen || a === module);
+  return (step.at ?? []).some((a) => kbScreenMatches(a, screen));
 }
 
 /**

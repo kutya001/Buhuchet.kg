@@ -1,7 +1,7 @@
 import type { HistoryAction, HistoryEntity, HistoryValue } from '../common/history';
 import type { StatusScaleKey } from '../common/status';
 import type { MenuModuleId } from '../org/modules';
-import type { PermissionId } from '../roles/permissions';
+import type { Feature, PermissionId } from '../roles/permissions';
 
 /*
  * Какие шаги «Базы знаний» уже работают (задача 2.30, правило стыков docs/decisions.md п. Г-2): шаг
@@ -71,6 +71,11 @@ export interface KbStepRule {
    * «Подтвердить сдачу отчёта» — только когда сдача требует подтверждения.
    */
   policy?: KbPolicySetting;
+  /**
+   * Нужна хотя бы одна из функций (в справочнике шагов — `featk` — функция одна): «Обращения с сайта»
+   * есть и у сайта организации, и у страницы контрагента.
+   */
+  anyFeature?: readonly Feature[];
 }
 
 /**
@@ -132,6 +137,10 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
     },
   },
   pdicts: { module: 'dicts' },
+  // Уроки v217 (решение заказчика 24.12.2026, инструкции по нынешнему экрану), все — «Посмотреть»:
+  // «Производственный календарь» здесь; массовые изменения, места учёта, обращения, месяц без
+  // обслуживания, папки, файлы от контрагентов и дашборды — в своих группах ниже.
+  pcal: { module: 'dicts' },
   // 4. Сотрудники и роли.
   roles: { module: 'staff' },
   emps: { module: 'staff', done: { kind: 'history', entity: 'employee', actions: ['create'] } },
@@ -186,6 +195,10 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   },
   flags: { module: 'cps' },
   balance: { module: 'cps' },
+  cpbulk: { module: 'cps' },
+  places: { module: 'cps' },
+  // Прототип `feat: () => feat('site') || feat('cppage')` — как у самой вкладки «Обращения с сайта».
+  appeals: { module: 'cps', anyFeature: ['site', 'cppage'] },
 
   // 6. Отчеты для сдачи (задача 2.13): вкладки списка. «Назначить отчёты контрагентам» (задача 2.15,
   // прототип `KB_EV['r.assign']`: «Назначен отчёт») — создано назначение: галочкой «Кто что сдаёт»,
@@ -273,6 +286,8 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   debtors: { module: 'cps' },
   feepay: { module: 'cps', done: { kind: 'history', entity: 'fee_payment', actions: ['create'] } },
   feepause: { module: 'cps' },
+  // Право «Видеть плату» — у всей группы шагов прототипа, право на тариф — в справочнике (`perm`).
+  feemon: { module: 'cps', permission: 'fee' },
   // 9. Задачи (задача 2.23); шага «Посмотреть регулярные задачи по отчётам» нет (прототип v129). «Выполнена» или «Не
   // выполнена» — и отправленная на подтверждение (прототип `KB_EV['t.done']`); «Подтвердить» или «На
   // доработку» (`KB_EV['t.conf']`).
@@ -345,18 +360,22 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
     done: { kind: 'history', entity: 'file', actions: ['file_attach'] },
   },
   ffind: { module: 'files' },
+  fold: { module: 'files' },
+  fsent: { module: 'files' },
   // Витрина данных (общий план 20.11, этап 3, П3; прототип v157): «Показать отчёт» — первое
   // использование «Показать» во вкладке «Вывод» (`dm.run`), таблица и каталог — «Посмотреть»,
   // «Выпустить API-токен» — запись истории выпуска или перевыпуска токена (прототип `KB_EV['dm.tok']`);
   // в демо токены не выпускаются — шага нет. Права шагов — в справочнике (`perm`).
   dmshow: { module: 'dm' },
   dmxl: { module: 'dm' },
+  dmdash: { module: 'dm' },
   dmcat: { module: 'dm' },
   dmtok: {
     module: 'dm',
     policy: 'notDemo',
     done: { kind: 'history', entity: 'dm_token', actions: ['create', 'dm_reissue'] },
   },
+  dmlnk: { module: 'dm' },
   // 13. Главная и аналитика (задача 2.34): оба шага — «Посмотреть»; «Аналитика выручки» — с правом и
   // функцией «Плата за обслуживание» (справочник шагов: `perm`, `featk`).
   today: { module: 'home' },

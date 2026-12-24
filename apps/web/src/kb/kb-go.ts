@@ -63,6 +63,8 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   types: { module: 'dicts', tab: 'types', flash: LIST },
   typecfg: { module: 'dicts', tab: 'types', flash: LIST },
   pdicts: { module: 'dicts', tab: 'platform', flash: 'main' },
+  // Уроки v217: производственный календарь.
+  pcal: { module: 'dicts', tab: 'cal', flash: '[data-pcal-year], main' },
   roles: { module: 'staff', tab: 'roles', flash: 'main' },
   emps: { module: 'staff', tab: 'list', flash: LIST, open: { add: 'employee' } },
   empcard: { module: 'staff', tab: 'list', flash: LIST },
@@ -84,6 +86,10 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   tariff: { module: 'cps', tab: 'all', flash: LIST },
   flags: { module: 'cps', tab: 'all', flash: LIST },
   balance: { module: 'cps', tab: 'mine', flash: LIST },
+  // Уроки v217: массовые изменения, места учёта (строка карточки) и обращения с сайта.
+  cpbulk: { module: 'cps', tab: 'all', flash: LIST },
+  places: { module: 'cps', tab: 'all', flash: LIST },
+  appeals: { module: 'cps', tab: 'appeals', flash: 'main' },
   // «Отчеты для сдачи» (задача 2.13). «Назначить отчёты» (2.15): «Кто что сдаёт» и сразу окно
   // массового назначения.
   assign: {
@@ -120,6 +126,7 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   debtors: { module: 'cps', tab: 'debtors', flash: 'main' },
   feepay: { module: 'cps', tab: 'debtors', flash: LIST },
   feepause: { module: 'cps', tab: 'all', flash: LIST },
+  feemon: { module: 'cps', tab: 'all', flash: LIST },
   // Задачи (задача 2.23).
   mtask: { module: 'tasks', tab: 'byme', flash: LIST, open: { add: 'task' } },
   // «Поставить задачу с повтором» (доработки 28.11.2026): окно новой задачи, строка «Повтор».
@@ -159,11 +166,15 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   // «Файловый менеджер» (2.29): «Загрузить файл» сразу открывает окно загрузки.
   upload: { module: 'files', flash: LIST, open: { add: 'upload' } },
   ffind: { module: 'files', flash: LIST },
+  // Уроки v217: папки и файлы от контрагентов.
+  fold: { module: 'files', flash: '[data-fold-panel], main' },
+  fsent: { module: 'files', tab: 'sent', flash: 'main' },
   // «Витрина данных» (доработки 20.11.2026, этап 3, П3; прототип v157 kb-lessons): «Показать отчёт» —
   // кнопка «Показать», «Как читать отчёт» — результат, «Каталог шаблонов» — карточки; «Выпустить
   // API-токен» — сразу «Новый API-токен», при выключенном API — красная плашка вкладки.
   dmshow: { module: 'dm', tab: 'out', flash: '[data-dm-out-show]' },
   dmxl: { module: 'dm', tab: 'out', flash: '[data-dm-res]' },
+  dmdash: { module: 'dm', tab: 'out', flash: '[data-dm-res]' },
   dmcat: { module: 'dm', tab: 'tpl', flash: '[data-dm-cards]' },
   dmtok: {
     module: 'dm',
@@ -172,6 +183,7 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
     phoneFlash: '[data-add-button="fab"]',
     open: { add: 'tok', variant: KB_TOKEN_VARIANT },
   },
+  dmlnk: { module: 'dm', tab: 'lnk', flash: 'main' },
   // «Главная» (2.34): плашки «Сводки» (на телефоне скрыты — тогда экран) и экран «Аналитики».
   today: { module: 'home', tab: 'today', flash: '[data-plates], main' },
   // Календарь и «Ждут моих действий» на «Главной» (v185).
