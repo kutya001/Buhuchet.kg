@@ -12,7 +12,7 @@ const newsLoginDef=v=>v.pin||v.type==='Обновление'||v.type==='Ново
 const mdTrim=md=>md.replace(/\r/g,'').split(/\n(?=##\s)/).filter(sec=>!/^##\s/.test(sec)||sec.split('\n').slice(1).some(l=>!/^\s*([-*]|\d+[.)])?\s*$/.test(l))).join('\n').replace(/\n{3,}/g,'\n\n').trim();
 function newsEditDlg(n0){const isNew=!n0;const n=n0||{t:'',type:'Обновление',ver:'',date:TODAY,short:'',md:NEWS_TPL,admMd:'',mods:[],link:null,pin:false,login:true,aud:'all',status:'Черновик',off:false};
   const nm=new Set(n.mods||[]);
-  const links=[['','— нет'],...KB_ARTS.filter(a=>a.active!==false).map(a=>['art:'+a.id,'Статья · '+a.t]),...[...BIZ,...ADM].filter((m,j,a)=>a.findIndex(x=>x.id===m.id)===j).map(m=>['mod:'+m.id,'Модуль · '+m.title]),...VIDEOS.filter(v=>!v.del).map(v=>['video:'+v.id,'Видео · '+v.t+(v.status==='Черновик'?' (черновик)':'')])];
+  const links=[['','— нет'],...KB_ARTS.filter(a=>a.active!==false).map(a=>['art:'+a.id,'Статья · '+a.t]),...[...BIZ,...ADM].filter((m,j,a)=>a.findIndex(x=>x.id===m.id)===j).map(m=>['mod:'+m.id,'Модуль · '+m.title]),...VIDEOS.filter(v=>!v.del&&v.aud!=='client').map(v=>['video:'+v.id,'Видео · '+v.t+(v.status==='Черновик'?' (черновик)':'')])];
   const tb=[['b','Жирный','Ж'],['h','Заголовок','H'],['ul','Список','list'],['a','Ссылка','link'],['img','Картинка','upload'],['vid','Видео','film']];
   openModal({form:true,size:'wide',render:()=>({title:isNew?'Новая новость':'Новость',sub:isNew?'Сначала сохраняется черновиком':esc(newsStTxt(n)),body:`<div class="form">
     ${fld('Заголовок',inp('nw-t',n.t),{req:true,full:true,id:'nw-t'})}

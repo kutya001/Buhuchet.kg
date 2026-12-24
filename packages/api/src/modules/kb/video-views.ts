@@ -167,7 +167,7 @@ async function adminViewRows(tx: Tx, t: T): Promise<VideoViewListRow[]> {
     (v) =>
       isInstr(v) &&
       videoLive(videoVisibilityOf(v)) &&
-      v.audience !== 'adm' &&
+      v.audience === 'all' &&
       (!v.module || BUSINESS.has(v.module)),
   );
   const rows: VideoViewListRow[] = [];
@@ -190,7 +190,10 @@ async function adminViewRows(tx: Tx, t: T): Promise<VideoViewListRow[]> {
   return rows;
 }
 
-/** Сводка по видео в Админке (прототип `vidAdmSum`): кто смотрел хотя бы секунду; гости лендинга. */
+/**
+ * Сводка по видео в Админке (прототип `vidAdmSum`): кто смотрел хотя бы секунду; гости лендинга и
+ * контрагенты — без имён.
+ */
 async function adminSummary(tx: Tx) {
   const [records, views, guests] = await Promise.all([
     videoRecords(tx, { withDeleted: true }),

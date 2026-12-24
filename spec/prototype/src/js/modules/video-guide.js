@@ -1,6 +1,6 @@
 'use strict';
 // Просмотр видео с тайм-кодами (решение заказчика 23.12.2026): разделы с пояснениями и текст видео рядом с плеером, субтитры под картинкой.
-// Данные — у видео: chapters [{start,title,text,steps[]}] (раздел длится до начала следующего), cues [{start,end,text}]; нет ни того, ни другого — окно видео как раньше
+// Данные — у видео: chapters [{start,title,text,steps[],stepIds[] — шаги уроков}] (раздел длится до начала следующего), cues [{start,end,text}]; нет ни того, ни другого — окно видео как раньше
 /* ═════════════ Видео: разделы и субтитры ═════════════ */
 const vidCh=v=>v&&Array.isArray(v.chapters)?v.chapters:[];
 const vidCues=v=>v&&Array.isArray(v.cues)?v.cues:[];
@@ -55,6 +55,8 @@ function vidChErr(l,dur){if(l.length>VG_MAX.ch)return {i:VG_MAX.ch,t:`Разде
     if(!c.title)return bad('t','Введите название');if(!c.text)return bad('x','Поясните, что показано в разделе')}return null}
 function vidJsonParse(raw){let d;try{d=JSON.parse(raw)}catch(e){return {err:'Файл JSON не читается'}}if(!d||typeof d!=='object'||!Array.isArray(d.chapters))return {err:'В файле нет списка разделов chapters'};
   const S_=(x,n)=>String(x==null?'':x).trim().slice(0,n),N=x=>typeof x==='number'&&isFinite(x)&&x>=0?Math.round(x*100)/100:null;
-  const ch=d.chapters.map(c=>({start:N(c&&c.start),title:S_(c&&c.title,VG_MAX.title),text:S_(c&&c.text,VG_MAX.text),steps:(Array.isArray(c&&c.steps)?c.steps:[]).slice(0,VG_MAX.steps).map(s=>S_(s,VG_MAX.step)).filter(Boolean)}));
+  const ch=d.chapters.map(c=>({start:N(c&&c.start),title:S_(c&&c.title,VG_MAX.title),text:S_(c&&c.text,VG_MAX.text),steps:(Array.isArray(c&&c.steps)?c.steps:[]).slice(0,VG_MAX.steps).map(s=>S_(s,VG_MAX.step)).filter(Boolean),stepIds:Array.isArray(c&&c.stepIds)?c.stepIds:[]}));
+  // Шаг урока — у одного раздела видео: неизвестные коды и повторы отбрасываются
+  const seen=new Set();ch.forEach(c=>{c.stepIds=c.stepIds.filter(id=>typeof id==='string'&&!seen.has(id)&&KBS.some(k=>k.id===id)&&seen.add(id))});
   const cues=(Array.isArray(d.cues)?d.cues:[]).slice(0,VG_MAX.cue).map(c=>({start:N(c&&c.start),end:N(c&&c.end),text:S_(c&&c.text,VG_MAX.cueT)})).filter(c=>c.start!=null&&c.end>c.start&&c.text).sort((a,b)=>a.start-b.start);
   return {ch,cues,desc:S_(d.desc,1000)}}

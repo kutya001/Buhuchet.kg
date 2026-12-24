@@ -135,7 +135,8 @@ export const AdminKbMeta = z.object({
   articles: z.array(z.object({ id: z.string(), sec: z.string(), t: z.string() })),
   permissions: z.array(z.object({ id: z.string(), name: z.string() })),
   shows: z.record(z.string(), z.number().int().nonnegative()),
-  steps: z.array(z.object({ id: z.string(), g: z.string(), t: z.string() })),
+  /** Шаги всех программ по порядку: выбор шага у раздела видео и «Показ для шага». */
+  steps: z.array(z.object({ id: z.string(), g: z.string(), t: z.string(), active: z.boolean() })),
 });
 export type AdminKbMeta = z.infer<typeof AdminKbMeta>;
 

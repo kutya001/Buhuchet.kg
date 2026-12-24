@@ -6,6 +6,7 @@ import {
   VIDEO_CUES_MAX,
   videoAt,
   videoChapterProblem,
+  videoChapterSteps,
   videoChapterStart,
   videoCueProblem,
   videoSeconds,
@@ -88,8 +89,15 @@ describe('Просмотр видео с тайм-кодами (прототип
     const file = {
       desc: ' О видео ',
       chapters: [
-        { start: 0, title: 'А'.repeat(200), text: 'т', steps: ['один', '', 5] },
-        { start: 'ой', title: 'Б', text: 'т' },
+        {
+          start: 0,
+          title: 'А'.repeat(200),
+          text: 'т',
+          steps: ['один', '', 5],
+          stepIds: ['k1', 'нет такого', 5, 'k1'],
+        },
+        { start: 'ой', title: 'Б', text: 'т', stepIds: ['k1', 'k2'] },
+        { start: 9, title: 'В', text: 'т', stepIds: 'k2' },
       ],
       cues: [
         { start: 5, end: 6, text: 'вторая' },
@@ -98,16 +106,36 @@ describe('Просмотр видео с тайм-кодами (прототип
         null,
       ],
     };
-    const r = parseVideoGuideJson(JSON.stringify(file));
+    const steps = new Set(['k1', 'k2']);
+    const r = parseVideoGuideJson(JSON.stringify(file), steps);
     if ('problem' in r) throw new Error(r.problem);
     expect(r.description).toBe('О видео');
     expect(r.chapters[0]).toMatchObject({ start: 0, steps: ['один', '5'] });
     expect(r.chapters[0]!.title).toHaveLength(80);
-    expect(r.chapters[1]).toEqual({ start: null, title: 'Б', text: 'т', steps: [] });
+    // Шаг урока — у одного раздела видео: неизвестные коды и повторы отбрасываются (прототип v220).
+    expect(r.chapters[0]!.stepIds).toEqual(['k1']);
+    expect(r.chapters[1]).toEqual({
+      start: null,
+      title: 'Б',
+      text: 'т',
+      steps: [],
+      stepIds: ['k2'],
+    });
+    expect(r.chapters[2]).toEqual({ start: 9, title: 'В', text: 'т', steps: [] });
     expect(r.cues.map((c) => c.text)).toEqual(['первая', 'вторая']);
-    expect(parseVideoGuideJson('{')).toEqual({ problem: 'json_bad' });
-    expect(parseVideoGuideJson('null')).toEqual({ problem: 'json_chapters' });
-    expect(parseVideoGuideJson('{"chapters":1}')).toEqual({ problem: 'json_chapters' });
+    expect(parseVideoGuideJson('{', steps)).toEqual({ problem: 'json_bad' });
+    expect(parseVideoGuideJson('null', steps)).toEqual({ problem: 'json_chapters' });
+    expect(parseVideoGuideJson('{"chapters":1}', steps)).toEqual({ problem: 'json_chapters' });
+  });
+
+  it('шаги уроков у разделов: неизвестные и повторы убираются, пустой список не хранится', () => {
+    const c = (start: number, stepIds?: string[]) => ({ start, ...(stepIds ? { stepIds } : {}) });
+    expect(
+      videoChapterSteps(
+        [c(0, ['a', 'x', 'a']), c(5, ['a', 'b']), c(9, ['x']), c(12)],
+        new Set('ab'),
+      ),
+    ).toEqual([c(0, ['a']), c(5, ['b']), c(9), c(12)]);
   });
 
   it('проверка разделов: первая ошибка, её раздел и поле', () => {

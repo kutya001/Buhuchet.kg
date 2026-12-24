@@ -55,6 +55,14 @@ import {
   publicPageTelegramRoute,
 } from './telegram';
 import {
+  pageVideoCoverHandler,
+  pageVideoCoverRoute,
+  pageVideoPlayHandler,
+  pageVideoPlayRoute,
+  pageVideoSeenHandler,
+  pageVideoSeenRoute,
+} from './video';
+import {
   contractorFeeTelegramHandler,
   contractorFeeTelegramRoute,
   contractorFeeTelegramSendHandler,
@@ -93,6 +101,10 @@ export function contractorPageModule(deps: ApiDeps) {
       .openapi(publicPageTourRoute, publicPageTourHandler(deps))
       .openapi(adminCpHelpRoute, adminCpHelpHandler(deps))
       .openapi(adminCpHelpEditRoute, adminCpHelpEditHandler(deps))
+      // Видео для контрагентов в «Помощи» (решение заказчика 24.12.2026, прототип v220).
+      .openapi(pageVideoCoverRoute, pageVideoCoverHandler(deps))
+      .openapi(pageVideoPlayRoute, pageVideoPlayHandler(deps))
+      .openapi(pageVideoSeenRoute, pageVideoSeenHandler(deps))
       // Telegram контрагента (задача К3): список и решения в карточке, ссылка на бота со страницы.
       .openapi(getPageTelegramRoute, getPageTelegramHandler(deps))
       // Раньше «…/telegram/{linkId}»: иначе «debt» разбирается как номер подключения.

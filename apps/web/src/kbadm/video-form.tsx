@@ -4,15 +4,19 @@ import {
   ADMIN_MENU_MODULES,
   KB_MODULE_TITLES,
   MENU_MODULES,
+  VIDEO_AUDIENCES,
   VIDEO_COVER_MAX_BYTES,
   VIDEO_DESC_MAX,
   VIDEO_FILE_MAX_BYTES,
+  VIDEO_FIRST_ROLES,
   VIDEO_MESSAGES,
   VIDEO_TITLE_MAX,
   videoContentType,
   videoFormProblems,
   videoTime,
   videoYtId,
+  type VideoAudience,
+  type VideoFirstRole,
   type VideoMessage,
 } from '@buhuchet/domain';
 import { VideoAdminSaved, type VideoAdminFields, type VideoAdminItem } from '@buhuchet/shared';
@@ -34,7 +38,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, ApiFailure, callApi } from '../api-client';
 import { fileSizeText } from '../files/files-data';
 import { videoCoverUrl } from '../kb/video/video-data';
-import { PlayerHost } from '../kb/video/video-window';
+import { PlayerHost } from '../kb/video/video-player';
 import { settled } from '../l10n/fail-text';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
@@ -67,10 +71,23 @@ interface FormState {
   module: string;
   article: string;
   ord: string;
-  audience: 'all' | 'adm';
+  audience: VideoAudience;
   landing: boolean;
   landingOrd: string;
+  /** «Предлагать при первом входе»: пусто — не предлагать. */
+  first: VideoFirstRole | '';
 }
+
+/**
+ * «Для кого» меняет и другие поля (прототип v220 `audS`): видео для контрагентов — без вида, модуля,
+ * статьи, лендинга и первого входа; предлагать при первом входе можно только видео для всех.
+ */
+const withAudience = (f: FormState, audience: VideoAudience): FormState => ({
+  ...f,
+  audience,
+  ...(audience === 'client' ? { kind: 'pres', module: '', article: '', landing: false } : {}),
+  ...(audience === 'all' ? {} : { first: '' }),
+});
 
 const stateOf = (v: VideoAdminItem | null, next: { ord: number; landing: number }): FormState => ({
   title: v?.title ?? '',
@@ -84,12 +101,14 @@ const stateOf = (v: VideoAdminItem | null, next: { ord: number; landing: number 
   audience: v?.audience ?? 'all',
   landing: v?.landing ?? false,
   landingOrd: String(v?.landingOrd ?? next.landing),
+  first: v?.firstLogin ?? '',
 });
 
 /** Модули по порядку меню (прототип `modL`): «Общее», модули организации, Админки, «База знаний». */
 function moduleOptions(t: Translate): [string, string][] {
   const biz = MENU_MODULES.map((m) => m.id).filter((id) => id !== 'kb');
-  const adm = ADMIN_MENU_MODULES.filter((id) => id !== 'kb');
+  // «Витрина данных» есть в обоих режимах: в списке — один раз, иначе у двух строк одно значение.
+  const adm = ADMIN_MENU_MODULES.filter((id) => id !== 'kb' && !biz.some((b) => b === id));
   return [
     ['', t('video.mod.none')],
     ...biz.map((id): [string, string] => [id, t(KB_MODULE_TITLES[id])]),
@@ -344,6 +363,7 @@ export function VideoEditDialog({
     setForm((f) => ({ ...f, [key]: v }));
   const ytId = videoYtId(form.yt);
   const published = !!base && adminStatus(base) === 'pub';
+  const forClient = form.audience === 'client';
   const hasOldFile = !!base && base.source === 'file' && !!base.fileName;
   const fileReady = upload.view.phase === 'done' || (upload.view.phase === 'idle' && hasOldFile);
   const dirty =
@@ -439,6 +459,7 @@ export function VideoEditDialog({
         ? {
             landing: form.landing,
             landingOrd: Math.max(1, Math.floor(Number(form.landingOrd) || 1)),
+            firstLogin: form.first || null,
           }
         : {}),
     };
@@ -582,6 +603,7 @@ export function VideoEditDialog({
               <select
                 {...c}
                 value={form.kind}
+                disabled={forClient}
                 onChange={(e) => {
                   set('kind', e.target.value as FormState['kind']);
                   setErrors((x) => ({ ...x, module: undefined }));
@@ -853,6 +875,7 @@ export function VideoEditDialog({
               <select
                 {...c}
                 value={form.module}
+                disabled={forClient}
                 onChange={(e) => {
                   set('module', e.target.value);
                   setErrors((x) => ({ ...x, module: undefined }));
@@ -872,6 +895,7 @@ export function VideoEditDialog({
               <select
                 {...c}
                 value={form.article}
+                disabled={forClient}
                 onChange={(e) => set('article', e.target.value)}
                 className={`${inputClass()} cursor-pointer`}
               >
@@ -900,16 +924,27 @@ export function VideoEditDialog({
               />
             )}
           </Field>
-          <Field id={f('audience')} label={t('video.form.f.audience')}>
+          <Field
+            id={f('audience')}
+            label={t('video.form.f.audience')}
+            hint={t('video.form.f.audience_hint')}
+          >
             {(c) => (
               <select
                 {...c}
                 value={form.audience}
-                onChange={(e) => set('audience', e.target.value as FormState['audience'])}
+                onChange={(e) => {
+                  const audience = e.target.value as VideoAudience;
+                  setForm((x) => withAudience(x, audience));
+                  if (audience === 'client') setErrors((x) => ({ ...x, module: undefined }));
+                }}
                 className={`${inputClass()} cursor-pointer`}
               >
-                <option value="all">{t('video.aud.all')}</option>
-                <option value="adm">{t('video.aud.adm')}</option>
+                {VIDEO_AUDIENCES.map((a) => (
+                  <option key={a} value={a}>
+                    {t(`video.aud.${a}`)}
+                  </option>
+                ))}
               </select>
             )}
           </Field>
@@ -926,7 +961,7 @@ export function VideoEditDialog({
                   role="switch"
                   className={SWITCH_CLASS}
                   checked={form.landing}
-                  disabled={!published}
+                  disabled={!published || forClient}
                   onChange={(e) => set('landing', e.target.checked)}
                 />
                 {t('video.form.landing_label')}
@@ -945,10 +980,32 @@ export function VideoEditDialog({
                 min={1}
                 step={1}
                 value={form.landingOrd}
-                disabled={!published}
+                disabled={!published || forClient}
                 onChange={(e) => set('landingOrd', e.target.value)}
                 className={inputClass()}
               />
+            )}
+          </Field>
+          <Field
+            id={f('first')}
+            label={t('video.form.f.first')}
+            hint={t(published ? 'video.form.f.first_hint' : 'video.form.landing_hint')}
+          >
+            {(c) => (
+              <select
+                {...c}
+                value={form.first}
+                disabled={!published || form.audience !== 'all'}
+                onChange={(e) => set('first', e.target.value as FormState['first'])}
+                className={`${inputClass()} cursor-pointer`}
+              >
+                <option value="">{t('video.first.none')}</option>
+                {VIDEO_FIRST_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {t(`video.first.${r}`)}
+                  </option>
+                ))}
+              </select>
             )}
           </Field>
         </FormGrid>

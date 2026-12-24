@@ -1,9 +1,20 @@
 import { standVideoKeys, type StandVideoItem } from '@buhuchet/adapters/stand-videos';
-import { videoChapterProblem, videoCueProblem, videoFormProblems } from '@buhuchet/domain';
-import { eq } from 'drizzle-orm';
-import type { Db } from '../client';
+import {
+  videoChapterProblem,
+  videoChapterSteps,
+  videoCueProblem,
+  videoFormProblems,
+  type VideoFirstRole,
+} from '@buhuchet/domain';
+import { and, eq, ne, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../client';
+import { kbCatalog } from '../kb/kb';
 import { platformAuditLog, videos } from '../schema';
 import type { SeedReport } from './platform';
+
+/** Видео для контрагентов — презентация без модуля и лендинга, как в форме Админки. */
+const normalized = (item: StandVideoItem): StandVideoItem =>
+  item.audience === 'client' ? { ...item, kind: 'pres', module: null, landingOrd: null } : item;
 
 /** Ролик проверяется теми же правилами, что форма и окно «Разделы и субтитры» в Админке. */
 function problemOf(item: StandVideoItem): string | null {
@@ -22,9 +33,31 @@ function problemOf(item: StandVideoItem): string | null {
   if (field) return field.join(': ');
   const chapter = videoChapterProblem(item.chapters, item.duration);
   if (chapter) return `раздел ${chapter.index + 1}: ${chapter.code}`;
+  if (item.first && (item.audience ?? 'all') !== 'all')
+    return 'первый вход — только видео для всех';
   const cue = videoCueProblem(item.cues, item.duration);
   return cue ? `фраза ${cue.index + 1}` : null;
 }
+
+/** «Предлагать при первом входе» — у роли одно видео: с прежнего отметка снимается, как в Админке. */
+async function releaseFirst(tx: Tx, role: VideoFirstRole, keepId: string): Promise<void> {
+  const rows = await tx
+    .update(videos)
+    .set({ firstLogin: null, updatedAt: new Date(), version: sql`${videos.version} + 1` })
+    .where(and(eq(videos.firstLogin, role), ne(videos.id, keepId)))
+    .returning({ id: videos.id, title: videos.title });
+  if (rows.length) await tx.insert(platformAuditLog).values(rows.map((r) => note(r, 'first_off')));
+}
+
+const note = (v: { id: string; title: string }, kind: string) => ({
+  entity: 'platform_dict' as const,
+  entityId: `video:${v.id}`,
+  action: kind === 'upload' ? ('create' as const) : ('update' as const),
+  changes: [
+    { field: 'video', to: kind },
+    { field: 't', to: v.title },
+  ],
+});
 
 /**
  * Записи готовых роликов на стенде (docs/deviations.md п. О-231): нового ролика нет — заводится
@@ -33,14 +66,16 @@ function problemOf(item: StandVideoItem): string | null {
  */
 export async function seedStandVideos(
   db: Db,
-  items: readonly StandVideoItem[],
+  list: readonly StandVideoItem[],
 ): Promise<SeedReport> {
+  const items = list.map(normalized);
   for (const item of items) {
     const problem = problemOf(item);
     if (problem) throw new Error(`Ролик ${item.id} не принят: ${problem}`);
   }
   const report: SeedReport = { inserted: 0, updated: 0, unchanged: 0 };
   await db.transaction(async (tx) => {
+    const steps = new Set((await kbCatalog(tx)).steps.map((s) => s.id));
     for (const item of items) {
       const keys = standVideoKeys(item);
       const [before] = await tx
@@ -60,6 +95,10 @@ export async function seedStandVideos(
         report.unchanged++;
         continue;
       }
+      // «На лендинге» и «При первом входе» — только у опубликованного и не снятого.
+      const live = !before || (before.status === 'published' && !before.off);
+      const first = live ? (item.first ?? null) : null;
+      if (first) await releaseFirst(tx, first, item.id);
       const values = {
         title: item.title.trim(),
         kind: item.kind,
@@ -73,16 +112,18 @@ export async function seedStandVideos(
         coverKey: keys.cover,
         coverKind: 'own',
         description: item.description.trim(),
-        chapters: item.chapters,
+        chapters: videoChapterSteps(item.chapters, steps),
         cues: item.cues,
         guideCheck: false,
         ytBad: false,
         module: item.module,
         ord: item.ord,
-        // «На лендинге» — только у опубликованного и не снятого (`videos_landing_check`).
-        landing:
-          item.landingOrd !== null && (!before || (before.status === 'published' && !before.off)),
+        audience: item.audience ?? 'all',
+        // Связанную статью задаёт Админка; у видео для контрагентов её не бывает.
+        ...(item.audience === 'client' ? { article: null } : {}),
+        landing: item.landingOrd !== null && live,
         landingOrd: item.landingOrd ?? 1,
+        firstLogin: first,
         updatedAt: new Date(),
       };
       if (before) {
@@ -97,17 +138,9 @@ export async function seedStandVideos(
           .values({ id: item.id, ...values, status: 'published', publishedAt: new Date() });
         report.inserted++;
       }
-      await tx.insert(platformAuditLog).values(
-        (before ? ['replace'] : ['upload', 'publish']).map((kind) => ({
-          entity: 'platform_dict' as const,
-          entityId: `video:${item.id}`,
-          action: kind === 'upload' ? ('create' as const) : ('update' as const),
-          changes: [
-            { field: 'video', to: kind },
-            { field: 't', to: item.title },
-          ],
-        })),
-      );
+      await tx
+        .insert(platformAuditLog)
+        .values((before ? ['replace'] : ['upload', 'publish']).map((kind) => note(item, kind)));
     }
   });
   return report;

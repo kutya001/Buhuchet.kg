@@ -40,9 +40,10 @@ export const KbStep = z.object({
   /** Статья шага (своя или его модуля); null — нет. */
   articleId: KbCode.nullable(),
   /**
-   * Видео платформы шага (прототип v79): кнопка «▶ Видео», если видео доступно пользователю; null — нет.
+   * Кнопка «▶ Видео» шага (прототип v220 `ckVid`): видео, доступное пользователю, и секунда, с которой оно
+   * объясняет этот шаг (`start: null` — отдельного раздела нет); null — видео нет.
    */
-  videoId: KbCode.nullable(),
+  video: z.object({ id: KbCode, title: z.string(), start: z.number().nullable() }).nullable(),
   /** Засчитан: как и когда; null — нет. */
   done: z.object({ how: KbHowSchema, at: z.iso.datetime() }).nullable(),
   /** «Пропустить»: серый, в уровень не засчитывается. */

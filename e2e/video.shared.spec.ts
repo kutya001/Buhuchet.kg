@@ -1,7 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { ADMIN_PASSWORD, platformAdmin, search } from './admin';
-import { newOrgOwner, signIn, stillElement, uniqueLogin } from './helpers';
+import { hire, newOrgOwner, signIn, stillElement, uniqueLogin } from './helpers';
+import { asOwner, newContractor } from './reports';
 
 // Видео платформы (решение заказчика 08.11.2026, прототип v79): видеоинструкция модуля — во вкладке
 // «Видео» Базы знаний, первой в окне «?» и кнопкой ▶ в верхней панели; окно видео по ссылке; «Просмотры
@@ -45,6 +46,19 @@ async function createVideo(
   return ((await res.json()) as SavedVideo).video;
 }
 
+/** Своя строка в «Видео» Админки: поиск по названию, ответ списка — до нажатий (№ 27). */
+async function adminRow(page: Page, isMobile: boolean, title: string) {
+  const found = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === '/api/admin/videos' && url.searchParams.get('q') === title;
+  });
+  await search(page, isMobile, title);
+  expect((await found).status()).toBe(200);
+  const row = page.locator('[data-grid] [data-id]').filter({ hasText: title });
+  await expect(row).toHaveCount(1);
+  return row;
+}
+
 /** Снять с публикации и удалить: видео общие, после теста их не остаётся. */
 async function removeVideo(admin: APIRequestContext, origin: string, id: string) {
   const card = await admin.get(`/api/admin/videos/${id}`);
@@ -59,6 +73,39 @@ async function removeVideo(admin: APIRequestContext, origin: string, id: string)
     headers: { origin },
   });
   expect([204, 404], await del.text()).toContain(del.status());
+}
+
+/** Разделы видео через API — как «Разделы и субтитры» Админки. */
+async function saveGuide(
+  admin: APIRequestContext,
+  origin: string,
+  video: { id: string; version: number },
+  chapters: readonly unknown[],
+) {
+  const res = await admin.put(`/api/admin/videos/${video.id}/guide`, {
+    headers: { origin },
+    data: { version: video.version, chapters, cues: [] },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+}
+
+/** Пароль сотрудников этих тестов после смены временного (как у `newOrgOwner`). */
+const STAFF_PASSWORD = 'Свой-пароль-e2e-1';
+
+/** Сменить временный пароль и войти через страницу входа: после неё — приветствие или «Что нового». */
+async function firstLogin(page: Page, origin: string, login: string, temporary: string) {
+  await signIn(page.request, origin, login, temporary);
+  const changed = await page.request.post('/api/auth/password', {
+    headers: { origin },
+    data: { currentPassword: temporary, newPassword: STAFF_PASSWORD },
+  });
+  expect(changed.status(), await changed.text()).toBe(200);
+  await page.request.post('/api/auth/logout', { headers: { origin } });
+  await page.goto('/login');
+  await page.getByLabel('Логин').fill(login);
+  await page.getByLabel('Пароль', { exact: true }).fill(STAFF_PASSWORD);
+  await page.getByRole('button', { name: 'Войти' }).click();
+  await page.waitForURL(/\/app\//);
 }
 
 /** Минута пустой картинки в WebM: браузер теста играет его сам, без YouTube. */
@@ -706,6 +753,332 @@ test.describe('Видео платформы (прототип v79)', () => {
       await expect(row).toContainText('Опубликовано');
     } finally {
       await removeVideo(page.request, origin, id);
+    }
+  });
+
+  test('(24.12.2026, П1) раздел видео объясняет шаг урока: шаг выбирают в «Разделах и субтитрах»; у сотрудника кнопка «Видео» шага открывает видео с начала этого раздела', async ({
+    page,
+    baseURL,
+    isMobile,
+    playwright,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const admin = await playwright.request.newContext({ baseURL });
+    // Админка, новая организация и окно видео — длиннее обычного теста.
+    test.slow();
+    const login = await platformAdmin(admin, origin);
+    await signIn(page.request, origin, login, ADMIN_PASSWORD);
+    await fakeYoutube(page);
+    const title = `Шаг урока ${uniqueLogin('e2e')}`;
+    const video = await createVideo(admin, origin, title, { ytDuration: 60 });
+    try {
+      await saveGuide(admin, origin, video, GUIDE.chapters);
+      const steps = async () => {
+        const res = await admin.get('/api/admin/kb/meta');
+        expect(res.status(), await res.text()).toBe(200);
+        return ((await res.json()) as { steps: { id: string; t: string }[] }).steps;
+      };
+      const theme = (await steps()).find((s) => s.id === 'theme')!;
+
+      await page.goto('/app/kbadm/video');
+      const row = await adminRow(page, isMobile, title);
+      await row.locator('[data-row-menu]').click();
+      await page
+        .getByRole('menu', { name: 'Действия' })
+        .getByRole('menuitem', { name: 'Разделы и субтитры' })
+        .click();
+      const form = page.getByRole('dialog', { name: 'Разделы и субтитры' });
+      await expect(form.locator('[data-guide-lessons]').first()).toBeVisible();
+      await stillElement(form);
+      const second = form.locator('[data-guide-row="1"] [data-guide-lessons]');
+      await second.getByRole('combobox').selectOption('theme');
+      await expect(second).toContainText(theme.t);
+      // Шаг объясняет один раздел: у других разделов этого видео его в списке уже нет.
+      await expect(
+        form.locator('[data-guide-row="0"] [data-guide-lessons] option[value="theme"]'),
+      ).toHaveCount(0);
+      await form.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(form).toBeHidden();
+
+      await page.goto('about:blank');
+      await newOrgOwner(page.request, origin);
+      await page.goto('/app/kb/lessons');
+      const step = page.locator('[data-kb-step="theme"]');
+      const watch = step.locator(`[data-video-open="${video.id}"]`);
+      await expect(watch).toHaveText('Видео · 0:20');
+      if (isMobile) {
+        // Кнопки шага переносятся на вторую строку, а не уходят за край карточки урока.
+        const [row, button] = [(await step.boundingBox())!, (await watch.boundingBox())!];
+        expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width);
+      }
+      await watch.click();
+      const win = page.getByRole('dialog', { name: title });
+      await expect(win.locator('.vg-c').filter({ hasText: 'Новый контрагент' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+      // Сразу с раздела: вопроса «Продолжить с…» нет.
+      await expect(win.locator('iframe')).toHaveAttribute('src', /[?&]start=20(&|$)/);
+      await page.goto('about:blank');
+    } finally {
+      await removeVideo(admin, origin, video.id);
+      await admin.dispose();
+    }
+  });
+
+  test('(24.12.2026, П2) видео «Для контрагентов»: в форме нет вида, модуля и лендинга; у клиента — в «Помощи» его страницы, окно видео открывается поверх «Помощи»; сотруднику видео не видно, просмотр — в «Гостях»', async ({
+    page,
+    request,
+    baseURL,
+    isMobile,
+    playwright,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const admin = await playwright.request.newContext({ baseURL });
+    // Форма Админки, контрагент и его страница по коду — длиннее обычного теста.
+    test.slow();
+    const login = await platformAdmin(admin, origin);
+    await signIn(page.request, origin, login, ADMIN_PASSWORD);
+    await fakeYoutube(page);
+    const title = `Ваша страница ${uniqueLogin('e2e')}`;
+    const video = await createVideo(admin, origin, title);
+    try {
+      // Форма: «Для контрагентов» закрывает вид, модуль, статью, «На лендинге» и первый вход.
+      await page.goto('/app/kbadm/video');
+      const row = await adminRow(page, isMobile, title);
+      await row.locator('[data-row-menu]').click();
+      await page
+        .getByRole('menu', { name: 'Действия' })
+        .getByRole('menuitem', { name: 'Изменить' })
+        .click();
+      const form = page.getByRole('dialog').filter({ has: page.locator('[data-video-form]') });
+      const firstRole = form.getByLabel('Предлагать при первом входе');
+      await expect(firstRole).toBeEnabled();
+      await stillElement(form);
+      await form.getByLabel(/^Для кого/).selectOption('client');
+      await expect(firstRole).toBeDisabled();
+      await expect(form.getByLabel(/^Модуль/)).toBeDisabled();
+      await expect(form.getByLabel(/^Модуль/)).toHaveValue('');
+      await form.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(form).toBeHidden();
+      const read = await admin.get(`/api/admin/videos/${video.id}`);
+      expect(read.status(), await read.text()).toBe(200);
+      const saved = (await read.json()) as {
+        video: { version: number; audience: string; module: string | null };
+      };
+      expect(saved.video).toMatchObject({ audience: 'client', module: null });
+      await saveGuide(admin, origin, { id: video.id, ...saved.video }, GUIDE.chapters);
+      await page.goto('about:blank');
+
+      // Сотруднику видео для контрагентов не видно ни в «Видео», ни по ссылке.
+      await asOwner(request, baseURL);
+      const all = await request.get('/api/kb/videos/all');
+      expect(all.status()).toBe(200);
+      expect(await all.text()).not.toContain(video.id);
+      const cp = await newContractor(request, origin, { name: title, tariffAmount: 0 });
+      const on = await request.post(`/api/contractors/${cp.id}/page/enable`, {
+        headers: { origin },
+      });
+      expect(on.status(), await on.text()).toBe(200);
+      const { link, code } = (await on.json()) as { link: string; code: string };
+
+      // Клиент: страница по коду → «Помощь» → «Видео».
+      const part = () => Math.floor(Math.random() * 256);
+      await page.setExtraHTTPHeaders({ 'x-forwarded-for': `198.18.${part()}.${part()}` });
+      await page.goto(new URL(link).pathname);
+      const enter = page.getByRole('button', { name: 'Открыть' });
+      await expect(enter).toBeEnabled();
+      await page.getByLabel('Код доступа').fill(code);
+      await enter.click();
+      await expect(page.locator('[data-pub-page]')).toHaveAttribute('data-pub-ready', '');
+      await page.locator('[data-pub-help]').click();
+      const help = page.locator('[data-pub-help-panel]');
+      const card = help.locator(`[data-pub-help-video="${video.id}"]`);
+      await expect(card).toContainText(title);
+      await stillElement(help);
+      const started = page.waitForResponse(
+        (r) => r.url().endsWith(`/videos/${video.id}/seen`) && r.request().method() === 'POST',
+      );
+      await card.click();
+      const win = page.getByRole('dialog', { name: title });
+      await expect(win.locator('.vg-c')).toHaveCount(GUIDE.chapters.length);
+      expect((await started).status()).toBe(200);
+      await stillElement(win);
+      const chapter = win.locator('.vg-c').filter({ hasText: 'Новый контрагент' });
+      await chapter.click();
+      await expect(chapter).toHaveAttribute('aria-current', 'true');
+      // Закрыли видео — «Помощь» на месте.
+      await win.getByRole('button', { name: 'Закрыть' }).last().click();
+      await expect(win).toBeHidden();
+      await expect(card).toBeVisible();
+      await expect
+        .poll(async () => {
+          const res = await admin.get('/api/admin/video-views', { maxRetries: 2 });
+          if (!res.ok()) return res.status();
+          const { guests } = (await res.json()) as {
+            guests: { videoId: string; starts: number }[];
+          };
+          return guests.find((g) => g.videoId === video.id)?.starts;
+        })
+        .toBe(1);
+
+      // Сняли с публикации, пока «Помощь» открыта: окно «Видео снято с публикации», карточка пропадает.
+      const { version } = (
+        (await (await admin.get(`/api/admin/videos/${video.id}`)).json()) as {
+          video: { version: number };
+        }
+      ).video;
+      const off = await admin.post(`/api/admin/videos/${video.id}/off`, {
+        headers: { origin },
+        data: { version, off: true },
+      });
+      expect(off.status(), await off.text()).toBe(200);
+      await card.click();
+      const gone = page.getByRole('dialog', { name: 'Видео снято с публикации' });
+      await expect(gone).toContainText('Это видео больше не показывается.');
+      await stillElement(gone);
+      await gone.getByRole('button', { name: 'Закрыть' }).last().click();
+      await expect(gone).toBeHidden();
+      await expect(card).toHaveCount(0);
+      await expect(help).toBeVisible();
+      await page.goto('about:blank');
+    } finally {
+      await removeVideo(admin, origin, video.id);
+      await admin.dispose();
+    }
+  });
+
+  test('(24.12.2026, П3) видео при первом входе: отметка — в форме видео; у сотрудника — на экране «С чего начать» и в «Что нового», у владельца — своё; окно видео поверх приветствия, после закрытия приветствие на месте', async ({
+    page,
+    baseURL,
+    isMobile,
+    playwright,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const admin = await playwright.request.newContext({ baseURL });
+    // Форма Админки, новая организация и два первых входа через страницу входа.
+    test.slow();
+    const login = await platformAdmin(admin, origin);
+    await fakeYoutube(page);
+    const word = uniqueLogin('e2e');
+    const made: string[] = [];
+    let news: { id: string; version: number } | null = null;
+    try {
+      const forOwner = await createVideo(admin, origin, `Первый день ${word}`);
+      made.push(forOwner.id);
+      const forStaff = await createVideo(admin, origin, `Новому бухгалтеру ${word}`);
+      made.push(forStaff.id);
+      // «Предлагать при первом входе» — у уже опубликованного видео: сотруднику — в форме Админки,
+      // владельцу — тем же методом API.
+      await signIn(page.request, origin, login, ADMIN_PASSWORD);
+      await page.goto('/app/kbadm/video');
+      const row = await adminRow(page, isMobile, forStaff.title);
+      await row.locator('[data-row-menu]').click();
+      await page
+        .getByRole('menu', { name: 'Действия' })
+        .getByRole('menuitem', { name: 'Изменить' })
+        .click();
+      const form = page.getByRole('dialog').filter({ has: page.locator('[data-video-form]') });
+      await expect(form.getByLabel('Предлагать при первом входе')).toBeEnabled();
+      await stillElement(form);
+      await form.getByLabel('Предлагать при первом входе').selectOption('staff');
+      await form.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(form).toBeHidden();
+      await page.goto('about:blank');
+      const marked = await admin.put(`/api/admin/videos/${forOwner.id}`, {
+        headers: { origin },
+        data: {
+          ...fields(forOwner.title, { firstLogin: 'owner' }),
+          version: forOwner.version,
+          publish: false,
+        },
+      });
+      expect(marked.status(), await marked.text()).toBe(200);
+
+      const owner = await newOrgOwner(page.request, origin);
+      const listed = await page.request.get('/api/roles?size=all');
+      expect(listed.status(), await listed.text()).toBe(200);
+      const roles = (await listed.json()) as { items: { id: string; name: string }[] };
+      const hired = await page.request.post('/api/staff', {
+        headers: { origin },
+        data: {
+          fullName: 'Сотрудникова Сквозная Тестовна',
+          login: `${owner}-acc`,
+          roleId: roles.items.find((r) => r.name === 'Бухгалтер')!.id,
+        },
+      });
+      expect(hired.status(), await hired.text()).toBe(201);
+      const { temporaryPassword } = (await hired.json()) as { temporaryPassword: string };
+
+      // Владелец: «Мой уровень» → «Приветствие»: на «С чего начать» — видео владельца.
+      const w = page.getByRole('dialog', { name: 'Приветствие' });
+      const first = w.locator('[data-video-first]');
+      await page.goto('/app/kb/level');
+      await page.getByRole('button', { name: 'Открыть', exact: true }).click();
+      await expect(w).toBeVisible();
+      await stillElement(w);
+      await w.getByRole('button', { name: 'Далее', exact: true }).click();
+      await expect(first).toHaveAttribute('data-video-first', forOwner.id);
+      await expect(first).toContainText(forOwner.title);
+      // Шаги приходят отдельным ответом и сдвигают окно: нажатие — когда оно встало (№ 34).
+      await expect(w.locator('[data-welcome-steps]')).toBeVisible();
+      await stillElement(w);
+      await first.click();
+      const win = page.getByRole('dialog', { name: forOwner.title });
+      await expect(win.locator('iframe')).toBeVisible();
+      await stillElement(win);
+      await win.getByRole('button', { name: 'Закрыть' }).last().click();
+      await expect(win).toBeHidden();
+      await expect(first).toBeVisible();
+      await page.goto('about:blank');
+
+      // Сотрудник: первый вход — второй экран приветствия с видео сотрудника.
+      await firstLogin(page, origin, `${owner}-acc`, temporaryPassword);
+      await expect(w).toBeVisible();
+      await stillElement(w);
+      await w.getByRole('button', { name: 'Далее', exact: true }).click();
+      await expect(first).toHaveAttribute('data-video-first', forStaff.id);
+      await page.goto('about:blank');
+
+      // Приветствия нет (организация пользуется программой давно) — видео в окне «Что нового».
+      const reader = uniqueLogin('e2e-first');
+      const joined = await hire(page.request, origin, reader);
+      const res = await admin.post('/api/admin/news', {
+        headers: { origin },
+        data: {
+          title: `Новость ${word}`,
+          type: 'update',
+          release: '1.4',
+          date: '2026-01-01',
+          short: 'Коротко',
+          md: '## Что нового\n- Видео\n',
+          link: null,
+          pinned: false,
+          showOnLogin: true,
+          audience: 'all',
+          publish: true,
+        },
+      });
+      expect(res.status(), await res.text()).toBe(201);
+      news = (await res.json()) as { id: string; version: number };
+      await firstLogin(page, origin, reader, joined.temporaryPassword);
+      const whatsNew = page.getByRole('dialog', { name: 'Что нового' });
+      await expect(whatsNew.locator('[data-video-first]')).toHaveAttribute(
+        'data-video-first',
+        forStaff.id,
+      );
+      await page.goto('about:blank');
+    } finally {
+      for (const id of made) await removeVideo(admin, origin, id);
+      if (news) {
+        // Новость «Показывать при входе» видят все: осталась бы — открылась бы в следующих тестах (№ 43).
+        const off = await admin.post(`/api/admin/news/${news.id}/off`, {
+          headers: { origin },
+          data: { version: news.version, off: true },
+        });
+        expect(off.status(), await off.text()).toBe(200);
+      }
+      await admin.dispose();
     }
   });
 });

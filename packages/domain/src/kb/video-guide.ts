@@ -12,6 +12,11 @@ export interface VideoChapter {
   title: string;
   text: string;
   steps: string[];
+  /**
+   * Шаги уроков «Базы знаний», которые объясняет раздел (прототип v220): кнопка «Видео» у такого шага
+   * открывает видео с начала раздела. Один шаг — у одного раздела видео; нет поля — шагов нет.
+   */
+  stepIds?: string[];
 }
 
 /** Фраза субтитров. */
@@ -34,6 +39,8 @@ export const VIDEO_CHAPTER_TEXT_MAX = 800;
 export const VIDEO_STEPS_MAX = 12;
 export const VIDEO_STEP_MAX = 200;
 export const VIDEO_CUE_TEXT_MAX = 300;
+/** Шагов уроков у одного раздела — не больше (защита от мусора в файле; шагов программы меньше). */
+export const VIDEO_STEP_IDS_MAX = 200;
 /** Файл разделов и субтитров (.json, .vtt, .srt) — до 2 МБ. */
 export const VIDEO_GUIDE_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -127,15 +134,36 @@ export function parseVideoVtt(raw: string): { cues: VideoCue[] } | { problem: Vi
   return { cues };
 }
 
+/**
+ * Шаги уроков у разделов видео (прототип v220 `vidJsonParse`): коды, которых нет среди шагов программы, и
+ * повторы отбрасываются — шаг остаётся у первого раздела, где он отмечен; пустой список не хранится.
+ */
+export function videoChapterSteps<T extends { stepIds?: readonly unknown[] | undefined }>(
+  chapters: readonly T[],
+  known: ReadonlySet<string>,
+): (Omit<T, 'stepIds'> & { stepIds?: string[] })[] {
+  const seen = new Set<string>();
+  return chapters.map(({ stepIds, ...chapter }) => {
+    const ids = (stepIds ?? []).filter((id): id is string => {
+      if (typeof id !== 'string' || seen.has(id) || !known.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    return ids.length ? { ...chapter, stepIds: ids } : chapter;
+  });
+}
+
 /** Раздел до проверки: времени может не быть. */
 export type VideoChapterDraft = Omit<VideoChapter, 'start'> & { start: number | null };
 
 /**
  * JSON съёмочной группы (прототип `vidJsonParse`): разделы, субтитры и описание; лишнее обрезается по
- * пределам, неверные фразы пропускаются, время раздела проверяется потом вместе с остальным.
+ * пределам, неверные фразы и неизвестные шаги уроков (`knownSteps`) пропускаются, время раздела
+ * проверяется потом вместе с остальным.
  */
 export function parseVideoGuideJson(
   raw: string,
+  knownSteps: ReadonlySet<string>,
 ):
   | { chapters: VideoChapterDraft[]; cues: VideoCue[]; description: string }
   | { problem: 'json_bad' | 'json_chapters' } {
@@ -153,7 +181,7 @@ export function parseVideoGuideJson(
     typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.round(x * 100) / 100 : null;
   const root = obj(data);
   if (!Array.isArray(root.chapters)) return { problem: 'json_chapters' };
-  const chapters = list(root.chapters)
+  const drafts = list(root.chapters)
     .map(obj)
     .map((c) => ({
       start: num(c.start),
@@ -163,7 +191,9 @@ export function parseVideoGuideJson(
         .slice(0, VIDEO_STEPS_MAX)
         .map((s) => str(s, VIDEO_STEP_MAX))
         .filter(Boolean),
+      stepIds: list(c.stepIds),
     }));
+  const chapters = videoChapterSteps(drafts, knownSteps);
   const cues = list(root.cues)
     .slice(0, VIDEO_CUES_MAX)
     .map(obj)

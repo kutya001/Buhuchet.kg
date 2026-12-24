@@ -89,6 +89,16 @@ describe.skipIf(!databaseAvailable())('Админка → «Телеграм» �
         audience: 'adm',
       },
       { id: 'v-draft', title: 'Черновик', kind: 'pres', source: 'yt', ytId: 'ccccccccccc' },
+      {
+        id: 'v-client',
+        title: 'Для контрагентов',
+        kind: 'pres',
+        source: 'yt',
+        ytId: 'ddddddddddd',
+        status: 'published',
+        publishedAt: published,
+        audience: 'client',
+      },
     ]);
     const news = (id: string, v: Partial<typeof schema.news.$inferInsert>) => ({
       id,
@@ -201,6 +211,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Телеграм» �
       [{ ...base, more: { kind: 'article', id: 'no-such' } }, 'cast_more'],
       [{ ...base, video: 'v-adm' }, 'cast_video'],
       [{ ...base, video: 'v-draft' }, 'cast_video'],
+      [{ ...base, video: 'v-client' }, 'cast_video'],
       [{ ...base, image: '0b7f8a52-8a36-4a8e-9a43-1f1f4b7a1c11' }, 'cast_image'],
     ] as const) {
       const res = await call('POST', '/api/admin/telegram/broadcast', { json: body });

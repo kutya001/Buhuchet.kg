@@ -29,6 +29,7 @@ import {
   useMediaQuery,
   type IconName,
 } from '@buhuchet/ui';
+import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useT } from '../l10n/provider';
 import { statusName } from '../status/status-view';
@@ -44,6 +45,9 @@ import {
   welcomeSeen,
 } from './page-help-model';
 import type { PageAddress } from './page-telegram';
+
+/** Обложки, плеер и окно видео — отдельной частью кода: её загружает только «Помощь», где видео есть. */
+const PageHelpVideos = dynamic(() => import('./page-help-video').then((m) => m.PageHelpVideos));
 
 /*
  * Подсказки и обучение на открытой странице контрагента (доработки 15.11.2026 и 17.11.2026 «простыми
@@ -148,8 +152,8 @@ function Question({
 
 /**
  * Панель «Помощь» (прототип `cphHelp`): на ПК справа во всю высоту, на телефоне на весь экран. «Показать,
- * как пользоваться страницей», частые вопросы о том, что видно на странице (кнопка ответа или «Спросите
- * вашего бухгалтера»), «Не нашли ответ?» с телефоном и «Словарик».
+ * как пользоваться страницей», «Видео» для контрагентов (прототип v220), частые вопросы о том, что видно на
+ * странице (кнопка ответа или «Спросите вашего бухгалтера»), «Не нашли ответ?» с телефоном и «Словарик».
  */
 function HelpPanel({
   page,
@@ -310,6 +314,12 @@ function HelpPanel({
           <Icon name="play" size="sm" />
           {hint('helpTour', t('cph.help.tour'))}
         </button>
+        {page.videos.length ? (
+          <>
+            <h3 className="m-0 mt-1 -mb-1 text-[14px]">{hint('videoHead', t('cph.help.video'))}</h3>
+            <PageHelpVideos videos={page.videos} address={address} />
+          </>
+        ) : null}
         {qs.length ? (
           <>
             <h3 className="m-0 mt-1 -mb-1 text-[14px]">{hint('faqHead', t('cph.help.faq'))}</h3>

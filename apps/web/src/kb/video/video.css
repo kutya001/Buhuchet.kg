@@ -1445,3 +1445,50 @@
     grid-row: 2;
   }
 }
+/* Шаги уроков у раздела видео (прототип v220) */
+.vga-s {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.vga-s [data-tag] {
+  max-width: 100%;
+  flex-shrink: 1;
+  white-space: normal;
+}
+.vga-s [data-tag] button {
+  all: unset;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  min-height: 20px;
+}
+.vga-s [data-tag] button:focus-visible {
+  outline: 2px solid var(--bu-b-blue);
+  border-radius: 4px;
+}
+.vga-s select {
+  width: auto;
+  max-width: 200px;
+}
+/* «Начните с видео» при первом входе */
+.vh-1 {
+  width: 100%;
+  max-width: 440px;
+  padding: 10px;
+}
+.vh-c.vh-1 .vcv {
+  width: 132px;
+}
+/* «Видео» в «Помощи» на странице контрагента */
+.pgh-vid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pgh-vid .vh-c {
+  width: 100%;
+  min-height: 44px;
+}

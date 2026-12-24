@@ -14,7 +14,7 @@ import type { ApiDeps } from '../../deps';
 import type { Context } from 'hono';
 import type { AppEnv } from '../../env';
 import { apiError, apiFail } from '../../errors';
-import { videoPlay } from './video';
+import { guestGuide, videoPlay } from './video';
 
 /*
  * Видео лендинга для гостя (прототип v79 landing.js: блок «Видео о Buhuchet.kg» и ссылка в первом
@@ -124,7 +124,7 @@ export function landingVideoPlayHandler(
     const play = await videoPlay(deps, v);
     if (!play) apiFail(404, 'not_found', 'Видео нет');
     c.header('Cache-Control', 'no-store');
-    return c.json({ play, guide: await videoGuide(deps.db, v.id) }, 200);
+    return c.json({ play, guide: guestGuide(await videoGuide(deps.db, v.id)) }, 200);
   };
 }
 

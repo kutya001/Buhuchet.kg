@@ -23,7 +23,7 @@ import {
 } from 'react';
 import { api, callApi } from '../api-client';
 import { LANDING_BOOT } from '../boot-scripts';
-import { useGuestVideo } from '../kb/video/video-window';
+import { useGuestVideo } from '../kb/video/video-guest';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { toggleTheme } from '../shell/browser';

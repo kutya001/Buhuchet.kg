@@ -21,7 +21,7 @@ import {
   type VideoChapterProblem,
   type VideoVttProblem,
 } from '@buhuchet/domain';
-import type { VideoAdminCard, VideoAdminItem } from '@buhuchet/shared';
+import type { AdminKbMeta, VideoAdminCard, VideoAdminItem } from '@buhuchet/shared';
 import {
   buttonClass,
   EmptyState,
@@ -34,16 +34,18 @@ import {
   Note,
   RecordChangedNotice,
   Segments,
+  Tag,
   useToast,
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, callApi } from '../api-client';
 import type { PlayerControl } from '../kb/video/player';
-import { PlayerHost } from '../kb/video/video-window';
+import { PlayerHost } from '../kb/video/video-player';
 import { settled } from '../l10n/fail-text';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
+import { kbAdminMetaQuery } from './kbadm-data';
 import { adminVideoCardQuery, refreshAdminVideos } from './kbadm-video';
 
 /** «7 разделов, субтитры: 24 фразы» или «Нет» (прототип v216 `vidGuideTxt`). */
@@ -63,6 +65,8 @@ interface Row {
   title: string;
   text: string;
   steps: string;
+  /** Шаги уроков, которые объясняет раздел: кнопка «Видео» у них открывает видео с начала раздела. */
+  stepIds: readonly string[];
 }
 
 type Tab = 'ch' | 'tx';
@@ -123,6 +127,9 @@ function GuideForm({
   const client = useQueryClient();
   const uid = useId();
   const { video: v } = card;
+  // Видео для контрагентов шагов уроков не объясняет (прототип v220): выбора нет, отмеченное не трогаем.
+  const meta = useQuery({ ...kbAdminMetaQuery, enabled: v.audience !== 'client' }).data;
+  const lessons = v.audience === 'client' ? null : (meta ?? null);
   const keys = useRef(0);
   const rowOf = (c: VideoChapterDraft): Row => ({
     key: keys.current++,
@@ -131,6 +138,7 @@ function GuideForm({
     title: c.title,
     text: c.text,
     steps: c.steps.join('\n'),
+    stepIds: c.stepIds ?? [],
   });
   // У ссылки YouTube длительность бывает известна только от плеера.
   const [duration, setDuration] = useState(v.duration);
@@ -143,6 +151,7 @@ function GuideForm({
       title: c.title,
       text: c.text,
       steps: c.steps.join('\n'),
+      stepIds: c.stepIds ?? [],
     })),
   );
   const [vtt, setVtt] = useState(() => videoVtt(card.guide.cues));
@@ -196,7 +205,9 @@ function GuideForm({
     setError(null);
     setVttProblem(null);
     if (/\.json$/i.test(file.name)) {
-      const r = parseVideoGuideJson(raw);
+      const [known, failure] = await settled(client.ensureQueryData(kbAdminMetaQuery));
+      if (!known) return say(failText(failure), true);
+      const r = parseVideoGuideJson(raw, new Set(known.steps.map((s) => s.id)));
       if ('problem' in r) return say(t(`video.guide.e.${r.problem}`), true);
       setRows(r.chapters.map(rowOf));
       if (r.cues.length) setVtt(videoVtt(r.cues));
@@ -230,6 +241,7 @@ function GuideForm({
         .map((s) => s.trim().slice(0, VIDEO_STEP_MAX))
         .filter(Boolean)
         .slice(0, VIDEO_STEPS_MAX),
+      ...(r.stepIds.length ? { stepIds: [...r.stepIds] } : {}),
     }));
     const problem = videoChapterProblem(drafts, duration);
     setError(problem);
@@ -280,6 +292,7 @@ function GuideForm({
   };
 
   const formId = `${uid}-form`;
+  const used = new Set(rows.flatMap((r) => r.stepIds));
   return (
     <Modal
       open={open}
@@ -380,6 +393,8 @@ function GuideForm({
                     row={r}
                     index={i}
                     error={error?.index === i ? chapterError(t, error, duration) : null}
+                    lessons={lessons}
+                    used={used}
                     onChange={(patch) => change(i, patch)}
                     onNow={() => {
                       const at = now();
@@ -448,6 +463,8 @@ function ChapterRow({
   row,
   index,
   error,
+  lessons,
+  used,
   onChange,
   onNow,
   onDelete,
@@ -455,6 +472,10 @@ function ChapterRow({
   row: Row;
   index: number;
   error: string | null;
+  /** Шаги уроков для выбора; null — выбора нет (видео для контрагентов). */
+  lessons: AdminKbMeta | null;
+  /** Шаги, уже отмеченные у разделов этого видео. */
+  used: ReadonlySet<string>;
   onChange: (patch: Partial<Row>) => void;
   onNow: () => void;
   onDelete: () => void;
@@ -515,6 +536,15 @@ function ChapterRow({
           aria-label={t('video.guide.f.steps', { n })}
           onChange={(e) => onChange({ steps: e.target.value })}
         />
+        {lessons ? (
+          <ChapterLessons
+            n={n}
+            stepIds={row.stepIds}
+            lessons={lessons}
+            used={used}
+            onChange={(stepIds) => onChange({ stepIds })}
+          />
+        ) : null}
         {error ? (
           <div id={errorId} role="alert" className="err">
             {error}
@@ -530,6 +560,65 @@ function ChapterRow({
       >
         <Icon name="trash" />
       </button>
+    </div>
+  );
+}
+
+/**
+ * Шаги уроков раздела (прототип v220 `stepsHtml`): отмеченные — метками с «×», «Шаг урока…» — действующие
+ * шаги по модулям программ, которых ещё нет у разделов этого видео.
+ */
+function ChapterLessons({
+  n,
+  stepIds,
+  lessons,
+  used,
+  onChange,
+}: {
+  n: number;
+  stepIds: readonly string[];
+  lessons: AdminKbMeta;
+  used: ReadonlySet<string>;
+  onChange: (stepIds: readonly string[]) => void;
+}) {
+  const t = useT();
+  const titleOf = (id: string) => lessons.steps.find((s) => s.id === id)?.t ?? id;
+  return (
+    <div className="vga-s" data-guide-lessons="">
+      {stepIds.map((id) => (
+        <Tag key={id}>
+          {titleOf(id)}
+          <button
+            type="button"
+            aria-label={t('video.guide.step_drop', { title: titleOf(id) })}
+            onClick={() => onChange(stepIds.filter((x) => x !== id))}
+          >
+            <Icon name="x" size="sm" />
+          </button>
+        </Tag>
+      ))}
+      <select
+        className={`${inputClass()} cursor-pointer`}
+        aria-label={t('video.guide.step_add', { n })}
+        value=""
+        onChange={(e) => {
+          if (e.target.value) onChange([...stepIds, e.target.value]);
+        }}
+      >
+        <option value="">{t('video.guide.step_pick')}</option>
+        {lessons.groups.map((g) => {
+          const free = lessons.steps.filter((s) => s.g === g.id && s.active && !used.has(s.id));
+          return free.length ? (
+            <optgroup key={g.id} label={g.t}>
+              {free.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.t}
+                </option>
+              ))}
+            </optgroup>
+          ) : null;
+        })}
+      </select>
     </div>
   );
 }

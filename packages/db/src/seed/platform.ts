@@ -56,6 +56,16 @@ export function referenceSections(refDB: Record<string, unknown>): Record<string
     sections.kbUi = rest;
     sections.cpHelp = cpHelp;
   }
+  // Видео, выбранное у шага вручную (`kbSteps[].video`), в прототипе — его демо-видео; здесь видео
+  // шагу дают разделы роликов («Шаги уроков»), а ручной выбор — только из Админки.
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-235
+  if (Array.isArray(sections.kbSteps)) {
+    sections.kbSteps = (sections.kbSteps as unknown[]).map((s) => {
+      if (!s || typeof s !== 'object' || !('video' in s)) return s;
+      const { video: _video, ...rest } = s as Record<string, unknown>;
+      return rest;
+    });
+  }
   return sections;
 }
 

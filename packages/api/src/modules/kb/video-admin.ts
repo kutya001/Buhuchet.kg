@@ -156,6 +156,7 @@ function itemOf(v: VideoRecord, viewers: number, t: (key: string) => string): Vi
     off: v.off,
     landing: v.landing,
     landingOrd: v.landingOrd,
+    firstLogin: v.firstLogin as VideoAdminItem['firstLogin'],
     ytBad: v.ytBad,
     chapters: v.chapterTitles.length,
     cues: v.cueCount,
@@ -305,7 +306,10 @@ export const adminVideoOptionsRoute = createRoute({
   },
 });
 
-/** Кнопка «Видео» в редакторах (прототип `vidPickMenu`) и поле «Видео» шага урока. */
+/**
+ * Кнопка «Видео» в редакторах (прототип `vidPickMenu`) и поле «Видео» шага урока. Видео для контрагентов
+ * сотрудникам не показывается — и здесь его нет.
+ */
 export function adminVideoOptionsHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof adminVideoOptionsRoute, AppEnv> {
@@ -313,6 +317,7 @@ export function adminVideoOptionsHandler(
     const t = await serverTexts(deps);
     const items = await adminTx(deps, c, async (tx) =>
       (await videoRecords(tx))
+        .filter((v) => v.audience !== 'client')
         .sort((a, b) => compareVideos(a, b, MENU_MODULE_IDS))
         .map((v) => ({
           id: v.id,
@@ -324,7 +329,7 @@ export function adminVideoOptionsHandler(
             status: v.status as 'draft' | 'published',
             off: v.off,
             deleted: false,
-            audience: v.audience as 'all' | 'adm',
+            audience: v.audience as VideoAdminItem['audience'],
             module: v.module,
           }),
           draft: v.status === 'draft',
@@ -394,14 +399,23 @@ export function adminVideoCardHandler(
 
 /**
  * Поля формы → значения записи (прототип `vidEditDlg` → `save`): ошибки полей — 400 с полем; файл —
- * своя проверенная загрузка, обложка — своя загрузка-картинка; статья — из Базы знаний.
+ * своя проверенная загрузка, обложка — своя загрузка-картинка; статья — из Базы знаний. Видео для
+ * контрагентов (прототип v220 `audS`) — презентация без модуля, статьи, лендинга и первого входа, что бы
+ * ни пришло; первый вход — только у видео для всех.
  */
 async function valuesOf(
   tx: Tx,
-  input: VideoAdminFields,
+  fields: VideoAdminFields,
   before: VideoRecord | null,
   publish: boolean,
 ): Promise<{ values: VideoValues; consumed: string[] }> {
+  const input: VideoAdminFields = {
+    ...fields,
+    ...(fields.audience === 'client'
+      ? { kind: 'pres', module: null, article: null, landing: false }
+      : {}),
+    ...(fields.audience === 'all' ? {} : { firstLogin: null }),
+  };
   const ytId = input.source === 'yt' ? videoYtId(input.yt) : null;
   const upload =
     input.source === 'file' && input.upload ? await videoUpload(tx, input.upload) : null;
@@ -464,6 +478,7 @@ async function valuesOf(
       audience: input.audience,
       ...(input.landing !== undefined ? { landing: input.landing } : {}),
       ...(input.landingOrd !== undefined ? { landingOrd: input.landingOrd } : {}),
+      ...(input.firstLogin !== undefined ? { firstLogin: input.firstLogin } : {}),
     },
   };
 }

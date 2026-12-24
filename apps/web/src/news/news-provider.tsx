@@ -20,6 +20,7 @@ import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import type { ArticleView } from '../kb/kb-article';
 import { kbArticlesQuery } from '../kb/kb-data';
 import { videoCatalogQuery } from '../kb/video/video-data';
+import { FirstVideoCard } from '../kb/video/video-help';
 import { useVideo } from '../kb/video/video-window';
 import { useT } from '../l10n/provider';
 import { isModuleId, MODULES } from '../shell/modules';
@@ -364,7 +365,12 @@ function WhatsNewDialog({
       }
     >
       <div data-whats-new="" className="flex flex-col gap-3.5">
-        {data.first ? <Note icon="grad">{t('news.wn.welcome')}</Note> : null}
+        {data.first ? (
+          <>
+            <Note icon="grad">{t('news.wn.welcome')}</Note>
+            <FirstVideoCard />
+          </>
+        ) : null}
         <div data-news-list="" className="flex flex-col gap-1.5">
           {data.items.slice(0, WHATS_NEW_MAX).map((item, i) => {
             const shown = toggled[item.id] ?? i === 0;

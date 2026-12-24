@@ -91,6 +91,15 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
       expect(Object.keys(refDB), key).toContain(key);
       expect(keys, key).not.toContain(key);
     }
+    // Демо-видео прототипа у шагов уроков не приходят: ручной выбор важнее видео, у которого шаг
+    // отмечен в разделе (24.12.2026, docs/deviations.md п. О-235).
+    const steps = refDB.kbSteps as { id: string; video?: string }[];
+    expect(steps.some((s) => s.video)).toBe(true);
+    const [kbSteps] = await t.admin.db
+      .select()
+      .from(platformReference)
+      .where(sql`${platformReference.key} = 'kbSteps'`);
+    expect(kbSteps!.payload).toEqual(steps.map(({ video: _video, ...step }) => step));
     const [dictionaries] = await t.admin.db
       .select()
       .from(platformReference)

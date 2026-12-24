@@ -48,6 +48,7 @@ import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiError } from '../../errors';
 import { asSessionUser } from '../../middleware/access';
+import { stepVideos } from './video-steps';
 
 /*
  * Программа обучения вошедшего (задача 2.30, docs/decisions.md п. Г-2): всё считается на сервере из
@@ -195,6 +196,7 @@ export async function stateBody(tx: Tx, ctx: KbProgramContext, now: Date): Promi
   const today = bishkekDate(now);
   const features = (await kbScreenUi(tx)).features ?? {};
   const articles = await visibleArticles(tx, ctx.learner.access);
+  const videoOf = await stepVideos(tx, ctx.learner.access);
   const read = await kbReadArticles(tx, ctx.learner.userId);
   const featureOn = ctx.learner.orgId
     ? await kbFeatureOnDates(tx, new Date(`${addDays(today, -31)}T00:00:00+06:00`))
@@ -211,7 +213,7 @@ export async function stateBody(tx: Tx, ctx: KbProgramContext, now: Date): Promi
       module: step.module,
       screens: step.learn ? [...(step.def.at ?? [])] : [],
       articleId: kbStepArticle(step, articles)?.id ?? null,
-      videoId: step.def.video || null,
+      video: videoOf(step),
       done: mark?.done ?? null,
       skipped: !mark?.done && !!mark?.skipped,
     };

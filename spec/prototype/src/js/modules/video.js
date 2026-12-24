@@ -17,11 +17,19 @@ const vidModT=v=>v.mod?(kbModT(v.mod)||v.mod):'Общее';
 // Группы «Видео»: сначала «Общее», дальше в порядке левой панели, внутри — в порядке, который задал администратор платформы
 const vidModOrd=v=>{if(!v.mod)return -1;const i=mods().findIndex(m=>m.id===v.mod);return i>=0?i:500+[...BIZ,...ADM].findIndex(m=>m.id===v.mod)};
 // Видео модулей, недоступных по правам или выключенных в учётной политике, не показываются; «только режим Админка» — только администратору платформы
-function vidOk(v){if(!vidLive(v))return false;if(isAdmin())return true;if(v.aud==='adm')return false;return !v.mod||mods().some(m=>m.id===v.mod)}
+function vidOk(v){if(!vidLive(v))return false;if(isAdmin())return true;if(v.aud==='adm'||v.aud==='client')return false;return !v.mod||mods().some(m=>m.id===v.mod)}
 const vidSortF=(a,b)=>vidModOrd(a)-vidModOrd(b)||(a.ord||0)-(b.ord||0)||COLL.compare(a.t,b.t);
 const vidList=()=>VIDEOS.filter(vidOk).sort(vidSortF);
 const vidOfMod=mod=>vidList().filter(v=>v.kind==='instr'&&v.mod===mod);
-const vidLand=()=>VIDEOS.filter(v=>vidLive(v)&&v.land&&v.aud!=='adm').sort((a,b)=>(a.landOrd||99)-(b.landOrd||99)||(a.ord||0)-(b.ord||0));
+// Видео для контрагентов (решение заказчика 24.12.2026): только в «Помощи» на странице контрагента, сотрудникам и гостям сайта не показываются
+const vidClient=()=>VIDEOS.filter(v=>vidLive(v)&&v.aud==='client').sort((a,b)=>(a.ord||0)-(b.ord||0)||COLL.compare(a.t,b.t));
+// Видео первого входа: владельцу — своё, сотруднику, который видит «Отчеты для сдачи», — своё; администратору платформы и остальным не предлагается
+function vidFirst(){if(isAdmin())return null;const k=me().role==='owner'?'owner':mods().some(m=>m.id==='reports')?'staff':'';return k?VIDEOS.find(v=>v.first===k&&vidOk(v))||null:null}
+const vidFirstHtml=()=>{const v=vidFirst();return v?`<button type="button" class="vh-c vh-1" data-vopen="${esc(v.id)}">${vidCover(v,{cls:'sm'})}<span class="vh-t"><span class="muted">Начните с видео</span><b>${esc(v.t)}</b><span class="muted">${vidT(v.dur)}</span></span></button>`:''};
+// Видео шага урока и время, с которого оно объясняет этот шаг: выбранное у шага вручную, иначе видео, в разделах которого отмечен этот шаг (chapters[].stepIds)
+const vidStepCh=(v,id)=>vidCh(v).find(c=>(c.stepIds||[]).includes(id));
+function ckVid(i,l){const e=i.video?vidById(i.video):null;const v=e&&vidOk(e)&&e.aud!=='client'?e:(l||vidList()).find(x=>x.aud!=='client'&&vidStepCh(x,i.id));if(!v)return null;const c=vidStepCh(v,i.id);return {v,t:c?c.start:null}}
+const vidLand=()=>VIDEOS.filter(v=>vidLive(v)&&v.land&&v.aud!=='adm'&&v.aud!=='client').sort((a,b)=>(a.landOrd||99)-(b.landOrd||99)||(a.ord||0)-(b.ord||0));
 const vidKindPill=v=>`<span class="pill sm ${v.kind==='pres'?'purple':'blue'}">${VID_K[v.kind]||''}</span>`;
 const vidPubAt=v=>((v.hist||[]).filter(h=>h.to==='Опубликовано').pop()||{}).at||v._ca||'';
 // Отрезки просмотренных секунд: [[с, по], …] без пересечений; каждая секунда видео считается один раз
@@ -135,24 +143,24 @@ function vidPlayer(host,v,o={}){
     destroy(){if(T.dead)return;track();piece();save();T.dead=true;clearInterval(tk);document.removeEventListener('visibilitychange',onVis);ad.stop();
       if(o.track==='guest'&&T.started&&dur()){const g=VGUEST[v.id]=VGUEST[v.id]||{n:1,p:0};g.p=Math.round((g.p+Math.min(100,segLen(ses.p)/dur()*100))*10)/10;dbSoon()}}}}
 // «Просмотрено» засчитывает шаги «Посмотреть», к которым привязано это видео (способ «видео»)
-function vidDone(v){const l=typeof ckAll==='function'?ckAll().filter(i=>i.learn&&i.video===v.id&&ckMark(i,'video')):[];
+function vidDone(v){const l=typeof ckAll==='function'?ckAll().filter(i=>i.learn&&(ckVid(i)||{v:{}}).v.id===v.id&&ckMark(i,'video')):[];
   if(l.length){kbSync(false);renderSide();if(typeof renderSheetDot==='function')renderSheetDot()}
   toast(l.length?`Видео просмотрено: шаг «${l[0].t}» засчитан`:`Видео «${v.t}» просмотрено`,'grad');dbSoon()}
 
 /* ═════════════ Окно видео ═════════════ */
 // Одно окно для всех видео: База знаний, «?» модуля, статьи, новости, шаги уроков, лендинг. Крестик и Esc закрывают, нажатие мимо окна — нет
 function vidOpen(id,o={}){const v=vidById(id);const guest=!!o.guest;
-  const can_=v&&!v.del&&(guest?vidLive(v)&&v.land:isAdmin()||vidOk(v));
+  const can_=v&&!v.del&&(guest?vidLive(v)&&(o.client?v.aud==='client':v.land&&v.aud!=='client'):isAdmin()||vidOk(v));
   if(!can_){if(v&&!v.del&&vidLive(v)&&!guest)return toast('Это видео вам недоступно: модуль выключен или нет прав','lock');
     return openModal({noMax:true,render:()=>({title:'Видео снято с публикации',body:`<div class="state" style="padding:18px 8px">${ic('film','lg')}<b>Видео снято с публикации</b><span>Это видео больше не показывается. Другие видео — во вкладке «Видео» Базы знаний.</span></div>`,foot:`${!guest&&S.loggedIn!==false?`<button class="btn ghost" id="vx-kb">${ic('film','sm')}Все видео</button>`:''}<div class="grow"></div><button class="btn cta" data-close>Закрыть</button>`,mount(el,m){const b=$('#vx-kb',el);if(b)b.onclick=()=>{m.close();go('kb','video')}}})})}
   MODALS.filter(m=>m.vid).forEach(m=>m.close());
   const track=guest?'guest':isAdmin()?null:'user',gd=vidHasGuide(v);let ctl=null;
   const art=!guest&&v.art?kbArts().find(a=>a.id===v.art):null;const modOk=!guest&&v.kind==='instr'&&v.mod&&v.mod!==S.mod&&mods().some(m=>m.id===v.mod);
   const line=r=>{if(guest)return '';if(!track)return `<span class="muted">${ic('info','sm')} Просмотры администратора платформы в статистику не попадают</span>`;if(r&&r.done)return `<span class="vprog done">${ic('ok','sm')}Просмотрено</span>`;const p=vidPct(v,r);return `<span class="vprog"><span class="bar" aria-hidden="true"><i style="width:${p}%"></i></span><span>Вы посмотрели ${p} %</span></span>`};
-  const m=openModal({size:'wide',sticky:true,noMax:true,swipeHead:true,render:()=>({title:esc(v.t),sub:`${VID_K[v.kind]}${v.mod?' · '+esc(vidModT(v)):''}${v.dur?' · '+vidT(v.dur):''}${v.status==='Черновик'?' · <span class="pill sm faint">Черновик</span>':v.off?' · <span class="pill sm red">Снято с публикации</span>':''}`,
+  const m=openModal({size:'wide',sticky:true,noMax:true,swipeHead:true,render:()=>({title:esc(v.t),sub:`${o.client?'Видео':VID_K[v.kind]}${v.mod?' · '+esc(vidModT(v)):''}${v.dur?' · '+vidT(v.dur):''}${v.status==='Черновик'?' · <span class="pill sm faint">Черновик</span>':v.off?' · <span class="pill sm red">Снято с публикации</span>':''}`,
     body:`<div class="vid-w${gd?' vid-g':''}"><div class="vid-p"></div><div class="vid-i"><div class="row vid-r"><div class="vid-l">${line(vidRec(v.id))}</div>${vidCues(v).length?vidSubSw('vid-sub'):''}</div>${v.desc?`<div class="vid-ab"><b>О чём видео</b><p class="vid-d">${esc(v.desc)}</p></div>`:''}</div>${gd?vidGuideHtml(v):''}</div>`,
     foot:`${art?`<button class="btn ghost" id="vd-art">${ic('book','sm')}Статья: ${esc(art.t.length>34?art.t.slice(0,32)+'…':art.t)}</button>`:''}${modOk?`<button class="btn ghost" id="vd-go">${ic('right','sm')}Перейти в модуль</button>`:''}<div class="grow"></div><button class="btn cta" data-close>Закрыть</button>`,
-    mount(el,mm){if(ctl)ctl.destroy();let tick=null;ctl=vidPlayer($('.vid-p',el),v,{track,onTick:t=>{if(tick)tick(t)},onInfo:r=>{const l=$('.vid-l',el);if(l)l.innerHTML=line(r)}});mm.ctl=ctl;if(gd){tick=vidGuideBind(el,v,t=>ctl.jump(t));tick(ctl.time())}
+    mount(el,mm){if(ctl)ctl.destroy();let tick=null;ctl=vidPlayer($('.vid-p',el),v,{track,start:o.start==null?undefined:o.start,onTick:t=>{if(tick)tick(t)},onInfo:r=>{const l=$('.vid-l',el);if(l)l.innerHTML=line(r)}});mm.ctl=ctl;if(gd){tick=vidGuideBind(el,v,t=>ctl.jump(t));tick(ctl.time())}
       const a=$('#vd-art',el);if(a)a.onclick=()=>{mm.close();kbArtDlg(art)};const g=$('#vd-go',el);if(g)g.onclick=()=>{mm.close();MODALS.slice().forEach(x=>x.close());go(v.mod)}}}),
     onClose:()=>{if(ctl)ctl.destroy();document.removeEventListener('keydown',kd,true);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});if(S.mod==='kb'&&!guest&&!LAND.open)setTimeout(()=>{if(!MODALS.length)renderPage()},0);if(o.onClose)o.onClose()}});
   m.vid=v.id;m.el.classList.add('vid-m');if(gd)m.el.classList.add('vid-mg');
@@ -165,7 +173,7 @@ function vidPendGo(){if(!VID.pend||S.loggedIn===false)return;const id=VID.pend;V
 // Кнопка «▶ <название> · 3:25» в тексте статьи и новости
 function vidMdBtn(id,lab){const v=vidById(id);return `<button type="button" class="md-vid" data-vopen="${esc(id)}">${ic('pl','sm')}<span>${v?esc(v.t):lab||'Видео'}${v&&v.dur?' · '+vidT(v.dur):''}</span></button>`}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-vopen],[data-vall]');if(!b)return;e.preventDefault();
-  if(b.dataset.vopen){vidOpen(b.dataset.vopen);return}
+  if(b.dataset.vopen){const t=b.dataset.vat;vidOpen(b.dataset.vopen,t==null||t===''?{}:{start:+t});return}
   const mod=b.dataset.vall;MODALS.slice().forEach(m=>m.close());VID.vf=mod;go('kb','video',{mod:{type:'enum',vals:[kbModT(mod)]}})});
 
 /* ═════════════ «?» модуля и кнопка «▶» в верхней панели ═════════════ */
@@ -201,7 +209,7 @@ function vidViewRows(adm){const rows=[];const self=(ORGS.find(o=>o.self)||{}).id
     l.forEach(v=>push(self,ORG.name,e.id,e.fio,rl,v,vidRec(v.id,e.id)));
     VVIEWS.filter(r=>!r.org&&r.u===e.id&&!l.some(v=>v.id===r.v)).forEach(r=>{const v=vidById(r.v);if(v&&v.kind==='instr'&&(v.del||!vidLive(v)))push(self,ORG.name,e.id,e.fio,rl,v,r)})});
   if(adm)OTHER_USERS.filter(u=>u.active!==false&&u.org!==self).forEach(u=>{const o=ORGS.find(x=>x.id===u.org);if(!o||o.active===false)return;
-    VIDEOS.filter(v=>v.kind==='instr'&&!v.del&&vidLive(v)&&v.aud!=='adm'&&(!v.mod||BIZ.some(m=>m.id===v.mod))).forEach(v=>push(u.org,o.name,u.login,u.fio,u.role,v,VVIEWS.find(x=>x.org===u.org&&x.u===u.login&&x.v===v.id)||null));
+    VIDEOS.filter(v=>v.kind==='instr'&&!v.del&&vidLive(v)&&v.aud!=='adm'&&v.aud!=='client'&&(!v.mod||BIZ.some(m=>m.id===v.mod))).forEach(v=>push(u.org,o.name,u.login,u.fio,u.role,v,VVIEWS.find(x=>x.org===u.org&&x.u===u.login&&x.v===v.id)||null));
     VVIEWS.filter(x=>x.org===u.org&&x.u===u.login).forEach(r=>{const v=vidById(r.v);if(v&&v.kind==='instr'&&(v.del||!vidLive(v)))push(u.org,o.name,u.login,u.fio,u.role,v,r)})});
   return rows}
 const vrFirst=x=>x.r&&x.r.ses&&x.r.ses.length?x.r.ses[0].at:'';

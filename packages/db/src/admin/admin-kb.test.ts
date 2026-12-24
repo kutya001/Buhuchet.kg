@@ -249,6 +249,9 @@ describe.skipIf(!databaseAvailable())(
       expect(meta.articles.some((a) => a.id === id)).toBe(true);
       expect(meta.groups.find((g) => g.id === 'adm')).toMatchObject({ adm: true });
       expect(meta.shows.profile).toBeGreaterThan(0);
+      // Шаги всех программ: раздел видео отмечает и шаги Админки (прототип v220 «Шаг урока…»).
+      expect(meta.steps.find((s) => s.id === 'profile')).toMatchObject({ active: true });
+      expect(meta.steps.some((s) => s.g === 'adm')).toBe(true);
     });
 
     it('уровни: меняется один набор, без изменений — ничего не пишется', async () => {

@@ -4,6 +4,10 @@ import {
   compareVideos,
   probeVideo,
   videoContentType,
+  videoFirstRole,
+  videoStartAt,
+  videoForClient,
+  videoForStep,
   videoFormProblems,
   videoModuleOrder,
   videoOnLanding,
@@ -18,6 +22,7 @@ import {
   videoViewStatus,
   videoVisible,
   videoYtId,
+  type VideoStepSource,
   type VideoVisibility,
 } from './video';
 
@@ -224,6 +229,62 @@ describe('Видео платформы: кому видно и порядок (
     expect(videoOnLanding(v({ landing: true, audience: 'adm' }))).toBe(false);
     expect(videoOnLanding(v({ landing: true, off: true }))).toBe(false);
     expect(videoOnLanding(v())).toBe(false);
+  });
+
+  it('видео для контрагентов — только на их странице: ни сотруднику, ни на лендинге (прототип v220)', () => {
+    const client = v({ audience: 'client', module: null, landing: true });
+    expect(videoForClient(client)).toBe(true);
+    expect(videoVisible(client, user)).toBe(false);
+    expect(videoOnLanding(client)).toBe(false);
+    // Администратор платформы проверяет его в Админке, как любое опубликованное.
+    expect(videoVisible(client, admin)).toBe(true);
+    expect(videoForClient(v({ audience: 'client', status: 'draft' }))).toBe(false);
+    expect(videoForClient(v({ audience: 'client', off: true }))).toBe(false);
+    expect(videoForClient(v({ audience: 'client', deleted: true }))).toBe(false);
+    expect(videoForClient(v({ landing: true }))).toBe(false);
+    expect(videoForClient(v({ audience: 'adm' }))).toBe(false);
+  });
+
+  it('видео первого входа: владельцу — своё, кто видит отчёты — своё, остальным — никакое', () => {
+    const role = (admin: boolean, isOwner: boolean, ...modules: string[]) =>
+      videoFirstRole({ admin, isOwner, modules: new Set(modules) });
+    expect(role(false, true, 'cps')).toBe('owner');
+    expect(role(false, false, 'cps', 'reports')).toBe('staff');
+    expect(role(false, false, 'cps')).toBeNull();
+    expect(role(true, true, 'reports')).toBeNull();
+  });
+
+  it('с какой секунды играть: раздел позже конца ролика — с начала; длина неизвестна — с раздела', () => {
+    expect(videoStartAt(20, 60)).toBe(20);
+    expect(videoStartAt(60, 60)).toBe(0);
+    expect(videoStartAt(85.4, 60)).toBe(0);
+    expect(videoStartAt(85.4, null)).toBe(85.4);
+    expect(videoStartAt(85.4, 0)).toBe(85.4);
+  });
+
+  it('видео шага: выбранное у шага важнее, иначе первое, где шаг отмечен у раздела; время — раздела', () => {
+    const src = (
+      id: string,
+      chapters: VideoStepSource['chapters'],
+      audience: VideoStepSource['audience'] = 'all',
+    ): VideoStepSource => ({ id, title: `Видео ${id}`, module: null, ord: 1, audience, chapters });
+    const list = [
+      src('клиент', [{ start: 3, stepIds: ['k1'] }], 'client'),
+      src('а', [
+        { start: 0, stepIds: ['k0'] },
+        { start: 85.4, stepIds: ['k1', 'k2'] },
+      ]),
+      src('б', [{ start: 12, stepIds: ['k1'] }]),
+    ];
+    expect(videoForStep({ id: 'k1' }, list)).toEqual({ id: 'а', title: 'Видео а', start: 85.4 });
+    expect(videoForStep({ id: 'k0' }, list)).toMatchObject({ id: 'а', start: 0 });
+    // Выбрано вручную: своё время, если шаг отмечен и там, иначе — с начала.
+    expect(videoForStep({ id: 'k1', video: 'б' }, list)).toMatchObject({ id: 'б', start: 12 });
+    expect(videoForStep({ id: 'k2', video: 'б' }, list)).toMatchObject({ id: 'б', start: null });
+    // Выбранное не видно (снято, чужой модуль, для контрагентов) — видео по разделам.
+    expect(videoForStep({ id: 'k2', video: 'нет' }, list)).toMatchObject({ id: 'а', start: 85.4 });
+    expect(videoForStep({ id: 'k1', video: 'клиент' }, list)).toMatchObject({ id: 'а' });
+    expect(videoForStep({ id: 'k9' }, list)).toBeNull();
   });
 
   it('«Общее» первым, дальше в порядке левой панели, внутри — «Порядок», затем название', () => {

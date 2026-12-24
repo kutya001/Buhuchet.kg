@@ -15,9 +15,19 @@ export type VideoKind = (typeof VIDEO_KINDS)[number];
 export const VIDEO_SOURCES = ['file', 'yt'] as const;
 export type VideoSource = (typeof VIDEO_SOURCES)[number];
 
-/** «Для кого»: все пользователи или «Только режим Админка». */
-export const VIDEO_AUDIENCES = ['all', 'adm'] as const;
+/**
+ * «Для кого»: все пользователи, контрагенты (только «Помощь» на их странице, прототип v220) или
+ * «Только режим Админка».
+ */
+export const VIDEO_AUDIENCES = ['all', 'client', 'adm'] as const;
 export type VideoAudience = (typeof VIDEO_AUDIENCES)[number];
+
+/**
+ * «Предлагать при первом входе» (прототип v220 `VID_FIRST`): владельцу или сотруднику, который ведёт
+ * отчёты; у каждой роли — одно видео.
+ */
+export const VIDEO_FIRST_ROLES = ['owner', 'staff'] as const;
+export type VideoFirstRole = (typeof VIDEO_FIRST_ROLES)[number];
 
 /** 1 Черновик → 2 Опубликовано; «Снято с публикации» — отдельной отметкой `off`, как у новостей. */
 export const VIDEO_STATUSES = ['draft', 'published'] as const;
@@ -238,8 +248,8 @@ export function videoLive(v: VideoVisibility): boolean {
 
 /**
  * Видно вошедшему (прототип `vidOk`): администратору платформы — любое опубликованное; остальным — не
- * «только режим Админка» и «Общее» или модуль из его меню (включён в учётной политике и разрешён
- * правами).
+ * «только режим Админка», не видео для контрагентов и «Общее» или модуль из его меню (включён в учётной
+ * политике и разрешён правами).
  */
 export function videoVisible(
   v: VideoVisibility,
@@ -247,14 +257,38 @@ export function videoVisible(
 ): boolean {
   if (!videoLive(v)) return false;
   if (access.admin) return true;
-  if (v.audience === 'adm') return false;
+  if (v.audience !== 'all') return false;
   return !v.module || access.modules.has(v.module);
 }
 
 /** На лендинге (прототип `vidLand`): опубликовано, отмечено «Показывать на лендинге», для всех. */
 export function videoOnLanding(v: VideoVisibility): boolean {
-  return videoLive(v) && !!v.landing && v.audience !== 'adm';
+  return videoLive(v) && !!v.landing && v.audience === 'all';
 }
+
+/** В «Помощи» на странице контрагента (прототип v220 `vidClient`): опубликовано и только для контрагентов. */
+export function videoForClient(v: VideoVisibility): boolean {
+  return videoLive(v) && v.audience === 'client';
+}
+
+/**
+ * Чьё видео предложить при первом входе (прототип v220 `vidFirst`): владельцу — «Владельцу», сотруднику,
+ * который видит «Отчеты для сдачи», — «Сотруднику, который ведёт отчёты»; администратору платформы и
+ * остальным — никакое.
+ */
+export function videoFirstRole(access: {
+  admin: boolean;
+  isOwner: boolean;
+  modules: ReadonlySet<string>;
+}): VideoFirstRole | null {
+  if (access.admin) return null;
+  if (access.isOwner) return 'owner';
+  return access.modules.has('reports') ? 'staff' : null;
+}
+
+/** С какой секунды играть: раздел позже конца ролика (файл заменили короче) — с начала. */
+export const videoStartAt = (start: number, duration: number | null): number =>
+  duration && start >= duration ? 0 : start;
 
 /** Модули, к которым можно привязать видео: режим Бизнес и Админка (порядок — как в меню). */
 export const VIDEO_MODULES: readonly string[] = MENU_MODULE_IDS;
@@ -280,6 +314,46 @@ export function compareVideos(
     a.ord - b.ord ||
     a.title.localeCompare(b.title, 'ru')
   );
+}
+
+/** Раздел видео, который объясняет шаги уроков: с какой секунды и какие шаги. */
+export interface VideoStepChapter {
+  start: number;
+  stepIds: readonly string[];
+}
+
+/** Видео, которое может объяснить шаг урока: разделы — только с шагами уроков. */
+export interface VideoStepSource {
+  id: string;
+  title: string;
+  module: string | null;
+  ord: number;
+  audience: VideoAudience;
+  chapters: readonly VideoStepChapter[];
+}
+
+/** Видео шага урока и секунда, с которой оно объясняет этот шаг (null — отдельного раздела нет). */
+export interface VideoForStep {
+  id: string;
+  title: string;
+  start: number | null;
+}
+
+/**
+ * Видео шага урока (прототип v220 `ckVid`): выбранное у шага вручную, если оно пользователю видно; иначе
+ * первое по порядку видео, в разделах которого отмечен этот шаг. `visible` — видные пользователю видео по
+ * порядку вкладки «Видео» (`compareVideos`); видео для контрагентов шагов не объясняет.
+ */
+export function videoForStep(
+  step: { id: string; video?: string | null | undefined },
+  visible: readonly VideoStepSource[],
+): VideoForStep | null {
+  const chapterOf = (v: VideoStepSource) => v.chapters.find((c) => c.stepIds.includes(step.id));
+  const own = visible.filter((v) => v.audience !== 'client');
+  const video =
+    (step.video ? own.find((v) => v.id === step.video) : undefined) ?? own.find(chapterOf);
+  if (!video) return null;
+  return { id: video.id, title: video.title, start: chapterOf(video)?.start ?? null };
 }
 
 /** Порядок на лендинге: «Порядок на лендинге», затем «Порядок» (прототип `vidLand`). */
@@ -362,7 +436,8 @@ export function isJpeg(bytes: Uint8Array): boolean {
 /**
  * Записи истории видео в карточке (прототип `vidLog`): «Загружено», «Добавлена ссылка YouTube»,
  * «Опубликовано», «Снято с публикации», «Возвращено в публикацию», «Видео заменено», «Изменено»,
- * «Разделы и субтитры изменены», «Удалено». Тексты — словарь `video.hist.<вид>`.
+ * «Разделы и субтитры изменены», «Больше не предлагается при первом входе», «Удалено». Тексты — словарь
+ * `video.hist.<вид>`.
  */
 export const VIDEO_HISTORY_KINDS = [
   'upload',
@@ -373,6 +448,7 @@ export const VIDEO_HISTORY_KINDS = [
   'replace',
   'edit',
   'guide',
+  'first_off',
   'delete',
 ] as const;
 export type VideoHistoryKind = (typeof VIDEO_HISTORY_KINDS)[number];

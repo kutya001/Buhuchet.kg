@@ -1169,22 +1169,22 @@ export interface AdminKbMeta {
   permissions: { id: string; name: string }[];
   /** Шаги со своим сценарием «Показать как»: код шага → облачков. */
   shows: Record<string, number>;
-  /** Шаги программы организаций — для «Показ для шага»: код, модуль программы, название. */
-  steps: { id: string; g: string; t: string }[];
+  /** Шаги всех программ по порядку — для «Показ для шага» и «Шаг урока…» у раздела видео. */
+  steps: { id: string; g: string; t: string; active: boolean }[];
 }
 
 const ShowRef = z.object({ step: z.string(), items: z.array(z.unknown()).catch([]) });
 
 export async function adminKbMeta(tx: Tx): Promise<AdminKbMeta> {
-  const [groups, articles, perms, shows, business] = await Promise.all([
+  const [groups, articles, perms, shows, steps] = await Promise.all([
     groupsOf(tx),
     adminKbArticles(tx),
     permissionNames(tx),
     readReference(tx, 'kbShows'),
-    businessSteps(tx),
+    adminKbSteps(tx),
   ]);
   return {
-    steps: business.steps.map((s) => ({ id: s.id, g: s.g, t: s.t })),
+    steps: steps.map((s) => ({ id: s.id, g: s.g, t: s.t, active: s.active })),
     groups,
     articles: articles.map((a) => ({ id: a.id, sec: a.sec, t: a.t })),
     permissions: [...perms].map(([id, name]) => ({ id, name })),

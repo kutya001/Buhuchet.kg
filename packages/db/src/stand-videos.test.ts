@@ -3,7 +3,12 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { platformAuditLog, videos } from './schema';
 import { seedStandVideos } from './seed';
-import { createTestDatabase, databaseAvailable, type TestDatabase } from './testing';
+import {
+  createTestDatabase,
+  databaseAvailable,
+  seedKbReference,
+  type TestDatabase,
+} from './testing';
 
 const item: StandVideoItem = {
   id: 'vd-obzor',
@@ -31,6 +36,8 @@ describe.skipIf(!databaseAvailable())('записи роликов стенда 
 
   beforeAll(async () => {
     t = await createTestDatabase();
+    // Шаги программы: у разделов роликов остаются только они.
+    await seedKbReference(t.admin.db);
   });
   afterAll(async () => {
     await t?.drop();
@@ -67,6 +74,56 @@ describe.skipIf(!databaseAvailable())('записи роликов стенда 
       .from(platformAuditLog)
       .where(eq(platformAuditLog.entityId, `video:${item.id}`));
     expect(log).toHaveLength(3);
+  });
+
+  it('для кого, первый вход и шаги уроков из списка; у роли — одно видео (версия 220)', async () => {
+    const db = t.admin.db;
+    const chapters = [
+      { ...item.chapters[0]!, stepIds: ['profile', 'нет-такого'] },
+      { start: 30, title: 'Дальше', text: 'Т', steps: [], stepIds: ['profile'] },
+    ];
+    const first = { ...item, id: 'vd-first', first: 'staff' as const, chapters };
+    const client = {
+      ...item,
+      id: 'vd-client',
+      kind: 'instr' as const,
+      module: 'cps',
+      audience: 'client' as const,
+    };
+    const of = async (id: string) => (await db.select().from(videos).where(eq(videos.id, id)))[0]!;
+    await seedStandVideos(db, [first, client]);
+    expect(await of('vd-first')).toMatchObject({ audience: 'all', firstLogin: 'staff' });
+    // Незнакомый шаг и повтор отбрасываются, как в окне «Разделы и субтитры».
+    expect((await of('vd-first')).chapters).toEqual([
+      { ...item.chapters[0]!, stepIds: ['profile'] },
+      { start: 30, title: 'Дальше', text: 'Т', steps: [] },
+    ]);
+    // Видео для контрагентов — презентация без модуля и лендинга.
+    expect(await of('vd-client')).toMatchObject({
+      audience: 'client',
+      kind: 'pres',
+      module: null,
+      landing: false,
+      firstLogin: null,
+    });
+
+    // Ролик был «для всех» со «Связанной статьёй» из Админки, стал «для контрагентов» — статья снята.
+    await seedStandVideos(db, [{ ...item, id: 'vd-turned', landingOrd: null }]);
+    await db.update(videos).set({ article: 'a7' }).where(eq(videos.id, 'vd-turned'));
+    await seedStandVideos(db, [{ ...client, id: 'vd-turned', sha256: 'f'.repeat(64) }]);
+    expect(await of('vd-turned')).toMatchObject({ audience: 'client', article: null });
+
+    await seedStandVideos(db, [{ ...first, id: 'vd-first2' }]);
+    expect((await of('vd-first')).firstLogin).toBeNull();
+    expect((await of('vd-first2')).firstLogin).toBe('staff');
+    const log = await db
+      .select({ changes: platformAuditLog.changes })
+      .from(platformAuditLog)
+      .where(eq(platformAuditLog.entityId, 'video:vd-first'));
+    expect(log.map((l) => l.changes[0])).toContainEqual({ field: 'video', to: 'first_off' });
+    await expect(
+      seedStandVideos(db, [{ ...client, id: 'vd-wrong', first: 'owner' }]),
+    ).rejects.toThrow('vd-wrong');
   });
 
   it('файл заменён в Админке ссылкой YouTube — новый файл ссылку не меняет', async () => {
