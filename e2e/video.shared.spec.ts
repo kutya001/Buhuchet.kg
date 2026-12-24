@@ -372,6 +372,9 @@ test.describe('Видео платформы (прототип v79)', () => {
       await expect(win.getByRole('complementary', { name: 'Разделы видео' })).toContainText(
         'Новый контрагент',
       );
+      // Оформление окна есть и без «Базы знаний» на странице (v220 его здесь теряла: значок — во всё окно).
+      await expect(win.locator('.vp-box')).toHaveCSS('position', 'relative');
+      await expect(win.locator('.vp-bar svg').first()).toHaveCSS('width', '18px');
       // Панель плеера — как у файла (прототип v219); субтитры выключены (по умолчанию).
       const subtitles = win.locator('.vp-bar').getByRole('switch', { name: 'Субтитры' });
       await expect(subtitles).not.toBeChecked();

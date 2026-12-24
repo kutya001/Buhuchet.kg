@@ -261,8 +261,15 @@ test.describe('Этап 2: плата за обслуживание', () => {
     await expect(page.locator('[data-plate]').first()).toBeVisible();
     await expect(page.locator('[data-plate="deb"]')).toHaveCount(0);
     card = await openCard(page, cp.id, name);
-    const names = await tabNames(page, card, isMobile);
-    expect(names.some((n) => /Деньги/.test(n))).toBe(true);
+    // «Деньги» появляются с ответом карточки: открытая из строки списка карточка сначала рисует вкладки без
+    // них — список вкладок читается, пока «Деньги» не появятся, а не один раз (docs/typical-mistakes.md № 172).
+    let names: string[] = [];
+    await expect
+      .poll(async () => {
+        names = await tabNames(page, card, isMobile);
+        return names.some((n) => /Деньги/.test(n));
+      })
+      .toBe(true);
     expect(names.some((n) => /Обслуживание/.test(n))).toBe(false);
     await cardTab(page, card, isMobile, /История/);
     await expect(card.locator('[data-timeline-item]').first()).toBeVisible();

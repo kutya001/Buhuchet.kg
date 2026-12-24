@@ -1,8 +1,10 @@
 import {
+  isJpeg,
   VIDEO_AUDIENCES,
   VIDEO_CHAPTER_TEXT_MAX,
   VIDEO_CHAPTER_TITLE_MAX,
   VIDEO_CUE_TEXT_MAX,
+  VIDEO_DURATION_MAX,
   VIDEO_FIRST_ROLES,
   VIDEO_STEP_IDS_MAX,
   VIDEO_STEP_MAX,
@@ -15,8 +17,9 @@ import { platformFileKey, type Storage } from './storage';
 /*
  * Готовые ролики для тестового стенда (решение заказчика 23.12.2026; docs/deviations.md п. О-231). Файлы
  * временно лежат в отдельной ветке репозитория продукта, шаги «Migrate test» переносят их в хранилище
- * и записи видео, потом ветка удаляется. На рабочем сайте и в остальных запусках адреса нет
- * (`loadStandVideosUrl`) — ничего не происходит; нет ветки — тоже.
+ * и записи видео, потом ветка удаляется. В остальных запусках адреса нет (`loadStandVideosUrl`) — ничего
+ * не происходит; нет ветки — тоже. На рабочий сайт те же ролики переносит отдельный запуск «Videos
+ * production» — из названного коммита этой ветки (`loadProductionVideosUrl`, п. О-236).
  */
 
 const FileName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/);
@@ -29,6 +32,11 @@ export const STAND_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
  * Supabase (в тарифе 100 ГБ на все проекты), свой предел нужен от ошибки в списке роликов.
  */
 export const STAND_STORAGE_MAX_BYTES = 3 * 1024 * 1024 * 1024;
+/**
+ * То же для рабочего сайта: рядом с роликами лежат файлы организаций, их место растёт само. Предел —
+ * пятая часть тарифа (100 ГБ на все проекты): ролики не займут место, нужное файлам организаций.
+ */
+export const PRODUCTION_STORAGE_MAX_BYTES = 20 * 1024 * 1024 * 1024;
 
 const StandVideoItem = z.object({
   id: z.string().regex(/^vd-[a-z0-9-]{1,60}$/),
@@ -36,9 +44,10 @@ const StandVideoItem = z.object({
   description: z.string(),
   kind: z.enum(['instr', 'pres']),
   module: z.string().nullable(),
-  duration: z.number().int().positive(),
-  ord: z.number().int().min(0),
-  landingOrd: z.number().int().positive().nullable(),
+  duration: z.number().int().positive().max(VIDEO_DURATION_MAX),
+  // Пределы — как у столбцов `videos`: негодный список виден до первого файла.
+  ord: z.number().int().min(0).max(100_000),
+  landingOrd: z.number().int().positive().max(100_000).nullable(),
   /** «Для кого» и «Предлагать при первом входе» (прототип v220); нет — для всех, не предлагать. */
   audience: z.enum(VIDEO_AUDIENCES).optional(),
   first: z.enum(VIDEO_FIRST_ROLES).nullable().optional(),
@@ -87,6 +96,32 @@ export const standVideoKeys = (item: StandVideoItem) => ({
   cover: platformFileKey('video-covers', `${item.id}-${item.coverSha256.slice(0, 12)}`),
 });
 
+/**
+ * Файл лежит под ключом переноса (`standVideoKeys`), а не под своим именем Админки: значит, в Админке
+ * его не заменяли, и новый файл того же ролика можно ставить на его место.
+ */
+export const isStandVideoKey = (id: string, key: string | null): boolean =>
+  key?.startsWith(platformFileKey('videos', `${id}-`)) ?? false;
+
+/**
+ * Скачивание с повтором: обрыв сети (и посреди файла — тело читается здесь же), 429 или 5xx у GitHub —
+ * ещё попытки после пауз. Нужен рабочему сайту: упавший запуск заказчик одобрял бы заново.
+ */
+export function withRetry(get: Fetch, pausesMs: readonly number[] = [2_000, 10_000]): Fetch {
+  const whole: Fetch = async (url) => {
+    const res = await get(url);
+    return new Response(await res.arrayBuffer(), { status: res.status });
+  };
+  return async (url) => {
+    for (const pause of pausesMs) {
+      const res = await whole(url).catch(() => null);
+      if (res && res.status !== 429 && res.status < 500) return res;
+      await new Promise((resolve) => setTimeout(resolve, pause));
+    }
+    return whole(url);
+  };
+}
+
 /** Список роликов из ветки; нет ветки или списка — null. */
 export async function readStandVideos(
   url: string,
@@ -94,16 +129,27 @@ export async function readStandVideos(
 ): Promise<StandVideosManifest | null> {
   const res = await get(`${url}/manifest.json`);
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Список роликов стенда не прочитан: ${res.status}`);
+  if (!res.ok) throw new Error(`Список роликов не прочитан: ${res.status}`);
   return StandVideosManifest.parse(await res.json());
 }
 
-async function download(url: string, size: number, sha256: string, get: Fetch) {
+/** Начало файла — как у проверок Админки: MP4 (`ftyp`) или JPEG. */
+const isMp4 = (bytes: Uint8Array): boolean =>
+  String.fromCharCode(...bytes.subarray(4, 8)) === 'ftyp';
+
+async function download(
+  url: string,
+  { size, sha256, contentType }: { size: number; sha256: string; contentType: string },
+  get: Fetch,
+) {
   const res = await get(url);
   if (!res.ok) throw new Error(`Файл ролика не скачан: ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bytes.length !== size || createHash('sha256').update(bytes).digest('hex') !== sha256) {
     throw new Error('Файл ролика не совпал со списком (размер или контрольная сумма)');
+  }
+  if (!(contentType === 'image/jpeg' ? isJpeg(bytes) : isMp4(bytes))) {
+    throw new Error('Файл ролика — не MP4, или обложка — не JPEG');
   }
   return bytes;
 }
@@ -132,6 +178,7 @@ export async function uploadStandVideos(
   url: string,
   manifest: StandVideosManifest,
   get: Fetch = fetch,
+  maxBytes: number = STAND_STORAGE_MAX_BYTES,
 ): Promise<{ uploaded: number; skipped: number; used: number }> {
   const { used, sizes } = await usedBytes(storage);
   const all = manifest.items.flatMap((item) => {
@@ -155,14 +202,14 @@ export async function uploadStandVideos(
   });
   const todo = all.filter((f) => sizes.get(f.key) !== f.size);
   const need = todo.reduce((sum, f) => sum + f.size, 0);
-  if (used + need > STAND_STORAGE_MAX_BYTES) {
+  if (used + need > maxBytes) {
     const mb = (n: number) => Math.ceil(n / 1024 / 1024);
     throw new Error(
-      `В хранилище стенда нет места для роликов: занято ${mb(used)} МБ, нужно ещё ${mb(need)} МБ, предел ${mb(STAND_STORAGE_MAX_BYTES)} МБ`,
+      `В хранилище нет места для роликов: занято ${mb(used)} МБ, нужно ещё ${mb(need)} МБ, предел ${mb(maxBytes)} МБ`,
     );
   }
   for (const f of todo) {
-    const bytes = await download(`${url}/${f.name}`, f.size, f.sha256, get);
+    const bytes = await download(`${url}/${f.name}`, f, get);
     await storage.put(f.key, bytes, { contentType: f.contentType });
   }
   return { uploaded: todo.length, skipped: all.length - todo.length, used: used + need };
