@@ -815,7 +815,10 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
         if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
         box.classList.remove('vp-fake');
       } else if (box.requestFullscreen) {
-        box.requestFullscreen().catch(() => box.classList.add('vp-fake'));
+        box.requestFullscreen().catch(() => {
+          box.classList.add('vp-fake');
+          fsUi();
+        });
       } else {
         box.classList.add('vp-fake');
       }

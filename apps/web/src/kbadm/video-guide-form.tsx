@@ -132,6 +132,8 @@ function GuideForm({
     text: c.text,
     steps: c.steps.join('\n'),
   });
+  // У ссылки YouTube длительность бывает известна только от плеера.
+  const [duration, setDuration] = useState(v.duration);
   const [tab, setTab] = useState<Tab>('ch');
   const [rows, setRows] = useState<Row[]>(() =>
     card.guide.chapters.map((c, key) => ({
@@ -180,7 +182,7 @@ function GuideForm({
       ? 0
       : at > from
         ? at
-        : Math.min(from + 10, Math.max(from, (v.duration ?? from + 11) - 1));
+        : Math.min(from + 10, Math.max(from, (duration ?? from + 11) - 1));
     setDirty(true);
     setError(null);
     setRows([...rows, rowOf({ start, title: '', text: '', steps: [] })]);
@@ -229,7 +231,7 @@ function GuideForm({
         .filter(Boolean)
         .slice(0, VIDEO_STEPS_MAX),
     }));
-    const problem = videoChapterProblem(drafts, v.duration);
+    const problem = videoChapterProblem(drafts, duration);
     setError(problem);
     if (problem) {
       setTab('ch');
@@ -237,13 +239,13 @@ function GuideForm({
     }
     const read = parseVideoVtt(vtt);
     const cues = 'cues' in read ? read.cues : [];
-    const late = videoCueProblem(cues, v.duration);
+    const late = videoCueProblem(cues, duration);
     const wrong =
       'problem' in read
         ? vttError(t, read.problem)
         : late
           ? t('video.guide.e.cue_late', {
-              dur: videoTime(v.duration),
+              dur: videoTime(duration),
               at: videoTime(cues[late.index]?.start),
             })
           : null;
@@ -286,7 +288,7 @@ function GuideForm({
       size="wide"
       noMax
       title={t('video.guide.title')}
-      sub={`${v.title}${v.duration ? ` · ${videoTime(v.duration)}` : ''}`}
+      sub={`${v.title}${duration ? ` · ${videoTime(duration)}` : ''}`}
       dirty={dirty}
       footer={
         <>
@@ -329,6 +331,7 @@ function GuideForm({
               view={null}
               auto={false}
               control={player}
+              onDuration={setDuration}
             />
           ) : null}
           <label className={`${buttonClass()} cursor-pointer`}>
@@ -376,7 +379,7 @@ function GuideForm({
                     key={r.key}
                     row={r}
                     index={i}
-                    error={error?.index === i ? chapterError(t, error, v.duration) : null}
+                    error={error?.index === i ? chapterError(t, error, duration) : null}
                     onChange={(patch) => change(i, patch)}
                     onNow={() => {
                       const at = now();
@@ -400,7 +403,7 @@ function GuideForm({
               )}
               {error && error.index >= rows.length ? (
                 <Note tone="bad" alert>
-                  {chapterError(t, error, v.duration)}
+                  {chapterError(t, error, duration)}
                 </Note>
               ) : null}
               <button type="button" className={buttonClass()} onClick={add}>
