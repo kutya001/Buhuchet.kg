@@ -56,6 +56,7 @@ import { catalogQuery, useDictsRefresh } from '../dicts/dicts-data';
 import { TaxPickList } from '../dicts/tax-pick';
 import { kbStateQuery } from '../kb/kb-data';
 import { SHOW_AFTER_GO_MS, useKb } from '../kb/kb-provider';
+import { FirstVideoCard } from '../kb/video/video-help';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { policyQuery } from '../org/org-data';
@@ -606,6 +607,7 @@ function StartScreen({ content, lead }: { content: OnboardingContent; lead: bool
   return (
     <>
       <ScreenHead title={s.t} lead={lead ? s.lead : s.leadStaff} />
+      <FirstVideoCard />
       {state ? (
         <ol className="m-0 flex list-decimal flex-col gap-2.5 pl-[22px]" data-welcome-steps="">
           {first.length ? (

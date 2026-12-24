@@ -27,11 +27,13 @@ import {
   VIDEO_DURATION_MAX,
   VIDEO_LINK_SECONDS,
   VIDEO_MESSAGES,
+  videoFirstRole,
   videoLive,
   videoModuleOrder,
   videoProgressProblem,
   videoVisible,
   type VideoContentType,
+  type VideoGuide,
   type VideoSegment,
 } from '@buhuchet/domain';
 import {
@@ -59,6 +61,7 @@ import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '
 import { requirePermission } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
 import { asLearner, markSteps, programContext, type KbLearner } from './state';
+import { stepVideos } from './video-steps';
 
 /*
  * Видео платформы для вошедшего (решение заказчика 08.11.2026, прототип v79 modules/video.js): все
@@ -130,6 +133,12 @@ export function videoItem(row: LearnerVideoRow): VideoItem {
   };
 }
 
+/** Разделы и субтитры для того, кто смотрит без входа: шаги уроков — только для «Базы знаний». */
+export const guestGuide = (g: VideoGuide): VideoGuide => ({
+  chapters: g.chapters.map(({ start, title, text, steps }) => ({ start, title, text, steps })),
+  cues: g.cues,
+});
+
 /** Чем играть видео: подписанная ссылка на файл (2 часа) или код YouTube. */
 export async function videoPlay(deps: ApiDeps, v: VideoRecord): Promise<VideoPlay | null> {
   if (v.source === 'yt') return v.ytId ? { kind: 'yt', ytId: v.ytId } : null;
@@ -162,10 +171,16 @@ export function kbVideoCatalogHandler(
 ): RouteHandler<typeof kbVideoCatalogRoute, AppEnv> {
   return async (c) => {
     const t = await serverTexts(deps);
-    const body = await asLearner(deps, c, async (tx, learner) => ({
-      items: (await learnerVideos(tx, learner, t)).map(videoItem),
-      tracked: !learner.access.admin,
-    }));
+    const body = await asLearner(deps, c, async (tx, learner) => {
+      const rows = await learnerVideos(tx, learner, t);
+      // «Начните с видео» (прототип v220 `vidFirst`): только из видных пользователю видео.
+      const first = videoFirstRole(learner.access);
+      return {
+        items: rows.map(videoItem),
+        tracked: !learner.access.admin,
+        firstVideoId: (first && rows.find((r) => r.video.firstLogin === first)?.id) || null,
+      };
+    });
     return c.json(body, 200);
   };
 }
@@ -289,13 +304,18 @@ export function kbVideoExportHandler(
 
 /* ───────────── Окно видео ───────────── */
 
-/** Видео для окна: нет, удалено или снято — 404 «Видео снято с публикации»; не по модулям — 403. */
+/**
+ * Видео для окна: нет, удалено, снято или только для контрагентов (сотруднику его нет и по прямой
+ * ссылке) — 404 «Видео снято с публикации»; не по модулям — 403.
+ */
 async function openable(tx: Tx, learner: KbLearner, id: string): Promise<VideoRecord> {
   const v = await videoRecord(tx, id);
   if (!v || v.deletedAt) apiFail(404, 'video_off', VIDEO_MESSAGES.video_off);
   // Администратор платформы проверяет в окне и черновик, и снятое (прототип vidOpen: isAdmin()).
   if (learner.access.admin) return v;
-  if (!videoLive(videoVisibilityOf(v))) apiFail(404, 'video_off', VIDEO_MESSAGES.video_off);
+  if (!videoLive(videoVisibilityOf(v)) || v.audience === 'client') {
+    apiFail(404, 'video_off', VIDEO_MESSAGES.video_off);
+  }
   if (!videoVisible(videoVisibilityOf(v), learner.access)) {
     apiFail(403, 'video_denied', VIDEO_MESSAGES.video_denied);
   }
@@ -471,8 +491,9 @@ export function kbVideoProgressHandler(
       let steps: { id: string; title: string }[] = [];
       if (doneNow) {
         const ctx = await programContext(tx, learner);
+        const videoOf = await stepVideos(tx, learner.access);
         const marks = kbProgramSteps(ctx.program)
-          .filter((s) => s.learn && s.def.video === v.id)
+          .filter((s) => s.learn && videoOf(s)?.id === v.id)
           .map((step) => ({ step, how: 'video' as const }));
         if (marks.length) {
           const result = await markSteps(tx, ctx, marks, now, { congrats: false });

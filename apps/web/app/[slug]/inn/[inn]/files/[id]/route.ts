@@ -1,5 +1,6 @@
-import { isPageAddress, PAGE_COOKIE, PAGE_COOKIE_SECURE } from '@buhuchet/domain';
+import { isPageAddress } from '@buhuchet/domain';
 import { NextResponse, type NextRequest } from 'next/server';
+import { pageCookie } from '../../../../../../src/files/sent-proxy';
 import { localApi } from '../../../../../../src/server-api';
 
 export const runtime = 'nodejs';
@@ -39,18 +40,12 @@ export async function GET(
     res.headers.set('Cache-Control', 'no-store');
     return res;
   };
-  const cookie = [PAGE_COOKIE, PAGE_COOKIE_SECURE]
-    .flatMap((name) => {
-      const value = req.cookies.get(name)?.value;
-      return value ? [`${name}=${value}`] : [];
-    })
-    .join('; ');
   // «Скачать» окна просмотра раздела «Файлы»: картинку и PDF — вложением, а не в браузере.
   const download =
     view || req.nextUrl.searchParams.get('download') === '1' ? ('1' as const) : undefined;
   const res = (await localApi.api.page[':slug'][':inn'].files[':id'].$get(
     { param: { slug, inn, id }, query: download ? { download } : {} },
-    { headers: { cookie } },
+    { headers: { cookie: pageCookie(req) } },
   )) as Response;
   const location = res.status === 302 ? res.headers.get('location') : null;
   if (!location) return back();

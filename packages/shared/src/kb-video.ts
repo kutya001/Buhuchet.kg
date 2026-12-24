@@ -8,11 +8,13 @@ import {
   VIDEO_DESC_MAX,
   VIDEO_DURATION_MAX,
   VIDEO_FILE_MAX_BYTES,
+  VIDEO_FIRST_ROLES,
   VIDEO_KINDS,
   VIDEO_MAX_PARTS,
   VIDEO_SEGMENTS_MAX,
   VIDEO_SOURCES,
   VIDEO_STATUSES,
+  VIDEO_STEP_IDS_MAX,
   VIDEO_STEP_MAX,
   VIDEO_STEPS_MAX,
   VIDEO_TITLE_MAX,
@@ -20,6 +22,7 @@ import {
 } from '@buhuchet/domain';
 import { z } from 'zod';
 import { RecordVersion, Uuid } from './common';
+import { KbCode } from './kb';
 import { listPageSchema } from './list';
 
 /*
@@ -33,6 +36,8 @@ export const VideoId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
 export const VideoKindSchema = z.enum(VIDEO_KINDS);
 export const VideoSourceSchema = z.enum(VIDEO_SOURCES);
 export const VideoAudienceSchema = z.enum(VIDEO_AUDIENCES);
+/** «Предлагать при первом входе»: чьё видео (прототип v220). */
+export const VideoFirstRoleSchema = z.enum(VIDEO_FIRST_ROLES);
 export const VideoStatusSchema = z.enum(VIDEO_STATUSES);
 export const VideoViewStatusSchema = z.enum(VIDEO_VIEW_STATUSES);
 
@@ -67,6 +72,8 @@ export const VideoChapterSchema = z.object({
   title: guideText(VIDEO_CHAPTER_TITLE_MAX),
   text: guideText(VIDEO_CHAPTER_TEXT_MAX),
   steps: z.array(guideText(VIDEO_STEP_MAX)).max(VIDEO_STEPS_MAX),
+  /** Шаги уроков, которые объясняет раздел (прототип v220); незнакомые коды и повторы сервер отбросит. */
+  stepIds: z.array(KbCode).max(VIDEO_STEP_IDS_MAX).optional(),
 });
 
 /** Фраза субтитров. */
@@ -121,6 +128,8 @@ export const VideoCatalog = z.object({
   items: z.array(VideoItem),
   /** Учитываются ли просмотры (не администратор платформы). */
   tracked: z.boolean(),
+  /** «Начните с видео» при первом входе (прототип v220 `vidFirst`): код из `items`; null — не предлагать. */
+  firstVideoId: VideoId.nullable(),
 });
 export type VideoCatalog = z.infer<typeof VideoCatalog>;
 
@@ -230,7 +239,7 @@ export const VideoAdminSummaryRow = z.object({
   avgPct: z.number().int(),
 });
 
-/** Гости лендинга по видео: запусков и средний процент. */
+/** Гости лендинга и контрагенты по видео: запусков и средний процент. */
 export const VideoGuestRow = z.object({
   videoId: VideoId,
   title: z.string(),
@@ -293,6 +302,7 @@ export const VideoAdminItem = z.object({
   off: z.boolean(),
   landing: z.boolean(),
   landingOrd: z.number().int(),
+  firstLogin: VideoFirstRoleSchema.nullable(),
   ytBad: z.boolean(),
   /** Сколько разделов и фраз субтитров. */
   chapters: z.number().int(),
@@ -355,6 +365,8 @@ export const VideoAdminFields = z.object({
   /** «Показывать на лендинге» и порядок — только у опубликованного видео. */
   landing: z.boolean().optional(),
   landingOrd: z.number().int().min(1).max(100000).optional(),
+  /** «Предлагать при первом входе» — только у опубликованного видео «для всех»; null — не предлагать. */
+  firstLogin: VideoFirstRoleSchema.nullable().optional(),
 });
 export type VideoAdminFields = z.infer<typeof VideoAdminFields>;
 
@@ -447,8 +459,22 @@ export const LandingVideo = z.object({
 });
 export type LandingVideo = z.infer<typeof LandingVideo>;
 
-/** Окно видео лендинга: чем играть, разделы и субтитры. */
+/** Окно видео лендинга и страницы контрагента: чем играть, разделы и субтитры. */
 export const LandingVideoOpened = z.object({ play: VideoPlay, guide: VideoGuideSchema });
 export type LandingVideoOpened = z.infer<typeof LandingVideoOpened>;
 
 export const LandingVideoWatched = z.object({ pct: z.number().min(0).max(100) });
+
+/* ───────────── Страница контрагента ───────────── */
+
+/** Видео «для контрагентов» в «Помощи» на странице контрагента (прототип v220): без модуля и статистики. */
+export const PageVideo = LandingVideo.omit({ kind: true, module: true });
+export type PageVideo = z.infer<typeof PageVideo>;
+
+/** Что засчитать без имён: первый запуск в окне или процент просмотра при закрытии. */
+export const PageVideoSeenInput = z.union([
+  z.strictObject({ start: z.literal(true) }),
+  z.strictObject({ pct: z.number().min(0).max(100) }),
+]);
+export type PageVideoSeenInput = z.infer<typeof PageVideoSeenInput>;
+export const PageVideoSeenOk = z.object({ ok: z.literal(true) });

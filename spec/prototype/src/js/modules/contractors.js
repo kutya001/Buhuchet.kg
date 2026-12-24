@@ -382,8 +382,8 @@ function cpFeeDefs(cs){if(!feat('fee'))return [];const cur=ym(TODAY),no=c=>c.arc
   const FL={full:'Полный месяц',prorate:'Пропорционально дням',next:'Со следующего месяца'};
   return [
   {k:'start',l:'Дата начала обслуживания',perm:['createCp'],opts:[['set','Указать дату']],money:true,why:()=>true,
-    ex:x=>inp('cb-start',x.start||'',`type="date" max="${TODAY}" aria-label="Дата начала обслуживания" style="margin-top:6px"`),read:(el,x)=>{x.start=val(el,'cb-start')},
-    bad:x=>!x.start?['cb-start','Укажите дату']:x.start>TODAY?['cb-start','Дата не может быть позже сегодняшней']:null,
+    ex:x=>inp('cb-startd',x.start||'',`type="date" max="${TODAY}" aria-label="Дата начала обслуживания" style="margin-top:6px"`),read:(el,x)=>{x.start=val(el,'cb-startd')},
+    bad:x=>!x.start?['cb-startd','Укажите дату']:x.start>TODAY?['cb-startd','Дата не может быть позже сегодняшней']:null,
     same:(c,v,x)=>c.start===x.start,skip:(c,v,x)=>no(c)||cpStartWhy(c,x.start),txt:(c,v,x)=>`${fmtD(c.start)} → ${fmtD(x.start)}`,vTxt:x=>fmtD(x.start),
     mut:(y,v,x)=>feeStartMut(y,x.start),run:(c,v,x)=>{const was=c.start;feeStartMut(c,x.start);return `Дата начала обслуживания: ${fmtD(was)} → ${fmtD(x.start)}`}},
   {k:'fee',l:'Стоимость обслуживания',perm:['fee','tariff'],opts:[['set','Указать ставку']],money:true,why:(v,x)=>!x.fonly||x.ffrom<=cur,

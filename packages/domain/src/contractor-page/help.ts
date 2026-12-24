@@ -21,6 +21,7 @@ export const CP_HELP_HINT_KEYS = [
   'helpBtn',
   'helpTitle',
   'helpTour',
+  'videoHead',
   'faqHead',
   'askAcc',
   'notFound',

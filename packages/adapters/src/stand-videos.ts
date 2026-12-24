@@ -1,7 +1,10 @@
 import {
+  VIDEO_AUDIENCES,
   VIDEO_CHAPTER_TEXT_MAX,
   VIDEO_CHAPTER_TITLE_MAX,
   VIDEO_CUE_TEXT_MAX,
+  VIDEO_FIRST_ROLES,
+  VIDEO_STEP_IDS_MAX,
   VIDEO_STEP_MAX,
   VIDEO_STEPS_MAX,
 } from '@buhuchet/domain';
@@ -19,10 +22,13 @@ import { platformFileKey, type Storage } from './storage';
 const FileName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/);
 const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 
-/** Тестовый стенд принимает файл до 50 МБ (предел бесплатного хранилища). */
+/** Тестовый стенд принимает файл до 50 МБ (предел файла в настройках его хранилища). */
 export const STAND_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
-/** Всего в хранилище стенда — 1 ГБ; запас — на файлы, которые загрузят люди. */
-export const STAND_STORAGE_MAX_BYTES = 950 * 1024 * 1024;
+/**
+ * Сколько хранилище стенда может занять вместе с роликами. С 24.12.2026 стенд — в платной организации
+ * Supabase (в тарифе 100 ГБ на все проекты), свой предел нужен от ошибки в списке роликов.
+ */
+export const STAND_STORAGE_MAX_BYTES = 3 * 1024 * 1024 * 1024;
 
 const StandVideoItem = z.object({
   id: z.string().regex(/^vd-[a-z0-9-]{1,60}$/),
@@ -33,6 +39,9 @@ const StandVideoItem = z.object({
   duration: z.number().int().positive(),
   ord: z.number().int().min(0),
   landingOrd: z.number().int().positive().nullable(),
+  /** «Для кого» и «Предлагать при первом входе» (прототип v220); нет — для всех, не предлагать. */
+  audience: z.enum(VIDEO_AUDIENCES).optional(),
+  first: z.enum(VIDEO_FIRST_ROLES).nullable().optional(),
   file: FileName,
   size: z.number().int().positive().max(STAND_VIDEO_MAX_BYTES),
   sha256: Sha256,
@@ -49,6 +58,8 @@ const StandVideoItem = z.object({
       title: z.string().trim().min(1).max(VIDEO_CHAPTER_TITLE_MAX),
       text: z.string().trim().min(1).max(VIDEO_CHAPTER_TEXT_MAX),
       steps: z.array(z.string().trim().min(1).max(VIDEO_STEP_MAX)).max(VIDEO_STEPS_MAX),
+      /** Шаги уроков, которые объясняет раздел; незнакомые коды отбросит запись видео. */
+      stepIds: z.array(z.string().max(64)).max(VIDEO_STEP_IDS_MAX).optional(),
     }),
   ),
   cues: z.array(

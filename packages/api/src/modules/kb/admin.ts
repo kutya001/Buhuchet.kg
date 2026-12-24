@@ -285,8 +285,11 @@ async function checkedStep(tx: Tx, input: KbStepInput, isNew: boolean): Promise<
       groups: new Set(meta.groups.map((g) => g.id)),
       articles: new Set(meta.articles.map((a) => a.id)),
       isNew,
-      // Видео шага — из Админки → «Видео» (прототип v79 kbStepDlg: список видео).
-      videos: new Set((await videoRecords(tx)).map((v) => v.id)),
+      // Видео шага — из Админки → «Видео» (прототип v79 kbStepDlg: список видео), кроме видео для
+      // контрагентов (прототип v220).
+      videos: new Set(
+        (await videoRecords(tx)).filter((v) => v.audience !== 'client').map((v) => v.id),
+      ),
     }),
   );
   return input;

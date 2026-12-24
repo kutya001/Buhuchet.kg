@@ -3,6 +3,7 @@ import { databaseAvailable, seedKbReference } from '@buhuchet/db/testing';
 import {
   AdminKbStep,
   ApiError,
+  KbState,
   VideoAdminCard,
   VideoAdminList,
   VideoAdminSaved,
@@ -563,6 +564,17 @@ describe.skipIf(!databaseAvailable())('Видео платформы: API', () =
       play: { kind: 'yt', ytId: 'dQw4w9WgXcQ' },
       guide: { chapters: [], cues: [] },
     });
+    // Шаги уроков у раздела гостю не нужны и не уходят.
+    const chapter = { start: 0, title: 'Начало', text: 'О программе', steps: ['Шаг'] };
+    await ok(
+      await call('PUT', `/api/admin/videos/${pres.id}/guide`, admin, {
+        version: shown.version,
+        chapters: [{ ...chapter, stepIds: ['storage'] }],
+        cues: [],
+      }),
+    );
+    const opened = await ok(await guest('GET', `/api/landing/videos/${pres.id}/play`));
+    expect((opened as { guide: unknown }).guide).toEqual({ chapters: [chapter], cues: [] });
     expect((await guest('GET', `/api/landing/videos/${hidden.id}/play`)).status).toBe(404);
     expect((await guest('POST', `/api/landing/videos/${hidden.id}/start`)).status).toBe(404);
     expect((await guest('GET', `/api/landing/videos/${pres.id}/cover`)).status).toBe(404);
@@ -576,6 +588,211 @@ describe.skipIf(!databaseAvailable())('Видео платформы: API', () =
 
     const all = VideoViewList.parse(await ok(await call('GET', '/api/admin/video-views', admin)));
     expect(all.guests?.find((g) => g.videoId === pres.id)).toMatchObject({ starts: 1, avgPct: 40 });
+  });
+
+  describe('шаги уроков, первый вход и видео для контрагентов (24.12.2026, прототип v220)', () => {
+    const saveGuide = (v: VideoAdminItem, chapters: { start: number; stepIds?: string[] }[]) =>
+      call('PUT', `/api/admin/videos/${v.id}/guide`, admin, {
+        version: v.version,
+        cues: [],
+        chapters: chapters.map((c, i) => ({
+          title: `Раздел ${i + 1}`,
+          text: 'Т',
+          steps: [],
+          ...c,
+        })),
+      });
+    const stepVideo = async (cookie: string, id: string) => {
+      const state = KbState.parse(await ok(await call('GET', '/api/kb/me', cookie)));
+      return state.lessons.flatMap((l) => l.steps).find((s) => s.id === id)?.video;
+    };
+    const setStep = async (id: string, video: string) => {
+      const step = AdminKbStep.parse(
+        await ok(await call('GET', `/api/admin/kb/steps/${id}`, admin)),
+      );
+      const { id: _id, isNew: _n, module: _m, ord: _o, mod, ...rest } = step;
+      await ok(
+        await call('PUT', `/api/admin/kb/steps/${id}`, admin, {
+          ...rest,
+          ...(mod ? { mod } : {}),
+          video,
+        }),
+      );
+    };
+
+    it('шаг отмечен у раздела — кнопка с этим временем; просмотр засчитывает шаг; выбранное у шага важнее', async () => {
+      const v = await create({ title: 'Лента отчётов', module: 'reports' });
+      await ok(
+        await saveGuide(v, [
+          { start: 0, stepIds: ['net-takogo'] },
+          { start: 85.4, stepIds: ['daymonth', 'rtabs'] },
+        ]),
+      );
+      const card = VideoAdminCard.parse(
+        await ok(await call('GET', `/api/admin/videos/${v.id}`, admin)),
+      );
+      // Незнакомый код сервер отбрасывает.
+      expect(card.guide.chapters.map((c) => c.stepIds)).toEqual([undefined, ['daymonth', 'rtabs']]);
+      const expected = { id: v.id, title: 'Лента отчётов', start: 85.4 };
+      expect(await stepVideo(owner, 'daymonth')).toEqual(expected);
+      expect(await stepVideo(owner, 'profile')).toBeNull();
+
+      // Досмотрел видео — шаг «Посмотреть», отмеченный у раздела, засчитан.
+      const { session } = await open(owner, v.id);
+      clock().advance(120_000);
+      const saved = VideoProgressSaved.parse(
+        await ok(await progress(owner, v.id, session!, [[0, 100]])),
+      );
+      expect(saved.done).toBe(true);
+      expect(saved.steps.map((s) => s.id)).toContain('daymonth');
+
+      // Видео, выбранное у самого шага, важнее отмеченного раздела; снято — снова по разделам.
+      const own = await create({ title: 'Своё у шага', kind: 'pres', module: null });
+      await setStep('daymonth', own.id);
+      expect(await stepVideo(owner, 'daymonth')).toEqual({
+        id: own.id,
+        title: 'Своё у шага',
+        start: null,
+      });
+      await ok(
+        await call('POST', `/api/admin/videos/${own.id}/off`, admin, {
+          version: own.version,
+          off: true,
+        }),
+      );
+      expect(await stepVideo(owner, 'daymonth')).toEqual(expected);
+      await setStep('daymonth', '');
+    });
+
+    it('видео модуля, которого у сотрудника нет, шаг ему не показывает', async () => {
+      const v = await create({ title: 'Роли и права', module: 'staff' });
+      await ok(await saveGuide(v, [{ start: 0, stepIds: ['profile'] }]));
+      expect(await stepVideo(owner, 'profile')).toMatchObject({ id: v.id, start: 0 });
+      expect((await stepVideo(acc, 'profile')) ?? null).toBeNull();
+    });
+
+    it('первый вход: владельцу и тому, кто ведёт отчёты, — своё; у роли одно; админу — никакое', async () => {
+      const first = async (cookie: string) => (await catalog(cookie)).firstVideoId;
+      const forOwner = await create({ title: 'Первый день', kind: 'pres', module: null });
+      const forStaff = await create({ title: 'Новому бухгалтеру', kind: 'pres', module: null });
+      expect(await first(owner)).toBeNull();
+      const marked = await update(forOwner, { firstLogin: 'owner' });
+      expect(marked.firstLogin).toBe('owner');
+      await update(forStaff, { firstLogin: 'staff' });
+      expect(await first(owner)).toBe(forOwner.id);
+      expect(await first(acc)).toBe(forStaff.id);
+      expect(await first(admin)).toBeNull();
+      // Другое видео владельцу — у прежнего отметка снимается, это видно в истории.
+      const next = await create({ title: 'Первый день, новое', kind: 'pres', module: null });
+      await update(next, { firstLogin: 'owner' });
+      expect(await first(owner)).toBe(next.id);
+      // Сотруднику предлагается только то, что ему видно: видео модуля, которого у него нет, или снятое —
+      // никакого.
+      const { video: staffVideo } = VideoAdminCard.parse(
+        await ok(await call('GET', `/api/admin/videos/${forStaff.id}`, admin)),
+      );
+      const hidden = await update(staffVideo, { module: 'staff' });
+      expect(hidden.firstLogin).toBe('staff');
+      expect(await first(acc)).toBeNull();
+      const shown = await update(hidden, { module: null });
+      expect(await first(acc)).toBe(forStaff.id);
+      await ok(
+        await call('POST', `/api/admin/videos/${forStaff.id}/off`, admin, {
+          version: shown.version,
+          off: true,
+        }),
+      );
+      expect(await first(acc)).toBeNull();
+      const before = VideoAdminCard.parse(
+        await ok(await call('GET', `/api/admin/videos/${forOwner.id}`, admin)),
+      );
+      expect(before.video.firstLogin).toBeNull();
+      expect(before.history.map((h) => h.kind)).toContain('first_off');
+      // Неизвестная роль — 400; столбец «При первом входе» — в списке и фильтре.
+      const bad = await call('PUT', `/api/admin/videos/${next.id}`, admin, {
+        ...fields(),
+        cover: 'keep',
+        version: next.version,
+        firstLogin: 'guest',
+      });
+      expect(bad.status).toBe(400);
+      const found = VideoAdminList.parse(
+        await ok(
+          await call(
+            'GET',
+            `/api/admin/videos?size=50&filters=${encodeURIComponent(
+              JSON.stringify({ first: { type: 'enum', vals: ['Владельцу'] } }),
+            )}`,
+            admin,
+          ),
+        ),
+      );
+      expect(found.items.map((x) => x.id)).toEqual([next.id]);
+    });
+
+    it('видео для контрагентов: без модуля, статьи и лендинга; сотрудникам, лендингу и редакторам не видно', async () => {
+      const v = await create({
+        title: 'Ваша страница',
+        audience: 'client',
+        kind: 'instr',
+        module: 'cps',
+        article: 'a7',
+      });
+      expect(v).toMatchObject({ audience: 'client', kind: 'pres', module: null, article: null });
+      const same = await update(v, { landing: true, landingOrd: 1, firstLogin: 'owner' });
+      expect(same).toMatchObject({ landing: false, firstLogin: null });
+
+      for (const cookie of [owner, acc]) {
+        expect((await catalog(cookie)).items.map((x) => x.id)).not.toContain(v.id);
+        for (const [method, path] of [
+          ['POST', 'open'],
+          ['GET', 'cover'],
+        ] as const) {
+          const res = await call(method, `/api/kb/videos/${v.id}/${path}`, cookie);
+          expect(res.status, path).toBe(404);
+        }
+      }
+      // Администратор платформы проверяет его из Админки.
+      expect((await open(admin, v.id)).session).toBeNull();
+      expect((await guest('GET', `/api/landing/videos/${v.id}/play`)).status).toBe(404);
+      expect((await guest('POST', `/api/landing/videos/${v.id}/start`)).status).toBe(404);
+      // Выбор видео для статьи, новости и шага — без него; в сохранение по коду — тоже нельзя.
+      const options = VideoOptions.parse(
+        await ok(await call('GET', '/api/admin/videos/options', admin)),
+      );
+      expect(options.items.map((x) => x.id)).not.toContain(v.id);
+      const news = await call('POST', '/api/admin/news', admin, {
+        title: 'Новость',
+        type: 'announce',
+        release: '',
+        date: '2026-12-24',
+        short: 'Коротко',
+        md: 'Текст',
+        link: { kind: 'video', id: v.id },
+        pinned: false,
+        showOnLogin: false,
+        audience: 'all',
+        publish: false,
+      });
+      expect(news.status).toBe(400);
+      expect(await errorOf(news)).toBe('news_link');
+      const step = AdminKbStep.parse(
+        await ok(await call('GET', '/api/admin/kb/steps/profile', admin)),
+      );
+      const { id: _id, isNew: _n, module: _m, ord: _o, mod, ...rest } = step;
+      const refused = await call('PUT', '/api/admin/kb/steps/profile', admin, {
+        ...rest,
+        ...(mod ? { mod } : {}),
+        video: v.id,
+      });
+      expect(refused.status).toBe(400);
+      expect(await errorOf(refused)).toBe('kb_unknown');
+      // В «Просмотрах видео» сотрудников строки «не смотрел» по нему нет.
+      const views = VideoViewList.parse(
+        await ok(await call('GET', '/api/admin/video-views?size=all', admin)),
+      );
+      expect(views.items.some((r) => r.videoId === v.id)).toBe(false);
+    });
   });
 
   describe('разделы и субтитры (решение заказчика 23.12.2026, прототип v216)', () => {

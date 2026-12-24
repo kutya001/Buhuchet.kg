@@ -22,6 +22,7 @@ import { IsoDate, RecordVersion, Tyiyn, Uuid } from './common';
 import { CpCodeHelp, CpHelpSchema } from './contractor-page-help';
 import { PageDashLink } from './datamart-links';
 import { PageSent, PageSentStartFile } from './files-sent';
+import { PageVideo, VideoId } from './kb-video';
 import { OrgLogoLink, PageSectionSchema } from './org';
 
 /*
@@ -111,6 +112,8 @@ export const PublicPageParams = z.object({
 
 /** Файл отчёта со страницы: адрес страницы и номер файла. */
 export const PublicPageFileParams = PublicPageParams.extend({ id: Uuid });
+/** Видео для контрагентов на странице (прототип v220). */
+export const PageVideoParams = PublicPageParams.extend({ id: VideoId });
 
 /** `download=1` — картинку и PDF скачать, а не открыть («Скачать» окна просмотра раздела «Файлы»). */
 export const PublicPageFileQuery = z.object({ download: z.literal('1').optional() });
@@ -564,6 +567,8 @@ export const PublicPageBody = z.object({
    * облачка обзора и вопросы «Помощи» — только включённые, «Словарик», подсказки в окнах.
    */
   help: CpHelpSchema,
+  /** «Видео» в «Помощи» (прототип v220 `vidClient`): опубликованные «для контрагентов»; пусто — блока нет. */
+  videos: z.array(PageVideo),
 });
 export type PublicPageBody = z.infer<typeof PublicPageBody>;
 

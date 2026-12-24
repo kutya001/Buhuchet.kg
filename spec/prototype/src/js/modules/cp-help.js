@@ -114,7 +114,7 @@ const cphActL=a=>cphT('act'+a[0].toUpperCase()+a.slice(1),'');
 // Можно ли нажать кнопку ответа сейчас: нет — вместо кнопки «Спросите вашего бухгалтера»
 function cphActOn(a,v){if(CPH_GO[a])return v.sec(CPH_GO[a]);return a==='paid'?v.paid:a==='up'?v.up:a==='tg'?v.tg&&!v.tgFull:a==='code'?v.code:false}
 function cphHelp(c){if(CPHT.on)return;c=c||pubCp(PUB.open);if(!c)return;closePop();const top=MODALS[MODALS.length-1];if(top&&top.o.cph)return;
-  const v=cphVis(c),H=CPH(),qs=(H.faq||[]).filter(q=>q.on!==false&&q.q&&cphQVis(q,v)).sort((a,b)=>(a.ord||0)-(b.ord||0)),gl=(H.gloss||[]).filter(g=>g.w&&g.x).slice().sort((a,b)=>a.w.localeCompare(b.w,'ru'));
+  const v=cphVis(c),H=CPH(),vs=vidClient(),qs=(H.faq||[]).filter(q=>q.on!==false&&q.q&&cphQVis(q,v)).sort((a,b)=>(a.ord||0)-(b.ord||0)),gl=(H.gloss||[]).filter(g=>g.w&&g.x).slice().sort((a,b)=>a.w.localeCompare(b.w,'ru'));
   const open=PUB.hq||(PUB.hq=new Set());
   const e=EM[c.resp],ph=e&&e.active!==false&&e.phone&&e.phone.digits?e.phone:ORG.phone&&ORG.phone.digits?ORG.phone:null,who=ph&&e&&ph===e.phone?e.fio:ORG.name;
   const ans=q=>{const ls=String(q.a||'').split('\n').map(l=>l.trim()).filter(Boolean);
@@ -125,9 +125,11 @@ function cphHelp(c){if(CPHT.on)return;c=c||pubCp(PUB.open);if(!c)return;closePop
   openModal({size:'pgside',noMax:true,cph:true,render:()=>({title:esc(cphT('helpTitle','Помощь')),
     body:`<div class="pgh-ask"><b>${esc(cphT('notFound','Спросить бухгалтера'))}</b>${ph?`<span class="hint">${esc(who)} · <span class="mono">${esc(fmtPhone(ph))}</span></span><div class="row"><a class="btn sm" href="tel:+${ph.digits}">${ic('phone','sm')}Позвонить</a><a class="btn sm" href="${waLink(ph)}" target="_blank" rel="noopener">${ic('chat','sm')}WhatsApp</a></div>`:''}</div>
       <button type="button" class="btn pgh-tour" data-pgh-tour>${ic('play','sm')}${esc(cphT('helpTour','Как пользоваться'))}</button>
+      ${vs.length?`<h3 class="pgh-h">${esc(cphT('videoHead','Видео'))}</h3><div class="pgh-vid">${vs.map(x=>`<button type="button" class="vh-c" data-pgh-vid="${esc(x.id)}">${vidCover(x,{cls:'sm',land:1})}<span class="vh-t"><b>${esc(x.t)}</b><span class="muted">${vidT(x.dur)}</span></span></button>`).join('')}</div>`:''}
       ${qs.length?`<h3 class="pgh-h">${esc(cphT('faqHead','Частые вопросы'))}</h3><div class="pgh-faq">${qs.map(q=>row(q.id,q.q,ans(q))).join('')}</div>`:''}
       ${gl.length?`<div class="pgh-faq pgh-gl">${row('__gloss',cphT('glossHead','Словарик'),`<dl class="pgh-dl">${gl.map(g=>`<div><dt>${esc(cphCap(g.w))}</dt><dd>${esc(g.x)}</dd></div>`).join('')}</dl>`)}</div>`:''}`,
-    mount(el,m){const mb=$('.mb',el);mb.onclick=ev=>{const b=ev.target.closest('[data-pgh-q],[data-pgh-act],[data-pgh-tour],[data-pgh-demo]');if(!b)return;
+    mount(el,m){const mb=$('.mb',el);mb.onclick=ev=>{const b=ev.target.closest('[data-pgh-q],[data-pgh-act],[data-pgh-tour],[data-pgh-demo],[data-pgh-vid]');if(!b)return;
+      if(b.dataset.pghVid){vidOpen(b.dataset.pghVid,{guest:true,client:true});return}
       if(b.dataset.pghQ!=null){const id=b.dataset.pghQ,on=!open.has(id);on?open.add(id):open.delete(id);b.parentElement.classList.toggle('open',on);b.setAttribute('aria-expanded',on);return}
       if(b.dataset.pghTour!=null){m.close();setTimeout(()=>cphTour(c),60);return}
       if(b.dataset.pghDemo!=null){const r=pgCodeTo(c);if(r[0])pgCodeDemo(c,r[0]);return}

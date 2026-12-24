@@ -5,6 +5,7 @@ import {
   videoAt,
   videoSegAdd,
   videoSegLen,
+  videoStartAt,
   videoTime,
   type VideoCue,
   type VideoSegment,
@@ -64,6 +65,8 @@ export interface PlayerOptions {
   track: 'user' | 'guest' | null;
   /** Свои отрезки и где остановился — до этого открытия (у сотрудника). */
   initial?: { segs: readonly VideoSegment[]; pos: number; done: boolean };
+  /** Начать с этой секунды, без вопроса «Продолжить с…» (кнопка «Видео» у шага урока). */
+  start?: number;
   phone: boolean;
   /** Отрезки этого открытия и позиция — сохранить (на сервере сливаются с прежними). */
   onSave?: (segs: VideoSegment[], pos: number, final: boolean) => void;
@@ -705,7 +708,9 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     ui();
   };
   // Видеоинструкцию, которую уже начинали, окно предлагает «Продолжить с 2:10» или «Сначала».
-  const pos = o.initial?.pos ?? 0;
+  // Открыли на нужном месте (шаг урока) — вопроса нет. Файл заменили на более короткий — с начала.
+  const at = o.start === undefined ? 0 : videoStartAt(o.start, dur());
+  const pos = o.start === undefined ? (o.initial?.pos ?? 0) : 0;
   const resume = o.track === 'user' && v.kind === 'instr' && pos > 5 && pos < dur() - 3 ? pos : 0;
   if (resume > 0) {
     overlay.hidden = false;
@@ -725,7 +730,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     overlay.append(b, row);
     if (big) big.hidden = true;
   } else if (o.auto !== false) {
-    go(0);
+    go(at);
   } else if (kind === 'yt') {
     // ОТКЛОНЕНИЕ: docs/deviations.md#О-57 — у прототипа плеер YouTube при `auto:false` не загружается.
     // Плеер загружается без запуска и показывает обложку YouTube вместо чёрной рамки.

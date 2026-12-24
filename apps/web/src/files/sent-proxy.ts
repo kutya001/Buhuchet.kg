@@ -52,6 +52,15 @@ const json = (status: number, code: string) =>
     { status, headers: { 'Cache-Control': 'no-store' } },
   );
 
+/** Cookie открытой по коду страницы — то, что сайт передаёт в API; другие cookie браузера не уходят. */
+export const pageCookie = (req: NextRequest): string =>
+  [PAGE_COOKIE, PAGE_COOKIE_SECURE]
+    .flatMap((name) => {
+      const value = req.cookies.get(name)?.value;
+      return value ? [`${name}=${value}`] : [];
+    })
+    .join('; ');
+
 /**
  * «Отправить файл» на странице контрагента (доработки 14.11.2026, блок 2; прототип v112 `pubUpDlg`).
  * Адрес — под адресом страницы: только сюда браузер отправляет cookie этой ссылки (путь
@@ -87,13 +96,7 @@ export async function proxySent(
   } catch {
     return json(400, 'validation_failed');
   }
-  const cookie = [PAGE_COOKIE, PAGE_COOKIE_SECURE]
-    .flatMap((name) => {
-      const value = req.cookies.get(name)?.value;
-      return value ? [`${name}=${value}`] : [];
-    })
-    .join('; ');
-  const headers: Record<string, string> = { cookie, origin };
+  const headers: Record<string, string> = { cookie: pageCookie(req), origin };
   for (const name of ['x-forwarded-for', ...forward]) {
     const value = req.headers.get(name);
     if (value) headers[name] = value;

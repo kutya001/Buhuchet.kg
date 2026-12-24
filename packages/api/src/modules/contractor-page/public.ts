@@ -58,6 +58,7 @@ import { pageDashBox, pageDashLinks } from './dash';
 import { PAGE_INN_LIMITED_TEXT, pageInnLimited } from './inn-limit';
 import { pageMessages } from './message';
 import { pageAccess } from './org-closed';
+import { pageVideos } from './video';
 import { contractorPageBody } from './view';
 
 /*
@@ -228,6 +229,7 @@ export function publicPageHandler(deps: ApiDeps): RouteHandler<typeof publicPage
         messages: sections.includes('msg') ? await pageMessages(tx, contractorId) : null,
         // Подсказки и обучение (доработки 15.11.2026): включённые облачка, вопросы и слова.
         help: cpHelpForPage(help),
+        videos: await pageVideos(tx),
       };
     });
     if (!page) return c.json({ state: 'unavailable' } as PublicPageBody, 200);

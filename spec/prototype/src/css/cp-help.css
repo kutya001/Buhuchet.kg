@@ -67,3 +67,4 @@
   .pgh-tour{align-self:stretch;justify-content:center}
 }
 @media (prefers-reduced-motion:reduce) and (max-width:767px){.modal.pgside{animation:none}}
+.pgh-vid{display:flex;flex-direction:column;gap:8px}.pgh-vid .vh-c{width:100%;min-height:44px}

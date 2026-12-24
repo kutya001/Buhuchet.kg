@@ -89,7 +89,7 @@ function whatsNew(how){if(navigator.webdriver&&!store.get('wntest',false))return
     // Не больше трёх последних (17.11.2026, «Меньше текста», ТЗ п. 9); остальные — «Все новости», прочитанными они считаются так же
   const l3=l.slice(0,3);
   setTimeout(()=>openModal({size:'wide',render:()=>({title:'Что нового',sub:unread>3?`Последние 3 из ${unread}`:'',
-    body:`${first?`<div class="note">${ic('grad')}<span>Начните с уроков в «Базе знаний»</span></div>`:''}
+    body:`${first?`<div class="note">${ic('grad')}<span>Начните с уроков в «Базе знаний»</span></div>${vidFirstHtml()}`:''}
       <div class="nw-list" id="wn-list">${l3.map((n,i)=>newsRow(n,!i,fresh.has(n.id))).join('')}</div>`,
     foot:`${first?`<button class="btn" id="wn-kb">${ic('grad','sm')}Уроки</button>`:''}<div class="grow"></div><button class="btn ghost" id="wn-all">Все новости${unread>3?' · '+unread:''}</button><button class="btn cta" data-close>Понятно</button>`,
     mount(el,m){$('#wn-all',el).onclick=()=>{m.close();go('kb','news')};const k=$('#wn-kb',el);if(k)k.onclick=()=>{m.close();go('kb','lessons')};

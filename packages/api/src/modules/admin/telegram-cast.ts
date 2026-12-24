@@ -69,7 +69,7 @@ export const CAST_IMAGE_UPLOAD_PATH = '/api/admin/telegram/images';
 const liveNews = (n: NewsRecord, now: Date) => n.audience === 'all' && newsLive(n, now);
 const sendableVideo = (v: Parameters<typeof videoVisibilityOf>[0]) => {
   const vis = videoVisibilityOf(v);
-  return videoLive(vis) && vis.audience !== 'adm';
+  return videoLive(vis) && vis.audience === 'all';
 };
 
 /**

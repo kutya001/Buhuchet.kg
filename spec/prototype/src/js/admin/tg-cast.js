@@ -13,7 +13,7 @@ const TG_CAST_H=80,TG_CAST_T=900,TG_CAST_IMG_MB=2,TG_CAST_IMG=/^image\/(jpeg|png
 const TG_CAST={to:'all',h:'',t:'',more:'',video:'',img:null,plain:false};
 const tgCastNews=()=>NEWS.filter(n=>newsLive(n)&&n.aud!=='adm').sort((a,b)=>(+b.ver||0)-(+a.ver||0)||(a.date<b.date?1:-1)).slice(0,20);
 const tgCastArts=()=>KB_ARTS.filter(a=>a.active!==false&&a.aud!=='adm');
-const tgCastVids=()=>VIDEOS.filter(v=>vidLive(v)&&v.aud!=='adm');
+const tgCastVids=()=>VIDEOS.filter(v=>vidLive(v)&&v.aud!=='adm'&&v.aud!=='client');
 // Пример картинки для макета: в продукте картинку выбирает администратор
 const tgCastDemoImg=()=>({name:'Пример картинки.png',src:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 280"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563eb"/><stop offset="1" stop-color="#0f766e"/></linearGradient></defs><rect width="640" height="280" fill="url(#g)"/><text x="40" y="150" font-family="Arial,sans-serif" font-size="46" font-weight="700" fill="#fff">Buhuchet.kg</text><text x="40" y="200" font-family="Arial,sans-serif" font-size="22" fill="#fff" opacity=".85">Что нового</text></svg>')});
 function tgCastMsg(c,at){const r=[],[k,id]=String(c.more||'').split(':'),more=tgBtnT('tgBtnMore','Подробнее');
@@ -23,7 +23,7 @@ function tgCastMsg(c,at){const r=[],[k,id]=String(c.more||'').split(':'),more=tg
   return {img:c.img,h:c.h,t:c.t,at,btns:r.length?[r]:[]}}
 // Новость → поля рассылки: заголовок, краткое описание, «Подробнее» — сама новость, «Смотреть видео» — если ссылка новости ведёт на видео
 function tgCastFromNews(n){const c=TG_CAST,v=n.link&&n.link.k==='video'?vidById(n.link.id):null;
-  c.h=tgClip(n.t,TG_CAST_H);c.t=tgClip(newsShort(n),TG_CAST_T);c.more='news:'+n.id;c.video=v&&vidLive(v)&&v.aud!=='adm'?v.id:''}
+  c.h=tgClip(n.t,TG_CAST_H);c.t=tgClip(newsShort(n),TG_CAST_T);c.more='news:'+n.id;c.video=v&&vidLive(v)&&v.aud!=='adm'&&v.aud!=='client'?v.id:''}
 const tgCastCount=to=>to==='all'?allUsers().length-1:to==='o1'?EMP.filter(e=>e.tg).length:ORGS.find(o=>o.id===to).staff();
 function renderTgCast(body){const c=TG_CAST,news=tgCastNews(),chat={who:'Buhuchet.kg',list:[],plain:c.plain};
   if(c.to!=='all'&&!ORGS.some(o=>o.id===c.to&&o.active))c.to='all';

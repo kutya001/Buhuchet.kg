@@ -43,7 +43,7 @@ import { videoLink } from '../kb/video/kb-video-tab';
 import { useCopyText } from '../kb/video/video-copy';
 import { refreshVideos } from '../kb/video/video-data';
 import { VideoCover, VideoKindPill } from '../kb/video/video-parts';
-import { PlayerHost } from '../kb/video/video-window';
+import { PlayerHost } from '../kb/video/video-player';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useListExport } from '../lists/export';
@@ -215,6 +215,13 @@ export function adminVideoColumns(t: Translate): GridColumn<VideoAdminItem>[] {
       width: 170,
       text: (v) => t(`video.aud.${v.audience}`),
     },
+    {
+      key: 'first',
+      label: t('video.col.first_login'),
+      type: 'enum',
+      width: 170,
+      text: (v) => t(`video.first.${v.firstLogin ?? 'none'}`),
+    },
     { key: 'ord', label: t('video.col.ord'), type: 'int', width: 100, text: (v) => String(v.ord) },
     {
       key: 'code',
@@ -300,9 +307,11 @@ function useVideoActions(onNoDescription: (v: VideoAdminItem) => void) {
       VideoAdminSaved.parse(res.data);
       done(
         t(
-          v.kind === 'instr' && v.module
-            ? 'video.adm.published_toast_mod'
-            : 'video.adm.published_toast',
+          v.audience === 'client'
+            ? 'video.adm.published_toast_client'
+            : v.kind === 'instr' && v.module
+              ? 'video.adm.published_toast_mod'
+              : 'video.adm.published_toast',
         ),
       );
     },

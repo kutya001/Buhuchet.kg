@@ -1,6 +1,6 @@
 'use client';
 
-import type { Feature } from '@buhuchet/domain';
+import { videoTime, type Feature } from '@buhuchet/domain';
 import type { KbLesson, KbState, KbStep } from '@buhuchet/shared';
 import {
   ActionMenu,
@@ -27,7 +27,6 @@ import { kbArticlesQuery, KB_STATE_KEY, kbSkip, kbStateQuery } from './kb-data';
 import { flashTarget } from './kb-go';
 import { KbBadge, KbBar, levelDate, nextText } from './kb-parts';
 import { useKb } from './kb-provider';
-import { useCatalogVideo } from './video/video-help';
 import { useVideo } from './video/video-window';
 
 /** Свёрнутые уроки — на этом устройстве у каждого пользователя (прототип `ck.closed.<пользователь>`). */
@@ -284,7 +283,7 @@ function StepRow({ step, next }: { step: KbStep; next: boolean }) {
     }
   };
   const byHand = step.done?.how === 'hand';
-  const stepVideo = useCatalogVideo(step.videoId);
+  const stepVideo = step.video;
   const video = useVideo();
   const items: ActionEntry[] = [
     ...(!step.done
@@ -403,7 +402,7 @@ function StepRow({ step, next }: { step: KbStep; next: boolean }) {
           ) : null}
         </div>
       </div>
-      <div className="flex flex-none items-center gap-1.5 max-md:w-full max-md:pl-7 max-md:[&>button:not(:last-child)]:flex-1 max-md:[&>button:not(:last-child)]:justify-center">
+      <div className="flex flex-none items-center gap-1.5 max-md:w-full max-md:flex-wrap max-md:pl-7 max-md:[&>button:not(:last-child)]:flex-1 max-md:[&>button:not(:last-child)]:justify-center">
         {step.done ? (
           <button
             type="button"
@@ -445,17 +444,26 @@ function StepRow({ step, next }: { step: KbStep; next: boolean }) {
             </button>
           </>
         )}
-        {/* Видео к шагу (прототип v79 `data-vopen`): только доступное пользователю. */}
+        {/* Видео к шагу (прототип v220 `ckVid`): сразу с того места, где объясняют этот шаг. */}
         {stepVideo ? (
           <button
             type="button"
             data-video-open={stepVideo.id}
             className={buttonClass('default', 'sm')}
-            title={t('video.step_title', { title: stepVideo.title })}
-            onClick={() => video.open(stepVideo.id)}
+            title={
+              stepVideo.start
+                ? t('video.step_title_at', {
+                    title: stepVideo.title,
+                    time: videoTime(stepVideo.start),
+                  })
+                : t('video.step_title', { title: stepVideo.title })
+            }
+            onClick={() => video.open(stepVideo.id, { start: stepVideo.start })}
           >
             <Icon name="pl" size="sm" />
-            {t('video.step_btn')}
+            {stepVideo.start
+              ? t('video.step_btn_at', { time: videoTime(stepVideo.start) })
+              : t('video.step_btn')}
           </button>
         ) : null}
         <button

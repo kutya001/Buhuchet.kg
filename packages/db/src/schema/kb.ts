@@ -6,6 +6,7 @@ import {
   VIDEO_CUES_MAX,
   VIDEO_DURATION_MAX,
   VIDEO_FILE_MAX_BYTES,
+  VIDEO_FIRST_ROLES,
   VIDEO_KINDS,
   VIDEO_SOURCES,
   VIDEO_STATUSES,
@@ -28,6 +29,7 @@ import {
   smallint,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
@@ -278,6 +280,8 @@ export const videos = pgTable(
     /** «Показывать на лендинге» и «Порядок на лендинге». */
     landing: boolean('landing').notNull().default(false),
     landingOrd: integer('landing_ord').notNull().default(1),
+    /** «Предлагать при первом входе» (`VideoFirstRole`, прототип v220); пусто — не предлагать. */
+    firstLogin: text('first_login'),
     /** Видео удалено или закрыто на YouTube — пометка «YouTube: видео недоступно» в Админке. */
     ytBad: boolean('yt_bad').notNull().default(false),
     publishedAt: timestamp('published_at', { withTimezone: true }),
@@ -339,6 +343,17 @@ export const videos = pgTable(
       'videos_landing_check',
       sql`not ${t.landing} or (${t.status} = 'published' and ${t.deletedAt} is null)`,
     ),
+    // «Предлагать при первом входе» — только у опубликованного видео для всех; у роли — одно видео.
+    check(
+      'videos_first_login_check',
+      sql`${t.firstLogin} is null or (${t.firstLogin} in (${inList(VIDEO_FIRST_ROLES)}) and ${t.audience} = 'all' and ${t.status} = 'published' and ${t.deletedAt} is null)`,
+    ),
+    uniqueIndex('videos_first_login_uq').on(t.firstLogin),
+    // Видео для контрагентов — презентация без модуля, статьи и лендинга.
+    check(
+      'videos_client_check',
+      sql`${t.audience} <> 'client' or (${t.kind} = 'pres' and ${t.module} is null and ${t.article} is null and not ${t.landing})`,
+    ),
     // Вошедшим — опубликованные, не снятые, не удалённые «для всех»; видео, которые смотрели сотрудники
     // организации, — ещё и снятые и удалённые: в статистике просмотров видно название с пометкой.
     pgPolicy('videos_read', {
@@ -346,6 +361,15 @@ export const videos = pgTable(
       for: 'select',
       to: appRole,
       using: sql`${isPlatformAdmin} or (${t.status} = 'published' and not ${t.off} and ${t.deletedAt} is null and ${t.audience} = 'all') or exists (select 1 from video_views w where w.video_id = ${t.id})`,
+    }),
+    // Видео для контрагентов — контексту «организация без пользователя»: так работает страница
+    // контрагента, а код страницы проверяет API (`openPage`). Сотруднику база отдаст такую строку, только
+    // если видео раньше было «для всех» и его смотрели в организации (`videos_read`), — её отсекает API.
+    pgPolicy('videos_client_page_read', {
+      as: 'permissive',
+      for: 'select',
+      to: appRole,
+      using: sql`${t.audience} = 'client' and ${t.status} = 'published' and not ${t.off} and ${t.deletedAt} is null and ${currentOrgId} is not null and ${currentUserId} is null`,
     }),
     pgPolicy('videos_admin_insert', {
       as: 'permissive',
@@ -529,7 +553,7 @@ export const videoSessions = pgTable(
 ).enableRLS();
 
 /**
- * Просмотры гостей лендинга — только общим числом по видео (ТЗ «без имён, адресов и сторонних
+ * Просмотры гостей лендинга и контрагентов — только общим числом по видео (ТЗ «без имён, адресов и сторонних
  * счётчиков»): сколько раз запустили и сумма процентов просмотра. Пишет функция миграции
  * `app.video_guest_add` (у гостя нет контекста), читает администратор платформы.
  */

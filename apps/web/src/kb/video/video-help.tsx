@@ -46,6 +46,32 @@ export function useLinkedVideo(
 }
 
 /**
+ * «Начните с видео» при первом входе (прототип v220 `vidFirstHtml`): на экране «С чего начать» и в окне
+ * «Что нового». Какое видео — решает сервер (владельцу и тому, кто ведёт отчёты, — своё); нет — пусто.
+ */
+export function FirstVideoCard() {
+  const t = useT();
+  const video = useVideo();
+  const first = useCatalogVideo(useQuery(videoCatalogQuery).data?.firstVideoId);
+  if (!first) return null;
+  return (
+    <button
+      type="button"
+      className="vh-c vh-1"
+      data-video-first={first.id}
+      onClick={() => video.open(first.id)}
+    >
+      <VideoCover video={first} size="sm" />
+      <span className="vh-t">
+        <span className="text-muted">{t('video.first_card')}</span>
+        <b>{first.title}</b>
+        <span className="text-muted">{videoTime(first.duration)}</span>
+      </span>
+    </button>
+  );
+}
+
+/**
  * Видеоинструкции модуля первыми в окне «?» (прототип `vidHelpHtml`): до трёх карточек и «Все видео
  * модуля · N», если их больше одной — вкладка «Видео» с фильтром по модулю.
  */

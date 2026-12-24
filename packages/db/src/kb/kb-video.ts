@@ -4,6 +4,7 @@ import {
   isMenuModuleId,
   KB_MODULE_TITLES,
   VIDEO_SEGMENTS_MAX,
+  videoChapterSteps,
   videoLive,
   videoPct,
   videoReachedDone,
@@ -14,11 +15,13 @@ import {
   type ListQuery,
   type ListSort,
   type VideoAudience,
+  type VideoFirstRole,
   type VideoGuide,
   type VideoKind,
   type VideoSegment,
   type VideoSource,
   type VideoStatus,
+  type VideoStepChapter,
   type VideoViewStatus,
 } from '@buhuchet/domain';
 import { and, asc, eq, getTableColumns, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
@@ -28,6 +31,7 @@ import type { ListTexts } from '../list';
 import { readPlatformHistory, writePlatformHistory } from '../platform-history';
 import { rowList, rowListExport, rowListPage, rowListValues, type RowColumn } from '../row-list';
 import { videoGuestStats, videos, videoSessions, videoUploads, videoViews } from '../schema';
+import { kbCatalog } from './kb';
 
 /*
  * Видео платформы (решение заказчика 08.11.2026, прототип v79 modules/video.js и admin/video-admin.js):
@@ -69,7 +73,9 @@ const segsOf = (value: unknown): VideoSegment[] =>
     : [];
 
 /** Видимость записи для правил домена. */
-export const videoVisibilityOf = (v: VideoRecord) => ({
+export const videoVisibilityOf = (
+  v: Pick<VideoRecord, 'status' | 'off' | 'deletedAt' | 'audience' | 'module' | 'landing'>,
+) => ({
   status: v.status as VideoStatus,
   off: v.off,
   deleted: v.deletedAt !== null,
@@ -107,6 +113,55 @@ export async function videoGuide(tx: Tx | Db, id: string): Promise<VideoGuide> {
     .from(videos)
     .where(eq(videos.id, id));
   return row ?? { chapters: [], cues: [] };
+}
+
+/** Видео, в разделах которых отмечены шаги уроков: видимость и сами разделы, без текстов и субтитров. */
+export type VideoStepsRecord = Pick<
+  VideoRecord,
+  'id' | 'title' | 'module' | 'ord' | 'status' | 'off' | 'deletedAt' | 'audience' | 'landing'
+> & { chapters: VideoStepChapter[] };
+
+/**
+ * Видео для кнопок «Видео» у шагов уроков (прототип v220 `ckVid`): код, название, кому видно и разделы —
+ * только начало и шаги уроков. Читаются на каждую загрузку «Уроков», поэтому без пояснений и субтитров.
+ */
+export async function videoStepRecords(tx: Tx): Promise<VideoStepsRecord[]> {
+  return tx
+    .select({
+      id: videos.id,
+      title: videos.title,
+      module: videos.module,
+      ord: videos.ord,
+      status: videos.status,
+      off: videos.off,
+      deletedAt: videos.deletedAt,
+      audience: videos.audience,
+      landing: videos.landing,
+      chapters: sql<
+        VideoStepChapter[]
+      >`(select coalesce(jsonb_agg(jsonb_build_object('start', c.item -> 'start', 'stepIds', c.item -> 'stepIds') order by c.n), '[]'::jsonb) from jsonb_array_elements(${videos.chapters}) with ordinality as c(item, n) where jsonb_typeof(c.item -> 'stepIds') = 'array')`,
+    })
+    .from(videos)
+    .where(isNull(videos.deletedAt));
+}
+
+/**
+ * Видео для контрагентов (прототип v220 `vidClient`): опубликованные, по «Порядку» и названию. Читается
+ * в контексте страницы контрагента — организация без пользователя (политика `videos_client_page_read`).
+ */
+export async function clientVideoRecords(tx: Tx): Promise<VideoRecord[]> {
+  return tx
+    .select(videoColumns)
+    .from(videos)
+    .where(
+      and(
+        eq(videos.status, 'published'),
+        eq(videos.off, false),
+        isNull(videos.deletedAt),
+        eq(videos.audience, 'client'),
+      ),
+    )
+    .orderBy(asc(videos.ord), asc(videos.title));
 }
 
 /** Свой просмотр видео (или нескольких): по коду видео. */
@@ -296,9 +351,12 @@ export async function setVideoYtBad(tx: Tx, id: string, bad: boolean): Promise<b
   return r?.ok === true;
 }
 
-/** Гость лендинга запустил видео или закрыл окно (функция миграции 0106, без контекста). */
+/**
+ * Гость лендинга (без контекста) или контрагент на своей странице (организация без пользователя) запустил
+ * видео или закрыл окно (функция миграций 0106 и 0212).
+ */
 export async function addVideoGuest(
-  db: Db,
+  db: Db | Tx,
   id: string,
   start: boolean,
   pct: number,
@@ -514,6 +572,7 @@ const ADMIN_VIDEO_COLUMNS: Readonly<Record<string, RowColumn>> = {
   landing: { type: 'enum', label: 'video.col.landing', sqlType: 'text' },
   viewers: { type: 'int', label: 'video.col.viewers', sqlType: 'integer' },
   audience: { type: 'enum', label: 'video.col.audience', sqlType: 'text' },
+  first: { type: 'enum', label: 'video.col.first_login', sqlType: 'text' },
   ord: { type: 'int', label: 'video.col.ord', sqlType: 'integer' },
   code: { type: 'text', label: 'video.col.code', sqlType: 'text' },
   updated: { type: 'date', label: 'video.col.updated', sqlType: 'date' },
@@ -558,6 +617,8 @@ function adminVideoList(rows: readonly AdminVideoRow[], t: ListTexts) {
         return r.viewers;
       case 'audience':
         return t(`video.aud.${v.audience}`);
+      case 'first':
+        return t(`video.first.${v.firstLogin ?? 'none'}`);
       case 'ord':
         return v.ord;
       case 'code':
@@ -633,6 +694,8 @@ export interface VideoValues {
   audience: VideoAudience;
   landing?: boolean;
   landingOrd?: number;
+  /** «Предлагать при первом входе»; нет поля — не меняется. */
+  firstLogin?: VideoFirstRole | null;
 }
 
 const historyNote = (kind: string, title: string) => [
@@ -699,10 +762,29 @@ export async function createVideo(
   return row!;
 }
 
+/** Замок «Предлагать при первом входе»: у роли одно видео, две правки сразу идут по очереди. */
+const FIRST_LOGIN_LOCK = 'videos.first_login';
+
+/** Снять отметку первого входа с другого видео этой роли — с записью в его историю. */
+async function releaseFirstLogin(tx: Tx, role: VideoFirstRole, keepId: string): Promise<void> {
+  const rows = await tx
+    .update(videos)
+    .set({
+      firstLogin: null,
+      updatedBy: sql`app.current_user_id()`,
+      updatedAt: sql`now()`,
+      version: sql`${videos.version} + 1`,
+    })
+    .where(and(eq(videos.firstLogin, role), ne(videos.id, keepId)))
+    .returning(videoColumns);
+  for (const row of rows) await logVideo(tx, row, 'first_off', 'update');
+}
+
 /**
  * Правка видео той версии, что видел администратор: поля формы, замена файла или ссылки (ссылки в
  * статьях, новостях и уроках и набранные просмотры сохраняются — код тот же), обложка, «Показывать на
- * лендинге» (только у опубликованного). Отвечает ключами хранилища, которые больше не нужны (прежний
+ * лендинге» и «Предлагать при первом входе» (только у опубликованного; у прежнего видео этой роли отметка
+ * снимается). Видео не «для всех» с первого входа уходит, для контрагентов — и с лендинга. Отвечает ключами хранилища, которые больше не нужны (прежний
  * файл, прежняя обложка) — их удаляет API после записи.
  */
 export async function saveVideo(
@@ -712,6 +794,9 @@ export async function saveVideo(
   values: VideoValues,
   publish: boolean,
 ): Promise<VideoSaveResult> {
+  if (values.firstLogin) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${FIRST_LOGIN_LOCK}))`);
+  }
   const [before] = await tx
     .select(videoColumns)
     .from(videos)
@@ -746,6 +831,13 @@ export async function saveVideo(
   // «Показывать на лендинге» — только у опубликованного и не снятого видео (прототип `pubd`).
   const live = before.status === 'published' && !before.off;
   const duration = replaced ? values.duration : (values.duration ?? before.duration);
+  const firstLogin =
+    values.audience !== 'all'
+      ? null
+      : live && values.firstLogin !== undefined
+        ? values.firstLogin
+        : (before.firstLogin as VideoFirstRole | null);
+  if (firstLogin && firstLogin !== before.firstLogin) await releaseFirstLogin(tx, firstLogin, id);
   const [row] = await tx
     .update(videos)
     .set({
@@ -767,6 +859,8 @@ export async function saveVideo(
       audience: values.audience,
       ...(live && values.landing !== undefined ? { landing: values.landing } : {}),
       ...(live && values.landingOrd !== undefined ? { landingOrd: values.landingOrd } : {}),
+      ...(values.audience === 'client' ? { landing: false } : {}),
+      firstLogin,
       ...(replaced ? { ytBad: false } : {}),
       // Разделы и субтитры остаются от прежнего видео: администратору — «Проверьте время…».
       ...(replaced && (before.chapterTitles.length || before.cueCount) ? { guideCheck: true } : {}),
@@ -786,7 +880,8 @@ export async function saveVideo(
 
 /**
  * «Разделы и субтитры» (прототип v216 `vidGuideDlg`): заменяет их целиком, описание — если пришло с
- * файлом; снимает «Проверьте время…» после замены видео.
+ * файлом; снимает «Проверьте время…» после замены видео. Шаги уроков у раздела — только из программы и без
+ * повторов (прототип v220).
  */
 export async function saveVideoGuide(
   tx: Tx,
@@ -801,10 +896,11 @@ export async function saveVideoGuide(
     .for('update');
   if (!before || before.deletedAt) return { ok: false, reason: 'not_found' };
   if (before.version !== version) return { ok: false, reason: 'changed' };
+  const known = new Set((await kbCatalog(tx)).steps.map((s) => s.id));
   const [row] = await tx
     .update(videos)
     .set({
-      chapters: guide.chapters,
+      chapters: videoChapterSteps(guide.chapters, known),
       cues: guide.cues,
       guideCheck: false,
       ...(guide.description ? { description: guide.description } : {}),
@@ -876,6 +972,7 @@ export async function deleteVideo(
     .set({
       deletedAt: sql`now()`,
       landing: false,
+      firstLogin: null,
       fileKey: null,
       coverKey: null,
       coverKind: null,

@@ -280,6 +280,8 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
         'telegram',
         'texts',
         'today',
+        // Видео для контрагентов в «Помощи» (доработки 24.12.2026, П4).
+        'videos',
       ].sort(),
     );
     expect(page.sections).toEqual([

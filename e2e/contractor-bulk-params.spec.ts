@@ -641,3 +641,61 @@ test('(доработки 10.12.2026, блок 1, пункт 3, сценарий
     }
   });
 });
+
+test('(24.12.2026, ошибка прототипа) массовая «Дата начала обслуживания» → «Указать дату»: дата в прошлом принимается, завтрашняя — «не может быть позже сегодняшней»; после «Применить» дата новая у обоих', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const origin = await asOwner(request, baseURL);
+  const word = uniqueWord('Начало');
+  const cps: string[] = [];
+  for (const name of [`ОсОО «${word} один»`, `ОсОО «${word} два»`]) {
+    // Без стоимости обслуживания: начислений нет, перенос даты проверяется сам по себе.
+    cps.push((await newContractor(request, origin, { name, tariffAmount: 0 })).id);
+  }
+  await signIn(page.request, origin, 'erkin', DEMO_PASSWORD);
+  const texts = await dictionary(page.request);
+  await page.goto('/app/cps/all');
+  const row = (id: string) => page.locator(`[data-grid] [data-id="${id}"]`);
+  const searched = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === '/api/contractors' && url.searchParams.get('q') === word;
+  });
+  await (await openSearch(page)).fill(word);
+  expect((await searched).status()).toBe(200);
+  for (const id of cps) await expect(row(id)).toBeVisible();
+  await phoneSelectMode(page);
+  for (const id of cps) {
+    await row(id)
+      .getByRole('checkbox', { name: /Выбрать/ })
+      .check();
+  }
+  await page
+    .locator('[data-grid-bulk]')
+    .getByRole('button', { name: texts['cp.bulk.params']! })
+    .click();
+  const dialog = page.getByRole('dialog', { name: fill(texts['cp.params.title.few']!, { n: 2 }) });
+  const next = dialog.locator('[data-cp-params-next]');
+  const date = dialog.locator('[data-cp-params-start]');
+  await dialog.locator('[data-cp-params="start"]').selectOption('set');
+  await dialog.locator('[data-cp-params-reason]').fill('дата по договору');
+
+  // Завтра по Бишкеку (UTC+6) — отказ под полем, выбор «Указать дату» на месте.
+  const tomorrow = new Date(Date.now() + 30 * 3_600_000).toISOString().slice(0, 10);
+  await date.fill(tomorrow);
+  await next.click();
+  await expect(dialog.getByText(texts['err.start_future']!)).toBeVisible();
+  await expect(dialog.locator('[data-cp-params="start"]')).toHaveValue('set');
+
+  await date.fill('2025-12-01');
+  await next.click();
+  await expect(dialog.locator('[data-cp-params-change="start"]')).toContainText('01.12.2025');
+  await pressApply(page, dialog.locator('[data-cp-params-apply]'));
+  await expect(dialog).toBeHidden();
+  for (const id of cps) {
+    const card = await request.get(`/api/contractors/${id}`, { maxRetries: 2 });
+    expect(card.status(), await card.text()).toBe(200);
+    expect(((await card.json()) as { startDate: string }).startDate).toBe('2025-12-01');
+  }
+});

@@ -295,12 +295,14 @@ async function checkedInput(tx: Tx, body: NewsInputSchema, publish: boolean): Pr
   }
   if (body.link) {
     const { kind, id } = body.link;
-    // Видео (прототип v79: «Видео · <название>») — любое не удалённое, и черновик тоже.
+    // Видео (прототип v79: «Видео · <название>») — любое не удалённое, и черновик тоже, кроме видео
+    // для контрагентов: сотрудники его не видят (прототип v220).
+    const video = kind === 'video' ? await videoRecord(tx, id) : null;
     const known =
       kind === 'mod'
         ? (MENU_MODULE_IDS as readonly string[]).includes(id)
         : kind === 'video'
-          ? (await videoRecord(tx, id))?.deletedAt === null
+          ? !!video && !video.deletedAt && video.audience !== 'client'
           : (await kbArticles(tx)).some((a) => a.id === id && a.active !== false);
     if (!known) apiFail(400, 'news_link', 'Нет такой статьи, модуля или видео', { field: 'link' });
   }

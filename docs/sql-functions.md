@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 260; с повышенными правами (SECURITY DEFINER): 234, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 111 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 157 (их проверяют тесты методов API, которые функцию используют).
+Функций: 260; с повышенными правами (SECURITY DEFINER): 234, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 110 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 157 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -177,7 +177,7 @@
 | `app.storage_retry_add` | files | 0155_storage_delete_retries | definer | нет | `packages/db/src/files/storage-retries.test.ts` |
 | `app.storage_retry_done` | files | 0155_storage_delete_retries | definer | нет | нет |
 | `app.storage_retry_due` | files | 0155_storage_delete_retries | definer | нет | нет |
-| `app.video_guest_add` | kb | 0106_video_functions | definer | нет | нет |
+| `app.video_guest_add` | kb | 0212_video_client_first | definer | да | нет |
 | `app.video_set_duration` | kb | 0106_video_functions | definer | да | нет |
 | `app.video_set_yt_bad` | kb | 0106_video_functions | definer | да | нет |
 | `app.video_uploads_drop` | kb | 0106_video_functions | definer | нет | нет |

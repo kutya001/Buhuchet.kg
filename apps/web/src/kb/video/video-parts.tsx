@@ -2,11 +2,11 @@
 
 import { bishkekDate, bishkekTime, formatDateRu, videoPct, videoTime } from '@buhuchet/domain';
 import type { VideoItem } from '@buhuchet/shared';
-import { Icon, Pill, type IconName } from '@buhuchet/ui';
-import { useState } from 'react';
+import { Icon, Pill } from '@buhuchet/ui';
 import { MODULES, isModuleId } from '../../shell/modules';
 import { useT } from '../../l10n/provider';
 import { landingCoverUrl, videoCoverUrl } from './video-data';
+import { CoverFrame } from './video-cover';
 import './video.css';
 
 /*
@@ -20,13 +20,6 @@ export const bishkekDay = (iso: string): string => formatDateRu(bishkekDate(new 
 /** «15.03.2026 10:05» по Бишкеку (прототип `fmtDT`). */
 export const bishkekDateTime = (iso: string): string =>
   `${bishkekDay(iso)} ${bishkekTime(new Date(iso))}`;
-
-/** Оттенок рисованной обложки — по коду видео (прототип `vidHue`). */
-export function videoHue(key: string): number {
-  let h = 0;
-  for (const c of key) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return 190 + (h % 60);
-}
 
 export interface CoverVideo {
   id: string;
@@ -56,13 +49,13 @@ export function VideoCover({
   /** Версия записи в адресе своей обложки: после замены картинки браузер не берёт старую. */
   version?: number;
   size?: 'sm' | 'xs';
+  /** Лендинг: обложка — без входа, к YouTube страница не обращается. */
   land?: boolean;
   isNew?: boolean;
   play?: boolean;
   showDuration?: boolean;
   className?: string;
 }) {
-  const t = useT();
   const image = video.cover
     ? land
       ? landingCoverUrl(video.id)
@@ -71,35 +64,18 @@ export function VideoCover({
       ? `https://i.ytimg.com/vi/${encodeURIComponent(video.ytId)}/hqdefault.jpg`
       : null;
   const mod = video.module && isModuleId(video.module) ? MODULES[video.module] : null;
-  const icon: IconName = mod?.icon ?? 'film';
-  // Картинка не загрузилась (нет связи с YouTube, файл убран) — обложка рисуется, как без картинки.
-  const [broken, setBroken] = useState<string | null>(null);
   return (
-    <span
-      className={`vcv ${size ?? ''} ${className}`}
-      style={{ ['--vh' as string]: videoHue(video.id || video.title) }}
-    >
-      {image && broken !== image ? (
-        // Обложка — своё хранилище или i.ytimg.com; размеры задаёт рамка 16:9.
-        <img src={image} alt="" loading="lazy" decoding="async" onError={() => setBroken(image)} />
-      ) : (
-        <span className="vcv-g" aria-hidden="true">
-          <span className="vcv-ic">
-            <Icon name={icon} />
-          </span>
-          <span className="vcv-t">{video.title}</span>
-        </span>
-      )}
-      {play ? (
-        <span className="vcv-p" aria-hidden="true">
-          <Icon name="pl" />
-        </span>
-      ) : null}
-      {video.duration && showDuration ? (
-        <span className="vcv-d">{videoTime(video.duration)}</span>
-      ) : null}
-      {isNew ? <span className="vcv-n">{t('video.new')}</span> : null}
-    </span>
+    <CoverFrame
+      id={video.id}
+      title={video.title}
+      image={image}
+      icon={mod?.icon}
+      size={size}
+      isNew={isNew}
+      play={play}
+      duration={showDuration ? video.duration : null}
+      className={className}
+    />
   );
 }
 
