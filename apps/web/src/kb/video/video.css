@@ -819,6 +819,10 @@
   margin-top: 8px;
   max-width: 420px;
 }
+.vf-ytp .vp-vl,
+.vf-ytp .vp-rt {
+  display: none;
+}
 .vf-ytb {
   all: unset;
   position: relative;
@@ -1093,9 +1097,6 @@
   font-size: 13px;
   cursor: pointer;
   min-height: 32px;
-}
-.vid-sub.yt {
-  display: inline-flex;
 }
 .vp-cc {
   position: relative;

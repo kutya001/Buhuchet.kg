@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { ADMIN_PASSWORD, platformAdmin, search } from './admin';
 import { newOrgOwner, signIn, stillElement, uniqueLogin } from './helpers';
@@ -7,7 +7,8 @@ import { newOrgOwner, signIn, stillElement, uniqueLogin } from './helpers';
 // «Видео» Базы знаний, первой в окне «?» и кнопкой ▶ в верхней панели; окно видео по ссылке; «Просмотры
 // видео» у владельца; презентация «На лендинге» — карточка в «Как это выглядит».
 // Видео общие для всех организаций, поэтому файл — *.shared.spec.ts: созданные видео в конце теста
-// снимаются с публикации и удаляются. Видео — по ссылке YouTube: сам ролик в тесте не играет.
+// снимаются с публикации и удаляются. Настоящий YouTube в тестах не открывается: его плеер заменяет
+// `fakeYoutube`.
 
 test.describe.configure({ mode: 'serial' });
 
@@ -100,6 +101,58 @@ const GUIDE = {
   ],
 };
 
+/**
+ * Плеер YouTube для теста: отвечает на те же сообщения, что настоящий (рукопожатие `listening`,
+ * команды, `infoDelivery`), минута «видео» идёт по часам. Секунду после перехода присылает прежнее
+ * время, как настоящий: подсветка раздела не должна прыгать назад. `ready: false` — молчит до
+ * `yt.ready()`; `yt.send` — любое событие; команды — в `yt.log`.
+ */
+const fakePlayer = (
+  ready: boolean,
+) => `<!doctype html><button id="pic" style="width:100%;height:100vh">Картинка</button><script>
+const q = new URLSearchParams(location.search);
+let ready = ${ready}, st = -1, t = +(q.get('start') || 0), at = 0, rate = 1, heard = false, old = 0, oldTill = 0;
+const now = () => (st === 1 ? Math.min(60, t + ((performance.now() - at) / 1000) * rate) : t);
+const send = (event, info) => parent.postMessage(JSON.stringify({ event, info, id: 1 }), '*');
+const state = (n) => { t = now(); at = performance.now(); st = n; if (heard) send('onStateChange', n); };
+const cmd = {
+  playVideo: () => state(1),
+  pauseVideo: () => state(2),
+  seekTo: (x) => { old = now(); oldTill = performance.now() + 1000; t = x; at = performance.now(); if (st !== 2) state(1); },
+  setPlaybackRate: (r) => { t = now(); at = performance.now(); rate = r; send('onPlaybackRateChange', r); },
+};
+window.yt = { log: [], send, ready: () => { ready = true; } };
+addEventListener('message', (e) => {
+  if (!ready) return;
+  const d = JSON.parse(e.data);
+  if (d.event === 'listening' && !heard) {
+    heard = true;
+    send('initialDelivery', { duration: 60, currentTime: now(), playerState: st, playbackRate: 1 });
+    if (q.get('autoplay') === '1') state(1);
+  }
+  if (d.event === 'command') { yt.log.push([d.func, ...d.args].join(' ')); cmd[d.func]?.(...d.args); }
+});
+document.getElementById('pic').onclick = () => state(st === 1 ? 2 : 1);
+setInterval(() => {
+  if (!heard || st !== 1) return;
+  if (now() >= 60) return state(0);
+  send('infoDelivery', { currentTime: performance.now() < oldTill ? old : now() });
+}, 100);
+</script>`;
+
+interface FakeYt {
+  log: string[];
+  send: (event: string, info: unknown) => void;
+  ready: () => void;
+}
+
+async function fakeYoutube(page: Page, ready = true) {
+  await page.route('https://www.youtube-nocookie.com/embed/**', (route) =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: fakePlayer(ready) }),
+  );
+  await page.route('https://i.ytimg.com/**', (route) => route.abort());
+}
+
 test.describe('Видео платформы (прототип v79)', () => {
   test('(проверка прототипа v79) видеоинструкция модуля: во вкладке «Видео», первой в окне «Вся инструкция», кнопкой «Видео» у «?» и по ссылке; «Просмотры видео» у владельца; снятое с публикации пропадает', async ({
     page,
@@ -110,6 +163,7 @@ test.describe('Видео платформы (прототип v79)', () => {
     const origin = new URL(baseURL!).origin;
     const admin = await playwright.request.newContext({ baseURL });
     await platformAdmin(admin, origin);
+    await fakeYoutube(page);
     const title = `Как добавить контрагента ${uniqueLogin('e2e')}`;
     const video = await createVideo(admin, origin, title);
     try {
@@ -235,6 +289,7 @@ test.describe('Видео платформы (прототип v79)', () => {
     const origin = new URL(baseURL!).origin;
     const admin = await playwright.request.newContext({ baseURL });
     await platformAdmin(admin, origin);
+    await fakeYoutube(page);
     const title = `Buhuchet.kg за 2 минуты ${uniqueLogin('e2e')}`;
     const created = await createVideo(admin, origin, title, { kind: 'pres', module: null });
     try {
@@ -270,8 +325,8 @@ test.describe('Видео платформы (прототип v79)', () => {
       await expect(win.getByRole('complementary', { name: 'Разделы видео' })).toContainText(
         'Новый контрагент',
       );
-      // У YouTube своей панели нет: переключатель субтитров — под видео, выключен (по умолчанию).
-      const subtitles = win.getByRole('switch', { name: 'Субтитры' });
+      // Панель плеера — как у файла (прототип v219); субтитры выключены (по умолчанию).
+      const subtitles = win.locator('.vp-bar').getByRole('switch', { name: 'Субтитры' });
       await expect(subtitles).not.toBeChecked();
       await expect(win.locator('.vp-sub')).toBeHidden();
       await subtitles.click();
@@ -403,6 +458,212 @@ test.describe('Видео платформы (прототип v79)', () => {
       await page.goto(`/app/kb/video?video=${video.id}`);
       await expect(inBar).toBeChecked();
       await expect(line).toBeVisible();
+      await page.goto('about:blank');
+    } finally {
+      await removeVideo(admin, origin, video.id);
+      await admin.dispose();
+    }
+  });
+
+  test('(проверка прототипа v219) файл заменён ссылкой YouTube: разделы и субтитры на месте; у сотрудника — кнопки платформы, переход на раздел, субтитры, «На весь экран», учёт секунд', async ({
+    page,
+    baseURL,
+    isMobile,
+    playwright,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const admin = await playwright.request.newContext({ baseURL });
+    // Загрузка ролика, Админка, новая организация и окно видео — длиннее обычного теста.
+    test.slow();
+    const login = await platformAdmin(admin, origin);
+    await signIn(page.request, origin, login, ADMIN_PASSWORD);
+    await fakeYoutube(page);
+    const title = `Ролик с YouTube ${uniqueLogin('e2e')}`;
+    const upload = await uploadClip(admin, origin);
+    const video = await createVideo(admin, origin, title, {
+      source: 'file',
+      yt: undefined,
+      ytDuration: undefined,
+      upload,
+    });
+    try {
+      const guide = await admin.put(`/api/admin/videos/${video.id}/guide`, {
+        headers: { origin },
+        data: { version: video.version, chapters: GUIDE.chapters, cues: GUIDE.cues },
+      });
+      expect(guide.status(), await guide.text()).toBe(200);
+
+      // Админка: меню строки → «Заменить файл» → «Ссылка YouTube».
+      await page.goto('/app/kbadm/video');
+      await search(page, isMobile, title);
+      const row = page.locator('[data-grid] [data-id]').filter({ hasText: title });
+      await expect(row).toHaveCount(1);
+      await row.locator('[data-row-menu]').click();
+      await page
+        .getByRole('menu', { name: 'Действия' })
+        .getByRole('menuitem', { name: 'Заменить файл' })
+        .click();
+      const form = page.getByRole('dialog', { name: 'Заменить файл' });
+      await stillElement(form);
+      await form.getByRole('button', { name: 'Ссылка YouTube' }).click();
+      await form
+        .getByRole('textbox', { name: 'Ссылка YouTube' })
+        .fill('https://youtu.be/dQw4w9WgXcQ');
+      await form.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(form).toBeHidden();
+
+      // Карточка просит проверить время; длительность форма узнаёт у плеера, а «Сохранить» снимает просьбу.
+      const check = page.getByText('Видео заменено. Проверьте время разделов и субтитров.');
+      await row.click();
+      const card = page.getByRole('dialog', { name: title });
+      await expect(card.filter({ has: check })).toBeVisible();
+      await card.getByRole('button', { name: 'Разделы и субтитры' }).click();
+      const times = page.getByRole('dialog', { name: 'Разделы и субтитры' });
+      await expect(times).toContainText('1:00');
+      await expect(times.getByLabel('Название раздела 3')).toHaveValue('Отчёты');
+      await times.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(times).toBeHidden();
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Разделы и субтитры сохранены' }),
+      ).toBeVisible();
+      await expect(check).toBeHidden();
+
+      // Сотрудник: то же окно, что у файла.
+      await page.goto('about:blank');
+      await newOrgOwner(page.request, origin);
+      await page.goto(`/app/kb/video?video=${video.id}`);
+      const win = page.getByRole('dialog', { name: title });
+      await stillElement(win);
+      const bar = win.locator('.vp-bar');
+      await expect(bar.locator('.vp-d')).toHaveText('1:00');
+      await expect(bar.getByRole('button', { name: 'Пауза' })).toBeVisible();
+      // Черты разделов — на шкале: у первого (0:00) черты нет.
+      await expect(bar.locator('.vp-mk i')).toHaveCount(2);
+
+      const chapter = (name: string) => win.locator('.vg-c').filter({ hasText: name });
+      // Подсветка не возвращается на прежний раздел, пока YouTube присылает прежнее время.
+      await win.locator('.vg').evaluate((el) => {
+        const seen: string[] = [];
+        (window as unknown as { seen: string[] }).seen = seen;
+        new MutationObserver(() => {
+          const on = el.querySelector('[aria-current="true"]')?.textContent ?? '';
+          if (seen.at(-1) !== on) seen.push(on);
+        }).observe(el, { attributes: true, subtree: true });
+      });
+      await chapter('Новый контрагент').click();
+      await expect(chapter('Новый контрагент')).toHaveAttribute('aria-current', 'true');
+      await expect(bar.locator('.vp-c')).toHaveText(/^0:2[1-9]$/);
+      const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+      expect(seen.map((x) => x.replace(/^\d+:\d+/, ''))).toEqual(['Новый контрагент']);
+
+      const subtitles = bar.getByRole('switch', { name: 'Субтитры' });
+      await expect(subtitles).not.toBeChecked();
+      await subtitles.click();
+      const line = win.locator('.vp-sub');
+      await expect(line).toHaveText('Нажимаем «Добавить»');
+
+      // Нажатие на картинку — пауза самого YouTube: кнопка это видит, а клавиши остаются у плеера.
+      const ytLog = () =>
+        win
+          .frameLocator('.vp-yt iframe')
+          .locator('body')
+          .evaluate(() => (window as unknown as { yt: FakeYt }).yt.log);
+      const picture = win.frameLocator('.vp-yt iframe').getByRole('button', { name: 'Картинка' });
+      await picture.click();
+      const play = bar.getByRole('button', { name: 'Смотреть' });
+      await expect(play).toBeVisible();
+      if (isMobile) await play.click();
+      else {
+        await expect(win.locator('.vp-box')).toBeFocused();
+        await page.keyboard.press('ArrowRight');
+        await expect(bar.locator('.vp-c')).toHaveText(/^0:(2[6-9]|3\d)$/);
+        await page.keyboard.press('Space');
+        const rate = bar.getByRole('combobox', { name: 'Скорость' });
+        await rate.selectOption('2');
+        await expect.poll(async () => (await ytLog()).at(-1)).toBe('setPlaybackRate 2');
+        await rate.selectOption('1');
+      }
+      await expect(bar.getByRole('button', { name: 'Пауза' })).toBeVisible();
+      await bar.getByRole('button', { name: 'На весь экран' }).click();
+      await expect(bar.getByRole('button', { name: 'Свернуть' })).toBeVisible();
+      await expect(line).toBeInViewport();
+      await bar.getByRole('button', { name: 'Свернуть' }).click();
+      await expect(bar.getByRole('button', { name: 'На весь экран' })).toBeVisible();
+
+      // Засчитаны только проигранные секунды: у 0:40 пропуски вместе с ними дали бы не меньше 66 %.
+      await chapter('Отчёты').click();
+      await expect(bar.locator('.vp-c')).toHaveText(/^0:4\d$/);
+      await bar.getByRole('button', { name: 'Пауза' }).click();
+      await expect(bar.getByRole('button', { name: 'Смотреть' })).toBeVisible();
+      const pct = win.getByText(/^Вы посмотрели \d+ %$/);
+      await expect(pct).not.toHaveText('Вы посмотрели 0 %');
+      expect(Number(/\d+/.exec((await pct.textContent()) ?? '')![0])).toBeLessThan(60);
+      // Esc после нажатия на картинку закрывает окно, как у файла.
+      if (!isMobile) {
+        await picture.click();
+        await expect(win.locator('.vp-box')).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(win).toBeHidden();
+      }
+      await page.goto('about:blank');
+    } finally {
+      await removeVideo(admin, origin, video.id);
+      await admin.dispose();
+    }
+  });
+
+  test('(проверка прототипа v219) YouTube ещё не ответил: раздел и звук, выбранные заранее, срабатывают; шкала и громкость; ролик закрыли — «Видео недоступно на YouTube»', async ({
+    page,
+    baseURL,
+    isMobile,
+    playwright,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const admin = await playwright.request.newContext({ baseURL });
+    await platformAdmin(admin, origin);
+    await fakeYoutube(page, false);
+    const title = `Ролик ждёт YouTube ${uniqueLogin('e2e')}`;
+    const video = await createVideo(admin, origin, title, { ytDuration: 60 });
+    try {
+      const guide = await admin.put(`/api/admin/videos/${video.id}/guide`, {
+        headers: { origin },
+        data: { version: video.version, chapters: GUIDE.chapters, cues: GUIDE.cues },
+      });
+      expect(guide.status(), await guide.text()).toBe(200);
+      await newOrgOwner(page.request, origin);
+      await page.goto(`/app/kb/video?video=${video.id}`);
+      const win = page.getByRole('dialog', { name: title });
+      await stillElement(win);
+      const bar = win.locator('.vp-bar');
+      const body = win.frameLocator('.vp-yt iframe').locator('body');
+      const log = () => body.evaluate(() => (window as unknown as { yt: FakeYt }).yt.log);
+      const chapter = (name: string) => win.locator('.vg-c').filter({ hasText: name });
+
+      await chapter('Новый контрагент').click();
+      await bar.getByRole('button', { name: 'Выключить звук' }).click();
+      expect(await log()).toEqual([]);
+      await body.evaluate(() => (window as unknown as { yt: FakeYt }).yt.ready());
+      await expect(bar.getByRole('button', { name: 'Пауза' })).toBeVisible();
+      await expect(bar.locator('.vp-c')).toHaveText(/^0:2\d$/);
+      expect(await log()).toEqual(expect.arrayContaining(['seekTo 20 true', 'mute', 'playVideo']));
+
+      await bar.getByRole('slider', { name: 'Шкала времени' }).fill('45');
+      await expect(chapter('Отчёты')).toHaveAttribute('aria-current', 'true');
+      expect(await log()).toEqual(expect.arrayContaining(['seekTo 45 false', 'seekTo 45 true']));
+      if (!isMobile) {
+        await bar.getByRole('slider', { name: 'Громкость' }).fill('0.5');
+        await expect.poll(log).toEqual(expect.arrayContaining(['setVolume 50', 'unMute']));
+      }
+
+      await body.evaluate(() => (window as unknown as { yt: FakeYt }).yt.send('onError', 150));
+      await expect(win.getByText('Видео недоступно на YouTube')).toBeVisible();
+      await expect(
+        win.getByText('Ролик удалили, закрыли или запретили показывать на других сайтах.'),
+      ).toBeVisible();
+      await chapter('Список контрагентов').click();
+      await expect(
+        page.getByRole('status').filter({ hasText: 'перейти к этому месту нельзя' }),
+      ).toBeVisible();
       await page.goto('about:blank');
     } finally {
       await removeVideo(admin, origin, video.id);

@@ -122,7 +122,7 @@ export function KpiCardTab({ contractorId }: { contractorId: string }) {
   const data = query.data;
 
   if (query.isError && !data) return <Note tone="bad">{t('kpi.load_error')}</Note>;
-  if (!data) return null;
+  if (!data) return <div className="min-h-[200px]" aria-busy="true" data-cp-loading="" />;
 
   /** Сохранить значения: сразу в таблице, потом на сервере; ошибка — уведомление и данные с сервера. */
   const save = async (changes: readonly CellChange[]) => {

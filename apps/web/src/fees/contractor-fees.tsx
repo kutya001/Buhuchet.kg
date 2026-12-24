@@ -361,7 +361,8 @@ export function ContractorFeesTab({
   const reports = useReportActions();
   const f = query.data;
   if (query.isError && !f) return <Note tone="bad">{t('cp.card.load_error')}</Note>;
-  if (!f) return null;
+  // Заглушка: «Показать как» ждёт её, а не пустую вкладку (docs/typical-mistakes.md № 81).
+  if (!f) return <div className="min-h-[200px]" aria-busy="true" data-cp-loading="" />;
   const ct = f.current;
   // Долг на плашке — просроченный и досчитанный вместе; красный — только просроченный (прототип v202).
   const soonDue = f.months

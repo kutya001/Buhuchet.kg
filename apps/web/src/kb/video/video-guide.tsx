@@ -267,13 +267,13 @@ function GuideRow({
 }
 
 /**
- * «Субтитры» под видео — на телефоне (в панели плеера там только значок) и у YouTube, где своей панели
- * нет; на ПК переключатель — в панели плеера.
+ * «Субтитры» под видео — на телефоне (в панели плеера там только значок); на ПК переключатель — в
+ * панели плеера.
  */
-export function SubtitlesSwitch({ view, yt }: { view: GuideView; yt: boolean }) {
+export function SubtitlesSwitch({ view }: { view: GuideView }) {
   const t = useT();
   return (
-    <label className={`vid-sub${yt ? ' yt' : ''}`}>
+    <label className="vid-sub">
       <input
         type="checkbox"
         role="switch"

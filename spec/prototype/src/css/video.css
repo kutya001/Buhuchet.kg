@@ -113,6 +113,7 @@
 .vf-up{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}.vf-up .bar{flex:1;min-width:120px}.vf-up .bar i{background:var(--b-blue);width:0;transition:width .12s linear}.vf-up-t{font-size:12.5px;color:var(--muted)}
 .vf-cvr{gap:10px;flex-wrap:wrap}.vf-cvi{width:120px;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:var(--pane-alt);display:grid;place-items:center;font-size:11.5px;border:1px solid var(--border)}.vf-cvi img{width:100%;height:100%;object-fit:cover}
 .vf-ytp:empty{display:none}.vf-ytp{margin-top:8px;max-width:420px}
+.vf-ytp .vp-vl,.vf-ytp .vp-rt{display:none}
 .vf-ytb{all:unset;position:relative;display:block;width:100%;aspect-ratio:16/9;border-radius:10px;overflow:hidden;cursor:pointer;background:#111}.vf-ytb img{width:100%;height:100%;object-fit:cover}
 .vf-ytc{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.7);color:#fff;font-size:11.5px;padding:2px 8px;border-radius:6px}
 /* Лендинг: ссылка под кнопками первого экрана и блок «Видео о Buhuchet.kg» */
@@ -125,7 +126,7 @@
 @media (max-width:767px){.vid-m .vid-p{max-width:none}}
 /* Просмотр с тайм-кодами: слева видео и пояснение, справа разделы; окно уже 1100 px — разделы под видео */
 .modal.vid-mg{width:min(1360px,100%)}
-.vid-r{gap:10px;justify-content:space-between}.vid-sub{display:none;align-items:center;gap:8px;font-size:13px;cursor:pointer;min-height:32px}.vid-sub.yt{display:inline-flex}.vid-sub .ic{display:none}
+.vid-r{gap:10px;justify-content:space-between}.vid-sub{display:none;align-items:center;gap:8px;font-size:13px;cursor:pointer;min-height:32px}.vid-sub .ic{display:none}
 .vp-cc{position:relative;display:inline-flex;align-items:center;gap:6px;flex:none;cursor:pointer;color:#fff;font-size:12.5px}.vp-cc .ic{display:none;stroke:#fff}.vp-cc .sw{background:hsla(0 0% 100% / .3)}.vp-cc .sw:checked{background:var(--b-blue)}.vp-cc .sw:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .vid-ab b{display:block;font-size:13px;margin-bottom:2px}
 .vid-w.vid-g{display:grid;grid-template-columns:minmax(0,1fr) 370px;grid-template-rows:auto 1fr;gap:12px 16px}

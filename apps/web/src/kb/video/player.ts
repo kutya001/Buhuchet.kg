@@ -14,7 +14,8 @@ import { ICONS, SWITCH_CLASS, type IconName } from '@buhuchet/ui';
 /*
  * Плеер окна видео (прототип v79 modules/video.js `vidPlayer`): файл платформы — встроенный плеер
  * браузера без кнопки скачивания; YouTube — плеер www.youtube-nocookie.com через postMessage (без
- * внешнего скрипта), загружается только после открытия окна. Учёт: секунды, которые действительно
+ * внешнего скрипта), загружается только после открытия окна, его кнопки скрыты — панель у файла и у
+ * YouTube одна (прототип v219). Учёт: секунды, которые действительно
  * проигрались при видимой вкладке; перемотка вперёд пропущенное не засчитывает; каждая секунда — один
  * раз. Сохранение — каждые 15 секунд просмотра, при паузе, уходе со вкладки и закрытии окна.
  * Разметку плеер рисует сам: в ней только постоянные значки и тексты словаря через textContent.
@@ -119,7 +120,8 @@ interface Adapter {
   time(): number;
   playing(): boolean;
   rate(): number;
-  seek(t: number): void;
+  /** `drag` — ползунок ещё ведут: YouTube не загружает место, которого нет в памяти. */
+  seek(t: number, drag?: boolean): void;
   setRate(r: number): void;
   setVolume(v: number, muted: boolean): void;
   stop(): void;
@@ -160,7 +162,6 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
   const overlay = el('div', 'vp-ov');
   overlay.hidden = true;
   let big: HTMLButtonElement | null = null;
-  let bar: HTMLDivElement | null = null;
   const q = <E extends Element>(sel: string) => box.querySelector<E>(sel)!;
 
   if (kind === 'file') {
@@ -197,8 +198,8 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     }
     o.onTick?.(t);
   };
-  if (kind === 'file') {
-    bar = el('div', 'vp-bar');
+  {
+    const bar = el('div', 'vp-bar');
     const pp = el('button', 'vp-b vp-pp', icon('pl'));
     pp.type = 'button';
     pp.setAttribute('aria-label', tx.watch);
@@ -284,6 +285,21 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     }
   };
   drawMarks();
+  /** Плеер назвал длительность: подпись, шкала и черты разделов; неизвестную — запомнить. */
+  const durationIs = (seconds: number) => {
+    const d = Math.round(seconds);
+    if (!duration || Math.abs(duration - d) > 1) {
+      const unknown = !duration;
+      duration = d;
+      if (unknown) o.onDuration?.(d);
+    }
+    const label = videoTime(dur());
+    if (q('.vp-d').textContent === label && q<HTMLInputElement>('.vp-rg').max === String(dur()))
+      return;
+    q('.vp-d').textContent = label;
+    q<HTMLInputElement>('.vp-rg').max = String(dur());
+    drawMarks();
+  };
 
   // ── Адаптеры: file — <video>; yt — плеер YouTube через postMessage ──
   let ad: Adapter;
@@ -294,17 +310,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     media.src = url;
     media.oncontextmenu = (e) => e.preventDefault();
     media.onloadedmetadata = () => {
-      if (Number.isFinite(media.duration) && media.duration > 0) {
-        const d = Math.round(media.duration);
-        if (!duration || Math.abs(duration - d) > 1) {
-          const unknown = !duration;
-          duration = d;
-          if (unknown) o.onDuration?.(d);
-        }
-        q('.vp-d').textContent = videoTime(dur());
-        q<HTMLInputElement>('.vp-rg').max = String(dur());
-        drawMarks();
-      }
+      if (Number.isFinite(media.duration) && media.duration > 0) durationIs(media.duration);
     };
     media.onplay = media.onpause = () => ui();
     media.onended = () => ended();
@@ -352,6 +358,12 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
       ifr: null as HTMLIFrameElement | null,
       tries: 0,
       hs: 0 as ReturnType<typeof setInterval> | 0,
+      /** Куда перешли и когда: ответы с прежним временем после перехода пропускаются. */
+      sk: null as { t: number; at: number } | null,
+      /** Нажато до готовности плеера YouTube: место, запуск, громкость. */
+      pend: null as number | null,
+      play: false,
+      vol: [1, false] as [number, boolean],
     };
     const cmd = (func: string, args: unknown[] = []) => {
       try {
@@ -362,6 +374,27 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
       } catch {
         // Окно плеера уже закрыто.
       }
+    };
+    const setState = (n: number) => {
+      if (n === y.st) return;
+      y.st = n;
+      if (n === 1) {
+        T.ended = false;
+        o.onYt?.(true);
+      }
+      if (n === 0) ended();
+      else ui();
+    };
+    // После перехода плеер ещё присылает прежнее время: до 3 секунд такие ответы пропускаются, иначе
+    // подсветка раздела прыгает назад.
+    const setTime = (t: number) => {
+      const now = performance.now();
+      if (y.sk) {
+        if (now - y.sk.at < 3000 && Math.abs(t - y.sk.t) > 2) return;
+        y.sk = null;
+      }
+      y.t = t;
+      y.at = now;
     };
     const onMessage = (e: MessageEvent) => {
       // Только сообщения нашего плеера с youtube-nocookie.com (ревью безопасности PR #208).
@@ -381,6 +414,13 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
         for (const n of ['onStateChange', 'onError', 'onPlaybackRateChange']) {
           cmd('addEventListener', [n]);
         }
+        // Громкость, скорость и место, выбранные до готовности плеера (или до «Повторить»).
+        if (y.pend !== null) cmd('seekTo', [y.pend, true]);
+        y.pend = null;
+        if (y.vol[1] || y.vol[0] !== 1) ad.setVolume(...y.vol);
+        if (y.r !== 1) cmd('setPlaybackRate', [y.r]);
+        if (y.play) cmd('playVideo');
+        y.play = false;
       }
       const info = (msg.info && typeof msg.info === 'object' ? msg.info : {}) as Record<
         string,
@@ -389,29 +429,16 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
       const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
       if (msg.event === 'infoDelivery' || msg.event === 'initialDelivery') {
         const ct = num(info.currentTime);
-        if (ct !== null) {
-          y.t = ct;
-          y.at = performance.now();
-        }
+        if (ct !== null) setTime(ct);
         const ps = num(info.playerState);
-        if (ps !== null) y.st = ps;
+        if (ps !== null) setState(ps);
+        // Первый ответ называет скорость по умолчанию, а не выбранную до «Повторить».
         const pr = num(info.playbackRate);
-        if (pr) y.r = pr;
+        if (pr && msg.event === 'infoDelivery') y.r = pr;
         const id = num(info.duration);
-        if (id && id > 0) {
-          const dd = Math.round(id);
-          if (!duration || Math.abs(duration - dd) > 1) {
-            const unknown = !duration;
-            duration = dd;
-            if (unknown) o.onDuration?.(dd);
-          }
-        }
+        if (id && id > 0) durationIs(id);
       }
-      if (msg.event === 'onStateChange') {
-        y.st = num(msg.info) ?? y.st;
-        if (y.st === 1 && !T.started) o.onYt?.(true);
-        if (y.st === 0) ended();
-      }
+      if (msg.event === 'onStateChange') setState(num(msg.info) ?? y.st);
       if (msg.event === 'onPlaybackRateChange') {
         const r = num(msg.info);
         if (r) y.r = r;
@@ -422,21 +449,32 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
       }
     };
     window.addEventListener('message', onMessage);
+    // Нажатие на картинку уводит фокус внутрь YouTube, и пробел, ← → и Esc перестают работать: он
+    // возвращается плееру, как у файла.
+    const onBlur = () =>
+      setTimeout(() => {
+        if (y.ifr && document.activeElement === y.ifr) box.focus({ preventScroll: true });
+      });
+    window.addEventListener('blur', onBlur);
     const load = (t0: number, autoplay = true) => {
       const h = q<HTMLDivElement>('.vp-yt');
       h.textContent = '';
       y.ok = false;
       y.st = -1;
+      y.sk = null;
+      y.pend = null;
+      y.play = false;
       y.t = t0 || 0;
       y.at = performance.now();
       const f = document.createElement('iframe');
       const origin = /^https?:/.test(location.origin)
         ? `&origin=${encodeURIComponent(location.origin)}`
         : '';
-      f.src = `${YT}/embed/${encodeURIComponent(ytId)}?enablejsapi=1&autoplay=${autoplay ? 1 : 0}&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3${t0 > 1 ? `&start=${Math.floor(t0)}` : ''}${origin}`;
+      f.src = `${YT}/embed/${encodeURIComponent(ytId)}?enablejsapi=1&autoplay=${autoplay ? 1 : 0}&controls=0&disablekb=1&fs=0&rel=0&playsinline=1&iv_load_policy=3${t0 > 1 ? `&start=${Math.floor(t0)}` : ''}${origin}`;
       f.title = v.title;
-      f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
-      f.allowFullscreen = true;
+      f.allow = 'autoplay; encrypted-media; picture-in-picture';
+      // Кнопок внутри нет: с клавиатуры видео управляет наша панель.
+      f.tabIndex = -1;
       f.referrerPolicy = 'strict-origin-when-cross-origin';
       h.append(f);
       y.ifr = f;
@@ -470,6 +508,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     ytCleanup = () => {
       if (y.hs) clearInterval(y.hs);
       window.removeEventListener('message', onMessage);
+      window.removeEventListener('blur', onBlur);
       if (y.ifr) {
         y.ifr.src = 'about:blank';
         y.ifr.remove();
@@ -477,19 +516,31 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
       y.ifr = null;
     };
     ad = {
-      play: () => cmd('playVideo'),
+      play: () => {
+        if (y.ok) cmd('playVideo');
+        else y.play = true;
+      },
       pause: () => cmd('pauseVideo'),
       time: () => (y.st === 1 ? y.t + ((performance.now() - y.at) / 1000) * y.r : y.t),
       playing: () => y.st === 1,
       rate: () => y.r,
-      seek: (x) => {
-        cmd('seekTo', [x, true]);
+      seek: (x, drag) => {
+        if (y.ok) cmd('seekTo', [x, !drag]);
+        else y.pend = x;
         // Ответ YouTube приходит позже: до него время — то, куда перешли.
         y.t = x;
         y.at = performance.now();
+        y.sk = { t: x, at: y.at };
       },
-      setRate: (r) => cmd('setPlaybackRate', [r]),
-      setVolume: () => {},
+      setRate: (r) => {
+        y.r = r;
+        cmd('setPlaybackRate', [r]);
+      },
+      setVolume: (x, m) => {
+        y.vol = [x, m];
+        cmd('setVolume', [Math.round(x * 100)]);
+        cmd(m ? 'mute' : 'unMute');
+      },
       stop: () => ytCleanup(),
       reload: (at, autoplay) => load(at, autoplay),
     };
@@ -577,7 +628,6 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
   document.addEventListener('visibilitychange', onVisibility);
 
   function ui() {
-    if (kind === 'yt') return;
     const t = ad.time();
     const d = dur() || 1;
     const pl = ad.playing();
@@ -678,7 +728,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     go(0);
   } else if (kind === 'yt') {
     // ОТКЛОНЕНИЕ: docs/deviations.md#О-57 — у прототипа плеер YouTube при `auto:false` не загружается.
-    // У YouTube своей кнопки ▶ нет: плеер загружается без запуска и показывает обложку YouTube.
+    // Плеер загружается без запуска и показывает обложку YouTube вместо чёрной рамки.
     ad.reload(0, false);
   } else {
     ui();
@@ -686,7 +736,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
 
   // ── Управление: «▶» / «❚❚», шкала времени, громкость, скорость, «На весь экран» ──
   let onFs = () => {};
-  if (kind === 'file' && big && bar) {
+  {
     const toggle = () => {
       if (T.fail || !overlay.hidden) return;
       if (ad.playing()) {
@@ -701,13 +751,14 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
       ui();
     };
     q<HTMLButtonElement>('.vp-pp').onclick = toggle;
-    big.onclick = () => {
-      if (!overlay.hidden) return;
-      T.ended = false;
-      T.lt = ad.time() >= dur() - 0.05 ? 0 : ad.time();
-      ad.play();
-      ui();
-    };
+    if (big)
+      big.onclick = () => {
+        if (!overlay.hidden) return;
+        T.ended = false;
+        T.lt = ad.time() >= dur() - 0.05 ? 0 : ad.time();
+        ad.play();
+        ui();
+      };
     stage.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('.vp-ov,.vp-big')) return;
       toggle();
@@ -718,7 +769,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
       track();
       piece();
       const x = Number(rg.value);
-      ad.seek(x);
+      ad.seek(x, true);
       T.ps = ad.playing() ? x : null;
       T.pt = x;
       q('.vp-c').textContent = videoTime(x);
@@ -726,6 +777,8 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     };
     rg.onchange = () => {
       T.drag = false;
+      // Пока ползунок вели, YouTube показывал только загруженное: теперь — само место.
+      if (kind === 'yt') ad.seek(Number(rg.value));
       ui();
     };
     let vol = 1;
@@ -762,7 +815,10 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
         if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
         box.classList.remove('vp-fake');
       } else if (box.requestFullscreen) {
-        box.requestFullscreen().catch(() => box.classList.add('vp-fake'));
+        box.requestFullscreen().catch(() => {
+          box.classList.add('vp-fake');
+          fsUi();
+        });
       } else {
         box.classList.add('vp-fake');
       }
@@ -804,7 +860,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     },
     // Клавиши на ПК: пробел — пауза, ← → — на 5 секунд назад и вперёд.
     key(e) {
-      if (kind === 'yt' || T.fail || !overlay.hidden) return false;
+      if (T.fail || !overlay.hidden) return false;
       if (e.key === ' ' || e.code === 'Space') {
         q<HTMLButtonElement>('.vp-pp').click();
         return true;
