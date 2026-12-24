@@ -104,17 +104,21 @@ export const isStandVideoKey = (id: string, key: string | null): boolean =>
   key?.startsWith(platformFileKey('videos', `${id}-`)) ?? false;
 
 /**
- * Скачивание с повтором: обрыв сети, 429 или 5xx у GitHub — ещё попытки после пауз. Нужен рабочему
- * сайту: упавший запуск заказчик одобрял бы заново.
+ * Скачивание с повтором: обрыв сети (и посреди файла — тело читается здесь же), 429 или 5xx у GitHub —
+ * ещё попытки после пауз. Нужен рабочему сайту: упавший запуск заказчик одобрял бы заново.
  */
 export function withRetry(get: Fetch, pausesMs: readonly number[] = [2_000, 10_000]): Fetch {
+  const whole: Fetch = async (url) => {
+    const res = await get(url);
+    return new Response(await res.arrayBuffer(), { status: res.status });
+  };
   return async (url) => {
     for (const pause of pausesMs) {
-      const res = await get(url).catch(() => null);
+      const res = await whole(url).catch(() => null);
       if (res && res.status !== 429 && res.status < 500) return res;
       await new Promise((resolve) => setTimeout(resolve, pause));
     }
-    return get(url);
+    return whole(url);
   };
 }
 

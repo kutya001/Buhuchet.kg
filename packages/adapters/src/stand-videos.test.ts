@@ -103,6 +103,11 @@ describe('готовые ролики тестового стенда (docs/devi
     await expect(
       readStandVideos(URL_, branch({ 'manifest.json': JSON.stringify(bad) }).get),
     ).rejects.toThrow();
+    // Пределы столбцов `videos` — уже в списке, до первого файла.
+    for (const patch of [{ ord: 100_001 }, { landingOrd: 100_001 }, { duration: 43_201 }]) {
+      const over = JSON.stringify({ ready: true, items: [{ ...item, ...patch }] });
+      await expect(readStandVideos(URL_, branch({ 'manifest.json': over }).get)).rejects.toThrow();
+    }
   });
 
   it('файлы переносятся один раз, повтор ничего не скачивает', async () => {
@@ -147,22 +152,30 @@ describe('готовые ролики тестового стенда (docs/devi
   });
 
   it('скачивание: обрыв сети и 5xx — ещё попытки, 404 — сразу ответ', async () => {
-    const answers = (list: (number | 'обрыв')[]) => {
+    /** Заголовки пришли, а файл оборвался. */
+    const torn = () =>
+      new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) }));
+    const answers = (list: readonly (number | 'обрыв' | 'обрыв файла')[]) => {
       const asked: string[] = [];
       const get = withRetry(
         async (url) => {
           const next = list[asked.length]!;
           asked.push(url);
           if (next === 'обрыв') throw new TypeError('fetch failed');
-          return new Response('', { status: next });
+          return next === 'обрыв файла' ? torn() : new Response('тело', { status: next });
         },
         [0, 0],
       );
       return { get, asked };
     };
-    const flaky = answers(['обрыв', 503, 200]);
-    expect((await flaky.get(URL_)).status).toBe(200);
-    expect(flaky.asked).toHaveLength(3);
+    for (const list of [
+      ['обрыв', 503, 200],
+      ['обрыв файла', 429, 200],
+    ] as const) {
+      const flaky = answers(list);
+      expect(await (await flaky.get(URL_)).text()).toBe('тело');
+      expect(flaky.asked).toHaveLength(3);
+    }
     const missing = answers([404]);
     expect((await missing.get(URL_)).status).toBe(404);
     await expect(answers(['обрыв', 'обрыв', 'обрыв']).get(URL_)).rejects.toThrow('fetch failed');
