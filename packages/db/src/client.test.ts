@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from './client';
-import { databaseAvailable } from './testing';
+import { createTestDatabase, databaseAvailable, type TestDatabase } from './testing';
 
 describe('createDb: проверка сертификата сервера', () => {
   const url = 'postgres://u:p@db.example.org:6543/postgres?sslmode=require';
@@ -77,11 +77,16 @@ async function countingProxy(target: URL) {
 describe.skipIf(!databaseAvailable())(
   'createDb: на соединении не больше одного запроса без ответа (пул Supabase, п. О-109)',
   () => {
+    let base: TestDatabase;
     let proxy: Awaited<ReturnType<typeof countingProxy>>;
     beforeAll(async () => {
-      proxy = await countingProxy(new URL(process.env.DATABASE_URL!));
+      base = await createTestDatabase();
+      proxy = await countingProxy(new URL(base.appUrl));
     });
-    afterAll(() => proxy.close());
+    afterAll(async () => {
+      proxy?.close();
+      await base?.drop();
+    });
 
     it('запросов вне транзакции больше, чем соединений, — следующий уходит после ответа на прежний', async () => {
       const handle = createDb(proxy.url, { max: 2 });
