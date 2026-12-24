@@ -1,3 +1,4 @@
+import { scheduleDues } from '../money/tax';
 import { describe, expect, it } from 'vitest';
 import { formatText } from '../l10n/texts';
 import { REPORTS_TEXTS } from '../l10n/reports-texts';
@@ -259,6 +260,42 @@ describe('периоды и сроки отчётов — как в протот
     });
     expect(reportDue(utli, ev('2026-11-05'), calendar).payDue).toBe('2026-11-20');
     expect(reportDue(utli, ev('2026-11-18'), calendar).payDue).toBe('2026-12-03');
+  });
+
+  it('сборы за лицензию на недра (прототип v218): расчёт за текущий год — до 1 марта этого года, за недобычу — до 1 марта следующего; у первого — четыре платежа', () => {
+    const lic = effectiveRule(type('lic'), null, null);
+    expect(reportDue(lic, { period: 'Y', start: '2027-01-01' }, calendar)).toMatchObject({
+      base: '2027-03-01',
+      due: '2027-03-01',
+    });
+    // 20.04, 20.07, 20.10 и 31.12.2027 — рабочие дни.
+    expect(scheduleDues(type('lic').paySchedule, 2027, '2027-03-01', calendar)).toEqual([
+      '2027-04-20',
+      '2027-07-20',
+      '2027-10-20',
+      '2027-12-31',
+    ]);
+    const licd = effectiveRule(type('licd'), null, null);
+    expect(reportDue(licd, { period: 'Y', start: '2026-01-01' }, calendar)).toEqual({
+      base: '2027-03-01',
+      due: '2027-03-01',
+      payDue: '2027-03-01',
+    });
+    // Роялти среднего бизнеса: отчёт за квартал — без срока оплаты, уплата — каждый месяц.
+    expect(
+      reportDue(
+        effectiveRule(type('roys'), null, null),
+        { period: 'Q', start: '2027-01-01' },
+        calendar,
+      ),
+    ).toMatchObject({ base: '2027-04-20', payDue: null });
+    expect(
+      reportDue(
+        effectiveRule(type('roym'), null, null),
+        { period: 'M', start: '2027-01-01' },
+        calendar,
+      ),
+    ).toMatchObject({ base: '2027-02-20', payDue: '2027-02-22' });
   });
 
   it('п. 5 приёмки: срок на нерабочем дне переносится на ближайший рабочий, на рабочей субботе — нет', () => {

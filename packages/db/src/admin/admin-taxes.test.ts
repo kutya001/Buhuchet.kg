@@ -48,7 +48,7 @@ describe.skipIf(!databaseAvailable())(
 
     it('налоги и платежи: по коду, «Что это» из справки, виды отчётов кратко, «Сверить»', async () => {
       const page = await asAdmin((tx) => listAdminTaxPage(tx, 'taxes', query(), t, TODAY));
-      expect(page.total).toBe(30);
+      expect(page.total).toBe(32);
       expect(page.rows[0]!.id).toBe('НАЛ-01');
       const first = page.rows[0]!.values;
       expect(first.name).toBe('Подоходный налог, налоговый агент');
@@ -66,7 +66,7 @@ describe.skipIf(!databaseAvailable())(
         listAdminTaxPage(tx, 'taxes', query({ search: { q: 'НДС', keys: [] } }), t, TODAY),
       );
       expect(found.total).toBeGreaterThan(0);
-      expect(found.total).toBeLessThan(30);
+      expect(found.total).toBeLessThan(32);
 
       const grouped = await asAdmin((tx) =>
         listAdminTaxPage(tx, 'taxes', query({ group: ['group'] }), t, TODAY),

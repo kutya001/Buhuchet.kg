@@ -10,7 +10,7 @@ export { demoSiteSnapshot } from './demo-site';
 import { seedAvgWages, type AvgWagesReport } from './avg-wages';
 import { seedSiteTemplates } from './site-templates';
 import { seedUiTexts } from './l10n';
-import { copyRoyToRoyq, hasRoyq, seedLawLinks, type LawLinksReport } from './law-links';
+import { copyRoyTo, missingRoyCompanions, seedLawLinks, type LawLinksReport } from './law-links';
 import { seedNews } from './news';
 import { seedRemoveRetired } from './retired';
 import { seedGked, seedPlatformReference, type SeedReport } from './platform';
@@ -107,11 +107,12 @@ export async function seedAll(
       `refDB.json@${commit}`,
       options,
     );
-    // Квартальное роялти (П5 плана 01.12.2026): подключается в прогоне, который заводит вид `royq`.
-    const royqBefore = await hasRoyq(t);
+    // Виды недропользователей (П5 плана 01.12.2026; прототип v218): подключаются вместе с роялти в прогоне,
+    // который их завёл.
+    const royBefore = await missingRoyCompanions(t);
     const platformDicts = await seedPlatformDicts(t, refDB, options);
     const lawLinks = await seedLawLinks(t, refDB, options);
-    const royq = !royqBefore && (await hasRoyq(t)) ? await copyRoyToRoyq(t) : 0;
+    const royq = await copyRoyTo(t, royBefore);
     const avgWages = await seedAvgWages(t, refDB, options);
     const siteTemplatesReport = await seedSiteTemplates(t, refDB, options);
     const gked = await seedGked(t, await readSpecJson('data/gkedDB.json'), options);

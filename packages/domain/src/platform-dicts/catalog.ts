@@ -38,7 +38,7 @@ export type PayerKind = (typeof PAYER_KINDS)[number];
 export const PICK_GROUPS = ['regime', 'status', 'basis', 'all', 'optional', 'disabled'] as const;
 export type PickGroup = (typeof PICK_GROUPS)[number];
 
-/** Размер бизнеса (ст. 4 НК КР): малый, средний, крупный. */
+/** Размер бизнеса (ст. 174 НК КР): малый, средний, крупный. */
 export const BIZ_SIZES = ['small', 'medium', 'large'] as const;
 export type BizSize = (typeof BIZ_SIZES)[number];
 

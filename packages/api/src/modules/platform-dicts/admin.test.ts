@@ -625,7 +625,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Справочник
   it('«Налоги и ставки»: три таблицы только для просмотра, значения фильтра, Excel и пояснения', async () => {
     const T = '/api/admin/tax-ref';
     const taxes = AdminTaxRowList.parse(await (await get(`${T}/taxes?size=all`)).json());
-    expect(taxes.total).toBe(30);
+    expect(taxes.total).toBe(32);
     expect(taxes.items[0]).toMatchObject({
       id: 'НАЛ-01',
       values: { code: 'НАЛ-01', verify: 'yes', verify_text: 'Сверить' },

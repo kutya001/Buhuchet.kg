@@ -1049,7 +1049,7 @@ export const PLATFORM_DICTS_TEXTS = {
   'pdicts.tax.box.taxes': { ru: 'Налоги и обязательные платежи', section: S },
   'pdicts.tax.box.en_rates': { ru: 'Ставки единого налога (ст. 423)', section: S },
   'pdicts.tax.box.property_rates': { ru: 'Ставки налога на имущество (ст. 379)', section: S },
-  'pdicts.tax.box.biz': { ru: 'Размер бизнеса (ст. 4)', section: S },
+  'pdicts.tax.box.biz': { ru: 'Размер бизнеса (ст. 174)', section: S },
   'pdicts.tax.biz_line': { ru: '{rule}; {note}', section: S },
   'pdicts.tax.col.code': { ru: 'Код', section: S },
   'pdicts.tax.col.name': { ru: 'Налог или платёж', section: S },

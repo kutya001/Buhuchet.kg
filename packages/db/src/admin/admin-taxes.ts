@@ -269,7 +269,7 @@ export async function exportAdminTaxes(
 /* ───────────── Пояснения вкладки ───────────── */
 
 export interface AdminTaxInfo {
-  /** «Размер бизнеса (ст. 4)»: название, правило и примечание. */
+  /** «Размер бизнеса (ст. 174)»: название, правило и примечание. */
   bizSize: { code: string; name: string; rule: string; note: string }[];
   /** Пояснения над ставками единого налога (кто не может применять, размер бизнеса). */
   enRates: string[];

@@ -42,7 +42,9 @@ export type ReportPickRequest = z.input<typeof ReportPickRequest>;
 
 /** Контрагент для подбора — поля `PickSubject` из @buhuchet/domain, кроме подключённых видов. */
 export const ReportPickSubject = z.object({
-  form: z.object({ code: z.string(), declarationFor: z.enum(['org', 'ip']) }).nullable(),
+  form: z
+    .object({ code: z.string(), name: z.string(), declarationFor: z.enum(['org', 'ip']) })
+    .nullable(),
   regimes: z.array(z.object({ code: z.string(), name: z.string() })),
   benefits: z.array(z.string()),
   bases: z.array(z.string()),

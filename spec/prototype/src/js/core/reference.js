@@ -107,8 +107,8 @@ const regsOf=cp=>[cp.regime,cp.regime2].filter(Boolean);
 const END_IDS=['endo','endi'],EN_ZERO=['0 %','0,1 %','0,5 %'];
 const formEnd=cp=>{const f=DICT.forms.items.find(x=>x.name===cp.form);return f&&f.end||(cp.form==='ИП'?'ip':'org')};
 function compatible(t,cp){
-  if(t.who==='org'&&cp.form&&formEnd(cp)==='ip')return 'Для ИП назначается «ЕНД для ИП»';
-  if(t.who==='ip'&&cp.form&&formEnd(cp)!=='ip')return 'Для организаций назначается «ЕНД для организаций»';
+  if(t.who==='org'&&cp.form&&formEnd(cp)==='ip')return END_IDS.includes(t.id)?'Для ИП назначается «ЕНД для ИП»':`Сдают только организации, у контрагента форма собственности «${cp.form}»`;
+  if(t.who==='ip'&&cp.form&&formEnd(cp)!=='ip')return END_IDS.includes(t.id)?'Для организаций назначается «ЕНД для организаций»':`Сдают только ИП, у контрагента форма собственности «${cp.form}»`;
   const rs=regsOf(cp);
   if(t.kind==='regime'&&rs.length&&!t.regimes.some(r=>rs.includes(r)))return `Не подходит к режиму «${rs.join(' + ')}»`;
   if(END_IDS.includes(t.id)){const nr=rs.find(r=>['Патент','Зона торговли','Налог на транзакцию'].includes(r));if(nr)return `ЕНД не сдают плательщики режима «${nr}» (ст. 106)`;
@@ -121,8 +121,8 @@ function compatible(t,cp){
 // Причины те же, что у compatible(); форма собственности вида (pkWho в «Подборе отчётов») — тоже
 function compatHelp(t,cp){const why=compatible(t,cp),rs=regsOf(cp);
   if(!why){if(typeof pkWho==='function'&&cp.form&&!pkWho(t,cp))return {why:`Вид «${t.short}» сдают: ${whoText(t.who)}. У контрагента форма собственности «${cp.form}», поэтому назначить его нельзя.`,todo:'если форма собственности указана неверно, исправьте её в карточке — «Изменить» → «Форма собственности».'};return null}
-  if(t.who==='org'&&cp.form&&formEnd(cp)==='ip')return {why:'Этот вид — для организаций, а контрагент — ИП.',todo:'назначьте «ЕНД для ИП».'};
-  if(t.who==='ip'&&cp.form&&formEnd(cp)!=='ip')return {why:'Этот вид — для ИП, а контрагент — организация.',todo:'назначьте «ЕНД для организаций».'};
+  if(t.who==='org'&&cp.form&&formEnd(cp)==='ip')return {why:'Этот вид — для организаций, а контрагент — ИП.',todo:END_IDS.includes(t.id)?'назначьте «ЕНД для ИП».':'ничего — этот отчёт контрагенту не нужен. Если форма собственности указана неверно, исправьте её в карточке — «Изменить» → «Форма собственности».'};
+  if(t.who==='ip'&&cp.form&&formEnd(cp)!=='ip')return {why:'Этот вид — для ИП, а контрагент — организация.',todo:END_IDS.includes(t.id)?'назначьте «ЕНД для организаций».':'ничего — этот отчёт контрагенту не нужен. Если форма собственности указана неверно, исправьте её в карточке — «Изменить» → «Форма собственности».'};
   if(t.kind==='regime'&&rs.length&&!t.regimes.some(r=>rs.includes(r)))return {why:`Вид «${t.short}» сдают на режиме: ${t.regimes.join(', ')}. У контрагента режим «${rs.join(' + ')}», поэтому назначить его нельзя.`,todo:'если контрагент перешёл на другой режим или ведёт второй, укажите это в карточке — «Изменить» → «Налоговый режим» или «Дополнительный режим»; после сохранения вид станет доступен.'};
   return {why:why+'.',todo:'ничего — этот отчёт контрагенту не нужен; он станет доступен, если режим или ставка изменятся.'}}
 const compatTxt=h=>h?`${h.why} Что сделать: ${h.todo}`:'';

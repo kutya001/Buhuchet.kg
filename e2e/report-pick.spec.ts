@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { uniqueInn } from './admin';
 import { stillElement } from './helpers';
 import { orgWithTypes } from './orgs';
-import { assign, reportsOf } from './reports';
+import { assign, editContractor, newContractor, reportsOf } from './reports';
 
 // «Подбор отчётов» и «Льготы и особые статусы» (задача 2.07, #63). Формы контрагента (задача 2.09) и
 // вкладки карточки (задача 2.11) ещё нет, поэтому окна проверяются на странице образцов /samples:
@@ -73,6 +73,14 @@ const box = (scope: Locator, code: string) => row(scope, code).getByRole('checkb
 async function describe(dialog: Locator, code: string) {
   await row(dialog, code).click({ position: { x: 150, y: 12 } });
   return dialog.locator(`[data-pick-side], [data-pick-row="${code}"] + div`);
+}
+
+/** Вкладка «Все»: раскрыть свёрнутые группы — виды одного органа, где одни формы Нацстаткома. */
+async function openStat(dialog: Locator) {
+  const folded = dialog.locator('[data-pick-group^="o:"] button[aria-expanded]');
+  await expect(folded).toHaveCount(1);
+  if ((await folded.getAttribute('aria-expanded')) === 'false') await folded.click();
+  await expect(folded).toHaveAttribute('aria-expanded', 'true');
 }
 
 test.describe('Этап 2: подбор отчётов и налогов', () => {
@@ -336,5 +344,135 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
     await expect(row(tab, 'utlq')).not.toContainText('Назначен');
 
     expect((await reportsOf(page.request, cp.inn)).map((r) => r.periodStart)).toEqual([prev]);
+  });
+
+  test('(доработки 24.12.2026, налоги П1–П3) ИП: ЛЬГ-15 есть в льготах, ЛЬГ-11 оставляет налог на имущество; сельхозформы — «Сдают только организации», 1-Э-коммерция и 1-КИНО подходят; у организации подходят все семь; индексы и «3-торг» — новые', async ({
+    page,
+    baseURL,
+  }) => {
+    test.slow(); // окно льгот, два открытия подбора и шесть поисков
+    const farm = ['sh4', 'sh7', 'sh29', 'sh10', 'cen2'];
+    const both = ['ecom', 'kino1'];
+    await draft(page, baseURL, { form: 'ФС-02', regime: 'РЕЖ-01', gked: '01.11.1' });
+    await pickBenefits(
+      page,
+      [
+        'Преференциальный приграничный населённый пункт',
+        'Общество инвалидов или работодатель с долей инвалидов от 50 %',
+      ],
+      'Все',
+    );
+    const dialog = await openPick(page);
+    await dialog.getByRole('button', { name: 'Есть имущество (здания, сооружения)' }).click();
+    await expect(box(dialog, 'imn')).toBeChecked();
+    await pickTab(dialog, 'Все');
+    // Налог на прибыль льготы снимают, как раньше.
+    await expect(box(dialog, 'npa')).not.toBeChecked();
+    const find = (text: string) => dialog.getByRole('searchbox').fill(text);
+    await find('СХ');
+    await expect(box(dialog, 'sh4')).toBeDisabled();
+    const desc = await describe(dialog, 'sh4');
+    await expect(desc.locator('[data-compat-help]')).toContainText(
+      'Этот вид — для организаций, а контрагент — ИП.',
+    );
+    await expect(desc.locator('[data-compat-help]')).not.toContainText('ЕНД');
+    await find('');
+    await openStat(dialog);
+    for (const code of farm) await expect(box(dialog, code)).toBeDisabled();
+    for (const code of both) await expect(box(dialog, code)).toBeEnabled();
+
+    // Новые индексы и название: прежних в каталоге нет.
+    await find('6082286');
+    await expect(row(dialog, 'inv2m')).toBeVisible();
+    await find('6122840');
+    await expect(row(dialog, 'fk1')).toBeVisible();
+    await find('3-торг');
+    await expect(row(dialog, 'trgz')).toBeVisible();
+    for (const old of ['6081034', '6042071', 'З-торг']) {
+      await find(old);
+      await expect(dialog.locator('[data-pick-row]')).toHaveCount(0);
+    }
+    await page.keyboard.press('Escape');
+
+    await page.goto('/samples');
+    await fill(page, { form: 'ФС-01', regime: 'РЕЖ-01', gked: '01.11.1' });
+    const org = await openPick(page);
+    await pickTab(org, 'Все');
+    await openStat(org);
+    for (const code of [...farm, ...both]) await expect(box(org, code)).toBeEnabled();
+  });
+
+  test('(доработки 24.12.2026, налоги П2) 7-СХ назначена раньше, контрагент — ИП: назначение и отчёты на месте, в «Подборе отчётов» видно, почему вид не подходит', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await orgWithTypes(page.request, origin);
+    const cp = await newContractor(page.request, origin, { tariff: false });
+    await assign(page.request, origin, {
+      contractorId: cp.id,
+      reportTypeCode: 'sh7',
+      fromMonth: '2026-01-01',
+    });
+    const before = await reportsOf(page.request, cp.inn);
+    expect(before.length).toBeGreaterThan(0);
+    // Вид раньше подходил и ИП: такое же назначение получается сменой формы собственности.
+    await editContractor(page.request, origin, cp, { formCode: 'ФС-02' });
+
+    await page.goto(`/samples?cp=${cp.id}`);
+    const tab = page.locator('[data-pick-tab]');
+    await pickTab(tab, 'Все');
+    await openStat(tab);
+    await expect(row(tab, 'sh7')).toContainText('Назначен');
+    const desc = await describe(tab, 'sh7');
+    await expect(desc.locator('[data-compat-help]')).toContainText(
+      'Этот вид — для организаций, а контрагент — ИП.',
+    );
+    // Отчёты те же, сроки прежние; в строке списка сменилась только форма собственности.
+    const key = (r: (typeof before)[number]) => ({
+      id: r.id,
+      start: r.periodStart,
+      due: r.dueDate,
+    });
+    expect((await reportsOf(page.request, cp.inn)).map(key)).toEqual(before.map(key));
+  });
+
+  test('(доработки 24.12.2026, недропользователи П1–П4) основание «Недропользование»: роялти своего размера бизнеса и «Инфраструктура» отмечены, сборы за лицензию и бонус — «По выбору»; с ЛЬГ-23 — налог на доходы горнодобывающих и роялти того же размера', async ({
+    page,
+    baseURL,
+  }) => {
+    test.slow(); // три размера бизнеса и окно льгот — пять открытий окна подбора
+    const royalty = ['royq', 'roys', 'roym', 'roy'];
+    const sizes = [
+      ['small', ['royq']],
+      ['medium', ['roys', 'roym']],
+      ['large', ['roy']],
+    ] as const;
+    await orgWithTypes(page.request, new URL(baseURL!).origin);
+    for (const [biz, own] of sizes) {
+      await page.goto('/samples');
+      await fill(page, { form: 'ФС-01', regime: 'РЕЖ-01', gked: '07.29.0', biz });
+      const dialog = await openPick(page);
+      await dialog.getByRole('button', { name: 'Недропользование', exact: true }).click();
+      for (const code of [...own, 'infr']) await expect(box(dialog, code)).toBeChecked();
+      for (const code of royalty.filter((c) => !(own as readonly string[]).includes(c))) {
+        await expect(row(dialog, code)).toHaveCount(0);
+      }
+      for (const code of ['lic', 'licd', 'bon']) {
+        await expect(box(group(dialog, 'choice'), code)).not.toBeChecked();
+      }
+    }
+
+    await page.goto('/samples');
+    await fill(page, { form: 'ФС-01', regime: 'РЕЖ-01', gked: '07.29.0', biz: 'medium' });
+    await pickBenefits(
+      page,
+      ['Добыча золота, серебра, меди, сурьмы, ртути, вольфрама, олова'],
+      'Все',
+    );
+    const dialog = await openPick(page);
+    const status = group(dialog, 'status');
+    for (const code of ['gdn', 'roys', 'roym']) await expect(box(status, code)).toBeChecked();
+    for (const code of ['roy', 'royq']) await expect(row(dialog, code)).toHaveCount(0);
   });
 });

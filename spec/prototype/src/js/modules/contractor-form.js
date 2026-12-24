@@ -75,7 +75,7 @@ function addCpDlg(kind,pre){
     const s2=`<div class="form">
     ${fld('Режим налогообложения',sel('nc-reg',[['','— не указан —'],...DICT.regimes.items.filter(x=>x.active).map(x=>[x.name,REGIME_FULL[x.name]||x.name])],st.regime),{id:'nc-reg',hint:st.regime?'':'Не обязательно. Без режима обязательные отчёты не подбираются: проверьте назначение вручную.'})}
     ${st.regime?fld(`Дополнительный режим ${tipI('Если контрагент совмещает режимы по разным видам деятельности, например ОНР и майнинг')}`,sel('nc-reg2',reg2Opts(st.regime,st.regime2),st.regime2),{id:'nc-reg2'}):'<div></div>'}
-    ${fld('Размер бизнеса',sizeSeg('nc-size',st.size),{id:'nc-size',full:true,hint:esc((BIZSZ.find(b=>b.code===st.size)||{}).rule||'')+': от него зависит, ежемесячно или ежеквартально сдаются единый налог и налог с продаж'})}
+    ${fld('Размер бизнеса',sizeSeg('nc-size',st.size),{id:'nc-size',full:true,hint:esc((BIZSZ.find(b=>b.code===st.size)||{}).rule||'')+': от него зависит, ежемесячно или ежеквартально сдаются единый налог и налог с продаж, а у недропользователей — вид роялти'})}
     ${fld('Льготы и особые статусы',`<div class="cf-ben">${benLine(fake)}</div><button type="button" class="btn sm" id="nc-benb" style="align-self:flex-start">${ic('star','sm')}Выбрать льготы и статусы</button>`,{full:true,id:'nc-ben'})}
     ${reg?fld('Основания для сквозных отчётов',basesChips('nc-bases',st.bases),{full:true,id:'nc-bases',hint:'Что есть у контрагента: по каждому основанию подбираются свои отчёты (например, сотрудники — Соцфонд)'}):''}
     ${reg?sfFields('nc',fake,st):''}

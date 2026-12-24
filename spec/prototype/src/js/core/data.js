@@ -749,6 +749,34 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     const e=((R.kbUi||{}).els||[]).find(x=>x.id==='dm-st'),en=((r.kbUi||{}).els||[]).find(x=>x.id==='dm-st');if(e&&en)e.x=en.x;
     const v=(R.news||[]).find(x=>x.id==='v217'),vn=(r.news||[]).find(x=>x.id==='v217');if(v&&vn&&v.status==='Черновик')Object.assign(v,structuredClone(vn));
     const N=R.news,d=(r.news||[]).find(x=>x.id==='v218');if(d&&Array.isArray(N)&&!N.some(x=>x.id==='v218')){const i=N.findIndex(x=>x.id==='v217');N.splice(i>=0?i+1:N.length,0,structuredClone(d))}}
+  // Версия 218, 24.12.2026: налоги — правки по закону к 2027 году (патч налогового консультанта tz/data/taxes-patch-2027-01.json): кто сдаёт, льготы, индексы форм, пояснения.
+  // Запись обновляем, только если её отметка изменения прежняя: правленное в Админке не трогаем
+  if(!db.meta.tax2701){db.meta.tax2701=1;const R=db.ref,dict=(o,k)=>((o&&o.dictionaries&&o.dictionaries[k])||{}).items;
+    const upd=(a,b,key,m)=>{if(!Array.isArray(a)||!Array.isArray(b))return;Object.entries(m).forEach(([ua,ids])=>ids.forEach(id=>{const n=b.find(x=>x[key]===id),i=a.findIndex(x=>x[key]===id);if(n&&i>=0&&(a[i]._ua||'')===ua)a[i]=structuredClone(n)}))};
+    upd(R.reportTypes,r.reportTypes,'id',{'2026-11-30 22:55':['roy','royq','t1m','os11','pipm','inv2m','inv2y','trgz','ecom','ga67','gr01','ban1','k85','kino1','fk1','sh4','sh7','sh29','sh10','cen2'],'2026-10-25 10:31':['bon','sez','imn','endi','tbo','fin','pkid']});
+    upd(R.taxes,r.taxes,'code',{'2026-10-18 09:54':['НАЛ-01','НАЛ-02','НАЛ-03','НАЛ-05','НАЛ-06','НАЛ-11','НАЛ-19','НАЛ-20','ПЛТ-05','ПЛТ-06'],'2026-12-22 15:58':['НАЛ-07'],'2026-11-30 22:55':['НАЛ-12'],'2026-11-09 19:26':['ПЛТ-01'],'2026-10-23 12:00':['ПЛТ-04']});
+    upd(dict(R,'regimes'),dict(r,'regimes'),'code',{'2026-10-23 15:50':['РЕЖ-02'],'2026-10-18 09:54':['РЕЖ-09','РЕЖ-11']});
+    upd(dict(R,'benefits'),dict(r,'benefits'),'code',{'2026-10-18 09:54':['ЛЬГ-03','ЛЬГ-08','ЛЬГ-09','ЛЬГ-11','ЛЬГ-15','ЛЬГ-17','ЛЬГ-22']});
+    // У ЛЬГ-22 новое название, а у контрагентов льгота хранится по названию — заменяем и там
+    const b22=(dict(R,'benefits')||[]).find(b=>b.code==='ЛЬГ-22'),o22='Производитель энергии из возобновляемых источников';if(b22&&b22.name!==o22)(db.contractors||[]).forEach(c=>{if(Array.isArray(c.ben))c.ben=c.ben.map(n=>n===o22?b22.name:n);if(c.benDates&&c.benDates[o22]){c.benDates[b22.name]=c.benDates[o22];delete c.benDates[o22]}});
+    upd(R.avgWages,r.avgWages,'id',{'2026-12-04 20:50':['smz-jalalabad-city-dzhalalabad-2027']});
+    const l=(R.notes||{}).enRates;if(Array.isArray(l))l.forEach((x,i)=>{if(typeof x==='string')l[i]=x.replace('Размер бизнеса (ст. 4 НК)','Размер бизнеса (ст. 174 п. 50, 52, 54 НК)')})}
+  // Дополнение версии 218, 24.12.2026 (ТЗ ed390): платежи недропользователей — новые виды roys, roym, infr, lic, licd, налоги ПЛТ-11 и ПЛТ-12, два акта; отметка своя: копии с первой 218 уже прошли tax2701.
+  // Имеющуюся запись обновляем, только если её отметка изменения прежняя
+  if(!db.meta.subsoil2412){db.meta.subsoil2412=1;const R=db.ref,dict=(o,k)=>((o&&o.dictionaries&&o.dictionaries[k])||{}).items,D24=/^2026-12-24/;
+    const add=(a,b,key,ok)=>{if(!Array.isArray(a)||!Array.isArray(b))return;b.forEach((x,i)=>{if(!ok(x)||a.some(y=>y[key]===x[key]))return;const p=b[i-1],j=p?a.findIndex(y=>y[key]===p[key]):-1;a.splice(j>=0?j+1:a.length,0,structuredClone(x))})};
+    const upd=(a,b,key,m)=>{if(!Array.isArray(a)||!Array.isArray(b))return;Object.entries(m).forEach(([id,ua])=>{const n=b.find(x=>x[key]===id),i=a.findIndex(x=>x[key]===id);if(n&&i>=0&&(a[i]._ua||'')===ua)a[i]=structuredClone(n)})};
+    add(R.reportTypes,r.reportTypes,'id',x=>D24.test(x._ua||''));add(R.taxes,r.taxes,'code',x=>D24.test(x._ua||''));add(R.lawActs,r.lawActs,'key',x=>['nontax','pkm449'].includes(x.key));
+    upd(R.reportTypes,r.reportTypes,'id',{roy:'2026-12-24 10:53',royq:'2026-12-24 10:53',sez:'2026-12-24 10:53'});upd(R.taxes,r.taxes,'code',{'НАЛ-12':'2026-12-24 10:53'});
+    upd(dict(R,'bases'),dict(r,'bases'),'code',{subsoil:'2026-11-30 22:55'});upd(dict(R,'benefits'),dict(r,'benefits'),'code',{'ЛЬГ-23':'2026-10-23 15:45'});
+    // Организация работала с роялти — новые виды подключаются с теми же настройками (как royq в v181)
+    const ot=db.organization&&db.organization.types;if(ot&&ot.roy&&ot.roy.on)['roys','roym','infr','lic','licd'].forEach(k=>{if(!ot[k])ot[k]=structuredClone(ot.roy)});
+    (R.dictGroups||[]).forEach(g=>(g.tabs||[]).forEach(t=>{if(typeof t.about==='string')t.about=t.about.replace('10 платежей вне НК','12 платежей вне НК')}));
+    const n=(r.news||[]).find(x=>x.id==='v218'),i=(R.news||[]).findIndex(x=>x.id==='v218');if(n&&i>=0&&R.news[i]._ua==='2026-12-24 10:54'){R.news[i]=structuredClone(n);Object.keys(db.newsRead||{}).forEach(u=>{if(Array.isArray(db.newsRead[u]))db.newsRead[u]=db.newsRead[u].filter(x=>x!=='v218')})}}
+  // Версия 218: подсказки «Размер бизнеса» — статья 174 и роялти недропользователей; текст, изменённый администратором, оставляем
+  if(!db.meta.size2412){db.meta.size2412=1;const u=db.ref.kbUi||{},ru=r.kbUi||{},f=(u.fields||{})['nc-size'],b=u.boxes||{},o='Размер бизнеса (ст. 4)',n='Размер бизнеса (ст. 174)';
+    if(f&&f.x==="Выручка за 12 месяцев до 8 млн сом или больше: от этого зависит, сдавать ежемесячно или ежеквартально.")f.x=ru.fields['nc-size'].x;
+    if(b[o]!=null){b[n]=b[o]==="Малый, средний и крупный бизнес по выручке за 12 месяцев: от размера зависит, сдаются единый налог и налог с продаж ежеквартально или ежемесячно."?ru.boxes[n]:b[o];delete b[o]}}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);

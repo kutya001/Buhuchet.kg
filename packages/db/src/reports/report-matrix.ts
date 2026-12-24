@@ -78,7 +78,7 @@ interface Assignee {
   kind: string;
   startDate: IsoDate;
   regimes: { code: string; name: string }[];
-  form: { code: string; declarationFor: 'org' | 'ip' };
+  form: { code: string; name: string; declarationFor: 'org' | 'ip' };
   gked: string | null;
   gkedExtra: string[];
   benefits: string[];
@@ -105,6 +105,7 @@ async function assignees(tx: Tx, scope: SQL | undefined, q?: string): Promise<As
       kind: contractors.kind,
       startDate: contractors.startDate,
       formCode: contractors.formCode,
+      formName: ownershipForms.name,
       declarationFor: ownershipForms.declarationFor,
       regime: regime1.code,
       regimeName: regime1.name,
@@ -173,7 +174,7 @@ async function assignees(tx: Tx, scope: SQL | undefined, q?: string): Promise<As
       ...(r.regime ? [{ code: r.regime, name: r.regimeName! }] : []),
       ...(r.regime2 ? [{ code: r.regime2, name: r.regime2Name! }] : []),
     ],
-    form: { code: r.formCode, declarationFor: r.declarationFor },
+    form: { code: r.formCode, name: r.formName, declarationFor: r.declarationFor },
     gked: r.gked,
     gkedExtra: (extraOf.get(r.id) ?? []).map((x) => x.code),
     benefits: (benefitsOf.get(r.id) ?? []).map((x) => x.code),

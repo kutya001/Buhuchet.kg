@@ -120,7 +120,7 @@ function subject(c) {
   const form = dicts.forms.items.find((f) => f.name === c.form);
   if (!form) throw new Error(`Нет формы «${c.form}»`);
   return {
-    form: { code: form.code, declarationFor: form.end },
+    form: { code: form.code, name: form.name, declarationFor: form.end },
     regimes: [c.regime, c.regime2]
       .filter(Boolean)
       .map((name) => ({ code: code(dicts.regimes.items, name, 'Режим'), name })),

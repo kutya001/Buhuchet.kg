@@ -222,6 +222,7 @@ export async function compatibilitySubject(
     tx
       .select({
         formCode: contractors.formCode,
+        formName: ownershipForms.name,
         declarationFor: ownershipForms.declarationFor,
         regime: regime1.code,
         regimeName: regime1.name,
@@ -245,7 +246,7 @@ export async function compatibilitySubject(
   ]);
   if (!row) throw new RecordNotFoundError('contractor', contractorId);
   return {
-    form: { code: row.formCode, declarationFor: row.declarationFor },
+    form: { code: row.formCode, name: row.formName, declarationFor: row.declarationFor },
     regimes: [
       ...(row.regime ? [{ code: row.regime, name: row.regimeName! }] : []),
       ...(row.regime2 ? [{ code: row.regime2, name: row.regime2Name! }] : []),

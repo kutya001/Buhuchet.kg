@@ -239,10 +239,10 @@
       "fot": [10000000, 12000050, 9500000],
       "emp": [500, 600, 500],
       "expected": {
-        "incomeTax": 3150000,
-        "contributions": 2520000,
+        "incomeTax": 2898000,
+        "contributions": 3228800,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 8,
         "capped": false,
         "cap": 0
       }
@@ -252,10 +252,10 @@
       "fot": [10000000, null, 9500000],
       "emp": [500, 600, 500],
       "expected": {
-        "incomeTax": 1950000,
-        "contributions": 1560000,
+        "incomeTax": 1794000,
+        "contributions": 1998800,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 8,
         "capped": false,
         "cap": 0
       }
@@ -265,10 +265,10 @@
       "fot": [300000000, 150000000, 80000000],
       "emp": [200, 200, 200],
       "expected": {
-        "incomeTax": 53000000,
-        "contributions": 42400000,
+        "incomeTax": 48760000,
+        "contributions": 54325000,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 8,
         "capped": false,
         "cap": 0
       }
@@ -278,10 +278,10 @@
       "fot": [300000000, 150000000, 80000000],
       "emp": [200, null, 0],
       "expected": {
-        "incomeTax": 53000000,
-        "contributions": 42400000,
+        "incomeTax": 48760000,
+        "contributions": 54325000,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 8,
         "capped": false,
         "cap": 0
       }
@@ -291,10 +291,10 @@
       "fot": [300000000, 150000000, 80000000],
       "emp": null,
       "expected": {
-        "incomeTax": 53000000,
-        "contributions": 42400000,
+        "incomeTax": 48760000,
+        "contributions": 54325000,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 8,
         "capped": false,
         "cap": 0
       }
@@ -307,7 +307,7 @@
         "incomeTax": 0,
         "contributions": 0,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 8,
         "capped": false,
         "cap": 0
       }
@@ -317,10 +317,10 @@
       "fot": [123456789],
       "emp": [100],
       "expected": {
-        "incomeTax": 12345700,
-        "contributions": 9876500,
+        "incomeTax": 11358000,
+        "contributions": 12654300,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 8,
         "capped": false,
         "cap": 0
       }
@@ -330,10 +330,10 @@
       "fot": [72094000, 72094100, 144188001],
       "emp": [100, 100, 200],
       "expected": {
-        "incomeTax": 28837600,
-        "contributions": 23070100,
+        "incomeTax": 26530600,
+        "contributions": 29558600,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 8,
         "capped": false,
         "cap": 0
       }
@@ -343,10 +343,10 @@
       "fot": [3333333, 6666667, 1234567],
       "emp": null,
       "expected": {
-        "incomeTax": 1123500,
-        "contributions": 898800,
+        "incomeTax": 1033600,
+        "contributions": 1151500,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 8,
         "capped": false,
         "cap": 0
       }
@@ -356,10 +356,10 @@
       "fot": [10000000, 12000050, 9500000],
       "emp": [500, 600, 500],
       "expected": {
-        "incomeTax": 3150000,
-        "contributions": 630000,
+        "incomeTax": 3087000,
+        "contributions": 1023800,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 2,
         "capped": false,
         "cap": 0
       }
@@ -369,10 +369,10 @@
       "fot": [10000000, null, 9500000],
       "emp": [500, 600, 500],
       "expected": {
-        "incomeTax": 1950000,
-        "contributions": 390000,
+        "incomeTax": 1911000,
+        "contributions": 633800,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 2,
         "capped": false,
         "cap": 0
       }
@@ -382,10 +382,10 @@
       "fot": [300000000, 150000000, 80000000],
       "emp": [200, 200, 200],
       "expected": {
-        "incomeTax": 53000000,
-        "contributions": 10600000,
+        "incomeTax": 51940000,
+        "contributions": 17225000,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 2,
         "capped": false,
         "cap": 0
       }
@@ -395,10 +395,10 @@
       "fot": [300000000, 150000000, 80000000],
       "emp": [200, null, 0],
       "expected": {
-        "incomeTax": 53000000,
-        "contributions": 10600000,
+        "incomeTax": 51940000,
+        "contributions": 17225000,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 2,
         "capped": false,
         "cap": 0
       }
@@ -408,10 +408,10 @@
       "fot": [300000000, 150000000, 80000000],
       "emp": null,
       "expected": {
-        "incomeTax": 53000000,
-        "contributions": 10600000,
+        "incomeTax": 51940000,
+        "contributions": 17225000,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 2,
         "capped": false,
         "cap": 0
       }
@@ -424,7 +424,7 @@
         "incomeTax": 0,
         "contributions": 0,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 2,
         "capped": false,
         "cap": 0
       }
@@ -434,10 +434,10 @@
       "fot": [123456789],
       "emp": [100],
       "expected": {
-        "incomeTax": 12345700,
-        "contributions": 2469100,
+        "incomeTax": 12098800,
+        "contributions": 4012300,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 2,
         "capped": false,
         "cap": 0
       }
@@ -447,10 +447,10 @@
       "fot": [72094000, 72094100, 144188001],
       "emp": [100, 100, 200],
       "expected": {
-        "incomeTax": 28837600,
-        "contributions": 5767500,
+        "incomeTax": 28260900,
+        "contributions": 9372200,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 2,
         "capped": false,
         "cap": 0
       }
@@ -460,10 +460,10 @@
       "fot": [3333333, 6666667, 1234567],
       "emp": null,
       "expected": {
-        "incomeTax": 1123500,
-        "contributions": 224700,
+        "incomeTax": 1101000,
+        "contributions": 365100,
         "incomeRate": 10,
-        "workerRate": 0,
+        "workerRate": 2,
         "capped": false,
         "cap": 0
       }
@@ -640,9 +640,24 @@
     { "type": "royq", "act": "both", "expected": null },
     { "type": "royq", "act": "sub", "expected": null },
     { "type": "royq", "act": "pay", "expected": null },
+    { "type": "roys", "act": "both", "expected": null },
+    { "type": "roys", "act": "sub", "expected": null },
+    { "type": "roys", "act": "pay", "expected": null },
+    { "type": "roym", "act": "both", "expected": null },
+    { "type": "roym", "act": "sub", "expected": null },
+    { "type": "roym", "act": "pay", "expected": null },
     { "type": "bon", "act": "both", "expected": null },
     { "type": "bon", "act": "sub", "expected": null },
     { "type": "bon", "act": "pay", "expected": null },
+    { "type": "infr", "act": "both", "expected": null },
+    { "type": "infr", "act": "sub", "expected": null },
+    { "type": "infr", "act": "pay", "expected": null },
+    { "type": "lic", "act": "both", "expected": null },
+    { "type": "lic", "act": "sub", "expected": null },
+    { "type": "lic", "act": "pay", "expected": null },
+    { "type": "licd", "act": "both", "expected": null },
+    { "type": "licd", "act": "sub", "expected": null },
+    { "type": "licd", "act": "pay", "expected": null },
     { "type": "enq", "act": "both", "expected": ["rev"] },
     { "type": "enq", "act": "sub", "expected": null },
     { "type": "enq", "act": "pay", "expected": ["rev"] },
