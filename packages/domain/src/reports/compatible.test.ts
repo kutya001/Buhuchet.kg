@@ -10,7 +10,7 @@ import {
   type Incompatibility,
 } from './compatible';
 
-// Эталон — прототип (scripts/oracle-compatible.mjs): compatible на контрагентах demoDB.json и
+// Эталон — прототип (packages/domain/scripts/oracle-compatible.mjs): compatible на контрагентах demoDB.json и
 // придуманных случаях каждой ветки.
 const t: Translate = (key, params) => formatText(UI_TEXTS[key].ru, params);
 const types = fixture.types.map((x) => ({
@@ -63,6 +63,39 @@ describe('«Почему не подходит и что сделать» — к
       why: 'Этот вид — для ИП, а контрагент — организация.',
       todo: 'назначьте «ЕНД для организаций».',
     });
+  });
+
+  it('(прототип v218) вид не ЕНД не той формы собственности — кто сдаёт, без совета назначить ЕНД', () => {
+    const ip = { code: 'ФС-10', name: 'ИП', declarationFor: 'ip' as const };
+    const llc = { code: 'ФС-01', name: 'ОсОО', declarationFor: 'org' as const };
+    const why = (code: string, payer: PayerKind, form: typeof ip | typeof llc) =>
+      typeIncompatibility(
+        { code, payer, kind: 'cross', regimes: [] },
+        { form, regimes: [], singleTax: [] },
+        [],
+        '2026-12-24',
+        t,
+      )!;
+    const farm = why('sh4', 'org', ip);
+    expect(incompatibilityText(farm, t)).toBe(
+      'Сдают только организации, у контрагента форма собственности «ИП»',
+    );
+    const todo =
+      'ничего — этот отчёт контрагенту не нужен. Если форма собственности указана неверно, исправьте её в карточке — «Изменить» → «Форма собственности».';
+    expect(incompatibilityHelp(farm, type, t)).toEqual({
+      why: 'Этот вид — для организаций, а контрагент — ИП.',
+      todo,
+    });
+    const self = why('pipm', 'ip', llc);
+    expect(incompatibilityText(self, t)).toBe(
+      'Сдают только ИП, у контрагента форма собственности «ОсОО»',
+    );
+    expect(incompatibilityHelp(self, type, t)).toEqual({
+      why: 'Этот вид — для ИП, а контрагент — организация.',
+      todo,
+    });
+    expect(why('endo', 'org', ip)).toEqual({ reason: 'for_ip' });
+    expect(why('endi', 'ip', llc)).toEqual({ reason: 'for_org' });
   });
 
   it('режим: режимы вида через запятую, режимы контрагента через «+», что сделать — сменить режим в карточке', () => {

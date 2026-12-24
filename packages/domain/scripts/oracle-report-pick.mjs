@@ -192,7 +192,7 @@ const benefitCode = (name) => byName(dicts.benefits.items, name, 'Льгота')
 function subject(c, en) {
   const form = c.form ? byName(dicts.forms.items, c.form, 'Форма') : null;
   return {
-    form: form && { code: form.code, declarationFor: form.end },
+    form: form && { code: form.code, name: form.name, declarationFor: form.end },
     regimes: [c.regime, c.regime2]
       .filter(Boolean)
       .map((name) => ({ code: regimeCode(name), name })),

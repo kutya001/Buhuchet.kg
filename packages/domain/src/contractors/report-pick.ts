@@ -110,7 +110,7 @@ export interface PickDict {
  * прототип pkEn), виды, подключённые в организации.
  */
 export interface PickSubject extends Omit<CompatibilitySubject, 'form'> {
-  form: GkedForm | null;
+  form: (GkedForm & { name: string }) | null;
   benefits: readonly string[];
   bases: readonly string[];
   bizSize: BizSize;

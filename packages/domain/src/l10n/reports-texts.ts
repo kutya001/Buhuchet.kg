@@ -256,6 +256,15 @@ export const REPORTS_TEXTS = {
     ru: 'Для организаций назначается «ЕНД для организаций»',
     section: S,
   },
+  // Прототип v218: у видов не ЕНД — кто их сдаёт, а не совет назначить ЕНД.
+  'report.incompatible.only_org': {
+    ru: 'Сдают только организации, у контрагента форма собственности «{form}»',
+    section: S,
+  },
+  'report.incompatible.only_ip': {
+    ru: 'Сдают только ИП, у контрагента форма собственности «{form}»',
+    section: S,
+  },
   'report.incompatible.regime': { ru: 'Не подходит к режиму «{regimes}»', section: S },
   'report.incompatible.declaration_regime': {
     ru: 'ЕНД не сдают плательщики режима «{regime}» (ст. 106)',
@@ -288,6 +297,10 @@ export const REPORTS_TEXTS = {
   },
   'report.compat.todo.none': {
     ru: 'ничего — этот отчёт контрагенту не нужен; он станет доступен, если режим или ставка изменятся.',
+    section: S,
+  },
+  'report.compat.todo.form': {
+    ru: 'ничего — этот отчёт контрагенту не нужен. Если форма собственности указана неверно, исправьте её в карточке — «Изменить» → «Форма собственности».',
     section: S,
   },
   'report.compat.todo.short': { ru: 'ничего — этот отчёт контрагенту не нужен.', section: S },

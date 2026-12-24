@@ -35,7 +35,7 @@ export interface CompatibilityType {
  * режимы по порядку и строки ЕНС действующего назначения единого налога.
  */
 export interface CompatibilitySubject {
-  form: { code: string; declarationFor: 'org' | 'ip' } | null;
+  form: { code: string; name: string; declarationFor: 'org' | 'ip' } | null;
   regimes: readonly { code: string; name: string }[];
   singleTax: readonly AssignmentEnRate[];
 }
@@ -48,6 +48,8 @@ export interface CompatibilityRate extends SingleTaxRateText {
 export type Incompatibility =
   | { reason: 'for_ip' }
   | { reason: 'for_org' }
+  | { reason: 'only_org'; form: string }
+  | { reason: 'only_ip'; form: string }
   | { reason: 'regime'; regimes: string[] }
   | { reason: 'declaration_regime'; regime: string }
   | { reason: 'declaration_farm' }
@@ -62,13 +64,19 @@ export function typeIncompatibility(
   t: Translate,
 ): Incompatibility | null {
   const ip = s.form?.declarationFor === 'ip';
-  if (s.form && type.payer === 'org' && ip) return { reason: 'for_ip' };
-  if (s.form && type.payer === 'ip' && !ip) return { reason: 'for_org' };
+  // Совет назначить другую ЕНД — только у самих видов ЕНД; у остальных — кто сдаёт (прототип v218).
+  const declaration = DECLARATION_TYPES.includes(type.code);
+  if (s.form && type.payer === 'org' && ip) {
+    return declaration ? { reason: 'for_ip' } : { reason: 'only_org', form: s.form.name };
+  }
+  if (s.form && type.payer === 'ip' && !ip) {
+    return declaration ? { reason: 'for_org' } : { reason: 'only_ip', form: s.form.name };
+  }
   const codes = s.regimes.map((r) => r.code);
   if (type.kind === 'regime' && codes.length && !type.regimes.some((r) => codes.includes(r))) {
     return { reason: 'regime', regimes: s.regimes.map((r) => r.name) };
   }
-  if (!DECLARATION_TYPES.includes(type.code)) return null;
+  if (!declaration) return null;
   const free = s.regimes.find((r) => NO_DECLARATION_REGIMES.includes(r.code));
   if (free) return { reason: 'declaration_regime', regime: free.name };
   if (s.form?.code === FARM_FORM) return { reason: 'declaration_farm' };
@@ -100,6 +108,9 @@ export function incompatibilityText(x: Incompatibility, t: Translate): string {
   switch (x.reason) {
     case 'regime':
       return t('report.incompatible.regime', { regimes: x.regimes.join(' + ') });
+    case 'only_org':
+    case 'only_ip':
+      return t(`report.incompatible.${x.reason}`, { form: x.form });
     case 'declaration_regime':
       return t('report.incompatible.declaration_regime', { regime: x.regime });
     case 'declaration_zero':
@@ -129,6 +140,12 @@ export function incompatibilityHelp(
     case 'for_ip':
     case 'for_org':
       return { why: t(`report.compat.${x.reason}.why`), todo: t(`report.compat.${x.reason}.todo`) };
+    case 'only_org':
+    case 'only_ip':
+      return {
+        why: t(`report.compat.${x.reason === 'only_org' ? 'for_ip' : 'for_org'}.why`),
+        todo: t('report.compat.todo.form'),
+      };
     case 'regime':
       return {
         why: t('report.compat.regime.why', {

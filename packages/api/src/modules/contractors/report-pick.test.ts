@@ -138,7 +138,7 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
     });
     const ctx = await contextOf(owner, { contractorId: cp.id });
     expect(ctx.subject).toEqual({
-      form: { code: 'ФС-01', declarationFor: 'org' },
+      form: { code: 'ФС-01', name: expect.any(String) as string, declarationFor: 'org' },
       regimes: [{ code: 'РЕЖ-03', name: 'Единый налог' }],
       benefits: ['ЛЬГ-01'],
       bases: ['employees'],
@@ -589,7 +589,7 @@ describe.skipIf(!databaseAvailable())('Подбор отчётов: методы
       bases: ['employees'],
     });
     expect(ctx.subject).toMatchObject({
-      form: { code: 'ФС-01', declarationFor: 'org' },
+      form: { code: 'ФС-01', name: expect.any(String) as string, declarationFor: 'org' },
       regimes: [{ code: 'РЕЖ-01', name: 'ОНР' }],
       bizSize: 'medium',
       bases: ['employees'],

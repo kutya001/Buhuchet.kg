@@ -65,14 +65,14 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
     await db?.drop();
   });
 
-  it('первое наполнение: 18 актов и 422 ссылки у 232 записей пяти справочников', async () => {
+  it('первое наполнение: 18 актов и 426 ссылки у 232 записей пяти справочников', async () => {
     const want = lawLinkRows(refDB);
     expect(want.acts).toHaveLength(18);
-    expect(want.records.flatMap((r) => r.links)).toHaveLength(422);
+    expect(want.records.flatMap((r) => r.links)).toHaveLength(426);
     expect(first.acts).toEqual({ inserted: 18, updated: 0, unchanged: 0 });
     expect(first.links.inserted).toBe(232);
     const [n] = await db.admin.db.select({ n: sql<number>`count(*)::int` }).from(lawLinks);
-    expect(n!.n).toBe(422);
+    expect(n!.n).toBe(426);
     const dicts = await db.admin.db
       .select({ dict: lawLinks.dict, n: sql<number>`count(*)::int` })
       .from(lawLinks)
@@ -80,9 +80,9 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
     expect(Object.fromEntries(dicts.map((d) => [d.dict, d.n]))).toEqual({
       taxes: 39,
       en_rates: 21,
-      report_types: 279,
+      report_types: 281,
       regimes: 12,
-      benefits: 71,
+      benefits: 73,
     });
   });
 
@@ -137,7 +137,7 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
     expect(update.acts).toEqual({ inserted: 0, updated: 0, unchanged: 18 });
     expect(update.links).toEqual({ inserted: 0, updated: 0, unchanged: 232 });
     const [n] = await db.admin.db.select({ n: sql<number>`count(*)::int` }).from(lawLinks);
-    expect(n!.n).toBe(422);
+    expect(n!.n).toBe(426);
   });
 
   it('с --update изменённые ссылки записи заменяются, а поправленные в Админке — нет', async () => {
@@ -293,7 +293,7 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
   it('организация видит акты и ссылки, но не меняет их', async () => {
     await withOrgContext(db.app.db, { orgId: ORG_A }, async (tx) => {
       const [n] = await tx.select({ n: sql<number>`count(*)::int` }).from(lawLinks);
-      expect(n!.n).toBe(422);
+      expect(n!.n).toBe(426);
     });
     const attempts = [
       (tx: Parameters<Parameters<typeof withOrgContext>[2]>[0]) =>

@@ -1251,6 +1251,7 @@
       { "code": "residential", "name": "Есть жилые объекты" },
       { "code": "land", "name": "Есть земля" },
       { "code": "importEAEU", "name": "Импорт из ЕАЭС" },
+      { "code": "importOther", "name": "Импорт из третьих стран" },
       { "code": "exportEAEU", "name": "Экспорт в ЕАЭС" },
       { "code": "excise", "name": "Подакцизные товары" },
       { "code": "subsoil", "name": "Недропользование" },

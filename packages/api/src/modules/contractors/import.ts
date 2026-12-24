@@ -199,7 +199,7 @@ async function planImport(
       gkDicts.index,
     );
     const s: PickSubject = {
-      form: form ? { code: form.code, declarationFor: form.declarationFor } : null,
+      form: form ? { code: form.code, name: form.name, declarationFor: form.declarationFor } : null,
       regimes: regime ? [regime] : [],
       singleTax: [],
       benefits,

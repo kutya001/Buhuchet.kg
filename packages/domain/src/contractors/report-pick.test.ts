@@ -56,7 +56,11 @@ const dict: PickDict = {
 type Case = (typeof fixture.cases)[number];
 const subjectOf = (s: Case['subject']): PickSubject => ({
   ...s,
-  form: s.form && { code: s.form.code, declarationFor: s.form.declarationFor as 'org' | 'ip' },
+  form: s.form && {
+    code: s.form.code,
+    name: s.form.name,
+    declarationFor: s.form.declarationFor as 'org' | 'ip',
+  },
   bizSize: s.bizSize as BizSize,
 });
 const named = (name: string) => fixture.cases.find((c) => c.name === name)!;

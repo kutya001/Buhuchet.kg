@@ -142,7 +142,11 @@ export async function reportPickSubject(
   const [[form], regimes, enCodes] = await Promise.all([
     f.formCode
       ? tx
-          .select({ code: ownershipForms.code, declarationFor: ownershipForms.declarationFor })
+          .select({
+            code: ownershipForms.code,
+            name: ownershipForms.name,
+            declarationFor: ownershipForms.declarationFor,
+          })
           .from(ownershipForms)
           .where(eq(ownershipForms.code, f.formCode))
       : Promise.resolve([]),
