@@ -1,14 +1,7 @@
 'use client';
 
 import { videoAt, videoTime, type VideoGuide } from '@buhuchet/domain';
-import {
-  buttonClass,
-  Icon,
-  linkButtonClass,
-  reducedMotion,
-  Segments,
-  useToast,
-} from '@buhuchet/ui';
+import { linkButtonClass, reducedMotion, Segments, SWITCH_CLASS, useToast } from '@buhuchet/ui';
 import {
   useCallback,
   useEffect,
@@ -24,41 +17,42 @@ import type { PlayerControl } from './player';
 /*
  * Просмотр видео с тайм-кодами (решение заказчика 23.12.2026; прототип v216 modules/video-guide.js):
  * рядом с плеером — разделы с пояснениями и текст видео, идущий раздел подсвечен, нажатие переводит
- * видео к нему; под картинкой — субтитры. Нет ни разделов, ни субтитров — окно видео обычное.
+ * видео к нему; под картинкой — субтитры, если их
+ * включили переключателем. Нет ни разделов, ни субтитров — окно видео обычное.
  */
 
 export const hasGuide = (g: VideoGuide) => g.chapters.length > 0 || g.cues.length > 0;
 
-/** Запомнить на этом устройстве (прототип `store`: `vid.sub`, `vid.all`). */
-function useDeviceFlag(key: string, initial: boolean): [boolean, () => void] {
+/** Запомнить на этом устройстве (прототип `store`: `vid.cc`, `vid.all`). */
+function useDeviceFlag(key: string): [boolean, (on: boolean) => void] {
   const [on, setOn] = useState(() => {
     try {
-      const saved = window.localStorage.getItem(key);
-      return saved === null ? initial : saved === '1';
+      return window.localStorage.getItem(key) === '1';
     } catch {
-      return initial;
+      return false;
     }
   });
-  const toggle = () => {
-    setOn(!on);
+  const save = (next: boolean) => {
+    setOn(next);
     try {
-      window.localStorage.setItem(key, on ? '0' : '1');
+      window.localStorage.setItem(key, next ? '1' : '0');
     } catch {
       // Память браузера закрыта (частное окно): выбор действует до закрытия окна.
     }
   };
-  return [on, toggle];
+  return [on, save];
 }
 
 interface GuideView {
   player: {
     guide: VideoGuide;
     subtitles: boolean;
+    onSubtitles: (on: boolean) => void;
     control: RefObject<PlayerControl | null>;
     onTick: (t: number) => void;
   };
   subtitles: boolean;
-  toggleSubtitles: () => void;
+  setSubtitles: (on: boolean) => void;
   /** Номер идущего раздела и последней начатой фразы; −1 — ещё нет. */
   chapter: number;
   cue: number;
@@ -70,7 +64,9 @@ export function useGuide(guide: VideoGuide): GuideView {
   const t = useT();
   const toast = useToast();
   const control = useRef<PlayerControl | null>(null);
-  const [subtitles, toggleSubtitles] = useDeviceFlag('bh_vid_sub', true);
+  // Выключены (по умолчанию) — решение заказчика 24.12.2026. Ключ новый: прежний `bh_vid_sub` хранил
+  // «включено» версии 216 и не читается.
+  const [subtitles, setSubtitles] = useDeviceFlag('bh_vid_cc');
   const [at, setAt] = useState({ chapter: -1, cue: -1 });
   const onTick = useCallback(
     (time: number) => {
@@ -86,9 +82,9 @@ export function useGuide(guide: VideoGuide): GuideView {
     }
   };
   return {
-    player: { guide, subtitles, control, onTick },
+    player: { guide, subtitles, onSubtitles: setSubtitles, control, onTick },
     subtitles,
-    toggleSubtitles,
+    setSubtitles,
     ...at,
     jump,
   };
@@ -120,7 +116,7 @@ function GuidePanel({ guide, view }: { guide: VideoGuide; view: GuideView }) {
   const t = useT();
   const { chapters, cues } = guide;
   const [tab, setTab] = useState<'ch' | 'tx'>(chapters.length ? 'ch' : 'tx');
-  const [all, toggleAll] = useDeviceFlag('bh_vid_all', false);
+  const [all, setAll] = useDeviceFlag('bh_vid_all');
   const panel = useRef<HTMLElement>(null);
   const hold = useRef(0);
   const current = tab === 'ch' ? view.chapter : view.cue;
@@ -204,7 +200,7 @@ function GuidePanel({ guide, view }: { guide: VideoGuide; view: GuideView }) {
               type="button"
               className={linkButtonClass()}
               aria-pressed={all}
-              onClick={toggleAll}
+              onClick={() => setAll(!all)}
             >
               {t(all ? 'video.guide.fold' : 'video.guide.all')}
             </button>
@@ -270,19 +266,31 @@ function GuideRow({
   );
 }
 
-/** «Субтитры включены / выключены» — запоминается на устройстве. */
-export function SubtitlesButton({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+/**
+ * «Субтитры» под видео — на телефоне (в панели плеера там только значок) и у YouTube, где своей панели
+ * нет; на ПК переключатель — в панели плеера.
+ */
+export function SubtitlesSwitch({ view, yt }: { view: GuideView; yt: boolean }) {
   const t = useT();
   return (
-    <button
-      type="button"
-      className={`${buttonClass('default', 'sm')} vid-sub${on ? ' on' : ''}`}
-      aria-pressed={on}
-      onClick={onToggle}
-    >
-      <Icon name="chat" size="sm" />
-      {t(on ? 'video.sub_on' : 'video.sub_off')}
-    </button>
+    <label className={`vid-sub${yt ? ' yt' : ''}`}>
+      <input
+        type="checkbox"
+        role="switch"
+        className={SWITCH_CLASS}
+        checked={view.subtitles}
+        onChange={(e) => view.setSubtitles(e.target.checked)}
+        // После нажатия мышью фокус — на плеер: пробел снова ставит паузу.
+        onClick={(e) => {
+          if (!e.detail) return;
+          const box = e.currentTarget
+            .closest('[role="dialog"]')
+            ?.querySelector<HTMLElement>('.vp-box');
+          box?.focus({ preventScroll: true });
+        }}
+      />
+      <span>{t('video.subtitles')}</span>
+    </label>
   );
 }
 

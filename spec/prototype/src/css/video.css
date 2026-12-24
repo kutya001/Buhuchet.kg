@@ -125,7 +125,8 @@
 @media (max-width:767px){.vid-m .vid-p{max-width:none}}
 /* Просмотр с тайм-кодами: слева видео и пояснение, справа разделы; окно уже 1100 px — разделы под видео */
 .modal.vid-mg{width:min(1360px,100%)}
-.vid-r{gap:10px;justify-content:space-between}.vid-sub.on{border-color:var(--border-strong);background:var(--hover)}
+.vid-r{gap:10px;justify-content:space-between}.vid-sub{display:none;align-items:center;gap:8px;font-size:13px;cursor:pointer;min-height:32px}.vid-sub.yt{display:inline-flex}.vid-sub .ic{display:none}
+.vp-cc{position:relative;display:inline-flex;align-items:center;gap:6px;flex:none;cursor:pointer;color:#fff;font-size:12.5px}.vp-cc .ic{display:none;stroke:#fff}.vp-cc .sw{background:hsla(0 0% 100% / .3)}.vp-cc .sw:checked{background:var(--b-blue)}.vp-cc .sw:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .vid-ab b{display:block;font-size:13px;margin-bottom:2px}
 .vid-w.vid-g{display:grid;grid-template-columns:minmax(0,1fr) 370px;grid-template-rows:auto 1fr;gap:12px 16px}
 .vid-g .vid-p{grid-area:1/1;max-width:min(100%,calc((100dvh - 330px)*16/9))}.vid-g .vid-i{grid-area:2/1;max-width:none}
@@ -150,7 +151,8 @@
   .vid-w.vid-g{display:flex}.vg{min-height:0;overflow:visible}.vg-in{position:static}.vg-l{overflow:visible}
   .vid-g .vid-p{position:sticky;top:0;z-index:4;max-width:min(100%,calc((100dvh - 420px)*16/9))}
 }
-@media (max-width:767px){.vid-g .vid-p{max-width:none}.vid-m.vid-mg .mb{padding-top:0}.vg-c{padding:12px 10px}.vg-x{padding-left:58px}.vp-sub{font-size:14px;min-height:40px}.vid-g .vg{margin:0 -6px}}
+@media (max-width:767px){.vid-sub{display:inline-flex}.vp-cc{width:30px;height:30px;justify-content:center;border-radius:8px}.vp-cc span{display:none}.vp-cc .ic{display:block;width:19px;height:19px;opacity:.65}.vp-cc .sw{position:absolute;inset:0;z-index:1;width:100%;height:100%;opacity:0}.vp-cc:has(.sw:checked){background:var(--b-blue)}.vp-cc:has(.sw:checked) .ic{opacity:1}.vp-cc:has(.sw:focus-visible){outline:2px solid #fff}
+  .vid-g .vid-p{max-width:none}.vid-m.vid-mg .mb{padding-top:0}.vg-c{padding:12px 10px}.vg-x{padding-left:58px}.vp-sub{font-size:14px;min-height:40px}.vid-g .vg{margin:0 -6px}}
 /* Админка: разделы и субтитры */
 .vga{display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:18px;align-items:start}.vga-l{position:sticky;top:0;display:flex;flex-direction:column;gap:10px}.vga-l .btn{justify-content:center}
 .vga-l .vp-vl,.vga-l .vp-rt{display:none}.vga-m{display:flex;flex-direction:column;gap:12px;min-width:0;align-items:flex-start}.vga-m>.fld,.vga-m>.state{width:100%}

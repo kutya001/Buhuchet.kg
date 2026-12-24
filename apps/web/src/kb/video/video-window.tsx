@@ -52,7 +52,7 @@ import {
   saveVideoProgress,
   sendVideoMeta,
 } from './video-data';
-import { GuideLayout, hasGuide, SubtitlesButton, useGuide, VideoAbout } from './video-guide';
+import { GuideLayout, hasGuide, SubtitlesSwitch, useGuide, VideoAbout } from './video-guide';
 import { VideoProgress } from './video-parts';
 
 /*
@@ -82,6 +82,7 @@ export function playerTexts(t: Translate): PlayerTexts {
     unmute: t('video.unmute'),
     sound: t('video.sound'),
     volume: t('video.volume'),
+    subtitles: t('video.subtitles'),
     rate: t('video.rate'),
     full: t('video.full'),
     unfull: t('video.unfull'),
@@ -122,7 +123,8 @@ export function PlayerHost({
   onGuestEnd,
   onDuration,
   guide,
-  subtitles = true,
+  subtitles = false,
+  onSubtitles,
   control: controlRef,
   onTick,
 }: {
@@ -141,6 +143,7 @@ export function PlayerHost({
   /** Разделы (черты на шкале) и субтитры. */
   guide?: VideoGuide;
   subtitles?: boolean;
+  onSubtitles?: (on: boolean) => void;
   /** Управление плеером снаружи: время и переход к разделу. */
   control?: RefObject<PlayerControl | null>;
   onTick?: (t: number) => void;
@@ -150,9 +153,25 @@ export function PlayerHost({
   const host = useRef<HTMLDivElement>(null);
   const ctl = useRef<PlayerControl | null>(null);
   // Обработчики — последние, плеер создаётся один раз на окно.
-  const handlers = useRef({ onSave, onInfo, onStart, onGuestEnd, onDuration, onTick });
+  const handlers = useRef({
+    onSave,
+    onInfo,
+    onStart,
+    onGuestEnd,
+    onDuration,
+    onTick,
+    onSubtitles,
+  });
   useEffect(() => {
-    handlers.current = { onSave, onInfo, onStart, onGuestEnd, onDuration, onTick };
+    handlers.current = {
+      onSave,
+      onInfo,
+      onStart,
+      onGuestEnd,
+      onDuration,
+      onTick,
+      onSubtitles,
+    };
   });
   const ytReported = useRef(false);
   useEffect(() => ctl.current?.setSubtitles(subtitles), [subtitles]);
@@ -171,6 +190,7 @@ export function PlayerHost({
       marks: guide?.chapters.map((c) => c.start),
       cues: guide?.cues,
       subtitles,
+      onSubtitles: onSubtitles && ((on) => handlers.current.onSubtitles?.(on)),
       onTick: (s) => handlers.current.onTick?.(s),
       onSave: (segs, pos, final) => handlers.current.onSave?.(segs, pos, final),
       onInfo: (segs, done) => handlers.current.onInfo?.(segs, done),
@@ -365,9 +385,7 @@ function UserVideoWindow({
                 </span>
               )}
             </div>
-            {guide.cues.length ? (
-              <SubtitlesButton on={view.subtitles} onToggle={view.toggleSubtitles} />
-            ) : null}
+            {guide.cues.length ? <SubtitlesSwitch view={view} yt={play.kind === 'yt'} /> : null}
           </div>
           <VideoAbout text={v.description} />
         </div>
@@ -567,7 +585,7 @@ function GuestWindow({
   onClose: () => void;
 }) {
   const t = useT();
-  const { video: v, guide } = slot.data;
+  const { video: v, play, guide } = slot.data;
   const view = useGuide(guide);
   return (
     <Modal
@@ -586,7 +604,7 @@ function GuestWindow({
         <PlayerHost
           {...view.player}
           video={v}
-          play={slot.data.play}
+          play={play}
           track="guest"
           view={null}
           onStart={() => landingStart(v.id)}
@@ -597,7 +615,7 @@ function GuestWindow({
             {guide.cues.length ? (
               <div className="vid-r">
                 <div className="vid-l" />
-                <SubtitlesButton on={view.subtitles} onToggle={view.toggleSubtitles} />
+                <SubtitlesSwitch view={view} yt={play.kind === 'yt'} />
               </div>
             ) : null}
             <VideoAbout text={v.description} />

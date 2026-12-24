@@ -279,7 +279,7 @@ test.describe('Видео платформы (прототип v79)', () => {
     }
   });
 
-  test('(проверка прототипа v216) «Разделы и субтитры»: файл съёмочной группы в Админке; в окне видео нажатие на раздел переводит видео, раздел подсвечен, субтитры под картинкой', async ({
+  test('(проверка прототипа v216) «Разделы и субтитры»: файл съёмочной группы в Админке; в окне видео нажатие на раздел переводит видео, раздел подсвечен, субтитры — по переключателю', async ({
     page,
     baseURL,
     isMobile,
@@ -351,10 +351,31 @@ test.describe('Видео платформы (прототип v79)', () => {
         .poll(() => win.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime))
         .toBeGreaterThanOrEqual(19.9);
       const line = win.locator('.vp-sub');
-      await expect(line).toHaveText('Нажимаем «Добавить»');
-      await win.getByRole('button', { name: 'Субтитры включены' }).click();
+      // Субтитры выключены (по умолчанию); переключатель — в панели плеера, на телефоне ещё и под видео.
+      const inBar = win.locator('.vp-bar').getByRole('switch', { name: 'Субтитры' });
+      const below = win.locator('.vid-i').getByRole('switch', { name: 'Субтитры' });
       await expect(line).toBeHidden();
-      await win.getByRole('button', { name: 'Субтитры выключены' }).click();
+      await expect(inBar).not.toBeChecked();
+      await inBar.click();
+      await expect(line).toBeVisible();
+      await expect(line).toHaveText('Нажимаем «Добавить»');
+      if (isMobile) {
+        await expect(below).toBeChecked();
+        await below.click();
+      } else {
+        await expect(below).toBeHidden();
+        // После нажатия мышью пробел снова ставит паузу, а не переключает субтитры.
+        const paused = () => win.locator('video').evaluate((v: HTMLVideoElement) => v.paused);
+        const was = await paused();
+        await page.keyboard.press('Space');
+        await expect.poll(paused).toBe(!was);
+        await expect(line).toBeVisible();
+        await inBar.click();
+      }
+      await expect(line).toBeHidden();
+      await expect(inBar).not.toBeChecked();
+      await inBar.click();
+      await expect(line).toBeVisible();
 
       // «Текст видео»: фраза — тоже ссылка на свою секунду.
       await win.getByRole('group').getByRole('button', { name: 'Текст', exact: true }).click();

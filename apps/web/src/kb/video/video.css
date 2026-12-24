@@ -1086,9 +1086,39 @@
   gap: 10px;
   justify-content: space-between;
 }
-.vid-sub.on {
-  border-color: var(--bu-border-strong);
-  background: var(--bu-hover);
+.vid-sub {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  min-height: 32px;
+}
+.vid-sub.yt {
+  display: inline-flex;
+}
+.vp-cc {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  cursor: pointer;
+  color: #fff;
+  font-size: 12.5px;
+}
+.vp-cc .ic {
+  display: none;
+}
+.vp-cc input {
+  background: hsla(0 0% 100% / 0.3);
+}
+.vp-cc input:checked {
+  background: var(--bu-b-blue);
+}
+.vp-cc input:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 .vid-ab b {
   display: block;
@@ -1283,6 +1313,42 @@
   }
 }
 @media (max-width: 767px) {
+  .vid-sub {
+    display: inline-flex;
+  }
+  /* На телефоне в панели — значок: включён — на синем */
+  .vp-cc {
+    width: 30px;
+    height: 30px;
+    justify-content: center;
+    border-radius: 8px;
+  }
+  .vp-cc span {
+    display: none;
+  }
+  .vp-cc .ic {
+    display: block;
+    width: 19px;
+    height: 19px;
+    opacity: 0.65;
+  }
+  .vp-cc input {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+  }
+  .vp-cc:has(input:checked) {
+    background: var(--bu-b-blue);
+  }
+  .vp-cc:has(input:checked) .ic {
+    opacity: 1;
+  }
+  .vp-cc:has(input:focus-visible) {
+    outline: 2px solid #fff;
+  }
   .vid-g .vid-p {
     max-width: none;
   }

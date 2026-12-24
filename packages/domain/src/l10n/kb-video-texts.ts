@@ -138,8 +138,7 @@ export const KB_VIDEO_TEXTS = {
   'video.step_title': { ru: 'Видео к шагу: {title}', section: S },
   // Разделы и субтитры в окне видео (прототип v216 modules/video-guide.js)
   'video.about': { ru: 'О чём видео', section: S },
-  'video.sub_on': { ru: 'Субтитры включены', section: S },
-  'video.sub_off': { ru: 'Субтитры выключены', section: S },
+  'video.subtitles': { ru: 'Субтитры', section: S },
   'video.jump_yt': { ru: 'Видео недоступно на YouTube, перейти к этому месту нельзя', section: S },
   'video.guide.label': { ru: 'Разделы видео', section: S },
   'video.guide.switch': { ru: 'Что показать рядом с видео', section: S },
