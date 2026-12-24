@@ -435,4 +435,43 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
     });
     expect((await reportsOf(page.request, cp.inn)).map(key)).toEqual(before.map(key));
   });
+
+  test('(доработки 24.12.2026, недропользователи П1–П4) основание «Недропользование»: роялти своего размера бизнеса и «Инфраструктура» отмечены, сборы за лицензию и бонус — «По выбору»; с ЛЬГ-23 — налог на доходы горнодобывающих и роялти того же размера', async ({
+    page,
+    baseURL,
+  }) => {
+    test.slow(); // три размера бизнеса и окно льгот — пять открытий окна подбора
+    const royalty = ['royq', 'roys', 'roym', 'roy'];
+    const sizes = [
+      ['small', ['royq']],
+      ['medium', ['roys', 'roym']],
+      ['large', ['roy']],
+    ] as const;
+    await draft(page, baseURL, { form: 'ФС-01', regime: 'РЕЖ-01', gked: '07.29.0' });
+    for (const [biz, own] of sizes) {
+      await page.goto('/samples');
+      await fill(page, { form: 'ФС-01', regime: 'РЕЖ-01', gked: '07.29.0', biz });
+      const dialog = await openPick(page);
+      await dialog.getByRole('button', { name: 'Недропользование', exact: true }).click();
+      for (const code of [...own, 'infr']) await expect(box(dialog, code)).toBeChecked();
+      for (const code of royalty.filter((c) => !(own as readonly string[]).includes(c))) {
+        await expect(row(dialog, code)).toHaveCount(0);
+      }
+      for (const code of ['lic', 'licd', 'bon']) {
+        await expect(box(group(dialog, 'choice'), code)).not.toBeChecked();
+      }
+    }
+
+    await page.goto('/samples');
+    await fill(page, { form: 'ФС-01', regime: 'РЕЖ-01', gked: '07.29.0', biz: 'medium' });
+    await pickBenefits(
+      page,
+      ['Добыча золота, серебра, меди, сурьмы, ртути, вольфрама, олова'],
+      'Все',
+    );
+    const dialog = await openPick(page);
+    const status = group(dialog, 'status');
+    for (const code of ['gdn', 'roys', 'roym']) await expect(box(status, code)).toBeChecked();
+    for (const code of ['roy', 'royq']) await expect(row(dialog, code)).toHaveCount(0);
+  });
 });

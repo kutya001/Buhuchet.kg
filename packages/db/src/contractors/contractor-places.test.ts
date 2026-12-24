@@ -156,10 +156,13 @@ describe.skipIf(!databaseAvailable())(
         enq: 'yes',
         imh: 'opt',
         imn: 'opt',
+        infr: 'yes',
         nspm: 'yes',
         nspq: 'yes',
         roy: 'yes',
+        roym: 'yes',
         royq: 'yes',
+        roys: 'yes',
         soc: 'yes',
         zem: 'opt',
       });

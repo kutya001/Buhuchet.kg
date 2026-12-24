@@ -761,6 +761,18 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     const b22=(dict(R,'benefits')||[]).find(b=>b.code==='ЛЬГ-22'),o22='Производитель энергии из возобновляемых источников';if(b22&&b22.name!==o22)(db.contractors||[]).forEach(c=>{if(Array.isArray(c.ben))c.ben=c.ben.map(n=>n===o22?b22.name:n);if(c.benDates&&c.benDates[o22]){c.benDates[b22.name]=c.benDates[o22];delete c.benDates[o22]}});
     upd(R.avgWages,r.avgWages,'id',{'2026-12-04 20:50':['smz-jalalabad-city-dzhalalabad-2027']});
     const l=(R.notes||{}).enRates;if(Array.isArray(l))l.forEach((x,i)=>{if(typeof x==='string')l[i]=x.replace('Размер бизнеса (ст. 4 НК)','Размер бизнеса (ст. 174 п. 50, 52, 54 НК)')})}
+  // Дополнение версии 218, 24.12.2026 (ТЗ ed390): платежи недропользователей — новые виды roys, roym, infr, lic, licd, налоги ПЛТ-11 и ПЛТ-12, два акта; отметка своя: копии с первой 218 уже прошли tax2701.
+  // Имеющуюся запись обновляем, только если её отметка изменения прежняя
+  if(!db.meta.subsoil2412){db.meta.subsoil2412=1;const R=db.ref,dict=(o,k)=>((o&&o.dictionaries&&o.dictionaries[k])||{}).items,D24=/^2026-12-24/;
+    const add=(a,b,key,ok)=>{if(!Array.isArray(a)||!Array.isArray(b))return;b.forEach((x,i)=>{if(!ok(x)||a.some(y=>y[key]===x[key]))return;const p=b[i-1],j=p?a.findIndex(y=>y[key]===p[key]):-1;a.splice(j>=0?j+1:a.length,0,structuredClone(x))})};
+    const upd=(a,b,key,m)=>{if(!Array.isArray(a)||!Array.isArray(b))return;Object.entries(m).forEach(([id,ua])=>{const n=b.find(x=>x[key]===id),i=a.findIndex(x=>x[key]===id);if(n&&i>=0&&(a[i]._ua||'')===ua)a[i]=structuredClone(n)})};
+    add(R.reportTypes,r.reportTypes,'id',x=>D24.test(x._ua||''));add(R.taxes,r.taxes,'code',x=>D24.test(x._ua||''));add(R.lawActs,r.lawActs,'key',x=>['nontax','pkm449'].includes(x.key));
+    upd(R.reportTypes,r.reportTypes,'id',{roy:'2026-12-24 10:53',royq:'2026-12-24 10:53',sez:'2026-12-24 10:53'});upd(R.taxes,r.taxes,'code',{'НАЛ-12':'2026-12-24 10:53'});
+    upd(dict(R,'bases'),dict(r,'bases'),'code',{subsoil:'2026-11-30 22:55'});upd(dict(R,'benefits'),dict(r,'benefits'),'code',{'ЛЬГ-23':'2026-10-23 15:45'});
+    // Организация работала с роялти — новые виды подключаются с теми же настройками (как royq в v181)
+    const ot=db.organization&&db.organization.types;if(ot&&ot.roy&&ot.roy.on)['roys','roym','infr','lic','licd'].forEach(k=>{if(!ot[k])ot[k]=structuredClone(ot.roy)});
+    (R.dictGroups||[]).forEach(g=>(g.tabs||[]).forEach(t=>{if(typeof t.about==='string')t.about=t.about.replace('10 платежей вне НК','12 платежей вне НК')}));
+    const n=(r.news||[]).find(x=>x.id==='v218'),i=(R.news||[]).findIndex(x=>x.id==='v218');if(n&&i>=0&&R.news[i]._ua==='2026-12-24 10:54'){R.news[i]=structuredClone(n);Object.keys(db.newsRead||{}).forEach(u=>{if(Array.isArray(db.newsRead[u]))db.newsRead[u]=db.newsRead[u].filter(x=>x!=='v218')})}}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);

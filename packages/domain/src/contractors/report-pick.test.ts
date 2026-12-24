@@ -169,14 +169,29 @@ describe('Пункты приёмки', () => {
     expect(pick('придуманный 26').r.rec.has('socip')).toBe(false);
   });
 
-  it('роялти: малому бизнесу с недропользованием — квартальный, среднему и крупному — ежемесячный', () => {
-    const small = pick('придуманный 26').r;
-    expect(small.rec.get('royq')).toMatchObject({ section: 'basis', pre: true });
-    expect(small.rec.has('roy')).toBe(false);
-    for (const name of ['придуманный 27', 'придуманный 28']) {
-      const { r } = pick(name);
-      expect(r.rec.get('roy')).toMatchObject({ section: 'basis', pre: true });
-      expect(r.rec.has('royq')).toBe(false);
+  it('недропользование (прототип v218): роялти — по размеру бизнеса, инфраструктура — всем; бонус и сборы за лицензию — «По выбору»; ЛЬГ-23 добавляет `gdn` и роялти только своего размера', () => {
+    const royalty = ['royq', 'roys', 'roym', 'roy'];
+    const cases = [
+      ['придуманный 26', ['royq']],
+      ['придуманный 27', ['roys', 'roym']],
+      ['придуманный 28', ['roy']],
+    ] as const;
+    for (const [name, own] of cases) {
+      const s = subjectOf(named(name).subject);
+      const plain = reportPick(s, dict, fixture.date, t);
+      const gold = reportPick({ ...s, benefits: [...s.benefits, 'ЛЬГ-23'] }, dict, fixture.date, t);
+      for (const r of [plain, gold]) {
+        expect(royalty.filter((c) => r.rec.has(c))).toEqual(own);
+        expect(r.rec.get('infr')).toMatchObject({ section: 'basis', pre: true });
+        for (const c of ['bon', 'lic', 'licd']) {
+          expect(r.rec.get(c)).toMatchObject({ section: 'choice', pre: false });
+        }
+      }
+      for (const c of own) {
+        expect(plain.rec.get(c)).toMatchObject({ section: 'basis', pre: true });
+        expect(gold.rec.get(c)).toMatchObject({ section: 'status', pre: true });
+      }
+      expect(gold.rec.get('gdn')).toMatchObject({ section: 'status', pre: true });
     }
   });
 });

@@ -118,7 +118,7 @@
         "pickGroup": "basis",
         "preselect": true,
         "choiceNote": "",
-        "bizSizes": ["medium", "large"],
+        "bizSizes": ["large"],
         "notForEnRates": [],
         "bases": ["subsoil"],
         "oneOff": false,
@@ -142,6 +142,40 @@
         "gked": { "in": ["B"], "ex": [] }
       },
       {
+        "code": "roys",
+        "shortName": "Роялти отчёт",
+        "active": true,
+        "kind": "cross",
+        "payer": "all",
+        "regimes": [],
+        "notForRegimes": [],
+        "pickGroup": "basis",
+        "preselect": true,
+        "choiceNote": "",
+        "bizSizes": ["medium"],
+        "notForEnRates": [],
+        "bases": ["subsoil"],
+        "oneOff": false,
+        "gked": { "in": ["B"], "ex": [] }
+      },
+      {
+        "code": "roym",
+        "shortName": "Роялти уплата",
+        "active": true,
+        "kind": "cross",
+        "payer": "all",
+        "regimes": [],
+        "notForRegimes": [],
+        "pickGroup": "basis",
+        "preselect": true,
+        "choiceNote": "",
+        "bizSizes": ["medium"],
+        "notForEnRates": [],
+        "bases": ["subsoil"],
+        "oneOff": false,
+        "gked": { "in": ["B"], "ex": [] }
+      },
+      {
         "code": "bon",
         "shortName": "Бонус недр",
         "active": true,
@@ -156,6 +190,57 @@
         "notForEnRates": [],
         "bases": ["subsoil"],
         "oneOff": true,
+        "gked": { "in": ["B"], "ex": [] }
+      },
+      {
+        "code": "infr",
+        "shortName": "Инфраструктура",
+        "active": true,
+        "kind": "cross",
+        "payer": "all",
+        "regimes": [],
+        "notForRegimes": [],
+        "pickGroup": "basis",
+        "preselect": true,
+        "choiceNote": "",
+        "bizSizes": [],
+        "notForEnRates": [],
+        "bases": ["subsoil"],
+        "oneOff": false,
+        "gked": { "in": ["B"], "ex": [] }
+      },
+      {
+        "code": "lic",
+        "shortName": "Сбор за лицензию",
+        "active": true,
+        "kind": "cross",
+        "payer": "all",
+        "regimes": [],
+        "notForRegimes": [],
+        "pickGroup": "basis",
+        "preselect": false,
+        "choiceNote": "Если лицензия на поиск, разведку или разработка ещё на стадии проектирования",
+        "bizSizes": [],
+        "notForEnRates": [],
+        "bases": ["subsoil"],
+        "oneOff": false,
+        "gked": { "in": ["B"], "ex": [] }
+      },
+      {
+        "code": "licd",
+        "shortName": "Сбор за недобычу",
+        "active": true,
+        "kind": "cross",
+        "payer": "all",
+        "regimes": [],
+        "notForRegimes": [],
+        "pickGroup": "basis",
+        "preselect": false,
+        "choiceNote": "Если добыча уже идёт, а за год добыто меньше 90 % плана",
+        "bizSizes": [],
+        "notForEnRates": [],
+        "bases": ["subsoil"],
+        "oneOff": false,
         "gked": { "in": ["B"], "ex": [] }
       },
       {
@@ -2888,7 +2973,7 @@
           "in": ["07.29.1", "07.29.4", "07.29.5", "07.29.9", "24.41", "24.43", "24.44", "24.45.9"],
           "ex": []
         },
-        "adds": ["gdn", "roy"],
+        "adds": ["gdn", "roy", "royq", "roys", "roym"],
         "removes": ["npa"]
       },
       {
@@ -3486,8 +3571,12 @@
         },
         "hidden": [
           "akc",
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -3804,8 +3893,12 @@
         },
         "hidden": [
           "akc",
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -4179,7 +4272,21 @@
           "bal": "Сдают только организации, у контрагента форма собственности «ИП»",
           "cap": "Сдают только организации, у контрагента форма собственности «ИП»"
         },
-        "hidden": ["roy", "bon", "socip", "imp", "imh", "imi", "eco", "utlq", "utli"],
+        "hidden": [
+          "roys",
+          "roym",
+          "bon",
+          "infr",
+          "lic",
+          "licd",
+          "socip",
+          "imp",
+          "imh",
+          "imi",
+          "eco",
+          "utlq",
+          "utli"
+        ],
         "stat": [
           "pipm",
           "pipy",
@@ -4428,8 +4535,12 @@
         },
         "hidden": [
           "akc",
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -4736,6 +4847,9 @@
         "hidden": [
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -5024,6 +5138,9 @@
         "hidden": [
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -5341,8 +5458,12 @@
         },
         "hidden": [
           "akc",
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -5708,7 +5829,20 @@
           "bal": "Сдают только организации, у контрагента форма собственности «ИП»",
           "cap": "Сдают только организации, у контрагента форма собственности «ИП»"
         },
-        "hidden": ["royq", "bon", "socip", "imp", "imh", "imi", "eco", "utlq", "utli"],
+        "hidden": [
+          "royq",
+          "bon",
+          "infr",
+          "lic",
+          "licd",
+          "socip",
+          "imp",
+          "imh",
+          "imi",
+          "eco",
+          "utlq",
+          "utli"
+        ],
         "stat": [
           "pipm",
           "pipy",
@@ -5920,6 +6054,9 @@
         "hidden": [
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -6203,7 +6340,19 @@
           "pipm": "Сдают только ИП, у контрагента форма собственности «ОсОО»",
           "pipy": "Сдают только ИП, у контрагента форма собственности «ОсОО»"
         },
-        "hidden": ["royq", "bon", "imp", "imh", "imi", "eco", "utlq", "utli"],
+        "hidden": [
+          "royq",
+          "bon",
+          "infr",
+          "lic",
+          "licd",
+          "imp",
+          "imh",
+          "imi",
+          "eco",
+          "utlq",
+          "utli"
+        ],
         "stat": [
           "t1y",
           "t1m",
@@ -6505,6 +6654,9 @@
         "hidden": [
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -6806,8 +6958,12 @@
         },
         "hidden": [
           "akc",
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -7169,7 +7325,21 @@
           "bal": "Сдают только организации, у контрагента форма собственности «ИП»",
           "cap": "Сдают только организации, у контрагента форма собственности «ИП»"
         },
-        "hidden": ["roy", "bon", "socip", "imp", "imh", "imi", "eco", "utlq", "utli"],
+        "hidden": [
+          "roys",
+          "roym",
+          "bon",
+          "infr",
+          "lic",
+          "licd",
+          "socip",
+          "imp",
+          "imh",
+          "imi",
+          "eco",
+          "utlq",
+          "utli"
+        ],
         "stat": [
           "pipm",
           "pipy",
@@ -7418,8 +7588,12 @@
         },
         "hidden": [
           "akc",
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -7742,8 +7916,12 @@
         },
         "hidden": [
           "akc",
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -8050,6 +8228,9 @@
         "hidden": [
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -8326,6 +8507,9 @@
         "hidden": [
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -8686,7 +8870,21 @@
           "bal": "Сдают только организации, у контрагента форма собственности «ИП»",
           "cap": "Сдают только организации, у контрагента форма собственности «ИП»"
         },
-        "hidden": ["royq", "bon", "socip", "imp", "imh", "imi", "ecom", "eco", "utlq", "utli"],
+        "hidden": [
+          "royq",
+          "bon",
+          "infr",
+          "lic",
+          "licd",
+          "socip",
+          "imp",
+          "imh",
+          "imi",
+          "ecom",
+          "eco",
+          "utlq",
+          "utli"
+        ],
         "stat": [
           "pipm",
           "pipy",
@@ -8895,7 +9093,19 @@
           "pipm": "Сдают только ИП, у контрагента форма собственности «ОсОО»",
           "pipy": "Сдают только ИП, у контрагента форма собственности «ОсОО»"
         },
-        "hidden": ["royq", "bon", "imp", "imh", "imi", "eco", "utlq", "utli"],
+        "hidden": [
+          "royq",
+          "bon",
+          "infr",
+          "lic",
+          "licd",
+          "imp",
+          "imh",
+          "imi",
+          "eco",
+          "utlq",
+          "utli"
+        ],
         "stat": [
           "t1y",
           "t1m",
@@ -9214,8 +9424,12 @@
         },
         "hidden": [
           "akc",
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -9538,8 +9752,12 @@
         },
         "hidden": [
           "akc",
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -9845,8 +10063,12 @@
           "pipy": "Сдают только ИП, у контрагента форма собственности «ОсОО»"
         },
         "hidden": [
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -10180,6 +10402,9 @@
           "akc",
           "roy",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -10463,8 +10688,12 @@
           "pipy": "Сдают только ИП, у контрагента форма собственности «ОсОО»"
         },
         "hidden": [
-          "roy",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -10775,6 +11004,9 @@
         "hidden": [
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -11131,7 +11363,20 @@
           "bal": "Сдают только организации, у контрагента форма собственности «ИП»",
           "cap": "Сдают только организации, у контрагента форма собственности «ИП»"
         },
-        "hidden": ["royq", "bon", "socip", "imp", "imh", "imi", "eco", "utlq", "utli"],
+        "hidden": [
+          "royq",
+          "bon",
+          "infr",
+          "lic",
+          "licd",
+          "socip",
+          "imp",
+          "imh",
+          "imi",
+          "eco",
+          "utlq",
+          "utli"
+        ],
         "stat": [
           "pipm",
           "pipy",
@@ -11343,6 +11588,9 @@
         "hidden": [
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -11645,6 +11893,9 @@
         "hidden": [
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -11925,7 +12176,19 @@
           "pipm": "Сдают только ИП, у контрагента форма собственности «ОсОО»",
           "pipy": "Сдают только ИП, у контрагента форма собственности «ОсОО»"
         },
-        "hidden": ["royq", "bon", "imp", "imh", "imi", "eco", "utlq", "utli"],
+        "hidden": [
+          "royq",
+          "bon",
+          "infr",
+          "lic",
+          "licd",
+          "imp",
+          "imh",
+          "imi",
+          "eco",
+          "utlq",
+          "utli"
+        ],
         "stat": [
           "t1y",
           "t1m",
@@ -12147,7 +12410,20 @@
           "pipm": "Сдают только ИП, у контрагента форма собственности «ОсОО»",
           "pipy": "Сдают только ИП, у контрагента форма собственности «ОсОО»"
         },
-        "hidden": ["akc", "royq", "bon", "imp", "imh", "imi", "eco", "utlq", "utli"],
+        "hidden": [
+          "akc",
+          "royq",
+          "bon",
+          "infr",
+          "lic",
+          "licd",
+          "imp",
+          "imh",
+          "imi",
+          "eco",
+          "utlq",
+          "utli"
+        ],
         "stat": [
           "t1y",
           "t1m",
@@ -12394,6 +12670,9 @@
           "akc",
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -12705,6 +12984,9 @@
           "akc",
           "royq",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "imp",
           "imh",
           "imi",
@@ -12991,7 +13273,20 @@
           "pipm": "Сдают только ИП, у контрагента форма собственности «ОсОО»",
           "pipy": "Сдают только ИП, у контрагента форма собственности «ОсОО»"
         },
-        "hidden": ["akc", "royq", "bon", "imp", "imh", "imi", "eco", "utlq", "utli"],
+        "hidden": [
+          "akc",
+          "royq",
+          "bon",
+          "infr",
+          "lic",
+          "licd",
+          "imp",
+          "imh",
+          "imi",
+          "eco",
+          "utlq",
+          "utli"
+        ],
         "stat": [
           "t1y",
           "t1m",
@@ -13178,7 +13473,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -13329,6 +13629,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -13629,7 +13950,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -13800,7 +14126,14 @@
             "must": ""
           },
           {
-            "code": "roy",
+            "code": "roys",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "roym",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -13808,6 +14141,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -14097,7 +14451,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -14276,6 +14635,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -14558,7 +14938,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -14737,6 +15122,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -14970,7 +15376,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -15149,6 +15560,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -15443,7 +15875,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -15622,6 +16059,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -16485,7 +16943,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -16664,6 +17127,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -17521,7 +18005,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -17700,6 +18189,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -17926,7 +18436,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -18108,6 +18623,27 @@
             "grp": "choice",
             "pre": false,
             "why": "Разовый: создаётся через «Разовый отчёт» при выдаче или расширении лицензии",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": true,
+            "why": "Основание: недропользование",
+            "must": "обязателен по основанию (недропользование)"
+          },
+          {
+            "code": "lic",
+            "grp": "choice",
+            "pre": false,
+            "why": "Если лицензия на поиск, разведку или разработка ещё на стадии проектирования",
+            "must": ""
+          },
+          {
+            "code": "licd",
+            "grp": "choice",
+            "pre": false,
+            "why": "Если добыча уже идёт, а за год добыто меньше 90 % плана",
             "must": ""
           },
           {
@@ -18393,7 +18929,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -18572,6 +19113,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -18860,7 +19422,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -19011,6 +19578,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -19237,7 +19825,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -19388,6 +19981,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -19604,7 +20218,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -19755,6 +20374,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -20077,7 +20717,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -20228,6 +20873,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -20555,7 +21221,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -20734,6 +21405,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -20990,7 +21682,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -21141,6 +21838,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -21467,7 +22185,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -21618,6 +22341,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -21917,7 +22661,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -22068,6 +22817,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -22299,7 +23069,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -22457,6 +23232,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -22696,7 +23492,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -22867,21 +23668,35 @@
             "must": "обязателен по статусу «Добыча золота, серебра, меди, сурьмы, ртути, вольфрама, олова»"
           },
           {
-            "code": "roy",
+            "code": "royq",
             "grp": "status",
             "pre": true,
             "why": "По статусу «Добыча золота, серебра, меди, сурьмы, ртути, вольфрама, олова»",
             "must": "обязателен по статусу «Добыча золота, серебра, меди, сурьмы, ртути, вольфрама, олова»"
           },
           {
-            "code": "royq",
+            "code": "bon",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
             "must": ""
           },
           {
-            "code": "bon",
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -23112,7 +23927,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -23263,6 +24083,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -23527,7 +24368,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -23698,7 +24544,14 @@
             "must": ""
           },
           {
-            "code": "roy",
+            "code": "roys",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "roym",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -23706,6 +24559,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -23951,7 +24825,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -24102,6 +24981,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -24353,7 +25253,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -24535,6 +25440,27 @@
             "grp": "choice",
             "pre": false,
             "why": "Разовый: создаётся через «Разовый отчёт» при выдаче или расширении лицензии",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": true,
+            "why": "Основание: недропользование",
+            "must": "обязателен по основанию (недропользование)"
+          },
+          {
+            "code": "lic",
+            "grp": "choice",
+            "pre": false,
+            "why": "Если лицензия на поиск, разведку или разработка ещё на стадии проектирования",
+            "must": ""
+          },
+          {
+            "code": "licd",
+            "grp": "choice",
+            "pre": false,
+            "why": "Если добыча уже идёт, а за год добыто меньше 90 % плана",
             "must": ""
           },
           {
@@ -24758,7 +25684,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -24937,6 +25868,27 @@
           },
           {
             "code": "bon",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "lic",
+            "grp": "basis",
+            "pre": false,
+            "why": "Если есть: недропользование",
+            "must": ""
+          },
+          {
+            "code": "licd",
             "grp": "basis",
             "pre": false,
             "why": "Если есть: недропользование",
@@ -25249,7 +26201,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -25431,6 +26388,27 @@
             "grp": "choice",
             "pre": false,
             "why": "Разовый: создаётся через «Разовый отчёт» при выдаче или расширении лицензии",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": true,
+            "why": "Основание: недропользование",
+            "must": "обязателен по основанию (недропользование)"
+          },
+          {
+            "code": "lic",
+            "grp": "choice",
+            "pre": false,
+            "why": "Если лицензия на поиск, разведку или разработка ещё на стадии проектирования",
+            "must": ""
+          },
+          {
+            "code": "licd",
+            "grp": "choice",
+            "pre": false,
+            "why": "Если добыча уже идёт, а за год добыто меньше 90 % плана",
             "must": ""
           },
           {
@@ -25716,7 +26694,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -25887,7 +26870,14 @@
             "must": ""
           },
           {
-            "code": "roy",
+            "code": "roys",
+            "grp": "basis",
+            "pre": true,
+            "why": "Основание: недропользование",
+            "must": "обязателен по основанию (недропользование)"
+          },
+          {
+            "code": "roym",
             "grp": "basis",
             "pre": true,
             "why": "Основание: недропользование",
@@ -25898,6 +26888,27 @@
             "grp": "choice",
             "pre": false,
             "why": "Разовый: создаётся через «Разовый отчёт» при выдаче или расширении лицензии",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": true,
+            "why": "Основание: недропользование",
+            "must": "обязателен по основанию (недропользование)"
+          },
+          {
+            "code": "lic",
+            "grp": "choice",
+            "pre": false,
+            "why": "Если лицензия на поиск, разведку или разработка ещё на стадии проектирования",
+            "must": ""
+          },
+          {
+            "code": "licd",
+            "grp": "choice",
+            "pre": false,
+            "why": "Если добыча уже идёт, а за год добыто меньше 90 % плана",
             "must": ""
           },
           {
@@ -26190,7 +27201,12 @@
           "gdn",
           "roy",
           "royq",
+          "roys",
+          "roym",
           "bon",
+          "infr",
+          "lic",
+          "licd",
           "enq",
           "enm",
           "etr",
@@ -26372,6 +27388,27 @@
             "grp": "choice",
             "pre": false,
             "why": "Разовый: создаётся через «Разовый отчёт» при выдаче или расширении лицензии",
+            "must": ""
+          },
+          {
+            "code": "infr",
+            "grp": "basis",
+            "pre": true,
+            "why": "Основание: недропользование",
+            "must": "обязателен по основанию (недропользование)"
+          },
+          {
+            "code": "lic",
+            "grp": "choice",
+            "pre": false,
+            "why": "Если лицензия на поиск, разведку или разработка ещё на стадии проектирования",
+            "must": ""
+          },
+          {
+            "code": "licd",
+            "grp": "choice",
+            "pre": false,
+            "why": "Если добыча уже идёт, а за год добыто меньше 90 % плана",
             "must": ""
           },
           {

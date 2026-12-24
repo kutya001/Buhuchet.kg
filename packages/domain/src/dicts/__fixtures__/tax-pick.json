@@ -75,9 +75,54 @@
         "preselect": true
       },
       {
+        "code": "roys",
+        "kind": "cross",
+        "pickGroup": "basis",
+        "regimes": [],
+        "bases": ["subsoil"],
+        "authority": "ГНС",
+        "preselect": true
+      },
+      {
+        "code": "roym",
+        "kind": "cross",
+        "pickGroup": "basis",
+        "regimes": [],
+        "bases": ["subsoil"],
+        "authority": "ГНС",
+        "preselect": true
+      },
+      {
         "code": "bon",
         "kind": "cross",
         "pickGroup": "optional",
+        "regimes": [],
+        "bases": ["subsoil"],
+        "authority": "ГНС",
+        "preselect": false
+      },
+      {
+        "code": "infr",
+        "kind": "cross",
+        "pickGroup": "basis",
+        "regimes": [],
+        "bases": ["subsoil"],
+        "authority": "ГНС",
+        "preselect": true
+      },
+      {
+        "code": "lic",
+        "kind": "cross",
+        "pickGroup": "basis",
+        "regimes": [],
+        "bases": ["subsoil"],
+        "authority": "ГНС",
+        "preselect": false
+      },
+      {
+        "code": "licd",
+        "kind": "cross",
+        "pickGroup": "basis",
         "regimes": [],
         "bases": ["subsoil"],
         "authority": "ГНС",
@@ -1261,7 +1306,7 @@
       { "code": "emissions", "name": "Есть выбросы, сбросы или размещение отходов" },
       { "code": "utilGoods", "name": "Производство или импорт товаров с утилизационным сбором" }
     ],
-    "benefitAdds": ["pkid", "pvtd", "gdn", "roy", "fin"],
+    "benefitAdds": ["pkid", "pvtd", "gdn", "roy", "royq", "roys", "roym", "fin"],
     "regimeFullNames": {
       "ОНР": "Общий налоговый режим (ОНР)",
       "Патент": "Налог на основе патента",
@@ -1342,7 +1387,10 @@
           { "title": "Есть жилые объекты", "codes": ["imh"] },
           { "title": "Есть земля", "codes": ["imn"] },
           { "title": "Импорт из ЕАЭС", "codes": ["imp"] },
-          { "title": "Недропользование", "codes": ["roy", "royq", "bon"] },
+          {
+            "title": "Недропользование",
+            "codes": ["roy", "royq", "roys", "roym", "bon", "infr", "lic", "licd"]
+          },
           { "title": "Выплаты иностранным организациям", "codes": ["pni"] },
           { "title": "Аренда государственного имущества", "codes": ["imi"] },
           { "title": "Есть выбросы, сбросы или размещение отходов", "codes": ["eco"] },
@@ -1356,7 +1404,12 @@
         "id": "status",
         "title": "По статусам",
         "who": "Резиденты ПВТ, ПКИ, СЭЗ и другие льготы и особые статусы",
-        "subs": [{ "title": "", "codes": ["gdn", "roy", "pvtd", "sez", "fin", "pkid"] }]
+        "subs": [
+          {
+            "title": "",
+            "codes": ["gdn", "roy", "royq", "roys", "roym", "pvtd", "sez", "fin", "pkid"]
+          }
+        ]
       },
       {
         "id": "stat",

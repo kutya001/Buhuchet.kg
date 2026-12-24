@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from '../context';
 import {
@@ -10,7 +10,7 @@ import {
   users,
 } from '../schema';
 import { seedAll } from '../seed';
-import { copyRoyToRoyq, lawLinkRows, seedLawLinks } from '../seed/law-links';
+import { copyRoyTo, ROY_COMPANIONS, lawLinkRows, seedLawLinks } from '../seed/law-links';
 import { seedPlatformReference } from '../seed/platform';
 import { seedPlatformDicts } from '../seed/platform-dicts';
 import { readSpecJson } from '../spec-data';
@@ -65,22 +65,22 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
     await db?.drop();
   });
 
-  it('первое наполнение: 18 актов и 426 ссылки у 232 записей пяти справочников', async () => {
+  it('первое наполнение: 20 актов и 443 ссылки у 239 записей пяти справочников', async () => {
     const want = lawLinkRows(refDB);
-    expect(want.acts).toHaveLength(18);
-    expect(want.records.flatMap((r) => r.links)).toHaveLength(426);
-    expect(first.acts).toEqual({ inserted: 18, updated: 0, unchanged: 0 });
-    expect(first.links.inserted).toBe(232);
+    expect(want.acts).toHaveLength(20);
+    expect(want.records.flatMap((r) => r.links)).toHaveLength(443);
+    expect(first.acts).toEqual({ inserted: 20, updated: 0, unchanged: 0 });
+    expect(first.links.inserted).toBe(239);
     const [n] = await db.admin.db.select({ n: sql<number>`count(*)::int` }).from(lawLinks);
-    expect(n!.n).toBe(426);
+    expect(n!.n).toBe(443);
     const dicts = await db.admin.db
       .select({ dict: lawLinks.dict, n: sql<number>`count(*)::int` })
       .from(lawLinks)
       .groupBy(lawLinks.dict);
     expect(Object.fromEntries(dicts.map((d) => [d.dict, d.n]))).toEqual({
-      taxes: 39,
+      taxes: 44,
       en_rates: 21,
-      report_types: 281,
+      report_types: 293,
       regimes: 12,
       benefits: 73,
     });
@@ -132,12 +132,12 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
   it('повторное наполнение ничего не дублирует; с --update без изменений — тоже', async () => {
     const again = await seedLawLinks(db.admin.db, refDB, { update: false });
     expect(again.acts.inserted).toBe(0);
-    expect(again.links).toEqual({ inserted: 0, updated: 0, unchanged: 232 });
+    expect(again.links).toEqual({ inserted: 0, updated: 0, unchanged: 239 });
     const update = await seedLawLinks(db.admin.db, refDB, { update: true });
-    expect(update.acts).toEqual({ inserted: 0, updated: 0, unchanged: 18 });
-    expect(update.links).toEqual({ inserted: 0, updated: 0, unchanged: 232 });
+    expect(update.acts).toEqual({ inserted: 0, updated: 0, unchanged: 20 });
+    expect(update.links).toEqual({ inserted: 0, updated: 0, unchanged: 239 });
     const [n] = await db.admin.db.select({ n: sql<number>`count(*)::int` }).from(lawLinks);
-    expect(n!.n).toBe(426);
+    expect(n!.n).toBe(443);
   });
 
   it('с --update изменённые ссылки записи заменяются, а поправленные в Админке — нет', async () => {
@@ -208,7 +208,7 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
     try {
       const report = await seedLawLinks(db.admin.db, changed, { update: true });
       // Порядок сдвинулся у всех актов, кроме поправленного в Админке.
-      expect(report.acts).toEqual({ inserted: 0, updated: 17, unchanged: 1 });
+      expect(report.acts).toEqual({ inserted: 0, updated: 19, unchanged: 1 });
       const [after] = await db.admin.db.select().from(lawActs).where(eq(lawActs.key, 'nk'));
       expect(after).toMatchObject({
         name: 'Налоговый кодекс (новое название)',
@@ -218,7 +218,7 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
         url: 'https://cbd.minjust.gov.kg/3-39/edition/1/ru',
         note: 'заметка',
         editions: { '2027-01-01': 1 },
-        sortOrder: 18,
+        sortOrder: 20,
         version: 2,
       });
       const [secondAfter] = await db.admin.db
@@ -293,7 +293,7 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
   it('организация видит акты и ссылки, но не меняет их', async () => {
     await withOrgContext(db.app.db, { orgId: ORG_A }, async (tx) => {
       const [n] = await tx.select({ n: sql<number>`count(*)::int` }).from(lawLinks);
-      expect(n!.n).toBe(426);
+      expect(n!.n).toBe(443);
     });
     const attempts = [
       (tx: Parameters<Parameters<typeof withOrgContext>[2]>[0]) =>
@@ -378,7 +378,7 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
       },
       { orgId: ORG_B, reportTypeCode: 'nds', enabled: true, remindDays: [7, 3] },
     ]);
-    expect(await copyRoyToRoyq(db.admin.db)).toBe(1);
+    expect(await copyRoyTo(db.admin.db, ['royq'])).toBe(1);
     const rows = await db.admin.db.select().from(orgReportTypes);
     expect(rows.filter((r) => r.reportTypeCode === 'royq')).toEqual([
       expect.objectContaining({
@@ -394,7 +394,7 @@ describe.skipIf(!databaseAvailable())('Ссылки на закон: напол�
       .update(orgReportTypes)
       .set({ enabled: false })
       .where(and(eq(orgReportTypes.orgId, ORG_A), eq(orgReportTypes.reportTypeCode, 'royq')));
-    expect(await copyRoyToRoyq(db.admin.db)).toBe(0);
+    expect(await copyRoyTo(db.admin.db, ['royq'])).toBe(0);
     const after = await db.admin.db.select().from(orgReportTypes);
     expect(after.find((r) => r.orgId === ORG_A && r.reportTypeCode === 'royq')!.enabled).toBe(
       false,
@@ -446,29 +446,32 @@ describe.skipIf(!databaseAvailable())(
   },
 );
 
-/** refDB.json без вида `royq`: справочники, какими они были до прототипа v181. */
-function withoutRoyq(value: unknown): unknown {
+const isCompanion = (v: unknown) => (ROY_COMPANIONS as readonly unknown[]).includes(v);
+
+/** refDB.json без видов, которые подключаются вместе с роялти: справочники, какими они были до v181. */
+function withoutCompanions(value: unknown): unknown {
   if (Array.isArray(value))
     return value
       .filter(
         (v) =>
-          v !== 'royq' && !(v && typeof v === 'object' && (v as { id?: unknown }).id === 'royq'),
+          !isCompanion(v) &&
+          !(v && typeof v === 'object' && isCompanion((v as { id?: unknown }).id)),
       )
-      .map(withoutRoyq);
+      .map(withoutCompanions);
   if (value && typeof value === 'object')
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutRoyq(v)]));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutCompanions(v)]));
   return value;
 }
 
 describe.skipIf(!databaseAvailable())(
-  'Квартальное роялти на базе, где вида royq ещё нет (рабочий сайт: миграции, затем наполнение)',
+  'Виды недропользователей на базе, где их ещё нет (рабочий сайт: миграции, затем наполнение)',
   () => {
     let db: TestDatabase;
 
     beforeAll(async () => {
       db = await createTestDatabase();
       const refDB = await readSpecJson<Ref>('data/refDB.json');
-      await seedPlatformDicts(db.admin.db, withoutRoyq(refDB), { update: false });
+      await seedPlatformDicts(db.admin.db, withoutCompanions(refDB), { update: false });
       await db.admin.db.insert(organizations).values([
         { id: ORG_A, slug: 'law-prod-a', name: 'А' },
         { id: ORG_B, slug: 'law-prod-b', name: 'Б' },
@@ -483,18 +486,30 @@ describe.skipIf(!databaseAvailable())(
       await db?.drop();
     });
 
-    it('наполнение заводит royq и подключает его организации с включённым роялти; повтор — ничего', async () => {
-      const royq = () =>
-        db.admin.db.select().from(orgReportTypes).where(eq(orgReportTypes.reportTypeCode, 'royq'));
-      expect(await royq()).toEqual([]);
+    it('наполнение заводит royq и виды прототипа v218 и подключает их организации с включённым роялти; повтор — ничего', async () => {
+      const added = () =>
+        db.admin.db
+          .select()
+          .from(orgReportTypes)
+          .where(inArray(orgReportTypes.reportTypeCode, [...ROY_COMPANIONS]));
+      expect(await added()).toEqual([]);
       const first = await seedAll(db.admin.db, { update: true, demo: false });
-      expect(first.royq).toBe(1);
-      expect(await royq()).toEqual([
-        expect.objectContaining({ orgId: ORG_A, enabled: true, remindDays: [5], needFile: true }),
-      ]);
+      expect(first.royq).toBe(ROY_COMPANIONS.length);
+      const rows = await added();
+      expect(rows.map((r) => r.reportTypeCode).sort()).toEqual([...ROY_COMPANIONS].sort());
+      for (const r of rows) {
+        expect(r).toMatchObject({ orgId: ORG_A, enabled: true, remindDays: [5], needFile: true });
+      }
+      // Организация отключила вид — следующее наполнение его не включает.
+      await db.admin.db
+        .update(orgReportTypes)
+        .set({ enabled: false })
+        .where(eq(orgReportTypes.reportTypeCode, 'lic'));
       const again = await seedAll(db.admin.db, { update: true, demo: false });
       expect(again.royq).toBe(0);
-      expect(await royq()).toHaveLength(1);
+      const after = await added();
+      expect(after).toHaveLength(ROY_COMPANIONS.length);
+      expect(after.find((r) => r.reportTypeCode === 'lic')!.enabled).toBe(false);
     });
   },
 );

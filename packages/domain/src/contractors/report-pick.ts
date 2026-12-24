@@ -250,7 +250,10 @@ export function reportPick(s: PickSubject, dict: PickDict, date: string, t: Tran
       continue;
     }
     const adds = benefits.filter((b) => b.adds.includes(type.code));
-    if (adds.length) {
+    // Вид по основанию статус добавляет только своего размера бизнеса (прототип v218): ЛЬГ-23 — роялти своего
+    // размера, а не все четыре. «Субъект публичного интереса» сдаёт отчётность при любом размере (п. 51).
+    const sized = type.pickGroup === 'basis' && type.bizSizes.length > 0;
+    if (adds.length && (!sized || type.bizSizes.includes(s.bizSize))) {
       const names = quote(adds.map((b) => b.name));
       put(
         type,

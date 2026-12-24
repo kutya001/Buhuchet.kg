@@ -33,7 +33,7 @@ const DICTS = [
     '/api/report-types',
     ReportTypes,
     ReportType,
-    146,
+    151,
     ['pvt', 'ims', 'imu', 'trn', 'zem', 't1q', 'pre', 'inv'],
   ],
   ['/api/tax-regimes', TaxRegimes, TaxRegime, 12, 1],

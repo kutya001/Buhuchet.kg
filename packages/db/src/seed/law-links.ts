@@ -5,7 +5,7 @@ import {
   lawEditionDate,
   type LawLinkDict,
 } from '@buhuchet/domain';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../client';
 import {
@@ -303,29 +303,37 @@ export async function seedLawLinks(
   return { acts: acts$, links: links$ };
 }
 
-/** Есть ли в каталоге вид отчёта `royq` (квартальное роялти, прототип v181). */
-export async function hasRoyq(db: Db): Promise<boolean> {
-  const [row] = await db
+/**
+ * Виды, которые подключаются организациям вместе с роялти (`roy`): квартальное роялти (прототип v181) и
+ * платежи недропользователей — роялти среднего бизнеса, инфраструктура, сборы за лицензию (прототип v218).
+ */
+export const ROY_COMPANIONS = ['royq', 'roys', 'roym', 'infr', 'lic', 'licd'] as const;
+
+/** Каких видов из `ROY_COMPANIONS` в каталоге ещё нет. */
+export async function missingRoyCompanions(db: Db): Promise<string[]> {
+  const rows = await db
     .select({ code: reportTypes.code })
     .from(reportTypes)
-    .where(eq(reportTypes.code, 'royq'));
-  return Boolean(row);
+    .where(inArray(reportTypes.code, [...ROY_COMPANIONS]));
+  const have = new Set(rows.map((r) => r.code));
+  return ROY_COMPANIONS.filter((c) => !have.has(c));
 }
 
 /**
- * Квартальное роялти организациям, у которых подключено роялти (прототип v181, миграция `law30`; план
- * разработки 01.12.2026, этап 0, П5): с теми же настройками; уже подключённое (и отключённое) не
- * меняется, назначения контрагентов не трогаются. Тот же шаг — в миграции 0183 для базы, где `royq` уже
- * был; наполнение зовёт его только в прогоне, который завёл `royq` (выпуск: миграции раньше наполнения).
- * Возвращает, скольким организациям подключено.
+ * Подключить виды `codes` организациям, у которых подключено роялти (прототип v181, миграция `law30`; план
+ * разработки 01.12.2026, этап 0, П5; прототип v218): с теми же настройками; уже подключённое (и отключённое)
+ * не меняется, назначения контрагентов не трогаются. Тот же шаг для `royq` — в миграции 0183 для базы, где
+ * вид уже был; наполнение зовёт его только в прогоне, который завёл эти виды (выпуск: миграции раньше
+ * наполнения). Возвращает, сколько видов подключено (по всем организациям).
  */
-export async function copyRoyToRoyq(db: Db): Promise<number> {
+export async function copyRoyTo(db: Db, codes: readonly string[]): Promise<number> {
+  if (!codes.length) return 0;
   const rows = await db.execute<{ org_id: string }>(sql`
     insert into org_report_types (org_id, report_type_code, enabled, remind_days, need_file, need_receipt)
-    select o.org_id, 'royq', o.enabled, o.remind_days, o.need_file, o.need_receipt
+    select o.org_id, t.code, o.enabled, o.remind_days, o.need_file, o.need_receipt
     from org_report_types o
+    join report_types t on ${inArray(sql`t.code`, [...codes])}
     where o.report_type_code = 'roy' and o.enabled
-      and exists (select 1 from report_types t where t.code = 'royq')
     on conflict (org_id, report_type_code) do nothing
     returning org_id`);
   return rows.length;

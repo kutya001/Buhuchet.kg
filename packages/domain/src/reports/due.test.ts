@@ -261,6 +261,41 @@ describe('периоды и сроки отчётов — как в протот
     expect(reportDue(utli, ev('2026-11-18'), calendar).payDue).toBe('2026-12-03');
   });
 
+  it('сборы за лицензию на недра (прототип v218): расчёт за текущий год — до 1 марта этого года, за недобычу — до 1 марта следующего; у первого — четыре платежа', () => {
+    const lic = effectiveRule(type('lic'), null, null);
+    expect(reportDue(lic, { period: 'Y', start: '2027-01-01' }, calendar)).toMatchObject({
+      base: '2027-03-01',
+      due: '2027-03-01',
+    });
+    expect(type('lic').paySchedule).toEqual([
+      [4, 20],
+      [7, 20],
+      [10, 20],
+      [12, 31],
+    ]);
+    const licd = effectiveRule(type('licd'), null, null);
+    expect(reportDue(licd, { period: 'Y', start: '2026-01-01' }, calendar)).toEqual({
+      base: '2027-03-01',
+      due: '2027-03-01',
+      payDue: '2027-03-01',
+    });
+    // Роялти среднего бизнеса: отчёт за квартал — без срока оплаты, уплата — каждый месяц.
+    expect(
+      reportDue(
+        effectiveRule(type('roys'), null, null),
+        { period: 'Q', start: '2027-01-01' },
+        calendar,
+      ),
+    ).toMatchObject({ base: '2027-04-20', payDue: null });
+    expect(
+      reportDue(
+        effectiveRule(type('roym'), null, null),
+        { period: 'M', start: '2027-01-01' },
+        calendar,
+      ),
+    ).toMatchObject({ base: '2027-02-20', payDue: '2027-02-22' });
+  });
+
   it('п. 5 приёмки: срок на нерабочем дне переносится на ближайший рабочий, на рабочей субботе — нет', () => {
     // НДС за сентябрь 2026: 25.10.2026 — воскресенье → 26.10.2026.
     const nds = effectiveRule(type('nds'), null, null);

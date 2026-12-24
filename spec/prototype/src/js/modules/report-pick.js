@@ -35,7 +35,8 @@ function pkCalc(cx){const rs=regsOf(cx),bens=pkBens(cx),bases=new Set(cx.bases||
     if(!pkWho(t,cx)){out.off[t.id]=`Для этой формы собственности не сдаётся: ${whoText(t.who)}`;return}
     const rm=bens.filter(b=>(b.removes||[]).includes(t.id));if(rm.length){out.no[t.id]=rm.map(b=>b.name);return}
     const ad=bens.filter(b=>(b.adds||[]).includes(t.id));
-    if(ad.length)return put(t,'status',t.preselect!==false,`По статусу «${ad.map(b=>b.name).join('», «')}»`);
+    // Вид «по основанию», добавленный статусом, учитывает свой «Размер бизнеса»: по ЛЬГ-23 — роялти только своего размера. Остальные статус добавляет при любом размере: по ЛЬГ-31 финансовую отчётность сдаёт и малый бизнес
+    if(ad.length&&(t.group!=='basis'||!(t.bizSize||[]).length||t.bizSize.includes(size)))return put(t,'status',t.preselect!==false,`По статусу «${ad.map(b=>b.name).join('», «')}»`);
     const gk=()=>{const k=pkGkCode(t,cx);if(k)put(t,'gked',false,`Подходит по ГКЭД ${k}`)};
     if(t.oneOff&&(t.basis||[]).length){const on=t.basis.some(k=>bases.has(k));return put(t,on?'choice':'basis',false,on?t.choice||PK_ONE:'Если есть: '+t.basis.map(baseLow).join(' или '))}
     if(t.group==='status'||t.group==='optional')return gk();
