@@ -1,3 +1,4 @@
+import { scheduleDues } from '../money/tax';
 import { describe, expect, it } from 'vitest';
 import { formatText } from '../l10n/texts';
 import { REPORTS_TEXTS } from '../l10n/reports-texts';
@@ -267,11 +268,12 @@ describe('периоды и сроки отчётов — как в протот
       base: '2027-03-01',
       due: '2027-03-01',
     });
-    expect(type('lic').paySchedule).toEqual([
-      [4, 20],
-      [7, 20],
-      [10, 20],
-      [12, 31],
+    // 20.04, 20.07, 20.10 и 31.12.2027 — рабочие дни.
+    expect(scheduleDues(type('lic').paySchedule, 2027, '2027-03-01', calendar)).toEqual([
+      '2027-04-20',
+      '2027-07-20',
+      '2027-10-20',
+      '2027-12-31',
     ]);
     const licd = effectiveRule(type('licd'), null, null);
     expect(reportDue(licd, { period: 'Y', start: '2026-01-01' }, calendar)).toEqual({

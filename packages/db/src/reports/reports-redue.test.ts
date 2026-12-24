@@ -1,5 +1,5 @@
 import { formatText, UI_TEXTS } from '@buhuchet/domain';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminCalendarPut } from '../admin/admin-calendar';
 import { adminTypeReportCounts } from '../admin/admin-platform-dicts';
@@ -33,6 +33,7 @@ import {
   type DueCatalog,
 } from './reports-redue';
 import {
+  assignments,
   duesRecalcs,
   productionCalendar,
   reports,
@@ -823,6 +824,69 @@ describe.skipIf(!databaseAvailable())(
           .set({ status: sent.status })
           .where(eq(reports.id, sent.id));
       }
+    });
+
+    it('(версия 218) новые справочники налогов: назначенные раньше формы у ИП и «Роялти мес.» у среднего бизнеса — назначения, отчёты, сроки и суммы на месте', async () => {
+      type Type = { id: string; name: string; who: string; bizSize?: string[]; desc?: string };
+      const refDB = await readSpecJson<Record<string, unknown>>('data/refDB.json');
+      // Прежняя версия: сельхозформу сдавали и ИП, «Роялти мес.» — средний и крупный бизнес.
+      const before: Record<string, Partial<Type>> = {
+        sh7: { who: 'all', desc: 'Прежнее описание' },
+        roy: { name: 'Роялти за недропользование, ежемесячный', bizSize: ['medium', 'large'] },
+      };
+      const old = {
+        ...refDB,
+        reportTypes: (refDB.reportTypes as Type[]).map((x) => ({ ...x, ...before[x.id] })),
+      };
+      const seed = (ref: unknown) =>
+        db.admin.db.transaction((tx) => seedPlatformDicts(tx, ref, { update: true }));
+      await seed(old);
+      const ids = await inOrg(a, async (tx) => [
+        await createContractor(
+          tx,
+          a.orgId,
+          fields({ name: 'ИП Асанов', inn: '20101199000218', formCode: 'ФС-02', gked: '01.11.1' }),
+          null,
+        ),
+        await createContractor(
+          tx,
+          a.orgId,
+          fields({ name: 'ОсОО «Рудник»', inn: '01504200510218', bizSize: 'medium' }),
+          null,
+        ),
+      ]);
+      const ctx = {
+        today: TODAY,
+        scope: undefined,
+        markPast: false,
+        confirm: false,
+        texts: ASSIGNMENT_TEXTS,
+      };
+      await inOrg(a, async (tx) => {
+        await createAssignment(tx, { ...assignment(ids[0]!), reportTypeCode: 'sh7' }, ctx);
+        await createAssignment(tx, { ...assignment(ids[1]!), reportTypeCode: 'roy' }, ctx);
+      });
+      const mine = inArray(reports.contractorId, ids);
+      await db.admin.db.update(reports).set({ amount: 1_250_050 }).where(mine);
+      const state = async () => ({
+        reports: await db.admin.db.select().from(reports).where(mine).orderBy(asc(reports.id)),
+        assigned: await db.admin.db
+          .select()
+          .from(assignments)
+          .where(inArray(assignments.contractorId, ids))
+          .orderBy(asc(assignments.id)),
+      });
+      const was = await state();
+      expect(new Set(was.reports.map((r) => r.reportTypeCode))).toEqual(new Set(['sh7', 'roy']));
+
+      await db.admin.db.delete(duesRecalcs);
+      await seed(refDB);
+      const [queued] = await db.admin.db.select().from(duesRecalcs);
+      expect(queued).toMatchObject({ kind: 'types', codes: ['roy', 'sh7'] });
+      await db.admin.db.delete(duesRecalcs);
+      const codes = ['roy', 'sh7'];
+      await redueAllOrgs(db.app.db, { kind: 'types', codes }, TODAY, { write: true, texts: TEXTS });
+      expect(await state()).toEqual(was);
     });
   },
 );

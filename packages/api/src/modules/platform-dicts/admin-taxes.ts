@@ -65,7 +65,7 @@ export const adminTaxInfoRoute = createRoute({
   responses: {
     200: {
       description:
-        'Размер бизнеса (ст. 4), пояснения к ставкам единого налога и налога на имущество',
+        'Размер бизнеса (ст. 174), пояснения к ставкам единого налога и налога на имущество',
       content: json(AdminTaxInfo),
     },
     ...denied,

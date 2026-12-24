@@ -350,6 +350,7 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
     page,
     baseURL,
   }) => {
+    test.slow(); // окно льгот, два открытия подбора и шесть поисков
     const farm = ['sh4', 'sh7', 'sh29', 'sh10', 'cen2'];
     const both = ['ecom', 'kino1'];
     await draft(page, baseURL, { form: 'ФС-02', regime: 'РЕЖ-01', gked: '01.11.1' });
@@ -364,7 +365,7 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
     const dialog = await openPick(page);
     await dialog.getByRole('button', { name: 'Есть имущество (здания, сооружения)' }).click();
     await expect(box(dialog, 'imn')).toBeChecked();
-    await dialog.getByRole('button', { name: 'Все', exact: true }).click();
+    await pickTab(dialog, 'Все');
     // Налог на прибыль льготы снимают, как раньше.
     await expect(box(dialog, 'npa')).not.toBeChecked();
     const find = (text: string) => dialog.getByRole('searchbox').fill(text);
@@ -396,7 +397,7 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
     await page.goto('/samples');
     await fill(page, { form: 'ФС-01', regime: 'РЕЖ-01', gked: '01.11.1' });
     const org = await openPick(page);
-    await org.getByRole('button', { name: 'Все', exact: true }).click();
+    await pickTab(org, 'Все');
     await openStat(org);
     for (const code of [...farm, ...both]) await expect(box(org, code)).toBeEnabled();
   });
@@ -420,7 +421,7 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
 
     await page.goto(`/samples?cp=${cp.id}`);
     const tab = page.locator('[data-pick-tab]');
-    await tab.getByRole('button', { name: 'Все', exact: true }).click();
+    await pickTab(tab, 'Все');
     await openStat(tab);
     await expect(row(tab, 'sh7')).toContainText('Назначен');
     const desc = await describe(tab, 'sh7');
@@ -447,7 +448,7 @@ test.describe('Этап 2: подбор отчётов и налогов', () =>
       ['medium', ['roys', 'roym']],
       ['large', ['roy']],
     ] as const;
-    await draft(page, baseURL, { form: 'ФС-01', regime: 'РЕЖ-01', gked: '07.29.0' });
+    await orgWithTypes(page.request, new URL(baseURL!).origin);
     for (const [biz, own] of sizes) {
       await page.goto('/samples');
       await fill(page, { form: 'ФС-01', regime: 'РЕЖ-01', gked: '07.29.0', biz });

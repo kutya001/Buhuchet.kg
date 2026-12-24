@@ -446,10 +446,9 @@ describe.skipIf(!databaseAvailable())(
   },
 );
 
-const isCompanion = (v: unknown) => (ROY_COMPANIONS as readonly unknown[]).includes(v);
-
-/** refDB.json без видов, которые подключаются вместе с роялти: справочники, какими они были до v181. */
-function withoutCompanions(value: unknown): unknown {
+/** refDB.json без видов `codes`: без всех спутников роялти — до v181, без пяти последних — до v218. */
+function without(value: unknown, codes: readonly string[]): unknown {
+  const isCompanion = (v: unknown) => (codes as readonly unknown[]).includes(v);
   if (Array.isArray(value))
     return value
       .filter(
@@ -457,9 +456,9 @@ function withoutCompanions(value: unknown): unknown {
           !isCompanion(v) &&
           !(v && typeof v === 'object' && isCompanion((v as { id?: unknown }).id)),
       )
-      .map(withoutCompanions);
+      .map((v) => without(v, codes));
   if (value && typeof value === 'object')
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutCompanions(v)]));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, without(v, codes)]));
   return value;
 }
 
@@ -471,7 +470,7 @@ describe.skipIf(!databaseAvailable())(
     beforeAll(async () => {
       db = await createTestDatabase();
       const refDB = await readSpecJson<Ref>('data/refDB.json');
-      await seedPlatformDicts(db.admin.db, withoutCompanions(refDB), { update: false });
+      await seedPlatformDicts(db.admin.db, without(refDB, ROY_COMPANIONS), { update: false });
       await db.admin.db.insert(organizations).values([
         { id: ORG_A, slug: 'law-prod-a', name: 'А' },
         { id: ORG_B, slug: 'law-prod-b', name: 'Б' },
@@ -510,6 +509,44 @@ describe.skipIf(!databaseAvailable())(
       const after = await added();
       expect(after).toHaveLength(ROY_COMPANIONS.length);
       expect(after.find((r) => r.reportTypeCode === 'lic')!.enabled).toBe(false);
+    });
+  },
+);
+
+describe.skipIf(!databaseAvailable())(
+  'Виды прототипа v218 на базе, где royq уже есть (рабочий сайт сейчас)',
+  () => {
+    let db: TestDatabase;
+
+    beforeAll(async () => {
+      db = await createTestDatabase();
+      const refDB = await readSpecJson<Ref>('data/refDB.json');
+      const added = ROY_COMPANIONS.filter((c) => c !== 'royq');
+      await seedPlatformDicts(db.admin.db, without(refDB, added), { update: false });
+      await db.admin.db.insert(organizations).values({ id: ORG_A, slug: 'roy-218', name: 'А' });
+      await db.admin.db.insert(orgReportTypes).values([
+        { orgId: ORG_A, reportTypeCode: 'roy', enabled: true, remindDays: [5] },
+        { orgId: ORG_A, reportTypeCode: 'royq', enabled: false, remindDays: [5] },
+      ]);
+    });
+
+    afterAll(async () => {
+      await db?.drop();
+    });
+
+    it('подключаются только пять новых, отключённый royq остаётся отключённым', async () => {
+      const report = await seedAll(db.admin.db, { update: true, demo: false });
+      expect(report.royq).toBe(5);
+      const rows = await db.admin.db.select().from(orgReportTypes);
+      expect(Object.fromEntries(rows.map((r) => [r.reportTypeCode, r.enabled]))).toEqual({
+        roy: true,
+        royq: false,
+        roys: true,
+        roym: true,
+        infr: true,
+        lic: true,
+        licd: true,
+      });
     });
   },
 );

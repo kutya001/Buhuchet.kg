@@ -622,7 +622,7 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
       employee('acc-a'),
     );
     const connect = await apiRequest(f.app, 'POST', '/api/org-report-types/connect', owner, {
-      connect: ['enq'],
+      connect: ['enq', 'sh7'],
       disconnect: [],
     });
     expect(connect.status).toBe(200);
@@ -636,6 +636,26 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
         details: { field: 'reportTypeCode' },
       },
     });
+    // Прототип v218: сельхозформы сдают только организации — ИП вид не назначается, причина с его формой.
+    await f.t.admin.db
+      .update(schema.contractors)
+      .set({ formCode: 'ФС-02' })
+      .where(eq(schema.contractors.id, cafe));
+    try {
+      const farm = await assign(owner, { contractorId: cafe, reportTypeCode: 'sh7' });
+      expect(farm.status).toBe(400);
+      expect(await farm.json()).toMatchObject({
+        error: {
+          code: 'report_type_incompatible',
+          message: 'Сдают только организации, у контрагента форма собственности «ИП»',
+        },
+      });
+    } finally {
+      await f.t.admin.db
+        .update(schema.contractors)
+        .set({ formCode: 'ФС-01' })
+        .where(eq(schema.contractors.id, cafe));
+    }
     // Режим со связью «не применяется» — не режим вида: назначение по-прежнему не подходит (как в сетке
     // «Кто что сдаёт» и окне массового назначения).
     await f.t.admin.db

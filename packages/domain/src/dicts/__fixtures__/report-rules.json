@@ -160,15 +160,12 @@
       },
       "authority": "ГНС",
       "payments": [
-        {
-          "name": "Роялти за недропользование, ежемесячный (средний и крупный бизнес)",
-          "authority": "ГНС"
-        }
+        { "name": "Роялти за недропользование, ежемесячный (крупный бизнес)", "authority": "ГНС" }
       ],
       "expected": {
         "due": "до 20-го числа месяца после отчётного",
         "pay": "как срок сдачи",
-        "pays": "Роялти за недропользование, ежемесячный (средний и крупный бизнес)"
+        "pays": "Роялти за недропользование, ежемесячный (крупный бизнес)"
       }
     },
     {
@@ -200,6 +197,57 @@
       }
     },
     {
+      "code": "roys",
+      "rule": {
+        "period": "Q",
+        "dueDay": 20,
+        "dueAfter": 1,
+        "dueMonth": null,
+        "dueFrom": "end",
+        "oneOff": false,
+        "act": "sub",
+        "payDay": null,
+        "payAfter": null,
+        "payMonth": null,
+        "paySchedule": null
+      },
+      "authority": "ГНС",
+      "payments": [],
+      "expected": {
+        "due": "до 20-го числа месяца после квартала",
+        "pay": "как срок сдачи",
+        "pays": ""
+      }
+    },
+    {
+      "code": "roym",
+      "rule": {
+        "period": "M",
+        "dueDay": 20,
+        "dueAfter": 1,
+        "dueMonth": null,
+        "dueFrom": "end",
+        "oneOff": false,
+        "act": "pay",
+        "payDay": null,
+        "payAfter": null,
+        "payMonth": null,
+        "paySchedule": null
+      },
+      "authority": "ГНС",
+      "payments": [
+        {
+          "name": "Роялти за недропользование, уплата за месяц (средний бизнес)",
+          "authority": "ГНС"
+        }
+      ],
+      "expected": {
+        "due": "до 20-го числа месяца после отчётного",
+        "pay": "как срок сдачи",
+        "pays": "Роялти за недропользование, уплата за месяц (средний бизнес)"
+      }
+    },
+    {
       "code": "bon",
       "rule": {
         "period": "Y",
@@ -220,6 +268,95 @@
         "due": "в течение 30 дней после события",
         "pay": "как срок сдачи",
         "pays": "Бонус за недропользование"
+      }
+    },
+    {
+      "code": "infr",
+      "rule": {
+        "period": "M",
+        "dueDay": 20,
+        "dueAfter": 1,
+        "dueMonth": null,
+        "dueFrom": "end",
+        "oneOff": false,
+        "act": "both",
+        "payDay": null,
+        "payAfter": null,
+        "payMonth": null,
+        "paySchedule": null
+      },
+      "authority": "ГНС",
+      "payments": [
+        {
+          "name": "Отчисления на развитие инфраструктуры местного значения (недропользователи)",
+          "authority": "ГНС"
+        }
+      ],
+      "expected": {
+        "due": "до 20-го числа месяца после отчётного",
+        "pay": "как срок сдачи",
+        "pays": "Отчисления на развитие инфраструктуры местного значения (недропользователи)"
+      }
+    },
+    {
+      "code": "lic",
+      "rule": {
+        "period": "Y",
+        "dueDay": 1,
+        "dueAfter": null,
+        "dueMonth": 3,
+        "dueFrom": "start",
+        "oneOff": false,
+        "act": "both",
+        "payDay": null,
+        "payAfter": null,
+        "payMonth": null,
+        "paySchedule": [
+          [4, 20],
+          [7, 20],
+          [10, 20],
+          [12, 31]
+        ]
+      },
+      "authority": "ГНС",
+      "payments": [
+        {
+          "name": "Сбор за удержание лицензии на недра (поиск, разведка, проектирование)",
+          "authority": "ГНС"
+        }
+      ],
+      "expected": {
+        "due": "до 1 марта того же года",
+        "pay": "4 платежа: до 20.04; 20.07; 20.10; 31.12",
+        "pays": "Сбор за удержание лицензии на недра (поиск, разведка, проектирование)"
+      }
+    },
+    {
+      "code": "licd",
+      "rule": {
+        "period": "Y",
+        "dueDay": 1,
+        "dueAfter": null,
+        "dueMonth": 3,
+        "dueFrom": "end",
+        "oneOff": false,
+        "act": "both",
+        "payDay": null,
+        "payAfter": null,
+        "payMonth": null,
+        "paySchedule": null
+      },
+      "authority": "ГНС",
+      "payments": [
+        {
+          "name": "Сбор за удержание лицензии на недра (добыча меньше 90 % плана)",
+          "authority": "ГНС"
+        }
+      ],
+      "expected": {
+        "due": "до 1 марта следующего года",
+        "pay": "как срок сдачи",
+        "pays": "Сбор за удержание лицензии на недра (добыча меньше 90 % плана)"
       }
     },
     {

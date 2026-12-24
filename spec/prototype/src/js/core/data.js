@@ -773,6 +773,10 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     const ot=db.organization&&db.organization.types;if(ot&&ot.roy&&ot.roy.on)['roys','roym','infr','lic','licd'].forEach(k=>{if(!ot[k])ot[k]=structuredClone(ot.roy)});
     (R.dictGroups||[]).forEach(g=>(g.tabs||[]).forEach(t=>{if(typeof t.about==='string')t.about=t.about.replace('10 платежей вне НК','12 платежей вне НК')}));
     const n=(r.news||[]).find(x=>x.id==='v218'),i=(R.news||[]).findIndex(x=>x.id==='v218');if(n&&i>=0&&R.news[i]._ua==='2026-12-24 10:54'){R.news[i]=structuredClone(n);Object.keys(db.newsRead||{}).forEach(u=>{if(Array.isArray(db.newsRead[u]))db.newsRead[u]=db.newsRead[u].filter(x=>x!=='v218')})}}
+  // Версия 218: подсказки «Размер бизнеса» — статья 174 и роялти недропользователей; текст, изменённый администратором, оставляем
+  if(!db.meta.size2412){db.meta.size2412=1;const u=db.ref.kbUi||{},ru=r.kbUi||{},f=(u.fields||{})['nc-size'],b=u.boxes||{},o='Размер бизнеса (ст. 4)',n='Размер бизнеса (ст. 174)';
+    if(f&&f.x==="Выручка за 12 месяцев до 8 млн сом или больше: от этого зависит, сдавать ежемесячно или ежеквартально.")f.x=ru.fields['nc-size'].x;
+    if(b[o]!=null){b[n]=b[o]==="Малый, средний и крупный бизнес по выручке за 12 месяцев: от размера зависит, сдаются единый налог и налог с продаж ежеквартально или ежемесячно."?ru.boxes[n]:b[o];delete b[o]}}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);

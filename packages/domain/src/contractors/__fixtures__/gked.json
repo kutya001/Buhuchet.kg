@@ -76,6 +76,9 @@
       { "code": "46.7", "level": "group", "parent": "46", "active": true },
       { "code": "46.73", "level": "class", "parent": "46.7", "active": true },
       { "code": "46.73.1", "level": "subclass", "parent": "46.73", "active": true },
+      { "code": "46.9", "level": "group", "parent": "46", "active": true },
+      { "code": "46.90", "level": "class", "parent": "46.9", "active": true },
+      { "code": "46.90.0", "level": "subclass", "parent": "46.90", "active": true },
       { "code": "47", "level": "division", "parent": "G", "active": true },
       { "code": "47.1", "level": "group", "parent": "47", "active": true },
       { "code": "47.11", "level": "class", "parent": "47.1", "active": true },
@@ -588,7 +591,7 @@
       },
       {
         "code": "ЛЬГ-22",
-        "name": "Производитель энергии из возобновляемых источников",
+        "name": "Производитель электрической и тепловой энергии, газа и возобновляемого топлива",
         "gked": { "in": ["35.11"], "ex": [] }
       },
       {
@@ -792,7 +795,7 @@
         "gked": {
           "in": ["56"],
           "ex": [],
-          "note": "Бишкек и Ош 5 %, остальные 3 % — по адресу, не по ГКЭД",
+          "note": "с 2027 года Бишкек и Ош 5 %, остальные 3 %; до конца 2026 года 6 и 4 %, 4 и 2 % (наличная и безналичная выручка) — по адресу, не по ГКЭД",
           "main": true
         }
       },
@@ -3070,6 +3073,69 @@
       "title": "Демо: ОсОО «Эско»",
       "subject": {
         "gked": null,
+        "gkedExtra": [],
+        "form": { "code": "ФС-01", "declarationFor": "org" },
+        "regimes": ["РЕЖ-01"],
+        "benefits": []
+      },
+      "types": [],
+      "confirmed": null,
+      "expected": {
+        "block": [],
+        "regime": [],
+        "confirm": [],
+        "benefits": [],
+        "rate": [],
+        "types": [],
+        "off": []
+      }
+    },
+    {
+      "title": "Демо: ОсОО «Ак-Жол Трейд»",
+      "subject": {
+        "gked": "46.90.0",
+        "gkedExtra": [],
+        "form": { "code": "ФС-01", "declarationFor": "org" },
+        "regimes": ["РЕЖ-01"],
+        "benefits": []
+      },
+      "types": [],
+      "confirmed": null,
+      "expected": {
+        "block": [],
+        "regime": [],
+        "confirm": [],
+        "benefits": [],
+        "rate": [],
+        "types": [],
+        "off": []
+      }
+    },
+    {
+      "title": "Демо: ОсОО «Нурдан Сервис»",
+      "subject": {
+        "gked": "56.10.0",
+        "gkedExtra": [],
+        "form": { "code": "ФС-01", "declarationFor": "org" },
+        "regimes": ["РЕЖ-01"],
+        "benefits": []
+      },
+      "types": [],
+      "confirmed": null,
+      "expected": {
+        "block": [],
+        "regime": [],
+        "confirm": [],
+        "benefits": [],
+        "rate": [],
+        "types": [],
+        "off": []
+      }
+    },
+    {
+      "title": "Демо: ОсОО «Тоо-Суу Логистик»",
+      "subject": {
+        "gked": "52.29.0",
         "gkedExtra": [],
         "form": { "code": "ФС-01", "declarationFor": "org" },
         "regimes": ["РЕЖ-01"],
