@@ -372,11 +372,17 @@ test.describe('Этап 2: Показатели контрагентов', () =>
     await newOrgOwner(api, origin);
     // Что-то уже пройдено — процент больше нуля. Шаг «Включить нужные функции» засчитывается
     // любым переключением функции, поэтому он выполнен заранее: иначе включение показателей само
-    // добавило бы выполненный шаг. Пройдено три шага, а не два: при 2 из 34 и 2 из 40 процент вниз до
-    // целого одинаковый (5 %), и уменьшение не видно.
-    for (const step of ['search', 'cols']) {
+    // добавило бы выполненный шаг. Пройдено десять шагов: при трёх из 61 и трёх из 68 процент вниз до
+    // целого одинаковый (4 %), и уменьшение не видно; при десяти разница больше одного процента.
+    const hits = ['search', 'cols', 'grp', 'xls', 'stats'];
+    for (const step of hits) {
       const hit = await api.post(`/api/kb/hits/${step}`, { headers: { origin } });
       expect(hit.status(), await hit.text()).toBe(200);
+    }
+    const shown = ['theme', 'roles', 'pcal', 'scale'];
+    for (const step of shown) {
+      const show = await api.post(`/api/kb/steps/${step}/show`, { headers: { origin } });
+      expect(show.status(), await show.text()).toBe(200);
     }
     const policy = (await (await api.get('/api/org/policy')).json()) as { version: number };
     const calendarOff = await api.patch('/api/org/policy', {
@@ -392,7 +398,7 @@ test.describe('Этап 2: Показатели контрагентов', () =>
     type Me = { progress: { pct: number; level: number; done: number; total: number } };
     const before = (await (await api.get('/api/kb/me')).json()) as Me;
     expect(before.progress.pct).toBeGreaterThan(0);
-    expect(before.progress.done).toBe(3);
+    expect(before.progress.done).toBe(hits.length + shown.length + 1);
 
     await page.goto('/app/org/policy');
     // Прототип v176: включение — в черновике после «Изменить», окно — после «Сохранить».
