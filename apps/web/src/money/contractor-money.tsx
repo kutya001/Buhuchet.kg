@@ -218,7 +218,7 @@ export function ContractorMoneyTab({ contractorId }: { contractorId: string }) {
   const [op, setOp] = useState<DialogSlot<string> | null>(null);
   const m = query.data;
   if (query.isError && !m) return <Note tone="bad">{t('money.tab.load_error')}</Note>;
-  if (!m) return null;
+  if (!m) return <div className="min-h-[200px]" aria-busy="true" data-cp-loading="" />;
   const org = m.contractor.paysTo === 'org';
   const today = bishkekDate(new Date());
   const holder = (m.contractor.holder ?? '').replace(/\.$/, '');

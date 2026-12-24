@@ -292,6 +292,9 @@ export function ContractorCardWindow(props: ContractorCardProps) {
     >
       <div data-cp-card={id} data-cp-tab={shownTab} className="flex min-w-0 flex-col gap-3.5">
         {query.isError && !c ? <Note tone="bad">{t('cp.card.load_error')}</Note> : null}
+        {!c && !query.isError && shownTab === 'main' ? (
+          <div className="min-h-[200px]" aria-busy="true" data-cp-loading="" />
+        ) : null}
         {c && shownTab === 'main' ? (
           <MainTab
             {...props}
@@ -484,7 +487,7 @@ function HistoryTab({ t, id }: { t: Translate; id: string }) {
   const query = useQuery(contractorHistoryQuery(id));
   if (query.isError) return <Note tone="bad">{t('cp.card.load_error')}</Note>;
   const data = query.data;
-  if (!data) return null;
+  if (!data) return <div className="min-h-[200px]" aria-busy="true" data-cp-loading="" />;
   const items = data.items.map((e) => contractorHistoryItem(t, e, data.names));
   return (
     <Box>

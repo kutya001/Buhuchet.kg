@@ -512,7 +512,20 @@ test.describe('Этап 2: База знаний — «Показать как»
         await expect(bubble(page)).toHaveCount(0);
       });
     }
+    // Плата за обслуживание отвечает медленно: показ ждёт заглушку вкладки, а не собирает облачка по
+    // пустой карточке (типовая ошибка № 81). Не меньше 1,5 с: без ожидания хватало ~0,6 с.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const feesUrl = (url: URL) => /^\/api\/contractors\/[^/]+\/fees$/.test(url.pathname);
+    await page.route(feesUrl, async (route) => {
+      await Promise.all([held, new Promise<void>((resolve) => void setTimeout(resolve, 1500))]);
+      await route.continue();
+    });
     await showStep(page, 'feepay');
+    await expect(page.locator('[data-window] [data-cp-loading][aria-busy="true"]')).toBeVisible({
+      timeout: 10_000,
+    });
+    release();
     const pay = await toEnd(page, ['Сделать сейчас']);
     expect(pay.titles).toContain('Кнопка «Принять оплату за обслуживание»');
     await nextButton(page).click();
