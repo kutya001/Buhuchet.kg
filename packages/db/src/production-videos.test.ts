@@ -1,4 +1,6 @@
 import {
+  PRODUCTION_STORAGE_MAX_BYTES,
+  STAND_STORAGE_MAX_BYTES,
   standVideoKeys,
   type StandVideoItem,
   type StandVideosManifest,
@@ -17,7 +19,12 @@ import {
 } from './testing';
 
 const URL_ = `https://raw.githubusercontent.com/a/b/${'c'.repeat(40)}`;
-const body = (id: string, kind: string) => new TextEncoder().encode(`${kind} ${id}`);
+/** Файл с началом настоящего: у MP4 — `ftyp`, у JPEG — FF D8 FF; дальше — код ролика. */
+const body = (id: string, kind: 'mp4' | 'jpg') =>
+  Uint8Array.from([
+    ...(kind === 'mp4' ? [0, 0, 0, 16, ...new TextEncoder().encode('ftyp')] : [0xff, 0xd8, 0xff]),
+    ...new TextEncoder().encode(id),
+  ]);
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 
 function readyVideo(id: string, patch: Partial<StandVideoItem> = {}): StandVideoItem {
@@ -98,10 +105,60 @@ describe.skipIf(!databaseAvailable())(
 
       const again = commit(items);
       expect(await loadProductionVideos(t.admin.db, storage, URL_, again.get)).toEqual({
-        files: { uploaded: 0, skipped: 4 },
+        files: { uploaded: 0, skipped: 0 },
         videos: { inserted: 0, updated: 0, unchanged: 2 },
       });
       expect(again.asked).toEqual(['manifest.json']);
+    });
+
+    it('повтор не трогает ролик, который в Админке заменили своим файлом, и удалённый', async () => {
+      const storage = createMemoryStorage();
+      const items = [readyVideo('vd-own', { first: 'owner' }), readyVideo('vd-gone')];
+      await loadProductionVideos(t.admin.db, storage, URL_, commit(items).get);
+      const own = {
+        title: 'Полная версия',
+        fileKey: 'platform/videos/3f0a5c1e-0000-4000-8000-000000000001',
+        firstLogin: null,
+      };
+      await t.admin.db.update(videos).set(own).where(eq(videos.id, 'vd-own'));
+      await t.admin.db
+        .update(videos)
+        .set({ deletedAt: new Date() })
+        .where(eq(videos.id, 'vd-gone'));
+      // Новый коммит с другими файлами тех же роликов: ни скачивания, ни правки записей.
+      const newer = items.map((i) => ({ ...i, sha256: 'e'.repeat(64) }));
+      const again = commit(newer);
+      expect(await loadProductionVideos(t.admin.db, storage, URL_, again.get)).toEqual({
+        files: { uploaded: 0, skipped: 0 },
+        videos: { inserted: 0, updated: 0, unchanged: 2 },
+      });
+      expect(again.asked).toEqual(['manifest.json']);
+      expect(await rows(['vd-own'])).toMatchObject([own]);
+    });
+
+    it('предел места — рабочего сайта: 3 ГБ стенда не мешают, больше 20 ГБ — отказ', async () => {
+      const items = [readyVideo('vd-room')];
+      const filled = (size: number) => ({
+        ...createMemoryStorage(),
+        list: async () => ({
+          items: [{ key: 'org/a', size, modifiedAt: new Date(0) }],
+          next: null,
+        }),
+      });
+      const full = commit(items);
+      await expect(
+        loadProductionVideos(t.admin.db, filled(PRODUCTION_STORAGE_MAX_BYTES - 1), URL_, full.get),
+      ).rejects.toThrow('нет места');
+      expect(full.asked).toEqual(['manifest.json']);
+      expect(await rows(['vd-room'])).toEqual([]);
+      expect(
+        await loadProductionVideos(
+          t.admin.db,
+          filled(STAND_STORAGE_MAX_BYTES + 1),
+          URL_,
+          commit(items).get,
+        ),
+      ).toMatchObject({ files: { uploaded: 2 }, videos: { inserted: 1 } });
     });
 
     it('файл не скачался — записей нет, повтор продолжает с того же места', async () => {
@@ -133,7 +190,9 @@ describe.skipIf(!databaseAvailable())(
       await t.admin.db.execute(sql`alter table videos rename column audience to audience_later`);
       try {
         const old = commit([good]);
-        await expect(load(old.get)).rejects.toThrow();
+        await expect(load(old.get)).rejects.toMatchObject({
+          cause: { message: expect.stringContaining('audience') },
+        });
         expect(old.asked).toEqual(['manifest.json']);
       } finally {
         await t.admin.db.execute(sql`alter table videos rename column audience_later to audience`);

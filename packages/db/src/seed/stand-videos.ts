@@ -1,4 +1,8 @@
-import { standVideoKeys, type StandVideoItem } from '@buhuchet/adapters/stand-videos';
+import {
+  isStandVideoKey,
+  standVideoKeys,
+  type StandVideoItem,
+} from '@buhuchet/adapters/stand-videos';
 import {
   videoChapterProblem,
   videoChapterSteps,
@@ -9,6 +13,7 @@ import {
 import { and, eq, ne, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../client';
 import { kbCatalog } from '../kb/kb';
+import { lockFirstLogin } from '../kb/kb-video';
 import { platformAuditLog, videos } from '../schema';
 import type { SeedReport } from './platform';
 
@@ -68,9 +73,23 @@ export function checkStandVideos(list: readonly StandVideoItem[]): void {
 }
 
 /**
+ * Запись остаётся как есть: файл тот же, ролик удалён в Админке или заменён там — ссылкой YouTube либо
+ * своим файлом (ключ не от переноса).
+ */
+export const standVideoKept = (
+  before: Pick<typeof videos.$inferSelect, 'fileKey' | 'source' | 'deletedAt'>,
+  item: StandVideoItem,
+): boolean =>
+  before.deletedAt !== null ||
+  before.source === 'yt' ||
+  before.fileKey === standVideoKeys(item).file ||
+  !isStandVideoKey(item.id, before.fileKey);
+
+/**
  * Записи готовых роликов на стенде (docs/deviations.md п. О-231): нового ролика нет — заводится
  * опубликованным, файл сменился — запись обновляется, тот же файл — не трогается (правки Админки
- * остаются). Удалённый в Админке не возвращается, заменённый ссылкой YouTube остаётся ссылкой. Остальные видео стенда не меняются.
+ * остаются). Удалённый в Админке не возвращается, заменённый там ссылкой YouTube или своим файлом не
+ * меняется. Остальные видео стенда не меняются.
  */
 export async function seedStandVideos(
   db: Db,
@@ -80,6 +99,7 @@ export async function seedStandVideos(
   const items = list.map(normalized);
   const report: SeedReport = { inserted: 0, updated: 0, unchanged: 0 };
   await db.transaction(async (tx) => {
+    if (items.some((item) => item.first)) await lockFirstLogin(tx);
     const steps = new Set((await kbCatalog(tx)).steps.map((s) => s.id));
     for (const item of items) {
       const keys = standVideoKeys(item);
@@ -95,8 +115,7 @@ export async function seedStandVideos(
         .from(videos)
         .where(eq(videos.id, item.id))
         .for('update');
-      const kept = before?.deletedAt || before?.source === 'yt' || before?.fileKey === keys.file;
-      if (kept) {
+      if (before && standVideoKept(before, item)) {
         report.unchanged++;
         continue;
       }

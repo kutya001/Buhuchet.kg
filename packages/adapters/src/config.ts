@@ -402,8 +402,9 @@ export function loadStandVideosUrl(env: Env = process.env): string | null {
 
 /**
  * Откуда брать готовые ролики рабочего сайта (docs/deviations.md п. О-236): коммит той же ветки, который
- * назван при запуске GitHub «Videos production» и одобрен заказчиком. Адрес — по полному SHA, а не по
- * ветке: после одобрения файлы и список подменить нельзя. В остальных запусках и локально — null.
+ * назван при запуске GitHub «Videos production» (SHA — в названии запуска, его одобряет заказчик).
+ * Адрес — по полному SHA, а не по ветке: после одобрения файлы и список подменить нельзя. В остальных
+ * запусках и локально — null.
  */
 export function loadProductionVideosUrl(commit: string, env: Env = process.env): string | null {
   const repo = env.GITHUB_REPOSITORY ?? '';

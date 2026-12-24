@@ -764,6 +764,9 @@ export async function createVideo(
 
 /** Замок «Предлагать при первом входе»: у роли одно видео, две правки сразу идут по очереди. */
 const FIRST_LOGIN_LOCK = 'videos.first_login';
+export async function lockFirstLogin(tx: Tx): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${FIRST_LOGIN_LOCK}))`);
+}
 
 /** Снять отметку первого входа с другого видео этой роли — с записью в его историю. */
 async function releaseFirstLogin(tx: Tx, role: VideoFirstRole, keepId: string): Promise<void> {
@@ -794,9 +797,7 @@ export async function saveVideo(
   values: VideoValues,
   publish: boolean,
 ): Promise<VideoSaveResult> {
-  if (values.firstLogin) {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${FIRST_LOGIN_LOCK}))`);
-  }
+  if (values.firstLogin) await lockFirstLogin(tx);
   const [before] = await tx
     .select(videoColumns)
     .from(videos)

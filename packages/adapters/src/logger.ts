@@ -88,6 +88,17 @@ export function safeErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/**
+ * Текст ошибки для журнала запуска GitHub (виден всем): с текстом причины — по нему `retry-db.mjs`
+ * узнаёт сбой пула базы и сети — и без параметров запроса и полей ошибки хранилища.
+ */
+export function cliErrorMessage(err: unknown): string {
+  const cause = findQueryError(err)?.cause ?? (err instanceof Error ? err.cause : null);
+  return cause instanceof Error
+    ? `${safeErrorMessage(err)}: ${cause.message}`
+    : safeErrorMessage(err);
+}
+
 /** Токен бота: он стоит в адресе запроса к Telegram и может попасть в текст ошибки сети. */
 const BOT_TOKEN_RE = /(?<!\d)\d{6,}:[A-Za-z0-9_-]{30,}/g;
 

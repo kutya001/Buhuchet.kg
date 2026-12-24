@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { createLogger, safeErrorMessage, shownErrorMessage } from './logger';
+import { cliErrorMessage, createLogger, safeErrorMessage, shownErrorMessage } from './logger';
 
 describe('createLogger', () => {
   it('пишет JSON со службой и вычищает секреты', () => {
@@ -116,6 +116,20 @@ describe('createLogger', () => {
     expect(safeErrorMessage(err)).toBe('Ошибка запроса к базе (23505)');
     expect(safeErrorMessage(new Error('сломалось'))).toBe('сломалось');
     expect(safeErrorMessage('не Error')).toBe('не Error');
+
+    // Журнал запуска GitHub: с причиной — по ней retry-db.mjs узнаёт сбой пула и сети, — без параметров.
+    const pool = '(ECHECKOUTTIMEOUT) unable to check out connection from the pool';
+    const busy = Object.assign(new Error(`Failed query: ${query}`), {
+      query,
+      params,
+      cause: Object.assign(new Error(pool), { code: 'XX000' }),
+    });
+    expect(cliErrorMessage(busy)).toBe(`Ошибка запроса к базе (XX000): ${pool}`);
+    expect(cliErrorMessage(err)).not.toContain('argon2id');
+    expect(
+      cliErrorMessage(new TypeError('fetch failed', { cause: new Error('read ECONNRESET') })),
+    ).toBe('fetch failed: read ECONNRESET');
+    expect(cliErrorMessage(new Error('сломалось'))).toBe('сломалось');
   });
 
   it('текст ошибки для журналов Админки — без токена бота и не длиннее предела', () => {

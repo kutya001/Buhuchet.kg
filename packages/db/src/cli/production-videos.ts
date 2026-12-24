@@ -4,7 +4,7 @@ import {
   loadProductionVideosUrl,
   loadStorageConfig,
 } from '@buhuchet/adapters/config';
-import { safeErrorMessage } from '@buhuchet/adapters/logger';
+import { cliErrorMessage } from '@buhuchet/adapters/logger';
 import { createS3Storage } from '@buhuchet/adapters/storage';
 import { createDb } from '../client';
 import { loadProductionVideos } from '../production-videos';
@@ -33,8 +33,7 @@ try {
   const storage = createS3Storage(loadStorageConfig());
   console.log(JSON.stringify(await loadProductionVideos(handle.db, storage, url), null, 2));
 } catch (error) {
-  // Журнал запуска открыт всем: только текст ошибки — без параметров запроса и полей хранилища.
-  console.error(`Ролики не перенесены: ${safeErrorMessage(error)}`);
+  console.error(`Ролики не перенесены: ${cliErrorMessage(error)}`);
   process.exitCode = 1;
 } finally {
   await handle.close();

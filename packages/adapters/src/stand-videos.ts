@@ -1,8 +1,10 @@
 import {
+  isJpeg,
   VIDEO_AUDIENCES,
   VIDEO_CHAPTER_TEXT_MAX,
   VIDEO_CHAPTER_TITLE_MAX,
   VIDEO_CUE_TEXT_MAX,
+  VIDEO_DURATION_MAX,
   VIDEO_FIRST_ROLES,
   VIDEO_STEP_IDS_MAX,
   VIDEO_STEP_MAX,
@@ -42,9 +44,10 @@ const StandVideoItem = z.object({
   description: z.string(),
   kind: z.enum(['instr', 'pres']),
   module: z.string().nullable(),
-  duration: z.number().int().positive(),
-  ord: z.number().int().min(0),
-  landingOrd: z.number().int().positive().nullable(),
+  duration: z.number().int().positive().max(VIDEO_DURATION_MAX),
+  // Пределы — как у столбцов `videos`: негодный список виден до первого файла.
+  ord: z.number().int().min(0).max(100_000),
+  landingOrd: z.number().int().positive().max(100_000).nullable(),
   /** «Для кого» и «Предлагать при первом входе» (прототип v220); нет — для всех, не предлагать. */
   audience: z.enum(VIDEO_AUDIENCES).optional(),
   first: z.enum(VIDEO_FIRST_ROLES).nullable().optional(),
@@ -93,6 +96,28 @@ export const standVideoKeys = (item: StandVideoItem) => ({
   cover: platformFileKey('video-covers', `${item.id}-${item.coverSha256.slice(0, 12)}`),
 });
 
+/**
+ * Файл лежит под ключом переноса (`standVideoKeys`), а не под своим именем Админки: значит, в Админке
+ * его не заменяли, и новый файл того же ролика можно ставить на его место.
+ */
+export const isStandVideoKey = (id: string, key: string | null): boolean =>
+  key?.startsWith(platformFileKey('videos', `${id}-`)) ?? false;
+
+/**
+ * Скачивание с повтором: обрыв сети, 429 или 5xx у GitHub — ещё попытки после пауз. Нужен рабочему
+ * сайту: упавший запуск заказчик одобрял бы заново.
+ */
+export function withRetry(get: Fetch, pausesMs: readonly number[] = [2_000, 10_000]): Fetch {
+  return async (url) => {
+    for (const pause of pausesMs) {
+      const res = await get(url).catch(() => null);
+      if (res && res.status !== 429 && res.status < 500) return res;
+      await new Promise((resolve) => setTimeout(resolve, pause));
+    }
+    return get(url);
+  };
+}
+
 /** Список роликов из ветки; нет ветки или списка — null. */
 export async function readStandVideos(
   url: string,
@@ -104,12 +129,23 @@ export async function readStandVideos(
   return StandVideosManifest.parse(await res.json());
 }
 
-async function download(url: string, size: number, sha256: string, get: Fetch) {
+/** Начало файла — как у проверок Админки: MP4 (`ftyp`) или JPEG. */
+const isMp4 = (bytes: Uint8Array): boolean =>
+  String.fromCharCode(...bytes.subarray(4, 8)) === 'ftyp';
+
+async function download(
+  url: string,
+  { size, sha256, contentType }: { size: number; sha256: string; contentType: string },
+  get: Fetch,
+) {
   const res = await get(url);
   if (!res.ok) throw new Error(`Файл ролика не скачан: ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bytes.length !== size || createHash('sha256').update(bytes).digest('hex') !== sha256) {
     throw new Error('Файл ролика не совпал со списком (размер или контрольная сумма)');
+  }
+  if (!(contentType === 'image/jpeg' ? isJpeg(bytes) : isMp4(bytes))) {
+    throw new Error('Файл ролика — не MP4, или обложка — не JPEG');
   }
   return bytes;
 }
@@ -169,7 +205,7 @@ export async function uploadStandVideos(
     );
   }
   for (const f of todo) {
-    const bytes = await download(`${url}/${f.name}`, f.size, f.sha256, get);
+    const bytes = await download(`${url}/${f.name}`, f, get);
     await storage.put(f.key, bytes, { contentType: f.contentType });
   }
   return { uploaded: todo.length, skipped: all.length - todo.length, used: used + need };
