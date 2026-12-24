@@ -727,6 +727,8 @@ const t=(e.indicators||[]).find(x=>x.name==='ФОТ');
     ['a17','a21','a_kbadm','a_kb'].forEach(id=>{const n=(r.kbArticles||[]).find(x=>x.id===id),i=(R.kbArticles||[]).findIndex(x=>x.id===id);if(n&&i>=0&&!mine(R.kbArticles[i])&&R.kbArticles[i]._ua===n._ua)R.kbArticles[i]=structuredClone(n)});
     const p=(R.kbSteps||[]).find(x=>x.id==='policy'),pn=(r.kbSteps||[]).find(x=>x.id==='policy');if(p&&pn&&/^Ответьте на 8 вопросов/.test(p.w||''))p.w=pn.w;
     const h=(R.kbShows||[]).find(x=>x.id==='sh-policy'),hn=(r.kbShows||[]).find(x=>x.id==='sh-policy');if(h&&hn&&h.items&&h.items[0]&&/^8 вопросов/.test(h.items[0].x||''))h.items[0].x=hn.items[0].x}
+  // Версия 217, 24.12.2026: субтитры видео включаются переключателем
+  if(!db.meta.vid217){db.meta.vid217=1;const a=(db.ref.kbArticles||[]).find(x=>x.id==='a_kb');if(a&&a.html)a.html=a.html.replace('сами субтитры под картинкой можно выключить','чтобы субтитры шли под картинкой, включите переключатель «Субтитры» в панели плеера')}
   if(db.organization&&db.organization.payFirst==null)db.organization.payFirst=true;
   // Доработки 05.12.2026, П3 (ТЗ ed309): «Статус «В работе» у отчётов» включён, если такие отчёты уже есть; «Частичная оплата налога» — выключена
   if(db.organization&&db.organization.workSt==null)db.organization.workSt=(db.reports||[]).some(x=>x.status==='В работе'&&!x.superseded);

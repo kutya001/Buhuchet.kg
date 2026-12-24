@@ -9,7 +9,7 @@ import {
   type VideoCue,
   type VideoSegment,
 } from '@buhuchet/domain';
-import { ICONS, type IconName } from '@buhuchet/ui';
+import { ICONS, SWITCH_CLASS, type IconName } from '@buhuchet/ui';
 
 /*
  * Плеер окна видео (прототип v79 modules/video.js `vidPlayer`): файл платформы — встроенный плеер
@@ -42,6 +42,7 @@ export interface PlayerTexts {
   unmute: string;
   sound: string;
   volume: string;
+  subtitles: string;
   rate: string;
   full: string;
   unfull: string;
@@ -82,6 +83,8 @@ export interface PlayerOptions {
   /** Фразы субтитров: строка под картинкой, не закрывает кадр и видна на весь экран. */
   cues?: readonly VideoCue[];
   subtitles?: boolean;
+  /** Переключатель «Субтитры» в панели плеера: без него переключателя нет. */
+  onSubtitles?: (on: boolean) => void;
   /** Секунда видео — четыре раза в секунду и сразу после перехода. */
   onTick?: (t: number) => void;
 }
@@ -179,10 +182,11 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
   }
   stage.append(overlay);
   let sub: HTMLDivElement | null = null;
+  let subSwitch: HTMLInputElement | null = null;
   const phrase = el('span');
   if (o.cues?.length) {
     sub = el('div', 'vp-sub');
-    sub.hidden = o.subtitles === false;
+    sub.hidden = !o.subtitles;
     sub.append(phrase);
     box.append(sub);
   }
@@ -241,7 +245,29 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     fs.type = 'button';
     fs.setAttribute('aria-label', tx.full);
     fs.title = tx.full;
-    bar.append(pp, tm, sk, mu, vl, rt, fs);
+    bar.append(pp, tm, sk);
+    if (sub && o.onSubtitles) {
+      // Переключатель — в панели: она видна и на весь экран (прототип v217 `vidSubSw`).
+      const cc = el('label', 'vp-cc', icon('cc'));
+      cc.title = tx.subtitles;
+      const input = el('input', SWITCH_CLASS);
+      input.type = 'checkbox';
+      input.setAttribute('role', 'switch');
+      input.checked = !!o.subtitles;
+      input.onchange = () => o.onSubtitles?.(input.checked);
+      // После нажатия мышью фокус — на плеер, чтобы пробел снова ставил паузу; с клавиатуры — остаётся.
+      input.onclick = (e) => {
+        if (e.detail) box.focus({ preventScroll: true });
+      };
+      const name = el('span');
+      name.textContent = tx.subtitles;
+      cc.prepend(input);
+      cc.append(name);
+      input.setAttribute('aria-label', tx.subtitles);
+      subSwitch = input;
+      bar.append(cc);
+    }
+    bar.append(mu, vl, rt, fs);
     box.append(bar);
   }
   host.append(box);
@@ -774,6 +800,7 @@ export function mountPlayer(host: HTMLElement, o: PlayerOptions): PlayerControl 
     },
     setSubtitles(on) {
       if (sub) sub.hidden = !on;
+      if (subSwitch) subSwitch.checked = on;
     },
     // Клавиши на ПК: пробел — пауза, ← → — на 5 секунд назад и вперёд.
     key(e) {

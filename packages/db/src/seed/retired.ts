@@ -543,6 +543,9 @@ export const RETIRED = {
     'pdicts.cal.type.off',
     'pdicts.cal.type.workday',
     'pdicts.cal.warn_next',
+    // Прототип v217 (решение заказчика 24.12.2026): вместо кнопки субтитров — переключатель.
+    'video.sub_off',
+    'video.sub_on',
   ],
 } as const;
 

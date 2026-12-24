@@ -9,7 +9,9 @@ const vidHasGuide=v=>vidCh(v).length>0||vidCues(v).length>0;
 function vidAt(l,t,end){let i=-1;for(let k=0;k<l.length&&l[k].start<=t+.05;k++)i=k;return i>=0&&end&&l[i].end!=null&&t>l[i].end?-1:i}
 // Черта каждого раздела на шкале времени
 const vidMarks=v=>v.dur?vidCh(v).filter(c=>c.start>0&&c.start<v.dur).map(c=>`<i style="left:${(c.start/v.dur*100).toFixed(2)}%"></i>`).join(''):'';
-const vidSubOn=()=>store.get('vid.sub',true)!==false;
+// Субтитры выключены (по умолчанию), решение заказчика 24.12.2026; ключ новый: прежний vid.sub хранил «включено» версии 216 и не учитывается
+const vidSubOn=()=>store.get('vid.cc',false)===true;
+const vidSubSw=(c,t='Субтитры')=>`<label class="${c}" title="Субтитры"><input type="checkbox" role="switch" class="sw" aria-label="Субтитры">${ic('cc','sm')}<span>${t}</span></label>`;
 function vidGuideHtml(v){const C=vidCh(v),Q=vidCues(v),tab=C.length?'ch':'tx',all=store.get('vid.all',false);
   return `<aside class="vg" aria-label="Разделы видео"><div class="vg-in"><div class="vg-h">${C.length&&Q.length?`<div class="seg" role="group" aria-label="Что показать рядом с видео"><button type="button" data-vg-tab="ch" class="on" aria-pressed="true">Разделы</button><button type="button" data-vg-tab="tx" aria-pressed="false">Текст</button></div>`:`<b>${C.length?'Разделы':'Текст видео'}</b>`}${C.length?`<button type="button" class="linkbtn" data-vg-all aria-pressed="${all}">${all?'Свернуть пояснения':'Все пояснения'}</button>`:''}</div>
     ${C.length?`<ol class="vg-l${all?' all':''}" data-vg="ch">${C.map((c,i)=>`<li><button type="button" class="vg-c" data-vt="${c.start}" data-i="${i}"><span class="vg-t">${vidT(c.start)}</span><span class="vg-b"><b>${esc(c.title)}</b></span></button><div class="vg-x"><p>${esc(c.text||'')}</p>${(c.steps||[]).length?`<ol>${c.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>`:''}</div></li>`).join('')}</ol>`:''}
@@ -17,8 +19,11 @@ function vidGuideHtml(v){const C=vidCh(v),Q=vidCues(v),tab=C.length?'ch':'tx',al
 // Строка субтитров — между картинкой и кнопками плеера: не закрывает кадр и видна на весь экран
 function vidGuideBind(el,v,jump){const box=$('.vp-box',el),st=$('.vp-st',box),C=vidCh(v),Q=vidCues(v),G=$('.vg',el);let sub=null,cur={ch:-2,tx:-2},hold=0,own=0;
   if(Q.length){sub=document.createElement('div');sub.className='vp-sub';sub.innerHTML='<span></span>';st.after(sub)}
-  const sb=$('.vid-sub',el);const subSync=()=>{const on=vidSubOn();if(sub)sub.hidden=!on;if(sb){sb.setAttribute('aria-pressed',on);sb.classList.toggle('on',on);$('span',sb).textContent=on?'Субтитры включены':'Субтитры выключены'}};subSync();
-  if(sb)sb.onclick=()=>{store.set('vid.sub',!vidSubOn());subSync()};
+  // Переключатель — в панели плеера (виден и на весь экран); у YouTube своей панели нет, на телефоне в панели только значок — там он есть и под видео
+  const bar=$('.vp-bar',box),lo=$('.vid-sub',el);if(Q.length&&bar)$('.vp-mu',bar).insertAdjacentHTML('beforebegin',vidSubSw('vp-cc'));if(lo)lo.classList.toggle('yt',!bar);
+  const sws=[$('.vp-cc input',box),lo&&$('input',lo)].filter(Boolean);const subSync=()=>{const on=vidSubOn();if(sub)sub.hidden=!on;sws.forEach(x=>x.checked=on)};subSync();
+  // После нажатия мышью фокус снимаем, чтобы пробел снова ставил паузу; с клавиатуры — оставляем
+  sws.forEach(x=>{x.onchange=()=>{store.set('vid.cc',x.checked);subSync()};x.onclick=e=>{if(e.detail)x.blur()}});
   const seg=$('.vp-tr',box);if(seg&&C.length){const m=document.createElement('span');m.className='vp-mk';m.innerHTML=vidMarks(v);seg.append(m)}
   // Прокручивается только список (на телефоне — окно); прокрутил сам — список не мешает 6 секунд
   const scr=()=>{const l=$('.vg-l:not([hidden])',G);return l&&l.scrollHeight>l.clientHeight+4&&getComputedStyle(l).overflowY!=='visible'?l:$('.mb',el.closest('.modal')||el)||null};
