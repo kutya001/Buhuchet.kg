@@ -440,7 +440,9 @@ test.describe('Этап 2: База знаний — «Показать как»
     await newOrgOwner(page.request, new URL(baseURL!).origin);
     const res = await page.request.get('/api/kb/shows', { maxRetries: 2 });
     expect(res.status()).toBe(200);
-    const { shows } = (await res.json()) as { shows: { step: string; items: { t?: string }[] }[] };
+    const { shows } = (await res.json()) as {
+      shows: { step: string; items: { ctx?: string | null; t?: string }[] }[];
+    };
     // «Файловый менеджер» — модуль без вкладок: показ `files.all` открывает сам модуль.
     // У новой организации файлов нет, поэтому облачко у файла («Переместить в папку») не ставится.
     for (const [id, url] of [
