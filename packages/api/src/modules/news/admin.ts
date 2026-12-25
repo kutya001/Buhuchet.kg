@@ -273,7 +273,11 @@ export function getNewsHandler(deps: ApiDeps): RouteHandler<typeof getNewsRoute,
  * Поля окна в запись: проверка домена (та же, что на экране) и ссылка «Подробнее» на существующую
  * статью или модуль. Пустые разделы шаблона убираются (прототип mdTrim).
  */
-export async function checkedInput(tx: Tx, body: NewsInputSchema, publish: boolean): Promise<NewsInput> {
+export async function checkedInput(
+  tx: Tx,
+  body: NewsInputSchema,
+  publish: boolean,
+): Promise<NewsInput> {
   const problems = newsProblems(
     {
       title: body.title,

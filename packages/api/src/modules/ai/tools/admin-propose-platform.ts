@@ -20,7 +20,6 @@ import {
   NEWS_SHORT_MAX,
   NEWS_TITLE_MAX,
   RecordChangedError,
-  RecordNotFoundError,
   UI_TEXT_MAX_LENGTH,
   uiTextProblem,
   type IoDict,

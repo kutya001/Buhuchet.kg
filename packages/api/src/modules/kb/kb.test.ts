@@ -263,7 +263,9 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     // — ещё нет).
     const arts = KbArticleList.parse(await ok(await call('GET', '/api/kb/articles', admin)));
     const ids = arts.items.map((a) => a.id);
-    expect(ids).toEqual(expect.arrayContaining(['a19_1', 'a19_2', 'a19_3', 'a19_4', 'a19_6']));
+    expect(ids).toEqual(
+      expect.arrayContaining(['a19_1', 'a19_2', 'a19_3', 'a19_4', 'a19_6', 'a19_11']),
+    );
     expect(ids).not.toContain('a19_5');
 
     // «Проверить справочники платформы» — 3 секунды на экране шага (docs/deviations.md п. Д-7).

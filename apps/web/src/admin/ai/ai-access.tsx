@@ -15,6 +15,8 @@ import {
   ConfirmDialog,
   Hint,
   Icon,
+  linkButtonClass,
+  Note,
   Pill,
   SWITCH_CLASS,
   useToast,
@@ -25,7 +27,7 @@ import { useState } from 'react';
 import { AiAddress } from '../../ai/ai-org-box';
 import { openAiProposal } from '../../ai/proposal-store';
 import { api, callApi } from '../../api-client';
-import { useErrorText, useT } from '../../l10n/provider';
+import { useErrorText, useFailText, useT } from '../../l10n/provider';
 import { aiAdminSummaryQuery, useAiAdminRefresh, useAiAdminSave } from './ai-admin-data';
 
 /**
@@ -35,8 +37,19 @@ import { aiAdminSummaryQuery, useAiAdminRefresh, useAiAdminSave } from './ai-adm
  */
 export function AiAccess() {
   const summary = useQuery(aiAdminSummaryQuery);
+  const t = useT();
+  const failText = useFailText();
   const s = summary.data;
-  if (!s) return null;
+  if (!s) {
+    return summary.isError && !summary.isFetching ? (
+      <Note tone="bad">
+        {failText(summary.error)}{' '}
+        <button type="button" className={linkButtonClass()} onClick={() => void summary.refetch()}>
+          {t('grid.retry')}
+        </button>
+      </Note>
+    ) : null;
+  }
   return (
     <div data-ai-admin="acc" className="flex flex-col gap-3.5">
       <Waiting s={s} />

@@ -39,7 +39,7 @@ export const fetchAiConnectionValues = async (col: string, q?: string) => {
 };
 
 export const liveConnectionsFilter: Record<string, ListFilterValue> = {
-  st: { type: 'enum', vals: ['on'] },
+  st: { type: 'enum', vals: ['on', 'stopped'] },
 };
 
 /** После отключения и смены настроек — перечитать плашки, число у вкладки и список. */

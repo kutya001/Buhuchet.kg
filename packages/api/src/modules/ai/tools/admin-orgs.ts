@@ -1,9 +1,9 @@
-import { formatDateRu, formatSomWithUnit } from '@buhuchet/domain';
+import { listAiOrgs, withUserContext } from '@buhuchet/db';
+import { AI_PAGE_SIZE, formatDateRu, formatSomWithUnit } from '@buhuchet/domain';
 import {
   AdminOrgCard,
   AdminOrgContractorList,
   AdminOrgStaffList,
-  OrgActivityList,
   ReportList,
 } from '@buhuchet/shared';
 import { z } from 'zod';
@@ -20,55 +20,48 @@ import {
   table,
 } from './admin-common';
 
-const PERIODS = { day: 'd', week: 'w', month: 'm', year: 'y' } as const;
-
-/** Организации и их активность (прототип `AIA_TOOLS.orgs`): кто давно не заходил — сверху. */
+/** Организации (прототип `AIA_TOOLS.orgs`): кто давно не заходил — сверху, ни разу не заходившие — первыми. */
 export const adminOrgsTool = defineAiTool({
   name: 'admin_organizations',
   who: 'admin',
   section: 'orgs',
   title: 'ai.tool.admin_organizations',
   description:
-    'Организации платформы и их активность за период: последний вход, действия, сдано отчётов, сколько контрагентов, заблокирована ли. Сверху те, кто дольше не заходил. Код организации для admin_organization — в ссылке строки после `org=`. Вызывай на «какие организации давно не заходили», «кто работает», «найди организацию».',
-  input: z.strictObject({
-    q: searchArg,
-    period: z
-      .enum(['day', 'week', 'month', 'year'])
-      .default('month')
-      .describe('За какой период считать активность: текущие день, неделя, месяц, год'),
-    page,
-  }),
-  describe: (a, t) => `${t(`ai.args.period_${a.period}`)}. ${describeList(a, t)}`,
+    'Организации платформы: сколько контрагентов, когда кто-нибудь из сотрудников входил в последний раз, действия и сданные отчёты за текущий месяц, заблокирована ли. Сверху те, где дольше всех не заходили. В последнем столбце — код организации для admin_organization. Вызывай на «какие организации давно не заходили», «кто работает», «найди организацию».',
+  input: z.strictObject({ q: searchArg, page }),
+  describe: describeList,
   async run(a, ctx) {
-    const { t } = ctx;
-    const list = await ctx.get(OrgActivityList, '/admin/org-activity', {
-      ...listQuery({ page: a.page, q: a.q, sort: 'last.asc' }),
-      k: PERIODS[a.period],
-      off: 0,
-    });
-    return table(t, list, {
-      found: t('ai.adm.orgs_found', { n: list.total }),
-      none: t('ai.adm.orgs_none'),
-      head: [
-        t('orgs.act.col.name'),
-        t('orgs.act.col.last'),
-        t('orgs.act.col.n'),
-        t('orgs.act.col.sub'),
-        t('orgs.act.col.cps'),
-        t('ai.col.id'),
-      ],
-      row: (x) => [
-        x.active ? x.name : `${x.name} (${t('ai.adm.blocked')})`,
-        x.last
-          ? `${formatDateRu(x.last.slice(0, 10))} ${x.last.slice(11)}`
-          : t('ai.adm.no_activity'),
-        String(x.n),
-        String(x.sub),
-        String(x.cps),
-        x.id,
-      ],
-      links: [{ label: t('ai.link.adm_act'), url: ctx.link('/app/orgs/act') }],
-    });
+    const { t, today } = ctx;
+    const list = await withUserContext(ctx.deps.db, ctx.caller.userId, (tx) =>
+      listAiOrgs(tx, {
+        q: a.q,
+        limit: AI_PAGE_SIZE,
+        offset: (a.page - 1) * AI_PAGE_SIZE,
+        from: `${today.slice(0, 7)}-01`,
+        to: today,
+      }),
+    );
+    return table(
+      t,
+      { ...list, page: a.page },
+      {
+        found: t('ai.adm.orgs_found', { n: list.total }),
+        none: t('ai.adm.orgs_none'),
+        note: t('ai.adm.data_note'),
+        head: ['org', 'cps', 'last_login', 'actions', 'submitted', 'id'].map((k) =>
+          t(`ai.col.${k}`),
+        ),
+        row: (x) => [
+          x.active ? x.name : `${x.name} (${t('ai.adm.blocked')})`,
+          String(x.contractors),
+          x.lastLoginAt ? moment(x.lastLoginAt.toISOString()) : t('ai.adm.no_activity'),
+          String(x.actions),
+          String(x.submitted),
+          x.id,
+        ],
+        links: [{ label: t('ai.link.adm_act'), url: ctx.link('/app/orgs/act') }],
+      },
+    );
   },
 });
 
@@ -98,6 +91,7 @@ export const adminOrgTool = defineAiTool({
       return table(t, list, {
         found: t('ai.adm.cps_found', { n: list.total }),
         none: t('ai.adm.cps_none'),
+        note: t('ai.adm.data_note'),
         head: ['name', 'inn', 'regime', 'resp', 'tariff'].map((k) => t(`ai.col.${k}`)),
         row: (x) => [
           x.name,
@@ -114,6 +108,7 @@ export const adminOrgTool = defineAiTool({
       return table(t, list, {
         found: t('ai.adm.reps_found', { n: list.total }),
         none: t('ai.adm.reps_none'),
+        note: t('ai.adm.data_note'),
         head: ['cp', 'report', 'due', 'status', 'sum'].map((k) => t(`ai.col.${k}`)),
         row: (x) => [
           x.contractor.name,
@@ -130,6 +125,7 @@ export const adminOrgTool = defineAiTool({
       return table(t, list, {
         found: t('ai.adm.staff_found', { n: list.total }),
         none: t('ai.adm.staff_none'),
+        note: t('ai.adm.data_note'),
         head: ['fio', 'login', 'role', 'last_login'].map((k) => t(`ai.col.${k}`)),
         row: (x) => [x.fullName, x.login, x.role, moment(x.lastLoginAt)],
         links,
