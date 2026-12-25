@@ -183,6 +183,7 @@ export const answerHandler =
         host: redirectHost(req.r),
         challenge: req.h,
         resource: mcpResource(deps),
+        sessionHash: session.tokenHash,
       });
     });
     if (issued === 'too_many') {

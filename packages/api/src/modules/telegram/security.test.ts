@@ -120,6 +120,24 @@ describe.skipIf(!databaseAvailable())(
       ).toBe(true);
       return last(chatId);
     };
+    /** Подключённый Claude: «Это не я» закрывает его вместе с сеансами. */
+    const connectAi = async (userId: string, orgId: string | null) => {
+      const now = new Date();
+      await f.t.admin.db.insert(schema.aiConnections).values({
+        userId,
+        orgId,
+        clientId: 'test',
+        name: 'Claude',
+        host: 'claude.ai',
+        createdAt: now,
+        lastAt: now,
+      });
+      return () =>
+        f.t.admin.db
+          .select({ reason: schema.aiConnections.closedReason })
+          .from(schema.aiConnections)
+          .where(eq(schema.aiConnections.userId, userId));
+    };
     const history = (userId: string) =>
       f.t.admin.db
         .select()
@@ -184,6 +202,7 @@ describe.skipIf(!databaseAvailable())(
       expect(await press(CHAT.owner, m.id, data('pass'))).toMatchObject({ text: TPL.tgActStale });
       expect((await user(acc.userId)).loginLockedAt).toBeNull();
 
+      const ai = await connectAi(acc.userId, f.a.orgId);
       const answer = await press(CHAT.acc, m.id, data('pass'));
       expect(answer.text).toBeUndefined();
       expect(tg.edits.at(-1)).toMatchObject({ chatId: CHAT.acc, messageId: m.id });
@@ -192,6 +211,7 @@ describe.skipIf(!databaseAvailable())(
       ]);
       expect((await apiRequest(app, 'GET', '/api/auth/me', fresh)).status).toBe(401);
       expect(await sessions(acc.userId)).toHaveLength(0);
+      expect(await ai()).toEqual([{ reason: 'not_me' }]);
       expect(await user(acc.userId)).toMatchObject({ loginLockReason: 'not_me' });
       // Ответ бота — обычное сообщение в тот же чат; чат остаётся привязанным.
       expect(last(CHAT.acc).text).toBe(
@@ -447,9 +467,11 @@ describe.skipIf(!databaseAvailable())(
 
     it('администратор платформы: сеансы завершены, вход не закрывается, запись — в истории платформы', async () => {
       await startSession(f.t.app.db, { userId: adminId, tokenHash: 'a'.repeat(64) });
+      const ai = await connectAi(adminId, null);
       const m = await notice(adminId, CHAT.admin, 'platform-admin', null);
       expect((await press(CHAT.admin, m.id, keys(m)[0]!.data!)).text).toBeUndefined();
       expect(await sessions(adminId)).toHaveLength(0);
+      expect(await ai()).toEqual([{ reason: 'not_me' }]);
       expect(await user(adminId)).toMatchObject({ loginLockedAt: null, loginLockReason: null });
       expect(last(CHAT.admin).text).toBe(
         fillTemplate(TPL.tgNotMeAdmin, { логин: 'platform-admin' }),
