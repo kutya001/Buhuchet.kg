@@ -183,7 +183,7 @@ export async function runAiTool(
 
   let out: AiToolAnswer;
   try {
-    const site = deps.config.APP_BASE_URL.replace(/\/+$/, '');
+    const site = new URL(deps.config.APP_BASE_URL).origin;
     out = await tool.run(parsed.data, {
       deps,
       caller,
