@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { cleanupAi, schema, withOrgContext, type Tx } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { AiConnections, AiConsent, AiConsentAnswer, OrgPolicy } from '@buhuchet/shared';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
@@ -485,11 +485,22 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
       .set({ passwordHash: user!.passwordHash })
       .where(eq(schema.users.id, id));
     const again = await connect(acc);
+    // «Это не я» в Telegram завершает сеансы — подключение ИИ тоже.
+    const lock = (reason: 'not_me' | null) =>
+      f.t.admin.db
+        .update(schema.users)
+        .set({ loginLockReason: reason, loginLockedAt: reason ? new Date() : null })
+        .where(eq(schema.users.id, id));
+    await lock('not_me');
+    expect((await mcp(again.access_token, 'tools/list')).status).toBe(401);
+    expect(await lastLog()).toMatchObject({ args: 'Нажато «Это не я» в Telegram' });
+    await lock(null);
+    const third = await connect(acc);
     const employee = eq(schema.employees.userId, id);
     await f.t.admin.db.update(schema.employees).set({ active: false }).where(employee);
-    expect((await mcp(again.access_token, 'tools/list')).status).toBe(401);
+    expect((await mcp(third.access_token, 'tools/list')).status).toBe(401);
     await f.t.admin.db.update(schema.employees).set({ active: true }).where(employee);
-    expect((await mcp(again.access_token, 'tools/list')).status).toBe(401);
+    expect((await mcp(third.access_token, 'tools/list')).status).toBe(401);
   });
 
   it('подключения: сотрудник видит свои, владелец — все и отключает; чужая организация — ничего', async () => {
@@ -591,6 +602,71 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     const deny = () => apiRequest(f.app, 'POST', '/api/ai/consent', acc, { req, allow: false });
     for (let i = 0; i < 10; i += 1) expect((await deny()).status).toBe(200);
     expect((await deny()).status).toBe(429);
+  });
+
+  it('выдача кода и смена пароля одновременно: погашен и только что выданный код', async () => {
+    const id = f.people['acc-a']!.userId;
+    const { verifier, challenge } = pkce();
+    const code = randomBytes(32).toString('base64url');
+    const req = await requestParam(pkce().challenge);
+    await apiRequest(f.app, 'POST', '/api/ai/consent', acc, { req, allow: true });
+    const [known] = await f.t.admin.db.select().from(schema.aiCodes).limit(1);
+    const [user] = await f.t.admin.db.select().from(schema.users).where(eq(schema.users.id, id));
+    const setHash = (passwordHash: string) =>
+      f.t.admin.db.update(schema.users).set({ passwordHash }).where(eq(schema.users.id, id));
+    let change: Promise<unknown> | undefined;
+    await withOrgContext(f.t.app.db, { orgId: f.a.orgId, userId: id }, async (tx) => {
+      const [row] = await tx.execute<{ r: string }>(sql`
+        SELECT app.ai_code_issue(${createHash('sha256').update(code).digest('hex')}, ${known!.clientId},
+          'Claude', ${known!.redirectUri}, 'claude.ai', ${challenge}, ${known!.resource}, 5, 5) AS r`);
+      expect(row!.r).toBe('ok');
+      let done = false;
+      change = setHash(`${user!.passwordHash} `).then(() => (done = true));
+      await f.t.admin.db.execute(sql`SELECT pg_sleep(0.3)`);
+      expect(done).toBe(false);
+    });
+    await change;
+    expect((await exchange(code, verifier)).status).toBe(400);
+    await setHash(user!.passwordHash!);
+  });
+
+  it('предел обращений человека и размер запроса', async () => {
+    const { access_token } = await connect(acc);
+    const big = await mcp(access_token, 'tools/list', { x: 'x'.repeat(600_000) });
+    expect(big.status).toBe(413);
+    await f.t.admin.db.insert(schema.rateLimits).values(
+      Array.from({ length: 120 }, () => ({
+        kind: 'ai_http',
+        subject: f.people['acc-a']!.userId,
+      })),
+    );
+    expect((await mcp(access_token, 'tools/list')).status).toBe(429);
+  });
+
+  it('общий предел регистраций занят — отказ и одно оповещение администратору', async () => {
+    const [admin] = await f.t.admin.db
+      .insert(schema.users)
+      .values({ login: 'ai-alert-root', passwordHash: '!', isPlatformAdmin: true })
+      .returning({ id: schema.users.id });
+    await f.t.admin.db
+      .insert(schema.telegramLinks)
+      .values({ userId: admin!.id, orgId: null, chatId: 5001 });
+    await f.t.admin.db
+      .insert(schema.rateLimits)
+      .values(Array.from({ length: 300 }, () => ({ kind: 'ai_oauth_reg', subject: 'all' })));
+    const register = () =>
+      f.app.request('/api/oauth/register', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ redirect_uris: [CLAUDE], client_name: 'Claude' }),
+      });
+    expect((await register()).status).toBe(429);
+    expect((await register()).status).toBe(429);
+    const alerts = await f.t.admin.db
+      .select()
+      .from(schema.telegramOutbox)
+      .where(eq(schema.telegramOutbox.kind, 'alert'));
+    expect(alerts).toHaveLength(1);
   });
 
   it('Claude с адресом описания заводится, только когда человек нажал «Разрешить»', async () => {
