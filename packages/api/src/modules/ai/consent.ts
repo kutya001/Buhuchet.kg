@@ -55,6 +55,7 @@ export const consentRoute = createRoute({
     200: { description: 'Окно', content: { 'application/json': { schema: AiConsent } } },
     400: { description: 'Просьба испорчена или не от Claude', content: error },
     401: { description: 'Нет входа', content: error },
+    403: { description: 'Подписка организации закончилась', content: error },
   },
 });
 
