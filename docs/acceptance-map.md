@@ -1964,7 +1964,7 @@
 
 ## Доработки 25.12.2026: ChatGPT рядом с Claude, П9 (прототип v222; docs/deviations.md п. О-242)
 
-- «Мой ИИ» → «Как подключить»: переключатель Claude и ChatGPT, у ChatGPT свои четыре шага и тарифы, адрес тот же → e2e/ai-mine.spec.ts › (доработки 25.12.2026, П3) «Мой ИИ»
+- «Как подключить» в «Мой ИИ»: переключатель Claude и ChatGPT, у ChatGPT свои четыре шага и тарифы, адрес тот же → e2e/ai-mine.spec.ts › (доработки 25.12.2026, П3) «Мой ИИ»
 - ChatGPT просит доступ: окно называет его и OpenAI, «Разрешить» возвращает в ChatGPT, подключение «ChatGPT» видно в «Мой ИИ» → e2e/ai-connect.spec.ts › (доработки 25.12.2026, П9) ChatGPT
 
 Без сайта — тестами: `packages/domain/src/ai/ai.test.ts` — какие адреса chatgpt.com подходят и чьё приложение куда возвращает код; `packages/api/src/modules/ai/ai.test.ts` — вход по описанию и по регистрации, продление, имя рядом с Claude, чужая страница chatgpt.com и чужой номер; `packages/api/src/modules/ai/ai-admin.test.ts` — администратору платформы ChatGPT не даётся.

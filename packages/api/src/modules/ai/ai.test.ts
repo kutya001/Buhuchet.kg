@@ -386,7 +386,8 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     const reg = await f.app.request('/api/oauth/register', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ redirect_uris: [own], client_name: 'ChatGPT' }),
+      // Назвалось чужим именем: чей ИИ, решает адрес возврата.
+      body: JSON.stringify({ redirect_uris: [own], client_name: 'Claude' }),
     });
     expect(reg.status).toBe(201);
     const dcr = ((await reg.json()) as { client_id: string }).client_id;
