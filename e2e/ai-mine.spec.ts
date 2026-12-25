@@ -114,7 +114,7 @@ test('(версия 222, П1; доработки 25.12.2026, П13 и П16) «Н�
   test.slow();
   const origin = new URL(baseURL!).origin;
   await orgWithTypes(page.request, origin, false);
-  await setPolicy(page.request, origin, { aiEnabled: true });
+  await setPolicy(page.request, origin, { aiEnabled: true, features: { fee: true } });
   const tx: Texts = await dictionary(page.request);
   const outside = await playwright.request.newContext({ baseURL: baseURL! });
   try {
