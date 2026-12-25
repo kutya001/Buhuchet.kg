@@ -187,6 +187,14 @@ const SYSTEM_TEXTS = {
     ru: 'Telegram: пароль сотрудника сброшен администратором',
     section: S,
   },
+  'pdicts.tpl.label.tg_owner_old': {
+    ru: 'Telegram: прежнему владельцу о смене владельца',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_owner_new': {
+    ru: 'Telegram: новому владельцу о смене владельца',
+    section: S,
+  },
   'pdicts.tpl.label.tg_lead': { ru: 'Telegram: новая заявка с сайта', section: S },
   'pdicts.tpl.label.tg_lead_rep': { ru: 'Telegram: повторная заявка с сайта', section: S },
   'pdicts.tpl.label.tg_btn_copy_code': { ru: 'Telegram: кнопка «Скопировать код»', section: S },

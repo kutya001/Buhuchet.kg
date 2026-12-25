@@ -207,6 +207,12 @@ import {
   orgStaffValuesHandler,
   orgStaffValuesRoute,
 } from './org-lists';
+import {
+  changeOwnerHandler,
+  changeOwnerRoute,
+  ownerChangeInfoHandler,
+  ownerChangeInfoRoute,
+} from './owner-change';
 import { ownerSetupHandler, ownerSetupRoute } from './owner-setup';
 import {
   apiMethodCardHandler,
@@ -305,6 +311,8 @@ export function adminModule(deps: ApiDeps) {
       .openapi(storageFileLinkRoute, storageFileLinkHandler(deps))
       .openapi(storageFileDownloadRoute, storageFileDownloadHandler(deps))
       .openapi(ownerSetupRoute, ownerSetupHandler(deps))
+      .openapi(ownerChangeInfoRoute, ownerChangeInfoHandler(deps))
+      .openapi(changeOwnerRoute, changeOwnerHandler(deps))
       .openapi(techDocsMetaRoute, techDocsMetaHandler(deps))
       .openapi(apiMethodValuesRoute, apiMethodValuesHandler(deps))
       .openapi(exportApiMethodsRoute, exportApiMethodsHandler(deps))

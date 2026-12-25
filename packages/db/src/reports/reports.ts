@@ -2523,6 +2523,28 @@ export async function unfinishedReportsCount(
   return row?.n ?? 0;
 }
 
+/** Сколько незавершённых отчётов за сотрудником по любым контрагентам (смена владельца, В3). */
+export async function unfinishedReportsOf(tx: Tx, employeeId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: count() })
+    .from(reports)
+    .where(and(eq(reports.responsibleEmployeeId, employeeId), unfinishedSql()));
+  return row?.n ?? 0;
+}
+
+/** Все незавершённые отчёты сотрудника — и по чужим контрагентам, и в архиве — переходят к другому. */
+export async function moveEmployeeReports(tx: Tx, from: string, to: string): Promise<void> {
+  await tx
+    .update(reports)
+    .set({
+      responsibleEmployeeId: to,
+      version: sql`${reports.version} + 1`,
+      updatedAt: sql`now()`,
+      updatedBy: sql`app.current_user_id()`,
+    })
+    .where(and(eq(reports.responsibleEmployeeId, from), unfinishedSql()));
+}
+
 /** Причины пересчёта срока в истории отчёта (прототип cpRedue): шаблоны с `{name}` — название статуса. */
 export interface RedueTexts {
   /** «Срок по статусу «…»». */

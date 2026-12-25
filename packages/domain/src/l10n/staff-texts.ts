@@ -131,9 +131,15 @@ export const STAFF_TEXTS = {
     section: 'Сотрудники',
   },
   'staff.board.no_right': { ru: 'Нужно право «Сотрудники и роли»', section: 'Сотрудники' },
-  'staff.board.owner': { ru: 'Роль владельца не меняется', section: 'Сотрудники' },
+  'staff.board.owner': {
+    ru: 'Роль владельца не меняется: владельца меняет администратор платформы, обратитесь в поддержку',
+    section: 'Сотрудники',
+  },
   'staff.board.locked': { ru: 'Роль этого сотрудника меняет владелец', section: 'Сотрудники' },
-  'staff.board.owner_one': { ru: 'Владелец в организации один', section: 'Сотрудники' },
+  'staff.board.owner_one': {
+    ru: 'Владелец в организации один: его меняет администратор платформы, обратитесь в поддержку',
+    section: 'Сотрудники',
+  },
   'staff.board.role_locked': { ru: 'Эту роль назначает владелец', section: 'Сотрудники' },
   'staff.board.confirm.title': { ru: 'Сменить роль?', section: 'Сотрудники' },
   'staff.board.confirm.text': {

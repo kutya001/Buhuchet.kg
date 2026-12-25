@@ -9,6 +9,7 @@ import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useErrorText, useT } from '../l10n/provider';
 import { innFormDataOf, OrgInnFormDialog, type OrgInnFormData } from './org-inn-form-dialog';
 import { orgHeadActions, orgMenu } from './orgs-menu';
+import { OwnerChangeDialog } from './owner-change-dialog';
 
 /** Ключ запроса карточки организации: после действия карточка перечитывается. */
 export const ORG_CARD_KEY = ['admin', 'org-card'] as const;
@@ -37,7 +38,7 @@ export function useOrgsRefresh() {
 /**
  * Действия над организацией в Админке (прототип admin/accounts-orgs.js, orgActions): «Заблокировать»
  * после вопроса (демо-организацию стенда не блокируют), «Разблокировать» сразу и «ИНН и форма» окном
- * (доработки 14.11.2026, блок 1, пункт 4). Одни и те же пункты —
+ * (доработки 14.11.2026, блок 1, пункт 4), «Сменить владельца» (доработки 25.12.2026). Одни и те же пункты —
  * в меню строки списка и кнопками в шапке карточки организации; `open` добавляет в меню строки
  * «Открыть карточку». `dialogs` ставится в разметку экрана.
  */
@@ -53,6 +54,7 @@ export function useOrgActions(options: { open?: (o: AdminOrganization) => void }
   const refresh = useOrgsRefresh();
   const [askBlock, setAskBlock] = useState<AdminOrganization | null>(null);
   const [innForm, setInnForm] = useState<DialogSlot<OrgInnFormData> | null>(null);
+  const [owner, setOwner] = useState<DialogSlot<AdminOrganization> | null>(null);
   // Организации, по которым запрос ещё идёт: повторное нажатие не шлёт второй запрос.
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -81,6 +83,7 @@ export function useOrgActions(options: { open?: (o: AdminOrganization) => void }
     block: setAskBlock,
     unblock: (o: AdminOrganization) => void setActive(o, true),
     innForm: (o: AdminOrganization) => setInnForm(openSlot(innFormDataOf(o))),
+    owner: (o: AdminOrganization) => setOwner(openSlot(o)),
   };
   const actions = orgMenu({ t, run: { ...run, open: options.open } });
   const menu = orgMenu({ t, run });
@@ -103,6 +106,15 @@ export function useOrgActions(options: { open?: (o: AdminOrganization) => void }
           org={innForm.data}
           open={innForm.open}
           onClose={() => setInnForm(closeSlot)}
+          onDone={refresh}
+        />
+      ) : null}
+      {owner ? (
+        <OwnerChangeDialog
+          key={`org-owner-${owner.n}`}
+          org={owner.data}
+          open={owner.open}
+          onClose={() => setOwner(closeSlot)}
           onDone={refresh}
         />
       ) : null}

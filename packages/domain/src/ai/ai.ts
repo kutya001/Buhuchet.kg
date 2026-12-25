@@ -157,6 +157,8 @@ export const AI_CLOSE_REASONS = [
   'blocked',
   'not_me',
   'reuse',
+  // Администратор платформы сменил владельца организации (доработки 25.12.2026, В4, В5).
+  'owner_changed',
 ] as const;
 export type AiCloseReason = (typeof AI_CLOSE_REASONS)[number];
 

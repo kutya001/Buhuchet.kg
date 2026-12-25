@@ -40,6 +40,7 @@ export * from './admin/telegram';
 export * from './admin/leads';
 export * from './admin/lead-docs';
 export * from './admin/org-activity';
+export * from './admin/owner-change';
 export * from './admin/runs';
 export * from './admin/techdocs';
 export * from './common/history';

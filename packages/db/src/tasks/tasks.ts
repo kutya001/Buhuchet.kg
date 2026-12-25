@@ -55,7 +55,12 @@ import {
 import { dateLiteral, dictLiteral, textLiteral } from '../sql-text';
 import type { AuditRecord } from '../staff/staff';
 import { writeStatusChange } from '../status';
-import { moveContractorSeries, seriesTextTable, type SeriesTextRow } from './task-series';
+import {
+  moveContractorSeries,
+  moveEmployeeSeries,
+  seriesTextTable,
+  type SeriesTextRow,
+} from './task-series';
 
 /**
  * Модуль «Задачи» (задача 2.23): ручные задачи организации из контекста `withOrgContext` (RLS).
@@ -1331,6 +1336,35 @@ export async function openTasksOfContractors(
       ),
     );
   return Number(row?.n ?? 0);
+}
+
+/**
+ * Все открытые задачи сотрудника — без контрагента и по чужим контрагентам тоже — и все его серии, кроме
+ * завершённых, переходят к другому (смена владельца организации, В3; прототип `ownerChange`).
+ */
+export async function moveEmployeeTasks(tx: Tx, from: string, to: string): Promise<void> {
+  if (from === to) return;
+  const rows = await tx
+    .update(tasks)
+    .set({
+      executorEmployeeId: to,
+      version: sql`${tasks.version} + 1`,
+      updatedAt: sql`now()`,
+      updatedBy: sql`app.current_user_id()`,
+    })
+    .where(and(eq(tasks.executorEmployeeId, from), OPEN_SQL))
+    .returning({ id: tasks.id, contractorId: tasks.contractorId });
+  await writeHistory(
+    tx,
+    ...rows.map((r) => ({
+      entity: 'task' as const,
+      entityId: r.id,
+      action: 'update' as const,
+      contractorId: r.contractorId,
+      changes: [{ field: 'executorEmployeeId', from, to }] as HistoryChange[],
+    })),
+  );
+  await moveEmployeeSeries(tx, from, to);
 }
 
 /** Открытые задачи сотрудника (плашка «Открытых задач» в карточке сотрудника). */

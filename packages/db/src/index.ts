@@ -105,6 +105,7 @@ export * from './admin/admin-orgs';
 export * from './admin/admin-org-activity';
 export * from './admin/admin-org-card';
 export * from './admin/admin-org-lists';
+export * from './admin/admin-owner-change';
 export * from './admin/admin-techdocs';
 export * from './admin/admin-techdocs-lists';
 export * from './admin/admin-users';

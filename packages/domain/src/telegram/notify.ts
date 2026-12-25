@@ -97,6 +97,9 @@ export const OUTBOX_KINDS = [
   'cp_msg',
   // Подключение ИИ (доработки 25.12.2026, П12): администраторам платформы — «подключён ИИ администратора».
   'ai_admin',
+  // Смена владельца организации (доработки 25.12.2026, В9): прежнему владельцу — всегда, новому — если он
+  // был сотрудником.
+  'owner_changed',
 ] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 
@@ -110,6 +113,7 @@ export const SERVICE_KINDS: readonly OutboxKind[] = [
   'pass_reset',
   'relink_code',
   'setup_link',
+  'owner_changed',
 ];
 
 /**
