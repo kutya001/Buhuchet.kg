@@ -692,10 +692,17 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
   it('заявка с сайта и при «Делать сразу» ждёт «Принять»: её текст пишет посторонний', async () => {
     await setting({ k: 'fast', v: true });
     const token = await tokenOf(admin);
+    await f.t.admin.db
+      .update(schema.platformLeads)
+      .set({ status: 'new' })
+      .where(eq(schema.platformLeads.id, leadId));
     const was = await lead();
-    await offer(token, 'admin_propose_lead_note', { id: leadId, note: 'Сразу' });
-    if (was.status === 'new')
-      await offer(token, 'admin_propose_lead_status', { id: leadId, status: 'in_progress' });
+    for (const [tool, args] of [
+      ['admin_propose_lead_note', { id: leadId, note: 'Сразу' }],
+      ['admin_propose_lead_status', { id: leadId, status: 'in_progress' }],
+    ] as const) {
+      expect((await offer(token, tool, args)).p).toMatchObject({ state: 'wait', direct: false });
+    }
     expect(await lead()).toMatchObject({ adminNote: was.adminNote, status: was.status });
   });
 

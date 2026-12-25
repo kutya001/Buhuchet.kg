@@ -90,7 +90,7 @@ export const reportsTool = defineAiTool({
         // Архивные — только когда спросили о самом контрагенте (прототип `aiNoSum`).
         ...(a.contractor
           ? contractorFilter(a.contractor, 'cp')
-          : a.show === 'open' || a.show === 'no_sum'
+          : !a.status && (a.show === 'open' || a.show === 'no_sum')
             ? { cpService: { type: 'enum', vals: ['active', 'paused'] } }
             : {}),
         ...(a.type

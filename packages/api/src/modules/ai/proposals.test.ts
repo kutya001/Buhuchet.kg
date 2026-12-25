@@ -807,6 +807,8 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       await settings({ features: { telegram: true, cppage: true } });
       await withoutRight('cpPage', async () => {
         expect((await post(p.id, 'send')).status).toBe(403);
+        // Чей Telegram подключён у клиента, без права не видно и в прежнем предложении.
+        expect((await get(p.id)).lines[0]!.message).toMatchObject({ text: TEXT, recipients: [] });
       });
       expect(tg.sent).toEqual([]);
     });
