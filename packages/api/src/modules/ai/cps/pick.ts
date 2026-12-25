@@ -51,7 +51,9 @@ export async function cpPicker(
   ctx: { today: IsoDate; t: Translate },
 ): Promise<CpPicker> {
   const codes = [
-    ...new Set([...fields].flatMap((f) => [f.gked, ...f.gkedExtra]).filter((c): c is string => !!c)),
+    ...new Set(
+      [...fields].flatMap((f) => [f.gked, ...f.gkedExtra]).filter((c): c is string => !!c),
+    ),
   ];
   const forms = await listOwnershipForms(tx, { all: true });
   const regimes = await listTaxRegimes(tx, { all: true });

@@ -92,7 +92,7 @@ export class ContractorRegularError extends Error {
 export type ServiceAction =
   | { kind: 'pause'; from: YearMonth; resume: YearMonth | null; reason: string }
   | { kind: 'resume'; from: YearMonth }
-  | { kind: 'cancel_pause' }
+  | { kind: 'cancel_pause'; reason?: string }
   | { kind: 'rollback'; reason: string; fill: readonly YearMonth[] }
   /** Возобновление через ИИ отменили (доработки 25.12.2026, П16): периоды — прежние. */
   | { kind: 'restore'; reason: string; periods: readonly ServicePeriodRow[] }

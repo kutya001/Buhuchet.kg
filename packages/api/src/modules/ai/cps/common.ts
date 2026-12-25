@@ -17,11 +17,12 @@ export const CP_LINES_MAX = 50;
 export const rowsOf = (
   { tx, caller }: Pick<AiKindContext, 'tx' | 'caller'>,
   lines: readonly { entityId: string | null }[],
+  scope = scopeSqlOf(caller.access!.subject),
 ) =>
   aiContractorRows(
     tx,
     lines.flatMap((l) => (l.entityId ? [l.entityId] : [])),
-    scopeSqlOf(caller.access!.subject),
+    scope,
   );
 
 /** Почему с контрагентом строки сейчас ничего не сделать. */
@@ -32,8 +33,14 @@ export function rowStop(row: AiContractorRow | undefined, t: Tr): string | null 
 
 export const OK: AiLineCheck = { why: null };
 
-export const same = (a: unknown, b: unknown) =>
-  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** Те же значения; порядок полей не важен: `jsonb` хранит их по-своему. */
+export const same = (a: unknown, b: unknown) => plain(a) === plain(b);
+const plain = (v: unknown): string =>
+  JSON.stringify(v ?? null, (_, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : x,
+  );
 
 /** Отказ метода API словами: нет отказа — null; неожиданная ошибка уходит дальше. */
 export async function refusalWords(

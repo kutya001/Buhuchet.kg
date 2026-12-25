@@ -88,7 +88,10 @@ export async function aiPickFields(
   rows: readonly AiContractorRow[],
 ): Promise<Map<string, PickFields>> {
   const extra = new Map<string, string[]>();
-  const benefits = new Map<string, { code: string; validFrom: string | null; validTo: string | null }[]>();
+  const benefits = new Map<
+    string,
+    { code: string; validFrom: string | null; validTo: string | null }[]
+  >();
   const bases = new Map<string, string[]>();
   const add = <T>(to: Map<string, T[]>, id: string, x: T) => {
     const list = to.get(id);

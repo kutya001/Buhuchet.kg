@@ -39,6 +39,7 @@ import {
   type Translate,
 } from '@buhuchet/domain';
 import {
+  type AiLineRef,
   ContractorCreated,
   ContractorSaved,
   CreateContractorRequest,
@@ -139,6 +140,16 @@ export const redueTexts = (t: Translate) => ({
   byCatalogDropped: t('report.reason.due_catalog_dropped'),
 });
 
+/**
+ * Форма заполнена из строки предложения ИИ (доработки 25.12.2026, П15): до записи строка проверяется и
+ * занимается, после — закрывается как принятая. Сам обработчик — `ai/cps/form-line.ts`: его передаёт модуль,
+ * потому что виды предложений ИИ сами зовут этот файл.
+ */
+export type AiFormLine = (
+  c: Context<AppEnv>,
+  ref: AiLineRef,
+) => Promise<(tx: Tx) => Promise<(created: ContractorCreated) => Promise<void>>>;
+
 /** Кто и когда сохраняет контрагента: у метода API — из запроса, у предложения ИИ — тот, кто нажал «Принять». */
 export interface ContractorWriter {
   orgId: string;
@@ -230,16 +241,21 @@ async function createNeedFiles(
  */
 export function createContractorHandler(
   deps: ApiDeps,
+  aiLine: AiFormLine,
 ): RouteHandler<typeof createContractorRoute, AppEnv> {
   return async (c) => {
     const body = c.req.valid('json');
     const ctx = orgContextOf(c);
     const who = await contractorWriter(deps, { ...ctx, subject: subjectOf(c) });
     const regdocs = body.regdocs ? await storedRegdocs(deps, c, body.regdocs.files) : [];
+    const takeLine = body.aiLine && (await aiLine(c, body.aiLine));
     try {
-      const out = await withOrgContext(deps.db, ctx, (tx) =>
-        createContractorIn(tx, who, body, regdocs),
-      );
+      const out = await withOrgContext(deps.db, ctx, async (tx) => {
+        const done = await takeLine?.(tx);
+        const created = await createContractorIn(tx, who, body, regdocs);
+        await done?.(created);
+        return created;
+      });
       return c.json(out, 201);
     } catch (err) {
       await innRace(deps, c, err, body.inn, null);

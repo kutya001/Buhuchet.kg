@@ -16,6 +16,10 @@ export const AI_MESSAGE_CLIENTS_MAX = 50;
 
 export const AiProposalParam = z.object({ id: Uuid });
 
+/** Строка предложения, которую сохраняют обычной формой (П15): поле `aiLine` метода сохранения. */
+export const AiLineRef = z.strictObject({ proposalId: Uuid, lineId: Uuid });
+export type AiLineRef = z.infer<typeof AiLineRef>;
+
 /** Что увидит клиент и кому уйдёт сообщение. */
 export const AiProposalMessage = z.object({
   contractorId: Uuid,

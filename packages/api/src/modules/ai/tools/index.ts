@@ -1,4 +1,5 @@
 import type { AiTool } from '../tool';
+import { CONTRACTOR_TOOLS } from '../cps/tools';
 import { ADMIN_TOOLS } from './admin';
 import {
   clientPaymentsTool,
@@ -39,4 +40,5 @@ export const AI_TOOLS: readonly AiTool[] = [
   proposeTasksTool,
   proposeCommentsTool,
   proposeMessageTool,
+  ...CONTRACTOR_TOOLS,
 ];

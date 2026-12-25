@@ -2,6 +2,7 @@ import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
 import { aiAdminModule } from './admin';
 import { actRolesHandler, actRolesRoute } from './act-roles';
+import { newLineHandler, newLineRoute } from './cps/routes';
 import { closeHandler, closeRoute, connectionsHandler, connectionsRoute } from './connections';
 import { answerHandler, answerRoute, consentHandler, consentRoute } from './consent';
 import type { AppFetch } from './dispatch';
@@ -40,6 +41,7 @@ export function aiModule(deps: ApiDeps, fetchApp: AppFetch) {
     .openapi(actRolesRoute, actRolesHandler(deps))
     .openapi(proposal.proposalRoute, proposal.proposalHandler(deps))
     .openapi(proposal.acceptRoute, proposal.acceptHandler(deps))
+    .openapi(newLineRoute, newLineHandler(deps))
     .openapi(proposal.rejectRoute, proposal.rejectHandler(deps))
     .openapi(proposal.textRoute, proposal.textHandler(deps))
     .openapi(proposal.sendRoute, proposal.sendHandler(deps))

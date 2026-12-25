@@ -1,4 +1,10 @@
-import { phoneCodes, type AiContractorRow, type AiProposalLineInput } from '@buhuchet/db';
+import {
+  lockContractor,
+  phoneCodes,
+  type AiContractorRow,
+  type AiProposalLineInput,
+  type AiProposalLineRow,
+} from '@buhuchet/db';
 import {
   CONTRACTOR_MESSAGES,
   CONTRACTOR_TEXT_MAX,
@@ -12,7 +18,6 @@ import {
 } from '@buhuchet/domain';
 import { IsoDate, type UpdateContractorRequest } from '@buhuchet/shared';
 import { z } from 'zod';
-import { lockContractor } from '@buhuchet/db';
 import { scopeSqlOf } from '../../contractors/common';
 import { contractorWriter, updateContractorIn } from '../../contractors/save';
 import { inCallerContext, propose, type AiKindContext, type AiProposalKind } from '../proposals';
@@ -47,14 +52,20 @@ function textOf(field: Field, v: Value, codes: readonly PhoneCode[], t: Tr): str
     if (!v.no && !v.date) return t('ai.cps.v.none');
     if (!v.date) return t('ai.cps.v.contract_no', { no: v.no });
     const дата = formatDateRu(v.date);
-    return v.no ? t('ai.cps.v.contract', { no: v.no, дата }) : t('cp.contract.no_number', { date: дата });
+    return v.no
+      ? t('ai.cps.v.contract', { no: v.no, дата })
+      : t('cp.contract.no_number', { date: дата });
   }
   if (field === 'phone') return v ? formatPhone(v, codes) : t('ai.cps.v.none_m');
   return v || t('ai.cps.v.none');
 }
 
 /** Поле — данными «Изменить» карточки. */
-function patchOf(row: AiContractorRow, field: Field, v: Value): Omit<UpdateContractorRequest, 'version'> {
+function patchOf(
+  row: AiContractorRow,
+  field: Field,
+  v: Value,
+): Omit<UpdateContractorRequest, 'version'> {
   if (typeof v !== 'string') return { contractNo: v.no, contractDate: v.date };
   if (field === 'email') {
     const { email: _was, ...rest } = row.registration;
@@ -64,6 +75,12 @@ function patchOf(row: AiContractorRow, field: Field, v: Value): Omit<UpdateContr
 }
 
 const fieldOf = (l: { after: Record<string, unknown> }) => l.after.field as Field;
+
+/** «Было» и «Станет» для человека: у телефона и почты — сами значения. */
+const wordsOf = (l: Pick<AiProposalLineRow, 'before' | 'after' | 'cells'>) => [
+  (l.before?.text as string | undefined) ?? l.cells[2]!,
+  (l.after.text as string | undefined) ?? l.cells[3]!,
+];
 
 /** Что не так со значением: те же правила, что у формы карточки. */
 function valueProblem(
@@ -94,7 +111,11 @@ async function write(ctx: AiKindContext, id: string, field: Field, was: Value, t
   if (row && !same(valueOf(row, field), was)) {
     throw new RecordChangedError('contractor', id, row.version);
   }
-  const who = await contractorWriter(deps, { orgId: caller.orgId!, userId: caller.userId, subject });
+  const who = await contractorWriter(deps, {
+    orgId: caller.orgId!,
+    userId: caller.userId,
+    subject,
+  });
   await updateContractorIn(tx, who, id, {
     ...(row ? patchOf(row, field, to) : {}),
     version: row?.version ?? 0,
@@ -133,6 +154,7 @@ export const cpEditKind: AiProposalKind = {
     return { resultId: line.entityId, undo: { from: { value: from }, to: { value: to } } };
   },
   undo: {
+    cells: (l) => wordsOf(l).reverse() as [string, string],
     async now(ctx, lines) {
       const rows = await rowsOf(ctx, lines);
       return lines.map((l) => {
@@ -145,6 +167,7 @@ export const cpEditKind: AiProposalKind = {
       await write(ctx, line.entityId!, fieldOf(line), to.value as Value, from.value as Value);
     },
   },
+  windowCells: (l) => [l.cells[0]!, l.cells[1]!, ...wordsOf(l)],
   open: openCp,
 };
 
@@ -164,7 +187,10 @@ export const proposeCpEditTool = defineAiTool({
         z.strictObject({
           inn: innArg,
           name: aiText(CONTRACTOR_TEXT_MAX.name).min(1).optional().describe('Новое название'),
-          phone: aiText(40).min(1).optional().describe('Новый телефон с кодом страны: +996555123456'),
+          phone: aiText(40)
+            .min(1)
+            .optional()
+            .describe('Новый телефон с кодом страны: +996555123456'),
           email: text(200, 'Новая почта'),
           head: text(CONTRACTOR_TEXT_MAX.person, 'Руководитель'),
           contact: text(CONTRACTOR_TEXT_MAX.person, 'Контактное лицо'),

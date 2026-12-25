@@ -12,6 +12,7 @@ import {
   plannedResume,
   reportAfterServiceChange,
   restoredOnFill,
+  restorePeriods,
   resume,
   rollbackPause,
   servedWithin,
@@ -378,5 +379,22 @@ describe('обслуживание: правила', () => {
     expect(restoredOnFill({ ...r, byService: false }, ['2026-08'])).toBe(false);
     expect(restoredOnFill({ ...r, assigned: false }, ['2026-08'])).toBe(false);
     expect(restoredOnFill({ ...r, submitted: true }, ['2026-08'])).toBe(false);
+  });
+});
+
+describe('отмена возобновления через ИИ (доработки 25.12.2026, П16)', () => {
+  const paused = [{ from: '2026-01', to: '2026-08' }];
+
+  it('возвращает прежние периоды, если прошедшие месяцы те же', () => {
+    const now = [...paused, { from: '2026-10', to: null }];
+    expect(restorePeriods(now, paused, '2026-10')).toEqual({ ok: true, periods: paused });
+  });
+
+  it('возобновили с прошлого месяца — уже не отменить', () => {
+    const now = [...paused, { from: '2026-09', to: null }];
+    expect(restorePeriods(now, paused, '2026-10')).toEqual({
+      ok: false,
+      code: 'service_month_in_past',
+    });
   });
 });

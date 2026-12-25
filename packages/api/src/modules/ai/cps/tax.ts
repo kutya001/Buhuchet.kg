@@ -49,9 +49,7 @@ const keysOf = (v: Record<string, unknown>) => FIELDS.filter((k) => k in v);
 async function namesOf(tx: Tx, values: readonly Values[]) {
   const regimes = await listTaxRegimes(tx, { all: true });
   const benefits = await listTaxBenefits(tx, { all: true });
-  const gked = await gkedNames(tx, [
-    ...new Set(values.flatMap((v) => (v.gked ? [v.gked] : []))),
-  ]);
+  const gked = await gkedNames(tx, [...new Set(values.flatMap((v) => (v.gked ? [v.gked] : [])))]);
   return {
     regimes,
     benefits,
@@ -121,7 +119,11 @@ async function write(
   if (row && !same(pickValues(before!, keysOf(was)), was)) {
     throw new RecordChangedError('contractor', id, row.version);
   }
-  const who = await contractorWriter(deps, { orgId: caller.orgId!, userId: caller.userId, subject });
+  const who = await contractorWriter(deps, {
+    orgId: caller.orgId!,
+    userId: caller.userId,
+    subject,
+  });
   await updateContractorIn(tx, who, id, {
     ...to,
     version: row?.version ?? 0,
@@ -188,7 +190,9 @@ export const cpTaxKind: AiProposalKind = {
           {},
           picks.get(r.id)!.fields,
           ...lines.filter((l) => l.entityId === r.id).map(patchOf),
-        ) as typeof picks extends Map<string, infer P extends { fields: unknown }> ? P['fields'] : never,
+        ) as typeof picks extends Map<string, infer P extends { fields: unknown }>
+          ? P['fields']
+          : never,
       ]),
     );
     const picker = await cpPicker(tx, next.values(), { today, t: t as Translate });
@@ -217,9 +221,7 @@ export const cpTaxKind: AiProposalKind = {
       for (const l of lines) {
         const row = rows.get(l.entityId ?? '');
         out.push(
-          row
-            ? pickValues(await readContractorFields(ctx.tx, row), keysOf(l.undo.to))
-            : null,
+          row ? pickValues(await readContractorFields(ctx.tx, row), keysOf(l.undo.to)) : null,
         );
       }
       return out as (Record<string, unknown> | null)[];
@@ -343,8 +345,7 @@ export const proposeCpTaxTool = defineAiTool({
         const alone: boolean[] = [];
         for (const k of keys)
           alone.push(
-            keys.length === 1 ||
-              !(await taxProblem(check, cp.id, before, pickValues(wanted, [k]))),
+            keys.length === 1 || !(await taxProblem(check, cp.id, before, pickValues(wanted, [k]))),
           );
         // Поля, которые карточка принимает только вместе, — одной строкой: отметить половину нельзя.
         // ОТКЛОНЕНИЕ: docs/deviations.md#И2-2

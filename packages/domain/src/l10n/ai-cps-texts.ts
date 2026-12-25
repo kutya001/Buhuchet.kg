@@ -103,6 +103,7 @@ export const AI_CPS_TEXTS = {
   'ai.cps.skip.cp': { ru: '{кто}: {почему}', section: S },
   'ai.cps.skip.unknown': { ru: '{кто}: «{что}» нет в справочнике', section: S },
   'ai.cps.skip.twice': { ru: '{кто}: контрагент указан дважды', section: S },
+  'ai.cps.skip.type_many': { ru: '{кто}: «{что}» — подходит несколько видов: {виды}', section: S },
   'ai.cps.skip.employee': { ru: '{кто}: сотрудника «{что}» нет среди работающих', section: S },
   'ai.cps.skip.employee_many': { ru: '{кто}: сотрудников «{что}» несколько', section: S },
   'ai.cps.skip.max': {
@@ -151,7 +152,7 @@ export const AI_CPS_TEXTS = {
     ru: 'Свободных мест в пакете: {мест}, контрагентов в предложении больше.',
     section: S,
   },
-  'ai.cps.new.dropped': { ru: 'Нет в справочнике: {что}.', section: S },
+  'ai.cps.new.dropped': { ru: '{кто}: нет в справочнике: {что}.', section: S },
   'ai.cps.miss.name': { ru: 'название', section: S },
   'ai.cps.miss.inn': { ru: 'ИНН', section: S },
   'ai.cps.miss.phone': { ru: 'телефон', section: S },

@@ -36,7 +36,7 @@ const failures = {
 } as const;
 
 /** Решает человек с экрана: запрос инструмента ИИ сюда не проходит. */
-function callerOf(deps: ApiDeps, c: Context<AppEnv>): Promise<AiCaller> {
+export function callerOf(deps: ApiDeps, c: Context<AppEnv>): Promise<AiCaller> {
   const session = c.get('session');
   if (!session || session.via) return apiFail(403, 'forbidden', 'Нет права на это действие');
   return sessionCaller(deps, session, c.get('access'));
