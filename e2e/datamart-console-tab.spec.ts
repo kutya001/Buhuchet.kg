@@ -55,7 +55,7 @@ async function pressRun(
     );
     await button.click();
     answer = await res;
-    expect(answer.status()).not.toBe(429);
+    expect(answer.status(), await answer.text()).not.toBe(429);
   }).toPass({ timeout: 30_000, intervals: [250, 500, 1_000] });
   const got = answer!.status();
   if (status ? got !== status : !answer!.ok())
@@ -68,7 +68,7 @@ async function pressRun(
  */
 async function setSql(page: Page, editor: Locator, sql: string): Promise<void> {
   await expect(async () => {
-    await editor.click();
+    await editor.focus();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.insertText(sql);
     await expect(editor).toHaveText(sql, { timeout: 2_000 });
@@ -104,21 +104,21 @@ test.describe('Витрина данных: консоль запросов, э�
     const editor = editorOf(pc);
 
     // Подсказки (блок 3, пункт 2): после FROM — таблицы, и по-русски; после «псевдоним.» — поля.
-    await editor.fill('SELECT * FROM rep');
+    await setSql(page, editor, 'SELECT * FROM rep');
     await page.keyboard.press('Control+Space');
     const options = page.locator('.cm-tooltip-autocomplete [role="option"]');
     await expect(options.filter({ hasText: /^reports/ })).toHaveCount(1);
     await page.keyboard.press('Escape');
-    await editor.fill('SELECT * FROM отч');
+    await setSql(page, editor, 'SELECT * FROM отч');
     await page.keyboard.press('Control+Space');
     await expect(options.filter({ hasText: /^reports/ })).toHaveCount(1);
     await page.keyboard.press('Escape');
-    await editor.fill('SELECT * FROM reports r WHERE r.');
+    await setSql(page, editor, 'SELECT * FROM reports r WHERE r.');
     await page.keyboard.press('Control+Space');
     await expect(options.filter({ hasText: 'contractor_id' })).toHaveCount(1);
     await page.keyboard.press('Escape');
     // Ошибки по ходу набора (блок 3, пункт 4): таблицы нет в базе — строка под редактором.
-    await editor.fill('SELECT * FROM nosuch_table');
+    await setSql(page, editor, 'SELECT * FROM nosuch_table');
     await expect(pc.locator('[data-dm-con-errs]')).toContainText(
       texts['dm.con.no_table']!.replace('{table}', 'nosuch_table'),
     );
