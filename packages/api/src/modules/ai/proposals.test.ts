@@ -1234,6 +1234,12 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       propose_tasks: 'tasks',
       propose_task_comments: 'comments',
       propose_client_message: 'message',
+      propose_new_contractors: 'cp_new',
+      propose_contractor_edit: 'cp_edit',
+      propose_contractor_tax: 'cp_tax',
+      propose_contractor_responsible: 'cp_resp',
+      propose_contractor_reports: 'cp_types',
+      propose_contractor_service: 'cp_pause',
     });
     const named = staff.filter((x) => x.name.startsWith('propose_') && !x.act);
     expect(named).toEqual([]);
