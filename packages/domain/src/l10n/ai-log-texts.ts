@@ -1,0 +1,56 @@
+import type { UiTextDefault } from './texts';
+
+/** «Журнал ИИ» (доработки 25.12.2026, П7; прототип v221 `aiLogGrid`, `aiLogDlg`, `renderOrgAiLog`). */
+const S = 'Подключение ИИ';
+export const AI_LOG_TEXTS = {
+  'tab.org.ailog': { ru: 'Журнал ИИ', section: 'Вкладки' },
+  'ai.log.org_note': {
+    ru: 'Обращения ИИ всех сотрудников: что запросили и что ответила платформа. Нажмите на строку, чтобы увидеть запрос и ответ целиком. Записи хранятся 1 год, изменить или удалить их нельзя.',
+    section: S,
+  },
+  'ai.log.count.one': { ru: '{n} обращение', section: S },
+  'ai.log.count.few': { ru: '{n} обращения', section: S },
+  'ai.log.count.many': { ru: '{n} обращений', section: S },
+  'ai.log.empty': { ru: 'Обращений ещё нет', section: S },
+  'ai.log.empty_x': {
+    ru: 'Каждый запрос ИИ и ответ платформы появятся здесь сами',
+    section: S,
+  },
+  'ai.log.col.at': { ru: 'Когда', section: S },
+  'ai.log.col.org': { ru: 'Организация', section: S },
+  'ai.log.col.who': { ru: 'Сотрудник', section: S },
+  'ai.log.col.ai': { ru: 'Какой ИИ', section: S },
+  'ai.log.col.q': { ru: 'Что запросил', section: S },
+  'ai.log.col.res': { ru: 'Итог', section: S },
+  'ai.log.col.sec': { ru: 'Раздел', section: S },
+  'ai.log.col.rows': { ru: 'Строк', section: S },
+  'ai.log.col.args': { ru: 'Условия запроса', section: S },
+  'ai.log.col.ans': { ru: 'Ответ платформы', section: S },
+  'ai.log.res.answer': { ru: 'Ответ', section: S },
+  'ai.log.res.refused': { ru: 'Отказ', section: S },
+  'ai.log.res.error': { ru: 'Ошибка', section: S },
+  'ai.log.res.proposal': { ru: 'Предложение', section: S },
+  'ai.log.res.accepted': { ru: 'Принято', section: S },
+  'ai.log.res.rejected': { ru: 'Отклонено', section: S },
+  'ai.log.res.direct': { ru: 'Сделано сразу', section: S },
+  'ai.log.res.sent': { ru: 'Отправлено', section: S },
+  'ai.log.res.connected': { ru: 'Подключён', section: S },
+  'ai.log.res.disconnected': { ru: 'Отключён', section: S },
+  'ai.log.sec.conn': { ru: 'Подключение', section: S },
+  'ai.log.sec.dict': { ru: 'Справочники', section: S },
+  'ai.log.sec.help': { ru: 'Помощь по платформе', section: S },
+  // Окно «Обращение через ИИ».
+  'ai.log.window': { ru: 'Обращение через ИИ', section: S },
+  'ai.log.request': { ru: 'Запрос', section: S },
+  'ai.log.args': { ru: 'Условия', section: S },
+  'ai.log.args_none': { ru: 'без условий', section: S },
+  'ai.log.rows': { ru: 'Строк в ответе', section: S },
+  'ai.log.forever': {
+    ru: 'Запись нельзя изменить или удалить. Хранится 1 год. Самого разговора в Claude здесь нет: платформа видит только запросы, которые он прислал.',
+    section: S,
+  },
+  'ai.log.open': { ru: 'Открыть запись', section: S },
+  'ai.log.loading': { ru: 'Загружаем ответ…', section: S },
+  'ai.log.load_error': { ru: 'Не удалось загрузить запись', section: S },
+  'ai.log.gone': { ru: 'Записи больше нет в журнале', section: S },
+} as const satisfies Record<string, UiTextDefault>;

@@ -17,6 +17,10 @@ import {
   ADMIN_TEXTS,
 } from './admin-texts';
 import { ALERTS_TEXTS } from './alerts-texts';
+import { AI_ADM_TEXTS } from './ai-adm-texts';
+import { AI_LOG_TEXTS } from './ai-log-texts';
+import { AI_HELP_TEXTS } from './ai-help-texts';
+import { AI_PROP_TEXTS } from './ai-prop-texts';
 import { AI_TEXTS } from './ai-texts';
 import { AUTH_TEXTS } from './auth-texts';
 import { CONTRACTOR_CARD_TEXTS } from './contractor-card-texts';
@@ -168,6 +172,10 @@ export const UI_TEXTS = {
   ...FILES_TEXTS,
   ...DATAMART_TEXTS,
   ...AI_TEXTS,
+  ...AI_HELP_TEXTS,
+  ...AI_ADM_TEXTS,
+  ...AI_LOG_TEXTS,
+  ...AI_PROP_TEXTS,
   ...KB_TEXTS,
   ...KB_VIDEO_TEXTS,
   ...NEWS_TEXTS,

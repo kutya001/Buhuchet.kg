@@ -300,6 +300,8 @@ export const KpiEntry = z.object({
       from: IndicatorValue,
       to: IndicatorValue,
       reason: z.string().nullable(),
+      /** Записано через ИИ сотрудника. */
+      viaAi: z.boolean(),
       actor: z.string().nullable(),
     }),
   ),

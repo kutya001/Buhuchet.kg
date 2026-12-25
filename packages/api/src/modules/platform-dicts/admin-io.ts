@@ -133,7 +133,7 @@ const hasGked = (dict: IoDict) =>
   IO_COLUMNS[dict].some((c) => ['gked', 'gkedCodes', 'groupActs'].includes(c.field.type));
 
 /** Подписи ссылок и коды ГКЭД — для ячеек файла и разбора строк. */
-async function ioContextOf(tx: Tx, dict: IoDict, t: Translate): Promise<IoContext> {
+export async function ioContextOf(tx: Tx, dict: IoDict, t: Translate): Promise<IoContext> {
   return {
     t,
     refs: await ioRefs(tx),
@@ -145,7 +145,7 @@ async function ioContextOf(tx: Tx, dict: IoDict, t: Translate): Promise<IoContex
  * Значения справочника для файла и сравнения: у справочников значений — общим механизмом, у
  * календаря, «Налогов и ставок» и групп кодов — своими (`SECTION_WRITERS`).
  */
-const recordsOf = (tx: Tx, dict: IoDict, today: IsoDate): Promise<IoRecord[]> =>
+export const recordsOf = (tx: Tx, dict: IoDict, today: IsoDate): Promise<IoRecord[]> =>
   isIoSectionDict(dict) ? SECTION_WRITERS[dict].records(tx, today) : ioRecords(tx, dict);
 
 const todayOf = (deps: ApiDeps) => bishkekDate(deps.clock.now());
@@ -398,7 +398,7 @@ function newCodeError(dict: IoDict): UiTextKey {
  * (повтор названия, отключённая связь) становится ошибкой строки, остальные строки записываются.
  * Новое значение — с кодом из файла; «Нет» в «Активно» — «Будет отключено».
  */
-async function runImport(
+export async function runImport(
   tx: Tx,
   dict: IoDict,
   table: string[][],

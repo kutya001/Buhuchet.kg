@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { AI_ADMIN_SECTIONS, aiAdminAccessOf } from './admin';
+import { helpMap, helpPath, helpScore, helpStems, helpTabStop, type HelpAccess } from './help';
+
+const access = (over: Partial<HelpAccess> = {}): HelpAccess => ({
+  isOwner: false,
+  reportConfirm: false,
+  can: () => false,
+  feature: () => true,
+  ...over,
+});
+
+describe('Помощь ИИ: вопрос и текст (прототип aiStem, aiHelp)', () => {
+  it('служебные слова не считаются, от слова остаётся пять букв, «ё» — как «е»', () => {
+    expect(helpStems('Где найти отчёты и отчет?')).toEqual(['отчет', 'отчет']);
+    expect(helpStems('как это где')).toEqual([]);
+  });
+
+  it('меньше половины слов вопроса — не ответ; чем больше слов, тем выше', () => {
+    const q = new Set(helpStems('настроить тариф контрагента'));
+    expect(helpScore(q, 'Погода на завтра')).toBe(0);
+    expect(helpScore(q, 'Тариф')).toBe(0);
+    const two = helpScore(q, 'Тариф контрагента');
+    expect(two).toBeGreaterThan(0);
+    expect(helpScore(q, 'Как настроить тариф контрагента')).toBeGreaterThan(two);
+    expect(helpScore(new Set(), 'Тариф')).toBe(0);
+  });
+});
+
+describe('Помощь ИИ: какой экран открыт', () => {
+  it('вкладка открыта хотя бы одним вариантом; право важнее выключенной функции', () => {
+    const tab = {
+      id: 'x',
+      when: [{ feature: 'projects' as const }, { permission: 'export' as const }],
+    } as unknown as Parameters<typeof helpTabStop>[0];
+    expect(helpTabStop(tab, access())).toBeNull();
+    expect(helpTabStop(tab, access({ feature: () => false }))).toEqual({
+      why: 'right',
+      permission: 'export',
+    });
+    expect(helpTabStop(tab, access({ feature: () => false, can: () => true }))).toBeNull();
+  });
+
+  it('владельцу с функциями открыто всё; сотруднику без прав — нет', () => {
+    const all = helpMap(access({ isOwner: true, reportConfirm: true, can: () => true }));
+    expect(all.filter((s) => s.stop)).toEqual([]);
+    const none = helpMap(access());
+    expect(none.some((s) => s.stop?.why === 'owner')).toBe(true);
+    expect(none.some((s) => s.stop?.why === 'right')).toBe(true);
+  });
+
+  it('адрес: экран, окно запросов и профиль', () => {
+    expect(helpPath('reports', 'week')).toBe('/app/reports/week');
+    expect(helpPath('home', null, 'requests')).toBe('/app/home?requests=1');
+    expect(helpPath('home', null, 'ai')).toBe('/app/home?profile=ai');
+    expect(helpPath('home', null, 'profile')).toBe('/app/home?profile=1');
+  });
+});
+
+describe('Доступы ИИ администратора (прототип aiaAcc)', () => {
+  it('записи нет — открыто; предлагать можно только в четырёх разделах', () => {
+    const write = AI_ADMIN_SECTIONS.filter((s) => aiAdminAccessOf({}, s).write);
+    expect([...write].sort()).toEqual(['dicts', 'kb', 'leads', 'reqs']);
+    expect(AI_ADMIN_SECTIONS.every((s) => aiAdminAccessOf({}, s).read)).toBe(true);
+  });
+
+  it('без «Читать» нет и «Предлагать»; подпискам запись не открыть и настройкой', () => {
+    expect(aiAdminAccessOf({ reqs: { r: false, w: true } }, 'reqs')).toEqual({
+      read: false,
+      write: false,
+    });
+    expect(aiAdminAccessOf({ reqs: { r: true, w: false } }, 'reqs').write).toBe(false);
+    expect(aiAdminAccessOf({ subs: { r: true, w: true } }, 'subs').write).toBe(false);
+  });
+});

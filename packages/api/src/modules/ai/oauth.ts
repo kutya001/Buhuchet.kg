@@ -25,6 +25,7 @@ import { clientIpSubject } from '../../client-ip';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { alertTexts, sendPlatformAlert } from '../../jobs/alerts';
+import { notifyAdminAi } from './admin-notify';
 
 /*
  * Вход Claude по OAuth 2.1 (доработки 25.12.2026, П4, «Защита» и «Для разработки»): описание сервера
@@ -262,17 +263,19 @@ export const token = (deps: ApiDeps) => async (c: Context<AppEnv>) => {
     if (!f.client_id || !f.code || !f.redirect_uri || !f.code_verifier) {
       return fail(c, 'invalid_request', 'Missing parameters');
     }
-    ok =
-      isSessionTokenShape(f.code) &&
-      PKCE_VERIFIER.test(f.code_verifier) &&
-      (await exchangeAiCode(deps.db, {
-        hash: hashSessionToken(f.code),
-        clientId: f.client_id,
-        redirectUri: f.redirect_uri,
-        challenge: createHash('sha256').update(f.code_verifier).digest('base64url'),
-        resource,
-        ...pair,
-      })) !== null;
+    const given =
+      isSessionTokenShape(f.code) && PKCE_VERIFIER.test(f.code_verifier)
+        ? await exchangeAiCode(deps.db, {
+            hash: hashSessionToken(f.code),
+            clientId: f.client_id,
+            redirectUri: f.redirect_uri,
+            challenge: createHash('sha256').update(f.code_verifier).digest('base64url'),
+            resource,
+            ...pair,
+          })
+        : null;
+    ok = given !== null;
+    if (given && given.orgId === null) await notifyAdminAi(deps, given);
   } else if (f.grant_type === 'refresh_token') {
     if (!f.client_id || !f.refresh_token) {
       return fail(c, 'invalid_request', 'Missing parameters');

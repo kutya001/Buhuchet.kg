@@ -275,7 +275,8 @@ export function adminGetRequestHandler(
     const { result } = await inRequestOrg(deps, c, id, async (tx, org) => {
       const row = await adminRequestCard(tx, id);
       if (!row) apiFail(404, 'not_found', 'Запрос не найден');
-      await adminMarkRequestRead(tx, id);
+      // ИИ администратора только читает: прочитал запрос не человек (доработки 25.12.2026, П12).
+      if (c.get('session')?.via !== 'ai') await adminMarkRequestRead(tx, id);
       return adminCardBody(row, org, adminId);
     });
     return c.json(result, 200);

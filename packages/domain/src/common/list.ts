@@ -645,6 +645,12 @@ export const GRID_KEYS = [
   'runs.list',
   // Админка → «Телеграм» → «Журнал» (прототип `'tg-log'`).
   'tg.log',
+  // Подключение ИИ (доработки 25.12.2026, П7, П12; прототип v221 `'ai-conns'`, `'ai-log-<кому>'`): подключения и
+  // журнал Админки, журнал владельца и «только мои» в окне «Мой ИИ».
+  'ai.conns',
+  'ai.log',
+  'ai.orglog',
+  'ai.mylog',
 ] as const;
 export type GridKey = (typeof GRID_KEYS)[number];
 

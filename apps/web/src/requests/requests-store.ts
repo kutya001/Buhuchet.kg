@@ -20,6 +20,8 @@ export interface RequestFormPre {
   values?: Readonly<Record<string, string>>;
   typo?: string;
   what?: string;
+  /** Вопрос из ответа ИИ: первая строка — тема, весь вопрос — текст. */
+  question?: string;
   where?: RequestWhereSchema | null;
 }
 

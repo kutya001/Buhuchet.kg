@@ -181,6 +181,13 @@ const AdminRequestsScreen = dynamic(
 const RunsScreen = dynamic(() => import('../runs/runs-screen').then((m) => m.RunsScreen), {
   loading: ScreenLoading,
 });
+const OrgAiLogTab = dynamic(() => import('../ai/ai-log-grid').then((m) => m.OrgAiLogTab), {
+  loading: ScreenLoading,
+});
+const AiAdminScreen = dynamic(
+  () => import('../admin/ai/ai-admin-screen').then((m) => m.AiAdminScreen),
+  { loading: ScreenLoading },
+);
 const AdminFilesScreen = dynamic(
   () => import('../afiles/afiles-screen').then((m) => m.AdminFilesScreen),
   { loading: ScreenLoading },
@@ -238,6 +245,7 @@ export function ModuleScreen({
     if (tab === 'settings') return <OrgSettingsTab />;
     if (tab === 'sub') return <OrgSubTab />;
     if (tab === 'site') return <SiteEditorTab />;
+    if (tab === 'ailog') return <OrgAiLogTab />;
     return <OrgMain />;
   }
   if (moduleId === 'reports') {
@@ -293,6 +301,7 @@ export function ModuleScreen({
   if (moduleId === 'l10n') return <L10nList />;
   if (moduleId === 'tdocs') return <TechDocsScreen tab={tabId ?? 'about'} />;
   if (moduleId === 'runs') return <RunsScreen tab={tabId ?? 'jobs'} />;
+  if (moduleId === 'ai') return <AiAdminScreen tab={tabId ?? 'conn'} />;
   if (moduleId === 'tg') return <TgAdmScreen tab={tabId ?? 'log'} />;
   return <ModuleStub moduleId={moduleId} />;
 }
@@ -347,6 +356,8 @@ const SCREENS_WITH_PLATES: ReadonlySet<string> = new Set<string>([
   'l10n/',
   'runs/',
   'runs/jobs',
+  'ai/',
+  'ai/conn',
   'tg/',
   'tg/log',
   // «Журнал запросов» Витрины данных (прототип v155 `renderDmLog`).

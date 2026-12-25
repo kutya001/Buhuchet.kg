@@ -43,6 +43,7 @@ import { InfoTip } from '../kpi/kpi-table';
 import { ProjectLink } from '../projects/project-link';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
+import { viaText } from '../status/via';
 import { dueWords, MiniScale } from '../status/status-line';
 import { historyLabels, historyView, scaleView, statusEvents } from '../status/status-view';
 import { SeriesCardRow, useSeriesActions } from './series-actions';
@@ -189,7 +190,9 @@ function Comments({ t, task, onTask }: { t: Translate; task: Task; onTask: (task
       {task.comments.map((c) => (
         <div key={c.id} data-task-comment="" className="text-[13px]">
           <b>{c.author ?? t('status.system')}</b>{' '}
-          <span className="text-faint">{formatMomentRu(new Date(c.at))}</span>
+          <span className="text-faint">
+            {[formatMomentRu(new Date(c.at)), viaText(t, c.via)].filter(Boolean).join(' · ')}
+          </span>
           <div className="[overflow-wrap:anywhere] whitespace-pre-line">{c.text}</div>
         </div>
       ))}

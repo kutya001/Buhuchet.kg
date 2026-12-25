@@ -174,6 +174,8 @@ export const TaskComment = z.object({
   author: z.string().nullable(),
   text: z.string(),
   at: z.iso.datetime(),
+  /** «через ИИ», «через Telegram»; пусто — написан на сайте. */
+  via: z.enum(CHANGE_VIA).nullable().optional(),
 });
 export type TaskComment = z.infer<typeof TaskComment>;
 

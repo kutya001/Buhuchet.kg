@@ -9,6 +9,7 @@ import { missingSummaryQuery } from '../kpi/kpi-data';
 import { contractorTabCountsQuery } from '../contractors/contractor-data';
 import { sentCountQuery } from '../files/sent-data';
 import { finSummaryQuery } from '../finance/journal-data';
+import { aiAdminSummaryQuery } from '../admin/ai/ai-admin-data';
 import { leadSummaryQuery } from '../admin/leads-data';
 import { subsSummaryQuery } from '../admin/subs-data';
 import { adminRequestCountsQuery } from '../requests/requests-data';
@@ -64,6 +65,8 @@ export function useTabCounts(modules: readonly MenuModuleId[], appealsOn = false
     ...adminRequestCountsQuery,
     enabled: modules.includes('reqs') || modules.includes('pdicts'),
   });
+  // «Подключения» ИИ — сколько действует (прототип v221 `aiAdmTabs`).
+  const ai = useQuery({ ...aiAdminSummaryQuery, enabled: modules.includes('ai') });
   return useMemo(
     () => ({
       ...(cps.data || appeals.data
@@ -114,6 +117,17 @@ export function useTabCounts(modules: readonly MenuModuleId[], appealsOn = false
         : {}),
       // «Проверка хранилища» — расхождений последней сверки (прототип `afTabs`: `count: afDiffN() || ''`).
       ...(storage.data?.diff ? { afiles: { check: { value: storage.data.diff } } } : {}),
+      ...(ai.data
+        ? {
+            ai: {
+              conn: { value: ai.data.live },
+              // Предложения моего ИИ, которые ждут «Принять» (прототип v221 `aiAdmTabs`).
+              ...(ai.data.waiting.length
+                ? { acc: { value: ai.data.waiting.length, tone: 'red' as const } }
+                : {}),
+            },
+          }
+        : {}),
       // «Файлы от контрагентов» — новых файлов (прототип v112 `filesTabs`: `count: sntNew() || null`).
       ...(sent.data ? { files: { sent: { value: sent.data, title: t('files.sent.badge') } } } : {}),
     }),
@@ -132,6 +146,7 @@ export function useTabCounts(modules: readonly MenuModuleId[], appealsOn = false
       leads.data,
       subs.data,
       storage.data,
+      ai.data,
       sent.data,
       reqs.data,
       t,

@@ -458,10 +458,11 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
   it('без права и при выключенном подключении «Разрешить» не выдаёт доступ', async () => {
     const senior = await signIn(f.app, 'senior-a', TEST_PASSWORD);
     const admin = await signIn(f.app, 'platform-admin', TEST_PASSWORD);
-    for (const [cookie, part] of [
-      [senior, 'Подключать свой ИИ'],
-      [admin, 'ещё не открыт'],
+    for (const [cookie, part, enabled] of [
+      [senior, 'Подключать свой ИИ', true],
+      [admin, 'выключен администратором платформы', false],
     ] as const) {
+      await f.t.admin.db.update(schema.aiPlatform).set({ enabled });
       const req = await requestParam(pkce().challenge);
       const seen = await apiRequest(f.app, 'GET', `/api/ai/consent?req=${req}`, cookie);
       expect(AiConsent.parse(await seen.json()).stop).toContain(part);

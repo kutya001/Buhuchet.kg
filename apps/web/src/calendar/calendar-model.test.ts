@@ -225,5 +225,10 @@ describe('Календарь: названия строк, окно повтор
     expect(waitingText(t, row('report_confirm', '', null))).toBe(
       'Сдан, ждёт вашего подтверждения · —',
     );
+    const ai = { kind: 'ai_prop', id: 'x', title: 'T', reason: '', who: null };
+    expect(waitingText(t, { ...ai, ai: { kind: 'sums', till: '2026-10-25' } } as never)).toBe(
+      'Предложение от ИИ: суммы к уплате · до 25.10.2026',
+    );
+    expect(waitingText(t, row('ai_send'))).toBe('Текст принят, осталось отправить клиенту');
   });
 });

@@ -35,6 +35,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { ProfileLink } from './profile-link';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api-client';
 import { ContractorCardHost } from '../contractors/contractor-actions';
@@ -54,6 +55,7 @@ import {
   type WelcomeControls,
 } from '../onboarding/welcome-provider';
 import { orgLogoQuery } from '../org/org-data';
+import { ProposalHost } from '../ai/proposal-host';
 import { OrgProfileWindow } from '../org/org-profile-window';
 import { employeePhotoSrc } from '../profile/profile-photo';
 import { ProfileWindow } from '../profile/profile-window';
@@ -902,6 +904,7 @@ function ShellPage({
           {video.overlays}
           {me.organization ? <ContractorCardHost /> : null}
           <RequestsHost />
+          <ProposalHost />
           {me.organization ? <SiteAppealsHost /> : null}
           {me.organization ? <MemFullHost access={access} /> : null}
           {me.organization ? <ProjectCardHost /> : null}
@@ -918,6 +921,7 @@ function ShellPage({
             <p className="m-0 leading-[1.6]">{desc}</p>
             <p className="m-0 text-muted">{t('kb.no_article')}</p>
           </Modal>
+          <ProfileLink onOpen={() => setProfileOpen(true)} />
           <ProfileWindow open={profileOpen} onClose={() => setProfileOpen(false)} me={me} />
           {me.organization && (
             <OrgProfileWindow
