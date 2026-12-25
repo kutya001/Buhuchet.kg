@@ -45,7 +45,7 @@ const silent = sql`${c.lastAt} <= now() - ${IDLE}`;
 const live = sql`(${c.closedAt} is null and not (${silent}))`;
 
 const ORG_NAME = (platform: string) =>
-  sql<string>`case when ${c.orgId} is null then ${platform}::text else coalesce(${orgs.name}, '') end`;
+  sql<string>`case when ${c.orgId} is null then ${textLiteral(platform)} else coalesce(${orgs.name}, '') end`;
 /** Имя — снимком из журнала: первая строка подключения пишется при «Разрешить» (`ai_code_exchange`). */
 const PERSON = sql<string>`case when ${c.orgId} is null then ${textLiteral(PLATFORM_ADMIN_NAME)}::text || coalesce(', ' || (select l.user_name from ${aiLog} l where l.connection_id = ${c.id} order by l.id limit 1), '')
   else coalesce((select l.user_name from ${aiLog} l where l.connection_id = ${c.id} order by l.id limit 1), '') end`;
@@ -53,7 +53,7 @@ const PERSON = sql<string>`case when ${c.orgId} is null then ${textLiteral(PLATF
 const CALLS = sql<number>`(select count(*)::integer from ${aiLog} l where l.connection_id = ${c.id} and l.tool <> '')`;
 
 const stateOf = (platformOn: boolean) =>
-  sql<AiConnectionState>`case when ${live} then ${platformOn ? 'on' : 'stopped'}::text when ${c.closedAt} is null or ${c.closedReason} = 'idle' then 'idle' else 'off' end`;
+  sql<AiConnectionState>`case when ${live} then ${textLiteral(platformOn ? 'on' : 'stopped')} when ${c.closedAt} is null or ${c.closedReason} = 'idle' then 'idle' else 'off' end`;
 
 export interface AiAdminConnectionRow {
   id: string;
@@ -71,7 +71,7 @@ export interface AiAdminConnectionRow {
 function columns(t: ListTexts, platformOn: boolean): ListColumns {
   const state = stateOf(platformOn);
   const label = (value: SQL) =>
-    sql`case ${value} when 'on' then ${t('ai.adm.st_on')}::text when 'stopped' then ${t('ai.adm.st_stopped')}::text when 'idle' then ${t('ai.adm.st_idle')}::text else ${t('ai.adm.st_off')}::text end`;
+    sql`case ${value} when 'on' then ${textLiteral(t('ai.adm.st_on'))} when 'stopped' then ${textLiteral(t('ai.adm.st_stopped'))} when 'idle' then ${textLiteral(t('ai.adm.st_idle'))} else ${textLiteral(t('ai.adm.st_off'))} end`;
   return {
     org: { type: 'enum', label: 'ai.adm.col_org', value: ORG_NAME(t('ai.adm.platform')) },
     who: { type: 'text', label: 'ai.adm.col_who', value: PERSON },
@@ -239,4 +239,16 @@ export function adminAiConnectionsSince(tx: Tx, since: Date) {
     .select({ id: c.id, name: c.name, createdAt: c.createdAt })
     .from(c)
     .where(and(isNull(c.orgId), gte(c.createdAt, since)));
+}
+
+/**
+ * Действие администратора внутри уже открытой транзакции от имени администратора, но в контексте организации:
+ * «Принять» ответ на запрос пишет в ленту организации и в журнал ИИ одной транзакцией. Организация — только из
+ * `adminRequestOrg`; после действия контекст снова без организации, при отказе его вернёт точка сохранения.
+ */
+export async function adminInOrg<T>(tx: Tx, orgId: string, fn: () => Promise<T>): Promise<T> {
+  await tx.execute(sql`select set_config('app.org_id', ${orgId}, true)`);
+  const result = await fn();
+  await tx.execute(sql`select set_config('app.org_id', '', true)`);
+  return result;
 }

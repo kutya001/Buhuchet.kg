@@ -1,5 +1,4 @@
 import {
-  auditActorName,
   formatText,
   KB_ADMIN_COLUMNS,
   KB_ADMIN_SORT,
@@ -40,7 +39,7 @@ import {
   type ListFrom,
   type ListTexts,
 } from '../list';
-import { writePlatformHistory } from '../platform-history';
+import { platformActor, writePlatformHistory } from '../platform-history';
 import { news, permissions, platformAuditLog } from '../schema';
 
 /*
@@ -1253,7 +1252,7 @@ export async function adminKbHistory(
       return {
         id: String(r.id),
         at: r.at,
-        actor: auditActorName(r.actorUserId, null),
+        actor: platformActor(r),
         section,
         code,
         action: r.action,

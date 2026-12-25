@@ -1,16 +1,22 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { schema } from '@buhuchet/db';
-import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
+import {
+  databaseAvailable,
+  seedAllPlatformDictionaries,
+  seedUiTextsReference,
+} from '@buhuchet/db/testing';
 import {
   AiAdminConnectionList,
   AiAdminSummary,
   AiConsent,
   AiConsentAnswer,
+  AiProposal,
   BellPage,
 } from '@buhuchet/shared';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD, unzipTexts } from '../../testing';
+import { parseTechDocs } from '../admin/techdocs-source';
 import { AI_TOOLS } from './tools';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
@@ -18,6 +24,45 @@ type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
 const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
 const SITE = 'http://localhost:3000';
 const MCP = `${SITE}/api/mcp`;
+
+/** Описание базы: одна таблица — чтобы «Документация» отвечала. */
+const DOCS = parseTechDocs({
+  api: JSON.stringify({
+    meta: { repo: '', branch: '', commit: '', date: '2026-12-25', methods: 0, schemaVersion: 1 },
+    sections: {},
+    views: {},
+    fns: {},
+    schemas: {},
+    sql: [],
+    methods: [],
+  }),
+  schema: JSON.stringify({
+    meta: {
+      title: 'База',
+      schemaVersion: 1,
+      updated: '2026-12-25',
+      rules: [],
+      statuses: { actual: { ru: 'Есть', desc: 'Есть' }, planned: { ru: 'Нет', desc: 'Нет' } },
+      sources: [],
+      maintain: [],
+    },
+    groups: [{ id: 'core', ru: 'Основное' }],
+    types: {},
+    enums: [],
+    functions: [],
+    tables: [
+      {
+        name: 'reports',
+        ru: 'Отчёты',
+        group: 'core',
+        status: 'actual',
+        desc: 'Налоговые отчёты',
+        columns: [{ name: 'due_date', ru: 'Срок', type: 'date' }],
+      },
+    ],
+  }),
+  page: '',
+});
 
 /** ИИ администратора, помощь по платформе и готовые просьбы (доработки 25.12.2026, П8, П10, П12). */
 describe.skipIf(!databaseAvailable())('ИИ администратора и помощь', () => {
@@ -109,7 +154,9 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
 
   beforeAll(async () => {
     f = await createStaffFixture();
+    f.deps.techDocs = { load: async () => DOCS };
     await seedAllPlatformDictionaries(f.t.admin.db);
+    await seedUiTextsReference(f.t.admin.db);
     [admin, owner, acc] = await Promise.all([
       signIn(f.app, 'platform-admin', TEST_PASSWORD),
       signIn(f.app, 'owner-a', TEST_PASSWORD),
@@ -128,7 +175,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
         name: 'Айбек',
         phone: '+996555112233',
         firm: 'ОсОО «Заявка»',
-        consentAt: new Date(),
+        size: '1–50',
       })
       .returning({ id: schema.platformLeads.id });
     leadId = lead!.id;
@@ -245,7 +292,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
       ['admin_storage', {}, 'Занято'],
       ['admin_dictionary', { dict: 'en_rates', q: 'ЕНС-01' }, 'ЕНС-01'],
       ['admin_dictionary', { dict: 'banks' }, 'Банки:'],
-      ['admin_dictionary', { dict: 'texts', q: 'ai.adm.gate_on' }, 'Платформа отвечает ИИ'],
+      ['admin_dictionary', { dict: 'texts', q: 'nav.ai' }, 'nav.ai'],
       ['admin_materials', { list: 'arts' }, 'Статьи'],
       ['admin_materials', { list: 'news' }, 'Новости'],
       ['admin_docs', { list: 'tables', q: 'reports' }, 'reports'],
@@ -309,7 +356,9 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
       });
     }
     const list = AiAdminConnectionList.parse(
-      await (await apiRequest(f.app, 'GET', '/api/admin/ai/connections', admin)).json(),
+      await (
+        await apiRequest(f.app, 'GET', '/api/admin/ai/connections?sort=last.desc', admin)
+      ).json(),
     );
     expect(list.items.map((x) => x.state)).toEqual(['stopped', 'stopped']);
     await setting({ k: 'enabled', v: true });
@@ -333,7 +382,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     const xlsx = await apiRequest(
       f.app,
       'GET',
-      '/api/admin/ai/connections/export?cols=org,who,st',
+      '/api/admin/ai/connections/export?cols=org,who,st&sort=last.desc',
       admin,
     );
     expect(Object.values(unzipTexts(new Uint8Array(await xlsx.arrayBuffer()))).join('')).toContain(
@@ -350,6 +399,8 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
       body: '{}',
     });
     expect(off.status).toBe(401);
+    const got = await apiRequest(f.app, 'GET', '/api/admin/ai/connections/values?col=st', admin);
+    expect(got.status, await got.clone().text()).toBe(200);
     const values = (await (
       await apiRequest(f.app, 'GET', '/api/admin/ai/connections/values?col=st', admin)
     ).json()) as { items: { label: string }[] };
@@ -372,6 +423,231 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
       expect((await setting({ k: 'enabled', v: false }, 1, cookie)).status).toBe(403);
     }
     expect((await f.app.request('/api/admin/ai/summary')).status).toBe(401);
+  });
+
+  /* Предложения: путь администратора. */
+
+  const proposals = () =>
+    f.t.admin.db.select().from(schema.aiProposals).where(isNull(schema.aiProposals.orgId));
+  const window = async (id: string) =>
+    AiProposal.parse(
+      await (await apiRequest(f.app, 'GET', `/api/ai/proposals/${id}`, admin)).json(),
+    );
+  /** Предложить и открыть окно: в ответе — ссылка на него. */
+  async function offer(token: string, name: string, args: object) {
+    const r = await call(token, name, args);
+    expect(r.failed, r.text).toBe(false);
+    expect(r.text).not.toMatch(/\bai\.(prop|tool|args)\./);
+    const id = /\?ai=([0-9a-f-]{36})/.exec(r.text)![1]!;
+    return { text: r.text, id, p: await window(id) };
+  }
+  const accept = async (p: AiProposal, cookie = admin) =>
+    apiRequest(f.app, 'POST', `/api/ai/proposals/${p.id}/accept`, cookie, {
+      lines: p.lines.map((l) => l.id),
+    });
+  const lead = async () =>
+    (
+      await f.t.admin.db
+        .select()
+        .from(schema.platformLeads)
+        .where(eq(schema.platformLeads.id, leadId))
+    )[0]!;
+  const request = async () =>
+    (
+      await f.t.admin.db
+        .select()
+        .from(schema.dictChangeRequests)
+        .where(eq(schema.dictChangeRequests.id, requestId))
+    )[0]!;
+  const rate = async () =>
+    (
+      await f.t.admin.db
+        .select()
+        .from(schema.singleTaxRates)
+        .where(eq(schema.singleTaxRates.code, 'ЕНС-01'))
+    )[0]!;
+
+  it('ответ на запрос: ждёт «Принять», пишется в ленту автора; второй раз — ничего', async () => {
+    const token = await tokenOf(admin);
+    const text = 'Кнопка — в карточке контрагента, вкладка «Страница».';
+    const { p } = await offer(token, 'admin_propose_reply', { id: requestId, text });
+    expect(p).toMatchObject({ kind: 'reply', state: 'wait', stop: null });
+    expect(p.lines[0]!.cells[1]).toBe(text);
+    // До «Принять» в запросе ничего не изменилось.
+    expect((await request()).status).toBe('new');
+    // Чужое предложение не видит и не принимает никто другой.
+    for (const cookie of [owner, acc]) expect((await accept(p, cookie)).status).toBe(404);
+
+    expect(await (await accept(p)).json()).toMatchObject({ written: 1 });
+    expect((await request()).status).toBe('in_work');
+    const card = (await (
+      await apiRequest(f.app, 'GET', `/api/requests/${requestId}`, acc)
+    ).json()) as { feed: { text: string; byAdmin: boolean }[] };
+    expect(card.feed.filter((m) => m.text === text)).toMatchObject([{ byAdmin: true }]);
+    const bell = BellPage.parse(await (await apiRequest(f.app, 'GET', '/api/bell', acc)).json());
+    expect(bell.items.filter((x) => x.event === 'req_ans')).toHaveLength(1);
+    expect(await lastLog()).toMatchObject({ result: 'accepted', section: 'reqs', orgId: null });
+
+    expect(await (await accept(p)).json()).toMatchObject({ written: 0 });
+    expect((await window(p.id)).state).toBe('done');
+  });
+
+  it('ответ на запрос: автор успел написать — «изменилось», ничего не отправлено', async () => {
+    const token = await tokenOf(admin);
+    const { p } = await offer(token, 'admin_propose_reply', {
+      id: requestId,
+      text: 'Старый ответ',
+    });
+    const said = await apiRequest(f.app, 'POST', `/api/requests/${requestId}/messages`, acc, {
+      text: 'Уже нашёл, спасибо',
+    });
+    expect(said.status, await said.clone().text()).toBeLessThan(300);
+    expect((await window(p.id)).lines[0]!.why).toContain('новые сообщения');
+    expect(await (await accept(p)).json()).toMatchObject({ written: 0 });
+    const note = await offer(token, 'admin_propose_request_note', {
+      id: requestId,
+      text: 'Решено',
+    });
+    expect(await (await accept(note.p)).json()).toMatchObject({ written: 1 });
+    const notes = await f.t.admin.db.select().from(schema.requestNotes);
+    expect(notes.map((n) => n.text)).toEqual(['Решено']);
+  });
+
+  it('заявка: заметка и статус; заметку успели поправить — «изменилось»; «Отклонить» не пишет', async () => {
+    const token = await tokenOf(admin);
+    const first = await offer(token, 'admin_propose_lead_note', {
+      id: leadId,
+      note: 'Перезвонить',
+    });
+    const late = await offer(token, 'admin_propose_lead_note', { id: leadId, note: 'Опоздала' });
+    expect(await (await accept(first.p)).json()).toMatchObject({ written: 1 });
+    expect((await lead()).adminNote).toBe('Перезвонить');
+    expect(await (await accept(late.p)).json()).toMatchObject({ written: 0 });
+    expect((await window(late.id)).lines[0]!.why).toContain('заметку уже поправили');
+
+    const no = await offer(token, 'admin_propose_lead_status', {
+      id: leadId,
+      status: 'in_progress',
+    });
+    expect(no.p.lines[0]!.cells.slice(2)).toEqual(['Новая', 'В работе']);
+    await apiRequest(f.app, 'POST', `/api/ai/proposals/${no.id}/reject`, admin);
+    expect((await lead()).status).toBe('new');
+    // Через шаг статус не ставится.
+    expect(
+      await call(token, 'admin_propose_lead_status', { id: leadId, status: 'connected' }),
+    ).toMatchObject({ failed: true });
+    const yes = await offer(token, 'admin_propose_lead_status', {
+      id: leadId,
+      status: 'in_progress',
+    });
+    expect(await (await accept(yes.p)).json()).toMatchObject({ written: 1 });
+    expect((await lead()).status).toBe('in_progress');
+    const [event] = await f.t.admin.db
+      .select()
+      .from(schema.platformLeadEvents)
+      .orderBy(desc(schema.platformLeadEvents.id))
+      .limit(1);
+    expect(event!.via).toBe('ai');
+  });
+
+  it('новость и статья — только черновиком, и в режиме «Делать сразу» тоже', async () => {
+    await setting({ k: 'fast', v: true });
+    const token = await tokenOf(admin);
+    const news = await call(token, 'admin_propose_news', {
+      title: 'Сроки в праздники',
+      short: 'Срок переносится на рабочий день',
+      text: '## Что нового\n- Новые даты уже стоят',
+    });
+    expect(news.text).toContain('записано строк: 1');
+    const [n] = await f.t.admin.db
+      .select()
+      .from(schema.news)
+      .where(eq(schema.news.title, 'Сроки в праздники'));
+    expect(n!.status).toBe('draft');
+    await call(token, 'admin_propose_article', {
+      title: 'Проверочная статья',
+      section: 'Отчёты',
+      html: '<h4>Раздел</h4><p>Текст</p>',
+    });
+    const arts = (await (
+      await apiRequest(f.app, 'GET', '/api/admin/kb/list/arts?q=Проверочная', admin)
+    ).json()) as { items: { active: boolean }[] };
+    expect(arts.items).toMatchObject([{ active: false }]);
+  });
+
+  it('справочник: и в режиме «Делать сразу» ждёт «Принять», в истории — «через ИИ»', async () => {
+    await setting({ k: 'fast', v: true });
+    const token = await tokenOf(admin);
+    const before = await rate();
+    const text = await f.t.admin.db
+      .select()
+      .from(schema.uiTexts)
+      .where(eq(schema.uiTexts.key, 'nav.ai'));
+    const { p, text: answer } = await offer(token, 'admin_propose_dictionary', {
+      rows: [
+        { dict: 'en_rates', code: 'ЕНС-01', field: 'explanation', value: 'Новое пояснение' },
+        { dict: 'texts', code: 'nav.ai', value: 'ИИ платформы' },
+        { dict: 'en_rates', code: 'НЕТ-99', field: 'rate', value: '1 %' },
+        { dict: 'types', code: 'НЕТ', field: 'active', value: 'Нет' },
+      ],
+    });
+    expect(answer).toContain('НЕТ-99: такой записи');
+    expect(answer).toContain('поля «active» нет');
+    expect(answer).toContain('Сверьте её с законом');
+    expect(p.lines.map((l) => l.cells.slice(2))).toEqual([
+      [before.explanation || '—', 'Новое пояснение'],
+      [text[0]!.text, 'ИИ платформы'],
+    ]);
+    // Ни проба, ни режим «Делать сразу» справочник не изменили.
+    expect(await rate()).toEqual(before);
+
+    expect(await (await accept(p)).json()).toMatchObject({ written: 2 });
+    expect((await rate()).explanation).toBe('Новое пояснение');
+    const history = await apiRequest(
+      f.app,
+      'GET',
+      '/api/admin/platform-dicts/taxes/history',
+      admin,
+    );
+    const taxes = history.ok
+      ? await history.text()
+      : await (await apiRequest(f.app, 'GET', '/api/admin/tax-ref/history', admin)).text();
+    expect(taxes).toContain('через ИИ');
+  });
+
+  it('справочник: запись изменили после предложения — «изменилось: сейчас …»', async () => {
+    const token = await tokenOf(admin);
+    const { p } = await offer(token, 'admin_propose_dictionary', {
+      rows: [{ dict: 'cats', code: 'КАТ-001', field: 'name', value: 'От ИИ' }],
+    });
+    await f.t.admin.db
+      .update(schema.taskCategories)
+      .set({ name: 'Поправил человек' })
+      .where(eq(schema.taskCategories.code, 'КАТ-001'));
+    expect((await window(p.id)).lines[0]!.why).toContain('Поправил человек');
+    expect(await (await accept(p)).json()).toMatchObject({ written: 0 });
+    const [cat] = await f.t.admin.db
+      .select()
+      .from(schema.taskCategories)
+      .where(eq(schema.taskCategories.code, 'КАТ-001'));
+    expect(cat!.name).toBe('Поправил человек');
+  });
+
+  it('«Предлагать изменения» закрыто: ни нового предложения, ни «Принять» по старому', async () => {
+    const token = await tokenOf(admin);
+    const { p } = await offer(token, 'admin_propose_request_note', {
+      id: requestId,
+      text: 'Поздно',
+    });
+    const had = (await proposals()).length;
+    await setting({ k: 'access', section: 'reqs', what: 'w', v: false });
+    expect(
+      await call(token, 'admin_propose_request_note', { id: requestId, text: 'Ещё' }),
+    ).toMatchObject({ failed: true });
+    expect((await accept(p)).status).toBe(403);
+    expect((await window(p.id)).stop).toContain('Запросы пользователей');
+    // Отказ нового предложения не оставил.
+    expect(await proposals()).toHaveLength(had);
   });
 
   it('помощь: путь, ссылка, статья; закрытый экран — какого права нет', async () => {

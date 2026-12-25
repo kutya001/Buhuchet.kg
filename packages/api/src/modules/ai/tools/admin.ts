@@ -8,6 +8,17 @@ import {
   adminStorageTool,
 } from './admin-platform';
 import {
+  proposeArticleTool,
+  proposeDictionaryTool,
+  proposeNewsTool,
+} from './admin-propose-platform';
+import {
+  proposeLeadNoteTool,
+  proposeLeadStatusTool,
+  proposeReplyTool,
+  proposeRequestNoteTool,
+} from './admin-propose-service';
+import {
   adminLeadsTool,
   adminLeadTool,
   adminRequestsTool,
@@ -21,12 +32,19 @@ export const ADMIN_TOOLS: readonly AiTool[] = [
   adminOrgTool,
   adminLeadsTool,
   adminLeadTool,
+  proposeLeadNoteTool,
+  proposeLeadStatusTool,
   adminSubsTool,
   adminRequestsTool,
   adminRequestTool,
+  proposeReplyTool,
+  proposeRequestNoteTool,
   adminFailuresTool,
   adminStorageTool,
   adminDictionaryTool,
+  proposeDictionaryTool,
   adminMaterialsTool,
+  proposeNewsTool,
+  proposeArticleTool,
   adminDocsTool,
 ];

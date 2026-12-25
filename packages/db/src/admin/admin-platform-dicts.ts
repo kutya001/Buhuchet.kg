@@ -64,7 +64,7 @@ import {
   type ListFrom,
   type ListTexts,
 } from '../list';
-import { writePlatformHistory } from '../platform-history';
+import { platformActor, writePlatformHistory } from '../platform-history';
 import type { RedueScope } from '../reports/reports-redue';
 import {
   authorities,
@@ -1701,7 +1701,7 @@ export async function adminDictHistory(
       return {
         id: String(r.id),
         at: r.at,
-        actor: auditActorName(r.actorUserId, null),
+        actor: platformActor(r),
         action: r.action,
         code,
         // Правка полей вида отчёта подписана кратким названием, включение и отключение — названием.

@@ -376,6 +376,8 @@ export interface ProposalDraft {
   lines: readonly AiProposalLineInput[];
   /** Спорные строки с причиной: их ИИ назовёт человеку. */
   skipped?: readonly string[];
+  /** На что обратить внимание до «Принять». */
+  note?: string;
 }
 
 /**
@@ -388,7 +390,10 @@ export async function propose(
   draft: ProposalDraft,
 ): Promise<AiToolAnswer> {
   const { deps, caller, t } = ctx;
-  const note = draft.skipped?.length ? t('ai.prop.skipped', { что: draft.skipped.join('; ') }) : '';
+  const skipped = draft.skipped?.length
+    ? t('ai.prop.skipped', { что: draft.skipped.join('; ') })
+    : '';
+  const note = [draft.lines.length ? draft.note : '', skipped].filter(Boolean).join('\n');
   if (!draft.lines.length) {
     return { answer: { t: t('ai.prop.nothing'), ...(note ? { x: note } : {}) }, rows: 0 };
   }
