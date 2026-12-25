@@ -297,44 +297,73 @@ export function createTaskHandler(deps: ApiDeps): RouteHandler<typeof createTask
   return async (c) => {
     const body = c.req.valid('json');
     const subject = subjectOf(c);
-    const today = todayOf(deps);
+    const org = orgContextOf(c);
     const t = await serverTexts(deps);
-    let queued: string[] = [];
-    const out = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
-      const settings = await requireTasks(tx, orgContextOf(c).orgId);
-      const { features } = await orgMenuSettings(tx, orgContextOf(c).orgId);
-      const fields = await fieldsOf(tx, subject, body, settings.files, null, features);
-      // С повтором (доработки 28.11.2026, блок 2): серия и первая задача — одной транзакцией; первая —
-      // на ближайшую дату по правилу не раньше сегодня; в сообщении — строка «Повтор: <правило>».
-      let id: string;
-      let series: SeriesRecord | null = null;
-      if (body.repeat) {
-        const rule = checkedRule(body.repeat, fields.dueDate, fields.term);
-        const first = firstDateOf(rule, fields.dueDate, fields.term, today);
-        const made = await startSeries(tx, {
-          fields,
-          rule,
-          start: fields.dueDate,
-          authorEmployeeId: subject.employeeId,
-          today,
-          first,
-        });
-        id = made.taskId;
-        series = made.series;
-      } else {
-        id = await createTask(tx, fields, subject.employeeId);
-      }
-      const task = (await getTask(tx, id, undefined))!;
-      queued = await queueTelegramEvents(deps, tx, [
-        series
-          ? await nextTaskEvent(deps, tx, task, series, { by: subject.employeeId })
-          : await newTaskEvent(deps, tx, task, subject.employeeId, t),
-      ]);
-      return taskOut(tx, task, { today, filesOn: settings.files, subject });
+    const { out, queued } = await withOrgContext(deps.db, org, async (tx) => {
+      const { task, settings, queued } = await placeTask(deps, tx, {
+        orgId: org.orgId,
+        subject,
+        body,
+        t,
+      });
+      const out = await taskOut(tx, task, {
+        today: todayOf(deps),
+        filesOn: settings.files,
+        subject,
+      });
+      return { out, queued };
     });
-    await flushEvents(deps, orgContextOf(c).orgId, queued);
+    await flushEvents(deps, org.orgId, queued);
     return c.json(out, 201);
   };
+}
+
+/**
+ * Поставить задачу в открытой транзакции: общий путь формы и предложений ИИ. Сообщения исполнителю — в
+ * очереди (`queued`): после транзакции их отправляет `flushEvents`.
+ */
+export async function placeTask(
+  deps: ApiDeps,
+  tx: Tx,
+  o: {
+    orgId: string;
+    subject: AccessSubject;
+    body: z.infer<typeof CreateTaskRequest>;
+    t: (key: string) => string;
+  },
+) {
+  const { subject, body, t } = o;
+  const today = todayOf(deps);
+  const settings = await requireTasks(tx, o.orgId);
+  const { features } = await orgMenuSettings(tx, o.orgId);
+  const fields = await fieldsOf(tx, subject, body, settings.files, null, features);
+  // С повтором (доработки 28.11.2026, блок 2): серия и первая задача — одной транзакцией; первая —
+  // на ближайшую дату по правилу не раньше сегодня; в сообщении — строка «Повтор: <правило>».
+  let id: string;
+  let series: SeriesRecord | null = null;
+  if (body.repeat) {
+    const rule = checkedRule(body.repeat, fields.dueDate, fields.term);
+    const first = firstDateOf(rule, fields.dueDate, fields.term, today);
+    const made = await startSeries(tx, {
+      fields,
+      rule,
+      start: fields.dueDate,
+      authorEmployeeId: subject.employeeId,
+      today,
+      first,
+    });
+    id = made.taskId;
+    series = made.series;
+  } else {
+    id = await createTask(tx, fields, subject.employeeId);
+  }
+  const task = (await getTask(tx, id, undefined))!;
+  const queued = await queueTelegramEvents(deps, tx, [
+    series
+      ? await nextTaskEvent(deps, tx, task, series, { by: subject.employeeId })
+      : await newTaskEvent(deps, tx, task, subject.employeeId, t),
+  ]);
+  return { task, settings, queued };
 }
 
 export const updateTaskRoute = createRoute({

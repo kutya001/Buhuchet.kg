@@ -119,6 +119,8 @@ export interface ContractorTelegramMessageInput {
   week?: IsoDate | null;
   /** День отправки по Бишкеку — у сообщения об оплате за обслуживание (`fee`). */
   day?: IsoDate | null;
+  /** Строка предложения ИИ — у «Сообщения клиенту» (`text`): одно сообщение на строку и подключение. */
+  aiLineId?: string | null;
   payload: BotMessage;
 }
 
@@ -143,6 +145,7 @@ export async function insertContractorTelegramMessage(
       auto: input.auto ?? false,
       week: input.week ?? null,
       day: input.day ?? null,
+      aiLineId: input.aiLineId ?? null,
       payload: input.payload,
       sentBy: sql`app.current_user_id()`,
     })
@@ -173,6 +176,62 @@ export async function recentManualPaySends(tx: Tx, contractorId: string): Promis
       ),
     );
   return row?.n ?? 0;
+}
+
+/**
+ * «Сообщение клиенту» через ИИ (П11) этому контрагенту за последний час, без строки `lineId`: предел «не
+ * завалить клиента» общий на всех сотрудников. Считаются ушедшие и те, что отправляются сейчас. С `lock`
+ * (отправка) отправки одному контрагенту идут по одной.
+ */
+export async function recentTextSends(
+  tx: Tx,
+  contractorId: string,
+  opts: { lineId?: string; lock?: boolean } = {},
+): Promise<number> {
+  if (opts.lock) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended('cp_tg_text:' || ${contractorId}, 0))`,
+    );
+  }
+  const m = contractorTelegramMessages;
+  const [row] = await tx
+    .select({ n: sql<number>`count(distinct ${m.aiLineId})::int` })
+    .from(m)
+    .where(
+      and(
+        eq(m.contractorId, contractorId),
+        eq(m.kind, 'text'),
+        sql`${m.createdAt} > now() - interval '1 hour'`,
+        sql`(${m.messageId} is not null or ${m.attempts} = 0)`,
+        opts.lineId ? sql`${m.aiLineId} <> ${opts.lineId}` : undefined,
+      ),
+    );
+  return row?.n ?? 0;
+}
+
+/** Не ушедшие сообщения строки предложения: повторная отправка берёт их, а не создаёт новые. */
+export async function unsentTextMessages(
+  tx: Tx,
+  lineId: string,
+): Promise<{ id: string; linkId: string; chatId: number }[]> {
+  const m = contractorTelegramMessages;
+  return tx
+    .select({ id: m.id, linkId: m.linkId, chatId: m.chatId })
+    .from(m)
+    .where(and(eq(m.aiLineId, lineId), sql`${m.messageId} is null`));
+}
+
+/** Повторная отправка — с тем текстом, который сотрудник принял последним. */
+export async function refreshTextMessage(tx: Tx, id: string, payload: BotMessage): Promise<void> {
+  await tx
+    .update(contractorTelegramMessages)
+    .set({ payload })
+    .where(
+      and(
+        eq(contractorTelegramMessages.id, id),
+        sql`${contractorTelegramMessages.messageId} is null`,
+      ),
+    );
 }
 
 /**

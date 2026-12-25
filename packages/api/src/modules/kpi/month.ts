@@ -9,6 +9,7 @@ import {
   saveIndicatorValues,
   setFillStatus,
   valueHistory,
+  type Tx,
   type ValueWrite,
 } from '@buhuchet/db';
 import {
@@ -27,6 +28,7 @@ import {
   monthIndicators,
   rollbackRefusal,
   scaleBack,
+  type AccessSubject,
   type FillStatus,
   type YearMonth,
 } from '@buhuchet/domain';
@@ -194,55 +196,62 @@ export const saveValuesRoute = createRoute({
 export function saveValuesHandler(deps: ApiDeps): RouteHandler<typeof saveValuesRoute, AppEnv> {
   return async (c) => {
     const { values } = c.req.valid('json');
-    const current = currentMonthOf(deps);
-    if (values.some((v) => v.month > current)) kpiFail(400, 'month_in_future');
-    const subject = subjectOf(c);
-    const result = await inKpi(deps, c, async (tx) => {
-      const ids = [...new Set(values.map((v) => v.contractorId))];
-      const records = await kpiContractorRecords(tx, { scope: kpiScopeOf(subject), ids });
-      if (records.length !== ids.length) notFound();
-      if (records.some((r) => !canEditValues(subject, r))) notFound();
-      const months = values.map((v) => v.month).sort();
-      const data = await loadKpiData(tx, {
-        contractorIds: ids,
-        from: months[0]!,
-        to: months[months.length - 1]!,
-      });
-      const indicators = new Map(data.indicators.map((i) => [i.id, i]));
-      const contractors = new Map(records.map((r) => [r.id, kpiContractorOf(r)]));
-      const writes: ValueWrite[] = values.map((v) => {
-        const r = indicators.get(v.indicatorId);
-        if (!r) return notFound();
-        if (r.archived) kpiFail(400, 'indicator_archived');
-        if (r.type === 'int' && v.value !== null && v.value % 100 !== 0) {
-          kpiFail(400, 'value_invalid');
-        }
-        const i = data.book.indicators.find((x) => x.id === r.id)!;
-        const state = cellState(data.book, i, contractors.get(v.contractorId)!, v.month);
-        // Значение невключённого показателя (внесённое, пока он вёлся) можно поправить в окне значения.
-        const row = data.valueRow(v.contractorId, v.indicatorId, v.month);
-        if (state === 'off' && !row) kpiFail(400, 'cell_off');
-        return {
-          contractorId: v.contractorId,
-          indicatorId: v.indicatorId,
-          month: v.month,
-          value: v.value,
-          ...(v.note !== undefined ? { note: v.note.trim() } : {}),
-          ...(v.prev !== undefined ? { prev: v.prev } : {}),
-          ...(v.prevNote !== undefined ? { prevNote: v.prevNote.trim() } : {}),
-        };
-      });
-      const saved = await saveIndicatorValues(tx, data, contractors, writes);
-      return {
-        changed: saved.changed.length,
-        statuses: saved.statuses.map((s) => ({
-          contractorId: s.contractorId,
-          month: s.month,
-          status: s.to,
-        })),
-      };
-    });
+    const result = await inKpi(deps, c, (tx) =>
+      saveKpiValues(tx, { subject: subjectOf(c), current: currentMonthOf(deps) }, values),
+    );
     return c.json(result, 200);
+  };
+}
+
+/** Записать значения в открытой транзакции: общий путь экрана и предложений ИИ. */
+export async function saveKpiValues(
+  tx: Tx,
+  { subject, current }: { subject: AccessSubject; current: YearMonth },
+  values: KpiValuesSave['values'],
+): Promise<KpiValuesSaved> {
+  if (values.some((v) => v.month > current)) kpiFail(400, 'month_in_future');
+  const ids = [...new Set(values.map((v) => v.contractorId))];
+  const records = await kpiContractorRecords(tx, { scope: kpiScopeOf(subject), ids });
+  if (records.length !== ids.length) notFound();
+  if (records.some((r) => !canEditValues(subject, r))) notFound();
+  const months = values.map((v) => v.month).sort();
+  const data = await loadKpiData(tx, {
+    contractorIds: ids,
+    from: months[0]!,
+    to: months[months.length - 1]!,
+  });
+  const indicators = new Map(data.indicators.map((i) => [i.id, i]));
+  const contractors = new Map(records.map((r) => [r.id, kpiContractorOf(r)]));
+  const writes: ValueWrite[] = values.map((v) => {
+    const r = indicators.get(v.indicatorId);
+    if (!r) return notFound();
+    if (r.archived) kpiFail(400, 'indicator_archived');
+    if (r.type === 'int' && v.value !== null && v.value % 100 !== 0) {
+      kpiFail(400, 'value_invalid');
+    }
+    const i = data.book.indicators.find((x) => x.id === r.id)!;
+    const state = cellState(data.book, i, contractors.get(v.contractorId)!, v.month);
+    // Значение невключённого показателя (внесённое, пока он вёлся) можно поправить в окне значения.
+    const row = data.valueRow(v.contractorId, v.indicatorId, v.month);
+    if (state === 'off' && !row) kpiFail(400, 'cell_off');
+    return {
+      contractorId: v.contractorId,
+      indicatorId: v.indicatorId,
+      month: v.month,
+      value: v.value,
+      ...(v.note !== undefined ? { note: v.note.trim() } : {}),
+      ...(v.prev !== undefined ? { prev: v.prev } : {}),
+      ...(v.prevNote !== undefined ? { prevNote: v.prevNote.trim() } : {}),
+    };
+  });
+  const saved = await saveIndicatorValues(tx, data, contractors, writes);
+  return {
+    changed: saved.changed.length,
+    statuses: saved.statuses.map((s) => ({
+      contractorId: s.contractorId,
+      month: s.month,
+      status: s.to,
+    })),
   };
 }
 

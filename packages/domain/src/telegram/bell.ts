@@ -75,6 +75,8 @@ export const BELL_TARGETS = [
   // Обращение с сайта или сообщение контрагента (сайт П8, П9; прототип `appeal`): карточка обращения на
   // вкладке «Обращения с сайта» (номер — обращение).
   'site_appeal',
+  // Предложение от ИИ (доработки 25.12.2026, П6, П11): окно поверх любого экрана (номер — предложение).
+  'ai_prop',
 ] as const;
 export type BellTarget = (typeof BELL_TARGETS)[number];
 export const BELL_REPORT_TABS = ['week', 'overdue', 'wait'] as const;

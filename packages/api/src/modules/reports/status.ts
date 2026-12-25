@@ -14,6 +14,7 @@ import {
   submitReport,
   submitReports,
   withOrgContext,
+  type OrgContext,
   type ReportConfirmContext,
   type ReportStep,
   type Tx,
@@ -22,6 +23,7 @@ import {
   formatText,
   hasPermission,
   periodFull,
+  type AccessSubject,
   type PermissionId,
   type Translate,
 } from '@buhuchet/domain';
@@ -63,14 +65,11 @@ import { assigneeScopeOf, error, reportScopeOf, withReportErrors } from './commo
  */
 
 /** Учётная политика, область «Свои», кто подтверждает и тексты словаря. */
-async function actionContext(
+export async function reportActionContext(
   deps: ApiDeps,
-  c: Context<AppEnv>,
   tx: Tx,
-  t: Translate,
+  { org, subject, t }: { org: OrgContext; subject: AccessSubject; t: Translate },
 ): Promise<ReportConfirmContext> {
-  const subject = subjectOf(c);
-  const org = orgContextOf(c);
   // Под блокировкой строки политики (FOR KEY SHARE, до блокировки отчёта): выключение «Статуса «В
   // работе»» не разойдётся с «Взять в работу», идущим в тот же момент (docs/deviations.md п. О-148).
   const { features, reportConfirm, payFirst, inWork } = await orgMenuSettings(tx, org.orgId, {
@@ -102,11 +101,16 @@ async function run<T>(
   const texts = await serverTexts(deps);
   const t: Translate = (key, params) => formatText(texts(key), params);
   return withOrgContext(deps.db, orgContextOf(c), async (tx) =>
-    withReportErrors(async () => act(tx, await actionContext(deps, c, tx, t))),
+    withReportErrors(async () =>
+      act(
+        tx,
+        await reportActionContext(deps, tx, { org: orgContextOf(c), subject: subjectOf(c), t }),
+      ),
+    ),
   );
 }
 
-const repeatTexts = (ctx: ReportConfirmContext) => ({
+export const repeatTexts = (ctx: ReportConfirmContext) => ({
   repeat: ctx.t('report.amount.repeat'),
   afterPayment: ctx.t('report.reason.after_payment'),
 });

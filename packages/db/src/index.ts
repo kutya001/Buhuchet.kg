@@ -33,6 +33,7 @@ export * from './datamart/datamart-dash';
 export * from './ai/ai';
 export * from './ai/ai-log';
 export * from './ai/ai-admin';
+export * from './ai/ai-proposals';
 export type { AiLogAnswer, AiLogOpen } from './schema/ai';
 export * from './datamart/datamart-links';
 export * from './auth/auth';
