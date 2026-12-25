@@ -19,7 +19,7 @@ import { aiText, contractorsOf, innArg, sameName } from '../tools/propose-common
 import { CP_LINES_MAX, OK, openCp, rowsOf, rowStop, titleOf } from './common';
 
 /*
- * «Сменить ответственного за контрагента» (П14; прототип v222 `AI_ROW.cp_resp`): переводит `assignContractors` —
+ * «Сменить ответственного за контрагента» (П14; прототип v221 `AI_ROW.cp_resp`): переводит `assignContractors` —
  * код «Сменить ответственного» экрана: с контрагентом уходят незавершённые отчёты, открытые задачи и деньги.
  */
 

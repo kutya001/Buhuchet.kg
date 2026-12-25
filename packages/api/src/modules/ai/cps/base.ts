@@ -8,7 +8,7 @@ import { pageArg, pageNote } from '../tools/common';
 import { cpPicker, picksOf } from './pick';
 import { cpTypesKind } from './types';
 
-/** «Проверь мою базу» (П16; прототип v222 `aiTools.base`): у кого нет ГКЭД, телефона или обязательных отчётов. */
+/** «Проверь мою базу» (П16; прототип v221 `aiTools.base`): у кого нет ГКЭД, телефона или обязательных отчётов. */
 export const checkBaseTool = defineAiTool({
   name: 'check_my_contractors',
   who: 'staff',

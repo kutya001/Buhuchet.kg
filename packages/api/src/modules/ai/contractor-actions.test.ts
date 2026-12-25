@@ -16,7 +16,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
 /*
- * Контрагенты через ИИ и «Проверь мою базу» (доработки 25.12.2026, П14–П16; прототип v222 `modules/ai-acts.js`).
+ * Контрагенты через ИИ и «Проверь мою базу» (доработки 25.12.2026, П14–П16; прототип v221 `modules/ai-acts.js`).
  * Сегодня в тестах — воскресенье 18.10.2026. Бухгалтер acc-a видит только своих контрагентов.
  */
 

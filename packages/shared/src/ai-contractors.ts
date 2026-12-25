@@ -4,7 +4,7 @@ import { Uuid } from './common';
 import { ContractorRegistration, CreateContractorRequest } from './contractors';
 
 /*
- * Новый контрагент из разговора с ИИ (доработки 25.12.2026, П15; прототип v222 `aiCpPrefill`, `aiCpForm`):
+ * Новый контрагент из разговора с ИИ (доработки 25.12.2026, П15; прототип v221 `aiCpPrefill`, `aiCpForm`):
  * форма «Новый контрагент» заполнена из строки предложения, сохраняет её человек.
  */
 

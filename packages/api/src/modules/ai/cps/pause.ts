@@ -27,7 +27,7 @@ import { aiText, contractorsOf, innArg } from '../tools/propose-common';
 import { CP_LINES_MAX, OK, openCp, rowsOf, rowStop, same, titleOf } from './common';
 
 /*
- * «Приостановить или возобновить обслуживание» (П14; прототип v222 `AI_ROW.cp_pause`): всегда ждёт «Принять»,
+ * «Приостановить или возобновить обслуживание» (П14; прототип v221 `AI_ROW.cp_pause`): всегда ждёт «Принять»,
  * пишет `changeService` — код экрана «Обслуживание». Отмена — откат: нужны право «Откат статусов» и причина.
  */
 
