@@ -110,7 +110,7 @@ export const neverServed = (c: {
  * С какого месяца контрагент разовый (прототип v222 `c.onceFrom`): следующий за последним обслуженным; null —
  * постоянный или разовый с самого начала.
  */
-// ОТКЛОНЕНИЕ: docs/deviations.md#О-240 — у переведённого во время приостановки это месяц её начала.
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-243 — у переведённого во время приостановки это месяц её начала.
 export function oneOffSince(c: {
   kind: string;
   periods: readonly ServicePeriod[];
