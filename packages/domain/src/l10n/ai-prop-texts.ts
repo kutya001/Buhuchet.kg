@@ -35,6 +35,10 @@ export const AI_PROP_TEXTS = {
   'ai.prop.btn.ok_n': { ru: 'Принять: {n} из {из}', section: S },
   'ai.prop.btn.close': { ru: 'Готово', section: S },
   'ai.prop.toast.done': { ru: 'Записано: {n}. В истории — «через ИИ»', section: S },
+  'ai.prop.toast.done_left': {
+    ru: 'Записано: {n}. Остальные строки ждут. В истории — «через ИИ»',
+    section: S,
+  },
   'ai.prop.toast.none': { ru: 'Записать нечего: записи уже изменились', section: S },
   'ai.prop.toast.no': { ru: 'Предложение отклонено', section: S },
   'ai.prop.toast.gone': {
@@ -86,6 +90,10 @@ export const AI_PROP_TEXTS = {
     ru: 'Подготовил предложение: {что}. Строк: {n}. Пока ничего не записано: посмотрите «Было / Станет» и нажмите «Принять».',
     section: S,
   },
+  'ai.prop.made_must': {
+    ru: 'Это важное действие: оно ждёт «Принять» и в режиме «Делать сразу».',
+    section: S,
+  },
   'ai.prop.made_msg': {
     ru: 'Подготовил текст для клиента {кто}. Клиенту ещё ничего не ушло: сначала примите текст, потом отправку.',
     section: S,
@@ -101,6 +109,18 @@ export const AI_PROP_TEXTS = {
   'ai.prop.skipped': { ru: 'Не вошло: {что}.', section: S },
   'ai.prop.fast_done': {
     ru: 'Готово, записано строк: {n}. В истории записей стоит пометка «через ИИ».',
+    section: S,
+  },
+  'ai.prop.limit_wait': {
+    ru: 'Предел изменений на сегодня исчерпан: строк в день на сотрудника — {n}. Ждут завтра: {ждут}',
+    section: S,
+  },
+  'ai.prop.limit_left': {
+    ru: 'Сегодня можно записать ещё строк: {left} из {max}. Остальные подождут до завтра.',
+    section: S,
+  },
+  'ai.prop.limit_out': {
+    ru: 'Предел изменений на сегодня исчерпан: строк в день на сотрудника — {max}. Остальное можно принять завтра.',
     section: S,
   },
   'ai.prop.fast_none': { ru: 'Ничего не записано: {что}', section: S },
@@ -137,8 +157,14 @@ export const AI_PROP_TEXTS = {
   'ai.prop.skip.client_twice': { ru: '{кто}: клиент указан дважды', section: S },
   // Журнал.
   'ai.prop.log.title': { ru: 'Предложение: {что}', section: S },
+  'ai.prop.log.form': { ru: 'Сохранено в форме', section: S },
   'ai.prop.log.accept': { ru: 'Нажато «Принять»', section: S },
   'ai.prop.log.reject': { ru: 'Нажато «Отклонить»', section: S },
+  'ai.prop.log.reject_rest': { ru: 'Отклонены оставшиеся строки', section: S },
+  'ai.prop.log.before': {
+    ru: 'Записано раньше строк: {n}, остальные не записаны',
+    section: S,
+  },
   'ai.prop.log.written': { ru: 'Записано строк: {n} из {из}', section: S },
   'ai.prop.log.nothing': { ru: 'Ничего не записано', section: S },
   'ai.msg.log.title': { ru: 'Сообщение клиенту: {кто}', section: S },

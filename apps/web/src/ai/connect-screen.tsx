@@ -42,6 +42,8 @@ export function ConnectScreen({
   );
 }
 
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
 const TITLE = 'm-0 text-[18px] font-semibold';
 
 function Problem({ problem }: { problem: ConnectProblem | null }) {
@@ -112,7 +114,14 @@ function Consent({ req, consent }: { req: string; consent: AiConsent }) {
           <AiCan
             can={{
               title: t('ai.consent.can'),
-              items: [t('ai.consent.can_read'), t('ai.consent.can_offer')],
+              items: [
+                t('ai.consent.can_read'),
+                consent.acts.length
+                  ? t('ai.consent.can_offer', {
+                      что: consent.acts.map((a) => lowerFirst(t(`ai.act.${a}`))).join('; '),
+                    })
+                  : t('ai.consent.can_none'),
+              ],
             }}
             cannot={{
               title: t('ai.consent.cannot'),

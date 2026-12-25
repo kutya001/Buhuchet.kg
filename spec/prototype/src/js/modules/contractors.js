@@ -260,10 +260,11 @@ function mxAsgDlg(c,t,done){const past=mxPast(c,t);const st={k:'cur',from:past.l
           const since=st.k==='old'&&old.length?(t.per==='M'?ymG(ym(st.from)):`периода «${phuman(t,old[old.length-1])}»`):'';
           log('cp',c.id,`Назначен отчёт: ${t.name}${since?` с ${since}; отчётов за прошлые периоды: ${n}${st.mark&&n?' (отмечены сданными)':''}`:''}`,c.id);touch(c);
           ok=true;m.close();derive();refreshAll();toast(`${t.short} назначен: ${c.name}${n?`; за прошлые периоды — ${n} ${plural(n,'отчёт','отчёта','отчётов')}`:''}`)}}}}})}
+function repDueDo(r,d,why){log('r',r.id,`Срок сдачи: ${fmtD(r.due)} → ${fmtD(d)} (${why})`,r.cp);r.due=d;r.dueManual=true;touch(r)}
 function dueEditDlg(r){const t=tR(r);const rs=DICT.reasons.items.filter(x=>x.active).map(x=>x.name);
   openModal({form:true,render:()=>({title:'Изменить срок сдачи',sub:`${esc(CPM[r.cp].name)} · ${esc(t.short)} ${esc(r.plabel)}`,body:`<div class="form">${fld('Новый срок',inp('de-d',r.due,'type="date"'),{req:true,id:'de-d',hint:'Сейчас: '+fmtD(r.due)+(r.dueBase!==r.due?' · по закону '+fmtD(r.dueBase):'')})}${fld('Причина',sel('de-r',rs,rs[0]),{req:true,id:'de-r'})}${fld('Комментарий',inp('de-c',''),{id:'de-c',full:true})}</div>`,
     foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="de-ok">Сохранить</button>',
-    mount(el,m){$('#de-ok',el).onclick=()=>{const d=val(el,'de-d');if(!setErr(el,'de-d',d?'':'Укажите дату'))return;if(d===r.due){m.close();return}const why=val(el,'de-r'),cm=val(el,'de-c');log('r',r.id,`Срок сдачи: ${fmtD(r.due)} → ${fmtD(d)} (${why}${cm?', '+cm:''})`,r.cp);r.due=d;r.dueManual=true;touch(r);m.close();derive();refreshAll();toast('Срок сдачи изменён')}}})})}
+    mount(el,m){$('#de-ok',el).onclick=()=>{const d=val(el,'de-d');if(!setErr(el,'de-d',d?'':'Укажите дату'))return;if(d===r.due){m.close();return}const why=val(el,'de-r'),cm=val(el,'de-c');repDueDo(r,d,why+(cm?', '+cm:''));m.close();derive();refreshAll();toast('Срок сдачи изменён')}}})})}
 // «Снять назначение» (доработки 05.12.2026): те же две галочки и правило, что в «Подборе отчётов» (pkDropBox, src/js/modules/report-pick.js) — отчёты без движения удаляются, а не получают «Не требуется»
 function unassignDlg(c,ids,done){
   const names=ids.map(id=>T[id].short).join(', ');const st={cur:true,past:false};

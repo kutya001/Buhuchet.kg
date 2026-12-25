@@ -310,6 +310,22 @@ export function rollbackPause(
 }
 
 /**
+ * «Отменить изменение» возобновления, записанного через ИИ (доработки 25.12.2026, П16): периоды — какими были до
+ * него. Прошедшие месяцы, как и на экране, не меняются: возобновление с прошлого месяца так уже не отменить.
+ */
+export function restorePeriods(
+  periods: readonly ServicePeriod[],
+  back: readonly ServicePeriod[],
+  month: YearMonth,
+): ServiceResult {
+  const first = [...periods, ...back].map((p) => p.from).sort()[0] ?? month;
+  const past = first < month ? monthRange(first, addMonths(month, -1)) : [];
+  return past.some((m) => inService(periods, m) !== inService(back, m))
+    ? refuse('service_month_in_past')
+    : { ok: true, periods: copy(back) };
+}
+
+/**
  * «В архив» (прототип `archiveDlg`): обслуживание заканчивается идущим месяцем, если шло дольше;
  * запланированное возобновление отменяется (у прототипа оно оставалось периодом с концом раньше начала).
  */

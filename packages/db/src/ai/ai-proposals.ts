@@ -6,7 +6,7 @@ import {
   type AiProposalState,
   type Tyiyn,
 } from '@buhuchet/domain';
-import { and, asc, desc, eq, gt, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
 import {
   aiConnections,
@@ -15,6 +15,7 @@ import {
   contractors,
   reports,
   reportTypes,
+  type AiUndoData,
 } from '../schema';
 
 /*
@@ -196,6 +197,8 @@ export async function setAiLine(
     now: Date;
     note?: string | null;
     resultId?: string | null;
+    /** Что было и что записано — для «Отменить изменение». */
+    undo?: AiUndoData | null;
     after?: Record<string, unknown>;
   },
 ): Promise<void> {
@@ -207,9 +210,13 @@ export async function setAiLine(
       note: to.note ? cut(to.note, 500) : null,
       decidedAt: to.now,
       ...(to.resultId === undefined ? {} : { resultId: to.resultId }),
+      ...(to.undo === undefined ? {} : { undo: to.undo }),
       ...(to.after
         ? { after: sql`${aiProposalLines.after} || ${JSON.stringify(to.after)}::jsonb` }
-        : {}),
+        : to.state !== 'wait' && to.state !== 'accepted'
+          ? // Анкета нового контрагента (П15) после решения не нужна: личные данные не храним.
+            { after: sql`${aiProposalLines.after} - 'draft' - 'request'` }
+          : {}),
     })
     .where(eq(aiProposalLines.id, line.id));
 }
@@ -219,15 +226,45 @@ export async function setAiProposal(
   id: string,
   state: AiProposalState,
   now: Date,
+  /** Режим «Делать сразу» записал не всё: остальное ждёт человека, как обычное предложение. */
+  { direct }: { direct?: boolean } = {},
 ): Promise<void> {
   await tx
     .update(aiProposals)
     .set({
       state,
+      ...(direct === undefined ? {} : { direct }),
       decidedAt: state === 'done' || state === 'rejected' ? now : null,
       version: sql`${aiProposals.version} + 1`,
     })
     .where(eq(aiProposals.id, id));
+}
+
+/**
+ * Сколько строк ИИ этого человека записал с начала суток (`from`): предел считает и «Принять», и «Делать
+ * сразу» (П16). `lock` — до конца транзакции: две одновременные записи не проскочат мимо предела.
+ */
+export async function aiWrittenSince(
+  tx: Tx,
+  from: Date,
+  { lock = false }: { lock?: boolean } = {},
+): Promise<number> {
+  if (lock) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended('ai_day:' || app.current_user_id()::text, 0))`,
+    );
+  }
+  const [row] = await tx
+    .select({ n: count() })
+    .from(aiProposalLines)
+    .where(
+      and(
+        eq(aiProposalLines.userId, sql`app.current_user_id()`),
+        eq(aiProposalLines.state, 'accepted'),
+        gte(aiProposalLines.decidedAt, from),
+      ),
+    );
+  return row?.n ?? 0;
 }
 
 /** Контрагенты по ИНН в области сотрудника: ИИ называет клиента по ИНН из файла. */

@@ -118,6 +118,9 @@ function repConfBox(r){const k=repMark(r);
   return `<div class="note ${ok?'ok':''}">${ic(ok?'check':'hourglass')}<span class="grow">${ok?`<b>${esc(stl(REP_MK.ok))}</b>${r.confBy&&EMP.some(e=>e.id===r.confBy)?` · ${esc(empName(r.confBy))}`:''}${r.confAt?`, ${fmtDT(r.confAt)}`:''}${r.confNote?`<br>${esc(r.confNote)}`:''}`
     :`<b>${esc(stl(REP_MK.wait))} · ${repWaitDays(r)} дн.</b><br>${why&&why!=='Отчёт не ждёт подтверждения'?esc(why):can('repConfirm')?'Проверьте сдачу и нажмите «Подтвердить» или верните «На исправление» с причиной':'Сдачу проверит и подтвердит старший бухгалтер'}`}</span></div>`}
 // Разовый вид (поле «Разовый»): вместо месяца периода — дата события («Дата ввоза», «Дата выдачи лицензии»), срок — от неё по правилу вида
+function adhocDo(c,t,{p,d,rs,ev,pl}){const r=born(makeReport(c,t,p,c.resp,pl));if(ev){r.ev=ev;if(d!==shiftWork(r.dueBase))r.dueManual=true}else{r.adhoc=true;r.dueBase=d}r.due=shiftWork(d);
+  REPORTS.push(r);log('r',r.id,`Создан вручную (${rs})${ev?`; ${evName(t)} ${fmtD(ev)}`:''}${adhocMv(r,d)}`,c.id);return r}
+const adhocMv=(r,d)=>r.due!==d?`; срок ${fmtD(d)} — нерабочий день, перенесён на ${fmtD(r.due)}`:'';
 function adhocDlg(){
   const cps=visCps(false,'reports');const types=RT.filter(t=>ORG.types[t.id]&&ORG.types[t.id].on&&t.active!==false);
   const st={cp:cps[0]&&cps[0].id,t:types.some(t=>t.id==='nds')?'nds':types[0]&&types[0].id,p:addMonths(ym(TODAY),-1),ev:TODAY,d:addDays(TODAY,7),dTouch:false,rs:'Другое',pl:''};
@@ -136,8 +139,7 @@ function adhocDlg(){
         one?setErr(el,'ah-ev',/^\d{4}-\d{2}-\d{2}$/.test(st.ev)?'':'Укажите дату события'):setErr(el,'ah-p',/^\d{4}-\d{2}$/.test(st.p)?'':'Укажите месяц'),setErr(el,'ah-d',st.d?'':'Укажите срок')].every(Boolean))return;
         const p=one?{y:+st.ev.slice(0,4),m:+st.ev.slice(5,7),ev:st.ev}:perOfYm(t,st.p);const pl=plOpts().some(x=>x.id===st.pl)?st.pl:null;
         if(REPORTS.some(r=>r.cp===c.id&&r.t===t.id&&r.pkey===pstart(t,p)&&samePl(r,pl)&&!r.superseded)){setErr(el,one?'ah-ev':'ah-p',one?'Отчёт по этому событию уже есть: один контрагент + вид + дата события = один отчёт':'Такой отчёт уже есть: один контрагент + вид + период = один отчёт');return}
-        const r=born(makeReport(c,t,p,c.resp,pl));if(one){r.ev=st.ev;if(st.d!==shiftWork(r.dueBase))r.dueManual=true}else{r.adhoc=true;r.dueBase=st.d}r.due=shiftWork(st.d);const mv=r.due!==st.d?`; срок ${fmtD(st.d)} — нерабочий день, перенесён на ${fmtD(r.due)}`:'';
-        REPORTS.push(r);log('r',r.id,`Создан вручную (${st.rs})${one?`; ${evName(t)} ${fmtD(st.ev)}`:''}${mv}`,c.id);m.close();refreshAll();toast('Отчёт создан'+mv);openReport(r)}}}}});
+        const r=adhocDo(c,t,{p,d:st.d,rs:st.rs,ev:one?st.ev:null,pl}),mv=adhocMv(r,st.d);m.close();refreshAll();toast('Отчёт создан'+mv);openReport(r)}}}}});
 }
 
 

@@ -97,7 +97,7 @@ export function ShellBell() {
   const errorText = useErrorText();
   const client = useQueryClient();
   const router = useRouter();
-  const { access, editor, employeeId, openProfile } = useShell();
+  const { access, editor, employeeId, openProfile, openAiAccess } = useShell();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<BellPanelTab>('all');
   const count = useQuery(bellCountQuery);
@@ -191,6 +191,10 @@ export function ShellBell() {
     }
     if (to.kind === 'profile') {
       openProfile();
+      return;
+    }
+    if (to.kind === 'ai_mine') {
+      openAiAccess();
       return;
     }
     openContractorCard({ id: to.id }, to.tab);

@@ -53,6 +53,7 @@ describe('Помощь ИИ: какой экран открыт', () => {
     expect(helpPath('reports', 'week')).toBe('/app/reports/week');
     expect(helpPath('home', null, 'requests')).toBe('/app/home?requests=1');
     expect(helpPath('home', null, 'ai')).toBe('/app/home?profile=ai');
+    expect(helpPath('home', null, 'ai_log')).toBe('/app/home?profile=ai_log');
     expect(helpPath('home', null, 'profile')).toBe('/app/home?profile=1');
   });
 });

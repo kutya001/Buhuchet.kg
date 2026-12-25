@@ -21,6 +21,7 @@ import {
   unique,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { recordVersion } from './columns';
 import { organizations } from './organizations';
@@ -212,6 +213,12 @@ export const aiLog = pgTable(
     answer: jsonb('answer').$type<AiLogAnswer>(),
     open: jsonb('open').$type<AiLogOpen>(),
     ms: integer('ms'),
+    /** Предложение, по которому записано: из журнала его отменяют (П16). */
+    proposalId: uuid('proposal_id').references((): AnyPgColumn => aiProposals.id, {
+      onDelete: 'set null',
+    }),
+    /** Какие строки предложения записаны этим решением: отменяют только их. */
+    lineIds: uuid('line_ids').array(),
   },
   (t) => [
     check('ai_log_result_check', sql`${t.result} in (${oneOf(AI_LOG_RESULTS)})`),
@@ -223,6 +230,9 @@ export const aiLog = pgTable(
     index('ai_log_org_user_idx').on(t.orgId, t.userId, t.at),
     index('ai_log_at_idx').on(t.at),
     index('ai_log_connection_idx').on(t.connectionId),
+    index('ai_log_proposal_idx')
+      .on(t.proposalId)
+      .where(sql`${t.proposalId} is not null`),
     orgIsolation('ai_log_isolation', t.orgId),
     pgPolicy('ai_log_admin', {
       as: 'permissive',
@@ -299,6 +309,12 @@ export const aiProposals = pgTable(
   ],
 ).enableRLS();
 
+/** Значения записи до и после изменения ИИ: одни и те же поля. */
+export interface AiUndoData {
+  from: Record<string, unknown>;
+  to: Record<string, unknown>;
+}
+
 /** Строка предложения: «Было / Станет» и версия записи, на которой оно собрано. */
 export const aiProposalLines = pgTable(
   'ai_proposal_lines',
@@ -323,6 +339,11 @@ export const aiProposalLines = pgTable(
     note: text('note'),
     /** Что получилось: номер созданной или изменённой записи. */
     resultId: text('result_id'),
+    /** «Отменить изменение» (П16): что было перед записью (`from`) и что записано (`to`); сейчас не `to` — нельзя. */
+    undo: jsonb('undo').$type<AiUndoData>(),
+    /** «Отменить изменение»: ставит только функция `app.ai_undo_mark`, один раз. */
+    undoneAt: at('undone_at'),
+    undoneBy: uuid('undone_by').references(() => users.id, { onDelete: 'restrict' }),
     decidedAt: at('decided_at'),
   },
   (t) => [
@@ -336,7 +357,15 @@ export const aiProposalLines = pgTable(
       'ai_proposal_lines_check',
       sql`${t.entity} ~ '^[a-z_]{2,40}$' and ${t.state} in (${oneOf(AI_LINE_STATES)}) and ${t.ord} between 1 and 200 and char_length(${t.title}) between 1 and 300 and char_length(coalesce(${t.note}, '')) <= 500`,
     ),
+    check(
+      'ai_proposal_lines_undone_check',
+      sql`(${t.undoneAt} is null) = (${t.undoneBy} is null) and (${t.undoneAt} is null or ${t.state} = 'accepted')`,
+    ),
     index('ai_proposal_lines_org_idx').on(t.orgId),
+    // Сколько строк записано сегодня: предел в сутки считается при каждой записи.
+    index('ai_proposal_lines_day_idx')
+      .on(t.userId, t.decidedAt)
+      .where(sql`${t.state} = 'accepted'`),
     orgIsolation('ai_proposal_lines_isolation', t.orgId),
     pgPolicy('ai_proposal_lines_admin', {
       as: 'permissive',

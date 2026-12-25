@@ -1,5 +1,6 @@
 import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
+import { proposalKindOf } from '../ai/proposal-kinds';
 import {
   assignmentPeriodsHandler,
   assignmentPeriodsRoute,
@@ -149,7 +150,7 @@ export function reportsModule(deps: ApiDeps) {
       .openapi(confirmReportsRoute, confirmReportsHandler(deps))
       .openapi(notRequiredReportsRoute, notRequiredReportsHandler(deps))
       .openapi(responsibleReportsRoute, responsibleReportsHandler(deps))
-      .openapi(submitReportRoute, submitReportHandler(deps))
+      .openapi(submitReportRoute, submitReportHandler(deps, proposalKindOf))
       .openapi(startReportRoute, startReportHandler(deps))
       .openapi(confirmReportRoute, confirmReportHandler(deps))
       .openapi(fixReportRoute, fixReportHandler(deps))

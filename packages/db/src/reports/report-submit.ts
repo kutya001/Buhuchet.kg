@@ -810,6 +810,38 @@ export async function setReportAmount(
   return updated!;
 }
 
+/**
+ * Вернуть прежнюю сумму к уплате — и пустую, и подставленную сама («Отменить изменение» ИИ, доработки
+ * 25.12.2026, П16; прототип v221 `aiRepBack`). Сумма сейчас не `now` — запись изменили: ничего не пишется.
+ */
+export async function restoreReportAmount(
+  tx: Tx,
+  id: string,
+  now: Tyiyn | null,
+  back: { amount: Tyiyn | null; auto: boolean },
+  ctx: Pick<ReportActionContext, 'scope'>,
+): Promise<void> {
+  const r = await lockReport(tx, id, ctx.scope);
+  const amount = r.amount === null ? null : Number(r.amount);
+  // Сдали или оплатили больше, чем было раньше, — сумма назад не возвращается (docs/deviations.md#О-239).
+  const paidOver = Number(r.paid) > (back.amount ?? 0);
+  if (amount !== now || r.superseded || paidOver || !OPEN_REPORT_STATUSES.has(r.status)) {
+    throw new ReportChangedError(id, r.version);
+  }
+  await tx
+    .update(reports)
+    .set({ amount: back.amount, amountAuto: back.auto, ...bump() })
+    .where(eq(reports.id, id));
+  await writeHistory(tx, {
+    entity: 'report',
+    entityId: id,
+    action: 'update',
+    changes: [{ field: 'amount', from: amount, to: back.amount }],
+    contractorId: r.contractorId,
+  });
+  await syncPaymentState(tx, id);
+}
+
 /** Кто подтверждает сдачу и подтверждение сдачи в учётной политике. */
 export interface ReportConfirmContext extends ReportActionContext {
   confirmer: ReportConfirmer;
@@ -982,7 +1014,10 @@ async function lockCurrentMany(
  * Разнесено поступлений на отчёты (прототип `r.recv`; в списке — `receivedFor`): одним запросом на все
  * выбранные, отменённые поступления не считаются.
  */
-async function receivedForMany(tx: Tx, ids: readonly string[]): Promise<Map<string, number>> {
+export async function receivedForMany(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<Map<string, number>> {
   if (!ids.length) return new Map();
   const rows = await tx
     .select({

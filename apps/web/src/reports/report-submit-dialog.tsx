@@ -1,7 +1,7 @@
 'use client';
 
-import { formatSomWithUnit, reportHasAmount } from '@buhuchet/domain';
-import { isRecordChanged, ReportSubmitted } from '@buhuchet/shared';
+import { formatSom, formatSomWithUnit, reportHasAmount, type Tyiyn } from '@buhuchet/domain';
+import { isRecordChanged, ReportSubmitted, type AiLineRef } from '@buhuchet/shared';
 import { Field, FormGrid, FormMore, inputClass, Modal, Note, useToast } from '@buhuchet/ui';
 import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
@@ -39,13 +39,24 @@ export function ReportSubmitDialog({
   open,
   onClose,
   onDone,
-}: CardDialogProps & { confirmOn: boolean }) {
+  ai,
+}: CardDialogProps & {
+  confirmOn: boolean;
+  /** Строка предложения ИИ (доработки 25.12.2026, П15): дата и сумма уже стоят, «Сдан» закроет и её. */
+  ai?: { line: AiLineRef; date: string; amount: Tyiyn | null };
+}) {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
   const id = useId();
-  const [date, setDate] = useState(todayBishkek);
-  const [form, setForm] = useState(() => amountFormOf(initial));
+  const [date, setDate] = useState(ai?.date ?? todayBishkek);
+  const [form, setForm] = useState(() => {
+    const own = amountFormOf(initial);
+    // Строки по ставкам итогом не заполнить: их вписывает человек.
+    return ai && ai.amount !== null && !own.amount && !own.lines.length
+      ? { ...own, amount: formatSom(ai.amount, 'auto') }
+      : own;
+  });
   const [repeat, setRepeat] = useState(initial.repeat?.fixedAmount != null);
   const [picked, setPicked] = useState<File[]>([]);
   const [errors, setErrors] = useState<AmountErrors & { date?: string; files?: string }>({});
@@ -99,6 +110,7 @@ export function ReportSubmitDialog({
           lines: read?.ok ? read.lines : null,
           repeat,
           fileIds: files.ids,
+          ...(ai && { aiLine: ai.line }),
         },
       }),
     );

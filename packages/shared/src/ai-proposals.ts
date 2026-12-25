@@ -1,20 +1,37 @@
 import { AI_LINE_STATES } from '@buhuchet/domain';
 import { z } from 'zod';
-import { Uuid } from './common';
+import { Tyiyn, Uuid } from './common';
 
 /*
  * Предложения изменений от ИИ и «Сообщение клиенту» в два шага (доработки 25.12.2026, П6, П11; прототип
  * v221 `modules/ai-dlg.js`): окно `?ai=<номер>`, «Принять», «Отклонить», «Принять текст», «Отправить».
  */
 
-/** Строк в одном предложении. */
-export const AI_PROPOSAL_LINES_MAX = 200;
+/** Строк в одном предложении (прототип v221, `AI_ROWS_MAX`). */
+export const AI_PROPOSAL_LINES_MAX = 50;
+/** Строк в одном «Принять»: раньше в предложении было до 200 строк, и такие ещё ждут решения. */
+export const AI_ACCEPT_LINES_MAX = 200;
 /** «Сообщение клиенту»: знаков в тексте, сообщений одному клиенту в час и клиентов в одном предложении. */
 export const AI_MESSAGE_MAX = 1000;
 export const AI_MESSAGES_PER_HOUR = 5;
 export const AI_MESSAGE_CLIENTS_MAX = 50;
 
 export const AiProposalParam = z.object({ id: Uuid });
+
+/**
+ * Строка предложения, которую человек сохраняет обычной формой (П15): поле `aiLine` в теле метода экрана — запись
+ * получит «через ИИ», а строка закроется как принятая.
+ */
+export const AiLineRef = z.strictObject({ proposalId: Uuid, lineId: Uuid });
+export type AiLineRef = z.infer<typeof AiLineRef>;
+
+/** «Сдан» через «Открыть отчёт» (`need.form` вида `rep_done`): какой отчёт, дата и сумма, которую назвал ИИ. */
+export const AiReportSubmitForm = z.object({
+  reportId: Uuid,
+  date: z.iso.date(),
+  amount: Tyiyn.nullable(),
+});
+export type AiReportSubmitForm = z.infer<typeof AiReportSubmitForm>;
 
 /** Что увидит клиент и кому уйдёт сообщение. */
 export const AiProposalMessage = z.object({
@@ -38,6 +55,15 @@ export const AiProposalLine = z.object({
   state: z.enum(AI_LINE_STATES),
   /** Почему строку нельзя записать или отправить сейчас; у решённой — почему не записана. */
   why: z.string().nullable(),
+  /** Сохраняют обычной формой: кнопка («Дополнить», «Открыть отчёт») и чего не хватает. */
+  need: z
+    .object({
+      button: z.string(),
+      text: z.string(),
+      /** Что подставить в форму: у каждого вида своё, разбирает форма строки. */
+      form: z.record(z.string(), z.unknown()).optional(),
+    })
+    .nullable(),
   /** Что открыть у записанной строки: вид записи и номер. */
   open: z.object({ k: z.string(), id: z.string() }).nullable(),
   message: AiProposalMessage.nullable(),
@@ -61,6 +87,10 @@ export const AiProposal = z.object({
   decidedAt: z.iso.datetime().nullable(),
   /** Почему принять сейчас нельзя ничего: выключатель, право, раздел закрыт. */
   stop: z.string().nullable(),
+  /** Сегодня не хватит предела строк (П16): сколько ещё можно записать и предел в сутки. */
+  limit: z.object({ left: z.number().int(), max: z.number().int() }).nullable(),
+  /** Подсказки под таблицей. */
+  hints: z.array(z.string()),
   head: z.array(z.string()),
   /** Третий и четвёртый столбцы — «Было» и «Станет». */
   diff: z.boolean(),
@@ -69,7 +99,7 @@ export const AiProposal = z.object({
 export type AiProposal = z.infer<typeof AiProposal>;
 
 export const AiProposalAccept = z.strictObject({
-  lines: z.array(Uuid).min(1).max(AI_PROPOSAL_LINES_MAX),
+  lines: z.array(Uuid).min(1).max(AI_ACCEPT_LINES_MAX),
 });
 /** Сколько строк записано; 0 — ничего, с причиной первой строки. */
 export const AiProposalAccepted = z.object({
@@ -94,7 +124,7 @@ export const AiMessageTexts = z.strictObject({
       }),
     )
     .min(1)
-    .max(AI_PROPOSAL_LINES_MAX),
+    .max(AI_ACCEPT_LINES_MAX),
 });
 export type AiMessageTexts = z.infer<typeof AiMessageTexts>;
 

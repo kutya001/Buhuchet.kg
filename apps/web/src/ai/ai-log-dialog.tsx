@@ -18,6 +18,7 @@ import { useState, type ComponentProps } from 'react';
 import { ApiFailure } from '../api-client';
 import { useT } from '../l10n/provider';
 import { aiLogRecordQuery } from './ai-log-data';
+import { AiUndoDialog } from './undo-dialog';
 import { OpenAiRecord } from './open-record';
 
 /** Метка итога (прототип `AI_RES`). */
@@ -29,6 +30,7 @@ export const AI_RESULT_PILL = {
   accepted: { tone: 'ok', icon: 'check' },
   rejected: { tone: 'plain', icon: 'x' },
   direct: { tone: 'ok', icon: 'spark' },
+  undone: { tone: 'caution', icon: 'history' },
   sent: { tone: 'info', icon: 'tg' },
   connected: { tone: 'info', icon: 'link' },
   disconnected: { tone: 'plain', icon: 'ban' },
@@ -92,6 +94,8 @@ function Window({
   const q = useQuery({ ...aiLogRecordQuery(admin, x.id), enabled: open });
   const gone = q.error instanceof ApiFailure && q.error.status === 404;
   const to = q.data?.open;
+  const undo = q.data?.undo ?? null;
+  const [undoing, setUndoing] = useState(false);
   return (
     <Modal
       open={open}
@@ -108,6 +112,19 @@ function Window({
               <Icon name="link" size="sm" />
               {t('ai.log.open')}
             </OpenAiRecord>
+          ) : null}
+          {undo ? (
+            <button
+              type="button"
+              data-ai-undo=""
+              className={buttonClass('default')}
+              disabled={undo.why !== null}
+              title={undo.why ?? undefined}
+              onClick={() => setUndoing(true)}
+            >
+              <Icon name="history" size="sm" />
+              {t('ai.undo.btn')}
+            </button>
           ) : null}
           <div className="flex-1" />
           <button type="button" className={buttonClass('cta')} onClick={onClose}>
@@ -155,8 +172,14 @@ function Window({
             </span>
           )}
         </Box>
+        {undo?.why ? (
+          <Note icon="history">{t('ai.undo.no', { почему: undo.why.replace(/\.$/, '') })}</Note>
+        ) : null}
         <Note icon="lock">{t('ai.log.forever')}</Note>
       </div>
+      {undo && !undo.why ? (
+        <AiUndoDialog id={x.id} undo={undo} open={undoing} onClose={() => setUndoing(false)} />
+      ) : null}
     </Modal>
   );
 }

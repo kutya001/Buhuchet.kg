@@ -18,6 +18,7 @@ import {
   reportAfterServiceChange,
   restoredOnFill,
   resume,
+  restorePeriods,
   rollbackPause,
   serviceState,
   toRegularPeriods,
@@ -91,8 +92,10 @@ export class ContractorRegularError extends Error {
 export type ServiceAction =
   | { kind: 'pause'; from: YearMonth; resume: YearMonth | null; reason: string }
   | { kind: 'resume'; from: YearMonth }
-  | { kind: 'cancel_pause' }
+  | { kind: 'cancel_pause'; reason?: string }
   | { kind: 'rollback'; reason: string; fill: readonly YearMonth[] }
+  /** Возобновление через ИИ отменили (доработки 25.12.2026, П16): периоды — прежние. */
+  | { kind: 'restore'; reason: string; periods: readonly ServicePeriodRow[] }
   | { kind: 'archive' }
   | { kind: 'unarchive' }
   | {
@@ -260,6 +263,16 @@ function plan(
     case 'cancel_pause':
       return {
         periods: withReasons(unwrap(cancelPlannedPause(subject, month)), cp.periods),
+        archived: false,
+        oneOff,
+        set: {},
+      };
+    case 'restore':
+      return {
+        periods: withReasons(
+          unwrap(restorePeriods(cp.periods, action.periods, month)),
+          action.periods,
+        ),
         archived: false,
         oneOff,
         set: {},
@@ -580,6 +593,7 @@ function statusReason(action: ServiceAction, to: ServiceState, texts: ServiceTex
     case 'resume':
       return fill(texts.resumedFrom, { month: monthLabelGen(action.from) });
     case 'rollback':
+    case 'restore':
       return action.reason;
     case 'to_regular':
       return to === 'paused'
@@ -661,7 +675,7 @@ export async function changeService(
       ...historyChanges(cp, next, action, before, after),
       ...(context.bulk ? [{ field: 'bulk', to: true }] : []),
     ],
-    reason: action.kind === 'pause' || action.kind === 'rollback' ? action.reason || null : null,
+    reason: 'reason' in action ? action.reason || null : null,
   });
 
   const reportsEffect = next.oneOff

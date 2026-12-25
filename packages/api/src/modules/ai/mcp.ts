@@ -37,7 +37,7 @@ const rpcError = (code: number, message: string) => ({
   error: { code, message },
 });
 
-/** Больше Claude не пришлёт: суммы из файла — до 200 строк. */
+/** Больше Claude не пришлёт: суммы из файла — до 50 строк. */
 const MCP_BODY_MAX = 512 * 1024;
 const CLAUDE_ORIGINS = new Set(['https://claude.ai', 'https://claude.com']);
 
@@ -71,7 +71,7 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
             description: tool.description,
             inputSchema: openInput(tool.input),
             annotations: {
-              readOnlyHint: !tool.write,
+              readOnlyHint: !(tool.write || tool.act),
               destructiveHint: false,
               openWorldHint: false,
             },

@@ -2,9 +2,12 @@ import {
   aiSumReports,
   contractorsWithReports,
   reportLineDefs,
+  restoreReportAmount,
   setReportAmount,
   type AiProposalLineInput,
+  type AiCaller,
   type AiSumReport,
+  type Tx,
 } from '@buhuchet/db';
 import {
   formatSomWithUnit,
@@ -40,14 +43,20 @@ const SUM_MAX = 100_000_000_000;
 const money = (v: Tyiyn | null, t: Tr) =>
   v === null ? t('ai.prop.sum.none') : formatSomWithUnit(v);
 
-const periodOf = (r: AiSumReport['record'], t: Tr) =>
+export const periodOf = (r: AiSumReport['record'], t: Tr) =>
   periodFull({ period: r.period, start: r.periodStart, days: r.termDays }, t as Translate);
 const reportName = (r: AiSumReport, t: Tr) =>
   `${r.typeShort || r.typeName}, ${periodOf(r.record, t)}`;
 
+const isOpenReport = (r: AiSumReport['record']) =>
+  !r.superseded && OPEN_REPORT_STATUSES.has(r.status);
+const sumRecords = (tx: Tx, caller: AiCaller, ids: readonly string[]) =>
+  aiSumReports(tx, { ids }, reportScopeOf(caller.access!.subject));
+
 export const sumsKind: AiProposalKind = {
   code: 'sums',
   who: 'staff',
+  act: 'rep_sum',
   section: 'rep',
   bell: 'reports',
   head: ['ai.col.cp', 'ai.col.report', 'ai.prop.col.was', 'ai.prop.col.to'],
@@ -55,17 +64,17 @@ export const sumsKind: AiProposalKind = {
   async check({ tx, caller, t }, lines) {
     const found = new Map(
       (
-        await aiSumReports(
+        await sumRecords(
           tx,
-          { ids: lines.flatMap((l) => (l.entityId ? [l.entityId] : [])) },
-          reportScopeOf(caller.access!.subject),
+          caller,
+          lines.flatMap((l) => (l.entityId ? [l.entityId] : [])),
         )
       ).map((r) => [r.record.id, r]),
     );
     return lines.map((l) => {
       const r = found.get(l.entityId ?? '');
       if (!r) return { why: t('ai.prop.sum.gone') };
-      if (r.record.superseded || !OPEN_REPORT_STATUSES.has(r.record.status)) {
+      if (!isOpenReport(r.record)) {
         return { why: t('ai.prop.sum.status', { статус: t(`status.report.${r.record.status}`) }) };
       }
       const was = (l.before?.amount ?? null) as Tyiyn | null;
@@ -79,6 +88,7 @@ export const sumsKind: AiProposalKind = {
     });
   },
   async apply({ deps, tx, caller, t }, line) {
+    const [was] = await sumRecords(tx, caller, [line.entityId!]);
     const context = await reportActionContext(deps, tx, {
       org: { orgId: caller.orgId!, userId: caller.userId },
       subject: caller.access!.subject,
@@ -92,7 +102,44 @@ export const sumsKind: AiProposalKind = {
         { ...context, version: line.baseVersion!, texts: repeatTexts(context) },
       ),
     );
-    return { resultId: saved.id };
+    return {
+      resultId: saved.id,
+      undo: {
+        from: { amount: line.before?.amount ?? null, auto: was?.record.amountAuto ?? false },
+        to: { amount: line.after.amount, auto: false, open: true },
+      },
+    };
+  },
+  undo: {
+    async now({ tx, caller }, lines) {
+      const found = new Map(
+        (
+          await sumRecords(
+            tx,
+            caller,
+            lines.map((l) => l.entityId!),
+          )
+        ).map((r) => [r.record.id, r]),
+      );
+      return lines.map((l) => {
+        const r = found.get(l.entityId!);
+        // Отчёт уже сдан — «с тех пор изменили»: сумма сданного отчёта назад не возвращается.
+        return r
+          ? { amount: r.amount, auto: r.record.amountAuto, open: isOpenReport(r.record) }
+          : null;
+      });
+    },
+    async revert({ tx, caller }, { entityId, undo }) {
+      await withReportErrors(() =>
+        restoreReportAmount(
+          tx,
+          entityId!,
+          undo.to.amount as Tyiyn,
+          { amount: (undo.from.amount ?? null) as Tyiyn | null, auto: undo.from.auto === true },
+          { scope: reportScopeOf(caller.access!.subject) },
+        ),
+      );
+    },
   },
   open: (l) => ({ k: 'report', id: l.entityId! }),
 };
@@ -101,7 +148,7 @@ export const proposeSumsTool = defineAiTool({
   name: 'propose_report_sums',
   who: 'staff',
   section: 'rep',
-  write: true,
+  act: 'rep_sum',
   title: 'ai.tool.propose_report_sums',
   description:
     'Предложить суммы к уплате в несданные отчёты, например из файла со суммами. Контрагент — по ИНН. Если у контрагента несколько несданных отчётов, укажи отчёт и месяц: строки, которые подходят к нескольким отчётам, не войдут и вернутся с причиной. Сотрудник увидит «Было / Станет» и примет строки сам. «Сдан» и оплату этот инструмент не отмечает.',
@@ -211,7 +258,7 @@ export const proposeSumsTool = defineAiTool({
 });
 
 /** Месяц входит в период отчёта: у квартала — любой из трёх, у года — любой из двенадцати. */
-function inPeriod(r: AiSumReport['record'], month: string): boolean {
+export function inPeriod(r: AiSumReport['record'], month: string): boolean {
   const months = { M: 1, Q: 3, H: 6, Y: 12 }[r.period as string] ?? 1;
   const at = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
   const from = at(monthOf(r.periodStart));

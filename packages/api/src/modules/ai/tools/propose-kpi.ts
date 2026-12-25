@@ -2,7 +2,9 @@ import {
   kpiContractorOf,
   kpiContractorRecords,
   loadKpiData,
+  type AiCaller,
   type AiProposalLineInput,
+  type Tx,
 } from '@buhuchet/db';
 import {
   bishkekDate,
@@ -15,7 +17,7 @@ import {
 import { z } from 'zod';
 import { canEditValues, kpiScopeOf } from '../../kpi/common';
 import { saveKpiValues } from '../../kpi/month';
-import { inCallerContext, propose, type AiProposalKind } from '../proposals';
+import { inCallerContext, propose, type AiKindContext, type AiProposalKind } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
 import {
   AI_PROPOSAL_LINES_MAX,
@@ -44,54 +46,80 @@ interface KpiLine {
 const valueText = (i: { type: IndicatorType; unit: string }, v: number | null, t: Tr) =>
   v === null ? t('ai.prop.kpi.none') : indicatorValueText(i, v);
 
+/** Что внесено сейчас; контрагента нет или значения не изменить — `null`. */
+async function valuesNow(
+  tx: Tx,
+  caller: AiCaller,
+  rows: readonly KpiLine[],
+): Promise<({ value: number | null } | null)[]> {
+  const ids = [...new Set(rows.map((r) => r.contractorId))];
+  const { subject } = caller.access!;
+  const records = new Map(
+    (await kpiContractorRecords(tx, { scope: kpiScopeOf(subject), ids })).map((r) => [r.id, r]),
+  );
+  const months = rows.map((r) => r.month).sort();
+  const data = await loadKpiData(tx, {
+    contractorIds: [...records.keys()],
+    from: months[0]!,
+    to: months.at(-1)!,
+  });
+  return rows.map((r) => {
+    const record = records.get(r.contractorId);
+    if (!record || !canEditValues(subject, record)) return null;
+    return { value: data.valueRow(r.contractorId, r.indicatorId, r.month)?.value ?? null };
+  });
+}
+
+/** Записать одно значение поверх `prev`: другое значение на месте — отказ «изменилось». */
+const writeValue = (
+  { deps, tx, caller }: AiKindContext,
+  { contractorId, indicatorId, month }: KpiLine,
+  value: number | null,
+  prev: number | null,
+) =>
+  saveKpiValues(
+    tx,
+    { subject: caller.access!.subject, current: monthOf(bishkekDate(deps.clock.now())) },
+    [{ contractorId, indicatorId, month, value, prev }],
+  );
+
 export const kpiKind: AiProposalKind = {
   code: 'kpi',
   who: 'staff',
+  act: 'kpi',
   section: 'kpi',
   bell: 'reports',
   head: ['ai.col.cp', 'ai.prop.col.indicator', 'ai.prop.col.was', 'ai.prop.col.to'],
   diff: true,
   async check({ tx, caller, t }, lines) {
     const rows = lines.map((l) => l.after as unknown as KpiLine);
-    const ids = [...new Set(rows.map((r) => r.contractorId))];
-    const { subject } = caller.access!;
-    const records = new Map(
-      (await kpiContractorRecords(tx, { scope: kpiScopeOf(subject), ids })).map((r) => [r.id, r]),
-    );
-    const months = rows.map((r) => r.month).sort();
-    const data = await loadKpiData(tx, {
-      contractorIds: [...records.keys()],
-      from: months[0]!,
-      to: months.at(-1)!,
-    });
-    return rows.map((r, i) => {
-      const record = records.get(r.contractorId);
-      if (!record || !canEditValues(subject, record)) return { why: t('ai.prop.cp_gone') };
-      const now = data.valueRow(r.contractorId, r.indicatorId, r.month)?.value ?? null;
-      return now === (lines[i]!.before?.value ?? null)
+    return (await valuesNow(tx, caller, rows)).map((x, i) => {
+      if (!x) return { why: t('ai.prop.cp_gone') };
+      return x.value === (lines[i]!.before?.value ?? null)
         ? { why: null }
-        : { why: t('ai.prop.changed_now', { сейчас: valueText(r, now, t) }), changed: true };
+        : {
+            why: t('ai.prop.changed_now', { сейчас: valueText(rows[i]!, x.value, t) }),
+            changed: true,
+          };
     });
   },
-  async apply({ deps, tx, caller }, line) {
+  async apply(ctx, line) {
     const r = line.after as unknown as KpiLine;
-    await saveKpiValues(
-      tx,
-      {
-        subject: caller.access!.subject,
-        current: monthOf(bishkekDate(deps.clock.now())),
-      },
-      [
-        {
-          contractorId: r.contractorId,
-          indicatorId: r.indicatorId,
-          month: r.month,
-          value: r.value,
-          prev: (line.before?.value ?? null) as number | null,
-        },
-      ],
-    );
-    return { resultId: r.contractorId };
+    const was = (line.before?.value ?? null) as number | null;
+    await writeValue(ctx, r, r.value, was);
+    return { resultId: r.contractorId, undo: { from: { value: was }, to: { value: r.value } } };
+  },
+  undo: {
+    now: ({ tx, caller }, lines) =>
+      valuesNow(
+        tx,
+        caller,
+        lines.map((l) => l.after as unknown as KpiLine),
+      ),
+    async revert(ctx, { after, undo }) {
+      const [now, back] = [undo.to.value, undo.from.value] as (number | null)[];
+      await writeValue(ctx, after as unknown as KpiLine, back ?? null, now ?? null);
+    },
   },
   open: (l) => ({ k: 'cp_kpi', id: l.after.contractorId as string }),
 };
@@ -100,7 +128,7 @@ export const proposeKpiTool = defineAiTool({
   name: 'propose_indicators',
   who: 'staff',
   section: 'kpi',
-  write: true,
+  act: 'kpi',
   title: 'ai.tool.propose_indicators',
   description:
     'Предложить значения показателей контрагентов за месяц (выручка, фонд оплаты труда, число сотрудников и другие, которые ведёт организация), например из файла или письма. Контрагент — по ИНН, показатель — по названию, как на платформе. Строки, которые не подошли, вернутся с причиной. Сотрудник увидит «Было / Станет» и примет строки сам.',

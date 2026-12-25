@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { AccessSubject } from '../roles/access';
 import type { PermissionId } from '../roles/permissions';
+import { AI_ACTION_RULES, AI_ACTIONS, aiActionStop, aiActsChanges, type AiActs } from './actions';
 import {
   aiAccessChanges,
-  aiAccessOf,
+  aiReadOpen,
   aiSectionStop,
   aiStop,
   withAiAccess,
@@ -46,42 +47,35 @@ describe('Подключение ИИ: разделы доступов (прот
     featureOn: () => true,
   });
 
-  it('без настройки открыто всё, что есть по правам; изменения — где их бывает', () => {
-    expect(aiAccessOf({}, 'r1', 'rep')).toEqual({ read: true, write: true });
-    expect(aiAccessOf({}, 'r1', 'cps')).toEqual({ read: true, write: false });
+  it('без настройки открыто всё, что есть по правам', () => {
+    expect(aiReadOpen({}, 'r1', 'rep')).toBe(true);
     expect(aiSectionStop(state({}, 'repView'), 'rep')).toBeNull();
     expect(aiSectionStop(state({}), 'tasks')).toBeNull();
   });
 
-  it('своя настройка роли важнее общей; без «Читать» нет и изменений', () => {
-    const access: AiAccess = { all: { rep: { r: false, w: true } }, r1: {} };
-    expect(aiAccessOf(access, 'r1', 'rep').read).toBe(true);
-    expect(aiAccessOf(access, 'r2', 'rep')).toEqual({ read: false, write: false });
-    expect(aiAccessOf({ all: {} }, '__proto__', 'rep').read).toBe(true);
+  it('своя настройка роли важнее общей', () => {
+    const access: AiAccess = { all: { rep: { r: false } }, r1: {} };
+    expect(aiReadOpen(access, 'r1', 'rep')).toBe(true);
+    expect(aiReadOpen(access, 'r2', 'rep')).toBe(false);
+    expect(aiReadOpen({ all: {} }, '__proto__', 'rep')).toBe(true);
   });
 
-  it('первая правка роли начинается с копии общей; «Читать» выключили — изменений нет, выбор помнится', () => {
-    const all: AiAccess = { all: { rep: { r: true, w: false } } };
-    const next = withAiAccess(all, 'r1', 'fin', 'r', false);
-    expect(next).toEqual({
-      all: { rep: { r: true, w: false } },
-      r1: { rep: { r: true, w: false }, fin: { r: false, w: true } },
+  it('первая правка роли начинается с копии общей', () => {
+    const all: AiAccess = { all: { rep: { r: false } } };
+    expect(withAiAccess(all, 'r1', 'fin', false)).toEqual({
+      all: { rep: { r: false } },
+      r1: { rep: { r: false }, fin: { r: false } },
     });
-    const off = withAiAccess({}, 'all', 'tasks', 'r', false);
-    expect(aiAccessOf(off, 'r1', 'tasks')).toEqual({ read: false, write: false });
-    expect(aiAccessOf(withAiAccess(off, 'all', 'tasks', 'r', true), 'r1', 'tasks').write).toBe(
-      true,
-    );
   });
 
   it('история доступов: только то, что поменялось; роль без своей настройки — как у всех', () => {
-    const all: AiAccess = { all: { rep: { r: false, w: true } } };
+    const all: AiAccess = { all: { rep: { r: false } } };
     expect(aiAccessChanges({}, all)).toEqual([
       { key: 'all', section: 'rep', what: 'r', on: false },
     ]);
-    const role = withAiAccess(all, 'r1', 'kpi', 'w', false);
+    const role = withAiAccess(all, 'r1', 'kpi', false);
     expect(aiAccessChanges(all, role)).toEqual([
-      { key: 'r1', section: 'kpi', what: 'w', on: false },
+      { key: 'r1', section: 'kpi', what: 'r', on: false },
     ]);
     expect(aiAccessChanges(role, all)).toEqual([{ key: 'r1', reset: true }]);
     expect(aiAccessChanges(all, all)).toEqual([]);
@@ -92,17 +86,85 @@ describe('Подключение ИИ: разделы доступов (прот
       why: 'feature_off',
     });
     expect(aiSectionStop(state({}), 'rep')).toEqual({ why: 'no_right', permission: 'repView' });
-    const closed: AiAccess = { all: { rep: { r: false, w: false } } };
+    const closed: AiAccess = { all: { rep: { r: false } } };
     expect(aiSectionStop(state(closed, 'repView'), 'rep')).toEqual({ why: 'closed' });
-    expect(aiSectionStop(state({}, 'cpView'), 'cps', true)).toEqual({ why: 'read_only' });
-    expect(aiSectionStop(state({}, 'repView'), 'rep', true)).toEqual({
-      why: 'no_right',
-      permission: 'changeSum',
+  });
+});
+
+describe('«Что ИИ может менять»: действия (П13, П14)', () => {
+  const state = (acts: AiActs, ...permissions: PermissionId[]) => ({
+    subject: subject(...permissions),
+    roleId: 'r1',
+    access: {} as AiAccess,
+    acts,
+    featureOn: () => true,
+  });
+
+  it('сначала закрыто всё, у владельца тоже', () => {
+    const owner = { ...state({}), subject: { ...subject(), isOwner: true } };
+    for (const act of AI_ACTIONS) expect(aiActionStop(owner, act)).toEqual({ why: 'act_closed' });
+  });
+
+  it('нужны оба условия: действие открыто роли и есть обычное право', () => {
+    const acts: AiActs = { cp_new: ['r1'], rep_done: ['r2'] };
+    expect(aiActionStop(state(acts, 'cpView', 'createCp'), 'cp_new')).toBeNull();
+    expect(aiActionStop(state(acts, 'cpView'), 'cp_new')).toEqual({
+      why: 'act_right',
+      permissions: ['createCp'],
     });
-    const readOnly: AiAccess = { all: { rep: { r: true, w: false } } };
-    expect(aiSectionStop(state(readOnly, 'repView', 'changeSum'), 'rep', true)).toEqual({
-      why: 'write_closed',
+    expect(aiActionStop(state(acts, 'repView', 'changeStatus'), 'rep_done')).toEqual({
+      why: 'act_closed',
     });
+  });
+
+  it('ответственного меняет любое из двух прав', () => {
+    const acts: AiActs = { cp_resp: ['r1'] };
+    expect(aiActionStop(state(acts, 'cpView', 'repView', 'assign'), 'cp_resp')).toBeNull();
+    expect(aiActionStop(state(acts, 'cpView', 'createCp'), 'cp_resp')).toBeNull();
+    expect(aiActionStop(state(acts, 'cpView', 'cpPause'), 'cp_resp')).toEqual({
+      why: 'act_right',
+      permissions: ['createCp', 'assign'],
+    });
+  });
+
+  it('комментарий к видимой задаче отдельного права не требует', () => {
+    expect(aiActionStop(state({ comments: ['r1'] }), 'comments')).toBeNull();
+  });
+
+  it('раздел «Читать» закрыт — его действия тоже', () => {
+    const closed = {
+      ...state({ rep_sum: ['r1'] }, 'repView', 'changeSum'),
+      access: { all: { rep: { r: false } } },
+    };
+    expect(aiActionStop(closed, 'rep_sum')).toEqual({ why: 'closed' });
+  });
+
+  it('важные действия всегда ждут «Принять», сообщение — своими шагами', () => {
+    const of = (confirm: string) =>
+      AI_ACTIONS.filter((a) => AI_ACTION_RULES[a].confirm === confirm);
+    expect(of('accept')).toEqual([
+      'cp_new',
+      'cp_tax',
+      'cp_types',
+      'cp_pause',
+      'rep_done',
+      'rep_none',
+      'rep_due',
+      'rep_make',
+    ]);
+    expect(of('steps')).toEqual(['message']);
+  });
+
+  it('история: действие, роли было и стало; порядок ролей не считается', () => {
+    expect(
+      aiActsChanges(
+        { cp_new: ['r1'], kpi: ['r1', 'r2'], tasks: ['r1'] },
+        { cp_new: ['r1', 'r2'], kpi: ['r2', 'r1'] },
+      ),
+    ).toEqual([
+      { act: 'cp_new', from: ['r1'], to: ['r1', 'r2'] },
+      { act: 'tasks', from: ['r1'], to: [] },
+    ]);
   });
 });
 

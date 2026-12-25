@@ -17,7 +17,7 @@ import {
   type UiTextKey,
 } from '@buhuchet/domain';
 import { z } from 'zod';
-import { AiAccessSchema } from './ai';
+import { AiAccessSchema, AiActsSchema, AiDayLimitSchema } from './ai';
 import { RecordAudit, RecordVersion, Uuid } from './common';
 import { Phone } from './staff';
 
@@ -188,6 +188,8 @@ export const OrgPolicy = z.object({
   aiEnabled: z.boolean(),
   aiAccess: AiAccessSchema,
   aiFast: z.boolean(),
+  aiActs: AiActsSchema,
+  aiDayLimit: z.number().int(),
   /**
    * «Час напоминаний», ЧЧ:ММ по Бишкеку: в этот час каждый день уходят напоминания о сроках, недельная
    * сводка (в свой день) и сводка дня в общий чат (блок «Telegram-уведомления», прототип v111).
@@ -282,6 +284,9 @@ export const UpdateOrgPolicyRequest = z.object({
   aiEnabled: z.boolean().optional(),
   aiAccess: AiAccessSchema.optional(),
   aiFast: z.boolean().optional(),
+  /** «Что ИИ может менять» целиком и предел записанных строк на сотрудника в сутки. */
+  aiActs: AiActsSchema.optional(),
+  aiDayLimit: AiDayLimitSchema.optional(),
   digestTime: NoticeTime.optional(),
   /** День недельной сводки, 1–7 (понедельник … воскресенье). */
   weekDay: z.number().int().min(1).max(7).optional(),

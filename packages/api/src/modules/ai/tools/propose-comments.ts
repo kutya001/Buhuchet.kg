@@ -19,6 +19,7 @@ const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
 export const commentsKind: AiProposalKind = {
   code: 'comments',
   who: 'staff',
+  act: 'comments',
   section: 'tasks',
   bell: 'tasks',
   head: ['ai.prop.col.task', 'ai.prop.col.comment'],
@@ -44,7 +45,7 @@ export const proposeCommentsTool = defineAiTool({
   name: 'propose_task_comments',
   who: 'staff',
   section: 'tasks',
-  write: true,
+  act: 'comments',
   title: 'ai.tool.propose_task_comments',
   description:
     'Предложить комментарии к задачам. Задача — ссылкой или номером из неё (`?task=…`), а если их нет — точным названием. Сотрудник примет комментарий сам.',

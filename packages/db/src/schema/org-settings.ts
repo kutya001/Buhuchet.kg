@@ -1,7 +1,8 @@
-import type { AiAccess } from '@buhuchet/domain';
+import type { AiAccess, AiActs } from '@buhuchet/domain';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   foreignKey,
   integer,
   jsonb,
@@ -87,12 +88,15 @@ export const orgSettings = pgTable(
     dashLinks: boolean('dash_links').notNull().default(false),
     /**
      * «Подключение ИИ» (доработки 25.12.2026, П1, П6; миграция 0213): разрешено ли сотрудникам подключать свой
-     * Claude, доступы по разделам (`AiAccess`: `all` или номер роли; нет записи — открыто) и разрешён ли режим
-     * «Делать сразу». Сначала всё выключено, меняет только владелец.
+     * Claude, «Читать» по разделам (`AiAccess`: `all` или номер роли; нет записи — открыто) и разрешён ли режим
+     * «Делать сразу». «Что ИИ может менять» (П13; миграция 0214) — `AiActs`: действие → роли, пусто — «Никому»;
+     * предел записанных строк на сотрудника в сутки (П16). Сначала всё выключено, меняет только владелец.
      */
     aiEnabled: boolean('ai_enabled').notNull().default(false),
     aiAccess: jsonb('ai_access').$type<AiAccess>().notNull().default({}),
     aiFast: boolean('ai_fast').notNull().default(false),
+    aiActs: jsonb('ai_acts').$type<AiActs>().notNull().default({}),
+    aiDayLimit: integer('ai_day_limit').notNull().default(200),
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
     ...timestamps(),
@@ -104,6 +108,7 @@ export const orgSettings = pgTable(
       columns: [t.defaultRoleId, t.orgId],
       foreignColumns: [roles.id, roles.orgId],
     }).onDelete('restrict'),
+    check('org_settings_ai_day_limit_check', sql`${t.aiDayLimit} between 1 and 1000`),
     orgIsolation('org_settings_isolation', t.orgId),
   ],
 ).enableRLS();

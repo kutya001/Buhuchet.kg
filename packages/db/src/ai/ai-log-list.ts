@@ -64,7 +64,7 @@ function expressions({ t, admin }: AiLogScope) {
       ? sql<string>`case when ${l.orgId} is null then ${textLiteral(`${PLATFORM_ADMIN_NAME}, `)}::text || ${l.userName} else ${l.userName} end`
       : sql<string>`${l.userName}`,
     section: labels(SECTION, [
-      ...(['conn', 'dict', 'help'] as const).map((s) => [s, t(`ai.log.sec.${s}`)] as const),
+      ...(['conn', 'dict', 'help', 'day'] as const).map((s) => [s, t(`ai.log.sec.${s}`)] as const),
       ...AI_SECTIONS.map((s) => [s, t(`ai.sec.${s}`)] as const),
       ...AI_ADMIN_SECTIONS.map((s) => [s, t(`ai.adm.${s}`)] as const),
     ]),
@@ -202,6 +202,9 @@ export async function aiLogRecord(
       open: AiLogOpen | null;
       orgId: string | null;
       userId: string;
+      /** Предложение и записанные строки: по ним изменение отменяют (П16). */
+      proposalId: string | null;
+      lineIds: string[] | null;
     })
   | undefined
 > {
@@ -212,6 +215,8 @@ export async function aiLogRecord(
       open: l.open,
       orgId: l.orgId,
       userId: l.userId,
+      proposalId: l.proposalId,
+      lineIds: l.lineIds,
     })
     .from(l)
     .leftJoin(orgs, eq(orgs.id, l.orgId))

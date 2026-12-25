@@ -1,5 +1,6 @@
 import {
   type AiAccess,
+  type AiActs,
   auditActorName,
   FEATURES,
   PAGE_SECTIONS,
@@ -74,6 +75,8 @@ export interface OrgPolicyRecord extends OrgPolicy {
   aiEnabled: boolean;
   aiAccess: AiAccess;
   aiFast: boolean;
+  aiActs: AiActs;
+  aiDayLimit: number;
   /** Роль по умолчанию для новых сотрудников; null — не выбрана. */
   defaultRoleId: string | null;
   defaultRoleName: string | null;
@@ -196,6 +199,8 @@ export async function getOrgPolicy(tx: Tx, orgId: string): Promise<OrgPolicyReco
     aiEnabled: s.aiEnabled,
     aiAccess: s.aiAccess,
     aiFast: s.aiFast,
+    aiActs: s.aiActs,
+    aiDayLimit: s.aiDayLimit,
     // В базе — time «09:00:00», в интерфейсе — «09:00».
     digestTime: s.digestTime.slice(0, 5),
     weekDay: weekDayOf(r.weekDay),

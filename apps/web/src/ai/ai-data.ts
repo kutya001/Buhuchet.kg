@@ -1,4 +1,4 @@
-import { AiConnections, AiMine } from '@buhuchet/shared';
+import { AiActRoles, AiConnections, AiMine } from '@buhuchet/shared';
 import { queryOptions } from '@tanstack/react-query';
 import { api, apiFailure } from '../api-client';
 
@@ -14,6 +14,12 @@ export const aiConnectionsQuery = queryOptions({
   queryKey: ['ai', 'connections'],
   queryFn: async () =>
     json(await api.api.ai.connections.$get({ query: {} }), (v) => AiConnections.parse(v)),
+});
+
+/** Роли окна «Кому открыть действие» — только владельцу. */
+export const aiActRolesQuery = queryOptions({
+  queryKey: ['ai', 'act-roles'],
+  queryFn: async () => json(await api.api.ai['act-roles'].$get(), (v) => AiActRoles.parse(v).items),
 });
 
 /** «Мой ИИ»: подключения, режим, ждущие предложения и что доступно моему ИИ. */

@@ -25,6 +25,7 @@ const OTHER_CATEGORY = 'Другое';
 export const tasksKind: AiProposalKind = {
   code: 'tasks',
   who: 'staff',
+  act: 'tasks',
   section: 'tasks',
   bell: 'tasks',
   head: ['ai.prop.col.task', 'ai.col.cp', 'ai.prop.col.executor', 'ai.col.due'],
@@ -59,7 +60,7 @@ export const proposeTasksTool = defineAiTool({
   name: 'propose_tasks',
   who: 'staff',
   section: 'tasks',
-  write: true,
+  act: 'tasks',
   title: 'ai.tool.propose_tasks',
   description:
     'Предложить новые задачи: себе или другому сотруднику, общие или по контрагенту. Сотрудник примет их сам. Если исполнитель не назван, задача ставится самому сотруднику.',

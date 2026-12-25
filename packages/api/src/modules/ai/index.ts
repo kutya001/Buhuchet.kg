@@ -1,10 +1,12 @@
 import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
 import { aiAdminModule } from './admin';
+import { actRolesHandler, actRolesRoute } from './act-roles';
+import { newLineHandler, newLineRoute } from './cps/routes';
 import { closeHandler, closeRoute, connectionsHandler, connectionsRoute } from './connections';
 import { answerHandler, answerRoute, consentHandler, consentRoute } from './consent';
 import type { AppFetch } from './dispatch';
-import { aiLogHandlers, aiLogRoutes } from './log-routes';
+import { aiLogHandlers, aiLogRoutes, undoHandler, undoRoute } from './log-routes';
 import { mcpHandler } from './mcp';
 import { mineHandler, mineRoute, modeHandler, modeRoute } from './mine';
 import * as proposal from './proposal-routes';
@@ -29,14 +31,17 @@ export function aiModule(deps: ApiDeps, fetchApp: AppFetch) {
     .openapi(aiLogRoutes.values, log.values)
     .openapi(aiLogRoutes.export, log.export)
     .openapi(aiLogRoutes.record, log.record)
+    .openapi(undoRoute, undoHandler(deps))
     .openapi(consentRoute, consentHandler(deps))
     .openapi(answerRoute, answerHandler(deps))
     .openapi(connectionsRoute, connectionsHandler(deps))
     .openapi(closeRoute, closeHandler(deps))
     .openapi(mineRoute, mineHandler(deps))
     .openapi(modeRoute, modeHandler(deps))
+    .openapi(actRolesRoute, actRolesHandler(deps))
     .openapi(proposal.proposalRoute, proposal.proposalHandler(deps))
     .openapi(proposal.acceptRoute, proposal.acceptHandler(deps))
+    .openapi(newLineRoute, newLineHandler(deps))
     .openapi(proposal.rejectRoute, proposal.rejectHandler(deps))
     .openapi(proposal.textRoute, proposal.textHandler(deps))
     .openapi(proposal.sendRoute, proposal.sendHandler(deps))

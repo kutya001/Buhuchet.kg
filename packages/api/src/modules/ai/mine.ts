@@ -1,8 +1,8 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   aiFastOf,
-  aiPermissionName,
   aiPlatformSettings,
+  aiWrittenSince,
   getOrgPolicy,
   listAiConnections,
   lockEmployee,
@@ -13,12 +13,16 @@ import {
   withOrgContext,
 } from '@buhuchet/db';
 import {
+  AI_ACTION_RULES,
+  AI_ACTIONS,
+  AI_DAY_LIMIT,
   AI_SECTIONS,
-  aiCanWriteSection,
+  aiActionStop,
   aiSectionStop,
   aiStop,
   bishkekDate,
-  type AiSectionStop,
+  type AiAction,
+  type AiActionStop,
   type PermissionId,
 } from '@buhuchet/domain';
 import { AiMine, AiMineMode } from '@buhuchet/shared';
@@ -29,7 +33,8 @@ import { orgContextOf, requireEmployee } from '../../middleware/access';
 import { error } from '../org/profile';
 import { connectionOf } from './connections';
 import { mcpResource } from './oauth';
-import { textsOf } from './run-tool';
+import { aiDayStart } from './proposals';
+import { permissionNames, textsOf } from './run-tool';
 import { AI_STOP_KEYS, sectionStopText } from './tool';
 
 /*
@@ -66,6 +71,7 @@ export const mineHandler =
         mode: await aiFastOf(tx, subject.employeeId),
         waiting: await waitingAiProposals(tx, deps.clock.now()),
         connections: await listAiConnections(tx, { userId }),
+        written: await aiWrittenSince(tx, aiDayStart(bishkekDate(deps.clock.now()))),
       })),
     ]);
     const { policy, mode } = own;
@@ -80,25 +86,26 @@ export const mineHandler =
       subject,
       roleId,
       access: policy?.aiAccess ?? {},
+      acts: policy?.aiActs ?? {},
       featureOn: (f: keyof NonNullable<typeof policy>['features']) => policy?.features[f] ?? false,
     };
     const found = AI_SECTIONS.map((id) => ({
       id,
-      canWrite: aiCanWriteSection(id),
-      read: aiSectionStop(state, id),
-      write: aiSectionStop(state, id, true),
+      stop: aiSectionStop(state, id),
+    }));
+    const acts = AI_ACTIONS.map((id) => ({
+      id,
+      section: AI_ACTION_RULES[id].section,
+      stop: aiActionStop(state, id),
     }));
     const needed = new Set<PermissionId>();
-    for (const s of found)
-      for (const stop of [s.read, s.write])
-        if (stop?.why === 'no_right') needed.add(stop.permission);
-    const names = new Map(
-      await Promise.all(
-        [...needed].map(async (p) => [p as string, await aiPermissionName(deps.db, p)] as const),
-      ),
-    );
-    const text = (stop: AiSectionStop | null, id: string) =>
-      stop && sectionStopText(stop, id, t, (p) => names.get(p) ?? p);
+    for (const { stop } of [...found, ...acts]) {
+      if (stop?.why === 'no_right') needed.add(stop.permission);
+      if (stop?.why === 'act_right') stop.permissions.forEach((p) => needed.add(p));
+    }
+    const names = await permissionNames(deps.db, needed);
+    const text = (stop: AiActionStop | null, section: string, act?: AiAction) =>
+      stop && sectionStopText(stop, section, t, names, act);
     return c.json(
       {
         url: mcpResource(deps),
@@ -107,10 +114,14 @@ export const mineHandler =
         fastAllowed: policy?.aiFast ?? false,
         sections: found.map((s) => ({
           id: s.id,
-          canWrite: s.canWrite,
-          read: text(s.read, s.id),
-          write: text(s.write, s.id),
+          read: text(s.stop, s.id),
         })),
+        acts: acts.map((a) => ({
+          id: a.id,
+          why: text(a.stop, a.section, a.id),
+          closed: a.stop?.why === 'act_closed',
+        })),
+        today: { written: own.written, max: policy?.aiDayLimit ?? AI_DAY_LIMIT },
         waiting: own.waiting.map((p) => ({
           id: p.id,
           kind: p.kind,

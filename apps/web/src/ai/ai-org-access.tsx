@@ -1,21 +1,15 @@
 'use client';
 
-import {
-  AI_ACCESS_ALL,
-  AI_SECTIONS,
-  aiAccessOf,
-  aiCanWriteSection,
-  withAiAccess,
-  type UiTextKey,
-} from '@buhuchet/domain';
+import { AI_ACCESS_ALL, AI_SECTIONS, aiReadOpen, withAiAccess } from '@buhuchet/domain';
 import type { OrgPolicy, UpdateOrgPolicyRequest } from '@buhuchet/shared';
 import { CheckRow, Hint, inputClass, linkButtonClass, SWITCH_CLASS } from '@buhuchet/ui';
 import { useId } from 'react';
 import { useT } from '../l10n/provider';
+import { AiActs } from './ai-acts';
 import { AI_CELL, AI_ROW, AiTable } from './ai-table';
 
 export type AiPolicySave = (
-  patch: Pick<UpdateOrgPolicyRequest, 'aiAccess' | 'aiFast'>,
+  patch: Pick<UpdateOrgPolicyRequest, 'aiAccess' | 'aiFast' | 'aiActs' | 'aiDayLimit'>,
   done: string,
 ) => Promise<void>;
 
@@ -27,9 +21,8 @@ export interface AiRolePick {
 }
 
 /**
- * «Что доступно ИИ» (доработки 25.12.2026, П1; прототип v221 `aiAccHtml`): какие разделы ИИ сотрудников
- * может читать и где предлагать изменения — для всех ролей или своя настройка роли, — и разрешён ли режим
- * «Делать сразу». Каждое нажатие сохраняется сразу.
+ * «Что ИИ может читать» (доработки 25.12.2026, П1, П13; прототип v221 `aiAccHtml`): разделы — для всех ролей
+ * или своя настройка роли; ниже — «Что ИИ может менять» и разрешён ли режим «Делать сразу». Каждое нажатие сохраняется сразу.
  */
 export function AiOrgAccess({
   policy,
@@ -94,58 +87,38 @@ export function AiOrgAccess({
         </div>
       ) : null}
       <div data-ai-acc="">
-        <AiTable label={t('ai.acc.table')} heads={[t('ai.acc.sec'), t('ai.acc.r'), t('ai.acc.w')]}>
+        <AiTable label={t('ai.acc.table')} heads={[t('ai.acc.sec'), t('ai.acc.r')]}>
           {AI_SECTIONS.map((section) => {
-            const open = aiAccessOf(access, key, section);
-            const canWrite = aiCanWriteSection(section);
             const name = t(`ai.sec.${section}`);
-            const about = t(`ai.sec.${section}.x`);
             return (
               <div role="row" key={section} data-ai-section={section} className={AI_ROW}>
-                <span role="cell" className="flex min-w-0 flex-col gap-px max-md:col-span-2">
+                <span role="cell" className="flex min-w-0 flex-col gap-px">
                   <b className="text-[13.5px]">{name}</b>
-                  <Hint>
-                    {canWrite
-                      ? t('ai.acc.offers', {
-                          что: about,
-                          предлагает: t(`ai.sec.${section}.w` as UiTextKey),
-                        })
-                      : about}
-                  </Hint>
+                  <Hint>{t(`ai.sec.${section}.x`)}</Hint>
                 </span>
-                {(['r', 'w'] as const).map((what) => {
-                  const none = what === 'w' && !canWrite;
-                  return (
-                    <label role="cell" key={what} className={AI_CELL}>
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        className={SWITCH_CLASS}
-                        aria-label={t(`ai.acc.aria_${what}`, { раздел: name })}
-                        title={none ? t('ai.acc.none') : undefined}
-                        checked={what === 'r' ? open.read : open.write}
-                        disabled={busy || none || (what === 'w' && !open.read)}
-                        onChange={(e) =>
-                          void save(
-                            {
-                              aiAccess: withAiAccess(access, key, section, what, e.target.checked),
-                            },
-                            t('ai.acc.saved'),
-                          )
-                        }
-                      />
-                      <span className="text-[12.5px] text-muted md:hidden">
-                        {t(none ? 'ai.acc.none' : `ai.acc.${what}`)}
-                      </span>
-                    </label>
-                  );
-                })}
+                <label role="cell" className={AI_CELL}>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    className={SWITCH_CLASS}
+                    aria-label={t('ai.acc.aria_r', { раздел: name })}
+                    checked={aiReadOpen(access, key, section)}
+                    disabled={busy}
+                    onChange={(e) =>
+                      void save(
+                        { aiAccess: withAiAccess(access, key, section, e.target.checked) },
+                        t('ai.acc.saved'),
+                      )
+                    }
+                  />
+                </label>
               </div>
             );
           })}
         </AiTable>
       </div>
       <Hint>{t('ai.acc.hint')}</Hint>
+      <AiActs policy={policy} busy={busy} save={save} />
       <CheckRow
         data-ai-org-fast=""
         checked={policy.aiFast}

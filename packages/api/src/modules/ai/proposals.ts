@@ -1,5 +1,6 @@
 import {
   aiPlatformSettings,
+  aiWrittenSince,
   createAiProposal,
   employeeCanSignIn,
   getAiProposal,
@@ -17,15 +18,19 @@ import {
   type AiProposalLineInput,
   type AiProposalLineRow,
   type AiProposalRecord,
+  type AiUndoData,
   type EmployeeAccess,
   type Tx,
   loadEmployeeAccess,
 } from '@buhuchet/db';
 import {
+  AI_ACTION_RULES,
+  AI_DAY_LIMIT,
   bishkekDate,
   formatDateRu,
   RecordChangedError,
   RecordNotFoundError,
+  type AiAction,
   type AiLineState,
   type BellKind,
 } from '@buhuchet/domain';
@@ -61,13 +66,57 @@ export interface AiLineCheck {
   why: string | null;
   /** Запись изменили после предложения. */
   changed?: boolean;
+  /** Строку сначала дополняют в обычной форме (П15): «Принять» её не берёт, она ждёт `takeLineByForm`. */
+  need?: AiLineNeed;
 }
+
+/** Кнопка строки, которую сохраняют формой: «Дополнить», «Открыть отчёт», и чего не хватает. */
+export interface AiLineNeed {
+  button: string;
+  text: string;
+  /** Чем заполнить форму: поля своего вида. */
+  form?: Record<string, unknown>;
+}
+
+export interface AiApplied {
+  resultId: string | null;
+  /** Что было перед записью и что записано: без этого изменение не отменить (П16). */
+  undo?: AiUndoData;
+  queued?: readonly string[];
+}
+
+/** Как вернуть изменение: проверки (кто, право, «Откат статусов», причина, отметка, журнал) делает `undo.ts`. */
+export interface AiKindUndo {
+  /** Что в записи сейчас — теми же полями, что `undo.to`; `null` — записи нет или она не видна. */
+  now(
+    ctx: AiKindContext,
+    lines: readonly AiUndoLine[],
+  ): Promise<(Record<string, unknown> | null)[]>;
+  /** Вернуть `undo.from` функцией экрана; `reason` есть у отката статуса. Отказ — исключением, как в `apply`. */
+  revert(
+    ctx: AiKindContext,
+    line: AiUndoLine,
+    reason: string,
+  ): Promise<{ queued?: readonly string[] } | void>;
+  /** «Сейчас» и «Вернётся» в окне; без неё — «Станет» и «Было» из таблицы. */
+  cells?(line: AiUndoLine, t: Tr): [now: string, back: string];
+  /** Что ещё сказать в окне: ключ словаря («Приложенные файлы останутся»). */
+  note?: string;
+}
+
+/** Записанная строка, которую отменяют. */
+export type AiUndoLine = Pick<
+  AiProposalLineRow,
+  'id' | 'entity' | 'entityId' | 'before' | 'after' | 'cells' | 'resultId'
+> & { undo: AiUndoData };
 
 export interface AiProposalKind {
   /** Код в `ai_proposals.kind`. */
   code: string;
   /** Кому: сотруднику или администратору платформы. */
   who: AiTool['who'];
+  /** Действие сотрудника (П13): право, доступ роли и ждёт ли «Принять» всегда — `AI_ACTION_RULES`. */
+  act?: AiAction;
   /** Раздел доступов — тот же, что у инструмента. */
   section: AiTool['section'];
   /** Кнопка-фильтр колокольчика. */
@@ -76,17 +125,22 @@ export interface AiProposalKind {
   head: readonly string[];
   /** Третий и четвёртый столбцы — «Было» и «Станет». */
   diff?: boolean;
-  /** Ждёт «Принять» и в режиме «Делать сразу» (сообщение клиенту, правка справочника). */
+  /** У администратора: ждёт «Принять» и в режиме «Делать сразу» (правка справочника). */
   always?: boolean;
   /** Решают не «Принять», а своими шагами: сообщение клиенту. */
   steps?: boolean;
   /** Можно ли записать каждую из строк сейчас: область, статус, версия записи. */
   check(ctx: AiKindContext, lines: readonly AiProposalLineRow[]): Promise<AiLineCheck[]>;
   /** Записать одну строку; отказ — исключением, как у методов API. */
-  apply(
-    ctx: AiKindContext,
-    line: AiProposalLineRow,
-  ): Promise<{ resultId: string | null; queued?: readonly string[] }>;
+  apply(ctx: AiKindContext, line: AiProposalLineRow): Promise<AiApplied>;
+  /** Подсказки под таблицей: что будет после «Принять» (например, какие отчёты станут обязательны). */
+  hints?(ctx: AiKindContext, lines: readonly AiProposalLineRow[]): Promise<string[]>;
+  /** «Отменить изменение» (П16); нет — созданное убирают обычными действиями на его экране. */
+  undo?: AiKindUndo;
+  /** Ячейки для окна, если в ответ Claude и в журнал уходят скрытые: прежние телефон и почта (П15). */
+  windowCells?(line: AiProposalLineRow): string[];
+  /** Своими словами в ответе Claude: у нового контрагента открывается форма, а не «Было / Станет» (П15). */
+  made?(draft: ProposalDraft, t: Tr): { text: string; link: string };
   /** Что открывает записанная строка. */
   open?(line: AiProposalLineRow): AiLogOpen | null;
 }
@@ -143,6 +197,8 @@ export async function sessionCaller(
       subClosed: orgId ? await orgAccessClosed(tx, bishkekDate(deps.clock.now())) : false,
       orgOn: policy?.aiEnabled ?? false,
       orgAccess: policy?.aiAccess ?? {},
+      orgActs: policy?.aiActs ?? {},
+      dayLimit: policy?.aiDayLimit ?? AI_DAY_LIMIT,
       fast: false,
       features: features as AiCaller['features'],
       platformOn: platform.enabled,
@@ -169,11 +225,33 @@ const kindGate = (kind: AiProposalKind) => ({
   who: kind.who,
   section: kind.section,
   write: true,
+  act: kind.act,
 });
 
+/** Ждёт «Принять» и в режиме «Делать сразу»: важные действия (П14) и сообщение клиенту. */
+export const alwaysAsks = (kind: Pick<AiProposalKind, 'act' | 'always'>): boolean =>
+  kind.act ? AI_ACTION_RULES[kind.act].confirm !== 'mode' : (kind.always ?? false);
+
+/** Начало суток по Бишкеку — для предела строк в день (П16). */
+export const aiDayStart = (today: string): Date => new Date(`${today}T00:00:00+06:00`);
+
+/** Сколько строк сотрудник ещё может записать через ИИ сегодня по Бишкеку; у администратора предела нет. */
+async function dayRoom(
+  { tx, caller, today }: AiKindContext,
+  options?: { lock?: boolean },
+): Promise<number> {
+  if (!caller.orgId) return Infinity;
+  return Math.max(0, caller.dayLimit - (await aiWrittenSince(tx, aiDayStart(today), options)));
+}
+
 /** Почему предложение этого вида сейчас не принять целиком: выключатели, право, раздел доступов. */
-export const proposalStop = (deps: ApiDeps, caller: AiCaller, kind: AiProposalKind, t: Tr) =>
-  refusalOf(deps, caller, kindGate(kind), t);
+export const proposalStop = (
+  deps: ApiDeps,
+  caller: AiCaller,
+  kind: AiProposalKind,
+  t: Tr,
+  tx?: Tx,
+) => refusalOf(deps, caller, kindGate(kind), t, tx);
 
 /** Строка журнала о решении — той же транзакцией, что и сами записи. */
 export function logDecision(
@@ -181,7 +259,10 @@ export function logDecision(
   caller: AiCaller,
   p: Pick<AiProposalRecord, 'connectionId' | 'aiName'>,
   kind: Pick<AiProposalKind, 'section'>,
-  entry: Pick<AiLogEntry, 'title' | 'args' | 'result' | 'rows' | 'answer' | 'open'>,
+  entry: Pick<
+    AiLogEntry,
+    'title' | 'args' | 'result' | 'rows' | 'answer' | 'open' | 'proposalId' | 'lineIds'
+  >,
 ): Promise<void> {
   return writeAiLog(tx, {
     userName: callerName(caller),
@@ -193,7 +274,7 @@ export function logDecision(
 }
 
 /** Отказ методов API внутри строки — причиной строки; неожиданная ошибка уходит дальше и отменяет всё. */
-async function lineRefusal(
+export async function lineRefusal(
   err: unknown,
   t: Tr,
 ): Promise<{ state: 'changed' | 'failed'; why: string }> {
@@ -222,11 +303,14 @@ interface Applied {
   /** Не записанные из отмеченных — с причиной. */
   left: { line: AiProposalLineRow; why: string }[];
   queued: string[];
+  /** Предел в сутки исчерпан: эти строки ждут следующего дня. */
+  held: number;
 }
 
 /**
  * Записать отмеченные строки: каждая — в своей точке сохранения, отказ одной не мешает другим. Записи берутся
- * по порядку номеров, как в массовых действиях, — две одновременные записи не ждут друг друга по кругу.
+ * по порядку номеров, как в массовых действиях, — две одновременные записи не ждут друг друга по кругу. Сверх
+ * предела в сутки (П16) отмеченные строки остаются ждать, и предложение вместе с ними.
  */
 async function applyLines(
   ctx: AiKindContext,
@@ -235,20 +319,32 @@ async function applyLines(
   ids: ReadonlySet<string>,
 ): Promise<Applied> {
   const now = ctx.deps.clock.now();
-  const checks = await kind.check(ctx, p.lines);
-  const out: Applied = { done: [], left: [], queued: [] };
-  const marks: { line: AiProposalLineRow; state: AiLineState; note?: string; result?: string }[] =
-    [];
-  const order = p.lines
-    .map((line, i) => ({ line, check: checks[i]! }))
-    .sort((a, b) => (a.line.entityId ?? '').localeCompare(b.line.entityId ?? ''));
+  const waiting = p.lines.filter((l) => l.state === 'wait');
+  const checks = await kind.check(ctx, waiting);
+  const out: Applied = { done: [], left: [], queued: [], held: 0 };
+  const marks: {
+    line: AiProposalLineRow;
+    state: AiLineState;
+    note?: string;
+    result?: string;
+    undo?: AiUndoData;
+  }[] = [];
+  const rows = waiting.map((line, i) => ({ line, check: checks[i]! }));
+  const wanted = rows.filter((r) => ids.has(r.line.id) && !r.check.why && !r.check.need);
+  const room = wanted.length ? await dayRoom(ctx, { lock: true }) : 0;
+  const held = new Set(wanted.slice(room).map((r) => r.line));
+  const byForm = rows.some((r) => r.check.need && !r.check.why);
+  out.held = held.size;
+  const order = rows.sort((a, b) => (a.line.entityId ?? '').localeCompare(b.line.entityId ?? ''));
   for (const { line, check } of order) {
+    if (held.has(line)) continue;
     const picked = ids.has(line.id);
     if (check.why) {
       if (picked) out.left.push({ line, why: check.why });
       marks.push({ line, state: check.changed ? 'changed' : 'failed', note: check.why });
       continue;
     }
+    if (check.need) continue;
     if (!picked) {
       marks.push({ line, state: 'rejected' });
       continue;
@@ -261,6 +357,7 @@ async function applyLines(
         line,
         state: 'accepted',
         ...(saved.resultId ? { result: saved.resultId } : {}),
+        ...(saved.undo ? { undo: saved.undo } : {}),
       });
     } catch (err) {
       const refused = await lineRefusal(err, ctx.t);
@@ -276,9 +373,12 @@ async function applyLines(
       now,
       note: m.note ?? null,
       resultId: m.result ?? null,
+      undo: m.undo ?? null,
     });
   }
-  await setAiProposal(ctx.tx, p.id, 'done', now);
+  await (held.size || byForm
+    ? setAiProposal(ctx.tx, p.id, 'wait', now, { direct: false })
+    : setAiProposal(ctx.tx, p.id, 'done', now));
   const ord = new Map(p.lines.map((l, i) => [l.id, i]));
   out.done.sort((a, b) => ord.get(a.id)! - ord.get(b.id)!);
   return out;
@@ -299,7 +399,7 @@ const appliedAnswer = (
 const appliedOpen = (kind: AiProposalKind, p: AiProposalRecord, done: Applied['done']): AiLogOpen =>
   (done.length === 1 ? kind.open?.(done[0]!) : null) ?? { k: 'prop', id: p.id };
 
-const contextOf = (deps: ApiDeps, tx: Tx, caller: AiCaller, t: Tr): AiKindContext => ({
+export const contextOf = (deps: ApiDeps, tx: Tx, caller: AiCaller, t: Tr): AiKindContext => ({
   deps,
   tx,
   caller,
@@ -319,6 +419,10 @@ export async function requireProposal(
   if (!kind) return apiFail(404, 'ai_proposal_not_found', 'Предложение не найдено');
   return { p, kind };
 }
+
+/** «Предел на сегодня — 200 строк; ждут завтра: 12» — в окне и в ответе Claude. */
+const limitWhy = (caller: AiCaller, held: number, t: Tr) =>
+  t('ai.prop.limit_wait', { n: caller.dayLimit, ждут: held });
 
 /** «Принять»: отмеченные строки. Второе нажатие ждёт первое и ничего не меняет. */
 export async function acceptProposal(
@@ -343,7 +447,10 @@ export async function acceptProposal(
       }
       const applied = await applyLines(contextOf(deps, tx, caller, t), kind, p, new Set(lineIds));
       if (!applied.done.length) {
-        return { result: { written: 0, why: applied.left[0]?.why ?? null }, queued: [] };
+        const why = applied.held
+          ? limitWhy(caller, applied.held, t)
+          : (applied.left[0]?.why ?? null);
+        return { result: { written: 0, why }, queued: [] };
       }
       await logDecision(tx, caller, p, kind, {
         title: t('ai.prop.log.title', { что: p.title }),
@@ -352,13 +459,74 @@ export async function acceptProposal(
         rows: applied.done.length,
         answer: appliedAnswer(kind, p, applied.done, t),
         open: appliedOpen(kind, p, applied.done),
+        proposalId: p.id,
+        lineIds: applied.done.map((l) => l.id),
       });
-      return { result: { written: applied.done.length, why: null }, queued: applied.queued };
+      const why = applied.held ? limitWhy(caller, applied.held, t) : null;
+      return { result: { written: applied.done.length, why }, queued: applied.queued };
     },
     { via: true },
   );
   if (caller.orgId) await flushEvents(deps, caller.orgId, queued);
   return result;
+}
+
+/**
+ * Строку сохраняют обычной формой: новый контрагент, «Сдан» с обязательным файлом (П15). Вызывать внутри
+ * транзакции метода API до записи: предложение блокируется, проверяются те же выключатели, право, доступ роли и
+ * предел суток, записи этой транзакции получают «через ИИ». После записи — `done` с номером записи: строка
+ * закрыта как принятая, решение — в журнале; ждущих строк не осталось — закрыто и предложение.
+ */
+export async function takeLineByForm(
+  deps: ApiDeps,
+  tx: Tx,
+  caller: AiCaller,
+  kindOf: (code: string) => AiProposalKind | undefined,
+  at: { proposalId: string; lineId: string; act: AiAction },
+): Promise<{
+  line: AiProposalLineRow;
+  done(saved: Pick<AiApplied, 'resultId' | 'undo'>): Promise<void>;
+}> {
+  const t = await textsOf(deps);
+  const { p, kind } = await requireProposal(tx, at.proposalId, kindOf, { lock: true });
+  const line = p.lines.find((l) => l.id === at.lineId);
+  if (!line || kind.act !== at.act) {
+    return apiFail(404, 'ai_proposal_not_found', 'Предложение не найдено');
+  }
+  const stop = await proposalStop(deps, caller, kind, t, tx);
+  if (stop) return apiFail(403, 'ai_proposal_stop', stop);
+  const now = deps.clock.now();
+  if (line.state !== 'wait' || aiProposalOver(p, now)) {
+    return apiFail(409, 'ai_proposal_over', t('ai.prop.over'));
+  }
+  if (!(await dayRoom(contextOf(deps, tx, caller, t), { lock: true }))) {
+    return apiFail(409, 'ai_day_limit', limitWhy(caller, 1, t));
+  }
+  await markVia(tx, 'ai');
+  return {
+    line,
+    async done({ resultId, undo }) {
+      await setAiLine(tx, line, {
+        state: 'accepted',
+        now,
+        resultId,
+        undo: undo ?? null,
+      });
+      const rest = p.lines.some((l) => l.id !== line.id && l.state === 'wait');
+      if (!rest) await setAiProposal(tx, p.id, 'done', now);
+      const accepted = { ...line, resultId };
+      await logDecision(tx, caller, p, kind, {
+        title: t('ai.prop.log.title', { что: p.title }),
+        args: t('ai.prop.log.form'),
+        result: 'accepted',
+        lineIds: [line.id],
+        rows: 1,
+        answer: appliedAnswer(kind, p, [accepted], t),
+        open: appliedOpen(kind, p, [accepted]),
+        proposalId: p.id,
+      });
+    },
+  };
 }
 
 /** «Отклонить»: ничего не записано; уже решённое не меняется. */
@@ -374,13 +542,20 @@ export async function rejectProposal(
     const now = deps.clock.now();
     // Часть клиентов уже получила сообщение — отклонять поздно.
     if (aiProposalOver(p, now) || p.lines.some((l) => l.state === 'sent')) return;
-    for (const line of p.lines) await setAiLine(tx, line, { state: 'rejected', now });
-    await setAiProposal(tx, p.id, 'rejected', now);
+    const rest = p.lines.filter((l) => l.state === 'wait' || l.state === 'text');
+    for (const line of rest) await setAiLine(tx, line, { state: 'rejected', now });
+    // Часть уже записана, а остальное ждало из-за предела в сутки: записанное остаётся.
+    const some = rest.length < p.lines.length && p.lines.some((l) => l.state === 'accepted');
+    await setAiProposal(tx, p.id, some ? 'done' : 'rejected', now);
     await logDecision(tx, caller, p, kind, {
       title: t('ai.prop.log.title', { что: p.title }),
-      args: t('ai.prop.log.reject'),
+      args: t(some ? 'ai.prop.log.reject_rest' : 'ai.prop.log.reject'),
       result: 'rejected',
-      answer: { t: t('ai.prop.log.nothing') },
+      answer: {
+        t: some
+          ? t('ai.prop.log.before', { n: p.lines.filter((l) => l.state === 'accepted').length })
+          : t('ai.prop.log.nothing'),
+      },
       open: { k: 'prop', id: p.id },
     });
   });
@@ -398,7 +573,7 @@ export interface ProposalDraft {
 
 /**
  * Положить предложение или, в режиме «Делать сразу», записать его теми же проверками, что «Принять».
- * Зовут инструменты с `write: true`: выключатели и раздел доступов уже проверил `run-tool.ts`.
+ * Зовут инструменты, которые меняют (`act`): выключатели, право и доступ роли уже проверил `run-tool.ts`.
  */
 export async function propose(
   ctx: Pick<AiToolContext, 'deps' | 'caller' | 't' | 'link'>,
@@ -414,7 +589,7 @@ export async function propose(
     return { answer: { t: t('ai.prop.nothing'), ...(note ? { x: note } : {}) }, rows: 0 };
   }
   const now = deps.clock.now();
-  const fast = caller.fast && !kind.always;
+  const fast = caller.fast && !alwaysAsks(kind);
   const make = (tx: Tx) =>
     createAiProposal(tx, {
       kind: kind.code,
@@ -427,39 +602,48 @@ export async function propose(
     });
   const link = (id: string, key: string) => [{ label: t(key), url: ctx.link(`/app?ai=${id}`) }];
 
+  const ring = (tx: Tx, id: string) =>
+    putBell(
+      tx,
+      [
+        {
+          userId: caller.userId,
+          kind: kind.bell,
+          event: 'ai_prop',
+          target: { kind: 'ai_prop', id },
+          text: t('ai.prop.bell', { что: draft.title }),
+          eventKey: `ai_prop:${id}`,
+        },
+      ],
+      now,
+    );
+
   if (!fast) {
     const id = await inCallerContext(deps, caller, async (tx) => {
       const made = await make(tx);
-      await putBell(
-        tx,
-        [
-          {
-            userId: caller.userId,
-            kind: kind.bell,
-            event: 'ai_prop',
-            target: { kind: 'ai_prop', id: made },
-            text: t('ai.prop.bell', { что: draft.title }),
-            eventKey: `ai_prop:${made}`,
-          },
-        ],
-        now,
-      );
+      await ring(tx, made);
       return made;
     });
     const n = draft.lines.length;
+    const own = kind.made?.(draft, t);
+    // Включён режим «Делать сразу», а действие важное: сотрудник должен знать, почему оно всё равно ждёт.
+    const must = caller.fast && kind.act && !kind.steps ? t('ai.prop.made_must') : '';
+    const extra = [note, must].filter(Boolean).join('\n');
     return {
       answer: {
-        t: kind.steps
-          ? n > 1
-            ? t('ai.prop.made_msgs', { n })
-            : t('ai.prop.made_msg', { кто: draft.title })
-          : t('ai.prop.made', { что: draft.title, n }),
+        t:
+          own?.text ??
+          (kind.steps
+            ? n > 1
+              ? t('ai.prop.made_msgs', { n })
+              : t('ai.prop.made_msg', { кто: draft.title })
+            : t('ai.prop.made', { что: draft.title, n })),
         head: kind.head.map((h) => t(h)),
         rows: draft.lines.map((l) => [...l.cells]),
-        ...(note ? { x: note } : {}),
+        ...(extra ? { x: extra } : {}),
       },
       rows: n,
-      links: link(id, kind.steps ? 'ai.prop.link_msg' : 'ai.prop.link'),
+      links: link(id, own?.link ?? (kind.steps ? 'ai.prop.link_msg' : 'ai.prop.link')),
       open: { k: 'prop', id },
       result: 'proposal',
     };
@@ -477,7 +661,11 @@ export async function propose(
         record,
         new Set(record.lines.map((l) => l.id)),
       );
-      if (!res.done.length) {
+      if (res.held) {
+        // Предел в сутки: не записанное ждёт человека, как обычное предложение.
+        if (!res.done.length) await setAiProposal(tx, made, 'wait', now, { direct: false });
+        await ring(tx, made);
+      } else if (!res.done.length) {
         for (const x of res.left)
           await setAiLine(tx, x.line, { state: 'failed', now, note: x.why });
         await setAiProposal(tx, made, 'rejected', now);
@@ -487,9 +675,23 @@ export async function propose(
     { via: true },
   );
   if (caller.orgId) await flushEvents(deps, caller.orgId, applied.queued);
+  if (applied.held && !applied.done.length) {
+    const why = limitWhy(caller, applied.held, t);
+    return {
+      answer: { t: why, ...(note ? { x: note } : {}) },
+      rows: 0,
+      links: link(id, 'ai.prop.link'),
+      open: { k: 'prop', id },
+      result: 'proposal',
+    };
+  }
   const left = applied.left.map((x) => `${x.line.cells.slice(0, 2).join(', ')} — ${x.why}`);
   if (!applied.done.length) throw new AiRefusal(t('ai.prop.fast_none', { что: left.join('; ') }));
-  const more = [note, left.length ? t('ai.prop.fast_left', { что: left.join('; ') }) : '']
+  const more = [
+    note,
+    left.length ? t('ai.prop.fast_left', { что: left.join('; ') }) : '',
+    applied.held ? limitWhy(caller, applied.held, t) : '',
+  ]
     .filter(Boolean)
     .join('\n');
   return {
@@ -499,8 +701,10 @@ export async function propose(
       ...(more ? { x: more } : {}),
     },
     rows: applied.done.length,
-    links: link(id, 'ai.prop.link_done'),
+    links: link(id, applied.held ? 'ai.prop.link' : 'ai.prop.link_done'),
     open: appliedOpen(kind, p, applied.done),
+    proposalId: id,
+    lineIds: applied.done.map((l) => l.id),
     result: 'direct',
   };
 }
@@ -526,7 +730,14 @@ export async function proposalView(
     const { p } = await requireProposal(tx, id, kindOf);
     const ctx = contextOf(deps, tx, caller, t);
     const waits = !aiProposalOver(p, now);
-    const checks = waits && !stop ? await kind.check(ctx, p.lines) : [];
+    const open = p.lines.filter((l) => l.state === 'wait' || l.state === 'text');
+    const checks = waits && !stop ? await kind.check(ctx, open) : [];
+    const whyOf = new Map(open.map((l, i) => [l.id, checks[i]?.why ?? null]));
+    // Предел в сутки (П16): сколько строк ещё можно записать сегодня, остальные ждут завтра.
+    const left = waits && !stop && !kind.steps ? await dayRoom(ctx) : Infinity;
+    const free = checks.filter((c) => !c.why).length;
+    const needOf = new Map(open.map((l, i) => [l.id, checks[i]?.need ?? null]));
+    const hints = waits && !stop && kind.hints ? await kind.hints(ctx, open) : [];
     const messages = kind.steps && messageOf ? await messageOf(ctx, p) : null;
     // Право сняли — чей Telegram подключён у клиента, больше не показываем и в прежних предложениях.
     const messageFor = (lineId: string) => {
@@ -546,13 +757,17 @@ export async function proposalView(
       till: bishkekDate(p.expiresAt),
       decidedAt: p.decidedAt?.toISOString() ?? null,
       stop,
+      limit: free > left ? { left, max: caller.dayLimit } : null,
+      hints,
       head: kind.head.map((h) => t(h)),
       diff: kind.diff ?? false,
-      lines: p.lines.map((l, i) => ({
+      lines: p.lines.map((l) => ({
         id: l.id,
-        cells: l.cells,
+        // Телефон и почта (П15) — только у строки, которую человек сейчас может принять.
+        cells: (whyOf.get(l.id) === null && waits && !stop && kind.windowCells?.(l)) || l.cells,
         state: l.state,
-        why: waits ? (checks[i]?.why ?? null) : l.note,
+        why: whyOf.has(l.id) && waits ? whyOf.get(l.id)! : l.note,
+        need: whyOf.get(l.id) ? null : (needOf.get(l.id) ?? null),
         open: l.state === 'accepted' ? (kind.open?.(l) ?? null) : null,
         message: messageFor(l.id),
       })),

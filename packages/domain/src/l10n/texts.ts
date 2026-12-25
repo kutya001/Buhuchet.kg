@@ -19,10 +19,12 @@ import {
 import { ALERTS_TEXTS } from './alerts-texts';
 import { AI_ADM_TEXTS } from './ai-adm-texts';
 import { AI_LOG_TEXTS } from './ai-log-texts';
+import { AI_CPS_TEXTS } from './ai-cps-texts';
 import { AI_HELP_TEXTS } from './ai-help-texts';
 import { AI_PROP_TEXTS } from './ai-prop-texts';
 import { AI_MINE_TEXTS } from './ai-mine-texts';
 import { AI_READ_TEXTS } from './ai-read-texts';
+import { AI_REPORTS_TEXTS } from './ai-reports-texts';
 import { AI_TEXTS } from './ai-texts';
 import { AUTH_TEXTS } from './auth-texts';
 import { CONTRACTOR_CARD_TEXTS } from './contractor-card-texts';
@@ -174,12 +176,14 @@ export const UI_TEXTS = {
   ...FILES_TEXTS,
   ...DATAMART_TEXTS,
   ...AI_TEXTS,
+  ...AI_CPS_TEXTS,
   ...AI_HELP_TEXTS,
   ...AI_ADM_TEXTS,
   ...AI_LOG_TEXTS,
   ...AI_PROP_TEXTS,
   ...AI_MINE_TEXTS,
   ...AI_READ_TEXTS,
+  ...AI_REPORTS_TEXTS,
   ...KB_TEXTS,
   ...KB_VIDEO_TEXTS,
   ...NEWS_TEXTS,

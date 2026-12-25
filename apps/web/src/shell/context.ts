@@ -34,6 +34,8 @@ export interface ShellState {
   editor: RoleSaveEditor | null;
   /** Открыть «Мой профиль» (кнопка в предупреждении над «Заявками» Админки, прототип v74). */
   openProfile: () => void;
+  /** Открыть «Мой ИИ» на вкладке «Доступы» (колокольчик, П13); без права окна нет. */
+  openAiAccess: () => void;
 }
 
 const NO_ACCESS: ShellAccess = {
@@ -54,6 +56,7 @@ export const ShellContext = createContext<ShellState>({
   employeeId: null,
   editor: null,
   openProfile: () => {},
+  openAiAccess: () => {},
 });
 
 /** Состояние рабочей страницы для экранов модулей: поиск, права и выбранный способ добавления. */

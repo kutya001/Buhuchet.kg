@@ -1,10 +1,20 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, type APIRequestContext } from '@playwright/test';
+import { setPolicy } from './dash';
 
 // Claude играет сам тест: доступ получает методом страницы «Разрешить» (саму страницу проверяет
 // ai-connect.spec.ts), дальше запросы идут по токену в `/api/mcp`.
 
 const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
+
+/** Владелец открыл себе действия «Что ИИ может менять»: у новой организации выключены все. */
+export async function openAiActs(api: APIRequestContext, origin: string, acts: readonly string[]) {
+  const roles = (await (await api.get('/api/ai/act-roles', { maxRetries: 2 })).json()) as {
+    items: { id: string; name: string }[];
+  };
+  const owner = roles.items.find((r) => r.name === 'Владелец организации')!.id;
+  await setPolicy(api, origin, { aiActs: Object.fromEntries(acts.map((a) => [a, [owner]])) });
+}
 
 /** Подключённый Claude вошедшего в `api`: вопрос инструменту — текст ответа. */
 export async function connectClaude(

@@ -14,6 +14,7 @@ import {
 } from '@buhuchet/domain';
 import { z } from 'zod';
 import { CHANGE_VIA, IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
+import { AiLineRef } from './ai-proposals';
 import { CalSliceParams } from './calendar-slice';
 import { SocfundBrief } from './contractors';
 import { listPageSchema } from './list';
@@ -866,6 +867,8 @@ export const ReportSubmitRequest = z.strictObject({
   ...amountFields,
   repeat: z.boolean().default(false),
   fileIds: FileIds,
+  /** Сдают строку предложения ИИ, которой не хватало файла или суммы. */
+  aiLine: AiLineRef.optional(),
 });
 export type ReportSubmitRequest = z.infer<typeof ReportSubmitRequest>;
 

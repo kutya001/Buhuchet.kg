@@ -4,6 +4,7 @@ import {
   AiMessageSent,
   AiProposal,
   AiProposalAccepted,
+  type AiContractorLine,
   type AiMessageTexts,
 } from '@buhuchet/shared';
 import { queryOptions, useQueryClient } from '@tanstack/react-query';
@@ -38,6 +39,10 @@ export const proposalCalls = {
   copied: (id: string, line: string) =>
     callApi(() => calls.copied.$post({ param: { id }, json: { line } })),
 };
+
+/** «Дополнить» нового контрагента: форма ложится в строку таблицы, в ответе — предложение. */
+export const keepContractorLine = (id: string, line: string, json: AiContractorLine) =>
+  callApi(() => calls.lines[':line'].contractor.$put({ param: { id, line }, json }));
 
 export const parseAccepted = (v: unknown) => AiProposalAccepted.parse(v);
 export const parseSent = (v: unknown) => AiMessageSent.parse(v);

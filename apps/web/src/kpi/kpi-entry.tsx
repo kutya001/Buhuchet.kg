@@ -27,6 +27,7 @@ import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { RecordFiles } from '../files/record-files';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
+import { viaText } from '../status/via';
 import {
   historyLabels,
   historyView,
@@ -411,10 +412,10 @@ function EntryDialog({
                             <Tag>{t('kpi.from_excel')}</Tag>
                           </>
                         ) : null}
-                        {h.viaAi ? (
+                        {h.via ? (
                           <>
                             {' '}
-                            <Tag>{t('ai.via')}</Tag>
+                            <Tag>{viaText(t, h.via)}</Tag>
                           </>
                         ) : null}
                       </span>
