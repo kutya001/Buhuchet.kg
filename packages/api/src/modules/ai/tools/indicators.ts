@@ -74,9 +74,11 @@ export const indicatorsTool = defineAiTool({
               ]),
             }
           : {}),
-        ...(x ? { x } : {}),
+        // Похожее название отсеяли после выборки — «строки X–Y из N» считали бы и его.
+        ...(x && items.length === found.items.length ? { x } : {}),
       },
       rows: items.length,
+      rowLinks: items.map((r) => ctx.link(`/app/cps/all?contractor=${r.contractorId}`)),
       links: cp
         ? [
             { label: t('ai.link.card'), url: ctx.link(`/app/cps/all?contractor=${cp.id}`) },

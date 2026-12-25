@@ -88,8 +88,9 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     // (календари, «Ждут моих действий», «По месяцам», «Подробнее о виде», повтор задачи) — ещё 7;
     // «Баланс контрагента и история в карточке» (Н-105 аудита 06.12, без функции и права) — 56-й;
     // уроки прототипа v217 без лишних функций (календарь, массовое изменение, места учёта, папки, дашборд и
-    // ссылка на него) — ещё 6: обращениям, файлам от контрагентов и месяцу без обслуживания нужны функции.
-    expect(own.progress).toMatchObject({ total: 62, done: 0, pct: 0, level: 0, next: 1, need: 16 });
+    // ссылка на него) — ещё 6: обращениям, файлам от контрагентов и месяцу без обслуживания нужны функции;
+    // «Включить подключение ИИ» (v221) — 63-й, «Подключить свой Claude» — пока ИИ выключен, скрыт.
+    expect(own.progress).toMatchObject({ total: 63, done: 0, pct: 0, level: 0, next: 1, need: 16 });
     expect(own.lessons.find((l) => l.id === 'dm')!.steps.map((x) => x.id)).toEqual([
       'dmshow',
       'dmxl',
@@ -328,7 +329,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const notMine = KbMarkResult.parse(await ok(await call('POST', '/api/kb/hits/profile', acc)));
     expect(notMine.fresh).toEqual([]);
 
-    // Ещё 15 шагов — 16 из 62 (25 %): уровень «Ученик». «Календарь на «Главной»» (урок v185),
+    // Ещё 15 шагов — 16 из 63 (25 %): уровень «Ученик». «Календарь на «Главной»» (урок v185),
     // «Производственный календарь» и «Папки…» (уроки v217) —
     // «Перейти» и 3 секунды на «Сводке». «Добавить первого контрагента» (задача 2.09) —
     // по истории создания контрагента, «Закрепить ответственных» (задача 2.10) — ответственный в той же
@@ -532,7 +533,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       levelName: 'Ученик',
       of: 5,
       done: 17,
-      total: 62,
+      total: 63,
       levelAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
     const accRow = team.items.find((r) => r.fullName === 'Сотрудник acc-a');
@@ -589,8 +590,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     expect(own.items.find((e) => e.login === 'owner-a')?.kb).toEqual({
       level: 1,
       name: 'Ученик',
-      // 17 из 62 шагов.
-      pct: 27,
+      // 17 из 63 шагов.
+      pct: 26,
       of: 5,
     });
     const sorted = await staff(

@@ -237,5 +237,13 @@ test('(доработки 25.12.2026, П10) помощь: каждая ссыл�
     await expect(dialog, path).toBeVisible();
     await stillElement(dialog);
     await closeWindow(dialog);
+    // Закрытое окно ещё снимает свою запись истории — переход раньше прервётся (№ 6).
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+        ),
+      )
+      .toBe(false);
   }
 });

@@ -33,7 +33,9 @@ export async function connectClaude(
     }).toString()}`,
     { maxRedirects: 0 },
   );
-  const req = new URL(asked.headers()['location']!, origin).searchParams.get('req');
+  const to = asked.headers()['location'] ?? '';
+  const req = new URL(to, origin).searchParams.get('req');
+  expect(req, `authorize ${asked.status()} ${to}`).toBeTruthy();
   const allowed = await api.post('/api/ai/consent', {
     headers: { origin },
     data: { req, allow: true },

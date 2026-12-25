@@ -2,7 +2,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { cleanupAi, schema, withOrgContext, type Tx } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { AI_SECTIONS, type HistoryChange } from '@buhuchet/domain';
-import { AiConnections, AiConsent, AiConsentAnswer, AiMine, OrgPolicy } from '@buhuchet/shared';
+import {
+  AiConnections,
+  AiConsent,
+  AiConsentAnswer,
+  AiMine,
+  KbState,
+  OrgPolicy,
+} from '@buhuchet/shared';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
@@ -502,6 +509,52 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     expect(await fastNow()).toBe(false);
     await policy({ aiFast: true });
     expect(await fastNow()).toBe(false);
+    // Вернуть «Просить подтверждение» можно и при выключенном ИИ.
+    expect((await mode(true)).status).toBe(200);
+    await policy({ aiEnabled: false });
+    expect((await mode(true)).status).toBe(403);
+    expect((await mode(false)).status).toBe(200);
+    expect(await fastNow()).toBe(false);
+  });
+
+  it('«Мой ИИ» — только сотруднику: без входа 401, администратору платформы 403, неверное тело 400', async () => {
+    const admin = await signIn(f.app, 'platform-admin', TEST_PASSWORD);
+    for (const [cookie, status] of [
+      [undefined, 401],
+      [admin, 403],
+    ] as const) {
+      expect((await apiRequest(f.app, 'GET', '/api/ai/mine', cookie)).status).toBe(status);
+      const put = await apiRequest(f.app, 'PUT', '/api/ai/mine/mode', cookie, { fast: false });
+      expect(put.status).toBe(status);
+    }
+    expect((await apiRequest(f.app, 'PUT', '/api/ai/mine/mode', acc, { fast: 'да' })).status).toBe(
+      400,
+    );
+  });
+
+  it('уроки: «Подключить свой Claude» — пока ИИ включён, засчитан после «Разрешить»; «Включить ИИ» — владельцу', async () => {
+    const step = async (cookie: string, id: string) => {
+      const res = await apiRequest(f.app, 'GET', '/api/kb/me', cookie);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return KbState.parse(await res.json())
+        .lessons.flatMap((l) => l.steps)
+        .find((x) => x.id === id);
+    };
+    await policy({ aiEnabled: false });
+    expect(await step(acc, 'ai')).toBeUndefined();
+    await policy({ aiEnabled: true });
+    expect(await step(acc, 'aion')).toBeUndefined();
+    await connect(acc);
+    for (const [cookie, id] of [
+      [acc, 'ai'],
+      [owner, 'aion'],
+    ] as const) {
+      const sync = await apiRequest(f.app, 'POST', '/api/kb/sync', cookie, { reason: 'saved' });
+      expect(sync.status, await sync.clone().text()).toBe(200);
+      expect((await step(cookie, id))?.done, id).toBeTruthy();
+    }
+    await f.t.admin.db.update(schema.aiPlatform).set({ enabled: false });
+    expect(await step(acc, 'ai')).toBeUndefined();
   });
 
   it('история политики: какая роль, какой раздел и что с ним сделали', async () => {

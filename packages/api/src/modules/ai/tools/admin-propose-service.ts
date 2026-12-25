@@ -193,6 +193,8 @@ export const leadNoteKind: AiProposalKind = {
   who: 'admin',
   section: 'leads',
   bell: 'other',
+  // Текст заявки пишет посторонний без входа: и при «Делать сразу» решает человек.
+  always: true,
   head: ['ai.prop.adm.col.lead', 'ai.prop.adm.col.note'],
   async check({ tx, t }, lines) {
     return Promise.all(
@@ -241,6 +243,7 @@ export const leadStatusKind: AiProposalKind = {
   who: 'admin',
   section: 'leads',
   bell: 'other',
+  always: true,
   head: ['ai.prop.adm.col.lead', 'ai.prop.adm.col.field', 'ai.prop.col.was', 'ai.prop.col.to'],
   diff: true,
   async check({ tx, t }, lines) {

@@ -940,6 +940,33 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       expect(made.id).toBe('');
       expect(made.text).toContain('клиент указан дважды');
     });
+
+    // Последним: блокировка закрывает и само подключение ИИ.
+    it('сотрудника заблокировали посреди рассылки — остальным клиентам не уходит', async () => {
+      await linkClient(cpA, CLIENT_1, 'client_one');
+      await linkClient(cp2, CLIENT_2, 'client_two');
+      const p = await write([
+        { inn: INN_A, text: 'Первому' },
+        { inn: INN_2, text: 'Второму' },
+      ]);
+      await take(p);
+      const me = eq(schema.employees.id, f.people['acc-a']!.employeeId);
+      const active = (value: boolean) =>
+        f.t.admin.db.update(schema.employees).set({ active: value }).where(me);
+      const original = tg.sendMessage.bind(tg);
+      const spy = vi.spyOn(tg, 'sendMessage').mockImplementationOnce(async (...args) => {
+        const res = await original(...args);
+        await active(false);
+        return res;
+      });
+      try {
+        await post(p.id, 'send');
+        expect(tg.sent).toHaveLength(1);
+      } finally {
+        spy.mockRestore();
+        await active(true);
+      }
+    });
   });
 
   it('ИИ не умеет отмечать «Сдан», проводить оплату, менять тариф, права и удалять', async () => {

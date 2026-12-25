@@ -87,7 +87,12 @@ export const reportsTool = defineAiTool({
       page: a.page,
       filters: JSON.stringify({
         ...(a.status ? { status: { type: 'enum', vals: [a.status] } } : FILTERS[a.show]),
-        ...(a.contractor ? contractorFilter(a.contractor, 'cp') : {}),
+        // Архивные — только когда спросили о самом контрагенте (прототип `aiNoSum`).
+        ...(a.contractor
+          ? contractorFilter(a.contractor, 'cp')
+          : a.show === 'open' || a.show === 'no_sum'
+            ? { cpService: { type: 'enum', vals: ['active', 'paused'] } }
+            : {}),
         ...(a.type
           ? { type: { type: 'enum', vals: [], steps: [{ match: a.type, on: true }] } }
           : {}),

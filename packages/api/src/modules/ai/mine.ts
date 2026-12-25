@@ -159,7 +159,8 @@ export const modeHandler =
         orgOn: policy?.aiEnabled ?? false,
         subject,
       });
-      if (stop || (fast && !policy?.aiFast)) {
+      // Вернуть себе «Просить подтверждение» можно всегда, и когда ИИ выключен.
+      if (fast && (stop || !policy?.aiFast)) {
         apiFail(403, 'ai_fast', 'Владелец организации не разрешил этот режим');
       }
       await lockEmployee(tx, subject.employeeId);

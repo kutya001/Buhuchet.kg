@@ -3,7 +3,7 @@ import { TaskList } from '@buhuchet/shared';
 import { z } from 'zod';
 import { defineAiTool } from '../tool';
 import { pageArg, pageNote } from './common';
-import { contractorArg } from './find-contractor';
+import { contractorArg, nameCore } from './find-contractor';
 
 /** Описание задачи в ответе — началом: целиком оно на экране, по ссылке. */
 const ABOUT_MAX = 300;
@@ -44,7 +44,7 @@ export const tasksTool = defineAiTool({
           ? { status: { type: 'enum', vals: [a.status] } }
           : { open: { type: 'enum', vals: ['yes'] } }),
         ...(a.contractor
-          ? { cp: { type: 'enum', vals: [], steps: [{ match: a.contractor, on: true }] } }
+          ? { cp: { type: 'enum', vals: [], steps: [{ match: nameCore(a.contractor), on: true }] } }
           : {}),
         ...(a.due_to ? { date: { type: 'date', to: a.due_to } } : {}),
       }),

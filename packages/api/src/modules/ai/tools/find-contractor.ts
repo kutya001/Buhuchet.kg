@@ -19,7 +19,7 @@ export function contractorFilter(text: string, nameKey: 'name' | 'cp') {
 }
 
 /** Название без формы собственности и кавычек: «ОсОО «Ала-Тоо»» и «Ала-Тоо» ищут одно (прототип `aiCore`). */
-const nameCore = (text: string) =>
+export const nameCore = (text: string) =>
   text
     .replace(/^(осоо|оао|зао|ип)\s+/i, '')
     .replace(/[«»"]/g, '')

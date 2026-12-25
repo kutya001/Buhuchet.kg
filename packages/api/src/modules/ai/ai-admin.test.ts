@@ -689,6 +689,16 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     expect(event!.via).toBe('ai');
   });
 
+  it('заявка с сайта и при «Делать сразу» ждёт «Принять»: её текст пишет посторонний', async () => {
+    await setting({ k: 'fast', v: true });
+    const token = await tokenOf(admin);
+    const was = await lead();
+    await offer(token, 'admin_propose_lead_note', { id: leadId, note: 'Сразу' });
+    if (was.status === 'new')
+      await offer(token, 'admin_propose_lead_status', { id: leadId, status: 'in_progress' });
+    expect(await lead()).toMatchObject({ adminNote: was.adminNote, status: was.status });
+  });
+
   it('новость и статья — только черновиком, и в режиме «Делать сразу» тоже', async () => {
     await setting({ k: 'fast', v: true });
     const token = await tokenOf(admin);

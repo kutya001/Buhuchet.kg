@@ -346,6 +346,10 @@ describe.skipIf(!databaseAvailable())('ИИ читает: отчёты, конт
     expect(await answer('tasks', { status: 'done', contractor: 'Ала-Тоо' })).toContain(
       'Сделанная задача',
     );
+    // Название целиком, с формой собственности и без «ёлочек», — тот же контрагент.
+    expect(await answer('tasks', { status: 'done', contractor: 'ОсОО "Ала-Тоо"' })).toContain(
+      'Сделанная задача',
+    );
     expect(await answer('tasks', { due_to: '2026-10-18' })).toContain('Таких задач нет.');
     expect(await answer('tasks', { whose: 'all' })).not.toContain('Задача владельца');
   });

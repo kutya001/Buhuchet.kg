@@ -1,6 +1,7 @@
 import {
   aiPlatformSettings,
   createAiProposal,
+  employeeCanSignIn,
   getAiProposal,
   getOrgPolicy,
   orgMenuSettings,
@@ -152,12 +153,14 @@ export async function sessionCaller(
 
 /**
  * Тот же человек с правами и выключателями на сейчас: рассылка нескольким клиентам идёт долго, и снятое
- * посреди неё право останавливает остальное.
+ * посреди неё право останавливает остальное, блокировка и увольнение — тоже.
  */
 export async function freshCaller(deps: ApiDeps, caller: AiCaller): Promise<AiCaller> {
   const employeeId = caller.access?.subject.employeeId;
   const access = employeeId
-    ? await inCallerContext(deps, caller, (tx) => loadEmployeeAccess(tx, employeeId))
+    ? await inCallerContext(deps, caller, async (tx) =>
+        (await employeeCanSignIn(tx, employeeId)) ? loadEmployeeAccess(tx, employeeId) : null,
+      )
     : null;
   return sessionCaller(deps, caller, access);
 }
@@ -517,13 +520,19 @@ export async function proposalView(
   const now = deps.clock.now();
   const found = await inCallerContext(deps, caller, (tx) => requireProposal(tx, id, kindOf));
   const { kind } = found;
-  const stop = aiProposalOver(found.p, now) ? null : await proposalStop(deps, caller, kind, t);
+  const closed = await proposalStop(deps, caller, kind, t);
+  const stop = aiProposalOver(found.p, now) ? null : closed;
   return inCallerContext(deps, caller, async (tx) => {
     const { p } = await requireProposal(tx, id, kindOf);
     const ctx = contextOf(deps, tx, caller, t);
     const waits = !aiProposalOver(p, now);
     const checks = waits && !stop ? await kind.check(ctx, p.lines) : [];
     const messages = kind.steps && messageOf ? await messageOf(ctx, p) : null;
+    // Право сняли — чей Telegram подключён у клиента, больше не показываем и в прежних предложениях.
+    const messageFor = (lineId: string) => {
+      const m = messages?.get(lineId);
+      return m ? (closed ? { ...m, recipients: [] } : m) : null;
+    };
     return {
       id: p.id,
       kind: p.kind,
@@ -545,7 +554,7 @@ export async function proposalView(
         state: l.state,
         why: waits ? (checks[i]?.why ?? null) : l.note,
         open: l.state === 'accepted' ? (kind.open?.(l) ?? null) : null,
-        message: messages?.get(l.id) ?? null,
+        message: messageFor(l.id),
       })),
     };
   });

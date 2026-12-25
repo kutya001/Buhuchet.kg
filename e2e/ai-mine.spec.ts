@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { ownerPassword } from './admin';
 import { connectClaude } from './claude';
 import { dictionary, setPolicy, type Texts } from './dash';
-import { closeWindow, stillElement } from './helpers';
+import { cardTab, closeWindow, signIn, stillElement, uniqueLogin } from './helpers';
 import { orgWithTypes } from './orgs';
 
 // «Что доступно ИИ» владельца и «Мой ИИ» (доработки 25.12.2026, П1 и П3). Своя организация теста.
@@ -24,6 +25,8 @@ test('(доработки 25.12.2026, П1) «Что доступно ИИ»: в�
   baseURL,
   playwright,
 }) => {
+  // Новая организация, вход Claude и несколько сохранений подряд.
+  test.slow();
   const origin = new URL(baseURL!).origin;
   await orgWithTypes(page.request, origin, false);
   await setPolicy(page.request, origin, { aiEnabled: true });
@@ -67,7 +70,7 @@ test('(доработки 25.12.2026, П1) «Что доступно ИИ»: в�
     await expect(cell('rep', 'r')).not.toBeChecked();
 
     const fast = box.locator('[data-ai-org-fast]').getByRole('switch');
-    await fast.or(box.locator('input[data-ai-org-fast]')).first().click();
+    await fast.click();
     await saved(page, tx['ai.acc.fast_on']!);
     await noSideScroll(page);
     await box.getByRole('link', { name: tx['ai.acc.log_link']! }).click();
@@ -81,12 +84,17 @@ test('(доработки 25.12.2026, П3) «Мой ИИ»: из «Мой про
   page,
   baseURL,
   playwright,
+  isMobile,
 }) => {
+  // Новая организация, вход Claude и несколько сохранений подряд.
+  test.slow();
   const origin = new URL(baseURL!).origin;
   await orgWithTypes(page.request, origin, false);
   const tx: Texts = await dictionary(page.request);
   // Пока ИИ выключен, блока в профиле нет.
+  const seen = page.waitForResponse((r) => r.url().endsWith('/api/ai/mine'));
   await page.goto('/app/home/today?profile=1');
+  await seen;
   const profile = page.getByRole('dialog', { name: tx['profile.title']! });
   await expect(profile.locator('[data-profile-telegram]')).toBeVisible();
   await expect(profile.locator('[data-profile-ai]')).toHaveCount(0);
@@ -112,15 +120,8 @@ test('(доработки 25.12.2026, П3) «Мой ИИ»: из «Мой про
     await ask('contractors', {});
     await page.goto('/app/home/today?profile=ai');
     await expect(mine.locator('[data-ai-connection]')).toHaveCount(1);
-    const tab = async (key: string) => {
-      const name = tx[key]!;
-      const row = mine.getByRole('tab', { name });
-      if (await row.isVisible()) return row.click();
-      await mine.getByRole('tab', { selected: true }).click();
-      await page.getByRole('menuitem', { name }).click();
-    };
     await stillElement(mine);
-    await tab('ai.my.tab_acc');
+    await cardTab(page, mine, isMobile, tx['ai.my.tab_acc']!);
     const row = (id: string) => mine.locator(`[data-ai-my-acc] [data-ai-section="${id}"]`);
     await expect(row('pay')).toContainText(
       fill(tx['ai.stop.sec_closed']!, { раздел: tx['ai.sec.pay']! }),
@@ -135,14 +136,68 @@ test('(доработки 25.12.2026, П3) «Мой ИИ»: из «Мой про
     await setPolicy(page.request, origin, { aiFast: true });
     await page.goto('/app/home/today?profile=ai');
     await stillElement(mine);
-    await tab('ai.my.tab_acc');
+    await cardTab(page, mine, isMobile, tx['ai.my.tab_acc']!);
     await fast.click();
     await saved(page, tx['ai.my.mode_done_fast']!);
     await expect(fast).toBeChecked();
-    await tab('ai.my.tab_log');
+    await cardTab(page, mine, isMobile, tx['ai.my.tab_log']!);
     await expect(mine.locator('[data-ai-my-log] [data-id]').first()).toBeVisible();
     await expect(mine.locator('[data-ai-my-log]')).toContainText(tx['ai.tool.contractors']!);
   } finally {
     await outside.dispose();
+  }
+});
+
+test('(доработки 25.12.2026, сценарий 1) право «Подключать свой ИИ»: у сотрудника без права блока «Мой ИИ» нет, владелец дал право роли — блок появился', async ({
+  page,
+  baseURL,
+  playwright,
+}) => {
+  test.slow();
+  const origin = new URL(baseURL!).origin;
+  const owner = await playwright.request.newContext({ baseURL: baseURL! });
+  try {
+    await orgWithTypes(owner, origin, false);
+    await setPolicy(owner, origin, { aiEnabled: true });
+    const tx: Texts = await dictionary(owner);
+    const roles = (await (await owner.get('/api/roles?size=all', { maxRetries: 2 })).json()) as {
+      items: { id: string; name: string }[];
+    };
+    const roleId = roles.items.find((r) => r.name === 'Бухгалтер')!.id;
+    const login = uniqueLogin('e2e-ai');
+    const hired = await owner.post('/api/staff', {
+      headers: { origin },
+      data: { fullName: 'Подключаев Сквозной', login, roleId },
+    });
+    expect(hired.status(), await hired.text()).toBe(201);
+    const { temporaryPassword } = (await hired.json()) as { temporaryPassword: string };
+    await signIn(page.request, origin, login, temporaryPassword);
+    const changed = await page.request.post('/api/auth/password', {
+      headers: { origin },
+      data: { currentPassword: temporaryPassword, newPassword: ownerPassword() },
+    });
+    expect(changed.status(), await changed.text()).toBe(200);
+
+    const profile = page.getByRole('dialog', { name: tx['profile.title']! });
+    const open = async () => {
+      await page.goto('/app/home/today?profile=1');
+      await expect(profile.locator('[data-profile-telegram]')).toBeVisible();
+    };
+    await open();
+    await expect(profile.locator('[data-profile-ai]')).toHaveCount(0);
+
+    const role = (await (await owner.get(`/api/roles/${roleId}`, { maxRetries: 2 })).json()) as {
+      version: number;
+      permissions: string[];
+    };
+    const saved = await owner.patch(`/api/roles/${roleId}`, {
+      headers: { origin },
+      data: { version: role.version, permissions: [...role.permissions, 'aiOwn'] },
+    });
+    expect(saved.status(), await saved.text()).toBe(200);
+    await open();
+    await expect(profile.locator('[data-profile-ai-open]')).toBeVisible();
+  } finally {
+    await owner.dispose();
   }
 });
