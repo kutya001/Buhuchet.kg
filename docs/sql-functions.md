@@ -65,7 +65,7 @@
 | `app.admin_telegram_retry` | admin | 0149_lead_telegram_functions | definer | да | `packages/db/src/telegram/lead-telegram.test.ts` |
 | `app.platform_alert` | admin | 0097_platform_alert_function | definer | нет | нет |
 | `app.platform_alert_throttled` | admin | 0100_login_lock_stats_function | definer | нет | нет |
-| `app.platform_notice` | admin | 0170_stream_t_notice_functions | definer | нет | нет |
+| `app.platform_notice` | admin | 0213_ai_connect | definer | нет | нет |
 | `app.lead_docs_attach` | admin: заявки | 0209_version_215 | definer | нет | нет |
 | `app.lead_docs_keep` | admin: заявки | 0209_version_215 | invoker | — | нет |
 | `app.lead_docs_key` | admin: заявки | 0209_version_215 | definer | нет | нет |

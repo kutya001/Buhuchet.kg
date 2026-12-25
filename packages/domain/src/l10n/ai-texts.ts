@@ -131,11 +131,12 @@ export const AI_TEXTS = {
     section: S,
   },
   'ai.consent.off_hint': {
-    ru: 'Отключить можно в любой момент: «Моя организация» → «Настройки», у владельца. Без запросов {n} дней доступ закроется сам.',
+    ru: 'Отключить можно в любой момент: «Мой профиль» → «Мой ИИ». Без запросов {n} дней доступ закроется сам.',
     section: S,
   },
   'ai.consent.no': { ru: 'Отказать', section: S },
   'ai.consent.ok': { ru: 'Разрешить', section: S },
+  'ai.consent.meta_title': { ru: 'Доступ для Claude', section: S },
   'ai.consent.back': { ru: 'Возвращаемся в Claude…', section: S },
   'ai.consent.bad_title': { ru: 'Подключить не получилось', section: S },
   'ai.consent.bad_client': {

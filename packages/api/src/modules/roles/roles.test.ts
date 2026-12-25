@@ -257,6 +257,7 @@ describe.skipIf(!databaseAvailable())('Роли: API', () => {
         'archiveRest',
         'dmTokens',
         'dmLinks',
+        'aiOwn',
         'org',
         'viewAll',
         'bonus',
@@ -269,7 +270,7 @@ describe.skipIf(!databaseAvailable())('Роли: API', () => {
       expect(fromChief.permissions).not.toContain('viewAll');
       expect(fromChief.permissions.every((p) => hrRole.permissions.includes(p))).toBe(true);
       const byOwner = await newRole('Всё кроме настроек', f.a.roles.find((r) => r.isOwner)!.id);
-      expect(byOwner.permissions).toHaveLength(46);
+      expect(byOwner.permissions).toHaveLength(47);
     });
 
     it('название уникально в организации; образец из чужой организации — 400', async () => {

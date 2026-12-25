@@ -14,6 +14,7 @@ import {
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
+import { AiOrgBox } from '../ai/ai-org-box';
 import { api, callApi } from '../api-client';
 import { FilesStorageBox } from '../files/storage-box';
 import { useKb } from '../kb/kb-provider';
@@ -132,7 +133,7 @@ function SettingsForm({
   const saveField = async (
     patch: Omit<UpdateOrgPolicyRequest, 'version'>,
     done: string,
-    icon: 'tg' | 'key' | 'link',
+    icon: 'tg' | 'key' | 'link' | 'spark',
   ) => {
     if (readOnly || busy || changed) return;
     setBusy(true);
@@ -160,6 +161,8 @@ function SettingsForm({
   const saveNow: NoticeSave = (patch, done) => saveField(patch, done, 'tg');
   const saveExtApi = (on: boolean) =>
     saveField({ extApi: on }, t(on ? 'dm.api.on_done' : 'dm.api.off_done'), 'key');
+  const saveAi = (on: boolean) =>
+    saveField({ aiEnabled: on }, t(on ? 'ai.org.on_done' : 'ai.org.off_done'), 'spark');
   const saveDashLinks = (on: boolean) =>
     saveField({ dashLinks: on }, t(on ? 'dm.dl.on_toast' : 'dm.dl.off_toast'), 'link');
 
@@ -241,6 +244,7 @@ function SettingsForm({
         </Box>
         <ExtApiBox policy={policy} own={!readOnly} busy={off} save={saveExtApi} />
         <DashLinksBox policy={policy} own={!readOnly} busy={off} save={saveDashLinks} />
+        <AiOrgBox policy={policy} own={!readOnly} busy={off} save={saveAi} />
         <TelegramNoticesBox policy={policy} own={!readOnly} busy={off} save={saveNow} />
       </div>
     </div>

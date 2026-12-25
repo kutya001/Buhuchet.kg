@@ -1,5 +1,5 @@
 {
-  "id": "4b769509-4892-4750-b67b-cde7f7e634e7",
+  "id": "28d3a777-9521-436a-a532-e5c13da27f4f",
   "prevId": "3df6ec87-0ffe-46a5-a85d-cca0c0e83878",
   "version": "7",
   "dialect": "postgresql",
@@ -7150,6 +7150,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "via": {
+          "name": "via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "nullif(current_setting('app.via', true), '')"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7257,6 +7264,10 @@
         "task_comments_text_check": {
           "name": "task_comments_text_check",
           "value": "char_length(btrim(\"task_comments\".\"text\")) > 0"
+        },
+        "task_comments_via_check": {
+          "name": "task_comments_via_check",
+          "value": "\"task_comments\".\"via\" is null or \"task_comments\".\"via\" in ('telegram', 'ai')"
         }
       },
       "isRLSEnabled": true
@@ -32847,6 +32858,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "state": {
           "name": "state",
           "type": "text",
@@ -33028,7 +33046,7 @@
       "checkConstraints": {
         "ai_proposals_check": {
           "name": "ai_proposals_check",
-          "value": "\"ai_proposals\".\"kind\" ~ '^[a-z_]{2,20}$' and \"ai_proposals\".\"state\" in ('wait', 'text', 'done', 'rejected') and char_length(\"ai_proposals\".\"title\") between 1 and 200"
+          "value": "\"ai_proposals\".\"kind\" ~ '^[a-z_]{2,20}$' and \"ai_proposals\".\"state\" in ('wait', 'text', 'done', 'rejected') and char_length(\"ai_proposals\".\"title\") between 1 and 200 and char_length(\"ai_proposals\".\"note\") <= 1000"
         }
       },
       "isRLSEnabled": true

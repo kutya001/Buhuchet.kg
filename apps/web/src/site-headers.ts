@@ -84,3 +84,10 @@ export const DEMO_HEADERS = [
   { key: 'Content-Security-Policy', value: DEMO_CSP },
   { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
 ];
+
+/**
+ * Окно «Разрешить Claude доступ?» (`/ai-connect`, доработки 25.12.2026, П4): просьба Claude — в адресе,
+ * поэтому, как у «Задать пароль», он не уходит на другие сайты. Рамки запрещены общими заголовками.
+ */
+export const AI_CONNECT_PATH = '/ai-connect';
+export const AI_CONNECT_HEADERS = SETPASS_HEADERS;
