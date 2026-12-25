@@ -41,6 +41,7 @@ export const AI_PROP_TEXTS = {
     ru: 'Предложение видит только тот, чей ИИ его прислал',
     section: S,
   },
+  'ai.prop.table': { ru: 'Строки предложения', section: S },
   'ai.prop.load_error': { ru: 'Не удалось открыть предложение. Попробуйте ещё раз', section: S },
   // «Ждут моих действий» и колокольчик.
   'ai.prop.bell': { ru: 'Предложение от ИИ: {что}', section: S },
@@ -174,6 +175,10 @@ export const AI_PROP_TEXTS = {
   'ai.msg.toast.sent': { ru: 'Отправлено: {кто}', section: S },
   'ai.msg.toast.sent_n': { ru: 'Отправлено клиентам: {n}', section: S },
   'ai.msg.toast.again': { ru: 'Сообщение уже отправлено', section: S },
+  'ai.msg.toast.client_btn': {
+    ru: 'Эту кнопку увидит клиент под сообщением',
+    section: S,
+  },
   'ai.msg.toast.history': { ru: 'История', section: S },
   'ai.msg.heading': { ru: 'Сообщение от бухгалтера', section: S },
   'ai.msg.tg_off': { ru: 'Telegram клиентов выключен в учётной политике', section: S },
