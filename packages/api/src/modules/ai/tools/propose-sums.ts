@@ -20,7 +20,7 @@ import { reportScopeOf, withReportErrors } from '../../reports/common';
 import { reportActionContext, repeatTexts } from '../../reports/status';
 import { inCallerContext, propose, type AiProposalKind } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
-import { AI_PROPOSAL_LINES_MAX, contractorsOf, innArg, sameName } from './propose-common';
+import { AI_PROPOSAL_LINES_MAX, contractorsOf, innArg, onlyOnce, sameName } from './propose-common';
 
 /*
  * «Проставить суммы к уплате» (П6; прототип `aiTools.sum`, `AI_ROW.sum`): суммы из файла или из разговора в
@@ -65,7 +65,8 @@ export const sumsKind: AiProposalKind = {
       if (r.amount !== was) {
         return { why: t('ai.prop.changed_now', { сейчас: money(r.amount, t) }), changed: true };
       }
-      // ТЗ П6 строже прототипа: другая версия записи — тоже «изменилось», даже если сумма та же.
+      // Другая версия записи — тоже «изменилось», даже если сумма та же.
+      // ОТКЛОНЕНИЕ: docs/deviations.md#И2-1
       if (r.record.version !== l.baseVersion) return { why: t('ai.prop.changed'), changed: true };
       return { why: null };
     });
@@ -143,7 +144,7 @@ export const proposeSumsTool = defineAiTool({
       );
       const lines: AiProposalLineInput[] = [];
       const skipped: string[] = [];
-      const taken = new Set<string>();
+      const twice = onlyOnce(lines);
       for (const row of rows) {
         const cp = cps.get(row.inn)!;
         if (typeof cp === 'string') {
@@ -176,11 +177,8 @@ export const proposeSumsTool = defineAiTool({
         }
         const r = fit[0]!;
         const amount = Math.round(row.amount * 100);
-        if (taken.has(r.record.id)) {
-          skip('ai.prop.skip.twice', { что: reportName(r, t) });
-          continue;
-        }
-        taken.add(r.record.id);
+        const { id } = r.record;
+        if (twice(id, id, () => skip('ai.prop.skip.twice', { что: reportName(r, t) }))) continue;
         if (r.amount === amount) {
           skip('ai.prop.skip.same', { что: reportName(r, t) });
           continue;

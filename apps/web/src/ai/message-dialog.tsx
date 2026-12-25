@@ -45,8 +45,10 @@ function ClientName({ line }: { line: AiProposalLine }) {
   const t = useT();
   return (
     <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
-      <b className="min-w-0 [overflow-wrap:anywhere]">{line.message!.name}</b>
-      <Hint>{t('ai.msg.inn', { инн: line.message!.inn })}</Hint>
+      <b className="min-w-0 text-[19px] leading-tight [overflow-wrap:anywhere]">
+        {line.message!.name}
+      </b>
+      <span className="text-[15px] text-muted">{t('ai.msg.inn', { инн: line.message!.inn })}</span>
     </span>
   );
 }
@@ -215,7 +217,7 @@ function TextStep({
                   <input
                     type="checkbox"
                     data-ai-line={l.id}
-                    className={`${CHECKBOX_CLASS} mt-0.5`}
+                    className={`${CHECKBOX_CLASS} mt-1`}
                     aria-label={t('ai.msg.pick', { кто: l.message!.name })}
                     checked={!off.has(l.id)}
                     onChange={(e) => {

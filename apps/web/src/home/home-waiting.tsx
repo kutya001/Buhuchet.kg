@@ -9,10 +9,10 @@ import { homeWaitingQuery } from '../calendar/calendar-data';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 
-/** Значок и цвет строки (прототип `homeActList`): вернули — красный, подтвердить — фиолетовый и синий. */
+/** Значок и цвет строки (прототип `homeActList`): вернули — красный, подтвердить — фиолетовый и синий, от ИИ — жёлтый. */
 const LOOK: Readonly<Record<HomeWaitingItem['kind'], { icon: IconName; cls: string }>> = {
-  ai_prop: { icon: 'spark', cls: 'bg-violet-bg text-violet' },
-  ai_send: { icon: 'tg', cls: 'bg-info-bg text-info' },
+  ai_prop: { icon: 'spark', cls: 'bg-caution-bg text-caution' },
+  ai_send: { icon: 'tg', cls: 'bg-caution-bg text-caution' },
   report_fix: { icon: 'refresh', cls: 'bg-danger-bg text-danger' },
   task_rework: { icon: 'refresh', cls: 'bg-danger-bg text-danger' },
   task_confirm: { icon: 'hourglass', cls: 'bg-violet-bg text-violet' },
@@ -28,6 +28,16 @@ const AI_KIND_TEXT: Readonly<Record<string, UiTextKey>> = {
   comments: 'ai.prop.kind.comments',
   message: 'ai.prop.kind.message',
 };
+
+/** Значок вида предложения (прототип `AI_KIND`); у незнакомого — общий. */
+const AI_KIND_ICON: Readonly<Record<string, IconName>> = {
+  sums: 'coins',
+  kpi: 'gauge',
+  tasks: 'task',
+  comments: 'chat',
+  message: 'tg',
+};
+const iconOf = (x: HomeWaitingItem) => AI_KIND_ICON[x.ai?.kind ?? ''] ?? LOOK[x.kind].icon;
 
 /** Вторая строка (прототип `t2`): что случилось, причина, кто выполнил или сдал. */
 export function waitingText(t: Translate, x: HomeWaitingItem): string {
@@ -113,7 +123,7 @@ export function HomeWaitingBox({ open }: { open: (x: HomeWaitingItem) => void })
                 <span
                   className={`grid h-[26px] w-[26px] flex-none place-items-center rounded-[7px] max-md:h-6 max-md:w-6 ${LOOK[x.kind].cls}`}
                 >
-                  <Icon name={LOOK[x.kind].icon} />
+                  <Icon name={iconOf(x)} />
                 </span>
                 <div className="min-w-0 grow">
                   <div className="truncate text-[13.5px] font-semibold">{x.title}</div>

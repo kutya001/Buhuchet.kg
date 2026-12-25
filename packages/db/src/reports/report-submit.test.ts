@@ -558,7 +558,7 @@ describe.skipIf(!databaseAvailable())('Отчёты: сдача, подтвер�
       { key: 'pay:1', revenue: null, tax: som(3_000) },
     ];
     // Область «Свои» над контрагентом: `own` — сотрудник, за чьих контрагентов можно менять назначения.
-    const set = (version: number, repeat: boolean, own = accA) =>
+    const set = (version: number, repeat: boolean | null, own = accA) =>
       inA((tx) =>
         setReportAmount(
           tx,
@@ -585,7 +585,10 @@ describe.skipIf(!databaseAvailable())('Отчёты: сдача, подтвер�
     expect(saved).toMatchObject({ amount: som(4_200), amountAuto: false });
     expect(await fixedOf()).toBe(som(4_200));
     // Снятая галочка у чужого контрагента не отключает повторяющуюся сумму.
-    const kept = await set(saved.version, false, chiefA);
+    const foreignOff = await set(saved.version, false, chiefA);
+    expect(await fixedOf()).toBe(som(4_200));
+    // Сумма от ИИ (`repeat: null`) повторяющуюся сумму не трогает.
+    const kept = await set(foreignOff.version, null);
     expect(await fixedOf()).toBe(som(4_200));
     const nov = await reportOf(cpA, 'soc', '2026-11-01');
     expect(nov).toMatchObject({ amount: som(4_200), amountAuto: true });

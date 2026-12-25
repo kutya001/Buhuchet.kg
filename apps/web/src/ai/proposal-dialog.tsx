@@ -1,6 +1,6 @@
 'use client';
 
-import { formatDateRu, formatMomentRu } from '@buhuchet/domain';
+import { formatDateRu, formatMomentRu, type StatusTone } from '@buhuchet/domain';
 import type { AiProposal, AiProposalLine } from '@buhuchet/shared';
 import {
   buttonClass,
@@ -14,7 +14,6 @@ import {
   StatusPill,
   useToast,
   type IconName,
-  type StatusTone,
   useWindow,
 } from '@buhuchet/ui';
 import { useRouter } from 'next/navigation';
@@ -216,15 +215,19 @@ export function ProposalDialog({
                       type="checkbox"
                       data-ai-line={l.id}
                       className={`${CHECKBOX_CLASS} mt-0.5`}
-                      aria-label={t('ai.prop.pick', { что: l.cells.slice(0, 2).join(', ') })}
+                      aria-label={t('ai.prop.pick', {
+                        что: [l.cells[0]!.split('\n')[0]!, l.cells[1]!].join(', '),
+                      })}
                       checked={can(l) && !off.has(l.id)}
                       disabled={!can(l) || act.busy}
                       onChange={() => toggle(l.id)}
                     />
-                    <span className={muted ? 'text-faint' : undefined}>{l.cells[0]}</span>
+                    <span className={`whitespace-pre-line ${muted ? 'text-faint' : ''}`}>
+                      {l.cells[0]}
+                    </span>
                   </label>
                 ) : (
-                  l.cells[0]
+                  <span className="whitespace-pre-line">{l.cells[0]}</span>
                 ),
                 state: node,
               },

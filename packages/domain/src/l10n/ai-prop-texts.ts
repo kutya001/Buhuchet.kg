@@ -82,7 +82,10 @@ export const AI_PROP_TEXTS = {
   'ai.prop.title.comments': { ru: 'Комментарии к задачам: {n}', section: S },
   'ai.prop.title.messages': { ru: 'Сообщения клиентам: {n}', section: S },
   // Ответ ИИ.
-  'ai.prop.made': { ru: 'Подготовил предложение: {что}. Строк: {n}.', section: S },
+  'ai.prop.made': {
+    ru: 'Подготовил предложение: {что}. Строк: {n}. Пока ничего не записано: посмотрите «Было / Станет» и нажмите «Принять».',
+    section: S,
+  },
   'ai.prop.made_msg': {
     ru: 'Подготовил текст для клиента {кто}. Клиенту ещё ничего не ушло: сначала примите текст, потом отправку.',
     section: S,
@@ -91,8 +94,8 @@ export const AI_PROP_TEXTS = {
     ru: 'Подготовил тексты для клиентов: {n}. Клиентам ещё ничего не ушло: сначала примите текст, потом отправку.',
     section: S,
   },
-  'ai.prop.link': { ru: 'Открыть и принять', section: S },
-  'ai.prop.link_msg': { ru: 'Проверить текст', section: S },
+  'ai.prop.link': { ru: 'Открыть «Предложение от ИИ»', section: S },
+  'ai.prop.link_msg': { ru: 'Открыть «Сообщение клиенту»', section: S },
   'ai.prop.link_done': { ru: 'Что записано', section: S },
   'ai.prop.nothing': { ru: 'Предлагать нечего: ни одна строка не подошла.', section: S },
   'ai.prop.skipped': { ru: 'Не вошло: {что}.', section: S },

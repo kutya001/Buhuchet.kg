@@ -1,4 +1,4 @@
-import { aiContractorsByInn, type Tx } from '@buhuchet/db';
+import { aiContractorsByInn, type AiProposalLineInput, type Tx } from '@buhuchet/db';
 import { AI_PROPOSAL_LINES_MAX } from '@buhuchet/shared';
 import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -35,6 +35,33 @@ export async function contractorsOf(
     const cp = byInn.get(inn);
     if (!cp) return t('ai.prop.skip.inn', { инн: inn });
     return cp.archived ? t('ai.prop.skip.archived', { кто: cp.name }) : cp;
+  };
+}
+
+/** Текст от ИИ: нулевой знак PostgreSQL не хранит — отказ со схемой, а не ошибка базы. */
+export const aiText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine((s) => !s.includes('\u0000'), 'Недопустимый знак в тексте');
+
+/**
+ * Одну и ту же запись назвали дважды: какая строка верна, решает человек, — не входит ни одна. Возвращает
+ * true, если запись уже встречалась; строку, вошедшую раньше, убирает.
+ */
+export function onlyOnce(lines: AiProposalLineInput[]) {
+  const seen = new Map<string, 'one' | 'many'>();
+  return (key: string, entityId: string, onTwice: () => void): boolean => {
+    const was = seen.get(key);
+    seen.set(key, was ? 'many' : 'one');
+    if (!was) return false;
+    if (was === 'one') {
+      const at = lines.findIndex((l) => l.entityId === entityId);
+      if (at >= 0) lines.splice(at, 1);
+      onTwice();
+    }
+    return true;
   };
 }
 

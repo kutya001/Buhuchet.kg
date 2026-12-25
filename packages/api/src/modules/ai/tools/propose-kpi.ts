@@ -17,7 +17,7 @@ import { canEditValues, kpiScopeOf } from '../../kpi/common';
 import { saveKpiValues } from '../../kpi/month';
 import { inCallerContext, propose, type AiProposalKind } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
-import { AI_PROPOSAL_LINES_MAX, contractorsOf, innArg, sameName } from './propose-common';
+import { AI_PROPOSAL_LINES_MAX, contractorsOf, innArg, onlyOnce, sameName } from './propose-common';
 
 /*
  * «Внести показатели за месяц» (П6; прототип `aiTools.kpi`, `AI_ROW.kpi`). Пишет `saveKpiValues` — тот же код,
@@ -148,7 +148,7 @@ export const proposeKpiTool = defineAiTool({
       });
       const lines: AiProposalLineInput[] = [];
       const skipped: string[] = [];
-      const taken = new Set<string>();
+      const twice = onlyOnce(lines);
       for (const row of rows) {
         const cp = cpOf(row.inn);
         if (typeof cp === 'string') {
@@ -174,12 +174,11 @@ export const proposeKpiTool = defineAiTool({
             kpiContractorOf(record),
             row.month,
           );
-          const key = `${cp.id} ${indicator.id} ${row.month}`;
+          const key = `${cp.id}:${indicator.id}:${row.month}`;
           if (state === 'off' && was === null) skip('ai.prop.skip.kpi_off');
-          else if (taken.has(key)) skip('ai.prop.skip.kpi_twice');
+          else if (twice(key, key, () => skip('ai.prop.skip.kpi_twice'))) continue;
           else if (was === value) skip('ai.prop.skip.kpi_same');
           else {
-            taken.add(key);
             const after: KpiLine = {
               contractorId: cp.id,
               indicatorId: indicator.id,
@@ -190,7 +189,7 @@ export const proposeKpiTool = defineAiTool({
             };
             lines.push({
               entity: 'indicator_value',
-              entityId: `${cp.id}:${indicator.id}:${row.month}`,
+              entityId: key,
               cells: [
                 cp.name,
                 `${indicator.name}, ${monthLabel(row.month)}`,
