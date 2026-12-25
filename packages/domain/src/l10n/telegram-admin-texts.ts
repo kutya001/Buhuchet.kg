@@ -42,6 +42,7 @@ export const TELEGRAM_ADMIN_TEXTS = {
   'tgadm.st.done': { ru: 'Обработано', section: S },
   'tgadm.st.unknown': { ru: 'Не распознано', section: S },
   // Журнал переписки в обе стороны (решение заказчика 17.11.2026; прототип v132 admin/tg-log.js).
+  'tgadm.kind.client_text': { ru: 'Сообщение клиенту', section: S },
   'tgadm.kind.client_pay': { ru: '«К оплате» клиенту', section: S },
   'tgadm.kind.client_ask': { ru: 'Вопрос клиента: просьба написать', section: S },
   'tgadm.kind.client_debt': { ru: 'Напоминание клиенту о долге', section: S },

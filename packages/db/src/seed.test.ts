@@ -76,7 +76,7 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
     expect(result.platformDicts.reportTypes.inserted).toBe((refDB.reportTypes as unknown[]).length);
     expect(result.gked.inserted).toBe(gked.items.length);
     expect(result.demo).toEqual({ orgId: DEMO_ORG_ID, created: true, employees: 7 });
-    expect(result.permissions.inserted).toBe(47);
+    expect(result.permissions.inserted).toBe(48);
     expect(result.roleTemplates.inserted).toBe(2);
     expect(result.uiTexts.inserted).toBeGreaterThan(0);
 
@@ -146,7 +146,7 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
         (await readSpecJson<Record<string, unknown>>('data/refDB.json')).siteTemplates as unknown[]
       ).length,
     });
-    expect(result.permissions).toEqual({ inserted: 0, updated: 0, unchanged: 47 });
+    expect(result.permissions).toEqual({ inserted: 0, updated: 0, unchanged: 48 });
     expect(result.roleTemplates).toEqual({ inserted: 0, updated: 0, unchanged: 2 });
     expect(result.uiTexts).toMatchObject({ inserted: 0, updated: 0 });
     expect(result.demo).toMatchObject({ created: false, employees: 0 });

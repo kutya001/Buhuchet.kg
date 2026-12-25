@@ -101,7 +101,7 @@ function showLogin(step='login',ctx={}){
     $('#fg-go',el).onclick=go;el.onkeydown=e=>{if(e.key==='Enter')go()};$('#fg-login',el).focus()}
   if(step==='first'){const u=find(ctx.login||'');$('#fp-back',el).onclick=()=>showLogin('login',{login:ctx.login});const go=()=>{const p=val(el,'fp-p1');
       const a=setErr(el,'fp-p1',p.length<8?'Пароль короче 8 символов':u&&p===lgPass(u)?LG_T.same:''),b=setErr(el,'fp-p2',p===val(el,'fp-p2')?'':'Пароли не совпадают');if(!a||!b||!u)return;
-      LG_PW[u.login]=p;delete u.tmpPass;log('emp',u.id,'Временный пароль заменён своим');if(!u.tg&&u.id!=='admin')return showLogin('tglink',{login:u.login});el.remove();S.loggedIn=true;switchUser(u.id);buIntro()};
+      LG_PW[u.login]=p;delete u.tmpPass;aiPassOff(u.id);log('emp',u.id,'Временный пароль заменён своим');if(!u.tg&&u.id!=='admin')return showLogin('tglink',{login:u.login});el.remove();S.loggedIn=true;switchUser(u.id);buIntro()};
     $('#fp-set',el).onclick=go;el.onkeydown=e=>{if(e.key==='Enter')go()};$('#fp-p1',el).focus()}
   if(step==='tglink'){const u=find(ctx.login||'');el.onkeydown=null;const cp=$('#tl-copy',el);if(cp)cp.onclick=()=>copyText('https://t.me/buhuchet_bot?start=a7f3c91e','Ссылка скопирована');
     const dm=$('#tl-demo',el);if(dm)dm.onclick=()=>{u.tg=u.tgPrev||'@'+u.login;delete u.tgPrev;log('emp',u.id,'Telegram привязан');tgSvc(u,'Telegram привязан');showLogin('tglink',ctx)};const gb=$('#tl-go',el);if(gb){gb.onclick=()=>{el.remove();S.loggedIn=true;switchUser(u.id);buIntro()};gb.focus()}}
@@ -123,5 +123,5 @@ function showLogin(step='login',ctx={}){
       // Каждый ввод кода считается; верный код после 5 вводов уже не подходит
       const st=fgSt(l);let e='';if(st.till)e=LG_T.fgLock;else if(st.tries>=FG_TRIES)e=LG_T.fgDead;else{st.tries++;if(!(k==='482913'&&u&&u.tg&&!u.pwLocked)){st.bad.push(Date.now());e=st.bad.length>=FG_BAD?(st.till=Date.now()+FG_DAY,LG_T.fgLock):st.tries>=FG_TRIES?LG_T.fgDead:'Код неверный или истёк'}}
       if(!setErr(el,'fg-code',e))return;
-      delete FG[l];LG_PW[u.login]=p;delete u.tmpPass;u.pwBad=0;if(u.id==='admin')admReset();tgSecSend(u,'pass');showLogin('login',{login:ctx.login});toast('Пароль изменён. Войдите с новым паролем.','key')};$('#fg-code',el).focus()}
+      delete FG[l];LG_PW[u.login]=p;aiPassOff(u.id);delete u.tmpPass;u.pwBad=0;if(u.id==='admin')admReset();tgSecSend(u,'pass');showLogin('login',{login:ctx.login});toast('Пароль изменён. Войдите с новым паролем.','key')};$('#fg-code',el).focus()}
 }

@@ -22,7 +22,7 @@ import {
   TARIFF_PERIODS,
 } from '@buhuchet/domain';
 import { z } from 'zod';
-import { IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
+import { CHANGE_VIA, IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
 import { ContractorRegdocs } from './contractor-regdocs';
 import { YearMonth } from './kpi';
 import { listPageSchema } from './list';
@@ -616,7 +616,7 @@ export const ContractorHistory = z.object({
       at: z.iso.datetime(),
       actor: z.string().nullable(),
       /** `telegram` — сделано в чате бота («через Telegram»). */
-      via: z.enum(['telegram']).nullable().optional(),
+      via: z.enum(CHANGE_VIA).nullable().optional(),
       entity: z.string(),
       action: z.string(),
       reason: z.string().nullable(),

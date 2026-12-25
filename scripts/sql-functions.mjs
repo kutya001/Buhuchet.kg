@@ -40,6 +40,7 @@ export const MODULE_RULES = [
   [/^app\.lead_/, 'admin: заявки'],
   [/^app\.(telegram_|bell_)/, 'telegram'],
   [/^app\.video_/, 'kb'],
+  [/^app\.ai_/, 'ai'],
   [/^app\.subscription/, 'admin: подписки'],
   [/^(app\.dm_|dm\.)/, 'datamart'],
 ];

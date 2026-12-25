@@ -13,7 +13,7 @@ import {
   TERM_DAYS_MAX,
 } from '@buhuchet/domain';
 import { z } from 'zod';
-import { IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
+import { CHANGE_VIA, IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
 import { CalSliceParams } from './calendar-slice';
 import { SocfundBrief } from './contractors';
 import { listPageSchema } from './list';
@@ -568,7 +568,7 @@ export const ReportHistoryEntry = z.object({
   at: z.iso.datetime(),
   actor: z.string().nullable(),
   /** Откуда сделано: `telegram` — кнопкой или ответом в чате бота («через Telegram»); пусто — на сайте. */
-  via: z.enum(['telegram']).nullable().optional(),
+  via: z.enum(CHANGE_VIA).nullable().optional(),
   action: z.string(),
   reason: z.string().nullable(),
   changes: z.array(

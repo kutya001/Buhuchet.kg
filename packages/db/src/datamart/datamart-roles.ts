@@ -12,6 +12,16 @@ export const DM_CLOSED_TABLES = [
   // запросы пользователей администратору, блок 7, пункт 3; миграция 0179).
   'request_notes',
   'admin_login_codes',
+  // Подключение ИИ (доработки 25.12.2026, миграция 0213): вход и ключи, журнал с полными ответами по правам
+  // каждого сотрудника и предложения, которые видит только их владелец.
+  'ai_clients',
+  'ai_codes',
+  'ai_connections',
+  'ai_log',
+  'ai_platform',
+  'ai_proposal_lines',
+  'ai_proposals',
+  'ai_tokens',
   'contractor_page_grants',
   'contractor_telegram_tokens',
   // «Мои запросы» консоли — личные запросы администратора (миграция 0177, блок 4, пункт 2).

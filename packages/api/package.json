@@ -22,6 +22,7 @@
     "@buhuchet/shared": "workspace:*",
     "@hono/node-server": "catalog:",
     "@hono/zod-openapi": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
     "drizzle-orm": "catalog:",
     "hono": "catalog:",
     "zod": "catalog:"

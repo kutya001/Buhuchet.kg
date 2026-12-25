@@ -50,3 +50,6 @@ export const RecordAudit = z.object({
   updatedBy: z.string().nullable(),
 });
 export type RecordAudit = z.infer<typeof RecordAudit>;
+
+/** Откуда сделано изменение, если не с экрана: «через Telegram» и «через ИИ» в историях. */
+export const CHANGE_VIA = ['telegram', 'ai'] as const;

@@ -230,6 +230,10 @@ export const HISTORY_ACTIONS = [
   'page_msg',
   'page_msg_answer',
   'from_appeal',
+  // Подключение ИИ сотрудника (доработки 25.12.2026; прототип `aiConnAdd`, `aiConnOff`): «Подключён ИИ» и
+  // «Отключён ИИ» — в истории сотрудника, название подключения — в `reason` (пишет база, миграция 0213).
+  'ai_on',
+  'ai_off',
 ] as const;
 export type HistoryAction = (typeof HISTORY_ACTIONS)[number];
 

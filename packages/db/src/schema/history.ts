@@ -56,7 +56,7 @@ export const auditLog = pgTable(
     via: text('via').default(sql`nullif(current_setting('app.via', true), '')`),
   },
   (t) => [
-    check('audit_log_via_check', sql`${t.via} is null or ${t.via} = 'telegram'`),
+    check('audit_log_via_check', sql`${t.via} is null or ${t.via} in ('telegram', 'ai')`),
     index('audit_log_entity_idx').on(t.orgId, t.entity, t.entityId, t.at),
     // Свои действия пользователя: отметка шагов «Базы знаний» по истории (docs/decisions.md п. Г-2).
     index('audit_log_actor_idx').on(t.orgId, t.actorUserId, t.entity, t.at),

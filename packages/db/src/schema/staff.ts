@@ -32,6 +32,8 @@ export const employees = pgTable(
      * правом «Сотрудники и роли»; память организации не занимает.
      */
     photoKey: text('photo_key'),
+    /** «Мой ИИ» → режим «Делать сразу» (доработки 25.12.2026, П6): действует, пока его разрешает владелец. */
+    aiFast: boolean('ai_fast').notNull().default(false),
     /** Нет — сотрудник заблокирован владельцем: не входит, его контрагентов передают другому. */
     active: boolean('active').notNull().default(true),
     createdBy: uuid('created_by').references(() => users.id),

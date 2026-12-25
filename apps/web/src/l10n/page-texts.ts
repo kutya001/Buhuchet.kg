@@ -72,6 +72,7 @@ export const PAGE_TEXTS = {
     'land.',
     'report.month.',
     'telegram.via',
+    'ai.via',
     // «Видео» в «Помощи» (прототип v220): окно видео — то же, что на лендинге и в программе.
     'video.',
     'tab.',

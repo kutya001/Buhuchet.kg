@@ -1,3 +1,4 @@
+import { changeVia, type ChangeVia } from './context';
 import {
   auditActorName,
   isScaleStatus,
@@ -68,7 +69,7 @@ export interface StatusHistoryItem {
   reason: string | null;
   actor: string | null;
   /** `telegram` — статус сменён в чате бота («через Telegram»); пусто — на сайте. */
-  via: 'telegram' | null;
+  via: ChangeVia | null;
   /** Файл к смене статуса; `available` — не удалён (его можно скачать). */
   file: { id: string; name: string; available: boolean } | null;
 }
@@ -106,7 +107,7 @@ export async function readStatusHistory(
     .orderBy(asc(statusHistory.at), asc(statusHistory.id));
   return rows.map(({ actorUserId, actorName, fileId, fileName, fileState, via, ...r }) => ({
     ...r,
-    via: via === 'telegram' ? via : null,
+    via: changeVia(via),
     actor: auditActorName(actorUserId, actorName),
     file:
       fileId && fileName ? { id: fileId, name: fileName, available: fileState === 'ready' } : null,

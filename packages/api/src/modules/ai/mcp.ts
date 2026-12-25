@@ -1,0 +1,90 @@
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { hashSessionToken, isSessionTokenShape } from '@buhuchet/adapters/tokens';
+import { aiCallerByToken, type AiCaller } from '@buhuchet/db';
+import type { Context } from 'hono';
+import type { ApiDeps } from '../../deps';
+import type { AppEnv } from '../../env';
+import { apiError } from '../../errors';
+import { subscriptionToday } from '../../subscription-access';
+import type { AppFetch } from './dispatch';
+import { mcpResource, resourceMetadataUrl, siteOrigin } from './oauth';
+import { runAiTool, textsOf } from './run-tool';
+import { AI_TOOLS } from './tools';
+
+/*
+ * Адрес подключения ИИ `/api/mcp` (доработки 25.12.2026, «Для разработки»): MCP поверх HTTP без состояния —
+ * сеансов MCP нет, каждый запрос сам несёт токен, поэтому работает и на Vercel, и на VPS. Протокол ведёт
+ * официальная библиотека: и новую версию (2026-07-28), и прежнюю (2025-11-25), которой пока говорят многие.
+ * Токен проверяется на каждый запрос заново: снятое право, блокировка и выключатель действуют сразу.
+ */
+
+/** Больше Claude не пришлёт: суммы из файла — до 200 строк. */
+const MCP_BODY_MAX = 512 * 1024;
+const CLAUDE_ORIGINS = new Set(['https://claude.ai', 'https://claude.com']);
+
+const BEARER = /^Bearer ([A-Za-z0-9_-]{1,200})$/i;
+
+export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
+  const handler = createMcpHandler(
+    async (ctx) => {
+      const caller = ctx.authInfo?.extra?.caller as AiCaller;
+      const t = await textsOf(deps);
+      const server = new McpServer(
+        { name: 'buhuchet', title: 'Buhuchet.kg', version: deps.config.APP_VERSION },
+        { instructions: t(caller.isPlatformAdmin ? 'ai.mcp.about_admin' : 'ai.mcp.about') },
+      );
+      for (const tool of AI_TOOLS) {
+        if (caller.isPlatformAdmin !== (tool.who === 'admin')) continue;
+        server.registerTool(
+          tool.name,
+          {
+            title: t(tool.title),
+            description: tool.description,
+            inputSchema: tool.input,
+            annotations: {
+              readOnlyHint: !tool.write,
+              destructiveHint: false,
+              openWorldHint: false,
+            },
+          },
+          async (args: Record<string, unknown>) => {
+            const { text, failed } = await runAiTool(deps, fetchApp, caller, tool, args);
+            return { content: [{ type: 'text' as const, text }], isError: failed };
+          },
+        );
+      }
+      return server;
+    },
+    {
+      legacy: 'stateless',
+      responseMode: 'json',
+      maxRequestBodySize: MCP_BODY_MAX,
+      onerror: (err) => deps.logger.warn({ err }, 'MCP: запрос не разобран'),
+    },
+  );
+
+  return async (c: Context<AppEnv>) => {
+    const origin = c.req.header('origin');
+    if (origin && !CLAUDE_ORIGINS.has(origin) && origin !== siteOrigin(deps)) {
+      return c.json(apiError('origin_mismatch', 'Запрос с другого сайта отклонён'), 403);
+    }
+    const token = BEARER.exec(c.req.header('authorization') ?? '')?.[1];
+    const caller =
+      token && isSessionTokenShape(token)
+        ? await aiCallerByToken(deps.db, hashSessionToken(token), {
+            resource: mcpResource(deps),
+            today: subscriptionToday(deps),
+          })
+        : null;
+    if (!token || !caller) {
+      c.header(
+        'www-authenticate',
+        `Bearer resource_metadata="${resourceMetadataUrl(deps)}"${token ? ', error="invalid_token"' : ''}`,
+      );
+      return c.json(apiError('unauthorized', 'Подключите Claude заново'), 401);
+    }
+    return handler.fetch(c.req.raw, {
+      authInfo: { token: '', clientId: caller.connectionId, scopes: [], extra: { caller } },
+    });
+  };
+}

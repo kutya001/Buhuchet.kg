@@ -1,3 +1,4 @@
+import { viaText } from '../status/via';
 import {
   allocationText,
   bishkekDate,
@@ -781,6 +782,6 @@ export function contractorHistoryItem(t: Translate, e: Entry, names: Names): Tim
         : e.entity === 'sent_file'
           ? sentHistoryActor(t, e)
           : (e.actor ?? t('status.system')),
-    via: e.via === 'telegram' ? t('telegram.via') : null,
+    via: viaText(t, e.via),
   };
 }

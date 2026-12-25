@@ -1,4 +1,5 @@
 import {
+  type AiAccess,
   auditActorName,
   FEATURES,
   PAGE_SECTIONS,
@@ -69,6 +70,10 @@ export interface OrgPolicyRecord extends OrgPolicy {
    * просмотр по ссылке, блок 5, пункт 10): сначала выключены, меняет только владелец.
    */
   dashLinks: boolean;
+  /** «Подключение ИИ», «Что доступно ИИ» и «Делать сразу» (доработки 25.12.2026, П1). */
+  aiEnabled: boolean;
+  aiAccess: AiAccess;
+  aiFast: boolean;
   /** Роль по умолчанию для новых сотрудников; null — не выбрана. */
   defaultRoleId: string | null;
   defaultRoleName: string | null;
@@ -188,6 +193,9 @@ export async function getOrgPolicy(tx: Tx, orgId: string): Promise<OrgPolicyReco
     cpFilesUpload: s.cpFilesUpload,
     extApi: s.extApi,
     dashLinks: s.dashLinks,
+    aiEnabled: s.aiEnabled,
+    aiAccess: s.aiAccess,
+    aiFast: s.aiFast,
     // В базе — time «09:00:00», в интерфейсе — «09:00».
     digestTime: s.digestTime.slice(0, 5),
     weekDay: weekDayOf(r.weekDay),

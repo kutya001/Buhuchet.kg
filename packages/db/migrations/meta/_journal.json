@@ -1492,6 +1492,13 @@
       "when": 1798107100538,
       "tag": "0212_video_client_first",
       "breakpoints": true
+    },
+    {
+      "idx": 213,
+      "version": "7",
+      "when": 1798167464532,
+      "tag": "0213_ai_connect",
+      "breakpoints": true
     }
   ]
 }

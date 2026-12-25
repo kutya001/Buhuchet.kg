@@ -17,6 +17,7 @@ import {
   type UiTextKey,
 } from '@buhuchet/domain';
 import { z } from 'zod';
+import { AiAccessSchema } from './ai';
 import { RecordAudit, RecordVersion, Uuid } from './common';
 import { Phone } from './staff';
 
@@ -181,6 +182,13 @@ export const OrgPolicy = z.object({
    */
   dashLinks: z.boolean(),
   /**
+   * «Подключение ИИ» (доработки 25.12.2026, П1): разрешить сотрудникам подключать свой Claude; «Что
+   * доступно ИИ» и «Разрешить режим «Делать сразу»». Сначала выключено, меняет только владелец.
+   */
+  aiEnabled: z.boolean(),
+  aiAccess: AiAccessSchema,
+  aiFast: z.boolean(),
+  /**
    * «Час напоминаний», ЧЧ:ММ по Бишкеку: в этот час каждый день уходят напоминания о сроках, недельная
    * сводка (в свой день) и сводка дня в общий чат (блок «Telegram-уведомления», прототип v111).
    */
@@ -270,6 +278,10 @@ export const UpdateOrgPolicyRequest = z.object({
   extApi: z.boolean().optional(),
   /** «Дашборды по ссылке». Меняет только владелец; в демо-организации — нельзя. */
   dashLinks: z.boolean().optional(),
+  /** «Подключение ИИ», «Что доступно ИИ», «Делать сразу». Меняет только владелец. */
+  aiEnabled: z.boolean().optional(),
+  aiAccess: AiAccessSchema.optional(),
+  aiFast: z.boolean().optional(),
   digestTime: NoticeTime.optional(),
   /** День недельной сводки, 1–7 (понедельник … воскресенье). */
   weekDay: z.number().int().min(1).max(7).optional(),

@@ -1,3 +1,4 @@
+import { CHANGE_VIA } from './common';
 import { ROLLBACK_REASON_MAX, STATUS_SCALES } from '@buhuchet/domain';
 import { z } from 'zod';
 
@@ -20,7 +21,7 @@ export const StatusHistoryEntry = z.object({
   reason: z.string().nullable(),
   actor: z.string().nullable(),
   /** Откуда сделано: `telegram` — кнопкой или ответом в чате бота («через Telegram»); пусто — на сайте. */
-  via: z.enum(['telegram']).nullable().optional(),
+  via: z.enum(CHANGE_VIA).nullable().optional(),
   /** Файл к смене статуса (квитанция и т. п.); `available` — не удалён и его можно скачать. */
   file: z.object({ id: z.uuid(), name: z.string(), available: z.boolean() }).nullable().optional(),
 });

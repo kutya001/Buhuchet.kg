@@ -92,6 +92,8 @@ export const TELEGRAM_TEXTS = {
   'telegram.weekday.6': { ru: 'воскресенье', section: S },
   // Отметка у записи истории, сделанной кнопкой или ответом в чате бота (прототип `histVia`).
   'telegram.via': { ru: 'через Telegram', section: S },
+  // То же у изменений через ИИ (доработки 25.12.2026, П6).
+  'ai.via': { ru: 'через ИИ', section: S },
   'telegram.photo_name': { ru: 'Фото из Telegram {date}.jpg', section: S },
   'telegram.file_name': { ru: 'Файл из Telegram {date}', section: S },
   'telegram.week.contractor': { ru: '• {contractor}: {what}', section: S },
@@ -145,6 +147,7 @@ export const TELEGRAM_TEXTS = {
   'telegram.kind.request_new': { ru: 'Новый запрос', section: S },
   'telegram.kind.request_reply': { ru: 'Ответ автора в запросе', section: S },
   'telegram.kind.site': { ru: 'Сайт организации', section: S },
+  'telegram.kind.ai_admin': { ru: 'Подключён ИИ администратора', section: S },
   'telegram.kind.site_complaint': { ru: 'Жалоба на сайт', section: S },
   // {что} сообщения «Новый чек на проверку» (прототип SUB_WHAT строчными) и сверка хранилища (поток Т,
   // этап 1, П12–П13; в прототипе сообщения о сверке нет — docs/deviations.md п. Т-24).

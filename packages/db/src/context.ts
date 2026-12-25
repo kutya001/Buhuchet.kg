@@ -39,6 +39,8 @@ export interface OrgContext {
   userId?: string | null;
   /** Вид работы — предел времени запросов; по умолчанию `request`. */
   kind?: QueryKind;
+  /** Действие сделано через ИИ сотрудника: история и статусы получают пометку «через ИИ» (`app.via`). */
+  via?: 'ai';
 }
 
 /**
@@ -56,8 +58,17 @@ export async function withOrgContext<T>(
     await tx.execute(
       sql`select set_config('app.org_id', ${ctx.orgId}, true), set_config('app.user_id', ${ctx.userId ?? ''}, true), ${timeoutSetting(ctx.kind)}`,
     );
+    if (ctx.via) await markVia(tx, ctx.via);
     return fn(tx);
   });
+}
+
+/**
+ * Пометить транзакцию «через Telegram» или «через ИИ»: записи истории (`audit_log`, `status_history`),
+ * сделанные в ней, получают `via` значением столбца по умолчанию.
+ */
+export async function markVia(tx: Tx, via: ChangeVia): Promise<void> {
+  await tx.execute(sql`select set_config('app.via', ${via}, true)`);
 }
 
 /**
@@ -76,3 +87,8 @@ export async function withOrgContext<T>(
 export function timeoutSetting(kind: QueryKind = 'request') {
   return sql`set_config('statement_timeout', ${String(QUERY_TIMEOUT_MS[kind])}, true), set_config('idle_in_transaction_session_timeout', ${String(IDLE_IN_TRANSACTION_TIMEOUT_MS[kind])}, true), set_config('jit', 'off', true)`;
 }
+
+/** Откуда сделано изменение, если не с экрана (`app.via`): «через Telegram», «через ИИ». */
+export type ChangeVia = 'telegram' | 'ai';
+export const changeVia = (via: string | null): ChangeVia | null =>
+  via === 'telegram' || via === 'ai' ? via : null;

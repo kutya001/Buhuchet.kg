@@ -1,6 +1,7 @@
 import type { AppConfig } from '@buhuchet/adapters';
 import {
   cleanupContractorPageGrants,
+  cleanupAi,
   cleanupDmConsoleLog,
   cleanupDmLinks,
   cleanupDmRequests,
@@ -77,7 +78,10 @@ export const cleanupSchedulerRuns: Job = {
     // Ссылки на дашборды (доработки 11.12.2026, блок 6, пункт 5): журнал открытий — год, запомненные
     // браузеры с истёкшим или прежним кодом, просроченная общая память дашбордов.
     const links = await cleanupDmLinks(ctx.db, DM_LINK_LOG_KEEP_DAYS);
-    return runs.length + inbox + outbox + requests + consoleLog + links;
+    // Подключение ИИ (доработки 25.12.2026, П7): обращения старше года, сгоревшие ключи входа, подключения,
+    // которые долго молчали.
+    const ai = await cleanupAi(ctx.db);
+    return runs.length + inbox + outbox + requests + consoleLog + links + ai;
   },
 };
 

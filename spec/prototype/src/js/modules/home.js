@@ -58,6 +58,8 @@ function renderHome(body,tab){
 
 /* «Ждут моих действий» (доработки 29.11.2026): что вернули мне, что ждёт моего подтверждения, остановленные повторы моих задач. Пусто — блока нет */
 function homeActList(){const out=[];
+  // Предложения ИИ и принятые тексты клиентам (доработки 25.12.2026, П6 и П11)
+  aiWaitList().forEach(p=>out.push({k:'a'+p.id,icon:AI_KIND[p.kind].i,color:'yellow',t1:p.title,t2:aiWaitTxt(p),d:p.at.slice(0,10)}));
   visReports().filter(r=>r.resp===S.me&&r.status==='Требует исправления'&&!r.superseded).forEach(r=>out.push({k:'r'+r.id,icon:'refresh',color:'red',t1:`${repTitle(r)} · ${CPM[r.cp].name}`,t2:'Отчёт вернули на исправление',d:r.due}));
   if(feat('tasks')){allTasks().filter(t=>t.exec===S.me&&t.status==='На доработке').forEach(t=>out.push({k:'t'+t.id,icon:'refresh',color:'red',t1:t.title,t2:'Задачу вернули на доработку'+(t.rework?': '+t.rework:''),d:t.date}));
     allTasks().filter(t=>taskPend(t)&&!taskConfWhy(t)).forEach(t=>out.push({k:'t'+t.id,icon:'hourglass',color:'purple',t1:t.title,t2:`Ждёт вашего подтверждения · выполнил ${empName(t.exec)||'—'}`,d:t.doneAt||t.date}));
@@ -66,4 +68,4 @@ function homeActList(){const out=[];
   return out}
 function homeActHtml(){const l=homeActList();if(!l.length)return '';const all=!!S.homeActAll,show=all?l:l.slice(0,5);
   return `<div class="box home-act"><h3>Ждут моих действий<span class="pill sm">${l.length}</span><span class="grow"></span>${l.length>5?`<button class="linkbtn" data-hmore style="text-transform:none;letter-spacing:0;font-size:12.5px">${all?'Свернуть':'Показать все'}</button>`:''}</h3><div class="list">${show.map(x=>`<div class="li" data-hact="${x.k}" tabindex="0"><span class="pl-dot ${x.color}">${ic(x.icon)}</span><div class="grow"><div class="t1">${esc(x.t1)}</div><div class="t2">${esc(x.t2)}</div></div></div>`).join('')}</div></div>`}
-function homeActRun(k){const id=k.slice(1);if(k[0]==='r')return openReport(REPORTS.find(r=>r.id===+id));if(k[0]==='t')return openTask(allTasks().find(t=>t.id===id));if(k[0]==='s')return calSerDlg(TSER.find(s=>s.id===id))}
+function homeActRun(k){const id=k.slice(1);if(k[0]==='a')return aiPropOpen(AI_PROPS.find(p=>p.id===id));if(k[0]==='r')return openReport(REPORTS.find(r=>r.id===+id));if(k[0]==='t')return openTask(allTasks().find(t=>t.id===id));if(k[0]==='s')return calSerDlg(TSER.find(s=>s.id===id))}

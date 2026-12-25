@@ -87,7 +87,7 @@ describe('rolesForNewOrganization', () => {
     ]);
   });
 
-  it('владелец имеет все 47 прав', () => {
+  it('владелец имеет все 48 прав', () => {
     const owner = roles[0]!;
     const all = effectivePermissions({
       employeeId: 'e1',
@@ -95,10 +95,10 @@ describe('rolesForNewOrganization', () => {
       permissions: new Set(owner.permissions),
       scopes: owner.scopes,
     });
-    expect(all).toHaveLength(47);
+    expect(all).toHaveLength(48);
   });
 
-  it('главный бухгалтер — всё, кроме прав владельца, «Сотрудников и ролей», отката, архива, массовых изменений, «Управлять папками», «Витрины данных» и сайта организации; «Все»', () => {
+  it('главный бухгалтер — всё, кроме прав владельца, «Сотрудников и ролей», отката, архива, массовых изменений, «Управлять папками», «Витрины данных», сайта организации и своего ИИ; «Все»', () => {
     const chief = roles[1]!;
     // «Витрина данных» в стандартных ролях — только у владельца (прототип v155), «Массово изменять
     // параметры контрагентов» — тоже (прототип v189: шаблоны ролей его не дают); права сайта организации
@@ -116,6 +116,7 @@ describe('rolesForNewOrganization', () => {
       'org',
       'siteEdit',
       'rollback',
+      'aiOwn',
     ]);
     expect(Object.values(chief.scopes)).toEqual(SCOPE_GROUPS.map(() => 'all'));
   });

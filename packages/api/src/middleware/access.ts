@@ -60,7 +60,11 @@ export function orgContextOf(c: Context<AppEnv>): OrgContext {
   if (!session?.orgId) {
     throw new HTTPException(403, { res: Response.json(forbidden(), { status: 403 }) });
   }
-  return { orgId: session.orgId, userId: session.userId };
+  return {
+    orgId: session.orgId,
+    userId: session.userId,
+    ...(session.via ? { via: session.via } : {}),
+  };
 }
 
 /**
@@ -73,8 +77,14 @@ export function asSessionUser<T>(
   fn: (tx: Tx, inOrg: boolean) => Promise<T>,
 ): Promise<T> {
   return session.orgId
-    ? withOrgContext(deps.db, { orgId: session.orgId, userId: session.userId }, (tx) =>
-        fn(tx, true),
+    ? withOrgContext(
+        deps.db,
+        {
+          orgId: session.orgId,
+          userId: session.userId,
+          ...(session.via ? { via: session.via } : {}),
+        },
+        (tx) => fn(tx, true),
       )
     : withUserContext(deps.db, session.userId, (tx) => fn(tx, false));
 }
