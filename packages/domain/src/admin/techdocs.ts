@@ -217,6 +217,7 @@ const ADM_INFO: Readonly<
   kbadm: ['nav.kb_content', 'nav.desc.kbadm', 6],
   tdocs: ['nav.tdocs', 'nav.desc.tdocs', 7],
   runs: ['nav.runs', 'nav.desc.runs', 2],
+  ai: ['nav.ai', 'nav.desc.ai', 3],
   tg: ['nav.telegram', 'nav.desc.tg', 3],
 };
 

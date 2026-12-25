@@ -98,8 +98,7 @@ async function stopKey(deps: ApiDeps, c: Context<AppEnv>): Promise<string | null
   const platform = await aiPlatformSettings(deps.db);
   if (!session.orgId || !access) {
     if (!session.isPlatformAdmin) return 'ai.stop.any';
-    // Вход ИИ администратора — вместе с его набором функций и уведомлением другим администраторам (П12).
-    return platform.enabled ? 'ai.stop.admin_later' : AI_STOP_KEYS.platform_off;
+    return platform.enabled ? null : AI_STOP_KEYS.platform_off;
   }
   const orgId = session.orgId;
   const policy = await withOrgContext(deps.db, { orgId, userId: session.userId }, (tx) =>

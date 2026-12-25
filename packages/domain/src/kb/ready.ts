@@ -453,6 +453,8 @@ export const KB_READY_MODULES: ReadonlySet<string> = new Set<MenuModuleId>([
   'tdocs',
   // «Запуски» (прототип v132).
   'runs',
+  // «ИИ» (прототип v221).
+  'ai',
   // «Витрина данных» (общий план 20.11): у организаций и в Админке.
   'dm',
 ]);

@@ -77,7 +77,7 @@ export const AI_ADM_TEXTS = {
   'ai.adm.col_n': { ru: 'Обращений', section: S },
   'ai.adm.col_st': { ru: 'Состояние', section: S },
   'ai.adm.platform': { ru: 'Платформа', section: S },
-  'ai.adm.count': { ru: '{n} подключение', section: S },
+  'ai.adm.count.one': { ru: '{n} подключение', section: S },
   'ai.adm.count.few': { ru: '{n} подключения', section: S },
   'ai.adm.count.many': { ru: '{n} подключений', section: S },
   'ai.adm.empty': { ru: 'Подключений пока нет', section: S },

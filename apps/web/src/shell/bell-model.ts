@@ -155,6 +155,9 @@ export function bellGoOf(
       return record ? { kind: 'href', href: `${APP_PATH}/orgs/subs?org=${id}` } : null;
     case 'storage_check':
       return { kind: 'href', href: `${APP_PATH}/afiles/check` };
+    // Подключён ИИ администратора (доработки 25.12.2026, П12): Админка → «ИИ» → «Подключения».
+    case 'ai_adm':
+      return { kind: 'href', href: `${APP_PATH}/ai/conn` };
     // «Шаблон перестал работать» (Витрина данных, этап 2, П4 и П7): Админка → «Витрина данных» →
     // «Шаблоны» с окном шаблона.
     case 'dm_template':

@@ -18,7 +18,6 @@ export const AI_TEXTS = {
     section: S,
   },
   'ai.stop.any': { ru: 'Нет доступа', section: S },
-  'ai.stop.admin_later': { ru: 'Вход ИИ администратора платформы ещё не открыт', section: S },
   'ai.stop.rate': { ru: 'Больше {n} запросов в минуту: подождите минуту', section: S },
   'ai.stop.sec_feature_off': {
     ru: 'Раздел «{раздел}» выключен в учётной политике организации',
