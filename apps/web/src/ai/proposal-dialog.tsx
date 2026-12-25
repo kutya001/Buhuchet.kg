@@ -74,8 +74,10 @@ export function ProposalDialog({
       (v) => v.proposal,
     );
     if (!res) return;
-    if (res.written) toast(t('ai.prop.toast.done', { n: res.written }));
-    else toast(t('ai.prop.toast.none'), { bad: true, icon: 'alert' });
+    if (res.written) {
+      const left = res.proposal.state === 'wait';
+      toast(t(left ? 'ai.prop.toast.done_left' : 'ai.prop.toast.done', { n: res.written }));
+    } else toast(t('ai.prop.toast.none'), { bad: true, icon: 'alert' });
   };
   const reject = async () => {
     if (await act.change(() => proposalCalls.reject(p.id)))

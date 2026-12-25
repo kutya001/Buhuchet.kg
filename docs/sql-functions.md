@@ -92,7 +92,7 @@
 | `app.subscription_payments_guard` | admin: подписки | 0165_package_2011 | invoker | — | `packages/db/src/subscriptions/subscriptions.test.ts` |
 | `app.subscriptions_launch` | admin: подписки | 0165_package_2011 | definer | нет | `packages/db/src/auth/request-access.test.ts`, `packages/db/src/subscriptions/subscription-new-org.test.ts`, `packages/db/src/subscriptions/subscriptions-launch-release.test.ts` |
 | `app.ai_access` | ai | 0214_ai_actions | definer | нет | `packages/db/src/package-0612.test.ts` |
-| `app.ai_cleanup` | ai | 0213_ai_connect | definer | нет | нет |
+| `app.ai_cleanup` | ai | 0214_ai_actions | definer | нет | нет |
 | `app.ai_client_get` | ai | 0213_ai_connect | definer | нет | нет |
 | `app.ai_client_save` | ai | 0213_ai_connect | definer | нет | нет |
 | `app.ai_close` | ai | 0213_ai_connect | definer | нет | нет |

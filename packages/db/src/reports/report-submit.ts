@@ -823,7 +823,11 @@ export async function restoreReportAmount(
 ): Promise<void> {
   const r = await lockReport(tx, id, ctx.scope);
   const amount = r.amount === null ? null : Number(r.amount);
-  if (amount !== now || r.superseded) throw new ReportChangedError(id, r.version);
+  // Сдали или оплатили больше, чем было раньше, — сумма назад не возвращается (docs/deviations.md#О-239).
+  const paidOver = Number(r.paid) > (back.amount ?? 0);
+  if (amount !== now || r.superseded || paidOver || !OPEN_REPORT_STATUSES.has(r.status)) {
+    throw new ReportChangedError(id, r.version);
+  }
   await tx
     .update(reports)
     .set({ amount: back.amount, amountAuto: back.auto, ...bump() })

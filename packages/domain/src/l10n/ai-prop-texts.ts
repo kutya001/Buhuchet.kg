@@ -35,6 +35,10 @@ export const AI_PROP_TEXTS = {
   'ai.prop.btn.ok_n': { ru: 'Принять: {n} из {из}', section: S },
   'ai.prop.btn.close': { ru: 'Готово', section: S },
   'ai.prop.toast.done': { ru: 'Записано: {n}. В истории — «через ИИ»', section: S },
+  'ai.prop.toast.done_left': {
+    ru: 'Записано: {n}. Остальные строки ждут. В истории — «через ИИ»',
+    section: S,
+  },
   'ai.prop.toast.none': { ru: 'Записать нечего: записи уже изменились', section: S },
   'ai.prop.toast.no': { ru: 'Предложение отклонено', section: S },
   'ai.prop.toast.gone': {
@@ -84,6 +88,10 @@ export const AI_PROP_TEXTS = {
   // Ответ ИИ.
   'ai.prop.made': {
     ru: 'Подготовил предложение: {что}. Строк: {n}. Пока ничего не записано: посмотрите «Было / Станет» и нажмите «Принять».',
+    section: S,
+  },
+  'ai.prop.made_must': {
+    ru: 'Это важное действие: оно ждёт «Принять» и в режиме «Делать сразу».',
     section: S,
   },
   'ai.prop.made_msg': {
@@ -152,6 +160,11 @@ export const AI_PROP_TEXTS = {
   'ai.prop.log.form': { ru: 'Сохранено в форме', section: S },
   'ai.prop.log.accept': { ru: 'Нажато «Принять»', section: S },
   'ai.prop.log.reject': { ru: 'Нажато «Отклонить»', section: S },
+  'ai.prop.log.reject_rest': { ru: 'Отклонены оставшиеся строки', section: S },
+  'ai.prop.log.before': {
+    ru: 'Записано раньше строк: {n}, остальные не записаны',
+    section: S,
+  },
   'ai.prop.log.written': { ru: 'Записано строк: {n} из {из}', section: S },
   'ai.prop.log.nothing': { ru: 'Ничего не записано', section: S },
   'ai.msg.log.title': { ru: 'Сообщение клиенту: {кто}', section: S },

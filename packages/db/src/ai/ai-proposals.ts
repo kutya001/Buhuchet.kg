@@ -213,8 +213,8 @@ export async function setAiLine(
       ...(to.undo === undefined ? {} : { undo: to.undo }),
       ...(to.after
         ? { after: sql`${aiProposalLines.after} || ${JSON.stringify(to.after)}::jsonb` }
-        : to.state === 'rejected'
-          ? // Анкета нового контрагента (П15) после отказа не нужна: личные данные не храним.
+        : to.state !== 'wait' && to.state !== 'accepted'
+          ? // Анкета нового контрагента (П15) после решения не нужна: личные данные не храним.
             { after: sql`${aiProposalLines.after} - 'draft' - 'request'` }
           : {}),
     })

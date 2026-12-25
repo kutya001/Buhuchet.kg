@@ -594,8 +594,18 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
       ]);
       expect((await accept(p)).written).toBe(2);
       expect(await assigned(cp.id)).toEqual(['soc']);
+      // Отмена назначения убирает и созданные им отчёты «К сдаче».
+      const made = async () =>
+        (
+          await admin()
+            .select({ code: schema.reports.reportTypeCode })
+            .from(schema.reports)
+            .where(eq(schema.reports.contractorId, cp.id))
+        ).filter((r) => r.code === 'soc').length;
+      expect(await made()).toBeGreaterThan(0);
       expect(await undo((await lastLog()).id)).toBe(2);
       expect(await assigned(cp.id)).toEqual(['nds']);
+      expect(await made()).toBe(0);
     });
 
     it('auto: недостающие обязательные платформа подбирает сама', async () => {

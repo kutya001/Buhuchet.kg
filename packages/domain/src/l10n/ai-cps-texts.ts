@@ -44,11 +44,11 @@ export const AI_CPS_TEXTS = {
   'ai.cps.f.contact': { ru: 'Контактное лицо', section: S },
   'ai.cps.f.contract': { ru: 'Договор', section: S },
   'ai.cps.f.note': { ru: 'Примечание', section: S },
-  'ai.cps.f.regimeCode': { ru: 'Режим налогообложения', section: S },
-  'ai.cps.f.regime2Code': { ru: 'Дополнительный режим', section: S },
+  'ai.cps.f.regime_code': { ru: 'Режим налогообложения', section: S },
+  'ai.cps.f.regime2_code': { ru: 'Дополнительный режим', section: S },
   'ai.cps.f.benefits': { ru: 'Льготы и статусы', section: S },
   'ai.cps.f.gked': { ru: 'Основной ГКЭД', section: S },
-  'ai.cps.f.gkedExtra': { ru: 'Дополнительные ГКЭД', section: S },
+  'ai.cps.f.gked_extra': { ru: 'Дополнительные ГКЭД', section: S },
   // Значения.
   'ai.cps.v.none': { ru: 'не указано', section: S },
   'ai.cps.v.none_m': { ru: 'не указан', section: S },
@@ -126,6 +126,19 @@ export const AI_CPS_TEXTS = {
   'ai.cps.new.no_name': { ru: 'без названия', section: S },
   'ai.cps.new.all': { ru: 'всё заполнено', section: S },
   'ai.cps.new.btn': { ru: 'Дополнить', section: S },
+  'ai.cps.new.made': {
+    ru: 'Прочитал документ: {кто}, ИНН {инн}. Контрагент ещё не создан: откройте форму, проверьте поля и нажмите «Сохранить».',
+    section: S,
+  },
+  'ai.cps.new.made_miss': {
+    ru: 'Прочитал документ: {кто}, ИНН {инн}. Контрагент ещё не создан: откройте форму, проверьте поля и дополните, чего нет в документе: {что}.',
+    section: S,
+  },
+  'ai.cps.new.made_many': {
+    ru: 'Подготовил предложение: {что}. Пока ничего не записано: посмотрите таблицу, дополните строки и нажмите «Принять».',
+    section: S,
+  },
+  'ai.cps.new.link': { ru: 'Открыть «Новый контрагент»', section: S },
   'ai.cps.new.dup': {
     ru: 'Контрагент с ИНН {инн} уже есть: {кто}. Второго не создаю.',
     section: S,

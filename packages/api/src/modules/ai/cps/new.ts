@@ -163,6 +163,21 @@ export const cpNewKind: AiProposalKind = {
   section: 'cps',
   bell: 'other',
   head: ['ai.col.cp', 'ai.cps.col.inn', 'ai.cps.col.regime', 'ai.cps.col.miss'],
+  made({ title, lines }, t) {
+    if (lines.length > 1) {
+      return { text: t('ai.cps.new.made_many', { что: title }), link: 'ai.prop.link' };
+    }
+    const [кто, инн, , что] = lines[0]!.cells as [string, string, string, string];
+    const full = что === t('ai.cps.new.all');
+    return {
+      text: t(full ? 'ai.cps.new.made' : 'ai.cps.new.made_miss', {
+        кто,
+        инн,
+        ...(full ? {} : { что }),
+      }),
+      link: 'ai.cps.new.link',
+    };
+  },
   async check({ tx, caller, t, today }, lines) {
     const { subject } = caller.access!;
     const own = ownEmployeeOf(subject);

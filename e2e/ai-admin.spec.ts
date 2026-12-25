@@ -235,6 +235,9 @@ test('(доработки 25.12.2026, П10) помощь: каждая ссыл�
     await page.goto(path);
     const dialog = page.getByRole('dialog', { name: tx[title]! });
     await expect(dialog, path).toBeVisible();
+    if (path.includes('profile=ai_log')) {
+      await expect(dialog.locator('[data-ai-my-log]'), path).toBeVisible();
+    }
     await stillElement(dialog);
     await closeWindow(dialog);
     // Закрытое окно ещё снимает свою запись истории — переход раньше прервётся (№ 6).

@@ -139,6 +139,8 @@ export interface AiProposalKind {
   undo?: AiKindUndo;
   /** Ячейки для окна, если в ответ Claude и в журнал уходят скрытые: прежние телефон и почта (П15). */
   windowCells?(line: AiProposalLineRow): string[];
+  /** Своими словами в ответе Claude: у нового контрагента открывается форма, а не «Было / Станет» (П15). */
+  made?(draft: ProposalDraft, t: Tr): { text: string; link: string };
   /** Что открывает записанная строка. */
   open?(line: AiProposalLineRow): AiLogOpen | null;
 }
@@ -547,9 +549,13 @@ export async function rejectProposal(
     await setAiProposal(tx, p.id, some ? 'done' : 'rejected', now);
     await logDecision(tx, caller, p, kind, {
       title: t('ai.prop.log.title', { что: p.title }),
-      args: t('ai.prop.log.reject'),
+      args: t(some ? 'ai.prop.log.reject_rest' : 'ai.prop.log.reject'),
       result: 'rejected',
-      answer: { t: t('ai.prop.log.nothing') },
+      answer: {
+        t: some
+          ? t('ai.prop.log.before', { n: p.lines.filter((l) => l.state === 'accepted').length })
+          : t('ai.prop.log.nothing'),
+      },
       open: { k: 'prop', id: p.id },
     });
   });
@@ -619,19 +625,25 @@ export async function propose(
       return made;
     });
     const n = draft.lines.length;
+    const own = kind.made?.(draft, t);
+    // Включён режим «Делать сразу», а действие важное: сотрудник должен знать, почему оно всё равно ждёт.
+    const must = caller.fast && kind.act && !kind.steps ? t('ai.prop.made_must') : '';
+    const extra = [note, must].filter(Boolean).join('\n');
     return {
       answer: {
-        t: kind.steps
-          ? n > 1
-            ? t('ai.prop.made_msgs', { n })
-            : t('ai.prop.made_msg', { кто: draft.title })
-          : t('ai.prop.made', { что: draft.title, n }),
+        t:
+          own?.text ??
+          (kind.steps
+            ? n > 1
+              ? t('ai.prop.made_msgs', { n })
+              : t('ai.prop.made_msg', { кто: draft.title })
+            : t('ai.prop.made', { что: draft.title, n })),
         head: kind.head.map((h) => t(h)),
         rows: draft.lines.map((l) => [...l.cells]),
-        ...(note ? { x: note } : {}),
+        ...(extra ? { x: extra } : {}),
       },
       rows: n,
-      links: link(id, kind.steps ? 'ai.prop.link_msg' : 'ai.prop.link'),
+      links: link(id, own?.link ?? (kind.steps ? 'ai.prop.link_msg' : 'ai.prop.link')),
       open: { k: 'prop', id },
       result: 'proposal',
     };

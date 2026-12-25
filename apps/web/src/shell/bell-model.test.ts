@@ -172,6 +172,8 @@ describe('куда ведёт строка — как bellGo прототипа'
   it('предложение от ИИ открывается окном поверх экрана (доработки 25.12.2026, П6)', () => {
     expect(bellGoOf({ kind: 'ai_prop', id: ID }, ctx)).toEqual({ kind: 'ai_prop', id: ID });
     expect(bellGoOf({ kind: 'ai_prop', id: '../admin' }, ctx)).toBeNull();
+    // «Ваш ИИ теперь может…» — «Мой ИИ» → «Доступы» (П13).
+    expect(bellGoOf({ kind: 'ai_act', id: ID }, ctx)).toEqual({ kind: 'ai_mine' });
   });
 
   it('нет функции или права — «Запись удалена или больше вам не доступна»; незнакомое — только прочитана', () => {

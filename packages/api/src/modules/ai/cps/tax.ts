@@ -40,6 +40,9 @@ const FIELDS = ['regimeCode', 'regime2Code', 'benefits', 'gked', 'gkedExtra'] as
 type Field = (typeof FIELDS)[number];
 type Values = Partial<Pick<ContractorFields, Field>>;
 
+/** Название поля в словаре: ключи словаря — без заглавных букв. */
+const fieldKey = (k: Field) => `ai.cps.f.${k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)}`;
+
 const pickValues = (from: Values, keys: readonly Field[]): Values =>
   Object.fromEntries(keys.map((k) => [k, from[k] ?? null]));
 
@@ -332,7 +335,7 @@ export const proposeCpTaxTool = defineAiTool({
         const keys = keysOf(wanted).filter((k) => {
           if (wanted[k] === undefined) return false;
           if (!same(wanted[k], before[k])) return true;
-          skipped.push(t('ai.cps.skip.same', { кто: cp.name, что: t(`ai.cps.f.${k}`) }));
+          skipped.push(t('ai.cps.skip.same', { кто: cp.name, что: t(fieldKey(k)) }));
           return false;
         });
         if (!keys.length) continue;
@@ -358,7 +361,7 @@ export const proposeCpTaxTool = defineAiTool({
             entityId: cp.id,
             cells: [
               cp.name,
-              group.map((k) => t(`ai.cps.f.${k}`)).join('; '),
+              group.map((k) => t(fieldKey(k))).join('; '),
               group.map((k) => names.text(k, was, t)).join('; '),
               group.map((k) => names.text(k, to, t)).join('; '),
             ],

@@ -5,7 +5,10 @@
 -- больше ничего не значат. Проверка `ai_log_result_check` только расширена.
 -- Блокировки: org_settings, ai_log, ai_proposal_lines — ACCESS EXCLUSIVE на время пачки (проверки и индексы
 -- читают таблицы целиком: журналу ИИ сутки от роду, доли секунды); users и ai_proposals — SHARE ROW EXCLUSIVE
--- (внешние ключи); audit_log и status_history — ACCESS EXCLUSIVE на чтение таблицы проверкой, как в 0213; ожидание блокировки ограничено 10 с, как в 0206.
+-- (внешние ключи); audit_log и status_history — ACCESS EXCLUSIVE на миг: проверка via NOT VALID, таблицы не читаются
+-- (список значений шире прежнего, старые строки подходят, новые проверяются сразу). Ожидание блокировки — 10 с.
+-- `ai_log.proposal_id` — простой ключ без org_id: у администратора платформы организации нет, а строки чужой
+-- организации не отдают сами функции отмены.
 -- Откат сайта: прежняя версия с этой базой работает (app.ai_access с теми же параметрами, столбцов больше).
 -- Откат базы — новой миграцией: DROP FUNCTION app.ai_undo_view, app.ai_undo_mark; app.ai_access вернуть из 0213;
 -- DROP COLUMN этих столбцов; прежние проверки результата и via — после удаления строк 'undone' и
@@ -26,11 +29,11 @@ CREATE INDEX "ai_proposal_lines_day_idx" ON "ai_proposal_lines" USING btree ("us
 ALTER TABLE "org_settings" ADD CONSTRAINT "org_settings_ai_day_limit_check" CHECK ("org_settings"."ai_day_limit" between 1 and 1000);--> statement-breakpoint
 ALTER TABLE "ai_log" ADD CONSTRAINT "ai_log_result_check" CHECK ("ai_log"."result" in ('answer', 'refused', 'error', 'proposal', 'accepted', 'rejected', 'direct', 'undone', 'sent', 'connected', 'disconnected'));--> statement-breakpoint
 ALTER TABLE "ai_proposal_lines" ADD CONSTRAINT "ai_proposal_lines_undone_check" CHECK (("ai_proposal_lines"."undone_at" is null) = ("ai_proposal_lines"."undone_by" is null) and ("ai_proposal_lines"."undone_at" is null or "ai_proposal_lines"."state" = 'accepted'));--> statement-breakpoint
--- «Отменено изменение ИИ» в истории: проверки via расширены, прежние значения подходят.
+-- «Отменено изменение ИИ» в истории: проверки via расширены, прежние значения подходят (NOT VALID — см. шапку).
 ALTER TABLE "audit_log" DROP CONSTRAINT "audit_log_via_check";--> statement-breakpoint
-ALTER TABLE "audit_log" ADD CONSTRAINT "audit_log_via_check" CHECK ("audit_log"."via" is null or "audit_log"."via" in ('telegram', 'ai', 'ai_undo'));--> statement-breakpoint
+ALTER TABLE "audit_log" ADD CONSTRAINT "audit_log_via_check" CHECK ("audit_log"."via" is null or "audit_log"."via" in ('telegram', 'ai', 'ai_undo')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "status_history" DROP CONSTRAINT "status_history_via_check";--> statement-breakpoint
-ALTER TABLE "status_history" ADD CONSTRAINT "status_history_via_check" CHECK ("status_history"."via" is null or "status_history"."via" in ('telegram', 'ai', 'ai_undo'));--> statement-breakpoint
+ALTER TABLE "status_history" ADD CONSTRAINT "status_history_via_check" CHECK ("status_history"."via" is null or "status_history"."via" in ('telegram', 'ai', 'ai_undo')) NOT VALID;--> statement-breakpoint
 -- ── Права роли приложения ──
 -- Предложение по-прежнему не подменить: добавились только «что вернуть» при «Принять» и «сразу» → «ждёт», когда
 -- предел суток не дал записать все строки. `undone_…` ставит только функция ниже.
@@ -147,4 +150,29 @@ CREATE FUNCTION app.ai_undo_mark(p_line uuid)
   $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.ai_undo_allowed(uuid, uuid) FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.ai_undo_view(uuid), app.ai_undo_mark(uuid) FROM PUBLIC;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.ai_undo_view(uuid), app.ai_undo_mark(uuid) TO buhuchet_app;
+GRANT EXECUTE ON FUNCTION app.ai_undo_view(uuid), app.ai_undo_mark(uuid) TO buhuchet_app;--> statement-breakpoint
+-- Суточная уборка (0213) забывает и анкету нового контрагента, если предложение так и не приняли: личные данные
+-- (телефон, почта, адрес) после срока не нужны. Остальное — как в 0213.
+CREATE OR REPLACE FUNCTION app.ai_cleanup(p_keep_days integer, p_idle_days integer, p_idle_days_admin integer)
+  RETURNS integer
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  DECLARE
+    v_n integer;
+  BEGIN
+    PERFORM app.ai_close(c.id, 'idle', NULL) FROM public.ai_connections c
+      WHERE c.closed_at IS NULL AND c.last_at < now() - make_interval(days =>
+        CASE WHEN c.org_id IS NULL THEN p_idle_days_admin ELSE p_idle_days END);
+    DELETE FROM public.ai_codes k WHERE k.expires_at < now() - interval '1 day';
+    DELETE FROM public.ai_tokens t WHERE t.expires_at < now() - interval '1 day';
+    DELETE FROM public.ai_clients c WHERE c.used_at IS NULL AND c.created_at < now() - interval '7 days';
+    UPDATE public.ai_proposal_lines l SET after = l.after - 'draft' - 'request'
+      FROM public.ai_proposals p
+      WHERE p.id = l.proposal_id AND p.kind = 'cp_new' AND p.expires_at < now() AND l.after ? 'draft';
+    DELETE FROM public.ai_log l WHERE l.at < now() - make_interval(days => greatest(p_keep_days, 365));
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    RETURN v_n;
+  END
+  $$;--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;
