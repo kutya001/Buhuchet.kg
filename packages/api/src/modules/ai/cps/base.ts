@@ -15,14 +15,16 @@ export const checkBaseTool = defineAiTool({
   section: 'cps',
   title: 'ai.tool.check_my_contractors',
   description:
-    'Проверить базу контрагентов: у кого нет ГКЭД, телефона или обязательных отчётов. Вызывай на «проверь мою базу», «у кого чего не хватает». Сначала свои контрагенты, потом остальные доступные; разовых и архивных нет. Самих телефонов в ответе нет.',
+    'Проверить базу контрагентов: у кого нет ГКЭД, телефона или обязательных отчётов. Вызывай на «проверь мою базу», «у кого чего не хватает». Проверяются контрагенты самого сотрудника, а если за ним никто не закреплён — все доступные; разовых и архивных нет. Самих телефонов в ответе нет.',
   input: z.strictObject({ page: pageArg }),
   describe: (_, t) => t('ai.cps.base.args'),
   async run({ page }, ctx) {
     const { deps, caller, t, today, link } = ctx;
     const { subject } = caller.access!;
     const list = await inCallerContext(deps, caller, async (tx) => {
-      const all = await aiRegularContractors(tx, scopeSqlOf(subject), subject.employeeId);
+      const seen = await aiRegularContractors(tx, scopeSqlOf(subject), subject.employeeId);
+      const mine = seen.filter((cp) => cp.responsibleEmployeeId === subject.employeeId);
+      const all = mine.length ? mine : seen;
       const picks = await picksOf(tx, all);
       const picker = await cpPicker(
         tx,

@@ -212,7 +212,7 @@ export function siteDraft(
   };
 }
 
-/** Черновик из разговора с ИИ (доработки 25.12.2026, П15; прототип v222 `aiCpPrefill`). */
+/** Черновик из разговора с ИИ (доработки 25.12.2026, П15; прототип v221 `aiCpPrefill`). */
 export function aiDraft(
   base: ContractorDraft,
   v: AiContractorDraft,

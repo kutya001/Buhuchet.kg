@@ -263,8 +263,11 @@ export const proposeCpTypesTool = defineAiTool({
         { today, t: t as Translate },
       );
       const lines: AiProposalLineInput[] = [];
+      const added = new Set<string>();
       const put = (cp: { id: string; name: string }, type: ReportTypeRecord, on: boolean) => {
-        if (lines.some((l) => l.entityId === cp.id && l.after.type === type.code)) return;
+        const key = `${cp.id}:${type.code}`;
+        if (added.has(key)) return;
+        added.add(key);
         lines.push({
           entity: 'contractor',
           entityId: cp.id,

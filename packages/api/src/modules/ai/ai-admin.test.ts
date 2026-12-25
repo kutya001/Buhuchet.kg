@@ -282,7 +282,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
         (x) => x.name,
       );
     expect(await prompts(a)).toEqual(['fail', 'reqs', 'reply', 'leads']);
-    expect(await prompts(s)).toEqual(['due', 'nosum', 'msg', 'sum']);
+    expect(await prompts(s)).toEqual(['due', 'nosum', 'msg', 'sum', 'base']);
     const one = await rpc<{ messages: { content: { text: string } }[] }>(s, 'prompts/get', {
       name: 'due',
     });

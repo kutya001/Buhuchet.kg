@@ -11,7 +11,7 @@ import {
   AiUndone,
   ContractorCreated,
 } from '@buhuchet/shared';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
@@ -290,9 +290,11 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
       });
       expect(res.status).toBe(403);
     });
+  });
 
-    it('чужой контрагент и контрагент другой организации — как несуществующий ИНН', async () => {
-      if (act === 'cp_new') return;
+  // У нового контрагента чужой ИНН — свой ответ: тест «ИНН уже есть».
+  describe.each(CALLS.filter(([act]) => act !== 'cp_new'))('область: %s', (_, tool, args) => {
+    it('чужой контрагент и другая организация — как несуществующий ИНН', async () => {
       const chief = await contractor({ responsibleEmployeeId: employee('chief-a') });
       const inB = nextInn();
       await admin()
@@ -429,6 +431,84 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
     });
   });
 
+  describe('режим, статусы и ГКЭД: правила карточки', () => {
+    it('право на режим нужно подтвердить или ГКЭД его запрещает — не принимается, причина названа', async () => {
+      const cp = await contractor({ gked: '61.10.0' });
+      const ask1 = await ask('propose_contractor_tax', {
+        rows: [{ inn: cp.inn, regime: 'Единый налог' }],
+      });
+      expect(ask1.id).toBe('');
+      expect(ask1.text).toContain('измените в карточке');
+      const bank = await contractor({ gked: '64.19.1' });
+      const no = await ask('propose_contractor_tax', {
+        rows: [{ inn: bank.inn, regime: 'Единый налог' }],
+      });
+      expect(no.id).toBe('');
+      expect(no.text).toContain('ст. 419');
+      expect((await cpRow(cp.id)).regimeCode).toBe('РЕЖ-01');
+    });
+
+    it('режим, который подходит только с новым ГКЭД, — одной строкой; отмена возвращает оба', async () => {
+      const cp = await contractor({ gked: '64.19.1' });
+      const { p } = await propose('propose_contractor_tax', {
+        rows: [{ inn: cp.inn, regime: 'Единый налог', gked: '47.11.0' }],
+      });
+      expect(p.lines).toHaveLength(1);
+      expect((await accept(p)).written).toBe(1);
+      expect(await cpRow(cp.id)).toMatchObject({ regimeCode: 'РЕЖ-03', gked: '47.11.0' });
+      expect(await undo((await lastLog()).id)).toBe(1);
+      expect(await cpRow(cp.id)).toMatchObject({ regimeCode: 'РЕЖ-01', gked: '64.19.1' });
+    });
+
+    it('статусы и дополнительные ГКЭД добавляются и снимаются, каждое поле — своей строкой', async () => {
+      const cp = await contractor({
+        benefits: [{ code: 'ЛЬГ-03', validFrom: null, validTo: null }],
+      });
+      const extras = async () => ({
+        benefits: (
+          await admin()
+            .select({ code: schema.contractorBenefits.benefitCode })
+            .from(schema.contractorBenefits)
+            .where(eq(schema.contractorBenefits.contractorId, cp.id))
+        ).map((b) => b.code),
+        gked: (
+          await admin()
+            .select({ code: schema.contractorGkedExtra.gked })
+            .from(schema.contractorGkedExtra)
+            .where(eq(schema.contractorGkedExtra.contractorId, cp.id))
+        ).map((g) => g.code),
+      });
+      const { p } = await propose('propose_contractor_tax', {
+        rows: [
+          {
+            inn: cp.inn,
+            addStatuses: ['Швейное и текстильное производство'],
+            removeStatuses: ['ЛЬГ-03'],
+            addGked: ['47.19.0'],
+          },
+        ],
+      });
+      expect(p.lines).toHaveLength(2);
+      expect((await accept(p)).written).toBe(2);
+      expect(await extras()).toEqual({ benefits: ['ЛЬГ-09'], gked: ['47.19.0'] });
+      expect(await undo((await lastLog()).id)).toBe(2);
+      expect(await extras()).toEqual({ benefits: ['ЛЬГ-03'], gked: [] });
+    });
+
+    it('контрагенту без ГКЭД данные не меняются', async () => {
+      const cp = await contractor();
+      await admin()
+        .update(schema.contractors)
+        .set({ gked: null })
+        .where(eq(schema.contractors.id, cp.id));
+      const no = await ask('propose_contractor_edit', {
+        rows: [{ inn: cp.inn, contact: 'Айжан' }],
+      });
+      expect(no.id).toBe('');
+      expect(no.text).toContain('ГКЭД');
+    });
+  });
+
   it('ответственный: «Делать сразу» меняет сразу, отмена возвращает и уже не видимого контрагента', async () => {
     const cp = await contractor();
     await settings({ aiFast: true });
@@ -442,7 +522,63 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
     expect((await cpRow(cp.id)).responsibleEmployeeId).toBe(employee('acc-a'));
   });
 
+  it('ответственный: область сузили — чужого контрагента отмена не возвращает', async () => {
+    const cp = await contractor({ responsibleEmployeeId: employee('chief-a') });
+    const roleId = f.templateRole(f.a, 'acc');
+    const scope = (value: 'all' | 'own') =>
+      admin()
+        .update(schema.roleScopes)
+        .set({ scope: value })
+        .where(and(eq(schema.roleScopes.roleId, roleId), eq(schema.roleScopes.permGroup, 'cps')));
+    const people = await admin()
+      .select({ id: schema.employees.id, name: schema.employees.shortName })
+      .from(schema.employees)
+      .where(eq(schema.employees.id, f.a.ownerEmployeeId));
+    await scope('all');
+    try {
+      const { p } = await propose('propose_contractor_responsible', {
+        rows: [{ inn: cp.inn, employee: people[0]!.name }],
+      });
+      expect((await accept(p)).written).toBe(1);
+    } finally {
+      await scope('own');
+    }
+    const entry = await lastLog();
+    expect((await undoSeen(entry.id)).lines[0]!.why).not.toBeNull();
+    const res = await apiRequest(f.app, 'POST', `/api/ai/log/${entry.id}/undo`, acc, {
+      reason: '',
+    });
+    expect(res.status).not.toBe(500);
+    expect((await cpRow(cp.id)).responsibleEmployeeId).toBe(f.a.ownerEmployeeId);
+  });
+
   describe('виды отчётов', () => {
+    it('разовые и внутренние виды не назначаются; своё назначение со сроком в днях отмена не возвращает', async () => {
+      const cp = await contractor();
+      const set = (patch: Partial<typeof schema.reportTypes.$inferInsert>) =>
+        admin().update(schema.reportTypes).set(patch).where(eq(schema.reportTypes.code, 'soc'));
+      await set({ oneOff: true });
+      try {
+        const no = await ask('propose_contractor_reports', {
+          rows: [{ inn: cp.inn, assign: ['soc'] }],
+        });
+        expect(no.id).toBe('');
+        expect(no.text).toContain('Срок этого вида указывают в карточке');
+      } finally {
+        await set({ oneOff: false });
+      }
+      await admin()
+        .update(schema.assignments)
+        .set({ ownPeriod: 'D', ownDays: 30 })
+        .where(eq(schema.assignments.contractorId, cp.id));
+      const { p } = await propose('propose_contractor_reports', {
+        rows: [{ inn: cp.inn, remove: ['nds'] }],
+      });
+      expect((await accept(p)).written).toBe(1);
+      expect(await undo((await lastLog()).id)).toBe(0);
+      expect(await assigned(cp.id)).toEqual([]);
+    });
+
     it('назначает и снимает, отмена возвращает то и другое', async () => {
       const cp = await contractor();
       const { p } = await propose('propose_contractor_reports', {
@@ -496,6 +632,41 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
       expect((await undoSeen(entry.id)).reason).toBe(true);
       expect(await undo(entry.id, 'Ошиблись')).toBe(1);
       expect((await periods())[0]!.toMonth).toBeNull();
+    });
+
+    it('действующая пауза и возобновление: отмена возвращает прежние периоды', async () => {
+      const cp = await contractor();
+      const periods = () =>
+        admin()
+          .select({
+            from: schema.contractorServicePeriods.fromMonth,
+            to: schema.contractorServicePeriods.toMonth,
+          })
+          .from(schema.contractorServicePeriods)
+          .where(eq(schema.contractorServicePeriods.contractorId, cp.id))
+          .orderBy(asc(schema.contractorServicePeriods.fromMonth));
+      const service = async (action: 'pause' | 'resume') => {
+        const { p } = await propose('propose_contractor_service', {
+          rows: [{ inn: cp.inn, action, month: '2026-10' }],
+        });
+        expect((await accept(p)).written).toBe(1);
+        return (await lastLog()).id;
+      };
+      const served = await periods();
+      const pausedBy = await service('pause');
+      expect(await undo(pausedBy, 'Ошиблись')).toBe(1);
+      expect(await periods()).toEqual(served);
+
+      await service('pause');
+      const paused = await periods();
+      expect(paused).not.toEqual(served);
+      const resumedBy = await service('resume');
+      expect((await cpRow(cp.id)).serviceStatus).toBe('active');
+      expect((await undoSeen(resumedBy)).reason).toBe(true);
+      expect(await undo(resumedBy, 'Ошиблись')).toBe(1);
+      expect(await periods()).toEqual(paused);
+      expect((await cpRow(cp.id)).serviceStatus).not.toBe('active');
+      expect((await lastAudit(cp.id)).via).toBe('ai_undo');
     });
 
     it('прошлый месяц, уже обслуживается — в «Не вошло»', async () => {
@@ -637,6 +808,73 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
       expect((await get(p.id)).state).toBe('done');
     });
 
+    it('из списка осталась одна строка — это один контрагент: форма создаёт его сразу', async () => {
+      const mine = await contractor();
+      const doc = DOC();
+      const { p, text } = await propose('propose_new_contractors', {
+        rows: [{ ...DOC(), inn: mine.inn }, doc],
+      });
+      expect(text).toContain('Не вошло');
+      expect(p.title).toBe(doc.name);
+      expect(p.lines).toHaveLength(1);
+      expect(AiContractorForm.parse(p.lines[0]!.need!.form).many).toBe(false);
+    });
+
+    it('вход из другой организации: ни дополнить, ни создать по чужому предложению', async () => {
+      const [one, two] = [DOC(), DOC()];
+      const { p } = await propose('propose_new_contractors', { rows: [one, two] });
+      const stranger = await signIn(f.app, 'owner-b', TEST_PASSWORD);
+      const line = p.lines[0]!;
+      const body = createBody(AiContractorForm.parse(line.need!.form));
+      const put = `/api/ai/proposals/${p.id}/lines/${line.id}/contractor`;
+      expect((await apiRequest(f.app, 'PUT', put, stranger, body)).status).toBe(404);
+      const post = await apiRequest(f.app, 'POST', '/api/contractors', stranger, {
+        ...body,
+        responsibleEmployeeId: employee('acc-b'),
+        aiLine: { proposalId: p.id, lineId: line.id },
+      });
+      expect(post.status, await post.clone().text()).toBe(404);
+      await settings({ aiActs: {} });
+      const closed = await apiRequest(f.app, 'PUT', put, acc, body);
+      expect(closed.status).toBe(403);
+      expect(await code(closed)).toBe('ai_proposal_stop');
+      expect(await byInn(one.inn)).toEqual([]);
+    });
+
+    it('тот же ИНН завели в ту же секунду: причина словами, остальные строки записаны', async () => {
+      const rows = [DOC(), DOC()].map((d) => ({ ...d, phone: '0555120304' }));
+      const { p } = await propose('propose_new_contractors', { rows });
+      let done!: ReturnType<typeof accept>;
+      await admin().transaction(async (tx) => {
+        await tx.insert(schema.contractors).values({
+          orgId: f.a.orgId,
+          name: 'ОсОО «Успели раньше»',
+          inn: rows[0]!.inn,
+          phone: PHONE,
+          formCode: 'ФС-01',
+          startDate: '2026-01-15',
+          responsibleEmployeeId: employee('chief-a'),
+        });
+        done = accept(p);
+        // «Принять» дошло до вставки и ждёт эту транзакцию.
+        await expect
+          .poll(
+            async () =>
+              (
+                await tx.execute(
+                  sql`select 1 from pg_locks where not granted and transactionid = pg_current_xact_id()::xid`,
+                )
+              ).length,
+            { timeout: 10_000 },
+          )
+          .toBeGreaterThan(0);
+      });
+      expect((await done).written).toBe(1);
+      expect(await byInn(rows[0]!.inn)).toHaveLength(1);
+      expect(await byInn(rows[1]!.inn)).toHaveLength(1);
+      expect(JSON.stringify(await get(p.id))).toContain('контрагент вам не доступен');
+    });
+
     it('стоимость ИИ не ставит: с платой за обслуживание её всегда дополняет человек', async () => {
       const roleId = f.templateRole(f.a, 'acc');
       const [was] = await admin()
@@ -722,6 +960,11 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
   });
 
   it('«Проверь мою базу»: чего не хватает, свои — только видимые, телефонов нет', async () => {
+    // Контрагенты соседних тестов не занимают страницу ответа.
+    await admin()
+      .update(schema.contractors)
+      .set({ serviceStatus: 'archived' })
+      .where(eq(schema.contractors.orgId, f.a.orgId));
     const good = await contractor();
     const auto = await propose('propose_contractor_reports', {
       auto: true,
