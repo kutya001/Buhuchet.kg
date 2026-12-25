@@ -39,7 +39,7 @@ const rpcError = (code: number, message: string) => ({
 
 /** Больше Claude не пришлёт: суммы из файла — до 50 строк. */
 const MCP_BODY_MAX = 512 * 1024;
-const CLAUDE_ORIGINS = new Set(['https://claude.ai', 'https://claude.com']);
+const AI_ORIGINS = new Set(['https://claude.ai', 'https://claude.com', 'https://chatgpt.com']);
 
 /**
  * Подписка на изменения списков: ответ — поток, который не кончается. На Vercel он держал функцию все 300 с и
@@ -95,7 +95,7 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
 
   return async (c: Context<AppEnv>) => {
     const origin = c.req.header('origin');
-    if (origin && !CLAUDE_ORIGINS.has(origin) && origin !== siteOrigin(deps)) {
+    if (origin && !AI_ORIGINS.has(origin) && origin !== siteOrigin(deps)) {
       return c.json(apiError('origin_mismatch', 'Запрос с другого сайта отклонён'), 403);
     }
     const token = BEARER.exec(c.req.header('authorization') ?? '')?.[1];
@@ -111,7 +111,7 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
         'www-authenticate',
         `Bearer resource_metadata="${resourceMetadataUrl(deps)}"${token ? ', error="invalid_token"' : ''}`,
       );
-      return c.json(apiError('unauthorized', 'Подключите Claude заново'), 401);
+      return c.json(apiError('unauthorized', 'Подключите ИИ заново'), 401);
     }
     if (!(await takeRateLimit(deps.db, HTTP, caller.userId)).ok) {
       return c.json(apiError('too_many', 'Слишком много запросов: подождите минуту'), 429);

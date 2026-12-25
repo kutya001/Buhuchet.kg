@@ -39,7 +39,7 @@ export const PAGE_TEXTS = {
     'pdicts.smz.add_rate',
   ],
   login: ['auth.', 'profile.', 'shell.', 'err.', 'toast.', 'form.', 'health.', 'locale.', 'land.'],
-  // «Разрешить Claude доступ?» (доработки 25.12.2026, П4).
+  // «Разрешить … доступ?» (доработки 25.12.2026, П4).
   aiConnect: [
     'ai.consent.',
     'ai.act.',

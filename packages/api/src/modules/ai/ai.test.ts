@@ -246,6 +246,7 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
       client_id_metadata_document_supported: true,
+      scopes_supported: ['offline_access'],
     });
   });
 
@@ -365,6 +366,7 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     expect(await window({})).toEqual({
       person: 'Сотрудник acc-a',
       orgName: 'Организация А',
+      vendor: 'Claude',
       host: 'claude.ai',
       local: false,
       stop: null,
@@ -377,6 +379,79 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     expect(code).toMatchObject({ host: 'localhost:51234', local: true, stop: null });
     const req = await requestParam(challenge);
     expect((await f.app.request(`/api/ai/consent?req=${req}`)).status).toBe(401);
+  });
+
+  it('ChatGPT (П9): окно называет его, подключение рядом с Claude, имя — в журнале; вход и продление', async () => {
+    const back = 'https://chatgpt.com/connector_platform_oauth_redirect';
+    const own = 'https://chatgpt.com/connector/oauth/Conn_1';
+    const reg = await f.app.request('/api/oauth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [own], client_name: 'ChatGPT' }),
+    });
+    expect(reg.status).toBe(201);
+    const dcr = ((await reg.json()) as { client_id: string }).client_id;
+    await connect(acc); // Claude остаётся: новое подключение прежнее не закрывает.
+    const names: string[] = [];
+    for (const app of [
+      { client_id: 'https://chatgpt.com/oauth/client.json', redirect_uri: back },
+      { client_id: dcr, redirect_uri: own },
+    ]) {
+      const { verifier, challenge } = pkce();
+      const req = await requestParam(challenge, { ...app, scope: 'offline_access' });
+      const seen = await apiRequest(f.app, 'GET', `/api/ai/consent?req=${req}`, acc);
+      expect(AiConsent.parse(await seen.json())).toMatchObject({
+        vendor: 'ChatGPT',
+        host: 'chatgpt.com',
+        local: false,
+      });
+      const res = await apiRequest(f.app, 'POST', '/api/ai/consent', acc, { req, allow: true });
+      const to = new URL(AiConsentAnswer.parse(await res.json()).redirect);
+      expect(to.origin + to.pathname).toBe(app.redirect_uri);
+      expect(to.searchParams.get('iss')).toBe(SITE);
+      const given = await exchange(to.searchParams.get('code')!, verifier, app);
+      expect(given.status, await given.clone().text()).toBe(200);
+      const first = (await given.json()) as { access_token: string; refresh_token: string };
+      const more = await form('/api/oauth/token', {
+        grant_type: 'refresh_token',
+        client_id: app.client_id,
+        refresh_token: first.refresh_token,
+      });
+      expect(more.status).toBe(200);
+      const { access_token } = (await more.json()) as { access_token: string };
+      const answer = await mcp(
+        access_token,
+        'tools/call',
+        { name: 'my_deadlines', arguments: {} },
+        { origin: 'https://chatgpt.com' },
+      );
+      expect(answer.status).toBe(200);
+      names.push((await lastLog())!.aiName);
+    }
+    expect(names).toEqual(['ChatGPT', 'ChatGPT, второй']);
+    const live = await f.t.admin.db
+      .select({ name: schema.aiConnections.name })
+      .from(schema.aiConnections)
+      .where(isNull(schema.aiConnections.closedAt));
+    expect(live.map((x) => x.name).sort()).toEqual(['ChatGPT', 'ChatGPT, второй', 'Claude']);
+  });
+
+  it('ChatGPT: чужая страница chatgpt.com и чужой номер подключения — отказ без возврата', async () => {
+    const { challenge } = pkce();
+    for (const q of [
+      {
+        client_id: 'https://chatgpt.com/oauth/client.json',
+        redirect_uri: 'https://chatgpt.com/share/1',
+      },
+      {
+        client_id: 'https://chatgpt.com/oauth/one/client.json',
+        redirect_uri: 'https://chatgpt.com/connector/oauth/two',
+      },
+      { client_id: 'https://chatgpt.com/oauth/client.json', redirect_uri: CLAUDE },
+    ]) {
+      const res = await authorize({ code_challenge: challenge, ...q });
+      expect(res.headers.get('location')).toBe(`${SITE}/ai-connect?error=client`);
+    }
   });
 
   it('«Отказать»: доступа нет, строка в журнале', async () => {
