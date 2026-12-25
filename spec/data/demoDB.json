@@ -2418,7 +2418,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "020",
+   "ugns": "ugns-chui-obl",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -2776,7 +2776,7 @@
    "kind": "regular",
    "regime2": "",
    "ben": [],
-   "ugns": "003",
+   "ugns": "001",
    "oneSum": false,
    "needInFile": true,
    "periods": [
@@ -3196,7 +3196,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "005",
+   "ugns": "003",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -3360,7 +3360,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "005",
+   "ugns": "003",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -3586,7 +3586,7 @@
     "Швейное и текстильное производство",
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "005",
+   "ugns": "003",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -3704,7 +3704,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "003",
+   "ugns": "001",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -4061,7 +4061,7 @@
     "Сельскохозяйственный производитель",
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "005",
+   "ugns": "003",
    "oneSum": false,
    "needInFile": true,
    "periods": [
@@ -4184,7 +4184,7 @@
    "kind": "regular",
    "regime2": "",
    "ben": [],
-   "ugns": "010",
+   "ugns": "ugns-osh",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -4544,7 +4544,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "020",
+   "ugns": "ugns-chui-obl",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -4677,7 +4677,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "010",
+   "ugns": "ugns-osh",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -4814,7 +4814,7 @@
    "kind": "regular",
    "regime2": "",
    "ben": [],
-   "ugns": "010",
+   "ugns": "ugns-osh",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -4921,7 +4921,7 @@
    "kind": "regular",
    "regime2": "",
    "ben": [],
-   "ugns": "010",
+   "ugns": "ugns-osh",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -5035,7 +5035,7 @@
    "ben": [
     "Резидент ПКИ"
    ],
-   "ugns": "003",
+   "ugns": "001",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -5192,7 +5192,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "005",
+   "ugns": "003",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -5474,7 +5474,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "005",
+   "ugns": "003",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -5729,7 +5729,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "010",
+   "ugns": "ugns-osh",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -5845,7 +5845,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "003",
+   "ugns": "001",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -6044,7 +6044,7 @@
    "ben": [
     "Тариф Соцфонда 12,25 % (СПиНО)"
    ],
-   "ugns": "005",
+   "ugns": "003",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -6156,7 +6156,7 @@
    "ben": [
     "Резидент ПВТ"
    ],
-   "ugns": "010",
+   "ugns": "ugns-osh",
    "oneSum": false,
    "needInFile": false,
    "periods": [
@@ -6345,7 +6345,7 @@
    "kind": "oneoff",
    "regime2": "",
    "ben": [],
-   "ugns": "003",
+   "ugns": "001",
    "oneSum": false,
    "needInFile": false,
    "periods": [
