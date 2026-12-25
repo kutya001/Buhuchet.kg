@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { DEMO_PASSWORD } from './helpers';
-import { IP_CERT, openLanding, openLeadWindow, openRegister } from './lead-docs';
+import { IP_CERT, openLanding, openLeadWindow, openRegister, scrollSettled } from './lead-docs';
 
 // Лендинг buhuchet.kg для гостей, вход с возвратом на ссылку и демо-версия /demo (задача #165, ТЗ
 // «Лендинг — buhuchet.kg для гостей»). Тексты — словарь, группа «Лендинг» (refDB.json).
@@ -294,10 +294,12 @@ test.describe('Этап 3: лендинг для гостей (задача #165
     await toggle.click();
     await expect(form.getByLabel('Имя и фамилия')).toHaveValue('Сквозная Регистрация');
 
-    await form
+    await scrollSettled(page);
+    const ip = form
       .getByRole('group', { name: 'Форма организации' })
-      .getByRole('button', { name: 'ИП' })
-      .click();
+      .getByRole('button', { name: 'ИП' });
+    await ip.click();
+    await expect(ip).toHaveAttribute('aria-pressed', 'true');
     await form.getByLabel('Свидетельство ГНС').setInputFiles(IP_CERT);
     await expect(
       form.getByText('Данные из документов подставлены в поля — проверьте и поправьте, если нужно'),

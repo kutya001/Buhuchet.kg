@@ -78,11 +78,34 @@ export async function openLeadWindow(page: Page) {
   return dialog;
 }
 
+/**
+ * Страница остановилась: раскрытая форма через 0,32 с сама плавно прокручивается к началу (`landing-sections.tsx`),
+ * и нажатие посреди прокрутки может прийтись мимо кнопки (docs/typical-mistakes.md № 175).
+ */
+export async function scrollSettled(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const done = () => {
+          window.removeEventListener('scroll', again, true);
+          resolve();
+        };
+        let timer = window.setTimeout(done, 600);
+        const again = () => {
+          window.clearTimeout(timer);
+          timer = window.setTimeout(done, 600);
+        };
+        window.addEventListener('scroll', again, true);
+      }),
+  );
+}
+
 /** «Зарегистрироваться» на лендинге: полная форма с документами; после отправки на её месте — `status`. */
 export async function openRegister(page: Page, load = true) {
   if (load) await openLanding(page);
   await page.getByRole('button', { name: 'Зарегистрироваться', exact: true }).click();
   const form = page.locator('#lp-reg');
   await expect(form).toBeVisible();
+  await scrollSettled(page);
   return { form, sent: page.locator('#lx-rgb').getByRole('status') };
 }
