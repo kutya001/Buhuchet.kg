@@ -108,6 +108,7 @@ export async function listAiAdminConnections(
     query,
     columns: columns(t, platformOn),
     natural: NATURAL,
+    defaultSort: { key: 'last', dir: 'desc' },
     scope: undefined,
     select: ({ window, where, orderBy, limit, offset }) =>
       tx
@@ -160,6 +161,7 @@ export function exportAiAdminConnections(
     columns: columns(t, platformOn),
     keys,
     natural: NATURAL,
+    defaultSort: { key: 'last', dir: 'desc' },
     scope: undefined,
     from: from(tx),
   });

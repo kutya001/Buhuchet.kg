@@ -103,6 +103,7 @@ export const AI_ADM_TEXTS = {
     section: S,
   },
   // Вкладка «Доступы».
+  'ai.adm.wait': { ru: 'Ждут вашего «Принять»', section: S },
   'ai.adm.my': { ru: 'Мой Claude', section: S },
   'ai.adm.my_none': {
     ru: 'Не подключён. Вход — паролем и кодом из Telegram, без запросов {n} дней закрывается сам',
@@ -231,6 +232,8 @@ export const AI_ADM_TEXTS = {
     ru: 'Обращений: {n}. Сами ответы видны только вам на вкладке «Журнал».',
     section: S,
   },
+  'ai.adm.log_today': { ru: 'Сегодня, без ответов платформы', section: S },
+  'ai.adm.log_days': { ru: 'С {с} по {по}, без ответов платформы', section: S },
   'ai.adm.log_none': { ru: 'Обращений не было.', section: S },
   'ai.adm.f_state': { ru: 'Состояние', section: S },
   'ai.adm.f_inn': { ru: 'ИНН', section: S },

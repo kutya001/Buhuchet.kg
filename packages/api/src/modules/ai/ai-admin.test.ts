@@ -316,6 +316,26 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     );
   });
 
+  it('«Журнал ИИ»: строки без ответов и условий, поиск по ответам не идёт', async () => {
+    const token = await tokenOf(admin);
+    // Журнал пишется настоящим временем базы, а «сегодня» у сервера теста — своё.
+    const days = { from: '2026-01-01' };
+    await call(token, 'admin_leads', { q: 'Секретное слово' });
+    const { text, failed } = await call(token, 'admin_ai_log', days);
+    expect(failed, text).toBe(false);
+    expect(text).toContain('Заявки с сайта');
+    expect(text).not.toContain('Секретное слово');
+    expect(text).not.toContain('Айбек');
+    // Имя заявителя есть только в ответах: по нему журнал ничего не находит.
+    await call(token, 'admin_leads', {});
+    expect((await call(token, 'admin_ai_log', { ...days, q: 'Айбек' })).text).toContain(
+      'Обращений не было',
+    );
+    expect((await call(token, 'admin_ai_log', { ...days, result: 'error' })).text).toContain(
+      'Обращений не было',
+    );
+  });
+
   it('раздел закрыт в «Доступах» — отказ с причиной и строка журнала', async () => {
     const token = await tokenOf(admin);
     const res = await setting({ k: 'access', section: 'leads', what: 'r', v: false });
@@ -475,10 +495,19 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     expect(p.lines[0]!.cells[1]).toBe(text);
     // До «Принять» в запросе ничего не изменилось.
     expect((await request()).status).toBe('new');
+    // Ждёт решения — видно во вкладке «Доступы».
+    const waiting = async () =>
+      (
+        (await (
+          await apiRequest(f.app, 'GET', '/api/admin/ai/summary', admin)
+        ).json()) as AiAdminSummary
+      ).waiting.filter((x) => x.id === p.id);
+    expect(await waiting()).toMatchObject([{ kind: 'reply', title: p.title }]);
     // Чужое предложение не видит и не принимает никто другой.
     for (const cookie of [owner, acc]) expect((await accept(p, cookie)).status).toBe(404);
 
     expect(await (await accept(p)).json()).toMatchObject({ written: 1 });
+    expect(await waiting()).toEqual([]);
     expect((await request()).status).toBe('in_work');
     const card = (await (
       await apiRequest(f.app, 'GET', `/api/requests/${requestId}`, acc)

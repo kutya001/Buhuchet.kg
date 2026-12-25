@@ -117,7 +117,17 @@ export function useTabCounts(modules: readonly MenuModuleId[], appealsOn = false
         : {}),
       // «Проверка хранилища» — расхождений последней сверки (прототип `afTabs`: `count: afDiffN() || ''`).
       ...(storage.data?.diff ? { afiles: { check: { value: storage.data.diff } } } : {}),
-      ...(ai.data ? { ai: { conn: { value: ai.data.live } } } : {}),
+      ...(ai.data
+        ? {
+            ai: {
+              conn: { value: ai.data.live },
+              // Предложения моего ИИ, которые ждут «Принять» (прототип v221 `aiAdmTabs`).
+              ...(ai.data.waiting.length
+                ? { acc: { value: ai.data.waiting.length, tone: 'red' as const } }
+                : {}),
+            },
+          }
+        : {}),
       // «Файлы от контрагентов» — новых файлов (прототип v112 `filesTabs`: `count: sntNew() || null`).
       ...(sent.data ? { files: { sent: { value: sent.data, title: t('files.sent.badge') } } } : {}),
     }),

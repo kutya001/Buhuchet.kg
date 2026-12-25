@@ -4,14 +4,26 @@ import {
   AI_ADMIN_SECTIONS,
   AI_ADMIN_WRITE,
   AI_IDLE_DAYS_ADMIN,
+  formatDateRu,
   formatMomentRu,
   type UiTextKey,
 } from '@buhuchet/domain';
 import type { AiAdminSummary } from '@buhuchet/shared';
-import { Box, buttonClass, ConfirmDialog, Hint, Pill, SWITCH_CLASS, useToast } from '@buhuchet/ui';
+import {
+  Box,
+  buttonClass,
+  ConfirmDialog,
+  Hint,
+  Icon,
+  Pill,
+  SWITCH_CLASS,
+  useToast,
+  type IconName,
+} from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { AiAddress } from '../../ai/ai-org-box';
+import { openAiProposal } from '../../ai/proposal-store';
 import { api, callApi } from '../../api-client';
 import { useErrorText, useT } from '../../l10n/provider';
 import { aiAdminSummaryQuery, useAiAdminRefresh, useAiAdminSave } from './ai-admin-data';
@@ -27,10 +39,69 @@ export function AiAccess() {
   if (!s) return null;
   return (
     <div data-ai-admin="acc" className="flex flex-col gap-3.5">
-      <MyClaude s={s} />
-      <AccessTable s={s} />
-      <Mode s={s} />
+      <Waiting s={s} />
+      <div data-ai-adm-my="">
+        <MyClaude s={s} />
+      </div>
+      <div data-ai-adm-acc="">
+        <AccessTable s={s} />
+      </div>
+      <div data-ai-adm-mode="">
+        <Mode s={s} />
+      </div>
     </div>
+  );
+}
+
+/** Значки видов предложений администратора (прототип `AI_KIND`). */
+const KIND_ICON: Readonly<Record<string, IconName>> = {
+  reply: 'msg',
+  request_note: 'msg',
+  lead_note: 'user',
+  lead_status: 'user',
+  news: 'edit',
+  article: 'edit',
+  dict: 'book',
+};
+
+/** «Ждут вашего «Принять»»: предложения моего ИИ; нажатие открывает окно предложения. */
+function Waiting({ s }: { s: AiAdminSummary }) {
+  const t = useT();
+  if (!s.waiting.length) return null;
+  return (
+    <Box
+      title={
+        <span className="inline-flex items-center gap-2">
+          {t('ai.adm.wait')}
+          <Pill size="sm">{s.waiting.length}</Pill>
+        </span>
+      }
+    >
+      <div className="flex flex-col gap-1.5">
+        {s.waiting.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            data-ai-wait={p.id}
+            className="flex min-w-0 items-center gap-2.5 rounded-lg border border-line px-2.5 py-2 text-left hover:bg-row-hover max-md:py-1.5"
+            onClick={() => openAiProposal(p.id)}
+          >
+            <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-[7px] bg-caution-bg text-caution">
+              <Icon name={KIND_ICON[p.kind] ?? 'spark'} />
+            </span>
+            <span className="min-w-0 grow">
+              <span className="block truncate text-[13.5px] font-semibold">{p.title}</span>
+              <span className="block text-[12.5px] text-muted">
+                {t('ai.prop.wait', {
+                  вид: t(`ai.prop.kind.${p.kind}` as UiTextKey),
+                  дата: formatDateRu(p.till),
+                })}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </Box>
   );
 }
 

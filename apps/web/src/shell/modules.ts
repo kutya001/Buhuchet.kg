@@ -443,6 +443,13 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
         label: 'tab.org.site',
         when: (a) => subOpen(a) && a.feature('site') && a.can('siteEdit'),
       },
+      // «Журнал ИИ» (доработки 25.12.2026, П7; прототип v221 `orgTabs`): только владельцу.
+      {
+        id: 'ailog',
+        icon: 'history',
+        label: 'tab.org.ailog',
+        when: (a) => subOpen(a) && !!a.owner && !a.admin,
+      },
       { id: 'sub', icon: 'wallet', label: 'tab.org.sub', when: subOwner },
     ],
   },

@@ -7,6 +7,7 @@ import {
   listAiAdminConnections,
   listAiAdminConnectionValues,
   updateAiPlatform,
+  waitingAiProposals,
   withUserContext,
 } from '@buhuchet/db';
 import {
@@ -61,9 +62,10 @@ export const summaryRoute = createRoute({
 
 async function summaryOf(deps: ApiDeps, userId: string): Promise<AiAdminSummary> {
   const today = new Date(`${bishkekDate(deps.clock.now())}T00:00:00+06:00`);
-  const { platform, sum } = await withUserContext(deps.db, userId, async (tx) => ({
+  const { platform, sum, waiting } = await withUserContext(deps.db, userId, async (tx) => ({
     platform: await aiPlatformSettings(tx),
     sum: await aiAdminSummary(tx, userId, today),
+    waiting: await waitingAiProposals(tx, deps.clock.now()),
   }));
   const access = Object.fromEntries(
     AI_ADMIN_SECTIONS.map((s) => {
@@ -82,6 +84,12 @@ async function summaryOf(deps: ApiDeps, userId: string): Promise<AiAdminSummary>
       ...m,
       createdAt: m.createdAt.toISOString(),
       lastAt: m.lastAt.toISOString(),
+    })),
+    waiting: waiting.map((p) => ({
+      id: p.id,
+      kind: p.kind,
+      title: p.title,
+      till: bishkekDate(p.expiresAt),
     })),
   };
 }

@@ -323,6 +323,7 @@ export const HELP_TABS: Readonly<Record<BusinessModuleId, readonly HelpTab[]>> =
     { id: 'policy' },
     { id: 'settings' },
     { id: 'site', when: [{ feature: 'site', permission: 'siteEdit' }] },
+    { id: 'ailog', when: [{ owner: true }] },
     { id: 'sub', when: [{ owner: true }] },
   ],
   kb: [

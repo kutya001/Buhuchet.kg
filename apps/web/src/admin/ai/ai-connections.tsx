@@ -153,7 +153,12 @@ export function AiConnections() {
   const today = bishkekDate(new Date());
   const day = { at: { type: 'date', from: today, to: today } } as const;
   const toLog = (c: AiAdminConnection) =>
-    router.push(presetHref('ai', 'log', { conn: { type: 'enum', vals: [c.id] } }));
+    router.push(
+      presetHref('ai', 'log', {
+        org: { type: 'enum', vals: [c.orgName] },
+        who: { type: 'enum', vals: [c.person] },
+      }),
+    );
 
   const gate = (on: boolean) => {
     if (!s) return;
@@ -232,35 +237,37 @@ export function AiConnections() {
           }
         />
       </Plates>
-      <DataGrid
-        columns={columns}
-        defaultVisible={DEFAULT_VISIBLE}
-        defaultSort={DEFAULT_SORT}
-        settings={view.settings}
-        onSettingsChange={view.save}
-        onResetView={() => void view.reset()}
-        data={view.ready ? list.data : undefined}
-        onPageChange={list.setPage}
-        error={list.error}
-        errorText={list.errorText}
-        errorTextOf={list.errorTextOf}
-        onRetry={list.retry}
-        filters={list.filters}
-        onFiltersChange={list.setFilters}
-        loadValues={fetchAiConnectionValues}
-        search={search}
-        onClearSearch={clearSearch}
-        onExport={() => void exporter.run()}
-        exporting={exporter.exporting}
-        empty={<EmptyState icon="link" title={t('ai.adm.empty')} text={t('ai.adm.empty_x')} />}
-        rowKey={(c) => c.id}
-        titleKey="org"
-        rowTone={(c) => (isLive(c) ? undefined : 'muted')}
-        label={t('tab.ai.conn')}
-        labels={labels}
-        actions={actions}
-        onOpen={toLog}
-      />
+      <div data-ai-adm-connections="">
+        <DataGrid
+          columns={columns}
+          defaultVisible={DEFAULT_VISIBLE}
+          defaultSort={DEFAULT_SORT}
+          settings={view.settings}
+          onSettingsChange={view.save}
+          onResetView={() => void view.reset()}
+          data={view.ready ? list.data : undefined}
+          onPageChange={list.setPage}
+          error={list.error}
+          errorText={list.errorText}
+          errorTextOf={list.errorTextOf}
+          onRetry={list.retry}
+          filters={list.filters}
+          onFiltersChange={list.setFilters}
+          loadValues={fetchAiConnectionValues}
+          search={search}
+          onClearSearch={clearSearch}
+          onExport={() => void exporter.run()}
+          exporting={exporter.exporting}
+          empty={<EmptyState icon="link" title={t('ai.adm.empty')} text={t('ai.adm.empty_x')} />}
+          rowKey={(c) => c.id}
+          titleKey="org"
+          rowTone={(c) => (isLive(c) ? undefined : 'muted')}
+          label={t('tab.ai.conn')}
+          labels={labels}
+          actions={actions}
+          onOpen={toLog}
+        />
+      </div>
       <ConfirmDialog
         open={askOff !== null}
         onClose={() => setAskOff(null)}

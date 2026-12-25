@@ -70,6 +70,8 @@ export type CountKey =
   | 'runs.jobs.count'
   | 'runs.count'
   | 'tgadm.count'
+  | 'ai.adm.count'
+  | 'ai.log.count'
   | 'dm.tok.count'
   | 'dm.lnk.count'
   | 'dm.log.count'

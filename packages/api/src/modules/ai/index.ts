@@ -4,6 +4,7 @@ import { aiAdminModule } from './admin';
 import { closeHandler, closeRoute, connectionsHandler, connectionsRoute } from './connections';
 import { answerHandler, answerRoute, consentHandler, consentRoute } from './consent';
 import type { AppFetch } from './dispatch';
+import { aiAdminLogModule, aiLogModule } from './log-routes';
 import { mcpHandler } from './mcp';
 import * as proposal from './proposal-routes';
 import { authorize, registerClient, resourceMetadata, serverMetadata, token } from './oauth';
@@ -21,7 +22,7 @@ export function aiModule(deps: ApiDeps, fetchApp: AppFetch) {
   app.get('/oauth/authorize', authorize(deps));
   app.post('/oauth/token', token(deps));
   app.all('/mcp', mcpHandler(deps, fetchApp));
-  return aiAdminModule(deps, app)
+  return aiLogModule(deps, aiAdminLogModule(deps, aiAdminModule(deps, app)))
     .openapi(consentRoute, consentHandler(deps))
     .openapi(answerRoute, answerHandler(deps))
     .openapi(connectionsRoute, connectionsHandler(deps))

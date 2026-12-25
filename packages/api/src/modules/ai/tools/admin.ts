@@ -1,4 +1,5 @@
 import type { AiTool } from '../tool';
+import { adminAiLogTool } from './admin-log';
 import { adminOrgsTool, adminOrgTool } from './admin-orgs';
 import {
   adminDictionaryTool,
@@ -47,4 +48,5 @@ export const ADMIN_TOOLS: readonly AiTool[] = [
   proposeNewsTool,
   proposeArticleTool,
   adminDocsTool,
+  adminAiLogTool,
 ];

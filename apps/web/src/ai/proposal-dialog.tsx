@@ -1,12 +1,11 @@
 'use client';
 
-import { formatDateRu, formatMomentRu } from '@buhuchet/domain';
+import { formatDateRu, formatMomentRu, type StatusTone } from '@buhuchet/domain';
 import type { AiProposal, AiProposalLine } from '@buhuchet/shared';
 import {
   buttonClass,
   CHECKBOX_CLASS,
   Hint,
-  linkButtonClass,
   MiniTable,
   miniWide,
   Modal,
@@ -14,14 +13,10 @@ import {
   StatusPill,
   useToast,
   type IconName,
-  type StatusTone,
-  useWindow,
 } from '@buhuchet/ui';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useT } from '../l10n/provider';
-import { openContractorCard } from '../contractors/card-store';
-import { aiRecordHref } from './ai-open';
+import { OpenAiRecord } from './open-record';
 import { parseAccepted, proposalCalls, useProposalAct } from './proposal-data';
 
 /** Метка состояния предложения (прототип `AI_PST`, `AI_PSC`). */
@@ -98,7 +93,7 @@ export function ProposalDialog({
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
         <StatusPill tone="green" icon="check" label={t('ai.prop.row.done')} size="sm" />
-        {l.open ? <OpenRecord to={l.open} /> : null}
+        {l.open ? <OpenAiRecord to={l.open}>{t('ai.prop.row.open')}</OpenAiRecord> : null}
       </span>
     );
   };
@@ -234,32 +229,5 @@ export function ProposalDialog({
         {p.note ? <Note icon="info">{p.note}</Note> : null}
       </div>
     </Modal>
-  );
-}
-
-/** «Открыть» у записанной строки: окно закрывается, запись открывается на своём экране или карточкой. */
-function OpenRecord({ to }: { to: NonNullable<AiProposalLine['open']> }) {
-  const t = useT();
-  const router = useRouter();
-  const { close, leave } = useWindow();
-  const href = aiRecordHref(to);
-  return (
-    <button
-      type="button"
-      data-ai-open=""
-      className={linkButtonClass()}
-      onClick={() => {
-        if (href) {
-          // Переход из окна заменяет запись истории: снятие заглушки окна («Назад») отменило бы его.
-          leave();
-          router.replace(href);
-        } else {
-          close();
-          openContractorCard({ id: to.id }, to.k === 'cp_kpi' ? 'kpi' : 'hist');
-        }
-      }}
-    >
-      {t('ai.prop.row.open')}
-    </button>
   );
 }

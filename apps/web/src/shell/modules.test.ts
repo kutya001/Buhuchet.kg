@@ -583,17 +583,25 @@ describe('подписка в оболочке', () => {
   });
 
   it('«Подписка» — только владельцу, не в демо-организации и не администратору', () => {
+    // «Журнал ИИ» — тоже только владельцу, но и в демо-организации (доработки 25.12.2026, П7).
     // «Сайт» — у всех со всеми правами и функцией «Сайт» (доработки 20.12.2026, сайт П3).
     expect(orgTabs(withSub(true, sub('active')))).toEqual([
       'main',
       'policy',
       'settings',
       'site',
+      'ailog',
       'sub',
     ]);
     expect(orgTabs(withSub(false, sub('active')))).toEqual(['main', 'policy', 'settings', 'site']);
-    expect(orgTabs(withSub(true, sub('demo')))).toEqual(['main', 'policy', 'settings', 'site']);
-    expect(orgTabs(withSub(true, null))).toEqual(['main', 'policy', 'settings', 'site']);
+    expect(orgTabs(withSub(true, sub('demo')))).toEqual([
+      'main',
+      'policy',
+      'settings',
+      'site',
+      'ailog',
+    ]);
+    expect(orgTabs(withSub(true, null))).toEqual(['main', 'policy', 'settings', 'site', 'ailog']);
     expect(
       orgTabs({ ...withSub(true, sub('active')), user: { ...me().user, isPlatformAdmin: true } }),
     ).toEqual(['main', 'policy', 'settings', 'site']);

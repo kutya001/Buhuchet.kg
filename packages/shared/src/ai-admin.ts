@@ -47,6 +47,8 @@ export const AiAdminSummary = z.object({
       lastAt: z.iso.datetime(),
     }),
   ),
+  /** Предложения моего ИИ, которые ждут «Принять», новые сверху. */
+  waiting: z.array(z.object({ id: Uuid, kind: z.string(), title: z.string(), till: z.iso.date() })),
 });
 export type AiAdminSummary = z.infer<typeof AiAdminSummary>;
 
