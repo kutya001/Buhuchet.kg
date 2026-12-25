@@ -549,7 +549,7 @@ export function toOneoffHandler(deps: ApiDeps): RouteHandler<typeof toOneoffRout
           today: todayOf(deps),
           scope: scopeSqlOf(subject),
         });
-        if (r?.options.find((x) => x.from === from)?.paid) {
+        if (r?.options.find((x) => x.from === from)?.blocked) {
           apiFail(400, 'service_next_only', SERVICE_NEXT_ONLY, { field: 'from' });
         }
       }

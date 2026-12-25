@@ -609,7 +609,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
       expect((await call(cookie, `/${cp}/to-oneoff`, body)).status).toBe(403);
     }
     const before = ToOneoffImpact.parse(await (await call(owner, `/${cp}/to-oneoff`)).json());
-    expect(before.options.map((x) => [x.from, x.paid])).toEqual([
+    expect(before.options.map((x) => [x.from, x.blocked])).toEqual([
       ['2026-11', false],
       ['2026-10', false],
     ]);

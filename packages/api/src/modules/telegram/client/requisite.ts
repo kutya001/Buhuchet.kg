@@ -10,7 +10,6 @@ import {
 import {
   botTemplate,
   fillTemplate,
-  type ContractorKind,
   transferBlock,
   transferLines,
   type PaysTo,

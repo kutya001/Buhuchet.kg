@@ -603,8 +603,8 @@ describe.skipIf(!databaseAvailable())(
       expect(impact).toEqual({
         debt: before.debt,
         options: [
-          { from: '2026-11', left: 4, notRequired: 1, paid: false },
-          { from: '2026-10', left: 3, notRequired: 2, paid: false },
+          { from: '2026-11', left: 4, notRequired: 1, blocked: false },
+          { from: '2026-10', left: 3, notRequired: 2, blocked: false },
         ],
       });
       const effect = await act(id, { kind: 'to_oneoff', from: '2026-11', reason: 'Консультации' });

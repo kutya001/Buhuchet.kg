@@ -118,7 +118,7 @@ export const HELP_PLACES: readonly HelpPlace[] = [
     module: 'cps',
     tab: 'all',
     article: 'a7',
-    permission: 'cpPause',
+    permission: 'createCp',
   },
   {
     id: 'new_cp',

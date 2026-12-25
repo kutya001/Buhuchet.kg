@@ -1,7 +1,7 @@
 import { periodsWithoutOff, type ServicePeriod, type YearMonth } from '@buhuchet/domain';
 import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
-import { contractorFeeMonths, contractors, contractorServicePeriods } from '../schema';
+import { contractorFeeMonths, contractorServicePeriods } from '../schema';
 
 /** Период обслуживания из базы: с причиной приостановки, которая начинается после него. */
 export interface ServicePeriodRow extends ServicePeriod {

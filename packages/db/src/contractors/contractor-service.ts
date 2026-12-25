@@ -867,7 +867,7 @@ export interface ToOneoffImpact {
   /** Отчётов за следующие периоды станет «Не требуется». */
   notRequired: number;
   /** Обслуженных месяцев не остаётся, а оплата за обслуживание есть: перевести с этого месяца нельзя. */
-  paid: boolean;
+  blocked: boolean;
 }
 
 /**
@@ -897,7 +897,7 @@ export async function toOneoffImpact(
           reportAfterServiceChange(r, { archived: false, periods }, options.today) ===
           'not_required',
       ).length;
-      return { from, left: open.length - notRequired, notRequired, paid: !next.ok };
+      return { from, left: open.length - notRequired, notRequired, blocked: !next.ok };
     }),
     debt: contractorFees(fee.subject, fee.payments, options.today).debt,
   };

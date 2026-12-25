@@ -19,15 +19,7 @@ import { and, asc, count, desc, eq, inArray, isNull, not, sql } from 'drizzle-or
 import { employeeAccessOf, type EmployeeAccess, type EmployeeAccessRow } from '../auth/auth';
 import type { Db, Tx } from '../client';
 import { featureSet } from '../org/org';
-import {
-  aiConnections,
-  aiPlatform,
-  employees,
-  permissions,
-  rolePermissions,
-  roles,
-  users,
-} from '../schema';
+import { aiConnections, aiPlatform, employees, permissions, roles, users } from '../schema';
 
 /*
  * Подключение ИИ (доработки 25.12.2026; миграция 0213): вход по OAuth, токены и подключения. Ключи сюда

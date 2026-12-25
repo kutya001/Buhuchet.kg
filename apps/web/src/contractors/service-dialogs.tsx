@@ -621,7 +621,7 @@ export function ToOneoffDialog({
         <Footer
           onClose={onClose}
           label={t('svc.oneoff.ok')}
-          disabled={s.busy || s.changed || !!what?.paid}
+          disabled={s.busy || s.changed || !!what?.blocked}
           onOk={submit}
         />
       }
@@ -682,7 +682,7 @@ export function ToOneoffDialog({
           </li>
         </ul>
       </section>
-      {what?.paid ? (
+      {what?.blocked ? (
         <Note tone="warn">
           {t(impact.debt === null ? 'err.service_next_only' : 'err.service_month_paid')}
         </Note>

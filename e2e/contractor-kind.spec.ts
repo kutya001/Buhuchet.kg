@@ -3,8 +3,13 @@ import { contractor, dictionary, setPolicy, uniqueWord } from './dash';
 import { stillElement } from './helpers';
 import { orgWithTypes } from './orgs';
 
-/** Идущий месяц по Бишкеку (UTC+6). */
-const current = () => new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 7);
+/** Месяц по Бишкеку (UTC+6): идущий или столько-то назад. */
+const month = (back = 0) => {
+  const now = new Date(Date.now() + 6 * 3_600_000);
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1))
+    .toISOString()
+    .slice(0, 7);
+};
 
 // «Постоянный ↔ разовый» в карточке контрагента (версия 222, П2). Своя организация теста.
 
@@ -22,7 +27,20 @@ test('(версия 222, П2) постоянного контрагента пе
     items: { id: string }[];
   };
   const name = `ОсОО «${uniqueWord('Вид')}»`;
-  const cp = await contractor(api, origin, staff.items[0]!.id, name, '2026-01-01', 500_000);
+  const cp = await contractor(api, origin, staff.items[0]!.id, name, `${month(3)}-01`, 500_000);
+  // Начисления и за месяцы до заведения: у контрагента есть прошлое, которое должно остаться.
+  const early = await api.post(`/api/contractors/${cp.id}/tariffs`, {
+    headers: { origin },
+    data: {
+      amount: 500_000,
+      period: 'M',
+      from: month(3),
+      reason: 'с начала',
+      fromStart: true,
+      version: 1,
+    },
+  });
+  expect(early.status(), await early.text()).toBe(201);
   const kind = async () =>
     (
       (await (await api.get(`/api/contractors/${cp.id}`, { maxRetries: 2 })).json()) as {
@@ -33,12 +51,12 @@ test('(версия 222, П2) постоянного контрагента пе
   const months = async () =>
     (
       (await (await api.get(`/api/contractors/${cp.id}/fees`, { maxRetries: 2 })).json()) as {
-        months: { month: string; amount: number }[];
+        months: { month: string; charge: number }[];
       }
-    ).months.map((m) => `${m.month} ${m.amount}`);
+    ).months.map((m) => `${m.month} ${m.charge}`);
   const charged = await months();
-  const past = charged.filter((m) => m.slice(0, 7) < current());
-  expect(charged.length).toBeGreaterThan(0);
+  const past = charged.filter((m) => m.slice(0, 7) < month());
+  expect(past).toEqual([3, 2, 1].map((back) => `${month(back)} 500000`));
 
   await page.goto(`/app/cps/all?contractor=${cp.id}`);
   const card = page.getByRole('dialog', { name });
@@ -68,4 +86,5 @@ test('(версия 222, П2) постоянного контрагента пе
   await expect(back).toBeHidden();
   await expect.poll(kind).toBe('regular');
   expect(await months()).toEqual(charged);
+  await expect(card.locator('[data-pick-context]')).toBeVisible();
 });
