@@ -7,7 +7,7 @@ catalog:
   zod: ^4.6.7
   # Сервер MCP — подключение ИИ (доработки 25.12.2026): официальная библиотека протокола.
   '@modelcontextprotocol/server': ^2.6.0
-  hono: ^4.13.23
+  hono: ^4.13.26
   '@hono/zod-openapi': ^1.6.4
   '@hono/node-server': ^2.1.13
   drizzle-orm: ^0.45.4
