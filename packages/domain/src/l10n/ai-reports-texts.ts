@@ -67,6 +67,7 @@ export const AI_REPORTS_TEXTS = {
   'ai.rep.need.btn': { ru: 'Открыть отчёт', section: S },
   'ai.rep.need.file': { ru: 'нужен файл или квитанция', section: S },
   'ai.rep.need.sum': { ru: 'нужна сумма к уплате', section: S },
+  'ai.rep.need.changed': { ru: 'сумма изменилась: сейчас {сумма}', section: S },
   'ai.rep.need.refund': { ru: 'возврат переплаты проверяете вы', section: S },
   'ai.rep.hint.done': {
     ru: '«Сдан» — отметка в платформе: в налоговую ИИ ничего не отправляет.',

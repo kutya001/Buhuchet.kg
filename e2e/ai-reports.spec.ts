@@ -3,6 +3,7 @@ import { connectClaude, openAiActs } from './claude';
 import { contractor, dictionary, setPolicy, uniqueWord } from './dash';
 import { stillElement } from './helpers';
 import { orgWithTypes } from './orgs';
+import { lastWorkingDay } from './reports';
 
 // Отчёты через ИИ и «Мой план на день» (доработки 25.12.2026, П14–П16). Claude играет сам тест (`claude.ts`);
 // правила каждого действия проверяет `packages/api/src/modules/ai/report-actions.test.ts`. Своя организация.
@@ -19,7 +20,7 @@ interface ReportSeen {
   statusHistory: { to: string; via?: string | null }[];
 }
 
-test('(доработки 25.12.2026, П14–П16) «Сдан» через ИИ: отчёт без суммы виден в плане на день, «Открыть отчёт» даёт обычное окно сдачи с датой и суммой от ИИ, сохранение закрывает предложение, отмена с причиной возвращает «К сдаче»', async ({
+test('(доработки 25.12.2026, П14–П16) «Сдан» через ИИ: отчёт виден в плане на день, нужен файл — «Открыть отчёт» даёт обычное окно сдачи с датой и суммой от ИИ, приложили файл — отчёт сдан и предложение закрыто, отмена с причиной возвращает «К сдаче»', async ({
   page,
   baseURL,
   playwright,
@@ -40,7 +41,17 @@ test('(доработки 25.12.2026, П14–П16) «Сдан» через ИИ:
     const tx = await dictionary(api);
     const { ask } = await connectClaude(api, outside, origin);
 
-    // Отчёт за прошлый месяц: сдать через три дня, суммы ещё нет.
+    // НДС сдают с файлом.
+    const types = (await (await api.get('/api/org-report-types/settings')).json()) as {
+      items: { code: string; version: number }[];
+    };
+    const setup = await api.put('/api/org-report-types/nds', {
+      headers: { origin },
+      data: { version: types.items.find((x) => x.code === 'nds')!.version, needFile: true },
+    });
+    expect(setup.status(), await setup.text()).toBe(200);
+
+    // Отчёт за прошлый месяц без суммы. Срок — рабочий день в прошлом: будущий праздники уводят за 7 дней плана.
     const month = new Date(Date.parse(`${bishkekDay().slice(0, 7)}-01`) - DAY)
       .toISOString()
       .slice(0, 7);
@@ -50,7 +61,7 @@ test('(доработки 25.12.2026, П14–П16) «Сдан» через ИИ:
         contractorId: cp.id,
         reportTypeCode: 'nds',
         month: `${month}-01`,
-        due: bishkekDay(3),
+        due: await lastWorkingDay(api),
         reasonCode: 'ПРЧ-001',
       },
     });
@@ -61,7 +72,7 @@ test('(доработки 25.12.2026, П14–П16) «Сдан» через ИИ:
 
     const plan = await ask('my_day_plan', {});
     expect(plan).toContain(`report=${id}`);
-    expect(plan).toContain(tx['ai.day.no_sum']!);
+    expect(plan).toContain(tx['ai.day.late']!);
 
     const yesterday = bishkekDay(-1);
     const text = await ask('propose_report_submitted', {
@@ -72,7 +83,7 @@ test('(доработки 25.12.2026, П14–П16) «Сдан» через ИИ:
 
     await page.goto(`/app?ai=${proposal}`);
     const dialog = page.getByRole('dialog', { name: tx['ai.prop.window']! });
-    await expect(dialog).toContainText(tx['ai.rep.need.sum']!);
+    await expect(dialog).toContainText(tx['ai.rep.need.file']!);
     await expect(dialog.locator('[data-ai-accept]')).toBeDisabled();
     await stillElement(dialog);
     await dialog.locator('[data-ai-need]').click();
@@ -84,6 +95,11 @@ test('(доработки 25.12.2026, П14–П16) «Сдан» через ИИ:
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
+    await form.locator('[data-report-files]').setInputFiles({
+      name: 'декларация.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4\n%%EOF\n'),
+    });
     await stillElement(form);
     await form.getByRole('button', { name: tx['report.submit.ok']!, exact: true }).click();
     await expect(form).toHaveCount(0);

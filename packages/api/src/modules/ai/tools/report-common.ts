@@ -1,6 +1,7 @@
 import {
   aiFindReports,
   contractorsWithReports,
+  ReportChangedError,
   type AiCaller,
   type AiProposalLineInput,
   type AiProposalLineRow,
@@ -26,6 +27,11 @@ import { inPeriod, periodOf } from './propose-sums';
 
 /** Строк в одном предложении. */
 export const REPORT_LINES_MAX = 50;
+
+/** Отчёт под блокировкой уже не такой, каким его видел человек: строка остаётся с причиной «изменилось». */
+export function requireSeen(r: { id: string; version: number }, same: boolean): void {
+  if (!same) throw new ReportChangedError(r.id, r.version);
+}
 
 /** Как назвать отчёт: контрагент по ИНН, вид и месяц; при одинаковых — номер из ссылки. */
 export const reportArgs = {

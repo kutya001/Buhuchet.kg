@@ -29,6 +29,7 @@ import {
   reportArgs,
   reportContextOf,
   reportLine,
+  requireSeen,
   skipText,
   statusName,
   titleOf,
@@ -91,6 +92,7 @@ export const reportWorkKind: AiProposalKind = {
     const context = await reportContextOf(deps, tx, caller, t);
     return withReportErrors(async () => {
       const was = await lockReport(tx, line.entityId!, context.scope);
+      requireSeen(was, was.status === line.before?.status);
       const saved = await setReportStep(tx, was.id, line.after.status as Work, {
         ...context,
         version: was.version,
@@ -197,6 +199,7 @@ export const reportNoneKind: AiProposalKind = {
     const context = await reportContextOf(deps, tx, caller, t);
     return withReportErrors(async () => {
       const was = await lockReport(tx, line.entityId!, context.scope);
+      requireSeen(was, was.status === line.before?.status);
       // Деньги могли прийти после проверки: под блокировкой смотрим ещё раз.
       const received = (await receivedForMany(tx, [was.id])).get(was.id) ?? 0;
       if (reportMoneyHeld({ paid: Number(was.paid), receivedFor: received }) > 0) {

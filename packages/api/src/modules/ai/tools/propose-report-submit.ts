@@ -4,6 +4,7 @@ import {
   reportStatusValues,
   reportTypeFiles,
   submitReport,
+  type AiProposalLineRow,
   type AiReport,
   type ReportConfirmContext,
   type Tx,
@@ -32,7 +33,6 @@ import {
 } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
 import {
-  changedTo,
   checkReports,
   dateArg,
   countText,
@@ -42,6 +42,7 @@ import {
   reportArgs,
   reportContextOf,
   reportLine,
+  requireSeen,
   skipText,
   statusName,
 } from './report-common';
@@ -72,32 +73,43 @@ function submitWhy(r: AiReport, date: string, ctx: ReportConfirmContext, t: Tr):
     : null;
 }
 
+/** Сумма, которую человек видел в таблице предложения. */
+const seenAmount = (line: Pick<AiProposalLineRow, 'before' | 'after'>): Tyiyn | null =>
+  (line.before?.amount ?? line.after.amount ?? null) as Tyiyn | null;
+
+/** У уточнённого есть переплата: её возврат проверяет человек в окне сдачи. */
+const refundDue = (r: { revision: number; paid: unknown }, amount: Tyiyn | null) =>
+  r.revision > 0 && Number(r.paid) > (amount ?? 0);
+
 /** Чего не хватает до «Сдан»: такую строку человек сохраняет окном сдачи. */
 async function submitNeed(
   tx: Tx,
   r: AiReport,
-  after: Record<string, unknown>,
+  line: AiProposalLineRow,
   ctx: ReportConfirmContext,
   t: Tr,
 ): Promise<AiLineNeed | undefined> {
   const { record } = r;
-  const need = (key: string) => ({
+  const { after } = line;
+  const need = (key: string, params?: Record<string, string>) => ({
     button: t('ai.rep.need.btn'),
-    text: t(key),
+    text: t(key, params),
     form: {
       reportId: record.id,
       date: after.date as string,
       amount: r.amount ?? (after.amount as Tyiyn | null),
     } satisfies AiReportSubmitForm,
   });
+  // Человек видел другую сумму: отметить с новой он не соглашался, но окном сдать может (сдача ждала оплаты).
+  if (r.amount !== null && r.amount !== seenAmount(line)) {
+    return need('ai.rep.need.changed', { сумма: formatSomWithUnit(r.amount) });
+  }
   const type = await reportTypeFiles(tx, record.reportTypeCode);
   if (reportFileRequired(type, ctx) && !(await reportReadyFiles(tx, record.id)).length) {
     return need('ai.rep.need.file');
   }
   if (reportHasAmount(record.act) && r.amount === null) return need('ai.rep.need.sum');
-  return record.revision > 0 && Number(record.paid) > (r.amount ?? 0)
-    ? need('ai.rep.need.refund')
-    : undefined;
+  return refundDue(record, r.amount) ? need('ai.rep.need.refund') : undefined;
 }
 
 export const reportDoneKind: AiProposalKind = {
@@ -113,12 +125,7 @@ export const reportDoneKind: AiProposalKind = {
     return checkReports(ctx, lines, async (r, line): Promise<AiLineCheck> => {
       const why = submitWhy(r, line.after.date as string, context, t);
       if (why) return { why };
-      // Человек видел другую сумму: отметить с новой он не соглашался.
-      const seen = (line.before?.amount ?? line.after.amount ?? null) as Tyiyn | null;
-      if (r.amount !== null && r.amount !== seen) {
-        return changedTo(formatSomWithUnit(r.amount), t);
-      }
-      const need = await submitNeed(tx, r, line.after, context, t);
+      const need = await submitNeed(tx, r, line, context, t);
       return { why: null, ...(need && { need }) };
     });
   },
@@ -126,6 +133,10 @@ export const reportDoneKind: AiProposalKind = {
     const context = await reportContextOf(deps, tx, caller, t);
     return withReportErrors(async () => {
       const was = await lockReport(tx, line.entityId!, context.scope);
+      // Между проверкой и блокировкой отчёт могли изменить: сумму и переплату смотрим ещё раз.
+      const amount = was.amount === null ? null : Number(was.amount);
+      const same = amount === null || amount === seenAmount(line);
+      requireSeen(was, same && !refundDue(was, amount));
       const { report, waitsPayment } = await submitReport(
         tx,
         was.id,

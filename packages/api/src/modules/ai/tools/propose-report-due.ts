@@ -12,7 +12,7 @@ import {
   type ReportFieldValues,
   type Tx,
 } from '@buhuchet/db';
-import { formatDateRu, OPEN_REPORT_STATUSES, REPORT_MESSAGES } from '@buhuchet/domain';
+import { formatDateRu, OPEN_REPORT_STATUSES, REPORT_MESSAGES, REPORT_STATUSES } from '@buhuchet/domain';
 import { REPORT_NOTE_MAX } from '@buhuchet/shared';
 import { z } from 'zod';
 import { apiFail } from '../../../errors';
@@ -31,6 +31,7 @@ import {
   REPORT_LINES_MAX,
   reportArgs,
   reportLine,
+  requireSeen,
   skipText,
   statusName,
   titleOf,
@@ -54,6 +55,9 @@ const fieldsUndo = (keys: readonly (keyof ReportFieldValues & string)[]): AiKind
     return found.map((r) => r && reportFieldValues(r.record, keys));
   },
   async revert({ tx, caller }, line) {
+    // Прежний ответственный мог уволиться: отчёт ему не возвращается, как и на экране.
+    const person = line.undo.from.responsibleEmployeeId;
+    if (typeof person === 'string') await checkResponsible(tx, person);
     await withReportErrors(() =>
       restoreReportFields(tx, line.entityId!, line.undo, reportScopeOf(caller.access!.subject)),
     );
@@ -94,6 +98,7 @@ export const reportDueKind: AiProposalKind = {
     if (!reason?.active) apiFail(400, 'reason_invalid', REPORT_MESSAGES.reason_invalid);
     return withReportErrors(async () => {
       const was = await lockReport(tx, line.entityId!, scope);
+      requireSeen(was, was.dueDate === line.before?.due);
       const saved = await changeReportDue(
         tx,
         was.id,
@@ -226,6 +231,7 @@ export const reportResponsibleKind: AiProposalKind = {
     await checkResponsible(tx, employeeId);
     return withReportErrors(async () => {
       const was = await lockReport(tx, line.entityId!, scope);
+      requireSeen(was, was.responsibleEmployeeId === (line.before?.employeeId ?? null));
       const saved = await changeReportResponsible(tx, was.id, employeeId, {
         version: was.version,
         scope,
@@ -269,8 +275,9 @@ export const proposeReportResponsibleTool = defineAiTool({
       const { picked, skipped } = await pickReports(
         { tx, caller, t },
         rows,
-        [...OPEN_REPORT_STATUSES],
-        (r) => r.record.act !== 'pay',
+        REPORT_STATUSES,
+        // Не назван месяц — речь о том, что ещё сдавать.
+        (r, row) => OPEN_REPORT_STATUSES.has(r.record.status) || !!row.month || !!row.report_id,
       );
       const staff = await responsibleOptions(tx);
       const lines = picked.flatMap(({ row, report }) => {

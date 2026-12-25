@@ -4,7 +4,7 @@ import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { AI_ACTIONS, type AiAction, type AiActs } from '@buhuchet/domain';
 import { AiProposal, AiProposalAccepted, AiUndone } from '@buhuchet/shared';
-import { and, desc, eq, isNotNull, ne } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, ne, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
@@ -117,6 +117,11 @@ describe.skipIf(!databaseAvailable())('Отчёты через ИИ и «Мой 
     };
   }
 
+  /** Соединения тестовой базы, которые ждут чужую блокировку. */
+  const blocked = () =>
+    admin().execute(
+      sql`select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+    );
   const fill = (args: object) =>
     JSON.parse(JSON.stringify(args).replaceAll(CHIEF, chief.shortName)) as object;
   /** Предложение действия; без строк тест дальше не идёт. */
@@ -278,6 +283,7 @@ describe.skipIf(!databaseAvailable())('Отчёты через ИИ и «Мой 
     await admin().delete(schema.rateLimits);
     await admin().delete(schema.aiProposalLines);
     await admin().delete(schema.aiProposals);
+    await admin().update(schema.statusHistory).set({ fileId: null });
     await admin().delete(schema.files);
     await admin().delete(schema.moneyOperations);
     await admin().delete(schema.reports);
@@ -580,8 +586,11 @@ describe.skipIf(!databaseAvailable())('Отчёты через ИИ и «Мой 
       await set(id, { amount: 700 });
       expect((await get(prop)).lines[0]!.why).toMatch(/^Сначала оплатите налог/);
       await settings({ payBeforeSubmit: false });
-      expect(plain((await get(prop)).lines[0]!.why!)).toBe('изменилось: сейчас 7 сом');
-      expect((await accept(prop)).written).toBe(0);
+      // Сумму, которой человек не видел, «Принять» не берёт: сдают окном.
+      const [line] = (await get(prop)).lines;
+      expect(line!.why).toBeNull();
+      expect(plain(line!.need!.text)).toBe('сумма изменилась: сейчас 7 сом');
+      expect((await accept(prop, [line!.id])).written).toBe(0);
       await set(id, { status: 'submitted', submittedOn: '2026-10-18' });
       expect((await get(prop)).lines[0]!.why).toBe('Отчёт уже в статусе «Сдан»');
     });
@@ -623,6 +632,42 @@ describe.skipIf(!databaseAvailable())('Отчёты через ИИ и «Мой 
       expect((await accept(prop)).written).toBe(1);
     });
 
+    it('файл приложили в окне сдачи: отчёт сдан, строка закрыта', async () => {
+      await types({ needFile: true });
+      const id = await report();
+      const { id: prop } = await propose('rep_done');
+      const aiLine = { proposalId: prop, lineId: (await get(prop)).lines[0]!.id };
+      expect(await code(await submit(id, { aiLine }))).toBe('report_file_required');
+      expect((await get(prop)).state).toBe('wait');
+      const [added] = await file(id).returning({ id: schema.files.id });
+      expect((await submit(id, { aiLine, fileIds: [added!.id] })).status).toBe(200);
+      expect((await row(id)).status).toBe('submitted');
+      expect((await get(prop)).state).toBe('done');
+      // Отмена файл не удаляет.
+      expect(await ok(AiUndone, await undo('Ошибка'))).toEqual({ undone: 1 });
+      expect(await admin().select().from(schema.files)).toHaveLength(1);
+    });
+
+    it('сумму поменяли, пока нажимали «Принять», — с новой не сдаётся', async () => {
+      const id = await report();
+      const { id: prop } = await propose('rep_done');
+      const lines = (await get(prop)).lines.map((l) => l.id);
+      let answer: Promise<unknown> | undefined;
+      await admin().transaction(async (tx) => {
+        await tx
+          .update(schema.reports)
+          .set({ paid: 900, amount: 900 })
+          .where(eq(schema.reports.id, id));
+        answer = accept(prop, lines);
+        // «Принять» дошло до блокировки этого отчёта.
+        await expect
+          .poll(async () => (await blocked()).length, { timeout: 5000 })
+          .toBeGreaterThan(0);
+      });
+      expect(await answer).toMatchObject({ written: 0 });
+      expect((await row(id)).status).toBe('todo');
+    });
+
     it('переплата уточнённого — через окно; возвращённые деньги отмена не трогает', async () => {
       const id = await report({ revision: 1, paid: 1000, amount: 200 });
       const { id: prop } = await propose('rep_done');
@@ -658,7 +703,17 @@ describe.skipIf(!databaseAvailable())('Отчёты через ИИ и «Мой 
       const aiLine = { proposalId: prop, lineId: (await get(prop)).lines[0]!.id };
       expect((await submit(id, { amount: 5000, aiLine })).status).toBe(200);
       expect(await row(id)).toMatchObject({ status: 'todo', amount: 5000 });
-      expect((await get(prop)).state).toBe('wait');
+      expect(await get(prop)).toMatchObject({ state: 'wait', lines: [{ state: 'wait' }] });
+      // Оплатили: та же строка сдаётся окном, сумма в нём уже новая.
+      await set(id, { paid: 5000 });
+      expect((await get(prop)).lines[0]).toMatchObject({
+        why: null,
+        need: { form: { reportId: id, amount: 5000 } },
+      });
+      const { version } = await row(id);
+      expect((await submit(id, { version, amount: 5000, aiLine })).status).toBe(200);
+      expect((await row(id)).status).toBe('submitted');
+      expect((await get(prop)).state).toBe('done');
     });
   });
 
@@ -745,13 +800,41 @@ describe.skipIf(!databaseAvailable())('Отчёты через ИИ и «Мой 
           .set({ active: on })
           .where(eq(schema.employees.id, chief.id));
       await active(false);
-      expect((await get(prop)).lines[0]!.why).toBe('Сотрудник не работает');
-      await active(true);
+      try {
+        expect((await get(prop)).lines[0]!.why).toBe('Сотрудник не работает');
+      } finally {
+        await active(true);
+      }
       await accept(prop);
       expect((await row(id)).responsibleEmployeeId).toBe(chief.id);
       expect(await ok(AiUndone, await undo())).toEqual({ undone: 1 });
       expect((await row(id)).responsibleEmployeeId).toBe(f.people['acc-a']!.employeeId);
     });
+  });
+
+  it('ответственный: сданный отчёт — только с месяцем; уволенному отмена отчёт не возвращает', async () => {
+    const gone = f.people['hr-a']!.employeeId;
+    const id = await report({
+      status: 'submitted',
+      submittedOn: '2026-10-10',
+      responsibleEmployeeId: gone,
+    });
+    const { month: _month, ...noMonth } = SEPTEMBER;
+    const text = (
+      await ask('propose_report_responsible', fill({ rows: [{ ...noMonth, person: CHIEF }] }))
+    ).text;
+    expect(text).toContain('подходящего отчёта нет');
+    await accept((await propose('rep_resp')).id);
+    expect((await row(id)).responsibleEmployeeId).toBe(chief.id);
+    const active = (on: boolean) =>
+      admin().update(schema.employees).set({ active: on }).where(eq(schema.employees.id, gone));
+    await active(false);
+    try {
+      expect(await ok(AiUndone, await undo())).toEqual({ undone: 0 });
+      expect((await row(id)).responsibleEmployeeId).toBe(chief.id);
+    } finally {
+      await active(true);
+    }
   });
 
   describe('новый отчёт', () => {
@@ -802,14 +885,27 @@ describe.skipIf(!databaseAvailable())('Отчёты через ИИ и «Мой 
     });
   });
 
+  it('сдача из предложения — только сеансом человека', async () => {
+    const id = await report({ amount: null });
+    const { id: prop } = await propose('rep_done');
+    const aiLine = { proposalId: prop, lineId: (await get(prop)).lines[0]!.id };
+    const res = await f.app.request(`/api/reports/${id}/submit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ version: 1, date: '2026-10-18', amount: 0, lines: null, aiLine }),
+    });
+    expect([401, 403]).toContain(res.status);
+    expect((await row(id)).status).toBe('todo');
+  });
+
   describe('«Мой план на день»', () => {
-    const plan = async () => {
-      const res = await ask('my_day_plan', {});
+    const plan = async (as = token) => {
+      const res = await ask('my_day_plan', {}, as);
       expect(res.failed, res.text).toBe(false);
       return plain(res.text);
     };
 
-    it('сроки, отчёт без суммы, своя задача, долг — со ссылками; чужого и телефонов нет', async () => {
+    it('сроки, отчёт без суммы, своя задача — со ссылками; чужого и телефонов нет', async () => {
       const late = await report({ periodStart: '2026-08-01', dueDate: '2026-10-15' });
       await report({ amount: null });
       await report({ periodStart: '2026-07-01', dueDate: '2026-10-26' });
@@ -838,6 +934,54 @@ describe.skipIf(!databaseAvailable())('Отчёты через ИИ и «Мой 
       expect(text).toMatch(/Задача \| Позвонить в УГНС \| 19\.10\.2026/);
       expect(text).not.toMatch(/Чужой|Чужая|26\.10\.2026|505890076/);
       expect(await lastLog()).toMatchObject({ section: 'day', result: 'answer', rows: 3 });
+    });
+
+    it('долг клиента — суммой и ссылкой; закрыли раздел — назван среди скрытых', async () => {
+      const at = eq(schema.contractors.id, cpA);
+      await admin()
+        .update(schema.contractors)
+        .set({ feeDay: 15, createdAt: new Date('2026-01-15T04:00:00Z') })
+        .where(at);
+      await admin().insert(schema.contractorTariffs).values({
+        orgId: f.a.orgId,
+        contractorId: cpA,
+        amount: 500_000,
+        period: 'M',
+        validFrom: '2026-01-01',
+      });
+      await settings({ features: { taxpay: true, tasks: true, fee: true } });
+      try {
+        const text = await plan();
+        expect(text).toMatch(/Долг \| ОсОО «Ала-Тоо Трейд» \| [\d ]+ сом/);
+        expect(text).toContain(`/app/cps/all?contractor=${cpA}`);
+        await settings({ aiAccess: { all: { fee: { r: false } } } });
+        const closed = await plan();
+        expect(closed).toMatch(/Не показываю: Долги[^:]*: /);
+        expect(closed).not.toContain('Долг |');
+      } finally {
+        await admin()
+          .delete(schema.contractorTariffs)
+          .where(eq(schema.contractorTariffs.contractorId, cpA));
+      }
+    });
+
+    it('область «Все»: сначала свои отчёты, своих нет — все доступные', async () => {
+      await settings({ aiActs: {} });
+      const ownerToken = await connect(owner);
+      const [me] = await admin()
+        .select({ id: schema.employees.id })
+        .from(schema.employees)
+        .innerJoin(schema.users, eq(schema.users.id, schema.employees.userId))
+        .where(eq(schema.users.login, 'owner-a'));
+      const other = await report();
+      expect(await plan(ownerToken)).toContain(`report=${other}`);
+      const mine = await report({
+        periodStart: '2026-08-01',
+        responsibleEmployeeId: me!.id,
+      });
+      const text = await plan(ownerToken);
+      expect(text).toContain(`report=${mine}`);
+      expect(text).not.toContain(`report=${other}`);
     });
 
     it('закрытый раздел назван, остальные части на месте; дел нет — так и сказано', async () => {
