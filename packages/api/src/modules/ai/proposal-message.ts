@@ -1,5 +1,6 @@
 import {
   contractorTelegramRecipients,
+  deliveredTextLinks,
   getContractor,
   insertContractorTelegramMessage,
   logContractorTelegramPay,
@@ -32,6 +33,7 @@ import { scopeSqlOf } from '../contractors/common';
 import { deliverClientMessages, type PreparedClientMessage } from '../telegram/client/pay';
 import {
   aiProposalOver,
+  freshCaller,
   inCallerContext,
   logDecision,
   proposalStop,
@@ -262,12 +264,19 @@ export async function sendTexts(
   const sent: { contractorId: string; name: string }[] = [];
   let failed: string | null = null;
   for (const { id: lineId } of ready) {
-    const x = await takeLine(deps, caller, kindOf, id, lineId, t);
+    // Право и выключатели — на сейчас: их могли снять, пока сообщение уходило предыдущему клиенту.
+    const now = await freshCaller(deps, caller);
+    const stop = await proposalStop(deps, now, kind, t);
+    if (stop) {
+      failed = stop;
+      break;
+    }
+    const x = await takeLine(deps, now, kindOf, id, lineId, t);
     if (typeof x === 'string') {
       failed ??= x;
       continue;
     }
-    if (await deliverLine(deps, caller, kindOf, id, kind, x, t)) {
+    if (await deliverLine(deps, now, kindOf, id, kind, x, t)) {
       sent.push({ contractorId: x.client.id, name: x.client.name });
     } else failed ??= t('ai.msg.failed');
   }
@@ -321,6 +330,10 @@ async function deliverLine(
     caller,
     async (tx) => {
       const now = deps.clock.now();
+      // Кому ушло на самом деле: и когда приняли не все чаты, и когда отправка сорвалась посередине.
+      const links = await deliveredTextLinks(tx, line.id);
+      const reached = client.recipients.filter((r) => links.includes(r.linkId));
+      delivered = Math.max(delivered, reached.length);
       const { p: current } = await requireProposal(tx, id, kindOf, { lock: true });
       if (!delivered) {
         await setAiLine(tx, line, { state: 'text', now, note: t('ai.msg.failed') });
@@ -342,7 +355,9 @@ async function deliverLine(
         rows: delivered,
         answer: {
           t: text,
-          x: t('ai.msg.log.to', { кому: client.recipients.map((r) => r.name).join(', ') }),
+          x: t('ai.msg.log.to', {
+            кому: (reached.length ? reached : client.recipients).map((r) => r.name).join(', '),
+          }),
         },
         open: { k: 'cp_hist', id: client.id },
       });

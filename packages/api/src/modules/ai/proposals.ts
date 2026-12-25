@@ -18,6 +18,7 @@ import {
   type AiProposalRecord,
   type EmployeeAccess,
   type Tx,
+  loadEmployeeAccess,
 } from '@buhuchet/db';
 import {
   bishkekDate,
@@ -118,7 +119,7 @@ export async function inCallerContext<T>(
  */
 export async function sessionCaller(
   deps: ApiDeps,
-  session: AuthSession,
+  session: Pick<AuthSession, 'orgId' | 'userId' | 'orgName' | 'login' | 'isPlatformAdmin'>,
   access: EmployeeAccess | null,
 ): Promise<AiCaller> {
   if (!session.orgId && !session.isPlatformAdmin) {
@@ -147,6 +148,18 @@ export async function sessionCaller(
       platformAccess: platform.access,
     };
   });
+}
+
+/**
+ * Тот же человек с правами и выключателями на сейчас: рассылка нескольким клиентам идёт долго, и снятое
+ * посреди неё право останавливает остальное.
+ */
+export async function freshCaller(deps: ApiDeps, caller: AiCaller): Promise<AiCaller> {
+  const employeeId = caller.access?.subject.employeeId;
+  const access = employeeId
+    ? await inCallerContext(deps, caller, (tx) => loadEmployeeAccess(tx, employeeId))
+    : null;
+  return sessionCaller(deps, caller, access);
 }
 
 const kindGate = (kind: AiProposalKind) => ({

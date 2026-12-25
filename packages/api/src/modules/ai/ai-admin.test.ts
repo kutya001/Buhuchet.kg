@@ -793,7 +793,6 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     expect(roles.failed).toBe(false);
     // Вопрос приёмки ТЗ: с правом — ссылка на «Должников», без права — чего не хватает.
     const debt = { question: 'Кто мне должен за обслуживание?' };
-    expect((await call(token, 'platform_help', debt)).text).toContain('Должники');
     const [org] = await f.t.admin.db
       .select()
       .from(schema.orgSettings)
@@ -805,8 +804,11 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
         .where(eq(schema.orgSettings.orgId, f.a.orgId));
     await features({ ...org!.features, fee: true });
     const byOwner = await call(await tokenOf(owner), 'platform_help', debt);
+    const byStaff = await call(token, 'platform_help', debt);
     await features(org!.features);
     expect(byOwner.text).toContain(`${SITE}/app/cps/debtors`);
+    expect(byStaff.text).toMatch(/Должники\. Экран закрыт: не хватает права «[^»]+»/);
+    expect(byStaff.text).not.toContain('/app/cps/debtors');
     const article = /\| (a[\w]+) \|/.exec(
       (await call(token, 'platform_help', { question: 'как отметить отчёт сданным' })).text,
     )?.[1];

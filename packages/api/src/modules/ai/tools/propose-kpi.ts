@@ -17,7 +17,14 @@ import { canEditValues, kpiScopeOf } from '../../kpi/common';
 import { saveKpiValues } from '../../kpi/month';
 import { inCallerContext, propose, type AiProposalKind } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
-import { AI_PROPOSAL_LINES_MAX, contractorsOf, innArg, onlyOnce, sameName } from './propose-common';
+import {
+  AI_PROPOSAL_LINES_MAX,
+  aiText,
+  contractorsOf,
+  innArg,
+  onlyOnce,
+  sameName,
+} from './propose-common';
 
 /*
  * «Внести показатели за месяц» (П6; прототип `aiTools.kpi`, `AI_ROW.kpi`). Пишет `saveKpiValues` — тот же код,
@@ -102,7 +109,7 @@ export const proposeKpiTool = defineAiTool({
       .array(
         z.strictObject({
           inn: innArg,
-          indicator: z.string().trim().min(1).max(200).describe('Название показателя'),
+          indicator: aiText(200).min(1).describe('Название показателя'),
           month: z
             .string()
             .regex(/^\d{4}-(0[1-9]|1[0-2])$/)

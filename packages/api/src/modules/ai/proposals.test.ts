@@ -5,7 +5,7 @@ import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/tes
 import { botPressData, CP_TG_ASK_ACTION, formatSomWithUnit } from '@buhuchet/domain';
 import { AiMessageSent, AiProposal, AiProposalAccepted, HomeWaiting } from '@buhuchet/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   apiRequest,
   createStaffFixture,
@@ -841,6 +841,59 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       expect((await send(p.id)).sent).toHaveLength(1);
       expect((await send(p.id)).sent).toEqual([]);
       expect(tg.sent).toHaveLength(1);
+      expect((await get(p.id)).state).toBe('done');
+      // В журнале — только тот, кому ушло.
+      const entry = await log();
+      expect(JSON.stringify(entry.answer)).toContain('client_two');
+      expect(JSON.stringify(entry.answer)).not.toContain('client_one');
+    });
+
+    it('ИИ выключили посреди рассылки — остальным клиентам не уходит', async () => {
+      await linkClient(cpA, CLIENT_1, 'client_one');
+      await linkClient(cp2, CLIENT_2, 'client_two');
+      const p = await write([
+        { inn: INN_A, text: 'Первому' },
+        { inn: INN_2, text: 'Второму' },
+      ]);
+      await take(p);
+      const original = tg.sendMessage.bind(tg);
+      const spy = vi.spyOn(tg, 'sendMessage').mockImplementationOnce(async (...args) => {
+        const res = await original(...args);
+        await settings({ aiEnabled: false });
+        return res;
+      });
+      try {
+        const res = await post(p.id, 'send');
+        expect(res.status, await res.clone().text()).toBe(200);
+        const done = AiMessageSent.parse(await res.json());
+        expect(done.sent).toHaveLength(1);
+        expect(done.why).toBe('Подключение ИИ выключено владельцем организации');
+        expect(tg.sent).toHaveLength(1);
+        expect(done.proposal.state).toBe('text');
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('«Скопировать текст» во время сорвавшейся отправки — неушедшая строка снова ждёт', async () => {
+      await linkClient(cpA, CLIENT_1, 'client_one');
+      const p = await write([
+        { inn: INN_A, text: 'Первому' },
+        { inn: INN_2, text: 'Второму' },
+      ]);
+      await take(p);
+      const spy = vi.spyOn(tg, 'sendMessage').mockImplementationOnce(async () => {
+        const other = p.lines.find((l) => l.message!.inn === INN_2)!;
+        expect((await post(p.id, 'copied', { line: other.id })).status).toBe(200);
+        expect((await get(p.id)).state).toBe('done');
+        throw new Error('связь оборвалась');
+      });
+      try {
+        expect(await send(p.id)).toMatchObject({ sent: [], proposal: { state: 'text' } });
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await send(p.id)).sent).toHaveLength(1);
       expect((await get(p.id)).state).toBe('done');
     });
 
