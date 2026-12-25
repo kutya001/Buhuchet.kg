@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { connectClaude } from './claude';
+import { connectClaude, openAiActs } from './claude';
 import { contractor, dictionary, setPolicy, uniqueWord, type Texts } from './dash';
 import { botMessages, pressStart, stillElement, uniqueChat } from './helpers';
 import { orgWithTypes } from './orgs';
@@ -34,8 +34,9 @@ async function setup(page: Page, outside: APIRequestContext, origin: string) {
   await orgWithTypes(api, origin);
   await setPolicy(api, origin, {
     aiEnabled: true,
-    features: { cppage: true, telegram: true },
+    features: { cppage: true, telegram: true, indicators: true },
   });
+  await openAiActs(api, origin, ['tasks', 'comments', 'message', 'kpi']);
   const staff = (await (await api.get('/api/staff?size=all')).json()) as {
     items: { id: string }[];
   };
@@ -132,6 +133,71 @@ test('(доработки 25.12.2026, П6) предложение ИИ из тр
     await dialog.getByRole('button', button(tx, 'ai.prop.btn.no')).click();
     await expect(dialog.getByText(tx['ai.prop.st.rejected']!, { exact: true })).toBeVisible();
     expect(await tasks()).toHaveLength(2);
+  } finally {
+    await outside.dispose();
+  }
+});
+
+test('(доработки 25.12.2026, П16) «Отменить изменение»: в журнале видно «Сейчас» и «Вернётся», прежнее значение возвращается, второй раз кнопка неактивна с причиной', async ({
+  page,
+  baseURL,
+  playwright,
+}) => {
+  test.slow(); // своя организация с каталогом отчётов и вход Claude
+  const origin = new URL(baseURL!).origin;
+  const outside = await playwright.request.newContext({ baseURL: baseURL! });
+  try {
+    const { tx, cps, ask } = await setup(page, outside, origin);
+    const cp = cps[0]!;
+    // Текущий месяц по Бишкеку (UTC+6).
+    const month = new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 7);
+    const id = await ask('propose_indicators', {
+      rows: [{ inn: cp.inn, indicator: 'Выручка', month, value: 1250 }],
+    });
+    const read = async (path: string) =>
+      (await page.request.get(path, { maxRetries: 2 })).json() as Promise<unknown>;
+    const p = (await read(`/api/ai/proposals/${id}`)) as { lines: { id: string }[] };
+    const done = await page.request.post(`/api/ai/proposals/${id}/accept`, {
+      headers: { origin },
+      data: { lines: p.lines.map((l) => l.id) },
+    });
+    expect(done.status(), await done.text()).toBe(200);
+    const history = async () =>
+      (
+        (await read(`/api/kpi/entry?contractorId=${cp.id}&month=${month}`)) as {
+          history: { to: number | null; via: string | null }[];
+        }
+      ).history.map((h) => [h.to, h.via]);
+    expect(await history()).toEqual([[125_000, 'ai']]);
+
+    // Свежая запись журнала — сверху.
+    await page.goto('/app/org/ailog');
+    const accepted = page
+      .locator('[data-id]')
+      .filter({ hasText: tx['ai.log.res.accepted']! })
+      .first();
+    await accepted.click();
+    const entry = page.getByRole('dialog', { name: tx['ai.log.window']! });
+    const undo = entry.locator('[data-ai-undo]');
+    await expect(undo).toBeEnabled();
+    await stillElement(entry);
+    await undo.click();
+    const dialog = page.getByRole('dialog', { name: tx['ai.undo.btn']! });
+    await expect(dialog).toContainText(cp.name);
+    await expect(dialog).toContainText(tx['ai.undo.back']!);
+    await expect(dialog).toContainText(tx['ai.prop.kpi.none']!);
+    await noSideScroll(page);
+    await stillElement(dialog);
+    await dialog.locator('[data-ai-undo-ok]').click();
+    await expect(page.getByRole('status').filter({ hasText: tx['ai.undo.toast']! })).toBeVisible();
+    expect(await history()).toEqual([
+      [null, 'ai_undo'],
+      [125_000, 'ai'],
+    ]);
+    await expect(undo).toBeDisabled();
+    await expect(entry).toContainText(tx['ai.undo.no']!.split('{')[0]!.trim());
+    await page.goto('/app/org/ailog');
+    await expect(page.locator('[data-id]').first()).toContainText(tx['ai.log.res.undone']!);
   } finally {
     await outside.dispose();
   }
