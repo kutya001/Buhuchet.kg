@@ -1,4 +1,11 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Response,
+} from '@playwright/test';
 import { platformAdmin, search } from './admin';
 
 // «Витрина данных» → «Консоль» Админки (доработки 27.11.2026: консоль запросов, этап 1, П4–П6; прототип
@@ -32,21 +39,40 @@ const textPart = (text: string) =>
  * Нажать кнопку, которая запускает запрос (`POST path`, у «Сохранить» шаблона — `PUT`), и дождаться
  * ответа не 429: место запуска консоли одно на весь сайт (блок 2, пункт 3), места «Проверить»,
  * «Опубликовать» и «Сохранить» опубликованного — два, а сквозные тесты «Витрины» идут параллельно.
- * Любой другой ответ — итог нажатия.
+ * Любой другой ответ — итог нажатия: успех, а отказ теста ждут только явно (`status`) — иначе причина
+ * отказа терялась, и тест падал ниже на «нет строк результата».
  */
 async function pressRun(
   page: Page,
   button: Locator,
   path: string,
-  method: 'POST' | 'PUT' = 'POST',
+  { method = 'POST', status }: { method?: 'POST' | 'PUT'; status?: number } = {},
 ): Promise<void> {
+  let answer: Response | undefined;
   await expect(async () => {
     const res = page.waitForResponse(
       (r) => new URL(r.url()).pathname === path && r.request().method() === method,
     );
     await button.click();
-    expect((await res).status()).not.toBe(429);
+    answer = await res;
+    expect(answer.status(), await answer.text()).not.toBe(429);
   }).toPass({ timeout: 30_000, intervals: [250, 500, 1_000] });
+  const got = answer!.status();
+  if (status ? got !== status : !answer!.ok())
+    throw new Error(`${method} ${path}: ${got} ${await answer!.text()}`);
+}
+
+/**
+ * Запрос в редактор CodeMirror поверх прежнего текста: выделить всё клавишами редактора, набрать и
+ * дождаться ровно этого текста — `fill` может дописать в конец (docs/typical-mistakes.md № 85).
+ */
+async function setSql(page: Page, editor: Locator, sql: string): Promise<void> {
+  await expect(async () => {
+    await editor.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText(sql);
+    await expect(editor).toHaveText(sql, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
 }
 
 const editorOf = (scope: Page | Locator) => scope.locator('[data-dm-ed-query]');
@@ -78,28 +104,28 @@ test.describe('Витрина данных: консоль запросов, э�
     const editor = editorOf(pc);
 
     // Подсказки (блок 3, пункт 2): после FROM — таблицы, и по-русски; после «псевдоним.» — поля.
-    await editor.fill('SELECT * FROM rep');
+    await setSql(page, editor, 'SELECT * FROM rep');
     await page.keyboard.press('Control+Space');
     const options = page.locator('.cm-tooltip-autocomplete [role="option"]');
     await expect(options.filter({ hasText: /^reports/ })).toHaveCount(1);
     await page.keyboard.press('Escape');
-    await editor.fill('SELECT * FROM отч');
+    await setSql(page, editor, 'SELECT * FROM отч');
     await page.keyboard.press('Control+Space');
     await expect(options.filter({ hasText: /^reports/ })).toHaveCount(1);
     await page.keyboard.press('Escape');
-    await editor.fill('SELECT * FROM reports r WHERE r.');
+    await setSql(page, editor, 'SELECT * FROM reports r WHERE r.');
     await page.keyboard.press('Control+Space');
     await expect(options.filter({ hasText: 'contractor_id' })).toHaveCount(1);
     await page.keyboard.press('Escape');
     // Ошибки по ходу набора (блок 3, пункт 4): таблицы нет в базе — строка под редактором.
-    await editor.fill('SELECT * FROM nosuch_table');
+    await setSql(page, editor, 'SELECT * FROM nosuch_table');
     await expect(pc.locator('[data-dm-con-errs]')).toContainText(
       texts['dm.con.no_table']!.replace('{table}', 'nosuch_table'),
     );
 
     // «Выполнить»: результат под редактором; деньги — в сомах с пометкой «в базе тыйыны» (блок 1, пункт 5).
     const query = "SELECT 'один' AS word, 12550::bigint AS amount";
-    await editor.fill(query);
+    await setSql(page, editor, query);
     await expect(pc.locator('[data-dm-con-errs]')).toHaveCount(0);
     await pressRun(page, pc.locator('[data-dm-con-run]'), '/api/admin/dm/console/run');
     const result = pc.locator('[data-dm-con-res="rows"]');
@@ -154,7 +180,7 @@ test.describe('Витрина данных: консоль запросов, э�
 
     // Правка → «Выполнить» → «Сохранить в шаблон»: окно этого шаблона, «Изменено: запрос».
     const changed = "SELECT 'два' AS word, 12550::bigint AS amount";
-    await editor.fill(changed);
+    await setSql(page, editor, changed);
     await pressRun(page, pc.locator('[data-dm-con-run]'), '/api/admin/dm/console/run');
     await expect(pc.locator('[data-dm-con-res="rows"]')).toContainText('два');
     await pc.locator('[data-dm-con-tpl]').click();
@@ -163,7 +189,9 @@ test.describe('Витрина данных: консоль запросов, э�
     await expect(editorOf(card)).toHaveText(changed);
     await pressRun(page, card.locator('[data-dm-ed-check]'), '/api/admin/dm/templates/check');
     // Опубликованный шаблон с новым запросом сервер проверяет ещё раз — на общем месте запуска.
-    await pressRun(page, card.locator('[data-dm-ed-save]'), `/api/admin/dm/templates/${id}`, 'PUT');
+    await pressRun(page, card.locator('[data-dm-ed-save]'), `/api/admin/dm/templates/${id}`, {
+      method: 'PUT',
+    });
     await expect(card).toBeHidden();
     await expect(page.getByRole('status').filter({ hasText: texts['dm.ed.saved']! })).toBeVisible();
 
@@ -193,7 +221,7 @@ test.describe('Витрина данных: консоль запросов, э�
     await page.goto('/app/dm/con');
     const pc = page.locator('[data-dm-con]');
     const query = "SELECT 'мой' AS word";
-    await editorOf(pc).fill(query);
+    await setSql(page, editorOf(pc), query);
     await pressRun(page, pc.locator('[data-dm-con-run]'), '/api/admin/dm/console/run');
     await expect(pc.locator('[data-dm-con-res="rows"]')).toContainText('мой');
 
@@ -634,14 +662,16 @@ test.describe('Витрина данных: консоль запросов, э�
     );
 
     const editor = editorOf(pc);
-    await editor.fill('SELECT count(*) AS n FROM contractors');
+    await setSql(page, editor, 'SELECT count(*) AS n FROM contractors');
     await pressRun(page, pc.locator('[data-dm-con-run]'), '/api/admin/dm/console/run');
     await expect(pc.locator('[data-dm-con-res="rows"] [data-dm-con-res-as]')).toContainText(
       textPart(texts['dm.con.res_as']!),
     );
 
-    await editor.fill('SELECT count(*) AS n FROM platform_leads');
-    await pressRun(page, pc.locator('[data-dm-con-run]'), '/api/admin/dm/console/run');
+    await setSql(page, editor, 'SELECT count(*) AS n FROM platform_leads');
+    await pressRun(page, pc.locator('[data-dm-con-run]'), '/api/admin/dm/console/run', {
+      status: 400,
+    });
     await expect(pc.locator('[data-dm-con-error]')).toContainText(
       texts['err.dm_console_closed']!.replace('{table}', 'platform_leads'),
     );
