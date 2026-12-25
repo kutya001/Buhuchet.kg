@@ -582,10 +582,13 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       { inn: INN_A, indicator: 'Количество сотрудников', month: '2026-08', value: 7.5 },
       { inn: INN_A, indicator: 'Погода', month: '2026-09', value: 1 },
       { inn: INN_CHIEF, indicator: 'Выручка', month: '2026-09', value: 1 },
+      { inn: INN_A, indicator: 'Выручка', month: '2026-08', value: 1 },
+      { inn: INN_A, indicator: 'Выручка', month: '2026-08', value: 2 },
     ];
     const made = await ask('propose_indicators', { rows });
     expect(made.text).toContain('нужно целое число');
     expect(made.text).toContain('такого показателя нет');
+    expect(made.text).toContain('указано дважды');
     const p = await get(made.id);
     expect(p.lines.map((l) => l.cells[2])).toEqual(['пусто', 'пусто']);
     // Другой сотрудник тем временем внёс число сотрудников.

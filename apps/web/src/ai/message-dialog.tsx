@@ -41,14 +41,17 @@ function Steps({ at }: { at: 1 | 2 }) {
   );
 }
 
-function ClientName({ line }: { line: AiProposalLine }) {
+/** Название и ИНН клиента; `big` — на шаге «Отправка»: видно, кому уйдёт (прототип `.ai-to-h`). */
+function ClientName({ line, big = false }: { line: AiProposalLine; big?: boolean }) {
   const t = useT();
   return (
     <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
-      <b className="min-w-0 text-[19px] leading-tight [overflow-wrap:anywhere]">
+      <b className={`min-w-0 [overflow-wrap:anywhere] ${big ? 'text-[19px] leading-tight' : ''}`}>
         {line.message!.name}
       </b>
-      <span className="text-[15px] text-muted">{t('ai.msg.inn', { инн: line.message!.inn })}</span>
+      <span className={`text-muted ${big ? 'text-[15px]' : 'text-[13px]'}`}>
+        {t('ai.msg.inn', { инн: line.message!.inn })}
+      </span>
     </span>
   );
 }
@@ -217,7 +220,7 @@ function TextStep({
                   <input
                     type="checkbox"
                     data-ai-line={l.id}
-                    className={`${CHECKBOX_CLASS} mt-1`}
+                    className={`${CHECKBOX_CLASS} mt-0.5`}
                     aria-label={t('ai.msg.pick', { кто: l.message!.name })}
                     checked={!off.has(l.id)}
                     onChange={(e) => {
@@ -369,7 +372,7 @@ function SendStep({
           return (
             <Box key={l.id}>
               <div className="flex">
-                <ClientName line={l} />
+                <ClientName line={l} big />
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {m.recipients.map((r) => (

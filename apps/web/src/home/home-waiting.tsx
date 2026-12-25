@@ -11,8 +11,8 @@ import type { Translate } from '../l10n/translate';
 
 /** Значок и цвет строки (прототип `homeActList`): вернули — красный, подтвердить — фиолетовый и синий, от ИИ — жёлтый. */
 const LOOK: Readonly<Record<HomeWaitingItem['kind'], { icon: IconName; cls: string }>> = {
-  ai_prop: { icon: 'spark', cls: 'bg-caution-bg text-caution' },
-  ai_send: { icon: 'tg', cls: 'bg-caution-bg text-caution' },
+  ai_prop: { icon: 'spark', cls: 'bg-warn-bg text-warn' },
+  ai_send: { icon: 'tg', cls: 'bg-warn-bg text-warn' },
   report_fix: { icon: 'refresh', cls: 'bg-danger-bg text-danger' },
   task_rework: { icon: 'refresh', cls: 'bg-danger-bg text-danger' },
   task_confirm: { icon: 'hourglass', cls: 'bg-violet-bg text-violet' },
