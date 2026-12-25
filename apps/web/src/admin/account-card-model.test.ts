@@ -65,6 +65,13 @@ describe('карточка пользователя: «История»', () => 
     expect(bot(true, false)).toBe(t('accounts.card.hist.bot_started'));
   });
 
+  it('подключение и отключение ИИ', () => {
+    const ai = (action: 'ai_on' | 'ai_off') =>
+      accountHistoryText(t, entry({ entity: 'employee', action, reason: 'Claude' }));
+    expect(ai('ai_on')).toBe(t('ai.hist.on', { имя: 'Claude' }));
+    expect(ai('ai_off')).toBe(t('ai.hist.off', { имя: 'Claude' }));
+  });
+
   it('создание учётной записи и сотрудника, закрытие входа', () => {
     expect(accountHistoryText(t, entry({ action: 'create' }))).toBe('Учётная запись создана');
     expect(accountHistoryText(t, entry({ entity: 'employee', action: 'create' }))).toBe(

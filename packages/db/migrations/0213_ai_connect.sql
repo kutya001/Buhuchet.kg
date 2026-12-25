@@ -266,6 +266,7 @@ CREATE FUNCTION app.ai_close(p_id uuid, p_reason text, p_by uuid)
       WHEN 'idle' THEN 'Долго не было запросов'
       WHEN 'password' THEN 'Сменён пароль'
       WHEN 'blocked' THEN 'Учётная запись заблокирована'
+      WHEN 'not_me' THEN 'Нажато «Это не я» в Telegram'
       ELSE 'Старый ключ входа предъявлен повторно' END;
   BEGIN
     UPDATE public.ai_connections x
@@ -306,6 +307,8 @@ CREATE FUNCTION app.ai_code_issue(
     v_org uuid := app.current_org_id();
     v_ok boolean;
   BEGIN
+    -- Первым — человек, как в обмене кода: смена пароля подождёт и погасит уже выданный код.
+    PERFORM 1 FROM public.users u WHERE u.id = v_user FOR SHARE;
     IF v_org IS NULL THEN
       v_ok := app.is_platform_admin();
     ELSE
@@ -536,7 +539,7 @@ CREATE FUNCTION app.ai_connection_close(p_id uuid)
     RETURN false;
   END
   $$;--> statement-breakpoint
--- ── Смена пароля и блокировка закрывают подключения сразу, откуда бы их ни сделали ──
+-- ── Смена пароля, блокировка и «Это не я» закрывают подключения сразу, откуда бы их ни сделали ──
 CREATE FUNCTION app.ai_user_changed()
   RETURNS trigger
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
@@ -544,7 +547,9 @@ CREATE FUNCTION app.ai_user_changed()
   AS $$
   DECLARE
     v_reason text := CASE WHEN NEW.blocked AND NOT OLD.blocked THEN 'blocked'
-      WHEN NEW.password_hash IS DISTINCT FROM OLD.password_hash THEN 'password' END;
+      WHEN NEW.password_hash IS DISTINCT FROM OLD.password_hash THEN 'password'
+      -- «Это не я» завершает сеансы: подключения ИИ — тоже. Обычный замок после 10 паролей их не трогает.
+      WHEN NEW.login_lock_reason = 'not_me' AND OLD.login_lock_reason IS DISTINCT FROM 'not_me' THEN 'not_me' END;
   BEGIN
     IF v_reason IS NOT NULL THEN
       UPDATE public.ai_codes k SET used_at = now() WHERE k.user_id = NEW.id AND k.used_at IS NULL;
@@ -554,7 +559,7 @@ CREATE FUNCTION app.ai_user_changed()
     RETURN NULL;
   END
   $$;--> statement-breakpoint
-CREATE TRIGGER users_ai_close AFTER UPDATE OF password_hash, blocked ON public.users
+CREATE TRIGGER users_ai_close AFTER UPDATE OF password_hash, blocked, login_lock_reason ON public.users
   FOR EACH ROW EXECUTE FUNCTION app.ai_user_changed();--> statement-breakpoint
 CREATE FUNCTION app.ai_employee_changed()
   RETURNS trigger
