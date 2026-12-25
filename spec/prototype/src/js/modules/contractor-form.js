@@ -47,6 +47,12 @@ function cfMissing(cx,sel,attr){const miss=pkAuto(cx).filter(id=>!sel.has(id));i
 const sizeSeg=(id,v)=>`<div class="seg" role="group" aria-label="Размер бизнеса" id="${id}">${BIZSZ.map(b=>`<button type="button" data-sz="${b.code}" class="${(v||'small')===b.code?'on':''}" title="${esc(b.rule)}">${esc(b.name)}</button>`).join('')}</div>`;
 const basesChips=(id,arr)=>`<div class="chipsel" id="${id}">${(DICT.bases?DICT.bases.items:[]).filter(b=>b.active||arr.includes(b.code)).map(b=>`<button type="button" data-base="${b.code}" class="${arr.includes(b.code)?'on':''}" title="${esc(b.desc||'')}">${arr.includes(b.code)?ic('check','sm'):''}${esc(b.name)}</button>`).join('')}</div>`;
 // pre — создание «Из свидетельства и выписки»: {res, docs, files} — форма заполнена из документов; {manual, files} — пустая форма, файлы прикрепятся
+// Запись нового контрагента с отчётами — одна для формы и для предложений ИИ; не вышло — ничего не создано, false. s — выбор формы, sel может быть массивом
+function cpCommit(c,s,{pre,what}){const nR=REPORTS.length,nH=HIST.length,sel=new Set(s.sel),reg=s.kind==='regular';c.id=CPID++;
+  try{if(!c.reg)delete c.reg;if(pre&&(pre.files||[]).length){c.files.push(...pre.files);c.regFiles=[...pre.files]}
+    born(c);CPS.push(c);CPM[c.id]=c;log('cp',c.id,what,c.id);if(pre&&pre.site&&typeof siteApCpMade==='function')siteApCpMade(pre.site.ap,c);s.ugAdd.filter(n=>c.ben.includes(n)).forEach(n=>log('cp',c.id,`Отмечен статус «${n}» по УГНС`,c.id));gkEnSave(c,s);if(reg)sfApply(c,s);
+    if(reg){assignTypes(c,[...sel],c.start,s.rates);Object.keys(s.forced).filter(id=>!sel.has(id)).forEach(id=>log('cp',c.id,`Не назначен отчёт ${T[id].name}, хотя он ${s.forced[id]}`,c.id))}return true}
+  catch(err){const i=CPS.indexOf(c);if(i>=0)CPS.splice(i,1);delete CPM[c.id];REPORTS.length=nR;HIST.length=nH;console.error(err);return false}}
 function addCpDlg(kind,pre){
   // Места в пакете (ТЗ «Доработки 20.11.2026», блок 3, пункт 1): без свободного места форма не открывается; проверка повторяется при сохранении
   if(!seatOk())return;
@@ -54,6 +60,7 @@ function addCpDlg(kind,pre){
   // «Создать контрагента» из обращения с сайта (доработки 20.12.2026, П8): имя, телефон, Telegram и фирма переносятся в окно
   if(pre&&pre.site){st.d={name:pre.site.name||'',ph:pre.site.ph||null,contact:pre.site.contact||'',note:pre.site.note||''};st.regOpen=false}
   if(pre&&pre.res){rdPrefill(st,pre);st.ugAdd=ugAuto(st,st.d.ugns);if(st.ugAdd.length)setTimeout(()=>toast(ugMsg(st.ugAdd)),600)}
+  if(pre&&pre.ai)aiCpPrefill(st,pre.ai.v);
   openModal({form:true,size:'mid',state:{step:1},render:m=>{const reg=st.kind==='regular';
     const fake={regime:st.regime,regime2:st.regime2,ben:st.ben,benDates:st.benD,bases:st.bases,size:st.size,form:st.form,gked:st.gked,gked2:st.gked2,sf:st.sf,kind:st.kind,ugns:(st.d||{}).ugns||'',reg:st.reg,assign:[]};
     if(reg&&!st.picked)st.sel=new Set(pkAuto(fake));
@@ -92,8 +99,8 @@ function addCpDlg(kind,pre){
     ${fld('Номер договора',inp('nc-cno',d.cno||'','placeholder="Например: 45/26"'),{id:'nc-cno'})}${fld('Дата договора',inp('nc-cdate',d.cdate||'','type="date"'),{id:'nc-cdate'})}
     ${fld('Примечание',`<textarea class="inp" id="nc-note" style="min-height:60px">${esc(d.note||'')}</textarea>`,{full:true,id:'nc-note'})}
     </div><div id="nc-pro" class="hint"></div>`;
-    return {title:'Новый контрагент'+(pre?' '+rdBadge:''),sub:pre&&pre.res?(rdIpDocs(pre)?'Заполнено из свидетельства ИП':'Заполнено из свидетельства и выписки')+' — проверьте все поля. Ничего не сохранится до «Сохранить контрагента»':'',
-      body:`${pre&&pre.res?rdHead(st,pre):pre?RD_BETA:''}${pre&&(pre.files||[]).length?`<div class="note">${ic('clip')}<span>После сохранения к контрагенту прикрепятся: ${pre.files.map(esc).join(', ')}</span></div>`:''}
+    return {title:'Новый контрагент'+(pre&&!pre.ai?' '+rdBadge:''),sub:pre&&pre.res?(rdIpDocs(pre)?'Заполнено из свидетельства ИП':'Заполнено из свидетельства и выписки')+' — проверьте все поля. Ничего не сохранится до «Сохранить контрагента»':'',
+      body:`${pre&&pre.res?rdHead(st,pre):pre&&pre.ai?aiCpHead(pre.ai):pre?RD_BETA:''}${pre&&(pre.files||[]).length?`<div class="note">${ic('clip')}<span>После сохранения к контрагенту прикрепятся: ${pre.files.map(esc).join(', ')}</span></div>`:''}
       <div class="cf ${mob?'steps':''}">${cfToc(step,mob)}${cfSec(1,s1)}${cfSec(2,s2)}${cfSec(3,s3)}</div>`,
     foot:mob?`<button class="btn ghost" id="cf-back">${ic('left','sm')}Назад</button><button class="btn ghost cf-cancel" data-close>Отмена</button><div class="grow"></div><button class="btn cta" id="cf-next">Далее${ic('right','sm')}</button><button class="btn cta" id="nc-ok">Сохранить контрагента</button>`:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="nc-ok">Сохранить контрагента</button>',
     mount(el){bindPhone(el,'nc-ph');bindRates(el,st.rates,null,{cx:fake,redraw:()=>{snap();m.draw()},man:id=>st.rateMan[id]=1});
@@ -110,7 +117,7 @@ function addCpDlg(kind,pre){
         st.kind==='regular'?[3,'nc-types',()=>st.sel.size?'':'Выберите хотя бы один отчёт']:null,[3,'nc-resp',()=>val(el,'nc-resp')?'':'Выберите ответственного'],
         $('#nc-fee',el)?[3,'nc-fee',()=>isNaN(fee())||fee()<0?'Введите сумму, 0 — допустимо':'']:null].filter(Boolean)};
       const need=[[1,()=>!val(el,'nc-name')],[1,()=>!val(el,'nc-inn')],[1,()=>readPhone(el,'nc-ph').empty],[1,()=>!st.gked],[1,()=>!st.form],[3,()=>st.kind==='regular'&&!st.sel.size],[3,()=>!val(el,'nc-resp')],[3,()=>!!$('#nc-fee',el)&&val(el,'nc-fee')==='']];
-      const marks=()=>cfMarks(el,need);marks();['input','change'].forEach(ev=>el.addEventListener(ev,marks));
+      const marks=()=>cfMarks(el,need);marks();if(pre&&pre.ai)aiCpMarks(el,m,st,pre.ai);['input','change'].forEach(ev=>el.addEventListener(ev,marks));
       const validate=sec=>{let ok=checks().filter(c=>!sec||c[0]===sec).map(([,id,f])=>setErr(el,id,f())).every(Boolean);if((!sec||sec===1)&&st.regOpen&&!regCheck(el,'nc'))ok=false;marks();return ok};
       cfShow(el,m,step);
       $$('.cf-tc',el).forEach(b=>b.onclick=()=>{const n=+b.dataset.step;if(mob){if(n>m.state.step&&![...Array(n-m.state.step).keys()].every(k=>validate(m.state.step+k)))return;cfShow(el,m,n)}else{const s=el.querySelector(`.cf-sec[data-sec="${n}"]`);s&&s.scrollIntoView({block:'start',behavior:'smooth'})}});
@@ -154,15 +161,16 @@ function addCpDlg(kind,pre){
         if(pre&&pre.res&&pre.res.stopped&&!st.stopOk){confirmDlg({title:'Юрлицо прекращено',text:`По данным документа юрлицо прекращено (ликвидировано)${pre.res.status?`, статус «${esc(pre.res.status)}»`:''}. Всё равно создать контрагента?`,ok:'Создать',danger:true,run:()=>{st.stopOk=true;$('#nc-ok',el).click()}});return}
         if(!seatOk())return;
         m.saving=true;const start=val(el,'nc-start')||TODAY;
-        const c={id:CPID++,name,inn,phone:ph.ph,form:st.form,regime:st.regime,regime2:st.regime2,ben:[...st.ben],benDates:JSON.parse(JSON.stringify(st.benD)),bases:[...st.bases],size:st.size,gked:st.gked,gked2:[...st.gked2],resp,head:val(el,'nc-head'),contact:val(el,'nc-contact'),start,contract:(()=>{const cno=val(el,'nc-cno').trim(),cd=val(el,'nc-cdate');return cno||cd?`${cno?'№ '+cno:'Без номера'}${cd?' от '+fmtD(cd):''}`:'—'})(),note:val(el,'nc-note'),paysTo:'emp',archived:false,assign:[],tariffs:[],feeDay:1,feePaid:{},first:$('#nc-first',el)?val(el,'nc-first'):'full',files:[],
+        const c={name,inn,phone:ph.ph,form:st.form,regime:st.regime,regime2:st.regime2,ben:[...st.ben],benDates:JSON.parse(JSON.stringify(st.benD)),bases:[...st.bases],size:st.size,gked:st.gked,gked2:[...st.gked2],resp,head:val(el,'nc-head'),contact:val(el,'nc-contact'),start,contract:(()=>{const cno=val(el,'nc-cno').trim(),cd=val(el,'nc-cdate');return cno||cd?`${cno?'№ '+cno:'Без номера'}${cd?' от '+fmtD(cd):''}`:'—'})(),note:val(el,'nc-note'),paysTo:'emp',archived:false,assign:[],tariffs:[],feeDay:1,feePaid:{},first:$('#nc-first',el)?val(el,'nc-first'):'full',files:[],
           kind:st.kind,ugns:val(el,'nc-ugns')||null,reg:regEmpty(st.reg)?undefined:Object.assign({},st.reg),oneSum:false,needInFile:!!($('#nc-needf',el)&&$('#nc-needf',el).checked),needPayFile:!!($('#nc-needpf',el)&&$('#nc-needpf',el).checked),periods:reg?[{from:start.slice(0,7),to:null}]:[]};
         if(!Object.keys(c.benDates).length)delete c.benDates;
         if($('#nc-fee',el))c.tariffs.push({amount:parseNum(val(el,'nc-fee')),per:st.per,from:start.slice(0,7),by:S.me,at:TODAY,note:'Первая ставка'});
         if(!st.regime)setTimeout(()=>toast('Режим налогообложения не указан: проверьте, что назначены правильные отчёты','alert',true),1600);
-        const nR=REPORTS.length,nH=HIST.length;
-        try{if(!c.reg)delete c.reg;if(pre&&(pre.files||[]).length){c.files.push(...pre.files);c.regFiles=[...pre.files]}
-          born(c);CPS.push(c);CPM[c.id]=c;log('cp',c.id,pre&&pre.res?(rdIpDocs(pre)?'Создан из свидетельства ИП (бета)':'Создан из свидетельства и выписки (бета)'):reg?'Контрагент создан':'Создан разовый контрагент',c.id);if(pre&&pre.site&&typeof siteApCpMade==='function')siteApCpMade(pre.site.ap,c);st.ugAdd.filter(n=>c.ben.includes(n)).forEach(n=>log('cp',c.id,`Отмечен статус «${n}» по УГНС`,c.id));gkEnSave(c,st);if(reg)sfApply(c,st);if(reg){assignTypes(c,[...st.sel],start,st.rates);Object.keys(st.forced).filter(id=>!st.sel.has(id)).forEach(id=>log('cp',c.id,`Не назначен отчёт ${T[id].name}, хотя он ${st.forced[id]}`,c.id))}}
-        catch(err){m.saving=false;const i=CPS.indexOf(c);if(i>=0)CPS.splice(i,1);delete CPM[c.id];REPORTS.length=nR;HIST.length=nH;console.error(err);toast('Не удалось сохранить контрагента, ничего не создано. Попробуйте ещё раз','alert',true);return}
+        const what=pre&&pre.res?(rdIpDocs(pre)?'Создан из свидетельства ИП (бета)':'Создан из свидетельства и выписки (бета)'):reg?'Контрагент создан':'Создан разовый контрагент';
+        // Строка таблицы «Предложение от ИИ» (доработки 25.12.2026, П15): форма дополняет строку, создаёт её кнопка «Принять»
+        if(pre&&pre.ai&&pre.ai.keep){const x=JSON.parse(JSON.stringify({c:Object.assign(c,{id:undefined}),s:{sel:[...st.sel],rates:st.rates,forced:st.forced,ugAdd:st.ugAdd,kind:st.kind,gkEnOk:st.gkEnOk,gkEnAsk:st.gkEnAsk,sf:st.sf,sfT:st.sfT,sfTouch:st.sfTouch,sfWhy:st.sfWhy}}));m.close();toast('Строка дополнена. Осталось «Принять»');return pre.ai.keep(x)}
+        const nH=HIST.length;if(!cpCommit(c,st,{pre,what})){m.saving=false;toast('Не удалось сохранить контрагента, ничего не создано. Попробуйте ещё раз','alert',true);return}
+        if(pre&&pre.ai){HIST.slice(nH).forEach(h=>{h.via='ai'});pre.ai.done(c)}
         m.close();refreshAll();toast(reg?`Контрагент добавлен, отчётов создано: ${REPORTS.filter(r=>r.cp===c.id).length}`:'Разовый контрагент добавлен','building');openCp(c)}}};
   }});
 }

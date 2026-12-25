@@ -9,8 +9,8 @@ import type { Feature, PermissionId } from '../roles/permissions';
  * (`shell/help-map.test.ts`), а каждую ссылку открывает `e2e/ai-admin.spec.ts`. Тексты — `ai.map.<id>.p` и `.x`.
  */
 
-/** Что открыть поверх экрана: «Мой профиль», «Мой ИИ» в нём, «Мои запросы». */
-export type HelpWindow = 'profile' | 'ai' | 'requests';
+/** Что открыть поверх экрана: «Мой профиль», «Мой ИИ» в нём и его журнал, «Мои запросы». */
+export type HelpWindow = 'profile' | 'ai' | 'ai_log' | 'requests';
 
 export interface HelpPlace {
   id: string;
@@ -87,8 +87,25 @@ export const HELP_PLACES: readonly HelpPlace[] = [
     permission: 'aiOwn',
   },
   {
+    id: 'ai_undo',
+    words: 'отменить изменение ии журнал вернуть ошибка claude',
+    module: 'home',
+    tab: 'today',
+    article: 'a_ai',
+    open: 'ai_log',
+    permission: 'aiOwn',
+  },
+  {
     id: 'org_ai',
     words: 'доступы ии выключить включить запретить владелец claude',
+    module: 'org',
+    tab: 'settings',
+    article: 'a_ai',
+    owner: true,
+  },
+  {
+    id: 'org_ai_acts',
+    words: 'что ии может менять действия разрешить предел изменений настроить claude',
     module: 'org',
     tab: 'settings',
     article: 'a_ai',
@@ -397,7 +414,7 @@ export interface HelpSpot {
 export function helpPath(module: string, tab: string | null, open?: HelpWindow): string {
   const at = `/app/${module}${tab ? `/${tab}` : ''}`;
   if (open === 'requests') return `${at}?requests=1`;
-  return open ? `${at}?profile=${open === 'ai' ? 'ai' : '1'}` : at;
+  return open ? `${at}?profile=${open === 'profile' ? '1' : open}` : at;
 }
 
 /** Вся карта для вошедшего: сначала окна и настройки, затем модули и вкладки меню. */
