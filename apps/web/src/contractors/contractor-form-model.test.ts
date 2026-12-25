@@ -3,6 +3,8 @@ import type { Contractor } from '@buhuchet/shared';
 import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../l10n/translate';
 import {
+  aiDraft,
+  aiNeeds,
   chosenReports,
   createRequestOf,
   draftErrors,
@@ -60,6 +62,61 @@ describe('«Создать контрагента» из обращения с �
     });
     // Без телефона — пустое поле с кодом страны по умолчанию.
     expect(siteDraft(base, { ...site, phone: null }, codes).phone).toEqual(base.phone);
+  });
+});
+
+describe('«Новый контрагент» из разговора с ИИ (доработки 25.12.2026, П15)', () => {
+  const v = {
+    name: 'ОсОО «Жаңы Мурас»',
+    inn: '01407202610482',
+    phone: '',
+    formCode: null,
+    regimeCode: 'РЕЖ-03',
+    regime2Code: null,
+    gked: { code: '47.11.0', name: 'Розничная торговля' },
+    gkedExtra: [],
+    taxOfficeCode: null,
+    bizSize: 'small' as const,
+    benefits: [],
+    bases: [],
+    responsibleEmployeeId: null,
+    head: 'Асанова Г. Б.',
+    contact: '',
+    contractNo: '14/27',
+    contractDate: '2026-10-01',
+    note: '',
+    registration: { address: 'г. Бишкек', founders: 2 },
+    startDate: '2026-10-18',
+  };
+
+  it('поля — из предложения: чего ИИ не знает, пусто, а не значение по умолчанию', () => {
+    expect(aiDraft(blank(), v, codes)).toMatchObject({
+      name: v.name,
+      phone: { cc: 'KG', local: '' },
+      formCode: '',
+      regimeCode: 'РЕЖ-03',
+      responsibleId: '',
+      contractDate: '2026-10-01',
+      registration: { address: 'г. Бишкек', founders: '2' },
+    });
+    expect(aiDraft(blank(), { ...v, phone: '+996555778800' }, codes).phone).toEqual({
+      cc: 'KG',
+      local: '555778800',
+    });
+  });
+
+  it('«Осталось заполнить»: пустые обязательные поля по порядку', () => {
+    const d = aiDraft(blank(), v, codes);
+    expect(aiNeeds(d, { reports: [], fee: true })).toEqual([
+      'phone',
+      'form',
+      'types',
+      'fee',
+      'responsible',
+    ]);
+    // Отчёты ещё подбираются, стоимость не видна.
+    expect(aiNeeds(d, { reports: null, fee: false })).toEqual(['phone', 'form', 'responsible']);
+    expect(aiNeeds(filled(), { reports: ['nds'], fee: false })).toEqual([]);
   });
 });
 

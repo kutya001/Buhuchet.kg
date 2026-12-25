@@ -7,6 +7,7 @@ import { useEffect, useEffectEvent } from 'react';
 import { ApiFailure } from '../api-client';
 import { useT } from '../l10n/provider';
 import { dropAddressParam, linkedRecordId } from '../record-link';
+import { AI_LINE_FORMS, directFormLine } from './line-forms';
 import { MessageDialog } from './message-dialog';
 import { aiProposalQuery } from './proposal-data';
 import { ProposalDialog } from './proposal-dialog';
@@ -44,6 +45,9 @@ function ProposalWindow({ id, open }: { id: string; open: boolean }) {
     if (gone && open) onGone();
   }, [gone, open]);
   if (q.data) {
+    const Form = AI_LINE_FORMS[q.data.kind];
+    const line = directFormLine(q.data);
+    if (Form && line) return <Form p={q.data} line={line} open={open} onClose={closeAiProposal} />;
     const Dialog = q.data.steps ? MessageDialog : ProposalDialog;
     return <Dialog p={q.data} open={open} onClose={closeAiProposal} />;
   }

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { FixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { AI_ACTIONS, type AiActs } from '@buhuchet/domain';
+import { AI_ACTION_RULES, AI_ACTIONS, type AiActs } from '@buhuchet/domain';
 import {
   AiContractorForm,
   AiLogRecord,
@@ -262,14 +262,9 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
       (inn) => ({ rows: [{ inn, action: 'pause', month: '2026-11' }] }),
     ],
   ];
-  const RIGHT: Partial<Record<keyof AiActs, string>> = {
-    cp_new: 'createCp',
-    cp_edit: 'createCp',
-    cp_tax: 'createCp',
-    cp_resp: 'assign',
-    cp_types: 'assign',
-    cp_pause: 'cpPause',
-  };
+  /** Любого из прав хватает, поэтому снимаются все. */
+  const withoutRights = (act: keyof AiActs, run: () => Promise<void>) =>
+    AI_ACTION_RULES[act].permissions.reduceRight((next, id) => () => withoutRight(id, next), run)();
 
   describe.each(CALLS)('доступ: %s', (act, tool, args) => {
     it('действие закрыто или нет права — отказ; закрыли, пока ждёт, — принять нельзя', async () => {
@@ -280,7 +275,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
       expect(closed.text).toMatch(/владелец|закрыт/i);
 
       await settings({ aiActs: ACTS() });
-      await withoutRight(RIGHT[act]!, async () => {
+      await withoutRights(act, async () => {
         const no = await ask(tool, args(cp.inn));
         expect(no.failed).toBe(true);
         expect(no.text).toMatch(/прав/);
@@ -405,11 +400,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
       });
       expect(text).toContain('Пока ничего не записано');
       expect((await cpRow(cp.id)).regimeCode).toBe('РЕЖ-01');
-      expect(p.lines[0]!.cells.slice(1)).toEqual([
-        'Режим налогообложения',
-        'ОНР',
-        'Единый налог',
-      ]);
+      expect(p.lines[0]!.cells.slice(1)).toEqual(['Режим налогообложения', 'ОНР', 'Единый налог']);
       expect(p.hints.join()).toMatch(/обязательны, но не назначены: .+не подходят: НДС/s);
       expect((await accept(p)).written).toBe(1);
       expect((await cpRow(cp.id)).regimeCode).toBe('РЕЖ-03');

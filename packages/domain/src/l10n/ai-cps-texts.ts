@@ -179,10 +179,6 @@ export const AI_CPS_TEXTS = {
   },
   'ai.cps.form.reject': { ru: 'Отклонить предложение', section: S },
   'ai.cps.form.kept': { ru: 'Строка дополнена. Осталось «Принять»', section: S },
-  'ai.cps.form.load_error': {
-    ru: 'Не удалось открыть строку предложения. Попробуйте ещё раз',
-    section: S,
-  },
   // «Проверь мою базу».
   'ai.cps.base.args': { ru: 'ГКЭД, телефон, обязательные отчёты', section: S },
   'ai.cps.base.gked': { ru: 'нет ГКЭД', section: S },

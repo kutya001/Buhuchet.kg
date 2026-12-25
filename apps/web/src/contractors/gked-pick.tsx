@@ -179,7 +179,7 @@ export function GkedFields({
               {...control}
               type="button"
               data-gked-main=""
-              className={`${buttonClass('default')} min-h-[35px] w-full justify-start text-left whitespace-normal ${main ? '' : 'text-muted'}`}
+              className={`${buttonClass('default')} min-h-[35px] w-full justify-start text-left whitespace-normal! ${main ? '' : 'text-muted'}`}
               onClick={() => show('main')}
             >
               <Icon name="search" size="sm" />
