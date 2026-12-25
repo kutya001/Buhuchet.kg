@@ -153,7 +153,7 @@ export function AiConnectionList({ items }: { items: readonly AiConnection[] }) 
       api.api.ai.connections[':id'].close.$post({ param: { id: c.id } }),
     );
     void client.invalidateQueries({ queryKey: ['ai'] });
-    if (res.ok) toast(t('ai.conn.off_done'), { icon: 'spark' });
+    if (res.ok) toast(t('ai.conn.off_done'), { icon: 'ban' });
     else toast(errorText(res.error), { bad: true, icon: 'alert' });
   };
 

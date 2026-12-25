@@ -40,7 +40,16 @@ export const PAGE_TEXTS = {
   ],
   login: ['auth.', 'profile.', 'shell.', 'err.', 'toast.', 'form.', 'health.', 'locale.', 'land.'],
   // «Разрешить Claude доступ?» (доработки 25.12.2026, П4).
-  aiConnect: ['ai.consent.', 'err.', 'toast.', 'auth.brand_mode', 'form.', 'health.', 'locale.'],
+  aiConnect: [
+    'ai.consent.',
+    'ai.stop.sub',
+    'err.',
+    'toast.',
+    'auth.brand_mode',
+    'form.',
+    'health.',
+    'locale.',
+  ],
   setpass: [
     'setpass.',
     'auth.',

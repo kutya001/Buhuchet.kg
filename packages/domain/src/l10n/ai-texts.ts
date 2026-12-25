@@ -58,6 +58,7 @@ export const AI_TEXTS = {
   },
   // Ответы инструментов.
   'ai.tool.my_deadlines': { ru: 'Мои сроки на неделю', section: S },
+  'ai.args.wrong': { ru: 'Неверные условия: {поля}', section: S },
   'ai.args.due': { ru: 'Срок сдачи по {дата}', section: S },
   'ai.args.due_week': { ru: 'Срок сдачи до конца этой недели', section: S },
   'ai.due.found': { ru: 'До {дата} нужно сдать ваших отчётов: {n}.', section: S },
@@ -86,6 +87,8 @@ export const AI_TEXTS = {
   'ai.log.denied': { ru: 'Нажато «Отказать»', section: S },
   'ai.log.no_access': { ru: 'Доступ не выдан', section: S },
   // Названия подключений: «Claude, второй».
+  'ai.hist.on': { ru: 'Подключён ИИ: {имя}', section: S },
+  'ai.hist.off': { ru: 'Отключён ИИ: {имя}', section: S },
   'ai.conn.n2': { ru: 'второй', section: S },
   'ai.conn.n3': { ru: 'третий', section: S },
   'ai.conn.n4': { ru: 'четвёртый', section: S },
@@ -95,14 +98,14 @@ export const AI_TEXTS = {
   'ai.conn.off': { ru: 'Отключить', section: S },
   'ai.conn.off_title': { ru: 'Отключить {имя}?', section: S },
   'ai.conn.off_mine': {
-    ru: 'Ваш ИИ сразу перестанет получать ответы. Подключить его снова можно в Claude.',
+    ru: 'Ваш ИИ сразу перестанет получать ответы. Уже присланные предложения останутся. Подключить его снова можно в Claude.',
     section: S,
   },
   'ai.conn.off_other': {
     ru: 'ИИ сотрудника {кто} сразу перестанет получать ответы. Подключить снова сотрудник сможет сам, пока у него есть право.',
     section: S,
   },
-  'ai.conn.off_done': { ru: 'ИИ отключён', section: S },
+  'ai.conn.off_done': { ru: 'Подключение отключено', section: S },
   // Окно «Разрешить Claude доступ?» (прототип `aiConsentDlg`).
   'ai.consent.title': { ru: 'Разрешить Claude доступ?', section: S },
   'ai.consent.sub': { ru: 'Запрос пришёл из Claude', section: S },
@@ -126,9 +129,13 @@ export const AI_TEXTS = {
     ru: 'Если к этому Claude подключены почта или другие сервисы, Buhuchet.kg не видит, куда уйдёт ответ из чата.',
     section: S,
   },
+  'ai.consent.self': {
+    ru: 'Разрешайте, только если вы сами сейчас подключаете свой Claude: по чужой ссылке доступ не давайте.',
+    section: S,
+  },
   'ai.consent.host': { ru: 'Ответ вернётся на {адрес}', section: S },
   'ai.consent.local': {
-    ru: 'Доступ просит программа на этом компьютере. Разрешайте, только если вы сами сейчас подключаете Claude Code: чужой программе доступ не давайте.',
+    ru: 'Доступ просит программа на этом компьютере, например Claude Code.',
     section: S,
   },
   'ai.consent.off_hint': {

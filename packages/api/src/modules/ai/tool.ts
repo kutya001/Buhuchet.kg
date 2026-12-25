@@ -5,7 +5,7 @@ import type { ApiDeps } from '../../deps';
 
 /*
  * Инструмент ИИ (доработки 25.12.2026, П5): что Claude может попросить у платформы. Инструмент сам к базе не
- * ходит: он зовёт методы API этого же приложения (`ctx.get`, `ctx.send`) — те же права, область «Свои / Все»
+ * ходит: он читает методы API этого же приложения (`ctx.get`) — те же права, область «Свои / Все»
  * и правила, что у экрана. Проверку входа, раздела и предела запросов и запись в журнал делает `run-tool.ts`.
  */
 
@@ -43,13 +43,6 @@ export interface AiToolContext {
   link(path: string): string;
   /** Прочитать метод API: `path` без `/api` — только постоянный путь из кода, номера — `encodeURIComponent`. */
   get<S extends z.ZodType>(schema: S, path: string, query?: AiQuery): Promise<z.infer<S>>;
-  /** Изменить методом API: запись получает пометку «через ИИ». */
-  send<S extends z.ZodType>(
-    schema: S,
-    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
-    path: string,
-    body?: unknown,
-  ): Promise<z.infer<S>>;
 }
 
 export interface AiTool<S extends z.ZodObject = z.ZodObject> {

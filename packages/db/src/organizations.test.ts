@@ -78,7 +78,7 @@ describe.skipIf(!databaseAvailable())('создание организации �
       (typeof org.roles)[0],
     ];
 
-    // Владелец имеет все 47 прав — по признаку роли, без перечня прав.
+    // Владелец имеет все 48 прав — по признаку роли, без перечня прав.
     expect(permsOf(owner.id).size).toBe(0);
     expect(
       effectivePermissions({
@@ -87,7 +87,7 @@ describe.skipIf(!databaseAvailable())('создание организации �
         permissions: permsOf(owner.id),
         scopes: {},
       }),
-    ).toHaveLength(47);
+    ).toHaveLength(48);
 
     const [template] = await t.admin.db
       .select()
@@ -107,6 +107,7 @@ describe.skipIf(!databaseAvailable())('создание организации �
       'org',
       'siteEdit',
       'rollback',
+      'aiOwn',
     ]);
     expect(new Set(Object.values(scopesOf(chief.id)))).toEqual(new Set(['all']));
     expect([...permsOf(acc.id)].sort()).toEqual(

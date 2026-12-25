@@ -1,5 +1,6 @@
 import { inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { isMenuModuleId } from '@buhuchet/domain';
 import type { Db } from '../client';
 import { GKED_LEVELS, gkedItems, platformReference } from '../schema';
 import { checksumOf } from './checksum';
@@ -64,6 +65,13 @@ export function referenceSections(refDB: Record<string, unknown>): Record<string
       if (!s || typeof s !== 'object' || !('video' in s)) return s;
       const { video: _video, ...rest } = s as Record<string, unknown>;
       return rest;
+    });
+  }
+  // Статья о модуле, которого в продукте ещё нет («ИИ» Админки, прототип v221), приходит вместе с модулем.
+  if (Array.isArray(sections.kbArticles)) {
+    sections.kbArticles = (sections.kbArticles as unknown[]).filter((a) => {
+      const mod = a && typeof a === 'object' ? (a as { mod?: unknown }).mod : null;
+      return typeof mod !== 'string' || !mod || isMenuModuleId(mod);
     });
   }
   return sections;

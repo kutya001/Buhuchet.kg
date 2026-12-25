@@ -44,6 +44,9 @@ export default async function AiConnectPage({
     if (res.status === 200) {
       consent = AiConsent.parse(await res.json());
       problem = null;
+    } else if (res.status === 403) {
+      // Подписка организации закончилась: сотруднику вход закрыт раньше, сюда доходит владелец.
+      problem = 'sub';
     }
   }
   return (
