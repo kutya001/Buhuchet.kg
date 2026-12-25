@@ -171,7 +171,9 @@ test.describe('Этап 3: вид «Доска» в проектах и сотр
 
       // В роль владельца — отказ.
       await moveCard(page, isMobile, card, column(ownerRole.id), ownerRole.name);
-      await expect(toast('Владелец в организации один: его меняет администратор платформы')).toBeVisible();
+      await expect(
+        toast('Владелец в организации один: его меняет администратор платформы'),
+      ).toBeVisible();
       await expect(column(accountant.id).locator(cardOf)).toBeVisible();
 
       // Другая роль — вопрос; «Отмена» ничего не меняет.
