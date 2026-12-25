@@ -107,7 +107,7 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#ai-role': '[data-ai-acc-role]',
   '#org-ai .ai-tbl': '[data-ai-org] [data-ai-acc]',
   '#ai-fast': '[data-ai-org-fast]',
-  '#org-ai .ai-cns': '[data-ai-org] [data-ai-connections]',
+  '#org-ai .ai-cns': '[data-ai-org] [data-ai-cns]',
   '#tabs .tab[href="#org.ailog"]': 'a[href="/app/org/ailog"]',
   '#pf-ai': '[data-profile-ai]',
   '#pf-aigo': '[data-profile-ai-open]',

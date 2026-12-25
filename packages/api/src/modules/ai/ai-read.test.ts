@@ -28,7 +28,6 @@ describe.skipIf(!databaseAvailable())('ИИ читает: отчёты, конт
   let ownerToken: string;
   let otherOrg: string;
   let cpA: string;
-  let cp2: string;
   let noSum: string;
   const admin = () => f.t.admin.db;
 
@@ -176,7 +175,7 @@ describe.skipIf(!databaseAvailable())('ИИ читает: отчёты, конт
       disconnect: [],
     });
     cpA = await contractor(f.a.orgId, 'ОсОО «Ала-Тоо Трейд»', INN_A, 'acc-a');
-    cp2 = await contractor(f.a.orgId, 'ИП Садыков', INN_2, 'acc-a');
+    await contractor(f.a.orgId, 'ИП Садыков', INN_2, 'acc-a');
     await contractor(f.a.orgId, 'ИП Садыкова', '20101199000999', 'acc-a');
     const chief = await contractor(f.a.orgId, 'ИП Чужой', '21503199000123', 'chief-a');
     otherOrg = await contractor(f.b.orgId, 'ОсОО «Бишкек»', '03744097401852', 'acc-b');

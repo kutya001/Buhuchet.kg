@@ -290,7 +290,7 @@ export const serviceDebtsTool = defineAiTool({
               ? t('ai.fee.tariff', {
                   кто: cp.name,
                   сумма: formatSomWithUnit(cp.tariff.amount),
-                  период: t(`ai.fee.${cp.tariff.period}`),
+                  период: t(cp.tariff.period === 'Y' ? 'ai.fee.y' : 'ai.fee.m'),
                 })
               : t('ai.fee.no_tariff', { кто: cp.name }),
             debt > 0 ? t('ai.fee.debt', { сумма: formatSomWithUnit(debt) }) : t('ai.fee.no_debt'),

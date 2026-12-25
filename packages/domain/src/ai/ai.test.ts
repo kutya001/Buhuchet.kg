@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { AccessSubject } from '../roles/access';
 import type { PermissionId } from '../roles/permissions';
-import { aiAccessOf, aiSectionStop, aiStop, type AiAccess } from './ai';
+import {
+  aiAccessChanges,
+  aiAccessOf,
+  aiSectionStop,
+  aiStop,
+  withAiAccess,
+  type AiAccess,
+} from './ai';
 import {
   isAllowedRedirect,
   isClaudeClientId,
@@ -51,6 +58,33 @@ describe('Подключение ИИ: разделы доступов (прот
     expect(aiAccessOf(access, 'r1', 'rep').read).toBe(true);
     expect(aiAccessOf(access, 'r2', 'rep')).toEqual({ read: false, write: false });
     expect(aiAccessOf({ all: {} }, '__proto__', 'rep').read).toBe(true);
+  });
+
+  it('первая правка роли начинается с копии общей; «Читать» выключили — изменений нет, выбор помнится', () => {
+    const all: AiAccess = { all: { rep: { r: true, w: false } } };
+    const next = withAiAccess(all, 'r1', 'fin', 'r', false);
+    expect(next).toEqual({
+      all: { rep: { r: true, w: false } },
+      r1: { rep: { r: true, w: false }, fin: { r: false, w: true } },
+    });
+    const off = withAiAccess({}, 'all', 'tasks', 'r', false);
+    expect(aiAccessOf(off, 'r1', 'tasks')).toEqual({ read: false, write: false });
+    expect(aiAccessOf(withAiAccess(off, 'all', 'tasks', 'r', true), 'r1', 'tasks').write).toBe(
+      true,
+    );
+  });
+
+  it('история доступов: только то, что поменялось; роль без своей настройки — как у всех', () => {
+    const all: AiAccess = { all: { rep: { r: false, w: true } } };
+    expect(aiAccessChanges({}, all)).toEqual([
+      { key: 'all', section: 'rep', what: 'r', on: false },
+    ]);
+    const role = withAiAccess(all, 'r1', 'kpi', 'w', false);
+    expect(aiAccessChanges(all, role)).toEqual([
+      { key: 'r1', section: 'kpi', what: 'w', on: false },
+    ]);
+    expect(aiAccessChanges(role, all)).toEqual([{ key: 'r1', reset: true }]);
+    expect(aiAccessChanges(all, all)).toEqual([]);
   });
 
   it('причина названа: модуль, право, владелец', () => {

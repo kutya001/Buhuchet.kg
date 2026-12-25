@@ -50,7 +50,9 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   settings: { module: 'org', tab: 'settings', flash: '[data-org-settings-save]' },
   // «Хранилище файлов» (задача 2.29).
   storage: { module: 'org', tab: 'settings', flash: '[data-org-storage]' },
+  aion: { module: 'org', tab: 'settings', flash: '[data-ai-org]' },
   tg: { module: null, flash: '[data-profile-telegram]', open: 'profile' },
+  ai: { module: null, flash: '[data-profile-ai-open]', open: 'profile' },
   // «Тема оформления» (задача 2.31): кнопка темы в верхней панели; на телефоне — вверху панели «Меню»
   // (доработки 23.12.2026, П2; прототип v215 `#sh-theme`).
   theme: {

@@ -26,6 +26,7 @@ import {
 import { and, asc, eq, gte, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { adminOrganizations } from '../admin/admin-orgs';
+import { aiPlatformSettings } from '../ai/ai';
 import type { Db, Tx } from '../client';
 import {
   selectListExport,
@@ -44,6 +45,7 @@ import {
   kbLevels,
   kbProgress,
   organizations,
+  orgSettings,
   platformReference,
   roles,
   statusHistory,
@@ -633,7 +635,8 @@ export interface KbMemberProgress {
 /**
  * Функции учётной политики и настройки организации, от которых зависят шаги программы её
  * сотрудников (`kbBusinessAccess`): «Сдача отчётов требует подтверждения» и «не демо» — в демо токены
- * «Витрины данных» не выпускаются, шага выпуска нет (прототип `feat: () => !dmDemo()`). В
+ * «Витрины данных» не выпускаются, шага выпуска нет (прототип `feat: () => !dmDemo()`); «Подключить свой
+ * Claude» — пока ИИ включён в организации и на платформе. В
  * `withOrgContext` этой организации.
  */
 export async function kbOrgSettings(
@@ -642,10 +645,12 @@ export async function kbOrgSettings(
 ): Promise<{ features: Record<Feature, boolean>; policy: Record<KbPolicySetting, boolean> }> {
   const { features, reportConfirm } = await orgMenuSettings(tx, orgId);
   const [org] = await tx
-    .select({ demo: organizations.isDemo })
+    .select({ demo: organizations.isDemo, ai: orgSettings.aiEnabled })
     .from(organizations)
+    .leftJoin(orgSettings, eq(orgSettings.orgId, organizations.id))
     .where(eq(organizations.id, orgId));
-  return { features, policy: { reportConfirm, notDemo: !(org?.demo ?? false) } };
+  const aiOn = (org?.ai ?? false) && (await aiPlatformSettings(tx)).enabled;
+  return { features, policy: { reportConfirm, notDemo: !(org?.demo ?? false), aiOn } };
 }
 
 /**

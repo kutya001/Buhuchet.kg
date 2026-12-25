@@ -293,7 +293,11 @@ test('(доработки 25.12.2026, П10) помощь: каждая ссыл�
   const windows = paths.filter((x) => x.includes('?'));
   expect(windows.length).toBeGreaterThan(1);
   for (const path of windows) {
-    const title = path.includes('requests=') ? 'rq.my.title' : 'profile.title';
+    const title = path.includes('requests=')
+      ? 'rq.my.title'
+      : path.includes('profile=ai')
+        ? 'ai.my.title'
+        : 'profile.title';
     await page.goto(path);
     const dialog = page.getByRole('dialog', { name: tx[title]! });
     await expect(dialog, path).toBeVisible();

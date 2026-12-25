@@ -91,7 +91,7 @@ export function AiOrgBox({
           <>
             <AiAddress url={info.data.url} />
             <AiOrgAccess policy={policy} roles={roles} pick={role} busy={busy} save={saveAccess} />
-            <div className="flex flex-col gap-2 border-t border-line pt-3">
+            <div data-ai-cns="" className="flex flex-col gap-2 border-t border-line pt-3">
               <b className="text-[13px]">{t('ai.org.conns')}</b>
               {items.length ? (
                 <AiConnectionList items={items} />

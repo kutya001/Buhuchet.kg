@@ -53,7 +53,7 @@ export function AiOrgAccess({
   const own = key !== AI_ACCESS_ALL && Object.hasOwn(access, key);
 
   return (
-    <div className="flex flex-col gap-2 border-t border-line pt-3" data-ai-acc="">
+    <div className="flex flex-col gap-2 border-t border-line pt-3">
       <div className="flex flex-wrap items-center gap-2.5" data-ai-acc-head="">
         <b className="grow text-[13px]">{t('ai.acc.title')}</b>
         <label htmlFor={id} className="flex items-center gap-2">
@@ -93,54 +93,58 @@ export function AiOrgAccess({
           </button>
         </div>
       ) : null}
-      <AiTable label={t('ai.acc.table')} heads={[t('ai.acc.sec'), t('ai.acc.r'), t('ai.acc.w')]}>
-        {AI_SECTIONS.map((section) => {
-          const open = aiAccessOf(access, key, section);
-          const canWrite = aiCanWriteSection(section);
-          const name = t(`ai.sec.${section}`);
-          const about = t(`ai.sec.${section}.x`);
-          return (
-            <div role="row" key={section} data-ai-section={section} className={AI_ROW}>
-              <span role="cell" className="flex min-w-0 flex-col gap-px max-md:col-span-2">
-                <b className="text-[13.5px]">{name}</b>
-                <Hint>
-                  {canWrite
-                    ? t('ai.acc.offers', {
-                        что: about,
-                        предлагает: t(`ai.sec.${section}.w` as UiTextKey),
-                      })
-                    : about}
-                </Hint>
-              </span>
-              {(['r', 'w'] as const).map((what) => {
-                const none = what === 'w' && !canWrite;
-                return (
-                  <label role="cell" key={what} className={AI_CELL}>
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      className={SWITCH_CLASS}
-                      aria-label={t(`ai.acc.aria_${what}`, { раздел: name })}
-                      title={none ? t('ai.acc.none') : undefined}
-                      checked={what === 'r' ? open.read : open.write}
-                      disabled={busy || none || (what === 'w' && !open.read)}
-                      onChange={(e) =>
-                        void save(
-                          { aiAccess: withAiAccess(access, key, section, what, e.target.checked) },
-                          t('ai.acc.saved'),
-                        )
-                      }
-                    />
-                    <span className="text-[12.5px] text-muted md:hidden">
-                      {t(none ? 'ai.acc.none' : `ai.acc.${what}`)}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          );
-        })}
-      </AiTable>
+      <div data-ai-acc="">
+        <AiTable label={t('ai.acc.table')} heads={[t('ai.acc.sec'), t('ai.acc.r'), t('ai.acc.w')]}>
+          {AI_SECTIONS.map((section) => {
+            const open = aiAccessOf(access, key, section);
+            const canWrite = aiCanWriteSection(section);
+            const name = t(`ai.sec.${section}`);
+            const about = t(`ai.sec.${section}.x`);
+            return (
+              <div role="row" key={section} data-ai-section={section} className={AI_ROW}>
+                <span role="cell" className="flex min-w-0 flex-col gap-px max-md:col-span-2">
+                  <b className="text-[13.5px]">{name}</b>
+                  <Hint>
+                    {canWrite
+                      ? t('ai.acc.offers', {
+                          что: about,
+                          предлагает: t(`ai.sec.${section}.w` as UiTextKey),
+                        })
+                      : about}
+                  </Hint>
+                </span>
+                {(['r', 'w'] as const).map((what) => {
+                  const none = what === 'w' && !canWrite;
+                  return (
+                    <label role="cell" key={what} className={AI_CELL}>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        className={SWITCH_CLASS}
+                        aria-label={t(`ai.acc.aria_${what}`, { раздел: name })}
+                        title={none ? t('ai.acc.none') : undefined}
+                        checked={what === 'r' ? open.read : open.write}
+                        disabled={busy || none || (what === 'w' && !open.read)}
+                        onChange={(e) =>
+                          void save(
+                            {
+                              aiAccess: withAiAccess(access, key, section, what, e.target.checked),
+                            },
+                            t('ai.acc.saved'),
+                          )
+                        }
+                      />
+                      <span className="text-[12.5px] text-muted md:hidden">
+                        {t(none ? 'ai.acc.none' : `ai.acc.${what}`)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </AiTable>
+      </div>
       <Hint>{t('ai.acc.hint')}</Hint>
       <CheckRow
         data-ai-org-fast=""
