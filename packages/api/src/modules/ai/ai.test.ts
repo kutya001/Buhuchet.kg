@@ -613,8 +613,12 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     // Своя настройка роли владельцу не мешает.
     expect(owner.sections.find((s) => s.id === 'cps')!.read).toBeNull();
     // А действия закрыты и владельцу, пока он не открыл их своей роли.
-    // «Показатели» и «Сообщения» у этой организации выключены в учётной политике целиком.
-    expect(owner.acts.filter((a) => !a.closed).map((a) => a.id)).toEqual(['kpi', 'message']);
+    // Плата за обслуживание, «Показатели» и «Сообщения» у этой организации выключены в учётной политике целиком.
+    expect(owner.acts.filter((a) => !a.closed).map((a) => a.id)).toEqual([
+      'cp_fee',
+      'kpi',
+      'message',
+    ]);
     const id = seen.connections[0]!.id;
     await apiRequest(f.app, 'POST', `/api/ai/connections/${id}/close`, acc);
     expect((await mine()).connections).toMatchObject([{ id, closedReason: 'self' }]);
