@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { platformAdmin } from './admin';
 import { dictionary, setPolicy, uniqueWord, type Texts } from './dash';
-import { onPhone, openSearch } from './helpers';
+import { openSearch } from './helpers';
 import { orgWithTypes } from './orgs';
 
 // ИИ администратора, помощь по платформе и журнал (доработки 25.12.2026, П7, П10, П12). Claude играет сам
@@ -156,10 +156,7 @@ test('(доработки 25.12.2026, П12) ИИ администратора: �
     await expect(grid.getByText(login).first()).toBeVisible();
     await noSideScroll(page);
     await grid.locator('[data-row-menu]').first().click();
-    await page
-      .getByRole(onPhone(page) ? 'button' : 'menuitem', button(tx, 'ai.adm.act_off'))
-      .last()
-      .click();
+    await page.getByRole('menuitem', button(tx, 'ai.adm.act_off')).click();
     await page.getByRole('dialog').getByRole('button', button(tx, 'ai.adm.act_off')).click();
     await expect(grid.getByText(tx['ai.adm.st_off']!, { exact: true }).first()).toBeVisible();
     const refused = await claude.send('tools/call', { name: 'admin_leads', arguments: {} });
