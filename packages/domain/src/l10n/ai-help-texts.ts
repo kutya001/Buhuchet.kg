@@ -36,7 +36,7 @@ export const AI_HELP_TEXTS = {
   'ai.map.theme.x': { ru: 'На телефоне кнопка — вверху меню «≡».', section: S },
   'ai.map.my_ai.p': { ru: 'Мой профиль → Мой ИИ', section: S },
   'ai.map.my_ai.x': {
-    ru: 'Там адрес для Claude, шаги подключения, доступы и ваш журнал.',
+    ru: 'Там адрес для Claude и ChatGPT, шаги подключения, доступы и ваш журнал.',
     section: S,
   },
   'ai.map.ai_undo.p': {

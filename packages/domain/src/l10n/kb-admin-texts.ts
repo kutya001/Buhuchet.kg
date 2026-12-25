@@ -261,7 +261,7 @@ export const KB_ADMIN_TEXTS = {
   'kbadm.ev.f.upload': { ru: 'загружен файл вручную', section: S },
   'kbadm.ev.dm.tok': { ru: 'выпущен API-токен', section: S },
   'kbadm.ev.ai.on': { ru: 'включено подключение ИИ', section: S },
-  'kbadm.ev.ai.conn': { ru: 'подключён свой Claude', section: S },
+  'kbadm.ev.ai.conn': { ru: 'подключён свой ИИ', section: S },
   'kbadm.ev.open': {
     ru: '«Перейти» и 3 секунды на экране шага, показ «Показать как» до конца или статья шага (Посмотреть)',
     section: S,

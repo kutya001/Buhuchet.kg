@@ -195,6 +195,13 @@ test('(доработки 25.12.2026, П3) «Мой ИИ»: из «Мой про
   await expect(mine.locator('[data-ai-steps] li')).toHaveCount(4);
   await expect(mine.locator('[data-ai-ask]')).toHaveCount(6);
   await noSideScroll(page);
+  // ChatGPT (П9): свои четыре шага и тарифы, адрес тот же.
+  await mine.getByRole('button', { name: 'ChatGPT', exact: true }).click();
+  await expect(mine.locator('[data-ai-steps] li')).toHaveCount(4);
+  await expect(mine.locator('[data-ai-steps]')).toContainText(tx['ai.my.g2_x']!);
+  await expect(mine.locator('[data-ai-how]')).toContainText(tx['ai.my.privacy_gpt']!);
+  await expect(mine.locator('[data-ai-url]')).toHaveText(/\/api\/mcp$/);
+  await noSideScroll(page);
   await closeWindow(mine);
 
   const outside = await playwright.request.newContext({ baseURL: baseURL! });

@@ -17,6 +17,10 @@ export const AI_TEXTS = {
     ru: 'Нет права «Подключать свой ИИ»: его выдаёт владелец организации',
     section: S,
   },
+  'ai.stop.admin_gpt': {
+    ru: 'ИИ администратора платформы — только Claude: ChatGPT подключают сотрудники организаций.',
+    section: S,
+  },
   'ai.stop.any': { ru: 'Нет доступа', section: S },
   'ai.stop.rate': { ru: 'Больше {n} запросов в минуту: подождите минуту', section: S },
   'ai.stop.sec_feature_off': {
@@ -128,7 +132,7 @@ export const AI_TEXTS = {
   'ai.conn.off': { ru: 'Отключить', section: S },
   'ai.conn.off_title': { ru: 'Отключить {имя}?', section: S },
   'ai.conn.off_mine': {
-    ru: 'Ваш ИИ сразу перестанет получать ответы. Уже присланные предложения останутся. Подключить его снова можно в Claude.',
+    ru: 'Ваш ИИ сразу перестанет получать ответы. Уже присланные предложения останутся. Подключить его снова можно в Claude или ChatGPT.',
     section: S,
   },
   'ai.conn.off_other': {
@@ -136,9 +140,9 @@ export const AI_TEXTS = {
     section: S,
   },
   'ai.conn.off_done': { ru: 'Подключение отключено', section: S },
-  // Окно «Разрешить Claude доступ?» (прототип `aiConsentDlg`).
-  'ai.consent.title': { ru: 'Разрешить Claude доступ?', section: S },
-  'ai.consent.sub': { ru: 'Запрос пришёл из Claude', section: S },
+  // Окно «Разрешить … доступ?» (прототип `aiConsentDlg`): {ии} — «Claude» или «ChatGPT».
+  'ai.consent.title': { ru: 'Разрешить {ии} доступ?', section: S },
+  'ai.consent.sub': { ru: 'Запрос пришёл из {ии}', section: S },
   'ai.consent.admin': { ru: 'Платформа Buhuchet.kg, режим администратора', section: S },
   'ai.consent.can': { ru: 'ИИ сможет', section: S },
   'ai.consent.can_read': {
@@ -160,11 +164,15 @@ export const AI_TEXTS = {
   },
   'ai.consent.no_secret': { ru: 'Получить пароли, коды, файлы и переписку', section: S },
   'ai.consent.warn': {
-    ru: 'Если к этому Claude подключены почта или другие сервисы, Buhuchet.kg не видит, куда уйдёт ответ из чата.',
+    ru: 'Если к этому {ии} подключены почта или другие сервисы, Buhuchet.kg не видит, куда уйдёт ответ из чата.',
+    section: S,
+  },
+  'ai.consent.where': {
+    ru: 'Ответы попадут в ваш разговор на серверах {компания}: в них есть данные клиентов.',
     section: S,
   },
   'ai.consent.self': {
-    ru: 'Разрешайте, только если вы сами сейчас подключаете свой Claude: по чужой ссылке доступ не давайте.',
+    ru: 'Разрешайте, только если вы сами сейчас подключаете свой {ии}: по чужой ссылке доступ не давайте.',
     section: S,
   },
   'ai.consent.host': { ru: 'Ответ вернётся на {адрес}', section: S },
@@ -178,20 +186,20 @@ export const AI_TEXTS = {
   },
   'ai.consent.no': { ru: 'Отказать', section: S },
   'ai.consent.ok': { ru: 'Разрешить', section: S },
-  'ai.consent.meta_title': { ru: 'Доступ для Claude', section: S },
-  'ai.consent.back': { ru: 'Возвращаемся в Claude…', section: S },
+  'ai.consent.meta_title': { ru: 'Доступ для ИИ', section: S },
+  'ai.consent.back': { ru: 'Возвращаемся в {ии}…', section: S },
   'ai.consent.bad_title': { ru: 'Подключить не получилось', section: S },
   'ai.consent.bad_client': {
-    ru: 'Просьба о доступе пришла не от Claude или устарела. Вернитесь в Claude и нажмите «Connect» ещё раз.',
+    ru: 'Просьба о доступе пришла не от Claude или ChatGPT либо устарела. Вернитесь туда и начните подключение ещё раз.',
     section: S,
   },
   'ai.consent.busy': { ru: 'Слишком много попыток. Подождите минуту и повторите.', section: S },
   'ai.consent.home': { ru: 'Открыть Buhuchet.kg', section: S },
   // «Моя организация» → «Настройки» → «Подключение ИИ» (прототип `aiOrgBox`, `aiOnDlg`).
   'ai.org.title': { ru: 'Подключение ИИ', section: S },
-  'ai.org.label': { ru: 'Разрешить сотрудникам подключать свой Claude', section: S },
+  'ai.org.label': { ru: 'Разрешить сотрудникам подключать свой Claude или ChatGPT', section: S },
   'ai.org.tip': {
-    ru: 'Сотрудник с правом «Подключать свой ИИ» спрашивает Claude обычными словами и получает ответ по данным организации в пределах своих прав. За Claude сотрудник платит сам. Пока выключено, ни одно подключение не отвечает; после включения снова работают прежние.',
+    ru: 'Сотрудник с правом «Подключать свой ИИ» спрашивает свой Claude или ChatGPT обычными словами и получает ответ по данным организации в пределах своих прав. За ИИ сотрудник платит сам. Пока выключено, ни одно подключение не отвечает; после включения снова работают прежние.',
     section: S,
   },
   'ai.org.own': { ru: 'Включает и выключает только владелец', section: S },
@@ -202,7 +210,7 @@ export const AI_TEXTS = {
     section: S,
   },
   'ai.org.on_title': { ru: 'Включить подключение ИИ?', section: S },
-  'ai.org.on_sub': { ru: 'Что увидит Claude сотрудников', section: S },
+  'ai.org.on_sub': { ru: 'Что увидит Claude или ChatGPT сотрудников', section: S },
   'ai.org.can_read': {
     ru: 'Отвечать по данным организации в пределах прав сотрудника: сроки, суммы, контрагенты, долги, задачи, показатели',
     section: S,
@@ -220,11 +228,11 @@ export const AI_TEXTS = {
     section: S,
   },
   'ai.org.warn_title': {
-    ru: 'Ответы платформы попадают в разговор сотрудника на серверах Anthropic',
+    ru: 'Ответы платформы попадают в разговор сотрудника на серверах компании, которая делает ИИ',
     section: S,
   },
   'ai.org.warn': {
-    ru: ', компании, которая делает Claude. В них есть названия, ИНН и суммы ваших клиентов. Решение включить принимаете вы.',
+    ru: ': Anthropic у Claude, OpenAI у ChatGPT. В них есть названия, ИНН и суммы ваших клиентов. Решение включить принимаете вы.',
     section: S,
   },
   'ai.org.admin_note': {
@@ -250,15 +258,15 @@ export const AI_TEXTS = {
     ru: 'Пока никто не подключил ИИ. Право «Подключать свой ИИ» дают в «Сотрудники» → «Роли», группа «Общие права».',
     section: S,
   },
-  'ai.org.address': { ru: 'Адрес для Claude', section: S },
+  'ai.org.address': { ru: 'Адрес для Claude и ChatGPT', section: S },
   'ai.org.address_hint': {
-    ru: 'В Claude: «Customize» → «Connectors» → «Add custom connector», вставить адрес и нажать «Add».',
+    ru: 'В Claude: «Customize» → «Connectors» → «Add custom connector». В ChatGPT (chatgpt.com на компьютере): «Plugins» → «+» → «Add custom MCP server».',
     section: S,
   },
   'ai.org.copy': { ru: 'Скопировать адрес', section: S },
   'ai.org.copied': { ru: 'Адрес скопирован', section: S },
   'err.ai_request': {
-    ru: 'Просьба о доступе не подошла: начните подключение в Claude',
+    ru: 'Просьба о доступе не подошла: начните подключение заново в Claude или ChatGPT',
     section: E,
   },
   'err.ai_too_many': {

@@ -11,6 +11,8 @@ import {
   type AiAccess,
 } from './ai';
 import {
+  aiVendorOf,
+  clientIdMatchesRedirect,
   isAllowedRedirect,
   isClaudeClientId,
   isLoopbackRedirect,
@@ -188,6 +190,18 @@ describe('Вход ИИ: куда вернуть код', () => {
     ['https://claude.com/api/mcp/auth_callback', true],
     ['http://localhost:51234/callback', true],
     ['http://127.0.0.1/callback', true],
+    ['https://chatgpt.com/connector_platform_oauth_redirect', true],
+    ['https://chatgpt.com/connector/oauth/Ab_12-x', true],
+    ['https://chatgpt.com/connector/oauth/', false],
+    ['https://chatgpt.com/connector/oauth/a/b', false],
+    ['https://chatgpt.com/connector/oauth/a?x=1', false],
+    ['https://chatgpt.com/connector/oauth/../../g', false],
+    ['https://chatgpt.com/connector/oauth/%2e%2e', false],
+    ['https://chatgpt.com/connector_platform_oauth_redirect?x=1', false],
+    ['https://chatgpt.com/share/1', false],
+    ['http://chatgpt.com/connector_platform_oauth_redirect', false],
+    ['https://chatgpt.com.evil.kg/connector_platform_oauth_redirect', false],
+    ['https://chatgpt.com@evil.kg/connector_platform_oauth_redirect', false],
     ['https://claude.ai.evil.kg/api/mcp/auth_callback', false],
     ['https://claude.ai/api/mcp/auth_callback?x=1', false],
     ['https://claude.ai@evil.kg/api/mcp/auth_callback', false],
@@ -212,7 +226,39 @@ describe('Вход ИИ: куда вернуть код', () => {
     expect(isLoopbackRedirect(claude)).toBe(false);
   });
 
-  it('приложение по адресу описания — только с сайта Claude', () => {
+  it('приложение по адресу описания просит код только себе', () => {
+    const own = 'https://chatgpt.com/oauth/Ab_12/client.json';
+    const all = 'https://chatgpt.com/oauth/client.json';
+    const stable = 'https://chatgpt.com/connector_platform_oauth_redirect';
+    const back = (id: string) => `https://chatgpt.com/connector/oauth/${id}`;
+    const home = 'http://localhost:5/callback';
+    const claudeId = 'https://claude.ai/oauth/client.json';
+    for (const [id, uri, ok] of [
+      [own, back('Ab_12'), true],
+      [own, back('other'), false],
+      [own, stable, true],
+      [all, stable, true],
+      [all, back('Ab_12'), true],
+      [all, claude, false],
+      [all, home, false],
+      [claudeId, claude, true],
+      [claudeId, home, true],
+      [claudeId, stable, false],
+      ['https://chatgpt.com/client.json', stable, false],
+      ['https://chatgpt.com/oauth/a/b/client.json', stable, false],
+      ['https://evil.kg/oauth/client.json', stable, false],
+    ] as const) {
+      expect(clientIdMatchesRedirect(id, uri), `${id} → ${uri}`).toBe(ok);
+    }
+    expect([claude, home, stable, back('x')].map(aiVendorOf)).toEqual([
+      'Claude',
+      'Claude',
+      'ChatGPT',
+      'ChatGPT',
+    ]);
+  });
+
+  it('приложение Claude по адресу описания — только с сайта Claude', () => {
     expect(isClaudeClientId('https://claude.ai/oauth/client.json')).toBe(true);
     expect(isClaudeClientId('https://claude.ai/')).toBe(false);
     expect(isClaudeClientId('https://evil.kg/oauth/client.json')).toBe(false);

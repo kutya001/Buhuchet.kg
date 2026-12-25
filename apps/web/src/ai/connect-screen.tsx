@@ -8,7 +8,7 @@ import { api, callApi } from '../api-client';
 import { useErrorText, useT } from '../l10n/provider';
 import { AiCan } from './ai-can';
 
-/** Почему окна нет: просьба не от Claude, слишком часто — или причина словами из API. */
+/** Почему окна нет: просьба не от Claude и не от ChatGPT, слишком часто — или причина словами из API. */
 export type ConnectProblem = 'client' | 'busy' | 'sub';
 
 const PROBLEM_TEXT = {
@@ -18,7 +18,7 @@ const PROBLEM_TEXT = {
 } as const;
 
 /**
- * «Разрешить Claude доступ?» (доработки 25.12.2026, П4; прототип v221 `aiConsentDlg`): сюда Claude приводит
+ * «Разрешить … доступ?» (доработки 25.12.2026, П4; прототип v221 `aiConsentDlg`): сюда Claude приводит
  * человека, когда тот добавил адрес Buhuchet.kg в «Connectors». В продукте это отдельная страница, а не окно:
  * открывается она из Claude, рабочей области под ней нет. «Разрешить» и «Отказать» возвращают в Claude.
  */
@@ -61,6 +61,9 @@ function Problem({ problem }: { problem: ConnectProblem | null }) {
   );
 }
 
+/** Чьи серверы хранят разговор. */
+const MAKER = { Claude: 'Anthropic', ChatGPT: 'OpenAI' } as const;
+
 const LOGO = 'grid h-[38px] w-[38px] flex-none place-items-center rounded-[10px] font-bold';
 
 function Consent({ req, consent }: { req: string; consent: AiConsent }) {
@@ -69,6 +72,7 @@ function Consent({ req, consent }: { req: string; consent: AiConsent }) {
   const [state, setState] = useState<'ask' | 'sending' | 'done'>('ask');
   const [error, setError] = useState('');
   const ready = useMounted();
+  const ai = { ии: consent.vendor };
   const off = !ready || state !== 'ask';
 
   const answer = async (allow: boolean) => {
@@ -80,20 +84,23 @@ function Consent({ req, consent }: { req: string; consent: AiConsent }) {
       return setError(errorText(res.error));
     }
     setState('done');
-    // Адрес собрал сервер из проверенной просьбы: только Claude или программа на этом компьютере.
+    // Адрес собрал сервер из проверенной просьбы: только Claude, ChatGPT или программа на этом компьютере.
     window.location.assign(AiConsentAnswer.parse(res.data).redirect);
   };
 
   return (
     <>
       <div>
-        <h1 className={TITLE}>{t('ai.consent.title')}</h1>
+        <h1 className={TITLE}>{t('ai.consent.title', ai)}</h1>
         <Hint>
-          {t('ai.consent.sub')} · {t('ai.consent.host', { адрес: consent.host })}
+          {t('ai.consent.sub', ai)} · {t('ai.consent.host', { адрес: consent.host })}
         </Hint>
       </div>
       <div className="flex items-center gap-2">
-        <span aria-hidden className={`${LOGO} bg-[#c96442] text-white`}>
+        <span
+          aria-hidden
+          className={`${LOGO} text-white ${consent.vendor === 'ChatGPT' ? 'bg-[#0d7a5f]' : 'bg-[#c96442]'}`}
+        >
           <Icon name="spark" />
         </span>
         <Icon name="right" className="text-faint" />
@@ -130,9 +137,11 @@ function Consent({ req, consent }: { req: string; consent: AiConsent }) {
           />
           <Note tone="warn">
             {consent.local ? `${t('ai.consent.local')} ` : null}
-            {t('ai.consent.self')}
+            {t('ai.consent.self', ai)}
           </Note>
-          <Note tone="warn">{t('ai.consent.warn')}</Note>
+          <Note tone="warn">
+            {t('ai.consent.where', { компания: MAKER[consent.vendor] })} {t('ai.consent.warn', ai)}
+          </Note>
           <Hint>{t('ai.consent.off_hint', { n: AI_IDLE_DAYS })}</Hint>
         </>
       )}
@@ -142,7 +151,7 @@ function Consent({ req, consent }: { req: string; consent: AiConsent }) {
         </Note>
       ) : null}
       {state === 'done' ? (
-        <Hint>{t('ai.consent.back')}</Hint>
+        <Hint>{t('ai.consent.back', ai)}</Hint>
       ) : (
         <div className="flex justify-end gap-2">
           <button

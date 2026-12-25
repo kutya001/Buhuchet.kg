@@ -267,7 +267,7 @@ export function logDecision(
   return writeAiLog(tx, {
     userName: callerName(caller),
     connectionId: p.connectionId,
-    aiName: p.aiName ?? 'Claude',
+    aiName: p.aiName ?? 'ИИ',
     section: kind.section,
     ...entry,
   });
@@ -750,7 +750,7 @@ export async function proposalView(
       steps: kind.steps ?? false,
       title: p.title,
       note: p.note,
-      aiName: p.aiName ?? 'Claude',
+      aiName: p.aiName ?? 'ИИ',
       state: p.state !== 'done' && p.state !== 'rejected' && !waits ? 'expired' : p.state,
       direct: p.direct,
       createdAt: p.createdAt.toISOString(),
