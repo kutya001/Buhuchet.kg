@@ -140,7 +140,10 @@ function Consent({ req, consent }: { req: string; consent: AiConsent }) {
             {t('ai.consent.self', ai)}
           </Note>
           <Note tone="warn">
-            {t('ai.consent.where', { компания: MAKER[consent.vendor] })} {t('ai.consent.warn', ai)}
+            {consent.local
+              ? t('ai.consent.where_local')
+              : t('ai.consent.where', { компания: MAKER[consent.vendor] })}{' '}
+            {t('ai.consent.warn', ai)}
           </Note>
           <Hint>{t('ai.consent.off_hint', { n: AI_IDLE_DAYS })}</Hint>
         </>

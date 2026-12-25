@@ -114,9 +114,7 @@ type AiPick = (typeof AI_PICK)[number];
 function Connect({ mine }: { mine: AiMine }) {
   const t = useT();
   const [ai, setAi] = useState<AiPick>(() =>
-    mine.connections.some((x) => !x.closedAt && x.name.startsWith('ChatGPT'))
-      ? 'ChatGPT'
-      : 'Claude',
+    mine.connections.find((x) => !x.closedAt)?.name.startsWith('ChatGPT') ? 'ChatGPT' : 'Claude',
   );
   return (
     <>

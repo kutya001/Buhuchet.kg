@@ -104,6 +104,11 @@ export const AI_ADM_TEXTS = {
   },
   // Вкладка «Доступы».
   'ai.adm.wait': { ru: 'Ждут вашего «Принять»', section: S },
+  'ai.adm.address': { ru: 'Адрес для Claude', section: S },
+  'ai.adm.address_hint': {
+    ru: 'В Claude: «Customize» → «Connectors» → «Add custom connector», вставить адрес и нажать «Add». ChatGPT администратору не подключается.',
+    section: S,
+  },
   'ai.adm.my': { ru: 'Мой Claude', section: S },
   'ai.adm.my_none': {
     ru: 'Не подключён. Вход — паролем и кодом из Telegram, без запросов {n} дней закрывается сам',

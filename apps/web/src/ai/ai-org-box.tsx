@@ -130,12 +130,21 @@ export function AiOrgBox({
 }
 
 /** Адрес, который вставляют в Claude, с кнопкой «Скопировать адрес» (прототип `.ai-url`). */
-export function AiAddress({ url, hint = true }: { url: string; hint?: boolean }) {
+export function AiAddress({
+  url,
+  hint = true,
+  admin = false,
+}: {
+  url: string;
+  hint?: boolean;
+  /** Администратору платформы — только Claude (docs/deviations.md п. О-242). */
+  admin?: boolean;
+}) {
   const t = useT();
   const { copy, node } = useCopyText();
   return (
     <div className="flex flex-col gap-1.5">
-      <b className="text-[13px]">{t('ai.org.address')}</b>
+      <b className="text-[13px]">{t(admin ? 'ai.adm.address' : 'ai.org.address')}</b>
       <div
         data-ai-address=""
         className="flex flex-wrap items-center gap-2.5 rounded-xl border border-line bg-field px-2.5 py-2"
@@ -152,7 +161,7 @@ export function AiAddress({ url, hint = true }: { url: string; hint?: boolean })
           {t('ai.org.copy')}
         </button>
       </div>
-      {hint ? <Hint>{t('ai.org.address_hint')}</Hint> : null}
+      {hint ? <Hint>{t(admin ? 'ai.adm.address_hint' : 'ai.org.address_hint')}</Hint> : null}
       {node}
     </div>
   );

@@ -153,7 +153,7 @@ function MyClaude({ s }: { s: AiAdminSummary }) {
       ) : (
         <Hint>{t('ai.adm.my_none', { n: AI_IDLE_DAYS_ADMIN })}</Hint>
       )}
-      <AiAddress url={s.url} />
+      <AiAddress url={s.url} admin />
       <ConfirmDialog
         open={ask !== null}
         onClose={() => setAsk(null)}
