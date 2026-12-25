@@ -221,6 +221,16 @@ export async function unsentTextMessages(
     .where(and(eq(m.aiLineId, lineId), sql`${m.messageId} is null`));
 }
 
+/** Подключения, которым сообщение строки предложения ушло. */
+export async function deliveredTextLinks(tx: Tx, lineId: string): Promise<string[]> {
+  const m = contractorTelegramMessages;
+  const rows = await tx
+    .select({ linkId: m.linkId })
+    .from(m)
+    .where(and(eq(m.aiLineId, lineId), sql`${m.messageId} is not null`));
+  return rows.map((r) => r.linkId);
+}
+
 /** Повторная отправка — с тем текстом, который сотрудник принял последним. */
 export async function refreshTextMessage(tx: Tx, id: string, payload: BotMessage): Promise<void> {
   await tx

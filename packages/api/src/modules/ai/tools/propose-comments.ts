@@ -52,12 +52,7 @@ export const proposeCommentsTool = defineAiTool({
     comments: z
       .array(
         z.strictObject({
-          task: z
-            .string()
-            .trim()
-            .min(1)
-            .max(500)
-            .describe('Ссылка на задачу, её номер или название'),
+          task: aiText(500).min(1).describe('Ссылка на задачу, её номер или название'),
           text: aiText(TASK_COMMENT_MAX).min(1).describe('Текст комментария'),
         }),
       )
