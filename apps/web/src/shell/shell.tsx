@@ -55,7 +55,7 @@ import {
   type WelcomeControls,
 } from '../onboarding/welcome-provider';
 import { orgLogoQuery } from '../org/org-data';
-import { AiMineDialog } from '../ai/ai-mine';
+import { AiMineDialog, type AiMineTab } from '../ai/ai-mine';
 import { ProposalHost } from '../ai/proposal-host';
 import { OrgProfileWindow } from '../org/org-profile-window';
 import { employeePhotoSrc } from '../profile/profile-photo';
@@ -420,7 +420,12 @@ function ShellPage({
   const [leaving, setLeaving] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false);
+  const [aiMine, setAiMine] = useState<{ tab: AiMineTab; n: number; open: boolean }>({
+    tab: 'conn',
+    n: 0,
+    open: false,
+  });
+  const openAi = (tab: AiMineTab) => setAiMine((v) => ({ tab, n: v.n + 1, open: true }));
   const canAi = Boolean(me.employee) && access.can('aiOwn');
   const [orgOpen, setOrgOpen] = useState(false);
   /** Выход ждёт ответа «Выйти без сохранения?»; `replace` — выход из панели «Меню». */
@@ -525,8 +530,9 @@ function ShellPage({
       employeeId: me.employee?.id ?? null,
       editor: roleEditorOf(me),
       openProfile: () => setProfileOpen(true),
+      openAiAccess: () => setAiMine((v) => ({ tab: 'acc', n: v.n + 1, open: true })),
     }),
-    [search, addRequest, setAddRequest, access, me, setProfileOpen],
+    [search, addRequest, setAddRequest, access, me, setProfileOpen, setAiMine],
   );
   // «База знаний»: «Перейти» у шага, полоса урока, отметки шагов (задача 2.30).
   const tabHrefOf = useCallback(
@@ -925,18 +931,20 @@ function ShellPage({
             <p className="m-0 text-muted">{t('kb.no_article')}</p>
           </Modal>
           <ProfileLink
-            onOpen={(view) => (view === 'ai' && canAi ? setAiOpen(true) : setProfileOpen(true))}
+            onOpen={(view) => (view === 'ai' && canAi ? openAi('conn') : setProfileOpen(true))}
           />
           <ProfileWindow
             open={profileOpen}
             onClose={() => setProfileOpen(false)}
             me={me}
-            onAi={canAi ? () => setAiOpen(true) : undefined}
+            onAi={canAi ? () => openAi('conn') : undefined}
           />
           {canAi && me.employee && me.organization ? (
             <AiMineDialog
-              open={aiOpen}
-              onClose={() => setAiOpen(false)}
+              key={aiMine.n}
+              open={aiMine.open}
+              start={aiMine.tab}
+              onClose={() => setAiMine((v) => ({ ...v, open: false }))}
               sub={`${me.employee.shortName} · ${me.organization.name}`}
             />
           ) : null}

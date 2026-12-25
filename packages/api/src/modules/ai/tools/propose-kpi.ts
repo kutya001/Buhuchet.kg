@@ -47,6 +47,7 @@ const valueText = (i: { type: IndicatorType; unit: string }, v: number | null, t
 export const kpiKind: AiProposalKind = {
   code: 'kpi',
   who: 'staff',
+  act: 'kpi',
   section: 'kpi',
   bell: 'reports',
   head: ['ai.col.cp', 'ai.prop.col.indicator', 'ai.prop.col.was', 'ai.prop.col.to'],
@@ -91,7 +92,10 @@ export const kpiKind: AiProposalKind = {
         },
       ],
     );
-    return { resultId: r.contractorId };
+    return {
+      resultId: r.contractorId,
+      undo: { from: { value: line.before?.value ?? null }, to: { value: r.value } },
+    };
   },
   open: (l) => ({ k: 'cp_kpi', id: l.after.contractorId as string }),
 };
@@ -100,7 +104,7 @@ export const proposeKpiTool = defineAiTool({
   name: 'propose_indicators',
   who: 'staff',
   section: 'kpi',
-  write: true,
+  act: 'kpi',
   title: 'ai.tool.propose_indicators',
   description:
     'Предложить значения показателей контрагентов за месяц (выручка, фонд оплаты труда, число сотрудников и другие, которые ведёт организация), например из файла или письма. Контрагент — по ИНН, показатель — по названию, как на платформе. Строки, которые не подошли, вернутся с причиной. Сотрудник увидит «Было / Станет» и примет строки сам.',

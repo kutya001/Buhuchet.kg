@@ -37,56 +37,46 @@ interface AiSectionRule {
   read?: PermissionId;
   /** Модуль учётной политики; выключен — раздела нет. */
   feature?: Feature;
-  /** Право на изменение; нет — в разделе ИИ ничего не меняет. */
-  write?: PermissionId;
 }
 
 export const AI_SECTION_RULES: Readonly<Record<AiSection, AiSectionRule>> = {
-  rep: { read: 'repView', write: 'changeSum' },
+  rep: { read: 'repView' },
   cps: { read: 'cpView' },
   pay: { read: 'repView' },
-  tasks: { feature: 'tasks', write: 'tasksCreate' },
+  tasks: { feature: 'tasks' },
   fin: { read: 'finView', feature: 'taxpay' },
   fee: { read: 'fee', feature: 'fee' },
-  kpi: { read: 'kpiView', feature: 'indicators', write: 'kpiEdit' },
-  msg: { read: 'cpPage', feature: 'cppage', write: 'cpPage' },
+  kpi: { read: 'kpiView', feature: 'indicators' },
+  msg: { read: 'cpPage', feature: 'cppage' },
 };
 
-/** Разделы, где ИИ может предлагать изменения. */
-export const aiCanWriteSection = (section: AiSection) =>
-  AI_SECTION_RULES[section].write !== undefined;
-
-/** Настройка владельца: `all` — все роли, иначе номер роли; нет записи — открыто (прототип `ORG.aiAcc`). */
-export type AiAccessRow = Partial<Record<AiSection, { r: boolean; w: boolean }>>;
+/**
+ * «Читать» по разделам: `all` — все роли, иначе номер роли; нет записи — открыто (прототип `ORG.aiAcc`). В
+ * сохранённом до П13 бывает и `w` — прежнее «Предлагать изменения»: оно больше ничего не значит, изменения
+ * открываются по действиям (`actions.ts`).
+ */
+export type AiAccessRow = Partial<Record<AiSection, { r: boolean }>>;
 export type AiAccess = Record<string, AiAccessRow>;
 export const AI_ACCESS_ALL = 'all';
 
-/** Что открыто роли: своя настройка роли важнее общей; без «Читать» нет и «Предлагать изменения». */
-export function aiAccessOf(access: AiAccess, roleId: string, section: AiSection) {
-  const row = (Object.hasOwn(access, roleId) ? access[roleId] : access[AI_ACCESS_ALL])?.[section];
-  const read = row?.r !== false;
-  return { read, write: read && row?.w !== false && aiCanWriteSection(section) };
-}
+/** Открыт ли раздел роли: своя настройка роли важнее общей. */
+export const aiReadOpen = (access: AiAccess, roleId: string, section: AiSection): boolean =>
+  (Object.hasOwn(access, roleId) ? access[roleId] : access[AI_ACCESS_ALL])?.[section]?.r !== false;
 
-/**
- * Переключатель таблицы «Что доступно ИИ» (прототип `aiAccSet`): первая правка для роли начинается с копии
- * общей настройки; выключенное «Читать» выключает и «Предлагать изменения».
- */
+/** Переключатель «Читать»: первая правка для роли начинается с копии общей настройки (прототип `aiAccSet`). */
 export function withAiAccess(
   access: AiAccess,
   key: string,
   section: AiSection,
-  what: 'r' | 'w',
   on: boolean,
 ): AiAccess {
   const base = (Object.hasOwn(access, key) ? access[key] : access[AI_ACCESS_ALL]) ?? {};
-  const row = { ...(base[section] ?? { r: true, w: true }), [what]: on };
-  return { ...access, [key]: { ...base, [section]: row } };
+  return { ...access, [key]: { ...base, [section]: { r: on } } };
 }
 
 /** Чем отличаются две настройки — строки истории; `reset` — роль снова как все. */
 export type AiAccessChange =
-  { key: string; reset: true } | { key: string; section: AiSection; what: 'r' | 'w'; on: boolean };
+  { key: string; reset: true } | { key: string; section: AiSection; what: 'r'; on: boolean };
 
 export function aiAccessChanges(from: AiAccess, to: AiAccess): AiAccessChange[] {
   const out: AiAccessChange[] = [];
@@ -95,12 +85,10 @@ export function aiAccessChanges(from: AiAccess, to: AiAccess): AiAccessChange[] 
       out.push({ key, reset: true });
       continue;
     }
-    const was = Object.hasOwn(from, key) ? from[key] : from[AI_ACCESS_ALL];
-    for (const section of AI_SECTIONS)
-      for (const what of ['r', 'w'] as const) {
-        const on = to[key]?.[section]?.[what] !== false;
-        if (on !== (was?.[section]?.[what] !== false)) out.push({ key, section, what, on });
-      }
+    for (const section of AI_SECTIONS) {
+      const on = to[key]?.[section]?.r !== false;
+      if (on !== aiReadOpen(from, key, section)) out.push({ key, section, what: 'r', on });
+    }
   }
   return out;
 }
@@ -125,35 +113,22 @@ export function aiStop(state: {
 
 /** Почему раздел закрыт (прототип `aiSecWhy`): право — с названием, чтобы ИИ сказал, что попросить. */
 export type AiSectionStop =
-  | { why: 'feature_off' }
-  | { why: 'no_right'; permission: PermissionId }
-  | { why: 'closed' }
-  | { why: 'read_only' }
-  | { why: 'write_closed' };
+  { why: 'feature_off' } | { why: 'no_right'; permission: PermissionId } | { why: 'closed' };
 
-export function aiSectionStop(
-  state: {
-    subject: AccessSubject;
-    roleId: string;
-    access: AiAccess;
-    featureOn: (feature: Feature) => boolean;
-  },
-  section: AiSection,
-  write = false,
-): AiSectionStop | null {
+export interface AiSectionState {
+  subject: AccessSubject;
+  roleId: string;
+  access: AiAccess;
+  featureOn: (feature: Feature) => boolean;
+}
+
+export function aiSectionStop(state: AiSectionState, section: AiSection): AiSectionStop | null {
   const rule = AI_SECTION_RULES[section];
   if (rule.feature && !state.featureOn(rule.feature)) return { why: 'feature_off' };
   if (rule.read && !hasPermission(state.subject, rule.read)) {
     return { why: 'no_right', permission: rule.read };
   }
-  const open = aiAccessOf(state.access, state.roleId, section);
-  if (!open.read) return { why: 'closed' };
-  if (!write) return null;
-  if (!rule.write) return { why: 'read_only' };
-  if (!hasPermission(state.subject, rule.write)) {
-    return { why: 'no_right', permission: rule.write };
-  }
-  return open.write ? null : { why: 'write_closed' };
+  return aiReadOpen(state.access, state.roleId, section) ? null : { why: 'closed' };
 }
 
 /** Итог обращения в журнале (прототип `AI_RES`). */
@@ -165,6 +140,7 @@ export const AI_LOG_RESULTS = [
   'accepted',
   'rejected',
   'direct',
+  'undone',
   'sent',
   'connected',
   'disconnected',

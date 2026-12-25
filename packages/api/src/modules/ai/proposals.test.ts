@@ -2,7 +2,13 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { FakeTelegram, FixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { botPressData, CP_TG_ASK_ACTION, formatSomWithUnit } from '@buhuchet/domain';
+import {
+  AI_ACTIONS,
+  botPressData,
+  CP_TG_ASK_ACTION,
+  formatSomWithUnit,
+  type AiActs,
+} from '@buhuchet/domain';
 import { AiMessageSent, AiProposal, AiProposalAccepted, HomeWaiting } from '@buhuchet/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -190,6 +196,9 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       .update(schema.employees)
       .set({ aiFast })
       .where(eq(schema.employees.id, f.people['acc-a']!.employeeId));
+  /** Владелец открыл роли бухгалтера всё, что бывает. */
+  const ACTS = (): AiActs =>
+    Object.fromEntries(AI_ACTIONS.map((a) => [a, [f.templateRole(f.a, 'acc')]]));
   const linkClient = (contractorId: string, chatId: number, name: string) =>
     admin()
       .insert(schema.contractorTelegramLinks)
@@ -260,6 +269,8 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       aiEnabled: true,
       aiAccess: {},
       aiFast: false,
+      aiActs: ACTS(),
+      aiDayLimit: 200,
       features: { indicators: true, tasks: true, telegram: true, cppage: true },
     });
     tg.sent.length = 0;
@@ -520,7 +531,7 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       expect((await reportRow(r1)).amount).toBe(900_000);
     });
 
-    it('владелец выключил ИИ или закрыл раздел после предложения — не принимается', async () => {
+    it('владелец выключил ИИ, закрыл раздел или действие после предложения — не принимается', async () => {
       const { id, r1 } = await sums();
       const lines = (await get(id)).lines.map((l) => l.id);
       await settings({ aiEnabled: false });
@@ -528,12 +539,79 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       const off = await post(id, 'accept', { lines });
       expect(off.status).toBe(403);
       expect(await code(off)).toBe('ai_proposal_stop');
-      await settings({ aiEnabled: true, aiAccess: { all: { rep: { r: true, w: false } } } });
+      await settings({ aiEnabled: true, aiAccess: { all: { rep: { r: false } } } });
+      expect((await post(id, 'accept', { lines })).status).toBe(403);
+      await settings({ aiAccess: {}, aiActs: { ...ACTS(), rep_sum: [] } });
+      expect((await get(id)).stop).toContain('Действие не включено: «Изменить сумму к уплате»');
       expect((await post(id, 'accept', { lines })).status).toBe(403);
       expect((await reportRow(r1)).amount).toBe(900_000);
-      expect((await ask('propose_report_sums', { rows: [{ inn: INN_A, amount: 1 }] })).failed).toBe(
-        true,
+      const closed = await ask('propose_report_sums', { rows: [{ inn: INN_A, amount: 1 }] });
+      expect(closed.failed).toBe(true);
+      expect(closed.text).toContain('Его включает владелец организации');
+      expect(await log()).toMatchObject({ result: 'refused' });
+    });
+
+    it('предел в день: записано сколько можно, остальное ждёт следующего дня', async () => {
+      await settings({ aiDayLimit: 1 });
+      const { id, r1, r2 } = await sums();
+      const p = await get(id);
+      const done = await accept(
+        id,
+        p.lines.map((l) => l.id),
       );
+      expect(done.written).toBe(1);
+      expect(done.why).toBe(
+        'Предел изменений на сегодня исчерпан: строк в день на сотрудника — 1. Ждут завтра: 1',
+      );
+      expect(done.proposal).toMatchObject({
+        state: 'wait',
+        stop: null,
+        limit: { left: 0, max: 1 },
+      });
+      expect(done.proposal.lines.map((l) => l.state)).toEqual(['accepted', 'wait']);
+      const rest = p.lines[1]!.id;
+      expect((await accept(id, [rest])).written).toBe(0);
+      expect((await reportRow(r2)).amount).toBeNull();
+      // Новые сутки по Бишкеку — принимается остаток; уже записанное второй раз не пишется.
+      const was = (await reportRow(r1)).version;
+      clock.set('2026-10-18T18:01:00Z');
+      const next = await accept(
+        id,
+        p.lines.map((l) => l.id),
+      );
+      expect(next).toMatchObject({ written: 1, why: null, proposal: { state: 'done' } });
+      expect((await reportRow(r2)).amount).toBe(400_000);
+      expect((await reportRow(r1)).version).toBe(was);
+    });
+
+    it('предел не обойти двумя «Принять» сразу; отклонённый остаток записанное не трогает', async () => {
+      await settings({ aiDayLimit: 1 });
+      const { id, r1 } = await sums();
+      const second = await ask('propose_report_sums', { rows: [{ inn: INN_2, amount: 7 }] });
+      const [a, b] = [await get(id), await get(second.id)];
+      const both = await Promise.all([
+        accept(id, [a.lines[0]!.id]),
+        accept(b.id, [b.lines[0]!.id]),
+      ]);
+      expect(both.map((x) => x.written).sort()).toEqual([0, 1]);
+      await admin().delete(schema.aiProposalLines);
+      await admin().delete(schema.aiProposals);
+      await admin().update(schema.reports).set({ amount: null }).where(eq(schema.reports.id, r1));
+      const third = await ask('propose_report_sums', {
+        rows: [
+          { inn: INN_A, amount: 9 },
+          { inn: INN_2, amount: 8 },
+        ],
+      });
+      const c = await get(third.id);
+      await accept(
+        c.id,
+        c.lines.map((l) => l.id),
+      );
+      expect((await post(c.id, 'reject')).status).toBe(200);
+      const over = await get(c.id);
+      expect(over.state).toBe('done');
+      expect(over.lines.map((l) => l.state)).toEqual(['accepted', 'rejected']);
     });
 
     it('чужой контрагент, чужая организация и неясный отчёт — в «Не вошло», а не в предложении', async () => {
@@ -573,6 +651,20 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
     } finally {
       await ownFast(true);
     }
+  });
+
+  it('«Делать сразу» сверх предела: остаток ждёт «Принять», Claude называет причину', async () => {
+    await settings({ aiFast: true, aiDayLimit: 1 });
+    const { id, text, r1, r2 } = await sums();
+    expect(text).toContain('Ждут завтра: 1');
+    expect(await get(id)).toMatchObject({ state: 'wait', direct: false });
+    expect((await reportRow(r1)).amount).toBe(1_200_000);
+    expect((await reportRow(r2)).amount).toBeNull();
+    expect((await waiting()).map((x) => x.kind)).toEqual(['ai_prop']);
+    const none = await ask('propose_report_sums', { rows: [{ inn: INN_2, amount: 3 }] });
+    expect(none.failed).toBe(false);
+    expect(none.text).toContain('Предел изменений на сегодня исчерпан');
+    expect(await get(none.id)).toMatchObject({ state: 'wait', direct: false });
   });
 
   it('показатели: предложение и запись; занятый другим значением не затирается', async () => {
@@ -971,15 +1063,19 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
     });
   });
 
-  it('ИИ не умеет отмечать «Сдан», проводить оплату, менять тариф, права и удалять', async () => {
+  it('что ИИ меняет: у каждого инструмента своё действие, оплаты, тарифов, архива, прав и удаления нет', async () => {
     const { AI_TOOLS } = await import('./tools');
-    const write = AI_TOOLS.filter((x) => x.write && x.who === 'staff').map((x) => x.name);
-    expect(write).toEqual([
-      'propose_report_sums',
-      'propose_indicators',
-      'propose_tasks',
-      'propose_task_comments',
-      'propose_client_message',
-    ]);
+    const staff = AI_TOOLS.filter((x) => x.who === 'staff');
+    // Без действия инструмент сотрудника ничего не меняет: включить его владельцу негде.
+    expect(staff.filter((x) => x.write)).toEqual([]);
+    expect(Object.fromEntries(staff.flatMap((x) => (x.act ? [[x.name, x.act]] : [])))).toEqual({
+      propose_report_sums: 'rep_sum',
+      propose_indicators: 'kpi',
+      propose_tasks: 'tasks',
+      propose_task_comments: 'comments',
+      propose_client_message: 'message',
+    });
+    const named = staff.filter((x) => x.name.startsWith('propose_') && !x.act);
+    expect(named).toEqual([]);
   });
 });

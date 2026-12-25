@@ -33,6 +33,7 @@ export const AI_LOG_TEXTS = {
   'ai.log.res.accepted': { ru: 'Принято', section: S },
   'ai.log.res.rejected': { ru: 'Отклонено', section: S },
   'ai.log.res.direct': { ru: 'Сделано сразу', section: S },
+  'ai.log.res.undone': { ru: 'Отменено', section: S },
   'ai.log.res.sent': { ru: 'Отправлено', section: S },
   'ai.log.res.connected': { ru: 'Подключён', section: S },
   'ai.log.res.disconnected': { ru: 'Отключён', section: S },

@@ -1,5 +1,5 @@
 import type { AiCaller, AiLogAnswer, AiLogOpen } from '@buhuchet/db';
-import type { AiLogResult, AiSection, AiSectionStop, AiStop } from '@buhuchet/domain';
+import type { AiAction, AiActionStop, AiLogResult, AiSection, AiStop } from '@buhuchet/domain';
 import type { z } from 'zod';
 import type { ApiDeps } from '../../deps';
 
@@ -27,6 +27,9 @@ export interface AiToolAnswer {
   links?: readonly { label: string; url: string }[];
   /** «Открыть запись» в журнале. */
   open?: AiLogOpen;
+  /** Предложение, записанное сразу: из журнала его отменяют (П16). */
+  proposalId?: string;
+  lineIds?: readonly string[];
   /** Итог в журнале, если это не просто ответ. */
   result?: AiLogResult;
 }
@@ -51,7 +54,9 @@ export interface AiTool<S extends z.ZodObject = z.ZodObject> {
   who: 'staff' | 'admin';
   /** Раздел доступов; `dict` и `help` открыты всем, у администратора — код раздела Админки. */
   section: AiSection | 'dict' | 'help' | (string & {});
-  /** Меняет или предлагает изменение: нужен ещё переключатель «Предлагать изменения». */
+  /** Что меняет у сотрудника: действие должен открыть его роли владелец (П13). */
+  act?: AiAction;
+  /** Меняет или предлагает изменение у администратора: нужен переключатель «Предлагать изменения». */
   write?: boolean;
   /** Ключ словаря: «Что запросил» в журнале и название инструмента в Claude. */
   title: string;
@@ -73,13 +78,26 @@ export const AI_STOP_KEYS: Readonly<Record<AiStop, string>> = {
   no_right: 'ai.stop.right',
 };
 
+/** «Право 1» или «Право 2». */
+export const rightsText = (ids: readonly string[], name: (id: string) => string, t: Tr): string =>
+  ids.map((p) => `«${name(p)}»`).join(` ${t('ai.stop.or')} `);
+
 /** Почему раздел закрыт — словами; `permName` — название права из каталога. */
 export function sectionStopText(
-  stop: AiSectionStop,
+  stop: AiActionStop,
   section: string,
   t: Tr,
   permName: (id: string) => string,
+  act?: AiAction,
 ): string {
+  if (stop.why === 'act_closed') {
+    return t('ai.stop.act_closed', { действие: t(`ai.act.${act}`) });
+  }
+  if (stop.why === 'act_right') {
+    return t('ai.stop.act_right', {
+      права: rightsText(stop.permissions, permName, t),
+    });
+  }
   const name = t(`ai.sec.${section}`);
   return stop.why === 'no_right'
     ? t('ai.stop.sec_right', { право: permName(stop.permission), раздел: name })

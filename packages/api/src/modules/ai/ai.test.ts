@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { cleanupAi, schema, withOrgContext, type Tx } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { AI_SECTIONS, type HistoryChange } from '@buhuchet/domain';
+import { AI_ACTIONS, AI_SECTIONS, type HistoryChange } from '@buhuchet/domain';
 import {
   AiConnections,
+  AiActRoles,
   AiConsent,
   AiConsentAnswer,
   AiMine,
@@ -367,6 +368,7 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
       host: 'claude.ai',
       local: false,
       stop: null,
+      acts: [],
     });
     const code = await window({
       client_id: 'https://claude.ai/oauth/claude-code-client-metadata',
@@ -475,12 +477,12 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
       expect(text).toContain(part);
       expect(await lastLog()).toMatchObject({ result: 'refused', tool: 'my_deadlines' });
     };
-    expect((await policy({ aiAccess: { all: { rep: { r: false, w: false } } } })).status).toBe(200);
+    expect((await policy({ aiAccess: { all: { rep: { r: false } } } })).status).toBe(200);
     await refused('Раздел закрыт владельцем организации: «Отчёты»');
     const role = f.templateRole(f.a, 'acc');
-    expect(
-      (await policy({ aiAccess: { all: { rep: { r: false, w: false } }, [role]: {} } })).status,
-    ).toBe(200);
+    expect((await policy({ aiAccess: { all: { rep: { r: false } }, [role]: {} } })).status).toBe(
+      200,
+    );
     expect((await call(access_token)).failed).toBe(false);
     expect((await policy({ aiEnabled: false })).status).toBe(200);
     await refused('Подключение ИИ выключено владельцем организации');
@@ -509,7 +511,8 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     await connect(acc);
     const role = f.templateRole(f.a, 'acc');
     await policy({
-      aiAccess: { [role]: { cps: { r: false, w: false }, rep: { r: true, w: false } } },
+      aiAccess: { [role]: { cps: { r: false } } },
+      aiActs: { rep_sum: [role], cp_new: [role], rep_due: [role] },
     });
     const seen = await mine();
     expect(seen).toMatchObject({ url: MCP, stop: null, fast: false, fastAllowed: false });
@@ -517,19 +520,96 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     expect(seen.sections.map((s) => s.id)).toEqual([...AI_SECTIONS]);
     expect(section('cps').read).toBe('Раздел закрыт владельцем организации: «Контрагенты»');
     expect(section('rep').read).toBeNull();
-    expect(section('rep').write).not.toBeNull();
-    expect(section('cps').canWrite).toBe(false);
+    // «Что может менять»: открыто роли и есть право; закрытый раздел закрывает и свои действия (П13).
+    const act = (id: string) => seen.acts.find((a) => a.id === id)!.why;
+    expect(seen.acts.map((a) => a.id)).toEqual([...AI_ACTIONS]);
+    expect(act('rep_sum')).toBeNull();
+    expect(act('cp_new')).toBe('Раздел закрыт владельцем организации: «Контрагенты»');
+    expect(act('rep_due')).toContain('Нет права');
+    expect(act('rep_done')).toBe(
+      'Действие не включено: «Отметить «Сдан»». Его включает владелец организации',
+    );
+    expect(seen.acts.find((a) => a.id === 'rep_done')).toMatchObject({ closed: true });
+    expect(seen.today).toEqual({ written: 0, max: 200 });
+    // Окно «Кому открыть действие»: у каких ролей нет обычного права; только владельцу.
+    expect((await apiRequest(f.app, 'GET', '/api/ai/act-roles', acc)).status).toBe(403);
+    const ownerCookie = await signIn(f.app, 'owner-a', TEST_PASSWORD);
+    const roles = AiActRoles.parse(
+      await (await apiRequest(f.app, 'GET', '/api/ai/act-roles', ownerCookie)).json(),
+    ).items;
+    expect(roles[0]!.noRight).toEqual({});
+    const mineRole = roles.find((r) => r.id === role)!;
+    expect(mineRole.noRight.rep_due).toMatch(/^Нет права «.+»: ИИ у этой роли откажет$/);
+    expect(mineRole.noRight).not.toHaveProperty('rep_sum');
+    expect(mineRole.noRight).not.toHaveProperty('comments');
     expect(seen.connections).toHaveLength(1);
     // Чужих подключений нет даже у владельца: это его собственное окно.
     const owner = await mine(await signIn(f.app, 'owner-a', TEST_PASSWORD));
     expect(owner.connections).toEqual([]);
     // Своя настройка роли владельцу не мешает.
     expect(owner.sections.find((s) => s.id === 'cps')!.read).toBeNull();
+    // А действия закрыты и владельцу, пока он не открыл их своей роли.
+    // «Показатели» и «Сообщения» у этой организации выключены в учётной политике целиком.
+    expect(owner.acts.filter((a) => !a.closed).map((a) => a.id)).toEqual(['kpi', 'message']);
     const id = seen.connections[0]!.id;
     await apiRequest(f.app, 'POST', `/api/ai/connections/${id}/close`, acc);
     expect((await mine()).connections).toMatchObject([{ id, closedReason: 'self' }]);
     await policy({ aiEnabled: false });
     expect((await mine()).stop).toBe('Подключение ИИ выключено владельцем организации');
+  });
+
+  it('«Что ИИ может менять»: меняет только владелец; история именами ролей; колокольчик — у кого подключён ИИ', async () => {
+    const role = f.templateRole(f.a, 'acc');
+    const gone = '00000000-0000-4000-8000-000000000001';
+    const senior = await signIn(f.app, 'senior-a', TEST_PASSWORD);
+    const version = async (cookie: string) =>
+      OrgPolicy.parse(await (await apiRequest(f.app, 'GET', '/api/org/policy', cookie)).json())
+        .version;
+    for (const cookie of [acc, senior]) {
+      const res = await apiRequest(f.app, 'PATCH', '/api/org/policy', cookie, {
+        version: await version(cookie),
+        aiActs: { rep_sum: [role] },
+      });
+      expect(res.status).toBe(403);
+    }
+    await connect(acc);
+    await policy({ aiActs: {} });
+    await f.t.admin.db.delete(schema.bellNotifications);
+    // Роль, которой нет, не хранится; неизвестного действия и нулевого предела не бывает.
+    const saved = await policy({ aiActs: { rep_sum: [role, gone], kpi: [gone] }, aiDayLimit: 50 });
+    expect(OrgPolicy.parse(await saved.json())).toMatchObject({
+      aiActs: { rep_sum: [role] },
+      aiDayLimit: 50,
+    });
+    expect((await policy({ aiActs: { cp_delete: [role] } })).status).toBe(400);
+    expect((await policy({ aiDayLimit: 0 })).status).toBe(400);
+    const [hist] = await f.t.admin.db
+      .select({ changes: schema.auditLog.changes })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.entity, 'org_settings'))
+      .orderBy(desc(schema.auditLog.at))
+      .limit(1);
+    const [{ name }] = (await f.t.admin.db
+      .select({ name: schema.roles.name })
+      .from(schema.roles)
+      .where(eq(schema.roles.id, role))) as [{ name: string }];
+    expect(hist!.changes).toEqual(
+      expect.arrayContaining([
+        { field: 'aiActLines', to: [{ act: 'rep_sum', from: [], to: [name] }] },
+        { field: 'aiDayLimit', from: 200, to: 50 },
+      ]),
+    );
+    const bells = await f.t.admin.db.select().from(schema.bellNotifications);
+    expect(bells).toMatchObject([
+      {
+        userId: f.people['acc-a']!.userId,
+        event: 'ai_act',
+        text: 'Ваш ИИ теперь может: изменить сумму к уплате',
+      },
+    ]);
+    // Закрыли — сообщения нет.
+    await policy({ aiActs: {}, aiDayLimit: 200 });
+    expect(await f.t.admin.db.select().from(schema.bellNotifications)).toHaveLength(1);
   });
 
   it('«Делать сразу» сотрудник включает себе только с разрешения владельца; запрет снимает режим у всех', async () => {
@@ -606,9 +686,9 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
 
   it('история политики: какая роль, какой раздел и что с ним сделали', async () => {
     const role = f.templateRole(f.a, 'acc');
-    await policy({ aiAccess: { all: { rep: { r: false, w: false } } } });
-    await policy({ aiAccess: { all: { rep: { r: false, w: false } }, [role]: {} } });
-    await policy({ aiAccess: { all: { rep: { r: false, w: false } } } });
+    await policy({ aiAccess: { all: { rep: { r: false } } } });
+    await policy({ aiAccess: { all: { rep: { r: false } }, [role]: {} } });
+    await policy({ aiAccess: { all: { rep: { r: false } } } });
     const written = await f.t.admin.db
       .select({ changes: schema.auditLog.changes })
       .from(schema.auditLog)
@@ -620,14 +700,8 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     );
     expect(lines).toEqual([
       [{ role: 'Бухгалтер', reset: true }],
-      [
-        { role: 'Бухгалтер', section: 'rep', what: 'r', on: true },
-        { role: 'Бухгалтер', section: 'rep', what: 'w', on: true },
-      ],
-      [
-        { role: null, section: 'rep', what: 'r', on: false },
-        { role: null, section: 'rep', what: 'w', on: false },
-      ],
+      [{ role: 'Бухгалтер', section: 'rep', what: 'r', on: true }],
+      [{ role: null, section: 'rep', what: 'r', on: false }],
     ]);
   });
 
@@ -635,9 +709,9 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     const chief = await signIn(f.app, 'chief-a', TEST_PASSWORD);
     expect((await policy({ aiEnabled: false }, chief)).status).toBe(403);
     const foreign = f.templateRole(f.b, 'acc');
-    const res = await policy({ aiAccess: { [foreign]: {}, all: { fin: { r: false, w: false } } } });
+    const res = await policy({ aiAccess: { [foreign]: {}, all: { fin: { r: false } } } });
     expect(OrgPolicy.parse(await res.json()).aiAccess).toEqual({
-      all: { fin: { r: false, w: false } },
+      all: { fin: { r: false } },
     });
   });
 

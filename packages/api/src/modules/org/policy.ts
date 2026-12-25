@@ -1,5 +1,6 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
+  aiUsersOfRoles,
   confirmSubmittedWhileOff,
   confirmWaitingReports,
   countInWorkReports,
@@ -7,6 +8,7 @@ import {
   getOrgPolicy,
   getRole,
   liveAiAccess,
+  liveAiActs,
   lockOrgSettings,
   orgIsDemo,
   orgPolicyHistory,
@@ -19,9 +21,11 @@ import {
   updateWithHistory,
   withOrgContext,
   type OrgPolicyRecord,
+  type Tx,
 } from '@buhuchet/db';
 import {
   aiAccessChanges,
+  aiActsChanges,
   CONFIRM_WAIT_DAYS_MESSAGE,
   cpNoticeDays,
   featureChangeProblem,
@@ -35,6 +39,8 @@ import {
   sameHistoryValue,
   toHistoryValue,
   weekDayOf,
+  formatText,
+  type AiActsChange,
   type Feature,
 } from '@buhuchet/domain';
 import {
@@ -49,6 +55,7 @@ import type { AppEnv } from '../../env';
 import { apiError, apiFail, versionedSaveResponses } from '../../errors';
 import { orgContextOf, requireEmployee, requirePermission } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
+import { putBell } from '../telegram/bell';
 import { error } from './profile';
 
 const { orgSettings } = schema;
@@ -76,6 +83,8 @@ function orgPolicyBody(p: OrgPolicyRecord): OrgPolicy {
     aiEnabled: p.aiEnabled,
     aiAccess: p.aiAccess,
     aiFast: p.aiFast,
+    aiActs: p.aiActs,
+    aiDayLimit: p.aiDayLimit,
     digestTime: p.digestTime,
     weekDay: p.weekDay,
     cpPayDays: p.cpPayDays,
@@ -286,6 +295,7 @@ export function updateOrgPolicyHandler(
       }
       // «Что доступно ИИ» (доработки 25.12.2026, П1): настройка роли, которой уже нет, не хранится.
       const aiAccess = body.aiAccess && (await liveAiAccess(tx, body.aiAccess));
+      const aiActs = body.aiActs && (await liveAiActs(tx, body.aiActs));
       if (body.defaultRoleId !== undefined && body.defaultRoleId !== current.defaultRoleId) {
         const role = await getRole(tx, body.defaultRoleId);
         if (!role) apiFail(400, 'role_not_found', 'Роль не найдена');
@@ -330,16 +340,25 @@ export function updateOrgPolicyHandler(
         .filter((field) => cp[field] !== undefined)
         .map((field) => ({ field, from: current[field], to: cp[field] }));
       // «Доступы для ИИ, роль «Бухгалтер»: «Отчёты» — читать: нет»: имя роли — на день правки.
-      const roleNames = aiAccess
-        ? new Map(
-            (
-              await tx.select({ id: schema.roles.id, name: schema.roles.name }).from(schema.roles)
-            ).map((r) => [r.id, r.name]),
-          )
-        : new Map<string, string>();
+      const roleNames =
+        aiAccess || aiActs
+          ? new Map(
+              (
+                await tx.select({ id: schema.roles.id, name: schema.roles.name }).from(schema.roles)
+              ).map((r) => [r.id, r.name]),
+            )
+          : new Map<string, string>();
       const aiLines = (aiAccess ? aiAccessChanges(current.aiAccess, aiAccess) : []).map(
         ({ key, ...line }) => ({ ...line, role: roleNames.get(key) ?? null }),
       );
+      // «Что ИИ может менять» (П13): действие, роли было и стало — именами на день правки.
+      const actChanges = aiActs ? aiActsChanges(current.aiActs, aiActs) : [];
+      const names = (ids: readonly string[]) => ids.map((id) => roleNames.get(id) ?? id);
+      const actLines = actChanges.map((x) => ({
+        act: x.act,
+        from: names(x.from),
+        to: names(x.to),
+      }));
       await updateWithHistory(tx, {
         table: orgSettings,
         entity: 'org_settings',
@@ -373,6 +392,8 @@ export function updateOrgPolicyHandler(
           aiEnabled: body.aiEnabled,
           aiAccess: changed(aiAccess, current.aiAccess),
           aiFast: body.aiFast,
+          aiActs: changed(aiActs, current.aiActs),
+          aiDayLimit: body.aiDayLimit,
           digestTime: changed(body.digestTime, current.digestTime),
           defaultRoleId: body.defaultRoleId,
         },
@@ -384,10 +405,13 @@ export function updateOrgPolicyHandler(
             : []),
           ...cpChanges,
           ...(aiLines.length ? [{ field: 'aiAccessLines', to: aiLines }] : []),
+          ...(actLines.length ? [{ field: 'aiActLines', to: actLines }] : []),
         ],
       });
       // Владелец запретил «Делать сразу» — у всех снова «Просить подтверждение» (прототип `aiOrgMount`).
       if (current.aiFast && body.aiFast === false) await resetAiFast(tx);
+      if (actChanges.length)
+        await tellNewActs(deps, tx, actChanges, current.version + 1, c.get('session')!.userId);
       if (weekDay !== undefined) await setStaffWeekDay(tx, ctx.orgId, weekDay);
       if (cp.cpPayDays !== undefined || cp.cpPayAt !== undefined) {
         await setCpNotice(tx, ctx.orgId, 'cp_pay', {
@@ -417,6 +441,45 @@ export function updateOrgPolicyHandler(
     });
     return c.json(orgPolicyBody(policy), 200);
   };
+}
+
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** «ИИ теперь может: …» — сотрудникам роли, которой открыли действие, если ИИ у них подключён (П13). */
+async function tellNewActs(
+  deps: ApiDeps,
+  tx: Tx,
+  changes: readonly AiActsChange[],
+  version: number,
+  byUserId: string,
+): Promise<void> {
+  const opened = changes.map((x) => ({
+    act: x.act,
+    roles: x.to.filter((id) => !x.from.includes(id)),
+  }));
+  // Самому себе не пишем: кто открыл, тот и знает.
+  const users = (await aiUsersOfRoles(tx, [...new Set(opened.flatMap((x) => x.roles))])).filter(
+    (u) => u.userId !== byUserId,
+  );
+  if (!users.length) return;
+  const text = await serverTexts(deps);
+  await putBell(
+    tx,
+    users.map(({ userId, roleId }) => ({
+      userId,
+      kind: 'other' as const,
+      event: 'ai_act',
+      target: { kind: 'ai_act' as const, id: userId },
+      text: formatText(text('ai.act.bell'), {
+        что: opened
+          .filter((x) => x.roles.includes(roleId))
+          .map((x) => lowerFirst(text(`ai.act.${x.act}`)))
+          .join(', '),
+      }),
+      eventKey: `ai_act:${version}:${userId}`,
+    })),
+    deps.clock.now(),
+  );
 }
 
 export const orgPolicyHistoryRoute = createRoute({

@@ -385,7 +385,7 @@ describe.skipIf(!databaseAvailable())('ИИ читает: отчёты, конт
   });
 
   it('раздел закрыт владельцем — отказ с названием раздела и строка журнала; справочники открыты всегда', async () => {
-    const closed = { r: false, w: false };
+    const closed = { r: false };
     await access({
       all: {
         cps: closed,

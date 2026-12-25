@@ -12,7 +12,7 @@ export const proposeMessageTool = defineAiTool({
   name: 'propose_client_message',
   who: 'staff',
   section: 'msg',
-  write: true,
+  act: 'message',
   title: 'ai.tool.propose_client_message',
   description:
     'Подготовить сообщение клиенту или нескольким клиентам, каждому — свой текст. Клиенту ничего не уходит: сотрудник сначала принимает текст, потом отдельно отправляет его в Telegram. Пиши вежливо, по делу, без разметки; суммы и сроки бери только из ответов платформы.',

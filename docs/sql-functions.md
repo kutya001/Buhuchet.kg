@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 271; с повышенными правами (SECURITY DEFINER): 245, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 117 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 166 (их проверяют тесты методов API, которые функцию используют).
+Функций: 274; с повышенными правами (SECURITY DEFINER): 248, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 118 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 169 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -91,7 +91,7 @@
 | `app.subscription_new_org` | admin: подписки | 0167_subscription_access | definer | да | `packages/db/src/subscriptions/subscription-new-org.test.ts` |
 | `app.subscription_payments_guard` | admin: подписки | 0165_package_2011 | invoker | — | `packages/db/src/subscriptions/subscriptions.test.ts` |
 | `app.subscriptions_launch` | admin: подписки | 0165_package_2011 | definer | нет | `packages/db/src/auth/request-access.test.ts`, `packages/db/src/subscriptions/subscription-new-org.test.ts`, `packages/db/src/subscriptions/subscriptions-launch-release.test.ts` |
-| `app.ai_access` | ai | 0213_ai_connect | definer | нет | `packages/db/src/package-0612.test.ts` |
+| `app.ai_access` | ai | 0214_ai_actions | definer | нет | `packages/db/src/package-0612.test.ts` |
 | `app.ai_cleanup` | ai | 0213_ai_connect | definer | нет | нет |
 | `app.ai_client_get` | ai | 0213_ai_connect | definer | нет | нет |
 | `app.ai_client_save` | ai | 0213_ai_connect | definer | нет | нет |
@@ -101,6 +101,9 @@
 | `app.ai_connection_close` | ai | 0213_ai_connect | definer | да | нет |
 | `app.ai_employee_changed` | ai | 0213_ai_connect | definer | да | нет |
 | `app.ai_token_refresh` | ai | 0213_ai_connect | definer | нет | нет |
+| `app.ai_undo_allowed` | ai | 0214_ai_actions | definer | да | нет |
+| `app.ai_undo_mark` | ai | 0214_ai_actions | definer | да | нет |
+| `app.ai_undo_view` | ai | 0214_ai_actions | definer | нет | нет |
 | `app.ai_user_changed` | ai | 0213_ai_connect | definer | да | нет |
 | `app.auth_account_unlock` | auth | 0135_telegram_not_me_functions | definer | да | `packages/db/src/auth/auth.test.ts` |
 | `app.auth_change_own_password` | auth | 0013_login_attempts_functions | definer | да | нет |

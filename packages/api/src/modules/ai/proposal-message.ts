@@ -97,10 +97,10 @@ const waits = (l: Pick<AiProposalLineRow, 'state'>) => l.state === 'wait' || l.s
 export const messageKind: AiProposalKind = {
   code: 'message',
   who: 'staff',
+  act: 'message',
   section: 'msg',
   bell: 'other',
   head: ['ai.col.cp', 'ai.prop.col.text'],
-  always: true,
   steps: true,
   async check(ctx, lines) {
     const out: { why: string | null }[] = [];

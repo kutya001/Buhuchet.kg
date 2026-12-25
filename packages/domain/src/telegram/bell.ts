@@ -77,6 +77,8 @@ export const BELL_TARGETS = [
   'site_appeal',
   // Предложение от ИИ (доработки 25.12.2026, П6, П11): окно поверх любого экрана (номер — предложение).
   'ai_prop',
+  // Роли открыли действие ИИ (П13; прототип v222 `ai_act`): «Мой ИИ» → «Доступы» (номер — сотрудник).
+  'ai_act',
 ] as const;
 export type BellTarget = (typeof BELL_TARGETS)[number];
 export const BELL_REPORT_TABS = ['week', 'overdue', 'wait'] as const;

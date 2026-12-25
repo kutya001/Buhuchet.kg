@@ -7,15 +7,20 @@ import {
   type AiCaller,
   type AiLogAnswer,
   type AiLogEntry,
+  type Db,
   type RateLimit,
+  type Tx,
 } from '@buhuchet/db';
 import {
   AI_RATE_PER_MINUTE,
+  aiActionStop,
   aiSectionStop,
   aiStop,
   bishkekDate,
   formatText,
   isAiSection,
+  type Feature,
+  type PermissionId,
 } from '@buhuchet/domain';
 import { queryTimedOut } from '@buhuchet/db';
 import { z } from 'zod';
@@ -62,12 +67,13 @@ export async function logAi(
     : withUserContext(deps.db, who.userId, (tx) => writeAiLog(tx, entry)));
 }
 
-/** Почему запрос не выполнится — словами; null — можно. */
+/** Почему запрос не выполнится — словами; null — можно. `db` — транзакция, если зовут внутри неё. */
 export async function refusalOf(
   deps: ApiDeps,
   caller: AiCaller,
-  tool: Pick<AiTool, 'who' | 'section' | 'write'>,
+  tool: Pick<AiTool, 'who' | 'section' | 'write' | 'act'>,
   t: Tr,
+  db: Db | Tx = deps.db,
 ): Promise<string | null> {
   if (caller.isPlatformAdmin !== (tool.who === 'admin')) return t('ai.stop.any');
   if (!caller.platformOn) return t(AI_STOP_KEYS.platform_off);
@@ -87,19 +93,36 @@ export async function refusalOf(
   });
   if (stop) return t(AI_STOP_KEYS[stop]);
   if (!isAiSection(tool.section)) return null;
-  const closed = aiSectionStop(
-    {
-      subject: caller.access.subject,
-      roleId: caller.access.roleId,
-      access: caller.orgAccess,
-      featureOn: (f) => caller.features[f],
-    },
-    tool.section,
-    tool.write,
-  );
+  const state = {
+    subject: caller.access.subject,
+    roleId: caller.access.roleId,
+    access: caller.orgAccess,
+    acts: caller.orgActs,
+    featureOn: (f: Feature) => caller.features[f],
+  };
+  // Инструмент сотрудника, который меняет, без действия не работает: включить его владельцу негде.
+  if (tool.write && !tool.act) return t('ai.stop.any');
+  const closed = tool.act ? aiActionStop(state, tool.act) : aiSectionStop(state, tool.section);
   if (!closed) return null;
-  const name = closed.why === 'no_right' ? await aiPermissionName(deps.db, closed.permission) : '';
-  return sectionStopText(closed, tool.section, t, () => name);
+  const names = await permissionNames(
+    db,
+    closed.why === 'no_right'
+      ? [closed.permission]
+      : closed.why === 'act_right'
+        ? closed.permissions
+        : [],
+  );
+  return sectionStopText(closed, tool.section, t, names, tool.act);
+}
+
+/** Названия прав из каталога — для причин отказа. По одному: зовут и внутри открытой транзакции. */
+export async function permissionNames(
+  db: Db | Tx,
+  ids: Iterable<PermissionId>,
+): Promise<(id: string) => string> {
+  const names = new Map<string, string>();
+  for (const id of ids) names.set(id, await aiPermissionName(db, id));
+  return (id) => names.get(id) ?? id;
 }
 
 /** Знаки, ломающие таблицу ответа. */
@@ -156,7 +179,7 @@ export async function runAiTool(
     result: AiLogEntry['result'],
     text: string,
     answer: AiLogAnswer,
-    more: Pick<AiLogEntry, 'rows' | 'open'> = {},
+    more: Pick<AiLogEntry, 'rows' | 'open' | 'proposalId' | 'lineIds'> = {},
   ) => {
     await logAi(deps, caller, {
       ...base,
@@ -205,5 +228,7 @@ export async function runAiTool(
   return finish(out.result ?? 'answer', answerText(out, t), out.answer, {
     rows: out.rows ?? null,
     open: out.open ?? null,
+    proposalId: out.proposalId ?? null,
+    lineIds: out.lineIds,
   });
 }

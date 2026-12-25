@@ -1,6 +1,7 @@
 import {
   AI_ACCESS_ALL,
   AI_ACCESS_MINUTES,
+  AI_ACTIONS,
   AI_CODE_MINUTES,
   AI_CONNECTIONS_MAX,
   AI_IDLE_DAYS,
@@ -8,15 +9,24 @@ import {
   AI_LOG_KEEP_DAYS,
   AI_REFRESH_GRACE_SECONDS,
   type AiAccess,
+  type AiActs,
   type AiCloseReason,
   type Feature,
   type PermissionId,
 } from '@buhuchet/domain';
-import { and, asc, count, desc, eq, isNull, not, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, not, sql } from 'drizzle-orm';
 import { employeeAccessOf, type EmployeeAccess, type EmployeeAccessRow } from '../auth/auth';
 import type { Db, Tx } from '../client';
 import { featureSet } from '../org/org';
-import { aiConnections, aiPlatform, employees, permissions, roles, users } from '../schema';
+import {
+  aiConnections,
+  aiPlatform,
+  employees,
+  permissions,
+  rolePermissions,
+  roles,
+  users,
+} from '../schema';
 
 /*
  * Подключение ИИ (доработки 25.12.2026; миграция 0213): вход по OAuth, токены и подключения. Ключи сюда
@@ -118,6 +128,10 @@ export interface AiCaller {
   subClosed: boolean;
   orgOn: boolean;
   orgAccess: AiAccess;
+  /** «Что ИИ может менять»: действие → роли (П13). */
+  orgActs: AiActs;
+  /** Предел записанных строк на сотрудника в сутки (П16). */
+  dayLimit: number;
   /** «Делать сразу»: разрешил владелец и включил сотрудник (у администратора — настройка платформы). */
   fast: boolean;
   features: Record<Feature, boolean>;
@@ -142,6 +156,8 @@ interface AiAccessRow extends EmployeeAccessRow, Record<string, unknown> {
   platform_on: boolean;
   platform_access: Record<string, { r: boolean; w: boolean }>;
   platform_fast: boolean;
+  ai_acts: AiActs;
+  ai_day_limit: number;
 }
 
 /** По хешу токена доступа, выданного для адреса `resource`; не действует — null. */
@@ -166,6 +182,8 @@ export async function aiCallerByToken(
     subClosed: row.sub_closed,
     orgOn: row.ai_enabled,
     orgAccess: row.ai_access,
+    orgActs: row.ai_acts,
+    dayLimit: row.ai_day_limit,
     fast: row.org_id ? row.ai_fast : row.platform_fast,
     features: featureSet(row.features),
     platformOn: row.platform_on,
@@ -254,7 +272,7 @@ export async function cleanupAi(db: Db): Promise<number> {
 }
 
 /** Название права из каталога: ИИ скажет сотруднику, какого права не хватает. */
-export async function aiPermissionName(db: Db, id: PermissionId): Promise<string> {
+export async function aiPermissionName(db: Db | Tx, id: PermissionId): Promise<string> {
   const [row] = await db
     .select({ name: permissions.name })
     .from(permissions)
@@ -268,6 +286,50 @@ export async function liveAiAccess(tx: Tx, access: AiAccess): Promise<AiAccess> 
   return Object.fromEntries(
     Object.entries(access).filter(([key]) => key === AI_ACCESS_ALL || live.has(key)),
   );
+}
+
+/** «Что ИИ может менять» без ролей, которых в организации нет; действие без ролей — «Никому». */
+export async function liveAiActs(tx: Tx, acts: AiActs): Promise<AiActs> {
+  const live = new Set((await tx.select({ id: roles.id }).from(roles)).map((r) => r.id));
+  return Object.fromEntries(
+    AI_ACTIONS.flatMap((act) => {
+      const to = [...new Set(acts[act])].filter((id) => live.has(id)).sort();
+      return to.length ? [[act, to]] : [];
+    }),
+  );
+}
+
+/** Кому сказать, что ИИ открыли новое: работающие сотрудники этих ролей, у которых есть подключение. */
+export async function aiUsersOfRoles(
+  tx: Tx,
+  roleIds: readonly string[],
+): Promise<{ userId: string; roleId: string }[]> {
+  if (!roleIds.length) return [];
+  return tx
+    .selectDistinct({ userId: employees.userId, roleId: employees.roleId })
+    .from(employees)
+    .innerJoin(
+      aiConnections,
+      and(eq(aiConnections.userId, employees.userId), isNull(aiConnections.closedAt)),
+    )
+    .where(and(employees.active, inArray(employees.roleId, [...roleIds])));
+}
+
+/** Роли организации с их правами — окно «Кому открыть действие» (П13); первой — роль владельца. */
+export async function aiActRoles(
+  tx: Tx,
+): Promise<{ id: string; name: string; isOwner: boolean; permissions: PermissionId[] }[]> {
+  const list = await tx
+    .select({ id: roles.id, name: roles.name, isOwner: roles.isOwner })
+    .from(roles)
+    .orderBy(desc(roles.isOwner), asc(roles.createdAt), asc(roles.id));
+  const perms = await tx
+    .select({ roleId: rolePermissions.roleId, id: rolePermissions.permissionId })
+    .from(rolePermissions);
+  return list.map((r) => ({
+    ...r,
+    permissions: perms.filter((p) => p.roleId === r.id).map((p) => p.id as PermissionId),
+  }));
 }
 
 /** Мой режим изменений: включено ли «Делать сразу» у меня и какая у меня версия записи. */

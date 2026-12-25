@@ -20,13 +20,15 @@ import { api, callApi } from '../api-client';
 import { useCopyText } from '../kb/video/video-copy';
 import { useErrorText, useT } from '../l10n/provider';
 import { AiAddress, AiConnectionList } from './ai-org-box';
+import { AiActTag } from './ai-acts';
 import { aiMineQuery } from './ai-data';
 import { AiLogGrid } from './ai-log-grid';
 import { AI_KIND_ICON, AI_KIND_TEXT } from './ai-look';
 import { AI_CELL, AI_ROW, AiTable } from './ai-table';
 import { openAiProposal } from './proposal-store';
 
-type Tab = 'conn' | 'acc' | 'log';
+export type AiMineTab = 'conn' | 'acc' | 'log';
+type Tab = AiMineTab;
 
 /**
  * «Мой профиль» → «Мой ИИ» (доработки 25.12.2026, П3; прототип v221 `aiMyDlg`): подключения и что ждёт моего
@@ -36,13 +38,16 @@ export function AiMineDialog({
   open,
   onClose,
   sub,
+  start = 'conn',
 }: {
   open: boolean;
   onClose: () => void;
   sub: string;
+  /** С какой вкладки открыть: колокольчик «Ваш ИИ теперь может…» ведёт на «Доступы». */
+  start?: AiMineTab;
 }) {
   const t = useT();
-  const [tab, setTab] = useState<Tab>('conn');
+  const [tab, setTab] = useState<Tab>(start);
   const { data, isError } = useQuery({ ...aiMineQuery, enabled: open });
   const items = useMemo<CardTab[]>(
     () => [
@@ -75,6 +80,7 @@ export function AiMineDialog({
         <>
           <Mode mine={data} />
           <Access mine={data} />
+          <Acts mine={data} />
         </>
       ) : null}
       {tab === 'log' ? (
@@ -296,31 +302,59 @@ function Mode({ mine }: { mine: AiMine }) {
   );
 }
 
-/** «Что доступно моему ИИ»: «Да» или «Нет» с причиной — теми же словами, какими откажет сам ИИ. */
-function Access({ mine }: { mine: AiMine }) {
+function YesNo({ stop }: { stop: string | null }) {
   const t = useT();
-  const mark = (stop: string | null) => (
+  return (
     <Pill tone={stop ? 'bad' : 'ok'} icon={stop ? 'ban' : 'check'}>
       {t(stop ? 'ai.my.no' : 'ai.my.yes')}
     </Pill>
   );
+}
+
+/** «Что мой ИИ может менять» (П13): причина «Нет» — своими словами, пометка — у важных действий. */
+function Acts({ mine }: { mine: AiMine }) {
+  const t = useT();
+  return (
+    <div data-ai-my-acts="">
+      <Box title={t('ai.my.acts')}>
+        <AiTable label={t('ai.my.acts')} heads={[t('ai.my.act_col'), t('ai.my.can')]}>
+          {mine.acts.map((a) => {
+            const why = a.closed ? t('ai.my.act_closed') : a.why;
+            return (
+              <div role="row" key={a.id} data-ai-act={a.id} className={AI_ROW}>
+                <span role="cell" className="flex min-w-0 flex-col items-start gap-px">
+                  <b className="text-[13.5px]">{t(`ai.act.${a.id}`)}</b>
+                  <AiActTag act={a.id} />
+                  {why ? <Hint>{why}</Hint> : null}
+                </span>
+                <span role="cell" data-ai-can="act" className={AI_CELL}>
+                  <YesNo stop={why} />
+                </span>
+              </div>
+            );
+          })}
+        </AiTable>
+        <Hint>{t('ai.my.acts_hint', { n: mine.today.written, max: mine.today.max })}</Hint>
+      </Box>
+    </div>
+  );
+}
+
+/** «Что мой ИИ может читать»: «Да» или «Нет» с причиной — теми же словами, какими откажет сам ИИ. */
+function Access({ mine }: { mine: AiMine }) {
+  const t = useT();
   return (
     <div data-ai-my-acc="">
       <Box title={t('ai.my.acc')}>
-        <AiTable label={t('ai.my.acc')} heads={[t('ai.acc.sec'), t('ai.acc.r'), t('ai.acc.w')]}>
+        <AiTable label={t('ai.my.acc')} heads={[t('ai.acc.sec'), t('ai.acc.r')]}>
           {mine.sections.map((s) => (
             <div role="row" key={s.id} data-ai-section={s.id} className={AI_ROW}>
-              <span role="cell" className="flex min-w-0 flex-col gap-px max-md:col-span-2">
+              <span role="cell" className="flex min-w-0 flex-col gap-px">
                 <b className="text-[13.5px]">{t(`ai.sec.${s.id}`)}</b>
-                <Hint>{s.read ?? (s.canWrite ? s.write : null) ?? t(`ai.sec.${s.id}.x`)}</Hint>
+                <Hint>{s.read ?? t(`ai.sec.${s.id}.x`)}</Hint>
               </span>
               <span role="cell" data-ai-can="r" className={AI_CELL}>
-                {mark(s.read)}
-                <span className="text-[12.5px] text-muted md:hidden">{t('ai.acc.r')}</span>
-              </span>
-              <span role="cell" data-ai-can="w" className={AI_CELL}>
-                {s.canWrite ? mark(s.write) : <span className="text-faint">—</span>}
-                <span className="text-[12.5px] text-muted md:hidden">{t('ai.my.offer')}</span>
+                <YesNo stop={s.read} />
               </span>
             </div>
           ))}

@@ -29,6 +29,7 @@ export const AI_RESULT_PILL = {
   accepted: { tone: 'ok', icon: 'check' },
   rejected: { tone: 'plain', icon: 'x' },
   direct: { tone: 'ok', icon: 'spark' },
+  undone: { tone: 'caution', icon: 'history' },
   sent: { tone: 'info', icon: 'tg' },
   connected: { tone: 'info', icon: 'link' },
   disconnected: { tone: 'plain', icon: 'ban' },

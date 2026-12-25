@@ -48,6 +48,7 @@ const reportName = (r: AiSumReport, t: Tr) =>
 export const sumsKind: AiProposalKind = {
   code: 'sums',
   who: 'staff',
+  act: 'rep_sum',
   section: 'rep',
   bell: 'reports',
   head: ['ai.col.cp', 'ai.col.report', 'ai.prop.col.was', 'ai.prop.col.to'],
@@ -92,7 +93,10 @@ export const sumsKind: AiProposalKind = {
         { ...context, version: line.baseVersion!, texts: repeatTexts(context) },
       ),
     );
-    return { resultId: saved.id };
+    return {
+      resultId: saved.id,
+      undo: { from: { amount: line.before?.amount ?? null }, to: { amount: line.after.amount } },
+    };
   },
   open: (l) => ({ k: 'report', id: l.entityId! }),
 };
@@ -101,7 +105,7 @@ export const proposeSumsTool = defineAiTool({
   name: 'propose_report_sums',
   who: 'staff',
   section: 'rep',
-  write: true,
+  act: 'rep_sum',
   title: 'ai.tool.propose_report_sums',
   description:
     'Предложить суммы к уплате в несданные отчёты, например из файла со суммами. Контрагент — по ИНН. Если у контрагента несколько несданных отчётов, укажи отчёт и месяц: строки, которые подходят к нескольким отчётам, не войдут и вернутся с причиной. Сотрудник увидит «Было / Станет» и примет строки сам. «Сдан» и оплату этот инструмент не отмечает.',

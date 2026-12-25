@@ -10,11 +10,15 @@ import {
   type RateLimit,
 } from '@buhuchet/db';
 import {
+  AI_ACTIONS,
+  aiActionStop,
   aiStop,
   isClaudeRedirect,
   isLoopbackRedirect,
   PKCE_CHALLENGE,
   redirectHost,
+  type AiAction,
+  type Feature,
 } from '@buhuchet/domain';
 import {
   AiConnectParam,
@@ -98,14 +102,17 @@ async function requestOf(deps: ApiDeps, param: string, save = false): Promise<Ai
   return req.data;
 }
 
-/** Почему этому человеку подключать нельзя — ключ словаря; null — можно. */
-async function stopKey(deps: ApiDeps, c: Context<AppEnv>): Promise<string | null> {
+/** Почему этому человеку подключать нельзя — ключ словаря, null — можно; и что владелец открыл его ИИ. */
+async function stopKey(
+  deps: ApiDeps,
+  c: Context<AppEnv>,
+): Promise<{ stop: string | null; acts: AiAction[] }> {
   const session = c.get('session')!;
   const access = c.get('access');
   const platform = await aiPlatformSettings(deps.db);
   if (!session.orgId || !access) {
-    if (!session.isPlatformAdmin) return 'ai.stop.any';
-    return platform.enabled ? null : AI_STOP_KEYS.platform_off;
+    if (!session.isPlatformAdmin) return { stop: 'ai.stop.any', acts: [] };
+    return { stop: platform.enabled ? null : AI_STOP_KEYS.platform_off, acts: [] };
   }
   const orgId = session.orgId;
   const policy = await withOrgContext(deps.db, { orgId, userId: session.userId }, (tx) =>
@@ -118,7 +125,17 @@ async function stopKey(deps: ApiDeps, c: Context<AppEnv>): Promise<string | null
     orgOn: policy?.aiEnabled ?? false,
     subject: access.subject,
   });
-  return stop && AI_STOP_KEYS[stop];
+  const state = {
+    subject: access.subject,
+    roleId: access.roleId,
+    access: policy?.aiAccess ?? {},
+    acts: policy?.aiActs ?? {},
+    featureOn: (f: Feature) => policy?.features[f] ?? false,
+  };
+  return {
+    stop: stop && AI_STOP_KEYS[stop],
+    acts: AI_ACTIONS.filter((act) => !aiActionStop(state, act)),
+  };
 }
 
 export const consentHandler =
@@ -126,7 +143,7 @@ export const consentHandler =
   async (c) => {
     const req = await requestOf(deps, c.req.valid('query').req);
     const session = c.get('session')!;
-    const stop = await stopKey(deps, c);
+    const { stop, acts } = await stopKey(deps, c);
     const t = await textsOf(deps);
     return c.json(
       {
@@ -135,6 +152,7 @@ export const consentHandler =
         host: redirectHost(req.r),
         local: isLoopbackRedirect(req.r),
         stop: stop && t(stop),
+        acts,
       },
       200,
     );
@@ -169,7 +187,7 @@ export const answerHandler =
       });
       return c.json({ redirect: backUrl(deps, req.r, req.s, { error: 'access_denied' }) }, 200);
     }
-    const stop = await stopKey(deps, c);
+    const { stop } = await stopKey(deps, c);
     if (stop) return apiFail(403, 'ai_stop', t(stop));
     const code = newSessionToken();
     const issued = await asSessionUser(deps, session, async (tx) => {

@@ -71,7 +71,7 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
             description: tool.description,
             inputSchema: openInput(tool.input),
             annotations: {
-              readOnlyHint: !tool.write,
+              readOnlyHint: !(tool.write || tool.act),
               destructiveHint: false,
               openWorldHint: false,
             },

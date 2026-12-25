@@ -1,4 +1,4 @@
-import { AI_CLOSE_REASONS, AI_SECTIONS } from '@buhuchet/domain';
+import { AI_ACTIONS, AI_CLOSE_REASONS, AI_DAY_LIMIT_MAX, AI_SECTIONS } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, Uuid } from './common';
 
@@ -34,6 +34,8 @@ export const AiConsent = z.object({
   local: z.boolean(),
   /** Почему разрешить нельзя — словами; пусто — можно. */
   stop: z.string().nullable(),
+  /** Что владелец открыл ИИ этого сотрудника (П13); у администратора платформы — пусто. */
+  acts: z.array(z.enum(AI_ACTIONS)),
 });
 export type AiConsent = z.infer<typeof AiConsent>;
 
@@ -78,11 +80,14 @@ export const AiMine = z.object({
     z.object({
       id: z.enum(AI_SECTIONS),
       read: z.string().nullable(),
-      write: z.string().nullable(),
-      /** В разделе ИИ вообще что-то предлагает. */
-      canWrite: z.boolean(),
     }),
   ),
+  /** «Что может менять» (П13): `why` — почему сейчас нет; пусто — да. */
+  acts: z.array(
+    z.object({ id: z.enum(AI_ACTIONS), why: z.string().nullable(), closed: z.boolean() }),
+  ),
+  /** Строк, записанных через ИИ сегодня, и предел в сутки (П16). */
+  today: z.object({ written: z.number().int(), max: z.number().int() }),
   waiting: z.array(
     z.object({
       id: Uuid,
@@ -97,12 +102,29 @@ export const AiMine = z.object({
 });
 export type AiMine = z.infer<typeof AiMine>;
 
+/** Роли окна «Кому открыть действие»: у каждой — действия, на которые нет обычного права, с причиной. */
+export const AiActRoles = z.object({
+  items: z.array(
+    z.object({
+      id: Uuid,
+      name: z.string(),
+      noRight: z.partialRecord(z.enum(AI_ACTIONS), z.string()),
+    }),
+  ),
+});
+export type AiActRoles = z.infer<typeof AiActRoles>;
+
 export const AiMineMode = z.strictObject({ fast: z.boolean() });
 
 export const AiConnectionIdParam = z.object({ id: Uuid });
 
-const SectionAccess = z.strictObject({ r: z.boolean(), w: z.boolean() });
-/** «Что доступно ИИ»: `all` — все роли, иначе номер роли; раздела нет — открыт. */
+// Прежнее `w` («Предлагать изменения») бывает в сохранённом до П13: отбрасывается.
+const SectionAccess = z.object({ r: z.boolean() });
+/** «Что доступно ИИ», «Читать»: `all` — все роли, иначе номер роли; раздела нет — открыт. */
 export const AiAccessSchema = z
   .record(z.union([z.literal('all'), Uuid]), z.partialRecord(z.enum(AI_SECTIONS), SectionAccess))
   .refine((a) => Object.keys(a).length <= 200);
+
+/** «Что ИИ может менять»: действие → роли; нет записи — «Никому». */
+export const AiActsSchema = z.partialRecord(z.enum(AI_ACTIONS), z.array(Uuid).max(200));
+export const AiDayLimitSchema = z.number().int().min(1).max(AI_DAY_LIMIT_MAX);

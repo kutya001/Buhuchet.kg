@@ -16,6 +16,7 @@ import {
 } from '@buhuchet/ui';
 import { useState } from 'react';
 import { useT } from '../l10n/provider';
+import { AI_LINE_FORMS } from './line-forms';
 import { OpenAiRecord } from './open-record';
 import { parseAccepted, proposalCalls, useProposalAct } from './proposal-data';
 
@@ -31,7 +32,8 @@ export const PROPOSAL_LOOK: Readonly<
 
 /**
  * «Предложение от ИИ» (доработки 25.12.2026, П6; прототип v221 `aiPropDlg`): строки «Было / Станет» с
- * галочками; изменившиеся с тех пор и недоступные — с причиной и без галочки. «Принять» записывает отмеченные,
+ * галочками; изменившиеся с тех пор и недоступные — с причиной и без галочки; чего не хватает, дополняют в обычной
+ * форме (П15). «Принять» записывает отмеченные,
  * «Отклонить» закрывает предложение без записи. Решённое — что записано и «Открыть» у записи.
  */
 export function ProposalDialog({
@@ -49,7 +51,9 @@ export function ProposalDialog({
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const wait = p.state === 'wait' || p.state === 'text';
   const state = wait ? 'wait' : (p.state as 'done' | 'rejected' | 'expired');
-  const can = (l: AiProposalLine) => !p.stop && !l.why;
+  const [form, setForm] = useState<{ line: AiProposalLine; open: boolean } | null>(null);
+  const can = (l: AiProposalLine) => !p.stop && !l.why && !l.need && l.state === 'wait';
+  const LineForm = AI_LINE_FORMS[p.kind];
   const picked = wait ? p.lines.filter((l) => can(l) && !off.has(l.id)) : [];
   const written = p.lines.filter((l) => l.state === 'accepted').length;
 
@@ -79,10 +83,24 @@ export function ProposalDialog({
   };
 
   const status = (l: AiProposalLine) => {
-    if (wait)
-      return l.why && !p.stop ? (
-        <StatusPill tone="orange" icon="alert" label={l.why} size="sm" />
+    if (wait && l.state === 'wait') {
+      if (p.stop) return null;
+      if (l.why) return <StatusPill tone="orange" icon="alert" label={l.why} size="sm" />;
+      return l.need ? (
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-ai-need={l.id}
+            className={buttonClass('default', 'sm')}
+            disabled={act.busy || !LineForm || p.limit?.left === 0}
+            onClick={() => setForm({ line: l, open: true })}
+          >
+            {l.need.button}
+          </button>
+          {l.need.text ? <Hint>{l.need.text}</Hint> : null}
+        </span>
       ) : null;
+    }
     if (l.state !== 'accepted')
       return (
         <span className="text-faint">
@@ -126,7 +144,7 @@ export function ProposalDialog({
               type="button"
               data-ai-accept=""
               className={buttonClass('cta')}
-              disabled={act.busy || !picked.length}
+              disabled={act.busy || !picked.length || p.limit?.left === 0}
               onClick={() => void accept()}
             >
               {picked.length === p.lines.length
@@ -163,6 +181,13 @@ export function ProposalDialog({
             </Hint>
           </div>
         )}
+        {p.limit ? (
+          <div data-ai-day-limit="">
+            <Note tone="warn" icon="clock">
+              {t(p.limit.left ? 'ai.prop.limit_left' : 'ai.prop.limit_out', p.limit)}
+            </Note>
+          </div>
+        ) : null}
         {p.stop ? (
           <Note tone="bad" icon="lock">
             {p.stop}
@@ -230,8 +255,22 @@ export function ProposalDialog({
             };
           })}
         />
+        {p.hints.map((hint) => (
+          <Note key={hint} icon="info">
+            {hint}
+          </Note>
+        ))}
         {p.note ? <Note icon="info">{p.note}</Note> : null}
       </div>
+      {form && LineForm ? (
+        <LineForm
+          key={form.line.id}
+          p={p}
+          line={form.line}
+          open={form.open}
+          onClose={() => setForm((v) => v && { ...v, open: false })}
+        />
+      ) : null}
     </Modal>
   );
 }

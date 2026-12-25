@@ -20,6 +20,9 @@ export interface AiLogEntry {
   answer?: AiLogAnswer | null;
   open?: AiLogOpen | null;
   ms?: number | null;
+  /** Предложение, по которому записано: из журнала его отменяют (П16). */
+  proposalId?: string | null;
+  lineIds?: readonly string[];
 }
 
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
@@ -38,5 +41,7 @@ export async function writeAiLog(tx: Tx, e: AiLogEntry): Promise<void> {
     answer: e.answer ?? null,
     open: e.open ?? null,
     ms: e.ms ?? null,
+    proposalId: e.proposalId ?? null,
+    lineIds: e.lineIds ? [...e.lineIds] : null,
   });
 }

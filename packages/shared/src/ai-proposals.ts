@@ -38,6 +38,8 @@ export const AiProposalLine = z.object({
   state: z.enum(AI_LINE_STATES),
   /** Почему строку нельзя записать или отправить сейчас; у решённой — почему не записана. */
   why: z.string().nullable(),
+  /** Сохраняют обычной формой: кнопка («Дополнить», «Открыть отчёт») и чего не хватает. */
+  need: z.object({ button: z.string(), text: z.string() }).nullable(),
   /** Что открыть у записанной строки: вид записи и номер. */
   open: z.object({ k: z.string(), id: z.string() }).nullable(),
   message: AiProposalMessage.nullable(),
@@ -61,6 +63,10 @@ export const AiProposal = z.object({
   decidedAt: z.iso.datetime().nullable(),
   /** Почему принять сейчас нельзя ничего: выключатель, право, раздел закрыт. */
   stop: z.string().nullable(),
+  /** Сегодня не хватит предела строк (П16): сколько ещё можно записать и предел в сутки. */
+  limit: z.object({ left: z.number().int(), max: z.number().int() }).nullable(),
+  /** Подсказки под таблицей. */
+  hints: z.array(z.string()),
   head: z.array(z.string()),
   /** Третий и четвёртый столбцы — «Было» и «Станет». */
   diff: z.boolean(),

@@ -1,4 +1,5 @@
 import {
+  AI_ACTIONS,
   bishkekDate,
   bishkekTime,
   FEATURES,
@@ -48,6 +49,20 @@ function aiAccessLine(x: AiAccessLine, t: Translate): string[] {
       да: t(x.on ? 'ai.acc.yes' : 'ai.acc.no'),
     }),
   ];
+}
+
+interface AiActLine {
+  act: string;
+  from: string[];
+  to: string[];
+}
+
+function aiActLine(x: AiActLine, t: Translate): string[] {
+  const act = AI_ACTIONS.find((a) => a === x.act);
+  const roles = (names: string[]) => names.join(', ') || t('ai.act.nobody');
+  return act
+    ? [t('ai.act.hist', { действие: t(`ai.act.${act}`), было: roles(x.from), стало: roles(x.to) })]
+    : [];
 }
 
 /** Строки одного изменения — словами, как записи прототипа (modules/org.js: log('org', 'policy', …)). */
@@ -106,6 +121,13 @@ function changeLines(change: HistoryChange, t: Translate): string[] {
       return [];
     case 'aiAccessLines':
       return list(change.to).flatMap((v) => aiAccessLine(v as AiAccessLine, t));
+    // «Что ИИ может менять» (П13): действие, роли было и стало.
+    case 'aiActs':
+      return [];
+    case 'aiActLines':
+      return list(change.to).flatMap((v) => aiActLine(v as AiActLine, t));
+    case 'aiDayLimit':
+      return [t('ai.act.hist_limit', { было: Number(change.from), стало: Number(change.to) })];
     case 'aiFast':
       return [t(change.to ? 'ai.acc.hist_fast_on' : 'ai.acc.hist_fast_off')];
     // Было → стало (ТЗ «История изменений учётной политики»; прототип пишет только новое значение).

@@ -103,6 +103,18 @@ export const AI_PROP_TEXTS = {
     ru: 'Готово, записано строк: {n}. В истории записей стоит пометка «через ИИ».',
     section: S,
   },
+  'ai.prop.limit_wait': {
+    ru: 'Предел изменений на сегодня исчерпан: строк в день на сотрудника — {n}. Ждут завтра: {ждут}',
+    section: S,
+  },
+  'ai.prop.limit_left': {
+    ru: 'Сегодня можно записать ещё строк: {left} из {max}. Остальные подождут до завтра.',
+    section: S,
+  },
+  'ai.prop.limit_out': {
+    ru: 'Предел изменений на сегодня исчерпан: строк в день на сотрудника — {max}. Остальное можно принять завтра.',
+    section: S,
+  },
   'ai.prop.fast_none': { ru: 'Ничего не записано: {что}', section: S },
   'ai.prop.fast_left': { ru: 'Не записано: {что}.', section: S },
   // Что не вошло в предложение.
@@ -137,6 +149,7 @@ export const AI_PROP_TEXTS = {
   'ai.prop.skip.client_twice': { ru: '{кто}: клиент указан дважды', section: S },
   // Журнал.
   'ai.prop.log.title': { ru: 'Предложение: {что}', section: S },
+  'ai.prop.log.form': { ru: 'Сохранено в форме', section: S },
   'ai.prop.log.accept': { ru: 'Нажато «Принять»', section: S },
   'ai.prop.log.reject': { ru: 'Нажато «Отклонить»', section: S },
   'ai.prop.log.written': { ru: 'Записано строк: {n} из {из}', section: S },

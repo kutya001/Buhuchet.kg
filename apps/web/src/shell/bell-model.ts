@@ -43,6 +43,7 @@ const EVENT_ICON: Readonly<Record<string, IconName>> = {
   profile_fill: 'image',
   profile_ask: 'image',
   ai_prop: 'spark',
+  ai_act: 'spark',
 };
 
 export function bellAgoText(t: Translate, ago: BellAgo): string {
@@ -81,6 +82,7 @@ export type BellGo =
   | { kind: 'request'; id: string }
   | { kind: 'ai_prop'; id: string }
   | { kind: 'profile' }
+  | { kind: 'ai_mine' }
   | { kind: 'gone' }
   | null;
 
@@ -183,6 +185,9 @@ export function bellGoOf(
     // окно «Мой профиль».
     case 'profile':
       return { kind: 'profile' };
+    // Роли открыли действие ИИ (П13; прототип v222 `ai_act`): «Мой ИИ» → «Доступы».
+    case 'ai_act':
+      return { kind: 'ai_mine' };
     // Сайт организации (доработки 20.12.2026, сайт П7): владельцу — вкладка «Сайт» (снят с публикации или
     // снова разрешён), администратору — «Организации» → «Сайты организаций»: сайт отправлен на проверку — часть
     // «Сайты», жалоба (номер жалобы) — часть «Жалобы» (прототип `open: {k: 'site_adm', id: 'sites' | 'cmp'}`).
