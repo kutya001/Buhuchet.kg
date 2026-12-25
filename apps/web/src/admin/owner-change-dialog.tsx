@@ -136,7 +136,7 @@ export function OwnerChangeDialog({
       const res = await callApi(() =>
         api.api.admin.organizations[':id'].owner.$get({ param: { id: org.id } }),
       );
-      if (!res.ok) throw new ApiFailure(res.error);
+      if (!res.ok) throw new ApiFailure(res.status, res.error);
       return OwnerChangeInfo.parse(res.data);
     },
     staleTime: Infinity,
@@ -611,6 +611,7 @@ export function OwnerChangeDialog({
         >
           <MiniTable
             label={t('orgs.owner.check')}
+            empty=""
             columns={[
               { key: 'what', label: '' },
               { key: 'was', label: t('orgs.owner.was') },
