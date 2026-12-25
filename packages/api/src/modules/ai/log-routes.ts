@@ -18,6 +18,8 @@ import {
   AiLogListQuery,
   AiLogRecord,
   AiLogValuesQuery,
+  AiUndone,
+  AiUndoRequest,
   ListValues,
 } from '@buhuchet/shared';
 import type { Context } from 'hono';
@@ -33,11 +35,15 @@ import {
 } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
 import { error } from '../org/profile';
+import { sessionCaller } from './proposals';
+import { textsOf } from './run-tool';
+import { undoAiChange, undoView } from './undo';
 
 /*
  * Журнал обращений через ИИ (доработки 25.12.2026, П7; прототип v221 `aiLogGrid`): `/ai/log` — сотруднику
  * только свои обращения, владельцу — всей организации (`mine=1` — и ему только свои); `/admin/ai/log` —
- * администратору платформы обращения всех. Менять и удалять строки нечем: методов на это нет.
+ * администратору платформы обращения всех. Менять и удалять строки нечем: методов на это нет. «Отменить
+ * изменение» (П16) возвращает саму запись и добавляет в журнал новую строку.
  */
 
 const tags = ['ai'];
@@ -217,12 +223,62 @@ const recordHandler =
     const { userId } = c.get('session')!;
     const reader = readerOf(c);
     const scope = reader.scope(await serverTexts(deps), false);
-    const row = await reader.read(deps, c, (tx) => aiLogRecord(tx, id, scope));
-    if (!row) apiFail(404, 'not_found', 'Запись журнала не найдена');
-    const { orgId, userId: author, open, ...rest } = row;
+    const texts = await textsOf(deps);
+    const caller = scope.admin
+      ? null
+      : await sessionCaller(deps, c.get('session')!, c.get('access'));
+    const found = await reader.read(deps, c, async (tx) => {
+      const row = await aiLogRecord(tx, id, scope);
+      return row && { row, undo: caller && (await undoView(deps, tx, caller, texts, row)) };
+    });
+    if (!found) return apiFail(404, 'not_found', 'Запись журнала не найдена');
+    const { orgId, userId: author, open, ...row } = found.row;
     // Предложение видит только его автор; записи чужой организации администратор платформы не открывает.
     const canOpen = open && (!scope.admin || !orgId) && (open.k !== 'prop' || author === userId);
-    return c.json({ ...rest, at: row.at.toISOString(), open: canOpen ? open : null }, 200);
+    const body = {
+      ...row,
+      at: row.at.toISOString(),
+      open: canOpen ? open : null,
+      undo: found.undo,
+    };
+    // Номера предложения и строк наружу не нужны: схема ответа их отбрасывает.
+    return c.json(AiLogRecord.parse(body), 200);
+  };
+
+export const undoRoute = createRoute({
+  method: 'post',
+  path: '/ai/log/{id}/undo',
+  tags,
+  summary: '«Отменить изменение» ИИ: вернуть прежнее значение, если запись с тех пор не меняли',
+  middleware: [requireEmployee] as const,
+  request: {
+    params: AiLogIdParam,
+    body: { required: true, content: { 'application/json': { schema: AiUndoRequest } } },
+  },
+  responses: {
+    200: {
+      description: 'Сколько строк вернулось; 0 — отменять уже нечего',
+      content: { 'application/json': { schema: AiUndone } },
+    },
+    400: { description: 'Откат статуса без причины', content: error },
+    401: { description: 'Нет входа', content: error },
+    403: { description: 'Журнал этому пользователю недоступен', content: error },
+    404: { description: 'Нет такой записи, она чужая или отменять в ней нечего', content: error },
+  },
+});
+
+/** Отменяет человек с экрана: запрос инструмента ИИ сюда не проходит. */
+export const undoHandler =
+  (deps: ApiDeps): RouteHandler<typeof undoRoute, AppEnv> =>
+  async (c) => {
+    const session = c.get('session')!;
+    if (session.via) return apiFail(403, 'forbidden', 'Нет права на это действие');
+    const caller = await sessionCaller(deps, session, c.get('access'));
+    const { reason } = c.req.valid('json');
+    return c.json(
+      { undone: await undoAiChange(deps, caller, c.req.valid('param').id, reason) },
+      200,
+    );
   };
 
 /** Методы журнала сотрудника и владельца; цепочку `.openapi` собирает `index.ts` — типы клиента идут из неё. */

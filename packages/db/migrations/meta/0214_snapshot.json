@@ -11568,7 +11568,7 @@
       "checkConstraints": {
         "audit_log_via_check": {
           "name": "audit_log_via_check",
-          "value": "\"audit_log\".\"via\" is null or \"audit_log\".\"via\" in ('telegram', 'ai')"
+          "value": "\"audit_log\".\"via\" is null or \"audit_log\".\"via\" in ('telegram', 'ai', 'ai_undo')"
         }
       },
       "isRLSEnabled": true
@@ -17268,7 +17268,7 @@
       "checkConstraints": {
         "status_history_via_check": {
           "name": "status_history_via_check",
-          "value": "\"status_history\".\"via\" is null or \"status_history\".\"via\" in ('telegram', 'ai')"
+          "value": "\"status_history\".\"via\" is null or \"status_history\".\"via\" in ('telegram', 'ai', 'ai_undo')"
         },
         "status_history_status_check": {
           "name": "status_history_status_check",

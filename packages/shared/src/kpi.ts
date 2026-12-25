@@ -11,7 +11,7 @@ import {
   INDICATOR_UNIT_MAX_LENGTH,
 } from '@buhuchet/domain';
 import { z } from 'zod';
-import { IsoDate, RecordVersion, Uuid } from './common';
+import { CHANGE_VIA, IsoDate, RecordVersion, Uuid } from './common';
 import { RollbackReason, StatusHistoryEntry } from './status';
 
 /*
@@ -300,8 +300,8 @@ export const KpiEntry = z.object({
       from: IndicatorValue,
       to: IndicatorValue,
       reason: z.string().nullable(),
-      /** Записано через ИИ сотрудника. */
-      viaAi: z.boolean(),
+      /** «Через ИИ», «отменено изменение ИИ». */
+      via: z.enum(CHANGE_VIA).nullable(),
       actor: z.string().nullable(),
     }),
   ),

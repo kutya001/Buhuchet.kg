@@ -74,6 +74,8 @@ export interface AiLineCheck {
 export interface AiLineNeed {
   button: string;
   text: string;
+  /** Чем заполнить форму: поля своего вида. */
+  form?: Record<string, unknown>;
 }
 
 export interface AiApplied {
@@ -97,7 +99,9 @@ export interface AiKindUndo {
     reason: string,
   ): Promise<{ queued?: readonly string[] } | void>;
   /** «Сейчас» и «Вернётся» в окне; без неё — «Станет» и «Было» из таблицы. */
-  cells?(line: AiUndoLine): [now: string, back: string];
+  cells?(line: AiUndoLine, t: Tr): [now: string, back: string];
+  /** Что ещё сказать в окне: ключ словаря («Приложенные файлы останутся»). */
+  note?: string;
 }
 
 /** Записанная строка, которую отменяют. */
@@ -133,6 +137,8 @@ export interface AiProposalKind {
   hints?(ctx: AiKindContext, lines: readonly AiProposalLineRow[]): Promise<string[]>;
   /** «Отменить изменение» (П16); нет — созданное убирают обычными действиями на его экране. */
   undo?: AiKindUndo;
+  /** Ячейки для окна, если в ответ Claude и в журнал уходят скрытые: прежние телефон и почта (П15). */
+  windowCells?(line: AiProposalLineRow): string[];
   /** Что открывает записанная строка. */
   open?(line: AiProposalLineRow): AiLogOpen | null;
 }
@@ -266,7 +272,7 @@ export function logDecision(
 }
 
 /** Отказ методов API внутри строки — причиной строки; неожиданная ошибка уходит дальше и отменяет всё. */
-async function lineRefusal(
+export async function lineRefusal(
   err: unknown,
   t: Tr,
 ): Promise<{ state: 'changed' | 'failed'; why: string }> {
@@ -391,7 +397,7 @@ const appliedAnswer = (
 const appliedOpen = (kind: AiProposalKind, p: AiProposalRecord, done: Applied['done']): AiLogOpen =>
   (done.length === 1 ? kind.open?.(done[0]!) : null) ?? { k: 'prop', id: p.id };
 
-const contextOf = (deps: ApiDeps, tx: Tx, caller: AiCaller, t: Tr): AiKindContext => ({
+export const contextOf = (deps: ApiDeps, tx: Tx, caller: AiCaller, t: Tr): AiKindContext => ({
   deps,
   tx,
   caller,
@@ -745,7 +751,7 @@ export async function proposalView(
       diff: kind.diff ?? false,
       lines: p.lines.map((l) => ({
         id: l.id,
-        cells: l.cells,
+        cells: kind.windowCells?.(l) ?? l.cells,
         state: l.state,
         why: whyOf.has(l.id) && waits ? whyOf.get(l.id)! : l.note,
         need: whyOf.get(l.id) ? null : (needOf.get(l.id) ?? null),
