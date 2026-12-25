@@ -39,6 +39,7 @@ import {
   type Translate,
 } from '@buhuchet/domain';
 import {
+  type AiLineRef,
   ContractorCreated,
   ContractorSaved,
   CreateContractorRequest,
@@ -139,6 +140,42 @@ export const redueTexts = (t: Translate) => ({
   byCatalogDropped: t('report.reason.due_catalog_dropped'),
 });
 
+/**
+ * Форма заполнена из строки предложения ИИ (доработки 25.12.2026, П15): до записи строка проверяется и
+ * занимается, после — закрывается как принятая. Сам обработчик — `ai/cps/form-line.ts`: его передаёт модуль,
+ * потому что виды предложений ИИ сами зовут этот файл.
+ */
+export type AiFormLine = (
+  c: Context<AppEnv>,
+  ref: AiLineRef,
+) => Promise<(tx: Tx) => Promise<(created: ContractorCreated) => Promise<void>>>;
+
+/** Кто и когда сохраняет контрагента: у метода API — из запроса, у предложения ИИ — тот, кто нажал «Принять». */
+export interface ContractorWriter {
+  orgId: string;
+  userId: string;
+  subject: AccessSubject;
+  today: string;
+  now: Date;
+  t: Translate;
+  texts: Awaited<ReturnType<typeof serverTexts>>;
+}
+
+export async function contractorWriter(
+  deps: ApiDeps,
+  who: { orgId: string; userId?: string | null; subject: AccessSubject },
+): Promise<ContractorWriter> {
+  return {
+    orgId: who.orgId,
+    userId: who.userId!,
+    subject: who.subject,
+    today: todayOf(deps),
+    now: deps.clock.now(),
+    t: await translateOf(deps),
+    texts: await serverTexts(deps),
+  };
+}
+
 /** Первое число месяца даты: с него действует первая ставка обслуживания (прототип: start.slice(0, 7)). */
 const monthOf = (date: string) => `${date.slice(0, 7)}-01`;
 
@@ -204,172 +241,184 @@ async function createNeedFiles(
  */
 export function createContractorHandler(
   deps: ApiDeps,
+  aiLine: AiFormLine,
 ): RouteHandler<typeof createContractorRoute, AppEnv> {
   return async (c) => {
     const body = c.req.valid('json');
-    const subject = subjectOf(c);
     const ctx = orgContextOf(c);
-    const today = todayOf(deps);
-    const t = await translateOf(deps);
-    const texts = await serverTexts(deps);
+    const who = await contractorWriter(deps, { ...ctx, subject: subjectOf(c) });
     const regdocs = body.regdocs ? await storedRegdocs(deps, c, body.regdocs.files) : [];
+    const takeLine = body.aiLine && (await aiLine(c, body.aiLine));
     try {
       const out = await withOrgContext(deps.db, ctx, async (tx) => {
-        const fee = await feeVisible(tx, ctx.orgId, subject);
-        if (
-          !fee &&
-          (body.tariff || body.feeDay !== undefined || body.firstMonthMode !== undefined)
-        ) {
-          forbidden(FEE_ONLY);
-        }
-        if (body.tariff && body.kind === 'oneoff') {
-          apiFail(400, 'validation_failed', 'У разового контрагента нет тарифа', {
-            field: 'tariff',
-          });
-        }
-        if (!body.tariff && fee && body.kind === 'regular') {
-          apiFail(400, 'tariff_required', CONTRACTOR_MESSAGES.tariff_required, {
-            field: 'tariff',
-          });
-        }
-        await checkResponsible(tx, body.responsibleEmployeeId);
-        const fields: ContractorFields = {
-          name: body.name,
-          inn: body.inn,
-          phone: body.phone,
-          kind: body.kind,
-          formCode: body.formCode,
-          regimeCode: body.regimeCode,
-          regime2Code: body.regime2Code,
-          gked: body.gked,
-          gkedExtra: [...new Set(body.gkedExtra)],
-          taxOfficeCode: body.taxOfficeCode,
-          bizSize: body.bizSize,
-          benefits: uniqueBy(body.benefits ?? []),
-          bases: [...new Set(body.bases)],
-          responsibleEmployeeId: body.responsibleEmployeeId,
-          head: body.head,
-          contact: body.contact,
-          contractNo: body.contractNo,
-          contractDate: body.contractDate,
-          note: body.note,
-          registration: body.registration,
-          startDate: body.startDate,
-          // ОТКЛОНЕНИЕ: docs/deviations.md#А-1 — поле есть у того, кто видит плату, при ставке «в месяц»;
-          // по умолчанию и без поля — «Полный месяц» (прототип v86, docs/deviations.md#О-78).
-          firstMonthMode: body.firstMonthMode ?? 'full',
-          feeDay: body.feeDay ?? DEFAULT_FEE_DAY,
-          paysTo: body.paysTo,
-          gkedConfirmation: null,
-          socfundFlags: {},
-          socfundTariff: null,
-        };
-        const sf = await socfundContext(tx, fields.gked, fields.formCode);
-        // Статус СПиНО ставит тариф, а не окно «Льготы и особые статусы».
-        fields.benefits = withSocfundStatus(fields.benefits, sf.dict, false);
-        const office = await officeBenefitsOf(
-          tx,
-          body.benefits ? [] : fields.benefits,
-          { from: null, to: fields.taxOfficeCode },
-          t,
-          body.benefits ? fields.benefits : undefined,
-        );
-        fields.benefits = office.benefits;
-        const sfInput = socfundInputOf(body.socfund, {});
-        const reportCodes =
-          fields.kind === 'regular' ? (body.reports ?? []).map((r) => r.code) : [];
-        const sfSubject = socfundSubjectOf(
-          { ...fields, benefits: fields.benefits.map((b) => b.code), flags: sfInput.flags },
-          sf.form,
-          [...new Set(reportCodes)],
-        );
-        requireSocfundReason(sfSubject, sfInput, sf.dict, t);
-        fields.gkedConfirmation = await checkContractor(tx, fields, {
-          before: null,
-          gkedConfirm: body.gkedConfirm ?? false,
-          employeeId: subject.employeeId,
-          ownEmployeeId: ownEmployeeOf(subject),
-          today,
-          t,
-        });
-        requireSocfundConfirm(sfSubject, null, sfInput, sf.dict, body.socfundConfirm ?? false, t);
-        Object.assign(
-          fields,
-          socfundPatch({ ...sfSubject, flags: {} }, null, sfInput, sf.dict, fields.benefits),
-        );
-        // Без поля `reports` — без отчётов, как до формы 2.09 (docs/decisions.md п. А-5).
-        const plan = body.reports
-          ? await planNewReports(
-              tx,
-              fields,
-              { reports: body.reports, forced: body.reportsForced },
-              { today, t },
-            )
-          : null;
-        // Пакет заполнен — новый контрагент не добавляется (доработки 20.11.2026, блок 3, пункт 1): после
-        // проверки полей и ИНН, как прототип addCpDlg (повтор ИНН архивного — «Вернуть из архива»).
-        await requireSeats(tx, today, 1, subject, t);
-        const id = await createContractor(
-          tx,
-          ctx.orgId,
-          fields,
-          body.tariff && {
-            amount: body.tariff.amount,
-            period: body.tariff.period,
-            validFrom: monthOf(body.startDate),
-            note: t('cp.tariff.first'),
-          },
-          {
-            today,
-            ...(body.regdocs?.recognized
-              ? { reason: t(body.regdocs.ip ? 'cp.rd.reason_ip' : 'cp.rd.reason') }
-              : {}),
-            needFiles: await createNeedFiles(tx, ctx.orgId, body),
-          },
-        );
-        if (regdocs.length) {
-          // Документы окна «Из свидетельства и выписки» — к контрагенту, той же транзакцией.
-          const files = await pendingRegdocs(tx, regdocs, ctx.userId!, { lock: true });
-          await attachRegdocs(
-            tx,
-            files.map((f) => f.id),
-            id,
-          );
-        }
-        await writeContractorNotes(tx, id, office.notes);
-        if (body.siteAppealId) {
-          await linkAppealContractor(tx, {
-            appealId: body.siteAppealId,
-            contractorId: id,
-            contractorName: fields.name,
-            userId: ctx.userId!,
-            subject,
-            now: deps.clock.now(),
-          });
-        }
-        const reportsCreated = plan
-          ? await createNewReports(tx, id, plan, {
-              today,
-              confirm: (await orgMenuSettings(tx, ctx.orgId)).reportConfirm,
-              texts: assignmentTexts(texts),
-            })
-          : 0;
-        return {
-          ...(await savedOut(tx, id, {
-            orgId: ctx.orgId,
-            subject,
-            today,
-            t,
-            notices: office.notes,
-          })),
-          reportsCreated,
-        };
+        const done = await takeLine?.(tx);
+        const created = await createContractorIn(tx, who, body, regdocs);
+        await done?.(created);
+        return created;
       });
       return c.json(out, 201);
     } catch (err) {
       await innRace(deps, c, err, body.inn, null);
       throw err;
     }
+  };
+}
+
+/**
+ * Создать контрагента внутри открытой транзакции: этим кодом пишут форма «Новый контрагент» и предложение ИИ
+ * (доработки 25.12.2026, П15). `regdocs` — проверенные документы «Из свидетельства и выписки».
+ */
+export async function createContractorIn(
+  tx: Tx,
+  who: ContractorWriter,
+  body: z.output<typeof CreateContractorRequest>,
+  regdocs: readonly string[] = [],
+): Promise<ContractorCreated> {
+  const { orgId, userId, subject, today, now, t, texts } = who;
+  const fee = await feeVisible(tx, orgId, subject);
+  if (!fee && (body.tariff || body.feeDay !== undefined || body.firstMonthMode !== undefined)) {
+    forbidden(FEE_ONLY);
+  }
+  if (body.tariff && body.kind === 'oneoff') {
+    apiFail(400, 'validation_failed', 'У разового контрагента нет тарифа', {
+      field: 'tariff',
+    });
+  }
+  if (!body.tariff && fee && body.kind === 'regular') {
+    apiFail(400, 'tariff_required', CONTRACTOR_MESSAGES.tariff_required, {
+      field: 'tariff',
+    });
+  }
+  await checkResponsible(tx, body.responsibleEmployeeId);
+  const fields: ContractorFields = {
+    name: body.name,
+    inn: body.inn,
+    phone: body.phone,
+    kind: body.kind,
+    formCode: body.formCode,
+    regimeCode: body.regimeCode,
+    regime2Code: body.regime2Code,
+    gked: body.gked,
+    gkedExtra: [...new Set(body.gkedExtra)],
+    taxOfficeCode: body.taxOfficeCode,
+    bizSize: body.bizSize,
+    benefits: uniqueBy(body.benefits ?? []),
+    bases: [...new Set(body.bases)],
+    responsibleEmployeeId: body.responsibleEmployeeId,
+    head: body.head,
+    contact: body.contact,
+    contractNo: body.contractNo,
+    contractDate: body.contractDate,
+    note: body.note,
+    registration: body.registration,
+    startDate: body.startDate,
+    // ОТКЛОНЕНИЕ: docs/deviations.md#А-1 — поле есть у того, кто видит плату, при ставке «в месяц»;
+    // по умолчанию и без поля — «Полный месяц» (прототип v86, docs/deviations.md#О-78).
+    firstMonthMode: body.firstMonthMode ?? 'full',
+    feeDay: body.feeDay ?? DEFAULT_FEE_DAY,
+    paysTo: body.paysTo,
+    gkedConfirmation: null,
+    socfundFlags: {},
+    socfundTariff: null,
+  };
+  const sf = await socfundContext(tx, fields.gked, fields.formCode);
+  // Статус СПиНО ставит тариф, а не окно «Льготы и особые статусы».
+  fields.benefits = withSocfundStatus(fields.benefits, sf.dict, false);
+  const office = await officeBenefitsOf(
+    tx,
+    body.benefits ? [] : fields.benefits,
+    { from: null, to: fields.taxOfficeCode },
+    t,
+    body.benefits ? fields.benefits : undefined,
+  );
+  fields.benefits = office.benefits;
+  const sfInput = socfundInputOf(body.socfund, {});
+  const reportCodes = fields.kind === 'regular' ? (body.reports ?? []).map((r) => r.code) : [];
+  const sfSubject = socfundSubjectOf(
+    { ...fields, benefits: fields.benefits.map((b) => b.code), flags: sfInput.flags },
+    sf.form,
+    [...new Set(reportCodes)],
+  );
+  requireSocfundReason(sfSubject, sfInput, sf.dict, t);
+  fields.gkedConfirmation = await checkContractor(tx, fields, {
+    before: null,
+    gkedConfirm: body.gkedConfirm ?? false,
+    employeeId: subject.employeeId,
+    ownEmployeeId: ownEmployeeOf(subject),
+    today,
+    t,
+  });
+  requireSocfundConfirm(sfSubject, null, sfInput, sf.dict, body.socfundConfirm ?? false, t);
+  Object.assign(
+    fields,
+    socfundPatch({ ...sfSubject, flags: {} }, null, sfInput, sf.dict, fields.benefits),
+  );
+  // Без поля `reports` — без отчётов, как до формы 2.09 (docs/decisions.md п. А-5).
+  const plan = body.reports
+    ? await planNewReports(
+        tx,
+        fields,
+        { reports: body.reports, forced: body.reportsForced },
+        { today, t },
+      )
+    : null;
+  // Пакет заполнен — новый контрагент не добавляется (доработки 20.11.2026, блок 3, пункт 1): после
+  // проверки полей и ИНН, как прототип addCpDlg (повтор ИНН архивного — «Вернуть из архива»).
+  await requireSeats(tx, today, 1, subject, t);
+  const id = await createContractor(
+    tx,
+    orgId,
+    fields,
+    body.tariff && {
+      amount: body.tariff.amount,
+      period: body.tariff.period,
+      validFrom: monthOf(body.startDate),
+      note: t('cp.tariff.first'),
+    },
+    {
+      today,
+      ...(body.regdocs?.recognized
+        ? { reason: t(body.regdocs.ip ? 'cp.rd.reason_ip' : 'cp.rd.reason') }
+        : {}),
+      needFiles: await createNeedFiles(tx, orgId, body),
+    },
+  );
+  if (regdocs.length) {
+    // Документы окна «Из свидетельства и выписки» — к контрагенту, той же транзакцией.
+    const files = await pendingRegdocs(tx, regdocs, userId, { lock: true });
+    await attachRegdocs(
+      tx,
+      files.map((f) => f.id),
+      id,
+    );
+  }
+  await writeContractorNotes(tx, id, office.notes);
+  if (body.siteAppealId) {
+    await linkAppealContractor(tx, {
+      appealId: body.siteAppealId,
+      contractorId: id,
+      contractorName: fields.name,
+      userId: userId,
+      subject,
+      now: now,
+    });
+  }
+  const reportsCreated = plan
+    ? await createNewReports(tx, id, plan, {
+        today,
+        confirm: (await orgMenuSettings(tx, orgId)).reportConfirm,
+        texts: assignmentTexts(texts),
+      })
+    : 0;
+  return {
+    ...(await savedOut(tx, id, {
+      orgId: orgId,
+      subject,
+      today,
+      t,
+      notices: office.notes,
+    })),
+    reportsCreated,
   };
 }
 
@@ -474,195 +523,193 @@ export function updateContractorHandler(
 ): RouteHandler<typeof updateContractorRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
-    const { version, gkedConfirm, socfund, socfundConfirm, startDate, startReason, ...patch } =
-      c.req.valid('json');
-    const subject = subjectOf(c);
+    const body = c.req.valid('json');
     const ctx = orgContextOf(c);
-    const today = todayOf(deps);
-    const t = await translateOf(deps);
-    const scope = scopeSqlOf(subject);
+    const who = await contractorWriter(deps, { ...ctx, subject: subjectOf(c) });
     try {
-      return c.json(await update(), 200);
+      const out = await withOrgContext(deps.db, ctx, (tx) => updateContractorIn(tx, who, id, body));
+      return c.json(out, 200);
     } catch (err) {
-      await innRace(deps, c, err, patch.inn, id);
+      await innRace(deps, c, err, body.inn, id);
       throw err;
     }
+  };
+}
 
-    /** Отказ в новой дате начала — у поля даты, без причины — у поля причины. */
-    async function checkStartDate(
-      tx: Tx,
-      row: { responsibleEmployeeId: string | null },
-      start: IsoDate,
-      reason: string | undefined,
-    ) {
-      const facts = await startDateFacts(tx, id, start, today, t);
-      const problem = startDateProblem(start, facts);
-      // Месяц оплаты и сданный отчёт называем только тому, кто их видит (плата — право и функция, отчёт —
-      // право и область «Отчётов для сдачи»); остальным — только до какой даты можно, без того, что мешает.
-      // ОТКЛОНЕНИЕ: docs/deviations.md#О-73 — прототип называет месяц оплаты и отчёт любому, кто меняет контрагента.
-      if (problem?.code === 'paid' && !(await feeVisible(tx, ctx.orgId, subject))) {
-        const month = monthLabel(problem.month);
-        apiFail(400, 'start_limit', t('err.start_limit.month', { month }), {
-          field: 'startDate',
-          variant: 'month',
-          month,
-        });
-      }
-      if (problem?.code === 'report' && !reportVisible(row, facts.reportResponsibleId)) {
-        const date = formatDateRu(problem.date);
-        apiFail(400, 'start_limit', t('err.start_limit.date', { date }), {
-          field: 'startDate',
-          variant: 'date',
-          date,
-        });
-      }
-      if (problem) {
-        const params: Record<string, string> =
-          problem.code === 'period' || problem.code === 'paid'
-            ? { month: monthLabel(problem.month) }
-            : problem.code === 'report'
-              ? { name: problem.name, date: formatDateRu(problem.date) }
-              : {};
-        apiFail(400, `start_${problem.code}`, t(`err.start_${problem.code}`, params), {
-          field: 'startDate',
-          ...params,
-        });
-      }
-      if (!reason) apiFail(400, 'start_reason', t('err.start_reason'), { field: 'startReason' });
-    }
-
-    /** Виден ли сотруднику отчёт контрагента: право и область, как в списке отчётов (п. А-2). */
-    function reportVisible(
-      row: { responsibleEmployeeId: string | null },
-      reportResponsibleId: string | null,
-    ) {
-      if (!hasPermission(subject, 'repView')) return false;
-      const own = ownReportsEmployeeOf(subject);
-      return own === null || row.responsibleEmployeeId === own || reportResponsibleId === own;
-    }
-
-    async function update() {
-      return withOrgContext(deps.db, ctx, async (tx) => {
-        const row = await lockContractor(tx, id, scope);
-        if (!row) notFound();
-        if (row.serviceStatus === 'archived') {
-          apiFail(
-            409,
-            'contractor_archived',
-            'Контрагент в архиве — сначала верните его из архива',
-          );
-        }
-        if (patch.feeDay !== undefined && !(await feeVisible(tx, ctx.orgId, subject))) {
-          forbidden(FEE_ONLY);
-        }
-        // Дата начала обслуживания: та же дата — не правка; новая — только с причиной и если ей не
-        // мешают период, оплаты обслуживания и сданные отчёты (прототип cpStartWhy).
-        const start =
-          startDate !== undefined && startDate !== row.startDate ? startDate : undefined;
-        if (start) await checkStartDate(tx, row, start, startReason);
-        const before = await readContractorFields(tx, row);
-        const next: ContractorFields = {
-          ...before,
-          ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)),
-        };
-        const [sf, types] = await Promise.all([
-          socfundContext(tx, next.gked, next.formCode),
-          activeReportTypes(tx, id),
-        ]);
-        if (patch.gkedExtra) next.gkedExtra = [...new Set(patch.gkedExtra)];
-        // Основное УГНС — не район действующего места учёта (доработки 11.12.2026, места учёта, П1).
-        if (next.taxOfficeCode && next.taxOfficeCode !== before.taxOfficeCode) {
-          const open = (await placesOf(tx, [id])).get(id) ?? [];
-          if (open.some((p) => p.taxOffice === next.taxOfficeCode && !placeClosed(p, today))) {
-            apiFail(400, 'place_office_main', t('err.place_office_main'), {
-              field: 'taxOfficeCode',
-            });
-          }
-        }
-        // Статус СПиНО ставит тариф, а не окно «Льготы и особые статусы»: до решения о тарифе — как был.
-        if (patch.benefits) {
-          next.benefits = withSocfundStatus(
-            uniqueBy(patch.benefits),
-            sf.dict,
-            before.socfundTariff?.id === 'spino',
-          );
-        }
-        if (patch.bases) next.bases = [...new Set(patch.bases)];
-        const office = await officeBenefitsOf(
-          tx,
-          patch.benefits ? before.benefits : next.benefits,
-          { from: before.taxOfficeCode, to: next.taxOfficeCode },
-          t,
-          patch.benefits ? next.benefits : undefined,
-        );
-        next.benefits = office.benefits;
-        const sfInput = socfundInputOf(socfund, before.socfundFlags ?? {});
-        const sfSubject = socfundSubjectOf(
-          { ...next, benefits: next.benefits.map((b) => b.code), flags: sfInput.flags },
-          sf.form,
-          types,
-        );
-        requireSocfundReason(sfSubject, sfInput, sf.dict, t);
-        const confirmation = await checkContractor(tx, next, {
-          before: { id, fields: before },
-          gkedConfirm: gkedConfirm ?? false,
-          employeeId: subject.employeeId,
-          ownEmployeeId: ownEmployeeOf(subject),
-          today,
-          t,
-        });
-        requireSocfundConfirm(
-          sfSubject,
-          before.socfundTariff ?? null,
-          sfInput,
-          sf.dict,
-          socfundConfirm ?? false,
-          t,
-        );
-        const sfPatch = socfundPatch(
-          { ...sfSubject, flags: before.socfundFlags ?? {} },
-          before.socfundTariff ?? null,
-          sfInput,
-          sf.dict,
-          next.benefits,
-        );
-        const { redued } = await updateContractor(
-          tx,
-          ctx.orgId,
-          id,
-          version,
-          {
-            ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)),
-            ...(patch.gkedExtra ? { gkedExtra: next.gkedExtra } : {}),
-            ...(patch.benefits || office.notes.length || sfPatch.benefits !== next.benefits
-              ? { benefits: sfPatch.benefits }
-              : {}),
-            ...(patch.bases ? { bases: next.bases } : {}),
-            gkedConfirmation: confirmation,
-            socfundFlags: sfPatch.socfundFlags,
-            socfundTariff: sfPatch.socfundTariff,
-            ...(start ? { startDate: start, startReason } : {}),
-          },
-          scope,
-          { today, texts: redueTexts(t) },
-          today,
-        );
-        // Начало было в будущем, а стало в прошлом — «Обслуживается» сразу, а не со следующей сверкой.
-        if (start && row.kind === 'regular') {
-          await syncServiceStatuses(tx, { today, texts: serviceTextsOf(t), ids: [id] });
-        }
-        await writeContractorNotes(tx, id, office.notes);
-        return savedOut(tx, id, {
-          orgId: ctx.orgId,
-          subject,
-          today,
-          t,
-          notices: office.notes,
-          redued,
-        });
+/** Изменить контрагента внутри открытой транзакции: код «Изменить» карточки и предложения ИИ (П14). */
+export async function updateContractorIn(
+  tx: Tx,
+  who: ContractorWriter,
+  id: string,
+  body: UpdateContractorRequest,
+): Promise<ContractorSaved> {
+  const { orgId, subject, today, t } = who;
+  const { version, gkedConfirm, socfund, socfundConfirm, startDate, startReason, ...patch } = body;
+  const scope = scopeSqlOf(subject);
+  const row = await lockContractor(tx, id, scope);
+  if (!row) notFound();
+  if (row.serviceStatus === 'archived') {
+    apiFail(409, 'contractor_archived', 'Контрагент в архиве — сначала верните его из архива');
+  }
+  if (patch.feeDay !== undefined && !(await feeVisible(tx, orgId, subject))) {
+    forbidden(FEE_ONLY);
+  }
+  // Дата начала обслуживания: та же дата — не правка; новая — только с причиной и если ей не
+  // мешают период, оплаты обслуживания и сданные отчёты (прототип cpStartWhy).
+  const start = startDate !== undefined && startDate !== row.startDate ? startDate : undefined;
+  if (start) await checkStartDate(row, start, startReason);
+  const before = await readContractorFields(tx, row);
+  const next: ContractorFields = {
+    ...before,
+    ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)),
+  };
+  const [sf, types] = await Promise.all([
+    socfundContext(tx, next.gked, next.formCode),
+    activeReportTypes(tx, id),
+  ]);
+  if (patch.gkedExtra) next.gkedExtra = [...new Set(patch.gkedExtra)];
+  // Основное УГНС — не район действующего места учёта (доработки 11.12.2026, места учёта, П1).
+  if (next.taxOfficeCode && next.taxOfficeCode !== before.taxOfficeCode) {
+    const open = (await placesOf(tx, [id])).get(id) ?? [];
+    if (open.some((p) => p.taxOffice === next.taxOfficeCode && !placeClosed(p, today))) {
+      apiFail(400, 'place_office_main', t('err.place_office_main'), {
+        field: 'taxOfficeCode',
       });
     }
-  };
+  }
+  // Статус СПиНО ставит тариф, а не окно «Льготы и особые статусы»: до решения о тарифе — как был.
+  if (patch.benefits) {
+    next.benefits = withSocfundStatus(
+      uniqueBy(patch.benefits),
+      sf.dict,
+      before.socfundTariff?.id === 'spino',
+    );
+  }
+  if (patch.bases) next.bases = [...new Set(patch.bases)];
+  const office = await officeBenefitsOf(
+    tx,
+    patch.benefits ? before.benefits : next.benefits,
+    { from: before.taxOfficeCode, to: next.taxOfficeCode },
+    t,
+    patch.benefits ? next.benefits : undefined,
+  );
+  next.benefits = office.benefits;
+  const sfInput = socfundInputOf(socfund, before.socfundFlags ?? {});
+  const sfSubject = socfundSubjectOf(
+    { ...next, benefits: next.benefits.map((b) => b.code), flags: sfInput.flags },
+    sf.form,
+    types,
+  );
+  requireSocfundReason(sfSubject, sfInput, sf.dict, t);
+  const confirmation = await checkContractor(tx, next, {
+    before: { id, fields: before },
+    gkedConfirm: gkedConfirm ?? false,
+    employeeId: subject.employeeId,
+    ownEmployeeId: ownEmployeeOf(subject),
+    today,
+    t,
+  });
+  requireSocfundConfirm(
+    sfSubject,
+    before.socfundTariff ?? null,
+    sfInput,
+    sf.dict,
+    socfundConfirm ?? false,
+    t,
+  );
+  const sfPatch = socfundPatch(
+    { ...sfSubject, flags: before.socfundFlags ?? {} },
+    before.socfundTariff ?? null,
+    sfInput,
+    sf.dict,
+    next.benefits,
+  );
+  const { redued } = await updateContractor(
+    tx,
+    orgId,
+    id,
+    version,
+    {
+      ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)),
+      ...(patch.gkedExtra ? { gkedExtra: next.gkedExtra } : {}),
+      ...(patch.benefits || office.notes.length || sfPatch.benefits !== next.benefits
+        ? { benefits: sfPatch.benefits }
+        : {}),
+      ...(patch.bases ? { bases: next.bases } : {}),
+      gkedConfirmation: confirmation,
+      socfundFlags: sfPatch.socfundFlags,
+      socfundTariff: sfPatch.socfundTariff,
+      ...(start ? { startDate: start, startReason } : {}),
+    },
+    scope,
+    { today, texts: redueTexts(t) },
+    today,
+  );
+  // Начало было в будущем, а стало в прошлом — «Обслуживается» сразу, а не со следующей сверкой.
+  if (start && row.kind === 'regular') {
+    await syncServiceStatuses(tx, { today, texts: serviceTextsOf(t), ids: [id] });
+  }
+  await writeContractorNotes(tx, id, office.notes);
+  return savedOut(tx, id, {
+    orgId: orgId,
+    subject,
+    today,
+    t,
+    notices: office.notes,
+    redued,
+  });
+
+  /** Отказ в новой дате начала — у поля даты, без причины — у поля причины. */
+  async function checkStartDate(
+    row: { responsibleEmployeeId: string | null },
+    start: IsoDate,
+    reason: string | undefined,
+  ) {
+    const facts = await startDateFacts(tx, id, start, today, t);
+    const problem = startDateProblem(start, facts);
+    // Месяц оплаты и сданный отчёт называем только тому, кто их видит (плата — право и функция, отчёт —
+    // право и область «Отчётов для сдачи»); остальным — только до какой даты можно, без того, что мешает.
+    // ОТКЛОНЕНИЕ: docs/deviations.md#О-73 — прототип называет месяц оплаты и отчёт любому, кто меняет контрагента.
+    if (problem?.code === 'paid' && !(await feeVisible(tx, orgId, subject))) {
+      const month = monthLabel(problem.month);
+      apiFail(400, 'start_limit', t('err.start_limit.month', { month }), {
+        field: 'startDate',
+        variant: 'month',
+        month,
+      });
+    }
+    if (problem?.code === 'report' && !reportVisible(row, facts.reportResponsibleId)) {
+      const date = formatDateRu(problem.date);
+      apiFail(400, 'start_limit', t('err.start_limit.date', { date }), {
+        field: 'startDate',
+        variant: 'date',
+        date,
+      });
+    }
+    if (problem) {
+      const params: Record<string, string> =
+        problem.code === 'period' || problem.code === 'paid'
+          ? { month: monthLabel(problem.month) }
+          : problem.code === 'report'
+            ? { name: problem.name, date: formatDateRu(problem.date) }
+            : {};
+      apiFail(400, `start_${problem.code}`, t(`err.start_${problem.code}`, params), {
+        field: 'startDate',
+        ...params,
+      });
+    }
+    if (!reason) apiFail(400, 'start_reason', t('err.start_reason'), { field: 'startReason' });
+  }
+
+  /** Виден ли сотруднику отчёт контрагента: право и область, как в списке отчётов (п. А-2). */
+  function reportVisible(
+    row: { responsibleEmployeeId: string | null },
+    reportResponsibleId: string | null,
+  ) {
+    if (!hasPermission(subject, 'repView')) return false;
+    const own = ownReportsEmployeeOf(subject);
+    return own === null || row.responsibleEmployeeId === own || reportResponsibleId === own;
+  }
 }
 
 export const deleteContractorRoute = createRoute({

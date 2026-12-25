@@ -1,3 +1,4 @@
+import { CONTRACTOR_KINDS } from './cps/kinds';
 import { messageKind } from './proposal-message';
 import type { AiProposalKind } from './proposals';
 import { articleKind, dictKind, newsKind } from './tools/admin-propose-platform';
@@ -29,6 +30,7 @@ const KINDS: readonly AiProposalKind[] = [
   tasksKind,
   commentsKind,
   messageKind,
+  ...CONTRACTOR_KINDS,
   ...[replyKind, requestNoteKind, leadNoteKind, leadStatusKind, newsKind, articleKind, dictKind],
 ];
 

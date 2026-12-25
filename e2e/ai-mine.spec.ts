@@ -172,7 +172,7 @@ test('(доработки 25.12.2026, П3) «Мой ИИ»: из «Мой про
   await expect(mine).toContainText(tx['ai.my.conns_none']!);
   await expect(mine.locator('[data-ai-url]')).toHaveText(/\/api\/mcp$/);
   await expect(mine.locator('[data-ai-steps] li')).toHaveCount(4);
-  await expect(mine.locator('[data-ai-ask]')).toHaveCount(4);
+  await expect(mine.locator('[data-ai-ask]')).toHaveCount(6);
   await noSideScroll(page);
   await closeWindow(mine);
 

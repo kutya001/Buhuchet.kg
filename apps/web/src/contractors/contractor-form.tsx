@@ -8,6 +8,9 @@ import {
   type ContractorKind,
 } from '@buhuchet/domain';
 import {
+  type AiContractorDraft,
+  type AiContractorLine,
+  type AiLineRef,
   ContractorCreated,
   type ContractorUnarchived,
   type ContractorFormOptions,
@@ -36,7 +39,7 @@ import {
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, callApi } from '../api-client';
+import { api, callApi, type ApiResult } from '../api-client';
 import { catalogQuery, valueDictsQuery, type Catalog, type ValueDicts } from '../dicts/dicts-data';
 import { InfoTip } from '../kpi/kpi-table';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
@@ -70,6 +73,9 @@ import {
   leftInSection,
   newDraft,
   siteDraft,
+  aiDraft,
+  aiNeeds,
+  AI_NEED_FIELD,
   type ContractorSitePrefill,
   prorationText,
   type ContractorDraft,
@@ -152,12 +158,23 @@ const withoutReports = (e: Partial<Record<FormField, string>>) => {
   return next;
 };
 
+/** Форма заполнена из разговора с ИИ (доработки 25.12.2026, П15): строка предложения и что с ней делать. */
+export interface ContractorAiPrefill {
+  draft: AiContractorDraft;
+  line: AiLineRef;
+  /** Строка таблицы: «Сохранить» дополняет её, создаёт контрагента «Принять». */
+  keep?: (body: AiContractorLine) => Promise<ApiResult<unknown>>;
+  /** «Отклонить предложение»: у одного контрагента. */
+  reject?: () => void;
+}
+
 export function NewContractorDialog({
   open,
   onClose,
   kind = 'regular',
   pre,
   site,
+  ai,
   onCreated,
   onUnarchived,
 }: {
@@ -168,6 +185,8 @@ export function NewContractorDialog({
   pre?: RegdocsPrefill | undefined;
   /** Из обращения с сайта (доработки 20.12.2026, сайт П8): поля и номер обращения — сервер его закроет. */
   site?: ContractorSitePrefill | undefined;
+  /** Из предложения ИИ (доработки 25.12.2026, П15). */
+  ai?: ContractorAiPrefill | undefined;
   /** Контрагент создан: карточка (задача 2.11) откроет его. */
   onCreated?: (created: ContractorCreated) => void;
   /** Контрагент с этим ИНН возвращён из архива: карточка (задача 2.11) откроет его. */
@@ -187,6 +206,7 @@ export function NewContractorDialog({
         kind={kind}
         pre={pre}
         site={site}
+        ai={ai}
         onCreated={onCreated}
         onUnarchived={onUnarchived}
         options={options.data}
@@ -227,6 +247,7 @@ function NewContractorForm({
   kind,
   pre,
   site,
+  ai,
   onCreated,
   onUnarchived,
   options,
@@ -239,6 +260,7 @@ function NewContractorForm({
   kind: ContractorKind;
   pre: RegdocsPrefill | undefined;
   site: ContractorSitePrefill | undefined;
+  ai: ContractorAiPrefill | undefined;
   onCreated: ((created: ContractorCreated) => void) | undefined;
   onUnarchived: ((card: ContractorUnarchived) => void) | undefined;
   options: ContractorFormOptions;
@@ -269,6 +291,7 @@ function NewContractorForm({
       responsibleId: options.defaultResponsible ?? '',
       phoneCc: codes.find((c) => c.active)?.cc ?? codes[0]?.cc ?? '',
     });
+    if (ai) return { draft: aiDraft(base, ai.draft, codes), message: '' };
     if (site) return { draft: siteDraft(base, site, codes), message: '' };
     if (!pre?.result) return { draft: pre ? { ...base, regOpen: true } : base, message: '' };
     const draft = regdocsDraft(base, pre.result, codes);
@@ -590,33 +613,42 @@ function NewContractorForm({
       });
     }
     setBusy(true);
-    const res = await callApi(() =>
-      api.api.contractors.$post({
-        json: {
-          ...createRequestOf(d, {
-            codes,
-            fee,
-            reports: sel,
-            enDefaults,
-            gkedConfirm: dec.gked === gkedSig(d),
-            socfundConfirm: dec.socfund,
+    const body = createRequestOf(d, {
+      codes,
+      fee,
+      reports: sel,
+      enDefaults,
+      gkedConfirm: dec.gked === gkedSig(d),
+      socfundConfirm: dec.socfund,
+    });
+    const res = ai?.keep
+      ? await ai.keep(body)
+      : await callApi(() =>
+          api.api.contractors.$post({
+            json: {
+              ...body,
+              // Документы окна прикрепятся к контрагенту; распознанные — запись истории «Создан из
+              // свидетельства и выписки (бета)» или «Создан из свидетельства ИП (бета)».
+              ...(pre
+                ? {
+                    regdocs: {
+                      files: pre.files.map((f) => f.id),
+                      recognized: !!pre.result,
+                      ...(pre.result && regdocsIp(pre) ? { ip: true } : {}),
+                    },
+                  }
+                : {}),
+              ...(site ? { siteAppealId: site.appealId } : {}),
+              ...(ai ? { aiLine: ai.line } : {}),
+            },
           }),
-          // Документы окна прикрепятся к контрагенту; распознанные — запись истории «Создан из
-          // свидетельства и выписки (бета)» или «Создан из свидетельства ИП (бета)».
-          ...(pre
-            ? {
-                regdocs: {
-                  files: pre.files.map((f) => f.id),
-                  recognized: !!pre.result,
-                  ...(pre.result && regdocsIp(pre) ? { ip: true } : {}),
-                },
-              }
-            : {}),
-          ...(site ? { siteAppealId: site.appealId } : {}),
-        },
-      }),
-    );
+        );
     setBusy(false);
+    if (res.ok && ai?.keep) {
+      onClose();
+      toast(t('ai.cps.form.kept'));
+      return;
+    }
     if (res.ok) {
       const created = ContractorCreated.safeParse(res.data);
       refresh();
@@ -1147,6 +1179,7 @@ function NewContractorForm({
         return `${id}-reg-${k}`;
     }
   };
+  const missing = ai ? aiNeeds(d, { reports: calc ? sel : null, fee: showFee }) : [];
   const marks = rd
     ? regdocsMarks({
         st: rd,
@@ -1163,7 +1196,12 @@ function NewContractorForm({
           setD(next.d);
         },
       })
-    : null;
+    : ai
+      ? (field: string) =>
+          missing.some((k) => fieldId(AI_NEED_FIELD[k]) === field)
+            ? { need: true, tint: true }
+            : null
+      : null;
 
   const cancel = (
     <button type="button" className={buttonClass('ghost')} onClick={onClose}>
@@ -1239,6 +1277,35 @@ function NewContractorForm({
         }
       >
         {pre ? <RegdocsHead pre={pre} st={rd} /> : null}
+        {ai ? (
+          <div className="mb-3" data-cp-ai="">
+            <Note icon="spark">
+              {t('ai.cps.form.head')}{' '}
+              <b data-cp-ai-left="">
+                {missing.length
+                  ? t('ai.cps.form.left', {
+                      что: missing.map((k) => t(`ai.cps.miss.${k}`)).join(', '),
+                    })
+                  : t('ai.cps.form.ready')}
+              </b>{' '}
+              {t(ai.keep ? 'ai.cps.form.many' : 'ai.cps.form.one')}
+              {ai.reject ? (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className={linkButtonClass()}
+                    data-cp-ai-reject=""
+                    disabled={busy}
+                    onClick={ai.reject}
+                  >
+                    {t('ai.cps.form.reject')}
+                  </button>
+                </>
+              ) : null}
+            </Note>
+          </div>
+        ) : null}
         <FieldMarks.Provider value={marks}>
           <div className="flex flex-col gap-[18px]" data-cf="" data-step={phone ? step : undefined}>
             <FormToc phone={phone} step={step} onStep={goStep} mark={mark} />

@@ -45,26 +45,31 @@ export async function seedUiTexts(
   const rows = uiTextSeedRows(localization).map((r) => ({ ...r, lang: DEFAULT_UI_LANGUAGE }));
   if (rows.length === 0) return { inserted: 0, updated: 0, unchanged: 0 };
   const before = await db.$count(uiTexts);
-  const insert = db.insert(uiTexts).values(rows);
-  const touched = options.update
-    ? await insert
-        .onConflictDoUpdate({
-          target: [uiTexts.lang, uiTexts.key],
-          set: {
-            text: sql`excluded.text`,
-            section: sql`excluded.section`,
-            updatedAt: sql`now()`,
-            version: sql`${uiTexts.version} + 1`,
-          },
-          setWhere: sql`${uiTexts.updatedBy} is null
+  let touched = 0;
+  // Частями: у одного запроса не больше 65 534 параметров, а в словаре уже больше 16 тысяч текстов.
+  for (let i = 0; i < rows.length; i += 500) {
+    const insert = db.insert(uiTexts).values(rows.slice(i, i + 500));
+    const done = options.update
+      ? await insert
+          .onConflictDoUpdate({
+            target: [uiTexts.lang, uiTexts.key],
+            set: {
+              text: sql`excluded.text`,
+              section: sql`excluded.section`,
+              updatedAt: sql`now()`,
+              version: sql`${uiTexts.version} + 1`,
+            },
+            setWhere: sql`${uiTexts.updatedBy} is null
             and (${uiTexts.text}, ${uiTexts.section}) is distinct from (excluded.text, excluded.section)`,
-        })
-        .returning({ key: uiTexts.key })
-    : await insert.onConflictDoNothing().returning({ key: uiTexts.key });
+          })
+          .returning({ key: uiTexts.key })
+      : await insert.onConflictDoNothing().returning({ key: uiTexts.key });
+    touched += done.length;
+  }
   const inserted = (await db.$count(uiTexts)) - before;
   return {
     inserted,
-    updated: touched.length - inserted,
-    unchanged: rows.length - touched.length,
+    updated: touched - inserted,
+    unchanged: rows.length - touched,
   };
 }

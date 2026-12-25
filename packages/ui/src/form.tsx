@@ -93,6 +93,8 @@ export interface FieldMark {
   /** Отметка в подписи после текста (прототип v114 `.lf-mark` — «из документов» формы заявки). */
   label?: ReactNode;
   need?: boolean;
+  /** Подпись тоже оранжевая (прототип v222 `.fld.ai-miss>label`): форма, заполненная ИИ. */
+  tint?: boolean;
 }
 
 /**
@@ -120,7 +122,10 @@ export function Field(props: FieldProps) {
   const mark = useContext(FieldMarks)?.(id);
   const need = !!mark?.need && !error;
   const caption = (
-    <label htmlFor={id} className="text-[12px] font-semibold tracking-[.01em] text-muted">
+    <label
+      htmlFor={id}
+      className={`text-[12px] font-semibold tracking-[.01em] ${need && mark?.tint ? 'text-caution-label' : 'text-muted'}`}
+    >
       {label}
       {/* Отметка поля — до звёздочки: у прототипа «*» стоит в конце подписи (`.req::after`). */}
       {mark?.label ? <span className="ml-1 align-[1px]">{mark.label}</span> : null}

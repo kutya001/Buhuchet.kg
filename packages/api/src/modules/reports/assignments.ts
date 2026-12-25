@@ -17,6 +17,7 @@ import {
   updateAssignment,
   withOrgContext,
   type AssignableType,
+  type ListTexts,
   type Tx,
 } from '@buhuchet/db';
 import {
@@ -32,6 +33,7 @@ import {
   REPORT_MESSAGES,
   typeIncompatibility,
   type AssignmentFields,
+  type Translate,
 } from '@buhuchet/domain';
 import {
   AssignmentCreate,
@@ -47,6 +49,7 @@ import {
   AssignmentUpdate,
   Uuid,
 } from '@buhuchet/shared';
+import type { SQL } from 'drizzle-orm';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail, versionedSaveResponses } from '../../errors';
@@ -326,79 +329,106 @@ export function createAssignmentHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof createAssignmentRoute, AppEnv> {
   return async (c) => {
-    const { markPast, matrix, termStart, ...input } = c.req.valid('json');
+    const body = c.req.valid('json');
     const ctx = orgContextOf(c);
-    const t = await serverTexts(deps);
-    const tt = await translateOf(deps);
-    const today = todayOf(deps);
-    const scope = assigneeScopeOf(subjectOf(c));
-    const saved = await withOrgContext(deps.db, ctx, async (tx) => {
-      const type = await typeFor(tx, input.reportTypeCode, true);
-      const cp = await lockAssignee(tx, input.contractorId, scope);
-      refuseContractor(cp);
-      // Окно «Кто что сдаёт»: «с какого периода» — только один из прошлых периодов, предложенных окном.
-      if (matrix) {
-        refuseDirect(type);
-        const { past } = await assignmentPeriods(
-          tx,
-          { contractorId: input.contractorId, reportTypeCode: input.reportTypeCode, from: null },
-          { today, scope },
-        );
-        if (!input.fromMonth || !past.includes(input.fromMonth)) {
-          apiFail(400, 'validation_failed', 'Такого прошлого периода в окне нет', {
-            field: 'fromMonth',
-          });
-        }
-      }
-      // Неподходящий вид не назначается (прототип compatible: в подборе и массовом назначении он недоступен).
-      const why = typeIncompatibility(
-        type,
-        await compatibilitySubject(tx, input.contractorId),
-        await singleTaxRateRows(tx),
-        today,
-        tt,
-      );
-      if (why) {
-        apiFail(400, 'report_type_incompatible', incompatibilityText(why, tt), {
-          field: 'reportTypeCode',
-        });
-      }
-      // Строки единого налога не заданы — по основному и дополнительным ГКЭД, статусам и месту
-      // деятельности (ТЗ «ставка … подставляется по основному ГКЭД»; прототип enAuto). Ставку других
-      // видов выбирает экран назначения (п. А-2 docs/decisions.md).
-      if (isSingleTaxType(input.reportTypeCode) && input.enRates.length === 0) {
-        const subject = await singleTaxSubject(tx, input.contractorId);
-        const dicts = await contractorGkedDicts(
-          tx,
-          [subject.gked, ...subject.gkedExtra].filter((c): c is string => !!c),
-        );
-        input.enRates = defaultSingleTaxRates(subject, dicts.rates, dicts.index);
-      }
-      const fromMonth = input.fromMonth ?? (await assignmentDefaultFrom(tx, input, today));
-      await checkFields(tx, { ...input, fromMonth }, type);
-      if (input.responsibleEmployeeId) await checkResponsible(tx, input.responsibleEmployeeId);
-      const { reportConfirm } = await orgMenuSettings(tx, ctx.orgId);
-      return withReportErrors(() =>
-        createAssignment(
-          tx,
-          { ...input, fromMonth },
-          {
-            today,
-            scope,
-            markPast,
-            confirm: reportConfirm,
-            texts: assignmentTexts(t),
-            matrix,
-            termStart,
-          },
-        ),
-      );
-    });
+    const who = await assignmentWriter(deps, ctx.orgId, assigneeScopeOf(subjectOf(c)));
+    const saved = await withOrgContext(deps.db, ctx, (tx) => createAssignmentIn(tx, who, body));
     return c.json(
       { id: saved.assignment.id, version: saved.assignment.version, ...saved.effect },
       201,
     );
   };
+}
+
+/** Кто и когда назначает: `scope` — контрагенты, у которых сотрудник меняет отчёты. */
+export interface AssignmentWriter {
+  orgId: string;
+  scope: SQL | undefined;
+  today: string;
+  t: ListTexts;
+  tt: Translate;
+}
+
+export async function assignmentWriter(
+  deps: ApiDeps,
+  orgId: string,
+  scope: SQL | undefined,
+): Promise<AssignmentWriter> {
+  return {
+    orgId,
+    scope,
+    today: todayOf(deps),
+    t: await serverTexts(deps),
+    tt: await translateOf(deps),
+  };
+}
+
+/** Назначить внутри открытой транзакции: код «Назначить» экрана и предложения ИИ (доработки 25.12.2026, П14). */
+export async function createAssignmentIn(
+  tx: Tx,
+  { orgId, scope, today, t, tt }: AssignmentWriter,
+  { markPast, matrix, termStart, ...input }: AssignmentCreate,
+) {
+  const type = await typeFor(tx, input.reportTypeCode, true);
+  const cp = await lockAssignee(tx, input.contractorId, scope);
+  refuseContractor(cp);
+  // Окно «Кто что сдаёт»: «с какого периода» — только один из прошлых периодов, предложенных окном.
+  if (matrix) {
+    refuseDirect(type);
+    const { past } = await assignmentPeriods(
+      tx,
+      { contractorId: input.contractorId, reportTypeCode: input.reportTypeCode, from: null },
+      { today, scope },
+    );
+    if (!input.fromMonth || !past.includes(input.fromMonth)) {
+      apiFail(400, 'validation_failed', 'Такого прошлого периода в окне нет', {
+        field: 'fromMonth',
+      });
+    }
+  }
+  // Неподходящий вид не назначается (прототип compatible: в подборе и массовом назначении он недоступен).
+  const why = typeIncompatibility(
+    type,
+    await compatibilitySubject(tx, input.contractorId),
+    await singleTaxRateRows(tx),
+    today,
+    tt,
+  );
+  if (why) {
+    apiFail(400, 'report_type_incompatible', incompatibilityText(why, tt), {
+      field: 'reportTypeCode',
+    });
+  }
+  // Строки единого налога не заданы — по основному и дополнительным ГКЭД, статусам и месту
+  // деятельности (ТЗ «ставка … подставляется по основному ГКЭД»; прототип enAuto). Ставку других
+  // видов выбирает экран назначения (п. А-2 docs/decisions.md).
+  if (isSingleTaxType(input.reportTypeCode) && input.enRates.length === 0) {
+    const subject = await singleTaxSubject(tx, input.contractorId);
+    const dicts = await contractorGkedDicts(
+      tx,
+      [subject.gked, ...subject.gkedExtra].filter((c): c is string => !!c),
+    );
+    input.enRates = defaultSingleTaxRates(subject, dicts.rates, dicts.index);
+  }
+  const fromMonth = input.fromMonth ?? (await assignmentDefaultFrom(tx, input, today));
+  await checkFields(tx, { ...input, fromMonth }, type);
+  if (input.responsibleEmployeeId) await checkResponsible(tx, input.responsibleEmployeeId);
+  const { reportConfirm } = await orgMenuSettings(tx, orgId);
+  return withReportErrors(() =>
+    createAssignment(
+      tx,
+      { ...input, fromMonth },
+      {
+        today,
+        scope,
+        markPast,
+        confirm: reportConfirm,
+        texts: assignmentTexts(t),
+        matrix,
+        termStart,
+      },
+    ),
+  );
 }
 
 export const updateAssignmentRoute = createRoute({
@@ -507,25 +537,10 @@ export function endAssignmentHandler(
 ): RouteHandler<typeof endAssignmentRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
-    const { version, drop } = c.req.valid('json');
-    const t = await translateOf(deps);
-    const result = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
-      withReportErrors(() =>
-        endAssignment(tx, id, {
-          version,
-          today: todayOf(deps),
-          scope: assigneeScopeOf(subjectOf(c)),
-          drop,
-          reason: (n, m) =>
-            n
-              ? t('report.unassign.history') +
-                t('cp.pick.history.deleted_n', { n }) +
-                (m ? t('cp.pick.history.past_n', { m }) : '')
-              : undefined,
-          deleteReason: t('report.unassign.report_deleted'),
-        }),
-      ),
-    );
+    const body = c.req.valid('json');
+    const ctx = orgContextOf(c);
+    const who = await assignmentWriter(deps, ctx.orgId, assigneeScopeOf(subjectOf(c)));
+    const result = await withOrgContext(deps.db, ctx, (tx) => endAssignmentIn(tx, who, id, body));
     return c.json(
       {
         id: result.assignment.id,
@@ -536,4 +551,28 @@ export function endAssignmentHandler(
       200,
     );
   };
+}
+
+/** «Снять назначение» внутри открытой транзакции: код экрана и предложения ИИ. */
+export async function endAssignmentIn(
+  tx: Tx,
+  { scope, today, tt: t }: AssignmentWriter,
+  id: string,
+  { version, drop }: z.output<typeof AssignmentEnd>,
+) {
+  return withReportErrors(() =>
+    endAssignment(tx, id, {
+      version,
+      today,
+      scope,
+      drop,
+      reason: (n, m) =>
+        n
+          ? t('report.unassign.history') +
+            t('cp.pick.history.deleted_n', { n }) +
+            (m ? t('cp.pick.history.past_n', { m }) : '')
+          : undefined,
+      deleteReason: t('report.unassign.report_deleted'),
+    }),
+  );
 }

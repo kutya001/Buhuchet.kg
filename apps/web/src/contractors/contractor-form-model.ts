@@ -22,6 +22,7 @@ import {
   type UiTextKey,
 } from '@buhuchet/domain';
 import type {
+  AiContractorDraft,
   Contractor,
   CreateContractorRequest,
   UpdateContractorRequest,
@@ -209,6 +210,67 @@ export function siteDraft(
     contact: site.contact,
     note: site.note,
   };
+}
+
+/** Черновик из разговора с ИИ (доработки 25.12.2026, П15; прототип v222 `aiCpPrefill`). */
+export function aiDraft(
+  base: ContractorDraft,
+  v: AiContractorDraft,
+  codes: readonly PhoneCodeOption[],
+): ContractorDraft {
+  return {
+    ...base,
+    name: v.name,
+    inn: v.inn,
+    phone: v.phone ? splitPhone(v.phone, codes) : base.phone,
+    formCode: v.formCode ?? '',
+    regimeCode: v.regimeCode ?? '',
+    regime2Code: v.regime2Code ?? '',
+    gked: v.gked,
+    gkedExtra: v.gkedExtra,
+    taxOfficeCode: v.taxOfficeCode ?? '',
+    bizSize: v.bizSize,
+    benefits: v.benefits,
+    bases: v.bases,
+    responsibleId: v.responsibleEmployeeId ?? '',
+    head: v.head,
+    contact: v.contact,
+    contractNo: v.contractNo,
+    contractDate: v.contractDate ?? '',
+    note: v.note,
+    registration: registrationDraftOf(v.registration),
+    startDate: v.startDate,
+  };
+}
+
+/** Пустые обязательные поля формы от ИИ: их подсвечивает форма и называет строка «Осталось заполнить». */
+export type AiNeed = 'name' | 'inn' | 'phone' | 'gked' | 'form' | 'types' | 'fee' | 'responsible';
+export const AI_NEED_FIELD: Readonly<Record<AiNeed, FormField>> = {
+  name: 'name',
+  inn: 'inn',
+  phone: 'phone',
+  gked: 'gked',
+  form: 'formCode',
+  types: 'reports',
+  fee: 'tariff',
+  responsible: 'responsibleEmployeeId',
+};
+export function aiNeeds(
+  d: ContractorDraft,
+  o: { reports: readonly string[] | null; fee: boolean },
+): AiNeed[] {
+  const empty: Record<AiNeed, boolean> = {
+    name: !d.name.trim(),
+    inn: !d.inn.trim(),
+    phone: !d.phone.local.replace(/\D/g, ''),
+    gked: !d.gked,
+    form: !d.formCode,
+    // Пока отчёты подбираются, их не хватает только с виду.
+    types: d.kind === 'regular' && o.reports?.length === 0,
+    fee: o.fee && !d.fee.trim(),
+    responsible: !d.responsibleId,
+  };
+  return (Object.keys(empty) as AiNeed[]).filter((k) => empty[k]);
 }
 
 /** Выбранные отчёты: пока выбор не меняли — подобранные сами (прототип: `if(reg&&!st.picked)st.sel=…`). */

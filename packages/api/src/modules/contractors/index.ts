@@ -1,5 +1,6 @@
 import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
+import { newContractorLine } from '../ai/cps/form-line';
 import {
   assignContractorsHandler,
   assignContractorsRoute,
@@ -144,7 +145,7 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(regdocsRecognizeRoute, regdocsRecognizeHandler(deps))
       .openapi(getContractorRoute, getContractorHandler(deps))
       .openapi(contractorHistoryRoute, contractorHistoryHandler(deps))
-      .openapi(createContractorRoute, createContractorHandler(deps))
+      .openapi(createContractorRoute, createContractorHandler(deps, newContractorLine(deps)))
       .openapi(updateContractorRoute, updateContractorHandler(deps))
       .openapi(deleteContractorRoute, deleteContractorHandler(deps))
       .openapi(saveSocfundRoute, saveSocfundHandler(deps))

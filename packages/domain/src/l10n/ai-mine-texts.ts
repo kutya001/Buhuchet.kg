@@ -166,6 +166,10 @@ export const AI_MINE_TEXTS = {
   'ai.my.ask3_q': { ru: 'Напиши клиентам, сколько платить налогов', section: S },
   'ai.my.ask4': { ru: 'Суммы из файла', section: S },
   'ai.my.ask4_q': { ru: 'Проставь суммы из этого файла', section: S },
+  'ai.my.ask5': { ru: 'Мой план на день', section: S },
+  'ai.my.ask5_q': { ru: 'Составь мой план на день', section: S },
+  'ai.my.ask6': { ru: 'Проверь мою базу', section: S },
+  'ai.my.ask6_q': { ru: 'Проверь мою базу: у кого чего не хватает', section: S },
   'ai.my.mode': { ru: 'Режим изменений', section: S },
   'ai.my.mode_ask': { ru: 'Просить подтверждение', section: S },
   'ai.my.mode_ask_x': {

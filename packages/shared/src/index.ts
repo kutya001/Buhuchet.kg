@@ -60,6 +60,7 @@ export * from './datamart-admin';
 export * from './datamart-console';
 export * from './ai';
 export * from './ai-admin';
+export * from './ai-contractors';
 export * from './ai-log';
 export * from './ai-proposals';
 export * from './admin-telegram';

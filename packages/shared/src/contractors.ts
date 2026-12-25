@@ -22,6 +22,7 @@ import {
   TARIFF_PERIODS,
 } from '@buhuchet/domain';
 import { z } from 'zod';
+import { AiLineRef } from './ai-proposals';
 import { CHANGE_VIA, IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
 import { ContractorRegdocs } from './contractor-regdocs';
 import { YearMonth } from './kpi';
@@ -182,6 +183,8 @@ export const CreateContractorRequest = z.object({
   regdocs: ContractorRegdocs.optional(),
   /** «Создать контрагента» из обращения с сайта (доработки 20.12.2026, сайт П8): номер обращения. */
   siteAppealId: Uuid.optional(),
+  /** Форма заполнена из разговора с ИИ (доработки 25.12.2026, П15): какую строку предложения закрыть. */
+  aiLine: AiLineRef.optional(),
   /**
    * «Обязательно требовать прикрепления при поступлении» и «Обязательно требовать файл при оплате
    * налога» (прототип addCpDlg `nc-needf`, v194 `nc-needpf`): у постоянного при «Учёте оплаты налогов»,
