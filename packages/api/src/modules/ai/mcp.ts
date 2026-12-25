@@ -41,6 +41,12 @@ const rpcError = (code: number, message: string) => ({
 const MCP_BODY_MAX = 512 * 1024;
 const CLAUDE_ORIGINS = new Set(['https://claude.ai', 'https://claude.com']);
 
+/**
+ * Подписка на изменения списков: ответ — поток, который не кончается. На Vercel он держал функцию все 300 с и
+ * обрывался вместе с ней (docs/decisions.md п. О-112), а сообщать нам нечего: набор инструментов постоянный.
+ */
+const LISTEN = 'subscriptions/listen';
+
 const BEARER = /^Bearer ([A-Za-z0-9_-]{1,200})$/i;
 
 export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
@@ -50,7 +56,11 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
       const t = await textsOf(deps);
       const server = new McpServer(
         { name: 'buhuchet', title: 'Buhuchet.kg', version: deps.config.APP_VERSION },
-        { instructions: t(caller.isPlatformAdmin ? 'ai.mcp.about_admin' : 'ai.mcp.about') },
+        {
+          instructions: t(caller.isPlatformAdmin ? 'ai.mcp.about_admin' : 'ai.mcp.about'),
+          // Об изменении списков не сообщаем: иначе Claude держит открытым поток ожидания (LISTEN ниже).
+          capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
+        },
       );
       for (const tool of AI_TOOLS) {
         if (caller.isPlatformAdmin !== (tool.who === 'admin')) continue;
@@ -118,6 +128,11 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
       // Пачкой запросов обошёлся бы предел одновременной работы; в новых версиях протокола пачек нет.
       if (Array.isArray(parsedBody)) {
         return c.json(rpcError(-32600, 'Batch requests are not supported'), 400);
+      }
+      const ask = parsedBody as { method?: unknown; id?: unknown } | null;
+      if (ask?.method === LISTEN) {
+        const id = typeof ask.id === 'string' || typeof ask.id === 'number' ? ask.id : null;
+        return c.json({ ...rpcError(-32601, 'Method not found'), id });
       }
     }
     return handler.fetch(c.req.raw, {

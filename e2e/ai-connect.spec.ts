@@ -39,9 +39,11 @@ async function ownOrg(api: APIRequestContext, origin: string) {
 
 /** Claude: регистрация, просьба о доступе, обмен кода на токен и запросы MCP. */
 async function claude(api: APIRequestContext, site: string) {
-  const meta = (await (
-    await api.get('/.well-known/oauth-protected-resource/api/mcp', { maxRetries: 2 })
-  ).json()) as { resource: string; authorization_servers: string[] };
+  const found = await api.get('/.well-known/oauth-protected-resource/api/mcp', { maxRetries: 2 });
+  expect(found.status(), await found.text()).toBe(200);
+  // Описание хранит сеть доставки: после простоя Claude не ждёт запуска функции (О-112).
+  expect(found.headers()['cdn-cache-control']).toContain('stale-while-revalidate');
+  const meta = (await found.json()) as { resource: string; authorization_servers: string[] };
   expect(new URL(meta.resource).pathname).toBe('/api/mcp');
   const server = (await (
     await api.get('/.well-known/oauth-authorization-server', { maxRetries: 2 })

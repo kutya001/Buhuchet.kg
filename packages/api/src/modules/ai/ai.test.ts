@@ -231,7 +231,15 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
   it('описание входа: адрес и сервер — свои, как у сайта', async () => {
     const res = await f.app.request('/api/oauth/resource');
     expect(await res.json()).toMatchObject({ resource: MCP, authorization_servers: [SITE] });
-    expect(await (await f.app.request('/api/oauth/server')).json()).toMatchObject({
+    // Хранит только сеть доставки: описание отвечает сразу и после простоя; остальной вход не хранится.
+    expect(res.headers.get('cdn-cache-control')).toMatch(/^max-age=\d+, stale-while-revalidate=/);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('set-cookie')).toBeNull();
+    const server = await f.app.request('/api/oauth/server');
+    expect(server.headers.get('cdn-cache-control')).toBe(res.headers.get('cdn-cache-control'));
+    const token = await f.app.request('/api/oauth/token', { method: 'POST' });
+    expect(token.headers.get('cdn-cache-control')).toBeNull();
+    expect(await server.json()).toMatchObject({
       issuer: SITE,
       token_endpoint: `${SITE}/api/oauth/token`,
       code_challenge_methods_supported: ['S256'],
@@ -262,6 +270,45 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
       headers: { authorization: `Bearer ${access_token}` },
     });
     expect(api.status).toBe(401);
+  });
+
+  it('потока ожидания нет: подписку на изменения не обещаем и сразу отклоняем', async () => {
+    const { access_token } = await connect(acc);
+    const hello = (await rpc(
+      await mcp(access_token, 'initialize', {
+        protocolVersion: '2025-11-25',
+        capabilities: {},
+        clientInfo: { name: 'Claude', version: '1' },
+      }),
+    )) as { result: { capabilities: object } };
+    expect(hello.result.capabilities).toMatchObject({
+      tools: { listChanged: false },
+      prompts: { listChanged: false },
+    });
+    // Прежний вид запроса и новый (2026-07-28): на новый библиотека открывала поток без конца.
+    const notifications = { toolsListChanged: true };
+    const modern = {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'Claude', version: '1' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    };
+    for (const listen of [
+      await mcp(access_token, 'subscriptions/listen', { notifications }),
+      await mcp(
+        access_token,
+        'subscriptions/listen',
+        { notifications, _meta: modern },
+        { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'subscriptions/listen' },
+      ),
+    ]) {
+      expect(listen.headers.get('content-type')).toContain('application/json');
+      expect(await listen.json()).toEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        error: { code: -32601, message: 'Method not found' },
+      });
+    }
+    expect((await mcp(null, 'subscriptions/listen')).status).toBe(401);
   });
 
   it('чужое приложение и чужой адрес возврата доступа не просят', async () => {

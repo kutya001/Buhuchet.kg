@@ -25,6 +25,7 @@ import { clientIpSubject } from '../../client-ip';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { alertTexts, sendPlatformAlert } from '../../jobs/alerts';
+import { MAINTENANCE_HEADER } from '../../maintenance';
 import { notifyAdminAi } from './admin-notify';
 
 /*
@@ -64,16 +65,31 @@ type OauthError =
 const fail = (c: Context<AppEnv>, error: OauthError, about: string, status: 400 | 429 = 400) =>
   c.json({ error, error_description: about }, status);
 
-export const resourceMetadata = (deps: ApiDeps) => (c: Context<AppEnv>) =>
-  c.json({
+/**
+ * Описания одинаковы для всех и меняются только с выкладкой: их хранит сеть доставки, и после простоя ответ
+ * не ждёт запуска функции (docs/decisions.md п. О-112). Сутки ответ свежий, ещё месяц — отдаётся прежний, пока
+ * обновляется новый. Браузерам и прочим — по-прежнему `no-store`.
+ */
+const EDGE_CACHE = 'max-age=86400, stale-while-revalidate=2592000';
+
+/** Во время технических работ не хранить: в копии осталась бы отметка `x-maintenance` с их концом. */
+function edgeCached(c: Context<AppEnv>): void {
+  if (!c.res.headers.has(MAINTENANCE_HEADER)) c.header('cdn-cache-control', EDGE_CACHE);
+}
+
+export const resourceMetadata = (deps: ApiDeps) => (c: Context<AppEnv>) => {
+  edgeCached(c);
+  return c.json({
     resource: mcpResource(deps),
     authorization_servers: [siteOrigin(deps)],
     bearer_methods_supported: ['header'],
     resource_name: 'Buhuchet.kg',
   });
+};
 
 export const serverMetadata = (deps: ApiDeps) => (c: Context<AppEnv>) => {
   const site = siteOrigin(deps);
+  edgeCached(c);
   return c.json({
     issuer: site,
     authorization_endpoint: `${site}/api/oauth/authorize`,
