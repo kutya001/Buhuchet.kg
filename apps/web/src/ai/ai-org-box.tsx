@@ -12,15 +12,20 @@ import {
   Icon,
   Modal,
   Note,
+  Pill,
   useToast,
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useState } from 'react';
 import { api, callApi } from '../api-client';
 import { useCopyText } from '../kb/video/video-copy';
 import { useErrorText, useT } from '../l10n/provider';
+import { BOX_LINK_CLASS } from '../kb/kb-parts';
+import { tabHref } from '../shell/modules';
 import { AiCan } from './ai-can';
 import { aiConnectionsQuery } from './ai-data';
+import { AiOrgAccess, type AiPolicySave, type AiRolePick } from './ai-org-access';
 
 /**
  * «Моя организация» → «Настройки» → «Подключение ИИ» (доработки 25.12.2026, П1; прототип v221 `aiOrgBox`,
@@ -31,13 +36,19 @@ import { aiConnectionsQuery } from './ai-data';
 export function AiOrgBox({
   policy,
   own,
+  roles,
+  role,
   busy,
   save,
+  saveAccess,
 }: {
   policy: OrgPolicy;
   own: boolean;
+  roles: readonly { id: string; name: string }[];
+  role: AiRolePick;
   busy: boolean;
   save: (on: boolean) => Promise<void>;
+  saveAccess: AiPolicySave;
 }) {
   const t = useT();
   const client = useQueryClient();
@@ -58,7 +69,7 @@ export function AiOrgBox({
   };
 
   return (
-    <div data-ai-org="">
+    <div data-ai-org="" className={own && policy.aiEnabled ? '[column-span:all]' : undefined}>
       <Box title={t('ai.org.title')}>
         <CheckRow
           data-ai-org-switch=""
@@ -79,6 +90,7 @@ export function AiOrgBox({
         {own && policy.aiEnabled && info.data ? (
           <>
             <AiAddress url={info.data.url} />
+            <AiOrgAccess policy={policy} roles={roles} pick={role} busy={busy} save={saveAccess} />
             <div className="flex flex-col gap-2 border-t border-line pt-3">
               <b className="text-[13px]">{t('ai.org.conns')}</b>
               {items.length ? (
@@ -86,6 +98,12 @@ export function AiOrgBox({
               ) : (
                 <Hint>{t('ai.org.conns_empty')}</Hint>
               )}
+              <Hint>
+                {t('ai.acc.log')}{' '}
+                <Link href={tabHref('org', 'ailog')} className={BOX_LINK_CLASS}>
+                  {t('ai.acc.log_link')}
+                </Link>
+              </Hint>
             </div>
           </>
         ) : null}
@@ -112,7 +130,7 @@ export function AiOrgBox({
 }
 
 /** Адрес, который вставляют в Claude, с кнопкой «Скопировать адрес» (прототип `.ai-url`). */
-export function AiAddress({ url }: { url: string }) {
+export function AiAddress({ url, hint = true }: { url: string; hint?: boolean }) {
   const t = useT();
   const { copy, node } = useCopyText();
   return (
@@ -134,14 +152,21 @@ export function AiAddress({ url }: { url: string }) {
           {t('ai.org.copy')}
         </button>
       </div>
-      <Hint>{t('ai.org.address_hint')}</Hint>
+      {hint ? <Hint>{t('ai.org.address_hint')}</Hint> : null}
       {node}
     </div>
   );
 }
 
 /** Подключения с кнопкой «Отключить» (прототип `aiConnRow`, `aiConnOffAsk`). */
-export function AiConnectionList({ items }: { items: readonly AiConnection[] }) {
+export function AiConnectionList({
+  items,
+  stopped = false,
+}: {
+  items: readonly AiConnection[];
+  /** Подключение не отвечает целиком: выключено или нет права. */
+  stopped?: boolean;
+}) {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -166,7 +191,7 @@ export function AiConnectionList({ items }: { items: readonly AiConnection[] }) 
             data-ai-connection={c.name}
             className="flex flex-wrap items-center gap-2.5 border-t border-line py-2 first:border-t-0"
           >
-            <Icon name="spark" className="text-ok" />
+            <Icon name="spark" className={c.closedAt ? 'text-faint' : 'text-ok'} />
             <div className="min-w-0 flex-[1_1_140px]">
               <div className="text-[13.5px] font-medium">
                 {c.employeeName ? `${c.employeeName} · ${c.name}` : c.name}
@@ -178,9 +203,29 @@ export function AiConnectionList({ items }: { items: readonly AiConnection[] }) 
                 })}
               </Hint>
             </div>
-            <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => setAsk(c)}>
-              {t('ai.conn.off')}
-            </button>
+            {c.closedAt ? (
+              <Pill
+                tone={c.closedReason === 'idle' ? 'caution' : 'plain'}
+                icon={c.closedReason === 'idle' ? 'clock' : 'ban'}
+              >
+                {t(c.closedReason === 'idle' ? 'ai.my.closed_idle' : 'ai.my.closed')}
+              </Pill>
+            ) : (
+              <>
+                {stopped ? (
+                  <Pill tone="warn" icon="pause">
+                    {t('ai.my.stopped')}
+                  </Pill>
+                ) : null}
+                <button
+                  type="button"
+                  className={buttonClass('ghost', 'sm')}
+                  onClick={() => setAsk(c)}
+                >
+                  {t('ai.conn.off')}
+                </button>
+              </>
+            )}
           </li>
         ))}
       </ul>

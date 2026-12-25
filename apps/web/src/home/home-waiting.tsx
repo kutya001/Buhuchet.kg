@@ -1,10 +1,11 @@
 'use client';
 
-import { formatDateRu, type UiTextKey } from '@buhuchet/domain';
+import { formatDateRu } from '@buhuchet/domain';
 import type { HomeWaitingItem } from '@buhuchet/shared';
 import { Box, Icon, linkButtonClass, Pill, type IconName } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type KeyboardEvent } from 'react';
+import { AI_KIND_ICON, AI_KIND_TEXT } from '../ai/ai-look';
 import { homeWaitingQuery } from '../calendar/calendar-data';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
@@ -20,23 +21,6 @@ const LOOK: Readonly<Record<HomeWaitingItem['kind'], { icon: IconName; cls: stri
   report_confirm: { icon: 'hourglass', cls: 'bg-info-bg text-info' },
 };
 
-/** Виды предложений словами; незнакомый вид — без подписи. */
-const AI_KIND_TEXT: Readonly<Record<string, UiTextKey>> = {
-  sums: 'ai.prop.kind.sums',
-  kpi: 'ai.prop.kind.kpi',
-  tasks: 'ai.prop.kind.tasks',
-  comments: 'ai.prop.kind.comments',
-  message: 'ai.prop.kind.message',
-};
-
-/** Значок вида предложения (прототип `AI_KIND`); у незнакомого — общий. */
-const AI_KIND_ICON: Readonly<Record<string, IconName>> = {
-  sums: 'coins',
-  kpi: 'gauge',
-  tasks: 'task',
-  comments: 'chat',
-  message: 'tg',
-};
 const iconOf = (x: HomeWaitingItem) => AI_KIND_ICON[x.ai?.kind ?? ''] ?? LOOK[x.kind].icon;
 
 /** Вторая строка (прототип `t2`): что случилось, причина, кто выполнил или сдал. */

@@ -31,6 +31,7 @@ export const AI_MINE_TEXTS = {
   'ai.acc.aria_w': { ru: '{раздел}: предлагать изменения', section: S },
   'ai.acc.for': { ru: 'Для кого', section: S },
   'ai.acc.all': { ru: 'Все роли', section: S },
+  'ai.acc.owner': { ru: 'Владелец организации', section: S },
   'ai.acc.role_own': { ru: '{роль} · своя настройка', section: S },
   'ai.acc.has_own': { ru: 'У этой роли своя настройка', section: S },
   'ai.acc.same': { ru: 'Вернуть как у всех ролей', section: S },
