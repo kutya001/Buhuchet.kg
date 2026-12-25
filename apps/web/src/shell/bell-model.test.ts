@@ -56,6 +56,7 @@ describe('куда ведёт строка — как bellGo прототипа'
       kind: 'href',
       href: `/app/reports/all?report=${ID}`,
     });
+    expect(bellGoOf({ kind: 'ai_adm', id: ID }, ctx)).toMatchObject({ kind: 'href' });
     expect(bellGoOf({ kind: 'task', id: ID }, ctx)).toEqual({
       kind: 'href',
       href: `/app/tasks/mine?task=${ID}`,

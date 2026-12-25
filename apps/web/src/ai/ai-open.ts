@@ -12,7 +12,7 @@ export function aiRecordHref(open: NonNullable<AiProposalLine['open']>): string 
     case 'lead':
       return `${tabHref('orgs', 'leads')}?lead=${open.id}`;
     case 'req':
-      return `${tabHref('pdicts', 'requests')}?rq=${open.id}`;
+      return `${tabHref('reqs', 'all')}?rq=${open.id}`;
     case 'nav':
       return `${APP_PATH}/${open.id}`;
     default:

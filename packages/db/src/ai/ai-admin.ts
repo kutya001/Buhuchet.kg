@@ -21,6 +21,7 @@ import {
 } from '../list';
 import { writePlatformHistory } from '../platform-history';
 import { aiConnections, aiLog, aiPlatform } from '../schema';
+import { adminUsers } from '../admin/admin-users';
 import { textLiteral } from '../sql-text';
 
 /*
@@ -253,4 +254,62 @@ export async function adminInOrg<T>(tx: Tx, orgId: string, fn: () => Promise<T>)
   const result = await fn();
   await tx.execute(sql`select set_config('app.org_id', '', true)`);
   return result;
+}
+
+export interface AiOrgRow {
+  id: string;
+  name: string;
+  active: boolean;
+  contractors: number;
+  /** Последний вход любого сотрудника; null — не входил никто. */
+  lastLoginAt: Date | null;
+  actions: number;
+  submitted: number;
+}
+
+/**
+ * Организации для ИИ администратора (прототип `AIA_TOOLS.orgs`): дольше всех не заходившие сверху. «Активность»
+ * Админки считает вход только внутри периода, а вопрос «кто давно не заходил» — про последний вход вообще.
+ * Не администратору оба представления и функция отвечают пусто.
+ */
+export async function listAiOrgs(
+  tx: Tx,
+  p: { q?: string | undefined; limit: number; offset: number; from: string; to: string },
+): Promise<{ total: number; items: AiOrgRow[] }> {
+  const last = tx
+    .select({
+      orgId: adminUsers.orgId,
+      at: sql<Date | null>`max(${adminUsers.lastLoginAt})`.mapWith(adminUsers.lastLoginAt).as('at'),
+    })
+    .from(adminUsers)
+    .groupBy(adminUsers.orgId)
+    .as('last');
+  const where = p.q
+    ? sql`strpos(lower(${orgs.name}), lower(${p.q})) > 0 or strpos(coalesce(${orgs.inn}, ''), ${p.q}) > 0`
+    : undefined;
+  const [all] = await tx.select({ n: count() }).from(orgs).where(where);
+  const rows = await tx
+    .select({
+      id: orgs.id,
+      name: orgs.name,
+      status: orgs.status,
+      contractors: orgs.contractors,
+      lastLoginAt: last.at,
+      actions: sql<number>`coalesce(a.actions, 0)`,
+      submitted: sql<number>`coalesce(a.submitted, 0)`,
+    })
+    .from(orgs)
+    .leftJoin(last, eq(last.orgId, orgs.id))
+    .leftJoin(
+      sql`app.admin_org_activity(${p.from}::date, ${p.to}::date) a`,
+      sql`a.org_id = ${orgs.id}`,
+    )
+    .where(where)
+    .orderBy(sql`${last.at} asc nulls first`, orgs.createdAt, orgs.id)
+    .limit(p.limit)
+    .offset(p.offset);
+  return {
+    total: all!.n,
+    items: rows.map(({ status, ...r }) => ({ ...r, active: status === 'active' })),
+  };
 }

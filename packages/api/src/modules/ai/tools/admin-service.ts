@@ -65,6 +65,7 @@ export const adminLeadsTool = defineAiTool({
     return table(t, list, {
       found: t(a.status === 'new' ? 'ai.adm.leads_new' : 'ai.adm.leads_found', { n: list.total }),
       none: t(a.status === 'new' ? 'ai.adm.leads_new_none' : 'ai.adm.leads_none'),
+      note: t('ai.adm.data_note'),
       head: [
         ...['at', 'firm', 'name', 'phone', 'size', 'status'].map((k) => t(`leads.col.${k}`)),
         t('ai.col.id'),
@@ -191,6 +192,7 @@ export const adminRequestsTool = defineAiTool({
         n: list.total,
       }),
       none: t(a.state === 'waiting' ? 'ai.adm.reqs_done' : 'ai.adm.reqs_none'),
+      note: t('ai.adm.data_note'),
       head: [
         ...['no', 'org', 'kind', 'topic', 'st', 'at'].map((k) => t(`rq.col.${k}`)),
         t('ai.col.id'),

@@ -1,4 +1,4 @@
-import { AI_LOG_RESULTS } from '@buhuchet/domain';
+import { AI_LOG_RESULTS, type AiLogResult } from '@buhuchet/domain';
 import { AiLogList } from '@buhuchet/shared';
 import { z } from 'zod';
 import { defineAiTool } from '../tool';
@@ -6,10 +6,13 @@ import { dash, describeList, listQuery, moment, page, searchArg, table } from '.
 
 const day = z.iso.date().optional();
 
+/** Строки решений названы по предложению: в названии бывает текст задачи или имя клиента организации. */
+const DECISIONS: ReadonlySet<AiLogResult> = new Set(['accepted', 'rejected', 'direct', 'sent']);
+
 /**
  * «Журнал ИИ» администратора (П12, решение заказчика 25.12.2026): ИИ получает только строки — кто, когда, что
- * запросил и чем кончилось. Ответов и условий здесь нет, и поиск по ним не идёт: по совпадению их можно было
- * бы угадать.
+ * запросил и чем кончилось. Ответов, условий и названий предложений здесь нет, и поиск по ним не идёт: по
+ * совпадению их можно было бы угадать.
  */
 export const adminAiLogTool = defineAiTool({
   name: 'admin_ai_log',
@@ -25,7 +28,7 @@ export const adminAiLogTool = defineAiTool({
       .enum(AI_LOG_RESULTS)
       .optional()
       .describe('Итог: refused — отказ, error — ошибка, proposal — предложение и другие'),
-    q: searchArg,
+    q: searchArg.describe('Часть названия организации или имени сотрудника'),
     page,
   }),
   describe: (a, t) =>
@@ -53,7 +56,7 @@ export const adminAiLogTool = defineAiTool({
           ...(a.result && { res: { type: 'enum', vals: [a.result] } }),
         },
       }),
-      qcols: 'org,who,q',
+      qcols: 'org,who',
     });
     return table(t, list, {
       found: t('ai.adm.log_found', { n: list.total }),
@@ -63,7 +66,7 @@ export const adminAiLogTool = defineAiTool({
         moment(x.at),
         x.orgName,
         x.person,
-        x.title,
+        DECISIONS.has(x.result) ? t('ai.adm.log_decision') : x.title,
         t(`ai.log.res.${x.result}`),
         dash(x.rows),
       ],

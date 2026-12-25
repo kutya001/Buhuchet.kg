@@ -258,11 +258,25 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     expect(staff).toContain('platform_help');
     expect(staff.filter((n) => n.startsWith('admin_'))).toEqual([]);
     // Чужая функция сотруднику не выполняется, даже если назвать её самому.
-    const foreign = await rpc<{ isError?: boolean } | undefined>(s, 'tools/call', {
-      name: 'admin_organizations',
-      arguments: {},
-    }).catch(() => undefined);
-    expect(foreign?.isError ?? true).toBe(true);
+    const foreign = await f.app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${s}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'admin_organizations', arguments: {} },
+      }),
+    });
+    const refusal = await foreign.text();
+    expect(foreign.status, refusal).toBe(200);
+    expect(refusal).toMatch(/"error":|"isError":true/);
+    expect(refusal).toContain('admin_organizations');
+    expect(refusal).not.toContain('Последний вход');
     const prompts = async (token: string) =>
       (await rpc<{ prompts: { name: string }[] }>(token, 'prompts/list')).prompts.map(
         (x) => x.name,
@@ -334,6 +348,91 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     expect((await call(token, 'admin_ai_log', { ...days, result: 'error' })).text).toContain(
       'Обращений не было',
     );
+  });
+
+  it('журнал для ИИ: названия предложений и имена клиентов из решений не отдаются', async () => {
+    const token = await tokenOf(admin);
+    await f.t.admin.db.insert(schema.aiLog).values({
+      at: new Date('2026-10-18T03:00:00Z'),
+      orgId: f.a.orgId,
+      userId: f.a.ownerUserId,
+      userName: 'Владелец А',
+      aiName: 'Claude',
+      tool: 'propose_comments',
+      title: 'Предложение: Комментарий к задаче «Штраф, не говорить клиенту»',
+      section: 'tasks',
+      args: '',
+      result: 'accepted',
+    });
+    // Без дат — за сегодня по часам сервера (18.10.2026).
+    const today = await call(token, 'admin_ai_log');
+    expect(today.text).toContain('Решение по предложению');
+    expect(today.text).not.toContain('Штраф');
+    const found = await call(token, 'admin_ai_log', { from: '2026-01-01', q: 'Штраф' });
+    expect(found.text).toContain('Обращений не было');
+  });
+
+  it('сбои за сутки: упавший запуск и ошибка бота есть, старше суток — нет', async () => {
+    const at = (iso: string) => new Date(iso);
+    await f.t.admin.db.insert(schema.schedulerRuns).values(
+      (
+        [
+          ['2026-10-18T01:00:00Z', 'ночной сбой'],
+          ['2026-10-15T01:00:00Z', 'давний сбой'],
+        ] as const
+      ).map(([time, error]) => ({
+        job: 'cleanup',
+        slot: at(time),
+        startedAt: at(time),
+        finishedAt: at(time),
+        ok: false,
+        error,
+      })),
+    );
+    await f.t.admin.db.insert(schema.telegramOutbox).values({
+      userId: f.a.ownerUserId,
+      chatId: 700_100_200,
+      kind: 'reminders',
+      text: 'Напоминание',
+      status: 'error',
+      lastError: '403: bot was blocked',
+      createdAt: at('2026-10-18T02:00:00Z'),
+    });
+    const { text, failed } = await call(await tokenOf(admin), 'admin_failures');
+    expect(failed, text).toBe(false);
+    expect(text).toContain('ночной сбой');
+    expect(text).toContain('bot was blocked');
+    expect(text).not.toContain('давний сбой');
+  });
+
+  it('организации: дольше не заходившие — сверху, дата входа — без ограничения периодом', async () => {
+    const at = (user: string, time: string | null) =>
+      f.t.admin.db
+        .update(schema.users)
+        .set({ lastLoginAt: time ? new Date(time) : null })
+        .where(eq(schema.users.id, user));
+    const before = await f.t.admin.db
+      .select({ id: schema.users.id, at: schema.users.lastLoginAt })
+      .from(schema.users);
+    try {
+      await f.t.admin.db.update(schema.users).set({ lastLoginAt: null });
+      const token = await tokenOf(admin);
+      const names = async () => {
+        const { text } = await call(token, 'admin_organizations');
+        const [a, b] = [text.indexOf(f.a.orgId), text.indexOf(f.b.orgId)];
+        expect(Math.min(a, b), text).toBeGreaterThan(0);
+        return { text, order: a < b ? 'ab' : 'ba' };
+      };
+      await at(f.a.ownerUserId, '2025-03-05T05:00:00Z');
+      const never = await names();
+      expect(never.order).toBe('ba');
+      expect(never.text).toContain('05.03.2025');
+      expect(never.text).toContain('не заходили');
+      await at(f.b.ownerUserId, '2026-10-17T05:00:00Z');
+      expect((await names()).order).toBe('ab');
+    } finally {
+      for (const u of before) await at(u.id, u.at?.toISOString() ?? null);
+    }
   });
 
   it('раздел закрыт в «Доступах» — отказ с причиной и строка журнала', async () => {
@@ -521,6 +620,17 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     expect((await window(p.id)).state).toBe('done');
   });
 
+  it('ответ на запрос ждёт «Принять» и в режиме «Делать сразу»: он уходит в чужую организацию', async () => {
+    expect((await setting({ k: 'fast', v: true })).status).toBe(200);
+    const text = 'Ответ без нажатия';
+    const { p } = await offer(await tokenOf(admin), 'admin_propose_reply', { id: requestId, text });
+    expect(p).toMatchObject({ state: 'wait', direct: false });
+    const card = (await (
+      await apiRequest(f.app, 'GET', `/api/requests/${requestId}`, acc)
+    ).json()) as { feed: { text: string }[] };
+    expect(card.feed.map((m) => m.text)).not.toContain(text);
+  });
+
   it('ответ на запрос: автор успел написать — «изменилось», ничего не отправлено', async () => {
     const token = await tokenOf(admin);
     const { p } = await offer(token, 'admin_propose_reply', {
@@ -632,15 +742,9 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
 
     expect(await (await accept(p)).json()).toMatchObject({ written: 2 });
     expect((await rate()).explanation).toBe('Новое пояснение');
-    const history = await apiRequest(
-      f.app,
-      'GET',
-      '/api/admin/platform-dicts/taxes/history',
-      admin,
-    );
-    const taxes = history.ok
-      ? await history.text()
-      : await (await apiRequest(f.app, 'GET', '/api/admin/tax-ref/history', admin)).text();
+    const history = await apiRequest(f.app, 'GET', '/api/admin/tax-ref/history', admin);
+    expect(history.status).toBe(200);
+    const taxes = await history.text();
     expect(taxes).toContain('через ИИ');
   });
 
@@ -687,6 +791,24 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     const roles = await call(token, 'platform_help', { question: 'где роли и права сотрудников' });
     expect(roles.text).toContain('не хватает права');
     expect(roles.failed).toBe(false);
+    // Вопрос приёмки ТЗ: с правом — ссылка на «Должников», без права — чего не хватает.
+    const debt = { question: 'Кто мне должен за обслуживание?' };
+    const [org] = await f.t.admin.db
+      .select()
+      .from(schema.orgSettings)
+      .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    const features = (set: Record<string, boolean>) =>
+      f.t.admin.db
+        .update(schema.orgSettings)
+        .set({ features: set })
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    await features({ ...org!.features, fee: true });
+    const byOwner = await call(await tokenOf(owner), 'platform_help', debt);
+    const byStaff = await call(token, 'platform_help', debt);
+    await features(org!.features);
+    expect(byOwner.text).toContain(`${SITE}/app/cps/debtors`);
+    expect(byStaff.text).toMatch(/Должники\. Экран закрыт: не хватает права «[^»]+»/);
+    expect(byStaff.text).not.toContain('/app/cps/debtors');
     const article = /\| (a[\w]+) \|/.exec(
       (await call(token, 'platform_help', { question: 'как отметить отчёт сданным' })).text,
     )?.[1];

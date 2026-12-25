@@ -72,6 +72,8 @@ export const replyKind: AiProposalKind = {
   who: 'admin',
   section: 'reqs',
   bell: 'req',
+  // Ответ уходит в другую организацию и в Telegram: без нажатия человека — никогда, как сообщение клиенту.
+  always: true,
   head: ['ai.prop.adm.col.request', 'ai.prop.adm.col.reply'],
   check: requestCheck((row, line) =>
     messages(row) !== line.before?.n
