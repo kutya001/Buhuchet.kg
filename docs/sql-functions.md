@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 271; с повышенными правами (SECURITY DEFINER): 245, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 117 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 167 (их проверяют тесты методов API, которые функцию используют).
+Функций: 271; с повышенными правами (SECURITY DEFINER): 245, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 117 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 166 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -97,7 +97,7 @@
 | `app.ai_client_save` | ai | 0213_ai_connect | definer | нет | нет |
 | `app.ai_close` | ai | 0213_ai_connect | definer | нет | нет |
 | `app.ai_code_exchange` | ai | 0213_ai_connect | definer | нет | нет |
-| `app.ai_code_issue` | ai | 0213_ai_connect | definer | да | нет |
+| `app.ai_code_issue` | ai | 0213_ai_connect | definer | да | `packages/api/src/modules/ai/ai.test.ts` |
 | `app.ai_connection_close` | ai | 0213_ai_connect | definer | да | нет |
 | `app.ai_employee_changed` | ai | 0213_ai_connect | definer | да | нет |
 | `app.ai_token_refresh` | ai | 0213_ai_connect | definer | нет | нет |
