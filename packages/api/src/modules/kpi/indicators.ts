@@ -19,6 +19,7 @@ import {
   type Tx,
 } from '@buhuchet/db';
 import {
+  neverServed,
   applyWho,
   formatText,
   hasPermission,
@@ -81,7 +82,7 @@ const listResponse = {
 /** Неразовые контрагенты в области сотрудника (без архива): «Кому вести» и счёт «у N из M». */
 async function visibleRegular(tx: Tx, subject: AccessSubject) {
   const list = await kpiContractorRecords(tx, { scope: kpiScopeOf(subject) });
-  return list.filter((c) => c.kind !== 'oneoff');
+  return list.filter((c) => !neverServed(c));
 }
 
 function indicatorBody(r: IndicatorRecord, on: number, setup = true): Indicator {
@@ -185,7 +186,7 @@ async function whoPlan(
   body: IndicatorSave,
 ) {
   const all = (await kpiContractorRecords(tx, { scope: undefined, archived: true })).filter(
-    (c) => c.kind !== 'oneoff',
+    (c) => !neverServed(c),
   );
   const visible = new Set((await visibleRegular(tx, subject)).map((c) => c.id));
   const targets = id ? await loadTargets(tx) : new Map();

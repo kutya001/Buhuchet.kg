@@ -91,6 +91,32 @@ export const ToRegularRequest = z.strictObject({
 });
 export type ToRegularRequest = z.infer<typeof ToRegularRequest>;
 
+/** «Перевести в разовые» (доработки 25.12.2026, часть 2, П2): с этого или со следующего месяца, причина. */
+export const ToOneoffRequest = z.strictObject({
+  from: YearMonth,
+  reason: PauseReason.default(''),
+  version: RecordVersion,
+});
+export type ToOneoffRequest = z.infer<typeof ToOneoffRequest>;
+
+/** «Что изменится» в окне «Перевести в разовые»: для каждого месяца, с которого можно перевести. */
+export const ToOneoffImpact = z.object({
+  options: z.array(
+    z.object({
+      from: YearMonth,
+      /** Отчётов «К сдаче» за месяцы обслуживания останется. */
+      left: z.number().int().nonnegative(),
+      /** Отчётов за следующие периоды станет «Не требуется». */
+      notRequired: z.number().int().nonnegative(),
+      /** Перевести с этого месяца нельзя: за него уже есть оплата за обслуживание. */
+      paid: z.boolean(),
+    }),
+  ),
+  /** Долг за обслуживание; null — плата не видна. */
+  debt: Tyiyn.nullable(),
+});
+export type ToOneoffImpact = z.infer<typeof ToOneoffImpact>;
+
 /** «В архив» выбранных (из карточки — один): все или никто. */
 export const ArchiveContractorsRequest = z.strictObject({ ids: z.array(Uuid).min(1).max(500) });
 export type ArchiveContractorsRequest = z.infer<typeof ArchiveContractorsRequest>;

@@ -1,7 +1,7 @@
 import { periodsWithoutOff, type ServicePeriod, type YearMonth } from '@buhuchet/domain';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
-import { contractorFeeMonths, contractorServicePeriods } from '../schema';
+import { contractorFeeMonths, contractors, contractorServicePeriods } from '../schema';
 
 /** Период обслуживания из базы: с причиной приостановки, которая начинается после него. */
 export interface ServicePeriodRow extends ServicePeriod {
@@ -12,6 +12,14 @@ export interface ServicePeriodRow extends ServicePeriod {
 const monthOfDate = (d: string): YearMonth => d.slice(0, 7);
 /** «2026-10» → «2026-10-01». */
 export const dateOfMonth = (m: YearMonth) => `${m}-01`;
+
+/**
+ * Контрагент обслуживается или обслуживался: постоянный либо разовый, переведённый из постоянных, — у него остались
+ * периоды, а с ними начисления, долг, отчёты и показатели прежних месяцев (доработки 25.12.2026, часть 2, П2;
+ * правило `neverServed` домена). Запрос — из `contractors`.
+ */
+export const everServed = (): SQL<boolean> =>
+  sql<boolean>`("contractors"."kind" <> 'oneoff' or exists (select 1 from ${contractorServicePeriods} sp where sp.contractor_id = "contractors"."id" and sp.to_month is not null))`;
 
 /** Периоды обслуживания контрагентов по порядку (нет периодов — пустой список). */
 export async function servicePeriodsOf(

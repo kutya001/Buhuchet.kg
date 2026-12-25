@@ -1,4 +1,5 @@
 import {
+  pageContractorFacts,
   contractorPageSectionShown,
   contractorTaxTransfer,
   feeTransfer,
@@ -132,13 +133,14 @@ export type FeeRequisite =
 
 async function feeTransferOf(
   tx: Tx,
-  cp: { id: string; oneOff: boolean },
+  cp: { id: string },
 ): Promise<
   { state: 'ok'; of: TransferOf } | { state: 'none' } | { state: 'hidden'; section: 'pay' | 'fee' }
 > {
   if (!(await contractorPageSectionShown(tx, cp.id, 'pay')))
     return { state: 'hidden', section: 'pay' };
-  if (cp.oneOff || !(await contractorPageSectionShown(tx, cp.id, 'fee'))) {
+  const facts = await pageContractorFacts(tx, cp.id);
+  if (!facts || facts.neverServed || !(await contractorPageSectionShown(tx, cp.id, 'fee'))) {
     return { state: 'hidden', section: 'fee' };
   }
   const of = await feeTransfer(tx);
@@ -148,13 +150,13 @@ async function feeTransferOf(
 /**
  * Реквизиты для обслуживания (прототип `pgFeeAcc`): основной счёт организации для обслуживания, пока
  * клиенту показан «Как оплатить». Функцию «Плата за обслуживание» проверяет вызывающий. Как на странице
- * (`showFee`): ещё и пока показан раздел «Оплата за обслуживание» и контрагент не разовый — бот не
+ * (`showFee`): ещё и пока показан раздел «Оплата за обслуживание» и контрагент был на постоянном обслуживании — бот не
  * отдаёт того, чего не отдаёт страница (docs/deviations.md п. К-9).
  */
 export async function feeRequisiteOf(
   tx: Tx,
   t: Translate,
-  cp: { id: string; oneOff: boolean },
+  cp: { id: string },
 ): Promise<FeeRequisite> {
   const r = await feeTransferOf(tx, cp);
   return r.state === 'ok' ? { state: 'ok', block: await blockOf(tx, t, r.of) } : r;
@@ -164,8 +166,8 @@ export async function feeRequisiteOf(
 export async function feeRequisite(
   tx: Tx,
   t: Translate,
-  cp: { id: string; kind: ContractorKind },
+  cp: { id: string },
 ): Promise<TransferBlock | null> {
-  const r = await feeRequisiteOf(tx, t, { id: cp.id, oneOff: cp.kind === 'oneoff' });
+  const r = await feeRequisiteOf(tx, t, cp);
   return r.state === 'ok' ? r.block : null;
 }

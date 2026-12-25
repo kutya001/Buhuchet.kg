@@ -12,6 +12,7 @@ import {
   type TargetWrite,
 } from '@buhuchet/db';
 import {
+  neverServed,
   activeIndicators,
   indicatorOn,
   indicatorStart,
@@ -77,7 +78,7 @@ export function whoHandler(deps: ApiDeps): RouteHandler<typeof whoRoute, AppEnv>
         listIndicators(tx),
         kpiContractorRecords(tx, { scope: kpiScopeOf(subjectOf(c)) }),
       ]);
-      const contractors = records.filter((r) => r.kind !== 'oneoff');
+      const contractors = records.filter((r) => !neverServed(r));
       const targets = await loadTargets(
         tx,
         contractors.map((r) => r.id),
@@ -129,7 +130,7 @@ async function targetContractors(
 ): Promise<Map<string, KpiContractorRecord>> {
   const unique = [...new Set(ids)];
   const rows = await kpiContractorRecords(tx, { scope, ids: unique });
-  const ok = rows.filter((r) => r.kind !== 'oneoff');
+  const ok = rows.filter((r) => !neverServed(r));
   if (ok.length !== unique.length) notFound();
   return new Map(ok.map((r) => [r.id, r]));
 }

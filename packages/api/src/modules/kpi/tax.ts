@@ -11,6 +11,7 @@ import {
   type Tx,
 } from '@buhuchet/db';
 import {
+  neverServed,
   cellState,
   formatText,
   hasPermission,
@@ -145,7 +146,7 @@ export function taxBoxHandler(deps: ApiDeps): RouteHandler<typeof taxBoxRoute, A
       });
       const editable = canEditValues(subject, record);
       const canSetup = hasPermission(subject, 'indSetup');
-      const live = record.kind !== 'oneoff' && record.serviceStatus !== 'archived';
+      const live = !neverServed(record) && record.serviceStatus !== 'archived';
       // Показатель роли — первый по порядку действующий с отметкой (прототип kTaxInd).
       const found = roles.flatMap((role) => {
         const r = data.indicators.find((x) => !x.archived && x.taxRole === role);

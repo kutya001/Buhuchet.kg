@@ -8,6 +8,7 @@ import {
   type Tx,
 } from '@buhuchet/db';
 import {
+  neverServed,
   activeIndicators,
   addMonths,
   canSeeContractor,
@@ -140,7 +141,7 @@ export function cardHandler(deps: ApiDeps): RouteHandler<typeof cardRoute, AppEn
           offSince: offSince(i, data.book, id),
         };
       });
-      const active = record.kind !== 'oneoff' && record.serviceStatus === 'active';
+      const active = !neverServed(record) && record.serviceStatus === 'active';
       const missing = active ? missingMonths(data.book, [kc], today) : [];
       const statuses = await monthStatuses(
         tx,
@@ -152,7 +153,7 @@ export function cardHandler(deps: ApiDeps): RouteHandler<typeof cardRoute, AppEn
         contractor: {
           id,
           name: record.name,
-          oneOff: record.kind === 'oneoff',
+          oneOff: neverServed(record),
           paused: record.serviceStatus === 'paused',
           archived: record.serviceStatus === 'archived',
         },

@@ -1,6 +1,7 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import { kpiContractorOf, kpiContractorRecords, loadKpiData, loadMonths } from '@buhuchet/db';
 import {
+  neverServed,
   activeIndicators,
   gridMonths,
   gridRows,
@@ -66,7 +67,7 @@ export function gridHandler(deps: ApiDeps): RouteHandler<typeof gridRoute, AppEn
     const { from, to, months, cut } = gridMonths(query.from, query.to);
     const body = await inKpi(deps, c, async (tx) => {
       const records = (await kpiContractorRecords(tx, { scope: kpiScopeOf(subject) }))
-        .filter((r) => r.kind !== 'oneoff')
+        .filter((r) => !neverServed(r))
         .sort(byContractorName);
       const data = await loadKpiData(tx, {
         contractorIds: records.map((r) => r.id),
@@ -153,7 +154,7 @@ export function gridExportHandler(deps: ApiDeps): RouteHandler<typeof gridExport
           const records = (await kpiContractorRecords(tx, { scope: kpiScopeOf(subject) }))
             .filter(
               (x) =>
-                x.kind !== 'oneoff' &&
+                !neverServed(x) &&
                 (!cps.size || cps.has(x.id)) &&
                 (!body.resp || x.responsibleEmployeeId === body.resp) &&
                 (!q || searchText(x.name).includes(q) || x.inn.includes(q)),

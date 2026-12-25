@@ -131,7 +131,7 @@ describe.each(fixture.datasets)('$name — как в прототипе', (d) =>
           id,
           f.debt,
           f.advance,
-          canAcceptFeePayment(c, c.archived, f),
+          canAcceptFeePayment(c.archived, f),
           currentTariff(c.tariffs, today)?.amount,
         );
       }),
@@ -290,7 +290,7 @@ describe('правила ТЗ на коротких примерах', () => {
     expect(feeMonths(old, '2026-10-18')).toEqual(['2026-09', '2026-10']);
     const paused = { ...old, periods: [{ from: '2024-03', to: '2026-09' }] };
     expect(feeMonths(paused, '2026-10-18')).toEqual(['2026-09']);
-    expect(feeMonths({ ...old, oneOff: true }, '2026-10-18')).toEqual([]);
+    expect(feeMonths({ ...old, oneOff: true, periods: [] }, '2026-10-18')).toEqual([]);
     // долг прошлого года не пропадает 1 января
     const c = {
       ...base,

@@ -13,6 +13,7 @@ import {
   type ValueWrite,
 } from '@buhuchet/db';
 import {
+  neverServed,
   addMonths,
   cellState,
   fillDue,
@@ -100,7 +101,7 @@ export function monthHandler(deps: ApiDeps): RouteHandler<typeof monthRoute, App
     const subject = subjectOf(c);
     const body = await inKpi(deps, c, async (tx) => {
       const records = (await kpiContractorRecords(tx, { scope: kpiScopeOf(subject) })).filter(
-        (r) => r.kind !== 'oneoff',
+        (r) => !neverServed(r),
       );
       const ids = records.map((r) => r.id);
       const last = fillMonth(today);

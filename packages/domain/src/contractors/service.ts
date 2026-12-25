@@ -36,7 +36,10 @@ export type ServiceRefusal =
   | 'service_not_paused'
   | 'service_already_paused'
   | 'service_no_planned_pause'
-  | 'service_fill_not_skipped';
+  | 'service_fill_not_skipped'
+  | 'service_already_oneoff'
+  | 'service_oneoff_too_late'
+  | 'service_month_paid';
 
 /** Тексты отказов (прототип: тексты ошибок полей окон и подсказки пунктов меню). */
 export const SERVICE_MESSAGES: Record<ServiceRefusal, string> = {
@@ -46,6 +49,9 @@ export const SERVICE_MESSAGES: Record<ServiceRefusal, string> = {
   service_already_paused: 'Обслуживание уже приостановлено или приостановка запланирована',
   service_no_planned_pause: 'Запланированной приостановки нет',
   service_fill_not_skipped: 'Досоздать можно только за пропущенные месяцы',
+  service_already_oneoff: 'Контрагент уже разовый',
+  service_oneoff_too_late: 'Перевести в разовые можно с этого или со следующего месяца',
+  service_month_paid: 'За этот месяц уже есть оплата за обслуживание: выберите следующий месяц',
 };
 
 /** Причина приостановки — не длиннее (как причина отката в «Истории статусов»). */
@@ -87,6 +93,30 @@ export function serviceState(c: ServiceSubject, month: YearMonth): ServiceState 
   if (c.archived) return 'archived';
   if (c.oneOff) return 'active';
   return inService(c.periods, month) ? 'active' : 'paused';
+}
+
+/**
+ * Разовый, который никогда не был на постоянном обслуживании (прототип v222 `noSvc`): ни начислений, ни показателей.
+ * Переведённый из постоянных хранит закончившиеся периоды (у разового с самого начала в демо-данных период открыт),
+ * а с ними — начисления, долг и показатели прежних месяцев (доработки
+ * 25.12.2026, часть 2, П2).
+ */
+export const neverServed = (c: {
+  kind: string;
+  periods: readonly { to: YearMonth | null }[];
+}): boolean => c.kind === 'oneoff' && !c.periods.some((p) => p.to !== null);
+
+/**
+ * С какого месяца контрагент разовый (прототип v222 `c.onceFrom`): следующий за последним обслуженным; null —
+ * постоянный или разовый с самого начала.
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-240 — у переведённого во время приостановки это месяц её начала.
+export function oneOffSince(c: {
+  kind: string;
+  periods: readonly ServicePeriod[];
+}): YearMonth | null {
+  const to = c.kind === 'oneoff' ? last(c.periods)?.to : null;
+  return to ? addMonths(to, 1) : null;
 }
 
 /** «01.2026–10.2026, 05.2027–…» (прототип `periodsText`). */
@@ -141,6 +171,8 @@ export function plannedResume(
 /** Пункты меню «…» обслуживания (прототип cpActions): какие показать, без учёта прав. */
 export interface ServiceMenu {
   toRegular: boolean;
+  /** «Перевести в разовые» (доработки 25.12.2026, часть 2, П2). */
+  toOneoff: boolean;
   /** «Отменить приостановку» — запланированная приостановка. */
   cancelPause: boolean;
   /** «Изменить возобновление: сейчас с …» — месяц запланированного возобновления. */
@@ -157,6 +189,7 @@ export interface ServiceMenu {
 export function serviceMenu(c: ServiceSubject, month: YearMonth): ServiceMenu {
   const none: ServiceMenu = {
     toRegular: false,
+    toOneoff: false,
     cancelPause: false,
     changeResume: null,
     pause: false,
@@ -172,6 +205,7 @@ export function serviceMenu(c: ServiceSubject, month: YearMonth): ServiceMenu {
   const future = !!l && l.to === null && l.from > month;
   return {
     ...none,
+    toOneoff: true,
     cancelPause: !!pp,
     changeResume: future ? l.from : null,
     pause: !future && !!l && l.to === null && !pp,
@@ -360,7 +394,9 @@ export function unarchivePeriods(
 
 /**
  * «Перевести в постоянное обслуживание» (прототип `toRegularDlg`) с месяца `from` (не раньше идущего):
- * открытый период разового закрывается месяцем раньше, обслуживание — с `from`.
+ * открытый период разового закрывается месяцем раньше, обслуживание — с `from`. У бывшего постоянного прежние
+ * периоды остаются: обслуживание сразу за последним продолжает его, иначе между ними — перерыв без начислений
+ * (доработки 25.12.2026, часть 2, П2; прототип v222 `toRegularDo`).
  */
 export function toRegularPeriods(
   periods: readonly ServicePeriod[],
@@ -370,12 +406,37 @@ export function toRegularPeriods(
   if (from < month) return refuse('service_month_in_past');
   const out = copy(periods);
   const l = last(out);
+  if (l?.to && l.to >= addMonths(from, -1)) {
+    l.to = null;
+    return { ok: true, periods: out };
+  }
   if (l && l.to === null) {
     if (l.from < from) l.to = addMonths(from, -1);
     else out.pop();
   }
   out.push({ from, to: null });
   return { ok: true, periods: out };
+}
+
+/**
+ * «Перевести в разовые» (доработки 25.12.2026, часть 2, П2; прототип v222 `onceCut`) с месяца `from` — идущего или
+ * следующего: обслуживание заканчивается месяцем раньше, запланированное возобновление отменяется. Обслуженных
+ * месяцев не осталось — периодов нет, а оплата за обслуживание (`paid`) тогда не даёт перевести: ей не к чему
+ * относиться.
+ */
+export function toOneoffPeriods(
+  periods: readonly ServicePeriod[],
+  from: YearMonth,
+  month: YearMonth,
+  paid: boolean,
+): ServiceResult {
+  if (from < month) return refuse('service_month_in_past');
+  if (from > addMonths(month, 1)) return refuse('service_oneoff_too_late');
+  const end = addMonths(from, -1);
+  const out = periods
+    .filter((p) => p.from <= end)
+    .map((p) => ({ from: p.from, to: p.to !== null && p.to < end ? p.to : end }));
+  return paid && !out.length ? refuse('service_month_paid') : { ok: true, periods: out };
 }
 
 /** Отчёт глазами правил обслуживания. */

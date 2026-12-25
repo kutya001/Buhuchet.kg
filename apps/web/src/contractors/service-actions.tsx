@@ -5,6 +5,7 @@ import {
   ArchiveContractorsResult,
   ContractorServiceSaved,
   ContractorUnarchived,
+  ToOneoffImpact,
   type ArchiveRestItem,
   type ContractorService,
   type TaxRegime,
@@ -29,7 +30,12 @@ import { useShell } from '../shell/context';
 import { rollbackLabels, rollbackTitle, statusPillView } from '../status/status-view';
 import { useSeatGuard } from './seat-dialog';
 import { activeRegimesQuery, serviceQuery, useServiceRefresh } from './service-data';
-import { PauseServiceDialog, ResumeServiceDialog, ToRegularDialog } from './service-dialogs';
+import {
+  PauseServiceDialog,
+  ResumeServiceDialog,
+  ToOneoffDialog,
+  ToRegularDialog,
+} from './service-dialogs';
 import { serviceMenuEntries, servicePlanNote, type ServiceMenuAction } from './service-menu';
 import { servicePeriodsText } from './service-periods-text';
 
@@ -48,6 +54,12 @@ type Dialog =
       contractor: ServiceContractor;
       service: ContractorService;
       regimes: readonly TaxRegime[];
+    }
+  | {
+      kind: 'toOneoff';
+      contractor: ServiceContractor;
+      service: ContractorService;
+      impact: ToOneoffImpact;
     };
 
 /**
@@ -122,7 +134,28 @@ export function useServiceActions(
     }
   };
 
-  const open = async (kind: 'pause' | 'resume' | 'toRegular', contractor: ServiceContractor) => {
+  /** «Что изменится» окна «Перевести в разовые» — по свежим отчётам и долгу. */
+  const oneoffImpact = async (id: string): Promise<ToOneoffImpact> => {
+    const res = await callApi(() =>
+      api.api.contractors[':id']['to-oneoff'].$get({ param: { id } }),
+    );
+    if (!res.ok) throw new Error(errorText(res.error));
+    return ToOneoffImpact.parse(res.data);
+  };
+
+  const open = async (
+    kind: 'pause' | 'resume' | 'toRegular' | 'toOneoff',
+    contractor: ServiceContractor,
+  ) => {
+    if (kind === 'toOneoff') {
+      const data = await load(() =>
+        Promise.all([fresh(contractor.id), oneoffImpact(contractor.id)]),
+      );
+      if (data) {
+        setDialog(openSlot<Dialog>({ kind, contractor, service: data[0], impact: data[1] }));
+      }
+      return;
+    }
     if (kind === 'toRegular') {
       const data = await load(() =>
         Promise.all([fresh(contractor.id), client.fetchQuery(activeRegimesQuery)]),
@@ -217,6 +250,7 @@ export function useServiceActions(
   const actions = (contractor: ServiceContractor, service: ContractorService) => {
     const run: Record<ServiceMenuAction, (s: ContractorService) => void> = {
       toRegular: () => void open('toRegular', contractor),
+      toOneoff: () => void open('toOneoff', contractor),
       cancelPause: setAskCancel,
       changeResume: () => void open('resume', contractor),
       pause: () => void open('pause', contractor),
@@ -262,11 +296,15 @@ export function useServiceActions(
           regimeCode={dialog.data.contractor.regimeCode}
           regimes={dialog.data.regimes}
           feeVisible={feeVisible}
+          tariff={feeVisible ? dialog.data.contractor.tariff : null}
           onDone={(saved) => {
             applied(saved);
             options.onRegular?.(saved.service.id);
           }}
         />
+      ) : null}
+      {dialog?.data.kind === 'toOneoff' ? (
+        <ToOneoffDialog {...dialogProps(dialog)} impact={dialog.data.impact} />
       ) : null}
       <ConfirmDialog
         open={askCancel !== null}

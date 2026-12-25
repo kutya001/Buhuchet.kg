@@ -254,9 +254,9 @@ export function operationEditHandler(
 async function receiptFeeEditable(
   tx: Tx,
   c: Context<AppEnv>,
-  cp: { id: string; paysTo: 'emp' | 'org'; oneOff: boolean },
+  cp: { id: string; paysTo: 'emp' | 'org'; neverServed: boolean },
 ): Promise<boolean> {
-  if (cp.paysTo !== 'org' || cp.oneOff) return false;
+  if (cp.paysTo !== 'org' || cp.neverServed) return false;
   const subject = subjectOf(c);
   if (!hasPermission(subject, 'tariff')) return false;
   if (!(await feeVisible(tx, orgContextOf(c).orgId, subject))) return false;

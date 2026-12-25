@@ -21,6 +21,7 @@ import {
   type Tx,
 } from '@buhuchet/db';
 import {
+  neverServed,
   addMonths,
   EXPORT_ROWS_LIMIT,
   importFileMonths,
@@ -192,7 +193,7 @@ export function importOptionsHandler(
     const current = currentMonthOf(deps);
     const body = await inKpi(deps, c, async (tx) => {
       const records = (await kpiContractorRecords(tx, { scope: kpiScopeOf(subject) })).filter(
-        (r) => r.kind !== 'oneoff',
+        (r) => !neverServed(r),
       );
       const indicators = await listIndicators(tx);
       const responsibles = new Map<string, string>();
@@ -257,7 +258,7 @@ async function templateOf(deps: ApiDeps, c: Context<AppEnv>, tx: Tx, query: Temp
   const records = (await kpiContractorRecords(tx, { scope: kpiScopeOf(subjectOf(c)) }))
     .filter(
       (r) =>
-        r.kind !== 'oneoff' &&
+        !neverServed(r) &&
         (!query.resp || r.responsibleEmployeeId === query.resp) &&
         (!query.reg || r.regimeCode === query.reg) &&
         (!q || searchText(r.name).includes(q) || r.inn.includes(q)),

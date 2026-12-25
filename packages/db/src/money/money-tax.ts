@@ -1,3 +1,4 @@
+import { everServed } from '../contractors/service-periods';
 import {
   accountHolder,
   accountProblem,
@@ -345,8 +346,10 @@ export interface MoneyContractor {
   needPayFile: boolean;
   /** «Платит одной суммой»: налоги и обслуживание вместе (задача 2.21). */
   oneSum: boolean;
-  /** Разовый контрагент: без платы за обслуживание. */
+  /** Разовый контрагент: «Платит одной суммой» не включить. */
   oneOff: boolean;
+  /** Не был на постоянном обслуживании: платы за обслуживание нет (правило `neverServed`). */
+  neverServed: boolean;
   version: number;
 }
 
@@ -371,6 +374,7 @@ export async function moneyContractor(
       needPayFile: contractors.needPayFile,
       oneSum: contractors.oneSum,
       oneOff: sql<boolean>`${contractors.kind} = 'oneoff'`,
+      neverServed: sql<boolean>`not ${everServed()}`,
       version: contractors.version,
     })
     .from(contractors)
@@ -523,7 +527,7 @@ export async function createReceipt(
     .filter((x) => x.amount > 0)
     .sort((a, b) => (a.month < b.month ? -1 : 1));
   // Плата — только организации: у контрагента, который переводит деньги ответственному, её части нет.
-  if (fee.length && !(ctx.fee && c.paysTo === 'org' && !c.oneOff)) {
+  if (fee.length && !(ctx.fee && c.paysTo === 'org' && !c.neverServed)) {
     throw new MoneyRefusedError('receipt_fee_invalid', 400, 'fee');
   }
   const feeSum = fee.reduce((a, x) => a + x.amount, 0);

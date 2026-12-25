@@ -1,6 +1,6 @@
 'use client';
 
-import { formatDateRu, formatSom, IP_FORM_NAME } from '@buhuchet/domain';
+import { formatDateRu, formatSom, IP_FORM_NAME, monthLabelGen } from '@buhuchet/domain';
 import { type Contractor, type ContractorService } from '@buhuchet/shared';
 import {
   Box,
@@ -544,7 +544,11 @@ function contractItems(t: Translate, c: Contractor, feeSeen: boolean): KeyValueI
   items.push({
     id: 'kind',
     label: t('cp.card.kind'),
-    value: regular ? t('cp.card.kind_regular') : t('cp.card.kind_oneoff_full'),
+    value: regular
+      ? t('cp.card.kind_regular')
+      : c.oneOffSince
+        ? t('cp.card.kind_oneoff_since', { month: monthLabelGen(c.oneOffSince) })
+        : t('cp.card.kind_oneoff_full'),
   });
   return items;
 }

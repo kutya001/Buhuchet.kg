@@ -1,4 +1,4 @@
-import { RecordChangedError, RecordNotFoundError } from '@buhuchet/domain';
+import { contractorFees, RecordChangedError, RecordNotFoundError } from '@buhuchet/domain';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -7,10 +7,12 @@ import {
   ContractorRegularError,
   ServiceRefusedError,
   syncServiceStatuses,
+  toOneoffImpact,
   type ServiceAction,
   type ServiceTexts,
 } from './contractor-service';
 import { withOrgContext, type OrgContext } from '../context';
+import { feeDebtTable, feeSubject } from '../fees/fees';
 import { contractorScope, createContractor, type ContractorFields } from './contractors';
 import { readHistory } from '../history';
 import { createOrganization, type CreatedOrganization } from '../organizations';
@@ -23,9 +25,12 @@ import {
   type AssignmentTexts,
 } from '../reports/reports';
 import {
+  assignments,
   contractors,
   contractorServicePeriods,
   contractorTariffs,
+  feeAllocations,
+  feePayments,
   reports,
   statusHistory,
 } from '../schema';
@@ -48,6 +53,8 @@ const TEXTS: ServiceTexts = {
   pauseReason: 'Причина: {reason}',
   resumedFrom: 'Возобновление с {month}',
   regularFrom: 'Постоянное обслуживание с {month}',
+  oneoffFrom: 'Разовый с {month}',
+  reportOneoff: 'Контрагент переведён в разовые',
   reportPaused: 'Обслуживание контрагента приостановлено',
   reportArchived: 'Контрагент отправлен в архив',
   reportResumed: 'Обслуживание контрагента возобновлено',
@@ -538,6 +545,170 @@ describe.skipIf(!databaseAvailable())(
         to: 'paused',
         reason: 'Постоянное обслуживание с ноября 2026',
       });
+    });
+
+    /** Ставка с начала обслуживания и оплата за июль. */
+    const withFee = async (id: string, paidMonth: string | null) => {
+      await inA((tx) =>
+        tx.insert(contractorTariffs).values({
+          orgId: a.orgId,
+          contractorId: id,
+          amount: 800_000,
+          period: 'M',
+          validFrom: '2024-07-01',
+        }),
+      );
+      await db.admin.db
+        .update(contractors)
+        .set({ createdAt: new Date('2026-07-01T06:00:00Z') })
+        .where(eq(contractors.id, id));
+      if (!paidMonth) return;
+      const [pay] = await inA((tx) =>
+        tx
+          .insert(feePayments)
+          .values({
+            orgId: a.orgId,
+            contractorId: id,
+            amount: 800_000,
+            paidOn: '2026-10-05',
+            toKind: 'org',
+            createdBy: a.ownerUserId,
+          })
+          .returning({ id: feePayments.id }),
+      );
+      await inA((tx) =>
+        tx.insert(feeAllocations).values({
+          orgId: a.orgId,
+          paymentId: pay!.id,
+          month: `${paidMonth}-01`,
+          amount: 800_000,
+        }),
+      );
+    };
+    const feesOf = async (id: string, today = TODAY) => {
+      const f = (await inA((tx) => feeSubject(tx, id, undefined)))!;
+      return contractorFees(f.subject, f.payments, today);
+    };
+    const untilOf = async (id: string) =>
+      (
+        await inA((tx) => tx.select().from(assignments).where(eq(assignments.contractorId, id)))
+      ).map((x) => [x.untilMonth, x.endedOn]);
+
+    it('(приёмка) постоянный → разовый: прошлые начисления, долг и отчёты остаются, будущих нет', async () => {
+      const id = await contractor();
+      await withFee(id, '2026-07');
+      const before = await feesOf(id);
+      expect(before.debt).toBe(2_400_000);
+      const impact = await inA((tx) => toOneoffImpact(tx, id, { today: TODAY, scope: undefined }));
+      expect(impact).toEqual({
+        debt: before.debt,
+        options: [
+          { from: '2026-11', left: 4, notRequired: 1, paid: false },
+          { from: '2026-10', left: 3, notRequired: 2, paid: false },
+        ],
+      });
+      const effect = await act(id, { kind: 'to_oneoff', from: '2026-11', reason: 'Консультации' });
+      expect(effect).toMatchObject({ notRequired: 1, open: 4 });
+      expect(await statusOf(id)).toMatchObject({
+        kind: 'oneoff',
+        serviceStatus: 'active',
+        startDate: '2024-07-16',
+        oneSum: false,
+      });
+      expect(await periodsOf(id)).toEqual([{ from: '2024-07', to: '2026-10' }]);
+      expect(await statusesOf(id)).toMatchObject({ '2026-10': 'todo', '2026-11': 'not_required' });
+      expect(await untilOf(id)).toEqual([['2026-10-01', null]]);
+      // Долг и начисления не изменились ни сейчас, ни через два месяца; новых отчётов нет.
+      expect((await feesOf(id)).debt).toBe(before.debt);
+      expect((await feesOf(id, '2026-12-20')).months.map((m) => m.month)).toEqual([
+        '2026-07',
+        '2026-08',
+        '2026-09',
+        '2026-10',
+      ]);
+      await inA((tx) => createDueReports(tx, { today: '2026-12-02', contractorIds: [id] }));
+      expect(Object.keys(await statusesOf(id))).not.toContain('2026-12');
+      // «Должники» и столбец долга считают его вместе с постоянными.
+      const debts = await inA(async (tx) =>
+        tx.execute(sql`select id, debt from ${await feeDebtTable(tx, TODAY)} where id = ${id}`),
+      );
+      expect(debts.map((x) => Number(x.debt))).toEqual([before.debt]);
+      const last = (await inA((tx) => readHistory(tx, 'contractor', id))).find((e) =>
+        e.changes.some((c) => c.field === 'oneoffFrom'),
+      );
+      expect(last).toMatchObject({ reason: 'Консультации' });
+      await expect(
+        act(id, { kind: 'to_oneoff', from: '2026-11', reason: '' }),
+      ).rejects.toMatchObject({ code: 'service_already_oneoff' });
+    });
+
+    it('(приёмка) разовый, бывший постоянным, → постоянный: прежнее цело, перерыв не начисляется', async () => {
+      const id = await contractor();
+      await withFee(id, null);
+      await act(id, { kind: 'to_oneoff', from: '2026-10', reason: '' });
+      const tariff = { amount: 800_000, period: 'M' as const, note: 'Переход' };
+      await act(id, { kind: 'to_regular', from: '2026-12', tariff }, '2026-12-03');
+      expect(await periodsOf(id)).toEqual([
+        { from: '2024-07', to: '2026-09' },
+        { from: '2026-12', to: null },
+      ]);
+      expect((await statusOf(id)).startDate).toBe('2024-07-16');
+      expect(await untilOf(id)).toEqual([[null, null]]);
+      expect((await feesOf(id, '2026-12-20')).months.map((m) => m.month)).toEqual([
+        '2026-07',
+        '2026-08',
+        '2026-09',
+        '2026-12',
+      ]);
+      // Та же ставка действует и так: вторая запись в журнал не добавилась.
+      const journal = () =>
+        inA((tx) =>
+          tx
+            .select({ amount: contractorTariffs.amount, from: contractorTariffs.validFrom })
+            .from(contractorTariffs)
+            .where(eq(contractorTariffs.contractorId, id))
+            .orderBy(asc(contractorTariffs.validFrom)),
+        );
+      expect(await journal()).toEqual([{ amount: 800_000, from: '2024-07-01' }]);
+      // Туда и обратно без перерыва, с другой ставкой: на месяц одна запись, она правится.
+      await act(id, { kind: 'to_oneoff', from: '2026-12', reason: '' }, '2026-12-03');
+      await act(
+        id,
+        { kind: 'to_regular', from: '2026-12', tariff: { ...tariff, amount: 900_000 } },
+        '2026-12-03',
+      );
+      await act(id, { kind: 'to_oneoff', from: '2027-01', reason: '' }, '2026-12-03');
+      await act(
+        id,
+        { kind: 'to_regular', from: '2026-12', tariff: { ...tariff, amount: 950_000 } },
+        '2026-12-03',
+      );
+      expect(await journal()).toEqual([
+        { amount: 800_000, from: '2024-07-01' },
+        { amount: 950_000, from: '2026-12-01' },
+      ]);
+      expect((await periodsOf(id)).at(-1)).toEqual({ from: '2026-12', to: null });
+    });
+
+    it('в разовые с первого месяца обслуживания: без оплаты — как разовый с начала, с оплатой — отказ', async () => {
+      const id = await contractor({ startDate: '2026-10-01' }, '2026-10-01');
+      await act(id, { kind: 'to_oneoff', from: '2026-10', reason: '' });
+      expect(await periodsOf(id)).toEqual([]);
+      expect((await untilOf(id))[0]![1]).not.toBeNull();
+      expect(new Set(Object.values(await statusesOf(id)))).toEqual(new Set(['not_required']));
+
+      const paid = await contractor({ startDate: '2026-10-01' }, '2026-10-01');
+      await withFee(paid, '2026-10');
+      await expect(
+        act(paid, { kind: 'to_oneoff', from: '2026-10', reason: '' }),
+      ).rejects.toMatchObject({ code: 'service_month_paid' });
+      await expect(
+        act(paid, { kind: 'to_oneoff', from: '2026-12', reason: '' }),
+      ).rejects.toMatchObject({ code: 'service_oneoff_too_late' });
+      await expect(
+        act(paid, { kind: 'to_oneoff', from: '2026-09', reason: '' }),
+      ).rejects.toMatchObject({ code: 'service_month_in_past' });
+      expect((await statusOf(paid)).kind).toBe('regular');
     });
 
     it('чужая организация не видна: периоды обслуживания', async () => {

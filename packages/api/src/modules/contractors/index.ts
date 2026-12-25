@@ -99,6 +99,10 @@ import {
   resumeServiceRoute,
   rollbackPauseHandler,
   rollbackPauseRoute,
+  toOneoffHandler,
+  toOneoffImpactHandler,
+  toOneoffImpactRoute,
+  toOneoffRoute,
   toRegularHandler,
   toRegularRoute,
   unarchiveContractorHandler,
@@ -164,5 +168,7 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(rollbackPauseRoute, rollbackPauseHandler(deps))
       .openapi(unarchiveContractorRoute, unarchiveContractorHandler(deps))
       .openapi(toRegularRoute, toRegularHandler(deps))
+      .openapi(toOneoffImpactRoute, toOneoffImpactHandler(deps))
+      .openapi(toOneoffRoute, toOneoffHandler(deps))
   );
 }

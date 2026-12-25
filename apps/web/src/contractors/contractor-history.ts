@@ -434,6 +434,9 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
         );
         break;
       }
+      case 'oneoffFrom':
+        lines.push(t('cp.hist.oneoff_from', { month: monthOf(c.to) }));
+        break;
       case 'pauseCancelled':
         lines.push(t('cp.hist.pause_cancelled'));
         break;

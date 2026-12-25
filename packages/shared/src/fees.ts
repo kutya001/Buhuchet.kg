@@ -101,6 +101,8 @@ export const ContractorFees = z.object({
     name: z.string(),
     archived: z.boolean(),
     oneOff: z.boolean(),
+    /** С какого месяца разовый, если переведён из постоянных: новых начислений нет, прежние и долг остались. */
+    oneOffSince: Month.nullable(),
     /** День месяца, до которого платят за обслуживание. */
     feeDay: z.number().int(),
     /** Начало обслуживания и день, когда завели: «с 22-го» у первого неполного месяца. */

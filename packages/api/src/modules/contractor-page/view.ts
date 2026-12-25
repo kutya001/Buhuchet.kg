@@ -126,7 +126,7 @@ export async function contractorPageBody(
   if (!facts) return null;
   const has = (s: PageSection) => o.sections.includes(s);
   const taxpay = o.features.taxpay;
-  const showFee = has('fee') && !facts.oneOff;
+  const showFee = has('fee') && !facts.neverServed;
   const year = today.slice(0, 4);
   const monthEnd = lastDayOf(monthOf(today));
 

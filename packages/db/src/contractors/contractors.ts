@@ -148,6 +148,8 @@ export interface ContractorRecord {
   phone: string;
   phoneText: string;
   kind: ContractorKind;
+  /** С какого месяца разовый, если переведён из постоянных (доработки 25.12.2026, часть 2, П2); иначе null. */
+  oneOffSince: YearMonth | null;
   form: { code: string; name: string; declarationFor: 'org' | 'ip' };
   regime: { code: string; name: string } | null;
   regime2: { code: string; name: string } | null;
@@ -1180,6 +1182,9 @@ export async function getContractor(
     needPayFile: contractors.needPayFile,
     regdocs: sql<boolean>`exists (select 1 from ${files} where ${files.contractorId} = ${contractors.id} and ${files.sourceKind} = 'contractor')`,
     gkedConfirmation: contractors.gkedConfirmation,
+    oneOffSince: sql<
+      string | null
+    >`case when ${contractors.kind} = 'oneoff' then (select to_char(max(sp.to_month) + interval '1 month', 'YYYY-MM') from contractor_service_periods sp where sp.contractor_id = ${contractors.id}) end`,
     socfundFlags: contractors.socfundFlags,
     socfundTariff: contractors.socfundTariff,
     tariffFrom: sql<
@@ -1232,6 +1237,7 @@ export async function getContractor(
     phone: base.phone,
     phoneText: base.phoneText,
     kind: base.kind,
+    oneOffSince: r.oneOffSince as YearMonth | null,
     form: {
       code: r.formCode as string,
       name: base.form,
@@ -1729,7 +1735,7 @@ export async function updateContractor(
       // Дата сдвинута раньше — за добавленные месяцы начисления по ставке этих месяцев; досчитанное за
       // месяцы, чей срок оплаты прошёл, получает срок «ближайший день оплаты», в истории — долг «было →
       // стало» (доработки 10.12.2026, блок 2, пункты 6–8; прототип v202 `cpSetStart` + `feeMarkLate`).
-      const fee = feeToday && current.kind === 'regular' ? await feeSubject(tx, id, scope) : null;
+      const fee = feeToday ? await feeSubject(tx, id, scope) : null;
       await shiftFirstPeriod(tx, id, current.startDate, patch.startDate);
       changes.push({ field: 'startReason', to: patch.startReason ?? '' });
       if (fee && feeToday) {

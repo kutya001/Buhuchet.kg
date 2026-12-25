@@ -13,6 +13,7 @@ import {
   getContractorService,
   orgMenuSettings,
   ServiceRefusedError,
+  toOneoffImpact,
   withOrgContext,
   type ContractorServiceRecord,
   type ServiceAction,
@@ -43,6 +44,8 @@ import {
   ResumeServiceRequest,
   RollbackPauseRequest,
   ServiceVersionRequest,
+  ToOneoffImpact,
+  ToOneoffRequest,
   ToRegularRequest,
   UnarchiveContractorRequest,
   Uuid,
@@ -73,7 +76,8 @@ import {
  * unarchiveCp, toRegularDlg). Права: приостановка и возобновление — «Приостанавливать контрагентов»;
  * отмена запланированной приостановки — оно же и «Откат статусов»; откат действующей приостановки
  * шагом назад на шкале — «Откат статусов» (как у других шкал); архив и возврат — «Отправлять в архив
- * и удалять контрагентов»; перевод разового в постоянное — «Создавать и изменять контрагентов». Всё —
+ * и удалять контрагентов»; перевод разового в постоянное — «Создавать и изменять контрагентов»,
+ * постоянного в разовые — оно же и «Приостанавливать контрагентов». Всё —
  * в области «Свои / Все контрагенты» (вне области — «не найден»).
  */
 
@@ -86,6 +90,8 @@ export const serviceTextsOf = (t: Translate): ServiceTexts => ({
   pauseReason: t('svc.hist.pause_reason'),
   resumedFrom: t('svc.hist.resumed_from'),
   regularFrom: t('svc.hist.regular_from'),
+  oneoffFrom: t('svc.hist.oneoff_from'),
+  reportOneoff: t('svc.hist.report_oneoff'),
   reportPaused: t('svc.hist.report_paused'),
   reportArchived: t('svc.hist.report_archived'),
   reportResumed: t('svc.hist.report_resumed'),
@@ -124,6 +130,8 @@ const REFUSAL_FIELD: Partial<Record<ServiceRefusal, string>> = {
   service_month_in_past: 'from',
   service_resume_before_pause: 'resume',
   service_fill_not_skipped: 'fill',
+  service_oneoff_too_late: 'from',
+  service_month_paid: 'from',
 };
 
 /** У «Возобновить» месяц возобновления — поле «С какого месяца». */
@@ -445,6 +453,79 @@ export function toRegularHandler(deps: ApiDeps): RouteHandler<typeof toRegularRo
       };
     });
     return c.json(out, 200);
+  };
+}
+
+export const toOneoffImpactRoute = createRoute({
+  method: 'get',
+  path: '/contractors/{id}/to-oneoff',
+  tags: ['contractors'],
+  summary: '«Что изменится», если перевести контрагента в разовые',
+  middleware: [
+    requirePermission('cpView'),
+    requirePermission('createCp'),
+    requirePermission('cpPause'),
+  ] as const,
+  request: { params: IdParam },
+  responses: {
+    200: {
+      description: 'Отчёты и долг для следующего и идущего месяца',
+      content: { 'application/json': { schema: ToOneoffImpact } },
+    },
+    401: { description: 'Нет входа', content: error },
+    403: { description: 'Нет права на действие', content: error },
+    404: {
+      description: 'Нет такого постоянного контрагента или он вне области сотрудника',
+      content: error,
+    },
+  },
+});
+
+/** Окно «Перевести в разовые» до сохранения (прототип v222 `onceImpact`); долг — тому, кто видит плату. */
+export function toOneoffImpactHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof toOneoffImpactRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const subject = subjectOf(c);
+    const ctx = orgContextOf(c);
+    const out = await withOrgContext(deps.db, ctx, async (tx) => {
+      const r = await toOneoffImpact(tx, id, { today: todayOf(deps), scope: scopeSqlOf(subject) });
+      if (!r) notFound();
+      return { ...r, debt: (await feeVisible(tx, ctx.orgId, subject)) ? r.debt : null };
+    });
+    return c.json(out, 200);
+  };
+}
+
+export const toOneoffRoute = createRoute({
+  method: 'post',
+  path: '/contractors/{id}/to-oneoff',
+  tags: ['contractors'],
+  summary: 'Перевести постоянного контрагента в разовые',
+  middleware: [
+    requirePermission('cpView'),
+    requirePermission('createCp'),
+    requirePermission('cpPause'),
+  ] as const,
+  request: {
+    params: IdParam,
+    body: { required: true, content: { 'application/json': { schema: ToOneoffRequest } } },
+  },
+  responses: savedResponses(
+    'Контрагент разовый с месяца; начисления, долг и отчёты за месяцы обслуживания остаются',
+  ),
+});
+
+/**
+ * «Перевести в разовые» (доработки 25.12.2026, часть 2, П2; прототип v222 `toOneoffDo`): обслуживание заканчивается
+ * месяцем раньше `from`, отчёты за следующие периоды — «Не требуется», прошлое не меняется.
+ */
+export function toOneoffHandler(deps: ApiDeps): RouteHandler<typeof toOneoffRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const { from, reason, version } = c.req.valid('json');
+    return c.json(await run(deps, c, id, version, { kind: 'to_oneoff', from, reason }), 200);
   };
 }
 

@@ -5,11 +5,14 @@ import { formatText, UI_TEXTS, type UiTextKey } from '@buhuchet/domain';
 import {
   ApiError,
   ArchiveContractorsResult,
+  Contractor,
+  ContractorFees,
   ContractorService,
   ContractorServiceSaved,
   ContractorUnarchived,
   ReportList,
   ReportTabCounts,
+  ToOneoffImpact,
 } from '@buhuchet/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -590,6 +593,78 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
     ).toMatchObject({ kind: 'regular', status: 'active' });
   });
 
+  it('(приёмка) постоянный → разовый и обратно: оба права, «Что изменится», карточка и вкладка «Обслуживание»', async () => {
+    const cp = await contractor(employee('acc-a'), { createdAt: new Date('2026-01-15T06:00:00Z') });
+    await f.t.admin.db.insert(schema.contractorTariffs).values({
+      orgId: f.a.orgId,
+      contractorId: cp,
+      amount: 800_000,
+      period: 'M',
+      validFrom: '2026-01-01',
+    });
+    const body = { from: '2026-11', reason: 'Разовые консультации', version: 1 };
+    // Нужны оба права: «Создавать и изменять» и «Приостанавливать».
+    for (const cookie of [acc, senior]) {
+      expect((await call(cookie, `/${cp}/to-oneoff`)).status).toBe(403);
+      expect((await call(cookie, `/${cp}/to-oneoff`, body)).status).toBe(403);
+    }
+    const before = ToOneoffImpact.parse(await (await call(owner, `/${cp}/to-oneoff`)).json());
+    expect(before.options.map((x) => [x.from, x.paid])).toEqual([
+      ['2026-11', false],
+      ['2026-10', false],
+    ]);
+    const late = await call(owner, `/${cp}/to-oneoff`, { ...body, from: '2026-12' });
+    const lateError = await failure(late);
+    expect([late.status, lateError.code, lateError.details]).toEqual([
+      400,
+      'service_oneoff_too_late',
+      { field: 'from' },
+    ]);
+    expect(screen(lateError)).toBe(lateError.message);
+
+    const done = await saved(await call(chief, `/${cp}/to-oneoff`, body));
+    expect(done.service).toMatchObject({
+      kind: 'oneoff',
+      status: 'active',
+      periods: [{ from: '2026-01', to: '2026-10' }],
+    });
+    expect([done.effect.open, done.effect.notRequired]).toEqual([
+      before.options[0]!.left,
+      before.options[0]!.notRequired,
+    ]);
+    const card = Contractor.parse(await (await call(owner, `/${cp}`)).json());
+    expect(card).toMatchObject({ kind: 'oneoff', oneOffSince: '2026-11' });
+    const fees = ContractorFees.parse(await (await call(owner, `/${cp}/fees`)).json());
+    expect(fees).toMatchObject({
+      contractor: { oneOff: true, oneOffSince: '2026-11' },
+      canTariff: false,
+      canOwn: false,
+      canOff: false,
+    });
+    expect(fees.months.length).toBeGreaterThan(0);
+
+    const twice = await call(owner, `/${cp}/to-oneoff`, { ...body, version: done.service.version });
+    const twiceError = await failure(twice);
+    expect([twice.status, twiceError.code]).toEqual([409, 'service_already_oneoff']);
+    expect(screen(twiceError)).toBe(twiceError.message);
+    expect((await call(owner, `/${cp}/to-oneoff`)).status).toBe(404);
+
+    const back = await saved(
+      await call(owner, `/${cp}/to-regular`, {
+        from: '2026-10',
+        tariff: { amount: 800_000, period: 'M' },
+        version: done.service.version,
+      }),
+    );
+    expect(back.service).toMatchObject({
+      kind: 'regular',
+      status: 'active',
+      periods: [{ from: '2026-01', to: null }],
+    });
+    // «Не требуется» от перевода в разовые снова «К сдаче».
+    expect(back.effect.restored).toBe(done.effect.notRequired);
+  });
+
   it('чужая организация не видна: обслуживание и все действия — «не найден»', async () => {
     const cp = await contractor();
     for (const [path, body] of [
@@ -599,6 +674,8 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
       [`/${cp}/pause/cancel`, { version: 1 }],
       [`/${cp}/pause/rollback`, { reason: 'x', version: 1 }],
       [`/${cp}/to-regular`, { from: '2026-11', version: 1 }],
+      [`/${cp}/to-oneoff`, { from: '2026-11', version: 1 }],
+      [`/${cp}/to-oneoff`, undefined],
       [`/${cp}/unarchive`, {}],
       ['/archive', { ids: [cp] }],
     ] as const) {

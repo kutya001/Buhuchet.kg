@@ -85,7 +85,7 @@ import {
 } from '../schema';
 import { dictLiteral } from '../sql-text';
 import { applyFeeOffToReports } from '../contractors/contractor-service';
-import { dateOfMonth, servicePeriodsOf } from '../contractors/service-periods';
+import { everServed, dateOfMonth, servicePeriodsOf } from '../contractors/service-periods';
 import { cancelOffMonthTasks } from '../tasks/tasks';
 import { phoneCodeList } from '../staff/staff';
 import { titleWithPlace } from '../reports/place-title';
@@ -168,7 +168,7 @@ const baseFields = {
 
 /**
  * Контрагенты с журналом тарифов и периодами: `ids` — эти (в области `scope`), null — все
- * контрагенты организации, кроме разовых (для «Должников» и столбца «Долг за обслуживание»).
+ * контрагенты организации, кроме разовых, которые не были на постоянном обслуживании (для «Должников» и столбца «Долг за обслуживание»).
  */
 async function feeSubjects(
   tx: Tx,
@@ -178,7 +178,7 @@ async function feeSubjects(
   const rows = await tx
     .select(baseFields)
     .from(contractors)
-    .where(and(ids ? inArray(contractors.id, [...ids]) : ne(contractors.kind, 'oneoff'), scope));
+    .where(and(ids ? inArray(contractors.id, [...ids]) : everServed(), scope));
   const list = rows.map((r) => r.id);
   const [periods, tariffs, marks, late] = await Promise.all([
     servicePeriodsOf(tx, list),
@@ -403,7 +403,7 @@ export async function contractorFeeView(
       edited: editedAt ? { by: editedBy, at: editedAt, reason: editReason ?? '' } : null,
     })),
     current: currentTariff(subject.tariffs, o.today),
-    canAccept: canAcceptFeePayment(subject, subject.archived, fees),
+    canAccept: canAcceptFeePayment(subject.archived, fees),
     marks: await feeMarksOf(tx, contractorId),
   };
 }
@@ -1583,7 +1583,7 @@ export async function createFeePayment(
     if (again) return again;
   }
   const fees = contractorFees(subject, payments, ctx.today);
-  if (!canAcceptFeePayment(subject, subject.archived, fees)) {
+  if (!canAcceptFeePayment(subject.archived, fees)) {
     throw new FeeRefusedError('fee_not_accepted');
   }
   const form = feePaymentForm(subject, payments, fees.debt, ctx.today);

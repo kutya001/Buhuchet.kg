@@ -9,7 +9,7 @@ import {
   type YearMonth,
 } from '../common/months';
 import type { FirstMonthMode } from '../contractors/rules';
-import { inService, type ServicePeriod } from '../contractors/service';
+import { inService, neverServed, type ServicePeriod } from '../contractors/service';
 import { tariffAt, type Tariff } from './tariffs';
 
 /*
@@ -91,15 +91,19 @@ export function feeFirstMonth(
 export const feeStartsEarly = (c: Pick<FeeContractor, 'oneOff' | 'start' | 'createdOn'>): boolean =>
   !c.oneOff && monthOf(c.start) < monthOf(c.createdOn);
 
+/** Разовый, который не был на постоянном обслуживании (правило `neverServed`): начислений нет. */
+const noFee = (c: Pick<FeeContractor, 'oneOff' | 'periods'>): boolean =>
+  neverServed({ kind: c.oneOff ? 'oneoff' : 'regular', periods: c.periods });
+
 /**
  * Месяцы, за которые к сегодняшнему дню есть начисление: месяцы обслуживания с месяца начала, но не
  * раньше месяца, когда контрагента завели в программе, по текущий (прототип `feeMonths`; решение
  * заказчика 27.10.2026, docs/deviations.md п. В-5); с галочкой «Начислить и за месяцы до заведения в
- * программе» — с месяца начала (доработки 10.12.2026, блок 2, пункт 3). У разового контрагента начислений
- * нет. Месяц без обслуживания остаётся в списке с начислением 0 (прототип v202).
+ * программе» — с месяца начала (доработки 10.12.2026, блок 2, пункт 3). У разового, который не был на постоянном
+ * обслуживании, периодов и начислений нет, у переведённого в разовые остаются прежние (25.12.2026, П2). Месяц без обслуживания остаётся в списке с начислением 0 (прототип v202).
  */
 export function feeMonths(c: FeeContractor, today: IsoDate): YearMonth[] {
-  if (c.oneOff) return [];
+  if (noFee(c)) return [];
   return monthRange(feeFirstMonth(c), monthOf(today)).filter((m) => inService(c.periods, m));
 }
 
@@ -242,7 +246,7 @@ export function contractorFees(
   // начислений (сняли галочку «Начислить и за месяцы до заведения») или вне периода обслуживания — оплата за
   // него целиком становится авансом (доработки 10.12.2026, блок 2, пункт 3; docs/deviations.md п. О-158).
   const first = feeFirstMonth(c);
-  const feeIn = (m: YearMonth) => !c.oneOff && m >= first && inService(c.periods, m);
+  const feeIn = (m: YearMonth) => !noFee(c) && m >= first && inService(c.periods, m);
   const chargeOf = (m: YearMonth) => charges.get(m) ?? (feeIn(m) ? feeCharge(c, m) : 0);
   // Аудит 06.12, Н-3 (прототип v196 `feePaidIn`, `feeOver`): оплачено за месяц больше начисленного
   // (ставку снизили задним числом, месяц в паузе) — в месяце засчитывается начисленное, излишек — в аванс.
@@ -286,14 +290,13 @@ export function contractorFees(
 }
 
 /**
- * «Принять оплату за обслуживание» есть у контрагента с начислениями: не разового, не в архиве, хотя
+ * «Принять оплату за обслуживание» есть у контрагента с начислениями: не в архиве, хотя
  * бы одно начисление больше 0 (прототип `feeAccOk`; включённая функция и права проверяет сервер).
  */
 export const canAcceptFeePayment = (
-  c: Pick<FeeContractor, 'oneOff'>,
   archived: boolean,
   fees: Pick<ContractorFees, 'months'>,
-): boolean => !c.oneOff && !archived && fees.months.some((m) => m.charge > 0);
+): boolean => !archived && fees.months.some((m) => m.charge > 0);
 
 /**
  * Подстановки напоминания о долге за обслуживание в WhatsApp (прототип `waDlg` с `fee`): {месяц} —
