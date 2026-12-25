@@ -1240,6 +1240,12 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       propose_report_due: 'rep_due',
       propose_report_responsible: 'rep_resp',
       propose_new_reports: 'rep_make',
+      propose_new_contractors: 'cp_new',
+      propose_contractor_edit: 'cp_edit',
+      propose_contractor_tax: 'cp_tax',
+      propose_contractor_responsible: 'cp_resp',
+      propose_contractor_reports: 'cp_types',
+      propose_contractor_service: 'cp_pause',
     });
     const named = staff.filter((x) => x.name.startsWith('propose_') && !x.act);
     expect(named).toEqual([]);
