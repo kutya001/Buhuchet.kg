@@ -7,8 +7,10 @@ import { Uuid } from './common';
  * v221 `modules/ai-dlg.js`): окно `?ai=<номер>`, «Принять», «Отклонить», «Принять текст», «Отправить».
  */
 
-/** Строк в одном предложении. */
-export const AI_PROPOSAL_LINES_MAX = 200;
+/** Строк в одном предложении (прототип v221, `AI_ROWS_MAX`). */
+export const AI_PROPOSAL_LINES_MAX = 50;
+/** Строк в одном «Принять»: раньше в предложении было до 200 строк, и такие ещё ждут решения. */
+export const AI_ACCEPT_LINES_MAX = 200;
 /** «Сообщение клиенту»: знаков в тексте, сообщений одному клиенту в час и клиентов в одном предложении. */
 export const AI_MESSAGE_MAX = 1000;
 export const AI_MESSAGES_PER_HOUR = 5;
@@ -85,7 +87,7 @@ export const AiProposal = z.object({
 export type AiProposal = z.infer<typeof AiProposal>;
 
 export const AiProposalAccept = z.strictObject({
-  lines: z.array(Uuid).min(1).max(AI_PROPOSAL_LINES_MAX),
+  lines: z.array(Uuid).min(1).max(AI_ACCEPT_LINES_MAX),
 });
 /** Сколько строк записано; 0 — ничего, с причиной первой строки. */
 export const AiProposalAccepted = z.object({
@@ -110,7 +112,7 @@ export const AiMessageTexts = z.strictObject({
       }),
     )
     .min(1)
-    .max(AI_PROPOSAL_LINES_MAX),
+    .max(AI_ACCEPT_LINES_MAX),
 });
 export type AiMessageTexts = z.infer<typeof AiMessageTexts>;
 
