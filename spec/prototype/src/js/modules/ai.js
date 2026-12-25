@@ -10,41 +10,38 @@ function aiDates(){[...AI_CONNS,...AI_LOG,...AI_PROPS].forEach(x=>{if(x.ago!=nul
   for(let i=AI_LOG.length-1;i>=0;i--)if(AI_LOG[i].at.slice(0,10)<addDays(TODAY,-365))AI_LOG.splice(i,1);AI_LOG.sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0)}
 aiDates();
 const AI_URL='https://buhuchet.kg/api/mcp',AI_NAME='Claude',AI_IDLE=90,AI_IDLE_ADM=30,AI_PROP_DAYS=7,AI_RATE=30;
-// Разделы таблицы доступов: код, название, право на чтение, значок, что ИИ увидит, право на изменение, что ИИ сможет предложить
+// Разделы таблицы «Читать»: код, название, право на чтение, значок, что ИИ увидит. Что ИИ меняет — отдельный список действий, AI_ACTS (ai-acts.js)
 const AI_SECS=[
-  {id:'rep',t:'Отчёты',i:'file',perm:'repView',x:'Сроки, статусы, суммы и чего не хватает до сдачи',wp:'changeSum',w:'Суммы к уплате'},
+  {id:'rep',t:'Отчёты',i:'file',perm:'repView',x:'Сроки, статусы, суммы и чего не хватает до сдачи'},
   {id:'cps',t:'Контрагенты',i:'building',perm:'cpView',x:'Поиск по названию и ИНН, режим, льготы, ответственный'},
   {id:'pay',t:'К оплате клиенту',i:'wallet',perm:'repView',x:'Какие налоги и сколько клиенту заплатить за месяц'},
-  {id:'tasks',t:'Задачи',i:'task',perm:null,feat:'tasks',x:'Задачи, которые вы видите',wp:'tasksCreate',w:'Новые задачи и комментарии'},
+  {id:'tasks',t:'Задачи',i:'task',perm:null,feat:'tasks',x:'Задачи, которые вы видите'},
   {id:'fin',t:'Деньги на налоги',i:'coins',perm:'finView',feat:'taxpay',x:'Остатки денег клиентов на налоги'},
   {id:'fee',t:'Плата за обслуживание и долги',i:'cc',perm:'fee',feat:'fee',x:'Кто и сколько должен за обслуживание'},
-  {id:'kpi',t:'Показатели',i:'gauge',perm:'kpiView',feat:'indicators',x:'Значения за месяц и что не заполнено',wp:'kpiEdit',w:'Значения за месяц'},
-  {id:'msg',t:'Сообщения клиентам',i:'tg',perm:'cpPage',feat:'cppage',x:'У кого из клиентов подключён Telegram',wp:'cpPage',w:'Текст сообщения клиенту'}];
+  {id:'kpi',t:'Показатели',i:'gauge',perm:'kpiView',feat:'indicators',x:'Значения за месяц и что не заполнено'},
+  {id:'msg',t:'Сообщения клиентам',i:'tg',perm:'cpPage',feat:'cppage',x:'У кого из клиентов подключён Telegram'}];
 const AI_SM=Object.fromEntries(AI_SECS.map(s=>[s.id,s]));
-const AI_RES={'Ответ':['green','check'],'Отказ':['red','ban'],'Ошибка':['red','alert'],'Предложение':['yellow','hourglass'],'Принято':['green','check'],'Отклонено':['gray','x'],'Сделано сразу':['green','spark'],'Отправлено':['blue','tg'],'Подключён':['blue','link'],'Отключён':['gray','ban']};
+const AI_RES={'Ответ':['green','check'],'Отказ':['red','ban'],'Ошибка':['red','alert'],'Предложение':['yellow','hourglass'],'Принято':['green','check'],'Отклонено':['gray','x'],'Отменено':['orange','history'],'Сделано сразу':['green','spark'],'Отправлено':['blue','tg'],'Подключён':['blue','link'],'Отключён':['gray','ban']};
 const aiPermName=p=>(PERMS.find(x=>x[0]===p)||[])[1]||p;
 const aiAskSee=(u,p)=>u.role==='owner'||((ROLES.find(r=>r.id===u.role)||{}).perms||[]).includes(p);
 
-/* Доступы: ORG.aiAcc = {all:{раздел:{r,w}}, <роль>:{…}}; нет записи — открыто. Своя настройка роли важнее общей */
-function aiAccOf(role,sec){const a=ORG.aiAcc||{},x=(a[role]||a.all||{})[sec]||{};const r=x.r!==0;return {r,w:r&&x.w!==0&&!!AI_SM[sec].wp}}
-function aiAccSet(key,sec,k,on){const a=ORG.aiAcc=ORG.aiAcc||{};
+/* Доступы: ORG.aiAcc = {all:{раздел:{r}}, <роль>:{…}}; нет записи — открыто. Своя настройка роли важнее общей */
+function aiAccOf(role,sec){const a=ORG.aiAcc||{},x=(a[role]||a.all||{})[sec]||{};return {r:x.r!==0}}
+function aiAccSet(key,sec,on){const a=ORG.aiAcc=ORG.aiAcc||{};
   // Первая правка для одной роли начинается с копии общей настройки
   if(key!=='all'&&!a[key])a[key]=structuredClone(a.all||{});const t=a[key]=a[key]||{},x=t[sec]=Object.assign({},t[sec]);
-  x[k]=on?1:0;const s=AI_SM[sec],who=key==='all'?'все роли':`роль «${(ROLES.find(r=>r.id===key)||{}).name}»`;
-  log('org','ai',`Доступы для ИИ, ${who}: «${s.t}» — ${k==='r'?'читать':'предлагать изменения'}: ${on?'да':'нет'}`)}
+  x.r=on?1:0;const s=AI_SM[sec],who=key==='all'?'все роли':`роль «${(ROLES.find(r=>r.id===key)||{}).name}»`;
+  log('org','ai',`Доступы для ИИ, ${who}: «${s.t}» — читать: ${on?'да':'нет'}`)}
 
 /* Почему вход закрыт целиком; пусто — можно. Проверяется при каждом обращении, поэтому блокировка, снятое право и выключатель действуют сразу */
 function aiWhy(u){if(!AI_PLAT.on)return 'Вход для ИИ выключен администратором платформы';if(!u)return 'Нет учётной записи';if(u.id==='admin')return '';
   if(u.active===false)return 'Учётная запись заблокирована';if(subClosed(ORG.id))return 'Доступ остановлен: закончилась подписка организации';
   if(!ORG.aiOn)return 'Подключение ИИ выключено владельцем организации';
   return aiAskSee(u,'aiOwn')?'':'Нет права «Подключать свой ИИ»: его выдаёт владелец организации'}
-function aiSecWhy(u,sec,w){const s=AI_SM[sec];if(!s)return '';
+function aiSecWhy(u,sec){const s=AI_SM[sec];if(!s)return '';
   if(s.feat&&!feat(s.feat))return `Раздел «${s.t}» выключен в учётной политике организации`;
   if(s.perm&&!can(s.perm))return `Нет права «${aiPermName(s.perm)}»: его выдаёт владелец организации`;
-  const a=aiAccOf(u.role,sec);if(!a.r)return `Раздел закрыт владельцем организации: «${s.t}»`;
-  if(w){if(!s.wp)return `В разделе «${s.t}» ИИ ничего не меняет`;if(!can(s.wp))return `Нет права «${aiPermName(s.wp)}»: его выдаёт владелец организации`;
-    if(!a.w)return `Владелец организации не разрешил ИИ предлагать изменения: «${s.t}»`}
-  return ''}
+  return aiAccOf(u.role,sec).r?'':`Раздел закрыт владельцем организации: «${s.t}»`}
 const aiMine=()=>!isAdmin()&&!!ORG.aiOn&&AI_PLAT.on&&aiAskSee(me(),'aiOwn');
 const aiFastOn=u=>u.id==='admin'?!!AI_PLAT.fast:!!(ORG.aiFast&&u.aiFast);
 
@@ -68,7 +65,7 @@ function aiConnOffAsk(c,done){confirmDlg({title:`Отключить ${esc(c.name
 /* Журнал: строка на каждое обращение; изменить и удалить нельзя никому. Старше года убирает «Очистка журналов» */
 function aiWrite(o){const u=o.uid||S.me,x=Object.assign({id:aiNum(AI_LOG,'al'),at:nowStamp(),uid:u,org:u==='admin'?null:ORG.id,conn:(aiConnOf(u)||{}).id||'',ai:AI_NAME,sec:'',q:'',args:'',rows:null,ans:null,res:'Ответ',open:null},o);
   AI_LOG.unshift(x);const c=AI_CONNS.find(y=>y.id===x.conn);if(c&&!['Подключён','Отключён'].includes(x.res))c.last=x.at;dbSoon();return x}
-const aiSecT=s=>s==='dict'?'Справочники':s==='help'?'Помощь по платформе':(AI_SM[s]||(typeof AIA_SM!=='undefined'&&AIA_SM[s])||{t:'Подключение'}).t;
+const aiSecT=s=>s==='dict'?'Справочники':s==='help'?'Помощь по платформе':s==='day'?'План на день':(AI_SM[s]||(typeof AIA_SM!=='undefined'&&AIA_SM[s])||{t:'Подключение'}).t;
 const aiLogWho=x=>x.uid==='admin'?'Администратор платформы':x.org===ORG.id?empName(x.uid)||x.uid:x.who||x.uid;
 const aiLogOrg=x=>x.org?orgName(x.org):'Платформа';
 function aiAnsText(a){if(!a)return '';const L=[a.t||''];if(a.rows)L.push([a.head,...a.rows].map(r=>r.join(' · ')).join('\n'));if(a.x)L.push(a.x);return L.filter(Boolean).join('\n')}
@@ -90,13 +87,13 @@ function aiLogGrid(host,scope,o={}){const per=scope!=='me';
     empty:{icon:'history',title:'Обращений ещё нет',text:'Каждый запрос ИИ и ответ платформы появятся здесь сами'}})}
 function aiAnsHtml(a){if(!a)return '<span class="faint">—</span>';
   return `${a.t?`<p class="ai-p">${esc(a.t)}</p>`:''}${a.rows&&a.rows.length?`<div class="tbl-wrap"><table class="mini"><thead><tr>${a.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${a.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:''}${a.x?`<p class="ai-p">${esc(a.x)}</p>`:''}`}
-function aiLogDlg(x){const op=x.open&&(x.org===ORG.id||x.uid==='admin')&&aiCanOpen(x.open);
-  openModal({size:'mid',kb:'aiLog',render:()=>({title:'Обращение через ИИ',sub:esc(`${fmtDT(x.at)} · ${aiLogWho(x)}${isAdmin()?' · '+aiLogOrg(x):''}`),body:`
+function aiLogDlg(x){const un=()=>aiUndoOf(x),op=x.open&&(x.org===ORG.id||x.uid==='admin')&&aiCanOpen(x.open);
+  openModal({size:'mid',kb:'aiLog',live:true,render:()=>({title:'Обращение через ИИ',sub:esc(`${fmtDT(x.at)} · ${aiLogWho(x)}${isAdmin()?' · '+aiLogOrg(x):''}`),body:`
     <div class="box"><h3>Запрос</h3><div class="kv"><div><span class="k">Что запросил</span><span class="v">${esc(x.q)}</span></div><div><span class="k">Раздел</span><span class="v">${esc(aiSecT(x.sec))}</span></div><div><span class="k">Какой ИИ</span><span class="v">${esc(x.ai)}</span></div><div><span class="k">Итог</span><span class="v">${pill(x.res,AI_RES)}</span></div><div><span class="k">Условия</span><span class="v">${esc(x.args||'без условий')}</span></div><div><span class="k">Строк в ответе</span><span class="v">${x.rows==null?'—':x.rows}</span></div></div></div>
     <div class="box"><h3>Ответ платформы</h3>${aiAnsHtml(x.ans)}</div>
-    <div class="note">${ic('lock')}<span>Запись нельзя изменить или удалить. Хранится 1 год. Самого разговора в Claude здесь нет: платформа видит только запросы, которые он прислал.</span></div>`,
-    foot:`${op?`<button class="btn" id="al-go">${ic('link','sm')}Открыть запись</button>`:''}<div class="grow"></div><button class="btn cta" data-close>Готово</button>`,
-    mount(el,m){const b=$('#al-go',el);if(b)b.onclick=()=>{m.close();aiOpen(x.open)}}})})}
+    ${(u=>u&&u.why?`<div class="note">${ic('history')}<span>Отменить это изменение нельзя. ${esc(u.why)}.</span></div>`:'')(un())}<div class="note">${ic('lock')}<span>Запись нельзя изменить или удалить. Хранится 1 год. Самого разговора в Claude здесь нет: платформа видит только запросы, которые он прислал.</span></div>`,
+    foot:`${op?`<button class="btn" id="al-go">${ic('link','sm')}Открыть запись</button>`:''}${(u=>u?`<button class="btn" id="al-un" ${u.why?`disabled title="${esc(u.why)}"`:''}>${ic('history','sm')}Отменить изменение</button>`:'')(un())}<div class="grow"></div><button class="btn cta" data-close>Готово</button>`,
+    mount(el,m){const b=$('#al-go',el);if(b)b.onclick=()=>{m.close();aiOpen(x.open)};const n=$('#al-un',el);if(n)n.onclick=()=>aiUndoDlg(x,()=>{if(!m.closed)m.draw()})}})})}
 
 /* Куда ведут ссылки в ответах: {k:'report'|'task'|'cp'|'prop'|'nav'|'art'|'ask', …} */
 function aiCanOpen(o){const id=o.id;return o.k==='report'?!isAdmin()&&visReports().some(r=>r.id===id):o.k==='task'?!isAdmin()&&taskScope().some(t=>t.id===id):o.k==='cp'?!isAdmin()&&visCps(true).some(c=>c.id===id):o.k==='prop'?AI_PROPS.some(p=>p.id===id&&p.uid===S.me):true}
@@ -106,7 +103,7 @@ function aiOpen(o){if(!aiCanOpen(o))return toast('Запись удалена и
   if(o.k==='art'){const a=KB_ARTS.find(x=>x.id===o.id);return a&&kbArtDlg(a)}
   if(o.k==='ask')return reqForm('q',{v:{topic:reqClip(o.q,120),text:o.q}});
   if(o.k==='req')return reqCard(reqById(o.id));if(o.k==='lead')return openLead(LEADS.find(l=>l.id===o.id));
-  MODALS.slice().forEach(m=>m.close());if(o.f==='ai')return setTimeout(()=>aiMyDlg(),60);if(o.f==='profile')return setTimeout(profileDlg,60);if(o.f==='reqs')return setTimeout(()=>reqMyDlg(),60);go(o.mod,o.tab||null)}
+  MODALS.slice().forEach(m=>m.close());if(o.f==='ai')return setTimeout(()=>aiMyDlg(),60);if(o.f==='ailog')return setTimeout(()=>aiMyDlg('log'),60);if(o.f==='profile')return setTimeout(profileDlg,60);if(o.f==='reqs')return setTimeout(()=>reqMyDlg(),60);go(o.mod,o.tab||null)}
 
 /* ── П1. «Моя организация» → «Настройки» → «Подключение ИИ» ── */
 const AIO={role:'all'};
@@ -114,12 +111,12 @@ function aiOrgBox(){const own=me()&&me().role==='owner',cs=AI_CONNS.filter(c=>c.
   return `<div class="box${own&&on?' ai-org':''}" id="org-ai"><h3>Подключение ИИ</h3><label class="check-row"><input type="checkbox" class="sw" id="st-ai" ${on?'checked':''} ${own?'':'disabled'}><span class="grow"><b>Разрешить сотрудникам подключать свой Claude</b> ${tipI('Сотрудник с правом «Подключать свой ИИ» спрашивает Claude обычными словами и получает ответ по данным организации в пределах своих прав. За Claude сотрудник платит сам. Пока выключено, ни одно подключение не отвечает; после включения снова работают прежние.')}<div class="hint">${own?'Включает и выключает только владелец':'Включает и выключает владелец организации'}${cs.length?` · подключений: ${cs.length}`:''}</div></span></label>
     ${!AI_PLAT.on?`<div class="note warn">${ic('alert')}<span>Администратор платформы временно выключил вход для ИИ: подключения не отвечают.</span></div>`:''}${own&&on?aiAccHtml()+aiConnsHtml(cs):''}</div>`}
 function aiAccHtml(){const k=AIO.role,own=k!=='all'&&(ORG.aiAcc||{})[k];
-  return `<div class="ai-acc"><div class="row ai-acc-h"><b class="grow">Что доступно ИИ</b><label class="row" for="ai-role"><span class="hint">Для кого</span>${sel('ai-role',[['all','Все роли'],...ROLES.filter(r=>r.id!=='owner').map(r=>[r.id,r.name+((ORG.aiAcc||{})[r.id]?' · своя настройка':'')]),['owner','Владелец организации'+((ORG.aiAcc||{}).owner?' · своя настройка':'')]],k)}</label></div>
+  return `<div class="ai-acc"><div class="row ai-acc-h"><b class="grow">Что ИИ может читать</b><label class="row" for="ai-role"><span class="hint">Для кого</span>${sel('ai-role',[['all','Все роли'],...ROLES.filter(r=>r.id!=='owner').map(r=>[r.id,r.name+((ORG.aiAcc||{})[r.id]?' · своя настройка':'')]),['owner','Владелец организации'+((ORG.aiAcc||{}).owner?' · своя настройка':'')]],k)}</label></div>
     ${own?`<div class="row"><span class="hint grow">У этой роли своя настройка</span><button type="button" class="linkbtn" id="ai-same">Вернуть как у всех ролей</button></div>`:''}
-    <div class="ai-tbl" role="table" aria-label="Доступы для ИИ"><div class="ai-tr ai-th" role="row"><span role="columnheader">Раздел</span><span role="columnheader">Читать</span><span role="columnheader">Предлагать изменения</span></div>${AI_SECS.map(s=>{const a=aiAccOf(k,s.id);
-      return `<div class="ai-tr" role="row"><span role="cell"><b>${esc(s.t)}</b><span class="hint">${esc(s.x)}${s.w?`. Предлагает: ${esc(s.w[0].toLowerCase()+s.w.slice(1))}`:''}</span></span><span role="cell"><input type="checkbox" class="sw" data-aia="${s.id}:r" aria-label="${esc(s.t)}: читать" ${a.r?'checked':''}><i>Читать</i></span><span role="cell"${s.wp?'':` title="В этом разделе ИИ ничего не меняет"`}><input type="checkbox" class="sw" data-aia="${s.id}:w" aria-label="${esc(s.t)}: предлагать изменения" ${a.w?'checked':''} ${s.wp&&a.r?'':'disabled'}><i>${s.wp?'Предлагать изменения':'ИИ здесь ничего не меняет'}</i></span></div>`}).join('')}</div>
-    <div class="hint">Настройка только сужает права: чего сотрудник не видит на экране, ИИ ему не покажет.</div>
-    <label class="check-row"><input type="checkbox" class="sw" id="ai-fast" ${ORG.aiFast?'checked':''}><span class="grow"><b>Разрешить режим «Делать сразу»</b><div class="hint">Сотрудник сможет включить его себе в «Мой ИИ», и ИИ будет вносить изменения без «Принять». Выключено — всегда «Просить подтверждение». Сообщение клиенту подтверждается в любом режиме</div></span></label></div>`}
+    <div class="ai-tbl ai-t2" role="table" aria-label="Что ИИ может читать"><div class="ai-tr ai-th" role="row"><span role="columnheader">Раздел</span><span role="columnheader">Читать</span></div>${AI_SECS.map(s=>{const a=aiAccOf(k,s.id);
+      return `<div class="ai-tr" role="row"><span role="cell"><b>${esc(s.t)}</b><span class="hint">${esc(s.x)}</span></span><span role="cell"><input type="checkbox" class="sw" data-aia="${s.id}" aria-label="${esc(s.t)}: читать" ${a.r?'checked':''}><i>Читать</i></span></div>`}).join('')}</div>
+    <div class="hint">Настройка только сужает права: чего сотрудник не видит на экране, ИИ ему не покажет. Закрыли «Читать» — в этом разделе ИИ ничего и не меняет.</div></div>${aiActsHtml()}<div class="ai-acc">
+    <label class="check-row"><input type="checkbox" class="sw" id="ai-fast" ${ORG.aiFast?'checked':''}><span class="grow"><b>Разрешить режим «Делать сразу»</b><div class="hint">Сотрудник сможет включить его себе в «Мой ИИ», и ИИ будет вносить изменения без «Принять». Выключено — всегда «Просить подтверждение». Важные действия с пометкой «всегда «Принять»» и сообщения клиентам подтверждаются в любом режиме</div></span></label></div>`}
 const aiConnRow=(c,who)=>`<div class="li ai-cn"><span class="pl-dot ${aiLive(c)?'green':'gray'}">${ic('spark')}</span><div class="grow"><div class="t1">${who?esc(aiConnWho(c))+' · ':''}${esc(c.name)}</div><div class="t2">Подключён ${fmtD(c.at.slice(0,10))} · последний запрос ${fmtDT(c.last)}</div></div>${aiConnShow(c)==='Подключён'?'':pill(aiConnShow(c),AI_CST)}${aiLive(c)?`<button type="button" class="btn sm ghost" data-aioff="${c.id}">Отключить</button>`:''}</div>`;
 const aiConnsHtml=cs=>`<div class="ai-cns"><b>Подключения сотрудников</b>${cs.length?`<div class="list">${cs.map(c=>aiConnRow(c,true)).join('')}</div>`:'<div class="hint">Пока никто не подключил ИИ. Право «Подключать свой ИИ» дают в «Сотрудники» → «Роли», группа «Общие права».</div>'}<div class="hint">Все обращения — на вкладке <a class="linkbtn" href="#org.ailog">«Журнал ИИ»</a></div></div>`;
 const aiOffBind=(el,done)=>$$('[data-aioff]',el).forEach(b=>b.onclick=()=>aiConnOffAsk(AI_CONNS.find(c=>c.id===b.dataset.aioff),done));
@@ -130,12 +127,12 @@ function aiOrgMount(body){const x=$('#st-ai',body);if(!x)return;const own=()=>me
     confirmDlg({title:'Выключить подключение ИИ?',text:`Подключений: ${n}. Все они сразу перестанут отвечать. Включите снова, и прежние подключения заработают без повторного разрешения.`,ok:'Выключить',danger:true,run:()=>set(false)})};
   const r=$('#ai-role',body);if(!r)return aiOffBind(body);r.onchange=()=>{AIO.role=r.value;renderPage()};
   if($('#ai-same',body))$('#ai-same',body).onclick=()=>{delete ORG.aiAcc[AIO.role];log('org','ai',`Доступы для ИИ: роль «${(ROLES.find(q=>q.id===AIO.role)||{}).name}» — как у всех ролей`);renderPage();toast('Доступы — как у всех ролей')};
-  $$('[data-aia]',body).forEach(b=>b.onchange=()=>{const[s,k]=b.dataset.aia.split(':');aiAccSet(AIO.role,s,k,b.checked);renderPage();toast('Доступы для ИИ сохранены')});
-  $('#ai-fast',body).onchange=e=>{ORG.aiFast=e.target.checked;
+  $$('[data-aia]',body).forEach(b=>b.onchange=()=>{aiAccSet(AIO.role,b.dataset.aia,b.checked);renderPage();toast('Доступы для ИИ сохранены')});
+  aiActsMount(body);$('#ai-fast',body).onchange=e=>{ORG.aiFast=e.target.checked;
     // Владелец запретил — у всех снова «Просить подтверждение», и после нового разрешения каждый включает режим сам
     if(!ORG.aiFast)EMP.forEach(u=>{delete u.aiFast});log('org','ai',`Режим «Делать сразу»: ${ORG.aiFast?'разрешён':'запрещён'}`);renderPage();toast(ORG.aiFast?'Режим «Делать сразу» разрешён':'У всех сотрудников — «Просить подтверждение»')};
   aiOffBind(body)}
-function aiOnDlg(run){openModal({size:'mid',kb:'aiOn',render:()=>({title:'Включить подключение ИИ?',sub:'Что увидит Claude сотрудников',body:`<div class="ai-two"><div class="box flat"><h3>${ic('check','sm')} ИИ сможет</h3><ul><li>Отвечать по данным организации в пределах прав сотрудника: сроки, суммы, контрагенты, долги, задачи, показатели</li><li>Предлагать суммы, показатели, задачи и тексты клиентам: записывает их сотрудник кнопкой «Принять»</li></ul></div><div class="box flat"><h3>${ic('ban','sm')} ИИ не сможет</h3><ul><li>Отметить «Сдан», провести деньги, изменить тариф или права, удалить или убрать в архив</li><li>Получить пароли, коды страниц контрагентов, файлы и переписку</li></ul></div></div>
+function aiOnDlg(run){openModal({size:'mid',kb:'aiOn',render:()=>({title:'Включить подключение ИИ?',sub:'Что увидит Claude сотрудников',body:`<div class="ai-two"><div class="box flat"><h3>${ic('check','sm')} ИИ сможет</h3><ul><li>Отвечать по данным организации в пределах прав сотрудника: сроки, суммы, контрагенты, долги, задачи, показатели</li><li>Создавать и изменять контрагентов, отчёты, задачи, показатели и тексты клиентам. Сначала всё это выключено: после включения откройте нужные действия ролям в блоке «Что ИИ может менять»</li></ul></div><div class="box flat"><h3>${ic('ban','sm')} ИИ не сможет</h3><ul><li>Принять или провести деньги, изменить тариф, права и настройки, удалить, убрать в архив, подтвердить сдачу за другого</li><li>Получить пароли, коды страниц контрагентов, файлы и переписку</li></ul></div></div>
     <div class="note warn">${ic('alert')}<span><b>Ответы платформы попадают в разговор сотрудника на серверах Anthropic</b>, компании, которая делает Claude. В них есть названия, ИНН и суммы ваших клиентов. Решение включить принимаете вы.</span></div>
     <div class="note">${ic('info')}<span>ИИ администратора платформы видит о ваших клиентах то же, что видно в Админке. Каждое обращение пишется в журнал.</span></div>`,
     foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="ai-on">Включить</button>',mount(el,m){$('#ai-on',el).onclick=()=>{m.close();run()}}})})}
@@ -150,6 +147,7 @@ const AI_STEPS=[['Откройте Claude и войдите','На компью�
   ['«Customize» → «Connectors»','Нажмите «Add custom connector».',aiPic('Connectors','','Add custom connector')],
   ['Вставьте адрес и нажмите «Add»','Название — Buhuchet.kg, адрес — из строки выше.',aiPic('Buhuchet.kg','buhuchet.kg/api/mcp','Add')],
   ['Нажмите «Разрешить»','Откроется Buhuchet.kg. После «Разрешить» здесь появится строка подключения.',aiPic('Разрешить Claude доступ?','','Разрешить')]];
+const aiYn=(no,l)=>`<span role="cell" class="ai-yn">${pill(no?'Нет':'Да',{Да:['green','check'],Нет:['red','ban']})}<i>${l}</i></span>`;
 function aiMyDlg(tab){if(!aiMine())return toast(aiWhy(me())||'Подключение ИИ выключено','lock',true);const st={tab:tab||'conn'};
   openModal({size:'wide',kb:'aiMy',live:true,render:m=>{const u=me(),cs=AI_CONNS.filter(c=>c.uid===S.me&&c.org===ORG.id),c=aiConnOf(S.me),w=aiWaitList();
     const conn=()=>`<div class="box"><h3>Мои подключения</h3>${cs.length?`<div class="list">${cs.map(x=>aiConnRow(x)).join('')}</div>`:'<div class="hint">Claude ещё не подключён: пройдите четыре шага ниже</div>'}<div class="hint">Можно подключить и рабочий Claude, и личный. Подключение без запросов ${AI_IDLE} дней закрывается, его нужно разрешить заново.</div></div>
@@ -159,9 +157,10 @@ function aiMyDlg(tab){if(!aiMine())return toast(aiWhy(me())||'Подключен
       <div class="note">${ic('info')}<span>В настройках Claude, раздел «Privacy», выключите обучение на своих разговорах: в ответах есть данные клиентов.</span></div>
       <div class="row"><button type="button" class="btn cta" id="ai-demo">${ic('spark','sm')}${c?'Пример разговора с Claude':'Пройти подключение на примере'}</button><span class="hint grow">Прототип: Claude показан примером, а окна, предложения и журнал работают</span></div></div>
       <div class="box" id="ai-ask"><h3>С чего начать</h3><div class="ai-chips">${AI_ASKS.map(a=>`<button type="button" class="ai-chip" data-aiask="${a.k}"><b>${esc(a.t)}</b><span>${esc(a.q)}</span></button>`).join('')}</div></div>`;
-    const acc=()=>`<div class="box" id="ai-mode"><h3>Режим изменений</h3><div class="ai-modes" role="radiogroup" aria-label="Режим изменений">${[[0,'Просить подтверждение','ИИ присылает «Было / Станет», записываете вы кнопкой «Принять»'],[1,'Делать сразу','ИИ записывает без «Принять». Проверки те же, в истории — «через ИИ»']].map(([v,t,x])=>`<label class="ai-mode${(+!!aiFastOn(u))===v?' on':''}${v&&!ORG.aiFast?' dis':''}"><input type="radio" name="ai-mode" value="${v}" ${(+!!aiFastOn(u))===v?'checked':''} ${v&&!ORG.aiFast?'disabled':''}><span><b>${t}</b><span class="hint">${v&&!ORG.aiFast?'Владелец организации не разрешил этот режим':x}</span></span></label>`).join('')}</div><div class="hint">«Сдан», деньги, тарифы, права, архив и удаление ИИ не делает ни в одном режиме. Сообщение клиенту всегда подтверждаете вы: сначала текст, потом отправку.</div></div>
-      <div class="box" id="ai-myacc"><h3>Что доступно моему ИИ</h3><div class="ai-tbl" role="table" aria-label="Мои доступы"><div class="ai-tr ai-th" role="row"><span role="columnheader">Раздел</span><span role="columnheader">Читать</span><span role="columnheader">Предлагать изменения</span></div>${AI_SECS.map(s=>{const r=aiSecWhy(u,s.id),wr=r||aiSecWhy(u,s.id,true),b=(y,l)=>`<span role="cell" class="ai-yn">${y?pill('Да',{Да:['red','ban']}).replace('Да','Нет'):pill('Да',{Да:['green','check']})}<i>${l}</i></span>`;
-        return `<div class="ai-tr" role="row"><span role="cell"><b>${esc(s.t)}</b><span class="hint">${esc(r||(s.wp&&wr)||s.x)}</span></span>${b(r,'Читать')}${s.wp?b(wr,'Предлагать'):`<span role="cell" class="ai-yn faint">—<i>Предлагать</i></span>`}</div>`}).join('')}</div><div class="hint">Справочники и помощь по платформе доступны всегда. Права выдаёт владелец в роли, разделы для ИИ — в «Моя организация» → «Настройки».</div></div>`;
+    const acc=()=>`<div class="box" id="ai-mode"><h3>Режим изменений</h3><div class="ai-modes" role="radiogroup" aria-label="Режим изменений">${[[0,'Просить подтверждение','ИИ присылает «Было / Станет», записываете вы кнопкой «Принять»'],[1,'Делать сразу','ИИ записывает без «Принять», кроме важных действий. В истории — «через ИИ»']].map(([v,t,x])=>`<label class="ai-mode${(+!!aiFastOn(u))===v?' on':''}${v&&!ORG.aiFast?' dis':''}"><input type="radio" name="ai-mode" value="${v}" ${(+!!aiFastOn(u))===v?'checked':''} ${v&&!ORG.aiFast?'disabled':''}><span><b>${t}</b><span class="hint">${v&&!ORG.aiFast?'Владелец организации не разрешил этот режим':x}</span></span></label>`).join('')}</div><div class="hint">Важные действия с пометкой «всегда «Принять»» ждут вас в любом режиме. Сообщение клиенту тоже: сначала текст, потом отправка. Деньги, тарифы, права, архив и удаление ИИ не делает. Ошиблись — в «Журнале» откройте запись и нажмите «Отменить изменение».</div></div>
+      <div class="box" id="ai-myacc"><h3>Что мой ИИ может читать</h3><div class="ai-tbl ai-t2" role="table" aria-label="Что мой ИИ может читать"><div class="ai-tr ai-th" role="row"><span role="columnheader">Раздел</span><span role="columnheader">Читать</span></div>${AI_SECS.map(s=>{const r=aiSecWhy(u,s.id);
+        return `<div class="ai-tr" role="row"><span role="cell"><b>${esc(s.t)}</b><span class="hint">${esc(r||s.x)}</span></span>${aiYn(r,'Читать')}</div>`}).join('')}</div><div class="hint">Справочники и помощь по платформе доступны всегда.</div></div>
+      <div class="box" id="ai-myact"><h3>Что мой ИИ может менять</h3><div class="ai-tbl ai-t2" role="table" aria-label="Что мой ИИ может менять"><div class="ai-tr ai-th" role="row"><span role="columnheader">Действие</span><span role="columnheader">Можно</span></div>${AI_ACTS.map(a=>{const w=aiActWhy(u,a.id);return `<div class="ai-tr" role="row"><span role="cell"><b>${esc(a.t)}</b>${aiActTag(a)}${w?`<span class="hint">${esc(w.startsWith('Действие не включено')?'Не включено владельцем организации':w)}</span>`:''}</span>${aiYn(w,'Можно')}</div>`}).join('')}</div><div class="hint">Действия открывает ролям владелец: «Моя организация» → «Настройки» → «Подключение ИИ». Сегодня записано строк: ${aiTodayN(S.me)} из ${aiLim()}.</div></div>`;
     return {title:'Мой ИИ',sub:esc(`${u.short||u.fio} · ${ORG.name}`),body:`${cardTabs([['conn','Подключение','link'],['acc','Доступы','shield'],['log','Журнал','history']],st.tab,'ait')}<div class="ai-my">${st.tab==='conn'?conn():st.tab==='acc'?acc():'<div class="hint">Здесь только ваши обращения. Владелец видит обращения всей организации.</div><div id="aimlg"></div>'}</div>`,
       foot:'<button class="btn cta" data-close>Готово</button>',
       mount(el){bindCardTabs(el,'ait',t=>{st.tab=t;m.draw()});aiOffBind(el,()=>0);
@@ -175,8 +174,8 @@ function aiMyDlg(tab){if(!aiMine())return toast(aiWhy(me())||'Подключен
 function aiConsentDlg(done){const adm=isAdmin(),u=me();let fin=false;
   openModal({size:'mid',kb:'aiConsent',noMax:true,onClose(){if(!fin){fin=true;aiWrite({conn:'',sec:'',q:'Подключение ИИ',args:'Окно закрыто без ответа',ans:{t:'Доступ не выдан'},res:'Отказ'});done(false)}},render:()=>({title:'Разрешить Claude доступ?',sub:'Запрос пришёл из Claude',body:`
     <div class="ai-who"><span class="ai-lg">${ic('spark')}</span><span class="ai-arr">${ic('right')}</span><span class="ai-lg bu">B</span><div class="grow"><b>${esc(u.fio)}</b><span class="hint">${adm?'Платформа Buhuchet.kg, режим администратора':esc(ORG.name)}</span></div></div>
-    <div class="ai-two"><div class="box flat"><h3>${ic('check','sm')} ИИ сможет</h3><ul>${(adm?['Читать организации, заявки, запросы, подписки, запуски и ошибки бота','Предлагать ответы, заметки, черновики и правки справочников: записываете их вы']:['Читать то, что видите вы, в пределах разрешённых разделов','Предлагать суммы, показатели, задачи и тексты клиентам: принимаете их вы']).map(x=>`<li>${x}</li>`).join('')}</ul></div>
-    <div class="box flat"><h3>${ic('ban','sm')} ИИ не сможет</h3><ul>${(adm?['Подтвердить оплату подписки, изменить цены, создать или заблокировать организацию','Сбросить пароль, завершить сеанс, разослать сообщение всем, опубликовать новость']:['Отметить «Сдан», провести деньги, изменить тариф или права, удалить','Получить пароли, коды, файлы и переписку']).map(x=>`<li>${x}</li>`).join('')}</ul></div></div>
+    <div class="ai-two"><div class="box flat"><h3>${ic('check','sm')} ИИ сможет</h3><ul>${(adm?['Читать организации, заявки, запросы, подписки, запуски и ошибки бота','Предлагать ответы, заметки, черновики и правки справочников: записываете их вы']:['Читать то, что видите вы, в пределах разрешённых разделов',(L=>L.length?`Предлагать и записывать, что открыл владелец: ${L.map(a=>a.t[0].toLowerCase()+a.t.slice(1)).join('; ')}`:'Изменять пока ничего: действия открывает владелец организации')(aiActsOf(u))]).map(x=>`<li>${x}</li>`).join('')}</ul></div>
+    <div class="box flat"><h3>${ic('ban','sm')} ИИ не сможет</h3><ul>${(adm?['Подтвердить оплату подписки, изменить цены, создать или заблокировать организацию','Сбросить пароль, завершить сеанс, разослать сообщение всем, опубликовать новость']:['Провести деньги, изменить тариф, права и настройки, удалить, убрать в архив','Получить пароли, коды, файлы и переписку']).map(x=>`<li>${x}</li>`).join('')}</ul></div></div>
     <div class="note warn">${ic('alert')}<span>Если к этому Claude подключены почта или другие сервисы, Buhuchet.kg не видит, куда уйдёт ответ из чата.</span></div>
     <div class="hint">Отключить можно в любой момент: ${adm?'«ИИ» → «Подключения»':'«Мой профиль» → «Мой ИИ»'}. Без запросов ${adm?AI_IDLE_ADM:AI_IDLE} дней доступ закроется сам.</div>`,
     foot:'<button class="btn ghost" id="ac-no">Отказать</button><button class="btn cta" id="ac-ok">Разрешить</button>',

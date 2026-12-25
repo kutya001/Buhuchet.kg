@@ -42,6 +42,7 @@ export const PAGE_TEXTS = {
   // «Разрешить Claude доступ?» (доработки 25.12.2026, П4).
   aiConnect: [
     'ai.consent.',
+    'ai.act.',
     'ai.stop.sub',
     'err.',
     'toast.',
@@ -84,6 +85,7 @@ export const PAGE_TEXTS = {
     'report.month.',
     'telegram.via',
     'ai.via',
+    'ai.via_undo',
     // «Видео» в «Помощи» (прототип v220): окно видео — то же, что на лендинге и в программе.
     'video.',
     'tab.',
