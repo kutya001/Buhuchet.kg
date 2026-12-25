@@ -42,6 +42,9 @@ export type ServiceRefusal =
   | 'service_month_paid';
 
 /** Тексты отказов (прототип: тексты ошибок полей окон и подсказки пунктов меню). */
+/** Отказ `service_month_paid` словами для того, кто не видит плату за обслуживание. */
+export const SERVICE_NEXT_ONLY = 'С этого месяца перевести нельзя: выберите следующий';
+
 export const SERVICE_MESSAGES: Record<ServiceRefusal, string> = {
   service_month_in_past: 'Прошлые месяцы не меняются',
   service_resume_before_pause: 'Месяц возобновления должен быть позже месяца паузы',

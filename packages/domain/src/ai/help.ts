@@ -79,7 +79,7 @@ export const HELP_PLACES: readonly HelpPlace[] = [
   },
   {
     id: 'my_ai',
-    words: 'ии искусственный интеллект claude клод подключить адрес',
+    words: 'ии искусственный интеллект claude клод chatgpt чат гпт подключить адрес',
     module: 'home',
     tab: 'today',
     article: 'a_ai',
@@ -97,7 +97,8 @@ export const HELP_PLACES: readonly HelpPlace[] = [
   },
   {
     id: 'org_ai',
-    words: 'доступы ии выключить включить запретить владелец claude',
+    words:
+      'подключение ии выключить включить запретить предел изменений делать сразу владелец claude',
     module: 'org',
     tab: 'settings',
     article: 'a_ai',
@@ -105,11 +106,19 @@ export const HELP_PLACES: readonly HelpPlace[] = [
   },
   {
     id: 'org_ai_acts',
-    words: 'что ии может менять действия разрешить предел изменений настроить claude',
-    module: 'org',
-    tab: 'settings',
+    words: 'доступы ии что ии может читать менять действия разрешить настроить роль claude',
+    module: 'staff',
+    tab: 'roles',
     article: 'a_ai',
     owner: true,
+  },
+  {
+    id: 'cp_kind',
+    words: 'постоянный разовый контрагент перевести сделать разовым постоянным вид',
+    module: 'cps',
+    tab: 'all',
+    article: 'a7',
+    permission: 'cpPause',
   },
   {
     id: 'new_cp',

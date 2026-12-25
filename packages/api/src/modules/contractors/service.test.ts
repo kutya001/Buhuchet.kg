@@ -1,7 +1,7 @@
 import { fixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { formatText, UI_TEXTS, type UiTextKey } from '@buhuchet/domain';
+import { formatText, UI_TEXTS, type PermissionId, type UiTextKey } from '@buhuchet/domain';
 import {
   ApiError,
   ArchiveContractorsResult,
@@ -663,6 +663,79 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
     });
     // «Не требуется» от перевода в разовые снова «К сдаче».
     expect(back.effect.restored).toBe(done.effect.notRequired);
+  });
+
+  it('бывший постоянный: прежнюю ставку меняет только «Менять журнал тарифов», об оплате узнаёт только тот, кто видит плату', async () => {
+    const cp = await contractor(employee('chief-a'));
+    await f.t.admin.db.insert(schema.contractorTariffs).values({
+      orgId: f.a.orgId,
+      contractorId: cp,
+      amount: 500_000,
+      period: 'M',
+      validFrom: '2026-01-01',
+    });
+    const roleId = f.templateRole(f.a, 'chief');
+    const without = async (permission: PermissionId) => {
+      const row = and(
+        eq(schema.rolePermissions.roleId, roleId),
+        eq(schema.rolePermissions.permissionId, permission),
+      );
+      const gone = await f.t.admin.db.delete(schema.rolePermissions).where(row).returning();
+      expect(gone).toHaveLength(1);
+      return () => f.t.admin.db.insert(schema.rolePermissions).values(gone);
+    };
+    const tariffs = async () =>
+      ContractorFees.parse(await (await call(owner, `/${cp}/fees`)).json()).tariffs.map((x) => [
+        x.from,
+        x.amount,
+      ]);
+    const out = await saved(
+      await call(owner, `/${cp}/to-oneoff`, { from: '2026-11', reason: '', version: 1 }),
+    );
+    const back = { from: '2026-11', version: out.service.version };
+    const giveTariff = await without('tariff');
+    try {
+      const other = { ...back, tariff: { amount: 100, period: 'M' } };
+      expect((await call(chief, `/${cp}/to-regular`, other)).status).toBe(403);
+      await saved(await call(chief, `/${cp}/to-regular`, back));
+      expect(await tariffs()).toEqual([['2026-01', 500_000]]);
+    } finally {
+      await giveTariff();
+    }
+
+    // Единственный месяц обслуживания оплачен: перевести с него нельзя.
+    const paid = await contractor(employee('chief-a'), { startDate: '2026-10-01' });
+    await f.t.admin.db.insert(schema.contractorTariffs).values({
+      orgId: f.a.orgId,
+      contractorId: paid,
+      amount: 500_000,
+      period: 'M',
+      validFrom: '2026-10-01',
+    });
+    await f.t.admin.db
+      .update(schema.contractors)
+      .set({ createdAt: new Date('2026-10-01T06:00:00Z') })
+      .where(eq(schema.contractors.id, paid));
+    const pay = await apiRequest(f.app, 'POST', `/api/contractors/${paid}/fee-payments`, owner, {
+      amount: 500_000,
+      date: '2026-10-18',
+      to: 'org',
+    });
+    expect(pay.status, await pay.clone().text()).toBe(201);
+    const { version } = await service(owner, paid);
+    const refuse = async () => {
+      const res = await call(chief, `/${paid}/to-oneoff`, { from: '2026-10', reason: '', version });
+      const e = await failure(res);
+      expect([res.status, screen(e)]).toEqual([400, e.message]);
+      return e.code;
+    };
+    expect(await refuse()).toBe('service_month_paid');
+    const giveFee = await without('fee');
+    try {
+      expect(await refuse()).toBe('service_next_only');
+    } finally {
+      await giveFee();
+    }
   });
 
   it('чужая организация не видна: обслуживание и все действия — «не найден»', async () => {

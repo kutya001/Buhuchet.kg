@@ -296,6 +296,7 @@ export function useServiceActions(
           regimeCode={dialog.data.contractor.regimeCode}
           regimes={dialog.data.regimes}
           feeVisible={feeVisible}
+          canTariff={access.can('tariff')}
           tariff={feeVisible ? dialog.data.contractor.tariff : null}
           onDone={(saved) => {
             applied(saved);

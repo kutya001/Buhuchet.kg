@@ -805,6 +805,24 @@ describe.skipIf(!databaseAvailable())(
       expect(await fields(acc)).not.toContain('pagePaidFee');
     });
 
+    it('бывший постоянный, переведённый в разовые (версия 222, П2): плата и долг за месяцы обслуживания на странице остаются', async () => {
+      const db = f.t.admin.db;
+      const cp = eq(schema.contractors.id, cpA);
+      const mine = eq(schema.contractorServicePeriods.contractorId, cpA);
+      const before = (await publicPage('org-a', INN_A, grantA)).fee!;
+      await db.update(schema.contractors).set({ kind: 'oneoff' }).where(cp);
+      try {
+        // Не обслуживался никогда — платы нет; закрытый период — плата остаётся.
+        expect((await publicPage('org-a', INN_A, grantA)).fee).toBeNull();
+        await db.update(schema.contractorServicePeriods).set({ toMonth: '2026-10-01' }).where(mine);
+        const after = (await publicPage('org-a', INN_A, grantA)).fee!;
+        expect(after.months).toEqual(before.months);
+      } finally {
+        await db.update(schema.contractorServicePeriods).set({ toMonth: null }).where(mine);
+        await db.update(schema.contractors).set({ kind: 'regular' }).where(cp);
+      }
+    });
+
     it('что можно сообщить считает сервер: скрытый «Как оплатить», выключенная отправка файлов, чужой чек, без кода', async () => {
       const month = (await publicPage('org-a', INN_A, grantA)).reports!.months![0]!.month;
       // Другой месяц при «закончить» — не тот чек (сумму заново проверяет сервер, как при «начать»).

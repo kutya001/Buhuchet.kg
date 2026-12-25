@@ -20,10 +20,13 @@ import {
   type ServiceEffect as DbServiceEffect,
   type ServiceTexts,
   type Tx,
+  tariffEntriesOf,
 } from '@buhuchet/db';
 import {
   CONTRACTOR_MESSAGES,
   hasPermission,
+  SERVICE_NEXT_ONLY,
+  tariffAt,
   periodsText,
   plannedPause,
   plannedResume,
@@ -425,7 +428,21 @@ export function toRegularHandler(deps: ApiDeps): RouteHandler<typeof toRegularRo
           'Стоимость обслуживания задаёт тот, кто видит плату за обслуживание',
         );
       }
-      if (fee && !body.tariff) {
+      // Первую ставку задаёт тот, кто видит плату; прежнюю ставку бывшего постоянного меняет только право
+      // «Менять журнал тарифов», как у остальных методов ставки: без него она остаётся.
+      // ОТКЛОНЕНИЕ: docs/deviations.md#О-243
+      const kept =
+        fee && !hasPermission(subject, 'tariff')
+          ? tariffAt(await tariffEntriesOf(tx, [id]), body.from)
+          : null;
+      if (
+        kept &&
+        body.tariff &&
+        (kept.amount !== body.tariff.amount || kept.period !== body.tariff.period)
+      ) {
+        apiFail(403, 'forbidden', 'Чтобы изменить прежнюю ставку, нужно право на журнал тарифов');
+      }
+      if (fee && !body.tariff && !kept) {
         apiFail(400, 'tariff_required', CONTRACTOR_MESSAGES.tariff_required, { field: 'tariff' });
       }
       // Постоянный контрагент проверяется как при сохранении карточки: режим из справочника и сверка
@@ -525,7 +542,20 @@ export function toOneoffHandler(deps: ApiDeps): RouteHandler<typeof toOneoffRout
   return async (c) => {
     const { id } = c.req.valid('param');
     const { from, reason, version } = c.req.valid('json');
-    return c.json(await run(deps, c, id, version, { kind: 'to_oneoff', from, reason }), 200);
+    const out = await run(deps, c, id, version, async (tx, subject) => {
+      // Об оплате говорим только тому, кто видит плату (как у даты начала, docs/deviations.md п. О-73).
+      if (!(await feeVisible(tx, orgContextOf(c).orgId, subject))) {
+        const r = await toOneoffImpact(tx, id, {
+          today: todayOf(deps),
+          scope: scopeSqlOf(subject),
+        });
+        if (r?.options.find((x) => x.from === from)?.paid) {
+          apiFail(400, 'service_next_only', SERVICE_NEXT_ONLY, { field: 'from' });
+        }
+      }
+      return { kind: 'to_oneoff', from, reason };
+    });
+    return c.json(out, 200);
   };
 }
 

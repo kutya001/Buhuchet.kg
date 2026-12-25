@@ -399,12 +399,15 @@ export function ToRegularDialog({
   regimeCode,
   regimes,
   feeVisible,
+  canTariff,
   tariff,
   ...props
 }: ServiceDialogProps & {
   regimeCode: string | null;
   regimes: readonly Pick<TaxRegime, 'code' | 'name' | 'fullName'>[];
   feeVisible: boolean;
+  /** Право «Менять журнал тарифов»: без него прежнюю ставку бывшего постоянного не изменить. */
+  canTariff: boolean;
   /** Прежняя ставка бывшего постоянного (доработки 25.12.2026, часть 2, П2): подставляется в поле. */
   tariff: { amount: number; period: TariffPeriod } | null;
 }) {
@@ -421,14 +424,15 @@ export function ToRegularDialog({
   const amount0 = before ? formatSom(before.amount, 'auto') : '';
   const [amount, setAmount] = useState(amount0);
   const [period, setPeriod] = useState<TariffPeriod>(before?.period ?? 'M');
+  const feeLocked = !!before && !canTariff;
   const [ask, setAsk] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
 
   const submit = () => {
     if (!from) return s.setError('from', t('svc.month_required'));
     if (from < month) return s.setError('from', t('err.service_month_in_past'));
-    const sum = feeVisible ? parseSom(amount) : null;
-    if (feeVisible && (sum === null || sum < 0)) {
+    const sum = feeVisible && !feeLocked ? parseSom(amount) : null;
+    if (feeVisible && !feeLocked && (sum === null || sum < 0)) {
       return s.setError('tariff', t('err.tariff_required'));
     }
     void s.save(
@@ -524,6 +528,7 @@ export function ToRegularDialog({
                 <input
                   {...control}
                   data-service-fee=""
+                  disabled={feeLocked}
                   className={`${inputClass()} tabular-nums`}
                   inputMode="decimal"
                   autoComplete="off"
@@ -535,6 +540,7 @@ export function ToRegularDialog({
                 />
                 <select
                   aria-label={t('svc.regular.fee')}
+                  disabled={feeLocked}
                   className={`${inputClass({ full: false })} w-auto cursor-pointer`}
                   value={period}
                   onChange={(e) => setPeriod(e.target.value as TariffPeriod)}
@@ -677,7 +683,9 @@ export function ToOneoffDialog({
         </ul>
       </section>
       {what?.paid ? (
-        <Note tone="warn">{t('err.service_month_paid')}</Note>
+        <Note tone="warn">
+          {t(impact.debt === null ? 'err.service_next_only' : 'err.service_month_paid')}
+        </Note>
       ) : (
         <Note>{t('svc.oneoff.note')}</Note>
       )}

@@ -36,7 +36,9 @@ async function aiGroup(win: Locator, id: 'read' | 'acts') {
   const group = win.locator(`[data-ai-group="${id}"]`);
   const head = group.locator('button[aria-expanded]');
   await expect(head).toBeVisible();
+  await stillElement(win);
   if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
   return group;
 }
 
@@ -56,6 +58,10 @@ test('(версия 222, П1) доступы ИИ — в правах роли: 
   await fast.click();
   await saved(page, tx['ai.acc.fast_on']!);
   await noSideScroll(page);
+  await expect(box.getByRole('link', { name: tx['ai.acc.log_link']! })).toHaveAttribute(
+    'href',
+    '/app/org/ailog',
+  );
   await box.locator('[data-ai-roles]').click();
   await expect(page).toHaveURL(/\/app\/staff\/roles$/);
 
@@ -151,6 +157,7 @@ test('(версия 222, П1; доработки 25.12.2026, П13 и П16) «Н�
     const my = (id: string) => mine.locator(`[data-ai-my-acts] [data-ai-act="${id}"]`);
     await expect(my('tasks')).toContainText(tx['ai.my.yes']!);
     await expect(my('cp_new')).toContainText(tx['ai.my.no']!);
+    await expect(my('cp_fee')).toContainText(tx['ai.my.yes']!);
     await noSideScroll(page);
     await mine.locator('[data-ai-mode-pick="fast"] input').click();
     await saved(page, tx['ai.my.mode_done_fast']!);
