@@ -18,7 +18,7 @@ import { useErrorText, useT } from '../l10n/provider';
 import { parseUndone, undoAiChange } from './ai-log-data';
 
 /**
- * «Отменить изменение» (доработки 25.12.2026, П16; прототип v222 `aiUndoDlg`): что в записи сейчас и что
+ * «Отменить изменение» (доработки 25.12.2026, П16; прототип v221 `aiUndoDlg`): что в записи сейчас и что
  * вернётся; строку, которую вернуть нельзя, — с причиной. Откат статуса просит причину.
  */
 export function AiUndoDialog({

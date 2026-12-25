@@ -18,6 +18,7 @@ import { apiFail } from '../../../errors';
 import { withReportErrors } from '../../reports/common';
 import { inCallerContext, propose, type AiKindUndo, type AiProposalKind } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
+import { AI_PROPOSAL_LINES_MAX } from './propose-common';
 import {
   changedTo,
   checkReports,
@@ -25,7 +26,6 @@ import {
   lineReports,
   openReport,
   pickReports,
-  REPORT_LINES_MAX,
   reportArgs,
   reportContextOf,
   reportLine,
@@ -124,7 +124,7 @@ export const proposeReportStatusTool = defineAiTool({
         }),
       )
       .min(1)
-      .max(REPORT_LINES_MAX),
+      .max(AI_PROPOSAL_LINES_MAX),
   }),
   describe: (a, t) => t('ai.args.rows', { n: a.rows.length }),
   async run({ rows }, ctx) {
@@ -228,7 +228,7 @@ export const proposeReportNoneTool = defineAiTool({
   description:
     'Предложить отметку «Не требуется»: отчёт за этот период сдавать не нужно. Контрагент — по ИНН, отчёт — вид и месяц. Отчёт с оплатой и сданный отчёт так не отметить. Сотрудник примет строки сам.',
   input: z.strictObject({
-    rows: z.array(z.strictObject(reportArgs)).min(1).max(REPORT_LINES_MAX),
+    rows: z.array(z.strictObject(reportArgs)).min(1).max(AI_PROPOSAL_LINES_MAX),
   }),
   describe: (a, t) => t('ai.args.rows', { n: a.rows.length }),
   async run({ rows }, ctx) {

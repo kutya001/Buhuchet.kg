@@ -34,14 +34,13 @@ import {
   type AiProposalKind,
 } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
-import { aiText, contractorsOf, sameName } from './propose-common';
+import { AI_PROPOSAL_LINES_MAX, aiText, contractorsOf, sameName } from './propose-common';
 import { dueReasonOf } from './propose-report-due';
 import {
   changedTo,
   checkReports,
   dateArg,
   pickReports,
-  REPORT_LINES_MAX,
   reportArgs,
   reportLine,
   skipText,
@@ -198,7 +197,7 @@ export const proposeNewReportsTool = defineAiTool({
         }),
       )
       .min(1)
-      .max(REPORT_LINES_MAX),
+      .max(AI_PROPOSAL_LINES_MAX),
   }),
   describe: (a, t) => t('ai.args.rows', { n: a.rows.length }),
   async run({ rows }, ctx) {

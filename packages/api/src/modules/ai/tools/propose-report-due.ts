@@ -25,7 +25,7 @@ import { checkResponsible } from '../../contractors/common';
 import { reportScopeOf, withReportErrors } from '../../reports/common';
 import { inCallerContext, propose, type AiKindUndo, type AiProposalKind } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
-import { aiText, sameName } from './propose-common';
+import { AI_PROPOSAL_LINES_MAX, aiText, sameName } from './propose-common';
 import {
   changedTo,
   checkReports,
@@ -33,7 +33,6 @@ import {
   lineReports,
   openReport,
   pickReports,
-  REPORT_LINES_MAX,
   reportArgs,
   reportLine,
   requireSeen,
@@ -160,7 +159,7 @@ export const proposeReportDueTool = defineAiTool({
         }),
       )
       .min(1)
-      .max(REPORT_LINES_MAX),
+      .max(AI_PROPOSAL_LINES_MAX),
   }),
   describe: (a, t) => t('ai.args.rows', { n: a.rows.length }),
   async run({ rows }, ctx) {
@@ -271,7 +270,7 @@ export const proposeReportResponsibleTool = defineAiTool({
         }),
       )
       .min(1)
-      .max(REPORT_LINES_MAX),
+      .max(AI_PROPOSAL_LINES_MAX),
   }),
   describe: (a, t) => t('ai.args.rows', { n: a.rows.length }),
   async run({ rows }, ctx) {

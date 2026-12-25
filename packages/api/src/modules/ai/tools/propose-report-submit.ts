@@ -32,13 +32,13 @@ import {
   type AiProposalKind,
 } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
+import { AI_PROPOSAL_LINES_MAX } from './propose-common';
 import {
   checkReports,
   dateArg,
   countText,
   openReport,
   pickReports,
-  REPORT_LINES_MAX,
   reportArgs,
   reportContextOf,
   reportLine,
@@ -198,7 +198,7 @@ export const proposeReportDoneTool = defineAiTool({
         }),
       )
       .min(1)
-      .max(REPORT_LINES_MAX),
+      .max(AI_PROPOSAL_LINES_MAX),
   }),
   describe: (a, t) => t('ai.args.rows', { n: a.rows.length }),
   async run({ rows }, ctx) {
