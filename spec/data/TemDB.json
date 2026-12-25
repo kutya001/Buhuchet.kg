@@ -417,7 +417,8 @@
     "org",
     "viewAll",
     "export",
-    "rollback"
+    "rollback",
+    "aiOwn"
    ],
    "locked": true,
    "_cb": "e1",
@@ -1235,5 +1236,13 @@
  "dmLinks": [],
  "dmLinkLog": [],
  "siteAppeals": [],
- "siteComplaints": []
+ "siteComplaints": [],
+ "aiPlat": {
+  "on": true,
+  "acc": {},
+  "fast": false
+ },
+ "aiConns": [],
+ "aiLog": [],
+ "aiProps": []
 }

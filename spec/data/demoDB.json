@@ -1913,7 +1913,8 @@
    "upl": [],
    "seen": true,
    "v213": 1
-  }
+  },
+  "aiOn": true
  },
  "roles": [
   {
@@ -1964,7 +1965,8 @@
     "rollback",
     "filesFolders",
     "siteEdit",
-    "siteAppeals"
+    "siteAppeals",
+    "aiOwn"
    ],
    "locked": true,
    "_cb": "e1",
@@ -2051,7 +2053,8 @@
     "kpiEdit",
     "kpiImport",
     "filesUpload",
-    "export"
+    "export",
+    "aiOwn"
    ],
    "_cb": "e1",
    "_ca": "2025-02-14 11:20",
@@ -26317,6 +26320,140 @@
    "payOverdue": false,
    "money": null,
    "pl": "pl1"
+  },
+  {
+   "auto": false,
+   "id": 549,
+   "cp": 2,
+   "t": "nspm",
+   "p": {
+    "y": 2026,
+    "m": 12
+   },
+   "pkey": "2026-12-01",
+   "plabel": "12.2026",
+   "phuman": "декабрь 2026",
+   "ver": 0,
+   "dueBase": "2027-01-20",
+   "due": "2027-01-20",
+   "status": "К сдаче",
+   "subDate": null,
+   "sum": 9800,
+   "paid": 0,
+   "resp": "e3",
+   "files": [],
+   "superseded": false,
+   "_cb": "system",
+   "_ca": "2026-12-22 09:10",
+   "_ub": "system",
+   "_ua": "2026-12-22 09:10",
+   "payDue": "2027-01-20",
+   "payStatus": "Не оплачено",
+   "recv": 0,
+   "overdue": false,
+   "payOverdue": false,
+   "money": null,
+   "pl": "pl1"
+  },
+  {
+   "auto": false,
+   "id": 550,
+   "cp": 2,
+   "t": "soc",
+   "p": {
+    "y": 2026,
+    "m": 12
+   },
+   "pkey": "2026-12-01",
+   "plabel": "12.2026",
+   "phuman": "декабрь 2026",
+   "ver": 0,
+   "dueBase": "2027-01-20",
+   "due": "2027-01-20",
+   "status": "К сдаче",
+   "subDate": null,
+   "sum": 38150,
+   "paid": 0,
+   "resp": "e6",
+   "files": [],
+   "superseded": false,
+   "_cb": "system",
+   "_ca": "2026-12-22 09:10",
+   "_ub": "system",
+   "_ua": "2026-12-22 09:10",
+   "payDue": "2027-01-20",
+   "payStatus": "Не оплачено",
+   "recv": 0,
+   "overdue": false,
+   "payOverdue": false,
+   "money": null,
+   "pl": "pl1"
+  },
+  {
+   "auto": false,
+   "id": 551,
+   "cp": 1,
+   "t": "nspm",
+   "p": {
+    "y": 2026,
+    "m": 12
+   },
+   "pkey": "2026-12-01",
+   "plabel": "12.2026",
+   "phuman": "декабрь 2026",
+   "ver": 0,
+   "dueBase": "2027-01-20",
+   "due": "2027-01-20",
+   "status": "К сдаче",
+   "subDate": null,
+   "sum": 6240,
+   "paid": 0,
+   "resp": "e3",
+   "files": [],
+   "superseded": false,
+   "_cb": "system",
+   "_ca": "2026-12-22 09:10",
+   "_ub": "system",
+   "_ua": "2026-12-22 09:10",
+   "payDue": "2027-01-20",
+   "payStatus": "Не оплачено",
+   "recv": 0,
+   "overdue": false,
+   "payOverdue": false,
+   "money": null
+  },
+  {
+   "auto": false,
+   "id": 552,
+   "cp": 1,
+   "t": "soc",
+   "p": {
+    "y": 2026,
+    "m": 12
+   },
+   "pkey": "2026-12-01",
+   "plabel": "12.2026",
+   "phuman": "декабрь 2026",
+   "ver": 0,
+   "dueBase": "2027-01-20",
+   "due": "2027-01-20",
+   "status": "К сдаче",
+   "subDate": null,
+   "sum": 21300,
+   "paid": 0,
+   "resp": "e3",
+   "files": [],
+   "superseded": false,
+   "_cb": "system",
+   "_ca": "2026-12-22 09:10",
+   "_ub": "system",
+   "_ua": "2026-12-22 09:10",
+   "payDue": "2027-01-20",
+   "payStatus": "Не оплачено",
+   "recv": 0,
+   "overdue": false,
+   "payOverdue": false,
+   "money": null
   }
  ],
  "moneyOps": [
@@ -59995,7 +60132,7 @@
    "cron": "30 3 * * *",
    "every": "Каждый день в 09:30",
    "min": 1440,
-   "what": "Удаляет запуски старше 30 дней и переписку бота старше 90 дней"
+   "what": "Удаляет запуски старше 30 дней, переписку бота старше 90 дней и записи журнала ИИ старше 1 года"
   },
   {
    "name": "subs.reminders",
@@ -63146,6 +63283,372 @@
    "_ca": "2026-12-19 21:14",
    "_ub": "guest",
    "_ua": "2026-12-19 21:14"
+  }
+ ],
+ "aiPlat": {
+  "on": true,
+  "acc": {},
+  "fast": false
+ },
+ "aiConns": [
+  {
+   "id": "ac1",
+   "uid": "e1",
+   "org": "o1",
+   "ai": "Claude",
+   "name": "Claude",
+   "ago": 28800,
+   "lastAgo": 35
+  },
+  {
+   "id": "ac2",
+   "uid": "e3",
+   "org": "o1",
+   "ai": "Claude",
+   "name": "Claude",
+   "ago": 25920,
+   "lastAgo": 70
+  },
+  {
+   "id": "ac3",
+   "uid": "e4",
+   "org": "o1",
+   "ai": "Claude",
+   "name": "Claude",
+   "ago": 172800,
+   "lastAgo": 139680
+  },
+  {
+   "id": "ac4",
+   "uid": "e5",
+   "org": "o1",
+   "ai": "Claude",
+   "name": "Claude",
+   "ago": 43200,
+   "lastAgo": 12960,
+   "off": {
+    "ago": 11520,
+    "by": "e1",
+    "why": ""
+   }
+  },
+  {
+   "id": "ac5",
+   "uid": "b.toktomamatov",
+   "who": "Токтомаматов Бекзат",
+   "org": "o2",
+   "ai": "Claude",
+   "name": "Claude",
+   "ago": 17280,
+   "lastAgo": 160
+  },
+  {
+   "id": "ac6",
+   "uid": "admin",
+   "org": null,
+   "ai": "Claude",
+   "name": "Claude",
+   "ago": 8640,
+   "lastAgo": 100
+  }
+ ],
+ "aiLog": [
+  {
+   "id": "al1",
+   "ago": 35,
+   "uid": "e1",
+   "org": "o1",
+   "conn": "ac1",
+   "ai": "Claude",
+   "call": "debt"
+  },
+  {
+   "id": "al2",
+   "ago": 38,
+   "uid": "e1",
+   "org": "o1",
+   "conn": "ac1",
+   "ai": "Claude",
+   "call": "due"
+  },
+  {
+   "id": "al3",
+   "ago": 70,
+   "uid": "e3",
+   "org": "o1",
+   "conn": "ac2",
+   "ai": "Claude",
+   "call": "nosum"
+  },
+  {
+   "id": "al4",
+   "ago": 72,
+   "uid": "e3",
+   "org": "o1",
+   "conn": "ac2",
+   "ai": "Claude",
+   "call": "help",
+   "text": "Где включить страницу контрагента?"
+  },
+  {
+   "sec": "",
+   "q": "Действие, которое ИИ не делает",
+   "args": "Отметь отчёт сданным",
+   "rows": null,
+   "ans": {
+    "t": "Этого я не делаю: отметку «Сдан», деньги, тарифы, права, архив и удаление выполняет только сотрудник на сайте."
+   },
+   "res": "Отказ",
+   "open": null,
+   "id": "al5",
+   "ago": 75,
+   "uid": "e3",
+   "org": "o1",
+   "conn": "ac2",
+   "ai": "Claude"
+  },
+  {
+   "id": "al6",
+   "ago": 1530,
+   "uid": "e3",
+   "org": "o1",
+   "conn": "ac2",
+   "ai": "Claude",
+   "call": "pay"
+  },
+  {
+   "sec": "fee",
+   "q": "Долги за обслуживание",
+   "args": "",
+   "rows": null,
+   "ans": {
+    "t": "Нет права «Видеть плату за обслуживание»: его выдаёт владелец организации"
+   },
+   "res": "Отказ",
+   "open": null,
+   "id": "al7",
+   "ago": 1535,
+   "uid": "e3",
+   "org": "o1",
+   "conn": "ac2",
+   "ai": "Claude"
+  },
+  {
+   "id": "al8",
+   "ago": 2920,
+   "uid": "e1",
+   "org": "o1",
+   "conn": "ac1",
+   "ai": "Claude",
+   "call": "tasks"
+  },
+  {
+   "id": "al9",
+   "ago": 2924,
+   "uid": "e1",
+   "org": "o1",
+   "conn": "ac1",
+   "ai": "Claude",
+   "call": "kpiget"
+  },
+  {
+   "id": "al10",
+   "ago": 12960,
+   "uid": "e5",
+   "org": "o1",
+   "conn": "ac4",
+   "ai": "Claude",
+   "call": "due"
+  },
+  {
+   "id": "al11",
+   "ago": 139680,
+   "uid": "e4",
+   "org": "o1",
+   "conn": "ac3",
+   "ai": "Claude",
+   "call": "nosum"
+  },
+  {
+   "sec": "rep",
+   "q": "Мои сроки на неделю",
+   "args": "Срок сдачи до конца недели",
+   "rows": 2,
+   "ans": {
+    "t": "До конца недели нужно сдать отчётов: 2.",
+    "head": [
+     "Контрагент",
+     "Отчёт"
+    ],
+    "rows": [
+     [
+      "ОсОО «Ак-Кеме Сервис»",
+      "Единый налог"
+     ],
+     [
+      "ИП Исаков Т. Т.",
+      "Подоходный налог"
+     ]
+    ]
+   },
+   "res": "Ответ",
+   "open": null,
+   "id": "al12",
+   "ago": 160,
+   "uid": "b.toktomamatov",
+   "org": "o2",
+   "conn": "ac5",
+   "ai": "Claude",
+   "who": "Токтомаматов Бекзат"
+  },
+  {
+   "sec": "cps",
+   "q": "Поиск контрагента",
+   "args": "Название или ИНН: Ак-Кеме",
+   "rows": 1,
+   "ans": {
+    "t": "Нашёл контрагента.",
+    "head": [
+     "Контрагент",
+     "Режим"
+    ],
+    "rows": [
+     [
+      "ОсОО «Ак-Кеме Сервис»",
+      "Единый налог"
+     ]
+    ]
+   },
+   "res": "Ответ",
+   "open": null,
+   "id": "al13",
+   "ago": 165,
+   "uid": "b.toktomamatov",
+   "org": "o2",
+   "conn": "ac5",
+   "ai": "Claude",
+   "who": "Токтомаматов Бекзат"
+  },
+  {
+   "sec": "runs",
+   "q": "Сбои за сутки",
+   "args": "Последние 24 часа",
+   "rows": 0,
+   "ans": {
+    "t": "За сутки сбоев не было."
+   },
+   "res": "Ответ",
+   "open": null,
+   "id": "al14",
+   "ago": 100,
+   "uid": "admin",
+   "org": null,
+   "conn": "ac6",
+   "ai": "Claude"
+  },
+  {
+   "sec": "",
+   "q": "Действие, которое ИИ не делает",
+   "args": "Подтверди оплату подписки",
+   "rows": null,
+   "ans": {
+    "t": "Этого я не делаю: оплату подписки, цены, организации, пароли, сеансы, рассылку и публикацию выполняет только администратор на сайте."
+   },
+   "res": "Отказ",
+   "open": null,
+   "id": "al15",
+   "ago": 1470,
+   "uid": "admin",
+   "org": null,
+   "conn": "ac6",
+   "ai": "Claude"
+  },
+  {
+   "sec": "",
+   "q": "Подключение ИИ",
+   "args": "Нажато «Разрешить»",
+   "rows": null,
+   "ans": {
+    "t": "Доступ выдан: по правам сотрудника"
+   },
+   "res": "Подключён",
+   "open": null,
+   "id": "al16",
+   "ago": 28800,
+   "uid": "e1",
+   "org": "o1",
+   "conn": "ac1",
+   "ai": "Claude"
+  },
+  {
+   "sec": "",
+   "q": "Подключение ИИ",
+   "args": "Нажато «Разрешить»",
+   "rows": null,
+   "ans": {
+    "t": "Доступ выдан: по правам сотрудника"
+   },
+   "res": "Подключён",
+   "open": null,
+   "id": "al17",
+   "ago": 25920,
+   "uid": "e3",
+   "org": "o1",
+   "conn": "ac2",
+   "ai": "Claude"
+  },
+  {
+   "sec": "",
+   "q": "Подключение ИИ",
+   "args": "Нажато «Разрешить»",
+   "rows": null,
+   "ans": {
+    "t": "Доступ выдан: по правам сотрудника"
+   },
+   "res": "Подключён",
+   "open": null,
+   "id": "al18",
+   "ago": 17280,
+   "uid": "b.toktomamatov",
+   "org": "o2",
+   "conn": "ac5",
+   "ai": "Claude",
+   "who": "Токтомаматов Бекзат"
+  },
+  {
+   "sec": "",
+   "q": "Подключение ИИ",
+   "args": "Нажато «Разрешить»",
+   "rows": null,
+   "ans": {
+    "t": "Доступ выдан: набор функций администратора платформы"
+   },
+   "res": "Подключён",
+   "open": null,
+   "id": "al19",
+   "ago": 8640,
+   "uid": "admin",
+   "org": null,
+   "conn": "ac6",
+   "ai": "Claude"
+  }
+ ],
+ "aiProps": [
+  {
+   "id": "ap1",
+   "uid": "e1",
+   "org": "o1",
+   "ago": 33,
+   "st": "wait",
+   "call": "sum"
+  },
+  {
+   "id": "ap2",
+   "uid": "e1",
+   "org": "o1",
+   "ago": 50,
+   "st": "wait",
+   "call": "msg"
   }
  ]
 }

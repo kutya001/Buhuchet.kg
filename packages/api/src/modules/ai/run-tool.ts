@@ -1,0 +1,209 @@
+import {
+  aiPermissionName,
+  takeRateLimit,
+  withOrgContext,
+  withUserContext,
+  writeAiLog,
+  type AiCaller,
+  type AiLogAnswer,
+  type AiLogEntry,
+  type RateLimit,
+} from '@buhuchet/db';
+import {
+  AI_RATE_PER_MINUTE,
+  aiSectionStop,
+  aiStop,
+  bishkekDate,
+  formatText,
+  isAiSection,
+} from '@buhuchet/domain';
+import { queryTimedOut } from '@buhuchet/db';
+import { z } from 'zod';
+import type { ApiDeps } from '../../deps';
+import { serverTexts } from '../l10n/texts';
+import { aiDispatch, type AppFetch } from './dispatch';
+import {
+  AI_STOP_KEYS,
+  AiRefusal,
+  AiToolError,
+  sectionStopText,
+  type AiTool,
+  type AiToolAnswer,
+  type Tr,
+} from './tool';
+
+/*
+ * Один запрос ИИ от начала до конца (доработки 25.12.2026, П1, П5, П7, «Защита»): предел 30 в минуту на
+ * человека, выключатели и право, раздел доступов, сам инструмент — и строка журнала с полным ответом, чем бы
+ * запрос ни кончился. Инструмент без строки журнала не ответит: не записалось — ответа нет.
+ */
+
+const CALLS: RateLimit = { kind: 'ai_call', max: AI_RATE_PER_MINUTE, windowSeconds: 60 };
+/** Отказов по пределу в журнал — не больше стольких в минуту: сам отказ ответится, журнал не раздуется. */
+const REFUSAL_LOG: RateLimit = { kind: 'ai_call_log', max: 3, windowSeconds: 60 };
+
+export async function textsOf(deps: ApiDeps): Promise<Tr> {
+  const text = await serverTexts(deps);
+  return (key, params) => formatText(text(key), params);
+}
+
+/** Имя в журнале: краткое ФИО сотрудника, у администратора платформы — логин. */
+export const callerName = (caller: AiCaller) => caller.access?.shortName ?? caller.login;
+
+export async function logAi(
+  deps: ApiDeps,
+  who: { orgId: string | null; userId: string },
+  entry: AiLogEntry,
+): Promise<void> {
+  await (who.orgId
+    ? withOrgContext(deps.db, { orgId: who.orgId, userId: who.userId }, (tx) =>
+        writeAiLog(tx, entry),
+      )
+    : withUserContext(deps.db, who.userId, (tx) => writeAiLog(tx, entry)));
+}
+
+/** Почему запрос не выполнится — словами; null — можно. */
+export async function refusalOf(
+  deps: ApiDeps,
+  caller: AiCaller,
+  tool: Pick<AiTool, 'who' | 'section' | 'write'>,
+  t: Tr,
+): Promise<string | null> {
+  if (caller.isPlatformAdmin !== (tool.who === 'admin')) return t('ai.stop.any');
+  if (!caller.platformOn) return t(AI_STOP_KEYS.platform_off);
+  if (caller.isPlatformAdmin) {
+    const row = caller.platformAccess[tool.section];
+    if (row?.r === false) return t('ai.stop.adm_closed', { раздел: t(`ai.adm.${tool.section}`) });
+    return tool.write && row?.w === false
+      ? t('ai.stop.adm_write', { раздел: t(`ai.adm.${tool.section}`) })
+      : null;
+  }
+  if (!caller.access) return t('ai.stop.any');
+  const stop = aiStop({
+    platformOn: caller.platformOn,
+    subClosed: caller.subClosed,
+    orgOn: caller.orgOn,
+    subject: caller.access.subject,
+  });
+  if (stop) return t(AI_STOP_KEYS[stop]);
+  if (!isAiSection(tool.section)) return null;
+  const closed = aiSectionStop(
+    {
+      subject: caller.access.subject,
+      roleId: caller.access.roleId,
+      access: caller.orgAccess,
+      featureOn: (f) => caller.features[f],
+    },
+    tool.section,
+    tool.write,
+  );
+  if (!closed) return null;
+  const name = closed.why === 'no_right' ? await aiPermissionName(deps.db, closed.permission) : '';
+  return sectionStopText(closed, tool.section, t, () => name);
+}
+
+/** Знаки, ломающие таблицу ответа. */
+const cell = (s: string) => s.replace(/\s+/g, ' ').replaceAll('|', '\\|');
+
+/** Ответ для Claude: текст, таблица со ссылкой на карточку у строки, примечание и ссылки на экраны. */
+export function answerText(a: AiToolAnswer, t: Tr): string {
+  const { answer } = a;
+  const parts: string[] = [];
+  if (answer.t) parts.push(answer.t);
+  if (answer.head && answer.rows?.length) {
+    const linked = a.rowLinks?.some(Boolean);
+    const head = linked ? [...answer.head, t('ai.col.link')] : answer.head;
+    const line = (cells: readonly string[]) => `| ${cells.map(cell).join(' | ')} |`;
+    parts.push(
+      [
+        line(head),
+        line(head.map(() => '---')),
+        ...answer.rows.map((r, i) => line(linked ? [...r, a.rowLinks?.[i] ?? ''] : r)),
+      ].join('\n'),
+    );
+  }
+  if (answer.x) parts.push(answer.x);
+  for (const l of a.links ?? []) parts.push(`${l.label}: ${l.url}`);
+  return parts.join('\n\n');
+}
+
+export async function runAiTool(
+  deps: ApiDeps,
+  fetchApp: AppFetch,
+  caller: AiCaller,
+  tool: AiTool,
+  given: Record<string, unknown>,
+): Promise<{ text: string; failed: boolean }> {
+  const t = await textsOf(deps);
+  // Условия проверяются здесь, а не библиотекой MCP: и такой запрос считается в пределе и пишется в журнал.
+  const parsed = tool.input.safeParse(given);
+  const wrong = parsed.success
+    ? ''
+    : [...new Set(parsed.error.issues.map((i) => i.path.join('.')))].filter(Boolean).join(', ');
+  const started = performance.now();
+  const base = {
+    userName: callerName(caller),
+    connectionId: caller.connectionId,
+    aiName: caller.aiName,
+    section: tool.section,
+    tool: tool.name,
+    title: t(tool.title),
+    args: parsed.success
+      ? tool.describe(parsed.data, t)
+      : t('ai.args.wrong', { поля: wrong.slice(0, 200) }),
+  };
+  const finish = async (
+    result: AiLogEntry['result'],
+    text: string,
+    answer: AiLogAnswer,
+    more: Pick<AiLogEntry, 'rows' | 'open'> = {},
+  ) => {
+    await logAi(deps, caller, {
+      ...base,
+      result,
+      answer,
+      ms: Math.round(performance.now() - started),
+      ...more,
+    });
+    return { text, failed: result === 'refused' || result === 'error' };
+  };
+
+  const take = await takeRateLimit(deps.db, CALLS, caller.userId);
+  if (!take.ok) {
+    const text = t('ai.stop.rate', { n: AI_RATE_PER_MINUTE });
+    const room = await takeRateLimit(deps.db, REFUSAL_LOG, caller.userId);
+    return room.ok ? finish('refused', text, { t: text }) : { text, failed: true };
+  }
+  const refusal = await refusalOf(deps, caller, tool, t);
+  if (refusal) return finish('refused', refusal, { t: refusal });
+  if (!parsed.success) {
+    const text = [t('ai.err.args'), z.prettifyError(parsed.error).slice(0, 1000)].join('\n');
+    return finish('error', text, { t: text });
+  }
+
+  let out: AiToolAnswer;
+  try {
+    const site = new URL(deps.config.APP_BASE_URL).origin;
+    out = await tool.run(parsed.data, {
+      deps,
+      caller,
+      t,
+      today: bishkekDate(deps.clock.now()),
+      link: (path) => `${site}${path}`,
+      ...aiDispatch(deps, fetchApp, caller, t),
+    });
+  } catch (err) {
+    if (err instanceof AiRefusal) return finish('refused', err.message, { t: err.message });
+    if (err instanceof AiToolError) return finish('error', err.message, { t: err.message });
+    if (!queryTimedOut(err)) {
+      deps.logger.error({ err, tool: tool.name }, 'ошибка инструмента ИИ');
+      await deps.errors?.capture(err, { method: 'AI', path: tool.name, requestId: '' });
+    }
+    const text = t('ai.err.failed');
+    return finish('error', text, { t: text });
+  }
+  return finish(out.result ?? 'answer', answerText(out, t), out.answer, {
+    rows: out.rows ?? null,
+    open: out.open ?? null,
+  });
+}

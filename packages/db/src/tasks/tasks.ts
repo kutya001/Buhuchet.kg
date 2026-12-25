@@ -1,3 +1,4 @@
+import { changeVia, type ChangeVia } from '../context';
 import {
   auditActorName,
   scaleStatuses,
@@ -1330,7 +1331,7 @@ export interface TaskHistoryItem {
   at: Date;
   actor: string | null;
   /** `telegram` — сделано в чате бота («через Telegram»); пусто — на сайте. */
-  via: 'telegram' | null;
+  via: ChangeVia | null;
   action: string;
   changes: HistoryChange[];
 }
@@ -1405,7 +1406,7 @@ export async function taskHistory(tx: Tx, taskId: string): Promise<TaskHistoryIt
   return rows.map((r) => ({
     at: r.at,
     actor: auditActorName(r.actorUserId, r.actorName),
-    via: r.via === 'telegram' ? r.via : null,
+    via: changeVia(r.via),
     action: r.action,
     changes: ((r.changes ?? []) as HistoryChange[]).map((c) => ({
       field: c.field,

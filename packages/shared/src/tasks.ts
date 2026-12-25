@@ -16,7 +16,7 @@ import {
 } from '@buhuchet/domain';
 import { z } from 'zod';
 import { CalSliceParams } from './calendar-slice';
-import { IsoDate, RecordAudit, RecordVersion, Uuid } from './common';
+import { CHANGE_VIA, IsoDate, RecordAudit, RecordVersion, Uuid } from './common';
 import { listPageSchema } from './list';
 import { StatusHistoryEntry } from './status';
 
@@ -182,7 +182,7 @@ export const TaskHistoryEntry = z.object({
   at: z.iso.datetime(),
   actor: z.string().nullable(),
   /** Откуда сделано: `telegram` — кнопкой или ответом в чате бота («через Telegram»); пусто — на сайте. */
-  via: z.enum(['telegram']).nullable().optional(),
+  via: z.enum(CHANGE_VIA).nullable().optional(),
   action: z.string(),
   changes: z.array(
     z.object({ field: z.string(), from: z.unknown().optional(), to: z.unknown().optional() }),

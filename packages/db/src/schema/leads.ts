@@ -356,6 +356,9 @@ export const platformLeadEvents = pgTable(
   (t) => [
     index('platform_lead_events_lead_idx').on(t.leadId, t.at),
     check('platform_lead_events_kind_check', sql`${t.kind} in (${inList(LEAD_EVENT_KINDS)})`),
-    check('platform_lead_events_via_check', sql`${t.via} is null or ${t.via} = 'telegram'`),
+    check(
+      'platform_lead_events_via_check',
+      sql`${t.via} is null or ${t.via} in ('telegram', 'ai')`,
+    ),
   ],
 ).enableRLS();

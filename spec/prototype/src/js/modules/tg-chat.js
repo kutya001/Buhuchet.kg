@@ -81,7 +81,7 @@ function tgRefusal(u,a,arg){
   return ''}
 const tgLog=(ent,id,what,cp)=>log(ent,id,what,cp,{via:'tg'});
 // Пометка записи истории, сделанной нажатием в чате
-const histVia=h=>h&&h.via==='tg'?` <span class="pill blue">${ic('tg')}через Telegram</span>`:'';
+const histVia=h=>h&&h.via==='tg'?` <span class="pill blue">${ic('tg')}через Telegram</span>`:h&&h.via==='ai'?` <span class="pill blue">${ic('spark')}через ИИ</span>`:'';
 function tgPress(u,chat,m,b){const a=TG_ACTS[b.act],no=tgRefusal(u,a,b.arg);
   if(no){chat.list.push({eph:no});return}
   const r=a.run(u,b.arg,m,b)||{};

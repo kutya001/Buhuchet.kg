@@ -95,6 +95,8 @@ export const OUTBOX_KINDS = [
   'site_appeal',
   'site_appeal_rep',
   'cp_msg',
+  // Подключение ИИ (доработки 25.12.2026, П12): администраторам платформы — «подключён ИИ администратора».
+  'ai_admin',
 ] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 

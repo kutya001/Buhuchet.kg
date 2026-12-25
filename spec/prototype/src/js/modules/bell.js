@@ -77,6 +77,8 @@ function bellSees(x){const o=x.open||{},adm=isAdmin();if(adm!==(x.uid==='admin')
   if(o.k==='news')return newsVis().some(n=>n.id===o.id);
   if(o.k==='lead')return adm;
   if(o.k==='request'){const r=reqById(o.id);return !!r&&(adm||r._cb===S.me&&reqSees(r))}
+  // Предложение от ИИ (доработки 25.12.2026, П6): только тому, чей ИИ его прислал
+  if(o.k==='ai_prop')return AI_PROPS.some(p=>p.id===o.id&&p.uid===S.me);if(o.k==='ai_adm')return adm;
   if(o.k==='cp_sent')return feat('cppage');
   if(o.k==='cp_fee')return feat('fee')&&can('fee');
   if(o.k==='employee')return can('staffView');

@@ -1,3 +1,4 @@
+import { changeVia, type ChangeVia } from '../context';
 import { auditActorName, periodLabel, type HistoryChange, type Translate } from '@buhuchet/domain';
 import { and, desc, eq, inArray, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -33,7 +34,7 @@ export interface ContractorHistoryRow {
   at: Date;
   actor: string | null;
   /** `telegram` — сделано в чате бота («через Telegram»); пусто — на сайте. */
-  via: 'telegram' | null;
+  via: ChangeVia | null;
   entity: string;
   action: string;
   reason: string | null;
@@ -491,7 +492,7 @@ export async function contractorHistory(
       id: r.id,
       at: r.at,
       actor: auditActorName(r.actorUserId, r.actorName),
-      via: r.via === 'telegram' ? r.via : null,
+      via: changeVia(r.via),
       entity: r.entity,
       action: r.action,
       reason: r.reason,

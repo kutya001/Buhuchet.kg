@@ -39,6 +39,17 @@ export const PAGE_TEXTS = {
     'pdicts.smz.add_rate',
   ],
   login: ['auth.', 'profile.', 'shell.', 'err.', 'toast.', 'form.', 'health.', 'locale.', 'land.'],
+  // «Разрешить Claude доступ?» (доработки 25.12.2026, П4).
+  aiConnect: [
+    'ai.consent.',
+    'ai.stop.sub',
+    'err.',
+    'toast.',
+    'auth.brand_mode',
+    'form.',
+    'health.',
+    'locale.',
+  ],
   setpass: [
     'setpass.',
     'auth.',
@@ -72,6 +83,7 @@ export const PAGE_TEXTS = {
     'land.',
     'report.month.',
     'telegram.via',
+    'ai.via',
     // «Видео» в «Помощи» (прототип v220): окно видео — то же, что на лендинге и в программе.
     'video.',
     'tab.',

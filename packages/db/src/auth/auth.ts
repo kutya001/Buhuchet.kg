@@ -459,7 +459,13 @@ export interface SessionAccess {
   closed: boolean;
 }
 
-interface SessionAccessRow extends SessionRow {
+interface SessionAccessRow extends SessionRow, EmployeeAccessRow {
+  sub_closed: boolean;
+}
+
+/** Сотрудник, роль и права одной строкой функции базы (`app.request_access`, `app.ai_access`). */
+export interface EmployeeAccessRow {
+  employee_id: string | null;
   full_name: string | null;
   short_name: string | null;
   phone: string | null;
@@ -468,7 +474,31 @@ interface SessionAccessRow extends SessionRow {
   is_owner: boolean | null;
   permissions: string[] | null;
   scopes: Record<string, string> | null;
-  sub_closed: boolean;
+}
+
+export function employeeAccessOf(row: EmployeeAccessRow): EmployeeAccess | null {
+  if (!row.employee_id || !row.role_id || row.full_name === null || row.short_name === null) {
+    return null;
+  }
+  const scopes: Partial<Record<ScopeGroupId, Scope>> = {};
+  for (const [group, scope] of Object.entries(row.scopes ?? {})) {
+    if ((SCOPE_GROUPS as readonly string[]).includes(group)) {
+      scopes[group as ScopeGroupId] = scope as Scope;
+    }
+  }
+  return {
+    subject: {
+      employeeId: row.employee_id,
+      isOwner: row.is_owner === true,
+      permissions: new Set((row.permissions ?? []).filter(isPermissionId) as PermissionId[]),
+      scopes,
+    },
+    fullName: row.full_name,
+    shortName: row.short_name,
+    phone: row.phone,
+    roleId: row.role_id,
+    roleName: row.role_name ?? '',
+  };
 }
 
 /**
@@ -488,29 +518,7 @@ export async function sessionAccessByToken(
   );
   if (!row) return null;
   const session = sessionOf(row);
-  let access: EmployeeAccess | null = null;
-  if (row.employee_id && row.role_id && row.full_name !== null && row.short_name !== null) {
-    const scopes: Partial<Record<ScopeGroupId, Scope>> = {};
-    for (const [group, scope] of Object.entries(row.scopes ?? {})) {
-      if ((SCOPE_GROUPS as readonly string[]).includes(group)) {
-        scopes[group as ScopeGroupId] = scope as Scope;
-      }
-    }
-    access = {
-      subject: {
-        employeeId: row.employee_id,
-        isOwner: row.is_owner === true,
-        permissions: new Set((row.permissions ?? []).filter(isPermissionId) as PermissionId[]),
-        scopes,
-      },
-      fullName: row.full_name,
-      shortName: row.short_name,
-      phone: row.phone,
-      roleId: row.role_id,
-      roleName: row.role_name ?? '',
-    };
-  }
-  return { session, access, closed: row.sub_closed === true };
+  return { session, access: employeeAccessOf(row), closed: row.sub_closed === true };
 }
 
 /** Организация из контекста: для «кто я». */

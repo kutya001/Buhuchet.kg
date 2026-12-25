@@ -7,6 +7,9 @@ describe('возврат на страницу после входа', () => {
     expect(safeReturnPath('/app/reports/all')).toBe('/app/reports/all');
     expect(safeReturnPath('/app/reports/all?open=12#x')).toBe('/app/reports/all?open=12#x');
     expect(safeReturnPath('/app?x=1')).toBe('/app?x=1');
+    // Окно «Разрешить Claude доступ?»: просьба — в адресе (доработки 25.12.2026, П4).
+    const connect = `/ai-connect?req=${'a'.repeat(1900)}`;
+    expect(safeReturnPath(connect)).toBe(connect);
   });
 
   it('чужой сайт, другая страница, обход через // и \\ — нет', () => {
@@ -33,7 +36,8 @@ describe('возврат на страницу после входа', () => {
       '/app/%5c..%5clogin',
       '/app/\u0000',
       '/app/\nx',
-      `/app/${'a'.repeat(600)}`,
+      '/ai-connected',
+      `/app/${'a'.repeat(2100)}`,
     ]) {
       expect([bad, safeReturnPath(bad)]).toEqual([bad, null]);
     }

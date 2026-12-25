@@ -92,6 +92,9 @@ export const RESERVED_SLUGS: readonly string[] = [
   // Страница конфиденциальности про Google Диск buhuchet.kg/privacy (доработки 08.12.2026, П6).
   // ОТКЛОНЕНИЕ: docs/deviations.md#О-172
   'privacy',
+  // Окно «Разрешить Claude доступ?» buhuchet.kg/ai-connect (доработки 25.12.2026, П4).
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-237
+  'ai-connect',
   // Названия государственных органов и банков (доработки 20.12.2026, сайт П1; прототип v212 `SLUG_BUSY`):
   // организация не выдаст свой сайт за чужой. Адрес, который уже стоит у организации, не меняется
   // (`slugProblem` с `current`).

@@ -6,10 +6,12 @@ import {
   countWaitingReports,
   getOrgPolicy,
   getRole,
+  liveAiAccess,
   lockOrgSettings,
   orgIsDemo,
   orgPolicyHistory,
   orgRoleOptions,
+  resetAiFast,
   resetInWorkReports,
   schema,
   setCpNotice,
@@ -70,6 +72,9 @@ function orgPolicyBody(p: OrgPolicyRecord): OrgPolicy {
     cpFilesUpload: p.cpFilesUpload,
     extApi: p.extApi,
     dashLinks: p.dashLinks,
+    aiEnabled: p.aiEnabled,
+    aiAccess: p.aiAccess,
+    aiFast: p.aiFast,
     digestTime: p.digestTime,
     weekDay: p.weekDay,
     cpPayDays: p.cpPayDays,
@@ -278,6 +283,8 @@ export function updateOrgPolicyHandler(
       ) {
         apiFail(400, 'dash_links_demo', 'В демо-версии ссылки не выдаются');
       }
+      // «Что доступно ИИ» (доработки 25.12.2026, П1): настройка роли, которой уже нет, не хранится.
+      const aiAccess = body.aiAccess && (await liveAiAccess(tx, body.aiAccess));
       if (body.defaultRoleId !== undefined && body.defaultRoleId !== current.defaultRoleId) {
         const role = await getRole(tx, body.defaultRoleId);
         if (!role) apiFail(400, 'role_not_found', 'Роль не найдена');
@@ -351,6 +358,9 @@ export function updateOrgPolicyHandler(
           cpFilesUpload: body.cpFilesUpload,
           extApi: body.extApi,
           dashLinks: body.dashLinks,
+          aiEnabled: body.aiEnabled,
+          aiAccess: changed(aiAccess, current.aiAccess),
+          aiFast: body.aiFast,
           digestTime: changed(body.digestTime, current.digestTime),
           defaultRoleId: body.defaultRoleId,
         },
@@ -363,6 +373,8 @@ export function updateOrgPolicyHandler(
           ...cpChanges,
         ],
       });
+      // Владелец запретил «Делать сразу» — у всех снова «Просить подтверждение» (прототип `aiOrgMount`).
+      if (current.aiFast && body.aiFast === false) await resetAiFast(tx);
       if (weekDay !== undefined) await setStaffWeekDay(tx, ctx.orgId, weekDay);
       if (cp.cpPayDays !== undefined || cp.cpPayAt !== undefined) {
         await setCpNotice(tx, ctx.orgId, 'cp_pay', {

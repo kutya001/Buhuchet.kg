@@ -16,11 +16,14 @@ const CKG=[
   {id:'policy',star:1,perm:'org',hit:'policy',done:()=>hasLog('org','policy'),go:G('org','policy','#mbody .box')},
   {id:'remind',perm:'org',hit:'remind',go:G('org','policy','#rd-add,#pol-edit')},
   {id:'settings',perm:'org',done:()=>hasLog('org','settings'),go:G('org','settings','#st-save')},
-  {id:'storage',learn:1,perm:'org',at:['org.settings'],go:G('org','settings','#org-storage')}]},
+  {id:'storage',learn:1,perm:'org',at:['org.settings'],go:G('org','settings','#org-storage')},
+  // Подключение ИИ (доработки 25.12.2026): владелец включает и выбирает доступы, сотрудник подключает свой Claude
+  {id:'aion',perm:'org',done:()=>!!ORG.aiOn,go:G('org','settings','#org-ai')}]},
  {id:'me',items:[
   {id:'tg',star:1,user:1,staff:1,done:()=>!!me().tg,go:G(null,null,'#me-open','#burger',()=>{profileDlg();ckFlash('#pf-tglink')})},
   {id:'nmode',user:1,staff:1,done:()=>hasLog('emp',S.me,/^Уведомления/),go:G(null,null,'#me-open','#burger',()=>{profileDlg();ckFlash('[name=pf-nm]')})},
-  {id:'theme',learn:1,hit:'theme',go:G(null,null,'#theme','#burger',()=>{if(isMobile()){openSheet();ckFlash('#sh-theme')}else ckFlash('#theme')})}]},
+  {id:'theme',learn:1,hit:'theme',go:G(null,null,'#theme','#burger',()=>{if(isMobile()){openSheet();ckFlash('#sh-theme')}else ckFlash('#theme')})},
+  {id:'ai',user:1,staff:1,perm:'aiOwn',feat:()=>!!ORG.aiOn&&AI_PLAT.on,done:()=>AI_CONNS.some(c=>c.uid===S.me&&c.org===ORG.id),go:G(null,null,'#me-open','#burger',()=>{profileDlg();ckFlash('#pf-aigo')})}]},
  {id:'dicts',items:[
   {id:'types',star:1,perm:'dicts',done:()=>Object.values(ORG.types).some(t=>t.on),go:G('dicts','types','#dt-first, #dg')},
   {id:'typecfg',perm:'dicts',done:()=>hasLog('type')||hasLog('org',null,/^Настройки «/),go:G('dicts','types','#dg')},
@@ -128,6 +131,7 @@ const CKA=[{id:'adm',items:[
   {id:'a-tpl',at:['pdicts.templates','pdicts.roletpl'],go:G('pdicts','templates','#mbody')},
   {id:'a-l10n',at:['l10n'],go:G('l10n',null,'#mbody')},
   {id:'a-dm',at:['dm.tpl'],go:G('dm','tpl','#mbody')},
+  {id:'a-ai',at:['ai.conn','ai.log','ai.acc'],go:G('ai','conn','#mbody')},
   {id:'a-org',star:1,done:()=>ORGS.some(o=>o._cb===S.me&&String(o._ca||'').startsWith(TODAY)),go:G('orgs',null,'#add-btn','#fab',()=>addOrgDlg())}]}];
 const KB_ARTS=DB.ref.kbArticles;
 // Every step is personal: it counts only for the user who did the action himself (history under his name).
@@ -136,6 +140,8 @@ const KB_EV={
  'org.acc':['добавлен счёт организации',h=>h.ent==='org'&&h.id==='accounts'&&/^Добавлен/.test(h.what)],
  'org.policy':['изменена учётная политика',h=>h.ent==='org'&&h.id==='policy'],
  'org.settings':['сохранены настройки организации',h=>h.ent==='org'&&h.id==='settings'],
+ 'ai.on':['включено подключение ИИ',h=>h.ent==='org'&&h.id==='ai'&&/^Подключение ИИ: включено/.test(h.what)],
+ 'ai.conn':['подключён свой Claude',h=>h.ent==='emp'&&h.id===S.me&&/^Подключён ИИ/.test(h.what)],
  'emp.notify':['изменены свои уведомления',h=>h.ent==='emp'&&h.id===S.me&&/^Уведомления/.test(h.what)],
  'type.on':['подключён вид отчёта',h=>h.ent==='org'&&/^Подключён вид отчёта/.test(h.what)],
  'type.cfg':['изменены настройки вида отчёта',h=>h.ent==='type'||(h.ent==='org'&&/^Настройки «/.test(h.what))],

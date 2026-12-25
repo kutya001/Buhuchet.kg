@@ -101,6 +101,28 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#cp-offlist': '[data-fee-tab] [data-fee-off-list]',
   // «Принять оплату за обслуживание» на вкладке «Обслуживание».
   '#cp-feepay': '[data-fee-tab] [data-fee-accept]',
+  // Подключение ИИ (уроки v221): «Настройки» владельца, окно «Мой ИИ» из «Моего профиля», раздел «ИИ» Админки.
+  '#me-open': '[data-side-foot="user"]',
+  '#st-ai': '[data-ai-org-switch]',
+  '#ai-role': '[data-ai-acc-role]',
+  '#org-ai .ai-tbl': '[data-ai-org] [data-ai-acc]',
+  '#ai-fast': '[data-ai-org-fast]',
+  '#org-ai .ai-cns': '[data-ai-org] [data-ai-connections]',
+  '#tabs .tab[href="#org.ailog"]': 'a[href="/app/org/ailog"]',
+  '#pf-ai': '[data-profile-ai]',
+  '#pf-aigo': '[data-profile-ai-open]',
+  '.ai-url': '[data-ai-address]',
+  '.ai-steps': '[data-ai-steps]',
+  '#ai-ask': '[data-ai-asks]',
+  '#ai-mode': '[data-ai-mode]',
+  '#ai-myacc': '[data-ai-my-acc]',
+  '#aimlg': '[data-ai-my-log]',
+  '#ai-gate': '[data-ai-gate]',
+  '#aicg': '[data-ai-adm-connections]',
+  '#ailg': '[data-ai-adm-log]',
+  '#aa-my': '[data-ai-adm-my]',
+  '#aa-acc': '[data-ai-adm-acc]',
+  '#aa-mode': '[data-ai-adm-mode]',
   // Отчеты для сдачи: «Принять» в строке списка — быстрая кнопка ячейки (прототип v183 `data-recv`,
   // v195 `repQA`). «Сдать», «Подтвердить» и «Оплатить» карточки отчёта (прототип v195 `#rl-sub`,
   // `#rl-conf`, `#rl-pay`): «Сдать» и «Подтвердить» — в строке под заголовком, «Оплатить» — в плитке
@@ -225,6 +247,8 @@ export function productRoot(proto: string | undefined): TourRoot | null | undefi
 const UP_TARGETS: Readonly<Record<string, string>> = {
   '.mi': '[role=menuitem]',
   '.kv > div': 'dl > div',
+  '.check-row': '[data-check-row]',
+  '.ai-acc-h': '[data-ai-acc-head]',
 };
 
 export function productUp(proto: string): string | null {

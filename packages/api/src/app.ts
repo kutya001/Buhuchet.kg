@@ -12,6 +12,7 @@ import { originCheck } from './middleware/origin';
 import { sessionGuard } from './middleware/session';
 import { createModuleApp } from './module';
 import { adminModule } from './modules/admin';
+import { aiModule } from './modules/ai';
 import { CAST_IMAGE_UPLOAD_PATH } from './modules/admin/telegram-cast';
 import { authModule } from './modules/auth';
 import { contractorPageModule } from './modules/contractor-page';
@@ -146,6 +147,11 @@ export function createApp(deps: ApiDeps) {
     .route('/', datamartModule(deps))
     .route('/', viewsModule(deps))
     .route('/', leadsModule(deps))
+    // Инструменты ИИ зовут методы этого же приложения: свой запрос внутри процесса.
+    .route(
+      '/',
+      aiModule(deps, (request, env) => app.fetch(request, env)),
+    )
     .route('/', adminModule(deps));
 
   // Описание всех методов API только администратору платформы.

@@ -1,3 +1,4 @@
+import type { AiAccess } from '@buhuchet/domain';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -84,6 +85,14 @@ export const orgSettings = pgTable(
      * владелец; выключен — ссылки не выдаются и не открываются, блока «Дашборды» на странице контрагента нет.
      */
     dashLinks: boolean('dash_links').notNull().default(false),
+    /**
+     * «Подключение ИИ» (доработки 25.12.2026, П1, П6; миграция 0213): разрешено ли сотрудникам подключать свой
+     * Claude, доступы по разделам (`AiAccess`: `all` или номер роли; нет записи — открыто) и разрешён ли режим
+     * «Делать сразу». Сначала всё выключено, меняет только владелец.
+     */
+    aiEnabled: boolean('ai_enabled').notNull().default(false),
+    aiAccess: jsonb('ai_access').$type<AiAccess>().notNull().default({}),
+    aiFast: boolean('ai_fast').notNull().default(false),
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
     ...timestamps(),

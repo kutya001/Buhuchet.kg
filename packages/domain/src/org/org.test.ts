@@ -93,7 +93,7 @@ describe('slugProblem — адрес страницы организации (п
     expect(slugProblem('setpass')).toBe('slug_reserved');
     expect(slugProblem('privacy')).toBe('slug_reserved');
     // 27 адресов программы и 38 названий органов и банков (доработки 20.12.2026, сайт П1; прототип v212).
-    expect(RESERVED_SLUGS).toHaveLength(65);
+    expect(RESERVED_SLUGS).toHaveLength(66);
     for (const word of RESERVED_SLUGS) {
       if (word.length >= 3) expect(slugProblem(word), word).toBe('slug_reserved');
     }

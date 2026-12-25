@@ -62,7 +62,7 @@ export const SCOPE_GROUPS = PERMISSION_GROUPS.filter((g) => g.scope).map(
 export const SCOPES = ['own', 'all'] as const;
 export type Scope = (typeof SCOPES)[number];
 
-/** 47 прав: [код, группа]. */
+/** 48 прав: [код, группа]. */
 export const PERMISSIONS = [
   ['cpView', 'cps'],
   ['createCp', 'cps'],
@@ -121,6 +121,9 @@ export const PERMISSIONS = [
   ['viewAll', 'common'],
   ['export', 'common'],
   ['rollback', 'common'],
+  // «Подключать свой ИИ» (доработки 25.12.2026, П2; прототип v221) — выдаёт только владелец.
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-237
+  ['aiOwn', 'common'],
 ] as const satisfies readonly (readonly [string, PermissionGroupId])[];
 
 export type PermissionId = (typeof PERMISSIONS)[number][0];
@@ -158,6 +161,7 @@ export const OWNER_GRANTED_PERMISSIONS: readonly PermissionId[] = [
   // «Управлять сайтом организации» (доработки 20.12.2026, сайт П6: «остальным его даёт владелец»): строже
   // прототипа, где выдаёт любой с правом «Сотрудники и роли». ОТКЛОНЕНИЕ: docs/deviations.md#О-207
   'siteEdit',
+  'aiOwn',
   // «Работать с обращениями с сайта» (сайт П8: «у владельца включено, остальным его даёт владелец») — так же.
   'siteAppeals',
 ];

@@ -288,6 +288,7 @@ export function SideFootButton({
   return (
     <button
       type="button"
+      data-side-foot={icon}
       onClick={onClick}
       disabled={disabled}
       title={title ?? label}

@@ -5,7 +5,7 @@ const BELL_PAGE=30;
 const BELL_TABS=[['all','Все'],['reports','Отчёты'],['tasks','Задачи'],['files','Файлы'],['money','Деньги'],['news','Новости'],['req','Запросы']];
 // Значок строки — по виду (фильтру панели), у отдельных событий — свой (по умолчанию)
 const BELL_IC={reports:'file',tasks:'task',files:'folder',money:'wallet',news:'grad',req:'msg',other:'info'};
-const BELL_EV_IC={login_locked:'lock',lead:'user',broadcast:'send',cp_tg_request:'tg',cp_question:'chat',page_closed:'ban',nudge:'clock',day_dues:'calendar',week:'calendar'};
+const BELL_EV_IC={login_locked:'lock',lead:'user',broadcast:'send',cp_tg_request:'tg',cp_question:'chat',page_closed:'ban',nudge:'clock',ai_prop:'spark',ai_adm:'spark',day_dues:'calendar',week:'calendar'};
 const BP={tab:'all',n:BELL_PAGE};
 const bellBtn=()=>$('#bell');
 const bellIsOpen=()=>!!(POP&&POP_ANCHOR&&POP_ANCHOR===bellBtn());
@@ -76,6 +76,8 @@ function bellGo(x){const o=x.open;bellRead(x.id);closePop();bellPaint();if(!o)re
     case 'appeal':{const a=sapById(id);return a&&sapVis(a)?siteApOpen(a):gone()}
     case 'site':return feat('site')&&can('siteEdit')?go('org','site'):gone();
     case 'site_adm':SITE_ADM.sub=id==='cmp'?'cmp':'sites';return go('orgs','sites');
+    case 'ai_prop':return aiPropOpen(AI_PROPS.find(p=>p.id===id));
+    case 'ai_adm':return go('ai','conn');
     case 'lead':{const l=LEADS.find(y=>String(y.id)===String(id));return l?openLead(l):gone()}
   }}
 

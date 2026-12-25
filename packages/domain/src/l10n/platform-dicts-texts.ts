@@ -361,6 +361,7 @@ const SYSTEM_TEXTS = {
   },
   'pdicts.tpl.label.tg_site_off': { ru: 'Telegram: сайт снят с публикации', section: S },
   'pdicts.tpl.label.tg_site_on': { ru: 'Telegram: публикация сайта разрешена', section: S },
+  'pdicts.tpl.label.tg_ai_adm': { ru: 'Telegram: подключён ИИ администратора', section: S },
   'pdicts.tpl.label.tg_site_complaint': { ru: 'Telegram: жалоба на сайт организации', section: S },
   'pdicts.tpl.label.wa_site_hello': { ru: 'WhatsApp: ответ на обращение с сайта', section: S },
   'pdicts.tpl.label.wa_site_btn': { ru: 'WhatsApp: сообщение с сайта организации', section: S },

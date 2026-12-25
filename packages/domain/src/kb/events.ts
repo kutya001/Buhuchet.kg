@@ -55,6 +55,9 @@ export const KB_EVENT_STEPS = {
   'k.check': 'kchk',
   'f.upload': 'upload',
   'dm.tok': 'dmtok',
+  // Подключение ИИ (прототип v221): правила шагов — вместе с окнами «Мой ИИ» и доступов.
+  'ai.on': 'aion',
+  'ai.conn': 'ai',
 } as const;
 
 export type KbHistoryEvent = keyof typeof KB_EVENT_STEPS;

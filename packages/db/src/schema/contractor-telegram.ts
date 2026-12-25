@@ -27,6 +27,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { money, recordVersion, timestamps } from './columns';
 import { contractorPages } from './contractor-page';
+import { aiProposalLines } from './ai';
 import { contractors } from './contractors';
 import { organizations } from './organizations';
 import { appRole, orgIsolation } from './rls';
@@ -163,6 +164,8 @@ export const contractorTelegramMessages = pgTable(
     /** «Напишите ваш вопрос»: когда клиент ответил — второй раз тот же вопрос не принимается. */
     answeredAt: timestamp('answered_at', { withTimezone: true }),
     sentBy: uuid('sent_by').references(() => users.id),
+    /** Строка предложения ИИ, из которой отправлен текст: одна отправка на строку и чат. */
+    aiLineId: uuid('ai_line_id').references(() => aiProposalLines.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -221,6 +224,14 @@ export const contractorTelegramMessages = pgTable(
     uniqueIndex('contractor_telegram_messages_fee_key')
       .on(t.linkId, t.day)
       .where(sql`${t.kind} = 'fee' and ${t.auto}`),
+    // Двойное «Отправить» второе сообщение не создаёт (П11).
+    uniqueIndex('contractor_telegram_messages_ai_key')
+      .on(t.aiLineId, t.linkId)
+      .where(sql`${t.aiLineId} is not null`),
+    check(
+      'contractor_telegram_messages_text_check',
+      sql`(${t.kind} = 'text') = (${t.aiLineId} is not null)`,
+    ),
     index('contractor_telegram_messages_contractor_idx').on(t.orgId, t.contractorId, t.createdAt),
     // Для составного ключа «Я оплатил»: оплаченное сообщение — только своего контрагента.
     uniqueIndex('contractor_telegram_messages_scope_key').on(t.id, t.orgId, t.contractorId),

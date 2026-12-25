@@ -1,3 +1,4 @@
+import { viaText } from '../status/via';
 import { bishkekDate, bishkekTime, formatDateRu, type UiTextKey } from '@buhuchet/domain';
 import type { TaskHistoryEntry } from '@buhuchet/shared';
 import type { TimelineItem } from '@buhuchet/ui';
@@ -110,6 +111,6 @@ export function taskHistoryItem(
     time: bishkekTime(at),
     text: taskHistoryText(t, entry),
     who: entry.actor ?? t('status.system'),
-    via: entry.via === 'telegram' ? t('telegram.via') : null,
+    via: viaText(t, entry.via),
   };
 }

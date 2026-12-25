@@ -173,6 +173,7 @@ export * from './datamart/output';
 export * from './datamart/dash';
 export * from './datamart/dash-data';
 export * from './datamart/links';
+export * from './ai';
 export * from './datamart/scope';
 export * from './datamart/editor';
 export * from './datamart/sql-rules';

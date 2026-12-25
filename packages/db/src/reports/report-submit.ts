@@ -1,3 +1,4 @@
+import { changeVia, type ChangeVia } from '../context';
 import {
   auditActorName,
   OPEN_REPORT_STATUSES,
@@ -1351,7 +1352,7 @@ export interface ReportHistoryItem {
   at: Date;
   actor: string | null;
   /** `telegram` — сделано в чате бота («через Telegram»); пусто — на сайте. */
-  via: 'telegram' | null;
+  via: ChangeVia | null;
   action: string;
   reason: string | null;
   changes: HistoryChange[];
@@ -1471,7 +1472,7 @@ export async function reportSubmitView(
     history: history.map((h) => ({
       at: h.at,
       actor: auditActorName(h.actorUserId, h.actorName),
-      via: h.via === 'telegram' ? h.via : null,
+      via: changeVia(h.via),
       action: h.action,
       reason: h.reason,
       changes: ((h.changes ?? []) as HistoryChange[]).map(named),

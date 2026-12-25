@@ -1,3 +1,4 @@
+import type { ChangeVia } from '../context';
 import {
   LEAD_ALL_LIMIT,
   LEAD_ALL_WINDOW_SECONDS,
@@ -90,7 +91,7 @@ export const adminLeadEventsView = app
     toStatus: text('to_status').$type<LeadStatus>(),
     text: text('text'),
     /** Откуда сделано: `telegram` — кнопкой или ответом в чате бота; пусто — на сайте. */
-    via: text('via').$type<'telegram'>(),
+    via: text('via').$type<ChangeVia>(),
   })
   .existing();
 

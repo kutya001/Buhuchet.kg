@@ -27,6 +27,7 @@ import type {
   StatusScaleProps,
 } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
+import { viaText, type ChangeVia } from './via';
 
 /**
  * Шкала статусов и «История статусов» для экранов модулей (прототип ui/status-scale.js: `scaleFull`,
@@ -45,7 +46,7 @@ export interface StatusEvent {
   /** Краткое ФИО; null — система. */
   actor: string | null;
   /** `telegram` — статус сменён в чате бота. */
-  via?: 'telegram' | null | undefined;
+  via?: ChangeVia | null | undefined;
   file?: { name: string; href?: string } | null;
 }
 
@@ -284,7 +285,7 @@ export function historyView(
       from: e.from ? statusName(t, scale, e.from) : null,
       to: statusPillView(t, scale, e.to),
       actor: e.actor ?? t('status.system'),
-      via: e.via === 'telegram' ? t('telegram.via') : null,
+      via: viaText(t, e.via),
       note: e.reason,
       rollback: e.rollback,
       file: e.file ?? null,

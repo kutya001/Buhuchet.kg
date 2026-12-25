@@ -74,6 +74,9 @@ function changeLines(change: HistoryChange, t: Translate): string[] {
     // `dlMount`: «Дашборды по ссылке: включены»).
     case 'dashLinks':
       return [t(change.to ? 'dm.dl.hist_on' : 'dm.dl.hist_off')];
+    // «Подключение ИИ» (доработки 25.12.2026, П1; прототип v221 `aiOrgMount`).
+    case 'aiEnabled':
+      return [t(change.to ? 'ai.org.hist_on' : 'ai.org.hist_off')];
     // Было → стало (ТЗ «История изменений учётной политики»; прототип пишет только новое значение).
     case 'confirmWaitDays':
       return [

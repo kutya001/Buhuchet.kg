@@ -35,3 +35,4 @@ export * from './kpi';
 export * from './files';
 export * from './datamart';
 export * from './datamart-dash';
+export * from './ai';

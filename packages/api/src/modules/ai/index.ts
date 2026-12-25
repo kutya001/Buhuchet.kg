@@ -1,0 +1,27 @@
+import type { ApiDeps } from '../../deps';
+import { createModuleApp } from '../../module';
+import { closeHandler, closeRoute, connectionsHandler, connectionsRoute } from './connections';
+import { answerHandler, answerRoute, consentHandler, consentRoute } from './consent';
+import type { AppFetch } from './dispatch';
+import { mcpHandler } from './mcp';
+import { authorize, registerClient, resourceMetadata, serverMetadata, token } from './oauth';
+
+/**
+ * Подключение ИИ (доработки 25.12.2026; прототип v221): вход Claude по OAuth, адрес `/api/mcp` и методы
+ * экранов. Адреса OAuth и MCP — по чужим форматам (RFC, MCP), поэтому без схем нашего API: их разбирает сам
+ * модуль, а сайту они не нужны.
+ */
+export function aiModule(deps: ApiDeps, fetchApp: AppFetch) {
+  const app = createModuleApp();
+  app.get('/oauth/resource', resourceMetadata(deps));
+  app.get('/oauth/server', serverMetadata(deps));
+  app.post('/oauth/register', registerClient(deps));
+  app.get('/oauth/authorize', authorize(deps));
+  app.post('/oauth/token', token(deps));
+  app.all('/mcp', mcpHandler(deps, fetchApp));
+  return app
+    .openapi(consentRoute, consentHandler(deps))
+    .openapi(answerRoute, answerHandler(deps))
+    .openapi(connectionsRoute, connectionsHandler(deps))
+    .openapi(closeRoute, closeHandler(deps));
+}

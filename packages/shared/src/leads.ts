@@ -21,7 +21,7 @@ import {
   type UiTextKey,
 } from '@buhuchet/domain';
 import { z } from 'zod';
-import { RecordAudit, RecordVersion, Uuid } from './common';
+import { CHANGE_VIA, RecordAudit, RecordVersion, Uuid } from './common';
 import { listPageSchema } from './list';
 import { StatusHistoryEntry } from './status';
 
@@ -237,7 +237,7 @@ export const AdminLeadEvent = z.object({
   /** Причина отказа и отката, название созданной организации, комментарий повторной заявки. */
   text: z.string().nullable(),
   /** Откуда сделано: `telegram` — кнопкой или ответом в чате бота («через Telegram»); пусто — на сайте. */
-  via: z.enum(['telegram']).nullable(),
+  via: z.enum(CHANGE_VIA).nullable(),
 });
 export type AdminLeadEvent = z.infer<typeof AdminLeadEvent>;
 

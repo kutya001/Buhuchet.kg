@@ -6,6 +6,8 @@ import type {} from 'hono/request-id';
 /** Действующий сеанс запроса: запись из базы и хеш токена из cookie. */
 export interface AuthSession extends SessionRecord {
   tokenHash: string;
+  /** Запрос инструмента ИИ, а не экрана: записи получают пометку «через ИИ». */
+  via?: 'ai';
 }
 
 /**
@@ -15,9 +17,16 @@ export interface AuthSession extends SessionRecord {
 export interface AppEnv {
   /**
    * Задаёт только код, вызывающий API в том же процессе (`handlePageRequest`), — из браузера его не
-   * передать. `pageRender` — запрос сделан сервером сайта при показе страницы.
+   * передать. `pageRender` — запрос сделан сервером сайта при показе страницы; `ai` — запрос инструмента ИИ
+   * (`modules/ai/dispatch.ts`): кто спрашивает, уже проверено по токену, метод работает с теми же правами
+   * сотрудника, что и экран, а записи получают пометку «через ИИ».
    */
-  Bindings: { pageRender?: boolean } | undefined;
+  Bindings:
+    | {
+        pageRender?: boolean;
+        ai?: { session: AuthSession; access: EmployeeAccess | null };
+      }
+    | undefined;
   Variables: {
     session: AuthSession | null;
     access: EmployeeAccess | null;

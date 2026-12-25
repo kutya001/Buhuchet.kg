@@ -9,7 +9,15 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 // Отчёт о нарушении CSP браузер шлёт сам и не всегда с Origin; метод ничего не меняет и не хранит, кроме
 // строки журнала сервера (аудит 06.12, Н-56).
 const ORIGIN_EXEMPT_PREFIXES = ['/api/cron/'];
-const ORIGIN_EXEMPT_PATHS = new Set(['/api/telegram/webhook', '/api/csp-report']);
+// Адреса входа ИИ зовёт сервер Claude, cookie они не читают (доработки 25.12.2026); Origin у `/api/mcp`
+// проверяет сам метод: чужой — 403.
+const ORIGIN_EXEMPT_PATHS = new Set([
+  '/api/telegram/webhook',
+  '/api/csp-report',
+  '/api/mcp',
+  '/api/oauth/register',
+  '/api/oauth/token',
+]);
 
 function hostOf(url: string): string | null {
   try {

@@ -36,6 +36,15 @@ const PUBLIC_PATHS = new Set([
   '/api/csp-report',
   // Карта сайта для поисковиков: адреса опубликованных сайтов организаций с «Показывать в поиске».
   '/api/site-map',
+  // Подключение ИИ (доработки 25.12.2026, П4): описание входа, регистрация приложения и обмен кода на токены
+  // — их зовёт сервер Claude без cookie; `/api/mcp` проверяет токен сам; `authorize` только ведёт на окно
+  // «Разрешить Claude доступ?», которое открывается после входа.
+  '/api/mcp',
+  '/api/oauth/resource',
+  '/api/oauth/server',
+  '/api/oauth/register',
+  '/api/oauth/authorize',
+  '/api/oauth/token',
 ]);
 
 /**
@@ -89,6 +98,16 @@ export function sessionGuard(deps: ApiDeps) {
     c.set('session', null);
     c.set('access', null);
     if (isPublicPath(c.req.path)) return next();
+    // Инструмент ИИ в этом же процессе: токен, права, подписку и выключатели проверил `modules/ai/run-tool.ts`.
+    // Методы экрана он только читает: записывает человек кнопкой «Принять» или предложение в режиме «Делать
+    // сразу» — своим кодом, а не чужим методом (docs/decisions.md п. О-110).
+    const ai = c.env?.ai;
+    if (ai) {
+      if (c.req.method !== 'GET') return c.json(apiError('ai_read_only', 'ИИ только читает'), 403);
+      c.set('session', ai.session);
+      c.set('access', ai.access);
+      return next();
+    }
 
     const token = readSessionToken(c, deps);
     const tokenHash = token ? hashSessionToken(token) : null;
