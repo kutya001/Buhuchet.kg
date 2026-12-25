@@ -302,6 +302,7 @@ export const FEE_TEXTS = {
   'files.plate.fee_payment': { ru: 'К оплатам за обслуживание', section: S },
   'files.src.fee_payment': { ru: 'Оплата за обслуживание {amount} от {date}', section: S },
   'money.op.basis_fee': { ru: 'За обслуживание', section: S },
+  'fee.hist.tariff_undone': { ru: 'Убрана ставка {amount} {per} с {month}', section: S },
   'fee.hist.tariff': { ru: 'Новая ставка {amount} {per} с {month}', section: S },
   // История ставки с прошлых месяцев (доработки 10.12.2026, блок 2, пункт 8; прототип v202 `feeRateDlg`).
   'fee.hist.back': { ru: '{text} (задним числом)', section: S },

@@ -307,7 +307,7 @@ function pgFeeBtns(c,x,fa,m,sum){const a={cp:c.id,tg:x.id,m,sum};
 function pgFeeMsg(c,x,text){const fa=pgFeeAcc(),f=pgFeeDue(c);
   return {h:tplFill('tgCpFeeHead',{срок:fmtD(f.due)}),sub:c.name,t:text+(fa?'\n\n'+pgRqText(c,fa):''),at:bishkekNow().hm,btns:pgFeeBtns(c,x,fa,f.ms[f.ms.length-1]||ym(TODAY),c.feeDebt)}}
 // До срока (блок 3, пункт 3): само, в отмеченные дни до дня оплаты обслуживания — ближайшее неоплаченное начисление (этот месяц или следующий) с суммой начисления
-function pgFeeSoon(c){if(c.kind==='oneoff'||!feat('fee'))return null;const m0=ym(TODAY);
+function pgFeeSoon(c){if(noSvc(c)||!feat('fee'))return null;const m0=ym(TODAY);
   for(const m of [m0,addMonths(m0,1)]){if(!inService(c,m))continue;const d=feeDue(c,m),left=Math.round((feeCharge(c,m)-feeGot(c,m))*100)/100;if(d>TODAY&&left>0&&!(c.tgPaid||{})['fee:'+m])return {m,due:d,sum:left}}
   return null}
 function pgFeeSoonMsg(c,x,s){const fa=pgFeeAcc();

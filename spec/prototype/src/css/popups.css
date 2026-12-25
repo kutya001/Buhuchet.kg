@@ -182,7 +182,10 @@
 .kt td.kno{background:var(--pane-alt);color:var(--faint)}
 /* Кнопка действия в шапке карточки (например, «Принять оплату» у контрагента): на телефоне — только значок */
 .mh .hd-btn{flex:none;align-self:center;margin-right:4px}
-@media (max-width:767px){.mh .hd-btn .bl{display:none}.mh .hd-btn{padding-inline:8px}}
+@media (max-width:767px){.mh .hd-btn .bl{display:none}.mh .hd-btn{padding-inline:8px}
+  /* Четыре кнопки и больше не помещаются рядом с названием: они встают строкой ниже */
+  .mh:has(.hd-btn~.hd-btn~.hd-btn~.hd-btn){flex-wrap:wrap;row-gap:8px}.mh:has(.hd-btn~.hd-btn~.hd-btn~.hd-btn)>:first-child{flex:1 1 calc(100% - 120px)!important}
+  .mh:has(.hd-btn~.hd-btn~.hd-btn~.hd-btn)>.mh-btns{order:1}.mh:has(.hd-btn~.hd-btn~.hd-btn~.hd-btn)>.hd-btn{order:2}}
 /* Причина, почему переключатель области в форме роли неактивен — под переключателем (ТЗ «Сотрудники → Роли», 27.10.2026) */
 .pg-scw{flex-wrap:wrap}.pg-scw .pg-why{flex-basis:100%;color:var(--orange);font-size:12px}
 .pg-sc.seg button:disabled{cursor:not-allowed;opacity:.6}

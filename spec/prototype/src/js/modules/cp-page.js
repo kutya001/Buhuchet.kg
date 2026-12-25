@@ -194,7 +194,7 @@ function pubSpark(i,ms,vals){const H=30,mx=Math.max(0,...vals.filter(x=>x!=null)
 // Дата словами для клиента: «20 ноября», в другом году — «20 ноября 2025»
 const pubDW=s=>{if(!s)return '';const y=s.slice(0,4);return `${+s.slice(8,10)} ${MONTHS_G[+s.slice(5,7)-1]}${y!==TODAY.slice(0,4)?' '+y:''}`};
 const pubMon=m=>cphCap(ymLabel(m)).replace(' '+TODAY.slice(0,4),'');
-const pubFeeOn=c=>pgSecs(c).includes('fee')&&c.kind!=='oneoff';
+const pubFeeOn=c=>pgSecs(c).includes('fee')&&!noSvc(c);
 // Сколько перевести на налоги — «Не хватает»: налоги до конца месяца минус деньги клиента у бухгалтера (раздел «Деньги на налоги» включён у контрагента)
 const pubTaxDue=c=>feat('taxpay')&&pgSecs(c).includes('money')?Math.max(0,-pubMoney(c).diff):0;
 // Куда переводить: налоги — реквизит ответственного бухгалтера или счёт организации (как выбрано у контрагента), услуги бухгалтера — счёт организации; раздел «Куда переводить» включён

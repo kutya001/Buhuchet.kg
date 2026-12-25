@@ -25,7 +25,7 @@ import { BOX_LINK_CLASS } from '../kb/kb-parts';
 import { tabHref } from '../shell/modules';
 import { AiCan } from './ai-can';
 import { aiConnectionsQuery } from './ai-data';
-import { AiOrgAccess, type AiPolicySave, type AiRolePick } from './ai-org-access';
+import { DayLimit, type AiPolicySave } from './ai-acts';
 
 /**
  * «Моя организация» → «Настройки» → «Подключение ИИ» (доработки 25.12.2026, П1; прототип v221 `aiOrgBox`,
@@ -36,16 +36,12 @@ import { AiOrgAccess, type AiPolicySave, type AiRolePick } from './ai-org-access
 export function AiOrgBox({
   policy,
   own,
-  roles,
-  role,
   busy,
   save,
   saveAccess,
 }: {
   policy: OrgPolicy;
   own: boolean;
-  roles: readonly { id: string; name: string }[];
-  role: AiRolePick;
   busy: boolean;
   save: (on: boolean) => Promise<void>;
   saveAccess: AiPolicySave;
@@ -90,7 +86,7 @@ export function AiOrgBox({
         {own && policy.aiEnabled && info.data ? (
           <>
             <AiAddress url={info.data.url} />
-            <AiOrgAccess policy={policy} roles={roles} pick={role} busy={busy} save={saveAccess} />
+            <AiOrgSettings policy={policy} busy={busy} save={saveAccess} />
             <div data-ai-cns="" className="flex flex-col gap-2 border-t border-line pt-3">
               <b className="text-[13px]">{t('ai.org.conns')}</b>
               {items.length ? (
@@ -125,6 +121,50 @@ export function AiOrgBox({
         danger
         onConfirm={() => void save(false)}
       />
+    </div>
+  );
+}
+
+/**
+ * Общее для всей организации (версия 222, П1; прототип v222 `aiSetHtml`): что ИИ может читать и менять, задают
+ * в правах роли; здесь — ссылка туда, режим «Делать сразу» и предел в день.
+ */
+function AiOrgSettings({
+  policy,
+  busy,
+  save,
+}: {
+  policy: OrgPolicy;
+  busy: boolean;
+  save: AiPolicySave;
+}) {
+  const t = useT();
+  return (
+    <div className="flex flex-col gap-3 border-t border-line pt-3">
+      <div className="flex flex-wrap items-center gap-2.5" data-ai-acc-head="">
+        <span className="flex min-w-0 flex-[1_1_220px] flex-col">
+          <b className="text-[13.5px]">{t('ai.org.acc')}</b>
+          <Hint>{t('ai.org.acc_hint')}</Hint>
+        </span>
+        <Link
+          href={tabHref('staff', 'roles')}
+          data-ai-roles=""
+          className={buttonClass('default', 'sm')}
+        >
+          <Icon name="shield" size="sm" />
+          {t('ai.org.acc_open')}
+        </Link>
+      </div>
+      <CheckRow
+        data-ai-org-fast=""
+        checked={policy.aiFast}
+        disabled={busy}
+        onChange={(on) => void save({ aiFast: on }, t(on ? 'ai.acc.fast_on' : 'ai.acc.fast_off'))}
+        label={t('ai.acc.fast')}
+      >
+        <Hint>{t('ai.acc.fast_hint')}</Hint>
+      </CheckRow>
+      <DayLimit key={policy.aiDayLimit} value={policy.aiDayLimit} busy={busy} save={save} />
     </div>
   );
 }

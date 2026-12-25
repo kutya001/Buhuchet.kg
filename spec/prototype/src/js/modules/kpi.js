@@ -24,7 +24,7 @@ const kOn=(i,c)=>!(i.off&&c.id in i.off)&&(i.scope==='all'||(i.cps||[]).includes
 const kSvc0=c=>(c.periods||[]).map(p=>p.from).sort()[0]||'';
 const kStartI=i=>i.start||(i._ca||'').slice(0,7)||ym(TODAY);
 const kStart=(i,c)=>(i.from&&i.from[c.id])||[kStartI(i),kSvc0(c)].sort().pop();
-const kOpen=(i,c)=>!i.archived&&c.kind!=='oneoff'&&!c.archived&&kOn(i,c);
+const kOpen=(i,c)=>!i.archived&&!noSvc(c)&&!c.archived&&kOn(i,c);
 const kApplies=(i,c,m)=>kOpen(i,c)&&m>=kStart(i,c)&&(inService(c,m)||m<kSvc0(c));
 const kEarly=(i,c,m)=>kOpen(i,c)&&m<kStart(i,c);
 const kCanVal=(i,c,m)=>kApplies(i,c,m)||kEarly(i,c,m);
@@ -62,9 +62,9 @@ function kSet(c,i,m,v,note,file,src){const key=c.id+'|'+i.id+'|'+m;const old=IV[
   if(ov!==v){IHIST.push(Object.assign({cp:c.id,ind:i.id,m,old:ov,new:v,by:S.me,at:nowStamp()},src?{src}:{}));log('kv',c.id+'|'+m,`Показатель «${i.name}», ${ymLabel(m)}: ${ov==null?'пусто':kFmt(i,ov)} → ${v==null?'пусто':kFmt(i,v)}${src==='xlsx'?' (из Excel)':''}`,c.id)}
   kSync(c,m,ov!==v);return true}
 function kResync(){const last=kPrev();CPS.forEach(c=>kMonths(addMonths(last,-K_BACK),last).forEach(m=>{if(KMI[c.id+'|'+m]||kReq(c,m).length)kSync(c,m,false)}))}
-const kCps=m=>visCps(false,'kpi').filter(c=>c.kind!=='oneoff'&&kReq(c,m).length);
+const kCps=m=>visCps(false,'kpi').filter(c=>!noSvc(c)&&kReq(c,m).length);
 // В «Вводе за месяц» — ещё и контрагенты, у которых месяц раньше «с …»: значения можно внести, но они необязательны
-const kCpsIn=m=>visCps(false,'kpi').filter(c=>c.kind!=='oneoff'&&(kReq(c,m).length||kInds().some(i=>kEarly(i,c,m))));
+const kCpsIn=m=>visCps(false,'kpi').filter(c=>!noSvc(c)&&(kReq(c,m).length||kInds().some(i=>kEarly(i,c,m))));
 function kStats(m){const cs=kCps(m);const st=cs.map(c=>(kMonth(c,m)||{}).status);const due=c=>kDue(c,m);
   return {all:cs.length,filled:st.filter(x=>x==='Заполнено'||x==='Проверено').length,empty:st.filter(x=>x==='Не заполнено').length,over:cs.filter((c,j)=>st[j]==='Не заполнено'&&TODAY>due(c)).length,checked:st.filter(x=>x==='Проверено').length}}
 // Незаполненные месяцы: от «с …» каждого обязательного показателя до текущего месяца заполнения (прошлый календарный месяц), не дальше K_BACK месяцев назад.
@@ -184,7 +184,7 @@ const ymF=m=>MON_S[+m.slice(5,7)-1]+' '+m.slice(0,4);
 // Строки: показатели, которые ведутся у контрагента хотя бы в одном месяце периода или по которым уже есть значения
 const kGridRows=(cs,inds,ms)=>cs.flatMap(c=>inds.filter(i=>ms.some(m=>kCanVal(i,c,m)||kVal(c.id,i.id,m))).map(i=>({c,i})));
 function kpiGrid(body){const y=kPrev().slice(0,4);const p=S.kpiG=S.kpiG||{from:y+'-01',to:kPrev()};const f=S.kGF=S.kGF||{cps:[],inds:null,resp:''};
-  const all=visCps(false,'kpi').filter(c=>c.kind!=='oneoff').sort((a,b)=>COLL.compare(a.name,b.name));f.cps=f.cps.filter(id=>all.some(c=>c.id===id));
+  const all=visCps(false,'kpi').filter(c=>!noSvc(c)).sort((a,b)=>COLL.compare(a.name,b.name));f.cps=f.cps.filter(id=>all.some(c=>c.id===id));
   const q=norm(S.search.trim());const cs=(f.cps.length?all.filter(c=>f.cps.includes(c.id)):all).filter(c=>(!f.resp||c.resp===f.resp)&&(!q||norm(c.name).includes(q)||c.inn.includes(q)));
   const inds0=kInds();const inds=inds0.filter(i=>!f.inds||f.inds.includes(i.id));let ms=kMonths(p.from,p.to);const cut=ms.length>KG_MAX;if(cut)ms=ms.slice(-KG_MAX);
   const rows=kGridRows(cs,inds,ms);const rs=[...new Set(all.map(c=>c.resp).filter(Boolean))];
@@ -227,7 +227,7 @@ function kGridCps(btn,all,f){const on=new Set(f.cps.length?f.cps:all.map(c=>c.id
 function kpiPeriod(body,fresh){const p=S.kpiP;const ms=kMonths(p.from,p.to);
   body.innerHTML=kPlates(S.kpiM)+kPeriodBar(p,'kpp')+'<div class="ex-stat" id="kpp-st" hidden></div><div id="kpg"></div>';kBindPeriod(body,'kpp',p,()=>renderPage());
   const calc=(c,i)=>{const vals=ms.map(m=>{const v=kVal(c.id,i.id,m);return v?v.v:null});return {i,vals,need:ms.filter(m=>kApplies(i,c,m)).length,g:kAgg(vals)}};
-  const rows=()=>{const out=[];visCps(true,'kpi').filter(c=>c.kind!=='oneoff').forEach(c=>kInds(true).forEach(i=>{const vals=ms.map(m=>{const v=kVal(c.id,i.id,m);return v?v.v:null});const need=ms.filter(m=>kApplies(i,c,m)).length;if(!need&&!vals.some(v=>v!=null))return;
+  const rows=()=>{const out=[];visCps(true,'kpi').filter(c=>!noSvc(c)).forEach(c=>kInds(true).forEach(i=>{const vals=ms.map(m=>{const v=kVal(c.id,i.id,m);return v?v.v:null});const need=ms.filter(m=>kApplies(i,c,m)).length;if(!need&&!vals.some(v=>v!=null))return;
       const last=IVALS.filter(v=>v.cp===c.id&&v.ind===i.id&&v.m>=p.from&&v.m<=p.to).sort((a,b)=>a.at<b.at?1:-1)[0];out.push({id:c.id+'|'+i.id,c,i,vals,need,g:kAgg(vals),last})}));return out};
   const tot=a=>({key:a,label:KAGG[a],type:'num',w:a==='avg'?170:130,num:true,td:()=>`data-kt="${a}"`,val:r=>r.g.n?r.g[a]:null,html:r=>r.g.n?`<b>${esc(kNum(r.i,a==='avg'?Math.round(r.g.avg*100)/100:r.g[a]))}</b>${a==='avg'?` <small class="faint">по ${r.g.n} из ${r.need||ms.length}</small>`:''}`:'<span class="faint">—</span>'});
   grid($('#kpg',body),{id:'kpi-period',audit:false,firstRun:true,title:'id',noun:['строка','строки','строк'],sort:{key:'cp',dir:1},

@@ -1,19 +1,20 @@
 /* Подключение ИИ (доработки 25.12.2026): доступы, «Мой ИИ», предложения, пример разговора с Claude, Админка → «ИИ» */
 .set-grid .ai-org{column-span:all}
 .ai-acc,.ai-cns{display:flex;flex-direction:column;gap:8px;padding-top:12px}.ai-cns{border-top:1px solid var(--border)}
-.ai-acc-h{flex-wrap:wrap}.ai-acc-h select{width:auto;max-width:240px}
+.ai-acc-h{flex-wrap:wrap}
 .ai-tbl{border:1px solid var(--border);border-radius:var(--r-m);overflow:hidden}
 .ai-tr{display:grid;grid-template-columns:minmax(0,1fr) 90px 170px;gap:12px;align-items:center;padding:8px 12px;border-top:1px solid var(--border)}
 .ai-tr:first-child{border-top:0}.ai-th{background:var(--pane-alt);font-size:12px;font-weight:650;color:var(--muted)}
 .ai-tr>span:first-child{display:flex;flex-direction:column;gap:1px;min-width:0}
 .ai-tr>span:not(:first-child){text-align:center;justify-self:center}.ai-tr i{display:none;font-style:normal}
 .ai-t2 .ai-tr{grid-template-columns:minmax(0,1fr) 90px}
-/* «Что ИИ может менять» (П13): действия, роли, предел в день */
-.ai-ag{padding:7px 12px;background:var(--pane-alt);border-top:1px solid var(--border);font-size:12px;font-weight:650;color:var(--muted)}.ai-ag:first-child{border-top:0}
-.ai-ar{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto;gap:12px;align-items:center;padding:7px 12px;border-top:1px solid var(--border)}
-.ai-ar>span{min-width:0;overflow-wrap:anywhere}.ai-ar>span:first-child{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+/* «Доступы ИИ» в правах роли (доработки 25.12.2026, ч. 2) */
+.pg-aih{margin:18px 0 8px;font-size:15px}.pg-aih+.hint{margin:-4px 0 8px}
+.pg-ai .pg-p .tag{font-weight:500;white-space:nowrap;margin-left:4px}.pg-ai .pg-t>.ic{color:var(--accent)}
+.ai-ag{padding:10px 0 4px;font-size:12px;font-weight:650;color:var(--muted)}.ai-pgh{padding:8px 0 4px}
+.ai-acc-h .grow{display:flex;flex-direction:column;flex:1 1 220px}
+.to-l{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:5px}
 .ai-tbl .tag{align-self:flex-start;white-space:nowrap;font-weight:500}.ai-lim{gap:12px}.ai-lim .grow{display:flex;flex-direction:column}.ai-lim .inp{width:96px;flex:none}
-.ai-roles{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}.ai-warn{color:var(--orange)}
 .fld.ai-miss>label{color:var(--orange)}.fld.ai-miss .inp,.fld.ai-miss select,.fld.ai-miss .cmb,.fld.ai-miss .ph{border-color:var(--orange);box-shadow:0 0 0 1px var(--orange)}.ai-cph{margin-bottom:12px}.cl .mini .linkbtn{text-align:left}
 .cl-do summary{cursor:pointer;font-size:13px;font-weight:650;margin-bottom:8px}.cl .ai-chip.no{opacity:.55;border-style:dashed}
 .ai-cn{flex-wrap:wrap}
@@ -59,11 +60,13 @@ button.li .grow{display:flex;flex-direction:column}
 .cl .ai-chip{background:transparent;border-color:var(--cl-bd);color:inherit;padding:5px 10px;font-size:12.5px}.cl .ai-chip.sub{color:var(--cl-mu)}
 .cl-in{display:flex;gap:8px}.cl-in .inp{flex:1;min-width:0}
 @media (max-width:767px){
+  .pg-ai .pg-t>.pg-chev+.ic{display:none}
   .ai-tr{grid-template-columns:1fr 1fr;gap:6px 10px}.ai-t2 .ai-tr{grid-template-columns:minmax(0,1fr) auto}.ai-t2 .ai-tr>span:first-child{grid-column:auto!important}.ai-t2 .ai-tr i{display:none!important}
-  .ai-ar{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}.ai-ar>span:first-child{grid-column:1/-1}.ai-th{display:none}.ai-tr>span:first-child{grid-column:1/-1}
+  .ai-th{display:none}.ai-tr>span:first-child{grid-column:1/-1}
   .ai-tr>span:not(:first-child){justify-self:start;text-align:left;display:flex;align-items:center;gap:8px}.ai-tr i{display:inline;font-size:12.5px;color:var(--muted)}
   .ai-steps{grid-template-columns:1fr 1fr}.ai-two,.ai-modes{grid-template-columns:1fr}
   .cl{padding:10px}.cl-log{height:42vh}.cl-ch{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.cl-ch .ai-chip{white-space:nowrap;flex:none}
   .cl-in .inp{font-size:16px}
   .ai-prop .ai-ck::before,.ai-prop .ai-stt::before{display:none!important}.ai-prop>tbody>tr>td.ai-ck{position:absolute;top:10px;right:10px;left:auto;width:auto;justify-self:end}.ai-prop>tbody>tr{position:relative}.ai-prop>tbody>tr>td.m-t{padding-right:36px!important;grid-column:1/-1!important}.ai-prop>tbody>tr>td.ai-stt{grid-column:1/-1}.ai-prop>tbody>tr>td.ai-stt:empty{display:none}
 }
+.ai-seg{align-self:flex-start;width:fit-content}

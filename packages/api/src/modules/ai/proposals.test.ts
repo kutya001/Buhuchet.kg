@@ -1223,7 +1223,7 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
     });
   });
 
-  it('что ИИ меняет: у каждого инструмента своё действие, оплаты, тарифов, архива, прав и удаления нет', async () => {
+  it('что ИИ меняет: у каждого инструмента своё действие, оплаты, архива, прав и удаления нет', async () => {
     const { AI_TOOLS } = await import('./tools');
     const staff = AI_TOOLS.filter((x) => x.who === 'staff');
     // Без действия инструмент сотрудника ничего не меняет: включить его владельцу негде.
@@ -1246,6 +1246,7 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       propose_contractor_responsible: 'cp_resp',
       propose_contractor_reports: 'cp_types',
       propose_contractor_service: 'cp_pause',
+      propose_service_fee: 'cp_fee',
     });
     const named = staff.filter((x) => x.name.startsWith('propose_') && !x.act);
     expect(named).toEqual([]);

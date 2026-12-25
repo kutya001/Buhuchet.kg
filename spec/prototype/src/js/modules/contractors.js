@@ -94,6 +94,7 @@ function cpActions(c){const it=[{label:'Открыть карточку',icon:'b
         else if(l&&l.to==null){if(!pp)it.push({label:'Приостановить обслуживание',icon:'pause',run:()=>pauseDlg(c)})}
         else if(!pp)it.push({label:'Возобновить обслуживание',icon:'play',run:()=>resumeDlg(c)});
         if(!pp&&c.status==='Приостановлен')it.push({label:'Откатить приостановку',icon:'history',disabled:!can('rollback'),reason:'Нужно право «Откат статусов»',run:()=>rollbackDlg('svc',c.id,'Обслуживается')})}
+      if(c.kind!=='oneoff'&&can('createCp')&&can('cpPause'))it.push({label:'Перевести в разовые',icon:'repeat',run:()=>toOneoffDlg(c)});
       if(can('cpArchive'))it.push({label:'В архив',icon:'archive',danger:true,run:()=>archiveDlg([c])})}
   }else if(can('cpArchive'))it.push({label:'Вернуть из архива',icon:'refresh',run:()=>unarchiveCp(c)});
   if(c._del){it.push({sep:true},c._del);delete c._del}
@@ -479,7 +480,7 @@ function inDlg(c0,edit,pre){
   openModal({form:true,size:'wide',render:m=>{
     const c=CPM[st.cp];
     const reps=c?REPORTS.filter(r=>r.cp===c.id&&!r.superseded&&tR(r).sum&&r.sum>0&&r.status!=='Не требуется'&&(r.sum-already(r)>0||st.alloc[r.id]!=null)).sort((a,b)=>a.payDue<b.payDue?-1:1):[];
-    const feeOk=c&&feat('fee')&&c.kind!=='oneoff'&&can('fee')&&c.paysTo==='org';
+    const feeOk=c&&feat('fee')&&!noSvc(c)&&can('fee')&&c.paysTo==='org';
     const fGot=mm=>feeGot(c,mm)-(prevFee[mm]||0);const fLeft=mm=>feeCharge(c,mm)-fGot(mm);
     const fms=feeOk?feeMonths(c).filter(mm=>fLeft(mm)>0||st.fee[mm]!=null):[];
     const left=r=>Math.max(0,r.sum-already(r));

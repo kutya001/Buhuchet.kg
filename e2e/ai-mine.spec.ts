@@ -1,11 +1,11 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ownerPassword } from './admin';
 import { connectClaude } from './claude';
 import { dictionary, setPolicy, type Texts } from './dash';
 import { cardTab, closeWindow, signIn, stillElement, uniqueLogin } from './helpers';
 import { orgWithTypes } from './orgs';
 
-// «Что доступно ИИ» владельца и «Мой ИИ» (доработки 25.12.2026, П1 и П3). Своя организация теста.
+// Доступы ИИ в правах роли (версия 222, П1) и «Мой ИИ» (доработки 25.12.2026, П3). Своя организация теста.
 
 const fill = (text: string, values: Record<string, string | number>) =>
   text.replace(/\{([^}]+)\}/g, (all, k: string) => String(values[k] ?? all));
@@ -20,63 +20,86 @@ const noSideScroll = async (page: Page) =>
 const saved = (page: Page, text: string) =>
   expect(page.getByRole('status').filter({ hasText: text })).toBeVisible();
 
-test('(доработки 25.12.2026, П1) «Что доступно ИИ»: владелец закрывает раздел всем и открывает роли, ИИ сотрудника отвечает отказом с причиной; «Вернуть как у всех ролей»; «Делать сразу» разрешён', async ({
+/** Форма роли «Сотрудники» → «Роли» → «Изменить»; на телефоне группы доступов свёрнуты. */
+async function openRole(page: Page, name: string, item: string) {
+  await page.goto('/app/staff/roles');
+  const row = page
+    .locator('[data-grid] [data-id]')
+    .filter({ has: page.getByText(name, { exact: true }) });
+  await expect(row).toHaveCount(1);
+  await row.locator('[data-row-menu]').click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
+/** Группа «Доступов ИИ», раскрытая. */
+async function aiGroup(win: Locator, id: 'read' | 'acts') {
+  const group = win.locator(`[data-ai-group="${id}"]`);
+  const head = group.locator('button[aria-expanded]');
+  await expect(head).toBeVisible();
+  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+  return group;
+}
+
+test('(версия 222, П1) доступы ИИ — в правах роли: владелец закрывает раздел и открывает действие той же кнопкой «Сохранить», стоимость обслуживания роли не открыть; в «Настройках» — ссылка на «Роли» и «Делать сразу»', async ({
   page,
   baseURL,
-  playwright,
 }) => {
-  // Новая организация, вход Claude и несколько сохранений подряд.
-  test.slow();
+  test.slow(); // новая организация и несколько сохранений подряд
   const origin = new URL(baseURL!).origin;
   await orgWithTypes(page.request, origin, false);
   await setPolicy(page.request, origin, { aiEnabled: true });
   const tx: Texts = await dictionary(page.request);
-  const outside = await playwright.request.newContext({ baseURL: baseURL! });
-  try {
-    const { ask } = await connectClaude(page.request, outside, origin);
-    await page.goto('/app/org/settings');
-    const box = page.locator('[data-ai-org]');
-    const cell = (section: string) =>
-      box.getByRole('switch', {
-        name: fill(tx['ai.acc.aria_r']!, { раздел: tx[`ai.sec.${section}`]! }),
-      });
-    await expect(cell('rep')).toBeChecked();
-    await cell('rep').click();
-    await saved(page, tx['ai.acc.saved']!);
-    await expect(cell('rep')).not.toBeChecked();
-    expect(await ask('reports', {}, true)).toContain(
-      fill(tx['ai.stop.sec_closed']!, { раздел: tx['ai.sec.rep']! }),
-    );
 
-    // Своя настройка владельца начинается с копии общей; у остальных ролей остаётся закрыто.
-    const role = box.locator('[data-ai-acc-role]');
-    await role.selectOption({ label: tx['ai.acc.owner']! });
-    await expect(cell('rep')).not.toBeChecked();
-    await cell('rep').click();
-    await expect(role.locator('option:checked')).toHaveText(
-      fill(tx['ai.acc.role_own']!, { роль: tx['ai.acc.owner']! }),
-    );
-    await expect(cell('rep')).toBeChecked();
-    await ask('reports', {});
-    await role.selectOption({ label: tx['ai.acc.all']! });
-    await expect(cell('rep')).not.toBeChecked();
-    await role.selectOption({ index: (await role.locator('option').count()) - 1 });
-    await box.getByRole('button', { name: tx['ai.acc.same']! }).click();
-    await saved(page, tx['ai.acc.same_done']!);
-    await expect(cell('rep')).not.toBeChecked();
+  await page.goto('/app/org/settings');
+  const box = page.locator('[data-ai-org]');
+  const fast = box.locator('[data-ai-org-fast]').getByRole('switch');
+  await fast.click();
+  await saved(page, tx['ai.acc.fast_on']!);
+  await noSideScroll(page);
+  await box.locator('[data-ai-roles]').click();
+  await expect(page).toHaveURL(/\/app\/staff\/roles$/);
 
-    const fast = box.locator('[data-ai-org-fast]').getByRole('switch');
-    await fast.click();
-    await saved(page, tx['ai.acc.fast_on']!);
-    await noSideScroll(page);
-    await box.getByRole('link', { name: tx['ai.acc.log_link']! }).click();
-    await expect(page).toHaveURL(/\/app\/org\/ailog$/);
-  } finally {
-    await outside.dispose();
-  }
+  const role = 'Бухгалтер';
+  await openRole(page, role, tx['roles.action.edit']!);
+  const form = page.locator('[data-role-form]');
+  const read = await aiGroup(form, 'read');
+  const acts = await aiGroup(form, 'acts');
+  const check = (group: Locator, id: string) =>
+    group.locator(`[data-ai-row="${id}"]`).getByRole('checkbox');
+  await expect(check(read, 'pay')).toBeChecked();
+  await check(read, 'pay').uncheck();
+  await expect(check(acts, 'tasks')).not.toBeChecked();
+  await check(acts, 'tasks').check();
+  await expect(check(acts, 'cp_fee')).toBeDisabled();
+  await expect(acts.locator('[data-ai-row="cp_fee"]')).toContainText(tx['ai.role.owner_only']!);
+  await noSideScroll(page);
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: tx['btn.save']!, exact: true })
+    .click();
+  await saved(page, tx['roles.form.done']!);
+
+  // Доступы сохранились за этой ролью; права роли не тронуты.
+  const roles = (await (
+    await page.request.get('/api/roles?size=all', { maxRetries: 2 })
+  ).json()) as {
+    items: { id: string; name: string }[];
+  };
+  const id = roles.items.find((r) => r.name === role)!.id;
+  const policy = (await (await page.request.get('/api/org/policy', { maxRetries: 2 })).json()) as {
+    aiAccess: Record<string, Record<string, { r: boolean }>>;
+    aiActs: Record<string, string[]>;
+  };
+  expect(policy.aiAccess[id]!['pay']!.r).toBe(false);
+  expect(policy.aiActs['tasks']).toEqual([id]);
+  await openRole(page, role, tx['roles.action.edit']!);
+  await aiGroup(form, 'read');
+  await aiGroup(form, 'acts');
+  await expect(check(read, 'pay')).not.toBeChecked();
+  await expect(check(acts, 'tasks')).toBeChecked();
 });
 
-test('(доработки 25.12.2026, П13 и П16) «Что ИИ может менять»: сначала всё «Никому» и ИИ отказывает с причиной; «Настроить» открывает действие роли, «Мой ИИ» показывает «Да»; предел в день останавливает запись', async ({
+test('(версия 222, П1; доработки 25.12.2026, П13 и П16) «Настроить доступы ИИ» владельца: сначала всё закрыто и ИИ отказывает с причиной; открытое действие и раздел действуют сразу, «Мой ИИ» показывает «Да»; предел в день останавливает запись', async ({
   page,
   baseURL,
   playwright,
@@ -91,30 +114,28 @@ test('(доработки 25.12.2026, П13 и П16) «Что ИИ может м�
   try {
     const { ask } = await connectClaude(page.request, outside, origin);
     const task = { tasks: [{ title: 'Позвонить', due: '2099-12-30' }] };
-    const act = tx['ai.act.tasks']!;
     expect(await ask('propose_tasks', task, true)).toContain(
-      fill(tx['ai.stop.act_closed']!, { действие: act }),
+      fill(tx['ai.stop.act_closed']!, { действие: tx['ai.act.tasks']! }),
     );
-    await page.goto('/app/org/settings');
-    const acts = page.locator('[data-ai-acts]');
-    await expect(acts.locator('[data-ai-act]')).toHaveCount(17);
-    const roles = acts.locator('[data-ai-act-roles]');
-    await expect(roles.filter({ hasText: tx['ai.act.nobody']! })).toHaveCount(17);
-    await acts
-      .getByRole('button', { name: fill(tx['ai.acts.set_aria']!, { действие: act }) })
-      .click();
-    const who = page.getByRole('dialog', { name: tx['ai.acts.who']! });
-    await expect(who).toBeVisible();
-    await stillElement(who);
-    const owner = tx['ai.acc.owner']!;
-    await who.getByRole('checkbox', { name: owner }).check();
-    await who.locator('[data-ai-act-save]').click();
-    await saved(page, fill(tx['ai.acts.opened']!, { кому: owner }));
-    await expect(acts.locator('[data-ai-act="tasks"] [data-ai-act-roles]')).toHaveText(owner);
+    await openRole(page, tx['ai.acc.owner']!, tx['ai.role.set']!);
+    const own = page.locator('[data-ai-role-dialog]');
+    await expect(own).toBeVisible();
+    const acts = await aiGroup(own, 'acts');
+    const read = await aiGroup(own, 'read');
+    await expect(acts.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await acts.locator('[data-ai-row="tasks"]').getByRole('checkbox').check();
+    await acts.locator('[data-ai-row="cp_fee"]').getByRole('checkbox').check();
+    await read.locator('[data-ai-row="rep"]').getByRole('checkbox').uncheck();
     await noSideScroll(page);
+    await page.locator('[data-ai-role-save]').click();
+    await saved(page, tx['ai.role.saved']!);
     await ask('propose_tasks', task);
+    expect(await ask('reports', {}, true)).toContain(
+      fill(tx['ai.stop.sec_closed']!, { раздел: tx['ai.sec.rep']! }),
+    );
 
-    const limit = acts.locator('[data-ai-limit]');
+    await page.goto('/app/org/settings');
+    const limit = page.locator('[data-ai-org] [data-ai-limit]');
     await limit.fill('0');
     await limit.blur();
     await expect(limit).toHaveValue('200');

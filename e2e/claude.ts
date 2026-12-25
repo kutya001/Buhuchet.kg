@@ -9,10 +9,10 @@ const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
 
 /** Владелец открыл себе действия «Что ИИ может менять»: у новой организации выключены все. */
 export async function openAiActs(api: APIRequestContext, origin: string, acts: readonly string[]) {
-  const roles = (await (await api.get('/api/ai/act-roles', { maxRetries: 2 })).json()) as {
-    items: { id: string; name: string }[];
+  const roles = (await (await api.get('/api/roles?size=all', { maxRetries: 2 })).json()) as {
+    items: { id: string; isOwner: boolean }[];
   };
-  const owner = roles.items.find((r) => r.name === 'Владелец организации')!.id;
+  const owner = roles.items.find((r) => r.isOwner)!.id;
   await setPolicy(api, origin, { aiActs: Object.fromEntries(acts.map((a) => [a, [owner]])) });
 }
 

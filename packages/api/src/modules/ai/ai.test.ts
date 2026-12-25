@@ -4,7 +4,6 @@ import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/tes
 import { AI_ACTIONS, AI_SECTIONS, type HistoryChange } from '@buhuchet/domain';
 import {
   AiConnections,
-  AiActRoles,
   AiConsent,
   AiConsentAnswer,
   AiMine,
@@ -531,17 +530,6 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     );
     expect(seen.acts.find((a) => a.id === 'rep_done')).toMatchObject({ closed: true });
     expect(seen.today).toEqual({ written: 0, max: 200 });
-    // Окно «Кому открыть действие»: у каких ролей нет обычного права; только владельцу.
-    expect((await apiRequest(f.app, 'GET', '/api/ai/act-roles', acc)).status).toBe(403);
-    const ownerCookie = await signIn(f.app, 'owner-a', TEST_PASSWORD);
-    const roles = AiActRoles.parse(
-      await (await apiRequest(f.app, 'GET', '/api/ai/act-roles', ownerCookie)).json(),
-    ).items;
-    expect(roles[0]!.noRight).toEqual({});
-    const mineRole = roles.find((r) => r.id === role)!;
-    expect(mineRole.noRight.rep_due).toMatch(/^Нет права «.+»: ИИ у этой роли откажет$/);
-    expect(mineRole.noRight).not.toHaveProperty('rep_sum');
-    expect(mineRole.noRight).not.toHaveProperty('comments');
     expect(seen.connections).toHaveLength(1);
     // Чужих подключений нет даже у владельца: это его собственное окно.
     const owner = await mine(await signIn(f.app, 'owner-a', TEST_PASSWORD));

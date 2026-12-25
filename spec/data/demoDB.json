@@ -55920,7 +55920,9 @@
     "steps": "31 из 42",
     "arts": 7,
     "vid": 4
-   }
+   },
+   "taxLeft": 42300,
+   "tser": 2
   },
   {
    "login": "n.alieva",
@@ -55989,7 +55991,9 @@
     "steps": "5 из 42",
     "arts": 5,
     "vid": 0
-   }
+   },
+   "taxLeft": 12800,
+   "tser": 1
   },
   {
    "login": "m.sultanov",
@@ -56231,7 +56235,8 @@
     "steps": "23 из 42",
     "arts": 7,
     "vid": 3
-   }
+   },
+   "bal": 18500
   },
   {
    "login": "ch.mamatova",

@@ -192,6 +192,8 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
       change: { field: 'kind', to: 'oneoff' },
     },
   },
+  // «Постоянный ↔ разовый» (прототип v222) — «Посмотреть».
+  tokind: { module: 'cps' },
   pause: { module: 'cps' },
   archive: { module: 'cps' },
   // Блок «Страница контрагента» в карточке (прототип `KB_EV['cp.page']`: «Страница контрагента включена»).

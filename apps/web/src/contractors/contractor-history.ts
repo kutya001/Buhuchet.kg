@@ -229,8 +229,10 @@ function rateChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): str
   if (!debt || typeof debt.from !== 'number' || typeof debt.to !== 'number') return null;
   const added = e.changes.find((c) => c.field === 'tariffAdded');
   const edited = e.changes.find((c) => c.field === 'tariffEdited');
+  // Ставку убрала «Отменить изменение» ИИ: она могла уже действовать, поэтому с долгом (версия 222, П3).
+  const undone = tariffValue(e.changes.find((c) => c.field === 'tariffDeleted')?.from);
   // Долг без ставки (первый неполный месяц из «Изменить параметры») — строкой своего поля.
-  if (!added && !edited) return null;
+  if (!added && !edited && !undone) return null;
   const rate = edited ? rateEditedText(t, edited.from, edited.to) : '';
   const pre = e.changes.find((c) => c.field === 'feeFromStart');
   const preText =
@@ -240,7 +242,13 @@ function rateChangeText(t: Translate, e: Pick<Entry, 'changes' | 'reason'>): str
         ? t('fee.hist.from_start_on', { month: monthLabelGen(pre.to.slice(0, 7)) })
         : '';
   let text: string;
-  if (added) text = [tariffAddedText(t, added.to), preText].filter(Boolean).join('; ');
+  if (undone)
+    text = t('fee.hist.tariff_undone', {
+      amount: formatSomWithUnit(undone.amount),
+      per: t(undone.period === 'Y' ? 'fee.tariffs.per_year' : 'fee.tariffs.per_month'),
+      month: monthLabelGen(undone.month),
+    });
+  else if (added) text = [tariffAddedText(t, added.to), preText].filter(Boolean).join('; ');
   else if (rate) text = [rate, preText].filter(Boolean).join('; ');
   else {
     const parts = [...(tariffEditParts(t, e) ?? []), preText].filter(Boolean);

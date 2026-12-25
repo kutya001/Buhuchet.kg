@@ -127,6 +127,18 @@ describe('«Что ИИ может менять»: действия (П13, П14)
     });
   });
 
+  it('стоимость обслуживания — только владелец, даже если действие открыли другой роли', () => {
+    const acts: AiActs = { cp_fee: ['r1'] };
+    const own = state(acts, 'fee', 'tariff');
+    expect(aiActionStop(own, 'cp_fee')).toEqual({ why: 'act_owner' });
+    const owner = { ...own, subject: { ...subject(), isOwner: true } };
+    expect(aiActionStop(owner, 'cp_fee')).toBeNull();
+    expect(aiActionStop({ ...owner, acts: {} }, 'cp_fee')).toEqual({ why: 'act_closed' });
+    expect(aiActionStop({ ...owner, featureOn: () => false }, 'cp_fee')).toEqual({
+      why: 'feature_off',
+    });
+  });
+
   it('комментарий к видимой задаче отдельного права не требует', () => {
     expect(aiActionStop(state({ comments: ['r1'] }), 'comments')).toBeNull();
   });
@@ -147,6 +159,7 @@ describe('«Что ИИ может менять»: действия (П13, П14)
       'cp_tax',
       'cp_types',
       'cp_pause',
+      'cp_fee',
       'rep_done',
       'rep_none',
       'rep_due',

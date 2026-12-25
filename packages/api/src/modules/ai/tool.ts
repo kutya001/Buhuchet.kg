@@ -93,6 +93,7 @@ export function sectionStopText(
   if (stop.why === 'act_closed') {
     return t('ai.stop.act_closed', { действие: t(`ai.act.${act}`) });
   }
+  if (stop.why === 'act_owner') return t('ai.stop.act_owner');
   if (stop.why === 'act_right') {
     return t('ai.stop.act_right', {
       права: rightsText(stop.permissions, permName, t),

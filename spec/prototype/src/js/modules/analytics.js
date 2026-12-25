@@ -6,7 +6,7 @@ function revenueData(y){const ys=String(y);const rows=visCps(true).map(c=>({c,fe
   const add=(cp,date,k,a)=>{if(!date||!date.startsWith(ys))return;const r=by[cp];if(!r)return;r.m[+date.slice(5,7)-1][k]+=a;r[REV[k][0]]+=a};
   FEEPAYS.forEach(f=>{if(!f.del)add(f.cp,f.date,0,f.amount)});PROJECTS.forEach(p=>p.pays.forEach(x=>{if(!x.del)add(p.cp,x.date,1,x.back?-x.amount:x.amount)}));SERVICES.forEach(s=>{if(!s.del)s.pays.forEach(x=>{if(!x.del)add(s.cp,x.date,2,x.amount)})});
   const lastM=ys===TODAY.slice(0,4)?ym(TODAY):ys+'-12';
-  rows.forEach(r=>{const c=r.c;r.feeCh=0;if(c.kind!=='oneoff')for(let mo=1;mo<=12;mo++){const m=`${ys}-${String(mo).padStart(2,'0')}`;if(m>lastM||m<c.start.slice(0,7)||!inService(c,m))continue;r.feeCh+=feeCharge(c,m)}
+  rows.forEach(r=>{const c=r.c;r.feeCh=0;if(!noSvc(c))for(let mo=1;mo<=12;mo++){const m=`${ys}-${String(mo).padStart(2,'0')}`;if(m>lastM||m<c.start.slice(0,7)||!inService(c,m))continue;r.feeCh+=feeCharge(c,m)}
     r.svcCh=SERVICES.filter(s=>!s.del&&s.cp===c.id&&s.date.startsWith(ys)).reduce((a,s)=>a+s.amount,0);
     r.svcDebt=SERVICES.filter(s=>!s.del&&s.cp===c.id).reduce((a,s)=>a+Math.max(0,s.amount-svcPaid(s)),0);
     r.debt=(c.feeDebt||0)+r.svcDebt;r.total=r.fee+r.proj+r.svc});return rows}

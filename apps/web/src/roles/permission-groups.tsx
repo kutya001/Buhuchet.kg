@@ -14,6 +14,8 @@ import { useState } from 'react';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useShell } from '../shell/context';
+import { AiGroups } from './ai-groups';
+import { aiGroupsView, type RoleAi } from './ai-view';
 import {
   permissionGroupsView,
   toggleGroup,
@@ -23,6 +25,8 @@ import {
   type PermissionState,
   type ScopeLockOf,
 } from './permission-view';
+
+const NO_LOCK = () => () => null;
 
 /** Подсветка права «Просматривать …» группы (прототип `.pg-p.pg-v`). */
 const VIEW_ROW = '-mx-3.5 px-3.5 bg-[color-mix(in_srgb,var(--bu-blue-bg)_45%,transparent)]';
@@ -34,20 +38,23 @@ const VIEW_ROW = '-mx-3.5 px-3.5 bg-[color-mix(in_srgb,var(--bu-blue-bg)_45%,tra
  * контрагенты» (закрытая — с причиной под ней); под каждым правом — что оно разрешает, у неактивной
  * галочки — почему. Выключенный в
  * учётной политике модуль — серым и свёрнут. На ПК группы раскрыты, шире 1100 px — в две колонки; на
- * телефоне свёрнуты. Без `onChange` — только просмотр (карточка роли): «есть» и «нет» вместо галочек.
+ * телефоне свёрнуты. Без `onChange` — только просмотр (карточка роли): «есть» и «нет» вместо галочек. Ниже —
+ * «Доступы ИИ» роли (версия 222, П1): поиск общий.
  */
 export function PermissionGroups({
   catalog,
   state,
-  lockWith,
+  lockWith = NO_LOCK,
   scopeLock,
   feature,
   onChange,
+  ai,
+  aiOnly = false,
 }: {
   catalog: readonly CatalogPermission[];
   state: PermissionState;
   /** Почему галочка закрыта при данном наборе прав (`roleFormLock`). */
-  lockWith: (selected: ReadonlySet<PermissionId>) => PermissionLockOf;
+  lockWith?: (selected: ReadonlySet<PermissionId>) => PermissionLockOf;
   /** Почему переключатель области группы закрыт (`roleScopeLock`). */
   scopeLock?: ScopeLockOf;
   /**
@@ -56,6 +63,10 @@ export function PermissionGroups({
    */
   feature?: (feature: Feature) => boolean;
   onChange?: (next: PermissionState) => void;
+  /** Доступы ИИ роли; у шаблона роли и новой роли их нет. */
+  ai?: RoleAi | undefined;
+  /** Только доступы ИИ, без прав и поиска — окно роли владельца. */
+  aiOnly?: boolean;
 }) {
   const t = useT();
   const { access } = useShell();
@@ -63,17 +74,30 @@ export function PermissionGroups({
   const [query, setQuery] = useState('');
   const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set());
   const lock = lockWith(state.selected);
-  const groups = permissionGroupsView({
-    catalog,
-    state,
-    lock,
-    readOnly: !onChange,
-    query,
-    toggled,
-    phone,
-    feature: feature ?? access.feature,
-    scopeLock,
-  });
+  const groups = aiOnly
+    ? []
+    : permissionGroupsView({
+        catalog,
+        state,
+        lock,
+        readOnly: !onChange,
+        query,
+        toggled,
+        phone,
+        feature: feature ?? access.feature,
+        scopeLock,
+      });
+  const aiGroups = ai
+    ? aiGroupsView({
+        ai,
+        selected: state.selected,
+        permissionName: (id) => catalog.find((p) => p.id === id)?.name ?? id,
+        query,
+        toggled,
+        phone,
+        t,
+      })
+    : [];
   const flip = (id: string) =>
     setToggled((prev) => {
       const next = new Set(prev);
@@ -90,14 +114,16 @@ export function PermissionGroups({
 
   return (
     <>
-      <input
-        type="search"
-        className={inputClass()}
-        value={query}
-        placeholder={t('roles.search')}
-        aria-label={t('roles.search_label')}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      {aiOnly ? null : (
+        <input
+          type="search"
+          className={inputClass()}
+          value={query}
+          placeholder={t('roles.search')}
+          aria-label={t('roles.search_label')}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
       {groups.length ? (
         <div
           data-permission-groups=""
@@ -191,9 +217,18 @@ export function PermissionGroups({
             </section>
           ))}
         </div>
-      ) : (
+      ) : aiGroups.length ? null : (
         <div className="text-faint">{t('roles.nothing')}</div>
       )}
+      {ai && aiGroups.length ? (
+        <AiGroups
+          ai={ai}
+          groups={aiGroups}
+          selected={state.selected}
+          onFlip={flip}
+          title={!aiOnly}
+        />
+      ) : null}
     </>
   );
 }

@@ -14,7 +14,7 @@ const kxRef=(r,c)=>xlCol(c)+(r+1);
 const kxFileName=(from,to)=>`Показатели ${from===to?ymLabel(from):ymLabel(from)+' — '+ymLabel(to)}.xlsx`;
 const kxMonHead=m=>MON_S[+m.slice(5,7)-1]+' '+m.slice(0,4);
 const kxBlank=v=>v==null||String(v).trim()==='';
-const kxCps=o=>{const q=norm(o.q||'').trim();return visCps(false,'kpi').filter(c=>c.kind!=='oneoff'&&(!o.resp||c.resp===o.resp)&&(!o.reg||c.regime===o.reg)&&(!q||norm(c.name).includes(q)||c.inn.includes(q))).sort((a,b)=>COLL.compare(a.name,b.name))};
+const kxCps=o=>{const q=norm(o.q||'').trim();return visCps(false,'kpi').filter(c=>!noSvc(c)&&(!o.resp||c.resp===o.resp)&&(!o.reg||c.regime===o.reg)&&(!q||norm(c.name).includes(q)||c.inn.includes(q))).sort((a,b)=>COLL.compare(a.name,b.name))};
 // Ячейка значения: не ведётся — серая и защищена, проверенное значение — зелёная
 function kxCell(c,i,m){if(!kCanVal(i,c,m)||m>ym(TODAY))return {v:'',s:XL_ST.off,off:1};const v=kVal(c.id,i.id,m);const k=KMI[c.id+'|'+m];const chk=!!(v&&k&&k.status==='Проверено');return {v:v?v.v:'',s:chk?XL_ST.checked:XL_ST.input,chk}}
 // Состав шаблона: строки «контрагент × показатель», где показатель ведётся хотя бы в одном месяце периода

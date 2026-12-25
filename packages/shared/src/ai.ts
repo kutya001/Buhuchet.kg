@@ -102,18 +102,6 @@ export const AiMine = z.object({
 });
 export type AiMine = z.infer<typeof AiMine>;
 
-/** Роли окна «Кому открыть действие»: у каждой — действия, на которые нет обычного права, с причиной. */
-export const AiActRoles = z.object({
-  items: z.array(
-    z.object({
-      id: Uuid,
-      name: z.string(),
-      noRight: z.partialRecord(z.enum(AI_ACTIONS), z.string()),
-    }),
-  ),
-});
-export type AiActRoles = z.infer<typeof AiActRoles>;
-
 export const AiMineMode = z.strictObject({ fast: z.boolean() });
 
 export const AiConnectionIdParam = z.object({ id: Uuid });

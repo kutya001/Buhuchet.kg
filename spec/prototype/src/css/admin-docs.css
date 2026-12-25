@@ -88,3 +88,7 @@ table.td-f td:nth-child(5){min-width:220px}
 .af-pl .pl-sub{line-height:1.35}
 @media (max-width:767px){.af-pl{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.af-pl .plate{padding:10px 12px;gap:4px}.af-pl .pl-top{font-size:11.5px;gap:6px}.af-pl .pl-dot{width:20px;height:20px}.af-pl .pl-val{font-size:18px}.af-pl .pl-sub{font-size:11px}}
 .td-vl{display:flex;flex-direction:column;gap:6px}
+/* Смена владельца организации (owner-change.js) */
+.ow-b .fld>.check-row{font-size:inherit;font-weight:400;color:var(--text)}.ow-b .fld>.check-row .hint{font-weight:400}
+.ow-b{display:flex;flex-direction:column;gap:8px}.ow-b h3{margin:0}.ow-b .check-row{align-items:flex-start}.ow-b .check-row input{margin-top:3px}.ow-b .check-row.dis{opacity:.6}
+.ow-l{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;line-height:1.5}

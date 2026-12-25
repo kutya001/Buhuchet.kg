@@ -1499,6 +1499,74 @@ export async function editTariff(
   return { changed: true, debtDelta: impact.debtAfter - impact.debtBefore };
 }
 
+/** Записи журнала тарифов контрагентов с номером и версией; область проверяет вызывающий. */
+export async function tariffEntriesOf(
+  tx: Tx,
+  contractorIds: readonly string[],
+): Promise<(TariffEntryRow & { contractorId: string })[]> {
+  if (!contractorIds.length) return [];
+  const rows = await tx
+    .select({
+      id: contractorTariffs.id,
+      contractorId: contractorTariffs.contractorId,
+      amount: contractorTariffs.amount,
+      period: contractorTariffs.period,
+      validFrom: contractorTariffs.validFrom,
+      version: contractorTariffs.version,
+    })
+    .from(contractorTariffs)
+    .where(inArray(contractorTariffs.contractorId, [...contractorIds]));
+  return rows.map(({ validFrom, period, ...r }) => ({
+    ...r,
+    period: period as TariffPeriod,
+    from: monthOfDate(validFrom),
+  }));
+}
+
+/**
+ * Убрать ставку, которую внёс ИИ («Отменить изменение», версия 222, П3; прототип v222 `AI_ROW.cp_fee.back`): и
+ * уже начавшую действовать. Начисления считаются снова, досчитанное задним числом убирается, в истории — долг
+ * «было → стало». Записанные оплаты не меняются.
+ */
+export async function withdrawTariff(
+  tx: Tx,
+  contractorId: string,
+  tariffId: string,
+  input: { reason: string; version: number },
+  ctx: { today: IsoDate; scope: SQL | undefined },
+): Promise<void> {
+  const { subject, payments, tariff } = await lockTariff(
+    tx,
+    contractorId,
+    tariffId,
+    input.version,
+    ctx.scope,
+  );
+  const impact = feeImpact(
+    subject,
+    [{ type: 'tariffDrop', from: tariff.from }],
+    payments,
+    ctx.today,
+  );
+  await tx.delete(contractorTariffs).where(eq(contractorTariffs.id, tariffId));
+  await tx
+    .update(contractors)
+    .set({ updatedAt: sql`now()`, updatedBy: sql`app.current_user_id()` })
+    .where(eq(contractors.id, contractorId));
+  await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
+  await writeHistory(tx, {
+    entity: 'contractor',
+    entityId: contractorId,
+    action: 'update',
+    changes: [
+      { field: 'tariffDeleted', from: tariffHistoryValue(tariff) },
+      { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
+    ],
+    reason: input.reason.trim().slice(0, OP_REASON_MAX),
+    contractorId,
+  });
+}
+
 /**
  * «Удалить ставку» (прототип `tariffEditDlg`, `te-del`): только ставку, которая ещё не начала
  * действовать, и не единственную; причина обязательна, удаление — в истории контрагента.

@@ -56,6 +56,7 @@ async function missingRight(ctx: AiKindContext, kind: AiProposalKind): Promise<s
   const { subject } = ctx.caller.access!;
   const has = (p: PermissionId) => hasPermission(subject, p);
   const rule = AI_ACTION_RULES[kind.act];
+  if (rule.owner && !subject.isOwner) return ctx.t('ai.stop.act_owner');
   const needs: readonly PermissionId[] = !aiActAllowed(kind.act, has)
     ? rule.permissions
     : rule.undo === 'rollback' && !has('rollback')

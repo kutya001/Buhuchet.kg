@@ -7,6 +7,8 @@ export interface RoleMenuRun {
   open: (r: RoleListItem) => void;
   edit: (r: RoleListItem) => void;
   remove: (r: RoleListItem) => void;
+  /** «Настроить доступы ИИ» роли владельца; нет — вошёл не владелец. */
+  ai?: ((r: RoleListItem) => void) | undefined;
 }
 
 /**
@@ -48,6 +50,9 @@ export function roleMenu({
         reason: r.isOwner ? t('roles.lock.owner_role') : undefined,
         run: () => run.edit(r),
       },
+      ...(r.isOwner && run.ai
+        ? [{ id: 'ai', label: t('ai.role.set'), icon: 'spark' as const, run: () => run.ai!(r) }]
+        : []),
     ];
     if (!canDelete) return list;
     const reason = r.isOwner

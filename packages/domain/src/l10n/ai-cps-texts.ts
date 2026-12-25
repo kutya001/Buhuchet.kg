@@ -15,6 +15,7 @@ export const AI_CPS_TEXTS = {
   'ai.prop.kind.cp_resp': { ru: 'ответственный за контрагента', section: S },
   'ai.prop.kind.cp_types': { ru: 'виды отчётов контрагента', section: S },
   'ai.prop.kind.cp_pause': { ru: 'обслуживание контрагента', section: S },
+  'ai.prop.kind.cp_fee': { ru: 'стоимость обслуживания', section: S },
   // Названия предложений.
   'ai.cps.title.cp_edit': { ru: 'Данные: {кто}', section: S },
   'ai.cps.title.cp_edit_n': { ru: 'Данные контрагентов, строк: {n}', section: S },
@@ -27,6 +28,8 @@ export const AI_CPS_TEXTS = {
   'ai.cps.title.pause': { ru: 'Приостановить: {кто}', section: S },
   'ai.cps.title.resume': { ru: 'Возобновить: {кто}', section: S },
   'ai.cps.title.cp_pause_n': { ru: 'Обслуживание, контрагентов: {n}', section: S },
+  'ai.cps.title.cp_fee': { ru: 'Стоимость обслуживания: {кто}', section: S },
+  'ai.cps.title.cp_fee_n': { ru: 'Стоимость обслуживания, контрагентов: {n}', section: S },
   'ai.cps.title.cp_new_n': { ru: 'Новые контрагенты: {n}', section: S },
   // Столбцы.
   'ai.cps.col.field': { ru: 'Поле', section: S },
@@ -36,6 +39,7 @@ export const AI_CPS_TEXTS = {
   'ai.cps.col.inn': { ru: 'ИНН', section: S },
   'ai.cps.col.regime': { ru: 'Режим', section: S },
   'ai.cps.col.miss': { ru: 'Чего не хватает', section: S },
+  'ai.cps.col.from': { ru: 'Действует с', section: S },
   // Поля контрагента.
   'ai.cps.f.name': { ru: 'Название', section: S },
   'ai.cps.f.phone': { ru: 'Телефон', section: S },
@@ -97,6 +101,19 @@ export const AI_CPS_TEXTS = {
     ru: 'Прежнего ответственного не было: назначьте другого в карточке',
     section: S,
   },
+  'ai.cps.why.fee_oneoff': {
+    ru: 'Разовый контрагент: платы за обслуживание нет',
+    section: S,
+  },
+  'ai.cps.why.fee_early': { ru: 'Не раньше {месяц}: с этого месяца идут начисления', section: S },
+  'ai.cps.why.fee_same': { ru: 'Ставка уже такая', section: S },
+  'ai.cps.why.fee_reason': {
+    ru: 'Нужна причина: меняется прошлый, текущий месяц или внесённая ставка',
+    section: S,
+  },
+  'ai.cps.v.fee': { ru: '{сумма} {период}', section: S },
+  'ai.cps.v.fee_none': { ru: 'не указана', section: S },
+  'ai.cps.fee.undo_reason': { ru: 'отмена изменения через ИИ', section: S },
   // Что не вошло в предложение.
   'ai.cps.skip.same': { ru: '{кто}: {что} — значение уже такое', section: S },
   'ai.cps.skip.why': { ru: '{кто}: {что} — {почему}', section: S },
@@ -111,6 +128,9 @@ export const AI_CPS_TEXTS = {
     section: S,
   },
   // Подсказки.
+  'ai.cps.hint.fee_same': { ru: '{кто}: долг за обслуживание не изменится.', section: S },
+  'ai.cps.hint.fee_debt': { ru: '{кто}: долг за обслуживание {было} → {стало}.', section: S },
+  'ai.cps.hint.fee_next': { ru: 'С {месяц} остаётся ставка {ставка}.', section: S },
   'ai.cps.hint.missing': { ru: 'обязательны, но не назначены: {что}.', section: S },
   'ai.cps.hint.extra': { ru: 'Больше не подходят: {что}.', section: S },
   'ai.cps.hint.extra_low': { ru: 'больше не подходят: {что}.', section: S },
@@ -214,6 +234,7 @@ export const AI_CPS_TEXTS = {
   'ai.tool.propose_contractor_tax': { ru: 'Режим и статусы', section: S },
   'ai.tool.propose_contractor_responsible': { ru: 'Ответственный за контрагента', section: S },
   'ai.tool.propose_contractor_reports': { ru: 'Виды отчётов контрагента', section: S },
+  'ai.tool.propose_service_fee': { ru: 'Стоимость обслуживания', section: S },
   'ai.tool.propose_contractor_service': { ru: 'Обслуживание контрагента', section: S },
   'ai.tool.check_my_contractors': { ru: 'Проверка базы', section: S },
   'ai.args.inn': { ru: 'ИНН {инн}', section: S },

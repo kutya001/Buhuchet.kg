@@ -1,14 +1,14 @@
 'use client';
 
-import { PERMISSION_IDS } from '@buhuchet/domain';
+import { aiRoleAccess, PERMISSION_IDS } from '@buhuchet/domain';
 import type { RoleListItem } from '@buhuchet/shared';
 import { buttonClass, Icon, Modal, Note } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '../l10n/provider';
+import { policyQuery } from '../org/org-data';
+import { useShell } from '../shell/context';
 import { PermissionGroups } from './permission-groups';
 import { permissionCatalogQuery, roleQuery } from './role-data';
-
-const NO_LOCK = () => () => null;
 
 /**
  * Карточка роли (прототип modules/staff.js, roleCard): права по группам модулей только для чтения —
@@ -16,13 +16,15 @@ const NO_LOCK = () => () => null;
  * сколько активных сотрудников с ролью и сколько у неё прав. У роли владельца — пояснение, что её
  * права не меняются, и нет «Изменить». Роль, которую не владелец видит только для чтения (своя, с
  * правами «выдаёт только владелец», шире своей), — «Только для чтения: …» и тоже без «Изменить» (ТЗ,
- * решение заказчика 27.10.2026; прототип roleCard).
+ * решение заказчика 27.10.2026; прототип roleCard). Ниже прав — «Доступы ИИ» роли (версия 222, П1): видит их
+ * тот, кто видит роль, меняет только владелец; у своей роли — «Настроить доступы ИИ».
  */
 export function RoleCard({
   role,
   open,
   onClose,
   onEdit,
+  onAi,
 }: {
   /** Строка списка: название и счётчики видны, пока роль загружается. */
   role: RoleListItem;
@@ -30,12 +32,16 @@ export function RoleCard({
   onClose: () => void;
   /** «Изменить» — открыть форму роли; нет — кнопки нет. */
   onEdit: ((role: RoleListItem) => void) | null;
+  /** «Настроить доступы ИИ» роли владельца. */
+  onAi: (role: RoleListItem) => void;
 }) {
   const t = useT();
   const full = useQuery(roleQuery(role.id));
   const catalog = useQuery(permissionCatalogQuery);
+  const policy = useQuery(policyQuery);
+  const { editor } = useShell();
   const shown = full.data ?? role;
-  const failed = full.isError || catalog.isError;
+  const failed = full.isError || catalog.isError || policy.isError;
 
   return (
     <Modal
@@ -57,6 +63,17 @@ export function RoleCard({
               {t('roles.action.edit')}
             </button>
           ) : null}
+          {role.isOwner && editor?.isOwner ? (
+            <button
+              type="button"
+              data-role-ai=""
+              className={buttonClass('default')}
+              onClick={() => onAi(shown)}
+            >
+              <Icon name="spark" size="sm" />
+              {t('ai.role.set')}
+            </button>
+          ) : null}
           <div className="flex-1" />
           <button type="button" className={buttonClass('cta')} onClick={onClose}>
             {t('btn.done')}
@@ -74,7 +91,13 @@ export function RoleCard({
           <PermissionGroups
             catalog={catalog.data}
             state={{ selected: new Set(full.data.permissions), scopes: full.data.scopes }}
-            lockWith={NO_LOCK}
+            ai={
+              policy.data && {
+                access: aiRoleAccess(policy.data, role.id),
+                ownerRole: role.isOwner,
+                enabled: policy.data.aiEnabled,
+              }
+            }
           />
         ) : null}
       </div>
