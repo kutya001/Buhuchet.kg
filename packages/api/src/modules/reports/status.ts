@@ -4,9 +4,11 @@ import {
   confirmReport,
   confirmReports,
   employeeShortName,
+  lockReport,
   markReportsNotRequired,
   orgMenuSettings,
   reportMessageFacts,
+  reportStatusValues,
   returnReportForFix,
   rollbackReport,
   setReportAmount,
@@ -49,6 +51,8 @@ import type { Context } from 'hono';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { orgContextOf, requirePermission } from '../../middleware/access';
+import { apiFail } from '../../errors';
+import { sessionCaller, takeLineByForm, type AiProposalKind } from '../ai/proposals';
 import { serverTexts } from '../l10n/texts';
 import { queueTelegramEvents, reportBell, type TelegramEvent } from '../telegram/events';
 import { flushEvents } from '../telegram/outbox';
@@ -177,7 +181,10 @@ export const submitReportRoute = createRoute({
   middleware: [requirePermission('changeStatus')] as const,
   request: { params: ReportIdParam, body: body(ReportSubmitRequest) },
   responses: {
-    ...oneResponses(STATUS_RIGHT, 'отчёт уже сдан, это прежняя версия или вид «Уплата»'),
+    ...oneResponses(
+      STATUS_RIGHT,
+      'отчёт уже сдан, это прежняя версия или вид «Уплата»; строка предложения ИИ уже закрыта',
+    ),
     200: {
       description:
         'Сделано: новая версия отчёта; `waitsPayment` — «Сдан» ждёт оплаты, сумма и файлы сохранены',
@@ -191,13 +198,41 @@ export const submitReportRoute = createRoute({
  * прикрепить файлы»): сумма и строки вводятся в том же окне, как в прототипе, по праву «Менять статус
  * сдачи»; файлы загружены в окне заранее (блок «Файлы» отчёта).
  */
-export function submitReportHandler(deps: ApiDeps): RouteHandler<typeof submitReportRoute, AppEnv> {
+export function submitReportHandler(
+  deps: ApiDeps,
+  kindOf: (code: string) => AiProposalKind | undefined,
+): RouteHandler<typeof submitReportRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
-    const { version, ...input } = c.req.valid('json');
-    const { report: r, waitsPayment } = await run(deps, c, (tx, ctx) =>
-      submitReport(tx, id, input, { ...ctx, version, texts: repeatTexts(ctx) }),
-    );
+    const { version, aiLine, ...input } = c.req.valid('json');
+    // Строка предложения ИИ сохраняется окном сдачи (П15): решает человек с экрана, а не сам ИИ.
+    const session = c.get('session');
+    if (aiLine && (!session || session.via)) {
+      apiFail(403, 'forbidden', 'Нет права на это действие');
+    }
+    const caller = aiLine ? await sessionCaller(deps, session!, c.get('access')) : null;
+    const { report: r, waitsPayment } = await run(deps, c, async (tx, ctx) => {
+      const save = () => submitReport(tx, id, input, { ...ctx, version, texts: repeatTexts(ctx) });
+      if (!aiLine || !caller) return save();
+      const taken = await takeLineByForm(deps, tx, caller, kindOf, { ...aiLine, act: 'rep_done' });
+      if (taken.line.entityId !== id) {
+        apiFail(409, 'ai_line_report', 'Это предложение про другой отчёт');
+      }
+      const was = await lockReport(tx, id, ctx.scope);
+      const saved = await save();
+      // «Сдан» ждёт оплаты: отметки ещё нет, и строка предложения ждёт вместе с отчётом.
+      if (!saved.waitsPayment) {
+        // Уточнённый вернул переплату: деньги отмена не вернёт, такую сдачу откатывают на экране.
+        const refunded = was.paid !== saved.report.paid;
+        await taken.done({
+          resultId: id,
+          ...(!refunded && {
+            undo: { from: reportStatusValues(was), to: reportStatusValues(saved.report) },
+          }),
+        });
+      }
+      return saved;
+    });
     return c.json({ id: r.id, version: r.version, waitsPayment }, 200);
   };
 }

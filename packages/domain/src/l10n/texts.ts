@@ -23,6 +23,7 @@ import { AI_HELP_TEXTS } from './ai-help-texts';
 import { AI_PROP_TEXTS } from './ai-prop-texts';
 import { AI_MINE_TEXTS } from './ai-mine-texts';
 import { AI_READ_TEXTS } from './ai-read-texts';
+import { AI_REPORTS_TEXTS } from './ai-reports-texts';
 import { AI_TEXTS } from './ai-texts';
 import { AUTH_TEXTS } from './auth-texts';
 import { CONTRACTOR_CARD_TEXTS } from './contractor-card-texts';
@@ -180,6 +181,7 @@ export const UI_TEXTS = {
   ...AI_PROP_TEXTS,
   ...AI_MINE_TEXTS,
   ...AI_READ_TEXTS,
+  ...AI_REPORTS_TEXTS,
   ...KB_TEXTS,
   ...KB_VIDEO_TEXTS,
   ...NEWS_TEXTS,

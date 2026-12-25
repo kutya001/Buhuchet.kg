@@ -64,7 +64,7 @@ function expressions({ t, admin }: AiLogScope) {
       ? sql<string>`case when ${l.orgId} is null then ${textLiteral(`${PLATFORM_ADMIN_NAME}, `)}::text || ${l.userName} else ${l.userName} end`
       : sql<string>`${l.userName}`,
     section: labels(SECTION, [
-      ...(['conn', 'dict', 'help'] as const).map((s) => [s, t(`ai.log.sec.${s}`)] as const),
+      ...(['conn', 'dict', 'help', 'day'] as const).map((s) => [s, t(`ai.log.sec.${s}`)] as const),
       ...AI_SECTIONS.map((s) => [s, t(`ai.sec.${s}`)] as const),
       ...AI_ADMIN_SECTIONS.map((s) => [s, t(`ai.adm.${s}`)] as const),
     ]),

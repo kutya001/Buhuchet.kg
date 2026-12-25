@@ -982,7 +982,7 @@ async function lockCurrentMany(
  * Разнесено поступлений на отчёты (прототип `r.recv`; в списке — `receivedFor`): одним запросом на все
  * выбранные, отменённые поступления не считаются.
  */
-async function receivedForMany(tx: Tx, ids: readonly string[]): Promise<Map<string, number>> {
+export async function receivedForMany(tx: Tx, ids: readonly string[]): Promise<Map<string, number>> {
   if (!ids.length) return new Map();
   const rows = await tx
     .select({

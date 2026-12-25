@@ -40,7 +40,7 @@ const SUM_MAX = 100_000_000_000;
 const money = (v: Tyiyn | null, t: Tr) =>
   v === null ? t('ai.prop.sum.none') : formatSomWithUnit(v);
 
-const periodOf = (r: AiSumReport['record'], t: Tr) =>
+export const periodOf = (r: AiSumReport['record'], t: Tr) =>
   periodFull({ period: r.period, start: r.periodStart, days: r.termDays }, t as Translate);
 const reportName = (r: AiSumReport, t: Tr) =>
   `${r.typeShort || r.typeName}, ${periodOf(r.record, t)}`;
@@ -215,7 +215,7 @@ export const proposeSumsTool = defineAiTool({
 });
 
 /** Месяц входит в период отчёта: у квартала — любой из трёх, у года — любой из двенадцати. */
-function inPeriod(r: AiSumReport['record'], month: string): boolean {
+export function inPeriod(r: AiSumReport['record'], month: string): boolean {
   const months = { M: 1, Q: 3, H: 6, Y: 12 }[r.period as string] ?? 1;
   const at = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
   const from = at(monthOf(r.periodStart));

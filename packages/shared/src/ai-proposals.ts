@@ -1,6 +1,6 @@
 import { AI_LINE_STATES } from '@buhuchet/domain';
 import { z } from 'zod';
-import { Uuid } from './common';
+import { Tyiyn, Uuid } from './common';
 
 /*
  * Предложения изменений от ИИ и «Сообщение клиенту» в два шага (доработки 25.12.2026, П6, П11; прототип
@@ -15,6 +15,21 @@ export const AI_MESSAGES_PER_HOUR = 5;
 export const AI_MESSAGE_CLIENTS_MAX = 50;
 
 export const AiProposalParam = z.object({ id: Uuid });
+
+/**
+ * Строка предложения, которую человек сохраняет обычной формой (П15): поле `aiLine` в теле метода экрана — запись
+ * получит «через ИИ», а строка закроется как принятая.
+ */
+export const AiLineRef = z.strictObject({ proposalId: Uuid, lineId: Uuid });
+export type AiLineRef = z.infer<typeof AiLineRef>;
+
+/** «Сдан» через «Открыть отчёт» (`need.form` вида `rep_done`): какой отчёт, дата и сумма, которую назвал ИИ. */
+export const AiReportSubmitForm = z.object({
+  reportId: Uuid,
+  date: z.iso.date(),
+  amount: Tyiyn.nullable(),
+});
+export type AiReportSubmitForm = z.infer<typeof AiReportSubmitForm>;
 
 /** Что увидит клиент и кому уйдёт сообщение. */
 export const AiProposalMessage = z.object({
@@ -39,7 +54,14 @@ export const AiProposalLine = z.object({
   /** Почему строку нельзя записать или отправить сейчас; у решённой — почему не записана. */
   why: z.string().nullable(),
   /** Сохраняют обычной формой: кнопка («Дополнить», «Открыть отчёт») и чего не хватает. */
-  need: z.object({ button: z.string(), text: z.string() }).nullable(),
+  need: z
+    .object({
+      button: z.string(),
+      text: z.string(),
+      /** Что подставить в форму: у каждого вида своё, разбирает форма строки. */
+      form: z.record(z.string(), z.unknown()).optional(),
+    })
+    .nullable(),
   /** Что открыть у записанной строки: вид записи и номер. */
   open: z.object({ k: z.string(), id: z.string() }).nullable(),
   message: AiProposalMessage.nullable(),
