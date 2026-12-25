@@ -92,9 +92,8 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
       expect(keys, key).not.toContain(key);
     }
     // Демо-видео прототипа у шагов уроков не приходят: ручной выбор важнее видео, у которого шаг
-    // отмечен в разделе (24.12.2026, docs/deviations.md п. О-235).
+    // отмечен в разделе (24.12.2026, docs/deviations.md п. О-235). С прототипа v221 их нет и в нём.
     const steps = refDB.kbSteps as { id: string; video?: string }[];
-    expect(steps.some((s) => s.video)).toBe(true);
     const [kbSteps] = await t.admin.db
       .select()
       .from(platformReference)

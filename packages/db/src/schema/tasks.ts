@@ -276,6 +276,8 @@ export const taskComments = pgTable(
       .default(sql`app.current_user_id()`)
       .references(() => users.id),
     text: text('text').notNull(),
+    /** «через Telegram», «через ИИ» (25.12.2026, П6): из отметки транзакции `app.via`, как в истории. */
+    via: text('via').default(sql`nullif(current_setting('app.via', true), '')`),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -286,6 +288,7 @@ export const taskComments = pgTable(
     }).onDelete('cascade'),
     index('task_comments_task_idx').on(t.orgId, t.taskId, t.createdAt),
     check('task_comments_text_check', sql`char_length(btrim(${t.text})) > 0`),
+    check('task_comments_via_check', sql`${t.via} is null or ${t.via} in ('telegram', 'ai')`),
     orgIsolation('task_comments_isolation', t.orgId),
     // Комментарий пишется только от своего имени и с настоящим временем.
     pgPolicy('task_comments_insert_own', {

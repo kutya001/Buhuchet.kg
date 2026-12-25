@@ -5,14 +5,14 @@
 -- «через ИИ» (`via = 'ai'`) в истории и новые виды сообщений Telegram.
 -- Прежние данные не меняются: у новых столбцов значения по умолчанию (без перезаписи таблиц), проверки
 -- только расширены — старые строки их проходят. В `ai_platform` добавляется одна строка.
--- Блокировки: audit_log, status_history, telegram_outbox, contractor_telegram_messages, platform_lead_events,
+-- Блокировки: audit_log, status_history, telegram_outbox, contractor_telegram_messages, platform_lead_events, task_comments,
 -- employees, org_settings — ACCESS EXCLUSIVE на время пачки (проверки читают таблицу целиком: десятки тысяч
 -- строк, доли секунды); users и organizations — SHARE ROW EXCLUSIVE (внешние ключи и триггер); ожидание
 -- блокировки ограничено 10 с, как в 0206.
 -- Откат сайта: прежняя версия с этой базой работает; запросов ИИ она не принимает. Откат базы — новой
 -- миграцией: DROP TRIGGER users_ai_close, employees_ai_close; DROP FUNCTION app.ai_*; DROP INDEX, проверка и
 -- столбец contractor_telegram_messages.ai_line_id (сообщения вида 'text' сначала удалить); DROP TABLE ai_*; DROP
--- COLUMN ai_*; прежние проверки via и kind — после `UPDATE … SET via = NULL WHERE via = 'ai'` владельцем базы.
+-- COLUMN ai_*, task_comments.via; прежние проверки via и kind — после `UPDATE … SET via = NULL WHERE via = 'ai'` владельцем базы.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 CREATE TABLE "ai_clients" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -119,6 +119,7 @@ CREATE TABLE "ai_proposals" (
 	"connection_id" uuid,
 	"kind" text NOT NULL,
 	"title" text NOT NULL,
+	"note" text DEFAULT '' NOT NULL,
 	"state" text DEFAULT 'wait' NOT NULL,
 	"direct" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -126,7 +127,7 @@ CREATE TABLE "ai_proposals" (
 	"decided_at" timestamp with time zone,
 	"version" integer DEFAULT 1 NOT NULL,
 	CONSTRAINT "ai_proposals_id_user_unique" UNIQUE("id","user_id"),
-	CONSTRAINT "ai_proposals_check" CHECK ("ai_proposals"."kind" ~ '^[a-z_]{2,20}$' and "ai_proposals"."state" in ('wait', 'text', 'done', 'rejected') and char_length("ai_proposals"."title") between 1 and 200)
+	CONSTRAINT "ai_proposals_check" CHECK ("ai_proposals"."kind" ~ '^[a-z_]{2,20}$' and "ai_proposals"."state" in ('wait', 'text', 'done', 'rejected') and char_length("ai_proposals"."title") between 1 and 200 and char_length("ai_proposals"."note") <= 1000)
 );
 --> statement-breakpoint
 ALTER TABLE "ai_proposals" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -149,6 +150,7 @@ ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_kind_check";--> s
 ALTER TABLE "status_history" DROP CONSTRAINT "status_history_via_check";--> statement-breakpoint
 ALTER TABLE "employees" ADD COLUMN "ai_fast" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "contractor_telegram_messages" ADD COLUMN "ai_line_id" uuid;--> statement-breakpoint
+ALTER TABLE "task_comments" ADD COLUMN "via" text DEFAULT nullif(current_setting('app.via', true), '');--> statement-breakpoint
 ALTER TABLE "org_settings" ADD COLUMN "ai_enabled" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "org_settings" ADD COLUMN "ai_access" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
 ALTER TABLE "org_settings" ADD COLUMN "ai_fast" boolean DEFAULT false NOT NULL;--> statement-breakpoint
@@ -190,6 +192,7 @@ CREATE UNIQUE INDEX "contractor_telegram_messages_ai_key" ON "contractor_telegra
 ALTER TABLE "platform_lead_events" ADD CONSTRAINT "platform_lead_events_via_check" CHECK ("platform_lead_events"."via" is null or "platform_lead_events"."via" in ('telegram', 'ai'));--> statement-breakpoint
 ALTER TABLE "contractor_telegram_messages" ADD CONSTRAINT "contractor_telegram_messages_text_check" CHECK (("contractor_telegram_messages"."kind" = 'text') = ("contractor_telegram_messages"."ai_line_id" is not null));--> statement-breakpoint
 ALTER TABLE "contractor_telegram_messages" ADD CONSTRAINT "contractor_telegram_messages_kind_check" CHECK ("contractor_telegram_messages"."kind" in ('pay', 'ask', 'debt', 'fee', 'receipt', 'file', 'text'));--> statement-breakpoint
+ALTER TABLE "task_comments" ADD CONSTRAINT "task_comments_via_check" CHECK ("task_comments"."via" is null or "task_comments"."via" in ('telegram', 'ai'));--> statement-breakpoint
 ALTER TABLE "audit_log" ADD CONSTRAINT "audit_log_via_check" CHECK ("audit_log"."via" is null or "audit_log"."via" in ('telegram', 'ai'));--> statement-breakpoint
 ALTER TABLE "telegram_outbox" ADD CONSTRAINT "telegram_outbox_kind_check" CHECK ("telegram_outbox"."kind" in ('reminders', 'task_new', 'task_on_confirm', 'task_confirmed', 'task_rework', 'task_cancelled', 'report_fix', 'code', 'linked', 'relinked', 'unlinked', 'pass_changed', 'pass_reset', 'broadcast', 'lead', 'login_locked', 'alert', 'relink_code', 'page_closed', 'bot_test', 'cp_tg_request', 'task_started', 'task_done', 'bot_ask', 'nudge', 'not_me', 'bot_cmd', 'group', 'cp_file', 'setup_link', 'sub', 'sub_check', 'storage_check', 'dm_token', 'dm_link', 'task_series_end', 'task_series_stop', 'request', 'request_new', 'request_reply', 'site', 'site_complaint', 'site_appeal', 'site_appeal_rep', 'cp_msg', 'ai_admin'));--> statement-breakpoint
 ALTER TABLE "status_history" ADD CONSTRAINT "status_history_via_check" CHECK ("status_history"."via" is null or "status_history"."via" in ('telegram', 'ai'));--> statement-breakpoint
@@ -599,4 +602,31 @@ GRANT EXECUTE ON FUNCTION app.ai_client_save(text, text, text, text[]), app.ai_c
   app.ai_token_refresh(text, text, text, text, text, integer, integer, integer),
   app.ai_access(text, text, date, integer, integer), app.ai_connection_close(uuid),
   app.ai_cleanup(integer, integer, integer) TO buhuchet_app;--> statement-breakpoint
+-- «Подключён ИИ администратора» (П12): тот же способ, что у проверки подписок и хранилища, — новый вид.
+CREATE OR REPLACE FUNCTION app.platform_notice(p_kind text, p_text text, p_key text, p_now timestamptz)
+  RETURNS integer
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  DECLARE
+    v_count integer;
+  BEGIN
+    IF p_kind IS NULL OR p_kind NOT IN ('sub_check', 'storage_check', 'ai_admin') THEN
+      RAISE EXCEPTION 'platform_notice: неизвестный вид сообщения';
+    END IF;
+    IF nullif(btrim(coalesce(p_text, '')), '') IS NULL OR nullif(coalesce(p_key, ''), '') IS NULL THEN
+      RAISE EXCEPTION 'platform_notice: пустой текст или ключ';
+    END IF;
+    INSERT INTO public.telegram_outbox
+      (org_id, user_id, chat_id, kind, text, status, tries, next_at, dedupe_key)
+    SELECT NULL, u.id, l.chat_id, p_kind, left(p_text, 4000), 'pending', 0, p_now,
+      p_kind || ':' || left(p_key, 200) || ':' || u.id::text
+    FROM public.telegram_links l
+    JOIN public.users u ON u.id = l.user_id AND u.is_platform_admin AND NOT u.blocked
+    ON CONFLICT ON CONSTRAINT telegram_outbox_dedupe_key DO NOTHING;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    RETURN v_count;
+  END
+  $$;
+--> statement-breakpoint
 SET LOCAL lock_timeout TO DEFAULT;

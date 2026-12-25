@@ -262,6 +262,8 @@ export const aiProposals = pgTable(
     /** Вид: `sums`, `kpi`, `tasks`, `comments`, `message` и виды администратора — проверяет код. */
     kind: text('kind').notNull(),
     title: text('title').notNull(),
+    /** «Не вошли в предложение: …» — что сервер отсеял при создании (прототип `p.note`). */
+    note: text('note').notNull().default(''),
     state: text('state', { enum: AI_PROPOSAL_STATES }).notNull().default('wait'),
     direct: boolean('direct').notNull().default(false),
     createdAt: at('created_at').notNull().defaultNow(),
@@ -273,7 +275,7 @@ export const aiProposals = pgTable(
     unique('ai_proposals_id_user_unique').on(t.id, t.userId),
     check(
       'ai_proposals_check',
-      sql`${t.kind} ~ '^[a-z_]{2,20}$' and ${t.state} in (${oneOf(AI_PROPOSAL_STATES)}) and char_length(${t.title}) between 1 and 200`,
+      sql`${t.kind} ~ '^[a-z_]{2,20}$' and ${t.state} in (${oneOf(AI_PROPOSAL_STATES)}) and char_length(${t.title}) between 1 and 200 and char_length(${t.note}) <= 1000`,
     ),
     index('ai_proposals_user_idx').on(t.userId, t.createdAt),
     index('ai_proposals_org_idx').on(t.orgId),
