@@ -725,6 +725,18 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'runs', icon: 'history', label: 'tab.runs.runs' },
     ],
   },
+  // «ИИ» (доработки 25.12.2026, П12; прототип v221): только просмотр и настройки, добавлять нечего.
+  ai: {
+    icon: 'spark',
+    title: 'nav.ai',
+    short: 'nav.short.ai',
+    desc: 'nav.desc.ai',
+    tabs: [
+      { id: 'conn', icon: 'link', label: 'tab.ai.conn' },
+      { id: 'log', icon: 'history', label: 'tab.ai.log' },
+      { id: 'acc', icon: 'shield', label: 'tab.ai.acc' },
+    ],
+  },
   tg: {
     icon: 'tg',
     title: 'nav.telegram',

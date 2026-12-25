@@ -1,5 +1,6 @@
 'use client';
 
+import { REQUEST_LIMITS } from '@buhuchet/domain';
 import { bellCountText, GridErrorReportContext, Icon, iconButtonClass } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
@@ -14,6 +15,7 @@ import { rememberSelection, RequestMenu, selectedText, useRequestWhere } from '.
 import { myRequestCountsQuery } from './requests-data';
 import {
   closeRequestWindow,
+  openMyRequests,
   openRequestCard,
   openRequestForm,
   useRequestsState,
@@ -27,7 +29,8 @@ import {
 export function RequestsHost() {
   const s = useRequestsState();
   const { access } = useShell();
-  const rq = useSearchParams().get('rq');
+  const link = useSearchParams();
+  const rq = link.get('rq');
   const openLinked = useEffectEvent((value: string) => {
     dropAddressParam('rq');
     const id = linkedRecordId(value);
@@ -36,6 +39,20 @@ export function RequestsHost() {
   useEffect(() => {
     if (rq) openLinked(rq);
   }, [rq]);
+  // Ссылки из ответов ИИ (доработки 25.12.2026, П10): `?ask=<вопрос>` — форма «Задать вопрос» с уже
+  // вписанным вопросом, отправляет его сам сотрудник; `?requests=1` — «Мои запросы». У Админки их нет.
+  const question = link.get('ask');
+  const mine = link.get('requests');
+  const openAsked = useEffectEvent((text: string | null) => {
+    dropAddressParam(text === null ? 'requests' : 'ask');
+    if (access.admin) return;
+    if (text === null) openMyRequests();
+    else openRequestForm('q', { question: text.slice(0, REQUEST_LIMITS.text) });
+  });
+  useEffect(() => {
+    if (question) openAsked(question);
+    else if (mine) openAsked(null);
+  }, [question, mine]);
   const pickWhere = s.pick?.data.where ?? null;
   return (
     <>

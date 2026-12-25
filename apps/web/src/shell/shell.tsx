@@ -35,6 +35,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { ProfileLink } from './profile-link';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api-client';
 import { ContractorCardHost } from '../contractors/contractor-actions';
@@ -918,6 +919,7 @@ function ShellPage({
             <p className="m-0 leading-[1.6]">{desc}</p>
             <p className="m-0 text-muted">{t('kb.no_article')}</p>
           </Modal>
+          <ProfileLink onOpen={() => setProfileOpen(true)} />
           <ProfileWindow open={profileOpen} onClose={() => setProfileOpen(false)} me={me} />
           {me.organization && (
             <OrgProfileWindow

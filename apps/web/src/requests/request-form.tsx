@@ -237,6 +237,9 @@ export function RequestFormDialog({
   const [values, setValues] = useState<Values>(() => ({
     ...(kind === 'typo' && pre.typo ? { was: pre.typo } : {}),
     ...(kind === 'bug' && pre.what ? { what: pre.what } : {}),
+    ...(kind === 'q' && pre.question
+      ? { topic: pre.question.slice(0, REQUEST_TOPIC_MAX), text: pre.question }
+      : {}),
     ...(kind === 'dict' && (pre.formId ?? 'other') === 'other' && pre.dict
       ? { dict: pre.dict }
       : {}),
