@@ -21,7 +21,7 @@ import { aiText, contractorsOf, innArg, sameName } from './propose-common';
 import { inPeriod, periodOf } from './propose-sums';
 
 /*
- * Общее у действий ИИ с отчётами (доработки 25.12.2026, П14; прототип v222 `AI_ROW.rep_*`): как найти отчёт по
+ * Общее у действий ИИ с отчётами (доработки 25.12.2026, П14; прототип v221 `AI_ROW.rep_*`): как найти отчёт по
  * словам сотрудника и как назвать его в таблице.
  */
 

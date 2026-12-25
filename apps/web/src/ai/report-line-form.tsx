@@ -12,7 +12,7 @@ import type { AiLineFormProps } from './line-forms';
 import { aiProposalQuery } from './proposal-data';
 
 /**
- * «Открыть отчёт» у строки «Сдан», которой не хватает файла или суммы (доработки 25.12.2026, П15; прототип v222
+ * «Открыть отчёт» у строки «Сдан», которой не хватает файла или суммы (доработки 25.12.2026, П15; прототип v221
  * `AI_ROW.rep_done.form`): обычное окно сдачи, дата и сумма уже стоят. Закрыли без сохранения — строка ждёт.
  */
 export function ReportLineForm({ p, line, open, onClose }: AiLineFormProps) {

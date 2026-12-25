@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
 /*
- * Отчёты через ИИ и «Мой план на день» (доработки 25.12.2026, П14–П16; прототип v222 `AI_ROW.rep_*`,
+ * Отчёты через ИИ и «Мой план на день» (доработки 25.12.2026, П14–П16; прототип v221 `AI_ROW.rep_*`,
  * `my_day_plan`). Сегодня в тестах — воскресенье 18.10.2026 (`createTestDeps`).
  */
 

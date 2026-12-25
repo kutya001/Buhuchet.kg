@@ -12,7 +12,12 @@ import {
   type ReportFieldValues,
   type Tx,
 } from '@buhuchet/db';
-import { formatDateRu, OPEN_REPORT_STATUSES, REPORT_MESSAGES, REPORT_STATUSES } from '@buhuchet/domain';
+import {
+  formatDateRu,
+  OPEN_REPORT_STATUSES,
+  REPORT_MESSAGES,
+  REPORT_STATUSES,
+} from '@buhuchet/domain';
 import { REPORT_NOTE_MAX } from '@buhuchet/shared';
 import { z } from 'zod';
 import { apiFail } from '../../../errors';
@@ -38,7 +43,7 @@ import {
 } from './report-common';
 
 /*
- * Срок отчёта и ответственный (доработки 25.12.2026, П14; прототип v222 `AI_ROW.rep_due`, `rep_resp`). Пишут
+ * Срок отчёта и ответственный (доработки 25.12.2026, П14; прототип v221 `AI_ROW.rep_due`, `rep_resp`). Пишут
  * `changeReportDue` и `changeReportResponsible` — тот же код, что карточка отчёта.
  */
 
