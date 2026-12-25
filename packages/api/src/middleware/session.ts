@@ -98,9 +98,12 @@ export function sessionGuard(deps: ApiDeps) {
     c.set('session', null);
     c.set('access', null);
     if (isPublicPath(c.req.path)) return next();
-    // Инструмент ИИ в этом же процессе: токен, права, подписку и выключатели проверил `modules/ai/guard.ts`.
+    // Инструмент ИИ в этом же процессе: токен, права, подписку и выключатели проверил `modules/ai/run-tool.ts`.
+    // Методы экрана он только читает: записывает человек кнопкой «Принять» или предложение в режиме «Делать
+    // сразу» — своим кодом, а не чужим методом (docs/decisions.md п. О-110).
     const ai = c.env?.ai;
     if (ai) {
+      if (c.req.method !== 'GET') return c.json(apiError('ai_read_only', 'ИИ только читает'), 403);
       c.set('session', ai.session);
       c.set('access', ai.access);
       return next();

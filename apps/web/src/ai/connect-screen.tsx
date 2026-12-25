@@ -9,7 +9,13 @@ import { useErrorText, useT } from '../l10n/provider';
 import { AiCan } from './ai-can';
 
 /** Почему окна нет: просьба не от Claude, слишком часто — или причина словами из API. */
-export type ConnectProblem = 'client' | 'busy';
+export type ConnectProblem = 'client' | 'busy' | 'sub';
+
+const PROBLEM_TEXT = {
+  client: 'ai.consent.bad_client',
+  busy: 'ai.consent.busy',
+  sub: 'ai.stop.sub',
+} as const;
 
 /**
  * «Разрешить Claude доступ?» (доработки 25.12.2026, П4; прототип v221 `aiConsentDlg`): сюда Claude приводит
@@ -44,7 +50,7 @@ function Problem({ problem }: { problem: ConnectProblem | null }) {
     <>
       <h1 className={TITLE}>{t('ai.consent.bad_title')}</h1>
       <Note tone="bad" alert>
-        {t(problem === 'busy' ? 'ai.consent.busy' : 'ai.consent.bad_client')}
+        {t(PROBLEM_TEXT[problem ?? 'client'])}
       </Note>
       <a href="/app" className={buttonClass('default')}>
         {t('ai.consent.home')}
@@ -113,7 +119,10 @@ function Consent({ req, consent }: { req: string; consent: AiConsent }) {
               items: [t('ai.consent.no_write'), t('ai.consent.no_secret')],
             }}
           />
-          {consent.local ? <Note tone="warn">{t('ai.consent.local')}</Note> : null}
+          <Note tone="warn">
+            {consent.local ? `${t('ai.consent.local')} ` : null}
+            {t('ai.consent.self')}
+          </Note>
           <Note tone="warn">{t('ai.consent.warn')}</Note>
           <Hint>{t('ai.consent.off_hint', { n: AI_IDLE_DAYS })}</Hint>
         </>

@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { clientIpSubject } from '../../client-ip';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
+import { alertTexts, sendPlatformAlert } from '../../jobs/alerts';
 
 /*
  * Вход Claude по OAuth 2.1 (доработки 25.12.2026, П4, «Защита» и «Для разработки»): описание сервера
@@ -41,6 +42,10 @@ export const resourceMetadataUrl = (deps: ApiDeps) =>
 
 /** Регистраций и обменов: с адреса и всего (адреса у серверов Claude общие). */
 const PER_IP: RateLimit = { kind: 'ai_oauth_ip', max: 60, windowSeconds: 60 };
+const REGISTER_IP: RateLimit = { kind: 'ai_oauth_reg_ip', max: 60, windowSeconds: 3600 };
+/** Обмен идёт с серверов Claude, адрес у всех людей общий: с адреса — много, одним ключом — чуть-чуть. */
+const TOKEN_IP: RateLimit = { kind: 'ai_oauth_token_ip', max: 1200, windowSeconds: 60 };
+const TOKEN_KEY: RateLimit = { kind: 'ai_oauth_token', max: 10, windowSeconds: 60 };
 const REGISTER_ALL: RateLimit = { kind: 'ai_oauth_reg', max: 300, windowSeconds: 3600 };
 
 async function limited(c: Context<AppEnv>, deps: ApiDeps, scope: string): Promise<boolean> {
@@ -95,11 +100,27 @@ const cleanName = (name: string | undefined) =>
     .trim()
     .slice(0, 80) || 'Claude';
 
+/** Общий предел регистраций занят — новые люди подключиться не могут: оповещение администратору. Не бросает. */
+async function registerLimitAlert(deps: ApiDeps): Promise<void> {
+  try {
+    const t = await alertTexts(deps);
+    await sendPlatformAlert(deps, {
+      key: 'ai-register',
+      everySeconds: 6 * 3600,
+      text: t('alert.ai_register', { max: REGISTER_ALL.max }),
+    });
+  } catch (err) {
+    deps.logger.error({ err }, 'ИИ: оповещение о пределе регистраций не отправлено');
+  }
+}
+
 export const registerClient = (deps: ApiDeps) => async (c: Context<AppEnv>) => {
-  if (
-    (await limited(c, deps, 'ai-register')) ||
-    !(await takeRateLimit(deps.db, REGISTER_ALL, 'all')).ok
-  ) {
+  const own =
+    !(await limited(c, deps, 'ai-register')) &&
+    (await takeRateLimit(deps.db, REGISTER_IP, clientIpSubject(c, deps, 'ai-register'))).ok;
+  const room = own && (await takeRateLimit(deps.db, REGISTER_ALL, 'all')).ok;
+  if (own && !room) await registerLimitAlert(deps);
+  if (!room) {
     return fail(c, 'temporarily_unavailable', 'Too many registrations, try again later', 429);
   }
   const body = Registration.safeParse(await c.req.json().catch(() => null));
@@ -126,21 +147,27 @@ export const registerClient = (deps: ApiDeps) => async (c: Context<AppEnv>) => {
   );
 };
 
-/** Приложение по его номеру; Claude с адресом описания заводится сам — куда вернуть код, решают правила. */
+/**
+ * Приложение по его номеру; у Claude с адресом описания куда вернуть код решают правила. В базу такое
+ * приложение попадает только с `save` — когда человек нажал «Разрешить», а не от любой просьбы без входа.
+ */
 export async function findAiClient(
   deps: ApiDeps,
   id: string,
   redirectUri: string,
+  save = false,
 ): Promise<{ name: string } | null> {
   if (id.length < 8 || id.length > 300) return null;
   if (isClaudeClientId(id)) {
     if (!isClaudeRedirect(redirectUri) && !isLoopbackRedirect(redirectUri)) return null;
-    await saveAiClient(deps.db, {
-      id,
-      kind: 'cimd',
-      name: 'Claude',
-      redirectUris: [new URL(redirectUri).origin],
-    });
+    if (save) {
+      await saveAiClient(deps.db, {
+        id,
+        kind: 'cimd',
+        name: 'Claude',
+        redirectUris: [new URL(redirectUri).origin],
+      });
+    }
     return { name: 'Claude' };
   }
   const client = await getAiClient(deps.db, id);
@@ -213,14 +240,17 @@ const TokenForm = z.object({
 export const token = (deps: ApiDeps) => async (c: Context<AppEnv>) => {
   c.header('cache-control', 'no-store');
   c.header('pragma', 'no-cache');
-  if (await limited(c, deps, 'ai-token')) {
-    return fail(c, 'temporarily_unavailable', 'Too many requests', 429);
+  const slow = () => fail(c, 'temporarily_unavailable', 'Too many requests', 429);
+  if (!(await takeRateLimit(deps.db, TOKEN_IP, clientIpSubject(c, deps, 'ai-token'))).ok) {
+    return slow();
   }
   const form = TokenForm.safeParse(
     Object.fromEntries(new URLSearchParams(await c.req.text().catch(() => ''))),
   );
   if (!form.success) return fail(c, 'invalid_request', 'Bad request');
   const f = form.data;
+  const key = f.code ?? f.refresh_token;
+  if (key && !(await takeRateLimit(deps.db, TOKEN_KEY, hashSessionToken(key))).ok) return slow();
   if (!isOurResource(deps, f.resource)) return fail(c, 'invalid_grant', 'Wrong resource');
   const access = newSessionToken();
   const refresh = newSessionToken();

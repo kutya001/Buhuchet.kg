@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { schema } from '@buhuchet/db';
+import { cleanupAi, schema, withOrgContext, type Tx } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { AiConnections, AiConsent, AiConsentAnswer, OrgPolicy } from '@buhuchet/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
@@ -532,13 +532,282 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     expect(over.text).toContain('Больше 30 запросов в минуту');
   }, 60_000);
 
-  it('неверные условия — понятная ошибка, а не сбой', async () => {
+  it('неверные условия — понятная ошибка и строка журнала; пачка запросов не принимается', async () => {
     const { access_token } = await connect(acc);
-    const res = await mcp(access_token, 'tools/call', {
-      name: 'my_deadlines',
-      arguments: { until: 'завтра' },
+    const { text, failed } = await call(access_token, 'my_deadlines', { until: 'завтра' });
+    expect(failed).toBe(true);
+    expect(text).toContain('Запрос не подошёл: проверьте условия и повторите');
+    expect(await lastLog()).toMatchObject({
+      result: 'error',
+      tool: 'my_deadlines',
+      args: 'Неверные условия: until',
     });
-    const body = (await rpc(res)) as { result?: { isError?: boolean }; error?: unknown };
-    expect(body.result?.isError === true || body.error !== undefined).toBe(true);
+    const batch = await f.app.request('/api/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${access_token}` },
+      body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]),
+    });
+    expect(batch.status).toBe(400);
+  });
+
+  it('читает методы экрана, а записать ими не может ничего', async () => {
+    const ai = {
+      session: {
+        sessionId: '',
+        userId: f.a.ownerUserId,
+        orgId: f.a.orgId,
+        login: 'owner-a',
+        isPlatformAdmin: false,
+        mustChangePassword: false,
+        userBlocked: false,
+        employeeId: null,
+        employeeActive: true,
+        orgStatus: 'active' as const,
+        orgName: '',
+        touched: false,
+        tokenHash: '',
+        via: 'ai' as const,
+      },
+      access: null,
+    };
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      const res = await f.app.fetch(
+        new Request(`${SITE}/api/contractors/${cpA}`, { method, headers: { origin: SITE } }),
+        { ai },
+      );
+      expect(res.status, method).toBe(403);
+      expect(await res.json()).toMatchObject({ error: { code: 'ai_read_only' } });
+    }
+  });
+
+  it('пределы без входа и у человека: обмен одним кодом, «Отказать»', async () => {
+    const { verifier } = pkce();
+    const code = randomBytes(32).toString('base64url');
+    const codes: number[] = [];
+    for (let i = 0; i < 11; i += 1) codes.push((await exchange(code, verifier)).status);
+    expect(codes.slice(0, 10).every((x) => x === 400)).toBe(true);
+    expect(codes[10]).toBe(429);
+    const req = await requestParam(pkce().challenge);
+    const deny = () => apiRequest(f.app, 'POST', '/api/ai/consent', acc, { req, allow: false });
+    for (let i = 0; i < 10; i += 1) expect((await deny()).status).toBe(200);
+    expect((await deny()).status).toBe(429);
+  });
+
+  it('Claude с адресом описания заводится, только когда человек нажал «Разрешить»', async () => {
+    const id = 'https://claude.ai/oauth/test-client-metadata';
+    const rows = () =>
+      f.t.admin.db.select().from(schema.aiClients).where(eq(schema.aiClients.id, id));
+    const req = await requestParam(pkce().challenge, { client_id: id });
+    await apiRequest(f.app, 'POST', '/api/ai/consent', acc, { req, allow: false });
+    expect(await rows()).toHaveLength(0);
+    await apiRequest(f.app, 'POST', '/api/ai/consent', acc, { req, allow: true });
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it('обмен и продление — только своему приложению, адресу возврата и адресу сервера', async () => {
+    const foreign: Record<string, string>[] = [
+      { client_id: 'другое-приложение' },
+      { redirect_uri: 'https://claude.com/api/mcp/auth_callback' },
+      { resource: 'https://buhuchet.kg/api/mcp' },
+    ];
+    for (const more of foreign) {
+      const { verifier, challenge } = pkce();
+      const res = await exchange(await codeFor(acc, challenge), verifier, more);
+      expect(res.status, JSON.stringify(more)).toBe(400);
+    }
+    const { access_token, refresh_token } = await connect(acc);
+    for (const more of foreign.filter((x) => !x.redirect_uri)) {
+      const res = await form('/api/oauth/token', {
+        grant_type: 'refresh_token',
+        client_id: clientId,
+        refresh_token,
+        ...more,
+      });
+      expect(res.status, JSON.stringify(more)).toBe(400);
+    }
+    expect((await call(access_token)).failed).toBe(false);
+    // Токен, выданный для другого сайта (стенд ↔ рабочий), здесь не действует.
+    await f.t.admin.db.update(schema.aiTokens).set({ resource: 'https://buhuchet.kg/api/mcp' });
+    expect((await mcp(access_token, 'tools/list')).status).toBe(401);
+  });
+
+  it('один код двумя запросами сразу: действует не больше одного подключения', async () => {
+    const { verifier, challenge } = pkce();
+    const code = await codeFor(acc, challenge);
+    const both = await Promise.all([exchange(code, verifier), exchange(code, verifier)]);
+    expect(both.filter((r) => r.status === 200)).toHaveLength(1);
+    // Второй предъявил использованный код — подключение закрыто.
+    const live = await f.t.admin.db
+      .select()
+      .from(schema.aiConnections)
+      .where(isNull(schema.aiConnections.closedAt));
+    expect(live).toHaveLength(0);
+  });
+
+  it('подписка закончилась — «Доступ остановлен»', async () => {
+    const { access_token } = await connect(acc);
+    const before = await f.t.admin.db
+      .select()
+      .from(schema.orgSubscriptions)
+      .where(eq(schema.orgSubscriptions.orgId, f.a.orgId));
+    await f.t.admin.db
+      .delete(schema.orgSubscriptions)
+      .where(eq(schema.orgSubscriptions.orgId, f.a.orgId));
+    try {
+      const { text, failed } = await call(access_token);
+      expect(failed).toBe(true);
+      expect(text).toContain('Доступ остановлен: закончилась подписка');
+      expect(await lastLog()).toMatchObject({ result: 'refused' });
+    } finally {
+      await f.t.admin.db.insert(schema.orgSubscriptions).values(before);
+    }
+  });
+
+  const dayAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+
+  it('90 дней без запросов — подключение закрыто следующим же запросом и очисткой', async () => {
+    const one = await connect(acc);
+    await f.t.admin.db.update(schema.aiConnections).set({ lastAt: dayAgo(91) });
+    expect((await mcp(one.access_token, 'tools/list')).status).toBe(401);
+    expect(await lastLog()).toMatchObject({ args: 'Долго не было запросов' });
+    await connect(acc);
+    const two = await connect(owner);
+    await f.t.admin.db
+      .update(schema.aiConnections)
+      .set({ lastAt: dayAgo(91) })
+      .where(eq(schema.aiConnections.userId, f.people['acc-a']!.userId));
+    await cleanupAi(f.t.app.db);
+    const live = await f.t.admin.db
+      .select()
+      .from(schema.aiConnections)
+      .where(isNull(schema.aiConnections.closedAt));
+    expect(live.map((c) => c.userId)).toEqual([f.a.ownerUserId]);
+    expect((await call(two.access_token)).failed).toBe(false);
+  });
+
+  it('«Очистка журналов»: старше года убрано, моложе — на месте; повтор ничего не меняет', async () => {
+    const row = (title: string, at: Date) => ({
+      orgId: f.a.orgId,
+      userId: f.people['acc-a']!.userId,
+      userName: 'acc-a',
+      aiName: 'Claude',
+      title,
+      result: 'answer' as const,
+      at,
+    });
+    await f.t.admin.db
+      .insert(schema.aiLog)
+      .values([row('старая', dayAgo(367)), row('почти год', dayAgo(364))]);
+    expect(await cleanupAi(f.t.app.db)).toBe(1);
+    expect(await cleanupAi(f.t.app.db)).toBe(0);
+    const left = await f.t.admin.db
+      .select({ title: schema.aiLog.title })
+      .from(schema.aiLog)
+      .where(inArray(schema.aiLog.title, ['старая', 'почти год']));
+    expect(left).toEqual([{ title: 'почти год' }]);
+  });
+
+  it('база: чужая организация не видит и не создаёт записи ИИ, коллега — чужих предложений, журнал не правится', async () => {
+    const { access_token } = await connect(acc);
+    await call(access_token);
+    const asUser = <T>(login: 'acc-a' | 'owner-a' | 'owner-b', fn: (tx: Tx) => Promise<T>) =>
+      withOrgContext(
+        f.t.app.db,
+        {
+          orgId: login.endsWith('-b') ? f.b.orgId : f.a.orgId,
+          userId: {
+            'acc-a': f.people['acc-a']!.userId,
+            'owner-a': f.a.ownerUserId,
+            'owner-b': f.b.ownerUserId,
+          }[login],
+        },
+        fn,
+      );
+    const proposal = {
+      kind: 'sums',
+      title: 'Суммы',
+      expiresAt: new Date(Date.now() + 86_400_000),
+    };
+    const id = await asUser('acc-a', async (tx) => {
+      const [p] = await tx.insert(schema.aiProposals).values(proposal).returning();
+      await tx.insert(schema.aiProposalLines).values({
+        proposalId: p!.id,
+        ord: 1,
+        entity: 'report',
+        entityId: reportId,
+        title: 'НДС',
+        after: {},
+      });
+      return p!.id;
+    });
+    const seen = (login: 'acc-a' | 'owner-a' | 'owner-b') =>
+      asUser(login, async (tx) => ({
+        connections: await tx.$count(schema.aiConnections),
+        log: await tx.$count(schema.aiLog),
+        proposals: await tx.$count(schema.aiProposals),
+        lines: await tx.$count(schema.aiProposalLines),
+      }));
+    expect(await seen('acc-a')).toMatchObject({ connections: 1, proposals: 1, lines: 1 });
+    expect(await seen('owner-a')).toMatchObject({ proposals: 0, lines: 0 });
+    expect(await seen('owner-b')).toEqual({ connections: 0, log: 0, proposals: 0, lines: 0 });
+    // Без контекста не видно ничего.
+    expect(await f.t.app.db.$count(schema.aiLog)).toBe(0);
+    const changed = await asUser('owner-b', (tx) =>
+      tx
+        .update(schema.aiProposals)
+        .set({ state: 'done' })
+        .where(eq(schema.aiProposals.id, id))
+        .returning(),
+    );
+    expect(changed).toHaveLength(0);
+    await expect(
+      asUser('owner-b', (tx) =>
+        tx.insert(schema.aiProposals).values({ ...proposal, orgId: f.a.orgId }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      asUser('owner-b', (tx) =>
+        tx.insert(schema.aiLog).values({
+          orgId: f.a.orgId,
+          userName: 'x',
+          aiName: 'Claude',
+          title: 'x',
+          result: 'answer',
+        }),
+      ),
+    ).rejects.toThrow();
+    for (const change of [
+      (tx: Tx) => tx.update(schema.aiLog).set({ title: 'другое' }),
+      (tx: Tx) => tx.delete(schema.aiLog),
+    ]) {
+      await expect(asUser('owner-a', change)).rejects.toThrow();
+    }
+    await f.t.admin.db.delete(schema.aiProposals);
+  });
+
+  it('запись с отметкой «через ИИ» помечена в истории, следующая без неё — нет', async () => {
+    const write = (via?: 'ai') =>
+      withOrgContext(
+        f.t.app.db,
+        { orgId: f.a.orgId, userId: f.a.ownerUserId, ...(via ? { via } : {}) },
+        async (tx) => {
+          const [row] = await tx
+            .insert(schema.auditLog)
+            .values({ entity: 'contractor', entityId: cpA, action: 'update' })
+            .returning({ via: schema.auditLog.via });
+          return row!.via;
+        },
+      );
+    expect(await write('ai')).toBe('ai');
+    expect(await write()).toBeNull();
+  });
+
+  it('владелец запретил «Делать сразу» — режим снят у всех сотрудников', async () => {
+    const mine = eq(schema.employees.id, f.people['acc-a']!.employeeId);
+    expect((await policy({ aiFast: true })).status).toBe(200);
+    await f.t.admin.db.update(schema.employees).set({ aiFast: true }).where(mine);
+    expect((await policy({ aiFast: false })).status).toBe(200);
+    const [row] = await f.t.admin.db.select().from(schema.employees).where(mine);
+    expect(row!.aiFast).toBe(false);
   });
 });

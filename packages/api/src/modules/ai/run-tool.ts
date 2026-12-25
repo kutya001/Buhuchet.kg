@@ -18,6 +18,7 @@ import {
   isAiSection,
 } from '@buhuchet/domain';
 import { queryTimedOut } from '@buhuchet/db';
+import { z } from 'zod';
 import type { ApiDeps } from '../../deps';
 import { serverTexts } from '../l10n/texts';
 import { aiDispatch, type AppFetch } from './dispatch';
@@ -131,9 +132,14 @@ export async function runAiTool(
   fetchApp: AppFetch,
   caller: AiCaller,
   tool: AiTool,
-  args: Record<string, unknown>,
+  given: Record<string, unknown>,
 ): Promise<{ text: string; failed: boolean }> {
   const t = await textsOf(deps);
+  // Условия проверяются здесь, а не библиотекой MCP: и такой запрос считается в пределе и пишется в журнал.
+  const parsed = tool.input.safeParse(given);
+  const wrong = parsed.success
+    ? ''
+    : [...new Set(parsed.error.issues.map((i) => i.path.join('.')))].filter(Boolean).join(', ');
   const started = performance.now();
   const base = {
     userName: callerName(caller),
@@ -142,7 +148,9 @@ export async function runAiTool(
     section: tool.section,
     tool: tool.name,
     title: t(tool.title),
-    args: tool.describe(args, t),
+    args: parsed.success
+      ? tool.describe(parsed.data, t)
+      : t('ai.args.wrong', { поля: wrong.slice(0, 200) }),
   };
   const finish = async (
     result: AiLogEntry['result'],
@@ -168,11 +176,15 @@ export async function runAiTool(
   }
   const refusal = await refusalOf(deps, caller, tool, t);
   if (refusal) return finish('refused', refusal, { t: refusal });
+  if (!parsed.success) {
+    const text = [t('ai.err.args'), z.prettifyError(parsed.error).slice(0, 1000)].join('\n');
+    return finish('error', text, { t: text });
+  }
 
   let out: AiToolAnswer;
   try {
     const site = deps.config.APP_BASE_URL.replace(/\/+$/, '');
-    out = await tool.run(args, {
+    out = await tool.run(parsed.data, {
       deps,
       caller,
       t,

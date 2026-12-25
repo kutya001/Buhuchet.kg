@@ -12,7 +12,8 @@
 -- Откат сайта: прежняя версия с этой базой работает; запросов ИИ она не принимает. Откат базы — новой
 -- миграцией: DROP TRIGGER users_ai_close, employees_ai_close; DROP FUNCTION app.ai_*; DROP INDEX, проверка и
 -- столбец contractor_telegram_messages.ai_line_id (сообщения вида 'text' сначала удалить); DROP TABLE ai_*; DROP
--- COLUMN ai_*, task_comments.via; прежние проверки via и kind — после `UPDATE … SET via = NULL WHERE via = 'ai'` владельцем базы.
+-- COLUMN ai_*, task_comments.via; прежние проверки via и kind — после `UPDATE … SET via = NULL WHERE via = 'ai'` владельцем базы; строки telegram_outbox
+-- вида 'ai_admin' сначала удалить, app.platform_notice вернуть из 0170.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 CREATE TABLE "ai_clients" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -225,6 +226,7 @@ INSERT INTO public.ai_platform (id) VALUES (1);--> statement-breakpoint
 -- «Витрина данных»: новые столбцы прежних таблиц; таблицы ИИ обеим ролям закрыты (DM_CLOSED_TABLES).
 GRANT SELECT (ai_enabled, ai_access, ai_fast) ON TABLE public.org_settings TO buhuchet_dm_admin, buhuchet_dm_org;--> statement-breakpoint
 GRANT SELECT (ai_fast) ON TABLE public.employees TO buhuchet_dm_admin, buhuchet_dm_org;--> statement-breakpoint
+GRANT SELECT (via) ON TABLE public.task_comments TO buhuchet_dm_admin, buhuchet_dm_org;--> statement-breakpoint
 GRANT SELECT (ai_line_id) ON TABLE public.contractor_telegram_messages TO buhuchet_dm_admin, buhuchet_dm_org;--> statement-breakpoint
 -- ── Приложения (OAuth-клиенты) ──
 -- Регистрация открытая (так подключается Claude), поэтому пределы частоты — в API, а неиспользованные
@@ -348,6 +350,10 @@ CREATE FUNCTION app.ai_code_exchange(
     v_emp uuid;
     v_name text;
   BEGIN
+    -- Сначала человек, потом код — тот же порядок, что у смены пароля (`users_ai_close`): она подождёт и
+    -- закроет уже созданное подключение, взаимного ожидания нет.
+    PERFORM 1 FROM public.users u
+      WHERE u.id = (SELECT x.user_id FROM public.ai_codes x WHERE x.hash = p_hash) FOR SHARE;
     SELECT * INTO k FROM public.ai_codes x WHERE x.hash = p_hash FOR UPDATE;
     IF NOT FOUND THEN
       RETURN;
