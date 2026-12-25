@@ -254,6 +254,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       ['a-org', 'orgs', false],
       // Шаблоны «Витрины данных» (общий план 20.11, этап 3, П3).
       ['a-dm', 'dm', true],
+      // Модуль «ИИ» (доработки 25.12.2026, П12).
+      ['a-ai', 'ai', true],
     ]);
     expect(step(s, 'a-dicts')!.screens).toContain('pdicts.regimes');
     expect(step(s, 'a-cal')!.screens).toEqual(['pdicts.calendar']);

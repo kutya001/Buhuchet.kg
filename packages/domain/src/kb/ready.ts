@@ -417,6 +417,8 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   'a-org': { module: 'orgs', done: { kind: 'org_created' } },
   // Шаблоны «Витрины данных» (этап 3, П3): «Перейти» и 3 секунды на вкладке «Шаблоны».
   'a-dm': { module: 'dm' },
+  // Модуль «ИИ» (доработки 25.12.2026, П12).
+  'a-ai': { module: 'ai' },
 };
 
 /**

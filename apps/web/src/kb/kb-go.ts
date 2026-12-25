@@ -211,6 +211,7 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   'a-org': { module: 'orgs', flash: LIST, open: { add: 'org' } },
   // «Шаблоны витрины» Админки (доработки 20.11.2026, этап 3, П3).
   'a-dm': { module: 'dm', tab: 'tpl', flash: 'main' },
+  'a-ai': { module: 'ai', tab: 'conn', flash: 'main' },
 };
 
 /** Сколько ждать, пока нужный элемент появится на экране после перехода, мс. */
