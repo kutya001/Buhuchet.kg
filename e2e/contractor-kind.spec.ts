@@ -19,7 +19,7 @@ test('(версия 222, П2) постоянного контрагента пе
     items: { id: string }[];
   };
   const name = `ОсОО «${uniqueWord('Вид')}»`;
-  const cp = await contractor(api, origin, staff.items[0]!.id, name, '2026-01-01');
+  const cp = await contractor(api, origin, staff.items[0]!.id, name, '2026-01-01', 500_000);
   const kind = async () =>
     (
       (await (await api.get(`/api/contractors/${cp.id}`, { maxRetries: 2 })).json()) as {

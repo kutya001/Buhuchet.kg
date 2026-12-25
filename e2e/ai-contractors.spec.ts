@@ -223,7 +223,7 @@ test('(версия 222, П3) стоимость обслуживания чер
     // «Делать сразу» на стоимость не действует: она всегда ждёт «Принять».
     await setPolicy(api, origin, { aiFast: true });
     const name = `ОсОО «${uniqueWord('Ставка')}»`;
-    const cp = await contractor(api, origin, me.id, name, '2026-01-01');
+    const cp = await contractor(api, origin, me.id, name, '2026-01-01', 500_000);
     const tariffs = async () => {
       const res = await api.get(`/api/contractors/${cp.id}/fees`, { maxRetries: 2 });
       return JSON.stringify(((await res.json()) as { tariffs: unknown[] }).tariffs);

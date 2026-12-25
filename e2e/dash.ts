@@ -44,6 +44,8 @@ export async function contractor(
   owner: string,
   name: string,
   start: string,
+  /** Стоимость обслуживания в месяц, тыйыны: нужна, когда включена «Плата за обслуживание». */
+  tariff?: number,
 ) {
   const res = await api.post('/api/contractors', {
     headers: { origin },
@@ -57,6 +59,7 @@ export async function contractor(
       gked: '46.34.0',
       startDate: start,
       responsibleEmployeeId: owner,
+      ...(tariff === undefined ? {} : { tariff: { amount: tariff, period: 'M' } }),
     },
   });
   expect(res.status(), await res.text()).toBe(201);
