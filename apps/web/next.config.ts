@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { NextConfig } from 'next';
+import { WELL_KNOWN_REWRITES } from './src/ai/well-known';
 import {
   AI_CONNECT_HEADERS,
   AI_CONNECT_PATH,
@@ -53,7 +54,7 @@ const config: NextConfig = {
     ];
   },
   async rewrites() {
-    return [{ source: '/demo', destination: '/demo.html' }];
+    return [{ source: '/demo', destination: '/demo.html' }, ...WELL_KNOWN_REWRITES];
   },
   reactStrictMode: true,
   transpilePackages: [
