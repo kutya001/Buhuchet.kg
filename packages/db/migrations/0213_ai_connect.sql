@@ -13,7 +13,7 @@
 -- миграцией: DROP TRIGGER users_ai_close, employees_ai_close; DROP FUNCTION app.ai_*; DROP INDEX, проверка и
 -- столбец contractor_telegram_messages.ai_line_id (сообщения вида 'text' сначала удалить); DROP TABLE ai_*; DROP
 -- COLUMN ai_*, task_comments.via; прежние проверки via и kind — после `UPDATE … SET via = NULL WHERE via = 'ai'` владельцем базы; строки telegram_outbox
--- вида 'ai_admin' сначала удалить, app.platform_notice вернуть из 0170.
+-- вида 'ai_admin' сначала удалить, app.platform_notice вернуть из 0170, app.telegram_not_me — из 0135.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 CREATE TABLE "ai_clients" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -55,7 +55,7 @@ CREATE TABLE "ai_connections" (
 	"closed_at" timestamp with time zone,
 	"closed_reason" text,
 	"closed_by" uuid,
-	CONSTRAINT "ai_connections_check" CHECK (("ai_connections"."closed_at" is null) = ("ai_connections"."closed_reason" is null) and ("ai_connections"."closed_reason" is null or "ai_connections"."closed_reason" in ('self', 'owner', 'admin', 'idle', 'password', 'blocked', 'reuse')) and char_length("ai_connections"."name") between 1 and 100 and char_length("ai_connections"."host") between 1 and 255)
+	CONSTRAINT "ai_connections_check" CHECK (("ai_connections"."closed_at" is null) = ("ai_connections"."closed_reason" is null) and ("ai_connections"."closed_reason" is null or "ai_connections"."closed_reason" in ('self', 'owner', 'admin', 'idle', 'password', 'blocked', 'not_me', 'reuse')) and char_length("ai_connections"."name") between 1 and 100 and char_length("ai_connections"."host") between 1 and 255)
 );
 --> statement-breakpoint
 ALTER TABLE "ai_connections" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -297,7 +297,7 @@ CREATE FUNCTION app.ai_close(p_id uuid, p_reason text, p_by uuid)
 -- платформы без организации. Больше p_max действующих подключений не выдаётся.
 CREATE FUNCTION app.ai_code_issue(
     p_hash text, p_client text, p_name text, p_redirect text, p_host text, p_challenge text,
-    p_resource text, p_minutes integer, p_max integer)
+    p_resource text, p_minutes integer, p_max integer, p_session text)
   RETURNS text
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
@@ -308,7 +308,12 @@ CREATE FUNCTION app.ai_code_issue(
     v_ok boolean;
   BEGIN
     -- Первым — человек, как в обмене кода: смена пароля подождёт и погасит уже выданный код.
+    -- Дождались смены пароля или «Это не я» — сеанса, от имени которого просят, уже нет: кода не будет.
     PERFORM 1 FROM public.users u WHERE u.id = v_user FOR SHARE;
+    IF NOT EXISTS (SELECT 1 FROM public.sessions s
+        WHERE s.token_hash = p_session AND s.user_id = v_user) THEN
+      RETURN 'forbidden';
+    END IF;
     IF v_org IS NULL THEN
       v_ok := app.is_platform_admin();
     ELSE
@@ -539,7 +544,7 @@ CREATE FUNCTION app.ai_connection_close(p_id uuid)
     RETURN false;
   END
   $$;--> statement-breakpoint
--- ── Смена пароля, блокировка и «Это не я» закрывают подключения сразу, откуда бы их ни сделали ──
+-- ── Смена пароля и блокировка закрывают подключения сразу, откуда бы их ни сделали ──
 CREATE FUNCTION app.ai_user_changed()
   RETURNS trigger
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
@@ -547,9 +552,7 @@ CREATE FUNCTION app.ai_user_changed()
   AS $$
   DECLARE
     v_reason text := CASE WHEN NEW.blocked AND NOT OLD.blocked THEN 'blocked'
-      WHEN NEW.password_hash IS DISTINCT FROM OLD.password_hash THEN 'password'
-      -- «Это не я» завершает сеансы: подключения ИИ — тоже. Обычный замок после 10 паролей их не трогает.
-      WHEN NEW.login_lock_reason = 'not_me' AND OLD.login_lock_reason IS DISTINCT FROM 'not_me' THEN 'not_me' END;
+      WHEN NEW.password_hash IS DISTINCT FROM OLD.password_hash THEN 'password' END;
   BEGIN
     IF v_reason IS NOT NULL THEN
       UPDATE public.ai_codes k SET used_at = now() WHERE k.user_id = NEW.id AND k.used_at IS NULL;
@@ -559,7 +562,7 @@ CREATE FUNCTION app.ai_user_changed()
     RETURN NULL;
   END
   $$;--> statement-breakpoint
-CREATE TRIGGER users_ai_close AFTER UPDATE OF password_hash, blocked, login_lock_reason ON public.users
+CREATE TRIGGER users_ai_close AFTER UPDATE OF password_hash, blocked ON public.users
   FOR EACH ROW EXECUTE FUNCTION app.ai_user_changed();--> statement-breakpoint
 CREATE FUNCTION app.ai_employee_changed()
   RETURNS trigger
@@ -602,13 +605,13 @@ CREATE FUNCTION app.ai_cleanup(p_keep_days integer, p_idle_days integer, p_idle_
 REVOKE ALL ON FUNCTION app.ai_close(uuid, text, uuid), app.ai_user_changed(), app.ai_employee_changed()
   FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.ai_client_save(text, text, text, text[]), app.ai_client_get(text),
-  app.ai_code_issue(text, text, text, text, text, text, text, integer, integer),
+  app.ai_code_issue(text, text, text, text, text, text, text, integer, integer, text),
   app.ai_code_exchange(text, text, text, text, text, text, text, integer, integer),
   app.ai_token_refresh(text, text, text, text, text, integer, integer, integer),
   app.ai_access(text, text, date, integer, integer), app.ai_connection_close(uuid),
   app.ai_cleanup(integer, integer, integer) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.ai_client_save(text, text, text, text[]), app.ai_client_get(text),
-  app.ai_code_issue(text, text, text, text, text, text, text, integer, integer),
+  app.ai_code_issue(text, text, text, text, text, text, text, integer, integer, text),
   app.ai_code_exchange(text, text, text, text, text, text, text, integer, integer),
   app.ai_token_refresh(text, text, text, text, text, integer, integer, integer),
   app.ai_access(text, text, date, integer, integer), app.ai_connection_close(uuid),
@@ -640,4 +643,145 @@ CREATE OR REPLACE FUNCTION app.platform_notice(p_kind text, p_text text, p_key t
   END
   $$;
 --> statement-breakpoint
-SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL lock_timeout TO DEFAULT;--> statement-breakpoint
+-- ── «Это не я» в Telegram (0135) завершает и подключения ИИ; остальное в функции прежнее ──
+CREATE OR REPLACE FUNCTION app.telegram_not_me(
+    p_chat bigint, p_staff_text text, p_owner_text text, p_now timestamptz, p_hours integer)
+  RETURNS TABLE (
+    status text,
+    sessions integer,
+    cut boolean,
+    cut_username text,
+    cut_first_name text,
+    locked boolean,
+    is_owner boolean,
+    queued uuid[]
+  )
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  DECLARE
+    v_user uuid := app.current_user_id();
+    v_org uuid;
+    v_admin boolean;
+    v_blocked boolean;
+    v_locked boolean;
+    v_reason text;
+    v_temp boolean;
+    v_org_name text;
+    v_owner boolean := false;
+    v_sessions integer;
+    v_cut public.telegram_links%ROWTYPE;
+    v_event uuid := gen_random_uuid();
+    v_queued uuid[] := '{}';
+  BEGIN
+    SELECT u.org_id, u.is_platform_admin, u.blocked, u.login_locked_at IS NOT NULL,
+           u.login_lock_reason, u.must_change_password
+      INTO v_org, v_admin, v_blocked, v_locked, v_reason, v_temp
+      FROM public.users u WHERE u.id = v_user FOR UPDATE;
+    IF NOT FOUND OR NOT EXISTS (
+      SELECT 1 FROM public.telegram_outbox m
+        WHERE m.user_id = v_user AND m.chat_id = p_chat AND m.status = 'sent'
+          AND m.kind IN ('pass_changed', 'relinked', 'unlinked')
+          AND m.payload IS NOT NULL AND m.message_id IS NOT NULL
+          AND m.sent_at > now() - make_interval(hours => p_hours)
+    ) THEN
+      RETURN;
+    END IF;
+    IF v_blocked THEN
+      RETURN QUERY SELECT 'denied'::text, 0, false, NULL::text, NULL::text, false, false, v_queued;
+      RETURN;
+    END IF;
+    IF v_temp OR EXISTS (
+      SELECT 1 FROM public.telegram_link_guards g
+        WHERE g.user_id = v_user AND g.free_until > now()
+    ) THEN
+      RETURN QUERY SELECT 'reset'::text, 0, false, NULL::text, NULL::text, false, false, v_queued;
+      RETURN;
+    END IF;
+    IF v_locked AND v_reason = 'not_me' AND NOT v_admin THEN
+      RETURN QUERY SELECT 'locked'::text, 0, false, NULL::text, NULL::text, false, false, v_queued;
+      RETURN;
+    END IF;
+
+    PERFORM set_config('app.session_end', 'not_me', true);
+    WITH ended AS (DELETE FROM public.sessions s WHERE s.user_id = v_user RETURNING 1)
+      SELECT count(*)::integer INTO v_sessions FROM ended;
+    PERFORM set_config('app.session_end', '', true);
+    -- Подключения ИИ (0213) — как сеансы: и у сотрудника, и у администратора платформы.
+    UPDATE public.ai_codes k SET used_at = now() WHERE k.user_id = v_user AND k.used_at IS NULL;
+    PERFORM app.ai_close(c.id, 'not_me', v_user)
+      FROM public.ai_connections c WHERE c.user_id = v_user AND c.closed_at IS NULL;
+
+    DELETE FROM public.telegram_links l
+      WHERE l.user_id = v_user AND l.chat_id <> p_chat RETURNING l.* INTO v_cut;
+    IF NOT EXISTS (SELECT 1 FROM public.telegram_links l WHERE l.user_id = v_user) THEN
+      -- Имя прежнего чата остаётся, только если «прежним» и был этот чат: имя чужого чата не переносится.
+      INSERT INTO public.telegram_link_guards (user_id, org_id, chat_id)
+        VALUES (v_user, v_org, p_chat)
+        ON CONFLICT (user_id) DO UPDATE SET
+          username = CASE WHEN telegram_link_guards.chat_id = EXCLUDED.chat_id
+                          THEN telegram_link_guards.username END,
+          first_name = CASE WHEN telegram_link_guards.chat_id = EXCLUDED.chat_id
+                            THEN telegram_link_guards.first_name END,
+          chat_id = EXCLUDED.chat_id, free_until = NULL, updated_at = now();
+    ELSE
+      UPDATE public.telegram_link_guards g SET free_until = NULL, updated_at = now()
+        WHERE g.user_id = v_user AND g.free_until IS NOT NULL;
+    END IF;
+    -- «-infinity», а не now(): привязка, начатая раньше и дождавшаяся блокировки строки, код или ссылку
+    -- действующими уже не сочтёт (как в 0103).
+    UPDATE public.telegram_relink_codes c SET expires_at = '-infinity'
+      WHERE c.user_id = v_user AND c.used_at IS NULL AND c.expires_at > now();
+    UPDATE public.telegram_link_tokens t SET expires_at = '-infinity'
+      WHERE t.user_id = v_user AND t.used_at IS NULL AND t.expires_at > now();
+    PERFORM app.auth_reset_revoke(v_user);
+
+    IF v_admin THEN
+      RETURN QUERY SELECT 'done'::text, v_sessions, v_cut.user_id IS NOT NULL,
+        v_cut.username, v_cut.first_name, false, false, v_queued;
+      RETURN;
+    END IF;
+
+    UPDATE public.users
+      SET login_locked_at = coalesce(login_locked_at, clock_timestamp()), login_lock_reason = 'not_me'
+      WHERE id = v_user;
+    SELECT o.name, coalesce(r.is_owner, false) INTO v_org_name, v_owner
+      FROM public.organizations o
+      LEFT JOIN public.employees e ON e.user_id = v_user AND e.org_id = o.id
+      LEFT JOIN public.roles r ON r.id = e.role_id AND r.org_id = e.org_id
+      WHERE o.id = v_org;
+    IF v_owner AND p_owner_text IS NOT NULL THEN
+      -- Администраторам платформы — без организации в начале: её название уже в тексте.
+      WITH added AS (
+        INSERT INTO public.telegram_outbox
+          (org_id, user_id, chat_id, kind, text, status, tries, next_at, dedupe_key)
+        SELECT NULL, u.id, l.chat_id, 'not_me', p_owner_text, 'pending', 0, p_now,
+          'not_me:' || v_event::text || ':' || u.id::text
+        FROM public.telegram_links l
+        JOIN public.users u ON u.id = l.user_id AND u.is_platform_admin AND NOT u.blocked
+        RETURNING id)
+      SELECT coalesce(array_agg(id), '{}') INTO v_queued FROM added;
+    ELSIF NOT v_owner AND p_staff_text IS NOT NULL THEN
+      -- Telegram привязан к нескольким логинам — в начале сообщения организация (как app.auth_lock_notify).
+      WITH added AS (
+        INSERT INTO public.telegram_outbox
+          (org_id, user_id, chat_id, kind, text, status, tries, next_at, dedupe_key)
+        SELECT v_org, u.id, l.chat_id, 'not_me',
+          CASE WHEN EXISTS (SELECT 1 FROM public.telegram_links s
+                           WHERE s.chat_id = l.chat_id AND s.user_id <> l.user_id)
+               THEN v_org_name || chr(10) || p_staff_text ELSE p_staff_text END,
+          'pending', 0, p_now,
+          'not_me:' || v_event::text || ':' || u.id::text
+        FROM public.employees e
+        JOIN public.roles r ON r.id = e.role_id AND r.org_id = e.org_id AND r.is_owner
+        JOIN public.users u ON u.id = e.user_id AND NOT u.blocked
+        JOIN public.telegram_links l ON l.user_id = u.id
+        WHERE e.org_id = v_org AND e.active AND u.id <> v_user
+        RETURNING id)
+      SELECT coalesce(array_agg(id), '{}') INTO v_queued FROM added;
+    END IF;
+    RETURN QUERY SELECT 'done'::text, v_sessions, v_cut.user_id IS NOT NULL,
+      v_cut.username, v_cut.first_name, true, v_owner, v_queued;
+  END
+  $$;

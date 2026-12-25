@@ -142,6 +142,7 @@ export const AI_CLOSE_REASONS = [
   'idle',
   'password',
   'blocked',
+  'not_me',
   'reuse',
 ] as const;
 export type AiCloseReason = (typeof AI_CLOSE_REASONS)[number];

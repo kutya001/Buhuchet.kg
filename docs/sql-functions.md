@@ -259,7 +259,7 @@
 | `app.telegram_link_token` | telegram | 0103_reset_code_after_owner_reset | definer | да | нет |
 | `app.telegram_link_use` | telegram | 0102_telegram_relink_functions | definer | да | нет |
 | `app.telegram_log` | telegram | 0135_telegram_not_me_functions | definer | нет | нет |
-| `app.telegram_not_me` | telegram | 0135_telegram_not_me_functions | definer | да | нет |
+| `app.telegram_not_me` | telegram | 0213_ai_connect | definer | да | нет |
 | `app.telegram_not_me_inert` | telegram | 0135_telegram_not_me_functions | definer | нет | нет |
 | `app.telegram_open_asks` | telegram | 0132_telegram_staff_bot_functions | definer | нет | нет |
 | `app.telegram_outbox_cleanup` | telegram | 0190_telegram_cleanup_job_orgs | definer | да | `packages/db/src/telegram/telegram-outbox.test.ts` |

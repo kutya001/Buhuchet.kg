@@ -1,5 +1,5 @@
 {
-  "id": "0955affc-a9f9-4c40-83ec-fd1abeb59e53",
+  "id": "6e2c0f4f-a3dd-454f-8043-7aff92408aa5",
   "prevId": "3df6ec87-0ffe-46a5-a85d-cca0c0e83878",
   "version": "7",
   "dialect": "postgresql",
@@ -32217,7 +32217,7 @@
       "checkConstraints": {
         "ai_connections_check": {
           "name": "ai_connections_check",
-          "value": "(\"ai_connections\".\"closed_at\" is null) = (\"ai_connections\".\"closed_reason\" is null) and (\"ai_connections\".\"closed_reason\" is null or \"ai_connections\".\"closed_reason\" in ('self', 'owner', 'admin', 'idle', 'password', 'blocked', 'reuse')) and char_length(\"ai_connections\".\"name\") between 1 and 100 and char_length(\"ai_connections\".\"host\") between 1 and 255"
+          "value": "(\"ai_connections\".\"closed_at\" is null) = (\"ai_connections\".\"closed_reason\" is null) and (\"ai_connections\".\"closed_reason\" is null or \"ai_connections\".\"closed_reason\" in ('self', 'owner', 'admin', 'idle', 'password', 'blocked', 'not_me', 'reuse')) and char_length(\"ai_connections\".\"name\") between 1 and 100 and char_length(\"ai_connections\".\"host\") between 1 and 255"
         }
       },
       "isRLSEnabled": true

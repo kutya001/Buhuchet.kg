@@ -486,22 +486,11 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
       .set({ passwordHash: user!.passwordHash })
       .where(eq(schema.users.id, id));
     const again = await connect(acc);
-    // «Это не я» в Telegram завершает сеансы — подключение ИИ тоже.
-    const lock = (reason: 'not_me' | null) =>
-      f.t.admin.db
-        .update(schema.users)
-        .set({ loginLockReason: reason, loginLockedAt: reason ? new Date() : null })
-        .where(eq(schema.users.id, id));
-    await lock('not_me');
-    expect((await mcp(again.access_token, 'tools/list')).status).toBe(401);
-    expect(await lastLog()).toMatchObject({ args: 'Нажато «Это не я» в Telegram' });
-    await lock(null);
-    const third = await connect(acc);
     const employee = eq(schema.employees.userId, id);
     await f.t.admin.db.update(schema.employees).set({ active: false }).where(employee);
-    expect((await mcp(third.access_token, 'tools/list')).status).toBe(401);
+    expect((await mcp(again.access_token, 'tools/list')).status).toBe(401);
     await f.t.admin.db.update(schema.employees).set({ active: true }).where(employee);
-    expect((await mcp(third.access_token, 'tools/list')).status).toBe(401);
+    expect((await mcp(again.access_token, 'tools/list')).status).toBe(401);
   });
 
   it('подключения: сотрудник видит свои, владелец — все и отключает; чужая организация — ничего', async () => {
@@ -612,15 +601,25 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     const req = await requestParam(pkce().challenge);
     await apiRequest(f.app, 'POST', '/api/ai/consent', acc, { req, allow: true });
     const [known] = await f.t.admin.db.select().from(schema.aiCodes).limit(1);
+    const mine = eq(schema.sessions.userId, id);
+    const [session] = await f.t.admin.db.select().from(schema.sessions).where(mine).limit(1);
     const [user] = await f.t.admin.db.select().from(schema.users).where(eq(schema.users.id, id));
     const setHash = (passwordHash: string) =>
       f.t.admin.db.update(schema.users).set({ passwordHash }).where(eq(schema.users.id, id));
     let change: Promise<unknown> | undefined;
-    await withOrgContext(f.t.app.db, { orgId: f.a.orgId, userId: id }, async (tx) => {
+    const issue = async (tx: Tx, sessionHash: string) => {
       const [row] = await tx.execute<{ r: string }>(sql`
         SELECT app.ai_code_issue(${createHash('sha256').update(code).digest('hex')}, ${known!.clientId},
-          'Claude', ${known!.redirectUri}, 'claude.ai', ${challenge}, ${known!.resource}, 5, 5) AS r`);
-      expect(row!.r).toBe('ok');
+          'Claude', ${known!.redirectUri}, 'claude.ai', ${challenge}, ${known!.resource}, 5, 5, ${sessionHash}) AS r`);
+      return row!.r;
+    };
+    const context = { orgId: f.a.orgId, userId: id };
+    // Сеанс завершён, пока «Разрешить» ждало: код не выдаётся.
+    expect(await withOrgContext(f.t.app.db, context, (tx) => issue(tx, 'нет такого'))).toBe(
+      'forbidden',
+    );
+    await withOrgContext(f.t.app.db, context, async (tx) => {
+      expect(await issue(tx, session!.tokenHash)).toBe('ok');
       let done = false;
       change = setHash(`${user!.passwordHash} `).then(() => (done = true));
       await f.t.admin.db.execute(sql`SELECT pg_sleep(0.3)`);
