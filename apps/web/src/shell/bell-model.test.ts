@@ -168,6 +168,11 @@ describe('куда ведёт строка — как bellGo прототипа'
     });
   });
 
+  it('предложение от ИИ открывается окном поверх экрана (доработки 25.12.2026, П6)', () => {
+    expect(bellGoOf({ kind: 'ai_prop', id: ID }, ctx)).toEqual({ kind: 'ai_prop', id: ID });
+    expect(bellGoOf({ kind: 'ai_prop', id: '../admin' }, ctx)).toBeNull();
+  });
+
   it('нет функции или права — «Запись удалена или больше вам не доступна»; незнакомое — только прочитана', () => {
     expect(bellGoOf({ kind: 'tasks_tab', id: 'mine' }, { ...ctx, tasks: false })).toEqual({
       kind: 'gone',

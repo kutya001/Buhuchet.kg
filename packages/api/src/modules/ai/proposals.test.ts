@@ -2,11 +2,18 @@ import { randomBytes, createHash } from 'node:crypto';
 import type { FakeTelegram, FixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { formatSomWithUnit } from '@buhuchet/domain';
+import { botPressData, CP_TG_ASK_ACTION, formatSomWithUnit } from '@buhuchet/domain';
 import { AiMessageSent, AiProposal, AiProposalAccepted, HomeWaiting } from '@buhuchet/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
+import {
+  apiRequest,
+  createStaffFixture,
+  sendToBot,
+  signIn,
+  telegramPress,
+  TEST_PASSWORD,
+} from '../../testing';
 
 /*
  * Предложения изменений (П6) и «Сообщение клиенту» (П11) доработок 25.12.2026; прототип v221
@@ -585,6 +592,15 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       ]);
       expect((await get(p.id)).state).toBe('done');
       expect(await waiting()).toEqual([]);
+
+      // «Вопрос бухгалтеру» под сообщением — действующая кнопка.
+      tg.answers.length = 0;
+      const press = await sendToBot(
+        f.app,
+        telegramPress(botPressData(CP_TG_ASK_ACTION, 'ai'), CLIENT_1!, tg.messageIds.at(-1)!),
+      );
+      expect(press.status).toBe(200);
+      expect(tg.sent.at(-1)!.text).toContain('вопрос');
     });
 
     it('Telegram не принял — текст ждёт, повтор шлёт ту же запись; одному ушло — не повторяется', async () => {

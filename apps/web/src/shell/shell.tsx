@@ -54,6 +54,7 @@ import {
   type WelcomeControls,
 } from '../onboarding/welcome-provider';
 import { orgLogoQuery } from '../org/org-data';
+import { ProposalHost } from '../ai/proposal-host';
 import { OrgProfileWindow } from '../org/org-profile-window';
 import { employeePhotoSrc } from '../profile/profile-photo';
 import { ProfileWindow } from '../profile/profile-window';
@@ -902,6 +903,7 @@ function ShellPage({
           {video.overlays}
           {me.organization ? <ContractorCardHost /> : null}
           <RequestsHost />
+          <ProposalHost />
           {me.organization ? <SiteAppealsHost /> : null}
           {me.organization ? <MemFullHost access={access} /> : null}
           {me.organization ? <ProjectCardHost /> : null}

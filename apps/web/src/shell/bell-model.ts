@@ -42,6 +42,7 @@ const EVENT_ICON: Readonly<Record<string, IconName>> = {
   week: 'calendar',
   profile_fill: 'image',
   profile_ask: 'image',
+  ai_prop: 'spark',
 };
 
 export function bellAgoText(t: Translate, ago: BellAgo): string {
@@ -78,6 +79,7 @@ export type BellGo =
   | { kind: 'href'; href: string }
   | { kind: 'contractor'; id: string; tab: 'main' | 'money' | 'fee' | 'files'; sent?: boolean }
   | { kind: 'request'; id: string }
+  | { kind: 'ai_prop'; id: string }
   | { kind: 'profile' }
   | { kind: 'gone' }
   | null;
@@ -171,6 +173,9 @@ export function bellGoOf(
     // запроса поверх текущего экрана — организации и Админке.
     case 'request':
       return record ? { kind: 'request', id } : null;
+    // Предложение от ИИ (доработки 25.12.2026, П6, П11; прототип v221 `ai_prop`): окно поверх экрана.
+    case 'ai_prop':
+      return record ? { kind: 'ai_prop', id } : null;
     // «Дополните профиль: добавьте фото» (доработки 20.12.2026, П6; прототип v214 `open: {k: 'profile'}`):
     // окно «Мой профиль».
     case 'profile':

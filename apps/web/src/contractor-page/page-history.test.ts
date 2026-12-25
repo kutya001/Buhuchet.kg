@@ -107,6 +107,15 @@ describe('pageHistoryText', () => {
     );
   });
 
+  it('«Сообщение клиенту» от ИИ (доработки 25.12.2026, П11; прототип v221 aiMsgSend)', () => {
+    expect(
+      pageHistoryText(t, {
+        action: 'page_tg_pay',
+        changes: [{ field: 'tgText', to: { recipients: 2, text: 'Пришлите выписку' } }],
+      }),
+    ).toBe('Сообщение клиенту отправлено в Telegram, получателей — 2: Пришлите выписку');
+  });
+
   it('вопрос клиента и ответ сотрудника в Telegram — строками прототипа v94 (pgTgAsk, pgTgAnswer)', () => {
     const entry = (action: string, field: string) =>
       pageHistoryText(t, {

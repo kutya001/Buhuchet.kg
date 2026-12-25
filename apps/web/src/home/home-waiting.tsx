@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDateRu, type UiTextKey } from '@buhuchet/domain';
 import type { HomeWaitingItem } from '@buhuchet/shared';
 import { Box, Icon, linkButtonClass, Pill, type IconName } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -10,6 +11,8 @@ import type { Translate } from '../l10n/translate';
 
 /** Значок и цвет строки (прототип `homeActList`): вернули — красный, подтвердить — фиолетовый и синий. */
 const LOOK: Readonly<Record<HomeWaitingItem['kind'], { icon: IconName; cls: string }>> = {
+  ai_prop: { icon: 'spark', cls: 'bg-violet-bg text-violet' },
+  ai_send: { icon: 'tg', cls: 'bg-info-bg text-info' },
   report_fix: { icon: 'refresh', cls: 'bg-danger-bg text-danger' },
   task_rework: { icon: 'refresh', cls: 'bg-danger-bg text-danger' },
   task_confirm: { icon: 'hourglass', cls: 'bg-violet-bg text-violet' },
@@ -17,9 +20,25 @@ const LOOK: Readonly<Record<HomeWaitingItem['kind'], { icon: IconName; cls: stri
   report_confirm: { icon: 'hourglass', cls: 'bg-info-bg text-info' },
 };
 
+/** Виды предложений словами; незнакомый вид — без подписи. */
+const AI_KIND_TEXT: Readonly<Record<string, UiTextKey>> = {
+  sums: 'ai.prop.kind.sums',
+  kpi: 'ai.prop.kind.kpi',
+  tasks: 'ai.prop.kind.tasks',
+  comments: 'ai.prop.kind.comments',
+  message: 'ai.prop.kind.message',
+};
+
 /** Вторая строка (прототип `t2`): что случилось, причина, кто выполнил или сдал. */
 export function waitingText(t: Translate, x: HomeWaitingItem): string {
   const who = x.who || '—';
+  if (x.kind === 'ai_send') return t('ai.prop.wait_send');
+  if (x.kind === 'ai_prop') {
+    const kind = AI_KIND_TEXT[x.ai?.kind ?? ''];
+    return kind && x.ai
+      ? t('ai.prop.wait', { вид: t(kind), дата: formatDateRu(x.ai.till) })
+      : t('ai.prop.window');
+  }
   if (x.kind === 'task_rework')
     return x.reason
       ? t('home.wait.task_rework_why', { reason: x.reason })
@@ -36,7 +55,7 @@ export function waitingText(t: Translate, x: HomeWaitingItem): string {
 const SHORT = 5;
 
 /**
- * «Ждут моих действий» «Главной» (доработки 29.11.2026; прототип `homeActHtml`): что вернули мне, что
+ * «Ждут моих действий» «Главной» (доработки 29.11.2026; прототип `homeActHtml`): предложения моего ИИ, что вернули мне, что
  * ждёт моего подтверждения, остановленные повторы моих задач; первые 5 и «Показать все». Пусто — строка
  * «Сейчас ничего не ждёт ваших действий». Нажатие открывает отчёт, задачу или окно повтора.
  */

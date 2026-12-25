@@ -1,0 +1,249 @@
+'use client';
+
+import { formatDateRu, formatMomentRu } from '@buhuchet/domain';
+import type { AiProposal, AiProposalLine } from '@buhuchet/shared';
+import {
+  buttonClass,
+  CHECKBOX_CLASS,
+  Hint,
+  linkButtonClass,
+  MiniTable,
+  miniWide,
+  Modal,
+  Note,
+  StatusPill,
+  useToast,
+  type IconName,
+  type StatusTone,
+} from '@buhuchet/ui';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { useT } from '../l10n/provider';
+import { openAiRecord } from './ai-open';
+import { parseAccepted, proposalCalls, useProposalAct } from './proposal-data';
+
+/** Метка состояния предложения (прототип `AI_PST`, `AI_PSC`). */
+export const PROPOSAL_LOOK: Readonly<
+  Record<'wait' | 'done' | 'rejected' | 'expired', { tone: StatusTone; icon: IconName }>
+> = {
+  wait: { tone: 'yellow', icon: 'hourglass' },
+  done: { tone: 'green', icon: 'check' },
+  rejected: { tone: 'gray', icon: 'x' },
+  expired: { tone: 'orange', icon: 'clock' },
+};
+
+/**
+ * «Предложение от ИИ» (доработки 25.12.2026, П6; прототип v221 `aiPropDlg`): строки «Было / Станет» с
+ * галочками; изменившиеся с тех пор и недоступные — с причиной и без галочки. «Принять» записывает отмеченные,
+ * «Отклонить» закрывает предложение без записи. Решённое — что записано и «Открыть» у записи.
+ */
+export function ProposalDialog({
+  p,
+  open,
+  onClose,
+}: {
+  p: AiProposal;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const toast = useToast();
+  const router = useRouter();
+  const act = useProposalAct(p.id);
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const wait = p.state === 'wait' || p.state === 'text';
+  const state = wait ? 'wait' : (p.state as 'done' | 'rejected' | 'expired');
+  const can = (l: AiProposalLine) => !p.stop && !l.why;
+  const picked = wait ? p.lines.filter((l) => can(l) && !off.has(l.id)) : [];
+  const written = p.lines.filter((l) => l.state === 'accepted').length;
+
+  const toggle = (id: string) =>
+    setOff((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const accept = async () => {
+    const res = await act.run(
+      () =>
+        proposalCalls.accept(
+          p.id,
+          picked.map((l) => l.id),
+        ),
+      parseAccepted,
+      (v) => v.proposal,
+    );
+    if (!res) return;
+    if (res.written) toast(t('ai.prop.toast.done', { n: res.written }));
+    else toast(t('ai.prop.toast.none'), { bad: true, icon: 'alert' });
+  };
+  const reject = async () => {
+    if (await act.change(() => proposalCalls.reject(p.id)))
+      toast(t('ai.prop.toast.no'), { icon: 'x' });
+  };
+
+  const status = (l: AiProposalLine) => {
+    if (wait)
+      return l.why && !p.stop ? (
+        <StatusPill tone="orange" icon="alert" label={l.why} size="sm" />
+      ) : null;
+    if (l.state !== 'accepted')
+      return (
+        <span className="text-faint">
+          {t('ai.prop.row.none')}
+          {l.why ? `: ${l.why}` : ''}
+        </span>
+      );
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        <StatusPill tone="green" icon="check" label={t('ai.prop.row.done')} size="sm" />
+        {l.open ? (
+          <button
+            type="button"
+            data-ai-open=""
+            className={linkButtonClass()}
+            onClick={() => {
+              onClose();
+              openAiRecord(l.open!, (href) => router.push(href));
+            }}
+          >
+            {t('ai.prop.row.open')}
+          </button>
+        ) : null}
+      </span>
+    );
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="mid"
+      title={t('ai.prop.window')}
+      sub={t('ai.prop.sub', {
+        что: p.title,
+        ии: p.aiName,
+        когда: formatMomentRu(new Date(p.createdAt)),
+      })}
+      footer={
+        wait ? (
+          <>
+            <button
+              type="button"
+              data-ai-reject=""
+              className={buttonClass('ghost')}
+              disabled={act.busy}
+              onClick={() => void reject()}
+            >
+              {t('ai.prop.btn.no')}
+            </button>
+            <div className="flex-1" />
+            <button
+              type="button"
+              data-ai-accept=""
+              className={buttonClass('cta')}
+              disabled={act.busy || !picked.length}
+              onClick={() => void accept()}
+            >
+              {picked.length === p.lines.length
+                ? t('ai.prop.btn.ok')
+                : t('ai.prop.btn.ok_n', { n: picked.length, из: p.lines.length })}
+            </button>
+          </>
+        ) : (
+          <button type="button" className={buttonClass('cta')} onClick={onClose}>
+            {t('ai.prop.btn.close')}
+          </button>
+        )
+      }
+    >
+      <div data-ai-proposal={p.id} data-state={p.state} className="flex flex-col gap-3">
+        {wait ? (
+          <Hint>{t('ai.prop.hint', { дата: formatDateRu(p.till) })}</Hint>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill {...PROPOSAL_LOOK[state]} label={t(`ai.prop.st.${state}`)} />
+            <Hint>
+              {state === 'done'
+                ? [
+                    t('ai.prop.st.done_hint', {
+                      n: written,
+                      из: p.lines.length,
+                      когда: p.decidedAt ? formatMomentRu(new Date(p.decidedAt)) : '',
+                    }),
+                    p.direct ? t('ai.prop.st.direct') : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : t(state === 'expired' ? 'ai.prop.st.expired_hint' : 'ai.prop.st.rejected_hint')}
+            </Hint>
+          </div>
+        )}
+        {p.stop ? (
+          <Note tone="bad" icon="lock">
+            {p.stop}
+          </Note>
+        ) : null}
+        <MiniTable
+          label={t('ai.prop.table')}
+          empty=""
+          columns={[
+            ...p.head.map((label, i) => ({ key: `c${i}`, label })),
+            { key: 'state', label: '' },
+          ]}
+          rows={p.lines.map((l) => {
+            const cells: Record<string, string> = Object.fromEntries(
+              l.cells.map((x, i) => [`c${i}`, x]),
+            );
+            const node = status(l);
+            const muted = wait && (!can(l) || off.has(l.id));
+            return {
+              key: l.id,
+              wide: [...miniWide(cells), 'state'],
+              blank: node ? [] : ['state'],
+              cells: {
+                ...Object.fromEntries(
+                  Object.entries(cells).map(([k, x]) => [
+                    k,
+                    <span
+                      key={k}
+                      className={
+                        muted
+                          ? 'text-faint'
+                          : p.diff && k === 'c2'
+                            ? 'text-muted'
+                            : p.diff && k === 'c3'
+                              ? 'font-semibold'
+                              : undefined
+                      }
+                    >
+                      {x}
+                    </span>,
+                  ]),
+                ),
+                c0: wait ? (
+                  <label className="inline-flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      data-ai-line={l.id}
+                      className={`${CHECKBOX_CLASS} mt-0.5`}
+                      aria-label={t('ai.prop.pick', { что: l.cells.slice(0, 2).join(', ') })}
+                      checked={can(l) && !off.has(l.id)}
+                      disabled={!can(l) || act.busy}
+                      onChange={() => toggle(l.id)}
+                    />
+                    <span className={muted ? 'text-faint' : undefined}>{l.cells[0]}</span>
+                  </label>
+                ) : (
+                  l.cells[0]
+                ),
+                state: node,
+              },
+            };
+          })}
+        />
+        {p.note ? <Note icon="info">{p.note}</Note> : null}
+      </div>
+    </Modal>
+  );
+}
