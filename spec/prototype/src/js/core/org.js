@@ -133,6 +133,8 @@ function feeOwnM(c,m){return (c.feeOwn&&c.feeOwn[m])||null}
 // Срок оплаты за месяц — «день оплаты» этого месяца; если он раньше начала обслуживания или дня, когда контрагента завели, — тот же день следующего месяца
 function feeDue(c,m){let d=mkDate(+m.slice(0,4),+m.slice(5,7),c.feeDay);const s=c.start||'',cr=(c._ca||'').slice(0,10);if(d<s||d<=cr){const n=addMonths(m,1);d=mkDate(+n.slice(0,4),+n.slice(5,7),c.feeDay)}return d}
 // Разовый контрагент вне архива — «Обслуживается»: его отчёты, назначенные вручную, видны в «Просрочено» и «В этом месяце» (ТЗ; решение заказчика 30.10.2026, продукт п. В-14)
+// Разовый, который никогда не был на постоянном обслуживании: ни начислений, ни показателей. Переведённый из постоянных (onceFrom — с какого месяца он разовый) хранит начисления, долг и показатели прежних месяцев (доработки 25.12.2026, ч. 2, П2)
+const noSvc=c=>c.kind==='oneoff'&&!c.onceFrom;
 const cpStatus=c=>c.archived?'В архиве':c.kind==='oneoff'||inService(c,ym(TODAY))?'Обслуживается':'Приостановлен';
 // Отчёт за период нужен, если контрагент обслуживался хотя бы один месяц периода: квартальный и годовой — тоже (ТЗ; решение заказчика 30.10.2026, продукт п. В-11)
 function pInService(c,t,p){const e=ym(pend(t,p));for(let m=ym(pstart(t,p));m<=e;m=addMonths(m,1))if(inService(c,m)&&!feeOffNoRep(c,m))return true;return false}
@@ -145,8 +147,8 @@ const fileName=(t,r)=>`квитанция_${t.short.replace(/[\s.\/]+/g,'')}_${r
 // Галочка «Начислить и за месяцы до заведения в программе» (c.feeFromStart) — с месяца начала обслуживания (Доработки 10.12.2026, блок 2, пункт 3)
 const feeM0=c=>c.feeFromStart?c.start.slice(0,7):maxIso(c.start.slice(0,7),(c._ca||'').slice(0,7));
 // Месяц, за который вообще идёт начисление: не раньше первого месяца начислений и внутри периода обслуживания (будущие месяцы — тоже)
-const feeIn=(c,m)=>c.kind!=='oneoff'&&m>=feeM0(c)&&inService(c,m);
-function feeMonths(c){if(c.kind==='oneoff')return [];const out=[];let m=feeM0(c);const end=ym(TODAY);while(m<=end){if(inService(c,m))out.push(m);m=addMonths(m,1)}return out}
+const feeIn=(c,m)=>!noSvc(c)&&m>=feeM0(c)&&inService(c,m);
+function feeMonths(c){if(noSvc(c))return [];const out=[];let m=feeM0(c);const end=ym(TODAY);while(m<=end){if(inService(c,m))out.push(m);m=addMonths(m,1)}return out}
 // Месяц без обслуживания — 0, своя сумма — она сама; при годовой ставке отметки начисление не меняют (блок 3)
 function feeCharge(c,m){const t=tariffAt(c,m);if(!t)return 0;if(t.per==='Y')return m.slice(5)===t.from.slice(5)?t.amount:0;if(feeOffM(c,m))return 0;const own=feeOwnM(c,m);if(own)return own.a;
   if(m===c.start.slice(0,7)&&c.start.slice(8)!=='01'){if(c.first==='next')return 0;if(c.first==='prorate'){const days=+lastDay(m).slice(8);const left=days-(+c.start.slice(8))+1;return Math.round(t.amount*left/days)}}

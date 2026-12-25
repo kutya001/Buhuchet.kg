@@ -5,7 +5,8 @@ import { aiSectionStop, type AiSection, type AiSectionState, type AiSectionStop 
 /*
  * «Что ИИ может менять» (доработки 25.12.2026, П13, П14, П16): каждое изменение — отдельное действие. Сначала
  * все закрыты, у роли «Владелец» тоже; открывает их ролям владелец. Нужны оба условия: действие открыто роли
- * и у сотрудника есть обычное право. Чего нет в списке (деньги, тарифы, удаление, архив, права), включить нельзя.
+ * и у сотрудника есть обычное право. Чего нет в списке (деньги, удаление, архив, права), включить нельзя.
+ * Стоимость обслуживания (версия 222, П3) меняет только владелец организации: другой роли действие не открыть.
  */
 
 export const AI_ACTIONS = [
@@ -15,6 +16,7 @@ export const AI_ACTIONS = [
   'cp_resp',
   'cp_types',
   'cp_pause',
+  'cp_fee',
   'rep_sum',
   'rep_work',
   'rep_done',
@@ -40,6 +42,8 @@ interface AiActionRule {
   confirm: AiActionConfirm;
   /** «Отменить изменение»: вернуть «Было»; `rollback` — нужны право «Откат статусов» и причина. */
   undo: 'value' | 'rollback' | null;
+  /** Только владелец организации: ни открыть другой роли, ни выполнить за другого нельзя. */
+  owner?: true;
 }
 
 export const AI_ACTION_RULES: Readonly<Record<AiAction, AiActionRule>> = {
@@ -49,6 +53,13 @@ export const AI_ACTION_RULES: Readonly<Record<AiAction, AiActionRule>> = {
   cp_resp: { section: 'cps', permissions: ['createCp', 'assign'], confirm: 'mode', undo: 'value' },
   cp_types: { section: 'cps', permissions: ['assign'], confirm: 'accept', undo: 'value' },
   cp_pause: { section: 'cps', permissions: ['cpPause'], confirm: 'accept', undo: 'rollback' },
+  cp_fee: {
+    section: 'fee',
+    permissions: ['tariff'],
+    confirm: 'accept',
+    undo: 'value',
+    owner: true,
+  },
   rep_sum: { section: 'rep', permissions: ['changeSum'], confirm: 'mode', undo: 'value' },
   rep_work: { section: 'rep', permissions: ['changeStatus'], confirm: 'mode', undo: 'rollback' },
   rep_done: { section: 'rep', permissions: ['changeStatus'], confirm: 'accept', undo: 'rollback' },
@@ -77,15 +88,17 @@ export const aiActAllowed = (action: AiAction, has: (p: PermissionId) => boolean
 /** Почему ИИ сейчас не может это действие; `act_closed` — владелец не включил его роли. */
 export type AiActionStop =
   | AiSectionStop
+  | { why: 'act_owner' }
   | { why: 'act_closed' }
   | { why: 'act_right'; permissions: readonly PermissionId[] };
 
-/** Раздел, доступ роли, обычное право — в этом порядке, как в прототипе (`aiActWhy`). */
+/** Только владелец, раздел, доступ роли, обычное право — в этом порядке, как в прототипе (`aiActWhy`). */
 export function aiActionStop(
   state: AiSectionState & { acts: AiActs },
   action: AiAction,
 ): AiActionStop | null {
   const rule = AI_ACTION_RULES[action];
+  if (rule.owner && !state.subject.isOwner) return { why: 'act_owner' };
   const closed = aiSectionStop(state, rule.section);
   if (closed) return closed;
   if (!aiActOpen(state.acts, state.roleId, action)) return { why: 'act_closed' };

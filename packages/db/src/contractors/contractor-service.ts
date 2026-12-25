@@ -2,10 +2,13 @@ import {
   addMonths,
   archivePeriods,
   cancelPlannedPause,
+  contractorFees,
   formatText,
   inService,
+  lateAfterChange,
   monthLabel,
   monthLabelGen,
+  neverServed,
   notRequiredOnArchive,
   periodEnd,
   OPEN_REPORT_STATUSES,
@@ -21,6 +24,8 @@ import {
   restorePeriods,
   rollbackPause,
   serviceState,
+  tariffAt,
+  toOneoffPeriods,
   toRegularPeriods,
   unarchivePeriods,
   type ContractorGkedConfirmation,
@@ -34,8 +39,9 @@ import {
   type TariffPeriod,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
+import { feeSubject, saveFeeLate } from '../fees/fees';
 import { writeHistory } from '../history';
 import {
   ContractorArchivedError,
@@ -47,6 +53,7 @@ import {
 } from '../reports/reports';
 import { assignments, contractors, contractorTariffs, reports } from '../schema';
 import {
+  dateOfMonth,
   feeOffMonthsOf,
   reportPeriodsOf,
   servicePeriodsOf,
@@ -97,6 +104,8 @@ export type ServiceAction =
   /** Возобновление через ИИ отменили (доработки 25.12.2026, П16): периоды — прежние. */
   | { kind: 'restore'; reason: string; periods: readonly ServicePeriodRow[] }
   | { kind: 'archive' }
+  /** «Перевести в разовые» с месяца (доработки 25.12.2026, часть 2, П2). */
+  | { kind: 'to_oneoff'; from: YearMonth; reason: string }
   | { kind: 'unarchive' }
   | {
       kind: 'to_regular';
@@ -120,6 +129,10 @@ export interface ServiceTexts {
   resumedFrom: string;
   /** Контрагента: «Постоянное обслуживание с {month}». */
   regularFrom: string;
+  /** Контрагента: «Разовый с {month}». */
+  oneoffFrom: string;
+  /** Отчёта: «Не требуется» от перевода в разовые. */
+  reportOneoff: string;
   /** Отчёта: «Не требуется» от приостановки и от архива, «К сдаче» после возобновления. */
   reportPaused: string;
   reportArchived: string;
@@ -156,6 +169,7 @@ async function lockSubject(tx: Tx, id: string, scope: SQL | undefined) {
       startDate: contractors.startDate,
       regimeCode: contractors.regimeCode,
       gkedConfirmation: contractors.gkedConfirmation,
+      oneSum: contractors.oneSum,
       version: contractors.version,
     })
     .from(contractors)
@@ -191,6 +205,7 @@ function plan(
   cp: Subject,
   action: ServiceAction,
   month: YearMonth,
+  paid: boolean,
 ): {
   periods: ServicePeriodRow[];
   archived: boolean;
@@ -199,6 +214,7 @@ function plan(
 } {
   const archived = cp.serviceStatus === 'archived';
   const oneOff = cp.kind === 'oneoff';
+  const native = neverServed(cp);
   if (action.kind === 'unarchive') {
     if (!archived) throw new ContractorNotArchivedError(cp.id);
     return {
@@ -211,7 +227,7 @@ function plan(
   if (archived) throw new ContractorArchivedError(cp.id);
   if (action.kind === 'archive') {
     return {
-      periods: withReasons(archivePeriods(cp.periods, month), cp.periods),
+      periods: native ? cp.periods : withReasons(archivePeriods(cp.periods, month), cp.periods),
       archived: true,
       oneOff,
       set: {},
@@ -221,18 +237,35 @@ function plan(
     if (!oneOff) throw new ContractorRegularError(cp.id);
     const start = `${action.from}-01`;
     return {
-      periods: withReasons(unwrap(toRegularPeriods(cp.periods, action.from, month)), cp.periods),
+      periods: withReasons(
+        unwrap(toRegularPeriods(native ? [] : cp.periods, action.from, month)),
+        cp.periods,
+      ),
       archived: false,
       oneOff: false,
       set: {
         kind: 'regular',
-        // Прототип toRegularDlg: «if(c.start.slice(0,7)<f)c.start=f+'-01'».
-        ...(cp.startDate < start ? { startDate: start } : {}),
+        // Прототип toRegularDlg: «if(c.start.slice(0,7)<f)c.start=f+'-01'»; у бывшего постоянного дата начала
+        // остаётся: к ней относятся прежние начисления (прототип v222 `toRegularDo`).
+        ...(native && cp.startDate < start ? { startDate: start } : {}),
         ...(action.regimeCode !== undefined ? { regimeCode: action.regimeCode } : {}),
         ...(action.gkedConfirmation !== undefined
           ? { gkedConfirmation: action.gkedConfirmation }
           : {}),
       },
+    };
+  }
+  if (action.kind === 'to_oneoff') {
+    if (oneOff) throw new ServiceRefusedError('service_already_oneoff');
+    return {
+      periods: withReasons(
+        unwrap(toOneoffPeriods(cp.periods, action.from, month, paid)),
+        cp.periods,
+      ),
+      archived: false,
+      oneOff: true,
+      // «Платит одной суммой» — только у постоянного (прототип v222 `toOneoffDo`).
+      set: { kind: 'oneoff', oneSum: false },
     };
   }
   if (oneOff) throw new ContractorOneOffError(cp.id);
@@ -333,18 +366,7 @@ function feeOffHits(
   const off: Hit[] = [];
   const on: Hit[] = [];
   for (const r of rows) {
-    const report = {
-      month: r.periodStart.slice(0, 7),
-      last: periodEnd({ period: r.period, start: r.periodStart, event: r.eventDate }).slice(0, 7),
-      status: OPEN_REPORT_STATUSES.has(r.status)
-        ? ('open' as const)
-        : r.status === 'not_required'
-          ? ('not_required' as const)
-          : ('other' as const),
-      submitted: r.submittedOn !== null,
-      byService: r.byService,
-      assigned: r.assigned,
-    };
+    const report = serviceReport(r);
     // Первый месяц правки, который задевает отчёт: причина «<месяц> без обслуживания» — с ним.
     for (const ch of list) {
       const next = reportAfterFeeOff(report, ch.month, ch.on, periods);
@@ -445,19 +467,7 @@ async function applyToReports(
   const on: typeof rows = [];
   const filled: typeof rows = [];
   for (const r of rows) {
-    const report = {
-      month: r.periodStart.slice(0, 7),
-      last: periodEnd({ period: r.period, start: r.periodStart, event: r.eventDate }).slice(0, 7),
-      due: r.dueDate,
-      status: OPEN_REPORT_STATUSES.has(r.status)
-        ? ('open' as const)
-        : r.status === 'not_required'
-          ? ('not_required' as const)
-          : ('other' as const),
-      submitted: r.submittedOn !== null,
-      assigned: r.assigned,
-      byService: r.byService,
-    };
+    const report = serviceReport(r);
     if (action.kind === 'archive') {
       if (notRequiredOnArchive(report, cp.periods, today)) off.push(r);
       continue;
@@ -474,7 +484,11 @@ async function applyToReports(
     tx,
     off,
     'not_required',
-    action.kind === 'archive' ? texts.reportArchived : texts.reportPaused,
+    action.kind === 'archive'
+      ? texts.reportArchived
+      : action.kind === 'to_oneoff'
+        ? texts.reportOneoff
+        : texts.reportPaused,
     'service',
   );
   await setReportStatuses(tx, on, 'todo', texts.reportResumed, null);
@@ -576,6 +590,103 @@ export async function applyFeeOffToReports(
   };
 }
 
+/**
+ * Назначения при смене вида обслуживания (доработки 25.12.2026, часть 2, П2; прототип v222 `toOneoffDo`,
+ * `toRegularDo`). В разовые: «до какого периода» — последний обслуженный месяц (назначенное на потом и все, если
+ * обслуженных месяцев нет, снимаются). Обратно в постоянные: граница, поставленная переводом, убирается.
+ */
+async function applyKindToAssignments(
+  tx: Tx,
+  contractorId: string,
+  to: 'regular' | 'oneoff',
+  periods: readonly ServicePeriod[],
+): Promise<void> {
+  const last = periods.at(-1)?.to ?? null;
+  const live = and(eq(assignments.contractorId, contractorId), isNull(assignments.endedOn));
+  const touched = {
+    version: sql`${assignments.version} + 1`,
+    updatedAt: sql`now()`,
+    updatedBy: sql`app.current_user_id()`,
+  };
+  if (to === 'regular') {
+    if (last)
+      await tx
+        .update(assignments)
+        .set({ untilMonth: null, ...touched })
+        .where(and(live, eq(assignments.untilMonth, dateOfMonth(last))));
+    return;
+  }
+  await tx
+    .update(assignments)
+    .set({ endedOn: sql`(now() at time zone 'Asia/Bishkek')::date`, ...touched })
+    .where(last ? and(live, gt(assignments.fromMonth, dateOfMonth(last))) : live);
+  if (last)
+    await tx
+      .update(assignments)
+      .set({ untilMonth: dateOfMonth(last), ...touched })
+      .where(
+        and(
+          live,
+          sql`(${assignments.untilMonth} is null or ${assignments.untilMonth} > ${dateOfMonth(last)}::date)`,
+        ),
+      );
+}
+
+/**
+ * Ставка с месяца перевода в постоянные: на этот месяц ставка уже есть — она правится, вторая не добавляется; та же
+ * ставка действует и так — журнал не меняется (прототип v222 `toRegularDo`). Возвращает, изменился ли журнал.
+ */
+async function saveRegularTariff(
+  tx: Tx,
+  cp: Subject,
+  from: YearMonth,
+  tariff: { amount: number; period: TariffPeriod; note: string },
+): Promise<boolean> {
+  const journal = await tx
+    .select({
+      id: contractorTariffs.id,
+      amount: contractorTariffs.amount,
+      period: contractorTariffs.period,
+      validFrom: contractorTariffs.validFrom,
+    })
+    .from(contractorTariffs)
+    .where(eq(contractorTariffs.contractorId, cp.id))
+    .orderBy(asc(contractorTariffs.validFrom), asc(contractorTariffs.createdAt));
+  const now = tariffAt(
+    journal.map((x) => ({
+      amount: x.amount,
+      period: x.period as TariffPeriod,
+      from: x.validFrom.slice(0, 7),
+    })),
+    from,
+  );
+  if (now?.amount === tariff.amount && now.period === tariff.period) return false;
+  const same = journal.filter((x) => x.validFrom === dateOfMonth(from)).at(-1);
+  if (same)
+    await tx
+      .update(contractorTariffs)
+      .set({
+        amount: tariff.amount,
+        period: tariff.period,
+        editedBy: sql`app.current_user_id()`,
+        editedAt: sql`now()`,
+        editReason: tariff.note,
+        version: sql`${contractorTariffs.version} + 1`,
+      })
+      .where(eq(contractorTariffs.id, same.id));
+  else
+    await tx.insert(contractorTariffs).values({
+      orgId: cp.orgId,
+      contractorId: cp.id,
+      amount: tariff.amount,
+      period: tariff.period,
+      validFrom: dateOfMonth(from),
+      note: tariff.note,
+      createdBy: sql`app.current_user_id()`,
+    });
+  return true;
+}
+
 /** Причина смены статуса контрагента в «Истории статусов». */
 function statusReason(action: ServiceAction, to: ServiceState, texts: ServiceTexts): string | null {
   switch (action.kind) {
@@ -595,6 +706,8 @@ function statusReason(action: ServiceAction, to: ServiceState, texts: ServiceTex
     case 'rollback':
     case 'restore':
       return action.reason;
+    case 'to_oneoff':
+      return fill(texts.oneoffFrom, { month: monthLabelGen(action.from) });
     case 'to_regular':
       return to === 'paused'
         ? fill(texts.regularFrom, { month: monthLabelGen(action.from) })
@@ -629,7 +742,10 @@ export async function changeService(
   if (context.version !== null && context.version !== cp.version) {
     throw new RecordChangedError('contractor', contractorId, cp.version);
   }
-  const next = plan(cp, action, month);
+  const kindChange = action.kind === 'to_oneoff' || action.kind === 'to_regular';
+  // Плата до смены вида: сумма, начисленная задним числом, получит свой срок, а оплата не останется без месяца.
+  const fee = kindChange ? await feeSubject(tx, contractorId, undefined) : null;
+  const next = plan(cp, action, month, !!fee?.payments.length);
   // Статус в базе (его сверяет с периодами задача по расписанию) — «было» в истории статусов.
   const before = cp.serviceStatus as ServiceState;
   const after = serviceState(next, month);
@@ -645,16 +761,22 @@ export async function changeService(
       updatedBy: sql`app.current_user_id()`,
     })
     .where(eq(contractors.id, contractorId));
-  if (action.kind === 'to_regular' && action.tariff) {
-    await tx.insert(contractorTariffs).values({
-      orgId: cp.orgId,
+  const tariffSaved =
+    action.kind === 'to_regular' && action.tariff
+      ? await saveRegularTariff(tx, cp, action.from, action.tariff)
+      : false;
+  if (action.kind === 'to_regular')
+    await applyKindToAssignments(tx, contractorId, 'regular', cp.periods);
+  if (action.kind === 'to_oneoff')
+    await applyKindToAssignments(tx, contractorId, 'oneoff', next.periods);
+  if (fee) {
+    const moved = await feeSubject(tx, contractorId, undefined);
+    await saveFeeLate(
+      tx,
       contractorId,
-      amount: action.tariff.amount,
-      period: action.tariff.period,
-      validFrom: `${action.from}-01`,
-      note: action.tariff.note,
-      createdBy: sql`app.current_user_id()`,
-    });
+      fee.subject.late ?? [],
+      lateAfterChange(fee.subject, moved!.subject, today),
+    );
   }
   if (after !== before) {
     await writeStatusChange(tx, {
@@ -672,30 +794,33 @@ export async function changeService(
     action: 'update',
     contractorId,
     changes: [
-      ...historyChanges(cp, next, action, before, after),
+      ...historyChanges(cp, next, action, before, after, tariffSaved),
       ...(context.bulk ? [{ field: 'bulk', to: true }] : []),
     ],
     reason: 'reason' in action ? action.reason || null : null,
   });
 
-  const reportsEffect = next.oneOff
-    ? { notRequired: 0, restored: 0 }
-    : await applyToReports(
-        tx,
-        {
-          id: contractorId,
-          archived: next.archived,
-          // Месяцы «Без обслуживания» остаются без отчётов и после возобновления (доработки 10.12.2026, блок 3).
-          periods: periodsWithoutOff(
-            next.periods,
-            (await feeOffMonthsOf(tx, [contractorId], { forReports: true })).get(contractorId) ??
-              [],
-          ),
-        },
-        { action, today, texts },
-      );
+  // У разового отчёты заводят вручную: действия с обслуживанием их не меняют; перевод в разовые — меняет.
+  const reportsEffect =
+    next.oneOff && action.kind !== 'to_oneoff'
+      ? { notRequired: 0, restored: 0 }
+      : await applyToReports(
+          tx,
+          {
+            id: contractorId,
+            archived: next.archived,
+            // Месяцы «Без обслуживания» остаются без отчётов и после возобновления (доработки 10.12.2026, блок 3).
+            periods: periodsWithoutOff(
+              next.periods,
+              (await feeOffMonthsOf(tx, [contractorId], { forReports: true })).get(contractorId) ??
+                [],
+            ),
+          },
+          { action, today, texts },
+        );
   let created = 0;
-  if (!next.archived && !next.oneOff) {
+  // У переведённого в разовые досоздаются отчёты последних месяцев обслуживания, которых ещё нет.
+  if (!next.archived && (!next.oneOff || action.kind === 'to_oneoff')) {
     created += await createDueReports(tx, { today, contractorIds: [contractorId] });
     if (action.kind === 'rollback' && action.fill.length) {
       const fresh = await createMonthReports(tx, {
@@ -719,6 +844,65 @@ export async function changeService(
   return { ...reportsEffect, created, open };
 }
 
+/** Отчёт глазами правил обслуживания (`ServiceReport` домена). */
+const serviceReport = (r: ServiceReportRow) => ({
+  month: r.periodStart.slice(0, 7),
+  last: periodEnd({ period: r.period, start: r.periodStart, event: r.eventDate }).slice(0, 7),
+  due: r.dueDate,
+  status: OPEN_REPORT_STATUSES.has(r.status)
+    ? ('open' as const)
+    : r.status === 'not_required'
+      ? ('not_required' as const)
+      : ('other' as const),
+  submitted: r.submittedOn !== null,
+  assigned: r.assigned,
+  byService: r.byService,
+});
+
+/** «Что изменится» в окне «Перевести в разовые» для одного месяца. */
+export interface ToOneoffImpact {
+  from: YearMonth;
+  /** Отчётов «К сдаче» за месяцы обслуживания останется. */
+  left: number;
+  /** Отчётов за следующие периоды станет «Не требуется». */
+  notRequired: number;
+  /** Обслуженных месяцев не остаётся, а оплата за обслуживание есть: перевести с этого месяца нельзя. */
+  blocked: boolean;
+}
+
+/**
+ * «Что изменится», если перевести в разовые с идущего и со следующего месяца (прототип v222 `onceImpact`): тем же
+ * правилом, что применит `changeService`, без записи. null — нет такого, вне области, в архиве или уже разовый.
+ */
+export async function toOneoffImpact(
+  tx: Tx,
+  id: string,
+  options: { today: IsoDate; scope: SQL | undefined },
+): Promise<{ options: ToOneoffImpact[]; debt: number } | null> {
+  const fee = await feeSubject(tx, id, options.scope);
+  if (!fee || fee.subject.archived || fee.subject.oneOff) return null;
+  const month = options.today.slice(0, 7);
+  const [rows, off] = await Promise.all([
+    lockServiceReports(tx, id, false),
+    feeOffMonthsOf(tx, [id], { forReports: true }),
+  ]);
+  const open = rows.map(serviceReport).filter((r) => r.status === 'open');
+  const paid = fee.payments.length > 0;
+  return {
+    options: [addMonths(month, 1), month].map((from) => {
+      const next = toOneoffPeriods(fee.subject.periods, from, month, paid);
+      const periods = periodsWithoutOff(next.ok ? next.periods : [], off.get(id) ?? []);
+      const notRequired = open.filter(
+        (r) =>
+          reportAfterServiceChange(r, { archived: false, periods }, options.today) ===
+          'not_required',
+      ).length;
+      return { from, left: open.length - notRequired, notRequired, blocked: !next.ok };
+    }),
+    debt: contractorFees(fee.subject, fee.payments, options.today).debt,
+  };
+}
+
 /** Что пишется в историю контрагента: периоды словами, статус и поля перевода в постоянное. */
 function historyChanges(
   cp: Subject,
@@ -726,6 +910,7 @@ function historyChanges(
   action: ServiceAction,
   before: ServiceState,
   after: ServiceState,
+  tariffSaved: boolean,
 ): HistoryChange[] {
   const out: HistoryChange[] = [];
   const was = periodsText(cp.periods);
@@ -743,7 +928,8 @@ function historyChanges(
     if (JSON.stringify(from) === JSON.stringify(value ?? null)) continue;
     out.push({ field, from: from as HistoryValue, to: (value ?? null) as HistoryValue });
   }
-  if (action.kind === 'to_regular' && action.tariff) {
+  if (action.kind === 'to_oneoff') out.push({ field: 'oneoffFrom', to: action.from });
+  if (action.kind === 'to_regular' && action.tariff && tariffSaved) {
     out.push({
       field: 'tariff',
       to: {

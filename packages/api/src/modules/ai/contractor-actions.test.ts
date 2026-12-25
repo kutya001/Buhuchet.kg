@@ -988,6 +988,246 @@ describe.skipIf(!databaseAvailable())('Контрагенты через ИИ', 
     });
   });
 
+  describe('стоимость обслуживания (версия 222, П3)', () => {
+    let staff: { acc: string; token: string };
+    let features: typeof schema.orgSettings.$inferSelect.features;
+    const ownerRole = () => f.a.roles.find((r) => r.isOwner)!.id;
+    const ownerActs = (): AiActs => ({ cp_fee: [ownerRole()] });
+    const tariffs = async (contractorId: string) =>
+      (
+        await admin()
+          .select()
+          .from(schema.contractorTariffs)
+          .where(eq(schema.contractorTariffs.contractorId, contractorId))
+          .orderBy(asc(schema.contractorTariffs.validFrom))
+      ).map((x) => [x.validFrom.slice(0, 7), x.amount, x.period]);
+    /** Обслуживается и заведён с октября: часы базы настоящие, а «сегодня» в тестах — 18.10.2026. */
+    const served = async () => {
+      const cp = await contractor({
+        tariff: { amount: 500_000, period: 'M' },
+        feeDay: 5,
+        startDate: '2026-10-01',
+      });
+      await admin()
+        .update(schema.contractors)
+        .set({ createdAt: new Date('2026-10-01T04:00:00Z') })
+        .where(eq(schema.contractors.id, cp.id));
+      return cp;
+    };
+    /** Неразрывные пробелы сумм — обычными. */
+    const plain = (text: string) => text.replace(/\u00a0/g, ' ');
+    const fee = (inn: string, more: object = {}) => ({ rows: [{ inn, amount: 7000, ...more }] });
+
+    // Дальше ИИ — владельца организации: вход, окно и отмена от его имени.
+    beforeAll(async () => {
+      staff = { acc, token };
+      [{ features }] = (await admin()
+        .select({ features: schema.orgSettings.features })
+        .from(schema.orgSettings)
+        .where(eq(schema.orgSettings.orgId, f.a.orgId))) as [{ features: typeof features }];
+      token = await connect(owner);
+      acc = owner;
+    });
+    beforeEach(() => settings({ features: { ...features, fee: true }, aiActs: ownerActs() }));
+    afterAll(async () => {
+      ({ acc, token } = staff);
+      await settings({ features });
+    });
+
+    it('со следующего месяца: ждёт «Принять» и в «Делать сразу», долг назван, отменяется', async () => {
+      await settings({ aiFast: true });
+      await admin()
+        .update(schema.employees)
+        .set({ aiFast: true })
+        .where(eq(schema.employees.id, f.a.ownerEmployeeId));
+      const cp = await served();
+      const { p } = await propose('propose_service_fee', fee(cp.inn));
+      expect(p.lines[0]!.cells.map(plain)).toEqual([
+        cp.name,
+        'ноября 2026',
+        '5 000 сом в месяц',
+        '7 000 сом в месяц',
+        '—',
+      ]);
+      expect(p.hints.join()).toContain('долг за обслуживание не изменится');
+      expect(await tariffs(cp.id)).toEqual([['2026-10', 500_000, 'M']]);
+      expect((await accept(p)).written).toBe(1);
+      expect(await tariffs(cp.id)).toEqual([
+        ['2026-10', 500_000, 'M'],
+        ['2026-11', 700_000, 'M'],
+      ]);
+      expect((await lastAudit(cp.id)).via).toBe('ai');
+      expect((await undoSeen((await lastLog()).id)).why).toBeNull();
+      expect(await undo((await lastLog()).id)).toBe(1);
+      expect(await tariffs(cp.id)).toEqual([['2026-10', 500_000, 'M']]);
+      expect((await lastAudit(cp.id)).via).toBe('ai_undo');
+    });
+
+    it('текущий месяц: без причины нельзя, долг «было → стало», отмена возвращает прежнюю ставку', async () => {
+      const cp = await served();
+      const no = await ask('propose_service_fee', fee(cp.inn, { month: '2026-10' }));
+      expect(no.id).toBe('');
+      expect(no.text).toContain('Нужна причина');
+      const { p } = await propose(
+        'propose_service_fee',
+        fee(cp.inn, { month: '2026-10', reason: 'Вырос объём' }),
+      );
+      expect(plain(p.hints.join())).toContain('5 000 сом → 7 000 сом');
+      await accept(p);
+      expect(await tariffs(cp.id)).toEqual([['2026-10', 700_000, 'M']]);
+      expect(await undo((await lastLog()).id)).toBe(1);
+      expect(await tariffs(cp.id)).toEqual([['2026-10', 500_000, 'M']]);
+    });
+
+    it('ставку уже поменяли на экране — «изменилось», чужая правка не затирается', async () => {
+      const cp = await served();
+      const { p } = await propose('propose_service_fee', fee(cp.inn));
+      const res = await apiRequest(f.app, 'POST', `/api/contractors/${cp.id}/tariffs`, owner, {
+        amount: 600_000,
+        period: 'M',
+        from: '2026-11',
+      });
+      expect(res.status, await res.clone().text()).toBeLessThan(300);
+      const done = await accept(p);
+      expect(done.written).toBe(0);
+      expect(plain(done.why ?? '')).toContain('6 000 сом в месяц');
+      expect((await tariffs(cp.id)).at(-1)).toEqual(['2026-11', 600_000, 'M']);
+    });
+
+    it('после принятия ставку поправили — отмена не затирает', async () => {
+      const cp = await served();
+      const { p } = await propose('propose_service_fee', fee(cp.inn));
+      await accept(p);
+      const { id } = await lastLog();
+      await admin()
+        .update(schema.contractorTariffs)
+        .set({ amount: 800_000, version: 2 })
+        .where(
+          and(
+            eq(schema.contractorTariffs.contractorId, cp.id),
+            eq(schema.contractorTariffs.validFrom, '2026-11-01'),
+          ),
+        );
+      expect(await undo(id)).toBe(0);
+      expect((await tariffs(cp.id)).at(-1)).toEqual(['2026-11', 800_000, 'M']);
+    });
+
+    it('не владельцу — отказ, даже если роли действие записали; настройка его роли не хранится', async () => {
+      const cp = await served();
+      const { p } = await propose('propose_service_fee', fee(cp.inn));
+      const roleId = f.templateRole(f.a, 'acc');
+      const rights = ['fee', 'tariff'].map((permissionId) => ({
+        orgId: f.a.orgId,
+        roleId,
+        permissionId,
+      }));
+      await admin().insert(schema.rolePermissions).values(rights).onConflictDoNothing();
+      await settings({ aiActs: { cp_fee: [ownerRole(), roleId] } });
+      const mine = token;
+      token = staff.token;
+      try {
+        const no = await ask('propose_service_fee', fee(cp.inn));
+        expect(no.failed).toBe(true);
+        expect(no.text).toContain('только владельцу организации');
+      } finally {
+        token = mine;
+      }
+      // Сменился владелец: ждущее предложение прежнего владельца сервер не запишет, внесённое — не отменит.
+      const demote = (role: string) =>
+        admin()
+          .update(schema.employees)
+          .set({ roleId: role })
+          .where(eq(schema.employees.id, f.a.ownerEmployeeId));
+      const second = await propose('propose_service_fee', fee((await served()).inn));
+      await accept(second.p);
+      const { id } = await lastLog();
+      await admin()
+        .update(schema.employees)
+        .set({ roleId: ownerRole() })
+        .where(eq(schema.employees.id, employee('chief-a')));
+      await demote(roleId);
+      try {
+        const res = await apiRequest(f.app, 'POST', `/api/ai/proposals/${p.id}/accept`, owner, {
+          lines: [p.lines[0]!.id],
+        });
+        expect(res.status, await res.clone().text()).toBe(403);
+        expect(await tariffs(cp.id)).toHaveLength(1);
+        const back = await apiRequest(f.app, 'POST', `/api/ai/log/${id}/undo`, owner, {
+          reason: '',
+        });
+        expect(back.status === 200 ? ((await back.json()) as { undone: number }).undone : 0).toBe(
+          0,
+        );
+      } finally {
+        await demote(ownerRole());
+        await admin()
+          .update(schema.employees)
+          .set({ roleId: f.templateRole(f.a, 'chief') })
+          .where(eq(schema.employees.id, employee('chief-a')));
+        for (const { permissionId } of rights)
+          await admin()
+            .delete(schema.rolePermissions)
+            .where(
+              and(
+                eq(schema.rolePermissions.roleId, roleId),
+                eq(schema.rolePermissions.permissionId, permissionId),
+              ),
+            );
+      }
+      // Настройки организации такую роль у действия не сохраняют.
+      const [now] = await admin()
+        .select({ version: schema.orgSettings.version })
+        .from(schema.orgSettings)
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+      await settings({ aiActs: {} });
+      const saved = await apiRequest(f.app, 'PATCH', '/api/org/policy', owner, {
+        version: now!.version,
+        aiActs: { cp_fee: [ownerRole(), roleId] },
+      });
+      expect(saved.status, await saved.clone().text()).toBe(200);
+      const [after] = await admin()
+        .select({ acts: schema.orgSettings.aiActs })
+        .from(schema.orgSettings)
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+      expect(after!.acts).toEqual({ cp_fee: [ownerRole()] });
+    });
+
+    it('разовый, тот же размер, раньше начислений, чужая организация — в «Не вошло»; модуль выключен — отказ', async () => {
+      const cp = await served();
+      const oneoff = await contractor({ kind: 'oneoff', reports: [], tariff: null });
+      const inB = nextInn();
+      await admin()
+        .insert(schema.contractors)
+        .values({
+          orgId: f.b.orgId,
+          name: 'ОсОО «Соседи по плате»',
+          inn: inB,
+          phone: PHONE,
+          formCode: 'ФС-01',
+          startDate: '2026-01-15',
+          responsibleEmployeeId: employee('acc-b'),
+        });
+      const { text, id } = await ask('propose_service_fee', {
+        rows: [
+          { inn: cp.inn, amount: 5000 },
+          { inn: oneoff.inn, amount: 1 },
+          { inn: inB, amount: 1 },
+        ],
+      });
+      expect(id).toBe('');
+      expect(text).toContain('Ставка уже такая');
+      expect(text).toContain('Разовый контрагент: платы');
+      expect(text).not.toContain('Соседи по плате');
+      const early = await ask(
+        'propose_service_fee',
+        fee(cp.inn, { month: '2026-01', reason: 'Поздно внесли' }),
+      );
+      expect(early.text).toContain('Не раньше');
+      await settings({ features: { ...features, fee: false } });
+      expect((await ask('propose_service_fee', fee(cp.inn))).failed).toBe(true);
+    });
+  });
+
   it('«Проверь мою базу»: чего не хватает, свои — только видимые, телефонов нет', async () => {
     // Контрагенты соседних тестов не занимают страницу ответа.
     await admin()

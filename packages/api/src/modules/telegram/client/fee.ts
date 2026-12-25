@@ -31,6 +31,7 @@ import {
   type IsoDate,
   type TelegramTemplateKey,
   type Translate,
+  neverServed,
 } from '@buhuchet/domain';
 import {
   ContractorFeeTelegram,
@@ -106,13 +107,13 @@ async function feeTelegramOf(
     telegram: !!o.features.telegram,
     cppage: !!o.features.cppage,
     fee: !!o.features.fee,
-    oneOff: cp.oneOff,
+    oneOff: neverServed({ kind: cp.oneOff ? 'oneoff' : 'regular', periods: cp.periods }),
     debt: fees.debt,
     linked,
   });
   if (!shown) return { cp, fees, shown, refusal: null, params: null } as const;
   const sentAt = await manualFeeSentAt(tx, cp.id, o.today, { lock: o.lock });
-  const requisite = await feeRequisiteOf(tx, o.t, { id: cp.id, oneOff: cp.oneOff });
+  const requisite = await feeRequisiteOf(tx, o.t, { id: cp.id });
   const reachable = await contractorTelegramRecipients(tx, cp.id);
   const recipients = reachable.filter((r) => !r.noDebt);
   const refusal: CpTgFeeRefusal | null = feeTelegramRefusal({

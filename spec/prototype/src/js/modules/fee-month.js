@@ -43,12 +43,19 @@ const feeOffTxt=c=>{const k=Object.keys(c.feeOff||{}).sort();return k.length?'Б
 
 /* ── Блок 2: ставка с любого месяца ── */
 // Окно «Новая ставка» (карточка → «Обслуживание») и «Стоимость обслуживания: <контрагент>» (o.list — из списка контрагентов)
+// Запись ставки — одна для окна и для предложения ИИ (доработки 25.12.2026, ч. 2, П3)
+const feeRateMut=(x,s)=>{if(s.pre)x.feeFromStart=true;const e=x.tariffs.find(t=>t.from===s.from);if(e){e.amount=s.n;e.per=s.per}else x.tariffs.push({amount:s.n,per:s.per,from:s.from})};
+function feeRateDo(c,s){const cur=ym(TODAY),e=c.tariffs.find(t=>t.from===s.from),I=feeImpact(c,x=>feeRateMut(x,s)),b0=feeSnap(c),was=e?`${som(e.amount)} ${feePer(e)}`:'';
+  if(s.pre)c.feeFromStart=true;
+  if(e)Object.assign(e,{amount:s.n,per:s.per,edited:{by:S.me,at:nowStamp(),why:s.why}});else c.tariffs.push({amount:s.n,per:s.per,from:s.from,by:S.me,at:TODAY,note:s.why||s.note||''});
+  feeMarkLate(c,b0);touch(c);
+  log('cp',c.id,`${e?`Изменена ставка с ${ymG(s.from)}: ${was} → ${som(s.n)} ${feePer({per:s.per})}`:`Новая ставка ${som(s.n)} ${feePer({per:s.per})} с ${ymG(s.from)}`}${s.from<=cur?' (задним числом)':''}${s.pre?`; начисления и за месяцы до заведения в программе, с ${ymG(c.start.slice(0,7))}`:''}${s.why?'. Причина: '+s.why:''}. Долг за обслуживание: ${som(I.d0)} → ${som(I.d1)}`,c.id);return I}
 function feeRateDlg(c,o={}){if(!c)return;const cur=ym(TODAY),has=c.tariffs.length,ct=curTariff(c)||c.tariffs.slice().sort((a,b)=>a.from<b.from?1:-1)[0];
   const st={sum:ct?String(ct.amount):'',per:ct?ct.per||'M':'M',from:o.from||(has?(o.list?cur:addMonths(cur,1)):maxIso(feeMin(c),feeMin(c))),why:'',pre:false};
   if(!has&&st.from>addMonths(cur,1))st.from=feeMin(c);
   const early=feeEarly(c)&&!c.feeFromStart;
   const ex=()=>c.tariffs.find(t=>t.from===st.from);
-  const mut=x=>{const n=parseNum(st.sum);if(isNaN(n)||n<0||!st.from)return;if(st.pre)x.feeFromStart=true;const e=x.tariffs.find(t=>t.from===st.from);if(e){e.amount=n;e.per=st.per}else x.tariffs.push({amount:n,per:st.per,from:st.from})};
+  const mut=x=>{const n=parseNum(st.sum);if(isNaN(n)||n<0||!st.from)return;feeRateMut(x,{...st,n})};
   const next=()=>c.tariffs.filter(t=>t.from>st.from).sort((a,b)=>a.from<b.from?-1:1)[0];
   const span=()=>{if(!st.from)return '';const n=next();return n?`Действует с ${ymG(st.from)} по ${ymLabel(addMonths(n.from,-1))}; с ${ymG(n.from)} остаётся ставка ${som(n.amount)}`:`Действует с ${ymG(st.from)} и дальше`};
   const needWhy=()=>!!ex()||(!!st.from&&st.from<=cur);
@@ -68,11 +75,7 @@ function feeRateDlg(c,o={}){if(!c)return;const cur=ym(TODAY),has=c.tariffs.lengt
       $('#tf-ok',el).onclick=()=>{const n=parseNum(st.sum),min=feeMin(c,st.pre),e=ex(),why=st.why.trim();
         const ok=[setErr(el,'tf-sum',isNaN(n)||n<0?'Введите сумму: 0 или больше':''),setErr(el,'tf-from',!st.from?'Укажите месяц':st.from<min?`Не раньше: ${ymLabel(min)} — с этого месяца идут начисления${early&&!st.pre?'. Раньше — отметьте «Начислить и за месяцы до заведения»':''}`:''),setErr(el,'tf-why',needWhy()&&!why?'Укажите причину':'')].every(Boolean);if(!ok)return;
         if(e&&Math.abs(e.amount-n)<0.001&&(e.per||'M')===st.per&&!st.pre){mm.close();return toast('Изменений нет')}
-        const I=feeImpact(c,mut),b0=feeSnap(c),was=e?`${som(e.amount)} ${feePer(e)}`:'';
-        if(st.pre)c.feeFromStart=true;
-        if(e)Object.assign(e,{amount:n,per:st.per,edited:{by:S.me,at:nowStamp(),why}});else c.tariffs.push({amount:n,per:st.per,from:st.from,by:S.me,at:TODAY,note:why||(o.list?'Указана в списке контрагентов':'')});
-        feeMarkLate(c,b0);touch(c);
-        log('cp',c.id,`${e?`Изменена ставка с ${ymG(st.from)}: ${was} → ${som(n)} ${feePer({per:st.per})}`:`Новая ставка ${som(n)} ${feePer({per:st.per})} с ${ymG(st.from)}`}${st.from<=cur?' (задним числом)':''}${st.pre?`; начисления и за месяцы до заведения в программе, с ${ymG(c.start.slice(0,7))}`:''}${why?'. Причина: '+why:''}. Долг за обслуживание: ${som(I.d0)} → ${som(I.d1)}`,c.id);
+        const I=feeRateDo(c,{n,per:st.per,from:st.from,pre:st.pre,why,note:o.list?'Указана в списке контрагентов':''});
         mm.close();refreshAll();const dd=feeR2(I.d1-I.d0);toast(`${e?'Ставка изменена':o.list?'Стоимость обслуживания указана':'Ставка добавлена в журнал'}${dd?`: долг за обслуживание ${dd>0?'вырос':'уменьшился'} на ${som(Math.abs(dd))}`:''}`)}}})});
 }
 

@@ -51,6 +51,7 @@ import {
   type TelegramTemplateKey,
   type Translate,
   type Tyiyn,
+  neverServed,
 } from '@buhuchet/domain';
 import type { ApiDeps, Job, JobContext } from '../../../deps';
 import { dueOrgIds } from '../../../jobs/due-orgs';
@@ -92,12 +93,20 @@ async function templateText(
 // ОТКЛОНЕНИЕ: docs/deviations.md#К-5
 export async function contractorClientDebt(
   tx: Tx,
-  o: { contractorId: string; oneOff: boolean; today: IsoDate; fee: boolean; taxpay: boolean },
+  o: { contractorId: string; today: IsoDate; fee: boolean; taxpay: boolean },
 ): Promise<CpDebt> {
   let fee: Tyiyn | null = null;
-  if (o.fee && !o.oneOff && (await contractorPageSectionShown(tx, o.contractorId, 'fee'))) {
+  if (o.fee && (await contractorPageSectionShown(tx, o.contractorId, 'fee'))) {
     const found = await feeSubject(tx, o.contractorId, undefined);
-    if (found) fee = contractorFees(found.subject, found.payments, o.today).debt;
+    // Не был на постоянном обслуживании — платы у него нет вовсе.
+    if (
+      found &&
+      !neverServed({
+        kind: found.subject.oneOff ? 'oneoff' : 'regular',
+        periods: found.subject.periods,
+      })
+    )
+      fee = contractorFees(found.subject, found.payments, o.today).debt;
   }
   let short: Tyiyn | null = null;
   if (o.taxpay && (await contractorPageSectionShown(tx, o.contractorId, 'money'))) {
@@ -176,12 +185,12 @@ async function debtMessage(
 async function prepareFeeSoon(
   tx: Tx,
   t: Translate,
-  cp: { id: string; name: string; kind: string; serviceStatus: string },
+  cp: { id: string; name: string; serviceStatus: string },
   recipients: readonly { linkId: string; chatId: number }[],
   today: IsoDate,
   days: readonly number[],
 ): Promise<PreparedClientMessage[]> {
-  if (cp.kind === 'oneoff' || cp.serviceStatus === 'archived') return [];
+  if (cp.serviceStatus === 'archived') return [];
   if (!(await contractorPageSectionShown(tx, cp.id, 'fee'))) return [];
   const found = await feeSubject(tx, cp.id, undefined);
   if (!found) return [];
@@ -196,7 +205,7 @@ async function prepareFeeSoon(
   const done = await autoFeeLinkIds(tx, cp.id, today);
   const fresh = recipients.filter((r) => !done.has(r.linkId));
   if (!fresh.length) return [];
-  const requisite = await feeRequisiteOf(tx, t, { id: cp.id, oneOff: false });
+  const requisite = await feeRequisiteOf(tx, t, { id: cp.id });
   const [heading, text, paid, receipt] = await Promise.all([
     templateText(tx, 'tgCpFeeHead', { срок: formatDateRu(soon.due) }),
     templateText(tx, 'tgCpFeeSoon', {
@@ -284,7 +293,6 @@ async function prepareDebt(
     if (!fresh.length && !retry.length) continue;
     const debt = await contractorClientDebt(tx, {
       contractorId,
-      oneOff: cp.kind === 'oneoff',
       today,
       fee: settings.fee,
       taxpay: settings.taxpay,

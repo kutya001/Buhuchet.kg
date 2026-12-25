@@ -50,15 +50,35 @@ function resumeDlg(c){const l=lastPeriod(c);const plan=l&&!l.to&&l.from>ym(TODAY
       const r=cpResumeDo(c,f);m.close();refreshAll();toast(`Обслуживание возобновится с ${ymG(f)}${r.on?`, отчётов вернулось в работу: ${r.on}`:''}`,'play')}}})});
 }
 function unpauseCp(c){const pp=planPause(c);if(!pp)return;if(!can('rollback'))return toast('Нет права «Откат статусов»','alert',true);confirmDlg({title:'Отменить приостановку?',text:`Запланированная пауза с ${ymG(pp.from)}${pp.resume?` и возобновление с ${ymG(pp.resume)}`:''} отменятся, обслуживание продолжится без перерыва.`,ok:'Отменить приостановку',run:()=>{if(pp.fut)c.periods.pop();pp.prev.to=null;applyService(c);log('cp',c.id,'Приостановка отменена',c.id);refreshAll();toast('Приостановка отменена')}})}
-function toRegularDlg(c){const fee=feat('fee')&&can('fee');const st={per:'M'};
+// Разовый → постоянный. Бывшему постоянному периоды и дата начала не переписываются: начисления, долг и отчёты прежних месяцев остаются
+function toRegularDo(c,f,o={}){const was=c.onceFrom,l=lastPeriod(c),b0=feeSnap(c);
+  if(was){const u=addMonths(was,-1);c.assign.forEach(a=>{if(!a.to&&a.until===u)delete a.until});if(l&&l.to&&l.to>=addMonths(f,-1))l.to=null;else c.periods.push({from:f,to:null});delete c.onceFrom}
+  else{if(l&&!l.to){if(l.from<f)l.to=addMonths(f,-1);else c.periods.pop()}c.periods.push({from:f,to:null});if(c.start.slice(0,7)<f)c.start=f+'-01'}
+  c.kind='regular';if(o.regime!=null)c.regime=o.regime;
+  if(o.fee!=null){const e=c.tariffs.find(t=>t.from===f),ct=tariffAt(c,f);if(e){if(e.amount!==o.fee||(e.per||'M')!==o.per)Object.assign(e,{amount:o.fee,per:o.per,edited:{by:S.me,at:nowStamp(),why:'Переход на постоянное обслуживание'}})}else if(!ct||ct.amount!==o.fee||(ct.per||'M')!==o.per)c.tariffs.push({amount:o.fee,per:o.per,from:f,by:S.me,at:TODAY,note:'Переход на постоянное обслуживание'})}
+  feeMarkLate(c,b0);touch(c);const r=was?applyService(c):{on:0};log('cp',c.id,`Переведён в постоянное обслуживание с ${ymG(f)}`,c.id);return r}
+function toRegularDlg(c){const fee=feat('fee')&&can('fee'),ct=c.onceFrom&&curTariff(c),st={per:ct?ct.per||'M':'M'};
   openModal({form:true,render:m=>({title:'Перевести в постоянное обслуживание',sub:esc(c.name),body:`<div class="form">${fld('Начало обслуживания',inp('tr-from',ym(TODAY),`type="month" min="${ym(TODAY)}"`),{req:true,id:'tr-from'})}${fld('Режим налогообложения',sel('tr-reg',[['','— не указан —'],...DICT.regimes.items.filter(x=>x.active).map(x=>[x.name,REGIME_FULL[x.name]||x.name])],c.regime||''),{id:'tr-reg'})}
-    ${fee?fld('Стоимость обслуживания, сом',`<div class="row" style="flex-wrap:nowrap">${inp('tr-fee','','inputmode="decimal" class="inp tnum"')}${sel('tr-per',[['M','в месяц'],['Y','в год']],st.per,'style="width:auto"')}</div>`,{req:true,id:'tr-fee'}):''}</div>
-    <div class="note">${ic('info')}<span>После сохранения откроется выбор отчётов, которые сдаёт контрагент. Разовые услуги и проекты останутся в его карточке.</span></div>`,
+    ${fee?fld('Стоимость обслуживания, сом',`<div class="row" style="flex-wrap:nowrap">${inp('tr-fee',ct?String(ct.amount):'','inputmode="decimal" class="inp tnum"')}${sel('tr-per',[['M','в месяц'],['Y','в год']],st.per,'style="width:auto"')}</div>`,{req:true,id:'tr-fee',hint:ct?'Подставлена прежняя ставка':''}):''}</div>
+    <div class="note">${ic('info')}<span>${c.onceFrom?'Прежние начисления, оплаты и отчёты остаются, месяцы без обслуживания не начисляются. ':''}После сохранения откроется выбор отчётов, которые сдаёт контрагент. Разовые услуги и проекты останутся в его карточке.</span></div>`,
     foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="tr-ok">Дальше: выбрать отчёты</button>',
-    mount(el){$('#tr-ok',el).onclick=()=>{const f=val(el,'tr-from');if(!setErr(el,'tr-from',f?'':'Укажите месяц'))return;let n=NaN;if(fee){n=parseNum(val(el,'tr-fee'));if(!setErr(el,'tr-fee',isNaN(n)||n<0?'Введите сумму, 0 — допустимо':''))return}
-      c.kind='regular';c.regime=val(el,'tr-reg');{const lp=c.periods[c.periods.length-1];if(lp&&!lp.to){if(lp.from<f)lp.to=addMonths(f,-1);else c.periods.pop()}}c.periods.push({from:f,to:null});if(c.start.slice(0,7)<f)c.start=f+'-01';if(fee)c.tariffs.push({amount:n,per:val(el,'tr-per'),from:f,by:S.me,at:TODAY,note:'Переход на постоянное обслуживание'});
-      log('cp',c.id,`Переведён в постоянное обслуживание с ${ymG(f)}`,c.id);m.close();refreshAll();pickForCp(c)}}})});
+    mount(el){$('#tr-ok',el).onclick=()=>{const f=val(el,'tr-from');if(!setErr(el,'tr-from',!f?'Укажите месяц':f<ym(TODAY)?'Прошлые месяцы не меняются':''))return;let n=null;if(fee){n=parseNum(val(el,'tr-fee'));if(!setErr(el,'tr-fee',isNaN(n)||n<0?'Введите сумму, 0 — допустимо':''))return}
+      toRegularDo(c,f,{regime:val(el,'tr-reg'),fee:n,per:fee?val(el,'tr-per'):'M'});m.close();refreshAll();pickForCp(c)}}})});
 }
+/* Постоянный → разовый (доработки 25.12.2026, ч. 2, П2): с этого или со следующего месяца. Обслуживание заканчивается месяцем раньше:
+   начисления, долг, оплаты и отчёты за месяцы обслуживания остаются, отчёты за следующие периоды — «Не требуется», новые не создаются */
+const onceCut=(c,f)=>{const e=addMonths(f,-1);return (c.periods||[]).filter(p=>p.from<=e).map(p=>({from:p.from,to:p.to&&p.to<e?p.to:e}))};
+// Что изменится: отчёты, которые останутся к сдаче, и которые станут «Не требуется»
+function onceImpact(c,f){const x=Object.assign({},c,{periods:onceCut(c,f)}),L=REPORTS.filter(r=>r.cp===c.id&&!r.superseded&&OPEN.has(r.status)),off=L.filter(r=>!pInService(x,tFor(r),r.p)&&r.due>=addDays(TODAY,-31));
+  return {left:L.length-off.length,off:off.length,none:!x.periods.length,paid:Object.entries(c.feePaid||{}).some(([m,v])=>m>=f&&v>0)}}
+function toOneoffDo(c,f,why){const e=addMonths(f,-1),b0=feeSnap(c);c.periods=onceCut(c,f);const r=applyService(c);c.assign.forEach(a=>{if(a.to)return;if(!c.periods.length)a.to=TODAY;else if(!a.until||a.until>e)a.until=e});
+  c.kind='oneoff';c.oneSum=false;if(c.periods.length)c.onceFrom=f;feeMarkLate(c,b0);touch(c);log('cp',c.id,`Переведён в разовые с ${ymG(f)}${why?`. Причина: ${why}`:''}`,c.id);return r}
+function toOneoffDlg(c){const cur=ym(TODAY),st={f:addMonths(cur,1),why:''};
+  openModal({form:true,render:m=>{const I=onceImpact(c,st.f),bad=I.none&&I.paid,feeV=feat('fee')&&can('fee');return {title:'Перевести в разовые',sub:esc(c.name),body:`<div class="form">${fld('Разовый с месяца',sel('to-from',[[addMonths(cur,1),`${ymLabel(addMonths(cur,1))}, со следующего месяца`],[cur,`${ymLabel(cur)}, с начала этого месяца`]],st.f),{req:true,full:true,id:'to-from'})}${fld('Причина',inp('to-why',st.why,'placeholder="Например: клиент перешёл на разовые консультации" maxlength="300"'),{full:true,id:'to-why'})}</div>
+    <div class="box flat"><h3>Что изменится с ${ymG(st.f)}</h3><ul class="to-l"><li>Плата за обслуживание больше не начисляется, регулярные отчёты и показатели не создаются.</li><li>Отчётов «К сдаче» за месяцы обслуживания останется: <b>${I.left}</b>. Их нужно сдать; за последний месяц обслуживания отчёты создадутся, если их ещё нет.</li>${I.off?`<li>Отчётов за следующие периоды станет «Не требуется»: <b>${I.off}</b>.</li>`:''}<li>Прошлые отчёты и оплаты остаются.${feeV&&c.feeDebt?` Долг за обслуживание ${som(c.feeDebt)} тоже остаётся.`:''}</li></ul></div>
+    ${bad?`<div class="note warn">${ic('alert')}<span>За этот месяц уже есть оплата за обслуживание: выберите следующий месяц.</span></div>`:`<div class="note">${ic('info')}<span>Разовые услуги и проекты вести можно. Вернуть на постоянное обслуживание можно в любой момент: «Действия» → «Перевести в постоянное обслуживание».</span></div>`}`,
+    foot:`<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="to-ok" ${bad?'disabled':''}>Перевести в разовые</button>`,
+    mount(el){$('#to-from',el).onchange=e=>{st.f=e.target.value;m.draw()};$('#to-why',el).oninput=e=>{st.why=e.target.value};$('#to-ok',el).onclick=()=>{const r=toOneoffDo(c,st.f,st.why.trim());m.close();refreshAll();toast(`Контрагент разовый с ${ymG(st.f)}${r.off?`, отчётов «Не требуется»: ${r.off}`:''}`,'repeat')}}}}})}
 
 /* ── Общие блоки: файлы, история, оплата частями ── */
 const FBOX={};

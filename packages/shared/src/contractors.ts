@@ -357,6 +357,11 @@ export const Contractor = z.object({
   /** Телефон по маске справочника «Коды телефонов»: «+996 505 890 076». */
   phoneText: z.string(),
   kind: z.enum(CONTRACTOR_KINDS),
+  /**
+   * С какого месяца разовый, если переведён из постоянных (доработки 25.12.2026, часть 2, П2): у него остаются вкладки
+   * «Обслуживание» и «Показатели» за прежние месяцы. null — постоянный или разовый с самого начала.
+   */
+  oneOffSince: YearMonth.nullable(),
   form: Named.extend({ declarationFor: z.enum(['org', 'ip']) }),
   regime: Named.nullable(),
   regime2: Named.nullable(),

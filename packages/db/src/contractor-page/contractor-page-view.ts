@@ -1,3 +1,4 @@
+import { everServed } from '../contractors/service-periods';
 import {
   FILE_SOURCE_KINDS,
   formatPhone,
@@ -68,7 +69,8 @@ const phoneOf = (phone: string | null, codes: Codes): PagePhoneText | null => {
 export interface PageContractorFacts {
   paysTo: PaysTo;
   responsibleEmployeeId: string | null;
-  oneOff: boolean;
+  /** Не был на постоянном обслуживании: раздела об оплате обслуживания нет. */
+  neverServed: boolean;
   head: string;
   contact: string;
   phone: string;
@@ -82,7 +84,7 @@ export async function pageContractorFacts(
     .select({
       paysTo: contractors.paysTo,
       responsibleEmployeeId: contractors.responsibleEmployeeId,
-      kind: contractors.kind,
+      neverServed: sql<boolean>`not ${everServed()}`,
       head: contractors.head,
       contact: contractors.contact,
       phone: contractors.phone,
@@ -93,7 +95,7 @@ export async function pageContractorFacts(
   return {
     paysTo: row.paysTo as PaysTo,
     responsibleEmployeeId: row.responsibleEmployeeId,
-    oneOff: row.kind === 'oneoff',
+    neverServed: row.neverServed,
     head: row.head,
     contact: row.contact,
     phone: row.phone,

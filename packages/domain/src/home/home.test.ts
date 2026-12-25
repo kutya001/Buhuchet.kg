@@ -113,7 +113,7 @@ describe('Выручка по контрагентам (прототип revenue
       ],
       feeDebt: 200_000,
     }),
-    cp({ id: 'b', oneOff: true, charges: [{ month: '2026-10', charge: 99 }], serviceDebt: 30_000 }),
+    cp({ id: 'b', oneOff: true, charges: [], serviceDebt: 30_000 }),
     cp({ id: 'c', archived: true, feeDebt: 70_000 }),
     cp({ id: 'd' }),
   ];

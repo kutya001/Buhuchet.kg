@@ -1,10 +1,13 @@
 'use client';
 
 import {
+  aiRoleAccess,
   PERMISSION_IDS,
   roleFormLock,
   roleScopeLock,
+  sameAiRole,
   SCOPE_GROUPS,
+  type AiRoleAccess,
   type PermissionId,
   type RoleSaveEditor,
   type UiTextKey,
@@ -19,12 +22,15 @@ import {
   RecordChangedNotice,
   useToast,
 } from '@buhuchet/ui';
+import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
 import type { ApiErrorLike } from '../l10n/translate';
 import { useErrorText, useT } from '../l10n/provider';
+import { policyQuery } from '../org/org-data';
 import { useShell } from '../shell/context';
 import { PermissionGroups } from './permission-groups';
+import { useAiRoleSave } from './role-ai';
 import type { CatalogPermission, PermissionState } from './permission-view';
 
 /** Почему галочка закрыта (`RoleLock`) — текст `roles.lock.<код>`. */
@@ -76,7 +82,8 @@ const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
  * роль, право выдаёт только владелец, у не владельца — права, которого нет у его роли), переключатель
  * «Все контрагенты» — там, где его нет у роли не владельца (`roleScopeLock`; ТЗ, решение заказчика
  * 27.10.2026); остальные отказы сервера (docs/deviations.md, п. 15) — текстом над правами. Запись
- * изменили другие — «Запись изменена другим пользователем» и «Перечитать».
+ * изменили другие — «Запись изменена другим пользователем» и «Перечитать». Ниже прав — «Доступы ИИ» роли
+ * (версия 222, П1): меняет их только владелец, сохраняет та же кнопка.
  */
 export function RoleForm({
   role: initial,
@@ -103,13 +110,19 @@ export function RoleForm({
   const [refusal, setRefusal] = useState<string | undefined>();
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
+  const policy = useQuery(policyQuery).data;
+  const saveAi = useAiRoleSave();
+  const [ai, setAi] = useState<{ was: AiRoleAccess; now: AiRoleAccess } | null>(null);
+  const aiSeen = policy && aiRoleAccess(policy, role.id);
+  const aiDirty = !!ai && !sameAiRole(ai.was, ai.now);
   const lockWith = (selected: ReadonlySet<PermissionId>) => (p: PermissionId) =>
     roleFormLock(editor, role, p, selected);
   const scopes = Object.fromEntries(SCOPE_GROUPS.map((g) => [g, state.scopes[g] ?? 'own']));
-  const dirty =
+  const roleDirty =
     name !== role.name ||
     !sameSet(state.selected, new Set(role.permissions)) ||
     SCOPE_GROUPS.some((g) => scopes[g] !== (role.scopes[g] ?? 'own'));
+  const dirty = roleDirty || aiDirty;
 
   const showError = (error: ApiErrorLike) => {
     if (error.code === 'role_name_taken') return setNameError(errorText(error));
@@ -142,6 +155,19 @@ export function RoleForm({
     if (!dirty) return onClose();
     setBusy(true);
     setRefusal(undefined);
+    if (ai && aiDirty) {
+      const error = await saveAi(role.id, ai.was, ai.now);
+      if (error) {
+        setBusy(false);
+        return setRefusal(errorText(error));
+      }
+      setAi(null);
+    }
+    if (!roleDirty) {
+      setBusy(false);
+      onClose();
+      return toast(t('roles.form.done'), { icon: 'shield' });
+    }
     const res = await callApi(() =>
       api.api.roles[':id'].$patch({
         param: { id: role.id },
@@ -230,6 +256,17 @@ export function RoleForm({
             setState(next);
             setRefusal(undefined);
           }}
+          ai={
+            policy &&
+            aiSeen && {
+              access: ai?.now ?? aiSeen,
+              ownerRole: false,
+              enabled: policy.aiEnabled,
+              onChange: editor.isOwner
+                ? (now) => setAi({ was: ai?.was ?? aiSeen, now })
+                : undefined,
+            }
+          }
         />
       </div>
     </Modal>

@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { IsoDate, Uuid } from './common';
 
 /*
- * Подключение ИИ (доработки 25.12.2026; прототип v221 `modules/ai.js`): просьба Claude о доступе, окно
- * «Разрешить Claude доступ?», подключения и «Что доступно ИИ».
+ * Подключение ИИ (доработки 25.12.2026; прототип v221 `modules/ai.js`): просьба ИИ о доступе, окно
+ * «Разрешить … доступ?», подключения и «Что доступно ИИ».
  */
 
 /** Просьба о доступе: из `/api/oauth/authorize` в адрес окна и обратно; проверяется заново при ответе. */
@@ -24,11 +24,13 @@ export const AiConnectParam = z
   .max(2700)
   .regex(/^[A-Za-z0-9_-]+$/);
 
-/** Окно «Разрешить Claude доступ?»: кому, от чьего имени и можно ли. */
+/** Окно «Разрешить … доступ?»: кому, от чьего имени и можно ли. */
 export const AiConsent = z.object({
   person: z.string(),
   /** Организация; у администратора платформы — пусто. */
   orgName: z.string().nullable(),
+  /** Чей ИИ просит доступ — по адресу возврата, а не по названию от самого приложения. */
+  vendor: z.enum(['Claude', 'ChatGPT']),
   /** Куда вернётся ответ: узел адреса; `local` — программа на этом компьютере (Claude Code). */
   host: z.string(),
   local: z.boolean(),
@@ -40,7 +42,7 @@ export const AiConsent = z.object({
 export type AiConsent = z.infer<typeof AiConsent>;
 
 export const AiConsentRequest = z.strictObject({ req: AiConnectParam, allow: z.boolean() });
-/** Адрес, на который уходит страница: обратно в Claude с кодом или отказом. */
+/** Адрес, на который уходит страница: обратно в Claude или ChatGPT с кодом или отказом. */
 export const AiConsentAnswer = z.object({ redirect: z.string() });
 
 /** Подключение в «Мой ИИ» и у владельца. */
@@ -101,18 +103,6 @@ export const AiMine = z.object({
   connections: z.array(AiConnection),
 });
 export type AiMine = z.infer<typeof AiMine>;
-
-/** Роли окна «Кому открыть действие»: у каждой — действия, на которые нет обычного права, с причиной. */
-export const AiActRoles = z.object({
-  items: z.array(
-    z.object({
-      id: Uuid,
-      name: z.string(),
-      noRight: z.partialRecord(z.enum(AI_ACTIONS), z.string()),
-    }),
-  ),
-});
-export type AiActRoles = z.infer<typeof AiActRoles>;
 
 export const AiMineMode = z.strictObject({ fast: z.boolean() });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { AI_IDLE_DAYS, formatDateRu, type UiTextKey } from '@buhuchet/domain';
+import { AI_IDLE_DAYS, formatDateRu } from '@buhuchet/domain';
 import type { AiMine } from '@buhuchet/shared';
 import {
   Box,
@@ -10,6 +10,7 @@ import {
   Modal,
   Note,
   Pill,
+  Segments,
   useToast,
   useWindow,
   type CardTab,
@@ -106,8 +107,15 @@ function Footer() {
   );
 }
 
+/** Какой ИИ подключают: названия программ, словарь их не переводит. */
+const AI_PICK = ['Claude', 'ChatGPT'] as const;
+type AiPick = (typeof AI_PICK)[number];
+
 function Connect({ mine }: { mine: AiMine }) {
   const t = useT();
+  const [ai, setAi] = useState<AiPick>(() =>
+    mine.connections.find((x) => !x.closedAt)?.name.startsWith('ChatGPT') ? 'ChatGPT' : 'Claude',
+  );
   return (
     <>
       <Box title={t('ai.my.conns')}>
@@ -121,9 +129,15 @@ function Connect({ mine }: { mine: AiMine }) {
       {mine.waiting.length ? <Waiting items={mine.waiting} /> : null}
       <div data-ai-how="">
         <Box title={t('ai.my.how')}>
+          <Segments
+            label={t('ai.my.how_pick')}
+            value={ai}
+            onChange={setAi}
+            options={AI_PICK.map((v) => ({ value: v, label: v }))}
+          />
           <AiAddress url={mine.url} hint={false} />
-          <Steps />
-          <Note>{t('ai.my.privacy')}</Note>
+          <Steps ai={ai} />
+          <Note>{t(ai === 'ChatGPT' ? 'ai.my.privacy_gpt' : 'ai.my.privacy')}</Note>
         </Box>
       </div>
       <Asks />
@@ -175,16 +189,29 @@ function Waiting({ items }: { items: AiMine['waiting'] }) {
   );
 }
 
-/** Рисунки шагов — кнопки самого Claude, они по-английски; словарь их не переводит (прототип `aiPic`). */
-const STEPS = [
-  ['claude.ai', 'Customize', ''],
-  ['Connectors', '', 'Add custom connector'],
-  ['Buhuchet.kg', '/api/mcp', 'Add'],
-] as const;
+/** Рисунки шагов — кнопки самих Claude и ChatGPT, они по-английски; словарь их не переводит (прототип `aiPic`). */
+const STEPS = {
+  Claude: [
+    ['claude.ai', 'Customize', ''],
+    ['Connectors', '', 'Add custom connector'],
+    ['Buhuchet.kg', '/api/mcp', 'Add'],
+  ],
+  ChatGPT: [
+    ['chatgpt.com', 'Plugins', ''],
+    ['Plugins', '', 'Add custom MCP server'],
+    ['Buhuchet.kg', 'OAuth', 'Create as a plugin'],
+  ],
+} as const;
 
-function Steps() {
+/** Подписи шагов. */
+const STEP_TEXT = {
+  Claude: ['ai.my.s1', 'ai.my.s2', 'ai.my.s3', 'ai.my.s4'],
+  ChatGPT: ['ai.my.g1', 'ai.my.g2', 'ai.my.g3', 'ai.my.g4'],
+} as const;
+
+function Steps({ ai }: { ai: AiPick }) {
   const t = useT();
-  const pics = [...STEPS, [t('ai.consent.title'), '', t('ai.consent.ok')] as const];
+  const pics = [...STEPS[ai], [t('ai.consent.title', { ии: ai }), '', t('ai.consent.ok')] as const];
   return (
     <ol data-ai-steps="" className="m-0 grid list-none grid-cols-4 gap-3 p-0 max-md:grid-cols-2">
       {pics.map(([title, line, button], i) => (
@@ -206,9 +233,9 @@ function Steps() {
             ) : null}
           </div>
           <b className="text-[13px]">
-            {i + 1}. {t(`ai.my.s${i + 1}` as UiTextKey)}
+            {i + 1}. {t(STEP_TEXT[ai][i]!)}
           </b>
-          <Hint>{t(`ai.my.s${i + 1}_x` as UiTextKey)}</Hint>
+          <Hint>{t(`${STEP_TEXT[ai][i]!}_x`)}</Hint>
         </li>
       ))}
     </ol>

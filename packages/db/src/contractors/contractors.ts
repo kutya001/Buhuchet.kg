@@ -80,15 +80,24 @@ import {
 } from '../schema';
 import {
   contractorReportCount,
+  moveEmployeeReports,
   moveUnfinishedReports,
   redueContractorReports,
   statusDueRules,
   unfinishedReportsCount,
+  unfinishedReportsOf,
   type RedueTexts,
 } from '../reports/reports';
 import { dateLiteral, textLiteral } from '../sql-text';
 import { phoneCodes, type AuditRecord } from '../staff/staff';
-import { moveContractorTasks, openTasksOfContractors } from '../tasks/tasks';
+import { employeeBalance } from '../finance/finance-journal';
+import { openSeriesOf } from '../tasks/task-series';
+import {
+  moveContractorTasks,
+  moveEmployeeTasks,
+  openTasksOf,
+  openTasksOfContractors,
+} from '../tasks/tasks';
 
 /**
  * Модуль «Контрагенты»: контрагенты организации из контекста `withOrgContext` (RLS) с дополнительными
@@ -148,6 +157,8 @@ export interface ContractorRecord {
   phone: string;
   phoneText: string;
   kind: ContractorKind;
+  /** С какого месяца разовый, если переведён из постоянных (доработки 25.12.2026, часть 2, П2); иначе null. */
+  oneOffSince: YearMonth | null;
   form: { code: string; name: string; declarationFor: 'org' | 'ip' };
   regime: { code: string; name: string } | null;
   regime2: { code: string; name: string } | null;
@@ -1180,6 +1191,9 @@ export async function getContractor(
     needPayFile: contractors.needPayFile,
     regdocs: sql<boolean>`exists (select 1 from ${files} where ${files.contractorId} = ${contractors.id} and ${files.sourceKind} = 'contractor')`,
     gkedConfirmation: contractors.gkedConfirmation,
+    oneOffSince: sql<
+      string | null
+    >`case when ${contractors.kind} = 'oneoff' then (select to_char(max(sp.to_month) + interval '1 month', 'YYYY-MM') from contractor_service_periods sp where sp.contractor_id = ${contractors.id}) end`,
     socfundFlags: contractors.socfundFlags,
     socfundTariff: contractors.socfundTariff,
     tariffFrom: sql<
@@ -1232,6 +1246,7 @@ export async function getContractor(
     phone: base.phone,
     phoneText: base.phoneText,
     kind: base.kind,
+    oneOffSince: r.oneOffSince as YearMonth | null,
     form: {
       code: r.formCode as string,
       name: base.form,
@@ -1729,7 +1744,7 @@ export async function updateContractor(
       // Дата сдвинута раньше — за добавленные месяцы начисления по ставке этих месяцев; досчитанное за
       // месяцы, чей срок оплаты прошёл, получает срок «ближайший день оплаты», в истории — долг «было →
       // стало» (доработки 10.12.2026, блок 2, пункты 6–8; прототип v202 `cpSetStart` + `feeMarkLate`).
-      const fee = feeToday && current.kind === 'regular' ? await feeSubject(tx, id, scope) : null;
+      const fee = feeToday ? await feeSubject(tx, id, scope) : null;
       await shiftFirstPeriod(tx, id, current.startDate, patch.startDate);
       changes.push({ field: 'startReason', to: patch.startReason ?? '' });
       if (fee && feeToday) {
@@ -1922,6 +1937,44 @@ export async function transferContractors(
   const ids = await employeeContractorIds(tx, fromEmployeeId);
   const { changed } = await assignContractors(tx, ids, toEmployeeId, undefined);
   return changed;
+}
+
+/** Что числится за сотрудником и перейдёт к другому целиком (смена владельца организации, В3). */
+export interface EmployeeWork {
+  contractors: number;
+  /** Незавершённые отчёты — по любым контрагентам. */
+  reports: number;
+  /** Открытые задачи, с контрагентом и без. */
+  tasks: number;
+  series: number;
+  /** Деньги его контрагентов на его счёте, тыйыны. */
+  money: number;
+}
+
+export async function employeeWork(tx: Tx, employeeId: string): Promise<EmployeeWork> {
+  const ids = await employeeContractorIds(tx, employeeId);
+  const mine = ids.length ? inArray(contractors.id, ids) : sql`false`;
+  const [balance] = await tx
+    .select({ money: employeeBalance(mine) })
+    .from(employees)
+    .where(eq(employees.id, employeeId));
+  return {
+    contractors: ids.length,
+    reports: await unfinishedReportsOf(tx, employeeId),
+    tasks: await openTasksOf(tx, employeeId),
+    series: await openSeriesOf(tx, employeeId),
+    money: Number(balance?.money ?? 0),
+  };
+}
+
+/**
+ * Передать всё: контрагентов — по правилам «Передать контрагентов» (`transferContractors`, вместе с их
+ * отчётами, задачами и деньгами), затем оставшиеся за сотрудником отчёты, задачи и серии.
+ */
+export async function transferEmployeeWork(tx: Tx, from: string, to: string): Promise<void> {
+  await transferContractors(tx, from, to);
+  await moveEmployeeReports(tx, from, to);
+  await moveEmployeeTasks(tx, from, to);
 }
 
 /**

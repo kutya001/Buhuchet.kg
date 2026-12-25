@@ -56,7 +56,7 @@ function acMain(c){const u=c.u,s=c.src;const r=c.kind==='emp'?ROLES.find(x=>x.id
     acKv('Организация',c.org?`<button type="button" class="linkbtn" data-acorg="${esc(c.org.id)}">${esc(c.org.name)}</button>`:'Платформа'),acKv('Роль',esc(u.role)),
     acKv('Владелец или сотрудник',c.kind==='admin'?'Администратор платформы':accIsOwner(s)?'Владелец организации':'Сотрудник'),
     acKv('Создан',`${esc(whoName(s._cb)||'—')}<div class="aud">${fmtDT(s._ca)||''}</div>`),acKv('Последний вход',esc(u.lastIn||'—')),
-    acKv('Неверных паролей подряд сейчас',`${s.pwBad||0} из ${LG_ACC}`),acKv('Тема оформления',acThemeL(s.theme)),
+    acKv('Неверных паролей подряд сейчас',`${s.pwBad||0} из ${LG_ACC}`),acKv('Тема оформления',acThemeL(s.theme)),...(s.bal?[acKv('Деньги на счёте сотрудника',som(s.bal))]:[]),
     acKv('Telegram',tg?`<span class="pill sm green">${ic('tg')}привязан</span> <span class="mono">${esc(tg)}</span>${s.tgName?' · '+esc(s.tgName):''}${s.tgAt?`<div class="aud">с ${fmtD(String(s.tgAt).slice(0,10))}</div>`:''}`:'<span class="orange">не привязан</span>')].join('');
   let perms='';
   if(r){const eff=r.locked||r.id==='owner'?PERMS.map(p=>p[0]):roleEff(r);const sc=roleScope(r);
@@ -122,7 +122,7 @@ function ocData(o){
   if(o.self){const fs=asOrg(()=>allFiles());return {self:true,cps:CPS,cpm:CPM,reps:REPORTS.filter(r=>!r.superseded&&r.due),files:fs,tasks:TASKS.filter(taskOpen),who:id=>empName(id)||whoName(id)||'',
     assigned:CPS.filter(c=>!c.archived&&(c.assign||[]).some(a=>!a.to)).length}}
   if(OCD[o.id])return OCD[o.id];
-  const R=ocRnd(o.id+'|'+o.inn),pick=a=>a[Math.floor(R()*a.length)],us=orgUsers(o).filter(u=>u.active),logins=us.map(u=>u.login);
+  const R=ocRnd(o.id+'|'+o.inn),pick=a=>a[Math.floor(R()*a.length)],us=orgUsers(o).filter(u=>o.team?o.team.includes(u.login):u.active),logins=o.team||us.map(u=>u.login);
   const n=Object.assign({reg:0,once:0,pau:0,arch:0},(o.sum||{}).cps),mo=ym(TODAY),cps=[],reps=[],files=[],tasks=[],names=new Set();
   const kinds=[...Array(n.reg).fill('reg'),...Array(n.once).fill('once'),...Array(n.pau).fill('pau'),...Array(n.arch).fill('arch')];
   const day=(d,h)=>`${d} ${String(h).padStart(2,'0')}:${String(Math.floor(R()*60)).padStart(2,'0')}`;
@@ -162,6 +162,8 @@ function ocData(o){
   const sent=[];cps.filter(c=>!c.archived).slice(0,3).forEach((c,i)=>{if(R()<.6){const nm=['Выписка_банка_октябрь.pdf','Платёжка_соцфонд.jpg','Договор_поставки_скан.pdf'][i];sent.push({id:`${o.id}-s${i+1}`,name:nm,cp:c.id,size:fsize(c.id+nm),src:R()<.5?'tg':'page',at:`${addDays(TODAY,-1-i*4)} ${10+i}:15`,st:'new'})}});
   // Удалённые и возвращённые администратором файлы (file-trash.js): снова среди файлов организации
   STORE.trash.filter(x=>x.org===o.id&&x.back&&x.why==='del').forEach(x=>files.push({id:`${o.id}-b-${x.id}`,name:x.name,kind:x.src==='Отчёт'?'Отчёт':'Загружен вручную',cp:x.cp,by:x.upBy||o.owner,date:String(x.upAt||x.at).slice(0,10),src:x.src||'Загружен вручную',size:x.size}));
+  // Смена владельца с «Отключить» (owner-change.js): контрагенты, незавершённые отчёты и открытые задачи прежнего — у нового; завершённое остаётся за тем, кто сдал
+  (o.moves||[]).forEach(({from,to})=>{cps.forEach(c=>{if(c.resp===from&&!c.archived)c.resp=to});reps.forEach(r=>{if(r.resp===from&&OC_OPEN.has(r.status))r.resp=to});tasks.forEach(t=>{if(t.exec===from)t.exec=to})});
   const fio=Object.fromEntries(orgUsers(o).map(u=>[u.login,u.short||u.fio]));
   return OCD[o.id]={self:false,cps,cpm,reps,files,sent,tasks,who:id=>fio[id]||whoName(id)||'',assigned:new Set(reps.map(r=>r.cp)).size}}
 const ocMb=fs=>Math.round(fs.reduce((a,f)=>a+(f.size||0),0)/1048576*10)/10;

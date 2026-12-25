@@ -9,6 +9,7 @@ import {
   type Tx,
 } from '@buhuchet/db';
 import {
+  neverServed,
   bishkekDate,
   canSeeContractor,
   hasPermission,
@@ -81,12 +82,15 @@ export function inKpi<T>(
  */
 export function canEditValues(
   subject: AccessSubject,
-  contractor: Pick<KpiContractorRecord, 'kind' | 'serviceStatus' | 'responsibleEmployeeId'>,
+  contractor: Pick<
+    KpiContractorRecord,
+    'kind' | 'periods' | 'serviceStatus' | 'responsibleEmployeeId'
+  >,
 ): boolean {
   return (
     hasPermission(subject, 'kpiEdit') &&
     canSeeContractor(subject, 'kpi', contractor) &&
-    contractor.kind !== 'oneoff' &&
+    !neverServed(contractor) &&
     contractor.serviceStatus !== 'archived'
   );
 }

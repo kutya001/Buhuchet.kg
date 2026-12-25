@@ -413,7 +413,7 @@ export async function editReceipt(
   }
   const parts0 = await receiptFeeParts(tx, op.id);
   const fee0: Allocation = parts0.map((p) => ({ month: p.month, amount: p.amount }));
-  const feeVisible = ctx.fee && c.paysTo === 'org' && !c.oneOff;
+  const feeVisible = ctx.fee && c.paysTo === 'org' && !c.neverServed;
   const fee: Allocation = feeVisible
     ? (input.fee ?? [])
         .filter((x) => x.amount > 0)

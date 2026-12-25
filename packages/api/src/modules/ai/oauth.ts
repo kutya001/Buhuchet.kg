@@ -10,10 +10,11 @@ import {
 } from '@buhuchet/db';
 import {
   AI_ACCESS_MINUTES,
+  aiVendorOf,
+  clientIdMatchesRedirect,
   isAllowedRedirect,
+  isChatGptClientId,
   isClaudeClientId,
-  isClaudeRedirect,
-  isLoopbackRedirect,
   PKCE_CHALLENGE,
   PKCE_VERIFIER,
   redirectMatches,
@@ -29,23 +30,23 @@ import { MAINTENANCE_HEADER } from '../../maintenance';
 import { notifyAdminAi } from './admin-notify';
 
 /*
- * Вход Claude по OAuth 2.1 (доработки 25.12.2026, П4, «Защита» и «Для разработки»): описание сервера
- * (RFC 9728, RFC 8414), регистрация приложения (RFC 7591; Claude по адресу описания — без скачивания),
+ * Вход Claude и ChatGPT по OAuth 2.1 (доработки 25.12.2026, П4, П9, «Защита» и «Для разработки»): описание сервера
+ * (RFC 9728, RFC 8414), регистрация приложения (RFC 7591; по адресу описания — без скачивания),
  * начало входа, обмен кода и продление. Код и токены — 32 случайных байта, в базе только SHA-256; каждый
  * привязан к адресу `/api/mcp` этого сайта (RFC 8707): токен стенда рабочий сайт не примет. Ошибки — в
  * формате OAuth (`error`), а не общем: их читает программа.
  */
 
 export const siteOrigin = (deps: ApiDeps) => new URL(deps.config.APP_BASE_URL).origin;
-/** Адрес, который человек вставляет в Claude. */
+/** Адрес, который человек вставляет в Claude или ChatGPT. */
 export const mcpResource = (deps: ApiDeps) => `${siteOrigin(deps)}/api/mcp`;
 export const resourceMetadataUrl = (deps: ApiDeps) =>
   `${siteOrigin(deps)}/.well-known/oauth-protected-resource/api/mcp`;
 
-/** Регистраций и обменов: с адреса и всего (адреса у серверов Claude общие). */
+/** Регистраций и обменов: с адреса и всего (адреса у серверов Claude и ChatGPT общие). */
 const PER_IP: RateLimit = { kind: 'ai_oauth_ip', max: 60, windowSeconds: 60 };
 const REGISTER_IP: RateLimit = { kind: 'ai_oauth_reg_ip', max: 60, windowSeconds: 3600 };
-/** Обмен идёт с серверов Claude, адрес у всех людей общий: с адреса — много, одним ключом — чуть-чуть. */
+/** Обмен идёт с серверов Claude и ChatGPT, адрес у всех людей общий: с адреса — много, одним ключом — чуть-чуть. */
 const TOKEN_IP: RateLimit = { kind: 'ai_oauth_token_ip', max: 1200, windowSeconds: 60 };
 const TOKEN_KEY: RateLimit = { kind: 'ai_oauth_token', max: 10, windowSeconds: 60 };
 const REGISTER_ALL: RateLimit = { kind: 'ai_oauth_reg', max: 300, windowSeconds: 3600 };
@@ -100,6 +101,8 @@ export const serverMetadata = (deps: ApiDeps) => (c: Context<AppEnv>) => {
     grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
+    // ChatGPT просит продление, только если оно названо; выдаём его всегда.
+    scopes_supported: ['offline_access'],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
   });
@@ -111,11 +114,11 @@ const Registration = z.object({
 });
 
 /** Название приложения — его собственные слова: одной строкой, без управляющих знаков, до 80 знаков. */
-const cleanName = (name: string | undefined) =>
+const cleanName = (name: string | undefined, vendor: string) =>
   (name ?? '')
     .replace(/[\p{C}\p{Z}]+/gu, ' ')
     .trim()
-    .slice(0, 80) || 'Claude';
+    .slice(0, 80) || vendor;
 
 /** Общий предел регистраций занят — новые люди подключиться не могут: оповещение администратору. Не бросает. */
 async function registerLimitAlert(deps: ApiDeps): Promise<void> {
@@ -144,12 +147,12 @@ export const registerClient = (deps: ApiDeps) => async (c: Context<AppEnv>) => {
   if (!body.success) {
     return fail(c, 'invalid_client_metadata', 'redirect_uris is required');
   }
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-237 — доступ может попросить только Claude.
+  // ОТКЛОНЕНИЕ: docs/deviations.md#О-237 — доступ могут попросить только Claude и ChatGPT.
   if (!body.data.redirect_uris.every(isAllowedRedirect)) {
-    return fail(c, 'invalid_redirect_uri', 'Only Claude can be connected');
+    return fail(c, 'invalid_redirect_uri', 'Only Claude and ChatGPT can be connected');
   }
   const id = newSessionToken();
-  const name = cleanName(body.data.client_name);
+  const name = cleanName(body.data.client_name, aiVendorOf(body.data.redirect_uris[0]!));
   await saveAiClient(deps.db, { id, kind: 'dcr', name, redirectUris: body.data.redirect_uris });
   return c.json(
     {
@@ -165,7 +168,7 @@ export const registerClient = (deps: ApiDeps) => async (c: Context<AppEnv>) => {
 };
 
 /**
- * Приложение по его номеру; у Claude с адресом описания куда вернуть код решают правила. В базу такое
+ * Приложение по его номеру; у названного адресом описания куда вернуть код решают правила. В базу такое
  * приложение попадает только с `save` — когда человек нажал «Разрешить», а не от любой просьбы без входа.
  */
 export async function findAiClient(
@@ -175,17 +178,18 @@ export async function findAiClient(
   save = false,
 ): Promise<{ name: string } | null> {
   if (id.length < 8 || id.length > 300) return null;
-  if (isClaudeClientId(id)) {
-    if (!isClaudeRedirect(redirectUri) && !isLoopbackRedirect(redirectUri)) return null;
+  if (isClaudeClientId(id) || isChatGptClientId(id)) {
+    if (!clientIdMatchesRedirect(id, redirectUri)) return null;
+    const name = aiVendorOf(redirectUri);
     if (save) {
       await saveAiClient(deps.db, {
         id,
         kind: 'cimd',
-        name: 'Claude',
+        name,
         redirectUris: [new URL(redirectUri).origin],
       });
     }
-    return { name: 'Claude' };
+    return { name };
   }
   const client = await getAiClient(deps.db, id);
   return client && redirectMatches(client.redirectUris, redirectUri) ? client : null;
@@ -201,7 +205,7 @@ const Authorize = z.object({
   resource: z.string().max(300).optional(),
 });
 
-/** Адрес возврата в Claude: с кодом или ошибкой, `state` и `iss` (RFC 9207). */
+/** Адрес возврата в Claude или ChatGPT: с кодом или ошибкой, `state` и `iss` (RFC 9207). */
 export function backUrl(
   deps: ApiDeps,
   redirectUri: string,

@@ -60,6 +60,10 @@ export const FEE_TEXTS = {
   'cp.fee.edit_tip': { ru: 'Изменить стоимость обслуживания', section: S },
   'cp.fee.from': { ru: 'с {month}', section: S },
   'cp.col.fee_set': { ru: 'Ставка указана', section: S },
+  'fee.oneoff_note': {
+    ru: 'Контрагент разовый с {month}: новых начислений нет. Здесь остались начисления и долг за месяцы постоянного обслуживания.',
+    section: S,
+  },
   'cp.fee_set.oneoff': { ru: 'Разовый', section: S },
   'cp.plate.no_fee': { ru: 'Без стоимости обслуживания', section: S },
   'cp.plate.no_fee_sub': { ru: 'ставка не указана', section: S },
@@ -298,6 +302,7 @@ export const FEE_TEXTS = {
   'files.plate.fee_payment': { ru: 'К оплатам за обслуживание', section: S },
   'files.src.fee_payment': { ru: 'Оплата за обслуживание {amount} от {date}', section: S },
   'money.op.basis_fee': { ru: 'За обслуживание', section: S },
+  'fee.hist.tariff_undone': { ru: 'Убрана ставка {amount} {per} с {month}', section: S },
   'fee.hist.tariff': { ru: 'Новая ставка {amount} {per} с {month}', section: S },
   // История ставки с прошлых месяцев (доработки 10.12.2026, блок 2, пункт 8; прототип v202 `feeRateDlg`).
   'fee.hist.back': { ru: '{text} (задним числом)', section: S },

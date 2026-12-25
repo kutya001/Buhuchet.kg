@@ -1,4 +1,4 @@
-import { SERVICE_MESSAGES } from '../contractors/service';
+import { SERVICE_MESSAGES, SERVICE_NEXT_ONLY } from '../contractors/service';
 import type { UiTextDefault } from './texts';
 
 const S = 'Контрагенты: обслуживание';
@@ -22,6 +22,7 @@ export const CONTRACTOR_SERVICE_TEXTS = {
   },
   'svc.plan.resume': { ru: 'Возобновление запланировано с {month}', section: S },
   'svc.menu.to_regular': { ru: 'Перевести в постоянное обслуживание', section: S },
+  'svc.menu.to_oneoff': { ru: 'Перевести в разовые', section: S },
   'svc.menu.cancel_pause': { ru: 'Отменить приостановку', section: S },
   'svc.menu.cancel_pause.sub': { ru: 'Запланирована с {month}', section: S },
   'svc.menu.change_resume': { ru: 'Изменить возобновление: сейчас с {month}', section: S },
@@ -106,9 +107,50 @@ export const CONTRACTOR_SERVICE_TEXTS = {
     ru: 'После сохранения откроется выбор отчётов, которые сдаёт контрагент. Разовые услуги и проекты останутся в его карточке.',
     section: S,
   },
+  'svc.regular.note_back': {
+    ru: 'Прежние начисления, оплаты и отчёты остаются, месяцы без обслуживания не начисляются. После сохранения откроется выбор отчётов, которые сдаёт контрагент. Разовые услуги и проекты останутся в его карточке.',
+    section: S,
+  },
+  'svc.regular.fee_hint': { ru: 'Подставлена прежняя ставка', section: S },
   'svc.regular.ok': { ru: 'Дальше: выбрать отчёты', section: S },
   'svc.regular.tariff_note': { ru: 'Переход на постоянное обслуживание', section: S },
   'svc.regular.gked_confirm': { ru: 'Подтверждаю', section: S },
+  'svc.oneoff.title': { ru: 'Перевести в разовые', section: S },
+  'svc.oneoff.from': { ru: 'Разовый с месяца', section: S },
+  'svc.oneoff.from_next': { ru: '{month}, со следующего месяца', section: S },
+  'svc.oneoff.from_now': { ru: '{month}, с начала этого месяца', section: S },
+  'svc.oneoff.reason_ph': {
+    ru: 'Например: клиент перешёл на разовые консультации',
+    section: S,
+  },
+  'svc.oneoff.what': { ru: 'Что изменится с {month}', section: S },
+  'svc.oneoff.what_fee': {
+    ru: 'Плата за обслуживание больше не начисляется, регулярные отчёты и показатели не создаются.',
+    section: S,
+  },
+  'svc.oneoff.what_left': {
+    ru: 'Отчётов «К сдаче» за месяцы обслуживания останется: {n}. Их нужно сдать; за последний месяц обслуживания отчёты создадутся, если их ещё нет.',
+    section: S,
+  },
+  'svc.oneoff.what_off': {
+    ru: 'Отчётов за следующие периоды станет «Не требуется»: {n}.',
+    section: S,
+  },
+  'svc.oneoff.what_past': { ru: 'Прошлые отчёты и оплаты остаются.', section: S },
+  'svc.oneoff.what_debt': {
+    ru: 'Прошлые отчёты и оплаты остаются. Долг за обслуживание {sum} тоже остаётся.',
+    section: S,
+  },
+  'svc.oneoff.note': {
+    ru: 'Разовые услуги и проекты вести можно. Вернуть на постоянное обслуживание можно в любой момент: «Действия» → «Перевести в постоянное обслуживание».',
+    section: S,
+  },
+  'svc.oneoff.ok': { ru: 'Перевести в разовые', section: S },
+  'svc.oneoff.done': { ru: 'Контрагент разовый с {month}', section: S },
+  'svc.oneoff.done_off': {
+    ru: 'Контрагент разовый с {month}, отчётов «Не требуется»: {n}',
+    section: S,
+  },
   'svc.month_required': { ru: 'Укажите месяц', section: S },
   'svc.reason_required': { ru: 'Укажите причину', section: S },
   // Причины в «Истории статусов» (пишет система).
@@ -117,6 +159,8 @@ export const CONTRACTOR_SERVICE_TEXTS = {
   'svc.hist.pause_reason': { ru: 'Причина: {reason}', section: S },
   'svc.hist.resumed_from': { ru: 'Возобновление с {month}', section: S },
   'svc.hist.regular_from': { ru: 'Постоянное обслуживание с {month}', section: S },
+  'svc.hist.oneoff_from': { ru: 'Разовый с {month}', section: S },
+  'svc.hist.report_oneoff': { ru: 'Контрагент переведён в разовые', section: S },
   'svc.hist.pause_cancelled': { ru: 'Приостановка отменена', section: S },
   'svc.hist.report_paused': { ru: 'Обслуживание контрагента приостановлено', section: S },
   'svc.hist.report_archived': { ru: 'Контрагент отправлен в архив', section: S },
@@ -131,6 +175,10 @@ export const CONTRACTOR_SERVICE_TEXTS = {
   'err.service_already_paused': { ru: SERVICE_MESSAGES.service_already_paused, section: E },
   'err.service_no_planned_pause': { ru: SERVICE_MESSAGES.service_no_planned_pause, section: E },
   'err.service_fill_not_skipped': { ru: SERVICE_MESSAGES.service_fill_not_skipped, section: E },
+  'err.service_already_oneoff': { ru: SERVICE_MESSAGES.service_already_oneoff, section: E },
+  'err.service_oneoff_too_late': { ru: SERVICE_MESSAGES.service_oneoff_too_late, section: E },
+  'err.service_next_only': { ru: SERVICE_NEXT_ONLY, section: E },
+  'err.service_month_paid': { ru: SERVICE_MESSAGES.service_month_paid, section: E },
   'err.service_oneoff': {
     ru: 'У разового контрагента нет приостановки — сначала переведите его в постоянное обслуживание',
     section: E,

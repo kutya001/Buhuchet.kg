@@ -13,16 +13,20 @@ import {
   getContractorService,
   orgMenuSettings,
   ServiceRefusedError,
+  toOneoffImpact,
   withOrgContext,
   type ContractorServiceRecord,
   type ServiceAction,
   type ServiceEffect as DbServiceEffect,
   type ServiceTexts,
   type Tx,
+  tariffEntriesOf,
 } from '@buhuchet/db';
 import {
   CONTRACTOR_MESSAGES,
   hasPermission,
+  SERVICE_NEXT_ONLY,
+  tariffAt,
   periodsText,
   plannedPause,
   plannedResume,
@@ -43,6 +47,8 @@ import {
   ResumeServiceRequest,
   RollbackPauseRequest,
   ServiceVersionRequest,
+  ToOneoffImpact,
+  ToOneoffRequest,
   ToRegularRequest,
   UnarchiveContractorRequest,
   Uuid,
@@ -73,7 +79,8 @@ import {
  * unarchiveCp, toRegularDlg). Права: приостановка и возобновление — «Приостанавливать контрагентов»;
  * отмена запланированной приостановки — оно же и «Откат статусов»; откат действующей приостановки
  * шагом назад на шкале — «Откат статусов» (как у других шкал); архив и возврат — «Отправлять в архив
- * и удалять контрагентов»; перевод разового в постоянное — «Создавать и изменять контрагентов». Всё —
+ * и удалять контрагентов»; перевод разового в постоянное — «Создавать и изменять контрагентов»,
+ * постоянного в разовые — оно же и «Приостанавливать контрагентов». Всё —
  * в области «Свои / Все контрагенты» (вне области — «не найден»).
  */
 
@@ -86,6 +93,8 @@ export const serviceTextsOf = (t: Translate): ServiceTexts => ({
   pauseReason: t('svc.hist.pause_reason'),
   resumedFrom: t('svc.hist.resumed_from'),
   regularFrom: t('svc.hist.regular_from'),
+  oneoffFrom: t('svc.hist.oneoff_from'),
+  reportOneoff: t('svc.hist.report_oneoff'),
   reportPaused: t('svc.hist.report_paused'),
   reportArchived: t('svc.hist.report_archived'),
   reportResumed: t('svc.hist.report_resumed'),
@@ -124,6 +133,8 @@ const REFUSAL_FIELD: Partial<Record<ServiceRefusal, string>> = {
   service_month_in_past: 'from',
   service_resume_before_pause: 'resume',
   service_fill_not_skipped: 'fill',
+  service_oneoff_too_late: 'from',
+  service_month_paid: 'from',
 };
 
 /** У «Возобновить» месяц возобновления — поле «С какого месяца». */
@@ -417,7 +428,21 @@ export function toRegularHandler(deps: ApiDeps): RouteHandler<typeof toRegularRo
           'Стоимость обслуживания задаёт тот, кто видит плату за обслуживание',
         );
       }
-      if (fee && !body.tariff) {
+      // Первую ставку задаёт тот, кто видит плату; прежнюю ставку бывшего постоянного меняет только право
+      // «Менять журнал тарифов», как у остальных методов ставки: без него она остаётся.
+      // ОТКЛОНЕНИЕ: docs/deviations.md#О-243
+      const kept =
+        fee && !hasPermission(subject, 'tariff')
+          ? tariffAt(await tariffEntriesOf(tx, [id]), body.from)
+          : null;
+      if (
+        kept &&
+        body.tariff &&
+        (kept.amount !== body.tariff.amount || kept.period !== body.tariff.period)
+      ) {
+        apiFail(403, 'forbidden', 'Чтобы изменить прежнюю ставку, нужно право на журнал тарифов');
+      }
+      if (fee && !body.tariff && !kept) {
         apiFail(400, 'tariff_required', CONTRACTOR_MESSAGES.tariff_required, { field: 'tariff' });
       }
       // Постоянный контрагент проверяется как при сохранении карточки: режим из справочника и сверка
@@ -443,6 +468,92 @@ export function toRegularHandler(deps: ApiDeps): RouteHandler<typeof toRegularRo
         gkedConfirmation: confirmation,
         tariff: body.tariff ? { ...body.tariff, note: t('svc.regular.tariff_note') } : null,
       };
+    });
+    return c.json(out, 200);
+  };
+}
+
+export const toOneoffImpactRoute = createRoute({
+  method: 'get',
+  path: '/contractors/{id}/to-oneoff',
+  tags: ['contractors'],
+  summary: '«Что изменится», если перевести контрагента в разовые',
+  middleware: [
+    requirePermission('cpView'),
+    requirePermission('createCp'),
+    requirePermission('cpPause'),
+  ] as const,
+  request: { params: IdParam },
+  responses: {
+    200: {
+      description: 'Отчёты и долг для следующего и идущего месяца',
+      content: { 'application/json': { schema: ToOneoffImpact } },
+    },
+    401: { description: 'Нет входа', content: error },
+    403: { description: 'Нет права на действие', content: error },
+    404: {
+      description: 'Нет такого постоянного контрагента или он вне области сотрудника',
+      content: error,
+    },
+  },
+});
+
+/** Окно «Перевести в разовые» до сохранения (прототип v222 `onceImpact`); долг — тому, кто видит плату. */
+export function toOneoffImpactHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof toOneoffImpactRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const subject = subjectOf(c);
+    const ctx = orgContextOf(c);
+    const out = await withOrgContext(deps.db, ctx, async (tx) => {
+      const r = await toOneoffImpact(tx, id, { today: todayOf(deps), scope: scopeSqlOf(subject) });
+      if (!r) notFound();
+      return { ...r, debt: (await feeVisible(tx, ctx.orgId, subject)) ? r.debt : null };
+    });
+    return c.json(out, 200);
+  };
+}
+
+export const toOneoffRoute = createRoute({
+  method: 'post',
+  path: '/contractors/{id}/to-oneoff',
+  tags: ['contractors'],
+  summary: 'Перевести постоянного контрагента в разовые',
+  middleware: [
+    requirePermission('cpView'),
+    requirePermission('createCp'),
+    requirePermission('cpPause'),
+  ] as const,
+  request: {
+    params: IdParam,
+    body: { required: true, content: { 'application/json': { schema: ToOneoffRequest } } },
+  },
+  responses: savedResponses(
+    'Контрагент разовый с месяца; начисления, долг и отчёты за месяцы обслуживания остаются',
+  ),
+});
+
+/**
+ * «Перевести в разовые» (доработки 25.12.2026, часть 2, П2; прототип v222 `toOneoffDo`): обслуживание заканчивается
+ * месяцем раньше `from`, отчёты за следующие периоды — «Не требуется», прошлое не меняется.
+ */
+export function toOneoffHandler(deps: ApiDeps): RouteHandler<typeof toOneoffRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const { from, reason, version } = c.req.valid('json');
+    const out = await run(deps, c, id, version, async (tx, subject) => {
+      // Об оплате говорим только тому, кто видит плату (как у даты начала, docs/deviations.md п. О-73).
+      if (!(await feeVisible(tx, orgContextOf(c).orgId, subject))) {
+        const r = await toOneoffImpact(tx, id, {
+          today: todayOf(deps),
+          scope: scopeSqlOf(subject),
+        });
+        if (r?.options.find((x) => x.from === from)?.blocked) {
+          apiFail(400, 'service_next_only', SERVICE_NEXT_ONLY, { field: 'from' });
+        }
+      }
+      return { kind: 'to_oneoff', from, reason };
     });
     return c.json(out, 200);
   };

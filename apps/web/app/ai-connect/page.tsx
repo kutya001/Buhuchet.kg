@@ -22,7 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * Страница «Разрешить Claude доступ?» (доработки 25.12.2026, П4): `?req=…` — просьба из
+ * Страница «Разрешить … доступ?» (доработки 25.12.2026, П4): `?req=…` — просьба из
  * `/api/oauth/authorize`. Не вошёл — на страницу входа и обратно сюда. Просьбу проверяет API.
  */
 export default async function AiConnectPage({

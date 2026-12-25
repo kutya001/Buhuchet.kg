@@ -343,7 +343,7 @@ describe.skipIf(!databaseAvailable())('Меню команд бота: данн�
     expect(await get(own)).toEqual({
       id: own,
       name: 'ОсОО «Ала-Тоо  Трейд»',
-      oneOff: false,
+      neverServed: false,
       startDate: '2024-07-16',
       paused: false,
       responsibleName: 'Алишер Т.',

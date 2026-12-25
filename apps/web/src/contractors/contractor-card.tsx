@@ -100,8 +100,10 @@ export function ContractorCardWindow(props: ContractorCardProps) {
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const filesOn = useFilesTabOn();
   const regular = (c?.kind ?? initial?.kind) !== 'oneoff';
+  // Переведённый из постоянных хранит начисления, долг и показатели прежних месяцев (доработки 25.12.2026, ч. 2, П2).
+  const served = regular || !!c?.oneOffSince;
   const archived = (c?.serviceStatus ?? initial?.serviceStatus) === 'archived';
-  const kpiOn = access.feature('indicators') && access.can('kpiView') && regular;
+  const kpiOn = access.feature('indicators') && access.can('kpiView') && served;
   const tasksOn = access.feature('tasks');
   const projectsOn = access.feature('projects') && access.can('projView');
   const kpiCount = useKpiCardCount(id, kpiOn && !archived);
@@ -111,7 +113,7 @@ export function ContractorCardWindow(props: ContractorCardProps) {
   const overdue = c?.overdue ?? initial?.overdue ?? 0;
   const repView = access.can('repView');
   const moneyOn = useMoneyTabOn(c);
-  const feeOn = access.feature('fee') && access.can('fee') && regular;
+  const feeOn = access.feature('fee') && access.can('fee') && served;
   const feeDialogs = useFeeDialogs();
   // «Принять оплату» в шапке и пункты «Действий» о плате (прототип feeAccOk): долг и начисления — с сервера.
   const fees = useQuery({ ...contractorFeesQuery(id), enabled: feeOn && !archived }).data;

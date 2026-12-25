@@ -515,6 +515,10 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.card.asg.col.note': { ru: 'Примечание', section: C },
   'cp.card.asg.tag.status': { ru: 'по статусу', section: C },
   'cp.card.asg.tag.status_title': { ru: 'Срок задаёт статус «{name}»', section: C },
+  'cp.card.kind_oneoff_since': {
+    ru: 'Разовое с {month}: только разовые услуги и проекты',
+    section: C,
+  },
   'cp.card.asg.tag.oneoff': { ru: 'разовый', section: C },
   'cp.card.asg.tag.pay': { ru: 'только оплата', section: C },
   'cp.card.asg.tag.separate': { ru: 'отдельно', section: C },
@@ -655,6 +659,7 @@ export const CONTRACTOR_CARD_TEXTS = {
 
   'cp.hist.empty': { ru: 'Изменений пока не было', section: H },
   'cp.hist.created': { ru: 'Контрагент создан', section: H },
+  'cp.hist.oneoff_from': { ru: 'Переведён в разовые с {month}', section: H },
   'cp.hist.created_oneoff': { ru: 'Создан разовый контрагент', section: H },
   'cp.hist.deleted': { ru: 'Контрагент удалён', section: H },
   'cp.hist.responsible': { ru: 'Ответственный: {from} → {to}', section: H },

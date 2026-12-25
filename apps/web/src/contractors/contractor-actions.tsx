@@ -83,7 +83,6 @@ const feeOfCard = (c: Contractor, f: ContractorFees | undefined): FeeMenuContrac
   f
     ? {
         archived: c.serviceStatus === 'archived',
-        oneoff: c.kind === 'oneoff',
         feeDebt: f.debt,
         charged: f.months.some((m) => m.charge > 0),
       }
@@ -237,7 +236,6 @@ export function useContractorActions(): {
       false,
       {
         archived: r.serviceStatus === 'archived',
-        oneoff: r.kind === 'oneoff',
         feeDebt: r.feeDebt,
         charged: r.feeCharged ?? false,
       },

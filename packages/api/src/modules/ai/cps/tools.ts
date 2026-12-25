@@ -1,6 +1,7 @@
 import type { AiTool } from '../tool';
 import { checkBaseTool } from './base';
 import { proposeCpEditTool } from './edit';
+import { proposeCpFeeTool } from './fee';
 import { proposeNewContractorsTool } from './new';
 import { proposeCpPauseTool } from './pause';
 import { proposeCpRespTool } from './resp';
@@ -15,4 +16,5 @@ export const CONTRACTOR_TOOLS: readonly AiTool[] = [
   proposeCpRespTool,
   proposeCpTypesTool,
   proposeCpPauseTool,
+  proposeCpFeeTool,
 ];

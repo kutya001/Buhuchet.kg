@@ -14,7 +14,7 @@ async function setup(page: Page, outside: APIRequestContext, origin: string) {
   const api = page.request;
   await orgWithTypes(api, origin);
   await setPolicy(api, origin, { aiEnabled: true, features: { fee: true } });
-  await openAiActs(api, origin, ['cp_new', 'cp_types']);
+  await openAiActs(api, origin, ['cp_new', 'cp_types', 'cp_fee']);
   const { ask } = await connectClaude(api, outside, origin);
   const staff = (await (await api.get('/api/staff?size=all')).json()) as {
     items: { id: string; shortName: string }[];
@@ -205,6 +205,50 @@ test('(доработки 25.12.2026, П16) «Проверь мою базу»: 
     await table.locator('[data-ai-accept]').click();
     await expect(table.getByText(tx['ai.prop.st.done']!, { exact: true })).toBeVisible();
     expect(await ask('check_my_contractors', {})).toContain(tx['ai.cps.base.none']!);
+  } finally {
+    await outside.dispose();
+  }
+});
+
+test('(версия 222, П3) стоимость обслуживания через ИИ: владелец видит «Было / Станет», ставка меняется только после «Принять» и остаётся в истории «через ИИ»', async ({
+  page,
+  baseURL,
+  playwright,
+}) => {
+  test.slow(); // своя организация с каталогом отчётов и вход Claude
+  const origin = new URL(baseURL!).origin;
+  const outside = await playwright.request.newContext({ baseURL: baseURL! });
+  try {
+    const { api, tx, ask, me } = await setup(page, outside, origin);
+    // «Делать сразу» на стоимость не действует: она всегда ждёт «Принять».
+    await setPolicy(api, origin, { aiFast: true });
+    const name = `ОсОО «${uniqueWord('Ставка')}»`;
+    const cp = await contractor(api, origin, me.id, name, '2026-01-01', 500_000);
+    const tariffs = async () => {
+      const res = await api.get(`/api/contractors/${cp.id}/fees`, { maxRetries: 2 });
+      return JSON.stringify(((await res.json()) as { tariffs: unknown[] }).tariffs);
+    };
+    const before = await tariffs();
+    const id = proposalId(
+      await ask('propose_service_fee', {
+        rows: [{ inn: cp.inn, amount: 7654, reason: 'Договорились о новой стоимости' }],
+      }),
+    );
+    expect(await tariffs()).toBe(before);
+
+    await page.goto(`/app?ai=${id}`);
+    const table = page.getByRole('dialog', { name: tx['ai.prop.window']! });
+    await expect(table).toContainText(name);
+    await expect(table).toContainText(/7\s654/);
+    await noSideScroll(page);
+    await stillElement(table);
+    await table.locator('[data-ai-accept]').click();
+    await expect(table.getByText(tx['ai.prop.st.done']!, { exact: true })).toBeVisible();
+    expect(await tariffs()).toContain('765400');
+    const history = await (
+      await api.get(`/api/contractors/${cp.id}/history?size=all`, { maxRetries: 2 })
+    ).text();
+    expect(history).toContain('"via":"ai"');
   } finally {
     await outside.dispose();
   }

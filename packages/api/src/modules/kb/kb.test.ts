@@ -89,8 +89,9 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     // «Баланс контрагента и история в карточке» (Н-105 аудита 06.12, без функции и права) — 56-й;
     // уроки прототипа v217 без лишних функций (календарь, массовое изменение, места учёта, папки, дашборд и
     // ссылка на него) — ещё 6: обращениям, файлам от контрагентов и месяцу без обслуживания нужны функции;
-    // «Включить подключение ИИ» (v221) — 63-й, «Подключить свой Claude» — пока ИИ выключен, скрыт.
-    expect(own.progress).toMatchObject({ total: 63, done: 0, pct: 0, level: 0, next: 1, need: 16 });
+    // «Включить подключение ИИ» (v221) — 63-й, «Подключить свой Claude» — пока ИИ выключен, скрыт;
+    // «Сделать постоянного контрагента разовым…» (v222) — 64-й.
+    expect(own.progress).toMatchObject({ total: 64, done: 0, pct: 0, level: 0, next: 1, need: 16 });
     expect(own.lessons.find((l) => l.id === 'dm')!.steps.map((x) => x.id)).toEqual([
       'dmshow',
       'dmxl',
@@ -178,6 +179,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'pcal',
       'cp1',
       'oneoff',
+      // «Постоянный ↔ разовый» (v222).
+      'tokind',
       // «Баланс контрагента и история в карточке» (Н-105 аудита 06.12) — без функции и права.
       'balance',
       'places',
@@ -329,7 +332,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const notMine = KbMarkResult.parse(await ok(await call('POST', '/api/kb/hits/profile', acc)));
     expect(notMine.fresh).toEqual([]);
 
-    // Ещё 15 шагов — 16 из 63 (25 %): уровень «Ученик». «Календарь на «Главной»» (урок v185),
+    // Ещё 15 шагов — 16 из 64 (25 %): уровень «Ученик». «Календарь на «Главной»» (урок v185),
     // «Производственный календарь» и «Папки…» (уроки v217) —
     // «Перейти» и 3 секунды на «Сводке». «Добавить первого контрагента» (задача 2.09) —
     // по истории создания контрагента, «Закрепить ответственных» (задача 2.10) — ответственный в той же
@@ -533,12 +536,12 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       levelName: 'Ученик',
       of: 5,
       done: 17,
-      total: 63,
+      total: 64,
       levelAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
     const accRow = team.items.find((r) => r.fullName === 'Сотрудник acc-a');
     // У бухгалтера из уроков v185 нет «Изменить или остановить повтор» (право «Ставить задачи»).
-    expect(accRow).toMatchObject({ level: 0, done: 1, total: 34, pct: 2 });
+    expect(accRow).toMatchObject({ level: 0, done: 1, total: 35, pct: 2 });
     const values = ListValues.parse(
       await ok(await call('GET', '/api/kb/team/values?col=level', owner)),
     );
@@ -564,7 +567,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const self = KbMemberProgress.parse(
       await ok(await call('GET', `/api/kb/employees/${id}`, acc)),
     );
-    expect(self).toMatchObject({ employeeId: id, progress: { done: 1, total: 34 } });
+    expect(self).toMatchObject({ employeeId: id, progress: { done: 1, total: 35 } });
     expect(self.progress.groups.map((g) => g.id)).toEqual([
       'home',
       'me',
@@ -590,7 +593,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     expect(own.items.find((e) => e.login === 'owner-a')?.kb).toEqual({
       level: 1,
       name: 'Ученик',
-      // 17 из 63 шагов.
+      // 17 из 64 шагов.
       pct: 26,
       of: 5,
     });

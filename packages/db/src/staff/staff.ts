@@ -695,7 +695,7 @@ export async function createEmployee(tx: Tx, input: NewEmployee): Promise<string
 export async function endUserSessions(
   tx: Tx,
   userId: string,
-  reason: 'blocked' | 'admin' = 'blocked',
+  reason: 'blocked' | 'admin' | 'owner_changed' = 'blocked',
 ): Promise<number> {
   await markSessionEnd(tx, reason);
   const ended = await tx

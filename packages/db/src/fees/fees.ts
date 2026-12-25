@@ -61,7 +61,7 @@ import {
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, asc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
@@ -85,7 +85,7 @@ import {
 } from '../schema';
 import { dictLiteral } from '../sql-text';
 import { applyFeeOffToReports } from '../contractors/contractor-service';
-import { dateOfMonth, servicePeriodsOf } from '../contractors/service-periods';
+import { everServed, dateOfMonth, servicePeriodsOf } from '../contractors/service-periods';
 import { cancelOffMonthTasks } from '../tasks/tasks';
 import { phoneCodeList } from '../staff/staff';
 import { titleWithPlace } from '../reports/place-title';
@@ -168,7 +168,7 @@ const baseFields = {
 
 /**
  * Контрагенты с журналом тарифов и периодами: `ids` — эти (в области `scope`), null — все
- * контрагенты организации, кроме разовых (для «Должников» и столбца «Долг за обслуживание»).
+ * контрагенты организации, кроме разовых, которые не были на постоянном обслуживании (для «Должников» и столбца «Долг за обслуживание»).
  */
 async function feeSubjects(
   tx: Tx,
@@ -178,7 +178,7 @@ async function feeSubjects(
   const rows = await tx
     .select(baseFields)
     .from(contractors)
-    .where(and(ids ? inArray(contractors.id, [...ids]) : ne(contractors.kind, 'oneoff'), scope));
+    .where(and(ids ? inArray(contractors.id, [...ids]) : everServed(), scope));
   const list = rows.map((r) => r.id);
   const [periods, tariffs, marks, late] = await Promise.all([
     servicePeriodsOf(tx, list),
@@ -403,7 +403,7 @@ export async function contractorFeeView(
       edited: editedAt ? { by: editedBy, at: editedAt, reason: editReason ?? '' } : null,
     })),
     current: currentTariff(subject.tariffs, o.today),
-    canAccept: canAcceptFeePayment(subject, subject.archived, fees),
+    canAccept: canAcceptFeePayment(subject.archived, fees),
     marks: await feeMarksOf(tx, contractorId),
   };
 }
@@ -1499,6 +1499,74 @@ export async function editTariff(
   return { changed: true, debtDelta: impact.debtAfter - impact.debtBefore };
 }
 
+/** Записи журнала тарифов контрагентов с номером и версией; область проверяет вызывающий. */
+export async function tariffEntriesOf(
+  tx: Tx,
+  contractorIds: readonly string[],
+): Promise<(TariffEntryRow & { contractorId: string })[]> {
+  if (!contractorIds.length) return [];
+  const rows = await tx
+    .select({
+      id: contractorTariffs.id,
+      contractorId: contractorTariffs.contractorId,
+      amount: contractorTariffs.amount,
+      period: contractorTariffs.period,
+      validFrom: contractorTariffs.validFrom,
+      version: contractorTariffs.version,
+    })
+    .from(contractorTariffs)
+    .where(inArray(contractorTariffs.contractorId, [...contractorIds]));
+  return rows.map(({ validFrom, period, ...r }) => ({
+    ...r,
+    period: period as TariffPeriod,
+    from: monthOfDate(validFrom),
+  }));
+}
+
+/**
+ * Убрать ставку, которую внёс ИИ («Отменить изменение», версия 222, П3; прототип v222 `AI_ROW.cp_fee.back`): и
+ * уже начавшую действовать. Начисления считаются снова, досчитанное задним числом убирается, в истории — долг
+ * «было → стало». Записанные оплаты не меняются.
+ */
+export async function withdrawTariff(
+  tx: Tx,
+  contractorId: string,
+  tariffId: string,
+  input: { reason: string; version: number },
+  ctx: { today: IsoDate; scope: SQL | undefined },
+): Promise<void> {
+  const { subject, payments, tariff } = await lockTariff(
+    tx,
+    contractorId,
+    tariffId,
+    input.version,
+    ctx.scope,
+  );
+  const impact = feeImpact(
+    subject,
+    [{ type: 'tariffDrop', from: tariff.from }],
+    payments,
+    ctx.today,
+  );
+  await tx.delete(contractorTariffs).where(eq(contractorTariffs.id, tariffId));
+  await tx
+    .update(contractors)
+    .set({ updatedAt: sql`now()`, updatedBy: sql`app.current_user_id()` })
+    .where(eq(contractors.id, contractorId));
+  await saveFeeLate(tx, contractorId, subject.late ?? [], impact.after.late ?? []);
+  await writeHistory(tx, {
+    entity: 'contractor',
+    entityId: contractorId,
+    action: 'update',
+    changes: [
+      { field: 'tariffDeleted', from: tariffHistoryValue(tariff) },
+      { field: 'feeDebt', from: impact.debtBefore, to: impact.debtAfter },
+    ],
+    reason: input.reason.trim().slice(0, OP_REASON_MAX),
+    contractorId,
+  });
+}
+
 /**
  * «Удалить ставку» (прототип `tariffEditDlg`, `te-del`): только ставку, которая ещё не начала
  * действовать, и не единственную; причина обязательна, удаление — в истории контрагента.
@@ -1583,7 +1651,7 @@ export async function createFeePayment(
     if (again) return again;
   }
   const fees = contractorFees(subject, payments, ctx.today);
-  if (!canAcceptFeePayment(subject, subject.archived, fees)) {
+  if (!canAcceptFeePayment(subject.archived, fees)) {
     throw new FeeRefusedError('fee_not_accepted');
   }
   const form = feePaymentForm(subject, payments, fees.debt, ctx.today);

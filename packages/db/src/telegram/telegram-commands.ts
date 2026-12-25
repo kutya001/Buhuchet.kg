@@ -1,3 +1,4 @@
+import { everServed } from '../contractors/service-periods';
 import {
   OPEN_REPORT_STATUSES,
   type IsoDate,
@@ -201,7 +202,8 @@ export async function findCommandContractors(
 export interface CommandContractor {
   id: string;
   name: string;
-  oneOff: boolean;
+  /** Не был на постоянном обслуживании: строки о плате нет. */
+  neverServed: boolean;
   startDate: IsoDate;
   paused: boolean;
   /** Краткое имя ответственного; null — не назначен. */
@@ -219,7 +221,7 @@ export async function commandContractor(
     .select({
       id: contractors.id,
       name: contractors.name,
-      kind: contractors.kind,
+      neverServed: sql<boolean>`not ${everServed()}`,
       startDate: contractors.startDate,
       serviceStatus: contractors.serviceStatus,
       responsibleName: employees.shortName,
@@ -231,7 +233,7 @@ export async function commandContractor(
   return {
     id: row.id,
     name: row.name,
-    oneOff: row.kind === 'oneoff',
+    neverServed: row.neverServed,
     startDate: row.startDate,
     paused: row.serviceStatus === 'paused',
     responsibleName: row.responsibleName,

@@ -1,6 +1,7 @@
 import {
   AI_ACCESS_ALL,
   AI_ACCESS_MINUTES,
+  AI_ACTION_RULES,
   AI_ACTIONS,
   AI_CODE_MINUTES,
   AI_CONNECTIONS_MAX,
@@ -18,15 +19,7 @@ import { and, asc, count, desc, eq, inArray, isNull, not, sql } from 'drizzle-or
 import { employeeAccessOf, type EmployeeAccess, type EmployeeAccessRow } from '../auth/auth';
 import type { Db, Tx } from '../client';
 import { featureSet } from '../org/org';
-import {
-  aiConnections,
-  aiPlatform,
-  employees,
-  permissions,
-  rolePermissions,
-  roles,
-  users,
-} from '../schema';
+import { aiConnections, aiPlatform, employees, permissions, roles, users } from '../schema';
 
 /*
  * Подключение ИИ (доработки 25.12.2026; миграция 0213): вход по OAuth, токены и подключения. Ключи сюда
@@ -288,12 +281,22 @@ export async function liveAiAccess(tx: Tx, access: AiAccess): Promise<AiAccess> 
   );
 }
 
-/** «Что ИИ может менять» без ролей, которых в организации нет; действие без ролей — «Никому». */
+/**
+ * «Что ИИ может менять» без ролей, которых в организации нет; действие без ролей — «Никому». Действие только
+ * для владельца (`owner`) хранится только у роли владельца, что бы ни прислали.
+ */
 export async function liveAiActs(tx: Tx, acts: AiActs): Promise<AiActs> {
-  const live = new Set((await tx.select({ id: roles.id }).from(roles)).map((r) => r.id));
+  const live = new Map(
+    (await tx.select({ id: roles.id, isOwner: roles.isOwner }).from(roles)).map((r) => [
+      r.id,
+      r.isOwner,
+    ]),
+  );
   return Object.fromEntries(
     AI_ACTIONS.flatMap((act) => {
-      const to = [...new Set(acts[act])].filter((id) => live.has(id)).sort();
+      const to = [...new Set(acts[act])]
+        .filter((id) => live.has(id) && (live.get(id) || !AI_ACTION_RULES[act].owner))
+        .sort();
       return to.length ? [[act, to]] : [];
     }),
   );
@@ -313,23 +316,6 @@ export async function aiUsersOfRoles(
       and(eq(aiConnections.userId, employees.userId), isNull(aiConnections.closedAt)),
     )
     .where(and(employees.active, inArray(employees.roleId, [...roleIds])));
-}
-
-/** Роли организации с их правами — окно «Кому открыть действие» (П13); первой — роль владельца. */
-export async function aiActRoles(
-  tx: Tx,
-): Promise<{ id: string; name: string; isOwner: boolean; permissions: PermissionId[] }[]> {
-  const list = await tx
-    .select({ id: roles.id, name: roles.name, isOwner: roles.isOwner })
-    .from(roles)
-    .orderBy(desc(roles.isOwner), asc(roles.createdAt), asc(roles.id));
-  const perms = await tx
-    .select({ roleId: rolePermissions.roleId, id: rolePermissions.permissionId })
-    .from(rolePermissions);
-  return list.map((r) => ({
-    ...r,
-    permissions: perms.filter((p) => p.roleId === r.id).map((p) => p.id as PermissionId),
-  }));
 }
 
 /** Мой режим изменений: включено ли «Делать сразу» у меня и какая у меня версия записи. */

@@ -104,10 +104,11 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   // Подключение ИИ (уроки v221): «Настройки» владельца, окно «Мой ИИ» из «Моего профиля», раздел «ИИ» Админки.
   '#me-open': '[data-side-foot="user"]',
   '#st-ai': '[data-ai-org-switch]',
-  '#ai-role': '[data-ai-acc-role]',
-  '#org-ai .ai-t2': '[data-ai-org] [data-ai-acc]',
-  '#ai-acts': '[data-ai-acts]',
+  '#ai-roles': '[data-ai-roles]',
+  '[data-pg=ai_r]': '[data-ai-group="read"]',
+  '[data-pg=ai_a]': '[data-ai-group="acts"]',
   '#ai-fast': '[data-ai-org-fast]',
+  '#ai-lim': '[data-ai-limit]',
   '#org-ai .ai-cns': '[data-ai-org] [data-ai-cns]',
   '#tabs .tab[href="#org.ailog"]': 'a[href="/app/org/ailog"]',
   '#pf-ai': '[data-profile-ai]',
@@ -251,6 +252,7 @@ const UP_TARGETS: Readonly<Record<string, string>> = {
   '.kv > div': 'dl > div',
   '.check-row': '[data-check-row]',
   '.ai-acc-h': '[data-ai-acc-head]',
+  '.ai-lim': '[data-ai-limit-box]',
 };
 
 export function productUp(proto: string): string | null {

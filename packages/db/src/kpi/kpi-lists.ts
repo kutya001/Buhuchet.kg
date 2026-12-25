@@ -1,4 +1,5 @@
 import {
+  neverServed,
   activeIndicators,
   cellState,
   fillMonth,
@@ -392,7 +393,7 @@ export async function kpiMissingList(
   options: { scope: SQL | undefined; today: IsoDate; editable?: EditableOf },
 ): Promise<{ rows: KpiMissingListRow[]; indicators: KpiMissingIndicator[] }> {
   const list = await kpiContractorRecords(tx, { scope: options.scope });
-  const regular = list.filter((c) => c.kind !== 'oneoff' && c.serviceStatus === 'active');
+  const regular = list.filter((c) => !neverServed(c) && c.serviceStatus === 'active');
   const last = fillMonth(options.today);
   const data = await loadKpiData(tx, {
     contractorIds: regular.map((c) => c.id),

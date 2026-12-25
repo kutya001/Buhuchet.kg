@@ -33,6 +33,7 @@ import { useNewRole } from './new-role';
 import type { CatalogPermission } from './permission-view';
 import { RoleCard } from './role-card';
 import { permissionCatalogQuery, roleQuery } from './role-data';
+import { RoleAiDialog } from './role-ai';
 import { RoleForm } from './role-form';
 import { roleMenu } from './roles-menu';
 
@@ -143,7 +144,7 @@ export function RolesList() {
   const labels = useGridLabels('roles.count');
   const columns = useMemo(() => roleColumns(t), [t]);
   const view = useViewSettings('staff.roles');
-  const { search, clearSearch, access } = useShell();
+  const { search, clearSearch, access, editor } = useShell();
   const list = useListPage({
     gridKey: 'staff.roles',
     columns,
@@ -168,6 +169,7 @@ export function RolesList() {
     role: Role;
     catalog: CatalogPermission[];
   }> | null>(null);
+  const [aiDialog, setAiDialog] = useState<DialogSlot<RoleListItem> | null>(null);
   const [askDelete, setAskDelete] = useState<RoleListItem | null>(null);
   /** Роль новых сотрудников не удаляется: её сначала меняют в «Моя организация» → «Настройки». */
   const defaultRoleId = useQuery({ ...policyQuery, enabled: access.can('staff') }).data
@@ -226,6 +228,7 @@ export function RolesList() {
       open: (r) => setCard(openSlot(r)),
       edit: (r) => void openForm(r.id),
       remove: setAskDelete,
+      ai: editor?.isOwner ? (r) => setAiDialog(openSlot(r)) : undefined,
     },
   });
 
@@ -270,6 +273,18 @@ export function RolesList() {
             setCard(closeSlot);
             void openForm(r.id);
           }}
+          onAi={(r) => {
+            setCard(closeSlot);
+            setAiDialog(openSlot(r));
+          }}
+        />
+      ) : null}
+      {aiDialog ? (
+        <RoleAiDialog
+          key={`ai-${aiDialog.n}`}
+          role={aiDialog.data}
+          open={aiDialog.open}
+          onClose={() => setAiDialog(closeSlot)}
         />
       ) : null}
       {form ? (

@@ -1,3 +1,4 @@
+import { addMonths } from '../common/months';
 import { describe, expect, it } from 'vitest';
 import fixture from './__fixtures__/service.json';
 import {
@@ -19,6 +20,9 @@ import {
   serviceMenu,
   serviceState,
   skippedMonths,
+  neverServed,
+  oneOffSince,
+  toOneoffPeriods,
   toRegularPeriods,
   unarchivePeriods,
   type ServicePeriod,
@@ -106,10 +110,13 @@ describe('обслуживание: эталон прототипа', () => {
     const last = s.periods[s.periods.length - 1];
     if (!(last && last.from > month)) expect(archivePeriods(s.periods, month)).toEqual(ops.archive);
 
-    expect(toRegularPeriods(s.periods, ops.toRegular!.from, month)).toEqual({
-      ok: true,
-      periods: ops.toRegular!.periods,
-    });
+    // Обслуживание сразу за закончившимся периодом с v222 продолжает его (бывший постоянный); эталон снят раньше.
+    const end = s.periods.at(-1)?.to;
+    if (!end || end < addMonths(ops.toRegular!.from, -1))
+      expect(toRegularPeriods(s.periods, ops.toRegular!.from, month)).toEqual({
+        ok: true,
+        periods: ops.toRegular!.periods,
+      });
   });
 
   it.each(fixture.reports.map((r, i) => [i, r] as const))('отчёты, набор %i', (_, set) => {
@@ -208,6 +215,7 @@ describe('обслуживание: правила', () => {
   it('меню: пункты как в прототипе cpActions', () => {
     expect(serviceMenu(S([P('2026-01')]), M)).toMatchObject({
       pause: true,
+      toOneoff: true,
       resume: false,
       rollback: false,
     });
@@ -224,11 +232,13 @@ describe('обслуживание: правила', () => {
     });
     expect(serviceMenu(S([], { oneOff: true }), M)).toMatchObject({
       toRegular: true,
+      toOneoff: false,
       archive: true,
       pause: false,
     });
     expect(serviceMenu(S([P('2026-01', '2026-09')], { archived: true }), M)).toEqual({
       toRegular: false,
+      toOneoff: false,
       cancelPause: false,
       changeResume: null,
       pause: false,
@@ -308,6 +318,52 @@ describe('обслуживание: правила', () => {
       ok: true,
       periods: [P('2026-10')],
     });
+  });
+
+  it('в разовые (v222 onceCut): обслуживание заканчивается месяцем раньше, прошлое цело', () => {
+    const cut = (ps: ServicePeriod[], from: string, paid = false) =>
+      toOneoffPeriods(ps, from, M, paid);
+    expect(cut([P('2026-01')], '2026-11')).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-10')],
+    });
+    expect(cut([P('2026-01')], '2026-10', true)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-09')],
+    });
+    // Приостановленный и с запланированным возобновлением: пауза не становится обслуживанием.
+    expect(cut([P('2026-01', '2026-07'), P('2027-05')], '2026-11')).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-07')],
+    });
+    expect(cut([P('2026-10')], '2026-10')).toEqual({ ok: true, periods: [] });
+    expect(cut([P('2026-10')], '2026-10', true)).toEqual({ ok: false, code: 'service_month_paid' });
+    expect(cut([P('2026-01')], '2026-09')).toEqual({ ok: false, code: 'service_month_in_past' });
+    expect(cut([P('2026-01')], '2026-12')).toEqual({ ok: false, code: 'service_oneoff_too_late' });
+  });
+
+  it('обратно в постоянные: сразу за прежним периодом — без перерыва, позже — с перерывом', () => {
+    expect(toRegularPeriods([P('2026-01', '2026-10')], '2026-10', M)).toEqual({
+      ok: true,
+      periods: [P('2026-01')],
+    });
+    expect(toRegularPeriods([P('2026-01', '2026-09')], '2026-10', M)).toEqual({
+      ok: true,
+      periods: [P('2026-01')],
+    });
+    expect(toRegularPeriods([P('2026-01', '2026-07')], '2026-10', M)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-07'), P('2026-10')],
+    });
+  });
+
+  it('не был на постоянном обслуживании и с какого месяца разовый', () => {
+    const was = { kind: 'oneoff', periods: [P('2026-01', '2026-10')] };
+    expect([neverServed(was), oneOffSince(was)]).toEqual([false, '2026-11']);
+    const native = { kind: 'oneoff', periods: [] };
+    expect([neverServed(native), oneOffSince(native)]).toEqual([true, null]);
+    const regular = { kind: 'regular', periods: [P('2026-01', '2026-10')] };
+    expect([neverServed(regular), oneOffSince(regular)]).toEqual([false, null]);
   });
 
   it('отчёты: «Не требуется», поставленное вручную, не возвращается', () => {

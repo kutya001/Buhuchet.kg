@@ -12,7 +12,7 @@ export const AI_ADM_TEXTS = {
   'nav.ai': { ru: 'ИИ', section: 'Меню' },
   'nav.short.ai': { ru: 'ИИ', section: 'Меню' },
   'nav.desc.ai': {
-    ru: 'Подключения Claude ко всей платформе: кто подключил, журнал обращений с ответами, доступы и режим ИИ администратора.',
+    ru: 'Подключения ИИ ко всей платформе: кто подключил, журнал обращений с ответами, доступы и режим ИИ администратора.',
     section: 'Меню',
   },
   'tab.ai.conn': { ru: 'Подключения', section: 'Вкладки' },
@@ -82,7 +82,7 @@ export const AI_ADM_TEXTS = {
   'ai.adm.count.many': { ru: '{n} подключений', section: S },
   'ai.adm.empty': { ru: 'Подключений пока нет', section: S },
   'ai.adm.empty_x': {
-    ru: 'Здесь появятся Claude сотрудников организаций и администраторов.',
+    ru: 'Здесь появятся ИИ сотрудников организаций и администраторов.',
     section: S,
   },
   'ai.adm.st_on': { ru: 'Подключён', section: S },
@@ -104,6 +104,11 @@ export const AI_ADM_TEXTS = {
   },
   // Вкладка «Доступы».
   'ai.adm.wait': { ru: 'Ждут вашего «Принять»', section: S },
+  'ai.adm.address': { ru: 'Адрес для Claude', section: S },
+  'ai.adm.address_hint': {
+    ru: 'В Claude: «Customize» → «Connectors» → «Add custom connector», вставить адрес и нажать «Add». ChatGPT администратору не подключается.',
+    section: S,
+  },
   'ai.adm.my': { ru: 'Мой Claude', section: S },
   'ai.adm.my_none': {
     ru: 'Не подключён. Вход — паролем и кодом из Telegram, без запросов {n} дней закрывается сам',

@@ -61,7 +61,7 @@ function tgCpFind(q){const dg=/^\d+$/.test(q);return visCps().filter(c=>tgFindNo
 // Карточка контрагента одним сообщением
 function tgCpMsg(c,at){
   const rs=can('repView')?tgScopeReps().filter(r=>r.cp===c.id&&!tR(r).payOnly&&((OPEN.has(r.status)&&r.due<TODAY)||r.due.slice(0,7)===TODAY.slice(0,7))).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.id-b.id):null;
-  const fee=feat('fee')&&can('fee')&&c.kind!=='oneoff'?tplFill('tgCardDebt',{долг:c.feeDebt>0?`${fmtM(c.feeDebt)} сом за ${tgDebtMonths(c).length} мес.`:'нет'}):'';
+  const fee=feat('fee')&&can('fee')&&!noSvc(c)?tplFill('tgCardDebt',{долг:c.feeDebt>0?`${fmtM(c.feeDebt)} сом за ${tgDebtMonths(c).length} мес.`:'нет'}):'';
   return {h:c.name,sub:tplFill('tgCardSub',{ответственный:empName(c.resp)||'не назначен',дата:fmtD(c.start)})+(c.paused?' · обслуживание приостановлено':''),
     t:[fee,rs&&!rs.length?tplFill('tgCardNoReports',{}):''].filter(Boolean).join('\n'),at,
     tables:rs&&rs.length?[Object.assign({head:['Отчёт','Срок','Статус'],num:[1]},tgRows(rs,r=>[tgRepCell(r),tgDM(r.due),r.status]))]:[],

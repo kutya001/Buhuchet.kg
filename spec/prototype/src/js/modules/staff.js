@@ -72,8 +72,8 @@ function renderStaff(body,tab,fresh){
 function staffKanban(){return {def:'role',by:['role','active','tg'],order:{role:ROLES.map(r=>r.name),active:['Активен','Заблокирован']},show:{role:()=>ROLES.map(r=>r.name)},
   drop(e,key,v,label){const bad=m=>toast(m,'alert',true);
     if(key!=='role')return bad('Перетаскиванием меняется только роль. Блокировка и остальное — в меню сотрудника');
-    if(!can('staff'))return bad('Нужно право «Сотрудники и роли»');if(e.role==='owner')return bad('Роль владельца не меняется');if(empLocked(e))return bad('Роль этого сотрудника меняет владелец');
-    const r=rolesAssignable().find(x=>x.name===v);if(!r)return bad(v==='Владелец организации'?'Владелец в организации один':'Эту роль назначает владелец');
+    if(!can('staff'))return bad('Нужно право «Сотрудники и роли»');if(e.role==='owner')return bad('Роль владельца не меняется: владельца меняет администратор платформы, обратитесь в поддержку');if(empLocked(e))return bad('Роль этого сотрудника меняет владелец');
+    const r=rolesAssignable().find(x=>x.name===v);if(!r)return bad(v==='Владелец организации'?'Владелец в организации один: его меняет администратор платформы, обратитесь в поддержку':'Эту роль назначает владелец');
     confirmDlg({title:'Сменить роль?',text:`${esc(e.fio)}: ${esc(ROLES.find(x=>x.id===e.role).name)} → ${esc(r.name)}. Права сотрудника изменятся сразу.`,ok:'Сменить роль',run:()=>{const o=e.role;e.role=r.id;log('emp',e.id,`Роль: ${ROLES.find(x=>x.id===o).name} → ${r.name}`);refreshAll();toast('Роль изменена','shield')}})}}}
 function empActions(e){const it=[{label:'Открыть карточку',icon:'user',run:()=>empCard(e)}];if(!empEditOff(e))it.push({label:'Изменить',icon:'edit',run:()=>empEditDlg(e)});
   if(e.role!=='owner'&&can('staff')){it.push({label:'Передать контрагентов',icon:'refresh',disabled:!empStats(e).cps,reason:!empStats(e).cps&&'Нет закреплённых контрагентов',run:()=>transferDlg(e)});if(empLocked(e))return it;
@@ -130,7 +130,7 @@ function roleDel(r){confirmDlg({title:`Удалить роль «${esc(r.name)}�
 // Роль, которую сотрудник менять не может (своя, с правами «выдаёт только владелец», шире своей), — без «Изменить» и «Удалить»; роль владельца — оба пункта неактивны с причиной
 function roleActions(r){const it=[{label:'Открыть',icon:'shield',run:()=>roleCard(r)}];
   if(!can('staff'))return [...it,{label:'Изменить',icon:'edit',disabled:true,reason:'Нет права «Сотрудники и роли»',run:()=>{}}];
-  if(r.locked)return [...it,{label:'Изменить',icon:'edit',disabled:true,reason:'Права владельца не меняются',run:()=>{}},{sep:true},{label:'Удалить',icon:'trash',danger:true,disabled:true,reason:roleDelOff(r),run:()=>{}}];
+  if(r.locked)return [...it,{label:'Изменить',icon:'edit',disabled:true,reason:'Права владельца не меняются',run:()=>{}},...(aiOwner()?[{label:'Настроить доступы ИИ',icon:'spark',run:()=>aiRoleDlg(r)}]:[]),{sep:true},{label:'Удалить',icon:'trash',danger:true,disabled:true,reason:roleDelOff(r),run:()=>{}}];
   if(roleAssignOff(r))return it;const d=roleDelOff(r);return [...it,{label:'Изменить',icon:'edit',run:()=>roleForm(r)},{sep:true},{label:'Удалить',icon:'trash',danger:true,disabled:!!d,reason:d,run:()=>roleDel(r)}]}
 // Группы прав: o.sel — Set выбранных, o.lock(p) — причина, почему галочка неактивна, o.ro — только просмотр, o.q — поиск, o.tog — Set раскрытых/свёрнутых вручную групп,
 // o.scope — область групп с контрагентами {cps:'own'|'all',…}; право «Видеть все отчёты и всех контрагентов» ставит «Все» во всех группах
@@ -146,20 +146,20 @@ function permGroupsHtml(o){const q=norm(o.q||'');let any=false;
     return `<section class="pg ${open?'open':''} ${off?'off':''}" data-pg="${g.id}"><div class="pg-h"><button type="button" class="pg-t" data-pgt="${g.id}" aria-expanded="${open}"><span class="pg-chev">${ic('right','sm')}</span><b>${esc(g.name)}</b></button><span class="pg-n">Выбрано ${n} из ${g.perms.length}</span>${!o.ro&&free.length?`<button type="button" class="btn sm" data-pall="${g.id}">${allOn?'Снять все':'Выбрать все'}</button>`:''}${g.scope?`<div class="pg-scw"><span class="muted">Область:</span>${scopeHtml(o,g)}</div>`:''}${off?`<span class="pg-off">${ic('lock','sm')} Модуль выключен в учётной политике: права сохранятся и начнут действовать после включения</span>`:''}</div>
       <div class="pg-b">${ps.map(p=>{const why=o.lock(p[0]);const on=o.sel.has(p[0]);const isV=g.view===p[0];return o.ro?`<div class="pg-p ro ${on?'':'no'} ${isV?'pg-v':''}"><span class="pg-x ${on?'green':'faint'}">${ic(on?'check':'x','sm')}</span><span><b>${esc(p[1])}</b><span class="pg-d">${esc(p[2])}</span></span></div>`
         :`<label class="pg-p ${isV?'pg-v':''}"><input type="checkbox" data-pp="${p[0]}" ${on?'checked':''} ${why?'disabled':''} aria-label="${esc(p[1])}"><span><b>${esc(p[1])}</b><span class="pg-d">${esc(p[2])}</span>${why?`<span class="pg-why">${ic('lock','sm')} ${esc(why)}</span>`:''}</span></label>`}).join('')}</div></section>`}).join('');
-  return any?`<div class="pg-grid">${html}</div>`:'<div class="faint">Ничего не найдено</div>'}
+  const ai=aiPgHtml(o);return any||ai?`<div class="pg-grid">${html}</div>${ai?`<h3 class="pg-aih">Доступы ИИ</h3>${o.aiRo?`<div class="hint">Меняет только владелец организации</div>`:''}<div class="pg-grid">${ai}</div>`:''}`:'<div class="faint">Ничего не найдено</div>'}
 // Привязка формы прав: клики по заголовку группы, «Выбрать все» (вместе с просмотром), галочки, область, поиск; draw — перерисовка окна
-function permGroupsBind(el,o,draw){el.querySelectorAll('[data-pgt]').forEach(b=>b.onclick=()=>{const id=b.dataset.pgt;o.tog.has(id)?o.tog.delete(id):o.tog.add(id);draw()});
+function permGroupsBind(el,o,draw){if(o.ai)aiPgBind(el,o,draw);el.querySelectorAll('[data-pgt]').forEach(b=>b.onclick=()=>{const id=b.dataset.pgt;o.tog.has(id)?o.tog.delete(id):o.tog.add(id);draw()});
   el.querySelectorAll('[data-pall]').forEach(b=>b.onclick=()=>{const g=PERM_GROUPS.find(x=>x.id===b.dataset.pall);const fr=()=>g.perms.filter(p=>!o.lock(p[0]));
     const on=b.textContent.trim()==='Снять все';if(on)fr().forEach(p=>o.sel.delete(p[0]));else{if(g.view&&!o.lock(g.view))o.sel.add(g.view);fr().forEach(p=>o.sel.add(p[0]))}draw()});
   el.querySelectorAll('[data-pp]').forEach(c=>c.onchange=()=>{c.checked?o.sel.add(c.dataset.pp):o.sel.delete(c.dataset.pp);draw()});
   el.querySelectorAll('[data-psc]').forEach(b=>b.onclick=()=>{const[g,v]=b.dataset.psc.split('|');o.scope=o.scope||{};o.scope[g]=v;draw()});
   const qs=el.querySelector('#pg-q');if(qs){qs.oninput=()=>{o.q=qs.value;draw();const n=el.querySelector('#pg-q');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length)}}}}
 const pgSearch=o=>`<input class="inp" id="pg-q" type="search" placeholder="Поиск по названию и описанию права" value="${esc(o.q||'')}" aria-label="Поиск права">`;
-function roleCard(r){ckHit('roles');const o={sel:new Set(r.locked?PERMS.map(p=>p[0]):r.perms),scope:roleScope(r),lock:()=>'',ro:true,q:'',tog:new Set()};
+function roleCard(r){ckHit('roles');const o={sel:new Set(r.locked?PERMS.map(p=>p[0]):r.perms),scope:roleScope(r),lock:()=>'',ro:true,q:'',tog:new Set(),role:r.id,ai:aiRoleSt(r.id),aiRo:true};
   openModal({size:'wide',live:true,render:m=>{const why=can('staff')&&!r.locked?roleAssignOff(r):'';return {title:esc(r.name),sub:`${EMP.filter(e=>e.role===r.id&&e.active).length} чел. · прав ${roleN(r)} из ${PERMS.length}`,body:`${r.locked?`<div class="note">${ic('lock')}<span>У владельца организации все права, они не меняются.</span></div>`:why?`<div class="note">${ic('lock')}<span>Только для чтения: ${esc(why[0].toLowerCase()+why.slice(1))}.</span></div>`:''}${pgSearch(o)}${permGroupsHtml(o)}`,
-    foot:`${can('staff')&&!r.locked&&!why?`<button class="btn" id="rc-ed">${ic('edit','sm')}Изменить</button>`:''}<div class="grow"></div><button class="btn cta" data-close>Готово</button>`,
-    mount(el){permGroupsBind(el,o,()=>m.draw());const b=$('#rc-ed',el);if(b)b.onclick=()=>{m.close();roleForm(r)}}}}})}
-function roleForm(r){const o={sel:new Set(r.perms),scope:roleScope(r),q:'',tog:new Set(),scOff:roleScopeOff};o.lock=p=>roleLock(r,p,o.sel);let name=r.name;
+    foot:`${can('staff')&&!r.locked&&!why?`<button class="btn" id="rc-ed">${ic('edit','sm')}Изменить</button>`:''}${r.locked&&aiOwner()?`<button class="btn" id="rc-ai">${ic('spark','sm')}Настроить доступы ИИ</button>`:''}<div class="grow"></div><button class="btn cta" data-close>Готово</button>`,
+    mount(el){permGroupsBind(el,o,()=>m.draw());if($('#rc-ai',el))$('#rc-ai',el).onclick=()=>{m.close();aiRoleDlg(r)};const b=$('#rc-ed',el);if(b)b.onclick=()=>{m.close();roleForm(r)}}}}})}
+function roleForm(r){const o={sel:new Set(r.perms),scope:roleScope(r),q:'',tog:new Set(),scOff:roleScopeOff,role:r.id,ai:aiRoleSt(r.id),aiRo:!aiOwner()};o.lock=p=>roleLock(r,p,o.sel);let name=r.name;
   openModal({form:true,size:'wide',live:true,render:m=>({title:'Права роли',sub:esc(r.name),body:`${fld('Название роли',inp('rf-name',name),{req:true,id:'rf-name'})}${pgSearch(o)}${permGroupsHtml(o)}`,
     foot:`<span class="hint">Выбрано прав: ${o.sel.size} из ${PERMS.length}</span><div class="grow"></div><button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="rf-ok">Сохранить</button>`,
     mount(el){const nm=$('#rf-name',el);nm.oninput=()=>name=nm.value;permGroupsBind(el,o,()=>m.draw());
@@ -168,4 +168,4 @@ function roleForm(r){const o={sel:new Set(r.perms),scope:roleScope(r),q:'',tog:n
         const chg=add.length||del.length||n!==r.name;if(n!==r.name){log('role',r.id,`Роль переименована: «${r.name}» → «${n}»`);r.name=n}
         add.forEach(p=>log('role',r.id,`${r.name}: добавлено право «${pn(p)}»`));del.forEach(p=>log('role',r.id,`${r.name}: снято право «${pn(p)}»`));
         const sc=SCOPE_GROUPS.filter(g=>roleScope(r)[g]!==o.scope[g]);const scN=g=>PERM_GROUPS.find(x=>x.id===g).name;sc.forEach(g=>log('role',r.id,`${r.name}: область «${scN(g)}» — ${o.scope[g]==='all'?'«Все контрагенты»':'«Свои контрагенты»'}`));r.scope=Object.assign({},o.scope);
-        r.perms=r.perms.filter(p=>!del.includes(p)).concat(add);if(chg||sc.length)touch(r);m.close();refreshAll();renderSide();toast('Права роли сохранены','shield')}}})})}
+        r.perms=r.perms.filter(p=>!del.includes(p)).concat(add);const ai=aiRoleSave(r,o);if(chg||sc.length||ai)touch(r);m.close();refreshAll();renderSide();toast('Права роли сохранены','shield')}}})})}

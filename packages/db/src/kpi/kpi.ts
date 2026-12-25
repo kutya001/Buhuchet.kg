@@ -1,4 +1,5 @@
 import {
+  neverServed,
   addMonths,
   auditActorName,
   fillMonth,
@@ -26,7 +27,7 @@ import {
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { changeVia, type ChangeVia } from '../context';
-import { servicePeriodsOf } from '../contractors/service-periods';
+import { everServed, servicePeriodsOf } from '../contractors/service-periods';
 import { updateWithHistory, writeHistory } from '../history';
 import { writeStatusChange } from '../status';
 import {
@@ -408,7 +409,7 @@ export function kpiContractorOf(
 ): KpiContractor {
   return {
     id: r.id,
-    oneOff: r.kind === 'oneoff',
+    oneOff: neverServed(r),
     archived: r.serviceStatus === 'archived',
     periods: r.periods,
   };
@@ -748,7 +749,7 @@ export async function resyncFillStatuses(
     archived: false,
     ...(contractorIds ? { ids: contractorIds } : {}),
   });
-  const regular = list.filter((c) => c.kind !== 'oneoff');
+  const regular = list.filter((c) => !neverServed(c));
   if (regular.length === 0) return [];
   const ids = regular.map((c) => c.id);
   const [data, rows] = await Promise.all([
@@ -1137,7 +1138,7 @@ export async function indicatorValueOwner(
       contractorId: indicatorValues.contractorId,
       responsibleEmployeeId: contractors.responsibleEmployeeId,
       contractorArchived: sql<boolean>`${contractors.serviceStatus} = 'archived'`,
-      contractorOneOff: sql<boolean>`${contractors.kind} = 'oneoff'`,
+      contractorOneOff: sql<boolean>`not ${everServed()}`,
       indicatorArchived: indicators.archived,
       enabled: sql<boolean>`coalesce((select (${orgSettings.features} ->> 'indicators')::boolean from ${orgSettings} where ${orgSettings.orgId} = app.current_org_id()), false)`,
     })

@@ -11,7 +11,6 @@ const t = makeTranslate(defaultUiTexts());
 const run = { accept: () => undefined, remind: () => undefined };
 const base: FeeMenuContractor = {
   archived: false,
-  oneoff: false,
   feeDebt: 6_000_000,
   charged: true,
 };
@@ -63,11 +62,11 @@ describe('пункты меню о плате за обслуживание', ()
     ).toEqual([]);
   });
 
-  it('разовый — без «Принять оплату»', () => {
+  it('без начислений — без «Принять оплату»', () => {
     expect(
       ids(
         feeMenuEntries({
-          c: { ...base, oneoff: true },
+          c: { ...base, charged: false },
           rights: { fee: true, tariff: true },
           t,
           run,

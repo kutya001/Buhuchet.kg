@@ -3,12 +3,20 @@
 import {
   addMonths,
   formatSom,
+  formatSomWithUnit,
+  monthLabel,
   monthLabelGen,
+  neverServed,
   parseSom,
   TARIFF_PERIODS,
   type TariffPeriod,
 } from '@buhuchet/domain';
-import { ContractorServiceSaved, type ContractorService, type TaxRegime } from '@buhuchet/shared';
+import {
+  ContractorServiceSaved,
+  type ContractorService,
+  type TaxRegime,
+  type ToOneoffImpact,
+} from '@buhuchet/shared';
 import {
   buttonClass,
   Field,
@@ -68,7 +76,7 @@ function useServiceSave({
   const save = async (
     send: Send,
     done: ((saved: ContractorServiceSaved) => string) | null,
-    icon: 'pause' | 'play',
+    icon: 'pause' | 'play' | 'repeat',
     onError?: (error: ApiErrorLike) => void,
   ) => {
     setBusy(true);
@@ -391,11 +399,17 @@ export function ToRegularDialog({
   regimeCode,
   regimes,
   feeVisible,
+  canTariff,
+  tariff,
   ...props
 }: ServiceDialogProps & {
   regimeCode: string | null;
   regimes: readonly Pick<TaxRegime, 'code' | 'name' | 'fullName'>[];
   feeVisible: boolean;
+  /** Право «Менять журнал тарифов»: без него прежнюю ставку бывшего постоянного не изменить. */
+  canTariff: boolean;
+  /** Прежняя ставка бывшего постоянного (доработки 25.12.2026, часть 2, П2): подставляется в поле. */
+  tariff: { amount: number; period: TariffPeriod } | null;
 }) {
   const { name, open, onClose } = props;
   const t = useT();
@@ -404,16 +418,21 @@ export function ToRegularDialog({
   const month = s.service.month;
   const [from, setFrom] = useState(month);
   const [regime, setRegime] = useState(regimeCode ?? '');
-  const [amount, setAmount] = useState('');
-  const [period, setPeriod] = useState<TariffPeriod>('M');
+  // Был на постоянном обслуживании: прежние месяцы остаются, ставка подставлена (прототип v222 `toRegularDlg`).
+  const wasRegular = !neverServed(s.service);
+  const before = wasRegular ? tariff : null;
+  const amount0 = before ? formatSom(before.amount, 'auto') : '';
+  const [amount, setAmount] = useState(amount0);
+  const [period, setPeriod] = useState<TariffPeriod>(before?.period ?? 'M');
+  const feeLocked = !!before && !canTariff;
   const [ask, setAsk] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
 
   const submit = () => {
     if (!from) return s.setError('from', t('svc.month_required'));
     if (from < month) return s.setError('from', t('err.service_month_in_past'));
-    const sum = feeVisible ? parseSom(amount) : null;
-    if (feeVisible && (sum === null || sum < 0)) {
+    const sum = feeVisible && !feeLocked ? parseSom(amount) : null;
+    if (feeVisible && !feeLocked && (sum === null || sum < 0)) {
       return s.setError('tariff', t('err.tariff_required'));
     }
     void s.save(
@@ -448,7 +467,7 @@ export function ToRegularDialog({
       kind="form"
       title={t('svc.regular.title')}
       sub={name}
-      dirty={amount !== '' || regime !== (regimeCode ?? '')}
+      dirty={amount !== amount0 || regime !== (regimeCode ?? '')}
       footer={
         <Footer
           onClose={onClose}
@@ -497,12 +516,19 @@ export function ToRegularDialog({
           )}
         </Field>
         {feeVisible ? (
-          <Field id={`${id}-fee`} label={t('svc.regular.fee')} required error={s.errors.tariff}>
+          <Field
+            id={`${id}-fee`}
+            label={t('svc.regular.fee')}
+            required
+            hint={before ? t('svc.regular.fee_hint') : undefined}
+            error={s.errors.tariff}
+          >
             {(control) => (
               <div className="flex gap-2">
                 <input
                   {...control}
                   data-service-fee=""
+                  disabled={feeLocked}
                   className={`${inputClass()} tabular-nums`}
                   inputMode="decimal"
                   autoComplete="off"
@@ -514,6 +540,7 @@ export function ToRegularDialog({
                 />
                 <select
                   aria-label={t('svc.regular.fee')}
+                  disabled={feeLocked}
                   className={`${inputClass({ full: false })} w-auto cursor-pointer`}
                   value={period}
                   onChange={(e) => setPeriod(e.target.value as TariffPeriod)}
@@ -545,7 +572,123 @@ export function ToRegularDialog({
           </span>
         </label>
       ) : null}
-      <Note>{t('svc.regular.note')}</Note>
+      <Note>{t(wasRegular ? 'svc.regular.note_back' : 'svc.regular.note')}</Note>
+    </Modal>
+  );
+}
+
+/**
+ * «Перевести в разовые» (доработки 25.12.2026, часть 2, П2; прототип v222 `toOneoffDlg`): со следующего месяца (по
+ * умолчанию) или с начала идущего, причина и «Что изменится» — сколько отчётов останется к сдаче, сколько станет
+ * «Не требуется», остаётся ли долг. За месяц без прежнего обслуживания с оплатой перевести нельзя.
+ */
+export function ToOneoffDialog({
+  impact,
+  ...props
+}: ServiceDialogProps & { impact: ToOneoffImpact }) {
+  const { name, open, onClose } = props;
+  const t = useT();
+  const id = useId();
+  const s = useServiceSave(props);
+  const month = s.service.month;
+  const [from, setFrom] = useState(impact.options[0]?.from ?? addMonths(month, 1));
+  const [reason, setReason] = useState('');
+  const what = impact.options.find((x) => x.from === from);
+
+  const submit = () =>
+    void s.save(
+      (version) =>
+        api.api.contractors[':id']['to-oneoff'].$post({
+          param: { id: s.service.id },
+          json: { from, reason: reason.trim(), version },
+        }),
+      ({ effect }) =>
+        effect.notRequired
+          ? t('svc.oneoff.done_off', { month: monthLabelGen(from), n: effect.notRequired })
+          : t('svc.oneoff.done', { month: monthLabelGen(from) }),
+      'repeat',
+    );
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      kind="form"
+      title={t('svc.oneoff.title')}
+      sub={name}
+      dirty={reason.trim() !== ''}
+      footer={
+        <Footer
+          onClose={onClose}
+          label={t('svc.oneoff.ok')}
+          disabled={s.busy || s.changed || !!what?.blocked}
+          onOk={submit}
+        />
+      }
+    >
+      {s.notice}
+      <FormGrid>
+        <Field id={`${id}-from`} label={t('svc.oneoff.from')} required full error={s.errors.from}>
+          {(control) => (
+            <select
+              {...control}
+              data-service-month="from"
+              className={`${inputClass()} cursor-pointer`}
+              value={from}
+              onChange={(e) => {
+                setFrom(e.target.value);
+                s.setError('from', undefined);
+              }}
+            >
+              {impact.options.map((x) => (
+                <option key={x.from} value={x.from}>
+                  {t(x.from > month ? 'svc.oneoff.from_next' : 'svc.oneoff.from_now', {
+                    month: monthLabel(x.from),
+                  })}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field id={`${id}-reason`} label={t('svc.pause.reason')} full error={s.errors.reason}>
+          {(control) => (
+            <input
+              {...control}
+              data-service-reason=""
+              className={inputClass()}
+              placeholder={t('svc.oneoff.reason_ph')}
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          )}
+        </Field>
+      </FormGrid>
+      <section
+        data-service-impact=""
+        className="rounded-(--radius-card) border border-line bg-soft p-3"
+      >
+        <h3 className="mb-1.5 text-[13px] font-bold">
+          {t('svc.oneoff.what', { month: monthLabelGen(from) })}
+        </h3>
+        <ul className="list-disc space-y-1 pl-4 text-[13px]">
+          <li>{t('svc.oneoff.what_fee')}</li>
+          <li>{t('svc.oneoff.what_left', { n: what?.left ?? 0 })}</li>
+          {what?.notRequired ? <li>{t('svc.oneoff.what_off', { n: what.notRequired })}</li> : null}
+          <li>
+            {impact.debt
+              ? t('svc.oneoff.what_debt', { sum: formatSomWithUnit(impact.debt) })
+              : t('svc.oneoff.what_past')}
+          </li>
+        </ul>
+      </section>
+      {what?.blocked ? (
+        <Note tone="warn">
+          {t(impact.debt === null ? 'err.service_next_only' : 'err.service_month_paid')}
+        </Note>
+      ) : (
+        <Note>{t('svc.oneoff.note')}</Note>
+      )}
     </Modal>
   );
 }

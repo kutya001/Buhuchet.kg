@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { ownerPassword, uniqueInn, E2E_SUBSCRIPTION, platformAdmin } from './admin';
-import { dictionary } from './dash';
+import { dictionary, setPolicy } from './dash';
 import { signIn, stillElement, uniqueLogin } from './helpers';
 
 // Подключение ИИ (доработки 25.12.2026, этап 0): Claude играет сам тест — просит доступ (OAuth), человек
@@ -114,7 +114,9 @@ test('(доработки 25.12.2026, подключение ИИ, сценар�
   try {
     const first = await claude(outside, origin);
     await page.goto(first.link);
-    await expect(page.getByRole('heading', { name: tx['ai.consent.title']! })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: tx['ai.consent.title']!.replace('{ии}', 'Claude') }),
+    ).toBeVisible();
     await expect(page.getByText(tx['ai.stop.org']!)).toBeVisible();
     await expect(page.getByRole('button', { name: tx['ai.consent.ok']!, exact: true })).toHaveCount(
       0,
@@ -205,4 +207,63 @@ test('(доработки 25.12.2026, подключение ИИ, сценар�
   expect(res.headers()['www-authenticate']).toContain(
     '/.well-known/oauth-protected-resource/api/mcp',
   );
+});
+
+test('(доработки 25.12.2026, П9) ChatGPT: страница согласия называет его и OpenAI, «Разрешить» возвращает код в ChatGPT, подключение «ChatGPT» видно в «Мой ИИ»', async ({
+  page,
+  baseURL,
+  playwright,
+}) => {
+  test.slow(); // своя организация и вход ChatGPT
+  const origin = new URL(baseURL!).origin;
+  await ownOrg(page.request, origin);
+  await setPolicy(page.request, origin, { aiEnabled: true });
+  const tx = await dictionary(page.request);
+  const back = 'https://chatgpt.com/connector_platform_oauth_redirect';
+  const app = { client_id: 'https://chatgpt.com/oauth/client.json', redirect_uri: back };
+  const verifier = randomBytes(32).toString('base64url');
+  let returned: URL | null = null;
+  await page.route('https://chatgpt.com/**', async (route) => {
+    returned = new URL(route.request().url());
+    await route.fulfill({ contentType: 'text/html', body: '<title>ChatGPT</title>' });
+  });
+  const outside = await playwright.request.newContext({ baseURL: baseURL! });
+  try {
+    await page.goto(
+      `/api/oauth/authorize?${new URLSearchParams({
+        ...app,
+        response_type: 'code',
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 'S256',
+        scope: 'offline_access',
+        state: 'e2e',
+      }).toString()}`,
+    );
+    await expect(
+      page.getByRole('heading', { name: tx['ai.consent.title']!.replace('{ии}', 'ChatGPT') }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(tx['ai.consent.where']!.replace('{компания}', 'OpenAI')),
+    ).toBeVisible();
+    await page.getByRole('button', { name: tx['ai.consent.ok']!, exact: true }).click();
+    await page.waitForURL('https://chatgpt.com/**');
+    expect(returned!.origin + returned!.pathname).toBe(back);
+    expect(returned!.searchParams.get('iss')).toBeTruthy();
+    const given = await outside.post('/api/oauth/token', {
+      form: {
+        ...app,
+        grant_type: 'authorization_code',
+        code: returned!.searchParams.get('code')!,
+        code_verifier: verifier,
+      },
+    });
+    expect(given.status(), await given.text()).toBe(200);
+    await page.goto('/app/home/today?profile=ai');
+    const mine = page.getByRole('dialog', { name: tx['ai.my.title']! });
+    await expect(mine.locator('[data-ai-connection]')).toContainText('ChatGPT');
+    // Подключён ChatGPT — и шаги сразу его.
+    await expect(mine.locator('[data-ai-steps]')).toContainText(tx['ai.my.g1']!);
+  } finally {
+    await outside.dispose();
+  }
 });

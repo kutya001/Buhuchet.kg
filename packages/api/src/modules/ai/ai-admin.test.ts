@@ -249,6 +249,31 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     expect(await outbox()).toHaveLength(2);
   });
 
+  it('ChatGPT администратору не даётся: причина в окне, «Разрешить» — отказ, подключения нет', async () => {
+    const start = await f.app.request(
+      `/api/oauth/authorize?${new URLSearchParams({
+        response_type: 'code',
+        client_id: 'https://chatgpt.com/oauth/client.json',
+        redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+        code_challenge_method: 'S256',
+        code_challenge: 'x'.repeat(43),
+        resource: MCP,
+      }).toString()}`,
+    );
+    const req = new URL(start.headers.get('location')!).searchParams.get('req')!;
+    const open = async (cookie: string) =>
+      AiConsent.parse(
+        await (await apiRequest(f.app, 'GET', `/api/ai/consent?req=${req}`, cookie)).json(),
+      );
+    expect((await open(admin)).stop).toContain('только Claude');
+    expect((await open(acc)).stop).toBeNull();
+    const res = await apiRequest(f.app, 'POST', '/api/ai/consent', admin, { req, allow: true });
+    expect(res.status).toBe(403);
+    expect(await f.t.admin.db.select().from(schema.aiCodes)).toEqual(
+      expect.not.arrayContaining([expect.objectContaining({ clientName: 'ChatGPT' })]),
+    );
+  });
+
   it('у администратора и сотрудника — разные функции и готовые просьбы', async () => {
     const [a, s] = [await tokenOf(admin), await tokenOf(acc)];
     const names = async (token: string) =>

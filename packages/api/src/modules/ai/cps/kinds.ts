@@ -1,5 +1,6 @@
 import type { AiProposalKind } from '../proposals';
 import { cpEditKind } from './edit';
+import { cpFeeKind } from './fee';
 import { cpNewKind } from './new';
 import { cpPauseKind } from './pause';
 import { cpRespKind } from './resp';
@@ -13,4 +14,5 @@ export const CONTRACTOR_KINDS: readonly AiProposalKind[] = [
   cpRespKind,
   cpTypesKind,
   cpPauseKind,
+  cpFeeKind,
 ];

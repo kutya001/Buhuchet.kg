@@ -47,6 +47,27 @@ const paid = (by: Record<string, number>, extraAdvance = 0): FeePayment[] =>
     allocation: [{ month, amount: som(amount) }],
   }));
 
+it('«Отменить изменение» ИИ: ставка убирается, начисления и досчитанное возвращаются', () => {
+  const was = base({ tariffs: [{ amount: som(5000), period: 'M', from: '2026-09' }] });
+  const today = '2026-10-18';
+  const up = feeImpact(
+    was,
+    [{ type: 'tariff', amount: som(7000), period: 'M', from: '2026-10' }],
+    paid({ '2026-09': 5000 }),
+    today,
+  );
+  expect(up.debtAfter - up.debtBefore).toBe(som(2000));
+  const back = feeImpact(
+    up.after,
+    [{ type: 'tariffDrop', from: '2026-10' }],
+    paid({ '2026-09': 5000 }),
+    today,
+  );
+  expect(back.debtAfter).toBe(up.debtBefore);
+  expect(back.after.tariffs).toEqual(was.tariffs);
+  expect(back.after.late).toEqual([]);
+});
+
 describe('блок 2, пункт 10 — примеры ставки с прошлого месяца', () => {
   // Контрагента завели 12.11.2026 с началом обслуживания 12.11.2026, ставку не указали; 10.12.2026 внесли
   // 5 000 сом в месяц с ноября.

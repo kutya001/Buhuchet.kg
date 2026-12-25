@@ -218,7 +218,7 @@ export async function contractorCardMessage(
   });
   // Долг за обслуживание — у кого есть право и включена функция; у разового обслуживания его нет.
   let debt: string | null = null;
-  if (!c.oneOff && hasPermission(asker.subject, 'fee')) {
+  if (!c.neverServed && hasPermission(asker.subject, 'fee')) {
     const { features } = await orgMenuSettings(tx, asker.orgId);
     const found = features.fee ? await feeSubject(tx, c.id, scope) : null;
     if (found) {

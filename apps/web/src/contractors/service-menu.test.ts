@@ -33,6 +33,7 @@ const service = (over: Partial<ContractorService> = {}): ContractorService => ({
 
 const run = (): ServiceMenuRun => ({
   toRegular: vi.fn(),
+  toOneoff: vi.fn(),
   cancelPause: vi.fn(),
   changeResume: vi.fn(),
   pause: vi.fn(),
@@ -50,7 +51,11 @@ const labels = (s: ContractorService, rights: ServiceRights = ALL) =>
 
 describe('меню обслуживания контрагента', () => {
   it('обслуживается: «Приостановить» и «В архив» красным', () => {
-    expect(labels(service())).toEqual(['Приостановить обслуживание', 'В архив']);
+    expect(labels(service())).toEqual([
+      'Приостановить обслуживание',
+      'Перевести в разовые',
+      'В архив',
+    ]);
     expect(menu(service()).at(-1)).toMatchObject({ id: 'archive', danger: true });
   });
 
@@ -69,6 +74,7 @@ describe('меню обслуживания контрагента', () => {
     expect(labels(s)).toEqual([
       'Отменить приостановку',
       'Изменить возобновление: сейчас с мая 2027',
+      'Перевести в разовые',
       'В архив',
     ]);
     expect(labels(s, { ...ALL, rollback: false })[0]).toBe(
@@ -81,6 +87,7 @@ describe('меню обслуживания контрагента', () => {
     expect(labels(paused)).toEqual([
       'Возобновить обслуживание',
       'Откатить приостановку',
+      'Перевести в разовые',
       'В архив',
     ]);
     expect(labels(paused, { ...ALL, rollback: false })[1]).toBe(
@@ -97,8 +104,14 @@ describe('меню обслуживания контрагента', () => {
     expect(labels(planned)).toEqual([
       'Изменить возобновление: сейчас с декабря 2026',
       'Откатить приостановку',
+      'Перевести в разовые',
       'В архив',
     ]);
+  });
+
+  it('«Перевести в разовые» — с обоими правами: «Создавать» и «Приостанавливать»', () => {
+    expect(labels(service(), { ...ALL, createCp: false })).not.toContain('Перевести в разовые');
+    expect(labels(service(), { ...ALL, cpPause: false })).not.toContain('Перевести в разовые');
   });
 
   it('права: без «Приостанавливать» — только архив; без архива — ничего', () => {

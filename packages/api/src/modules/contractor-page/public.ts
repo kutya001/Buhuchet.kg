@@ -410,7 +410,7 @@ export function publicPageFileHandler(
       if (!sections.includes('files')) return null;
       const categories = pageFileCategories(sections, {
         projects: org.features.projects,
-        fee: sections.includes('fee') && !facts.oneOff,
+        fee: sections.includes('fee') && !facts.neverServed,
       });
       const [found] = await pageFiles(tx, contractorId, categories, id);
       return found ?? null;

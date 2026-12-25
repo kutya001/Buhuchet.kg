@@ -142,7 +142,6 @@ async function debtOut(
       ? (
           await contractorClientDebt(tx, {
             contractorId: cp.id,
-            oneOff: cp.kind === 'oneoff',
             today: todayOf(deps),
             fee: settings.fee,
             taxpay: settings.taxpay,

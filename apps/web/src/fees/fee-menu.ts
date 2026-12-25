@@ -5,7 +5,6 @@ import type { Translate } from '../l10n/translate';
 /** Контрагент глазами пунктов платы за обслуживание. */
 export interface FeeMenuContractor {
   archived: boolean;
-  oneoff: boolean;
   /** Долг за обслуживание; null — плата не видна. */
   feeDebt: number | null;
   /** Есть начисление больше 0 (сервер: `feeCharged` строки списка, прототип `feeAccOk`). */
@@ -20,7 +19,7 @@ export interface FeeRights {
 
 /**
  * Пункты меню «…» контрагента о плате за обслуживание (прототип modules/contractors.js, `cpActions`):
- * «Принять оплату за обслуживание» с «Долг N» под названием (`feeAccOk`: обе права, постоянный, не в
+ * «Принять оплату за обслуживание» с «Долг N» под названием (`feeAccOk`: оба права, не в
  * архиве, есть начисления) и «Напомнить о долге в WhatsApp» (право «Видеть плату», есть долг).
  */
 export function feeMenuEntries({
@@ -37,7 +36,7 @@ export function feeMenuEntries({
   if (c.archived || !rights.fee) return [];
   const debt = c.feeDebt ?? 0;
   const items: ActionEntry[] = [];
-  if (rights.tariff && !c.oneoff && c.charged) {
+  if (rights.tariff && c.charged) {
     items.push({
       id: 'fee-accept',
       label: t('cp.menu.fee_accept'),

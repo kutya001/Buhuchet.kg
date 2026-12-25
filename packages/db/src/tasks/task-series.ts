@@ -595,6 +595,42 @@ export async function moveContractorSeries(
   return n;
 }
 
+/** Все серии сотрудника, кроме завершённых, переходят к другому (смена владельца организации, В3). */
+export async function moveEmployeeSeries(tx: Tx, from: string, to: string): Promise<number> {
+  const rows = await tx
+    .update(taskSeries)
+    .set({
+      executorEmployeeId: to,
+      version: sql`${taskSeries.version} + 1`,
+      updatedAt: sql`now()`,
+      updatedBy: sql`app.current_user_id()`,
+    })
+    .where(and(eq(taskSeries.executorEmployeeId, from), ne(taskSeries.state, 'finished')))
+    .returning({ id: taskSeries.id, contractorId: taskSeries.contractorId });
+  await writeHistory(
+    tx,
+    ...rows.map((r) => ({
+      entity: 'task_series' as const,
+      entityId: r.id,
+      action: 'update' as const,
+      contractorId: r.contractorId,
+      changes: [{ field: 'executorEmployeeId', from, to }] as HistoryChange[],
+    })),
+  );
+  return rows.length;
+}
+
+/** Сколько незавершённых серий у сотрудника. */
+export async function openSeriesOf(tx: Tx, executorEmployeeId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: count() })
+    .from(taskSeries)
+    .where(
+      and(eq(taskSeries.executorEmployeeId, executorEmployeeId), ne(taskSeries.state, 'finished')),
+    );
+  return Number(row?.n ?? 0);
+}
+
 /*
  * Вкладка «Повторы» (блок 4, пункт 3; прототип `tsRender`): одна строка на серию. Правило и окончание
  * словами считает домен — они приходят в запрос одним параметром (`jsonb_to_recordset`).

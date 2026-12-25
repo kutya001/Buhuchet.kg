@@ -149,6 +149,7 @@ export const TELEGRAM_TEXTS = {
   'telegram.kind.request_reply': { ru: 'Ответ автора в запросе', section: S },
   'telegram.kind.site': { ru: 'Сайт организации', section: S },
   'telegram.kind.ai_admin': { ru: 'Подключён ИИ администратора', section: S },
+  'telegram.kind.owner_changed': { ru: 'Смена владельца', section: S },
   'telegram.kind.site_complaint': { ru: 'Жалоба на сайт', section: S },
   // {что} сообщения «Новый чек на проверку» (прототип SUB_WHAT строчными) и сверка хранилища (поток Т,
   // этап 1, П12–П13; в прототипе сообщения о сверке нет — docs/deviations.md п. Т-24).

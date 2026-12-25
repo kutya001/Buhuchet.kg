@@ -87,13 +87,13 @@ const feeChargeRows = (src: string) => `  SELECT mo.contractor_id, mo.month,
  * не раньше месяца, когда контрагента завели в программе (с галочкой «Начислить и за месяцы до заведения в
  * программе» — с месяца начала), по текущий; ставка — последняя, действующая с
  * этого месяца или раньше; годовая — только в месяце «действует с»; первый неполный месяц — полный,
- * пропорционально оставшимся дням (до сома) или ничего. Разовых контрагентов здесь нет.
+ * пропорционально оставшимся дням (до сома) или ничего. Разовых, которые не были на постоянном обслуживании, здесь нет:
+ * у них нет периодов (доработки 25.12.2026, часть 2, П2).
  */
 const FEE_CHARGES = `cp AS (
   SELECT c.id, c.start_date, c.fee_day, c.first_month_mode, c.fee_from_start,
          c.created_at::date AS created_on
   FROM contractors c
-  WHERE c.kind <> 'oneoff'
 ), months AS (
   SELECT cp.id AS contractor_id, m.m::date AS month
   FROM cp
@@ -200,8 +200,7 @@ SELECT c.id AS contractor_id, c.name AS cp,
 FROM contractors c
 LEFT JOIN ch ON ch.contractor_id = c.id
 LEFT JOIN pd ON pd.contractor_id = c.id
-WHERE c.kind <> 'oneoff'
-  AND (coalesce(ch.amount, 0) <> 0 OR coalesce(pd.amount, 0) <> 0)
+WHERE (coalesce(ch.amount, 0) <> 0 OR coalesce(pd.amount, 0) <> 0)
 ORDER BY debt DESC, c.name`,
 
   // Прототип: `DM_RUN.debtors` — месяцы по сегодняшний, срок оплаты которых не позже даты; получено —

@@ -79,9 +79,9 @@ const body = <S>(schema: S) => ({ required: true, content: json(schema) });
 async function receiptFeeAllowed(
   tx: Tx,
   c: Context<AppEnv>,
-  cp: { id: string; paysTo: 'emp' | 'org'; oneOff: boolean },
+  cp: { id: string; paysTo: 'emp' | 'org'; neverServed: boolean },
 ): Promise<boolean> {
-  if (cp.paysTo !== 'org' || cp.oneOff) return false;
+  if (cp.paysTo !== 'org' || cp.neverServed) return false;
   const subject = subjectOf(c);
   // Записать оплату за обслуживание — право «Менять журнал тарифов» (ТЗ «Роли и права»).
   if (!hasPermission(subject, 'tariff')) return false;

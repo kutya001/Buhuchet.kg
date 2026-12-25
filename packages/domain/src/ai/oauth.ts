@@ -1,6 +1,7 @@
 /*
  * Вход для ИИ по OAuth 2.1 (доработки 25.12.2026, П4 и «Защита»): правила адресов возврата и PKCE без сети
- * и базы. Подключается Claude: сайт возвращается на claude.ai, Claude Code — на свой компьютер.
+ * и базы. Подключаются Claude (возврат на claude.ai), Claude Code (на свой компьютер) и ChatGPT (на
+ * chatgpt.com; доработки 25.12.2026, П9).
  */
 
 /** Адрес возврата claude.ai и Claude Desktop (claude.com/docs/connectors/building/authentication). */
@@ -8,6 +9,15 @@ export const CLAUDE_CALLBACKS = [
   'https://claude.ai/api/mcp/auth_callback',
   'https://claude.com/api/mcp/auth_callback',
 ] as const;
+
+/**
+ * Адреса возврата ChatGPT (developers.openai.com/plugins/build/auth): общий — серверам, которые возвращают
+ * `iss` (наш возвращает), и свой у каждого подключения. Другие страницы chatgpt.com код не получат.
+ */
+export const CHATGPT_CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect';
+const CHATGPT_OWN_CALLBACK = /^https:\/\/chatgpt\.com\/connector\/oauth\/([A-Za-z0-9_-]{1,128})$/;
+/** Адрес описания ChatGPT: общий или с номером подключения. */
+const CHATGPT_CLIENT = /^https:\/\/chatgpt\.com\/oauth\/(?:([A-Za-z0-9_-]{1,128})\/)?client\.json$/;
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -26,13 +36,13 @@ export function isLoopbackRedirect(uri: string): boolean {
 }
 
 /**
- * Куда можно вернуть код входа: только Claude и свой компьютер (Claude Code). Начинаем с Claude (решение
- * заказчика 25.12.2026), поэтому чужой сайт доступ попросить не может вовсе; ChatGPT — позже (П9).
+ * Куда можно вернуть код входа: только Claude, ChatGPT и свой компьютер (Claude Code) — чужой сайт доступ
+ * попросить не может вовсе.
  */
 export function isAllowedRedirect(uri: string): boolean {
   const u = parse(uri);
   if (!u || uri.length > 500 || uri.includes('#') || u.username || u.password) return false;
-  return isClaudeRedirect(uri) || isLoopbackRedirect(uri);
+  return isClaudeRedirect(uri) || isChatGptRedirect(uri) || isLoopbackRedirect(uri);
 }
 
 /** Точное совпадение с зарегистрированным; у своего компьютера порт не сравнивается (RFC 8252, 7.3). */
@@ -53,12 +63,21 @@ export function redirectMatches(registered: readonly string[], uri: string): boo
   });
 }
 
-/** Чей это адрес — для окна «Разрешить Claude доступ?»: только имя узла. */
+/** Чей это адрес — для окна «Разрешить … доступ?»: только имя узла. */
 export const redirectHost = (uri: string) => parse(uri)?.host ?? '';
 
 /** Официальный Claude: его адрес возврата, а не название, которое приложение придумало себе само. */
 export const isClaudeRedirect = (uri: string) =>
   (CLAUDE_CALLBACKS as readonly string[]).includes(uri);
+
+/** Официальный ChatGPT — по адресу возврата; сравнение дословное, без разбора адреса. */
+export const isChatGptRedirect = (uri: string) =>
+  uri === CHATGPT_CALLBACK || CHATGPT_OWN_CALLBACK.test(uri);
+
+/** Чей ИИ просит доступ: решает адрес возврата, туда и уйдёт код. */
+export type AiVendor = 'Claude' | 'ChatGPT';
+export const aiVendorOf = (redirectUri: string): AiVendor =>
+  isChatGptRedirect(redirectUri) ? 'ChatGPT' : 'Claude';
 
 /** `code_challenge` и `code_verifier` PKCE S256 (RFC 7636). */
 export const PKCE_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
@@ -81,4 +100,19 @@ export function isClaudeClientId(id: string): boolean {
     !u.password &&
     u.href === id
   );
+}
+
+/** ChatGPT по адресу описания (CIMD). Само описание тоже не скачиваем. */
+export const isChatGptClientId = (id: string) => CHATGPT_CLIENT.test(id);
+
+/**
+ * Приложение, названное адресом описания, просит вернуть код себе: Claude — на Claude или свой компьютер,
+ * ChatGPT — на ChatGPT, а если в обоих адресах есть номер подключения — номер один и тот же.
+ */
+export function clientIdMatchesRedirect(id: string, uri: string): boolean {
+  if (isClaudeClientId(id)) return isClaudeRedirect(uri) || isLoopbackRedirect(uri);
+  if (!isChatGptClientId(id) || !isChatGptRedirect(uri)) return false;
+  const own = CHATGPT_CLIENT.exec(id)?.[1];
+  const back = CHATGPT_OWN_CALLBACK.exec(uri)?.[1];
+  return !own || !back || own === back;
 }

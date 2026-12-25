@@ -6,6 +6,7 @@ import type { Translate } from '../l10n/translate';
 /** Действия обслуживания контрагента: окна и запросы, которые открывают пункты меню. */
 export type ServiceMenuAction =
   | 'toRegular'
+  | 'toOneoff'
   | 'cancelPause'
   | 'changeResume'
   | 'pause'
@@ -110,6 +111,15 @@ export function serviceMenuEntries({
         ...noRollback,
       });
     }
+  }
+  // «Перевести в разовые» (доработки 25.12.2026, часть 2, П2): нужны оба права — меняется вид и заканчивается обслуживание.
+  if (m.toOneoff && rights.createCp && rights.cpPause) {
+    items.push({
+      id: 'toOneoff',
+      label: t('svc.menu.to_oneoff'),
+      icon: 'repeat',
+      run: go('toOneoff'),
+    });
   }
   if (m.archive && rights.cpArchive) {
     items.push({

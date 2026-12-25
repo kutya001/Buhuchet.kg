@@ -67,7 +67,7 @@ import type { Tx } from '../client';
 import { writeHistory } from '../history';
 import { productionCalendarEntries } from '../platform-dicts/platform-dicts';
 import { placesOf, type ContractorPlaceRow } from '../contractors/contractor-places';
-import { reportPeriodsOf } from '../contractors/service-periods';
+import { everServed, reportPeriodsOf } from '../contractors/service-periods';
 import {
   assignments,
   authorities,
@@ -475,7 +475,7 @@ export async function createDueReports(
     .where(
       and(
         ne(contractors.serviceStatus, 'archived'),
-        eq(contractors.kind, 'regular'),
+        everServed(),
         options.contractorIds ? inArray(contractors.id, [...options.contractorIds]) : undefined,
         options.assignmentIds
           ? inArray(
@@ -504,8 +504,9 @@ export async function createDueReports(
       and(
         isNull(assignments.endedOn),
         ne(contractors.serviceStatus, 'archived'),
-        // У разового контрагента регулярных отчётов нет (ТЗ «Непостоянные контрагенты»).
-        eq(contractors.kind, 'regular'),
+        // У разового регулярных отчётов нет (ТЗ «Непостоянные контрагенты»); у переведённого из постоянных —
+        // только за месяцы обслуживания: их границу держат периоды и «до какого периода» назначений.
+        everServed(),
         eq(reportTypes.active, true),
         eq(reportTypes.oneOff, false),
         options.contractorIds
@@ -678,7 +679,7 @@ export async function calendarForecast(
       and(
         isNull(assignments.endedOn),
         eq(contractors.serviceStatus, 'active'),
-        eq(contractors.kind, 'regular'),
+        everServed(),
         eq(reportTypes.active, true),
         eq(reportTypes.oneOff, false),
         o.ownEmployeeId
@@ -2522,6 +2523,28 @@ export async function unfinishedReportsCount(
   return row?.n ?? 0;
 }
 
+/** Сколько незавершённых отчётов за сотрудником по любым контрагентам (смена владельца, В3). */
+export async function unfinishedReportsOf(tx: Tx, employeeId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: count() })
+    .from(reports)
+    .where(and(eq(reports.responsibleEmployeeId, employeeId), unfinishedSql()));
+  return row?.n ?? 0;
+}
+
+/** Все незавершённые отчёты сотрудника — и по чужим контрагентам, и в архиве — переходят к другому. */
+export async function moveEmployeeReports(tx: Tx, from: string, to: string): Promise<void> {
+  await tx
+    .update(reports)
+    .set({
+      responsibleEmployeeId: to,
+      version: sql`${reports.version} + 1`,
+      updatedAt: sql`now()`,
+      updatedBy: sql`app.current_user_id()`,
+    })
+    .where(and(eq(reports.responsibleEmployeeId, from), unfinishedSql()));
+}
+
 /** Причины пересчёта срока в истории отчёта (прототип cpRedue): шаблоны с `{name}` — название статуса. */
 export interface RedueTexts {
   /** «Срок по статусу «…»». */
@@ -2916,7 +2939,7 @@ export async function createNextTermLine(tx: Tx, reportId: string): Promise<numb
         eq(assignments.id, r.assignmentId),
         isNull(assignments.endedOn),
         ne(contractors.serviceStatus, 'archived'),
-        eq(contractors.kind, 'regular'),
+        everServed(),
         eq(reportTypes.active, true),
       ),
     );

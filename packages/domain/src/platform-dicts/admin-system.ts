@@ -249,6 +249,9 @@ export const MESSAGE_TEMPLATE_VARIABLES: Readonly<Record<string, readonly string
   tgLoginLockedOwner: ['организация', 'логин', 'попыток'],
   tgAdminCode: ['логин', 'код', 'минут'],
   tgPassResetByAdmin: ['логин'],
+  // Смена владельца организации (доработки 25.12.2026, В9).
+  tgOwnerOld: ['организация', 'новый'],
+  tgOwnerNew: ['организация'],
   tgLead: ['фирма', 'имя', 'телефон', 'клиентов', 'ссылка'],
   tgLeadRep: ['фирма', 'имя', 'телефон', 'ссылка'],
   // Основа бота (прототип v89): подписи кнопок и скрытые ответы на нажатия.
@@ -525,6 +528,8 @@ export const MESSAGE_TEMPLATE_ORDER = [
   'tgLoginLockedOwner',
   'tgAdminCode',
   'tgPassResetByAdmin',
+  'tgOwnerOld',
+  'tgOwnerNew',
   'tgLead',
   'tgLeadRep',
   'tgBtnCopyCode',

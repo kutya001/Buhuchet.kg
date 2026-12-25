@@ -13,7 +13,7 @@ import {
   AI_ACTIONS,
   aiActionStop,
   aiStop,
-  isClaudeRedirect,
+  aiVendorOf,
   isLoopbackRedirect,
   PKCE_CHALLENGE,
   redirectHost,
@@ -39,7 +39,7 @@ import { logAi, textsOf } from './run-tool';
 import { AI_STOP_KEYS } from './tool';
 
 /*
- * Окно «Разрешить Claude доступ?» (доработки 25.12.2026, П4; прототип v221 `aiConsentDlg`). Просьба
+ * Окно «Разрешить Claude (ChatGPT) доступ?» (доработки 25.12.2026, П4; прототип v221 `aiConsentDlg`). Просьба
  * приходит в адресе страницы и при ответе проверяется заново: приложение, адрес возврата, PKCE. Кому доступ —
  * только вошедшему, от его имени и в его организации.
  */
@@ -53,11 +53,11 @@ export const consentRoute = createRoute({
   method: 'get',
   path: '/ai/consent',
   tags,
-  summary: 'Окно «Разрешить Claude доступ?»: кто просит и можно ли',
+  summary: 'Окно «Разрешить … доступ?»: кто просит и можно ли',
   request: { query: z.object({ req: AiConnectParam }) },
   responses: {
     200: { description: 'Окно', content: { 'application/json': { schema: AiConsent } } },
-    400: { description: 'Просьба испорчена или не от Claude', content: error },
+    400: { description: 'Просьба испорчена или не от Claude или ChatGPT', content: error },
     401: { description: 'Нет входа', content: error },
     403: { description: 'Подписка организации закончилась', content: error },
   },
@@ -76,7 +76,7 @@ export const answerRoute = createRoute({
       description: 'Куда вернуть страницу',
       content: { 'application/json': { schema: AiConsentAnswer } },
     },
-    400: { description: 'Просьба испорчена или не от Claude', content: error },
+    400: { description: 'Просьба испорчена или не от Claude или ChatGPT', content: error },
     401: { description: 'Нет входа', content: error },
     403: { description: 'Подключать ИИ нельзя: выключено или нет права', content: error },
     429: { description: 'Слишком много ответов за минуту', content: error },
@@ -97,7 +97,11 @@ async function requestOf(deps: ApiDeps, param: string, save = false): Promise<Ai
     !PKCE_CHALLENGE.test(req.data.h) ||
     !(await findAiClient(deps, req.data.c, req.data.r, save))
   ) {
-    return apiFail(400, 'ai_request', 'Просьба о доступе не подошла: начните подключение в Claude');
+    return apiFail(
+      400,
+      'ai_request',
+      'Просьба о доступе не подошла: начните подключение заново в Claude или ChatGPT',
+    );
   }
   return req.data;
 }
@@ -106,13 +110,16 @@ async function requestOf(deps: ApiDeps, param: string, save = false): Promise<Ai
 async function stopKey(
   deps: ApiDeps,
   c: Context<AppEnv>,
+  redirectUri: string,
 ): Promise<{ stop: string | null; acts: AiAction[] }> {
   const session = c.get('session')!;
   const access = c.get('access');
   const platform = await aiPlatformSettings(deps.db);
   if (!session.orgId || !access) {
     if (!session.isPlatformAdmin) return { stop: 'ai.stop.any', acts: [] };
-    return { stop: platform.enabled ? null : AI_STOP_KEYS.platform_off, acts: [] };
+    if (!platform.enabled) return { stop: AI_STOP_KEYS.platform_off, acts: [] };
+    // Видит все организации: как в прототипе v222 — только Claude (docs/deviations.md п. О-242).
+    return { stop: aiVendorOf(redirectUri) === 'Claude' ? null : 'ai.stop.admin_gpt', acts: [] };
   }
   const orgId = session.orgId;
   const policy = await withOrgContext(deps.db, { orgId, userId: session.userId }, (tx) =>
@@ -143,12 +150,13 @@ export const consentHandler =
   async (c) => {
     const req = await requestOf(deps, c.req.valid('query').req);
     const session = c.get('session')!;
-    const { stop, acts } = await stopKey(deps, c);
+    const { stop, acts } = await stopKey(deps, c, req.r);
     const t = await textsOf(deps);
     return c.json(
       {
         person: c.get('access')?.fullName ?? session.login,
         orgName: session.orgId ? session.orgName : null,
+        vendor: aiVendorOf(req.r),
         host: redirectHost(req.r),
         local: isLoopbackRedirect(req.r),
         stop: stop && t(stop),
@@ -174,7 +182,7 @@ export const answerHandler =
     }
     const req = await requestOf(deps, body.req, body.allow);
     const t = await textsOf(deps);
-    const base = isClaudeRedirect(req.r) ? 'Claude' : 'Claude Code';
+    const base = isLoopbackRedirect(req.r) ? 'Claude Code' : aiVendorOf(req.r);
     if (!body.allow) {
       await logAi(deps, session, {
         userName: c.get('access')?.shortName ?? session.login,
@@ -187,7 +195,7 @@ export const answerHandler =
       });
       return c.json({ redirect: backUrl(deps, req.r, req.s, { error: 'access_denied' }) }, 200);
     }
-    const { stop } = await stopKey(deps, c);
+    const { stop } = await stopKey(deps, c, req.r);
     if (stop) return apiFail(403, 'ai_stop', t(stop));
     const code = newSessionToken();
     const issued = await asSessionUser(deps, session, async (tx) => {

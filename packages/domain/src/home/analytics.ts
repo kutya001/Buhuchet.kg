@@ -24,7 +24,7 @@ export interface RevenueContractor {
   responsible: string | null;
   oneOff: boolean;
   archived: boolean;
-  /** Начисления за обслуживание по месяцам (`contractorFees(...).months`); у разового — нет. */
+  /** Начисления за обслуживание по месяцам (`contractorFees(...).months`). */
   charges: readonly { month: YearMonth; charge: Tyiyn }[];
   /** Долг за обслуживание сейчас (прототип `c.feeDebt`). */
   feeDebt: Tyiyn;
@@ -86,11 +86,9 @@ export function revenueRows(
     responsible: c.responsible,
     oneOff: c.oneOff,
     archived: c.archived,
-    feeCh: c.oneOff
-      ? 0
-      : c.charges
-          .filter((m) => m.month.startsWith(ys) && m.month <= lastM)
-          .reduce((a, m) => a + m.charge, 0),
+    feeCh: c.charges
+      .filter((m) => m.month.startsWith(ys) && m.month <= lastM)
+      .reduce((a, m) => a + m.charge, 0),
     fee: 0,
     proj: 0,
     svc: 0,

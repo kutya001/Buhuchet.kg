@@ -21,6 +21,7 @@ import {
 } from '@buhuchet/db';
 import {
   canAcceptFeePayment,
+  oneOffSince,
   contractorFees,
   FEE_WHATSAPP_TEMPLATE,
   feeCharge,
@@ -127,7 +128,7 @@ export function contractorFeesHandler(
     if (!view) contractorNotFound();
     const { subject: cp, fees } = view;
     const tariffRight = hasPermission(subject, 'tariff');
-    // «Новая ставка» — по праву и у архивного, как в прототипе (`tariffDlg`); у разового платы нет.
+    // «Новая ставка» — по праву и у архивного, как в прототипе (`tariffDlg`); у разового ставку не вносят.
     const canTariff = tariffRight && !cp.oneOff;
     const payments = [...view.payments].sort((a, b) =>
       a.date === b.date ? b.createdAt.getTime() - a.createdAt.getTime() : a.date < b.date ? 1 : -1,
@@ -146,6 +147,7 @@ export function contractorFeesHandler(
         name: cp.name,
         archived: cp.archived,
         oneOff: cp.oneOff,
+        oneOffSince: oneOffSince({ kind: cp.oneOff ? 'oneoff' : 'regular', periods: cp.periods }),
         feeDay: cp.feeDay,
         startDate: cp.start,
         firstMonth: cp.firstMonth,
@@ -623,7 +625,7 @@ export function feePaymentFormHandler(
         scope: scopeSqlOf(subject),
       });
       if (!found) return null;
-      if (!canAcceptFeePayment(found.subject, found.subject.archived, found.fees))
+      if (!canAcceptFeePayment(found.subject.archived, found.fees))
         feeFail(409, 'fee_not_accepted');
       return { ...found, to: await feeToOptions(tx, t) };
     });
