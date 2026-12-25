@@ -16,7 +16,9 @@ import { defineAiTool, type AiToolContext } from '../tool';
  */
 
 const DAYS = 7;
+/** Строк каждой части в плане; список экрана отдаёт не меньше страницы — берём её начало. */
 const MAX = { reports: 15, tasks: 10, debts: 5 };
+const PAGE = 25;
 
 /** Строка плана: что, подробно, срок или сумма — и ссылка на карточку. */
 interface Item {
@@ -38,7 +40,7 @@ async function reportItems(ctx: AiToolContext, me: string, till: string): Promis
     const { items } = await ctx.get(ReportList, '/reports', {
       tab: 'all',
       sort: 'due.asc',
-      size: MAX.reports,
+      size: PAGE,
       filters: JSON.stringify({
         status: enumOf([...OPEN_REPORT_STATUSES]),
         act: enumOf(['sub', 'both']),
@@ -49,7 +51,7 @@ async function reportItems(ctx: AiToolContext, me: string, till: string): Promis
     });
     return items;
   });
-  return rows.map((r) => ({
+  return rows.slice(0, MAX.reports).map((r) => ({
     cells: [
       r.overdue
         ? t('ai.day.late')
@@ -67,10 +69,10 @@ async function taskItems(ctx: AiToolContext, till: string): Promise<Item[]> {
   const { items } = await ctx.get(TaskList, '/tasks', {
     tab: 'mine',
     sort: 'date.asc',
-    size: MAX.tasks,
+    size: PAGE,
     filters: JSON.stringify({ open: enumOf(['yes']), date: { type: 'date', to: till } }),
   });
-  return items.map((r) => ({
+  return items.slice(0, MAX.tasks).map((r) => ({
     cells: [ctx.t('ai.day.task'), r.title, formatDateRu(r.dueDate)],
     url: ctx.link(`/app/tasks/mine?task=${r.id}`),
   }));
@@ -81,12 +83,12 @@ async function debtItems(ctx: AiToolContext, me: string): Promise<Item[]> {
     const { items } = await ctx.get(ContractorList, '/contractors', {
       tab: 'debtors',
       sort: 'debt.desc',
-      size: MAX.debts,
+      size: PAGE,
       filters: JSON.stringify(mine),
     });
     return items;
   });
-  return rows.map((r) => ({
+  return rows.slice(0, MAX.debts).map((r) => ({
     cells: [ctx.t('ai.day.debt'), r.name, formatSomWithUnit(r.feeDebt ?? 0)],
     url: ctx.link(`/app/cps/all?contractor=${r.id}`),
   }));

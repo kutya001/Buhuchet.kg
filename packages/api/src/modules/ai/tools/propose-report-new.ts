@@ -66,9 +66,9 @@ interface ExtraReport {
 const extraOf = (l: Pick<AiProposalLineRow, 'after'>) =>
   (l.after.extra ?? null) as ExtraReport | null;
 
-/** Виды, подключённые в организации: сами контрагенты окна здесь не нужны. */
-const connectedTypes = async (tx: Tx): Promise<ManualReportOptions['types']> =>
-  (await manualReportOptions(tx, sql`false`)).types;
+/** Виды, подключённые в организации: сами контрагенты и места окна здесь не нужны. */
+const connectedTypes = async (tx: Tx, today: string): Promise<ManualReportOptions['types']> =>
+  (await manualReportOptions(tx, sql`false`, today)).types;
 
 /** Почему такой разовый отчёт не создать. */
 function extraWhy(
@@ -133,7 +133,7 @@ export const reportMakeKind: AiProposalKind = {
         return { resultId: made.id };
       });
     }
-    const type = (await connectedTypes(tx)).find((x) => x.code === extra.reportTypeCode);
+    const type = (await connectedTypes(tx, today)).find((x) => x.code === extra.reportTypeCode);
     const reason = await dueChangeReason(tx, extra.reasonCode);
     if (!type || type.oneOff) {
       apiFail(409, 'report_type_not_connected', 'Вид отчёта не подключён в справочнике');
@@ -156,12 +156,12 @@ export const reportMakeKind: AiProposalKind = {
 };
 
 async function checkExtras(
-  { tx, caller, t }: AiKindContext,
+  { tx, caller, t, today }: AiKindContext,
   lines: readonly AiProposalLineRow[],
 ): Promise<[AiProposalLineRow, AiLineCheck][]> {
   const ids = [...new Set(lines.map((l) => extraOf(l)!.contractorId))];
   const scope = assigneeScopeOf(caller.access!.subject);
-  const options = await manualReportOptions(tx, scope);
+  const options = await manualReportOptions(tx, scope, today);
   const visible = new Set(options.contractors.map((c) => c.id));
   const has = await reportsOf(tx, ids, scope);
   return lines.map((l) => {
@@ -240,7 +240,7 @@ export const proposeNewReportsTool = defineAiTool({
         scope,
         t,
       );
-      const types = extras.length ? await connectedTypes(tx) : [];
+      const types = extras.length ? await connectedTypes(tx, today) : [];
       const has = await reportsOf(
         tx,
         extras.flatMap((r) => {

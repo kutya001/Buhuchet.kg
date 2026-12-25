@@ -15,6 +15,7 @@ import {
   reportFileRequired,
   reportHasAmount,
   submitNeedsPayment,
+  type ReportStatus,
   type Tyiyn,
 } from '@buhuchet/domain';
 import type { AiReportSubmitForm } from '@buhuchet/shared';
@@ -152,7 +153,14 @@ export const reportDoneKind: AiProposalKind = {
     const { confirmOn } = await reportContextOf(deps, tx, caller, t);
     return [t('ai.rep.hint.done'), ...(confirmOn ? [t('ai.rep.hint.confirm')] : [])];
   },
-  undo: { ...statusUndo, note: 'ai.undo.files' },
+  undo: {
+    ...statusUndo,
+    note: 'ai.undo.files',
+    cells: (l, t) => [
+      statusName('submitted', t),
+      statusName(l.undo.from.status as ReportStatus, t),
+    ],
+  },
   open: openReport,
 };
 

@@ -3141,9 +3141,9 @@ const OFFICE_LABEL = sql<string>`concat_ws(' · ', nullif(${taxOffices.gnsCode},
 export async function manualReportOptions(
   tx: Tx,
   scope: SQL | undefined,
-  today?: IsoDate,
+  today: IsoDate,
 ): Promise<ManualReportOptions> {
-  const month = (today ?? '0000-01-01').slice(0, 7) + '-01';
+  const month = today.slice(0, 7) + '-01';
   const [cps, types, places] = await Promise.all([
     tx
       .select({
