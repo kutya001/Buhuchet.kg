@@ -8,6 +8,7 @@ import { apiError } from '../../errors';
 import { subscriptionToday } from '../../subscription-access';
 import type { AppFetch } from './dispatch';
 import { mcpResource, resourceMetadataUrl, siteOrigin } from './oauth';
+import { registerAiPrompts } from './prompts';
 import { runAiTool, textsOf } from './run-tool';
 import { AI_TOOLS } from './tools';
 
@@ -53,6 +54,7 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
           },
         );
       }
+      registerAiPrompts(server, caller, t);
       return server;
     },
     {
