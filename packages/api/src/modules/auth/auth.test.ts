@@ -621,6 +621,7 @@ describe.skipIf(!databaseAvailable())('вход, сеансы и проверк�
         'kbadm',
         'tdocs',
         'runs',
+        'ai',
         'tg',
       ],
     });
