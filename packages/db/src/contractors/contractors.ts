@@ -321,7 +321,7 @@ const GKED_EXTRA_CODES = sql<
   string | null
 >`(select string_agg(${contractorGkedExtra.gked}, ', ' order by ${contractorGkedExtra.sortOrder}) from ${contractorGkedExtra} where ${contractorGkedExtra.contractorId} = ${contractors.id})`;
 
-/** «020 · Октябрьский» — код ГНС и краткое название (прототип ugnsLabel). */
+/** «001 · Октябрьский» — код ГНС и краткое название (прототип ugnsLabel). */
 const TAX_OFFICE_LABEL = sql<
   string | null
 >`case when ${taxOffices.code} is null then null else coalesce(${taxOffices.gnsCode} || ' · ', '') || ${taxOffices.shortName} end`;

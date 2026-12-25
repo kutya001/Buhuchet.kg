@@ -529,6 +529,17 @@ describe.skipIf(!databaseAvailable())('справочники платформы
     expect(offices.filter((o) => o.gnsCode).length).toBe(
       ref.dictionaries.ugns.items.filter((u) => u.code).length,
     );
+    // Коды районов Бишкека (решение заказчика 25.12.2026, docs/deviations.md п. О-240).
+    expect(
+      Object.fromEntries(
+        offices.filter((o) => o.code.startsWith('ugns-bishkek-')).map((o) => [o.code, o.gnsCode]),
+      ),
+    ).toEqual({
+      'ugns-bishkek-okt': '001',
+      'ugns-bishkek-lenin': '002',
+      'ugns-bishkek-sverd': '003',
+      'ugns-bishkek-perv': '004',
+    });
     const bases = await listReportBases(t.app.db, { all: true });
     expect(bases.find((b) => b.code === 'employees')?.reportTypes).toContain('soc');
     // Отключённый вид отчёта не предлагается и через основание: в списке для новых записей его нет.

@@ -1506,6 +1506,13 @@
       "when": 1798188609159,
       "tag": "0214_ai_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 215,
+      "version": "7",
+      "when": 1798200014112,
+      "tag": "0215_ugns_codes",
+      "breakpoints": true
     }
   ]
 }

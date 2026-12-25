@@ -48,7 +48,7 @@ const DemoContractor = z.object({
   regime: z.string(),
   regime2: z.string().default(''),
   ben: z.array(z.string()).default([]),
-  /** Код ГНС («020») или ключ УГНС («ugns-large»). */
+  /** Код ГНС («002») или ключ УГНС («ugns-large»). */
   ugns: z.string().default(''),
   gked: z.string().default(''),
   gked2: z.array(z.string()).default([]),
