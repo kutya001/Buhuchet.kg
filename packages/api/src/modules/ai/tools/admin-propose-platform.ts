@@ -35,6 +35,7 @@ import { checkedInput } from '../../news/admin';
 import { cellColumn, cellColumns, readCells, writeCell } from '../../platform-dicts/cell';
 import { inCallerContext, propose, type AiProposalKind } from '../proposals';
 import { AiToolError, defineAiTool, type Tr } from '../tool';
+import { aiText } from './propose-common';
 
 /*
  * Предложения администратора по материалам и справочникам (П12; прототип `AIA_ROW.news`, `AIA_ROW.dict`).
@@ -86,14 +87,9 @@ export const proposeNewsTool = defineAiTool({
   description:
     'Предложить черновик новости для пользователей. Новость не публикуется: администратор откроет черновик, проверит и опубликует сам. Не пиши о том, чего на платформе нет.',
   input: z.strictObject({
-    title: z.string().trim().min(1).max(NEWS_TITLE_MAX).describe('Заголовок'),
-    short: z.string().trim().min(1).max(NEWS_SHORT_MAX).describe('Одна-две фразы для ленты'),
-    text: z
-      .string()
-      .trim()
-      .min(1)
-      .max(NEWS_MD_MAX)
-      .describe('Полный текст: Markdown, заголовки «##», списки «-»'),
+    title: aiText(NEWS_TITLE_MAX).min(1).describe('Заголовок'),
+    short: aiText(NEWS_SHORT_MAX).min(1).describe('Одна-две фразы для ленты'),
+    text: aiText(NEWS_MD_MAX).min(1).describe('Полный текст: Markdown, заголовки «##», списки «-»'),
   }),
   describe: (a) => a.title,
   run: (a, ctx) =>
@@ -138,13 +134,10 @@ export const proposeArticleTool = defineAiTool({
   description:
     'Предложить черновик статьи «Базы знаний». Статья сохраняется выключенной: пользователи её не видят, пока администратор не включит. Раздел бери из уже имеющихся (admin_materials, list=arts).',
   input: z.strictObject({
-    title: z.string().trim().min(1).max(KB_ARTICLE_TITLE_MAX).describe('Название'),
-    section: z.string().trim().min(1).max(KB_ARTICLE_SECTION_MAX).describe('Раздел статей'),
-    html: z
-      .string()
-      .trim()
+    title: aiText(KB_ARTICLE_TITLE_MAX).min(1).describe('Название'),
+    section: aiText(KB_ARTICLE_SECTION_MAX).min(1).describe('Раздел статей'),
+    html: aiText(KB_ARTICLE_HTML_MAX)
       .min(1)
-      .max(KB_ARTICLE_HTML_MAX)
       .describe('Текст разметкой из тегов h4, h5, p, ul, ol, li, b; другие теги пропадут'),
   }),
   describe: (a) => a.title,
@@ -301,15 +294,12 @@ export const proposeDictionaryTool = defineAiTool({
       .array(
         z.strictObject({
           dict: z.enum(DICTS).describe('Справочник, как в admin_dictionary'),
-          code: z.string().trim().min(1).max(200).describe('Код записи; у texts — ключ текста'),
-          field: z
-            .string()
-            .trim()
+          code: aiText(200).min(1).describe('Код записи; у texts — ключ текста'),
+          field: aiText(100)
             .min(1)
-            .max(100)
             .default('name')
             .describe('Поле: rate, name, note, dueDay… или заголовок столбца; у texts не нужно'),
-          value: z.string().trim().max(UI_TEXT_MAX_LENGTH).describe('Новое значение'),
+          value: aiText(UI_TEXT_MAX_LENGTH).describe('Новое значение'),
         }),
       )
       .min(1)

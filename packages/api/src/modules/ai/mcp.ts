@@ -1,7 +1,8 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { hashSessionToken, isSessionTokenShape } from '@buhuchet/adapters/tokens';
-import { aiCallerByToken, type AiCaller } from '@buhuchet/db';
+import { aiCallerByToken, takeRateLimit, type AiCaller, type RateLimit } from '@buhuchet/db';
 import type { Context } from 'hono';
+import type { z } from 'zod';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiError } from '../../errors';
@@ -18,6 +19,23 @@ import { AI_TOOLS } from './tools';
  * официальная библиотека: и новую версию (2026-07-28), и прежнюю (2025-11-25), которой пока говорят многие.
  * Токен проверяется на каждый запрос заново: снятое право, блокировка и выключатель действуют сразу.
  */
+
+/**
+ * Всех обращений человека, вместе со списком инструментов и началом разговора; сами запросы данных — 30 в
+ * минуту (`run-tool.ts`).
+ */
+const HTTP: RateLimit = { kind: 'ai_http', max: 120, windowSeconds: 60 };
+
+/** Описание условий для Claude — то же, а проверяет их `runAiTool`: неверный запрос тоже идёт в журнал. */
+const openInput = (input: z.ZodObject) => ({
+  '~standard': { ...input['~standard'], validate: (value: unknown) => ({ value }) },
+});
+
+const rpcError = (code: number, message: string) => ({
+  jsonrpc: '2.0',
+  id: null,
+  error: { code, message },
+});
 
 /** Больше Claude не пришлёт: суммы из файла — до 200 строк. */
 const MCP_BODY_MAX = 512 * 1024;
@@ -41,7 +59,7 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
           {
             title: t(tool.title),
             description: tool.description,
-            inputSchema: tool.input,
+            inputSchema: openInput(tool.input),
             annotations: {
               readOnlyHint: !tool.write,
               destructiveHint: false,
@@ -85,7 +103,25 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
       );
       return c.json(apiError('unauthorized', 'Подключите Claude заново'), 401);
     }
+    if (!(await takeRateLimit(deps.db, HTTP, caller.userId)).ok) {
+      return c.json(apiError('too_many', 'Слишком много запросов: подождите минуту'), 429);
+    }
+    let parsedBody: unknown;
+    if (c.req.method === 'POST') {
+      const raw = await c.req.text();
+      if (raw.length > MCP_BODY_MAX) return c.json(rpcError(-32600, 'Request is too large'), 413);
+      try {
+        parsedBody = JSON.parse(raw);
+      } catch {
+        return c.json(rpcError(-32700, 'Parse error'), 400);
+      }
+      // Пачкой запросов обошёлся бы предел одновременной работы; в новых версиях протокола пачек нет.
+      if (Array.isArray(parsedBody)) {
+        return c.json(rpcError(-32600, 'Batch requests are not supported'), 400);
+      }
+    }
     return handler.fetch(c.req.raw, {
+      ...(parsedBody === undefined ? {} : { parsedBody }),
       authInfo: { token: '', clientId: caller.connectionId, scopes: [], extra: { caller } },
     });
   };

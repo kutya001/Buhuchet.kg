@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { ownerPassword, uniqueInn, E2E_SUBSCRIPTION, platformAdmin } from './admin';
-import { contractor, dictionary, uniqueWord } from './dash';
-import { signIn, uniqueLogin } from './helpers';
+import { dictionary } from './dash';
+import { signIn, stillElement, uniqueLogin } from './helpers';
 
 // Подключение ИИ (доработки 25.12.2026, этап 0): Claude играет сам тест — просит доступ (OAuth), человек
 // нажимает «Разрешить» на странице, дальше запросы идут по токену в `/api/mcp`. Своя организация теста.
@@ -96,15 +96,11 @@ test('(доработки 25.12.2026, подключение ИИ, сценар�
   baseURL,
   playwright,
 }) => {
+  // Два входа Claude, вход человека и две настройки подряд — дольше обычного теста.
   test.slow();
   const origin = new URL(baseURL!).origin;
   const { login, password } = await ownOrg(page.request, origin);
   const tx = await dictionary(page.request);
-  const staff = (await (await page.request.get('/api/staff?size=all')).json()) as {
-    items: { id: string }[];
-  };
-  const word = uniqueWord('Клод');
-  await contractor(page.request, origin, staff.items[0]!.id, `ОсОО «${word}»`, '2026-01-01');
 
   // У Claude своих cookie нет: отдельный контекст запросов.
   const outside = await playwright.request.newContext({ baseURL: baseURL! });
@@ -133,6 +129,7 @@ test('(доработки 25.12.2026, подключение ИИ, сценар�
     const toggle = box.getByRole('switch').or(box.getByRole('checkbox')).first();
     await expect(toggle).not.toBeChecked();
     await toggle.click();
+    await stillElement(page.getByRole('dialog'));
     await page.locator('[data-ai-on]').click();
     await expect(toggle).toBeChecked();
     await expect(box.locator('[data-ai-url]')).toHaveText(/\/api\/mcp$/);
@@ -162,12 +159,16 @@ test('(доработки 25.12.2026, подключение ИИ, сценар�
 
     const answer = await second.ask(token, 'my_deadlines');
     expect(answer.status()).toBe(200);
-    expect(await answer.text()).toContain('"isError":false');
+    const text = await answer.text();
+    expect(text).toContain('"isError":false');
+    // Контрагентов у новой организации ещё нет; что в ответе с отчётами — тест API (ai.test.ts).
+    expect(text).toContain('сдавать нечего');
 
     await page.goto('/app/org/settings');
     const row = box.locator('[data-ai-connection]');
     await expect(row).toHaveCount(1);
     await row.getByRole('button', { name: tx['ai.conn.off']! }).click();
+    await stillElement(page.getByRole('dialog'));
     await page
       .getByRole('dialog')
       .getByRole('button', { name: tx['ai.conn.off']!, exact: true })

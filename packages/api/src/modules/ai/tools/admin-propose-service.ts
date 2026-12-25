@@ -25,6 +25,7 @@ import { apiFail } from '../../../errors';
 import { notifyAuthor } from '../../requests/common';
 import { inCallerContext, propose, type AiKindContext, type AiProposalKind } from '../proposals';
 import { AiRefusal, defineAiTool } from '../tool';
+import { aiText } from './propose-common';
 import { idArg } from './admin-common';
 
 /*
@@ -135,7 +136,7 @@ const requestTool = (o: {
     description: o.description,
     input: z.strictObject({
       id: idArg('Код запроса из admin_requests'),
-      text: z.string().trim().min(1).max(REQUEST_LIMITS.text).describe('Готовый текст'),
+      text: aiText(REQUEST_LIMITS.text).min(1).describe('Готовый текст'),
     }),
     describe: (a, t) => t('ai.args.id', { код: a.id }),
     async run({ id, text }, ctx) {
@@ -280,7 +281,7 @@ export const proposeLeadNoteTool = defineAiTool({
     'Предложить заметку администратора к заявке с сайта. Заметка одна: новый текст заменит прежний, поэтому нужное из прежней перенеси (её показывает admin_lead).',
   input: z.strictObject({
     id: idArg('Код заявки из admin_leads'),
-    note: z.string().trim().min(1).max(LEAD_ADMIN_NOTE_MAX).describe('Текст заметки целиком'),
+    note: aiText(LEAD_ADMIN_NOTE_MAX).min(1).describe('Текст заметки целиком'),
   }),
   describe: (a, t) => t('ai.args.id', { код: a.id }),
   async run({ id, note }, ctx) {

@@ -99,6 +99,8 @@ export function accountHistoryText(t: Translate, h: HistoryEntry): string {
   if (h.changes.some((c) => c.field === 'bonusOut'))
     return t('staff.bonus.hist.out', { note: h.reason ?? '' });
   if (h.changes.some((c) => c.field === 'bonusOutUndo')) return t('staff.bonus.hist.undo');
+  if (h.action === 'ai_on') return t('ai.hist.on', { имя: h.reason ?? '' });
+  if (h.action === 'ai_off') return t('ai.hist.off', { имя: h.reason ?? '' });
   if (h.reason) return h.reason;
   if (h.action === 'create') {
     return t(

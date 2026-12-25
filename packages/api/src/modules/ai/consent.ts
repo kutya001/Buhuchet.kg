@@ -5,7 +5,9 @@ import {
   getOrgPolicy,
   issueAiCode,
   listAiConnections,
+  takeRateLimit,
   withOrgContext,
+  type RateLimit,
 } from '@buhuchet/db';
 import {
   aiStop,
@@ -40,6 +42,9 @@ import { AI_STOP_KEYS } from './tool';
 
 const tags = ['ai'];
 
+/** Ответов человека: каждый «Отказать» — вечная строка журнала. */
+const ANSWERS: RateLimit = { kind: 'ai_consent', max: 10, windowSeconds: 60 };
+
 export const consentRoute = createRoute({
   method: 'get',
   path: '/ai/consent',
@@ -69,11 +74,12 @@ export const answerRoute = createRoute({
     400: { description: 'Просьба испорчена или не от Claude', content: error },
     401: { description: 'Нет входа', content: error },
     403: { description: 'Подключать ИИ нельзя: выключено или нет права', content: error },
+    429: { description: 'Слишком много ответов за минуту', content: error },
     409: { description: 'Подключений уже предел', content: error },
   },
 });
 
-async function requestOf(deps: ApiDeps, param: string): Promise<AiConnectRequest> {
+async function requestOf(deps: ApiDeps, param: string, save = false): Promise<AiConnectRequest> {
   let raw: unknown = null;
   try {
     raw = JSON.parse(Buffer.from(param, 'base64url').toString('utf8'));
@@ -84,7 +90,7 @@ async function requestOf(deps: ApiDeps, param: string): Promise<AiConnectRequest
   if (
     !req.success ||
     !PKCE_CHALLENGE.test(req.data.h) ||
-    !(await findAiClient(deps, req.data.c, req.data.r))
+    !(await findAiClient(deps, req.data.c, req.data.r, save))
   ) {
     return apiFail(400, 'ai_request', 'Просьба о доступе не подошла: начните подключение в Claude');
   }
@@ -106,7 +112,7 @@ async function stopKey(deps: ApiDeps, c: Context<AppEnv>): Promise<string | null
   );
   const stop = aiStop({
     platformOn: platform.enabled,
-    // Закрытую подписку раньше остановил общий сторож: сюда такой сотрудник не доходит.
+    // Закрытую подписку раньше остановил общий сторож: страница объясняет это владельцу сама.
     subClosed: false,
     orgOn: policy?.aiEnabled ?? false,
     subject: access.subject,
@@ -143,8 +149,11 @@ export const answerHandler =
   (deps: ApiDeps): RouteHandler<typeof answerRoute, AppEnv> =>
   async (c) => {
     const body = c.req.valid('json');
-    const req = await requestOf(deps, body.req);
     const session = c.get('session')!;
+    if (!(await takeRateLimit(deps.db, ANSWERS, session.userId)).ok) {
+      return apiFail(429, 'too_many', 'Слишком много попыток. Подождите минуту и повторите.');
+    }
+    const req = await requestOf(deps, body.req, body.allow);
     const t = await textsOf(deps);
     const base = isClaudeRedirect(req.r) ? 'Claude' : 'Claude Code';
     if (!body.allow) {

@@ -27,35 +27,25 @@ function sessionOf(caller: AiCaller): AuthSession {
   };
 }
 
-/** Чтение и изменения для инструмента: методы API с правами того, чей это ИИ. */
+/** Чтение для инструмента: методы API с правами того, чей это ИИ. Изменить ими ничего нельзя (`sessionGuard`). */
 export function aiDispatch(
   deps: ApiDeps,
   fetchApp: AppFetch,
   caller: AiCaller,
   t: Tr,
-): Pick<AiToolContext, 'get' | 'send'> {
+): Pick<AiToolContext, 'get'> {
   const base = deps.config.APP_BASE_URL.replace(/\/+$/, '');
   const env = { ai: { session: sessionOf(caller), access: caller.access } };
 
-  async function call(method: string, path: string, query?: AiQuery, body?: unknown) {
+  async function call(path: string, query?: AiQuery) {
     const url = new URL(`${base}/api${path}`);
     // Номер записи приходит от ИИ: из адреса метода он выйти не может.
     if (url.pathname !== `/api${path}`) throw new AiToolError(t('ai.err.args'));
     for (const [k, v] of Object.entries(query ?? {})) {
       if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
     }
-    const res = await fetchApp(
-      new Request(url, {
-        method,
-        headers: {
-          origin: base,
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
-      env,
-    );
-    const data: unknown = res.status === 204 ? null : await res.json();
+    const res = await fetchApp(new Request(url, { headers: { origin: base } }), env);
+    const data: unknown = await res.json();
     if (res.ok) return data;
     const failed = ApiError.safeParse(data);
     const code = failed.success ? failed.data.error.code : '';
@@ -64,12 +54,10 @@ export function aiDispatch(
     const text = known !== key ? known : failed.success ? failed.data.error.message : '';
     if (res.status === 403) throw new AiRefusal(text || t('ai.stop.any'));
     if (res.status < 500) throw new AiToolError(text || t('ai.err.args'));
-    throw new Error(`метод ${method} ${path} для ИИ ответил ${res.status}`);
+    throw new Error(`метод ${path} для ИИ ответил ${res.status}`);
   }
 
   return {
-    get: async (schema, path, query) => schema.parse(await call('GET', path, query)),
-    send: async (schema, method, path, body) =>
-      schema.parse(await call(method, path, undefined, body ?? {})),
+    get: async (schema, path, query) => schema.parse(await call(path, query)),
   };
 }
