@@ -56,7 +56,7 @@ export function AiOrgAccess({
     <div className="flex flex-col gap-2 border-t border-line pt-3">
       <div className="flex flex-wrap items-center gap-2.5" data-ai-acc-head="">
         <b className="grow text-[13px]">{t('ai.acc.title')}</b>
-        <label htmlFor={id} className="flex items-center gap-2">
+        <label htmlFor={id} className="flex items-center gap-2 whitespace-nowrap">
           <Hint>{t('ai.acc.for')}</Hint>
           <select
             id={id}

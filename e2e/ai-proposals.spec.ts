@@ -1,5 +1,6 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { connectClaude } from './claude';
 import { contractor, dictionary, setPolicy, uniqueWord, type Texts } from './dash';
 import { botMessages, pressStart, stillElement, uniqueChat } from './helpers';
 import { orgWithTypes } from './orgs';
@@ -8,66 +9,19 @@ import { orgWithTypes } from './orgs';
 // получает методом страницы «Разрешить» (саму страницу проверяет ai-connect.spec.ts), дальше запросы идут по
 // токену в `/api/mcp`. Своя организация на каждый тест.
 
-const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
-
 /** Подстановки словаря: `{кто}` → значение. */
 const fill = (text: string, values: Record<string, string | number>) =>
   text.replace(/\{([^}]+)\}/g, (all, k: string) => String(values[k] ?? all));
 
-/** Подключённый Claude владельца: вопрос инструменту — текст ответа и номер предложения из ссылки. */
-async function connectClaude(api: APIRequestContext, outside: APIRequestContext, origin: string) {
-  const meta = (await (
-    await outside.get('/.well-known/oauth-protected-resource/api/mcp')
-  ).json()) as {
-    resource: string;
-  };
-  const registered = await outside.post('/api/oauth/register', {
-    data: { client_name: 'Claude', redirect_uris: [CLAUDE], token_endpoint_auth_method: 'none' },
-  });
-  expect(registered.status(), await registered.text()).toBe(201);
-  const { client_id: clientId } = (await registered.json()) as { client_id: string };
-  const verifier = randomBytes(32).toString('base64url');
-  const asked = await outside.get(
-    `/api/oauth/authorize?${new URLSearchParams({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: CLAUDE,
-      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-      code_challenge_method: 'S256',
-      resource: meta.resource,
-      state: 'e2e',
-    }).toString()}`,
-    { maxRedirects: 0 },
-  );
-  const req = new URL(asked.headers()['location']!, origin).searchParams.get('req');
-  const allowed = await api.post('/api/ai/consent', {
-    headers: { origin },
-    data: { req, allow: true },
-  });
-  expect(allowed.status(), await allowed.text()).toBe(200);
-  const { redirect } = (await allowed.json()) as { redirect: string };
-  const exchanged = await outside.post('/api/oauth/token', {
-    form: {
-      grant_type: 'authorization_code',
-      client_id: clientId,
-      redirect_uri: CLAUDE,
-      resource: meta.resource,
-      code: new URL(redirect).searchParams.get('code')!,
-      code_verifier: verifier,
-    },
-  });
-  expect(exchanged.status(), await exchanged.text()).toBe(200);
-  const { access_token: token } = (await exchanged.json()) as { access_token: string };
+/** Подключённый Claude владельца: просьба инструменту — номер предложения из ссылки ответа. */
+async function connectProposals(
+  api: APIRequestContext,
+  outside: APIRequestContext,
+  origin: string,
+) {
+  const { ask } = await connectClaude(api, outside, origin);
   return async (name: string, args: object) => {
-    const res = await outside.post('/api/mcp', {
-      headers: {
-        accept: 'application/json, text/event-stream',
-        authorization: `Bearer ${token}`,
-      },
-      data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
-    });
-    const text = await res.text();
-    expect(text).toContain('"isError":false');
+    const text = await ask(name, args);
     const id = /[?&]ai=([0-9a-f-]{36})/.exec(text)?.[1];
     expect(id, text).toBeTruthy();
     return id!;
@@ -92,7 +46,7 @@ async function setup(page: Page, outside: APIRequestContext, origin: string) {
     const cp = await contractor(api, origin, staff.items[0]!.id, name, '2026-01-01');
     cps.push({ id: cp.id, inn: cp.inn, name });
   }
-  return { tx: await dictionary(api), cps, ask: await connectClaude(api, outside, origin) };
+  return { tx: await dictionary(api), cps, ask: await connectProposals(api, outside, origin) };
 }
 
 /** Строка предложения в «Ждут моих действий» «Главной». */

@@ -211,7 +211,7 @@ function Steps() {
 
 const ASKS = [1, 2, 3, 4] as const;
 
-/** «С чего начать»: вопрос копируется — разговор идёт в самом Claude (docs/deviations.md#О-239). */
+/** «С чего начать»: вопрос копируется — разговор идёт в самом Claude (docs/deviations.md#О-238). */
 function Asks() {
   const t = useT();
   const { copy, node } = useCopyText();
