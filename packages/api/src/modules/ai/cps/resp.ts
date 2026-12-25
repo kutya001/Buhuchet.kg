@@ -5,6 +5,7 @@ import {
   employeeShortName,
   lockContractor,
   responsibleOptions,
+  type AiContractorRow,
   type AiProposalLineInput,
   type Tx,
 } from '@buhuchet/db';
@@ -13,7 +14,13 @@ import type { SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { apiFail } from '../../../errors';
 import { checkResponsible, scopeSqlOf } from '../../contractors/common';
-import { inCallerContext, propose, type AiKindContext, type AiProposalKind } from '../proposals';
+import {
+  inCallerContext,
+  propose,
+  type AiKindContext,
+  type AiProposalKind,
+  type AiUndoLine,
+} from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
 import { aiText, contractorsOf, innArg, sameName } from '../tools/propose-common';
 import { CP_LINES_MAX, OK, openCp, rowsOf, rowStop, titleOf } from './common';
@@ -44,6 +51,15 @@ async function assign(
     apiFail(409, 'contractor_archived', 'Контрагент в архиве — сначала верните его из архива');
   }
 }
+
+/**
+ * Отмена без области — только для контрагента, который был за самим сотрудником: он отдал своего, уже не видит его,
+ * а вернуть может. Остальных возвращают в пределах области, как на экране.
+ */
+const wasOwn = (l: AiUndoLine, caller: AiKindContext['caller']) =>
+  l.undo.from.id === caller.access!.subject.employeeId;
+const backScope = (own: boolean, caller: AiKindContext['caller']) =>
+  own ? undefined : scopeSqlOf(caller.access!.subject);
 
 export const cpRespKind: AiProposalKind = {
   code: 'cp_resp',
@@ -77,22 +93,29 @@ export const cpRespKind: AiProposalKind = {
     return { resultId: line.entityId, undo: { from: { id: from }, to: { id: to } } };
   },
   undo: {
-    // Без области: сотрудник «Своих» контрагентов отдал своего и уже не видит его, а вернуть может.
-    async now({ tx }: AiKindContext, lines) {
-      const rows = await aiContractorRows(
-        tx,
-        lines.map((l) => l.entityId!),
-        undefined,
-      );
+    async now({ tx, caller }: AiKindContext, lines) {
+      const rows = new Map<string, AiContractorRow>();
+      for (const own of [true, false]) {
+        const ids = lines.filter((l) => wasOwn(l, caller) === own).map((l) => l.entityId!);
+        for (const [id, row] of await aiContractorRows(tx, ids, backScope(own, caller))) {
+          rows.set(id, row);
+        }
+      }
       return lines.map((l) => {
         const row = rows.get(l.entityId!);
         return row ? { id: row.responsibleEmployeeId } : null;
       });
     },
-    async revert({ tx, t }, line) {
+    async revert({ tx, t, caller }, line) {
       const back = line.undo.from.id as string | null;
       if (!back) return apiFail(409, 'ai_undo_nobody', t('ai.cps.why.no_back'));
-      await assign(tx, line.entityId!, line.undo.to.id as string, back, undefined);
+      await assign(
+        tx,
+        line.entityId!,
+        line.undo.to.id as string,
+        back,
+        backScope(wasOwn(line, caller), caller),
+      );
     },
   },
   open: openCp,

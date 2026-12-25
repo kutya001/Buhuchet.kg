@@ -10,6 +10,7 @@ import {
   listTaxRegimes,
   officeBenefits,
   setAiLineData,
+  uniqueViolation,
   type AiProposalLineInput,
   type AiProposalLineRow,
   type PickFields,
@@ -32,7 +33,7 @@ import {
 } from '@buhuchet/shared';
 import { z } from 'zod';
 import { apiFail } from '../../../errors';
-import { currentSeats, feeVisible, ownEmployeeOf } from '../../contractors/common';
+import { currentSeats, duplicateFail, feeVisible, ownEmployeeOf } from '../../contractors/common';
 import { contractorWriter, createContractorIn } from '../../contractors/save';
 import {
   inCallerContext,
@@ -124,6 +125,13 @@ const dupWhy = (d: { name: string; archived: boolean; seen: boolean }, t: Tr) =>
     ? t('ai.cps.why.inn_other')
     : t(d.archived ? 'ai.cps.why.inn_archived' : 'ai.cps.why.inn', { кто: d.name });
 
+/** Тот же ИНН завели в ту же секунду: отказ словами, как у `POST /contractors`, а не сбой базы. */
+async function innTaken(tx: Tx, err: unknown, inn: string, own: string | null): Promise<void> {
+  if (uniqueViolation(err) !== 'contractors_org_inn_key') return;
+  const found = await findContractorByInn(tx, inn);
+  if (found) duplicateFail(found, 'create', own);
+}
+
 /** Ячейки строки после формы: что сохранили, а не что предлагал ИИ. */
 export const newLineCells = (
   v: { name: string; inn: string; regime: string | null | undefined },
@@ -196,6 +204,7 @@ export const cpNewKind: AiProposalKind = {
   async apply({ deps, tx, caller, t, today }, line) {
     const { draft, request } = lineOf(line);
     const { subject } = caller.access!;
+    const own = ownEmployeeOf(subject);
     const who = await contractorWriter(deps, {
       orgId: caller.orgId!,
       userId: caller.userId,
@@ -206,12 +215,17 @@ export const cpNewKind: AiProposalKind = {
     );
     let created: Awaited<ReturnType<typeof createContractorIn>> | null = null;
     const no = await refusalWords(async () => {
-      created = await createContractorIn(tx, who, body);
+      try {
+        // Точка сохранения: после отказа базы по ИНН транзакция работает дальше.
+        created = await tx.transaction((inner) => createContractorIn(inner, who, body));
+      } catch (err) {
+        await innTaken(tx, err, body.inn, own);
+        throw err;
+      }
     });
     if (no) {
       // Текст отказа — со значениями («занято 5 из 5»), чужого контрагента с этим ИНН не называем.
-      const dup =
-        no.code === 'inn_duplicate' && (await dupOf(tx, body.inn, ownEmployeeOf(subject)));
+      const dup = no.code === 'inn_duplicate' && (await dupOf(tx, body.inn, own));
       apiFail(409, 'ai_line_refused', dup ? dupWhy(dup, t) : no.message);
     }
     await closeNewLine(tx, line, created!);
@@ -233,10 +247,11 @@ export async function keepNewLine(
   line: AiProposalLineRow,
   body: z.output<typeof CreateContractorRequest>,
 ): Promise<void> {
+  const { subject } = caller.access!;
   const who = await contractorWriter(deps, {
     orgId: caller.orgId!,
     userId: caller.userId,
-    subject: caller.access!.subject,
+    subject,
   });
   let regime: string | undefined;
   try {
@@ -245,7 +260,10 @@ export async function keepNewLine(
       throw new DryRun();
     });
   } catch (err) {
-    if (!(err instanceof DryRun)) throw err;
+    if (!(err instanceof DryRun)) {
+      await innTaken(tx, err, body.inn, ownEmployeeOf(subject));
+      throw err;
+    }
   }
   await setAiLineData(tx, line, {
     request: body,
@@ -435,7 +453,6 @@ export const proposeNewContractorsTool = defineAiTool({
       const fee = await feeVisible(tx, caller.orgId!, subject);
       const picker = await pickerOf(tx, drafts, today, t);
       const regimes = await listTaxRegimes(tx, { all: true });
-      const many = rows.length > 1;
       const lines: AiProposalLineInput[] = [];
       const skipped: string[] = [];
       const seen = new Set<string>();
@@ -463,9 +480,11 @@ export const proposeNewContractorsTool = defineAiTool({
           entity: 'contractor',
           entityId: null,
           cells,
-          after: { draft: AiContractorDraft.parse(draft), many },
+          after: { draft: AiContractorDraft.parse(draft) },
         });
       }
+      // Из списка осталась одна строка — это один контрагент: форма сразу, без таблицы (прототип `aiCpForm`).
+      for (const l of lines) l.after.many = lines.length > 1;
       return { lines, skipped, notes, dups: dups.filter(Boolean).length };
     });
     if (found.one) return dupAnswer(found.one, found.inn, ctx);
@@ -473,7 +492,7 @@ export const proposeNewContractorsTool = defineAiTool({
     if (!lines.length && dups) return { answer: { t: t('ai.cps.new.dup_all') }, rows: 0 };
     return propose(ctx, cpNewKind, {
       title:
-        rows.length > 1
+        lines.length > 1
           ? t('ai.cps.title.cp_new_n', { n: lines.length })
           : (lines[0]?.cells[0] ?? ''),
       lines,

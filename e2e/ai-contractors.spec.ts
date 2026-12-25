@@ -88,6 +88,14 @@ test('(доработки 25.12.2026, П15) один новый контраге
     await stillElement(form);
     await form.getByRole('button', { name: tx['btn.cancel']!, exact: true }).click();
     await expect(form).toBeHidden();
+    // Закрытое окно ещё снимает свою запись истории — переход раньше прервётся (№ 6).
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window.history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+        ),
+      )
+      .toBe(false);
     expect(await contractors(api)).toEqual([]);
 
     await page.goto(`/app?ai=${id}`);

@@ -751,7 +751,8 @@ export async function proposalView(
       diff: kind.diff ?? false,
       lines: p.lines.map((l) => ({
         id: l.id,
-        cells: kind.windowCells?.(l) ?? l.cells,
+        // Телефон и почта (П15) — только у строки, которую человек сейчас может принять.
+        cells: (whyOf.get(l.id) === null && waits && !stop && kind.windowCells?.(l)) || l.cells,
         state: l.state,
         why: whyOf.has(l.id) && waits ? whyOf.get(l.id)! : l.note,
         need: whyOf.get(l.id) ? null : (needOf.get(l.id) ?? null),
