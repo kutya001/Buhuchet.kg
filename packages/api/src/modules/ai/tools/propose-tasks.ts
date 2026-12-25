@@ -71,14 +71,11 @@ export const proposeTasksTool = defineAiTool({
           description: aiText(TASK_DESCRIPTION_MAX).optional(),
           due: z.iso.date().describe('Срок, ГГГГ-ММ-ДД'),
           inn: innArg.optional(),
-          executor: z
-            .string()
-            .trim()
+          executor: aiText(200)
             .min(1)
-            .max(200)
             .optional()
             .describe('Исполнитель: краткое ФИО, как на платформе'),
-          category: z.string().trim().min(1).max(200).optional().describe('Категория задачи'),
+          category: aiText(200).min(1).optional().describe('Категория задачи'),
         }),
       )
       .min(1)

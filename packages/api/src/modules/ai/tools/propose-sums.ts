@@ -20,7 +20,14 @@ import { reportScopeOf, withReportErrors } from '../../reports/common';
 import { reportActionContext, repeatTexts } from '../../reports/status';
 import { inCallerContext, propose, type AiProposalKind } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';
-import { AI_PROPOSAL_LINES_MAX, contractorsOf, innArg, onlyOnce, sameName } from './propose-common';
+import {
+  AI_PROPOSAL_LINES_MAX,
+  aiText,
+  contractorsOf,
+  innArg,
+  onlyOnce,
+  sameName,
+} from './propose-common';
 
 /*
  * «Проставить суммы к уплате» (П6; прототип `aiTools.sum`, `AI_ROW.sum`): суммы из файла или из разговора в
@@ -108,11 +115,8 @@ export const proposeSumsTool = defineAiTool({
             .min(0)
             .max(SUM_MAX)
             .describe('Сумма к уплате в сомах, до двух знаков после точки: 12450.5; 0 — нулевой'),
-          report: z
-            .string()
-            .trim()
+          report: aiText(200)
             .min(1)
-            .max(200)
             .optional()
             .describe('Вид отчёта, как на платформе: «НДС», «Подоходный налог»'),
           month: z
