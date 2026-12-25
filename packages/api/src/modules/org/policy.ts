@@ -21,6 +21,7 @@ import {
   type OrgPolicyRecord,
 } from '@buhuchet/db';
 import {
+  aiAccessChanges,
   CONFIRM_WAIT_DAYS_MESSAGE,
   cpNoticeDays,
   featureChangeProblem,
@@ -328,6 +329,17 @@ export function updateOrgPolicyHandler(
       const cpChanges = (Object.keys(cp) as (keyof typeof cp)[])
         .filter((field) => cp[field] !== undefined)
         .map((field) => ({ field, from: current[field], to: cp[field] }));
+      // «Доступы для ИИ, роль «Бухгалтер»: «Отчёты» — читать: нет»: имя роли — на день правки.
+      const roleNames = aiAccess
+        ? new Map(
+            (
+              await tx.select({ id: schema.roles.id, name: schema.roles.name }).from(schema.roles)
+            ).map((r) => [r.id, r.name]),
+          )
+        : new Map<string, string>();
+      const aiLines = (aiAccess ? aiAccessChanges(current.aiAccess, aiAccess) : []).map(
+        ({ key, ...line }) => ({ ...line, role: roleNames.get(key) ?? null }),
+      );
       await updateWithHistory(tx, {
         table: orgSettings,
         entity: 'org_settings',
@@ -371,6 +383,7 @@ export function updateOrgPolicyHandler(
             ? [{ field: 'weekDay', from: current.weekDay, to: weekDay }]
             : []),
           ...cpChanges,
+          ...(aiLines.length ? [{ field: 'aiAccessLines', to: aiLines }] : []),
         ],
       });
       // Владелец запретил «Делать сразу» — у всех снова «Просить подтверждение» (прототип `aiOrgMount`).

@@ -6,6 +6,7 @@ import { answerHandler, answerRoute, consentHandler, consentRoute } from './cons
 import type { AppFetch } from './dispatch';
 import { aiLogHandlers, aiLogRoutes } from './log-routes';
 import { mcpHandler } from './mcp';
+import { mineHandler, mineRoute, modeHandler, modeRoute } from './mine';
 import * as proposal from './proposal-routes';
 import { authorize, registerClient, resourceMetadata, serverMetadata, token } from './oauth';
 
@@ -32,6 +33,8 @@ export function aiModule(deps: ApiDeps, fetchApp: AppFetch) {
     .openapi(answerRoute, answerHandler(deps))
     .openapi(connectionsRoute, connectionsHandler(deps))
     .openapi(closeRoute, closeHandler(deps))
+    .openapi(mineRoute, mineHandler(deps))
+    .openapi(modeRoute, modeHandler(deps))
     .openapi(proposal.proposalRoute, proposal.proposalHandler(deps))
     .openapi(proposal.acceptRoute, proposal.acceptHandler(deps))
     .openapi(proposal.rejectRoute, proposal.rejectHandler(deps))

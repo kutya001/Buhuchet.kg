@@ -68,6 +68,43 @@ export function aiAccessOf(access: AiAccess, roleId: string, section: AiSection)
   return { read, write: read && row?.w !== false && aiCanWriteSection(section) };
 }
 
+/**
+ * Переключатель таблицы «Что доступно ИИ» (прототип `aiAccSet`): первая правка для роли начинается с копии
+ * общей настройки; выключенное «Читать» выключает и «Предлагать изменения».
+ */
+export function withAiAccess(
+  access: AiAccess,
+  key: string,
+  section: AiSection,
+  what: 'r' | 'w',
+  on: boolean,
+): AiAccess {
+  const base = (Object.hasOwn(access, key) ? access[key] : access[AI_ACCESS_ALL]) ?? {};
+  const row = { ...(base[section] ?? { r: true, w: true }), [what]: on };
+  return { ...access, [key]: { ...base, [section]: row } };
+}
+
+/** Чем отличаются две настройки — строки истории; `reset` — роль снова как все. */
+export type AiAccessChange =
+  { key: string; reset: true } | { key: string; section: AiSection; what: 'r' | 'w'; on: boolean };
+
+export function aiAccessChanges(from: AiAccess, to: AiAccess): AiAccessChange[] {
+  const out: AiAccessChange[] = [];
+  for (const key of new Set([...Object.keys(from), ...Object.keys(to)])) {
+    if (key !== AI_ACCESS_ALL && !Object.hasOwn(to, key)) {
+      out.push({ key, reset: true });
+      continue;
+    }
+    const was = Object.hasOwn(from, key) ? from[key] : from[AI_ACCESS_ALL];
+    for (const section of AI_SECTIONS)
+      for (const what of ['r', 'w'] as const) {
+        const on = to[key]?.[section]?.[what] !== false;
+        if (on !== (was?.[section]?.[what] !== false)) out.push({ key, section, what, on });
+      }
+  }
+  return out;
+}
+
 /** Почему подключение не отвечает целиком (прототип `aiWhy`). */
 export type AiStop = 'platform_off' | 'sub_closed' | 'org_off' | 'no_right';
 

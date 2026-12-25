@@ -270,6 +270,18 @@ export async function liveAiAccess(tx: Tx, access: AiAccess): Promise<AiAccess> 
   );
 }
 
+/** Мой режим изменений: включено ли «Делать сразу» у меня и какая у меня версия записи. */
+export async function aiFastOf(
+  tx: Tx,
+  employeeId: string,
+): Promise<{ fast: boolean; version: number }> {
+  const [row] = await tx
+    .select({ fast: employees.aiFast, version: employees.version })
+    .from(employees)
+    .where(eq(employees.id, employeeId));
+  return row ?? { fast: false, version: 0 };
+}
+
 /** Владелец запретил «Делать сразу»: режим снимается у всех, после нового разрешения каждый включает сам. */
 export async function resetAiFast(tx: Tx): Promise<void> {
   await tx.update(employees).set({ aiFast: false }).where(eq(employees.aiFast, true));
