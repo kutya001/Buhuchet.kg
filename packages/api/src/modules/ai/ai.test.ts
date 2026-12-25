@@ -285,15 +285,29 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
       tools: { listChanged: false },
       prompts: { listChanged: false },
     });
-    const listen = await mcp(access_token, 'subscriptions/listen', {
-      notifications: { toolsListChanged: true },
-    });
-    expect(listen.headers.get('content-type')).toContain('application/json');
-    expect(await listen.json()).toEqual({
-      jsonrpc: '2.0',
-      id: 1,
-      error: { code: -32601, message: 'Method not found' },
-    });
+    // Прежний вид запроса и новый (2026-07-28): на новый библиотека открывала поток без конца.
+    const notifications = { toolsListChanged: true };
+    const modern = {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'Claude', version: '1' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    };
+    for (const listen of [
+      await mcp(access_token, 'subscriptions/listen', { notifications }),
+      await mcp(
+        access_token,
+        'subscriptions/listen',
+        { notifications, _meta: modern },
+        { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'subscriptions/listen' },
+      ),
+    ]) {
+      expect(listen.headers.get('content-type')).toContain('application/json');
+      expect(await listen.json()).toEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        error: { code: -32601, message: 'Method not found' },
+      });
+    }
     expect((await mcp(null, 'subscriptions/listen')).status).toBe(401);
   });
 
