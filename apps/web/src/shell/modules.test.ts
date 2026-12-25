@@ -630,6 +630,10 @@ describe('appPathRedirect — перенаправление адреса про
   it('/app и /app/ — первый модуль меню; без модулей — никуда', () => {
     expect(appPathRedirect(me(), '/app')).toBe('/app/home/today');
     expect(appPathRedirect(me(), '/app/?x=1')).toBe('/app/home/today');
+    // Ссылка из ответа ИИ (доработки 25.12.2026, П6): номер предложения доезжает, чужое — нет.
+    const ai = '0b8f4a52-7c1d-4e7a-9a50-3d1f6f5f2a10';
+    expect(appPathRedirect(me(), `/app?ai=${ai}`)).toBe(`/app/home/today?ai=${ai}`);
+    expect(appPathRedirect(me(), '/app?ai=//evil.kg')).toBe('/app/home/today');
     expect(appPathRedirect(me({ modules: [] }), '/app')).toBeNull();
   });
 

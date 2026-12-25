@@ -7,6 +7,7 @@ import {
   type UiTextKey,
 } from '@buhuchet/domain';
 import type { MeResponse } from '@buhuchet/shared';
+import { linkedRecordId } from '../record-link';
 import type { IconName } from '@buhuchet/ui';
 
 /**
@@ -879,7 +880,18 @@ function decodePart(part: string): string {
   }
 }
 
-export function appPathRedirect(me: MeResponse, path: string | null): string | null {
+/** Ссылка из ответа ИИ ведёт на любую страницу программы: номер предложения (`?ai=`) переход не теряет. */
+function withAiParam(href: string | null, path: string | null): string | null {
+  const ai = linkedRecordId(
+    new URLSearchParams((path ?? '').split('#')[0]!.split('?')[1] ?? '').get('ai'),
+  );
+  return href && ai ? `${href}?ai=${ai}` : href;
+}
+
+export const appPathRedirect = (me: MeResponse, path: string | null): string | null =>
+  withAiParam(pathRedirect(me, path), path);
+
+function pathRedirect(me: MeResponse, path: string | null): string | null {
   const pathname = (path ?? '').split(/[?#]/)[0]!;
   if (pathname === '/app' || pathname === '/app/') {
     const first = me.modules[0];

@@ -15,11 +15,13 @@ import {
   useToast,
   type IconName,
   type StatusTone,
+  useWindow,
 } from '@buhuchet/ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useT } from '../l10n/provider';
-import { openAiRecord } from './ai-open';
+import { openContractorCard } from '../contractors/card-store';
+import { aiRecordHref } from './ai-open';
 import { parseAccepted, proposalCalls, useProposalAct } from './proposal-data';
 
 /** Метка состояния предложения (прототип `AI_PST`, `AI_PSC`). */
@@ -48,7 +50,6 @@ export function ProposalDialog({
 }) {
   const t = useT();
   const toast = useToast();
-  const router = useRouter();
   const act = useProposalAct(p.id);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const wait = p.state === 'wait' || p.state === 'text';
@@ -97,19 +98,7 @@ export function ProposalDialog({
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
         <StatusPill tone="green" icon="check" label={t('ai.prop.row.done')} size="sm" />
-        {l.open ? (
-          <button
-            type="button"
-            data-ai-open=""
-            className={linkButtonClass()}
-            onClick={() => {
-              onClose();
-              openAiRecord(l.open!, (href) => router.push(href));
-            }}
-          >
-            {t('ai.prop.row.open')}
-          </button>
-        ) : null}
+        {l.open ? <OpenRecord to={l.open} /> : null}
       </span>
     );
   };
@@ -245,5 +234,32 @@ export function ProposalDialog({
         {p.note ? <Note icon="info">{p.note}</Note> : null}
       </div>
     </Modal>
+  );
+}
+
+/** «Открыть» у записанной строки: окно закрывается, запись открывается на своём экране или карточкой. */
+function OpenRecord({ to }: { to: NonNullable<AiProposalLine['open']> }) {
+  const t = useT();
+  const router = useRouter();
+  const { close, leave } = useWindow();
+  const href = aiRecordHref(to);
+  return (
+    <button
+      type="button"
+      data-ai-open=""
+      className={linkButtonClass()}
+      onClick={() => {
+        if (href) {
+          // Переход из окна заменяет запись истории: снятие заглушки окна («Назад») отменило бы его.
+          leave();
+          router.replace(href);
+        } else {
+          close();
+          openContractorCard({ id: to.id }, to.k === 'cp_kpi' ? 'kpi' : 'hist');
+        }
+      }}
+    >
+      {t('ai.prop.row.open')}
+    </button>
   );
 }
