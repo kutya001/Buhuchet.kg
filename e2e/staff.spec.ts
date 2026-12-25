@@ -423,7 +423,21 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       };
     };
     const manager = await person('Кадров', role.id);
-    const colleague = await person('Бухгалтеров', roleId('Бухгалтер'));
+    // «Бухгалтер» без «Подключать свой ИИ»: это право выдаёт только владелец, и роль с ним кадровик
+    // не назначает.
+    const plainName = `Простая ${word}`;
+    const plain = (await (
+      await setup.post('/api/roles', { headers: { origin }, data: { name: plainName } })
+    ).json()) as { id: string; version: number };
+    const plainSaved = await setup.patch(`/api/roles/${plain.id}`, {
+      headers: { origin },
+      data: {
+        version: plain.version,
+        permissions: role.permissions.filter((p) => p !== 'aiOwn'),
+      },
+    });
+    expect(plainSaved.status(), await plainSaved.text()).toBe(200);
+    const colleague = await person('Бухгалтеров', plain.id);
     const chief = await person('Главбухов', roleId('Главный бухгалтер'));
     // Роль с «Откатом статусов» — правом, которое выдаёт только владелец.
     const seniorName = `Старший ${word}`;
@@ -486,9 +500,10 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       await menu.getByRole('menuitem', { name: 'Сменить роль' }).click();
       const dialog = page.getByRole('dialog', { name: 'Роль сотрудника' });
       const select = dialog.getByLabel('Роль');
-      await expect(select.locator('option').filter({ hasText: /^Бухгалтер$/ })).toHaveCount(1);
+      await expect(select.locator('option').filter({ hasText: plainName })).toHaveCount(1);
       const options = await select.locator('option').allTextContents();
       expect(options).not.toContain('Главный бухгалтер');
+      expect(options).not.toContain('Бухгалтер');
       expect(options).not.toContain('Владелец организации');
       expect(options).not.toContain(roleName);
       await expect(dialog).toContainText(
@@ -501,7 +516,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       await add(page, 'Сотрудник');
       const hire = page.getByRole('dialog', { name: 'Новый сотрудник' });
       const roles = hire.getByLabel('Роль');
-      await expect(roles.locator('option').filter({ hasText: /^Бухгалтер$/ })).toHaveCount(1);
+      await expect(roles.locator('option').filter({ hasText: plainName })).toHaveCount(1);
       const offered = await roles.locator('option').allTextContents();
       for (const name of ['Главный бухгалтер', 'Владелец организации', roleName, seniorName]) {
         expect(offered).not.toContain(name);
@@ -697,7 +712,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
     await expect(manage.getByRole('checkbox')).toBeDisabled();
     await expect(manage).toContainText('Сначала дайте просмотр');
     await expect(form.locator('[data-role-count]')).toHaveText(
-      `Выбрано прав: 16 из ${catalog.items.length}`,
+      `Выбрано прав: 17 из ${catalog.items.length}`,
     );
 
     // Область группы: «Все контрагенты» для отчётов.
@@ -717,7 +732,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       items: { id: string; name: string; permissionCount: number }[];
     };
     const saved = roles.items.find((r) => r.name === name)!;
-    expect(saved.permissionCount).toBe(16);
+    expect(saved.permissionCount).toBe(17);
     const role = (await (await page.request.get(`/api/roles/${saved.id}`)).json()) as {
       permissions: string[];
       scopes: Record<string, string>;
