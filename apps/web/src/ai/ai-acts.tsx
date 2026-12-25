@@ -57,7 +57,7 @@ export function DayLimit({
         id={id}
         data-ai-limit=""
         inputMode="numeric"
-        className={`${inputClass()} w-24 flex-none`}
+        className={`${inputClass({ full: false })} w-24 flex-none`}
         value={text}
         disabled={busy}
         onChange={(e) => setText(e.target.value)}
