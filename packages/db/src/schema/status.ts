@@ -64,7 +64,10 @@ export const statusHistory = pgTable(
     via: text('via').default(sql`nullif(current_setting('app.via', true), '')`),
   },
   (t) => [
-    check('status_history_via_check', sql`${t.via} is null or ${t.via} in ('telegram', 'ai')`),
+    check(
+      'status_history_via_check',
+      sql`${t.via} is null or ${t.via} in ('telegram', 'ai', 'ai_undo')`,
+    ),
     index('status_history_entity_idx').on(t.orgId, t.scale, t.entityId, t.at),
     // Смены статусов за период: «Главная» → «Активность» (docs/decisions.md п. О-43).
     index('status_history_org_at_idx').on(t.orgId, t.at),

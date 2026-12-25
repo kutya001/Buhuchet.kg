@@ -5,7 +5,7 @@ import { actRolesHandler, actRolesRoute } from './act-roles';
 import { closeHandler, closeRoute, connectionsHandler, connectionsRoute } from './connections';
 import { answerHandler, answerRoute, consentHandler, consentRoute } from './consent';
 import type { AppFetch } from './dispatch';
-import { aiLogHandlers, aiLogRoutes } from './log-routes';
+import { aiLogHandlers, aiLogRoutes, undoHandler, undoRoute } from './log-routes';
 import { mcpHandler } from './mcp';
 import { mineHandler, mineRoute, modeHandler, modeRoute } from './mine';
 import * as proposal from './proposal-routes';
@@ -30,6 +30,7 @@ export function aiModule(deps: ApiDeps, fetchApp: AppFetch) {
     .openapi(aiLogRoutes.values, log.values)
     .openapi(aiLogRoutes.export, log.export)
     .openapi(aiLogRoutes.record, log.record)
+    .openapi(undoRoute, undoHandler(deps))
     .openapi(consentRoute, consentHandler(deps))
     .openapi(answerRoute, answerHandler(deps))
     .openapi(connectionsRoute, connectionsHandler(deps))

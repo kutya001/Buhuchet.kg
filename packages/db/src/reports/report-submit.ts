@@ -810,6 +810,34 @@ export async function setReportAmount(
   return updated!;
 }
 
+/**
+ * Вернуть прежнюю сумму к уплате — и пустую, и подставленную сама («Отменить изменение» ИИ, доработки
+ * 25.12.2026, П16; прототип v222 `aiRepBack`). Сумма сейчас не `now` — запись изменили: ничего не пишется.
+ */
+export async function restoreReportAmount(
+  tx: Tx,
+  id: string,
+  now: Tyiyn | null,
+  back: { amount: Tyiyn | null; auto: boolean },
+  ctx: Pick<ReportActionContext, 'scope'>,
+): Promise<void> {
+  const r = await lockReport(tx, id, ctx.scope);
+  const amount = r.amount === null ? null : Number(r.amount);
+  if (amount !== now || r.superseded) throw new ReportChangedError(id, r.version);
+  await tx
+    .update(reports)
+    .set({ amount: back.amount, amountAuto: back.auto, ...bump() })
+    .where(eq(reports.id, id));
+  await writeHistory(tx, {
+    entity: 'report',
+    entityId: id,
+    action: 'update',
+    changes: [{ field: 'amount', from: amount, to: back.amount }],
+    contractorId: r.contractorId,
+  });
+  await syncPaymentState(tx, id);
+}
+
 /** Кто подтверждает сдачу и подтверждение сдачи в учётной политике. */
 export interface ReportConfirmContext extends ReportActionContext {
   confirmer: ReportConfirmer;

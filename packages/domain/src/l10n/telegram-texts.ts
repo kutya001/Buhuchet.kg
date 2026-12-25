@@ -94,6 +94,7 @@ export const TELEGRAM_TEXTS = {
   'telegram.via': { ru: 'через Telegram', section: S },
   // То же у изменений через ИИ (доработки 25.12.2026, П6).
   'ai.via': { ru: 'через ИИ', section: S },
+  'ai.via_undo': { ru: 'отменено изменение ИИ', section: S },
   'telegram.photo_name': { ru: 'Фото из Telegram {date}.jpg', section: S },
   'telegram.file_name': { ru: 'Файл из Telegram {date}', section: S },
   'telegram.week.contractor': { ru: '• {contractor}: {what}', section: S },

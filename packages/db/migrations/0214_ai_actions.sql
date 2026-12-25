@@ -5,10 +5,11 @@
 -- больше ничего не значат. Проверка `ai_log_result_check` только расширена.
 -- Блокировки: org_settings, ai_log, ai_proposal_lines — ACCESS EXCLUSIVE на время пачки (проверки и индексы
 -- читают таблицы целиком: журналу ИИ сутки от роду, доли секунды); users и ai_proposals — SHARE ROW EXCLUSIVE
--- (внешние ключи); ожидание блокировки ограничено 10 с, как в 0206.
+-- (внешние ключи); audit_log и status_history — ACCESS EXCLUSIVE на чтение таблицы проверкой, как в 0213; ожидание блокировки ограничено 10 с, как в 0206.
 -- Откат сайта: прежняя версия с этой базой работает (app.ai_access с теми же параметрами, столбцов больше).
 -- Откат базы — новой миграцией: DROP FUNCTION app.ai_undo_view, app.ai_undo_mark; app.ai_access вернуть из 0213;
--- DROP COLUMN этих столбцов; прежняя проверка результата — после удаления строк 'undone' владельцем базы.
+-- DROP COLUMN этих столбцов; прежние проверки результата и via — после удаления строк 'undone' и
+-- UPDATE … SET via = NULL WHERE via = 'ai_undo' владельцем базы.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 ALTER TABLE "ai_log" DROP CONSTRAINT "ai_log_result_check";--> statement-breakpoint
 ALTER TABLE "org_settings" ADD COLUMN "ai_acts" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
@@ -25,6 +26,11 @@ CREATE INDEX "ai_proposal_lines_day_idx" ON "ai_proposal_lines" USING btree ("us
 ALTER TABLE "org_settings" ADD CONSTRAINT "org_settings_ai_day_limit_check" CHECK ("org_settings"."ai_day_limit" between 1 and 1000);--> statement-breakpoint
 ALTER TABLE "ai_log" ADD CONSTRAINT "ai_log_result_check" CHECK ("ai_log"."result" in ('answer', 'refused', 'error', 'proposal', 'accepted', 'rejected', 'direct', 'undone', 'sent', 'connected', 'disconnected'));--> statement-breakpoint
 ALTER TABLE "ai_proposal_lines" ADD CONSTRAINT "ai_proposal_lines_undone_check" CHECK (("ai_proposal_lines"."undone_at" is null) = ("ai_proposal_lines"."undone_by" is null) and ("ai_proposal_lines"."undone_at" is null or "ai_proposal_lines"."state" = 'accepted'));--> statement-breakpoint
+-- «Отменено изменение ИИ» в истории: проверки via расширены, прежние значения подходят.
+ALTER TABLE "audit_log" DROP CONSTRAINT "audit_log_via_check";--> statement-breakpoint
+ALTER TABLE "audit_log" ADD CONSTRAINT "audit_log_via_check" CHECK ("audit_log"."via" is null or "audit_log"."via" in ('telegram', 'ai', 'ai_undo'));--> statement-breakpoint
+ALTER TABLE "status_history" DROP CONSTRAINT "status_history_via_check";--> statement-breakpoint
+ALTER TABLE "status_history" ADD CONSTRAINT "status_history_via_check" CHECK ("status_history"."via" is null or "status_history"."via" in ('telegram', 'ai', 'ai_undo'));--> statement-breakpoint
 -- ── Права роли приложения ──
 -- Предложение по-прежнему не подменить: добавились только «что вернуть» при «Принять» и «сразу» → «ждёт», когда
 -- предел суток не дал записать все строки. `undone_…` ставит только функция ниже.
