@@ -1067,6 +1067,20 @@ export interface TaskComment {
   author: string | null;
   text: string;
   at: Date;
+  via: 'telegram' | 'ai' | null;
+}
+
+/** Открытые задачи с таким названием (без регистра) среди доступных: ИИ назвал задачу словами. */
+export async function findTasksByTitle(
+  tx: Tx,
+  title: string,
+  where: SQL | undefined,
+): Promise<{ id: string; title: string }[]> {
+  const rows = await fromTasks(tx, { id: tasks.id, title: tasks.title })
+    .where(and(sql`lower(btrim(${tasks.title})) = lower(btrim(${title}))`, OPEN_SQL, where))
+    .orderBy(asc(tasks.id))
+    .limit(2);
+  return rows.map((r) => ({ id: r.id as string, title: r.title as string }));
 }
 
 /** Комментарии задачи по порядку (прототип: `t.comments`). */
@@ -1079,6 +1093,7 @@ export async function listTaskComments(tx: Tx, taskId: string): Promise<TaskComm
       name: who.shortName,
       text: taskComments.text,
       at: taskComments.createdAt,
+      via: taskComments.via,
     })
     .from(taskComments)
     .leftJoin(who, eq(who.userId, taskComments.authorUserId))
@@ -1089,6 +1104,7 @@ export async function listTaskComments(tx: Tx, taskId: string): Promise<TaskComm
     author: auditActorName(r.userId, r.name),
     text: r.text,
     at: r.at,
+    via: r.via,
   }));
 }
 

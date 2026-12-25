@@ -1,0 +1,644 @@
+import { randomBytes, createHash } from 'node:crypto';
+import type { FakeTelegram, FixedClock } from '@buhuchet/adapters';
+import { schema } from '@buhuchet/db';
+import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
+import { AiMessageSent, AiProposal, AiProposalAccepted, HomeWaiting } from '@buhuchet/shared';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
+
+/*
+ * Предложения изменений (П6) и «Сообщение клиенту» (П11) доработок 25.12.2026; прототип v221
+ * `modules/ai-dlg.js`. Сегодня в тестах — воскресенье 18.10.2026 (`createTestDeps`).
+ */
+
+type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
+
+const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
+const MCP = 'http://localhost:3000/api/mcp';
+const TODAY = '2026-10-18T04:00:00Z';
+const NAME_A = 'ОсОО «Ала-Тоо Трейд»';
+const INN_A = '03744097401851';
+const INN_2 = '20101199000123';
+const INN_CHIEF = '21503199000123';
+const INN_B = '03744097401852';
+const [CLIENT_1, CLIENT_2] = [9101, 9102];
+
+describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сообщение клиенту»', () => {
+  let f: Fixture;
+  let tg: FakeTelegram;
+  let clock: FixedClock;
+  let owner: string;
+  let acc: string;
+  let accB: string;
+  let clientId: string;
+  let token: string;
+  let cpA: string;
+  let cp2: string;
+  let cpChief: string;
+  let revenue: string;
+  let staffCount: string;
+  const admin = () => f.t.admin.db;
+
+  /** Вход Claude сотрудника — тем же путём, что в жизни (подробно — `ai.test.ts`). */
+  async function connect(cookie: string): Promise<string> {
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const auth = await f.app.request(
+      `/api/oauth/authorize?${new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: CLAUDE,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        state: 's',
+        resource: MCP,
+      }).toString()}`,
+    );
+    const req = new URL(auth.headers.get('location')!).searchParams.get('req')!;
+    const yes = await apiRequest(f.app, 'POST', '/api/ai/consent', cookie, { req, allow: true });
+    const { redirect } = (await yes.json()) as { redirect: string };
+    const res = await f.app.request('/api/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        redirect_uri: CLAUDE,
+        resource: MCP,
+        code: new URL(redirect).searchParams.get('code')!,
+        code_verifier: verifier,
+      }).toString(),
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    return ((await res.json()) as { access_token: string }).access_token;
+  }
+
+  async function ask(name: string, args: object, as = token) {
+    const res = await f.app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${as}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      }),
+    });
+    const body = await res.text();
+    const { result } = JSON.parse(/^data: (.+)$/m.exec(body)?.[1] ?? body) as {
+      result: { content: { text: string }[]; isError?: boolean };
+    };
+    const text = result.content[0]!.text;
+    return {
+      text,
+      failed: result.isError === true,
+      id: /[?&]ai=([0-9a-f-]{36})/.exec(text)?.[1] ?? '',
+    };
+  }
+
+  const post = (id: string, step: string, body?: unknown, cookie = acc) =>
+    apiRequest(f.app, 'POST', `/api/ai/proposals/${id}/${step}`, cookie, body);
+  async function ok<T>(schemaOf: { parse(v: unknown): T }, res: Response): Promise<T> {
+    expect(res.status, await res.clone().text()).toBe(200);
+    return schemaOf.parse(await res.json());
+  }
+  const get = async (id: string, cookie = acc) =>
+    ok(AiProposal, await apiRequest(f.app, 'GET', `/api/ai/proposals/${id}`, cookie));
+  const accept = async (id: string, lines: string[], cookie = acc) =>
+    ok(AiProposalAccepted, await post(id, 'accept', { lines }, cookie));
+  const code = async (res: Response) =>
+    ((await res.json()) as { error: { code: string } }).error.code;
+  const waiting = async (cookie = acc) =>
+    (
+      await ok(HomeWaiting, await apiRequest(f.app, 'GET', '/api/home/waiting', cookie))
+    ).items.filter((x) => x.kind === 'ai_prop' || x.kind === 'ai_send');
+  const log = async () =>
+    (
+      await admin()
+        .select()
+        .from(schema.aiLog)
+        .where(eq(schema.aiLog.userId, f.people['acc-a']!.userId))
+        .orderBy(desc(schema.aiLog.id))
+        .limit(1)
+    )[0]!;
+  const audit = (contractorId: string, entity: string) =>
+    admin()
+      .select()
+      .from(schema.auditLog)
+      .where(
+        and(eq(schema.auditLog.contractorId, contractorId), eq(schema.auditLog.entity, entity)),
+      )
+      .orderBy(desc(schema.auditLog.id));
+
+  async function contractor(orgId: string, name: string, inn: string, login: string) {
+    const [row] = await admin()
+      .insert(schema.contractors)
+      .values({
+        orgId,
+        name,
+        inn,
+        phone: '+996505890076',
+        formCode: 'ФС-01',
+        regimeCode: 'РЕЖ-01',
+        startDate: '2026-01-15',
+        responsibleEmployeeId: f.people[login]!.employeeId,
+      })
+      .returning({ id: schema.contractors.id });
+    return row!.id;
+  }
+  async function report(contractorId: string, periodStart: string, amount: number | null = null) {
+    const [row] = await admin()
+      .insert(schema.reports)
+      .values({
+        orgId: f.a.orgId,
+        contractorId,
+        responsibleEmployeeId: f.people['acc-a']!.employeeId,
+        reportTypeCode: 'nds',
+        period: 'M',
+        periodStart,
+        act: 'both',
+        dueBase: '2026-10-20',
+        dueDate: '2026-10-20',
+        payDue: '2026-10-20',
+        amount,
+      })
+      .returning({ id: schema.reports.id });
+    return row!.id;
+  }
+  const reportRow = async (id: string) =>
+    (await admin().select().from(schema.reports).where(eq(schema.reports.id, id)))[0]!;
+  const settings = (patch: Partial<typeof schema.orgSettings.$inferInsert>) =>
+    admin().update(schema.orgSettings).set(patch).where(eq(schema.orgSettings.orgId, f.a.orgId));
+  const linkClient = (contractorId: string, chatId: number, name: string) =>
+    admin()
+      .insert(schema.contractorTelegramLinks)
+      .values({ orgId: f.a.orgId, contractorId, chatId, name, status: 'on' });
+
+  beforeAll(async () => {
+    f = await createStaffFixture();
+    tg = f.deps.telegram as FakeTelegram;
+    clock = f.deps.clock as FixedClock;
+    await seedAllPlatformDictionaries(admin());
+    [owner, acc, accB] = await Promise.all([
+      signIn(f.app, 'owner-a', TEST_PASSWORD),
+      signIn(f.app, 'acc-a', TEST_PASSWORD),
+      signIn(f.app, 'acc-b', TEST_PASSWORD),
+    ]);
+    const role = f.templateRole(f.a, 'acc');
+    await admin()
+      .insert(schema.rolePermissions)
+      .values(
+        ['aiOwn', 'cpPage', 'changeSum', 'kpiEdit', 'tasksCreate'].map(
+          (permissionId) => ({ orgId: f.a.orgId, roleId: role, permissionId }),
+        ),
+      )
+      .onConflictDoNothing();
+    await apiRequest(f.app, 'POST', '/api/org-report-types/connect', owner, {
+      connect: ['nds'],
+      disconnect: [],
+    });
+    cpA = await contractor(f.a.orgId, NAME_A, INN_A, 'acc-a');
+    cp2 = await contractor(f.a.orgId, 'ИП Садыков', INN_2, 'acc-a');
+    cpChief = await contractor(f.a.orgId, 'ИП Чужой', INN_CHIEF, 'chief-a');
+    await contractor(f.b.orgId, 'ОсОО «Бишкек»', INN_B, 'acc-b');
+    for (const id of [cpA, cp2]) {
+      await admin()
+        .insert(schema.contractorPages)
+        .values({ orgId: f.a.orgId, contractorId: id, code: '123456' });
+    }
+    await admin().update(schema.indicators).set({ startMonth: '2026-01' });
+    const list = await admin()
+      .select()
+      .from(schema.indicators)
+      .where(eq(schema.indicators.orgId, f.a.orgId));
+    revenue = list.find((i) => i.name === 'Выручка')!.id;
+    staffCount = list.find((i) => i.name === 'Количество сотрудников')!.id;
+    const reg = await f.app.request('/api/oauth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [CLAUDE], client_name: 'Claude' }),
+    });
+    clientId = ((await reg.json()) as { client_id: string }).client_id;
+    await admin().update(schema.aiPlatform).set({ enabled: true });
+    await settings({ aiEnabled: true });
+    token = await connect(acc);
+  }, 120_000);
+
+  beforeEach(async () => {
+    clock.set(TODAY);
+    await admin().delete(schema.rateLimits);
+    await admin().delete(schema.contractorTelegramMessages);
+    await admin().delete(schema.contractorTelegramLinks);
+    await admin().delete(schema.aiProposalLines);
+    await admin().delete(schema.aiProposals);
+    await admin().delete(schema.reports);
+    await settings({
+      aiEnabled: true,
+      aiAccess: {},
+      aiFast: false,
+      features: { indicators: true, tasks: true, telegram: true, cppage: true },
+    });
+    tg.sent.length = 0;
+  });
+
+  afterAll(() => f?.t.drop());
+
+  /** Предложение сумм двум клиентам: 12 000 и 4 000 сом. */
+  async function sums() {
+    const [r1, r2] = [await report(cpA, '2026-09-01', 900_000), await report(cp2, '2026-09-01')];
+    const made = await ask('propose_report_sums', {
+      rows: [
+        { inn: INN_A, amount: 12_000 },
+        { inn: INN_2, amount: 4_000 },
+      ],
+    });
+    expect(made.failed, made.text).toBe(false);
+    return { ...made, r1, r2 };
+  }
+
+  describe('суммы к уплате', () => {
+    it('предложение ничего не пишет: «Было / Станет», «Ждут моих действий» и колокольчик', async () => {
+      const { id, r1 } = await sums();
+      expect((await reportRow(r1)).amount).toBe(900_000);
+      const p = await get(id);
+      expect(p).toMatchObject({ kind: 'sums', state: 'wait', till: '2026-10-25', stop: null });
+      expect(p.head).toEqual(['Контрагент', 'Отчёт', 'Было', 'Станет']);
+      expect(p.lines.map((l) => l.cells.slice(2))).toEqual([
+        ['9 000 сом', '12 000 сом'],
+        ['не указана', '4 000 сом'],
+      ]);
+      expect(await waiting()).toEqual([
+        expect.objectContaining({ kind: 'ai_prop', id, ai: { kind: 'sums', till: '2026-10-25' } }),
+      ]);
+      const [bell] = await admin()
+        .select()
+        .from(schema.bellItems)
+        .where(eq(schema.bellItems.event, 'ai_prop'))
+        .orderBy(desc(schema.bellItems.createdAt))
+        .limit(1);
+      expect(bell).toMatchObject({ userId: f.people['acc-a']!.userId });
+      expect((await log()).result).toBe('proposal');
+    });
+
+    it('принята одна из двух: записана она одна, история «через ИИ», второе «Принять» ничего не меняет', async () => {
+      const { id, r1, r2 } = await sums();
+      const p = await get(id);
+      const first = [p.lines[0]!.id];
+      const done = await accept(id, first);
+      expect(done).toMatchObject({ written: 1, why: null, proposal: { state: 'done' } });
+      expect(done.proposal.lines.map((l) => l.state)).toEqual(['accepted', 'rejected']);
+      const saved = await reportRow(r1);
+      expect(saved).toMatchObject({ amount: 1_200_000 });
+      expect((await reportRow(r2)).amount).toBeNull();
+      expect((await audit(cpA, 'report'))[0]).toMatchObject({ via: 'ai' });
+      expect(await log()).toMatchObject({ result: 'accepted', rows: 1 });
+      const again = await accept(id, p.lines.map((l) => l.id));
+      expect(again.written).toBe(0);
+      expect((await reportRow(r1)).version).toBe(saved.version);
+      expect((await reportRow(r2)).amount).toBeNull();
+      expect(await waiting()).toEqual([]);
+    });
+
+    it('два «Принять» одновременно записывают один раз', async () => {
+      const { id, r1 } = await sums();
+      const before = (await reportRow(r1)).version;
+      const lines = (await get(id)).lines.map((l) => l.id);
+      const both = await Promise.all([accept(id, lines), accept(id, lines)]);
+      expect(both.map((x) => x.written).sort()).toEqual([0, 2]);
+      expect((await reportRow(r1)).version).toBe(before + 1);
+    });
+
+    it('сумму изменили после предложения — «изменилось», строка не пишется', async () => {
+      const { id, r1, r2 } = await sums();
+      await admin()
+        .update(schema.reports)
+        .set({ amount: 950_000, version: sql`${schema.reports.version} + 1` })
+        .where(eq(schema.reports.id, r1));
+      const p = await get(id);
+      expect(p.lines[0]!.why).toBe('изменилось: сейчас 9 500 сом');
+      expect(await accept(id, [p.lines[0]!.id])).toMatchObject({
+        written: 0,
+        why: 'изменилось: сейчас 9 500 сом',
+        proposal: { state: 'wait' },
+      });
+      const done = await accept(id, p.lines.map((l) => l.id));
+      expect(done.written).toBe(1);
+      expect(done.proposal.lines.map((l) => l.state)).toEqual(['changed', 'accepted']);
+      expect((await reportRow(r1)).amount).toBe(950_000);
+      expect((await reportRow(r2)).amount).toBe(400_000);
+    });
+
+    it('сданный отчёт суммой из предложения не меняется', async () => {
+      const { id, r1 } = await sums();
+      await admin()
+        .update(schema.reports)
+        .set({ status: 'submitted' })
+        .where(eq(schema.reports.id, r1));
+      const [line] = (await get(id)).lines;
+      expect(line!.why).toMatch(/^Отчёт уже в статусе/);
+      expect((await accept(id, [line!.id])).written).toBe(0);
+      expect((await reportRow(r1)).amount).toBe(900_000);
+    });
+
+    it('«Отклонить» и срок 7 дней: ничего не записано', async () => {
+      const { id, r1 } = await sums();
+      const no = await ok(AiProposal, await post(id, 'reject'));
+      expect(no.state).toBe('rejected');
+      expect((await log()).result).toBe('rejected');
+      expect((await accept(id, no.lines.map((l) => l.id))).written).toBe(0);
+      const late = await ask('propose_report_sums', { rows: [{ inn: INN_A, amount: 5 }] });
+      const lines = (await get(late.id)).lines.map((l) => l.id);
+      clock.set('2026-10-24T17:59:00Z');
+      expect((await get(late.id)).state).toBe('wait');
+      clock.set('2026-10-24T18:00:00Z');
+      expect((await get(late.id)).state).toBe('expired');
+      expect((await accept(late.id, lines)).written).toBe(0);
+      expect(await waiting()).toEqual([]);
+      expect((await reportRow(r1)).amount).toBe(900_000);
+    });
+
+    it('видит и решает только автор: не владелец и не другая организация', async () => {
+      const { id, r1 } = await sums();
+      const line = (await get(id)).lines[0]!.id;
+      for (const cookie of [owner, accB]) {
+        const res = await apiRequest(f.app, 'GET', `/api/ai/proposals/${id}`, cookie);
+        expect(res.status).toBe(404);
+        expect(await code(res)).toBe('ai_proposal_not_found');
+        for (const [step, body] of [
+          ['accept', { lines: [line] }],
+          ['reject', undefined],
+          ['text', { lines: [{ id: line, text: 'x' }] }],
+          ['send', undefined],
+          ['copied', { line }],
+        ] as const)
+          expect((await post(id, step, body, cookie)).status, step).toBe(404);
+        expect(await waiting(cookie)).toEqual([]);
+      }
+      expect((await apiRequest(f.app, 'GET', `/api/ai/proposals/${id}`)).status).toBe(401);
+      expect((await reportRow(r1)).amount).toBe(900_000);
+    });
+
+    it('владелец выключил ИИ или закрыл раздел после предложения — не принимается', async () => {
+      const { id, r1 } = await sums();
+      const lines = (await get(id)).lines.map((l) => l.id);
+      await settings({ aiEnabled: false });
+      expect((await get(id)).stop).toBe('Подключение ИИ выключено владельцем организации');
+      const off = await post(id, 'accept', { lines });
+      expect(off.status).toBe(403);
+      expect(await code(off)).toBe('ai_proposal_stop');
+      await settings({ aiEnabled: true, aiAccess: { rep: { r: true, w: false } } });
+      expect((await post(id, 'accept', { lines })).status).toBe(403);
+      expect((await reportRow(r1)).amount).toBe(900_000);
+      expect((await ask('propose_report_sums', { rows: [{ inn: INN_A, amount: 1 }] })).failed).toBe(
+        true,
+      );
+    });
+
+    it('чужой контрагент, чужая организация и неясный отчёт — в «Не вошло», а не в предложении', async () => {
+      await report(cpA, '2026-09-01');
+      await report(cpA, '2026-08-01');
+      const made = await ask('propose_report_sums', {
+        rows: [
+          { inn: INN_CHIEF, amount: 1 },
+          { inn: INN_B, amount: 1 },
+          { inn: INN_A, amount: 1 },
+          { inn: INN_2, amount: 1 },
+        ],
+      });
+      expect(made.id).toBe('');
+      expect(made.text).toContain(`контрагента с ИНН ${INN_CHIEF} среди ваших нет`);
+      expect(made.text).toContain(`контрагента с ИНН ${INN_B} среди ваших нет`);
+      expect(made.text).toContain('подходит несколько отчётов');
+      expect(made.text).toContain('нет такого отчёта к сдаче');
+      expect(await admin().select().from(schema.aiProposals)).toEqual([]);
+    });
+  });
+
+  it('«Делать сразу»: сумма записана без «Принять», в журнале «Сделано сразу»', async () => {
+    await settings({ aiFast: true });
+    const { id, r1 } = await sums();
+    expect((await reportRow(r1)).amount).toBe(1_200_000);
+    expect((await audit(cpA, 'report'))[0]).toMatchObject({ via: 'ai' });
+    expect(await get(id)).toMatchObject({ state: 'done', direct: true });
+    expect(await log()).toMatchObject({ result: 'direct', rows: 2 });
+    expect(await waiting()).toEqual([]);
+  });
+
+  it('показатели: предложение и запись; занятый другим значением не затирается', async () => {
+    const rows = [
+      { inn: INN_A, indicator: 'выручка', month: '2026-09', value: 1500.5 },
+      { inn: INN_A, indicator: 'Количество сотрудников', month: '2026-09', value: 7 },
+      { inn: INN_A, indicator: 'Количество сотрудников', month: '2026-08', value: 7.5 },
+      { inn: INN_A, indicator: 'Погода', month: '2026-09', value: 1 },
+      { inn: INN_CHIEF, indicator: 'Выручка', month: '2026-09', value: 1 },
+    ];
+    const made = await ask('propose_indicators', { rows });
+    expect(made.text).toContain('нужно целое число');
+    expect(made.text).toContain('такого показателя нет');
+    const p = await get(made.id);
+    expect(p.lines.map((l) => l.cells[2])).toEqual(['пусто', 'пусто']);
+    // Другой сотрудник тем временем внёс число сотрудников.
+    await admin().insert(schema.indicatorValues).values({
+      orgId: f.a.orgId,
+      contractorId: cpA,
+      indicatorId: staffCount,
+      month: '2026-09',
+      value: 900,
+    });
+    const done = await accept(made.id, p.lines.map((l) => l.id));
+    expect(done.proposal.lines.map((l) => l.state)).toEqual(['accepted', 'changed']);
+    const values = await admin()
+      .select({ i: schema.indicatorValues.indicatorId, v: schema.indicatorValues.value })
+      .from(schema.indicatorValues)
+      .where(eq(schema.indicatorValues.contractorId, cpA));
+    expect(new Map(values.map((x) => [x.i, x.v]))).toEqual(
+      new Map([
+        [revenue, 150_050],
+        [staffCount, 900],
+      ]),
+    );
+    expect((await audit(cpA, 'indicator_value'))[0]).toMatchObject({ via: 'ai' });
+  });
+
+  it('задача и комментарий: «Делать сразу» ставит задачу, комментарий — «через ИИ»', async () => {
+    await settings({ aiFast: true });
+    const made = await ask('propose_tasks', {
+      tasks: [
+        { title: 'Запросить акт сверки', due: '2026-10-25', inn: INN_A },
+        { title: 'Чужому', due: '2026-10-25', executor: 'Нет Такого' },
+      ],
+    });
+    expect(made.failed, made.text).toBe(false);
+    expect(made.text).toContain('«Нет Такого» нет среди исполнителей');
+    const [task] = await admin()
+      .select()
+      .from(schema.tasks)
+      .where(eq(schema.tasks.title, 'Запросить акт сверки'));
+    expect(task).toMatchObject({
+      contractorId: cpA,
+      dueDate: '2026-10-25',
+      status: 'todo',
+      executorEmployeeId: f.people['acc-a']!.employeeId,
+    });
+    await settings({ aiFast: false });
+    const note = await ask('propose_task_comments', {
+      comments: [
+        { task: 'запросить акт сверки', text: 'Акт получен' },
+        { task: 'Нет такой', text: 'x' },
+      ],
+    });
+    expect(note.text).toContain('задачи «Нет такой» среди ваших нет');
+    const comments = () =>
+      admin().select().from(schema.taskComments).where(eq(schema.taskComments.taskId, task!.id));
+    expect(await comments()).toEqual([]);
+    const p = await get(note.id);
+    expect((await accept(note.id, [p.lines[0]!.id])).written).toBe(1);
+    expect(await comments()).toEqual([expect.objectContaining({ text: 'Акт получен', via: 'ai' })]);
+  });
+
+  describe('сообщение клиенту', () => {
+    const TEXT = 'Добрый день! Пришлите, пожалуйста, выписку за сентябрь.';
+    const write = async (messages: { inn: string; text: string }[] = [{ inn: INN_A, text: TEXT }]) => {
+      const made = await ask('propose_client_message', { messages });
+      expect(made.id, made.text).not.toBe('');
+      return get(made.id);
+    };
+    const take = (p: AiProposal, only = p.lines) =>
+      post(p.id, 'text', { lines: only.map((l) => ({ id: l.id, text: l.message!.text })) });
+    const send = async (id: string) => ok(AiMessageSent, await post(id, 'send'));
+
+    it('два шага даже в «Делать сразу»: второе «Отправить» не отправляет', async () => {
+      await settings({ aiFast: true });
+      await linkClient(cpA, CLIENT_1, 'client_one');
+      const p = await write();
+      expect(p).toMatchObject({ kind: 'message', steps: true, state: 'wait' });
+      expect(p.lines[0]!.message).toMatchObject({ name: NAME_A, inn: INN_A, text: TEXT });
+      expect(p.lines[0]!.message!.recipients).toHaveLength(1);
+      // Без «Принять текст» отправлять нечего; обычным «Принять» сообщение не уходит.
+      expect((await send(p.id)).sent).toEqual([]);
+      expect((await post(p.id, 'accept', { lines: [p.lines[0]!.id] })).status).toBe(409);
+      expect(tg.sent).toEqual([]);
+
+      const text = await ok(
+        AiProposal,
+        await post(p.id, 'text', { lines: [{ id: p.lines[0]!.id, text: `${TEXT} Спасибо.` }] }),
+      );
+      expect(text.state).toBe('text');
+      expect(tg.sent).toEqual([]);
+      expect(await log()).toMatchObject({ result: 'accepted' });
+      expect((await waiting()).map((x) => x.kind)).toEqual(['ai_send']);
+
+      const both = await Promise.all([send(p.id), send(p.id)]);
+      expect(both.flatMap((x) => x.sent)).toEqual([{ contractorId: cpA, name: NAME_A }]);
+      expect(tg.sent).toHaveLength(1);
+      expect(tg.sent[0]).toMatchObject({ chatId: CLIENT_1 });
+      expect(tg.sent[0]!.text).toContain(`${TEXT} Спасибо.`);
+      expect(JSON.stringify(tg.sent[0]!.options.keyboard)).toContain('Вопрос бухгалтеру');
+      expect(await log()).toMatchObject({ result: 'sent', rows: 1 });
+      const [hist] = await audit(cpA, 'contractor_page');
+      expect(hist).toMatchObject({ action: 'page_tg_pay', via: 'ai' });
+      expect(hist!.changes).toEqual([
+        { field: 'tgText', to: { recipients: 1, text: `${TEXT} Спасибо.` } },
+      ]);
+      expect((await get(p.id)).state).toBe('done');
+      expect(await waiting()).toEqual([]);
+    });
+
+    it('Telegram не принял — текст ждёт, повтор шлёт ту же запись; одному ушло — не повторяется', async () => {
+      await linkClient(cpA, CLIENT_1, 'client_one');
+      const p = await write();
+      await take(p);
+      tg.failNext({ ok: false, error: 'временно', retryable: true } as never);
+      const bad = await send(p.id);
+      expect(bad).toMatchObject({ sent: [], proposal: { state: 'text' } });
+      expect(bad.why).toBeTruthy();
+      expect((await send(p.id)).sent).toHaveLength(1);
+      expect(await admin().select().from(schema.contractorTelegramMessages)).toHaveLength(1);
+    });
+
+    it('клиент без Telegram: «Отправить» не отправляет, «Скопировать текст» закрывает', async () => {
+      const p = await write();
+      expect(p.lines[0]!.why).toBe('У клиента не подключён Telegram');
+      await take(p);
+      expect(await send(p.id)).toMatchObject({ sent: [], why: 'У клиента не подключён Telegram' });
+      const done = await ok(AiProposal, await post(p.id, 'copied', { line: p.lines[0]!.id }));
+      expect(done).toMatchObject({ state: 'done', lines: [{ state: 'copied' }] });
+      expect(tg.sent).toEqual([]);
+    });
+
+    it('двум клиентам — каждому своё; снятому не пишем', async () => {
+      await linkClient(cpA, CLIENT_1, 'client_one');
+      await linkClient(cp2, CLIENT_2, 'client_two');
+      const p = await write([
+        { inn: INN_A, text: 'Первому' },
+        { inn: INN_2, text: 'Второму' },
+      ]);
+      await take(p, [p.lines[1]!]);
+      const res = await send(p.id);
+      expect(res.sent.map((x) => x.contractorId)).toEqual([cp2]);
+      expect(res.proposal.lines.map((l) => l.state)).toEqual(['rejected', 'sent']);
+      expect(tg.sent.map((m) => m.chatId)).toEqual([CLIENT_2]);
+    });
+
+    it('не больше 5 сообщений клиенту в час', async () => {
+      await linkClient(cpA, CLIENT_1, 'client_one');
+      for (let i = 0; i < 5; i++) {
+        const p = await write([{ inn: INN_A, text: `Письмо ${i}` }]);
+        await take(p);
+        expect((await send(p.id)).sent).toHaveLength(1);
+      }
+      const p = await write();
+      await take(p);
+      expect(await send(p.id)).toMatchObject({
+        sent: [],
+        why: 'Одному клиенту — не больше 5 сообщений в час',
+      });
+      expect(tg.sent).toHaveLength(5);
+      clock.advance(61 * 60_000);
+      expect((await send(p.id)).sent).toHaveLength(1);
+    });
+
+    it('без права «Страница контрагента» и с выключенным Telegram — отказ', async () => {
+      await linkClient(cpA, CLIENT_1, 'client_one');
+      const p = await write();
+      await take(p);
+      await settings({ features: { telegram: false, cppage: true, tasks: true } });
+      expect((await post(p.id, 'send')).status).not.toBe(500);
+      expect(tg.sent).toEqual([]);
+      await settings({ features: { telegram: true, cppage: true } });
+      const role = f.templateRole(f.a, 'acc');
+      const right = and(
+        eq(schema.rolePermissions.roleId, role),
+        inArray(schema.rolePermissions.permissionId, ['cpPage']),
+      );
+      await admin().delete(schema.rolePermissions).where(right);
+      try {
+        expect((await post(p.id, 'send')).status).toBe(403);
+        expect(tg.sent).toEqual([]);
+      } finally {
+        await admin()
+          .insert(schema.rolePermissions)
+          .values({ orgId: f.a.orgId, roleId: role, permissionId: 'cpPage' });
+      }
+    });
+  });
+
+  it('ИИ не умеет отмечать «Сдан», проводить оплату, менять тариф, права и удалять', async () => {
+    const { AI_TOOLS } = await import('./tools');
+    const write = AI_TOOLS.filter((x) => x.write && x.who === 'staff').map((x) => x.name);
+    expect(write).toEqual([
+      'propose_report_sums',
+      'propose_indicators',
+      'propose_tasks',
+      'propose_task_comments',
+      'propose_client_message',
+    ]);
+    await admin().select().from(schema.aiLog).orderBy(asc(schema.aiLog.id)).limit(1);
+    expect(cpChief).toBeTruthy();
+  });
+});

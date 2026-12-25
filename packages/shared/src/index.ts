@@ -59,5 +59,6 @@ export * from './datamart-out-export';
 export * from './datamart-admin';
 export * from './datamart-console';
 export * from './ai';
+export * from './ai-proposals';
 export * from './admin-telegram';
 export * from './admin-subscriptions';
