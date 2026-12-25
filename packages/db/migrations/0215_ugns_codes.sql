@@ -4,6 +4,19 @@
 -- столкнулся бы со старым (tax_offices_gns_code_key). Меняется только прежний неверный код; код, который
 -- администратор уже исправил сам, остаётся, повтор ничего не меняет.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
+-- Код 001 или 003 уже отдан другому управлению: дальше упало бы наполнение, когда миграции уже применены.
+-- Останавливаемся здесь, с понятным текстом: откатывается всё.
+DO $$
+DECLARE v_taken text;
+BEGIN
+  SELECT string_agg(gns_code || ' — ' || name, '; ' ORDER BY gns_code) INTO v_taken
+  FROM public.tax_offices
+  WHERE (gns_code = '001' AND code <> 'ugns-bishkek-okt')
+     OR (gns_code = '003' AND code NOT IN ('ugns-bishkek-okt', 'ugns-bishkek-sverd'));
+  IF v_taken IS NOT NULL THEN
+    RAISE EXCEPTION 'Коды УГНС: код района Бишкека занят другим управлением (%): освободите его в Админке', v_taken;
+  END IF;
+END $$;--> statement-breakpoint
 UPDATE public.tax_offices SET gns_code = NULL, version = version + 1, updated_at = now()
 WHERE (code, gns_code) IN (
   ('ugns-osh', '010'),
@@ -17,9 +30,7 @@ WHERE (code, gns_code) IN (
 );--> statement-breakpoint
 -- Сначала Октябрьский: он освобождает 003 для Свердловского.
 UPDATE public.tax_offices SET gns_code = '001', version = version + 1, updated_at = now()
-WHERE code = 'ugns-bishkek-okt' AND gns_code = '003'
-  AND NOT EXISTS (SELECT 1 FROM public.tax_offices x WHERE x.gns_code = '001');--> statement-breakpoint
+WHERE code = 'ugns-bishkek-okt' AND gns_code = '003';--> statement-breakpoint
 UPDATE public.tax_offices SET gns_code = '003', version = version + 1, updated_at = now()
-WHERE code = 'ugns-bishkek-sverd' AND gns_code = '005'
-  AND NOT EXISTS (SELECT 1 FROM public.tax_offices x WHERE x.gns_code = '003');--> statement-breakpoint
+WHERE code = 'ugns-bishkek-sverd' AND gns_code = '005';--> statement-breakpoint
 SET LOCAL lock_timeout TO DEFAULT;

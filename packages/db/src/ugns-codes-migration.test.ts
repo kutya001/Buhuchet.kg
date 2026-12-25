@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { seedPlatformDicts } from './seed';
+import { readSpecJson } from './spec-data';
 import { createTestDatabaseAt, databaseAvailable, type TestDatabase } from './testing';
 
 /*
@@ -23,9 +25,13 @@ const OLD = {
   'ugns-bishkek-sverd': '005',
   'ugns-osh': '010',
   'ugns-chui-obl': '020',
+  'ugns-issykkul-obl': '030',
+  // Код, который администратор внёс сам: у него 040 уже заменён.
+  'ugns-naryn-obl': '041',
+  'ugns-talas-obl': '050',
+  'ugns-jalalabad-obl': '060',
+  'ugns-osh-obl': '070',
   'ugns-batken-obl': '080',
-  // Код, который администратор внёс сам.
-  'ugns-chui-kemin': '007',
 };
 
 describe.skipIf(!databaseAvailable())('Миграция 0215: коды УГНС', () => {
@@ -61,8 +67,12 @@ describe.skipIf(!databaseAvailable())('Миграция 0215: коды УГНС'
     'ugns-bishkek-okt': ['001', 2],
     'ugns-bishkek-perv': ['004', 1],
     'ugns-bishkek-sverd': ['003', 2],
-    'ugns-chui-kemin': ['007', 1],
     'ugns-chui-obl': [null, 2],
+    'ugns-issykkul-obl': [null, 2],
+    'ugns-jalalabad-obl': [null, 2],
+    'ugns-naryn-obl': ['041', 1],
+    'ugns-osh-obl': [null, 2],
+    'ugns-talas-obl': [null, 2],
     'ugns-osh': [null, 2],
   };
 
@@ -70,11 +80,32 @@ describe.skipIf(!databaseAvailable())('Миграция 0215: коды УГНС'
     expect(await rows()).toEqual(EXPECTED);
   });
 
-  it('повтор ничего не меняет', async () => {
-    await db.admin.db.transaction(async (tx) => {
+  const run = () =>
+    db.admin.db.transaction(async (tx) => {
       for (const part of MIGRATION.split('--> statement-breakpoint'))
         if (part.trim()) await tx.execute(sql.raw(part));
     });
+
+  it('повтор ничего не меняет', async () => {
+    await run();
     expect(await rows()).toEqual(EXPECTED);
+  });
+
+  it('наполнение после миграции не сталкивается по коду, правленная запись — с новым кодом', async () => {
+    await seedPlatformDicts(db.admin.db, await readSpecJson('data/refDB.json'), { update: true });
+    const after = await rows();
+    expect(after['ugns-bishkek-okt']).toEqual(['001', 2]);
+    expect(after['ugns-bishkek-sverd']![0]).toBe('003');
+    expect(after['ugns-osh']![0]).toBeNull();
+  });
+
+  it('код 001 занят другим управлением: миграция останавливается и ничего не меняет', async () => {
+    await exec(sql`update tax_offices set gns_code = null where code = 'ugns-bishkek-okt'`);
+    await exec(sql`update tax_offices set gns_code = '001' where code = 'ugns-chui-kemin'`);
+    const before = await rows();
+    await expect(run()).rejects.toMatchObject({
+      cause: { message: expect.stringContaining('занят другим управлением (001 — ') },
+    });
+    expect(await rows()).toEqual(before);
   });
 });

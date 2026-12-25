@@ -341,7 +341,7 @@ const PLACE_AREA = sql<
   string | null
 >`case when ${reports.placeId} is null then null else regexp_replace(coalesce(nullif(${taxOffices.shortName}, ''), ${taxOffices.name}, ''), ',\\s*[^,]*$', '') end`;
 
-/** «020 · Октябрьский» — код ГНС и краткое название (прототип ugnsLabel). */
+/** «001 · Октябрьский» — код ГНС и краткое название (прототип ugnsLabel). */
 const TAX_OFFICE_LABEL = sql<
   string | null
 >`case when ${taxOffices.code} is null then null else coalesce(${taxOffices.gnsCode} || ' · ', '') || ${taxOffices.shortName} end`;
