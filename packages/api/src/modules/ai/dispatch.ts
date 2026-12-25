@@ -34,7 +34,7 @@ export function aiDispatch(
   caller: AiCaller,
   t: Tr,
 ): Pick<AiToolContext, 'get'> {
-  const base = deps.config.APP_BASE_URL.replace(/\/+$/, '');
+  const base = new URL(deps.config.APP_BASE_URL).origin;
   const env = { ai: { session: sessionOf(caller), access: caller.access } };
 
   async function call(path: string, query?: AiQuery) {
