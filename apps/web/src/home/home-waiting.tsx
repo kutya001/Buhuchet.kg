@@ -1,15 +1,19 @@
 'use client';
 
+import { formatDateRu } from '@buhuchet/domain';
 import type { HomeWaitingItem } from '@buhuchet/shared';
 import { Box, Icon, linkButtonClass, Pill, type IconName } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type KeyboardEvent } from 'react';
+import { AI_KIND_ICON, AI_KIND_TEXT } from '../ai/ai-look';
 import { homeWaitingQuery } from '../calendar/calendar-data';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 
-/** Значок и цвет строки (прототип `homeActList`): вернули — красный, подтвердить — фиолетовый и синий. */
+/** Значок и цвет строки (прототип `homeActList`): вернули — красный, подтвердить — фиолетовый и синий, от ИИ — жёлтый. */
 const LOOK: Readonly<Record<HomeWaitingItem['kind'], { icon: IconName; cls: string }>> = {
+  ai_prop: { icon: 'spark', cls: 'bg-warn-bg text-warn' },
+  ai_send: { icon: 'tg', cls: 'bg-warn-bg text-warn' },
   report_fix: { icon: 'refresh', cls: 'bg-danger-bg text-danger' },
   task_rework: { icon: 'refresh', cls: 'bg-danger-bg text-danger' },
   task_confirm: { icon: 'hourglass', cls: 'bg-violet-bg text-violet' },
@@ -17,9 +21,18 @@ const LOOK: Readonly<Record<HomeWaitingItem['kind'], { icon: IconName; cls: stri
   report_confirm: { icon: 'hourglass', cls: 'bg-info-bg text-info' },
 };
 
+const iconOf = (x: HomeWaitingItem) => AI_KIND_ICON[x.ai?.kind ?? ''] ?? LOOK[x.kind].icon;
+
 /** Вторая строка (прототип `t2`): что случилось, причина, кто выполнил или сдал. */
 export function waitingText(t: Translate, x: HomeWaitingItem): string {
   const who = x.who || '—';
+  if (x.kind === 'ai_send') return t('ai.prop.wait_send');
+  if (x.kind === 'ai_prop') {
+    const kind = AI_KIND_TEXT[x.ai?.kind ?? ''];
+    return kind && x.ai
+      ? t('ai.prop.wait', { вид: t(kind), дата: formatDateRu(x.ai.till) })
+      : t('ai.prop.window');
+  }
   if (x.kind === 'task_rework')
     return x.reason
       ? t('home.wait.task_rework_why', { reason: x.reason })
@@ -36,7 +49,7 @@ export function waitingText(t: Translate, x: HomeWaitingItem): string {
 const SHORT = 5;
 
 /**
- * «Ждут моих действий» «Главной» (доработки 29.11.2026; прототип `homeActHtml`): что вернули мне, что
+ * «Ждут моих действий» «Главной» (доработки 29.11.2026; прототип `homeActHtml`): предложения моего ИИ, что вернули мне, что
  * ждёт моего подтверждения, остановленные повторы моих задач; первые 5 и «Показать все». Пусто — строка
  * «Сейчас ничего не ждёт ваших действий». Нажатие открывает отчёт, задачу или окно повтора.
  */
@@ -94,7 +107,7 @@ export function HomeWaitingBox({ open }: { open: (x: HomeWaitingItem) => void })
                 <span
                   className={`grid h-[26px] w-[26px] flex-none place-items-center rounded-[7px] max-md:h-6 max-md:w-6 ${LOOK[x.kind].cls}`}
                 >
-                  <Icon name={LOOK[x.kind].icon} />
+                  <Icon name={iconOf(x)} />
                 </span>
                 <div className="min-w-0 grow">
                   <div className="truncate text-[13.5px] font-semibold">{x.title}</div>

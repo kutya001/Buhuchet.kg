@@ -14,6 +14,8 @@ import {
 } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
+import { AI_ACCESS_ALL } from '@buhuchet/domain';
+import type { AiRolePick } from '../ai/ai-org-access';
 import { AiOrgBox } from '../ai/ai-org-box';
 import { api, callApi } from '../api-client';
 import { FilesStorageBox } from '../files/storage-box';
@@ -50,11 +52,13 @@ interface Drafts {
  */
 export function OrgSettingsTab() {
   const t = useT();
-  const { access } = useShell();
+  const { access, editor } = useShell();
   const canEdit = access.can('org');
   const policy = useQuery(policyQuery);
   const roles = useQuery({ ...roleOptionsQuery, enabled: canEdit });
   const [drafts, setDrafts] = useState<Drafts | null>(null);
+  // Выбранная роль таблицы «Что доступно ИИ»: форма после каждого сохранения собирается заново.
+  const [aiRole, setAiRole] = useState<string>(AI_ACCESS_ALL);
   if (policy.isError || roles.isError) return <Note tone="bad">{t('org.load_error')}</Note>;
   // Заглушка `aria-busy`: «Показать как» ждёт её, а не пустой экран (docs/typical-mistakes.md № 81).
   if (!policy.data || (canEdit && !roles.data))
@@ -70,6 +74,7 @@ export function OrgSettingsTab() {
       readOnly={!canEdit}
       drafts={drafts && drafts.version === p.version ? drafts : null}
       onDrafts={setDrafts}
+      ai={{ role: aiRole, onRole: setAiRole, ownerId: editor?.isOwner ? editor.roleId : null }}
     />
   );
 }
@@ -80,6 +85,7 @@ function SettingsForm({
   readOnly,
   drafts,
   onDrafts,
+  ai,
 }: {
   policy: OrgPolicy;
   roles: readonly RoleOption[];
@@ -87,6 +93,7 @@ function SettingsForm({
   /** Поля, которые правили до правки блока «Telegram-уведомления» (форма после неё создаётся заново). */
   drafts: Drafts | null;
   onDrafts: (drafts: Drafts | null) => void;
+  ai: AiRolePick;
 }) {
   const t = useT();
   const toast = useToast();
@@ -244,7 +251,15 @@ function SettingsForm({
         </Box>
         <ExtApiBox policy={policy} own={!readOnly} busy={off} save={saveExtApi} />
         <DashLinksBox policy={policy} own={!readOnly} busy={off} save={saveDashLinks} />
-        <AiOrgBox policy={policy} own={!readOnly} busy={off} save={saveAi} />
+        <AiOrgBox
+          policy={policy}
+          own={!readOnly}
+          roles={roles}
+          role={ai}
+          busy={off}
+          save={saveAi}
+          saveAccess={(patch, done) => saveField(patch, done, 'spark')}
+        />
         <TelegramNoticesBox policy={policy} own={!readOnly} busy={off} save={saveNow} />
       </div>
     </div>

@@ -1,7 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { cleanupAi, schema, withOrgContext, type Tx } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { AiConnections, AiConsent, AiConsentAnswer, OrgPolicy } from '@buhuchet/shared';
+import { AI_SECTIONS, type HistoryChange } from '@buhuchet/domain';
+import {
+  AiConnections,
+  AiConsent,
+  AiConsentAnswer,
+  AiMine,
+  KbState,
+  OrgPolicy,
+} from '@buhuchet/shared';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
@@ -445,6 +453,137 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     expect((await call(access_token)).failed).toBe(false);
   });
 
+  it('«Мой ИИ»: что доступно и почему нет, мои подключения вместе с закрытыми', async () => {
+    const mine = async (cookie = acc) => {
+      const res = await apiRequest(f.app, 'GET', '/api/ai/mine', cookie);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return AiMine.parse(await res.json());
+    };
+    await connect(acc);
+    const role = f.templateRole(f.a, 'acc');
+    await policy({
+      aiAccess: { [role]: { cps: { r: false, w: false }, rep: { r: true, w: false } } },
+    });
+    const seen = await mine();
+    expect(seen).toMatchObject({ url: MCP, stop: null, fast: false, fastAllowed: false });
+    const section = (id: string) => seen.sections.find((s) => s.id === id)!;
+    expect(seen.sections.map((s) => s.id)).toEqual([...AI_SECTIONS]);
+    expect(section('cps').read).toBe('Раздел закрыт владельцем организации: «Контрагенты»');
+    expect(section('rep').read).toBeNull();
+    expect(section('rep').write).not.toBeNull();
+    expect(section('cps').canWrite).toBe(false);
+    expect(seen.connections).toHaveLength(1);
+    // Чужих подключений нет даже у владельца: это его собственное окно.
+    const owner = await mine(await signIn(f.app, 'owner-a', TEST_PASSWORD));
+    expect(owner.connections).toEqual([]);
+    // Своя настройка роли владельцу не мешает.
+    expect(owner.sections.find((s) => s.id === 'cps')!.read).toBeNull();
+    const id = seen.connections[0]!.id;
+    await apiRequest(f.app, 'POST', `/api/ai/connections/${id}/close`, acc);
+    expect((await mine()).connections).toMatchObject([{ id, closedReason: 'self' }]);
+    await policy({ aiEnabled: false });
+    expect((await mine()).stop).toBe('Подключение ИИ выключено владельцем организации');
+  });
+
+  it('«Делать сразу» сотрудник включает себе только с разрешения владельца; запрет снимает режим у всех', async () => {
+    const mode = (fast: boolean, cookie = acc) =>
+      apiRequest(f.app, 'PUT', '/api/ai/mine/mode', cookie, { fast });
+    const fastNow = async () =>
+      AiMine.parse(await (await apiRequest(f.app, 'GET', '/api/ai/mine', acc)).json()).fast;
+    expect((await mode(true)).status).toBe(403);
+    expect((await policy({ aiFast: true })).status).toBe(200);
+    expect((await mode(true)).status).toBe(200);
+    expect(await fastNow()).toBe(true);
+    const written = await f.t.admin.db
+      .select({ changes: schema.auditLog.changes })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.entityId, f.people['acc-a']!.employeeId))
+      .orderBy(desc(schema.auditLog.at))
+      .limit(1);
+    expect(written[0]!.changes).toEqual([{ field: 'aiFast', from: false, to: true }]);
+    // Без права режим не включить.
+    const senior = await signIn(f.app, 'senior-a', TEST_PASSWORD);
+    expect((await mode(true, senior)).status).toBe(403);
+    // Запретили и разрешили снова — каждый включает сам.
+    await policy({ aiFast: false });
+    expect(await fastNow()).toBe(false);
+    await policy({ aiFast: true });
+    expect(await fastNow()).toBe(false);
+    // Вернуть «Просить подтверждение» можно и при выключенном ИИ.
+    expect((await mode(true)).status).toBe(200);
+    await policy({ aiEnabled: false });
+    expect((await mode(true)).status).toBe(403);
+    expect((await mode(false)).status).toBe(200);
+    expect(await fastNow()).toBe(false);
+  });
+
+  it('«Мой ИИ» — только сотруднику: без входа 401, администратору платформы 403, неверное тело 400', async () => {
+    const admin = await signIn(f.app, 'platform-admin', TEST_PASSWORD);
+    for (const [cookie, status] of [
+      [undefined, 401],
+      [admin, 403],
+    ] as const) {
+      expect((await apiRequest(f.app, 'GET', '/api/ai/mine', cookie)).status).toBe(status);
+      const put = await apiRequest(f.app, 'PUT', '/api/ai/mine/mode', cookie, { fast: false });
+      expect(put.status).toBe(status);
+    }
+    expect((await apiRequest(f.app, 'PUT', '/api/ai/mine/mode', acc, { fast: 'да' })).status).toBe(
+      400,
+    );
+  });
+
+  it('уроки: «Подключить свой Claude» — пока ИИ включён, засчитан после «Разрешить»; «Включить ИИ» — владельцу', async () => {
+    const step = async (cookie: string, id: string) => {
+      const res = await apiRequest(f.app, 'GET', '/api/kb/me', cookie);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return KbState.parse(await res.json())
+        .lessons.flatMap((l) => l.steps)
+        .find((x) => x.id === id);
+    };
+    await policy({ aiEnabled: false });
+    expect(await step(acc, 'ai')).toBeUndefined();
+    await policy({ aiEnabled: true });
+    expect(await step(acc, 'aion')).toBeUndefined();
+    await connect(acc);
+    for (const [cookie, id] of [
+      [acc, 'ai'],
+      [owner, 'aion'],
+    ] as const) {
+      const sync = await apiRequest(f.app, 'POST', '/api/kb/sync', cookie, { reason: 'saved' });
+      expect(sync.status, await sync.clone().text()).toBe(200);
+      expect((await step(cookie, id))?.done, id).toBeTruthy();
+    }
+    await f.t.admin.db.update(schema.aiPlatform).set({ enabled: false });
+    expect(await step(acc, 'ai')).toBeUndefined();
+  });
+
+  it('история политики: какая роль, какой раздел и что с ним сделали', async () => {
+    const role = f.templateRole(f.a, 'acc');
+    await policy({ aiAccess: { all: { rep: { r: false, w: false } } } });
+    await policy({ aiAccess: { all: { rep: { r: false, w: false } }, [role]: {} } });
+    await policy({ aiAccess: { all: { rep: { r: false, w: false } } } });
+    const written = await f.t.admin.db
+      .select({ changes: schema.auditLog.changes })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.entity, 'org_settings'))
+      .orderBy(desc(schema.auditLog.at))
+      .limit(3);
+    const lines = written.map(
+      (i) => (i.changes as HistoryChange[]).find((c) => c.field === 'aiAccessLines')?.to,
+    );
+    expect(lines).toEqual([
+      [{ role: 'Бухгалтер', reset: true }],
+      [
+        { role: 'Бухгалтер', section: 'rep', what: 'r', on: true },
+        { role: 'Бухгалтер', section: 'rep', what: 'w', on: true },
+      ],
+      [
+        { role: null, section: 'rep', what: 'r', on: false },
+        { role: null, section: 'rep', what: 'w', on: false },
+      ],
+    ]);
+  });
+
   it('настройку меняет только владелец; роли чужой организации не хранятся', async () => {
     const chief = await signIn(f.app, 'chief-a', TEST_PASSWORD);
     expect((await policy({ aiEnabled: false }, chief)).status).toBe(403);
@@ -458,10 +597,11 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
   it('без права и при выключенном подключении «Разрешить» не выдаёт доступ', async () => {
     const senior = await signIn(f.app, 'senior-a', TEST_PASSWORD);
     const admin = await signIn(f.app, 'platform-admin', TEST_PASSWORD);
-    for (const [cookie, part] of [
-      [senior, 'Подключать свой ИИ'],
-      [admin, 'ещё не открыт'],
+    for (const [cookie, part, enabled] of [
+      [senior, 'Подключать свой ИИ', true],
+      [admin, 'выключен администратором платформы', false],
     ] as const) {
+      await f.t.admin.db.update(schema.aiPlatform).set({ enabled });
       const req = await requestParam(pkce().challenge);
       const seen = await apiRequest(f.app, 'GET', `/api/ai/consent?req=${req}`, cookie);
       expect(AiConsent.parse(await seen.json()).stop).toContain(part);

@@ -7,6 +7,7 @@ import {
   type UiTextKey,
 } from '@buhuchet/domain';
 import type { MeResponse } from '@buhuchet/shared';
+import { linkedRecordId } from '../record-link';
 import type { IconName } from '@buhuchet/ui';
 
 /**
@@ -442,6 +443,13 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
         label: 'tab.org.site',
         when: (a) => subOpen(a) && a.feature('site') && a.can('siteEdit'),
       },
+      // «Журнал ИИ» (доработки 25.12.2026, П7; прототип v221 `orgTabs`): только владельцу.
+      {
+        id: 'ailog',
+        icon: 'history',
+        label: 'tab.org.ailog',
+        when: (a) => subOpen(a) && !!a.owner && !a.admin,
+      },
       { id: 'sub', icon: 'wallet', label: 'tab.org.sub', when: subOwner },
     ],
   },
@@ -725,6 +733,18 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
       { id: 'runs', icon: 'history', label: 'tab.runs.runs' },
     ],
   },
+  // «ИИ» (доработки 25.12.2026, П12; прототип v221): только просмотр и настройки, добавлять нечего.
+  ai: {
+    icon: 'spark',
+    title: 'nav.ai',
+    short: 'nav.short.ai',
+    desc: 'nav.desc.ai',
+    tabs: [
+      { id: 'conn', icon: 'link', label: 'tab.ai.conn' },
+      { id: 'log', icon: 'history', label: 'tab.ai.log' },
+      { id: 'acc', icon: 'shield', label: 'tab.ai.acc' },
+    ],
+  },
   tg: {
     icon: 'tg',
     title: 'nav.telegram',
@@ -879,7 +899,18 @@ function decodePart(part: string): string {
   }
 }
 
-export function appPathRedirect(me: MeResponse, path: string | null): string | null {
+/** Ссылка из ответа ИИ ведёт на любую страницу программы: номер предложения (`?ai=`) переход не теряет. */
+function withAiParam(href: string | null, path: string | null): string | null {
+  const ai = linkedRecordId(
+    new URLSearchParams((path ?? '').split('#')[0]!.split('?')[1] ?? '').get('ai'),
+  );
+  return href && ai ? `${href}?ai=${ai}` : href;
+}
+
+export const appPathRedirect = (me: MeResponse, path: string | null): string | null =>
+  withAiParam(pathRedirect(me, path), path);
+
+function pathRedirect(me: MeResponse, path: string | null): string | null {
   const pathname = (path ?? '').split(/[?#]/)[0]!;
   if (pathname === '/app' || pathname === '/app/') {
     const first = me.modules[0];

@@ -1,4 +1,4 @@
-import { AiConnections } from '@buhuchet/shared';
+import { AiConnections, AiMine } from '@buhuchet/shared';
 import { queryOptions } from '@tanstack/react-query';
 import { api, apiFailure } from '../api-client';
 
@@ -14,4 +14,10 @@ export const aiConnectionsQuery = queryOptions({
   queryKey: ['ai', 'connections'],
   queryFn: async () =>
     json(await api.api.ai.connections.$get({ query: {} }), (v) => AiConnections.parse(v)),
+});
+
+/** «Мой ИИ»: подключения, режим, ждущие предложения и что доступно моему ИИ. */
+export const aiMineQuery = queryOptions({
+  queryKey: ['ai', 'mine'],
+  queryFn: async () => json(await api.api.ai.mine.$get(), (v) => AiMine.parse(v)),
 });

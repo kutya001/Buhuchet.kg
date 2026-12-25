@@ -3,6 +3,7 @@ import {
   bishkekTime,
   FEATURES,
   formatDateRu,
+  isAiSection,
   monthLabel,
   PAGE_SECTIONS,
   type Feature,
@@ -25,6 +26,29 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 const numbers = (value: unknown): number[] =>
   list(value).filter((v): v is number => typeof v === 'number');
+
+/** Одно изменение «Что доступно ИИ» в истории; роли нет — «все роли». */
+interface AiAccessLine {
+  role: string | null;
+  reset?: boolean;
+  section?: string;
+  what?: 'r' | 'w';
+  on?: boolean;
+}
+
+function aiAccessLine(x: AiAccessLine, t: Translate): string[] {
+  const who = x.role === null ? t('ai.acc.hist_all') : t('ai.acc.hist_role', { роль: x.role });
+  if (x.reset) return [t('ai.acc.hist_same', { кто: who })];
+  if (!x.section || !isAiSection(x.section)) return [];
+  return [
+    t('ai.acc.hist', {
+      кто: who,
+      раздел: t(`ai.sec.${x.section}`),
+      что: t(x.what === 'w' ? 'ai.acc.hist_w' : 'ai.acc.hist_r'),
+      да: t(x.on ? 'ai.acc.yes' : 'ai.acc.no'),
+    }),
+  ];
+}
 
 /** Строки одного изменения — словами, как записи прототипа (modules/org.js: log('org', 'policy', …)). */
 function changeLines(change: HistoryChange, t: Translate): string[] {
@@ -77,6 +101,13 @@ function changeLines(change: HistoryChange, t: Translate): string[] {
     // «Подключение ИИ» (доработки 25.12.2026, П1; прототип v221 `aiOrgMount`).
     case 'aiEnabled':
       return [t(change.to ? 'ai.org.hist_on' : 'ai.org.hist_off')];
+    // «Доступы для ИИ, роль «Бухгалтер»: «Отчёты» — читать: нет» (прототип `aiAccSet`): строки готовит сервер.
+    case 'aiAccess':
+      return [];
+    case 'aiAccessLines':
+      return list(change.to).flatMap((v) => aiAccessLine(v as AiAccessLine, t));
+    case 'aiFast':
+      return [t(change.to ? 'ai.acc.hist_fast_on' : 'ai.acc.hist_fast_off')];
     // Было → стало (ТЗ «История изменений учётной политики»; прототип пишет только новое значение).
     case 'confirmWaitDays':
       return [

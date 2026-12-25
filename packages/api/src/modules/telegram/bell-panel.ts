@@ -32,6 +32,7 @@ import { serverTexts } from '../l10n/texts';
 import { reportScopeOf } from '../reports/common';
 import { cpScopeOf, taskAccessOf } from '../tasks/common';
 import { dmBellSync } from '../datamart/check-job';
+import { aiAdminBellSync } from '../ai/admin-notify';
 import { requestAdminBellSync } from '../requests/common';
 import { bellSyncPlatform, subNoticeContext } from './subs';
 
@@ -125,6 +126,8 @@ async function syncReadTime(
     await dmBellSync(tx, texts.dmBroken, session.userId, now);
     // Запросы пользователей (доработки 28.11.2026, этап 2, П12).
     await requestAdminBellSync(deps, tx, texts.t, session.userId);
+    // Подключён ИИ администратора (доработки 25.12.2026, П12).
+    if (texts.platform) await aiAdminBellSync(tx, texts.platform.templates, session.userId, now);
   }
 }
 

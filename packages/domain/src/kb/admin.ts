@@ -60,6 +60,7 @@ export const KB_MODULE_TITLES: Readonly<Record<MenuModuleId, UiTextKey>> = {
   tdocs: 'nav.tdocs',
   afiles: 'nav.afiles',
   runs: 'nav.runs',
+  ai: 'nav.ai',
   tg: 'nav.telegram',
 };
 

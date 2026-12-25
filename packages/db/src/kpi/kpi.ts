@@ -1156,6 +1156,8 @@ export interface ValueHistoryItem {
   to: number | null;
   /** Пометка, например «Из Excel». */
   reason: string | null;
+  /** Значение записал ИИ сотрудника («через ИИ»). */
+  viaAi: boolean;
   actor: string | null;
 }
 
@@ -1170,10 +1172,11 @@ export async function valueHistory(
     indicator_id: string;
     changes: HistoryChange[];
     reason: string | null;
+    via: string | null;
     actor_user_id: string | null;
     short_name: string | null;
   }>(sql`
-    select a.at, v.indicator_id, a.changes, a.reason, a.actor_user_id, e.short_name
+    select a.at, v.indicator_id, a.changes, a.reason, a.via, a.actor_user_id, e.short_name
     from audit_log a
     join indicator_values v on v.id::text = a.entity_id
     left join employees e on e.user_id = a.actor_user_id
@@ -1191,6 +1194,7 @@ export async function valueHistory(
         from: num(change.from),
         to: num(change.to),
         reason: r.reason,
+        viaAi: r.via === 'ai',
         actor: auditActorName(r.actor_user_id, r.short_name),
       },
     ];

@@ -19,6 +19,7 @@ import { openContractorCard } from '../contractors/card-store';
 import { useErrorText, useT } from '../l10n/provider';
 import { refreshNews } from '../news/news-data';
 import { openRequestCard } from '../requests/requests-store';
+import { openAiProposal } from '../ai/proposal-store';
 import { bellGoOf, bellRowView } from './bell-model';
 import { useShell } from './context';
 
@@ -182,6 +183,10 @@ export function ShellBell() {
     }
     if (to.kind === 'request') {
       openRequestCard(to.id);
+      return;
+    }
+    if (to.kind === 'ai_prop') {
+      openAiProposal(to.id);
       return;
     }
     if (to.kind === 'profile') {

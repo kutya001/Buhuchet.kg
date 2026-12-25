@@ -774,12 +774,13 @@ export async function submitReports(
 /**
  * «Указать сумму» (ТЗ «Сумма к уплате»: вводится вручную, 0 — нулевой отчёт, «Повторять эту сумму»;
  * прототип sumDlg): у вида с уплатой, кроме «Не требуется» и прежних версий; в историю — «Сумма к
- * уплате: X → Y; строки: …».
+ * уплате: X → Y; строки: …». `repeat: null` — повторяющуюся сумму не трогать (предложение ИИ меняет только
+ * этот отчёт, прототип `AI_ROW.sum`).
  */
 export async function setReportAmount(
   tx: Tx,
   id: string,
-  input: ReportAmountInput & { repeat: boolean },
+  input: ReportAmountInput & { repeat: boolean | null },
   ctx: ReportActionContext & { version: number; texts: ReportSubmitTexts },
 ): Promise<ReportRecord> {
   const r = await lockCurrent(tx, id, ctx.version, ctx.scope);
@@ -804,7 +805,7 @@ export async function setReportAmount(
       contractorId: r.contractorId,
     });
   }
-  await applyRepeat(tx, r, sum.amount, input.repeat, ctx);
+  if (input.repeat !== null) await applyRepeat(tx, r, sum.amount, input.repeat, ctx);
   await syncPaymentState(tx, id);
   return updated!;
 }

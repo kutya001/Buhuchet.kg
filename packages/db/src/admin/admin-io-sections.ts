@@ -1,5 +1,4 @@
 import {
-  auditActorName,
   calendarAdminYears,
   calendarPut,
   calendarView,
@@ -40,7 +39,7 @@ import {
 } from './admin-gked';
 import type { AdminDictHistoryItem } from './admin-platform-dicts';
 import type { Tx } from '../client';
-import { writePlatformHistory } from '../platform-history';
+import { platformActor, writePlatformHistory } from '../platform-history';
 import type { RedueScope } from '../reports/reports-redue';
 import { gkedItems, platformAuditLog, reportTypes } from '../schema';
 
@@ -615,7 +614,7 @@ export async function adminSectionHistory(
       return {
         id: String(r.id),
         at: r.at,
-        actor: auditActorName(r.actorUserId, null),
+        actor: platformActor(r),
         action: r.action,
         section,
         code,

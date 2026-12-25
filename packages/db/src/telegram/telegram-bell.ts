@@ -151,6 +151,7 @@ function seen(s: BellSight): SQL {
       when 'sub' then ${s.owner}::boolean
       when 'sub_check' then app.is_platform_admin()
       when 'storage_check' then app.is_platform_admin()
+      when 'ai_adm' then app.is_platform_admin()
       when 'dm_token' then ${s.owner}::boolean
       -- Запрос администратору: администратору платформы — всегда, в организации — пока запрос виден (RLS).
       when 'request' then app.is_platform_admin() or exists (select 1 from ${dictChangeRequests}

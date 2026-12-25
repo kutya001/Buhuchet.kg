@@ -83,7 +83,7 @@ export interface KbStepRule {
  * «Функций»): `reportConfirm` — «Сдача отчётов требует подтверждения», `notDemo` — организация не
  * демо (прототип `feat: () => !dmDemo()`: в демо API-токены не выпускаются).
  */
-export type KbPolicySetting = 'reportConfirm' | 'notDemo';
+export type KbPolicySetting = 'reportConfirm' | 'notDemo' | 'aiOn';
 
 const orgSettings = (...anyField: string[]): KbDoneRule => ({
   kind: 'history',
@@ -113,8 +113,24 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   },
   // «Хранилище файлов» на вкладке «Настройки» (задача 2.29).
   storage: { module: 'org' },
+  // Подключение ИИ (доработки 25.12.2026, П1 и П3; прототип v221): владелец включил выключатель; сотрудник
+  // сам нажал «Разрешить» в окне согласия.
+  aion: {
+    module: 'org',
+    done: {
+      kind: 'history',
+      entity: 'org_settings',
+      actions: ['update'],
+      change: { field: 'aiEnabled', to: true },
+    },
+  },
   // 2. Мой профиль. «Режим и виды уведомлений» — с задачей 2.24.
   tg: { module: null, done: { kind: 'telegram' } },
+  ai: {
+    module: null,
+    policy: 'aiOn',
+    done: { kind: 'history', entity: 'employee', actions: ['ai_on'] },
+  },
   // «Тема оформления» (задача 2.31): «Посмотреть» без экрана и статьи — засчитывается только показом.
   theme: { module: null },
   // 3. Справочники.
@@ -417,6 +433,8 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   'a-org': { module: 'orgs', done: { kind: 'org_created' } },
   // Шаблоны «Витрины данных» (этап 3, П3): «Перейти» и 3 секунды на вкладке «Шаблоны».
   'a-dm': { module: 'dm' },
+  // Модуль «ИИ» (доработки 25.12.2026, П12).
+  'a-ai': { module: 'ai' },
 };
 
 /**
@@ -453,6 +471,8 @@ export const KB_READY_MODULES: ReadonlySet<string> = new Set<MenuModuleId>([
   'tdocs',
   // «Запуски» (прототип v132).
   'runs',
+  // «ИИ» (прототип v221).
+  'ai',
   // «Витрина данных» (общий план 20.11): у организаций и в Админке.
   'dm',
 ]);

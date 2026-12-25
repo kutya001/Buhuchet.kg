@@ -1,6 +1,6 @@
 import { AI_CLOSE_REASONS, AI_SECTIONS } from '@buhuchet/domain';
 import { z } from 'zod';
-import { Uuid } from './common';
+import { IsoDate, Uuid } from './common';
 
 /*
  * Подключение ИИ (доработки 25.12.2026; прототип v221 `modules/ai.js`): просьба Claude о доступе, окно
@@ -62,6 +62,42 @@ export const AiConnections = z.object({
   items: z.array(AiConnection),
 });
 export type AiConnections = z.infer<typeof AiConnections>;
+
+/**
+ * «Мой ИИ» (П3): что доступно моему ИИ и почему нет, режим изменений, предложения без ответа и мои
+ * подключения. Причина словами; пусто — доступно.
+ */
+export const AiMine = z.object({
+  url: z.string(),
+  /** Почему подключение не отвечает целиком; пусто — отвечает. */
+  stop: z.string().nullable(),
+  fast: z.boolean(),
+  /** Владелец разрешил «Делать сразу». */
+  fastAllowed: z.boolean(),
+  sections: z.array(
+    z.object({
+      id: z.enum(AI_SECTIONS),
+      read: z.string().nullable(),
+      write: z.string().nullable(),
+      /** В разделе ИИ вообще что-то предлагает. */
+      canWrite: z.boolean(),
+    }),
+  ),
+  waiting: z.array(
+    z.object({
+      id: Uuid,
+      kind: z.string(),
+      title: z.string(),
+      /** Текст принят, осталось отправить клиенту. */
+      send: z.boolean(),
+      till: IsoDate,
+    }),
+  ),
+  connections: z.array(AiConnection),
+});
+export type AiMine = z.infer<typeof AiMine>;
+
+export const AiMineMode = z.strictObject({ fast: z.boolean() });
 
 export const AiConnectionIdParam = z.object({ id: Uuid });
 

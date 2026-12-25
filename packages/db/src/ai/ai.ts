@@ -12,11 +12,11 @@ import {
   type Feature,
   type PermissionId,
 } from '@buhuchet/domain';
-import { and, asc, count, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, not, sql } from 'drizzle-orm';
 import { employeeAccessOf, type EmployeeAccess, type EmployeeAccessRow } from '../auth/auth';
 import type { Db, Tx } from '../client';
 import { featureSet } from '../org/org';
-import { aiConnections, aiPlatform, employees, permissions, roles } from '../schema';
+import { aiConnections, aiPlatform, employees, permissions, roles, users } from '../schema';
 
 /*
  * Подключение ИИ (доработки 25.12.2026; миграция 0213): вход по OAuth, токены и подключения. Ключи сюда
@@ -270,7 +270,29 @@ export async function liveAiAccess(tx: Tx, access: AiAccess): Promise<AiAccess> 
   );
 }
 
+/** Мой режим изменений: включено ли «Делать сразу» у меня и какая у меня версия записи. */
+export async function aiFastOf(
+  tx: Tx,
+  employeeId: string,
+): Promise<{ fast: boolean; version: number }> {
+  const [row] = await tx
+    .select({ fast: employees.aiFast, version: employees.version })
+    .from(employees)
+    .where(eq(employees.id, employeeId));
+  return row ?? { fast: false, version: 0 };
+}
+
 /** Владелец запретил «Делать сразу»: режим снимается у всех, после нового разрешения каждый включает сам. */
 export async function resetAiFast(tx: Tx): Promise<void> {
   await tx.update(employees).set({ aiFast: false }).where(eq(employees.aiFast, true));
+}
+
+/** Работает ли сотрудник сейчас: не заблокирован ни в организации, ни платформой. */
+export async function employeeCanSignIn(tx: Tx, employeeId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: employees.id })
+    .from(employees)
+    .innerJoin(users, eq(users.id, employees.userId))
+    .where(and(eq(employees.id, employeeId), employees.active, not(users.blocked)));
+  return !!row;
 }

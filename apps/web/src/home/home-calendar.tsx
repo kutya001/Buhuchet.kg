@@ -3,6 +3,7 @@
 import type { IsoDate } from '@buhuchet/domain';
 import type { HomeWaitingItem } from '@buhuchet/shared';
 import { Box } from '@buhuchet/ui';
+import { openAiProposal } from '../ai/proposal-store';
 import { Calendar } from '../calendar/calendar';
 import { useCalendarSeries } from '../calendar/calendar-series';
 import type { CalendarOpeners } from '../calendar/calendar-slice';
@@ -40,7 +41,8 @@ export function HomeCalendar({
     newTask,
   };
   const openWaiting = (x: HomeWaitingItem) => {
-    if (x.kind === 'report_fix' || x.kind === 'report_confirm') openReport(x.id);
+    if (x.kind === 'ai_prop' || x.kind === 'ai_send') openAiProposal(x.id);
+    else if (x.kind === 'report_fix' || x.kind === 'report_confirm') openReport(x.id);
     else if (x.kind === 'series_stopped')
       series.open({
         id: x.id,

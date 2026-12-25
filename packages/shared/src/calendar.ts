@@ -151,7 +151,16 @@ export type CalendarData = z.infer<typeof CalendarData>;
 
 /** Строка «Ждут моих действий»: что открыть по нажатию и две строки текста. */
 export const HomeWaitingItem = z.object({
-  kind: z.enum(['report_fix', 'task_rework', 'task_confirm', 'series_stopped', 'report_confirm']),
+  kind: z.enum([
+    // Предложение от ИИ ждёт «Принять»; текст клиенту принят, осталось отправить (доработки 25.12.2026).
+    'ai_prop',
+    'ai_send',
+    'report_fix',
+    'task_rework',
+    'task_confirm',
+    'series_stopped',
+    'report_confirm',
+  ]),
   id: Uuid,
   /** Первая строка: «ЕН · ОсОО Альфа» или название задачи. */
   title: z.string(),
@@ -160,6 +169,8 @@ export const HomeWaitingItem = z.object({
   who: z.string().nullable(),
   /** Контрагент остановленного повтора: строка «Контрагент» окна повтора (прототип `calSerDlg`). */
   contractorName: z.string().nullable().optional(),
+  /** Предложение от ИИ: вид и день, когда оно закроется без ответа. */
+  ai: z.object({ kind: z.string(), till: z.iso.date() }).optional(),
 });
 export type HomeWaitingItem = z.infer<typeof HomeWaitingItem>;
 

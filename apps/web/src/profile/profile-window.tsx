@@ -34,6 +34,7 @@ import { BOX_LINK_CLASS, KbBox } from '../kb/kb-parts';
 import { useKb } from '../kb/kb-provider';
 import { useErrorText, useT } from '../l10n/provider';
 import { DisplayNameDialog } from './display-name-dialog';
+import { AiProfileBox } from '../ai/ai-profile-box';
 import { ProfilePhotoRow } from './profile-photo';
 import { MyWalletsBox } from '../money/wallets';
 import { currentTheme, setTheme } from '../shell/browser';
@@ -52,10 +53,13 @@ export function ProfileWindow({
   open,
   onClose,
   me,
+  onAi,
 }: {
   open: boolean;
   onClose: () => void;
   me: MeResponse;
+  /** Открыть «Мой ИИ»; нет — у роли нет права его подключать. */
+  onAi?: (() => void) | undefined;
 }) {
   const t = useT();
   const [dirty, setDirty] = useState(false);
@@ -109,6 +113,7 @@ export function ProfileWindow({
         />
       </Box>
       <TelegramBox initial={me.telegram} initialPrevious={me.telegramPrevious ?? null} />
+      {me.employee && onAi ? <AiProfileBox onOpen={onAi} /> : null}
       {me.employee ? <MyWalletsBox holderDefault={me.employee.shortName} /> : null}
       {me.employee ? <NotifyBox /> : null}
       <Box title={t('profile.settings')}>

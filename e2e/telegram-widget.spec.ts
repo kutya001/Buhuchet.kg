@@ -44,9 +44,11 @@ test.describe('Доработки 13.11. Т9: виджет «Мои отчёты
     const origin = new URL(baseURL!).origin;
     await orgWithTypes(request, origin, false);
     const current = (await (await request.get('/api/org/policy')).json()) as { version: number };
+    // «Время сводки» — конец дня: иначе /api/cron/tick параллельного теста обновит виджет свежим
+    // списком (уже без сданного отчёта) между галочкой и чтением виджета (№ 147).
     const policy = await request.patch('/api/org/policy', {
       headers: { origin },
-      data: { version: current.version, features: { telegram: true } },
+      data: { version: current.version, features: { telegram: true }, digestTime: '23:59' },
     });
     expect(policy.status(), await policy.text()).toBe(200);
     const connected = await request.post('/api/org-report-types/connect', {

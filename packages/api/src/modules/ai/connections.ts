@@ -4,8 +4,9 @@ import {
   closeAiConnection,
   listAiConnections,
   withOrgContext,
+  type AiConnectionRow,
 } from '@buhuchet/db';
-import { AiConnectionIdParam, AiConnections } from '@buhuchet/shared';
+import { AiConnectionIdParam, AiConnections, type AiConnection } from '@buhuchet/shared';
 import { z } from 'zod';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
@@ -20,6 +21,17 @@ import { mcpResource } from './oauth';
  */
 
 const tags = ['ai'];
+
+export const connectionOf = (r: AiConnectionRow, userId: string): AiConnection => ({
+  id: r.id,
+  employeeName: r.employeeName,
+  mine: r.userId === userId,
+  name: r.name,
+  createdAt: r.createdAt.toISOString(),
+  lastAt: r.lastAt.toISOString(),
+  closedAt: r.closedAt?.toISOString() ?? null,
+  closedReason: r.closedReason,
+});
 
 export const connectionsRoute = createRoute({
   method: 'get',
@@ -53,16 +65,7 @@ export const connectionsHandler =
       {
         url: mcpResource(deps),
         platformOn: platform.enabled,
-        items: rows.map((r) => ({
-          id: r.id,
-          employeeName: r.employeeName,
-          mine: r.userId === userId,
-          name: r.name,
-          createdAt: r.createdAt.toISOString(),
-          lastAt: r.lastAt.toISOString(),
-          closedAt: r.closedAt?.toISOString() ?? null,
-          closedReason: r.closedReason,
-        })),
+        items: rows.map((r) => connectionOf(r, userId)),
       },
       200,
     );

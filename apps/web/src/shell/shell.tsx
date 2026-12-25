@@ -35,6 +35,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { ProfileLink } from './profile-link';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api-client';
 import { ContractorCardHost } from '../contractors/contractor-actions';
@@ -54,6 +55,8 @@ import {
   type WelcomeControls,
 } from '../onboarding/welcome-provider';
 import { orgLogoQuery } from '../org/org-data';
+import { AiMineDialog } from '../ai/ai-mine';
+import { ProposalHost } from '../ai/proposal-host';
 import { OrgProfileWindow } from '../org/org-profile-window';
 import { employeePhotoSrc } from '../profile/profile-photo';
 import { ProfileWindow } from '../profile/profile-window';
@@ -417,6 +420,8 @@ function ShellPage({
   const [leaving, setLeaving] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const canAi = Boolean(me.employee) && access.can('aiOwn');
   const [orgOpen, setOrgOpen] = useState(false);
   /** Выход ждёт ответа «Выйти без сохранения?»; `replace` — выход из панели «Меню». */
   const [askLogout, setAskLogout] = useState<{ replace: boolean } | null>(null);
@@ -902,6 +907,7 @@ function ShellPage({
           {video.overlays}
           {me.organization ? <ContractorCardHost /> : null}
           <RequestsHost />
+          <ProposalHost />
           {me.organization ? <SiteAppealsHost /> : null}
           {me.organization ? <MemFullHost access={access} /> : null}
           {me.organization ? <ProjectCardHost /> : null}
@@ -918,7 +924,22 @@ function ShellPage({
             <p className="m-0 leading-[1.6]">{desc}</p>
             <p className="m-0 text-muted">{t('kb.no_article')}</p>
           </Modal>
-          <ProfileWindow open={profileOpen} onClose={() => setProfileOpen(false)} me={me} />
+          <ProfileLink
+            onOpen={(view) => (view === 'ai' && canAi ? setAiOpen(true) : setProfileOpen(true))}
+          />
+          <ProfileWindow
+            open={profileOpen}
+            onClose={() => setProfileOpen(false)}
+            me={me}
+            onAi={canAi ? () => setAiOpen(true) : undefined}
+          />
+          {canAi && me.employee && me.organization ? (
+            <AiMineDialog
+              open={aiOpen}
+              onClose={() => setAiOpen(false)}
+              sub={`${me.employee.shortName} · ${me.organization.name}`}
+            />
+          ) : null}
           {me.organization && (
             <OrgProfileWindow
               open={orgOpen}

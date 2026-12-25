@@ -182,12 +182,12 @@ export async function adminPendingSubscriptionPayments(
 
 /**
  * Сообщение администраторам платформы в Telegram (`app.platform_notice`): вид `sub_check` или
- * `storage_check`, ключ — одно сообщение на ключ у администратора. Отвечает, скольким поставлено.
+ * `storage_check`, `ai_admin` — подключён ИИ администратора; ключ — одно сообщение на ключ у администратора. Отвечает, скольким поставлено.
  * Внутри транзакции — её `tx`.
  */
 export async function platformNotice(
   db: Db | Tx,
-  o: { kind: 'sub_check' | 'storage_check'; text: string; key: string; now: Date },
+  o: { kind: 'sub_check' | 'storage_check' | 'ai_admin'; text: string; key: string; now: Date },
 ): Promise<number> {
   const [row] = await db.execute<{ n: number | string | null }>(
     sql`select app.platform_notice(${o.kind}, ${o.text}, ${o.key}, ${o.now.toISOString()}::timestamptz) as n`,

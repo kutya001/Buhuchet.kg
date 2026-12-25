@@ -411,6 +411,12 @@ function EntryDialog({
                             <Tag>{t('kpi.from_excel')}</Tag>
                           </>
                         ) : null}
+                        {h.viaAi ? (
+                          <>
+                            {' '}
+                            <Tag>{t('ai.via')}</Tag>
+                          </>
+                        ) : null}
                       </span>
                     ),
                     who: h.actor ?? t('status.system'),

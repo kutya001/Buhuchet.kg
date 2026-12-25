@@ -54,6 +54,10 @@ function changeText(t: Translate, c: HistoryChange): string | null {
   if (c.field === 'telegramPlain' && typeof c.to === 'boolean') {
     return t(c.to ? 'accounts.card.hist.tg_plain_on' : 'accounts.card.hist.tg_plain_off');
   }
+  // «Режим изменений» моего ИИ (доработки 25.12.2026, П3).
+  if (c.field === 'aiFast' && typeof c.to === 'boolean') {
+    return t(c.to ? 'ai.my.hist_fast' : 'ai.my.hist_ask');
+  }
   // «Бот остановлен» и «Бот запущен снова» (П15, аудит Н-46; прототип v196 `tgStopSet`).
   if (c.field === 'botStopped' && typeof c.to === 'boolean') {
     return t(c.to ? 'accounts.card.hist.bot_stopped' : 'accounts.card.hist.bot_started');

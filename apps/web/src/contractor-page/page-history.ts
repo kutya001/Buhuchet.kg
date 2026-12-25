@@ -77,6 +77,15 @@ export function pageHistoryText(t: Translate, entry: PageHistoryEntry): string {
           name: typeof p.name === 'string' ? p.name : '',
         });
   }
+  // «Сообщение клиенту» от ИИ (доработки 25.12.2026, П11; прототип v221 `aiMsgSend`).
+  const text = entry.changes.find((c) => c.field === 'tgText');
+  if (text && entry.action === 'page_tg_pay') {
+    const p = (text.to ?? {}) as Record<string, unknown>;
+    return t('cppage.hist.page_tg_text', {
+      n: typeof p.recipients === 'number' ? p.recipients : 0,
+      text: typeof p.text === 'string' ? p.text : '',
+    });
+  }
   // «К оплате» клиенту в Telegram (задача К4; прототип v94 pgPaySend, tgAct('cp-paid'), pgTgAsk).
   if (entry.action === 'page_tg_pay' || entry.action === 'page_tg_paid') {
     const field = entry.action === 'page_tg_pay' ? 'tgPay' : 'tgPaid';

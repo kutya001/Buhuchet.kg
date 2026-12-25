@@ -10,10 +10,12 @@ import {
   homeWaitingReports,
   homeWaitingTasks,
   orgMenuSettings,
+  waitingAiProposals,
   withOrgContext,
   type Tx,
 } from '@buhuchet/db';
 import {
+  bishkekDate,
   calStatStatus,
   formatText,
   hasPermission,
@@ -324,7 +326,15 @@ export function homeWaitingHandler(deps: ApiDeps): RouteHandler<typeof homeWaiti
           : { rework: [], confirm: [] },
         f.tasks ? calendarSeriesRows(tx, { employeeId: subject.employeeId, state: 'stopped' }) : [],
       ]);
-      const out: HomeWaitingItem[] = [];
+      // Предложения от ИИ — первыми (прототип `aiWaitList`): видит только тот, чей ИИ их прислал.
+      const out: HomeWaitingItem[] = (await waitingAiProposals(tx, deps.clock.now())).map((p) => ({
+        kind: p.state === 'text' ? 'ai_send' : 'ai_prop',
+        id: p.id,
+        title: p.title,
+        reason: '',
+        who: null,
+        ai: { kind: p.kind, till: bishkekDate(p.expiresAt) },
+      }));
       const rep = (kind: 'report_fix' | 'report_confirm') => {
         for (const r of reports)
           if (r.kind === kind)

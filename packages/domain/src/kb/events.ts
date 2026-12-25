@@ -55,7 +55,7 @@ export const KB_EVENT_STEPS = {
   'k.check': 'kchk',
   'f.upload': 'upload',
   'dm.tok': 'dmtok',
-  // Подключение ИИ (прототип v221): правила шагов — вместе с окнами «Мой ИИ» и доступов.
+  // Подключение ИИ (прототип v221).
   'ai.on': 'aion',
   'ai.conn': 'ai',
 } as const;
