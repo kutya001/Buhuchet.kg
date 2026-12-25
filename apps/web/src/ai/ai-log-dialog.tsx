@@ -172,7 +172,9 @@ function Window({
             </span>
           )}
         </Box>
-        {undo?.why ? <Note icon="history">{t('ai.undo.no', { почему: undo.why })}</Note> : null}
+        {undo?.why ? (
+          <Note icon="history">{t('ai.undo.no', { почему: undo.why.replace(/\.$/, '') })}</Note>
+        ) : null}
         <Note icon="lock">{t('ai.log.forever')}</Note>
       </div>
       {undo && !undo.why ? (
