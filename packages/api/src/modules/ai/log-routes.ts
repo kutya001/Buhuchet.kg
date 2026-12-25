@@ -1,4 +1,4 @@
-import { createRoute, type OpenAPIHono, type RouteHandler } from '@hono/zod-openapi';
+import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   aiLogRecord,
   exportAiLog,
@@ -225,20 +225,20 @@ const recordHandler =
     return c.json({ ...rest, at: row.at.toISOString(), open: canOpen ? open : null }, 200);
   };
 
-/** Журнал сотрудника и владельца. */
-export function aiLogModule(deps: ApiDeps, app: OpenAPIHono<AppEnv>) {
-  return app
-    .openapi(org.list, listHandler(deps, readerOf))
-    .openapi(org.values, valuesHandler(deps, readerOf))
-    .openapi(org.export, exportHandler(deps, readerOf))
-    .openapi(org.record, recordHandler(deps, readerOf));
-}
+/** Методы журнала сотрудника и владельца; цепочку `.openapi` собирает `index.ts` — типы клиента идут из неё. */
+export const aiLogRoutes = org;
+export const aiLogHandlers = (deps: ApiDeps) => ({
+  list: listHandler(deps, readerOf),
+  values: valuesHandler(deps, readerOf),
+  export: exportHandler(deps, readerOf),
+  record: recordHandler(deps, readerOf),
+});
 
-/** Журнал Админки. */
-export function aiAdminLogModule(deps: ApiDeps, app: OpenAPIHono<AppEnv>) {
-  return app
-    .openapi(platform.list, listHandler(deps, adminReaderOf))
-    .openapi(platform.values, valuesHandler(deps, adminReaderOf))
-    .openapi(platform.export, exportHandler(deps, adminReaderOf))
-    .openapi(platform.record, recordHandler(deps, adminReaderOf));
-}
+/** Методы журнала Админки — их подключает `admin.ts`. */
+export const aiAdminLogRoutes = platform;
+export const aiAdminLogHandlers = (deps: ApiDeps) => ({
+  list: listHandler(deps, adminReaderOf),
+  values: valuesHandler(deps, adminReaderOf),
+  export: exportHandler(deps, adminReaderOf),
+  record: recordHandler(deps, adminReaderOf),
+});

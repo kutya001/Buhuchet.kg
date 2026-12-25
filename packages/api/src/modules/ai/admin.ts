@@ -35,6 +35,7 @@ import { exportRateResponses, withExportSlot, xlsxContent, xlsxResponse } from '
 import { requirePlatformAdmin } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
 import { error } from '../org/profile';
+import { aiAdminLogHandlers, aiAdminLogRoutes } from './log-routes';
 import { mcpResource } from './oauth';
 
 /*
@@ -312,11 +313,16 @@ const closeAnyHandler =
 
 /** Методы модуля «ИИ» Админки. */
 export function aiAdminModule(deps: ApiDeps, app: OpenAPIHono<AppEnv>) {
+  const log = aiAdminLogHandlers(deps);
   return app
     .openapi(summaryRoute, summaryHandler(deps))
     .openapi(settingsRoute, settingsHandler(deps))
     .openapi(connectionsRoute, connectionsHandler(deps))
     .openapi(connectionValuesRoute, connectionValuesHandler(deps))
     .openapi(connectionExportRoute, connectionExportHandler(deps))
-    .openapi(closeAnyRoute, closeAnyHandler(deps));
+    .openapi(closeAnyRoute, closeAnyHandler(deps))
+    .openapi(aiAdminLogRoutes.list, log.list)
+    .openapi(aiAdminLogRoutes.values, log.values)
+    .openapi(aiAdminLogRoutes.export, log.export)
+    .openapi(aiAdminLogRoutes.record, log.record);
 }
