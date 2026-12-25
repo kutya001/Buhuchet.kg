@@ -46,7 +46,8 @@ export default async function AiConnectPage({
       problem = null;
     } else if (res.status === 403) {
       // Подписка организации закончилась: сотруднику вход закрыт раньше, сюда доходит владелец.
-      problem = 'sub';
+      const { error } = await res.json();
+      if (error.code === 'sub_closed_owner') problem = 'sub';
     }
   }
   return (

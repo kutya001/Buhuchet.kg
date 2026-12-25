@@ -55,6 +55,8 @@ export interface AiCodeInput {
   host: string;
   challenge: string;
   resource: string;
+  /** Сеанс, в котором нажали «Разрешить»: завершён — кода не будет. */
+  sessionHash: string;
 }
 
 /** Код входа тому, кто нажал «Разрешить»: человек и организация — из контекста транзакции. */
@@ -63,7 +65,7 @@ export async function issueAiCode(
   c: AiCodeInput,
 ): Promise<'ok' | 'forbidden' | 'too_many'> {
   const [row] = await tx.execute<{ r: 'ok' | 'forbidden' | 'too_many' }>(
-    sql`select app.ai_code_issue(${c.hash}, ${c.clientId}, ${c.name}, ${c.redirectUri}, ${c.host}, ${c.challenge}, ${c.resource}, ${AI_CODE_MINUTES}, ${AI_CONNECTIONS_MAX}) as r`,
+    sql`select app.ai_code_issue(${c.hash}, ${c.clientId}, ${c.name}, ${c.redirectUri}, ${c.host}, ${c.challenge}, ${c.resource}, ${AI_CODE_MINUTES}, ${AI_CONNECTIONS_MAX}, ${c.sessionHash}) as r`,
   );
   return row!.r;
 }
