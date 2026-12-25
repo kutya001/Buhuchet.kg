@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { contractor, dictionary, setPolicy, uniqueWord, type Texts } from './dash';
-import { botMessages, pressStart, uniqueChat } from './helpers';
+import { botMessages, pressStart, stillElement, uniqueChat } from './helpers';
 import { orgWithTypes } from './orgs';
 
 // Предложения от ИИ и «Сообщение клиенту» (доработки 25.12.2026, П6 и П11). Claude играет сам тест: доступ
@@ -112,7 +112,7 @@ const noSideScroll = async (page: Page) =>
 
 const button = (tx: Texts, key: string) => ({ name: tx[key]!, exact: true });
 
-test('(доработки 25.12.2026, П6) предложение ИИ из двух задач: ссылка открывает окно, принята одна — записана она одна «через ИИ», повторное «Принять» ничего не меняет; «Отклонить» ничего не пишет', async ({
+test('(доработки 25.12.2026, П6) предложение ИИ из трёх задач: ссылка открывает окно, приняты две — записаны только они «через ИИ», повторное «Принять» ничего не меняет; «Отклонить» ничего не пишет', async ({
   page,
   baseURL,
   playwright,
@@ -122,10 +122,10 @@ test('(доработки 25.12.2026, П6) предложение ИИ из дв
   const outside = await playwright.request.newContext({ baseURL: baseURL! });
   try {
     const { tx, cps, ask } = await setup(page, outside, origin);
-    const titles = [uniqueWord('Акт сверки'), uniqueWord('Выписка')];
+    const titles = [uniqueWord('Акт сверки'), uniqueWord('Договор'), uniqueWord('Выписка')];
     const propose = (list: string[]) =>
       ask('propose_tasks', {
-        tasks: list.map((title, i) => ({ title, due: '2030-01-15', inn: cps[i]!.inn })),
+        tasks: list.map((title, i) => ({ title, due: '2099-12-30', inn: cps[i % 2]!.inn })),
       });
     const id = await propose(titles);
     const tasks = async () =>
@@ -143,37 +143,41 @@ test('(доработки 25.12.2026, П6) предложение ИИ из дв
     await expect(dialog.getByText(cps[1]!.name)).toBeVisible();
     await noSideScroll(page);
     const boxes = dialog.locator('[data-ai-line]');
-    await expect(boxes).toHaveCount(2);
-    await boxes.nth(1).uncheck();
+    await expect(boxes).toHaveCount(3);
+    await stillElement(dialog);
+    await boxes.nth(2).uncheck();
     const accept = dialog.locator('[data-ai-accept]');
-    await expect(accept).toHaveText(fill(tx['ai.prop.btn.ok_n']!, { n: 1, из: 2 }));
+    await expect(accept).toHaveText(fill(tx['ai.prop.btn.ok_n']!, { n: 2, из: 3 }));
     await accept.click();
     await expect(dialog.getByText(tx['ai.prop.st.done']!, { exact: true })).toBeVisible();
-    expect((await tasks()).map((x) => x.title)).toEqual([titles[0]]);
+    expect((await tasks()).map((x) => x.title).sort()).toEqual(titles.slice(0, 2).sort());
 
     // Второе «Принять» с другой вкладки: ничего не добавилось.
-    const p = (await (await page.request.get(`/api/ai/proposals/${id}`)).json()) as {
+    const p = (await (
+      await page.request.get(`/api/ai/proposals/${id}`, { maxRetries: 2 })
+    ).json()) as {
       lines: { id: string }[];
     };
     const again = await page.request.post(`/api/ai/proposals/${id}/accept`, {
       headers: { origin },
       data: { lines: p.lines.map((l) => l.id) },
     });
+    expect(again.status(), await again.text()).toBe(200);
     expect(((await again.json()) as { written: number }).written).toBe(0);
-    expect(await tasks()).toHaveLength(1);
+    expect(await tasks()).toHaveLength(2);
 
     // «Открыть» ведёт в задачу; в её истории — «через ИИ».
-    await dialog.locator('[data-ai-open]').click();
+    await dialog.locator('[data-ai-open]').first().click();
     const card = page.getByRole('dialog', { name: titles[0]! });
     await expect(card).toBeVisible();
     await expect(card.getByText(tx['ai.via']!).first()).toBeAttached();
 
-    const other = await propose([titles[1]!]);
+    const other = await propose([titles[2]!]);
     await (await openWaiting(page, other)).click();
-    await expect(dialog).toBeVisible();
+    await stillElement(dialog);
     await dialog.getByRole('button', button(tx, 'ai.prop.btn.no')).click();
     await expect(dialog.getByText(tx['ai.prop.st.rejected']!, { exact: true })).toBeVisible();
-    expect(await tasks()).toHaveLength(1);
+    expect(await tasks()).toHaveLength(2);
   } finally {
     await outside.dispose();
   }
@@ -225,6 +229,7 @@ test('(доработки 25.12.2026, П11) «Сообщение клиенту�
     await page.goto(`/app?ai=${id}`);
     const dialog = page.getByRole('dialog', { name: tx['ai.msg.window']! });
     await expect(dialog.locator('[data-ai-text]')).toHaveValue(text);
+    await stillElement(dialog);
     await dialog.locator('[data-ai-text]').fill(`${text}. Спасибо`);
     await dialog.locator('[data-ai-text-ok]').click();
     await expect(dialog.locator('[data-step="2"]')).toBeVisible();
@@ -238,10 +243,12 @@ test('(доработки 25.12.2026, П11) «Сообщение клиенту�
     await row.click();
     const send = dialog.locator('[data-ai-send]');
     await expect(send).toBeEnabled();
+    await stillElement(dialog);
     await send.dblclick();
     await expect(dialog).toHaveCount(0);
     await expect.poll(mine).toHaveLength(1);
     const again = await api.post(`/api/ai/proposals/${id}/send`, { headers: { origin } });
+    expect(again.status(), await again.text()).toBe(200);
     expect(((await again.json()) as { sent: unknown[] }).sent).toEqual([]);
     expect(await mine()).toHaveLength(1);
     expect((await mine())[0]).toContain('Спасибо');
@@ -250,6 +257,7 @@ test('(доработки 25.12.2026, П11) «Сообщение клиенту�
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const other = await ask('propose_client_message', { messages: [{ inn: silent.inn, text }] });
     await (await openWaiting(page, other)).click();
+    await stillElement(dialog);
     await dialog.locator('[data-ai-text-ok]').click();
     await expect(dialog.getByText(tx['ai.msg.no_tg']!)).toBeVisible();
     await expect(send).toBeDisabled();

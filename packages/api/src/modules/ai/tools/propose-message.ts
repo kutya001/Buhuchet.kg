@@ -5,7 +5,7 @@ import { scopeSqlOf } from '../../contractors/common';
 import { messageKind } from '../proposal-message';
 import { inCallerContext, propose } from '../proposals';
 import { defineAiTool } from '../tool';
-import { contractorsOf, innArg } from './propose-common';
+import { aiText, contractorsOf, innArg, onlyOnce } from './propose-common';
 
 /** «Сообщение клиенту» (П11; прототип `aiTools.msg`): тексты клиентам — в окно в два шага. */
 export const proposeMessageTool = defineAiTool({
@@ -21,13 +21,7 @@ export const proposeMessageTool = defineAiTool({
       .array(
         z.strictObject({
           inn: innArg,
-          text: z
-            .string()
-            .trim()
-            .min(1)
-            .max(AI_MESSAGE_MAX)
-            .refine((s) => !s.includes('\u0000'))
-            .describe('Текст сообщения, до 1000 знаков'),
+          text: aiText(AI_MESSAGE_MAX).min(1).describe('Текст сообщения, до 1000 знаков'),
         }),
       )
       .min(1)
@@ -45,13 +39,13 @@ export const proposeMessageTool = defineAiTool({
       );
       const lines: AiProposalLineInput[] = [];
       const skipped: string[] = [];
-      const taken = new Set<string>();
+      const twice = onlyOnce(lines);
       for (const m of messages) {
         const cp = cpOf(m.inn);
         if (typeof cp === 'string') skipped.push(cp);
-        else if (taken.has(cp.id)) skipped.push(t('ai.prop.skip.client_twice', { кто: cp.name }));
-        else {
-          taken.add(cp.id);
+        else if (
+          !twice(cp.id, cp.id, () => skipped.push(t('ai.prop.skip.client_twice', { кто: cp.name })))
+        ) {
           lines.push({
             entity: 'contractor',
             entityId: cp.id,

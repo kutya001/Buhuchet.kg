@@ -41,12 +41,17 @@ function Steps({ at }: { at: 1 | 2 }) {
   );
 }
 
-function ClientName({ line }: { line: AiProposalLine }) {
+/** Название и ИНН клиента; `big` — на шаге «Отправка»: видно, кому уйдёт (прототип `.ai-to-h`). */
+function ClientName({ line, big = false }: { line: AiProposalLine; big?: boolean }) {
   const t = useT();
   return (
     <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
-      <b className="min-w-0 [overflow-wrap:anywhere]">{line.message!.name}</b>
-      <Hint>{t('ai.msg.inn', { инн: line.message!.inn })}</Hint>
+      <b className={`min-w-0 [overflow-wrap:anywhere] ${big ? 'text-[19px] leading-tight' : ''}`}>
+        {line.message!.name}
+      </b>
+      <span className={`text-muted ${big ? 'text-[15px]' : 'text-[13px]'}`}>
+        {t('ai.msg.inn', { инн: line.message!.inn })}
+      </span>
     </span>
   );
 }
@@ -367,7 +372,7 @@ function SendStep({
           return (
             <Box key={l.id}>
               <div className="flex">
-                <ClientName line={l} />
+                <ClientName line={l} big />
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {m.recipients.map((r) => (

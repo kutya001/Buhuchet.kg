@@ -12,7 +12,7 @@ import { cpScopeOf } from '../../tasks/common';
 import { placeTask } from '../../tasks/save';
 import { inCallerContext, propose, type AiProposalKind } from '../proposals';
 import { defineAiTool } from '../tool';
-import { contractorsOf, innArg, sameName } from './propose-common';
+import { aiText, contractorsOf, innArg, sameName } from './propose-common';
 
 /*
  * «Поставить задачу» (П6; прототип `aiTools.task`, `AI_ROW.task`). Ставит `placeTask` — тот же код, что форма
@@ -67,8 +67,8 @@ export const proposeTasksTool = defineAiTool({
     tasks: z
       .array(
         z.strictObject({
-          title: z.string().trim().min(1).max(TASK_TITLE_MAX).describe('Что сделать'),
-          description: z.string().trim().max(TASK_DESCRIPTION_MAX).optional(),
+          title: aiText(TASK_TITLE_MAX).min(1).describe('Что сделать'),
+          description: aiText(TASK_DESCRIPTION_MAX).optional(),
           due: z.iso.date().describe('Срок, ГГГГ-ММ-ДД'),
           inn: innArg.optional(),
           executor: z
@@ -138,7 +138,9 @@ export const proposeTasksTool = defineAiTool({
           entity: 'task',
           entityId: null,
           cells: [
-            x.title,
+            // Описание человек принимает вместе с задачей — он его видит.
+            // ОТКЛОНЕНИЕ: docs/deviations.md#И2-1
+            x.description ? `${x.title}\n${x.description}` : x.title,
             cp?.name ?? t('ai.prop.task.no_cp'),
             executor.shortName,
             formatDateRu(x.due),

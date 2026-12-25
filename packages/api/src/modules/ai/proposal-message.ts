@@ -236,15 +236,16 @@ export async function copyText(
 }
 
 interface Prepared {
+  p: AiProposalRecord;
   line: AiProposalLineRow;
   client: Client;
   messages: PreparedClientMessage[];
 }
 
 /**
- * «Отправить»: строка сначала отмечается отправленной и её сообщения записываются — второе нажатие и другая
- * вкладка её уже не возьмут, — потом сообщения уходят в Telegram. Не ушло никуда — строка снова ждёт, и
- * повтор отправит те же записи, а не новые.
+ * «Отправить»: клиенты — по одному. Строка сначала отмечается отправленной и её сообщения записываются —
+ * второе нажатие и другая вкладка её уже не возьмут, — потом сообщения уходят в Telegram. Не ушло никуда —
+ * строка снова ждёт, и повтор отправит те же записи, а не новые. Сбой на одном клиенте остальных не задевает.
  */
 export async function sendTexts(
   deps: ApiDeps,
@@ -253,78 +254,103 @@ export async function sendTexts(
   id: string,
 ): Promise<{ sent: { contractorId: string; name: string }[]; why: string | null }> {
   const { t, kind } = await gate(deps, caller, kindOf, id);
-  const org = { orgId: caller.orgId!, userId: caller.userId };
-  const { prepared, why, p } = await inCallerContext(deps, caller, async (tx) => {
+  const first = await inCallerContext(deps, caller, (tx) => requireProposal(tx, id, kindOf));
+  const ready = aiProposalOver(first.p, deps.clock.now())
+    ? []
+    : first.p.lines.filter((l) => l.state === 'text');
+  if (!ready.length) return { sent: [], why: t('ai.msg.over') };
+  const sent: { contractorId: string; name: string }[] = [];
+  let failed: string | null = null;
+  for (const { id: lineId } of ready) {
+    const x = await takeLine(deps, caller, kindOf, id, lineId, t);
+    if (typeof x === 'string') {
+      failed ??= x;
+      continue;
+    }
+    if (await deliverLine(deps, caller, kindOf, id, kind, x, t)) {
+      sent.push({ contractorId: x.client.id, name: x.client.name });
+    } else failed ??= t('ai.msg.failed');
+  }
+  return { sent, why: failed };
+}
+
+/** Взять строку в отправку: отметить и записать сообщения; строкой — почему сейчас нельзя. */
+function takeLine(
+  deps: ApiDeps,
+  caller: AiCaller,
+  kindOf: KindOf,
+  id: string,
+  lineId: string,
+  t: AiKindContext['t'],
+): Promise<Prepared | string> {
+  return inCallerContext(deps, caller, async (tx) => {
     const { p } = await requireProposal(tx, id, kindOf, { lock: true });
     const now = deps.clock.now();
-    const prepared: Prepared[] = [];
-    let why: string | null = null;
-    if (aiProposalOver(p, now)) return { prepared, why: t('ai.msg.over'), p };
+    const line = p.lines.find((l) => l.id === lineId);
+    // Уже отправили из другой вкладки или предложение закрыли.
+    if (aiProposalOver(p, now) || line?.state !== 'text') return t('ai.msg.over');
     const ctx = contextOf(deps, tx, caller, t);
-    const ready = p.lines
-      .filter((l) => l.state === 'text')
-      .sort((a, b) => a.entityId!.localeCompare(b.entityId!));
-    for (const line of ready) {
-      const client = await clientOf(ctx, line);
-      const stop = await whyNot(ctx, client, { lineId: line.id, lock: true });
-      if (stop || !client) {
-        why ??= stop;
-        continue;
-      }
-      prepared.push({ line, client, messages: await prepareText(ctx, line, client) });
-      await setAiLine(tx, line, { state: 'sent', now, resultId: client.id });
-    }
-    return { prepared, why: ready.length ? why : t('ai.msg.over'), p };
+    const client = await clientOf(ctx, line);
+    const stop = await whyNot(ctx, client, { lineId, lock: true });
+    if (stop || !client) return stop ?? t('ai.prop.cp_gone');
+    const messages = await prepareText(ctx, line, client);
+    await setAiLine(tx, line, { state: 'sent', now, resultId: client.id });
+    return { p, line, client, messages };
   });
+}
 
-  const sent: Prepared[] = [];
-  let failed: string | null = why;
-  for (const x of prepared) {
-    const delivered = await deliverClientMessages(deps, org, x.messages);
-    if (delivered) sent.push(x);
-    else failed ??= t('ai.msg.failed');
-    await inCallerContext(
-      deps,
-      caller,
-      async (tx) => {
-        const now = deps.clock.now();
-        await requireProposal(tx, id, kindOf, { lock: true });
-        if (!delivered) {
-          await setAiLine(tx, x.line, { state: 'text', now, note: t('ai.msg.failed') });
-          return;
-        }
-        const text = textOf(x.line);
-        await logContractorTelegramPay(tx, x.client.id, 'page_tg_pay', [
-          {
-            field: 'tgText',
-            to: { recipients: delivered, text: text.replace(/\s+/g, ' ').slice(0, 200) },
-          },
-        ]);
-        await logDecision(tx, caller, p, kind, {
-          title: t('ai.msg.log.title', { кто: x.client.name }),
-          args: t('ai.msg.log.send'),
-          result: 'sent',
-          rows: delivered,
-          answer: {
-            t: text,
-            x: t('ai.msg.log.to', { кому: x.client.recipients.map((r) => r.name).join(', ') }),
-          },
-          open: { k: 'cp_hist', id: x.client.id },
-        });
-      },
-      { via: true },
-    );
+/** Отправить взятую строку и записать итог; false — не ушло никуда, строка снова ждёт. */
+async function deliverLine(
+  deps: ApiDeps,
+  caller: AiCaller,
+  kindOf: KindOf,
+  id: string,
+  kind: AiProposalKind,
+  { p, line, client, messages }: Prepared,
+  t: AiKindContext['t'],
+): Promise<boolean> {
+  const org = { orgId: caller.orgId!, userId: caller.userId };
+  let delivered = 0;
+  try {
+    delivered = await deliverClientMessages(deps, org, messages);
+  } catch (e) {
+    deps.logger.error({ err: e, proposal: id }, 'Сообщение клиенту от ИИ: отправка сорвалась');
   }
-  if (sent.length) {
-    await inCallerContext(deps, caller, async (tx) => {
-      await requireProposal(tx, id, kindOf, { lock: true });
-      await finish(tx, id, kindOf, deps.clock.now());
-    });
-  }
-  return {
-    sent: sent.map((x) => ({ contractorId: x.client.id, name: x.client.name })),
-    why: failed,
-  };
+  await inCallerContext(
+    deps,
+    caller,
+    async (tx) => {
+      const now = deps.clock.now();
+      const { p: current } = await requireProposal(tx, id, kindOf, { lock: true });
+      if (!delivered) {
+        await setAiLine(tx, line, { state: 'text', now, note: t('ai.msg.failed') });
+        // Пока шла отправка, остальные строки закрыли, а с ними и предложение: возвращаем его ждать.
+        if (current.state === 'done') await setAiProposal(tx, id, 'text', now);
+        return;
+      }
+      const text = textOf(line);
+      await logContractorTelegramPay(tx, client.id, 'page_tg_pay', [
+        {
+          field: 'tgText',
+          to: { recipients: delivered, text: text.replace(/\s+/g, ' ').slice(0, 200) },
+        },
+      ]);
+      await logDecision(tx, caller, p, kind, {
+        title: t('ai.msg.log.title', { кто: client.name }),
+        args: t('ai.msg.log.send'),
+        result: 'sent',
+        rows: delivered,
+        answer: {
+          t: text,
+          x: t('ai.msg.log.to', { кому: client.recipients.map((r) => r.name).join(', ') }),
+        },
+        open: { k: 'cp_hist', id: client.id },
+      });
+      await finish(tx, id, kindOf, now);
+    },
+    { via: true },
+  );
+  return delivered > 0;
 }
 
 /** Записи сообщений строки: не ушедшие с прошлого раза — с принятым сейчас текстом, остальным чатам — новые. */

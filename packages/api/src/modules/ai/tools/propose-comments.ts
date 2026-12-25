@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { taskAccessOf, taskNotFound } from '../../tasks/common';
 import { inCallerContext, propose, type AiProposalKind } from '../proposals';
 import { defineAiTool } from '../tool';
+import { aiText } from './propose-common';
 
 /* «Комментарий к задаче» (П6; прототип `aiTools.cmt`, `AI_ROW.cmt`): пишет `addTaskComment`, как карточка. */
 
@@ -57,7 +58,7 @@ export const proposeCommentsTool = defineAiTool({
             .min(1)
             .max(500)
             .describe('Ссылка на задачу, её номер или название'),
-          text: z.string().trim().min(1).max(TASK_COMMENT_MAX).describe('Текст комментария'),
+          text: aiText(TASK_COMMENT_MAX).min(1).describe('Текст комментария'),
         }),
       )
       .min(1)
