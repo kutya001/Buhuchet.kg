@@ -236,9 +236,14 @@ export const aiLogHandlers = (deps: ApiDeps) => ({
 
 /** Методы журнала Админки — их подключает `admin.ts`. */
 export const aiAdminLogRoutes = platform;
+/*
+ * Обработчики общие, а путь входит в тип обработчика и из него — в тип клиента: без замены типа методы
+ * Админки попали бы в клиент под адресом журнала организации.
+ */
+type Platform<K extends keyof typeof platform> = RouteHandler<(typeof platform)[K], AppEnv>;
 export const aiAdminLogHandlers = (deps: ApiDeps) => ({
-  list: listHandler(deps, adminReaderOf),
-  values: valuesHandler(deps, adminReaderOf),
-  export: exportHandler(deps, adminReaderOf),
-  record: recordHandler(deps, adminReaderOf),
+  list: listHandler(deps, adminReaderOf) as unknown as Platform<'list'>,
+  values: valuesHandler(deps, adminReaderOf) as unknown as Platform<'values'>,
+  export: exportHandler(deps, adminReaderOf) as unknown as Platform<'export'>,
+  record: recordHandler(deps, adminReaderOf) as unknown as Platform<'record'>,
 });
