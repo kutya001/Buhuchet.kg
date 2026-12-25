@@ -55,12 +55,17 @@ const savedUngrouped = (r: Response) =>
  * Владелец создаёт двух бухгалтеров с общим редким словом в ФИО и блокирует второго: поиск по слову
  * находит обоих, фильтр «Статус: Активен» оставляет первого.
  */
-async function hirePair(api: APIRequestContext, origin: string, word: string) {
+async function hirePair(
+  api: APIRequestContext,
+  origin: string,
+  word: string,
+  roleName = 'Бухгалтер',
+) {
   await signIn(api, origin, 'erkin', DEMO_PASSWORD);
   const roles = (await (await api.get('/api/roles?size=all')).json()) as {
     items: { id: string; name: string }[];
   };
-  const roleId = roles.items.find((r) => r.name === 'Бухгалтер')!.id;
+  const roleId = roles.items.find((r) => r.name === roleName)!.id;
   const made: { id: string; version: number; login: string }[] = [];
   for (const n of ['Первый', 'Второй']) {
     const login = uniqueLogin('e2e-pair');
@@ -81,6 +86,30 @@ async function hirePair(api: APIRequestContext, origin: string, word: string) {
   expect(blocked.status(), await blocked.text()).toBe(200);
   await api.post('/api/auth/logout', { headers: { origin } });
   return made;
+}
+
+/**
+ * Роль «Бухгалтера» без «Подключать свой ИИ»: это право выдаёт только владелец, и сотрудника с ним
+ * кадровик не меняет и не блокирует.
+ */
+async function plainRole(api: APIRequestContext, origin: string) {
+  await signIn(api, origin, 'erkin', DEMO_PASSWORD);
+  const roles = (await (await api.get('/api/roles?size=all')).json()) as {
+    items: { id: string; name: string }[];
+  };
+  const name = `Без ИИ ${uniqueLogin('e2e')}`;
+  const made = await api.post('/api/roles', {
+    headers: { origin },
+    data: { name, copyFromRoleId: roles.items.find((r) => r.name === 'Бухгалтер')!.id },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const role = (await made.json()) as { id: string; version: number; permissions: string[] };
+  const saved = await api.patch(`/api/roles/${role.id}`, {
+    headers: { origin },
+    data: { version: role.version, permissions: role.permissions.filter((p) => p !== 'aiOwn') },
+  });
+  expect(saved.status(), await saved.text()).toBe(200);
+  return name;
 }
 
 /** В демо-организации не меньше `min` сотрудников: недостающих владелец создаёт через API. */
@@ -627,7 +656,7 @@ test.describe('Списки: UnifiedDataGrid', () => {
     const origin = new URL(baseURL!).origin;
     const word = `Действ${Array.from({ length: 6 }, () => 'абвгдежзиклмнопрстуф'[Math.floor(Math.random() * 20)]).join('')}`;
     const setup = await playwright.request.newContext({ baseURL });
-    const [first, second] = await hirePair(setup, origin, word);
+    const [first, second] = await hirePair(setup, origin, word, await plainRole(setup, origin));
     await signInAsStaffManager(page, origin, setup);
     await page.goto('/app/staff/list');
     const grid = page.locator('[data-grid]');
