@@ -21,7 +21,11 @@ import {
   CP_TG_ASK_ACTION,
   type BotMessage,
 } from '@buhuchet/domain';
-import { AI_MESSAGES_PER_HOUR, type AiMessageTexts, type AiProposalMessage } from '@buhuchet/shared';
+import {
+  AI_MESSAGES_PER_HOUR,
+  type AiMessageTexts,
+  type AiProposalMessage,
+} from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import { apiFail } from '../../errors';
 import { scopeSqlOf } from '../contractors/common';

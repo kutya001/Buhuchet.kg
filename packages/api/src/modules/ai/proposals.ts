@@ -268,7 +268,12 @@ async function applyLines(
   return out;
 }
 
-const appliedAnswer = (kind: AiProposalKind, p: AiProposalRecord, done: Applied['done'], t: Tr) => ({
+const appliedAnswer = (
+  kind: AiProposalKind,
+  p: AiProposalRecord,
+  done: Applied['done'],
+  t: Tr,
+) => ({
   t: t('ai.prop.log.written', { n: done.length, из: p.lines.length }),
   head: kind.head.map((h) => t(h)),
   rows: done.map((l) => l.cells),
@@ -320,12 +325,7 @@ export async function acceptProposal(
       if (aiProposalOver(p, deps.clock.now())) {
         return { result: { written: 0, why: t('ai.prop.over') }, queued: [] };
       }
-      const applied = await applyLines(
-        contextOf(deps, tx, caller, t),
-        kind,
-        p,
-        new Set(lineIds),
-      );
+      const applied = await applyLines(contextOf(deps, tx, caller, t), kind, p, new Set(lineIds));
       if (!applied.done.length) {
         return { result: { written: 0, why: applied.left[0]?.why ?? null }, queued: [] };
       }
@@ -457,7 +457,8 @@ export async function propose(
         new Set(record.lines.map((l) => l.id)),
       );
       if (!res.done.length) {
-        for (const x of res.left) await setAiLine(tx, x.line, { state: 'failed', now, note: x.why });
+        for (const x of res.left)
+          await setAiLine(tx, x.line, { state: 'failed', now, note: x.why });
         await setAiProposal(tx, made, 'rejected', now);
       }
       return { id: made, p: record, applied: res };

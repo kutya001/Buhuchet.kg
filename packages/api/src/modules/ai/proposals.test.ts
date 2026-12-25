@@ -2,8 +2,9 @@ import { randomBytes, createHash } from 'node:crypto';
 import type { FakeTelegram, FixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
+import { formatSomWithUnit } from '@buhuchet/domain';
 import { AiMessageSent, AiProposal, AiProposalAccepted, HomeWaiting } from '@buhuchet/shared';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
@@ -22,6 +23,8 @@ const INN_A = '03744097401851';
 const INN_2 = '20101199000123';
 const INN_CHIEF = '21503199000123';
 const INN_B = '03744097401852';
+const CHANGED = `изменилось: сейчас ${formatSomWithUnit(950_000)}`;
+const plain = (s: string) => s.replaceAll('\u00a0', ' ');
 const [CLIENT_1, CLIENT_2] = [9101, 9102];
 
 describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сообщение клиенту»', () => {
@@ -35,7 +38,6 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
   let token: string;
   let cpA: string;
   let cp2: string;
-  let cpChief: string;
   let revenue: string;
   let staffCount: string;
   const admin = () => f.t.admin.db;
@@ -174,6 +176,12 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
     (await admin().select().from(schema.reports).where(eq(schema.reports.id, id)))[0]!;
   const settings = (patch: Partial<typeof schema.orgSettings.$inferInsert>) =>
     admin().update(schema.orgSettings).set(patch).where(eq(schema.orgSettings.orgId, f.a.orgId));
+  /** «Делать сразу» включил у себя сам сотрудник; действует, только если разрешил владелец. */
+  const ownFast = (aiFast: boolean) =>
+    admin()
+      .update(schema.employees)
+      .set({ aiFast })
+      .where(eq(schema.employees.id, f.people['acc-a']!.employeeId));
   const linkClient = (contractorId: string, chatId: number, name: string) =>
     admin()
       .insert(schema.contractorTelegramLinks)
@@ -193,9 +201,11 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
     await admin()
       .insert(schema.rolePermissions)
       .values(
-        ['aiOwn', 'cpPage', 'changeSum', 'kpiEdit', 'tasksCreate'].map(
-          (permissionId) => ({ orgId: f.a.orgId, roleId: role, permissionId }),
-        ),
+        ['aiOwn', 'cpPage', 'changeSum', 'kpiEdit', 'tasksCreate'].map((permissionId) => ({
+          orgId: f.a.orgId,
+          roleId: role,
+          permissionId,
+        })),
       )
       .onConflictDoNothing();
     await apiRequest(f.app, 'POST', '/api/org-report-types/connect', owner, {
@@ -204,7 +214,7 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
     });
     cpA = await contractor(f.a.orgId, NAME_A, INN_A, 'acc-a');
     cp2 = await contractor(f.a.orgId, 'ИП Садыков', INN_2, 'acc-a');
-    cpChief = await contractor(f.a.orgId, 'ИП Чужой', INN_CHIEF, 'chief-a');
+    await contractor(f.a.orgId, 'ИП Чужой', INN_CHIEF, 'chief-a');
     await contractor(f.b.orgId, 'ОсОО «Бишкек»', INN_B, 'acc-b');
     for (const id of [cpA, cp2]) {
       await admin()
@@ -226,6 +236,7 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
     clientId = ((await reg.json()) as { client_id: string }).client_id;
     await admin().update(schema.aiPlatform).set({ enabled: true });
     await settings({ aiEnabled: true });
+    await ownFast(true);
     token = await connect(acc);
   }, 120_000);
 
@@ -268,7 +279,7 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       const p = await get(id);
       expect(p).toMatchObject({ kind: 'sums', state: 'wait', till: '2026-10-25', stop: null });
       expect(p.head).toEqual(['Контрагент', 'Отчёт', 'Было', 'Станет']);
-      expect(p.lines.map((l) => l.cells.slice(2))).toEqual([
+      expect(p.lines.map((l) => l.cells.slice(2).map(plain))).toEqual([
         ['9 000 сом', '12 000 сом'],
         ['не указана', '4 000 сом'],
       ]);
@@ -277,9 +288,9 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       ]);
       const [bell] = await admin()
         .select()
-        .from(schema.bellItems)
-        .where(eq(schema.bellItems.event, 'ai_prop'))
-        .orderBy(desc(schema.bellItems.createdAt))
+        .from(schema.bellNotifications)
+        .where(eq(schema.bellNotifications.event, 'ai_prop'))
+        .orderBy(desc(schema.bellNotifications.createdAt))
         .limit(1);
       expect(bell).toMatchObject({ userId: f.people['acc-a']!.userId });
       expect((await log()).result).toBe('proposal');
@@ -297,7 +308,10 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       expect((await reportRow(r2)).amount).toBeNull();
       expect((await audit(cpA, 'report'))[0]).toMatchObject({ via: 'ai' });
       expect(await log()).toMatchObject({ result: 'accepted', rows: 1 });
-      const again = await accept(id, p.lines.map((l) => l.id));
+      const again = await accept(
+        id,
+        p.lines.map((l) => l.id),
+      );
       expect(again.written).toBe(0);
       expect((await reportRow(r1)).version).toBe(saved.version);
       expect((await reportRow(r2)).amount).toBeNull();
@@ -320,13 +334,16 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
         .set({ amount: 950_000, version: sql`${schema.reports.version} + 1` })
         .where(eq(schema.reports.id, r1));
       const p = await get(id);
-      expect(p.lines[0]!.why).toBe('изменилось: сейчас 9 500 сом');
+      expect(p.lines[0]!.why).toBe(CHANGED);
       expect(await accept(id, [p.lines[0]!.id])).toMatchObject({
         written: 0,
-        why: 'изменилось: сейчас 9 500 сом',
+        why: CHANGED,
         proposal: { state: 'wait' },
       });
-      const done = await accept(id, p.lines.map((l) => l.id));
+      const done = await accept(
+        id,
+        p.lines.map((l) => l.id),
+      );
       expect(done.written).toBe(1);
       expect(done.proposal.lines.map((l) => l.state)).toEqual(['changed', 'accepted']);
       expect((await reportRow(r1)).amount).toBe(950_000);
@@ -350,7 +367,14 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       const no = await ok(AiProposal, await post(id, 'reject'));
       expect(no.state).toBe('rejected');
       expect((await log()).result).toBe('rejected');
-      expect((await accept(id, no.lines.map((l) => l.id))).written).toBe(0);
+      expect(
+        (
+          await accept(
+            id,
+            no.lines.map((l) => l.id),
+          )
+        ).written,
+      ).toBe(0);
       const late = await ask('propose_report_sums', { rows: [{ inn: INN_A, amount: 5 }] });
       const lines = (await get(late.id)).lines.map((l) => l.id);
       clock.set('2026-10-24T17:59:00Z');
@@ -391,7 +415,7 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       const off = await post(id, 'accept', { lines });
       expect(off.status).toBe(403);
       expect(await code(off)).toBe('ai_proposal_stop');
-      await settings({ aiEnabled: true, aiAccess: { rep: { r: true, w: false } } });
+      await settings({ aiEnabled: true, aiAccess: { all: { rep: { r: true, w: false } } } });
       expect((await post(id, 'accept', { lines })).status).toBe(403);
       expect((await reportRow(r1)).amount).toBe(900_000);
       expect((await ask('propose_report_sums', { rows: [{ inn: INN_A, amount: 1 }] })).failed).toBe(
@@ -427,6 +451,15 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
     expect(await get(id)).toMatchObject({ state: 'done', direct: true });
     expect(await log()).toMatchObject({ result: 'direct', rows: 2 });
     expect(await waiting()).toEqual([]);
+    // Владелец разрешил, а сотрудник у себя не включил — обычное предложение.
+    await ownFast(false);
+    try {
+      const next = await ask('propose_report_sums', { rows: [{ inn: INN_A, amount: 5 }] });
+      expect((await get(next.id)).state).toBe('wait');
+      expect((await reportRow(r1)).amount).toBe(1_200_000);
+    } finally {
+      await ownFast(true);
+    }
   });
 
   it('показатели: предложение и запись; занятый другим значением не затирается', async () => {
@@ -450,7 +483,10 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       month: '2026-09',
       value: 900,
     });
-    const done = await accept(made.id, p.lines.map((l) => l.id));
+    const done = await accept(
+      made.id,
+      p.lines.map((l) => l.id),
+    );
     expect(done.proposal.lines.map((l) => l.state)).toEqual(['accepted', 'changed']);
     const values = await admin()
       .select({ i: schema.indicatorValues.indicatorId, v: schema.indicatorValues.value })
@@ -503,7 +539,9 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
 
   describe('сообщение клиенту', () => {
     const TEXT = 'Добрый день! Пришлите, пожалуйста, выписку за сентябрь.';
-    const write = async (messages: { inn: string; text: string }[] = [{ inn: INN_A, text: TEXT }]) => {
+    const write = async (
+      messages: { inn: string; text: string }[] = [{ inn: INN_A, text: TEXT }],
+    ) => {
       const made = await ask('propose_client_message', { messages });
       expect(made.id, made.text).not.toBe('');
       return get(made.id);
@@ -599,7 +637,9 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
         why: 'Одному клиенту — не больше 5 сообщений в час',
       });
       expect(tg.sent).toHaveLength(5);
-      clock.advance(61 * 60_000);
+      await admin()
+        .update(schema.contractorTelegramMessages)
+        .set({ createdAt: sql`now() - interval '61 minutes'` });
       expect((await send(p.id)).sent).toHaveLength(1);
     });
 
@@ -638,7 +678,5 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       'propose_task_comments',
       'propose_client_message',
     ]);
-    await admin().select().from(schema.aiLog).orderBy(asc(schema.aiLog.id)).limit(1);
-    expect(cpChief).toBeTruthy();
   });
 });

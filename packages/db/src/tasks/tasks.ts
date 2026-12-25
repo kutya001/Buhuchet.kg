@@ -1067,7 +1067,7 @@ export interface TaskComment {
   author: string | null;
   text: string;
   at: Date;
-  via: 'telegram' | 'ai' | null;
+  via: ChangeVia | null;
 }
 
 /** Открытые задачи с таким названием (без регистра) среди доступных: ИИ назвал задачу словами. */
@@ -1104,7 +1104,7 @@ export async function listTaskComments(tx: Tx, taskId: string): Promise<TaskComm
     author: auditActorName(r.userId, r.name),
     text: r.text,
     at: r.at,
-    via: r.via,
+    via: changeVia(r.via),
   }));
 }
 

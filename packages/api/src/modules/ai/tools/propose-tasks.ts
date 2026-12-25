@@ -84,7 +84,8 @@ export const proposeTasksTool = defineAiTool({
       .min(1)
       .max(50),
   }),
-  describe: (a, t) => (a.tasks.length === 1 ? a.tasks[0]!.title : t('ai.args.rows', { n: a.tasks.length })),
+  describe: (a, t) =>
+    a.tasks.length === 1 ? a.tasks[0]!.title : t('ai.args.rows', { n: a.tasks.length }),
   async run({ tasks }, ctx) {
     const { deps, caller, t } = ctx;
     const { subject, shortName } = caller.access!;

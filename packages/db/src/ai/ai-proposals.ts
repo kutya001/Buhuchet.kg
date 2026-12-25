@@ -245,8 +245,20 @@ export async function aiContractorsByInn(
       archived: sql<boolean>`${contractors.serviceStatus} = 'archived'`,
     })
     .from(contractors)
-    .where(and(inArray(contractors.inn, [...inns]), scope));
+    .where(and(inArray(contractors.inn, [...inns]), scope && sql`(${scope})`));
 }
+
+/**
+ * Контрагенты отчётов сотрудника: свои и те, чей отчёт закреплён за ним (`reportScope` — условие на отчёт
+ * области «Просматривать отчёты»; пусто — все).
+ */
+export const contractorsWithReports = (
+  own: SQL | undefined,
+  reportScope: SQL | undefined,
+): SQL | undefined =>
+  own &&
+  reportScope &&
+  sql`${own} or exists (select 1 from ${reports} where ${reports.contractorId} = ${contractors.id} and ${reportScope})`;
 
 export interface AiSumReport {
   record: typeof reports.$inferSelect;

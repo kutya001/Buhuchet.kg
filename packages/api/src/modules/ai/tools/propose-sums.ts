@@ -1,5 +1,6 @@
 import {
   aiSumReports,
+  contractorsWithReports,
   reportLineDefs,
   setReportAmount,
   type AiProposalLineInput,
@@ -14,6 +15,7 @@ import {
   type Tyiyn,
 } from '@buhuchet/domain';
 import { z } from 'zod';
+import { scopeSqlOf } from '../../contractors/common';
 import { reportScopeOf, withReportErrors } from '../../reports/common';
 import { reportActionContext, repeatTexts } from '../../reports/status';
 import { inCallerContext, propose, type AiProposalKind } from '../proposals';
@@ -130,7 +132,7 @@ export const proposeSumsTool = defineAiTool({
       const cpOf = await contractorsOf(
         tx,
         rows.map((r) => r.inn),
-        scope,
+        contractorsWithReports(scopeSqlOf(caller.access!.subject), scope),
         t,
       );
       const cps = new Map(rows.map((r) => [r.inn, cpOf(r.inn)]));
