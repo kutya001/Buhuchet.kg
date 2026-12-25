@@ -35,6 +35,7 @@ export * from './ai/ai-log';
 export * from './ai/ai-log-list';
 export * from './ai/ai-admin';
 export * from './ai/ai-proposals';
+export * from './ai/ai-contractors';
 export type { AiLogAnswer, AiLogOpen, AiUndoData } from './schema/ai';
 export * from './datamart/datamart-links';
 export * from './auth/auth';
