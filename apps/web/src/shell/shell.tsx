@@ -931,7 +931,11 @@ function ShellPage({
             <p className="m-0 text-muted">{t('kb.no_article')}</p>
           </Modal>
           <ProfileLink
-            onOpen={(view) => (view === 'ai' && canAi ? openAi('conn') : setProfileOpen(true))}
+            onOpen={(view) =>
+              view !== 'profile' && canAi
+                ? openAi(view === 'ai' ? 'conn' : 'log')
+                : setProfileOpen(true)
+            }
           />
           <ProfileWindow
             open={profileOpen}
