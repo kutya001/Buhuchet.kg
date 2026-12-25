@@ -202,6 +202,9 @@ export async function aiLogRecord(
       open: AiLogOpen | null;
       orgId: string | null;
       userId: string;
+      /** Предложение и записанные строки: по ним изменение отменяют (П16). */
+      proposalId: string | null;
+      lineIds: string[] | null;
     })
   | undefined
 > {
@@ -212,6 +215,8 @@ export async function aiLogRecord(
       open: l.open,
       orgId: l.orgId,
       userId: l.userId,
+      proposalId: l.proposalId,
+      lineIds: l.lineIds,
     })
     .from(l)
     .leftJoin(orgs, eq(orgs.id, l.orgId))

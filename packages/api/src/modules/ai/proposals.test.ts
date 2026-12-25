@@ -9,7 +9,14 @@ import {
   formatSomWithUnit,
   type AiActs,
 } from '@buhuchet/domain';
-import { AiMessageSent, AiProposal, AiProposalAccepted, HomeWaiting } from '@buhuchet/shared';
+import {
+  AiLogRecord,
+  AiMessageSent,
+  AiProposal,
+  AiProposalAccepted,
+  AiUndone,
+  HomeWaiting,
+} from '@buhuchet/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -716,8 +723,161 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
     );
     expect(entry.status, await entry.clone().text()).toBe(200);
     expect(((await entry.json()) as { history: unknown[] }).history).toEqual([
-      expect.objectContaining({ indicatorId: revenue, viaAi: true }),
+      expect.objectContaining({ indicatorId: revenue, via: 'ai' }),
     ]);
+  });
+
+  describe('«Отменить изменение» из журнала (П16)', () => {
+    const record = async (id: number, cookie = acc) =>
+      ok(AiLogRecord, await apiRequest(f.app, 'GET', `/api/ai/log/${id}`, cookie));
+    const undoRaw = (id: number, cookie = acc, reason = '') =>
+      apiRequest(f.app, 'POST', `/api/ai/log/${id}/undo`, cookie, { reason });
+    const undo = async (id: number, cookie = acc) =>
+      (await ok(AiUndone, await undoRaw(id, cookie))).undone;
+
+    /** Приняты обе суммы: 9 000 → 12 000 и «не указана» → 4 000. */
+    async function accepted() {
+      const made = await sums();
+      const p = await get(made.id);
+      const done = await accept(
+        made.id,
+        p.lines.map((l) => l.id),
+      );
+      expect(done.written).toBe(2);
+      return { ...made, entry: (await log()).id };
+    }
+
+    it('возвращает прежние суммы, и пустую; второе нажатие ничего не меняет', async () => {
+      const { r1, r2, entry } = await accepted();
+      const seen = (await record(entry)).undo!;
+      expect(seen).toMatchObject({ why: null, reason: false, head: ['Контрагент', 'Отчёт'] });
+      expect(seen.lines.map((l) => [l.now, l.back].map(plain))).toEqual([
+        ['12 000 сом', '9 000 сом'],
+        ['4 000 сом', 'не указана'],
+      ]);
+      expect((await Promise.all([undo(entry), undo(entry)])).sort()).toEqual([0, 2]);
+      expect((await reportRow(r1)).amount).toBe(900_000);
+      expect((await reportRow(r2)).amount).toBeNull();
+      const [hist] = await audit(cpA, 'report');
+      expect(hist).toMatchObject({ via: 'ai_undo' });
+      const row = await log();
+      expect(row).toMatchObject({
+        result: 'undone',
+        rows: 2,
+        section: 'rep',
+        args: 'Нажато «Отменить изменение»',
+      });
+      expect(row.title).toMatch(/^Отмена: /);
+      expect((await record(entry)).undo!.why).toMatch(
+        /^Уже отменено \d\d\.\d\d\.\d{4} \d\d:\d\d, [^{]+$/,
+      );
+      // Саму отмену отменять нечем, запрос без записи — тоже.
+      expect((await record(row.id)).undo).toBeNull();
+      expect((await undoRaw(row.id)).status).toBe(404);
+    });
+
+    it('сумму с тех пор изменили или отчёт сдали — нельзя, остальные строки возвращаются', async () => {
+      const { r1, r2, entry } = await accepted();
+      await admin()
+        .update(schema.reports)
+        .set({ amount: 777, version: sql`version + 1` })
+        .where(eq(schema.reports.id, r1));
+      const seen = (await record(entry)).undo!;
+      expect(seen.why).toBeNull();
+      expect(seen.lines.map((l) => l.why)).toEqual(['Запись с тех пор изменили', null]);
+      expect(await undo(entry)).toBe(1);
+      expect((await reportRow(r1)).amount).toBe(777);
+      expect((await reportRow(r2)).amount).toBeNull();
+
+      await admin().delete(schema.reports);
+      const next = await accepted();
+      await admin()
+        .update(schema.reports)
+        .set({ status: 'submitted', submittedOn: '2026-10-18' })
+        .where(eq(schema.reports.contractorId, cpA));
+      expect((await record(next.entry)).undo!.lines[0]!.why).toBe('Запись с тех пор изменили');
+      expect(await undo(next.entry)).toBe(1);
+      expect((await reportRow(next.r1)).amount).toBe(1_200_000);
+    });
+
+    it('владелец отменяет чужое, другой сотрудник и другая организация — нет', async () => {
+      const { r1, entry } = await accepted();
+      for (const [login, cookie] of [
+        ['chief-a', await signIn(f.app, 'chief-a', TEST_PASSWORD)],
+        ['acc-b', accB],
+        ['owner-b', await signIn(f.app, 'owner-b', TEST_PASSWORD)],
+      ] as const) {
+        expect((await undoRaw(entry, cookie)).status, login).toBe(404);
+      }
+      expect((await reportRow(r1)).amount).toBe(1_200_000);
+      // Действие закрыто и ИИ выключен: отменяет человек, а не ИИ.
+      await settings({ aiEnabled: false, aiActs: {} });
+      expect(await undo(entry, owner)).toBe(2);
+      expect((await reportRow(r1)).amount).toBe(900_000);
+      const [row] = await admin()
+        .select()
+        .from(schema.aiLog)
+        .where(eq(schema.aiLog.userId, f.a.ownerUserId))
+        .orderBy(desc(schema.aiLog.id))
+        .limit(1);
+      expect(row).toMatchObject({ result: 'undone', rows: 2 });
+      expect(row!.args).toContain('изменение ИИ сотрудника');
+    });
+
+    it('право сняли или отчёт передали другому — причина вместо отмены', async () => {
+      const { r1, r2, entry } = await accepted();
+      await withoutRight('changeSum', async () => {
+        expect((await record(entry)).undo!.why).toMatch(/^Нет права «.+»: его выдаёт владелец/);
+        expect(await undo(entry)).toBe(0);
+      });
+      const chief = f.people['chief-a']!.employeeId;
+      await admin().update(schema.reports).set({ responsibleEmployeeId: chief });
+      await admin()
+        .update(schema.contractors)
+        .set({ responsibleEmployeeId: chief })
+        .where(eq(schema.contractors.id, cp2));
+      try {
+        const lines = (await record(entry)).undo!.lines.map((l) => l.why);
+        expect(lines[1]).toBe('Запись удалена или вам не доступна');
+        await undo(entry);
+        expect((await reportRow(r2)).amount).toBe(400_000);
+      } finally {
+        await admin()
+          .update(schema.contractors)
+          .set({ responsibleEmployeeId: f.people['acc-a']!.employeeId })
+          .where(eq(schema.contractors.id, cp2));
+      }
+      expect((await reportRow(r1)).id).toBe(r1);
+    });
+
+    it('показатель возвращается; созданную задачу не отменяют', async () => {
+      await settings({ aiFast: true });
+      const month = '2026-07';
+      await ask('propose_indicators', {
+        rows: [{ inn: INN_A, indicator: 'Выручка', month, value: 10 }],
+      });
+      const value = async () =>
+        (
+          await admin()
+            .select()
+            .from(schema.indicatorValues)
+            .where(
+              and(
+                eq(schema.indicatorValues.contractorId, cpA),
+                eq(schema.indicatorValues.month, month),
+              ),
+            )
+        )[0]?.value ?? null;
+      expect(await value()).toBe(1000);
+      expect(await undo((await log()).id)).toBe(1);
+      expect(await value()).toBeNull();
+      await ask('propose_tasks', { tasks: [{ title: 'Отмена задачи', due: '2026-10-25' }] });
+      const entry = (await log()).id;
+      expect((await record(entry)).undo!.why).toBe(
+        'Созданное убирают обычными действиями на его экране',
+      );
+      expect(await undo(entry)).toBe(0);
+    });
   });
 
   it('задача и комментарий: «Делать сразу» ставит задачу, комментарий — «через ИИ»', async () => {

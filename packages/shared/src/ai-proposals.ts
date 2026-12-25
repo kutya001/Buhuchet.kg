@@ -39,7 +39,13 @@ export const AiProposalLine = z.object({
   /** Почему строку нельзя записать или отправить сейчас; у решённой — почему не записана. */
   why: z.string().nullable(),
   /** Сохраняют обычной формой: кнопка («Дополнить», «Открыть отчёт») и чего не хватает. */
-  need: z.object({ button: z.string(), text: z.string() }).nullable(),
+  need: z
+    .object({
+      button: z.string(),
+      text: z.string(),
+      form: z.record(z.string(), z.unknown()).optional(),
+    })
+    .nullable(),
   /** Что открыть у записанной строки: вид записи и номер. */
   open: z.object({ k: z.string(), id: z.string() }).nullable(),
   message: AiProposalMessage.nullable(),

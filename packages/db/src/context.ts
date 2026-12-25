@@ -40,7 +40,7 @@ export interface OrgContext {
   /** Вид работы — предел времени запросов; по умолчанию `request`. */
   kind?: QueryKind;
   /** Действие сделано через ИИ сотрудника: история и статусы получают пометку «через ИИ» (`app.via`). */
-  via?: 'ai';
+  via?: 'ai' | 'ai_undo';
 }
 
 /**
@@ -88,7 +88,7 @@ export function timeoutSetting(kind: QueryKind = 'request') {
   return sql`set_config('statement_timeout', ${String(QUERY_TIMEOUT_MS[kind])}, true), set_config('idle_in_transaction_session_timeout', ${String(IDLE_IN_TRANSACTION_TIMEOUT_MS[kind])}, true), set_config('jit', 'off', true)`;
 }
 
-/** Откуда сделано изменение, если не с экрана (`app.via`): «через Telegram», «через ИИ». */
-export type ChangeVia = 'telegram' | 'ai';
+/** Откуда сделано изменение, если не с экрана (`app.via`): «через Telegram», «через ИИ», отмена изменения ИИ. */
+export type ChangeVia = 'telegram' | 'ai' | 'ai_undo';
 export const changeVia = (via: string | null): ChangeVia | null =>
-  via === 'telegram' || via === 'ai' ? via : null;
+  via === 'telegram' || via === 'ai' || via === 'ai_undo' ? via : null;

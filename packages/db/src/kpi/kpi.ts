@@ -25,6 +25,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
+import { changeVia, type ChangeVia } from '../context';
 import { servicePeriodsOf } from '../contractors/service-periods';
 import { updateWithHistory, writeHistory } from '../history';
 import { writeStatusChange } from '../status';
@@ -1156,8 +1157,8 @@ export interface ValueHistoryItem {
   to: number | null;
   /** Пометка, например «Из Excel». */
   reason: string | null;
-  /** Значение записал ИИ сотрудника («через ИИ»). */
-  viaAi: boolean;
+  /** «Через ИИ», «отменено изменение ИИ». */
+  via: ChangeVia | null;
   actor: string | null;
 }
 
@@ -1194,7 +1195,7 @@ export async function valueHistory(
         from: num(change.from),
         to: num(change.to),
         reason: r.reason,
-        viaAi: r.via === 'ai',
+        via: changeVia(r.via),
         actor: auditActorName(r.actor_user_id, r.short_name),
       },
     ];
