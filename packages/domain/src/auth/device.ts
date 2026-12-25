@@ -76,6 +76,8 @@ export const SESSION_END_REASONS = [
   'password',
   'reset',
   'not_me',
+  // Сменился владелец организации (доработки 25.12.2026, В4, В5; миграция 0216).
+  'owner_changed',
   'closed',
 ] as const;
 export type SessionEndReason = (typeof SESSION_END_REASONS)[number];

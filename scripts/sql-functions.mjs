@@ -26,7 +26,7 @@ export const MODULE_RULES = [
     /^app\.admin_(dict|calendar|benefit|avg_wage|ip_self_rate|law_|report_type_counts|mark_gns)/,
     'platform-dicts',
   ],
-  [/^app\.(admin_|platform_alert|platform_notice)/, 'admin'],
+  [/^app\.(admin_|owner_access_|platform_alert|platform_notice)/, 'admin'],
   [/^app\.law_/, 'platform-dicts'],
   [/^app\.dict_change_requests_/, 'dicts'],
   [/^app\.request_/, 'requests'],

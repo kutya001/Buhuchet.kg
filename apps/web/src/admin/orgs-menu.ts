@@ -10,6 +10,8 @@ export interface OrgMenuRun {
   unblock: (o: AdminOrganization) => void;
   /** «ИНН и форма» (доработки 14.11.2026, блок 1, пункт 4): меняет только администратор платформы. */
   innForm?: (o: AdminOrganization) => void;
+  /** «Сменить владельца» (доработки 25.12.2026, В1): только администратор платформы. */
+  owner?: (o: AdminOrganization) => void;
 }
 
 /**
@@ -17,8 +19,9 @@ export interface OrgMenuRun {
  * активной — «Заблокировать» (красным, после вопроса), у заблокированной — «Разблокировать» (сразу).
  * Демо-организацию стенда не блокируют: пункт виден, но недоступен с причиной «Демо-организация
  * стенда» (в прототипе — «Демо-организация прототипа», docs/deviations.md). В меню строки списка
- * первым идёт «Открыть карточку» и черта (прототип v83, renderOrgs). Последним — «ИНН и форма»
- * (прототип v114 orgActions → ldInnFormDlg).
+ * первым идёт «Открыть карточку» и черта (прототип v83, renderOrgs). Дальше — «ИНН и форма»
+ * (прототип v114 orgActions → ldInnFormDlg) и последним «Сменить владельца» (прототип v222 ownerAct):
+ * у демо-организации недоступен с причиной.
  */
 export function orgMenu({
   t,
@@ -29,6 +32,7 @@ export function orgMenu({
 }): (o: AdminOrganization) => ActionEntry[] {
   const open = run.open;
   const innForm = run.innForm;
+  const owner = run.owner;
   return (o) => [
     ...(open
       ? ([
@@ -59,6 +63,18 @@ export function orgMenu({
             label: t('orgs.action.inn_form'),
             icon: 'edit',
             run: () => innForm(o),
+          },
+        ] satisfies ActionEntry[])
+      : []),
+    ...(owner
+      ? ([
+          {
+            id: 'owner',
+            label: t('orgs.action.owner'),
+            icon: 'refresh',
+            disabled: o.isDemo,
+            reason: o.isDemo ? t('orgs.owner.demo') : undefined,
+            run: () => owner(o),
           },
         ] satisfies ActionEntry[])
       : []),

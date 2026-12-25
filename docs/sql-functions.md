@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 274; с повышенными правами (SECURITY DEFINER): 248, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 118 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 169 (их проверяют тесты методов API, которые функцию используют).
+Функций: 275; с повышенными правами (SECURITY DEFINER): 249, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 118 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 168 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -63,6 +63,7 @@
 | `app.admin_telegram_broadcast` | admin | 0158_bell_lock_broadcast | definer | нет | нет |
 | `app.admin_telegram_broadcast_count` | admin | 0140_telegram_cast | definer | да | нет |
 | `app.admin_telegram_retry` | admin | 0149_lead_telegram_functions | definer | да | `packages/db/src/telegram/lead-telegram.test.ts` |
+| `app.owner_access_close` | admin | 0216_owner_change | definer | да | нет |
 | `app.platform_alert` | admin | 0097_platform_alert_function | definer | нет | нет |
 | `app.platform_alert_throttled` | admin | 0100_login_lock_stats_function | definer | нет | нет |
 | `app.platform_notice` | admin | 0213_ai_connect | definer | нет | нет |
@@ -92,16 +93,16 @@
 | `app.subscription_payments_guard` | admin: подписки | 0165_package_2011 | invoker | — | `packages/db/src/subscriptions/subscriptions.test.ts` |
 | `app.subscriptions_launch` | admin: подписки | 0165_package_2011 | definer | нет | `packages/db/src/auth/request-access.test.ts`, `packages/db/src/subscriptions/subscription-new-org.test.ts`, `packages/db/src/subscriptions/subscriptions-launch-release.test.ts` |
 | `app.ai_access` | ai | 0214_ai_actions | definer | нет | `packages/db/src/package-0612.test.ts` |
-| `app.ai_cleanup` | ai | 0214_ai_actions | definer | нет | нет |
+| `app.ai_cleanup` | ai | 0214_ai_actions | definer | нет | `packages/db/src/package-2512.test.ts` |
 | `app.ai_client_get` | ai | 0213_ai_connect | definer | нет | нет |
 | `app.ai_client_save` | ai | 0213_ai_connect | definer | нет | нет |
-| `app.ai_close` | ai | 0213_ai_connect | definer | нет | нет |
+| `app.ai_close` | ai | 0216_owner_change | definer | нет | нет |
 | `app.ai_code_exchange` | ai | 0213_ai_connect | definer | нет | нет |
 | `app.ai_code_issue` | ai | 0213_ai_connect | definer | да | `packages/api/src/modules/ai/ai.test.ts` |
 | `app.ai_connection_close` | ai | 0213_ai_connect | definer | да | нет |
 | `app.ai_employee_changed` | ai | 0213_ai_connect | definer | да | нет |
 | `app.ai_token_refresh` | ai | 0213_ai_connect | definer | нет | нет |
-| `app.ai_undo_allowed` | ai | 0214_ai_actions | definer | да | нет |
+| `app.ai_undo_allowed` | ai | 0214_ai_actions | definer | да | `packages/db/src/package-2512.test.ts` |
 | `app.ai_undo_mark` | ai | 0214_ai_actions | definer | да | нет |
 | `app.ai_undo_view` | ai | 0214_ai_actions | definer | нет | нет |
 | `app.ai_user_changed` | ai | 0213_ai_connect | definer | да | нет |
@@ -129,7 +130,7 @@
 | `app.password_setup_revoke` | auth | 0149_lead_telegram_functions | definer | нет | `packages/db/src/telegram/lead-telegram.test.ts` |
 | `app.password_unset` | auth | 0149_lead_telegram_functions | definer | да | `packages/db/src/telegram/lead-telegram.test.ts` |
 | `app.request_access` | auth | 0195_request_access | definer | нет | `packages/db/src/auth/request-access.test.ts` |
-| `app.session_log_sync` | auth | 0135_telegram_not_me_functions | definer | нет | нет |
+| `app.session_log_sync` | auth | 0216_owner_change | definer | нет | нет |
 | `app.contractor_page_grants_cleanup` | contractor-page | 0059_contractor_page_guards | definer | нет | нет |
 | `app.contractor_page_message` | contractor-page | 0208_site_stage2 | definer | да | нет |
 | `app.contractor_page_state` | contractor-page | 0102_telegram_relink_functions | definer | нет | нет |

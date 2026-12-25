@@ -33,6 +33,7 @@ export * from './files';
 export * from './files-sent';
 export * from './platform-dicts';
 export * from './admin';
+export * from './admin-owner-change';
 export * from './admin-techdocs';
 export * from './admin-files';
 export * from './dicts';

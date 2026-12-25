@@ -69,4 +69,18 @@ describe('меню организации в Админке', () => {
     const blocked = orgMenu({ t, run: { ...run(), innForm } })(org({ active: false }));
     expect(blocked.map((e) => e.id)).toEqual(['unblock', 'inn-form']);
   });
+
+  it('«Сменить владельца» — после «ИНН и форма», и у заблокированной; у демо недоступен с причиной', () => {
+    const owner = vi.fn();
+    const menu = orgMenu({ t, run: { ...run(), innForm: vi.fn(), owner } });
+    const items = menu(org({ active: false })) as ActionItem[];
+    expect(items.map((e) => e.id)).toEqual(['unblock', 'inn-form', 'owner']);
+    expect(items[2]).toMatchObject({ label: 'Сменить владельца', disabled: false });
+    items[2]!.run();
+    expect(owner).toHaveBeenCalledWith(expect.objectContaining({ name: 'ОсОО «Альфа»' }));
+    expect((menu(org({ isDemo: true })) as ActionItem[])[2]).toMatchObject({
+      disabled: true,
+      reason: 'У демо-организации владелец не меняется',
+    });
+  });
 });

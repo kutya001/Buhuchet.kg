@@ -80,15 +80,24 @@ import {
 } from '../schema';
 import {
   contractorReportCount,
+  moveEmployeeReports,
   moveUnfinishedReports,
   redueContractorReports,
   statusDueRules,
   unfinishedReportsCount,
+  unfinishedReportsOf,
   type RedueTexts,
 } from '../reports/reports';
 import { dateLiteral, textLiteral } from '../sql-text';
 import { phoneCodes, type AuditRecord } from '../staff/staff';
-import { moveContractorTasks, openTasksOfContractors } from '../tasks/tasks';
+import { employeeBalance } from '../finance/finance-journal';
+import { openSeriesOf } from '../tasks/task-series';
+import {
+  moveContractorTasks,
+  moveEmployeeTasks,
+  openTasksOf,
+  openTasksOfContractors,
+} from '../tasks/tasks';
 
 /**
  * Модуль «Контрагенты»: контрагенты организации из контекста `withOrgContext` (RLS) с дополнительными
@@ -1922,6 +1931,44 @@ export async function transferContractors(
   const ids = await employeeContractorIds(tx, fromEmployeeId);
   const { changed } = await assignContractors(tx, ids, toEmployeeId, undefined);
   return changed;
+}
+
+/** Что числится за сотрудником и перейдёт к другому целиком (смена владельца организации, В3). */
+export interface EmployeeWork {
+  contractors: number;
+  /** Незавершённые отчёты — по любым контрагентам. */
+  reports: number;
+  /** Открытые задачи, с контрагентом и без. */
+  tasks: number;
+  series: number;
+  /** Деньги его контрагентов на его счёте, тыйыны. */
+  money: number;
+}
+
+export async function employeeWork(tx: Tx, employeeId: string): Promise<EmployeeWork> {
+  const ids = await employeeContractorIds(tx, employeeId);
+  const mine = ids.length ? inArray(contractors.id, ids) : sql`false`;
+  const [balance] = await tx
+    .select({ money: employeeBalance(mine) })
+    .from(employees)
+    .where(eq(employees.id, employeeId));
+  return {
+    contractors: ids.length,
+    reports: await unfinishedReportsOf(tx, employeeId),
+    tasks: await openTasksOf(tx, employeeId),
+    series: await openSeriesOf(tx, employeeId),
+    money: Number(balance?.money ?? 0),
+  };
+}
+
+/**
+ * Передать всё: контрагентов — по правилам «Передать контрагентов» (`transferContractors`, вместе с их
+ * отчётами, задачами и деньгами), затем оставшиеся за сотрудником отчёты, задачи и серии.
+ */
+export async function transferEmployeeWork(tx: Tx, from: string, to: string): Promise<void> {
+  await transferContractors(tx, from, to);
+  await moveEmployeeReports(tx, from, to);
+  await moveEmployeeTasks(tx, from, to);
 }
 
 /**
