@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { NextConfig } from 'next';
 import {
+  AI_CONNECT_HEADERS,
+  AI_CONNECT_PATH,
   DEMO_HEADERS,
   DEMO_PATHS,
   DLINK_HEADERS,
@@ -47,6 +49,7 @@ const config: NextConfig = {
       { source: SETPASS_PATH, headers: SETPASS_HEADERS },
       { source: DLINK_PATH, headers: DLINK_HEADERS },
       { source: LEAD_DOCS_PATH, headers: LEAD_DOCS_HEADERS },
+      { source: AI_CONNECT_PATH, headers: AI_CONNECT_HEADERS },
     ];
   },
   async rewrites() {

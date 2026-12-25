@@ -21,6 +21,7 @@ const ENTRIES: Record<Exclude<TextsPage, 'program'>, string[]> = {
   contractorPage: ['src/contractor-page/public-page.tsx'],
   dashLink: ['src/dm/dash/dash-link-screen.tsx'],
   site: ['src/site/public-site.tsx'],
+  aiConnect: ['src/ai/connect-screen.tsx'],
   health: ['app/health/page.tsx'],
 };
 

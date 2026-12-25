@@ -125,11 +125,16 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
     await seedAccessReference(db.admin.db);
     // Организации создаёт нынешний код: он пишет все столбцы организации, её настроек и владельца, а на 0187
     // столбцов из миграций после неё ещё нет — на время создания записей они добавляются и убираются перед migrateRest,
-    // который добавит их сам (`dash_links` — 0198; `email` и `photo_key` — 0206; docs/typical-mistakes.md № 127).
+    // который добавит их сам (`dash_links` — 0198; `email` и `photo_key` — 0206;
+    // `ai_…` — 0213; docs/typical-mistakes.md № 127).
     const laterColumns = [
       ['org_settings', 'dash_links', 'boolean not null default false'],
       ['organizations', 'email', 'text'],
       ['employees', 'photo_key', 'text'],
+      ['org_settings', 'ai_enabled', 'boolean not null default false'],
+      ['org_settings', 'ai_access', "jsonb not null default '{}'"],
+      ['org_settings', 'ai_fast', 'boolean not null default false'],
+      ['employees', 'ai_fast', 'boolean not null default false'],
     ] as const;
     for (const [table, column, type] of laterColumns) {
       await raw().unsafe(`alter table ${table} add column ${column} ${type}`);
