@@ -12,7 +12,10 @@ import {
   orgRoleOptions,
   ownerChangeOrg,
   ownerChangePeople,
+  hasTemporaryPassword,
   ownerIssued,
+  setOrgHead,
+  setTemporaryPassword,
   phoneCodeList,
   revokeDmLink,
   revokeDmToken,
@@ -97,7 +100,7 @@ export const changeOwnerRoute = createRoute({
   responses: {
     200: {
       description:
-        'Владелец сменён; временный пароль нового человека показывается один раз. Сеансы и подключения ИИ прежнего и нового владельца закрыты',
+        'Владелец сменён; временный пароль нового человека или сотрудника без своего пароля показывается один раз. Сеансы и подключения ИИ прежнего и нового владельца закрыты',
       content: { 'application/json': { schema: OwnerChanged } },
     },
     400: {
@@ -153,15 +156,20 @@ export function changeOwnerHandler(deps: ApiDeps): RouteHandler<typeof changeOwn
     if (login !== null && !isValidLogin(login)) {
       apiFail(400, 'invalid_login', 'Латиница, цифры, точка, дефис; от 3 символов');
     }
-    const temporaryPassword = body.next.kind === 'new' ? newTemporaryPassword() : null;
-    const passwordHash = temporaryPassword ? await hashPassword(temporaryPassword) : '';
+    // Хеш — до транзакции; сотруднику со своим паролем он не понадобится.
+    const temporaryPassword = newTemporaryPassword();
+    const passwordHash = await hashPassword(temporaryPassword);
     try {
       const done = await withOrgContext(deps.db, ctx, (tx) =>
         changeOwner(tx, id, body, { now, login, passwordHash }),
       );
       await notifyOwnerChanged(deps, ctx, done, now);
       return c.json(
-        { fullName: done.next.fullName, login: done.next.login, temporaryPassword },
+        {
+          fullName: done.next.fullName,
+          login: done.next.login,
+          temporaryPassword: done.passwordIssued ? temporaryPassword : null,
+        },
         200,
       );
     } catch (err) {
@@ -179,6 +187,8 @@ interface Changed {
   next: { fullName: string; login: string };
   /** Владельцем стал сотрудник — ему тоже сообщение; новому человеку писать ещё некуда. */
   nextUserId: string | null;
+  /** Новому владельцу выдан временный пароль. */
+  passwordIssued: boolean;
 }
 
 /** Вся смена — одной транзакцией: или всё, или ничего; владелец всё время ровно один (В8). */
@@ -223,9 +233,20 @@ async function changeOwner(
     closed.ai += access.ai;
     closed.proposals += access.proposals;
   }
-  const revoked: OwnerIssued = body.revokeIssued
-    ? await revokeIssued(tx, orgId, previous.userId, o.now)
-    : { tokens: [], links: [] };
+  // Временный пароль сотрудника видел тот, кто его выдал, — обычно сам прежний владелец: с ним он вошёл
+  // бы под новым. Такой пароль меняется, новый увидит только администратор.
+  const reissue = staff !== null && (await hasTemporaryPassword(tx, staff.userId));
+  if (reissue)
+    await setTemporaryPassword(tx, { userId: staff.userId, passwordHash: o.passwordHash });
+
+  await lockDmTokens(tx, orgId);
+  await lockDmLinks(tx, orgId);
+  const issued = await ownerIssued(tx, previous.userId, { now: o.now, today: bishkekDate(o.now) });
+  if (issued.tokens.length !== body.issued.tokens || issued.links.length !== body.issued.links) {
+    throw new RecordChangedError('organization', orgId, org.version);
+  }
+  const revoked: OwnerIssued = body.revokeIssued ? issued : { tokens: [], links: [] };
+  await revokeIssued(tx, revoked);
 
   let next: { employeeId: string; fullName: string; login: string };
   if (body.next.kind === 'new') {
@@ -293,32 +314,19 @@ async function changeOwner(
     reason,
   });
   if (body.setHead) {
-    await updateWithHistory(tx, {
-      table: schema.organizations,
-      entity: 'organization',
-      id: orgId,
-      version: org.version,
-      patch: { head: next.fullName },
-    });
+    await setOrgHead(tx, orgId, org.head, next.fullName);
   }
   return {
     orgName: org.name,
     previousUserId: previous.userId,
     next: { fullName: next.fullName, login: next.login },
     nextUserId: staff?.userId ?? null,
+    passwordIssued: !staff || reissue,
   };
 }
 
 /** «Отозвать токены и ссылки, выданные прежним владельцем» — каждый с записью в свою историю. */
-async function revokeIssued(
-  tx: Tx,
-  orgId: string,
-  userId: string,
-  now: Date,
-): Promise<OwnerIssued> {
-  await lockDmTokens(tx, orgId);
-  await lockDmLinks(tx, orgId);
-  const issued = await ownerIssued(tx, userId, { now, today: bishkekDate(now) });
+async function revokeIssued(tx: Tx, issued: OwnerIssued): Promise<void> {
   const why = 'Отозван при смене владельца организации';
   for (const k of issued.tokens) {
     await revokeDmToken(tx, k.id);
@@ -344,7 +352,6 @@ async function revokeIssued(
       reason: why,
     });
   }
-  return issued;
 }
 
 /**

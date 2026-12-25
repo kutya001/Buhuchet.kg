@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 275; с повышенными правами (SECURITY DEFINER): 249, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 118 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 168 (их проверяют тесты методов API, которые функцию используют).
+Функций: 275; с повышенными правами (SECURITY DEFINER): 249, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 118 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 167 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -63,7 +63,7 @@
 | `app.admin_telegram_broadcast` | admin | 0158_bell_lock_broadcast | definer | нет | нет |
 | `app.admin_telegram_broadcast_count` | admin | 0140_telegram_cast | definer | да | нет |
 | `app.admin_telegram_retry` | admin | 0149_lead_telegram_functions | definer | да | `packages/db/src/telegram/lead-telegram.test.ts` |
-| `app.owner_access_close` | admin | 0216_owner_change | definer | да | нет |
+| `app.owner_access_close` | admin | 0216_owner_change | definer | да | `packages/api/src/modules/admin/owner-change.test.ts` |
 | `app.platform_alert` | admin | 0097_platform_alert_function | definer | нет | нет |
 | `app.platform_alert_throttled` | admin | 0100_login_lock_stats_function | definer | нет | нет |
 | `app.platform_notice` | admin | 0213_ai_connect | definer | нет | нет |

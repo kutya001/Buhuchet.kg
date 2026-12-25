@@ -127,7 +127,9 @@ describe('доска сотрудников', () => {
     expect(t('staff.board.only')).toBe(
       'Перетаскиванием меняется только роль. Блокировка и остальное — в меню сотрудника',
     );
-    expect(t('staff.board.owner_one')).toBe('Владелец в организации один');
+    expect(t('staff.board.owner_one')).toBe(
+      'Владелец в организации один: его меняет администратор платформы, обратитесь в поддержку',
+    );
     expect(t('staff.board.confirm.title')).toBe('Сменить роль?');
     expect(
       t('staff.board.confirm.text', { name: 'Айбек С.', from: 'Бухгалтер', to: 'Старший' }),

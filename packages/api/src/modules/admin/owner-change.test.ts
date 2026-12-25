@@ -1,6 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { FakeTelegram } from '@buhuchet/adapters';
-import { insertDmLink, insertDmToken, schema, withOrgContext, type Tx } from '@buhuchet/db';
+import {
+  insertDmLink,
+  insertDmToken,
+  ownerChangeOrg,
+  schema,
+  withOrgContext,
+  type Tx,
+} from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import type { IsoDate } from '@buhuchet/domain';
 import {
@@ -86,6 +93,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Сменить вл�
       next: { kind: 'employee', employeeId: chief.employeeId, version: chief.version },
       previous: { mode: 'keep', roleId: f.templateRole(f.a, 'acc') },
       revokeIssued: false,
+      issued: i.issued,
       setHead: true,
       reason: 'Приказ № 5 от 20.12.2026',
       ...over,
@@ -558,6 +566,128 @@ describe.skipIf(!databaseAvailable())('Админка → «Сменить вл�
     expect((await apiRequest(f.app, 'GET', '/api/auth/me', owner)).status).toBe(401);
     const back = await signIn(f.app, 'owner-a', TEST_PASSWORD);
     expect((await apiRequest(f.app, 'GET', '/api/roles', back)).status).toBe(403);
+  });
+
+  it('новый человек вместо отключённого: дела и деньги переходят ему; без Telegram прежнему приходит колокольчик', async () => {
+    const { mine, cp } = await giveWork();
+    const res = await change(
+      await bodyOf({
+        next: { kind: 'new', fullName: 'Новая Нурзат', login: 'n.novaya', phone: null },
+        previous: { mode: 'off', roleId: f.templateRole(f.a, 'acc') },
+      }),
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+    const next = await ownerId();
+    expect(next).not.toBe(mine);
+    expect((await employee(mine)).active).toBe(false);
+    const [c] = await db().select().from(schema.contractors).where(eq(schema.contractors.id, cp));
+    expect(c!.responsibleEmployeeId).toBe(next);
+    expect((await info()).held).toEqual({
+      contractors: 1,
+      reports: 2,
+      tasks: 2,
+      series: 2,
+      money: 500_000,
+    });
+    const bell = await db()
+      .select({ userId: schema.bellNotifications.userId })
+      .from(schema.bellNotifications)
+      .where(eq(schema.bellNotifications.event, 'owner_changed'));
+    expect(bell).toEqual([{ userId: f.a.ownerUserId }]);
+  });
+
+  it('сотрудник вместо владельца, прежний остаётся: роли поменялись, дела и деньги у каждого свои', async () => {
+    const { mine, cp } = await giveWork();
+    const chief = f.people['chief-a']!.employeeId;
+    await db().insert(schema.moneyOperations).values({
+      orgId: f.a.orgId,
+      contractorId: cp,
+      kind: 'in',
+      amount: 70_000,
+      total: 70_000,
+      opDate: '2026-10-02',
+      holderKind: 'employee',
+      holderEmployeeId: chief,
+    });
+    expect((await change(await bodyOf())).status).toBe(200);
+    expect(await ownersCount()).toEqual(['chief-a']);
+    expect(await employee(mine)).toMatchObject({
+      active: true,
+      roleId: f.templateRole(f.a, 'acc'),
+    });
+    const [c] = await db().select().from(schema.contractors).where(eq(schema.contractors.id, cp));
+    expect(c!.responsibleEmployeeId).toBe(mine);
+    const holders = await db()
+      .select({ who: schema.moneyOperations.holderEmployeeId, total: schema.moneyOperations.total })
+      .from(schema.moneyOperations)
+      .orderBy(schema.moneyOperations.opDate);
+    expect(holders.map((h) => [h.who, Number(h.total)])).toEqual([
+      [mine, 500_000],
+      [chief, 70_000],
+    ]);
+    const fresh = await signIn(f.app, 'chief-a', TEST_PASSWORD);
+    expect((await apiRequest(f.app, 'GET', '/api/roles', fresh)).status).toBe(200);
+  });
+
+  it('у сотрудника временный пароль, который знает прежний владелец: пароль меняется, новый видит администратор', async () => {
+    const chief = f.people['chief-a']!;
+    const before = await info();
+    expect(before.staff.find((s) => s.login === 'chief-a')!.temporaryPassword).toBe(false);
+    // Сбросили при открытом окне: версия сотрудника не меняется, решает сама смена.
+    const body = await bodyOf();
+    await db()
+      .update(schema.users)
+      .set({ mustChangePassword: true })
+      .where(eq(schema.users.id, chief.userId));
+    expect((await info()).staff.find((s) => s.login === 'chief-a')!.temporaryPassword).toBe(true);
+    const res = await change(body);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const done = OwnerChanged.parse(await res.json());
+    expect(done.temporaryPassword).toBeTruthy();
+    const login = (password: string) =>
+      apiRequest(f.app, 'POST', '/api/auth/login', undefined, { login: 'chief-a', password });
+    expect((await login(TEST_PASSWORD)).status).toBe(401);
+    const entered = await login(done.temporaryPassword!);
+    expect(entered.status).toBe(200);
+    expect(MeResponse.parse(await entered.json()).user.mustChangePassword).toBe(true);
+  });
+
+  it('токен выпустили, пока окно открыто, — «запись изменена», ничего не меняется', async () => {
+    const body = await bodyOf({ previous: { mode: 'off', roleId: f.templateRole(f.a, 'acc') } });
+    await issue();
+    expect(await codeOf(await change(body))).toEqual([409, 'record_changed']);
+    expect(await ownersCount()).toEqual(['owner-a']);
+    expect((await apiRequest(f.app, 'GET', '/api/auth/me', owner)).status).toBe(200);
+  });
+
+  it('смена не держит чужие записи в историю организации: строка организации взята без ключа', async () => {
+    let release!: () => void;
+    const hold = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const ready = new Promise<void>((r) => (locked = r));
+    const holder = f.t.admin.db.transaction(async (tx) => {
+      await ownerChangeOrg(tx, f.a.orgId, { lock: true });
+      locked();
+      await hold;
+    });
+    await ready;
+    try {
+      await f.t.app.db.transaction(async (tx) => {
+        await tx.execute(sql`set local lock_timeout = '2s'`);
+        await tx.execute(sql`select set_config('app.org_id', ${f.a.orgId}, true),
+          set_config('app.user_id', ${f.a.ownerUserId}, true)`);
+        await tx.insert(schema.auditLog).values({
+          orgId: f.a.orgId,
+          entity: 'organization',
+          entityId: f.a.orgId,
+          action: 'update',
+          actorUserId: f.a.ownerUserId,
+        });
+      });
+    } finally {
+      release();
+      await holder;
+    }
   });
 
   it('у заблокированной организации владельца сменить можно; сбой Telegram смену не отменяет', async () => {

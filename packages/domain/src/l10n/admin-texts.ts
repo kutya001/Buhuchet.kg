@@ -352,6 +352,10 @@ export const ADMIN_ORG_CARD_TEXTS = {
     ru: 'На счёте этого сотрудника {sum}. Деньги останутся на его счёте и будут видны в его карточке.',
     section: S,
   },
+  'orgs.owner.temporary': {
+    ru: 'Своего пароля у этого сотрудника ещё нет. После смены система покажет новый временный пароль, прежний временный перестанет работать.',
+    section: S,
+  },
   'orgs.owner.fio': { ru: 'ФИО', section: S },
   'orgs.owner.login_hint': { ru: 'Уникален на всей платформе', section: S },
   'orgs.owner.phone': { ru: 'Телефон', section: S },
@@ -440,6 +444,7 @@ export const ADMIN_ORG_CARD_TEXTS = {
   },
   'orgs.owner.done': { ru: 'Владелец организации сменён', section: S },
   'orgs.owner.created': { ru: 'Новый владелец создан', section: S },
+  'orgs.owner.reissued': { ru: 'Новый временный пароль владельца', section: S },
   'orgs.owner.password': { ru: 'Временный пароль', section: S },
   'orgs.owner.created_note': {
     ru: 'Передайте логин и пароль новому владельцу лично. Пароль показывается один раз, при первом входе нужно будет задать свой.',

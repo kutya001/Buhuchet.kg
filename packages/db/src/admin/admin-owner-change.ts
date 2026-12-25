@@ -2,6 +2,7 @@ import type { IsoDate } from '@buhuchet/domain';
 import { asc, eq, sql } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { EMPLOYEE_BALANCE } from '../finance/finance-journal';
+import { writeHistory } from '../history';
 import {
   aiConnections,
   employees,
@@ -17,7 +18,11 @@ import {
  * admin/owner-change.js). Всё — в контексте организации от имени администратора (`withOrgContext`).
  */
 
-/** Организация и её нынешний владелец; `lock` — до конца транзакции, перед сменой. */
+/**
+ * Организация и её нынешний владелец; `lock` — до конца транзакции, перед сменой. Блокировка — без ключа
+ * (`FOR NO KEY UPDATE`): две смены идут по очереди, а записи со ссылкой на организацию (история, подключения
+ * ИИ) не ждут конца смены — иначе правка контрагента и смена заблокировали бы друг друга.
+ */
 export interface OwnerChangeOrg {
   name: string;
   isDemo: boolean;
@@ -39,7 +44,7 @@ export async function ownerChangeOrg(
     })
     .from(organizations)
     .where(eq(organizations.id, orgId));
-  const [row] = lock ? await q.for('update') : await q;
+  const [row] = lock ? await q.for('no key update') : await q;
   return row ?? null;
 }
 
@@ -60,6 +65,8 @@ export interface OwnerChangePerson {
   sessions: number;
   ai: number;
   telegram: boolean;
+  /** Пароль временный: его знает тот, кто выдал, — обычно прежний владелец. */
+  temporaryPassword: boolean;
 }
 
 /** Все сотрудники организации по ФИО, владелец — среди них. */
@@ -78,6 +85,7 @@ export async function ownerChangePeople(tx: Tx): Promise<OwnerChangePerson[]> {
       balance: EMPLOYEE_BALANCE,
       sessions: sql<number>`(select count(*)::int from ${sessions} s where s.user_id = ${users.id} and s.expires_at > now())`,
       ai: sql<number>`(select count(*)::int from ${aiConnections} a where a.user_id = ${users.id} and a.closed_at is null)`,
+      temporaryPassword: users.mustChangePassword,
       telegram: sql<boolean>`exists (select 1 from ${telegramLinks} k where k.user_id = ${users.id})`,
     })
     .from(employees)
@@ -113,6 +121,33 @@ export async function ownerIssued(
     tokens: tokens.map(({ id, name, prefix }) => ({ id, name, prefix })),
     links: links.map((r) => ({ id: r.id, name: r.name, contractorId: r.contractor_id })),
   };
+}
+
+/**
+ * «Руководитель» в реквизитах — новый владелец. Строка организации уже взята и версия проверена
+ * (`ownerChangeOrg`, `lock`); `updateWithHistory` взял бы её строже и столкнулся бы с чужими записями.
+ */
+export async function setOrgHead(tx: Tx, orgId: string, from: string | null, head: string) {
+  if (from === head) return;
+  await tx
+    .update(organizations)
+    .set({ head, version: sql`${organizations.version} + 1`, updatedAt: sql`now()` })
+    .where(eq(organizations.id, orgId));
+  await writeHistory(tx, {
+    entity: 'organization',
+    entityId: orgId,
+    action: 'update',
+    changes: [{ field: 'head', from, to: head }],
+  });
+}
+
+/** Пароль человека сейчас временный; читать после `closeOwnerAccess` — она держит его строку. */
+export async function hasTemporaryPassword(tx: Tx, userId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ must: users.mustChangePassword })
+    .from(users)
+    .where(eq(users.id, userId));
+  return row?.must === true;
 }
 
 /**

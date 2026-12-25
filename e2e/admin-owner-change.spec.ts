@@ -7,7 +7,8 @@ import {
   search,
   uniqueInn,
 } from './admin';
-import { cardTab, signIn, uniqueLogin } from './helpers';
+import { cardTab, signIn, stillElement, uniqueLogin } from './helpers';
+import { newContractor } from './reports';
 
 // Админка → «Организации» → «Сменить владельца» (доработки 25.12.2026, В1–В11; прототип v222): только
 // администратор платформы. Организация, владелец и сотрудник — свои на каждый тест и проект.
@@ -63,6 +64,15 @@ async function orgWithStaff(page: Page, origin: string) {
     temporaryPassword: string;
   };
   await own(staff, temporaryPassword);
+  // За владельцем — один контрагент: он перейдёт новому.
+  await signIn(api, origin, owner, PASSWORD);
+  const mine = (await (await api.get('/api/staff?size=all')).json()) as {
+    items: { id: string; login: string }[];
+  };
+  await newContractor(api, origin, {
+    responsible: mine.items.find((e) => e.login === owner)!.id,
+    tariff: false,
+  });
   return { admin, name, owner, staff, staffId: employee.id };
 }
 
@@ -70,10 +80,36 @@ async function orgWithStaff(page: Page, origin: string) {
 async function orgRow(page: Page, isMobile: boolean, name: string): Promise<Locator> {
   await page.goto('/app/orgs');
   await expect(page.locator('[data-grid] [data-id]').first()).toBeVisible();
+  // Своя организация видна и без поиска: меню строки — только после ответа поиска (№ 27).
+  const searched = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === '/api/admin/organizations' && url.searchParams.get('q') === name;
+  });
   await search(page, isMobile, name);
+  expect((await searched).status()).toBe(200);
   const row = page.locator('[data-grid] [data-id]').filter({ hasText: name });
   await expect(row).toHaveCount(1);
   return row;
+}
+
+/** Окно открылось и стоит на месте: нажатие по выезжающей шторке теряется (№ 34). */
+async function openDialog(page: Page, name: string): Promise<Locator> {
+  const dialog = page.getByRole('dialog', { name });
+  await expect(dialog).toBeVisible();
+  await stillElement(dialog);
+  return dialog;
+}
+
+/** Уйти со страницы, когда закрытые окна сняли свои записи истории: иначе поздний «Назад» вернёт её (№ 28). */
+async function leave(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+      ),
+    )
+    .toBe(false);
+  await page.goto('about:blank');
 }
 
 const loginStatus = async (page: Page, origin: string, login: string, password: string) =>
@@ -97,14 +133,14 @@ test.describe('Админка: смена владельца организац�
       .getByRole('menu', { name: 'Действия' })
       .getByRole('menuitem', { name: 'Сменить владельца' })
       .click();
-    const form = page.getByRole('dialog', { name: 'Сменить владельца' });
+    const form = await openDialog(page, 'Сменить владельца');
     await expect(form).toContainText(org.owner);
     await form.getByLabel(/^Сотрудник(?! организации)/).selectOption(org.staffId);
 
     // Что будет с прежним владельцем, выбирают всегда; до выбора роли и «перейдёт» нет.
     await expect(form.getByText('Перейдёт новому владельцу')).toHaveCount(0);
     await form.locator('[data-owner-option="off"]').click();
-    await expect(form.locator('[data-owner-held]')).toContainText('Незавершённые отчёты');
+    await expect(form.locator('[data-owner-held]')).toContainText(/Контрагенты\s*1/);
     await form.getByLabel(/^Роль прежнего владельца/).selectOption({ label: 'Бухгалтер' });
     await form.getByLabel(/^Основание/).fill(REASON);
     await form.locator('[data-owner-next]').click();
@@ -117,10 +153,13 @@ test.describe('Админка: смена владельца организац�
       'Прежнему и новому владельцу нужно войти заново',
     );
     // «Назад» — в форму с тем, что введено.
+    await stillElement(check);
     await check.getByRole('button', { name: 'Назад' }).click();
     await expect(check).toBeHidden();
     await expect(form.getByLabel(/^Основание/)).toHaveValue(REASON);
     await form.locator('[data-owner-next]').click();
+    await expect(check).toBeVisible();
+    await stillElement(check);
     await check.locator('[data-owner-ok]').click();
     await expect(
       page.getByRole('status').filter({ hasText: 'Владелец организации сменён' }),
@@ -131,13 +170,18 @@ test.describe('Админка: смена владельца организац�
     await row.getByText(org.name).click();
     const card = page.getByRole('dialog', { name: org.name });
     await expect(card.locator('[data-org-owner]')).toHaveText(org.staff);
+    await expect(
+      card.locator('dl > div').filter({ hasText: 'Руководитель' }).first(),
+    ).toContainText('Новый Сотрудников');
     await cardTab(page, card, isMobile, 'История');
     await expect(
       card.getByText(`Прежний Владелец (${org.owner}) → Новый Сотрудников (${org.staff})`),
     ).toHaveCount(1);
+    await card.getByRole('button', { name: 'Готово' }).click();
+    await expect(card).toBeHidden();
 
     // Прежний не входит; новый входит своим паролем и видит раздел владельца.
-    await page.goto('about:blank');
+    await leave(page);
     expect(await loginStatus(page, origin, org.owner, PASSWORD)).toBe(403);
     await signIn(page.request, origin, org.staff, PASSWORD);
     expect((await page.request.get('/api/roles?size=all')).status()).toBe(200);
@@ -157,7 +201,7 @@ test.describe('Админка: смена владельца организац�
     await page.goto(`/app/orgs#orgs/${orgs.items.find((o) => o.name === org.name)!.slug}`);
     const card = page.getByRole('dialog', { name: org.name });
     await card.locator('[data-org-action="owner"]').click();
-    const form = page.getByRole('dialog', { name: 'Сменить владельца' });
+    const form = await openDialog(page, 'Сменить владельца');
     await form.locator('[data-owner-option="new"]').click();
     await form.locator('[data-owner-next]').click();
     for (const text of [
@@ -175,6 +219,8 @@ test.describe('Админка: смена владельца организац�
     await form.getByLabel(/^Основание/).fill(REASON);
     await form.locator('[data-owner-next]').click();
     const check = page.getByRole('dialog', { name: 'Проверьте смену владельца' });
+    await expect(check).toBeVisible();
+    await stillElement(check);
     await check.locator('[data-owner-ok]').click();
     // Занятый логин: снова форма, ошибка под полем, остальное на месте.
     await expect(form.getByText('Такой логин уже занят на платформе')).toBeVisible();
@@ -183,6 +229,8 @@ test.describe('Админка: смена владельца организац�
     await form.getByLabel(/^Логин/).fill(login);
     await form.locator('[data-owner-next]').click();
     await expect(check).toContainText('останется сотрудником с ролью «Бухгалтер»');
+    await expect(check).toBeVisible();
+    await stillElement(check);
     await check.locator('[data-owner-ok]').click();
 
     const done = page.getByRole('dialog', { name: 'Новый владелец создан' });
@@ -191,9 +239,11 @@ test.describe('Админка: смена владельца организац�
     await done.getByRole('button', { name: 'Готово' }).click();
     await expect(done).toBeHidden();
     await expect(card.locator('[data-org-owner]')).toHaveText(login);
+    await card.getByRole('button', { name: 'Готово' }).click();
+    await expect(card).toBeHidden();
 
     // Прежний владелец работает как бухгалтер: его пароль действует, раздела ролей больше нет.
-    await page.goto('about:blank');
+    await leave(page);
     await signIn(page.request, origin, org.owner, PASSWORD);
     expect((await page.request.get('/api/roles?size=all')).status()).toBe(403);
   });
@@ -221,7 +271,7 @@ test.describe('Админка: смена владельца организац�
     const row = await orgRow(page, isMobile, org.name);
     await row.locator('[data-row-menu]').click();
     await menu.getByRole('menuitem', { name: 'Сменить владельца' }).click();
-    const form = page.getByRole('dialog', { name: 'Сменить владельца' });
+    const form = await openDialog(page, 'Сменить владельца');
     const employee = form.getByLabel(/^Сотрудник(?! организации)/);
     await employee.selectOption(org.staffId);
 
@@ -250,10 +300,9 @@ test.describe('Админка: смена владельца организац�
     await form.getByLabel(/^Роль прежнего владельца/).selectOption({ label: 'Бухгалтер' });
     await form.getByLabel(/^Основание/).fill(REASON);
     await form.locator('[data-owner-next]').click();
-    const ok = page
-      .getByRole('dialog', { name: 'Проверьте смену владельца' })
-      .locator('[data-owner-ok]');
-    await ok.click();
+    const ok = async () =>
+      (await openDialog(page, 'Проверьте смену владельца')).locator('[data-owner-ok]').click();
+    await ok();
     const notice = form.getByRole('alert');
     await expect(notice).toBeVisible();
     await expect(form.locator('[data-owner-next]')).toBeDisabled();
@@ -262,7 +311,7 @@ test.describe('Админка: смена владельца организац�
     await expect(employee).toContainText('Новый Переименованный');
     await expect(employee).toHaveValue(org.staffId);
     await form.locator('[data-owner-next]').click();
-    await ok.click();
+    await ok();
     await expect(
       page.getByRole('status').filter({ hasText: 'Владелец организации сменён' }),
     ).toBeVisible();

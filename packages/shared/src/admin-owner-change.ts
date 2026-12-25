@@ -42,6 +42,8 @@ export const OwnerChangeInfo = z.object({
       role: z.string(),
       /** Баланс его счёта, тыйыны: деньги остаются на нём. */
       balance: z.number().int(),
+      /** Своего пароля ещё нет: при смене система выдаст новый временный. */
+      temporaryPassword: z.boolean(),
     }),
   ),
   /** Роли организации, кроме роли владельца, — для прежнего. */
@@ -76,6 +78,8 @@ export const OwnerChangeRequest = z.object({
   previous: z.object({ mode: z.enum(OWNER_PREVIOUS_MODES), roleId: Uuid }),
   /** Отозвать API-токены и ссылки на дашборды, выданные прежним владельцем. */
   revokeIssued: z.boolean(),
+  /** Сколько токенов и ссылок видел администратор: выпустили ещё — 409 `record_changed`. */
+  issued: z.object({ tokens: Count, links: Count }),
   /** Записать нового владельца руководителем в реквизитах. */
   setHead: z.boolean(),
   reason: z.string().trim().min(1).max(OWNER_CHANGE_REASON_MAX),
@@ -85,7 +89,8 @@ export type OwnerChangeRequest = z.infer<typeof OwnerChangeRequest>;
 export const OwnerChanged = z.object({
   fullName: z.string(),
   login: z.string(),
-  /** Временный пароль нового человека — показывается один раз; null — владельцем стал сотрудник. */
+  /** Временный пароль нового человека или сотрудника, у которого своего пароля ещё нет, — показывается один
+   * раз; null — сотрудник входит своим паролем. */
   temporaryPassword: z.string().nullable(),
 });
 export type OwnerChanged = z.infer<typeof OwnerChanged>;

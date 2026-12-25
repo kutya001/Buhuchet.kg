@@ -49,8 +49,8 @@ import {
 
 /*
  * «Сменить владельца» (доработки 25.12.2026, В1–В11; прототип admin/owner-change.js): только
- * администратор платформы. Форма → «Проверьте смену владельца» (Было → Станет) → у нового человека
- * окно с временным паролем, который показывается один раз.
+ * администратор платформы. Форма → «Проверьте смену владельца» (Было → Станет) → у нового человека и у
+ * сотрудника без своего пароля окно с временным паролем, который показывается один раз.
  */
 
 type Errors = Partial<
@@ -231,6 +231,7 @@ export function OwnerChangeDialog({
             },
       previous: { mode: d.previous, roleId: d.roleId },
       revokeIssued: revokeOn(info, d),
+      issued: info.issued,
       setHead: d.setHead,
       reason: d.reason.trim(),
     };
@@ -386,6 +387,9 @@ export function OwnerChangeDialog({
                       </select>
                     )}
                   </Field>
+                  {picked?.temporaryPassword ? (
+                    <Note tone="warn">{t('orgs.owner.temporary')}</Note>
+                  ) : null}
                   {picked?.balance ? (
                     <Note tone="warn">
                       {t('orgs.owner.balance', { sum: formatSomWithUnit(picked.balance) })}
@@ -660,7 +664,7 @@ export function OwnerChangeDialog({
         open={created !== null}
         onClose={() => setCreated(null)}
         kind="message"
-        title={t('orgs.owner.created')}
+        title={t(mode === 'new' ? 'orgs.owner.created' : 'orgs.owner.reissued')}
         sub={org.name}
         footer={
           <button type="button" className={buttonClass('cta')} onClick={() => setCreated(null)}>

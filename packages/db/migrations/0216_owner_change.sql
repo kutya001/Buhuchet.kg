@@ -5,6 +5,8 @@
 -- Откат — новой миграцией: DROP FUNCTION app.owner_access_close; app.session_log_sync вернуть из 0135,
 -- app.ai_close — из 0213; прежние проверки — после замены строк с 'owner_changed' (closed_reason → 'admin',
 -- telegram_outbox удалить).
+-- Блокировки: проверки telegram_outbox и ai_connections — ACCESS EXCLUSIVE до конца пачки, таблицы читаются
+-- целиком (как в 0213: десятки тысяч строк, доли секунды); таблиц и заполнений нет.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_kind_check";--> statement-breakpoint
 ALTER TABLE "ai_connections" DROP CONSTRAINT "ai_connections_check";--> statement-breakpoint

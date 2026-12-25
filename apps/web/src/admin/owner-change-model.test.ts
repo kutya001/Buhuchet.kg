@@ -27,6 +27,7 @@ const info = {
       ai: 1,
       role: 'Бухгалтер',
       balance: 0,
+      temporaryPassword: false,
     },
   ],
   roles: [{ id: 'r', name: 'Бухгалтер' }],
