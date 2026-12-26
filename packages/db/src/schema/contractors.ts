@@ -113,6 +113,17 @@ export const contractors = pgTable(
      * и «Оплатил контрагент сам» тоже (доработки 05.12.2026, ТЗ ред. 303–305).
      */
     needPayFile: boolean('need_pay_file').notNull().default(false),
+    /**
+     * Перерегистрация с новым ИНН (доработки 26.12.2026, П6): прежняя карточка этого клиента. Ключ на пару
+     * (previous_contractor_id, org_id) с ON DELETE SET NULL (previous_contractor_id) — в миграции 0217: Drizzle не
+     * умеет SET NULL части ключа.
+     */
+    previousContractorId: uuid('previous_contractor_id'),
+    /**
+     * У прежней карточки — последний месяц обслуживания: до архива она ждёт его, и пара занимает одно место
+     * в пакете (`app.org_usage`). «Вернуть из архива» месяц стирает: дальше карточка считается отдельно.
+     */
+    closingMonth: date('closing_month', { mode: 'string' }),
     /** «Платит одной суммой»: налоги и обслуживание одним поступлением, деление подставляется само (2.21). */
     oneSum: boolean('one_sum').notNull().default(false),
     serviceStatus: text('service_status', { enum: SERVICE_STATUSES }).notNull().default('active'),
@@ -137,6 +148,21 @@ export const contractors = pgTable(
     }),
     index('contractors_responsible_idx').on(t.orgId, t.responsibleEmployeeId),
     index('contractors_service_idx').on(t.orgId, t.serviceStatus),
+    // У прежней карточки — одна новая.
+    uniqueIndex('contractors_previous_key')
+      .on(t.previousContractorId)
+      .where(sql`${t.previousContractorId} is not null`),
+    index('contractors_closing_idx')
+      .on(t.orgId, t.closingMonth)
+      .where(sql`${t.closingMonth} is not null`),
+    check(
+      'contractors_previous_check',
+      sql`${t.previousContractorId} is null or ${t.previousContractorId} <> ${t.id}`,
+    ),
+    check(
+      'contractors_closing_check',
+      sql`${t.closingMonth} is null or ${t.closingMonth} = date_trunc('month', ${t.closingMonth})::date`,
+    ),
     check('contractors_inn_check', sql`${t.inn} ~ '^[0-9]{14}$'`),
     check('contractors_kind_check', oneOf(t.kind, CONTRACTOR_KINDS)),
     check('contractors_biz_size_check', oneOf(t.bizSize, BIZ_SIZES)),

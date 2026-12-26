@@ -136,11 +136,22 @@ export const oneOffServicePayments = pgTable(
     serviceId: uuid('service_id').notNull(),
     amount: money('amount').notNull(),
     paidOn: date('paid_on', { mode: 'string' }).notNull(),
+    /**
+     * Возврат клиенту (доработки 26.12.2026, П8; как `project_payments.back`): сумма положительная,
+     * «Получено» по услуге уменьшает.
+     */
+    back: boolean('back').notNull().default(false),
     note: text('note').notNull().default(''),
     edited: boolean('edited').notNull().default(false),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     deletedBy: uuid('deleted_by').references(() => users.id),
     deleteReason: text('delete_reason'),
+    /**
+     * «Перенести другому контрагенту» (доработки 26.12.2026, П7): у новой записи — откуда перенесена, у
+     * прежней — куда; прежняя при этом удалена и в суммы не входит.
+     */
+    movedFromId: uuid('moved_from_id'),
+    movedToId: uuid('moved_to_id'),
     /** Ключ повтора запроса (аудит 06.12.2026, Н-4, Н-82): повтор той же отправки не записывает оплату дважды. */
     requestKey: uuid('request_key'),
     createdBy: uuid('created_by').references(() => users.id),
@@ -155,6 +166,24 @@ export const oneOffServicePayments = pgTable(
       columns: [t.serviceId, t.orgId],
       foreignColumns: [oneOffServices.id, oneOffServices.orgId],
     }).onDelete('restrict'),
+    foreignKey({
+      name: 'one_off_service_payments_moved_from_fk',
+      columns: [t.movedFromId, t.orgId],
+      foreignColumns: [t.id, t.orgId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'one_off_service_payments_moved_to_fk',
+      columns: [t.movedToId, t.orgId],
+      foreignColumns: [t.id, t.orgId],
+    }).onDelete('restrict'),
+    // Запись переносят один раз.
+    uniqueIndex('one_off_service_payments_moved_from_key')
+      .on(t.movedFromId)
+      .where(sql`${t.movedFromId} is not null`),
+    check(
+      'one_off_service_payments_moved_check',
+      sql`${t.movedToId} is null or ${t.deletedAt} is not null`,
+    ),
     uniqueIndex('one_off_service_payments_request_key')
       .on(t.orgId, t.requestKey)
       .where(sql`${t.requestKey} is not null`),

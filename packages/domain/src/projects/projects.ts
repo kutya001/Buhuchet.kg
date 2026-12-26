@@ -10,8 +10,15 @@ import { MONEY_AMOUNT_MAX } from '../money/tax';
  * стоимость; статус — шкала `project` (`src/common/status.ts`).
  */
 
-export const PROJECT_STATUSES = ['planned', 'in_progress', 'done', 'cancelled'] as const;
+export const PROJECT_STATUSES = ['planned', 'in_progress', 'paused', 'done', 'cancelled'] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+/** Статусы, из которых проект приостанавливают и в которые его возвращает «Продолжить» (П9 v223). */
+export const PROJECT_ACTIVE_STATUSES = [
+  'planned',
+  'in_progress',
+] as const satisfies readonly ProjectStatus[];
+export type ProjectActiveStatus = (typeof PROJECT_ACTIVE_STATUSES)[number];
 
 /** Статус нового проекта (прототип `projectDlg`: «Планируется» или «В работе»). */
 export const PROJECT_NEW_STATUSES = [

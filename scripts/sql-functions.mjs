@@ -32,6 +32,7 @@ export const MODULE_RULES = [
   [/^app\.request_/, 'requests'],
   [/^app\.contractor_(page_|pay_claim|sent_file|telegram_)/, 'contractor-page'],
   [/^app\.contractor_/, 'contractors'],
+  [/^app\.employee_substitutions/, 'staff'],
   [/^app\.(site_|org_slug_)/, 'site'],
   [/^app\.money_/, 'money'],
   [/^app\.projects_/, 'projects'],

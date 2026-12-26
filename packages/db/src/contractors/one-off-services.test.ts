@@ -422,7 +422,7 @@ describe.skipIf(!databaseAvailable())('Разовые услуги', () => {
     ).toBeNull();
   });
 
-  it('роль приложения не стирает услуги и оплаты и не меняет контрагента и услугу оплаты', async () => {
+  it('роль приложения не стирает услуги и оплаты и не меняет услугу оплаты; контрагента оплаченной услуги — никто', async () => {
     const { id } = await service({ amount: som(100) });
     const { id: payId } = await pay(id, som(100));
     await expect(
@@ -438,7 +438,11 @@ describe.skipIf(!databaseAvailable())('Разовые услуги', () => {
           .set({ contractorId: cpArchived })
           .where(eq(oneOffServices.id, id)),
       ),
-    ).rejects.toEqual(permissionDenied);
+    ).rejects.toEqual(
+      expect.objectContaining({
+        cause: expect.objectContaining({ constraint_name: 'contractor_change_paid' }),
+      }),
+    );
     await expect(
       inA((tx) =>
         tx

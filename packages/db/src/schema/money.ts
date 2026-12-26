@@ -225,6 +225,12 @@ export const moneyOperations = pgTable(
     cancelledBy: uuid('cancelled_by').references(() => users.id),
     cancelReason: text('cancel_reason'),
     /**
+     * «Перенести другому контрагенту» (доработки 26.12.2026, П7): у новой записи — откуда перенесена, у
+     * прежней — куда; прежняя при этом отменена и в суммы не входит.
+     */
+    movedFromId: uuid('moved_from_id'),
+    movedToId: uuid('moved_to_id'),
+    /**
      * Ключ повтора запроса (аудит 06.12.2026, Н-4): окно присылает свой ключ, и повтор той же отправки
      * после обрыва связи не записывает поступление второй раз. Пусто — записи до ключа.
      */
@@ -277,6 +283,24 @@ export const moneyOperations = pgTable(
     index('money_operations_holder_employee_idx')
       .on(t.orgId, t.holderEmployeeId)
       .where(sql`${t.holderEmployeeId} is not null`),
+    foreignKey({
+      name: 'money_operations_moved_from_fk',
+      columns: [t.movedFromId, t.orgId],
+      foreignColumns: [t.id, t.orgId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'money_operations_moved_to_fk',
+      columns: [t.movedToId, t.orgId],
+      foreignColumns: [t.id, t.orgId],
+    }).onDelete('restrict'),
+    // Запись переносят один раз.
+    uniqueIndex('money_operations_moved_from_key')
+      .on(t.movedFromId)
+      .where(sql`${t.movedFromId} is not null`),
+    check(
+      'money_operations_moved_check',
+      sql`(${t.movedToId} is null or ${t.cancelledAt} is not null) and (${t.kind} = 'in' or (${t.movedFromId} is null and ${t.movedToId} is null))`,
+    ),
     uniqueIndex('money_operations_request_key')
       .on(t.orgId, t.requestKey)
       .where(sql`${t.requestKey} is not null`),
