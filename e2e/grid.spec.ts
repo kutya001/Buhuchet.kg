@@ -748,7 +748,7 @@ test.describe('Списки: UnifiedDataGrid', () => {
     await expect(menu.getByRole('menuitem')).toHaveText([
       'Открыть карточку',
       'Изменить',
-      /^Передать контрагентов/,
+      'Передать дела',
       'Сменить роль',
       'Заблокировать',
     ]);

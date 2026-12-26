@@ -809,6 +809,9 @@ test.describe('Этап 2: форма контрагента', () => {
     await form.locator('[data-cp-field="inn"]').fill(old.inn);
     await save(form, isMobile);
     await back.click();
+    // Окно «Вернуть из архива» спрашивает, с какого месяца обслуживать (версия 223, П2).
+    const again = page.locator('[data-service-dialog="unarchive"]');
+    await again.locator('[data-service-ok]').click();
     await expect(form).toBeHidden();
     await expect(
       page.getByText(/^Контрагент возвращён из архива, открытых отчётов: \d+$/),

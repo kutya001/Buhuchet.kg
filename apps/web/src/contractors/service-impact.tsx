@@ -33,7 +33,8 @@ export function useServiceImpact(request: ServiceImpactRequest | null) {
   // Поле исправили — прежний расчёт не показывается, пока не готов новый.
   const enabled = !!request && !!key;
   const query = useQuery({
-    queryKey: ['contractors', 'service-impact', key],
+    // Не под ключом «contractors»: после сохранения списки обновляются, а расчёт закрываемого окна — нет.
+    queryKey: ['service-impact', key],
     queryFn: async () => {
       const res = await api.api.contractors['service-impact'].$post({
         json: JSON.parse(key!) as ServiceImpactRequest,

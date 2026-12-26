@@ -282,8 +282,8 @@ export function useServiceActions(
     return serviceMenuEntries({ service, rights, t, run });
   };
 
+  const dialogKey = (d: DialogSlot<Dialog>) => `svc-${d.data.kind}-${d.n}`;
   const dialogProps = (d: DialogSlot<Dialog>) => ({
-    key: `svc-${d.data.kind}-${d.n}`,
     name: d.data.contractor.name,
     service: d.data.service,
     open: d.open,
@@ -295,15 +295,19 @@ export function useServiceActions(
   const dialogs = (
     <>
       {seat.node}
-      {dialog?.data.kind === 'pause' ? <PauseServiceDialog {...dialogProps(dialog)} /> : null}
+      {dialog?.data.kind === 'pause' ? (
+        <PauseServiceDialog key={dialogKey(dialog)} {...dialogProps(dialog)} />
+      ) : null}
       {dialog?.data.kind === 'resume' ? (
         <ResumeServiceDialog
+          key={dialogKey(dialog)}
           {...dialogProps(dialog)}
           tariff={feeVisible ? dialog.data.contractor.tariff : null}
         />
       ) : null}
       {dialog?.data.kind === 'toRegular' ? (
         <ToRegularDialog
+          key={dialogKey(dialog)}
           {...dialogProps(dialog)}
           regimeCode={dialog.data.contractor.regimeCode}
           regimes={dialog.data.regimes}
@@ -317,7 +321,11 @@ export function useServiceActions(
         />
       ) : null}
       {dialog?.data.kind === 'toOneoff' ? (
-        <ToOneoffDialog {...dialogProps(dialog)} impact={dialog.data.impact} />
+        <ToOneoffDialog
+          key={dialogKey(dialog)}
+          {...dialogProps(dialog)}
+          impact={dialog.data.impact}
+        />
       ) : null}
       <ConfirmDialog
         open={askCancel !== null}
